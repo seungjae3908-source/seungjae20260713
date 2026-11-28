@@ -1,22 +1,73 @@
 {
   "crypto-futures-1h": {
-    "updatedAt": "2026-11-28T02:55:10.160Z",
+    "updatedAt": "2026-11-28T07:22:33.374Z",
     "metrics": {
-      "logLoss": 1.228754554913735,
-      "macroF1": 0.1023036273151711,
-      "accuracy": 0.140625,
-      "expectedCalibrationError": 0.29598120403163775
+      "logLoss": 1.2281523841659046,
+      "macroF1": 0.1190855927698033,
+      "accuracy": 0.1640625,
+      "expectedCalibrationError": 0.26492166371654186
     },
     "status": "research_hold",
     "reasons": [
       "overall_log_loss_improvement_insufficient",
-      "overall_macro_f1_regressed",
-      "overall_accuracy_regressed",
-      "temperature_hit_search_ceiling",
-      "btcusdt-futures-1h-83d:macro_f1_regressed"
+      "temperature_hit_search_ceiling"
     ],
-    "baselineSource": "last-observed",
-    "featureOrderLength": 15,
-    "autoFeatureCount": 0
+    "baselineSource": "last-good",
+    "featureOrderLength": 25,
+    "autoFeatureCount": 10,
+    "featureKeys": [
+      "afRetSpread",
+      "afReturnAccel",
+      "afEmaGapNorm",
+      "afVolRatioLog",
+      "afAtrRegime",
+      "afRsiExtreme",
+      "afMacdAgreement",
+      "afFundingBias",
+      "afFlowImbalance",
+      "afPositioningSkew"
+    ],
+    "economics": {
+      "observational": true,
+      "gating": false,
+      "modelVersion": "cost-model-v1",
+      "market": "crypto-futures-1h",
+      "costSource": "costs.json",
+      "roundTripBps": 12,
+      "assumedHorizonMoveBps": 120,
+      "longOnly": false,
+      "target": "crypto-futures-1h",
+      "artifact": "docs/derivatives-suite-result.json",
+      "costConfigPath": "docs/research-loop/costs.json",
+      "costWarnings": [],
+      "featureOrderLength": 25,
+      "autoFeatureCount": 10,
+      "available": true,
+      "stats": {
+        "sampleCount": 256,
+        "trades": 29,
+        "noTrade": 227,
+        "directionalHits": 7,
+        "hitRate": 0.241379,
+        "tradeRate": 0.113281,
+        "noTradeRatio": 0.886719,
+        "predicted": {
+          "bullish": 1,
+          "neutral": 227,
+          "bearish": 28
+        }
+      },
+      "breakevenHitRate": 0.55,
+      "hitRateMarginBps": -37.03,
+      "grossEdgeBps": -62.07,
+      "evBpsPerTrade": -74.07,
+      "evBpsPerSignal": -8.39,
+      "turnoverProxy": 0.113281,
+      "expectedTradesPer100Bars": 11.33,
+      "noTradeRatio": 0.886719,
+      "notes": [
+        "hit_rate_below_cost_breakeven"
+      ]
+    }
   }
 }
