@@ -1,0 +1,45 @@
+{
+  "generatedAt": "2026-11-28T02:51:54.752Z",
+  "signalScannersUntouched": true,
+  "mode": "auto-dev",
+  "providersAvailable": {
+    "gemini": true,
+    "groq": true
+  },
+  "compactSummary": "CRYPTO-FUTURES-15M: status=research_hold v2=acc=0.287 f1=0.279 ll=1.126 ece=0.113 reasons=overall_log_loss_improvement_insufficient,overall_macro_f1_regressed,overall_accuracy_regressed,btcusdt-futures-15m-52d:macro_f1_regressed,btcusdt-futures-15m-52d:accuracy_regressed,ethusdt-futures-15m-52d:macro_f1_regressed,ethusdt-futures-15m-52d:accuracy_regressed\nCRYPTO-FUTURES-1H: status=research_hold v2=acc=0.145 f1=0.105 ll=1.241 ece=0.293 reasons=overall_log_loss_improvement_insufficient,overall_macro_f1_regressed,btcusdt-futures-1h-83d:macro_f1_regressed,ethusdt-futures-1h-83d:log_loss_regressed\nSPOT_UPBIT_4H: status=research_hold cand=acc=0.289 f1=0.229 ll=1.152 ece=0.161 reasons=macro_f1_regressed,accuracy_regressed\nKR-STOCK-1D: status=research_hold cand=acc=0.330 f1=0.318 ll=1.151 ece=0.119 reasons=macro_f1_regressed,accuracy_regressed\nUS-STOCK-1D: status=research_hold cand=acc=0.267 f1=0.259 ll=1.170 ece=0.158 reasons=macro_f1_regressed,accuracy_regressed",
+  "failureMemory": {
+    "stats": {
+      "total": 16,
+      "passes": 14,
+      "rollbacks": 2,
+      "reasonCounts": {
+        "macro_f1_regressed": 2,
+        "accuracy_regressed": 1
+      }
+    },
+    "text": "HISTORY: 16 cycles total | PASS=14 ROLLBACK=2\nRECENT CYCLES (oldest -> newest):\n- 2026-11-27 20:02:44 PASS target=crypto-futures-1h model=openai/gpt-oss-20b\n- 2026-11-27 21:02:30 PASS target=crypto-futures-1h model=openai/gpt-oss-20b\n- 2026-11-27 22:02:49 PASS target=crypto-futures-1h model=openai/gpt-oss-20b\n- 2026-11-27 23:03:05 PASS target=crypto-futures-1h model=openai/gpt-oss-20b\n- 2026-11-28 00:03:11 PASS target=crypto-futures-1h model=openai/gpt-oss-20b\n- 2026-11-28 01:02:28 PASS target=crypto-futures-1h model=gemini-3.5-flash-lite\n- 2026-11-28 02:02:37 PASS target=crypto-futures-1h model=gemini-3.5-flash-lite\n- 2026-11-28 02:51:27 ROLLBACK target=crypto-futures-1h model=gemini-3.5-flash-lite focus=calibration failedStage=suite reasons=logLoss_and_ece_not_improved [logLoss=1.2408 macroF1=0.1047 accuracy=0.1445 expectedCalibrationError=0.2928]\n    hypothesis: Refine short-term volatility normalization with an absolute-bounded exponential decay ratio on close-to-high spread to suppress calibration error without reducing prediction sharpness.\nFAILURE REASON COUNTS: macro_f1_regressed×2, accuracy_regressed×1\nGUIDANCE:\n- Repeated macroF1/accuracy regressions: do NOT trade them away for a smaller logLoss. Keep accuracy>=baseline-0.01 and macroF1>=baseline-0.02 while improving logLoss.\n- Balance objective: logLoss and ECE must improve (or hold) while accuracy and macroF1 stay within 0.01/0.02 of baseline."
+  },
+  "suggestion": {
+    "source": "gemini",
+    "model": "gemini-3.5-flash-lite",
+    "target": "crypto-futures-1h",
+    "hypothesis": "Add a bounded momentum preservation feature using a safe signed log ratio of close to multi-hour moving average to help preserve accuracy and macroF1 while supporting logLoss reduction.",
+    "focus": "general",
+    "params": {},
+    "warnings": [],
+    "codeIntent": true,
+    "codeAccepted": false,
+    "codeAdoptedCurrent": false,
+    "codeReasons": [
+      "output_not_object@fixture:0",
+      "output_not_object@fixture:1",
+      "output_not_object@fixture:2",
+      "output_not_object@fixture:3",
+      "output_not_object@fixture:4",
+      "output_not_object@fixture:5",
+      "no_valid_output",
+      "imports_are_forbidden"
+    ]
+  },
+  "gates": {}
+}

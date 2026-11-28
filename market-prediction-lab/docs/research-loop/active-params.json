@@ -1,0 +1,7 @@
+{
+  "learningRate": 0.025,
+  "l2": 0.06,
+  "epochs": 650,
+  "patience": 75,
+  "maxTemperature": 5
+}

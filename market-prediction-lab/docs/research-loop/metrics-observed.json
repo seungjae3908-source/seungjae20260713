@@ -1,0 +1,22 @@
+{
+  "crypto-futures-1h": {
+    "updatedAt": "2026-11-28T02:55:10.160Z",
+    "metrics": {
+      "logLoss": 1.228754554913735,
+      "macroF1": 0.1023036273151711,
+      "accuracy": 0.140625,
+      "expectedCalibrationError": 0.29598120403163775
+    },
+    "status": "research_hold",
+    "reasons": [
+      "overall_log_loss_improvement_insufficient",
+      "overall_macro_f1_regressed",
+      "overall_accuracy_regressed",
+      "temperature_hit_search_ceiling",
+      "btcusdt-futures-1h-83d:macro_f1_regressed"
+    ],
+    "baselineSource": "last-observed",
+    "featureOrderLength": 15,
+    "autoFeatureCount": 0
+  }
+}

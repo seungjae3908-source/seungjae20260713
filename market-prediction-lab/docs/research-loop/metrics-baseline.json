@@ -1,0 +1,22 @@
+{
+  "crypto-futures-1h": {
+    "updatedAt": "2026-11-28T02:55:10.960Z",
+    "target": "crypto-futures-1h",
+    "status": "research_hold",
+    "metrics": {
+      "logLoss": 1.228754554913735,
+      "macroF1": 0.1023036273151711,
+      "accuracy": 0.140625,
+      "expectedCalibrationError": 0.29598120403163775
+    },
+    "reasons": [
+      "overall_log_loss_improvement_insufficient",
+      "overall_macro_f1_regressed",
+      "overall_accuracy_regressed",
+      "temperature_hit_search_ceiling",
+      "btcusdt-futures-1h-83d:macro_f1_regressed"
+    ],
+    "model": "gemini-3.5-flash-lite",
+    "source": "gemini"
+  }
+}
