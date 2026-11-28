@@ -214,3 +214,64 @@ KR 심볼까지 재학습해 시간을 낭비했다.
 - `metrics-observed.json`/`metrics-baseline.json`은 tmp+rename 원자적 쓰기로 기록한다(부분 기록 방지).
 - 크론은 시장별 `flock`(1단계) + 시장별 결과 파일(2단계)로 이중 보호된다. 기존 통합 산출물
   `docs/stock-market-suite-result.json`은 삭제하지 않는다(폴백·비교용).
+
+## 12. 주식 피처 가시성 + 비용/EV 관측 (2단계-b)
+
+### 12.1 주식 스위트의 featureOrder 노출
+
+`run-stock-market-suite.js`의 그룹 결과(및 전체 artifact)에 다음 **가산 필드**를 추가했다.
+스코어링·보정·승격 규칙은 한 줄도 바뀌지 않았다.
+
+```
+featureOrder        : ["return5","...", "afRetSpread", ...]   // 학습에 실제로 쓰인 순서
+featureVisibility   : {
+  applied           : true|false,
+  keys              : ["afRetSpread", ...],   // BASELINE_MODEL.featureOrder와의 정확한 차집합
+  baselineLength    : 15,
+  effectiveLength   : 25,
+  normalizationLength: 25,
+  overlayEnv        : "on"|"auto",
+  marketEnv         : "kr-stock-1d",
+  source            : "trainTinySoftmaxModel(featureOrder)"
+}
+```
+
+- `readTrainedFeatureOrder()`를 `suite-gate.js`로 옮겨 파생/스팟/주식 **세 가지 artifact 모양**을
+  모두 처리한다(`model.featureOrder` 또는 노드 최상위 `featureOrder`). 루프의
+  `report.trainedFeatureOrder`가 주식 타깃에서도 `null`이 아니라 실제 목록이 된다.
+- 학습 미수행(`research_hold`/`data_blocked`)이면 `featureOrder: null` +
+  `featureVisibility.reason="not_trained"`로 명시한다(추측 금지).
+
+### 12.2 비용 테이블
+
+`docs/research-loop/costs.json`(신설, 잠금) — 4개 시장의 왕복 비용(bps)과 시장 특성.
+
+| 시장 | roundTripBps | 구성 | 특성 |
+| --- | --- | --- | --- |
+| `crypto-futures-1h` | 12 | 수수료 4.5/side + 슬리피지 1.5/side + 펀딩 1 | 숏 가능, 펀딩 캐리, 레버리지(3x 기본) |
+| `spot-upbit-4h` | 20 | 수수료 5/side + 슬리피지 5/side | 롱온리(약세 신호=NO-TRADE), 호가 얇음 |
+| `us-stock-1d` | 6 | 스프레드 2/side + 슬리피지 1/side | 무수수료 브로커, 대형주 유동성 가정 |
+| `kr-stock-1d` | 33 | 위탁 1.5/side + **매도 거래세 20** + 스프레드 4 + 슬리피지 3 | 롱온리, 가격제한폭/VI, 호가·거래세 부담 |
+
+`assumedHorizonMoveBps`는 라벨 지평의 평균 절대 이동폭 가정치(120/180/300/350)이며 **관측용 스케일**일 뿐이다.
+
+### 12.3 EV · 회전율 · NO-TRADE 관측
+
+`scripts/lib/auto-dev/cost-model.js`(잠금)가 사이클마다 계산한다.
+
+```
+confusion matrix → predicted counts → 방향성 거래만 집계
+  tradeRate      = (pred bullish + pred bearish) / n      ← turnover proxy
+  noTradeRatio   = pred neutral / n
+  hitRate        = (bullish→bullish + bearish→bearish) / trades
+  breakevenHitRate = 0.5 * (1 + roundTripBps / assumedHorizonMoveBps)
+  evBpsPerTrade  = (2*hitRate - 1) * assumedHorizonMoveBps - roundTripBps
+  evBpsPerSignal = evBpsPerTrade * tradeRate              ← 라벨 중첩 보정(보수적)
+```
+
+- 기록 위치: `metrics-observed.json[target].economics`, `history.jsonl[].economics`,
+  그리고 사이클 로그의 `economics : ev=... (observation only)` 한 줄.
+- **게이트 아님.** 모든 결과에 `observational:true, gating:false`가 박혀 있고, 승격/롤백 판정은
+  이 값을 읽지 않는다. 음의 EV여도 PROMOTED가 가능하다.
+- 실측 시계열을 몇 주 모은 뒤에야 `--baseline-mode`에 EV 조건을 넣을지 결정한다(그때도 별도 승인).
+

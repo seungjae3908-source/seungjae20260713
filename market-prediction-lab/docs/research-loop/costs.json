@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 1,
+  "modelVersion": "cost-model-v1",
+  "updatedAt": "2026-11-28T13:00:00+09:00",
+  "intent": "OBSERVATION ONLY. These numbers feed the EV / turnover / NO-TRADE telemetry in metrics-observed.json and history.jsonl. They are NOT a promotion gate: a cycle can still be PROMOTED with a negative EV estimate. Promote to a gate only after the observation series is reviewed.",
+  "assumptionDisclaimer": "roundTripBps and assumedHorizonMoveBps are operator defaults, not measured fills. assumedHorizonMoveBps is the typical absolute move over the label horizon and only scales the EV estimate; it never changes classification metrics.",
+  "units": {
+    "bps": "1 bp = 0.01% of notional",
+    "assumedHorizonMoveBps": "typical |return| over the label horizon (mean absolute move)"
+  },
+  "markets": {
+    "crypto-futures-1h": {
+      "label": "USDT perpetual futures, 1h bars (Binance/Bybit style)",
+      "roundTripBps": 12,
+      "components": {
+        "feeBpsPerSide": 4.5,
+        "slippageBpsPerSide": 1.5,
+        "fundingBpsPerRoundTrip": 1
+      },
+      "assumedHorizonMoveBps": 120,
+      "longOnly": false,
+      "leverage": { "typical": 3, "max": 10 },
+      "characteristics": [
+        "taker fee dominates the per-trade cost; maker-only execution would roughly halve it",
+        "funding is paid every 8h on the held notional, so multi-bar holds accumulate carry",
+        "perpetual allows short exposure, so bearish signals are executable (unlike spot)",
+        "higher leverage raises liquidation risk, not the edge: EV is computed unlevered"
+      ]
+    },
+    "spot-upbit-4h": {
+      "label": "Upbit KRW spot, 4h bars",
+      "roundTripBps": 20,
+      "components": {
+        "feeBpsPerSide": 5,
+        "slippageBpsPerSide": 5
+      },
+      "assumedHorizonMoveBps": 180,
+      "longOnly": true,
+      "leverage": { "typical": 1, "max": 1 },
+      "characteristics": [
+        "long-only: bearish predictions can only be expressed as NO-TRADE (exit to cash)",
+        "KRW order book is thinner than majors, so the 5bp/side slippage assumption matters most here",
+        "no funding cost; opportunity cost of holding cash is ignored",
+        "fee tier discounts (exchange tokens / volume) are not modelled"
+      ]
+    },
+    "kr-stock-1d": {
+      "label": "KRX cash equity, 1d bars",
+      "roundTripBps": 33,
+      "components": {
+        "commissionBpsPerSide": 1.5,
+        "sellTaxBpsSell": 20,
+        "spreadBpsPerSide": 4,
+        "slippageBpsPerSide": 3
+      },
+      "assumedHorizonMoveBps": 300,
+      "longOnly": true,
+      "leverage": { "typical": 1, "max": 1 },
+      "characteristics": [
+        "securities transaction tax (~0.20% incl. rural levy) is charged on SELL only, so it is a one-sided 20bp",
+        "daily limits (+-30%) and VI halts can make an intended exit unfillable",
+        "higher spread/slippage than US large caps; small caps are worse than this default",
+        "long-only in this research pipeline; short selling is not modelled"
+      ]
+    },
+    "us-stock-1d": {
+      "label": "US cash equity, 1d bars",
+      "roundTripBps": 6,
+      "components": {
+        "commissionBpsPerSide": 0,
+        "spreadBpsPerSide": 2,
+        "slippageBpsPerSide": 1
+      },
+      "assumedHorizonMoveBps": 350,
+      "longOnly": true,
+      "leverage": { "typical": 1, "max": 1 },
+      "characteristics": [
+        "zero-commission brokers still charge the spread; 2bp/side assumes liquid large caps",
+        "SEC/TAF fees are sub-bp at retail size and are folded into slippage",
+        "overnight gaps carry the horizon risk (no intraday stop is modelled)",
+        "long-only in this research pipeline"
+      ]
+    }
+  }
+}

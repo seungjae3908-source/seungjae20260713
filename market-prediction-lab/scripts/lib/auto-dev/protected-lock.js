@@ -61,6 +61,10 @@ export const PROTECTED_PATHS = Object.freeze([
   "scripts/lib/auto-dev/protected-lock.js",
   "scripts/lib/auto-dev/suite-gate.js",
   "scripts/lib/auto-dev/shadow-feature-eval.js",
+  // cost-aware observation layer + its operator cost table (must stay AI-proof:
+  // editing costs.json would let a cycle flatter its own EV estimate)
+  "scripts/lib/auto-dev/cost-model.js",
+  "docs/research-loop/costs.json",
 ]);
 
 export const MANIFEST_RELATIVE_PATH = "docs/research-loop/protected-manifest.json";

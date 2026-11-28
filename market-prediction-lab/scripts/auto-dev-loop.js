@@ -55,10 +55,12 @@ import {
   buildBaselineRecord,
   resultPathCandidates,
   describeSuiteCommand,
+  readTrainedFeatureOrder,
   BASELINE_METRICS_RELATIVE_PATH,
   OBSERVED_METRICS_RELATIVE_PATH,
 } from "./lib/auto-dev/suite-gate.js";
 import { evaluateAutoFeatures } from "./lib/auto-dev/shadow-feature-eval.js";
+import { estimateEconomics, extractMetricsNode, loadCostConfig, resolveMarketCost } from "./lib/auto-dev/cost-model.js";
 import {
   LEGACY_PROMOTED_FEATURE_RELATIVE_PATH,
   normalizeMarket,
@@ -237,31 +239,6 @@ function runCommand(command, commandArgs, { cwd, timeoutMs = 600_000, env = proc
 function tail(text, lines = 12, maxChars = 1500) {
   const sliced = String(text ?? "").trim().split(/\r?\n/).slice(-lines).join("\n");
   return sliced.length > maxChars ? `...${sliced.slice(-maxChars)}` : sliced;
-}
-
-/** Reads the trained candidate model's featureOrder to prove the overlay landed. */
-function readTrainedFeatureOrder(suiteResult, target) {
-  if (!suiteResult || typeof suiteResult !== "object") return null;
-  const nodes = [];
-  if (target.modelPath?.length) {
-    let cursor = suiteResult;
-    for (const key of target.modelPath) cursor = cursor?.[key];
-    if (cursor) nodes.push(cursor);
-  } else {
-    if (suiteResult.model) nodes.push(suiteResult.model);
-    if (suiteResult.models && typeof suiteResult.models === "object") nodes.push(...Object.values(suiteResult.models));
-  }
-  for (const node of nodes) {
-    const order = node?.model?.featureOrder ?? node?.featureOrder;
-    if (Array.isArray(order) && order.length > 0) {
-      return Object.freeze({
-        length: order.length,
-        autoFeatures: order.filter((key) => typeof key === "string" && key.startsWith("af")).length,
-        keys: order.filter((key) => typeof key === "string" && key.startsWith("af")),
-      });
-    }
-  }
-  return null;
 }
 
 async function readJsonIfExists(absPath) {
@@ -619,6 +596,32 @@ async function runCycle({ labRoot, args, cycleIndex }) {
     if (!suite.ok) fail("suite", gates.suite, ["suite_run_failed"]);
     else if (!judgement.pass) fail("suite", gates.suite, judgement.reasons.length ? judgement.reasons : ["suite_judgement_failed"]);
     report.suiteAfter = after;
+
+    /* Cost-aware OBSERVATION (never a gate) ------------------------------
+     * Classification metrics are cost-blind. We publish EV / turnover /
+     * NO-TRADE next to them so the operator can see whether an "improvement"
+     * could survive fees+slippage. `gating:false` is carried in the payload and
+     * nothing below this block reads these numbers for promotion. */
+    try {
+      const costConfig = loadCostConfig(labRoot);
+      const cost = resolveMarketCost(costConfig.config, target.market ?? target.id);
+      const metricsNode = extractMetricsNode(suiteResult, target);
+      report.economics = estimateEconomics({
+        market: target.market ?? target.id,
+        metrics: metricsNode,
+        cost,
+        meta: {
+          target: target.id,
+          artifact: suiteArtifact.path,
+          costConfigPath: costConfig.path,
+          costWarnings: costConfig.warnings,
+          featureOrderLength: report.trainedFeatureOrder?.length ?? null,
+          autoFeatureCount: report.trainedFeatureOrder?.autoFeatures ?? 0,
+        },
+      });
+    } catch (error) {
+      report.economics = { available: false, observational: true, gating: false, reason: `economics_failed:${String(error?.message ?? error).slice(0, 100)}` };
+    }
   } else if (!report.failedStage && !args.suite) {
     gates.suite = { ok: true, skipped: true, reason: "skip_suite_flag" };
   }
@@ -636,6 +639,8 @@ async function runCycle({ labRoot, args, cycleIndex }) {
       baselineSource: report.baselineSource,
       featureOrderLength: report.trainedFeatureOrder?.length ?? null,
       autoFeatureCount: report.trainedFeatureOrder?.autoFeatures ?? 0,
+      featureKeys: report.trainedFeatureOrder?.keys ?? null,
+      economics: report.economics ?? null,
     };
     writeJsonAtomicSync(resolve(labRoot, OBSERVED_METRICS_RELATIVE_PATH), observed);
   }
@@ -738,6 +743,7 @@ async function runCycle({ labRoot, args, cycleIndex }) {
       adoptionFingerprint: report.code.adoption?.shadow?.fingerprint ?? null,
     },
     featureOrder: report.trainedFeatureOrder ?? null,
+    economics: report.economics ?? null,
     baselineSource: report.baselineSource ?? null,
     metrics: report.suiteAfter?.metrics ?? null,
     baseline: before?.metrics ?? null,
@@ -865,6 +871,13 @@ async function main() {
       if (report.baselineSource) lines.push(`baseline     : mode=${report.baselineModeLabel ?? "relative"} source=${report.baselineSource}`);
       if (report.code?.promotedFeaturePath) lines.push(`promotedPath : ${report.code.promotedFeaturePath}${report.code.promotedFeatureWritten ? " (written)" : ""}`);
       if (report.suiteArtifactPath) lines.push(`suiteArtifact: ${report.suiteArtifactPath}`);
+      if (report.economics?.available) {
+        const e = report.economics;
+        lines.push(`economics    : ev=${e.evBpsPerTrade ?? "n/a"}bps/trade ev/signal=${e.evBpsPerSignal ?? "n/a"}bps hit=${e.hitRateMarginBps === null ? "n/a" : `${e.stats.hitRate}`} breakeven=${e.breakevenHitRate} cost=${e.roundTripBps}bps no-trade=${e.noTradeRatio} turnover=${e.turnoverProxy} (observation only)`);
+        if (e.notes?.length) lines.push(`  econNotes  : ${e.notes.join(",")}`);
+      } else if (report.economics) {
+        lines.push(`economics    : unavailable (${report.economics.reason}) (observation only)`);
+      }
       if (report.trainedFeatureOrder) {
         lines.push(`featureOrder : ${report.trainedFeatureOrder.length} features (auto=${report.trainedFeatureOrder.autoFeatures}) ${report.trainedFeatureOrder.keys.join(",")}`);
       }

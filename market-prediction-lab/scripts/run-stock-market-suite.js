@@ -193,6 +193,9 @@ async function writeResearchHold({ group, datasets, split, outputRoot, candidate
     },
     liveExecutionAllowed: false,
     privateAccountRequestAllowed: false,
+    // Feature visibility (additive, reporting only): nothing was trained here.
+    featureOrder: null,
+    featureVisibility: { applied: false, reason: "not_trained", baselineLength: BASELINE_MODEL.featureOrder.length },
     model: null,
   };
   await writeJsonAtomically(resolve(outputRoot, "models", `${group}.json`), artifact);
@@ -242,6 +245,27 @@ async function trainGroup({ group, datasets, outputRoot, candidateRoot }) {
   }));
   const allDatasetsNonRegressive = Object.values(perDataset).every((item) => item.comparison.promoted || item.comparison.reason === "candidate_not_materially_better");
   const researchEligible = comparison.promoted && crossSymbol && allDatasetsNonRegressive;
+
+  /* Feature visibility (additive, reporting only) -------------------------
+   * `calibrated.featureOrder` is exactly what the trainer used, including any
+   * promoted auto-features appended by the overlay. Exposing it here lets
+   * auto-dev record `featureOrder` for stock targets instead of `null`.
+   * Scoring, calibration and promotion rules below are untouched. */
+  const effectiveFeatureOrder = Array.isArray(calibrated.featureOrder) ? [...calibrated.featureOrder] : null;
+  const baselineFeatureOrder = BASELINE_MODEL.featureOrder;
+  const derivedFeatureKeys = effectiveFeatureOrder
+    ? effectiveFeatureOrder.filter((key) => !baselineFeatureOrder.includes(key))
+    : [];
+  const featureVisibility = Object.freeze({
+    applied: derivedFeatureKeys.length > 0,
+    keys: Object.freeze(derivedFeatureKeys),
+    baselineLength: baselineFeatureOrder.length,
+    effectiveLength: effectiveFeatureOrder?.length ?? 0,
+    normalizationLength: Array.isArray(calibrated.normalization?.mean) ? calibrated.normalization.mean.length : null,
+    overlayEnv: process.env.MPL_AUTO_FEATURES ?? "auto",
+    marketEnv: process.env.MPL_MARKET ?? null,
+    source: "trainTinySoftmaxModel(featureOrder)",
+  });
   const artifact = {
     schemaVersion: 1,
     status: researchEligible ? "research_candidate" : "research_hold",
@@ -258,6 +282,8 @@ async function trainGroup({ group, datasets, outputRoot, candidateRoot }) {
       "classification_metrics_are_not_trading_pnl",
     ],
     model: calibrated,
+    featureOrder: effectiveFeatureOrder,
+    featureVisibility,
     baselineTest: metricSummary(baseline),
     candidateTest: metricSummary(candidate),
     comparison,
@@ -275,6 +301,8 @@ async function trainGroup({ group, datasets, outputRoot, candidateRoot }) {
     classCounts,
     modelId: calibrated.id,
     modelSha256: sha256Json(calibrated),
+    featureOrder: effectiveFeatureOrder,
+    featureVisibility,
     temperature: calibrated.temperature,
     training: calibrated.training,
     calibration: calibrated.calibration,

@@ -313,6 +313,45 @@ export function judgeSuiteOutcomeRelative({ target, before, after, suiteStatus, 
   };
 }
 
+/**
+ * Read the featureOrder the suite actually trained with.
+ *
+ * Every suite artifact exposes it differently: derivatives under `model.featureOrder`,
+ * spot/stock now also at the model node's top level (stage-2b "feature visibility").
+ * `featureVisibility.keys` is preferred for the derived-feature list because it is an
+ * exact diff against BASELINE_MODEL.featureOrder rather than an "af*" prefix guess.
+ */
+export function readTrainedFeatureOrder(suiteResult, target) {
+  if (!suiteResult || typeof suiteResult !== "object" || !target) return null;
+  const nodes = [];
+  if (target.modelPath?.length) {
+    let cursor = suiteResult;
+    for (const key of target.modelPath) {
+      if (cursor === null || typeof cursor !== "object") { cursor = null; break; }
+      cursor = cursor[key];
+    }
+    if (cursor) nodes.push(cursor);
+  } else {
+    if (suiteResult.model) nodes.push(suiteResult.model);
+    if (suiteResult.models && typeof suiteResult.models === "object") nodes.push(...Object.values(suiteResult.models));
+  }
+  for (const node of nodes) {
+    const order = node?.model?.featureOrder ?? node?.featureOrder;
+    if (!Array.isArray(order) || order.length === 0) continue;
+    const visibility = node?.featureVisibility ?? node?.model?.featureVisibility ?? null;
+    const derivedKeys = Array.isArray(visibility?.keys)
+      ? visibility.keys.map(String)
+      : order.filter((key) => typeof key === "string" && key.startsWith("af"));
+    return Object.freeze({
+      length: order.length,
+      autoFeatures: derivedKeys.length,
+      keys: [...derivedKeys],
+      baselineLength: Number.isFinite(visibility?.baselineLength) ? visibility.baselineLength : null,
+    });
+  }
+  return null;
+}
+
 /** Build the next baseline record (only called on PASS). */
 export function buildBaselineRecord({ target, after, metrics, extra = {} }) {
   return Object.freeze({

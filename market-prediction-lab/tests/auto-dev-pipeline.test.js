@@ -33,7 +33,17 @@ import {
   resolveTarget,
   resultPathCandidates,
   describeSuiteCommand,
+  readTrainedFeatureOrder,
 } from "../scripts/lib/auto-dev/suite-gate.js";
+import {
+  COSTS_RELATIVE_PATH,
+  DEFAULT_ROUND_TRIP_BPS,
+  estimateEconomics,
+  extractDirectionalStats,
+  extractMetricsNode,
+  loadCostConfig,
+  resolveMarketCost,
+} from "../scripts/lib/auto-dev/cost-model.js";
 
 const GOOD_MODULE = `
 export const AUTO_FEATURE_KEYS = Object.freeze(["afA", "afB"]);
@@ -410,4 +420,141 @@ test("stock suite scope env rejects an unknown group without touching the networ
   assert.equal(result.status, 1);
   assert.match(result.stderr, /did not match any spec group: not-a-group/);
   assert.match(result.stderr, /kr-stock-1d,us-stock-1d/);
+});
+
+/* ---------------- stage-2b: feature visibility + cost observation ---------------- */
+
+test("suite artifacts expose the featureOrder actually trained (stock visibility)", () => {
+  const kr = resolveTarget("kr-stock-1d");
+  // Shape now written by run-stock-market-suite.js (compact model node).
+  const stockArtifact = {
+    models: {
+      "kr-stock-1d": {
+        status: "research_hold",
+        featureOrder: [...Array.from({ length: 15 }, (_, index) => `f${index}`), "afA", "afB"],
+        featureVisibility: { applied: true, keys: ["afA", "afB"], baselineLength: 15, effectiveLength: 17 },
+        candidateTest: { accuracy: 0.5, macroF1: 0.4, logLoss: 1.1, expectedCalibrationError: 0.1 },
+      },
+    },
+  };
+  const order = readTrainedFeatureOrder(stockArtifact, kr);
+  assert.equal(order.length, 17);
+  assert.equal(order.autoFeatures, 2);
+  assert.deepEqual(order.keys, ["afA", "afB"]);
+  assert.equal(order.baselineLength, 15);
+
+  // Un-augmented run: 15 baseline features, no derived keys, still not null.
+  const plain = {
+    models: { "kr-stock-1d": { featureOrder: Array.from({ length: 15 }, (_, index) => `f${index}`), featureVisibility: { applied: false, keys: [], baselineLength: 15, effectiveLength: 15 } } },
+  };
+  const plainOrder = readTrainedFeatureOrder(plain, kr);
+  assert.equal(plainOrder.length, 15);
+  assert.equal(plainOrder.autoFeatures, 0);
+
+  // Legacy derivatives shape (model.featureOrder) keeps working.
+  const derivatives = { models: { "crypto-futures-1h": { model: { featureOrder: ["return5", "afRetSpread"] } } } };
+  const derivativesOrder = readTrainedFeatureOrder(derivatives, resolveTarget("crypto-futures-1h"));
+  assert.equal(derivativesOrder.length, 2);
+  assert.deepEqual(derivativesOrder.keys, ["afRetSpread"]);
+
+  // Not trained -> null, never a bogus list.
+  assert.equal(readTrainedFeatureOrder({ models: { "kr-stock-1d": { status: "not_trained" } } }, kr), null);
+});
+
+const CONFUSION = {
+  bullish: { bullish: 60, neutral: 20, bearish: 20 },
+  neutral: { bullish: 15, neutral: 60, bearish: 25 },
+  bearish: { bullish: 25, neutral: 25, bearish: 50 },
+};
+
+test("cost model turns a confusion matrix into EV / turnover / NO-TRADE", () => {
+  const stats = extractDirectionalStats({ confusion: CONFUSION });
+  assert.equal(stats.sampleCount, 300);
+  assert.equal(stats.trades, 60 + 20 + 15 + 25 + 25 + 50); // bullish+bearish predicted columns
+  assert.equal(stats.directionalHits, 110);
+  assert.ok(Math.abs(stats.noTradeRatio - 105 / 300) < 1e-9);
+
+  const economics = estimateEconomics({
+    market: "kr-stock-1d",
+    metrics: { confusion: CONFUSION },
+    cost: { source: "test", roundTripBps: 33, assumedHorizonMoveBps: 300, longOnly: true },
+  });
+  assert.equal(economics.observational, true);
+  assert.equal(economics.gating, false, "cost model must never gate");
+  assert.equal(economics.roundTripBps, 33);
+  const hitRate = 110 / 195; // directional hits over bullish+bearish predictions
+  assert.ok(Math.abs(economics.stats.hitRate - Number(hitRate.toFixed(6))) < 1e-6);
+  assert.ok(Math.abs(economics.breakevenHitRate - Number((0.5 * (1 + 33 / 300)).toFixed(6))) < 1e-6);
+  const expectedEv = (2 * hitRate - 1) * 300 - 33;
+  assert.ok(Math.abs(economics.evBpsPerTrade - Number(expectedEv.toFixed(2))) < 1e-9);
+  assert.ok(Math.abs(economics.evBpsPerSignal - Number((expectedEv * economics.turnoverProxy).toFixed(2))) < 1e-9);
+  assert.equal(economics.turnoverProxy, economics.stats.tradeRate);
+  assert.ok(economics.notes.includes("long_only_market_bearish_signals_not_executable"));
+
+  // All-neutral model: no trades, still reported (no divide-by-zero, no throw).
+  const allNeutral = extractDirectionalStats({ confusion: {
+    bullish: { bullish: 0, neutral: 100, bearish: 0 },
+    neutral: { bullish: 0, neutral: 100, bearish: 0 },
+    bearish: { bullish: 0, neutral: 100, bearish: 0 },
+  } });
+  assert.equal(allNeutral.trades, 0);
+  assert.equal(allNeutral.noTradeRatio, 1);
+  const neutralEconomics = estimateEconomics({ market: "us-stock-1d", metrics: { confusion: {
+    bullish: { bullish: 0, neutral: 100, bearish: 0 },
+    neutral: { bullish: 0, neutral: 100, bearish: 0 },
+    bearish: { bullish: 0, neutral: 100, bearish: 0 },
+  } }, cost: { roundTripBps: 6, assumedHorizonMoveBps: 350 } });
+  assert.equal(neutralEconomics.available, true);
+  assert.ok(neutralEconomics.notes.includes("no_directional_predictions_all_neutral"));
+
+  // Missing/!broken matrix degrades to available:false, never throws.
+  const unavailable = estimateEconomics({ market: "us-stock-1d", metrics: {}, cost: { roundTripBps: 6, assumedHorizonMoveBps: 350 } });
+  assert.equal(unavailable.available, false);
+  assert.equal(unavailable.reason, "confusion_matrix_unavailable");
+});
+
+test("costs.json defines all four markets and stays observation-only", () => {
+  const labRoot = new URL("..", import.meta.url).pathname;
+  const { config, warnings } = loadCostConfig(labRoot);
+  assert.ok(config, `costs.json should load: ${warnings.join(",")}`);
+  assert.equal(warnings.length, 0);
+  assert.deepEqual(Object.keys(config.markets).sort(), ["crypto-futures-1h", "kr-stock-1d", "spot-upbit-4h", "us-stock-1d"]);
+  assert.match(config.intent, /OBSERVATION ONLY/);
+
+  for (const market of Object.keys(DEFAULT_ROUND_TRIP_BPS)) {
+    const entry = config.markets[market];
+    assert.ok(Number.isFinite(entry.roundTripBps) && entry.roundTripBps > 0, `${market} roundTripBps`);
+    assert.ok(Number.isFinite(entry.assumedHorizonMoveBps) && entry.assumedHorizonMoveBps > 0, `${market} assumedHorizonMoveBps`);
+    assert.ok(Array.isArray(entry.characteristics) && entry.characteristics.length > 0, `${market} characteristics`);
+    assert.ok(entry.components && typeof entry.components === "object", `${market} components`);
+  }
+  // Market-specific structure: KR sell tax, futures funding+leverage, spot long-only.
+  assert.ok(config.markets["kr-stock-1d"].components.sellTaxBpsSell >= 15);
+  assert.ok(config.markets["crypto-futures-1h"].components.fundingBpsPerRoundTrip >= 1);
+  assert.ok(config.markets["crypto-futures-1h"].leverage.max > 1);
+  assert.equal(config.markets["spot-upbit-4h"].longOnly, true);
+  assert.equal(config.markets["us-stock-1d"].longOnly, true);
+  // Cost order sanity: US cheapest, KR most expensive.
+  const bps = Object.fromEntries(Object.entries(config.markets).map(([key, value]) => [key, value.roundTripBps]));
+  assert.ok(bps["us-stock-1d"] < bps["crypto-futures-1h"]);
+  assert.ok(bps["crypto-futures-1h"] < bps["spot-upbit-4h"]);
+  assert.ok(bps["spot-upbit-4h"] < bps["kr-stock-1d"]);
+
+  // Missing file -> builtin defaults, no throw.
+  const missing = loadCostConfig(join(tmpdir(), "auto-dev-no-such-lab"));
+  assert.equal(missing.config, null);
+  assert.ok(missing.warnings.includes("costs_file_missing"));
+  const fallback = resolveMarketCost(missing.config, "kr-stock-1d");
+  assert.equal(fallback.source, "builtin_default");
+  assert.equal(fallback.roundTripBps, DEFAULT_ROUND_TRIP_BPS["kr-stock-1d"]);
+});
+
+test("metrics node extraction matches each artifact shape", () => {
+  const stock = { models: { "kr-stock-1d": { candidateTest: { accuracy: 1 } } } };
+  assert.deepEqual(extractMetricsNode(stock, resolveTarget("kr-stock-1d")), { accuracy: 1 });
+  const derivatives = { models: { "crypto-futures-1h": { v2Test: { accuracy: 2 } } } };
+  assert.deepEqual(extractMetricsNode(derivatives, resolveTarget("crypto-futures-1h")), { accuracy: 2 });
+  const spot = { candidateTest: { accuracy: 3 } };
+  assert.deepEqual(extractMetricsNode(spot, resolveTarget("spot-upbit-4h")), { accuracy: 3 });
+  assert.equal(extractMetricsNode({}, resolveTarget("kr-stock-1d")), null);
 });
