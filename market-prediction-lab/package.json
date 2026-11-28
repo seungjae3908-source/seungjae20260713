@@ -39,6 +39,7 @@
     "backtest:v4:history": "node scripts/run-v4-history.js",
     "backtest:v5:history": "node scripts/run-v5-history.js",
     "backtest:v6:history": "node scripts/run-v6-history.js",
-    "shadow:cycle": "node scripts/run-shadow-cycle.js"
+    "shadow:cycle": "node scripts/run-shadow-cycle.js",
+    "research:loop": "node scripts/run-research-loop.js"
   }
 }

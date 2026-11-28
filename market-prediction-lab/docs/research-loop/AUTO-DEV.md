@@ -27,6 +27,9 @@ node scripts/auto-dev-loop.js --target US_STOCK_1D
 | `--dry-run` | 쓰기·커밋·스위트 실행 금지. AI 라우팅/코드 검증/섀도 채점까지만 |
 | `--target <id>` | `crypto-futures-1h`(기본), `spot-upbit-4h`/`SPOT_UPBIT_4H`, `kr-stock-1d`/`KR_STOCK_1D`, `us-stock-1d` |
 | `--no-code` | 코드(피처) 제안 무시하고 하이퍼파라미터만 반영 |
+| `--baseline-mode <m>` | `relative`(기본: 직전 실측 대비 상대 개선) / `absolute`(스위트 자체 v1 대비 규칙) |
+| `--no-overlay` | 스위트에 `MPL_AUTO_FEATURES=on`을 넘기지 않음(승격 피처 미사용) |
+| `--no-adopt-current` | 현재 `auto-features.js`가 게이트를 통과해도 last-good으로 채택하지 않음 |
 | `--skip-suite` | 3단계 스위트 생략(스모크용, 승격 근거 약함) |
 | `--no-commit` | 게이트 통과해도 git commit 생략 |
 | `--no-ai` / `--require-ai` | AI 미호출 / AI 불가 시 즉시 중단(exit 3) |
@@ -46,7 +49,9 @@ guard(보호파일 해시 검증) → Failure Memory 요약(history.jsonl)
   → 코드 후보: 정적검증 → 동적검증(격리 import, NaN/Infinity/문자열/null 픽스처, 결정성·범위)
      → 섀도 채점(오프라인 합성 캔들, 실제 학습기 재사용) 미통과 시 폐기
   → latest-cycle.json 기록 + apply-hypothesis-params.js apply
-  → gate1 npm run check → gate2 npm run test:temporal → gate3 대상 스위트 + 승격 판정
+  → [채택] 코드가 없으면 현재 auto-features.js 자체를 같은 게이트로 평가해 last-good 승격
+  → gate1 npm run check → gate2 npm run test:temporal
+  → gate3 대상 스위트(MPL_AUTO_FEATURES=on, 승격 피처 포함 학습) + 상대(relative) 승격 판정
   → post-guard(보호파일 재검증)
   → PASS: last-good 갱신 + auto-dev 커밋 / FAIL: auto-features.js 원복 + last-good-params 복구 + history 기록
 ```
@@ -65,7 +70,10 @@ guard(보호파일 해시 검증) → Failure Memory 요약(history.jsonl)
 | `docs/research-loop/protected-manifest.json` | 보호 파일 해시(37개) | ❌ 잠금 |
 | `docs/research-loop/{latest-cycle,active-params,last-good-params}.json`, `history.jsonl` | 기존 래퍼와 공유하는 상태 | 데이터 |
 | `docs/research-loop/metrics-baseline.json` | PASS 시점의 대상 스위트 지표(다음 사이클 회귀 판정 기준) | 데이터 |
-| `docs/research-loop/auto-features.last-good.js` | 마지막 승격 시점 피처 파일 스냅샷 | 데이터 |
+| `docs/research-loop/auto-features/{market}.last-good.js` | **시장별** 마지막 승격 피처 스냅샷(정본). `{market}` = `crypto-futures-1h` / `spot-upbit-4h` / `kr-stock-1d` / `us-stock-1d` | 데이터 |
+| `docs/research-loop/auto-features/reverted/` | 강등된 피처 모듈 보관(삭제 아님, 증거) | 데이터 |
+| `docs/research-loop/auto-features.last-good.js` | **레거시 전역 파일 — 읽기 전용 폴백**. 2단계 이후 루프는 이 파일을 덮어쓰지 않는다 | 데이터(읽기전용) |
+| `docs/stock-market-suite-result.{kr-stock-1d,us-stock-1d}.json` | 시장별 주식 스위트 산출물(정본). `docs/stock-market-suite-result.json`은 레거시 폴백 | 데이터 |
 
 ## 4. 잠금(보호) 대상
 
@@ -112,3 +120,97 @@ pm2 save
   자동으로 붙지 않는다(기존 모델 바이트 동일성 유지). 코드 승격은 섀도 채점 근거와 함께 기록된다.
 - 스위트는 실데이터를 네트워크에서 받으므로 실행 중 디스크/메모리 사용이 늘어난다.
 - 롤백은 **사이클 시작 시점 파일 내용**으로 복원한다(untracked 파일이라 `git checkout` 불가).
+
+## 8. 승격 피처 → 실제 학습 경로 연결 (overlay)
+
+`src/features/auto-feature-plan.js`(잠금)가 유일한 연결 지점이다.
+
+### 8.1 시장별 격리 (2단계)
+
+승격 피처는 **시장별로 분리**된다. 루프는 스위트 실행 시 `MPL_MARKET=<target id>`를 주입하고,
+플랜 로더는 다음 순서로 해석한다.
+
+```
+docs/research-loop/auto-features/<MPL_MARKET>.last-good.js   ← 정본(있으면 사용)
+docs/research-loop/auto-features.last-good.js                ← 레거시 전역(읽기 전용 폴백)
+(없음)                                                        ← overlay 비활성
+```
+
+- `MPL_MARKET` 미설정(레거시 호출자·수동 실행)이면 **동작은 2단계 이전과 완전히 동일**하다.
+- 시장 파일이 없으면 레거시 전역 파일로 폴백하고 사유를 `legacy_global_fallback`으로 남긴다
+  (plan.reason=`promoted_features_legacy_fallback`).
+- 오타/미지의 시장값은 `normalizeMarket()`이 `null`로 만들어 **다른 시장 파일을 절대 집지 않는다.**
+- 이관: 기존 전역 파일을 그대로 두면 첫 사이클에 각 시장이 알아서 폴백으로 시작하고,
+  해당 시장에서 승격이 일어날 때 `<market>.last-good.js`가 새로 생성된다.
+
+### 8.2 학습 경로 연결
+
+- 승격 파일이 존재하면 `buildTrainingRecords`가
+  레코드 `features`에 승격 피처를 append하고, `trainTinySoftmaxModel`이
+  `featureOrder = BASELINE_MODEL.featureOrder + 승격 키`로 확장한다 → **스위트 산출물의
+  `model.featureOrder`에 실제로 반영**(예: 1h 스위트 15 → 25).
+- 채점 로직(`evaluateTinyModel`, `calibrateTemperature`, `compareCandidateToBaseline`,
+  `test:temporal`, 승격 규칙)은 **한 줄도 바뀌지 않았다**. 스위트 파일도 수정하지 않았다.
+- 방어: 파일 없음/문법 오류/키 개수 이상/중복 키/기저 피처와 충돌/NaN·Infinity/±8 초과/
+  null 입력에서 throw/키 집합 불안정/시간누수 냄새(`futureClose`, `label.`, `horizon[` 등)가
+  감지되면 **즉시 기저 피처 셋으로 폴백**한다. 폴백 사유는 그대로 로그에 남는다.
+- 활성화 규칙: `MPL_AUTO_FEATURES=on|off`(강제) · 미설정 시 "승격 파일 존재 + `node --test`
+  프로세스 아님"이면 자동. 그래서 **시험 배터리는 항상 15피처로 결정론적으로 유지**된다.
+
+### 승격/강등 안전판
+
+- 같은 사이클에서 승격 피처로 학습한 뒤 상대 판정이 실패하면 해당 시장의
+  `auto-features/<market>.last-good.js`를 `auto-features/reverted/auto-features.reverted-<ts>.js`로
+  **보관 이동**(삭제 아님)한다. 재채택 금지 검사는 `reverted/`와 레거시 루프 디렉터리를 모두 훑는다.
+- 단, 비교 기준선이 15피처(비증강)였다면 데이터 변동과 피처 효과를 구분할 수 없으므로
+  `overlay_attribution_inconclusive`로 기록하고 **강등하지 않는다**(교란 방지).
+- 한 번 강등된 파일과 내용 해시가 같은 모듈은 재채택하지 않는다(진동 방지).
+
+## 9. 상대(relative) 승격 판정
+
+`--baseline-mode relative`(기본)는 **이번 실측 vs 직전 기준선**을 비교한다.
+기준선 우선순위: `metrics-baseline.json`(마지막 승격) → `metrics-observed.json`(마지막 관측)
+→ 스위트 실행 직전 산출물(동일 사이클 실측).
+
+통과 조건:
+```
+(logLoss 개선 ≥ 0.002  또는  ECE 개선 ≥ 0.01 이면서 logLoss 악화 ≤ 0.002)
+AND macroF1 변화 ≥ -0.005 AND accuracy 변화 ≥ -0.005
+```
+기술적 실패(`suite status=fail`), 비유한 지표는 모드와 무관하게 차단한다.
+`absolute` 모드는 기존처럼 스위트 자체의 v1 대비 규칙(엄격)을 쓴다.
+
+## 10. AI 폴백 체인
+
+- Gemini: `GEMINI_MODEL` → `gemini-2.5-flash-lite` → `gemini-2.5-flash`
+  (Gemini 쿼터는 프로젝트 단위이므로 429면 곧바로 Groq로 전환)
+- Groq: `llama-3.3-70b-versatile` → `qwen/qwen3-32b` → `openai/gpt-oss-20b`
+  (`GROQ_MODEL`에 커스텀 모델이 있으면 그 모델을 먼저 시도한 뒤 표준 체인)
+  Groq 한도는 모델별이므로 429/403이어도 같은 제공자의 다음 모델을 계속 시도한다.
+
+## 11. KR/US 주식 스위트 산출물 분리 (2단계)
+
+문제: `research:stocks`는 KR 3종 + US 3종을 한 프로세스에서 전부 수집·학습하고 **단일 결과 파일**에
+덮어썼다. KR(16:10)과 US(07:50) 크론이 겹치거나 연달아 돌면 서로의 산출물을 지웠고, US 사이클이
+KR 심볼까지 재학습해 시간을 낭비했다.
+
+해결(전부 **가산적**, env 미설정 시 기존 동작과 동일):
+
+- `scripts/run-stock-market-suite.js`: `MPL_SUITE_GROUPS`(콤마 구분)로 `spec.group`을 필터한다.
+  - 미설정/빈 값 → `ACTIVE_SPECS === SUITE_SPECS` (레거시와 동일 경로).
+  - `MPL_SUITE_GROUPS=kr-stock-1d` → KR 3종만 수집·학습(`datasetCount=3`), 리포트 `scope`에
+    `groups`/`requestedGroups`/`scopedByEnv` 기록.
+  - 알 수 없는 그룹이면 네트워크 요청 전에 즉시 exit 1(오타로 전 시장을 재학습하는 사고 방지).
+- `suite-gate.js` 대상 정의가 시장별 실행 정보를 갖는다.
+
+| 대상 | suiteEnv | resultPath | legacyResultPath | 후보 모델 |
+| --- | --- | --- | --- | --- |
+| `kr-stock-1d` | `MPL_SUITE_GROUPS=kr-stock-1d` | `docs/stock-market-suite-result.kr-stock-1d.json` | `docs/stock-market-suite-result.json` | `docs/stock-candidate-models/kr-stock-1d` |
+| `us-stock-1d` | `MPL_SUITE_GROUPS=us-stock-1d` | `docs/stock-market-suite-result.us-stock-1d.json` | `docs/stock-market-suite-result.json` | `docs/stock-candidate-models/us-stock-1d` |
+
+- `auto-dev-loop.js`는 `suiteScript`가 있으면 `npm run` 대신 `node scripts/... <args>`로 직접 실행하고,
+  산출물은 **정본 → 레거시** 순으로 읽는다(`resultPathCandidates`). AI 프롬프트용 요약
+  (`buildCompactSummary`)도 KR/US 파일을 각각 읽어 병합하므로 분리 후에도 비어 보이지 않는다.
+- `metrics-observed.json`/`metrics-baseline.json`은 tmp+rename 원자적 쓰기로 기록한다(부분 기록 방지).
+- 크론은 시장별 `flock`(1단계) + 시장별 결과 파일(2단계)로 이중 보호된다. 기존 통합 산출물
+  `docs/stock-market-suite-result.json`은 삭제하지 않는다(폴백·비교용).

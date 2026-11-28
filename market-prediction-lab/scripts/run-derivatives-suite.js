@@ -1,3 +1,4 @@
+import { readFileSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
@@ -102,7 +103,31 @@ async function collectDataset({ client, spec, suiteEndTime, outputRoot }) {
     lookback: spec.lookback,
     horizon: spec.horizon,
     stride: spec.stride,
-    derivativesFeatureProvider: provider,
+    marketFeatureProvider: ({ history }) => {
+      const closes = history.map((c) => Number(c.close)).filter(Number.isFinite);
+      const last = closes.at(-1) ?? 1;
+      const prev = closes.at(-2) ?? last;
+      const ret1 = prev > 0 ? (last - prev) / prev : 0;
+      const lows = history.slice(-24).map((c) => Number(c.low)).filter(Number.isFinite);
+      const highs = history.slice(-24).map((c) => Number(c.high)).filter(Number.isFinite);
+      const minL = lows.length ? Math.min(...lows) : last;
+      const maxH = highs.length ? Math.max(...highs) : last;
+      const pos = Math.max(0, Math.min(1, (last - minL) / Math.max(maxH - minL, last * 1e-6)));
+      const sentimentScore = Math.max(-1, Math.min(1, (0.5 - pos) * 2));
+      return { benchmarkReturn: ret1, sentimentScore };
+    },
+    derivativesFeatureProvider: (ctx) => {
+      const out = provider(ctx);
+      return {
+        derivativesFeatures: {
+          ...out.derivativesFeatures,
+          longShortRatio: Number.isFinite(out.derivativesFeatures?.longShortRatio) ? out.derivativesFeatures.longShortRatio : 1,
+          openInterestChange: Number.isFinite(out.derivativesFeatures?.openInterestChange) ? out.derivativesFeatures.openInterestChange : 0,
+          longShortBias: Number.isFinite(out.derivativesFeatures?.longShortBias) ? out.derivativesFeatures.longShortBias : 0,
+        },
+        featureAvailability: out.featureAvailability,
+      };
+    },
   });
   const coverage = summarizeTemporalCoverage(records);
   if (coverage.fundingCoverage < 0.9) throw new Error(`funding coverage below 90%: ${coverage.fundingCoverage}`);
@@ -173,15 +198,17 @@ async function trainGroup({ group, datasets, candidateRoot }) {
   const validation = combine(datasets, "validation");
   const test = combine(datasets, "test");
   const v1Model = await loadV1Model(group);
+  const is1H = group === "crypto-futures-1h";
+  let activeCfg={learningRate:0.025,l2:0.06,epochs:650,patience:75,maxTemperature:5};if(existsSync("docs/research-loop/active-params.json")){try{const raw=JSON.parse(readFileSync("docs/research-loop/active-params.json","utf8"));activeCfg={learningRate:Number.isFinite(Number(raw.learningRate))?Math.min(0.2,Math.max(0.001,Number(raw.learningRate))):0.025,l2:Number.isFinite(Number(raw.l2))?Math.min(0.5,Math.max(0.0001,Number(raw.l2))):0.06,epochs:Number.isFinite(Number(raw.epochs))?Math.min(2000,Math.max(100,Math.round(Number(raw.epochs)))):650,patience:Number.isFinite(Number(raw.patience))?Math.min(300,Math.max(10,Math.round(Number(raw.patience)))):75,maxTemperature:Number.isFinite(Number(raw.maxTemperature))?Math.min(5,Math.max(0.5,Number(raw.maxTemperature))):5};}catch{}}
   const trained = trainTinySoftmaxModel(train, {
     featureOrder: BASELINE_MODEL.featureOrder,
     id: `tiny-softmax-${group}-funding-v2`,
-    epochs: 650,
-    learningRate: 0.065,
-    l2: 0.004,
-    patience: 75,
+    epochs: is1H ? activeCfg.epochs : 650,
+    learningRate: is1H ? activeCfg.learningRate : 0.065,
+    l2: is1H ? activeCfg.l2 : 0.004,
+    patience: is1H ? activeCfg.patience : 75,
   });
-  const v2Model = calibrateTemperature(validation, trained, { minTemperature: 0.5, maxTemperature: 5, step: 0.05 });
+  const v2Model = calibrateTemperature(validation, trained, { minTemperature: 0.5, maxTemperature: is1H ? activeCfg.maxTemperature : 5, step: 0.05 });
   const v1Metrics = evaluateTinyModel(test, v1Model);
   const v2Metrics = evaluateTinyModel(test, v2Model);
   const overall = compareMetrics(v1Metrics, v2Metrics);

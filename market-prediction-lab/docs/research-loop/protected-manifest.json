@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-28T02:51:48.660Z",
-  "note": "operator refresh 2026-11-28T02:51:48.660Z",
+  "generatedAt": "2026-11-28T03:54:26.568Z",
+  "note": "operator refresh 2026-11-28T03:54:26.567Z",
   "algorithm": "sha256",
   "mutablePaths": [
     "src/features/auto-features.js"
@@ -9,7 +9,7 @@
     "scripts/check-all.js": "317bcf102f69dce50ec87cea90b55c12d19abbdbd6d025726cae89f766d59fc7",
     "scripts/run-derivatives-suite.js": "05663836a06887099c2daef7129d89b85ed14e0f0384036ce57446f4eca0b531",
     "scripts/run-upbit-spot-suite.js": "1bbc74e959e6ca0b2f3f04f5e0df43610091f73aaeca0a5bf357746fc1883b20",
-    "scripts/run-stock-market-suite.js": "d6e67da4fb1e4055b8d4b3499756bfda1d2f493584be7dd48b11c5531b47e123",
+    "scripts/run-stock-market-suite.js": "9167a6b6100f4d344077f3510d4ff1ead733f845642930bcba3576b74ee94664",
     "scripts/apply-hypothesis-params.js": "f653bfcba1e376b43ee12563b6cdc5b62bed8b5e2afdd8bee5406b1632a6908f",
     "scripts/run-research-loop.js": "58e2f0556885a4bc9d470d3a0b00b1ca10891bf3f1c1f9177f6f14e469dc1cb0",
     "scripts/auto-research-loop.js": "627e4da4e9a45010021a3ffc9be37abdbe839042248151349e89f673a238fc0e",
@@ -29,7 +29,7 @@
     "src/walk-forward.js": "b721e9f1afdab1feb13708864566d8c6f539417e311123dd5bb1b6c16741a9c1",
     "src/derivatives-history.js": "38303e41df3763e57c8cf84b7cc643e32f94ad163b6e2e67ed9b5a40aba44dd6",
     "src/synthetic-data.js": "4b264a5857cf71a7f9a530ce7ca4902f23d05cdd8e957bfdf6819b76cdbc8f56",
-    "src/features/auto-feature-plan.js": "8293f3d1a0dc89939497a0b886e0c468fcbc9c8f256a30f96ed2d12bc8f34366",
+    "src/features/auto-feature-plan.js": "913a46828047b6534a1e1860196a6274b849531cd68d844ced144447ccf138d6",
     "package.json": "d5f130a6c609a720b1a355a66a0ee8eb030e30d265d1e1d7a023598708be301f",
     "tests/derivatives-history.test.js": "d40a26784ad853560cee01d527b33d0732ba5c4d50a9645ca818d1f7a7115aa5",
     "tests/derivatives-normalized-compat.test.js": "6f1c78a4b669addef04dfd516ccf00b57573197157ff680e273a7f8c8d057e7e",
@@ -37,12 +37,12 @@
     "tests/market-structure-history.test.js": "c83002ea1a7a4dc9392e39c79b7bf404d3aab2baed09ca4663c1e2df4f229280",
     "tests/model-ensemble.test.js": "87cff1920edc41724caf05ff7b7e7a17afd51b92ea62b1a89aba70d3e6b3a097",
     "tests/shadow-ledger.test.js": "ba4640686603b22fb05dd10f883f71fe2b7a59f196dd5e9888dd285822430a66",
-    "tests/auto-dev-pipeline.test.js": "e35693136d5bcc1e6b0f5fa2c323b1cb86bab09df23074f64e002f65aa217976",
-    "scripts/auto-dev-loop.js": "b9e35fa629eebdad69b1f242dfaa8df9753ca657067f9dd554d08ec5e5538c63",
-    "scripts/lib/auto-dev/dual-ai-router.js": "85a352cc6271b9ea3fba5e9ff28e91d1253d1ec5f6fb480977cbf862a31ee284",
+    "tests/auto-dev-pipeline.test.js": "3a027a5df992137b78896cabd7d1d49c96b98c32cb55bf2327be29a32aca8983",
+    "scripts/auto-dev-loop.js": "a61619a362226238e0b934c446f2d82c9739f4989d0d0085e5ebff7198ae858b",
+    "scripts/lib/auto-dev/dual-ai-router.js": "a43baf6b4eda8ce44ffc5db21049e21fb3029bef39d768aec2705d4ae8d50f93",
     "scripts/lib/auto-dev/failure-memory.js": "445ea6ed56a8e4b0d8b8d46e40e188dcb41b3c381a95f5c95cac4ad872253293",
     "scripts/lib/auto-dev/protected-lock.js": "16b4fe34caeafb8c62a6b68188c6a8288644cba844fdb109ea2c0b94dea6af2f",
-    "scripts/lib/auto-dev/suite-gate.js": "0b433d7a418e284df800b521e16ec961a2b642d271c7837133d196ad4fb5a987",
+    "scripts/lib/auto-dev/suite-gate.js": "3b9d78bd49338b1236b5bbb905582e7c165f109259272778de68061eccc13673",
     "scripts/lib/auto-dev/shadow-feature-eval.js": "73cf186d1a069be07e4b95538cc9550309c20dae70768616b39001b4cc03ae3a"
   }
 }
