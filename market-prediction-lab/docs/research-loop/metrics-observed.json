@@ -1,16 +1,17 @@
 {
   "crypto-futures-1h": {
-    "updatedAt": "2026-11-29T09:15:26.358Z",
+    "updatedAt": "2026-11-29T12:15:20.047Z",
     "metrics": {
-      "logLoss": 1.216857124193742,
-      "macroF1": 0.12363690683662798,
-      "accuracy": 0.171875,
-      "expectedCalibrationError": 0.25269229933401227
+      "logLoss": 1.2141092916811238,
+      "macroF1": 0.11944361944361943,
+      "accuracy": 0.16796875,
+      "expectedCalibrationError": 0.26586664612685884
     },
     "status": "research_hold",
     "reasons": [
       "overall_log_loss_improvement_insufficient",
-      "overall_macro_f1_regressed"
+      "overall_macro_f1_regressed",
+      "btcusdt-futures-1h-83d:macro_f1_regressed"
     ],
     "baselineSource": "last-good",
     "featureOrderLength": 25,
@@ -45,26 +46,26 @@
       "available": true,
       "stats": {
         "sampleCount": 256,
-        "trades": 28,
-        "noTrade": 228,
+        "trades": 20,
+        "noTrade": 236,
         "directionalHits": 7,
-        "hitRate": 0.25,
-        "tradeRate": 0.109375,
-        "noTradeRatio": 0.890625,
+        "hitRate": 0.35,
+        "tradeRate": 0.078125,
+        "noTradeRatio": 0.921875,
         "predicted": {
-          "bullish": 3,
-          "neutral": 228,
-          "bearish": 25
+          "bullish": 1,
+          "neutral": 236,
+          "bearish": 19
         }
       },
       "breakevenHitRate": 0.55,
-      "hitRateMarginBps": -36,
-      "grossEdgeBps": -60,
-      "evBpsPerTrade": -72,
-      "evBpsPerSignal": -7.87,
-      "turnoverProxy": 0.109375,
-      "expectedTradesPer100Bars": 10.94,
-      "noTradeRatio": 0.890625,
+      "hitRateMarginBps": -24,
+      "grossEdgeBps": -36,
+      "evBpsPerTrade": -48,
+      "evBpsPerSignal": -3.75,
+      "turnoverProxy": 0.078125,
+      "expectedTradesPer100Bars": 7.81,
+      "noTradeRatio": 0.921875,
       "notes": [
         "hit_rate_below_cost_breakeven"
       ]
