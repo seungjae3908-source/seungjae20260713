@@ -1,19 +1,16 @@
 {
   "crypto-futures-1h": {
-    "updatedAt": "2026-11-29T06:15:11.842Z",
+    "updatedAt": "2026-11-29T09:15:26.358Z",
     "metrics": {
-      "logLoss": 1.222385978969826,
-      "macroF1": 0.11017897091722595,
-      "accuracy": 0.15625,
-      "expectedCalibrationError": 0.2814893582445248
+      "logLoss": 1.216857124193742,
+      "macroF1": 0.12363690683662798,
+      "accuracy": 0.171875,
+      "expectedCalibrationError": 0.25269229933401227
     },
     "status": "research_hold",
     "reasons": [
       "overall_log_loss_improvement_insufficient",
-      "overall_macro_f1_regressed",
-      "overall_accuracy_regressed",
-      "temperature_hit_search_ceiling",
-      "btcusdt-futures-1h-83d:macro_f1_regressed"
+      "overall_macro_f1_regressed"
     ],
     "baselineSource": "last-good",
     "featureOrderLength": 25,
@@ -48,26 +45,26 @@
       "available": true,
       "stats": {
         "sampleCount": 256,
-        "trades": 19,
-        "noTrade": 237,
-        "directionalHits": 6,
-        "hitRate": 0.315789,
-        "tradeRate": 0.074219,
-        "noTradeRatio": 0.925781,
+        "trades": 28,
+        "noTrade": 228,
+        "directionalHits": 7,
+        "hitRate": 0.25,
+        "tradeRate": 0.109375,
+        "noTradeRatio": 0.890625,
         "predicted": {
-          "bullish": 1,
-          "neutral": 237,
-          "bearish": 18
+          "bullish": 3,
+          "neutral": 228,
+          "bearish": 25
         }
       },
       "breakevenHitRate": 0.55,
-      "hitRateMarginBps": -28.11,
-      "grossEdgeBps": -44.21,
-      "evBpsPerTrade": -56.21,
-      "evBpsPerSignal": -4.17,
-      "turnoverProxy": 0.074219,
-      "expectedTradesPer100Bars": 7.42,
-      "noTradeRatio": 0.925781,
+      "hitRateMarginBps": -36,
+      "grossEdgeBps": -60,
+      "evBpsPerTrade": -72,
+      "evBpsPerSignal": -7.87,
+      "turnoverProxy": 0.109375,
+      "expectedTradesPer100Bars": 10.94,
+      "noTradeRatio": 0.890625,
       "notes": [
         "hit_rate_below_cost_breakeven"
       ]

@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-28T07:22:34.464Z",
-  "note": "refreshed after cycle 2026-11-28T07:20:02.169Z",
+  "generatedAt": "2026-11-29T06:29:24.843Z",
+  "note": "refreshed after cycle 2026-11-29T06:27:03.355Z",
   "algorithm": "sha256",
   "mutablePaths": [
     "src/features/auto-features.js"

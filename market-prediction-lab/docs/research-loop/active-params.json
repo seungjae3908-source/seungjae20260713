@@ -3,5 +3,5 @@
   "l2": 0.01,
   "epochs": 100,
   "patience": 75,
-  "maxTemperature": 4
+  "maxTemperature": 1.5
 }
