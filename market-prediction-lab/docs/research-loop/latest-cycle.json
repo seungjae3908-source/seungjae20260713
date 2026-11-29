@@ -1,42 +1,40 @@
 {
-  "generatedAt": "2026-11-28T07:20:04.402Z",
+  "generatedAt": "2026-11-29T06:27:05.791Z",
   "signalScannersUntouched": true,
   "mode": "auto-dev",
   "providersAvailable": {
     "gemini": true,
     "groq": true
   },
-  "compactSummary": "CRYPTO-FUTURES-15M: status=research_hold v2=acc=0.278 f1=0.258 ll=1.133 ece=0.124 reasons=overall_log_loss_improvement_insufficient,overall_macro_f1_regressed,overall_accuracy_regressed,btcusdt-futures-15m-52d:log_loss_regressed,btcusdt-futures-15m-52d:macro_f1_regressed,btcusdt-futures-15m-52d:accuracy_regressed\nCRYPTO-FUTURES-1H: status=research_hold v2=acc=0.160 f1=0.117 ll=1.231 ece=0.269 reasons=overall_log_loss_improvement_insufficient,temperature_hit_search_ceiling\nSPOT_UPBIT_4H: status=research_hold cand=acc=0.289 f1=0.229 ll=1.152 ece=0.161 reasons=macro_f1_regressed,accuracy_regressed\nKR-STOCK-1D: status=research_hold cand=acc=0.307 f1=0.296 ll=1.189 ece=0.139 reasons=macro_f1_regressed,accuracy_regressed\nUS-STOCK-1D: status=research_hold cand=acc=0.267 f1=0.259 ll=1.170 ece=0.158 reasons=macro_f1_regressed,accuracy_regressed",
+  "compactSummary": "CRYPTO-FUTURES-15M: status=research_hold v2=acc=0.301 f1=0.246 ll=1.110 ece=0.105 reasons=overall_log_loss_improvement_insufficient,overall_macro_f1_regressed,overall_accuracy_regressed,btcusdt-futures-15m-52d:macro_f1_regressed,btcusdt-futures-15m-52d:accuracy_regressed,ethusdt-futures-15m-52d:macro_f1_regressed,ethusdt-futures-15m-52d:accuracy_regressed\nCRYPTO-FUTURES-1H: status=research_hold v2=acc=0.156 f1=0.110 ll=1.222 ece=0.281 reasons=overall_log_loss_improvement_insufficient,overall_macro_f1_regressed,overall_accuracy_regressed,temperature_hit_search_ceiling,btcusdt-futures-1h-83d:macro_f1_regressed\nSPOT_UPBIT_4H: status=research_hold cand=acc=0.289 f1=0.229 ll=1.152 ece=0.161 reasons=macro_f1_regressed,accuracy_regressed\nKR-STOCK-1D: status=research_hold cand=acc=0.307 f1=0.296 ll=1.189 ece=0.139 reasons=macro_f1_regressed,accuracy_regressed\nUS-STOCK-1D: status=research_hold cand=acc=0.267 f1=0.259 ll=1.170 ece=0.158 reasons=macro_f1_regressed,accuracy_regressed",
   "failureMemory": {
     "stats": {
-      "total": 19,
-      "passes": 15,
-      "rollbacks": 4,
+      "total": 22,
+      "passes": 16,
+      "rollbacks": 6,
       "reasonCounts": {
         "macro_f1_regressed": 2,
         "accuracy_regressed": 1
       }
     },
-    "text": "HISTORY: 19 cycles total | PASS=15 ROLLBACK=4\nRECENT CYCLES (oldest -> newest):\n- 2026-11-27 23:03:05 PASS target=crypto-futures-1h model=openai/gpt-oss-20b\n- 2026-11-28 00:03:11 PASS target=crypto-futures-1h model=openai/gpt-oss-20b\n- 2026-11-28 01:02:28 PASS target=crypto-futures-1h model=gemini-3.5-flash-lite\n- 2026-11-28 02:02:37 PASS target=crypto-futures-1h model=gemini-3.5-flash-lite\n- 2026-11-28 02:51:27 ROLLBACK target=crypto-futures-1h model=gemini-3.5-flash-lite focus=calibration failedStage=suite reasons=logLoss_and_ece_not_improved [logLoss=1.2408 macroF1=0.1047 accuracy=0.1445 expectedCalibrationError=0.2928]\n    hypothesis: Refine short-term volatility normalization with an absolute-bounded exponential decay ratio on close-to-high spread to suppress calibration error without reducing prediction sharpness.\n- 2026-11-28 02:55:11 PASS target=crypto-futures-1h model=gemini-3.5-flash-lite focus=general [logLoss=1.2288 macroF1=0.1023 accuracy=0.1406 expectedCalibrationError=0.2960]\n    hypothesis: Add a bounded momentum preservation feature using a safe signed log ratio of close to multi-hour moving average to help preserve accuracy and macroF1 while supporting logLoss reduction.\n- 2026-11-28 02:59:39 ROLLBACK target=crypto-futures-1h model=gemini-3.5-flash-lite focus=calibration failedStage=suite reasons=logLoss_and_ece_not_improved [logLoss=1.2448 macroF1=0.1049 accuracy=0.1445 expectedCalibrationError=0.2956]\n    hypothesis: Apply a bounded log-ratio variance feature to stabilize probability calibration for crypto futures 1h without harming core accuracy or macroF1.\n- 2026-11-28 03:04:53 ROLLBACK target=crypto-futures-1h model=gemini-3.5-flash-lite focus=calibration failedStage=suite reasons=logLoss_and_ece_not_improved,promoted_features_regressed_depromoted [logLoss=1.2318 macroF1=0.1174 accuracy=0.1602 expectedCalibrationError=0.2698]\n    hypothesis: Add a very conservative, clipped short-term volume-to-volatility interaction feature to help improve logLoss and ECE without causing macroF1 or accuracy regressions.\nFAILURE REASON COUNTS: macro_f1_regressed×2, accuracy_regressed×1\nGUIDANCE:\n- Repeated macroF1/accuracy regressions: do NOT trade them away for a smaller logLoss. Keep accuracy>=baseline-0.01 and macroF1>=baseline-0.02 while improving logLoss.\n- Balance objective: logLoss and ECE must improve (or hold) while accuracy and macroF1 stay within 0.01/0.02 of baseline."
+    "text": "HISTORY: 22 cycles total | PASS=16 ROLLBACK=6\nRECENT CYCLES (oldest -> newest):\n- 2026-11-28 02:02:37 PASS target=crypto-futures-1h model=gemini-3.5-flash-lite\n- 2026-11-28 02:51:27 ROLLBACK target=crypto-futures-1h model=gemini-3.5-flash-lite focus=calibration failedStage=suite reasons=logLoss_and_ece_not_improved [logLoss=1.2408 macroF1=0.1047 accuracy=0.1445 expectedCalibrationError=0.2928]\n    hypothesis: Refine short-term volatility normalization with an absolute-bounded exponential decay ratio on close-to-high spread to suppress calibration error without reducing prediction sharpness.\n- 2026-11-28 02:55:11 PASS target=crypto-futures-1h model=gemini-3.5-flash-lite focus=general [logLoss=1.2288 macroF1=0.1023 accuracy=0.1406 expectedCalibrationError=0.2960]\n    hypothesis: Add a bounded momentum preservation feature using a safe signed log ratio of close to multi-hour moving average to help preserve accuracy and macroF1 while supporting logLoss reduction.\n- 2026-11-28 02:59:39 ROLLBACK target=crypto-futures-1h model=gemini-3.5-flash-lite focus=calibration failedStage=suite reasons=logLoss_and_ece_not_improved [logLoss=1.2448 macroF1=0.1049 accuracy=0.1445 expectedCalibrationError=0.2956]\n    hypothesis: Apply a bounded log-ratio variance feature to stabilize probability calibration for crypto futures 1h without harming core accuracy or macroF1.\n- 2026-11-28 03:04:53 ROLLBACK target=crypto-futures-1h model=gemini-3.5-flash-lite focus=calibration failedStage=suite reasons=logLoss_and_ece_not_improved,promoted_features_regressed_depromoted [logLoss=1.2318 macroF1=0.1174 accuracy=0.1602 expectedCalibrationError=0.2698]\n    hypothesis: Add a very conservative, clipped short-term volume-to-volatility interaction feature to help improve logLoss and ECE without causing macroF1 or accuracy regressions.\n- 2026-11-28 07:22:33 PASS target=crypto-futures-1h model=gemini-3.5-flash-lite focus=calibration [logLoss=1.2282 macroF1=0.1191 accuracy=0.1641 expectedCalibrationError=0.2649]\n    hypothesis: Add a strictly bounded, non-linear volatility-scaled signed momentum ratio to improve probability calibration and logLoss while maintaining accuracy and macroF1 floors.\n- 2026-11-28 07:52:23 ROLLBACK target=us-stock-1d model=gemini-3.5-flash-lite focus=calibration failedStage=suite reasons=logLoss_and_ece_not_improved,macroF1_beyond_tolerance,accuracy_beyond_tolerance,overlay_attribution_inconclusive [logLoss=1.1976 macroF1=0.2220 accuracy=0.2345 expectedCalibrationError=0.1921]\n    hypothesis: Add a strictly bounded daily return volatility ratio feature to improve calibration and logLoss for US stocks while protecting accuracy and macroF1 against recent regression patterns.\n- 2026-11-29 06:15:12 ROLLBACK target=crypto-futures-1h model=deterministic-fallback focus=calibration failedStage=suite reasons=macroF1_beyond_tolerance,accuracy_beyond_tolerance [logLoss=1.2224 macroF1=0.1102 accuracy=0.1563 expectedCalibrationError=0.2815]\n    hypothesis: Balance calibration against class recall on 1h futures: raise l2 modestly (x1.25) so the temperature search stops saturating, keeping accuracy and macroF1 inside tolerance while logLoss/ECE improve.\nFAILURE REASON COUNTS: macro_f1_regressed×2, accuracy_regressed×1\nGUIDANCE:\n- Repeated macroF1/accuracy regressions: do NOT trade them away for a smaller logLoss. Keep accuracy>=baseline-0.01 and macroF1>=baseline-0.02 while improving logLoss.\n- Balance objective: logLoss and ECE must improve (or hold) while accuracy and macroF1 stay within 0.01/0.02 of baseline."
   },
   "suggestion": {
-    "source": "gemini",
-    "model": "gemini-3.5-flash-lite",
-    "target": "crypto-futures-1h",
-    "hypothesis": "Add a strictly bounded, non-linear volatility-scaled signed momentum ratio to improve probability calibration and logLoss while maintaining accuracy and macroF1 floors.",
+    "source": "groq",
+    "model": "openai/gpt-oss-20b",
+    "target": "spot-upbit-4h",
+    "hypothesis": "Increase temperature search range and slightly tighten regularization to improve calibration (ECE) and logLoss while preserving accuracy and macroF1 within tolerance.",
     "focus": "calibration",
     "params": {
-      "learningRate": 0.03,
-      "l2": 0.015,
-      "epochs": 100
+      "learningRate": 0.001,
+      "l2": 0.01,
+      "maxTemperature": 4
     },
     "warnings": [],
-    "codeIntent": true,
+    "codeIntent": false,
     "codeAccepted": false,
     "codeAdoptedCurrent": false,
-    "codeReasons": [
-      "threw_on_fixture:1"
-    ]
+    "codeReasons": []
   },
   "gates": {}
 }
