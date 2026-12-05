@@ -1,6 +1,6 @@
 {
  "checkpointVersion": 1,
- "savedAt": "2026-12-05T17:40:00+09:00",
+ "savedAt": "2026-12-05T17:50:00+09:00",
  "session": "ROUND86-D3-FE-DEPLOY",
  "completedFeatures": [
   {
@@ -16,14 +16,14 @@
   {
    "id": "research-lab-judgment-layer",
    "status": "TESTED",
-   "note": "autonomous-loop/judgment.mjs 신규(유의성·원인분류·실패원장·다음가설·종료판정·무료모델가드·judgeExperiment 통합). 20/20 + 기존 loop 18/18"
+   "note": "judgment.mjs: 유의성·원인분류·실패원장·다음가설·종료판정·무료모델가드·judgeExperiment·withJudgment. 41/41 PASS"
   }
  ],
  "inProgress": [
   {
    "id": "research-lab-autonomy",
    "status": "IMPLEMENTED",
-   "note": "판정 계층 완성. 남은 것: runLoop 연결(플래그 기반) 및 실패원장 파일 저장 경로, paper-forward/OOS 단계 연결"
+   "note": "판정 계층 + 실행기 래퍼 완료. 남은 것: 운영 루프 1줄 결선(보호 파일 → 승인 필요), 실패원장 JSONL 경로 확정, OOS/paper-forward 단계 연결"
   }
  ],
  "discoveredErrors": [
@@ -124,7 +124,7 @@
    "fail": 0
   },
   "researchAutonomyScript": {
-   "pass": 38,
+   "pass": 41,
    "fail": 0
   }
  },
@@ -153,7 +153,7 @@
   "P2 phase12 E2E fixture 주입 지원",
   "P2 FE 타입수정 /opt 전용분 → 워크스페이스 역반영"
  ],
- "nextAutomaticTask": "runLoop에 judgeExperiment 연결(플래그 RESEARCH_AUTONOMY_JUDGE=on, 기본 off) + 실패원장 파일 저장 + 회귀 테스트",
+ "nextAutomaticTask": "보호 대상 루프 결선 승인 요청 + paper-forward/OOS 단계 연결 설계",
  "protection": {
   "head": "8c1d98823",
   "cron": "42/d4fb761517bd",

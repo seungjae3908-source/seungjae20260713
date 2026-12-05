@@ -248,6 +248,40 @@ export function judgeExperiment({ hypothesis, evaluation, trades = [], at } = {}
   return { verdict, reason, metrics: evaluation.metrics, significance, failureRecord, next };
 }
 
+/* ------------------------------------------- 7) 실행기 래핑(loop.mjs 무수정 연결) */
+
+/**
+ * loop.runLoop() 의 executor 를 감싸서, loop.mjs 를 수정하지 않고도
+ * 판정 계층(유의성 → 최종 verdict → 실패원장 → 다음 가설)을 결선한다.
+ *
+ * - 반환 객체의 outcome/reason/metrics 는 loop 가 그대로 원장에 기록한다.
+ * - 판정 상세는 metrics.judgment 에, 실패/다음가설 기록은 onRecord 콜백으로 전달한다.
+ */
+export function withJudgment({ execute, judge = judgeExperiment, onRecord = () => {}, tradesOf = (evaluated) => evaluated?.trades ?? [] } = {}) {
+  if (typeof execute !== "function") throw new Error("withJudgment requires an execute function");
+  return async function judgedExecutor(context) {
+    const evaluated = await execute(context);
+    const trades = tradesOf(evaluated) ?? [];
+    const judged = judge({
+      hypothesis: { ...context.hypothesis, dedupeKey: context.dedupeKey ?? context.hypothesis?.dedupeKey },
+      evaluation: evaluated,
+      trades,
+      at: new Date(context.now ? context.now() : Date.now()).toISOString(),
+    });
+
+    if (judged?.failureRecord) onRecord({ kind: "FAILURE", ...judged.failureRecord });
+    if (judged?.next?.hypothesis) onRecord({ kind: "NEXT_HYPOTHESIS", at: judged.failureRecord?.at ?? null, hypothesis: judged.next.hypothesis, cause: judged.next.cause, action: judged.next.action });
+
+    return {
+      ...evaluated,
+      outcome: judged?.verdict ?? evaluated?.outcome,
+      reason: judged?.reason ?? evaluated?.reason,
+      metrics: { ...(evaluated?.metrics ?? {}), judgment: judged ? { significance: judged.significance, verdict: judged.verdict, reason: judged.reason } : null },
+      judgment: judged,
+    };
+  };
+}
+
 /* -------------------------------------------------------------- 유틸 */
 
 function mean(values) {

@@ -240,3 +240,50 @@ test("judgeExperiment turns a noisy ACCEPT into a recorded failure with a next h
   assert.equal(judged.failureRecord.cause, "NOT_SIGNIFICANT");
   assert.equal(judged.next.hypothesis.parentId, "h11");
 });
+
+/* --------------------------------------------- 실행기 래핑(loop 연결) */
+
+test("withJudgment downgrades a non-significant ACCEPT and emits failure + next hypothesis records", async () => {
+  const { withJudgment } = await import("./judgment.mjs");
+  const records = [];
+  const noisy = Array.from({ length: 80 }, (_, i) => ({ grossBps: 40, netBps: i % 2 === 0 ? 60 : -58 }));
+
+  const executor = withJudgment({
+    execute: async () => ({ outcome: "ACCEPT", reason: null, metrics: { trades: 80, grossEvBps: 1, netEvBps: 1 }, trades: noisy }),
+    onRecord: (row) => records.push(row),
+  });
+
+  const result = await executor({ hypothesis: hypothesis("h20"), dir: ".", now: () => 0 });
+  assert.equal(result.outcome, "REJECT");
+  assert.equal(result.reason, "NOT_SIGNIFICANT");
+  assert.equal(result.metrics.judgment.verdict, "REJECT");
+  assert.deepEqual(records.map((r) => r.kind), ["FAILURE", "NEXT_HYPOTHESIS"]);
+  assert.equal(records[0].cause, "NOT_SIGNIFICANT");
+  assert.equal(records[1].hypothesis.parentId, "h20");
+});
+
+test("withJudgment leaves an ACCEPT untouched when the edge is significant", async () => {
+  const { withJudgment } = await import("./judgment.mjs");
+  const records = [];
+  const strong = Array.from({ length: 60 }, (_, i) => ({ grossBps: 60, netBps: 42 + (i % 2 ? 6 : -6) }));
+
+  const executor = withJudgment({
+    execute: async () => ({ outcome: "ACCEPT", reason: null, metrics: { trades: 60 }, trades: strong }),
+    onRecord: (row) => records.push(row),
+  });
+
+  const result = await executor({ hypothesis: hypothesis("h21"), dir: "." });
+  assert.equal(result.outcome, "ACCEPT");
+  assert.equal(records.length, 0);
+  assert.equal(result.metrics.judgment.significance.significant, true);
+});
+
+test("withJudgment is transparent when the wrapped executor rejects", async () => {
+  const { withJudgment } = await import("./judgment.mjs");
+  const executor = withJudgment({
+    execute: async () => ({ outcome: "REJECT", reason: "COST_FLOOR_NOT_CLEARED", metrics: { trades: 50, netEvBps: -3 }, trades: [] }),
+  });
+  const result = await executor({ hypothesis: hypothesis("h22") });
+  assert.equal(result.outcome, "REJECT");
+  assert.equal(result.reason, "COST_FLOOR_NOT_CLEARED");
+});

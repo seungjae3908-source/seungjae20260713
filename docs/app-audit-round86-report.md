@@ -80,3 +80,19 @@ cp /opt/stock-app/api-server/dist/index.mjs.bak.round85-20261205-164545 /opt/sto
 `market-prediction-lab/package.json` 에 `test:autonomy` 스크립트 추가.
 
 상태: **TESTED** (운영 루프 미연결 — 연결은 다음 작업).
+
+## 작업 6 — 판정 계층을 실행기에 결선 (loop.mjs 무수정)
+
+`withJudgment({ execute, judge, onRecord, tradesOf })` 를 추가해 **loop.mjs 를 한 줄도 고치지 않고** 자율 판정을 결선:
+- `execute` 결과에 유의성·최종 verdict 를 덮어쓴다(비유의 ACCEPT → `REJECT(NOT_SIGNIFICANT)`).
+- 실패 시 `FAILURE` 행(원인·조치·지표·유의성)과 `NEXT_HYPOTHESIS` 행(변형 가설)을 `onRecord` 로 내보낸다.
+- 정상 ACCEPT 는 손대지 않고, executor 예외/거절도 그대로 통과(투명 래퍼).
+
+테스트 3건 추가 → `npm run test:autonomy` **41/41 PASS** (judgment 23 + 기존 loop 18).
+
+| 항목 | 상태 |
+|---|---|
+| 판정 계층 구현 | **IMPLEMENTED** |
+| 테스트 | **TESTED** (41/41) |
+| 운영 루프 결선 | **미적용** (스케줄러/루프 실행 파일은 보호 대상 → 별도 승인 후 1줄 교체) |
+| 실거래 영향 | 없음(`executionAuthority: NONE` 유지) |
