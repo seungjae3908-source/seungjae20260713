@@ -127,12 +127,14 @@ test('일반 질문은 작업을 중단하지 않고 대화 경로로만 간다'
   assert.match(result.reply, /작업은 계속 진행 중/);
 });
 
-test('/new 없이 목표 문장만 보내면 작업 전환이 아니라 대화로 처리된다', async () => {
+test('/new 없이 보낸 작업 지시는 즉시 실행도, 즉시 답변도 아니라 "대기열 접수"로 처리된다', async () => {
   const { deps, calls } = fakeDeps();
   const result = await handleMessage({ text: 'AI 차트 재연결 구현해줘', userId: '6174128992', chatId: '1', deps });
-  assert.equal(calls.switchGoal, 0);
-  assert.equal(calls.chat, 1);
-  assert.equal(result.kind, 'chat');
+  assert.equal(calls.switchGoal, 0, '명령 접두사 없이 기존 작업을 갈아치우면 안 된다');
+  assert.equal(calls.enqueue, 1, '지시는 유실되지 않게 큐에 먼저 저장한다');
+  assert.equal(calls.chat, 0, '지시를 잡담 답변으로 소비하면 안 된다');
+  assert.equal(result.kind, 'queued');
+  assert.match(result.reply, /접수했습니다/);
 });
 
 test('이전 작업 자식이 살아 있으면 새 목표를 시작하지 않는다', async () => {
@@ -166,9 +168,9 @@ test('작업 중 일반 메시지는 즉시 접수 응답 + 대기열 저장(작
 test('작업 중 중복 지시는 중복 실행하지 않는다', async () => {
   const { deps } = fakeDeps({
     isBusy: async () => true,
-    enqueue: async () => ({ ok: true, duplicate: true, item: { id: 'I-1', seq: 1, text: 'x' }, position: 1 }),
+    enqueue: async () => ({ ok: true, duplicate: true, item: { id: 'I-1', seq: 1, text: '차트 먼저 해줘' }, position: 1 }),
   });
-  const result = await handleMessage({ text: 'x', userId: '6174128992', chatId: '1', deps });
+  const result = await handleMessage({ text: '차트 먼저 해줘', userId: '6174128992', chatId: '1', deps });
   assert.equal(result.kind, 'queued-duplicate');
   assert.match(result.reply, /이미 접수된 동일 지시/);
 });
@@ -190,4 +192,35 @@ test('/stop 과 /status 는 작업 중에도 즉시 실행된다(대기열 우�
   assert.equal(calls.enqueue, 0);
   assert.equal(stop.kind, 'stop');
   assert.equal(status.kind, 'status');
+});
+
+
+test('의도 분류: 질문은 답변, 지시는 대기열(작업 중에도 질문은 답을 받는다)', async () => {
+  const questions = ['지금 뭐 하고 있어?', '진행 상황 알려줘', '왜 멈췄어?', '다음 단계가 뭐야', '지금 상태?'];
+  const instructions = ['차트 먼저 하는 게 어때?', 'P2-LIVE-STREAM-RECONNECT 먼저 해줘', '우선순위를 차트로 바꿔줘', '그 부분 수정해줘', '백테스트 타임아웃 처리 구현해'];
+  for (const text of questions) {
+    const { deps, calls } = fakeDeps({ isBusy: async () => true });
+    const result = await handleMessage({ text, userId: '6174128992', chatId: '1', deps });
+    assert.equal(calls.chat, 1, `질문은 답변되어야 한다: ${text}`);
+    assert.equal(calls.enqueue, 0, `질문을 대기열에 넣으면 답을 못 받는다: ${text}`);
+    assert.equal(result.kind, 'chat');
+  }
+  for (const text of instructions) {
+    const { deps, calls } = fakeDeps({ isBusy: async () => true });
+    const result = await handleMessage({ text, userId: '6174128992', chatId: '1', deps });
+    assert.equal(calls.enqueue, 1, `지시는 대기열에 저장되어야 한다: ${text}`);
+    assert.equal(calls.chat, 0, `지시를 잡담으로 소비하면 안 된다: ${text}`);
+    assert.equal(calls.stop, 0);
+    assert.equal(result.kind, 'queued');
+  }
+});
+
+test('지시 접수 응답은 디스패처/작업 완료를 기다리지 않는다(핸들러가 즉시 반환)', async () => {
+  const slowChat = async () => { await new Promise((done) => setTimeout(done, 5000)); return { ok: true, reply: 'late' }; };
+  const { deps } = fakeDeps({ isBusy: async () => true, chat: slowChat });
+  const started = Date.now();
+  const result = await handleMessage({ text: '차트 먼저 해줘', userId: '6174128992', chatId: '1', deps });
+  const elapsed = Date.now() - started;
+  assert.ok(elapsed < 1000, `접수 응답이 느린 작업에 끌려가면 안 된다(${elapsed}ms)`);
+  assert.equal(result.kind, 'queued');
 });

@@ -11,7 +11,7 @@
 import { execFile } from 'node:child_process';
 import { readFileSync, existsSync } from 'node:fs';
 import { collectTree, isSameProcess, listProcesses, readProcEntry } from './proc-table.mjs';
-import { readRegistry, recordStopped, upsertTask, patchTask, appendCommandLog } from './state-store.mjs';
+import { readRegistry, recordStopped, attachStopVerification, upsertTask, patchTask, appendCommandLog } from './state-store.mjs';
 
 export const STOP_CONTRACT = 'goose-gateway-control-stop/v1';
 export const TERM_GRACE_MS = 6_000;
@@ -174,6 +174,7 @@ export async function stopTasks({
   const skippedProtected = before.tree.filter((entry) => protectedSet.has(entry.pid)).map((entry) => ({ pid: entry.pid, comm: entry.comm }));
   if (eligible.length === 0) {
     const verification = { allGone: true, survived: [], checked: 0 };
+    attachStopVerification(stateRoot, verification);
     const doc = patchTask(stateRoot, { taskId: primaryTask?.taskId ?? '', role: primaryTask?.role ?? 'worker', patch: { state: 'STOPPED', stoppedAtIso: new Date(nowMs).toISOString(), stopVerification: verification } });
     appendCommandLog(stateRoot, { event: 'STOP_NO_TARGETS', loopId, reason, by, skippedProtected, doc: doc?.taskId ?? null });
     return Object.freeze({
@@ -234,6 +235,7 @@ export async function stopTasks({
   const containersGone = dockerResults.every((entry) => entry.stillRunning !== true);
   const verification = { allGone: after.allGone && containersGone, survived: after.survived, containersSurvived: dockerResults.filter((entry) => entry.stillRunning === true).map((entry) => entry.id), checked: eligible.length };
   const terminated = eligible.filter((entry) => !after.survived.some((s) => s.pid === entry.pid)).map((entry) => ({ pid: entry.pid, comm: entry.comm, depth: entry.depth }));
+  attachStopVerification(stateRoot, verification);
 
   for (const task of before.tasks) {
     patchTask(stateRoot, {

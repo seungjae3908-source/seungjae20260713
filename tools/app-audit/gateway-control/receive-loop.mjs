@@ -1,0 +1,315 @@
+/**
+ * receive-loop.mjs — 텔레그램 수신 즉시 접수 응답 파이프라인(2초 SLA).
+ *
+ * 실제 버그(2026-12-06 휴대폰 테스트):
+ *   수신 루프가 `for (update) { await handleMessage(...) }` 로 직렬 처리였고, 접수 응답 개념이
+ *   아예 없었다. 첫 메시지가 느린 답변(무료 Gemini, 최대 90초)에 걸리면 나머지 메시지는
+ *   그 뒤에서 기다렸고, 사용자는 "작업만 진행되고 답이 없다"고 느꼈다.
+ *
+ * 이 모듈의 계약:
+ *   1) 수신 루프는 네트워크 발송/느린 답변을 기다리지 않는다(즉시 다음 update 로 넘어간다).
+ *   2) 모든 메시지는 수신 직후 접수 응답을 보낸다.
+ *      - 질문  : "📥 접수" 즉시 → 실제 답변은 백그라운드에서 두 번째 메시지로.
+ *      - 작업지시: 큐에 먼저 저장(내구성) → 저장 결과를 즉시 접수 응답으로.
+ *      - 제어명령(/status /stop /resume /new): 대기열을 거치지 않고 즉시 실행.
+ *        900ms 안에 끝나지 않으면 "⏳ 실행 중" 중간 응답을 먼저 보낸다(가짜 완료 응답 금지 —
+ *        완료 응답은 실제 결과가 나온 뒤에만 간다).
+ *   3) 발송 실패는 절대 루프를 죽이지 않는다(항상 try/catch, 실패는 로그로만).
+ *   4) 수신/분류/큐저장/접수발송/최종발송 시각을 모두 남긴다(어디가 느린지 실측).
+ */
+import { parseCommand, classifyIntent } from './commands.mjs';
+
+export const RECEIVE_CONTRACT = 'goose-gateway-receive-pipeline/v1';
+export const ACK_SLA_MS = 2_000;
+
+const COMMAND_KINDS = new Set(['stop', 'status', 'resume', 'help', 'tasks', 'newgoal']);
+
+const INTERIM_ACK = {
+  stop: '⏳ /stop 실행 중 — 자식 프로세스 종료를 실제로 확인하고 있습니다.',
+  resume: '⏳ /resume 실행 중 — 체크포인트와 잔여 프로세스를 확인하고 있습니다.',
+  newgoal: '⏳ 새 작업 전환 처리 중 — 기존 작업 중단을 확인하고 있습니다.',
+  status: '⏳ 실제 프로세스와 대조해 상태를 만드는 중입니다.',
+  tasks: '⏳ 작업 큐를 읽는 중입니다.',
+  help: '⏳ 도움말을 준비하는 중입니다.',
+};
+
+const QUESTION_ACK = '📥 접수했습니다. 확인해서 바로 답변드리겠습니다. (진행 중 작업은 계속 실행됩니다)';
+
+/**
+ * @param {object} options
+ * @param {(args:{text:string,userId:string,chatId:string,transport:string,mark:Function}) => Promise<object>} options.handle  handleMessage
+ * @param {(chatId:string, text:string) => Promise<{ok:boolean,status:number,description?:string}>} options.send
+ * @param {(entry:object) => Promise<any>} [options.log]  appendCommandLog
+ * @param {() => number} [options.now]
+ * @param {string} [options.transport]
+ * @param {number} [options.interimAckMs]  제어명령 중간 응답까지의 시간
+ * @param {number} [options.maxConcurrent] 느린 답변 동시 처리 수(수신 루프와 분리)
+ */
+export function createReceivePipeline({
+  handle,
+  send,
+  log = null,
+  now = () => Date.now(),
+  transport = 'unknown',
+  interimAckMs = 900,
+  maxConcurrent = 4,
+  onEvent = null,
+} = {}) {
+  if (typeof handle !== 'function') throw new Error('RECEIVE_PIPELINE_HANDLE_REQUIRED');
+  if (typeof send !== 'function') throw new Error('RECEIVE_PIPELINE_SEND_REQUIRED');
+
+  const stats = {
+    contract: RECEIVE_CONTRACT,
+    received: 0,
+    questions: 0,
+    instructions: 0,
+    commands: 0,
+    acks: 0,
+    answers: 0,
+    sendFailures: 0,
+    handleErrors: 0,
+    sloViolations: 0,
+    maxAckMs: 0,
+  };
+
+  // 진행 중인 발송(수신 루프와 무관하게 추적). drain() 이 종료 시 이들까지 기다린다.
+  const inflightSends = new Set();
+
+  // 진행 중인 작업(제어명령 + 답변). drain() 은 이들까지 기다린다.
+  let pendingJobs = 0;
+
+  // 느린 답변용 풀(수신 루프와 무관). 제어명령은 이 풀을 쓰지 않는다(즉시 처리 보장).
+  let active = 0;
+  const waiting = [];
+  function schedule(task) {
+    return new Promise((resolve) => {
+      const run = async () => {
+        active += 1;
+        try { resolve(await task()); } catch { resolve(null); } finally {
+          active -= 1;
+          const next = waiting.shift();
+          if (next) next();
+        }
+      };
+      if (active < maxConcurrent) run();
+      else waiting.push(run);
+    });
+  }
+
+  const diff = (from, to) => (Number.isFinite(from) && Number.isFinite(to) ? Math.max(0, to - from) : null);
+
+  async function emit(entry) {
+    try { await log?.(entry); } catch { /* 로그 실패가 동작을 막지 않는다 */ }
+    try { onEvent?.(entry); } catch { /* ignore */ }
+    return entry;
+  }
+
+  function latency(record, extra = {}) {
+    const ackMs = record.tAckSent ? diff(record.tReceived, record.tAckSent) : null;
+    if (ackMs !== null && ackMs > stats.maxAckMs) stats.maxAckMs = ackMs;
+    const entry = {
+      event: 'MSG_LATENCY',
+      contract: RECEIVE_CONTRACT,
+      transport,
+      updateId: record.updateId,
+      messageId: record.messageId,
+      kind: record.kind,
+      intent: record.intent,
+      tReceivedIso: new Date(record.tReceived).toISOString(),
+      recvToClassifyMs: diff(record.tReceived, record.tClassified),
+      recvToQueueMs: record.tQueueSaved ? diff(record.tReceived, record.tQueueSaved) : null,
+      recvToAckMs: ackMs,
+      recvToFinalMs: record.tFinalSent ? diff(record.tReceived, record.tFinalSent) : null,
+      handleMs: record.tExecDone ? diff(record.tClassified, record.tExecDone) : null,
+      sloMet: ackMs === null ? null : ackMs <= ACK_SLA_MS,
+      ...extra,
+    };
+    // 위반은 레코드당 1회만 센다(접수/최종 두 번 기록되므로).
+    if (entry.sloMet === false && record.sloCounted !== true) { stats.sloViolations += 1; record.sloCounted = true; }
+    void emit(entry);
+    return entry;
+  }
+
+  /** 발송은 어떤 경우에도 예외를 밖으로 던지지 않는다(폴러/디스패처 생존). */
+  async function safeSend(record, text, meta = {}) {
+    const sent = (async () => {
+    const started = now();
+    let result;
+    try {
+      result = await send(record.chatId, String(text ?? '').slice(0, 4000));
+    } catch (error) {
+      result = { ok: false, status: 0, description: String(error?.code ?? error?.message ?? 'SEND_FAILED').slice(0, 120) };
+    }
+    const finished = now();
+    if (!result || result.ok !== true) stats.sendFailures += 1;
+    await emit({
+      event: meta.event ?? 'SEND_RESULT',
+      transport,
+      updateId: record.updateId,
+      kind: record.kind ?? null,
+      ok: result?.ok === true,
+      status: result?.status ?? 0,
+      description: result?.description ?? null,
+      sendMs: diff(started, finished),
+      ...(meta.extra ?? {}),
+    });
+    return { ...(result ?? {}), startedAtMs: started, finishedAtMs: finished };
+    })();
+    inflightSends.add(sent);
+    try { return await sent; } finally { inflightSends.delete(sent); }
+  }
+
+  async function sendAck(record, text, meta = {}) {
+    const sent = await safeSend(record, text, { event: meta.event ?? 'ACK_SENT', extra: meta.extra });
+    if (record.tAckSent === null || record.tAckSent === undefined) record.tAckSent = sent.finishedAtMs;
+    stats.acks += 1;
+    latency(record, { ackSent: sent.ok === true, ackStatus: sent.status ?? 0 });
+    return sent;
+  }
+
+  /** 제어명령: 대기열을 거치지 않고 즉시 실행. 늦어지면 중간 응답을 먼저 보낸다. */
+  function runCommandNow(record, ctx) {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      void sendAck(record, INTERIM_ACK[record.kind] ?? '⏳ 처리 중입니다.', { event: 'INTERIM_ACK' });
+    }, interimAckMs);
+    if (typeof timer.unref === 'function') timer.unref();
+
+    pendingJobs += 1;
+    void (async () => {
+      let handled = null;
+      try {
+        handled = await handle({ ...ctx, mark: ctx.mark });
+      } catch (error) {
+        stats.handleErrors += 1;
+        const sent = await safeSend(record, `⚠️ 처리 오류: ${String(error?.code ?? error?.message ?? 'UNKNOWN').slice(0, 120)}`, { event: 'COMMAND_ERROR' });
+        settled = true;
+        clearTimeout(timer);
+        record.tFinalSent = sent.finishedAtMs;
+        latency(record, { commandFailed: true });
+        return;
+      } finally {
+        pendingJobs -= 1;
+      }
+      // 주의: settled 는 "발송까지 끝났다"는 뜻이다. 발송이 느린 경우(텔레그램 스로틀)에도
+      // 중간 접수 응답이 2초 안에 나가도록 타이머를 발송 완료 시점까지 유지한다.
+      const reply = handled?.reply ?? '응답을 만들 수 없습니다.';
+      const sent = await safeSend(record, reply, { event: 'COMMAND_SENT', extra: { command: handled?.kind ?? record.kind } });
+      settled = true;
+      clearTimeout(timer);
+      record.tFinalSent = sent.finishedAtMs;
+      if (!record.tAckSent) record.tAckSent = sent.finishedAtMs;
+      stats.acks += 1;
+      latency(record, { command: handled?.kind ?? record.kind, commandOk: handled?.ok === true, sent: sent.ok === true });
+    })();
+  }
+
+  /**
+   * update 한 건 수신. 반환은 "분류 + (지시라면) 큐 저장"까지만 기다린다.
+   * 네트워크 발송과 느린 답변은 기다리지 않는다.
+   */
+  async function ingest(message) {
+    const tReceived = Number.isFinite(message?.receivedAtMs) ? message.receivedAtMs : now();
+    const text = String(message?.text ?? '');
+    const record = {
+      updateId: message?.updateId ?? null,
+      messageId: message?.messageId ?? null,
+      chatId: String(message?.chatId ?? ''),
+      tReceived,
+      tClassified: null,
+      tQueueSaved: null,
+      tAckSent: null,
+      tFinalSent: null,
+      tExecDone: null,
+      kind: null,
+      intent: null,
+    };
+    const parsed = parseCommand(text);
+    record.kind = parsed.kind;
+    record.intent = parsed.kind === 'chat' ? classifyIntent(parsed.arg ?? text) : parsed.kind;
+    record.tClassified = now();
+    stats.received += 1;
+
+    const ctx = {
+      text,
+      userId: String(message?.userId ?? ''),
+      chatId: String(message?.chatId ?? ''),
+      transport,
+      mark: (stage) => {
+        if (stage === 'classified') record.tClassified = now();
+        else if (stage === 'queued') record.tQueueSaved = now();
+        else if (stage === 'exec_done') record.tExecDone = now();
+      },
+    };
+
+    // 1) 제어명령 — 큐/작업 상태와 무관하게 즉시.
+    if (COMMAND_KINDS.has(parsed.kind)) {
+      stats.commands += 1;
+      runCommandNow(record, ctx);
+      return { mode: 'command', kind: parsed.kind, record };
+    }
+
+    // 2) 작업 지시 — 큐에 먼저 저장하고 그 결과를 접수 응답으로 보낸다.
+    if (record.intent === 'instruction') {
+      stats.instructions += 1;
+      let handled;
+      try {
+        handled = await handle({ ...ctx, mark: ctx.mark });
+      } catch (error) {
+        stats.handleErrors += 1;
+        // 저장 자체가 실패해도 사용자는 응답을 받아야 한다(그리고 루프는 계속).
+        const sent = await safeSend(record, `⚠️ 지시 접수 실패: ${String(error?.code ?? error?.message ?? 'UNKNOWN').slice(0, 120)}`, { event: 'ACK_ERROR' });
+        record.tAckSent = sent.finishedAtMs;
+        latency(record, { ackSent: false });
+        return { mode: 'instruction-failed', record };
+      }
+      record.tQueueSaved = record.tQueueSaved ?? now();
+      record.tExecDone = record.tExecDone ?? now();
+      void sendAck(record, handled?.reply ?? '📥 접수했습니다.', { event: 'ACK_SENT', extra: { seq: handled?.result?.item?.seq ?? null } });
+      return { mode: 'instruction', kind: handled?.kind ?? 'queued', record };
+    }
+
+    // 3) 질문 — 접수 응답을 먼저(즉시), 실제 답변은 백그라운드에서.
+    stats.questions += 1;
+    void sendAck(record, QUESTION_ACK, { event: 'ACK_SENT' });
+    pendingJobs += 1;
+    void schedule(async () => {
+      let handled = null;
+      try {
+        handled = await handle({ ...ctx, mark: ctx.mark });
+      } catch (error) {
+        stats.handleErrors += 1;
+        const sent = await safeSend(record, `⚠️ 답변 생성 실패: ${String(error?.code ?? error?.message ?? 'UNKNOWN').slice(0, 120)}`, { event: 'ANSWER_ERROR' });
+        record.tFinalSent = sent.finishedAtMs;
+        latency(record, { answerSent: false });
+        return;
+      } finally {
+        pendingJobs -= 1;
+      }
+      const sent = await safeSend(record, handled?.reply ?? '응답을 만들 수 없습니다.', { event: 'ANSWER_SENT', extra: { model: handled?.result?.model ?? null } });
+      record.tFinalSent = sent.finishedAtMs;
+      stats.answers += 1;
+      latency(record, { answerSent: sent.ok === true, model: handled?.result?.model ?? null, taskAlive: handled?.result?.taskAlive ?? null });
+    });
+    return { mode: 'question', record };
+  }
+
+  /** 종료 시 진행 중인 백그라운드 작업을 기다린다(최대 timeoutMs). */
+  async function drain(timeoutMs = 15_000) {
+    const deadline = now() + timeoutMs;
+    while ((active > 0 || pendingJobs > 0 || inflightSends.size > 0) && now() < deadline) {
+      // unref 하지 않는다 — 대기 자체가 이벤트 루프를 살려야 drain 이 실제로 기다린다.
+      await new Promise((done) => setTimeout(done, 100));
+    }
+    return { active, pendingJobs, inflight: inflightSends.size, drained: active === 0 && pendingJobs === 0 && inflightSends.size === 0 };
+  }
+
+  return {
+    contract: RECEIVE_CONTRACT,
+    ingest,
+    drain,
+    stats: () => ({ ...stats }),
+    ackSlaMs: ACK_SLA_MS,
+  };
+}

@@ -105,6 +105,16 @@ export function recordStopped(stateRoot, patch = {}) {
   return next;
 }
 
+/** 검증 결과를 STOPPED 기록에 덧붙인다(stopSeq 는 증가시키지 않는다). */
+export function attachStopVerification(stateRoot, verification) {
+  ensureControlDir(stateRoot);
+  const current = readJson(stopStatePath(stateRoot));
+  if (!current) return null;
+  const next = { ...current, verification: verification ?? null, verifiedAtIso: new Date().toISOString() };
+  writeJsonAtomic(stopStatePath(stateRoot), next);
+  return next;
+}
+
 export function recordRunning(stateRoot, patch = {}) {
   ensureControlDir(stateRoot);
   const previous = readJson(stopStatePath(stateRoot)) ?? {};

@@ -28,12 +28,13 @@ import {
   acquirePollerLock, loadAppBotConfig, loadGooseBotConfig, normalizeUpdate, parseEnvFile,
   readOffset, releasePollerLock, sendTelegramMessage, writeOffset,
 } from './telegram-transport.mjs';
-import { appendCommandLog } from './state-store.mjs';
+import { appendCommandLog, controlPath } from './state-store.mjs';
+import { createReceivePipeline, RECEIVE_CONTRACT, ACK_SLA_MS } from './receive-loop.mjs';
 
 const REPO = resolve(dirname(new URL(import.meta.url).pathname), '../../..');
 const argv = process.argv.slice(2);
 // 서브커맨드는 위치와 무관하게 찾는다(--state-root 값과 혼동 금지).
-const SUBCOMMANDS = new Set(['status', 'stop', 'resume', 'goal', 'ask', 'chat-serve', 'poll', 'bridge', 'dispatch', 'queue']);
+const SUBCOMMANDS = new Set(['status', 'stop', 'resume', 'goal', 'ask', 'chat-serve', 'poll', 'bridge', 'dispatch', 'queue', 'latency']);
 const sub = argv.find((token) => SUBCOMMANDS.has(token)) ?? 'status';
 const argValue = (flag, fallback = null) => { const index = argv.indexOf(flag); return index >= 0 && argv[index + 1] ? argv[index + 1] : fallback; };
 const hasFlag = (flag) => argv.includes(flag);
@@ -174,6 +175,14 @@ if (sub === 'dispatch') {
         reply = result?.ok === true
           ? `▶️ 대기 지시 실행(seq ${item.seq}): 새 작업 시작 ${result.taskId} (pid ${result.pid})`
           : `⚠️ 대기 지시 실행 실패(seq ${item.seq}): ${result?.reason ?? 'UNKNOWN'}`;
+      } else if (item.kind === 'instruction') {
+        // 작업 흐름이 읽는 지시함에 남긴다 → 다음 사이클 후보 순서/방향에 반영된다.
+        appendDirective(STATE_ROOT, { kind: 'instruction', text: item.text, by: `queue:${item.id}`, meta: { seq: item.seq, executedBy: 'dispatcher' } });
+        reply = [
+          `✅ 대기 지시 반영(seq ${item.seq})`,
+          `• 내용: ${String(item.text).slice(0, 200)}`,
+          '• 반영 위치: 작업 흐름 지시함(다음 사이클에서 우선순위/방향으로 적용)',
+        ].join('\n');
       } else {
         const answer = await deps.chat({ text: item.text });
         reply = `💬 대기 지시 처리(seq ${item.seq})\n${answer?.reply ?? '응답 없음'}`;
@@ -217,70 +226,124 @@ if (sub === 'ask' || sub === 'chat-serve') {
   process.exit(handled.ok ? 0 : 3);
 }
 
-/* ── 기존 app bot long-poll ───────────────────────────────────────────── */
+/* ── 기존 app bot long-poll (수신 즉시 접수 응답) ───────────────────────── */
 if (sub === 'poll') {
   const cfg = loadAppBotConfig(REPO);
   if (!cfg.token) { print({ ok: false, reason: 'APP_BOT_TOKEN_MISSING' }); process.exit(2); }
+  // TLS/TCP 핸드셰이크를 미리 데운다 — 첫 접수 응답이 콜드 스타트로 1.5초대가 되지 않게.
+  if (!hasFlag('--dry-run')) {
+    try { await fetch(`https://api.telegram.org/bot${cfg.token}/getMe`, { signal: AbortSignal.timeout(8_000) }); } catch { /* 발송 자체는 계속 시도한다 */ }
+  }
   // 주입 모드는 getUpdates 를 소비하지 않으므로 폴러 락이 필요 없다(운영 폴러와 공존).
   const injectMode = hasFlag('--inject-file');
   const lock = injectMode ? { acquired: true, path: null } : acquirePollerLock(STATE_ROOT, 'app-bot');
   if (!lock.acquired) { print({ ok: false, reason: lock.reason, holder: lock.holder ?? null }); process.exit(0); }
   let offset = readOffset(STATE_ROOT, 'app-bot');
   let stopping = false;
-  // 실제 수신 경로(normalizeUpdate → handleMessage)를 그대로 태우는 주입 모드.
-  if (hasFlag('--inject-file')) {
+  const dryRun = hasFlag('--dry-run');
+  const evidence = [];
+
+  // 실제 응답은 항상 8초 안에 끝나는 단일 호출로 제한한다(발송이 수신을 오래 붙잡지 않게).
+  const unreachableChats = new Set(); // "chat not found" 를 반복하면 매번 9초씩 버린다 → 기억한다.
+  const sendWithFallback = async (chatId, text) => {
+    if (dryRun) { print({ dryRun: true, chatId, preview: String(text).split('\n')[0] }); return { ok: true, status: 0, description: 'DRY_RUN' }; }
+    if (unreachableChats.has(String(chatId)) && cfg.chatId) {
+      try { return await sendTelegramMessage(cfg.token, cfg.chatId, text, { timeoutMs: 8_000 }); }
+      catch (error) { return { ok: false, status: 0, description: String(error?.code ?? 'SEND_FAILED').slice(0, 80) }; }
+    }
+    let sent;
+    try { sent = await sendTelegramMessage(cfg.token, chatId || cfg.chatId, text, { timeoutMs: 8_000 }); }
+    catch (error) { sent = { ok: false, status: 0, description: String(error?.code ?? error?.message ?? 'SEND_FAILED').slice(0, 80) }; }
+    if (!sent.ok && /chat not found/iu.test(String(sent.description ?? ''))) unreachableChats.add(String(chatId));
+    if (!sent.ok && cfg.chatId && String(cfg.chatId) !== String(chatId)) {
+      try {
+        const fallback = await sendTelegramMessage(cfg.token, cfg.chatId, text, { timeoutMs: 8_000 });
+        sent = { ...fallback, fallbackFrom: chatId };
+      } catch { /* 발송 실패는 로그만 남기고 계속 */ }
+    }
+    return sent;
+  };
+
+  const pipeline = createReceivePipeline({
+    handle: (args) => handleMessage({ ...args, deps }),
+    send: sendWithFallback,
+    log: (entry) => appendCommandLog(STATE_ROOT, entry),
+    transport: 'app-bot',
+    onEvent: injectMode ? (entry) => { if (entry?.event === 'MSG_LATENCY') evidence.push(entry); } : null,
+  });
+
+  // 실제 수신 경로(normalizeUpdate → pipeline.ingest → handleMessage)를 그대로 태우는 주입 모드.
+  if (injectMode) {
     const file = argValue('--inject-file', null);
     const updates = JSON.parse(fsReadFileSync(file, 'utf8'));
-    const out = [];
+    const accepted = [];
     for (const update of updates) {
+      const receivedAtMs = Date.now();
       const message = normalizeUpdate(update);
-      if (!message) { out.push({ skip: true, updateId: update?.update_id ?? null }); continue; }
-      const handled = await handleMessage({ text: message.text, userId: message.userId, chatId: message.chatId, deps, transport: 'app-bot' });
-      let sent = null;
-      if (hasFlag('--send')) {
-        // 1차: 메시지가 온 chat 으로 응답. 실패하면(예: 봇이 DM 을 시작할 수 없는 사용자) 설정된 채널로 보낸다.
-        try { sent = await sendTelegramMessage(cfg.token, message.chatId || cfg.chatId, handled.reply); }
-        catch (error) { sent = { ok: false, status: 0, description: String(error?.code ?? 'SEND_FAILED').slice(0, 80) }; }
-        if (!sent.ok && cfg.chatId && String(cfg.chatId) !== String(message.chatId)) {
-          const fallback = await sendTelegramMessage(cfg.token, cfg.chatId, handled.reply);
-          sent = { ...fallback, fallbackFrom: message.chatId };
-        }
+      if (!message) { accepted.push({ skip: true, updateId: update?.update_id ?? null }); continue; }
+      message.receivedAtMs = receivedAtMs;
+      try {
+        const result = await pipeline.ingest(message);
+        accepted.push({ updateId: message.updateId, mode: result.mode, kind: result.kind ?? null, chatId: message.chatId, text: message.text });
+      } catch (error) {
+        accepted.push({ updateId: message.updateId, error: String(error?.code ?? error?.message ?? 'INGEST_FAILED').slice(0, 120) });
       }
-      out.push({ kind: handled.kind, ok: handled.ok, reply: handled.reply, sent });
-      await appendCommandLog(STATE_ROOT, { event: 'INJECT_HANDLED', kind: handled.kind, ok: handled.ok, sent: sent?.ok ?? null });
     }
-    releasePollerLock(lock.path);
-    print(hasFlag('--json') ? out : out.map((entry) => `[${entry.kind}] ${String(entry.reply).split('\n')[0]}`).join('\n'));
+    const drained = await pipeline.drain(60_000);
+    const stats = pipeline.stats();
+    const out = { contract: RECEIVE_CONTRACT, ackSlaMs: ACK_SLA_MS, accepted, stats, drained, latency: evidence };
+    print(hasFlag('--json') ? out : [
+      `수신 ${stats.received}건 / 접수응답 ${stats.acks}건 / 답변 ${stats.answers}건 / 명령 ${stats.commands}건 / 지시 ${stats.instructions}건`,
+      `SLA(2s) 위반: ${stats.sloViolations}건 / 최대 접수응답 ${stats.maxAckMs}ms / 발송실패 ${stats.sendFailures}건`,
+      ...evidence.map((entry) => `  [${entry.kind}/${entry.intent}] recv→classify ${entry.recvToClassifyMs}ms →queue ${entry.recvToQueueMs ?? '-'}ms →ack ${entry.recvToAckMs ?? '-'}ms →final ${entry.recvToFinalMs ?? '-'}ms (slo=${entry.sloMet})`),
+    ].join('\n'));
     process.exit(0);
   }
-  process.on('SIGTERM', () => { stopping = true; });
-  process.on('SIGINT', () => { stopping = true; });
-  await appendCommandLog(STATE_ROOT, { event: 'POLLER_START', transport: 'app-bot', pid: process.pid, offset });
+
+  // long-poll(최대 40초) 중에도 즉시 종료되도록 fetch 를 중단 가능하게 만든다.
+  const abort = new AbortController();
+  const onStop = () => { stopping = true; try { abort.abort(); } catch { /* ignore */ } };
+  process.on('SIGTERM', onStop);
+  process.on('SIGINT', onStop);
+  await appendCommandLog(STATE_ROOT, { event: 'POLLER_START', transport: 'app-bot', pid: process.pid, offset, pipeline: RECEIVE_CONTRACT });
   try {
     while (!stopping) {
-      const response = await fetch(`https://api.telegram.org/bot${cfg.token}/getUpdates?timeout=25&limit=20&offset=${offset}`, { signal: AbortSignal.timeout(40_000) })
-        .then(async (res) => ({ status: res.status, json: await res.json().catch(() => null) }))
-        .catch((error) => ({ status: 0, json: null, error: String(error?.message ?? '') }));
+      let response;
+      try {
+        const pollSignal = typeof AbortSignal.any === 'function'
+          ? AbortSignal.any([AbortSignal.timeout(40_000), abort.signal])
+          : AbortSignal.timeout(40_000);
+        response = await fetch(`https://api.telegram.org/bot${cfg.token}/getUpdates?timeout=25&limit=20&offset=${offset}`, { signal: pollSignal })
+          .then(async (res) => ({ status: res.status, json: await res.json().catch(() => null) }))
+          .catch((error) => ({ status: 0, json: null, error: String(error?.message ?? '') }));
+      } catch (error) {
+        response = { status: 0, json: null, error: String(error?.code ?? error?.message ?? 'FETCH_FAILED').slice(0, 120) };
+      }
       if (response.status === 409) {
         await appendCommandLog(STATE_ROOT, { event: 'POLLER_CONFLICT', transport: 'app-bot', detail: 'another getUpdates consumer' });
         break;
       }
+      if (response.status === 0) {
+        if (stopping) break;
+        await appendCommandLog(STATE_ROOT, { event: 'POLLER_NETWORK_ERROR', transport: 'app-bot', error: response.error ?? null });
+        await new Promise((done) => { setTimeout(done, 2000); });
+        continue;
+      }
       const updates = Array.isArray(response.json?.result) ? response.json.result : [];
       for (const update of updates) {
+        const receivedAtMs = Date.now();
         offset = Math.max(offset, Number(update.update_id ?? 0) + 1);
         const message = normalizeUpdate(update);
-        if (!message) continue;
-        const handled = await handleMessage({ text: message.text, userId: message.userId, chatId: message.chatId, deps, transport: 'app-bot' });
-        if (hasFlag('--dry-run')) {
-          print({ dryRun: true, kind: handled.kind, ok: handled.ok, reply: handled.reply });
-        } else {
-          const sent = await sendTelegramMessage(cfg.token, message.chatId || cfg.chatId, handled.reply);
-          await appendCommandLog(STATE_ROOT, { event: 'POLLER_REPLY', transport: 'app-bot', kind: handled.kind, sent: sent.ok, status: sent.status });
+        if (!message) { writeOffset(STATE_ROOT, 'app-bot', offset); continue; }
+        message.receivedAtMs = receivedAtMs;
+        try {
+          // 중요: 여기서 기다리는 것은 "분류 + (지시라면) 큐 저장" 까지다.
+          // 느린 답변과 발송은 파이프라인 내부에서 비동기로 진행되므로 다음 메시지를 막지 않는다.
+          await pipeline.ingest(message);
+        } catch (error) {
+          await appendCommandLog(STATE_ROOT, { event: 'POLLER_INGEST_ERROR', transport: 'app-bot', updateId: message.updateId, error: String(error?.code ?? error?.message ?? 'UNKNOWN').slice(0, 120) });
         }
-        if (handled.kind === 'stop' || handled.kind === 'goal') {
-          // 제어 명령은 1건 처리 후 즉시 응답해야 한다(대기 금지).
-          writeOffset(STATE_ROOT, 'app-bot', offset);
-        }
+        writeOffset(STATE_ROOT, 'app-bot', offset); // 메시지 단위 내구성(재수신 시 중복 실행 방지)
       }
       writeOffset(STATE_ROOT, 'app-bot', offset);
       if (hasFlag('--once')) break;
@@ -288,49 +351,121 @@ if (sub === 'poll') {
     }
   } finally {
     releasePollerLock(lock.path);
-    await appendCommandLog(STATE_ROOT, { event: 'POLLER_STOP', transport: 'app-bot', pid: process.pid, offset });
+    await appendCommandLog(STATE_ROOT, { event: 'POLLER_STOP', transport: 'app-bot', pid: process.pid, offset, ...pipeline.stats() });
   }
   process.exit(0);
 }
 
-/* ── 기존 Goose 봇 연동(수신 소비자 교체 없음) ─────────────────────────── */
+/* ── 지연 실측 리포트(어느 단계가 느린지 실제 로그로 확인) ─────────────── */
+if (sub === 'latency') {
+  const path = controlPath(STATE_ROOT, 'commands.jsonl');
+  const limit = Number(argValue('--limit', '60'));
+  let rows = [];
+  try {
+    rows = fsReadFileSync(path, 'utf8').trim().split('\n')
+      .map((line) => { try { return JSON.parse(line); } catch { return null; } })
+      .filter((entry) => entry && entry.event === 'MSG_LATENCY')
+      .slice(-limit);
+  } catch { rows = []; }
+  const pick = (key) => rows.map((row) => row[key]).filter((value) => Number.isFinite(value));
+  const pct = (values, p) => (values.length === 0 ? null : [...values].sort((a, b) => a - b)[Math.min(values.length - 1, Math.floor((values.length - 1) * p))]);
+  const summary = {
+    contract: RECEIVE_CONTRACT,
+    ackSlaMs: ACK_SLA_MS,
+    samples: rows.length,
+    violations: rows.filter((row) => row.sloMet === false).length,
+    recvToClassifyMs: { p50: pct(pick('recvToClassifyMs'), 0.5), max: pct(pick('recvToClassifyMs'), 1) },
+    recvToQueueMs: { p50: pct(pick('recvToQueueMs'), 0.5), max: pct(pick('recvToQueueMs'), 1) },
+    recvToAckMs: { p50: pct(pick('recvToAckMs'), 0.5), max: pct(pick('recvToAckMs'), 1) },
+    recvToFinalMs: { p50: pct(pick('recvToFinalMs'), 0.5), max: pct(pick('recvToFinalMs'), 1) },
+  };
+  if (hasFlag('--json')) print({ ...summary, rows });
+  else print([
+    `지연 실측(최근 ${summary.samples}건, SLA ${ACK_SLA_MS}ms) — 위반 ${summary.violations}건`,
+    `• 수신→분류   p50 ${summary.recvToClassifyMs.p50}ms / max ${summary.recvToClassifyMs.max}ms`,
+    `• 수신→큐저장 p50 ${summary.recvToQueueMs.p50}ms / max ${summary.recvToQueueMs.max}ms`,
+    `• 수신→접수응답 p50 ${summary.recvToAckMs.p50}ms / max ${summary.recvToAckMs.max}ms`,
+    `• 수신→최종응답 p50 ${summary.recvToFinalMs.p50}ms / max ${summary.recvToFinalMs.max}ms`,
+    ...rows.slice(-12).map((row) => `  [${row.kind}/${row.intent}] classify ${row.recvToClassifyMs}ms · queue ${row.recvToQueueMs ?? '-'}ms · ack ${row.recvToAckMs ?? '-'}ms · final ${row.recvToFinalMs ?? '-'}ms`),
+  ].join('\n'));
+  process.exit(0);
+}
+
+/* ── 기존 Goose 봇 연동(수신 소비자 교체 없음, 모든 문장 처리) ─────────── */
 if (sub === 'bridge') {
   const goose = loadGooseBotConfig();
   const pairedChatId = String(argValue('--chat-id', '6174128992'));
   if (!goose.token) { print({ ok: false, reason: 'GOOSE_BOT_TOKEN_MISSING' }); process.exit(2); }
+  if (!hasFlag('--dry-run')) {
+    try { await fetch(`https://api.telegram.org/bot${goose.token}/getMe`, { signal: AbortSignal.timeout(8_000) }); } catch { /* 무시 */ }
+  }
   const dbPath = argValue('--sessions-db', '/root/.local/share/goose/sessions/sessions.db');
   const sessionId = argValue('--session-id', '20261126_1');
   const lock = acquirePollerLock(STATE_ROOT, 'goose-bridge');
   if (!lock.acquired) { print({ ok: false, reason: lock.reason, holder: lock.holder ?? null }); process.exit(0); }
   const { DatabaseSync } = await import('node:sqlite');
   const db = new DatabaseSync(dbPath, { readOnly: true });
-  const stmt = db.prepare('select id, role, content_json from messages where session_id = ? and role = ? and id > ? order by id asc limit 50');
+  const stmt = db.prepare('select id, role, content_json, metadata_json from messages where session_id = ? and role = ? and id > ? order by id asc limit 50');
   let cursor = readOffset(STATE_ROOT, 'goose-bridge');
-  if (cursor === 0 && !hasFlag('--from-start')) {
+  if ((cursor === 0 || hasFlag('--reset-cursor')) && !hasFlag('--from-start')) {
     const row = db.prepare('select coalesce(max(id),0) as maxId from messages where session_id = ?').get(sessionId);
-    cursor = Number(row?.maxId ?? 0); // 최초 시작 시 과거 메시지를 재실행하지 않는다.
+    cursor = Number(row?.maxId ?? 0); // 최초 시작/재시작 시 과거 메시지를 재실행하지 않는다.
     writeOffset(STATE_ROOT, 'goose-bridge', cursor);
   }
   let stopping = false;
+  const dryRun = hasFlag('--dry-run');
+
+  // 이전 구현은 /stop|/status|/resume|/help|/tasks 만 통과시키고 나머지 문장을 조용히 버렸다.
+  // 사용자가 보낸 "추가 지시"가 바로 그 필터에 걸려 응답이 없던 것이 실제 버그였다 → 모든 문장을 처리한다.
+  const bridgeSend = async (chatId, text) => {
+    if (dryRun) { print({ dryRun: true, chatId, preview: String(text).split('\n')[0] }); return { ok: true, status: 0, description: 'DRY_RUN' }; }
+    try { return await sendTelegramMessage(goose.token, chatId || pairedChatId, text, { timeoutMs: 8_000 }); }
+    catch (error) { return { ok: false, status: 0, description: String(error?.code ?? error?.message ?? 'SEND_FAILED').slice(0, 80) }; }
+  };
+  const pipeline = createReceivePipeline({
+    handle: (args) => handleMessage({ ...args, deps }),
+    send: bridgeSend,
+    log: (entry) => appendCommandLog(STATE_ROOT, entry),
+    transport: 'goose-bot',
+  });
+
   process.on('SIGTERM', () => { stopping = true; });
   process.on('SIGINT', () => { stopping = true; });
-  await appendCommandLog(STATE_ROOT, { event: 'BRIDGE_START', transport: 'goose-bot', pid: process.pid, cursor, sessionId });
+  await appendCommandLog(STATE_ROOT, { event: 'BRIDGE_START', transport: 'goose-bot', pid: process.pid, cursor, sessionId, pipeline: RECEIVE_CONTRACT });
   try {
     while (!stopping) {
-      const rows = stmt.all(sessionId, 'user', cursor);
+      let rows = [];
+      try { rows = stmt.all(sessionId, 'user', cursor); } catch (error) {
+        await appendCommandLog(STATE_ROOT, { event: 'BRIDGE_READ_ERROR', transport: 'goose-bot', error: String(error?.code ?? error?.message ?? 'UNKNOWN').slice(0, 120) });
+        rows = [];
+      }
       for (const row of rows) {
         cursor = Math.max(cursor, Number(row.id));
+        // 내부 주입 메시지(turn-context / 압축 요약 / 도구 응답)를 명령으로 오인하면
+        // 실제로 없는 "지시"가 큐에 쌓인다 → metadata 로 걸러낸다(실제 텔레그램 사용자 발화만 통과).
+        let meta = {};
+        try { meta = JSON.parse(row.metadata_json ?? '{}') ?? {}; } catch { meta = {}; }
+        if (meta.turnContext === true || meta.compactionSummary === true) continue;
+        if (meta.userVisible !== true) continue;
         let parts = [];
         try { parts = JSON.parse(row.content_json); } catch { parts = []; }
         const texts = parts.filter((part) => part?.type === 'text' && typeof part.text === 'string').map((part) => part.text);
-        if (texts.length === 0) continue; // toolResponse 등은 명령이 아니다
+        if (texts.length === 0) continue; // toolResponse 등은 사용자 명령이 아니다
         const text = texts.join('\n').trim();
-        if (!/^\/(stop|status|resume|help|tasks)\b|^(정지|중단|상태|재개|도움말)$/u.test(text)) continue;
-        const handled = await handleMessage({ text, userId: pairedChatId, chatId: pairedChatId, deps, transport: 'goose-bot' });
-        if (hasFlag('--dry-run')) print({ dryRun: true, kind: handled.kind, ok: handled.ok, reply: handled.reply });
-        else {
-          const sent = await sendTelegramMessage(goose.token, pairedChatId, handled.reply);
-          await appendCommandLog(STATE_ROOT, { event: 'BRIDGE_REPLY', transport: 'goose-bot', kind: handled.kind, sent: sent.ok, status: sent.status, messageRowId: row.id });
+        if (!text) continue;
+        const message = {
+          updateId: Number(row.id),
+          messageId: Number(row.id),
+          chatId: pairedChatId,
+          userId: pairedChatId,
+          text,
+          receivedAtMs: Date.now(),
+        };
+        try {
+          const result = await pipeline.ingest(message);
+          await appendCommandLog(STATE_ROOT, { event: 'BRIDGE_HANDLED', transport: 'goose-bot', mode: result.mode, kind: result.kind ?? null, messageRowId: row.id });
+        } catch (error) {
+          await appendCommandLog(STATE_ROOT, { event: 'BRIDGE_INGEST_ERROR', transport: 'goose-bot', messageRowId: row.id, error: String(error?.code ?? error?.message ?? 'UNKNOWN').slice(0, 120) });
         }
         writeOffset(STATE_ROOT, 'goose-bridge', cursor);
       }
@@ -338,10 +473,12 @@ if (sub === 'bridge') {
       if (hasFlag('--once')) break;
       await new Promise((done) => { setTimeout(done, 1500); });
     }
+    // 종료 전에 접수 응답/답변이 모두 실제로 나갔는지 기다린다(발송 유실 방지).
+    await pipeline.drain(90_000);
   } finally {
     try { db.close(); } catch { /* ignore */ }
     releasePollerLock(lock.path);
-    await appendCommandLog(STATE_ROOT, { event: 'BRIDGE_STOP', transport: 'goose-bot', cursor });
+    await appendCommandLog(STATE_ROOT, { event: 'BRIDGE_STOP', transport: 'goose-bot', cursor, ...pipeline.stats() });
   }
   process.exit(0);
 }

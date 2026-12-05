@@ -51,13 +51,27 @@ async function botApi(token, method, payload = null, { timeoutMs = 35_000 } = {}
   return { ok: response.ok && json?.ok === true, status: response.status, json };
 }
 
-export async function sendTelegramMessage(token, chatId, text, { threadId = null, timeoutMs = 20_000 } = {}) {
+/**
+ * 텔레그램 발송. 429(Too Many Requests)는 retry_after 만큼 기다렸다가 1회 재시도한다.
+ * (접수 응답이 rate limit 때문에 유실되면 이번 버그가 그대로 재발한다.)
+ * retry_after 가 너무 길면(>maxRetryWaitMs) 재시도하지 않고 실패로 반환한다 — 수신 루프를 붙잡지 않는다.
+ */
+export async function sendTelegramMessage(token, chatId, text, { threadId = null, timeoutMs = 20_000, maxRetryWaitMs = 6_000 } = {}) {
   const body = { chat_id: chatId, text: String(text).slice(0, 4000), disable_web_page_preview: true };
   if (threadId) body.message_thread_id = Number(threadId);
   let result = await botApi(token, 'sendMessage', body, { timeoutMs });
   if (!result.ok && /thread|topic/iu.test(String(result.json?.description ?? ''))) {
     delete body.message_thread_id;
     result = await botApi(token, 'sendMessage', body, { timeoutMs });
+  }
+  if (!result.ok && Number(result.status) === 429) {
+    const retryAfterSec = Number(result.json?.parameters?.retry_after ?? /retry after (\d+)/iu.exec(String(result.json?.description ?? ''))?.[1] ?? 0);
+    const waitMs = Math.max(0, Math.min(Number(retryAfterSec) * 1000, maxRetryWaitMs));
+    if (waitMs > 0) {
+      await new Promise((done) => setTimeout(done, waitMs));
+      const retried = await botApi(token, 'sendMessage', body, { timeoutMs });
+      return { ok: retried.ok, status: retried.status, description: String(retried.json?.description ?? '').slice(0, 160), retriedAfterMs: waitMs };
+    }
   }
   return { ok: result.ok, status: result.status, description: String(result.json?.description ?? '').slice(0, 160) };
 }
