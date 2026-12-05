@@ -1,22 +1,27 @@
 {
  "checkpointVersion": 1,
- "savedAt": "2026-12-05T17:50:00+09:00",
- "session": "ROUND86-D3-FE-DEPLOY",
+ "savedAt": "2026-12-05T18:45:00+09:00",
+ "session": "ROUND87-CHART-FIXES-DEPLOYED",
  "completedFeatures": [
+  {
+   "id": "ai-chart-4markets",
+   "status": "DEPLOYED",
+   "note": "US 0→2514봉, KR 124→2447봉, 선물 역순→정렬, 빈캔들 캐시 차단. 4개 시장 asc/null0/dup0 실측"
+  },
   {
    "id": "alerts-notifications",
    "status": "DEPLOYED",
-   "note": "D6 병합 저장 수정(백엔드) 운영 반영, 실데이터 병합 검증 완료"
+   "note": "D6 병합 저장(round85)"
   },
   {
-   "id": "ai-chart-candle-latest",
+   "id": "auto-trading-safety-gate",
    "status": "DEPLOYED",
-   "note": "latestCandleByTime 로 최신봉 선택(프로바이더 정렬 차이 대응) 운영 FE 반영, E2E는 인증 차단으로 UNVERIFIED"
+   "note": "워크스페이스에만 있던 /safety-gate 라우트+서비스 운영 반영, 200 확인"
   },
   {
-   "id": "research-lab-judgment-layer",
-   "status": "TESTED",
-   "note": "judgment.mjs: 유의성·원인분류·실패원장·다음가설·종료판정·무료모델가드·judgeExperiment·withJudgment. 41/41 PASS"
+   "id": "qa-test-member",
+   "status": "DONE",
+   "note": "regular 등급 승인 회원 1명 생성·로그인, 관리자 API 403 격리 확인"
   }
  ],
  "inProgress": [
@@ -28,46 +33,28 @@
  ],
  "discoveredErrors": [
   {
-   "id": "E-FE-1",
+   "id": "E-CHART-1",
+   "severity": "critical",
+   "detail": "normalizeTimeframe 이 '1d' 를 정규화하지 않아 Yahoo 가 빈 캔들 반환 → 미국 차트 전면 백지",
+   "fixed": true
+  },
+  {
+   "id": "E-CHART-2",
+   "severity": "critical",
+   "detail": "선물 캔들 payload.data.reverse() 가 최신→과거 제공처와 충돌 → 역순 차트",
+   "fixed": true
+  },
+  {
+   "id": "E-CHART-3",
    "severity": "high",
-   "file": "stock-analyzer/src/pages/trading-ai.tsx",
-   "detail": "setActivePopup 미정의 참조 → 클릭 시 ReferenceError(화면 파손). setOpenModal('accuracy') 로 수정"
+   "detail": "빈 캔들 응답을 market_cache 에 저장해 스스로 재생산(오염 25행 삭제)",
+   "fixed": true
   },
   {
-   "id": "E-FE-2",
+   "id": "E-DEPLOY-1",
    "severity": "medium",
-   "file": "stock-analyzer/src/pages/trading-ai.tsx",
-   "detail": "ModalKind 유니온 누락(ev/accuracy/indicators/indicator_all/indicator_ai) → 5건 타입오류. 유니온 확장"
-  },
-  {
-   "id": "E-FE-3",
-   "severity": "medium",
-   "file": "stock-analyzer/src/pages/auto-trading.tsx",
-   "detail": "embedded prop 미지원 → 탭 내부에서 페이지 헤더/하단여백 중복. embedded 지원 추가"
-  },
-  {
-   "id": "E-FE-4",
-   "severity": "low",
-   "file": "stock-analyzer/src/components/app-sidebar.tsx",
-   "detail": "breadcrumb 널 안전성 타입오류 → 지역 변수로 정리"
-  },
-  {
-   "id": "E-FE-5",
-   "severity": "low",
-   "file": "stock-analyzer/src/components/trade-chart.tsx",
-   "detail": "SeriesMarker 타입 미지정 → 타입 지정"
-  },
-  {
-   "id": "E-FE-6",
-   "severity": "low",
-   "file": "stock-analyzer/src/components/paper-journal-sync-analytics-panel.tsx",
-   "detail": "UnifiedTradeJournalPanel 에 존재하지 않는 loadApi prop 전달(무시됨) → 제거"
-  },
-  {
-   "id": "E-FE-7",
-   "severity": "info",
-   "file": "stock-analyzer/src/pages/phase12-trade-automation-e2e.tsx",
-   "detail": "fixture 주입 미지원 컴포넌트에 props 전달 → 거짓 E2E 방지를 위해 제거, 실제 주입은 P2 과제"
+   "detail": "/trade-automation/safety-gate 가 운영에 미배포(404)",
+   "fixed": true
   }
  ],
  "filesChanged": {
@@ -126,6 +113,15 @@
   "researchAutonomyScript": {
    "pass": 41,
    "fail": 0
+  },
+  "candleVerification": {
+   "KR": 2447,
+   "US": 2514,
+   "UPBIT": 120,
+   "BITGET_1D": 90,
+   "BITGET_4H": 200,
+   "allAscending": true,
+   "nullTimes": 0
   }
  },
  "dbChanges": {
@@ -153,13 +149,13 @@
   "P2 phase12 E2E fixture 주입 지원",
   "P2 FE 타입수정 /opt 전용분 → 워크스페이스 역반영"
  ],
- "nextAutomaticTask": "보호 대상 루프 결선 승인 요청 + paper-forward/OOS 단계 연결 설계",
+ "nextAutomaticTask": "Playwright 브라우저 설치 승인 후 13개 모듈 UI 실사용 검증(로그인/탭/모달/저장/모바일 3해상도)",
  "protection": {
-  "head": "8c1d98823",
+  "head": "675dbd2e6",
   "cron": "42/d4fb761517bd",
   "btcGridPid": 4022323,
-  "runResearchLoopHash": "a68fe0574353ac3d",
-  "queueHash": "c1f5efd3a17c7907",
-  "liveLocks": "LIVE_TRADING=false / FUTURES_LIVE_EXECUTION_AUTHORITY=NONE"
+  "liveLocks": "LIVE_TRADING=false / FUTURES_LIVE_EXECUTION_AUTHORITY=NONE",
+  "pm2": "26/26",
+  "health": "200/200"
  }
 }
