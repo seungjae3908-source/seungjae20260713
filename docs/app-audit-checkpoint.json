@@ -1,161 +1,207 @@
 {
- "checkpointVersion": 1,
- "savedAt": "2026-12-05T18:45:00+09:00",
- "session": "ROUND87-CHART-FIXES-DEPLOYED",
- "completedFeatures": [
-  {
-   "id": "ai-chart-4markets",
-   "status": "DEPLOYED",
-   "note": "US 0→2514봉, KR 124→2447봉, 선물 역순→정렬, 빈캔들 캐시 차단. 4개 시장 asc/null0/dup0 실측"
-  },
-  {
-   "id": "alerts-notifications",
-   "status": "DEPLOYED",
-   "note": "D6 병합 저장(round85)"
-  },
-  {
-   "id": "auto-trading-safety-gate",
-   "status": "DEPLOYED",
-   "note": "워크스페이스에만 있던 /safety-gate 라우트+서비스 운영 반영, 200 확인"
-  },
-  {
-   "id": "qa-test-member",
-   "status": "DONE",
-   "note": "regular 등급 승인 회원 1명 생성·로그인, 관리자 API 403 격리 확인"
-  }
- ],
- "inProgress": [
-  {
-   "id": "research-lab-autonomy",
-   "status": "IMPLEMENTED",
-   "note": "판정 계층 + 실행기 래퍼 완료. 남은 것: 운영 루프 1줄 결선(보호 파일 → 승인 필요), 실패원장 JSONL 경로 확정, OOS/paper-forward 단계 연결"
-  }
- ],
- "discoveredErrors": [
-  {
-   "id": "E-CHART-1",
-   "severity": "critical",
-   "detail": "normalizeTimeframe 이 '1d' 를 정규화하지 않아 Yahoo 가 빈 캔들 반환 → 미국 차트 전면 백지",
-   "fixed": true
-  },
-  {
-   "id": "E-CHART-2",
-   "severity": "critical",
-   "detail": "선물 캔들 payload.data.reverse() 가 최신→과거 제공처와 충돌 → 역순 차트",
-   "fixed": true
-  },
-  {
-   "id": "E-CHART-3",
-   "severity": "high",
-   "detail": "빈 캔들 응답을 market_cache 에 저장해 스스로 재생산(오염 25행 삭제)",
-   "fixed": true
-  },
-  {
-   "id": "E-DEPLOY-1",
-   "severity": "medium",
-   "detail": "/trade-automation/safety-gate 가 운영에 미배포(404)",
-   "fixed": true
-  }
- ],
- "filesChanged": {
-  "backend": [
-   "api-server/src/routes/push.ts",
-   "api-server/src/services/notification-types-merge.ts (new)",
-   "api-server/src/services/notification-types-merge.test.ts (new)",
-   "api-server/test.mjs (등록 1건)"
+  "checkpointVersion": 1,
+  "savedAt": "2026-12-05T19:22:00+09:00",
+  "session": "ROUND87-CHART-FIXES-DEPLOYED",
+  "completedFeatures": [
+    {
+      "id": "ai-chart-4markets",
+      "status": "DEPLOYED",
+      "note": "US 0→2514봉, KR 124→2447봉, 선물 역순→정렬, 빈캔들 캐시 차단. 4개 시장 asc/null0/dup0 실측"
+    },
+    {
+      "id": "alerts-notifications",
+      "status": "DEPLOYED",
+      "note": "D6 병합 저장(round85)"
+    },
+    {
+      "id": "auto-trading-safety-gate",
+      "status": "DEPLOYED",
+      "note": "워크스페이스에만 있던 /safety-gate 라우트+서비스 운영 반영, 200 확인"
+    },
+    {
+      "id": "qa-test-member",
+      "status": "DONE",
+      "note": "regular 등급 승인 회원 1명 생성·로그인, 관리자 API 403 격리 확인"
+    },
+    {
+      "id": "frontend-production-alignment",
+      "status": "DEPLOYED",
+      "detail": "workspace FE(2026-12-04) built and deployed over stale 2026-11-12 /opt bundle; /journal /scanner /backtests /paper-trading fixed; PC+mobile verified",
+      "at": "2026-12-05"
+    },
+    {
+      "id": "agent-skills-install",
+      "status": "DONE",
+      "detail": "13 skills installed at /root/.agents/skills from anthropics(no license file) + vercel-labs(no license file) + trailofbits(CC BY-SA 4.0); goose skills list confirms",
+      "at": "2026-12-05"
+    },
+    {
+      "id": "oss-optuna-poc",
+      "status": "TESTED",
+      "detail": "optuna 4.9.0 isolated PoC, 60 trials, converged (0.0366)",
+      "at": "2026-12-05"
+    }
   ],
-  "frontendWorkspace": [
-   "stock-analyzer/src/lib/chart-candle-normalizer.ts",
-   "stock-analyzer/src/pages/stock-info.tsx"
+  "inProgress": [
+    {
+      "id": "research-lab-autonomy",
+      "status": "IMPLEMENTED",
+      "note": "판정 계층 + 실행기 래퍼 완료. 남은 것: 운영 루프 1줄 결선(보호 파일 → 승인 필요), 실패원장 JSONL 경로 확정, OOS/paper-forward 단계 연결"
+    }
   ],
-  "frontendDeployTreeOnly": [
-   "stock-analyzer/src/pages/trading-ai.tsx",
-   "stock-analyzer/src/pages/auto-trading.tsx",
-   "stock-analyzer/src/pages/phase12-trade-automation-e2e.tsx",
-   "stock-analyzer/src/components/app-sidebar.tsx",
-   "stock-analyzer/src/components/trade-chart.tsx",
-   "stock-analyzer/src/components/paper-journal-sync-analytics-panel.tsx"
+  "discoveredErrors": [
+    {
+      "id": "E-CHART-1",
+      "severity": "critical",
+      "detail": "normalizeTimeframe 이 '1d' 를 정규화하지 않아 Yahoo 가 빈 캔들 반환 → 미국 차트 전면 백지",
+      "fixed": true
+    },
+    {
+      "id": "E-CHART-2",
+      "severity": "critical",
+      "detail": "선물 캔들 payload.data.reverse() 가 최신→과거 제공처와 충돌 → 역순 차트",
+      "fixed": true
+    },
+    {
+      "id": "E-CHART-3",
+      "severity": "high",
+      "detail": "빈 캔들 응답을 market_cache 에 저장해 스스로 재생산(오염 25행 삭제)",
+      "fixed": true
+    },
+    {
+      "id": "E-DEPLOY-1",
+      "severity": "medium",
+      "detail": "/trade-automation/safety-gate 가 운영에 미배포(404)",
+      "fixed": true
+    },
+    {
+      "id": "E-DEPLOY-2",
+      "status": "FIXED",
+      "detail": "production frontend served a 3-week-old bundle (273 files behind workspace) causing /journal 404, admin-only gating for scanner/backtests, and legacy /api/summary/paper 404",
+      "at": "2026-12-05"
+    }
   ],
-  "research": [
-   "market-prediction-lab/autonomous-loop/judgment.mjs (new)",
-   "market-prediction-lab/autonomous-loop/judgment.test.mjs (new)",
-   "market-prediction-lab/package.json (script 2건)"
-  ]
- },
- "tests": {
-  "backendNew": {
-   "pass": 8,
-   "fail": 0
+  "filesChanged": {
+    "backend": [
+      "api-server/src/routes/push.ts",
+      "api-server/src/services/notification-types-merge.ts (new)",
+      "api-server/src/services/notification-types-merge.test.ts (new)",
+      "api-server/test.mjs (등록 1건)"
+    ],
+    "frontendWorkspace": [
+      "stock-analyzer/src/lib/chart-candle-normalizer.ts",
+      "stock-analyzer/src/pages/stock-info.tsx"
+    ],
+    "frontendDeployTreeOnly": [
+      "stock-analyzer/src/pages/trading-ai.tsx",
+      "stock-analyzer/src/pages/auto-trading.tsx",
+      "stock-analyzer/src/pages/phase12-trade-automation-e2e.tsx",
+      "stock-analyzer/src/components/app-sidebar.tsx",
+      "stock-analyzer/src/components/trade-chart.tsx",
+      "stock-analyzer/src/components/paper-journal-sync-analytics-panel.tsx"
+    ],
+    "research": [
+      "market-prediction-lab/autonomous-loop/judgment.mjs (new)",
+      "market-prediction-lab/autonomous-loop/judgment.test.mjs (new)",
+      "market-prediction-lab/package.json (script 2건)"
+    ]
   },
-  "backendTelegramGroup": {
-   "pass": 198,
-   "fail": 0
+  "tests": {
+    "backendNew": {
+      "pass": 8,
+      "fail": 0
+    },
+    "backendTelegramGroup": {
+      "pass": 198,
+      "fail": 0
+    },
+    "backendTypecheck": "exit 0",
+    "frontendTypecheck": {
+      "errors": 0
+    },
+    "frontendBuild": "vite build OK (1m 12s)",
+    "productionRoutes200": 14,
+    "productionHealth": {
+      "healthz": 200,
+      "apiHealth": 200
+    },
+    "researchJudgment": {
+      "pass": 20,
+      "fail": 0
+    },
+    "researchLoopRegression": {
+      "pass": 18,
+      "fail": 0
+    },
+    "researchAutonomyScript": {
+      "pass": 41,
+      "fail": 0
+    },
+    "candleVerification": {
+      "KR": 2447,
+      "US": 2514,
+      "UPBIT": 120,
+      "BITGET_1D": 90,
+      "BITGET_4H": 200,
+      "allAscending": true,
+      "nullTimes": 0
+    },
+    "aiDevLoop": {
+      "command": "npm run test:ai-dev-loop",
+      "tests": 93,
+      "pass": 93,
+      "fail": 0
+    },
+    "researchAutonomy": {
+      "tests": 41,
+      "pass": 41,
+      "fail": 0
+    }
   },
-  "backendTypecheck": "exit 0",
-  "frontendTypecheck": {
-   "errorsBefore": 36,
-   "errorsAfter": 0
+  "dbChanges": {
+    "operatorSchemaChanges": 0,
+    "operatorDataChanges": 0,
+    "qaDbChanges": 0,
+    "readOnlyProbes": "PostgREST 43 tables counted, notification_preferences shape verified"
   },
-  "frontendBuild": "vite build OK (1m 12s)",
-  "productionRoutes200": 14,
-  "productionHealth": {
-   "healthz": 200,
-   "apiHealth": 200
+  "deployState": {
+    "backendBundle": "/opt/stock-app/api-server/dist/index.mjs 4,341,139B (round85 백업 존재)",
+    "frontendBundle": "/opt/stock-app/stock-analyzer/dist/public index-BSMoy2bb-1793924303.js",
+    "frontendBackup": "/opt/stock-app/stock-analyzer/.bak-round86/*.20261205-1700",
+    "pm2": {
+      "online": 26,
+      "total": 26,
+      "stockAppRestarted": true
+    },
+    "rollback": "cp .bak-round86/index.html.20261205-1700 dist/public/index.html / cp dist/index.mjs.bak.round85-* dist/index.mjs && pm2 restart stock-app",
+    "frontend": {
+      "source": "/root/seungjae20260713/stock-analyzer",
+      "deployedTo": "/opt/stock-app/stock-analyzer/dist/public",
+      "backup": "dist/public.bak.round88",
+      "pm2Restart": false
+    },
+    "healthz": 200,
+    "apiHealth": 200
   },
-  "researchJudgment": {
-   "pass": 20,
-   "fail": 0
-  },
-  "researchLoopRegression": {
-   "pass": 18,
-   "fail": 0
-  },
-  "researchAutonomyScript": {
-   "pass": 41,
-   "fail": 0
-  },
-  "candleVerification": {
-   "KR": 2447,
-   "US": 2514,
-   "UPBIT": 120,
-   "BITGET_1D": 90,
-   "BITGET_4H": 200,
-   "allAscending": true,
-   "nullTimes": 0
+  "remainingTasks": [
+    "P1 research-lab autonomy: OOS·paper-forward·유의성·실패기록·다음연구 선택 단계 구현",
+    "P1-7 paper_* 정규화 테이블 0행 조사",
+    "P0-SAFETY REAL_ORDER_ENABLED/PRIVATE_TRADING_API_ALLOWED=false 전환(사용자 확인 대기)",
+    "P1 인증 E2E: QA DB 비밀번호 또는 테스트 계정 승인 필요",
+    "P2 phase12 E2E fixture 주입 지원",
+    "P2 FE 타입수정 /opt 전용분 → 워크스페이스 역반영"
+  ],
+  "nextAutomaticTask": "P0-SAFETY 승인 대기 + 13개 모듈 상호작용 E2E(탭/모달/폼 저장·재조회/검색/삭제)와 AI 차트 실시간·누락/중복 캔들 검증",
+  "protection": {
+    "head": "3c002e6af",
+    "cron": "42/d4fb761517bd",
+    "btcGridPid": 4022323,
+    "liveLocks": "LIVE_TRADING=false / FUTURES_LIVE_EXECUTION_AUTHORITY=NONE",
+    "pm2": "26/26",
+    "health": "200/200",
+    "cronSha1": "d4fb761517bd",
+    "liveTrading": false,
+    "futuresLiveExecutionAuthority": "NONE",
+    "openSafetyFinding": "stock-app REAL_ORDER_ENABLED=true / PRIVATE_TRADING_API_ALLOWED=true (pre-existing, approval required)"
   }
- },
- "dbChanges": {
-  "operatorSchemaChanges": 0,
-  "operatorDataChanges": 0,
-  "qaDbChanges": 0,
-  "readOnlyProbes": "PostgREST 43 tables counted, notification_preferences shape verified"
- },
- "deployState": {
-  "backendBundle": "/opt/stock-app/api-server/dist/index.mjs 4,341,139B (round85 백업 존재)",
-  "frontendBundle": "/opt/stock-app/stock-analyzer/dist/public index-BSMoy2bb-1793924303.js",
-  "frontendBackup": "/opt/stock-app/stock-analyzer/.bak-round86/*.20261205-1700",
-  "pm2": {
-   "online": 26,
-   "total": 26,
-   "stockAppRestarted": true
-  },
-  "rollback": "cp .bak-round86/index.html.20261205-1700 dist/public/index.html / cp dist/index.mjs.bak.round85-* dist/index.mjs && pm2 restart stock-app"
- },
- "remainingTasks": [
-  "P1 research-lab autonomy: OOS·paper-forward·유의성·실패기록·다음연구 선택 단계 구현",
-  "P1-7 paper_* 정규화 테이블 0행 조사",
-  "P0-SAFETY REAL_ORDER_ENABLED/PRIVATE_TRADING_API_ALLOWED=false 전환(사용자 확인 대기)",
-  "P1 인증 E2E: QA DB 비밀번호 또는 테스트 계정 승인 필요",
-  "P2 phase12 E2E fixture 주입 지원",
-  "P2 FE 타입수정 /opt 전용분 → 워크스페이스 역반영"
- ],
- "nextAutomaticTask": "Playwright 브라우저 설치 승인 후 13개 모듈 UI 실사용 검증(로그인/탭/모달/저장/모바일 3해상도)",
- "protection": {
-  "head": "675dbd2e6",
-  "cron": "42/d4fb761517bd",
-  "btcGridPid": 4022323,
-  "liveLocks": "LIVE_TRADING=false / FUTURES_LIVE_EXECUTION_AUTHORITY=NONE",
-  "pm2": "26/26",
-  "health": "200/200"
- }
 }
