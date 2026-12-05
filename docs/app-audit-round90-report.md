@@ -124,3 +124,49 @@ pageerror 0
 cron `d4fb761517bd` 불변 · PM2 26/26(단, stock-app 1회 재기동 — 승인 범위 내) · BTC Grid PID 4022323 생존 ·
 LIVE_TRADING=false · FUTURES_LIVE_EXECUTION_AUTHORITY=NONE · REAL_ORDER_ENABLED=false · PRIVATE_TRADING_API_ALLOWED=false ·
 실주문·취소·포지션·출금·자금이동 0건 · 운영 DB 쓰기 0건.
+
+---
+
+## E. PC·태블릿·모바일 실사용 검증 (추가)
+
+실제 QA 회원 로그인 후 3개 해상도에서 라우트별 사용자 동작을 실행했다(수치 = 실측).
+
+| 뷰포트 | /home | /scanner | /ai-chart | /backtests | /journal | /admin |
+|---|---|---|---|---|---|---|
+| PC 1440×900 | ovf 0, btn 13 | ovf 0, btn 19 | ovf 0, canvas 7 | ovf 0, 결과 렌더 | ovf 0 | 차단(정상) |
+| TABLET 834×1112 | ovf 0, btn 13 | ovf 0, btn 19 | ovf 0 | ovf 0 | ovf 0 | 차단(정상) |
+| MOBILE 390×844 | ovf 0, btn 13 | ovf 0, btn 19 | 기본 탭=요약 | ovf 0, 결과 렌더 | ovf 0 | 차단(정상) |
+
+- 모든 뷰포트에서 가로 오버플로 **0px**, pageerror **0**, API 4xx/5xx **0**.
+
+### E-1. 모바일 스캐너 실제 조작
+```
+MOBILE scanner cards 0 → 10   ("S등급 외 후보도 보기" 탭)
+```
+→ 모바일에서도 스캔 후보 10건이 실제로 렌더된다.
+
+### E-2. 모바일 AI 차트 (발견 사항, 결함 아님)
+- 모바일/태블릿은 탭 구조(요약·차트·내 포지션·상세)이며 **기본 탭이 "요약"** 이라 진입 직후 canvas 0.
+- "차트" 탭을 누르면 `unified-chart-canvas` 생성, **canvas 7개**, 캔들 요청 `200 n=2514` 확인 → 차트 정상.
+- 개선 후보(큐 P1-MOBILE-CHART-DEFAULT-TAB): 종목이 선택된 상태로 진입하면 기본 탭을 "차트"로.
+
+### E-3. 모바일 백테스트 실제 실행
+- 첫 시도: 결과 0 + error 1 (25초 서버 타임아웃과 겹침)
+- 재시도: `POST /api/backtests/run` **200**, `results=1`, error 없음
+- 기본값은 코인선물 BTCUSDT 15m, 초기자본 10000. 타임아웃을 사용자에게 구분 표시하는 UX 개선을 큐에 등록(P2-BACKTEST-TIMEOUT-UX).
+
+### E-4. 다음 작업 큐 자동 등록 (기존 ai-dev-loop 사용)
+`node tools/app-audit/ai-dev-loop.mjs queue:merge /tmp/r90-queue.json --apply` 실행 → **8건 등록**:
+
+| ID | 우선순위 | 상태 |
+|---|---|---|
+| P1-QA-DB-ISOLATION | P1 | **BLOCKED** (QA DB 비밀번호/연결정보 없음 · 운영 DB 대체 금지) |
+| P1-MOBILE-CHART-DEFAULT-TAB | P1 | OPEN |
+| P1-MULTI-CHART-LAYOUT | P1 | OPEN |
+| P1-CHART-ALERT-LINK | P1 | OPEN |
+| P2-RESEARCH-LIVENESS | P2 | OPEN |
+| P2-LIVE-STREAM-RECONNECT | P2 | OPEN |
+| P2-BACKTEST-TIMEOUT-UX | P2 | OPEN |
+| P2-OSS-POC-CCXT-QUANTSTATS | P2 | OPEN |
+
+BLOCKED 항목에는 차단 사유(`blockedReason`)와 해결 방법(`unblock`)을 함께 기록했다.
