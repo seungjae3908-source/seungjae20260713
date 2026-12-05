@@ -442,7 +442,10 @@ export default function AiChartPage({ embedded = false }: { embedded?: boolean }
   const [analysis, setAnalysis] = useState<ChartAnalysis | null>(null);
   const [criticalRendererMounted, setCriticalRendererMounted] = useState(() => !DIRECT_AI_CHART_COLD_ROUTE);
   const [strategyMode, setStrategyMode] = useState<AiChartStrategyMode>(() => initialStrategyMode(initialSelection));
-  const [mobileTab, setMobileTab] = useState<MobileChartTab>('summary');
+  // 종목이 선택된 딥링크(스캐너·보유종목에서 이동)로 들어오면 모바일에서도 차트를 먼저 보여준다.
+  const [mobileTab, setMobileTab] = useState<MobileChartTab>(() =>
+    String(initialSelection.symbol || initialSelection.ticker || '').trim() ? 'chart' : 'summary',
+  );
   // Embedded hosts (scanner, stock detail) already show their own summary, so open on the chart.
   useEffect(() => {
     if (embedded) setMobileTab('chart');

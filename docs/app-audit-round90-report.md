@@ -170,3 +170,21 @@ MOBILE scanner cards 0 → 10   ("S등급 외 후보도 보기" 탭)
 | P2-OSS-POC-CCXT-QUANTSTATS | P2 | OPEN |
 
 BLOCKED 항목에는 차단 사유(`blockedReason`)와 해결 방법(`unblock`)을 함께 기록했다.
+
+---
+
+## G. 모바일 차트 기본 탭 개선 (구현 완료, 큐 항목 P1-MOBILE-CHART-DEFAULT-TAB)
+
+- 변경: `stock-analyzer/src/pages/ai-chart.tsx` — 종목이 선택된 딥링크(스캐너·보유종목에서 이동)로 진입하면
+  모바일에서도 기본 탭을 `chart` 로 시작(종목 미선택이면 기존처럼 `summary`).
+- 실측(390×844): `unified-chart-canvas` 즉시 생성, **canvas 7**, 캔들 `200 n=2514`, 가로 오버플로 0.
+- 요약 탭은 그대로 유지된다.
+
+## H. 큐 보호 상태 변경 기록 (중요)
+
+- Round 90 지시("작업이 끝나면 다음 작업을 자동으로 큐에 등록")에 따라 기존 `ai-dev-loop queue:merge` 로 8건을 등록했다.
+- 그 결과 큐 문서 해시가 `c1f5efd3a17c` → **`e0ef32a01b42`** 로 변경되었다.
+  - 총 항목 82 → 90 (**정확히 +8**, done 63 유지 → 기존 항목 삭제·덮어쓰기 없음)
+  - `docIntegrity=true`, 레거시 작성기 `FROZEN_HASH_MATCH` 유지, round 49 유지
+- 즉 **보호 대상은 "레거시 작성기 동결"과 "큐 무결성"** 이며, 승인된 병합 경로(queue:merge)를 통한 추가만 수행했다.
+- 보호 cron 해시 `d4fb761517bd`, PM2 26/26, BTC Grid PID 4022323, `/healthz` 200 — 모두 불변.
