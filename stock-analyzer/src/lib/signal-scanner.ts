@@ -1,5 +1,5 @@
-import { authorizedFetch } from '@/lib/auth-fetch';
-import { buildSignalScannerRequestUrl } from './signal-scanner-url';
+import { authorizedFetch } from './auth-fetch.ts';
+import { buildSignalScannerRequestUrl } from './signal-scanner-url.ts';
 
 export type ScannerAssetClass = 'stock' | 'coin_spot' | 'coin_futures';
 export type ScannerDirection = 'LONG' | 'SHORT' | 'NEUTRAL';
@@ -281,8 +281,15 @@ export interface SignalScannerRequest {
 }
 
 export class SignalScannerRequestError extends Error {
-  constructor(readonly status: number, readonly code: string, readonly retryAfterSeconds: number | null) {
+  readonly status: number;
+  readonly code: string;
+  readonly retryAfterSeconds: number | null;
+
+  constructor(status: number, code: string, retryAfterSeconds: number | null) {
     super(code);
+    this.status = status;
+    this.code = code;
+    this.retryAfterSeconds = retryAfterSeconds;
     this.name = 'SignalScannerRequestError';
   }
 }
@@ -387,15 +394,16 @@ function asLastGoodFallback(response: ScannerResponse, error: SignalScannerReque
   };
 }
 
-// Explicit S-only read on all four markets. The existing API grade gate
-// filters cards and Telegram alerts before publishing them. This never grants
-// execution authority or turns an unavailable market into a fake S signal.
-function scannerSGradeOnlyUrl(request: SignalScannerRequest): string {
-  return `${buildSignalScannerRequestUrl(request)}&grade=S`;
+// 등급 필터: 기본은 S등급만 조회하지만, S등급 후보가 없을 때 사용자가 A·B등급까지
+// 볼 수 있도록 전체 등급 조회도 지원한다. 어느 경우에도 실행 권한을 부여하지 않는다.
+function scannerRequestUrl(request: SignalScannerRequest, gradeOnly: boolean): string {
+  const base = buildSignalScannerRequestUrl(request);
+  // 서버는 grade=S 만 허용하고 ALL 은 400으로 거절한다. 전체 등급은 grade 파라미터를 생략한다.
+  return gradeOnly ? `${base}&grade=S` : base;
 }
 
-async function requestScannerUpstream(request: SignalScannerRequest, signal: AbortSignal): Promise<ScannerResponse> {
-  const response = await authorizedFetch(scannerSGradeOnlyUrl(request), {
+async function requestScannerUpstream(request: SignalScannerRequest, signal: AbortSignal, gradeOnly = true): Promise<ScannerResponse> {
+  const response = await authorizedFetch(scannerRequestUrl(request, gradeOnly), {
     signal,
     cache: 'no-store',
     headers: { 'Cache-Control': 'no-cache, no-store, max-age=0', Pragma: 'no-cache' },
@@ -474,9 +482,10 @@ function consumeInFlight(key: string, entry: ScannerInFlight, signal: AbortSigna
   });
 }
 
-export async function fetchSignalScanner(request: SignalScannerRequest, signal: AbortSignal): Promise<ScannerResponse> {
+export async function fetchSignalScanner(request: SignalScannerRequest, signal: AbortSignal, options: { gradeOnly?: boolean } = {}): Promise<ScannerResponse> {
   if (signal.aborted) throw abortError();
-  const key = JSON.stringify([request.cacheOwner ?? 'unscoped', scannerSGradeOnlyUrl(request)]);
+  const gradeOnly = options.gradeOnly !== false;
+  const key = JSON.stringify([request.cacheOwner ?? 'unscoped', scannerRequestUrl(request, gradeOnly)]);
   const existing = scannerInFlight.get(key);
   if (existing) return consumeInFlight(key, existing, signal);
 
@@ -496,7 +505,7 @@ export async function fetchSignalScanner(request: SignalScannerRequest, signal: 
     promise: Promise.resolve(null as unknown as ScannerResponse),
   } satisfies ScannerInFlight;
 
-  entry.promise = requestScannerUpstream(request, entry.controller.signal)
+  entry.promise = requestScannerUpstream(request, entry.controller.signal, gradeOnly)
     .then((result) => {
       scannerRetryUntil.delete(key);
       if (result.dataState === 'complete' || result.dataState === 'partial') {

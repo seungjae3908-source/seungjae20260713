@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { displayCount } from '@/lib/display-count';
 import { useLocation } from 'wouter';
 import { useAssetMode } from '@/lib/asset-mode';
 import { useAuth } from '@/lib/auth';
@@ -603,6 +604,8 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
   const [futuresDirectionFilter, setFuturesDirectionFilter] = useState<FuturesDirectionFilter>('ALL');
   const [cursor, setCursor] = useState(0);
   const [refreshToken, setRefreshToken] = useState(0);
+  // 기본은 S등급만. S등급 후보가 없으면 사용자가 A·B등급까지 볼 수 있다.
+  const [gradeOnly, setGradeOnly] = useState(true);
   const [status, setStatus] = useState<RequestStatus>('loading');
   const [data, setData] = useState<ScannerResponse | null>(null);
   const [selectedSignalId, setSelectedSignalId] = useState<string | null>(null);
@@ -626,13 +629,15 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
     market: view === 'KR' ? 'KR' : view === 'US' ? 'US' : view === 'SPOT' ? 'UPBIT' : 'BITGET',
     strategy,
     timeframe: profile.timeframe,
-    conditions: [],
+    // 프로필의 조건(지표)을 실제로 전송한다. 빈 배열을 보내면 서버가 지표 없이 평가해
+    // KR/US 스캐너가 항상 0건(VALID_ZERO_SIGNAL)으로 보이는 결함이 있었다.
+    conditions: [...profile.conditions],
     condition: !stockView && strategy === 'scalping' ? 'williams' : 'trend',
     cursor,
     batchSize,
     minimumScore: 55,
     maximumRiskScore: 70,
-  }), [auth.user?.id, batchSize, cursor, profile.timeframe, stockView, strategy, view]);
+  }), [auth.user?.id, batchSize, cursor, profile.conditions, profile.timeframe, stockView, strategy, view]);
   const request = useMemo<SignalScannerRequest>(
     () => embedded ? { ...profileRequest, timeframe: embeddedTimeframe } : profileRequest,
     [embedded, embeddedTimeframe, profileRequest],
@@ -700,7 +705,7 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
     latestSequence.current = sequence;
     if (displayedRequestKey.current !== requestKey) setStatus('loading');
     setErrorMessage('');
-    void fetchSignalScanner(request, controller.signal)
+    void fetchSignalScanner(request, controller.signal, { gradeOnly })
       .then((result) => {
         if (controller.signal.aborted || latestSequence.current !== sequence) return;
         if (lastGeneratedAt.current && new Date(result.generatedAt) < new Date(lastGeneratedAt.current)) return;
@@ -730,7 +735,7 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
         setStatus('error');
       });
     return () => controller.abort();
-  }, [request, requestKey, refreshToken]);
+  }, [request, requestKey, refreshToken, gradeOnly]);
 
   useEffect(() => {
     const refreshWhenVisible = () => {
@@ -928,11 +933,30 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
               <section data-testid="scanner-zero-outcome" className="rounded-3xl border border-card-border bg-card p-6 text-center">
                 <p className="text-sm font-black">{outcome ? OUTCOME_COPY[outcome].title : 'VALID_ZERO_SIGNAL'}</p>
                 <p className="mt-2 break-keep text-xs leading-5 text-muted-foreground">{outcome ? OUTCOME_COPY[outcome].description : '현재 조건에서 표시할 검증 후보가 없습니다.'}</p>
+                {gradeOnly ? (
+                  <button
+                    type="button"
+                    data-testid="scanner-show-all-grades"
+                    onClick={() => setGradeOnly(false)}
+                    className="mt-3 min-h-11 rounded-xl border border-primary/40 bg-primary/10 px-4 text-xs font-black text-primary"
+                  >
+                    S등급 외 후보도 보기(A·B등급)
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="scanner-show-s-grade-only"
+                    onClick={() => setGradeOnly(true)}
+                    className="mt-3 min-h-11 rounded-xl border border-card-border bg-background px-4 text-xs font-black"
+                  >
+                    S등급만 보기
+                  </button>
+                )}
                 <div className="mt-3 grid grid-cols-2 gap-2 text-[10px] sm:grid-cols-4">
                   <span className="rounded-xl bg-background p-2">유니버스 {data.universe.totalCount}</span>
                   <span className="rounded-xl bg-background p-2">완료 {data.execution.completedCount}</span>
-                  <span className="rounded-xl bg-background p-2">품질제외 {data.execution.insufficientDataCount ?? 0}</span>
-                  <span className="rounded-xl bg-background p-2">필터제외 {data.execution.filteredByStrategyCount ?? 0}</span>
+                  <span className="rounded-xl bg-background p-2">품질제외 {displayCount(data.execution.insufficientDataCount)}</span>
+                  <span className="rounded-xl bg-background p-2">필터제외 {displayCount(data.execution.filteredByStrategyCount)}</span>
                 </div>
               </section>
             ) : visibleCards.length === 0 ? (

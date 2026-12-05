@@ -35,7 +35,8 @@ function requestFor(intent: TelegramScannerIntent): SignalScannerRequest {
     market: intent.market,
     strategy,
     timeframe: profile.timeframe,
-    conditions: [],
+    // 프로필 조건을 실제로 전송한다(빈 배열이면 지표 없이 평가되어 항상 0건이 된다).
+    conditions: [...profile.conditions],
     condition: !stock && strategy === 'scalping' ? 'williams' : 'trend',
     cursor: 0,
     batchSize: stock ? 100 : 24,

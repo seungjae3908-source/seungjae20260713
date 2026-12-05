@@ -1,6 +1,6 @@
 {
   "checkpointVersion": 1,
-  "savedAt": "2026-12-05T19:22:00+09:00",
+  "savedAt": "2026-12-05T19:45:00+09:00",
   "session": "ROUND87-CHART-FIXES-DEPLOYED",
   "completedFeatures": [
     {
@@ -40,6 +40,12 @@
       "status": "TESTED",
       "detail": "optuna 4.9.0 isolated PoC, 60 trials, converged (0.0366)",
       "at": "2026-12-05"
+    },
+    {
+      "id": "signal-scanner-real-data",
+      "status": "DEPLOYED",
+      "detail": "scanner conditions were hardcoded empty -> always 0 signals; now sends profile conditions + grade filter with A/B fallback button; verified 10 cards rendered in real browser",
+      "at": "2026-12-05"
     }
   ],
   "inProgress": [
@@ -78,6 +84,18 @@
       "id": "E-DEPLOY-2",
       "status": "FIXED",
       "detail": "production frontend served a 3-week-old bundle (273 files behind workspace) causing /journal 404, admin-only gating for scanner/backtests, and legacy /api/summary/paper 404",
+      "at": "2026-12-05"
+    },
+    {
+      "id": "E-SCAN-1",
+      "status": "FIXED",
+      "detail": "AI signal scanner sent indicators= (empty) and grade=S -> structurally always VALID_ZERO_SIGNAL",
+      "at": "2026-12-05"
+    },
+    {
+      "id": "E-SCAN-2",
+      "status": "FIXED",
+      "detail": "grade=ALL rejected with HTTP 400; now omits grade param for all-grade read",
       "at": "2026-12-05"
     }
   ],
@@ -191,7 +209,7 @@
     "P2 phase12 E2E fixture 주입 지원",
     "P2 FE 타입수정 /opt 전용분 → 워크스페이스 역반영"
   ],
-  "nextAutomaticTask": "P0-SAFETY 승인 대기 + 13개 모듈 상호작용 E2E(탭/모달/폼 저장·재조회/검색/삭제)와 AI 차트 실시간·누락/중복 캔들 검증",
+  "nextAutomaticTask": "QA DB(E2) 승인 후 회원 2계정 데이터 격리 실쓰기 검증 + 4시장 모의지갑 bootstrap 검증",
   "protection": {
     "head": "3c002e6af",
     "cron": "42/d4fb761517bd",
@@ -203,5 +221,12 @@
     "liveTrading": false,
     "futuresLiveExecutionAuthority": "NONE",
     "openSafetyFinding": "stock-app REAL_ORDER_ENABLED=true / PRIVATE_TRADING_API_ALLOWED=true (pre-existing, approval required)"
-  }
+  },
+  "blockers": [
+    {
+      "id": "QA-DB-ISOLATION-TEST",
+      "status": "BLOCKED",
+      "reason": "operator DB must not be used for QA writes; requires QA DB (E2) approval"
+    }
+  ]
 }
