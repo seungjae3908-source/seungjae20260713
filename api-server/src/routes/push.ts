@@ -8,6 +8,7 @@ import {
   isVapidReady,
   runPriceAlertMonitorOnce,
 } from '../services/notification.service';
+import { mergePushEnabledTypes } from '../services/notification-types-merge';
 
 const router: IRouter = Router();
 
@@ -35,11 +36,30 @@ router.get('/notifications/preferences', async (req: AuthenticatedRequest, res) 
 });
 
 router.put('/notifications/preferences', async (req: AuthenticatedRequest, res) => {
-  const enabledTypes = Array.isArray(req.body?.enabledTypes)
+  const requestedTypes = Array.isArray(req.body?.enabledTypes)
     ? [...new Set<string>((req.body.enabledTypes as unknown[]).map(String))].filter(
         (item: string) => DEFAULT_NOTIFICATION_TYPES.includes(item as any),
       )
     : [...DEFAULT_NOTIFICATION_TYPES];
+
+  // V(D6): enabled_types 배열에는 푸시 타입 외에 텔레그램 설정(마커+이벤트 키)이 함께 저장된다.
+  // 기존 행을 먼저 읽어 푸시 UI 가 관리하지 않는 항목을 승계하지 않으면 사용자가 끈 알림이 되살아난다.
+  const existing = await db(req)
+    .from('notification_preferences')
+    .select('enabled_types')
+    .eq('member_id', req.member!.id)
+    .maybeSingle();
+
+  if (existing.error) {
+    console.error('notification preferences read-before-write error:', existing.error);
+    return res.status(500).json({ error: 'NOTIFICATION_PREFERENCES_READ_FAILED' });
+  }
+
+  const enabledTypes = mergePushEnabledTypes({
+    incoming: requestedTypes,
+    existing: (existing.data as { enabled_types?: unknown } | null)?.enabled_types,
+    defaultTypes: DEFAULT_NOTIFICATION_TYPES,
+  });
 
   const changes = {
     member_id: req.member!.id,
