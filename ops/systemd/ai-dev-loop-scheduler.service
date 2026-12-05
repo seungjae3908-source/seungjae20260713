@@ -1,0 +1,13 @@
+[Unit]
+Description=AI dev loop scheduler (one cycle per trigger; respects STOPPED state)
+After=network-online.target
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/root/seungjae20260713
+ExecStart=/usr/bin/node /root/seungjae20260713/tools/app-audit/ai-dev-loop-scheduler.mjs
+TimeoutStartSec=1800
+Nice=10

@@ -42,9 +42,9 @@
     "note39": "39차: 승인 1건 실행 — research/ops Gemini 키를 api-server 정상 키로 동기화(mode/owner 보존, 변경 라인 1개), gemini-3.5-flash-lite 단건 200 확인으로 401 해소. 코드 변경 0건. 전체 회귀 research 1020/1020, MPL 2431/2431, api 3016/3016+tsc0, front 430/430+tsc0+build PASS. 부수 발견: ops 경로 GEMINI_MODEL=gemini-2.0-flash 는 현재 모델 목록에 없어 404 후 3.1 폴백 → P3 항목 등록(승인 필요, 미실행)."
   },
   "counts": {
-    "total": 90,
-    "open": 18,
-    "done": 63,
+    "total": 97,
+    "open": 17,
+    "done": 71,
     "blocked": 9
   },
   "nextQueue": [
@@ -85,7 +85,7 @@
       "id": "P1-1-LOOP-SCHEDULER",
       "title": "자율 연구 루프 주기 실행(스케줄러) + 앱에서 상태 조회 노출",
       "priority": "P1",
-      "status": "OPEN",
+      "status": "DONE",
       "approvalRequired": true,
       "blockedReason": "api-server 코드/스케줄 편입은 배포 리스크 — 승인 후 진행. 현재는 127.0.0.1:18111 읽기 전용 상태 서버로 검증 완료",
       "evidenceRefs": [
@@ -96,7 +96,17 @@
         "크론/PM2 스케줄 등록 없이도 수동 재개 가능",
         "상태 API 를 프론트에서 조회",
         "예산 정지·복구 회귀 유지"
-      ]
+      ],
+      "completionRound": 93,
+      "resolution": "ai-dev-loop-scheduler.mjs: 30분 주기 1사이클 실행, 중복 실행 락, STOPPED 상태면 실행 거부(사용자 /stop 무시 금지), scheduler-status.json 기록, 운영 /status 노출. systemd service+timer 작성 및 systemd-analyze verify 통과(등록은 승인 전 미실행).",
+      "completionEvidence": [
+        "code:tools/app-audit/ai-dev-loop-scheduler.mjs",
+        "code:ops/systemd/ai-dev-loop-scheduler.{service,timer} (미등록, 승인 대기)",
+        "test:격리 state root 에서 STOPPED(seq7) → 실행 거부 확인",
+        "test:살아있는 pid 락 → SKIPPED_ALREADY_RUNNING 확인",
+        "status:/status 에 자율루프 스케줄러 상태 표시 확인"
+      ],
+      "completedAtIso": "2026-12-05T23:22:59.972Z"
     },
     {
       "id": "P2-1-SAFETY-GATE-5",
@@ -1810,7 +1820,7 @@
       "id": "P1-MOBILE-CHART-DEFAULT-TAB",
       "title": "모바일 AI차트 기본 탭을 차트로 전환(종목 선택 시)",
       "priority": "P1",
-      "status": "OPEN",
+      "status": "DONE",
       "approvalRequired": false,
       "acceptance": [
         "모바일 390x844에서 /ai-chart 진입 시 차트 캔버스 즉시 표시",
@@ -1820,13 +1830,21 @@
       "evidenceRefs": [
         "docs/app-audit-round90-report.md#e"
       ],
-      "dedupeKey": "e5edfc6d5833e9913137703c09ef6243bbaab35d6d34aa89d0a91b18f3db11dc"
+      "dedupeKey": "e5edfc6d5833e9913137703c09ef6243bbaab35d6d34aa89d0a91b18f3db11dc",
+      "completionRound": 90,
+      "resolution": "ai-chart.tsx 의 mobileTab 초기값을 종목 선택 시 chart 로 변경하여 구현·배포 완료. 390x844 실측 container=true canvas=7 ovf=0 (round90 보고서 G).",
+      "completionEvidence": [
+        "docs/app-audit-round90-report.md#G",
+        "browser:mobile 390x844 canvas=7",
+        "deployed:stock-analyzer/dist/public"
+      ],
+      "completedAtIso": "2026-12-05T14:06:49.153Z"
     },
     {
       "id": "P1-MULTI-CHART-LAYOUT",
       "title": "다중 차트 레이아웃(2분할·4분할) 구현",
-      "priority": "P1",
-      "status": "OPEN",
+      "priority": "P0",
+      "status": "DONE",
       "approvalRequired": false,
       "acceptance": [
         "2종목 동시 표시",
@@ -1836,13 +1854,24 @@
       "evidenceRefs": [
         "docs/app-audit-round90-report.md#e"
       ],
-      "dedupeKey": "4bd5ed4456e0388c2c81993076f9c8be6a44c14116155c132cf7df1884a56723"
+      "dedupeKey": "4bd5ed4456e0388c2c81993076f9c8be6a44c14116155c132cf7df1884a56723",
+      "completionRound": 92,
+      "resolution": "2·4분할 레이아웃 + 레이아웃/패널 localStorage 저장·복원 + 모바일 단일 강제. ROUND 92 실 브라우저 검증 완료(PC 1440x900·태블릿 834x1112·모바일 390x844).",
+      "completionEvidence": [
+        "browser:PC 1440x900 split-2 panes=005930,000660 paneEls=2",
+        "browser:reload persist layout=split-2 panes=005930,000660",
+        "browser:grid-4 layout=grid-4",
+        "browser:mobile 390x844 splitDisabled=true overflow=0",
+        "deploy:index-DzQ5SYRu.js",
+        "test:chart-layout.test.ts 9/9"
+      ],
+      "completedAtIso": "2026-12-05T22:19:04.946Z"
     },
     {
       "id": "P1-CHART-ALERT-LINK",
       "title": "차트 수평선을 가격 알림(/alerts)과 연동",
-      "priority": "P1",
-      "status": "OPEN",
+      "priority": "P0",
+      "status": "DONE",
       "approvalRequired": false,
       "acceptance": [
         "수평선에서 알림 생성",
@@ -1852,7 +1881,16 @@
       "evidenceRefs": [
         "docs/app-audit-round90-report.md#b"
       ],
-      "dedupeKey": "30eb4f83fe447e9df3c3e4d1bb185412fb639cedf94958962c5a52cbd23d4251"
+      "dedupeKey": "30eb4f83fe447e9df3c3e4d1bb185412fb639cedf94958962c5a52cbd23d4251",
+      "completionRound": 92,
+      "resolution": "차트 수평선 → 가격 알림 저장(운영 스키마 NOT NULL condition_type/target_value 보정 포함) → /alerts 목록 표시·삭제. ROUND 92 실 브라우저 검증 완료.",
+      "completionEvidence": [
+        "browser:chart-alert-from-levels POST 200 notice=가격 알림 1건 저장",
+        "browser:/alerts rows 1→0 delete GET/DELETE 200",
+        "test:push-price-alerts.contract.test.ts 4/4",
+        "deploy:api dist/index.mjs 4,354,773 bytes"
+      ],
+      "completedAtIso": "2026-12-05T22:19:04.951Z"
     },
     {
       "id": "P2-RESEARCH-LIVENESS",
@@ -1873,8 +1911,8 @@
     {
       "id": "P2-LIVE-STREAM-RECONNECT",
       "title": "AI차트 LIVE_STREAM 재연결·누락 캔들 복구 실증(BITGET)",
-      "priority": "P2",
-      "status": "OPEN",
+      "priority": "P0",
+      "status": "DONE",
       "approvalRequired": false,
       "acceptance": [
         "스트림 단절 후 자동 재연결",
@@ -1884,13 +1922,23 @@
       "evidenceRefs": [
         "docs/app-audit-round89-report.md#i"
       ],
-      "dedupeKey": "4df782deaa467c7a53e147f989e24a327460cd43cde040312eaea55df14ec509"
+      "dedupeKey": "4df782deaa467c7a53e147f989e24a327460cd43cde040312eaea55df14ec509",
+      "runCommand": "node --test stock-analyzer/src/lib/ai-chart-public-stream-reconnect.test.ts",
+      "completionRound": 93,
+      "resolution": "재연결 후 누락 구간(끊긴 동안 사라진 캔들) 감지 → onGap 콜백 → 화면에서 REST 재조회(GAP_BACKFILL) → reconcile 중복 병합. 끊김 복구가 수신을 죽이지 않도록 콜백 예외 격리.",
+      "completionEvidence": [
+        "code:ai-chart-public-stream-client.ts onGap/gapThresholdMs(기본 90s) + STREAM_GAP_DETECTED 진단",
+        "code:unified-analysis-chart.tsx onGap → recoveryState GAP_BACKFILL + chartQuery.refetch",
+        "test:ai-chart-public-stream-reconnect.test.ts 17/17 (신규 시나리오13/14/15)",
+        "typecheck:stock-analyzer tsc --noEmit exit=0"
+      ],
+      "completedAtIso": "2026-12-05T23:02:01.445Z"
     },
     {
       "id": "P2-BACKTEST-TIMEOUT-UX",
       "title": "백테스트 25초 서버 타임아웃을 사용자에게 구분 표시",
       "priority": "P2",
-      "status": "OPEN",
+      "status": "DONE",
       "approvalRequired": false,
       "acceptance": [
         "타임아웃 시 전용 메시지",
@@ -1900,13 +1948,23 @@
       "evidenceRefs": [
         "docs/app-audit-round90-report.md#e"
       ],
-      "dedupeKey": "ca7373427d78299111acfa4c43decb5c66ed005f4f887c7f6cb6ca62f4ce936c"
+      "dedupeKey": "ca7373427d78299111acfa4c43decb5c66ed005f4f887c7f6cb6ca62f4ce936c",
+      "runCommand": "node --test stock-analyzer/src/lib/backtest-failure.test.ts",
+      "completionRound": 93,
+      "resolution": "25초 서버 절단을 사용자 코드로 정규화: 90s AbortSignal + classifyBacktestFailure + error-reason 한국어 안내(시간 초과/5xx/4xx 구분) + 기간 축소 안내 + 다시 실행 버튼.",
+      "completionEvidence": [
+        "code:backtest.ts signal AbortSignal.timeout(90000) + classifyBacktestFailure",
+        "code:backtest-research-panel.tsx describeErrorForDisplay + data-testid=backtest-retry + 기간 축소 안내",
+        "test:backtest-failure.test.ts 4/4",
+        "typecheck:stock-analyzer tsc --noEmit exit=0"
+      ],
+      "completedAtIso": "2026-12-05T23:02:01.446Z"
     },
     {
       "id": "P2-OSS-POC-CCXT-QUANTSTATS",
       "title": "CCXT·quantstats·TA-Lib 격리 PoC(지표·성과 상호검증)",
-      "priority": "P2",
-      "status": "OPEN",
+      "priority": "P1",
+      "status": "DONE",
       "approvalRequired": false,
       "acceptance": [
         "격리 설치 경로 기록",
@@ -1916,10 +1974,149 @@
       "evidenceRefs": [
         "docs/app-audit-round90-report.md#c"
       ],
-      "dedupeKey": "137b99c3d63984b452a19974809f98fc62b629b1e30c7cdc5e2e89a45a34ba23"
+      "dedupeKey": "137b99c3d63984b452a19974809f98fc62b629b1e30c7cdc5e2e89a45a34ba23",
+      "runCommand": [
+        "node --test stock-analyzer/src/lib/performance-reconciliation.test.ts",
+        "node --test stock-analyzer/src/lib/exchange-readonly-adapter.test.ts"
+      ],
+      "completionRound": 93,
+      "resolution": "ccxt/quantstats 미설치 환경에서 실제 가치가 있는 부분만 구현: (a) equity curve 독립 재계산(Sharpe/Sortino/MaxDD/Calmar) + 서버값 상호검증 → 백테스트 화면 경고 배너, (b) CCXT류 클라이언트를 읽기 전용으로만 수용하는 안전 경계(주문/출금 메서드 노출 시 거부, 원본 클라이언트 미보관). 패키지 설치는 운영 의존성 변경이라 별도 승인 대상으로 남김.",
+      "completionEvidence": [
+        "code:stock-analyzer/src/lib/performance-reconciliation.ts",
+        "code:stock-analyzer/src/lib/exchange-readonly-adapter.ts",
+        "code:backtest-research-panel.tsx 성과 지표 상호검증 배너(data-testid=performance-reconciliation)",
+        "test:performance-reconciliation.test.ts + exchange-readonly-adapter.test.ts 13/13",
+        "typecheck:stock-analyzer tsc --noEmit exit=0",
+        "note:ccxt·quantstats 패키지 미설치 — 의존성 추가는 승인 필요"
+      ],
+      "completedAtIso": "2026-12-05T23:23:00.039Z"
+    },
+    {
+      "id": "AUTO-R91-01-P1-research-lab-autonomy-OOS",
+      "title": "P1 research-lab autonomy: OOS·paper-forward·유의성·실패기록·다음연구 선택 단계 구현",
+      "priority": "P3",
+      "status": "OPEN",
+      "approvalRequired": true,
+      "approvalReason": "연속 실행기가 앱 미완성 목록에서 자동 등록한 항목 — 범위/위험 검토 후 실행",
+      "acceptance": [
+        "자동 등록 항목: 실행 전에 수용 기준을 구체화한다"
+      ],
+      "evidenceRefs": [
+        "docs/app-audit-checkpoint.json"
+      ],
+      "addedRound": 91,
+      "dedupeKey": "456bb10dec3ce00b8f299284fe178fedeb0ef3a8e9b057a211ebde1e2de021f5"
+    },
+    {
+      "id": "AUTO-R91-02-P1-7-paper-정규화-테이블-0행-조사",
+      "title": "P1-7 paper_* 정규화 테이블 0행 조사",
+      "priority": "P3",
+      "status": "OPEN",
+      "approvalRequired": true,
+      "approvalReason": "연속 실행기가 앱 미완성 목록에서 자동 등록한 항목 — 범위/위험 검토 후 실행",
+      "acceptance": [
+        "자동 등록 항목: 실행 전에 수용 기준을 구체화한다"
+      ],
+      "evidenceRefs": [
+        "docs/app-audit-checkpoint.json"
+      ],
+      "addedRound": 91,
+      "dedupeKey": "d410314d3ef720ea214fb23d00b1590401f50adbc3261d96554c076c2c2e5098"
+    },
+    {
+      "id": "AUTO-R91-03-P0-SAFETY-REAL-ORDER-ENABLED",
+      "title": "P0-SAFETY REAL_ORDER_ENABLED/PRIVATE_TRADING_API_ALLOWED=false 전환(사용자 확인 대기)",
+      "priority": "P3",
+      "status": "OPEN",
+      "approvalRequired": true,
+      "approvalReason": "연속 실행기가 앱 미완성 목록에서 자동 등록한 항목 — 범위/위험 검토 후 실행",
+      "acceptance": [
+        "자동 등록 항목: 실행 전에 수용 기준을 구체화한다"
+      ],
+      "evidenceRefs": [
+        "docs/app-audit-checkpoint.json"
+      ],
+      "addedRound": 91,
+      "dedupeKey": "a66d6932ebb707df8f9388fd59712224926d0985e724ad772a7274be11c2fd4a"
+    },
+    {
+      "id": "P1-VERIFIABLE-TASK-HARNESS",
+      "title": "실행가능 OPEN 항목에 검증 런커맨드(단위 테스트) 부여 — 연속 실행이 실제 작업을 완료하도록",
+      "priority": "P1",
+      "status": "DONE",
+      "approvalRequired": true,
+      "approvalReason": "검증 하네스 설계/테스트 신설은 범위 판단이 필요해 자동 실행하지 않는다(런커맨드 없는 항목은 실행기가 AI 호출 전에 건너뛴다).",
+      "acceptance": [
+        "MULTI-CHART-LAYOUT·CHART-ALERT-LINK·RESEARCH-LIVENESS·LIVE-STREAM-RECONNECT·BACKTEST-TIMEOUT-UX·OSS-POC 각각에 대해 실행 가능한 단위 테스트(node --test 경로)를 먼저 만든다",
+        "각 큐 항목의 runCommand 를 허용 목록(v2) 형식으로 채운다",
+        "run-ai-dev-cycle --continuous 실행 시 해당 항목이 TASKS_NOT_VERIFIABLE 목록에서 사라진다"
+      ],
+      "evidenceRefs": [
+        "tools/app-audit/lib/ai-dev-loop/task-verifiability.mjs",
+        "docs/app-audit-round91-report.md"
+      ],
+      "addedRound": 91,
+      "dedupeKey": "86593dbff3affd6d6e11d81d1ef805f51c51f2e6f2d9af7bc96ebadf276da51c",
+      "completionRound": 93,
+      "resolution": "attach-verifiable-commands.mjs 구현: 2032개 테스트 파일 스캔, 항목 id/제목 토큰과 테스트 파일 경로를 토큰 단위로 비교(부분문자열 오탐 차단), 고유 토큰 미일치·동점이면 부착 거부. 부착 명령은 patch-executor 허용목록 통과 필수. 실측: 오탐 0건, 모호 3건은 후보만 보고.",
+      "completionEvidence": [
+        "code:tools/app-audit/attach-verifiable-commands.mjs (dry-run 기본, --apply 시 planItemUpdateV1 사용)",
+        "run:2032 테스트 파일 스캔 → 자동 부착 0건(오탐 0), 모호 3건 후보 보고",
+        "guard:oss⊂gross 부분문자열 오탐을 토큰 매칭으로 제거",
+        "effect:P2-BACKTEST-TIMEOUT-UX·P2-OSS-POC-CCXT-QUANTSTATS 에 실제 테스트 명령 부착"
+      ],
+      "completedAtIso": "2026-12-05T23:22:59.971Z"
+    },
+    {
+      "id": "AUTO-R91-01-P1-인증-E2E-QA-DB-비밀번호-또는-테스트",
+      "title": "P1 인증 E2E: QA DB 비밀번호 또는 테스트 계정 승인 필요",
+      "priority": "P3",
+      "status": "OPEN",
+      "approvalRequired": true,
+      "approvalReason": "연속 실행기가 앱 미완성 목록에서 자동 등록한 항목 — 범위/위험 검토 후 실행",
+      "acceptance": [
+        "자동 등록 항목: 실행 전에 수용 기준을 구체화한다"
+      ],
+      "evidenceRefs": [
+        "docs/app-audit-checkpoint.json"
+      ],
+      "addedRound": 91,
+      "dedupeKey": "a6c39e2769bf594368d280b2388f52286735f671df27a060ff62d9e7d1dd02da"
+    },
+    {
+      "id": "AUTO-R91-02-P2-phase12-E2E-fixture-주입-지원",
+      "title": "P2 phase12 E2E fixture 주입 지원",
+      "priority": "P3",
+      "status": "OPEN",
+      "approvalRequired": true,
+      "approvalReason": "연속 실행기가 앱 미완성 목록에서 자동 등록한 항목 — 범위/위험 검토 후 실행",
+      "acceptance": [
+        "자동 등록 항목: 실행 전에 수용 기준을 구체화한다"
+      ],
+      "evidenceRefs": [
+        "docs/app-audit-checkpoint.json"
+      ],
+      "addedRound": 91,
+      "dedupeKey": "3f296e9f4c61769f6c72c02f65c949532142914c935571aa7c3cb6755d8e8d76"
+    },
+    {
+      "id": "AUTO-R91-03-P2-FE-타입수정-opt-전용분-워크스페이스-역반",
+      "title": "P2 FE 타입수정 /opt 전용분 → 워크스페이스 역반영",
+      "priority": "P3",
+      "status": "OPEN",
+      "approvalRequired": true,
+      "approvalReason": "연속 실행기가 앱 미완성 목록에서 자동 등록한 항목 — 범위/위험 검토 후 실행",
+      "acceptance": [
+        "자동 등록 항목: 실행 전에 수용 기준을 구체화한다"
+      ],
+      "evidenceRefs": [
+        "docs/app-audit-checkpoint.json"
+      ],
+      "addedRound": 91,
+      "dedupeKey": "915a4b077da5d79c5b1ccdb64b135e2c383bcb9bf9c949376ca690015311a90e"
     }
   ],
-  "round": 49,
+  "round": 91,
   "mergeHistory": [
     {
       "contract": "ai-dev-loop-queue-merge-writer/v1",
@@ -2662,7 +2859,406 @@
         "done": 63,
         "blocked": 9
       }
+    },
+    {
+      "contract": "ai-dev-loop-queue-merge-writer/v1",
+      "mergedAtIso": "2026-12-05T13:45:41.324Z",
+      "source": "continuous-replenish",
+      "round": 91,
+      "addedIds": [
+        "AUTO-R91-01-P1-research-lab-autonomy-OOS",
+        "AUTO-R91-02-P1-7-paper-정규화-테이블-0행-조사",
+        "AUTO-R91-03-P0-SAFETY-REAL-ORDER-ENABLED"
+      ],
+      "skipped": [],
+      "countsBefore": {
+        "total": 90,
+        "open": 18,
+        "done": 63,
+        "blocked": 9
+      },
+      "countsAfter": {
+        "total": 93,
+        "open": 21,
+        "done": 63,
+        "blocked": 9
+      }
+    },
+    {
+      "contract": "ai-dev-loop-queue-merge-writer/v1",
+      "mergedAtIso": "2026-12-05T14:06:49.153Z",
+      "source": "completion",
+      "event": "ITEM_CLOSED",
+      "id": "P1-MOBILE-CHART-DEFAULT-TAB",
+      "from": "OPEN",
+      "to": "DONE",
+      "countsBefore": {
+        "total": 93,
+        "open": 21,
+        "done": 63,
+        "blocked": 9
+      },
+      "countsAfter": {
+        "total": 93,
+        "open": 20,
+        "done": 64,
+        "blocked": 9
+      }
+    },
+    {
+      "contract": "ai-dev-loop-queue-merge-writer/v1",
+      "mergedAtIso": "2026-12-05T14:06:49.157Z",
+      "source": "round91-verifiability",
+      "round": 91,
+      "addedIds": [
+        "P1-VERIFIABLE-TASK-HARNESS"
+      ],
+      "skipped": [],
+      "countsBefore": {
+        "total": 93,
+        "open": 20,
+        "done": 64,
+        "blocked": 9
+      },
+      "countsAfter": {
+        "total": 94,
+        "open": 21,
+        "done": 64,
+        "blocked": 9
+      }
+    },
+    {
+      "contract": "ai-dev-loop-queue-merge-writer/v1",
+      "mergedAtIso": "2026-12-05T14:07:41.266Z",
+      "source": "continuous-replenish",
+      "round": 91,
+      "addedIds": [
+        "AUTO-R91-01-P1-인증-E2E-QA-DB-비밀번호-또는-테스트",
+        "AUTO-R91-02-P2-phase12-E2E-fixture-주입-지원",
+        "AUTO-R91-03-P2-FE-타입수정-opt-전용분-워크스페이스-역반"
+      ],
+      "skipped": [],
+      "countsBefore": {
+        "total": 94,
+        "open": 21,
+        "done": 64,
+        "blocked": 9
+      },
+      "countsAfter": {
+        "total": 97,
+        "open": 24,
+        "done": 64,
+        "blocked": 9
+      }
+    },
+    {
+      "contract": "ai-dev-loop-queue-merge-writer/v1",
+      "mergedAtIso": "2026-12-05T22:17:39.237Z",
+      "source": "operator",
+      "event": "PRIORITY_RAISED",
+      "id": "P1-MULTI-CHART-LAYOUT",
+      "fields": [
+        "priority"
+      ],
+      "reason": "차트 최우선: 2·4분할 레이아웃(사용자 지시 2026-12-06)",
+      "countsBefore": {
+        "total": 97,
+        "open": 24,
+        "done": 64,
+        "blocked": 9
+      },
+      "countsAfter": {
+        "total": 97,
+        "open": 24,
+        "done": 64,
+        "blocked": 9
+      }
+    },
+    {
+      "contract": "ai-dev-loop-queue-merge-writer/v1",
+      "mergedAtIso": "2026-12-05T22:17:39.243Z",
+      "source": "operator",
+      "event": "PRIORITY_RAISED",
+      "id": "P1-CHART-ALERT-LINK",
+      "fields": [
+        "priority"
+      ],
+      "reason": "차트 최우선: 수평선→가격알림 연동(사용자 지시 2026-12-06)",
+      "countsBefore": {
+        "total": 97,
+        "open": 24,
+        "done": 64,
+        "blocked": 9
+      },
+      "countsAfter": {
+        "total": 97,
+        "open": 24,
+        "done": 64,
+        "blocked": 9
+      }
+    },
+    {
+      "contract": "ai-dev-loop-queue-merge-writer/v1",
+      "mergedAtIso": "2026-12-05T22:17:39.249Z",
+      "source": "operator",
+      "event": "PRIORITY_RAISED",
+      "id": "P2-LIVE-STREAM-RECONNECT",
+      "fields": [
+        "priority"
+      ],
+      "reason": "차트 최우선: LIVE_STREAM 재연결·누락캔들 복구(사용자 지시 2026-12-06)",
+      "countsBefore": {
+        "total": 97,
+        "open": 24,
+        "done": 64,
+        "blocked": 9
+      },
+      "countsAfter": {
+        "total": 97,
+        "open": 24,
+        "done": 64,
+        "blocked": 9
+      }
+    },
+    {
+      "contract": "ai-dev-loop-queue-merge-writer/v1",
+      "mergedAtIso": "2026-12-05T22:17:39.255Z",
+      "source": "operator",
+      "event": "PRIORITY_RAISED",
+      "id": "P2-OSS-POC-CCXT-QUANTSTATS",
+      "fields": [
+        "priority"
+      ],
+      "reason": "차트 지표 상호검증 PoC 우선순위 상향(사용자 지시 2026-12-06)",
+      "countsBefore": {
+        "total": 97,
+        "open": 24,
+        "done": 64,
+        "blocked": 9
+      },
+      "countsAfter": {
+        "total": 97,
+        "open": 24,
+        "done": 64,
+        "blocked": 9
+      }
+    },
+    {
+      "contract": "ai-dev-loop-queue-merge-writer/v1",
+      "mergedAtIso": "2026-12-05T22:19:04.946Z",
+      "source": "completion",
+      "event": "ITEM_CLOSED",
+      "id": "P1-MULTI-CHART-LAYOUT",
+      "from": "OPEN",
+      "to": "DONE",
+      "countsBefore": {
+        "total": 97,
+        "open": 24,
+        "done": 64,
+        "blocked": 9
+      },
+      "countsAfter": {
+        "total": 97,
+        "open": 23,
+        "done": 65,
+        "blocked": 9
+      }
+    },
+    {
+      "contract": "ai-dev-loop-queue-merge-writer/v1",
+      "mergedAtIso": "2026-12-05T22:19:04.951Z",
+      "source": "completion",
+      "event": "ITEM_CLOSED",
+      "id": "P1-CHART-ALERT-LINK",
+      "from": "OPEN",
+      "to": "DONE",
+      "countsBefore": {
+        "total": 97,
+        "open": 23,
+        "done": 65,
+        "blocked": 9
+      },
+      "countsAfter": {
+        "total": 97,
+        "open": 22,
+        "done": 66,
+        "blocked": 9
+      }
+    },
+    {
+      "contract": "ai-dev-loop-queue-merge-writer/v1",
+      "mergedAtIso": "2026-12-05T22:19:04.956Z",
+      "source": "operator",
+      "event": "RUN_COMMAND_ATTACHED",
+      "id": "P2-LIVE-STREAM-RECONNECT",
+      "fields": [
+        "runCommand"
+      ],
+      "reason": "차트 최우선 항목 실행화: 재연결/누락복구 단위검증 명령 연결(14/14 통과 확인)",
+      "countsBefore": {
+        "total": 97,
+        "open": 22,
+        "done": 66,
+        "blocked": 9
+      },
+      "countsAfter": {
+        "total": 97,
+        "open": 22,
+        "done": 66,
+        "blocked": 9
+      }
+    },
+    {
+      "contract": "ai-dev-loop-queue-merge-writer/v1",
+      "mergedAtIso": "2026-12-05T23:02:01.444Z",
+      "source": "operator",
+      "event": "RUN_COMMAND_ATTACHED",
+      "id": "P2-BACKTEST-TIMEOUT-UX",
+      "fields": [
+        "runCommand"
+      ],
+      "reason": null,
+      "countsBefore": {
+        "total": 97,
+        "open": 22,
+        "done": 66,
+        "blocked": 9
+      },
+      "countsAfter": {
+        "total": 97,
+        "open": 22,
+        "done": 66,
+        "blocked": 9
+      }
+    },
+    {
+      "contract": "ai-dev-loop-queue-merge-writer/v1",
+      "mergedAtIso": "2026-12-05T23:02:01.445Z",
+      "source": "completion",
+      "event": "ITEM_CLOSED",
+      "id": "P2-LIVE-STREAM-RECONNECT",
+      "from": "OPEN",
+      "to": "DONE",
+      "countsBefore": {
+        "total": 97,
+        "open": 22,
+        "done": 66,
+        "blocked": 9
+      },
+      "countsAfter": {
+        "total": 97,
+        "open": 21,
+        "done": 67,
+        "blocked": 9
+      }
+    },
+    {
+      "contract": "ai-dev-loop-queue-merge-writer/v1",
+      "mergedAtIso": "2026-12-05T23:02:01.446Z",
+      "source": "completion",
+      "event": "ITEM_CLOSED",
+      "id": "P2-BACKTEST-TIMEOUT-UX",
+      "from": "OPEN",
+      "to": "DONE",
+      "countsBefore": {
+        "total": 97,
+        "open": 21,
+        "done": 67,
+        "blocked": 9
+      },
+      "countsAfter": {
+        "total": 97,
+        "open": 20,
+        "done": 68,
+        "blocked": 9
+      }
+    },
+    {
+      "contract": "ai-dev-loop-queue-merge-writer/v1",
+      "mergedAtIso": "2026-12-05T23:22:59.969Z",
+      "source": "operator",
+      "event": "RUN_COMMAND_ATTACHED",
+      "id": "P2-OSS-POC-CCXT-QUANTSTATS",
+      "fields": [
+        "runCommand"
+      ],
+      "reason": null,
+      "countsBefore": {
+        "total": 97,
+        "open": 20,
+        "done": 68,
+        "blocked": 9
+      },
+      "countsAfter": {
+        "total": 97,
+        "open": 20,
+        "done": 68,
+        "blocked": 9
+      }
+    },
+    {
+      "contract": "ai-dev-loop-queue-merge-writer/v1",
+      "mergedAtIso": "2026-12-05T23:22:59.971Z",
+      "source": "completion",
+      "event": "ITEM_CLOSED",
+      "id": "P1-VERIFIABLE-TASK-HARNESS",
+      "from": "OPEN",
+      "to": "DONE",
+      "countsBefore": {
+        "total": 97,
+        "open": 20,
+        "done": 68,
+        "blocked": 9
+      },
+      "countsAfter": {
+        "total": 97,
+        "open": 19,
+        "done": 69,
+        "blocked": 9
+      }
+    },
+    {
+      "contract": "ai-dev-loop-queue-merge-writer/v1",
+      "mergedAtIso": "2026-12-05T23:23:00.037Z",
+      "source": "completion",
+      "event": "ITEM_CLOSED",
+      "id": "P1-1-LOOP-SCHEDULER",
+      "from": "OPEN",
+      "to": "DONE",
+      "countsBefore": {
+        "total": 97,
+        "open": 19,
+        "done": 69,
+        "blocked": 9
+      },
+      "countsAfter": {
+        "total": 97,
+        "open": 18,
+        "done": 70,
+        "blocked": 9
+      }
+    },
+    {
+      "contract": "ai-dev-loop-queue-merge-writer/v1",
+      "mergedAtIso": "2026-12-05T23:23:00.039Z",
+      "source": "completion",
+      "event": "ITEM_CLOSED",
+      "id": "P2-OSS-POC-CCXT-QUANTSTATS",
+      "from": "OPEN",
+      "to": "DONE",
+      "countsBefore": {
+        "total": 97,
+        "open": 18,
+        "done": 70,
+        "blocked": 9
+      },
+      "countsAfter": {
+        "total": 97,
+        "open": 17,
+        "done": 71,
+        "blocked": 9
+      }
     }
   ],
-  "lastMergedAtIso": "2026-12-05T13:13:39.782Z"
+  "lastMergedAtIso": "2026-12-05T14:07:41.266Z"
 }

@@ -1,5 +1,6 @@
-import { authorizedFetch } from '@/lib/auth-fetch';
+import { authorizedFetch } from './auth-fetch.ts';
 import { parseBacktestPaperHandoff, type BacktestPaperHandoff } from '../../../packages/strategy-hypothesis/src/backtest-paper-handoff.js';
+import { backtestFailureCodeForDisplay, classifyBacktestFailure } from '@/lib/backtest-failure';
 
 export type BacktestMarket = 'kr-stock' | 'us-stock' | 'crypto-spot' | 'crypto-futures';
 export type BacktestStrategy = 'trend_pullback' | 'breakout' | 'vwap_reclaim';
@@ -161,14 +162,24 @@ export function toBacktestRequest(values: BacktestFormValues) {
 }
 
 export async function runBacktest(values: BacktestFormValues): Promise<BacktestResult> {
-  const response = await authorizedFetch('/api/backtests/run', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(toBacktestRequest(values)),
-  });
+  // 서버 계산이 길어질 때(프록시 25초 절단) 브라우저에는 "Failed to fetch" 만 남았다.
+  // 명시적 타임아웃을 두고, 실패를 사용자 코드(BACKTEST_TIMEOUT 등)로 정규화한다.
+  let response: Response;
+  try {
+    response = await authorizedFetch('/api/backtests/run', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(toBacktestRequest(values)),
+      signal: AbortSignal.timeout(90_000),
+    });
+  } catch (cause) {
+    const failure = classifyBacktestFailure({ error: cause });
+    throw Object.assign(new Error(backtestFailureCodeForDisplay(failure)), { backtestFailure: failure });
+  }
   const body = await response.json().catch(() => null) as { ok?: boolean; result?: BacktestResult; message?: string } | null;
   if (!response.ok || !body?.ok || !body.result) {
-    throw new Error(body?.message || '백테스트를 실행하지 못했습니다.');
+    const failure = classifyBacktestFailure({ status: response.status, serverMessage: body?.message ?? null });
+    throw Object.assign(new Error(body?.message?.trim() || backtestFailureCodeForDisplay(failure)), { backtestFailure: failure });
   }
   if (body.result.mode !== 'backtest-only' || body.result.orderSubmitted !== false) {
     throw new Error('백테스트 안전 계약을 확인하지 못했습니다.');

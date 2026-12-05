@@ -1,4 +1,6 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { describeErrorForDisplay } from '@/lib/error-reason';
+import { formatReconciliationSummary, reconcileBacktestPerformance } from '@/lib/performance-reconciliation';
 import { AlertTriangle, Download, Loader2, PlayCircle, ShieldCheck, X } from 'lucide-react';
 import {
   CartesianGrid,
@@ -386,6 +388,19 @@ export function BacktestResearchPanel({ execute = runBacktest, initialResult = n
     }
   }
 
+  // 성과 지표 상호검증: 서버가 계산한 Sharpe/MDD 를 equity curve 로 독립 재계산해 대조한다.
+  // 계산이 한 곳에서만 이뤄지면 오류가 있어도 "그럴듯한 숫자"로 보이므로 화면에서 교차 확인한다.
+  const performanceReconciliation = useMemo(() => (result
+    ? reconcileBacktestPerformance({
+        totalReturnPercent: result.totalReturnPercent,
+        maximumDrawdownPercent: result.maximumDrawdownPercent,
+        sharpeRatio: result.sharpeRatio,
+        sortinoRatio: result.sortinoRatio,
+        calmarRatio: result.calmarRatio,
+        equityCurve: result.equityCurve,
+      })
+    : null), [result]);
+
   const equityData = useMemo(() => result?.equityCurve.map((point) => ({
     label: new Date(point.timestamp).toISOString().slice(5, 16).replace('T', ' '),
     equity: Number(point.equity.toFixed(2)),
@@ -583,12 +598,28 @@ export function BacktestResearchPanel({ execute = runBacktest, initialResult = n
 
         {error ? (
           <div className="rounded-2xl border border-destructive/40 bg-destructive/10 p-4 text-sm" role="alert" data-testid="backtest-error">
-            <AlertTriangle className="mr-2 inline h-4 w-4" />{error}
+            <p><AlertTriangle className="mr-2 inline h-4 w-4" />{describeErrorForDisplay(error, { fallbackTitle: '백테스트를 실행하지 못했습니다.' })}</p>
+            <p className="mt-2 text-[11px] font-bold text-muted-foreground">시간 초과라면 기간을 줄이거나 더 긴 시간봉(4H·1D)으로 다시 실행하세요.</p>
+            <button
+              type="button"
+              data-testid="backtest-retry"
+              onClick={() => { void submit({ preventDefault() {} } as FormEvent<HTMLFormElement>); }}
+              disabled={loading}
+              className="mt-3 inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 px-3 text-xs font-black text-primary disabled:opacity-50"
+            >
+              {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />} 다시 실행
+            </button>
           </div>
         ) : null}
 
         {result ? (
           <div className="space-y-4" data-testid="backtest-results">
+            <div
+              className={`rounded-2xl border p-3 text-xs font-bold ${performanceReconciliation?.ok ? 'border-primary/30 bg-primary/5 text-primary' : 'border-amber-400/40 bg-amber-400/10 text-amber-600'}`}
+              data-testid="performance-reconciliation"
+            >
+              {performanceReconciliation ? formatReconciliationSummary(performanceReconciliation) : null}
+            </div>
             <div className="flex justify-end">
               <button type="button" onClick={() => exportBacktestWorkbook(values, result)} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-border bg-card px-3 text-xs font-black hover:border-primary/50" data-testid="backtest-excel-export">
                 <Download className="h-4 w-4" /> 결과 엑셀 다운로드

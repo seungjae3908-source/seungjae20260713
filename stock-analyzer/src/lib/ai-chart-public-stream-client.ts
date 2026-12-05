@@ -8,7 +8,7 @@ import {
   type AiChartPublicStreamMarket,
   type AiChartPublicStreamStatus,
   type AiChartPublicTradeEvent,
-} from './ai-chart-public-stream';
+} from './ai-chart-public-stream.ts';
 
 type TimerHandle = ReturnType<typeof setTimeout>;
 type FrameHandle = number;
@@ -35,6 +35,13 @@ export type AiChartPublicStreamClientOptions = {
   onTrade?: (event: AiChartPublicTradeEvent) => void;
   onTrades?: (events: readonly AiChartPublicTradeEvent[]) => boolean | void;
   onDiagnostic?: (diagnostic: AiChartStreamDiagnostic) => void;
+  /**
+   * 재연결 등으로 끊긴 구간이 감지되면 호출된다(누락 캔들 복구용).
+   * 이 콜백이 받은 [fromMs, toMs] 구간을 REST 로 다시 조회해 메우면 된다.
+   */
+  onGap?: (gap: { fromMs: number; toMs: number; gapMs: number }) => void;
+  /** 이 시간 이상 벌어지면 누락 구간으로 본다(기본 90초 = 1분봉 1.5개). */
+  gapThresholdMs?: number;
 };
 
 export type AiChartStreamDiagnostic = {
@@ -49,15 +56,24 @@ export type AiChartStreamDiagnostic = {
   pendingEvents: number;
   maxPendingEvents: number;
   pendingRenderWork: 0 | 1;
+  /** 재연결로 감지된 누락 구간 횟수(복구 대상). */
+  gapCount?: number;
+  lastGapFromMs?: number | null;
+  lastGapToMs?: number | null;
 };
 
 export type AiChartPublicStreamClient = {
   start: () => void;
   stop: () => void;
+  /** 수동 재시도: provider 쿨다운을 지우고 즉시 새 연결을 연다(중복 연결 없음). */
+  restart: () => void;
   snapshot: () => AiChartStreamDiagnostic;
 };
 
 const MAX_RECONNECT_ATTEMPTS = 5;
+// 핸드셰이크 단계(onopen 이전) 종료는 공급자 스로틀링(예: Upbit 429)을
+// 증폭시키지 않도록 1회만 재시도하고, 그 뒤에는 REST polling 으로 전환한다.
+const MAX_PREOPEN_RETRIES = 1;
 const providerFallbackUntilMs = new Map<string, number>();
 
 function defaultSocketFactory(url: string): WebSocketLike {
@@ -113,6 +129,10 @@ export function createAiChartPublicStreamClient(
   let connectTimer: TimerHandle | null = null;
   let pendingEvents: AiChartPublicTradeEvent[] = [];
   let flushFrame: FrameHandle | null = null;
+  // 누락 구간(끊긴 동안 사라진 캔들) 감지 상태. 재연결 후 첫 이벤트에서 gap 을 계산한다.
+  const gapThresholdMs = Math.max(1_000, Number(options.gapThresholdMs ?? 90_000));
+  let gapCount = 0;
+  let lastGap: { fromMs: number; toMs: number; gapMs: number } | null = null;
 
   const snapshot = (): AiChartStreamDiagnostic => ({
     status,
@@ -126,6 +146,9 @@ export function createAiChartPublicStreamClient(
     pendingEvents: pendingEvents.length,
     maxPendingEvents,
     pendingRenderWork: flushFrame == null ? 0 : 1,
+    gapCount,
+    lastGapFromMs: lastGap?.fromMs ?? null,
+    lastGapToMs: lastGap?.toMs ?? null,
   });
 
   // Status/diagnostic hooks are observer sinks. A UI/telemetry consumer must
@@ -225,6 +248,11 @@ export function createAiChartPublicStreamClient(
       const firstEventOverdue = lastEventAtMs == null
         && connectedAtMs != null
         && Math.max(0, currentNow - connectedAtMs) > subscription.staleAfterMs * 2;
+      const freshness = aiChartStreamFreshness({ status, lastEventAtMs, nowMs: currentNow, staleAfterMs: subscription.staleAfterMs });
+      // 지연(DELAYED)과 수신 중단(STALE)을 구분해 화면에 전달한다.
+      // STALE 은 곧 polling 전환이 뒤따르지만, 사용자에게는 "데이터 지연"과
+      // "연결 끊김"을 다른 상태로 보여야 한다.
+      if (freshness === 'STALE') notifyDiagnostic({ ...snapshot(), reason: 'STREAM_DATA_STALE' });
       if (firstEventOverdue || shouldFallbackToPolling({
         status,
         lastEventAtMs,
@@ -235,7 +263,6 @@ export function createAiChartPublicStreamClient(
         forceFallback(firstEventOverdue ? 'FIRST_EVENT_TIMEOUT' : 'STREAM_STALE');
         return;
       }
-      const freshness = aiChartStreamFreshness({ status, lastEventAtMs, nowMs: currentNow, staleAfterMs: subscription.staleAfterMs });
       if (freshness === 'DELAYED') notifyDiagnostic({ ...snapshot(), reason: 'STREAM_DELAYED' });
       scheduleWatchdog();
     }, cadence, (handle) => { watchdogTimer = handle; });
@@ -270,7 +297,22 @@ export function createAiChartPublicStreamClient(
           return;
         }
 
-        lastEventAtMs = Math.max(lastEventAtMs ?? 0, ...batch.map((event) => event.eventTimeMs));
+        const previousEventAtMs = lastEventAtMs;
+        const batchMaxEventMs = Math.max(...batch.map((event) => event.eventTimeMs));
+        lastEventAtMs = Math.max(previousEventAtMs ?? 0, batchMaxEventMs);
+        // 끊긴 구간 복구: 이전 이벤트와 이번 이벤트 사이가 임계값보다 벌어졌으면 알린다.
+        if (previousEventAtMs != null && batchMaxEventMs - previousEventAtMs > gapThresholdMs) {
+          const gap = { fromMs: previousEventAtMs, toMs: batchMaxEventMs, gapMs: batchMaxEventMs - previousEventAtMs };
+          gapCount += 1;
+          lastGap = gap;
+          notifyDiagnostic({ ...snapshot(), reason: 'STREAM_GAP_DETECTED' });
+          try {
+            options.onGap?.(gap);
+          } catch {
+            // 복구 콜백 실패가 스트림을 죽이면 안 된다(수신은 계속).
+            notifyDiagnostic({ ...snapshot(), reason: 'STREAM_GAP_CALLBACK_FAILED' });
+          }
+        }
         reconnectAttempts = 0;
         if (status !== 'LIVE_STREAM') publish('LIVE_STREAM', 'FIRST_VALID_EVENT_ACCEPTED');
         else notifyDiagnostic({ ...snapshot(), reason: 'PUBLIC_TRADE_BATCH' });
@@ -346,12 +388,26 @@ export function createAiChartPublicStreamClient(
       clearPendingWork();
       connectedAtMs = null;
       if (stopped || status === 'FALLBACK_POLLING') return;
-      // A close before onopen is a rejected/blocked handshake, not an
-      // established stream interruption. Repeating the same public handshake
-      // only amplifies provider throttling (for example an Upbit HTTP 429) and
-      // produces no additional evidence, so move directly to bounded REST
-      // polling. Established streams retain the normal reconnect policy.
-      if (!opened) { forceFallback('PREOPEN_CONNECTION_CLOSED'); return; }
+      // onopen 이전 종료는 설립된 스트림의 단절이 아니라 핸드셰이크 거부다.
+      // 일시적 네트워크 실패는 1회만 백오프 재시도로 회복을 시도하고,
+      // 연속 실패는 공급자 스로틀링(예: Upbit 429) 증폭을 피하기 위해
+      // REST polling 으로 전환한다.
+      if (!opened) {
+        if (reconnectAttempts < MAX_PREOPEN_RETRIES) {
+          reconnectAttempts += 1;
+          publish('RECOVERING', 'PREOPEN_CONNECTION_CLOSED');
+          clearTimer(reconnectTimer);
+          reconnectTimer = null;
+          scheduleRuntimeTimer(
+            () => { reconnectTimer = null; connect(); },
+            nextAiChartReconnectDelayMs(reconnectAttempts - 1),
+            (handle) => { reconnectTimer = handle; },
+          );
+          return;
+        }
+        forceFallback('PREOPEN_CONNECTION_CLOSED');
+        return;
+      }
       reconnectAttempts += 1;
       if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) { forceFallback('RECONNECT_LIMIT_REACHED'); return; }
       publish('RECOVERING', 'SOCKET_CLOSED');
@@ -396,6 +452,27 @@ export function createAiChartPublicStreamClient(
       socket = null;
       try { active?.close(1000, 'client-stop'); } catch { /* idempotent teardown */ }
       publish('DISCONNECTED', 'CLIENT_STOPPED');
+    },
+    restart: () => {
+      // 이미 정리된(unmount) 클라이언트는 되살리지 않는다.
+      if (stopped) return;
+      // 수동 재시도는 provider 쿨다운을 무시하고 즉시 1회 연결한다.
+      // 기존 소켓/타이머를 먼저 비우므로 중복 연결이 생기지 않는다.
+      providerFallbackUntilMs.delete(fallbackKey);
+      clearRuntimeTimers();
+      clearPendingWork();
+      clearTimer(reconnectTimer);
+      reconnectTimer = null;
+      const active = socket;
+      socket = null;
+      connectedAtMs = null;
+      try { active?.close(1000, 'client-restart'); } catch { /* fail closed */ }
+      reconnectAttempts = 0;
+      // connect() 는 FALLBACK_POLLING 상태에서 재진입을 막는다(중복 연결 가드).
+      // 수동 재시도는 그 가드를 통과할 수 있도록 상태를 초기화한 뒤 연결한다.
+      status = 'DISCONNECTED';
+      statusReason = 'PUBLIC_STREAM';
+      connect();
     },
     snapshot,
   };

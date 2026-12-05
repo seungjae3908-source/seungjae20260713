@@ -27,7 +27,7 @@ import {
 import { SelectedCandleDetailPanel } from '@/components/selected-candle-detail';
 import { api } from '@/lib/api';
 import { authorizedFetch } from '@/lib/auth-fetch';
-import { createAiChartPublicStreamClient } from '@/lib/ai-chart-public-stream-client';
+import { createAiChartPublicStreamClient, type AiChartPublicStreamClient } from '@/lib/ai-chart-public-stream-client';
 import {
   aiChartStreamIdentityKey,
   createAiChartStreamReduction,
@@ -490,6 +490,7 @@ export function UnifiedAnalysisChart({ selection, onSelectionChange, onAnalysisC
     integrityIssues: [],
   });
   const streamGenerationRef = useRef(0);
+  const streamClientRef = useRef<AiChartPublicStreamClient | null>(null);
   const realtimeCanvasRef = useRef<PatternAwareUnifiedChartCanvasHandle | null>(null);
   const previousAnalysisRef = useRef<ChartAnalysis | null>(null);
 
@@ -611,8 +612,23 @@ export function UnifiedAnalysisChart({ selection, onSelectionChange, onAnalysisC
       symbol,
       onStatus: (status, reason) => {
         if (streamGenerationRef.current !== generation) return;
+        // RECOVERING 은 클라이언트 내부의 백오프 재시도 상태다. 여기서 REST
+        // refetch 를 걸면 effect 가 재실행되어 클라이언트가 새로 만들어지고
+        // reconnectAttempts 가 0 으로 리셋되면서 "무한 재연결 + 중복 요청"
+        // 루프가 된다. 스냅샷 재조정은 onTrades 의 무결성 실패 경로에서만
+        // requestRecovery 로 수행한다.
         if (status === 'RECOVERING') {
-          requestRecovery([], reason);
+          setRealtimeHealth({
+            transportMode: 'STREAM',
+            connectionState: 'RECOVERING',
+            dataStatus: 'RECOVERING',
+            provider: streamMarket === 'UPBIT' ? 'UPBIT_PUBLIC' : 'BITGET_PUBLIC',
+            symbol,
+            timeframe,
+            lastValidEventAt,
+            recoveryState: reason,
+            integrityIssues: [],
+          });
           return;
         }
         setRealtimeHealth({
@@ -621,7 +637,8 @@ export function UnifiedAnalysisChart({ selection, onSelectionChange, onAnalysisC
           dataStatus: status === 'LIVE_STREAM'
             ? 'LIVE'
             : status === 'FALLBACK_POLLING'
-              ? 'DEGRADED'
+              // 수신 중단(STALE)과 연결 끊김/서버 오류를 구분해 표시한다.
+              ? (reason === 'STREAM_STALE' ? 'STALE' : 'DEGRADED')
               : 'UNAVAILABLE',
           provider: streamMarket === 'UPBIT' ? 'UPBIT_PUBLIC' : 'BITGET_PUBLIC',
           symbol,
@@ -631,8 +648,31 @@ export function UnifiedAnalysisChart({ selection, onSelectionChange, onAnalysisC
           integrityIssues: [],
         });
       },
+      onGap: (gap) => {
+        if (streamGenerationRef.current !== generation) return;
+        // 재연결로 끊긴 구간은 REST 재조회로 복구한다. 겹치는 캔들은
+        // reconcileAiChartPublicTrades 의 무결성 단계에서 중복 없이 병합된다.
+        if (recoveryRequested) return;
+        recoveryRequested = true;
+        setRealtimeHealth((current) => ({
+          ...current,
+          recoveryState: `GAP_BACKFILL(${Math.max(1, Math.round(gap.gapMs / 1000))}s)`,
+        }));
+        void chartQuery.refetch();
+      },
       onDiagnostic: (diagnostic) => {
         if (streamGenerationRef.current !== generation) return;
+        if (diagnostic.reason === 'STREAM_DATA_STALE') {
+          // 수신이 끊긴 채 시간만 흐르는 상태. DISCONNECTED/RECOVERING 과
+          // 다른 "데이터 지연" 상태로 표시한다.
+          setRealtimeHealth((current) => ({
+            ...current,
+            dataStatus: 'STALE',
+            recoveryState: 'DATA_STALE',
+            lastValidEventAt: diagnostic.lastEventAtMs,
+          }));
+          return;
+        }
         if (diagnostic.reason === 'STREAM_DELAYED') {
           setRealtimeHealth((current) => current.dataStatus === 'DEGRADED'
             ? current
@@ -689,8 +729,10 @@ export function UnifiedAnalysisChart({ selection, onSelectionChange, onAnalysisC
     });
 
     client.start();
+    streamClientRef.current = client;
     return () => {
       if (streamGenerationRef.current === generation) streamGenerationRef.current += 1;
+      if (streamClientRef.current === client) streamClientRef.current = null;
       client.stop();
     };
   }, [chartQuery.data, chartQuery.dataUpdatedAt, chartQuery.refetch, live, market, selection.ticker, streamMarket, timeframe]);
@@ -801,6 +843,9 @@ export function UnifiedAnalysisChart({ selection, onSelectionChange, onAnalysisC
   const searchRows = searchQuery.data ?? [];
   const warnings = chartQuery.data?.normalization.warnings ?? [];
   const errorMessage = chartQuery.error instanceof Error ? chartQuery.error.message : '차트 데이터를 불러오지 못했습니다.';
+  // 인증 만료(401)·권한 없음(403)은 서버 장애와 다른 안내가 필요하다.
+  const chartErrorKind = chartQuery.error instanceof UnifiedChartDataError ? chartQuery.error.kind : null;
+  const chartAuthBlocked = chartErrorKind === 'unauthorized' || chartErrorKind === 'forbidden';
   const pricePlan = selection.pricePlan;
   const entry1Text = formatPlanPrice(pricePlan?.entryZone?.from, market);
   const entry2Text = pricePlan?.entryZone?.to != null
@@ -833,17 +878,42 @@ export function UnifiedAnalysisChart({ selection, onSelectionChange, onAnalysisC
       <section className="rounded-3xl border border-card-border bg-card p-4 shadow-sm">
         <div className="flex items-start justify-between gap-3">
           <div><p className="text-[11px] font-extrabold text-primary">시장·종목 선택</p><h2 className="mt-1 text-base font-black">실제 차트 데이터</h2></div>
-          <button
-            type="button"
-            aria-label={live ? '자동 갱신 중' : '갱신 일시정지'}
-            data-testid="chart-stream-status"
-            onClick={() => setLive((current) => !current)}
-            className={cn('rounded-full border px-3 py-1.5 text-xs font-extrabold', live ? 'border-warning/30 bg-warning/10 text-warning' : 'border-card-border bg-background text-muted-foreground')}
-          >
-            {realtimeStatusLabel}
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            {live && streamMarket != null && (
+              realtimeHealth.connectionState === 'RECOVERING'
+              || realtimeHealth.connectionState === 'FALLBACK_POLLING'
+              || realtimeHealth.connectionState === 'DISCONNECTED'
+              || realtimeHealth.dataStatus === 'STALE'
+            ) && (
+              <button
+                type="button"
+                data-testid="chart-stream-retry"
+                aria-label="실시간 연결 다시 시도"
+                onClick={() => streamClientRef.current?.restart()}
+                className="rounded-full border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs font-extrabold text-primary"
+              >
+                재연결
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label={live ? '자동 갱신 중' : '갱신 일시정지'}
+              data-testid="chart-stream-status"
+              onClick={() => setLive((current) => !current)}
+              className={cn('rounded-full border px-3 py-1.5 text-xs font-extrabold', live ? 'border-warning/30 bg-warning/10 text-warning' : 'border-card-border bg-background text-muted-foreground')}
+            >
+              {realtimeStatusLabel}
+            </button>
+          </div>
         </div>
         <p className="mt-2 text-[10px] font-bold text-muted-foreground">{realtimeDescription}</p>
+        {realtimeHealth.lastValidEventAt != null && (
+          <p className="mt-1 text-[10px] font-bold text-muted-foreground" data-testid="chart-stream-last-event">
+            마지막 정상 수신 {new Date(realtimeHealth.lastValidEventAt).toLocaleTimeString('ko-KR', { hour12: false })}
+            {' · '}
+            {Math.max(0, Date.now() - realtimeHealth.lastValidEventAt)}ms 전
+          </p>
+        )}
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {MARKET_OPTIONS.map((item) => (
             <button key={item.key} type="button" data-testid={`market-${item.key}`} onClick={() => changeMarket(item.key)} className={cn('rounded-xl border px-2 py-2 text-xs font-black', market === item.key ? 'border-primary bg-primary text-primary-foreground' : 'border-card-border bg-background text-muted-foreground')}>{item.label}</button>
@@ -902,7 +972,7 @@ export function UnifiedAnalysisChart({ selection, onSelectionChange, onAnalysisC
           {settingsOpen && <div className="mt-2 flex flex-wrap gap-2 rounded-2xl border border-card-border bg-background p-3">{OVERLAY_OPTIONS.map((item) => <button key={item.key} type="button" data-testid={`overlay-${item.key}`} onClick={() => toggleOverlay(item.key)} className={cn('rounded-full border px-3 py-1.5 text-[11px] font-extrabold', overlays[item.key] ? 'border-primary bg-primary/10 text-primary' : 'border-card-border bg-card text-muted-foreground')}>{overlays[item.key] ? '✓ ' : '+ '}{item.label}</button>)}</div>}
         </div>
         <div className="min-h-[390px] bg-background/30">
-          {chartQuery.isLoading ? <Centered tall><Loader2 className="h-5 w-5 animate-spin" /> 차트 불러오는 중</Centered> : chartQuery.isError ? <div className="flex h-[390px] flex-col items-center justify-center px-6 text-center" data-testid="chart-error-state"><AlertTriangle className="h-8 w-8 text-destructive" /><p className="mt-3 text-sm font-black">차트 데이터를 불러오지 못했습니다.</p><p role="alert" className="mt-1 break-keep text-xs font-bold leading-5 text-muted-foreground">{errorMessage}</p><button type="button" onClick={() => void chartQuery.refetch()} className="mt-4 rounded-full bg-primary px-4 py-2 text-xs font-black text-primary-foreground">다시 시도</button></div> : candles.length < 2 || !levels ? <div className="flex h-[390px] flex-col items-center justify-center px-6 text-center" data-testid="chart-empty-state"><BarChart3 className="h-8 w-8 text-muted-foreground" /><p className="mt-3 text-sm font-black">표시할 유효한 캔들이 없습니다.</p><p className="mt-1 break-keep text-xs font-bold leading-5 text-muted-foreground">잘못된 심볼, 데이터 없는 종목 또는 지원하지 않는 시간봉인지 확인하세요. 임시 캔들은 만들지 않습니다.</p></div> : <PatternAwareUnifiedChartCanvas ref={realtimeCanvasRef} selection={selection} candles={candles} indicators={indicators} levels={levels} analysis={analysis} pricePlan={pricePlan} overlays={overlays} structure={structure} waveTrend={waveTrend} timeframe={timeframe} resetKey={`${market}:${selection.ticker}:${timeframe}`} market={market} onCandleSelect={handleCandleSelect} />}
+          {chartQuery.isLoading ? <Centered tall><Loader2 className="h-5 w-5 animate-spin" /> 차트 불러오는 중</Centered> : chartQuery.isError ? <div className="flex h-[390px] flex-col items-center justify-center px-6 text-center" data-testid={chartAuthBlocked ? 'chart-auth-required' : 'chart-error-state'}><AlertTriangle className="h-8 w-8 text-destructive" /><p className="mt-3 text-sm font-black">{chartAuthBlocked ? (chartErrorKind === 'forbidden' ? '차트를 볼 권한이 없습니다.' : '로그인이 필요합니다.') : '차트 데이터를 불러오지 못했습니다.'}</p><p role="alert" className="mt-1 break-keep text-xs font-bold leading-5 text-muted-foreground">{errorMessage}</p>{chartAuthBlocked ? <a href="/account" className="mt-4 rounded-full bg-primary px-4 py-2 text-xs font-black text-primary-foreground">계정·로그인으로 이동</a> : <button type="button" onClick={() => void chartQuery.refetch()} className="mt-4 rounded-full bg-primary px-4 py-2 text-xs font-black text-primary-foreground">다시 시도</button>}</div> : candles.length < 2 || !levels ? <div className="flex h-[390px] flex-col items-center justify-center px-6 text-center" data-testid="chart-empty-state"><BarChart3 className="h-8 w-8 text-muted-foreground" /><p className="mt-3 text-sm font-black">표시할 유효한 캔들이 없습니다.</p><p className="mt-1 break-keep text-xs font-bold leading-5 text-muted-foreground">잘못된 심볼, 데이터 없는 종목 또는 지원하지 않는 시간봉인지 확인하세요. 임시 캔들은 만들지 않습니다.</p></div> : <PatternAwareUnifiedChartCanvas ref={realtimeCanvasRef} selection={selection} candles={candles} indicators={indicators} levels={levels} analysis={analysis} pricePlan={pricePlan} overlays={overlays} structure={structure} waveTrend={waveTrend} timeframe={timeframe} resetKey={`${market}:${selection.ticker}:${timeframe}`} market={market} onCandleSelect={handleCandleSelect} />}
         </div>
       </section>
 

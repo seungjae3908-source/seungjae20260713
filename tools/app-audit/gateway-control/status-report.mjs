@@ -37,6 +37,22 @@ export function readQueueCounts(repoRoot) {
 }
 
 /** Gateway 프로세스(죽이면 안 되는 대상)와 watchdog 을 실제 /proc 에서 찾는다. */
+/** 자율 루프 스케줄러 상태(있으면) — 주기 실행이 살아있는지 /status 에서 바로 보이게 한다. */
+export function readSchedulerStatus(stateRoot) {
+  const path = resolve(stateRoot, 'ai-dev-loop', 'control', 'scheduler-status.json');
+  if (!existsSync(path)) return null;
+  try {
+    const doc = JSON.parse(readFileSync(path, 'utf8'));
+    return {
+      state: doc?.state ?? 'UNKNOWN',
+      lastRunAtIso: doc?.lastRunAtIso ?? null,
+      lastExitReason: doc?.lastExitReason ?? null,
+      nextRunAtIso: doc?.nextRunAtIso ?? null,
+      lastDurationMs: doc?.lastDurationMs ?? null,
+    };
+  } catch { return null; }
+}
+
 export function discoverServices({ processes = null } = {}) {
   const table = processes ?? listProcesses();
   const gateway = table.find((entry) => /goose\s+gateway\s+start/u.test(String(entry.cmdline ?? '')));
@@ -98,6 +114,7 @@ export function buildStatus({
 
   const summary = {
     contract: STATUS_CONTRACT,
+    scheduler: readSchedulerStatus(stateRoot),
     state,
     stateLabel: { RUNNING: '실행 중', STOPPED: '중단됨', STOP_PENDING: '중단 요청됨(잔여 프로세스)', WAITING: '대기 중', IDLE: '유휴' }[state] ?? state,
     loopId,
@@ -168,6 +185,10 @@ export function formatStatusText(summary) {
   lines.push(`• 체크포인트: ${s.checkpoint.found ? `${s.checkpoint.phase ?? '-'} / ${s.checkpoint.status ?? '-'} (${s.checkpoint.updatedAtIso ?? '-'})` : '없음'}`);
   if (s.stop) lines.push(`• 마지막 중단: ${s.stop.atIso} · ${s.stop.reason} · seq ${s.stop.stopSeq}${s.stop.verification?.allGone === true ? ' · 전 프로세스 종료 확인' : s.stop.verification ? ' · 잔여 프로세스 있음' : ''}`);
   if (s.queue) lines.push(`• 큐: 전체 ${s.queue.total} / OPEN ${s.queue.open} / DONE ${s.queue.done} / BLOCKED ${s.queue.blocked}`);
+  if (s.scheduler) {
+    const last = s.scheduler.lastRunAtIso ? s.scheduler.lastRunAtIso.replace('T', ' ').slice(0, 19) : '없음';
+    lines.push(`• 자율루프 스케줄러: ${s.scheduler.state} · 마지막 ${last}${s.scheduler.lastExitReason ? ` (${s.scheduler.lastExitReason})` : ''} · 다음 ${String(s.scheduler.nextRunAtIso ?? '-').replace('T', ' ').slice(0, 19)}`);
+  }
   const ins = s.instructions;
   if (ins) {
     lines.push(`• 지시 대기열: 대기 ${ins.pending} / 처리중 ${ins.processing} / 완료 ${ins.done}${ins.superseded ? ` / 중복정리 ${ins.superseded}` : ''}`);
