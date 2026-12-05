@@ -172,3 +172,45 @@ npm run test:ai-dev-loop   → # tests 93 / # pass 93 / # fail 0
 실거래 주문·취소·포지션 진입/청산 0건, 입출금·자금이동 0건, 거래소 권한 변경 0건,
 `executionAuthority` 변경 0건, 운영 DB 스키마/데이터 변경 0건, 보호 cron/BTC Grid/연구루프 변경 0건,
 운영 `.env` 변경 0건(값은 읽어서 빌드에 주입만), PM2 재시작 0건.
+
+---
+
+## I. AI 차트 실사용 검증 (추가, E2E_VERIFIED)
+
+실제 QA 회원 세션 + 실제 프로덕션 API 로 측정. 값은 모두 실데이터이며 없는 데이터는 만들지 않았다.
+
+### I-1. 4시장 캔들 무결성 (정렬·중복·누락)
+
+| 시장 | TF | n | 오름차순 | 중복 | 비정상 누락 | 구간 |
+|---|---|---|---|---|---|---|
+| KR 005930 | 1D | 2447 | true | 0 | 523(주말·휴장, 최대 11봉) | 2016-12-05→2026-12-04 |
+| KR 005930 | 1H | 2906 | true | 0 | 484(장 마감) | 2024-12-05→2026-12-04 |
+| US AAPL | 1D | 2514 | true | 0 | 521(주말·휴장, 최대 4봉) | 2016-12-05→2026-12-04 |
+| US AAPL | 1H | 3492 | true | 0 | 500(장 마감) | 2024-12-05→2026-12-04 |
+| US AAPL | 4H | 501 | true | 0 | — | 최근 구간 |
+| SPOT KRW-BTC | 1D | 200 | true | 0 | 0 | 2026-05-20→2026-12-05 |
+| SPOT KRW-BTC | 1H | 200 | true | 0 | 0 | 2026-11-27→2026-12-05 |
+| FUT BTCUSDT | 4H | 300 | true | 0 | 0 | 2026-10-16→2026-12-05 |
+| FUT BTCUSDT | 1D | 90 | true | 0 | 0 | 2026-09-06→2026-12-04 |
+
+- KR/US 주간 갭은 휴장일이므로 결함이 아니다(24시간 시장인 SPOT/FUT는 갭 0).
+- 존재하지 않는 파라미터 조합은 502/404 로 **명시적 오류**를 반환한다(빈 캔들로 위장하지 않음).
+
+### I-2. AI 차트 화면 (딥링크 = 스캐너/보유종목이 생성하는 실제 URL 계약)
+
+`/ai-chart?assetType=…&market=…&symbol=…&ticker=…&name=…&timeframe=…`
+
+| 케이스 | canvas | 요청 | 상태 표기 |
+|---|---|---|---|
+| AAPL US 1D | 7 | `/api/stocks/AAPL/candles?tf=1D` n=2514 | REST_ONLY(공개 WS 없음 — 정직 표기) |
+| 005930 KR 1D | 7 | `/api/stocks/005930/candles?tf=1D` n=2447 | REST_ONLY |
+| BTCUSDT BITGET 4H | 7 | `/api/crypto/futures/candles?...&granularity=4H` n=300 | LIVE_STREAM(공개 read-only) |
+
+### I-3. 시간봉 전환 (실제 클릭)
+`1시간` 클릭 → `tf=1H` 요청 발생, `4시간` 클릭 → `tf=4H` 요청 발생. 화면 상태·데이터 동시 갱신, pageerror 0.
+
+### I-4. 지표 설정 저장·재조회 (실제 클릭 + 새로고침)
+- 지표 설정 패널: **17개 토글**(SMA5 등) 노출
+- `✓ SMA5` 클릭 → `+ SMA5` 로 상태 전이, localStorage `unified-analysis-chart-overlays.v1` 변경
+- 새로고침 후에도 `+ SMA5` 유지 → **브라우저 저장·재조회 성공**
+- 참고: 이 차트는 확률·승률·EV를 검증표본 연결 전까지 `INSUFFICIENT_SAMPLE`/`UNAVAILABLE`로 표기한다(수익성 허위 표시 없음).
