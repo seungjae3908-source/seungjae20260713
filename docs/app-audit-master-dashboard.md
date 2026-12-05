@@ -419,3 +419,8 @@
 - **운영 DB 실측**: 테이블 **43개**(33개 데이터 보유). `notification_preferences` 실제 컬럼 = `member_id,enabled_types,app_enabled,push_enabled,updated_at` → **user_id/payload 없음**, B1 canonical=member_id 확정. 마커 보유 행 1건(26항목)이 D6 실제 피해 대상. **paper_accounts/orders/positions/fills = 0행**(정규화 미러 미사용) → P1-7 신규.
 - **정정**: D3 "번들 소스 지연" → `/opt` 소스 중 dist보다 최신 파일 0개(동기 상태). 
 - **미해결 차단**: 인증 E2E는 ①QA DB 비밀번호 미보유 ②운영 프로젝트 테스트 계정 생성은 사용자 데이터 영역 → 별도 승인.
+
+### 25-1. 신규 안전 발견 (P0-SAFETY)
+- 운영 실행 환경에 `REAL_ORDER_ENABLED=true`, `PRIVATE_TRADING_API_ALLOWED=true` 가 **이전부터** 설정되어 있었다(dump.pm2 12-01 저장본과 실행 환경 일치, `--update-env` 미사용 재시작).
+- 임무 요구 상태(false)와 불일치 → 실거래 활성화는 없었으나 **P0-SAFETY로 등록**, 사용자 확인 후 처리.
+- 유지 확인: `LIVE_TRADING=false`, `FUTURES_LIVE_EXECUTION_AUTHORITY=NONE`, `executionAuthority` 미설정.

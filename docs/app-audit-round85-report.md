@@ -80,3 +80,19 @@
 | /opt 번들 | 4,339,878B (11-30) | 4,341,139B (**의도된 배포**) |
 | run-research-loop.js | `a68fe0574353ac3d` 미커밋 유지 | 동일 |
 | 실거래 잠금 | executionAuthority=NONE | **동일** |
+
+## H. 신규 안전 발견 — 운영 PM2 환경의 실주문 플래그
+
+재시작 후 실행 프로세스 환경을 확인한 결과(값은 비밀 아님):
+
+| 키 | 실행 프로세스 | `/root/.pm2/dump.pm2` (12-01 저장) | 판정 |
+|---|---|---|---|
+| `REAL_ORDER_ENABLED` | **true** | **true** | **라운드 이전부터 true** (내가 바꾼 값 아님, 재시작은 env 보존) |
+| `PRIVATE_TRADING_API_ALLOWED` | **true** | **true** | 위와 동일 |
+| `LIVE_TRADING` | false | false | 유지 |
+| `FUTURES_LIVE_EXECUTION_AUTHORITY` | NONE | NONE | 유지 |
+| `executionAuthority` | 미설정 | 미설정 | 유지 |
+
+- 이번 라운드의 `pm2 restart stock-app` 은 `--update-env` 없이 수행 → 덤프와 실행 환경이 **완전히 일치**함을 확인.
+- 즉 `REAL_ORDER_ENABLED=true` 는 **기존 운영 설정**이며, 이번 임무 §3이 요구하는 `REAL_ORDER_ENABLED=false` 와 **불일치**한다.
+- 실거래를 활성화하지 않았고 잠금을 해제하지도 않았다. 다만 이 플래그를 끄는 것은 운영 자동매매 동작을 바꾸는 결정이므로 **단독으로 뒤집지 않고 P0-SAFETY 항목으로 등록**한다(사용자 확인 후 1줄 변경 + 재시작으로 처리 가능).
