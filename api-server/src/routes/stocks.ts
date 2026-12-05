@@ -185,7 +185,10 @@ router.get("/special-feed", async (req, res) => {
 	res.setHeader("Cache-Control", "no-store, max-age=0");
 
 	if (asset === "coin") {
-		return res.status(501).json({
+		// 계약 단일화: 코인 특이정보 피드 미연결은 실패(501)가 아니라
+		// "비어 있지만 정상"인 상태(200 ok:false)로 응답한다(index.ts 코인 핸들러와 동일).
+		// 마운트 순서가 바뀌어도 같은 기능이 501/200 으로 갈라지지 않게 한다.
+		return res.status(200).json({
 			ok: false,
 			asset,
 			market,
@@ -214,12 +217,32 @@ router.get("/special-feed", async (req, res) => {
 	}
 });
 
+const TIMEFRAME_ALIASES: Record<string, string> = {
+	// 분봉
+	"1m": "1m", "3m": "3m", "5m": "5m", "10m": "10m", "15m": "15m", "30m": "30m", "60m": "60m",
+	// 시간봉 (제공처 계약은 대문자 H)
+	"1h": "1H", "2h": "2H", "4h": "4H", "6h": "6H", "12h": "12H",
+	// 일/주/월 (제공처 계약은 대문자 D/W/M)
+	"1d": "1D", "3d": "3D", "5d": "5D", "10d": "10D", "20d": "20D", "1w": "1W", "1mo": "1M", "1month": "1M", "1M": "1M",
+	"all": "ALL", "max": "ALL",
+};
+
+/**
+ * 차트 시간봉 파라미터를 제공처 계약(canonical)으로 정규화한다.
+ * 과거 구현은 trim 만 해서 "1d" 가 그대로 Yahoo 로 전달됐고, Yahoo 는 "1d" 를
+ * 인식하지 못해 항상 빈 캔들을 반환했다(2026-12-05 운영 실측: AAPL timeframe=1d → 0건,
+ * timeframe=1D → 2514건). 프론트는 소문자를 보내므로 미국 차트가 통째로 비어 있었다.
+ */
 function normalizeTimeframe(value: unknown) {
 	const raw = String(value ?? "1D").trim();
 
 	if (!raw) return "1D";
 
-	return raw;
+	const compact = raw.replace(/\s+/g, "");
+	const lower = compact.toLowerCase();
+	if (TIMEFRAME_ALIASES[lower]) return TIMEFRAME_ALIASES[lower];
+	if (TIMEFRAME_ALIASES[compact]) return TIMEFRAME_ALIASES[compact];
+	return "1D";
 }
 
 function decodeXml(value: string) {

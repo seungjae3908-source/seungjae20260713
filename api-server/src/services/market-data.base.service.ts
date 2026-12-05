@@ -1228,7 +1228,10 @@ export class MarketDataService {
 
     const load = async () => {
       const result = await tryCandlesProvider(entry, timeframe);
-      await writeCandleDiskCache(ticker, timeframeText, result.candles, result.provider);
+      // 빈 결과(제공처 실패)는 캐시하지 않는다. 캐시하면 이후 모든 요청이 빈 차트를 재사용한다.
+      if (Array.isArray(result.candles) && result.candles.length > 0) {
+        await writeCandleDiskCache(ticker, timeframeText, result.candles, result.provider);
+      }
       return result;
     };
 
@@ -1267,7 +1270,17 @@ export class MarketDataService {
       }
     }
 
-    const result = await cached(cacheKey, candleCacheTtl(timeframeText), load);
+    // 오염된 캐시(빈 배열)는 히트로 인정하지 않는다.
+    const result = await cached(cacheKey, candleCacheTtl(timeframeText), load, {
+      acceptCached: (value: unknown) => {
+        const rows = Array.isArray(value)
+          ? value
+          : (value && typeof value === 'object' && Array.isArray((value as { candles?: unknown[] }).candles)
+            ? (value as { candles: unknown[] }).candles
+            : []);
+        return rows.length > 0;
+      },
+    });
     // 방어: 혹시 구버전 캐시(Candle[])가 남아 있으면 감싸서 반환한다.
     if (Array.isArray(result)) {
       return {

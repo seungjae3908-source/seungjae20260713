@@ -104,14 +104,21 @@ function writePersistent(key: string, value: unknown, ttlMs: number, expires: nu
     });
 }
 
+export interface CachedOptions<T> {
+  /** 캐시된 값을 "사용 가능"으로 인정할지 판정한다. false 면 미스로 취급해 loader 를 다시 실행한다. */
+  acceptCached?: (value: T) => boolean;
+}
+
 export async function cached<T>(
   key: string,
   ttlMs: number,
   loader: () => Promise<T>,
+  options: CachedOptions<T> = {},
 ): Promise<T> {
+  const accept = options.acceptCached ?? (() => true);
   const now = Date.now();
   const hit = store.get(key) as Entry<T> | undefined;
-  if (hit && hit.expires > now) {
+  if (hit && hit.expires > now && accept(hit.value)) {
     return hit.value;
   }
 
@@ -123,7 +130,7 @@ export async function cached<T>(
   const request = (async () => {
     if (persistable(ttlMs)) {
       const persisted = await readPersistent<T>(key);
-      if (persisted) {
+      if (persisted && accept(persisted.value)) {
         store.set(key, persisted);
         return persisted.value;
       }
@@ -132,7 +139,7 @@ export async function cached<T>(
     const value = await loader();
     const expires = Date.now() + ttlMs;
     store.set(key, { value, expires });
-    if (persistable(ttlMs)) {
+    if (persistable(ttlMs) && accept(value)) {
       writePersistent(key, value, ttlMs, expires);
     }
     return value;
