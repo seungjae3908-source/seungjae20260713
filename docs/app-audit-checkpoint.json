@@ -1,36 +1,132 @@
 {
  "checkpointVersion": 1,
- "savedAt": "2026-12-05T17:20:00+09:00",
+ "savedAt": "2026-12-05T17:40:00+09:00",
  "session": "ROUND86-D3-FE-DEPLOY",
  "completedFeatures": [
-  {"id": "alerts-notifications", "status": "DEPLOYED", "note": "D6 병합 저장 수정(백엔드) 운영 반영, 실데이터 병합 검증 완료"},
-  {"id": "ai-chart-candle-latest", "status": "DEPLOYED", "note": "latestCandleByTime 로 최신봉 선택(프로바이더 정렬 차이 대응) 운영 FE 반영, E2E는 인증 차단으로 UNVERIFIED"}
+  {
+   "id": "alerts-notifications",
+   "status": "DEPLOYED",
+   "note": "D6 병합 저장 수정(백엔드) 운영 반영, 실데이터 병합 검증 완료"
+  },
+  {
+   "id": "ai-chart-candle-latest",
+   "status": "DEPLOYED",
+   "note": "latestCandleByTime 로 최신봉 선택(프로바이더 정렬 차이 대응) 운영 FE 반영, E2E는 인증 차단으로 UNVERIFIED"
+  },
+  {
+   "id": "research-lab-judgment-layer",
+   "status": "TESTED",
+   "note": "autonomous-loop/judgment.mjs 신규(유의성·원인분류·실패원장·다음가설·종료판정·무료모델가드·judgeExperiment 통합). 20/20 + 기존 loop 18/18"
+  }
  ],
  "inProgress": [
-  {"id": "research-lab-autonomy", "status": "INVESTIGATED", "note": "run-research-loop.js 231줄: AI 제안(target/hypothesis) 기반 실행은 있으나 OOS·paper-forward·유의성·실패기록·다음연구 선택 단계는 미확인/미구현. 다음 작업 후보 1순위."}
+  {
+   "id": "research-lab-autonomy",
+   "status": "IMPLEMENTED",
+   "note": "판정 계층 완성. 남은 것: runLoop 연결(플래그 기반) 및 실패원장 파일 저장 경로, paper-forward/OOS 단계 연결"
+  }
  ],
  "discoveredErrors": [
-  {"id": "E-FE-1", "severity": "high", "file": "stock-analyzer/src/pages/trading-ai.tsx", "detail": "setActivePopup 미정의 참조 → 클릭 시 ReferenceError(화면 파손). setOpenModal('accuracy') 로 수정"},
-  {"id": "E-FE-2", "severity": "medium", "file": "stock-analyzer/src/pages/trading-ai.tsx", "detail": "ModalKind 유니온 누락(ev/accuracy/indicators/indicator_all/indicator_ai) → 5건 타입오류. 유니온 확장"},
-  {"id": "E-FE-3", "severity": "medium", "file": "stock-analyzer/src/pages/auto-trading.tsx", "detail": "embedded prop 미지원 → 탭 내부에서 페이지 헤더/하단여백 중복. embedded 지원 추가"},
-  {"id": "E-FE-4", "severity": "low", "file": "stock-analyzer/src/components/app-sidebar.tsx", "detail": "breadcrumb 널 안전성 타입오류 → 지역 변수로 정리"},
-  {"id": "E-FE-5", "severity": "low", "file": "stock-analyzer/src/components/trade-chart.tsx", "detail": "SeriesMarker 타입 미지정 → 타입 지정"},
-  {"id": "E-FE-6", "severity": "low", "file": "stock-analyzer/src/components/paper-journal-sync-analytics-panel.tsx", "detail": "UnifiedTradeJournalPanel 에 존재하지 않는 loadApi prop 전달(무시됨) → 제거"},
-  {"id": "E-FE-7", "severity": "info", "file": "stock-analyzer/src/pages/phase12-trade-automation-e2e.tsx", "detail": "fixture 주입 미지원 컴포넌트에 props 전달 → 거짓 E2E 방지를 위해 제거, 실제 주입은 P2 과제"}
+  {
+   "id": "E-FE-1",
+   "severity": "high",
+   "file": "stock-analyzer/src/pages/trading-ai.tsx",
+   "detail": "setActivePopup 미정의 참조 → 클릭 시 ReferenceError(화면 파손). setOpenModal('accuracy') 로 수정"
+  },
+  {
+   "id": "E-FE-2",
+   "severity": "medium",
+   "file": "stock-analyzer/src/pages/trading-ai.tsx",
+   "detail": "ModalKind 유니온 누락(ev/accuracy/indicators/indicator_all/indicator_ai) → 5건 타입오류. 유니온 확장"
+  },
+  {
+   "id": "E-FE-3",
+   "severity": "medium",
+   "file": "stock-analyzer/src/pages/auto-trading.tsx",
+   "detail": "embedded prop 미지원 → 탭 내부에서 페이지 헤더/하단여백 중복. embedded 지원 추가"
+  },
+  {
+   "id": "E-FE-4",
+   "severity": "low",
+   "file": "stock-analyzer/src/components/app-sidebar.tsx",
+   "detail": "breadcrumb 널 안전성 타입오류 → 지역 변수로 정리"
+  },
+  {
+   "id": "E-FE-5",
+   "severity": "low",
+   "file": "stock-analyzer/src/components/trade-chart.tsx",
+   "detail": "SeriesMarker 타입 미지정 → 타입 지정"
+  },
+  {
+   "id": "E-FE-6",
+   "severity": "low",
+   "file": "stock-analyzer/src/components/paper-journal-sync-analytics-panel.tsx",
+   "detail": "UnifiedTradeJournalPanel 에 존재하지 않는 loadApi prop 전달(무시됨) → 제거"
+  },
+  {
+   "id": "E-FE-7",
+   "severity": "info",
+   "file": "stock-analyzer/src/pages/phase12-trade-automation-e2e.tsx",
+   "detail": "fixture 주입 미지원 컴포넌트에 props 전달 → 거짓 E2E 방지를 위해 제거, 실제 주입은 P2 과제"
+  }
  ],
  "filesChanged": {
-  "backend": ["api-server/src/routes/push.ts", "api-server/src/services/notification-types-merge.ts (new)", "api-server/src/services/notification-types-merge.test.ts (new)", "api-server/test.mjs (등록 1건)"],
-  "frontendWorkspace": ["stock-analyzer/src/lib/chart-candle-normalizer.ts", "stock-analyzer/src/pages/stock-info.tsx"],
-  "frontendDeployTreeOnly": ["stock-analyzer/src/pages/trading-ai.tsx", "stock-analyzer/src/pages/auto-trading.tsx", "stock-analyzer/src/pages/phase12-trade-automation-e2e.tsx", "stock-analyzer/src/components/app-sidebar.tsx", "stock-analyzer/src/components/trade-chart.tsx", "stock-analyzer/src/components/paper-journal-sync-analytics-panel.tsx"]
+  "backend": [
+   "api-server/src/routes/push.ts",
+   "api-server/src/services/notification-types-merge.ts (new)",
+   "api-server/src/services/notification-types-merge.test.ts (new)",
+   "api-server/test.mjs (등록 1건)"
+  ],
+  "frontendWorkspace": [
+   "stock-analyzer/src/lib/chart-candle-normalizer.ts",
+   "stock-analyzer/src/pages/stock-info.tsx"
+  ],
+  "frontendDeployTreeOnly": [
+   "stock-analyzer/src/pages/trading-ai.tsx",
+   "stock-analyzer/src/pages/auto-trading.tsx",
+   "stock-analyzer/src/pages/phase12-trade-automation-e2e.tsx",
+   "stock-analyzer/src/components/app-sidebar.tsx",
+   "stock-analyzer/src/components/trade-chart.tsx",
+   "stock-analyzer/src/components/paper-journal-sync-analytics-panel.tsx"
+  ],
+  "research": [
+   "market-prediction-lab/autonomous-loop/judgment.mjs (new)",
+   "market-prediction-lab/autonomous-loop/judgment.test.mjs (new)",
+   "market-prediction-lab/package.json (script 2건)"
+  ]
  },
  "tests": {
-  "backendNew": {"pass": 8, "fail": 0},
-  "backendTelegramGroup": {"pass": 198, "fail": 0},
+  "backendNew": {
+   "pass": 8,
+   "fail": 0
+  },
+  "backendTelegramGroup": {
+   "pass": 198,
+   "fail": 0
+  },
   "backendTypecheck": "exit 0",
-  "frontendTypecheck": {"errorsBefore": 36, "errorsAfter": 0},
+  "frontendTypecheck": {
+   "errorsBefore": 36,
+   "errorsAfter": 0
+  },
   "frontendBuild": "vite build OK (1m 12s)",
   "productionRoutes200": 14,
-  "productionHealth": {"healthz": 200, "apiHealth": 200}
+  "productionHealth": {
+   "healthz": 200,
+   "apiHealth": 200
+  },
+  "researchJudgment": {
+   "pass": 20,
+   "fail": 0
+  },
+  "researchLoopRegression": {
+   "pass": 18,
+   "fail": 0
+  },
+  "researchAutonomyScript": {
+   "pass": 38,
+   "fail": 0
+  }
  },
  "dbChanges": {
   "operatorSchemaChanges": 0,
@@ -42,7 +138,11 @@
   "backendBundle": "/opt/stock-app/api-server/dist/index.mjs 4,341,139B (round85 백업 존재)",
   "frontendBundle": "/opt/stock-app/stock-analyzer/dist/public index-BSMoy2bb-1793924303.js",
   "frontendBackup": "/opt/stock-app/stock-analyzer/.bak-round86/*.20261205-1700",
-  "pm2": {"online": 26, "total": 26, "stockAppRestarted": true},
+  "pm2": {
+   "online": 26,
+   "total": 26,
+   "stockAppRestarted": true
+  },
   "rollback": "cp .bak-round86/index.html.20261205-1700 dist/public/index.html / cp dist/index.mjs.bak.round85-* dist/index.mjs && pm2 restart stock-app"
  },
  "remainingTasks": [
@@ -53,6 +153,13 @@
   "P2 phase12 E2E fixture 주입 지원",
   "P2 FE 타입수정 /opt 전용분 → 워크스페이스 역반영"
  ],
- "nextAutomaticTask": "research-lab autonomy gap 구현(1단계: 실패/결과 원장 + 다음 연구 선택 결정 모듈, 순수 함수 + 테스트)",
- "protection": {"head": "8c1d98823", "cron": "42/d4fb761517bd", "btcGridPid": 4022323, "runResearchLoopHash": "a68fe0574353ac3d", "queueHash": "c1f5efd3a17c7907", "liveLocks": "LIVE_TRADING=false / FUTURES_LIVE_EXECUTION_AUTHORITY=NONE"}
+ "nextAutomaticTask": "runLoop에 judgeExperiment 연결(플래그 RESEARCH_AUTONOMY_JUDGE=on, 기본 off) + 실패원장 파일 저장 + 회귀 테스트",
+ "protection": {
+  "head": "8c1d98823",
+  "cron": "42/d4fb761517bd",
+  "btcGridPid": 4022323,
+  "runResearchLoopHash": "a68fe0574353ac3d",
+  "queueHash": "c1f5efd3a17c7907",
+  "liveLocks": "LIVE_TRADING=false / FUTURES_LIVE_EXECUTION_AUTHORITY=NONE"
+ }
 }

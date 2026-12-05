@@ -51,3 +51,32 @@
 cp /opt/stock-app/stock-analyzer/.bak-round86/index.html.20261205-1700 /opt/stock-app/stock-analyzer/dist/public/index.html
 cp /opt/stock-app/api-server/dist/index.mjs.bak.round85-20261205-164545 /opt/stock-app/api-server/dist/index.mjs && pm2 restart stock-app
 ```
+
+---
+
+## 작업 5 — AI 연구소 자율 판단 계층 (신규 구현, TESTED)
+
+기존 `market-prediction-lab/autonomous-loop/loop.mjs`(231줄)에는 HOLDOUT 가드, 비용 반영 평가(ACCEPT/REJECT),
+예산 종료, 중복 실험 차단, 원장 무결성 검사가 이미 있었다. 그러나 §8 이 요구하는
+**통계적 유의성 / 실패 원인 분류 / 다음 연구 선택 / 종료 판정** 단계가 없었다.
+
+신규 `autonomous-loop/judgment.mjs` (순수 함수, 파일·네트워크·시각 비의존):
+
+| 함수 | 역할 |
+|---|---|
+| `significanceOf` | 정규근사 단측 z검정. 표본<30 은 판정 보류(과신 금지), 분산 0 은 통과 금지 |
+| `failureCauseOf` | 사유 → 9종 원인 분류(NO_TRADES·SAMPLE_TOO_SMALL·NO_RAW_EDGE·COST_EROSION·FOLD_CONCENTRATION·NOT_SIGNIFICANT·OOS_DEGRADATION·DATA_QUALITY·UNKNOWN) |
+| `CAUSE_REMEDY` | 원인별 "다음에 바꿀 것" 결정적 제안 |
+| `failureRecordOf` | 실패 원장 행(가설·사유·원인·조치·지표·유의성) |
+| `nextHypothesisFrom` | 원인 기반 변형 1개만 생성. 과최적화 의심 시 **폐기 후 이동** |
+| `decideContinuation` | 미시도 가설 → 마지막 실패 변형 → 종료(예산·실패지배·소진) |
+| `judgeExperiment` | evaluateExperiment + 유의성 → 최종 verdict(ACCEPT/HOLD/REJECT)·실패기록·다음가설 |
+| `freeModelOnly` | 무료(Gemini/Groq/Llama/Gemma/Qwen) 외 모델 차단 |
+
+**판정 규칙(중요)**: 비용을 넘긴 ACCEPT 라도 ①표본이 작으면 `HOLD`(승격 금지), ②유의하지 않으면 `REJECT(NOT_SIGNIFICANT)` 로 강등한다.
+즉 "수익처럼 보이는 것"을 자동 승격하지 않는다.
+
+테스트: **20/20 PASS** (신규) + 기존 loop **18/18 PASS** (회귀 없음) = `npm run test:autonomy` **38/38**.
+`market-prediction-lab/package.json` 에 `test:autonomy` 스크립트 추가.
+
+상태: **TESTED** (운영 루프 미연결 — 연결은 다음 작업).

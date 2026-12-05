@@ -40,6 +40,8 @@
     "backtest:v5:history": "node scripts/run-v5-history.js",
     "backtest:v6:history": "node scripts/run-v6-history.js",
     "shadow:cycle": "node scripts/run-shadow-cycle.js",
-    "research:loop": "node scripts/run-research-loop.js"
+    "research:loop": "node scripts/run-research-loop.js",
+    "test:autonomy": "node --test autonomous-loop/loop.test.mjs autonomous-loop/judgment.test.mjs",
+    "judge:autonomy": "node -e \"import('./autonomous-loop/judgment.mjs').then(m=>console.log(Object.keys(m).join(',')))\""
   }
 }
