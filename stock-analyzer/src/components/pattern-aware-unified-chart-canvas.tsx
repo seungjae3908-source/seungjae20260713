@@ -20,7 +20,7 @@ import {
   type Time,
   type UTCTimestamp,
 } from 'lightweight-charts';
-import { Expand, LocateFixed, Maximize2, Minimize2 } from 'lucide-react';
+import { Expand, LocateFixed, Maximize2, Minimize2, Minus, Trash2 } from 'lucide-react';
 import {
   AiChartPositionPanel,
   type AiChartPositionOverlay,
@@ -106,6 +106,8 @@ type ChartInstance = {
   analysisPriceLines: IPriceLine[];
   pricePlanLines: IPriceLine[];
   positionPriceLines: IPriceLine[];
+  userPriceLines: IPriceLine[];
+  userLevelsKey: string;
 };
 
 type LogicalViewport = {
@@ -366,6 +368,15 @@ export const PatternAwareUnifiedChartCanvas = forwardRef<PatternAwareUnifiedChar
   const storedViewportRef = useRef<StoredViewport | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [positionOverlay, setPositionOverlay] = useState<AiChartPositionOverlay | null>(null);
+  // 사용자 수평선(드로잉) — 종목·시장 단위로 브라우저에 저장/복원한다.
+  const userLevelsKey = `chart-user-levels.v1:${market}:${selection.ticker}`;
+  const [userLevels, setUserLevels] = useState<number[]>(() => {
+    try {
+      const raw = window.localStorage.getItem(userLevelsKey);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)).slice(0, 20) : [];
+    } catch { return []; }
+  });
   const hasChartData = candles.length >= 2;
   const chartSymbol = useMemo(
     () => chartSymbolFromResetKey(resetKey, market, timeframe),
@@ -545,6 +556,8 @@ export const PatternAwareUnifiedChartCanvas = forwardRef<PatternAwareUnifiedChar
       analysisPriceLines: [],
       pricePlanLines: [],
       positionPriceLines: [],
+      userPriceLines: [],
+      userLevelsKey: '',
     };
 
     const handleClick: Parameters<IChartApi['subscribeClick']>[0] = (param) => {
@@ -885,6 +898,43 @@ export const PatternAwareUnifiedChartCanvas = forwardRef<PatternAwareUnifiedChar
     instanceRef.current?.chart.timeScale().fitContent();
   }, [resetKey]);
 
+  const userLevelsKeyRef = useRef(userLevelsKey);
+  useEffect(() => {
+    // 종목이 바뀐 직후에는 이전 종목의 선을 새 종목 키에 저장하지 않는다.
+    if (userLevelsKeyRef.current !== userLevelsKey) return;
+    try {
+      if (userLevels.length) window.localStorage.setItem(userLevelsKey, JSON.stringify(userLevels));
+      else window.localStorage.removeItem(userLevelsKey);
+    } catch { /* 저장 실패는 차트 표시를 막지 않는다 */ }
+  }, [userLevels, userLevelsKey]);
+
+  // 종목·시장이 바뀌면 해당 종목에 저장된 수평선을 다시 불러온다.
+  useEffect(() => {
+    if (userLevelsKeyRef.current === userLevelsKey) return;
+    userLevelsKeyRef.current = userLevelsKey;
+    try {
+      const raw = window.localStorage.getItem(userLevelsKey);
+      const parsed = raw ? JSON.parse(raw) : [];
+      setUserLevels(Array.isArray(parsed)
+        ? parsed.filter((v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)).slice(0, 20)
+        : []);
+    } catch { setUserLevels([]); }
+  }, [userLevelsKey]);
+
+  // 수평선을 실제 차트에 반영한다(인스턴스 교체 시에도 다시 그린다).
+  useEffect(() => {
+    const instance = instanceRef.current;
+    if (!instance) return;
+    removePriceLines(instance.candle, instance.userPriceLines);
+    instance.userLevelsKey = userLevelsKey;
+    for (const price of userLevels) {
+      instance.userPriceLines.push(instance.candle.createPriceLine({
+        price, color: '#22d3ee', lineWidth: 1, lineStyle: LineStyle.Solid,
+        axisLabelVisible: true, title: '내 선',
+      }));
+    }
+  }, [userLevels, userLevelsKey, hasChartData]);
+
   const toggleFullscreen = useCallback(async () => {
     const wrapper = wrapperRef.current;
     if (!wrapper) return;
@@ -910,6 +960,20 @@ export const PatternAwareUnifiedChartCanvas = forwardRef<PatternAwareUnifiedChar
           <ChartControl label="전체 데이터 맞춤" testId="chart-fit-content" onClick={() => instanceRef.current?.chart.timeScale().fitContent()}><Expand className="h-4 w-4" /></ChartControl>
           <ChartControl label="최신 캔들로 이동" testId="chart-latest-candle" onClick={() => instanceRef.current?.chart.timeScale().scrollToRealTime()}><LocateFixed className="h-4 w-4" /></ChartControl>
           <ChartControl label={fullscreen ? '전체화면 해제' : '전체화면'} testId="chart-fullscreen" onClick={() => void toggleFullscreen()}>{fullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}</ChartControl>
+          <ChartControl
+            label="수평선 추가 (마지막 종가)"
+            testId="chart-add-horizontal-level"
+            onClick={() => {
+              const price = latestCandleRef.current?.close ?? latestChartPrice;
+              if (!Number.isFinite(price as number)) return;
+              setUserLevels((prev) => [...prev, Number(price)].slice(-20));
+            }}
+          ><Minus className="h-4 w-4" /></ChartControl>
+          <ChartControl
+            label="내 수평선 모두 지우기"
+            testId="chart-clear-horizontal-levels"
+            onClick={() => setUserLevels([])}
+          ><Trash2 className="h-4 w-4" /></ChartControl>
         </div>
         <div
           ref={crosshairLegendRef}
