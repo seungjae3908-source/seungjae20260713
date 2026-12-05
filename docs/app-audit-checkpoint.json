@@ -1,6 +1,6 @@
 {
   "checkpointVersion": 1,
-  "savedAt": "2026-12-05T19:45:00+09:00",
+  "savedAt": "2026-12-05T21:55:00+09:00",
   "session": "ROUND87-CHART-FIXES-DEPLOYED",
   "completedFeatures": [
     {
@@ -45,6 +45,18 @@
       "id": "signal-scanner-real-data",
       "status": "DEPLOYED",
       "detail": "scanner conditions were hardcoded empty -> always 0 signals; now sends profile conditions + grade filter with A/B fallback button; verified 10 cards rendered in real browser",
+      "at": "2026-12-05"
+    },
+    {
+      "id": "p0-real-order-flags-disabled",
+      "status": "VERIFIED",
+      "detail": "REAL_ORDER_ENABLED=false, PRIVATE_TRADING_API_ALLOWED=false applied to stock-app (restart+pm2 save); safety-gate blocked=true 6 reasons; health 200; rollback documented",
+      "at": "2026-12-05"
+    },
+    {
+      "id": "chart-drawing-tools",
+      "status": "DEPLOYED",
+      "detail": "user horizontal price lines with per-symbol localStorage persistence; browser-verified add->persist->reload->clear",
       "at": "2026-12-05"
     }
   ],
@@ -209,7 +221,7 @@
     "P2 phase12 E2E fixture 주입 지원",
     "P2 FE 타입수정 /opt 전용분 → 워크스페이스 역반영"
   ],
-  "nextAutomaticTask": "QA DB(E2) 승인 후 회원 2계정 데이터 격리 실쓰기 검증 + 4시장 모의지갑 bootstrap 검증",
+  "nextAutomaticTask": "QA DB(E2) 승인 후 2계정 데이터 격리·모의지갑 bootstrap·체결/잔고/손익 연동 검증, 그 전까지 다중차트 레이아웃·차트 가격알림 구현",
   "protection": {
     "head": "3c002e6af",
     "cron": "42/d4fb761517bd",
@@ -228,5 +240,40 @@
       "status": "BLOCKED",
       "reason": "operator DB must not be used for QA writes; requires QA DB (E2) approval"
     }
-  ]
+  ],
+  "codeChanges": [
+    {
+      "file": "stock-analyzer/src/components/pattern-aware-unified-chart-canvas.tsx",
+      "change": "user drawing price lines + persistence"
+    }
+  ],
+  "ossEvaluation": {
+    "round": 90,
+    "evaluated": 16,
+    "adoptedExisting": [
+      "tradingview/lightweight-charts"
+    ],
+    "adoptedPoc": [
+      "optuna/optuna"
+    ],
+    "candidates": [
+      "dylanpersonguy/OpenCharts",
+      "nkaz001/hftbacktest",
+      "TA-Lib/ta-lib-python",
+      "ccxt/ccxt",
+      "ranaroussi/quantstats"
+    ],
+    "rejectedLicense": [
+      "degenview/degenview",
+      "freqtrade/freqtrade",
+      "G-OTW/OpenTraderWorld",
+      "polakowo/vectorbt"
+    ],
+    "rejectedRuntime": [
+      "nautilus_trader",
+      "QuantConnect/Lean",
+      "hummingbot/hummingbot",
+      "halazab/openchart"
+    ]
+  }
 }
