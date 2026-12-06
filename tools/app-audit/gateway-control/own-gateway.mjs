@@ -25,6 +25,26 @@ export const ACK_TEXT = '📥 접수했습니다. 진행 상황은 이 메시지
 export const OWN_ALLOWED_UPDATES = Object.freeze(['message', 'edited_message', 'callback_query']);
 
 /** 텔레그램 4096자 제한 분할(문단 경계 우선). */
+/**
+ * goose run stdout 에 섞이는 실행 로그(MCP transport 오류·확장 실패 경고 등)를 걷어낸다.
+ * 사용자에게 보낼 답변 본문만 남긴다.
+ */
+export function stripAgentNoise(raw) {
+  const text = String(raw ?? '');
+  if (!text.trim()) return '';
+  const drop = [
+    /^\(node:\d+\)/u, /^\s+at\s/u, /Transport error/u, /^\s*errno:/u, /^\s*code:/u, /^\s*syscall:/u,
+    /^\)\s*,?$/u, /^\s*\},?$/u, /continuing without it/u, /Hint: ask goose/u,
+    /^Effective allowed directories/u, /^\s*\/root\//u, /ExperimentalWarning/u,
+    /^Warning: Working directory differs/u, /Staying in current directory/u, /^\s*\^\s*$/u,
+  ];
+  return text.split('\n')
+    .filter((line) => (line.trim() ? !drop.some((re) => re.test(line)) : true))
+    .join('\n')
+    .replace(/\n{3,}/gu, '\n\n')
+    .trim();
+}
+
 export function splitMessage(text, limit = TELEGRAM_TEXT_LIMIT) {
   const body = String(text ?? '').trim();
   if (!body) return [];
@@ -274,6 +294,8 @@ export function createOwnGateway({
   async function handleControl(record, control) {
     stats.controls += 1;
     const started = now();
+    // 제어(멈춰/이어서)도 실제로 작업이 있으면 시간이 걸린다 → 처리하는 동안 "입력 중…" 유지.
+    if (control === 'stop' || control === 'resume' || control === 'reorder') startTyping(record.chatId);
     // 진행 중인 에이전트 자식이 있으면 먼저 그룹 종료(우리가 띄운 프로세스이므로 확실히 멈춘다).
     if (control === 'stop' && turn?.child) {
       try { turn.child.kill('SIGTERM'); } catch { /* ignore */ }
@@ -288,6 +310,8 @@ export function createOwnGateway({
     const elapsedMs = now() - started;
     await log({ event: 'OWN_CONTROL', control, ok: result?.ok !== false, elapsedMs, text: String(record.text).slice(0, 80) });
     await mirror({ kind: 'control', text: `${control}: ${String(record.text).slice(0, 120)}`, meta: { ok: result?.ok !== false, elapsedMs } });
+    // 작업 턴이 아직 살아 있으면 타이핑을 계속 유지하고, 아니면 멈춘다.
+    if (turn?.chatId) startTyping(turn.chatId); else stopTyping();
     await send(record.chatId, result?.text || (result?.ok ? '✅ 처리했습니다.' : '⚠️ 처리하지 못했습니다.'), { replyTo: record.messageId });
     return result;
   }
@@ -377,7 +401,7 @@ export function createOwnGateway({
     startTyping(item.chatId);
     let child = null;
     try {
-      child = spawnAgent({ text: item.text, sessionId, onExit: (code) => { track(handleTurnExit(code)); } });
+      child = spawnAgent({ text: item.text, sessionId, onExit: (code, info) => { track(handleTurnExit(code, info)); } });
       if (child && typeof child === 'object') turn.child = child;
     } catch (error) {
       await log({ event: 'OWN_TURN_SPAWN_FAILED', error: String(error?.code ?? error?.message ?? 'UNKNOWN').slice(0, 120) });
@@ -385,16 +409,20 @@ export function createOwnGateway({
     }
   }
 
-  async function handleTurnExit(code) {
+  async function handleTurnExit(code, info = {}) {
     if (!turn) return;
     const snapshot = turn;
     const elapsedMs = now() - snapshot.startedAtMs;
     // 최종 답변: 세션 DB 의 assistant 텍스트(없으면 정직하게 실패 보고).
-    let finalText = '';
-    try {
-      const messages = readAgentMessages?.(snapshot.cursor) ?? [];
-      finalText = messages.length > 0 ? messages[messages.length - 1].text : '';
-    } catch { finalText = ''; }
+    // 최종 답변: goose run 의 **stdout**(결정적) 우선, 없으면 세션 DB 의 assistant 텍스트.
+    // 실측(2026-12-06): DB 기록이 누락된 턴이 있어 DB 만 믿으면 "응답 본문이 비어 있습니다" 로 나갔다.
+    let finalText = stripAgentNoise(String(info?.stdout ?? ''));
+    if (!finalText) {
+      try {
+        const messages = readAgentMessages?.(snapshot.cursor) ?? [];
+        finalText = messages.length > 0 ? messages[messages.length - 1].text : '';
+      } catch { finalText = ''; }
+    }
     if (snapshot.cancelled) {
       await finishTurn({ ok: true, text: '⏹ 멈췄습니다. (이어서 하려면 "이어서 해")', elapsedMs });
       return;
@@ -416,11 +444,20 @@ export function createOwnGateway({
     if (typeof releaseWorkLease === 'function') { try { releaseWorkLease(); } catch { /* ignore */ } }
     await mirror({ kind: ok ? 'done' : 'failed', text: `${ok ? '작업 완료' : '작업 종료(비정상)'}: ${String(snapshot?.text ?? '').slice(0, 120)} (${Math.round(duration / 1000)}초)` });
     if (snapshot?.chatId) {
-      // 진행 메시지는 지우지 않고 "완료"로 마감 편집한 뒤, 최종 답변을 새 메시지로 보낸다.
+      // 요청 1건 = 메시지 1건. 접수 메시지를 **최종 답변으로 편집**해 새 메시지를 만들지 않는다.
+      // (사용자 지적 2026-12-06: 접수 + 답변이 2건씩 와서 어느 쪽이 답인지 헷갈린다)
+      const parts = splitMessage(String(text ?? '').trim());
       if (snapshot.ackMessageId) {
-        try { await api.editMessage(snapshot.chatId, snapshot.ackMessageId, ok ? `✅ 완료 (${Math.round(duration / 1000)}초)` : `⚠️ 종료 (${Math.round(duration / 1000)}초)`); } catch { /* ignore */ }
+        if (parts.length > 0) {
+          try { await api.editMessage(snapshot.chatId, snapshot.ackMessageId, parts[0]); }
+          catch { await send(snapshot.chatId, parts[0]); }
+        } else {
+          try { await api.editMessage(snapshot.chatId, snapshot.ackMessageId, ok ? '✅ 완료' : '⚠️ 종료'); } catch { /* ignore */ }
+        }
+      } else if (parts.length > 0) {
+        await send(snapshot.chatId, parts[0]);
       }
-      if (text) await send(snapshot.chatId, text);
+      for (const extra of parts.slice(1)) await send(snapshot.chatId, extra);
     }
     track(pump());
   }

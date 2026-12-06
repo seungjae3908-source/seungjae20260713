@@ -476,13 +476,13 @@ export function formatStopReply(result, { alreadyStopped = false } = {}) {
   const turnPids = (interrupted?.turns ?? []).map((entry) => entry.turnPid).filter(Boolean);
 
   if (!ok || survived.length > 0 || turnSurvived.length > 0) {
-    lines.push('⚠️ 중단 미완료 — 일부 프로세스가 살아 있습니다.');
+    lines.push('⚠️ 멈추지 못했습니다 — 일부 프로세스가 살아 있습니다.');
   } else if (workKilled > 0) {
-    lines.push('⏹ 하던 작업을 즉시 중단했습니다.');
+    lines.push('⏹ 멈췄습니다. 하던 작업을 즉시 중단했습니다.');
   } else if (interrupted?.found === true && turnIdle) {
-    lines.push('⏹ 이미 멈춰 있습니다 — 진행 중인 작업 프로세스가 없습니다.');
+    lines.push('⏹ 이미 멈춰 있습니다 — 진행 중인 작업이 없습니다.');
   } else {
-    lines.push('⏹ 작업을 중단했습니다.');
+    lines.push('⏹ 멈췄습니다.');
   }
   lines.push(`• 상태 기록: ${result?.state ?? 'UNKNOWN'} (seq ${result?.stopSeq ?? '-'})`);
   if (turnPids.length > 0) {
@@ -531,14 +531,14 @@ export function formatResumeReply(result) {
   }
   if (result.reason === 'RESUME_DELEGATED_TO_SESSION') {
     return [
-      `▶️ 살아있는 대화 세션에 이어서 진행을 맡겼습니다 (${result.sessionId ?? '세션 미확인'}).`,
+      `▶️ 이어서 하겠습니다 — 살아있는 대화 세션에 진행을 맡겼습니다 (${result.sessionId ?? '세션 미확인'}).`,
       '• 같은 작업이 두 번 실행되지 않도록 새 프로세스는 띄우지 않았습니다.',
       '• 진행 상황은 /status 또는 "상태 알려줘" 로 확인하세요.',
     ].join('\n');
   }
   if (result.reason === 'GATEWAY_ALIVE_DELEGATED') {
     return [
-      '▶️ 재개 요청을 대화 세션에 전달했습니다.',
+      '▶️ 이어서 하겠습니다 — 재개 요청을 대화 세션에 전달했습니다.',
       `• 텔레그램 게이트웨이가 살아 있어(pid ${result.gatewayPid ?? '?'}) 그 세션의 에이전트가 직접 이어받습니다.`,
       '• 같은 작업이 두 번 실행되지 않도록 별도 프로세스는 띄우지 않았습니다.',
       '• 진행 상황은 /status 또는 "상태 알려줘" 로 확인하세요.',
@@ -549,7 +549,7 @@ export function formatResumeReply(result) {
   }
   if (result.ok !== true) return `⚠️ 재개 실패: ${result.reason ?? 'UNKNOWN'}`;
   const lines = [];
-  lines.push('▶️ 이전 작업을 이어서 시작했습니다.');
+  lines.push('▶️ 이어서 하겠습니다.');
   if (result.taskId) lines.push(`• 작업: ${result.taskId}`);
   if (result.sessionId) lines.push(`• 세션: ${result.sessionId}`);
   if (result.phase) lines.push(`• 재개 단계: ${result.phase}`);

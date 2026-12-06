@@ -70,7 +70,7 @@ test('/stop 이 실패하면 성공 문구를 만들지 않는다', async () => 
   });
   const result = await handleMessage({ text: '/stop', userId: '6174128992', chatId: '1', deps });
   assert.equal(result.ok, false);
-  assert.match(result.reply, /중단 미완료/);
+  assert.match(result.reply, /멈추지 못했습니다/);
   assert.match(result.reply, /살아남은 PID: pid 999/);
 });
 

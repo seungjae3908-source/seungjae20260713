@@ -149,8 +149,10 @@ test('일반 메시지는 ACK → 턴 실행 → 최종 답변 순서로 처리�
   assert.equal(spawned.length, 1);
   const texts = api.sent.map((entry) => entry.text);
   assert.equal(texts[0], ACK_TEXT);
-  assert.ok(texts.includes('작업 결과입니다.'), '최종 답변이 전송되어야 한다');
-  assert.ok(api.edited.some((entry) => entry.text.startsWith('✅ 완료')), '진행 메시지는 완료로 마감한다');
+  const edited = api.edited.map((entry) => entry.text);
+  // 요청 1건 = 메시지 1건: 접수 메시지를 최종 답변으로 편집한다(새 메시지 금지).
+  assert.ok(edited.includes('작업 결과입니다.'), '최종 답변은 접수 메시지를 편집해 1건으로 보낸다');
+  assert.equal(api.sent.length, 1, '추가 전송이 없어야 한다(2건씩 오던 문제)');
 });
 
 test('턴은 직렬화된다(두 번째 메시지는 첫 턴이 끝난 뒤 실행)', async () => {
@@ -366,4 +368,18 @@ test('"입력 중…" 은 long-poll 과 무관하게 작업 내내 유지되고,
   const afterStop = api.actions.length;
   await new Promise((done) => setTimeout(done, 200));
   assert.equal(api.actions.length, afterStop, '답변이 도착하면 타이핑은 즉시 멈춘다');
+});
+
+test('goose stdout 이 답변의 정본이다(세션 DB 누락 시에도 빈 답변이 나가지 않는다)', async () => {
+  const api = fakeApi([[message(98, '새 작업: stdout 확인')]]);
+  const { gateway } = makeGateway({
+    api,
+    messages: [],   // 세션 DB 에 아무 것도 없다(실제로 있었던 상황)
+    spawnAgent: ({ onExit }) => queueMicrotask(() => onExit(0, { stdout: '(node:1) ExperimentalWarning: SQLite\nPONG\n' })),
+  });
+  await gateway.pollOnce({ offset: 0, timeoutSec: 0 });
+  await gateway.settle();
+  const edited = api.edited.map((entry) => entry.text);
+  assert.ok(edited.includes('PONG'), `stdout 본문이 답변으로 나가야 한다: ${JSON.stringify(edited)}`);
+  assert.ok(!edited.some((entry) => entry.includes('비어 있습니다')), '빈 답변 문구가 나가면 안 된다');
 });
