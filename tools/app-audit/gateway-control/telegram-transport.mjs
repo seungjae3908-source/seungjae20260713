@@ -110,6 +110,18 @@ export async function sendWorkReport(repoRoot, text, { env = process.env, timeou
   return { ...sent, chatId: target, bot: cfg.bot, routing, redirectedFromAutoTradingRoom: cfg.redirectedFromAutoTradingRoom || routing.forced === true };
 }
 
+/**
+ * "입력 중…" 표시(sendChatAction). 메시지를 남기지 않고 방 이름 아래 상태만 바꾼다.
+ * 미러 데몬이 **서버(쉘) 작업 중**을 알리기 위해 쓴다(사용자 요구: 어느 채널에서 하든 하나의 상태).
+ */
+export async function sendWorkChatAction(repoRoot, action = 'typing', { env = process.env, chatId = null, timeoutMs = 8_000 } = {}) {
+  const cfg = loadWorkReportConfig(repoRoot, { env });
+  const routing = resolveWorkTarget(chatId, { workChatId: cfg.chatId, autoTradingChatId: cfg.autoTradingChatId });
+  if (!cfg.token) return { ok: false, status: 0, description: 'WORK_BOT_TOKEN_MISSING', chatId: routing.chatId };
+  const result = await botApi(cfg.token, 'sendChatAction', { chat_id: routing.chatId, action: String(action || 'typing') }, { timeoutMs });
+  return { ok: result.ok, status: result.status, description: String(result.json?.description ?? '').slice(0, 120), chatId: routing.chatId };
+}
+
 async function botApi(token, method, payload = null, { timeoutMs = 35_000 } = {}) {
   const url = `https://api.telegram.org/bot${token}/${method}`;
   const options = { signal: AbortSignal.timeout(timeoutMs) };

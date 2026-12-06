@@ -30,7 +30,7 @@ import { existsSync as fsExists, readFileSync as fsReadFileSync } from 'node:fs'
 import {
   DEFAULT_WORK_CHAT_ID, FORBIDDEN_WORK_CHAT_ID,
   acquirePollerLock, loadAppBotConfig, loadGooseBotConfig, loadWorkReportConfig, normalizeUpdate, parseEnvFile,
-  readOffset, releasePollerLock, resolveWorkTarget, sendTelegramMessage, sendWorkReport, writeOffset,
+  readOffset, releasePollerLock, resolveWorkTarget, sendTelegramMessage, sendWorkChatAction, sendWorkReport, writeOffset,
 } from './telegram-transport.mjs';
 import { appendCommandLog, controlPath, isHeld, pruneRegistry, readStopState, recordState, writeJsonAtomic } from './state-store.mjs';
 import { advanceSession, bootstrapCursor, describeCursor, emptyCursorDoc, markHandled, migrateLegacyCursor, normalizeCursorDoc, sessionCursor } from './bridge-cursor.mjs';
@@ -375,20 +375,56 @@ if (sub === 'mirror-tap') {
   const send = async (text) => sendWorkReport(REPO, text, { chatId: routing.chatId, timeoutMs: 8_000 });
   const log = (entry) => appendCommandLog(STATE_ROOT, { transport: 'mirror-tap', ...entry });
   const ttysNow = () => listActiveTtys();
+  const noTyping = hasFlag('--no-typing');
+  // ④ 서버(쉘) 작업 중이면 방에도 "입력 중…" — 어느 채널에서 하든 상태가 하나로 보이게 한다.
+  const sendTyping = noTyping ? null : async (info) => {
+    const sent = await sendWorkChatAction(REPO, 'typing', { chatId: routing.chatId, timeoutMs: 6_000 });
+    if (!sent.ok && sent.description !== 'WORK_BOT_TOKEN_MISSING') {
+      await log({ event: 'MIRROR_TAP_TYPING_FAILED', status: sent.status, description: sent.description });
+    }
+    return { ...sent, sessionId: info?.sessionId ?? null };
+  };
+  let previousBusy = false;
+  const runCycle = async () => {
+    const result = await runTapOnce({
+      stateRoot: STATE_ROOT, db, send, gatewaySessionIds, pushToTty, ttys: ttysNow(),
+      onMirror: (entry) => appendMirror(STATE_ROOT, entry), sendTyping,
+    });
+    // activity.json: 서버 작업 중이면 '진행 중(PC)'으로 표시, 끝나면 대기로 되돌린다.
+    const busy = Boolean(result?.serverBusy?.busy);
+    if (busy && !previousBusy) {
+      setActivity(STATE_ROOT, { status: 'running', label: `서버(쉘) 작업 중 · ${result.serverBusy.sessionId ?? '세션 미확인'}`, channel: 'cli', owner: 'cli' });
+    } else if (!busy && previousBusy) {
+      const current = readActivity(STATE_ROOT);
+      if (String(current?.channel ?? '') === 'cli' || String(current?.owner ?? '') === 'cli') setActivity(STATE_ROOT, { status: 'idle' });
+    }
+    previousBusy = busy;
+    return result;
+  };
   if (once) {
-    const result = await runTapOnce({ stateRoot: STATE_ROOT, db, send, gatewaySessionIds, pushToTty, ttys: ttysNow(), onMirror: (entry) => appendMirror(STATE_ROOT, entry) });
+    const result = await runCycle();
     print({ ...result, ttys: ttysNow(), state: readTapState(STATE_ROOT) });
     process.exit(0);
   }
-  await log({ event: 'MIRROR_TAP_START', pid: process.pid, pushToTty, intervalMs, chatId: routing.chatId, gatewaySessionIds });
+  await log({ event: 'MIRROR_TAP_START', pid: process.pid, pushToTty, intervalMs, chatId: routing.chatId, gatewaySessionIds, typing: !noTyping });
   let stopping = false;
   const shutdown = () => { stopping = true; };
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);
   while (!stopping) {
     try {
-      const result = await runTapOnce({ stateRoot: STATE_ROOT, db, send, gatewaySessionIds, pushToTty, ttys: ttysNow(), onMirror: (entry) => appendMirror(STATE_ROOT, entry) });
-      if (result.forwarded.length > 0 || result.pushed > 0) await log({ event: 'MIRROR_TAP_CYCLE', forwarded: result.forwarded.length, pushed: result.pushed, cursor: result.cursor, ttys: ttysNow().length });
+      const result = await runCycle();
+      if (result.forwarded.length > 0 || result.pushed > 0 || result.livePushed > 0) {
+        await log({
+          event: 'MIRROR_TAP_CYCLE',
+          forwarded: result.forwarded.length,
+          pushed: result.pushed,
+          livePushed: result.livePushed,
+          cursor: result.cursor,
+          liveCursor: result.liveCursor,
+          ttys: ttysNow().length,
+        });
+      }
     } catch (error) {
       await log({ event: 'MIRROR_TAP_ERROR', error: String(error?.code ?? error?.message ?? 'UNKNOWN').slice(0, 120) });
     }

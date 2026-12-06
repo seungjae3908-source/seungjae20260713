@@ -457,3 +457,61 @@ tail -f /var/lib/.../control/mirror.log     # 셸에서 실시간(대안)
 1. 미러 소음 조절 옵션(짧은 내레이션 제외, 길이 임계값, 특정 세션만).
 2. `mirror.jsonl` / `mirror-tap` 커서 로테이션.
 3. tmux 사용 시 `send-keys`(Enter 없이) 옵션.
+
+## 16. 2026-12-06 9차 — "턴이 끝난 최종답변만" · 서버 작업 중 입력 중 · 텔레그램 작업로그
+
+사용자 요구(원문):
+> "턴이끝난 최종답변만 원해, 대신 서버에서 입력해서 작업중이면 텔레그램에서도 입력중..이게 동일하게떠야돼
+>  그래야 중복작업이 안돼지, 그리고 내가 텔레그램으로 명령어 보내면 서버에서는 실시간 작업로그 보여야돼"
+
+### 16.1 서버 → 텔레그램: 최종 답변만
+
+goose 는 한 턴에 여러 행을 남긴다(`thinking` / `toolRequest` / `text`). 8차 구현은 **모든** `text` 행을
+방으로 보내서 "지금 고치는 중" 같은 중간 내레이션까지 도배됐다(실측: 15:48 "Now add the chat-action helper:",
+"Your context was compacted…" 까지 전송).
+
+이제 판정은 하나다.
+
+| 행의 구성 | 의미 | 미러 |
+|---|---|---|
+| `toolRequest`/`toolResponse` 포함 | 그 턴은 **아직 진행 중** | ❌ |
+| `text` 만 있음 | **턴이 끝난 최종 답변** 후보 | ✅ (`pending` 에 보관 → settle 후 전송) |
+| `thinking` 만 있음 | 사고 과정 | ❌ |
+
+- `pending[sessionId] = { lastId, text, atMs, lastSeenAtMs }` 로 후보를 보관한다.
+- 전송 시점은 두 가지: ①그 세션이 `settleMs`(기본 5초) 동안 **조용해졌을 때**(=턴 종료)
+  ②다음 사용자 발화가 들어왔을 때(순서 보존: 이전 답변 → 새 발화).
+- 진행 중 행이 계속 들어오면 `lastSeenAtMs` 가 갱신돼 flush 가 미뤄진다(중간 발화 누출 방지).
+- 시스템 주입문(`# Conversation Summary`, `Your context was compacted`, `<turn-context>`)은 제외.
+- 사용자 발화(터미널에서 사람이 친 글)는 종전대로 즉시 중계한다(`🖥 PC(나)`).
+
+### 16.2 텔레그램 → 셸: 실시간 작업 로그
+
+`lastLiveLogId` 커서로 **게이트웨이(텔레그램) 세션**의 새 `assistant` 행을 TTY 에 흘린다(표시 전용, Enter 없음).
+
+```
+[TG작업 15:42] 🔧 shell: systemctl restart app
+[TG작업 15:42] 💬 재시작했습니다.
+```
+
+- `describeAssistantRow`: `toolRequest` → `🔧 <도구>: <command|path|query…>`, `text` → `💬 <발화>`.
+- `thinking` / `toolResponse` 는 흘리지 않는다(소음). 한 주기 최대 12줄(`maxLiveLines`).
+- 시크릿은 `maskSecrets` 로 가린다.
+
+### 16.3 서버(쉘) 작업 중 → 방에 "입력 중…"
+
+`detectServerActivity` 가 최근 `activeTtlMs`(기본 30초) 안의 기록 중 **게이트웨이 세션이 아닌** 세션을 찾으면
+`sendWorkChatAction('typing')` 을 3초 주기로 보낸다. 이제 어느 채널에서 시작하든 방 이름 아래 상태가 같다
+(중복 작업 방지의 1차 신호). 서버 작업이 멈추면 30초 안에 표시가 사라진다.
+
+- 게이트웨이 세션(`session_type='gateway'` 또는 `working_dir=~/.config/goose/gateway/…`)은 제외
+  (그 작업은 수신기 자신이 typing 을 보낸다 — 두 곳이 서로 다른 상태를 보이면 안 된다).
+- `activity.json` 도 함께 갱신: 서버 작업 중 `🟢 진행 중 | 서버(쉘) 작업 중 · <세션> | PC`, 끝나면 대기.
+- `--no-typing` 으로 끌 수 있다(점검용).
+
+### 16.4 검증(실측 2026-12-06 15:52 KST)
+
+- `detectServerActivity` → `{busy:true, sessionId:'20261206_3'}` (서버 세션 작업 중 감지)
+- `sendWorkChatAction('typing')` → `{"ok":true,"status":200}` (방에 입력 중 표시)
+- 미러 커서/실시간 커서 분리 확인: `lastLiveLogId:24227` 전진, `pending:{}` 유지
+- 회귀: `mirror-tap.test.mjs` 10건 통과 / 전체 `278 tests · 277 pass · 1 skip · 0 fail`
