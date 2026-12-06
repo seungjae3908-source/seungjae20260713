@@ -51,6 +51,30 @@ node tools/ai-skill-cli.mjs ask --skill four-market-research \
 - 무료 쿼터 게이트(`research-production/src/free-ai-quota-gate-v1.mjs`) 사용: 인터벌당 1회, 429 백오프.
 - API 키는 출력·기록하지 않는다.
 
+## 3-1. `route` — 스킬 트리거(라우팅) 평가
+
+스킬이 **엉뚱한 요청에 불리지 않는지**를 설명(description) 기준으로 측정한다.
+질문 묶음을 한 번의 무료 모델 호출로 보내고, 응답 JSON을 채점한다(쿼터 1회).
+
+```bash
+node tools/ai-skill-cli.mjs route \
+  --skills chart-analysis,signal-search,cost-model-approval,repo-preflight \
+  --evals data/skill-cli/eval/skill-routing-4.v1.json \
+  --provider gemini|groq --live
+```
+
+- 평가셋: `{id, query, expect}` 배열. `expect` 는 스킬명 또는 `none`(목록에 없는 스킬/일반 답변이 맞는 요청).
+- 채점: 정확도, 부정 케이스 오탐(FP), 스킬별 hit/missed/falsePositive, 오답 목록.
+- 증거: `data/skill-cli/routing/<시각>-<provider>.json`(예측+채점) + `routing.jsonl`(요약).
+- 결과(2026-12-07, 4개 스킬 × 16문항 = 긍정 8 / 근접 오답 8):
+
+| provider | model | 정확도 | 부정 오탐 | 비고 |
+|---|---|---|---|---|
+| gemini | gemini-3.5-flash-lite | 16/16 (1.000) | 0/8 | 4개 스킬 모두 hit 2/2 |
+| groq | openai/gpt-oss-20b | - | - | 추론 토큰 소진으로 빈 응답(1차) → max_tokens 2000 상향 후 재시도 필요 |
+
+- 한계: 설명 기반 라우팅 1회 측정이다. 실제 goose는 문맥·도구까지 보므로 완전한 대체는 아니다.
+
 ## 4. `tools/ai-skill-agent.mjs` — 읽기 전용 도구 루프
 
 ```bash

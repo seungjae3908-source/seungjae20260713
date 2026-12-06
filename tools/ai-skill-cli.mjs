@@ -22,9 +22,10 @@
  *        --provider groq|gemini --question "..." [--live] [--json]
  */
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import {
   aiIntervalMinutesV1,
   decideFreeAiRunV1,
@@ -217,6 +218,35 @@ function pickProvider(flags, env) {
   return { provider, model, endpoint, apiKey };
 }
 
+/** 무료 모델 1회 호출(쿼터 게이트 포함). ask/route 공용. */
+async function callFreeModel({ provider, model, endpoint, apiKey, payload, researchCodeSha }) {
+  if (!apiKey) fail(EXIT.CONFIG, 'api_key_missing', { provider, envFile: ENV_FILE });
+  const nowMs = Date.now();
+  const gate = await readFreeAiQuotaGateV1(STATE_DIR, provider);
+  const decision = decideFreeAiRunV1({ gate, nowMs, researchCodeSha, intervalMinutes: aiIntervalMinutesV1(process.env) });
+  if (!decision.run) {
+    fail(EXIT.QUOTA, 'free_quota_interval_not_due', {
+      reason: decision.reason,
+      nextAiAt: decision.nextAiAt ? new Date(decision.nextAiAt).toISOString() : null,
+    });
+  }
+  let response;
+  try {
+    response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(60_000),
+    });
+  } catch (error) {
+    await writeFreeAiQuotaGateV1(STATE_DIR, recordFreeAiOutcomeV1({ gate, nowMs, researchCodeSha, provider, rateLimited: false }), provider);
+    fail(EXIT.UPSTREAM, 'network_error', { detail: String(error?.message ?? error).slice(0, 120) });
+  }
+  const raw = await response.text();
+  const rateLimited = response.status === 429 || RATE_LIMIT_PATTERN.test(raw);
+  return { response, raw, rateLimited, nowMs };
+}
+
 async function cmdAsk(positional, flags) {
   const skillName = String(flags.skill ?? '');
   if (!skillName) fail(EXIT.USAGE, 'missing_skill', { usage: 'ask --skill <name> --question "..."' });
@@ -270,34 +300,9 @@ async function cmdAsk(positional, flags) {
     return;
   }
 
-  if (!apiKey) fail(EXIT.CONFIG, 'api_key_missing', { provider, envFile: ENV_FILE });
-
-  const nowMs = Date.now();
-  const researchCodeSha = summary.skillSha256;
-  const gate = await readFreeAiQuotaGateV1(STATE_DIR, provider);
-  const decision = decideFreeAiRunV1({ gate, nowMs, researchCodeSha, intervalMinutes: aiIntervalMinutesV1(process.env) });
-  if (!decision.run) {
-    fail(EXIT.QUOTA, 'free_quota_interval_not_due', {
-      reason: decision.reason,
-      nextAiAt: decision.nextAiAt ? new Date(decision.nextAiAt).toISOString() : null,
-    });
-  }
-
-  let response;
-  try {
-    response = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(60_000),
-    });
-  } catch (error) {
-    await writeFreeAiQuotaGateV1(STATE_DIR, recordFreeAiOutcomeV1({ gate, nowMs, researchCodeSha, provider, rateLimited: false }), provider);
-    fail(EXIT.UPSTREAM, 'network_error', { detail: String(error?.message ?? error).slice(0, 120) });
-  }
-
-  const raw = await response.text();
-  const rateLimited = response.status === 429 || RATE_LIMIT_PATTERN.test(raw);
+  const { response, raw, rateLimited, nowMs } = await callFreeModel({
+    provider, model, endpoint, apiKey, payload, researchCodeSha: summary.skillSha256,
+  });
   await writeFreeAiQuotaGateV1(STATE_DIR, recordFreeAiOutcomeV1({ gate, nowMs, researchCodeSha, provider, rateLimited }), provider);
 
   let content = null;
@@ -305,7 +310,7 @@ async function cmdAsk(positional, flags) {
   try {
     const parsed = JSON.parse(raw);
     content = parsed?.choices?.[0]?.message?.content ?? null;
-    if (content === null) parseError = 'no_choices_content';
+    if (!content || !String(content).trim()) { parseError = 'no_choices_content'; content = null; }
   } catch {
     parseError = 'response_not_json';
   }
@@ -337,6 +342,195 @@ async function cmdAsk(positional, flags) {
   else process.stdout.write(`${redact(content)}\n`);
 }
 
+/**
+ * 모델 응답(JSON) → {요청번호: 스킬명|'none'}.
+ * 코드펜스·설명문이 섞여도 첫 JSON 객체를 읽는다(모델이 지시를 어겨도 평가는 진행).
+ */
+export function parseRouteResponse(content, ids = []) {
+  const text = String(content ?? '');
+  const cleaned = text.replace(/```[a-zA-Z]*\n?/gu, '').replace(/```/gu, '');
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+  let parsed;
+  try { parsed = JSON.parse(cleaned.slice(start, end + 1)); } catch { return null; }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  const out = {};
+  for (const id of ids) {
+    const value = parsed[String(id)] ?? parsed[Number(id)] ?? null;
+    out[String(id)] = value === null ? null : String(value).trim().toLowerCase();
+  }
+  return out;
+}
+
+/**
+ * 라우팅 채점. expect 는 스킬명 또는 'none'.
+ * - hit: 기대 스킬을 골랐다
+ * - falsePositive: 기대와 다른 스킬을 골랐다(근접 오답)
+ * - missed: 아무 스킬도 고르지 않았다('none')
+ */
+export function gradeRoute(evals = [], predictions = {}) {
+  const rows = evals.map((item, index) => {
+    const id = String(item?.id ?? index + 1);
+    const expect = item?.expect === null || item?.expect === undefined ? 'none' : String(item.expect).toLowerCase();
+    const got = predictions?.[id] ?? null;
+    return { id, query: item?.query ?? '', expect, got, ok: got === expect };
+  });
+  // 기대에 없던 스킬을 골랐어도(근접 오답) 그 스킬의 false positive 로 집계한다.
+  const skills = [...new Set(rows.flatMap((row) => [row.expect, row.got]).filter((name) => name && name !== 'none'))];
+  const perSkill = skills.map((name) => ({
+    skill: name,
+    positives: rows.filter((row) => row.expect === name).length,
+    hit: rows.filter((row) => row.expect === name && row.got === name).length,
+    missed: rows.filter((row) => row.expect === name && row.got !== name).length,
+    falsePositive: rows.filter((row) => row.expect !== name && row.got === name).length,
+  }));
+  const correct = rows.filter((row) => row.ok).length;
+  return {
+    total: rows.length,
+    correct,
+    accuracy: rows.length > 0 ? Number((correct / rows.length).toFixed(3)) : 0,
+    negatives: rows.filter((row) => row.expect === 'none').length,
+    negativeFalsePositive: rows.filter((row) => row.expect === 'none' && row.got !== 'none').length,
+    perSkill,
+    mismatches: rows.filter((row) => !row.ok).map(({ id, expect, got, query }) => ({ id, expect, got, query })),
+    rows,
+  };
+}
+
+/** 스킬 라우팅(트리거) 평가 — 쿼리 묶음을 한 번의 모델 호출로 채점한다. */
+async function cmdRoute(flags) {
+  const skillNames = String(flags.skills ?? '').split(',').map((name) => name.trim()).filter(Boolean);
+  if (skillNames.length < 2) fail(EXIT.USAGE, 'route_needs_two_skills', { usage: 'route --skills a,b,c --evals <file> [--live] [--provider groq|gemini]' });
+  const evalsPath = flags.evals ? resolve(String(flags.evals)) : null;
+  if (!evalsPath || !existsSync(evalsPath)) fail(EXIT.USAGE, 'evals_file_missing', { path: evalsPath });
+  let evals;
+  try { evals = JSON.parse(readFileSync(evalsPath, 'utf8')); }
+  catch { fail(EXIT.CONFIG, 'evals_invalid_json', { path: evalsPath }); }
+  if (!Array.isArray(evals) || evals.length === 0) fail(EXIT.CONFIG, 'evals_empty', { path: evalsPath });
+  if (evals.length > 40) fail(EXIT.CONFIG, 'evals_too_many', { count: evals.length, limit: 40 });
+
+  const loaded = skillNames.map((name) => {
+    const skill = resolveSkill(name);
+    if (!skill) fail(EXIT.CONFIG, 'skill_not_found', { name });
+    return skill;
+  });
+
+  const env = loadEnv();
+  const { provider, model, endpoint, apiKey } = pickProvider(flags, env);
+  const live = Boolean(flags.live);
+  const ids = evals.map((_item, index) => String(index + 1));
+
+  const skillBlock = loaded
+    .map((skill) => `- ${skill.name}: ${String(skill.description ?? '(no description)').replace(/\s+/gu, ' ').trim()}`)
+    .join('\n');
+  const queryBlock = evals
+    .map((item, index) => `${index + 1}. ${String(item?.query ?? '').replace(/\s+/gu, ' ').trim()}`)
+    .join('\n');
+  const system = [
+    'You are a request router for a software repository agent.',
+    'For each request below, choose the single skill whose description best matches the intent.',
+    'Rules:',
+    '- Judge by intent, not keyword overlap. Near-miss requests that merely share words must not match.',
+    '- If no listed skill is the right tool (another skill or plain answering is better), answer "none".',
+    '- Answer every request exactly once.',
+    '',
+    'SKILLS:',
+    skillBlock,
+    '',
+    'Output ONLY a JSON object mapping request number -> skill name or "none". No prose, no code fence.',
+  ].join('\n');
+
+  // 추론형 모델(gpt-oss 등)은 reasoning 에 토큰을 먼저 쓴다 → 라우팅 16문항 기준 2000 이 안전.
+  const maxTokens = Number(flags['max-tokens'] ?? 2000);
+  const payload = {
+    model,
+    temperature: 0,
+    max_tokens: Number.isSafeInteger(maxTokens) && maxTokens > 0 ? maxTokens : 2000,
+    messages: [
+      { role: 'system', content: system },
+      { role: 'user', content: `REQUESTS:\n${queryBlock}` },
+    ],
+  };
+
+  const summary = {
+    ok: true,
+    mode: live ? 'live' : 'dry-run',
+    provider,
+    model,
+    endpoint,
+    skills: loaded.map((skill) => skill.name),
+    evalsPath,
+    evalCount: evals.length,
+    evalsSha256: sha256(JSON.stringify(evals)),
+    promptChars: system.length + queryBlock.length,
+    paidFallback: false,
+  };
+
+  if (!live) {
+    process.stdout.write(`${JSON.stringify({ ...summary, note: 'no request sent; pass --live to call the API' }, null, 2)}\n`);
+    return;
+  }
+
+  const { response, raw, rateLimited, nowMs } = await callFreeModel({
+    provider, model, endpoint, apiKey, payload, researchCodeSha: summary.evalsSha256,
+  });
+
+  let content = null;
+  let parseError = null;
+  try {
+    const parsed = JSON.parse(raw);
+    content = parsed?.choices?.[0]?.message?.content ?? null;
+    if (content === null) parseError = 'no_choices_content';
+  } catch {
+    parseError = 'response_not_json';
+  }
+
+  const predictions = content ? parseRouteResponse(content, ids) : null;
+  const grade = predictions ? gradeRoute(evals, predictions) : null;
+
+  const routingDir = join(STATE_DIR, 'routing');
+  mkdirSync(routingDir, { recursive: true, mode: 0o700 });
+  const artifactPath = join(routingDir, `${new Date(nowMs).toISOString().replace(/[:.]/gu, '-')}-${provider}.json`);
+  const artifact = {
+    contract: 'skill-routing-eval/v1',
+    ts: new Date(nowMs).toISOString(),
+    ...summary,
+    httpStatus: response.status,
+    rateLimited,
+    parseError,
+    predictions,
+    grade,
+  };
+  writeFileSync(artifactPath, `${JSON.stringify(artifact, null, 2)}\n`, { mode: 0o600 });
+  appendFileSync(join(routingDir, 'routing.jsonl'), `${JSON.stringify({
+    ts: artifact.ts,
+    provider,
+    model,
+    skills: summary.skills,
+    evalsSha256: summary.evalsSha256,
+    evalCount: summary.evalCount,
+    httpStatus: response.status,
+    rateLimited,
+    parseError,
+    accuracy: grade?.accuracy ?? null,
+    correct: grade?.correct ?? null,
+    total: grade?.total ?? null,
+    artifact: artifactPath,
+  })}\n`);
+
+  if (!response.ok || !content) {
+    fail(EXIT.UPSTREAM, 'upstream_failed', {
+      httpStatus: response.status, rateLimited, parseError, body: redact(raw).slice(0, 400),
+    });
+  }
+  if (!predictions) {
+    fail(EXIT.UPSTREAM, 'route_response_unparsable', { content: redact(content).slice(0, 400), artifact: artifactPath });
+  }
+
+  process.stdout.write(`${JSON.stringify({ ...summary, httpStatus: response.status, grade, artifact: artifactPath }, null, 2)}\n`);
+}
+
 async function main() {
   const [command, ...rest] = process.argv.slice(2);
   const { flags, positional } = parseArgs(rest);
@@ -348,6 +542,7 @@ async function main() {
       '  node tools/ai-skill-cli.mjs list [--json]',
       '  node tools/ai-skill-cli.mjs show <skill>',
       '  node tools/ai-skill-cli.mjs ask --skill <name> --provider groq|gemini --question "..." [--live] [--json]',
+      '  node tools/ai-skill-cli.mjs route --skills a,b,c --evals <file.json> --provider groq|gemini [--live] [--json]',
       '',
     ].join('\n'));
     return;
@@ -357,7 +552,11 @@ async function main() {
   if (command === 'list') return cmdList(flags);
   if (command === 'show') return cmdShow(positional);
   if (command === 'ask') return cmdAsk(positional, flags);
+  if (command === 'route') return cmdRoute(flags);
   return fail(EXIT.USAGE, 'unknown_command', { command });
 }
 
-main().catch((error) => fail(EXIT.UPSTREAM, 'unhandled_error', { detail: redact(error?.message ?? error) }));
+const invokedDirectly = process.argv[1] ? import.meta.url === pathToFileURL(process.argv[1]).href : false;
+if (invokedDirectly) {
+  main().catch((error) => fail(EXIT.UPSTREAM, 'unhandled_error', { detail: redact(error?.message ?? error) }));
+}
