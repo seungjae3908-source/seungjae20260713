@@ -1,5 +1,8 @@
+# pnpm <=11: onlyBuiltDependencies / pnpm >=12: allowBuilds (둘 다 유지해 버전 무관하게 동작)
 onlyBuiltDependencies:
   - esbuild
+allowBuilds:
+  esbuild: true
 
 packages:
   - 'api-server'
