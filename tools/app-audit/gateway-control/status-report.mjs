@@ -56,10 +56,13 @@ export function readSchedulerStatus(stateRoot) {
 export function discoverServices({ processes = null } = {}) {
   const table = processes ?? listProcesses();
   const gateway = table.find((entry) => /goose\s+gateway\s+start/u.test(String(entry.cmdline ?? '')));
+  // 자체 수신기(2026-12-06~): legacy 게이트웨이 대신 우리가 텔레그램 getUpdates 를 소유한다.
+  const ownReceiver = table.find((entry) => /gateway-control[\\/]controller\.mjs/u.test(String(entry.cmdline ?? '')) && /\bown(\s|$)/u.test(String(entry.cmdline ?? '')));
   const watchdog = table.find((entry) => /ai-dev-watchdog\.mjs/u.test(String(entry.cmdline ?? '')));
   const worker = table.find((entry) => /run-ai-dev-cycle\.mjs/u.test(String(entry.cmdline ?? '')));
   return {
     gateway: gateway ? { pid: gateway.pid, starttime: gateway.starttime, cmdline: gateway.cmdline } : null,
+    ownReceiver: ownReceiver ? { pid: ownReceiver.pid, starttime: ownReceiver.starttime } : null,
     watchdog: watchdog ? { pid: watchdog.pid, starttime: watchdog.starttime } : null,
     worker: worker ? { pid: worker.pid, starttime: worker.starttime, cmdline: worker.cmdline } : null,
   };
@@ -141,6 +144,7 @@ export function buildStatus({
       taskPids: tree.map((entry) => ({ pid: entry.pid, pgid: entry.pgid, depth: entry.depth, comm: entry.comm, cmdline: String(entry.cmdline ?? '').slice(0, 120) })),
       services: servicesTree.map((entry) => ({ pid: entry.pid, depth: entry.depth, comm: entry.comm })),
       gateway: services.gateway,
+      ownReceiver: services.ownReceiver ?? null,
       watchdog: services.watchdog,
       worker: services.worker,
     },
@@ -197,6 +201,7 @@ export function formatStatusText(summary) {
     if (p.taskPids.length > 6) lines.push(`   - 외 ${p.taskPids.length - 6}건`);
   }
   if (p.gateway) lines.push(`• Gateway: pid ${p.gateway.pid} (살아 있음 · 죽이지 않음)`);
+  else if (p.ownReceiver) lines.push(`• 수신기: 자체(own) pid ${p.ownReceiver.pid} (살아 있음 · 죽이지 않음)`);
   else lines.push('• Gateway: 프로세스 확인 불가');
   // 세션/게이트웨이 안에서 도는 턴(registry 밖). /stop 대상 판정의 근거가 된다.
   if (s.agentTurn) {
