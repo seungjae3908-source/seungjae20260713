@@ -79,3 +79,25 @@ test('턴이 없으면 found=false 로 정직하게 보고한다', async () => {
   assert.equal(result.idle, true);
   assert.equal(result.childrenKilled.length, 0);
 });
+
+test('STOPPED 중 수거는 게이트웨이(텔레그램) 턴과 실제 작업에만 적용한다 — 사람이 쓰는 터미널 명령은 보존', async () => {
+  const { reapAgentTurnChildren } = await import('./agent-turn.mjs');
+  const table = fakeTable([
+    { pid: 500, comm: 'goose', cmdline: 'goose session', cwd: '/root' },                                   // 사용자가 쓰는 SSH 세션
+    { pid: 501, ppid: 500, comm: 'bash', cmdline: 'bash -c "node --test x.test.mjs"', cwd: '/root' },
+    { pid: 600, comm: 'goose', cmdline: 'goose run -r --session-id 1 -t x', cwd: '/root/.config/goose/gateway/telegram/6174128992' },
+    { pid: 601, ppid: 600, comm: 'node', cmdline: 'node tools/app-audit/ai-dev-loop-worker.mjs', cwd: '/root/seungjae20260713' },
+  ]);
+  const WORK = [/ai-dev-loop/u];
+  const killed = [];
+  const out = await reapAgentTurnChildren({
+    processes: table,
+    termGraceMs: 0,
+    shouldReap: (turn, child) => {
+      const gatewayTurn = /\/\.config\/goose\/gateway\//u.test(String(turn?.cwd ?? ''));
+      return gatewayTurn || WORK.some((re) => re.test(String(child?.cmdline ?? '')));
+    },
+  });
+  for (const entry of out) for (const child of entry.killed) killed.push(child.pid);
+  assert.deepEqual(killed, [601], '게이트웨이 턴의 작업 자식만 수거한다(터미널 명령 501 은 보존)');
+});

@@ -11,7 +11,7 @@
 import { execFile } from 'node:child_process';
 import { readFileSync, existsSync } from 'node:fs';
 import { clockTicksPerSecond, collectTree, isSameProcess, listProcesses, readProcEntry } from './proc-table.mjs';
-import { discoverAgentTurns, reapAgentTurnChildren, turnWorkChildren } from './agent-turn.mjs';
+import { GATEWAY_SESSION_CWD, discoverAgentTurns, reapAgentTurnChildren, turnWorkChildren } from './agent-turn.mjs';
 import { readRegistry, readStopState, recordStopped, recordState, attachStopVerification, upsertTask, patchTask, appendCommandLog } from './state-store.mjs';
 
 export const STOP_CONTRACT = 'goose-gateway-control-stop/v1';
@@ -559,7 +559,16 @@ export async function enforceStop({ stateRoot, loopId = 'app-dev', maxTargets = 
   if (!stop || stop.state !== 'STOPPED') return { enforced: false, reason: 'NOT_STOPPED', killed: [], checked: 0 };
   // 세션/게이트웨이 턴 안에서 도는 작업 자식도 STOPPED 인 동안 계속 수거한다.
   // (턴 루트 프로세스는 보호 — 죽이면 대화 상대/세션이 사라진다)
-  const turnReaped = await reapAgentTurnChildren({ termGraceMs: 150 });
+  // STOPPED 중 세션 턴 자식 수거는 **텔레그램(게이트웨이) 세션 턴** 또는 실제 작업 패턴에만 적용한다.
+  // 사람이 쓰는 터미널 세션의 자식은 "지금 사용자가 실행 중인 명령"이므로 죽이면 안 된다.
+  const turnReaped = await reapAgentTurnChildren({
+    termGraceMs: 150,
+    shouldReap: (turn, child) => {
+      if (GATEWAY_SESSION_CWD.test(String(turn?.cwd ?? ''))) return true;
+      const cmd = String(child?.cmdline ?? '');
+      return WORK_CMDLINE_PATTERNS.some((re) => re.test(cmd));
+    },
+  });
   const table = processes ?? listProcesses();
   const discovered = discoverGatewayWorkRoots({ processes: table });
   const orphaned = discoverOrphanedWork({ processes: table });

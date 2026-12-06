@@ -210,11 +210,14 @@ export async function interruptAgentTurn({
 }
 
 /** STOPPED 유지 중 재수거용(짧은 확인만, 새 자식만 죽인다). */
-export async function reapAgentTurnChildren({ processes = null, termGraceMs = 800, monitorMs = 0 } = {}) {
+export async function reapAgentTurnChildren({ processes = null, termGraceMs = 800, monitorMs = 0, shouldReap = null } = {}) {
   const turns = discoverAgentTurns({ processes });
   const out = [];
   for (const turn of turns) {
-    const children = turnWorkChildren(turn, { processes });
+    let children = turnWorkChildren(turn, { processes });
+    // shouldReap: "이 자식을 죽여도 되는가" 판단(호출측 정책). 사람이 쓰는 터미널 세션의
+    // 자식(지금 실행 중인 사용자의 명령)까지 수거하면 셸 작업이 계속 끊긴다(실측 2026-12-06).
+    if (typeof shouldReap === 'function') children = children.filter((child) => { try { return shouldReap(turn, child) === true; } catch { return false; } });
     if (children.length === 0) continue;
     for (const child of children) signalTree(child, 'SIGKILL');
     if (termGraceMs > 0) await sleep(termGraceMs);
