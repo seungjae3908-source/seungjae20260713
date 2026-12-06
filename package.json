@@ -9,6 +9,7 @@
   "scripts": {
     "pre-ci": "node .github/scripts/pre-ci-v3.mjs --base origin/main",
     "pre-ci:virtual": "node .github/scripts/pre-ci-v3.mjs --base origin/main --virtual-merge",
-    "test:ai-dev-loop": "node --test tools/app-audit/lib/ai-dev-loop/*.test.mjs"
+    "test:ai-dev-loop": "node --test tools/app-audit/lib/ai-dev-loop/*.test.mjs",
+    "test:skills": "node --test tools/test/ai-skill-cli.test.mjs"
   }
 }

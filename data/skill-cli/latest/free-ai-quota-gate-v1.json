@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "contract": "free-ai-quota-gate/v1",
+  "provider": "groq",
+  "lastAiRunAt": 1796544846965,
+  "lastResearchCodeSha": "caeb65f9716032fccd2a7c98d00c25762cdbc0b95d498ba63943f4407d6e3fa5",
+  "consecutiveRateLimits": 1,
+  "pausedUntil": 1796546046965,
+  "pausedUntilIso": "2026-12-06T08:34:06.965Z",
+  "pauseReason": "RATE_LIMITED_SHORT_BACKOFF",
+  "paidFallbackAllowed": false
+}
