@@ -236,3 +236,28 @@ test('서버(쉘)에서 작업 중이면 방에 "입력 중…"을 보낸다 —
   assert.equal(typing.length, 0, '텔레그램 작업 중에는 미러가 타이핑을 보내지 않는다');
   rmSync(root, { recursive: true, force: true });
 });
+
+test('PC 최종 답변도 텔레그램 규칙으로 정리해 보낸다(줄바꿈·기호 제거, 사용자 발화는 한 줄)', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'tapfmt-'));
+  const sent = [];
+  const rows = [
+    partsRow(211, { role: 'user', ts: 1_796_541_000, parts: [{ type: 'text', text: '양식 고쳐줘' }] }),
+    partsRow(212, {
+      ts: 1_796_541_100,
+      parts: [{ type: 'text', text: '## 결과\n- **고침**: `formatTelegramText`\n- 남은 것: 없음' }],
+    }),
+  ];
+  writeTapState(root, { lastMessageId: 210, lastMirrorAtMs: 0 });
+  const result = await runTapOnce({
+    stateRoot: root, db: makeDb(rows), send: async (text) => { sent.push(text); return { ok: true }; },
+    gatewaySessionIds: ['GW_1'], pushToTty: false, nowMs: 1_796_541_200_000,
+  });
+  assert.equal(result.forwarded.length, 2);
+  assert.equal(sent[0], '🖥 PC(나): 양식 고쳐줘', '사용자 발화는 한 줄로 붙인다');
+  const answer = sent[1];
+  assert.ok(answer.startsWith('🖥 PC(AI)\n\n'), `라벨은 첫 줄, 본문은 빈 줄 뒤: ${JSON.stringify(answer)}`);
+  assert.doesNotMatch(answer, /\*\*|`/u, '마크다운 기호가 남으면 안 된다');
+  assert.match(answer, /^■ 결과$/mu);
+  assert.match(answer, /^• 고침: formatTelegramText$/mu);
+  rmSync(root, { recursive: true, force: true });
+});

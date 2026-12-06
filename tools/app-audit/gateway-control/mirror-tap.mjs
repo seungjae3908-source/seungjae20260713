@@ -20,6 +20,7 @@ import { join } from 'node:path';
 
 import { kstClock, readMirror } from './mirror-log.mjs';
 import { controlDir, writeJsonAtomic } from './state-store.mjs';
+import { formatTelegramText } from './telegram-format.mjs';
 
 export const MIRROR_TAP_CONTRACT = 'goose-gateway-mirror-tap/v1';
 export const MIRROR_TAP_FILE = 'mirror-tap.json';
@@ -405,9 +406,15 @@ export async function runTapOnce({
   const forwarded = [];
   for (const item of out) {
     const label = item.kind === 'user' ? '🖥 PC(나)' : '🖥 PC(AI)';
-    const sent = await send(`${label}: ${item.text}`);
+    // 사용자 요구(2026-12-07): "줄바꿈. 글씨정렬해서 보내게 해줘".
+    // PC(AI) 최종 답변도 게이트웨이 답변과 **같은 규칙**으로 정리해 보낸다(기호 제거·제목/목록 정렬·긴 줄 끊기).
+    // 사용자 발화는 한 줄이라 그대로 붙인다(짧은 말에 빈 줄을 넣으면 오히려 어지럽다).
+    const text = item.kind === 'user'
+      ? `${label}: ${item.text}`
+      : `${label}\n\n${formatTelegramText(item.text, { maxChars: MAX_FINAL_CHARS })}`;
+    const sent = await send(text);
     forwarded.push({ id: item.id, kind: item.kind, ok: sent?.ok !== false });
-    await onMirror?.({ channel: 'cli', kind: item.kind === 'user' ? 'inbound' : 'answer', text: `${label}: ${item.text}` });
+    await onMirror?.({ channel: 'cli', kind: item.kind === 'user' ? 'inbound' : 'answer', text });
   }
 
   // ② 텔레그램 → TTY 표시(표시 전용)

@@ -18,6 +18,8 @@
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
+import { formatTelegramText } from './telegram-format.mjs';
+
 export const OWN_GATEWAY_CONTRACT = 'goose-own-gateway/v1';
 export const TELEGRAM_TEXT_LIMIT = 4_000;
 export const ACK_TEXT = '📥 접수했습니다. 진행 상황은 이 메시지에서 계속 갱신됩니다.';
@@ -87,44 +89,11 @@ export function buildTelegramTurnPrompt(text) {
 }
 
 /**
- * 텔레그램 표시용 정리 — 사용자 요구(2026-12-06): "양식 정리해줘. 보기 어지러워. 결과만 나오게."
- *
- * 실측 문제: 답변에 `**굵게**`, ```코드펜스```, 빈 줄 3~4개, `- ` 불릿, 표 파이프가 그대로 나가
- * 텔레그램(일반 텍스트)에서는 기호가 전부 노출돼 읽기 어렵다. 진행 스냅샷도 3초마다 본문 일부를
- * 갈아끼워 화면이 어지러웠다.
- *
- * 규칙: 마크다운 기호를 **텔레그램이 읽기 좋은 평문**으로 바꾸고, 길면 잘라서 한 화면에 담는다.
+ * 텔레그램 표시용 정리 — 사용자 요구(2026-12-06): "양식 정리해줘. 보기 어지러워. 결과만 나오게.",
+ * 2026-12-07: "줄바꿈. 글씨정렬해서 보내게 해줘" → 미러와 **같은 규칙**을 쓰도록 모듈로 분리했다.
+ * 구현은 telegram-format.mjs(단일 규칙)에 있고, 여기서는 재수출만 한다(기존 호출부/테스트 호환).
  */
-export function formatTelegramText(raw, { maxChars = 3_400 } = {}) {
-  let text = String(raw ?? '');
-  if (!text.trim()) return '';
-  text = text.replace(/\r\n/gu, '\n');
-  // 코드펜스는 내용만 남긴다(펜스 기호가 그대로 보이면 지저분하다).
-  text = text.replace(/^\s*```[\w-]*\s*$/gmu, '');
-  // 굵게/기울임/인라인 코드 기호 제거 — 별표·백틱이 글자로 노출되지 않게.
-  text = text.replace(/\*\*([^*\n]+)\*\*/gu, '$1');
-  text = text.replace(/__(.+?)__/gu, '$1');
-  text = text.replace(/`([^`\n]+)`/gu, '$1');
-  // 제목 기호 제거, 불릿 통일.
-  text = text.replace(/^\s{0,3}#{1,6}\s*/gmu, '');
-  text = text.replace(/^\s*[-*+]\s+/gmu, '• ');
-  // 표 파이프 → 가운뎃점(파이프가 그대로 보이면 표가 깨져 보인다).
-  text = text.split('\n').map((line) => {
-    if (!line.includes('|')) return line;
-    const cells = line.split('|').map((cell) => cell.trim()).filter(Boolean);
-    if (cells.length < 2) return line;
-    if (cells.every((cell) => /^:?-{2,}:?$/u.test(cell))) return '';   // |---|---| 구분선 제거
-    return cells.join(' · ');
-  }).join('\n');
-  // 빈 줄 정리(최대 1줄), 앞뒤 공백 제거, 자동 줄바꿈 폭 제거(텔레그램이 알아서 감싼다).
-  text = text.replace(/\n{3,}/gu, '\n\n').replace(/[ \t]+$/gmu, '').trim();
-  if (text.length > maxChars) {
-    const cut = text.slice(0, maxChars);
-    const at = Math.max(cut.lastIndexOf('\n'), Math.floor(maxChars * 0.8));
-    text = `${cut.slice(0, at).trim()}\n\n… (길어서 ${text.length - at}자 생략 · 전문은 서버 로그)`;
-  }
-  return text;
-}
+export { formatTelegramText };
 
 export function splitMessage(text, limit = TELEGRAM_TEXT_LIMIT) {
   const body = String(text ?? '').trim();

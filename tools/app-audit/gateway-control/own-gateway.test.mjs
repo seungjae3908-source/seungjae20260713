@@ -443,7 +443,7 @@ test('텔레그램 표시 정리: 마크다운 기호/코드펜스/표 파이프
   const out = formatTelegramText(raw);
   assert.doesNotMatch(out, /\*\*|```|\|/u, `기호가 남아 있다: ${JSON.stringify(out)}`);
   assert.match(out, /^\[상태\]$/mu);
-  assert.match(out, /ACK · 22건/u);
+  assert.match(out, /ACK: 22건/u);
   assert.match(out, /• 첫째\n• 둘째/u);
   assert.doesNotMatch(out, /\n{3,}/u);
   // 길면 잘라서 한 화면에 담는다(텔레그램 4096자 제한 회피).
