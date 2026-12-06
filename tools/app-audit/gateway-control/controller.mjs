@@ -17,7 +17,7 @@
 import { readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { createRuntime } from './runtime.mjs';
-import { handleMessage } from './commands.mjs';
+import { handleMessage, parseCommand, classifyControlKind } from './commands.mjs';
 import { discoverServices, formatStatusText, readLoopCheckpoint } from './status-report.mjs';
 import { answerQuestion, buildChatFacts, loadFreeChatProvider } from './chat-responder.mjs';
 import { acknowledgeDirectives, appendDirective, readPendingDirectives } from './directive-inbox.mjs';
@@ -35,6 +35,7 @@ import { appendCommandLog, controlPath, isHeld, pruneRegistry, readStopState, re
 import { advanceSession, bootstrapCursor, describeCursor, emptyCursorDoc, markHandled, migrateLegacyCursor, normalizeCursorDoc, sessionCursor } from './bridge-cursor.mjs';
 import { createReceivePipeline, RECEIVE_CONTRACT, ACK_SLA_MS } from './receive-loop.mjs';
 import { PEAK_RESUME_REASON, currentPeakWindowId, planPeakAction, executePeakAction } from './peak-control.mjs';
+import { PEEK_STATE_FILE, createPeekControl } from './telegram-peek.mjs';
 
 const REPO = resolve(dirname(new URL(import.meta.url).pathname), '../../..');
 const argv = process.argv.slice(2);
@@ -816,6 +817,27 @@ if (sub === 'bridge') {
     transport: 'goose-bot',
   });
 
+  /**
+   * 긴급 제어 레인(텔레그램 큐 엿보기).
+   *   게이트웨이는 턴을 직렬화하므로, 긴 작업 중에는 새 메시지를 읽지 않는다.
+   *   그동안 "멈춰"는 Telegram 큐에만 남아 있고 sessions.db 에는 없다 → 브리지가 볼 수 없다.
+   *   그래서 작업이 실제로 돌고 있을 때만 getUpdates 를 **offset 없이** 엿보고(비파괴),
+   *   중단/재개/순서변경만 즉시 실행한다(작업 지시·질문은 가로채지 않는다).
+   */
+  const peekEnabled = String(process.env.GATEWAY_PEEK_CONTROL ?? '1') !== '0';
+  // 안전 밸브: 엿보기가 게이트웨이를 죽였는지(PID 변경/소멸) 확인한다.
+  //   죽었다면 즉시 엿보기를 15분간 끄고 로그를 남긴다 — 반복 재시작으로 턴을 망가뜨리지 않기 위해.
+  let peekGatewayPid = gatewayAlive().pid;
+  let peekDisabledUntilMs = 0;
+  const peekControl = peekEnabled ? createPeekControl({
+    token: goose.token,
+    statePath: controlPath(STATE_ROOT, PEEK_STATE_FILE),
+    allowedUserIds: deps.allowedUserIds,
+    classify: (text) => classifyControlKind(parseCommand(text), text),
+    handle: (item) => pipeline.ingest({ updateId: item.updateId, messageId: item.messageId, chatId: item.chatId, userId: item.userId, text: item.text, receivedAtMs: Date.now() }),
+    log: (entry) => appendCommandLog(STATE_ROOT, entry),
+  }) : null;
+
   process.on('SIGTERM', () => { stopping = true; });
   process.on('SIGINT', () => { stopping = true; });
   const initialSession = currentSession();
@@ -830,6 +852,26 @@ if (sub === 'bridge') {
   const failures = new Map();
   try {
     while (!stopping) {
+      // ① 긴급 제어 레인: 작업이 도는 동안 게이트웨이는 폴링하지 않는다 → 중단/재개를 직접 확인.
+      if (peekControl && !dryRun && Date.now() >= peekDisabledUntilMs && workAliveProbe().busy) {
+        try {
+          const peeked = await peekControl.runOnce();
+          if (peeked?.handled?.length > 0) {
+            await appendCommandLog(STATE_ROOT, { event: 'PEEK_CYCLE', transport: 'goose-bot', handled: peeked.handled });
+          }
+          // 게이트웨이가 살아있는지 확인 — 엿보기 때문에 죽었다면 즉시 중단한다.
+          const current = gatewayAlive();
+          if (!current.alive || (peekGatewayPid && current.pid !== peekGatewayPid)) {
+            peekDisabledUntilMs = Date.now() + 15 * 60_000;
+            await appendCommandLog(STATE_ROOT, {
+              event: 'PEEK_GATEWAY_UNSTABLE', transport: 'goose-bot', alive: current.alive,
+              pidBefore: peekGatewayPid ?? null, pidAfter: current.pid ?? null, disableMs: 15 * 60_000,
+            });
+          } else { peekGatewayPid = current.pid ?? peekGatewayPid; }
+        } catch (error) {
+          await appendCommandLog(STATE_ROOT, { event: 'PEEK_LOOP_ERROR', transport: 'goose-bot', error: String(error?.code ?? error?.message ?? 'UNKNOWN').slice(0, 120) });
+        }
+      }
       const activeSession = currentSession();
       const sessionId = activeSession.sessionId;
       // 핵심: 커서는 "그 세션의" 커서다. 다른 세션의 행이 커서를 밀어올리지 못한다(P0 사고 원인).

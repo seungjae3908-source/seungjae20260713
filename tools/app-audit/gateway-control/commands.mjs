@@ -25,6 +25,27 @@ const TRAILING_FILLER = /^(?:now|please|pls|asap|지금|즉시|바로|당장|제
 
 /** 일반 문장이 "작업 변경 지시"인지 판별한다(질문/잡담은 작업을 건드리지 않는다). */
 const CHANGE_DIRECTIVE = /^(새\s*작업|작업\s*(변경|전환|교체)|방향\s*변경|우선순위\s*(변경|조정)|다음\s*작업|goal\s*:|new\s*:)/iu;
+/**
+ * 의문문 판정 — 질문은 작업을 시작/전환하지 않는다.
+ *
+ * 실제 사고(2026-12-06): 사용자가 "다음작업뭐야?"(질문)를 보냈더니 `다음\s*작업` 패턴에 걸려
+ * **새 작업(newgoal)** 으로 분류되고 워커가 스폰됐다. 사용자 입장에서는 "멈춰도 계속 새 작업이 생기는"
+ * 것으로 보였다. 질문형은 반드시 대화(chat)로 보낸다.
+ */
+function isQuestionLine(line) {
+  const text = String(line ?? '').trim();
+  if (!text) return false;
+  if (/[?？]\s*$/u.test(text)) return true;
+  // 종결 어미로 끝나는 의문문("…뭐야", "…있어", "…되나", "…알려줘")
+  return /(?:뭐|무엇|뭔|뭘|어때|어떻게|어떤|왜|언제|어디|누가|누구|있어|있나|있냐|없어|없나|되나|되냐|될까|인가|일까|가능해|가능한가|알려줘|보여줘|궁금)(?:야|지|임|이야|인가|일까|냐|니|죠|요|까|나|가)?\s*[.!~]*$/u.test(text);
+}
+
+/** 지시 키워드 뒤에 남은 문장이 질문인가("다음 작업 뭐가 남았어" → 질문). */
+function restIsQuestion(rest) {
+  const text = String(rest ?? '').trim();
+  if (!text) return false;
+  return /^(?:뭐|무엇|뭔|뭘|어때|어떻게|어떤|왜|언제|어디|누가|누구)/u.test(text) || isQuestionLine(text);
+}
 
 /* ── 요구 1: 명령과 인용문 분리 ───────────────────────────────────────────
  *
@@ -374,7 +395,12 @@ export function parseCommand(text) {
     const arg = rest.join(' ').trim();
     return { contract: COMMANDS_CONTRACT, kind, arg: arg || null, raw, executable: true, addressedAs: head === headRaw.toLowerCase() ? null : headRaw };
   }
-  if (CHANGE_DIRECTIVE.test(line)) return { contract: COMMANDS_CONTRACT, kind: 'newgoal', arg: line, raw, executable: true, explicit: true };
+  // 질문형은 새 작업이 아니다("다음작업뭐야?" / "다음 작업 뭐가 남았어" → 대화).
+  //   실제 사고: 질문이 newgoal 로 분류되어 워커가 스폰됐다(사용자에게는 "멈춰도 새 작업이 계속 생김").
+  if (!isQuestionLine(trimmed) && CHANGE_DIRECTIVE.test(line)) {
+    const directiveRest = /^(?:새\s*작업|작업\s*(?:변경|전환|교체)|방향\s*변경|우선순위\s*(?:변경|조정)|다음\s*작업|goal\s*:|new\s*:)\s*[:：\-–]?\s*(.*)$/iu.exec(line)?.[1] ?? '';
+    if (!restIsQuestion(directiveRest)) return { contract: COMMANDS_CONTRACT, kind: 'newgoal', arg: line, raw, executable: true, explicit: true };
+  }
   return { contract: COMMANDS_CONTRACT, kind: 'chat', arg: trimmed, raw, executable: true, switchIntent: detectSwitchIntent(trimmed) };
 }
 
@@ -402,6 +428,24 @@ export function isAllowedIdentity({ userId, chatId } = {}, { allowedUserIds = []
 }
 
 /** 상태를 바꾸는(또는 작업을 중단시키는) 발화인가 — 채팅방 허용만으로는 실행 금지. */
+/**
+ * 제어 발화의 종류('stop'|'resume'|'reorder'|null).
+ * 슬래시 명령과 자연어를 **같은 규칙**으로 판정한다(중단/재개/순서변경만).
+ * 긴급 제어 레인(telegram-peek)이 이 함수로 "가로챌 문장"을 고른다.
+ */
+export function classifyControlKind(parsed, text = '') {
+  if (!parsed || parsed.executable === false) return null;
+  if (parsed.kind === 'stop') return 'stop';
+  if (parsed.kind === 'resume') return 'resume';
+  if (parsed.kind === 'reorder') return 'reorder';
+  if (parsed.kind !== 'chat') return null;
+  const body = parsed.arg ?? text;
+  if (detectStopIntent(body).isStop) return 'stop';
+  if (detectResumeIntent(body).isResume) return 'resume';
+  if (detectReorderIntent(body).isReorder) return 'reorder';
+  return null;
+}
+
 export function isControlUtterance(parsed, text = '') {
   const kind = String(parsed?.kind ?? '');
   if (kind === 'stop' || kind === 'resume' || kind === 'newgoal') return true;

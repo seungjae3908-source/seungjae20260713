@@ -95,7 +95,7 @@ systemd 가 ExecStart 인자를 확장하므로 `/proc/<pid>/cmdline` 에 토큰
 ## 7. 테스트
 
 ```bash
-node --test tools/app-audit/gateway-control/*.test.mjs      # 222 tests
+node --test tools/app-audit/gateway-control/*.test.mjs      # 236 tests
 node tools/app-audit/gateway-control/isolated-control-e2e.mjs   # 14/14 격리 시나리오
 node --test tools/app-audit/lib/ai-dev-loop/*.test.mjs      # 101 tests (회귀)
 ```
@@ -215,3 +215,51 @@ node tools/app-audit/gateway-control/controller.mjs peak --state-root /tmp/peakd
 
 회귀 테스트: `peak-control.test.mjs` (14) — 창 안/밖·경계 09:50/19:10·주말·STOPPED·USER_SUSPEND·
 `NO_LIVE_WORK`·`AUTO_*_DISABLED`·실행 실패 정직 보고·`peak --dry-run` 무부작용.
+
+## 11. 2026-12-06 4차 — "멈춰 해도 계속함"의 진짜 원인: 게이트웨이 턴 직렬화
+
+실측(14:11~14:12 KST): 사용자가 보낸 **"멈춰"는 sessions.db 에 존재하지 않았다**.
+이유는 구조적이다:
+
+```
+사용자 "멈춰" ──▶ Telegram 서버 큐 ──▶ (게이트웨이는 턴 실행 중이라 getUpdates 를 읽지 않음)
+                                        ✗ 여기서 멈춤 (수 분~수십 분)
+sessions.db  ◀── gateway 턴 종료 후에야 행이 생김 ──▶ bridge 가 읽음(너무 늦음)
+```
+
+즉 `/stop` 로직을 아무리 고쳐도 **명령 자체가 도착하지 않으므로** 효과가 없다.
+(부수 원인: `다음작업뭐야?` 같은 **질문이 `newgoal` 로 분류**되어 워커를 스폰했다 → "멈춰도 새 작업이 생김".)
+
+### 11.1 긴급 제어 레인 (`telegram-peek.mjs`, 계약 `goose-gateway-peek-control/v1`)
+
+| 항목 | 내용 |
+|---|---|
+| 트리거 | **실제 작업이 돌고 있을 때만**(`workAliveProbe().busy`). 유휴 시에는 게이트웨이가 정상 폴링하므로 건드리지 않는다 |
+| 방법 | `getUpdates?timeout=0` **offset 없이** 호출 = 비파괴 엿보기(업데이트를 삭제하지 않는다) |
+| 대상 | `classifyControlKind()` 로 판정한 **중단/재개/순서변경만**. 작업 지시·질문은 **절대 가로채지 않는다**(가로채면 게이트웨이가 영영 못 받는다) |
+| 실행 | 기존 수신 파이프라인(`pipeline.ingest`) 재사용 → 900ms 중간응답 + 비동기 실행 + 동일한 권한 규칙 |
+| 소비 | 하지 않는다. 게이트웨이가 나중에 같은 메시지를 정상 수신한다(중단은 멱등) |
+| 중복 방지 | 처리한 `update_id` 를 `goose-bot-peek.json` 에 남긴다(최대 200개) |
+| 안전 | 다른 폴러가 롱폴 중이면 409 → 즉시 **30초 backoff** + 로그 1회(폭주 금지). HTTP 타임아웃 5초 |
+| 권한 | 발신자는 **userId 허용목록만** 인정(채팅방은 신원이 아니다) |
+| 끄기 | `GATEWAY_PEEK_CONTROL=0` |
+
+### 11.2 질문이 새 작업이 되던 문제
+
+`CHANGE_DIRECTIVE`(`^다음\s*작업`) 가 **"다음작업뭐야?"** 에도 걸려 `newgoal` 이 됐다.
+→ `isQuestionLine()` / `restIsQuestion()` 추가: 물음표·의문 종결어미(뭐야/있어/되나/알려줘…)와
+지시 키워드 뒤의 의문절이면 **대화(chat)** 로 보낸다. 진짜 지시("다음 작업은 차트 화면 수정해")는 그대로 전환.
+
+### 11.3 검증
+
+```bash
+node --test tools/app-audit/gateway-control/*.test.mjs   # 236 pass (telegram-peek 14 포함)
+GATEWAY_PEEK_CONTROL=0 node ... bridge                   # 엿보기 없이 기존 동작
+```
+
+운영 로그: `PEEK_CONTROL_HANDLED`, `PEEK_CYCLE`, `PEEK_CONFLICT_BACKOFF`, `PEEK_IGNORED_SENDER`,
+`PEEK_ERROR`, `PEEK_LOOP_ERROR`.
+
+**남은 한계(정직하게)**: 엿보기 레인이 없으면 질문/지시는 여전히 현재 턴이 끝난 뒤에야 처리된다.
+게이트웨이가 턴을 직렬화하는 구조 자체를 바꾸려면 자체 수신기(우리가 getUpdates 를 소유하고
+`goose run --session-id` 로 턴을 실행)로 옮겨야 한다 — 그때 스트리밍/즉시 답변/턴 중 개입이 모두 가능해진다.
