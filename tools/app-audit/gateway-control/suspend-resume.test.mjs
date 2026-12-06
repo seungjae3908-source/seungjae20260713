@@ -206,6 +206,9 @@ test('"이전 작업 이어서 해"(resumePrevious)는 최신 보존 체크포�
   let spawned = null;
   const runtime = createRuntime({
     stateRoot: dir, repoRoot: dir, loopId: 'app-dev',
+    // 호스트에 실제 세션 턴(SSH goose session)이 살아 있으면 "진행 중"으로 판정되어 재개가 거부된다.
+    // 이 테스트는 격리 상태를 검증하므로 턴 발견을 비운다(운영 판정은 isolated e2e 가 검증).
+    discoverTurns: () => [],
     spawnImpl: (options) => { spawned = options; return { pid: 5151, pgid: 5151, starttime: 1, logPath: '/tmp/x.log', task: {} }; },
   });
   const result = await runtime.resumePrevious({ by: 'test' });
@@ -219,7 +222,7 @@ test('"이전 작업 이어서 해"(resumePrevious)는 최신 보존 체크포�
   const stateRoot2 = tempState();
   recordState(stateRoot2, 'SUSPENDED', { loopId: 'app-dev', taskId: 'T1' });
   upsertTaskForTest(stateRoot2);
-  const runtime2 = createRuntime({ stateRoot: stateRoot2, repoRoot: stateRoot2, loopId: 'app-dev', spawnImpl: () => { throw new Error('must not spawn'); } });
+  const runtime2 = createRuntime({ stateRoot: stateRoot2, repoRoot: stateRoot2, loopId: 'app-dev', discoverTurns: () => [], spawnImpl: () => { throw new Error('must not spawn'); } });
   const dup = await runtime2.resumePrevious({ by: 'test' });
   assert.equal(dup.ok, false);
   assert.equal(dup.reason, 'DUPLICATE_RESUME');
