@@ -1,0 +1,402 @@
+/**
+ * own-gateway.mjs — 텔레그램 단일 채널 수신기(우리가 getUpdates 를 소유).
+ *
+ * 왜 필요한가(2026-12-06 승인):
+ *   goose 기본 게이트웨이는 "폴링 → 턴 실행 → 폴링" 을 **직렬화**한다. 그래서 턴이 도는 동안
+ *   새 메시지("멈춰" 포함)를 읽지 못하고, 중단이 수 분 늦어진다. 우리가 수신기를 소유하면:
+ *     - 폴링 루프는 **절대** 에이전트 턴에 막히지 않는다(에이전트는 자식 프로세스).
+ *     - 그래서 "멈춰"는 오는 즉시(수백 ms) 실행된다.
+ *     - 진행 상황을 메시지 편집으로 스트리밍할 수 있다.
+ *
+ * 설계 원칙:
+ *   - 에이전트 실행은 `goose run -r --session-id <S> -t <text>` (자식 프로세스, 그룹 단위 종료 가능).
+ *   - 제어(중단/재개/상태)는 **기존 controller.mjs CLI** 를 호출한다(단일 제어 경로 재사용).
+ *   - 답변 텍스트는 sessions.db 의 assistant 메시지에서 읽는다(터미널 출력 파싱보다 결정적).
+ *   - 텔레그램 제약: 4096자 분할, 편집 속도 제한 → 진행 메시지는 3초 간격 스냅샷.
+ *   - 발신자는 userId 허용목록만 인정. 업데이트 offset 은 파일로 영속(재시작 시 중복 처리 방지).
+ */
+import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+
+export const OWN_GATEWAY_CONTRACT = 'goose-own-gateway/v1';
+export const TELEGRAM_TEXT_LIMIT = 4_000;
+export const ACK_TEXT = '📥 접수했습니다. 진행 상황은 이 메시지에서 계속 갱신됩니다.';
+
+/** 텔레그램 4096자 제한 분할(문단 경계 우선). */
+export function splitMessage(text, limit = TELEGRAM_TEXT_LIMIT) {
+  const body = String(text ?? '').trim();
+  if (!body) return [];
+  if (body.length <= limit) return [body];
+  const out = [];
+  let rest = body;
+  while (rest.length > limit) {
+    let cut = rest.lastIndexOf('\n', limit);
+    if (cut < limit * 0.5) cut = rest.lastIndexOf(' ', limit);
+    if (cut < limit * 0.5) cut = limit;
+    out.push(rest.slice(0, cut).trimEnd());
+    rest = rest.slice(cut).trimStart();
+  }
+  if (rest) out.push(rest);
+  return out;
+}
+
+/** 텔레그램 update → 정규화된 레코드(메시지/콜백). */
+export function normalizeOwnUpdate(update) {
+  const message = update?.message ?? update?.edited_message ?? null;
+  if (message) {
+    const text = String(message.text ?? message.caption ?? '').trim();
+    if (!text) return null;
+    const userId = message.from?.id !== undefined ? String(message.from.id) : null;
+    const chatId = message.chat?.id !== undefined ? String(message.chat.id) : null;
+    if (!userId || !chatId) return null;
+    return {
+      updateId: Number(update.update_id), messageId: Number(message.message_id),
+      kind: 'message', text, userId, chatId, edited: Boolean(update.edited_message),
+    };
+  }
+  const callback = update?.callback_query ?? null;
+  if (callback) {
+    return {
+      updateId: Number(update.update_id), messageId: Number(callback.message?.message_id ?? 0),
+      kind: 'callback', text: String(callback.data ?? ''), userId: String(callback.from?.id ?? ''),
+      chatId: String(callback.message?.chat?.id ?? ''), callbackId: String(callback.id ?? ''),
+    };
+  }
+  return null;
+}
+
+/** 라우팅: 제어(즉시) / 상태(즉시) / 작업(에이전트 턴). */
+export function routeOwnMessage(parsed, { classifyControl } = {}) {
+  if (!parsed) return { route: 'ignore', reason: 'EMPTY' };
+  const control = classifyControl?.(parsed) ?? null;
+  if (control) return { route: 'control', control };
+  if (['status', 'tasks', 'help', 'queue'].includes(parsed.kind)) return { route: 'status', command: parsed.kind };
+  if (parsed.executable === false) return { route: 'agent' };
+  return { route: 'agent' };
+}
+
+/** getUpdates offset 영속(원자적 쓰기). */
+export function loadOffset(path) {
+  try {
+    const raw = JSON.parse(readFileSync(path, 'utf8'));
+    const value = Number(raw?.offset ?? 0);
+    return Number.isFinite(value) && value > 0 ? value : 0;
+  } catch { return 0; }
+}
+
+/**
+ * 세션 DB 에서 지정 세션의 assistant 텍스트를 읽는다(스트리밍/최종 답변의 정본).
+ * @returns {{id:number, text:string}|null}
+ */
+export function readAssistantMessages(db, sessionId, { afterId = 0, limit = 40 } = {}) {
+  if (!db || !sessionId) return [];
+  try {
+    const rows = db.prepare(`select id, content_json from messages where session_id = ? and role = 'assistant' and id > ? order by id asc limit ?`)
+      .all(String(sessionId), Number(afterId) || 0, Number(limit) || 40);
+    const out = [];
+    for (const row of rows) {
+      let parts = [];
+      try { parts = JSON.parse(row.content_json); } catch { parts = []; }
+      const texts = (Array.isArray(parts) ? parts : [])
+        .filter((part) => part?.type === 'text' && typeof part.text === 'string')
+        .map((part) => part.text);
+      if (texts.length === 0) continue;
+      out.push({ id: Number(row.id), text: texts.join('\n').trim() });
+    }
+    return out;
+  } catch { return []; }
+}
+
+/** 마지막 assistant 텍스트(진행 스냅샷/최종 답변). */
+export function lastAssistantText(db, sessionId, { afterId = 0 } = {}) {
+  const list = readAssistantMessages(db, sessionId, { afterId });
+  return list.length > 0 ? list[list.length - 1] : null;
+}
+
+export function createTelegramApi({ token, fetchImpl = globalThis.fetch, baseUrl = 'https://api.telegram.org' } = {}) {
+  const call = async (method, payload = {}, { timeoutMs = 25_000 } = {}) => {
+    let signal = null;
+    try { signal = AbortSignal.timeout(timeoutMs); } catch { signal = null; }
+    try {
+      const response = await fetchImpl(`${baseUrl}/bot${token}/${method}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+        ...(signal ? { signal } : {}),
+      });
+      const body = await response.json();
+      if (body?.ok === true) return { ok: true, result: body.result };
+      return { ok: false, errorCode: Number(body?.error_code ?? 0), description: String(body?.description ?? 'API_ERROR') };
+    } catch (error) {
+      return { ok: false, errorCode: 0, description: String(error?.code ?? error?.message ?? 'NETWORK_ERROR').slice(0, 120) };
+    }
+  };
+  return {
+    getMe: () => call('getMe', {}, { timeoutMs: 10_000 }),
+    getUpdates: ({ offset = 0, timeoutSec = 20, limit = 50 } = {}) => call('getUpdates', { offset, timeout: Math.max(0, timeoutSec), limit }, { timeoutMs: (timeoutSec + 10) * 1000 }),
+    sendMessage: (chatId, text, { replyTo = null } = {}) => call('sendMessage', { chat_id: chatId, text, ...(replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {}) }),
+    editMessage: (chatId, messageId, text) => call('editMessageText', { chat_id: chatId, message_id: messageId, text }),
+    answerCallback: (callbackId, text = '') => call('answerCallbackQuery', { callback_query_id: callbackId, ...(text ? { text } : {}) }),
+  };
+}
+
+/**
+ * 수신기 본체.
+ *
+ * @param {object} options
+ * @param {object} options.api                     텔레그램 API(주입)
+ * @param {string[]} options.allowedUserIds        상태를 바꿀 수 있는 사용자
+ * @param {string} options.sessionId               에이전트가 이어갈 세션
+ * @param {(text:string)=>Promise<{ok:boolean,text:string}>} options.runControl    controller CLI 호출
+ * @param {(args:{children:object})=>object} options.spawnAgent    에이전트 자식 프로세스 실행
+ * @param {(sinceId:number)=>Array} options.readAgentMessages      세션 DB assistant 메시지
+ * @param {()=>number} [options.agentMessageCursor]                현재 커서(턴 시작 시점)
+ * @param {Function} [options.log]
+ * @param {()=>number} [options.now]
+ * @param {number} [options.streamIntervalMs]
+ * @param {number} [options.pollTimeoutSec]
+ */
+export function createOwnGateway({
+  api,
+  allowedUserIds = [],
+  sessionId = null,
+  classifyControl = () => null,
+  runControl = null,
+  spawnAgent = null,
+  readAgentMessages = null,
+  agentMessageCursor = null,
+  log = async () => {},
+  now = () => Date.now(),
+  streamIntervalMs = 3_000,
+  pollTimeoutSec = 20,
+  maxQueue = 20,
+  onOffset = null,
+} = {}) {
+  const queue = [];
+  let turn = null;           // {startedAtMs, child, ackMessageId, chatId, text}
+  let lastCursor = 0;
+  let lastStreamAtMs = 0;
+  let stopping = false;
+  const stats = { received: 0, controls: 0, agentTurns: 0, ignored: 0, errors: 0, streamEdits: 0 };
+  // 백그라운드 작업 추적(테스트/종료 대기용) — 폴링을 막지 않으면서 완료를 기다릴 수 있게 한다.
+  const pending = new Set();
+  const track = (promise) => {
+    const task = Promise.resolve(promise).catch(() => {}).finally(() => pending.delete(task));
+    pending.add(task);
+    return task;
+  };
+  const settle = async () => { while (pending.size > 0) await Promise.all([...pending]); };
+
+  const isAllowed = (userId) => allowedUserIds.map(String).includes(String(userId ?? ''));
+
+  async function send(chatId, text, options = {}) {
+    for (const part of splitMessage(text)) {
+      const sent = await api.sendMessage(chatId, part, options);
+      if (!sent?.ok) { stats.errors += 1; await log({ event: 'OWN_SEND_FAILED', chatId, description: sent?.description ?? null }); }
+    }
+    return true;
+  }
+
+  /** 제어 명령은 폴링 루프에서 즉시 실행한다(에이전트 턴과 무관). */
+  async function handleControl(record, control) {
+    stats.controls += 1;
+    const started = now();
+    // 진행 중인 에이전트 자식이 있으면 먼저 그룹 종료(우리가 띄운 프로세스이므로 확실히 멈춘다).
+    if (control === 'stop' && turn?.child) {
+      try { turn.child.kill('SIGTERM'); } catch { /* ignore */ }
+      turn.cancelled = true;
+    }
+    let result = { ok: true, text: '' };
+    try { result = await runControl({ text: record.text, control }); } catch (error) { result = { ok: false, text: `⚠️ 제어 실행 실패: ${String(error?.code ?? error?.message ?? 'UNKNOWN').slice(0, 80)}` }; }
+    const elapsedMs = now() - started;
+    await log({ event: 'OWN_CONTROL', control, ok: result?.ok !== false, elapsedMs, text: String(record.text).slice(0, 80) });
+    await send(record.chatId, result?.text || (result?.ok ? '✅ 처리했습니다.' : '⚠️ 처리하지 못했습니다.'), { replyTo: record.messageId });
+    return result;
+  }
+
+  async function handleStatus(record, command) {
+    try {
+      const result = await runControl({ text: record.text, control: command });
+      await send(record.chatId, result?.text || '(내용 없음)', { replyTo: record.messageId });
+    } catch (error) {
+      await send(record.chatId, `⚠️ 상태 조회 실패: ${String(error?.code ?? error?.message ?? 'UNKNOWN').slice(0, 80)}`, { replyTo: record.messageId });
+    }
+  }
+
+  /** 다음 작업 실행(한 번에 하나). */
+  async function pump() {
+    if (turn || queue.length === 0 || stopping) return;
+    const item = queue.shift();
+    const startedAtMs = now();
+    lastCursor = Number(agentMessageCursor?.() ?? lastCursor) || lastCursor;
+    const ack = await api.sendMessage(item.chatId, ACK_TEXT, { replyTo: item.messageId });
+    const ackMessageId = ack?.ok ? Number(ack.result?.message_id ?? 0) : 0;
+    turn = { startedAtMs, text: item.text, chatId: item.chatId, ackMessageId, child: null, cancelled: false, cursor: lastCursor };
+    stats.agentTurns += 1;
+    await log({ event: 'OWN_TURN_START', chatId: item.chatId, text: String(item.text).slice(0, 120), sessionId, queue: queue.length });
+    let child = null;
+    try {
+      child = spawnAgent({ text: item.text, sessionId, onExit: (code) => { track(handleTurnExit(code)); } });
+      if (child && typeof child === 'object') turn.child = child;
+    } catch (error) {
+      await log({ event: 'OWN_TURN_SPAWN_FAILED', error: String(error?.code ?? error?.message ?? 'UNKNOWN').slice(0, 120) });
+      await finishTurn({ ok: false, text: `⚠️ 작업을 시작하지 못했습니다: ${String(error?.code ?? error?.message ?? 'UNKNOWN').slice(0, 80)}` });
+    }
+  }
+
+  async function handleTurnExit(code) {
+    if (!turn) return;
+    const snapshot = turn;
+    const elapsedMs = now() - snapshot.startedAtMs;
+    // 최종 답변: 세션 DB 의 assistant 텍스트(없으면 정직하게 실패 보고).
+    let finalText = '';
+    try {
+      const messages = readAgentMessages?.(snapshot.cursor) ?? [];
+      finalText = messages.length > 0 ? messages[messages.length - 1].text : '';
+    } catch { finalText = ''; }
+    if (snapshot.cancelled) {
+      await finishTurn({ ok: true, text: '⏹ 멈췄습니다. (이어서 하려면 "이어서 해")', elapsedMs });
+      return;
+    }
+    if (code !== 0 && !finalText) {
+      await finishTurn({ ok: false, text: `⚠️ 작업이 비정상 종료했습니다(code=${code}). 로그를 확인해 주세요.`, elapsedMs });
+      return;
+    }
+    await finishTurn({ ok: true, text: finalText || '✅ 작업이 끝났습니다. (응답 본문이 비어 있습니다)', elapsedMs });
+  }
+
+  async function finishTurn({ ok, text, elapsedMs = null }) {
+    const snapshot = turn;
+    turn = null;
+    const duration = elapsedMs ?? (snapshot ? now() - snapshot.startedAtMs : 0);
+    try { await log({ event: 'OWN_TURN_DONE', ok, durationMs: duration, chars: String(text ?? '').length }); } catch { /* ignore */ }
+    if (snapshot?.chatId) {
+      // 진행 메시지는 지우지 않고 "완료"로 마감 편집한 뒤, 최종 답변을 새 메시지로 보낸다.
+      if (snapshot.ackMessageId) {
+        try { await api.editMessage(snapshot.chatId, snapshot.ackMessageId, ok ? `✅ 완료 (${Math.round(duration / 1000)}초)` : `⚠️ 종료 (${Math.round(duration / 1000)}초)`); } catch { /* ignore */ }
+      }
+      if (text) await send(snapshot.chatId, text);
+    }
+    track(pump());
+  }
+
+  /** 진행 스냅샷(3초 간격) — 마지막 assistant 텍스트를 접어서 보여준다. */
+  async function streamTick() {
+    if (!turn || !turn.ackMessageId) return;
+    if (now() - lastStreamAtMs < streamIntervalMs) return;
+    lastStreamAtMs = now();
+    let text = '';
+    try {
+      const messages = readAgentMessages?.(turn.cursor) ?? [];
+      text = messages.length > 0 ? messages[messages.length - 1].text : '';
+    } catch { text = ''; }
+    const elapsed = Math.round((now() - turn.startedAtMs) / 1000);
+    const head = `⏳ 작업 중 · ${elapsed}초`;
+    const preview = text ? `\n\n${text.length > 600 ? `${text.slice(-600)}` : text}` : '\n\n(도구 실행 중…)';
+    const edited = await api.editMessage(turn.chatId, turn.ackMessageId, `${head}${preview}`);
+    if (edited?.ok) stats.streamEdits += 1;
+  }
+
+  async function handleRecord(record) {
+    stats.received += 1;
+    if (!record) return;
+    if (!isAllowed(record.userId)) {
+      stats.ignored += 1;
+      await log({ event: 'OWN_IGNORED_SENDER', userId: record.userId, chatId: record.chatId });
+      return;
+    }
+    if (record.kind === 'callback') {
+      try { await api.answerCallback(record.callbackId, '처리했습니다'); } catch { /* ignore */ }
+      return;
+    }
+    const parsed = parseOwnText(record.text);
+    const control = classifyControl(parsed);
+    if (control) { track(handleControl(record, control)); return; }
+    if (['status', 'tasks', 'help', 'queue'].includes(parsed?.kind)) { track(handleStatus(record, parsed.kind)); return; }
+    if (queue.length >= maxQueue) {
+      await send(record.chatId, '⚠️ 대기 중인 요청이 너무 많습니다. 현재 작업이 끝난 뒤 다시 보내주세요.', { replyTo: record.messageId });
+      return;
+    }
+    queue.push(record);
+    track(pump());
+  }
+
+  /** 한 번 폴링하고 처리한다(테스트/--once 용). */
+  async function pollOnce({ offset = 0, timeoutSec = 0 } = {}) {
+    const response = await api.getUpdates({ offset, timeoutSec });
+    if (!response?.ok) {
+      if (Number(response?.errorCode) === 409) {
+        await log({ event: 'OWN_POLL_CONFLICT', description: response.description ?? null });
+        return { ok: false, conflict: true, handled: 0, offset };
+      }
+      stats.errors += 1;
+      await log({ event: 'OWN_POLL_ERROR', description: response?.description ?? null });
+      return { ok: false, conflict: false, handled: 0, offset };
+    }
+    const updates = Array.isArray(response.result) ? response.result : [];
+    let nextOffset = offset;
+    for (const update of updates) {
+      const record = normalizeOwnUpdate(update);
+      nextOffset = Math.max(nextOffset, Number(update.update_id) + 1);
+      if (!record || record.edited) continue;
+      await handleRecord(record);
+    }
+    if (nextOffset !== offset) onOffset?.(nextOffset);
+    return { ok: true, conflict: false, handled: updates.length, offset: nextOffset };
+  }
+
+  /** 상주 루프: 폴링은 절대 턴에 막히지 않는다. */
+  async function run({ offset = 0 } = {}) {
+    let current = offset;
+    let backoffMs = 0;
+    while (!stopping) {
+      try {
+        const result = await pollOnce({ offset: current, timeoutSec: pollTimeoutSec });
+        if (result.ok) { current = result.offset; backoffMs = 0; }
+        else if (result.conflict) { backoffMs = 2_000; }
+        else { backoffMs = Math.min(15_000, Math.max(1_000, backoffMs * 2)); }
+      } catch (error) {
+        stats.errors += 1;
+        await log({ event: 'OWN_LOOP_ERROR', error: String(error?.code ?? error?.message ?? 'UNKNOWN').slice(0, 120) });
+        backoffMs = Math.min(15_000, Math.max(1_000, backoffMs * 2));
+      }
+      await streamTick();
+      if (backoffMs > 0) await new Promise((done) => setTimeout(done, backoffMs));
+      else await new Promise((done) => setTimeout(done, 200));
+    }
+    await log({ event: 'OWN_GATEWAY_STOP', ...stats });
+  }
+
+  return {
+    contract: OWN_GATEWAY_CONTRACT,
+    pollOnce,
+    run,
+    stop: () => { stopping = true; },
+    stats: () => ({ ...stats, queue: queue.length, turnAlive: Boolean(turn) }),
+    queueLength: () => queue.length,
+    /** 백그라운드(제어 실행·턴 진행)가 모두 끝날 때까지 대기 — 테스트/종료용. */
+    settle,
+  };
+}
+
+/**
+ * 텍스트 파싱 훅(주입 가능) — 기본은 commands.mjs 의 parseCommand 를 쓴다.
+ * (테스트에서 파서를 갈아끼우지 않고도 동작을 검증할 수 있게 분리)
+ */
+let parseOwnText = (text) => ({ kind: 'chat', arg: text, raw: text, executable: true });
+export function setOwnTextParser(fn) { parseOwnText = typeof fn === 'function' ? fn : parseOwnText; }
+
+/** goose run 자식 프로세스 기본 구현(그룹 종료 가능하게 detached). */
+export function spawnGooseAgent({ text, sessionId, gooseBin = '/root/.local/bin/goose', cwd = '/root', env = {}, onExit = null, logPath = null } = {}) {
+  // --max-turns: 게이트웨이와 동일한 상한을 둔다(무한 도구 루프 방지).
+  const maxTurns = String(process.env.GOOSE_OWN_MAX_TURNS ?? '200');
+  const args = ['run', '-r', '--session-id', String(sessionId), '-t', String(text), '-q', '--max-turns', maxTurns];
+  const child = spawn(gooseBin, args, { cwd, env: { ...process.env, GOOSE_MODE: 'auto', ...env }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  let stdout = '';
+  let stderr = '';
+  child.stdout?.on('data', (chunk) => { stdout += chunk.toString(); });
+  child.stderr?.on('data', (chunk) => { stderr += chunk.toString(); });
+  child.on('exit', (code, signal) => { onExit?.(code ?? (signal ? 143 : 1), { stdout, stderr }); });
+  child.on('error', () => { onExit?.(1, { stdout, stderr }); });
+  return child;
+}

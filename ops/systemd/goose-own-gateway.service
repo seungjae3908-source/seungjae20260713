@@ -1,0 +1,33 @@
+[Unit]
+Description=Goose Own Gateway (telegram single-channel receiver: instant stop + streaming progress)
+Documentation=file:///root/seungjae20260713/docs/gateway-control-architecture.md
+After=network-online.target
+Wants=network-online.target
+# goose-gateway.service(기본 게이트웨이)와 **동시에** 쓰지 않는다 — 같은 봇 토큰의
+# getUpdates 소비자는 하나만 존재할 수 있다(둘 다 켜면 409 Conflict).
+Conflicts=goose-gateway.service
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/root/seungjae20260713
+Environment=NODE_ENV=production
+Environment=GATEWAY_OWN=1
+# 에이전트가 이어갈 goose 세션 ID. 비어 있으면 <stateRoot>/ai-dev-loop/control/own-gateway.json 값을 쓴다.
+Environment=GOOSE_OWN_SESSION_ID=
+ExecStart=/usr/bin/node /root/seungjae20260713/tools/app-audit/gateway-control/controller.mjs \
+  --state-root /var/lib/investment-research-production own
+Restart=always
+RestartSec=5
+# 종료 시 진행 중 턴이 정리될 시간을 준다.
+TimeoutStopSec=30
+KillMode=mixed
+NoNewPrivileges=true
+PrivateTmp=true
+StandardOutput=append:/root/qa-staging/data/gw-control-logs/own-gateway.log
+StandardError=append:/root/qa-staging/data/gw-control-logs/own-gateway.log
+
+[Install]
+WantedBy=multi-user.target

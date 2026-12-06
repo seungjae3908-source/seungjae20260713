@@ -15,6 +15,7 @@
  *   - Gateway 자신·PM2·BTC Grid·PID 1 은 종료 대상에서 제외된다(task-control.mjs).
  */
 import { readFileSync, existsSync, writeFileSync } from 'node:fs';
+import { spawn as spawnCommand } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
 import { createRuntime } from './runtime.mjs';
 import { handleMessage, parseCommand, classifyControlKind } from './commands.mjs';
@@ -36,11 +37,12 @@ import { advanceSession, bootstrapCursor, describeCursor, emptyCursorDoc, markHa
 import { createReceivePipeline, RECEIVE_CONTRACT, ACK_SLA_MS } from './receive-loop.mjs';
 import { PEAK_RESUME_REASON, currentPeakWindowId, planPeakAction, executePeakAction } from './peak-control.mjs';
 import { PEEK_STATE_FILE, createPeekControl } from './telegram-peek.mjs';
+import { createOwnGateway, createTelegramApi, loadOffset, readAssistantMessages, spawnGooseAgent, setOwnTextParser } from './own-gateway.mjs';
 
 const REPO = resolve(dirname(new URL(import.meta.url).pathname), '../../..');
 const argv = process.argv.slice(2);
 // 서브커맨드는 위치와 무관하게 찾는다(--state-root 값과 혼동 금지).
-const SUBCOMMANDS = new Set(['status', 'stop', 'suspend', 'resume', 'goal', 'ask', 'chat-serve', 'poll', 'bridge', 'dispatch', 'queue', 'latency', 'peak']);
+const SUBCOMMANDS = new Set(['status', 'stop', 'suspend', 'resume', 'goal', 'ask', 'chat-serve', 'poll', 'bridge', 'dispatch', 'queue', 'latency', 'peak', 'own']);
 const sub = argv.find((token) => SUBCOMMANDS.has(token)) ?? 'status';
 const argValue = (flag, fallback = null) => { const index = argv.indexOf(flag); return index >= 0 && argv[index + 1] ? argv[index + 1] : fallback; };
 const hasFlag = (flag) => argv.includes(flag);
@@ -352,6 +354,107 @@ if (sub === 'queue') {
     ...stats.pendingList.map((item) => `  [대기 ${item.seq}] (${item.kind}) ${item.text}`),
     ...stats.recentDone.map((item) => `  [완료 ${item.seq}] (${item.kind}) ${item.text}`),
   ].join('\n'));
+  process.exit(0);
+}
+
+/* ── 자체 수신기(텔레그램 단일 채널, 우리가 getUpdates 소유) ──────────────
+ * goose 기본 게이트웨이는 턴을 직렬화해서 "멈춰"가 수 분 늦게 도착했다.
+ * 여기서는 폴링 루프가 에이전트 턴(자식 프로세스)에 막히지 않는다 → 중단이 즉시 먹는다.
+ * 제어(중단/재개/상태)는 기존 `ask` 경로(handleMessage)를 서브프로세스로 호출해 단일 규칙을 재사용한다.
+ */
+if (sub === 'own') {
+  const goose = loadGooseBotConfig();
+  if (!goose.token) { print({ ok: false, reason: 'GOOSE_BOT_TOKEN_MISSING' }); process.exit(2); }
+  const dbPath = argValue('--sessions-db', '/root/.local/share/goose/sessions/sessions.db');
+  const ownStatePath = controlPath(STATE_ROOT, 'own-gateway.json');
+  let saved = {};
+  try { saved = JSON.parse(readFileSync(ownStatePath, 'utf8')); } catch { saved = {}; }
+  const sessionId = argValue('--session-id', null) ?? (String(process.env.GOOSE_OWN_SESSION_ID ?? '').trim() || null) ?? saved.sessionId ?? null;
+  if (!sessionId) { print({ ok: false, reason: 'SESSION_ID_REQUIRED', hint: '--session-id <goose 세션 id>' }); process.exit(2); }
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(dbPath, { readOnly: true });
+  const maxMsg = db.prepare('select coalesce(max(id),0) as maxId from messages where session_id = ?');
+  const cursorOf = (sid) => Number(maxMsg.get(String(sid))?.maxId ?? 0) || 0;
+  /** 제어/상태는 기존 단일 경로(ask → handleMessage)로 실행한다(규칙 중복 금지). */
+  const runControlCli = async ({ text, control }) => {
+    const args = [resolve(REPO, 'tools/app-audit/gateway-control/controller.mjs'), '--state-root', STATE_ROOT, '--loop-id', LOOP_ID, 'ask', '--text', String(text)];
+    return await new Promise((done) => {
+      const child = spawnCommand(process.execPath, args, { cwd: REPO });
+      let out = '';
+      let err = '';
+      child.stdout?.on('data', (chunk) => { out += chunk.toString(); });
+      child.stderr?.on('data', (chunk) => { err += chunk.toString(); });
+      const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* ignore */ } }, 90_000);
+      child.on('exit', (code) => {
+        clearTimeout(timer);
+        const textOut = out.trim();
+        if (code === 0 && textOut) { done({ ok: true, text: textOut }); return; }
+        done({ ok: false, text: `⚠️ 제어 실행 실패(code=${code})${err ? `: ${err.trim().slice(0, 120)}` : ''}` });
+      });
+      child.on('error', (error) => { clearTimeout(timer); done({ ok: false, text: `⚠️ 제어 실행 오류: ${String(error?.message ?? error).slice(0, 80)}` }); });
+    });
+  };
+  const dryRun = hasFlag('--dry-run');
+  // 세션 ID 를 상태 파일에 남긴다 → systemd 유닛이 --session-id 없이 기동해도 같은 세션을 이어간다.
+  try { writeJsonAtomic(ownStatePath, { ...saved, sessionId, contract: 'goose-own-gateway/v1', updatedAtIso: new Date().toISOString() }); } catch { /* ignore */ }
+  // --api-base 는 격리 e2e(가짜 텔레그램 서버)용. 운영 기본값은 실제 API.
+  const api = createTelegramApi({ token: goose.token, baseUrl: argValue('--api-base', 'https://api.telegram.org') });
+  if (dryRun) {
+    const me = await api.getMe();
+    print({
+      dryRun: true, contract: 'goose-own-gateway/v1', sessionId, dbPath, allowedUsers: allow.users,
+      token: me.ok ? { ok: true, username: me.result?.username, id: me.result?.id } : { ok: false, description: me.description },
+      cursor: cursorOf(sessionId), offset: loadOffset(controlPath(STATE_ROOT, 'own-gateway-offset.json')),
+    });
+    process.exit(0);
+  }
+  const lock = acquirePollerLock(STATE_ROOT, 'own-gateway');
+  if (!lock.acquired) { print({ ok: false, reason: lock.reason, holder: lock.holder ?? null }); process.exit(0); }
+  setOwnTextParser(parseCommand);
+  const gateway = createOwnGateway({
+    api,
+    allowedUserIds: allow.users,
+    sessionId,
+    classifyControl: (parsed) => classifyControlKind(parsed, parsed?.raw ?? ''),
+    runControl: runControlCli,
+    spawnAgent: ({ text, sessionId: sid, onExit }) => spawnGooseAgent({
+      text, sessionId: sid, onExit,
+      cwd: REPO,
+      env: { GOOSE_MODE: 'auto', GATEWAY_OWN: '1' },
+    }),
+    readAgentMessages: (afterId) => readAssistantMessages(db, sessionId, { afterId }),
+    agentMessageCursor: () => cursorOf(sessionId),
+    log: (entry) => appendCommandLog(STATE_ROOT, { transport: 'own-gateway', ...entry }),
+    pollTimeoutSec: Number(argValue('--poll-timeout', '20')) || 20,
+  });
+  const writeOffset = (offset) => {
+    try { writeJsonAtomic(controlPath(STATE_ROOT, 'own-gateway-offset.json'), { offset, updatedAtIso: new Date().toISOString() }); } catch { /* ignore */ }
+  };
+  let stopping = false;
+  const shutdown = () => { stopping = true; gateway.stop(); };
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
+  const offset = loadOffset(controlPath(STATE_ROOT, 'own-gateway-offset.json'));
+  await appendCommandLog(STATE_ROOT, {
+    event: 'OWN_GATEWAY_START', pid: process.pid, sessionId, offset,
+    allowedUsers: allow.users, dbPath, contract: 'goose-own-gateway/v1',
+  });
+  if (hasFlag('--once')) {
+    const result = await gateway.pollOnce({ offset, timeoutSec: 0 });
+    await gateway.settle();
+    print({ ok: result.ok, conflict: result.conflict === true, handled: result.handled, offset: result.offset, stats: gateway.stats() });
+    if (result.offset !== offset) writeOffset(result.offset);
+    db.close();
+    releasePollerLock(lock.path);
+    process.exit(0);
+  }
+  try {
+    await gateway.run({ offset });
+  } finally {
+    try { db.close(); } catch { /* ignore */ }
+    releasePollerLock(lock.path);
+    await appendCommandLog(STATE_ROOT, { event: 'OWN_GATEWAY_STOP', stats: gateway.stats() });
+  }
   process.exit(0);
 }
 

@@ -95,7 +95,7 @@ systemd 가 ExecStart 인자를 확장하므로 `/proc/<pid>/cmdline` 에 토큰
 ## 7. 테스트
 
 ```bash
-node --test tools/app-audit/gateway-control/*.test.mjs      # 236 tests
+node --test tools/app-audit/gateway-control/*.test.mjs      # 246 tests
 node tools/app-audit/gateway-control/isolated-control-e2e.mjs   # 14/14 격리 시나리오
 node --test tools/app-audit/lib/ai-dev-loop/*.test.mjs      # 101 tests (회귀)
 ```
@@ -263,3 +263,54 @@ GATEWAY_PEEK_CONTROL=0 node ... bridge                   # 엿보기 없이 기�
 **남은 한계(정직하게)**: 엿보기 레인이 없으면 질문/지시는 여전히 현재 턴이 끝난 뒤에야 처리된다.
 게이트웨이가 턴을 직렬화하는 구조 자체를 바꾸려면 자체 수신기(우리가 getUpdates 를 소유하고
 `goose run --session-id` 로 턴을 실행)로 옮겨야 한다 — 그때 스트리밍/즉시 답변/턴 중 개입이 모두 가능해진다.
+
+## 12. 2026-12-06 5차 — 자체 수신기(telegram single channel) 로 전환
+
+승인 후 구현: `gateway-control/own-gateway.mjs` (계약 `goose-own-gateway/v1`).
+
+### 12.1 왜 바꿨나
+
+goose 기본 게이트웨이는 **폴링 → 턴 실행 → 폴링** 을 직렬화한다. 그래서 턴이 도는 동안
+새 메시지("멈춰")를 읽지 못한다. 우리가 수신기를 소유하면 폴링 루프가 에이전트 턴(자식 프로세스)에
+**절대 막히지 않으므로** 중단이 즉시 실행되고, 진행 상황을 편집으로 스트리밍할 수 있다.
+
+### 12.2 동작
+
+| 항목 | 내용 |
+|---|---|
+| 수신 | `getUpdates` long-poll(기본 20초), offset 을 `own-gateway-offset.json` 에 영속 |
+| 제어 | `stop`/`resume`/`reorder` 는 **즉시**(폴링 루프에서 서브프로세스 `controller.mjs ask` 재사용, 규칙 단일화) + 진행 중 에이전트 자식도 그룹 종료 |
+| 상태 | `/status`·`/tasks`·`/help`·`/queue` 즉시 응답 |
+| 작업/질문 | ACK(`📥 접수`) 후 `goose run -r --session-id <S> -q --max-turns N -t "<text>"` 를 **자식 프로세스**로 실행(턴 직렬화, 큐 최대 20) |
+| 답변 | `sessions.db` 의 assistant 텍스트(결정적) → 4000자 분할 전송 |
+| 스트리밍 | 접수 메시지를 3초마다 편집(경과 초 + 최근 텍스트 600자), 완료 시 `✅ 완료 (N초)` 로 마감 |
+| 권한 | 발신자 userId 허용목록만. 그룹/자동매매방 발신 무시 + `OWN_IGNORED_SENDER` 로그 |
+| 안전 | 같은 봇 토큰 소비자는 하나(유닛 `Conflicts=goose-gateway.service`), 409 는 backoff, HTTP 타임아웃 |
+
+### 12.3 전환/되돌리기 (`ops/systemd/switch-channel.sh`)
+
+```bash
+# 계획 확인(dry-run)
+bash ops/systemd/switch-channel.sh own --session-id 20261126_1
+# 실제 전환(건강검사 4회 + 실패 시 자동 롤백)
+bash ops/systemd/switch-channel.sh own --session-id 20261126_1 --apply
+# 되돌리기
+bash ops/systemd/switch-channel.sh legacy --apply
+```
+
+전환 절차: legacy 중지 → own 기동 → 12초 건강검사(프로세스/세션/폴링오류) → 실패면 자동으로 legacy 복구.
+
+### 12.4 전환 결과(2026-12-06 14:33 KST)
+
+- `goose-gateway.service` inactive / `goose-own-gateway.service` active
+- 메모리: 사용 2746MB → **1648MB** (게이트웨이 상주 753MB 회수)
+- `OWN_GATEWAY_START {sessionId:20261126_1, pid:504205}`, `pending_update_count: 0`
+- 에이전트 사전 점검: `goose run -r --session-id 20261126_1 -q --max-turns 5` → `OWN_GATEWAY_PREFLIGHT_OK` 확인
+
+### 12.5 남은 일(다음 단계)
+
+1. 인라인 버튼 승인(callback_query 처리 골격은 이미 있음) + 위험 명령 승인 게이트
+2. 포럼 토픽=작업 스레드, 로그/patch `sendDocument`
+3. 음성(ogg→STT)·이미지(비전) 입력
+4. 중복 응답 정리: 게이트웨이 세션 외에 **SSH 터미널 세션(pts/1)** 으로도 같은 메시지가 들어오는 경로가
+   있으면 답이 두 곳에서 나온다 → 한 경로만 남긴다(운영 확인 필요).
