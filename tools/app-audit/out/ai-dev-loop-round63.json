@@ -1,0 +1,68 @@
+{
+  "round": 63,
+  "generatedAtIso": "2026-12-05T05:10:00+09:00",
+  "type": "development",
+  "feature": "exchange-connection (account storage configuration notice)",
+  "changedFiles": [
+    "stock-analyzer/src/lib/supabase-env-requirements.ts (new)",
+    "stock-analyzer/src/lib/supabase.ts",
+    "stock-analyzer/src/pages/account.tsx",
+    "stock-analyzer/src/lib/account-storage-config-notice.test.ts (new)",
+    "stock-analyzer/e2e/readonly-gate/feature-route-gate.spec.ts",
+    "stock-analyzer/e2e/readonly-gate/api-observability.spec.ts (new)",
+    "stock-analyzer/e2e/readonly-gate/market-observability.spec.ts (new)",
+    "stock-analyzer/playwright.gate-plain.config.ts (new)"
+  ],
+  "tests": {
+    "newUnit": "5/5 pass",
+    "feSuite": {
+      "tests": 422,
+      "pass": 420,
+      "fail": 2,
+      "failClass": "BLOCKED_TEST_INFRA"
+    },
+    "e2eMock": {
+      "passed": 24,
+      "skipped": 1
+    },
+    "e2ePlain": {
+      "passed": 24,
+      "skipped": 1,
+      "plus": "config-missing notice verified"
+    },
+    "tsc": {
+      "stock-analyzer": 0,
+      "api-server": 0
+    }
+  },
+  "evidence": {
+    "missingKeysShown": [
+      "VITE_SUPABASE_URL"
+    ],
+    "secretPatternExposed": false,
+    "refreshButton": "present"
+  },
+  "marketEntrypoints": {
+    "KR_STOCK": "account fallback",
+    "US_STOCK": "account fallback",
+    "CRYPTO_SPOT": "account fallback",
+    "CRYPTO_FUTURES": "account fallback",
+    "verdict": "BLOCKED without session"
+  },
+  "protection": {
+    "changed": false,
+    "manifest": "39/40 (run-research-loop.js pre-existing)",
+    "queue": {
+      "total": 82,
+      "open": 11,
+      "done": 63,
+      "blocked": 8,
+      "sha256Prefix": "c1f5efd3a17c"
+    }
+  },
+  "criteria": {
+    "total": 130,
+    "pass": 18,
+    "note": "no change; auth session still required"
+  }
+}

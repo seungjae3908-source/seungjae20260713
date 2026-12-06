@@ -1,0 +1,153 @@
+{
+  "round": 68,
+  "title": "4개 시장 캔들 REST 공개 GET 실측 및 제품 결함 수정",
+  "generatedAtIso": "2026-12-05T09:40:00+09:00",
+  "protection": {
+    "changed": false,
+    "branch": "agent/research-ui-markets-20261202",
+    "head": "1c9124231",
+    "manifest": "39/40",
+    "manifestDiff": ["scripts/run-research-loop.js"],
+    "cronLines": 42,
+    "cronSha1": "d4fb7617",
+    "pm2": "26/26",
+    "healthz": 200,
+    "apiHealth": 200,
+    "btcGridPid": 4022323,
+    "queue": { "total": 82, "open": 11, "done": 63, "blocked": 8, "sha256Prefix": "c1f5efd3a17c" },
+    "safety": {
+      "executionAuthority": "NONE",
+      "liveTrading": false,
+      "autoTrading": false,
+      "paidFallback": false,
+      "realOrderEnabledDashboardPayload": false,
+      "deploymentEnvObserved": { "REAL_ORDER_ENABLED": true, "PRIVATE_TRADING_API_ALLOWED": true, "LIVE_TRADING": false, "AUTO_TRADING": false, "ACTIVATION": false }
+    }
+  },
+  "markets": {
+    "KR_STOCK": {
+      "symbol": "005930",
+      "providers": ["kiwoom(private key required, unmeasured)", "toss", "yahoo(public hedge, measured)"],
+      "endpoint": "https://query1.finance.yahoo.com/v8/finance/chart/005930.KS?interval=5m&range=1d",
+      "httpStatus": 200,
+      "bars": 73,
+      "currency": "KRW",
+      "timezone": "Asia/Seoul",
+      "gmtoffsetSeconds": 32400,
+      "ordering": "ascending",
+      "verdict": "PARTIAL_PASS_PROVIDER / UNAVAILABLE_PRIMARY / BLOCKED_BACKEND"
+    },
+    "US_STOCK": {
+      "symbol": "AAPL",
+      "providers": ["yahoo(public)"],
+      "endpoint": "https://query1.finance.yahoo.com/v8/finance/chart/AAPL?interval=5m&range=1d",
+      "httpStatus": 200,
+      "bars": 79,
+      "currency": "USD",
+      "timezone": "America/New_York",
+      "gmtoffsetSeconds": -18000,
+      "ordering": "ascending",
+      "verdict": "PASS_PROVIDER / BLOCKED_BACKEND"
+    },
+    "CRYPTO_SPOT": {
+      "symbol": "BTC",
+      "providers": ["upbit(public)"],
+      "endpoint": "https://api.upbit.com/v1/candles/minutes/5?market=KRW-BTC&count=3 ; /v1/candles/days?market=KRW-BTC&count=2",
+      "httpStatus": 200,
+      "bars": 3,
+      "ordering": "provider newest-first, route reverses to ascending",
+      "timeField": "candle_date_time_utc(+Z) = candle open",
+      "verdict": "PASS_PROVIDER / BLOCKED_BACKEND"
+    },
+    "CRYPTO_FUTURES": {
+      "symbol": "BTCUSDT",
+      "providers": ["bitget(public USDT-FUTURES)"],
+      "endpoint": "https://api.bitget.com/api/v2/mix/market/candles?symbol=BTCUSDT&productType=USDT-FUTURES&granularity=5m&limit=200",
+      "httpStatus": 200,
+      "bars": 200,
+      "ordering": "ascending (200/200 monotonic)",
+      "verdict": "PASS_PROVIDER / BLOCKED_BACKEND"
+    }
+  },
+  "appBackendProbe": {
+    "results": [
+      "GET /api/crypto/spot/candles -> LOGIN_REQUIRED",
+      "GET /api/crypto/futures/candles -> LOGIN_REQUIRED",
+      "GET /api/stocks/005930/candles -> LOGIN_REQUIRED",
+      "GET /api/stocks/AAPL/candles -> LOGIN_REQUIRED"
+    ],
+    "verdict": "BLOCKED_NO_SESSION",
+    "note": "mock substitution not used"
+  },
+  "defects": [
+    {
+      "id": "D8-1",
+      "severity": "P2",
+      "title": "/api/crypto/futures/candles returned descending order (reverse of Bitget's ascending payload), inconsistent with spot endpoint",
+      "evidence": "live probe limit=200 ascending; route used payload.data.reverse()",
+      "fixed": true,
+      "file": "api-server/src/routes/crypto.ts"
+    },
+    {
+      "id": "D8-2",
+      "severity": "P2",
+      "title": "/stock-info futures tab used candles.at(-1) as latest; with descending payload it displayed the oldest bar as latest",
+      "fixed": true,
+      "file": "stock-analyzer/src/pages/stock-info.tsx",
+      "helper": "stock-analyzer/src/lib/chart-candle-normalizer.ts latestCandleByTime"
+    }
+  ],
+  "changedFiles": [
+    "api-server/src/routes/crypto.ts",
+    "stock-analyzer/src/pages/stock-info.tsx",
+    "stock-analyzer/src/lib/chart-candle-normalizer.ts",
+    "stock-analyzer/src/lib/chart-candle-normalizer.test.ts"
+  ],
+  "newFiles": ["docs/app-audit-round68-report.md", "tools/app-audit/out/ai-dev-loop-round68.json"],
+  "tests": {
+    "targeted": { "file": "chart-candle-normalizer.test.ts", "tests": 19, "pass": 19, "fail": 0 },
+    "feFull": { "tests": 460, "pass": 458, "fail": 2 },
+    "feBlockedInfra": ["src/lib/paper-flat-recovery-backend.test.ts", "src/lib/paper-trading-storage.test.ts"],
+    "newFailures": 0,
+    "tscFe": 0,
+    "tscApiServer": 0,
+    "apiServerRouteTests": "BLOCKED_NO_RUNNER"
+  },
+  "screen": {
+    "routes": ["/stock-info", "/crypto"],
+    "mode": "unauthenticated, 390x844",
+    "result": "account screen (STORAGE_NOT_CONFIGURED), apiCalls 0, writes 0, pageErrors 0",
+    "verdict": "BLOCKED"
+  },
+  "safetyTrace": {
+    "verdict": "SAFETY_REVIEW_REQUIRED",
+    "flagReferences": [
+      "api-server/src/routes/trade-automation.ts:1733",
+      "api-server/src/services/member-auto-trading-background-worker.service.ts:1757",
+      "api-server/src/services/member-auto-trading-live-arm.service.ts:13",
+      "api-server/src/services/spot-live-limited-capability.service.ts:146",
+      "api-server/src/services/futures-live-limited-capability.service.ts:84",
+      "api-server/src/services/manual-paper-canonical-runtime-readiness.service.ts:289"
+    ],
+    "blockingEvidence": [
+      "spotLiveCapabilityDecision adds LIVE_TRADING_OFF / ORDER_EXECUTION_ENABLED_OFF / ACTIVATION_OFF when flags off",
+      "serverLiveEnabledForPlan -> evaluateTradingPlan -> trade-automation-risk.service.ts:313 LIVE_EXECUTION_DISABLED",
+      "trade-execution.service.ts:1149/1151 re-checks liveExecutionEnabled and uses capabilityDecision.blockCodes[0]",
+      "liveAutoAuthorityRequested requires AUTO_TRADING && LIVE_TRADING && REAL_ORDER_ENABLED && PRIVATE_TRADING_API_ALLOWED && LIVE_AUTOMATIC_TRADING_ENABLED && MEMBER_AUTO_TRADING_LIVE_BACKGROUND_ENABLED (false in prod)",
+      "livePolicyAuthorityActive true only restricts order-limit changes (409)"
+    ],
+    "orderCreateCallSites": [
+      "api-server/src/routes/trade-automation.ts",
+      "api-server/src/services/trade-automation.service.ts",
+      "api-server/src/services/member-auto-trading-background-worker.service.ts",
+      "api-server/src/features/member-investment/member-investment.provider.ts (throws REAL_ORDER_EXECUTION_DISABLED)"
+    ],
+    "reason": "code trace supports blocking, but api-server test runner is unavailable so pre-submission block tests could not be executed; no order call was made"
+  },
+  "dashboard": { "P": 8, "S": 76, "B": 46, "N": 1, "total": 130, "verificationRate": "6.2%" },
+  "nextWork": [
+    "api-server 실행형 테스트 경로 확보(러너 또는 인증 없는 계약 하네스)",
+    "인증 승인 시 4개 시장 캔들 API 응답 ↔ 공개 원본 대조 E2E",
+    "키움 1순위 공급자 실측은 운영자 승인 필요(UNAVAILABLE 유지)"
+  ]
+}

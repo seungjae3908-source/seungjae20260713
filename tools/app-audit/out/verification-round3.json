@@ -1,0 +1,41 @@
+{
+  "generatedAtIso": "2026-12-02T19:20:00.000Z",
+  "round": 3,
+  "backendUnit": {
+    "command": "cd api-server && node ./test.mjs unit",
+    "pass": 2762,
+    "fail": 0
+  },
+  "frontendTypecheck": {
+    "command": "cd stock-analyzer && npx tsc -p tsconfig.json --noEmit",
+    "result": "PASS"
+  },
+  "frontendUnit": {
+    "command": "cd stock-analyzer && npx tsx --test src/lib/*.test.ts",
+    "pass": 356,
+    "fail": 0
+  },
+  "frontendBuild": {
+    "command": "npx vite build --outDir /tmp/audit-ui-build3",
+    "result": "PASS",
+    "bundleContainsSafetyGate": true
+  },
+  "integration": {
+    "command": "npx tsx --test src/routes/trade-automation-safety-gate.route.test.ts",
+    "pass": 3,
+    "fail": 0
+  },
+  "paperForward": {
+    "command": "node tools/app-audit/paper-forward-observation.mjs",
+    "observedDays": 30.48,
+    "verdict": "PAPER_FORWARD_CONTINUE"
+  },
+  "uiContract": {
+    "title": "화면 표시 수치 == API 배열 집계",
+    "result": "PASS",
+    "tests": [
+      "auto-trading-safety-gate.test.ts (드리프트 2건)",
+      "auto-trading-safety-gate-page-contract.test.ts (마운트/읽기전용/폴링중단 3건)"
+    ]
+  }
+}

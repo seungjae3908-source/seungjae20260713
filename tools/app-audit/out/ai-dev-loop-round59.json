@@ -1,0 +1,135 @@
+{
+  "contract": "ai-dev-loop-round-v1",
+  "round": 59,
+  "atKst": "2026-12-05T03:33:00+09:00",
+  "goal": "4173 서버 사전 점검 + 로그인 스크립트 검토(기동·세션 생성·E2E 실행 없음)",
+  "port4173": {
+    "listening": false,
+    "httpStatus": 0,
+    "occupyingPids": [],
+    "viteProcesses": []
+  },
+  "serverPlan": {
+    "command": "node ./e2e/support/start-vite-e2e-server.mjs vite.config.ts",
+    "cwd": "stock-analyzer",
+    "conditions": [
+      "cwd 가 stock-analyzer 여야 함(node_modules/vite 경로 계산)",
+      "인자 config 는 allowlist(vite.config.ts | vite.research-workspace.config.ts)만 허용",
+      "포트는 RESEARCH_E2E_PORT(기본 4173), --strictPort 라 점유 시 즉시 실패",
+      "VITE_PHASE4..12_E2E=true 강제 주입"
+    ],
+    "logs": "stdio inherit — 파일 로그 없음(필요 시 nohup 시 stdout/stderr 리다이렉트를 운영자가 지정)",
+    "stop": "SIGINT/SIGTERM → child(vite) kill, 부모 종료",
+    "startedThisRound": false
+  },
+  "blockingFinding": {
+    "id": "E2E_SERVER_USES_MOCK_SUPABASE",
+    "detail": "start-vite-e2e-server.mjs 가 VITE_SUPABASE_URL=http://127.0.0.1:4173/__e2e-supabase, VITE_SUPABASE_ANON_KEY='e2e-public-anon-key' 를 강제 주입한다. vite.config.ts 에 해당 경로 핸들러가 없어 **4173 에서 실제 계정 로그인은 성립하지 않는다**.",
+    "impact": "4173 기반 storageState 생성은 불가(성공하더라도 mock/무효 세션). 실제 데이터 E2E 는 실 오리진(운영/스테이징 URL 또는 실 Supabase env 로 띄운 로컬 서버)에서만 가능.",
+    "apiProxy": "vite.config.ts 는 /api → API_SERVER_URL ?? http://127.0.0.1:8080 프록시(8220 아님) — API 는 실제 서버"
+  },
+  "loginScriptReview": {
+    "chromiumFromPlaywrightTest": {
+      "ok": true,
+      "evidence": "require('./node_modules/@playwright/test') 에 chromium 존재, launch 함수"
+    },
+    "selectors": {
+      "recommended": {
+        "id": "input[autocomplete=\"username\"] 또는 form input:first-child",
+        "password": "input[type=\"password\"]",
+        "submit": "button[type=\"submit\"]",
+        "success": "getByText('로그아웃')"
+      },
+      "issue": "아이디 입력은 type 속성이 없는 <input>(기본 text) 이므로 CSS 속성 선택자 input[type=\"text\"] 는 매칭되지 않는다",
+      "source": "stock-analyzer/src/pages/account.tsx:132-136"
+    },
+    "credentialInput": "read -r / read -r -s (셸 전용) — 스크립트 규칙 준수",
+    "saveAfterSuccess": true,
+    "outPath": "/root/.config/qa-readonly-storage-state.json",
+    "umask": "077 + chmod 600",
+    "countsOnly": true,
+    "refreshPolicy": "POST refresh 차단 시 BLOCKED_SESSION_REFRESH 분류, 우회 금지"
+  },
+  "storageStateGeneration": {
+    "feasible": false,
+    "reason": "4173 mock Supabase — 실 세션 생성 불가",
+    "fileCreated": false,
+    "fileExists": false
+  },
+  "optionsRequiringApproval": [
+    {
+      "id": "A1",
+      "desc": "운영/스테이징 URL 로 읽기 전용 로그인(PRODUCTION_BASE_URL + PRODUCTION_READONLY_E2E=true + QA 계정)",
+      "risk": "외부 실서비스 접속(조회 전용), 네트워크 필요",
+      "needs": [
+        "URL",
+        "QA 자격증명",
+        "승인"
+      ]
+    },
+    {
+      "id": "A2",
+      "desc": "로컬 Vite 를 실 Supabase env 로 기동(래퍼 미사용) 후 로그인",
+      "risk": "실 프로젝트 인증 엔드포인트 사용, 로컬 프로세스 추가",
+      "needs": [
+        "VITE_SUPABASE_URL/ANON_KEY 노출 범위 승인",
+        "승인"
+      ]
+    },
+    {
+      "id": "B",
+      "desc": "mock 세션 기반 UI 계약 E2E 유지(실데이터 아님)",
+      "risk": "데이터 PASS 로 표기 불가(UI_CONTRACT_PASS 로만)",
+      "needs": [
+        "분류 기준 승인"
+      ]
+    }
+  ],
+  "protected": {
+    "head": "1c91242316",
+    "branch": "agent/research-ui-markets-20261202",
+    "crontabLines": 42,
+    "crontabSha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+    "disabledResearchTimers": 9,
+    "pm2": "26/26 online",
+    "healthz": 200,
+    "apiHealth": 200,
+    "btcGridPid": 4022323,
+    "scannerSha256": "e2194b3f82394c10a0d7b239e48b8c82a19b0b1e0b8636c083b7dbc6ba66b873",
+    "protectedManifest": {
+      "entries": 40,
+      "headMatch": 40,
+      "worktreeMatch": 39
+    },
+    "runResearchLoop": "선행 미커밋 유지",
+    "safety": {
+      "executionAuthority": "NONE",
+      "liveTrading": false,
+      "paidFallback": false,
+      "autoTrading": false,
+      "realOrderEnabled": false,
+      "privateTradingApiAllowed": false
+    }
+  },
+  "queue": {
+    "counts": {
+      "total": 82,
+      "open": 11,
+      "done": 63,
+      "blocked": 8
+    },
+    "sha256": "c1f5efd3a17c7907c688ed2e3777558db27654a93aa83926fe0454a74d4e32a7",
+    "approvalPending": 11,
+    "blocked": 8,
+    "orphan": 141,
+    "unchanged": true
+  },
+  "execution": {
+    "e2eRan": false,
+    "serverStarted": false,
+    "storageStateCreated": false,
+    "codeChanged": false,
+    "queueChanged": false
+  },
+  "verdict": "준비 조사 완료 — 4173 mock Supabase 로 인해 세션 생성 경로 재결정 필요. 보호·큐·코드 변경 0."
+}

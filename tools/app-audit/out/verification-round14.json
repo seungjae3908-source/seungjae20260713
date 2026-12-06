@@ -1,0 +1,104 @@
+{
+ "round": 14,
+ "task": "P3-SIGNAL-EVAL-SAMPLE-PRODUCER",
+ "title": "4시장 signal-eval 자연 표본에 손절가·목표가·확정 데이터 시각 기록(생산 공백 해소)",
+ "generatedAtIso": "2026-12-02T15:36:00.460915+00:00",
+ "probe": {
+  "script": "tools/app-audit/out/probe-signal-eval-producer.ts",
+  "raw": "tools/app-audit/out/probe-signal-eval-producer.json",
+  "writesPerformed": 0
+ },
+ "reaggregation": {
+  "source": "/root/signals_history.jsonl (실제 스캐너 사이클)",
+  "cycles": 1287,
+  "uniqueNaturalCandidates": 421,
+  "beforeFixBridgeView": {
+   "natural": 421,
+   "evaluable": 0,
+   "missing": 421
+  },
+  "afterFixScannerEvidence": {
+   "natural": 421,
+   "evaluable": 349,
+   "missing": 72,
+   "missingReasons": {
+    "TARGET1_MISSING": 72,
+    "DATA_TIMESTAMP_INVALID": 72
+   }
+  },
+  "byMarket": {
+   "CRYPTO_FUTURES": {
+    "natural": 421,
+    "evaluableBefore": 0,
+    "evaluableAfter": 349
+   }
+  },
+  "otherMarkets": {
+   "KR_STOCK": "보호 대상 실시간 검색기(/root/watch_kr_stock_signals.mjs) 생산 — 이번 라운드 변경 없음(MISSING 유지)",
+   "US_STOCK": "보호 대상 실시간 검색기(/root/watch_us_stock_signals.mjs) 생산 — 변경 없음(MISSING 유지)",
+   "CRYPTO_SPOT": "보호 대상 실시간 검색기(/root/watch_spot_signals.mjs) 생산 — 변경 없음(MISSING 유지)"
+  }
+ },
+ "findings": [
+  {
+   "id": "F1",
+   "status": "FIXED",
+   "summary": "브리지(sync_bridge_candidates.mjs)가 스캐너가 이미 계산한 targetRef·barTs·lastBarTs·grade를 버려 하류 자연 표본에서 목표가·확정 봉 시각이 사라졌다. 순수 모듈(scanner-bridge-signal.mjs)로 변환을 분리하고 증거 필드를 보존. 실제 이력 421건 재집계: 평가가능 0 → 349, MISSING 421 → 72(TARGET1_MISSING/DATA_TIMESTAMP_INVALID, 구형 후보)."
+  },
+  {
+   "id": "F2",
+   "status": "FIXED",
+   "summary": "결측 사유 어휘가 12차 signalEvaluability 규칙과 동일하도록 정렬(naturalSampleEvidence) — MISSING을 승/패/0으로 대체하지 않음."
+  },
+  {
+   "id": "F3",
+   "status": "FIXED",
+   "summary": "브리지가 자기 실행 시에만 타이머를 시작하도록 가드 추가(import 안전) + checkAndSync export로 테스트 가능하게 함."
+  },
+  {
+   "id": "F4",
+   "status": "NO_CHANGE_VERIFIED",
+   "summary": "스캐너 피드(latest_scanner_signals.json)는 보호 대상 live 검색기(watch_*_signals.mjs)가 생산하므로 변경하지 않았다. 해당 피드는 여전히 손절가·목표가를 담지 않아 MISSING이며, 보호 조건 위반을 피하기 위해 BLOCKED 후속 항목으로 등록."
+  },
+  {
+   "id": "F5",
+   "status": "NO_CHANGE_VERIFIED",
+   "summary": "bridge-sync는 PM2 online으로 구 코드를 실행 중이다. 파일 수정은 다음 자연 재시작 시 적용되며, 이번 라운드에서 PM2 재시작/배포는 하지 않았다(보호 조건)."
+  }
+ ],
+ "tests": {
+  "newContractTests": "6/6 PASS (api-server/src/services/scanner-bridge-natural-sample.test.ts)",
+  "backendUnit": "2833/2833 PASS (2,827 + 신규 6)",
+  "backendTypecheck": "PASS (tsc -p tsconfig.json --noEmit)",
+  "frontendTypecheck": "PASS",
+  "frontendUnit": "397/397 PASS",
+  "frontendBuild": "PASS",
+  "flakeHarness": "0/24 (13차 수정 유지 확인)"
+ },
+ "protectedIntegrity": {
+  "head": "1c9124231",
+  "crontabLines": 42,
+  "crontabSha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+  "btcGridPid": 4022323,
+  "fundingV2Prefix": "923103039780502db694",
+  "derivativesPrefix": "c63bc2256862474e7eb6",
+  "manifestPrefix": "de7a7335cbdc9f373cab",
+  "stage2": "42/42 OK",
+  "pm2Online": 26,
+  "healthz8080": 200,
+  "deploy": false,
+  "pm2Restart": false,
+  "merge": false,
+  "push": false,
+  "liveOrders": 0,
+  "executionAuthority": "NONE"
+ },
+ "blockedPreserved": [
+  "P0-DEPLOY-SHA-LINEAGE",
+  "P1-AUTHENTICATED-READONLY-PROBE",
+  "P2-2-MOBILE-PC-UI-VERIFY",
+  "E2E-AUTHENTICATED-USER-FLOW",
+  "P3-RESEARCH-LOOP-HASH",
+  "P3-STAGE6-H1"
+ ]
+}

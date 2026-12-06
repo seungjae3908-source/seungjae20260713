@@ -1,0 +1,83 @@
+{
+  "probe": "P3-SIGNAL-EVAL-EVENT-PRODUCER",
+  "generatedAtIso": "2026-12-02T15:47:12.762Z",
+  "readOnly": true,
+  "writesPerformed": 0,
+  "sources": {
+    "scan": {
+      "path": "/root/futures_scan_latest.json",
+      "exists": true,
+      "scannedAt": "2026-12-02T15:43:58.641Z",
+      "candidates": 2
+    },
+    "history": {
+      "path": "/root/signals_history.jsonl",
+      "cycles": 1289
+    },
+    "scannerCode": {
+      "path": "/root/futures_signal_scanner.mjs",
+      "exists": true,
+      "sha256": "e2194b3f82394c10a0d7b239e48b8c82a19b0b1e0b8636c083b7dbc6ba66b873"
+    }
+  },
+  "historyPlan": {
+    "plannedEvents": 532,
+    "uniqueSignalIds": 351,
+    "duplicateIds": 181,
+    "skippedReasons": {
+      "TARGET1_MISSING": 2046,
+      "DATA_TIMESTAMP_INVALID": 2046
+    },
+    "planErrors": 0,
+    "errorCodes": {}
+  },
+  "currentScan": {
+    "plannedEvents": 2,
+    "skipped": [],
+    "events": [
+      {
+        "signalId": "scan-0616ff7880d755f83e90b185ba8085a9",
+        "symbol": "MEMEUSDT",
+        "direction": "LONG",
+        "entry": 0.0006008,
+        "stop": 0.000565,
+        "target": 0.000655,
+        "signalTimestamp": "2026-12-02T15:43:58.641Z",
+        "dataTimestamp": "2026-12-02T15:15:00.000Z",
+        "featureCutoff": "2026-12-02T15:15:00.000Z",
+        "horizon": "SCALP",
+        "regime": "UNKNOWN",
+        "executionAuthority": "NONE"
+      },
+      {
+        "signalId": "scan-cc8381ad789b3fc7b88b2bf3bed74a77",
+        "symbol": "VANAUSDT",
+        "direction": "LONG",
+        "entry": 0.6773,
+        "stop": 0.668982,
+        "target": 0.689762,
+        "signalTimestamp": "2026-12-02T15:43:58.641Z",
+        "dataTimestamp": "2026-12-02T15:15:00.000Z",
+        "featureCutoff": "2026-12-02T15:15:00.000Z",
+        "horizon": "SCALP",
+        "regime": "UNKNOWN",
+        "executionAuthority": "NONE"
+      }
+    ]
+  },
+  "idempotency": {
+    "inserted": 2,
+    "unchanged": 2,
+    "note": "같은 이벤트를 두 번 기록하면 두 번째는 inserted=false(중복 없음)"
+  },
+  "outcomeGuard": {
+    "premature": "SCANNER_OUTCOME_EVALUATED_BEFORE_FIRST_CLOSED_BAR",
+    "outcomeCreated": 1
+  },
+  "notes": [
+    "메모리 저장소만 사용했고 어떤 원장/파일도 쓰지 않았다.",
+    "Outcome은 확정 봉 이후 평가에서만 생성되며, 비용/수량 모델이 없으므로 netPnl·netReturnPercent는 null이다.",
+    "KR/US/SPOT 피드는 보호 대상 검색기 생산이므로 이 생산자 경로에 아직 연결되지 않았다(MISSING 유지)."
+  ],
+  "executionAuthority": "NONE"
+}

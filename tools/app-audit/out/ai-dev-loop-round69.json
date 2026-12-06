@@ -1,0 +1,154 @@
+{
+  "round": 69,
+  "title": "api-server 테스트 러너 공백 조사 (읽기 전용)",
+  "status": "APPROVAL_REQUIRED",
+  "generatedAtIso": "2026-12-05T10:05:00+09:00",
+  "changedFiles": [],
+  "newFiles": [
+    "docs/app-audit-round69-report.md",
+    "tools/app-audit/out/ai-dev-loop-round69.json"
+  ],
+  "protection": {
+    "branch": "agent/research-ui-markets-20261202",
+    "head": "1c9124231",
+    "manifest": "39/40",
+    "manifestDiff": [
+      "scripts/run-research-loop.js"
+    ],
+    "cronLines": 42,
+    "cronSha1": "d4fb7617",
+    "pm2": "26/26",
+    "healthz": 200,
+    "apiHealth": 200,
+    "btcGridPid": 4022323,
+    "queue": {
+      "total": 82,
+      "open": 11,
+      "done": 63,
+      "blocked": 8,
+      "sha256Prefix": "c1f5efd3a17c"
+    },
+    "lockfileChanged": false,
+    "envChanged": false,
+    "packagesInstalled": []
+  },
+  "structure": {
+    "runner": "api-server/test.mjs (esbuild bundle -> os.tmpdir -> node --test)",
+    "esbuildVersion": "0.27.3",
+    "nodeVersion": "22.23.1",
+    "testFilesTotal": 297,
+    "registeredInTestMjs": 183,
+    "unregistered": 114,
+    "runnerPackagesInstalled": [],
+    "apiServerLockfile": null,
+    "tsconfig": {
+      "module": "ESNext",
+      "moduleResolution": "bundler",
+      "allowImportingTsExtensions": true
+    },
+    "ciRuns": "pnpm --dir api-server run test:unit",
+    "feScript": "tsx --test (tsx not installed)",
+    "preExistingDirty": {
+      "api-server/test.mjs": "+47 lines (2026-12-04)",
+      "stock-analyzer/package.json": "+1 line (2026-12-02)"
+    }
+  },
+  "reproductions": [
+    {
+      "cmd": "cd api-server && node test.mjs phase2",
+      "tests": 22,
+      "pass": 22,
+      "fail": 0
+    },
+    {
+      "cmd": "cd api-server && node test.mjs phase6",
+      "tests": 122,
+      "pass": 122,
+      "fail": 0,
+      "note": "includes stock-analyzer/src/lib/paper-trading-storage.test.ts and paper-flat-recovery-backend.test.ts via import"
+    },
+    {
+      "cmd": "esbuild bundle + node --test (sampled 14 unregistered files)",
+      "files": 14,
+      "tests": 58,
+      "pass": 58,
+      "fail": 0
+    },
+    {
+      "cmd": "esbuild bundle + node --test trade-execution-pre-submission.test.ts",
+      "tests": 45,
+      "pass": 45,
+      "fail": 0
+    }
+  ],
+  "rootCauses": [
+    {
+      "id": "R1",
+      "title": "FE node --test glob loads 2 cross-package tests that import api-server TS; Node ESM cannot resolve extensionless imports",
+      "verdict": "test-wiring issue, not product defect"
+    },
+    {
+      "id": "R2",
+      "title": "Those 2 files are already executed by api-server phase6 (122/122)",
+      "verdict": "BLOCKED_TEST_INFRA label is inaccurate"
+    },
+    {
+      "id": "R3",
+      "title": "114 of 297 api-server test files are not registered in any test.mjs group and never run in CI",
+      "verdict": "real coverage gap"
+    },
+    {
+      "id": "R4",
+      "title": "FE test:unit script calls tsx which is not installed",
+      "verdict": "script/dependency mismatch"
+    },
+    {
+      "id": "R5",
+      "title": "Pre-existing uncommitted edits to test.mjs (+47) and stock-analyzer/package.json (+1)",
+      "verdict": "must layer changes on top, not revert"
+    }
+  ],
+  "alternatives": {
+    "A": {
+      "packages": [],
+      "lockfile": "unchanged",
+      "files": [
+        "api-server/test.mjs",
+        "stock-analyzer/package.json"
+      ],
+      "effort": "1-2h",
+      "risk": "low",
+      "recommended": true
+    },
+    "B": {
+      "packages": [
+        "tsx or vitest"
+      ],
+      "lockfile": "changed",
+      "effort": "0.5h + install",
+      "risk": "medium",
+      "recommended": false
+    },
+    "C": {
+      "packages": [],
+      "newFiles": [
+        "separate wrapper script"
+      ],
+      "effort": "2-3h",
+      "risk": "medium",
+      "recommended": false
+    }
+  },
+  "approvalItems": [
+    "A: add selected unregistered tests to api-server/test.mjs groups (no packages, no lockfile)",
+    "B: fix stock-analyzer test:unit script (tsx missing) or split cross-package tests out of the FE glob",
+    "C: reclassify the 2 BLOCKED_TEST_INFRA tests as 'FE glob context failure' (they pass in phase6)",
+    "D (optional): read-only dry-run of all 114 unregistered files to list failures/env-dependent files before wiring",
+    "E (optional): add a /api/crypto/futures/candles ordering contract route test"
+  ],
+  "safety": {
+    "realOrderCalls": 0,
+    "privateApiCalls": 0,
+    "mockTreatedAsProof": false
+  }
+}

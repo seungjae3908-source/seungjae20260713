@@ -1,0 +1,101 @@
+{
+  "kind": "E2E-RESEARCH-RESULT-LEDGER-probe",
+  "generatedAt": "2026-12-02T12:59:38.968Z",
+  "chain": {
+    "ledgerRows": 4,
+    "registryHypotheses": 4,
+    "cacheCandles": 2016
+  },
+  "artifactToLedger": {
+    "rows": [
+      {
+        "cycle": 1,
+        "id": "H-ema-fast-cross",
+        "dedupeKeyMatch": true,
+        "outcomeMatch": true,
+        "reasonMatch": true,
+        "metricsMatch": true,
+        "metricDiff": {},
+        "ledgerOutcome": "REJECT",
+        "replayOutcome": "REJECT",
+        "windowInsideTrain": true,
+        "windowOverlapsHoldout": false,
+        "promoted": false,
+        "executionAuthority": "NONE"
+      },
+      {
+        "cycle": 2,
+        "id": "H-ema-mid-cross",
+        "dedupeKeyMatch": true,
+        "outcomeMatch": true,
+        "reasonMatch": true,
+        "metricsMatch": true,
+        "metricDiff": {},
+        "ledgerOutcome": "REJECT",
+        "replayOutcome": "REJECT",
+        "windowInsideTrain": true,
+        "windowOverlapsHoldout": false,
+        "promoted": false,
+        "executionAuthority": "NONE"
+      },
+      {
+        "cycle": 3,
+        "id": "H-ema-slow-cross",
+        "dedupeKeyMatch": true,
+        "outcomeMatch": true,
+        "reasonMatch": true,
+        "metricsMatch": true,
+        "metricDiff": {},
+        "ledgerOutcome": "REJECT",
+        "replayOutcome": "REJECT",
+        "windowInsideTrain": true,
+        "windowOverlapsHoldout": false,
+        "promoted": false,
+        "executionAuthority": "NONE"
+      },
+      {
+        "cycle": 4,
+        "id": "H-ema-fast-tight-tp",
+        "dedupeKeyMatch": true,
+        "outcomeMatch": true,
+        "reasonMatch": true,
+        "metricsMatch": true,
+        "metricDiff": {},
+        "ledgerOutcome": "REJECT",
+        "replayOutcome": "REJECT",
+        "windowInsideTrain": true,
+        "windowOverlapsHoldout": false,
+        "promoted": false,
+        "executionAuthority": "NONE"
+      }
+    ],
+    "mismatches": 0
+  },
+  "ledgerIntegrity": {
+    "reversals": [],
+    "duplicateCycles": [],
+    "corruptLines": 0
+  },
+  "reportVsLedger": {
+    "reportCounts": {
+      "ledgerRows": 4,
+      "accepted": 0,
+      "rejected": 4,
+      "skippedDuplicate": 0,
+      "errors": 0
+    },
+    "stateCounts": {
+      "cycle": 4,
+      "failures": 4,
+      "attempted": 4
+    },
+    "ledgerFailures": 4,
+    "failuresMatch": true,
+    "ledgerHypothesesMissingFromState": [],
+    "stateAttemptedNotInLedger": []
+  },
+  "corruptLedgerBehaviour": {
+    "threw": true,
+    "message": "LEDGER_CORRUPT: 1 line(s) cannot be parsed"
+  }
+}

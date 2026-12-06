@@ -1,0 +1,209 @@
+{
+  "round": 76,
+  "title": "Final 26 test registration + full safe group execution",
+  "finalState": "ROUND_76_COMPLETE",
+  "approvedScope": {
+    "changedFile": "api-server/test.mjs",
+    "productCodeChangedLines": 0,
+    "packagesInstalled": 0,
+    "lockfileChanges": 0,
+    "testFileBodiesModified": 0
+  },
+  "protection": {
+    "start": {
+      "branch": "agent/research-ui-markets-20261202",
+      "head": "1c9124231",
+      "protectedManifest": { "matched": 39, "total": 40, "diff": "scripts/run-research-loop.js" },
+      "runResearchLoopSha256Prefix": "a68fe0574353ac3d",
+      "cron": { "lines": 42, "sha1Prefix": "d4fb761517bd" },
+      "pm2": "26/26",
+      "health": { "healthz": 200, "apiHealth": 200 },
+      "btcGridPid": 4022323,
+      "queue": { "total": 82, "open": 11, "done": 63, "blocked": 8, "sha256Prefix": "c1f5efd3a17c" },
+      "dashboard": { "P": 8, "S": 76, "B": 46, "N": 1, "verifiedRatio": "6.2%" },
+      "testMjsSha256Prefix": "8ba08efe"
+    },
+    "end": {
+      "branch": "agent/research-ui-markets-20261202",
+      "head": "1c9124231",
+      "protectedManifest": { "matched": 39, "total": 40, "diff": "scripts/run-research-loop.js" },
+      "runResearchLoopSha256Prefix": "a68fe0574353ac3d",
+      "cron": { "lines": 42, "sha1Prefix": "d4fb761517bd" },
+      "pm2": "26/26",
+      "health": { "healthz": 200, "apiHealth": 200 },
+      "btcGridPid": 4022323,
+      "queue": { "total": 82, "open": 11, "done": 63, "blocked": 8, "sha256Prefix": "c1f5efd3a17c" },
+      "dashboard": { "P": 8, "S": 76, "B": 46, "N": 1, "verifiedRatio": "6.2%" },
+      "safetyFlags": {
+        "executionAuthority": "NONE",
+        "liveTrading": false,
+        "paidFallback": false,
+        "AUTO_TRADING": false,
+        "REAL_ORDER_ENABLED": false,
+        "PRIVATE_TRADING_API_ALLOWED": false
+      }
+    },
+    "changed": false
+  },
+  "registered": {
+    "network22": [
+      "src/providers/naver.test.ts",
+      "src/providers/finnhub.test.ts",
+      "src/providers/yahoo.test.ts",
+      "src/routes/strategy-promotion.smoke.test.ts",
+      "src/routes/trade-execution-ledger.route.test.ts",
+      "src/routes/research-overview.test.ts",
+      "src/routes/market-intelligence-news-disclosure.test.ts",
+      "src/services/research-center-readonly-contract.service.test.ts",
+      "src/services/public-forward-partial-fill-statistical-calibration-admission.service.test.ts",
+      "src/services/authoritative-paper-latency-cost-evidence.service.test.ts",
+      "src/services/trade-execution-bitget-verification.test.ts",
+      "src/services/public-forward-partial-fill-calibration-collector.service.test.ts",
+      "src/services/telegram-signal-message-v2.service.test.ts",
+      "src/services/trade-automation-run-control.service.test.ts",
+      "src/services/news-disclosure-market-intelligence.service.test.ts",
+      "src/services/automatic-paper-journal-mirror.service.test.ts",
+      "src/services/public-forward-partial-fill-business-tolerance-decision-evidence.service.test.ts",
+      "src/services/trade-execution-kiwoom-verification.test.ts",
+      "src/services/scanner-news-disclosure-intelligence.service.test.ts",
+      "src/features/account-readonly/account-readonly.journal-history.test.ts",
+      "src/features/member-investment/member-investment.route.test.ts",
+      "src/features/member-investment/member-investment.test.ts"
+    ],
+    "environmentOrDb2": [
+      "src/services/research-workspace-authorization-v5.test.ts",
+      "src/features/account-readonly/tests/account-readonly.test.ts"
+    ],
+    "round74Cleanup2": [
+      "src/services/forward-observer-scanner-quality-consumer.service.test.ts",
+      "src/services/telegram-v3-signal-followup.service.test.ts"
+    ],
+    "total": 26,
+    "allExist": true,
+    "allRegisteredExactlyOnce": true
+  },
+  "exceptions": {
+    "topLevelAssertionFile": {
+      "file": "src/services/public-forward-partial-fill-statistical-calibration-admission.service.test.ts",
+      "hasSubtests": false,
+      "executionEvidence": "scriptPass=true (final console.log '... tests: PASS' emitted), rc=0",
+      "accounting": "counted as 1 registered file, not as a subtest-count increase; assertion failure would surface as module load error / non-zero rc"
+    },
+    "researchWorkspaceAuthorization": {
+      "file": "src/services/research-workspace-authorization-v5.test.ts",
+      "note": "createClient string alone was not treated as a real DB connection; Round 75 evidence (injected Supabase dependency objects, zero createClient calls) preserved; test body untouched"
+    }
+  },
+  "testMjsDiff": { "added": 33, "removed": 1, "kind": "registration-comment + 26 path entries", "commandsOrOptionsChanged": false, "otherGroupsChanged": false },
+  "groupCounts": {
+    "ungroupedSafeFiles": { "before": 88, "after": 114, "delta": 26 },
+    "ungroupedSafeDistinct": { "before": 88, "after": 114 },
+    "ungroupedSafeTests": { "before": 713, "after": 987, "delta": 274 },
+    "apiServerTestFilesOnDisk": 298,
+    "registeredApiServerFiles": { "before": 272, "after": 298, "delta": 26 },
+    "unregistered": { "before": 26, "after": 0, "delta": -26 }
+  },
+  "duplicateAndOmissionCheck": {
+    "eachFileInGroup": 1,
+    "eachFileTotalInTestMjs": 1,
+    "duplicates": 0,
+    "omissions": 0,
+    "nonexistentFiles": 0,
+    "groupDistinct": 114
+  },
+  "perFileResults": [
+    { "n": 1, "file": "src/providers/naver.test.ts", "tests": 4, "pass": 4, "fail": 0, "rc": 0 },
+    { "n": 2, "file": "src/providers/finnhub.test.ts", "tests": 3, "pass": 3, "fail": 0, "rc": 0 },
+    { "n": 3, "file": "src/providers/yahoo.test.ts", "tests": 6, "pass": 6, "fail": 0, "rc": 0 },
+    { "n": 4, "file": "src/routes/strategy-promotion.smoke.test.ts", "tests": 1, "pass": 1, "fail": 0, "rc": 0 },
+    { "n": 5, "file": "src/routes/trade-execution-ledger.route.test.ts", "tests": 1, "pass": 1, "fail": 0, "rc": 0 },
+    { "n": 6, "file": "src/routes/research-overview.test.ts", "tests": 3, "pass": 3, "fail": 0, "rc": 0 },
+    { "n": 7, "file": "src/routes/market-intelligence-news-disclosure.test.ts", "tests": 4, "pass": 4, "fail": 0, "rc": 0 },
+    { "n": 8, "file": "src/services/research-center-readonly-contract.service.test.ts", "tests": 20, "pass": 20, "fail": 0, "rc": 0 },
+    { "n": 9, "file": "src/services/public-forward-partial-fill-statistical-calibration-admission.service.test.ts", "tests": null, "mode": "top-level", "scriptPass": true, "fail": 0, "rc": 0 },
+    { "n": 10, "file": "src/services/research-workspace-authorization-v5.test.ts", "tests": 21, "pass": 21, "fail": 0, "rc": 0 },
+    { "n": 11, "file": "src/services/authoritative-paper-latency-cost-evidence.service.test.ts", "tests": 17, "pass": 17, "fail": 0, "rc": 0 },
+    { "n": 12, "file": "src/services/trade-execution-bitget-verification.test.ts", "tests": 1, "pass": 1, "fail": 0, "rc": 0 },
+    { "n": 13, "file": "src/services/public-forward-partial-fill-calibration-collector.service.test.ts", "tests": 8, "pass": 8, "fail": 0, "rc": 0 },
+    { "n": 14, "file": "src/services/telegram-signal-message-v2.service.test.ts", "tests": 5, "pass": 5, "fail": 0, "rc": 0 },
+    { "n": 15, "file": "src/services/trade-automation-run-control.service.test.ts", "tests": 12, "pass": 12, "fail": 0, "rc": 0 },
+    { "n": 16, "file": "src/services/news-disclosure-market-intelligence.service.test.ts", "tests": 6, "pass": 6, "fail": 0, "rc": 0 },
+    { "n": 17, "file": "src/services/automatic-paper-journal-mirror.service.test.ts", "tests": 18, "pass": 18, "fail": 0, "rc": 0 },
+    { "n": 18, "file": "src/services/public-forward-partial-fill-business-tolerance-decision-evidence.service.test.ts", "tests": 84, "pass": 84, "fail": 0, "rc": 0 },
+    { "n": 19, "file": "src/services/trade-execution-kiwoom-verification.test.ts", "tests": 1, "pass": 1, "fail": 0, "rc": 0 },
+    { "n": 20, "file": "src/services/scanner-news-disclosure-intelligence.service.test.ts", "tests": 5, "pass": 5, "fail": 0, "rc": 0 },
+    { "n": 21, "file": "src/features/account-readonly/account-readonly.journal-history.test.ts", "tests": 6, "pass": 6, "fail": 0, "rc": 0 },
+    { "n": 22, "file": "src/features/account-readonly/tests/account-readonly.test.ts", "tests": 25, "pass": 25, "fail": 0, "rc": 0 },
+    { "n": 23, "file": "src/features/member-investment/member-investment.route.test.ts", "tests": 3, "pass": 3, "fail": 0, "rc": 0 },
+    { "n": 24, "file": "src/features/member-investment/member-investment.test.ts", "tests": 7, "pass": 7, "fail": 0, "rc": 0 },
+    { "n": 25, "file": "src/services/forward-observer-scanner-quality-consumer.service.test.ts", "tests": 7, "pass": 7, "fail": 0, "rc": 0 },
+    { "n": 26, "file": "src/services/telegram-v3-signal-followup.service.test.ts", "tests": 5, "pass": 5, "fail": 0, "rc": 0 }
+  ],
+  "perFileTotal": { "files": 26, "subtests": 274, "pass": 274, "fail": 0 },
+  "checks": {
+    "ungroupedSafe": { "filesBuilt": 114, "tests": 987, "pass": 987, "fail": 0, "suites": 1, "rc": 0, "notOk": 0 },
+    "phase2": { "tests": 22, "pass": 22, "fail": 0 },
+    "candlesContract": { "tests": 5, "pass": 5, "fail": 0 },
+    "feTestUnit": { "tests": 458, "suites": 28, "pass": 458, "fail": 0, "rc": 0 },
+    "beTsc": { "errors": 0, "rc": 0 },
+    "feTsc": { "errors": 0, "rc": 0 },
+    "nodeCheck": { "rc": 0 },
+    "gitDiffCheck": { "rc": 0 }
+  },
+  "tempLeakCheck": {
+    "telegramV3FollowupDirs": { "count": 12, "note": "pre-existing from earlier rounds; unchanged" },
+    "forwardQualityDirs": 0,
+    "otherTestTempDirs": 0
+  },
+  "changedFiles": [
+    { "file": "api-server/test.mjs", "added": 33, "removed": 1, "kind": "test-group-registration" }
+  ],
+  "changedFilesTotal": { "files": 1, "added": 33, "removed": 1, "productCodeAdded": 0, "productCodeRemoved": 0 },
+  "productCodeProof": {
+    "claim": "0 lines of product code changed",
+    "evidence": [
+      "only api-server/test.mjs was modified this round",
+      "api-server/candidates.json changed only by the long-running PM2 worker (runtime artifact, not an edit by this round)",
+      "mtime: test.mjs 12:32 vs id3 11:29 / id6 11:29 / crypto.ts 10:11",
+      "id3 and id6 hashes cc8cea2c / bbe727e4 identical to Round 74 close",
+      "stock-analyzer/package.json hash 6ab7b4d9 unchanged; no installs, no lockfile change"
+    ]
+  },
+  "prohibitionsRespected": {
+    "productCodeEdits": 0,
+    "packageInstalls": 0,
+    "packageJsonOrLockfileChanges": 0,
+    "envEditsOrViteSupabaseInjection": 0,
+    "qaLoginOrStorageState": 0,
+    "dbChangesOrMigrations": 0,
+    "redisOrQueueChanges": 0,
+    "realOrdersOrPrivateExchangeApi": 0,
+    "pm2Restart": 0,
+    "reboot": 0,
+    "productionDeploy": 0,
+    "mainMergeOrPush": 0,
+    "cronBtcGridScannerProtectedFileChanges": 0,
+    "runResearchLoopDiffChanges": 0,
+    "resetCheckoutStashRestoreAmendOverwrite": 0,
+    "assertionRemovalSkipTimeoutIncreaseMockWeakening": 0
+  },
+  "completionCriteria": {
+    "unregisteredFrom26To0": true,
+    "eachRegisteredExactlyOnce": true,
+    "ungroupedSafeFailZeroRcZero": true,
+    "topLevelAssertionFileVerified": true,
+    "regressionPassed": true,
+    "feBeTypescriptErrorsZero": true,
+    "productCodeZeroLines": true,
+    "protectionUnchanged": true
+  },
+  "openItems": [
+    "id 9 remains a top-level-assertion file with zero subtests; normalizing it into test() wrappers would need separate approval",
+    "9 pre-existing cross-group duplicate registrations remain untouched",
+    "dashboard unchanged at P8/S76/B46/N1 = 6.2% (test-infrastructure round, no newly verified feature criteria)",
+    "auth-required E2E and per-tier CapabilityGate verification remain BLOCKED pending an approved session",
+    "KR_STOCK Kiwoom live measurement and the production .env REAL_ORDER_ENABLED/PRIVATE_TRADING_API_ALLOWED values remain operator decisions",
+    "11 approvalRequired OPEN queue items and 8 BLOCKED queue items remain as-is"
+  ],
+  "dashboard": { "P": 8, "S": 76, "B": 46, "N": 1, "verifiedRatio": "6.2%", "delta": 0 }
+}

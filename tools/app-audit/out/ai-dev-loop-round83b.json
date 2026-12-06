@@ -1,0 +1,121 @@
+{
+  "round": "83B",
+  "title": "무료 QA DB 대안(로컬 Supabase / 격리 PostgreSQL) 조사 및 격리 검증 설계",
+  "mode": "READ_ONLY_FEASIBILITY_STUDY",
+  "statuses": { "E1": "BLOCKED_QUOTA_AND_BILLING", "E2_E10": "NOT_STARTED" },
+  "protection": {
+    "before": {
+      "branch": "agent/research-ui-markets-20261202",
+      "head": "1c9124231",
+      "runResearchLoopSha256Prefix": "a68fe0574353ac3d",
+      "apiServerTestMjsSha256Prefix": "41502071bb5a34d5",
+      "stockAnalyzerPackageJsonSha256Prefix": "6ab7b4d9d82ab9ee",
+      "cronLines": 42,
+      "cronSha1Prefix": "d4fb761517bd",
+      "pm2": "26/26 online",
+      "stockAppRestartTime": 60,
+      "healthz": 200,
+      "apiHealth": 200,
+      "btcGridPid": 4022323,
+      "queueSha256Prefix": "c1f5efd3a17c",
+      "optBundleMtime": "2026-11-30 09:27:22",
+      "listeners8082or4180": 0,
+      "dashboard": { "P": 8, "S": 76, "B": 46, "N": 1, "percent": 6.2 }
+    },
+    "after": "IDENTICAL",
+    "mismatches": 0
+  },
+  "tooling": {
+    "docker": { "binary": "/usr/bin/docker", "daemon": "active", "socket": "present" },
+    "containerd": true,
+    "podman": false,
+    "nerdctl": false,
+    "psql": true,
+    "pg_dump": true,
+    "postgresServer": false,
+    "initdb": false,
+    "pg_ctl": false,
+    "supabaseCli": false,
+    "localSupabaseConfig": "none (no config.toml, no docker-compose files)",
+    "existingImages": ["deepseek-dev-sandbox:1 (503MB)", "ghcr.io/github/github-mcp-server:latest (72.7MB)", "node:22-bookworm-slim (329MB)", "alpine:latest (13MB)", "freqtradeorg/freqtrade:stable (1.27GB)"],
+    "dockerDiskUsage": { "images": "2.018GB", "reclaimable": "159.5MB", "containers": 1 }
+  },
+  "resources": {
+    "memoryTotalMb": 3905,
+    "memoryUsedMb": 1849,
+    "memoryAvailableMb": 1761,
+    "cpuCores": 2,
+    "diskFree": "19G of 75G",
+    "topConsumers": ["goose 603MB", "node 219MB", "node 134MB", "stage1_scanner x25"]
+  },
+  "feasibility": {
+    "localFullSupabaseStack": { "verdict": "INFEASIBLE", "reason": "8-10 containers typically need 2-3GB; available 1.7GB on 2 cores shared with 26 PM2 processes" },
+    "localMinimalStack": { "verdict": "FEASIBLE_WITH_RISK", "components": ["postgres", "gotrue", "postgrest", "kong"], "estimatedMemoryMb": "400-700", "requires": ["author compose/config (no existing files)", "pull images (~400-700MB)", "open ports 54321/54322"] },
+    "isolatedPostgresOnly": { "verdict": "INSUFFICIENT_FOR_AUTH", "reason": "app auth uses getSupabase().auth.getUser(token) = GoTrue HTTP; DB-only cannot validate sessions and mock auth is not acceptable evidence" },
+    "freeSlotRecovery": { "verdict": "RECOMMENDED", "options": ["delete unused project in existing org", "create a new free organization (2 project slots per org)"], "cost": "0" }
+  },
+  "schemaCompatibility": {
+    "migrationFiles": { "apiServer": 58, "root": 9, "total": 67 },
+    "dependencies": {
+      "auth.uid()": 29,
+      "auth.users": 16,
+      "rlsEnable": 26,
+      "createPolicy": 27,
+      "storageRefs": "9-10",
+      "extensions": ["pgcrypto", "uuid"],
+      "pgCronRealtimeFunctions": 0
+    },
+    "appAuthPath": {
+      "client": "@supabase/supabase-js createClient(SUPABASE_URL, key)",
+      "serverKey": "SUPABASE_SECRET_KEY ?? SUPABASE_SERVICE_ROLE_KEY",
+      "endpoints": ["${url}/auth/v1 (GoTrue)", "${url}/rest/v1 (PostgREST)"],
+      "implication": "single base URL => gateway (kong) or small reverse proxy required"
+    },
+    "seedScripts": 0,
+    "limitations": [
+      "storage-referencing migrations (9-10) fail without storage service => selective apply rules needed",
+      "root 9 migrations may duplicate/legacy => order must be fixed",
+      "local stack lacks TLS/domain/backups by default"
+    ]
+  },
+  "failClosedDesign": {
+    "L1_preflight": "abort (exit 2) if SUPABASE_URL host ref fingerprint equals f83d89f0336d, or if host ends with .supabase.co in QA mode",
+    "L2_keyFingerprint": "abort if sha256(service role key)[:12] equals stored prod fingerprint; QA keys loaded only from QA_ prefixed 0600 file",
+    "L3_egress": "block *.supabase.co egress for the QA process (iptables/nftables or container network policy) — host change, approval required",
+    "envIsolation": "/root/qa-staging/api-server/.env (0600) as the only QA env; cwd fixed to it so prod .env is never loaded; DOTENV_CONFIG_PATH unused by the local dotenv shim",
+    "liveLocks": "REAL_ORDER_ENABLED=false, PRIVATE_TRADING_API_ALLOWED=false, no exchange credentials",
+    "ports": { "qaApi": 8082, "localSupabase": [54321, 54322], "prodUntouched": [8080, 3000] },
+    "verificationOrder": ["preflight L1/L2", "local SELECT 1", "QA API /api/health 200", "unauth data 401", "login then /api/auth/profile 200", "only then write tests"]
+  },
+  "comparison": [
+    { "option": "A free slot recovery", "cost": "0", "realAuth": true, "resources": "none (external)", "migrationCompat": "full", "risk": "LOW", "recommended": true },
+    { "option": "B local minimal stack", "cost": "0", "realAuth": true, "resources": "400-700MB / 2 cores", "migrationCompat": "selective (storage)", "risk": "MEDIUM", "recommended": false },
+    { "option": "C isolated postgres only", "cost": "0", "realAuth": false, "resources": "150MB", "migrationCompat": "selective (auth+storage)", "risk": "MEDIUM", "recommended": false, "note": "cannot serve authenticated E2E" }
+  ],
+  "approvalItems": [
+    { "id": "L1", "item": "author docker-compose.qa.yml + kong/config for minimal stack", "risk": "LOW", "approved": false },
+    { "id": "L2", "item": "pull images postgres/gotrue/postgrest/kong (~400-700MB)", "risk": "LOW", "approved": false },
+    { "id": "L3", "item": "start containers and open ports 54321/54322", "risk": "MEDIUM", "approved": false },
+    { "id": "L4", "item": "write QA env file under /root/qa-staging (0600)", "risk": "MEDIUM", "approved": false },
+    { "id": "L5", "item": "decide selective migration apply rules (exclude storage refs)", "risk": "MEDIUM", "approved": false },
+    { "id": "L6", "item": "author QA seed (account + profile + minimal rows)", "risk": "LOW", "approved": false },
+    { "id": "L7", "item": "start QA API on :8082", "risk": "MEDIUM", "approved": false },
+    { "id": "L8", "item": "optional egress block to *.supabase.co", "risk": "MEDIUM", "approved": false },
+    { "id": "F1", "item": "operator frees a Supabase project slot (delete unused project)", "risk": "LOW", "approved": false },
+    { "id": "F2", "item": "operator creates a new free organization", "risk": "LOW", "approved": false }
+  ],
+  "e1Recommendation": "Do NOT upgrade to a paid plan; free alternative A achieves the same goal",
+  "dashboard": { "P": 8, "S": 76, "B": 46, "N": 1, "percent": 6.2, "changed": false },
+  "counts": {
+    "containersStarted": 0,
+    "imagesPulled": 0,
+    "dbConnections": 0,
+    "filesCreated": 3,
+    "filesCreatedNote": "report + json + dashboard section only",
+    "pm2Actions": 0,
+    "secretsPrinted": 0,
+    "costIncurred": "0"
+  },
+  "finalState": "LOCAL_QA_DB_FEASIBILITY_ASSESSED",
+  "artifacts": ["docs/app-audit-round83b-report.md", "tools/app-audit/out/ai-dev-loop-round83b.json", "docs/app-audit-master-dashboard.md (section 22 appended)"]
+}

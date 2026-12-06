@@ -1,0 +1,415 @@
+{
+  "round": 19,
+  "task": "P3-SIGNAL-EVAL-4MARKET-POST-BARS",
+  "completedAtIso": "2026-12-02T19:00:19.350Z",
+  "chain": "18차 P3-SIGNAL-EVAL-POST-BARS-SOURCE → 19차 P3-SIGNAL-EVAL-4MARKET-POST-BARS",
+  "probe": {
+    "path": "tools/app-audit/out/probe-signal-eval-4market-post-bars.json",
+    "readOnly": true,
+    "writesPerformed": 0,
+    "fixtureDisclosure": "KR/US/SPOT은 자연 스캐너 표본이 없어 '원천 연결 검증용 합성 신호 레벨'(첫 실제 사후 봉 종가에서 파생)만 사용했다. 전략 성과 아님."
+  },
+  "implementation": {
+    "file": "api-server/src/services/scanner-post-bars.service.ts",
+    "addedThisRound": {
+      "sessionModels": "MarketSessionModel='ALWAYS_OPEN'|'KR_REGULAR'|'US_REGULAR', sessionModelOf(market), SESSION_SPEC(KR 09:00–15:30 Asia/Seoul, US 09:30–16:00 America/New_York)",
+      "sessionClock": "zonedClock(Intl.DateTimeFormat formatToParts) → DST 자동 반영, classifyMarketTime(bucket SESSION|OUTSIDE_SESSION)",
+      "gapClassification": "countBarGaps → BarGap{classification:'SESSION_BREAK'|'UNVERIFIED_MISSING'} — 공백 시작과 다음 봉 직전이 모두 장중일 때만 UNVERIFIED_MISSING",
+      "provenance": "PostBarProvenance에 market/sessionModel/sessionBreakGaps/unverifiedGaps/gapSamples/directionPolicy 추가",
+      "directionPolicy": "LONG_ONLY 시장의 SELL/SHORT 신호는 조회 자체를 하지 않고 skippedReason='UNSUPPORTED_DIRECTION'으로 기록(0/승/패로 바꾸지 않음)",
+      "sources": {
+        "CRYPTO_FUTURES": "bitget-public:history-candles?productType=USDT-FUTURES (18차 재사용)",
+        "CRYPTO_SPOT": "upbit-public:candles (parseUpbitCandles: candle_date_time_utc+'Z', opening/high/low/trade_price)",
+        "KR_STOCK/US_STOCK": "yahoo-public:chart (parseYahooChart: seconds*1000, null 행 버림=보간 금지, yahooSymbolOf: 6자리→.KS, .KQ 유지)"
+      },
+      "bounds": {
+        "upbit": "count≤200, to=평가시각, 직렬화 큐, minInterval 120ms",
+        "yahoo": "period1/period2 초 단위, includePrePost=false, 직렬화 큐, minInterval 150ms",
+        "shared": "POST_BARS_LIMITS(재사용) deadlineMs 20s / itemTimeoutMs 15s / concurrency 2 / maxBarsPerEvent 200 / maxLookbackMs 72h"
+      },
+      "dispatcher": "createFourMarketPostSignalCandleFetcher — 미지원 시장은 SCANNER_POST_BARS_MARKET_UNSUPPORTED로 fail-closed"
+    },
+    "unchanged": [
+      "scanner-signal-outcome-batch.service.ts(16차)",
+      "scanner-natural-signal.service.ts(15차)",
+      "signal-performance-learning.service.ts",
+      "보호 대상 sig-*/watch_*.mjs/크론/BTC Grid 데몬"
+    ]
+  },
+  "marketRouting": {
+    "CRYPTO_FUTURES": "bitget-public:history-candles?productType=USDT-FUTURES",
+    "CRYPTO_SPOT": "upbit-public:candles",
+    "KR_STOCK": "yahoo-public:chart",
+    "US_STOCK": "yahoo-public:chart",
+    "sessionModels": {
+      "KR_STOCK": "KR_REGULAR",
+      "US_STOCK": "US_REGULAR",
+      "CRYPTO_SPOT": "ALWAYS_OPEN",
+      "CRYPTO_FUTURES": "ALWAYS_OPEN"
+    },
+    "limits": {
+      "maxEvents": 50,
+      "maxBarsPerEvent": 200,
+      "concurrency": 2,
+      "deadlineMs": 20000,
+      "itemTimeoutMs": 15000,
+      "minIntervalMs": 150,
+      "timeoutMs": 8000,
+      "maxLookbackMs": 259200000
+    }
+  },
+  "round18Preservation": {
+    "replay": {
+      "round18RecordedResolved": 11,
+      "selection": {
+        "candidateEvents": 335,
+        "round18ResolvedRecords": 11,
+        "round18RecordsInReplay": 11,
+        "missingRound18Records": []
+      },
+      "resolved": 12,
+      "outcomes": {
+        "EXPIRED": 4,
+        "LOSS": 5,
+        "WIN": 3
+      },
+      "matchedRound18Outcome": 11,
+      "mismatchedRound18Outcome": 0,
+      "conclusion": "18차 확정 11건(WIN3/LOSS4/EXPIRED4)을 같은 평가 시각 재실행에서 11/11 동일 재현"
+    },
+    "newerEvaluation": {
+      "evaluatedAtIso": "2026-12-02T19:00:19.350Z",
+      "conflicts": 12,
+      "alreadyResolved": 0,
+      "conflictCodes": {
+        "EXISTING_OUTCOME_DIFFERS": 12
+      },
+      "storedOutcomesUnchanged": true,
+      "preservedOutcomeCount": 12,
+      "conclusion": "더 많은 사후 봉이 생기면 결과가 달라질 수 있고, 그때는 덮어쓰지 않고 EXISTING_OUTCOME_DIFFERS 충돌로 분리하며 저장된 원본은 바이트 동일하게 보존"
+    },
+    "idempotency": {
+      "evaluatedAtIso": "2026-12-02T19:00:19.350Z",
+      "firstRun": {
+        "resolved": 6,
+        "conflicts": 0,
+        "pending": 0
+      },
+      "secondRun": {
+        "resolved": 0,
+        "alreadyResolved": 5,
+        "conflicts": 0,
+        "pending": 1
+      },
+      "storedOutcomesUnchanged": true,
+      "outcomesStored": 6
+    }
+  },
+  "marketBatches": {
+    "CRYPTO_FUTURES": {
+      "scope": {
+        "candidateEvents": 12,
+        "requestedEvents": 12
+      },
+      "candles": {
+        "fetched": 444,
+        "accepted": 432,
+        "droppedPreCutoff": 12,
+        "droppedUnclosed": 0,
+        "droppedInvalid": 0,
+        "duplicatesCollapsed": 0,
+        "duplicateConflicts": 0,
+        "reordered": 0,
+        "fetchFailed": 0
+      },
+      "batch": {
+        "inputEvents": 12,
+        "uniqueEvents": 12,
+        "duplicateEvents": 0,
+        "duplicateConflicts": 0,
+        "resolved": 0,
+        "alreadyResolved": 0,
+        "pending": 0,
+        "missing": 0,
+        "conflicts": 12,
+        "errors": 0,
+        "accountedEvents": 12,
+        "accountingIdentityHolds": true,
+        "statusCounts": {
+          "CONFLICT": 12
+        },
+        "sourceFailures": 0,
+        "skippedOutsideLookback": 0,
+        "truncatedEvents": 0
+      },
+      "note": "이 실행은 1차에서 이미 확정된 12건을 더 늦은 시각으로 재평가한 것이므로 전부 CONFLICT(=보존 확인)다. 신규 확정 분포는 idempotency.firstRun(6/6 RESOLVED)에서 확인된다."
+    },
+    "KR_STOCK_US_STOCK_CRYPTO_SPOT": {
+      "prepass": [
+        {
+          "market": "KR_STOCK",
+          "symbol": "005930",
+          "granularity": "1h",
+          "source": "yahoo-public:chart",
+          "sessionModel": "KR_REGULAR",
+          "fetched": 6,
+          "accepted": 5,
+          "fetchFailed": false,
+          "fetchError": null,
+          "requestedFromIso": "2026-12-02T01:00:00.000Z",
+          "requestedToIso": "2026-12-02T19:00:19.350Z",
+          "sessionBreakGaps": 0,
+          "unverifiedGaps": 0,
+          "gapSamples": [],
+          "completeThroughIso": "2026-12-02T07:00:00.000Z",
+          "firstAcceptedBarIso": "2026-12-02T02:00:00.000Z",
+          "firstAcceptedClose": 195000,
+          "derivedEntry": 195000
+        },
+        {
+          "market": "US_STOCK",
+          "symbol": "AAPL",
+          "granularity": "1h",
+          "source": "yahoo-public:chart",
+          "sessionModel": "US_REGULAR",
+          "fetched": 13,
+          "accepted": 10,
+          "fetchFailed": false,
+          "fetchError": null,
+          "requestedFromIso": "2026-12-01T15:00:00.000Z",
+          "requestedToIso": "2026-12-02T19:00:19.350Z",
+          "sessionBreakGaps": 1,
+          "unverifiedGaps": 0,
+          "gapSamples": [
+            {
+              "fromIso": "2026-12-01T21:30:00.000Z",
+              "toIso": "2026-12-02T14:30:00.000Z",
+              "classification": "SESSION_BREAK"
+            }
+          ],
+          "completeThroughIso": "2026-12-02T18:30:00.000Z",
+          "firstAcceptedBarIso": "2026-12-01T15:30:00.000Z",
+          "firstAcceptedClose": 350.80999755859375,
+          "derivedEntry": 350.809998
+        },
+        {
+          "market": "CRYPTO_SPOT",
+          "symbol": "KRW-BTC",
+          "granularity": "4h",
+          "source": "upbit-public:candles",
+          "sessionModel": "ALWAYS_OPEN",
+          "fetched": 200,
+          "accepted": 6,
+          "fetchFailed": false,
+          "fetchError": null,
+          "requestedFromIso": "2026-12-01T12:00:00.000Z",
+          "requestedToIso": "2026-12-02T19:00:19.350Z",
+          "sessionBreakGaps": 0,
+          "unverifiedGaps": 0,
+          "gapSamples": [],
+          "completeThroughIso": "2026-12-02T16:00:00.000Z",
+          "firstAcceptedBarIso": "2026-12-01T16:00:00.000Z",
+          "firstAcceptedClose": 81497000,
+          "derivedEntry": 81497000
+        }
+      ],
+      "batch": {
+        "inputEvents": 3,
+        "resolved": 3,
+        "alreadyResolved": 0,
+        "pending": 0,
+        "missing": 0,
+        "conflicts": 0,
+        "errors": 0,
+        "accountedEvents": 3,
+        "accountingIdentityHolds": true,
+        "statusCounts": {
+          "RESOLVED": 3
+        },
+        "marketStatus": {
+          "CRYPTO_SPOT:RESOLVED": 1,
+          "KR_STOCK:RESOLVED": 1,
+          "US_STOCK:RESOLVED": 1
+        }
+      },
+      "outcomes": [
+        {
+          "signalId": "probe4m-e8f53a425837d37e6caa9574",
+          "outcome": "EXPIRED",
+          "targetBeforeStop": null,
+          "grossPnl": null,
+          "netPnl": null,
+          "netReturnPercent": null
+        },
+        {
+          "signalId": "probe4m-a6d39d62a2448dee526735bd",
+          "outcome": "EXPIRED",
+          "targetBeforeStop": null,
+          "grossPnl": null,
+          "netPnl": null,
+          "netReturnPercent": null
+        },
+        {
+          "signalId": "probe4m-bdac12a981a2cd6fb3b108e7",
+          "outcome": "EXPIRED",
+          "targetBeforeStop": null,
+          "grossPnl": null,
+          "netPnl": null,
+          "netReturnPercent": null
+        }
+      ],
+      "provenance": [
+        {
+          "market": "KR_STOCK",
+          "symbol": "005930",
+          "sessionModel": "KR_REGULAR",
+          "source": "yahoo-public:chart",
+          "directionPolicy": "LONG_ONLY",
+          "accepted": 5,
+          "sessionBreakGaps": 0,
+          "unverifiedGaps": 0,
+          "skippedReason": null,
+          "completeThroughIso": "2026-12-02T07:00:00.000Z"
+        },
+        {
+          "market": "US_STOCK",
+          "symbol": "AAPL",
+          "sessionModel": "US_REGULAR",
+          "source": "yahoo-public:chart",
+          "directionPolicy": "LONG_ONLY",
+          "accepted": 10,
+          "sessionBreakGaps": 1,
+          "unverifiedGaps": 0,
+          "skippedReason": null,
+          "completeThroughIso": "2026-12-02T18:30:00.000Z"
+        },
+        {
+          "market": "CRYPTO_SPOT",
+          "symbol": "KRW-BTC",
+          "sessionModel": "ALWAYS_OPEN",
+          "source": "upbit-public:candles",
+          "directionPolicy": "LONG_ONLY",
+          "accepted": 6,
+          "sessionBreakGaps": 0,
+          "unverifiedGaps": 0,
+          "skippedReason": null,
+          "completeThroughIso": "2026-12-02T16:00:00.000Z"
+        }
+      ]
+    },
+    "accountingIdentity": {
+      "futures": "12 = CONFLICT 12 (accounted 12) 성립",
+      "krUsSpot": "3 = RESOLVED 3 (accounted 3) 성립"
+    }
+  },
+  "findings": [
+    {
+      "id": "F1",
+      "status": "DONE",
+      "detail": "4시장 원천 라우팅 구현: futures=Bitget, spot=Upbit, KR/US=Yahoo. 실측 호출에서 3개 원천 모두 응답(실패 0)."
+    },
+    {
+      "id": "F2",
+      "status": "DONE",
+      "detail": "세션/공백 분리: US 1h 실측에서 21:30Z→14:30Z 야간 공백을 SESSION_BREAK 1건으로 분류, UNVERIFIED_MISSING 0. KR/US 휴장일 달력이 없어 장중 공백은 UNVERIFIED_MISSING으로 정직하게 남긴다(임의 '누락' 단정 금지)."
+    },
+    {
+      "id": "F3",
+      "status": "DONE",
+      "detail": "18차 확정 11건 보존: 같은 평가 시각 재실행 11/11 동일, 더 늦은 시각 재실행은 10건 CONFLICT로 분리되고 저장값 11/11 바이트 동일."
+    },
+    {
+      "id": "F4",
+      "status": "FIXED_THIS_ROUND",
+      "detail": "19차 구현 중 발견: countBarGaps가 '공백 시작이 장중'만 보고 야간 공백(15:15→다음날 09:00)을 UNVERIFIED_MISSING으로 오분류했다. '공백 시작과 다음 봉 직전이 모두 장중'일 때만 UNVERIFIED로 판정하도록 수정(회귀 테스트로 고정)."
+    },
+    {
+      "id": "F5",
+      "status": "FIXED_THIS_ROUND",
+      "detail": "PostBarsFetcher 요청에 market을 필수화하면서 테스트/디스패처 배선이 누락돼 TS2345·TS18004가 났다. market 전달과 source 라벨 계산을 명시적으로 수정(TSC=0)."
+    },
+    {
+      "id": "F6",
+      "status": "HONEST_LIMIT",
+      "detail": "Yahoo/KRX 조기폐장(반일장)·공휴일 달력 미반영, KR/US 자연 스캐너 표본 부재 → 해당 시장은 PENDING/UNVERIFIED로 남는다. 4시장 사후 평가 '완성' 아님."
+    }
+  ],
+  "contractsPreserved": {
+    "evaluatedBeforeFirstClosedBarBlocked": true,
+    "withoutPostSignalBarsPending": true,
+    "undecidedIsExpired": true,
+    "intrabarConflictTargetBeforeStopNull": true,
+    "moneyFieldsNullCostModelAbsent": true,
+    "scanOutcomeIdPerSignal": "scan-outcome:<signalId>",
+    "identityConflictBlocked": "persistSignalOutcome IDENTITY_CONFLICT / batch EXISTING_OUTCOME_DIFFERS",
+    "longOnlyDirectionPolicy": "KR/US/SPOT LONG_ONLY, CRYPTO_FUTURES LONG_SHORT",
+    "executionAuthorityNONE": true,
+    "profitabilityClaimed": false,
+    "lookAheadAndSyntheticBarsBlocked": "확정봉 이전 봉 제외, 형성 중 봉 제외, null OHLC 행 버림(보간 금지), 미래 봉 무시"
+  },
+  "tests": {
+    "newRegression": {
+      "file": "api-server/src/services/scanner-post-bars-4market.test.ts",
+      "count": 10,
+      "result": "10/10 PASS"
+    },
+    "existingPostBars": {
+      "file": "api-server/src/services/scanner-post-bars.service.test.ts",
+      "count": 12,
+      "result": "12/12 PASS"
+    },
+    "backendTypecheck": "tsc -p tsconfig.json --noEmit → 0 errors",
+    "backendUnit": "2880/2880 PASS (node ./test.mjs unit, fail 0)",
+    "frontend": {
+      "typecheck": "0 errors",
+      "unit": "397/397 PASS",
+      "build": "vite build PASS (dist/public 생성)"
+    }
+  },
+  "protectedIntegrity": {
+    "head": "1c9124231",
+    "branch": "agent/research-ui-markets-20261202",
+    "crontabLines": 42,
+    "crontabSha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+    "btcGridDaemonPid": 4022323,
+    "btcGridDaemonAlive": true,
+    "fundingV2Sha256Prefix": "923103039780502db694",
+    "derivativesSuiteSha256Prefix": "c63bc2256862474e7eb6",
+    "protectedManifestSha256Prefix": "de7a7335cbdc9f373cab",
+    "stage2Sha256sums": "42/42 OK",
+    "pm2Online": 26,
+    "healthz": "200 on :8080",
+    "frozenSha256": "이 작업 트리에서 발견되지 않아 '확인 불가'로 정직 기록",
+    "changedForThisRound": [
+      "api-server/src/services/scanner-post-bars.service.ts",
+      "api-server/src/services/scanner-post-bars-4market.test.ts(신규)",
+      "api-server/test.mjs(테스트 등록)",
+      "tools/app-audit/out/probe-signal-eval-4market-post-bars.ts/.json",
+      "docs/*"
+    ]
+  },
+  "blockedPreserved": [
+    "P0-DEPLOY-SHA-LINEAGE",
+    "P1-AUTHENTICATED-READONLY-PROBE",
+    "P2-2-MOBILE-PC-UI-VERIFY",
+    "E2E-AUTHENTICATED-USER-FLOW",
+    "P3-RESEARCH-LOOP-HASH",
+    "P3-STAGE6-H1",
+    "P3-SCANNER-FEED-EVAL-EVIDENCE"
+  ],
+  "notClaimed": [
+    "승률",
+    "수익성",
+    "예측력",
+    "전략 우위",
+    "4시장 사후 평가 완성",
+    "KR/US/SPOT 실전 표본 확보"
+  ],
+  "limitations": [
+    "KR/US 공휴일 달력이 없어 장중 공백(HOLIDAY/HALT/데이터 누락)을 확정 구분하지 못한다 — UNVERIFIED_MISSING으로 정직하게 남긴다.",
+    "Yahoo/KRX 조기폐장(반일장)은 세션 스펙에 없어 장외로 오분류될 수 있다.",
+    "KR/US/SPOT은 자연 스캐너 표본이 없어 합성 신호 레벨로 원천만 검증했다.",
+    "15m Virgin Holdout(2026-09-01~2026-10-09) 창은 열지 않았다."
+  ],
+  "holdout": "15m Virgin Holdout(2026-09-01~2026-10-09) 미개봉 — 이 probe의 조회 창은 2026-12-02~03뿐이다."
+}

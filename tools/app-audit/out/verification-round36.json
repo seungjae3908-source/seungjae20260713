@@ -1,0 +1,144 @@
+{
+ "round": 36,
+ "task": "P2-AI-MODEL-DRIFT-GEMINI",
+ "approval": "USER_APPROVED_MODEL_UPDATE",
+ "changes": [
+  {
+   "file": "api-server/src/services/ai-chat.service.ts",
+   "change": "defaultGeminiModel 3.1-flash-lite → 3.5-flash-lite"
+  },
+  {
+   "file": "api-server/src/services/ai-chat.service.test.ts",
+   "change": "기대 모델/URL 3.5 로 갱신 + malformed 응답 fail-closed 테스트 2건 추가"
+  },
+  {
+   "file": "api-server/src/routes/video-research-source-evidence.ts",
+   "change": "허용 모델에 3.5 추가(3.1 하위호환 유지, 무료 모델만)"
+  },
+  {
+   "file": "research-production/bin/research-provider-bootstrap.mjs",
+   "change": "GEMINI_MODEL 기본값 3.5-flash-lite"
+  },
+  {
+   "file": "research-production/bin/research-ai-diagnostic.mjs",
+   "change": "허용 모델에 3.5 추가"
+  },
+  {
+   "file": "api-server/src/services/ai-chat-free-model-guard.test.ts",
+   "change": "신규 가드 4건(기본값·registry 일치·유료 경로 없음·429 계약)"
+  },
+  {
+   "file": "market-prediction-lab/tests/ai-usage-audit.test.js",
+   "change": "실저장소 drift 0 회귀 고정"
+  }
+ ],
+ "fiveChecks": {
+  "modelExistsAndDriftZero": {
+   "guard": "4/4",
+   "audit": "modelDrift []",
+   "registryFreeStatus": "FREE_CONFIRMED",
+   "accessible": true
+  },
+  "apiCall": "ai-chat.service.test 18/18 (mock provider URL·model·header 확인, 3.5 경로 포함)",
+  "responseParsing": "malformed 200(비JSON/빈 candidates/빈 parts) → AI_CHAT_INVALID_RESPONSE fail-closed, 가짜 답변 없음",
+  "errorHandling": "429 → AI_CHAT_RATE_LIMITED, 5xx → Groq 1회 failover, 네트워크/타임아웃 → retryable 오류, 공급자 동시 실패 → AI_TEMPORARILY_UNAVAILABLE(비밀 비노출)",
+  "freeOnlyFallback": "MODEL_PRIORITIES 전체에서 freeStatus=PAID 0건, ai-chat 서비스에 paid/premium/billing/upgrade 문자열 0건, 429 시 승격 경로 없음"
+ },
+ "aiUsageAudit": {
+  "version": "ai-usage-audit-v1",
+  "generatedAt": "2026-12-04T04:23:20.964Z",
+  "providers": [
+   {
+    "provider": "gemini",
+    "registryModel": "gemini-3.5-flash-lite",
+    "registryVerifiedAt": "2026-12-01T12:15:27.517Z",
+    "registryStatus": 200,
+    "freeStatus": "FREE_CONFIRMED",
+    "availability": "AVAILABLE",
+    "rateLimitUntil": null,
+    "lastFailureType": null,
+    "lastFailureStatus": null,
+    "appDefaultModel": "gemini-3.5-flash-lite",
+    "modelDrift": {
+     "provider": "gemini",
+     "registryModel": "gemini-3.5-flash-lite",
+     "appDefaultModel": "gemini-3.5-flash-lite",
+     "matches": true,
+     "interpretation": "REGISTRY_VERIFIED_MODEL_VS_APP_DEFAULT"
+    },
+    "remainingQuota": "UNKNOWN",
+    "remainingQuotaReason": "PROVIDER_QUOTA_NOT_EXPOSED_TO_CLIENT"
+   },
+   {
+    "provider": "groq",
+    "registryModel": "openai/gpt-oss-20b",
+    "registryVerifiedAt": "2026-12-01T12:04:10.362Z",
+    "registryStatus": 200,
+    "freeStatus": "FREE_CONFIRMED",
+    "availability": "AVAILABLE",
+    "rateLimitUntil": null,
+    "lastFailureType": null,
+    "lastFailureStatus": null,
+    "appDefaultModel": "openai/gpt-oss-20b",
+    "modelDrift": {
+     "provider": "groq",
+     "registryModel": "openai/gpt-oss-20b",
+     "appDefaultModel": "openai/gpt-oss-20b",
+     "matches": true,
+     "interpretation": "REGISTRY_VERIFIED_MODEL_VS_APP_DEFAULT"
+    },
+    "remainingQuota": "UNKNOWN",
+    "remainingQuotaReason": "PROVIDER_QUOTA_NOT_EXPOSED_TO_CLIENT"
+   }
+  ],
+  "modelDrift": [],
+  "callAccounting": {
+   "callsRecorded": null,
+   "callsByProvider": null,
+   "costUsd": null,
+   "source": "NO_USAGE_LEDGER",
+   "reason": "NO_LOCAL_CALL_LEDGER_AND_PROVIDERS_DO_NOT_REPORT_USAGE"
+  },
+  "guardrails": {
+   "rateLimitHandling": {
+    "staticEvidence": true,
+    "parsesRetryAfter": true,
+    "perProviderCooldown": true,
+    "note": "STATIC_CODE_EVIDENCE_ONLY_NOT_A_RUNTIME_PROOF"
+   },
+   "duplicateGuard": "STATIC_PRESENT",
+   "checkpointResume": "UNKNOWN"
+  },
+  "meaning": "READ_ONLY_NO_QUOTA_ESTIMATION"
+ },
+ "regressions": {
+  "apiServerUnit": "3016/3016 PASS",
+  "apiServerTsc": "0",
+  "marketPredictionLab": "2431/2431 PASS",
+  "frontendUnit": "430/430 PASS",
+  "frontendTsc": "0",
+  "frontendBuild": "PASS",
+  "researchProduction": "review-worker 31/31, isolated-transition 7/7"
+ },
+ "notClaimed": [
+  "실제 유료/무료 잔여 한도는 UNKNOWN",
+  "실 Gemini 호출 성공은 mock 기반(실 키 호출은 세션/자격 필요)"
+ ],
+ "approvalNotIncluded": [
+  "P3-AI-RETRY-AFTER-ADHERENCE",
+  "P1-1-LOOP-SCHEDULER",
+  "costs.json 12/13·33/37",
+  "BLOCKED 8건"
+ ],
+ "integrity": {
+  "head": "1c9124231",
+  "branch": "agent/research-ui-markets-20261202",
+  "crontabLines": 42,
+  "crontabSha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+  "btcGridPid": 4022323,
+  "scannerSha256Prefix": "e2194b3f82394c10",
+  "stage2": "42/42 OK",
+  "healthz": 200,
+  "pm2Online": 26
+ }
+}

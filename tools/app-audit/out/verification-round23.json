@@ -1,0 +1,189 @@
+{
+  "round": 23,
+  "task": "P3-SIGNAL-EVAL-CONTINUITY-GAP",
+  "completedAtIso": "2026-12-02T23:25:00.000Z",
+  "chain": "22차 P3-SIGNAL-EVAL-RECOVERY-LEDGER → 23차 P3-SIGNAL-EVAL-CONTINUITY-GAP",
+  "probe": "tools/app-audit/out/probe-signal-eval-continuity-gap.ts → .json",
+  "implementation": {
+    "stages": {
+      "GAP_DETECTED": "관측된 인접 봉 간격 > barMs → 시각 슬롯 후보만 열거(결측 확정 아님). provenance.gapSamples[].stage",
+      "SOURCE_VERIFIED": "원천 재조회가 성공해 판정 근거가 확보된 슬롯(성공 조회 창에 포함)",
+      "MISSING": "원천이 봉을 확인해 준 슬롯 = 과거 결측이 확인되어 복구된 건(원천 대조 없이는 단정하지 않음)",
+      "UNVERIFIED_MISSING": "원천 응답에도 해당 슬롯 봉이 없어 무거래/유실 구분 불가 → 결측으로 세지 않음(residual)"
+    },
+    "stageSummary": "report.stages{detected, sourceVerified, missingConfirmed, unverified, sourceUnavailable, evidenceKind} + ledger record에 동일 필드 기록",
+    "evidenceKind": "CALENDAR(달력 증명) | CONTINUITY(봉 연속성) — provenance/원장/report 모두에 근거 종류 기록",
+    "gridRule": "관측 간격이 barMs의 정수배일 때만 슬롯 열거, 아니면 phaseMismatch로 슬롯 추측 금지",
+    "listingRule": "첫 관측 봉 이전 구간은 상장/데이터 시작 경계로 보고 후보 생성 금지(preListingBoundary=true로 노출)",
+    "failureKinds": "RATE_LIMITED | SOURCE_MAINTENANCE | TIMEOUT | NETWORK | HTTP_ERROR | UNKNOWN — 조회 실패는 unresolved(판정 보류)로 분리, 결측으로 세지 않음",
+    "ordering": "normalize 단계에서 정렬·중복 접기·충돌 보존(reordered/duplicatesCollapsed/duplicateConflicts) 후 연속성 계산",
+    "ledgerLink": "continuity 키는 evidenceKind를 키에 포함(달력 키는 22차 산식 그대로), barHash·원본/정규화 timestamp 검증 유지",
+    "batchIntegration": "runScannerOutcomeBatchWithRecovery가 달력 MISSING 또는 연속성 후보(CONTINUITY)를 재조회 대상으로 수용(maxRecoverySignals 예산 유지)",
+    "fixedDefect": "Bitget history-candles는 1h/4h/1d를 대문자(1H/4H/1D)로만 받는다 — 소문자 전송 시 HTTP 400(400171). 18~22차에는 CRYPTO_FUTURES 1h 사후 봉 조회가 항상 '조회 실패'로 남았다(PENDING으로 정직 표시되었을 뿐). 전송 직전 매핑 추가"
+  },
+  "fiveChecks": {
+    "1_granularity": {
+      "result": "PASS",
+      "evidence": {
+        "realBars": { "15m": 80, "1h": 20 },
+        "fifteenMinuteCandidates": 2,
+        "hourlyScan": { "gaps": 0, "candidateSlots": 0, "phaseMismatchGaps": 0 },
+        "phaseMismatchProbe": { "deltaMs": 900000, "assumedBarMs": 600000, "candidateSlots": 0, "phaseMismatchGaps": 1 }
+      },
+      "detail": "봉 크기별 슬롯 수를 다르게 계산하고, 간격이 봉 크기의 정수배가 아니면 슬롯을 만들지 않는다. Bitget hourly granularity 매핑 결함 수정 + 회귀 테스트."
+    },
+    "2_listing": {
+      "result": "PASS",
+      "evidence": {
+        "requestedFromIso": "2026-12-02T03:00:00.000Z",
+        "firstBarIso": "2026-12-02T03:15:00.000Z",
+        "preListingBoundary": true,
+        "candidates": 0,
+        "fetchCalls": 0
+      },
+      "detail": "요청 구간이 첫 관측 봉보다 6시간 앞서도 상장/데이터 시작 경계로 억제하고 재조회하지 않는다(누락 오판 0)."
+    },
+    "3_exchangeFailure": {
+      "result": "PASS",
+      "evidence": [
+        { "message": "BITGET_HTTP_429_TOO_MANY_REQUESTS", "kind": "RATE_LIMITED", "recovered": 0, "residual": 0, "unresolved": 2 },
+        { "message": "BITGET_503_SERVICE_UNAVAILABLE_UNDER_MAINTENANCE", "kind": "SOURCE_MAINTENANCE", "recovered": 0, "residual": 0, "unresolved": 2 },
+        { "message": "request timeout ETIMEDOUT", "kind": "TIMEOUT", "recovered": 0, "residual": 0, "unresolved": 2 }
+      ],
+      "detail": "레이트리밋·점검/장애·타임아웃 모두 residual 0, unresolved 전부 — 실 결측으로 오판하지 않는다."
+    },
+    "4_duplicateReversed": {
+      "result": "PASS",
+      "evidence": {
+        "fetched": 8,
+        "accepted": 6,
+        "reordered": 5,
+        "duplicatesCollapsed": 1,
+        "duplicateConflicts": 1,
+        "sortedAscending": true,
+        "candidatesAfterCleanup": 0
+      },
+      "detail": "역순 5건·완전 중복 1건·같은 시각 다른 값 1건을 기록하고, 연속성은 정렬·중복 제거된 집합에서만 계산(충돌 봉은 첫 봉 유지)."
+    },
+    "5_ledgerLink": {
+      "result": "PASS",
+      "evidence": {
+        "recorded": true,
+        "evidenceKind": "CONTINUITY",
+        "stages": { "detected": 2, "sourceVerified": 2, "missingConfirmed": 2, "unverified": 0, "sourceUnavailable": 0, "evidenceKind": "CONTINUITY" },
+        "barHashMatchesSource": true,
+        "sourceTimestampsKept": [
+          { "sourceTimestamp": "1796217300000", "normalizedIso": "2026-12-02T13:15:00.000Z" },
+          { "sourceTimestamp": "1796218200000", "normalizedIso": "2026-12-02T13:30:00.000Z" }
+        ],
+        "identityHolds": true,
+        "restart": { "childPid": 4182778, "reused": true, "fetches": 0, "recordsAfter": 1, "duplicateKeys": [] }
+      },
+      "detail": "원장 레코드에 evidenceKind/stages/barHash/원본 timestamp가 함께 남고, child 프로세스 재시작 후 재조회 없이 재사용(레코드 1건, 중복 0)."
+    }
+  },
+  "threeStageEvidence": {
+    "baseline": { "fetched": 80, "accepted": 80, "continuityGaps": 0, "missingGaps": 0, "note": "실 원천이 실제로 연속인 80봉에서 오탐 후보 0" },
+    "gapDetected": {
+      "accepted": 78, "continuityGaps": 1,
+      "candidates": ["2026-12-02T13:15:00.000Z", "2026-12-02T13:30:00.000Z"],
+      "stage": "GAP_DETECTED", "classification": "UNVERIFIED_MISSING", "expectedBars": 2,
+      "note": "재조회 전에는 후보일 뿐 결측이 아니다"
+    },
+    "sourceVerifiedFull": {
+      "stages": { "detected": 2, "sourceVerified": 2, "missingConfirmed": 2, "unverified": 0, "sourceUnavailable": 0 },
+      "identity": "missingSlotsBefore 2 = 2 + 0 + 0"
+    },
+    "partial": {
+      "stages": { "detected": 3, "sourceVerified": 3, "missingConfirmed": 1, "unverified": 2, "sourceUnavailable": 0 },
+      "identity": "missingSlotsBefore 3 = 1 + 2 + 0",
+      "note": "원천이 확인해 준 1건만 MISSING 확정, 나머지 2건은 UNVERIFIED로 남긴다"
+    }
+  },
+  "round18Preservation": {
+    "evaluatedAtIso": "2026-12-02T18:31:02.550Z",
+    "recordedResolved": 11,
+    "replayResolved": 12,
+    "matched": 11,
+    "mismatched": 0,
+    "notReplayed": 0,
+    "accountingIdentityHolds": true,
+    "inputEvents": 12,
+    "accountedEvents": 12,
+    "counts": { "resolved": 12, "pending": 0, "missing": 0, "conflicts": 0, "errors": 0 },
+    "recoveryTotals": { "signalsWithMissingGaps": 0, "signalsRecovered": 0, "missingSlotsBefore": 0, "recoveredBars": 0, "residualMissingSlots": 0, "unresolvedByFetchFailure": 0 },
+    "ledgerTotals": { "recorded": 0, "reused": 0, "failed": 0 },
+    "rerun": { "conflicts": 11, "pending": 1, "storedOutcomesUnchanged": 12, "storedOutcomeTotal": 12 },
+    "note": "실 원천 18차 구간이 연속이라 연속성 후보/원장 기록이 0건인 것이 정상이다(후보를 억지로 만들지 않는다). 저장 Outcome 12/12 바이트 동일."
+  },
+  "findings": [
+    { "id": "F1", "status": "DONE", "detail": "24시간 시장 3단계 연속성 판정 구현: GAP_DETECTED(후보) → SOURCE_VERIFIED → MISSING/UNVERIFIED_MISSING. 결측 확정은 원천 대조로만 한다." },
+    { "id": "F2", "status": "FIXED", "detail": "Bitget history-candles granularity 대소문자 결함(1h→400171) 수정 — CRYPTO_FUTURES 1h/4h/1d 사후 봉 조회가 그동안 항상 '조회 실패'였다(PENDING으로 정직 표시되어 결측 오판은 없었다)." },
+    { "id": "F3", "status": "OBSERVED", "detail": "원천 가용성 변동: 같은 18차 12건 재현이 한 실행에서 matched 9/PENDING 2(NO_POST_SIGNAL_BARS), 재실행에서 matched 11/확정 12였다. 21차 F3과 같은 현상이며 저장 Outcome은 두 경우 모두 바이트 동일했다." },
+    { "id": "F4", "status": "HONEST_LIMIT", "detail": "원천이 무거래 구간의 봉을 원래 생략하는 경우와 유실을 구분할 수 없다(volume 근거를 버리고 있다) → 24차 과제로 등록." },
+    { "id": "F5", "status": "HONEST_LIMIT", "detail": "원장·복구·연속성 파이프라인은 계속 스케줄러·API·DB에 미연결(오프라인 계약만)." }
+  ],
+  "tests": {
+    "newContinuity": {
+      "file": "api-server/src/services/scanner-continuity-gap.test.ts",
+      "count": 9,
+      "result": "9/9 PASS",
+      "registeredIn": "api-server/test.mjs groups.unit"
+    },
+    "updatedRecovery": "11/11 PASS (24h 시장 계약 문구를 23차 기준으로 갱신: 후보 10 슬롯 + GAP_DETECTED 단계 단언)",
+    "ledger": "11/11 PASS",
+    "calendar": "9/9 PASS",
+    "postBars4market": "11/11 PASS",
+    "postBars": "12/12 PASS",
+    "backendTypecheck": "0 errors",
+    "backendUnit": "2921/2921 PASS (fail 0)",
+    "frontend": { "typecheck": "0 errors", "unit": "397/397 PASS", "build": "vite build PASS" }
+  },
+  "contractsPreserved": {
+    "confirmedOnlyAfterClosedBar": true,
+    "lookAheadBlocked": true,
+    "syntheticBarsBlocked": true,
+    "longOnlyDirection": true,
+    "undecidedIsExpired": true,
+    "intrabarConflictTargetBeforeStopNull": true,
+    "moneyFieldsNull": true,
+    "scanOutcomeIdempotency": true,
+    "identityConflictBlocked": true,
+    "ledgerAtomicityAndReuse": true,
+    "ledgerCorruptionFailClosed": true,
+    "missingSlotsIdentity": "missingSlotsBefore = recovered + residual + unresolved (3 = 1 + 2 + 0 실측)",
+    "accountingIdentity": "input 12 = accounted 12 성립",
+    "stageIdentity": "detected = missingConfirmed + unverified + sourceUnavailable",
+    "profitabilityClaimed": false,
+    "executionAuthority": "NONE"
+  },
+  "protectedIntegrity": {
+    "head": "1c9124231",
+    "branch": "agent/research-ui-markets-20261202",
+    "crontabLines": 42,
+    "crontabSha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+    "btcGridDaemonPid": 4022323,
+    "btcGridDaemonAlive": true,
+    "fundingV2Sha256Prefix": "923103039780502db694",
+    "derivativesSuiteSha256Prefix": "c63bc2256862474e7eb6",
+    "protectedManifestSha256Prefix": "de7a7335cbdc9f373cab",
+    "stage2Sha256sums": "42/42 OK",
+    "pm2Online": 26,
+    "healthz": "200 on :8080",
+    "scannerSourceSha256Prefix": "e2194b3f82394c10a0d7b239e48b8c82a19b0b1e",
+    "frozenSha256": "이 작업 트리에서 발견되지 않아 '확인 불가'로 정직 기록",
+    "restartDeployMergePush": "미수행(보호 조건)"
+  },
+  "blockedPreserved": ["P0-DEPLOY-SHA-LINEAGE", "P1-AUTHENTICATED-READONLY-PROBE", "P2-2-MOBILE-PC-UI-VERIFY", "E2E-AUTHENTICATED-USER-FLOW", "P3-RESEARCH-LOOP-HASH", "P3-STAGE6-H1", "P3-SCANNER-FEED-EVAL-EVIDENCE"],
+  "approvalWaiting": ["P1-1-LOOP-SCHEDULER"],
+  "notClaimed": ["승률", "수익성", "예측력", "전략 우위", "연속성 후보=결측 확정"],
+  "limitations": [
+    "연속성 후보는 관측된 두 봉 사이 간격만 근거로 한다. 원천이 무거래 구간 봉을 생략하는지 여부는 확정 불가(volume 근거 미보존) → 24차 과제.",
+    "1차 응답 유실은 실제 봉을 빼서 재현했다(원천 자체는 정상). 운영 빈도는 알 수 없다.",
+    "Bitget 실측은 최근 약 20시간, 심볼 1개(BTCUSDT)다.",
+    "원장/복구/연속성은 스케줄러·API·DB에 연결하지 않았다(오프라인 계약만).",
+    "KRX 달력 CURATED(2025–2026), 실 관측 구간 2026-12-01~03.",
+    "bridge-sync는 PM2 online 구 코드로 계속 실행 중(14차 수정은 자연 재시작 시 적용)."
+  ],
+  "holdout": "15m Virgin Holdout(2026-09-01~2026-10-09) 미개봉."
+}

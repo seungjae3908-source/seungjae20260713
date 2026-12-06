@@ -1,0 +1,301 @@
+{
+  "contract": "app-audit-round49/v1",
+  "round": 49,
+  "project": "앱 전체 기능 완성 프로젝트 1단계 — 10대 영역 인벤토리",
+  "atKst": "2026-12-04 20:20 KST",
+  "protectedState": {
+    "branch": "agent/research-ui-markets-20261202",
+    "head": "1c91242316",
+    "crontabLines": 42,
+    "crontabSha1": "d4fb7615…d32f18",
+    "disabledResearchTimers": 9,
+    "pm2": "26/26 online",
+    "healthz": 200,
+    "apiHealth": 200,
+    "btcGridPid": 4022323,
+    "scannerSha256": "e2194b3f…6b873",
+    "snapshot": "42/42",
+    "safety": {
+      "executionAuthority": "NONE",
+      "liveTrading": false,
+      "paidFallback": false,
+      "pm2Restart": 0,
+      "productionDeploy": 0,
+      "mainPush": 0,
+      "crontabOrTimerEdit": 0
+    }
+  },
+  "inventory": [
+    {
+      "area": "1 대시보드",
+      "fe": [
+        "pages/home.tsx",
+        "pages/market-overview.tsx"
+      ],
+      "be": [
+        "routes/market.ts",
+        "routes/market-summary-availability.ts",
+        "services/portfolio-intelligence.service.ts"
+      ],
+      "status": "PARTIAL",
+      "evidence": "home.tsx 에 4개 시장(KR/US/SPOT/FUTURES) 자산·손익 통합 집계 코드 0건",
+      "gap": "P2-DASHBOARD-FOUR-MARKET-AGGREGATION"
+    },
+    {
+      "area": "2 4개 시장",
+      "fe": [
+        "pages/unified-asset-search.tsx",
+        "pages/stock-info.tsx",
+        "pages/detail.tsx",
+        "components/crypto-trading-workspace.tsx"
+      ],
+      "be": [
+        "routes/stocks.ts",
+        "routes/crypto.ts",
+        "routes/futures-market-data.ts",
+        "routes/kiwoom.routes.ts",
+        "routes/sec.routes.ts"
+      ],
+      "status": "IMPLEMENTED(파일·테스트 기준)",
+      "evidence": "FE 4/4·BE 5/5 존재, BE 시장 테스트 8개·스캐너 41개"
+    },
+    {
+      "area": "3 AI 연구센터",
+      "fe": [
+        "pages/research-center.tsx",
+        "pages/research-center-workspace.tsx"
+      ],
+      "be": [
+        "routes/research-overview.ts",
+        "routes/research-workspace.ts",
+        "routes/research-copilot.ts",
+        "services/research-dual-free-ai.service.ts"
+      ],
+      "status": "PARTIAL",
+      "evidence": "자동 수집(discovery) 결함 수정·COMPLETE 확인, ai-review 상태에 '다음 연구 선택' 미기록 → 이번 라운드에서 수정",
+      "gap": "해결"
+    },
+    {
+      "area": "4 AI 신호검색기",
+      "fe": [
+        "pages/scanner.tsx",
+        "pages/signal-scanner.tsx"
+      ],
+      "be": [
+        "routes/bounded-market-scan.ts",
+        "routes/crypto-signal-scan.ts",
+        "services/stock-signal-scanner.service.ts",
+        "services/scanner-signal-lifecycle.service.ts"
+      ],
+      "status": "IMPLEMENTED(파일·테스트 기준)",
+      "evidence": "BE 스캐너 테스트 41개, 라우트 인증 경계 테스트 존재",
+      "gap": "실응답 검증은 인증 세션 부재로 BLOCKED"
+    },
+    {
+      "area": "5 백테스터",
+      "fe": [
+        "pages/backtests.tsx",
+        "components/backtest-research-panel.tsx"
+      ],
+      "be": [
+        "routes/backtests.ts",
+        "services/backtest-engine.service.ts",
+        "services/backtest-cost-parity.test.ts"
+      ],
+      "status": "IMPLEMENTED(파일·테스트 기준)",
+      "evidence": "엔진·비용 정합성 테스트 6개",
+      "gap": "실행 결과 실측은 인증 필요(BLOCKED)"
+    },
+    {
+      "area": "6 모의매매",
+      "fe": [
+        "pages/paper-trading.tsx"
+      ],
+      "be": [
+        "routes/paper-trading.ts",
+        "routes/paper-journal.ts",
+        "services/paper-trading-engine.service.ts"
+      ],
+      "status": "IMPLEMENTED(파일·테스트 기준)",
+      "evidence": "원장·정합성 테스트 15개, PM2 paper-* 워커 online",
+      "gap": "주문·체결 실측은 인증 필요"
+    },
+    {
+      "area": "7 자동매매",
+      "fe": [
+        "pages/auto-trading.tsx",
+        "components/auto-trading-run-control.tsx",
+        "components/auto-trading-safety-gate-panel.tsx"
+      ],
+      "be": [
+        "routes/trade-automation.ts",
+        "services/auto-trading-safety-gate.service.ts",
+        "services/trade-automation-run-control.service.ts"
+      ],
+      "status": "APPROVAL_BOUNDARY",
+      "evidence": "정책·제어·안전게이트 UI/API 존재, 트레이드 테스트 37개. 단 liveArm·실주문 경로는 잠금(autoTrading enabled=false, liveEntryArmPresent=false)",
+      "gap": "실행 잠금 해제·정책 완화는 승인 대상"
+    },
+    {
+      "area": "8 매매일지",
+      "fe": [
+        "components/unified-trade-journal-panel.tsx",
+        "components/paper-journal-sync-analytics-panel.tsx"
+      ],
+      "be": [
+        "routes/paper-journal.ts",
+        "services/unified-trade-journal.service.ts",
+        "services/paper-journal-analytics.service.ts"
+      ],
+      "status": "PARTIAL",
+      "evidence": "BE 일지 API 다수(상태·동기화·스냅샷), 그러나 App.tsx 라우트에 /journal 없음·전용 메뉴 없음(패널만 존재)",
+      "gap": "P2-JOURNAL-DEDICATED-VIEW"
+    },
+    {
+      "area": "9 거래소 연결",
+      "fe": [
+        "pages/account.tsx",
+        "components/brokerage-account-connections.tsx"
+      ],
+      "be": [
+        "routes/account-connections.ts",
+        "services/trade-exchange-adapters.service.ts",
+        "services/trade-credential-vault.service.ts"
+      ],
+      "status": "PARTIAL + APPROVAL_BOUNDARY",
+      "evidence": "4개 provider(toss/kiwoom/upbit/bitget) 표시·조회 구현, account-connections 는 GET 3개(contract/status/snapshot)만 — 키 등록·회전·삭제 경로 없음",
+      "gap": "P2-EXCHANGE-CREDENTIAL-MANAGEMENT-BOUNDARY(승인)"
+    },
+    {
+      "area": "10 회원 기능",
+      "fe": [
+        "pages/account.tsx",
+        "pages/admin.tsx",
+        "App.tsx(/login→AccountPage)"
+      ],
+      "be": [
+        "middleware/auth.ts",
+        "routes/admin.ts",
+        "services/member-administration.service.ts",
+        "services/member-auth-admin.service.ts"
+      ],
+      "status": "IMPLEMENTED(파일 기준) + APPROVAL_BOUNDARY",
+      "evidence": "Supabase JWT + capability 재산출, 관리자 라우트·회원 서비스·테스트 존재",
+      "gap": "권한·인증 변경은 승인 대상"
+    }
+  ],
+  "registered": [
+    {
+      "id": "P2-RESEARCH-NEXT-SELECTION-STATE",
+      "approvalRequired": false,
+      "status": "DONE",
+      "crossReview": "AGREED"
+    },
+    {
+      "id": "P2-JOURNAL-DEDICATED-VIEW",
+      "approvalRequired": false,
+      "status": "OPEN"
+    },
+    {
+      "id": "P2-DASHBOARD-FOUR-MARKET-AGGREGATION",
+      "approvalRequired": false,
+      "status": "OPEN"
+    },
+    {
+      "id": "P2-EXCHANGE-CREDENTIAL-MANAGEMENT-BOUNDARY",
+      "approvalRequired": true,
+      "status": "OPEN"
+    },
+    {
+      "id": "P2-LOOP-TEST-CONTRACT-TS-VITEST",
+      "approvalRequired": true,
+      "status": "OPEN"
+    }
+  ],
+  "firstTakeover": {
+    "id": "P2-RESEARCH-NEXT-SELECTION-STATE",
+    "attempts": [
+      {
+        "attempt": 1,
+        "result": "DEEPSEEK_PATCH_UNPARSEABLE:stop:chars=4778"
+      },
+      {
+        "attempt": 2,
+        "result": "AGREED"
+      }
+    ],
+    "change": "research-ai-review-worker.mjs — buildNextResearchSelection() 추가(스키마 research-production-ai-next-selection-v1, status SELECTED/NONE + action + reason) 및 승인 모델 판정을 isApprovedFreeModel 로 통일",
+    "tests": "node --test research-production/test/research-ai-review-worker.test.mjs → 31/31 PASS / ai-dev-loop 86/86 PASS",
+    "crossReview": {
+      "verdict": "AGREED",
+      "label": "교차검토 통과",
+      "gemini": "gemini-3.1-flash-lite",
+      "groq": "openai/gpt-oss-20b"
+    },
+    "queue": {
+      "total": 82,
+      "open": 14,
+      "done": 60,
+      "blocked": 8,
+      "round": 49,
+      "sha256_16": "b3a54b7f10c4"
+    }
+  },
+  "verificationBlocker": {
+    "id": "P2-LOOP-TEST-CONTRACT-TS-VITEST",
+    "evidence": "node --test api-server/src/routes/market-summary-availability.smoke.test.ts → pass 0 / fail 1(TS 미실행). 루프 allowlist 정규식 ^node --test [\\w./*-]+$ 는 단일 경로만 허용 → stock-analyzer(vitest)·api-server(ts) 변경은 자동 테스트 불가. 영역 1·2·4·5·6·8·10 의 코드 작업이 이 계약에 막힌다."
+  },
+  "roadmap": [
+    {
+      "order": 0,
+      "item": "P2-LOOP-TEST-CONTRACT-TS-VITEST",
+      "why": "모든 TS 영역 자동 검증의 선행 조건(승인 필요)"
+    },
+    {
+      "order": 1,
+      "item": "P3-TS-TEST-RUNNER-WIRING",
+      "dep": "order0",
+      "why": "vitest/tsc 실행 경로·로그 상한·타임아웃 계약"
+    },
+    {
+      "order": 2,
+      "item": "P2-DASHBOARD-FOUR-MARKET-AGGREGATION",
+      "dep": "order1",
+      "why": "FE 집계 표시(새 API 없이 기존 응답 재사용)"
+    },
+    {
+      "order": 3,
+      "item": "P2-JOURNAL-DEDICATED-VIEW",
+      "dep": "order1",
+      "why": "기존 저널 패널 재사용 + 라우트/메뉴"
+    },
+    {
+      "order": 4,
+      "item": "P2-EXCHANGE-CREDENTIAL-MANAGEMENT-BOUNDARY",
+      "dep": "승인",
+      "why": "키 등록·회전은 보안 경계"
+    },
+    {
+      "order": 5,
+      "item": "자동매매 정책·실행 잠금 해제 판단",
+      "dep": "승인",
+      "why": "실주문 경로 — 오퍼레이터 승인 없이 불가"
+    },
+    {
+      "order": 6,
+      "item": "인증/권한 변경(회원 기능 확장)",
+      "dep": "승인",
+      "why": "auth 경계 변경"
+    }
+  ],
+  "honesty": [
+    "10개 영역의 IMPLEMENTED 판정은 파일·테스트 존재 기준이며, 인증 세션이 없어 화면·API 실응답은 확인하지 못했다(2·4·5·6 영역은 실측 BLOCKED).",
+    "1차 착수는 TS 검증 계약에 막혀 자동 검증이 불가능해, node --test 로 검증 가능한 research-production .mjs 항목을 1순위로 골랐다.",
+    "등록한 5건 중 2건(키 관리·테스트 계약)은 보안/자동화 계약 변경이라 approvalRequired=true 로 두고 실행하지 않았다.",
+    "큐 총계가 77→82 로 늘었고 기존 항목 삭제·덮어쓰기는 0건이다."
+  ],
+  "verdict": {
+    "value": "1단계 완료(인벤토리·큐 구성) + 첫 착수 1건 AGREED 완료",
+    "next": "승인 2건(테스트 계약·키 관리) 판단 후 FE 영역(대시보드·매매일지) 자동 검증 착수"
+  }
+}

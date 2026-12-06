@@ -1,0 +1,110 @@
+{
+  "round": 39,
+  "generatedAtIso": "2026-12-04T05:55:00Z",
+  "scope": "사용자 승인 1건 실행 — P2-RESEARCH-GEMINI-CREDENTIAL-401 (Gemini 정상 키 동기화)",
+  "credentialSync": {
+    "keyValuesPrinted": false,
+    "source": "api-server/.env (GEMINI_API_KEY)",
+    "sourceFingerprint8": "ca4b000b",
+    "targets": [
+      {
+        "file": "/etc/investment-research/research-providers.env",
+        "backup": "/etc/investment-research/research-providers.env.bak.round39_20261204T143232",
+        "modeBefore": "0640",
+        "modeAfter": "0640",
+        "ownerBefore": "root:investment-research",
+        "ownerAfter": "root:investment-research",
+        "fingerprintBefore8": "08522ea3",
+        "fingerprintAfter8": "ca4b000b",
+        "matchesSource": true,
+        "changedLines": 1,
+        "size": "456 (unchanged)"
+      },
+      {
+        "file": "/etc/investment-research/research-ai.env",
+        "backup": "/etc/investment-research/research-ai.env.bak.round39_20261204T143232",
+        "modeBefore": "0640",
+        "modeAfter": "0640",
+        "ownerBefore": "root:investment-research",
+        "ownerAfter": "root:investment-research",
+        "fingerprintBefore8": "08522ea3",
+        "fingerprintAfter8": "ca4b000b",
+        "matchesSource": true,
+        "changedLines": 1,
+        "size": "319 (unchanged)"
+      }
+    ],
+    "method": "in-place rewrite of the single GEMINI_API_KEY line (inode/owner/mode preserved), cp -a backup before write",
+    "otherLinesChanged": 0
+  },
+  "geminiCallVerification": {
+    "model": "gemini-3.5-flash-lite",
+    "auth": "?key= (service code path)",
+    "httpStatus": 200,
+    "errorCode": null,
+    "hasText": true,
+    "textLength": 2,
+    "latencyMs": 1846,
+    "before": {
+      "httpStatus": 401,
+      "errorCode": "UNAUTHENTICATED"
+    },
+    "conclusion": "401 해소 — research/ops 키로 정상 응답"
+  },
+  "configObservation": {
+    "note": "ops 경로(run-video-research.mjs)는 providers→video→ai 순으로 env를 덮어써 최종 GEMINI_MODEL=gemini-2.0-flash 를 사용한다. 이 모델은 현재 키의 모델 목록(39개)에 없어 404가 되고, 코드의 폴백 체인(gemini-3.1-flash-lite → gemini-flash-lite-latest → gemini-2.5-flash)으로 3.1에서 성공한다. 즉 매 호출마다 1회 무효 시도가 발생하지만 유료 전환은 없다.",
+    "actionTaken": "이번 승인 범위(키 동기화)를 넘으므로 env 모델 값은 변경하지 않았다",
+    "registeredFinding": "P3-VIDEO-AI-REVIEW-STALE-ENV-MODEL"
+  },
+  "tests": {
+    "researchProduction": "1020/1020 PASS",
+    "marketPredictionLab": "2431/2431 PASS",
+    "apiServer": {
+      "tsc": "0 errors",
+      "unit": "3016/3016 PASS"
+    },
+    "frontend": {
+      "tsc": "0 errors",
+      "unit": "430/430 PASS",
+      "build": "PASS"
+    }
+  },
+  "protection": {
+    "head": "1c9124231",
+    "branch": "agent/research-ui-markets-20261202",
+    "crontabLines": 42,
+    "crontabSha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+    "btcGridPid": 4022323,
+    "scannerSha256": "e2194b3f82394c10a0d7b239e48b8c82a19b0b1e0b8636c083b7dbc6ba66b873",
+    "stage2": "42/42",
+    "healthz": 200,
+    "pm2": {
+      "total": 26,
+      "online": 26
+    },
+    "protectedManifestMismatch": [
+      "scripts/run-research-loop.js (기존 BLOCKED, 변경 없음)"
+    ]
+  },
+  "notExecuted": [
+    "P2-AI-REVIEW-TO-TASK-PIPELINE",
+    "P2-AUTO-DEV-LOOP-RESUME",
+    "P2-DEEPSEEK-INTEGRATION",
+    "P3-AI-RETRY-AFTER-ADHERENCE",
+    "P1-1-LOOP-SCHEDULER",
+    "costs.json 기준",
+    "인증 필요 BLOCKED 8건"
+  ],
+  "honesty": {
+    "confirmed": [
+      "research/ops Gemini 키 401 해소(단건 200)",
+      "권한/소유권 보존",
+      "키 3위치 일치"
+    ],
+    "notClaimed": [
+      "video-ai-review 잡을 임의 재실행해 교차검토 성공률을 측정했다고 주장하지 않음(다음 15분 크론에서 확인 가능)",
+      "교차검토 품질·수익성·유의성",
+      "실제 무료 잔여 한도(UNKNOWN)"
+    ]
+  }
+}

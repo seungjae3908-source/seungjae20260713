@@ -1,0 +1,1708 @@
+{
+  "generatedAtIso": "2026-12-02T04:57:46.544Z",
+  "base": "http://127.0.0.1:8080",
+  "authenticated": true,
+  "classificationCounts": {
+    "READ_ONLY_SAFE": 83,
+    "MUTATING": 89,
+    "GET_EXTERNAL_IO": 30
+  },
+  "probedRoutes": 82,
+  "summary": {
+    "OK_200_ACCESSIBLE": 2,
+    "FAIL_CLOSED_VERIFIED": 81
+  },
+  "results": [
+    {
+      "method": "GET",
+      "path": "/healthz",
+      "url": "http://127.0.0.1:8080/api/healthz",
+      "status": 200,
+      "latencyMs": 207,
+      "bodyKeys": [
+        "status"
+      ],
+      "error": null,
+      "verdict": "OK_200_ACCESSIBLE"
+    },
+    {
+      "method": "GET",
+      "path": "/healthz/data-plane",
+      "url": "http://127.0.0.1:8080/api/healthz/data-plane",
+      "status": 200,
+      "latencyMs": 83,
+      "bodyKeys": [
+        "ok",
+        "dataPlane",
+        "symbol",
+        "market",
+        "currency",
+        "available",
+        "priceValidated",
+        "providerUpdatedAt"
+      ],
+      "error": null,
+      "verdict": "OK_200_ACCESSIBLE"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/members",
+      "url": "http://127.0.0.1:8080/api/admin/members",
+      "status": 401,
+      "latencyMs": 213,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/members/:id",
+      "url": "http://127.0.0.1:8080/api/admin/members/00000000-0000-0000-0000-000000000000",
+      "status": 401,
+      "latencyMs": 194,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/audit-logs",
+      "url": "http://127.0.0.1:8080/api/admin/audit-logs",
+      "status": 401,
+      "latencyMs": 175,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/system",
+      "url": "http://127.0.0.1:8080/api/admin/system",
+      "status": 401,
+      "latencyMs": 170,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/research/copilot",
+      "url": "http://127.0.0.1:8080/api/admin/research/copilot",
+      "status": 401,
+      "latencyMs": 189,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/research/overview",
+      "url": "http://127.0.0.1:8080/api/research/overview",
+      "status": 401,
+      "latencyMs": 189,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/research/video/evidence",
+      "url": "http://127.0.0.1:8080/api/research/video/evidence",
+      "status": 401,
+      "latencyMs": 492,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/account-connections/platform/overview",
+      "url": "http://127.0.0.1:8080/api/account-connections/platform/overview",
+      "status": 401,
+      "latencyMs": 187,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/account-connections/platform/intents",
+      "url": "http://127.0.0.1:8080/api/account-connections/platform/intents",
+      "status": 401,
+      "latencyMs": 182,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/account-connections/contract",
+      "url": "http://127.0.0.1:8080/api/account-connections/contract",
+      "status": 401,
+      "latencyMs": 182,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/account-connections/status",
+      "url": "http://127.0.0.1:8080/api/account-connections/status",
+      "status": 401,
+      "latencyMs": 182,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/market/scan",
+      "url": "http://127.0.0.1:8080/api/market/scan",
+      "status": 401,
+      "latencyMs": 241,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/scanner/crypto/spot",
+      "url": "http://127.0.0.1:8080/api/scanner/crypto/spot",
+      "status": 401,
+      "latencyMs": 259,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/scanner/crypto/futures",
+      "url": "http://127.0.0.1:8080/api/scanner/crypto/futures",
+      "status": 401,
+      "latencyMs": 590,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/strategy-promotion",
+      "url": "http://127.0.0.1:8080/api/strategy-promotion",
+      "status": 401,
+      "latencyMs": 360,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/strategy-promotion/research-bridge",
+      "url": "http://127.0.0.1:8080/api/strategy-promotion/research-bridge",
+      "status": 401,
+      "latencyMs": 317,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/strategy-promotion/research-adoption-review",
+      "url": "http://127.0.0.1:8080/api/strategy-promotion/research-adoption-review",
+      "status": 401,
+      "latencyMs": 302,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/strategy-promotion/:strategyId/history",
+      "url": "http://127.0.0.1:8080/api/strategy-promotion/005930/history",
+      "status": 401,
+      "latencyMs": 204,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/strategy-promotion/:strategyId/evidence",
+      "url": "http://127.0.0.1:8080/api/strategy-promotion/005930/evidence",
+      "status": 401,
+      "latencyMs": 486,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/strategy-promotion/:strategyId",
+      "url": "http://127.0.0.1:8080/api/strategy-promotion/005930",
+      "status": 401,
+      "latencyMs": 308,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/market-information/:room",
+      "url": "http://127.0.0.1:8080/api/market-information/disclosure",
+      "status": 401,
+      "latencyMs": 221,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/crypto/futures/status",
+      "url": "http://127.0.0.1:8080/api/crypto/futures/status",
+      "status": 401,
+      "latencyMs": 587,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/crypto/futures/scanner/directional",
+      "url": "http://127.0.0.1:8080/api/crypto/futures/scanner/directional",
+      "status": 401,
+      "latencyMs": 889,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/crypto/futures/:symbol/flow",
+      "url": "http://127.0.0.1:8080/api/crypto/futures/BTCUSDT/flow",
+      "status": 401,
+      "latencyMs": 364,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/crypto/futures/:symbol/snapshot",
+      "url": "http://127.0.0.1:8080/api/crypto/futures/BTCUSDT/snapshot",
+      "status": 401,
+      "latencyMs": 169,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/crypto/futures/:symbol/contract-rules",
+      "url": "http://127.0.0.1:8080/api/crypto/futures/BTCUSDT/contract-rules",
+      "status": 401,
+      "latencyMs": 169,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/crypto/futures/:symbol/candles",
+      "url": "http://127.0.0.1:8080/api/crypto/futures/BTCUSDT/candles",
+      "status": 401,
+      "latencyMs": 170,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/paper-journal/four-market/status",
+      "url": "http://127.0.0.1:8080/api/paper-journal/four-market/status",
+      "status": 401,
+      "latencyMs": 182,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/paper-journal/automatic-wallet-readiness",
+      "url": "http://127.0.0.1:8080/api/paper-journal/automatic-wallet-readiness",
+      "status": 401,
+      "latencyMs": 180,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/paper-journal/snapshot",
+      "url": "http://127.0.0.1:8080/api/paper-journal/snapshot",
+      "status": 401,
+      "latencyMs": 176,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/signal-performance/:signalId",
+      "url": "http://127.0.0.1:8080/api/signal-performance/005930",
+      "status": 401,
+      "latencyMs": 166,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/paper-journal/analytics",
+      "url": "http://127.0.0.1:8080/api/paper-journal/analytics",
+      "status": 401,
+      "latencyMs": 167,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/paper-journal/unified-ledger",
+      "url": "http://127.0.0.1:8080/api/paper-journal/unified-ledger",
+      "status": 401,
+      "latencyMs": 177,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/trade-automation/paper-runtime-readiness",
+      "url": "http://127.0.0.1:8080/api/trade-automation/paper-runtime-readiness",
+      "status": 401,
+      "latencyMs": 173,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/trade-automation/live-preactivation-readiness",
+      "url": "http://127.0.0.1:8080/api/trade-automation/live-preactivation-readiness",
+      "status": 401,
+      "latencyMs": 169,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/trade-automation/execution-ledger",
+      "url": "http://127.0.0.1:8080/api/trade-automation/execution-ledger",
+      "status": 401,
+      "latencyMs": 174,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/trade-automation/approval-queue",
+      "url": "http://127.0.0.1:8080/api/trade-automation/approval-queue",
+      "status": 401,
+      "latencyMs": 166,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/trade-automation/plans/:id/approval-status",
+      "url": "http://127.0.0.1:8080/api/trade-automation/plans/00000000-0000-0000-0000-000000000000/approval-status",
+      "status": 401,
+      "latencyMs": 224,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/portfolio/intelligence",
+      "url": "http://127.0.0.1:8080/api/portfolio/intelligence",
+      "status": 401,
+      "latencyMs": 181,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/search/suggest",
+      "url": "http://127.0.0.1:8080/api/search/suggest",
+      "status": 401,
+      "latencyMs": 185,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/search/index/status",
+      "url": "http://127.0.0.1:8080/api/search/index/status",
+      "status": 401,
+      "latencyMs": 181,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/search",
+      "url": "http://127.0.0.1:8080/api/search",
+      "status": 401,
+      "latencyMs": 158,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/search/quotes",
+      "url": "http://127.0.0.1:8080/api/search/quotes",
+      "status": 401,
+      "latencyMs": 159,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/quotes",
+      "url": "http://127.0.0.1:8080/api/quotes",
+      "status": 401,
+      "latencyMs": 215,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/market/movers",
+      "url": "http://127.0.0.1:8080/api/market/movers",
+      "status": 401,
+      "latencyMs": 159,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/market/sector-popular",
+      "url": "http://127.0.0.1:8080/api/market/sector-popular",
+      "status": 401,
+      "latencyMs": 175,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/market/home",
+      "url": "http://127.0.0.1:8080/api/market/home",
+      "status": 401,
+      "latencyMs": 177,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/market/summary",
+      "url": "http://127.0.0.1:8080/api/market/summary",
+      "status": 401,
+      "latencyMs": 182,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/market/briefing",
+      "url": "http://127.0.0.1:8080/api/market/briefing",
+      "status": 401,
+      "latencyMs": 176,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/market/themes",
+      "url": "http://127.0.0.1:8080/api/market/themes",
+      "status": 401,
+      "latencyMs": 166,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/market/scan",
+      "url": "http://127.0.0.1:8080/api/market/scan",
+      "status": 401,
+      "latencyMs": 167,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/market/recommendations",
+      "url": "http://127.0.0.1:8080/api/market/recommendations",
+      "status": 401,
+      "latencyMs": 164,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/market/alerts",
+      "url": "http://127.0.0.1:8080/api/market/alerts",
+      "status": 401,
+      "latencyMs": 174,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/market/undervalued",
+      "url": "http://127.0.0.1:8080/api/market/undervalued",
+      "status": 401,
+      "latencyMs": 175,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/news/:ticker",
+      "url": "http://127.0.0.1:8080/api/news/005930",
+      "status": 401,
+      "latencyMs": 167,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/kiwoom/egress-ip",
+      "url": "http://127.0.0.1:8080/api/kiwoom/egress-ip",
+      "status": 401,
+      "latencyMs": 163,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/debug/provider",
+      "url": "http://127.0.0.1:8080/api/debug/provider",
+      "status": 401,
+      "latencyMs": 157,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/debug/source-check",
+      "url": "http://127.0.0.1:8080/api/debug/source-check",
+      "status": 401,
+      "latencyMs": 168,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/notifications/preferences",
+      "url": "http://127.0.0.1:8080/api/notifications/preferences",
+      "status": 401,
+      "latencyMs": 171,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/notifications/history",
+      "url": "http://127.0.0.1:8080/api/notifications/history",
+      "status": 401,
+      "latencyMs": 174,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/notifications/price-alerts",
+      "url": "http://127.0.0.1:8080/api/notifications/price-alerts",
+      "status": 401,
+      "latencyMs": 173,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/member-watchlist",
+      "url": "http://127.0.0.1:8080/api/member-watchlist",
+      "status": 401,
+      "latencyMs": 168,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/watchlist",
+      "url": "http://127.0.0.1:8080/api/watchlist",
+      "status": 401,
+      "latencyMs": 174,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/auto-trade/journal",
+      "url": "http://127.0.0.1:8080/api/stocks/auto-trade/journal",
+      "status": 401,
+      "latencyMs": 206,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/:ticker/profile",
+      "url": "http://127.0.0.1:8080/api/stocks/005930/profile",
+      "status": 401,
+      "latencyMs": 173,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/:ticker/company",
+      "url": "http://127.0.0.1:8080/api/stocks/005930/company",
+      "status": 401,
+      "latencyMs": 171,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/:ticker/chart",
+      "url": "http://127.0.0.1:8080/api/stocks/005930/chart",
+      "status": 401,
+      "latencyMs": 185,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/:ticker/candles",
+      "url": "http://127.0.0.1:8080/api/stocks/005930/candles",
+      "status": 401,
+      "latencyMs": 167,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/:ticker/rating",
+      "url": "http://127.0.0.1:8080/api/stocks/005930/rating",
+      "status": 401,
+      "latencyMs": 170,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/:ticker/analysis",
+      "url": "http://127.0.0.1:8080/api/stocks/005930/analysis",
+      "status": 401,
+      "latencyMs": 177,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/:ticker/financials",
+      "url": "http://127.0.0.1:8080/api/stocks/005930/financials",
+      "status": 401,
+      "latencyMs": 183,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/:ticker/risk",
+      "url": "http://127.0.0.1:8080/api/stocks/005930/risk",
+      "status": 401,
+      "latencyMs": 168,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/:ticker/filings",
+      "url": "http://127.0.0.1:8080/api/stocks/005930/filings",
+      "status": 401,
+      "latencyMs": 170,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/:ticker/disclosures",
+      "url": "http://127.0.0.1:8080/api/stocks/005930/disclosures",
+      "status": 401,
+      "latencyMs": 175,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/sec/:ticker/filings",
+      "url": "http://127.0.0.1:8080/api/sec/005930/filings",
+      "status": 401,
+      "latencyMs": 166,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/sec/:ticker/companyfacts",
+      "url": "http://127.0.0.1:8080/api/sec/005930/companyfacts",
+      "status": 401,
+      "latencyMs": 171,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/disclosures/:ticker",
+      "url": "http://127.0.0.1:8080/api/disclosures/005930",
+      "status": 401,
+      "latencyMs": 179,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/backup/latest",
+      "url": "http://127.0.0.1:8080/api/backup/latest",
+      "status": 401,
+      "latencyMs": 173,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/device-trust/status",
+      "url": "http://127.0.0.1:8080/api/device-trust/status",
+      "status": 401,
+      "latencyMs": 171,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/device-trust/devices",
+      "url": "http://127.0.0.1:8080/api/device-trust/devices",
+      "status": 401,
+      "latencyMs": 167,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/agent-hub/status",
+      "url": "http://127.0.0.1:8080/api/admin/agent-hub/status",
+      "status": 401,
+      "latencyMs": 177,
+      "bodyKeys": [
+        "error"
+      ],
+      "error": "INVALID_SESSION",
+      "verdict": "FAIL_CLOSED_VERIFIED"
+    }
+  ],
+  "notProbed": [
+    {
+      "method": "POST",
+      "path": "/preview/auto-rehearsal/run",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/members/:id/approve",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/members/:id/password-reset",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/research/overview",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: fetch("
+    },
+    {
+      "method": "POST",
+      "path": "/admin/research/copilot/validate-dsl",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/research/copilot/resolve-bundle",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/research/copilot/submit-backtest",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/research/copilot/read-backtest",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/research/copilot/prewire-same-candidate",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/research/copilot/review",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "PUT",
+      "path": "/account-connections/platform/policies",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/account-connections/platform/intents/preview",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/account-connections/snapshot",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: kiwoom,upbit,bitget,toss"
+    },
+    {
+      "method": "POST",
+      "path": "/market/scan/ai-review",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/orderbook",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: kiwoom,upbit,bitget,toss"
+    },
+    {
+      "method": "GET",
+      "path": "/crypto/status",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: upbit,bitget"
+    },
+    {
+      "method": "GET",
+      "path": "/crypto/spot/markets",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: upbit"
+    },
+    {
+      "method": "GET",
+      "path": "/crypto/spot/tickers",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: upbit"
+    },
+    {
+      "method": "GET",
+      "path": "/crypto/spot/orderbook",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: upbit"
+    },
+    {
+      "method": "GET",
+      "path": "/crypto/spot/candles",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: upbit"
+    },
+    {
+      "method": "GET",
+      "path": "/crypto/futures/tickers",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: bitget"
+    },
+    {
+      "method": "GET",
+      "path": "/crypto/futures/candles",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: bitget"
+    },
+    {
+      "method": "GET",
+      "path": "/crypto/spot/accounts",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: upbit"
+    },
+    {
+      "method": "GET",
+      "path": "/crypto/futures/account",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: bitget"
+    },
+    {
+      "method": "GET",
+      "path": "/crypto/futures/positions",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: bitget"
+    },
+    {
+      "method": "POST",
+      "path": "/trading/risk/preview",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/backtests/run",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/backtests/paper/validate",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/paper-trading/evaluate",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/paper-journal/four-market/bootstrap",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/paper-journal/admin-four-market/status",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: bitget"
+    },
+    {
+      "method": "POST",
+      "path": "/paper-journal/admin-four-market/prepare-policy",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/paper-journal/admin-four-market/bootstrap",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/paper-journal/sync",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/signal-performance",
+      "kind": "MUTATING",
+      "reason": "GET handler contains write tokens: persist"
+    },
+    {
+      "method": "POST",
+      "path": "/paper-journal/conflicts/:id/resolve",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "DELETE",
+      "path": "/paper-journal/all",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/paper-journal/import-account-history",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/paper-journal/unified-ledger/status",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: toss"
+    },
+    {
+      "method": "POST",
+      "path": "/paper-journal/unified-ledger/toss-contract-preview",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/paper-journal/review-dataset",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/paper-journal/ai-review/preview",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/paper-journal/ai-review/generate",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/rehearsal/run",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/trade-automation/status",
+      "kind": "MUTATING",
+      "reason": "GET handler contains write tokens: persist,placeOrder"
+    },
+    {
+      "method": "GET",
+      "path": "/trade-automation/live-position-isolation/:provider",
+      "kind": "MUTATING",
+      "reason": "GET handler contains write tokens: placeOrder"
+    },
+    {
+      "method": "GET",
+      "path": "/trade-automation/holdings",
+      "kind": "MUTATING",
+      "reason": "GET handler contains write tokens: placeOrder"
+    },
+    {
+      "method": "PUT",
+      "path": "/trade-automation/policy",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/admin/order-limit-1m",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/resume",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/admin/pilot-stage",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/connections/:exchange/reuse-readonly",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "PUT",
+      "path": "/trade-automation/connections/:exchange",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/connections/:exchange/verify",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "DELETE",
+      "path": "/trade-automation/connections/:exchange",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/plans",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/plans/:id/approve",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/plans/:id/invalidate",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/emergency-stop",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/run",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/admin/emergency-stop",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/positions/exit-preview",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/positions/exit-plan",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/positions/exit-approval",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/positions/exit-risk",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/positions/exit-preflight",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/positions/exit-execution-package",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/positions/exit-submission-gate",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/trade-automation/orders",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: upbit,bitget"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/orders/:id/amend",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/orders/:id/cancel",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/recovery/scan",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/portfolio/intelligence/additional-buy",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/portfolio/intelligence/monthly-contribution",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/search/index/refresh",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/ai/chat",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/config",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: kiwoom,upbit,bitget"
+    },
+    {
+      "method": "GET",
+      "path": "/kiwoom/rankings",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: kiwoom"
+    },
+    {
+      "method": "GET",
+      "path": "/kiwoom/status",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: kiwoom"
+    },
+    {
+      "method": "GET",
+      "path": "/kiwoom/token-test",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: kiwoom"
+    },
+    {
+      "method": "GET",
+      "path": "/kiwoom/test",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: kiwoom"
+    },
+    {
+      "method": "GET",
+      "path": "/kiwoom/quote/:ticker",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: kiwoom"
+    },
+    {
+      "method": "GET",
+      "path": "/kiwoom/rankings",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: kiwoom"
+    },
+    {
+      "method": "GET",
+      "path": "/kiwoom/raw-ranking",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: kiwoom"
+    },
+    {
+      "method": "POST",
+      "path": "/kiwoom/token/refresh",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/push/subscribe",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/push/unsubscribe",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/push/test",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/notifications/price-alerts/check-now",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "PATCH",
+      "path": "/notifications/history/:id/read",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "DELETE",
+      "path": "/notifications/price-alerts/:id",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/member-watchlist/sync",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/watchlist/sync",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "PUT",
+      "path": "/watchlist/:ticker",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "DELETE",
+      "path": "/watchlist/:ticker",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/server-ip",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: fetch("
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/special-feed",
+      "kind": "MUTATING",
+      "reason": "GET handler contains write tokens: writeFile,mkdir,rm(,sync(,force"
+    },
+    {
+      "method": "POST",
+      "path": "/stocks/auto-trade/plan",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/stocks/auto-trade/close-plan",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/stocks/auto-trade/close-execute",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/stocks/auto-trade/execute",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/stocks/auto-trade/monitor",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/auto-trade/status",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: kiwoom"
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/:ticker/quote",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: fetch("
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/:ticker/news",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: kiwoom"
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/:ticker/market-flow",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: fetch("
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/:ticker/short-selling",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: fetch(,kiwoom"
+    },
+    {
+      "method": "POST",
+      "path": "/device-trust/enroll/challenge",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/device-trust/verify/challenge",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/device-trust/challenge/complete",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/device-trust/pairing-token",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "DELETE",
+      "path": "/device-trust/devices/:deviceId",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/agent-hub/commands",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/auth/profile",
+      "kind": "MUTATING",
+      "reason": "GET handler contains write tokens: sync("
+    }
+  ],
+  "tokenProvided": true,
+  "note": "세션 토큰으로 실호출했다. 200 응답은 최소 스키마(키 존재)만 검증했다."
+}

@@ -1,0 +1,231 @@
+{
+  "contract": "ai-dev-loop-round-v1",
+  "round": 53,
+  "atKst": "2026-12-05T00:36:00+09:00",
+  "goal": "E2E 게이트 정리 — Playwright/브라우저/인증 세션 점검, 읽기 전용·BLOCKED 규칙 문서화, 10대 영역 시나리오 정리",
+  "protectedBefore": {
+    "branch": "agent/research-ui-markets-20261202",
+    "head": "1c91242316",
+    "crontabLines": 42,
+    "crontabSha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+    "disabledResearchTimers": 9,
+    "pm2": "26/26 online",
+    "healthz": 200,
+    "apiHealth": 200,
+    "btcGridPid": 4022323,
+    "scannerSha256": "e2194b3f82394c10a0d7b239e48b8c82a19b0b1e0b8636c083b7dbc6ba66b873",
+    "protectedManifest": {
+      "entries": 40,
+      "headMatch": 40,
+      "worktreeMatch": 39,
+      "note": "run-research-loop.js 2026-12-01 선행 미커밋"
+    },
+    "safety": {
+      "executionAuthority": "NONE",
+      "liveTrading": false,
+      "paidFallback": false
+    }
+  },
+  "protectedAfter": {
+    "branch": "agent/research-ui-markets-20261202",
+    "head": "1c91242316",
+    "crontabLines": 42,
+    "crontabSha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+    "disabledResearchTimers": 9,
+    "pm2": "26/26 online",
+    "healthz": 200,
+    "apiHealth": 200,
+    "btcGridPid": 4022323,
+    "scannerSha256": "e2194b3f82394c10a0d7b239e48b8c82a19b0b1e0b8636c083b7dbc6ba66b873",
+    "runResearchLoopStatus": "선행 미커밋 상태 유지(미접촉)",
+    "safety": {
+      "executionAuthority": "NONE",
+      "liveTrading": false,
+      "paidFallback": false
+    },
+    "newFiles": [
+      "stock-analyzer/playwright.readonly-gate.config.ts",
+      "stock-analyzer/e2e/readonly-gate/public-gate.spec.ts",
+      "docs/app-audit-e2e-gate.md"
+    ],
+    "existingCodeModified": 0
+  },
+  "environment": {
+    "playwrightVersion": "1.61.1",
+    "bundledBrowsers": "MISSING(~/.cache/ms-playwright 부재)",
+    "systemChromium": [
+      "/usr/bin/chromium-browser",
+      "/snap/bin/chromium"
+    ],
+    "systemChromiumLaunchVerified": true,
+    "existingSpecs": 232,
+    "existingConfigs": 23,
+    "viteE2eServer": "127.0.0.1:4173 기동 확인",
+    "apiBase": "127.0.0.1:8080 (health 200/200)",
+    "authMechanism": {
+      "storage": "localStorage sb-<ref>-auth-token",
+      "helper": "e2e/support/browser-session-api.ts(Bearer 읽기 전용)",
+      "login": "e2e/support/production-readonly-login.ts",
+      "credentials": "환경변수 주입, 값 출력 금지"
+    },
+    "sessionAvailable": false
+  },
+  "gateRules": {
+    "pass": "브라우저 화면 렌더링+데이터 표시 확인 시에만 PASS",
+    "apiOnly": "API 200 단독은 API_ONLY, PASS 아님",
+    "blocked": "인증 세션 없음/만료 시 test.skip(BLOCKED), PASS 미집계",
+    "fail": "실행 실패·타임아웃은 BLOCKED 가 아니라 FAIL",
+    "readOnly": [
+      "허용: 페이지 이동·GET 조회·텍스트/요소 확인·스크린샷/트레이스",
+      "금지: 주문/취소/정정·자금이동/출금·키 등록/회전/삭제·자동매매 시작/중지·알림 발송·설정 저장(POST/PUT/PATCH/DELETE)"
+    ],
+    "sensitive": "비밀번호·토큰·세션 쿠키/헤더는 로그·리포트·산출물에 기록 금지"
+  },
+  "scenarios": [
+    {
+      "area": "공통/API",
+      "path": "GET /healthz, /api/health",
+      "check": "200 + ok:true",
+      "status": "EXECUTED_PASS",
+      "note": "API_ONLY 아님(공개 엔드포인트)"
+    },
+    {
+      "area": "공통/루트",
+      "path": "/",
+      "check": "무인증 로그인 게이트 렌더 + pageerror 0",
+      "status": "EXECUTED_PASS",
+      "note": "화면 렌더링 확인"
+    },
+    {
+      "area": "공통/매매일지 게이트",
+      "path": "/journal",
+      "check": "무인증에서 매매일지 데이터 UI 미노출",
+      "status": "EXECUTED_PASS",
+      "note": "화면 렌더링 확인"
+    },
+    {
+      "area": "로그인",
+      "path": "/login",
+      "check": "폼 표시·로그인·프로필 로드",
+      "status": "BLOCKED",
+      "note": "인증 세션 없음"
+    },
+    {
+      "area": "대시보드",
+      "path": "/",
+      "check": "4시장 요약 카드",
+      "status": "BLOCKED",
+      "note": "인증 세션 없음"
+    },
+    {
+      "area": "4개 시장",
+      "path": "/market-overview, /crypto",
+      "check": "국내/해외/현물/선물 표시",
+      "status": "BLOCKED",
+      "note": "인증 세션 없음"
+    },
+    {
+      "area": "AI 연구센터",
+      "path": "/research-center",
+      "check": "최신 결과·실패·다음 연구",
+      "status": "BLOCKED",
+      "note": "인증 세션 없음"
+    },
+    {
+      "area": "AI 신호검색기",
+      "path": "/scanner",
+      "check": "결과 목록·빈/오류 구분",
+      "status": "BLOCKED",
+      "note": "인증 세션 없음"
+    },
+    {
+      "area": "백테스터",
+      "path": "/backtests",
+      "check": "실행 이력·결과",
+      "status": "BLOCKED",
+      "note": "인증 세션 없음"
+    },
+    {
+      "area": "모의매매",
+      "path": "/paper-trading",
+      "check": "잔고·계획 조회",
+      "status": "BLOCKED",
+      "note": "인증 세션 없음"
+    },
+    {
+      "area": "매매일지",
+      "path": "/journal",
+      "check": "목록·상세·빈/오류",
+      "status": "BLOCKED",
+      "note": "계약 테스트로만 확인"
+    },
+    {
+      "area": "거래소 연결",
+      "path": "/account",
+      "check": "연결 상태 조회(키 등록 금지)",
+      "status": "BLOCKED",
+      "note": "인증 세션 없음"
+    },
+    {
+      "area": "회원 기능",
+      "path": "/account",
+      "check": "프로필·권한 표시",
+      "status": "BLOCKED",
+      "note": "인증 세션 없음"
+    }
+  ],
+  "execution": {
+    "command": "PLAYWRIGHT_CHROMIUM_EXECUTABLE=/usr/bin/chromium-browser node_modules/.bin/playwright test -c playwright.readonly-gate.config.ts",
+    "passed": 3,
+    "skipped": 10,
+    "failed": 0,
+    "durationSec": 23.7,
+    "passedTests": [
+      "API 헬스 200",
+      "루트(/) 무인증 로그인 게이트 렌더",
+      "/journal 무인증 데이터 UI 미노출"
+    ]
+  },
+  "observed": {
+    "unauthenticatedRoutes": "/ , /login, /journal, /research-center 모두 계정(로그인) 안내 화면으로 수렴, URL 유지",
+    "skeleton": "2.5s 시점 일부 경로 '화면을 불러오는 중입니다.' → 9s 시점 게이트 정착(대기 상한 25s)",
+    "pageErrors": 0,
+    "httpErrors": 0
+  },
+  "defects": {
+    "codeDefectsFound": 0,
+    "environmentLimitation": "Playwright 번들 브라우저 부재 — 시스템 chromium executablePath 로 우회(문서화). 코드 결함 아님 → 큐 미등록",
+    "securityObservation": "무인증에서 10대 영역 데이터 UI 노출 없음(게이트 정상)"
+  },
+  "queue": {
+    "counts": {
+      "total": 82,
+      "open": 11,
+      "done": 63,
+      "blocked": 8
+    },
+    "sha256": "c1f5efd3a17c7907c688ed2e3777558db27654a93aa83926fe0454a74d4e32a7",
+    "openNonGated": [],
+    "openGated": 11,
+    "blocked": 8,
+    "unchanged": true
+  },
+  "unchanged": {
+    "approvalPending": 11,
+    "blocked": 8,
+    "researchOpsTelegram401": "미변경(토큰 교체·원문 출력 없음)",
+    "buildNextQueue": "미실행",
+    "orphanEndpoints": "141개 정리 금지 준수(미변경)",
+    "pm2Restart": 0,
+    "deploy": 0,
+    "mainPush": 0,
+    "realOrders": 0
+  },
+  "honesty": [
+    "실행된 것은 공개 구간 3건뿐이다. 10대 영역 화면 검증은 인증 세션이 없어 전부 BLOCKED 이며 PASS 로 계산하지 않았다.",
+    "API 200 확인은 화면 E2E PASS 가 아니다 — 공개 헬스만 API 단독 확인 항목이다.",
+    "Playwright 번들 브라우저가 없어 기본 명령으로는 E2E 가 실행되지 않는다(시스템 chromium 경로 지정으로만 실행).",
+    "자격증명은 제공되지 않았고 어떤 값도 출력·기록하지 않았다."
+  ],
+  "verdict": "게이트 정리 완료 — 공개 구간 3 PASS / 인증 필요 10 BLOCKED / FAIL 0. 코드 결함 0건으로 큐 변경 없음."
+}

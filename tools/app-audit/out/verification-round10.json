@@ -1,0 +1,60 @@
+{
+  "round": 10,
+  "task": "E2E-RESEARCH-RESULT-LEDGER",
+  "title": "AI 연구 결과 ↔ 실험 원장(append-only) 일치 검증",
+  "mode": "read-only-probe + minimal-fix",
+  "chain": "9차 E2E-BACKTEST-COST-PARITY → 10차 E2E-RESEARCH-RESULT-LEDGER",
+  "probe": {
+    "path": "tools/app-audit/out/probe-research-ledger.json",
+    "scope": "실제 캔들 캐시(2016봉) → 재계산 산출물 → history.jsonl(4행) → status-server 보고서",
+    "artifactToLedger": { "rows": 4, "mismatches": 0, "checked": ["dedupeKey", "outcome", "reason", "metrics(trades/grossEvBps/netEvBps/hitRate/foldsPositive/folds/costBps)", "promoted", "executionAuthority", "train/holdout window"] },
+    "ledgerIntegrity": { "reversals": 0, "duplicateCycles": 0, "corruptLines": 0 },
+    "reportVsLedger": { "ledgerRows": 4, "accepted": 0, "rejected": 4, "skippedDuplicate": 0, "errors": 0, "stateCycle": 4, "stateFailures": 4, "ledgerFailures": 4, "failuresMatch": true, "missingFromState": 0, "stateNotInLedger": 0 },
+    "corruptLedgerBeforeFix": { "threw": false, "rowsReturned": 0 }
+  },
+  "findings": [
+    { "id": "F1", "area": "corrupt-ledger", "status": "FIXED", "detail": "readLedger가 JSON 파싱 실패를 삼키고 []를 반환했다. 손상 원장이 '실험 0건'으로 보고되고 dedupe 이력이 사라져 중복 실행·중복 append 위험이 있었다. inspectLedger로 손상 라인을 분리하고 readLedger는 LedgerIntegrityError로 fail-closed, runLoop는 STOPPED_LEDGER_CORRUPT로 원장을 건드리지 않고 중단한다." },
+    { "id": "F2", "area": "corrupt-state", "status": "FIXED", "detail": "loop-state.json 파싱 실패 시 기본값(cycle 0)으로 조용히 대체해 예산·attemptedIds를 잃고 곧바로 덮어썼다. 이제 STOPPED_STATE_CORRUPT로 중단하고 상태/원장 파일을 그대로 보존한다." },
+    { "id": "F3", "area": "reversal-detection", "status": "FIXED", "detail": "cycle/타임스탬프 역전과 중복 cycle을 탐지하는 코드가 없었다. inspectLedger가 역전·중복 cycle을 분리 보고하고 상태/보고서에 ledgerIntegrity로 노출한다." },
+    { "id": "F4", "area": "report-honesty", "status": "FIXED", "detail": "상태 파일이 없거나 손상됐고 원장에 실험이 있어도 status-server가 NO_STATE('아직 실행 이력이 없습니다')로 0건을 표시했다. 이제 STATE_UNAVAILABLE + 원장 행 수를 함께 보고한다." },
+    { "id": "F5", "area": "state-vs-ledger-divergence", "status": "FIXED", "detail": "state.attemptedIds/failures와 원장 재집계가 어긋나도 보고서에 드러나지 않았다. integrity.failuresMatchLedger / ledgerHypothesesMissingFromAttemptedIds / attemptedIdsNotInLedger 를 노출한다." },
+    { "id": "F6", "area": "artifact-to-ledger", "status": "NO_CHANGE_VERIFIED", "detail": "4개 실험 모두 캔들 캐시에서 재계산한 outcome·reason·metrics·dedupeKey가 원장과 정확히 일치(불일치 0). 기존 계산/기록 로직 무변경." },
+    { "id": "F7", "area": "report-overstatement", "status": "NO_CHANGE_VERIFIED", "detail": "원장 행의 promoted=false, executionAuthority=NONE, 보고서 guardrails가 실제와 일치. 실패(REJECT)를 PASS/ACCEPT로 표시하는 경로 없음." }
+  ],
+  "changedFiles": [
+    "market-prediction-lab/autonomous-loop/loop.mjs",
+    "market-prediction-lab/autonomous-loop/status-server.mjs",
+    "market-prediction-lab/autonomous-loop/loop.test.mjs",
+    "tools/app-audit/out/probe-research-ledger.mjs"
+  ],
+  "tests": {
+    "autonomousLoop": { "passed": 18, "failed": 0, "new": 8 },
+    "backendTypecheck": "PASS",
+    "backendUnit": { "run1": "2804/2805", "run2": "2803/2805", "isolatedFlakeFile": "34/34 x3", "note": "P3-WORK-POOL-TIMING-FLAKE 부하 의존 간헐 실패(제품 로직 아님, 테스트 데드라인)" },
+    "frontendTypecheck": "PASS",
+    "frontendUnit": { "passed": 383, "failed": 0 },
+    "frontendBuild": "PASS",
+    "marketPredictionLab": { "passed": 2412, "failed": 3, "note": "무관 스위트 3건: root 권한 진단 1건(2!==15), scanner-closed-candle 2건. autonomous-loop 무관·미수정" }
+  },
+  "protectedIntegrity": {
+    "head": "1c9124231",
+    "crontabLines": 42,
+    "crontabSha1Prefix": "d4fb761517bd",
+    "btcGridDaemonPid": 4022323,
+    "fundingV2": "923103039780502db694",
+    "derivativesSuite": "c63bc2256862474e7eb6",
+    "protectedManifest": "de7a7335cbdc9f373cab",
+    "frozenSha256": "e9417a2f5a33c0764a7d",
+    "pm2Online": 26,
+    "healthz": "200 (:8080)",
+    "virginHoldoutSealed": true,
+    "researchHold1h": true,
+    "runResearchLoopModified": false,
+    "deployRestartMergePushExecuted": false,
+    "executionAuthority": "NONE",
+    "liveTrading": false,
+    "liveOrdersSubmitted": 0
+  },
+  "blockedPreserved": ["P0-DEPLOY-SHA-LINEAGE", "P1-AUTHENTICATED-READONLY-PROBE", "P2-2-MOBILE-PC-UI-VERIFY", "E2E-AUTHENTICATED-USER-FLOW", "P3-RESEARCH-LOOP-HASH", "P3-STAGE6-H1"],
+  "nextAutoSelection": "E2E-EXCHANGE-CONNECTION-ERRORS"
+}

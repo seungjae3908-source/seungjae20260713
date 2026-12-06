@@ -1,0 +1,242 @@
+{
+  "contract": "ai-dev-loop-round-v1",
+  "round": 51,
+  "atKst": "2026-12-04T22:05:00+09:00",
+  "goal": "선행 정비(ITEM_RUNCOMMAND_SET·DeepSeek 출력/파싱 안정화·매매일지 테스트 경로) 후 비보호 OPEN 2건 순차 완성",
+  "protectedStateBefore": {
+    "branch": "agent/research-ui-markets-20261202",
+    "head": "1c91242316",
+    "crontabLines": 42,
+    "crontabSha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+    "disabledResearchTimers": 9,
+    "pm2": "26/26 online",
+    "healthz": 200,
+    "apiHealth": 200,
+    "btcGridPid": 4022323,
+    "scannerSha256": "e2194b3f82394c10a0d7b239e48b8c82a19b0b1e0b8636c083b7dbc6ba66b873",
+    "protectedSnapshotNote": "protected-manifest 40개 중 HEAD 기준 40/40 일치. 작업 트리에는 2026-12-01 자 선행 미커밋 변경(scripts/run-research-loop.js) 1건이 남아 있어 워크트리 실측 39/40 — 이번 라운드에서 건드리지 않음",
+    "safety": {
+      "executionAuthority": "NONE",
+      "liveTrading": false,
+      "paidFallback": false
+    }
+  },
+  "protectedStateAfter": {
+    "branch": "agent/research-ui-markets-20261202",
+    "head": "1c91242316",
+    "crontabLines": 42,
+    "crontabSha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+    "disabledResearchTimers": 9,
+    "pm2": "26/26 online",
+    "healthz": 200,
+    "apiHealth": 200,
+    "btcGridPid": 4022323,
+    "scannerSha256": "e2194b3f82394c10a0d7b239e48b8c82a19b0b1e0b8636c083b7dbc6ba66b873",
+    "cycleRunnerProtection": {
+      "ok": true,
+      "changed": []
+    },
+    "keyLeakScan": {
+      "clean": true
+    },
+    "safety": {
+      "executionAuthority": "NONE",
+      "liveTrading": false,
+      "paidFallback": false
+    },
+    "changedByThisRound": [
+      "tools/app-audit/lib/ai-dev-loop/queue-merge-writer.test.mjs",
+      "tools/app-audit/lib/ai-dev-loop/unified-diff.mjs",
+      "tools/app-audit/lib/ai-dev-loop/unified-diff.test.mjs",
+      "stock-analyzer/src/lib/ui-error-state-guards.test.ts",
+      "stock-analyzer/src/lib/journal-safety-display.test.ts",
+      "stock-analyzer/src/lib/ui-data-consistency.test.ts",
+      "stock-analyzer/src/lib/display-count.test.ts",
+      "stock-analyzer/src/lib/research-center-status-display.test.ts",
+      "docs/app-audit-next-queue.json(evidenceRefs 1건, ITEM_RUNCOMMAND_SET)"
+    ],
+    "postChecks": {
+      "crontabLines": 42,
+      "crontabSha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+      "disabledResearchTimers": 9,
+      "pm2": "26/26 online",
+      "healthz": 200,
+      "apiHealth": 200,
+      "btcGridPid": 4022323,
+      "scannerSha256": "e2194b3f82394c10a0d7b239e48b8c82a19b0b1e0b8636c083b7dbc6ba66b873",
+      "head": "1c91242316",
+      "runResearchLoopStatus": "2026-12-01 선행 미커밋 변경 유지(이번 라운드 미접촉)"
+    }
+  },
+  "prerequisiteWork": [
+    {
+      "id": "ITEM_RUNCOMMAND_SET",
+      "status": "DONE",
+      "evidence": {
+        "api": "applyItemUpdateV1/planItemUpdateV1",
+        "eventRecorded": "mergeHistory 마지막 항목 event=ITEM_RUNCOMMAND_SET, fields=['evidenceRefs'], countsBefore/After 유지",
+        "allowlist": "ALLOWED_TEST_COMMAND_RULES_V2 3규칙 밖 명령은 RUN_COMMAND_NOT_ALLOWED 로 거부(테스트 6건)",
+        "perCommandResults": "runTests 가 복수 명령을 명령별 commands[] 로 개별 기록, 첫 실패에서 중단",
+        "thisRoundUse": "P2-JOURNAL-DEDICATED-VIEW evidenceRefs 에 app-sidebar.tsx 추가(백업 후 원자적 쓰기)"
+      }
+    },
+    {
+      "id": "DEEPSEEK_OUTPUT_PARSE_STABILITY",
+      "status": "DONE",
+      "evidence": {
+        "promptWindow": "providers.mjs MAX_PROMPT_LINES_PER_FILE=300(head150+tail150, middle omitted)",
+        "truncation": "finish_reason='length' → DEEPSEEK_PATCH_TRUNCATED 로 분리, 응답 문자수 기록",
+        "recoveryAddedThisRound": "parseModelJsonV1 2차 복구 — '```diff' 펜스 및 '--- a/'+'+++ b/' 원문 diff 추출(recovered:true), diff 없으면 null(fail-closed)",
+        "recoveryVerified": "실제 라운드51 2차 시도에서 UNPARSEABLE 이 사라지고 파싱 성공(PATCH_CONTEXT_MISMATCH 단계까지 진행)",
+        "rollbackPreserved": "실패·충돌 시 restoreOriginalsV1 원복 유지(원장 TASK_PATCH_ROLLED_BACK), 이번 2회 실패 모두 작업 트리 잔존 0"
+      }
+    },
+    {
+      "id": "JOURNAL_FE_TEST_PATH",
+      "status": "DONE",
+      "evidence": {
+        "rootCause": "5종 테스트가 확장자 없는 상대 import('./error-reason' 등)를 사용 → Node ESM ERR_MODULE_NOT_FOUND, tsx/vitest 미설치라 npm run test:unit 도 실행 불가",
+        "fix": "테스트 파일의 상대 import 5곳에 .ts 확장자 명시(소스 모듈은 무변경)",
+        "before": {
+          "ui-error-state-guards": "pass 0 / fail 1",
+          "journal-safety-display": "pass 0 / fail 1",
+          "ui-data-consistency": "pass 0 / fail 1",
+          "display-count": "pass 0 / fail 1",
+          "research-center-status-display": "pass 0 / fail 1"
+        },
+        "after": {
+          "ui-error-state-guards": "pass 5 / fail 0",
+          "journal-safety-display": "pass 4 / fail 0",
+          "ui-data-consistency": "pass 4 / fail 0",
+          "display-count": "pass 6 / fail 0",
+          "research-center-status-display": "pass 3 / fail 0"
+        },
+        "note": "실행되지 않은 항목을 PASS 로 처리하지 않음 — 실행 전 0/1 실패를 기록하고, 수정 후 실제 실행 결과만 PASS 로 기재"
+      }
+    }
+  ],
+  "items": [
+    {
+      "id": "P2-DASHBOARD-FOUR-MARKET-AGGREGATION",
+      "status": "DONE",
+      "changedFiles": [
+        "stock-analyzer/src/pages/home.tsx(+17)"
+      ],
+      "tests": {
+        "command": "node --test stock-analyzer/src/lib/dashboard-four-market-contract.test.ts",
+        "result": "6/6 pass"
+      },
+      "crossReview": "AGREED (Gemini/Groq)",
+      "rollback": "불필요(3차 시도 AGREED)",
+      "queueTransition": "OPEN→DONE, counts 82/12/62/8, sha c344c883eb1e"
+    },
+    {
+      "id": "P2-JOURNAL-DEDICATED-VIEW",
+      "status": "DONE",
+      "changedFiles": [
+        "stock-analyzer/src/App.tsx(+14: lazy import, JournalPage 래퍼, <Route path=\"/journal\">)",
+        "stock-analyzer/src/lib/app-navigation.ts(+9: APP_ROUTES.journal, JOURNAL_ROUTE_PRESENTATION, APP_NAVIGATION 메뉴 항목)",
+        "stock-analyzer/src/lib/journal-route-contract.test.ts(계약 테스트 6종으로 확장)"
+      ],
+      "runCommand": "node --test stock-analyzer/src/lib/journal-route-contract.test.ts",
+      "tests": {
+        "result": "6/6 pass",
+        "related": "dashboard 3/3, 매매일지 FE 5종 22 assertions pass, ai-dev-loop 93/93 pass"
+      },
+      "crossReview": "AGREED (Gemini/Groq 양측)",
+      "crossReviewGate": "양측 AGREED + 테스트 통과 후에만 DONE 전이",
+      "verifiedElements": {
+        "route": "App.tsx path=\"/journal\" + JournalPage(main aria-label=매매일지) 래퍼",
+        "menu": "APP_ROUTES.journal → APP_NAVIGATION(assets 그룹) → SIDEBAR_NAVIGATION 경유 사이드바 노출, resolveAppRoutePresentation 이 JOURNAL_ROUTE_PRESENTATION 반환",
+        "listDetail": "data-testid=unified-journal-list / unified-journal-detail 연결 확인",
+        "emptyVsError": "빈 목록은 data-testid=unified-journal-empty-filter-result 로, 오류는 error 조건 + role=alert 로 분리 표시"
+      },
+      "attempts": [
+        {
+          "round": 51,
+          "n": 1,
+          "result": "DEEPSEEK_PATCH_UNPARSEABLE:stop:chars=2963",
+          "handling": "격리, 트리 변경 0"
+        },
+        {
+          "round": 51,
+          "n": 2,
+          "result": "PATCH_CONTEXT_MISMATCH:app-sidebar.tsx",
+          "handling": "격리, 원복(잔존 0)"
+        },
+        {
+          "round": 51,
+          "n": 3,
+          "result": "PATCH OK → 테스트 6/6 → Gemini/Groq AGREED",
+          "handling": "DONE 전이, 원복 불필요"
+        }
+      ],
+      "notes": "메뉴 원천(app-navigation.ts)을 근거에 포함하고 계약 테스트를 화면 수준(라우트·메뉴 원천·목록/상세·빈/오류 구분)으로 확장한 뒤 3차 시도에서 통과"
+    }
+  ],
+  "queue": {
+    "path": "docs/app-audit-next-queue.json",
+    "counts": {
+      "total": 82,
+      "open": 11,
+      "done": 63,
+      "blocked": 8
+    },
+    "sha256": "c1f5efd3a17c7907c688ed2e3777558db27654a93aa83926fe0454a74d4e32a7",
+    "round": 49,
+    "openNonGated": [],
+    "openGated": [
+      "P1-1-LOOP-SCHEDULER",
+      "P3-AI-RETRY-AFTER-ADHERENCE",
+      "P2-VIDEO-AI-REVIEW-RESILIENCE",
+      "P2-AI-REVIEW-TO-TASK-PIPELINE",
+      "P2-DUAL-AI-VERIFY-DEDUPE",
+      "P2-AUTO-DEV-LOOP-RESUME",
+      "P2-RESEARCH-QUOTA-GATE-SCHEDULER",
+      "P2-DEEPSEEK-INTEGRATION",
+      "P3-VIDEO-AI-REVIEW-STALE-ENV-MODEL",
+      "P2-API-UNKNOWN-ROUTE-401",
+      "P2-EXCHANGE-CREDENTIAL-MANAGEMENT-BOUNDARY"
+    ],
+    "blockedCount": 8
+  },
+  "tests": {
+    "aiDevLoop": "93/93 pass",
+    "journalContract": "6/6 pass",
+    "journalFe": "22 assertions pass",
+    "dashboard": "3/3 pass"
+  },
+  "unchanged": {
+    "approvalPending": 11,
+    "blocked": 8,
+    "researchOpsTelegram401": "미변경(토큰 교체·원문 출력 없음)",
+    "buildNextQueue": "미실행(동결 유지)",
+    "pm2Restart": 0,
+    "deploy": 0,
+    "mainPush": 0,
+    "realOrders": 0
+  },
+  "honesty": [
+    "브라우저/인증 세션 확보 불가로 /journal 화면의 실제 렌더링·실데이터 조회는 미확인(계약 테스트와 코드 구조 근거).",
+    "빈 상태 검증은 '거래 0건/필터 결과 0건' 공용 빈 목록 영역에 대한 코드 구조 확인이며, 실데이터 렌더 스냅샷은 아니다.",
+    "보호 스냅샷은 HEAD 기준 40/40 이고, 작업 트리의 2026-12-01 자 선행 미커밋 변경(run-research-loop.js)은 그대로 유지됐다.",
+    "tsc 전체 타입체크는 실행하지 않았다(변경 파일에 타입 오류가 없다는 증거는 계약 테스트 통과뿐)."
+  ],
+  "verdict": "완료 — 선행 정비 3종 DONE, 대시보드 DONE, 매매일지 DONE, 비보호 OPEN 0",
+  "queueTransitionJournal": {
+    "before": {
+      "total": 82,
+      "open": 12,
+      "done": 62,
+      "blocked": 8,
+      "sha": "e94bdf4e2a1e"
+    },
+    "after": {
+      "total": 82,
+      "open": 11,
+      "done": 63,
+      "blocked": 8,
+      "sha": "c1f5efd3a17c"
+    }
+  }
+}

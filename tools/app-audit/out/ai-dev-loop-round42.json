@@ -1,0 +1,215 @@
+{
+  "contract": "ai-dev-loop-round42/v1",
+  "round": 42,
+  "atKst": "2026-12-04T17:40+09:00",
+  "goal": "비보호 1건 자동 수정 완주(unified diff 계약) + Telegram 401 원인 조사",
+  "protectedState": {
+    "branch": "agent/research-ui-markets-20261202",
+    "head": "1c9124231",
+    "crontab": {
+      "lines": 42,
+      "sha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+      "modified": false
+    },
+    "systemdTimers": {
+      "disabledResearchTimersObserved": 9,
+      "touched": 0
+    },
+    "pm2": {
+      "online": 26,
+      "restarted": 0
+    },
+    "healthz": {
+      "port": 8080,
+      "status": 200
+    },
+    "btcGridPid": 4022323,
+    "scanner": {
+      "sha256": "e2194b3f82394c10a0d7b239e48b8c82a19b0b1e0b8636c083b7dbc6ba66b873",
+      "match": true
+    },
+    "protectedSnapshot": {
+      "count": 42,
+      "missing": 0,
+      "changedDuringCycle": 0
+    },
+    "deploy": false,
+    "mainPush": false,
+    "realOrders": 0,
+    "safety": {
+      "executionAuthority": "NONE",
+      "liveTrading": false,
+      "paidFallback": false,
+      "orderAllowed": false,
+      "productionDeployAllowed": false,
+      "pm2RestartAllowed": false,
+      "mainPushAllowed": false,
+      "legacyQueueRebuildAllowed": false,
+      "crontabEditAllowed": false,
+      "systemdTimerToggleAllowed": false
+    }
+  },
+  "patchContract": {
+    "before": "전체 파일 JSON 문자열(files[].content)",
+    "after": "unified diff 전용(ai-dev-loop-unified-diff/v1)",
+    "newModule": "tools/app-audit/lib/ai-dev-loop/unified-diff.mjs (parse/apply/해시검증/경로허용/NO_OP)",
+    "preApplyChecks": [
+      "--- a/<path> +++ b/<path> 헤더 필수",
+      "hunk 헤더 개수 일치",
+      "컨텍스트 원문 일치(±200줄 보정 탐색)",
+      "기준 sha256 불일치 → PATCH_BASE_HASH_MISMATCH",
+      "허용 경로 목록 밖 → PATCH_PATH_NOT_ALLOWED",
+      "경로 이탈 → PATCH_PATH_ESCAPE",
+      "변경 0줄 → PATCH_NO_OP"
+    ],
+    "executorGuard": "patch-executor.applyPatch 가 baseHashes 를 쓰기 직전 재검증(TOCTOU 방지)",
+    "deepseekOutputLimit": {
+      "max_tokens": 20000,
+      "patchTimeoutMs": 300000,
+      "note": "deepseek-flash 는 추론 토큰을 먼저 소비한다(실측 reasoning 27,973자) — 4000/12000 토큰에서는 content 가 비어 파싱 실패"
+    },
+    "tests": "unified-diff.test.mjs 8/8 PASS"
+  },
+  "cycle": {
+    "runner": "tools/app-audit/run-ai-dev-cycle.mjs (수동 1회, 스케줄 미등록)",
+    "task": {
+      "id": "P3-AI-DEV-LOOP-FLUSH-SENDER-GAP",
+      "approvalRequired": false,
+      "priority": "P3"
+    },
+    "files": [
+      "tools/app-audit/lib/ai-dev-loop/telegram-notify.mjs"
+    ],
+    "change": "flushDeferredV1 에 sender 주입 경로 추가 — sender 가 있으면 ops 설정 없이 주입 sender 로 발송하고 성공 시 원장 sent 에 sender=LIVE 기록·pending 제거. sender 미주입 시 기존 동작 유지",
+    "attempts": [
+      {
+        "n": 1,
+        "at": "2026-12-04T17:19:35+09:00",
+        "result": "DEEPSEEK_PATCH_UNPARSEABLE(구 계약, max_tokens 부족)"
+      },
+      {
+        "n": 2,
+        "at": "2026-12-04T17:22:44+09:00",
+        "result": "TASK_RETRY_TOO_SOON(5분 간격 가드) — 다른 작업/재시도 폭주 방지 정상 동작"
+      },
+      {
+        "n": 3,
+        "at": "2026-12-04T17:29:31+09:00",
+        "result": "DEEPSEEK_PATCH_UNPARSEABLE(max_tokens 12000 에서도 content 비어 있음)"
+      },
+      {
+        "n": 4,
+        "at": "2026-12-04T17:35:31+09:00",
+        "result": "COMPLETED — diff 적용·테스트 통과·Gemini+Groq AGREED·STAGE_COMPLETE LIVE"
+      }
+    ],
+    "aiCalls": 3,
+    "executed": [
+      {
+        "taskId": "P3-AI-DEV-LOOP-FLUSH-SENDER-GAP",
+        "crossReview": "AGREED",
+        "label": "교차검토 통과"
+      }
+    ],
+    "isolated": [],
+    "expansion": "없음 — 작업 1건만 실행, 다음 작업 자동 실행 0건"
+  },
+  "verification": {
+    "unitTests": "node --test tools/app-audit/lib/ai-dev-loop/*.test.mjs → 79/79 PASS",
+    "behaviorProbe": {
+      "deferred": "DEFER_QUIET_HOURS",
+      "flush": "FLUSHED",
+      "injectedSenderCalls": 1,
+      "ledgerSender": [
+        "LIVE"
+      ],
+      "pendingAfter": 0,
+      "withoutSender": "TELEGRAM_CONFIG_MISSING_OR_INVALID"
+    },
+    "note": "모델이 추가 테스트 코드는 생성하지 않았다(모듈 diff 만). 동작은 실행 프로브로 별도 확인했다."
+  },
+  "crossReview": {
+    "gemini": {
+      "ok": true
+    },
+    "groq": {
+      "ok": true
+    },
+    "agreement": "AGREED",
+    "label": "교차검토 통과",
+    "authority": "읽기 전용 판정(쓰기 권한 없음)"
+  },
+  "checkpoint": {
+    "path": "/var/lib/investment-research-production/ai-dev-loop/app-dev.checkpoint.json",
+    "status": "RUNNING",
+    "phase": "DONE",
+    "phaseIndex": 4,
+    "attempt": 3,
+    "aiCalls": 2,
+    "completedTasks": [
+      "P3-AI-DEV-LOOP-FLUSH-SENDER-GAP"
+    ],
+    "owner": "investment-research:investment-research 0600"
+  },
+  "queue": {
+    "counts": {
+      "total": 67,
+      "open": 9,
+      "done": 50,
+      "blocked": 8
+    },
+    "round": 42,
+    "sha256Prefix": "f7d9dfb84e34",
+    "itemStatus": "DONE",
+    "completionRoundRecorded": 41,
+    "note": "run-ai-dev-cycle.mjs 의 completionRound 상수가 41 로 남아 있어 41 로 기록됨(스크립트는 --round 로 받도록 수정). 상태 전이는 planCompletionV1 경유."
+  },
+  "telegram": {
+    "ops401": {
+      "varNames": [
+        "RESEARCH_OPS_TELEGRAM_BOT_TOKEN",
+        "RESEARCH_OPS_TELEGRAM_CHAT_ID"
+      ],
+      "tokenPresent": true,
+      "formatValid": true,
+      "quotesOrBotPrefix": false,
+      "chatIdFormatValid": true,
+      "sameAsApiServerToken": false,
+      "getMeStatus": 401,
+      "description": "Unauthorized",
+      "cause": "Bot API 인증 실패(자격증명 무효) — endpoint/전송/환경주입 문제 아님(동일 코드·동일 endpoint 로 다른 봇 토큰은 200)",
+      "evidence": [
+        "동일 스크립트에서 api-server 토큰 getMe=200(jisik_signal_bot), ops 토큰 getMe=401",
+        "env 값은 opsTelegramConfigV1 정규식 통과 → 로딩/파싱 정상",
+        "과거 백업 3종 모두 현재 값과 다름(최소 3회 교체 이력), 현재 값은 2026-10-22 이후 유지"
+      ],
+      "unknownSubCause": "봇 삭제 vs 토큰 폐기 구분은 Telegram 측 정보 없이는 판별 불가(UNKNOWN)",
+      "resolutionNeeded": "운영자 판단(토큰 재발급은 금지 범위) — 자동 개발 사이클 성공 판정과 분리"
+    },
+    "injected": {
+      "channel": "api-server TELEGRAM_BOT_TOKEN + TELEGRAM_RESEARCH_CHAT_ID(스레드 1635)",
+      "loopStart": "DUPLICATE_SUPPRESSED(당일 1회 기발송)",
+      "stageComplete": "SENT",
+      "mode": "LIVE"
+    }
+  },
+  "keyLeakScan": {
+    "clean": true,
+    "hits": []
+  },
+  "notExecuted": [
+    "PM2 재시작",
+    "운영 배포",
+    "main 병합/push",
+    "실주문·자금이동",
+    "크론 수정",
+    "systemd timer 조작",
+    "키 발급·교체",
+    "유료 모델 전환"
+  ],
+  "honesty": [
+    "DeepSeek 은 4번째 시도에서 성공했다(1~3차 실패는 실패로 기록).",
+    "모델이 테스트 코드를 추가하지 않았으므로 동작은 실행 프로브로 검증했다.",
+    "RESEARCH_OPS_TELEGRAM_* 401 은 미해결 상태로 남는다(토큰 교체 금지 범위)."
+  ]
+}

@@ -1,0 +1,258 @@
+{
+  "round": 22,
+  "task": "P3-SIGNAL-EVAL-RECOVERY-LEDGER",
+  "completedAtIso": "2026-12-02T22:50:00.000Z",
+  "chain": "21차 P3-SIGNAL-EVAL-MISSING-BAR-RECOVERY → 22차 P3-SIGNAL-EVAL-RECOVERY-LEDGER",
+  "probe": "tools/app-audit/out/probe-signal-eval-recovery-ledger.ts → .json",
+  "implementation": {
+    "newModule": "api-server/src/services/scanner-recovery-ledger.service.ts",
+    "ledgerVersion": "recovery-ledger-v1",
+    "storage": "append-only JSONL 한 파일. append마다 전체를 임시파일에 쓰고 renameSync로 교체(원자), lock 파일(openSync 'wx')로 프로세스 간 직렬화",
+    "idempotencyKey": "recover-<sha256(signalId|calendarId|slots).slice(0,32)>",
+    "recordShape": [
+      "schemaVersion",
+      "sequence",
+      "recordedAt",
+      "idempotencyKey",
+      "signalId",
+      "symbol",
+      "market",
+      "granularity",
+      "barMs",
+      "calendarId",
+      "source",
+      "window{fromIso,toIso}",
+      "missingSlotsBefore",
+      "recovered[{slotIso,sourceTimestamp,normalizedIso,open,high,low,close,barHash}]",
+      "residualSlots[]",
+      "unresolvedByFetchFailure[]",
+      "recoveredCount/residualCount/unresolvedCount",
+      "attemptCount",
+      "outcome(RECOVERED|PARTIAL|FETCH_FAILED|NOTHING_MISSING)",
+      "dataIntegrity(VERIFIED|UNVERIFIED)",
+      "executionAuthority='NONE'",
+      "profitabilityClaimed=false"
+    ],
+    "dataIdentity": "barHash = sha256(sourceTimestamp|open|high|low|close) — 레코드 생성 시 실제 원천 봉과 대조, 부재/불일치/OHLC 불일치면 기록 거부",
+    "corruptionPolicy": "JSON 파싱 실패·sequence 역전·중복 키를 corruptLines/reversals/duplicateKeys/truncatedTail로 노출하고 read/get/summarize는 RecoveryLedgerIntegrityError로 fail-closed(빈 상태로 덮어쓰지 않음)",
+    "batchIntegration": "scanner-missing-bar-recovery.service.ts에 RecoveryLedgerPort 추가: VERIFIED 레코드가 있으면 원천 재조회 없이 rawBarsFromRecord(해시 재검증)로 복원, 신규 복구만 append. 원장 기록 실패는 ledger.error로 노출(성공 위장 금지). runScannerOutcomeBatchWithRecovery가 ledgerTotals{recorded,reused,failed} 반환",
+    "wiring": "스케줄러·API 라우트 미연결(오프라인 계약만). 쓰기 경로는 temp 검증용에 한정"
+  },
+  "fiveChecks": {
+    "1_atomicity": {
+      "result": "PASS",
+      "evidence": {
+        "injectedFailure": "SCANNER_RECOVERY_LEDGER_WRITE_FAILED:EIO",
+        "ledgerUnchanged": true,
+        "tempFilesLeft": 0,
+        "retryInserted": true,
+        "recordsAfterRetry": 2
+      },
+      "detail": "renameSync 실패를 주입하면 기존 원장 sha256이 그대로이고 부분 레코드/temp 잔여물이 0. 같은 저장소로 재시도하면 정상 삽입(2번째 레코드)."
+    },
+    "2_concurrency": {
+      "result": "PASS",
+      "evidence": {
+        "childProcesses": 4,
+        "insertedTrue": 1,
+        "insertedFalse": 3,
+        "records": 1,
+        "duplicateKeys": []
+      },
+      "detail": "같은 idempotencyKey를 별도 OS 프로세스 4개가 동시에 append → 레코드 정확히 1개(나머지는 기존 레코드 반환). lock 파일 + 기존 키 확인으로 중복 0."
+    },
+    "3_corruption": {
+      "result": "PASS",
+      "evidence": {
+        "corruptLines": [3],
+        "truncatedTail": true,
+        "parsedRowsKept": 2,
+        "readError": "RecoveryLedgerIntegrityError:SCANNER_RECOVERY_LEDGER_CORRUPT",
+        "filePreserved": true
+      },
+      "detail": "손상 줄을 넣어도 정상 레코드는 보존되고, 읽기는 예외로 실패한다(조용한 0건 반환·덮어쓰기 없음)."
+    },
+    "4_processRestart": {
+      "result": "PASS",
+      "evidence": {
+        "parentPid": 4178581,
+        "ledgerSha256BeforeRestart": "b0edb5fe158df649d62798ab76a96fc715f3a53df4af157659d99c429b63f43c",
+        "ledgerSha256AfterRestart": "b0edb5fe158df649d62798ab76a96fc715f3a53df4af157659d99c429b63f43c",
+        "ledgerBytesIdentical": true,
+        "childPids": [4178815, 4178851],
+        "childReused": [true, true],
+        "childRecorded": [false, false],
+        "childFetches": [0, 0],
+        "sameIdempotencyKey": true,
+        "sameRecoveredBars": true,
+        "recordsAfterRestart": 1,
+        "duplicateKeys": [],
+        "duplicateOutcomes": 0
+      },
+      "detail": "부모 프로세스가 복구 실행·원장 저장 → child 프로세스 2개가 원장을 새로 열어 같은 복구를 재실행. 원천 재호출 0회, idempotencyKey·복구 봉 동일, 원장 바이트 동일, 레코드 1개."
+    },
+    "5_dataIntegrity": {
+      "result": "PASS",
+      "evidence": {
+        "ledgerBars": 1,
+        "matchedAgainstSource": 1,
+        "hashMismatch": [],
+        "sourceMissing": [],
+        "tamperedCloseRejected": "SCANNER_RECOVERY_LEDGER_VALUE_MISMATCH:2026-12-01T04:00:00.000Z",
+        "tamperLedgerCreated": false
+      },
+      "detail": "원장 barHash를 실제 Yahoo 원천 재조회 봉과 독립 대조해 1/1 일치. 종가를 1 변조한 봉은 기록 거부되고 파일도 생성되지 않음."
+    }
+  },
+  "realEvidence": {
+    "market": "KR_STOCK",
+    "symbol": "005930",
+    "granularity": "1h",
+    "source": "yahoo-public:chart",
+    "calendarId": "KRX",
+    "calendarVersion": "krx-calendar-v1",
+    "calendarConfidence": "CURATED",
+    "fetched": 12,
+    "accepted": 11,
+    "forcedDeliveryLoss": true,
+    "missingSlotsPredicted": 1,
+    "missingGaps": 1,
+    "sessionBreakGaps": 1,
+    "unverifiedGaps": 0,
+    "recovery": {
+      "missingSlotsBefore": 1,
+      "recoveredCount": 1,
+      "residualCount": 0,
+      "unresolvedCount": 0,
+      "slot": { "slotIso": "2026-12-01T04:00:00.000Z", "sourceTimestamp": 1796097600, "normalizedIso": "2026-12-01T04:00:00.000Z" },
+      "idempotencyKey": "recover-b29bfa42d1b8592fa9c63d2853727bc0"
+    },
+    "separateMetrics": {
+      "ledgerRecordCount": 1,
+      "ledgerRecoveredBars": 1,
+      "ledgerResidualSlots": 0,
+      "ledgerUnresolvedSlots": 0,
+      "outcomeResolved": 12,
+      "note": "복구 원장 건수 ≠ Outcome 확정 건수(복구 ≠ 성과)"
+    }
+  },
+  "round18Preservation": {
+    "evaluatedAtIso": "2026-12-02T18:31:02.550Z",
+    "recordedResolved": 11,
+    "replayResolved": 12,
+    "matched": 11,
+    "mismatched": 0,
+    "notReplayed": 0,
+    "accountingIdentityHolds": true,
+    "inputEvents": 12,
+    "accountedEvents": 12,
+    "counts": { "resolved": 12, "pending": 0, "missing": 0, "conflicts": 0, "errors": 0 },
+    "recoveryTotals": { "signalsWithMissingGaps": 0, "signalsRecovered": 0, "missingSlotsBefore": 0, "recoveredBars": 0, "residualMissingSlots": 0, "unresolvedByFetchFailure": 0 },
+    "ledgerTotals": { "recorded": 0, "reused": 0, "failed": 0 },
+    "rerunAtNewerEvaluation": { "alreadyResolved": 0, "conflicts": 12, "storedOutcomesUnchanged": 12, "storedOutcomeTotal": 12 }
+  },
+  "findings": [
+    {
+      "id": "F1",
+      "status": "DONE",
+      "detail": "복구 원장 영속화 구현: append-only JSONL + temp/rename 원자 교체 + lock 파일 직렬화 + idempotencyKey 단일화. 재시작 후 재사용 경로(ledger.get → rawBarsFromRecord 해시 재검증) 연결."
+    },
+    {
+      "id": "F2",
+      "status": "FIXED",
+      "detail": "rawBarsFromRecord가 정규화 ISO만 돌려주고 원본 timestamp를 잃던 문제 수정 — 원본 sourceTimestamp 보존 + timestamp를 원래 ms로 복원해 재시작 전후 봉 동일성(deepEqual)을 만족."
+    },
+    {
+      "id": "F3",
+      "status": "FIXED",
+      "detail": "truncatedTail 판정이 '파일이 개행 없이 끝나는 경우'만 잡던 문제 — 마지막 논리 레코드가 손상되면(개행 유무 무관) 꼬리 손상으로 노출하도록 수정."
+    },
+    {
+      "id": "F4",
+      "status": "FIXED",
+      "detail": "리포트의 OHLC와 실제 봉 값이 달라도 barHash만 같으면 통과하던 구멍 — 값 불일치(VALUE_MISMATCH)도 기록 거부로 차단."
+    },
+    {
+      "id": "F5",
+      "status": "OBSERVED",
+      "detail": "24시간 시장(CRYPTO_FUTURES)은 달력으로 MISSING을 증명할 수 없어(UNVERIFIED_MISSING) 18차 배치에서 recoveryTotals·ledgerTotals가 0이다. 이는 복구 실패가 아니라 '증명 불가 구간은 재조회하지 않는다'는 계약의 결과다."
+    },
+    {
+      "id": "F6",
+      "status": "HONEST_LIMIT",
+      "detail": "원장은 파일 기반이며 스케줄러·API 라우트·DB에 연결하지 않았다. 다중 호스트/컨테이너 재배치에서의 동시성은 검증하지 않았다(child 프로세스는 같은 호스트)."
+    }
+  ],
+  "tests": {
+    "newLedger": {
+      "file": "api-server/src/services/scanner-recovery-ledger.service.test.ts",
+      "count": 11,
+      "result": "11/11 PASS",
+      "registeredIn": "api-server/test.mjs groups.unit"
+    },
+    "existingRecovery": "11/11 PASS (변경 후 유지)",
+    "calendar": "9/9 PASS",
+    "postBars4market": "11/11 PASS",
+    "postBars": "12/12 PASS",
+    "backendTypecheck": "0 errors",
+    "backendUnit": "2912/2912 PASS (fail 0)",
+    "frontend": {
+      "typecheck": "0 errors",
+      "unit": "397/397 PASS",
+      "build": "vite build PASS"
+    }
+  },
+  "contractsPreserved": {
+    "confirmedOnlyAfterClosedBar": true,
+    "lookAheadBlocked": true,
+    "syntheticBarsBlocked": true,
+    "longOnlyDirection": true,
+    "undecidedIsExpired": true,
+    "intrabarConflictTargetBeforeStopNull": true,
+    "moneyFieldsNull": true,
+    "scanOutcomeIdempotency": true,
+    "identityConflictBlocked": true,
+    "accountingIdentity": "input 12 = accounted 12 성립",
+    "missingSlotsIdentity": "missingSlotsBefore = recovered + residual + unresolved (1 = 1 + 0 + 0)",
+    "profitabilityClaimed": false,
+    "executionAuthority": "NONE"
+  },
+  "protectedIntegrity": {
+    "head": "1c9124231",
+    "branch": "agent/research-ui-markets-20261202",
+    "crontabLines": 42,
+    "crontabSha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+    "btcGridDaemonPid": 4022323,
+    "btcGridDaemonAlive": true,
+    "fundingV2Sha256Prefix": "923103039780502db694",
+    "derivativesSuiteSha256Prefix": "c63bc2256862474e7eb6",
+    "protectedManifestSha256Prefix": "de7a7335cbdc9f373cab",
+    "stage2Sha256sums": "42/42 OK (candidate-quarantine/20261202-stage2-cost-oos/SHA256SUMS)",
+    "pm2Online": 26,
+    "healthz": "200 on :8080",
+    "scannerSourceSha256Prefix": "e2194b3f82394c10a0d7b239e48b8c82a19b0b1e",
+    "frozenSha256": "이 작업 트리에서 발견되지 않아 '확인 불가'로 정직 기록",
+    "restartDeployMergePush": "미수행(보호 조건)"
+  },
+  "blockedPreserved": [
+    "P0-DEPLOY-SHA-LINEAGE",
+    "P1-AUTHENTICATED-READONLY-PROBE",
+    "P2-2-MOBILE-PC-UI-VERIFY",
+    "E2E-AUTHENTICATED-USER-FLOW",
+    "P3-RESEARCH-LOOP-HASH",
+    "P3-STAGE6-H1",
+    "P3-SCANNER-FEED-EVAL-EVIDENCE"
+  ],
+  "approvalWaiting": ["P1-1-LOOP-SCHEDULER"],
+  "notClaimed": ["승률", "수익성", "예측력", "전략 우위", "복구율 일반화"],
+  "limitations": [
+    "MISSING 재현은 1차 응답 1봉 유실로 만들었다(원천 자체는 정상). 운영에서의 유실 빈도는 이 probe로 알 수 없다.",
+    "KR/US는 자연 스캐너 표본이 없어 신호 레벨은 원천 연결·복원 검증용 합성값이다(전략 성과 아님).",
+    "원장은 파일 기반이며 스케줄러·API·DB에 연결하지 않았다(오프라인 계약만 검증).",
+    "프로세스 재시작은 같은 호스트의 child 프로세스로 검증했다(노드 재부팅·컨테이너 재배치 아님).",
+    "KRX 달력은 CURATED(2025–2026) — 공식 공고 대조 재검증이 남아 있다.",
+    "실 관측 구간은 2026-12-01~03뿐이다.",
+    "bridge-sync는 PM2 online 구 코드로 계속 실행 중(14차 수정은 자연 재시작 시 적용)."
+  ],
+  "holdout": "15m Virgin Holdout(2026-09-01~2026-10-09) 미개봉."
+}

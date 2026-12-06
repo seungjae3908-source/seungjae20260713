@@ -1,0 +1,26 @@
+{
+ "round": 35,
+ "iterations": 3,
+ "hashes": [
+  "8477f8dd753840ca",
+  "8477f8dd753840ca",
+  "8477f8dd753840ca"
+ ],
+ "stable": true,
+ "result": {
+  "deadLinks": [],
+  "unroutedPages": [],
+  "rawErrorRenders": [
+   "src/pages/ui-builder-layout-control.tsx"
+  ],
+  "queueCounts": {
+   "total": 48,
+   "open": 0,
+   "done": 39,
+   "blocked": 8
+  },
+  "nextTaskExit": 2,
+  "nextTaskId": null
+ },
+ "interpretation": "3회 재조사 결과가 바이트 단위로 동일 → 동일 결함의 중복 작업 생성 없음"
+}

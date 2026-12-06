@@ -1,0 +1,122 @@
+{
+  "round": 62,
+  "generatedAtIso": "2026-12-05T04:14:00+09:00",
+  "deliverable": "docs/app-audit-master-dashboard.md",
+  "protection": {
+    "branch": "agent/research-ui-markets-20261202",
+    "head": "1c9124231",
+    "manifest": {
+      "entries": 40,
+      "match": 39,
+      "diff": [
+        "scripts/run-research-loop.js"
+      ]
+    },
+    "preExistingUncommittedProtectedFiles": 6,
+    "correction": "rounds 57-60 reported 1 uncommitted protected file; actual = 6 (all mtime 2026-11-30~12-01, untouched by this session)",
+    "cronLines": 42,
+    "cronSha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+    "pm2": "26/26 online",
+    "healthz": 200,
+    "apiHealth": 200,
+    "btcGridPid": 4022323,
+    "safetyFlags": {
+      "executionAuthority": "NONE",
+      "liveTrading": false,
+      "autoTrading": false,
+      "realOrderEnabled": false,
+      "privateTradingApiAllowed": false,
+      "paidFallback": false
+    },
+    "queue": {
+      "total": 82,
+      "open": 11,
+      "done": 63,
+      "blocked": 8,
+      "sha256Prefix": "c1f5efd3a17c",
+      "changed": false
+    },
+    "changed": false
+  },
+  "evidence": {
+    "feTests": {
+      "command": "node --test src/lib/*.test.ts",
+      "tests": 417,
+      "pass": 415,
+      "fail": 2,
+      "failClass": "BLOCKED_TEST_INFRA"
+    },
+    "typecheck": {
+      "stock-analyzer": {
+        "errors": 0
+      },
+      "api-server": {
+        "errors": 0
+      }
+    },
+    "e2eMockMode": {
+      "config": "playwright.readonly-gate.config.ts",
+      "passed": 18,
+      "failed": 0
+    },
+    "e2ePlainMode": {
+      "config": "playwright.gate-plain.config.ts",
+      "passed": 24,
+      "skipped": 1,
+      "skippedReason": "BLOCKED: 실제 Supabase 설정 없음"
+    },
+    "responsive": {
+      "viewports": [
+        390,
+        834,
+        1440
+      ],
+      "pages": [
+        "/login",
+        "/ai-chart"
+      ],
+      "horizontalOverflowPx": 0
+    },
+    "apiObservability": {
+      "routes": 11,
+      "apiCalls": 0,
+      "writes": 0,
+      "5xx": 0,
+      "pageerrors": 0,
+      "meaning": "권한 게이트가 데이터 접근 이전에 동작"
+    }
+  },
+  "findings": [
+    "E2E 래퍼 서버는 VITE_PHASE11_E2E 등을 켜서 /ai-chart 를 공개 테스트 라우트로 렌더링한다 → mock 모드 결과만으로 권한 검증 PASS 를 주장할 수 없다. 프로덕션 유사 모드 게이트를 별도로 만들어 재검증했다.",
+    "프로덕션 유사 모드의 /login 은 로그인 폼이 아니라 '계정 저장소 설정이 필요합니다'를 표시한다(실제 Supabase env 부재). mock 을 실제처럼 보이지 않는 정직한 상태 표시이며, 실제 로그인은 BLOCKED.",
+    "자동매매 페이지의 fixture 35건은 테스트 주입 prop/상태값 'fixture' 로, mock 데이터를 실데이터로 표시하는 코드가 아니다 → 이전 의심 기각."
+  ],
+  "criteria": {
+    "total": 130,
+    "pass": 18,
+    "staticOnly": 62,
+    "blocked": 49,
+    "notApplicable": 1,
+    "implementationRateStatic": "13/13 화면 존재, 13/13 FE→BE 경로 정적 매칭(런타임 미확인)",
+    "verificationRate": "18/130 = 13.8%",
+    "canDeclareComplete": false
+  },
+  "incomplete": {
+    "P0": [
+      "인증 세션 부재(QA 회원 승인 + VITE_SUPABASE_* 주입 승인 필요)",
+      "/login 실제 로그인 불가(설정 누락 상태만 표시)"
+    ],
+    "P1": [
+      "api-server 테스트 러너 공백(약 760파일 import 확장자 정비 또는 러너 도입, 대량 변경) — FE 테스트 2건 BLOCKED_TEST_INFRA"
+    ],
+    "P2": [
+      "AI 차트 실시간 재연결/백오프/오류 표시 미검증",
+      "FE→BE 런타임 관측은 인증 후에만 가능"
+    ]
+  },
+  "nextAutoSelected": [
+    "공개 라우트 GET 응답코드 실측 → 3번 승격 시도(인증 필요 확인됨)",
+    "4개 시장 개별 파이프라인 응답 계약 GET 실측",
+    "P1 인프라 공백 승인 요청 문서화"
+  ]
+}

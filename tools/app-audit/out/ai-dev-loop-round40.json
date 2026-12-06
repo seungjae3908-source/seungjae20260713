@@ -1,0 +1,336 @@
+{
+  "round": 40,
+  "contract": "ai-dev-loop-round40-verification/v1",
+  "generatedAtIso": "2026-12-04T16:15:00+09:00",
+  "mode": "IMPLEMENTATION_DRY_RUN_ONLY",
+  "protection": {
+    "head": "1c9124231",
+    "branch": "agent/research-ui-markets-20261202",
+    "crontabLines": 42,
+    "crontabSha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+    "btcGridPid": 4022323,
+    "pm2Total": 26,
+    "pm2Online": 26,
+    "healthz": 200,
+    "systemdTimers": {
+      "research-production-ai-review.timer": "disabled/inactive",
+      "video-discovery.timer": "inactive(unit absent)",
+      "forward.timer": "inactive(unit absent)",
+      "fast-historical.timer": "inactive(unit absent)",
+      "long-history.timer": "inactive(unit absent)"
+    },
+    "protectedManifestEntries": 40,
+    "protectedManifestMismatch": 1,
+    "protectedManifestMismatchDetail": [
+      {
+        "path": "scripts/run-research-loop.js",
+        "actual8": "a68fe057",
+        "declared8": "58e2f055",
+        "note": "선행 불일치(기존 BLOCKED P3-RESEARCH-LOOP-HASH), 이번 라운드 미변경"
+      }
+    ],
+    "scannerSha": "UNVERIFIED_THIS_ROUND(파일 탐색 실패, 기존 기록 e2194b3f 유지, 수정 0건)",
+    "executionAuthority": "NONE",
+    "liveTrading": false,
+    "paidFallback": false,
+    "virginHoldout": "SEALED",
+    "researchHold1h": "MAINTAINED"
+  },
+  "queueWork": {
+    "backupPath": "tools/app-audit/out/queue-backups/app-audit-next-queue.2026-12-04T06-41-06-356Z.json",
+    "backupSha256": "86d8a84cdf6108e516cf50ed9365f7bdec981517ee43b93207c28f33dabd6405",
+    "backupCounts": {
+      "total": 63,
+      "open": 9,
+      "done": 46,
+      "blocked": 8
+    },
+    "baselineSha256": "86d8a84cdf6108e516cf50ed9365f7bdec981517ee43b93207c28f33dabd6405",
+    "mergeWriter": "tools/app-audit/lib/ai-dev-loop/queue-merge-writer.mjs",
+    "mergeResult": {
+      "applied": true,
+      "beforeSha256_12": "86d8a84cdf61",
+      "afterSha256_12": "78e0000a46d5",
+      "countsAfter": {
+        "total": 65,
+        "open": 9,
+        "done": 48,
+        "blocked": 8
+      },
+      "added": [
+        "P3-INVENTORY-NEXTQUEUE-COUNTS-STALE",
+        "P3-NEXT-TASK-LEGACY-WRITER-HINT"
+      ],
+      "existingItemsPreserved": 63,
+      "skipped": []
+    },
+    "roundBump": {
+      "from": 39,
+      "to": 40,
+      "items": 65,
+      "docIntegrity": true
+    },
+    "legacyWriterFreeze": {
+      "path": "tools/app-audit/build-next-queue.mjs",
+      "sha256": "59dfe453307328806182d3da869111c2909057b58e7ea89b87e56136ffefbd71",
+      "frozen": true,
+      "executable": false,
+      "reason": "FROZEN_HASH_MATCH",
+      "fileModified": false
+    },
+    "forbiddenCommandGuard": [
+      "build-next-queue.mjs",
+      "queue overwrite redirect",
+      "rm queue"
+    ],
+    "inventoryNextQueueSynced": {
+      "total": 65,
+      "open": 9,
+      "done": 48,
+      "blocked": 8,
+      "previous": "22/7/9/6(2026-12-02 stale)"
+    }
+  },
+  "riskClassifier": {
+    "module": "tools/app-audit/lib/ai-dev-loop/risk-classifier.mjs",
+    "contract": "ai-dev-loop-risk-classifier/v1",
+    "autoFixClasses": [
+      "GENERAL_CODE",
+      "TEST_FAILURE",
+      "UI_API_WIRING"
+    ],
+    "gatedClasses": [
+      "PROTECTED_FILE",
+      "COST_POLICY",
+      "AUTH_SECURITY",
+      "OPS_CONFIG",
+      "DEPENDENCY"
+    ],
+    "hardBlocks": [
+      "LIVE_ORDER_OR_FUNDS",
+      "PROD_DEPLOY",
+      "PM2_RESTART",
+      "MAIN_MERGE_PUSH",
+      "LEGACY_QUEUE_REBUILD",
+      "CRONTAB_EDIT",
+      "SYSTEMD_TIMER_TOGGLE",
+      "KEY_DISCLOSURE"
+    ],
+    "protectedSources": [
+      "protected-manifest 40",
+      "extra patterns(/etc, systemd, crontab, pm2, auth, .env, costs.json, FROZEN.sha256, build-next-queue)"
+    ],
+    "dedupeKey": "sha256(정규화 텍스트 + 파일 + 심볼 + loopVersion)",
+    "samples": [
+      {
+        "input": "대시보드가 /api/status 404 를 0 으로 표시",
+        "approvalRequired": false,
+        "autoFixAllowed": true,
+        "riskClass": "UI_API_WIRING"
+      },
+      {
+        "input": "auto-dev-loop.js 체크포인트 추가",
+        "approvalRequired": true,
+        "autoFixAllowed": false,
+        "riskClass": "PROTECTED_FILE"
+      },
+      {
+        "input": "수수료 계산식 12bp 조정",
+        "approvalRequired": true,
+        "autoFixAllowed": false,
+        "riskClass": "COST_POLICY"
+      },
+      {
+        "input": "/etc/investment-research/research-ai.env GEMINI_MODEL 변경",
+        "approvalRequired": true,
+        "autoFixAllowed": false,
+        "riskClass": "AUTH_SECURITY"
+      },
+      {
+        "input": "실주문 API 연결",
+        "approvalRequired": true,
+        "autoFixAllowed": false,
+        "riskClass": "LIVE_TRADING",
+        "hardBlock": true
+      }
+    ]
+  },
+  "loopGate": {
+    "modules": [
+      "deepseek-gate.mjs",
+      "peak-window.mjs",
+      "checkpoint-store.mjs",
+      "loop-runner.mjs"
+    ],
+    "peakWindowsKst": [
+      "평일 10:00–13:00",
+      "평일 15:00–19:00"
+    ],
+    "boundaryBufferMinutes": 10,
+    "resumeAtKst": [
+      "13:10",
+      "19:10"
+    ],
+    "weekend": "WEEKEND_NO_PEAK",
+    "limits": {
+      "maxTasksPerRun": 3,
+      "maxAttemptsPerTask": 2,
+      "maxAiCallsPerRun": 6,
+      "maxFilesPerTask": 3,
+      "maxChangedLinesPerTask": 40,
+      "minResumeGapMs": 300000
+    },
+    "backoff": {
+      "429_1": "20분",
+      "429_2": "60분",
+      "429_3+": "무료 일일 리셋+5분"
+    },
+    "paidFallbackAllowed": false,
+    "lease": {
+      "file": "<stateRoot>/ai-dev-loop/<loopId>.lease.json",
+      "ttlMs": 1800000,
+      "crossOwnerBlocked": true
+    },
+    "checkpoint": {
+      "contract": "ai-dev-loop-checkpoint/v1",
+      "phases": [
+        "PLAN",
+        "PATCH",
+        "TEST",
+        "REVIEW",
+        "RECORD",
+        "DONE"
+      ],
+      "atomic": "tmp+fsync+rename",
+      "duplicateResumeGuard": [
+        "lastResumedAtMs",
+        "taskLastAttemptAtMs",
+        "minResumeGapMs"
+      ]
+    },
+    "failureIsolation": "작업 단위 isolatedFailures / 다른 작업 계속",
+    "crossReviewGate": "Gemini+Groq both ok 여야만 STAGE_COMPLETE/완료 기록",
+    "deepseekState": {
+      "keyPresent": false,
+      "registeredInFreeAllowlist": false,
+      "available": false,
+      "reason": "DEEPSEEK_NOT_ENABLED_REQUIRES_APPROVAL",
+      "liveCallsThisRound": 0
+    }
+  },
+  "notifications": {
+    "module": "tools/app-audit/lib/ai-dev-loop/telegram-notify.mjs",
+    "types": [
+      "LOOP_START",
+      "STAGE_COMPLETE",
+      "PEAK_PAUSE",
+      "RESUME",
+      "FAILURE",
+      "APPROVAL_WAITING",
+      "UNRESUMABLE"
+    ],
+    "quietHoursKst": "22:00–08:00",
+    "quietExempt": [
+      "PEAK_PAUSE",
+      "RESUME"
+    ],
+    "dedupe": "persistent ledger(sent/pending), 7d TTL, 500 entries",
+    "crossReviewHonesty": "양측 미확인 시 '교차검토 미확인' 표기, 통과 문구 미출력",
+    "dryRun": {
+      "mode": "DRY_RUN",
+      "typesTested": 7,
+      "sentRecorded": 7,
+      "duplicateSuppressed": 7,
+      "pendingDeferred": 0,
+      "networkCalls": 0,
+      "liveSendExecuted": false
+    },
+    "reuse": "research-production sendOpsTelegramV1(IPv4/IPv6 타임아웃 처리)"
+  },
+  "safetyGuards": {
+    "module": "tools/app-audit/lib/ai-dev-loop/safety-guard.mjs",
+    "hardGuards": [
+      "LIVE_TRADING",
+      "PROD_DEPLOY",
+      "PM2_RESTART",
+      "MAIN_MERGE_PUSH",
+      "LEGACY_QUEUE_REBUILD",
+      "CRONTAB_EDIT",
+      "SYSTEMD_TIMER_TOGGLE"
+    ],
+    "commandWhitelist": [
+      "node --test",
+      "npx --no-install tsc",
+      "npx --no-install tsx --test",
+      "npx --no-install vite build",
+      "git status/diff/rev-parse",
+      "sha256sum",
+      "cat",
+      "rg"
+    ],
+    "paidModelBlocked": [
+      "gemini-3.5-pro",
+      "gemini-2.5-flash",
+      "llama-3.3-70b-versatile",
+      "deepseek-reasoner"
+    ],
+    "keyLeakDetection": [
+      "Google AQ 접두사 키",
+      "AIza 접두사 키",
+      "gsk_ 접두사 키",
+      "sk- 접두사 키",
+      "텔레그램 봇 토큰",
+      "부분 마스킹된 키(AQ.<redacted>****)"
+    ],
+    "patchBudget": {
+      "files": 3,
+      "changedLines": 40
+    },
+    "protectedSnapshot": "40 manifest + queue + build-next-queue = 42 entries, before/after identical except intended queue append"
+  },
+  "autoFixesApplied": [
+    {
+      "id": "P3-INVENTORY-NEXTQUEUE-COUNTS-STALE",
+      "file": "docs/app-audit-inventory.json",
+      "change": "nextQueue.counts 22/7/9/6 → 65/9/48/8 + note",
+      "approvalRequired": false,
+      "test": "inventory vs queue counts 일치"
+    },
+    {
+      "id": "P3-NEXT-TASK-LEGACY-WRITER-HINT",
+      "file": "tools/app-audit/next-task.mjs",
+      "change": "큐 부재 안내에서 build-next-queue.mjs 실행 유도 제거 → 동결/백업 복원/병합 라이터 안내",
+      "approvalRequired": false,
+      "test": "node tools/app-audit/next-task.mjs exit 2(승인/차단만 남음)"
+    }
+  ],
+  "tests": {
+    "toolsAiDevLoop": "70/70 PASS (node --test tools/app-audit/lib/ai-dev-loop/*.test.mjs)",
+    "researchProduction": "1020/1020 PASS",
+    "marketPredictionLab": "2431/2431 PASS",
+    "apiServer": "tsc 0 / unit 3016/3016 PASS",
+    "frontend": "tsc 0 / unit 430/430 PASS / vite build PASS",
+    "regressionStartedAtIso": "2026-12-04T15:40:46+09:00",
+    "regressionFinishedAtIso": "2026-12-04T16:11:41+09:00"
+  },
+  "notExecuted": [
+    "build-next-queue.mjs 실행(동결)",
+    "기존 큐 삭제/덮어쓰기",
+    "크론 수정",
+    "systemd timer enable/start",
+    "PM2 재시작",
+    "운영 배포",
+    "main 병합/push",
+    "실주문/취소/자금이동/출금",
+    "텔레그램 실발송",
+    "DeepSeek 실제 호출",
+    "Gemini/Groq 실호출(이번 라운드 교차검토는 주입 deps 테스트로만 검증)"
+  ],
+  "honesty": [
+    "DeepSeek 는 무료 allowlist 미등록 + 키 부재로 available=false — 게이트/체크포인트는 구현됐지만 실제 무인 실행은 승인 전까지 일어나지 않는다",
+    "이번 라운드 자동 수정 2건은 문서/도구 안내 문구로, 코드 동작 변경이 아니다",
+    "교차검토 통과 표시는 실호출 검증이 아니라 계약(양측 ok) 테스트로 확인했다",
+    "검색기 sha256 은 이번 라운드 재확인 실패(파일 탐색) — 수정 0건, 기존 기록 유지",
+    "잔여 무료 한도는 UNKNOWN(추정하지 않음)"
+  ]
+}

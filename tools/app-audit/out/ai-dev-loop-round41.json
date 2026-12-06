@@ -1,0 +1,145 @@
+{
+  "contract": "ai-dev-loop-round41/v1",
+  "round": 41,
+  "atKst": "2026-12-04T17:00+09:00",
+  "purpose": "P2-DEEPSEEK-INTEGRATION / P2-AUTO-DEV-LOOP-RESUME — 기존 DeepSeek 키 재사용 + 비보호 경로 1회 제한 무인 사이클",
+  "protectedState": {
+    "branch": "agent/research-ui-markets-20261202",
+    "head": "1c9124231",
+    "crontab": {
+      "lines": 42,
+      "sha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+      "modified": false
+    },
+    "systemdTimers": {
+      "disabledResearchTimersObserved": 9,
+      "touched": 0
+    },
+    "pm2": {
+      "online": 26,
+      "restarted": 0
+    },
+    "healthz": {
+      "port": 8080,
+      "status": 200
+    },
+    "btcGridPid": 4022323,
+    "scanner": {
+      "path": "/root/futures_signal_scanner.mjs",
+      "sha256": "e2194b3f82394c10a0d7b239e48b8c82a19b0b1e0b8636c083b7dbc6ba66b873",
+      "match": true
+    },
+    "protectedSnapshot": {
+      "count": 42,
+      "mismatches": 0,
+      "changedAfterCycle": 0
+    },
+    "deploy": false,
+    "mainPush": false,
+    "realOrders": 0,
+    "safety": {
+      "executionAuthority": "NONE",
+      "liveTrading": false,
+      "paidFallback": false
+    }
+  },
+  "deepseek": {
+    "keySource": "/root/.config/goose/secrets.yaml (값·길이·지문 미출력)",
+    "available": true,
+    "reason": "ENABLED",
+    "model": "deepseek-flash",
+    "tier": "USER_FUNDED",
+    "paidFallbackAllowed": false,
+    "billingAck": "DEEPSEEK_BILLING_ACK=USER_FUNDED",
+    "networkCalls": {
+      "models": 1,
+      "chatCompletions": 1
+    },
+    "result": "DEEPSEEK_PATCH_UNPARSEABLE — 전체 파일 JSON 반환 계약이 280줄 모듈에서 잘림"
+  },
+  "telegram": {
+    "opsChannel": {
+      "env": "/etc/investment-research/research-production.env",
+      "getMeStatus": 401,
+      "liveSend": false,
+      "note": "RESEARCH_OPS_TELEGRAM_BOT_TOKEN 무효(401). 토큰 교체는 OPS_CONFIG 승인 대상이라 미수행"
+    },
+    "injectedChannel": {
+      "source": "api-server/.env TELEGRAM_BOT_TOKEN + TELEGRAM_RESEARCH_CHAT_ID(연구 스레드 1635)",
+      "mode": "LIVE",
+      "loopStart": "SENT(16:57 KST)",
+      "failure": "SENT(17:00 KST, DEEPSEEK_PATCH_UNPARSEABLE)",
+      "duplicateSuppressed": "재실행 시 LOOP_START DUPLICATE_SUPPRESSED 확인",
+      "quietHours": "22:00–08:00 KST 보류, PEAK_PAUSE/RESUME 예외 유지(변경 없음)"
+    }
+  },
+  "cycle": {
+    "runner": "tools/app-audit/run-ai-dev-cycle.mjs (스케줄 미등록, 수동 1회)",
+    "task": "P3-AI-DEV-LOOP-DRYRUN-DEDUPE",
+    "approvalRequired": false,
+    "attempts": 2,
+    "attempt1": {
+      "status": "BLOCKED_SAFETY",
+      "cause": "peakOverride 기록 후 게이트 차단 분기로 낙하(구현 결함)",
+      "fixed": "loop-runner.mjs PEAK_OVERRIDE 분기에서 통과 처리, loop-runner.test 13/13"
+    },
+    "attempt2": {
+      "status": "COMPLETED(실패 격리)",
+      "executed": [],
+      "isolated": [
+        {
+          "taskId": "P3-AI-DEV-LOOP-DRYRUN-DEDUPE",
+          "errorCode": "DEEPSEEK_PATCH_UNPARSEABLE"
+        }
+      ],
+      "aiCalls": 0,
+      "geminiGroqReview": "미도달(PATCH 단계 실패)"
+    },
+    "operatorFix": {
+      "file": "tools/app-audit/lib/ai-dev-loop/telegram-notify.mjs",
+      "change": "decideNotificationV1 에 mode 인자 추가, 원장 sender(DRY_RUN/LIVE) 동일 종류끼리만 중복 차단",
+      "tests": "telegram-notify 11/11"
+    },
+    "expansion": "없음 — 1개 작업만 시도, 자동 추가 확장 0건",
+    "checkpoint": {
+      "path": "/var/lib/investment-research-production/ai-dev-loop/app-dev.checkpoint.json",
+      "owner": "investment-research:investment-research 0600",
+      "ledger": "ledger.jsonl(권한 0600, 997:997)"
+    }
+  },
+  "tests": {
+    "aiDevLoop": "71/71 PASS",
+    "telegramNotify": "11/11 PASS",
+    "loopRunner": "13/13 PASS",
+    "queueMergeWriter": "13/13 PASS"
+  },
+  "keyLeakScan": {
+    "clean": true,
+    "hits": []
+  },
+  "notExecuted": [
+    "PM2 재시작",
+    "운영 배포",
+    "main 병합/push",
+    "실주문·취소·자금이동",
+    "크론 수정",
+    "systemd timer 조작",
+    "새 키 발급",
+    "타 공급자 유료 전환"
+  ],
+  "honesty": [
+    "DeepSeek 패치 생성은 실패했다(파서 계약). 성공으로 쓰지 않는다.",
+    "Gemini/Groq 재검토는 패치 실패로 호출되지 않았다(교차검토 통과 표기 없음).",
+    "RESEARCH_OPS_TELEGRAM_* LIVE 발송은 401 로 불가 — 주입 채널로 실발송했다."
+  ],
+  "queue": {
+    "applied": true,
+    "counts": {
+      "total": 66,
+      "open": 9,
+      "done": 49,
+      "blocked": 8
+    },
+    "sha256": "613fadbd5ae7"
+  }
+}

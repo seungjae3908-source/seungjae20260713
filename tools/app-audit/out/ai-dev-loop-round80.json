@@ -1,0 +1,176 @@
+{
+  "round": 80,
+  "title": "D1~D4 데이터·번들·공개 경로 읽기 전용 정밀 조사",
+  "mode": "READ_ONLY_INVESTIGATION",
+  "protection": {
+    "before": {
+      "branch": "agent/research-ui-markets-20261202",
+      "head": "1c9124231",
+      "runResearchLoopSha256Prefix": "a68fe0574353ac3d",
+      "apiServerTestMjsSha256Prefix": "41502071bb5a34d5",
+      "stockAnalyzerPackageJsonSha256Prefix": "6ab7b4d9d82ab9ee",
+      "cronLines": 42,
+      "cronSha1Prefix": "d4fb761517bd",
+      "pm2": "26/26 online",
+      "healthz": 200,
+      "apiHealth": 200,
+      "btcGridPid": 4022323,
+      "queueSha256Prefix": "c1f5efd3a17c",
+      "liveLocks": "executionAuthority=NONE, LIVE_TRADING=false, AUTO_TRADING=false, arm file absent",
+      "dashboard": { "P": 8, "S": 76, "B": 46, "N": 1, "percent": 6.2 }
+    },
+    "after": "IDENTICAL (all items re-measured at end of round)",
+    "mismatches": 0
+  },
+  "d1": {
+    "subject": "api-server/latest_scanner_signals.json",
+    "state": "PRODUCER_NOT_REGISTERED",
+    "status": "CONFIRMED",
+    "evidence": {
+      "mtime": "2026-11-20 07:59:47",
+      "size": 1410705,
+      "internalNewestTimestamp": "2026-11-20 07:59:47",
+      "internalOldestTimestamp": "2026-11-19 23:30:35",
+      "entries": 100,
+      "entriesInterval": "~5 minutes (rolling ~8h window)",
+      "entriesPerRecord": { "timestamp": "-", "total_count": 68, "signals": 68 },
+      "gitTracked": true,
+      "gitPickaxeResult": "0 commits ever added/removed the string 'latest_scanner_signals'",
+      "referencesRepoSource": 0,
+      "referencesWorkspaceDist": 0,
+      "referencesOptBundle": 0,
+      "referencesFeBundle": 0,
+      "referencesPm2Logs": "0 of 224 log files",
+      "referencesOnlyIn": ["docs/app-audit-round12-report.md", "docs/app-audit-round14-report.md", "docs/app-audit-round79-report.md", "tools/app-audit/out/probe-4market-signal-eval.ts", "tools/app-audit/out/probe-signal-eval-producer.ts", "docs/app-audit-next-queue.json"],
+      "controlCase": "api-server/candidates.json still updating at 13:33 (worker alive) => not a directory permission problem"
+    },
+    "consumer": {
+      "currentScannerUi": "live API, not the file",
+      "feEvidence": ["stock-analyzer/src/pages/signal-scanner.tsx:704 fetchSignalScanner", "stock-analyzer/src/pages/scanner.tsx:596 refetchInterval: 30_000"]
+    },
+    "sourceBasis": "no producer, no consumer (dead artifact)",
+    "bundleBasis": "same (string count 0 in /opt bundle and workspace dist)",
+    "userImpact": "none today (no code path can display it as fresh); risk is documentation/operational confusion",
+    "staleUiDisplayRisk": "NOT_REPRODUCED",
+    "followUp": "archive/delete orphan file OR re-register an explicit producer and wire timestamp to UI",
+    "risk": "LOW",
+    "approvalRequired": true
+  },
+  "d2": {
+    "subject": "intraday candle cache absence",
+    "state": "SOURCE_EXISTS_CACHE_MISSING",
+    "status": "CONFIRMED",
+    "evidence": {
+      "chartCacheFiles": 129,
+      "chartCacheTimeframes": { "1D": 129 },
+      "chartCacheSize": "53M",
+      "chartCacheNewestMtime": "2026-12-05 13:03",
+      "minuteCacheDirs": 0,
+      "otherLocalCandleStore": "api-server/ws_candles.json (2026-11-18, 69821 bytes) static snapshot",
+      "cacheKeyIncludesTimeframe": true,
+      "cacheTtl": { "minutesAndHours": "2min", "others": "12h" },
+      "oneMinuteDerivation": ["3m", "5m", "15m", "30m"],
+      "cacheImplementation": "api-server/src/services/market-data.base.service.ts (candleCacheDirectory ~:110, candleCachePath ~:117, candleCacheTtl ~:123, oneMinuteDerivationSize ~:130)"
+    },
+    "backendTimeframeSupport": {
+      "stocks": { "route": "api-server/src/routes/stocks.ts:1428 GET /:ticker/candles", "tfHandling": "normalizeTimeframe() pass-through, default 1D (no allowlist)", "service": "MarketDataService.getCandlesMeta" },
+      "cryptoSpot": { "route": "api-server/src/routes/crypto.ts:179", "unit": "1..240 minutes (default 15)", "tf": ["1D", "1W", "1M"] },
+      "cryptoFutures": { "route": "api-server/src/routes/crypto.ts:248", "granularityAllowlist": ["1m", "3m", "5m", "15m", "30m", "1H", "4H", "6H", "12H", "1D", "1W"], "default": "15m", "limitMax": 1000 }
+    },
+    "feRequestedTimeframes": ["1m", "5m", "15m", "1D", "1W"],
+    "sourceBasis": "intraday supported and served from live public provider; cache covers only daily because no intraday request history exists",
+    "bundleBasis": "/opt bundle contains v1/candles/minutes (present) and granularity handling (count 25)",
+    "isFunctionalFailure": false,
+    "isCacheCoverageGap": true,
+    "misuseRisk": "no path reuses 1D cache for intraday (cache key includes timeframe)",
+    "authLimited": "BLOCKED_AUTH_REQUIRED for end-to-end intraday render verification",
+    "followUp": "verify 4-market intraday with approved session; document cache=daily vs live=intraday policy",
+    "risk": "LOW",
+    "approvalRequired": false
+  },
+  "d3": {
+    "subject": "FE vs API bundle skew",
+    "state": "BUNDLE_STALE",
+    "secondaryState": "COMPATIBLE_WITH_WARNINGS",
+    "status": "CONFIRMED",
+    "evidence": {
+      "feBuild": { "time": "2026-12-04 16:11", "entry": "stock-analyzer/dist/public/assets/index-BEBp8E-c.js", "chunks": 118, "nonVendorChars": 1936636 },
+      "optBundle": { "time": "2026-11-30 09:27", "bytes": 4339878 },
+      "workspaceDist": { "time": "2026-11-20 20:45", "bytes": 4153899 },
+      "headCommitTime": "2026-11-29 21:15:20",
+      "moduleMarkers": { "opt": 357, "workspaceDist": 343, "optOnly": 14, "wsOnly": 0 },
+      "routeModulesInSource": 46,
+      "routeModulesAbsentInOpt": ["agent-hub-control-bridge.ts", "agent-hub-control-contract.ts", "futures-market-data.network-smoke.ts"],
+      "routeModulesAbsentInWsDistSame": true,
+      "nonTestSrcFilesNewerThanBundle": 27,
+      "unappliedFixes": ["crypto.ts candle ascending sort / null-time filter (source 2026-12-05)", "latestCandleByTime normalizer (0 occurrences in both bundles)"],
+      "feApiPaths": 26,
+      "feApiPathsMissingInOpt": 0,
+      "feApiPathsMissingInWsDist": 0,
+      "feClientBase": "stock-analyzer/src/lib/api.ts:618 BASE='/api'",
+      "schemaMarkers": { "granularity": { "opt": 25, "ws": 16 }, "quoteVolume": { "opt": 25, "ws": 24 }, "fetchedAt": { "opt": 48, "ws": 44 }, "UPBIT_CANDLES_UNAVAILABLE": { "opt": 1, "ws": 1 }, "opening_price": { "opt": 7, "ws": 7 } },
+      "feCandleFields": ["time", "open", "high", "low", "close", "volume"],
+      "feCandleFieldsAllPresentInOpt": true,
+      "schemaLevelVerification": "BLOCKED_AUTH_REQUIRED (no authenticated response comparison)"
+    },
+    "runtimeSurface": "PM2 stock-app exec=/opt/stock-app/api-server/dist/index.mjs, pm_cwd=workspace; static FE served from workspace stock-analyzer/dist/public (12-04)",
+    "featureClassification": {
+      "candleOrderingContract": { "source": "OK", "optBundle": "STALE" },
+      "latestCandleNormalizer": { "source": "OK", "optBundle": "STALE" },
+      "routeSurface26": { "source": "OK", "optBundle": "OK" },
+      "authGate": { "source": "OK", "optBundle": "OK" },
+      "frontendBuild": { "source": "n/a", "optBundle": "NEWER_THAN_API" }
+    },
+    "userImpact": "authenticated candle ordering / latest-bar display can differ from source contract; no 404-class breakage evidence",
+    "followUp": "decide rebuild/deploy of /opt bundle (build+deploy+PM2 restart)",
+    "risk": "HIGH",
+    "approvalRequired": true
+  },
+  "d4": {
+    "originalTextRecovered": true,
+    "recoveryPointers": [
+      "docs/app-audit-round79-report.md:96",
+      "docs/app-audit-round79-report.md:115",
+      "tools/app-audit/out/ai-dev-loop-round79.json defects[D4]"
+    ],
+    "originalText": "D4 = 비로그인 공개 데이터 표면 부재 / cause: 설계상 전 API 인증 필수 / impact: 공개 화면 E2E·비로그인 시장데이터 노출 요건과 충돌 가능(제품 판단) / P2",
+    "state": "CONFIRMED",
+    "evidence": {
+      "code": "api-server/src/routes/index.ts: router.use(requireAuthenticated) after /auth/profile, before all data routers; only autoRehearsalPreview, /telegram/webhook, /admin, /research/copilot, /auth/profile precede it",
+      "measuredPublicEndpoints": ["/healthz 200", "/api/health 200"],
+      "measuredDataEndpointsBlocked": ["/api/market-overview 401", "/api/stocks/005930/candles 401", "/api/stocks/AAPL/candles 401", "/api/crypto/spot/candles 401", "/api/crypto/futures/candles 401", "/api/crypto/futures/tickers 401"],
+      "feBehavior": "all routes render login form only when unauthenticated (round 79)"
+    },
+    "overlapWithD1D3": false,
+    "nature": "product policy decision, not defect",
+    "approvalRequired": true,
+    "risk": "MEDIUM (security exposure if public routes added)"
+  },
+  "observations": [
+    { "id": "O1", "text": "25 concurrent stage1_scanner.mjs processes (cwd api-server, mtime 2026-11-30 21:20, output /root/futures_scan_latest.json)", "priority": "P2", "action": "investigate only; do not kill/cleanup without approval" },
+    { "id": "O2", "text": "orphan artifacts remain: latest_scanner_signals.json (1.4MB), ws_candles.json, pre_rise_candidates.json (0 references)", "priority": "P3" },
+    { "id": "O3", "text": "normalizeTimeframe() has no allowlist (stocks tf) though cache filenames are sanitized", "priority": "P3" },
+    { "id": "O4", "text": "operational surface is asymmetric: FE 2026-12-04 build with API 2026-11-30 bundle", "priority": "P1" }
+  ],
+  "conclusion": {
+    "immediateFix": ["D3 (P1) bundle stale: candle ordering/latest-bar contract not applied at runtime", "O1 (P2) 25 scanner processes", "D1 (P2) orphan artifact cleanup or producer re-registration"],
+    "needsApprovalOrQa": ["D2 intraday E2E needs authenticated session", "D4 public surface product decision", "D3 rebuild/deploy", "O1/O2 process and file actions"],
+    "prerequisitesForAuthenticatedE2E": ["approved QA account or read-only session (account / storageState / isolated QA)", "decide verification baseline for FE-API skew (source vs running bundle separation)", "re-confirm R78 §G safety checklist and no-state-change policy", "agree 3-layer evidence template (static / authenticated render / schema)"]
+  },
+  "counts": {
+    "filesRead": 0,
+    "filesWrittenInRepo": 3,
+    "filesWrittenNote": "report + json + dashboard section only (audit artifacts)",
+    "stateChangingRequests": 0,
+    "externalApiCalls": 0,
+    "localHttpGetProbes": 2,
+    "testsExecuted": 0,
+    "cacheCreatedOrModified": 0,
+    "cronChanges": 0,
+    "pm2Actions": 0,
+    "secretsPrinted": 0
+  },
+  "dashboard": { "P": 8, "S": 76, "B": 46, "N": 1, "percent": 6.2, "changed": false, "reason": "investigation-only round; no feature criteria newly verified" },
+  "finalState": "READ_ONLY_INVESTIGATION_COMPLETE",
+  "artifacts": ["docs/app-audit-round80-report.md", "tools/app-audit/out/ai-dev-loop-round80.json", "docs/app-audit-master-dashboard.md (section 18 appended)"]
+}
