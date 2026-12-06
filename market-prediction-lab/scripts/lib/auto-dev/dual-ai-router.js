@@ -13,6 +13,8 @@ import { createHash } from "node:crypto";
 import { resolve, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { sanitizeParams } from "./param-intent.js";
+
 export const PROVIDER_ENV_KEYS = Object.freeze([
   "GEMINI_API_KEY",
   "GEMINI_MODEL",
@@ -28,9 +30,22 @@ const ENV_FILE_CANDIDATES = Object.freeze([
   "/root/alpha-scanner/.env",
 ]);
 
-const DEFAULT_GEMINI_MODELS = Object.freeze(["gemini-2.5-flash-lite", "gemini-2.5-flash"]);
-// Multi-chain free fallback (requirement: llama -> qwen -> gpt-oss).
-const DEFAULT_GROQ_MODELS = Object.freeze(["llama-3.3-70b-versatile", "qwen/qwen3-32b", "openai/gpt-oss-20b"]);
+/**
+ * Model chains — 2026-11-30 normalisation.
+ *
+ * Removed because the provider answered 404 for them on every cycle:
+ *   gemini-2.5-flash-lite  -> "no longer available to new users" (use 3.5-flash-lite)
+ *   gemini-2.5-flash       -> same
+ *   llama-3.3-70b-versatile, qwen/qwen3-32b -> "model does not exist / no access"
+ * Kept because they actually produced accepted answers:
+ *   gemini-3.5-flash-lite (13 accepted cycles), openai/gpt-oss-20b (10 cycles)
+ * gemini-3.6-flash is kept as the second Gemini rung (answered 200 OK).
+ */
+const DEFAULT_GEMINI_MODELS = Object.freeze(["gemini-3.5-flash-lite", "gemini-3.6-flash"]);
+const DEFAULT_GROQ_MODELS = Object.freeze(["openai/gpt-oss-20b"]);
+
+/** Hard ceilings so a broken provider can never spin the cron cycle. */
+export const AI_LIMITS = Object.freeze({ maxAttemptsPerProvider: 2, maxTotalAttempts: 4, maxRetriesPerFailedCode: 1 });
 const STRIP_MODELS_PREFIX = /^models\//;
 
 /** Load provider keys from process.env first, then the known .env files. */
@@ -129,10 +144,19 @@ function parseRetryAfterMs(headers) {
   return null;
 }
 
+/** Strip anything that looks like a provider key before it reaches a log/record. */
+export function redactSecrets(text) {
+  return String(text ?? "")
+    .replace(/AIza[0-9A-Za-z_-]{10,}/g, "AIza***REDACTED***")
+    .replace(/gsk_[0-9A-Za-z]{10,}/g, "gsk_***REDACTED***")
+    .replace(/(x-goog-api-key|Authorization)["'\s:]+[^",}\s]+/gi, "$1 ***REDACTED***")
+    .slice(0, 400);
+}
+
 async function readBodySnippet(response) {
   try {
     const text = await response.text();
-    return String(text ?? "").slice(0, 400);
+    return redactSecrets(text);
   } catch {
     return "";
   }
@@ -191,7 +215,7 @@ export async function callGeminiModel({ apiKey, model, prompt, system, maxOutput
     timeoutMs,
   );
   if (!response) {
-    return { ...base, ok: false, code: timedOut ? "timeout" : "network_error", retryAfterMs, detail: String(error?.message ?? "").slice(0, 200) };
+    return { ...base, ok: false, code: timedOut ? "timeout" : "network_error", retryAfterMs, detail: redactSecrets(error?.message ?? "") };
   }
   if (!response.ok) {
     return {
@@ -211,7 +235,7 @@ export async function callGeminiModel({ apiKey, model, prompt, system, maxOutput
   }
   const text = extractGeminiText(data);
   if (!text) {
-    return { ...base, ok: false, code: "empty_completion", detail: JSON.stringify(data?.promptFeedback ?? {}).slice(0, 200) };
+    return { ...base, ok: false, code: "empty_completion", detail: redactSecrets(JSON.stringify(data?.promptFeedback ?? {})) };
   }
   return { ...base, ok: true, text };
 }
@@ -232,7 +256,7 @@ export async function callGroqModel({ apiKey, model, prompt, system, maxOutputTo
     timeoutMs,
   );
   if (!response) {
-    return { ...base, ok: false, code: timedOut ? "timeout" : "network_error", retryAfterMs, detail: String(error?.message ?? "").slice(0, 200) };
+    return { ...base, ok: false, code: timedOut ? "timeout" : "network_error", retryAfterMs, detail: redactSecrets(error?.message ?? "") };
   }
   if (!response.ok) {
     return {
@@ -272,18 +296,28 @@ const PROVIDER_RETRY_CODES = Object.freeze({
  * Gemini (all models) -> Groq (all models). Returns the first usable answer
  * plus a full attempt trail for the cycle record.
  */
-export async function routeDualAi({ envMap, prompt, system, maxOutputTokens = 900, timeoutMs = 20_000, accept = null }) {
+export async function routeDualAi({ envMap, prompt, system, maxOutputTokens = 900, timeoutMs = 20_000, accept = null, limits = AI_LIMITS }) {
   const attempts = [];
   const chains = [
     { provider: "gemini", models: geminiModelChain(envMap), call: callGeminiModel, apiKey: envMap?.GEMINI_API_KEY },
     { provider: "groq", models: groqModelChain(envMap), call: callGroqModel, apiKey: envMap?.GROQ_API_KEY },
   ];
+  const summary = {};
   for (const chain of chains) {
     if (!chain.apiKey) {
       attempts.push({ provider: chain.provider, model: null, ok: false, code: "missing_api_key" });
+      summary[chain.provider] = "missing_api_key";
       continue;
     }
+    if (attempts.length >= limits.maxTotalAttempts) {
+      summary[chain.provider] = "skipped_attempt_budget";
+      continue;
+    }
+    let triedForProvider = 0;
     for (const model of chain.models) {
+      if (triedForProvider >= limits.maxAttemptsPerProvider) break;
+      if (attempts.length >= limits.maxTotalAttempts) break;
+      triedForProvider += 1;
       const result = await chain.call({ apiKey: chain.apiKey, model, prompt, system, maxOutputTokens, timeoutMs });
       const accepted = result.ok && (typeof accept === "function" ? accept(result.text) : true);
       attempts.push({
@@ -294,15 +328,31 @@ export async function routeDualAi({ envMap, prompt, system, maxOutputTokens = 90
         code: result.ok ? (accepted ? "ok" : "rejected_by_validator") : result.code,
         status: result.status ?? null,
         retryAfterMs: result.retryAfterMs ?? null,
-        detail: result.detail ?? null,
+        detail: result.detail ? redactSecrets(result.detail) : null,
       });
       if (accepted) {
-        return { ok: true, provider: chain.provider, model, text: result.text, attempts, fellBack: chain.provider !== "gemini" };
+        summary[chain.provider] = "ok";
+        return { ok: true, provider: chain.provider, model, text: result.text, attempts, summary, fellBack: chain.provider !== "gemini" };
       }
-      if (!result.ok && !(PROVIDER_RETRY_CODES[chain.provider] ?? SAME_PROVIDER_RETRY_CODES).has(result.code)) break;
+      // 401/403 on the first model means the credential is the problem: trying
+      // the next model of the same provider cannot fix it.
+      if (result.ok === false && (result.code === "unauthorized" || result.code === "forbidden")) {
+        summary[chain.provider] = result.code;
+        break;
+      }
+      if (result.ok === false && !(PROVIDER_RETRY_CODES[chain.provider] ?? SAME_PROVIDER_RETRY_CODES).has(result.code)) {
+        summary[chain.provider] = result.code;
+        break;
+      }
+      if (result.ok === true && !accepted) {
+        summary[chain.provider] = "rejected_by_validator";
+        continue;
+      }
+      summary[chain.provider] = result.ok ? "exhausted" : result.code;
     }
+    if (!summary[chain.provider]) summary[chain.provider] = "exhausted";
   }
-  return { ok: false, provider: null, model: null, text: null, attempts, fellBack: true };
+  return { ok: false, provider: null, model: null, text: null, attempts, summary, fellBack: true };
 }
 
 /* ------------------------------------------------------------------ *
@@ -573,32 +623,8 @@ export function canonicalTarget(raw) {
   return null;
 }
 
-const PARAM_BOUNDS = Object.freeze({
-  learningRate: [0.001, 0.2],
-  l2: [0.0001, 0.5],
-  epochs: [100, 2000],
-  patience: [10, 300],
-  maxTemperature: [0.5, 5],
-});
-
-function sanitizeParams(raw) {
-  const params = {};
-  const warnings = [];
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { params, warnings };
-  for (const [key, bounds] of Object.entries(PARAM_BOUNDS)) {
-    if (!(key in raw)) continue;
-    const value = Number(raw[key]);
-    if (!Number.isFinite(value)) {
-      warnings.push(`param_not_numeric:${key}`);
-      continue;
-    }
-    const isInt = key === "epochs" || key === "patience";
-    const clamped = Math.min(bounds[1], Math.max(bounds[0], value));
-    params[key] = isInt ? Math.round(clamped) : Number(clamped.toFixed(6));
-    if (clamped !== value) warnings.push(`param_clamped:${key}`);
-  }
-  return { params, warnings };
-}
+// Param bounds/clamping live in param-intent.js so the router, the loop and
+// apply-hypothesis-params.js can never disagree about a valid parameter set.
 
 /**
  * Deterministic interpretation of the model reply.

@@ -1,0 +1,65 @@
+{
+  "schema": "stage5-registration-v1",
+  "registeredAtIso": "2026-12-02T00:32:08.769Z",
+  "status": "SEALED — 신규 Holdout 은 평가 전까지 열람 금지",
+  "symbols": [
+    "BTCUSDT",
+    "ETHUSDT"
+  ],
+  "timeframe": "15m",
+  "windows": {
+    "train": {
+      "from": 1761609600000,
+      "to": 1782863100000,
+      "fromIso": "2025-10-28T00:00:00.000Z",
+      "toIso": "2026-06-30T23:45:00.000Z"
+    },
+    "validation": {
+      "from": 1782864000000,
+      "to": 1788219900000,
+      "fromIso": "2026-07-01T00:00:00.000Z",
+      "toIso": "2026-08-31T23:45:00.000Z"
+    },
+    "virginHoldout": {
+      "from": 1788220800000,
+      "to": 1791589500000,
+      "fromIso": "2026-09-01T00:00:00.000Z",
+      "toIso": "2026-10-09T23:45:00.000Z"
+    },
+    "poisoned": {
+      "from": 1791590400000,
+      "to": 1796255100000,
+      "fromIso": "2026-10-10T00:00:00.000Z",
+      "toIso": "2026-12-02T23:45:00.000Z"
+    }
+  },
+  "holdoutSeal": [
+    {
+      "symbol": "BTCUSDT",
+      "bars": 3744,
+      "fromIso": "2026-09-01T00:00:00.000Z",
+      "toIso": "2026-10-09T23:45:00.000Z",
+      "candleSha256": "5e4a525147dffcf4f4dd7d2a2147116de901abe19b7d5248ea4969f01075d497"
+    },
+    {
+      "symbol": "ETHUSDT",
+      "bars": 3744,
+      "fromIso": "2026-09-01T00:00:00.000Z",
+      "toIso": "2026-10-09T23:45:00.000Z",
+      "candleSha256": "c1c8bd88d48e817407092a99324338ccfa8402e4499b5ccde38fa46101e05678"
+    }
+  ],
+  "purgeEmbargo": {
+    "purgeBars": 8,
+    "embargoBars": 8,
+    "rule": "구간 경계에서 horizon 봉 purge, 직후 embargo 동일 길이"
+  },
+  "provenance": {
+    "source": "bitget-public-candles",
+    "collectedAtIso": "2026-12-02T00:32:08.769Z",
+    "fundingCoverage": "Bitget history-fund-rate 보관 한계 3개월(2026-09-03T08:00Z~2026-12-02). train/validation 구간은 Binance USDⓈ-M 공개 펀딩을 PROXY 로 사용(ACTUAL 아님).",
+    "fundingSources": "ACTUAL=bitget-public, PROXY=binance-usdm-public(인증 없음, 계정·주문 API 미사용)",
+    "withdrawalOrOrderApi": "NONE"
+  },
+  "evaluationLock": "평가 코드는 이 매니페스트의 seal 해시를 검증한 뒤에만 열 수 있다(Stage 6)."
+}

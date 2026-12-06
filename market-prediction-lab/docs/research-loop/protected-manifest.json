@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-29T09:15:27.030Z",
-  "note": "refreshed after cycle 2026-11-29T09:12:02.337Z",
+  "generatedAt": "2026-11-30T10:22:05.758Z",
+  "note": "operator refresh 2026-11-30T10:22:05.758Z",
   "algorithm": "sha256",
   "mutablePaths": [
     "src/features/auto-features.js"
@@ -10,7 +10,7 @@
     "scripts/run-derivatives-suite.js": "05663836a06887099c2daef7129d89b85ed14e0f0384036ce57446f4eca0b531",
     "scripts/run-upbit-spot-suite.js": "1bbc74e959e6ca0b2f3f04f5e0df43610091f73aaeca0a5bf357746fc1883b20",
     "scripts/run-stock-market-suite.js": "ebac93ad1f4ece32a669190046ff7fb1bd27b5f489acf58f1e481d8e35abefea",
-    "scripts/apply-hypothesis-params.js": "f653bfcba1e376b43ee12563b6cdc5b62bed8b5e2afdd8bee5406b1632a6908f",
+    "scripts/apply-hypothesis-params.js": "2e49ff81ba7b4cd5e7db7ab9bc01cd73bba900ab4380254fb20d37df96518b02",
     "scripts/run-research-loop.js": "58e2f0556885a4bc9d470d3a0b00b1ca10891bf3f1c1f9177f6f14e469dc1cb0",
     "scripts/auto-research-loop.js": "627e4da4e9a45010021a3ffc9be37abdbe839042248151349e89f673a238fc0e",
     "scripts/run-futures-generalization-suite.js": "2f90521b81aaa532a2435221430dbc4149a730e54c1ccf62d42e1456b20fab73",
@@ -37,10 +37,10 @@
     "tests/market-structure-history.test.js": "c83002ea1a7a4dc9392e39c79b7bf404d3aab2baed09ca4663c1e2df4f229280",
     "tests/model-ensemble.test.js": "87cff1920edc41724caf05ff7b7e7a17afd51b92ea62b1a89aba70d3e6b3a097",
     "tests/shadow-ledger.test.js": "ba4640686603b22fb05dd10f883f71fe2b7a59f196dd5e9888dd285822430a66",
-    "tests/auto-dev-pipeline.test.js": "803e6476a6aade45220a66580f501ee11087d5d82014aa937f5fd1d4530c3925",
-    "scripts/auto-dev-loop.js": "589e61e346f9e876c49d202ae09f776a53254918a6e01c0a4bb9b939d9f7790f",
-    "scripts/lib/auto-dev/dual-ai-router.js": "a43baf6b4eda8ce44ffc5db21049e21fb3029bef39d768aec2705d4ae8d50f93",
-    "scripts/lib/auto-dev/failure-memory.js": "445ea6ed56a8e4b0d8b8d46e40e188dcb41b3c381a95f5c95cac4ad872253293",
+    "tests/auto-dev-pipeline.test.js": "e753243724f190ad4515efcaaf678997e3c9c934d0709de004f93f36c9a26ede",
+    "scripts/auto-dev-loop.js": "2a04f61f8dcf084bd0b07d6f2dfc75228c237e850db5e355b751fe5cb98a8080",
+    "scripts/lib/auto-dev/dual-ai-router.js": "7d4c4af5b560b645d6cca076ba7c4899757d3bf27324e80b153bac862ee6f996",
+    "scripts/lib/auto-dev/failure-memory.js": "331601e062e5b9b2d81c2805405c5d3cc8ac4fddd0d8656311938801ee09964d",
     "scripts/lib/auto-dev/protected-lock.js": "1548d25f67eefd5bbc072c4a01406ce0ed42a0c69c419488214b879590255494",
     "scripts/lib/auto-dev/suite-gate.js": "bad6618eaab73cf34a35d9462f3ab1c8c1bd5c1b141cbaf8aa8b65cc6230f0d1",
     "scripts/lib/auto-dev/shadow-feature-eval.js": "73cf186d1a069be07e4b95538cc9550309c20dae70768616b39001b4cc03ae3a",

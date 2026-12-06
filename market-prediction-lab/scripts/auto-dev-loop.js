@@ -22,7 +22,7 @@
 
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync, rmSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync, rmSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -37,6 +37,10 @@ import {
   dynamicValidateCandidate,
 } from "./lib/auto-dev/dual-ai-router.js";
 import { readHistory, summarizeFailureMemory, hypothesisSignature } from "./lib/auto-dev/failure-memory.js";
+import { PARAM_DEFAULTS, PARAM_KEYS, codeDigestOf, normalizeParams, resolveParams } from "./lib/auto-dev/param-intent.js";
+import { buildFallbackProposal, evaluateGuards, shouldPersistBaseline, SKIP_REASONS } from "./lib/auto-dev/cycle-guard.js";
+import { evaluatePromotionGate, loadGatePolicy } from "./lib/auto-dev/trading-gate.js";
+import { writePaperForwardEvidence } from "./build-paper-forward-evidence.js";
 import {
   MUTABLE_PATHS,
   assertMutablePath,
@@ -107,32 +111,28 @@ function writeJsonAtomicSync(absPath, value) {
   renameSync(temp, absPath);
 }
 
-const EXIT = Object.freeze({ PASS: 0, ROLLBACK: 1, GUARD: 2, AI_REQUIRED: 3 });
+const EXIT = Object.freeze({ PASS: 0, ROLLBACK: 1, GUARD: 2, AI_REQUIRED: 3, SKIPPED: 4, ABORT: 5, PAPER_PENDING: 6, PAPER_CANDIDATE: 7 });
 
 const DETERMINISTIC_HYPOTHESES = Object.freeze({
   "crypto-futures-1h": {
     hypothesis:
       "Balance calibration against class recall on 1h futures: raise l2 modestly (x1.25) so the temperature search stops saturating, keeping accuracy and macroF1 inside tolerance while logLoss/ECE improve.",
     focus: "calibration",
-    params: { l2FromMultiplier: 1.25 },
   },
   "spot-upbit-4h": {
     hypothesis:
       "Require rebound confirmation before dampening bullish/bearish logits so spot 4h accuracy and macroF1 do not regress while logLoss still improves.",
     focus: "long_rebound",
-    params: {},
   },
   "kr-stock-1d": {
     hypothesis:
       "Pair a causal benchmark-return feature with a volume-spike flow proxy, without future leakage, to lift macroF1 alongside logLoss on KR daily bars.",
     focus: "general",
-    params: {},
   },
   "us-stock-1d": {
     hypothesis:
       "Cap the neutral prior during trending regimes to improve bullish/bearish recall together with logLoss on US daily bars.",
     focus: "general",
-    params: {},
   },
 });
 
@@ -172,7 +172,7 @@ function userPrompt({ summary, memory, target, historyStats }) {
 /* ---------------------------------- utils --------------------------------- */
 
 function parseArgs(argv) {
-  const args = { target: DEFAULT_TARGET, dryRun: false, code: true, commit: true, suite: true, ai: true, requireAi: false, json: false, maxCycles: 1, baselineMode: "relative", overlay: true, adoptCurrent: true };
+  const args = { target: DEFAULT_TARGET, dryRun: false, code: true, commit: true, suite: true, ai: true, requireAi: false, json: false, maxCycles: 1, baselineMode: "relative", overlay: true, adoptCurrent: true, allowDuplicate: false };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     switch (arg) {
@@ -185,6 +185,7 @@ function parseArgs(argv) {
       case "--skip-suite": args.suite = false; break;
       case "--no-ai": args.ai = false; break;
       case "--require-ai": args.requireAi = true; break;
+      case "--allow-duplicate": args.allowDuplicate = true; break;
       case "--json": args.json = true; break;
       case "--baseline-mode": args.baselineMode = argv[index + 1] ?? args.baselineMode; index += 1; break;
       case "--absolute-baseline": args.baselineMode = "absolute"; break;
@@ -345,7 +346,7 @@ async function runCycle({ labRoot, args, cycleIndex }) {
 
   /* 3. propose ----------------------------------------------------------- */
   const prompt = userPrompt({ summary, memory, target, historyStats: memory.stats });
-  let routed = { ok: false, provider: null, model: null, text: null, attempts: [], fellBack: true };
+  let routed = { ok: false, provider: null, model: null, text: null, attempts: [], summary: {}, fellBack: true };
   if (args.ai && (availability.gemini || availability.groq)) {
     routed = await routeDualAi({
       envMap,
@@ -356,7 +357,21 @@ async function runCycle({ labRoot, args, cycleIndex }) {
       accept: (text) => parseHypothesisPayload(text, { fallbackTarget: target.id }).ok,
     });
   }
-  report.ai = { available: availability, ok: routed.ok, provider: routed.provider, model: routed.model, fellBack: routed.fellBack, attempts: routed.attempts };
+  report.ai = {
+    available: availability,
+    ok: routed.ok,
+    provider: routed.provider,
+    model: routed.model,
+    providerSummary: routed.summary ?? null,
+    fellBack: routed.fellBack,
+    attempts: routed.attempts,
+  };
+
+  // Read the mutable feature module once: its digest is needed by the proposal
+  // guards below and by the rollback restore path further down.
+  const originalCode = readFileSync(resolve(labRoot, MUTABLE_FEATURE_FILE), "utf8");
+  const originalDigest = createHash("sha256").update(originalCode).digest("hex");
+  const activeParams = normalizeParams((await readJsonIfExists(resolve(labRoot, ACTIVE_PARAMS_PATH))) ?? PARAM_DEFAULTS);
 
   let proposal;
   let codeCandidate = null;
@@ -365,29 +380,43 @@ async function runCycle({ labRoot, args, cycleIndex }) {
     proposal = { ...parsed.payload, source: routed.provider, model: routed.model, warnings: parsed.warnings };
     codeCandidate = args.code ? parsed.code : null;
   } else {
-    const fallback = DETERMINISTIC_HYPOTHESES[target.id] ?? DETERMINISTIC_HYPOTHESES[DEFAULT_TARGET];
+    // --require-ai now also covers "the provider answered but the payload was
+    // rejected by the deterministic validator". A cycle that cannot get a real
+    // hypothesis must not silently degrade into a no-op run.
+    if (args.requireAi) {
+      report.outcome = "ABORTED";
+      report.reasons.push(routed.ok ? "ai_rejected_by_validator" : "ai_required_but_unavailable");
+      report.proposal = null;
+      return { report, exitCode: EXIT.AI_REQUIRED };
+    }
+    // Deterministic fallback: instead of replaying one constant hypothesis, walk
+    // a bounded ladder of parameter intents and pick the first rung that is not
+    // a known duplicate. The chosen rung's params are passed explicitly, so the
+    // old `params: {}` no-op is gone.
+    const ladder = buildFallbackProposal({
+      targetId: target.id,
+      activeParams,
+      currentCodeDigest: codeDigestOf(originalCode),
+      history: historyEntries,
+      allowDuplicate: args.allowDuplicate,
+    });
+    report.fallback = { exhausted: ladder.exhausted, rung: ladder.rung, intent: ladder.intent, checked: ladder.checked };
+    const base = DETERMINISTIC_HYPOTHESES[target.id] ?? DETERMINISTIC_HYPOTHESES[DEFAULT_TARGET];
     proposal = {
       target: target.id,
-      hypothesis: fallback.hypothesis,
-      focus: fallback.focus,
-      params: {},
+      hypothesis: base.hypothesis,
+      focus: base.focus,
+      params: ladder.exhausted ? {} : ladder.resolved.params,
       codeIntent: false,
-      notes: "",
+      notes: ladder.exhausted ? "deterministic_ladder_exhausted" : `deterministic_fallback_rung:${ladder.rung} intent:${ladder.intent}`,
       source: "deterministic-fallback",
       model: null,
       warnings: parsed ? parsed.warnings : ["ai_unavailable_or_unparsable"],
     };
-    if (args.requireAi && !routed.ok) {
-      report.outcome = "ABORTED";
-      report.reasons.push("ai_required_but_unavailable");
-      return { report, exitCode: EXIT.AI_REQUIRED };
-    }
   }
   report.proposal = { ...proposal };
 
   /* 4a. code gate (before touching anything) ----------------------------- */
-  const originalCode = readFileSync(resolve(labRoot, MUTABLE_FEATURE_FILE), "utf8");
-  const originalDigest = createHash("sha256").update(originalCode).digest("hex");
   report.code = { proposed: Boolean(codeCandidate), accepted: false, applied: false, originalDigest, static: null, dynamic: null, shadow: null, reasons: [] };
 
   if (codeCandidate) {
@@ -487,6 +516,90 @@ async function runCycle({ labRoot, args, cycleIndex }) {
     }
   }
 
+  /* 4a-3. change + duplicate guards -------------------------------------- */
+  const effectiveCode = report.code.accepted ? codeCandidate.code : originalCode;
+  const resolved = resolveParams({
+    explicit: proposal.params ?? {},
+    intentText: `${proposal.hypothesis ?? ""} ${proposal.notes ?? ""}`,
+    current: activeParams,
+  });
+  const cycleGuard = evaluateGuards({
+    targetId: target.id,
+    resolved,
+    activeParams,
+    currentCodeDigest: codeDigestOf(originalCode),
+    candidateCodeDigest: codeDigestOf(effectiveCode),
+    history: historyEntries,
+    allowDuplicate: args.allowDuplicate,
+  });
+  report.paramsResolution = { source: resolved.source, intents: resolved.intents ?? [], changes: resolved.changes, params: resolved.params, warnings: resolved.warnings ?? [] };
+  report.cycleGuard = cycleGuard;
+
+  if (cycleGuard.action === "skip") {
+    const skipReason = report.fallback?.exhausted ? SKIP_REASONS.ladderExhausted : cycleGuard.skipReason;
+    report.outcome = "SKIPPED";
+    report.reasons.push(skipReason);
+    if (!args.dryRun) {
+      mkdirSync(resolve(labRoot, LOOP_DIR), { recursive: true });
+      writeJsonAtomicSync(resolve(labRoot, CYCLE_PATH), {
+        generatedAt: new Date().toISOString(),
+        signalScannersUntouched: true,
+        mode: "auto-dev",
+        skipped: true,
+        skipReason,
+        target: target.id,
+        providersAvailable: availability,
+        ai: report.ai,
+        fallback: report.fallback ?? null,
+        failureMemory: { stats: memory.stats },
+        suggestion: {
+          source: proposal.source,
+          model: proposal.model,
+          target: proposal.target,
+          hypothesis: proposal.hypothesis,
+          focus: proposal.focus,
+          params: resolved.params,
+          notes: proposal.notes ?? "",
+          warnings: proposal.warnings ?? [],
+          codeIntent: Boolean(proposal.codeIntent),
+          codeAccepted: report.code.accepted,
+          codeAdoptedCurrent: Boolean(report.code.adoptedCurrent),
+          codeReasons: report.code.reasons,
+        },
+        cycleGuard,
+      });
+      const skipEntry = {
+        ts: new Date().toISOString(),
+        gate: "SKIP",
+        mode: "auto-dev",
+        target: proposal.target,
+        focus: proposal.focus,
+        hypothesis: proposal.hypothesis,
+        signatureVersion: 2,
+        signature: hypothesisSignature({ target: proposal.target, focus: proposal.focus, hypothesis: proposal.hypothesis, paramsHash: cycleGuard.paramsHash, codeDigest: cycleGuard.codeDigest }),
+        paramsHash: cycleGuard.paramsHash,
+        codeDigest: cycleGuard.codeDigest,
+        experimentKey: cycleGuard.experimentKey,
+        model: proposal.model,
+        source: proposal.source,
+        providerAttempts: routed.attempts,
+        failedStage: null,
+        reasons: [skipReason],
+        code: { proposed: Boolean(codeCandidate), accepted: report.code.accepted, applied: false, restored: false, adoptedCurrent: Boolean(report.code.adoptedCurrent), depromoted: false, shadowFingerprint: null, adoptionFingerprint: null },
+        featureOrder: null,
+        economics: null,
+        baselineSource: null,
+        metrics: null,
+        baseline: null,
+        activeParams,
+      };
+      appendHistory(labRoot, skipEntry);
+      report.historyEntry = skipEntry;
+    }
+    report.finishedAt = new Date().toISOString();
+    return { report, exitCode: EXIT.SKIPPED };
+  }
+
   /* 4b. write artifacts -------------------------------------------------- */
   const cycleRecord = {
     generatedAt: new Date().toISOString(),
@@ -495,13 +608,18 @@ async function runCycle({ labRoot, args, cycleIndex }) {
     providersAvailable: availability,
     compactSummary: summary,
     failureMemory: { stats: memory.stats, text: memory.text },
+    ai: report.ai,
+    fallback: report.fallback ?? null,
+    paramsResolution: report.paramsResolution,
+    cycleGuard,
     suggestion: {
       source: proposal.source,
       model: proposal.model,
       target: proposal.target,
       hypothesis: proposal.hypothesis,
       focus: proposal.focus,
-      params: proposal.params ?? {},
+      params: resolved.params,
+      notes: proposal.notes ?? "",
       warnings: proposal.warnings ?? [],
       codeIntent: Boolean(proposal.codeIntent),
       codeAccepted: report.code.accepted,
@@ -534,6 +652,20 @@ async function runCycle({ labRoot, args, cycleIndex }) {
   if (!applied.ok) {
     report.outcome = "ABORTED";
     report.reasons.push("apply_hypothesis_params_failed");
+    return { report, exitCode: EXIT.ROLLBACK };
+  }
+
+  // Never enter the validation stage on an unverified parameter write: read the
+  // file back and compare against the resolved proposal. On mismatch restore the
+  // pre-cycle params so last-good is never silently corrupted.
+  const activeAfterApply = await readJsonIfExists(resolve(labRoot, ACTIVE_PARAMS_PATH));
+  const applyVerified = Boolean(activeAfterApply) && PARAM_KEYS.every((key) => Number(activeAfterApply[key]) === Number(resolved.params[key]));
+  report.apply.verified = applyVerified;
+  report.apply.readback = activeAfterApply;
+  if (!applyVerified) {
+    await writeFile(resolve(labRoot, ACTIVE_PARAMS_PATH), `${JSON.stringify(activeParams, null, 2)}\n`, "utf8");
+    report.outcome = "ABORTED";
+    report.reasons.push("apply_unverified");
     return { report, exitCode: EXIT.ROLLBACK };
   }
 
@@ -653,11 +785,50 @@ async function runCycle({ labRoot, args, cycleIndex }) {
     report.reasons.push(...(postGuard.changed.length ? postGuard.changed.map((file) => `protected_changed:${file}`) : [postGuard.reason ?? "protected_violation"]));
   }
 
+  /* 5b-2. Paper Forward 증거 최신화 ---------------------------------------
+   * shadow 파이프라인이 남긴 paper-ledger 를 게이트가 읽는 정규 산출물로 변환한다.
+   * 원장이 없으면 ABSENT, shadowOnly 원장은 ready=false 로 남는다(낙관 보정 없음). */
+  try {
+    const evidence = writePaperForwardEvidence({ labRoot, marketKey: target.market ?? target.id });
+    report.paperForwardEvidence = { path: evidence.path, status: evidence.evidence.status, ready: evidence.evidence.ready, blockers: evidence.evidence.blockers };
+  } catch (error) {
+    report.reasons.push(`paper_evidence_sync_failed:${String(error?.message ?? error).slice(0, 120)}`);
+  }
+
+  /* 5c. stage-5 gate: trading performance / direction / paper forward ----
+   * ML 품질(suite judgement)과 거래 성과를 분리 평가한 뒤 상태 기계를 적용한다.
+   * shadow-multi / shadow-crypto-1h 엔진의 fold 결과를 그대로 읽고, 비용은
+   * 이미 반영된 값을 재차감하지 않는다(일치 검증만). */
+  try {
+    const policy = loadGatePolicy(labRoot);
+    const mlAborted = Boolean(report.failedStage && report.failedStage !== "suite") || report.reasons.includes("suite_run_failed");
+    const mlGate = {
+      pass: !report.failedStage,
+      aborted: mlAborted,
+      reasons: [...new Set(report.reasons)],
+      metrics: report.suiteAfter?.metrics ?? null,
+    };
+    const gate = evaluatePromotionGate({ labRoot, marketKey: target.market ?? target.id, ml: mlGate, policy });
+    report.ml = mlGate;
+    report.tradingGate = gate.trading;
+    report.performance = gate.trading?.summary ?? null;
+    report.riskProposal = gate.trading?.riskProposal ?? null;
+    report.paperForward = gate.paper;
+    report.promotion = { state: gate.state, reasons: gate.reasons, policySource: gate.policySource, costProvenance: gate.costProvenance };
+  } catch (error) {
+    report.promotion = { state: "ABORT", reasons: [`trading_gate_error:${String(error?.message ?? error).slice(0, 160)}`] };
+  }
+  report.promotionState = report.promotion.state;
+  if (report.promotionState === "ABORT") {
+    report.failedStage = report.failedStage ?? "trading_gate";
+    report.reasons.push(...report.promotion.reasons.filter((reason) => !report.reasons.includes(reason)));
+  }
+
   /* 6. promote / roll back ---------------------------------------------- */
   const currentCode = readFileSync(resolve(labRoot, MUTABLE_FEATURE_FILE), "utf8");
   const currentDigest = createHash("sha256").update(currentCode).digest("hex");
 
-  if (!report.failedStage) {
+  if (report.promotionState === "PROMOTED") {
     const commitParams = await runCommand(process.execPath, ["scripts/apply-hypothesis-params.js", "commit"], { cwd: labRoot, timeoutMs: 30_000 });
     report.lastGoodParams = { ok: commitParams.ok, stderr: tail(commitParams.stderr, 4) };
     if (report.code.applied || currentDigest !== originalDigest) {
@@ -665,7 +836,16 @@ async function runCycle({ labRoot, args, cycleIndex }) {
       copyFileSync(resolve(labRoot, MUTABLE_FEATURE_FILE), targetPromotedPath);
       report.code.promotedFeatureWritten = promotedCodePathRelative(target.id);
     }
-    if (report.suiteAfter?.metrics) {
+    // Baseline ratchet rule: only a PROMOTED cycle that actually changed the
+    // parameters or the feature module may move the baseline. A no-op run can no
+    // longer reset the bar it is compared against.
+    const persistBaseline = shouldPersistBaseline({
+      outcome: "PROMOTED",
+      guardAction: cycleGuard.action,
+      changesCount: cycleGuard.changes.length + (cycleGuard.codeChanged ? 1 : 0),
+    });
+    report.baselineUpdate = { persisted: persistBaseline, reason: persistBaseline ? "changed_and_promoted" : "no_change_or_not_promoted" };
+    if (persistBaseline && report.suiteAfter?.metrics) {
       const baseline = await loadBaselineMetrics(labRoot).catch(() => null) ?? {};
       baseline[target.id] = buildBaselineRecord({
         target,
@@ -676,6 +856,9 @@ async function runCycle({ labRoot, args, cycleIndex }) {
           source: proposal.source,
           featureOrderLength: report.trainedFeatureOrder?.length ?? null,
           autoFeatureCount: report.trainedFeatureOrder?.autoFeatures ?? 0,
+          paramsHash: cycleGuard.paramsHash,
+          codeDigest: cycleGuard.codeDigest,
+          experimentKey: cycleGuard.experimentKey,
         },
       });
       writeJsonAtomicSync(resolve(labRoot, BASELINE_METRICS_RELATIVE_PATH), baseline);
@@ -696,10 +879,13 @@ async function runCycle({ labRoot, args, cycleIndex }) {
     // baseline vs a 25-feature run is confounded by live-data drift, so we keep
     // the promotion and record it as inconclusive instead of silently reverting.
     const baselineWasAugmented = (storedGood?.autoFeatureCount ?? 0) > 0 || (storedObserved?.autoFeatureCount ?? 0) > 0;
-    if (overlayWasUsed && metricRegression && !baselineWasAugmented) {
+    // de-promotion only blames the overlay on a genuine performance ROLLBACK.
+    // ABORT/PAPER_* states never remove a previously promoted module.
+    const blameOverlay = report.promotionState === "ROLLBACK";
+    if (blameOverlay && overlayWasUsed && metricRegression && !baselineWasAugmented) {
       report.reasons.push("overlay_attribution_inconclusive");
       report.depromotionSkipped = true;
-    } else if (overlayWasUsed && metricRegression) {
+    } else if (blameOverlay && overlayWasUsed && metricRegression) {
       const promotedPath = targetPromotedPath;
       if (existsSync(promotedPath)) {
         const parked = resolve(labRoot, `${revertedDirFor()}/auto-features.reverted-${Date.now()}.js`);
@@ -715,18 +901,51 @@ async function runCycle({ labRoot, args, cycleIndex }) {
     }
     const rollbackParams = await runCommand(process.execPath, ["scripts/apply-hypothesis-params.js", "rollback"], { cwd: labRoot, timeoutMs: 30_000 });
     report.rollback = { params: rollbackParams.ok, codeRestored: Boolean(report.code.restored), depromoted: Boolean(report.depromoted) };
-    report.outcome = "ROLLBACK";
+    report.outcome = report.promotionState;
+    // 연구 검증은 통과했지만 Paper Forward 가 남은 후보는, 검증되지 않은 코드를
+    // 운영 경로에 남기지 않는다. 대신 코드/파라미터/지표를 증거로 보존한다.
+    if (["PASS", "PAPER_CANDIDATE", "PAPER_PENDING"].includes(report.promotionState) && !args.dryRun) {
+      try {
+        const dir = resolve(labRoot, "docs/research-loop/paper-candidates");
+        mkdirSync(dir, { recursive: true });
+        const file = resolve(dir, `${target.id}-${cycleGuard.codeDigest ?? "nocode"}-${cycleGuard.paramsHash}.js`);
+        if (!existsSync(file)) await writeFile(file, effectiveCode, { encoding: "utf8", mode: 0o644 });
+        appendFileSync(resolve(labRoot, "docs/research-loop/paper-candidates.jsonl"), `${JSON.stringify({
+          ts: new Date().toISOString(),
+          target: target.id,
+          state: report.promotionState,
+          hypothesis: proposal.hypothesis,
+          source: proposal.source,
+          paramsHash: cycleGuard.paramsHash,
+          codeDigest: cycleGuard.codeDigest,
+          params: resolved.params,
+          ml: report.suiteAfter?.metrics ?? null,
+          performance: report.performance ?? null,
+          paperForward: report.paperForward ? { status: report.paperForward.status, verified: report.paperForward.verified, ledger: report.paperForward.ledger } : null,
+          reasons: [...new Set(report.reasons)],
+          candidateFile: file.replace(`${labRoot}/`, ""),
+        })}\n`);
+      } catch (error) {
+        report.reasons.push(`candidate_snapshot_failed:${String(error?.message ?? error).slice(0, 120)}`);
+      }
+    }
   }
 
   /* 7. record + commit --------------------------------------------------- */
   const entry = {
     ts: new Date().toISOString(),
-    gate: report.outcome === "PROMOTED" ? "PASS" : "ROLLBACK",
+    gate: report.promotionState ?? (report.outcome === "PROMOTED" ? "PASS" : "ROLLBACK"),
+    state: report.promotionState ?? null,
     mode: "auto-dev",
     target: proposal.target,
     focus: proposal.focus,
     hypothesis: proposal.hypothesis,
-    signature: hypothesisSignature({ target: proposal.target, focus: proposal.focus, hypothesis: proposal.hypothesis }),
+    signatureVersion: 2,
+    signature: hypothesisSignature({ target: proposal.target, focus: proposal.focus, hypothesis: proposal.hypothesis, paramsHash: cycleGuard.paramsHash, codeDigest: cycleGuard.codeDigest }),
+    paramsHash: cycleGuard.paramsHash,
+    codeDigest: cycleGuard.codeDigest,
+    experimentKey: cycleGuard.experimentKey,
+    paramChanges: cycleGuard.changes,
     model: proposal.model,
     source: proposal.source,
     providerAttempts: routed.attempts,
@@ -745,7 +964,15 @@ async function runCycle({ labRoot, args, cycleIndex }) {
     featureOrder: report.trainedFeatureOrder ?? null,
     economics: report.economics ?? null,
     baselineSource: report.baselineSource ?? null,
+    // ML 예측 품질과 거래 성과는 절대 합치지 않는다.
     metrics: report.suiteAfter?.metrics ?? null,
+    ml: report.ml ?? { pass: !report.failedStage, metrics: report.suiteAfter?.metrics ?? null },
+    performance: report.performance ?? null,
+    tradingGate: report.tradingGate ? { verdict: report.tradingGate.verdict, blockers: report.tradingGate.blockers, failReasons: report.tradingGate.failReasons, checks: report.tradingGate.checks } : null,
+    paperForward: report.paperForward ? { status: report.paperForward.status, verified: report.paperForward.verified, ledger: report.paperForward.ledger, blockers: report.paperForward.blockers } : null,
+    riskProposal: report.riskProposal ?? null,
+    promotionState: report.promotionState ?? null,
+    promotionReasons: report.promotion?.reasons ?? [],
     baseline: before?.metrics ?? null,
     activeParams: await readJsonIfExists(resolve(labRoot, ACTIVE_PARAMS_PATH)),
   };
@@ -780,7 +1007,16 @@ async function runCycle({ labRoot, args, cycleIndex }) {
   }
 
   report.finishedAt = new Date().toISOString();
-  return { report, exitCode: report.outcome === "PROMOTED" ? EXIT.PASS : EXIT.ROLLBACK };
+  const EXIT_BY_STATE = {
+    PROMOTED: EXIT.PASS,
+    PASS: EXIT.PASS,
+    ROLLBACK: EXIT.ROLLBACK,
+    ABORT: EXIT.ABORT,
+    PAPER_PENDING: EXIT.PAPER_PENDING,
+    PAPER_CANDIDATE: EXIT.PAPER_CANDIDATE,
+    SKIPPED: EXIT.SKIPPED,
+  };
+  return { report, exitCode: EXIT_BY_STATE[report.outcome] ?? EXIT.ROLLBACK };
 }
 
 /* ---------------------------------- main --------------------------------- */
@@ -812,7 +1048,8 @@ async function main() {
       "  --no-code                ignore code proposals, params only",
       "  --skip-suite             skip stage-3 suite (smoke only)",
       "  --no-commit              promote without git commit",
-      "  --no-ai | --require-ai   skip AI call | abort when AI is unavailable",
+      "  --no-ai | --require-ai   skip AI call | abort unless AI returns a usable hypothesis",
+      "  --allow-duplicate        operator override: re-run an experiment that already rolled back",
       "  --max-cycles <n>         consecutive cycles (stops at first failure)",
       "  --json                   machine readable output",
       "  --refresh-manifest       operator only: re-lock protected files",
@@ -867,7 +1104,26 @@ async function main() {
       if (report.proposal) {
         lines.push(`hypothesis   : ${report.proposal.hypothesis}`);
         lines.push(`focus/params : ${report.proposal.focus} ${JSON.stringify(report.proposal.params ?? {})}`);
+        if (report.paramsResolution) {
+          lines.push(`paramResolve : source=${report.paramsResolution.source} changes=${report.paramsResolution.changes.map((c) => `${c.key}:${c.from}->${c.to}`).join(",") || "none"}`);
+        }
+        if (report.fallback) lines.push(`fallback     : rung=${report.fallback.rung ?? "-"} intent=${report.fallback.intent ?? "-"} exhausted=${report.fallback.exhausted}`);
       }
+      if (report.cycleGuard) {
+        lines.push(`cycleGuard   : action=${report.cycleGuard.action}${report.cycleGuard.skipReason ? ` reason=${report.cycleGuard.skipReason}` : ""} sig=${report.cycleGuard.experimentKey}`);
+      }
+      if (report.baselineUpdate) lines.push(`baselineUpd  : persisted=${report.baselineUpdate.persisted} (${report.baselineUpdate.reason})`);
+      if (report.promotionState) lines.push(`promotionState: ${report.promotionState}${report.promotion?.reasons?.length ? ` (${report.promotion.reasons.join(",")})` : ""}`);
+      if (report.performance) {
+        const p = report.performance;
+        lines.push(`performance  : trades=${p.trades} ev=${p.meanEvBps}bps mdd=${p.worstMddBps}bps folds=${p.positiveEvFolds}/${p.folds} cost=${p.roundTripBps}bps(engine=${p.engineCostBps}) dir=${p.directionStatus}`);
+      }
+      if (report.tradingGate) {
+        const t = report.tradingGate;
+        if (t.blockers?.length) lines.push(`gateBlockers : ${t.blockers.join(" | ")}`);
+        if (t.failReasons?.length) lines.push(`gateFails    : ${t.failReasons.join(" | ")}`);
+      }
+      if (report.paperForward) lines.push(`paperForward : status=${report.paperForward.status} verified=${report.paperForward.verified} ledgerEntries=${report.paperForward.ledger?.entries ?? 0}`);
       if (report.baselineSource) lines.push(`baseline     : mode=${report.baselineModeLabel ?? "relative"} source=${report.baselineSource}`);
       if (report.code?.promotedFeaturePath) lines.push(`promotedPath : ${report.code.promotedFeaturePath}${report.code.promotedFeatureWritten ? " (written)" : ""}`);
       if (report.suiteArtifactPath) lines.push(`suiteArtifact: ${report.suiteArtifactPath}`);

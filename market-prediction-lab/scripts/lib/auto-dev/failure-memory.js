@@ -11,6 +11,10 @@ import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 
+import { paramsHash, codeDigestOf } from "./param-intent.js";
+
+export { paramsHash as paramsHashOf, codeDigestOf };
+
 export const REGRESSION_REASON_FAMILIES = Object.freeze({
   macro_f1_regressed: /macro_f1_regress/i,
   accuracy_regressed: /accuracy_regress/i,
@@ -46,10 +50,51 @@ export async function readHistory(historyPath, { limit = 200 } = {}) {
   return entries.slice(-limit);
 }
 
-export function hypothesisSignature(entry) {
-  const parts = [entry?.target ?? "", entry?.focus ?? "", entry?.hypothesis ?? ""].join("|");
-  return createHash("sha256").update(parts).digest("hex").slice(0, 12);
+/** Collapse wording differences that should not count as a new hypothesis. */
+export function normalizeHypothesis(text) {
+  return String(text ?? "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
 }
+
+/**
+ * Signature inputs.
+ *
+ * v1 (legacy) = target|focus|raw-hypothesis  — kept byte-identical so the 33
+ *               existing history entries keep their recorded signatures.
+ * v2          = target|focus|normalized-hypothesis|p=<paramsHash>|c=<codeDigest>
+ *               so "the same experiment with new prose" is the SAME signature.
+ */
+export function signatureInputs(entry) {
+  const target = entry?.target ?? "";
+  const focus = entry?.focus ?? "";
+  const hypothesis = entry?.hypothesis ?? "";
+  const pHash = typeof entry?.paramsHash === "string" && entry.paramsHash ? entry.paramsHash : null;
+  const cDigest = typeof entry?.codeDigest === "string" && entry.codeDigest ? entry.codeDigest : null;
+  if (!pHash && !cDigest) {
+    return { version: 1, payload: [target, focus, hypothesis].join("|") };
+  }
+  return {
+    version: 2,
+    payload: [target, focus, normalizeHypothesis(hypothesis), `p=${pHash ?? "none"}`, `c=${cDigest ?? "none"}`].join("|"),
+  };
+}
+
+/** Experiment identity: parameters + code, deliberately EXCLUDING the prose. */
+export function experimentKeyOf(entry) {
+  if (typeof entry?.experimentKey === "string" && entry.experimentKey) return entry.experimentKey;
+  const pHash = typeof entry?.paramsHash === "string" && entry.paramsHash ? entry.paramsHash : null;
+  const cDigest = typeof entry?.codeDigest === "string" && entry.codeDigest ? entry.codeDigest : null;
+  if (!pHash || !cDigest) return null;
+  return `${entry?.target ?? ""}|p=${pHash}|c=${cDigest}`;
+}
+
+export function hypothesisSignature(entry) {
+  const { payload } = signatureInputs(entry);
+  return createHash("sha256").update(payload).digest("hex").slice(0, 12);
+}
+
 
 export function summarizeReasons(entries) {
   const counts = new Map();
@@ -97,12 +142,16 @@ function fmtMetrics(entry) {
 export function summarizeFailureMemory(entries, { maxRecent = 8 } = {}) {
   const recent = Array.isArray(entries) ? entries.slice(-maxRecent) : [];
   const all = Array.isArray(entries) ? entries : [];
-  const passes = all.filter((entry) => entry?.gate === "PASS").length;
+  // 2차 게이트 이후 gate 는 PASS/ROLLBACK/SKIP/ABORT/PAPER_* 를 모두 가진다.
+  const passes = all.filter((entry) => entry?.gate === "PASS" || entry?.gate === "PROMOTED").length;
   const rollbacks = all.filter((entry) => entry?.gate === "ROLLBACK").length;
+  const skips = all.filter((entry) => entry?.gate === "SKIP").length;
+  const pending = all.filter((entry) => entry?.gate === "PAPER_CANDIDATE" || entry?.gate === "PAPER_PENDING").length;
+  const aborts = all.filter((entry) => entry?.gate === "ABORT").length;
   const reasonCounts = summarizeReasons(all);
 
   const lines = [];
-  lines.push(`HISTORY: ${all.length} cycles total | PASS=${passes} ROLLBACK=${rollbacks}`);
+  lines.push(`HISTORY: ${all.length} cycles total | PASS=${passes} ROLLBACK=${rollbacks} SKIP=${skips} PAPER_WAIT=${pending} ABORT=${aborts}`);
 
   if (recent.length > 0) {
     lines.push("RECENT CYCLES (oldest -> newest):");
@@ -129,7 +178,12 @@ export function summarizeFailureMemory(entries, { maxRecent = 8 } = {}) {
   const lastRollbackSigs = all
     .filter((entry) => entry?.gate === "ROLLBACK")
     .slice(-3)
-    .map((entry) => ({ signature: entry?.signature ?? hypothesisSignature(entry), hypothesis: entry?.hypothesis ?? "", target: entry?.target ?? "" }));
+    .map((entry) => ({
+      signature: entry?.signature ?? hypothesisSignature(entry),
+      experimentKey: experimentKeyOf(entry),
+      hypothesis: entry?.hypothesis ?? "",
+      target: entry?.target ?? "",
+    }));
 
   const guidance = [];
   if ((reasonCounts.macro_f1_regressed ?? 0) >= 1 && (reasonCounts.accuracy_regressed ?? 0) >= 1) {
@@ -150,6 +204,10 @@ export function summarizeFailureMemory(entries, { maxRecent = 8 } = {}) {
   if (lastRollbackSigs.length >= 2 && lastRollbackSigs.at(-1).signature === lastRollbackSigs.at(-2).signature) {
     guidance.push("The last two rollbacks share the same hypothesis signature: propose a materially different approach this cycle.");
   }
+  const lastKeys = lastRollbackSigs.map((item) => item.experimentKey).filter(Boolean);
+  if (lastKeys.length >= 2 && lastKeys.at(-1) === lastKeys.at(-2)) {
+    guidance.push("The last two rollbacks share the same experiment (identical params AND identical feature code). That combination is hard-rejected now: change the parameter axis (l2 / learningRate / maxTemperature) or the feature set, not the wording.");
+  }
   if (guidance.length === 0) {
     guidance.push("No dominant failure family yet: keep changes small and auditable, one mechanism per cycle.");
   }
@@ -160,7 +218,7 @@ export function summarizeFailureMemory(entries, { maxRecent = 8 } = {}) {
 
   return {
     text: lines.join("\n"),
-    stats: { total: all.length, passes, rollbacks, reasonCounts },
+    stats: { total: all.length, passes, rollbacks, skips, pending, aborts, reasonCounts },
     signatureOfLastRollbacks: lastRollbackSlugs(lastRollbackSigs),
   };
 }

@@ -2,14 +2,14 @@
 // Missing optional rotation uses the existing eight research topics; an explicit
 // malformed/empty/unsafe rotation is never repaired or replaced with defaults.
 const DEFAULT_QUERIES = Object.freeze([
-  '국내 주식 단타 거래량 돌파 전략',
-  '미국 주식 데이트레이딩 RVOL ORB 전략',
-  '코인 현물 CVD 오더플로우 VWAP 전략',
-  '코인 선물 OI CVD 테이커 플로우 전략',
-  'korea stock momentum volume breakout strategy',
-  'US stocks in play RVOL ORB retest strategy',
-  'crypto spot order flow CVD VWAP reclaim strategy',
-  'crypto futures open interest CVD trend strategy',
+  '국내 주식 외인 기관 수급 눌림목 매수 전략',
+  'korea stock foreign institutional accumulation strategy',
+  'US stock earnings gap fill pullback buy strategy',
+  '미국 주식 실적 발표 갭 메우기 눌림 매수',
+  'bitcoin halving cycle altcoin accumulation strategy',
+  'crypto short squeeze liquidation heatmap strategy',
+  'coin futures RSI divergence reversal strategy',
+  'crypto long squeeze bottom reversal strategy',
 ]);
 const secretPattern = /(?:bearer\s+\S+|sk-[A-Za-z0-9_-]{12,}|(?:api[_ -]?key|access[_ -]?token|password|secret)\s*[:=]\s*\S+)/iu;
 const controlPattern = /[\u0000-\u001f\u007f]/u;

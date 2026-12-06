@@ -42,7 +42,7 @@ test('materialize copies only research provider credentials and fixed research m
     const text=await readFile(join(out,'research-providers.env'),'utf8');
     for(const secret of [YT,GEM,GROQ])assert.equal(text.includes(secret),true);
     for(const forbidden of ['SUPABASE_SERVICE_ROLE_KEY','BITGET_API_KEY','DATABASE_URL','SHOULD_NOT_COPY'])assert.equal(text.includes(forbidden),false);
-    assert.match(text,/GEMINI_MODEL=gemini-3\.1-flash-lite/);
+    assert.match(text,/GEMINI_MODEL=gemini-3\.5-flash-lite/);
     assert.match(text,/GROQ_MODEL=openai\/gpt-oss-20b/);
   }finally{await rm(root,{recursive:true,force:true});await rm(out,{recursive:true,force:true});}
 });

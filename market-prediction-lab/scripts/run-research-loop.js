@@ -2,6 +2,10 @@ import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import {
+  callWithProviderFallback,
+  resolveCachePath,
+} from "../../shared/ai-model-resolver.js";
 
 const execFileAsync = promisify(execFile);
 const LAB_ROOT = process.cwd();
@@ -76,69 +80,86 @@ function buildCompactSummary(deriv, spot, stocks) {
   return lines.join("\n");
 }
 
-async function askGroq(envMap, summary) {
-  if (!envMap.GROQ_API_KEY) return null;
-  const model = envMap.GROQ_MODEL || "openai/gpt-oss-120b";
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 12000);
-  try {
-    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${envMap.GROQ_API_KEY}`,
+/**
+ * Gemini/Groq 호출 — 공용 리졸버 사용 (2026-12-01)
+ *
+ * 변경 이유: 기존 코드는 모델명을 하드코딩했고(gemini-2.5-flash → 404 만료,
+ * openai/gpt-oss-120b), 실패 시 재시도·대체 모델이 없어 429/404 한 번에 AI 제안이 통째로 사라졌다.
+ * 이제는 캐시된 정상 모델 → 환경변수 모델 → 우선순위/자동탐색 순으로 로테이션하고,
+ * Gemini·Groq 가 모두 실패하면 결정론적 폴백으로 넘어간다(루프는 절대 죽지 않는다).
+ *
+ * 주의: 이 함수는 "가설 텍스트 생성"만 담당한다. 백테스트·누수 판정·승격 판정은
+ * 기존 결정론적 코드가 그대로 수행한다.
+ */
+const AI_JSON_INSTRUCTION = 'Return compact JSON only: {"target":string,"hypothesis":string,"focus":"long_rebound|short_distribution|calibration|general"}.';
+
+async function invokeProvider(provider, model, signal, summary, envMap) {
+  if (provider === "gemini") {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": envMap.GEMINI_API_KEY },
+        body: JSON.stringify({
+          generationConfig: { temperature: 0.2, maxOutputTokens: 180 },
+          contents: [{ parts: [{ text: `${AI_JSON_INSTRUCTION}\n${summary}` }] }],
+        }),
+        signal,
       },
-      body: JSON.stringify({
-        model,
-        temperature: 0.2,
-        max_tokens: 450,
-        messages: [
-          { role: "system", content: "Return compact JSON only: {\"target\":string,\"hypothesis\":string,\"focus\":\"long_rebound|short_distribution|calibration|general\"}." },
-          { role: "user", content: summary },
-        ],
-      }),
-      signal: controller.signal,
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    const text = data?.choices?.[0]?.message?.content?.trim() || "";
-    const match = text.match(/\{[\s\S]*\}/);
-    if (!match) return null;
-    return { provider: "groq", model, parsed: JSON.parse(match[0]) };
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
+    );
+    const body = await res.json().catch(() => null);
+    const text = body?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "";
+    return { status: res.status, value: text, error: res.status >= 400 ? body?.error?.message : undefined };
   }
+  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${envMap.GROQ_API_KEY}` },
+    body: JSON.stringify({
+      model,
+      temperature: 0.2,
+      max_tokens: 450,
+      messages: [
+        { role: "system", content: AI_JSON_INSTRUCTION },
+        { role: "user", content: summary },
+      ],
+    }),
+    signal,
+  });
+  const body = await res.json().catch(() => null);
+  const text = body?.choices?.[0]?.message?.content?.trim() || "";
+  return { status: res.status, value: text, error: res.status >= 400 ? body?.error?.message : undefined };
 }
 
-async function askGemini(envMap, summary) {
-  if (!envMap.GEMINI_API_KEY) return null;
-  const rawModel = envMap.GEMINI_MODEL || "gemini-2.5-flash";
-  const model = rawModel.startsWith("models/") ? rawModel.slice(7) : rawModel;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 12000);
-  try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(envMap.GEMINI_API_KEY)}`;
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        generationConfig: { temperature: 0.2, maxOutputTokens: 180 },
-        contents: [{ parts: [{ text: `Return compact JSON only: {"target":string,"hypothesis":string,"focus":string}.\n${summary}` }] }],
-      }),
-      signal: controller.signal,
+function parseSuggestion(text) {
+  const match = String(text || "").match(/\{[\s\S]*\}/);
+  if (!match) return null;
+  try { return JSON.parse(match[0]); } catch { return null; }
+}
+
+async function askAi(envMap, summary) {
+  // 키는 클로저(envMap)로만 전달한다 — process.env 에 복사하지 않는다(자식 프로세스/로그 유출 방지).
+  {
+    const result = await callWithProviderFallback({
+      providers: [
+        { provider: "gemini", apiKey: envMap.GEMINI_API_KEY, envModels: [envMap.GEMINI_MODEL, envMap.GEMINI_FALLBACK_MODEL].filter(Boolean) },
+        { provider: "groq", apiKey: envMap.GROQ_API_KEY, envModels: [envMap.GROQ_MODEL, envMap.GROQ_FALLBACK_MODEL].filter(Boolean) },
+      ],
+      cachePath: resolveCachePath(process.env.AI_MODEL_CACHE_PATH),
+      timeoutMs: 15000,
+      maxModelAttempts: 3,
+      invoke: (provider, model, signal) => invokeProvider(provider, model, signal, summary, envMap),
     });
-    if (!res.ok) return null;
-    const data = await res.json();
-    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "";
-    const match = text.match(/\{[\s\S]*\}/);
-    if (!match) return null;
-    return { provider: "gemini", model, parsed: JSON.parse(match[0]) };
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
+    const attempts = (result.attempts || []).map((a) => ({
+      provider: a.provider, model: a.model, status: a.status, reason: a.reason,
+    }));
+    if (!result.ok) {
+      return { ok: false, degraded: true, reason: result.reason, attempts, message: result.message };
+    }
+    const parsed = parseSuggestion(result.value);
+    if (!parsed) {
+      return { ok: false, degraded: true, reason: "UNPARSABLE_ANSWER", provider: result.provider, model: result.model, attempts };
+    }
+    return { ok: true, provider: result.provider, model: result.model, parsed, attempts };
   }
 }
 
@@ -154,7 +175,8 @@ async function main() {
   const stocks = await safeReadJson("docs/stock-market-suite-result.json");
   const summary = buildCompactSummary(deriv, spot, stocks);
 
-  const aiSuggestion = (await askGroq(envMap, summary)) || (await askGemini(envMap, summary));
+  const aiResult = await askAi(envMap, summary);
+  const aiSuggestion = aiResult.ok ? aiResult : null;
   const fallback = forcedTarget ? (FALLBACK_HYPOTHESES.find((h) => h.target.toLowerCase().includes(forcedTarget.toLowerCase())) || FALLBACK_HYPOTHESES[0]) : FALLBACK_HYPOTHESES[Math.floor(Date.now() / 1000) % FALLBACK_HYPOTHESES.length];
   const chosen = aiSuggestion ? {
     source: aiSuggestion.provider,
@@ -168,6 +190,7 @@ async function main() {
     target: fallback.target,
     hypothesis: fallback.hypothesis,
     focus: "general",
+    degradedReason: aiResult.reason || null,
   };
 
   let suiteCheck = { executed: false, status: "skipped_dry_run" };
@@ -193,6 +216,9 @@ async function main() {
     },
     compactSummary: summary,
     suggestion: chosen,
+    aiModelAttempts: aiResult.attempts,
+    aiDegraded: Boolean(aiResult.degraded),
+    aiCachePath: resolveCachePath(process.env.AI_MODEL_CACHE_PATH),
     suiteCheck,
   };
   await writeFile(resolve(stateDir, "latest-cycle.json"), `${JSON.stringify(record, null, 2)}\n`, "utf8");

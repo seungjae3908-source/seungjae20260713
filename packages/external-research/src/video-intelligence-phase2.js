@@ -103,6 +103,7 @@ export function createYoutubeDiscoveryClientV2({ apiKey = null, fetchImpl = glob
       const records = [];
       let pageToken = null;
       let pagesUsed = 0;
+      let skippedDurationZero = 0;
       for (let page = 0; page < requestedPages && records.length < maxVideosPerResearchBatch; page += 1) {
         const searchUrl = new URL(YOUTUBE_SEARCH_ENDPOINT);
         searchUrl.searchParams.set('part', 'snippet');
@@ -148,11 +149,13 @@ export function createYoutubeDiscoveryClientV2({ apiKey = null, fetchImpl = glob
           if (!videoId || !detail?.snippet) continue;
           const snippet = detail.snippet;
           const captionsKnownPresent = detail?.contentDetails?.caption === 'true';
+          const durationSec = parseYoutubeDuration(detail?.contentDetails?.duration);
+          if (durationSec === 0) { skippedDurationZero += 1; continue; }
           const source = createResearchVideoSourceV1({
             provider:'YOUTUBE',sourceType:'YOUTUBE_VIDEO',canonicalUrl:`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`,videoId,
             title:snippet.title ?? searchItem?.snippet?.title ?? 'Untitled video',channelOrPublisher:snippet.channelTitle ?? searchItem?.snippet?.channelTitle ?? snippet.channelId ?? 'Unknown publisher',
             publishedAt:snippet.publishedAt ?? searchItem?.snippet?.publishedAt ?? null,discoveredAt:timestamp,
-            language:snippet.defaultAudioLanguage ?? snippet.defaultLanguage ?? null,durationSec:parseYoutubeDuration(detail?.contentDetails?.duration),
+            language:snippet.defaultAudioLanguage ?? snippet.defaultLanguage ?? null,durationSec,
             transcriptStatus:captionsKnownPresent ? 'NOT_AUTHORIZED' : 'UNAVAILABLE',transcriptSource:null,transcriptAuthorized:false,contentAccessStatus:'AVAILABLE',timestampProvenance:[],
           });
           records.push(freeze({
@@ -175,7 +178,7 @@ export function createYoutubeDiscoveryClientV2({ apiKey = null, fetchImpl = glob
         pageToken = typeof searchPayload?.nextPageToken === 'string' ? searchPayload.nextPageToken : null;
         if (!pageToken) break;
       }
-      return freeze({ status:'SUCCESS',provider:'YOUTUBE_DATA_API_V3',query:q,records,pagesUsed,quotaState:'AVAILABLE',safety:safety() });
+      return freeze({ status:'SUCCESS',provider:'YOUTUBE_DATA_API_V3',query:q,records,pagesUsed,quotaState:'AVAILABLE',skippedDurationZero,skippedZeroDuration:skippedDurationZero,safety:safety() });
     },
   });
 }

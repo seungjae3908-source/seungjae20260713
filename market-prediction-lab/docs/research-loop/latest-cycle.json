@@ -1,38 +1,30 @@
 {
-  "generatedAt": "2026-11-29T12:12:04.725Z",
+  "generatedAt": "2026-12-01T12:15:27.521Z",
   "signalScannersUntouched": true,
-  "mode": "auto-dev",
   "providersAvailable": {
-    "gemini": true,
-    "groq": true
+    "groq": true,
+    "gemini": true
   },
-  "compactSummary": "CRYPTO-FUTURES-15M: status=research_hold v2=acc=0.301 f1=0.236 ll=1.113 ece=0.107 reasons=overall_log_loss_improvement_insufficient,overall_macro_f1_regressed,overall_accuracy_regressed,btcusdt-futures-15m-52d:macro_f1_regressed,btcusdt-futures-15m-52d:accuracy_regressed\nCRYPTO-FUTURES-1H: status=research_hold v2=acc=0.172 f1=0.124 ll=1.217 ece=0.253 reasons=overall_log_loss_improvement_insufficient,overall_macro_f1_regressed\nSPOT_UPBIT_4H: status=research_hold cand=acc=0.317 f1=0.258 ll=1.153 ece=0.146 reasons=accuracy_regressed\nKR-STOCK-1D: status=research_hold cand=acc=0.307 f1=0.296 ll=1.189 ece=0.139 reasons=macro_f1_regressed,accuracy_regressed\nUS-STOCK-1D: status=research_hold cand=acc=0.267 f1=0.259 ll=1.170 ece=0.158 reasons=macro_f1_regressed,accuracy_regressed",
-  "failureMemory": {
-    "stats": {
-      "total": 24,
-      "passes": 18,
-      "rollbacks": 6,
-      "reasonCounts": {
-        "macro_f1_regressed": 2,
-        "accuracy_regressed": 1
-      }
-    },
-    "text": "HISTORY: 24 cycles total | PASS=18 ROLLBACK=6\nRECENT CYCLES (oldest -> newest):\n- 2026-11-28 02:55:11 PASS target=crypto-futures-1h model=gemini-3.5-flash-lite focus=general [logLoss=1.2288 macroF1=0.1023 accuracy=0.1406 expectedCalibrationError=0.2960]\n    hypothesis: Add a bounded momentum preservation feature using a safe signed log ratio of close to multi-hour moving average to help preserve accuracy and macroF1 while supporting logLoss reduction.\n- 2026-11-28 02:59:39 ROLLBACK target=crypto-futures-1h model=gemini-3.5-flash-lite focus=calibration failedStage=suite reasons=logLoss_and_ece_not_improved [logLoss=1.2448 macroF1=0.1049 accuracy=0.1445 expectedCalibrationError=0.2956]\n    hypothesis: Apply a bounded log-ratio variance feature to stabilize probability calibration for crypto futures 1h without harming core accuracy or macroF1.\n- 2026-11-28 03:04:53 ROLLBACK target=crypto-futures-1h model=gemini-3.5-flash-lite focus=calibration failedStage=suite reasons=logLoss_and_ece_not_improved,promoted_features_regressed_depromoted [logLoss=1.2318 macroF1=0.1174 accuracy=0.1602 expectedCalibrationError=0.2698]\n    hypothesis: Add a very conservative, clipped short-term volume-to-volatility interaction feature to help improve logLoss and ECE without causing macroF1 or accuracy regressions.\n- 2026-11-28 07:22:33 PASS target=crypto-futures-1h model=gemini-3.5-flash-lite focus=calibration [logLoss=1.2282 macroF1=0.1191 accuracy=0.1641 expectedCalibrationError=0.2649]\n    hypothesis: Add a strictly bounded, non-linear volatility-scaled signed momentum ratio to improve probability calibration and logLoss while maintaining accuracy and macroF1 floors.\n- 2026-11-28 07:52:23 ROLLBACK target=us-stock-1d model=gemini-3.5-flash-lite focus=calibration failedStage=suite reasons=logLoss_and_ece_not_improved,macroF1_beyond_tolerance,accuracy_beyond_tolerance,overlay_attribution_inconclusive [logLoss=1.1976 macroF1=0.2220 accuracy=0.2345 expectedCalibrationError=0.1921]\n    hypothesis: Add a strictly bounded daily return volatility ratio feature to improve calibration and logLoss for US stocks while protecting accuracy and macroF1 against recent regression patterns.\n- 2026-11-29 06:15:12 ROLLBACK target=crypto-futures-1h model=deterministic-fallback focus=calibration failedStage=suite reasons=macroF1_beyond_tolerance,accuracy_beyond_tolerance [logLoss=1.2224 macroF1=0.1102 accuracy=0.1563 expectedCalibrationError=0.2815]\n    hypothesis: Balance calibration against class recall on 1h futures: raise l2 modestly (x1.25) so the temperature search stops saturating, keeping accuracy and macroF1 inside tolerance while logLoss/ECE improve.\n- 2026-11-29 06:29:24 PASS target=spot-upbit-4h model=openai/gpt-oss-20b focus=calibration [logLoss=1.1531 macroF1=0.2581 accuracy=0.3167 expectedCalibrationError=0.1460]\n    hypothesis: Increase temperature search range and slightly tighten regularization to improve calibration (ECE) and logLoss while preserving accuracy and macroF1 within tolerance.\n- 2026-11-29 09:15:26 PASS target=crypto-futures-1h model=openai/gpt-oss-20b focus=calibration [logLoss=1.2169 macroF1=0.1236 accuracy=0.1719 expectedCalibrationError=0.2527]\n    hypothesis: Increase maxTemperature to 1.5 to allow a broader temperature search for better calibration and logLoss reduction\nFAILURE REASON COUNTS: macro_f1_regressed×2, accuracy_regressed×1\nGUIDANCE:\n- Repeated macroF1/accuracy regressions: do NOT trade them away for a smaller logLoss. Keep accuracy>=baseline-0.01 and macroF1>=baseline-0.02 while improving logLoss.\n- Balance objective: logLoss and ECE must improve (or hold) while accuracy and macroF1 stay within 0.01/0.02 of baseline."
-  },
+  "compactSummary": "FUTURES_15M: status=shadow_candidate_v2 v2=acc=0.292 f1=0.258 ll=1.129 ece=0.114 reasons=none\nFUTURES_1H: status=research_hold v2=acc=0.176 f1=0.127 ll=1.229 ece=0.251 reasons=overall_log_loss_improvement_insufficient,overall_macro_f1_regressed\nSPOT_UPBIT_4H: status=research_hold cand=acc=0.314 f1=0.257 ll=1.160 ece=0.146 reasons=accuracy_regressed\nKR_STOCK_1D: status=research_hold cand=acc=0.330 f1=0.318 ll=1.151 ece=0.119 reasons=macro_f1_regressed,accuracy_regressed\nUS_STOCK_1D: status=research_hold cand=acc=0.267 f1=0.259 ll=1.170 ece=0.158 reasons=macro_f1_regressed,accuracy_regressed",
   "suggestion": {
-    "source": "deterministic-fallback",
-    "model": null,
+    "source": "gemini",
+    "model": "gemini-3.5-flash-lite",
     "target": "crypto-futures-1h",
-    "hypothesis": "Balance calibration against class recall on 1h futures: raise l2 modestly (x1.25) so the temperature search stops saturating, keeping accuracy and macroF1 inside tolerance while logLoss/ECE improve.",
-    "focus": "calibration",
-    "params": {},
-    "warnings": [
-      "ai_unavailable_or_unparsable"
-    ],
-    "codeIntent": false,
-    "codeAccepted": false,
-    "codeAdoptedCurrent": false,
-    "codeReasons": []
+    "hypothesis": "[Focus 1h logLoss & ECE] The shadow candidate v2 for FUTURES_15M shows the most promising metrics among current models (acc=0.292, f1=0.258, lowest log loss at 1.129), making it the primary candidate for promotion preparation while other timeframes and assets require calibration due to macro F1 and accuracy regressions.",
+    "focus": "calibration"
   },
-  "gates": {}
+  "aiModelAttempts": [
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "reason": "OK"
+    }
+  ],
+  "aiDegraded": false,
+  "aiCachePath": "/root/seungjae20260713/data/ai-working-models.json",
+  "suiteCheck": {
+    "executed": false,
+    "status": "skipped_dry_run"
+  }
 }

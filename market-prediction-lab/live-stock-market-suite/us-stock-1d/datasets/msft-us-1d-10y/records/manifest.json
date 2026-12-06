@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "createdAt": 1796422509541,
+  "metadata": {
+    "market": "US_STOCK",
+    "symbol": "MSFT",
+    "timeframe": "1d",
+    "lookback": 200,
+    "horizon": 5,
+    "stride": 2
+  },
+  "splitReport": {
+    "total": 1155,
+    "train": 808,
+    "validation": 171,
+    "test": 172,
+    "purgedBetweenTrainValidation": 2,
+    "purgedBetweenValidationTest": 2,
+    "trainLastFutureTimestamp": 1709217000000,
+    "validationFirstAnchorTimestamp": 1709303400000,
+    "validationLastFutureTimestamp": 1752845400000,
+    "testFirstAnchorTimestamp": 1753104600000
+  },
+  "outputs": {
+    "train": {
+      "path": "/root/seungjae20260713/market-prediction-lab/live-stock-market-suite/us-stock-1d/datasets/msft-us-1d-10y/records/train.jsonl",
+      "count": 808,
+      "sha256": "f141cf1562eabd196dce11e86a5663ffcacaa4d7aec275534d2bcdefa7691e26",
+      "byteLength": 1188821
+    },
+    "validation": {
+      "path": "/root/seungjae20260713/market-prediction-lab/live-stock-market-suite/us-stock-1d/datasets/msft-us-1d-10y/records/validation.jsonl",
+      "count": 171,
+      "sha256": "f198475a2ed5bdd2909274ac92d5991524964462f8f5b10f3660a10d7305c689",
+      "byteLength": 251827
+    },
+    "test": {
+      "path": "/root/seungjae20260713/market-prediction-lab/live-stock-market-suite/us-stock-1d/datasets/msft-us-1d-10y/records/test.jsonl",
+      "count": 172,
+      "sha256": "2487e516e67644d63b6cfae339297c3b6bf6b85b21bcb769479d62688aced596",
+      "byteLength": 253371
+    }
+  }
+}

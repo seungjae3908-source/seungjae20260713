@@ -1,0 +1,44 @@
+{
+  "schema": "paper-forward-evidence-v1",
+  "market": "kr-stock-1d",
+  "generatedAt": "2026-11-30T10:22:13.469Z",
+  "status": "ABSENT",
+  "ready": false,
+  "blockers": [
+    "paper_ledger_absent"
+  ],
+  "ledger": {
+    "path": "ops/shadow-multi/state/kr-stock-1d/paper-ledger.jsonl",
+    "exists": false,
+    "entries": 0,
+    "withNet": 0,
+    "shadowOnly": 0,
+    "missingCost": 0,
+    "slipAnomalies": 0
+  },
+  "realized": {
+    "entries": 0,
+    "meanNetBps": null,
+    "winRate": null,
+    "pnlBps": null,
+    "mddBps": null
+  },
+  "cost": {
+    "tablePath": "docs/research-loop/costs.json",
+    "sha256": "5705ce51dbfcee673b51944ac423eb1c59a1852a14d47e109e7bdf8fbf801444",
+    "approved": true,
+    "approvedAt": "2026-11-30T05:09:17.936Z",
+    "roundTripBps": 33,
+    "components": {
+      "feeBpsPerSide": 1.5,
+      "feeField": "commissionBpsPerSide",
+      "commissionBpsPerSide": 1.5,
+      "spreadBpsPerSide": 4,
+      "slippageBpsPerSide": 3,
+      "sellTaxBpsSell": 20,
+      "fundingBpsPerRoundTrip": null
+    }
+  },
+  "provenancePath": "docs/research-loop/cost-table-approvals.jsonl",
+  "sourceNote": "paper-ledger.jsonl (ops shadow 원장) 집계 — 새 시뮬레이션 없음"
+}

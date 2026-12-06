@@ -650,7 +650,10 @@ test('malformed, absent and permission-denied files never become valid canonical
     }
     // POSIX CI also exercises the installer's real -r preflight. Windows uses
     // the cross-platform permission-denied reader check above.
-    if (process.platform !== 'win32') {
+    // root 는 POSIX 권한 비트를 우회해 chmod 0 파일도 읽을 수 있다.
+    // 따라서 이 preflight 는 root 가 아닌 POSIX 환경에서만 성립한다(root 실행 시 exit 2).
+    const runningAsRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+    if (process.platform !== 'win32' && !runningAsRoot) {
       await chmod(recordPath, 0);
       try {
         const result = launch();

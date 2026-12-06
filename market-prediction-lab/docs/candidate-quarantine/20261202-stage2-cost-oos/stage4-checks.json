@@ -1,0 +1,176 @@
+{
+  "schema": "stage4-checks-v1",
+  "generatedAt": "2026-12-01T23:58:08.867183Z",
+  "frozenSpecHash": "673769e1c3d346f2cc783850908cd7f5c514b987a8bbdd949634d29c7a4e949d",
+  "preregSha256": "2519fd9db333de2a4cea0358e82a1a4d4137207ef2b7330b246ac6267cfe03da",
+  "holdoutChecks": {
+    "1_netEvPositive": {
+      "pass": true,
+      "value": 5.31,
+      "required": "> 0"
+    },
+    "2_ciLowerPositive": {
+      "pass": false,
+      "value": [
+        -9.34,
+        17.91
+      ],
+      "required": "95% CI lower > 0"
+    },
+    "3_foldsAtLeast3": {
+      "pass": true,
+      "value": [
+        11.93,
+        7.7,
+        3.4,
+        -1.28
+      ],
+      "required": ">=3/4 positive"
+    },
+    "4_tradesAtLeast60": {
+      "pass": false,
+      "value": 53,
+      "required": ">= 60"
+    },
+    "5_concentration": {
+      "pass": false,
+      "value": {
+        "top20ProfitShare": 0.412,
+        "maxFoldShare": 0.551
+      },
+      "required": "top20 <= 0.60 AND maxFoldShare <= 0.50"
+    },
+    "6_allScenariosPositive": {
+      "pass": true,
+      "value": {
+        "maker": 15.31,
+        "taker": 7.31,
+        "conservative": 5.31
+      },
+      "required": "all 3 > 0"
+    },
+    "7_improvementOverBaseline": {
+      "pass": true,
+      "value": {
+        "final": 5.31,
+        "baseline": -18.65
+      },
+      "required": "final > baseline"
+    },
+    "8_dataIntegrity": {
+      "pass": true,
+      "value": {
+        "candleSha256": "4/4 MATCH",
+        "lookahead": 0,
+        "incompleteBars": 0
+      },
+      "required": "SHA match, no lookahead"
+    }
+  },
+  "allPass": false,
+  "verdictRule": "netEV<=0 → NEGATIVE_NET_EV; netEV>0 & trades<60 → INSUFFICIENT_SAMPLE; all 8 pass → IMPROVED; else NOT_IMPROVED",
+  "verdict": "INSUFFICIENT_SAMPLE",
+  "validationVsHoldout": {
+    "validation": {
+      "A": {
+        "trades": 67,
+        "netEvBps": -36.6,
+        "ci": [
+          -75.69,
+          2.1
+        ]
+      },
+      "B_F": {
+        "trades": 87,
+        "netEvBps": -22.51,
+        "ci": [
+          -40.26,
+          -6.12
+        ]
+      },
+      "C_C": {
+        "trades": 50,
+        "netEvBps": -35.93,
+        "ci": [
+          -81.92,
+          10.11
+        ]
+      },
+      "D_E": {
+        "trades": 67,
+        "netEvBps": -36.6,
+        "ci": [
+          -75.69,
+          2.1
+        ]
+      },
+      "E_FC": {
+        "trades": 65,
+        "netEvBps": -24.62,
+        "ci": [
+          -44.59,
+          -5.74
+        ]
+      },
+      "F_FCE": {
+        "trades": 65,
+        "netEvBps": -24.62,
+        "ci": [
+          -44.59,
+          -5.74
+        ]
+      }
+    },
+    "holdout": {
+      "A": {
+        "trades": 56,
+        "netEvBps": -18.65,
+        "ci": [
+          -37.47,
+          0.3
+        ]
+      },
+      "B_F": {
+        "trades": 71,
+        "netEvBps": 1.5,
+        "ci": [
+          -11.86,
+          13.37
+        ]
+      },
+      "C_C": {
+        "trades": 41,
+        "netEvBps": 2.38,
+        "ci": [
+          -17.5,
+          23.06
+        ]
+      },
+      "D_E": {
+        "trades": 56,
+        "netEvBps": -18.65,
+        "ci": [
+          -37.47,
+          0.3
+        ]
+      },
+      "E_FC": {
+        "trades": 53,
+        "netEvBps": 5.31,
+        "ci": [
+          -9.34,
+          17.91
+        ]
+      },
+      "F_FCE": {
+        "trades": 53,
+        "netEvBps": 5.31,
+        "ci": [
+          -9.34,
+          17.91
+        ]
+      }
+    }
+  },
+  "signFlip": "validation 전 실험군 음수 / holdout 양수 → 재현성 없음"
+}

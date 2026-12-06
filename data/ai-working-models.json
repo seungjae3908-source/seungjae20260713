@@ -1,0 +1,916 @@
+{
+  "schemaVersion": 3,
+  "updatedAt": "2026-12-01T12:15:27.518Z",
+  "providers": {
+    "gemini": {
+      "model": "gemini-3.5-flash-lite",
+      "verifiedAt": "2026-12-01T12:15:27.517Z",
+      "status": 200,
+      "reason": null,
+      "latencyMs": 1101
+    },
+    "groq": {
+      "model": "openai/gpt-oss-20b",
+      "verifiedAt": "2026-12-01T12:04:10.362Z",
+      "status": 200,
+      "latencyMs": 541
+    }
+  },
+  "registry": {
+    "gemini": {
+      "models": {
+        "gemini-3.5-flash-lite": {
+          "modelId": "gemini-3.5-flash-lite",
+          "provider": "gemini",
+          "accessible": true,
+          "freeStatus": "FREE_CONFIRMED",
+          "features": [
+            "generateContent"
+          ],
+          "contextWindow": 1048576,
+          "priority": 4,
+          "lastSuccessAt": "2026-12-01T12:15:27.517Z",
+          "lastFailureAt": null,
+          "lastFailureType": null,
+          "lastFailureStatus": null,
+          "lastLatencyMs": 1101,
+          "rateLimitUntil": null,
+          "excluded": false,
+          "excludeReason": null,
+          "lastVerifiedAt": "2026-12-01T12:15:27.517Z",
+          "source": "live-verified"
+        },
+        "gemini-2.5-flash": {
+          "modelId": "gemini-2.5-flash",
+          "provider": "gemini",
+          "accessible": false,
+          "freeStatus": "FREE_LIKELY",
+          "features": [
+            "generateContent"
+          ],
+          "contextWindow": 1048576,
+          "priority": 56,
+          "lastSuccessAt": null,
+          "lastFailureAt": null,
+          "lastFailureType": null,
+          "lastFailureStatus": null,
+          "lastLatencyMs": null,
+          "rateLimitUntil": null,
+          "excluded": true,
+          "excludeReason": "MODEL_GONE",
+          "lastVerifiedAt": null,
+          "source": "models.list"
+        },
+        "gemini-2.5-pro": {
+          "modelId": "gemini-2.5-pro",
+          "provider": "gemini",
+          "accessible": true,
+          "freeStatus": "PAID_ONLY",
+          "features": [
+            "generateContent"
+          ],
+          "contextWindow": 1048576,
+          "priority": 16,
+          "lastSuccessAt": null,
+          "lastFailureAt": null,
+          "lastFailureType": null,
+          "lastFailureStatus": null,
+          "lastLatencyMs": null,
+          "rateLimitUntil": null,
+          "excluded": false,
+          "excludeReason": null,
+          "lastVerifiedAt": null,
+          "source": "models.list"
+        },
+        "gemini-flash-latest": {
+          "modelId": "gemini-flash-latest",
+          "provider": "gemini",
+          "accessible": false,
+          "freeStatus": "FREE_LIKELY",
+          "features": [
+            "generateContent"
+          ],
+          "contextWindow": 1048576,
+          "priority": 15,
+          "lastSuccessAt": null,
+          "lastFailureAt": "2026-12-01T12:15:02.515Z",
+          "lastFailureType": "SERVER_ERROR",
+          "lastFailureStatus": 503,
+          "lastLatencyMs": null,
+          "rateLimitUntil": null,
+          "excluded": false,
+          "excludeReason": null,
+          "lastVerifiedAt": "2026-12-01T12:15:02.515Z",
+          "source": "live-verified"
+        },
+        "gemini-flash-lite-latest": {
+          "modelId": "gemini-flash-lite-latest",
+          "provider": "gemini",
+          "accessible": true,
+          "freeStatus": "FREE_CONFIRMED",
+          "features": [
+            "generateContent"
+          ],
+          "contextWindow": 1048576,
+          "priority": 14,
+          "lastSuccessAt": "2026-12-01T12:15:02.515Z",
+          "lastFailureAt": null,
+          "lastFailureType": null,
+          "lastFailureStatus": null,
+          "lastLatencyMs": null,
+          "rateLimitUntil": null,
+          "excluded": false,
+          "excludeReason": null,
+          "lastVerifiedAt": "2026-12-01T12:15:02.515Z",
+          "source": "live-verified"
+        },
+        "gemini-pro-latest": {
+          "modelId": "gemini-pro-latest",
+          "provider": "gemini",
+          "accessible": true,
+          "freeStatus": "PAID_ONLY",
+          "features": [
+            "generateContent"
+          ],
+          "contextWindow": 1048576,
+          "priority": 20,
+          "lastSuccessAt": null,
+          "lastFailureAt": null,
+          "lastFailureType": null,
+          "lastFailureStatus": null,
+          "lastLatencyMs": null,
+          "rateLimitUntil": null,
+          "excluded": false,
+          "excludeReason": null,
+          "lastVerifiedAt": null,
+          "source": "models.list"
+        },
+        "gemini-2.5-flash-lite": {
+          "modelId": "gemini-2.5-flash-lite",
+          "provider": "gemini",
+          "accessible": false,
+          "freeStatus": "FREE_LIKELY",
+          "features": [
+            "generateContent"
+          ],
+          "contextWindow": 1048576,
+          "priority": 56,
+          "lastSuccessAt": null,
+          "lastFailureAt": null,
+          "lastFailureType": null,
+          "lastFailureStatus": null,
+          "lastLatencyMs": null,
+          "rateLimitUntil": null,
+          "excluded": true,
+          "excludeReason": "MODEL_GONE",
+          "lastVerifiedAt": null,
+          "source": "models.list"
+        },
+        "gemini-3-flash-preview": {
+          "modelId": "gemini-3-flash-preview",
+          "provider": "gemini",
+          "accessible": true,
+          "freeStatus": "FREE_CONFIRMED",
+          "features": [
+            "generateContent"
+          ],
+          "contextWindow": 1048576,
+          "priority": 7,
+          "lastSuccessAt": "2026-12-01T12:15:02.515Z",
+          "lastFailureAt": null,
+          "lastFailureType": null,
+          "lastFailureStatus": null,
+          "lastLatencyMs": null,
+          "rateLimitUntil": null,
+          "excluded": false,
+          "excludeReason": null,
+          "lastVerifiedAt": "2026-12-01T12:15:02.515Z",
+          "source": "live-verified"
+        },
+        "gemini-3.1-pro-preview": {
+          "modelId": "gemini-3.1-pro-preview",
+          "provider": "gemini",
+          "accessible": true,
+          "freeStatus": "PAID_ONLY",
+          "features": [
+            "generateContent"
+          ],
+          "contextWindow": 1048576,
+          "priority": 12,
+          "lastSuccessAt": null,
+          "lastFailureAt": null,
+          "lastFailureType": null,
+          "lastFailureStatus": null,
+          "lastLatencyMs": null,
+          "rateLimitUntil": null,
+          "excluded": false,
+          "excludeReason": null,
+          "lastVerifiedAt": null,
+          "source": "models.list"
+        },
+        "gemini-3.1-pro-preview-customtools": {
+          "modelId": "gemini-3.1-pro-preview-customtools",
+          "provider": "gemini",
+          "accessible": true,
+          "freeStatus": "PAID_ONLY",
+          "features": [
+            "generateContent"
+          ],
+          "contextWindow": 1048576,
+          "priority": 13,
+          "lastSuccessAt": null,
+          "lastFailureAt": null,
+          "lastFailureType": null,
+          "lastFailureStatus": null,
+          "lastLatencyMs": null,
+          "rateLimitUntil": null,
+          "excluded": false,
+          "excludeReason": null,
+          "lastVerifiedAt": null,
+          "source": "models.list"
+        },
+        "gemini-3.1-flash-lite-preview": {
+          "modelId": "gemini-3.1-flash-lite-preview",
+          "provider": "gemini",
+          "accessible": true,
+          "freeStatus": "FREE_CONFIRMED",
+          "features": [
+            "generateContent"
+          ],
+          "contextWindow": 1048576,
+          "priority": 6,
+          "lastSuccessAt": "2026-12-01T12:15:02.515Z",
+          "lastFailureAt": null,
+          "lastFailureType": null,
+          "lastFailureStatus": null,
+          "lastLatencyMs": null,
+          "rateLimitUntil": null,
+          "excluded": false,
+          "excludeReason": null,
+          "lastVerifiedAt": "2026-12-01T12:15:02.515Z",
+          "source": "live-verified"
+        },
+        "gemini-3.1-flash-lite": {
+          "modelId": "gemini-3.1-flash-lite",
+          "provider": "gemini",
+          "accessible": true,
+          "freeStatus": "FREE_CONFIRMED",
+          "features": [
+            "generateContent"
+          ],
+          "contextWindow": 1048576,
+          "priority": 5,
+          "lastSuccessAt": "2026-12-01T12:15:02.515Z",
+          "lastFailureAt": null,
+          "lastFailureType": null,
+          "lastFailureStatus": null,
+          "lastLatencyMs": null,
+          "rateLimitUntil": null,
+          "excluded": false,
+          "excludeReason": null,
+          "lastVerifiedAt": "2026-12-01T12:15:02.515Z",
+          "source": "live-verified"
+        },
+        "gemini-3.5-flash": {
+          "modelId": "gemini-3.5-flash",
+          "provider": "gemini",
+          "accessible": true,
+          "freeStatus": "FREE_CONFIRMED",
+          "features": [
+            "generateContent"
+          ],
+          "contextWindow": 1048576,
+          "priority": 3,
+          "lastSuccessAt": "2026-12-01T12:15:02.515Z",
+          "lastFailureAt": null,
+          "lastFailureType": null,
+          "lastFailureStatus": null,
+          "lastLatencyMs": null,
+          "rateLimitUntil": null,
+          "excluded": false,
+          "excludeReason": null,
+          "lastVerifiedAt": "2026-12-01T12:15:02.515Z",
+          "source": "live-verified"
+        },
+        "gemini-omni-flash-preview": {
+          "modelId": "gemini-omni-flash-preview",
+          "provider": "gemini",
+          "accessible": false,
+          "freeStatus": "FREE_STATUS_UNKNOWN",
+          "features": [
+            "generateContent"
+          ],
+          "contextWindow": 131072,
+          "priority": 19,
+          "lastSuccessAt": null,
+          "lastFailureAt": "2026-12-01T12:15:02.515Z",
+          "lastFailureType": "RATE_LIMITED",
+          "lastFailureStatus": 429,
+          "lastLatencyMs": null,
+          "rateLimitUntil": "2026-12-01T12:16:02.520Z",
+          "excluded": false,
+          "excludeReason": null,
+          "lastVerifiedAt": "2026-12-01T12:15:02.515Z",
+          "source": "live-verified"
+        },
+        "gemini-omni-1.1-flash": {
+          "modelId": "gemini-omni-1.1-flash",
+          "provider": "gemini",
+          "accessible": false,
+          "freeStatus": "FREE_STATUS_UNKNOWN",
+          "features": [
+            "generateContent"
+          ],
+          "contextWindow": 131072,
+          "priority": 17,
+          "lastSuccessAt": null,
+          "lastFailureAt": "2026-12-01T12:15:02.515Z",
+          "lastFailureType": "RATE_LIMITED",
+          "lastFailureStatus": 429,
+          "lastLatencyMs": null,
+          "rateLimitUntil": "2026-12-01T12:16:02.520Z",
+          "excluded": false,
+          "excludeReason": null,
+          "lastVerifiedAt": "2026-12-01T12:15:02.515Z",
+          "source": "live-verified"
+        },
+        "gemini-omni-1.2-flash": {
+          "modelId": "gemini-omni-1.2-flash",
+          "provider": "gemini",
+          "accessible": false,
+          "freeStatus": "FREE_STATUS_UNKNOWN",
+          "features": [
+            "generateContent"
+          ],
+          "contextWindow": 131072,
+          "priority": 18,
+          "lastSuccessAt": null,
+          "lastFailureAt": "2026-12-01T12:15:02.515Z",
+          "lastFailureType": "RATE_LIMITED",
+          "lastFailureStatus": 429,
+          "lastLatencyMs": null,
+          "rateLimitUntil": "2026-12-01T12:16:02.520Z",
+          "excluded": false,
+          "excludeReason": null,
+          "lastVerifiedAt": "2026-12-01T12:15:02.515Z",
+          "source": "live-verified"
+        },
+        "gemini-3.6-flash": {
+          "modelId": "gemini-3.6-flash",
+          "provider": "gemini",
+          "accessible": false,
+          "freeStatus": "FREE_LIKELY",
+          "features": [
+            "generateContent"
+          ],
+          "contextWindow": 1048576,
+          "priority": 2,
+          "lastSuccessAt": null,
+          "lastFailureAt": "2026-12-01T12:15:02.515Z",
+          "lastFailureType": "SERVER_ERROR",
+          "lastFailureStatus": 503,
+          "lastLatencyMs": null,
+          "rateLimitUntil": null,
+          "excluded": false,
+          "excludeReason": null,
+          "lastVerifiedAt": "2026-12-01T12:15:02.515Z",
+          "source": "live-verified"
+        },
+        "gemini-3.7-flash": {
+          "modelId": "gemini-3.7-flash",
+          "provider": "gemini",
+          "accessible": false,
+          "freeStatus": "FREE_LIKELY",
+          "features": [
+            "generateContent"
+          ],
+          "contextWindow": 1048576,
+          "priority": 1,
+          "lastSuccessAt": null,
+          "lastFailureAt": "2026-12-01T12:15:02.515Z",
+          "lastFailureType": "TIMEOUT",
+          "lastFailureStatus": 0,
+          "lastLatencyMs": null,
+          "rateLimitUntil": null,
+          "excluded": false,
+          "excludeReason": null,
+          "lastVerifiedAt": "2026-12-01T12:15:02.515Z",
+          "source": "live-verified"
+        },
+        "gemini-3.8-flash": {
+          "modelId": "gemini-3.8-flash",
+          "provider": "gemini",
+          "accessible": false,
+          "freeStatus": "FREE_LIKELY",
+          "features": [
+            "generateContent"
+          ],
+          "contextWindow": 1048576,
+          "priority": 0,
+          "lastSuccessAt": null,
+          "lastFailureAt": "2026-12-01T12:15:02.515Z",
+          "lastFailureType": "SERVER_ERROR",
+          "lastFailureStatus": 503,
+          "lastLatencyMs": null,
+          "rateLimitUntil": null,
+          "excluded": false,
+          "excludeReason": null,
+          "lastVerifiedAt": "2026-12-01T12:15:02.515Z",
+          "source": "live-verified"
+        },
+        "gemini-4-argon": {
+          "modelId": "gemini-4-argon",
+          "provider": "gemini",
+          "accessible": true,
+          "freeStatus": "PAID_ONLY",
+          "features": [
+            "generateContent"
+          ],
+          "contextWindow": 1048576,
+          "priority": 8,
+          "lastSuccessAt": null,
+          "lastFailureAt": null,
+          "lastFailureType": null,
+          "lastFailureStatus": null,
+          "lastLatencyMs": null,
+          "rateLimitUntil": null,
+          "excluded": false,
+          "excludeReason": null,
+          "lastVerifiedAt": null,
+          "source": "models.list"
+        },
+        "gemini-4-carbon": {
+          "modelId": "gemini-4-carbon",
+          "provider": "gemini",
+          "accessible": true,
+          "freeStatus": "PAID_ONLY",
+          "features": [
+            "generateContent"
+          ],
+          "contextWindow": 1048576,
+          "priority": 9,
+          "lastSuccessAt": null,
+          "lastFailureAt": null,
+          "lastFailureType": null,
+          "lastFailureStatus": null,
+          "lastLatencyMs": null,
+          "rateLimitUntil": null,
+          "excluded": false,
+          "excludeReason": null,
+          "lastVerifiedAt": null,
+          "source": "models.list"
+        },
+        "gemini-4-hydrogen": {
+          "modelId": "gemini-4-hydrogen",
+          "provider": "gemini",
+          "accessible": true,
+          "freeStatus": "PAID_ONLY",
+          "features": [
+            "generateContent"
+          ],
+          "contextWindow": 1048576,
+          "priority": 10,
+          "lastSuccessAt": null,
+          "lastFailureAt": null,
+          "lastFailureType": null,
+          "lastFailureStatus": null,
+          "lastLatencyMs": null,
+          "rateLimitUntil": null,
+          "excluded": false,
+          "excludeReason": null,
+          "lastVerifiedAt": null,
+          "source": "models.list"
+        },
+        "gemini-4-neon": {
+          "modelId": "gemini-4-neon",
+          "provider": "gemini",
+          "accessible": true,
+          "freeStatus": "PAID_ONLY",
+          "features": [
+            "generateContent"
+          ],
+          "contextWindow": 1048576,
+          "priority": 11,
+          "lastSuccessAt": null,
+          "lastFailureAt": null,
+          "lastFailureType": null,
+          "lastFailureStatus": null,
+          "lastLatencyMs": null,
+          "rateLimitUntil": null,
+          "excluded": false,
+          "excludeReason": null,
+          "lastVerifiedAt": null,
+          "source": "models.list"
+        }
+      }
+    },
+    "groq": {
+      "models": {
+        "openai/gpt-oss-20b": {
+          "modelId": "openai/gpt-oss-20b",
+          "provider": "groq",
+          "accessible": true,
+          "freeStatus": "FREE_CONFIRMED",
+          "features": [
+            "chat"
+          ],
+          "contextWindow": 131072,
+          "priority": 0,
+          "lastSuccessAt": "2026-12-01T12:15:02.515Z",
+          "lastFailureAt": null,
+          "lastFailureType": null,
+          "lastFailureStatus": null,
+          "lastLatencyMs": 541,
+          "rateLimitUntil": null,
+          "excluded": false,
+          "excludeReason": null,
+          "lastVerifiedAt": "2026-12-01T12:15:02.515Z",
+          "source": "live-verified"
+        },
+        "allam-2-7b": {
+          "modelId": "allam-2-7b",
+          "provider": "groq",
+          "accessible": true,
+          "freeStatus": "FREE_CONFIRMED",
+          "features": [
+            "chat"
+          ],
+          "contextWindow": 4096,
+          "priority": 4,
+          "lastSuccessAt": "2026-12-01T12:15:02.515Z",
+          "lastFailureAt": null,
+          "lastFailureType": null,
+          "lastFailureStatus": null,
+          "lastLatencyMs": null,
+          "rateLimitUntil": null,
+          "excluded": false,
+          "excludeReason": null,
+          "lastVerifiedAt": "2026-12-01T12:15:02.515Z",
+          "source": "live-verified"
+        },
+        "qwen/qwen3.8-27b": {
+          "modelId": "qwen/qwen3.8-27b",
+          "provider": "groq",
+          "accessible": true,
+          "freeStatus": "FREE_CONFIRMED",
+          "features": [
+            "chat"
+          ],
+          "contextWindow": 131072,
+          "priority": 2,
+          "lastSuccessAt": "2026-12-01T12:15:02.515Z",
+          "lastFailureAt": null,
+          "lastFailureType": null,
+          "lastFailureStatus": null,
+          "lastLatencyMs": null,
+          "rateLimitUntil": null,
+          "excluded": false,
+          "excludeReason": null,
+          "lastVerifiedAt": "2026-12-01T12:15:02.515Z",
+          "source": "live-verified"
+        },
+        "openai/gpt-oss-120b": {
+          "modelId": "openai/gpt-oss-120b",
+          "provider": "groq",
+          "accessible": true,
+          "freeStatus": "FREE_CONFIRMED",
+          "features": [
+            "chat"
+          ],
+          "contextWindow": 131072,
+          "priority": 1,
+          "lastSuccessAt": "2026-12-01T12:15:02.515Z",
+          "lastFailureAt": null,
+          "lastFailureType": null,
+          "lastFailureStatus": null,
+          "lastLatencyMs": null,
+          "rateLimitUntil": null,
+          "excluded": false,
+          "excludeReason": null,
+          "lastVerifiedAt": "2026-12-01T12:15:02.515Z",
+          "source": "live-verified"
+        },
+        "openai/gpt-oss-safeguard-20b": {
+          "modelId": "openai/gpt-oss-safeguard-20b",
+          "provider": "groq",
+          "accessible": true,
+          "freeStatus": "FREE_CONFIRMED",
+          "features": [
+            "chat"
+          ],
+          "contextWindow": 131072,
+          "priority": 3,
+          "lastSuccessAt": "2026-12-01T12:15:02.515Z",
+          "lastFailureAt": null,
+          "lastFailureType": null,
+          "lastFailureStatus": null,
+          "lastLatencyMs": null,
+          "rateLimitUntil": null,
+          "excluded": false,
+          "excludeReason": null,
+          "lastVerifiedAt": "2026-12-01T12:15:02.515Z",
+          "source": "live-verified"
+        }
+      }
+    }
+  },
+  "history": [
+    {
+      "provider": "gemini",
+      "model": "gemini-3.6-flash",
+      "status": 0,
+      "reason": "TIMEOUT_OR_NETWORK",
+      "at": "2026-12-01T11:32:29.677Z"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.8-flash",
+      "status": 0,
+      "reason": "TIMEOUT_OR_NETWORK",
+      "at": "2026-12-01T11:32:54.757Z"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T11:32:55.593Z",
+      "previous": null
+    },
+    {
+      "provider": "groq",
+      "model": "openai/gpt-oss-20b",
+      "status": 200,
+      "at": "2026-12-01T11:32:56.066Z",
+      "previous": null
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T11:33:40.617Z",
+      "previous": "gemini-3.5-flash-lite"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T11:42:27.143Z",
+      "previous": "gemini-3.5-flash-lite"
+    },
+    {
+      "provider": "groq",
+      "model": "openai/gpt-oss-20b",
+      "status": 200,
+      "at": "2026-12-01T11:42:27.716Z",
+      "previous": "openai/gpt-oss-20b"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T11:48:51.169Z",
+      "previous": "gemini-3.5-flash-lite"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T11:58:09.128Z"
+    },
+    {
+      "provider": "groq",
+      "model": "openai/gpt-oss-20b",
+      "status": 200,
+      "at": "2026-12-01T11:58:09.873Z"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T11:58:21.570Z"
+    },
+    {
+      "provider": "groq",
+      "model": "openai/gpt-oss-20b",
+      "status": 200,
+      "at": "2026-12-01T11:58:22.131Z"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T11:58:37.386Z"
+    },
+    {
+      "provider": "groq",
+      "model": "openai/gpt-oss-20b",
+      "status": 200,
+      "at": "2026-12-01T11:58:38.152Z"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T11:58:47.460Z"
+    },
+    {
+      "provider": "groq",
+      "model": "openai/gpt-oss-20b",
+      "status": 200,
+      "at": "2026-12-01T11:58:48.173Z"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T11:58:51.121Z"
+    },
+    {
+      "provider": "groq",
+      "model": "openai/gpt-oss-20b",
+      "status": 200,
+      "at": "2026-12-01T11:58:51.678Z"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T11:59:00.624Z"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T11:59:53.219Z"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T11:59:54.149Z"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T11:59:54.969Z"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T11:59:55.667Z"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T11:59:56.476Z"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T11:59:57.741Z"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T11:59:59.002Z"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T12:00:10.173Z"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T12:00:11.321Z"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T12:00:12.002Z"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T12:00:12.574Z"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T12:00:13.392Z"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T12:00:14.780Z"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T12:00:16.614Z"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T12:01:19.145Z"
+    },
+    {
+      "provider": "groq",
+      "model": "openai/gpt-oss-20b",
+      "status": 200,
+      "at": "2026-12-01T12:01:19.622Z"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T12:01:31.737Z"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T12:01:32.984Z"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T12:01:34.127Z"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T12:01:35.061Z"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T12:01:36.470Z"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T12:01:37.885Z"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T12:01:39.488Z"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T12:04:01.037Z"
+    },
+    {
+      "provider": "groq",
+      "model": "openai/gpt-oss-20b",
+      "status": 200,
+      "at": "2026-12-01T12:04:01.718Z"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T12:04:09.674Z"
+    },
+    {
+      "provider": "groq",
+      "model": "openai/gpt-oss-20b",
+      "status": 200,
+      "at": "2026-12-01T12:04:10.362Z"
+    },
+    {
+      "at": "2026-12-01T12:15:02.515Z",
+      "provider": "gemini",
+      "model": "(batch verification)",
+      "status": 200,
+      "reason": "live-verified 6 ok / 7 transient"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-01T12:15:27.517Z"
+    }
+  ]
+}

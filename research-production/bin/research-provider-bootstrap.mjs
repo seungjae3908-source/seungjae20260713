@@ -127,7 +127,7 @@ export async function materializeResearchProviderEnv({appRoot='/opt/stock-app',o
     '# Auto-materialized provider-only Research environment. No trading/account secrets are copied.',
     `YOUTUBE_DATA_API_KEY=${values.youtube}`,
     `GEMINI_API_KEY=${values.gemini}`,
-    'GEMINI_MODEL=gemini-3.1-flash-lite',
+    'GEMINI_MODEL=gemini-3.5-flash-lite',
     `GROQ_API_KEY=${values.groq}`,
     'GROQ_MODEL=openai/gpt-oss-20b',
     '',

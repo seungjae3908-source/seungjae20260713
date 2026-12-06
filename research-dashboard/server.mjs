@@ -873,10 +873,429 @@ async function readFactoryRuntimeSummary(root) {
   }
 }
 
+
+// ---------------------------------------------------------------------------
+// 시장별 연구 결과 (market-prediction-lab canonical artifacts, read-only)
+// ---------------------------------------------------------------------------
+const RESEARCH_LAB_ROOT = process.env.RESEARCH_LAB_ROOT || resolve(MODULE_DIR, '..', 'market-prediction-lab');
+const RESEARCH_ARTIFACTS = Object.freeze({
+  status: ['docs', 'research-loop', 'research-center-status.json'],
+  history: ['docs', 'research-loop', 'history.jsonl'],
+  'crypto-futures-15m': ['docs', 'candidate-models-v2', 'crypto-futures-15m-funding-v2.json'],
+  'crypto-futures-1h': ['docs', 'candidate-models-v2', 'crypto-futures-1h-funding-v2.json'],
+  'spot-upbit-4h': ['docs', 'upbit-spot-suite-result.json'],
+  'kr-stock-1d': ['docs', 'stock-market-suite-result.kr-stock-1d.json'],
+  'us-stock-1d': ['docs', 'stock-market-suite-result.us-stock-1d.json'],
+  derivatives: ['docs', 'derivatives-suite-result.json'],
+  manifest: ['docs', 'research-loop', 'research-center-artifacts.sha256.json'],
+});
+// 최신/신선도 판정 규칙(명시적): 산출물의 최신 시각(verifiedAt > suiteEndTime > generatedAt) 기준 7일 초과 시 STALE.
+const RESEARCH_STALE_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
+const RESEARCH_MARKET_META = Object.freeze({
+  'crypto-futures-15m': { label: '코인 선물 15m', market: 'crypto-futures', timeframe: '15m' },
+  'crypto-futures-1h': { label: '코인 선물 1H', market: 'crypto-futures', timeframe: '1H' },
+  'spot-upbit-4h': { label: '업비트 현물 4H', market: 'spot', timeframe: '4H' },
+  'kr-stock-1d': { label: '국내주식 1D', market: 'kr-stock', timeframe: '1D' },
+  'us-stock-1d': { label: '미국주식 1D', market: 'us-stock', timeframe: '1D' },
+});
+
+async function readTextOptional(path) {
+  try { return await readFile(path, 'utf8'); } catch { return null; }
+}
+
+function metricNumber(value) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function metricsBlock(value) {
+  if (!value || typeof value !== 'object') return null;
+  const block = {
+    samples: metricNumber(value.sampleCount),
+    accuracy: metricNumber(value.accuracy),
+    macroF1: metricNumber(value.macroF1),
+    logLoss: metricNumber(value.logLoss),
+    ece: metricNumber(value.expectedCalibrationError),
+    balancedAccuracy: metricNumber(value.balancedAccuracy),
+    brier: metricNumber(value.brier),
+  };
+  return Object.values(block).some((item) => item !== null) ? block : null;
+}
+
+function deltaBlock(baseline, candidate) {
+  if (!baseline || !candidate) return null;
+  const delta = (key) => (baseline[key] == null || candidate[key] == null ? null : Number((candidate[key] - baseline[key]).toFixed(6)));
+  return {
+    logLossDelta: delta('logLoss'),
+    eceDelta: delta('ece'),
+    accuracyDelta: delta('accuracy'),
+    macroF1Delta: delta('macroF1'),
+    logLossImproved: baseline.logLoss != null && candidate.logLoss != null ? candidate.logLoss < baseline.logLoss : null,
+    eceImproved: baseline.ece != null && candidate.ece != null ? candidate.ece < baseline.ece : null,
+    accuracyImproved: baseline.accuracy != null && candidate.accuracy != null ? candidate.accuracy > baseline.accuracy : null,
+    macroF1Improved: baseline.macroF1 != null && candidate.macroF1 != null ? candidate.macroF1 > baseline.macroF1 : null,
+  };
+}
+
+function splitCountsFromDerivatives(derivatives, group, sourceDatasets) {
+  const allDatasets = Array.isArray(derivatives?.datasets) ? derivatives.datasets : [];
+  const wanted = new Set(Array.isArray(sourceDatasets) ? sourceDatasets : []);
+  const datasets = allDatasets.filter((dataset) => wanted.has(dataset?.id));
+  const totals = { train: 0, validation: 0, oos: 0, purged: 0 };
+  let seen = false;
+  for (const dataset of datasets) {
+    const split = dataset?.split;
+    if (!split) continue;
+    seen = true;
+    totals.train += metricNumber(split.train) ?? 0;
+    totals.validation += metricNumber(split.validation) ?? 0;
+    totals.oos += metricNumber(split.test) ?? 0;
+    totals.purged += (metricNumber(split.purgedBetweenTrainValidation) ?? 0) + (metricNumber(split.purgedBetweenValidationTest) ?? 0);
+  }
+  return seen ? totals : null;
+}
+
+function candidateMarketResult(id, artifact, digest, relativePath, splitCounts, suiteEndTime) {
+  const meta = RESEARCH_MARKET_META[id];
+  const v1 = metricsBlock(artifact.v1Test);
+  const v2 = metricsBlock(artifact.v2Test);
+  const comparison = deltaBlock(v1, v2);
+  const promotion = artifact.promotion && typeof artifact.promotion === 'object' ? artifact.promotion : {};
+  const shadowCandidate = typeof artifact.status === 'string' && artifact.status.startsWith('shadow_');
+  const reasons = Array.isArray(promotion.reasons) ? promotion.reasons.filter((r) => typeof r === 'string').slice(0, 8) : [];
+  const improvedOverall = comparison != null
+    && comparison.logLossImproved === true && comparison.eceImproved === true
+    && comparison.accuracyImproved === true && comparison.macroF1Improved === true;
+  return {
+    id,
+    label: meta.label,
+    market: meta.market,
+    timeframe: meta.timeframe,
+    status: typeof artifact.status === 'string' ? artifact.status : 'UNKNOWN',
+    activeModel: false,
+    // artifact.promotion.promoted=true 는 "shadow 후보로 등록"을 뜻한다. 활성 모델 승격이 아니므로
+    // UI 에서는 절대 승격 완료로 표시하지 않는다.
+    promoted: false,
+    shadowPromoted: promotion.promoted === true,
+    shadowCandidate,
+    promotionBlocked: true,
+    realtimeScannerApplied: false,
+    paperTrading: false,
+    verdict: shadowCandidate ? 'SHADOW_CANDIDATE_ISOLATED' : improvedOverall ? 'IMPROVED_NOT_PROMOTED' : 'RESEARCH_HOLD',
+    overallImproved: improvedOverall,
+    model: {
+      id: typeof artifact.model?.id === 'string' ? artifact.model.id : null,
+      type: typeof artifact.model?.modelType === 'string' ? artifact.model.modelType : null,
+      trained: artifact.model?.trained === true,
+    },
+    datasets: Array.isArray(artifact.sourceDatasets) ? artifact.sourceDatasets.filter((d) => typeof d === 'string').slice(0, 6) : [],
+    split: splitCounts,
+    baseline: v1,
+    candidate: v2,
+    comparison,
+    costs: { included: false, roundTripBps: null },
+    leakage: {
+      status: artifact.temporalSafety
+        && artifact.temporalSafety.fundingUsesOnlyRecordsAtOrBeforeAnchor === true
+        && artifact.temporalSafety.openInterestBackfillUsed === false
+        && artifact.temporalSafety.currentValuesAppliedToPast === false ? 'PASS' : 'UNKNOWN',
+      checks: artifact.temporalSafety && typeof artifact.temporalSafety === 'object'
+        ? Object.fromEntries(Object.entries(artifact.temporalSafety).filter(([, value]) => typeof value === 'boolean'))
+        : {},
+    },
+    reasons,
+    nextStep: shadowCandidate
+      ? 'shadow 후보 격리 유지: 실시간 검색기 미적용, 활성 모델 아님, 사용자 승인 전 승격 없음.'
+      : 'research_hold: 기준선 대비 종합 개선이 확인되지 않아 기존 모델을 유지합니다.',
+    dataPeriod: suiteEndTime ? { suiteEndTime } : null,
+    provenance: 'ACTUAL_RESEARCH_ARTIFACT',
+    evidence: { path: relativePath, sha256: digest },
+  };
+}
+
+function suiteMarketResult(id, artifact, digest, relativePath, statusEntry) {
+  const meta = RESEARCH_MARKET_META[id];
+  // 일부 suite 결과는 top-level, 일부(models[group])에 지표를 둔다. 둘 다 읽되 없는 값을 만들지 않는다.
+  const scoped = artifact?.models && typeof artifact.models === 'object' && artifact.models[id] && typeof artifact.models[id] === 'object'
+    ? artifact.models[id]
+    : null;
+  const source = scoped ?? artifact ?? {};
+  const baseline = metricsBlock(source.baselineTest);
+  const candidate = metricsBlock(source.candidateTest);
+  const rawComparison = source.comparison && typeof source.comparison === 'object' ? source.comparison : null;
+  const comparison = rawComparison
+    ? {
+        // logLossImprovement/eceImprovement 는 "개선량(양수=개선)"이므로 delta(후보-기준)로 부호를 뒤집는다.
+        logLossDelta: metricNumber(rawComparison.logLossDelta ?? (rawComparison.logLossImprovement != null ? -rawComparison.logLossImprovement : null)),
+        eceDelta: metricNumber(rawComparison.eceDelta ?? (rawComparison.eceImprovement != null ? -rawComparison.eceImprovement : null)),
+        accuracyDelta: metricNumber(rawComparison.accuracyDelta),
+        macroF1Delta: metricNumber(rawComparison.macroF1Delta),
+        logLossImproved: null,
+        eceImproved: null,
+        accuracyImproved: null,
+        macroF1Improved: null,
+      }
+    : deltaBlock(baseline, candidate);
+  if (comparison) {
+    // rawComparison 에 없는 지표는 기준선/후보 값으로 직접 계산한다(값을 만들지 않고 산출만 한다).
+    for (const [deltaKey, metricKey] of [['logLossDelta', 'logLoss'], ['eceDelta', 'ece'], ['accuracyDelta', 'accuracy'], ['macroF1Delta', 'macroF1']]) {
+      if (comparison[deltaKey] == null && baseline?.[metricKey] != null && candidate?.[metricKey] != null) {
+        comparison[deltaKey] = Number((candidate[metricKey] - baseline[metricKey]).toFixed(6));
+      }
+    }
+    comparison.logLossImproved = baseline?.logLoss != null && candidate?.logLoss != null ? candidate.logLoss < baseline.logLoss : null;
+    comparison.eceImproved = baseline?.ece != null && candidate?.ece != null ? candidate.ece < baseline.ece : null;
+    comparison.accuracyImproved = baseline?.accuracy != null && candidate?.accuracy != null ? candidate.accuracy > baseline.accuracy : null;
+    comparison.macroF1Improved = baseline?.macroF1 != null && candidate?.macroF1 != null ? candidate.macroF1 > baseline.macroF1 : null;
+  }
+  const classCounts = source.classCounts && typeof source.classCounts === 'object' ? source.classCounts : null;
+  const sumClasses = (bucket) => (bucket && typeof bucket === 'object'
+    ? Object.values(bucket).reduce((total, count) => total + (metricNumber(count) ?? 0), 0) : null);
+  const split = classCounts
+    ? { train: sumClasses(classCounts.train), validation: sumClasses(classCounts.validation), oos: sumClasses(classCounts.test), purged: null }
+    : baseline ? { train: null, validation: null, oos: baseline.samples, purged: null } : null;
+  const suiteDatasets = Array.isArray(artifact?.datasets) ? artifact.datasets : [];
+  const wantedDatasets = new Set(Array.isArray(source.sourceDatasets) ? source.sourceDatasets : []);
+  const matchedDatasets = suiteDatasets.filter((dataset) => wantedDatasets.size === 0 || wantedDatasets.has(dataset?.id));
+  const firstTimestamp = matchedDatasets.map((dataset) => metricNumber(dataset.firstTimestamp)).filter((value) => value != null);
+  const lastTimestamp = matchedDatasets.map((dataset) => metricNumber(dataset.lastTimestamp)).filter((value) => value != null);
+  const dataPeriod = firstTimestamp.length && lastTimestamp.length
+    ? { firstTimestamp: Math.min(...firstTimestamp), lastTimestamp: Math.max(...lastTimestamp), suiteEndTime: null }
+    : null;
+  const ml = statusEntry?.ml && typeof statusEntry.ml === 'object' ? statusEntry.ml : null;
+  const trading = statusEntry?.trading && typeof statusEntry.trading === 'object' ? statusEntry.trading : null;
+  const reasons = Array.isArray(ml?.reasons) ? ml.reasons.filter((r) => typeof r === 'string').slice(0, 8) : [];
+  const improvedOverall = comparison != null
+    && comparison.logLossImproved === true && comparison.eceImproved === true
+    && comparison.accuracyImproved === true && comparison.macroF1Improved === true;
+  return {
+    id,
+    label: meta.label,
+    market: meta.market,
+    timeframe: meta.timeframe,
+    status: typeof artifact?.status === 'string' ? artifact.status : 'MISSING',
+    activeModel: false,
+    promoted: false,
+    promotionBlocked: true,
+    realtimeScannerApplied: false,
+    paperTrading: false,
+    verdict: ml?.pass === true && improvedOverall ? 'IMPROVED_NOT_PROMOTED' : 'RESEARCH_HOLD',
+    overallImproved: improvedOverall,
+    model: {
+      id: typeof source.modelId === 'string' ? source.modelId : null,
+      type: null,
+      trained: null,
+    },
+    datasets: Array.isArray(source.sourceDatasets)
+      ? source.sourceDatasets.filter((item) => typeof item === 'string').slice(0, 8)
+      : Array.isArray(artifact?.symbols) ? artifact.symbols.filter((item) => typeof item === 'string').slice(0, 8) : [],
+    split,
+    baseline,
+    candidate,
+    comparison,
+    costs: {
+      included: trading?.summary?.roundTripBps != null,
+      roundTripBps: metricNumber(trading?.summary?.roundTripBps),
+      meanEvBps: metricNumber(trading?.summary?.meanEvBps),
+      trades: metricNumber(trading?.summary?.trades),
+    },
+    leakage: { status: null, checks: {} },
+    reasons: reasons.length
+      ? reasons
+      : Array.isArray(rawComparison?.reasons) ? rawComparison.reasons.filter((r) => typeof r === 'string').slice(0, 6)
+        : Array.isArray(trading?.failReasons) ? trading.failReasons.filter((r) => typeof r === 'string').slice(0, 6) : [],
+    nextStep: 'research_hold: 검증된 개선이 없으면 기존 기준선을 유지합니다.',
+    dataPeriod,
+    provenance: 'ACTUAL_RESEARCH_ARTIFACT',
+    evidence: { path: relativePath, sha256: digest },
+    trading: trading ? {
+      verdict: typeof trading.verdict === 'string' ? trading.verdict : null,
+      failReasons: Array.isArray(trading.failReasons) ? trading.failReasons.filter((r) => typeof r === 'string').slice(0, 6) : [],
+    } : null,
+  };
+}
+
+function summarizeExperimentRow(row) {
+  const reasons = row?.reasons ?? row?.ml?.reasons ?? row?.promotionReasons;
+  return {
+    ts: typeof row?.ts === 'string' ? row.ts : null,
+    target: typeof row?.target === 'string' ? row.target : null,
+    state: typeof row?.state === 'string' ? row.state : typeof row?.gate === 'string' ? row.gate : null,
+    mode: typeof row?.mode === 'string' ? row.mode : null,
+    focus: typeof row?.focus === 'string' ? row.focus.slice(0, 80) : null,
+    hypothesis: typeof row?.hypothesis === 'string' ? row.hypothesis.slice(0, 400) : null,
+    experimentKey: typeof row?.experimentKey === 'string' ? row.experimentKey : null,
+    reasons: Array.isArray(reasons) ? reasons.filter((r) => typeof r === 'string').slice(0, 6) : [],
+    failureStage: typeof row?.failedStage === 'string' ? row.failedStage : null,
+    model: typeof row?.model === 'string' ? row.model : null,
+    promotionState: typeof row?.promotionState === 'string' ? row.promotionState : null,
+  };
+}
+
+export async function readResearchMarkets({ labRoot = RESEARCH_LAB_ROOT } = {}) {
+  const root = resolve(labRoot);
+  const readJson = async (relative) => {
+    const text = await readTextOptional(join(root, ...relative));
+    if (text == null) return { value: null, digest: null, exists: false };
+    try { return { value: JSON.parse(text), digest: createHash('sha256').update(text).digest('hex'), exists: true }; }
+    catch { return { value: null, digest: createHash('sha256').update(text).digest('hex'), exists: true, invalid: true }; }
+  };
+  const [statusArtifact, historyText, futures15m, futures1h, derivatives, spot, kr, us, manifest] = await Promise.all([
+    readJson(RESEARCH_ARTIFACTS.status),
+    readTextOptional(join(root, ...RESEARCH_ARTIFACTS.history)),
+    readJson(RESEARCH_ARTIFACTS['crypto-futures-15m']),
+    readJson(RESEARCH_ARTIFACTS['crypto-futures-1h']),
+    readJson(RESEARCH_ARTIFACTS.derivatives),
+    readJson(RESEARCH_ARTIFACTS['spot-upbit-4h']),
+    readJson(RESEARCH_ARTIFACTS['kr-stock-1d']),
+    readJson(RESEARCH_ARTIFACTS['us-stock-1d']),
+    readJson(RESEARCH_ARTIFACTS.manifest),
+  ]);
+  const status = statusArtifact.value && typeof statusArtifact.value === 'object' ? statusArtifact.value : {};
+  const statusMarkets = status.markets && typeof status.markets === 'object' ? status.markets : {};
+  const derivativesModels = derivatives.value?.models && typeof derivatives.value.models === 'object' ? derivatives.value.models : {};
+  const suiteEndTime = metricNumber(derivatives.value?.suiteEndTime);
+  const markets = [];
+  if (futures15m.value && futures15m.digest) {
+    markets.push(candidateMarketResult('crypto-futures-15m', futures15m.value, futures15m.digest,
+      RESEARCH_ARTIFACTS['crypto-futures-15m'].join('/'), splitCountsFromDerivatives(derivatives.value, 'crypto-futures-15m', futures15m.value.sourceDatasets), suiteEndTime));
+  }
+  if (futures1h.value && futures1h.digest) {
+    markets.push(candidateMarketResult('crypto-futures-1h', futures1h.value, futures1h.digest,
+      RESEARCH_ARTIFACTS['crypto-futures-1h'].join('/'), splitCountsFromDerivatives(derivatives.value, 'crypto-futures-1h', futures1h.value.sourceDatasets), suiteEndTime));
+  }
+  for (const [id, artifact] of [['spot-upbit-4h', spot], ['kr-stock-1d', kr], ['us-stock-1d', us]]) {
+    if (artifact.value && artifact.digest) {
+      markets.push(suiteMarketResult(id, artifact.value, artifact.digest, RESEARCH_ARTIFACTS[id].join('/'), statusMarkets[id]));
+    }
+  }
+  const expectedIds = Object.keys(RESEARCH_MARKET_META);
+  const nowMs = Date.now();
+  const expectedShas = manifest.value?.artifacts && typeof manifest.value.artifacts === 'object' ? manifest.value.artifacts : {};
+  const shaState = (relativePath, actual) => {
+    const expected = typeof expectedShas[relativePath] === 'string' ? expectedShas[relativePath] : null;
+    if (!expected) return { status: 'UNRECORDED', expectedSha256: null, actualSha256: actual ?? null };
+    return { status: expected === actual ? 'OK' : 'WRONG_SHA', expectedSha256: expected, actualSha256: actual ?? null };
+  };
+  const schemaSourceFor = (id) => {
+    if (id.startsWith('crypto-futures')) return derivatives.value;
+    if (id === 'spot-upbit-4h') return spot.value;
+    if (id === 'kr-stock-1d') return kr.value;
+    if (id === 'us-stock-1d') return us.value;
+    return null;
+  };
+  const artifactMs = (value, keys) => {
+    for (const key of keys) {
+      const ms = metricNumber(value?.[key]);
+      if (ms != null) return ms;
+    }
+    return null;
+  };
+  for (const market of markets) {
+    market.integrity = shaState(market.evidence.path, market.evidence.sha256);
+    let sourceMs = artifactMs(schemaSourceFor(market.id), ['verifiedAt', 'suiteEndTime', 'generatedAt']);
+    if (sourceMs == null) {
+      const fallbackTs = statusMarkets?.[market.id]?.latestExperiment?.ts ?? statusMarkets?.[market.id]?.shadow?.at ?? null;
+      const parsed = typeof fallbackTs === 'string' ? Date.parse(fallbackTs) : NaN;
+      if (Number.isFinite(parsed)) sourceMs = parsed;
+    }
+    market.freshness = {
+      status: sourceMs == null ? 'UNKNOWN' : nowMs - sourceMs > RESEARCH_STALE_AFTER_MS ? 'STALE' : 'FRESH',
+      ageDays: sourceMs == null ? null : Number(((nowMs - sourceMs) / 86_400_000).toFixed(2)),
+      artifactAt: sourceMs == null ? null : new Date(sourceMs).toISOString(),
+      rule: 'STALE if age > 7 days (verifiedAt > suiteEndTime > generatedAt)',
+    };
+    market.oosComplete = market.split?.oos != null && market.split.oos > 0;
+    const verdictOk = market.integrity.status === 'OK';
+    market.dataStatus = market.integrity.status === 'WRONG_SHA' ? 'WRONG_SHA'
+      : market.status === 'INVALID' ? 'INVALID'
+        : market.freshness.status === 'STALE' ? 'STALE'
+          : verdictOk || market.integrity.status === 'UNRECORDED' ? 'OK' : 'INVALID';
+  }
+  // 존재하지 않는 시장은 숨기지 않고 MISSING 행으로 노출한다.
+  const observed = new Set(markets.map((market) => market.id));
+  for (const id of expectedIds) {
+    if (observed.has(id)) continue;
+    const meta = RESEARCH_MARKET_META[id];
+    markets.push({
+      id, label: meta.label, market: meta.market, timeframe: meta.timeframe,
+      status: 'MISSING', verdict: 'MISSING', activeModel: false, promoted: false,
+      shadowCandidate: null, shadowPromoted: null, promotionBlocked: true,
+      realtimeScannerApplied: false, paperTrading: false, overallImproved: null,
+      model: { id: null, type: null, trained: null }, datasets: [], split: null,
+      baseline: null, candidate: null, comparison: null,
+      costs: { included: null, roundTripBps: null }, leakage: { status: null, checks: {} },
+      reasons: [], nextStep: '산출물이 없습니다(MISSING). 값을 0이나 PASS로 대체하지 않습니다.',
+      dataPeriod: null, provenance: null, evidence: { path: null, sha256: null },
+      integrity: { status: 'MISSING', expectedSha256: null, actualSha256: null },
+      freshness: { status: 'UNKNOWN', ageDays: null, artifactAt: null, rule: 'STALE if age > 7 days' },
+      oosComplete: false, dataStatus: 'MISSING',
+    });
+  }
+  markets.sort((a, b) => expectedIds.indexOf(a.id) - expectedIds.indexOf(b.id));
+  const ids = new Set(markets.filter((market) => market.dataStatus !== 'MISSING').map((market) => market.id));
+  const experiments = [];
+  if (historyText) {
+    for (const line of historyText.trim().split('\n').slice(-40)) {
+      if (!line.trim()) continue;
+      try { experiments.push(summarizeExperimentRow(JSON.parse(line))); } catch { /* skip malformed line, never fabricate */ }
+    }
+  }
+  experiments.reverse();
+  // 동일 experimentKey는 최신 1건만 표시한다(사이클 중복 표시 방지).
+  const seenKeys = new Set();
+  const dedupedExperiments = [];
+  let duplicateExperimentKeys = 0;
+  let missingKeyExperiments = 0;
+  for (const row of experiments) {
+    if (!row.experimentKey) { missingKeyExperiments += 1; dedupedExperiments.push(row); continue; }
+    if (seenKeys.has(row.experimentKey)) { duplicateExperimentKeys += 1; continue; }
+    seenKeys.add(row.experimentKey);
+    dedupedExperiments.push(row);
+  }
+  const presentByKey = {
+    status: statusArtifact.exists, history: historyText != null, derivatives: derivatives.exists,
+    'crypto-futures-15m': futures15m.exists, 'crypto-futures-1h': futures1h.exists,
+    'spot-upbit-4h': spot.exists, 'kr-stock-1d': kr.exists, 'us-stock-1d': us.exists,
+  };
+  const digests = {
+    status: statusArtifact.digest, derivatives: derivatives.digest,
+    'crypto-futures-15m': futures15m.digest, 'crypto-futures-1h': futures1h.digest,
+    'spot-upbit-4h': spot.digest, 'kr-stock-1d': kr.digest, 'us-stock-1d': us.digest,
+    history: historyText == null ? null : createHash('sha256').update(historyText).digest('hex'),
+  };
+  const artifactEntries = Object.entries(RESEARCH_ARTIFACTS).map(([key, relative]) => ({
+    key, path: relative.join('/'), present: presentByKey[key] === true,
+  }));
+  return {
+    schema: 'research-markets-v1',
+    generatedAt: Date.now(),
+    present: markets.length > 0,
+    markets,
+    experiments: dedupedExperiments.slice(0, 20),
+    experimentCount: dedupedExperiments.length,
+    duplicateExperimentKeys,
+    missingKeyExperiments,
+    latestRule: '시장별 최신 결과 = max(verifiedAt, suiteEndTime, generatedAt). 동일 experimentKey는 최신 1건만 표시. 7일 초과 시 STALE.',
+    shaRule: 'research-center-artifacts.sha256.json 기준 SHA256 비교. 불일치 시 WRONG_SHA, 기준 없음은 UNRECORDED.',
+    integrity: {
+      expectedMarkets: expectedIds,
+      observedMarkets: [...ids],
+      missingMarkets: expectedIds.filter((id) => !ids.has(id)),
+      statusArtifactMarkets: Object.keys(statusMarkets),
+      statusArtifactMissingCandidateMarkets: expectedIds.filter((id) => !(id in statusMarkets)),
+      artifacts: artifactEntries.map((entry) => ({ key: entry.key, path: entry.path, present: presentByKey[entry.key], sha256: digests[entry.key] ?? null })),
+      generatedAt: typeof status.generatedAt === 'string' ? status.generatedAt : null,
+      knownGaps: status.knownGaps && typeof status.knownGaps === 'object' ? status.knownGaps : null,
+    },
+    safety: { executionAuthority: 'NONE', autoActivation: false, promotionByUi: false, readOnly: true },
+  };
+}
+
 export async function buildResearchOverview({ stateRoot = DEFAULT_STATE_ROOT } = {}) {
   const root = resolve(stateRoot);
   const cycleValues = await Promise.all(PROFILES.map((profile) => readJsonOptional(join(root, 'latest', `${profile}.json`))));
   const cycles = cycleValues.map((value, index) => summarizeCycle(PROFILES[index], value));
+  const researchMarkets = await readResearchMarkets();
   const [paperRuntimeRaw, paperLedgerRaw, shadowSummaryRaw, shadowStateRaw, liquidityIndependence, candidatePerformance, temporalCryptoRaw, factoryRuntime] = await Promise.all([
     readJsonOptional(join(root, 'forward', 'paper', 'status', 'runtime-status.json')),
     readJsonOptional(join(root, 'forward', 'paper', 'state', 'recurring-paper-loop.json')),
@@ -941,6 +1360,7 @@ export async function buildResearchOverview({ stateRoot = DEFAULT_STATE_ROOT } =
       temporalCryptoFutures: temporalCrypto,
     }),
     factory: factoryRuntime,
+    researchMarkets,
     paper: Object.freeze({ runtime: paperRuntime, ledger: paperLedger, candidatePerformance }),
     shadow: Object.freeze({ groups: shadowGroups, records: shadowRecords, canonicalHandoffs: shadowCanonicalHandoffs }),
     profitability: Object.freeze({

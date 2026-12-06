@@ -1,0 +1,62 @@
+[
+  {
+    "id": "H-ema-fast-cross",
+    "executor": "smoke-trend",
+    "window": {
+      "from": 1772409600000,
+      "to": 1774224000000
+    },
+    "spec": {
+      "emaFast": 9,
+      "emaSlow": 21,
+      "tpAtrMult": 1,
+      "slAtrMult": 2.5,
+      "horizonBars": 32
+    }
+  },
+  {
+    "id": "H-ema-mid-cross",
+    "executor": "smoke-trend",
+    "window": {
+      "from": 1772409600000,
+      "to": 1774224000000
+    },
+    "spec": {
+      "emaFast": 20,
+      "emaSlow": 50,
+      "tpAtrMult": 1,
+      "slAtrMult": 2.5,
+      "horizonBars": 32
+    }
+  },
+  {
+    "id": "H-ema-slow-cross",
+    "executor": "smoke-trend",
+    "window": {
+      "from": 1772409600000,
+      "to": 1774224000000
+    },
+    "spec": {
+      "emaFast": 50,
+      "emaSlow": 100,
+      "tpAtrMult": 1.5,
+      "slAtrMult": 2.5,
+      "horizonBars": 48
+    }
+  },
+  {
+    "id": "H-ema-fast-tight-tp",
+    "executor": "smoke-trend",
+    "window": {
+      "from": 1772409600000,
+      "to": 1774224000000
+    },
+    "spec": {
+      "emaFast": 9,
+      "emaSlow": 21,
+      "tpAtrMult": 0.75,
+      "slAtrMult": 1.5,
+      "horizonBars": 32
+    }
+  }
+]

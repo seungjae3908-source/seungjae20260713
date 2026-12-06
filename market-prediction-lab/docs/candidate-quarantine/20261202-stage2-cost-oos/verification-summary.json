@@ -1,0 +1,2415 @@
+{
+  "schema": "stage2-verification-summary-v1",
+  "generatedAt": "2026-12-01T23:31:08.116Z",
+  "groups": {
+    "crypto-futures-15m": {
+      "testAnchors": 356,
+      "datasets": [
+        "btcusdt-futures-15m-52d",
+        "ethusdt-futures-15m-52d"
+      ],
+      "labelDistribution": {
+        "bullish": 132,
+        "neutral": 90,
+        "bearish": 134
+      },
+      "signalDistribution": {
+        "v1": {
+          "long": 23,
+          "short": 34,
+          "noTrade": 299,
+          "noTradeRatio": 0.8399
+        },
+        "v2": {
+          "long": 33,
+          "short": 46,
+          "noTrade": 277,
+          "noTradeRatio": 0.7781
+        }
+      },
+      "costs": {
+        "assumed_costsjson": {
+          "scenario": "assumed_costsjson",
+          "results": {
+            "v1": {
+              "pooled": {
+                "trades": 57,
+                "anchors": 356,
+                "noTrade": 299,
+                "noTradeRatio": 0.8399,
+                "grossBps": -148.99,
+                "feeBpsPaid": 513,
+                "slippageBps": 171,
+                "fundingBps": -3.13,
+                "netBps": -829.86,
+                "netEvBpsPerTrade": -14.56,
+                "hitRate": 0.4737,
+                "profitFactor": null,
+                "mddBps": -961.99,
+                "mddBasis": "dataset 별 MDD 중 최악값(구간이 겹치지 않아 합산 불가)",
+                "netUsdtPer1000Notional": -82.99,
+                "longTrades": 23,
+                "shortTrades": 34
+              },
+              "perDataset": {
+                "btcusdt-futures-15m-52d": {
+                  "all": {
+                    "trades": 23,
+                    "grossBps": 205.36,
+                    "feeBpsPaid": 207,
+                    "slippageBps": 69,
+                    "fundingBps": -0.73,
+                    "netBps": -69.91,
+                    "netEvBpsPerTrade": -3.04,
+                    "hitRate": 0.5652,
+                    "profitFactor": 0.9137,
+                    "mddBps": -501.25,
+                    "avgWinBps": 56.95,
+                    "avgLossBps": -81.03
+                  },
+                  "long": {
+                    "trades": 10,
+                    "grossBps": 363.64,
+                    "feeBpsPaid": 90,
+                    "slippageBps": 30,
+                    "fundingBps": 1.45,
+                    "netBps": 242.19,
+                    "netEvBpsPerTrade": 24.22,
+                    "hitRate": 0.6,
+                    "profitFactor": 2.3235,
+                    "mddBps": -182.99,
+                    "avgWinBps": 70.86,
+                    "avgLossBps": -45.75
+                  },
+                  "short": {
+                    "trades": 13,
+                    "grossBps": -158.28,
+                    "feeBpsPaid": 117,
+                    "slippageBps": 39,
+                    "fundingBps": -2.18,
+                    "netBps": -312.1,
+                    "netEvBpsPerTrade": -24.01,
+                    "hitRate": 0.5385,
+                    "profitFactor": 0.5025,
+                    "mddBps": -490.98,
+                    "avgWinBps": 45.03,
+                    "avgLossBps": -104.55
+                  },
+                  "noTradeAnchors": 155,
+                  "noTradeRatio": 0.8708
+                },
+                "ethusdt-futures-15m-52d": {
+                  "all": {
+                    "trades": 34,
+                    "grossBps": -354.35,
+                    "feeBpsPaid": 306,
+                    "slippageBps": 102,
+                    "fundingBps": -2.4,
+                    "netBps": -759.95,
+                    "netEvBpsPerTrade": -22.35,
+                    "hitRate": 0.4118,
+                    "profitFactor": 0.4744,
+                    "mddBps": -961.99,
+                    "avgWinBps": 49,
+                    "avgLossBps": -72.3
+                  },
+                  "long": {
+                    "trades": 13,
+                    "grossBps": 237.88,
+                    "feeBpsPaid": 117,
+                    "slippageBps": 39,
+                    "fundingBps": 0.97,
+                    "netBps": 80.91,
+                    "netEvBpsPerTrade": 6.22,
+                    "hitRate": 0.5385,
+                    "profitFactor": 1.2186,
+                    "mddBps": -164.79,
+                    "avgWinBps": 64.44,
+                    "avgLossBps": -61.7
+                  },
+                  "short": {
+                    "trades": 21,
+                    "grossBps": -592.23,
+                    "feeBpsPaid": 189,
+                    "slippageBps": 63,
+                    "fundingBps": -3.37,
+                    "netBps": -840.86,
+                    "netEvBpsPerTrade": -40.04,
+                    "hitRate": 0.3333,
+                    "profitFactor": 0.2184,
+                    "mddBps": -949.89,
+                    "avgWinBps": 33.56,
+                    "avgLossBps": -76.84
+                  },
+                  "noTradeAnchors": 144,
+                  "noTradeRatio": 0.809
+                }
+              }
+            },
+            "v2": {
+              "pooled": {
+                "trades": 79,
+                "anchors": 356,
+                "noTrade": 277,
+                "noTradeRatio": 0.7781,
+                "grossBps": 476.32,
+                "feeBpsPaid": 711,
+                "slippageBps": 237,
+                "fundingBps": -0.65,
+                "netBps": -471.03,
+                "netEvBpsPerTrade": -5.96,
+                "hitRate": 0.4683,
+                "profitFactor": null,
+                "mddBps": -658.61,
+                "mddBasis": "dataset 별 MDD 중 최악값(구간이 겹치지 않아 합산 불가)",
+                "netUsdtPer1000Notional": -47.1,
+                "longTrades": 33,
+                "shortTrades": 46
+              },
+              "perDataset": {
+                "btcusdt-futures-15m-52d": {
+                  "all": {
+                    "trades": 29,
+                    "grossBps": 233.69,
+                    "feeBpsPaid": 261,
+                    "slippageBps": 87,
+                    "fundingBps": -0.3,
+                    "netBps": -114.01,
+                    "netEvBpsPerTrade": -3.93,
+                    "hitRate": 0.5517,
+                    "profitFactor": 0.8917,
+                    "mddBps": -613.71,
+                    "avgWinBps": 58.68,
+                    "avgLossBps": -80.99
+                  },
+                  "long": {
+                    "trades": 9,
+                    "grossBps": 412.62,
+                    "feeBpsPaid": 81,
+                    "slippageBps": 27,
+                    "fundingBps": 1.45,
+                    "netBps": 303.17,
+                    "netEvBpsPerTrade": 33.69,
+                    "hitRate": 0.7778,
+                    "profitFactor": 2.9286,
+                    "mddBps": -157.2,
+                    "avgWinBps": 65.77,
+                    "avgLossBps": -78.6
+                  },
+                  "short": {
+                    "trades": 20,
+                    "grossBps": -178.93,
+                    "feeBpsPaid": 180,
+                    "slippageBps": 60,
+                    "fundingBps": -1.75,
+                    "netBps": -417.18,
+                    "netEvBpsPerTrade": -20.86,
+                    "hitRate": 0.45,
+                    "profitFactor": 0.5342,
+                    "mddBps": -595.85,
+                    "avgWinBps": 53.17,
+                    "avgLossBps": -81.43
+                  },
+                  "noTradeAnchors": 149,
+                  "noTradeRatio": 0.8371
+                },
+                "ethusdt-futures-15m-52d": {
+                  "all": {
+                    "trades": 50,
+                    "grossBps": 242.63,
+                    "feeBpsPaid": 450,
+                    "slippageBps": 150,
+                    "fundingBps": -0.35,
+                    "netBps": -357.02,
+                    "netEvBpsPerTrade": -7.14,
+                    "hitRate": 0.42,
+                    "profitFactor": 0.7745,
+                    "mddBps": -658.61,
+                    "avgWinBps": 58.38,
+                    "avgLossBps": -54.59
+                  },
+                  "long": {
+                    "trades": 24,
+                    "grossBps": 503.18,
+                    "feeBpsPaid": 216,
+                    "slippageBps": 72,
+                    "fundingBps": 1.42,
+                    "netBps": 213.76,
+                    "netEvBpsPerTrade": 8.91,
+                    "hitRate": 0.4167,
+                    "profitFactor": 1.3889,
+                    "mddBps": -314.26,
+                    "avgWinBps": 76.34,
+                    "avgLossBps": -39.26
+                  },
+                  "short": {
+                    "trades": 26,
+                    "grossBps": -260.55,
+                    "feeBpsPaid": 234,
+                    "slippageBps": 78,
+                    "fundingBps": -1.77,
+                    "netBps": -570.78,
+                    "netEvBpsPerTrade": -21.95,
+                    "hitRate": 0.4231,
+                    "profitFactor": 0.4477,
+                    "mddBps": -646.96,
+                    "avgWinBps": 42.06,
+                    "avgLossBps": -68.9
+                  },
+                  "noTradeAnchors": 128,
+                  "noTradeRatio": 0.7191
+                }
+              }
+            }
+          }
+        },
+        "measured_maker": {
+          "scenario": "measured_maker",
+          "results": {
+            "v1": {
+              "pooled": {
+                "trades": 57,
+                "anchors": 356,
+                "noTrade": 299,
+                "noTradeRatio": 0.8399,
+                "grossBps": -148.99,
+                "feeBpsPaid": 228,
+                "slippageBps": 228,
+                "fundingBps": -3.13,
+                "netBps": -601.86,
+                "netEvBpsPerTrade": -10.56,
+                "hitRate": 0.5088,
+                "profitFactor": null,
+                "mddBps": -861.99,
+                "mddBasis": "dataset 별 MDD 중 최악값(구간이 겹치지 않아 합산 불가)",
+                "netUsdtPer1000Notional": -60.19,
+                "longTrades": 23,
+                "shortTrades": 34
+              },
+              "perDataset": {
+                "btcusdt-futures-15m-52d": {
+                  "all": {
+                    "trades": 23,
+                    "grossBps": 205.36,
+                    "feeBpsPaid": 92,
+                    "slippageBps": 92,
+                    "fundingBps": -0.73,
+                    "netBps": 22.09,
+                    "netEvBpsPerTrade": 0.96,
+                    "hitRate": 0.5652,
+                    "profitFactor": 1.0287,
+                    "mddBps": -478.98,
+                    "avgWinBps": 60.95,
+                    "avgLossBps": -77.03
+                  },
+                  "long": {
+                    "trades": 10,
+                    "grossBps": 363.64,
+                    "feeBpsPaid": 40,
+                    "slippageBps": 40,
+                    "fundingBps": 1.45,
+                    "netBps": 282.19,
+                    "netEvBpsPerTrade": 28.22,
+                    "hitRate": 0.6,
+                    "profitFactor": 2.6899,
+                    "mddBps": -166.99,
+                    "avgWinBps": 74.86,
+                    "avgLossBps": -41.75
+                  },
+                  "short": {
+                    "trades": 13,
+                    "grossBps": -158.28,
+                    "feeBpsPaid": 52,
+                    "slippageBps": 52,
+                    "fundingBps": -2.18,
+                    "netBps": -260.1,
+                    "netEvBpsPerTrade": -20.01,
+                    "hitRate": 0.5385,
+                    "profitFactor": 0.5689,
+                    "mddBps": -478.98,
+                    "avgWinBps": 49.03,
+                    "avgLossBps": -100.55
+                  },
+                  "noTradeAnchors": 155,
+                  "noTradeRatio": 0.8708
+                },
+                "ethusdt-futures-15m-52d": {
+                  "all": {
+                    "trades": 34,
+                    "grossBps": -354.35,
+                    "feeBpsPaid": 136,
+                    "slippageBps": 136,
+                    "fundingBps": -2.4,
+                    "netBps": -623.95,
+                    "netEvBpsPerTrade": -18.35,
+                    "hitRate": 0.4706,
+                    "profitFactor": 0.5455,
+                    "mddBps": -861.99,
+                    "avgWinBps": 46.81,
+                    "avgLossBps": -76.27
+                  },
+                  "long": {
+                    "trades": 13,
+                    "grossBps": 237.88,
+                    "feeBpsPaid": 52,
+                    "slippageBps": 52,
+                    "fundingBps": 0.97,
+                    "netBps": 132.91,
+                    "netEvBpsPerTrade": 10.22,
+                    "hitRate": 0.6154,
+                    "profitFactor": 1.3805,
+                    "mddBps": -160.79,
+                    "avgWinBps": 60.27,
+                    "avgLossBps": -69.85
+                  },
+                  "short": {
+                    "trades": 21,
+                    "grossBps": -592.23,
+                    "feeBpsPaid": 84,
+                    "slippageBps": 84,
+                    "fundingBps": -3.37,
+                    "netBps": -756.86,
+                    "netEvBpsPerTrade": -36.04,
+                    "hitRate": 0.381,
+                    "profitFactor": 0.2606,
+                    "mddBps": -885.89,
+                    "avgWinBps": 33.35,
+                    "avgLossBps": -78.74
+                  },
+                  "noTradeAnchors": 144,
+                  "noTradeRatio": 0.809
+                }
+              }
+            },
+            "v2": {
+              "pooled": {
+                "trades": 79,
+                "anchors": 356,
+                "noTrade": 277,
+                "noTradeRatio": 0.7781,
+                "grossBps": 476.32,
+                "feeBpsPaid": 316,
+                "slippageBps": 316,
+                "fundingBps": -0.65,
+                "netBps": -155.03,
+                "netEvBpsPerTrade": -1.96,
+                "hitRate": 0.4937,
+                "profitFactor": null,
+                "mddBps": -545.25,
+                "mddBasis": "dataset 별 MDD 중 최악값(구간이 겹치지 않아 합산 불가)",
+                "netUsdtPer1000Notional": -15.5,
+                "longTrades": 33,
+                "shortTrades": 46
+              },
+              "perDataset": {
+                "btcusdt-futures-15m-52d": {
+                  "all": {
+                    "trades": 29,
+                    "grossBps": 233.69,
+                    "feeBpsPaid": 116,
+                    "slippageBps": 116,
+                    "fundingBps": -0.3,
+                    "netBps": 1.99,
+                    "netEvBpsPerTrade": 0.07,
+                    "hitRate": 0.5517,
+                    "profitFactor": 1.002,
+                    "mddBps": -533.71,
+                    "avgWinBps": 62.68,
+                    "avgLossBps": -76.99
+                  },
+                  "long": {
+                    "trades": 9,
+                    "grossBps": 412.62,
+                    "feeBpsPaid": 36,
+                    "slippageBps": 36,
+                    "fundingBps": 1.45,
+                    "netBps": 339.17,
+                    "netEvBpsPerTrade": 37.69,
+                    "hitRate": 0.7778,
+                    "profitFactor": 3.2733,
+                    "mddBps": -149.2,
+                    "avgWinBps": 69.77,
+                    "avgLossBps": -74.6
+                  },
+                  "short": {
+                    "trades": 20,
+                    "grossBps": -178.93,
+                    "feeBpsPaid": 80,
+                    "slippageBps": 80,
+                    "fundingBps": -1.75,
+                    "netBps": -337.18,
+                    "netEvBpsPerTrade": -16.86,
+                    "hitRate": 0.45,
+                    "profitFactor": 0.6041,
+                    "mddBps": -557.23,
+                    "avgWinBps": 57.17,
+                    "avgLossBps": -77.43
+                  },
+                  "noTradeAnchors": 149,
+                  "noTradeRatio": 0.8371
+                },
+                "ethusdt-futures-15m-52d": {
+                  "all": {
+                    "trades": 50,
+                    "grossBps": 242.63,
+                    "feeBpsPaid": 200,
+                    "slippageBps": 200,
+                    "fundingBps": -0.35,
+                    "netBps": -157.02,
+                    "netEvBpsPerTrade": -3.14,
+                    "hitRate": 0.46,
+                    "profitFactor": 0.8934,
+                    "mddBps": -545.25,
+                    "avgWinBps": 57.23,
+                    "avgLossBps": -54.57
+                  },
+                  "long": {
+                    "trades": 24,
+                    "grossBps": 503.18,
+                    "feeBpsPaid": 96,
+                    "slippageBps": 96,
+                    "fundingBps": 1.42,
+                    "netBps": 309.76,
+                    "netEvBpsPerTrade": 12.91,
+                    "hitRate": 0.4583,
+                    "profitFactor": 1.624,
+                    "mddBps": -277.07,
+                    "avgWinBps": 73.29,
+                    "avgLossBps": -38.19
+                  },
+                  "short": {
+                    "trades": 26,
+                    "grossBps": -260.55,
+                    "feeBpsPaid": 104,
+                    "slippageBps": 104,
+                    "fundingBps": -1.77,
+                    "netBps": -466.78,
+                    "netEvBpsPerTrade": -17.95,
+                    "hitRate": 0.4615,
+                    "profitFactor": 0.5222,
+                    "mddBps": -574.96,
+                    "avgWinBps": 42.51,
+                    "avgLossBps": -69.78
+                  },
+                  "noTradeAnchors": 128,
+                  "noTradeRatio": 0.7191
+                }
+              }
+            }
+          }
+        },
+        "measured_taker": {
+          "scenario": "measured_taker",
+          "results": {
+            "v1": {
+              "pooled": {
+                "trades": 57,
+                "anchors": 356,
+                "noTrade": 299,
+                "noTradeRatio": 0.8399,
+                "grossBps": -148.99,
+                "feeBpsPaid": 684,
+                "slippageBps": 228,
+                "fundingBps": -3.13,
+                "netBps": -1057.86,
+                "netEvBpsPerTrade": -18.56,
+                "hitRate": 0.4561,
+                "profitFactor": null,
+                "mddBps": -1061.99,
+                "mddBasis": "dataset 별 MDD 중 최악값(구간이 겹치지 않아 합산 불가)",
+                "netUsdtPer1000Notional": -105.79,
+                "longTrades": 23,
+                "shortTrades": 34
+              },
+              "perDataset": {
+                "btcusdt-futures-15m-52d": {
+                  "all": {
+                    "trades": 23,
+                    "grossBps": 205.36,
+                    "feeBpsPaid": 276,
+                    "slippageBps": 92,
+                    "fundingBps": -0.73,
+                    "netBps": -161.91,
+                    "netEvBpsPerTrade": -7.04,
+                    "hitRate": 0.5217,
+                    "profitFactor": 0.8101,
+                    "mddBps": -557.25,
+                    "avgWinBps": 57.54,
+                    "avgLossBps": -77.49
+                  },
+                  "long": {
+                    "trades": 10,
+                    "grossBps": 363.64,
+                    "feeBpsPaid": 120,
+                    "slippageBps": 40,
+                    "fundingBps": 1.45,
+                    "netBps": 202.19,
+                    "netEvBpsPerTrade": 20.22,
+                    "hitRate": 0.6,
+                    "profitFactor": 2.0161,
+                    "mddBps": -198.99,
+                    "avgWinBps": 66.86,
+                    "avgLossBps": -49.75
+                  },
+                  "short": {
+                    "trades": 13,
+                    "grossBps": -158.28,
+                    "feeBpsPaid": 156,
+                    "slippageBps": 52,
+                    "fundingBps": -2.18,
+                    "netBps": -364.1,
+                    "netEvBpsPerTrade": -28.01,
+                    "hitRate": 0.4615,
+                    "profitFactor": 0.4428,
+                    "mddBps": -504.87,
+                    "avgWinBps": 48.22,
+                    "avgLossBps": -93.35
+                  },
+                  "noTradeAnchors": 155,
+                  "noTradeRatio": 0.8708
+                },
+                "ethusdt-futures-15m-52d": {
+                  "all": {
+                    "trades": 34,
+                    "grossBps": -354.35,
+                    "feeBpsPaid": 408,
+                    "slippageBps": 136,
+                    "fundingBps": -2.4,
+                    "netBps": -895.95,
+                    "netEvBpsPerTrade": -26.35,
+                    "hitRate": 0.4118,
+                    "profitFactor": 0.4129,
+                    "mddBps": -1061.99,
+                    "avgWinBps": 45,
+                    "avgLossBps": -76.3
+                  },
+                  "long": {
+                    "trades": 13,
+                    "grossBps": 237.88,
+                    "feeBpsPaid": 156,
+                    "slippageBps": 52,
+                    "fundingBps": 0.97,
+                    "netBps": 28.91,
+                    "netEvBpsPerTrade": 2.22,
+                    "hitRate": 0.5385,
+                    "profitFactor": 1.0733,
+                    "mddBps": -168.79,
+                    "avgWinBps": 60.44,
+                    "avgLossBps": -65.7
+                  },
+                  "short": {
+                    "trades": 21,
+                    "grossBps": -592.23,
+                    "feeBpsPaid": 252,
+                    "slippageBps": 84,
+                    "fundingBps": -3.37,
+                    "netBps": -924.86,
+                    "netEvBpsPerTrade": -44.04,
+                    "hitRate": 0.3333,
+                    "profitFactor": 0.1828,
+                    "mddBps": -1013.89,
+                    "avgWinBps": 29.56,
+                    "avgLossBps": -80.84
+                  },
+                  "noTradeAnchors": 144,
+                  "noTradeRatio": 0.809
+                }
+              }
+            },
+            "v2": {
+              "pooled": {
+                "trades": 79,
+                "anchors": 356,
+                "noTrade": 277,
+                "noTradeRatio": 0.7781,
+                "grossBps": 476.32,
+                "feeBpsPaid": 948,
+                "slippageBps": 316,
+                "fundingBps": -0.65,
+                "netBps": -787.03,
+                "netEvBpsPerTrade": -9.96,
+                "hitRate": 0.4557,
+                "profitFactor": null,
+                "mddBps": -782.61,
+                "mddBasis": "dataset 별 MDD 중 최악값(구간이 겹치지 않아 합산 불가)",
+                "netUsdtPer1000Notional": -78.7,
+                "longTrades": 33,
+                "shortTrades": 46
+              },
+              "perDataset": {
+                "btcusdt-futures-15m-52d": {
+                  "all": {
+                    "trades": 29,
+                    "grossBps": 233.69,
+                    "feeBpsPaid": 348,
+                    "slippageBps": 116,
+                    "fundingBps": -0.3,
+                    "netBps": -230.01,
+                    "netEvBpsPerTrade": -7.93,
+                    "hitRate": 0.5517,
+                    "profitFactor": 0.7918,
+                    "mddBps": -693.71,
+                    "avgWinBps": 54.68,
+                    "avgLossBps": -84.99
+                  },
+                  "long": {
+                    "trades": 9,
+                    "grossBps": 412.62,
+                    "feeBpsPaid": 108,
+                    "slippageBps": 36,
+                    "fundingBps": 1.45,
+                    "netBps": 267.17,
+                    "netEvBpsPerTrade": 29.69,
+                    "hitRate": 0.7778,
+                    "profitFactor": 2.6173,
+                    "mddBps": -165.2,
+                    "avgWinBps": 61.77,
+                    "avgLossBps": -82.6
+                  },
+                  "short": {
+                    "trades": 20,
+                    "grossBps": -178.93,
+                    "feeBpsPaid": 240,
+                    "slippageBps": 80,
+                    "fundingBps": -1.75,
+                    "netBps": -497.18,
+                    "netEvBpsPerTrade": -24.86,
+                    "hitRate": 0.45,
+                    "profitFactor": 0.4709,
+                    "mddBps": -651.85,
+                    "avgWinBps": 49.17,
+                    "avgLossBps": -85.43
+                  },
+                  "noTradeAnchors": 149,
+                  "noTradeRatio": 0.8371
+                },
+                "ethusdt-futures-15m-52d": {
+                  "all": {
+                    "trades": 50,
+                    "grossBps": 242.63,
+                    "feeBpsPaid": 600,
+                    "slippageBps": 200,
+                    "fundingBps": -0.35,
+                    "netBps": -557.02,
+                    "netEvBpsPerTrade": -11.14,
+                    "hitRate": 0.4,
+                    "profitFactor": 0.6727,
+                    "mddBps": -782.61,
+                    "avgWinBps": 57.23,
+                    "avgLossBps": -56.72
+                  },
+                  "long": {
+                    "trades": 24,
+                    "grossBps": 503.18,
+                    "feeBpsPaid": 288,
+                    "slippageBps": 96,
+                    "fundingBps": 1.42,
+                    "netBps": 117.76,
+                    "netEvBpsPerTrade": 4.91,
+                    "hitRate": 0.4167,
+                    "profitFactor": 1.1944,
+                    "mddBps": -357.16,
+                    "avgWinBps": 72.34,
+                    "avgLossBps": -43.26
+                  },
+                  "short": {
+                    "trades": 26,
+                    "grossBps": -260.55,
+                    "feeBpsPaid": 312,
+                    "slippageBps": 104,
+                    "fundingBps": -1.77,
+                    "netBps": -674.78,
+                    "netEvBpsPerTrade": -25.95,
+                    "hitRate": 0.3846,
+                    "profitFactor": 0.3843,
+                    "mddBps": -718.96,
+                    "avgWinBps": 42.13,
+                    "avgLossBps": -68.5
+                  },
+                  "noTradeAnchors": 128,
+                  "noTradeRatio": 0.7191
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "crypto-futures-1h": {
+      "testAnchors": 256,
+      "datasets": [
+        "btcusdt-futures-1h-83d",
+        "ethusdt-futures-1h-83d"
+      ],
+      "labelDistribution": {
+        "bullish": 107,
+        "neutral": 39,
+        "bearish": 110
+      },
+      "signalDistribution": {
+        "v1": {
+          "long": 0,
+          "short": 23,
+          "noTrade": 233,
+          "noTradeRatio": 0.9102
+        },
+        "v2": {
+          "long": 3,
+          "short": 22,
+          "noTrade": 231,
+          "noTradeRatio": 0.9023
+        }
+      },
+      "costs": {
+        "assumed_costsjson": {
+          "scenario": "assumed_costsjson",
+          "results": {
+            "v1": {
+              "pooled": {
+                "trades": 23,
+                "anchors": 256,
+                "noTrade": 233,
+                "noTradeRatio": 0.9102,
+                "grossBps": -4284.87,
+                "feeBpsPaid": 207,
+                "slippageBps": 69,
+                "fundingBps": 7.23,
+                "netBps": -4568.1,
+                "netEvBpsPerTrade": -198.61,
+                "hitRate": 0.3044,
+                "profitFactor": null,
+                "mddBps": -3907.05,
+                "mddBasis": "dataset 별 MDD 중 최악값(구간이 겹치지 않아 합산 불가)",
+                "netUsdtPer1000Notional": -456.81,
+                "longTrades": 0,
+                "shortTrades": 23
+              },
+              "perDataset": {
+                "btcusdt-futures-1h-83d": {
+                  "all": {
+                    "trades": 10,
+                    "grossBps": -1507.66,
+                    "feeBpsPaid": 90,
+                    "slippageBps": 30,
+                    "fundingBps": 1.72,
+                    "netBps": -1629.38,
+                    "netEvBpsPerTrade": -162.94,
+                    "hitRate": 0.4,
+                    "profitFactor": 0.4334,
+                    "mddBps": -2875.79,
+                    "avgWinBps": 311.6,
+                    "avgLossBps": -479.3
+                  },
+                  "long": {
+                    "trades": 0,
+                    "grossBps": 0,
+                    "feeBpsPaid": 0,
+                    "slippageBps": 0,
+                    "fundingBps": 0,
+                    "netBps": 0,
+                    "netEvBpsPerTrade": null,
+                    "hitRate": null,
+                    "profitFactor": null,
+                    "mddBps": null,
+                    "avgWinBps": null,
+                    "avgLossBps": null
+                  },
+                  "short": {
+                    "trades": 10,
+                    "grossBps": -1507.66,
+                    "feeBpsPaid": 90,
+                    "slippageBps": 30,
+                    "fundingBps": 1.72,
+                    "netBps": -1629.38,
+                    "netEvBpsPerTrade": -162.94,
+                    "hitRate": 0.4,
+                    "profitFactor": 0.4334,
+                    "mddBps": -2875.79,
+                    "avgWinBps": 311.6,
+                    "avgLossBps": -479.3
+                  },
+                  "noTradeAnchors": 118,
+                  "noTradeRatio": 0.9219
+                },
+                "ethusdt-futures-1h-83d": {
+                  "all": {
+                    "trades": 13,
+                    "grossBps": -2777.21,
+                    "feeBpsPaid": 117,
+                    "slippageBps": 39,
+                    "fundingBps": 5.51,
+                    "netBps": -2938.72,
+                    "netEvBpsPerTrade": -226.06,
+                    "hitRate": 0.2308,
+                    "profitFactor": 0.2478,
+                    "mddBps": -3907.05,
+                    "avgWinBps": 322.78,
+                    "avgLossBps": -390.71
+                  },
+                  "long": {
+                    "trades": 0,
+                    "grossBps": 0,
+                    "feeBpsPaid": 0,
+                    "slippageBps": 0,
+                    "fundingBps": 0,
+                    "netBps": 0,
+                    "netEvBpsPerTrade": null,
+                    "hitRate": null,
+                    "profitFactor": null,
+                    "mddBps": null,
+                    "avgWinBps": null,
+                    "avgLossBps": null
+                  },
+                  "short": {
+                    "trades": 13,
+                    "grossBps": -2777.21,
+                    "feeBpsPaid": 117,
+                    "slippageBps": 39,
+                    "fundingBps": 5.51,
+                    "netBps": -2938.72,
+                    "netEvBpsPerTrade": -226.06,
+                    "hitRate": 0.2308,
+                    "profitFactor": 0.2478,
+                    "mddBps": -3907.05,
+                    "avgWinBps": 322.78,
+                    "avgLossBps": -390.71
+                  },
+                  "noTradeAnchors": 115,
+                  "noTradeRatio": 0.8984
+                }
+              }
+            },
+            "v2": {
+              "pooled": {
+                "trades": 25,
+                "anchors": 256,
+                "noTrade": 231,
+                "noTradeRatio": 0.9023,
+                "grossBps": -5816.99,
+                "feeBpsPaid": 225,
+                "slippageBps": 75,
+                "fundingBps": 10.47,
+                "netBps": -6127.46,
+                "netEvBpsPerTrade": -245.1,
+                "hitRate": 0.24,
+                "profitFactor": null,
+                "mddBps": -5392.81,
+                "mddBasis": "dataset 별 MDD 중 최악값(구간이 겹치지 않아 합산 불가)",
+                "netUsdtPer1000Notional": -612.75,
+                "longTrades": 3,
+                "shortTrades": 22
+              },
+              "perDataset": {
+                "btcusdt-futures-1h-83d": {
+                  "all": {
+                    "trades": 10,
+                    "grossBps": -1507.66,
+                    "feeBpsPaid": 90,
+                    "slippageBps": 30,
+                    "fundingBps": 1.72,
+                    "netBps": -1629.38,
+                    "netEvBpsPerTrade": -162.94,
+                    "hitRate": 0.4,
+                    "profitFactor": 0.4334,
+                    "mddBps": -2875.79,
+                    "avgWinBps": 311.6,
+                    "avgLossBps": -479.3
+                  },
+                  "long": {
+                    "trades": 0,
+                    "grossBps": 0,
+                    "feeBpsPaid": 0,
+                    "slippageBps": 0,
+                    "fundingBps": 0,
+                    "netBps": 0,
+                    "netEvBpsPerTrade": null,
+                    "hitRate": null,
+                    "profitFactor": null,
+                    "mddBps": null,
+                    "avgWinBps": null,
+                    "avgLossBps": null
+                  },
+                  "short": {
+                    "trades": 10,
+                    "grossBps": -1507.66,
+                    "feeBpsPaid": 90,
+                    "slippageBps": 30,
+                    "fundingBps": 1.72,
+                    "netBps": -1629.38,
+                    "netEvBpsPerTrade": -162.94,
+                    "hitRate": 0.4,
+                    "profitFactor": 0.4334,
+                    "mddBps": -2875.79,
+                    "avgWinBps": 311.6,
+                    "avgLossBps": -479.3
+                  },
+                  "noTradeAnchors": 118,
+                  "noTradeRatio": 0.9219
+                },
+                "ethusdt-futures-1h-83d": {
+                  "all": {
+                    "trades": 15,
+                    "grossBps": -4309.33,
+                    "feeBpsPaid": 135,
+                    "slippageBps": 45,
+                    "fundingBps": 8.75,
+                    "netBps": -4498.08,
+                    "netEvBpsPerTrade": -299.87,
+                    "hitRate": 0.1333,
+                    "profitFactor": 0.1659,
+                    "mddBps": -5392.81,
+                    "avgWinBps": 447.37,
+                    "avgLossBps": -414.83
+                  },
+                  "long": {
+                    "trades": 3,
+                    "grossBps": -1418.71,
+                    "feeBpsPaid": 27,
+                    "slippageBps": 9,
+                    "fundingBps": 0.25,
+                    "netBps": -1454.96,
+                    "netEvBpsPerTrade": -484.99,
+                    "hitRate": 0,
+                    "profitFactor": 0,
+                    "mddBps": -1454.96,
+                    "avgWinBps": null,
+                    "avgLossBps": -484.99
+                  },
+                  "short": {
+                    "trades": 12,
+                    "grossBps": -2890.62,
+                    "feeBpsPaid": 108,
+                    "slippageBps": 36,
+                    "fundingBps": 8.5,
+                    "netBps": -3043.12,
+                    "netEvBpsPerTrade": -253.59,
+                    "hitRate": 0.1667,
+                    "profitFactor": 0.2272,
+                    "mddBps": -3937.85,
+                    "avgWinBps": 447.37,
+                    "avgLossBps": -393.79
+                  },
+                  "noTradeAnchors": 113,
+                  "noTradeRatio": 0.8828
+                }
+              }
+            }
+          }
+        },
+        "measured_maker": {
+          "scenario": "measured_maker",
+          "results": {
+            "v1": {
+              "pooled": {
+                "trades": 23,
+                "anchors": 256,
+                "noTrade": 233,
+                "noTradeRatio": 0.9102,
+                "grossBps": -4284.87,
+                "feeBpsPaid": 92,
+                "slippageBps": 92,
+                "fundingBps": 7.23,
+                "netBps": -4476.1,
+                "netEvBpsPerTrade": -194.61,
+                "hitRate": 0.3044,
+                "profitFactor": null,
+                "mddBps": -3867.05,
+                "mddBasis": "dataset 별 MDD 중 최악값(구간이 겹치지 않아 합산 불가)",
+                "netUsdtPer1000Notional": -447.61,
+                "longTrades": 0,
+                "shortTrades": 23
+              },
+              "perDataset": {
+                "btcusdt-futures-1h-83d": {
+                  "all": {
+                    "trades": 10,
+                    "grossBps": -1507.66,
+                    "feeBpsPaid": 40,
+                    "slippageBps": 40,
+                    "fundingBps": 1.72,
+                    "netBps": -1589.38,
+                    "netEvBpsPerTrade": -158.94,
+                    "hitRate": 0.4,
+                    "profitFactor": 0.4427,
+                    "mddBps": -2851.79,
+                    "avgWinBps": 315.6,
+                    "avgLossBps": -475.3
+                  },
+                  "long": {
+                    "trades": 0,
+                    "grossBps": 0,
+                    "feeBpsPaid": 0,
+                    "slippageBps": 0,
+                    "fundingBps": 0,
+                    "netBps": 0,
+                    "netEvBpsPerTrade": null,
+                    "hitRate": null,
+                    "profitFactor": null,
+                    "mddBps": null,
+                    "avgWinBps": null,
+                    "avgLossBps": null
+                  },
+                  "short": {
+                    "trades": 10,
+                    "grossBps": -1507.66,
+                    "feeBpsPaid": 40,
+                    "slippageBps": 40,
+                    "fundingBps": 1.72,
+                    "netBps": -1589.38,
+                    "netEvBpsPerTrade": -158.94,
+                    "hitRate": 0.4,
+                    "profitFactor": 0.4427,
+                    "mddBps": -2851.79,
+                    "avgWinBps": 315.6,
+                    "avgLossBps": -475.3
+                  },
+                  "noTradeAnchors": 118,
+                  "noTradeRatio": 0.9219
+                },
+                "ethusdt-futures-1h-83d": {
+                  "all": {
+                    "trades": 13,
+                    "grossBps": -2777.21,
+                    "feeBpsPaid": 52,
+                    "slippageBps": 52,
+                    "fundingBps": 5.51,
+                    "netBps": -2886.72,
+                    "netEvBpsPerTrade": -222.06,
+                    "hitRate": 0.2308,
+                    "profitFactor": 0.2535,
+                    "mddBps": -3867.05,
+                    "avgWinBps": 326.78,
+                    "avgLossBps": -386.71
+                  },
+                  "long": {
+                    "trades": 0,
+                    "grossBps": 0,
+                    "feeBpsPaid": 0,
+                    "slippageBps": 0,
+                    "fundingBps": 0,
+                    "netBps": 0,
+                    "netEvBpsPerTrade": null,
+                    "hitRate": null,
+                    "profitFactor": null,
+                    "mddBps": null,
+                    "avgWinBps": null,
+                    "avgLossBps": null
+                  },
+                  "short": {
+                    "trades": 13,
+                    "grossBps": -2777.21,
+                    "feeBpsPaid": 52,
+                    "slippageBps": 52,
+                    "fundingBps": 5.51,
+                    "netBps": -2886.72,
+                    "netEvBpsPerTrade": -222.06,
+                    "hitRate": 0.2308,
+                    "profitFactor": 0.2535,
+                    "mddBps": -3867.05,
+                    "avgWinBps": 326.78,
+                    "avgLossBps": -386.71
+                  },
+                  "noTradeAnchors": 115,
+                  "noTradeRatio": 0.8984
+                }
+              }
+            },
+            "v2": {
+              "pooled": {
+                "trades": 25,
+                "anchors": 256,
+                "noTrade": 231,
+                "noTradeRatio": 0.9023,
+                "grossBps": -5816.99,
+                "feeBpsPaid": 100,
+                "slippageBps": 100,
+                "fundingBps": 10.47,
+                "netBps": -6027.46,
+                "netEvBpsPerTrade": -241.1,
+                "hitRate": 0.24,
+                "profitFactor": null,
+                "mddBps": -5340.81,
+                "mddBasis": "dataset 별 MDD 중 최악값(구간이 겹치지 않아 합산 불가)",
+                "netUsdtPer1000Notional": -602.75,
+                "longTrades": 3,
+                "shortTrades": 22
+              },
+              "perDataset": {
+                "btcusdt-futures-1h-83d": {
+                  "all": {
+                    "trades": 10,
+                    "grossBps": -1507.66,
+                    "feeBpsPaid": 40,
+                    "slippageBps": 40,
+                    "fundingBps": 1.72,
+                    "netBps": -1589.38,
+                    "netEvBpsPerTrade": -158.94,
+                    "hitRate": 0.4,
+                    "profitFactor": 0.4427,
+                    "mddBps": -2851.79,
+                    "avgWinBps": 315.6,
+                    "avgLossBps": -475.3
+                  },
+                  "long": {
+                    "trades": 0,
+                    "grossBps": 0,
+                    "feeBpsPaid": 0,
+                    "slippageBps": 0,
+                    "fundingBps": 0,
+                    "netBps": 0,
+                    "netEvBpsPerTrade": null,
+                    "hitRate": null,
+                    "profitFactor": null,
+                    "mddBps": null,
+                    "avgWinBps": null,
+                    "avgLossBps": null
+                  },
+                  "short": {
+                    "trades": 10,
+                    "grossBps": -1507.66,
+                    "feeBpsPaid": 40,
+                    "slippageBps": 40,
+                    "fundingBps": 1.72,
+                    "netBps": -1589.38,
+                    "netEvBpsPerTrade": -158.94,
+                    "hitRate": 0.4,
+                    "profitFactor": 0.4427,
+                    "mddBps": -2851.79,
+                    "avgWinBps": 315.6,
+                    "avgLossBps": -475.3
+                  },
+                  "noTradeAnchors": 118,
+                  "noTradeRatio": 0.9219
+                },
+                "ethusdt-futures-1h-83d": {
+                  "all": {
+                    "trades": 15,
+                    "grossBps": -4309.33,
+                    "feeBpsPaid": 60,
+                    "slippageBps": 60,
+                    "fundingBps": 8.75,
+                    "netBps": -4438.08,
+                    "netEvBpsPerTrade": -295.87,
+                    "hitRate": 0.1333,
+                    "profitFactor": 0.169,
+                    "mddBps": -5340.81,
+                    "avgWinBps": 451.37,
+                    "avgLossBps": -410.83
+                  },
+                  "long": {
+                    "trades": 3,
+                    "grossBps": -1418.71,
+                    "feeBpsPaid": 12,
+                    "slippageBps": 12,
+                    "fundingBps": 0.25,
+                    "netBps": -1442.96,
+                    "netEvBpsPerTrade": -480.99,
+                    "hitRate": 0,
+                    "profitFactor": 0,
+                    "mddBps": -1442.96,
+                    "avgWinBps": null,
+                    "avgLossBps": -480.99
+                  },
+                  "short": {
+                    "trades": 12,
+                    "grossBps": -2890.62,
+                    "feeBpsPaid": 48,
+                    "slippageBps": 48,
+                    "fundingBps": 8.5,
+                    "netBps": -2995.12,
+                    "netEvBpsPerTrade": -249.59,
+                    "hitRate": 0.1667,
+                    "profitFactor": 0.2316,
+                    "mddBps": -3897.85,
+                    "avgWinBps": 451.37,
+                    "avgLossBps": -389.79
+                  },
+                  "noTradeAnchors": 113,
+                  "noTradeRatio": 0.8828
+                }
+              }
+            }
+          }
+        },
+        "measured_taker": {
+          "scenario": "measured_taker",
+          "results": {
+            "v1": {
+              "pooled": {
+                "trades": 23,
+                "anchors": 256,
+                "noTrade": 233,
+                "noTradeRatio": 0.9102,
+                "grossBps": -4284.87,
+                "feeBpsPaid": 276,
+                "slippageBps": 92,
+                "fundingBps": 7.23,
+                "netBps": -4660.1,
+                "netEvBpsPerTrade": -202.61,
+                "hitRate": 0.3044,
+                "profitFactor": null,
+                "mddBps": -3947.05,
+                "mddBasis": "dataset 별 MDD 중 최악값(구간이 겹치지 않아 합산 불가)",
+                "netUsdtPer1000Notional": -466.01,
+                "longTrades": 0,
+                "shortTrades": 23
+              },
+              "perDataset": {
+                "btcusdt-futures-1h-83d": {
+                  "all": {
+                    "trades": 10,
+                    "grossBps": -1507.66,
+                    "feeBpsPaid": 120,
+                    "slippageBps": 40,
+                    "fundingBps": 1.72,
+                    "netBps": -1669.38,
+                    "netEvBpsPerTrade": -166.94,
+                    "hitRate": 0.4,
+                    "profitFactor": 0.4243,
+                    "mddBps": -2899.79,
+                    "avgWinBps": 307.6,
+                    "avgLossBps": -483.3
+                  },
+                  "long": {
+                    "trades": 0,
+                    "grossBps": 0,
+                    "feeBpsPaid": 0,
+                    "slippageBps": 0,
+                    "fundingBps": 0,
+                    "netBps": 0,
+                    "netEvBpsPerTrade": null,
+                    "hitRate": null,
+                    "profitFactor": null,
+                    "mddBps": null,
+                    "avgWinBps": null,
+                    "avgLossBps": null
+                  },
+                  "short": {
+                    "trades": 10,
+                    "grossBps": -1507.66,
+                    "feeBpsPaid": 120,
+                    "slippageBps": 40,
+                    "fundingBps": 1.72,
+                    "netBps": -1669.38,
+                    "netEvBpsPerTrade": -166.94,
+                    "hitRate": 0.4,
+                    "profitFactor": 0.4243,
+                    "mddBps": -2899.79,
+                    "avgWinBps": 307.6,
+                    "avgLossBps": -483.3
+                  },
+                  "noTradeAnchors": 118,
+                  "noTradeRatio": 0.9219
+                },
+                "ethusdt-futures-1h-83d": {
+                  "all": {
+                    "trades": 13,
+                    "grossBps": -2777.21,
+                    "feeBpsPaid": 156,
+                    "slippageBps": 52,
+                    "fundingBps": 5.51,
+                    "netBps": -2990.72,
+                    "netEvBpsPerTrade": -230.06,
+                    "hitRate": 0.2308,
+                    "profitFactor": 0.2423,
+                    "mddBps": -3947.05,
+                    "avgWinBps": 318.78,
+                    "avgLossBps": -394.71
+                  },
+                  "long": {
+                    "trades": 0,
+                    "grossBps": 0,
+                    "feeBpsPaid": 0,
+                    "slippageBps": 0,
+                    "fundingBps": 0,
+                    "netBps": 0,
+                    "netEvBpsPerTrade": null,
+                    "hitRate": null,
+                    "profitFactor": null,
+                    "mddBps": null,
+                    "avgWinBps": null,
+                    "avgLossBps": null
+                  },
+                  "short": {
+                    "trades": 13,
+                    "grossBps": -2777.21,
+                    "feeBpsPaid": 156,
+                    "slippageBps": 52,
+                    "fundingBps": 5.51,
+                    "netBps": -2990.72,
+                    "netEvBpsPerTrade": -230.06,
+                    "hitRate": 0.2308,
+                    "profitFactor": 0.2423,
+                    "mddBps": -3947.05,
+                    "avgWinBps": 318.78,
+                    "avgLossBps": -394.71
+                  },
+                  "noTradeAnchors": 115,
+                  "noTradeRatio": 0.8984
+                }
+              }
+            },
+            "v2": {
+              "pooled": {
+                "trades": 25,
+                "anchors": 256,
+                "noTrade": 231,
+                "noTradeRatio": 0.9023,
+                "grossBps": -5816.99,
+                "feeBpsPaid": 300,
+                "slippageBps": 100,
+                "fundingBps": 10.47,
+                "netBps": -6227.46,
+                "netEvBpsPerTrade": -249.1,
+                "hitRate": 0.24,
+                "profitFactor": null,
+                "mddBps": -5444.81,
+                "mddBasis": "dataset 별 MDD 중 최악값(구간이 겹치지 않아 합산 불가)",
+                "netUsdtPer1000Notional": -622.75,
+                "longTrades": 3,
+                "shortTrades": 22
+              },
+              "perDataset": {
+                "btcusdt-futures-1h-83d": {
+                  "all": {
+                    "trades": 10,
+                    "grossBps": -1507.66,
+                    "feeBpsPaid": 120,
+                    "slippageBps": 40,
+                    "fundingBps": 1.72,
+                    "netBps": -1669.38,
+                    "netEvBpsPerTrade": -166.94,
+                    "hitRate": 0.4,
+                    "profitFactor": 0.4243,
+                    "mddBps": -2899.79,
+                    "avgWinBps": 307.6,
+                    "avgLossBps": -483.3
+                  },
+                  "long": {
+                    "trades": 0,
+                    "grossBps": 0,
+                    "feeBpsPaid": 0,
+                    "slippageBps": 0,
+                    "fundingBps": 0,
+                    "netBps": 0,
+                    "netEvBpsPerTrade": null,
+                    "hitRate": null,
+                    "profitFactor": null,
+                    "mddBps": null,
+                    "avgWinBps": null,
+                    "avgLossBps": null
+                  },
+                  "short": {
+                    "trades": 10,
+                    "grossBps": -1507.66,
+                    "feeBpsPaid": 120,
+                    "slippageBps": 40,
+                    "fundingBps": 1.72,
+                    "netBps": -1669.38,
+                    "netEvBpsPerTrade": -166.94,
+                    "hitRate": 0.4,
+                    "profitFactor": 0.4243,
+                    "mddBps": -2899.79,
+                    "avgWinBps": 307.6,
+                    "avgLossBps": -483.3
+                  },
+                  "noTradeAnchors": 118,
+                  "noTradeRatio": 0.9219
+                },
+                "ethusdt-futures-1h-83d": {
+                  "all": {
+                    "trades": 15,
+                    "grossBps": -4309.33,
+                    "feeBpsPaid": 180,
+                    "slippageBps": 60,
+                    "fundingBps": 8.75,
+                    "netBps": -4558.08,
+                    "netEvBpsPerTrade": -303.87,
+                    "hitRate": 0.1333,
+                    "profitFactor": 0.1629,
+                    "mddBps": -5444.81,
+                    "avgWinBps": 443.37,
+                    "avgLossBps": -418.83
+                  },
+                  "long": {
+                    "trades": 3,
+                    "grossBps": -1418.71,
+                    "feeBpsPaid": 36,
+                    "slippageBps": 12,
+                    "fundingBps": 0.25,
+                    "netBps": -1466.96,
+                    "netEvBpsPerTrade": -488.99,
+                    "hitRate": 0,
+                    "profitFactor": 0,
+                    "mddBps": -1466.96,
+                    "avgWinBps": null,
+                    "avgLossBps": -488.99
+                  },
+                  "short": {
+                    "trades": 12,
+                    "grossBps": -2890.62,
+                    "feeBpsPaid": 144,
+                    "slippageBps": 48,
+                    "fundingBps": 8.5,
+                    "netBps": -3091.12,
+                    "netEvBpsPerTrade": -257.59,
+                    "hitRate": 0.1667,
+                    "profitFactor": 0.2229,
+                    "mddBps": -3977.85,
+                    "avgWinBps": 443.37,
+                    "avgLossBps": -397.79
+                  },
+                  "noTradeAnchors": 113,
+                  "noTradeRatio": 0.8828
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "folds": [
+    {
+      "group": "crypto-futures-15m",
+      "version": "v1",
+      "dataset": "btcusdt-futures-15m-52d",
+      "timeframe": "15m",
+      "scenario": "assumed_costsjson",
+      "folds": [
+        {
+          "fold": 1,
+          "startIso": "2026-11-23T23:45:00.000Z",
+          "endIso": "2026-11-25T18:45:00.000Z",
+          "anchors": 42,
+          "purgedAtBoundary": 2,
+          "trades": 11,
+          "grossBps": 130.67,
+          "feeBpsPaid": 99,
+          "slippageBps": 33,
+          "fundingBps": -0.38,
+          "netBps": -0.95,
+          "netEvBpsPerTrade": -0.09,
+          "hitRate": 0.7273,
+          "profitFactor": 0.9981,
+          "mddBps": -432.29,
+          "avgWinBps": 61.62,
+          "avgLossBps": -164.64
+        },
+        {
+          "fold": 2,
+          "startIso": "2026-11-25T19:45:00.000Z",
+          "endIso": "2026-11-27T14:45:00.000Z",
+          "anchors": 42,
+          "purgedAtBoundary": 2,
+          "trades": 0,
+          "grossBps": 0,
+          "feeBpsPaid": 0,
+          "slippageBps": 0,
+          "fundingBps": 0,
+          "netBps": 0,
+          "netEvBpsPerTrade": null,
+          "hitRate": null,
+          "profitFactor": null,
+          "mddBps": null,
+          "avgWinBps": null,
+          "avgLossBps": null
+        },
+        {
+          "fold": 3,
+          "startIso": "2026-11-27T15:45:00.000Z",
+          "endIso": "2026-11-29T10:45:00.000Z",
+          "anchors": 42,
+          "purgedAtBoundary": 2,
+          "trades": 3,
+          "grossBps": 26.52,
+          "feeBpsPaid": 27,
+          "slippageBps": 9,
+          "fundingBps": -0.5,
+          "netBps": -8.98,
+          "netEvBpsPerTrade": -2.99,
+          "hitRate": 0.3333,
+          "profitFactor": 0.6721,
+          "mddBps": -27.39,
+          "avgWinBps": 18.41,
+          "avgLossBps": -13.7
+        },
+        {
+          "fold": 4,
+          "startIso": "2026-11-29T11:45:00.000Z",
+          "endIso": "2026-12-01T08:45:00.000Z",
+          "anchors": 46,
+          "purgedAtBoundary": 0,
+          "trades": 7,
+          "grossBps": -29.8,
+          "feeBpsPaid": 63,
+          "slippageBps": 21,
+          "fundingBps": -0.35,
+          "netBps": -113.45,
+          "netEvBpsPerTrade": -16.21,
+          "hitRate": 0.4286,
+          "profitFactor": 0.5073,
+          "mddBps": -221.73,
+          "avgWinBps": 38.94,
+          "avgLossBps": -57.57
+        }
+      ]
+    },
+    {
+      "group": "crypto-futures-15m",
+      "version": "v1",
+      "dataset": "ethusdt-futures-15m-52d",
+      "timeframe": "15m",
+      "scenario": "assumed_costsjson",
+      "folds": [
+        {
+          "fold": 1,
+          "startIso": "2026-11-23T23:45:00.000Z",
+          "endIso": "2026-11-25T18:45:00.000Z",
+          "anchors": 42,
+          "purgedAtBoundary": 2,
+          "trades": 15,
+          "grossBps": -67.43,
+          "feeBpsPaid": 135,
+          "slippageBps": 45,
+          "fundingBps": -0.91,
+          "netBps": -246.52,
+          "netEvBpsPerTrade": -16.43,
+          "hitRate": 0.5333,
+          "profitFactor": 0.6468,
+          "mddBps": -448.56,
+          "avgWinBps": 56.43,
+          "avgLossBps": -99.71
+        },
+        {
+          "fold": 2,
+          "startIso": "2026-11-25T19:45:00.000Z",
+          "endIso": "2026-11-27T14:45:00.000Z",
+          "anchors": 42,
+          "purgedAtBoundary": 2,
+          "trades": 1,
+          "grossBps": -6.76,
+          "feeBpsPaid": 9,
+          "slippageBps": 3,
+          "fundingBps": 0,
+          "netBps": -18.76,
+          "netEvBpsPerTrade": -18.76,
+          "hitRate": 0,
+          "profitFactor": 0,
+          "mddBps": -18.76,
+          "avgWinBps": null,
+          "avgLossBps": -18.76
+        },
+        {
+          "fold": 3,
+          "startIso": "2026-11-27T15:45:00.000Z",
+          "endIso": "2026-11-29T10:45:00.000Z",
+          "anchors": 42,
+          "purgedAtBoundary": 2,
+          "trades": 4,
+          "grossBps": 39.04,
+          "feeBpsPaid": 36,
+          "slippageBps": 12,
+          "fundingBps": 0.25,
+          "netBps": -9.21,
+          "netEvBpsPerTrade": -2.3,
+          "hitRate": 0.25,
+          "profitFactor": 0.567,
+          "mddBps": -21.27,
+          "avgWinBps": 12.06,
+          "avgLossBps": -7.09
+        },
+        {
+          "fold": 4,
+          "startIso": "2026-11-29T11:45:00.000Z",
+          "endIso": "2026-12-01T08:45:00.000Z",
+          "anchors": 46,
+          "purgedAtBoundary": 0,
+          "trades": 10,
+          "grossBps": -322.65,
+          "feeBpsPaid": 90,
+          "slippageBps": 30,
+          "fundingBps": -1.99,
+          "netBps": -440.66,
+          "netEvBpsPerTrade": -44.07,
+          "hitRate": 0.3,
+          "profitFactor": 0.1802,
+          "mddBps": -440.66,
+          "avgWinBps": 32.28,
+          "avgLossBps": -76.79
+        }
+      ]
+    },
+    {
+      "group": "crypto-futures-15m",
+      "version": "v2",
+      "dataset": "btcusdt-futures-15m-52d",
+      "timeframe": "15m",
+      "scenario": "assumed_costsjson",
+      "folds": [
+        {
+          "fold": 1,
+          "startIso": "2026-11-23T23:45:00.000Z",
+          "endIso": "2026-11-25T18:45:00.000Z",
+          "anchors": 42,
+          "purgedAtBoundary": 2,
+          "trades": 10,
+          "grossBps": 418.56,
+          "feeBpsPaid": 90,
+          "slippageBps": 30,
+          "fundingBps": 1.71,
+          "netBps": 296.85,
+          "netEvBpsPerTrade": 29.69,
+          "hitRate": 0.7,
+          "profitFactor": 1.9087,
+          "mddBps": -202.85,
+          "avgWinBps": 89.08,
+          "avgLossBps": -108.9
+        },
+        {
+          "fold": 2,
+          "startIso": "2026-11-25T19:45:00.000Z",
+          "endIso": "2026-11-27T14:45:00.000Z",
+          "anchors": 42,
+          "purgedAtBoundary": 2,
+          "trades": 5,
+          "grossBps": 107.85,
+          "feeBpsPaid": 45,
+          "slippageBps": 15,
+          "fundingBps": 0.49,
+          "netBps": 47.36,
+          "netEvBpsPerTrade": 9.47,
+          "hitRate": 0.8,
+          "profitFactor": 1.6687,
+          "mddBps": -70.82,
+          "avgWinBps": 29.55,
+          "avgLossBps": -70.82
+        },
+        {
+          "fold": 3,
+          "startIso": "2026-11-27T15:45:00.000Z",
+          "endIso": "2026-11-29T10:45:00.000Z",
+          "anchors": 42,
+          "purgedAtBoundary": 2,
+          "trades": 2,
+          "grossBps": 31.76,
+          "feeBpsPaid": 18,
+          "slippageBps": 6,
+          "fundingBps": -0.5,
+          "netBps": 8.26,
+          "netEvBpsPerTrade": 4.13,
+          "hitRate": 0.5,
+          "profitFactor": 1.8138,
+          "mddBps": -10.15,
+          "avgWinBps": 18.41,
+          "avgLossBps": -10.15
+        },
+        {
+          "fold": 4,
+          "startIso": "2026-11-29T11:45:00.000Z",
+          "endIso": "2026-12-01T08:45:00.000Z",
+          "anchors": 46,
+          "purgedAtBoundary": 0,
+          "trades": 9,
+          "grossBps": -155.72,
+          "feeBpsPaid": 81,
+          "slippageBps": 27,
+          "fundingBps": -1.5,
+          "netBps": -262.22,
+          "netEvBpsPerTrade": -29.14,
+          "hitRate": 0.3333,
+          "profitFactor": 0.3546,
+          "mddBps": -303.88,
+          "avgWinBps": 48.02,
+          "avgLossBps": -67.71
+        }
+      ]
+    },
+    {
+      "group": "crypto-futures-15m",
+      "version": "v2",
+      "dataset": "ethusdt-futures-15m-52d",
+      "timeframe": "15m",
+      "scenario": "assumed_costsjson",
+      "folds": [
+        {
+          "fold": 1,
+          "startIso": "2026-11-23T23:45:00.000Z",
+          "endIso": "2026-11-25T18:45:00.000Z",
+          "anchors": 42,
+          "purgedAtBoundary": 2,
+          "trades": 17,
+          "grossBps": 439.09,
+          "feeBpsPaid": 153,
+          "slippageBps": 51,
+          "fundingBps": 0.32,
+          "netBps": 234.77,
+          "netEvBpsPerTrade": 13.81,
+          "hitRate": 0.4706,
+          "profitFactor": 1.4719,
+          "mddBps": -211.58,
+          "avgWinBps": 91.53,
+          "avgLossBps": -55.28
+        },
+        {
+          "fold": 2,
+          "startIso": "2026-11-25T19:45:00.000Z",
+          "endIso": "2026-11-27T14:45:00.000Z",
+          "anchors": 42,
+          "purgedAtBoundary": 2,
+          "trades": 8,
+          "grossBps": -77.91,
+          "feeBpsPaid": 72,
+          "slippageBps": 24,
+          "fundingBps": 0,
+          "netBps": -173.91,
+          "netEvBpsPerTrade": -21.74,
+          "hitRate": 0.25,
+          "profitFactor": 0.0992,
+          "mddBps": -173.91,
+          "avgWinBps": 9.58,
+          "avgLossBps": -32.18
+        },
+        {
+          "fold": 3,
+          "startIso": "2026-11-27T15:45:00.000Z",
+          "endIso": "2026-11-29T10:45:00.000Z",
+          "anchors": 42,
+          "purgedAtBoundary": 2,
+          "trades": 5,
+          "grossBps": 110.29,
+          "feeBpsPaid": 45,
+          "slippageBps": 15,
+          "fundingBps": -0.25,
+          "netBps": 50.54,
+          "netEvBpsPerTrade": 10.11,
+          "hitRate": 0.4,
+          "profitFactor": 1.9963,
+          "mddBps": -50.73,
+          "avgWinBps": 50.64,
+          "avgLossBps": -16.91
+        },
+        {
+          "fold": 4,
+          "startIso": "2026-11-29T11:45:00.000Z",
+          "endIso": "2026-12-01T08:45:00.000Z",
+          "anchors": 46,
+          "purgedAtBoundary": 0,
+          "trades": 17,
+          "grossBps": -228.23,
+          "feeBpsPaid": 153,
+          "slippageBps": 51,
+          "fundingBps": -0.17,
+          "netBps": -432.06,
+          "netEvBpsPerTrade": -25.42,
+          "hitRate": 0.4118,
+          "profitFactor": 0.415,
+          "mddBps": -457.4,
+          "avgWinBps": 43.79,
+          "avgLossBps": -73.86
+        }
+      ]
+    },
+    {
+      "group": "crypto-futures-1h",
+      "version": "v1",
+      "dataset": "btcusdt-futures-1h-83d",
+      "timeframe": "1h",
+      "scenario": "assumed_costsjson",
+      "folds": [
+        {
+          "fold": 1,
+          "startIso": "2026-11-20T07:00:00.000Z",
+          "endIso": "2026-11-22T21:00:00.000Z",
+          "anchors": 26,
+          "purgedAtBoundary": 6,
+          "trades": 9,
+          "grossBps": -1026.97,
+          "feeBpsPaid": 81,
+          "slippageBps": 27,
+          "fundingBps": 3.02,
+          "netBps": -1137.99,
+          "netEvBpsPerTrade": -126.44,
+          "hitRate": 0.4444,
+          "profitFactor": 0.5227,
+          "mddBps": -2384.4,
+          "avgWinBps": 311.6,
+          "avgLossBps": -476.88
+        },
+        {
+          "fold": 2,
+          "startIso": "2026-11-22T23:00:00.000Z",
+          "endIso": "2026-11-25T13:00:00.000Z",
+          "anchors": 26,
+          "purgedAtBoundary": 6,
+          "trades": 0,
+          "grossBps": 0,
+          "feeBpsPaid": 0,
+          "slippageBps": 0,
+          "fundingBps": 0,
+          "netBps": 0,
+          "netEvBpsPerTrade": null,
+          "hitRate": null,
+          "profitFactor": null,
+          "mddBps": null,
+          "avgWinBps": null,
+          "avgLossBps": null
+        },
+        {
+          "fold": 3,
+          "startIso": "2026-11-25T15:00:00.000Z",
+          "endIso": "2026-11-28T05:00:00.000Z",
+          "anchors": 26,
+          "purgedAtBoundary": 6,
+          "trades": 0,
+          "grossBps": 0,
+          "feeBpsPaid": 0,
+          "slippageBps": 0,
+          "fundingBps": 0,
+          "netBps": 0,
+          "netEvBpsPerTrade": null,
+          "hitRate": null,
+          "profitFactor": null,
+          "mddBps": null,
+          "avgWinBps": null,
+          "avgLossBps": null
+        },
+        {
+          "fold": 4,
+          "startIso": "2026-11-28T07:00:00.000Z",
+          "endIso": "2026-11-30T21:00:00.000Z",
+          "anchors": 32,
+          "purgedAtBoundary": 0,
+          "trades": 0,
+          "grossBps": 0,
+          "feeBpsPaid": 0,
+          "slippageBps": 0,
+          "fundingBps": 0,
+          "netBps": 0,
+          "netEvBpsPerTrade": null,
+          "hitRate": null,
+          "profitFactor": null,
+          "mddBps": null,
+          "avgWinBps": null,
+          "avgLossBps": null
+        }
+      ]
+    },
+    {
+      "group": "crypto-futures-1h",
+      "version": "v1",
+      "dataset": "ethusdt-futures-1h-83d",
+      "timeframe": "1h",
+      "scenario": "assumed_costsjson",
+      "folds": [
+        {
+          "fold": 1,
+          "startIso": "2026-11-20T07:00:00.000Z",
+          "endIso": "2026-11-22T21:00:00.000Z",
+          "anchors": 26,
+          "purgedAtBoundary": 6,
+          "trades": 10,
+          "grossBps": -2161.76,
+          "feeBpsPaid": 90,
+          "slippageBps": 30,
+          "fundingBps": 9.17,
+          "netBps": -2290.93,
+          "netEvBpsPerTrade": -229.09,
+          "hitRate": 0.2,
+          "profitFactor": 0.2809,
+          "mddBps": -3185.66,
+          "avgWinBps": 447.37,
+          "avgLossBps": -398.21
+        },
+        {
+          "fold": 2,
+          "startIso": "2026-11-22T23:00:00.000Z",
+          "endIso": "2026-11-25T13:00:00.000Z",
+          "anchors": 26,
+          "purgedAtBoundary": 6,
+          "trades": 0,
+          "grossBps": 0,
+          "feeBpsPaid": 0,
+          "slippageBps": 0,
+          "fundingBps": 0,
+          "netBps": 0,
+          "netEvBpsPerTrade": null,
+          "hitRate": null,
+          "profitFactor": null,
+          "mddBps": null,
+          "avgWinBps": null,
+          "avgLossBps": null
+        },
+        {
+          "fold": 3,
+          "startIso": "2026-11-25T15:00:00.000Z",
+          "endIso": "2026-11-28T05:00:00.000Z",
+          "anchors": 26,
+          "purgedAtBoundary": 6,
+          "trades": 0,
+          "grossBps": 0,
+          "feeBpsPaid": 0,
+          "slippageBps": 0,
+          "fundingBps": 0,
+          "netBps": 0,
+          "netEvBpsPerTrade": null,
+          "hitRate": null,
+          "profitFactor": null,
+          "mddBps": null,
+          "avgWinBps": null,
+          "avgLossBps": null
+        },
+        {
+          "fold": 4,
+          "startIso": "2026-11-28T07:00:00.000Z",
+          "endIso": "2026-11-30T21:00:00.000Z",
+          "anchors": 32,
+          "purgedAtBoundary": 0,
+          "trades": 0,
+          "grossBps": 0,
+          "feeBpsPaid": 0,
+          "slippageBps": 0,
+          "fundingBps": 0,
+          "netBps": 0,
+          "netEvBpsPerTrade": null,
+          "hitRate": null,
+          "profitFactor": null,
+          "mddBps": null,
+          "avgWinBps": null,
+          "avgLossBps": null
+        }
+      ]
+    },
+    {
+      "group": "crypto-futures-1h",
+      "version": "v2",
+      "dataset": "btcusdt-futures-1h-83d",
+      "timeframe": "1h",
+      "scenario": "assumed_costsjson",
+      "folds": [
+        {
+          "fold": 1,
+          "startIso": "2026-11-20T07:00:00.000Z",
+          "endIso": "2026-11-22T21:00:00.000Z",
+          "anchors": 26,
+          "purgedAtBoundary": 6,
+          "trades": 9,
+          "grossBps": -1026.97,
+          "feeBpsPaid": 81,
+          "slippageBps": 27,
+          "fundingBps": 3.02,
+          "netBps": -1137.99,
+          "netEvBpsPerTrade": -126.44,
+          "hitRate": 0.4444,
+          "profitFactor": 0.5227,
+          "mddBps": -2384.4,
+          "avgWinBps": 311.6,
+          "avgLossBps": -476.88
+        },
+        {
+          "fold": 2,
+          "startIso": "2026-11-22T23:00:00.000Z",
+          "endIso": "2026-11-25T13:00:00.000Z",
+          "anchors": 26,
+          "purgedAtBoundary": 6,
+          "trades": 0,
+          "grossBps": 0,
+          "feeBpsPaid": 0,
+          "slippageBps": 0,
+          "fundingBps": 0,
+          "netBps": 0,
+          "netEvBpsPerTrade": null,
+          "hitRate": null,
+          "profitFactor": null,
+          "mddBps": null,
+          "avgWinBps": null,
+          "avgLossBps": null
+        },
+        {
+          "fold": 3,
+          "startIso": "2026-11-25T15:00:00.000Z",
+          "endIso": "2026-11-28T05:00:00.000Z",
+          "anchors": 26,
+          "purgedAtBoundary": 6,
+          "trades": 0,
+          "grossBps": 0,
+          "feeBpsPaid": 0,
+          "slippageBps": 0,
+          "fundingBps": 0,
+          "netBps": 0,
+          "netEvBpsPerTrade": null,
+          "hitRate": null,
+          "profitFactor": null,
+          "mddBps": null,
+          "avgWinBps": null,
+          "avgLossBps": null
+        },
+        {
+          "fold": 4,
+          "startIso": "2026-11-28T07:00:00.000Z",
+          "endIso": "2026-11-30T21:00:00.000Z",
+          "anchors": 32,
+          "purgedAtBoundary": 0,
+          "trades": 0,
+          "grossBps": 0,
+          "feeBpsPaid": 0,
+          "slippageBps": 0,
+          "fundingBps": 0,
+          "netBps": 0,
+          "netEvBpsPerTrade": null,
+          "hitRate": null,
+          "profitFactor": null,
+          "mddBps": null,
+          "avgWinBps": null,
+          "avgLossBps": null
+        }
+      ]
+    },
+    {
+      "group": "crypto-futures-1h",
+      "version": "v2",
+      "dataset": "ethusdt-futures-1h-83d",
+      "timeframe": "1h",
+      "scenario": "assumed_costsjson",
+      "folds": [
+        {
+          "fold": 1,
+          "startIso": "2026-11-20T07:00:00.000Z",
+          "endIso": "2026-11-22T21:00:00.000Z",
+          "anchors": 26,
+          "purgedAtBoundary": 6,
+          "trades": 11,
+          "grossBps": -2457.84,
+          "feeBpsPaid": 99,
+          "slippageBps": 33,
+          "fundingBps": 9.49,
+          "netBps": -2599.33,
+          "netEvBpsPerTrade": -236.3,
+          "hitRate": 0.1818,
+          "profitFactor": 0.2561,
+          "mddBps": -3494.06,
+          "avgWinBps": 447.37,
+          "avgLossBps": -388.23
+        },
+        {
+          "fold": 2,
+          "startIso": "2026-11-22T23:00:00.000Z",
+          "endIso": "2026-11-25T13:00:00.000Z",
+          "anchors": 26,
+          "purgedAtBoundary": 6,
+          "trades": 2,
+          "grossBps": -1018.52,
+          "feeBpsPaid": 18,
+          "slippageBps": 6,
+          "fundingBps": -0.42,
+          "netBps": -1042.1,
+          "netEvBpsPerTrade": -521.05,
+          "hitRate": 0,
+          "profitFactor": 0,
+          "mddBps": -1042.1,
+          "avgWinBps": null,
+          "avgLossBps": -521.05
+        },
+        {
+          "fold": 3,
+          "startIso": "2026-11-25T15:00:00.000Z",
+          "endIso": "2026-11-28T05:00:00.000Z",
+          "anchors": 26,
+          "purgedAtBoundary": 6,
+          "trades": 1,
+          "grossBps": -400.19,
+          "feeBpsPaid": 9,
+          "slippageBps": 3,
+          "fundingBps": 0.67,
+          "netBps": -412.86,
+          "netEvBpsPerTrade": -412.86,
+          "hitRate": 0,
+          "profitFactor": 0,
+          "mddBps": -412.86,
+          "avgWinBps": null,
+          "avgLossBps": -412.86
+        },
+        {
+          "fold": 4,
+          "startIso": "2026-11-28T07:00:00.000Z",
+          "endIso": "2026-11-30T21:00:00.000Z",
+          "anchors": 32,
+          "purgedAtBoundary": 0,
+          "trades": 0,
+          "grossBps": 0,
+          "feeBpsPaid": 0,
+          "slippageBps": 0,
+          "fundingBps": 0,
+          "netBps": 0,
+          "netEvBpsPerTrade": null,
+          "hitRate": null,
+          "profitFactor": null,
+          "mddBps": null,
+          "avgWinBps": null,
+          "avgLossBps": null
+        }
+      ]
+    }
+  ],
+  "quality": {
+    "schema": "stage2-data-quality-v1",
+    "generatedAt": "2026-12-01T23:30:27.740Z",
+    "datasets": [
+      {
+        "id": "btcusdt-futures-15m-52d",
+        "candles": 4991,
+        "firstIso": "2026-10-10T12:00:00.000Z",
+        "lastIso": "2026-12-01T11:30:00.000Z",
+        "gaps": 0,
+        "quality": "clean",
+        "fundingRecords": 158,
+        "fundingFirstIso": "2026-10-10T00:00:00.000Z",
+        "fundingLastIso": "2026-12-01T08:00:00.000Z",
+        "fundingCoverage": 1,
+        "openInterestCoverage": 0,
+        "longShortCoverage": 0,
+        "records": 1196,
+        "split": {
+          "total": 1196,
+          "train": 837,
+          "validation": 177,
+          "test": 178,
+          "purgedBetweenTrainValidation": 2,
+          "purgedBetweenValidationTest": 2,
+          "trainLastFutureTimestamp": 1794829500000,
+          "validationFirstAnchorTimestamp": 1794833100000,
+          "validationLastFutureTimestamp": 1795473900000,
+          "testFirstAnchorTimestamp": 1795477500000
+        }
+      },
+      {
+        "id": "ethusdt-futures-15m-52d",
+        "candles": 4991,
+        "firstIso": "2026-10-10T12:00:00.000Z",
+        "lastIso": "2026-12-01T11:30:00.000Z",
+        "gaps": 0,
+        "quality": "clean",
+        "fundingRecords": 158,
+        "fundingFirstIso": "2026-10-10T00:00:00.000Z",
+        "fundingLastIso": "2026-12-01T08:00:00.000Z",
+        "fundingCoverage": 1,
+        "openInterestCoverage": 0,
+        "longShortCoverage": 0,
+        "records": 1196,
+        "split": {
+          "total": 1196,
+          "train": 837,
+          "validation": 177,
+          "test": 178,
+          "purgedBetweenTrainValidation": 2,
+          "purgedBetweenValidationTest": 2,
+          "trainLastFutureTimestamp": 1794829500000,
+          "validationFirstAnchorTimestamp": 1794833100000,
+          "validationLastFutureTimestamp": 1795473900000,
+          "testFirstAnchorTimestamp": 1795477500000
+        }
+      },
+      {
+        "id": "btcusdt-futures-1h-83d",
+        "candles": 1991,
+        "firstIso": "2026-09-09T12:00:00.000Z",
+        "lastIso": "2026-12-01T10:00:00.000Z",
+        "gaps": 0,
+        "quality": "clean",
+        "fundingRecords": 251,
+        "fundingFirstIso": "2026-09-09T00:00:00.000Z",
+        "fundingLastIso": "2026-12-01T08:00:00.000Z",
+        "fundingCoverage": 1,
+        "openInterestCoverage": 0,
+        "longShortCoverage": 0,
+        "records": 890,
+        "split": {
+          "total": 890,
+          "train": 623,
+          "validation": 127,
+          "test": 128,
+          "purgedBetweenTrainValidation": 6,
+          "purgedBetweenValidationTest": 6,
+          "trainLastFutureTimestamp": 1794193200000,
+          "validationFirstAnchorTimestamp": 1794200400000,
+          "validationLastFutureTimestamp": 1795150800000,
+          "testFirstAnchorTimestamp": 1795158000000
+        }
+      },
+      {
+        "id": "ethusdt-futures-1h-83d",
+        "candles": 1991,
+        "firstIso": "2026-09-09T12:00:00.000Z",
+        "lastIso": "2026-12-01T10:00:00.000Z",
+        "gaps": 0,
+        "quality": "clean",
+        "fundingRecords": 251,
+        "fundingFirstIso": "2026-09-09T00:00:00.000Z",
+        "fundingLastIso": "2026-12-01T08:00:00.000Z",
+        "fundingCoverage": 1,
+        "openInterestCoverage": 0,
+        "longShortCoverage": 0,
+        "records": 890,
+        "split": {
+          "total": 890,
+          "train": 623,
+          "validation": 127,
+          "test": 128,
+          "purgedBetweenTrainValidation": 6,
+          "purgedBetweenValidationTest": 6,
+          "trainLastFutureTimestamp": 1794193200000,
+          "validationFirstAnchorTimestamp": 1794200400000,
+          "validationLastFutureTimestamp": 1795150800000,
+          "testFirstAnchorTimestamp": 1795158000000
+        }
+      }
+    ],
+    "missing": {
+      "openInterest": "openInterestCoverage 0 — feature openInterestChange 는 0으로 대체(가중치 0). MISSING.",
+      "longShort": "longShortCoverage 0 — feature longShortBias/longShortRatio 는 0/1로 대체(가중치 0). MISSING.",
+      "orderBookDepth": "부분 체결·미체결·호가 깊이 원본 없음 — UNAVAILABLE.",
+      "liquidationCost": "강제청산·펀딩 외 비용 원본 없음 — UNAVAILABLE.",
+      "embargo": "suite split 에 embargo 필드 없음(시간순 split + purge 만 존재) — MISSING."
+    }
+  },
+  "foldSummary": [
+    {
+      "group": "crypto-futures-15m",
+      "version": "v1",
+      "dataset": "btcusdt-futures-15m-52d",
+      "positiveFolds": 0,
+      "foldNetEvBpsPerTrade": [
+        -0.09,
+        null,
+        -2.99,
+        -16.21
+      ],
+      "foldsWithZeroTrades": 1
+    },
+    {
+      "group": "crypto-futures-15m",
+      "version": "v1",
+      "dataset": "ethusdt-futures-15m-52d",
+      "positiveFolds": 0,
+      "foldNetEvBpsPerTrade": [
+        -16.43,
+        -18.76,
+        -2.3,
+        -44.07
+      ],
+      "foldsWithZeroTrades": 0
+    },
+    {
+      "group": "crypto-futures-15m",
+      "version": "v2",
+      "dataset": "btcusdt-futures-15m-52d",
+      "positiveFolds": 3,
+      "foldNetEvBpsPerTrade": [
+        29.69,
+        9.47,
+        4.13,
+        -29.14
+      ],
+      "foldsWithZeroTrades": 0
+    },
+    {
+      "group": "crypto-futures-15m",
+      "version": "v2",
+      "dataset": "ethusdt-futures-15m-52d",
+      "positiveFolds": 2,
+      "foldNetEvBpsPerTrade": [
+        13.81,
+        -21.74,
+        10.11,
+        -25.42
+      ],
+      "foldsWithZeroTrades": 0
+    },
+    {
+      "group": "crypto-futures-1h",
+      "version": "v1",
+      "dataset": "btcusdt-futures-1h-83d",
+      "positiveFolds": 0,
+      "foldNetEvBpsPerTrade": [
+        -126.44,
+        null,
+        null,
+        null
+      ],
+      "foldsWithZeroTrades": 3
+    },
+    {
+      "group": "crypto-futures-1h",
+      "version": "v1",
+      "dataset": "ethusdt-futures-1h-83d",
+      "positiveFolds": 0,
+      "foldNetEvBpsPerTrade": [
+        -229.09,
+        null,
+        null,
+        null
+      ],
+      "foldsWithZeroTrades": 3
+    },
+    {
+      "group": "crypto-futures-1h",
+      "version": "v2",
+      "dataset": "btcusdt-futures-1h-83d",
+      "positiveFolds": 0,
+      "foldNetEvBpsPerTrade": [
+        -126.44,
+        null,
+        null,
+        null
+      ],
+      "foldsWithZeroTrades": 3
+    },
+    {
+      "group": "crypto-futures-1h",
+      "version": "v2",
+      "dataset": "ethusdt-futures-1h-83d",
+      "positiveFolds": 0,
+      "foldNetEvBpsPerTrade": [
+        -236.3,
+        -521.05,
+        -412.86,
+        null
+      ],
+      "foldsWithZeroTrades": 1
+    }
+  ],
+  "concentration": {
+    "crypto-futures-15m|v1": {
+      "trades": 57,
+      "totalNetBps": -829.86,
+      "top20PctTradesNetBps": 953.28,
+      "top20PctShareOfPositiveTotal": null,
+      "firstHalfNetBps": -350.51,
+      "secondHalfNetBps": -479.35
+    },
+    "crypto-futures-15m|v2": {
+      "trades": 79,
+      "totalNetBps": -471.03,
+      "top20PctTradesNetBps": 1625.13,
+      "top20PctShareOfPositiveTotal": null,
+      "firstHalfNetBps": 425.18,
+      "secondHalfNetBps": -896.21
+    },
+    "crypto-futures-1h|v1": {
+      "trades": 23,
+      "totalNetBps": -4568.1,
+      "top20PctTradesNetBps": 2057.14,
+      "top20PctShareOfPositiveTotal": null,
+      "firstHalfNetBps": 1171.9,
+      "secondHalfNetBps": -5740
+    },
+    "crypto-futures-1h|v2": {
+      "trades": 25,
+      "totalNetBps": -6127.46,
+      "top20PctTradesNetBps": 2057.14,
+      "top20PctShareOfPositiveTotal": null,
+      "firstHalfNetBps": -131.27,
+      "secondHalfNetBps": -5996.19
+    }
+  }
+}

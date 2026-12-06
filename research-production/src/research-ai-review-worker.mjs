@@ -3,6 +3,8 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 
 import { preflightResearchProduction } from './engine.mjs';
+import { resolveInvocationContext } from './research-invocation-context-v1.mjs';
+import { isApprovedFreeModel } from './research-dual-ai-model-policy-v1.mjs';
 
 const PROFILES = Object.freeze(['forward', 'fast-historical', 'long-history']);
 const GROQ_MODEL = 'openai/gpt-oss-20b';
@@ -144,11 +146,6 @@ export function parseResearchFreeAiReviewForResearchOnlyV1(answer) {
   });
 }
 
-function parseInvocationMode(env) {
-  return String(env.RESEARCH_AI_INVOCATION_MODE ?? '').trim().toUpperCase() === 'SYSTEMD_TIMER'
-    ? 'SYSTEMD_TIMER' : 'MANUAL';
-}
-
 function providerPresence(env) {
   const selected = String(env.AI_CHAT_PROVIDER ?? '').trim().toLowerCase();
   const generic = String(env.AI_CHAT_API_KEY ?? '').trim();
@@ -178,7 +175,7 @@ export function resolveResearchFreeAiPolicy(env = process.env) {
     const models = uniqueConfigured(env, ['GROQ_MODEL', 'AI_CHAT_MODEL']);
     if (keys.conflict || models.conflict) return Object.freeze({ provider: null, model: null, apiKey: null, reason: 'PROVIDER_CONFIGURATION_CONFLICT' });
     const model = models.value ?? GROQ_MODEL;
-    if (model === GROQ_MODEL && keys.value) return Object.freeze({ provider: 'groq', model, apiKey: keys.value, reason: 'CONFIGURED_FREE_ONLY_QUOTA_UNKNOWN' });
+    if (isApprovedFreeModel('groq', model) && keys.value) return Object.freeze({ provider: 'groq', model, apiKey: keys.value, reason: 'CONFIGURED_FREE_ONLY_QUOTA_UNKNOWN' });
     return Object.freeze({ provider: null, model: null, apiKey: null, reason: 'ISOLATED_FREE_PROVIDER_REQUIRED' });
   }
   if (selected === 'gemini' || selected === 'google' || selected === 'google-gemini') {
@@ -186,7 +183,7 @@ export function resolveResearchFreeAiPolicy(env = process.env) {
     const models = uniqueConfigured(env, ['GEMINI_MODEL', 'AI_CHAT_MODEL']);
     if (keys.conflict || models.conflict) return Object.freeze({ provider: null, model: null, apiKey: null, reason: 'PROVIDER_CONFIGURATION_CONFLICT' });
     const model = models.value ?? GEMINI_MODEL;
-    if (model === GEMINI_MODEL && keys.value) {
+    if (isApprovedFreeModel('gemini', model) && keys.value) {
       return Object.freeze({ provider: 'gemini', model, apiKey: keys.value, reason: 'CONFIGURED_FREE_ONLY_QUOTA_UNKNOWN' });
     }
     return Object.freeze({ provider: null, model: null, apiKey: null, reason: 'ISOLATED_FREE_PROVIDER_REQUIRED' });
@@ -361,10 +358,59 @@ function retryAfterMsForReason(reason) {
   ]).has(reason) ? TRANSIENT_RETRY_AFTER_MS : SEMANTIC_RETRY_AFTER_MS;
 }
 
-export async function preflightResearchAiReview({ repoRoot, stateRoot, researchSha, env = process.env, verifyGitHead = true, preflight = preflightResearchProduction } = {}) {
+function buildNextResearchSelection({
+  missingProfiles = [],
+  deferredProfiles = [],
+  blockedProfiles = [],
+  allProfilesCurrentAndReviewed = false,
+  waitingReason = null,
+} = {}) {
+  const missing = missingProfiles[0];
+  if (missing) {
+    return Object.freeze({
+      schemaVersion: 'research-production-ai-next-selection-v1',
+      status: 'SELECTED', profile: missing, action: 'RUN_RESEARCH_CYCLE',
+      reason: 'MISSING_CURRENT_RELEASE_CYCLE',
+    });
+  }
+  const stale = deferredProfiles.find((row) => row.reason === 'STALE_RELEASE_EVIDENCE');
+  if (stale) {
+    return Object.freeze({
+      schemaVersion: 'research-production-ai-next-selection-v1',
+      status: 'SELECTED', profile: stale.profile, action: 'REGENERATE_CYCLE_FOR_CURRENT_RELEASE',
+      reason: 'STALE_RELEASE_EVIDENCE',
+    });
+  }
+  const deferred = deferredProfiles.find((row) => row.reason !== 'STALE_RELEASE_EVIDENCE');
+  if (deferred) {
+    return Object.freeze({
+      schemaVersion: 'research-production-ai-next-selection-v1',
+      status: 'SELECTED', profile: deferred.profile,
+      action: deferred.reason === 'SCAN_CALL_BUDGET_EXHAUSTED' ? 'RUN_NEXT_AI_REVIEW_SCAN' : 'RETRY_AI_REVIEW',
+      reason: deferred.reason,
+    });
+  }
+  const blocked = blockedProfiles[0];
+  if (blocked) {
+    return Object.freeze({
+      schemaVersion: 'research-production-ai-next-selection-v1',
+      status: 'SELECTED', profile: blocked.profile, action: 'RESOLVE_AI_REVIEW_BLOCK',
+      reason: blocked.reason ?? 'AI_RESEARCH_UNAVAILABLE',
+    });
+  }
+  return Object.freeze({
+    schemaVersion: 'research-production-ai-next-selection-v1',
+    status: 'NONE', profile: null,
+    action: waitingReason ? 'CONFIGURE_FREE_AI' : null,
+    reason: waitingReason ?? (allProfilesCurrentAndReviewed ? 'ALL_PROFILES_CURRENT_AND_REVIEWED' : 'NO_NEXT_RESEARCH_CANDIDATE'),
+  });
+}
+
+export async function preflightResearchAiReview({ repoRoot, stateRoot, researchSha, env = process.env, verifyGitHead = true, preflight = preflightResearchProduction, ancestorComms = undefined } = {}) {
   const base = await preflight({ repoRoot, stateRoot, researchSha, env, verifyGitHead });
   const policy = resolveResearchFreeAiPolicy(env);
   const presence = providerPresence(env);
+  const invocation = resolveInvocationContext({ env, ancestorComms });
   return Object.freeze({
     schemaVersion: 'research-production-ai-preflight-v1',
     status: policy.provider ? 'READY_CONFIG_UNPROBED' : 'WAITING_FOR_FREE_AI',
@@ -377,8 +423,9 @@ export async function preflightResearchAiReview({ repoRoot, stateRoot, researchS
     providerNetworkCalls: 0,
     requestTimeoutMs: REQUEST_TIMEOUT_MS,
     maxTransientRetriesPerProfile: 1,
-    invocationMode: parseInvocationMode(env),
-    scheduledInvocationObserved: false,
+    invocationMode: invocation.mode,
+    scheduledInvocationObserved: invocation.scheduledInvocationObserved,
+    invocationDetectionSource: invocation.invocationDetectionSource,
     safety: RESEARCH_AI_WORKER_SAFETY,
   });
 }
@@ -396,9 +443,11 @@ export async function runResearchAiReviewScan({
   maxCalls = 3,
   now = () => Date.now(),
   retryDelay = (ms) => new Promise(resolveDelay => setTimeout(resolveDelay, ms)),
+  ancestorComms = undefined,
 } = {}) {
   const base = await preflight({ repoRoot, stateRoot, researchSha, env, verifyGitHead });
   const policy = resolveResearchFreeAiPolicy(env);
+  const invocation = resolveInvocationContext({ env, ancestorComms });
   const aiRoot = join(resolve(base.stateRoot), 'ai-review');
   const observedAt = Number(now());
   const callLimit = Math.max(0, Math.min(Number(maxCalls) || 0, PROFILES.length));
@@ -416,7 +465,9 @@ export async function runResearchAiReviewScan({
       schemaVersion: 'research-production-ai-scan-v1', status: 'WAITING_FOR_FREE_AI', observedAt,
       researchSha: base.researchSha, provider: null, model: null, reason: policy.reason,
       providerNetworkCalls: 0, cacheHits: 0, reviews: [], missingProfiles: [], blockedProfiles: [], deferredProfiles: [],
-      invocationMode: parseInvocationMode(env), scheduledInvocationObserved: false,
+      nextResearchSelection: buildNextResearchSelection({ waitingReason: policy.reason }),
+      invocationMode: invocation.mode, scheduledInvocationObserved: invocation.scheduledInvocationObserved,
+      invocationDetectionSource: invocation.invocationDetectionSource,
       safety: RESEARCH_AI_WORKER_SAFETY,
     });
     await atomicJson(join(aiRoot, 'latest.json'), waiting, env);
@@ -537,9 +588,11 @@ export async function runResearchAiReviewScan({
     providerNetworkCalls, cacheHits, profileCoverage,
     requestTimeoutMs, maxTransientRetriesPerProfile: 1,
     providerFailures: Object.freeze(providerFailures),
-    invocationMode: parseInvocationMode(env), scheduledInvocationObserved: false,
+    invocationMode: invocation.mode, scheduledInvocationObserved: invocation.scheduledInvocationObserved,
+    invocationDetectionSource: invocation.invocationDetectionSource,
     reviews: Object.freeze(reviews), missingProfiles: Object.freeze(missingProfiles),
     blockedProfiles: Object.freeze(blockedProfiles), deferredProfiles: Object.freeze(deferredProfiles),
+    nextResearchSelection: buildNextResearchSelection({ missingProfiles, deferredProfiles, blockedProfiles, allProfilesCurrentAndReviewed: profileCoverage.allProfilesCurrentAndReviewed }),
     evidenceCredit: 0, profitabilityProven: false, champion: null,
     safety: RESEARCH_AI_WORKER_SAFETY,
   });

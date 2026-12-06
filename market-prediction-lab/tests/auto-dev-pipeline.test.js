@@ -168,18 +168,16 @@ test("suite judge blocks regressions and accepts clean improvements", () => {
   assert.equal(improved.pass, true, improved.reasons.join(","));
 });
 
-test("groq fallback chain is llama -> qwen -> gpt-oss", () => {
-  assert.deepEqual(groqModelChain({ GROQ_MODEL: "openai/gpt-oss-20b" }), [
-    "llama-3.3-70b-versatile",
-    "qwen/qwen3-32b",
-    "openai/gpt-oss-20b",
-  ]);
-  assert.deepEqual(groqModelChain({ GROQ_MODEL: "custom/model-1" }), [
-    "custom/model-1",
-    "llama-3.3-70b-versatile",
-    "qwen/qwen3-32b",
-    "openai/gpt-oss-20b",
-  ]);
+test("groq fallback chain keeps only models that actually answer (env override first)", () => {
+  // 2026-11-30: llama-3.3-70b-versatile and qwen/qwen3-32b answer 404
+  // ("model does not exist or you do not have access") on every cycle, so they
+  // were removed. openai/gpt-oss-20b is the model that produced accepted output.
+  assert.deepEqual(groqModelChain({ GROQ_MODEL: "openai/gpt-oss-20b" }), ["openai/gpt-oss-20b"]);
+  assert.deepEqual(groqModelChain({ GROQ_MODEL: "custom/model-1" }), ["custom/model-1", "openai/gpt-oss-20b"]);
+  assert.deepEqual(groqModelChain({}), ["openai/gpt-oss-20b"]);
+  for (const dead of ["llama-3.3-70b-versatile", "qwen/qwen3-32b"]) {
+    assert.equal(groqModelChain({}).includes(dead), false, `${dead} answers 404 and must stay out`);
+  }
 });
 
 test("relative baseline mode promotes real improvement even when the suite says macro_f1_regressed", () => {
