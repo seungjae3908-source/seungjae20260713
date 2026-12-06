@@ -50,6 +50,11 @@ export function enqueueInstruction(stateRoot, { text = '', kind = 'chat', by = '
   ensureControlDir(stateRoot);
   const doc = readInstructionDoc(stateRoot);
   const key = dedupeKeyOf({ kind, text: body });
+  // 텍스트 상한: 예전 1000자는 장문 지시(코드/로그 포함)를 **조용히** 잘라 실행했다
+  //   (사용자는 온전히 전달됐다고 믿는다). 4000자로 올리고, 잘린 사실을 항목에 남긴다.
+  const MAX_INSTRUCTION_CHARS = 4000;
+  const truncated = body.length > MAX_INSTRUCTION_CHARS;
+  const storedBody = truncated ? body.slice(0, MAX_INSTRUCTION_CHARS) : body;
 
   const duplicate = doc.items.find((item) => item.dedupeKey === key && (item.status === 'PENDING' || item.status === 'PROCESSING'));
   if (duplicate) {
@@ -65,12 +70,15 @@ export function enqueueInstruction(stateRoot, { text = '', kind = 'chat', by = '
     id: `I-${seq}-${nowMs}`,
     seq,
     kind,
-    text: body.slice(0, 1000),
+    text: storedBody,
     dedupeKey: key,
     status: 'PENDING',
     by,
     transport,
     meta,
+    priority: Number(meta?.priority ?? 0) || 0,
+    truncated,
+    originalLength: body.length,
     receivedAtIso: new Date(nowMs).toISOString(),
     startedAtIso: null,
     finishedAtIso: null,
@@ -83,10 +91,113 @@ export function enqueueInstruction(stateRoot, { text = '', kind = 'chat', by = '
   return { ok: true, duplicate: false, item, position: pending.length, pendingCount: pending.length };
 }
 
-/** FIFO 순서로 다음 대기 항목을 가져가 PROCESSING 으로 표시한다. */
+function priorityOf(item) { return Number(item?.priority ?? 0) || 0; }
+
+/** 대기 항목 정렬(priority desc, seq asc). */
+export function pendingSorted(items = []) {
+  return items
+    .filter((item) => item.status === 'PENDING')
+    .sort((a, b) => (priorityOf(b) - priorityOf(a)) || (Number(a.seq) - Number(b.seq)));
+}
+
+function summaryOf(item) {
+  return { id: item.id, seq: item.seq, kind: item.kind, priority: priorityOf(item), text: String(item.text ?? '').slice(0, 160) };
+}
+
+/** 대기열 표시용 순번(1부터). */
+export function pendingOrder(stateRoot) {
+  return pendingSorted(readInstructionDoc(stateRoot).items)
+    .map((item, index) => ({ position: index + 1, id: item.id, seq: item.seq, kind: item.kind, priority: priorityOf(item), text: String(item.text ?? '').slice(0, 160) }));
+}
+
+/**
+ * 대기 항목을 맨 앞으로 올린다("2번 먼저 해", "이거 먼저" 등).
+ *
+ * 매칭 우선순위: id → seq → position(1부터, 현재 정렬 기준) → 텍스트 부분일치.
+ * priority 를 최댓값+1 로 올려 "맨 앞"을 만든다(동률이면 seq 로 다시 정렬되므로 확실히 앞선다).
+ */
+export function promoteInstruction(stateRoot, { id = null, seq = null, position = null, text = null, by = 'telegram', nowMs = Date.now() } = {}) {
+  const doc = readInstructionDoc(stateRoot);
+  const pending = pendingSorted(doc.items);
+  if (pending.length === 0) return { ok: false, reason: 'NO_PENDING', moved: 0, pending: [] };
+
+  let target = null;
+  if (id) target = pending.find((item) => item.id === id) ?? null;
+  if (!target && seq !== null && seq !== undefined) target = pending.find((item) => Number(item.seq) === Number(seq)) ?? null;
+  if (!target && position !== null && position !== undefined) {
+    const index = Number(position) - 1;
+    if (Number.isInteger(index) && index >= 0 && index < pending.length) target = pending[index];
+  }
+  if (!target && text) {
+    const needle = normalizeInstructionText(text);
+    if (needle) {
+      const exact = pending.filter((item) => normalizeInstructionText(item.text) === needle);
+      const partial = pending.filter((item) => normalizeInstructionText(item.text).includes(needle) || needle.includes(normalizeInstructionText(item.text)));
+      target = exact[0] ?? (partial.length === 1 ? partial[0] : null);
+    }
+  }
+  if (!target) return { ok: false, reason: 'TARGET_NOT_FOUND', moved: 0, pending: pending.map(summaryOf) };
+
+  const from = pending.findIndex((item) => item.id === target.id) + 1;
+  if (from === 1) return { ok: true, moved: 0, from, to: 1, item: summaryOf(target), pending: pending.map(summaryOf), reason: 'ALREADY_FIRST' };
+
+  const maxPriority = pending.reduce((max, item) => Math.max(max, priorityOf(item)), 0);
+  const items = doc.items.map((item) => (item.id === target.id
+    ? { ...item, priority: maxPriority + 1, promotedBy: by, promotedAtIso: new Date(nowMs).toISOString() }
+    : item));
+  writeJsonAtomic(instructionsPath(stateRoot), { ...doc, items, updatedAtIso: new Date(nowMs).toISOString() });
+  const after = pendingSorted(items);
+  return { ok: true, moved: 1, from, to: 1, item: summaryOf(target), reason: 'PROMOTED', pending: after.map(summaryOf) };
+}
+
+/** 우선순위를 내린다("이건 나중에"). */
+export function demoteInstruction(stateRoot, { id = null, seq = null, position = null, text = null, by = 'telegram', nowMs = Date.now() } = {}) {
+  const doc = readInstructionDoc(stateRoot);
+  const pending = pendingSorted(doc.items);
+  if (pending.length === 0) return { ok: false, reason: 'NO_PENDING', pending: [] };
+  let target = null;
+  if (id) target = pending.find((item) => item.id === id) ?? null;
+  if (!target && seq !== null && seq !== undefined) target = pending.find((item) => Number(item.seq) === Number(seq)) ?? null;
+  if (!target && position !== null && position !== undefined) target = pending[Number(position) - 1] ?? null;
+  if (!target && text) {
+    const needle = normalizeInstructionText(text);
+    const hits = pending.filter((item) => needle && normalizeInstructionText(item.text).includes(needle));
+    target = hits.length === 1 ? hits[0] : null;
+  }
+  if (!target) return { ok: false, reason: 'TARGET_NOT_FOUND', pending: pending.map(summaryOf) };
+  const minPriority = pending.reduce((min, item) => Math.min(min, priorityOf(item)), 0);
+  const items = doc.items.map((item) => (item.id === target.id
+    ? { ...item, priority: minPriority - 1, demotedBy: by, demotedAtIso: new Date(nowMs).toISOString() }
+    : item));
+  writeJsonAtomic(instructionsPath(stateRoot), { ...doc, items, updatedAtIso: new Date(nowMs).toISOString() });
+  return { ok: true, moved: 1, item: summaryOf(target), reason: 'DEMOTED', pending: pendingSorted(items).map(summaryOf) };
+}
+
+/** 대기 항목 하나를 취소한다(실행하지 않고 SUPERSEDED). */
+export function cancelInstruction(stateRoot, { id = null, seq = null, position = null, text = null, by = 'telegram', nowMs = Date.now() } = {}) {
+  const doc = readInstructionDoc(stateRoot);
+  const pending = pendingSorted(doc.items);
+  let target = null;
+  if (id) target = pending.find((item) => item.id === id) ?? null;
+  if (!target && seq !== null && seq !== undefined) target = pending.find((item) => Number(item.seq) === Number(seq)) ?? null;
+  if (!target && position !== null && position !== undefined) target = pending[Number(position) - 1] ?? null;
+  if (!target && text) {
+    const needle = normalizeInstructionText(text);
+    const hits = pending.filter((item) => needle && normalizeInstructionText(item.text).includes(needle));
+    target = hits.length === 1 ? hits[0] : null;
+  }
+  if (!target) return { ok: false, reason: 'TARGET_NOT_FOUND', pending: pending.map(summaryOf) };
+  const items = doc.items.map((item) => (item.id === target.id
+    ? { ...item, status: 'SUPERSEDED', result: `CANCELLED_BY:${by}`, finishedAtIso: new Date(nowMs).toISOString() }
+    : item));
+  writeJsonAtomic(instructionsPath(stateRoot), { ...doc, items, updatedAtIso: new Date(nowMs).toISOString() });
+  return { ok: true, cancelled: 1, item: summaryOf(target), pending: pendingSorted(items).map(summaryOf) };
+}
+
+/** 다음 대기 항목을 가져가 PROCESSING 으로 표시한다(priority desc → seq asc). */
 export function takeNextInstruction(stateRoot, { nowMs = Date.now() } = {}) {
   const doc = readInstructionDoc(stateRoot);
-  const next = doc.items.filter((item) => item.status === 'PENDING').sort((a, b) => a.seq - b.seq)[0];
+  const next = pendingSorted(doc.items)[0];
   if (!next) return null;
   const items = doc.items.map((item) => (item.id === next.id
     ? { ...item, status: 'PROCESSING', startedAtIso: new Date(nowMs).toISOString(), attempts: Number(item.attempts ?? 0) + 1 }
@@ -143,7 +254,7 @@ export function instructionStats(stateRoot) {
     seq: doc.seq,
     total: doc.items.length,
     ...by,
-    pendingList: doc.items.filter((item) => item.status === 'PENDING').sort((a, b) => a.seq - b.seq).map((item) => ({ id: item.id, seq: item.seq, kind: item.kind, text: item.text.slice(0, 80), receivedAtIso: item.receivedAtIso })),
+    pendingList: pendingSorted(doc.items).map((item, index) => ({ id: item.id, seq: item.seq, position: index + 1, kind: item.kind, priority: priorityOf(item), text: item.text.slice(0, 80), receivedAtIso: item.receivedAtIso })),
     recentDone: doc.items.filter((item) => item.status === 'DONE').slice(-5).map((item) => ({ id: item.id, seq: item.seq, kind: item.kind, text: item.text.slice(0, 80), finishedAtIso: item.finishedAtIso })),
     processing: doc.items.filter((item) => item.status === 'PROCESSING').map((item) => ({ id: item.id, seq: item.seq, text: item.text.slice(0, 80) })),
   };

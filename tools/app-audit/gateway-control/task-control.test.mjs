@@ -101,3 +101,15 @@ test('자손 트리는 손자까지 포함한다(collectTree 실측)', () => {
   assert.ok(tree.length >= 1);
   assert.ok(tree.every((entry) => typeof entry.pid === 'number'));
 });
+
+test('수거 창이 없으면 reapCutTurns 는 아무 것도 하지 않고 정직하게 보고한다', async () => {
+  const { reapCutTurns } = await import('./task-control.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'gwctl-cutreap-'));
+  const empty = await reapCutTurns({ stateRoot: dir });
+  assert.equal(empty.reaped, false);
+  assert.equal(empty.reason, 'NO_CUT_WINDOW');
+  const { recordState } = await import('./state-store.mjs');
+  recordState(dir, 'RUNNING', { loopId: 'app-dev', cutTurnPid: process.pid, cutUntilMs: Date.now() - 1 });
+  const expired = await reapCutTurns({ stateRoot: dir });
+  assert.equal(expired.reason, 'NO_CUT_WINDOW', '만료된 창으로 남의 작업을 죽이면 안 된다');
+});

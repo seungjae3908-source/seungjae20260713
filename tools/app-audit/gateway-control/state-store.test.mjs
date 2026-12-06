@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import {
   recordStopped, recordRunning, readStopState, isStopped, stopStatePath,
   upsertTask, readRegistry, patchTask, removeTask,
-  acquireControlLock, releaseControlLock, appendCommandLog, readJson,
+  acquireControlLock, releaseControlLock, appendCommandLog, readJson, recordState,
 } from './state-store.mjs';
 
 function tempRoot(label) {
@@ -85,4 +85,16 @@ test('명령 감사 로그는 jsonl 로 남는다', () => {
   const lines = readFileSync(join(root, 'ai-dev-loop', 'control', 'commands.jsonl'), 'utf8').trim().split('\n');
   assert.equal(lines.length, 2);
   assert.equal(JSON.parse(lines[0]).event, 'COMMAND_STOP');
+});
+
+test('중단/전환 기록은 세션과 턴 수거 창(cut window)을 잃지 않는다', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gwctl-cut-'));
+  const doc = recordState(dir, 'STOPPED', {
+    loopId: 'app-dev', reason: 'USER_STOP', sessionId: '20261206_1', sessionReason: 'GATEWAY_SESSION',
+    cutTurnPid: 4242, cutUntilMs: Date.now() + 30_000,
+  });
+  assert.equal(doc.sessionId, '20261206_1');
+  assert.equal(doc.cutTurnPid, 4242);
+  const running = recordState(dir, 'RUNNING', { loopId: 'app-dev', reason: 'NEW_GOAL' });
+  assert.equal(running.cutTurnPid, 4242, '전환 직후에도 수거 창이 유지되어야 한다');
 });

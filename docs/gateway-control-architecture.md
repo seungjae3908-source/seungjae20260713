@@ -49,7 +49,9 @@ Telegram ──(기존 앱 봇 getUpdates)──────────> contro
 | `instructions.json` | 지시 대기열 {seq FIFO, status PENDING/PROCESSING/DONE/BLOCKED/SUPERSEDED, dedupeKey} |
 | `directives.jsonl` + `directives-ack.json` | 대화 흐름 → 작업 흐름 지시 전달(append-only + ack) |
 | `commands.jsonl` | 명령/발송/중단 감사 로그 |
-| `app-bot-offset.json`, `goose-bridge-offset.json` | 재시작 시 같은 메시지 재처리 방지 |
+| `app-bot-offset.json` | 앱 봇 getUpdates offset(재시작 시 같은 update 재처리 방지) |
+| `goose-bridge-cursor.json` (+`.bak`) | **세션별** bridge 읽기 커서. `{lastHandledId, sessions:{sid:cursor}}` |
+| `goose-bridge-offset.json` | 레거시(읽기 전용). 최초 1회 `lastHandledId` 로 승계하고 이후 쓰지 않음 |
 | `*-poller.lock`, `control.lock` | 중복 폴러·중복 명령 실행 방지 |
 
 ## 5. 안전 장치
@@ -71,19 +73,145 @@ node tools/app-audit/gateway-control/controller.mjs --state-root /var/lib/invest
 ... queue
 # 수동 중단/재개
 ... stop | resume
-# 상주 3개 흐름(현재 setsid 로 운영 중)
+# 상주 4개 흐름(systemd 로 운영)
 ... poll          # 기존 앱 봇 수신
-... bridge        # 기존 Goose 봇 세션 읽기 + 응답
+... bridge        # 기존 Goose 봇 세션 읽기 + 응답(세션별 커서)
 ... dispatch --send  # 순차 처리 + 실제 발송
 ```
 
-systemd 유닛(등록은 별도 승인): `ops/systemd/goose-gateway-control-{poll,bridge,dispatch}.service`,
-설치 스크립트 `ops/systemd/register-gateway-control.sh` (기본 dry-run, `--apply` 로만 설치).
+systemd 유닛: `ops/systemd/goose-gateway.service` (텔레그램 getUpdates 수신) +
+`ops/systemd/goose-gateway-control-{poll,bridge,dispatch}.service`.
+설치/갱신은 `ops/systemd/register-gateway-control.sh --apply` (기본 dry-run).
+
+```bash
+systemctl status goose-gateway goose-gateway-control-{poll,bridge,dispatch} --no-pager
+journalctl -u goose-gateway -f
+```
+
+주의: 게이트웨이는 `--bot-token` 이 **필수**(goose 1.60.1). 유닛은 `EnvironmentFile` 로 토큰을 넣지만
+systemd 가 ExecStart 인자를 확장하므로 `/proc/<pid>/cmdline` 에 토큰이 보인다(같은 호스트 root 만 열람 가능).
+호스트를 공유하는 사용자가 있으면 토큰을 회전하고 전용 계정/컨테이너로 분리해야 한다.
 
 ## 7. 테스트
 
 ```bash
-node --test tools/app-audit/gateway-control/*.test.mjs      # 59 tests
+node --test tools/app-audit/gateway-control/*.test.mjs      # 222 tests
+node tools/app-audit/gateway-control/isolated-control-e2e.mjs   # 14/14 격리 시나리오
 node --test tools/app-audit/lib/ai-dev-loop/*.test.mjs      # 101 tests (회귀)
 ```
 실측 시나리오: 장기 작업 중 `/stop`(손자 포함 종료 확인) · `/status` STOPPED · watchdog 재시작 후 미재개 · `/resume` 체크포인트 · 작업 중 새 목표 전환 · 중복 `/stop`/`/resume` · 작업 중 연속 메시지 3~6건 접수→FIFO 처리 · PROCESSING 크래시 복구.
+
+## 8. 2026-12-06 보강 — 세션 회전 · 턴 인터럽트 · 순서 변경 · 재개 위임
+
+실측 증상: ① "멈춰"라고 해도 이전 작업이 계속됨 ② 작업 중 말을 걸어도 응답이 없음
+③ 다른 작업을 먼저 / 순서 변경이 불가능 ④ 중단 후 `/new` 를 해도 기존 작업이 이어짐.
+
+원인(실측):
+- bridge 가 `--session-id 20261126_1` **고정**으로 messages 를 읽었다. 대화는 `20261206_1` 로 회전한 뒤였고,
+  그 순간부터 사용자의 `/stop`·질문을 하나도 보지 못했다.
+- `/stop` 의 대상 해석이 registry·패턴에만 의존해 `roots = []`, `tree pids = []` 였다.
+  Gateway 세션(`goose session`) 안에서 도는 작업은 어디에도 걸리지 않아 "죽일 대상 0건"인데
+  "중단했습니다" 라고 응답했다(거짓 성공).
+- 자연어 `지금 하던거 멈춰` 가 `detectStopIntent` 에서 `isStop:false` 로 분류됐다.
+
+구조 변경:
+
+| 파일 | 역할 |
+|---|---|
+| `session-resolver.mjs` | 매 회차 활성 세션 재계산. **텔레그램 발화(metadata `agentVisible:false`)** 가 있는 세션을 우선 선택하고, 사용자가 직접 연 터미널 세션이 더 최근이어도 그 세션을 고른다(reason `GATEWAY_SESSION`). cursor 는 세션과 무관한 DB 전역 `max(id)` |
+| `agent-turn.mjs` | `goose session`/`goose run` 턴을 찾아 **그 턴의 작업 자식만** 종료(세션 프로세스·MCP 서버는 보존, 자기 자신/조상 턴은 제외). TERM → 유예 → KILL → 생존 재검증 |
+| `task-control.mjs` | `hasRealWork` 가 세션 턴의 작업 자식을 "진짜 작업"으로 판정. STOPPED 동안 재수거(`turnKilled`) |
+| `runtime.mjs` | `stop` 이 턴 자식을 **동시에** 인터럽트하고 `sessionId` 를 stop-state 에 기록. `resumeSession`/`resumePrevious` 는 기록된 세션으로 이어받고, 살아있는 대화 세션이 있으면 **별도 `goose run` 을 띄우지 않고 그 세션에 위임**(`RESUME_DELEGATED_TO_SESSION`)해 같은 작업이 두 번 실행되는 것을 막는다 |
+| `instruction-queue.mjs` | `priority` 추가. 대기열은 priority desc → seq asc. `promote`/`demote`/`cancel` |
+| `commands.mjs` | 중단 표현 13종·재개 4종·순서 변경(ordinal/ORDER/DEMOTE) 인식. `/stop` 응답에서 거짓 성공 제거(작업 0건 + 유휴 → "이미 멈춰 있습니다", 잔존 PID → "중단 미완료") |
+| `controller.mjs` | bridge 세션 하드코딩 제거(매 회차 resolver), `--from-start` 는 저장 커서를 무시하고 0부터 |
+| `status-report.mjs` | 상태 보고에 세션 턴/작업 자식/대화 세션 표시(`/stop` 대상 판정 근거 노출) |
+
+명령 의미 추가:
+
+| 입력 | 동작 |
+|---|---|
+| `멈춰` / `지금 하던거 멈춰` / `작업 중단해` / `그만` / `스톱` | 세션 프로세스는 유지한 채 **그 턴의 작업 자식만** 즉시 종료. 남은 프로세스를 재검증해 응답에 표시 |
+| `이어서 해` | stop-state 의 세션으로 재개. 살아있는 대화 세션이 있으면 위임(중복 스폰 금지), 없으면 `goose run -r --session-id` |
+| `2번 먼저 해` | 대기 지시를 1순위로 올림(promote). 작업을 죽이지 않고 대기열만 재정렬 |
+| `이건 나중에 해` | demote |
+| `순서 바꿔` | 현재 대기 목록을 순번과 함께 제시(추측 금지) |
+| `3번 취소해` | 대기 지시 취소(SUPERSEDED) |
+
+테스트(전부 통과): `agent-turn` 5, `session-resolver` 6, `intent-expansion` 26, `priority-reorder` 7,
+`commands` 18, `suspend-resume` 11, `stop-enforcement` 6, `control-path` 8, `switch-intent` 8,
+`p0-command-guard` 28, `dispatch-hold` 3, `receive-loop` 6, `status-report` 6(+1 환경 skip),
+`task-control` 6, `chat-responder` 6, `work-report-routing` 5, `directive-inbox` 5, `proc-table` 5,
+`state-store` 7, `instruction-queue` 7 — 합계 179.
+
+## 9. 2026-12-06 2차 보강 — 메시지 유실 · 명령 오탐 · 권한 · 블로킹
+
+실측 원인 사슬(전부 재현 후 수정):
+
+1. **메시지 유실(P0)** — bridge 커서가 전역 `max(id)` 하나였다. 다른 세션/도구응답 행이 커서를
+   밀어올려 사용자의 `/new`·`/stop`·질문이 "지나간 id"가 되어 영원히 처리되지 않았다.
+   → `bridge-cursor.mjs` (계약 `goose-gateway-bridge-cursor/v2`): 세션별 커서 + `lastHandledId`(새 세션 시작점)
+   + `.bak` 사본 + 부트스트랩은 파일이 전혀 없을 때만. `BRIDGE_CURSOR_READY` 로 출처(main/bak/legacy-offset/bootstrap) 기록.
+2. **엉뚱한 세션 감시(P0)** — 활성 세션 판정이 metadata(`agentVisible`)에 의존했는데, 값이 경로마다 달랐다.
+   → 세션 표식으로 판정: `session_type='gateway'` 또는 `working_dir` 이 `~/.config/goose/gateway/…`.
+   게이트웨이 세션이 있으면 항상 그것을 감시(터미널 세션이 더 최근이어도 텔레그램 답변을 터미널 대화로 보내지 않는다).
+3. **파괴적 오탐(P0)** — `/stop 이라고 보내면 멈춰?` 가 `kind:'stop'` 으로 실행되어 질문만으로 작업이 중단됐다.
+   → 인자를 받지 않는 제어명령은 **정확히 그 명령**일 때만 실행. 강조어 1개(`now`, `지금`)만 허용.
+4. **권한 우회(P0)** — `allowedChats` 를 `api-server/.env` 의 `TELEGRAM_CHAT_ID`(= 자동매매방)에서 가져와
+   그 방의 누구나 `/stop` 을 실행할 수 있었다. → 상태 변경 발화는 **userId 허용목록만** 인정(`/status` 등 읽기는 채팅 허용 유지).
+5. **수신 루프 블로킹(P0)** — 자연어 "멈춰" 가 지시 경로로 들어가 `await handle()`(최대 ~10초)로 ingest 를 막았다.
+   → 중단/재개/순서변경 발화를 명령 경로로 보내 900ms 중간응답 + 비동기 실행.
+6. **모델 턴이 계속됨** — 작업 자식만 죽이고 모델 턴은 살아 있어 다음 도구 호출로 작업이 재개됐다.
+   → 작업 자식이 있던 턴에만 SIGINT 로 턴 취소(`stop()` 의 `signalRoot`). 무관한 유휴 세션은 건드리지 않는다.
+7. **중복 스폰 위험** — 게이트웨이가 살아 있으면 사용자의 메시지는 그 세션 에이전트도 처리한다.
+   → 재개/새작업은 (a) 중단 시점 세션이 **게이트웨이 세션**이고 (b) cwd 로 소유 턴이 확인될 때만 위임,
+   그 외에는 결정적으로 spawn. 브리지에서 온 요청이 게이트웨이 생존 시 위임되면 `GATEWAY_ALIVE_DELEGATED` 로 응답.
+8. **기타** — "3번 취소해" 인식(cancelInstruction) · 지시/다이렉티브 텍스트 1000→4000자(절단 사실 기록) ·
+   dispatcher 의 busy 판정에 `hasRealWork()` 사용 · 셀프테스트가 운영 stateRoot 에 쓰지 못하게 가드
+   (`SELFTEST_STATE_WRITE_BLOCKED`).
+
+**알려진 한계(정직하게 기록)**: 게이트웨이는 에이전트 턴을 **자기 프로세스 안에서** 실행한다.
+그래서 `/stop` 이 그 턴에 SIGINT 를 보낼 수 없다(게이트웨이 자신은 보호 대상). 대신
+STOPPED 상태에서 디스패처가 `enforceStop()` 을 반복 실행해 게이트웨이의 **도구 자식 프로세스**를
+계속 수거한다(모델이 도구를 다시 호출해도 즉시 종료). 이 방식은 "새 작업이 실제로 진행되지 않는" 것을
+보장하지만, 모델 턴 자체는 다음 턴 예산까지 남아 있을 수 있다. 게이트웨이 세션이 아닌
+`goose session` 턴은 작업 자식이 있던 경우 SIGINT 로 턴까지 취소한다.
+
+회귀 테스트: `bridge-cursor.test.mjs`(실 DB 형태의 임시 sessions.db 로 메시지 유실 재현/방지),
+`production-fixes.test.mjs`(오탐·권한·블로킹·턴 선택·취소), `session-resolver.test.mjs`(세션 표식 판정).
+
+## 10. 2026-12-06 3차 — 피크타임 자동 일시정지/자동 재개
+
+요구: "피크타임 전에 하던 일 잠깐 멈췄다가, 피크타임 끝나면 자동으로 알림 주고 다시 작업."
+
+구현: `gateway-control/peak-control.mjs` (계약 `goose-gateway-peak-control/v1`) — 순수 판정과 실행을 분리.
+
+| 항목 | 내용 |
+|---|---|
+| 정책 | 평일 `10:00–13:00`, `15:00–19:00` KST + 경계 버퍼 10분 → **09:50 정지 / 13:10·19:10 재개**, 주말 없음 (`lib/ai-dev-loop/peak-window.mjs` 재사용) |
+| 정지 사유 | `PEAK_PREP` (runtime.suspend → SUSPENDED, 체크포인트·작업 스냅샷 보존) |
+| 재개 사유 | `PEAK_RESUME` (세션이 기록돼 있으면 `resumeSession` — '이어서 해'와 같은 경로, 아니면 `resume`) |
+| 안전 규칙 1 | **사용자가 멈춘 상태(STOPPED / USER_SUSPEND)는 절대 자동 재개하지 않는다** — `isPeakHold()` 로 `PEAK_*` 만 재개 |
+| 안전 규칙 2 | **실제 작업이 없으면 멈추지 않는다**(`NO_LIVE_WORK`) — 빈 SUSPENDED 가 피크 종료 때 무단 스폰하는 사고 방지 |
+| 안전 규칙 3 | 같은 동작이 반복 실패하면 60초 간격 재시도 + 알림은 첫 실패만(성공 시 다시 알림) |
+| 알림 | 피크 진입/종료 모두 `sendPeakNotice()` → 작업 보고 경로(Goose 봇 → 6174128992). 실패 시 알림 문구에 `⚠️ 실행 실패: <사유>` 를 붙인다(거짓 성공 금지) |
+| 실행 위치 | `dispatch` 루프의 **가장 먼저**(정지/재개는 대기 지시보다 우선). 상태가 바뀌면 다음 사이클부터 자연히 멱등 |
+| 1회 점검 | `controller.mjs peak [--dry-run|--plan-only] [--at <ISO>] [--assume-live] [--json]` |
+| 끄기 | `GATEWAY_PEAK_CONTROL=0` (판정만 하고 아무 것도 하지 않음) |
+| 리허설 | `GATEWAY_PEAK_NOTIFY_DRY=1` (알림을 실제 발송하지 않고 `PEAK_NOTICE_DRY` 로그만) |
+
+운영 로그 이벤트: `PEAK_PLAN`, `PEAK_PAUSE`, `PEAK_RESUME`, `PEAK_CYCLE`, `PEAK_NOTICE_SENT`,
+`PEAK_NOTICE_SUPPRESSED`, `PEAK_CYCLE_ERROR`.
+
+검증(2026-12-06, 격리 stateRoot `/tmp/peakdemo`):
+```bash
+# ① 평일 10:30 KST 강제 → 실제 suspend 발생(state=SUSPENDED, reason=PEAK_PREP)
+GATEWAY_PEAK_NOTIFY_DRY=1 node tools/app-audit/gateway-control/controller.mjs peak \
+  --state-root /tmp/peakdemo --at 2026-12-07T01:30:00Z --assume-live
+# ② 13:20 KST → 판정 RESUME
+node tools/app-audit/gateway-control/controller.mjs peak --state-root /tmp/peakdemo --at 2026-12-07T04:20:00Z --plan-only
+# ③ 같은 상태에서 reason=USER_STOP 으로 바꾸면 → NONE / HOLD_NOT_BY_PEAK (자동 재개 금지 확인)
+```
+
+회귀 테스트: `peak-control.test.mjs` (14) — 창 안/밖·경계 09:50/19:10·주말·STOPPED·USER_SUSPEND·
+`NO_LIVE_WORK`·`AUTO_*_DISABLED`·실행 실패 정직 보고·`peak --dry-run` 무부작용.

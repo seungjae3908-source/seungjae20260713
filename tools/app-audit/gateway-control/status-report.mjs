@@ -198,6 +198,19 @@ export function formatStatusText(summary) {
   }
   if (p.gateway) lines.push(`• Gateway: pid ${p.gateway.pid} (살아 있음 · 죽이지 않음)`);
   else lines.push('• Gateway: 프로세스 확인 불가');
+  // 세션/게이트웨이 안에서 도는 턴(registry 밖). /stop 대상 판정의 근거가 된다.
+  if (s.agentTurn) {
+    if (!s.agentTurn.found) lines.push('• 세션 턴: 없음');
+    else {
+      for (const turn of s.agentTurn.turns ?? []) {
+        const kids = Array.isArray(turn.workChildren) ? turn.workChildren : [];
+        lines.push(`• 세션 턴: pid ${turn.pid} (${turn.kind}) · 작업 프로세스 ${kids.length}건${kids.length > 0 ? ` · ${kids.slice(0, 3).map((k) => `${k.pid}(${k.comm})`).join(', ')}` : ''}`);
+      }
+    }
+  }
+  if (s.session?.sessionId) {
+    lines.push(`• 대화 세션: ${s.session.sessionId}${s.session.reason ? ` (${s.session.reason})` : ''}`);
+  }
   if (p.watchdog) lines.push(`• Watchdog: pid ${p.watchdog.pid}`);
   lines.push(`• Docker: ${s.docker.available ? (s.docker.containers.length > 0 ? s.docker.containers.join(', ') : '컨테이너 없음') : '도커 미설치(컨테이너 추적 불가)'}`);
   lines.push(`• 체크포인트: ${s.checkpoint.found ? `${s.checkpoint.phase ?? '-'} / ${s.checkpoint.status ?? '-'} (${s.checkpoint.updatedAtIso ?? '-'})` : '없음'}`);

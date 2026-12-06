@@ -17,7 +17,7 @@
  *   3) 발송 실패는 절대 루프를 죽이지 않는다(항상 try/catch, 실패는 로그로만).
  *   4) 수신/분류/큐저장/접수발송/최종발송 시각을 모두 남긴다(어디가 느린지 실측).
  */
-import { parseCommand, classifyIntent } from './commands.mjs';
+import { parseCommand, classifyIntent, detectStopIntent, detectResumeIntent, detectReorderIntent } from './commands.mjs';
 
 export const RECEIVE_CONTRACT = 'goose-gateway-receive-pipeline/v1';
 export const ACK_SLA_MS = 2_000;
@@ -34,10 +34,12 @@ const INTERIM_ACK = {
   newgoal: '⏳ 새 작업 전환 처리 중 — 기존 작업 중단을 확인하고 있습니다.',
   status: '⏳ 실제 프로세스와 대조해 상태를 만드는 중입니다.',
   tasks: '⏳ 작업 큐를 읽는 중입니다.',
+  reorder: '⏳ 대기 순서를 조정하는 중입니다(진행 중 작업은 그대로).',
   help: '⏳ 도움말을 준비하는 중입니다.',
 };
 
-const QUESTION_ACK = '📥 접수했습니다. 확인해서 바로 답변드리겠습니다. (진행 중 작업은 계속 실행됩니다)';
+// 질문 접수 문구: 답변 주체가 "작업 세션(나)"임을 분명히 한다 — 무료 AI 가 대신 답하지 않는다.
+const QUESTION_ACK = '📥 접수했습니다. 이 질문은 제가 직접 확인해서 답변드립니다. (진행 중 작업은 계속 실행됩니다)';
 
 /**
  * @param {object} options
@@ -281,8 +283,18 @@ export function createReceivePipeline({
     };
     const parsed = parseCommand(text);
     const switchIntent = parsed.switchIntent ?? null;
-    record.kind = switchIntent?.isSwitch ? 'switch' : parsed.kind;
-    record.intent = parsed.kind === 'chat' ? (switchIntent?.isSwitch ? 'switch' : classifyIntent(parsed.arg ?? text)) : parsed.kind;
+    // 자연어 제어(중단/재개/순서변경)를 먼저 판정한다 — 실행 경로(handleMessage)의 우선순위와
+    //   라벨을 일치시켜야 지연 통계가 실제 동작과 어긋나지 않는다.
+    const nlControl = parsed.kind === 'chat' && parsed.executable !== false
+      ? (detectStopIntent(parsed.arg ?? text).isStop ? 'stop'
+        : (detectResumeIntent(parsed.arg ?? text).isResume ? 'resume'
+          : (detectReorderIntent(parsed.arg ?? text).isReorder ? 'reorder' : null)))
+      : null;
+    // 순서 변경 문장("2번 먼저 해")은 전환(switch)보다 재정렬(reorder)이 맞다(handleMessage 와 동일 순서).
+    record.kind = nlControl ?? (switchIntent?.isSwitch ? 'switch' : parsed.kind);
+    record.intent = parsed.kind === 'chat'
+      ? (nlControl ?? (switchIntent?.isSwitch ? 'switch' : classifyIntent(parsed.arg ?? text)))
+      : parsed.kind;
     record.tClassified = now();
     stats.received += 1;
 
@@ -298,10 +310,17 @@ export function createReceivePipeline({
       },
     };
 
-    // 1) 제어명령 + 자연어 우선순위 변경 — 큐/작업 상태와 무관하게 즉시.
+    // 1) 제어명령 + 자연어 제어(중단/재개/순서 변경) — 큐/작업 상태와 무관하게 즉시.
     //    우선순위: /stop > /resume > 명확한 전환 > 일반 지시 > 질문.
-    if (COMMAND_KINDS.has(parsed.kind) || switchIntent?.isSwitch) {
+    //
+    //    실제 P0 결함(2026-12-06): "멈춰" 는 parseCommand 로는 kind:'chat' 이라 아래 2) 지시 경로로
+    //    들어가 `await handle()` 로 ingest 를 **블로킹**했다. /stop 은 TERM 유예(2.5s)+KILL(1.2s)+
+    //    감시(6s) 로 최대 ~10초가 걸리므로, 그 동안 다음 메시지를 하나도 받지 못하고 2초 접수 응답도
+    //    나가지 않았다(사용자: "멈춰라고 했는데 반응이 없다"). → 제어 발화는 명령 경로로 보내
+    //    900ms 중간 응답 + 비동기 실행으로 처리한다.
+    if (COMMAND_KINDS.has(parsed.kind) || switchIntent?.isSwitch || nlControl) {
       stats.commands += 1;
+      if (nlControl) record.naturalLanguage = true;
       runCommandNow(record, ctx);
       return { mode: 'command', kind: record.kind, record };
     }
@@ -343,7 +362,17 @@ export function createReceivePipeline({
       } finally {
         pendingJobs -= 1;
       }
-      const sent = await safeSend(record, handled?.reply ?? '응답을 만들 수 없습니다.', { event: 'ANSWER_SENT', extra: { model: handled?.result?.model ?? null } });
+      // 위임(silent) 답변: 접수 ACK 로 이미 알렸으므로 두 번째 메시지를 보내지 않는다.
+      if (handled?.silent === true || !String(handled?.reply ?? '').trim()) {
+        record.tFinalSent = record.tAckSent ?? now();
+        stats.answers += 1;
+        latency(record, {
+          answerSent: false, delegated: handled?.result?.delegated === true,
+          model: null, taskAlive: handled?.result?.taskAlive ?? null,
+        });
+        return;
+      }
+      const sent = await safeSend(record, handled.reply, { event: 'ANSWER_SENT', extra: { model: handled?.result?.model ?? null } });
       record.tFinalSent = sent.finishedAtMs;
       stats.answers += 1;
       latency(record, { answerSent: sent.ok === true, model: handled?.result?.model ?? null, taskAlive: handled?.result?.taskAlive ?? null });

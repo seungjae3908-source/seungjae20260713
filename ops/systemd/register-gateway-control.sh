@@ -6,13 +6,15 @@
 #
 # 안전:
 #   - 기존 cron / PM2 프로세스 / BTC Grid / Gateway 서비스는 건드리지 않는다.
-#   - 새 systemd 유닛 3개만 등록/시작한다(이름이 goose-gateway-control-* 로 한정).
+#   - 새 systemd 유닛 4개만 등록/시작한다(goose-gateway + goose-gateway-control-* 로 한정).
+#     * goose-gateway.service: 텔레그램 getUpdates 수신(없으면 사용자의 메시지가 텔레그램 서버에
+#       쌓인 채 소비되지 않는다 — 실제 사고: pending_update_count=1 로 방치).
 #   - 이미 실행 중인 setsid 프로세스가 있으면 애플리케이션 lock 때문에 중복 실행되지 않는다.
 set -euo pipefail
 
 SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
 DEST_DIR="/etc/systemd/system"
-UNITS=(goose-gateway-control-poll.service goose-gateway-control-bridge.service goose-gateway-control-dispatch.service)
+UNITS=(goose-gateway.service goose-gateway-control-poll.service goose-gateway-control-bridge.service goose-gateway-control-dispatch.service)
 
 if [[ "${1:-}" != "--apply" ]]; then
   echo "DRY-RUN: 등록하지 않았습니다. 실제 등록은 --apply (별도 승인 후)"

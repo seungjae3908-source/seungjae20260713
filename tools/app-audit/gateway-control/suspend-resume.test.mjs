@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 
 import {
   CONTROL_STATES, HOLD_STATES, createStopState, isHeld, readStopState, recordRunning, recordState, recordStopped, upsertTask as upsertTaskStore,
@@ -227,3 +228,60 @@ test('"이전 작업 이어서 해"(resumePrevious)는 최신 보존 체크포�
 function upsertTaskForTest(stateRoot) {
   upsertTaskStore(stateRoot, { pid: process.pid, starttime: null, taskId: 'LIVE-1', role: 'worker', loopId: 'app-dev', state: 'RUNNING' });
 }
+
+test('"이어서 해"는 그 세션이 지금도 활성(게이트웨이) 세션이면 위임하고, 중복 스폰하지 않는다', async () => {
+  const dir = tempState();
+  recordState(dir, 'STOPPED', {
+    loopId: 'app-dev', reason: 'USER_STOP', by: 'test', taskId: 'T1', goal: 'AI 연구센터',
+    sessionId: '20261206_1', sessionReason: 'GATEWAY_SESSION',
+    work: { taskId: 'P2-LIVE-STREAM', phase: 'PLAN' },
+  });
+  // 중단 시점 세션이 지금도 활성 세션인 상황을 실제 sessions.db 형태로 만든다.
+  const dbDir = mkdtempSync(join(tmpdir(), 'gwctl-resume-db-'));
+  const dbPath = join(dbDir, 'sessions.db');
+  const db = new DatabaseSync(dbPath);
+  db.exec(`
+    create table sessions (id text primary key, name text, session_type text default 'gateway', working_dir text, created_at text, updated_at text);
+    create table messages (id integer primary key autoincrement, session_id text, role text, content_json text, metadata_json text);
+  `);
+  db.prepare('insert into sessions (id,name,session_type,working_dir,created_at,updated_at) values (?,?,?,?,?,?)')
+    .run('20261206_1', 'gw', 'gateway', '/root/.config/goose/gateway/telegram/6174128992', '2026-12-06', '2026-12-06 04:00:00');
+  db.prepare('insert into messages (session_id, role, content_json, metadata_json) values (?,?,?,?)')
+    .run('20261206_1', 'user', JSON.stringify([{ type: 'text', text: '이어서 해' }]), JSON.stringify({ userVisible: true, agentVisible: true }));
+  db.close();
+  let spawned = null;
+  const runtime = createRuntime({
+    stateRoot: dir, repoRoot: dir, loopId: 'app-dev', sessionsDbPath: dbPath,
+    // 살아있는 대화 턴(goose session)을 흉내낸다 — 이 턴이 이어받아야 한다.
+    discoverTurns: () => [{ pid: 777, pgid: 777, kind: 'session', cmdline: 'goose session', starttime: 1 }],
+    spawnImpl: (options) => { spawned = options; return { pid: 8888, pgid: 8888, starttime: 1, logPath: '/tmp/x.log', task: {} }; },
+  });
+
+  const result = await runtime.resumePrevious({ by: 'test' });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.reason, 'RESUME_DELEGATED_TO_SESSION', '세션이 살아있는데 별도 goose run 을 띄우면 작업이 중복 실행된다');
+  assert.equal(result.delegated, true);
+  assert.equal(result.sessionId, '20261206_1', '중단 시점에 기록한 세션으로 이어받아야 한다');
+  assert.equal(spawned, null, '중복 실행 금지: 새 프로세스를 스폰하면 안 된다');
+  assert.equal(readStopState(dir, 'app-dev').state, 'RUNNING');
+});
+
+test('중단 시점 세션이 기록되어 있으면 체크포인트 복원이 아니라 그 세션으로 재개한다', async () => {
+  const dir = tempState();
+  const preservedDir = resolve(dir, 'ai-dev-loop', 'control', 'preserved');
+  mkdirSync(preservedDir, { recursive: true });
+  writeFileSync(resolve(preservedDir, 'app-dev.checkpoint.suspend.2026-06-01T00-00-00-000Z.json'), JSON.stringify({ taskId: 'T9', phase: 'PLAN' }));
+  recordState(dir, 'STOPPED', { loopId: 'app-dev', reason: 'USER_STOP', by: 'test', taskId: 'T9', sessionId: '20261206_1' });
+  let spawned = null;
+  const runtime = createRuntime({
+    stateRoot: dir, repoRoot: dir, loopId: 'app-dev',
+    discoverTurns: () => [],
+    spawnImpl: (options) => { spawned = options; return { pid: 9999, pgid: 9999, starttime: 1, logPath: '/tmp/y.log', task: {} }; },
+  });
+  const result = await runtime.resumePrevious({ by: 'test' });
+  assert.equal(result.reason, 'RESUME_STARTED', JSON.stringify(result).slice(0, 200));
+  assert.equal(result.sessionId, '20261206_1');
+  assert.equal(spawned.args.includes('--session-id'), true, '세션이 없으면 그 세션으로 이어받아야 한다');
+  assert.equal(spawned.args[0], 'run');
+  assert.equal(readStopState(dir, 'app-dev').state, 'RUNNING');
+});

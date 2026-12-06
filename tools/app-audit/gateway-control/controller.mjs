@@ -14,27 +14,32 @@
  *   - 실거래/출금/자금이동 코드는 이 모듈에 존재하지 않는다.
  *   - Gateway 자신·PM2·BTC Grid·PID 1 은 종료 대상에서 제외된다(task-control.mjs).
  */
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { createRuntime } from './runtime.mjs';
 import { handleMessage } from './commands.mjs';
-import { formatStatusText, readLoopCheckpoint } from './status-report.mjs';
+import { discoverServices, formatStatusText, readLoopCheckpoint } from './status-report.mjs';
 import { answerQuestion, buildChatFacts, loadFreeChatProvider } from './chat-responder.mjs';
 import { acknowledgeDirectives, appendDirective, readPendingDirectives } from './directive-inbox.mjs';
-import { enqueueInstruction, finishInstruction, instructionStats, markSupersededDuplicates, recoverInstructions, takeNextInstruction } from './instruction-queue.mjs';
-import { discoverGatewayWorkRoots, enforceStop, hasRealWork, liveTasks } from './task-control.mjs';
+import { enqueueInstruction, finishInstruction, instructionStats, markSupersededDuplicates, recoverInstructions, takeNextInstruction, promoteInstruction, demoteInstruction, cancelInstruction, pendingOrder } from './instruction-queue.mjs';
+import { discoverGatewayWorkRoots, enforceStop, hasRealWork, liveTasks, reapCutTurns } from './task-control.mjs';
+import { discoverAgentTurns } from './agent-turn.mjs';
+import { resolveActiveSession } from './session-resolver.mjs';
 import { existsSync as fsExists, readFileSync as fsReadFileSync } from 'node:fs';
 import {
+  DEFAULT_WORK_CHAT_ID, FORBIDDEN_WORK_CHAT_ID,
   acquirePollerLock, loadAppBotConfig, loadGooseBotConfig, loadWorkReportConfig, normalizeUpdate, parseEnvFile,
   readOffset, releasePollerLock, resolveWorkTarget, sendTelegramMessage, sendWorkReport, writeOffset,
 } from './telegram-transport.mjs';
-import { appendCommandLog, controlPath, isHeld, pruneRegistry } from './state-store.mjs';
+import { appendCommandLog, controlPath, isHeld, pruneRegistry, readStopState, recordState, writeJsonAtomic } from './state-store.mjs';
+import { advanceSession, bootstrapCursor, describeCursor, emptyCursorDoc, markHandled, migrateLegacyCursor, normalizeCursorDoc, sessionCursor } from './bridge-cursor.mjs';
 import { createReceivePipeline, RECEIVE_CONTRACT, ACK_SLA_MS } from './receive-loop.mjs';
+import { PEAK_RESUME_REASON, currentPeakWindowId, planPeakAction, executePeakAction } from './peak-control.mjs';
 
 const REPO = resolve(dirname(new URL(import.meta.url).pathname), '../../..');
 const argv = process.argv.slice(2);
 // 서브커맨드는 위치와 무관하게 찾는다(--state-root 값과 혼동 금지).
-const SUBCOMMANDS = new Set(['status', 'stop', 'suspend', 'resume', 'goal', 'ask', 'chat-serve', 'poll', 'bridge', 'dispatch', 'queue', 'latency']);
+const SUBCOMMANDS = new Set(['status', 'stop', 'suspend', 'resume', 'goal', 'ask', 'chat-serve', 'poll', 'bridge', 'dispatch', 'queue', 'latency', 'peak']);
 const sub = argv.find((token) => SUBCOMMANDS.has(token)) ?? 'status';
 const argValue = (flag, fallback = null) => { const index = argv.indexOf(flag); return index >= 0 && argv[index + 1] ? argv[index + 1] : fallback; };
 const hasFlag = (flag) => argv.includes(flag);
@@ -45,22 +50,77 @@ const QUEUE = argValue('--queue', null);
 const transport = argValue('--transport', 'cli');
 
 function resolveAllowlist() {
-  const apiEnv = parseEnvFile(resolve(REPO, 'api-server/.env'));
-  const users = String(argValue('--allowed-users', '6174128992')).split(',').map((value) => value.trim()).filter(Boolean);
-  const chats = String(argValue('--allowed-chats', apiEnv.TELEGRAM_CHAT_ID ?? '')).split(',').map((value) => value.trim()).filter(Boolean);
+  // 실제 결함(2026-12-06): 채팅 허용목록을 api-server/.env 의 TELEGRAM_CHAT_ID(= 자동매매방
+  // -1004468062565)에서 가져왔다 → 그 방의 **누구나** /stop 을 실행할 수 있었다(권한 우회).
+  // 이제 기본값은 작업 보고 전용 채팅(6174128992)이고, 상태 변경 명령은 userId 로만 인정된다.
+  // (api-server/.env 는 더 이상 신뢰 소스가 아니다 — 자동매매방 값이 들어 있을 수 있다)
+  const work = loadWorkReportConfig(REPO);
+  const users = String(argValue('--allowed-users', DEFAULT_WORK_CHAT_ID)).split(',').map((value) => value.trim()).filter(Boolean);
+  const chats = String(argValue('--allowed-chats', process.env.TELEGRAM_CONTROL_CHAT_ID ?? work.chatId ?? DEFAULT_WORK_CHAT_ID))
+    .split(',').map((value) => value.trim())
+    .filter((value) => value && value !== FORBIDDEN_WORK_CHAT_ID);
   return { users, chats };
 }
 
 const allow = resolveAllowlist();
 const runtime = createRuntime({ stateRoot: STATE_ROOT, repoRoot: REPO, loopId: LOOP_ID, queuePath: QUEUE });
+
+/**
+ * 텔레그램 게이트웨이가 살아 있는가.
+ *
+ * 게이트웨이가 살아 있으면 사용자의 메시지는 **그 세션의 에이전트**에게도 전달된다.
+ * 브리지가 같은 메시지로 resume/switch 를 또 실행하면 같은 작업이 두 번 스폰된다(중복 수정 사고).
+ * 그래서 "작업을 새로 시작하는" 명령은 게이트웨이가 살아 있을 때 브리지에서 실행하지 않고,
+ * 대화 세션에 위임한다(중단(/stop)은 즉시성이 생명이므로 예외 — 두 번 실행해도 멱등이다).
+ */
+function gatewayAlive() {
+  try {
+    const gateway = discoverServices().gateway;
+    return gateway ? { alive: true, pid: gateway.pid } : { alive: false, pid: null };
+  } catch { return { alive: false, pid: null }; }
+}
+/** 브리지(goose-bot) 경로에서 온 "작업 시작" 요청은 게이트웨이가 살아 있으면 위임한다. */
+function delegateToLiveGateway(args) {
+  if (String(args?.transport ?? '') !== 'goose-bot') return null;
+  const gateway = gatewayAlive();
+  if (!gateway.alive) return null;
+  return { contract: 'goose-gateway-runtime', ok: true, reason: 'GATEWAY_ALIVE_DELEGATED', delegated: true, gatewayPid: gateway.pid };
+}
+/**
+ * 사용자가 직접 "이어서 해" 로 재개한 경우를 기록한다.
+ *   피크 자동 정지가 사용자의 명시적 재개를 즉시 되돌리면 "이어서 해"가 고장 난 것처럼 보인다.
+ *   → 지금 피크 창 id 를 `peakOverrideWindowId` 로 남기고, 그 창에서는 자동 정지를 건너뛴다.
+ *   (스케줄러가 스스로 재개한 경우에는 표시하지 않는다)
+ */
+async function noteUserResume(result, args) {
+  try {
+    if (result?.ok !== true) return result;
+    const by = String(args?.by ?? '');
+    if (by.startsWith('scheduler')) return result;
+    const windowId = currentPeakWindowId();
+    if (!windowId) return result;
+    const doc = readStopState(STATE_ROOT, LOOP_ID);
+    if (doc?.peakOverrideWindowId === windowId) return result;
+    recordState(STATE_ROOT, 'RUNNING', {
+      loopId: LOOP_ID, reason: doc?.reason ?? 'USER_RESUME_DURING_PEAK', by,
+      peakOverrideWindowId: windowId,
+      sessionId: doc?.sessionId ?? null,
+    });
+    await appendCommandLog(STATE_ROOT, { event: 'PEAK_OVERRIDE_SET', windowId, by });
+  } catch { /* 표시 실패가 재개 자체를 막지 않는다 */ }
+  return result;
+}
+
 const deps = {
   allowedUserIds: allow.users,
   allowedChatIds: allow.chats,
   stop: (args) => runtime.stop(args),
+  /** 보류(SUSPENDED) — 피크타임 자동 일시정지도 이 경로를 쓴다(체크포인트 보존). */
+  suspend: (args) => runtime.suspend(args),
   status: () => runtime.status(),
-  resume: (args) => runtime.resume(args),
-  resumePrevious: (args) => runtime.resumePrevious(args),
-  switchGoal: (args) => runtime.switchGoal({
+  resume: (args) => delegateToLiveGateway(args) ?? runtime.resume(args).then((result) => noteUserResume(result, args)),
+  resumePrevious: (args) => delegateToLiveGateway(args) ?? runtime.resumePrevious(args).then((result) => noteUserResume(result, args)),
+  switchGoal: (args) => delegateToLiveGateway(args) ?? runtime.switchGoal({
     ...args,
     runner: argValue('--runner', 'goose'),
     localCommand: argValue('--cmd', null),
@@ -84,25 +144,159 @@ const deps = {
   },
   enqueue: async ({ text, kind = 'chat', by = 'telegram', transport = 'unknown' }) => enqueueInstruction(STATE_ROOT, { text, kind, by, transport }),
   instructions: async () => instructionStats(STATE_ROOT),
+  /** "2번 먼저 해" / "이건 나중에 해" — 대기열 재정렬(작업 중단 없음). */
+  reorder: async ({ ordinal = null, signal = null, by = 'telegram' } = {}) => {
+    if (signal === 'DEMOTE') return demoteInstruction(STATE_ROOT, { position: ordinal, by });
+    if (signal === 'ORDER') return { ok: false, reason: 'TARGET_NOT_FOUND', pending: pendingOrder(STATE_ROOT) };
+    if (ordinal !== null && ordinal !== undefined) {
+      const before = pendingOrder(STATE_ROOT);
+      if (before.length === 0) return { ok: false, reason: 'NO_PENDING', pending: [] };
+      return promoteInstruction(STATE_ROOT, { position: ordinal, by });
+    }
+    return { ok: false, reason: 'TARGET_NOT_FOUND', pending: pendingOrder(STATE_ROOT) };
+  },
+  cancelQueued: async ({ ordinal = null, by = 'telegram' } = {}) => cancelInstruction(STATE_ROOT, { position: ordinal, by }),
+  pendingOrder: async () => pendingOrder(STATE_ROOT),
+  resumeSession: (args) => delegateToLiveGateway(args) ?? runtime.resumeSession(args).then((result) => noteUserResume(result, args)),
+  /**
+   * 질문 응답.
+   *
+   * 사용자 요구(2026-12-06): "답변은 무료 AI 가 아니라 **작업하는 너**가 해야 한다. 그래야 안 헷갈린다."
+   * 과거 구현은 무료 Gemini 로 답을 만들어 작업 세션의 답변과 **두 목소리**가 섞였다.
+   * 이제 기본은 위임이다:
+   *   - 접수만 즉시 알리고(수신 파이프라인 ACK), 실제 답변은 이 대화 세션의 에이전트가 한다.
+   *   - 게이트웨이가 죽어 있으면 "답변을 만들 수 없다"를 정직하게 알린다(가짜 답변 금지).
+   * 무료 AI 는 비상용으로만 남긴다: GATEWAY_FREE_AI=1
+   */
   chat: async ({ text }) => {
     const summary = await runtime.status();
-    const checkpoint = readLoopCheckpoint(STATE_ROOT, LOOP_ID).doc;
-    const logPath = resolve(STATE_ROOT, 'ai-dev-loop', 'continuous.jsonl');
-    let logTail = [];
-    try {
-      if (fsExists(logPath)) logTail = fsReadFileSync(logPath, 'utf8').trim().split('\n').slice(-5);
-    } catch { logTail = []; }
-    const facts = buildChatFacts({ summary, checkpoint, directives: readPendingDirectives(STATE_ROOT), logTail });
-    const provider = loadFreeChatProvider();
-    const answer = await answerQuestion({ question: text, facts, apiKey: provider.apiKey, model: provider.model });
+    const running = summary.state === 'RUNNING' || summary.state === 'STOP_PENDING';
     // 사용자 발언을 작업 흐름의 우편함에도 남긴다(작업 담당 흐름이 다음 사이클에서 확인).
     try { appendDirective(STATE_ROOT, { kind: 'note', text, by: `telegram:${process.pid}` }); } catch { /* ignore */ }
-    const running = summary.state === 'RUNNING' || summary.state === 'STOP_PENDING';
-    return { ok: true, reply: answer.text, model: answer.model, reason: answer.reason, taskAlive: running, state: summary.state };
+    if (process.env.GATEWAY_FREE_AI === '1') {
+      const checkpoint = readLoopCheckpoint(STATE_ROOT, LOOP_ID).doc;
+      const logPath = resolve(STATE_ROOT, 'ai-dev-loop', 'continuous.jsonl');
+      let logTail = [];
+      try { if (fsExists(logPath)) logTail = fsReadFileSync(logPath, 'utf8').trim().split('\n').slice(-5); } catch { logTail = []; }
+      const facts = buildChatFacts({ summary, checkpoint, directives: readPendingDirectives(STATE_ROOT), logTail });
+      const provider = loadFreeChatProvider();
+      const answer = await answerQuestion({ question: text, facts, apiKey: provider.apiKey, model: provider.model });
+      return { ok: true, reply: answer.text, model: answer.model, reason: answer.reason, taskAlive: running, state: summary.state, freeAi: true };
+    }
+    const gateway = gatewayAlive();
+    if (!gateway.alive) {
+      return {
+        ok: true, silent: false, delegated: false, model: null, taskAlive: running, state: summary.state,
+        reply: [
+          '⚠️ 지금은 대화 세션(텔레그램 게이트웨이)이 연결되어 있지 않아 제가 답변을 만들 수 없습니다.',
+          '• 확인: systemctl status goose-gateway',
+          '• 게이트웨이가 살아나면 그 세션에서 질문을 다시 보내주세요.',
+        ].join('\n'),
+      };
+    }
+    // 게이트웨이가 살아 있으면 그 세션이 답한다 — 접수 ACK 로 충분하므로 중복 메시지를 보내지 않는다.
+    return { ok: true, silent: true, delegated: true, model: null, taskAlive: running, state: summary.state, gatewayPid: gateway.pid };
   },
   formatStatus: formatStatusText,
   log: (entry) => appendCommandLog(STATE_ROOT, entry),
 };
+
+/* ── 피크타임 자동 일시정지/자동 재개 ────────────────────────────────────
+ * 사용자 요구(2026-12-06): "피크타임 전에 하던 일 잠깐 멈췄다가, 피크타임 끝나면
+ *   자동으로 알림 주고 다시 작업하는 걸 원해."
+ *
+ * 정책은 기존 AI 개발 루프와 동일(평일 10–13 / 15–19 KST + 10분 버퍼).
+ * 안전 규칙:
+ *   - 사용자가 "멈춰"(/stop) 한 상태는 절대 자동 재개하지 않는다(피크로 멈춘 PEAK_* 만 재개).
+ *   - 실제 작업이 없으면 멈추지 않는다(빈 정지 → 자동 재개 시 무단 스폰 사고 방지).
+ *   - 판정(planPeakAction)과 실행(executePeakAction)은 peak-control.mjs 의 순수/주입 구조를 쓴다.
+ */
+const PEAK_ACTION_RETRY_MS = 60_000;
+const peakRuntime = { lastFailedAction: null, lastFailedAtMs: 0, failures: 0 };
+
+/** registry + Gateway 실제 작업 자식까지 포함한 "작업 살아있음" 판정(디스패처와 공유). */
+function workAliveProbe() {
+  const registryLive = liveTasks(STATE_ROOT, LOOP_ID).filter((task) => task.role !== 'watchdog');
+  if (registryLive.length > 0) return { busy: true, source: 'registry', count: registryLive.length };
+  try {
+    const real = hasRealWork({ stateRoot: STATE_ROOT, loopId: LOOP_ID });
+    if (real.real) return { busy: true, source: real.source ?? 'hasRealWork', count: Number(real.count ?? 1) || 1, detail: real };
+  } catch { /* 판정 실패 시 아래 패턴 검사로 폴백 */ }
+  let roots = [];
+  try { roots = discoverGatewayWorkRoots().roots; } catch { roots = []; }
+  return { busy: roots.length > 0, source: roots.length > 0 ? 'gateway-work' : 'none', count: roots.length };
+}
+
+/** 피크 알림도 작업 보고와 같은 경로(전용 봇 → 6174128992)로만 보낸다. */
+async function sendPeakNotice(text) {
+  // 리허설용: 실제 발송 없이 로그만 남긴다(운영 상태를 건드리지 않는 검증에서 사용).
+  if (String(process.env.GATEWAY_PEAK_NOTIFY_DRY ?? '') === '1') {
+    await appendCommandLog(STATE_ROOT, { event: 'PEAK_NOTICE_DRY', preview: String(text).split('\n')[0] });
+    return { ok: true, dry: true, chatId: null };
+  }
+  const workCfg = loadWorkReportConfig(REPO);
+  const routing = resolveWorkTarget(null, { workChatId: workCfg.chatId, autoTradingChatId: workCfg.autoTradingChatId });
+  const sent = await sendWorkReport(REPO, text, { chatId: routing.chatId, timeoutMs: 8_000 });
+  await appendCommandLog(STATE_ROOT, {
+    event: 'PEAK_NOTICE_SENT', bot: sent.bot ?? 'goose', chatId: sent.chatId,
+    ok: sent.ok === true, status: sent.status ?? 0, routing: routing.reason,
+  });
+  return sent;
+}
+
+/** 피크 종료 후 재개: 대화 세션이 기록돼 있으면 '이어서 해'와 같은 세션 재개 경로를 쓴다. */
+async function resumeForPeak({ by = 'scheduler:peak' } = {}) {
+  const doc = readStopState(STATE_ROOT, LOOP_ID);
+  if (doc?.sessionId) {
+    const prompt = `피크 시간대가 끝나 자동으로 재개합니다. ${runtime.buildResumePrompt(doc?.work ?? null, doc)}`;
+    const resumed = await runtime.resumeSession({ by, transport: 'scheduler', prompt });
+    return { ...resumed, resumedFrom: 'session' };
+  }
+  return { ...(await runtime.resume({ by, transport: 'scheduler' })), resumedFrom: 'cycle' };
+}
+
+/**
+ * 한 사이클 판정·실행. 반환값은 항상 plan(+executed) 이다.
+ * @param {{execute?:boolean,dryRun?:boolean,nowMs?:number}} options
+ */
+async function runPeakCycle({ execute = true, dryRun = false, nowMs = Date.now(), assumeLive = false } = {}) {
+  const enabled = String(process.env.GATEWAY_PEAK_CONTROL ?? '1') !== '0';
+  const doc = readStopState(STATE_ROOT, LOOP_ID);
+  const state = doc?.state ?? 'UNKNOWN';
+  const live = workAliveProbe();
+  const plan = planPeakAction({
+    nowMs, state, reason: doc?.reason ?? null,
+    liveWork: live.busy === true || assumeLive === true,
+    autoPause: enabled, autoResume: enabled,
+    overrideWindowId: doc?.peakOverrideWindowId ?? null,
+  });
+  if (assumeLive) plan.assumeLive = true;
+  if (plan.action === 'NONE' || dryRun || !execute) {
+    if (plan.action !== 'NONE') await appendCommandLog(STATE_ROOT, { event: 'PEAK_PLAN', action: plan.action, reason: plan.reason, dryRun: dryRun || !execute, state, liveWork: live.busy === true });
+    return plan;
+  }
+  const now = Date.now();
+  if (peakRuntime.lastFailedAction === plan.action && (now - peakRuntime.lastFailedAtMs) < PEAK_ACTION_RETRY_MS) {
+    return { ...plan, action: 'NONE', reason: 'THROTTLED_AFTER_FAILURE', plannedAction: plan.action };
+  }
+  const executed = await executePeakAction({
+    plan,
+    suspend: (args) => runtime.suspend(args),
+    resume: (args) => resumeForPeak(args),
+    // 같은 동작이 반복 실패할 때 알림을 도배하지 않는다(첫 실패만 알리고, 성공하면 다시 알린다).
+    notify: (text) => {
+      if (peakRuntime.lastFailedAction === plan.action && peakRuntime.failures > 0) {
+        return appendCommandLog(STATE_ROOT, { event: 'PEAK_NOTICE_SUPPRESSED', action: plan.action, failures: peakRuntime.failures });
+      }
+      return sendPeakNotice(text);
+    },
+    log: (entry) => appendCommandLog(STATE_ROOT, { ...entry, transport: 'scheduler' }),
+    by: 'scheduler:peak',
+  });
+  if (executed.ok) { peakRuntime.lastFailedAction = null; peakRuntime.lastFailedAtMs = 0; peakRuntime.failures = 0; }
+  else { peakRuntime.lastFailedAction = plan.action; peakRuntime.lastFailedAtMs = now; peakRuntime.failures += 1; }
+  return { ...plan, executed };
+}
 
 function print(value) {
   if (hasFlag('--json')) { process.stdout.write(`${JSON.stringify(value, null, 2)}\n`); return; }
@@ -160,20 +354,37 @@ if (sub === 'queue') {
   process.exit(0);
 }
 
+/* ── 피크타임 판정/실행(1회) ───────────────────────────────────────────── */
+if (sub === 'peak') {
+  const atRaw = argValue('--at', null);
+  const atMs = atRaw ? Date.parse(atRaw) : null;
+  const plan = await runPeakCycle({
+    dryRun: hasFlag('--dry-run') || hasFlag('--plan-only'),
+    execute: !hasFlag('--plan-only'),
+    nowMs: Number.isFinite(atMs) ? Number(atMs) : Date.now(),
+    assumeLive: hasFlag('--assume-live'),
+  });
+  if (hasFlag('--json')) print(plan);
+  else {
+    print([
+      `피크 판정: ${plan.peak?.peak === true ? '피크 구간' : '피크 아님'}${plan.peak?.windowId ? ` (${plan.peak.windowId})` : ''}`,
+      `현재 상태: ${plan.state}${plan.executed ? ` → 실행: ${plan.executed.action} (${plan.executed.reason})` : ''}`,
+      `판정: ${plan.action} / ${plan.reason}`,
+      plan.peak?.resumeAtMs ? `자동 재개 예정: ${new Date(plan.peak.resumeAtMs).toISOString()}` : null,
+      plan.notifyText ? `\n${plan.notifyText}` : null,
+    ].filter(Boolean).join('\n'));
+  }
+  process.exit(0);
+}
+
 /* ── 지시 순차 처리기(작업이 끝난 뒤 FIFO 로 하나씩 실행) ───────────────── */
 if (sub === 'dispatch') {
   const recovered = recoverInstructions(STATE_ROOT);
   const dedupe = markSupersededDuplicates(STATE_ROOT);
   // registry 에 같은 taskId 가 RUNNING/EXITED 로 중복 남으면 "작업 없음" 판정이 흔들린다.
   const registryPruned = pruneRegistry(STATE_ROOT);
-  /** registry + Gateway 실제 작업 자식까지 포함한 "작업 살아있음" 판정. */
-  const workAlive = () => {
-    const registryLive = liveTasks(STATE_ROOT, LOOP_ID).filter((task) => task.role !== 'watchdog');
-    if (registryLive.length > 0) return { busy: true, source: 'registry', count: registryLive.length };
-    let roots = [];
-    try { roots = discoverGatewayWorkRoots().roots; } catch { roots = []; }
-    return { busy: roots.length > 0, source: roots.length > 0 ? 'gateway-work' : 'none', count: roots.length };
-  };
+  /** registry + Gateway 실제 작업 자식까지 포함한 "작업 살아있음" 판정(피크 판정과 같은 기준). */
+  const workAlive = () => workAliveProbe();
   /**
    * 지시함 소비(요구 5). 워커(run-ai-dev-cycle)가 사이클 경계에서 소비·ack 하는 것이 정본이다.
    * 워커가 없을 때만 디스패처가 대신 적용·ack 해서 지시가 영원히 PENDING 으로 남지 않게 한다.
@@ -199,9 +410,38 @@ if (sub === 'dispatch') {
   process.on('SIGINT', () => { stopping = true; });
   await appendCommandLog(STATE_ROOT, { event: 'DISPATCHER_START', pid: process.pid, recovered, dedupe, registryPruned });
   let processed = 0;
+  let holdReported = null;
   while (!stopping) {
+    // 피크타임 자동 일시정지/자동 재개(가장 먼저 판정 — 정지/재개는 대기 지시보다 우선).
+    try {
+      const peak = await runPeakCycle();
+      if (peak?.action === 'PAUSE' || peak?.action === 'RESUME') {
+        await appendCommandLog(STATE_ROOT, { event: 'PEAK_CYCLE', action: peak.action, reason: peak.reason, executed: peak.executed ?? null });
+      }
+    } catch (error) {
+      await appendCommandLog(STATE_ROOT, { event: 'PEAK_CYCLE_ERROR', error: String(error?.code ?? error?.message ?? 'UNKNOWN').slice(0, 120) });
+    }
     // STOPPED 인 동안에는 새로 생긴 Gateway 작업 자손을 계속 제거한다(진행 중 턴 강제 중단).
     try { await enforceStop({ stateRoot: STATE_ROOT, loopId: LOOP_ID }); } catch (error) { await appendCommandLog(STATE_ROOT, { event: 'STOP_ENFORCE_ERROR', error: String(error?.message ?? error).slice(0, 120) }); }
+    // /new 직후: 이전 대화 턴이 다시 띄우는 작업 자식만 계속 걷어낸다(세션은 보존).
+    try { await reapCutTurns({ stateRoot: STATE_ROOT, loopId: LOOP_ID }); } catch (error) { await appendCommandLog(STATE_ROOT, { event: 'CUT_TURN_REAP_ERROR', error: String(error?.message ?? error).slice(0, 120) }); }
+    // 보류(SUSPENDED)/중단(STOPPED) 상태에서는 대기 지시를 자동 실행하지 않는다(자동 재개 금지).
+    //   실제 결함: isHeld 를 import 만 하고 쓰지 않아, 보류 상태에서도 대기 'new-goal' 지시가
+    //   워커를 스폰할 수 있었다(운영 반영 중 발견). 반드시 workAlive 판정보다 먼저 검사한다.
+    const held = isHeld(STATE_ROOT, LOOP_ID);
+    if (held.held) {
+      if (holdReported !== held.state) {
+        await appendCommandLog(STATE_ROOT, {
+          event: 'DISPATCH_HELD', state: held.state, reason: held.doc?.reason ?? null,
+          stopSeq: held.doc?.stopSeq ?? null, pending: instructionStats(STATE_ROOT).PENDING ?? null,
+        });
+        holdReported = held.state;
+      }
+      if (hasFlag('--once')) { print({ ok: true, reason: 'HELD', state: held.state, processed }); break; }
+      await new Promise((done) => { setTimeout(done, 2000); });
+      continue;
+    }
+    holdReported = null;
     const alive = workAlive();
     const busy = alive.busy;
     if (busy) {
@@ -449,6 +689,53 @@ if (sub === 'latency') {
   process.exit(0);
 }
 
+/* ── bridge cursor: 세션별 읽기 위치(파일 + .bak 사본) ─────────────────── */
+const BRIDGE_CURSOR_FILE = 'goose-bridge-cursor.json';
+
+/**
+ * cursor 문서를 읽는다. 우선순위:
+ *   1) goose-bridge-cursor.json (v2)
+ *   2) goose-bridge-cursor.json.bak (원자적 교체 찰나에 파일이 깨진 경우)
+ *   3) 레거시 goose-bridge-offset.json ({offset:N}) → 세션 맵 없이 lastHandledId 로 승계
+ *   4) 아무 것도 없으면 bootstrap(현재 전역 max id) — 과거 명령 재실행 금지
+ * 어느 경로로 읽었는지를 반환해 로그에 남긴다(다음 사고 때 바로 추적 가능).
+ */
+function loadBridgeCursorDoc({ globalMaxId = 0, fromStart = false, reset = false } = {}) {
+  const path = controlPath(STATE_ROOT, BRIDGE_CURSOR_FILE);
+  if (reset) {
+    const doc = emptyCursorDoc();
+    return { doc, source: 'reset' };
+  }
+  for (const candidate of [path, `${path}.bak`]) {
+    if (!existsSync(candidate)) continue;
+    try {
+      const raw = JSON.parse(readFileSync(candidate, 'utf8'));
+      const doc = raw && typeof raw === 'object' && raw.sessions && typeof raw.sessions === 'object'
+        ? normalizeCursorDoc(raw)
+        : (migrateLegacyCursor(raw) ?? null);
+      if (doc) return { doc, source: candidate === path ? 'main' : 'bak' };
+    } catch { /* 다음 후보로 */ }
+  }
+  if (fromStart) return { doc: emptyCursorDoc(), source: 'from-start' };
+  const legacy = Number(readOffset(STATE_ROOT, 'goose-bridge'));
+  if (Number.isFinite(legacy) && legacy > 0) {
+    const doc = migrateLegacyCursor({ offset: legacy });
+    if (doc) return { doc, source: 'legacy-offset' };
+  }
+  return { doc: bootstrapCursor(emptyCursorDoc(), globalMaxId), source: 'bootstrap' };
+}
+
+/** 원자적 쓰기(tmp → fsync → rename) + 직전 내용 .bak 보존. */
+function saveBridgeCursorDoc(doc) {
+  const path = controlPath(STATE_ROOT, BRIDGE_CURSOR_FILE);
+  doc.updatedAtIso = new Date().toISOString();
+  try {
+    if (existsSync(path)) writeFileSync(`${path}.bak`, readFileSync(path), { mode: 0o600 });
+  } catch { /* 사본 실패가 커서 저장을 막지 않는다 */ }
+  writeJsonAtomic(path, doc);
+  return path;
+}
+
 /* ── 기존 Goose 봇 연동(수신 소비자 교체 없음, 모든 문장 처리) ─────────── */
 if (sub === 'bridge') {
   const goose = loadGooseBotConfig();
@@ -460,18 +747,50 @@ if (sub === 'bridge') {
     try { await fetch(`https://api.telegram.org/bot${goose.token}/getMe`, { signal: AbortSignal.timeout(8_000) }); } catch { /* 무시 */ }
   }
   const dbPath = argValue('--sessions-db', '/root/.local/share/goose/sessions/sessions.db');
-  const sessionId = argValue('--session-id', '20261126_1');
+  // 세션 ID 는 기본적으로 자동 추적한다. (고정하려면 --session-id 로 명시)
+  //   실측 결함: 기본값 '20261126_1' 고정 → 세션이 20261206_1 로 회전한 뒤 bridge 가
+  //   사용자의 /stop·질문을 하나도 보지 못했다(응답 없음 + 중단 안 됨).
+  const pinnedSessionId = argValue('--session-id', null);
   const lock = acquirePollerLock(STATE_ROOT, 'goose-bridge');
   if (!lock.acquired) { print({ ok: false, reason: lock.reason, holder: lock.holder ?? null }); process.exit(0); }
   const { DatabaseSync } = await import('node:sqlite');
   const db = new DatabaseSync(dbPath, { readOnly: true });
-  const stmt = db.prepare('select id, role, content_json, metadata_json from messages where session_id = ? and role = ? and id > ? order by id asc limit 50');
-  let cursor = readOffset(STATE_ROOT, 'goose-bridge');
-  if ((cursor === 0 || hasFlag('--reset-cursor')) && !hasFlag('--from-start')) {
-    const row = db.prepare('select coalesce(max(id),0) as maxId from messages where session_id = ?').get(sessionId);
-    cursor = Number(row?.maxId ?? 0); // 최초 시작/재시작 시 과거 메시지를 재실행하지 않는다.
-    writeOffset(STATE_ROOT, 'goose-bridge', cursor);
+  // 세션 하나만 읽는다. id 하한은 "그 세션의 커서"(다른 세션/toolResponse 가 밀어올리지 못한다).
+  const stmt = db.prepare('select id, session_id, role, content_json, metadata_json from messages where session_id = ? and role = ? and id > ? order by id asc limit 200');
+  const maxIdStmt = db.prepare('select coalesce(max(id),0) as maxId from messages');
+  const globalMaxId = Number(maxIdStmt.get()?.maxId ?? 0) || 0;
+  // 운영 DB 를 --from-start 로 훑으면 과거 명령이 통째로 재실행된다(수천 건). dry-run 일 때만 허용.
+  if (hasFlag('--from-start') && !hasFlag('--dry-run') && !pinnedSessionId) {
+    print({ ok: false, reason: 'FROM_START_REQUIRES_DRY_RUN_OR_SESSION', hint: '--from-start --dry-run 또는 --from-start --session-id <id>' });
+    process.exit(2);
   }
+  const loadedCursor = loadBridgeCursorDoc({
+    globalMaxId,
+    fromStart: hasFlag('--from-start'),
+    reset: hasFlag('--reset-cursor'),
+  });
+  const cursorDoc = loadedCursor.doc;
+  await appendCommandLog(STATE_ROOT, {
+    event: 'BRIDGE_CURSOR_READY', transport: 'goose-bot', source: loadedCursor.source,
+    globalMaxId, ...describeCursor(cursorDoc), fromStart: hasFlag('--from-start'), reset: hasFlag('--reset-cursor'),
+  });
+  saveBridgeCursorDoc(cursorDoc);
+  /** 레거시 오프셋 파일은 더 이상 쓰지 않는다(읽기 전용 마이그레이션 소스). */
+  let cursor = Number(cursorDoc.lastHandledId ?? 0) || 0;
+  let lastSessionId = null;
+  /** 매 회차 활성 세션을 다시 계산한다(회전 자동 추적). */
+  const currentSession = () => {
+    const resolved = resolveActiveSession(db, { fallbackSessionId: pinnedSessionId ?? lastSessionId });
+    if (resolved.sessionId && resolved.sessionId !== lastSessionId) {
+      void appendCommandLog(STATE_ROOT, {
+        event: 'BRIDGE_SESSION_RESOLVED', transport: 'goose-bot',
+        sessionId: resolved.sessionId, previousSessionId: lastSessionId, reason: resolved.reason,
+        lastUserMessageId: resolved.lastUserMessageId, pinned: Boolean(pinnedSessionId),
+      });
+      lastSessionId = resolved.sessionId;
+    }
+    return resolved;
+  };
   let stopping = false;
   const dryRun = hasFlag('--dry-run');
 
@@ -499,28 +818,55 @@ if (sub === 'bridge') {
 
   process.on('SIGTERM', () => { stopping = true; });
   process.on('SIGINT', () => { stopping = true; });
-  await appendCommandLog(STATE_ROOT, { event: 'BRIDGE_START', transport: 'goose-bot', pid: process.pid, cursor, sessionId, pipeline: RECEIVE_CONTRACT });
+  const initialSession = currentSession();
+  await appendCommandLog(STATE_ROOT, {
+    event: 'BRIDGE_START', transport: 'goose-bot', pid: process.pid, cursor,
+    cursorDoc: describeCursor(cursorDoc), cursorSource: loadedCursor.source,
+    sessionId: initialSession.sessionId, sessionReason: initialSession.reason,
+    pinnedSessionId: pinnedSessionId ?? null, pipeline: RECEIVE_CONTRACT,
+  });
+  // 같은 행에서 ingest 가 반복 실패하면(손상된 content 등) 영원히 재시도해 뒤 메시지를 막는다.
+  //   3회 실패 후에는 그 행을 건너뛰고 BRIDGE_MESSAGE_DROPPED 로 남긴다(조용한 유실 금지).
+  const failures = new Map();
   try {
     while (!stopping) {
+      const activeSession = currentSession();
+      const sessionId = activeSession.sessionId;
+      // 핵심: 커서는 "그 세션의" 커서다. 다른 세션의 행이 커서를 밀어올리지 못한다(P0 사고 원인).
+      cursor = sessionId ? sessionCursor(cursorDoc, sessionId) : 0;
       let rows = [];
-      try { rows = stmt.all(sessionId, 'user', cursor); } catch (error) {
+      try { rows = sessionId ? stmt.all(sessionId, 'user', cursor) : []; } catch (error) {
         await appendCommandLog(STATE_ROOT, { event: 'BRIDGE_READ_ERROR', transport: 'goose-bot', error: String(error?.code ?? error?.message ?? 'UNKNOWN').slice(0, 120) });
         rows = [];
       }
       for (const row of rows) {
-        cursor = Math.max(cursor, Number(row.id));
+        const rowSession = String(row.session_id ?? '');
+        if (rowSession !== String(sessionId ?? '')) {
+          // 세션 스코프 쿼리라 원칙적으로 올 수 없다. 오면 커서를 건드리지 않고 넘긴다.
+          await appendCommandLog(STATE_ROOT, { event: 'BRIDGE_SKIPPED_FOREIGN_SESSION', transport: 'goose-bot', rowSession, activeSession: sessionId, messageRowId: row.id });
+          continue;
+        }
         // 내부 주입 메시지(turn-context / 압축 요약 / 도구 응답)를 명령으로 오인하면
         // 실제로 없는 "지시"가 큐에 쌓인다 → metadata 로 걸러낸다(실제 텔레그램 사용자 발화만 통과).
         let meta = {};
         try { meta = JSON.parse(row.metadata_json ?? '{}') ?? {}; } catch { meta = {}; }
-        if (meta.turnContext === true || meta.compactionSummary === true) continue;
-        if (meta.userVisible !== true) continue;
+        if (meta.turnContext === true || meta.compactionSummary === true || meta.userVisible !== true) {
+          // 스킵 행은 커서만 올린다(다음 회차에 다시 읽지 않게). 저장은 배치 끝에서 한 번만 한다
+          // — 행마다 fsync 하면 toolResponse 수천 건을 따라잡을 때 디스크가 병목이 된다.
+          advanceSession(cursorDoc, sessionId, row.id);
+          cursor = Number(row.id);
+          continue;
+        }
         let parts = [];
         try { parts = JSON.parse(row.content_json); } catch { parts = []; }
         const texts = parts.filter((part) => part?.type === 'text' && typeof part.text === 'string').map((part) => part.text);
-        if (texts.length === 0) continue; // toolResponse 등은 사용자 명령이 아니다
         const text = texts.join('\n').trim();
-        if (!text) continue;
+        if (texts.length === 0 || !text) {
+          // toolResponse 등은 사용자 명령이 아니다 — 커서만 전진(다시 읽지 않는다).
+          advanceSession(cursorDoc, sessionId, row.id);
+          cursor = Number(row.id);
+          continue;
+        }
         const message = {
           updateId: Number(row.id),
           messageId: Number(row.id),
@@ -531,13 +877,24 @@ if (sub === 'bridge') {
         };
         try {
           const result = await pipeline.ingest(message);
-          await appendCommandLog(STATE_ROOT, { event: 'BRIDGE_HANDLED', transport: 'goose-bot', mode: result.mode, kind: result.kind ?? null, messageRowId: row.id });
+          markHandled(cursorDoc, row.id, sessionId);
+          saveBridgeCursorDoc(cursorDoc);
+          cursor = Number(row.id);
+          await appendCommandLog(STATE_ROOT, { event: 'BRIDGE_HANDLED', transport: 'goose-bot', mode: result.mode, kind: result.kind ?? null, messageRowId: row.id, sessionId });
         } catch (error) {
-          await appendCommandLog(STATE_ROOT, { event: 'BRIDGE_INGEST_ERROR', transport: 'goose-bot', messageRowId: row.id, error: String(error?.code ?? error?.message ?? 'UNKNOWN').slice(0, 120) });
+          const attempts = (failures.get(row.id) ?? 0) + 1;
+          failures.set(row.id, attempts);
+          await appendCommandLog(STATE_ROOT, { event: 'BRIDGE_INGEST_ERROR', transport: 'goose-bot', messageRowId: row.id, sessionId, attempts, error: String(error?.code ?? error?.message ?? 'UNKNOWN').slice(0, 120) });
+          if (attempts >= 3) {
+            failures.delete(row.id);
+            advanceSession(cursorDoc, sessionId, row.id);
+            saveBridgeCursorDoc(cursorDoc);
+            cursor = Number(row.id);
+            await appendCommandLog(STATE_ROOT, { event: 'BRIDGE_MESSAGE_DROPPED', transport: 'goose-bot', messageRowId: row.id, sessionId, attempts });
+          }
         }
-        writeOffset(STATE_ROOT, 'goose-bridge', cursor);
       }
-      writeOffset(STATE_ROOT, 'goose-bridge', cursor);
+      if (rows.length > 0) saveBridgeCursorDoc(cursorDoc);
       if (hasFlag('--once')) break;
       await new Promise((done) => { setTimeout(done, 1500); });
     }
@@ -546,7 +903,7 @@ if (sub === 'bridge') {
   } finally {
     try { db.close(); } catch { /* ignore */ }
     releasePollerLock(lock.path);
-    await appendCommandLog(STATE_ROOT, { event: 'BRIDGE_STOP', transport: 'goose-bot', cursor, ...pipeline.stats() });
+    await appendCommandLog(STATE_ROOT, { event: 'BRIDGE_STOP', transport: 'goose-bot', cursor, cursorDoc: describeCursor(cursorDoc), ...pipeline.stats() });
   }
   process.exit(0);
 }

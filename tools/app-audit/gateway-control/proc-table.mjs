@@ -9,7 +9,7 @@
  *
  * 이 모듈은 읽기 전용이다(신호를 보내지 않는다). 신호는 task-control.mjs 담당.
  */
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, readlinkSync } from 'node:fs';
 
 const CLOCK_TICKS_FALLBACK = 100;
 
@@ -47,7 +47,11 @@ export function readProcEntry(pid) {
     try {
       cmdline = readFileSync(`/proc/${id}/cmdline`, 'utf8').split('\u0000').filter(Boolean).join(' ');
     } catch { cmdline = ''; }
-    return Object.freeze({ ...stat, cmdline, alive: stat.state !== 'Z' });
+    // cwd 는 "어느 대화 세션인가"를 구분하는 유일한 단서다(goose session 의 cmdline 에는
+    // session id 가 없다). 게이트웨이가 띄운 세션은 ~/.config/goose/gateway/... 에서 실행된다.
+    let cwd = '';
+    try { cwd = readlinkSync(`/proc/${id}/cwd`); } catch { cwd = ''; }
+    return Object.freeze({ ...stat, cmdline, cwd, alive: stat.state !== 'Z' });
   } catch {
     return null;
   }

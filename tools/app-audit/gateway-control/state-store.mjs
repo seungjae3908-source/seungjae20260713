@@ -17,6 +17,27 @@ import { dirname, join, resolve } from 'node:path';
 
 export const CONTROL_STATE_CONTRACT = 'goose-gateway-control-state/v1';
 
+/** 운영 상태 경로 — 테스트/셀프테스트가 여기에 쓰면 실제 운영이 오염된다. */
+export const DEFAULT_PRODUCTION_STATE_ROOT = '/var/lib/investment-research-production';
+
+/**
+ * 쓰기 가드.
+ *
+ * 실제 사고(2026-12-06): 셀프테스트가 운영 stateRoot 에 `state:RUNNING, reason:SELFTEST_CLEARED`
+ * 를 써서, 사용자가 걸어둔 STOPPED 가 조용히 풀렸다(자동 재개 위험).
+ * 테스트/검증 도구는 임시 stateRoot 를 써야 하고, 부득이할 때만 ALLOW_SELFTEST_PROD_STATE=1 로 푼다.
+ */
+export function assertStateWriteAllowed(stateRoot, { by = null } = {}) {
+  const target = resolve(String(stateRoot ?? ''));
+  const prod = resolve(String(process.env.PRODUCTION_STATE_ROOT ?? DEFAULT_PRODUCTION_STATE_ROOT));
+  if (target !== prod) return true;
+  const actor = String(by ?? '');
+  if (/(?:selftest|self-test|e2e|isolated-control)/iu.test(actor) && process.env.ALLOW_SELFTEST_PROD_STATE !== '1') {
+    throw new Error(`SELFTEST_STATE_WRITE_BLOCKED: ${actor} 는 운영 상태 경로(${prod})에 쓸 수 없습니다`);
+  }
+  return true;
+}
+
 /**
  * 명시적 상태 모델(사용자 요구 4).
  *   RUNNING     실행 중
@@ -94,6 +115,18 @@ export function createStopState({ state = 'RUNNING', loopId = 'app-dev', nowMs =
      * { taskId, goal, phase, doneSteps[], pendingSteps[], changedFiles[], testResults[], inflightTools[], nextActions[], directives[], priority }
      */
     work: rest.work ?? null,
+    /**
+     * 중단 시점에 "대화하고 있던 세션". 이 값이 없으면 /resume 이 체크포인트 복원으로
+     * 흘러가 **다른 작업**을 시작해 버린다(실측: 세션 재개와 무관한 루프가 다시 돌았다).
+     */
+    sessionId: rest.sessionId ?? null,
+    sessionReason: rest.sessionReason ?? null,
+    /**
+     * 목표 전환(/new) 직후 "이전 턴이 다시 띄우는 작업"을 수거하는 창.
+     * 모델 추론 자체는 선점할 수 없으므로, 전환 후 짧은 구간 동안 자식만 계속 걷어낸다.
+     */
+    cutTurnPid: rest.cutTurnPid ?? null,
+    cutUntilMs: rest.cutUntilMs ?? null,
     stopSeq: Number(rest.stopSeq ?? 0),
     resumeAllowed: rest.resumeAllowed !== false,
     atMs: nowMs,
@@ -111,6 +144,7 @@ export function readStopState(stateRoot, loopId = 'app-dev') {
 
 /** STOPPED 기록. stopSeq 를 증가시켜 "이번 중단 이후 재개 여부"를 구분한다. */
 export function recordStopped(stateRoot, patch = {}) {
+  assertStateWriteAllowed(stateRoot, { by: patch?.by ?? null });
   ensureControlDir(stateRoot);
   const previous = readJson(stopStatePath(stateRoot)) ?? {};
   const next = createStopState({
@@ -135,6 +169,7 @@ export function attachStopVerification(stateRoot, verification) {
 }
 
 export function recordRunning(stateRoot, patch = {}) {
+  assertStateWriteAllowed(stateRoot, { by: patch?.by ?? null });
   ensureControlDir(stateRoot);
   const previous = readJson(stopStatePath(stateRoot)) ?? {};
   const next = createStopState({
@@ -153,6 +188,7 @@ export function recordRunning(stateRoot, patch = {}) {
  */
 export function recordState(stateRoot, state, patch = {}) {
   if (!CONTROL_STATES.includes(state)) throw new Error(`UNKNOWN_CONTROL_STATE:${state}`);
+  assertStateWriteAllowed(stateRoot, { by: patch?.by ?? null });
   ensureControlDir(stateRoot);
   const previous = readJson(stopStatePath(stateRoot)) ?? {};
   const next = createStopState({ ...previous, ...patch, state, atMs: Date.now() });

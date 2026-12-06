@@ -19,7 +19,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
 import {
-  MAX_GOAL_CHARS, detectResumeIntent, detectSwitchIntent, executableLine, handleMessage, parseCommand, stripNonExecutable, validateGoal,
+  MAX_GOAL_CHARS, classifyIntent, detectResumeIntent, detectStopIntent, detectSwitchIntent, executableLine, handleMessage, parseCommand, stripNonExecutable, validateGoal,
 } from './commands.mjs';
 import { createReceivePipeline } from './receive-loop.mjs';
 import { DEFAULT_WORK_CHAT_ID, FORBIDDEN_WORK_CHAT_ID, loadWorkReportConfig, resolveWorkTarget } from './telegram-transport.mjs';
@@ -341,4 +341,138 @@ test('같은 taskId 중복은 살아있는 항목을 우선 보존한다', () =>
   const kept = JSON.parse(readFileSync(resolve(dir, 'ai-dev-loop/control/registry.json'), 'utf8')).tasks;
   assert.equal(kept.length, 1);
   assert.equal(Number(kept[0].pid), 111);
+});
+
+/* ───────── 추가 회귀(2026-12-06 실측 결함 2건): 자연어 전환 정상 동작 + 장문 대기열 차단 ───────── */
+
+test('자연어 "작업 중단하고 차트 기능 먼저 진행해" 는 새 작업 전환으로 동작한다(동사 소실 결함)', () => {
+  const text = '지금 작업 중단하고 차트 기능 먼저 진행해';
+  const intent = detectSwitchIntent(text);
+  assert.equal(intent.isSwitch, true, '전환 의도가 감지되어야 한다');
+  assert.equal(intent.signal, 'SUSPEND_THEN');
+  assert.equal(intent.goal, '차트 기능 먼저 진행해', '꼬리 요청어를 떼면서 동사까지 잃으면 안 된다');
+  assert.equal(validateGoal(intent.goal).ok, true, '지시 동사가 살아 있어야 goal 검증을 통과한다');
+});
+
+test('"차트 기능부터 개발해" 도 우선순위 전환으로 감지된다(FROM_FIRST 동사 목록)', () => {
+  const intent = detectSwitchIntent('차트 기능부터 개발해');
+  assert.equal(intent.isSwitch, true);
+  assert.equal(intent.signal, 'FROM_FIRST');
+  assert.equal(validateGoal(intent.goal).ok, true);
+});
+
+test('"작업은 유지하고 … 우선순위에 추가" 는 작업 지시(대기열)로만 처리되고 전환/중단되지 않는다', () => {
+  const text = '현재 작업은 유지하고 차트 기능에 우선순위에 추가 해줘';
+  assert.equal(detectSwitchIntent(text).isSwitch, false, '유지 요청을 중단/전환으로 해석하면 안 된다');
+  assert.equal(parseCommand(text).kind, 'chat');
+});
+
+test('장문(코드블록·인용·표 포함) 메시지는 대기열에 적재되지 않는다(작업 미생성)', async () => {
+  const incident = [
+    '관리자 승인 — P0 텔레그램 제어 시스템 결함 4건 수정.',
+    '중요: 이 메시지는 코드 수정 승인이다. 새로운 개발 작업을 시작하지 마라.',
+    '```', '/stop', '/resume', '이전 작업 이어서 해', '```',
+    '> 실제 운영에서는 "지금 작업 중단하고 차트부터 고쳐" 라고 말할 수 있다.',
+    '| 명령 | 의미 |', '| --- | --- |', '| /stop | 중단 |',
+    '아래 4개 결함만 직접 수정하라. 길이·문장 형태·명시적 작업 의도 검증을 통과하지 못하면 작업을 생성하지 않는다.',
+  ].join('\n');
+  const parsed = parseCommand(incident);
+  assert.equal(parsed.executable, false, '장문/여러 줄은 실행 형식이 아니다');
+  const calls = [];
+  const deps = {
+    allowedUserIds: ['U'], allowedChatIds: [],
+    stop: async () => { calls.push('stop'); return { ok: true }; },
+    status: async () => ({ state: 'RUNNING' }),
+    resume: async () => { calls.push('resume'); return { ok: true }; },
+    resumePrevious: async () => { calls.push('resumePrevious'); return { ok: true }; },
+    switchGoal: async () => { calls.push('switchGoal'); return { ok: true }; },
+    enqueue: async () => { calls.push('enqueue'); return { item: { seq: 1 }, position: 1 }; },
+    chat: async () => ({ ok: true, reply: '요약 응답' }),
+    log: async () => {},
+  };
+  const handled = await handleMessage({ text: incident, userId: 'U', chatId: DEFAULT_WORK_CHAT_ID, deps, transport: 'test' });
+  assert.equal(handled.kind, 'chat', '장문은 일반 메시지로 처리되어야 한다');
+  assert.deepEqual(calls, [], `어떤 실행/적재 경로도 호출되면 안 된다(실제: ${calls.join(',')})`);
+});
+
+test('짧은 단일 행 지시는 기존대로 대기열에 적재된다(기능 유지)', async () => {
+  const calls = [];
+  const deps = {
+    allowedUserIds: ['U'], allowedChatIds: [],
+    stop: async () => ({ ok: true }),
+    status: async () => ({ state: 'RUNNING' }),
+    resume: async () => ({ ok: true }),
+    resumePrevious: async () => ({ ok: true }),
+    switchGoal: async () => ({ ok: true }),
+    enqueue: async ({ text }) => { calls.push(text); return { item: { seq: 7, text }, position: 1 }; },
+    chat: async () => ({ ok: true, reply: 'x' }),
+    log: async () => {},
+  };
+  const handled = await handleMessage({ text: '차트 범례 색상 수정해', userId: 'U', chatId: DEFAULT_WORK_CHAT_ID, deps, transport: 'test' });
+  assert.equal(handled.kind, 'queued');
+  assert.deepEqual(calls, ['차트 범례 색상 수정해']);
+});
+
+/* ───────── 추가 회귀(2026-12-06 실사용 신고): 작업 중 질문이 '지시'로 오분류되어 답변이 없던 문제 ───────── */
+
+test('작업 중 질문(동작 동사 포함)은 지시가 아니라 질문으로 분류되어 답변된다', async () => {
+  const text = '딥씨크. 내가 지금 텔레그램으로 너에게 작업을 시키는데 중간에 내가 멈춰 하면 멈춰야되는데 이전일을 계속해. 그리고 작업중에 내가 말을걸면 기존 작업하면서 응답을 해야되믄데 안해 뭐가문제일까?';
+  assert.equal(classifyIntent(text), 'question', "'멈춰' 같은 동사가 있어도 물음표·의문사가 있으면 질문이다");
+  const calls = [];
+  const deps = {
+    allowedUserIds: ['U'], allowedChatIds: [],
+    stop: async () => { calls.push('stop'); return { ok: true }; },
+    status: async () => ({ state: 'RUNNING' }),
+    resume: async () => ({ ok: true }),
+    resumePrevious: async () => ({ ok: true }),
+    switchGoal: async () => { calls.push('switchGoal'); return { ok: true }; },
+    enqueue: async () => { calls.push('enqueue'); return { item: { seq: 1 }, position: 1 }; },
+    chat: async ({ text: asked }) => { calls.push(`chat:${asked.slice(0, 10)}`); return { ok: true, reply: '진단 답변', taskAlive: true }; },
+    log: async () => {},
+  };
+  const handled = await handleMessage({ text, userId: 'U', chatId: DEFAULT_WORK_CHAT_ID, deps, transport: 'test' });
+  assert.equal(handled.kind, 'chat', '질문은 답변 경로로 가야 한다');
+  assert.equal(handled.ok, true);
+  assert.deepEqual(calls.filter((c) => c === 'enqueue'), [], '질문을 대기열(작업 지시)에 넣으면 안 된다');
+  assert.match(handled.reply, /진단 답변/);
+});
+
+test('질문/지시 분류 회귀: 지시는 그대로 지시로 남는다', () => {
+  assert.equal(classifyIntent('차트 기능부터 개발해'), 'instruction');
+  assert.equal(classifyIntent('차트 범례 색상 수정해'), 'instruction');
+  assert.equal(classifyIntent('2번 작업 먼저 진행해'), 'instruction');
+  assert.equal(classifyIntent('지금 작업 상태가 어떻게 되?'), 'question');
+  assert.equal(classifyIntent('작업 중인데 지금 뭐 하고 있어?'), 'question');
+});
+
+/* ───────── 추가 회귀(2026-12-06 실사용 신고): "멈춰"라고 말해도 멈추지 않던 문제 ───────── */
+
+test('자연어 "멈춰" 는 /stop 과 같은 경로로 실제 중단을 실행한다', async () => {
+  const calls = [];
+  const deps = {
+    allowedUserIds: ['U'], allowedChatIds: [],
+    stop: async (args) => { calls.push(args.reason ?? 'NO_REASON'); return { ok: true, state: 'STOPPED', stopSeq: 11, targets: [], terminated: [], survived: [] }; },
+    status: async () => ({ state: 'STOPPED' }),
+    resume: async () => ({ ok: true }),
+    resumePrevious: async () => ({ ok: true }),
+    switchGoal: async () => ({ ok: true }),
+    enqueue: async () => { calls.push('enqueue'); return { item: { seq: 1 }, position: 1 }; },
+    chat: async () => { calls.push('chat'); return { ok: true, reply: 'x' }; },
+    log: async () => {},
+  };
+  for (const text of ['멈춰', '지금 작업 멈춰줘', '그만해', '스톱', '작업 중단해줘']) {
+    calls.length = 0;
+    const handled = await handleMessage({ text, userId: 'U', chatId: DEFAULT_WORK_CHAT_ID, deps, transport: 'test' });
+    assert.equal(handled.kind, 'stop', `"${text}" 가 중단으로 처리되어야 한다(실제: ${handled.kind})`);
+    assert.deepEqual(calls, ['USER_STOP_NL'], `"${text}" 는 실제 stop 을 호출해야 한다(실제: ${calls.join(',')})`);
+    assert.doesNotMatch(String(handled.reply), /대기 ?번호/);
+  }
+});
+
+test('전환 문장("중단하고 …")은 중단이 아니라 전환으로 남는다(회귀 방지)', () => {
+  assert.equal(detectStopIntent('지금 작업 중단하고 차트부터 고쳐').isStop, false);
+  assert.equal(detectSwitchIntent('지금 작업 중단하고 차트부터 고쳐').isSwitch, true);
+  assert.equal(detectStopIntent('작업 중단하고 P1-차트 구현 진행해').isStop, false);
+  // 질문형("멈춰?")은 중단이 아니다.
+  assert.equal(detectStopIntent('멈춰?').isStop, false);
 });

@@ -17,7 +17,15 @@ function ackPath(stateRoot) { return controlPath(stateRoot, 'directives-ack.json
 export function appendDirective(stateRoot, { kind = 'note', text = '', by = 'telegram', meta = null, nowMs = Date.now() } = {}) {
   ensureControlDir(stateRoot);
   const id = `D-${nowMs}-${Math.random().toString(36).slice(2, 8)}`;
-  const entry = { contract: DIRECTIVE_CONTRACT, id, kind: DIRECTIVE_KINDS.includes(kind) ? kind : 'note', text: String(text).slice(0, 1000), by, meta, atIso: new Date(nowMs).toISOString() };
+  // 1000자 조용한 절단은 장문 지시를 일부만 실행하게 만든다 → 4000자 + 절단 사실 기록.
+  const MAX_DIRECTIVE_CHARS = 4000;
+  const body = String(text ?? '');
+  const entry = {
+    contract: DIRECTIVE_CONTRACT, id, kind: DIRECTIVE_KINDS.includes(kind) ? kind : 'note',
+    text: body.slice(0, MAX_DIRECTIVE_CHARS), by, meta,
+    truncated: body.length > MAX_DIRECTIVE_CHARS, originalLength: body.length,
+    atIso: new Date(nowMs).toISOString(),
+  };
   const path = directivesPath(stateRoot);
   appendFileSync(path, `${JSON.stringify(entry)}\n`, { mode: 0o600 });
   try { chmodSync(path, 0o600); } catch { /* ignore */ }

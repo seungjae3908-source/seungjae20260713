@@ -11,6 +11,7 @@
 import { execFile } from 'node:child_process';
 import { readFileSync, existsSync } from 'node:fs';
 import { clockTicksPerSecond, collectTree, isSameProcess, listProcesses, readProcEntry } from './proc-table.mjs';
+import { discoverAgentTurns, reapAgentTurnChildren, turnWorkChildren } from './agent-turn.mjs';
 import { readRegistry, readStopState, recordStopped, recordState, attachStopVerification, upsertTask, patchTask, appendCommandLog } from './state-store.mjs';
 
 export const STOP_CONTRACT = 'goose-gateway-control-stop/v1';
@@ -184,6 +185,18 @@ export function hasRealWork({
   const live = liveTasks(stateRoot, loopId).filter((task) => task.role !== 'watchdog');
   if (live.length > 0) return { real: true, source: 'registry', tasks: live.map((task) => task.taskId), pids: live.map((task) => task.pid) };
   const table = processes ?? listProcesses();
+  // 세션/게이트웨이 안에서 도는 턴은 registry 에 없다. 그 턴이 실제 도구(작업)를 실행 중일 때만
+  // "작업 중"으로 본다. 프롬프트에서 대기 중인 세션(자식 0개)은 작업 중이 아니다.
+  const turns = discoverAgentTurns({ processes: table });
+  const turnWork = turns.flatMap((turn) => turnWorkChildren(turn, { processes: table }));
+  if (turnWork.length > 0) {
+    return {
+      real: true, source: 'agent-turn',
+      tasks: turns.map((turn) => `AGENT-TURN-${turn.pid}`),
+      pids: turns.map((turn) => turn.pid),
+      workPids: turnWork.map((entry) => entry.pid),
+    };
+  }
   const roots = discoverGatewayWorkRoots({ processes: table }).roots;
   const tree = collectTree(roots, table);
   const own = new Set(ownPids ?? ancestorPids(process.pid));
@@ -517,10 +530,36 @@ export async function stopTasks({
  *   따라서 STOPPED 인 동안에는 새로 생긴 작업 자손을 반복해서 제거한다.
  *   /resume(recordRunning) 이 되면 즉시 멈춘다 — 사용자가 재개를 명시한 경우만 예외다.
  */
+/**
+ * 목표 전환(/new) 직후의 짧은 수거 창.
+ *
+ * 실측 문제: /new 로 목표를 바꿔도 **이전 대화 턴**이 계속 도구를 띄워 "기존 작업"이 이어졌다.
+ * 턴(모델 추론)은 선점할 수 없으므로, 전환 후 cutUntilMs 까지 그 턴이 새로 띄우는
+ * 작업 자식만 계속 걷어낸다. 세션/게이트웨이 프로세스는 건드리지 않는다.
+ */
+export async function reapCutTurns({ stateRoot, loopId = 'app-dev', nowMs = Date.now(), termGraceMs = 150 } = {}) {
+  if (!stateRoot) throw new Error('STATE_ROOT_REQUIRED');
+  const doc = readStopState(stateRoot, loopId);
+  const until = Number(doc?.cutUntilMs ?? 0);
+  if (!until || until < Number(nowMs)) return { reaped: false, reason: 'NO_CUT_WINDOW', killed: [] };
+  const reaped = await reapAgentTurnChildren({ termGraceMs });
+  const killed = reaped.flatMap((entry) => entry.killed ?? []);
+  if (killed.length > 0) {
+    appendCommandLog(stateRoot, {
+      event: 'CUT_TURN_REAPED', loopId, cutTurnPid: doc?.cutTurnPid ?? null,
+      killed: killed.map((entry) => ({ pid: entry.pid, comm: entry.comm })).slice(0, 20),
+    });
+  }
+  return { reaped: killed.length > 0, reason: killed.length > 0 ? 'CUT_TURN_REAPED' : 'NOTHING_TO_REAP', killed, cutTurnPid: doc?.cutTurnPid ?? null, untilMs: until };
+}
+
 export async function enforceStop({ stateRoot, loopId = 'app-dev', maxTargets = 64, minAgeMs = 4_000, nowMs = Date.now(), processes = null, noSignal = false } = {}) {
   if (!stateRoot) throw new Error('STATE_ROOT_REQUIRED');
   const stop = readStopState(stateRoot, loopId);
   if (!stop || stop.state !== 'STOPPED') return { enforced: false, reason: 'NOT_STOPPED', killed: [], checked: 0 };
+  // 세션/게이트웨이 턴 안에서 도는 작업 자식도 STOPPED 인 동안 계속 수거한다.
+  // (턴 루트 프로세스는 보호 — 죽이면 대화 상대/세션이 사라진다)
+  const turnReaped = await reapAgentTurnChildren({ termGraceMs: 150 });
   const table = processes ?? listProcesses();
   const discovered = discoverGatewayWorkRoots({ processes: table });
   const orphaned = discoverOrphanedWork({ processes: table });
@@ -543,18 +582,23 @@ export async function enforceStop({ stateRoot, loopId = 'app-dev', maxTargets = 
     .filter((entry) => workMatched.has(entry.pid) || workSubtree.has(entry.pid) || (processAgeMs(entry) ?? 0) >= minAgeMs)
     .slice(0, maxTargets);
   const killed = [];
-  if (noSignal) return { enforced: false, reason: 'NO_SIGNAL', stopSeq: stop.stopSeq, killed: [], checked: eligible.length, verification: verifyGone(eligible) };
+  const turnKilled = turnReaped.flatMap((entry) => entry.killed);
+  if (noSignal) return { enforced: false, reason: 'NO_SIGNAL', stopSeq: stop.stopSeq, killed: [], turnKilled, checked: eligible.length, verification: verifyGone(eligible) };
   for (const entry of eligible) {
     const result = signalTarget(entry.pgid || entry.pid, 'SIGKILL', { pgid: true });
     killed.push({ pid: entry.pid, pgid: entry.pgid, comm: entry.comm, ok: result.ok, code: result.code ?? null });
     if (!result.ok) killed.push({ ...signalTarget(entry.pid, 'SIGKILL'), comm: entry.comm });
   }
   const verification = verifyGone(eligible);
-  if (killed.length > 0) {
+  if (killed.length > 0 || turnKilled.length > 0) {
     attachStopVerification(stateRoot, { ...verification, checked: eligible.length, enforcedAtIso: new Date(nowMs).toISOString() });
-    appendCommandLog(stateRoot, { event: 'STOP_ENFORCED', loopId, stopSeq: stop.stopSeq, checked: eligible.length, killed: killed.filter((k) => k.ok).length, survived: verification.survived });
+    appendCommandLog(stateRoot, { event: 'STOP_ENFORCED', loopId, stopSeq: stop.stopSeq, checked: eligible.length, killed: killed.filter((k) => k.ok).length, turnKilled: turnKilled.length, survived: verification.survived });
   }
-  return { enforced: killed.length > 0, reason: killed.length > 0 ? 'KILLED_NEW_WORK' : 'NO_NEW_WORK', stopSeq: stop.stopSeq, killed, checked: eligible.length, verification };
+  return {
+    enforced: killed.length > 0 || turnKilled.length > 0,
+    reason: killed.length > 0 || turnKilled.length > 0 ? 'KILLED_NEW_WORK' : 'NO_NEW_WORK',
+    stopSeq: stop.stopSeq, killed, turnKilled, checked: eligible.length, verification,
+  };
 }
 
 /** 살아있는 추적 작업(중복 실행 차단 판정용). */

@@ -225,3 +225,11 @@ test('지시 접수 응답은 디스패처/작업 완료를 기다리지 않는�
   assert.ok(elapsed < 1000, `접수 응답이 느린 작업에 끌려가면 안 된다(${elapsed}ms)`);
   assert.equal(result.kind, 'queued');
 });
+
+test('"이어서 해" 위임 응답은 새로 시작한 것처럼 말하지 않는다', async () => {
+  const { formatResumeReply } = await import('./commands.mjs');
+  const text = formatResumeReply({ ok: true, reason: 'RESUME_DELEGATED_TO_SESSION', sessionId: '20261206_1', delegated: true });
+  assert.match(text, /맡겼습니다/u);
+  assert.match(text, /20261206_1/u);
+  assert.doesNotMatch(text, /이어서 시작했습니다/u);
+});
