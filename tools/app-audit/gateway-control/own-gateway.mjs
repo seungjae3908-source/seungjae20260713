@@ -197,11 +197,13 @@ export function createOwnGateway({
   acquireWorkLease = null,
   releaseWorkLease = null,
   leaseRetryMs = 15_000,
+  typingIntervalMs = 4_000,
 } = {}) {
   const queue = [];
   let turn = null;           // {startedAtMs, child, ackMessageId, chatId, text}
   let consult = null;        // 작업 중 질문에 병렬로 답하는 보조 턴
   let leaseBlockedUntilMs = 0;
+  let typingTimer = null;
   let lastCursor = 0;
   let lastStreamAtMs = 0;
   let stopping = false;
@@ -227,6 +229,28 @@ export function createOwnGateway({
   async function sendTyping(chatId) {
     if (!chatId || typeof api.sendChatAction !== 'function') return;
     try { await api.sendChatAction(chatId, 'typing'); } catch { /* ignore */ }
+  }
+
+  /**
+   * 작업이 도는 동안 "입력 중…" 을 유지한다.
+   * 텔레그램의 typing 은 **1회 호출로 약 5초**만 유지되는데, long-poll(최대 20초)이 도는 동안
+   * 폴링 루프에서만 재호출하면 5초 뒤 표시가 사라진다(실측 2026-12-06 사용자 지적).
+   * 그래서 폴링과 무관한 전용 타이머로 4초마다 보낸다. 답변이 도착(턴 종료)하면 즉시 멈춘다.
+   */
+  function startTyping(chatId) {
+    stopTyping();
+    if (!chatId || typeof api.sendChatAction !== 'function') return null;
+    void sendTyping(chatId);
+    const timer = setInterval(() => { void sendTyping(chatId); }, Math.max(50, Number(typingIntervalMs) || 4_000));
+    timer.unref?.();
+    typingTimer = timer;
+    return timer;
+  }
+
+  function stopTyping() {
+    if (!typingTimer) return;
+    clearInterval(typingTimer);
+    typingTimer = null;
   }
 
   /** 작업 중 질문인가? (짧은 잡담/감탄은 병렬 턴을 띄우지 않는다 — 자원 낭비 방지) */
@@ -299,6 +323,7 @@ export function createOwnGateway({
     const ack = await api.sendMessage(record.chatId, '💬 확인 중입니다… (진행 중인 작업은 계속 돌아갑니다)', { replyTo: record.messageId });
     const messageId = ack?.ok ? Number(ack.result?.message_id ?? 0) : 0;
     consult = { startedAtMs, chatId: record.chatId, messageId, question: record.text, child: null };
+    startTyping(record.chatId);   // 질문에 답하는 동안에도 "입력 중…" 유지
     await log({ event: 'OWN_CONSULT_START', text: String(record.text).slice(0, 120) });
     try {
       consult.child = spawnConsult({ text: record.text, context: consultContext(), onExit: (code, info) => { track(finishConsult(code, info)); } });
@@ -319,6 +344,8 @@ export function createOwnGateway({
     if (snapshot.messageId) {
       try { await api.editMessage(snapshot.chatId, snapshot.messageId, ok ? `💬 답변 (${Math.round(elapsedMs / 1000)}초)` : '⚠️ 답변 실패'); } catch { /* ignore */ }
     }
+    // 작업 턴이 아직 돌고 있으면 타이핑을 계속 유지하고, 아니면 멈춘다.
+    if (turn?.chatId) startTyping(turn.chatId); else stopTyping();
     if (ok) await send(snapshot.chatId, answer, { replyTo: null });
     else await send(snapshot.chatId, `⚠️ 질문에 답하지 못했습니다(code=${code}). 작업은 계속 진행 중입니다.`, { replyTo: null });
   }
@@ -347,7 +374,7 @@ export function createOwnGateway({
     stats.agentTurns += 1;
     await log({ event: 'OWN_TURN_START', chatId: item.chatId, text: String(item.text).slice(0, 120), sessionId, queue: queue.length });
     await mirror({ kind: 'task', text: `작업 시작: ${item.text}`, meta: { sessionId } });
-    await sendTyping(item.chatId);
+    startTyping(item.chatId);
     let child = null;
     try {
       child = spawnAgent({ text: item.text, sessionId, onExit: (code) => { track(handleTurnExit(code)); } });
@@ -384,6 +411,7 @@ export function createOwnGateway({
     turn = null;
     const duration = elapsedMs ?? (snapshot ? now() - snapshot.startedAtMs : 0);
     try { await log({ event: 'OWN_TURN_DONE', ok, durationMs: duration, chars: String(text ?? '').length }); } catch { /* ignore */ }
+    stopTyping();
     // 실행자 리스 해제 + 미러 기록(다른 채널이 이어받을 수 있게 즉시 풀어준다).
     if (typeof releaseWorkLease === 'function') { try { releaseWorkLease(); } catch { /* ignore */ } }
     await mirror({ kind: ok ? 'done' : 'failed', text: `${ok ? '작업 완료' : '작업 종료(비정상)'}: ${String(snapshot?.text ?? '').slice(0, 120)} (${Math.round(duration / 1000)}초)` });
@@ -402,7 +430,6 @@ export function createOwnGateway({
     if (!turn || !turn.ackMessageId) return;
     if (now() - lastStreamAtMs < streamIntervalMs) return;
     lastStreamAtMs = now();
-    await sendTyping(turn.chatId);   // "입력 중…" 표시(3초마다 재호출, 텔레그램 5초 만료 대응)
     let text = '';
     try {
       const messages = readAgentMessages?.(turn.cursor) ?? [];
@@ -482,7 +509,8 @@ export function createOwnGateway({
     let backoffMs = 0;
     while (!stopping) {
       try {
-        const result = await pollOnce({ offset: current, timeoutSec: pollTimeoutSec });
+        // 작업 중에는 짧게 폴링한다 → 진행 메시지 편집·중단 반응이 long-poll 에 묶이지 않는다.
+        const result = await pollOnce({ offset: current, timeoutSec: turn ? 1 : pollTimeoutSec });
         if (result.ok) { current = result.offset; backoffMs = 0; }
         else if (result.conflict) { backoffMs = 2_000; }
         else { backoffMs = Math.min(15_000, Math.max(1_000, backoffMs * 2)); }
@@ -504,6 +532,7 @@ export function createOwnGateway({
     run,
     stop: () => {
       stopping = true;
+      stopTyping();
       // 우리가 띄운 자식은 우리가 확실히 정리한다(고아 프로세스 금지).
       try { turn?.child?.kill('SIGTERM'); } catch { /* ignore */ }
       try { consult?.child?.kill('SIGTERM'); } catch { /* ignore */ }

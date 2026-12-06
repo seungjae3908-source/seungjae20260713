@@ -92,6 +92,7 @@ function makeGateway({ api, runControl = async () => ({ ok: true, text: '제어 
     log: async (entry) => { logs.push(entry); },
     streamIntervalMs: 0,
     pollTimeoutSec: 0,
+    typingIntervalMs: 10,
   });
   return { gateway, spawned, consulted, logs, mirrored };
 }
@@ -345,4 +346,24 @@ test('작업이 없을 때는 아무 메시지도 보내지 않는다(대기 중
   assert.equal(api.sent.length, 0, '대기 중에는 전송 0건이어야 한다(배너/하트비트 메시지 폐지)');
   assert.equal(api.edited.length, 0);
   assert.equal(api.actions.length, 0, '타이핑도 작업 중일 때만 표시한다');
+});
+
+test('"입력 중…" 은 long-poll 과 무관하게 작업 내내 유지되고, 답변이 오면 멈춘다', async () => {
+  const api = fakeApi([[message(97, '새 작업: 긴 작업')]]);
+  const { gateway, spawned } = makeGateway({ api });
+  await gateway.pollOnce({ offset: 0, timeoutSec: 0 });
+  await gateway.settle();
+  const first = api.actions.length;
+  assert.ok(first >= 1, '작업 시작 즉시 타이핑을 보낸다');
+
+  // 폴링 루프를 돌리지 않아도(긴 long-poll 상황) 타이핑이 계속 나가야 한다.
+  await new Promise((done) => setTimeout(done, 200));
+  const during = api.actions.length;
+  assert.ok(during > first, '작업 중에는 타이핑이 반복 전송된다(5초 만료 대응)');
+
+  spawned[0].exit(0, { stdout: '끝' });
+  await gateway.settle();
+  const afterStop = api.actions.length;
+  await new Promise((done) => setTimeout(done, 200));
+  assert.equal(api.actions.length, afterStop, '답변이 도착하면 타이핑은 즉시 멈춘다');
 });
