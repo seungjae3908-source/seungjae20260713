@@ -47,6 +47,7 @@ import { createSupabasePaperJournalRepository } from '../services/paper-journal-
 import { getUserSupabase } from '../lib/supabase';
 import type { StoredPaperJournalRecord } from '../services/paper-journal.types';
 import { memberAutomaticPaperReadiness } from '../services/member-auto-trading-readiness.service';
+import { buildSafetyGate } from '../services/auto-trading-safety-gate.service';
 import { readUserTelegramDeliveryWorkerHealth } from '../features/user-broker-telegram/user-broker-telegram.worker';
 import {
   buildSplitLegRevalidationEvidence,
@@ -395,6 +396,9 @@ function sanitizedAutomaticRuntimeHealth() {
     enabled: health.enabled,
     liveModeRequested: health.liveModeRequested,
     lastTickAt: health.lastTickAt,
+    lastSuccessfulTickAt: health.lastSuccessfulTickAt,
+    lastActivityAt: health.lastActivityAt,
+    lastActivity: { ...health.lastActivity },
     tickOk: health.tickOk,
     handoffReady: health.handoffReady,
     handoffErrorCode: health.handoffErrorCode,
@@ -1482,6 +1486,65 @@ router.get('/status', async (req: AuthenticatedRequest, res) => {
         privateTradingRequestSent: false,
         actualOrderSubmittedByStatusRequest: false,
       });
+    }
+    return errorResponse(res, error);
+  }
+});
+
+router.get('/safety-gate', async (req: AuthenticatedRequest, res) => {
+  // 자동매매 안전 게이트 5대 항목 — 읽기 전용 파생 뷰.
+  // 주문/승인/게이트 해제를 수행하지 않으며, 이 요청으로 어떤 쓰기도 발생하지 않는다.
+  try {
+    const { userId, repository } = context(req);
+    const [policy, connections, persistentGlobalStop] = await Promise.all([
+      repository.getPolicy(userId),
+      repository.getConnections(userId),
+      repository.getGlobalEmergencyStop(),
+    ]);
+    const vaultStatus = credentialConfigurationStatus();
+    const exchangeReadiness = Object.fromEntries(
+      [...EXCHANGES].map((exchange) => {
+        const connection = connections.find((row) => row.exchange === exchange) ?? null;
+        const manual = liveExecutionReadinessForConnection(exchange, connection, vaultStatus.encryptionConfigured);
+        return [exchange, {
+          connectionConfigured: manual.connectionConfigured,
+          providerVerified: manual.providerVerified,
+          manualServerGateEnabled: manual.manualServerGateEnabled,
+        }];
+      }),
+    );
+    const domesticBroker = policy.stockBrokerByMarket?.domestic_stock === 'toss' ? 'toss' : 'kiwoom';
+    const view = buildSafetyGate({
+      policy,
+      memberStopped: policy.emergencyStopped || policy.newEntriesStopped,
+      globalStopEnabled: persistentGlobalStop,
+      environmentStopEnabled: process.env.TRADING_EMERGENCY_STOP === 'true',
+      vaultEncryptionConfigured: vaultStatus.encryptionConfigured,
+      capabilities: {
+        canPlaceOrders: Boolean(req.member && hasCapability(req.member, 'canPlaceOrders')),
+        canAccessFutures: Boolean(req.member && hasCapability(req.member, 'canAccessFutures')),
+      },
+      exchangeReadiness,
+      serverLiveEnabled: {
+        bitget: liveExecutionEnabled('bitget'), upbit: liveExecutionEnabled('upbit'),
+        kiwoom: liveExecutionEnabled('kiwoom'), toss: liveExecutionEnabled('toss'),
+      },
+      serverAutomaticEnabled: {
+        bitget: automaticLiveExecutionEnabled('bitget'), upbit: automaticLiveExecutionEnabled('upbit'),
+        kiwoom: automaticLiveExecutionEnabled('kiwoom'), toss: automaticLiveExecutionEnabled('toss'),
+      },
+      marketToExchange: {
+        domestic_stock: domesticBroker,
+        us_stock: 'kiwoom',
+        crypto_spot: 'upbit',
+        crypto_futures: 'bitget',
+      },
+    });
+    return res.json({ ok: true, readOnlyStatusRequest: true, ...view });
+  } catch (error) {
+    const code = error instanceof Error ? error.message.split(':')[0] : 'SAFETY_GATE_FAILED';
+    if (code.includes('STORAGE') || code.includes('MASTER_KEY')) {
+      return res.status(200).json({ ok: false, status: 'UNAVAILABLE', error: code, readinessKnown: false, credentialsReturned: false });
     }
     return errorResponse(res, error);
   }

@@ -896,6 +896,266 @@ export function sanitizeMarketWatchCadenceReadback(value: unknown) {
   };
 }
 
+
+// ---------------------------------------------------------------------------
+// 시장별 연구 결과 (research-dashboard → 공개 read-only 계약)
+// 허용된 필드만 통과시키고, 경로/비밀값/자동 승격 신호는 차단한다.
+// ---------------------------------------------------------------------------
+const RESEARCH_MARKET_VERDICTS = new Set([
+  'MISSING',
+  'SHADOW_CANDIDATE_ISOLATED',
+  'RESEARCH_HOLD',
+  'IMPROVED_NOT_PROMOTED',
+  'PROMOTED',
+]);
+const RESEARCH_MARKET_IDS = new Set([
+  'crypto-futures-15m',
+  'crypto-futures-1h',
+  'spot-upbit-4h',
+  'kr-stock-1d',
+  'us-stock-1d',
+]);
+
+function sanitizeMetricBlock(value: unknown) {
+  const source = record(value);
+  if (!source) return null;
+  const out: Record<string, number | null> = {};
+  for (const key of ['samples', 'accuracy', 'macroF1', 'logLoss', 'ece', 'balancedAccuracy', 'brier']) {
+    const number = finiteOrNull(source[key]);
+    if (number === undefined) return null;
+    out[key] = number;
+  }
+  return out;
+}
+
+function sanitizeDeltaBlock(value: unknown) {
+  const source = record(value);
+  if (!source) return null;
+  const out: Record<string, number | null | boolean> = {};
+  for (const key of ['logLossDelta', 'eceDelta', 'accuracyDelta', 'macroF1Delta']) {
+    const number = finiteOrNull(source[key]);
+    if (number === undefined) return null;
+    out[key] = number;
+  }
+  for (const key of ['logLossImproved', 'eceImproved', 'accuracyImproved', 'macroF1Improved']) {
+    const flag = booleanOrNull(source[key]);
+    if (flag === undefined) return null;
+    out[key] = flag;
+  }
+  return out;
+}
+
+const SECRET_ASSIGNMENT_PATTERN = /(?:api[_-]?key|secret|passphrase|password|token|private[_-]?key)\s*[:=]/i;
+
+function safeResearchText(value: unknown, maximum = 240) {
+  const text = safeTextOrNull(value, maximum);
+  if (typeof text !== 'string') return text;
+  if (PRIVATE_EVIDENCE_KEY_PATTERN.test(text) && SECRET_ASSIGNMENT_PATTERN.test(text)) return undefined;
+  if (SECRET_ASSIGNMENT_PATTERN.test(text)) return undefined;
+  return text;
+}
+
+function sanitizeStringArray(value: unknown, maximum = 6, maxLength = 160) {
+  if (!Array.isArray(value)) return undefined;
+  const out: string[] = [];
+  for (const item of value.slice(0, maximum)) {
+    const text = safeResearchText(item, maxLength);
+    if (text) out.push(text);
+  }
+  return out;
+}
+
+function sanitizeResearchMarket(value: unknown) {
+  const source = record(value);
+  if (!source) return null;
+  const id = safeTextOrNull(source.id, 40);
+  if (!id || !RESEARCH_MARKET_IDS.has(id)) return null;
+  const label = safeTextOrNull(source.label, 40);
+  const market = safeTextOrNull(source.market, 40);
+  const timeframe = safeTextOrNull(source.timeframe, 12);
+  const status = safeTextOrNull(source.status, 40);
+  const verdict = safeTextOrNull(source.verdict, 40);
+  if (!label || !market || !timeframe || !status || !verdict || !RESEARCH_MARKET_VERDICTS.has(verdict)) return null;
+  const modelSource = record(source.model) ?? {};
+  const model = {
+    id: safeTextOrNull(modelSource.id, 120) ?? null,
+    type: safeTextOrNull(modelSource.type, 60) ?? null,
+    trained: booleanOrNull(modelSource.trained) ?? null,
+  };
+  if (model.trained === undefined) return null;
+  const splitSource = record(source.split);
+  const split = splitSource ? {
+    train: countOrNull(splitSource.train) ?? null,
+    validation: countOrNull(splitSource.validation) ?? null,
+    oos: countOrNull(splitSource.oos) ?? null,
+    purged: countOrNull(splitSource.purged) ?? null,
+  } : null;
+  if (split && Object.values(split).some((item) => item === undefined)) return null;
+  const costsSource = record(source.costs) ?? {};
+  const costs = {
+    included: booleanOrNull(costsSource.included) ?? null,
+    roundTripBps: finiteOrNull(costsSource.roundTripBps) ?? null,
+    meanEvBps: finiteOrNull(costsSource.meanEvBps) ?? null,
+    trades: countOrNull(costsSource.trades) ?? null,
+  };
+  const leakageSource = record(source.leakage) ?? {};
+  const leakageChecksSource = record(leakageSource.checks) ?? {};
+  const leakageChecks: Record<string, boolean> = {};
+  for (const [key, flag] of Object.entries(leakageChecksSource).slice(0, 8)) {
+    if (!SAFE_ID_PATTERN.test(key)) continue;
+    if (typeof flag === 'boolean') leakageChecks[key] = flag;
+  }
+  const dataStatus = safeTextOrNull(source.dataStatus, 20);
+  if (!dataStatus || !['OK', 'STALE', 'MISSING', 'INVALID', 'WRONG_SHA'].includes(dataStatus)) return null;
+  const integritySource = record(source.integrity) ?? {};
+  const integrityStatus = safeTextOrNull(integritySource.status, 20) ?? 'UNRECORDED';
+  if (!['OK', 'WRONG_SHA', 'MISSING', 'UNRECORDED'].includes(integrityStatus)) return null;
+  const expectedSha256 = safeTextOrNull(integritySource.expectedSha256, 64);
+  const actualSha256 = safeTextOrNull(integritySource.actualSha256, 64);
+  if (expectedSha256 && !DIGEST_PATTERN.test(expectedSha256)) return null;
+  if (actualSha256 && !DIGEST_PATTERN.test(actualSha256)) return null;
+  const freshnessSource = record(source.freshness) ?? {};
+  const freshnessStatus = safeTextOrNull(freshnessSource.status, 20) ?? 'UNKNOWN';
+  if (!['FRESH', 'STALE', 'UNKNOWN'].includes(freshnessStatus)) return null;
+  const evidenceSource = record(source.evidence) ?? {};
+  const evidencePath = safeTextOrNull(evidenceSource.path, 200);
+  const evidenceDigest = safeTextOrNull(evidenceSource.sha256, 64);
+  if (evidencePath && (evidencePath.startsWith('/') || PRIVATE_TEXT_PATTERN.test(evidencePath))) return null;
+  if (evidenceDigest && !DIGEST_PATTERN.test(evidenceDigest)) return null;
+  const dataPeriodSource = record(source.dataPeriod);
+  const dataPeriod = dataPeriodSource ? { suiteEndTime: finiteOrNull(dataPeriodSource.suiteEndTime) ?? null } : null;
+  const tradingSource = record(source.trading);
+  const provenance = safeTextOrNull(source.provenance, 40) ?? null;
+  return {
+    id,
+    label,
+    market,
+    timeframe,
+    status,
+    verdict,
+    // 후보 자동 활성화/승격은 UI 계약에서 구조적으로 금지한다.
+    activeModel: false,
+    promoted: false,
+    shadowCandidate: booleanOrNull(source.shadowCandidate) ?? null,
+    shadowPromoted: booleanOrNull(source.shadowPromoted) ?? null,
+    promotionBlocked: true,
+    realtimeScannerApplied: false,
+    paperTrading: false,
+    overallImproved: booleanOrNull(source.overallImproved) ?? null,
+    model,
+    datasets: sanitizeStringArray(source.datasets, 8, 60) ?? [],
+    split,
+    baseline: sanitizeMetricBlock(source.baseline),
+    candidate: sanitizeMetricBlock(source.candidate),
+    comparison: sanitizeDeltaBlock(source.comparison),
+    costs,
+    leakage: {
+      status: safeTextOrNull(leakageSource.status, 20) ?? null,
+      checks: leakageChecks,
+    },
+    reasons: sanitizeStringArray(source.reasons, 8, 200) ?? [],
+    nextStep: safeResearchText(source.nextStep, 400) ?? null,
+    dataPeriod,
+    provenance,
+    dataStatus,
+    integrity: { status: integrityStatus, expectedSha256: expectedSha256 ?? null, actualSha256: actualSha256 ?? null },
+    freshness: {
+      status: freshnessStatus,
+      ageDays: finiteOrNull(freshnessSource.ageDays) ?? null,
+      artifactAt: safeTextOrNull(freshnessSource.artifactAt, 40) ?? null,
+      rule: safeTextOrNull(freshnessSource.rule, 120) ?? null,
+    },
+    oosComplete: booleanOrNull(source.oosComplete) ?? null,
+    evidence: { path: evidencePath ?? null, sha256: evidenceDigest ?? null },
+    trading: tradingSource ? {
+      verdict: safeTextOrNull(tradingSource.verdict, 20) ?? null,
+      failReasons: sanitizeStringArray(tradingSource.failReasons, 6, 160) ?? [],
+    } : null,
+  };
+}
+
+function sanitizeExperimentRow(value: unknown) {
+  const source = record(value);
+  if (!source) return null;
+  return {
+    ts: safeTextOrNull(source.ts, 40) ?? null,
+    target: safeTextOrNull(source.target, 60) ?? null,
+    state: safeTextOrNull(source.state, 24) ?? null,
+    mode: safeTextOrNull(source.mode, 40) ?? null,
+    focus: safeResearchText(source.focus, 80) ?? null,
+    hypothesis: safeResearchText(source.hypothesis, 400) ?? null,
+    experimentKey: safeTextOrNull(source.experimentKey, 160) ?? null,
+    failureStage: safeTextOrNull(source.failureStage, 40) ?? null,
+    model: safeTextOrNull(source.model, 80) ?? null,
+    promotionState: safeTextOrNull(source.promotionState, 40) ?? null,
+    reasons: sanitizeStringArray(source.reasons, 6, 160) ?? [],
+  };
+}
+
+function sanitizeKnownGaps(value: unknown) {
+  const source = record(value);
+  if (!source) return null;
+  const out: Record<string, string | number | boolean | string[] | null> = {};
+  for (const [key, item] of Object.entries(source).slice(0, 12)) {
+    if (!SAFE_ID_PATTERN.test(key)) continue;
+    if (typeof item === 'string') out[key] = safeTextOrNull(item, 120) ?? null;
+    else if (typeof item === 'number' && Number.isFinite(item)) out[key] = item;
+    else if (typeof item === 'boolean') out[key] = item;
+    else if (Array.isArray(item)) out[key] = sanitizeStringArray(item, 8, 80) ?? [];
+  }
+  return out;
+}
+
+function sanitizeResearchMarkets(value: unknown) {
+  const source = record(value);
+  if (!source) return null;
+  if (source.schema !== 'research-markets-v1') return null;
+  const markets = Array.isArray(source.markets) ? source.markets.map(sanitizeResearchMarket) : null;
+  if (!markets || markets.some((market) => !market)) return null;
+  const experiments = Array.isArray(source.experiments) ? source.experiments.map(sanitizeExperimentRow) : [];
+  if (experiments.some((row) => !row)) return null;
+  const integritySource = record(source.integrity) ?? {};
+  const artifacts = Array.isArray(integritySource.artifacts) ? integritySource.artifacts.map((item) => {
+    const entry = record(item);
+    if (!entry) return null;
+    const key = safeTextOrNull(entry.key, 60);
+    const path = safeTextOrNull(entry.path, 200);
+    const sha256 = safeTextOrNull(entry.sha256, 64);
+    if (!key || !path || path.startsWith('/') || PRIVATE_TEXT_PATTERN.test(path)) return null;
+    if (sha256 && !DIGEST_PATTERN.test(sha256)) return null;
+    return { key, path, present: entry.present === true, sha256: sha256 ?? null };
+  }) : [];
+  if (artifacts.some((entry) => !entry)) return null;
+  return {
+    schema: 'research-markets-v1',
+    generatedAt: finiteOrNull(source.generatedAt) ?? null,
+    present: source.present === true,
+    markets,
+    experiments,
+    experimentCount: countOrNull(source.experimentCount) ?? null,
+    duplicateExperimentKeys: countOrNull(source.duplicateExperimentKeys) ?? null,
+    missingKeyExperiments: countOrNull(source.missingKeyExperiments) ?? null,
+    latestRule: safeTextOrNull(source.latestRule, 240) ?? null,
+    shaRule: safeTextOrNull(source.shaRule, 240) ?? null,
+    integrity: {
+      expectedMarkets: sanitizeStringArray(integritySource.expectedMarkets, 10, 40) ?? [],
+      observedMarkets: sanitizeStringArray(integritySource.observedMarkets, 10, 40) ?? [],
+      missingMarkets: sanitizeStringArray(integritySource.missingMarkets, 10, 40) ?? [],
+      statusArtifactMarkets: sanitizeStringArray(integritySource.statusArtifactMarkets, 10, 40) ?? [],
+      statusArtifactMissingCandidateMarkets: sanitizeStringArray(integritySource.statusArtifactMissingCandidateMarkets, 10, 40) ?? [],
+      artifacts,
+      generatedAt: safeTextOrNull(integritySource.generatedAt, 40) ?? null,
+      knownGaps: sanitizeKnownGaps(integritySource.knownGaps),
+    },
+    safety: {
+      executionAuthority: 'NONE' as const,
+      autoActivation: false,
+      promotionByUi: false,
+      readOnly: true,
+    },
+  };
+}
+
 export function sanitizeResearchCenterOverview(value: unknown): UnknownRecord | null {
   const payload = record(value);
   const state = record(payload?.state);
@@ -921,6 +1181,7 @@ export function sanitizeResearchCenterOverview(value: unknown): UnknownRecord | 
   if (safety.readOnlyDashboard !== true || safety.liveTrading !== false || safety.privateApi !== false || safety.orderAuthority !== false
     || typeof safety.authorityEvidenceComplete !== 'boolean' || typeof safety.forbiddenAuthorityObserved !== 'boolean') return null;
   const generatedAt = finiteOrNull(payload.generatedAt);
+  const researchMarkets = sanitizeResearchMarkets(payload.researchMarkets);
   const latestCycleAt = finiteOrNull(state.latestCycleAt);
   const failedTasks = countOrNull(research.failedTasks);
   const blockedDataTasks = countOrNull(research.blockedDataTasks);
@@ -952,6 +1213,7 @@ export function sanitizeResearchCenterOverview(value: unknown): UnknownRecord | 
     research: { status: researchStatus, failedTasks, blockedDataTasks, cycles, liquidityIndependence, formulaBacktest },
     dataFactory: { temporalCryptoFutures, lightweightMarketWatch, lightweightMarketWatchCadence },
     factory,
+    ...(researchMarkets ? { researchMarkets } : {}),
     paper: { runtime, ledger, candidatePerformance },
     shadow: { groups, records: { present: records.present, totalRecords, settledRecords, pendingRecords } },
     profitability: { proven: profitability.proven, status: profitabilityStatus, note: profitabilityNote },

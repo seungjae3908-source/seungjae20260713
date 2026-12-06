@@ -96,7 +96,7 @@ type SafeAiReview = {
   observedAt: number;
   researchSha: string;
   provider: 'groq' | 'gemini' | null;
-  model: 'openai/gpt-oss-20b' | 'gemini-3.1-flash-lite' | null;
+  model: 'openai/gpt-oss-20b' | 'gemini-3.5-flash-lite' | 'gemini-3.1-flash-lite' | null;
   reason: string;
   providerNetworkCalls: number;
   cacheHits: number;
@@ -289,7 +289,7 @@ function safeAiReview(value: unknown): SafeAiReview | null {
   if (typeof value.observedAt !== 'number' || !Number.isSafeInteger(value.observedAt) || value.observedAt <= 0) return null;
   const researchSha = exactSha(value.researchSha);
   const provider = value.provider === null ? null : value.provider === 'groq' || value.provider === 'gemini' ? value.provider : undefined;
-  const model = value.model === null ? null : value.model === 'openai/gpt-oss-20b' || value.model === 'gemini-3.1-flash-lite' ? value.model : undefined;
+  const model = value.model === null ? null : value.model === 'openai/gpt-oss-20b' || value.model === 'gemini-3.5-flash-lite' || value.model === 'gemini-3.1-flash-lite' ? value.model : undefined;
   const reason = typeof value.reason === 'string' && /^[A-Z0-9_.:-]{1,160}$/u.test(value.reason) ? value.reason : null;
   const countKeys = ['providerNetworkCalls','cacheHits','reviewCount','proposerReviewCount','criticReviewCount','missingProfileCount','blockedProfileCount','deferredProfileCount'] as const;
   if (!researchSha || provider === undefined || model === undefined || !reason) return null;

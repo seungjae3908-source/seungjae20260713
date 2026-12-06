@@ -6,6 +6,7 @@ import { bindCanonicalStrategyHealth } from './strategy-health-research-adapter.
 import { createDefaultStrategyPromotionService, type StrategyPromotionList, type PromotionStageEvidence } from './strategy-promotion.service';
 import { runResearchDualFreeAiReview, ResearchDualFreeAiError, type ResearchFreeAiProvider, type ResearchAiInvoker } from './research-dual-free-ai.service';
 import type { CopilotReview, CopilotSnapshot, CopilotStage, CopilotTask, DslValidation } from './research-copilot.contract';
+import { isApprovedFreeModel } from './ai-model-resolver.service.js';
 
 const SOURCE = 'Research Production /api/research/overview';
 const MAX_AGE_MS = 24 * 60 * 60 * 1_000; // Read-model freshness, never an investment gate.
@@ -220,8 +221,11 @@ export class ResearchCopilotService {
       // No free-form user text, account context, holdout outcomes or metric values leave the server.
       evidenceSummary: JSON.stringify({ task, freshness: snapshot.freshness, missing: snapshot.missing_data, evidenceScope: 'Runtime task observations only; no strategy performance receipts. Discuss research design and missing evidence, not empirical conclusions.' }),
     }, (message) => this.deps.invoke(message, provider));
-    const expectedModel = provider === 'groq' ? 'openai/gpt-oss-20b' : 'gemini-3.1-flash-lite';
-    if (review.model !== expectedModel) throw new ResearchDualFreeAiError('PROVIDER_IDENTITY_MISMATCH', 'provider identity did not match the approved free route');
+    // 승인된 무료 경로 모델만 허용한다. 모델명을 리터럴로 고정하면 모델 만료/쿼터 로테이션 시
+    // 정상 응답도 거부되므로, 승인 목록(환경변수 + 검증 캐시 + 정적 우선순위)으로 판정한다.
+    if (!isApprovedFreeModel(provider === 'groq' ? 'groq' : 'gemini', review.model)) {
+      throw new ResearchDualFreeAiError('PROVIDER_IDENTITY_MISMATCH', 'provider identity did not match the approved free route');
+    }
     return {
       status: 'needs_context', task, market: null, symbol: null, timestamp: snapshot.timestamp,
       data_sources: snapshot.data_sources, freshness: snapshot.freshness, evidenceDigest: snapshot.evidenceDigest,

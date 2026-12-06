@@ -1,21 +1,37 @@
 {
-  "timestamp": "2026-11-19T08:00:19.555Z",
-  "regime": "DOWN",
-  "leverage": 3,
+  "timestamp": "2026-12-06T00:06:14.654Z",
+  "regime": null,
+  "leverage": 1,
+  "leverageNote": "not_decided_by_scanner (leverage must be set by explicit operator policy)",
+  "source": "futures_scan_latest.json",
+  "scanAt": "2026-12-06T00:04:00.561Z",
+  "status": "SIGNALS",
+  "reason": null,
+  "scannedCount": 62,
   "signals": [
     {
-      "symbol": "BTCUSDT",
+      "symbol": "EVAAUSDT",
       "side": "SHORT",
-      "entry": 91500,
-      "score": 88,
-      "reason": "Downside momentum surge"
+      "entry": 0.4261,
+      "stop": 0.451666,
+      "score": 80,
+      "reason": "PUMP_49.8% VOL_COOL_0.72x UPPER_REJECTION FUNDING_0.138%"
     },
     {
-      "symbol": "ETHUSDT",
+      "symbol": "CKBUSDT",
+      "side": "LONG",
+      "entry": 0.001787,
+      "stop": 0.00168,
+      "score": 80,
+      "reason": "DROP_12.5% SELL_VOL_COOL_0.71x LOWER_BOUNCE NEG_FUNDING_-0.522%"
+    },
+    {
+      "symbol": "FIGHTUSDT",
       "side": "SHORT",
-      "entry": 3120,
-      "score": 82,
-      "reason": "Volume breakout rejection"
+      "entry": 0.021013,
+      "stop": 0.022274,
+      "score": 80,
+      "reason": "PUMP_22.5% VOL_COOL_0.29x UPPER_REJECTION FUNDING_0.030%"
     }
   ]
 }

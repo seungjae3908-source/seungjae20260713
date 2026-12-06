@@ -66,6 +66,11 @@ function syncedJournalPayload(overrides: Record<string, unknown> = {}) {
   return {
     id: 'journal-1',
     tradeId: 'trade-authenticated-1',
+    // PaperJournalEntry.orderId is required (paper-trading.types.ts) and the same
+    // broker order identity is stored on the authenticated owner journal entry.
+    // ownerJournalMatchesTrade() compares these two values, so a synced payload
+    // without orderId can never represent the same trade as the owner state.
+    orderId: 'order-1',
     source: 'APP_PAPER',
     status: 'open',
     symbol: 'BTCUSDT',

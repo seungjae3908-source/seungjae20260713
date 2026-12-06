@@ -471,11 +471,24 @@ export type MemberAutoTradingBackgroundRunResult = {
   liveEntryArmPresent: boolean;
 };
 
+export type MemberAutoTradingBackgroundActivity = Readonly<{
+  evaluated: number;
+  filledOrders: number;
+  createdPlans: number;
+  paperExitOrders: number;
+  liveExitOrders: number;
+}>;
+
 export type MemberAutoTradingBackgroundRuntimeHealth = Readonly<{
   nativeProtectionErrorCode: string | null;
   enabled: boolean;
   liveModeRequested: boolean;
   lastTickAt: string | null;
+  /** Last tick that completed without failures/sync errors (distinct from an attempted heartbeat). */
+  lastSuccessfulTickAt: string | null;
+  /** Last tick that actually evaluated or produced work; a live process can be idle. */
+  lastActivityAt: string | null;
+  lastActivity: MemberAutoTradingBackgroundActivity;
   tickOk: boolean | null;
   handoffStatus: MemberAutoTradingBackgroundRunResult['handoffStatus'];
   handoffErrorCode: string | null;
@@ -514,6 +527,9 @@ let backgroundRuntimeHealth: MemberAutoTradingBackgroundRuntimeHealth = Object.f
   enabled: false,
   liveModeRequested: false,
   lastTickAt: null,
+  lastSuccessfulTickAt: null,
+  lastActivityAt: null,
+  lastActivity: Object.freeze({ evaluated: 0, filledOrders: 0, createdPlans: 0, paperExitOrders: 0, liveExitOrders: 0 }),
   tickOk: null,
   handoffStatus: 'MISSING',
   handoffErrorCode: null,
@@ -548,6 +564,76 @@ let backgroundRuntimeHealth: MemberAutoTradingBackgroundRuntimeHealth = Object.f
 
 export function readMemberAutoTradingBackgroundRuntimeHealth() {
   return backgroundRuntimeHealth;
+}
+
+/**
+ * Pure state transition for one observed worker tick. `lastTickAt` is the last
+ * attempt (heartbeat), while `lastSuccessfulTickAt` only advances on a clean
+ * tick and `lastActivityAt` only when real work was evaluated or produced.
+ * A live process with an idle queue therefore cannot look like a fresh success.
+ */
+export function buildMemberAutoTradingBackgroundRuntimeHealth(
+  previous: MemberAutoTradingBackgroundRuntimeHealth,
+  result: MemberAutoTradingBackgroundRunResult,
+  atIso: string,
+  liveModeRequested: boolean,
+): MemberAutoTradingBackgroundRuntimeHealth {
+  if (!finite(Date.parse(atIso))) throw new Error('BACKGROUND_RUNTIME_HEALTH_TIMESTAMP_INVALID');
+  const tickOk = result.failures === 0 && result.executionSyncFailures === 0
+    && result.executionSyncMissingReferences === 0;
+  const activity: MemberAutoTradingBackgroundActivity = Object.freeze({
+    evaluated: result.evaluated,
+    filledOrders: result.filledOrders,
+    createdPlans: result.createdPlans,
+    paperExitOrders: result.paperExitOrders,
+    liveExitOrders: result.liveExitOrders,
+  });
+  const hasActivity = activity.evaluated > 0 || activity.filledOrders > 0
+    || activity.createdPlans > 0 || activity.paperExitOrders > 0 || activity.liveExitOrders > 0;
+  const warmupObservedNow = !previous.startupWarmupObserved && result.liveEntryWarmupComplete;
+  return Object.freeze({
+    nativeProtectionErrorCode: result.nativeProtectionErrorCode,
+    enabled: true,
+    liveModeRequested,
+    lastTickAt: atIso,
+    lastSuccessfulTickAt: tickOk ? atIso : previous.lastSuccessfulTickAt,
+    lastActivityAt: hasActivity ? atIso : previous.lastActivityAt,
+    lastActivity: hasActivity ? activity : previous.lastActivity,
+    tickOk,
+    handoffStatus: result.handoffStatus,
+    handoffErrorCode: result.handoffErrorCode,
+    handoffReady: result.handoffReady,
+    newEntriesFailClosed: result.newEntriesFailClosed,
+    liveEntryArmPresent: result.liveEntryArmPresent,
+    liveEntriesArmed: result.liveEntriesArmed,
+    liveEntryWarmupComplete: result.liveEntryWarmupComplete,
+    startupWarmupObserved: previous.startupWarmupObserved || warmupObservedNow,
+    firstWarmupTickLiveEntriesArmed: warmupObservedNow
+      ? result.liveEntriesArmed : previous.firstWarmupTickLiveEntriesArmed,
+    firstWarmupTickLiveOrders: warmupObservedNow
+      ? result.liveOrders : previous.firstWarmupTickLiveOrders,
+    firstWarmupTickLiveExitOrders: warmupObservedNow
+      ? result.liveExitOrders : previous.firstWarmupTickLiveExitOrders,
+    liveTrackedPositions: result.liveTrackedPositions,
+    liveExitsSuppressedByWarmupOrArm: result.liveExitsSuppressedByWarmupOrArm,
+    liveExitsSuppressedByPolicy: result.liveExitsSuppressedByPolicy,
+    executionSyncFailures: result.executionSyncFailures,
+    executionSyncMissingReferences: result.executionSyncMissingReferences,
+    liveOrderEligibleMembers: result.liveOrderEligibleMembers,
+    livePolicyReadyMembers: result.livePolicyReadyMembers,
+    liveAllFourPolicyReadyMembers: result.liveAllFourPolicyReadyMembers,
+    liveScopedPolicyReadyMembers: result.liveScopedPolicyReadyMembers,
+    liveReadinessCycleComplete: result.liveReadinessCycleComplete,
+    liveCycleOrderEligible: result.liveCycleOrderEligible,
+    liveCyclePolicyReady: result.liveCyclePolicyReady,
+    liveCycleAllFourPolicyReady: result.liveCycleAllFourPolicyReady,
+    liveCycleScopedPolicyReady: result.liveCycleScopedPolicyReady,
+    liveMarketScope: result.liveMarketScope,
+    globalEmergencyStopActive: result.globalEmergencyStopActive,
+    errorCode: result.handoffErrorCode ?? (result.failures > 0 ? 'BACKGROUND_AUTOMATION_TICK_PARTIAL_FAILURE'
+      : result.executionSyncFailures > 0 || result.executionSyncMissingReferences > 0
+        ? 'BACKGROUND_EXECUTION_PROJECTION_UNAVAILABLE' : null),
+  });
 }
 
 
@@ -3385,52 +3471,8 @@ export function startMemberAutoTradingBackgroundWorker(): { stop(): void } | nul
       const result = await worker.runOnce(new Date());
       if (!current()) return; // stopped/replaced asynchronous ticks cannot resurrect health
       if (result.overlapSkipped) return;
-      const warmupObservedNow = !backgroundRuntimeHealth.startupWarmupObserved
-        && result.liveEntryWarmupComplete;
-      backgroundRuntimeHealth = Object.freeze({
-        nativeProtectionErrorCode: result.nativeProtectionErrorCode,
-        enabled: true,
-        liveModeRequested: liveBackgroundEnabled(),
-        lastTickAt: new Date().toISOString(),
-        tickOk: result.failures === 0 && result.executionSyncFailures === 0
-          && result.executionSyncMissingReferences === 0,
-        handoffStatus: result.handoffStatus,
-        handoffErrorCode: result.handoffErrorCode,
-        handoffReady: result.handoffReady,
-        newEntriesFailClosed: result.newEntriesFailClosed,
-        liveEntryArmPresent: result.liveEntryArmPresent,
-        liveEntriesArmed: result.liveEntriesArmed,
-        liveEntryWarmupComplete: result.liveEntryWarmupComplete,
-        startupWarmupObserved: backgroundRuntimeHealth.startupWarmupObserved || warmupObservedNow,
-        firstWarmupTickLiveEntriesArmed: warmupObservedNow
-          ? result.liveEntriesArmed
-          : backgroundRuntimeHealth.firstWarmupTickLiveEntriesArmed,
-        firstWarmupTickLiveOrders: warmupObservedNow
-          ? result.liveOrders
-          : backgroundRuntimeHealth.firstWarmupTickLiveOrders,
-        firstWarmupTickLiveExitOrders: warmupObservedNow
-          ? result.liveExitOrders
-          : backgroundRuntimeHealth.firstWarmupTickLiveExitOrders,
-        liveTrackedPositions: result.liveTrackedPositions,
-        liveExitsSuppressedByWarmupOrArm: result.liveExitsSuppressedByWarmupOrArm,
-        liveExitsSuppressedByPolicy: result.liveExitsSuppressedByPolicy,
-        executionSyncFailures: result.executionSyncFailures,
-        executionSyncMissingReferences: result.executionSyncMissingReferences,
-        liveOrderEligibleMembers: result.liveOrderEligibleMembers,
-        livePolicyReadyMembers: result.livePolicyReadyMembers,
-        liveAllFourPolicyReadyMembers: result.liveAllFourPolicyReadyMembers,
-        liveScopedPolicyReadyMembers: result.liveScopedPolicyReadyMembers,
-        liveReadinessCycleComplete: result.liveReadinessCycleComplete,
-        liveCycleOrderEligible: result.liveCycleOrderEligible,
-        liveCyclePolicyReady: result.liveCyclePolicyReady,
-        liveCycleAllFourPolicyReady: result.liveCycleAllFourPolicyReady,
-        liveCycleScopedPolicyReady: result.liveCycleScopedPolicyReady,
-        liveMarketScope: result.liveMarketScope,
-        globalEmergencyStopActive: result.globalEmergencyStopActive,
-        errorCode: result.handoffErrorCode ?? (result.failures > 0 ? 'BACKGROUND_AUTOMATION_TICK_PARTIAL_FAILURE'
-          : result.executionSyncFailures > 0 || result.executionSyncMissingReferences > 0
-            ? 'BACKGROUND_EXECUTION_PROJECTION_UNAVAILABLE' : null),
-      });
+      backgroundRuntimeHealth = buildMemberAutoTradingBackgroundRuntimeHealth(
+        backgroundRuntimeHealth, result, new Date().toISOString(), liveBackgroundEnabled());
       if (result.handoffStatus !== 'READY' || result.evaluated > 0
         || result.paperExitOrders > 0 || result.liveExitOrders > 0
         || result.exitBlocked > 0 || result.executionSyncBlocks > 0

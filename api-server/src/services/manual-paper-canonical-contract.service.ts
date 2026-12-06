@@ -169,7 +169,12 @@ export function prepareManualPaperCanonicalEvidence(
   requireEvidence(candidate.sampleExecutionReady !== false && candidate.status !== 'BRIDGE_READY', 'CANONICAL_PAPER_EXECUTION_NOT_READY');
   // Rebuild through the real canonical sampler; a serialized OPEN assertion is insufficient.
   const sample = buildFourMarketPaperSample({ ...candidate, evaluatedAtMs: position.entryTimestampMs });
-  requireEvidence(sample.status === 'OPEN' && sample.fill?.status === 'FILLED'
+  // Partial entry fills are legitimate Open samples: the sampler already
+  // charged commission/partial-fill impact on the filled notional only, and all
+  // downstream accounting uses filledQuantity. Rejecting PARTIALLY_FILLED here
+  // forced every partial entry through the full requested quantity instead.
+  requireEvidence(sample.status === 'OPEN'
+    && ['FILLED', 'PARTIALLY_FILLED'].includes(sample.fill?.status)
     && manualPaperEvidenceSha256(sample) === manualPaperEvidenceSha256(position.sample), 'CANONICAL_PAPER_OPEN_SAMPLE_REQUIRED');
   const direction = sample.identity.executionDirection;
   requireEvidence(['BUY', 'LONG', 'SHORT'].includes(direction), 'CANONICAL_PAPER_EXPLICIT_SIDE_REQUIRED');

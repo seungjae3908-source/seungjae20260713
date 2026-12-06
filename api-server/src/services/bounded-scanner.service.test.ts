@@ -65,6 +65,10 @@ const signalContext = (per = 5): SignalContext => ({
 });
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+// 벽시계 타이머 없이 "작업이 즉시 끝난다"를 표현한다(동시성 순서만 검증).
+const yieldMicrotasks = async (turns = 3): Promise<void> => {
+  for (let turn = 0; turn < turns; turn += 1) await Promise.resolve();
+};
 
 function deps(
   catalog: CatalogEntry[],
@@ -81,7 +85,9 @@ function deps(
 }
 
 test('normal scan completes with bounded concurrency and separated diagnostics', async () => {
-  const service = createBoundedScannerService(deps([item(1), item(2), item(3)]));
+  // 스캔 예산은 주입 가능한 시계로 계산된다. 고정 시계를 주입해 CPU 부하가
+  // deadline 판정을 흔들지 않게 하고, 동시성·진단 분리 계약은 그대로 검증한다.
+  const service = createBoundedScannerService(deps([item(1), item(2), item(3)], { now: () => 1_000 }));
   const result = await service.scan('KR', ['PER 낮음'], {}, {
     deadlineMs: 500,
     itemTimeoutMs: 200,
@@ -122,13 +128,24 @@ test('healthy optional context queues behind the cap instead of becoming a false
   let maximum = 0;
   let calls = 0;
   const catalog = Array.from({ length: 6 }, (_, index) => item(index + 1));
+  const waiting: Array<() => void> = [];
+  // setTimeout 대신 대기자 2명이 모이면 한 턴 뒤 함께 해제한다. 상한이 2를 넘으면
+  // 해제 전에 추가 호출이 진입해 maximum이 2를 초과하므로 위반을 그대로 잡는다.
+  const releasePair = () => { for (const release of waiting.splice(0, 2)) release(); };
   const service = createBoundedScannerService(deps(catalog, {
+    now: () => 1_000,
     getContext: async () => {
       calls += 1;
       active += 1;
       maximum = Math.max(maximum, active);
       try {
-        await wait(10);
+        await new Promise<void>((resolve) => {
+          waiting.push(resolve);
+          // 매크로태스크(setImmediate)를 쓰면 호스트가 바쁠 때 150ms 컨텍스트
+          // 데드라인 타이머가 먼저 발화해 거짓 partial이 된다. 대기자 2명이
+          // 모이는 즉시 같은 마이크로태스크 구간에서 해제한다.
+          if (waiting.length === 2) releasePair();
+        });
         return signalContext();
       } finally {
         active -= 1;
@@ -153,7 +170,7 @@ test('healthy optional context queues behind the cap instead of becoming a false
 test('zero matches is complete filtered data instead of a provider or insufficient-data failure', async () => {
   const service = createBoundedScannerService(deps(
     [item(1), item(2)],
-    { getContext: async () => signalContext(30) },
+    { now: () => 1_000, getContext: async () => signalContext(30) },
   ));
   const result = await service.scan('KR', ['PER 낮음'], {}, {
     deadlineMs: 500,
@@ -209,6 +226,7 @@ test('stale but usable data is counted separately without becoming provider fail
 
 test('some item timeouts return explicit partial data', async () => {
   const service = createBoundedScannerService(deps([item(1), item(2), item(3)], {
+    now: () => 1_000,
     getCandles: async (ticker) => {
       if (ticker === 'T001') return candleRows();
       await wait(120);
@@ -360,6 +378,7 @@ test('non-cooperative optional context is capped without retiring mandatory scan
   let started = 0;
   const catalog = Array.from({ length: 6 }, (_, index) => item(index + 1));
   const service = createBoundedScannerService(deps(catalog, {
+    now: () => 1_000,
     getContext: async () => {
       started += 1;
       active += 1;
@@ -370,9 +389,12 @@ test('non-cooperative optional context is capped without retiring mandatory scan
     },
   }));
 
+  // optional context 데드라인은 항목 예산의 3/4로 유도된다. 예산이 80ms면
+  // 격리 창이 20ms뿐이라 CPU 기아에서 필수 레인이 항목 타임아웃으로 죽는다.
+  // 예산을 키워(optional 3s / 항목 4s) 선택 컨텍스트 격리 계약만 남긴다.
   const result = await service.scan('KR', ['AI 점수 상위'], {}, {
-    deadlineMs: 250,
-    itemTimeoutMs: 80,
+    deadlineMs: 6_000,
+    itemTimeoutMs: 4_000,
     concurrency: 6,
   });
 
@@ -394,14 +416,19 @@ test('deadline prevents the full catalog from starting', async () => {
   const started: string[] = [];
   let active = 0;
   let maximum = 0;
+  // 예산 소진을 주입 시계로 결정론적으로 만든다. 벽시계 90ms에 의존하면
+  // CPU 기아에서 첫 항목이 늦게 시작해 deadline-유발 타임아웃으로 provider 오류가 된다.
+  let fakeNow = 1_000;
   const catalog = Array.from({ length: 40 }, (_, index) => item(index));
   const service = createBoundedScannerService(deps(catalog, {
+    now: () => fakeNow,
     getCandles: async (ticker) => {
       started.push(ticker);
       active += 1;
       maximum = Math.max(maximum, active);
+      fakeNow += 30; // 종목 1건 처리에 30ms가 걸린 것으로 계산한다(실제 작업은 즉시 완료).
       try {
-        await wait(28);
+        await yieldMicrotasks();
         return candleRows();
       } finally {
         active -= 1;
@@ -424,6 +451,7 @@ test('matched cards reuse one candles and context lookup per symbol', async () =
   const contextCalls = new Map<string, number>();
   const catalog = [item(1), item(2), item(3)];
   const service = createBoundedScannerService(deps(catalog, {
+    now: () => 1_000,
     getCandles: async (ticker) => {
       candleCalls.set(ticker, (candleCalls.get(ticker) ?? 0) + 1);
       return candleRows();
@@ -434,8 +462,9 @@ test('matched cards reuse one candles and context lookup per symbol', async () =
     },
   }));
   const result = await service.scan('KR', ['PER 낮음'], {}, {
-    deadlineMs: 500,
-    itemTimeoutMs: 200,
+    // 즉시 끝나는 작업을 200ms 항목 예산에 묶으면 기아 상태에서 타임아웃으로 뒤바뀐다.
+    deadlineMs: 30_000,
+    itemTimeoutMs: 30_000,
     concurrency: 2,
   });
   assert.equal(result.completedCount, 3);

@@ -157,11 +157,11 @@ test('GEMINI_API_KEY enables the free Gemini provider without a duplicate AI cha
       }), { status: 200, headers: { 'content-type': 'application/json' } });
     });
     assert.equal(result.kind, 'answer');
-    assert.equal(result.model, 'gemini-3.1-flash-lite');
+    assert.equal(result.model, 'gemini-3.5-flash-lite');
     assert.equal(result.provider, 'google-gemini');
     assert.equal(result.fallbackUsed, false);
     assert.ok(result.providerLatencyMs != null && result.providerLatencyMs >= 0);
-    assert.match(requestUrl, /generativelanguage\.googleapis\.com\/v1beta\/models\/gemini-3\.1-flash-lite:generateContent$/);
+    assert.match(requestUrl, /generativelanguage\.googleapis\.com\/v1beta\/models\/gemini-3\.5-flash-lite:generateContent$/);
     assert.equal(apiKeyHeader, 'test-gemini-key');
     assert.equal(requestBody.contents[0].role, 'user');
     assert.match(requestBody.contents[0].parts[0].text, /RSI 를 간단히 요약해줘/);
@@ -380,7 +380,7 @@ test('POST /api/ai/chat uses only a mock Gemini provider and never leaks the tes
     providerBodies.push(body);
     providerHeaders.push(headers);
 
-    assert.match(url, /^https:\/\/generativelanguage\.googleapis\.com\/v1beta\/models\/gemini-3\.1-flash-lite:generateContent$/);
+    assert.match(url, /^https:\/\/generativelanguage\.googleapis\.com\/v1beta\/models\/gemini-3\.5-flash-lite:generateContent$/);
     assert.equal(headers.get('x-goog-api-key'), testKey);
     assert.equal(headers.get('authorization'), null);
     assert.doesNotMatch(body, new RegExp(testKey));
@@ -404,7 +404,7 @@ test('POST /api/ai/chat uses only a mock Gemini provider and never leaks the tes
     assert.equal(success.statusCode, 200);
     assert.equal(success.body.ok, true);
     assert.equal(success.body.kind, 'answer');
-    assert.equal(success.body.model, 'gemini-3.1-flash-lite');
+    assert.equal(success.body.model, 'gemini-3.5-flash-lite');
     assert.equal(success.body.provider, 'google-gemini');
     assert.equal(success.body.fallbackUsed, false);
     assert.equal(typeof success.body.providerLatencyMs, 'number');
@@ -441,8 +441,8 @@ test('POST /api/ai/chat uses only a mock Gemini provider and never leaks the tes
     assert.doesNotMatch(unauthenticated.text, new RegExp(testKey));
 
     assert.deepEqual(providerUrls, [
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent',
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
     ]);
     assert.equal(providerBodies.length, 2);
     assert.equal(providerHeaders.length, 2);
@@ -452,4 +452,32 @@ test('POST /api/ai/chat uses only a mock Gemini provider and never leaks the tes
     globalThis.fetch = previousFetch;
     restoreAiEnvironment(previousEnvironment);
   }
+});
+
+test('malformed 200 responses fail closed instead of fabricating an answer', async () => {
+  const previous = snapshotAiEnvironment(); clearAiEnvironment();
+  process.env.GEMINI_API_KEY = 'fake-gemini-secret';
+  const cases: Array<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>> = [
+    async () => new Response('not-json-at-all', { status: 200, headers: { 'content-type': 'application/json' } }),
+    async () => new Response(JSON.stringify({ candidates: [] }), { status: 200 }),
+    async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [] } }] }), { status: 200 }),
+  ];
+  try {
+    for (const fetchImpl of cases) {
+      await assert.rejects(answerAiChat({ message: '응답 형식 검증' }, fetchImpl as typeof fetch),
+        (cause: unknown) => cause instanceof AiChatError && ['AI_CHAT_INVALID_RESPONSE', 'AI_CHAT_PROVIDER_ERROR', 'AI_TEMPORARILY_UNAVAILABLE'].includes(cause.code));
+    }
+  } finally { restoreAiEnvironment(previous); }
+});
+
+test('provider timeout and network failure are reported as retryable, never as a paid upgrade', async () => {
+  const previous = snapshotAiEnvironment(); clearAiEnvironment();
+  process.env.GEMINI_API_KEY = 'fake-gemini-secret'; process.env.GROQ_API_KEY = 'fake-groq-secret';
+  try {
+    await assert.rejects(answerAiChat({ message: '네트워크 실패' }, (async () => { throw new TypeError('Failed to fetch'); }) as typeof fetch),
+      (cause: unknown) => cause instanceof AiChatError && ['AI_CHAT_TIMEOUT', 'AI_CHAT_PROVIDER_ERROR', 'AI_TEMPORARILY_UNAVAILABLE'].includes(cause.code));
+    const timeoutCause = Object.assign(new Error('timed out'), { name: 'TimeoutError' });
+    await assert.rejects(answerAiChat({ message: '타임아웃' }, (async () => { throw timeoutCause; }) as typeof fetch),
+      (cause: unknown) => cause instanceof AiChatError && ['AI_CHAT_TIMEOUT', 'AI_CHAT_PROVIDER_ERROR', 'AI_TEMPORARILY_UNAVAILABLE'].includes(cause.code));
+  } finally { restoreAiEnvironment(previous); }
 });

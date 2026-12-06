@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -123,36 +123,44 @@ function artifactFor(symbol = 'BTCUSDT', direction: 'LONG' | 'SHORT' = 'LONG'): 
 
 test('exact immutable quality artifact is read only after manifest digest and safety validation', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'forward-quality-'));
-  const artifact = artifactFor();
-  const qualityText = `${JSON.stringify(artifact, null, 2)}\n`;
-  await writeFile(path.join(root, 'quality.json'), qualityText, 'utf8');
-  await writeFile(path.join(root, 'manifest.json'), `${JSON.stringify({
-    schemaVersion: 1,
-    kind: 'forward-observer-scanner-quality',
-    researchCodeSha: SHA,
-    qualitySha256: createHash('sha256').update(qualityText).digest('hex'),
-    safety: artifact.safety,
-  }, null, 2)}\n`, 'utf8');
-  const loaded = await readForwardObserverScannerQualityArtifact({ artifactRoot: root, researchCodeSha: SHA });
-  assert.equal(loaded.entries.length, 1);
-  assert.equal(loaded.entries[0]?.quality.status, 'verified');
+  try {
+    const artifact = artifactFor();
+    const qualityText = `${JSON.stringify(artifact, null, 2)}\n`;
+    await writeFile(path.join(root, 'quality.json'), qualityText, 'utf8');
+    await writeFile(path.join(root, 'manifest.json'), `${JSON.stringify({
+      schemaVersion: 1,
+      kind: 'forward-observer-scanner-quality',
+      researchCodeSha: SHA,
+      qualitySha256: createHash('sha256').update(qualityText).digest('hex'),
+      safety: artifact.safety,
+    }, null, 2)}\n`, 'utf8');
+    const loaded = await readForwardObserverScannerQualityArtifact({ artifactRoot: root, researchCodeSha: SHA });
+    assert.equal(loaded.entries.length, 1);
+    assert.equal(loaded.entries[0]?.quality.status, 'verified');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test('manifest digest mismatch fails closed', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'forward-quality-'));
-  const artifact = artifactFor();
-  await writeFile(path.join(root, 'quality.json'), JSON.stringify(artifact), 'utf8');
-  await writeFile(path.join(root, 'manifest.json'), JSON.stringify({
-    schemaVersion: 1,
-    kind: 'forward-observer-scanner-quality',
-    researchCodeSha: SHA,
-    qualitySha256: '0'.repeat(64),
-    safety: artifact.safety,
-  }), 'utf8');
-  await assert.rejects(
-    readForwardObserverScannerQualityArtifact({ artifactRoot: root, researchCodeSha: SHA }),
-    /SCANNER_QUALITY_ARTIFACT_MANIFEST_INVALID/u,
-  );
+  try {
+    const artifact = artifactFor();
+    await writeFile(path.join(root, 'quality.json'), JSON.stringify(artifact), 'utf8');
+    await writeFile(path.join(root, 'manifest.json'), JSON.stringify({
+      schemaVersion: 1,
+      kind: 'forward-observer-scanner-quality',
+      researchCodeSha: SHA,
+      qualitySha256: '0'.repeat(64),
+      safety: artifact.safety,
+    }), 'utf8');
+    await assert.rejects(
+      readForwardObserverScannerQualityArtifact({ artifactRoot: root, researchCodeSha: SHA }),
+      /SCANNER_QUALITY_ARTIFACT_MANIFEST_INVALID/u,
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test('exact direction and Promotion identity select one verified futures quality row', () => {

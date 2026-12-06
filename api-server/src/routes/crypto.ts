@@ -254,15 +254,24 @@ router.get('/crypto/futures/candles', async (req, res) => {
   try {
     const payload = await fetchJson<any>(`${BITGET_BASE}/api/v2/mix/market/candles?symbol=${encodeURIComponent(symbol)}&productType=${BITGET_PRODUCT_TYPE}&granularity=${encodeURIComponent(granularity)}&limit=${limit}`);
     if (String(payload?.code ?? '') !== '00000' || !Array.isArray(payload?.data)) throw new Error(`BITGET_${String(payload?.code ?? 'INVALID')}`);
-    const candles = payload.data.reverse().map((row: any[]) => ({
-      time: finite(row[0]),
-      open: finite(row[1]),
-      high: finite(row[2]),
-      low: finite(row[3]),
-      close: finite(row[4]),
-      volume: finite(row[5]),
-      quoteVolume: finite(row[6]),
-    }));
+    // Bitget public mix candles are returned oldest → newest (verified live
+    // 2026-12-05, limit=200 ascending). Do not assume newest-first: normalize
+    // the order explicitly so this endpoint stays oldest → newest like the
+    // Upbit spot endpoint and every candle consumer can rely on one contract.
+    const candles = payload.data
+      .map((row: any[]) => ({
+        time: finite(row[0]),
+        open: finite(row[1]),
+        high: finite(row[2]),
+        low: finite(row[3]),
+        close: finite(row[4]),
+        volume: finite(row[5]),
+        quoteVolume: finite(row[6]),
+      }))
+      // 시각이 없거나 숫자가 아닌 행은 차트에 배치할 수 없다. 그대로 내보내면
+      // time=null 캔들이 최신 봉처럼 노출되므로 응답에서 제외한다.
+      .filter((candle: { time: number | null }) => candle.time != null)
+      .sort((left: { time: number | null }, right: { time: number | null }) => (left.time ?? 0) - (right.time ?? 0));
     const now = new Date().toISOString();
     return res.json({
       ok: true,

@@ -71,8 +71,16 @@ test('V3 Telegram corrupt and linked dedupe files block rather than erase', asyn
     const empty = new SignalIntelligenceTelegramDeliveryState(path.join(directory, 'new.json'));
     const key = 'signal-intelligence-v3:'+'a'.repeat(40)+':NEW_CANDIDATE:test::';
     assert.equal(await empty.has(key), false);
-    await empty.mark(key, new Date('2026-10-11T00:00:00.000Z'));
-    assert.equal(await new SignalIntelligenceTelegramDeliveryState(path.join(directory, 'new.json')).has(key),true);
+    // Dedupe receipts expire after 14 days, so the read-back must use a clock
+    // inside the receipt window. Using the real clock made this a time bomb:
+    // it passed in October 2026 and failed from late November onward.
+    const markedAt = new Date('2026-10-11T00:00:00.000Z');
+    await empty.mark(key, markedAt);
+    const sameDay = new Date(markedAt.getTime() + 60_000);
+    assert.equal(await new SignalIntelligenceTelegramDeliveryState(path.join(directory, 'new.json')).has(key, sameDay), true);
+    // Expired receipt is not a duplicate: it must neither suppress nor throw.
+    const afterWindow = new Date(markedAt.getTime() + 15 * 24 * 60 * 60 * 1000);
+    assert.equal(await new SignalIntelligenceTelegramDeliveryState(path.join(directory, 'new.json')).has(key, afterWindow), false);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 

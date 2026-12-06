@@ -30,3 +30,8 @@ Thumbs.db
 .idea/
 *.backup-*
 .canary-dist/
+
+# Playwright artifacts (never commit run output)
+stock-analyzer/test-results/
+stock-analyzer/playwright-report/
+**/playwright-report/

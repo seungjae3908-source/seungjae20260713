@@ -8,6 +8,7 @@ import {validTelegramV3CurrentSource,boundedTelegramV3Json,verifiedTelegramV3Pag
  from './telegram-v3-current-source.service';
 import {
  SignalIntelligenceTelegramSubscriber,SignalIntelligenceTelegramDeliveryState,
+ telegramBatchAbortReason,
 } from './signal-intelligence-telegram-subscriber.service';
 const SHA='a'.repeat(40),EPOCH='d0b3f7c2-9be7-4a1f-bd93-2d8e9b8e1d6a';
 const NOW=Date.parse('2026-10-11T06:00:00.000Z');
@@ -754,4 +755,158 @@ test('one failed scanner lane keeps the snapshot valid instead of rejecting all 
  const pushes=source.split('coverage.push({').slice(1).map(block=>block.split('});')[0]);
  assert.ok(pushes.length>=2);
  for(const block of pushes)assert.match(block,/\bsourceCycleId\b/);
+});
+
+
+/* ------------------------------------------------ E2E 신호→알림 배치 중단 규칙 */
+
+/** 새 배치 테스트가 공통으로 필요로 하는 Telegram 환경변수. */
+function setBatchEnv() {
+  const before = {
+    url: process.env.SIGNAL_INTELLIGENCE_URL,
+    chat: process.env.TELEGRAM_US_STOCK_CHAT_ID,
+  };
+  process.env.SIGNAL_INTELLIGENCE_URL = 'http://127.0.0.1:8790/v1/signals';
+  process.env.TELEGRAM_US_STOCK_CHAT_ID = '-10083004999999';
+  return () => {
+    if (before.url === undefined) delete process.env.SIGNAL_INTELLIGENCE_URL;
+    else process.env.SIGNAL_INTELLIGENCE_URL = before.url;
+    if (before.chat === undefined) delete process.env.TELEGRAM_US_STOCK_CHAT_ID;
+    else process.env.TELEGRAM_US_STOCK_CHAT_ID = before.chat;
+  };
+}
+
+
+
+function withSecondCandidate(shot: ReturnType<typeof fixture>) {
+  const base:any = JSON.parse(JSON.stringify(shot));
+  const row:any = base.rows[0];
+  const second = JSON.parse(JSON.stringify(row));
+  const id = 'US_STOCK|MSFT|SWING|60m|BUY';
+  second.id = id; second.symbol = 'MSFT';
+  second.provenance.paperIdentity.signalId = 'signal-msft-1';
+  second.provenance.paperIdentity.symbol = 'MSFT';
+  second.provenance.scannerSignalId = 'signal-msft-1';
+  second.provenance.signalPlan.name = 'Microsoft';
+  base.rows.push(second);
+  base.events.push({
+    ...JSON.parse(JSON.stringify(base.events[0])),
+    id, symbol: 'MSFT',
+  });
+  base.coverage.find((lane:any) => lane.laneId === 'US_SWING_60M').scannedCards = 2;
+  base.coverage.find((lane:any) => lane.laneId === 'US_SWING_60M').retainedFromBatch = 2;
+  return base;
+}
+
+async function runBatched(deliverResult: () => Promise<any>) {
+  const directory = await mkdtemp(path.join(tmpdir(), 'signal-tg-batch-'));
+  const shot = withSecondCandidate(fixture());
+  let publicSends = 0;
+  const subscriber = new SignalIntelligenceTelegramSubscriber(
+    new SignalIntelligenceTelegramDeliveryState(path.join(directory, 'ledger.json')),
+    async () => { publicSends += 1; return deliverResult(); },
+    async () => new Response(JSON.stringify({
+      ok: true, serviceSha: SHA, executionAuthority: 'NONE', snapshot: shot,
+    }), { status: 200 }),
+    async () => ({ eligible: false, matched: 0, attempted: 0, delivered: 0, queued: 0, deduped: 0, skipped: 0, failed: 0, reason: 'DISABLED' as const }),
+  );
+  try {
+    const result = await subscriber.runOnce(new Date(NOW));
+    return { result, publicSends, directory };
+  } finally { /* caller removes */ }
+}
+
+test('Telegram 401/403 은 배치를 즉시 중단한다(이벤트마다 401 반복 금지)', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'signal-tg-auth-'));
+  const restoreEnv = setBatchEnv();
+  try {
+    const shot = withSecondCandidate(fixture());
+    let publicSends = 0;
+    const subscriber = new SignalIntelligenceTelegramSubscriber(
+      new SignalIntelligenceTelegramDeliveryState(path.join(directory, 'ledger.json')),
+      async () => {
+        publicSends += 1;
+        return { ok: false as const, attempts: 1, skipped: 'DELIVERY_FAILED' as const, errorCode: 'TELEGRAM_HTTP_401' };
+      },
+      async () => new Response(JSON.stringify({ ok: true, serviceSha: SHA, executionAuthority: 'NONE', snapshot: shot }), { status: 200 }),
+      async () => ({ eligible: false, matched: 0, attempted: 0, delivered: 0, queued: 0, deduped: 0, skipped: 0, failed: 0, reason: 'DISABLED' as const }),
+    );
+    const result = await subscriber.runOnce(new Date(NOW));
+    assert.equal(result.sourceStatus, 'READY');
+    assert.equal(publicSends, 1, `인증 거절 후 두 번째 이벤트를 시도하면 안 된다 (sends=${publicSends}, status=${result.sourceStatus}, failed=${result.failed}, attempted=${result.attempted}, deduped=${result.deduped}, skipped=${result.skipped}, invalidEp=${result.invalidEpisodes}, noKey=${result.missingDedupeKey})`);
+    assert.equal(result.stoppedReason, 'AUTH_REJECTED');
+    assert.equal(result.delivered, 0);
+    assert.equal(result.failed, 1);
+  } finally { restoreEnv(); await rm(directory, { recursive: true, force: true }); }
+});
+
+test('봇 미설정(NOT_CONFIGURED)도 배치를 중단하고 성공으로 계산하지 않는다', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'signal-tg-nocfg-'));
+  const restoreEnv = setBatchEnv();
+  try {
+    const shot = withSecondCandidate(fixture());
+    let publicSends = 0;
+    const subscriber = new SignalIntelligenceTelegramSubscriber(
+      new SignalIntelligenceTelegramDeliveryState(path.join(directory, 'ledger.json')),
+      async () => { publicSends += 1; return { ok: false as const, attempts: 0, skipped: 'NOT_CONFIGURED' as const }; },
+      async () => new Response(JSON.stringify({ ok: true, serviceSha: SHA, executionAuthority: 'NONE', snapshot: shot }), { status: 200 }),
+      async () => ({ eligible: false, matched: 0, attempted: 0, delivered: 0, queued: 0, deduped: 0, skipped: 0, failed: 0, reason: 'DISABLED' as const }),
+    );
+    const result = await subscriber.runOnce(new Date(NOW));
+    assert.equal(publicSends, 1);
+    assert.equal(result.stoppedReason, 'NOT_CONFIGURED');
+    assert.equal(result.delivered, 0);
+    assert.equal(result.skipped, 1);
+  } finally { restoreEnv(); await rm(directory, { recursive: true, force: true }); }
+});
+
+test('일시적 실패(HTTP 500)는 배치를 중단하지 않고 다음 이벤트를 시도한다', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'signal-tg-500-'));
+  const restoreEnv = setBatchEnv();
+  try {
+    const shot = withSecondCandidate(fixture());
+    let publicSends = 0;
+    const subscriber = new SignalIntelligenceTelegramSubscriber(
+      new SignalIntelligenceTelegramDeliveryState(path.join(directory, 'ledger.json')),
+      async () => {
+        publicSends += 1;
+        return { ok: false as const, attempts: 1, skipped: 'DELIVERY_FAILED' as const, errorCode: 'TELEGRAM_HTTP_500' };
+      },
+      async () => new Response(JSON.stringify({ ok: true, serviceSha: SHA, executionAuthority: 'NONE', snapshot: shot }), { status: 200 }),
+      async () => ({ eligible: false, matched: 0, attempted: 0, delivered: 0, queued: 0, deduped: 0, skipped: 0, failed: 0, reason: 'DISABLED' as const }),
+    );
+    const result = await subscriber.runOnce(new Date(NOW));
+    assert.equal(publicSends, 2, '500 은 일시 장애이므로 다음 이벤트를 계속 시도한다');
+    assert.equal(result.stoppedReason, null);
+    assert.equal(result.delivered, 0);
+    assert.equal(result.failed, 2);
+  } finally { restoreEnv(); await rm(directory, { recursive: true, force: true }); }
+});
+
+test('배치 중단 사유 분류는 401/403·미설정만 중단한다', () => {
+  assert.equal(telegramBatchAbortReason({ ok: false, attempts: 1, skipped: 'DELIVERY_FAILED', errorCode: 'TELEGRAM_HTTP_401' }), 'AUTH_REJECTED');
+  assert.equal(telegramBatchAbortReason({ ok: false, attempts: 1, skipped: 'DELIVERY_FAILED', errorCode: 'TELEGRAM_HTTP_403' }), 'AUTH_REJECTED');
+  assert.equal(telegramBatchAbortReason({ ok: false, attempts: 0, skipped: 'NOT_CONFIGURED' }), 'NOT_CONFIGURED');
+  assert.equal(telegramBatchAbortReason({ ok: false, attempts: 1, skipped: 'DELIVERY_FAILED', errorCode: 'TELEGRAM_HTTP_500' }), null);
+  assert.equal(telegramBatchAbortReason({ ok: false, attempts: 1, skipped: 'DELIVERY_FAILED', errorCode: 'TELEGRAM_API_REJECTED' }), null);
+  assert.equal(telegramBatchAbortReason({ ok: true, attempts: 1 }), null);
+});
+
+test('잘못된 현재 시각(NaN/미래)이면 신호를 처리하지 않는다', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'signal-tg-clock-'));
+  const restoreEnv = setBatchEnv();
+  try {
+    const shot = fixture();
+    let publicSends = 0;
+    const subscriber = new SignalIntelligenceTelegramSubscriber(
+      new SignalIntelligenceTelegramDeliveryState(path.join(directory, 'ledger.json')),
+      async () => { publicSends += 1; return { ok: true as const, attempts: 1 }; },
+      async () => new Response(JSON.stringify({ ok: true, serviceSha: SHA, executionAuthority: 'NONE', snapshot: shot }), { status: 200 }),
+      async () => ({ eligible: false, matched: 0, attempted: 0, delivered: 0, queued: 0, deduped: 0, skipped: 0, failed: 0, reason: 'DISABLED' as const }),
+    );
+    const invalidClock = await subscriber.runOnce(new Date(Number.NaN));
+    assert.equal(invalidClock.sourceStatus, 'INVALID_RESPONSE');
+    assert.equal(invalidClock.delivered, 0);
+    assert.equal(publicSends, 0);
+  } finally { restoreEnv(); await rm(directory, { recursive: true, force: true }); }
 });

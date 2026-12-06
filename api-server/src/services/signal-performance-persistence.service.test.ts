@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createImmutableSignalSnapshot } from './signal-performance-learning.service';
+import { createImmutableSignalSnapshot, type SignalPerformanceMarket } from './signal-performance-learning.service';
 import {
   buildPersistentSignalEvent, buildPersistentSignalOutcome, buildSignalPerformanceReadModel,
   createPaperLoopSignalLearningAdapter, PaperJournalSignalPerformanceRepository, persistSignalEvent, persistSignalOutcome, profitFirstPerformanceEvidence,
-  type PersistentSignalEvent, type PersistentSignalOutcome, type SignalPerformanceRepository,
+  signalEvaluability,
+  type PersistentSignalEvent, type PersistentSignalOutcome, type SignalPerformanceReadModel, type SignalPerformanceRepository,
 } from './signal-performance-persistence.service';
 
 class MemoryRepository implements SignalPerformanceRepository {
@@ -73,5 +74,165 @@ describe('persistent signal performance learning', () => {
     const paper = await buildSignalPerformanceReadModel(repo, 'user-a', { source: 'PAPER', minimumSampleSize: 1 });
     assert.equal(paper.sampleSize, 1); assert.equal(paper.netProfitableRate, 0); assert.equal(paper.totalCosts, 3);
     await assert.rejects(() => adapter.persistOutcome({ ...settlementInput, identity: { ...loopIdentity, parameterHash: 'drifted' } }), /IDENTITY_MISMATCH/);
+  });
+});
+
+// ── P3-4MARKET-SIGNAL-EVAL: 4시장 자연 표본 · 평가가능/MISSING 분리 ──────────────
+type SignalSpec = Readonly<{ signalId: string; market: SignalPerformanceMarket; direction?: string; stopLoss?: number | null; target1?: number | null }>;
+
+function makeSnapshot(spec: SignalSpec) {
+  return createImmutableSignalSnapshot({
+    signalId: spec.signalId, timestamp: '2026-08-15T00:00:00.000Z', market: spec.market,
+    symbol: spec.market === 'CRYPTO_FUTURES' ? 'BTCUSDT' : 'SAMPLE', symbolName: null,
+    strategyHorizon: 'SWING', direction: (spec.direction ?? (spec.market === 'CRYPTO_FUTURES' ? 'LONG' : 'BUY')) as any,
+    signalScore: 80, displayConfidence: null, referencePrice: 100, entryPrice: 100,
+    stopLoss: spec.stopLoss === undefined ? 95 : spec.stopLoss,
+    target1: spec.target1 === undefined ? 105 : spec.target1,
+    target2: null, riskReward: 1, timeframes: ['1h'], strategyProfileVersion: 'family:v1',
+    indicatorSnapshot: {}, indicatorScores: {}, patternSnapshot: {}, volumeContext: {}, volatilityContext: {}, trendContext: {},
+    marketRegime: 'SIDEWAYS', liquidityContext: {}, aiValidatorResult: null, riskEngineResult: { status: 'PASS' },
+    dataProvenance: ['BITGET_PUBLIC'], dataTimestamp: '2026-08-14T23:59:00.000Z',
+  } as any);
+}
+
+function makeEvent(spec: SignalSpec) {
+  const snap = makeSnapshot(spec);
+  return buildPersistentSignalEvent({ ownerId: 'user-a', signalId: snap.signalId, snapshot: snap, identity, featureCutoffTimestamp: snap.dataTimestamp, profitFirstEvidence: null, dataHealth: { status: 'READY' }, providerProvenance: ['BITGET_PUBLIC'], createdAt: '2026-08-15T00:00:01.000Z' });
+}
+
+function makeOutcome(signal: PersistentSignalEvent, status: 'WIN' | 'LOSS' | 'NEUTRAL' | 'EXPIRED', values: Partial<Omit<PersistentSignalOutcome, 'schemaVersion' | 'executionAuthority'>> = {}) {
+  return buildPersistentSignalOutcome({ ownerId: 'user-a', outcomeId: `${signal.signalId}-${status}`, signalId: signal.signalId, source: 'PAPER', outcome: status, entryTime: '2026-08-15T00:01:00.000Z', exitTime: '2026-08-15T01:01:00.000Z', resolvedAt: '2026-08-15T01:01:01.000Z', resolutionSource: 'PAPER_CANONICAL', mfePercent: 6, maePercent: -2, targetBeforeStop: status === 'WIN', grossPnl: 5, totalCost: 1, netPnl: 4, grossReturnPercent: 5, netReturnPercent: 4, holdingDurationMs: 3_600_000, ...values }, signal);
+}
+
+function marketRow(model: SignalPerformanceReadModel, market: SignalPerformanceMarket) {
+  const row = model.markets.find((entry) => entry.market === market);
+  assert.ok(row, `${market} breakdown must always be present`);
+  return row;
+}
+
+describe('4-market signal-eval sample accounting', () => {
+  it('separates natural, evaluable, pending and MISSING samples per market instead of collapsing them', async () => {
+    const repo = new MemoryRepository();
+    const krEvaluable = makeEvent({ signalId: 'kr-eval', market: 'KR_STOCK' });
+    const krMissing = makeEvent({ signalId: 'kr-missing', market: 'KR_STOCK', stopLoss: null, target1: null });
+    const usWin = makeEvent({ signalId: 'us-win', market: 'US_STOCK' });
+    const spotEvaluable = makeEvent({ signalId: 'spot-eval', market: 'CRYPTO_SPOT' });
+    const futLong = makeEvent({ signalId: 'fut-long', market: 'CRYPTO_FUTURES', direction: 'LONG' });
+    const futShort = makeEvent({ signalId: 'fut-short', market: 'CRYPTO_FUTURES', direction: 'SHORT' });
+    for (const signal of [krEvaluable, krMissing, usWin, spotEvaluable, futLong, futShort]) await persistSignalEvent(repo, signal);
+    await persistSignalOutcome(repo, makeOutcome(usWin, 'WIN'));
+
+    const model = await buildSignalPerformanceReadModel(repo, 'user-a', { source: 'PAPER' });
+    assert.deepEqual(model.markets.map((row) => row.market), ['KR_STOCK', 'US_STOCK', 'CRYPTO_SPOT', 'CRYPTO_FUTURES']);
+    assert.equal(model.totalSignals, 6);
+    assert.equal(model.evaluableSignals, 5);
+    assert.equal(model.missingSignals, 1);
+    assert.equal(model.pendingSignals, 4);
+    assert.equal(model.resolvedSignals, 1);
+
+    const kr = marketRow(model, 'KR_STOCK');
+    assert.deepEqual([kr.naturalSignals, kr.evaluableSignals, kr.missingSignals, kr.pendingSignals, kr.sampleSize], [2, 1, 1, 1, 0]);
+    assert.deepEqual(kr.missingReasons, { STOP_LOSS_MISSING: 1, TARGET1_MISSING: 1 });
+    assert.equal(kr.evidenceState, 'INSUFFICIENT_SAMPLE');
+    assert.equal(kr.hitRate, null);
+
+    const us = marketRow(model, 'US_STOCK');
+    assert.deepEqual([us.naturalSignals, us.evaluableSignals, us.missingSignals, us.pendingSignals, us.sampleSize, us.wins], [1, 1, 0, 0, 1, 1]);
+    assert.equal(us.evidenceState, 'PARTIAL');
+    assert.equal(us.hitRate, null, 'a 1-sample market must not publish a hit rate');
+
+    const spot = marketRow(model, 'CRYPTO_SPOT');
+    assert.deepEqual([spot.naturalSignals, spot.evaluableSignals, spot.missingSignals, spot.pendingSignals], [1, 1, 0, 1]);
+
+    const futures = marketRow(model, 'CRYPTO_FUTURES');
+    assert.deepEqual([futures.naturalSignals, futures.evaluableSignals, futures.missingSignals, futures.pendingSignals, futures.sampleSize], [2, 2, 0, 2, 0]);
+    assert.equal(futures.directionPolicy, 'LONG_SHORT');
+    assert.equal(model.directionIntegrity.violations, 0);
+  });
+
+  it('keeps MISSING samples out of win/loss/zero buckets and reports the missing reason codes', async () => {
+    const repo = new MemoryRepository();
+    await persistSignalEvent(repo, makeEvent({ signalId: 'kr-no-stop', market: 'KR_STOCK', stopLoss: null }));
+    const model = await buildSignalPerformanceReadModel(repo, 'user-a', { source: 'PAPER' });
+    assert.equal(model.evaluableSignals, 0);
+    assert.equal(model.missingSignals, 1);
+    assert.deepEqual(model.missingReasons, { STOP_LOSS_MISSING: 1 });
+    assert.deepEqual([model.wins, model.losses, model.neutral, model.expired], [0, 0, 0, 0]);
+    assert.equal(model.sampleSize, 0);
+    assert.equal(model.hitRate, null);
+    assert.equal(model.tpBeforeSlRate, null);
+    assert.equal(model.evidenceState, 'INSUFFICIENT_SAMPLE');
+    assert.equal(profitFirstPerformanceEvidence(model).status, 'NOT_EVIDENCED');
+    const kr = marketRow(model, 'KR_STOCK');
+    assert.equal(kr.missingSignals, 1);
+    assert.equal(kr.sampleSize, 0);
+    assert.equal(kr.hitRate, null);
+    assert.equal(kr.evidenceState, 'INSUFFICIENT_SAMPLE');
+  });
+
+  it('flags negative directions on LONG-only markets while allowing SHORT on CRYPTO_FUTURES', async () => {
+    const repo = new MemoryRepository();
+    for (const spec of [
+      { signalId: 'kr-sell', market: 'KR_STOCK', direction: 'SELL' },
+      { signalId: 'us-short', market: 'US_STOCK', direction: 'SHORT' },
+      { signalId: 'spot-sell', market: 'CRYPTO_SPOT', direction: 'SELL' },
+      { signalId: 'fut-short', market: 'CRYPTO_FUTURES', direction: 'SHORT' },
+      { signalId: 'fut-long', market: 'CRYPTO_FUTURES', direction: 'LONG' },
+      { signalId: 'kr-buy', market: 'KR_STOCK', direction: 'BUY' },
+    ] as SignalSpec[]) await persistSignalEvent(repo, makeEvent(spec));
+
+    const model = await buildSignalPerformanceReadModel(repo, 'user-a', { source: 'PAPER' });
+    assert.equal(model.directionIntegrity.violations, 3);
+    assert.equal(marketRow(model, 'KR_STOCK').unsupportedDirectionSignals, 1);
+    assert.equal(marketRow(model, 'US_STOCK').unsupportedDirectionSignals, 1);
+    assert.equal(marketRow(model, 'CRYPTO_SPOT').unsupportedDirectionSignals, 1);
+    assert.equal(marketRow(model, 'CRYPTO_FUTURES').unsupportedDirectionSignals, 0, 'SHORT is a supported futures direction');
+    assert.equal(model.directionIntegrity.byMarket.KR_STOCK!.directionPolicy, 'LONG_ONLY');
+    assert.equal(model.directionIntegrity.byMarket.CRYPTO_FUTURES!.directionPolicy, 'LONG_SHORT');
+    assert.deepEqual([...model.directionIntegrity.byMarket.CRYPTO_FUTURES!.observedDirections].sort(), ['LONG', 'SHORT']);
+    assert.deepEqual([...model.directionIntegrity.byMarket.KR_STOCK!.observedDirections].sort(), ['BUY', 'SELL']);
+    assert.equal(model.directionIntegrity.byMarket.KR_STOCK!.unsupportedSignals, 1);
+  });
+
+  it('counts only the evidence that actually exists instead of substituting zero', async () => {
+    const repo = new MemoryRepository();
+    const withEvidence = makeEvent({ signalId: 'sig-a', market: 'US_STOCK' });
+    const withoutEvidence = makeEvent({ signalId: 'sig-b', market: 'US_STOCK' });
+    await persistSignalEvent(repo, withEvidence);
+    await persistSignalEvent(repo, withoutEvidence);
+    await persistSignalOutcome(repo, makeOutcome(withEvidence, 'WIN'));
+    await persistSignalOutcome(repo, makeOutcome(withoutEvidence, 'LOSS', {
+      mfePercent: null, maePercent: null, targetBeforeStop: null,
+      grossPnl: null, totalCost: null, netPnl: null, grossReturnPercent: null, netReturnPercent: null,
+    }));
+
+    const model = await buildSignalPerformanceReadModel(repo, 'user-a', { source: 'PAPER', minimumSampleSize: 2 });
+    assert.deepEqual(model.outcomeCoverage, { withTargetBeforeStop: 1, withNetReturn: 1, withMfeMae: 1 });
+    assert.equal(model.totalCosts, null, 'a partially reported cost column must not be summed into a fake total');
+    assert.equal(model.averageMfe, 6);
+    assert.equal(model.sampleSize, 2);
+    assert.deepEqual([model.wins, model.losses], [1, 1]);
+    assert.equal(model.hitRate, 50);
+  });
+
+  it('reports every market row even when a market has no natural sample', async () => {
+    const repo = new MemoryRepository();
+    const model = await buildSignalPerformanceReadModel(repo, 'user-a', { source: 'PAPER' });
+    assert.equal(model.markets.length, 4);
+    for (const row of model.markets) {
+      assert.deepEqual([row.naturalSignals, row.evaluableSignals, row.missingSignals, row.sampleSize], [0, 0, 0, 0]);
+      assert.equal(row.evidenceState, 'INSUFFICIENT_SAMPLE');
+      assert.equal(row.hitRate, null);
+    }
+  });
+
+  it('reports invalid prices and unparsable timestamps as MISSING reasons', () => {
+    const valid = makeSnapshot({ signalId: 'sig-valid', market: 'KR_STOCK' });
+    assert.deepEqual(signalEvaluability(valid), { evaluable: true, reasons: [] });
+    const broken = signalEvaluability({ ...valid, entryPrice: 0, stopLoss: -5, target1: 0, timestamp: 'nope', dataTimestamp: 'bad' } as any);
+    assert.equal(broken.evaluable, false);
+    assert.deepEqual([...broken.reasons].sort(), ['DATA_TIMESTAMP_INVALID', 'ENTRY_PRICE_INVALID', 'SIGNAL_TIMESTAMP_INVALID', 'STOP_LOSS_INVALID', 'TARGET1_INVALID']);
+    const absent = signalEvaluability({ ...valid, stopLoss: null, target1: null } as any);
+    assert.deepEqual([...absent.reasons].sort(), ['STOP_LOSS_MISSING', 'TARGET1_MISSING']);
   });
 });

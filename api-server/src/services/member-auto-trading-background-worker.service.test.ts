@@ -36,6 +36,8 @@ import {
   marketMapping,
   resolveMemberStockBroker,
   readMemberAutoTradingBackgroundRuntimeHealth,
+  buildMemberAutoTradingBackgroundRuntimeHealth,
+  type MemberAutoTradingBackgroundRunResult,
   startMemberAutoTradingBackgroundWorker,
   selectRotatingHandoffEntries,
   formulaAiReviewReasonsForLive,
@@ -3353,4 +3355,111 @@ test('작동 ON places the automatic Paper order with no per-order approval; 정
   const stoppedRun = await withFetchMock(() => stoppedWorker.runOnce(new Date(nowMs + 60_000)));
   assert.equal(stoppedRun.createdPlans, 0);
   assert.equal((await repository.listOrders(USER)).length, 1);
+});
+
+
+function backgroundRunResult(overrides: Partial<MemberAutoTradingBackgroundRunResult> = {}): MemberAutoTradingBackgroundRunResult {
+  return {
+    nativeProtectionErrorCode: null,
+    handoffStatus: 'READY',
+    handoffErrorCode: null,
+    handoffReady: true,
+    newEntriesFailClosed: false,
+    liveEntriesArmed: true,
+    liveEntryWarmupComplete: true,
+    liveEntriesSuppressedByWarmupOrArm: 0,
+    liveEntriesSuppressedByTelegram: 0,
+    liveExitsSuppressedByWarmupOrArm: 0,
+    liveExitsSuppressedByPolicy: 0,
+    runtimeRefreshes: 0,
+    executionSyncBlocks: 0,
+    overlapSkipped: false,
+    liveOrderEligibleMembers: 0,
+    livePolicyReadyMembers: 0,
+    liveAllFourPolicyReadyMembers: 0,
+    liveScopedPolicyReadyMembers: 0,
+    liveReadinessCycleComplete: true,
+    liveCycleOrderEligible: false,
+    liveCyclePolicyReady: false,
+    liveCycleAllFourPolicyReady: false,
+    liveCycleScopedPolicyReady: false,
+    liveMarketScope: ['CRYPTO_SPOT'],
+    liveEntriesOutsideMarketScope: 0,
+    globalEmergencyStopActive: false,
+    members: 0,
+    entries: 0,
+    evaluated: 0,
+    skipped: 0,
+    blocked: 0,
+    createdPlans: 0,
+    filledOrders: 0,
+    positionLifecycles: 0,
+    lifecycleIdempotent: 0,
+    duplicates: 0,
+    failures: 0,
+    livePlans: 0,
+    liveOrders: 0,
+    paperExitOrders: 0,
+    liveExitOrders: 0,
+    liveTrackedPositions: 0,
+    exitBlocked: 0,
+    privateTradingRequests: 0,
+    executionEventsInserted: 0,
+    notificationDeliveriesQueued: 0,
+    executionSyncMissingReferences: 0,
+    executionSyncFailures: 0,
+    liveEntryArmPresent: false,
+    ...overrides,
+  };
+}
+
+test('E2E-AUTOMATION-WORKER-STATE: heartbeat vs clean tick vs real work are tracked separately', () => {
+  const seed = readMemberAutoTradingBackgroundRuntimeHealth();
+  const t1 = '2026-12-02T10:00:00.000Z';
+  const t2 = '2026-12-02T10:05:00.000Z';
+  const t3 = '2026-12-02T10:10:00.000Z';
+  const clean = buildMemberAutoTradingBackgroundRuntimeHealth(
+    seed, backgroundRunResult({ evaluated: 3, filledOrders: 1 }), t1, false);
+  assert.equal(clean.enabled, true);
+  assert.equal(clean.lastTickAt, t1);
+  assert.equal(clean.lastSuccessfulTickAt, t1);
+  assert.equal(clean.lastActivityAt, t1);
+  assert.equal(clean.lastActivity.evaluated, 3);
+  assert.equal(clean.lastActivity.filledOrders, 1);
+  assert.equal(clean.tickOk, true);
+
+  // 깨끗하지만 실제 작업이 없는 틱: 성공 시각은 갱신, 진행 시각은 갱신하지 않는다.
+  const idle = buildMemberAutoTradingBackgroundRuntimeHealth(clean, backgroundRunResult(), t2, false);
+  assert.equal(idle.lastTickAt, t2);
+  assert.equal(idle.lastSuccessfulTickAt, t2);
+  assert.equal(idle.lastActivityAt, t1, '조용한 틱을 작업 진행으로 위장하지 않는다');
+  assert.equal(idle.lastActivity.evaluated, 3);
+
+  // 실패 틱: 하트비트는 남지만 성공/진행 시각은 그대로다.
+  const failed = buildMemberAutoTradingBackgroundRuntimeHealth(idle, backgroundRunResult({
+    failures: 1, handoffStatus: 'BLOCKED_DATA', handoffReady: false,
+    handoffErrorCode: 'BACKGROUND_PAPER_HANDOFF_STALE',
+  }), t3, false);
+  assert.equal(failed.tickOk, false);
+  assert.equal(failed.lastTickAt, t3);
+  assert.equal(failed.lastSuccessfulTickAt, t2);
+  assert.equal(failed.lastActivityAt, t1);
+  assert.equal(failed.errorCode, 'BACKGROUND_PAPER_HANDOFF_STALE');
+  assert.equal(failed.handoffReady, false);
+
+  // 실행 동기화 실패도 성공 틱으로 보지 않는다.
+  const syncFailed = buildMemberAutoTradingBackgroundRuntimeHealth(clean, backgroundRunResult({
+    executionSyncFailures: 2,
+  }), t3, false);
+  assert.equal(syncFailed.tickOk, false);
+  assert.equal(syncFailed.lastSuccessfulTickAt, t1);
+  assert.equal(syncFailed.errorCode, 'BACKGROUND_EXECUTION_PROJECTION_UNAVAILABLE');
+});
+
+test('E2E-AUTOMATION-WORKER-STATE: invalid health timestamp fails closed', () => {
+  const seed = readMemberAutoTradingBackgroundRuntimeHealth();
+  assert.throws(
+    () => buildMemberAutoTradingBackgroundRuntimeHealth(seed, backgroundRunResult(), 'not-a-date', false),
+    /TIMESTAMP/,
+  );
 });

@@ -24,12 +24,14 @@ const groups = {
   phase5: [
     path.join(root, 'src/services/backtest-paper-handoff.service.test.ts'),
     path.join(root, 'src/services/backtest-engine.service.test.ts'),
+    path.join(root, 'src/services/backtest-cost-parity.test.ts'),
     path.join(root, 'src/services/backtest-indicators-edge.test.ts'),
     path.join(root, 'src/services/backtest-data.service.test.ts'),
     path.join(root, 'src/services/backtest-performance.test.ts'),
   ],
   phase6: [
     path.join(root, 'src/services/paper-trading-engine.service.test.ts'),
+    path.join(root, 'src/services/paper-trading-ledger-consistency.test.ts'),
     path.join(repositoryRoot, 'stock-analyzer/src/lib/paper-trading-storage.test.ts'),
   ],
   phase7: [
@@ -74,6 +76,46 @@ const groups = {
     path.join(root, 'src/services/scanner-quant-strategy.service.test.ts'),
     path.join(root, 'src/services/scanner-strategy-profile.service.test.ts'),
     path.join(root, 'src/services/signal-performance-learning.service.test.ts'),
+    // 4시장 signal-eval 표본 회계(자연/평가가능/MISSING 분리)는 지속 성능 원장 계약이다.
+    path.join(root, 'src/services/signal-performance-persistence.service.test.ts'),
+    // 스캐너 브리지가 손절가·목표가·확정 봉 시각을 보존하는지(자연 표본 생산 공백) 계약.
+    path.join(root, 'src/services/scanner-bridge-natural-sample.test.ts'),
+    // 스캐너 자연 후보 → 지속 signal-eval 이벤트/아웃컴 기록 계약(멱등·사후확정·결측 보존).
+    path.join(root, 'src/services/scanner-natural-signal.service.test.ts'),
+    // 사후 Outcome 배치: 재실행 멱등·부분 실패 복구·기존 확정 보존·집계 항등식 계약.
+    path.join(root, 'src/services/scanner-signal-outcome-batch.service.test.ts'),
+    // 공개 캔들 원천 → 사후 확정 배치: 정규화·look-ahead 차단·조회 제한·원천 추적 계약.
+    path.join(root, 'src/services/scanner-post-bars.service.test.ts'),
+    // 거래 달력(휴장일·조기폐장·DST·미확인 연도) 판정과 세션 경계 계약.
+    path.join(root, 'src/services/market-trading-calendar.test.ts'),
+    // 달력이 지목한 MISSING 봉의 재조회·부분 복구·조회실패 분리·멱등성 계약.
+    path.join(root, 'src/services/scanner-missing-bar-recovery.service.test.ts'),
+    // 복구 원장: 원자 append·동시 중복 0·손상 fail-closed·재시작 재사용·데이터 해시 정합성 계약.
+    path.join(root, 'src/services/scanner-recovery-ledger.service.test.ts'),
+    // 24시간 시장 연속성 후보(GAP_DETECTED)·3단계 판정·granularity/상장/장애/중복 계약.
+    path.join(root, 'src/services/scanner-continuity-gap.test.ts'),
+    // 거래량 증거: 0/null/미제공 분리·NO_TRADE/MISSING 구분·volumeHash 별도 계약.
+    path.join(root, 'src/services/scanner-volume-evidence.test.ts'),
+    // 0 거래 봉 처리: ZERO/NULL 봉만으로 WIN/LOSS 확정 금지·후속 봉 시간순서·targetBeforeStop=null.
+    path.join(root, 'src/services/scanner-zero-volume-bar-handling.test.ts'),
+    // 거래 가능 봉 비율: 분모=고유 원천 슬롯(MISSING 포함)·분자=POSITIVE+유효 OHLC·상호 배타 집계.
+    path.join(root, 'src/services/scanner-tradable-bar-ratio.test.ts'),
+    // 비율 인지 표본 상태: 데이터 근거/독립 Outcome/통계적 충분성 분리, 임의 임계값 금지.
+    path.join(root, 'src/services/signal-ratio-aware-sample.service.test.ts'),
+    // 광폭 구간 슬롯 산술 계수: 1999/2000/2001/0 경계·메모리 보호·24h vs 세션 달력 격자.
+    path.join(root, 'src/services/scanner-wide-window-slot-counting.test.ts'),
+    // 29차 — granularity별 표본/근거 분리(5m·15m·1h 혼합 집계 금지, 동일 signalId 중복 계수 금지)
+    path.join(root, 'src/services/scanner-granularity-isolation.test.ts'),
+    // 32차 — 라우트 인벤토리 가드(라우트 조용한 소실 방지, prefix 추정 금지)
+    path.join(root, 'src/routes/route-inventory.test.ts'),
+    // 34차 — 코인 특이정보 피드 미연결 계약(200 ok:false) 고정
+    path.join(root, 'src/routes/special-feed-contract.test.ts'),
+    // 35차 — 무세션 인증 경계(401/fail-closed, 쓰기 차단) 통합 가드
+    path.join(root, 'src/routes/api-auth-boundary.test.ts'),
+    // 36차 — 승인된 무료 모델 기본값·유료 전환 금지 가드
+    path.join(root, 'src/services/ai-chat-free-model-guard.test.ts'),
+    // 4시장 사후 캔들 원천: 세션/공백 구분·시장별 소스 라우팅·방향 정책·18차 확정 보존 계약.
+    path.join(root, 'src/services/scanner-post-bars-4market.test.ts'),
     path.join(root, 'src/services/scanner-quant-hardening.service.test.ts'),
     path.join(root, 'src/services/scanner-market-profile-overlay.service.test.ts'),
     path.join(root, 'src/services/scanner-ai-provider.service.test.ts'),
@@ -225,7 +267,153 @@ const groups = {
   ],
 };
 
+// Round 70: 미등록 114개 읽기 전용 dry-run 에서 RUNNABLE 로 분류된 테스트만 편입.
+// WRITE_RISK/ENV_DEPENDENT_NETWORK/ENVIRONMENT_DEPENDENT 는 실행하지 않았다.
+groups.ungroupedSafe = [
+  path.join(root, 'src/modules/portfolio/intelligence-v2.test.ts'),
+  path.join(root, 'src/lib/provider-failure-log.test.ts'),
+  path.join(root, 'src/lib/rss-date.test.ts'),
+  path.join(root, 'src/routes/agent-hub-control-contract.test.ts'),
+  path.join(root, 'src/services/futures-live-limited-capability.service.test.ts'),
+  path.join(root, 'src/services/paper-forward-authoritative-input-preparation.service.test.ts'),
+  path.join(root, 'src/services/trade-profitability-attestation.service.test.ts'),
+  path.join(root, 'src/services/paper-futures-funding-certificate.service.test.ts'),
+  path.join(root, 'src/services/manual-paper-canonical-evidence-source.service.test.ts'),
+  path.join(root, 'src/services/forward-calibration-gross-edge.service.test.ts'),
+  path.join(root, 'src/services/recommendation-change-percent-truth.service.test.ts'),
+  path.join(root, 'src/services/trade-split-order.repository.test.ts'),
+  path.join(root, 'src/services/decision-gate-attribution.service.test.ts'),
+  path.join(root, 'src/services/trade-history-completeness.service.test.ts'),
+  path.join(root, 'src/services/research-workspace-transcript-v6.test.ts'),
+  path.join(root, 'src/services/public-forward-partial-fill-calibration-oos-validation.service.test.ts'),
+  path.join(root, 'src/services/research-bundle.test.mjs'),
+  path.join(root, 'src/services/authoritative-paper-liquidity-impact-cost-evidence.service.test.ts'),
+  path.join(root, 'src/services/trade-execution-ledger-projection.service.test.ts'),
+  path.join(root, 'src/services/pump-reversal-prospective-runtime-dependencies.service.test.ts'),
+  path.join(root, 'src/services/member-auto-trading-market-mark.service.test.ts'),
+  path.join(root, 'src/services/strategy-health-observatory.service.test.ts'),
+  path.join(root, 'src/services/recommendation-deadline.service.test.ts'),
+  path.join(root, 'src/services/pump-reversal-prospective-risk-source-wiring.service.test.ts'),
+  path.join(root, 'src/services/paper-canonical-validation-freshness-policy.service.test.ts'),
+  path.join(root, 'src/services/four-market-auto-readiness.test.ts'),
+  path.join(root, 'src/services/forward-recommendation-observer-runtime.service.test.ts'),
+  path.join(root, 'src/services/paper-forward-authoritative-side-identity.test.ts'),
+  path.join(root, 'src/services/public-forward-partial-fill-v3-prospective-methodology.service.test.ts'),
+  path.join(root, 'src/services/scanner-crypto-futures-paper-admission-composer.service.test.ts'),
+  path.join(root, 'src/services/public-forward-partial-fill-production-policy-manifest.service.test.ts'),
+  path.join(root, 'src/services/trade-open-orders-adapters.test.ts'),
+  path.join(root, 'src/services/pump-reversal-paper-risk-sizing.service.test.ts'),
+  path.join(root, 'src/services/investment-copilot-query.service.test.ts'),
+  path.join(root, 'src/services/scanner-profit-cost-evidence-adapter.service.test.ts'),
+  path.join(root, 'src/services/strategy-promotion-research-bridge.service.test.ts'),
+  path.join(root, 'src/services/research-adoption-review-gate.service.test.ts'),
+  path.join(root, 'src/services/scanner-adaptive-threshold-arena.smoke.test.ts'),
+  path.join(root, 'src/services/forward-observer-canonical-metadata.service.test.ts'),
+  path.join(root, 'src/services/trade-automation-unified-journal-adapter.test.ts'),
+  path.join(root, 'src/services/unified-trade-journal-average-cost.test.ts'),
+  // Round 72: fixture(syncedJournalPayload)에 필수 orderId 를 반영해 계약 드리프트가 해소됨.
+  // Round 71 판정: 4건 모두 DATA_FIXTURE_INVALID → 이제 8/8 이 실제로 통과하므로 정상 그룹으로 복귀.
+  path.join(root, 'src/services/unified-trade-journal-canonical-binding.service.test.ts'),
+  path.join(root, 'src/services/bitget-futures-public-evidence.service.test.ts'),
+  path.join(root, 'src/services/manual-paper-canonical-runtime-readiness.service.test.ts'),
+  path.join(root, 'src/services/scanner-ev-gate.service.test.ts'),
+  path.join(root, 'src/services/crypto-futures-derivatives-evidence.service.test.ts'),
+  path.join(root, 'src/services/public-forward-partial-fill-v3-cohort-freeze.service.test.ts'),
+  path.join(root, 'src/services/trade-automatic-reduce-only-risk.test.ts'),
+  path.join(root, 'src/services/scanner-crypto-public-event-intelligence.service.test.ts'),
+  path.join(root, 'src/services/forward-recommendation-observer.service.test.ts'),
+  path.join(root, 'src/services/investment-copilot-tools.service.test.ts'),
+  path.join(root, 'src/services/scanner-crypto-futures-paper-admission-evidence-producer.service.test.ts'),
+  path.join(root, 'src/services/research-center-markets-contract.test.ts'),
+  path.join(root, 'src/services/market-data.quote-time.test.ts'),
+  path.join(root, 'src/services/authoritative-paper-partial-fill-cost-evidence.service.test.ts'),
+  path.join(root, 'src/services/trade-orphan-order-guard.test.ts'),
+  path.join(root, 'src/services/fast-profitability-activation.service.test.ts'),
+  path.join(root, 'src/services/scanner-ai-failover.service.test.ts'),
+  path.join(root, 'src/services/trade-automation-policy-guard.service.test.ts'),
+  path.join(root, 'src/services/paper-forward-authoritative-input-preparation.liquidity-scope.test.ts'),
+  path.join(root, 'src/services/member-auto-trading-exit-plan.service.test.ts'),
+  path.join(root, 'src/services/manual-paper-canonical-runtime-evidence-source.service.test.ts'),
+  path.join(root, 'src/services/pump-reversal-prospective-full-cost-source-wiring.service.test.ts'),
+  path.join(root, 'src/services/pump-reversal-prospective-risk-owner.service.test.ts'),
+  path.join(root, 'src/services/automatic-live-owner-policy.service.test.ts'),
+  path.join(root, 'src/services/automatic-live-unrealized-risk.service.test.ts'),
+  path.join(root, 'src/services/profit-first-current-main-core.test.ts'),
+  path.join(root, 'src/features/account-readonly/account-readonly.portfolio-source.test.ts'),
+  path.join(root, 'src/features/account-readonly/account-readonly.journal-history.toss.test.ts'),
+  path.join(root, 'src/features/account-readonly/account-readonly.portfolio-adapter.test.ts'),
+  path.join(root, 'src/features/toss-orderbook/toss-orderbook.provider.test.ts'),
+  path.join(root, 'src/features/device-trust/device-trust.service.test.ts'),
+  // Round 74: Round 73 읽기 전용 감사에서 ISOLATED_TEMP_CONFIRMED(A)로 판정된 16건.
+  // 쓰기 대상이 mkdtemp() 로 만든 테스트 전용 디렉터리뿐이고 finally/after 로 정리되며
+  // 저장소·운영 경로·DB·큐·외부 서비스 쓰기가 0 임을 파일별로 확인했다.
+  // #3(forward-observer-scanner-quality-consumer)·#6(telegram-v3-signal-followup)은 이번
+  // 라운드에서 cleanup 만 보강했고, 별도 승인 전까지 여기에 등록하지 않는다.
+  path.join(root, 'src/routes/research-workspace-pit-minute-coverage.smoke.test.ts'),
+  path.join(root, 'src/services/signal-intelligence-telegram-subscriber.service.test.ts'),
+  path.join(root, 'src/services/public-forward-partial-fill-calibration-runtime-locator-activation.service.test.ts'),
+  path.join(root, 'src/services/public-forward-partial-fill-calibration-split-audit.service.test.ts'),
+  path.join(root, 'src/services/public-forward-partial-fill-calibration-runtime-binding-resolver.service.test.ts'),
+  path.join(root, 'src/services/research-bundle-file-store.test.mjs'),
+  path.join(root, 'src/services/public-forward-partial-fill-calibration-production-reader.service.test.ts'),
+  path.join(root, 'src/services/research-paper-dataset-identity-prewire.test.ts'),
+  path.join(root, 'src/services/strategy-promotion.service.test.ts'),
+  path.join(root, 'src/services/forward-observer-validation-receipt-owner.service.test.ts'),
+  path.join(root, 'src/services/public-forward-partial-fill-calibration-runtime-binding-contract.test.ts'),
+  path.join(root, 'src/services/public-forward-partial-fill-calibration-pointer-recovery.service.test.ts'),
+  path.join(root, 'src/services/public-forward-partial-fill-calibration-production-caller.service.test.ts'),
+  path.join(root, 'src/services/public-forward-partial-fill-calibration-dataset-store.service.test.ts'),
+  path.join(root, 'src/services/fast-profitability-evidence-runtime.service.test.ts'),
+  path.join(root, 'src/services/public-forward-partial-fill-calibration-capture-ingest.service.test.ts'),
+  // Round 76: Round 75 읽기 전용 감사에서 A(ISOLATED_MOCK_CONFIRMED)로 판정된 NETWORK 22건 +
+  // ENVIRONMENT/DB 2건, 그리고 Round 74 에서 cleanup 을 보강한 #3·#6 까지 총 26건.
+  // 전부 외부 egress 0(전역 fetch 교체 / 경계 주입 / loopback self-server / 순수 함수)이며
+  // DB·큐·공유 상태 접근과 금융 부작용이 코드상 차단됨을 확인했다.
+  // 주의: 아래 statistical-calibration-admission 은 test() 하위 테스트 없이 모듈 로드 시점
+  // top-level assertion 으로 동작하므로 subtest 수가 0 이다(파일 등록과 테스트 수는 별개 집계).
+  path.join(root, 'src/providers/naver.test.ts'),
+  path.join(root, 'src/providers/finnhub.test.ts'),
+  path.join(root, 'src/providers/yahoo.test.ts'),
+  path.join(root, 'src/routes/strategy-promotion.smoke.test.ts'),
+  path.join(root, 'src/routes/trade-execution-ledger.route.test.ts'),
+  path.join(root, 'src/routes/research-overview.test.ts'),
+  path.join(root, 'src/routes/market-intelligence-news-disclosure.test.ts'),
+  path.join(root, 'src/services/research-center-readonly-contract.service.test.ts'),
+  path.join(root, 'src/services/public-forward-partial-fill-statistical-calibration-admission.service.test.ts'),
+  path.join(root, 'src/services/research-workspace-authorization-v5.test.ts'),
+  path.join(root, 'src/services/authoritative-paper-latency-cost-evidence.service.test.ts'),
+  path.join(root, 'src/services/trade-execution-bitget-verification.test.ts'),
+  path.join(root, 'src/services/public-forward-partial-fill-calibration-collector.service.test.ts'),
+  path.join(root, 'src/services/telegram-signal-message-v2.service.test.ts'),
+  path.join(root, 'src/services/trade-automation-run-control.service.test.ts'),
+  path.join(root, 'src/services/news-disclosure-market-intelligence.service.test.ts'),
+  path.join(root, 'src/services/automatic-paper-journal-mirror.service.test.ts'),
+  path.join(root, 'src/services/public-forward-partial-fill-business-tolerance-decision-evidence.service.test.ts'),
+  path.join(root, 'src/services/trade-execution-kiwoom-verification.test.ts'),
+  path.join(root, 'src/services/scanner-news-disclosure-intelligence.service.test.ts'),
+  path.join(root, 'src/features/account-readonly/account-readonly.journal-history.test.ts'),
+  path.join(root, 'src/features/account-readonly/tests/account-readonly.test.ts'),
+  path.join(root, 'src/features/member-investment/member-investment.route.test.ts'),
+  path.join(root, 'src/features/member-investment/member-investment.test.ts'),
+  // Round 74 cleanup 보강분(등록은 이번 라운드에서 승인됨). 테스트 본문은 변경하지 않는다.
+  path.join(root, 'src/services/forward-observer-scanner-quality-consumer.service.test.ts'),
+  path.join(root, 'src/services/telegram-v3-signal-followup.service.test.ts'),
+  // Round 85(D6): 푸시 설정 저장이 텔레그램 설정을 파괴하지 않는지 검증하는 병합 계약 테스트.
+  path.join(root, 'src/services/notification-types-merge.test.ts'),
+];
+
+groups.candlesContract = [
+  path.join(root, 'src/routes/crypto-candles-order.route.test.ts'),
+];
+
+// Round 72: Round 70 의 ungroupedDrift 는 유일한 구성원(fixture 드리프트 1파일)이
+// ungroupedSafe 로 복귀하면서 빈 그룹이 되었다. 빈 그룹을 남기면 `node --test` 가
+// 인자 없이 실행되어 cwd 전체를 스캔할 위험이 있으므로 그룹과 모드를 함께 제거한다.
+// (드리프트를 숨긴 것이 아니라, 해당 8개 테스트가 ungroupedSafe 에서 실제로 통과한다.)
+
 groups.unit = [
+  ...groups.candlesContract,
+  ...groups.ungroupedSafe,
   ...groups.phase2,
   ...groups.risk,
   ...groups.phase4,
@@ -238,8 +426,13 @@ groups.unit = [
   groups.search[0],
   groups.search[1],
   groups.search[2],
+  // 자동매매 안전 게이트 5대 항목 파생 로직(P2-1)
+  path.join(root, 'src/services/auto-trading-safety-gate.service.test.ts'),
+  path.join(root, 'src/routes/trade-automation-safety-gate.route.test.ts'),
+  // E2E 신호→알림: 배치 중단(401/403·미설정)·일시장애·불량 시각 (6차)
+  path.join(root, 'src/services/telegram-v3-current-source.service.test.ts'),
 ];
-const allowedModes = ['all', 'unit', 'phase2', 'risk', 'phase4', 'phase5', 'phase6', 'phase7', 'phase8', 'phase9', 'phase12', 'search', 'smoke', 'telegram'];
+const allowedModes = ['all', 'unit', 'phase2', 'risk', 'phase4', 'phase5', 'phase6', 'phase7', 'phase8', 'phase9', 'phase12', 'search', 'smoke', 'telegram', 'ungroupedSafe', 'candlesContract'];
 if (!allowedModes.includes(mode)) throw new Error(`Unknown test mode: ${mode}`);
 
 const entries = mode === 'all' ? [...groups.unit, ...groups.smoke] : groups[mode];

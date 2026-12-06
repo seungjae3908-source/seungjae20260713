@@ -243,6 +243,7 @@ function releaseOptionalContextSlot(): void {
 async function acquireOptionalContextSlot(
   signal: AbortSignal,
   deadlineAt: number,
+  now: () => number,
 ): Promise<boolean> {
   if (signal.aborted) throw abortReason(signal);
   if (activeOptionalContextLoads < SCAN_EXECUTION_LIMITS.optionalContextConcurrency) {
@@ -285,7 +286,7 @@ async function acquireOptionalContextSlot(
           fail(abortReason(signal));
           return;
         }
-        if (Date.now() >= deadlineAt) {
+        if (now() >= deadlineAt) {
           finish(false);
           return;
         }
@@ -295,7 +296,7 @@ async function acquireOptionalContextSlot(
     };
 
     optionalContextWaiters.push(waiter);
-    timer = setTimeout(() => finish(false), Math.max(1, deadlineAt - Date.now()));
+    timer = setTimeout(() => finish(false), Math.max(1, deadlineAt - now()));
     signal.addEventListener('abort', onAbort, { once: true });
   });
 }
@@ -305,11 +306,12 @@ async function loadOptionalContext(
   loader: BoundedScannerDependencies['getContext'],
   signal: AbortSignal,
   deadlineMs: number,
+  now: () => number,
 ): Promise<{ context: SignalContext; unavailable: boolean }> {
   if (signal.aborted) throw abortReason(signal);
 
-  const deadlineAt = Date.now() + deadlineMs;
-  const acquired = await acquireOptionalContextSlot(signal, deadlineAt);
+  const deadlineAt = now() + deadlineMs;
+  const acquired = await acquireOptionalContextSlot(signal, deadlineAt, now);
   if (!acquired) return { context: minimalSignalContext(entry), unavailable: true };
 
   let released = false;
@@ -326,7 +328,7 @@ async function loadOptionalContext(
   const deadline = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(
       () => reject(new Error('SCANNER_OPTIONAL_CONTEXT_DEADLINE')),
-      Math.max(1, deadlineAt - Date.now()),
+      Math.max(1, deadlineAt - now()),
     );
   });
   const aborted = new Promise<never>((_resolve, reject) => {
@@ -728,6 +730,7 @@ export function createBoundedScannerService(dependencies: BoundedScannerDependen
             dependencies.getContext,
             signal,
             optionalContextDeadlineMs,
+            dependencies.now,
           );
           const [candles, quote, optionalContext] = await Promise.all([
             providerCall('candles', () => dependencies.getCandles(entry.ticker, timeframe, signal)),
