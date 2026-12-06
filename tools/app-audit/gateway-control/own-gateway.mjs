@@ -54,6 +54,9 @@ export function normalizeOwnUpdate(update) {
     return {
       updateId: Number(update.update_id), messageId: Number(message.message_id),
       kind: 'message', text, userId, chatId, edited: Boolean(update.edited_message),
+      // 봇이 보낸 메시지는 절대 작업 지시로 취급하지 않는다(자기 보고가 자기 입력이 되는 루프 방지).
+      isBot: message.from?.is_bot === true,
+      senderName: String(message.from?.username ?? message.from?.first_name ?? ''),
     };
   }
   const callback = update?.callback_query ?? null;
@@ -62,6 +65,8 @@ export function normalizeOwnUpdate(update) {
       updateId: Number(update.update_id), messageId: Number(callback.message?.message_id ?? 0),
       kind: 'callback', text: String(callback.data ?? ''), userId: String(callback.from?.id ?? ''),
       chatId: String(callback.message?.chat?.id ?? ''), callbackId: String(callback.id ?? ''),
+      isBot: callback.from?.is_bot === true,
+      senderName: String(callback.from?.username ?? ''),
     };
   }
   return null;
@@ -144,6 +149,9 @@ export function createTelegramApi({ token, fetchImpl = globalThis.fetch, baseUrl
     sendMessage: (chatId, text, { replyTo = null } = {}) => call('sendMessage', { chat_id: chatId, text, ...(replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {}) }),
     editMessage: (chatId, messageId, text) => call('editMessageText', { chat_id: chatId, message_id: messageId, text }),
     answerCallback: (callbackId, text = '') => call('answerCallbackQuery', { callback_query_id: callbackId, ...(text ? { text } : {}) }),
+    // "입력 중…" 표시 — 텔레그램은 1회 호출로 약 5초만 유지되므로 주기적으로 다시 부른다.
+    sendChatAction: (chatId, action = 'typing') => call('sendChatAction', { chat_id: chatId, action }),
+    pinChatMessage: (chatId, messageId, { silent = true } = {}) => call('pinChatMessage', { chat_id: chatId, message_id: messageId, disable_notification: silent }),
   };
 }
 
@@ -166,6 +174,7 @@ export function createTelegramApi({ token, fetchImpl = globalThis.fetch, baseUrl
 export function createOwnGateway({
   api,
   allowedUserIds = [],
+  botUserId = null,
   sessionId = null,
   classifyControl = () => null,
   runControl = null,
@@ -183,10 +192,23 @@ export function createOwnGateway({
   readConsultContext = null,
   canRunConsult = null,
   consultMinChars = 5,
+  // 채널 미러(터미널 ↔ 텔레그램) + 진행 배너 + 실행자 단일화(lease).
+  onMirror = null,
+  acquireWorkLease = null,
+  releaseWorkLease = null,
+  bannerChatId = null,
+  bannerMessageId: initialBannerMessageId = null,
+  readBannerText = null,
+  onBannerMessage = null,
+  bannerIntervalMs = 15_000,
+  leaseRetryMs = 15_000,
 } = {}) {
   const queue = [];
   let turn = null;           // {startedAtMs, child, ackMessageId, chatId, text}
   let consult = null;        // 작업 중 질문에 병렬로 답하는 보조 턴
+  let bannerMessageId = Number(initialBannerMessageId ?? 0) || 0;
+  let lastBannerAtMs = 0;
+  let leaseBlockedUntilMs = 0;
   let lastCursor = 0;
   let lastStreamAtMs = 0;
   let stopping = false;
@@ -201,6 +223,43 @@ export function createOwnGateway({
   const settle = async () => { while (pending.size > 0) await Promise.all([...pending]); };
 
   const isAllowed = (userId) => allowedUserIds.map(String).includes(String(userId ?? ''));
+
+  /** 미러 기록(실행 아님, 표시 전용). 실패해도 수신 처리를 막지 않는다. */
+  async function mirror(entry) {
+    if (typeof onMirror !== 'function') return;
+    try { await onMirror({ channel: 'telegram', ...entry }); } catch { /* ignore */ }
+  }
+
+  /**
+   * 진행 배너(핀 고정 메시지) 갱신. 폰에서 "지금 뭐가 돌고 있는지" 한 줄로 보이게 한다.
+   * 배너는 **표시**일 뿐 실행에 관여하지 않는다.
+   */
+  async function refreshBanner() {
+    if (!bannerChatId || typeof readBannerText !== 'function') return;
+    if (now() - lastBannerAtMs < bannerIntervalMs) return;
+    lastBannerAtMs = now();
+    let text = '';
+    try { text = String(readBannerText() ?? ''); } catch { return; }
+    if (!text) return;
+    if (bannerMessageId) {
+      const edited = await api.editMessage(bannerChatId, bannerMessageId, text);
+      if (edited?.ok) return;
+      bannerMessageId = 0;
+    }
+    const sent = await api.sendMessage(bannerChatId, text);
+    if (!sent?.ok) return;
+    bannerMessageId = Number(sent.result?.message_id ?? 0);
+    if (bannerMessageId && typeof api.pinChatMessage === 'function') {
+      try { await api.pinChatMessage(bannerChatId, bannerMessageId); } catch { /* ignore */ }
+    }
+    try { await onBannerMessage?.(bannerMessageId); } catch { /* ignore */ }
+  }
+
+  /** 타이핑 표시(텔레그램 제약: 1회 약 5초 유지 → 3초 간격 재호출). */
+  async function sendTyping(chatId) {
+    if (!chatId || typeof api.sendChatAction !== 'function') return;
+    try { await api.sendChatAction(chatId, 'typing'); } catch { /* ignore */ }
+  }
 
   /** 작업 중 질문인가? (짧은 잡담/감탄은 병렬 턴을 띄우지 않는다 — 자원 낭비 방지) */
   function isConsultable(record, parsed) {
@@ -236,6 +295,9 @@ export function createOwnGateway({
     try { result = await runControl({ text: record.text, control }); } catch (error) { result = { ok: false, text: `⚠️ 제어 실행 실패: ${String(error?.code ?? error?.message ?? 'UNKNOWN').slice(0, 80)}` }; }
     const elapsedMs = now() - started;
     await log({ event: 'OWN_CONTROL', control, ok: result?.ok !== false, elapsedMs, text: String(record.text).slice(0, 80) });
+    await mirror({ kind: 'control', text: `${control}: ${String(record.text).slice(0, 120)}`, meta: { ok: result?.ok !== false, elapsedMs } });
+    lastBannerAtMs = 0;
+    track(refreshBanner());
     await send(record.chatId, result?.text || (result?.ok ? '✅ 처리했습니다.' : '⚠️ 처리하지 못했습니다.'), { replyTo: record.messageId });
     return result;
   }
@@ -298,6 +360,18 @@ export function createOwnGateway({
   /** 다음 작업 실행(한 번에 하나). */
   async function pump() {
     if (turn || queue.length === 0 || stopping) return;
+    if (now() < leaseBlockedUntilMs) return;
+    // 실행자 단일화: 다른 채널(PC 셸)이 실제로 작업 중이면 여기서 시작하지 않는다(중복 작업 차단).
+    if (typeof acquireWorkLease === 'function') {
+      let lease = { ok: true };
+      try { lease = acquireWorkLease({ label: queue[0].text }) ?? { ok: true }; } catch { lease = { ok: true }; }
+      if (lease?.ok !== true) {
+        leaseBlockedUntilMs = now() + leaseRetryMs;
+        await log({ event: 'OWN_TURN_LEASE_BLOCKED', holder: lease?.holder ?? null, retryMs: leaseRetryMs });
+        await mirror({ kind: 'blocked', text: `다른 채널 작업 중(${lease?.holder ?? '?'}) → 대기: ${String(queue[0].text).slice(0, 80)}` });
+        return;
+      }
+    }
     const item = queue.shift();
     const startedAtMs = now();
     lastCursor = Number(agentMessageCursor?.() ?? lastCursor) || lastCursor;
@@ -306,6 +380,10 @@ export function createOwnGateway({
     turn = { startedAtMs, text: item.text, chatId: item.chatId, ackMessageId, child: null, cancelled: false, cursor: lastCursor };
     stats.agentTurns += 1;
     await log({ event: 'OWN_TURN_START', chatId: item.chatId, text: String(item.text).slice(0, 120), sessionId, queue: queue.length });
+    await mirror({ kind: 'task', text: `작업 시작: ${item.text}`, meta: { sessionId } });
+    await sendTyping(item.chatId);
+    lastBannerAtMs = 0;
+    track(refreshBanner());
     let child = null;
     try {
       child = spawnAgent({ text: item.text, sessionId, onExit: (code) => { track(handleTurnExit(code)); } });
@@ -342,6 +420,11 @@ export function createOwnGateway({
     turn = null;
     const duration = elapsedMs ?? (snapshot ? now() - snapshot.startedAtMs : 0);
     try { await log({ event: 'OWN_TURN_DONE', ok, durationMs: duration, chars: String(text ?? '').length }); } catch { /* ignore */ }
+    // 실행자 리스 해제 + 미러 기록(다른 채널이 이어받을 수 있게 즉시 풀어준다).
+    if (typeof releaseWorkLease === 'function') { try { releaseWorkLease(); } catch { /* ignore */ } }
+    await mirror({ kind: ok ? 'done' : 'failed', text: `${ok ? '작업 완료' : '작업 종료(비정상)'}: ${String(snapshot?.text ?? '').slice(0, 120)} (${Math.round(duration / 1000)}초)` });
+    lastBannerAtMs = 0;
+    track(refreshBanner());
     if (snapshot?.chatId) {
       // 진행 메시지는 지우지 않고 "완료"로 마감 편집한 뒤, 최종 답변을 새 메시지로 보낸다.
       if (snapshot.ackMessageId) {
@@ -354,9 +437,12 @@ export function createOwnGateway({
 
   /** 진행 스냅샷(3초 간격) — 마지막 assistant 텍스트를 접어서 보여준다. */
   async function streamTick() {
+    // 배너는 작업 중이 아니어도(예: PC 셸 작업) 주기적으로 갱신한다 → 폰에서 "지금 뭐가 도는지" 보인다.
+    await refreshBanner();
     if (!turn || !turn.ackMessageId) return;
     if (now() - lastStreamAtMs < streamIntervalMs) return;
     lastStreamAtMs = now();
+    await sendTyping(turn.chatId);   // "입력 중…" 표시(3초마다 재호출, 텔레그램 5초 만료 대응)
     let text = '';
     try {
       const messages = readAgentMessages?.(turn.cursor) ?? [];
@@ -372,6 +458,12 @@ export function createOwnGateway({
   async function handleRecord(record) {
     stats.received += 1;
     if (!record) return;
+    // 자기 자신(봇)이 보낸 메시지·다른 봇 메시지는 사용자 지시가 아니다 → 무시(무한 루프 방지).
+    if (record.isBot === true || String(record.userId) === String(botUserId ?? '')) {
+      stats.ignored += 1;
+      await log({ event: 'OWN_IGNORED_BOT', userId: record.userId, sender: record.senderName ?? null, text: String(record.text ?? '').slice(0, 60) });
+      return;
+    }
     if (!isAllowed(record.userId)) {
       stats.ignored += 1;
       await log({ event: 'OWN_IGNORED_SENDER', userId: record.userId, chatId: record.chatId });
@@ -383,6 +475,8 @@ export function createOwnGateway({
     }
     const parsed = parseOwnText(record.text);
     const control = classifyControl(parsed);
+    // 채널 왕복 이력: 폰/PC 텔레그램에서 온 발화를 그대로 남긴다(터미널에서 tail 로 보인다).
+    await mirror({ kind: 'inbound', text: record.text, meta: { messageId: record.messageId, control: control ?? null, kind: parsed?.kind ?? null } });
     if (control) { track(handleControl(record, control)); return; }
     if (['status', 'tasks', 'help', 'queue'].includes(parsed?.kind)) { track(handleStatus(record, parsed.kind)); return; }
     // 작업 중 질문은 큐에 쌓아두지 않고 **즉시** 병렬 보조 턴으로 답한다(작업은 계속 진행).
@@ -455,6 +549,9 @@ export function createOwnGateway({
       try { consult?.child?.kill('SIGTERM'); } catch { /* ignore */ }
     },
     stats: () => ({ ...stats, queue: queue.length, turnAlive: Boolean(turn), consultAlive: Boolean(consult) }),
+    /** 테스트/점검용: 진행 스트리밍·배너 갱신을 한 번 돌린다(폴링 루프가 주기적으로 호출). */
+    tick: () => streamTick(),
+    bannerMessageId: () => bannerMessageId,
     queueLength: () => queue.length,
     /** 백그라운드(제어 실행·턴 진행)가 모두 끝날 때까지 대기 — 테스트/종료용. */
     settle,

@@ -38,11 +38,13 @@ import { createReceivePipeline, RECEIVE_CONTRACT, ACK_SLA_MS } from './receive-l
 import { PEAK_RESUME_REASON, currentPeakWindowId, planPeakAction, executePeakAction } from './peak-control.mjs';
 import { PEEK_STATE_FILE, createPeekControl } from './telegram-peek.mjs';
 import { createOwnGateway, createTelegramApi, loadOffset, readAssistantMessages, spawnGooseAgent, setOwnTextParser } from './own-gateway.mjs';
+import { MIRROR_CONTRACT, appendMirror, formatActivity, formatMirror, kstClock, mirrorPaths, readActivity, readMirror, setActivity } from './mirror-log.mjs';
+import { acquireLease, heartbeatLease, leaseStatus, readLease, releaseLease } from './work-lease.mjs';
 
 const REPO = resolve(dirname(new URL(import.meta.url).pathname), '../../..');
 const argv = process.argv.slice(2);
 // 서브커맨드는 위치와 무관하게 찾는다(--state-root 값과 혼동 금지).
-const SUBCOMMANDS = new Set(['status', 'stop', 'suspend', 'resume', 'goal', 'ask', 'chat-serve', 'poll', 'bridge', 'dispatch', 'queue', 'latency', 'peak', 'own']);
+const SUBCOMMANDS = new Set(['status', 'stop', 'suspend', 'resume', 'goal', 'ask', 'chat-serve', 'poll', 'bridge', 'dispatch', 'queue', 'latency', 'peak', 'own', 'mirror', 'lease', 'where', 'say']);
 const sub = argv.find((token) => SUBCOMMANDS.has(token)) ?? 'status';
 const argValue = (flag, fallback = null) => { const index = argv.indexOf(flag); return index >= 0 && argv[index + 1] ? argv[index + 1] : fallback; };
 const hasFlag = (flag) => argv.includes(flag);
@@ -315,6 +317,11 @@ if (sub === 'status') {
 }
 if (sub === 'stop') {
   const result = await runtime.stop({ reason: argValue('--reason', 'CLI_STOP'), by: `cli:${process.pid}`, transport });
+  if (transport === 'cli') {
+    await appendMirror(STATE_ROOT, { channel: 'cli', kind: 'control', text: `중단 요청(CLI): ${result?.ok ? '완료' : '실패'}` });
+    setActivity(STATE_ROOT, { status: 'idle' });
+    releaseLease(STATE_ROOT, { force: true });
+  }
   const { formatStopReply } = await import('./commands.mjs');
   print(hasFlag('--json') ? result : formatStopReply(result, { alreadyStopped: result.alreadyStopped === true }));
   process.exit(result.ok ? 0 : 3);
@@ -327,6 +334,10 @@ if (sub === 'suspend') {
 }
 if (sub === 'resume') {
   const result = await runtime.resume({ by: `cli:${process.pid}`, transport });
+  if (transport === 'cli' && result?.ok === true) {
+    const doc = readStopState(STATE_ROOT, LOOP_ID);
+    await appendMirror(STATE_ROOT, { channel: 'cli', kind: 'control', text: `재개(CLI): ${doc?.goal ?? '이전 작업'}` });
+  }
   const { formatResumeReply } = await import('./commands.mjs');
   print(hasFlag('--json') ? result : formatResumeReply(result));
   process.exit(result.ok ? 0 : 4);
@@ -344,6 +355,81 @@ if (sub === 'goal') {
   const { formatGoalReply } = await import('./commands.mjs');
   print(hasFlag('--json') ? result : formatGoalReply(result));
   process.exit(result.ok ? 0 : 5);
+}
+
+/* ── 서버 → 텔레그램 한 줄 보고(미러) ──────────────────────────────────
+ * 사용: controller.mjs say --text "..." [--telegram] [--kind note|command|answer]
+ * 이 명령은 **표시만** 한다(작업을 실행하지 않는다).
+ */
+if (sub === 'say') {
+  const body = String(argValue('--text', '') ?? '').trim() || argv.slice(argv.indexOf('say') + 1).filter((token) => !token.startsWith('--')).join(' ');
+  if (!body) { print({ ok: false, reason: 'TEXT_REQUIRED' }); process.exit(2); }
+  const kind = String(argValue('--kind', 'note'));
+  await appendMirror(STATE_ROOT, { channel: 'cli', kind, text: body });
+  if (hasFlag('--telegram')) {
+    const workCfg = loadWorkReportConfig(REPO);
+    const routing = resolveWorkTarget(null, { workChatId: workCfg.chatId, autoTradingChatId: workCfg.autoTradingChatId });
+    const sent = await sendWorkReport(REPO, `🖥 서버: ${body}`, { chatId: routing.chatId, timeoutMs: 8_000 });
+    print({ ok: sent.ok === true, chatId: sent.chatId, status: sent.status ?? 0 });
+    process.exit(sent.ok ? 0 : 3);
+  }
+  print({ ok: true, mirrored: true });
+  process.exit(0);
+}
+
+/* ── 채널 미러(터미널 ↔ 텔레그램) · 실행자 리스 ──────────────────────── */
+if (sub === 'mirror') {
+  const limit = Math.max(1, Number(argValue('--tail', '30')) || 30);
+  const sinceRaw = String(argValue('--since', '') ?? '').trim();
+  let sinceMs = null;
+  if (sinceRaw) {
+    const match = /^(\d+)\s*([mhd])$/iu.exec(sinceRaw);
+    if (!match) { print({ ok: false, reason: 'BAD_SINCE', hint: '예: --since 90m | 12h | 2d' }); process.exit(2); }
+    const unitMs = match[2].toLowerCase() === 'm' ? 60_000 : (match[2].toLowerCase() === 'h' ? 3_600_000 : 86_400_000);
+    sinceMs = Date.now() - (Number(match[1]) * unitMs);
+  }
+  const records = readMirror(STATE_ROOT, { limit, sinceMs });
+  if (hasFlag('--json')) { print(records); process.exit(0); }
+  const lines = formatMirror(records);
+  print(lines.length > 0 ? lines.join('\n') : '(이력 없음)');
+  process.exit(0);
+}
+if (sub === 'lease') {
+  const action = String(argv[argv.indexOf('lease') + 1] ?? '').toLowerCase();
+  const owner = String(argValue('--owner', 'cli'));
+  if (action === 'acquire') {
+    const result = acquireLease(STATE_ROOT, { owner, label: String(argValue('--label', owner)), ttlMs: Number(argValue('--ttl', '90')) * 1000 });
+    if (result.ok) await appendMirror(STATE_ROOT, { channel: 'cli', kind: 'lease', text: `작업 리스 획득(${owner})` });
+    print(result); process.exit(result.ok ? 0 : 3);
+  }
+  if (action === 'release') {
+    const result = releaseLease(STATE_ROOT, { owner, force: hasFlag('--force') });
+    if (result.ok) await appendMirror(STATE_ROOT, { channel: 'cli', kind: 'lease', text: `작업 리스 해제(${owner})` });
+    print(result); process.exit(result.ok ? 0 : 3);
+  }
+  if (action === 'beat') { print(heartbeatLease(STATE_ROOT, { owner })); process.exit(0); }
+  print(leaseStatus(STATE_ROOT)); process.exit(0);
+}
+if (sub === 'where') {
+  const activity = readActivity(STATE_ROOT);
+  const lease = leaseStatus(STATE_ROOT);
+  const doc = readStopState(STATE_ROOT, LOOP_ID);
+  const lines = [
+    formatActivity(activity),
+    `• 실행자(리스): ${lease.held ? `${lease.owner} (pid ${lease.lease?.pid ?? '?'})` : '없음 — 어느 채널이든 시작 가능'}`,
+    `• 제어 상태: ${doc?.state ?? 'UNKNOWN'}${doc?.reason ? ` / ${doc.reason}` : ''}`,
+    `• 대화 세션: ${doc?.sessionId ?? '(기록 없음)'}`,
+  ];
+  const recent = formatMirror(readMirror(STATE_ROOT, { limit: 8 }));
+  if (recent.length > 0) lines.push('', '최근 이력(최신 8줄):', ...recent.map((line) => `  ${line}`));
+  lines.push(
+    '',
+    '이어서 하기   : node tools/app-audit/gateway-control/controller.mjs resume',
+    '미러 더 보기  : node tools/app-audit/gateway-control/controller.mjs mirror --tail 50',
+    `실시간 감시   : tail -f ${mirrorPaths(STATE_ROOT).log}`,
+  );
+  print(hasFlag('--json') ? { activity, lease, state: doc?.state ?? null, recent } : lines.join('\n'));
+  process.exit(0);
 }
 
 /* ── 지시 대기열 조회 ──────────────────────────────────────────────────── */
@@ -469,10 +555,47 @@ if (sub === 'own') {
   const lock = acquirePollerLock(STATE_ROOT, 'own-gateway');
   if (!lock.acquired) { print({ ok: false, reason: lock.reason, holder: lock.holder ?? null }); process.exit(0); }
   setOwnTextParser(parseCommand);
+  // 배너(핀 고정 메시지) 상태 — 재시작해도 같은 메시지를 편집해 중복 생성하지 않는다.
+  const bannerPath = controlPath(STATE_ROOT, 'banner.json');
+  const bannerChatId = String(argValue('--banner-chat', DEFAULT_WORK_CHAT_ID));
+  let savedBanner = {};
+  try { savedBanner = JSON.parse(fsReadFileSync(bannerPath, 'utf8')); } catch { savedBanner = {}; }
+  const savedBannerMessageId = Number(savedBanner?.chatId) === Number(bannerChatId) ? Number(savedBanner?.messageId ?? 0) : 0;
+  const saveBannerMessageId = (messageId) => {
+    try { writeJsonAtomic(bannerPath, { chatId: bannerChatId, messageId: Number(messageId) || 0, updatedAtIso: new Date().toISOString() }); } catch { /* ignore */ }
+  };
+  const readBannerText = () => {
+    const activity = readActivity(STATE_ROOT);
+    const parts = [formatActivity(activity)];
+    try {
+      const live = hasRealWork({ stateRoot: STATE_ROOT, loopId: LOOP_ID });
+      const count = Array.isArray(live?.details) ? live.details.length : 0;
+      if (count > 0) parts.push(`프로세스 ${count}건`);
+    } catch { /* ignore */ }
+    const lease = leaseStatus(STATE_ROOT);
+    if (lease.held) parts.push(`실행자 ${lease.owner}`);
+    return `${parts.join(' · ')}\n명령: /status /stop /resume · 이력: controller.mjs mirror --tail 30`;
+  };
+  // 봇 자신의 발신 id — 자기 보고가 자기 입력으로 되돌아오는 루프를 막는다.
+  let botSelfId = '';
+  try { const self = await api.getMe(); botSelfId = String(self?.result?.id ?? ''); } catch { botSelfId = ''; }
   const gateway = createOwnGateway({
     api,
     allowedUserIds: allow.users,
+    botUserId: botSelfId,
     sessionId,
+    // 채널 미러 + 실행자 단일화 + 진행 배너
+    onMirror: async (entry) => {
+      await appendMirror(STATE_ROOT, entry);
+      if (entry?.kind === 'task') setActivity(STATE_ROOT, { status: 'running', label: String(entry.text ?? '').replace(/^작업 시작: /u, ''), channel: 'telegram', owner: 'telegram' });
+      if (entry?.kind === 'done' || entry?.kind === 'failed') setActivity(STATE_ROOT, { status: 'idle' });
+    },
+    acquireWorkLease: ({ label }) => acquireLease(STATE_ROOT, { owner: 'telegram', pid: process.pid, label }),
+    releaseWorkLease: () => releaseLease(STATE_ROOT, { owner: 'telegram', pid: process.pid }),
+    bannerChatId,
+    bannerMessageId: savedBannerMessageId,
+    readBannerText,
+    onBannerMessage: saveBannerMessageId,
     classifyControl: (parsed) => classifyControlKind(parsed, parsed?.raw ?? ''),
     runControl: runControlCli,
     spawnAgent: ({ text, sessionId: sid, onExit }) => spawnGooseAgent({

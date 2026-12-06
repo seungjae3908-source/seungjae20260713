@@ -24,9 +24,11 @@ setOwnTextParser((text) => parseCommand(text));
 function fakeApi(updatesPerPoll = []) {
   const sent = [];
   const edited = [];
+  const actions = [];
+  const pinned = [];
   let poll = 0;
   return {
-    sent, edited,
+    sent, edited, actions, pinned,
     async getUpdates({ offset }) {
       const batch = updatesPerPoll[poll] ?? [];
       poll += 1;
@@ -41,6 +43,8 @@ function fakeApi(updatesPerPoll = []) {
       return { ok: true, result: true };
     },
     async answerCallback() { return { ok: true, result: true }; },
+    async sendChatAction(chatId, action) { actions.push({ chatId, action }); return { ok: true, result: true }; },
+    async pinChatMessage(chatId, messageId) { pinned.push({ chatId, messageId }); return { ok: true, result: true }; },
   };
 }
 
@@ -49,10 +53,11 @@ const message = (id, text, { userId = USER, chatId = USER } = {}) => ({
   message: { message_id: id * 10, from: { id: Number(userId) }, chat: { id: Number(chatId) }, text },
 });
 
-function makeGateway({ api, runControl = async () => ({ ok: true, text: '제어 완료' }), spawnAgent = null, messages = [], withConsult = false, canRunConsult = null }) {
+function makeGateway({ api, runControl = async () => ({ ok: true, text: '제어 완료' }), spawnAgent = null, messages = [], withConsult = false, canRunConsult = null, mirrors = null, lease = null, banner = null }) {
   const spawned = [];
   const consulted = [];
   const logs = [];
+  const mirrored = mirrors ?? [];
   const gateway = createOwnGateway({
     api,
     allowedUserIds: [USER],
@@ -77,13 +82,25 @@ function makeGateway({ api, runControl = async () => ({ ok: true, text: '제어 
       readConsultContext: () => '진행 기록: 차트 화면 수정 중',
       canRunConsult,
     } : {}),
+    ...(mirrors ? { onMirror: async (entry) => { mirrors.push(entry); } } : {}),
+    ...(lease ? {
+      acquireWorkLease: () => lease.acquire(),
+      releaseWorkLease: () => { lease.released += 1; },
+    } : {}),
+    ...(banner ? {
+      bannerChatId: banner.chatId,
+      bannerMessageId: banner.messageId ?? null,
+      readBannerText: () => banner.text,
+      onBannerMessage: (id) => { banner.saved = id; },
+      bannerIntervalMs: 0,
+    } : {}),
     readAgentMessages: () => messages,
     agentMessageCursor: () => 0,
     log: async (entry) => { logs.push(entry); },
     streamIntervalMs: 0,
     pollTimeoutSec: 0,
   });
-  return { gateway, spawned, consulted, logs };
+  return { gateway, spawned, consulted, logs, mirrored };
 }
 
 test('4096자를 넘는 답변은 문단 경계에서 분할된다', () => {
@@ -263,4 +280,79 @@ test('짧은 잡담은 병렬 턴을 띄우지 않는다(자원 낭비 방지)',
   await gateway.settle();
   assert.equal(consulted.length, 0);
   assert.equal(gateway.queueLength(), 1);
+});
+
+/* ── 채널 왕복(미러) · 입력 중 표시 · 진행 배너 · 실행자 단일화 ───────────── */
+
+test('작업 중에는 "입력 중…"(sendChatAction) 을 보낸다 — 방 이름 아래 표시', async () => {
+  const api = fakeApi([[message(91, '새 작업: 대시보드 정리')]]);
+  const { gateway } = makeGateway({ api });
+  await gateway.pollOnce({ offset: 0, timeoutSec: 0 });
+  await gateway.settle();
+  await gateway.tick();
+  assert.ok(api.actions.some((entry) => entry.action === 'typing'), 'typing 액션을 보내야 "입력 중…" 이 뜬다');
+});
+
+test('텔레그램 발화와 작업 시작/완료가 미러 이력에 남는다(터미널에서 tail 로 보임)', async () => {
+  const api = fakeApi([[message(92, '새 작업: 로그 정리')]]);
+  const mirrors = [];
+  const { gateway } = makeGateway({ api, mirrors });
+  await gateway.pollOnce({ offset: 0, timeoutSec: 0 });
+  await gateway.settle();
+  assert.ok(mirrors.some((entry) => entry.kind === 'inbound' && entry.text === '새 작업: 로그 정리'), '사용자 발화가 이력에 남는다');
+  assert.ok(mirrors.some((entry) => entry.kind === 'task'), '작업 시작이 이력에 남는다');
+  assert.ok(mirrors.every((entry) => entry.channel === 'telegram'), '텔레그램에서 온 기록으로 태그된다');
+});
+
+test('진행 배너는 같은 메시지를 편집해 갱신한다(재시작해도 새 메시지를 만들지 않음)', async () => {
+  const api = fakeApi([[message(93, '새 작업: 배너 테스트')]]);
+  const banner = { chatId: '6174128992', messageId: null, text: '🟢 진행 중 | 배너 테스트 | TG 시작 14:00 (경과 1분)' };
+  const { gateway } = makeGateway({ api, banner });
+  await gateway.pollOnce({ offset: 0, timeoutSec: 0 });
+  await gateway.settle();
+  await gateway.tick();
+  assert.equal(api.sent.filter((entry) => entry.text.startsWith('🟢')).length, 1, '배너는 한 번만 생성된다');
+  assert.equal(api.pinned.length, 1, '생성한 배너는 고정(pin)된다');
+  assert.ok(banner.saved > 0, '배너 메시지 id 를 저장해 재시작 후 같은 메시지를 편집한다');
+  await gateway.tick();
+  assert.ok(api.edited.some((entry) => entry.text.startsWith('🟢')), '다음 갱신은 편집으로 처리한다');
+  assert.equal(api.sent.filter((entry) => entry.text.startsWith('🟢')).length, 1, '메시지가 계속 늘어나면 안 된다');
+});
+
+test('다른 채널(PC)이 작업 중이면 텔레그램은 시작하지 않고 대기한다(중복 작업 차단)', async () => {
+  const api = fakeApi([[message(94, '새 작업: 동시에 시작하면 안 되는 작업')]]);
+  const lease = { acquire: () => ({ ok: false, reason: 'HELD_BY_OTHER', holder: 'cli' }), released: 0 };
+  const mirrors = [];
+  const { gateway, spawned, logs } = makeGateway({ api, lease, mirrors });
+  await gateway.pollOnce({ offset: 0, timeoutSec: 0 });
+  await gateway.settle();
+  assert.equal(spawned.length, 0, '다른 채널이 실행 중이면 에이전트를 띄우지 않는다');
+  assert.equal(gateway.queueLength(), 1, '요청은 버리지 않고 대기시킨다(끝나면 실행)');
+  assert.ok(logs.some((entry) => entry.event === 'OWN_TURN_LEASE_BLOCKED'));
+  assert.ok(mirrors.some((entry) => entry.kind === 'blocked'), '대기 사실을 이력에 남긴다');
+});
+
+test('리스가 비면 정상 시작하고, 작업이 끝나면 리스를 풀어준다(다른 채널이 이어받게)', async () => {
+  const api = fakeApi([[message(95, '새 작업: 리스 해제 확인')]]);
+  const lease = { acquire: () => ({ ok: true }), released: 0 };
+  const { gateway, spawned } = makeGateway({ api, lease });
+  await gateway.pollOnce({ offset: 0, timeoutSec: 0 });
+  await gateway.settle();
+  assert.equal(spawned.length, 1);
+  spawned[0].exit(0, { stdout: '끝' });
+  await gateway.settle();
+  assert.equal(lease.released, 1, '작업 종료 시 리스를 해제해야 다른 채널이 막히지 않는다');
+});
+
+test('봇이 보낸 메시지(자기 보고 포함)는 작업 지시로 실행하지 않는다 — 자기 루프 방지', async () => {
+  const api = fakeApi([[{
+    update_id: 96,
+    message: { message_id: 960, from: { id: 9095017509, is_bot: true, username: 'seungjae_goose_assistant_bot' }, chat: { id: 6174128992 }, text: '🔧 텔레그램 채널 업데이트 (보고)' },
+  }]]);
+  const { gateway, spawned, logs } = makeGateway({ api });
+  await gateway.pollOnce({ offset: 0, timeoutSec: 0 });
+  await gateway.settle();
+  assert.equal(spawned.length, 0, '봇 자신의 메시지로 에이전트 턴을 돌리면 자기 대화 루프가 된다');
+  assert.equal(gateway.queueLength(), 0);
+  assert.ok(logs.some((entry) => entry.event === 'OWN_IGNORED_BOT'));
 });
