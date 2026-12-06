@@ -555,27 +555,6 @@ if (sub === 'own') {
   const lock = acquirePollerLock(STATE_ROOT, 'own-gateway');
   if (!lock.acquired) { print({ ok: false, reason: lock.reason, holder: lock.holder ?? null }); process.exit(0); }
   setOwnTextParser(parseCommand);
-  // 배너(핀 고정 메시지) 상태 — 재시작해도 같은 메시지를 편집해 중복 생성하지 않는다.
-  const bannerPath = controlPath(STATE_ROOT, 'banner.json');
-  const bannerChatId = String(argValue('--banner-chat', DEFAULT_WORK_CHAT_ID));
-  let savedBanner = {};
-  try { savedBanner = JSON.parse(fsReadFileSync(bannerPath, 'utf8')); } catch { savedBanner = {}; }
-  const savedBannerMessageId = Number(savedBanner?.chatId) === Number(bannerChatId) ? Number(savedBanner?.messageId ?? 0) : 0;
-  const saveBannerMessageId = (messageId) => {
-    try { writeJsonAtomic(bannerPath, { chatId: bannerChatId, messageId: Number(messageId) || 0, updatedAtIso: new Date().toISOString() }); } catch { /* ignore */ }
-  };
-  const readBannerText = () => {
-    const activity = readActivity(STATE_ROOT);
-    const parts = [formatActivity(activity)];
-    try {
-      const live = hasRealWork({ stateRoot: STATE_ROOT, loopId: LOOP_ID });
-      const count = Array.isArray(live?.details) ? live.details.length : 0;
-      if (count > 0) parts.push(`프로세스 ${count}건`);
-    } catch { /* ignore */ }
-    const lease = leaseStatus(STATE_ROOT);
-    if (lease.held) parts.push(`실행자 ${lease.owner}`);
-    return `${parts.join(' · ')}\n명령: /status /stop /resume · 이력: controller.mjs mirror --tail 30`;
-  };
   // 봇 자신의 발신 id — 자기 보고가 자기 입력으로 되돌아오는 루프를 막는다.
   let botSelfId = '';
   try { const self = await api.getMe(); botSelfId = String(self?.result?.id ?? ''); } catch { botSelfId = ''; }
@@ -592,10 +571,6 @@ if (sub === 'own') {
     },
     acquireWorkLease: ({ label }) => acquireLease(STATE_ROOT, { owner: 'telegram', pid: process.pid, label }),
     releaseWorkLease: () => releaseLease(STATE_ROOT, { owner: 'telegram', pid: process.pid }),
-    bannerChatId,
-    bannerMessageId: savedBannerMessageId,
-    readBannerText,
-    onBannerMessage: saveBannerMessageId,
     classifyControl: (parsed) => classifyControlKind(parsed, parsed?.raw ?? ''),
     runControl: runControlCli,
     spawnAgent: ({ text, sessionId: sid, onExit }) => spawnGooseAgent({

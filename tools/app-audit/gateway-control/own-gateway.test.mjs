@@ -53,7 +53,7 @@ const message = (id, text, { userId = USER, chatId = USER } = {}) => ({
   message: { message_id: id * 10, from: { id: Number(userId) }, chat: { id: Number(chatId) }, text },
 });
 
-function makeGateway({ api, runControl = async () => ({ ok: true, text: '제어 완료' }), spawnAgent = null, messages = [], withConsult = false, canRunConsult = null, mirrors = null, lease = null, banner = null }) {
+function makeGateway({ api, runControl = async () => ({ ok: true, text: '제어 완료' }), spawnAgent = null, messages = [], withConsult = false, canRunConsult = null, mirrors = null, lease = null }) {
   const spawned = [];
   const consulted = [];
   const logs = [];
@@ -86,13 +86,6 @@ function makeGateway({ api, runControl = async () => ({ ok: true, text: '제어 
     ...(lease ? {
       acquireWorkLease: () => lease.acquire(),
       releaseWorkLease: () => { lease.released += 1; },
-    } : {}),
-    ...(banner ? {
-      bannerChatId: banner.chatId,
-      bannerMessageId: banner.messageId ?? null,
-      readBannerText: () => banner.text,
-      onBannerMessage: (id) => { banner.saved = id; },
-      bannerIntervalMs: 0,
     } : {}),
     readAgentMessages: () => messages,
     agentMessageCursor: () => 0,
@@ -304,21 +297,6 @@ test('텔레그램 발화와 작업 시작/완료가 미러 이력에 남는다(
   assert.ok(mirrors.every((entry) => entry.channel === 'telegram'), '텔레그램에서 온 기록으로 태그된다');
 });
 
-test('진행 배너는 같은 메시지를 편집해 갱신한다(재시작해도 새 메시지를 만들지 않음)', async () => {
-  const api = fakeApi([[message(93, '새 작업: 배너 테스트')]]);
-  const banner = { chatId: '6174128992', messageId: null, text: '🟢 진행 중 | 배너 테스트 | TG 시작 14:00 (경과 1분)' };
-  const { gateway } = makeGateway({ api, banner });
-  await gateway.pollOnce({ offset: 0, timeoutSec: 0 });
-  await gateway.settle();
-  await gateway.tick();
-  assert.equal(api.sent.filter((entry) => entry.text.startsWith('🟢')).length, 1, '배너는 한 번만 생성된다');
-  assert.equal(api.pinned.length, 1, '생성한 배너는 고정(pin)된다');
-  assert.ok(banner.saved > 0, '배너 메시지 id 를 저장해 재시작 후 같은 메시지를 편집한다');
-  await gateway.tick();
-  assert.ok(api.edited.some((entry) => entry.text.startsWith('🟢')), '다음 갱신은 편집으로 처리한다');
-  assert.equal(api.sent.filter((entry) => entry.text.startsWith('🟢')).length, 1, '메시지가 계속 늘어나면 안 된다');
-});
-
 test('다른 채널(PC)이 작업 중이면 텔레그램은 시작하지 않고 대기한다(중복 작업 차단)', async () => {
   const api = fakeApi([[message(94, '새 작업: 동시에 시작하면 안 되는 작업')]]);
   const lease = { acquire: () => ({ ok: false, reason: 'HELD_BY_OTHER', holder: 'cli' }), released: 0 };
@@ -355,4 +333,16 @@ test('봇이 보낸 메시지(자기 보고 포함)는 작업 지시로 실행�
   assert.equal(spawned.length, 0, '봇 자신의 메시지로 에이전트 턴을 돌리면 자기 대화 루프가 된다');
   assert.equal(gateway.queueLength(), 0);
   assert.ok(logs.some((entry) => entry.event === 'OWN_IGNORED_BOT'));
+});
+
+test('작업이 없을 때는 아무 메시지도 보내지 않는다(대기 중 소음 금지)', async () => {
+  const api = fakeApi([[]]);
+  const { gateway } = makeGateway({ api, mirrors: [] });
+  await gateway.pollOnce({ offset: 0, timeoutSec: 0 });
+  await gateway.settle();
+  await gateway.tick();
+  await gateway.tick();
+  assert.equal(api.sent.length, 0, '대기 중에는 전송 0건이어야 한다(배너/하트비트 메시지 폐지)');
+  assert.equal(api.edited.length, 0);
+  assert.equal(api.actions.length, 0, '타이핑도 작업 중일 때만 표시한다');
 });
