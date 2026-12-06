@@ -45,6 +45,87 @@ export function stripAgentNoise(raw) {
     .trim();
 }
 
+/**
+ * 턴 종료 표식 — 사용자 요구(2026-12-06): "텔레그램으로 말하면 작업이 끝난 건지 아닌지 모르겠다".
+ * 답변 본문만 오면 진행 중인지 끝난 건지 알 수 없으므로, 항상 마지막 줄에 결과를 결정적으로 붙인다.
+ */
+export function turnFooter({ ok, durationMs = 0, cancelled = false, exitCode = null, nowMs = Date.now(), tzOffsetHours = 9 } = {}) {
+  const seconds = Math.max(0, Math.round(Number(durationMs) || 0) / 1000);
+  const durationText = seconds >= 60 ? `${Math.floor(seconds / 60)}분 ${Math.round(seconds % 60)}초` : `${Math.round(seconds)}초`;
+  const at = new Date(Number(nowMs) + tzOffsetHours * 3600_000).toISOString().slice(11, 16);
+  if (cancelled) return `⏹ 중단 ${durationText}`;
+  if (ok) return `✅ 완료 ${durationText} · ${at}`;
+  return `⚠️ 실패${exitCode === null ? '' : ` (code=${exitCode})`} ${durationText}`;
+}
+
+/**
+ * 텔레그램 답변 계약 — 사용자 요구(2026-12-07): "작업이 완료되면 결과만 한글로 요약해서 보내줘".
+ *
+ * 왜 프롬프트로 넣나:
+ *   - 게이트웨이는 goose 의 최종 답변을 **그대로** 방에 옮긴다. 모델이 영어로 길게 쓰면
+ *     결과만 남기는 것은 서버 코드로 결정적으로 만들 수 없다(번역·요약은 모델 몫).
+ *   - 그래서 턴을 띄울 때 이 계약을 사용자 메시지 뒤에 붙인다. 명령 해석(parseCommand)은
+ *     **원문**으로 하고, 에이전트에 넘기는 텍스트에만 붙인다(제어 경로에 영향 없음).
+ *   - 코드/명령/에러 원문은 번역하지 말라고 명시한다(한국어 강제가 기술 출력을 망가뜨리지 않게).
+ */
+export const TELEGRAM_REPLY_CONTRACT_MARKER = '[텔레그램 답변 형식 v1]';
+export const TELEGRAM_REPLY_CONTRACT = [
+  TELEGRAM_REPLY_CONTRACT_MARKER,
+  '- 최종 답변은 한국어로 쓴다.',
+  '- 실제 결과만 3~6줄로 요약한다. 과정·도구 호출·중간 로그·추측은 쓰지 않는다.',
+  '- 끝난 것 / 안 된 것(있으면 이유) / 다음에 할 것만 남긴다.',
+  '- 단순 질문이면 질문에 대한 답만 쓴다. 인사말·서론·마무리 인사는 쓰지 않는다.',
+  '- 코드·명령·파일 경로·에러 원문은 그대로 둔다(번역 금지).',
+].join('\n');
+
+/** 사용자 메시지 뒤에 텔레그램 답변 계약을 붙인다(이미 붙어 있으면 중복하지 않는다). */
+export function buildTelegramTurnPrompt(text) {
+  const body = String(text ?? '').trim();
+  if (!body) return body;
+  if (body.includes(TELEGRAM_REPLY_CONTRACT_MARKER)) return body;
+  return `${body}\n\n${TELEGRAM_REPLY_CONTRACT}`;
+}
+
+/**
+ * 텔레그램 표시용 정리 — 사용자 요구(2026-12-06): "양식 정리해줘. 보기 어지러워. 결과만 나오게."
+ *
+ * 실측 문제: 답변에 `**굵게**`, ```코드펜스```, 빈 줄 3~4개, `- ` 불릿, 표 파이프가 그대로 나가
+ * 텔레그램(일반 텍스트)에서는 기호가 전부 노출돼 읽기 어렵다. 진행 스냅샷도 3초마다 본문 일부를
+ * 갈아끼워 화면이 어지러웠다.
+ *
+ * 규칙: 마크다운 기호를 **텔레그램이 읽기 좋은 평문**으로 바꾸고, 길면 잘라서 한 화면에 담는다.
+ */
+export function formatTelegramText(raw, { maxChars = 3_400 } = {}) {
+  let text = String(raw ?? '');
+  if (!text.trim()) return '';
+  text = text.replace(/\r\n/gu, '\n');
+  // 코드펜스는 내용만 남긴다(펜스 기호가 그대로 보이면 지저분하다).
+  text = text.replace(/^\s*```[\w-]*\s*$/gmu, '');
+  // 굵게/기울임/인라인 코드 기호 제거 — 별표·백틱이 글자로 노출되지 않게.
+  text = text.replace(/\*\*([^*\n]+)\*\*/gu, '$1');
+  text = text.replace(/__(.+?)__/gu, '$1');
+  text = text.replace(/`([^`\n]+)`/gu, '$1');
+  // 제목 기호 제거, 불릿 통일.
+  text = text.replace(/^\s{0,3}#{1,6}\s*/gmu, '');
+  text = text.replace(/^\s*[-*+]\s+/gmu, '• ');
+  // 표 파이프 → 가운뎃점(파이프가 그대로 보이면 표가 깨져 보인다).
+  text = text.split('\n').map((line) => {
+    if (!line.includes('|')) return line;
+    const cells = line.split('|').map((cell) => cell.trim()).filter(Boolean);
+    if (cells.length < 2) return line;
+    if (cells.every((cell) => /^:?-{2,}:?$/u.test(cell))) return '';   // |---|---| 구분선 제거
+    return cells.join(' · ');
+  }).join('\n');
+  // 빈 줄 정리(최대 1줄), 앞뒤 공백 제거, 자동 줄바꿈 폭 제거(텔레그램이 알아서 감싼다).
+  text = text.replace(/\n{3,}/gu, '\n\n').replace(/[ \t]+$/gmu, '').trim();
+  if (text.length > maxChars) {
+    const cut = text.slice(0, maxChars);
+    const at = Math.max(cut.lastIndexOf('\n'), Math.floor(maxChars * 0.8));
+    text = `${cut.slice(0, at).trim()}\n\n… (길어서 ${text.length - at}자 생략 · 전문은 서버 로그)`;
+  }
+  return text;
+}
+
 export function splitMessage(text, limit = TELEGRAM_TEXT_LIMIT) {
   const body = String(text ?? '').trim();
   if (!body) return [];
@@ -203,7 +284,7 @@ export function createOwnGateway({
   agentMessageCursor = null,
   log = async () => {},
   now = () => Date.now(),
-  streamIntervalMs = 3_000,
+  streamIntervalMs = 8_000,
   pollTimeoutSec = 20,
   maxQueue = 20,
   onOffset = null,
@@ -312,7 +393,8 @@ export function createOwnGateway({
     await mirror({ kind: 'control', text: `${control}: ${String(record.text).slice(0, 120)}`, meta: { ok: result?.ok !== false, elapsedMs } });
     // 작업 턴이 아직 살아 있으면 타이핑을 계속 유지하고, 아니면 멈춘다.
     if (turn?.chatId) startTyping(turn.chatId); else stopTyping();
-    await send(record.chatId, result?.text || (result?.ok ? '✅ 처리했습니다.' : '⚠️ 처리하지 못했습니다.'), { replyTo: record.messageId });
+    const controlText = formatTelegramText(String(result?.text ?? '').trim());
+    await send(record.chatId, controlText || (result?.ok ? '✅ 처리했습니다.' : '⚠️ 처리하지 못했습니다.'), { replyTo: record.messageId });
     return result;
   }
 
@@ -350,7 +432,7 @@ export function createOwnGateway({
     startTyping(record.chatId);   // 질문에 답하는 동안에도 "입력 중…" 유지
     await log({ event: 'OWN_CONSULT_START', text: String(record.text).slice(0, 120) });
     try {
-      consult.child = spawnConsult({ text: record.text, context: consultContext(), onExit: (code, info) => { track(finishConsult(code, info)); } });
+      consult.child = spawnConsult({ text: buildTelegramTurnPrompt(record.text), context: consultContext(), onExit: (code, info) => { track(finishConsult(code, info)); } });
     } catch (error) {
       await log({ event: 'OWN_CONSULT_SPAWN_FAILED', error: String(error?.code ?? error?.message ?? 'UNKNOWN').slice(0, 120) });
       await finishConsult(1, { stdout: '', stderr: '' });
@@ -401,7 +483,8 @@ export function createOwnGateway({
     startTyping(item.chatId);
     let child = null;
     try {
-      child = spawnAgent({ text: item.text, sessionId, onExit: (code, info) => { track(handleTurnExit(code, info)); } });
+      // 에이전트에는 답변 계약을 붙여 넘긴다(원문 item.text 는 미러·로그에 그대로 보존).
+      child = spawnAgent({ text: buildTelegramTurnPrompt(item.text), sessionId, onExit: (code, info) => { track(handleTurnExit(code, info)); } });
       if (child && typeof child === 'object') turn.child = child;
     } catch (error) {
       await log({ event: 'OWN_TURN_SPAWN_FAILED', error: String(error?.code ?? error?.message ?? 'UNKNOWN').slice(0, 120) });
@@ -428,13 +511,13 @@ export function createOwnGateway({
       return;
     }
     if (code !== 0 && !finalText) {
-      await finishTurn({ ok: false, text: `⚠️ 작업이 비정상 종료했습니다(code=${code}). 로그를 확인해 주세요.`, elapsedMs });
+      await finishTurn({ ok: false, text: `⚠️ 작업이 비정상 종료했습니다(code=${code}). 로그를 확인해 주세요.`, elapsedMs, exitCode: code });
       return;
     }
     await finishTurn({ ok: true, text: finalText || '✅ 작업이 끝났습니다. (응답 본문이 비어 있습니다)', elapsedMs });
   }
 
-  async function finishTurn({ ok, text, elapsedMs = null }) {
+  async function finishTurn({ ok, text, elapsedMs = null, exitCode = null }) {
     const snapshot = turn;
     turn = null;
     const duration = elapsedMs ?? (snapshot ? now() - snapshot.startedAtMs : 0);
@@ -446,7 +529,12 @@ export function createOwnGateway({
     if (snapshot?.chatId) {
       // 요청 1건 = 메시지 1건. 접수 메시지를 **최종 답변으로 편집**해 새 메시지를 만들지 않는다.
       // (사용자 지적 2026-12-06: 접수 + 답변이 2건씩 와서 어느 쪽이 답인지 헷갈린다)
-      const parts = splitMessage(String(text ?? '').trim());
+      // 결과 표식: 사용자가 텔레그램에서 "끝났는지"를 본문 해석 없이 알 수 있게 항상 붙인다.
+    const cancelled = snapshot?.cancelled === true;
+    const footer = turnFooter({ ok, durationMs: duration, cancelled, exitCode: cancelled ? null : exitCode });
+    const bodyText = formatTelegramText(String(text ?? '').trim());
+    const withFooter = bodyText ? `${bodyText}\n\n${footer}` : footer;
+    const parts = splitMessage(withFooter);
       if (snapshot.ackMessageId) {
         if (parts.length > 0) {
           try { await api.editMessage(snapshot.chatId, snapshot.ackMessageId, parts[0]); }
@@ -462,20 +550,13 @@ export function createOwnGateway({
     track(pump());
   }
 
-  /** 진행 스냅샷(3초 간격) — 마지막 assistant 텍스트를 접어서 보여준다. */
+  /** 진행 표시 — 한 줄 상태만 갱신한다(본문 미리보기를 갈아끼우면 화면이 어지럽다). */
   async function streamTick() {
     if (!turn || !turn.ackMessageId) return;
     if (now() - lastStreamAtMs < streamIntervalMs) return;
     lastStreamAtMs = now();
-    let text = '';
-    try {
-      const messages = readAgentMessages?.(turn.cursor) ?? [];
-      text = messages.length > 0 ? messages[messages.length - 1].text : '';
-    } catch { text = ''; }
     const elapsed = Math.round((now() - turn.startedAtMs) / 1000);
-    const head = `⏳ 작업 중 · ${elapsed}초`;
-    const preview = text ? `\n\n${text.length > 600 ? `${text.slice(-600)}` : text}` : '\n\n(도구 실행 중…)';
-    const edited = await api.editMessage(turn.chatId, turn.ackMessageId, `${head}${preview}`);
+    const edited = await api.editMessage(turn.chatId, turn.ackMessageId, `⏳ 작업 중 · ${elapsed}초`);
     if (edited?.ok) stats.streamEdits += 1;
   }
 
@@ -596,7 +677,14 @@ export function spawnGooseAgent({ text, sessionId = null, gooseBin = '/root/.loc
   const limit = String(maxTurns ?? process.env.GOOSE_OWN_MAX_TURNS ?? '200');
   // sessionId 가 없으면 세션을 이어붙이지 않는다(-r/--session-id 생략) → 질문용 임시 세션.
   const resumeArgs = sessionId ? ['-r', '--session-id', String(sessionId)] : [];
-  const args = ['run', ...resumeArgs, '-t', String(text), '-q', '--max-turns', limit];
+  // 세션에 저장된 확장 목록(enabled_extensions)은 새 확장을 자동으로 반영하지 않는다.
+  // 그래서 MCP 확장은 `--with-extension` 으로 매 실행마다 주입한다(환경변수로 on/off).
+  const extraExtensions = String(process.env.GOOSE_OWN_EXTRA_EXTENSIONS ?? '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .flatMap((spec) => ['--with-extension', spec]);
+  const args = ['run', ...resumeArgs, '-t', String(text), '-q', '--max-turns', limit, ...extraExtensions];
   const child = spawn(gooseBin, args, { cwd, env: { ...process.env, GOOSE_MODE: 'auto', ...env }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '';
   let stderr = '';

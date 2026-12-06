@@ -151,7 +151,8 @@ test('일반 메시지는 ACK → 턴 실행 → 최종 답변 순서로 처리�
   assert.equal(texts[0], ACK_TEXT);
   const edited = api.edited.map((entry) => entry.text);
   // 요청 1건 = 메시지 1건: 접수 메시지를 최종 답변으로 편집한다(새 메시지 금지).
-  assert.ok(edited.includes('작업 결과입니다.'), '최종 답변은 접수 메시지를 편집해 1건으로 보낸다');
+  // 본문 + 완료 표식(— ✅ 작업 완료 …) 한 건으로 편집된다.
+  assert.ok(edited.some((text) => text.startsWith('작업 결과입니다.') && /✅ 완료 \d/u.test(text)), '최종 답변은 접수 메시지를 편집해 1건으로 보낸다');
   assert.equal(api.sent.length, 1, '추가 전송이 없어야 한다(2건씩 오던 문제)');
 });
 
@@ -172,7 +173,7 @@ test('턴은 직렬화된다(두 번째 메시지는 첫 턴이 끝난 뒤 실�
   exits.shift()(0);
   await gateway.settle();
   assert.equal(spawned.length, 2, '첫 턴이 끝나면 대기 메시지가 실행된다');
-  assert.equal(spawned[1].text, '둘째 작업');
+  assert.ok(spawned[1].text.startsWith('둘째 작업'), `원문이 보존되어야 한다: ${spawned[1].text}`);
 });
 
 test('허용목록 밖 발신자는 아무 것도 실행하지 않는다', async () => {
@@ -380,6 +381,73 @@ test('goose stdout 이 답변의 정본이다(세션 DB 누락 시에도 빈 답
   await gateway.pollOnce({ offset: 0, timeoutSec: 0 });
   await gateway.settle();
   const edited = api.edited.map((entry) => entry.text);
-  assert.ok(edited.includes('PONG'), `stdout 본문이 답변으로 나가야 한다: ${JSON.stringify(edited)}`);
+  assert.ok(edited.some((text) => text.startsWith('PONG')), `stdout 본문이 답변으로 나가야 한다: ${JSON.stringify(edited)}`);
   assert.ok(!edited.some((entry) => entry.includes('비어 있습니다')), '빈 답변 문구가 나가면 안 된다');
+});
+
+test('턴 종료 표식: 완료/중단/비정상을 결정적으로 구분한다(텔레그램에서 끝난 건지 알 수 있게)', async () => {
+  const { turnFooter } = await import('./own-gateway.mjs');
+  const base = Date.UTC(2026, 11, 6, 10, 7, 36);
+  assert.equal(turnFooter({ ok: true, durationMs: 53_000, nowMs: base }), '✅ 완료 53초 · 19:07');
+  assert.match(turnFooter({ ok: true, durationMs: 127_000, nowMs: base }), /^✅ 완료 2분 7초/u);
+  assert.equal(turnFooter({ cancelled: true, durationMs: 4_000, nowMs: base }), '⏹ 중단 4초');
+  assert.match(turnFooter({ ok: false, durationMs: 9_000, exitCode: 1, nowMs: base }), /^⚠️ 실패 \(code=1\)/u);
+});
+
+test('텔레그램 답변 계약: 완료 답변은 한국어 결과 요약만 남기라고 지시한다(사용자 요구 2026-12-07)', async () => {
+  const { buildTelegramTurnPrompt, TELEGRAM_REPLY_CONTRACT_MARKER } = await import('./own-gateway.mjs');
+  const wrapped = buildTelegramTurnPrompt('차트 화면 고쳐줘');
+  assert.ok(wrapped.startsWith('차트 화면 고쳐줘'), '사용자 원문은 맨 앞에 그대로 둔다');
+  assert.ok(wrapped.includes(TELEGRAM_REPLY_CONTRACT_MARKER), '답변 계약이 붙어야 한다');
+  assert.match(wrapped, /한국어/u);
+  assert.match(wrapped, /결과만 3~6줄로 요약/u);
+  assert.match(wrapped, /번역 금지/u, '코드·에러 원문은 번역하지 말라고 명시한다');
+  // 이미 붙은 텍스트에 또 붙이지 않는다(재개·재실행 시 계약이 쌓이지 않게).
+  assert.equal(buildTelegramTurnPrompt(wrapped), wrapped);
+  assert.equal(buildTelegramTurnPrompt('   '), '');
+});
+
+test('텔레그램 에이전트 턴에는 답변 계약이 붙고, 제어 명령 경로에는 붙지 않는다', async () => {
+  const api = fakeApi([[message(31, '리서치 요약 돌려줘')], [message(32, '/status')]]);
+  const controls = [];
+  const { gateway, spawned } = makeGateway({
+    api,
+    runControl: async ({ control }) => { controls.push(control); return { ok: true, text: '📊 ✅ 완료' }; },
+  });
+  await gateway.pollOnce({ offset: 0, timeoutSec: 0 });
+  await gateway.settle();
+  assert.equal(spawned.length, 1);
+  assert.match(spawned[0].text, /^리서치 요약 돌려줘[\s\S]*텔레그램 답변 형식 v1/u, '에이전트 턴에는 원문 + 답변 계약이 간다');
+
+  const second = await gateway.pollOnce({ offset: 2, timeoutSec: 0 });
+  await gateway.settle();
+  assert.deepEqual(controls, ['status'], '제어 명령은 원문 그대로 해석된다');
+  assert.equal(spawned.length, 1, '제어 명령은 에이전트 턴을 띄우지 않는다');
+});
+
+test('텔레그램 표시 정리: 마크다운 기호/코드펜스/표 파이프를 걷어내고 결과만 남긴다', async () => {
+  const { formatTelegramText } = await import('./own-gateway.mjs');
+  const raw = [
+    '**[상태]**',
+    '```',
+    '서비스 5개 active',
+    '```',
+    '| 항목 | 내용 |',
+    '|---|---|',
+    '| ACK | 22건 |',
+    '- 첫째',
+    '- 둘째',
+    '',
+    '',
+  ].join('\n');
+  const out = formatTelegramText(raw);
+  assert.doesNotMatch(out, /\*\*|```|\|/u, `기호가 남아 있다: ${JSON.stringify(out)}`);
+  assert.match(out, /^\[상태\]$/mu);
+  assert.match(out, /ACK · 22건/u);
+  assert.match(out, /• 첫째\n• 둘째/u);
+  assert.doesNotMatch(out, /\n{3,}/u);
+  // 길면 잘라서 한 화면에 담는다(텔레그램 4096자 제한 회피).
+  const long = formatTelegramText('가'.repeat(5_000), { maxChars: 1_000 });
+  assert.ok(long.length <= 1_200, `너무 길다: ${long.length}`);
+  assert.match(long, /생략/u);
 });
