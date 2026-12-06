@@ -47,7 +47,7 @@ test('SIGTERM 을 무시하는 작업도 제한 시간 후 SIGKILL 로 실제 �
   });
   upsertTask(root, { taskId: 'LONG-1', role: 'worker', pid: child.pid, pgid: child.pid, starttime: entry.starttime, state: 'RUNNING', goal: '테스트 장기 작업' });
 
-  const result = await stopTasks({ stateRoot: root, loopId: 'app-dev', reason: 'USER_STOP', by: 'test', termGraceMs: 700, killGraceMs: 2500 });
+  const result = await stopTasks({ stateRoot: root, loopId: 'app-dev', reason: 'USER_STOP', by: 'test', termGraceMs: 700, killGraceMs: 2500, includeGatewayWork: false });
 
   assert.equal(result.ok, true, `전 프로세스 종료 실패: ${JSON.stringify(result.survived)}`);
   assert.equal(result.verification.allGone, true);
@@ -63,14 +63,14 @@ test('정상 작업(SIGTERM 준수)은 SIGKILL 없이 종료된다', async () =>
   const { child, entry } = spawnTask('setInterval(()=>{}, 1000);');
   upsertTask(root, { taskId: 'NICE-1', role: 'worker', pid: child.pid, pgid: child.pid, starttime: entry.starttime, state: 'RUNNING' });
 
-  const result = await stopTasks({ stateRoot: root, loopId: 'app-dev', reason: 'USER_STOP', by: 'test', termGraceMs: 4000, killGraceMs: 2000 });
+  const result = await stopTasks({ stateRoot: root, loopId: 'app-dev', reason: 'USER_STOP', by: 'test', termGraceMs: 4000, killGraceMs: 2000, includeGatewayWork: false });
   assert.equal(result.ok, true);
   assert.equal(isSameProcess(child.pid, entry.starttime).alive, false);
 });
 
 test('대상이 없어도 STOPPED 는 기록된다(자동 재개 차단은 프로세스 유무와 무관)', async () => {
   const root = tempRoot('empty');
-  const result = await stopTasks({ stateRoot: root, loopId: 'app-dev', reason: 'USER_STOP', by: 'test' });
+  const result = await stopTasks({ stateRoot: root, loopId: 'app-dev', reason: 'USER_STOP', by: 'test', includeGatewayWork: false });
   assert.equal(result.ok, true);
   assert.equal(result.targets.length, 0);
   const doc = readStopState(root, 'app-dev');
@@ -89,7 +89,7 @@ test('pid 재사용(starttime 불일치)은 대상으로 삼지 않는다', () =
   try {
     // 등록 starttime 을 일부러 다르게 해 "다른 프로세스"로 만든다.
     upsertTask(root, { taskId: 'REUSE-1', role: 'worker', pid: child.pid, pgid: child.pid, starttime: Number(entry.starttime) + 777, state: 'RUNNING' });
-    const resolved = resolveTargets({ stateRoot: root, loopId: 'app-dev' });
+    const resolved = resolveTargets({ stateRoot: root, loopId: 'app-dev', includeGatewayWork: false });
     assert.equal(resolved.roots.includes(child.pid), false, '재사용된 pid 는 대상이 아니다');
   } finally {
     child.kill('SIGKILL');

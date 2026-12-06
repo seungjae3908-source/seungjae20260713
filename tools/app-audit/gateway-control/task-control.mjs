@@ -11,7 +11,7 @@
 import { execFile } from 'node:child_process';
 import { readFileSync, existsSync } from 'node:fs';
 import { collectTree, isSameProcess, listProcesses, readProcEntry } from './proc-table.mjs';
-import { readRegistry, recordStopped, attachStopVerification, upsertTask, patchTask, appendCommandLog } from './state-store.mjs';
+import { readRegistry, readStopState, recordStopped, attachStopVerification, upsertTask, patchTask, appendCommandLog } from './state-store.mjs';
 
 export const STOP_CONTRACT = 'goose-gateway-control-stop/v1';
 export const TERM_GRACE_MS = 6_000;
@@ -37,6 +37,27 @@ export function protectedPidSet({ selfPid = process.pid, processes = null } = {}
     if (Number.isSafeInteger(pm2Pid) && pm2Pid > 0) set.add(pm2Pid);
   } catch { /* pm2 pid 파일 없음 */ }
   return set;
+}
+
+/**
+ * 실제 개발 작업(DeepSeek 세션)은 Goose Gateway 가 만든 자식 프로세스들이다.
+ * 예전에는 run-ai-dev-cycle 로 띄운 작업만 registry 에 등록되어, Gateway 세션 안에서
+ * 돌아가는 작업은 /stop 대상이 하나도 없었다(= "끝났다"고 답하고 계속 실행).
+ * 여기서는 registry 와 무관하게 /proc 에서 "Gateway 의 자식"을 실제로 찾아낸다.
+ * Gateway 자신과 그 부모(tmux)는 절대 root 에 넣지 않는다.
+ */
+export function discoverGatewayWorkRoots({ processes = null, pattern = /^(?:\S*\/)?goose\s+gateway\s+start/u } = {}) {
+  const table = processes ?? listProcesses();
+  // cmdline 선두가 goose 실행 파일일 때만 Gateway 로 본다.
+  // (tmux cmdline 안에 "goose gateway start" 문자열이 들어 있어 단순 포함검사는 tmux 를 Gateway 로 오인한다.)
+  const gatewayPids = new Set(table.filter((entry) => pattern.test(String(entry.cmdline ?? '').trim())).map((entry) => entry.pid));
+  if (gatewayPids.size === 0) return { gatewayPids: [], roots: [] };
+  const roots = table
+    .filter((entry) => gatewayPids.has(Number(entry.ppid)))
+    .filter((entry) => !gatewayPids.has(entry.pid))
+    .filter((entry) => entry.alive !== false && entry.state !== 'Z')
+    .map((entry) => entry.pid);
+  return { gatewayPids: [...gatewayPids], roots: [...new Set(roots)] };
 }
 
 export function isDockerAvailable() {
@@ -75,7 +96,7 @@ function sleep(ms) { return new Promise((done) => { setTimeout(done, ms); }); }
  * 종료 대상 계산.
  * registry 의 살아있는 작업 + 추가 roots + 그 자손 전체.
  */
-export function resolveTargets({ stateRoot, loopId = null, extraRoots = [], processes = null } = {}) {
+export function resolveTargets({ stateRoot, loopId = null, extraRoots = [], processes = null, includeGatewayWork = true } = {}) {
   const table = processes ?? listProcesses();
   const registry = readRegistry(stateRoot);
   const tasks = registry.tasks.filter((task) => (loopId ? task.loopId === loopId : true));
@@ -101,9 +122,16 @@ export function resolveTargets({ stateRoot, loopId = null, extraRoots = [], proc
     const entry = readProcEntry(id);
     if (entry && entry.alive) roots.push(id);
   }
+  const gatewayWork = includeGatewayWork ? discoverGatewayWorkRoots({ processes: table }) : { gatewayPids: [], roots: [] };
+  for (const pid of gatewayWork.roots) {
+    const id = Number(pid);
+    if (!Number.isSafeInteger(id) || id <= 0) continue;
+    if (gatewayWork.gatewayPids.includes(id)) continue;
+    roots.push(id);
+  }
   const uniqueRoots = [...new Set(roots)];
   const tree = collectTree(uniqueRoots, table);
-  return { tasks, roots: uniqueRoots, tree, startTimeByPid, registry };
+  return { tasks, roots: uniqueRoots, tree, startTimeByPid, registry, gatewayWork };
 }
 
 /** SIGKILL 후에도 남았는지 확인해 "실제로 죽었다"를 증명한다. */
@@ -145,10 +173,12 @@ export async function stopTasks({
   stopDocker = true,
   protectedPids = null,
   processes = null,
+  noSignal = false,
+  includeGatewayWork = true,
   nowMs = Date.now(),
 } = {}) {
   if (!stateRoot) throw new Error('STATE_ROOT_REQUIRED');
-  const before = resolveTargets({ stateRoot, loopId, extraRoots, processes });
+  const before = resolveTargets({ stateRoot, loopId, extraRoots, processes, includeGatewayWork });
   const protectedSet = protectedPids ?? protectedPidSet({ processes });
   const dockerIds = [...new Set([...before.tasks.flatMap((task) => task.dockerIds ?? []), ...discoverDockerIdsFromTree(before.tree)])];
 
@@ -186,8 +216,13 @@ export async function stopTasks({
   // 2) 그룹 단위 SIGTERM(자손까지 함께) → 개별 SIGTERM
   const groupRoots = [...new Set(eligible.filter((entry) => entry.depth === 0).map((entry) => entry.pgid || entry.pid))];
   const signals = [];
-  for (const pgid of groupRoots) signals.push(signalTarget(pgid, 'SIGTERM', { pgid: true }));
-  for (const entry of eligible) signals.push(signalTarget(entry.pid, 'SIGTERM'));
+  if (noSignal) {
+    // 테스트 전용: 실제 신호를 보내지 않고 대상 계산/영속화/검증 경로만 실행한다.
+    signals.push({ pid: null, signal: 'SKIPPED_NO_SIGNAL', ok: false, code: 'NO_SIGNAL' });
+  } else {
+    for (const pgid of groupRoots) signals.push(signalTarget(pgid, 'SIGTERM', { pgid: true }));
+    for (const entry of eligible) signals.push(signalTarget(entry.pid, 'SIGTERM'));
+  }
 
   // 3) 제한 시간 대기(폴링). 모두 사라지면 즉시 종료.
   const deadline = Date.now() + Math.max(500, termGraceMs);
@@ -199,7 +234,7 @@ export async function stopTasks({
 
   // 4) SIGKILL — 살아남은 그 작업에만.
   const killed = [];
-  if (!after.allGone) {
+  if (!noSignal && !after.allGone) {
     for (const survivor of after.survived) {
       killed.push(signalTarget(survivor.pgid || survivor.pid, 'SIGKILL', { pgid: true }));
       killed.push(signalTarget(survivor.pid, 'SIGKILL'));
@@ -272,6 +307,44 @@ export async function stopTasks({
     stoppedDoc: stopped,
     atIso: new Date(nowMs).toISOString(),
   });
+}
+
+/**
+ * STOPPED 상태를 실제로 강제한다.
+ *
+ * 왜 필요한가:
+ *   진행 중인 턴(turn)은 /stop 을 받아도 즉시 끝나지 않는다. 에이전트는 다음 도구 호출을
+ *   계속 만들고, 그때마다 Gateway 가 자식 프로세스를 새로 만든다. 한 번 kill 하고 끝내면
+ *   "끝났다"고 보고한 뒤에도 작업이 계속되는 바로 그 증상이 재현된다.
+ *   따라서 STOPPED 인 동안에는 새로 생긴 작업 자손을 반복해서 제거한다.
+ *   /resume(recordRunning) 이 되면 즉시 멈춘다 — 사용자가 재개를 명시한 경우만 예외다.
+ */
+export async function enforceStop({ stateRoot, loopId = 'app-dev', maxTargets = 64, nowMs = Date.now(), processes = null, noSignal = false } = {}) {
+  if (!stateRoot) throw new Error('STATE_ROOT_REQUIRED');
+  const stop = readStopState(stateRoot, loopId);
+  if (!stop || stop.state !== 'STOPPED') return { enforced: false, reason: 'NOT_STOPPED', killed: [], checked: 0 };
+  const table = processes ?? listProcesses();
+  const discovered = discoverGatewayWorkRoots({ processes: table });
+  const protectedSet = protectedPidSet({ processes: table });
+  const tree = collectTree(discovered.roots, table);
+  const eligible = tree
+    .filter((entry) => !protectedSet.has(entry.pid))
+    .filter((entry) => entry.pid !== process.pid)
+    .filter((entry) => entry.alive !== false && entry.state !== 'Z')
+    .slice(0, maxTargets);
+  const killed = [];
+  if (noSignal) return { enforced: false, reason: 'NO_SIGNAL', stopSeq: stop.stopSeq, killed: [], checked: eligible.length, verification: verifyGone(eligible) };
+  for (const entry of eligible) {
+    const result = signalTarget(entry.pgid || entry.pid, 'SIGKILL', { pgid: true });
+    killed.push({ pid: entry.pid, pgid: entry.pgid, comm: entry.comm, ok: result.ok, code: result.code ?? null });
+    if (!result.ok) killed.push({ ...signalTarget(entry.pid, 'SIGKILL'), comm: entry.comm });
+  }
+  const verification = verifyGone(eligible);
+  if (killed.length > 0) {
+    attachStopVerification(stateRoot, { ...verification, checked: eligible.length, enforcedAtIso: new Date(nowMs).toISOString() });
+    appendCommandLog(stateRoot, { event: 'STOP_ENFORCED', loopId, stopSeq: stop.stopSeq, checked: eligible.length, killed: killed.filter((k) => k.ok).length, survived: verification.survived });
+  }
+  return { enforced: killed.length > 0, reason: killed.length > 0 ? 'KILLED_NEW_WORK' : 'NO_NEW_WORK', stopSeq: stop.stopSeq, killed, checked: eligible.length, verification };
 }
 
 /** 살아있는 추적 작업(중복 실행 차단 판정용). */

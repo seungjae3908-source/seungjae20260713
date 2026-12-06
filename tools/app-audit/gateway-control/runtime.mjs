@@ -132,8 +132,11 @@ export function createRuntime({
       await log({ event: 'RESUME_REFUSED_NO_STOP_STATE', state: stopDoc?.state ?? null, by });
       return { contract: RUNTIME_CONTRACT, ok: false, reason: 'RESUME_REFUSED_NO_STOP_STATE' };
     }
-    // 종료 확인: 이전 작업 트리가 남아 있으면 재개하지 않는다(중복 실행 방지).
-    const resolved = resolveTargets({ stateRoot, loopId });
+    // 종료 확인: "이전 작업 트리"만 본다.
+    // Gateway 자식 전체를 보면 사용자가 채팅을 칠 때마다 생기는 셸까지 '이전 작업'으로 오인해
+    // /resume 이 영구히 거부된다(실측: 매 시도마다 새 bash pid 가 잡혀 재개 불가).
+    // 따라서 registry 에 등록된 실제 워커 트리만 중복 실행 판정에 쓴다.
+    const resolved = resolveTargets({ stateRoot, loopId, includeGatewayWork: false });
     const survivors = resolved.tree.filter((entry) => isSameProcess(entry.pid, entry.starttime).alive);
     if (survivors.length > 0) {
       await log({ event: 'RESUME_REFUSED_CHILD_ALIVE', survivors: survivors.map((entry) => entry.pid), by });

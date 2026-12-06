@@ -22,11 +22,11 @@ import { formatStatusText, readLoopCheckpoint } from './status-report.mjs';
 import { answerQuestion, buildChatFacts, loadFreeChatProvider } from './chat-responder.mjs';
 import { appendDirective, readPendingDirectives } from './directive-inbox.mjs';
 import { enqueueInstruction, finishInstruction, instructionStats, markSupersededDuplicates, recoverInstructions, takeNextInstruction } from './instruction-queue.mjs';
-import { liveTasks } from './task-control.mjs';
+import { enforceStop, liveTasks } from './task-control.mjs';
 import { existsSync as fsExists, readFileSync as fsReadFileSync } from 'node:fs';
 import {
-  acquirePollerLock, loadAppBotConfig, loadGooseBotConfig, normalizeUpdate, parseEnvFile,
-  readOffset, releasePollerLock, sendTelegramMessage, writeOffset,
+  acquirePollerLock, loadAppBotConfig, loadGooseBotConfig, loadWorkReportConfig, normalizeUpdate, parseEnvFile,
+  readOffset, releasePollerLock, sendTelegramMessage, sendWorkReport, writeOffset,
 } from './telegram-transport.mjs';
 import { appendCommandLog, controlPath } from './state-store.mjs';
 import { createReceivePipeline, RECEIVE_CONTRACT, ACK_SLA_MS } from './receive-loop.mjs';
@@ -149,6 +149,8 @@ if (sub === 'dispatch') {
   await appendCommandLog(STATE_ROOT, { event: 'DISPATCHER_START', pid: process.pid, recovered, dedupe });
   let processed = 0;
   while (!stopping) {
+    // STOPPED 인 동안에는 새로 생긴 Gateway 작업 자손을 계속 제거한다(진행 중 턴 강제 중단).
+    try { await enforceStop({ stateRoot: STATE_ROOT, loopId: LOOP_ID }); } catch (error) { await appendCommandLog(STATE_ROOT, { event: 'STOP_ENFORCE_ERROR', error: String(error?.message ?? error).slice(0, 120) }); }
     const busy = liveTasks(STATE_ROOT, LOOP_ID).filter((task) => task.role !== 'watchdog').length > 0;
     if (busy) {
       if (hasFlag('--once')) { print({ ok: true, reason: 'BUSY', processed }); break; }
@@ -194,11 +196,12 @@ if (sub === 'dispatch') {
     finishInstruction(STATE_ROOT, item.id, { status, result: reply });
     processed += 1;
     await appendCommandLog(STATE_ROOT, { event: 'DISPATCH_DONE', seq: item.seq, id: item.id, status, kind: item.kind });
-    if (hasFlag('--send') && cfg.token && cfg.chatId) {
+    if (hasFlag('--send')) {
+      // 작업 보고는 DeepSeek 전용 봇/전용 채팅으로만 보낸다(자동매매방 금지).
       // 발송 실패(네트워크/타임아웃)가 처리기를 죽이면 대기열이 멈춘다 → 반드시 격리한다.
       let sent = { ok: false, status: 0, description: 'NOT_ATTEMPTED' };
       try {
-        sent = await sendTelegramMessage(cfg.token, argValue('--send-to', cfg.chatId), reply);
+        sent = await sendWorkReport(REPO, reply, { chatId: argValue('--send-to', null) });
       } catch (error) {
         sent = { ok: false, status: 0, description: String(error?.code ?? error?.message ?? 'SEND_FAILED').slice(0, 80) };
       }
@@ -217,8 +220,7 @@ if (sub === 'ask' || sub === 'chat-serve') {
   const text = argValue('--text', null) ?? argv.slice(1).filter((token) => !token.startsWith('--')).join(' ');
   const handled = await handleMessage({ text, userId: allow.users[0] ?? 'cli', chatId: allow.chats[0] ?? 'cli', deps, transport: 'cli-chat' });
   if (hasFlag('--send')) {
-    const cfg = loadAppBotConfig(REPO);
-    const sent = await sendTelegramMessage(cfg.token, cfg.chatId, handled.reply);
+    const sent = await sendWorkReport(REPO, handled.reply);
     print({ kind: handled.kind, ok: handled.ok, sent, reply: handled.reply });
   } else {
     print(hasFlag('--json') ? handled : handled.reply);
@@ -244,24 +246,19 @@ if (sub === 'poll') {
   const evidence = [];
 
   // 실제 응답은 항상 8초 안에 끝나는 단일 호출로 제한한다(발송이 수신을 오래 붙잡지 않게).
-  const unreachableChats = new Set(); // "chat not found" 를 반복하면 매번 9초씩 버린다 → 기억한다.
+  // 라우팅: 수신은 app bot(또는 주입)이지만, 응답은 반드시 DeepSeek 전용 봇 → 전용 채팅으로 보낸다.
+  //   (예전에는 app bot + TELEGRAM_CHAT_ID 로 보냈고, 그 값이 자동매매방과 같아서 작업 보고가 섞였다.)
+  const workCfg = loadWorkReportConfig(REPO);
   const sendWithFallback = async (chatId, text) => {
     if (dryRun) { print({ dryRun: true, chatId, preview: String(text).split('\n')[0] }); return { ok: true, status: 0, description: 'DRY_RUN' }; }
-    if (unreachableChats.has(String(chatId)) && cfg.chatId) {
-      try { return await sendTelegramMessage(cfg.token, cfg.chatId, text, { timeoutMs: 8_000 }); }
-      catch (error) { return { ok: false, status: 0, description: String(error?.code ?? 'SEND_FAILED').slice(0, 80) }; }
+    const target = chatId && String(chatId) !== String(workCfg.autoTradingChatId) ? String(chatId) : workCfg.chatId;
+    try {
+      const sent = await sendWorkReport(REPO, text, { chatId: target, timeoutMs: 8_000 });
+      await appendCommandLog(STATE_ROOT, { event: 'WORK_REPORT_SENT', bot: sent.bot ?? 'goose', chatId: sent.chatId, ok: sent.ok === true, status: sent.status ?? 0, redirected: sent.redirectedFromAutoTradingRoom === true });
+      return sent;
+    } catch (error) {
+      return { ok: false, status: 0, description: String(error?.code ?? error?.message ?? 'SEND_FAILED').slice(0, 80) };
     }
-    let sent;
-    try { sent = await sendTelegramMessage(cfg.token, chatId || cfg.chatId, text, { timeoutMs: 8_000 }); }
-    catch (error) { sent = { ok: false, status: 0, description: String(error?.code ?? error?.message ?? 'SEND_FAILED').slice(0, 80) }; }
-    if (!sent.ok && /chat not found/iu.test(String(sent.description ?? ''))) unreachableChats.add(String(chatId));
-    if (!sent.ok && cfg.chatId && String(cfg.chatId) !== String(chatId)) {
-      try {
-        const fallback = await sendTelegramMessage(cfg.token, cfg.chatId, text, { timeoutMs: 8_000 });
-        sent = { ...fallback, fallbackFrom: chatId };
-      } catch { /* 발송 실패는 로그만 남기고 계속 */ }
-    }
-    return sent;
   };
 
   const pipeline = createReceivePipeline({
@@ -394,7 +391,9 @@ if (sub === 'latency') {
 /* ── 기존 Goose 봇 연동(수신 소비자 교체 없음, 모든 문장 처리) ─────────── */
 if (sub === 'bridge') {
   const goose = loadGooseBotConfig();
-  const pairedChatId = String(argValue('--chat-id', '6174128992'));
+  // 브리지도 동일한 작업 보고 라우팅을 쓴다: 자동매매방 chat id 는 절대 목적지가 될 수 없다.
+  const bridgeWorkCfg = loadWorkReportConfig(REPO);
+  const pairedChatId = String(argValue('--chat-id', bridgeWorkCfg.chatId));
   if (!goose.token) { print({ ok: false, reason: 'GOOSE_BOT_TOKEN_MISSING' }); process.exit(2); }
   if (!hasFlag('--dry-run')) {
     try { await fetch(`https://api.telegram.org/bot${goose.token}/getMe`, { signal: AbortSignal.timeout(8_000) }); } catch { /* 무시 */ }
@@ -419,7 +418,10 @@ if (sub === 'bridge') {
   // 사용자가 보낸 "추가 지시"가 바로 그 필터에 걸려 응답이 없던 것이 실제 버그였다 → 모든 문장을 처리한다.
   const bridgeSend = async (chatId, text) => {
     if (dryRun) { print({ dryRun: true, chatId, preview: String(text).split('\n')[0] }); return { ok: true, status: 0, description: 'DRY_RUN' }; }
-    try { return await sendTelegramMessage(goose.token, chatId || pairedChatId, text, { timeoutMs: 8_000 }); }
+    try {
+      const target = chatId && String(chatId) !== String(bridgeWorkCfg.autoTradingChatId) ? String(chatId) : pairedChatId;
+      return await sendWorkReport(REPO, text, { chatId: target, timeoutMs: 8_000 });
+    }
     catch (error) { return { ok: false, status: 0, description: String(error?.code ?? error?.message ?? 'SEND_FAILED').slice(0, 80) }; }
   };
   const pipeline = createReceivePipeline({

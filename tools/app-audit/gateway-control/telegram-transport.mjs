@@ -38,6 +38,48 @@ export function loadGooseBotConfig() {
   return { token: String(env.TELEGRAM_BOT_TOKEN ?? '').trim(), source: '/root/.config/goose/telegram.env' };
 }
 
+/** DeepSeek(개발) 작업 채팅의 기본값 — Goose Gateway 가 실제로 대화하는 사용자 채팅. */
+export const DEFAULT_WORK_CHAT_ID = '6174128992';
+
+/**
+ * 작업 보고 전용 라우팅.
+ *
+ * 사고 원인: `loadAppBotConfig().chatId` 는 api-server/.env 의 TELEGRAM_CHAT_ID 를 그대로 쓴다.
+ * 운영에서는 그 값이 TELEGRAM_AUTO_TRADING_CHAT_ID 와 **같은 자동매매방**이다. 그래서
+ * 시작/진행/완료/오류 보고와 /status·/stop·/resume 응답이 전부 자동매매방으로 갔다.
+ *
+ * 원칙:
+ *   1) 작업 보고는 DeepSeek 전용 봇(Goose 봇) 토큰으로 보낸다.
+ *   2) 목적지는 사용자와의 전용 채팅이며, 자동매매방 chat id 와 절대 같을 수 없다.
+ *   3) 자동매매방(시세·매매 신호)은 기존 api-server 경로가 그대로 담당한다 — 여기서 건드리지 않는다.
+ */
+export function loadWorkReportConfig(repoRoot, { env = process.env } = {}) {
+  const goose = loadGooseBotConfig();
+  const app = loadAppBotConfig(repoRoot);
+  const autoRoom = String(env.TELEGRAM_AUTO_TRADING_CHAT_ID ?? app.chatId ?? '').trim();
+  const explicit = String(env.DEEPSEEK_WORK_CHAT_ID ?? env.GOOSE_WORK_CHAT_ID ?? '').trim();
+  const requested = explicit || DEFAULT_WORK_CHAT_ID;
+  const redirect = autoRoom && requested === autoRoom;
+  const chatId = redirect ? DEFAULT_WORK_CHAT_ID : requested;
+  return {
+    token: goose.token,
+    chatId,
+    bot: 'goose',
+    source: explicit ? 'env:DEEPSEEK_WORK_CHAT_ID' : `default:${DEFAULT_WORK_CHAT_ID}`,
+    autoTradingChatId: autoRoom || null,
+    redirectedFromAutoTradingRoom: redirect === true,
+  };
+}
+
+/** 작업 보고 채널로만 발송한다(자동매매방으로는 절대 보내지 않는다). */
+export async function sendWorkReport(repoRoot, text, { env = process.env, timeoutMs = 20_000, chatId = null } = {}) {
+  const cfg = loadWorkReportConfig(repoRoot, { env });
+  const target = chatId && String(chatId) !== String(cfg.autoTradingChatId) ? String(chatId) : cfg.chatId;
+  if (!cfg.token) return { ok: false, status: 0, description: 'WORK_BOT_TOKEN_MISSING', chatId: target };
+  const sent = await sendTelegramMessage(cfg.token, target, text, { timeoutMs });
+  return { ...sent, chatId: target, bot: cfg.bot, redirectedFromAutoTradingRoom: cfg.redirectedFromAutoTradingRoom };
+}
+
 async function botApi(token, method, payload = null, { timeoutMs = 35_000 } = {}) {
   const url = `https://api.telegram.org/bot${token}/${method}`;
   const options = { signal: AbortSignal.timeout(timeoutMs) };
