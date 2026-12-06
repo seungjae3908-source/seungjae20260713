@@ -362,6 +362,64 @@ if (sub === 'queue') {
  * 여기서는 폴링 루프가 에이전트 턴(자식 프로세스)에 막히지 않는다 → 중단이 즉시 먹는다.
  * 제어(중단/재개/상태)는 기존 `ask` 경로(handleMessage)를 서브프로세스로 호출해 단일 규칙을 재사용한다.
  */
+
+/* ── 작업 중 질문 병렬 응답(Codex/Claude 처럼 "작업하면서 말 걸기") ────────────
+ * 진행 중인 작업 턴은 그대로 두고, **다른 프로세스**(세션 공유 금지)가 답한다.
+ * 근거는 진행 중 세션의 최근 assistant 기록이며, 기록에 없는 것은 추측하지 않는다.
+ * 자원이 부족하면(MemAvailable < GATEWAY_CONSULT_MIN_FREE_MB) 병렬 응답을 건너뛰고 큐에 맡긴다.
+ */
+const CONSULT_TIMEOUT_MS = Number(process.env.GATEWAY_CONSULT_TIMEOUT_MS ?? '') || 180_000;
+const CONSULT_MIN_FREE_MB = Number(process.env.GATEWAY_CONSULT_MIN_FREE_MB ?? '') || 700;
+
+function memAvailableMb() {
+  try {
+    const raw = readFileSync('/proc/meminfo', 'utf8');
+    const kb = Number(/MemAvailable:\s+(\d+)\s*kB/u.exec(raw)?.[1] ?? 0);
+    return kb > 0 ? Math.round(kb / 1024) : 0;
+  } catch { return 0; }
+}
+
+/** 병렬 질문 응답을 띄울 만한 여유가 있는가(모르면 보수적으로 판단). */
+function consultResourceOk() {
+  const mb = memAvailableMb();
+  if (mb === 0) return false;
+  return mb >= CONSULT_MIN_FREE_MB;
+}
+
+function buildConsultPrompt({ text, context }) {
+  return [
+    '역할: 사용자의 텔레그램 비서. 지금 다른 세션에서 실제 작업이 백그라운드로 계속 돌고 있다.',
+    '사용자가 작업 중에 질문을 보냈다. 아래 [진행 기록]만 근거로 즉시 답한다.',
+    '',
+    '[진행 기록]',
+    String(context ?? '').trim() || '(아직 남은 기록이 없다 — 작업이 방금 시작됐을 수 있다)',
+    '',
+    '[사용자 질문]',
+    String(text ?? '').trim(),
+    '',
+    '규칙:',
+    '1) 텔레그램으로 바로 보낼 한국어 답변만 쓴다. 인사·서론·메타설명 금지, 4000자 이내.',
+    '2) 기록에 없는 사실은 추측하지 않는다. 모르면 "정확한 상태는 /status 로 확인" 안내.',
+    '3) 도구·명령·파일 수정을 실행하지 않는다(진행 중 작업과 충돌 금지). 읽기 전용으로만 답한다.',
+  ].join('\n');
+}
+
+/** 질문용 에이전트 실행(임시 세션, 짧은 상한, 시간 초과 시 종료). */
+function spawnConsultAgent({ text, context, onExit }) {
+  const child = spawnGooseAgent({
+    text: buildConsultPrompt({ text, context }),
+    sessionId: null,
+    onExit,
+    cwd: REPO,
+    maxTurns: '6',
+    env: { GOOSE_MODE: 'auto', GOOSE_CONSULT: '1' },
+  });
+  const timer = setTimeout(() => { try { child.kill('SIGTERM'); } catch { /* ignore */ } }, CONSULT_TIMEOUT_MS);
+  timer.unref?.();
+  child.on('exit', () => clearTimeout(timer));
+  return child;
+}
+
 if (sub === 'own') {
   const goose = loadGooseBotConfig();
   if (!goose.token) { print({ ok: false, reason: 'GOOSE_BOT_TOKEN_MISSING' }); process.exit(2); }
@@ -424,6 +482,11 @@ if (sub === 'own') {
     }),
     readAgentMessages: (afterId) => readAssistantMessages(db, sessionId, { afterId }),
     agentMessageCursor: () => cursorOf(sessionId),
+    // 작업 중 질문 → 진행 기록을 문맥으로 주고 **별도 프로세스**가 답한다(작업 턴은 계속).
+    readConsultContext: () => readAssistantMessages(db, sessionId, { latest: true, limit: 4 })
+      .map((entry) => entry.text).join('\n---\n'),
+    spawnConsult: ({ text, context, onExit }) => spawnConsultAgent({ text, context, onExit }),
+    canRunConsult: () => consultResourceOk(),
     log: (entry) => appendCommandLog(STATE_ROOT, { transport: 'own-gateway', ...entry }),
     pollTimeoutSec: Number(argValue('--poll-timeout', '20')) || 20,
   });
@@ -927,7 +990,11 @@ if (sub === 'bridge') {
    *   그래서 작업이 실제로 돌고 있을 때만 getUpdates 를 **offset 없이** 엿보고(비파괴),
    *   중단/재개/순서변경만 즉시 실행한다(작업 지시·질문은 가로채지 않는다).
    */
-  const peekEnabled = String(process.env.GATEWAY_PEEK_CONTROL ?? '1') !== '0';
+  // 자체 수신기(own-gateway)가 켜져 있으면 엿보기는 필요 없고 오히려 409 경쟁만 만든다 → 자동 비활성.
+  const ownReceiverAlive = () => {
+    try { return listProcesses().some((entry) => /gateway-control\/controller\.mjs/u.test(String(entry.cmdline ?? '')) && /\bown\b/u.test(String(entry.cmdline ?? ''))); } catch { return false; }
+  };
+  const peekEnabled = String(process.env.GATEWAY_PEEK_CONTROL ?? '1') !== '0' && !ownReceiverAlive();
   // 안전 밸브: 엿보기가 게이트웨이를 죽였는지(PID 변경/소멸) 확인한다.
   //   죽었다면 즉시 엿보기를 15분간 끄고 로그를 남긴다 — 반복 재시작으로 턴을 망가뜨리지 않기 위해.
   let peekGatewayPid = gatewayAlive().pid;

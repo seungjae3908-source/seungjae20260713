@@ -49,8 +49,9 @@ const message = (id, text, { userId = USER, chatId = USER } = {}) => ({
   message: { message_id: id * 10, from: { id: Number(userId) }, chat: { id: Number(chatId) }, text },
 });
 
-function makeGateway({ api, runControl = async () => ({ ok: true, text: '제어 완료' }), spawnAgent = null, messages = [] }) {
+function makeGateway({ api, runControl = async () => ({ ok: true, text: '제어 완료' }), spawnAgent = null, messages = [], withConsult = false, canRunConsult = null }) {
   const spawned = [];
+  const consulted = [];
   const logs = [];
   const gateway = createOwnGateway({
     api,
@@ -65,13 +66,24 @@ function makeGateway({ api, runControl = async () => ({ ok: true, text: '제어 
       if (spawnAgent) spawnAgent({ text, sessionId, onExit });
       return child;
     },
+    // 작업 중 질문 병렬 응답 대역(실제로는 별도 goose 프로세스).
+    ...(withConsult ? {
+      spawnConsult: ({ text, context, onExit }) => {
+        const child = new EventEmitter();
+        child.kill = () => { child.killed = true; };
+        consulted.push({ text, context, child, exit: onExit });
+        return child;
+      },
+      readConsultContext: () => '진행 기록: 차트 화면 수정 중',
+      canRunConsult,
+    } : {}),
     readAgentMessages: () => messages,
     agentMessageCursor: () => 0,
     log: async (entry) => { logs.push(entry); },
     streamIntervalMs: 0,
     pollTimeoutSec: 0,
   });
-  return { gateway, spawned, logs };
+  return { gateway, spawned, consulted, logs };
 }
 
 test('4096자를 넘는 답변은 문단 경계에서 분할된다', () => {
@@ -189,4 +201,66 @@ test('offset 은 처리한 update_id + 1 로 전진한다(중복 처리 방지)'
   const { gateway } = makeGateway({ api, spawnAgent: ({ onExit }) => queueMicrotask(() => onExit(0)) });
   const result = await gateway.pollOnce({ offset: 0, timeoutSec: 0 });
   assert.equal(result.offset, 43);
+});
+
+/* ── 작업 중 질문 병렬 응답(Codex/Claude 처럼 "작업하면서 말 걸기") ─────────── */
+
+test('작업 중 질문은 큐에 쌓이지 않고 즉시 병렬 답변을 띄운다(작업 턴은 계속 산다)', async () => {
+  const api = fakeApi([[
+    message(51, '새 작업: 차트 화면 레이아웃 정리해줘'),
+    message(52, '지금 어디까지 했어?'),
+  ]]);
+  const { gateway, spawned, consulted } = makeGateway({ api, withConsult: true });
+  await gateway.pollOnce({ offset: 0, timeoutSec: 0 });
+  await gateway.settle();
+
+  assert.equal(spawned.length, 1, '작업 턴은 하나만 실행된다');
+  assert.equal(consulted.length, 1, '작업 중 질문은 병렬 보조 턴으로 즉시 답한다');
+  assert.equal(gateway.queueLength(), 0, '질문이 큐에 남아 작업 종료까지 기다리면 안 된다(작업 중 답변 불가)');
+  assert.equal(gateway.stats().turnAlive, true, '질문에 답하는 동안 작업 턴은 계속 살아 있어야 한다');
+  assert.match(consulted[0].context, /진행 기록/u, '답변 근거로 진행 중 세션 기록을 넘긴다');
+
+  consulted[0].exit(0, { stdout: '차트 화면 레이아웃 정리 중입니다.' });
+  await gateway.settle();
+  assert.ok(api.sent.some((entry) => entry.text.includes('차트 화면 레이아웃 정리 중입니다.')), '병렬 답변이 텔레그램으로 전송된다');
+  assert.equal(gateway.stats().turnAlive, true, '답변이 끝나도 작업 턴은 그대로다');
+});
+
+test('병렬 답변 자원이 부족하면 큐로 되돌리고 작업 턴을 건드리지 않는다', async () => {
+  const api = fakeApi([[message(61, '새 작업: 로그 정리'), message(62, '지금 어디까지 했어?')]]);
+  const { gateway, consulted, logs } = makeGateway({ api, withConsult: true, canRunConsult: () => false });
+  await gateway.pollOnce({ offset: 0, timeoutSec: 0 });
+  await gateway.settle();
+
+  assert.equal(consulted.length, 0, '자원이 부족하면 새 프로세스를 띄우지 않는다');
+  assert.equal(gateway.queueLength(), 1, '질문은 큐에 남아 작업 종료 뒤 답변된다');
+  assert.ok(logs.some((entry) => entry.event === 'OWN_CONSULT_SKIPPED'), '건너뛴 사실을 정직하게 남긴다');
+});
+
+test('작업 중 "멈춰"는 병렬 답변 프로세스도 함께 종료한다', async () => {
+  const api = fakeApi([
+    [message(71, '새 작업: 배포 스크립트 손봐')],
+    [message(72, '지금 뭐 해?')],
+    [message(73, '멈춰')],
+  ]);
+  const { gateway, spawned, consulted } = makeGateway({ api, withConsult: true });
+  const first = await gateway.pollOnce({ offset: 0, timeoutSec: 0 });
+  await gateway.settle();
+  const second = await gateway.pollOnce({ offset: first.offset, timeoutSec: 0 });
+  await gateway.settle();
+  assert.equal(consulted.length, 1, '질문에는 병렬 답변이 붙는다');
+
+  await gateway.pollOnce({ offset: second.offset, timeoutSec: 0 });
+  await gateway.settle();
+  assert.equal(consulted[0].child.killed, true, '중단 시 병렬 답변 자식도 정리한다');
+  assert.equal(spawned[0].child.killed, true, '진행 중 작업 자식도 정리한다');
+});
+
+test('짧은 잡담은 병렬 턴을 띄우지 않는다(자원 낭비 방지)', async () => {
+  const api = fakeApi([[message(81, '새 작업: 정리'), message(82, 'ㅇㅋ')]]);
+  const { gateway, consulted } = makeGateway({ api, withConsult: true });
+  await gateway.pollOnce({ offset: 0, timeoutSec: 0 });
+  await gateway.settle();
+  assert.equal(consulted.length, 0);
+  assert.equal(gateway.queueLength(), 1);
 });

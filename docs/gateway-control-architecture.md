@@ -95,7 +95,7 @@ systemd 가 ExecStart 인자를 확장하므로 `/proc/<pid>/cmdline` 에 토큰
 ## 7. 테스트
 
 ```bash
-node --test tools/app-audit/gateway-control/*.test.mjs      # 246 tests
+node --test tools/app-audit/gateway-control/*.test.mjs      # 250 tests
 node tools/app-audit/gateway-control/isolated-control-e2e.mjs   # 14/14 격리 시나리오
 node --test tools/app-audit/lib/ai-dev-loop/*.test.mjs      # 101 tests (회귀)
 ```
@@ -308,9 +308,61 @@ bash ops/systemd/switch-channel.sh legacy --apply
 - 에이전트 사전 점검: `goose run -r --session-id 20261126_1 -q --max-turns 5` → `OWN_GATEWAY_PREFLIGHT_OK` 확인
 
 ### 12.5 남은 일(다음 단계)
-
 1. 인라인 버튼 승인(callback_query 처리 골격은 이미 있음) + 위험 명령 승인 게이트
 2. 포럼 토픽=작업 스레드, 로그/patch `sendDocument`
 3. 음성(ogg→STT)·이미지(비전) 입력
 4. 중복 응답 정리: 게이트웨이 세션 외에 **SSH 터미널 세션(pts/1)** 으로도 같은 메시지가 들어오는 경로가
    있으면 답이 두 곳에서 나온다 → 한 경로만 남긴다(운영 확인 필요).
+
+## 13. 2026-12-06 6차 — 작업 중 질문 병렬 응답 · allowed_updates · peek 자동 비활성
+
+### 13.1 왜 필요했나
+
+자체 수신기로 바꾼 뒤에도 남은 체감 결함이 있었다. "작업 중에 말을 걸면 답이 없다" — 수신기는
+메시지를 즉시 받지만, **턴을 직렬화**하기 때문에 질문은 진행 중인 작업이 끝날 때까지 큐에서 기다린다.
+Codex/Claude 는 작업을 계속 돌리면서 대화에 답한다. 그 차이를 없애는 것이 이번 단계의 목표다.
+
+### 13.2 구조 — 작업 턴은 그대로, 답변은 다른 프로세스
+
+```
+사용자: "지금 어디까지 했어?"  (작업 턴 진행 중)
+   │
+   ├─ 폴링 루프(막히지 않음) → classify: chat → isConsultable?
+   │
+   ├─ 작업 턴   : goose run --session-id 20261126_1 …  ← 계속 실행(건드리지 않음)
+   └─ 보조 턴   : goose run -q --max-turns 6 (임시 세션) ← 진행 기록을 문맥으로 주입
+                  답변 = stdout → 진행 메시지 편집 → 4000자 분할 전송
+```
+
+- **세션을 절대 공유하지 않는다.** 같은 세션을 두 프로세스가 동시에 만지면 기록이 깨진다.
+  그래서 보조 턴은 `-r/--session-id` 없이(임시 세션) 실행하고, 대신 진행 중 세션의 최근
+  assistant 기록 4건(최대 3000자)을 프롬프트에 넣어 문맥을 준다.
+- 보조 턴 상한: `--max-turns 6`, 시간 초과 `GATEWAY_CONSULT_TIMEOUT_MS`(기본 180초).
+- 자원 가드: `MemAvailable < GATEWAY_CONSULT_MIN_FREE_MB`(기본 700MB)면 병렬 응답을 띄우지 않고
+  `OWN_CONSULT_SKIPPED{RESOURCE_GUARD}` 를 남긴 뒤 큐로 되돌린다(작업 종료 후 답변).
+- 짧은 잡담(`consultMinChars=5` 미만이면서 `?` 없음)은 보조 턴을 띄우지 않는다.
+- `멈춰` 는 작업 자식과 보조 턴 자식을 **둘 다** 종료한다. `stop()` 도 두 자식을 정리한다(고아 금지).
+- 보조 턴은 도구 실행을 금지한다(진행 중 작업과 충돌 방지). 기록에 없는 사실은 추측하지 않고
+  `/status` 확인을 안내한다.
+
+### 13.3 allowed_updates — 조용한 배달 차단 버그
+
+`getUpdates` 에 `allowed_updates` 를 생략하면 텔레그램에 **남아 있던 설정**이 그대로 적용된다.
+실측: `getWebhookInfo → allowed_updates: ["message"]` 였다. 즉 편집 메시지(`edited_message`)와
+버튼 콜백(`callback_query`)은 영영 배달되지 않았다. 지금은 `OWN_ALLOWED_UPDATES =
+["message","edited_message","callback_query"]` 를 명시한다(재시작 후 위 값 확인).
+
+### 13.4 peek(긴급 제어 레인) 자동 비활성
+
+자체 수신기가 켜진 상태에서 브리지가 getUpdates 를 엿보면 같은 봇 토큰을 두 소비자가 쓰게 되어
+409 Conflict 를 만든다. 그래서 브리지는 `ownReceiverAlive()`(controller.mjs own 프로세스 탐지)가
+참이면 peek 를 자동으로 끈다. 실측: 브리지 재시작 후 `PEEK_*` 로그 0건, 게이트웨이 재시작 0회.
+
+### 13.5 검증
+
+```bash
+node --test tools/app-audit/gateway-control/*.test.mjs        # 250 tests / 249 pass / 1 skip(환경)
+node tools/app-audit/gateway-control/isolated-control-e2e.mjs # 14/14 PASS
+```
+신규 회귀 4건: ①작업 중 질문 → 큐 0, 보조 턴 1, 작업 턴 생존 ②자원 부족 → 보조 턴 없음 +
+`OWN_CONSULT_SKIPPED` ③`멈춰` → 작업·보조 자식 모두 종료 ④짧은 잡담 → 보조 턴 없음.

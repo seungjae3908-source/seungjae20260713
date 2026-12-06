@@ -21,6 +21,8 @@ import { readFileSync } from 'node:fs';
 export const OWN_GATEWAY_CONTRACT = 'goose-own-gateway/v1';
 export const TELEGRAM_TEXT_LIMIT = 4_000;
 export const ACK_TEXT = '📥 접수했습니다. 진행 상황은 이 메시지에서 계속 갱신됩니다.';
+/** getUpdates 로 받을 업데이트 종류. 생략하면 텔레그램에 남은 예전 설정(["message"])이 적용된다. */
+export const OWN_ALLOWED_UPDATES = Object.freeze(['message', 'edited_message', 'callback_query']);
 
 /** 텔레그램 4096자 제한 분할(문단 경계 우선). */
 export function splitMessage(text, limit = TELEGRAM_TEXT_LIMIT) {
@@ -88,11 +90,14 @@ export function loadOffset(path) {
  * 세션 DB 에서 지정 세션의 assistant 텍스트를 읽는다(스트리밍/최종 답변의 정본).
  * @returns {{id:number, text:string}|null}
  */
-export function readAssistantMessages(db, sessionId, { afterId = 0, limit = 40 } = {}) {
+export function readAssistantMessages(db, sessionId, { afterId = 0, limit = 40, latest = false } = {}) {
   if (!db || !sessionId) return [];
   try {
-    const rows = db.prepare(`select id, content_json from messages where session_id = ? and role = 'assistant' and id > ? order by id asc limit ?`)
+    // latest: 진행 중 질문에 답할 때 쓰는 "최근" 문맥(가장 최신 N개). 기본은 afterId 이후 오래된 순.
+    const order = latest ? 'desc' : 'asc';
+    const rows = db.prepare(`select id, content_json from messages where session_id = ? and role = 'assistant' and id > ? order by id ${order} limit ?`)
       .all(String(sessionId), Number(afterId) || 0, Number(limit) || 40);
+    if (latest) rows.reverse();
     const out = [];
     for (const row of rows) {
       let parts = [];
@@ -133,7 +138,9 @@ export function createTelegramApi({ token, fetchImpl = globalThis.fetch, baseUrl
   };
   return {
     getMe: () => call('getMe', {}, { timeoutMs: 10_000 }),
-    getUpdates: ({ offset = 0, timeoutSec = 20, limit = 50 } = {}) => call('getUpdates', { offset, timeout: Math.max(0, timeoutSec), limit }, { timeoutMs: (timeoutSec + 10) * 1000 }),
+    // allowed_updates 를 명시한다: 생략하면 예전에 설정된 ["message"] 가 그대로 남아
+    // 편집 메시지(edited_message)·버튼 콜백(callback_query)이 영영 배달되지 않는다(실측 2026-12-06).
+    getUpdates: ({ offset = 0, timeoutSec = 20, limit = 50 } = {}) => call('getUpdates', { offset, timeout: Math.max(0, timeoutSec), limit, allowed_updates: OWN_ALLOWED_UPDATES }, { timeoutMs: (timeoutSec + 10) * 1000 }),
     sendMessage: (chatId, text, { replyTo = null } = {}) => call('sendMessage', { chat_id: chatId, text, ...(replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {}) }),
     editMessage: (chatId, messageId, text) => call('editMessageText', { chat_id: chatId, message_id: messageId, text }),
     answerCallback: (callbackId, text = '') => call('answerCallbackQuery', { callback_query_id: callbackId, ...(text ? { text } : {}) }),
@@ -171,13 +178,19 @@ export function createOwnGateway({
   pollTimeoutSec = 20,
   maxQueue = 20,
   onOffset = null,
+  // 작업 중 질문 병렬 응답(Codex/Claude 처럼 "작업하면서 말 걸기").
+  spawnConsult = null,
+  readConsultContext = null,
+  canRunConsult = null,
+  consultMinChars = 5,
 } = {}) {
   const queue = [];
   let turn = null;           // {startedAtMs, child, ackMessageId, chatId, text}
+  let consult = null;        // 작업 중 질문에 병렬로 답하는 보조 턴
   let lastCursor = 0;
   let lastStreamAtMs = 0;
   let stopping = false;
-  const stats = { received: 0, controls: 0, agentTurns: 0, ignored: 0, errors: 0, streamEdits: 0 };
+  const stats = { received: 0, controls: 0, agentTurns: 0, consultTurns: 0, ignored: 0, errors: 0, streamEdits: 0 };
   // 백그라운드 작업 추적(테스트/종료 대기용) — 폴링을 막지 않으면서 완료를 기다릴 수 있게 한다.
   const pending = new Set();
   const track = (promise) => {
@@ -188,6 +201,15 @@ export function createOwnGateway({
   const settle = async () => { while (pending.size > 0) await Promise.all([...pending]); };
 
   const isAllowed = (userId) => allowedUserIds.map(String).includes(String(userId ?? ''));
+
+  /** 작업 중 질문인가? (짧은 잡담/감탄은 병렬 턴을 띄우지 않는다 — 자원 낭비 방지) */
+  function isConsultable(record, parsed) {
+    if (parsed?.executable === false) return false;
+    if (parsed?.kind !== 'chat') return false;
+    const text = String(record?.text ?? '').trim();
+    if (text.length < consultMinChars && !/[?？]/u.test(text)) return false;
+    return true;
+  }
 
   async function send(chatId, text, options = {}) {
     for (const part of splitMessage(text)) {
@@ -206,6 +228,10 @@ export function createOwnGateway({
       try { turn.child.kill('SIGTERM'); } catch { /* ignore */ }
       turn.cancelled = true;
     }
+    // 작업 중 질문 보조 턴도 함께 정리한다(중단 후 뒤늦은 답변이 날아오면 혼란).
+    if (control === 'stop' && consult?.child) {
+      try { consult.child.kill('SIGTERM'); } catch { /* ignore */ }
+    }
     let result = { ok: true, text: '' };
     try { result = await runControl({ text: record.text, control }); } catch (error) { result = { ok: false, text: `⚠️ 제어 실행 실패: ${String(error?.code ?? error?.message ?? 'UNKNOWN').slice(0, 80)}` }; }
     const elapsedMs = now() - started;
@@ -221,6 +247,52 @@ export function createOwnGateway({
     } catch (error) {
       await send(record.chatId, `⚠️ 상태 조회 실패: ${String(error?.code ?? error?.message ?? 'UNKNOWN').slice(0, 80)}`, { replyTo: record.messageId });
     }
+  }
+
+  /**
+   * 작업 중 질문 병렬 응답 — Codex/Claude 처럼 "작업하면서 말 걸기".
+   *
+   * 진행 중인 작업(턴)은 그대로 두고, **별도 세션**의 보조 에이전트가 답한다.
+   * 같은 세션을 동시에 두 프로세스가 만지면 기록이 깨지므로 세션을 절대 공유하지 않는다.
+   * 답변은 진행 메시지 편집으로 스트리밍되고, 4000자 분할 전송된다.
+   */
+  function consultContext() {
+    try {
+      if (typeof readConsultContext === 'function') return String(readConsultContext() ?? '').slice(-3_000);
+      const messages = readAgentMessages?.(0) ?? [];
+      const tail = messages.slice(-4).map((entry) => String(entry.text ?? '')).filter(Boolean);
+      return tail.join('\n---\n').slice(-3_000);
+    } catch { return ''; }
+  }
+
+  async function handleConsult(record) {
+    stats.consultTurns += 1;
+    const startedAtMs = now();
+    const ack = await api.sendMessage(record.chatId, '💬 확인 중입니다… (진행 중인 작업은 계속 돌아갑니다)', { replyTo: record.messageId });
+    const messageId = ack?.ok ? Number(ack.result?.message_id ?? 0) : 0;
+    consult = { startedAtMs, chatId: record.chatId, messageId, question: record.text, child: null };
+    await log({ event: 'OWN_CONSULT_START', text: String(record.text).slice(0, 120) });
+    try {
+      consult.child = spawnConsult({ text: record.text, context: consultContext(), onExit: (code, info) => { track(finishConsult(code, info)); } });
+    } catch (error) {
+      await log({ event: 'OWN_CONSULT_SPAWN_FAILED', error: String(error?.code ?? error?.message ?? 'UNKNOWN').slice(0, 120) });
+      await finishConsult(1, { stdout: '', stderr: '' });
+    }
+  }
+
+  async function finishConsult(code, info = {}) {
+    const snapshot = consult;
+    consult = null;
+    if (!snapshot) return;
+    const elapsedMs = now() - snapshot.startedAtMs;
+    const answer = String(info?.stdout ?? '').trim();
+    const ok = code === 0 && answer.length > 0;
+    await log({ event: 'OWN_CONSULT_DONE', ok, code, durationMs: elapsedMs, chars: answer.length });
+    if (snapshot.messageId) {
+      try { await api.editMessage(snapshot.chatId, snapshot.messageId, ok ? `💬 답변 (${Math.round(elapsedMs / 1000)}초)` : '⚠️ 답변 실패'); } catch { /* ignore */ }
+    }
+    if (ok) await send(snapshot.chatId, answer, { replyTo: null });
+    else await send(snapshot.chatId, `⚠️ 질문에 답하지 못했습니다(code=${code}). 작업은 계속 진행 중입니다.`, { replyTo: null });
   }
 
   /** 다음 작업 실행(한 번에 하나). */
@@ -313,6 +385,11 @@ export function createOwnGateway({
     const control = classifyControl(parsed);
     if (control) { track(handleControl(record, control)); return; }
     if (['status', 'tasks', 'help', 'queue'].includes(parsed?.kind)) { track(handleStatus(record, parsed.kind)); return; }
+    // 작업 중 질문은 큐에 쌓아두지 않고 **즉시** 병렬 보조 턴으로 답한다(작업은 계속 진행).
+    if (turn && typeof spawnConsult === 'function' && !consult && isConsultable(record, parsed)) {
+      if (canRunConsult === null || canRunConsult() === true) { track(handleConsult(record)); return; }
+      await log({ event: 'OWN_CONSULT_SKIPPED', reason: 'RESOURCE_GUARD' });
+    }
     if (queue.length >= maxQueue) {
       await send(record.chatId, '⚠️ 대기 중인 요청이 너무 많습니다. 현재 작업이 끝난 뒤 다시 보내주세요.', { replyTo: record.messageId });
       return;
@@ -371,8 +448,13 @@ export function createOwnGateway({
     contract: OWN_GATEWAY_CONTRACT,
     pollOnce,
     run,
-    stop: () => { stopping = true; },
-    stats: () => ({ ...stats, queue: queue.length, turnAlive: Boolean(turn) }),
+    stop: () => {
+      stopping = true;
+      // 우리가 띄운 자식은 우리가 확실히 정리한다(고아 프로세스 금지).
+      try { turn?.child?.kill('SIGTERM'); } catch { /* ignore */ }
+      try { consult?.child?.kill('SIGTERM'); } catch { /* ignore */ }
+    },
+    stats: () => ({ ...stats, queue: queue.length, turnAlive: Boolean(turn), consultAlive: Boolean(consult) }),
     queueLength: () => queue.length,
     /** 백그라운드(제어 실행·턴 진행)가 모두 끝날 때까지 대기 — 테스트/종료용. */
     settle,
@@ -387,10 +469,12 @@ let parseOwnText = (text) => ({ kind: 'chat', arg: text, raw: text, executable: 
 export function setOwnTextParser(fn) { parseOwnText = typeof fn === 'function' ? fn : parseOwnText; }
 
 /** goose run 자식 프로세스 기본 구현(그룹 종료 가능하게 detached). */
-export function spawnGooseAgent({ text, sessionId, gooseBin = '/root/.local/bin/goose', cwd = '/root', env = {}, onExit = null, logPath = null } = {}) {
+export function spawnGooseAgent({ text, sessionId = null, gooseBin = '/root/.local/bin/goose', cwd = '/root', env = {}, onExit = null, logPath = null, maxTurns = null, resume = true } = {}) {
   // --max-turns: 게이트웨이와 동일한 상한을 둔다(무한 도구 루프 방지).
-  const maxTurns = String(process.env.GOOSE_OWN_MAX_TURNS ?? '200');
-  const args = ['run', '-r', '--session-id', String(sessionId), '-t', String(text), '-q', '--max-turns', maxTurns];
+  const limit = String(maxTurns ?? process.env.GOOSE_OWN_MAX_TURNS ?? '200');
+  // sessionId 가 없으면 세션을 이어붙이지 않는다(-r/--session-id 생략) → 질문용 임시 세션.
+  const resumeArgs = sessionId ? ['-r', '--session-id', String(sessionId)] : [];
+  const args = ['run', ...resumeArgs, '-t', String(text), '-q', '--max-turns', limit];
   const child = spawn(gooseBin, args, { cwd, env: { ...process.env, GOOSE_MODE: 'auto', ...env }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '';
   let stderr = '';
