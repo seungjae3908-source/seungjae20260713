@@ -39,12 +39,13 @@ import { PEAK_RESUME_REASON, currentPeakWindowId, planPeakAction, executePeakAct
 import { PEEK_STATE_FILE, createPeekControl } from './telegram-peek.mjs';
 import { createOwnGateway, createTelegramApi, loadOffset, readAssistantMessages, spawnGooseAgent, setOwnTextParser } from './own-gateway.mjs';
 import { MIRROR_CONTRACT, appendMirror, formatActivity, formatMirror, kstClock, mirrorPaths, readActivity, readMirror, setActivity } from './mirror-log.mjs';
+import { listActiveTtys, readTapState, runTapOnce } from './mirror-tap.mjs';
 import { acquireLease, heartbeatLease, leaseStatus, readLease, releaseLease } from './work-lease.mjs';
 
 const REPO = resolve(dirname(new URL(import.meta.url).pathname), '../../..');
 const argv = process.argv.slice(2);
 // 서브커맨드는 위치와 무관하게 찾는다(--state-root 값과 혼동 금지).
-const SUBCOMMANDS = new Set(['status', 'stop', 'suspend', 'resume', 'goal', 'ask', 'chat-serve', 'poll', 'bridge', 'dispatch', 'queue', 'latency', 'peak', 'own', 'mirror', 'lease', 'where', 'say']);
+const SUBCOMMANDS = new Set(['status', 'stop', 'suspend', 'resume', 'goal', 'ask', 'chat-serve', 'poll', 'bridge', 'dispatch', 'queue', 'latency', 'peak', 'own', 'mirror', 'lease', 'where', 'say', 'mirror-tap']);
 const sub = argv.find((token) => SUBCOMMANDS.has(token)) ?? 'status';
 const argValue = (flag, fallback = null) => { const index = argv.indexOf(flag); return index >= 0 && argv[index + 1] ? argv[index + 1] : fallback; };
 const hasFlag = (flag) => argv.includes(flag);
@@ -355,6 +356,46 @@ if (sub === 'goal') {
   const { formatGoalReply } = await import('./commands.mjs');
   print(hasFlag('--json') ? result : formatGoalReply(result));
   process.exit(result.ok ? 0 : 5);
+}
+
+/* ── 채널 왕복 미러 데몬(① 터미널→텔레그램 ② 텔레그램→셸 창) ───────────
+ * 표시 전용이다. 어떤 명령도 실행하지 않는다(Enter 주입 없음).
+ */
+if (sub === 'mirror-tap') {
+  const dbPath = argValue('--sessions-db', '/root/.local/share/goose/sessions/sessions.db');
+  const pushToTty = !hasFlag('--no-tty');
+  const once = hasFlag('--once');
+  const intervalMs = Number(argValue('--interval', '3')) * 1000 || 3_000;
+  const workCfg = loadWorkReportConfig(REPO);
+  const routing = resolveWorkTarget(null, { workChatId: workCfg.chatId, autoTradingChatId: workCfg.autoTradingChatId });
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(dbPath, { readOnly: true });
+  const ownDoc = (() => { try { return JSON.parse(fsReadFileSync(controlPath(STATE_ROOT, 'own-gateway.json'), 'utf8')); } catch { return {}; } })();
+  const gatewaySessionIds = [String(ownDoc?.sessionId ?? '')].filter(Boolean);
+  const send = async (text) => sendWorkReport(REPO, text, { chatId: routing.chatId, timeoutMs: 8_000 });
+  const log = (entry) => appendCommandLog(STATE_ROOT, { transport: 'mirror-tap', ...entry });
+  const ttysNow = () => listActiveTtys();
+  if (once) {
+    const result = await runTapOnce({ stateRoot: STATE_ROOT, db, send, gatewaySessionIds, pushToTty, ttys: ttysNow(), onMirror: (entry) => appendMirror(STATE_ROOT, entry) });
+    print({ ...result, ttys: ttysNow(), state: readTapState(STATE_ROOT) });
+    process.exit(0);
+  }
+  await log({ event: 'MIRROR_TAP_START', pid: process.pid, pushToTty, intervalMs, chatId: routing.chatId, gatewaySessionIds });
+  let stopping = false;
+  const shutdown = () => { stopping = true; };
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
+  while (!stopping) {
+    try {
+      const result = await runTapOnce({ stateRoot: STATE_ROOT, db, send, gatewaySessionIds, pushToTty, ttys: ttysNow(), onMirror: (entry) => appendMirror(STATE_ROOT, entry) });
+      if (result.forwarded.length > 0 || result.pushed > 0) await log({ event: 'MIRROR_TAP_CYCLE', forwarded: result.forwarded.length, pushed: result.pushed, cursor: result.cursor, ttys: ttysNow().length });
+    } catch (error) {
+      await log({ event: 'MIRROR_TAP_ERROR', error: String(error?.code ?? error?.message ?? 'UNKNOWN').slice(0, 120) });
+    }
+    await new Promise((done) => setTimeout(done, intervalMs));
+  }
+  await log({ event: 'MIRROR_TAP_STOP', pid: process.pid });
+  process.exit(0);
 }
 
 /* ── 서버 → 텔레그램 한 줄 보고(미러) ──────────────────────────────────

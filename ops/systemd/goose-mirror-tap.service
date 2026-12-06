@@ -1,0 +1,21 @@
+[Unit]
+Description=Goose Gateway Mirror Tap (terminal <-> telegram display mirror, no execution)
+Documentation=file:///root/seungjae20260713/docs/gateway-control-architecture.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/root/seungjae20260713
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node /root/seungjae20260713/tools/app-audit/gateway-control/controller.mjs \
+  --state-root /var/lib/investment-research-production mirror-tap --interval 3
+Restart=always
+RestartSec=5
+KillMode=mixed
+StandardOutput=append:/root/qa-staging/data/gw-control-logs/mirror-tap.log
+StandardError=append:/root/qa-staging/data/gw-control-logs/mirror-tap.log
+
+[Install]
+WantedBy=multi-user.target

@@ -418,3 +418,42 @@ controller.mjs lease acquire|release|status --owner cli
 1. PC 셸에서 **사용자가 직접 친 명령**의 미러(A③)는 셸 후킹이 필요 → 비밀값 마스킹 포함해 옵션으로.
 2. 텔레그램 메시지를 PC 창에 **글자로만** 띄우기(Enter 없음) — tmux 환경 확인 후.
 3. `mirror.jsonl` 로테이션(현재 무제한 append).
+
+## 15. 2026-12-06 8차 — 채널 왕복 미러(양방향) · 표시 전용
+
+### 15.1 요구
+
+"PC에 앉아서 서버로 작업하면 그게 텔레그램에도 보이고, 외출해서 폰으로 하면 그게 서버 셸 창에도
+보이게. 단 한쪽에서 작업 중인 걸 깜빡하고 또 보내지 않도록."
+→ **표시는 양방향, 실행은 단일**(제14장 lease). Enter 자동 주입은 하지 않는다.
+
+### 15.2 방향별 구현
+
+| 방향 | 구현 | 안전 장치 |
+|---|---|---|
+| 터미널 → 텔레그램 | `mirror-tap` 이 `sessions.db` 의 새 user/assistant **텍스트** 행을 `🖥 PC(나)` / `🖥 PC(AI)` 로 전송 | 게이트웨이(텔레그램) 세션은 **제외**(루프 방지), 비밀값 마스킹, 커서로 중복 차단 |
+| 텔레그램 → 셸 창 | `mirror.jsonl` 의 새 telegram 기록을 접속 중인 **TTY(`/dev/pts/N`)에 출력만** | 쓰기만 하고 입력하지 않음(실행 불가), 5분 단위 커서로 중복 방지 |
+
+- 터미널 TTY 목록은 `who -s` 로 얻는다(현재 pts/0, pts/1). tmux 는 이 호스트에서 미사용.
+- 도구 응답(`toolResponse`)·사고(`thinking`)·턴 컨텍스트 주입은 미러하지 않는다 → 소음/유출 방지.
+- 터미널 세션의 assistant 텍스트는 **턴이 끝날 때** DB에 기록되므로, 서버 작업은 턴 단위로 방에 도착한다.
+
+### 15.3 운영
+
+```bash
+systemctl status goose-mirror-tap          # 상시 데몬(3초 주기)
+controller.mjs mirror-tap --once [--no-tty] # 1회 실행(점검)
+controller.mjs mirror --tail 50 --since 90m # 이력 보기
+controller.mjs say --telegram --text "..."  # 서버에서 한 줄 보고(즉시)
+tail -f /var/lib/.../control/mirror.log     # 셸에서 실시간(대안)
+```
+
+검증(실측 2026-12-06 15:42 KST)
+- `MIRROR_TAP_CYCLE {forwarded:1}` → 터미널 발화 1건이 방에 전달
+- `MIRROR_TAP_CYCLE {pushed:1, ttys:2}` → 텔레그램 발화 1건이 셸 창 2곳에 표시(실행 없음)
+
+### 15.4 남은 일
+
+1. 미러 소음 조절 옵션(짧은 내레이션 제외, 길이 임계값, 특정 세션만).
+2. `mirror.jsonl` / `mirror-tap` 커서 로테이션.
+3. tmux 사용 시 `send-keys`(Enter 없이) 옵션.
