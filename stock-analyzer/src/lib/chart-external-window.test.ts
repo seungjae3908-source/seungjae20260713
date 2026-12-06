@@ -33,8 +33,8 @@ import {
   type ChartExternalWindowMessage,
   type ChartWindowMessageBoundary,
   type ChartWindowMessageContext,
-} from './chart-external-window';
-import type { AnalysisSelection } from './analysis-selection';
+} from './chart-external-window.ts';
+import type { AnalysisSelection } from './analysis-selection.tsx';
 
 const now = Date.UTC(2026, 7, 6, 7, 0, 0);
 const origin = 'https://stocks.example.test';

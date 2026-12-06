@@ -1,4 +1,4 @@
-import type { Rating, RiskLevel, HealthLevel, SignalTone } from '@/lib/api';
+import type { Rating, RiskLevel, HealthLevel, SignalTone } from './api.ts';
 
 export const RATING_KO: Record<Rating, string> = {
   STRONG_BUY: '적극 매수',

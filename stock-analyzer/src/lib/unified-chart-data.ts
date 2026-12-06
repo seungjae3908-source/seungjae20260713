@@ -2,14 +2,14 @@ import {
   normalizeChartCandles,
   type ChartCandleNormalizationResult,
   type ChartCandleTimeframe,
-} from './chart-candle-normalizer';
-import type { AnalysisAssetType, AnalysisMarket } from './analysis-selection';
-import { type UnifiedChartTimeframe } from './unified-chart-metadata';
+} from './chart-candle-normalizer.ts';
+import type { AnalysisAssetType, AnalysisMarket } from './analysis-selection.tsx';
+import { type UnifiedChartTimeframe } from './unified-chart-metadata.ts';
 export {
   UNIFIED_CHART_TIMEFRAMES,
   unifiedMarketLabel,
   type UnifiedChartTimeframe,
-} from './unified-chart-metadata';
+} from './unified-chart-metadata.ts';
 
 export type UnifiedChartDataStatus =
   | 'ok'
@@ -34,19 +34,28 @@ export type UnifiedChartErrorKind =
   | 'timeout'
   | 'rate-limited'
   | 'not-found'
+  | 'unauthorized'
+  | 'forbidden'
   | 'client'
   | 'server'
   | 'network'
   | 'malformed-response';
 
 export class UnifiedChartDataError extends Error {
+  readonly kind: UnifiedChartErrorKind;
+  readonly status: number | null;
+  readonly retryable: boolean;
+
   constructor(
     message: string,
-    public readonly kind: UnifiedChartErrorKind,
-    public readonly status: number | null = null,
-    public readonly retryable = false,
+    kind: UnifiedChartErrorKind,
+    status: number | null = null,
+    retryable = false,
   ) {
     super(message);
+    this.kind = kind;
+    this.status = status;
+    this.retryable = retryable;
     this.name = 'UnifiedChartDataError';
   }
 }
@@ -158,6 +167,24 @@ function httpError(status: number, payload: Record<string, unknown>): UnifiedCha
     return new UnifiedChartDataError(
       serverMessage ?? '해당 종목 또는 시간봉 데이터를 찾지 못했습니다.',
       'not-found',
+      status,
+      false,
+    );
+  }
+  // 인증 만료(401)와 권한 없음(403)을 서버 장애(5xx)/네트워크 오류와 분리한다.
+  // 화면에서 "다시 시도"가 아니라 "다시 로그인"을 안내할 수 있어야 한다.
+  if (status === 401) {
+    return new UnifiedChartDataError(
+      serverMessage ?? '로그인이 만료되었습니다. 다시 로그인한 뒤 차트를 열어 주세요.',
+      'unauthorized',
+      status,
+      false,
+    );
+  }
+  if (status === 403) {
+    return new UnifiedChartDataError(
+      serverMessage ?? '이 차트를 볼 권한이 없습니다. 계정 등급·승인 상태를 확인해 주세요.',
+      'forbidden',
       status,
       false,
     );
@@ -362,7 +389,16 @@ export async function fetchUnifiedChartData(input: {
             response = await fetcher(url, requestInit(linked.signal));
           }
         }
-        let payload = await parsePayload(response);
+        let payload: Record<string, unknown>;
+        try {
+          payload = await parsePayload(response);
+        } catch (parseError) {
+          // 게이트웨이 502/503/504 는 JSON 이 아닌 HTML 본문을 자주 돌려준다.
+          // 실패 응답의 본문 형식 때문에 HTTP 상태 분류(서버 오류/인증 오류)를
+          // 잃으면 재시도 판단과 화면 안내가 모두 틀어진다.
+          if (response.ok) throw parseError;
+          payload = {};
+        }
         if (!response.ok) {
           const error = httpError(response.status, payload);
           if (alternateAvailable && canTryAlternateEndpoint(error)) {
@@ -380,7 +416,12 @@ export async function fetchUnifiedChartData(input: {
         if (normalization.candles.length < 2) {
           await waitForSignalAwareDelay(INSUFFICIENT_CANDLE_RETRY_DELAY_MS, linked.signal);
           const retryResponse = await fetcher(url, requestInit(linked.signal));
-          payload = await parsePayload(retryResponse);
+          try {
+            payload = await parsePayload(retryResponse);
+          } catch (parseError) {
+            if (retryResponse.ok) throw parseError;
+            payload = {};
+          }
           if (!retryResponse.ok) throw httpError(retryResponse.status, payload);
           normalization = normalizeChartCandles(
             candleRows(payload),

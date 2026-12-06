@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { describeErrorForDisplay } from '@/lib/error-reason';
 import { AlertTriangle, Download, Loader2, RotateCcw, Upload, X } from 'lucide-react';
 import { getFuturesContractRules, getFuturesMarketSnapshot, type FuturesContractRules, type FuturesMarketSnapshot } from '@/lib/futures-market-data';
 import type { RiskEngineInput } from '@/lib/trading-risk';
@@ -189,6 +190,8 @@ export function PaperTradingPanel({
   function buildPlaceAction(): PaperTradingAction {
     if (!market || !rules) throw new Error('시장 데이터와 계약 규칙을 확인하세요.');
     const reference = market.askPrice ?? market.bidPrice ?? market.markPrice ?? market.price ?? 0;
+    // 현재가를 모르면 0 을 원가로 삼아 위험계산을 만들지 않는다(0 손절폭·0 명목가 오표시 방지).
+    if (!(reference > 0)) throw new Error('현재가 미확인 — 주문을 만들 수 없습니다.');
     const request: PaperOrderRequest = {
       symbol: form.symbol.trim().toUpperCase(), side: form.side, orderType: form.orderType,
       quantity: form.quantity === '' ? null : Number(form.quantity), leverage: form.leverage,
@@ -284,7 +287,7 @@ export function PaperTradingPanel({
         ) : null}
       </header>
 
-      {error ? <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{error}</div> : null}
+      {error ? <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{describeErrorForDisplay(error, { fallbackTitle: '모의매매 요청을 처리하지 못했습니다' })}</div> : null}
       {notice ? <div role="status" className="rounded-xl border border-border bg-muted p-3 text-sm">{notice}</div> : null}
 
       <section className="rounded-2xl border border-border bg-card p-4" data-testid="paper-account">

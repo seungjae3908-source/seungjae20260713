@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildChartAnalysis, type ChartAnalysisInput } from './chart-analysis';
-import { appendChartTimeline, eventsForChartContext } from './chart-live-timeline';
+import { buildChartAnalysis, type ChartAnalysisInput } from './chart-analysis.ts';
+import { appendChartTimeline, eventsForChartContext } from './chart-live-timeline.ts';
 
 const base: ChartAnalysisInput = {
   symbol: '005930',

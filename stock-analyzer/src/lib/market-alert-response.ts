@@ -1,4 +1,4 @@
-import type { MarketAlert } from './api';
+import type { MarketAlert } from './api.ts';
 
 const FUTURE_TOLERANCE_MS = 30_000;
 const ENVELOPE_STALE_MS = 2 * 60_000;

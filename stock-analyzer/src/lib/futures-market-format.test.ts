@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formatFundingRatePercent } from './futures-market-format';
+import { formatFundingRatePercent } from './futures-market-format.ts';
 
 test('funding rate converts decimal ratio to percent', () => {
   assert.equal(formatFundingRatePercent(0.000068), '0.0068%');

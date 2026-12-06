@@ -1,4 +1,5 @@
 import { authorizedFetch } from '@/lib/auth-fetch';
+import { describeErrorForDisplay } from '@/lib/error-reason';
 import {
 	useCallback,
 	useEffect,
@@ -53,7 +54,7 @@ interface PortfolioSummary {
 	cost: number;
 	value: number;
 	profit: number;
-	rate: number;
+	rate: number | null;
 }
 
 interface ResolvedStock {
@@ -118,10 +119,10 @@ function signedMoney(
 }
 
 function signedPercent(
-	value: number,
+	value: number | null,
 ): string {
-	if (!Number.isFinite(value)) {
-		return '-';
+	if (value == null || !Number.isFinite(value)) {
+		return '—';
 	}
 
 	const prefix =
@@ -1104,6 +1105,7 @@ export default function PortfolioPage() {
 					value -
 					cost;
 
+				// 원가가 0/미확인이면 수익률은 0% 가 아니라 '알 수 없음' 이다.
 				const rate =
 					cost > 0
 						? (
@@ -1111,7 +1113,7 @@ export default function PortfolioPage() {
 								cost
 							) *
 							100
-						: 0;
+						: null;
 
 				return {
 					cost,
@@ -1526,8 +1528,9 @@ export default function PortfolioPage() {
 												summary.rate,
 											)}
 											positive={
+												summary.rate != null &&
 												summary.rate >=
-												0
+													0
 											}
 										/>
 
@@ -1536,6 +1539,7 @@ export default function PortfolioPage() {
 									<p className="mt-3 break-keep text-[11px] font-semibold leading-5 text-muted-foreground">
 										국내 원화와 미국 달러 보유분을 단순 합산한 값입니다.
 										환율 환산은 다음 단계에서 연결합니다.
+										표시된 평가손익은 현재가 기준이며 수수료·세금은 반영하지 않습니다(실현손익 아님).
 									</p>
 								</section>
 							)}
@@ -1713,7 +1717,7 @@ export default function PortfolioPage() {
 
 										<div className="min-w-0">
 											<p className="break-keep text-sm font-extrabold leading-6 text-destructive">
-												{error}
+												{describeErrorForDisplay(error, { fallbackTitle: '포트폴리오를 처리하지 못했습니다' })}
 											</p>
 
 											<button
@@ -1779,7 +1783,7 @@ export default function PortfolioPage() {
 														row.average_price
 													) *
 													100
-												: 0;
+												: null;
 
 										const manual =
 											isManualTicker(

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { evaluateEntryGuard, livePricePollMs, rewardRiskFrom } from './signal-entry-guard';
+import { evaluateEntryGuard, livePricePollMs, rewardRiskFrom } from './signal-entry-guard.ts';
 
 const plan = { direction: 'BUY' as const, entryZone: { from: 98, to: 102 }, stopLoss: 92, targets: [116, 124, 130], budget: 1_000_000 };
 const at = (price: number | null, priceAgeMs = 1_000) => evaluateEntryGuard({ ...plan, price, priceAgeMs });

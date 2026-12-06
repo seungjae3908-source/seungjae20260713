@@ -4,14 +4,25 @@
 // build/dev time. The anon (publishable) key is designed to be public; data
 // access is protected by Supabase Row Level Security policies.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { AUTH_SESSION_BOOTSTRAP_TIMEOUT_MS } from '@/lib/auth-bootstrap';
-import { deviceTrustRequestHeaders } from '@/lib/device-trust';
-import { validatePortfolioHoldingRows } from '@/lib/portfolio-holding-truth';
+import { AUTH_SESSION_BOOTSTRAP_TIMEOUT_MS } from './auth-bootstrap.ts';
+import { deviceTrustRequestHeaders } from './device-trust.ts';
+import { validatePortfolioHoldingRows } from './portfolio-holding-truth.ts';
+import { missingSupabaseEnvKeys, type SupabaseEnvKey } from './supabase-env-requirements.ts';
 
-const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+// `import.meta.env` only exists under Vite. Outside the bundler (node unit
+// tests, prerender tooling, SSR smoke checks) reading it directly throws a
+// TypeError before the module can report "not configured", which turned a
+// configuration gap into a hard crash. Read it defensively so every runtime
+// degrades to `isSupabaseConfigured === false`.
+const viteEnv = (import.meta.env ?? {}) as Record<string, string | undefined>;
+
+const url = viteEnv.VITE_SUPABASE_URL;
+const anonKey = viteEnv.VITE_SUPABASE_ANON_KEY;
 
 export const isSupabaseConfigured = Boolean(url && anonKey);
+
+/** 설정 누락 항목의 "이름"만 노출한다(진단용). 값은 절대 노출하지 않는다. */
+export const missingSupabaseEnv: SupabaseEnvKey[] = missingSupabaseEnvKeys(viteEnv);
 
 let client: SupabaseClient | null = null;
 

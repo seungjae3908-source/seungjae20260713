@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { api } from './api';
-import { authorizedFetch } from './auth-fetch';
-import { livePricePollMs } from './signal-entry-guard';
+import { api } from './api.ts';
+import { authorizedFetch } from './auth-fetch.ts';
+import { livePricePollMs } from './signal-entry-guard.ts';
 
 export type LivePriceMarket = 'KR' | 'US' | 'UPBIT' | 'BITGET';
 
@@ -12,7 +12,8 @@ export type LivePrice = {
   error: string | null;
 };
 
-const BASE = import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, '') || '/api';
+const viteEnv = (import.meta.env ?? {}) as Record<string, string | undefined>;
+const BASE = viteEnv.VITE_API_BASE_URL?.replace(/\/$/, '') || '/api';
 
 function positive(value: unknown): number | null {
   const parsed = typeof value === 'number' ? value : Number(value);

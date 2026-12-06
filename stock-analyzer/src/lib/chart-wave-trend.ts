@@ -1,5 +1,5 @@
-import type { NormalizedChartCandle } from './chart-candle-normalizer';
-import type { ChartPivotKind, ConfirmedChartPivot } from './chart-structure-engine';
+import type { NormalizedChartCandle } from './chart-candle-normalizer.ts';
+import type { ChartPivotKind, ConfirmedChartPivot } from './chart-structure-engine.ts';
 
 /**
  * 파동(지그재그)·추세선·추세 채널 기하 계산.

@@ -3,8 +3,8 @@ import {
   AUTH_PROFILE_BOOTSTRAP_TIMEOUT_MS,
   AUTH_SESSION_BOOTSTRAP_TIMEOUT_MS,
   withFiniteDeadline,
-} from '@/lib/auth-bootstrap';
-import { getSupabase, isSupabaseConfigured } from '@/lib/supabase';
+} from './auth-bootstrap.ts';
+import { getSupabase, isSupabaseConfigured } from './supabase.ts';
 import { hasCanonicalMemberAccessState } from '../../../packages/member-access/src/index.js';
 
 export type InitialMemberProfile = {

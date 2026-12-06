@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { describeErrorText, looksLikeDeveloperCode } from '@/lib/error-reason';
+import { describeErrorForDisplay, describeErrorText, looksLikeDeveloperCode } from '@/lib/error-reason';
 import { Bot, Loader2, Send, Square, UserRound } from 'lucide-react';
 import { BottomNav } from '@/components/bottom-nav';
 import { authorizedFetch } from '@/lib/auth-fetch';
@@ -218,7 +218,7 @@ function AiChatConversation({ selection }: { selection: AnalysisSelection | null
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />답변을 준비하고 있습니다.
             </div>
           )}
-          {error && <p role="alert" className="rounded-2xl bg-destructive/10 p-3 text-sm font-medium text-destructive">{error}</p>}
+          {error && <p role="alert" className="rounded-2xl bg-destructive/10 p-3 text-sm font-medium text-destructive">{describeErrorForDisplay(error, { fallbackTitle: 'AI 채팅 요청에 실패했습니다' })}</p>}
           <div ref={endRef} />
         </div>
       </main>

@@ -1,4 +1,4 @@
-import type { AnalysisSelection } from './analysis-selection';
+import type { AnalysisSelection } from './analysis-selection.tsx';
 
 export type ScannerOrderDraftPreview = {
   budget: number;

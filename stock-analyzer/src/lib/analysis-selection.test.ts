@@ -1,12 +1,12 @@
-import './decision-quality-view.test';
+import './decision-quality-view.test.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { acceptAiChatSelectionReply, aiChatSelectionContext, aiChatSelectionKey } from './ai-chat-selection';
+import { acceptAiChatSelectionReply, aiChatSelectionContext, aiChatSelectionKey } from './ai-chat-selection.ts';
 import {
   normalizeAnalysisSelection,
   selectionFromSearch,
   selectionQuery,
-} from './analysis-selection';
+} from './analysis-selection-core.ts';
 
 test('analysis selection keeps the shared search-to-chart contract', () => {
   const selection = normalizeAnalysisSelection({

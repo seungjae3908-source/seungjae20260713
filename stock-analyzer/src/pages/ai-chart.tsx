@@ -22,6 +22,19 @@ import {
 } from '@/lib/ai-chart-v2-intelligence';
 import { formatAiChartScore } from '@/lib/ai-chart-display';
 import {
+  CHART_LAYOUT_IDS,
+  CHART_LAYOUT_LABELS,
+  CHART_LAYOUT_STORAGE_KEY,
+  isLayoutAvailableOnViewport,
+  normalizeChartLayout,
+  paneCountForLayout,
+  parseStoredChartLayout,
+  resolveChartLayout,
+  serializeChartLayout,
+  type ChartLayoutId,
+} from '@/lib/chart-layout';
+import { MultiChartLayout } from '@/components/multi-chart-layout';
+import {
   useAnalysisSelection,
   type AnalysisSelection,
 } from '@/lib/analysis-selection';
@@ -439,6 +452,23 @@ export default function AiChartPage({ embedded = false }: { embedded?: boolean }
 
   const [selection, setSelection] = useState<AnalysisSelection>(initialSelection);
   const hasSelection = Boolean(String(selection.symbol || selection.ticker || '').trim());
+  // 다중 차트 레이아웃 — 사용자가 고른 분할/패널 구성을 브라우저에 저장하고 새로고침 시 복원한다.
+  const initialLayoutRef = useRef(parseStoredChartLayout(
+    typeof window === 'undefined' ? null : window.localStorage.getItem(CHART_LAYOUT_STORAGE_KEY),
+  ));
+  const [chartLayout, setChartLayout] = useState<ChartLayoutId>(() => normalizeChartLayout(initialLayoutRef.current.layout));
+  const [chartPanes, setChartPanes] = useState<string[]>(() => initialLayoutRef.current.panes);
+  const [viewportWidth, setViewportWidth] = useState<number>(() => (typeof window === 'undefined' ? 1440 : window.innerWidth));
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try { window.localStorage.setItem(CHART_LAYOUT_STORAGE_KEY, serializeChartLayout(chartLayout, chartPanes)); } catch { /* 저장 실패는 무시 */ }
+  }, [chartLayout, chartPanes]);
   const [analysis, setAnalysis] = useState<ChartAnalysis | null>(null);
   const [criticalRendererMounted, setCriticalRendererMounted] = useState(() => !DIRECT_AI_CHART_COLD_ROUTE);
   const [strategyMode, setStrategyMode] = useState<AiChartStrategyMode>(() => initialStrategyMode(initialSelection));
@@ -750,7 +780,69 @@ export default function AiChartPage({ embedded = false }: { embedded?: boolean }
     </section>
   );
 
-  const chart = hasSelection ? (
+  const resolvedLayout = resolveChartLayout(chartLayout, viewportWidth);
+  const multiPaneCount = paneCountForLayout(resolvedLayout);
+  const multiPanes = multiPaneCount > 1
+    ? (chartPanes.length > 0 ? chartPanes : [String(selection.ticker || selection.symbol || '').toUpperCase()].filter(Boolean)).slice(0, multiPaneCount)
+    : [];
+
+  const layoutSwitcher = hasSelection ? (
+    <div data-testid="chart-layout-switcher" className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-card-border bg-card px-3 py-2">
+      <div className="flex items-center gap-2">
+        <span className="text-xs font-black">차트 레이아웃</span>
+        <span className="text-[10px] font-bold text-muted-foreground">{CHART_LAYOUT_LABELS[resolvedLayout]}</span>
+      </div>
+      <div className="flex items-center gap-1.5" role="group" aria-label="차트 분할 선택">
+        {CHART_LAYOUT_IDS.map((id) => {
+          const disabled = !isLayoutAvailableOnViewport(viewportWidth) && id !== 'single';
+          return (
+            <button
+              key={id}
+              type="button"
+              data-testid={`chart-layout-${id}`}
+              aria-pressed={resolvedLayout === id}
+              disabled={disabled}
+              title={disabled ? '좁은 화면에서는 1분할만 사용할 수 있습니다' : CHART_LAYOUT_LABELS[id]}
+              onClick={() => {
+                setChartLayout(id);
+                const ticker = String(selection.ticker || selection.symbol || '').toUpperCase();
+                if (id !== 'single' && ticker && chartPanes.length === 0) setChartPanes([ticker]);
+              }}
+              className={cn(
+                'min-h-9 rounded-lg border px-2.5 text-[11px] font-extrabold',
+                resolvedLayout === id ? 'border-primary bg-primary text-primary-foreground' : 'border-card-border bg-background text-muted-foreground',
+                disabled && 'opacity-40',
+              )}
+            >
+              {CHART_LAYOUT_LABELS[id]}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  ) : null;
+
+  const chartBody = resolvedLayout !== 'single' && multiPanes.length > 0 ? (
+    <MultiChartLayout
+      layout={resolvedLayout}
+      panes={multiPanes}
+      market={selection.market}
+      assetType={selection.assetType}
+      timeframe={selection.timeframe}
+      viewportWidth={viewportWidth}
+      onLayoutChange={(next) => {
+        setChartLayout(next);
+        // 분할로 바꾸는 순간 현재 종목이 비어 있으면 첫 패널로 채운다.
+        const ticker = String(selection.ticker || selection.symbol || '').toUpperCase();
+        if (next !== 'single' && ticker && chartPanes.length === 0) setChartPanes([ticker]);
+      }}
+      onPanesChange={setChartPanes}
+      onOpenFull={(ticker) => {
+        setChartLayout('single');
+        updateSelection({ ...selection, symbol: ticker, ticker, displayName: ticker });
+      }}
+    />
+  ) : hasSelection ? (
     <Suspense
       fallback={(
         <section
@@ -770,6 +862,12 @@ export default function AiChartPage({ embedded = false }: { embedded?: boolean }
       />
     </Suspense>
   ) : emptyState;
+
+  const chart = hasSelection ? (
+    <div className="space-y-3">{layoutSwitcher}{chartBody}</div>
+  ) : (
+    <div className="space-y-3">{chartBody}</div>
+  );
 
   const deferNonCriticalEvidence = DIRECT_AI_CHART_COLD_ROUTE
     && desktop

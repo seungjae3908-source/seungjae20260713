@@ -1,4 +1,4 @@
-import type { UnifiedTradeJournal } from './paper-journal-sync';
+import type { UnifiedTradeJournal } from './paper-journal-sync.ts';
 
 function isNonNegativeInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0;

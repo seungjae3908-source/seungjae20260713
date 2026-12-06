@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { NormalizedChartCandle } from './chart-candle-normalizer';
+import type { NormalizedChartCandle } from './chart-candle-normalizer.ts';
 import {
   analyzeChartStructure,
   buildMarketStructure,
   detectConfirmedPivots,
   type ConfirmedChartPivot,
-} from './chart-structure-engine';
+} from './chart-structure-engine.ts';
 
 function candles(values: number[], options: { lastClosed?: boolean } = {}): NormalizedChartCandle[] {
   return values.map((close, index) => ({

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import './chart-external-window.test';
+import './chart-external-window.test.ts';
 import {
   buildChartAnalysis,
   chartAnalysisTimelineKey,
@@ -8,7 +8,7 @@ import {
   isChartAnalysisDataStatusActionable,
   shouldAppendTimeline,
   type ChartAnalysisInput,
-} from './chart-analysis';
+} from './chart-analysis.ts';
 
 const input: ChartAnalysisInput = {
   symbol: '005930',

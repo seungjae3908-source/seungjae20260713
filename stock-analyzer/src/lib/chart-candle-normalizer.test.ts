@@ -4,14 +4,15 @@ import {
   normalizeChartCandles,
   chartMarketTimeZone,
   parseChartCandleTime,
+  latestCandleByTime,
   type ChartCandleTimeframe,
-} from './chart-candle-normalizer';
+} from './chart-candle-normalizer.ts';
 import {
   UnifiedChartDataError,
   buildUnifiedChartUrls,
   fetchUnifiedChartData,
   normalizeUnifiedSymbol,
-} from './unified-chart-data';
+} from './unified-chart-data.ts';
 
 function candle(time: unknown, close: number, extra: Record<string, unknown> = {}) {
   return {
@@ -360,4 +361,51 @@ test('a transient successful-but-empty candle payload is retried before becoming
   });
   assert.equal(calls, 2);
   assert.equal(recovered.normalization.candles.length, 2);
+});
+
+
+test('latestCandleByTime 은 공급자 정렬 순서와 무관하게 가장 최신 봉을 고른다', () => {
+  // Bitget 공개 응답은 과거→최신(실측 2026-12-05), Upbit 은 최신→과거.
+  const ascending = [
+    { time: '2026-12-05T00:25:00Z', close: 1 },
+    { time: '2026-12-05T00:30:00Z', close: 2 },
+    { time: '2026-12-05T00:35:00Z', close: 3 },
+  ];
+  const descending = [...ascending].reverse();
+  const epochMs = [
+    { time: 1_796_430_300_000, close: 1 },
+    { time: 1_796_430_600_000, close: 2 },
+  ];
+  assert.equal(latestCandleByTime(ascending)?.close, 3);
+  assert.equal(latestCandleByTime(descending)?.close, 3, '뒤집힌 응답에서도 최신 봉을 골라야 한다');
+  assert.equal(latestCandleByTime(epochMs)?.close, 2);
+  assert.equal(latestCandleByTime([]), undefined);
+  assert.equal(latestCandleByTime(undefined), undefined);
+});
+
+// 이 계약 테스트는 두 곳에서 실행된다: (1) stock-analyzer 단독(node --test, cwd=stock-analyzer),
+// (2) api-server 통합 러너(cwd=저장소 루트, 파일은 /tmp 로 번들됨). 후자에서는 import.meta.url
+// 기준 상대경로가 저장소 파일을 가리키지 못하므로 cwd 기준 경로를 먼저 시도한다.
+async function readRepoFile(repositoryRelativePath: string, testFileRelativePath: string): Promise<string> {
+  const { readFile } = await import('node:fs/promises');
+  const { join } = await import('node:path');
+  try {
+    return await readFile(join(process.cwd(), repositoryRelativePath), 'utf8');
+  } catch {
+    return await readFile(new URL(testFileRelativePath, import.meta.url), 'utf8');
+  }
+}
+
+test('계약: 선물 캔들 라우트는 reverse 가 아니라 시간 오름차순 정렬을 보장한다', async () => {
+  const route = await readRepoFile('api-server/src/routes/crypto.ts', '../../../api-server/src/routes/crypto.ts');
+  const start = route.indexOf("router.get('/crypto/futures/candles'");
+  const end = route.indexOf("router.get('/crypto/spot/accounts'", start);
+  const block = route.slice(start, end);
+  assert.ok(start > 0 && end > start);
+  assert.equal(/\.reverse\(\)/u.test(block), false, '공급자 정렬 가정으로 reverse 하면 안 된다');
+  assert.match(block, /\.sort\(\(left/u, '시간 오름차순 정렬이 필요하다');
+
+  const page = await readRepoFile('stock-analyzer/src/pages/stock-info.tsx', '../pages/stock-info.tsx');
+  assert.match(page, /latestCandleByTime\(candles\)/u);
+  assert.equal(/candles\?\.at\(-1\)/u.test(page), false, '배열 마지막을 최신으로 가정하면 안 된다');
 });

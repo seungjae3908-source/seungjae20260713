@@ -4,7 +4,7 @@ import {
   classifyAdaptiveViewport,
   isDesktopWorkspaceWidth,
   uiBuilderDeviceForWidth,
-} from './adaptive-layout';
+} from './adaptive-layout.ts';
 
 test('adaptive viewport classes cover phone, fold, tablet, and desktop widths without gaps', () => {
   assert.equal(classifyAdaptiveViewport(320), 'compact');

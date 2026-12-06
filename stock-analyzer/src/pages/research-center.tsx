@@ -24,6 +24,7 @@ import {
 import { BottomNav } from '@/components/bottom-nav';
 import { ResearchDetailDialog } from '@/components/research-detail-dialog';
 import { useAuth } from '@/lib/auth';
+import { displayCount } from '@/lib/display-count';
 import { PaperClosedLoopObserver } from '@/components/paper-closed-loop-observer';
 import { fetchResearchCenterOverview, type ResearchCandidatePerformance, type ResearchCenterOverview } from '@/lib/research-center';
 import { ResearchLightweightMarketWatchPanel } from '@/components/research-lightweight-market-watch-panel';
@@ -45,6 +46,7 @@ import {
 import { buildDebatePreview, extractResearchAiDebate } from '@/lib/research-center-view';
 import { fetchResearchJournalBinding, type ResearchJournalBindingReadback } from '@/lib/research-journal-binding';
 import { fetchStrategyPromotions, type StrategyPromotionResponse } from '@/lib/strategy-promotion';
+import { ResearchMarketsPanel } from '@/components/research-markets-panel';
 
 export type ResearchTab = 'overview' | 'ai-lab' | 'evidence' | 'paper';
 
@@ -266,10 +268,11 @@ function OverviewTab({ overview, promotion, cards, selected, onSelect }: {
         : overview.state.latestCycleAt
           ? 'normal'
           : 'unmeasured';
+  // missedCycles 가 없으면 0(정상)으로 단정하지 않고 '—' 로 남긴다.
   const updateDetail = runtimeLiveness?.status === 'LIVE'
-    ? `heartbeat 정상 · missed ${runtimeLiveness.missedCycles ?? 0}`
+    ? `heartbeat 정상 · missed ${displayCount(runtimeLiveness.missedCycles)}회`
     : runtimeLiveness?.status === 'STALE'
-      ? `heartbeat 지연 · missed ${runtimeLiveness.missedCycles ?? 0}`
+      ? `heartbeat 지연 · missed ${displayCount(runtimeLiveness.missedCycles)}회`
       : runtimeLiveness?.status === 'INVALID'
         ? 'heartbeat 시각 무결성 오류'
         : staleCount
@@ -340,7 +343,7 @@ function OverviewTab({ overview, promotion, cards, selected, onSelect }: {
     ? 'Temporal evidence 미수집'
     : temporal.status === 'INVALID'
       ? 'Temporal evidence 무결성 확인 필요'
-      : `${temporal.results.length}개 심볼 · 실패 ${temporal.failedCount ?? 0}개`;
+      : `${temporal.results.length}개 심볼 · 실패 ${displayCount(temporal.failedCount)}개`;
   const formulaBacktest = overview.research.formulaBacktest;
   const formulaStatus: ResearchProductStatus = formulaBacktest?.status === 'INVALID'
     ? 'error'
@@ -376,6 +379,8 @@ function OverviewTab({ overview, promotion, cards, selected, onSelect }: {
         watch={overview.dataFactory?.lightweightMarketWatch}
         cadence={overview.dataFactory?.lightweightMarketWatchCadence}
       />
+
+      <ResearchMarketsPanel overview={overview} />
 
       {!promotion ? (
         <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs" role="status" data-testid="research-partial-state">

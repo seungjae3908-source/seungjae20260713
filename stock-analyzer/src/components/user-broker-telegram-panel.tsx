@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { describeErrorForDisplay } from '@/lib/error-reason';
 import { authorizedFetch, type AuthorizedFetchOptions } from '@/lib/auth-fetch';
 import { useAuth } from '@/lib/auth';
 import { userIntegrationsRequestLifecycle } from '@/lib/user-integrations-request-lifecycle';
@@ -590,7 +591,7 @@ export function UserBrokerTelegramPanel() {
         </span>
       </div>
 
-      {error ? <div role="alert" className="mt-3 rounded-xl bg-destructive/10 p-3 text-xs text-destructive">{error}</div> : null}
+      {error ? <div role="alert" className="mt-3 rounded-xl bg-destructive/10 p-3 text-xs text-destructive">{describeErrorForDisplay(error, { fallbackTitle: '연결 상태를 불러오지 못했습니다' })}</div> : null}
       {syncNotice ? <p role="status" className="mt-3 rounded-xl bg-secondary p-3 text-xs font-bold">{syncNotice}</p> : null}
 
       {state ? <>

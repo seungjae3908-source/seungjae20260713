@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { requireSectorPopularData } from './market-overview-response';
+import { requireSectorPopularData } from './market-overview-response.ts';
 
 const NOW = Date.parse('2026-09-09T08:00:00.000Z');
 

@@ -5,6 +5,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { displayCount } from '@/lib/display-count';
+import { describeErrorForDisplay } from '@/lib/error-reason';
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import {
@@ -33,6 +35,12 @@ import {
   type Time,
   type UTCTimestamp,
 } from "lightweight-charts";
+import { freshnessLabel, freshnessState } from '@/lib/freshness-label';
+import {
+  classifyExchangeError,
+  createExchangeRequestError,
+  describeExchangeConnection,
+} from '@/lib/exchange-connection-state';
 import { authorizedFetch } from "@/lib/auth-fetch";
 import { apiGet } from "@/lib/api";
 import { BottomNav } from "@/components/bottom-nav";
@@ -747,7 +755,9 @@ function saveIndicatorProfiles(profiles: IndicatorProfiles) {
 async function getProtected<T>(url: string): Promise<T> {
   const response = await authorizedFetch(url, { cache: "no-store" });
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.message ?? payload.error ?? `HTTP_${response.status}`);
+  // Preserve the HTTP status and provider error code so the UI can separate
+  // connection / auth / permission / rate-limit / disabled instead of "연결 오류".
+  if (!response.ok) throw createExchangeRequestError(response.status, payload, `HTTP_${response.status}`);
   return payload as T;
 }
 
@@ -762,7 +772,7 @@ async function postProtected<T>(url: string, body: AnyObj, executionKey: string)
     body: JSON.stringify(body),
   });
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.message ?? payload.error ?? `HTTP_${response.status}`);
+  if (!response.ok) throw createExchangeRequestError(response.status, payload, `HTTP_${response.status}`);
   return payload as T;
 }
 
@@ -1205,10 +1215,27 @@ export function CryptoTradingWorkspace({
     refetchOnReconnect: true,
     retry: 1,
   });
+  // "실시간" 문구는 실제 갱신 신선도에 따라 바뀐다(오류/지연을 실시간으로 표기하지 않는다).
+  const chartFreshness = freshnessState({
+    isError: tickersQuery.isError,
+    hasData: tickers.length > 0,
+    dataUpdatedAt: tickersQuery.dataUpdatedAt ?? 0,
+    intervalMs: 8_000,
+  });
+  const accountConnection = describeExchangeConnection({
+    subject: "account",
+    error: classifyExchangeError(account.error),
+    hasData: Boolean(account.data),
+    dataUpdatedAt: account.dataUpdatedAt ?? 0,
+    intervalMs: 10_000,
+    isLoading: account.isLoading,
+  });
   const positionsQuery = useQuery({
     queryKey: ["crypto-futures-positions"],
     queryFn: () => getProtected<AnyObj>("/api/crypto/futures/positions"),
     refetchInterval: 15_000,
+    refetchOnReconnect: true,
+    retry: 1,
   });
   const positions = ((positionsQuery.data?.positions ?? []) as AnyObj[]).map((row) => ({
     symbol: String(row.symbol ?? ""),
@@ -1224,6 +1251,22 @@ export function CryptoTradingWorkspace({
     marginSize: numberOf(row.marginSize),
     breakEvenPrice: numberOf(row.breakEvenPrice),
   } satisfies Position));
+  const positionsConnection = describeExchangeConnection({
+    subject: "positions",
+    error: classifyExchangeError(positionsQuery.error),
+    hasData: positionsQuery.data != null,
+    dataUpdatedAt: positionsQuery.dataUpdatedAt ?? 0,
+    intervalMs: 15_000,
+    isLoading: positionsQuery.isLoading,
+  });
+  const chartError = classifyExchangeError(tickersQuery.error);
+  const chartConnection = describeExchangeConnection({
+    subject: "chart",
+    error: chartError,
+    hasData: tickers.length > 0,
+    dataUpdatedAt: tickersQuery.dataUpdatedAt ?? 0,
+    intervalMs: 8_000,
+  });
 
   const filteredTickers = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -1370,9 +1413,7 @@ export function CryptoTradingWorkspace({
       saveExecutionKeyToSession("");
       setExecutionKeySaved(false);
       setMessage(
-        error instanceof Error
-          ? `${error.message} Replit Secrets의 CRYPTO_AUTO_TRADE_KEY 값을 확인한 뒤 Stop → Run 해주세요.`
-          : "자동매매 실행키 확인에 실패했습니다.",
+        `${describeErrorForDisplay(error, { fallbackTitle: '자동매매 실행키 확인에 실패했습니다' })} Replit Secrets의 CRYPTO_AUTO_TRADE_KEY 값을 확인한 뒤 Stop → Run 해주세요.`,
       );
     } finally {
       setKeyVerifying(false);
@@ -1764,12 +1805,14 @@ export function CryptoTradingWorkspace({
         <section ref={chartSectionRef} className="scroll-mt-4 rounded-3xl border border-card-border bg-card p-4 shadow-sm">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <p className="text-[10px] font-black text-primary">실시간 차트 생중계</p>
+              <p className="text-[10px] font-black text-primary" data-connection-state={chartConnection.state}>
+                {chartError ? `${chartConnection.label} · ${chartConnection.detail}` : freshnessLabel(chartFreshness, "chart")}
+              </p>
               <h2 className="mt-1 text-lg font-black">{symbol}</h2>
             </div>
             <div className="text-right">
               <p className="text-lg font-black">{formatPrice(selectedTicker?.markPrice ?? currentAnalysis?.currentPrice)}</p>
-              <p className={cn("text-xs font-black", (selectedTicker?.changePercent24h ?? 0) >= 0 ? "text-rise" : "text-fall")}>{formatPercent(selectedTicker?.changePercent24h)}</p>
+              <p className={cn("text-xs font-black", selectedTicker?.changePercent24h == null ? "text-muted-foreground" : selectedTicker.changePercent24h >= 0 ? "text-rise" : "text-fall")}>{selectedTicker?.changePercent24h == null ? '데이터 없음' : formatPercent(selectedTicker.changePercent24h)}</p>
             </div>
           </div>
 
@@ -1952,7 +1995,7 @@ export function CryptoTradingWorkspace({
                 <Metric label="RSI" value={currentAnalysis.rsi == null ? "-" : currentAnalysis.rsi.toFixed(1)} />
                 <Metric label="거래량" value={`${currentAnalysis.volumeRatio.toFixed(1)}배`} />
                 <Metric label="ATR 변동성" value={`${currentAnalysis.atrPercent.toFixed(2)}%`} />
-                <Metric label="펀딩비" value={`${((selectedTicker?.fundingRate ?? 0) * 100).toFixed(4)}%`} />
+                <Metric label="펀딩비" value={selectedTicker?.fundingRate == null ? '데이터 없음' : `${(selectedTicker.fundingRate * 100).toFixed(4)}%`} />
                 <Metric label="1차 지지" value={formatPrice(currentAnalysis.support1)} />
                 <Metric label="1차 저항" value={formatPrice(currentAnalysis.resistance1)} />
               </div>
@@ -1964,7 +2007,11 @@ export function CryptoTradingWorkspace({
         <section className="rounded-3xl border border-card-border bg-card p-4 shadow-sm">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-[10px] font-black text-primary">AI 차트 실시간 생중계</p>
+              <p className="text-[10px] font-black text-primary" data-testid="crypto-chart-headline" data-connection-state={chartConnection.state}>
+                {chartConnection.isLive
+                  ? "AI 차트 실시간 생중계"
+                  : `AI 차트 · ${chartConnection.label.replace(/^차트 /, "")}`}
+              </p>
               <h2 className="mt-1 text-sm font-black">봉·거래량·지표·패턴 변화</h2>
             </div>
             <button
@@ -2082,18 +2129,25 @@ export function CryptoTradingWorkspace({
           {message && <p className="mt-3 break-keep rounded-2xl bg-secondary px-3 py-2 text-[11px] font-bold leading-relaxed text-muted-foreground">{message}</p>}
 
           <div className="mt-3 flex items-center justify-between gap-2">
-            <p className="text-[10px] font-black text-primary">비트겟 실제 계좌 실시간 반영</p>
+            <p className="text-[10px] font-black text-primary" data-testid="crypto-account-connection" data-connection-state={accountConnection.state}>
+              {accountConnection.label}
+            </p>
             <button
               type="button"
               onClick={() => void account.refetch()}
               className="inline-flex items-center gap-1 rounded-full border border-card-border bg-background px-2.5 py-1.5 text-[9px] font-black"
             >
-              <RefreshCw className={cn("h-3 w-3", account.isFetching && "animate-spin")} /> 계좌갱신
+              <RefreshCw className={cn("h-3 w-3", account.isFetching && "animate-spin")} /> {accountConnection.retryable ? "다시 시도" : "계좌갱신"}
             </button>
           </div>
-          {account.isError && (
-            <p className="mt-2 rounded-2xl bg-destructive/10 p-3 text-[10px] font-bold text-destructive">
-              {account.error instanceof Error ? account.error.message : "실제 비트겟 계좌 조회에 실패했습니다."}
+          {accountConnection.state !== "LIVE" && (
+            <p
+              className="mt-2 rounded-2xl bg-secondary p-3 text-[10px] font-bold text-muted-foreground"
+              data-testid="crypto-account-freshness-warning"
+            >
+              {accountConnection.detail}
+              {accountConnection.showsLastKnownValue ? " 이전에 확인된 값을 그대로 보여 주며 0으로 초기화하지 않았습니다." : ""}
+              {accountConnection.retryable ? "" : " 재시도로 해결되지 않습니다. API Key·권한 설정을 확인해 주세요."}
             </p>
           )}
           <div className="mt-2 grid grid-cols-2 gap-2 text-[10px] font-bold">
@@ -2101,7 +2155,7 @@ export function CryptoTradingWorkspace({
             <Metric label="실제 계좌 평가" value={accountEquityUSDT == null ? (account.isFetching ? "조회 중" : "조회 필요") : `${formatPrice(accountEquityUSDT)} USDT`} />
             <Metric label="미실현 손익" value={unrealizedPLUSDT == null ? "조회 필요" : `${formatPrice(unrealizedPLUSDT)} USDT`} />
             <Metric label="격리 사용가능" value={`${formatPrice(isolatedAvailableUSDT)} USDT`} />
-            <Metric label="현재 보유" value={`${positions.length}/${settings.maxOpenPositions}개`} />
+            <Metric label="현재 보유" value={positionsQuery.data == null ? (positionsQuery.isLoading ? "조회 중" : "확인 필요") : `${positions.length}/${settings.maxOpenPositions}개`} />
             <Metric label="오늘 주문" value={`${numberOf(autoStatus.data?.todayOrders)}/${settings.maxDailyOrders}회`} />
           </div>
           {accountUpdatedAt && (
@@ -2115,10 +2169,28 @@ export function CryptoTradingWorkspace({
               <p className="text-[10px] font-black text-primary">실제 포지션</p>
               <h2 className="mt-1 text-sm font-black">비트겟 보유 롱·숏</h2>
             </div>
-            <span className="text-xs font-black text-primary">{positions.length}개</span>
+            <span className="text-xs font-black text-primary" data-testid="crypto-positions-connection" data-connection-state={positionsConnection.state}>
+              {positionsQuery.data == null ? positionsConnection.label.replace("비트겟 포지션 ", "") : `${positions.length}개`}
+            </span>
           </div>
-          {positionsQuery.isLoading && <LoadingBox text="보유 포지션을 조회하는 중입니다." />}
-          {positionsQuery.isError && <ErrorBox text={positionsQuery.error instanceof Error ? positionsQuery.error.message : "포지션 조회 실패"} />}
+          {positionsQuery.isLoading && positionsQuery.data == null && <LoadingBox text="보유 포지션을 조회하는 중입니다." />}
+          {positionsConnection.state !== "LIVE" && positionsQuery.data == null && (
+            <p
+              className="mt-2 rounded-2xl bg-secondary p-3 text-[10px] font-bold text-muted-foreground"
+              data-testid="crypto-positions-freshness-warning"
+            >
+              {positionsConnection.label} · {positionsConnection.detail}
+              {positionsConnection.retryable ? " 다시 시도해 주세요." : " 재시도로 해결되지 않습니다. 설정을 확인해 주세요."}
+            </p>
+          )}
+          {positionsConnection.state !== "LIVE" && positionsQuery.data != null && (
+            <p
+              className="mt-2 rounded-2xl bg-secondary p-3 text-[10px] font-bold text-muted-foreground"
+              data-testid="crypto-positions-stale-warning"
+            >
+              {positionsConnection.detail} 캐시된 마지막 확인 값을 표시하며 0개로 초기화하지 않았습니다.
+            </p>
+          )}
           <div className="mt-3 space-y-2">
             {positions.map((position) => {
               const long = position.holdSide === "long" || (position.holdSide !== "short" && position.total > 0);
@@ -2146,7 +2218,7 @@ export function CryptoTradingWorkspace({
                 </div>
               );
             })}
-            {!positionsQuery.isLoading && !positions.length && <p className="rounded-2xl bg-secondary p-4 text-center text-xs font-bold text-muted-foreground">현재 보유 중인 비트겟 선물 포지션이 없습니다.</p>}
+            {positionsQuery.isSuccess && !positions.length && <p className="rounded-2xl bg-secondary p-4 text-center text-xs font-bold text-muted-foreground">현재 보유 중인 비트겟 선물 포지션이 없습니다.</p>}
           </div>
         </section>
 

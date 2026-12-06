@@ -1,6 +1,7 @@
 import { Link } from 'wouter';
 import { useEffect, useRef, useState } from 'react';
 import type { readBacktestPaperHandoff } from '../../../packages/strategy-hypothesis/src/backtest-paper-handoff.js';
+import { describeHttpFailure } from '@/lib/error-reason';
 
 export function BacktestPaperCandidatePreview({ imported }: { imported: ReturnType<typeof readBacktestPaperHandoff> }) {
   const handoff = imported.handoff;
@@ -28,13 +29,18 @@ export function BacktestPaperCandidatePreview({ imported }: { imported: ReturnTy
         body: JSON.stringify({ mode: 'approval', accountMode: 'paper', adapter: 'paper',
           backtestRunId: imported.runId, backtestCandidate: handoff }),
       });
-      const result = await response.json() as { code?: string; sourceValidated?: boolean; executionConnected?: boolean };
+      const result = await response.json().catch(() => null) as { code?: string; sourceValidated?: boolean; executionConnected?: boolean } | null;
       if (controller.signal.aborted || abortRef.current !== controller) return;
-      setSourceStatus(result.sourceValidated === true && result.executionConnected === false
+      // 권한 오류(401/403)와 서버 오류(5xx), 계약 거부를 구분해 표시한다(전부 "실패"로 뭉개지 않는다).
+      if (!response.ok) {
+        setSourceStatus(`${describeHttpFailure(response.status, '서버 run 참조 검증')} 실행하지 않았습니다.`);
+        return;
+      }
+      setSourceStatus(result?.sourceValidated === true && result?.executionConnected === false
         ? '서버 불변 run identity 대조 완료. 실행 consumer·genuine receipt·포지션 continuity는 아직 UNAVAILABLE이며 실행하지 않았습니다.'
-        : `서버 source 검증 거부: ${result.code ?? 'UNKNOWN'}`);
+        : `서버 source 검증 거부: ${result?.code ?? 'UNKNOWN'}`);
     } catch {
-      if (!controller.signal.aborted && abortRef.current === controller) setSourceStatus('서버 source 검증 실패. 실행하지 않았습니다.');
+      if (!controller.signal.aborted && abortRef.current === controller) setSourceStatus('서버 source 검증 응답을 받지 못했습니다. 실행하지 않았습니다.');
     } finally {
       if (abortRef.current === controller) { abortRef.current = null; setValidating(false); }
     }

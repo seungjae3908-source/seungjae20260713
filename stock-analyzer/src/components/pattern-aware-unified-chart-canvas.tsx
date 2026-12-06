@@ -20,7 +20,7 @@ import {
   type Time,
   type UTCTimestamp,
 } from 'lightweight-charts';
-import { Expand, LocateFixed, Maximize2, Minimize2, Minus, Trash2 } from 'lucide-react';
+import { Bell, Expand, LocateFixed, Maximize2, Minimize2, Minus, Trash2 } from 'lucide-react';
 import {
   AiChartPositionPanel,
   type AiChartPositionOverlay,
@@ -49,6 +49,8 @@ import {
 } from '@/lib/chart-wave-trend';
 import type { UnifiedChartTimeframe } from '@/lib/unified-chart-data';
 import { cn } from '@/lib/utils';
+import { authorizedFetch } from '@/lib/auth-fetch';
+import { alertAssetTypeForMarket, buildPriceAlertPayload } from '@/lib/chart-layout';
 
 type LineKey =
   | 'sma5'
@@ -377,6 +379,10 @@ export const PatternAwareUnifiedChartCanvas = forwardRef<PatternAwareUnifiedChar
       return Array.isArray(parsed) ? parsed.filter((v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)).slice(0, 20) : [];
     } catch { return []; }
   });
+  // 수평선 → 가격 알림 연동 상태(서버 /notifications/price-alerts 계약 사용).
+  const [alertNotice, setAlertNotice] = useState<string | null>(null);
+  const [alertBusy, setAlertBusy] = useState(false);
+
   const hasChartData = candles.length >= 2;
   const chartSymbol = useMemo(
     () => chartSymbolFromResetKey(resetKey, market, timeframe),
@@ -946,6 +952,43 @@ export const PatternAwareUnifiedChartCanvas = forwardRef<PatternAwareUnifiedChar
     }
   }, []);
 
+  /**
+   * 사용자가 그린 수평선을 가격 알림으로 저장한다(알림 생성만 하며 주문/자금 이동은 없다).
+   * 현재가를 모르면 방향을 추측하지 않고 저장하지 않는다(서버 계약과 동일한 fail-closed).
+   */
+  async function saveLevelsAsAlerts() {
+    if (alertBusy) return;
+    const assetType = alertAssetTypeForMarket(market);
+    const symbol = String(selection.ticker || selection.symbol || '').trim().toUpperCase();
+    const current = Number(latestCandleRef.current?.close ?? latestChartPrice);
+    if (!assetType) { setAlertNotice('이 시장은 가격 알림을 지원하지 않습니다.'); return; }
+    if (!symbol) { setAlertNotice('종목이 선택되지 않았습니다.'); return; }
+    if (userLevels.length === 0) { setAlertNotice('먼저 수평선을 추가하세요.'); return; }
+    if (!Number.isFinite(current) || current <= 0) { setAlertNotice('현재가를 확인할 수 없어 알림을 만들 수 없습니다.'); return; }
+    const payloads = userLevels
+      .map((level) => buildPriceAlertPayload({ assetType, market, symbol, targetPrice: level, currentPrice: current }))
+      .filter((result): result is { ok: true; body: Record<string, unknown> } => result.ok);
+    if (payloads.length === 0) { setAlertNotice('저장할 수 있는 수평선이 없습니다.'); return; }
+    setAlertBusy(true);
+    setAlertNotice('가격 알림 저장 중…');
+    let saved = 0;
+    let failed = 0;
+    for (const entry of payloads) {
+      try {
+        const response = await authorizedFetch('/api/notifications/price-alerts', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(entry.body),
+        });
+        if (response.ok) saved += 1; else failed += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    setAlertBusy(false);
+    setAlertNotice(failed === 0 ? `가격 알림 ${saved}건을 저장했습니다. 알림 화면에서 확인하세요.` : `가격 알림 ${saved}건 저장 / ${failed}건 실패`);
+  }
+
   return (
     <div className="space-y-3" data-testid="pattern-aware-chart-region">
       <div
@@ -974,7 +1017,15 @@ export const PatternAwareUnifiedChartCanvas = forwardRef<PatternAwareUnifiedChar
             testId="chart-clear-horizontal-levels"
             onClick={() => setUserLevels([])}
           ><Trash2 className="h-4 w-4" /></ChartControl>
+          <ChartControl
+            label="내 수평선을 가격 알림으로 저장"
+            testId="chart-alert-from-levels"
+            onClick={() => { void saveLevelsAsAlerts(); }}
+          ><Bell className="h-4 w-4" /></ChartControl>
         </div>
+        {alertNotice ? (
+          <p role="status" data-testid="chart-alert-notice" className="px-2 text-[11px] font-bold text-muted-foreground">{alertNotice}</p>
+        ) : null}
         <div
           ref={crosshairLegendRef}
           data-testid="chart-crosshair-legend"

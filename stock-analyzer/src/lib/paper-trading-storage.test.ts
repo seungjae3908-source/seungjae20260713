@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import './paper-flat-recovery-backend.test';
-import { applyPaperTradingAction, createPaperTradingState } from '../../../api-server/src/services/paper-trading-engine.service';
-import { manualCanonicalFixture } from '../../../api-server/src/services/manual-paper-canonical-contract.fixture';
-import { manualPaperEvidenceSha256 } from '../../../api-server/src/services/manual-paper-canonical-contract.service';
+import './paper-flat-recovery-backend.test.ts';
+import { applyPaperTradingAction, createPaperTradingState } from '../../../api-server/src/services/paper-trading-engine.service.ts';
+import { manualCanonicalFixture } from '../../../api-server/src/services/manual-paper-canonical-contract.fixture.ts';
+import { manualPaperEvidenceSha256 } from '../../../api-server/src/services/manual-paper-canonical-contract.service.ts';
 import {
   PAPER_STORAGE_KEY,
   clearPaperState,
@@ -14,7 +14,7 @@ import {
   repairPaperState,
   savePaperState,
   validatePaperState,
-} from './paper-trading-storage';
+} from './paper-trading-storage.ts';
 
 class MemoryStorage {
   map = new Map<string, string>();

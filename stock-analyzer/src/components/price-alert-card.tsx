@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, ChevronDown, Trash2 } from 'lucide-react';
 import { apiGet } from '@/lib/api';
 import { authorizedFetch } from '@/lib/auth-fetch';
+import { describeHttpFailure } from '@/lib/error-reason';
 import { cn } from '@/lib/utils';
 
 type AnyObj = Record<string, any>;
@@ -27,6 +28,7 @@ export function PriceAlertCard({
   const [direction, setDirection] = useState<'above' | 'below'>('above');
   const [enabled, setEnabled] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   const alerts = useQuery({
@@ -59,24 +61,36 @@ export function PriceAlertCard({
           pushEnabled: enabled,
         }),
       });
-      if (!response.ok) throw new Error(String(response.status));
+      if (!response.ok) {
+        setMessage(describeHttpFailure(response.status, '알림 저장'));
+        return;
+      }
       setTargetPrice('');
       setMessage('저장되었습니다.');
       await queryClient.invalidateQueries({ queryKey: ['notification-price-alerts'] });
     } catch {
-      setMessage('저장 실패 — 로그인 상태와 네트워크를 확인해 주세요.');
+      setMessage(describeHttpFailure(null, '알림 저장'));
     } finally {
       setSaving(false);
     }
   };
 
   const remove = async (id: string) => {
+    if (deletingId) return; // 중복 클릭으로 같은 DELETE 가 두 번 나가지 않게 막는다.
+    setDeletingId(id);
+    setMessage(null);
     try {
       const response = await authorizedFetch(`/api/notifications/price-alerts/${encodeURIComponent(id)}`, { method: 'DELETE' });
-      if (!response.ok) throw new Error(String(response.status));
+      if (!response.ok) {
+        setMessage(describeHttpFailure(response.status, '알림 삭제'));
+        return;
+      }
+      setMessage('알림을 삭제했습니다.');
       await queryClient.invalidateQueries({ queryKey: ['notification-price-alerts'] });
     } catch {
-      setMessage('삭제 실패 — 잠시 후 다시 시도해 주세요.');
+      setMessage(describeHttpFailure(null, '알림 삭제'));
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -91,6 +105,9 @@ export function PriceAlertCard({
         </span>
         <ChevronDown className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')} />
       </button>
+      {message && (
+        <p role="status" data-testid="price-alert-message" className="px-4 pb-2 text-center text-[11px] font-bold text-muted-foreground">{message}</p>
+      )}
       {open && (
       <div className="space-y-3 px-4 pb-4 text-center">
         <div className="grid grid-cols-2 gap-2">
@@ -103,7 +120,7 @@ export function PriceAlertCard({
           <button type="button" onClick={() => setEnabled((v) => !v)} className={cn('rounded-xl border px-2 py-2 text-[11px] font-black', enabled ? 'border-positive bg-positive/10 text-positive' : 'border-card-border bg-background text-muted-foreground')}>{enabled ? '알림 켜짐' : '알림 꺼짐'}</button>
         </div>
         <button type="button" onClick={() => void save()} disabled={saving} className="w-full rounded-2xl bg-primary py-2.5 text-xs font-black text-primary-foreground disabled:opacity-50">{saving ? '저장 중' : '알림 저장'}</button>
-        {message && <p className="text-[11px] font-bold text-muted-foreground">{message}</p>}
+
 
         {alerts.isError && <p className="rounded-xl bg-destructive/10 p-2 text-[11px] font-bold text-destructive">알림 조회 실패 — 로그인 상태를 확인해 주세요.</p>}
         {rows.map((row) => (
@@ -115,7 +132,16 @@ export function PriceAlertCard({
                 {row.updated_at ? ` · 마지막 확인 ${new Date(String(row.updated_at)).toLocaleString('ko-KR')}` : row.created_at ? ` · 등록 ${new Date(String(row.created_at)).toLocaleString('ko-KR')}` : ''}
               </p>
             </div>
-            <button type="button" onClick={() => void remove(String(row.id))} aria-label="알림 삭제" className="rounded-xl border border-card-border p-2 text-destructive"><Trash2 className="h-4 w-4" /></button>
+            <button
+              type="button"
+              onClick={() => void remove(String(row.id))}
+              disabled={deletingId === row.id}
+              aria-busy={deletingId === row.id}
+              aria-label={deletingId === row.id ? '알림 삭제 중' : '알림 삭제'}
+              className="rounded-xl border border-card-border p-2 text-destructive disabled:opacity-40"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
           </div>
         ))}
         {!alerts.isLoading && !alerts.isError && rows.length === 0 && <p className="text-[11px] font-bold text-muted-foreground">이 종목에 저장된 알림이 없습니다.</p>}

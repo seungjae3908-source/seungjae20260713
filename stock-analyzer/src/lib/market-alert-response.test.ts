@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   MarketAlertFeedContractError,
   parseMarketAlertFeed,
-} from './market-alert-response';
+} from './market-alert-response.ts';
 
 const NOW = Date.parse('2026-09-09T05:40:00.000Z');
 const alert = {

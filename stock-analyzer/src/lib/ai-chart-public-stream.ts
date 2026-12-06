@@ -1,8 +1,8 @@
 import {
   chartTimeframeSeconds,
   type NormalizedChartCandle,
-} from './chart-candle-normalizer';
-import type { UnifiedChartTimeframe } from './unified-chart-data';
+} from './chart-candle-normalizer.ts';
+import type { UnifiedChartTimeframe } from './unified-chart-data.ts';
 
 export type AiChartPublicStreamMarket = 'UPBIT' | 'BITGET';
 export type AiChartPublicStreamStatus =

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { describeErrorForDisplay } from '@/lib/error-reason';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation } from 'wouter';
 import { ArrowLeft, RefreshCw, Search, ShieldAlert } from 'lucide-react';
@@ -182,7 +183,7 @@ export default function AdminPage() {
       </label>
       {(notice || error) && <p role="status" className={`rounded-2xl p-3 text-sm font-bold ${error ? 'bg-destructive/10 text-destructive' : 'bg-positive/10 text-positive'}`}>{error || notice}</p>}
       {members.isLoading && <p>회원 목록을 불러오는 중입니다.</p>}
-      {members.error && <div data-testid="admin-members-unavailable" className="rounded-2xl border border-destructive/30 bg-destructive/10 p-3"><p className="text-sm font-bold text-destructive">{members.error.message}</p><button type="button" onClick={() => void members.refetch()} className="mt-3 rounded-xl border border-destructive/30 px-3 py-2 text-xs font-bold">회원 목록 다시 시도</button></div>}
+      {members.error && <div data-testid="admin-members-unavailable" className="rounded-2xl border border-destructive/30 bg-destructive/10 p-3"><p className="text-sm font-bold text-destructive">{describeErrorForDisplay(members.error, { fallbackTitle: '회원 목록을 불러오지 못했습니다' })}</p><button type="button" onClick={() => void members.refetch()} className="mt-3 rounded-xl border border-destructive/30 px-3 py-2 text-xs font-bold">회원 목록 다시 시도</button></div>}
       {members.data && (members.error || members.isFetching) && <p data-testid="admin-member-mutations-locked" className="rounded-2xl bg-warning/10 p-3 text-xs font-bold text-warning">최신 회원 상태 확인이 끝날 때까지 등급·활성·승인 변경을 잠급니다.</p>}
       <section className="space-y-3" aria-label="회원 목록">
         {members.data?.members.map((member) => <MemberCard key={`${member.id}:${member.membership_level ?? member.status}:${member.is_active !== false}:${member.membership_expires_at ?? ''}`} member={member} mutationEnabled={memberMutationEnabled} onApprove={approve} onSubmit={submitChange} onPasswordReset={resetPassword} />)}
@@ -197,7 +198,7 @@ export default function AdminPage() {
         <div className="flex items-center justify-between"><div><h2 className="font-black">변경 이력</h2><p className="mt-1 text-xs text-muted-foreground">개인 거래기록이나 원본 메모는 포함하지 않습니다.</p></div><button type="button" onClick={() => void audits.refetch()} className="rounded-xl border border-card-border px-3 py-2 text-xs font-bold">새로고침</button></div>
         <div className="mt-4 space-y-2">
           {audits.isLoading && <p className="text-sm">감사 이력을 불러오는 중입니다.</p>}
-          {audits.error && <div data-testid="admin-audit-unavailable" className="rounded-2xl border border-destructive/30 bg-destructive/10 p-3"><p className="text-sm font-bold text-destructive">{audits.error.message}</p><button type="button" onClick={() => void audits.refetch()} className="mt-3 rounded-xl border border-destructive/30 px-3 py-2 text-xs font-bold">감사 이력 다시 시도</button></div>}
+          {audits.error && <div data-testid="admin-audit-unavailable" className="rounded-2xl border border-destructive/30 bg-destructive/10 p-3"><p className="text-sm font-bold text-destructive">{describeErrorForDisplay(audits.error, { fallbackTitle: '감사 이력을 불러오지 못했습니다' })}</p><button type="button" onClick={() => void audits.refetch()} className="mt-3 rounded-xl border border-destructive/30 px-3 py-2 text-xs font-bold">감사 이력 다시 시도</button></div>}
           {audits.error && Boolean(audits.data?.logs.length) && <p data-testid="admin-audit-stale" className="rounded-xl bg-warning/10 p-3 text-xs font-bold text-warning">아래 이력은 마지막 정상 조회 데이터입니다. 현재 조회는 실패했습니다.</p>}
           {audits.data?.logs.map((log) => <article key={log.id} className="rounded-2xl bg-secondary/50 p-3 text-xs">
             <p className="font-extrabold">{log.action}</p>

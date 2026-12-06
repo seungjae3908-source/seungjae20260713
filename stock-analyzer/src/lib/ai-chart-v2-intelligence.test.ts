@@ -10,7 +10,7 @@ import {
   signalLifecycleFromAnalysis,
   strategyModeTimeframes,
   type AiChartTimeframeEvidence,
-} from './ai-chart-v2-intelligence';
+} from './ai-chart-v2-intelligence.ts';
 
 test('strategy modes use distinct multi-timeframe contexts', () => {
   assert.deepEqual(strategyModeTimeframes('SCALPING'), ['1m', '3m', '5m', '15m']);

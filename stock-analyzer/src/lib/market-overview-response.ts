@@ -1,4 +1,4 @@
-import type { Briefing, SectorPopularData } from '@/lib/api';
+import type { Briefing, SectorPopularData } from './api.ts';
 
 type Market = 'KR' | 'US';
 

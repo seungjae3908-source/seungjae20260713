@@ -5,7 +5,7 @@ import type {
   UnifiedMarketFilter,
   UnifiedSearchProviderStatus,
   UnifiedSearchState,
-} from './unified-asset-search';
+} from './unified-asset-search.ts';
 
 const FUTURE_SKEW_MS = 30_000;
 const FRESH_MAX_AGE_MS = 24 * 60 * 60 * 1000;

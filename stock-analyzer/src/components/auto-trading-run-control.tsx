@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { OctagonX, Play, ShieldAlert, Square } from 'lucide-react';
 import { authorizedFetch } from '@/lib/auth-fetch';
+import { describeWorkerRuntime, resolveEffectiveRunLabel } from '@/lib/auto-trading-worker-state';
 import type { TradeAutomationStatus } from '@/components/trade-automation-settings';
 
 type Market = 'domestic_stock' | 'us_stock' | 'crypto_spot' | 'crypto_futures';
@@ -102,6 +103,9 @@ export function AutoTradingRunControl({
   const [liveConfirm, setLiveConfirm] = useState<Market[] | null>(null);
   const autoRun = resolveAutoRun(status);
   const state: AutoRunState = autoRun?.state ?? 'STOPPED';
+  // 정책 상태와 실제 워커 실행을 분리해 표시한다(정책만으로 '작동 중' 금지).
+  const workerRuntime = describeWorkerRuntime(status?.autoTradingBackground ?? null);
+  const effectiveRun = resolveEffectiveRunLabel(state, AUTO_RUN_STATE_LABELS[state], workerRuntime);
   const running = state === 'RUNNING' || state === 'GLOBAL_STOP';
   const killSwitch = state === 'KILL_SWITCH';
   const enabledMarkets = autoRun ? MARKETS.filter((market) => autoRun.markets[market].enabled) : [];
@@ -217,15 +221,22 @@ export function AutoTradingRunControl({
         <span
           className={[
             'rounded-full px-2.5 py-1 text-xs font-bold',
-            state === 'RUNNING' ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-              : state === 'STOPPED' ? 'bg-muted text-muted-foreground' : 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+            effectiveRun.tone === 'ok' ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+              : effectiveRun.tone === 'neutral' ? 'bg-muted text-muted-foreground' : 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
           ].join(' ')}
           data-testid="auto-trading-run-state"
+          data-policy-state={state}
+          data-worker-state={workerRuntime.state}
         >
-          {loading && !autoRun ? '확인 중' : AUTO_RUN_STATE_LABELS[state]}
+          {loading && !autoRun ? '확인 중' : effectiveRun.label}
         </span>
       </div>
       <p className="mt-2 break-keep text-xs leading-5 text-muted-foreground">{stateDetail}</p>
+      {effectiveRun.mismatch ? (
+        <p className="mt-1 break-keep text-xs font-semibold text-amber-700 dark:text-amber-300" data-testid="auto-trading-run-worker-mismatch">
+          {effectiveRun.detail}
+        </p>
+      ) : null}
 
       <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-[2fr_1fr]">
         {killSwitch ? (

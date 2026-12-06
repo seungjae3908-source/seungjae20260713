@@ -1,4 +1,4 @@
-import { apiGet } from '@/lib/api';
+import { apiGet } from './api.ts';
 
 export type DataStatus =
   | 'live'

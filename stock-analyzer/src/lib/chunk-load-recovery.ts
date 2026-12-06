@@ -11,7 +11,7 @@
 // graph. A sessionStorage timestamp guarantees we never loop: if a reload was
 // already attempted recently, the error boundary shows a Korean fallback with a
 // manual "다시 시도" button instead.
-import { isChunkLoadError } from './error-reason';
+import { isChunkLoadError } from './error-reason.ts';
 
 export const CHUNK_RELOAD_STORAGE_KEY = 'sa-chunk-reload-at';
 export const CHUNK_RELOAD_WINDOW_MS = 30_000;

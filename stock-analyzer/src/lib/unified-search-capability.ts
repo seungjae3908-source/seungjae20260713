@@ -2,7 +2,7 @@ import type {
   UnifiedAssetSuggestResponse,
   UnifiedMarketFilter,
   UnifiedSearchState,
-} from '@/lib/unified-asset-search';
+} from './unified-asset-search.ts';
 
 export const ALL_UNIFIED_SEARCH_MARKETS: readonly UnifiedMarketFilter[] = Object.freeze([
   'KR',

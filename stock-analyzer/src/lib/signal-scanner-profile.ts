@@ -1,5 +1,5 @@
-import type { SignalScannerRequest } from '@/lib/signal-scanner';
-import type { FrontendScannerMarket } from '@/lib/signal-scanner-url';
+import type { SignalScannerRequest } from './signal-scanner.ts';
+import type { FrontendScannerMarket } from './signal-scanner-url.ts';
 
 type ScannerTimeframe = SignalScannerRequest['timeframe'];
 

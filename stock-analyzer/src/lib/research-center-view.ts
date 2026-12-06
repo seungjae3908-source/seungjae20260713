@@ -2,7 +2,7 @@ import type {
   ResearchCenterOverview,
   ResearchCycleProfile,
   ResearchCycleSummary,
-} from '@/lib/research-center';
+} from './research-center.ts';
 
 export type ResearchSimpleTone = 'good' | 'waiting' | 'warning' | 'blocked';
 
@@ -129,6 +129,9 @@ export function cycleHasSuccessMismatch(cycle: ResearchCycleSummary): boolean {
 export function cyclePlainStatus(cycle: ResearchCycleSummary | undefined): { value: string; tone: ResearchSimpleTone } {
   if (!cycle?.present) return { value: '아직 대기', tone: 'waiting' };
   if (cycleHasAggregateGap(cycle)) return { value: '집계 미수집', tone: 'warning' };
+  // 상위 집계(성공 x/y)와 작업별 성공 수가 어긋나면 '정상'으로 단정하지 않는다.
+  // 이전에는 note 에만 불일치가 드러나고 상태 칩은 '정상'으로 남아 화면이 자기모순이었다.
+  if (cycleHasSuccessMismatch(cycle)) return { value: '집계 불일치', tone: 'warning' };
   if ((cycle.failedCount ?? 0) > 0 || FAILURE_STATES.has(normalized(cycle.status))) return { value: '오류 확인 필요', tone: 'blocked' };
   if ((cycle.blockedDataCount ?? 0) > 0) return { value: '데이터 부족', tone: 'warning' };
   if (SUCCESS_STATES.has(normalized(cycle.status))) return { value: '정상', tone: 'good' };

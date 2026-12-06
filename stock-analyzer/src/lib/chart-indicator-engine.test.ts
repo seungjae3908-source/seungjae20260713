@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { NormalizedChartCandle } from './chart-candle-normalizer';
+import type { NormalizedChartCandle } from './chart-candle-normalizer.ts';
 import {
   bollingerSeries,
   computeChartIndicators,
   indicatorSeries,
-} from './chart-indicator-engine';
+} from './chart-indicator-engine.ts';
 
 function candles(count = 140): NormalizedChartCandle[] {
   return Array.from({ length: count }, (_, index) => {

@@ -1,4 +1,4 @@
-import type { AnalysisMarket } from './analysis-selection';
+import type { AnalysisMarket } from './analysis-selection.tsx';
 
 export type UnifiedChartTimeframe =
   | '1m'

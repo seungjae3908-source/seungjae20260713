@@ -1,4 +1,4 @@
-import type { Currency } from '@/lib/api';
+import type { Currency } from './api.ts';
 
 export function formatPrice(value: number, currency: Currency): string {
   if (currency === 'KRW') return `${Math.round(value).toLocaleString('ko-KR')}원`;

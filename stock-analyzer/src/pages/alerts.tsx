@@ -1,12 +1,14 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'wouter';
-import { Bell, ChevronRight, ExternalLink } from 'lucide-react';
+import { Bell, ChevronRight, ExternalLink, Trash2 } from 'lucide-react';
 import { useAlertFeed } from '@/hooks/use-stock-data';
 import { BottomNav } from '@/components/bottom-nav';
 import { ErrorState, LoadingState } from '@/components/data-state';
 import { apiGet, type MarketAlert } from '@/lib/api';
+import { displayCount } from '@/lib/display-count';
 import { authorizedFetch } from '@/lib/auth-fetch';
+import { markNotificationRead } from '@/lib/notification-read';
 import { parseMarketAlertFeed } from '@/lib/market-alert-response';
 import { parseNotificationHistory } from '@/lib/notification-history-response';
 import { classifyAlert, NOTIFICATION_LABELS } from '@/lib/notifications';
@@ -91,6 +93,8 @@ export default function AlertsPage() {
   }, [feed.data]);
   const marketFeedFailed = feed.isError || feedTruth.error;
   const trustedFeed = marketFeedFailed ? undefined : feedTruth.data;
+  // 피드를 아직 못 받았거나 실패했으면 개수를 0으로 단정하지 않는다.
+  const marketCountsKnown = !feed.isLoading && !marketFeedFailed && Boolean(feedTruth.data);
   const list = useMemo(() => getFilteredAlerts(trustedFeed, market, tone), [trustedFeed, market, tone]);
   const counts = useMemo(() => {
     const krAll = getFilteredAlerts(trustedFeed, 'KR', 'all').length;
@@ -112,29 +116,29 @@ export default function AlertsPage() {
 
           <div className="mt-3 grid grid-cols-2 gap-2" data-testid="alert-source-tabs">
             <FilterButton active={source === 'mine'} onClick={() => setSource('mine')}>
-              내 알림 <Count n={history.data?.notifications?.length ?? 0} />
+              내 알림 <Count n={history.isSuccess ? history.data?.notifications?.length ?? null : null} />
             </FilterButton>
             <FilterButton active={source === 'market'} onClick={() => setSource('market')}>
-              시장 신호 <Count n={counts.krAll + counts.usAll} />
+              시장 신호 <Count n={marketCountsKnown ? counts.krAll + counts.usAll : null} />
             </FilterButton>
           </div>
 
           {source === 'market' && (
             <div className="mt-2 grid grid-cols-5 gap-1.5" data-testid="alert-market-filters">
               <FilterButton compact active={market === 'KR'} onClick={() => setMarket('KR')}>
-                국내 <Count n={counts.krAll} />
+                국내 <Count n={marketCountsKnown ? counts.krAll : null} />
               </FilterButton>
               <FilterButton compact active={market === 'US'} onClick={() => setMarket('US')}>
-                미국 <Count n={counts.usAll} />
+                미국 <Count n={marketCountsKnown ? counts.usAll : null} />
               </FilterButton>
               <FilterButton compact active={tone === 'all'} onClick={() => setTone('all')}>
-                전체 <Count n={counts.all} />
+                전체 <Count n={marketCountsKnown ? counts.all : null} />
               </FilterButton>
               <FilterButton compact active={tone === 'positive'} onClick={() => setTone('positive')} tone="positive">
-                호재 <Count n={counts.positive} />
+                호재 <Count n={marketCountsKnown ? counts.positive : null} />
               </FilterButton>
               <FilterButton compact active={tone === 'negative'} onClick={() => setTone('negative')} tone="negative">
-                악재 <Count n={counts.negative} />
+                악재 <Count n={marketCountsKnown ? counts.negative : null} />
               </FilterButton>
             </div>
           )}
@@ -144,7 +148,10 @@ export default function AlertsPage() {
       <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div className="mx-auto w-full max-w-6xl p-3 pb-24 sm:p-4 sm:pb-24">
           {source === 'mine' ? (
-            <NotificationHistoryList query={history} />
+            <>
+              <PriceAlertsSection />
+              <NotificationHistoryList query={history} />
+            </>
           ) : (
             <>
               {feed.isLoading && <LoadingState label="신호 확인 중" />}
@@ -175,26 +182,58 @@ function NotificationHistoryList({ query }: {
     refetch: () => unknown;
   };
 }) {
+  // 훅은 조기 return 이전에 선언해야 한다.
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
   if (query.isLoading) return <LoadingState label="알림 확인 중" />;
   if (query.isError) return <ErrorState onRetry={() => { void query.refetch(); }} />;
   const rows = query.data?.notifications ?? [];
   if (!rows.length) return <p className="py-12 text-center text-sm font-medium text-muted-foreground">저장된 알림이 없습니다.</p>;
 
   const markRead = async (row: NotificationHistoryRow) => {
-    if (!row.read_at) {
-      await authorizedFetch(`/api/notifications/history/${encodeURIComponent(row.id)}/read`, { method: 'PATCH' });
+    if (pendingId) return;
+    setActionError(null);
+    setPendingId(row.id);
+    try {
+      const result = await markNotificationRead(row, (input, init) => authorizedFetch(input, init));
+      if (result.status === 'failed') {
+        // 실패를 숨기지 않는다: 실패 사유를 표시하고 화면 이동도 하지 않는다.
+        setActionError(result.message);
+        return;
+      }
+      if (row.url) {
+        window.location.href = row.url;
+        return;
+      }
+      await query.refetch();
+    } finally {
+      setPendingId(null);
     }
-    if (row.url) window.location.href = row.url;
-    else await query.refetch();
   };
 
   return (
+    <>
+      {actionError ? (
+        <div role="alert" data-testid="notification-history-action-error" className="mb-3 rounded-2xl border border-warning/40 bg-warning/10 p-3 text-sm font-semibold text-warning">
+          <p className="break-keep">{actionError}</p>
+          <button
+            type="button"
+            onClick={() => { setActionError(null); void query.refetch(); }}
+            className="mt-2 min-h-11 rounded-xl border border-warning/40 px-4 text-xs font-bold"
+          >
+            다시 불러오기
+          </button>
+        </div>
+      ) : null}
     <div className="grid gap-3 min-[900px]:grid-cols-2" data-testid="notification-history-list">
       {rows.map((row) => (
         <button
           key={row.id}
           type="button"
           onClick={() => void markRead(row)}
+          disabled={pendingId === row.id}
+          aria-busy={pendingId === row.id}
           className={cn(
             'min-w-0 w-full rounded-2xl border p-4 text-left transition-colors',
             row.read_at ? 'border-card-border bg-card' : 'border-primary/40 bg-primary/5',
@@ -205,13 +244,129 @@ function NotificationHistoryList({ query }: {
             <div className="min-w-0 flex-1">
               <p className="line-clamp-1 break-keep text-sm font-semibold">{row.title}</p>
               <p className="mt-1 line-clamp-2 break-keep text-sm font-normal leading-5 text-muted-foreground">{row.body || '내용 없음'}</p>
-              <p className="mt-2 text-xs font-medium text-muted-foreground">{relTime(row.created_at)}</p>
+              <p className="mt-2 text-xs font-medium text-muted-foreground">
+                {relTime(row.created_at)}
+                {pendingId === row.id ? <span className="ml-2 text-primary">처리 중…</span> : null}
+              </p>
             </div>
             {row.url && <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
           </div>
         </button>
       ))}
     </div>
+    </>
+  );
+}
+
+
+type PriceAlertRow = {
+  id: string;
+  asset_type: 'stock' | 'coin_spot' | 'coin_futures';
+  market: string;
+  symbol: string;
+  direction: 'above' | 'below';
+  target_price: number | string;
+  enabled: boolean;
+  repeat_enabled: boolean;
+  created_at: string;
+};
+
+const ASSET_LABEL: Record<PriceAlertRow['asset_type'], string> = {
+  stock: '주식',
+  coin_spot: '코인 현물',
+  coin_futures: '코인 선물',
+};
+
+function formatTargetPrice(row: PriceAlertRow): string {
+  const value = Number(row.target_price);
+  if (!Number.isFinite(value)) return '—';
+  const currency = row.asset_type === 'stock' && row.market === 'US' ? 'USD' : row.asset_type === 'stock' ? 'KRW' : 'USDT';
+  return `${value.toLocaleString('ko-KR', { maximumFractionDigits: 8 })} ${currency}`;
+}
+
+/**
+ * 차트에서 만든 가격 알림 목록.
+ * 차트 수평선 → POST /notifications/price-alerts 로 저장된 행을 그대로 보여주고 삭제까지 제공한다.
+ * (이 목록이 없으면 알림이 DB 에만 저장되고 사용자는 확인할 수 없다 — ROUND 92 실측 결함)
+ */
+function PriceAlertsSection() {
+  const query = useQuery({
+    queryKey: ['price-alerts'],
+    queryFn: async () => {
+      const response = await authorizedFetch('/api/notifications/price-alerts');
+      if (!response.ok) throw new Error(`PRICE_ALERT_LIST_${response.status}`);
+      return (await response.json()) as { alerts?: PriceAlertRow[] };
+    },
+    staleTime: 30_000,
+    retry: 1,
+  });
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  async function remove(id: string) {
+    setDeletingId(id);
+    setDeleteError(null);
+    try {
+      const response = await authorizedFetch(`/api/notifications/price-alerts/${id}`, { method: 'DELETE' });
+      if (!response.ok) throw new Error(`DELETE_${response.status}`);
+      await query.refetch();
+    } catch {
+      setDeleteError('가격 알림을 삭제하지 못했습니다. 잠시 후 다시 시도하세요.');
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  const rows = query.data?.alerts ?? [];
+  return (
+    <section data-testid="price-alert-section" className="mb-4">
+      <div className="mb-2 flex items-center justify-between">
+        <h2 className="text-sm font-black">차트 가격 알림</h2>
+        <span className="text-[11px] font-bold text-muted-foreground">{query.isSuccess ? `${rows.length}건` : '—'}</span>
+      </div>
+      {query.isLoading ? <p role="status" className="rounded-2xl border border-card-border bg-card p-4 text-xs font-bold text-muted-foreground">가격 알림을 불러오는 중…</p> : null}
+      {query.isError ? (
+        <div role="alert" className="rounded-2xl border border-warning/40 bg-warning/10 p-3 text-xs font-bold text-warning">
+          가격 알림을 불러오지 못했습니다.
+          <button type="button" onClick={() => void query.refetch()} className="ml-2 underline">다시 시도</button>
+        </div>
+      ) : null}
+      {deleteError ? <p role="alert" className="mb-2 text-xs font-bold text-warning">{deleteError}</p> : null}
+      {query.isSuccess && rows.length === 0 ? (
+        <p data-testid="price-alert-empty" className="rounded-2xl border border-dashed border-card-border bg-card p-4 text-xs font-bold text-muted-foreground">
+          저장된 가격 알림이 없습니다. AI 차트에서 수평선을 추가한 뒤 알림으로 저장하면 여기에 표시됩니다.
+        </p>
+      ) : null}
+      <ul className="grid gap-2 min-[900px]:grid-cols-2" data-testid="price-alert-list">
+        {rows.map((row) => (
+          <li key={row.id} data-testid={`price-alert-row-${row.id}`} className="flex items-center justify-between gap-2 rounded-2xl border border-card-border bg-card p-3">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-black">
+                {row.symbol}
+                <span className="ml-1.5 text-[10px] font-bold text-muted-foreground">{ASSET_LABEL[row.asset_type] ?? row.asset_type} · {row.market}</span>
+              </p>
+              <p className="mt-0.5 text-xs font-bold tabular-nums">
+                {formatTargetPrice(row)}
+                <span className={cn('ml-1.5 rounded-full border px-1.5 py-0.5 text-[10px]', row.direction === 'above' ? 'border-positive/40 text-positive' : 'border-warning/40 text-warning')}>
+                  {row.direction === 'above' ? '이상' : '이하'}
+                </span>
+                {row.enabled ? null : <span className="ml-1.5 text-[10px] text-muted-foreground">중지됨</span>}
+              </p>
+            </div>
+            <button
+              type="button"
+              data-testid={`price-alert-delete-${row.id}`}
+              aria-label={`${row.symbol} 가격 알림 삭제`}
+              disabled={deletingId === row.id}
+              onClick={() => void remove(row.id)}
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-card-border text-muted-foreground"
+            >
+              <Trash2 className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -249,8 +404,8 @@ function FilterButton({
   );
 }
 
-function Count({ n }: { n: number }) {
-  return <span className="shrink-0 rounded-full bg-secondary px-1.5 py-0.5 text-xs font-semibold text-muted-foreground tabular-nums">{n}</span>;
+function Count({ n }: { n: number | null }) {
+  return <span className="shrink-0 rounded-full bg-secondary px-1.5 py-0.5 text-xs font-semibold text-muted-foreground tabular-nums">{displayCount(n)}</span>;
 }
 
 function AlertItem({ alert }: { alert: MarketAlert }) {

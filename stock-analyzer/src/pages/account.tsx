@@ -7,6 +7,7 @@ import { TradeExecutionConnections } from '@/components/trade-execution-connecti
 import { CenteredPageHeader } from '@/components/centered-page-header';
 import { UserBrokerTelegramPanel } from '@/components/user-broker-telegram-panel';
 import { useAuth } from '@/lib/auth';
+import { missingSupabaseEnv } from '@/lib/supabase';
 import { MEMBER_TIER_LABELS } from '../../../packages/member-access/src/index.js';
 
 export default function AccountPage() {
@@ -106,7 +107,30 @@ export default function AccountPage() {
         {auth.user ? <p className="mt-1 text-xs leading-5 text-muted-foreground">로그인은 유지되어 있습니다. 아래 계정 카드에서 로그아웃·비밀번호 변경을 할 수 있으며, 승인 상태는 다시 확인 후 표시됩니다.</p> : null}
         <button type="button" onClick={() => auth.retryBootstrap()} className="mt-3 min-h-11 rounded-xl border border-warning/40 px-4 text-sm font-semibold text-warning">다시 확인</button>
       </section>}
-      {!auth.configured && <Card><p className="text-center font-bold text-destructive">계정 저장소 설정이 필요합니다.</p><p className="mt-2 text-center text-sm text-muted-foreground">계정 저장소 연결 정보를 관리자 설정에 등록해 주세요.</p></Card>}
+      {!auth.configured && <Card>
+        <section data-testid="account-storage-not-configured" aria-labelledby="account-storage-title">
+          <p id="account-storage-title" className="text-center font-bold text-destructive">계정 저장소 설정이 필요합니다.</p>
+          <p className="mt-2 text-center text-sm text-muted-foreground">계정 저장소 연결 정보를 관리자 설정에 등록해 주세요.</p>
+          {missingSupabaseEnv.length > 0 && (
+            <div className="mt-3 rounded-xl bg-muted/40 p-3 text-left">
+              <p className="text-xs font-semibold text-muted-foreground">비어 있는 설정 항목(이름만 표시)</p>
+              <ul className="mt-1 space-y-1" data-testid="account-storage-missing-keys">
+                {missingSupabaseEnv.map((key) => (
+                  <li key={key} className="break-all"><code className="text-xs">{key}</code></li>
+                ))}
+              </ul>
+              <p className="mt-2 text-[11px] leading-5 text-muted-foreground">보안을 위해 값은 화면에 표시하지 않습니다. 서버 환경변수로 등록한 뒤 아래 버튼으로 새로 고칩니다.</p>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="mt-3 min-h-11 w-full rounded-xl border border-card-border px-4 text-sm font-semibold"
+          >
+            설정 반영 후 새로 고침
+          </button>
+        </section>
+      </Card>}
       {auth.loading && <Card><p className="text-center text-sm font-medium">계정 상태를 확인하고 있습니다.</p></Card>}
       {!auth.loading && auth.user ? <Card>
         <div className="text-center">

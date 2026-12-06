@@ -4,8 +4,8 @@ import {
   type UiBuilderDeviceClass,
   type UiBuilderFullLayoutDocument,
   type UiBuilderPageId,
-} from './ui-builder-full-layout';
-import { validateUiBuilderRuntimeLayout } from './ui-builder-runtime-safety';
+} from './ui-builder-full-layout.ts';
+import { validateUiBuilderRuntimeLayout } from './ui-builder-runtime-safety.ts';
 
 export type UiBuilderLayoutVersionRecord = {
   version: number;

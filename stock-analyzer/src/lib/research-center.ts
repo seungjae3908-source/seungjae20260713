@@ -1,4 +1,4 @@
-import { authorizedFetch } from '@/lib/auth-fetch';
+import { authorizedFetch } from './auth-fetch.ts';
 
 export type ResearchCycleProfile = 'forward' | 'fast-historical' | 'long-history';
 
@@ -249,6 +249,102 @@ export interface ResearchLightweightMarketWatchCadence {
   executionAuthority: 'NONE';
 }
 
+export interface ResearchMetricBlock {
+  samples: number | null;
+  accuracy: number | null;
+  macroF1: number | null;
+  logLoss: number | null;
+  ece: number | null;
+  balancedAccuracy: number | null;
+  brier: number | null;
+}
+
+export interface ResearchMarketComparison {
+  logLossDelta: number | null;
+  eceDelta: number | null;
+  accuracyDelta: number | null;
+  macroF1Delta: number | null;
+  logLossImproved: boolean | null;
+  eceImproved: boolean | null;
+  accuracyImproved: boolean | null;
+  macroF1Improved: boolean | null;
+}
+
+export type ResearchMarketVerdict = 'SHADOW_CANDIDATE_ISOLATED' | 'RESEARCH_HOLD' | 'IMPROVED_NOT_PROMOTED' | 'PROMOTED';
+
+export interface ResearchMarketResult {
+  id: string;
+  label: string;
+  market: string;
+  timeframe: string;
+  status: string;
+  verdict: ResearchMarketVerdict | string;
+  dataStatus: 'OK' | 'STALE' | 'MISSING' | 'INVALID' | 'WRONG_SHA';
+  integrity: { status: 'OK' | 'WRONG_SHA' | 'MISSING' | 'UNRECORDED'; expectedSha256: string | null; actualSha256: string | null };
+  freshness: { status: 'FRESH' | 'STALE' | 'UNKNOWN'; ageDays: number | null; artifactAt: string | null; rule: string | null };
+  oosComplete: boolean | null;
+  activeModel: boolean;
+  promoted: boolean;
+  shadowCandidate: boolean | null;
+  shadowPromoted: boolean | null;
+  promotionBlocked: boolean;
+  realtimeScannerApplied: boolean;
+  paperTrading: boolean;
+  overallImproved: boolean | null;
+  model: { id: string | null; type: string | null; trained: boolean | null };
+  datasets: string[];
+  split: { train: number | null; validation: number | null; oos: number | null; purged: number | null } | null;
+  baseline: ResearchMetricBlock | null;
+  candidate: ResearchMetricBlock | null;
+  comparison: ResearchMarketComparison | null;
+  costs: { included: boolean | null; roundTripBps: number | null; meanEvBps?: number | null; trades?: number | null };
+  leakage: { status: string | null; checks: Record<string, boolean> };
+  reasons: string[];
+  nextStep: string | null;
+  dataPeriod: { suiteEndTime: number | null } | null;
+  provenance: string | null;
+  evidence: { path: string | null; sha256: string | null };
+  trading?: { verdict: string | null; failReasons: string[] } | null;
+}
+
+export interface ResearchMarketExperiment {
+  ts: string | null;
+  target: string | null;
+  state: string | null;
+  mode: string | null;
+  focus: string | null;
+  hypothesis: string | null;
+  experimentKey: string | null;
+  failureStage: string | null;
+  model: string | null;
+  promotionState: string | null;
+  reasons: string[];
+}
+
+export interface ResearchMarkets {
+  schema: 'research-markets-v1';
+  generatedAt: number | null;
+  present: boolean;
+  markets: ResearchMarketResult[];
+  experiments: ResearchMarketExperiment[];
+  experimentCount: number | null;
+  duplicateExperimentKeys: number | null;
+  missingKeyExperiments: number | null;
+  latestRule: string | null;
+  shaRule: string | null;
+  integrity: {
+    expectedMarkets: string[];
+    observedMarkets: string[];
+    missingMarkets: string[];
+    statusArtifactMarkets: string[];
+    statusArtifactMissingCandidateMarkets: string[];
+    artifacts: Array<{ key: string; path: string; present: boolean; sha256: string | null }>;
+    generatedAt: string | null;
+    knownGaps: Record<string, string | number | boolean | string[] | null> | null;
+  };
+  safety: { executionAuthority: 'NONE'; autoActivation: false; promotionByUi: false; readOnly: true };
+}
+
 export interface ResearchCenterOverview {
   schemaVersion: 'research-dashboard-overview-v1';
   generatedAt: number;
@@ -295,6 +391,7 @@ export interface ResearchCenterOverview {
       reportDigest?: string | null;
     };
   };
+  researchMarkets?: ResearchMarkets;
   dataFactory?: {
     temporalCryptoFutures: ResearchTemporalCryptoSummary;
     lightweightMarketWatch?: ResearchLightweightMarketWatch;

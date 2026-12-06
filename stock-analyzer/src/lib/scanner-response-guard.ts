@@ -1,4 +1,4 @@
-import { api, type ScanResult } from './api';
+import { api, type ScanResult } from './api.ts';
 
 const INVALID_SCAN_RESPONSE = 'INVALID_SCAN_RESPONSE';
 const UNHEALTHY_SCAN_RESPONSE = 'UNHEALTHY_SCAN_RESPONSE';

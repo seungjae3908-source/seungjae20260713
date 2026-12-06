@@ -2,12 +2,12 @@ import type {
   AnalysisMarket,
   AnalysisPricePlan,
   AnalysisTradeAction,
-} from './analysis-selection';
-import type { ChartAnalysisStatus } from './chart-analysis';
+} from './analysis-selection.tsx';
+import type { ChartAnalysisStatus } from './chart-analysis.ts';
 import type {
   UnifiedChartDataStatus,
   UnifiedChartTimeframe,
-} from './unified-chart-data';
+} from './unified-chart-data.ts';
 
 export type AiChartStrategyMode = 'SCALPING' | 'SWING' | 'MID_LONG';
 export type AiChartMarket = 'KR_STOCK' | 'US_STOCK' | 'CRYPTO_SPOT' | 'CRYPTO_FUTURES';

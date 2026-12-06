@@ -4,16 +4,17 @@
 // cache for compatibility, but ownership is bound here to the authenticated
 // member. Every member gets an isolated cache envelope and identity generation.
 // Unowned legacy rows are quarantined, never auto-imported into a member.
-import { authorizedFetch } from './auth-fetch';
-import { getSupabase, isSupabaseConfigured } from './supabase';
+import { authorizedFetch } from './auth-fetch.ts';
+import { getSupabase, isSupabaseConfigured } from './supabase.ts';
 import {
   readWatchlistItems,
   writeWatchlistItems,
   WATCHLIST_CHANGE_EVENT,
   type WatchlistItem,
-} from './stock-display';
+} from './stock-display.ts';
 
-const BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '/api';
+const viteEnv = (import.meta.env ?? {}) as Record<string, string | undefined>;
+const BASE = viteEnv.VITE_API_BASE_URL ?? '/api';
 const MEMBER_CACHE_PREFIX = 'seungjae_member_watchlist_v1:';
 const LEGACY_DETAIL_KEY = 'watchlist:tickers';
 const LEGACY_QUARANTINE_KEY = 'seungjae_watchlist_legacy_quarantine_v1';

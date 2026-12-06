@@ -13,7 +13,7 @@ import {
   signalScannerLayoutHasUnsupportedRuntimeBlocks,
   signalScannerPublishedLayoutStorageKey,
   validateUiBuilderSignalScannerLayout,
-} from './ui-builder-layout';
+} from './ui-builder-layout.ts';
 
 test('integration pins the immutable Builder contract and maps all 46 blocks', () => {
   assert.equal(UI_BUILDER_STABLE_SHA, 'c98915da80c57a02c7e037522f6ae7dabd07664d');

@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
+import { describeErrorForDisplay } from '@/lib/error-reason';
 import { useAuth } from '@/lib/auth';
 import { AlertTriangle, BarChart3, BookOpenCheck, FileSpreadsheet, Loader2, RefreshCw, ShieldCheck } from 'lucide-react';
 import { JournalPaperLinkageSummary } from '@/components/journal-paper-linkage-summary';
+import { journalSafetyLine, tossLiveReadLine } from '@/lib/journal-safety-display';
 import {
   getUnifiedTradeJournal,
   importAccountHistory,
@@ -399,6 +401,8 @@ export function UnifiedTradeJournalPanel({
     setFilters((current) => ({ ...current, [name]: value }));
   }
 
+  const safetyLine = journalSafetyLine(data?.safety ?? null);
+
   return <section className="min-w-0 space-y-4" data-testid="unified-trade-journal">
     <div className="min-w-0 rounded-2xl border border-border bg-card p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -421,10 +425,14 @@ export function UnifiedTradeJournalPanel({
 
       <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
         <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 font-semibold" data-testid="toss-free-status">
-          <AlertTriangle className="mr-2 inline h-4 w-4" />Toss 실조회: {data?.toss.liveReadIntegration ?? '확인 중'} · 비용 상태 미확인으로 실 API 호출 0건
+          <AlertTriangle className="mr-2 inline h-4 w-4" />{tossLiveReadLine(data?.toss.liveReadIntegration)}
         </p>
-        <p className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 font-semibold" data-testid="journal-zero-cost-status">
-          <ShieldCheck className="mr-2 inline h-4 w-4" />외부 AI 비활성 · 신규 비용 {data?.safety.finalCostDelta ?? '0_KRW'} · 주문/취소/정정 0건 · 실계좌 조회 {data?.safety.privateBrokerRequests ?? 0}회
+        <p
+          className={`rounded-xl border p-3 font-semibold ${safetyLine.certainty === 'CONFIRMED' ? 'border-emerald-500/40 bg-emerald-500/10' : 'border-border bg-muted/40 text-muted-foreground'}`}
+          data-testid="journal-zero-cost-status"
+          data-certainty={safetyLine.certainty}
+        >
+          <ShieldCheck className="mr-2 inline h-4 w-4" />{safetyLine.text}
         </p>
       </div>
 
@@ -540,7 +548,7 @@ export function UnifiedTradeJournalPanel({
       </div>
     </div>
 
-    {error ? <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{error}</div> : null}
+    {error ? <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{describeErrorForDisplay(error, { fallbackTitle: '매매일지를 불러오지 못했습니다' })}</div> : null}
     {busy && !data ? <div className="grid min-h-40 place-items-center rounded-2xl border border-border bg-card"><Loader2 className="h-6 w-6 animate-spin" aria-label="매매일지 불러오는 중" /></div> : null}
 
     {data ? <>

@@ -1268,7 +1268,7 @@ export function ChartBroadcastPanel({ market, onSignalChange, onAnalysisChange, 
 									</div>
 									<div className="text-right">
 										<p className="text-xs font-extrabold">{formatPrice(row.price, row.market)}</p>
-										<p className={cn("mt-0.5 text-[11px] font-bold", (row.changePercent ?? 0) > 0 ? "text-destructive" : (row.changePercent ?? 0) < 0 ? "text-blue-500" : "text-muted-foreground")}>{formatPercent(row.changePercent)}</p>
+										<p className={cn("mt-0.5 text-[11px] font-bold", (row.changePercent ?? 0) > 0 ? "text-destructive" : (row.changePercent ?? 0) < 0 ? "text-blue-500" : "text-muted-foreground")}>{row.changePercent == null ? '—' : formatPercent(row.changePercent)}</p>
 									</div>
 								</button>
 							))

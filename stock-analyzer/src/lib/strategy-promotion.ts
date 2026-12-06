@@ -1,4 +1,4 @@
-import { authorizedFetch } from '@/lib/auth-fetch';
+import { authorizedFetch } from './auth-fetch.ts';
 
 export type PromotionStageStatus = 'NOT_STARTED' | 'RUNNING' | 'PASS' | 'FAIL' | 'BLOCKED' | 'INSUFFICIENT_SAMPLE' | 'STALE' | 'INVALIDATED';
 export type PromotionState = 'RESEARCH' | 'BLOCKED_DATA' | 'RESEARCH_HOLD' | 'PAPER_CANDIDATE' | 'PAPER_VALIDATED' | 'SHADOW_CANDIDATE' | 'SHADOW_VALIDATED' | 'PROMOTION_CANDIDATE' | 'SUSPENDED' | 'KILLED';

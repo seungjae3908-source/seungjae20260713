@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseTelegramScannerIntent } from './telegram-scanner-intent';
+import { parseTelegramScannerIntent } from './telegram-scanner-intent.ts';
 
 test('parses public Telegram scanner order-preparation intent without identity', () => {
   const intent = parseTelegramScannerIntent('?source=telegram&orderPreparation=1&market=KR&symbol=005930&strategyMode=scalping&timeframe=15m&action=BUY');

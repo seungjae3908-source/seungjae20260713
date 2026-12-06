@@ -1,4 +1,4 @@
-import type { GeneratedAiReview } from './paper-journal-sync';
+import type { GeneratedAiReview } from './paper-journal-sync.ts';
 export type ReviewStorage = Pick<Storage,'getItem'|'setItem'|'removeItem'>;
 const VERSION=1, MAX=10; const forbidden=/(?:api.?key|secret|token|authorization|payload|providerRequestId)/i;
 export function aiReviewStorageKey(userId:string){let h=2166136261;for(const c of userId)h=Math.imul(h^c.charCodeAt(0),16777619);return `phase9.ai-review.v1:${(h>>>0).toString(36)}`;}

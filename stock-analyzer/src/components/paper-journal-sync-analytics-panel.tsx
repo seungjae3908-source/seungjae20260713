@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { describeErrorForDisplay } from '@/lib/error-reason';
 import { AlertTriangle, Cloud, CloudOff, Database, Loader2, RefreshCw, ShieldCheck } from 'lucide-react';
 import {
   buildTradingReviewDataset,
@@ -171,7 +172,7 @@ export function PaperJournalSyncAnalyticsPanel({
   }
 
   return <section className="space-y-4" data-testid="journal-sync-analytics">
-    {error ? <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{error}</div> : null}
+    {error ? <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{describeErrorForDisplay(error, { fallbackTitle: '매매일지 동기화 분석을 불러오지 못했습니다' })}</div> : null}
     {notice ? <div role="status" className="rounded-xl border border-border bg-muted p-3 text-sm">{notice}</div> : null}
 
     <div className="rounded-2xl border border-border bg-card p-4" data-testid="journal-sync-status">

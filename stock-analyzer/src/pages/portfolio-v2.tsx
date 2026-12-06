@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { describeErrorForDisplay } from '@/lib/error-reason';
 import { useQuery } from '@tanstack/react-query';
 import { useLocation } from 'wouter';
 import { BrainCircuit, RefreshCw, ShieldAlert, WalletCards } from 'lucide-react';
@@ -209,7 +210,7 @@ function MonthlySimulator({ intelligence, profile }: { intelligence: Intelligenc
     </div>
     <div className="mt-2 grid grid-cols-3 gap-2">{[12, 24, 36].map((value) => <button key={value} type="button" onClick={() => setMonths(value)} className={cn('min-h-11 rounded-xl border border-border px-2 py-2 text-xs font-semibold', months === value && 'bg-primary/10 text-primary')}>{value}개월</button>)}</div>
     <button type="button" disabled={busy || amount <= 0 || months <= 0} onClick={() => void calculate()} className="mt-3 min-h-11 w-full rounded-xl bg-primary px-3 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50">{busy ? '계산 중...' : '적립 시뮬레이션 계산'}</button>
-    {error ? <p role="alert" className="mt-2 text-center text-xs font-semibold text-destructive">{error}</p> : null}
+    {error ? <p role="alert" className="mt-2 text-center text-xs font-semibold text-destructive">{describeErrorForDisplay(error, { fallbackTitle: '자산 정보를 불러오지 못했습니다' })}</p> : null}
     {result?.plan ? <>
       <p className="mt-3 text-center text-sm font-bold">누적 납입금 {money(result.plan.cumulativeInvestmentKRW)}</p>
       <div className="mt-2 grid gap-1 text-xs font-medium text-muted-foreground">{result.plan.allocations.map((row) => <div key={row.key} className="flex justify-between gap-3"><span>{row.key} · {(row.weight * 100).toFixed(1)}%</span><span className="tabular-nums">{money(row.cumulativeContributionKRW)}</span></div>)}</div>
@@ -275,7 +276,7 @@ function AdditionalBuySimulator({ intelligence }: { intelligence: Intelligence }
       </div>
       {mode === 'amount' ? <label className="mt-2 block text-xs font-medium text-muted-foreground">추가 투자 금액<input aria-label="추가 투자 금액" className="mt-1 h-11 w-full rounded-xl border border-border bg-background px-3 text-foreground" type="number" min="0" value={amount} onChange={(event) => setAmount(Number(event.target.value) || 0)} /></label> : <label className="mt-2 block text-xs font-medium text-muted-foreground">추가 수량<input aria-label="추가 수량" className="mt-1 h-11 w-full rounded-xl border border-border bg-background px-3 text-foreground" type="number" min="0" step="any" value={quantity} onChange={(event) => setQuantity(Number(event.target.value) || 0)} /></label>}
       <button type="button" disabled={busy || (mode === 'amount' ? amount <= 0 : quantity <= 0)} onClick={() => void calculate()} className="mt-3 min-h-11 w-full rounded-xl bg-primary px-3 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50">{busy ? '계산 중...' : '추가매수 계산'}</button>
-      {error ? <p role="alert" className="mt-2 text-center text-xs font-semibold text-destructive">{error}</p> : null}
+      {error ? <p role="alert" className="mt-2 text-center text-xs font-semibold text-destructive">{describeErrorForDisplay(error, { fallbackTitle: '자산 정보를 불러오지 못했습니다' })}</p> : null}
       {holding ? <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
         <Metric label="현재 평균단가" value={`${holding.averagePrice.toLocaleString()} ${holding.currency}`} />
         <Metric label="현재가" value={`${holding.currentPrice.toLocaleString()} ${holding.currency}`} />

@@ -1,5 +1,5 @@
 import { STOCK_DIRECTORY } from '../data/stock-directory';
-import type { Market, Currency } from './api';
+import type { Market, Currency } from './api.ts';
 
 // A factual, price-free catalog entry used only for search + navigation.
 // Live market data is fetched from the backend per stock.

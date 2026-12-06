@@ -1,4 +1,4 @@
-import type { AnalysisSelection } from './analysis-selection';
+import type { AnalysisSelection } from './analysis-selection.tsx';
 
 export function aiChatSelectionContext(selection: AnalysisSelection | null) {
   return selection ? {

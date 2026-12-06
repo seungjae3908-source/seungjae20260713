@@ -111,6 +111,9 @@ const AiChatPage = lazy(loadAiChatPage);
 const loadTechnicalWorkspacePage = () => import('@/pages/technical-workspace');
 const TechnicalWorkspacePage = lazy(loadTechnicalWorkspacePage);
 const Phase12TradeAutomationE2EPage = lazy(() => import('@/pages/phase12-trade-automation-e2e'));
+const JournalPanel = lazy(() =>
+  import('@/components/unified-trade-journal-panel').then((module) => ({ default: module.UnifiedTradeJournalPanel })),
+);
 
 const phase4E2EEnabled = import.meta.env.VITE_PHASE4_E2E === 'true';
 const phase5E2EEnabled = import.meta.env.VITE_PHASE5_E2E === 'true';
@@ -362,6 +365,16 @@ function Phase13OrderbookE2EPage() {
   return <main data-testid="phase13-orderbook-e2e" className="h-full bg-background" aria-label="Orderbook E2E surface" />;
 }
 
+function JournalPage() {
+  return (
+    <main data-testid="journal-page" className="flex h-full min-h-0 flex-col bg-background" aria-label="매매일지">
+      <Suspense fallback={<PageFallback />}>
+        <JournalPanel />
+      </Suspense>
+    </main>
+  );
+}
+
 function ApprovedRouter() {
   return <Suspense fallback={<PageFallback />}><Switch>
     <Route path="/" component={HomeAccess} />
@@ -384,6 +397,7 @@ function ApprovedRouter() {
     <Route path="/alerts" component={AlertsPage} />
     <Route path="/portfolio" component={PortfolioAccess} />
     <Route path="/position" component={PositionAccess} />
+    <Route path="/journal" component={JournalPage} />
     <Route path="/strategy-promotion" component={StrategyPromotionAccess} />
     <Route path="/account" component={AccountConnectionAccess} />
     <Route path="/admin/agent-hub" component={AgentHubControlAccess} />

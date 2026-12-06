@@ -1,9 +1,9 @@
-import type { ResearchCenterOverview } from './research-center';
+import type { ResearchCenterOverview } from './research-center.ts';
 import type {
   PromotionStage,
   StrategyPromotionItem,
   StrategyPromotionResponse,
-} from './strategy-promotion';
+} from './strategy-promotion.ts';
 
 export type ResearchProductStatus =
   | 'normal'

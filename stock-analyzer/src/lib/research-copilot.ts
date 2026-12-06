@@ -1,8 +1,8 @@
-import { authorizedFetch } from './auth-fetch';
+import { authorizedFetch } from './auth-fetch.ts';
 import type { CopilotSnapshot, CopilotReview, CopilotTask, DslValidation } from '../../../api-server/src/services/research-copilot.contract';
 import type { ResearchBundleResolution } from '../../../api-server/src/services/research-bundle.contract';
 import type { ResearchSameCandidatePrewireResult } from '../../../api-server/src/services/research-same-candidate-prewire.service';
-import { validResearchSameCandidate } from './research-same-candidate';
+import { validResearchSameCandidate } from './research-same-candidate.ts';
 export type { CopilotSnapshot, CopilotReview, CopilotTask, DslValidation };
 export type { ResearchBundleResolution };
 

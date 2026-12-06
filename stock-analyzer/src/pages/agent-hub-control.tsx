@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/lib/auth';
+import { describeErrorForDisplay } from '@/lib/error-reason';
 
 const SAFETY = [
   ['Execution authority', 'NONE'],
@@ -55,7 +56,9 @@ export default function AgentHubControlPage() {
   const auth = useAuth();
   const token = auth.session?.access_token ?? '';
   const [command, setCommand] = useState('');
-  const [status, setStatus] = useState<BridgeStatus>({ configured: false, executionState: 'NOT_CONFIGURED' });
+  // 조회 전/실패를 '미설정'이라는 실제 상태로 단정하지 않기 위해 null 로 시작한다.
+  const [status, setStatus] = useState<BridgeStatus | null>(null);
+  const [statusRead, setStatusRead] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const intent = useMemo(() => classifyCommand(command), [command]);
@@ -63,6 +66,7 @@ export default function AgentHubControlPage() {
   useEffect(() => {
     if (!auth.isAdmin || !token) return;
     let cancelled = false;
+    setStatusRead('loading');
     void bridgeRequest('/status', token)
       .then((payload) => {
         if (cancelled) return;
@@ -75,7 +79,8 @@ export default function AgentHubControlPage() {
         });
       })
       .catch(() => {
-        if (!cancelled) setStatus({ configured: false, executionState: 'FAILED_CLOSED' });
+        // 조회 실패는 '실패 폐쇄(FAILED_CLOSED)' 라는 실제 상태가 아니다 → 미확인으로 남긴다.
+        if (!cancelled) setStatusRead('failed');
       });
     return () => { cancelled = true; };
   }, [auth.isAdmin, token]);
@@ -91,22 +96,29 @@ export default function AgentHubControlPage() {
         body: JSON.stringify({ command: value, workerHint: intent.worker }),
       });
       setStatus((previous) => ({
-        ...previous,
         configured: true,
         executionState: 'QUEUED_FOR_COORDINATOR',
+        repository: previous?.repository,
+        hubIssue: previous?.hubIssue,
+        authority: previous?.authority,
         commentId: typeof payload.commentId === 'number' ? payload.commentId : null,
         currentMainSha: typeof payload.currentMainSha === 'string' ? payload.currentMainSha : undefined,
       }));
+      setStatusRead('ready');
       setMessage('Canonical Agent Hub에 명령을 전달했습니다. Coordinator 검증 대기 상태입니다.');
     } catch (cause) {
       const reason = cause instanceof Error ? cause.message : 'UNKNOWN';
       const notConfigured = reason === 'AGENT_HUB_BRIDGE_NOT_CONFIGURED';
       setStatus((previous) => ({
-        ...previous,
-        configured: notConfigured ? false : previous.configured,
+        configured: notConfigured ? false : previous?.configured ?? false,
         executionState: notConfigured ? 'NOT_CONFIGURED' : 'FAILED_CLOSED',
+        repository: previous?.repository,
+        hubIssue: previous?.hubIssue,
+        authority: previous?.authority,
       }));
-      setMessage(notConfigured ? '서버 Agent Hub 연결이 아직 설정되지 않았습니다.' : `명령 전달 실패: ${reason}`);
+      setMessage(notConfigured
+        ? '서버 Agent Hub 연결이 아직 설정되지 않았습니다.'
+        : `명령 전달 실패: ${describeErrorForDisplay(cause, { fallbackTitle: '명령 전달에 실패했습니다' })}`);
     } finally {
       setBusy(false);
     }
@@ -144,22 +156,24 @@ export default function AgentHubControlPage() {
           <div className="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
             <div className="rounded-xl bg-muted/50 p-3"><p className="text-xs text-muted-foreground">Mode</p><p className="font-semibold">{intent.mode}</p></div>
             <div className="rounded-xl bg-muted/50 p-3"><p className="text-xs text-muted-foreground">Worker hint</p><p className="truncate font-semibold">{intent.worker}</p></div>
-            <div className="rounded-xl bg-muted/50 p-3"><p className="text-xs text-muted-foreground">Authority</p><p className="font-semibold">{status.authority ?? 'NONE'}</p></div>
-            <div className="rounded-xl bg-muted/50 p-3"><p className="text-xs text-muted-foreground">Execution</p><p className="font-semibold" data-testid="agent-hub-execution-state">{status.executionState}</p></div>
+            <div className="rounded-xl bg-muted/50 p-3"><p className="text-xs text-muted-foreground">Authority</p><p className="font-semibold">{status?.authority ?? 'NONE'}</p></div>
+            <div className="rounded-xl bg-muted/50 p-3"><p className="text-xs text-muted-foreground">Execution</p><p className="font-semibold" data-testid="agent-hub-execution-state">{statusRead === 'loading' ? '확인 중' : statusRead === 'failed' ? '미확인(조회 실패)' : status?.executionState ?? '미확인'}</p></div>
           </div>
           <button
             type="button"
-            disabled={!command.trim() || busy || !token || status.executionState === 'NOT_CONFIGURED'}
+            disabled={!command.trim() || busy || !token || statusRead !== 'ready' || status?.executionState === 'NOT_CONFIGURED'}
             className="mt-4 w-full rounded-xl bg-primary px-4 py-3 font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
             onClick={() => void submitCommand()}
           >
             {busy ? '전달 중...' : 'Agent Hub에 명령 보내기'}
           </button>
           {message ? <p className="mt-3 rounded-xl border border-border bg-muted/30 p-3 text-sm" role="status">{message}</p> : null}
-          {status.commentId ? <p className="mt-2 text-xs text-muted-foreground">Hub comment #{status.commentId}</p> : null}
+          {status?.commentId ? <p className="mt-2 text-xs text-muted-foreground">Hub comment #{status.commentId}</p> : null}
           <p className="mt-2 break-all text-[11px] text-muted-foreground">
-            {status.repository ? `${status.repository} · Issue #${status.hubIssue ?? '?'}` : 'Canonical Hub 상태 확인 중'}
-            {status.currentMainSha ? ` · main ${status.currentMainSha.slice(0, 12)}` : ''}
+            {statusRead === 'failed'
+              ? 'Hub 상태를 불러오지 못했습니다 — 새로고침 후 다시 확인해 주세요.'
+              : status?.repository ? `${status.repository} · Issue #${status.hubIssue ?? '?'}` : 'Canonical Hub 상태 확인 중'}
+            {status?.currentMainSha ? ` · main ${status.currentMainSha.slice(0, 12)}` : ''}
           </p>
         </section>
 

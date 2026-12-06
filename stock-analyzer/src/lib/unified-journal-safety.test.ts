@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { UnifiedTradeJournal } from './paper-journal-sync';
-import { assertUnifiedTradeJournalSafety } from './unified-journal-safety';
+import type { UnifiedTradeJournal } from './paper-journal-sync.ts';
+import { assertUnifiedTradeJournalSafety } from './unified-journal-safety.ts';
 
 function journal(overrides: Record<string, unknown> = {}): UnifiedTradeJournal {
   return {

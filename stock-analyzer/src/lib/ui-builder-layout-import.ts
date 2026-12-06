@@ -3,8 +3,8 @@ import type {
   UiBuilderFullLayoutDocument,
   UiBuilderFullValidationIssue,
   UiBuilderPageId,
-} from './ui-builder-full-layout';
-import { parseAndValidateUiBuilderRuntimeLayout } from './ui-builder-runtime-safety';
+} from './ui-builder-full-layout.ts';
+import { parseAndValidateUiBuilderRuntimeLayout } from './ui-builder-runtime-safety.ts';
 
 export const UI_BUILDER_LAYOUT_FILE_MAX_BYTES = 1_000_000;
 

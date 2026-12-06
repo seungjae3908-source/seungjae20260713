@@ -2,8 +2,8 @@ import type {
   ChartAnalysis,
   ChartAnalysisPoint,
   ChartAnalysisStatus,
-} from './chart-analysis';
-import type { DetectedChartPattern } from './chart-structure-engine';
+} from './chart-analysis.ts';
+import type { DetectedChartPattern } from './chart-structure-engine.ts';
 
 export type ChartPatternOverlayAnchor = ChartAnalysisPoint & {
   order: number;

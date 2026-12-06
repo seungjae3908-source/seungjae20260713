@@ -14,9 +14,9 @@ import {
   prepareJournalSync,
   saveJournalSyncMetadata,
   syncMetadataStorageKey,
-} from './paper-journal-sync-storage';
-import { createLocalPaperState, PAPER_STORAGE_KEY, savePaperState, type StorageLike } from './paper-trading-storage';
-import type { ConflictResolutionResult, JournalSnapshotResult, JournalSyncResult, StoredJournalSyncRecord } from './paper-journal-sync';
+} from './paper-journal-sync-storage.ts';
+import { createLocalPaperState, PAPER_STORAGE_KEY, savePaperState, type StorageLike } from './paper-trading-storage.ts';
+import type { ConflictResolutionResult, JournalSnapshotResult, JournalSyncResult, StoredJournalSyncRecord } from './paper-journal-sync.ts';
 
 const NOW = new Date('2026-08-02T06:00:00.000Z');
 const USER_A = '11111111-1111-1111-1111-111111111111';

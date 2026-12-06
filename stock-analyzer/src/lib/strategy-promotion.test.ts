@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   completedPromotionStages,
   type StrategyPromotionItem,
-} from './strategy-promotion';
+} from './strategy-promotion.ts';
 
 function fixture(): StrategyPromotionItem {
   const stage = (name: string, status: StrategyPromotionItem['stages'][number]['status']) => ({

@@ -4,7 +4,7 @@ import {
   getScannerUiProfile,
   SCANNER_STRATEGY_OPTIONS,
   toAiChartStrategyMode,
-} from './signal-scanner-profile';
+} from './signal-scanner-profile.ts';
 
 describe('unified scanner UI profile', () => {
   it('exposes only the three investment styles', () => {

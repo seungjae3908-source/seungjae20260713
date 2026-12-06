@@ -140,6 +140,15 @@ export default function HomePage() {
   const btc = useMemo(() => (bitcoin.data?.tickers ?? []).find((row) => baseCoinSymbol(row.symbol) === 'BTC') ?? null, [bitcoin.data?.tickers]);
   const btcPrice = btc ? finite(btc.price ?? btc.tradePrice) : null;
   const btcChangePercent = btc ? finite(btc.changePercent ?? btc.changePercent24h) : null;
+  const marketBreakdown = useMemo(() => {
+    const keys = new Set(indices.map((item) => String(item.key ?? '').trim().toLowerCase()));
+    return [
+      { market: 'KR_STOCK' as const, label: '한국 주식', available: keys.has('kospi') || keys.has('kosdaq') },
+      { market: 'US_STOCK' as const, label: '미국 주식', available: keys.has('nasdaq') || keys.has('sp500') || keys.has('dow') },
+      { market: 'CRYPTO_SPOT' as const, label: '코인 현물', available: btcPrice != null },
+      { market: 'CRYPTO_FUTURES' as const, label: '코인 선물', available: false },
+    ];
+  }, [indices, btcPrice]);
   const signalIsCurrent = isTodaySeoul(selection?.selectedAt);
   const currentSignal = Boolean(selection && signalIsCurrent && selection.signalScore != null);
   const marketWarning = market.isError
@@ -187,6 +196,14 @@ export default function HomePage() {
       <div className="text-center">
         <p className="text-xs font-semibold tracking-[0.12em] text-primary">투자 대시보드</p>
         <h2 id="home-professional-overview-title" className="mt-1 text-lg font-bold sm:text-xl">오늘의 투자 상태</h2>
+      </div>
+      <div data-testid="home-market-breakdown" className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {marketBreakdown.map((entry) => (
+          <div key={entry.market} data-market={entry.market} className="rounded-xl border border-card-border bg-card px-3 py-2">
+            <p className="text-[11px] font-semibold text-muted-foreground">{entry.label}</p>
+            <p className="mt-1 text-sm font-bold">{entry.available ? '집계됨' : '집계 없음'}</p>
+          </div>
+        ))}
       </div>
       <div className="mt-4 grid grid-cols-2 gap-2 lg:grid-cols-4">
         <DashboardStatusCard

@@ -166,6 +166,25 @@ export function describeError(
   return { title, reason, action: base.action, code, retryable: base.retryable };
 }
 
+/**
+ * Render any caught value as user-facing Korean.
+ * Already-authored Korean guidance (validation text, permission copy) is kept verbatim;
+ * raw developer codes / English transport messages ("Failed to fetch", "HTTP 500") are explained.
+ */
+export function describeErrorForDisplay(
+  error: unknown,
+  options: { fallbackTitle?: string } = {},
+): string {
+  const text = typeof error === 'string'
+    ? error.trim()
+    : error instanceof Error
+      ? error.message.trim()
+      : '';
+  // Authored Korean copy is already actionable — do not replace it with a generic reason.
+  if (text && /[가-힣]/.test(text) && !looksLikeDeveloperCode(text)) return text;
+  return describeErrorText(error, options);
+}
+
 /** Single-line Korean text (title + reason + action) for places that only show a string. */
 export function describeErrorText(
   error: unknown,
@@ -173,4 +192,21 @@ export function describeErrorText(
 ): string {
   const described = describeError(error, options);
   return `${described.title}: ${described.reason} ${described.action}`;
+}
+
+/**
+ * HTTP 상태코드를 사용자 문구로 변환한다.
+ *
+ * 규칙: 권한 오류(401/403)와 서버 오류(5xx), 충돌(409)·요청과다(429)·없음(404)을 구분한다.
+ * `status === null` 은 응답을 받지 못한 경우(네트워크/시간 초과)다.
+ */
+export function describeHttpFailure(status: number | null, action = '요청'): string {
+  if (status === null) return `${action}에 실패했습니다. 네트워크 연결을 확인한 뒤 다시 시도해 주세요.`;
+  if (status === 401) return `${action}에 실패했습니다. 로그인이 만료되었습니다. 다시 로그인해 주세요.`;
+  if (status === 403) return `${action} 권한이 없습니다. 계정 등급·승인 상태를 확인해 주세요.`;
+  if (status === 404) return `${action} 대상을 찾을 수 없습니다. 이미 삭제되었을 수 있습니다.`;
+  if (status === 409) return `${action}이(가) 충돌했습니다. 화면을 새로 고친 뒤 다시 시도해 주세요.`;
+  if (status === 429) return `${action} 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.`;
+  if (status >= 500) return `${action} 처리 중 서버 오류가 발생했습니다(HTTP ${status}). 잠시 후 다시 시도해 주세요.`;
+  return `${action}에 실패했습니다(HTTP ${status}). 다시 시도해 주세요.`;
 }

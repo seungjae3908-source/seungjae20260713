@@ -1,4 +1,4 @@
-import type { AnalysisMarket, AnalysisPricePlan } from './analysis-selection';
+import type { AnalysisMarket, AnalysisPricePlan } from './analysis-selection.tsx';
 
 export type PositionAnalyticsPosition = {
   market?: string | null;

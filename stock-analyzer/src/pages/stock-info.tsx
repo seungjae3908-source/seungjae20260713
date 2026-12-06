@@ -18,6 +18,7 @@ import { api, apiGet, type SearchResult } from '@/lib/api';
 import { authorizedFetch } from '@/lib/auth-fetch';
 import { displayCoinName, displayStockName, formatAppPercent, formatAppPrice, toggleWatchlistItem, isInWatchlist } from '@/lib/stock-display';
 import { cn } from '@/lib/utils';
+import { latestCandleByTime } from '@/lib/chart-candle-normalizer';
 import { useAssetMode } from '@/lib/asset-mode';
 
 type AnyObj = Record<string, any>;
@@ -1010,7 +1011,9 @@ export function CoinInfo({ nowMs, basePath = '/stock-info' }: { nowMs: number; b
 	const selected = rows.find((item) => String(item.symbol).toUpperCase() === symbol) ?? null;
 	const currency = coinMarket === 'spot' ? 'KRW' : 'USDT';
 	const candles = (coinMarket === 'spot' ? spotCandles.data?.candles : futuresCandles.data?.candles) as AnyObj[] | undefined;
-	const latestCandle = candles?.at(-1);
+	// 공급자별 정렬 순서가 다르므로(업비트 최신→과거, 비트겟 과거→최신) 배열 위치가 아니라
+	// 시각으로 최신 봉을 고른다. 순서가 뒤집혀도 '오래된 봉'을 최신으로 표시하지 않는다.
+	const latestCandle = latestCandleByTime(candles);
 	const connectionOk = coinMarket === 'spot' ? status.data?.upbit?.ok : status.data?.bitget?.ok;
 
 	return (

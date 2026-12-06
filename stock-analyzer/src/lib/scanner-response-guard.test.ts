@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { validateScannerResponse } from './scanner-response-guard';
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { validateScannerResponse } from './scanner-response-guard.ts';
 
 const NOW = Date.parse('2026-09-09T14:20:00.000Z');
 
@@ -107,47 +108,47 @@ const expectation = {
 
 describe('validateScannerResponse', () => {
   it('rejects malformed HTTP 200 envelopes instead of treating them as no matches', () => {
-    expect(() => validateScannerResponse({}, expectation)).toThrow('INVALID_SCAN_RESPONSE');
-    expect(() => validateScannerResponse({ cards: [] }, expectation)).toThrow('INVALID_SCAN_RESPONSE');
-    expect(() => validateScannerResponse({ ...response(), outcome: undefined }, expectation)).toThrow('INVALID_SCAN_RESPONSE');
+    assert.throws(() => validateScannerResponse({}, expectation), /INVALID_SCAN_RESPONSE/);
+    assert.throws(() => validateScannerResponse({ cards: [] }, expectation), /INVALID_SCAN_RESPONSE/);
+    assert.throws(() => validateScannerResponse({ ...response(), outcome: undefined }, expectation), /INVALID_SCAN_RESPONSE/);
   });
 
   it('preserves a canonical evidence-backed empty result', () => {
     const result = validateScannerResponse(response(), expectation);
-    expect(result.cards).toEqual([]);
-    expect(result.selected).toEqual(expectation.selected);
-    expect(result.fetchedAt).toBe('2026-09-09T14:19:30.000Z');
+    assert.deepEqual(result.cards, []);
+    assert.deepEqual(result.selected, expectation.selected);
+    assert.equal(result.fetchedAt, '2026-09-09T14:19:30.000Z');
   });
 
   it('accepts canonical cards, preserves explicit missing change evidence, and maps symbol identity for the legacy UI', () => {
     const result = validateScannerResponse(response([canonicalCard]), expectation);
-    expect(result.cards).toHaveLength(1);
-    expect(result.cards[0].ticker).toBe('005930');
-    expect(result.cards[0].changePercent).toBeNull();
-    expect(result.cards[0].missing).toEqual(['AI 점수 상위']);
-    expect(result.cards[0].entry).toEqual(['69000', '70000']);
-    expect(result.cards[0].stop).toEqual(['67000']);
+    assert.equal(result.cards.length, 1);
+    assert.equal(result.cards[0].ticker, '005930');
+    assert.equal(result.cards[0].changePercent, null);
+    assert.deepEqual(result.cards[0].missing, ['AI 점수 상위']);
+    assert.deepEqual(result.cards[0].entry, ['69000', '70000']);
+    assert.deepEqual(result.cards[0].stop, ['67000']);
   });
 
   it('rejects malformed card evidence and cross-market identity drift', () => {
-    expect(() => validateScannerResponse(response([{ ...canonicalCard, symbol: '' }]), expectation)).toThrow('INVALID_SCAN_RESPONSE');
-    expect(() => validateScannerResponse(response([{ ...canonicalCard, price: null }]), expectation)).toThrow('INVALID_SCAN_RESPONSE');
-    expect(() => validateScannerResponse(response([{ ...canonicalCard, currency: 'USD' }]), expectation)).toThrow('INVALID_SCAN_RESPONSE');
-    expect(() => validateScannerResponse({ ...response(), market: 'US' }, expectation)).toThrow('INVALID_SCAN_RESPONSE');
+    assert.throws(() => validateScannerResponse(response([{ ...canonicalCard, symbol: '' }]), expectation), /INVALID_SCAN_RESPONSE/);
+    assert.throws(() => validateScannerResponse(response([{ ...canonicalCard, price: null }]), expectation), /INVALID_SCAN_RESPONSE/);
+    assert.throws(() => validateScannerResponse(response([{ ...canonicalCard, currency: 'USD' }]), expectation), /INVALID_SCAN_RESPONSE/);
+    assert.throws(() => validateScannerResponse({ ...response(), market: 'US' }, expectation), /INVALID_SCAN_RESPONSE/);
   });
 
   it('rejects stale/future response timestamps instead of presenting them as current scanner evidence', () => {
-    expect(() => validateScannerResponse({ ...response(), generatedAt: '2026-09-09T14:17:59.999Z' }, expectation)).toThrow('INVALID_SCAN_RESPONSE');
-    expect(() => validateScannerResponse({ ...response(), generatedAt: '2026-09-09T14:20:05.001Z' }, expectation)).toThrow('INVALID_SCAN_RESPONSE');
+    assert.throws(() => validateScannerResponse({ ...response(), generatedAt: '2026-09-09T14:17:59.999Z' }, expectation), /INVALID_SCAN_RESPONSE/);
+    assert.throws(() => validateScannerResponse({ ...response(), generatedAt: '2026-09-09T14:20:05.001Z' }, expectation), /INVALID_SCAN_RESPONSE/);
   });
 
   it('routes explicit provider/timeout success envelopes away from the normal-empty UI', () => {
-    expect(() => validateScannerResponse(response([], 'PROVIDER_FAILURE'), expectation)).toThrow('UNHEALTHY_SCAN_RESPONSE');
-    expect(() => validateScannerResponse(response([], 'REQUEST_TIMEOUT'), expectation)).toThrow('UNHEALTHY_SCAN_RESPONSE');
+    assert.throws(() => validateScannerResponse(response([], 'PROVIDER_FAILURE'), expectation), /UNHEALTHY_SCAN_RESPONSE/);
+    assert.throws(() => validateScannerResponse(response([], 'REQUEST_TIMEOUT'), expectation), /UNHEALTHY_SCAN_RESPONSE/);
   });
 
   it('requires candidate outcome/card cardinality to remain coherent', () => {
-    expect(() => validateScannerResponse(response([], 'CANDIDATES_AVAILABLE'), expectation)).toThrow('INVALID_SCAN_RESPONSE');
-    expect(() => validateScannerResponse(response([canonicalCard], 'VALID_ZERO_SIGNAL'), expectation)).toThrow('INVALID_SCAN_RESPONSE');
+    assert.throws(() => validateScannerResponse(response([], 'CANDIDATES_AVAILABLE'), expectation), /INVALID_SCAN_RESPONSE/);
+    assert.throws(() => validateScannerResponse(response([canonicalCard], 'VALID_ZERO_SIGNAL'), expectation), /INVALID_SCAN_RESPONSE/);
   });
 });

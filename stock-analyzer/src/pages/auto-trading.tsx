@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps,
 import { AlertTriangle, CheckCircle2, ClipboardList, Settings2, ShieldCheck, WalletCards } from 'lucide-react';
 import { useLocation } from 'wouter';
 import { BottomNav } from '@/components/bottom-nav';
+import { displayCountUnit } from '@/lib/display-count';
+import { AutoTradingSafetyGatePanel } from '@/components/auto-trading-safety-gate-panel';
 import { CenteredPageHeader } from '@/components/centered-page-header';
 import { PaperJournalSyncAnalyticsPanel } from '@/components/paper-journal-sync-analytics-panel';
 import { PaperTradingPanel } from '@/components/paper-trading-panel';
@@ -12,6 +14,7 @@ import { UnifiedTradeJournalPanel } from '@/components/unified-trade-journal-pan
 import { UserBrokerTelegramPanel } from '@/components/user-broker-telegram-panel';
 import { AdminFourMarketPaperPanel } from '@/components/admin-four-market-paper-panel';
 import { AUTO_RUN_STATE_LABELS, AutoTradingRunControl, resolveAutoRun } from '@/components/auto-trading-run-control';
+import { describeWorkerRuntime, resolveEffectiveRunLabel } from '@/lib/auto-trading-worker-state';
 import { TradingHoldingsPanel, type TradingHolding } from '@/components/trading-holdings-panel';
 import { authorizedFetch } from '@/lib/auth-fetch';
 import { useAnalysisSelection } from '@/lib/analysis-selection';
@@ -579,9 +582,17 @@ export default function AutoTradingPage({ fixture, embedded = false, initialMode
     : autoRun.lossLimit.autoStopped ? '도달 · 자동정지'
       : `-${autoRun.lossLimit.dailyLossLimitPercent}% 도달 시 정지`;
   const perSymbolLabel = autoRun ? `${autoRun.perSymbolMaxKrw.toLocaleString('ko-KR')}원` : '확인 중';
+  // 프로세스/정책 상태와 실제 워커 실행 상태를 분리한다. 정책만으로 '작동 중'을 표시하지 않는다.
+  const workerRuntime = describeWorkerRuntime(autoWorker, runtimeNowMs);
+  const effectiveRun = resolveEffectiveRunLabel(runState, AUTO_RUN_STATE_LABELS[runState], workerRuntime);
+  // 상태 조회 자체가 실패하면 '정지됨'이 아니라 확인 불가로 표시한다.
+  const executionBadgeTone = runtimeReadError && !autoRun ? 'warn' : effectiveRun.tone;
+  const executionBadgeLabel = runtimeLoading && !autoRun ? '확인 중'
+    : runtimeReadError && !autoRun ? '상태 조회 실패' : effectiveRun.label;
 
   const liveDashboard = (
     <div className="space-y-3">
+      <AutoTradingSafetyGatePanel />
       <AutoTradingRunControl
         status={runtimeStatus ?? null}
         fixture={Boolean(fixture)}
@@ -599,18 +610,48 @@ export default function AutoTradingPage({ fixture, embedded = false, initialMode
             <ShieldCheck className="h-4 w-4 text-primary" aria-hidden="true" />
             <h2 className="text-sm font-bold">자동매매 실행 방식</h2>
           </div>
-          <span className="rounded-full border border-primary/20 bg-background px-2.5 py-1 text-xs font-bold">
-            {runtimeLoading && !autoRun ? '확인 중' : runState === 'RUNNING' ? '작동 중' : '정지'}
+          <span
+            className={[
+              'rounded-full border px-2.5 py-1 text-xs font-bold',
+              executionBadgeTone === 'ok'
+                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                : executionBadgeTone === 'warn'
+                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                  : 'border-primary/20 bg-background text-foreground',
+            ].join(' ')}
+            data-testid="auto-trading-execution-badge"
+            data-policy-state={runState}
+            data-worker-state={workerRuntime.state}
+          >
+            {executionBadgeLabel}
           </span>
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
-          <StatusItem label="주문 방식" value={orderMethodLabel} tone={runState === 'RUNNING' ? 'ok' : runState === 'STOPPED' ? 'neutral' : 'warn'} />
+          <StatusItem label="주문 방식" value={orderMethodLabel} tone={effectiveRun.tone === 'ok' ? 'ok' : runState === 'STOPPED' ? 'neutral' : 'warn'} />
           <StatusItem label={`${marketMeta.label} 실행`} value={marketLaneLabel} tone={runMarket?.enabled && runMarket.lane === 'live' ? 'warn' : 'neutral'} />
           <StatusItem label="시장 제어" value={liveScopeLabel} />
           <StatusItem label="손실 한도" value={lossLimitLabel} tone={autoRun?.lossLimit.autoStopped ? 'warn' : 'ok'} />
           <StatusItem label="종목당 한도" value={perSymbolLabel} />
           <StatusItem label="위험검사" value="매 주문 재검증" />
+          <StatusItem label="서버 워커" value={workerRuntime.label} tone={workerRuntime.tone} />
+          <StatusItem label="마지막 하트비트" value={kstActivityTime(workerRuntime.heartbeatAt)} tone={workerRuntime.fresh ? 'ok' : 'warn'} />
+          <StatusItem
+            label="마지막 작업 진행"
+            value={`${kstActivityTime(workerRuntime.lastActivityAt)}${workerRuntime.lastActivitySummary ? ` · ${workerRuntime.lastActivitySummary}` : ''}`}
+            tone={workerRuntime.lastActivityAt ? 'ok' : 'neutral'}
+          />
         </div>
+        {effectiveRun.mismatch ? (
+          <p
+            className="mt-2 break-keep rounded-xl border border-amber-500/40 bg-amber-500/10 p-2 text-xs font-semibold text-amber-700 dark:text-amber-300"
+            data-testid="auto-trading-worker-mismatch"
+          >
+            {effectiveRun.detail}
+          </p>
+        ) : null}
+        {!effectiveRun.mismatch && autoWorker && workerRuntime.state !== 'RUNNING' ? (
+          <p className="mt-2 break-keep text-xs text-muted-foreground" data-testid="auto-trading-worker-detail">{workerRuntime.detail}</p>
+        ) : null}
       </section>
 
 
@@ -640,8 +681,9 @@ export default function AutoTradingPage({ fixture, embedded = false, initialMode
           />
           <StatusItem
             label="비상정지"
-            value={emergencyStopped ? '작동 중' : newEntriesStopped ? '신규진입 차단' : '정상'}
-            tone={effectiveEntryStopped ? 'warn' : 'ok'}
+            // 상태 조회가 실패했거나 아직 오지 않았으면 '정상'으로 단정하지 않는다.
+            value={runtimeReadError ? '미확인(조회 실패)' : runtimeStatus == null ? '미확인' : emergencyStopped ? '작동 중' : newEntriesStopped ? '신규진입 차단' : '정상'}
+            tone={runtimeReadError || runtimeStatus == null || effectiveEntryStopped ? 'warn' : 'ok'}
           />
           <StatusItem
             label="실거래 권한"
@@ -650,10 +692,10 @@ export default function AutoTradingPage({ fixture, embedded = false, initialMode
           />
         </div>
         <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4" data-testid="auto-trading-market-activity">
-          <StatusItem label="미결 주문" value={`${marketActivity?.pendingOrders ?? 0}건`} />
-          <StatusItem label="복구 필요" value={`${marketActivity?.recoveryRequiredOrders ?? 0}건`} />
-          <StatusItem label="오늘 주문" value={`${marketActivity?.todayOrders ?? 0}건`} />
-          <StatusItem label="오늘 체결" value={`${marketActivity?.todayFilledOrders ?? 0}건 · ${kstActivityTime(marketActivity?.lastActivityAt)}`} />
+          <StatusItem label="미결 주문" value={displayCountUnit(marketActivity?.pendingOrders)} />
+          <StatusItem label="복구 필요" value={displayCountUnit(marketActivity?.recoveryRequiredOrders)} />
+          <StatusItem label="오늘 주문" value={displayCountUnit(marketActivity?.todayOrders)} />
+          <StatusItem label="오늘 체결" value={`${displayCountUnit(marketActivity?.todayFilledOrders)} · ${kstActivityTime(marketActivity?.lastActivityAt)}`} />
         </div>
       </section>
 
@@ -805,9 +847,9 @@ export default function AutoTradingPage({ fixture, embedded = false, initialMode
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
         <StatusItem label="최근 상태" value={lastOrder?.state ?? '주문 없음'} />
-        <StatusItem label="미결 주문" value={`${marketActivity?.pendingOrders ?? 0}건`} />
-        <StatusItem label="오늘 주문" value={`${marketActivity?.todayOrders ?? 0}건`} />
-        <StatusItem label="오늘 체결" value={`${marketActivity?.todayFilledOrders ?? 0}건`} />
+        <StatusItem label="미결 주문" value={displayCountUnit(marketActivity?.pendingOrders)} />
+        <StatusItem label="오늘 주문" value={displayCountUnit(marketActivity?.todayOrders)} />
+        <StatusItem label="오늘 체결" value={displayCountUnit(marketActivity?.todayFilledOrders)} />
       </div>
       <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
         <button type="button" className="min-h-11 rounded-xl border border-card-border px-3 text-sm font-bold" onClick={() => navigate('/scanner')}>신호 확인</button>

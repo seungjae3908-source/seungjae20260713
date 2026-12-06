@@ -1,5 +1,5 @@
-import { authorizedFetch } from '@/lib/auth-fetch';
-import type { DataStatus } from '@/lib/futures-market-data';
+import { authorizedFetch } from './auth-fetch.ts';
+import type { DataStatus } from './futures-market-data.ts';
 
 export type TradeSide = 'long' | 'short';
 

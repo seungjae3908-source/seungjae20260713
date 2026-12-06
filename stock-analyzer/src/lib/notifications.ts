@@ -2,7 +2,7 @@
 // feed; the same enum is the contract for future push notifications, so the
 // server can tag every alert with a stable `NotificationType` and clients can
 // let users opt in/out per type.
-import type { MarketAlert } from '@/lib/api';
+import type { MarketAlert } from './api.ts';
 
 export type NotificationKind = 'positive' | 'negative'; // 호재 / 악재
 
@@ -71,7 +71,7 @@ export function isPushSupported(): boolean {
 
 /** Public VAPID key from env, or undefined when not configured. */
 export function getVapidPublicKey(): string | undefined {
-  const key = import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined;
+  const key = (import.meta.env ?? {} as Record<string, string | undefined>).VITE_VAPID_PUBLIC_KEY;
   return key && key.trim().length > 0 ? key.trim() : undefined;
 }
 

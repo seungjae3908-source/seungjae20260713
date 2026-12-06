@@ -8,7 +8,7 @@ import {
   strategyHealthLabel,
   validateDecisionQualityDashboard,
   type DecisionQualityDashboardView,
-} from './decision-quality-view';
+} from './decision-quality-view.ts';
 
 function fixture(): DecisionQualityDashboardView {
   return {

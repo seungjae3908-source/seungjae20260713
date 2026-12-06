@@ -1,7 +1,9 @@
 import { useState } from 'react';
+import { displayCount } from '@/lib/display-count';
 import { useQuery } from '@tanstack/react-query';
 import { Activity, Database, RefreshCw, TrendingUp, WalletCards } from 'lucide-react';
 import { ResearchDetailDialog } from './research-detail-dialog';
+import { ResearchMarketsPanel } from './research-markets-panel';
 import { useAuth } from '@/lib/auth';
 import { BottomNav } from '@/components/bottom-nav';
 import { PROMOTION_STAGE_KO } from '@/lib/labels';
@@ -43,7 +45,7 @@ function dataFactoryState(overview: ResearchCenterOverview) {
   if (temporal.status === 'partial_failure') {
     return {
       value: temporal.observationCount == null ? '부분 실패' : `${temporal.observationCount.toLocaleString('ko-KR')}건`,
-      detail: `심볼 실패 ${temporal.failedCount ?? 0}건 · 정상 증거는 보존`,
+      detail: `심볼 실패 ${displayCount(temporal.failedCount)}건 · 정상 증거는 보존`,
       tone: 'warning' as const,
     };
   }
@@ -314,6 +316,8 @@ export function ResearchCenterGeneral({ onOpenExpert }: { onOpenExpert?: () => v
                   <SummaryCard testId="research-summary-paper" selected={selected === 'paper'} onClick={() => setSelected('paper')} icon={<WalletCards className="h-5 w-5" />} label="모의매매 표본" {...paperSummary} />
                   <SummaryCard testId="research-summary-profitability" selected={selected === 'profitability'} onClick={() => setSelected('profitability')} icon={<TrendingUp className="h-5 w-5" />} label="수익성 검증" {...profitability} />
                 </section>
+
+                <ResearchMarketsPanel overview={overview} />
 
                 {selected && (() => {
                   const info = {

@@ -5,19 +5,35 @@ import path from 'node:path';
 import {
   getActiveQuerySignal,
   withActiveQuerySignal,
-} from './query-abort-signal';
+} from './query-abort-signal.ts';
 import {
   deriveScannerDisplayOutcome,
   fetchSignalScanner,
   type ScannerResponse,
   type SignalScannerRequest,
-} from './signal-scanner';
+} from './signal-scanner.ts';
 import {
   buildSignalScannerRequestUrl,
   SIGNAL_SCANNER_READ_PATHS,
-} from './signal-scanner-url';
+} from './signal-scanner-url.ts';
 
-const repositoryRoot = process.cwd();
+// The API test harness bundles these tests as CJS (import.meta.url becomes
+// undefined there), while the frontend runner loads them as ESM. Resolve the
+// repository root by walking up from cwd so both runtimes work.
+function resolveRepositoryRoot(): string {
+  let dir = process.cwd();
+  for (let depth = 0; depth < 6; depth += 1) {
+    if (
+      fs.existsSync(path.join(dir, 'stock-analyzer/package.json'))
+      && fs.existsSync(path.join(dir, 'api-server/package.json'))
+    ) {
+      return dir;
+    }
+    dir = path.dirname(dir);
+  }
+  throw new Error(`repository root not found from ${process.cwd()}`);
+}
+const repositoryRoot = resolveRepositoryRoot();
 const source = (relativePath: string) => fs.readFileSync(
   path.join(repositoryRoot, relativePath),
   'utf8',
@@ -294,8 +310,14 @@ test('four-market scanner transport enforces S-only server filtering before aler
     assert.ok(SIGNAL_SCANNER_READ_PATHS.includes(url.pathname as typeof SIGNAL_SCANNER_READ_PATHS[number]));
   }
   const scanner = source('stock-analyzer/src/lib/signal-scanner.ts');
-  assert.match(scanner, /authorizedFetch\(scannerSGradeOnlyUrl\(request\)/);
-  assert.match(scanner, /request\.cacheOwner \?\? 'unscoped', scannerSGradeOnlyUrl\(request\)/);
+  // 소스 계약: 등급 제한은 scannerRequestUrl(request, gradeOnly) 한 곳에서만 결정되고,
+  // 업스트림 호출과 single-flight 캐시 키가 반드시 같은 URL 빌더를 공유해야 한다.
+  assert.match(scanner, /authorizedFetch\(scannerRequestUrl\(request, gradeOnly\)/);
+  assert.match(scanner, /request\.cacheOwner \?\? 'unscoped', scannerRequestUrl\(request, gradeOnly\)/);
+  // 기본값이 S 전용이어야 한다(A등급 자동 요청 금지).
+  assert.match(scanner, /const gradeOnly = options\.gradeOnly !== false;/);
+  assert.match(scanner, /gradeOnly \? `\$\{base\}&grade=S` : base/);
+  assert.doesNotMatch(scanner, /grade=ALL/);
   assert.doesNotMatch(scanner, /\/api\/orders|\/api\/execute/);
 });
 

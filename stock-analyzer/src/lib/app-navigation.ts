@@ -24,6 +24,7 @@ export const APP_ROUTES = {
   researchCenter: '/research-center',
   portfolio: '/portfolio',
   position: '/position',
+  journal: '/journal',
   assetsPortfolio: '/assets',
   settings: '/more',
   settingsAlias: '/settings',
@@ -108,6 +109,14 @@ export interface AppRoutePresentation {
   testOnly?: boolean;
 }
 
+export const JOURNAL_ROUTE_PRESENTATION: AppRoutePresentation = {
+  id: 'journal',
+  title: '매매일지',
+  breadcrumb: ['매매일지'],
+  groupId: 'assets',
+  exactPaths: [APP_ROUTES.journal],
+};
+
 export const APP_NAVIGATION: readonly NavigationGroup[] = [
   {
     id: 'home',
@@ -138,6 +147,7 @@ export const APP_NAVIGATION: readonly NavigationGroup[] = [
       { id: 'recommendations', href: APP_ROUTES.recommendations, label: 'AI 추천', icon: 'ranking', capability: 'canAccessRiskPreview' },
       { id: 'watchlist', href: APP_ROUTES.watchlist, label: '관심종목', icon: 'watchlist' },
       { id: 'alerts', href: APP_ROUTES.alerts, label: '가격 알림', icon: 'alerts' },
+      { id: 'journal', href: APP_ROUTES.journal, label: '매매일지', icon: 'chart' },
     ],
   },
   {
@@ -284,6 +294,7 @@ export function navigationMenuItemMatches(item: NavigationMenuItem, location: st
 
 export function resolveAppRoutePresentation(location: string): AppRoutePresentation | null {
   const path = cleanAppPath(location);
+  if (path === APP_ROUTES.journal) return JOURNAL_ROUTE_PRESENTATION;
   return APP_ROUTE_PRESENTATIONS.find((item) => Boolean(
     item.exactPaths?.includes(path) ||
     item.pathPrefixes?.some((prefix) => path.startsWith(prefix)),

@@ -1,7 +1,7 @@
-import { authorizedFetch } from '@/lib/auth-fetch';
-import { apiGet } from '@/lib/api';
-import { getFuturesMarketSnapshot, type DataStatus, type FuturesContractRules, type FuturesMarketSnapshot, type NormalizedCandle } from '@/lib/futures-market-data';
-import type { RiskEngineInput, RiskEngineResult } from '@/lib/trading-risk';
+import { authorizedFetch } from './auth-fetch.ts';
+import { apiGet } from './api.ts';
+import { getFuturesMarketSnapshot, type DataStatus, type FuturesContractRules, type FuturesMarketSnapshot, type NormalizedCandle } from './futures-market-data.ts';
+import type { RiskEngineInput, RiskEngineResult } from './trading-risk.ts';
 
 export type PaperSide = 'long' | 'short';
 export type PaperOrderType = 'market' | 'limit' | 'stop_market';
@@ -164,7 +164,7 @@ export {
   createLocalPaperState, validatePaperState, repairPaperState, savePaperState, loadPaperState,
   exportPaperState, importPaperState, clearPaperState,
   type StorageLike, type PaperStorageEnvelope,
-} from './paper-trading-storage';
+} from './paper-trading-storage.ts';
 
 export type PaperStatistics = {
   totalTrades: number; wins: number; losses: number; winRate: number; averageProfit: number; averageLoss: number;

@@ -1,4 +1,4 @@
-import { authorizedFetch } from '@/lib/auth-fetch';
+import { authorizedFetch } from './auth-fetch.ts';
 
 export type ResearchJournalCandidateBinding = Readonly<{
   status: 'VERIFIED' | 'NOT_AVAILABLE' | 'MISMATCH' | 'NOT_APPLICABLE';

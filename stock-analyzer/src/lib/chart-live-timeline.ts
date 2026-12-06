@@ -2,7 +2,7 @@ import {
   chartAnalysisTimelineKey,
   shouldAppendTimeline,
   type ChartAnalysis,
-} from './chart-analysis';
+} from './chart-analysis.ts';
 
 export type ChartLiveTimelineEvent = {
   id: string;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { ResearchCenterOverview } from './research-center';
-import type { StrategyPromotionResponse } from './strategy-promotion';
+import type { ResearchCenterOverview } from './research-center.ts';
+import type { StrategyPromotionResponse } from './strategy-promotion.ts';
 import {
   answerCanonicalResearchQuestion,
   buildFullCostRows,
@@ -133,15 +133,15 @@ test('wrong and missing source SHA fail closed', () => {
   assert.equal(stale.find((card) => card.key === 'backtest')?.status, 'stale');
 });
 
-test('profitability false, Champion NONE, inactive Paper, and empty Paper stay truthful', () => {
+test('profitability false, 대표 전략 NONE, inactive Paper, and empty Paper stay truthful', () => {
   const cards = buildResearchPipeline(overview(), promotion());
   assert.equal(cards.find((card) => card.key === 'paper')?.status, 'inactive');
   assert.equal(cards.find((card) => card.key === 'settlement')?.evidenceState, 'ZERO_MEASURED');
   assert.equal(cards.find((card) => card.key === 'profitability')?.status, 'waiting');
-  assert.equal(cards.find((card) => card.key === 'champion')?.metrics[0]?.value, '현재 검증된 Champion 없음');
+  assert.equal(cards.find((card) => card.key === 'champion')?.metrics[0]?.value, '현재 검증된 대표 전략 없음');
 });
 
-test('sanitized Strategy Health summary preserves explicit Champion evidence', () => {
+test('sanitized Strategy Health summary preserves explicit 대표 전략 evidence', () => {
   const withoutRawChampion = overview({
     champion: undefined,
     strategyHealth: {
@@ -162,7 +162,7 @@ test('sanitized Strategy Health summary preserves explicit Champion evidence', (
   });
   const cards = buildResearchPipeline(withoutRawChampion, promotion());
   assert.equal(cards.find((card) => card.key === 'champion')?.status, 'waiting');
-  assert.equal(cards.find((card) => card.key === 'champion')?.metrics[0]?.value, '현재 검증된 Champion 없음');
+  assert.equal(cards.find((card) => card.key === 'champion')?.metrics[0]?.value, '현재 검증된 대표 전략 없음');
 });
 
 test('genuine canonical Paper counts are displayed while unavailable PnL is not invented', () => {

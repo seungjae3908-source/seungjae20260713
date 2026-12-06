@@ -1,9 +1,9 @@
-import type { PaperTradingState, StorageLike } from './paper-trading';
+import type { PaperTradingState, StorageLike } from './paper-trading.ts';
 import {
   PAPER_ARCHIVE_KEY,
   PAPER_STORAGE_KEY,
   loadPaperArchive,
-} from './paper-trading-storage';
+} from './paper-trading-storage.ts';
 import type {
   ConflictResolutionResult,
   JournalConflict,
@@ -12,7 +12,7 @@ import type {
   JournalSyncRecord,
   JournalSyncResult,
   StoredJournalSyncRecord,
-} from './paper-journal-sync';
+} from './paper-journal-sync.ts';
 
 export const JOURNAL_SYNC_STORAGE_SCHEMA_VERSION = 2;
 export const JOURNAL_SYNC_STORAGE_PREFIX = 'seungjae.paper-trading.v2';

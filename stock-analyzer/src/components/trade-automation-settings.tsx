@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Power, RefreshCw, ShieldAlert } from 'lucide-react';
 import { authorizedFetch } from '@/lib/auth-fetch';
+import { describeHttpFailure } from '@/lib/error-reason';
 import { cn } from '@/lib/utils';
 
 type Exchange = 'bitget' | 'upbit' | 'kiwoom' | 'toss';
@@ -88,6 +89,16 @@ type Status = {
     enabled: boolean;
     liveModeRequested: boolean;
     lastTickAt: string | null;
+    /** Heartbeat attempt vs clean tick vs real work are distinct server timestamps. */
+    lastSuccessfulTickAt?: string | null;
+    lastActivityAt?: string | null;
+    lastActivity?: {
+      evaluated: number;
+      filledOrders: number;
+      createdPlans: number;
+      paperExitOrders: number;
+      liveExitOrders: number;
+    } | null;
     tickOk: boolean | null;
     handoffReady: boolean;
     newEntriesFailClosed: boolean;
@@ -268,6 +279,7 @@ export function TradeAutomationSettings({
   const [draft, setDraft] = useState<UiPolicy>(() => normalizeUiPolicy(fixture?.policy));
   const [loading, setLoading] = useState(!fixture);
   const [message, setMessage] = useState('');
+  const [stopping, setStopping] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const refreshInFlight = useRef(false);
   const statusReadController = useRef<AbortController | null>(null);
@@ -466,6 +478,9 @@ export function TradeAutomationSettings({
   }
 
   async function emergencyStop() {
+    if (stopping) return; // 중복 클릭으로 같은 비상정지 요청이 여러 번 나가지 않게 막는다.
+    setStopping(true);
+    setMessage('비상정지를 서버에 요청하고 있습니다.');
     const stoppedMarkets: MarketSwitches = {
       domestic_stock: false,
       us_stock: false,
@@ -485,22 +500,30 @@ export function TradeAutomationSettings({
       setMessage('비상정지: 4시장 신규 주문이 모두 차단되었습니다.');
       return;
     }
-    const response = await authorizedFetch('/api/trade-automation/emergency-stop', { method: 'POST' });
-    const payload = await response.json() as { error?: string };
-    if (!response.ok) {
-      setMessage(payload.error ?? '비상정지에 실패했습니다.');
-      return;
+    try {
+      const response = await authorizedFetch('/api/trade-automation/emergency-stop', { method: 'POST' });
+      // 서버가 JSON 이 아닌 본문(프록시 502 HTML 등)을 돌려줘도 파싱 실패로 예외가 새지 않게 한다.
+      const payload = await response.json().catch(() => null) as { error?: string } | null;
+      if (!response.ok) {
+        setMessage(payload?.error ?? describeHttpFailure(response.status, '비상정지'));
+        return;
+      }
+      setDraft((current) => ({
+        ...current,
+        mode: 'automatic',
+        automaticEnabled: false,
+        emergencyStopped: true,
+        newEntriesStopped: false,
+        marketEnabled: stoppedMarkets,
+        exchangeEnabled: exchangesForMarkets(stoppedMarkets, current.stockBrokerByMarket),
+      }));
+      setMessage('비상정지: 4시장 신규 주문이 모두 차단되었습니다.');
+    } catch {
+      // 네트워크 예외도 반드시 사용자에게 알린다(비상정지가 적용됐다고 오인하면 안 된다).
+      setMessage(describeHttpFailure(null, '비상정지'));
+    } finally {
+      setStopping(false);
     }
-    setDraft((current) => ({
-      ...current,
-      mode: 'automatic',
-      automaticEnabled: false,
-      emergencyStopped: true,
-      newEntriesStopped: false,
-      marketEnabled: stoppedMarkets,
-      exchangeEnabled: exchangesForMarkets(stoppedMarkets, current.stockBrokerByMarket),
-    }));
-    setMessage('비상정지: 4시장 신규 주문이 모두 차단되었습니다.');
   }
 
   const connections = Object.fromEntries(
@@ -806,7 +829,7 @@ export function TradeAutomationSettings({
           ? <div data-testid="global-trading-stop" className="flex items-center justify-center rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-center text-sm font-extrabold text-destructive">
               서버 전체 비상정지 · 관리자 해제 필요
             </div>
-          : <button type="button" onClick={() => void emergencyStop()} className="flex items-center justify-center gap-2 rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm font-extrabold text-destructive">
+          : <button type="button" onClick={() => void emergencyStop()} disabled={stopping} aria-busy={stopping} className="flex items-center justify-center gap-2 rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm font-extrabold text-destructive disabled:opacity-50">
               <Power className="h-4 w-4" />긴급정지
             </button>}
     </div>

@@ -6,7 +6,7 @@ import {
   type UiBuilderFullLayoutDocument,
   type UiBuilderFullValidationIssue,
   type UiBuilderPageId,
-} from './ui-builder-full-layout';
+} from './ui-builder-full-layout.ts';
 
 const HTML_TAG = /<\/?[a-z][^>]*>/i;
 const SCRIPT_OR_EVENT = /(?:<\s*script\b|\bon(?:click|load|error|submit|focus|blur|change|input|keydown|keyup|mouseover)\s*=|javascript\s*:)/i;

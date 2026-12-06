@@ -19,8 +19,11 @@ export interface CanonicalAssetIdentity {
 }
 
 export class AssetRouteNotResolved extends Error {
-  constructor(readonly asset: CanonicalAssetIdentity, message = 'AssetRouteNotResolved') {
+  readonly asset: CanonicalAssetIdentity;
+
+  constructor(asset: CanonicalAssetIdentity, message = 'AssetRouteNotResolved') {
     super(message);
+    this.asset = asset;
     this.name = 'AssetRouteNotResolved';
   }
 }

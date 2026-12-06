@@ -1,4 +1,4 @@
-import type { NormalizedChartCandle } from './chart-candle-normalizer';
+import type { NormalizedChartCandle } from './chart-candle-normalizer.ts';
 
 export type ChartIndicatorValue = number | null;
 
@@ -38,7 +38,11 @@ class RollingWindow {
   private sum = 0;
   private sumSquares = 0;
 
-  constructor(private readonly period: number) {}
+  private readonly period: number;
+
+  constructor(period: number) {
+    this.period = period;
+  }
 
   push(value: number): void {
     this.values.push(value);
@@ -71,9 +75,11 @@ class RollingWindow {
 class EmaAccumulator {
   private readonly seed: number[] = [];
   private current: number | null = null;
+  private readonly period: number;
   private readonly multiplier: number;
 
-  constructor(private readonly period: number) {
+  constructor(period: number) {
+    this.period = period;
     this.multiplier = 2 / (period + 1);
   }
 

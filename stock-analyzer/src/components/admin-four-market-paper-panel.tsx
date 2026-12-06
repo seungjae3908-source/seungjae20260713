@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { displayCount } from '@/lib/display-count';
 import { authorizedFetch } from '@/lib/auth-fetch';
 
 type AdminMarket = 'domestic_stock' | 'us_stock' | 'crypto_spot' | 'crypto_futures';
@@ -190,7 +191,7 @@ export function AdminFourMarketPaperPanel() {
               <p className="mt-1 text-xs text-muted-foreground">
                 {value?.ready
                   ? actual?.settlementReady
-                    ? `검증된 예비금 ${money(actual.reserveKrw ?? 0)} · 당일 손실 ${actual.dailyLosingTrades ?? 0}회`
+                    ? `검증된 예비금 ${actual.reserveKrw == null ? '미확인' : money(actual.reserveKrw)} · 당일 손실 ${displayCount(actual.dailyLosingTrades)}회`
                     : '정산 자료 부족 · 현재 운용잔고/예비금 미확정'
                   : '미생성 · 다른 시장의 자금은 사용할 수 없음'}
               </p>

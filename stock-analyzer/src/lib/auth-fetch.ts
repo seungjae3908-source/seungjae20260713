@@ -1,38 +1,38 @@
-import { getSupabase, isSupabaseConfigured } from '@/lib/supabase';
-import { getActiveQuerySignal } from '@/lib/query-abort-signal';
+import { getSupabase, isSupabaseConfigured } from './supabase.ts';
+import { getActiveQuerySignal } from './query-abort-signal.ts';
 import {
   APP_API_REQUEST_TIMEOUT_MS,
   APP_API_SESSION_TIMEOUT_MS,
   withFiniteDeadline,
-} from '@/lib/auth-bootstrap';
+} from './auth-bootstrap.ts';
 import {
   INVALID_ACCOUNT_READONLY_RESPONSE,
   isAccountReadonlySnapshotPath,
   requireAccountReadonlySnapshotResponse,
-} from '@/lib/account-readonly-response';
+} from './account-readonly-response.ts';
 import {
   INVALID_BACKUP_RESPONSE,
   isBackupSuccessResponsePath,
   requireBackupSuccessResponse,
-} from '@/lib/backup-response-truth';
-import { requireSpotCryptoTickerResponse } from '@/lib/crypto-ticker-response';
+} from './backup-response-truth.ts';
+import { requireSpotCryptoTickerResponse } from './crypto-ticker-response.ts';
 import {
   INVALID_LEGACY_STOCK_SEARCH_RESPONSE,
   isLegacyStockSearchResponsePath,
   requireLegacyStockSearchResponse,
-} from '@/lib/legacy-stock-search-response';
-import { requireMarketMoversResponse } from '@/lib/market-movers-response';
-import { parsePortfolioQuoteSnapshot } from '@/lib/portfolio-market-truth';
+} from './legacy-stock-search-response.ts';
+import { requireMarketMoversResponse } from './market-movers-response.ts';
+import { parsePortfolioQuoteSnapshot } from './portfolio-market-truth.ts';
 import {
   INVALID_PRICE_ALERT_RESPONSE,
   isPriceAlertResponsePath,
   normalizePriceAlertSuccessPayload,
-} from '@/lib/price-alert-response';
+} from './price-alert-response.ts';
 import {
   INVALID_STOCK_INFO_RESPONSE,
   isStockInfoResponsePath,
   requireStockInfoSuccessResponse,
-} from '@/lib/stock-detail-response';
+} from './stock-detail-response.ts';
 
 // The stock Market Information backend intentionally returns a bounded partial
 // first paint after 4 seconds. Keep the client transport guard outside that

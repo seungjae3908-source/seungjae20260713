@@ -5,6 +5,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react";
+import { displayCount } from '@/lib/display-count';
 import { useLocation } from "wouter";
 import {
   ChevronDown,
@@ -1163,7 +1164,7 @@ export default function ScannerPage({ embedded = false }: { embedded?: boolean }
 
             <p className="mt-2 break-keep text-xs leading-relaxed text-muted-foreground">
               {(scan.data as any)?.scanned != null
-                ? `${(scan.data as any).scanned}종목 검사 · ${(scan.data as any).excludedCount ?? 0}종목 조건 미충족 제외 · `
+                ? `${(scan.data as any).scanned}종목 검사 · ${displayCount((scan.data as any).excludedCount)}종목 조건 미충족 제외 · `
                 : ''}
               지표를 줄이거나 시장을 바꿔 보세요.
             </p>
@@ -1553,8 +1554,9 @@ function ScannerCard({
     String(card.name ?? card.ticker),
     market,
   );
-  const changePercent = toNumber(card.changePercent) ?? 0;
-  const positive = changePercent >= 0;
+  const changePercent = toNumber(card.changePercent);
+  // 값이 없으면 상승으로 단정하지 않는다(색/아이콘 오표시 방지).
+  const positive = changePercent != null && changePercent >= 0;
   const aiScore = scoreOf(card);
   const scoreBreakdown = Object.entries((card.scoreBreakdown as Record<string, { score?: unknown; status?: unknown; reasons?: unknown }> | undefined) ?? {});
 
@@ -1643,7 +1645,7 @@ function ScannerCard({
 
             <InfoBox
               label="돌파확률"
-              value={`${toNumber(card.breakoutProbability) ?? 0}%`}
+              value={toNumber(card.breakoutProbability) == null ? '데이터 없음' : `${toNumber(card.breakoutProbability)}%`}
             />
           </div>
 

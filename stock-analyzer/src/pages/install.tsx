@@ -136,7 +136,7 @@ export default function InstallPage() {
         <section className="rounded-3xl border border-card-border bg-card p-6 text-center shadow-xl">
           <img
             src="/icons/icon-192.png"
-            alt="지식정보 119 아이콘"
+            alt={`${APP_NAME} 앱 아이콘`}
             className="mx-auto h-24 w-24 rounded-3xl shadow-lg"
           />
           <p className="mt-4 text-xs font-extrabold text-primary">개인 설치용 웹앱 · v{APP_VERSION}</p>

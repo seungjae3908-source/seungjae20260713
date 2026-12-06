@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   NotificationHistoryContractError,
   parseNotificationHistory,
-} from './notification-history-response';
+} from './notification-history-response.ts';
 
 const NOW = Date.parse('2026-09-09T05:30:00.000Z');
 const rowFixture = {

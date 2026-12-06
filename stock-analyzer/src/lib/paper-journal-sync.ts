@@ -1,7 +1,7 @@
-import { authorizedFetch } from '@/lib/auth-fetch';
-import { assertUnifiedTradeJournalSafety } from './unified-journal-safety';
-import { createBatchIdempotencyKey, JOURNAL_SYNC_BATCH_SIZE } from './paper-journal-batching';
-export { createBatchIdempotencyKey, JOURNAL_SYNC_BATCH_SIZE, MAX_IDEMPOTENCY_KEY_LENGTH } from './paper-journal-batching';
+import { authorizedFetch } from './auth-fetch.ts';
+import { assertUnifiedTradeJournalSafety } from './unified-journal-safety.ts';
+import { createBatchIdempotencyKey, JOURNAL_SYNC_BATCH_SIZE } from './paper-journal-batching.ts';
+export { createBatchIdempotencyKey, JOURNAL_SYNC_BATCH_SIZE, MAX_IDEMPOTENCY_KEY_LENGTH } from './paper-journal-batching.ts';
 
 export type JournalRecordKind = 'account' | 'order' | 'position' | 'fill' | 'journal';
 export type JournalSyncRecord = { kind: JournalRecordKind; id: string; version: number; updatedAt: string; deletedAt: string | null; payload: Record<string, unknown> };

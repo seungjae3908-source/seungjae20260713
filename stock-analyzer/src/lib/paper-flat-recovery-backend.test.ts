@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   applyPaperTradingAction,
   createPaperTradingState,
-} from '../../../api-server/src/services/paper-trading-engine.service.js';
+} from '../../../api-server/src/services/paper-trading-engine.service.ts';
 
 const NOW = new Date('2026-08-24T00:00:00.000Z');
 const NOW_ISO = NOW.toISOString();

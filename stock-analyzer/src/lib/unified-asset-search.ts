@@ -1,6 +1,6 @@
-import { authorizedFetch } from '@/lib/auth-fetch';
-import { resolveAssetDetailPath, type CanonicalAssetIdentity } from '@/lib/asset-navigation';
-import { parseUnifiedAssetSuggestResponse } from './unified-asset-search-response';
+import { authorizedFetch } from './auth-fetch.ts';
+import { resolveAssetDetailPath, type CanonicalAssetIdentity } from './asset-navigation.ts';
+import { parseUnifiedAssetSuggestResponse } from './unified-asset-search-response.ts';
 
 export type UnifiedAssetFilter = 'all' | 'stock' | 'coin';
 export type UnifiedMarketFilter = 'KR' | 'US' | 'spot' | 'futures';
@@ -57,7 +57,7 @@ export interface UnifiedSearchWatchlistPreference {
   market?: string;
 }
 
-export { prioritizeUnifiedAssetSuggestions } from './unified-asset-search-priority';
+export { prioritizeUnifiedAssetSuggestions } from './unified-asset-search-priority.ts';
 
 const SEARCH_CLIENT_TERMINAL_MS = 4_500;
 

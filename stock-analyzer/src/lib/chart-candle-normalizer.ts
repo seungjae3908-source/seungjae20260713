@@ -143,6 +143,29 @@ export function parseChartCandleTime(raw: unknown): number | null {
   return Number.isFinite(parsed) ? Math.floor(parsed / 1_000) : null;
 }
 
+/**
+ * Provider candle endpoints are not guaranteed to share one ordering (verified
+ * live: Upbit returns newest → oldest, Bitget returns oldest → newest).
+ * Pick the latest bar by parsed time instead of trusting array position so a
+ * "latest candle" label can never show the oldest bar.
+ */
+export function latestCandleByTime<T extends { time?: unknown }>(
+  rows: readonly T[] | null | undefined,
+): T | undefined {
+  if (!rows?.length) return undefined;
+  let best: T | undefined;
+  let bestTime = Number.NEGATIVE_INFINITY;
+  for (const row of rows) {
+    const parsed = parseChartCandleTime(row?.time);
+    if (parsed == null) continue;
+    if (parsed >= bestTime) {
+      bestTime = parsed;
+      best = row;
+    }
+  }
+  return best ?? rows[rows.length - 1];
+}
+
 function explicitClosed(row: RawCandle): boolean | null {
   for (const value of [row.isClosed, row.closed, row.final]) {
     if (typeof value === 'boolean') return value;

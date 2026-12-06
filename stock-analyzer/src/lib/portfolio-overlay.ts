@@ -1,4 +1,4 @@
-import { assertPortfolioMarketEvidence } from './portfolio-market-truth';
+import { assertPortfolioMarketEvidence } from './portfolio-market-truth.ts';
 
 export interface PortfolioChartOverlay {
   ticker: string;

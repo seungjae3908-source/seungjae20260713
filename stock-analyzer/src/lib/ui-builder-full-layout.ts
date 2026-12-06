@@ -8,7 +8,7 @@ import {
   type UiBuilderDensity,
   type UiBuilderDeviceClass,
   type UiBuilderVisibilityMode,
-} from './ui-builder-layout';
+} from './ui-builder-layout.ts';
 
 export { UI_BUILDER_STABLE_SHA, UI_BUILDER_STABLE_TREE, UI_BUILDER_SCHEMA_VERSION };
 export type { UiBuilderDeviceClass };

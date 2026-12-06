@@ -4,11 +4,11 @@ import {
   type AnalysisSelection,
   type AnalysisAssetType,
   type AnalysisMarket,
-} from './analysis-selection';
+} from './analysis-selection-core.ts';
 import {
   UNIFIED_CHART_TIMEFRAMES,
   type UnifiedChartTimeframe,
-} from './unified-chart-data';
+} from './unified-chart-data.ts';
 
 export const CHART_EXTERNAL_WINDOW_CHANNEL = 'stock-app-ai-chart-window-v2';
 export const CHART_EXTERNAL_WINDOW_NAME = 'stock-app-ai-chart-external';

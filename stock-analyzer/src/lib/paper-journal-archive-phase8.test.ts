@@ -10,13 +10,13 @@ import {
   loadPaperState,
   savePaperState,
   type StorageLike,
-} from './paper-trading-storage';
+} from './paper-trading-storage.ts';
 import {
   createUserPaperStorage,
   namespacedPaperArchiveKey,
   namespacedPaperStorageKey,
   prepareJournalSync,
-} from './paper-journal-sync-storage';
+} from './paper-journal-sync-storage.ts';
 
 const USER_A = '11111111-1111-1111-1111-111111111111';
 const USER_B = '22222222-2222-2222-2222-222222222222';

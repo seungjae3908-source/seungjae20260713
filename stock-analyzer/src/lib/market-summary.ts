@@ -1,4 +1,4 @@
-import type { SummaryItem } from './api';
+import type { SummaryItem } from './api.ts';
 
 export type MarketSummaryDataState = 'ready' | 'partial' | 'provider_error';
 export type MarketSummaryErrorCode =

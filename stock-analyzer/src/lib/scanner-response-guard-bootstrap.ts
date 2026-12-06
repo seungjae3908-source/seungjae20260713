@@ -1,4 +1,4 @@
-import { api } from './api';
+import { api } from './api.ts';
 
 type ScanMethod = typeof api.scan;
 let installed = false;

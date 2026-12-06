@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { describeErrorForDisplay } from '@/lib/error-reason';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'wouter';
 import { BottomNav } from './bottom-nav';
@@ -131,7 +132,7 @@ export function ResearchCopilotPanel({ onOpenReview }: { onOpenReview?: () => vo
         <div className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-xl font-black">AI 연구</h1>{onOpenReview ? <button type="button" className={button} onClick={onOpenReview}>AI 분석 결과</button> : null}</div>
       </header>
       {snapshot.isPending ? <p role="status">연구 근거를 불러오는 중…</p> : null}
-      {snapshot.isError ? <div role="alert" className="rounded-xl border border-destructive p-4"><p>{snapshot.error.message}</p><button className={button} onClick={() => void snapshot.refetch()}>다시 조회</button></div> : null}
+      {snapshot.isError ? <div role="alert" className="rounded-xl border border-destructive p-4"><p>{describeErrorForDisplay(snapshot.error, { fallbackTitle: '연구 근거를 불러오지 못했습니다' })}</p><button className={button} onClick={() => void snapshot.refetch()}>다시 조회</button></div> : null}
       {data ? <>
         <section aria-label="연구 근거와 AI 한도" className="rounded-2xl border border-border bg-card p-4">
           <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-bold text-muted-foreground">현재 증거</p><h2 className="mt-1 font-bold">{copilotStatusLabel(data.status)}</h2></div><button className={button} disabled={busy || snapshot.isFetching} onClick={() => void snapshot.refetch()}>증거 새로고침</button></div>
@@ -140,7 +141,7 @@ export function ResearchCopilotPanel({ onOpenReview }: { onOpenReview?: () => vo
           <div className="mt-4 flex flex-wrap gap-2">{ACTIONS.map(([task, label]) => <button key={task} className={button} disabled={busy || snapshot.isError || snapshot.isFetching || !data.ai.available} onClick={() => ask(task)}>{label}</button>)}</div>
         </section>
         {busy ? <p role="status">연구 요청을 검증하는 중…</p> : null}
-        {error ? <p role="alert" className="rounded-xl border border-destructive p-4">{error}</p> : null}
+        {error ? <p role="alert" className="rounded-xl border border-destructive p-4">{describeErrorForDisplay(error, { fallbackTitle: '연구 요청을 처리하지 못했습니다' })}</p> : null}
         {visibleReview?.review ? <section aria-label="AI 연구 제안" className="rounded-2xl border border-primary/40 bg-card p-4">
           <h2 className="font-bold">검증 전 연구 제안 · {visibleReview.review.provider} / {visibleReview.review.model}</h2>
           <p className="mt-2 text-sm">{visibleReview.review.summary}</p>

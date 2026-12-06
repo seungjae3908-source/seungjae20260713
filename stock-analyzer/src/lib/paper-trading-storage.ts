@@ -3,7 +3,7 @@ export const PAPER_ARCHIVE_KEY = 'seungjae.paper-trading.archive.v1';
 export const PAPER_STORAGE_SCHEMA_VERSION = 1;
 export const PAPER_STORAGE_LIMITS = Object.freeze({ orders: 500, positions: 200, fills: 1_000, journal: 500, events: 500 });
 
-import type { PaperTradingState } from './paper-trading';
+import type { PaperTradingState } from './paper-trading.ts';
 
 export type StorageLike = Pick<Storage, 'getItem'|'setItem'|'removeItem'>;
 export type PaperStorageEnvelope = { schemaVersion: 1; savedAt: string; state: PaperTradingState };

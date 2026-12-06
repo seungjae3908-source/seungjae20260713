@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { AlertTriangle, Clock3, Loader2, Search, X } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
+import { describeErrorForDisplay } from '@/lib/error-reason';
 import { cn } from '@/lib/utils';
 import {
   fetchUnifiedAssetSuggestions,
@@ -365,7 +366,7 @@ export function UnifiedAssetSearch({
           {!trimmed && filteredRecent.length > 0 && <div className="flex items-center gap-2 border-b border-card-border px-4 py-3 text-xs font-extrabold text-muted-foreground"><Clock3 className="h-4 w-4" /> 최근 검색</div>}
           {loading && !hasLastGoodResults && <div className="space-y-3 px-4 py-5" aria-live="polite" data-testid="unified-search-skeleton"><div className="flex items-center gap-2 text-sm font-bold text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> 검색 인덱스에서 찾는 중입니다.</div><div className="h-12 animate-pulse rounded-xl bg-muted" /><div className="h-12 animate-pulse rounded-xl bg-muted" /></div>}
           {loading && hasLastGoodResults && <div className="flex items-center gap-2 border-b border-primary/20 bg-primary/5 px-4 py-2 text-xs font-bold text-muted-foreground" aria-live="polite" data-testid="unified-search-refreshing"><Loader2 className="h-4 w-4 animate-spin" /> 이전 결과를 유지하며 새 검색을 확인 중입니다.</div>}
-          {error && !hasLastGoodResults && <div className="space-y-3 px-4 py-5 text-center" data-testid="unified-search-outcome"><AlertTriangle className="mx-auto h-6 w-6 text-warning" /><p className="text-xs font-black text-warning">DATA_UNAVAILABLE · 검색 데이터 사용 불가</p><p className="break-keep text-sm font-bold">{error}</p><button type="button" onClick={retrySearch} className="h-11 rounded-xl border border-card-border px-4 text-sm font-extrabold">재시도</button></div>}
+          {error && !hasLastGoodResults && <div className="space-y-3 px-4 py-5 text-center" data-testid="unified-search-outcome"><AlertTriangle className="mx-auto h-6 w-6 text-warning" /><p className="text-xs font-black text-warning">DATA_UNAVAILABLE · 검색 데이터 사용 불가</p><p className="break-keep text-sm font-bold">{describeErrorForDisplay(error, { fallbackTitle: '검색 결과를 불러오지 못했습니다' })}</p><button type="button" onClick={retrySearch} className="h-11 rounded-xl border border-card-border px-4 text-sm font-extrabold">재시도</button></div>}
           {error && hasLastGoodResults && <div className="flex flex-wrap items-center justify-between gap-2 border-b border-warning/30 bg-warning/10 px-4 py-2 text-xs font-bold text-warning" data-testid="unified-search-last-good"><span>새 검색에 실패해 마지막 정상 결과를 표시합니다.</span><button type="button" onClick={retrySearch} className="h-9 rounded-lg border border-warning/40 px-3 font-extrabold">재시도</button></div>}
           {!error && trimmed && errorProviders.length > 0 && <div className="border-b border-destructive/30 bg-destructive/10 px-4 py-2 text-xs font-bold text-destructive">공급자 연결 실패: {providerNames(errorProviders)}. 해당 시장 결과가 누락될 수 있습니다.</div>}
           {!error && trimmed && staleProviders.length > 0 && <div className="border-b border-warning/30 bg-warning/10 px-4 py-2 text-xs font-bold text-warning">마지막 정상 인덱스 사용: {providerNames(staleProviders)}.</div>}
