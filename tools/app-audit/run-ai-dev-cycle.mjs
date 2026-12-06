@@ -32,7 +32,7 @@ import { createDualReviewer } from './lib/ai-dev-loop/providers.mjs';
 import { resolveLoopLimitsV1, LOOP_LIMITS_V1 } from './lib/ai-dev-loop/deepseek-gate.mjs';
 import { scanKeyLeaksV1, SAFETY_INVARIANTS_V1, snapshotProtectedFilesV1, compareProtectedSnapshotsV1 } from './lib/ai-dev-loop/safety-guard.mjs';
 import { readCheckpointV1, reclaimStaleLeaseV1, writeCheckpointV1 } from './lib/ai-dev-loop/checkpoint-store.mjs';
-import { isStopped, recordStopped } from './gateway-control/state-store.mjs';
+import { isHeld, isStopped, recordStopped } from './gateway-control/state-store.mjs';
 import { registerWorker, updateWorkerPhase } from './gateway-control/worker-registry.mjs';
 import { readPendingDirectives, acknowledgeDirectives, priorityOverrides } from './gateway-control/directive-inbox.mjs';
 
@@ -471,6 +471,29 @@ async function main() {
   const startedAtIso = new Date().toISOString();
   appendContinuous({ event: 'CONTINUOUS_START', continuous, queue: QUEUE_PATH.replace(`${REPO}/`, ''), limits, maxCycles, maxAiCallsTotal });
 
+  /**
+   * 사용자 지시를 "안전한 작업 경계"에서 실제 작업에 반영한다(요구 5).
+   *
+   * - 여기(사이클 경계)와 도구 실행이 끝난 뒤(태스크 경계)에서만 읽는다.
+   *   진행 중인 패치를 중간에 뒤집지 않는다(위험한 변경 방지).
+   * - 우선순위/새 목표 지시는 "현재 계획의 추가 실행을 차단"한다: 다음 사이클을 시작하지 않고
+   *   제어 평면(/new 또는 자연어 전환)이 새 작업을 시작하게 넘긴다.
+   * - 반영 여부는 continuous.jsonl 에 DIRECTIVE_APPLIED(ids) 로 남는다(추적 가능).
+   */
+  function applyDirectivesAtBoundary(cycle, boundaryName) {
+    const pending = readPendingDirectives(STATE_ROOT);
+    if (pending.length === 0) return { applied: 0, ids: [], priorityChange: false };
+    const ids = pending.map((entry) => entry.id);
+    const priorityChange = pending.some((entry) => entry.kind === 'priority' || entry.kind === 'new-goal');
+    appendContinuous({
+      event: 'DIRECTIVE_APPLIED', cycle, boundary: boundaryName, ids,
+      kinds: [...new Set(pending.map((entry) => entry.kind))], priorityChange,
+      directives: pending.map((entry) => ({ kind: entry.kind, text: String(entry.text).slice(0, 120) })),
+    });
+    try { acknowledgeDirectives(STATE_ROOT, ids); } catch { /* ignore */ }
+    return { applied: pending.length, ids, priorityChange };
+  }
+
   let cycleIndex = 0;
   let aiCallsUsed = 0;
   let exitReason = 'NOT_STARTED';
@@ -478,16 +501,18 @@ async function main() {
   const allExecuted = [];
 
   for (;;) {
-    // 사이클 경계에서 중단 요청 확인(신호를 놓쳐도 다음 사이클을 시작하지 않는다).
+    // 사이클 경계에서 중단/보류 요청 확인(신호를 놓쳐도 다음 사이클을 시작하지 않는다).
     // 대화 흐름이 남긴 사용자 지시 확인(작업 중에도 대화가 가능하도록 분리된 경로).
-    const pending = readPendingDirectives(STATE_ROOT);
-    if (pending.length > 0) {
-      appendContinuous({ event: 'DIRECTIVES_RECEIVED', cycle: cycleIndex, directives: pending.map((entry) => ({ kind: entry.kind, text: String(entry.text).slice(0, 120) })) });
-      try { acknowledgeDirectives(STATE_ROOT, pending.map((entry) => entry.id)); } catch { /* ignore */ }
+    const boundary = applyDirectivesAtBoundary(cycleIndex, 'cycle-start');
+    if (boundary.priorityChange) {
+      exitReason = 'USER_PRIORITY_CHANGE';
+      appendContinuous({ event: 'BOUNDARY_EXIT', cycle: cycleIndex, reason: exitReason, directives: boundary.ids });
+      process.stdout.write(`final: ${JSON.stringify({ exitReason, workerPid: process.pid, directives: boundary.ids })}\n`);
+      break;
     }
 
-    const preCycleStop = isStopped(STATE_ROOT, 'app-dev');
-    if (preCycleStop.stopped) { exitReason = 'STOPPED'; break; }
+    const preCycleStop = isHeld(STATE_ROOT, 'app-dev');
+    if (preCycleStop.held) { exitReason = preCycleStop.state; break; }
     cycleIndex += 1;
     lastSummary = await runCycle(cycleIndex, maxAiCallsTotal - aiCallsUsed);
     aiCallsUsed += Number(lastSummary?.aiCalls ?? 0);

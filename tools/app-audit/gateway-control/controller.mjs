@@ -20,21 +20,21 @@ import { createRuntime } from './runtime.mjs';
 import { handleMessage } from './commands.mjs';
 import { formatStatusText, readLoopCheckpoint } from './status-report.mjs';
 import { answerQuestion, buildChatFacts, loadFreeChatProvider } from './chat-responder.mjs';
-import { appendDirective, readPendingDirectives } from './directive-inbox.mjs';
+import { acknowledgeDirectives, appendDirective, readPendingDirectives } from './directive-inbox.mjs';
 import { enqueueInstruction, finishInstruction, instructionStats, markSupersededDuplicates, recoverInstructions, takeNextInstruction } from './instruction-queue.mjs';
-import { enforceStop, liveTasks } from './task-control.mjs';
+import { discoverGatewayWorkRoots, enforceStop, hasRealWork, liveTasks } from './task-control.mjs';
 import { existsSync as fsExists, readFileSync as fsReadFileSync } from 'node:fs';
 import {
   acquirePollerLock, loadAppBotConfig, loadGooseBotConfig, loadWorkReportConfig, normalizeUpdate, parseEnvFile,
   readOffset, releasePollerLock, sendTelegramMessage, sendWorkReport, writeOffset,
 } from './telegram-transport.mjs';
-import { appendCommandLog, controlPath } from './state-store.mjs';
+import { appendCommandLog, controlPath, isHeld, pruneRegistry } from './state-store.mjs';
 import { createReceivePipeline, RECEIVE_CONTRACT, ACK_SLA_MS } from './receive-loop.mjs';
 
 const REPO = resolve(dirname(new URL(import.meta.url).pathname), '../../..');
 const argv = process.argv.slice(2);
 // 서브커맨드는 위치와 무관하게 찾는다(--state-root 값과 혼동 금지).
-const SUBCOMMANDS = new Set(['status', 'stop', 'resume', 'goal', 'ask', 'chat-serve', 'poll', 'bridge', 'dispatch', 'queue', 'latency']);
+const SUBCOMMANDS = new Set(['status', 'stop', 'suspend', 'resume', 'goal', 'ask', 'chat-serve', 'poll', 'bridge', 'dispatch', 'queue', 'latency']);
 const sub = argv.find((token) => SUBCOMMANDS.has(token)) ?? 'status';
 const argValue = (flag, fallback = null) => { const index = argv.indexOf(flag); return index >= 0 && argv[index + 1] ? argv[index + 1] : fallback; };
 const hasFlag = (flag) => argv.includes(flag);
@@ -59,13 +59,29 @@ const deps = {
   stop: (args) => runtime.stop(args),
   status: () => runtime.status(),
   resume: (args) => runtime.resume(args),
+  resumePrevious: (args) => runtime.resumePrevious(args),
   switchGoal: (args) => runtime.switchGoal({
     ...args,
     runner: argValue('--runner', 'goose'),
     localCommand: argValue('--cmd', null),
     localArgs: String(argValue('--args', '')).split(' ').filter(Boolean),
   }),
-  isBusy: async () => liveTasks(STATE_ROOT, LOOP_ID).filter((task) => task.role !== 'watchdog').length > 0,
+  /**
+   * "실제 작업이 살아 있는가" — registry 만 보면 Gateway 세션 안에서 도는 DeepSeek 작업을 놓친다.
+   * registry 살아있는 작업 + Gateway 의 실제 작업 자식(/proc)을 함께 본다.
+   * 질문 응답은 이 잠금과 무관하게 동작한다(요구 6).
+   */
+  isBusy: async () => {
+    try { return hasRealWork({ stateRoot: STATE_ROOT, loopId: LOOP_ID }).real; } catch { return false; }
+  },
+  /** "2번 작업을 먼저 해" 처럼 순번만 말한 경우 대기 지시에서 목표를 찾는다(추측 금지). */
+  goalForOrdinal: async (ordinal) => {
+    const stats = instructionStats(STATE_ROOT);
+    const pending = stats.pendingList ?? [];
+    const target = pending[Number(ordinal) - 1];
+    if (!target) return null;
+    return typeof target === 'string' ? target : (target.text ?? null);
+  },
   enqueue: async ({ text, kind = 'chat', by = 'telegram', transport = 'unknown' }) => enqueueInstruction(STATE_ROOT, { text, kind, by, transport }),
   instructions: async () => instructionStats(STATE_ROOT),
   chat: async ({ text }) => {
@@ -106,6 +122,12 @@ if (sub === 'stop') {
   print(hasFlag('--json') ? result : formatStopReply(result, { alreadyStopped: result.alreadyStopped === true }));
   process.exit(result.ok ? 0 : 3);
 }
+if (sub === 'suspend') {
+  const result = await runtime.suspend({ reason: argValue('--reason', 'CLI_SUSPEND'), by: `cli:${process.pid}`, transport });
+  const { formatSwitchReply } = await import('./commands.mjs');
+  print(hasFlag('--json') ? result : formatSwitchReply(result));
+  process.exit(result.ok ? 0 : 3);
+}
 if (sub === 'resume') {
   const result = await runtime.resume({ by: `cli:${process.pid}`, transport });
   const { formatResumeReply } = await import('./commands.mjs');
@@ -142,21 +164,58 @@ if (sub === 'queue') {
 if (sub === 'dispatch') {
   const recovered = recoverInstructions(STATE_ROOT);
   const dedupe = markSupersededDuplicates(STATE_ROOT);
+  // registry 에 같은 taskId 가 RUNNING/EXITED 로 중복 남으면 "작업 없음" 판정이 흔들린다.
+  const registryPruned = pruneRegistry(STATE_ROOT);
+  /** registry + Gateway 실제 작업 자식까지 포함한 "작업 살아있음" 판정. */
+  const workAlive = () => {
+    const registryLive = liveTasks(STATE_ROOT, LOOP_ID).filter((task) => task.role !== 'watchdog');
+    if (registryLive.length > 0) return { busy: true, source: 'registry', count: registryLive.length };
+    let roots = [];
+    try { roots = discoverGatewayWorkRoots().roots; } catch { roots = []; }
+    return { busy: roots.length > 0, source: roots.length > 0 ? 'gateway-work' : 'none', count: roots.length };
+  };
+  /**
+   * 지시함 소비(요구 5). 워커(run-ai-dev-cycle)가 사이클 경계에서 소비·ack 하는 것이 정본이다.
+   * 워커가 없을 때만 디스패처가 대신 적용·ack 해서 지시가 영원히 PENDING 으로 남지 않게 한다.
+   */
+  const consumeDirectivesIfNoWorker = () => {
+    const alive = workAlive();
+    if (alive.busy) return { consumed: 0, reason: 'WORKER_ALIVE' };
+    const pending = readPendingDirectives(STATE_ROOT);
+    if (pending.length === 0) return { consumed: 0, reason: 'NONE' };
+    try {
+      acknowledgeDirectives(STATE_ROOT, pending.map((entry) => entry.id));
+      appendCommandLog(STATE_ROOT, {
+        event: 'DIRECTIVE_APPLIED', by: 'dispatcher', count: pending.length,
+        ids: pending.map((entry) => entry.id), kinds: [...new Set(pending.map((entry) => entry.kind))],
+        priorityChange: pending.some((entry) => entry.kind === 'priority' || entry.kind === 'new-goal'),
+      });
+    } catch { /* 기록 실패가 대기열을 막지 않는다 */ }
+    return { consumed: pending.length, reason: 'APPLIED_BY_DISPATCHER' };
+  };
   const cfg = loadAppBotConfig(REPO);
   let stopping = false;
   process.on('SIGTERM', () => { stopping = true; });
   process.on('SIGINT', () => { stopping = true; });
-  await appendCommandLog(STATE_ROOT, { event: 'DISPATCHER_START', pid: process.pid, recovered, dedupe });
+  await appendCommandLog(STATE_ROOT, { event: 'DISPATCHER_START', pid: process.pid, recovered, dedupe, registryPruned });
   let processed = 0;
   while (!stopping) {
     // STOPPED 인 동안에는 새로 생긴 Gateway 작업 자손을 계속 제거한다(진행 중 턴 강제 중단).
     try { await enforceStop({ stateRoot: STATE_ROOT, loopId: LOOP_ID }); } catch (error) { await appendCommandLog(STATE_ROOT, { event: 'STOP_ENFORCE_ERROR', error: String(error?.message ?? error).slice(0, 120) }); }
-    const busy = liveTasks(STATE_ROOT, LOOP_ID).filter((task) => task.role !== 'watchdog').length > 0;
+    const alive = workAlive();
+    const busy = alive.busy;
     if (busy) {
+      // 작업이 도는 동안 우선순위/지시 대기 현황을 로그로 남긴다(반영 여부 추적).
+      const pendingDirectives = readPendingDirectives(STATE_ROOT);
+      if (pendingDirectives.length > 0 && !hasFlag('--quiet-directives')) {
+        await appendCommandLog(STATE_ROOT, { event: 'DIRECTIVE_WAITING', count: pendingDirectives.length, kinds: [...new Set(pendingDirectives.map((entry) => entry.kind))], source: alive.source });
+      }
       if (hasFlag('--once')) { print({ ok: true, reason: 'BUSY', processed }); break; }
       await new Promise((done) => { setTimeout(done, 3000); });
       continue;
     }
+    // 작업이 없을 때만: 남아 있는 지시를 적용·ack 해서 유실을 막는다.
+    consumeDirectivesIfNoWorker();
     const item = takeNextInstruction(STATE_ROOT);
     if (!item) {
       if (hasFlag('--once')) { print({ ok: true, reason: 'EMPTY', processed }); break; }

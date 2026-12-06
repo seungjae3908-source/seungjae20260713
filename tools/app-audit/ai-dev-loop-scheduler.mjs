@@ -111,11 +111,11 @@ function main() {
 
   try {
     const stop = readStopState();
-    if (stop.state === 'STOPPED') {
-      // 사용자가 /stop 으로 멈춘 작업을 스케줄러가 몰래 재개하면 안 된다.
-      log({ event: 'SCHEDULER_SKIP', reason: 'STOPPED_STATE', stopSeq: stop.stopSeq });
-      const status = writeStatus({ state: 'SKIPPED_STOPPED', stopSeq: stop.stopSeq, stopReason: stop.reason });
-      process.stdout.write(`스케줄러: STOPPED 상태(seq ${stop.stopSeq}) → 실행하지 않음. 재개는 /resume\n`);
+    // STOPPED(/stop) 와 SUSPENDED/SUSPENDING(우선순위 전환으로 보류) 모두 자동 재개 금지.
+    if (['STOPPED', 'SUSPENDED', 'SUSPENDING'].includes(stop.state)) {
+      log({ event: 'SCHEDULER_SKIP', reason: 'HELD_STATE', state: stop.state, stopSeq: stop.stopSeq });
+      const status = writeStatus({ state: `SKIPPED_${stop.state}`, stopSeq: stop.stopSeq, stopReason: stop.reason, stopState: stop.state });
+      process.stdout.write(`스케줄러: ${stop.state} 상태(seq ${stop.stopSeq}) → 실행하지 않음. 재개는 /resume\n`);
       process.stdout.write(`${JSON.stringify(status, null, 2)}\n`);
       return;
     }

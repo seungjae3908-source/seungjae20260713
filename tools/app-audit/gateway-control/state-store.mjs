@@ -16,7 +16,20 @@ import { existsSync, mkdirSync, openSync, fsyncSync, closeSync, renameSync, writ
 import { dirname, join, resolve } from 'node:path';
 
 export const CONTROL_STATE_CONTRACT = 'goose-gateway-control-state/v1';
-export const CONTROL_STATES = Object.freeze(['RUNNING', 'STOPPED', 'IDLE', 'WAITING']);
+
+/**
+ * 명시적 상태 모델(사용자 요구 4).
+ *   RUNNING     실행 중
+ *   SUSPENDING  안전한 보류 처리 중(프로세스 종료·체크포인트 보존 진행)
+ *   SUSPENDED   보류 완료(체크포인트 보존됨, 재개 가능) — 우선순위 변경으로 잠시 내려놓은 상태
+ *   STOPPED     사용자가 명시적으로 완전 중단(자동 재개 금지)
+ *   RESUMING    보류/중단 지점에서 재개 중
+ * IDLE/WAITING 은 기존 관찰용 값으로 유지한다(하위 호환).
+ */
+export const CONTROL_STATES = Object.freeze(['RUNNING', 'SUSPENDING', 'SUSPENDED', 'STOPPED', 'RESUMING', 'IDLE', 'WAITING']);
+
+/** 새 작업을 시작하면 안 되는(작업 실행 차단) 상태. */
+export const HOLD_STATES = Object.freeze(['STOPPED', 'SUSPENDED', 'SUSPENDING']);
 
 export function controlDir(stateRoot) {
   return join(resolve(String(stateRoot)), 'ai-dev-loop', 'control');
@@ -75,6 +88,12 @@ export function createStopState({ state = 'RUNNING', loopId = 'app-dev', nowMs =
     goal: rest.goal ?? null,
     phase: rest.phase ?? null,
     checkpointPath: rest.checkpointPath ?? null,
+    preservedCheckpointPath: rest.preservedCheckpointPath ?? null,
+    /**
+     * 보존된 작업 스냅샷(요구 4). 전환/중단 시점의 작업 상태를 그대로 담는다.
+     * { taskId, goal, phase, doneSteps[], pendingSteps[], changedFiles[], testResults[], inflightTools[], nextActions[], directives[], priority }
+     */
+    work: rest.work ?? null,
     stopSeq: Number(rest.stopSeq ?? 0),
     resumeAllowed: rest.resumeAllowed !== false,
     atMs: nowMs,
@@ -126,6 +145,26 @@ export function recordRunning(stateRoot, patch = {}) {
   });
   writeJsonAtomic(stopStatePath(stateRoot), next);
   return next;
+}
+
+/**
+ * 임의 상태 기록(SUSPENDING / SUSPENDED / RESUMING).
+ * 기존 문서를 병합하므로 goal/taskId/checkpoint/work 스냅샷이 사라지지 않는다.
+ */
+export function recordState(stateRoot, state, patch = {}) {
+  if (!CONTROL_STATES.includes(state)) throw new Error(`UNKNOWN_CONTROL_STATE:${state}`);
+  ensureControlDir(stateRoot);
+  const previous = readJson(stopStatePath(stateRoot)) ?? {};
+  const next = createStopState({ ...previous, ...patch, state, atMs: Date.now() });
+  writeJsonAtomic(stopStatePath(stateRoot), next);
+  appendCommandLog(stateRoot, { event: 'CONTROL_STATE', state, reason: next.reason, by: next.by, taskId: next.taskId, stopSeq: next.stopSeq });
+  return next;
+}
+
+/** 작업 실행을 막는 상태인가(새 사이클 시작 금지). */
+export function isHeld(stateRoot, loopId = 'app-dev') {
+  const doc = readStopState(stateRoot, loopId);
+  return { held: HOLD_STATES.includes(doc?.state), state: doc?.state ?? 'UNKNOWN', doc };
 }
 
 /** 시작 진입점이 호출한다. STOPPED 면 실행하면 안 된다. */
@@ -210,6 +249,40 @@ export function removeTask(stateRoot, { taskId, role = 'worker' }) {
 }
 
 /* ── 중복 실행 방지용 명령 잠금 ───────────────────────────────────────── */
+
+/**
+ * registry 정리(중복 taskId).
+ *
+ * 실제 관측: 같은 taskId(WORKER-446510)가 RUNNING 과 EXITED 두 항목으로 남아
+ * "살아있는 작업" 판정이 흔들렸다. taskId+role 이 같은 항목은 하나만 남기고,
+ * 살아있는(pid 생존) 항목을 우선 보존한다.
+ * 반환: {removed:number, kept:number, duplicates:[{taskId, dropped}]}
+ */
+export function pruneRegistry(stateRoot, { role = null } = {}) {
+  const doc = readRegistry(stateRoot);
+  const kept = new Map();
+  const removed = [];
+  for (const task of doc.tasks) {
+    const key = `${task.taskId}|${task.role}`;
+    const previous = kept.get(key);
+    if (!previous) { kept.set(key, task); continue; }
+    const previousAlive = pidAlive(previous.pid);
+    const currentAlive = pidAlive(task.pid);
+    // 살아있는 쪽을 남긴다. 둘 다 같으면 최신(updatedAtIso) 을 남긴다.
+    const preferCurrent = currentAlive || !previousAlive;
+    if (preferCurrent) {
+      removed.push({ taskId: previous.taskId, role: previous.role, pid: previous.pid });
+      kept.set(key, task);
+    } else {
+      removed.push({ taskId: task.taskId, role: task.role, pid: task.pid });
+    }
+  }
+  const tasks = [...kept.values()].filter((task) => (role ? task.role === role : true));
+  if (removed.length > 0) {
+    writeJsonAtomic(registryPath(stateRoot), { schemaVersion: 1, contract: REGISTRY_CONTRACT, updatedAtIso: new Date().toISOString(), tasks });
+  }
+  return { removed: removed.length, kept: tasks.length, duplicates: removed };
+}
 
 function pidAlive(pid) {
   if (!Number.isSafeInteger(Number(pid)) || Number(pid) <= 0) return false;

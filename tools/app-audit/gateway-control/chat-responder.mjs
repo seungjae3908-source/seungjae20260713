@@ -35,6 +35,25 @@ export function buildChatFacts({ summary = null, checkpoint = null, directives =
     directives: (directives ?? []).map((entry) => ({ kind: entry.kind, text: String(entry.text ?? '').slice(0, 160) })),
     recentEvents: (logTail ?? []).map((entry) => String(entry)).slice(-5),
     checkpointTaskId: checkpoint?.taskId ?? null,
+    // 전환/보류 시점에 보존한 작업 스냅샷(요구 2·4). /status 와 같은 근거를 쓴다.
+    work: summary?.work
+      ? {
+        taskId: summary.work.taskId ?? null,
+        goal: summary.work.goal ?? null,
+        phase: summary.work.phase ?? null,
+        doneSteps: (summary.work.doneSteps ?? []).slice(-5),
+        pendingSteps: (summary.work.pendingSteps ?? []).slice(0, 5),
+        changedFiles: (summary.work.changedFiles ?? []).slice(0, 10),
+        testResults: (summary.work.testResults ?? []).slice(0, 5),
+        nextActions: (summary.work.nextActions ?? []).slice(0, 5),
+      }
+      : null,
+    pendingInstructions: (summary?.instructions?.pendingList ?? []).slice(0, 5).map((item) => `seq ${item.seq}: ${item.text}`),
+    completedInstructions: (summary?.instructions?.recentDone ?? []).slice(-3).map((item) => `seq ${item.seq}: ${item.text}`),
+    checkpointCompleted: Array.isArray(checkpoint?.completedTasks)
+      ? checkpoint.completedTasks.map((entry) => (typeof entry === 'string' ? entry : entry?.taskId)).filter(Boolean).slice(-5)
+      : [],
+    checkpointError: checkpoint?.lastErrorCode ?? null,
   };
 }
 
@@ -48,6 +67,15 @@ export function fallbackAnswer({ facts, question = '' } = {}) {
   if (facts.pids?.length) lines.push(`• 실행 PID: ${facts.pids.join(', ')}`);
   if (facts.checkpoint?.found) lines.push(`• 체크포인트: ${facts.checkpoint.phase ?? '-'} / ${facts.checkpoint.status ?? '-'} (${facts.checkpoint.updatedAtIso ?? '-'})`);
   if (facts.queue) lines.push(`• 큐: OPEN ${facts.queue.open} / DONE ${facts.queue.done} / BLOCKED ${facts.queue.blocked}`);
+  if (facts.work) {
+    if (facts.work.pendingSteps?.length) lines.push(`• 다음 작업: ${facts.work.pendingSteps.join(' | ')}`);
+    if (facts.work.doneSteps?.length) lines.push(`• 완료 단계: ${facts.work.doneSteps.join(', ')}`);
+    if (facts.work.changedFiles?.length) lines.push(`• 수정 파일: ${facts.work.changedFiles.slice(0, 5).join(', ')}`);
+    if (facts.work.testResults?.length) lines.push(`• 테스트/오류: ${facts.work.testResults.join(' · ')}`);
+  }
+  if (facts.checkpointCompleted?.length) lines.push(`• 체크포인트 완료 작업: ${facts.checkpointCompleted.join(', ')}`);
+  if (facts.pendingInstructions?.length) lines.push(`• 대기 지시: ${facts.pendingInstructions.join(' | ')}`);
+  if (facts.completedInstructions?.length) lines.push(`• 최근 완료 지시: ${facts.completedInstructions.join(' | ')}`);
   if (facts.recentEvents?.length) lines.push(`• 최근 기록: ${facts.recentEvents.slice(-2).join(' | ')}`);
   lines.push('');
   lines.push('질문: ' + String(question).slice(0, 200));
@@ -60,7 +88,9 @@ const SYSTEM = [
   '지금 사용자는 장시간 개발 작업이 진행 중인 상태에서 질문하고 있다.',
   '아래 FACTS 에 있는 사실만 사용해 한국어로 짧고 정확하게 답한다.',
   'FACTS 에 없는 진행률/완료 여부/예상시간을 절대 지어내지 말고, 모르면 "기록에 없습니다"라고 쓴다.',
-  '작업을 중단하거나 재시작하지 않는다. 사용자가 방향을 바꾸려면 /new 또는 /stop 을 쓰라고 안내한다.',
+  '작업을 중단하거나 재시작하지 않는다. 질문에 답하는 것만으로 작업은 계속 진행된다.',
+  'FACTS.work 는 보류/전환 시점의 체크포인트 스냅샷이다. 완료 단계·다음 작업·수정 파일·테스트 결과를 근거로 답한다.',
+  '사용자가 우선순위를 바꾸려 하면 "지금 작업 중단하고 …" 처럼 자연어로 말해도 된다고 안내한다(자동 감지됨).',
   '출력은 5~10줄, 먼저 결론 한 줄, 그 다음 근거 bullet.',
 ].join(' ');
 

@@ -22,6 +22,93 @@ const COMMAND_ALIASES = new Map([
 const CHANGE_DIRECTIVE = /^(새\s*작업|작업\s*(변경|전환|교체)|방향\s*변경|우선순위\s*(변경|조정)|다음\s*작업|goal\s*:|new\s*:)/iu;
 
 /**
+ * 자연어 우선순위 변경 감지(요구 3).
+ *
+ * 금지: 문장 앞에 "우선순위 변경:" 같은 접두 키워드가 있어야만 동작하는 방식.
+ * 실제 사용자 문장을 그대로 인식해야 한다:
+ *   "2번 작업을 먼저 해."
+ *   "지금 작업 중단하고 AI 연구센터부터 만들어."
+ *   "이건 나중에 하고 차트 오류부터 고쳐."
+ *   "현재 작업 보류하고 이걸 우선해."
+ *   "다른 작업보다 이걸 먼저 처리해."
+ *
+ * 반환: { isSwitch, goal, ordinal, reason, signal }
+ *   - goal   : 새 작업으로 실행할 문장(없으면 ordinal 로 대기 지시에서 찾는다)
+ *   - ordinal: "2번" 처럼 순번만 말한 경우
+ */
+const SWITCH_SIGNALS = Object.freeze([
+  // "2번 작업을 먼저 해" — 순번 지시
+  { name: 'ORDINAL_FIRST', re: /(\d+)\s*번\s*(?:작업|태스크|일)?\s*(?:을|를|은|는)?\s*(?:먼저|우선|부터)/u },
+  // "지금 작업 중단하고 …" / "현재 작업 보류하고 …" / "작업 멈추고 …"
+  { name: 'SUSPEND_THEN', re: /(?:지금|현재|당장|일단)?\s*(?:작업|것|거|일)\s*(?:을|를|은|는)?\s*(?:중단|멈추|멈춰|보류|잠시\s*멈)[^\n]{0,12}?(?:하고|고|후|뒤|시키고|시키고서)/u },
+  // "이건 나중에 하고 …" / "이거는 뒤로 미루고 …"
+  { name: 'LATER_FIRST', re: /(?:이건|이거|이\s*작업|그건|그거)[^\n]{0,8}?(?:나중|뒤|이따|다음)[^\n]{0,8}?(?:하고|하고서|미루고|처리하고|로\s*미루)/u },
+  // "다른 작업보다 이걸 먼저 처리해"
+  { name: 'BEFORE_OTHER', re: /(?:다른\s*작업|그거|그것|기존\s*작업)[^\n]{0,6}?보다[^\n]{0,10}?(?:이걸|이거|이\s*작업|그걸)[^\n]{0,6}?(?:먼저|우선)/u },
+  // "이걸 우선해" / "이 작업을 먼저 처리해"
+  { name: 'THIS_FIRST', re: /(?:이걸|이거|이\s*작업|그걸)[^\n]{0,6}?(?:먼저|우선)\s*(?:처리|진행|해|시작|하자)/u },
+  // "우선순위를 바꿔" / "순서 조정해"
+  { name: 'PRIORITY_CHANGE', re: /(?:우선순위|순서|작업\s*순서)[^\n]{0,8}?(?:바꿔|변경|조정|올려|내려|바꾸)/u },
+  // "AI 연구센터부터 만들어" / "차트 오류부터 고쳐" — '부터' + 실행 동사
+  { name: 'FROM_FIRST', re: /[^\n]{1,40}?부터\s*(?:만들|고쳐|고치|해|시작|진행|처리|구현|수정)/u },
+]);
+
+/**
+ * "이전 작업 이어서 해" / "보류한 작업 재개해" — 보류된 체크포인트에서 재개(요구 4).
+ * /resume 명령과 같은 경로를 쓰되, 자연어로도 도달할 수 있어야 한다.
+ */
+export function detectResumeIntent(text) {
+  const value = String(text ?? '').trim();
+  if (!value) return { isResume: false };
+  const re = /(?:(?:이전|아까|보류|중단|멈춘|멈췄던|하던)\s*(?:작업|일|것|거)[^\n]{0,12}(?:이어|계속|재개|다시|복귀))|(?:이어서\s*(?:해|진행|시작))|(?:작업\s*재개)|(?:resume\s+previous)/iu;
+  return { isResume: re.test(value) };
+}
+
+export function detectSwitchIntent(text) {
+  const value = String(text ?? '').trim();
+  if (!value) return { isSwitch: false, goal: null, ordinal: null, reason: 'EMPTY' };
+  for (const signal of SWITCH_SIGNALS) {
+    const match = signal.re.exec(value);
+    if (!match) continue;
+    const ordinalMatch = /(\d+)\s*번/u.exec(value);
+    const goal = extractSwitchGoal(value, signal.name);
+    return {
+      isSwitch: true,
+      goal,
+      ordinal: ordinalMatch ? Number(ordinalMatch[1]) : null,
+      reason: signal.name,
+      signal: signal.name,
+    };
+  }
+  return { isSwitch: false, goal: null, ordinal: null, reason: 'NONE' };
+}
+
+/** 전환 문장에서 "새로 실행할 목표"만 뽑는다. 확실하지 않으면 null(호출자가 되묻는다). */
+function extractSwitchGoal(text, signalName) {
+  const cleaned = String(text)
+    .replace(/^(?:음|그럼|자|이제|일단)[,\s]+/u, '')
+    .replace(/\s*(?:해\s*줘|해\s*주세요|해|하자|진행해|진행해줘|시작해|시작해줘)[.!?。]*\s*$/u, '')
+    .trim();
+  if (signalName === 'ORDINAL_FIRST') {
+    // "2번 작업을 먼저 해" → 문장 자체가 목표가 아니다(대기 지시에서 찾아야 한다).
+    return null;
+  }
+  if (signalName === 'PRIORITY_CHANGE') {
+    // "우선순위를 차트로 바꿔줘" → 목표는 "차트"
+    const match = /(?:우선순위|순서|작업\s*순서)\s*(?:를|을|은|는)?\s*(.+?)\s*(?:로|으로)?\s*(?:바꿔|변경|조정|올려|내려|바꾸)/u.exec(cleaned);
+    const target = (match?.[1] ?? '').trim();
+    return target.length >= 1 ? target : null;
+  }
+  if (signalName === 'SUSPEND_THEN' || signalName === 'LATER_FIRST') {
+    const parts = cleaned.split(/(?:중단|멈추|멈춰|보류|미루)[^\n]{0,12}?(?:하고|고|후|뒤|시키고서?)\s*/u);
+    const tail = (parts[1] ?? '').trim();
+    return tail.length >= 2 ? tail : (cleaned.length >= 2 ? cleaned : null);
+  }
+  return cleaned.length >= 2 ? cleaned : null;
+}
+
+
+/**
  * 일반 문장을 "질문"과 "작업 지시"로 나눈다.
  *
  * 왜 필요한가: 텔레그램에서 온 모든 문장을 대기열에 넣으면 사용자가 "지금 뭐 해?"라고 물어도
@@ -56,14 +143,16 @@ export function parseCommand(text) {
   if (!trimmed) return { contract: COMMANDS_CONTRACT, kind: 'empty', arg: null, raw };
   const firstLine = trimmed.split(/\r?\n/u)[0].trim();
   const [headRaw, ...rest] = firstLine.split(/\s+/u);
-  const head = headRaw.toLowerCase();
+  // 그룹 채팅에서는 명령이 "/stop@봇이름" 으로 온다. 예전 구현은 정확히 '/stop' 만 인식해서
+  // 그룹에서 보낸 /stop 이 '대화' 로 분류되고 아무것도 중단되지 않았다(실제 버그).
+  const head = headRaw.toLowerCase().replace(/^(\/[^\s@]+)@[^\s@]+$/u, '$1');
   const kind = COMMAND_ALIASES.get(head) ?? null;
   if (kind) {
     const arg = rest.join(' ').trim();
-    return { contract: COMMANDS_CONTRACT, kind, arg: arg || null, raw };
+    return { contract: COMMANDS_CONTRACT, kind, arg: arg || null, raw, addressedAs: head === headRaw.toLowerCase() ? null : headRaw };
   }
   if (CHANGE_DIRECTIVE.test(trimmed)) return { contract: COMMANDS_CONTRACT, kind: 'newgoal', arg: trimmed, raw };
-  return { contract: COMMANDS_CONTRACT, kind: 'chat', arg: trimmed, raw };
+  return { contract: COMMANDS_CONTRACT, kind: 'chat', arg: trimmed, raw, switchIntent: detectSwitchIntent(trimmed) };
 }
 
 export function isAllowedIdentity({ userId, chatId } = {}, { allowedUserIds = [], allowedChatIds = [] } = {}) {
@@ -112,6 +201,9 @@ export function formatResumeReply(result) {
   }
   if (result.reason === 'RESUME_ALREADY_RUNNING_STATE') {
     return '이미 재개(RUNNING) 상태입니다. 살아있는 워커가 없으면 새 목표(/new)로 시작하거나 /stop 후 /resume 하세요.';
+  }
+  if (result.reason === 'NO_PRESERVED_CHECKPOINT') {
+    return '보존된 체크포인트가 없어 이전 작업을 이어갈 수 없습니다. /status 로 보류 기록을 확인하세요.';
   }
   if (result.reason === 'RESUME_REFUSED_CHILD_ALIVE') {
     return `이전 작업 프로세스가 아직 살아 있어 재개하지 않았습니다(${fmtPids(result.survived)}). /stop 을 먼저 실행하세요.`;
@@ -170,10 +262,47 @@ export function formatGoalReply(result) {
 }
 
 /**
+ * 전환 응답 — 실제 검증 결과만 보고한다(보류 성공/실패를 숨기지 않는다).
+ */
+export function formatSwitchReply(result, { goal = null } = {}) {
+  if (!result) return '작업 전환 결과를 확인할 수 없습니다.';
+  const lines = [];
+  if (result.reason === 'PREVIOUS_CHILDREN_ALIVE') {
+    lines.push('⚠️ 기존 작업 프로세스가 아직 종료되지 않아 새 작업을 시작하지 않았습니다.');
+    lines.push(`• 살아있는 PID: ${fmtPids(result.survived)}`);
+    lines.push('• 기존 작업은 보류 상태로 기록했습니다. 잠시 후 /resume 또는 /new 로 다시 시도하세요.');
+    return lines.join('\n');
+  }
+  if (result.reason === 'SWITCH_GOAL_UNRESOLVED') {
+    lines.push('🤔 어떤 작업을 먼저 할지 확정하지 못했습니다.');
+    lines.push('• 대기 중인 지시에서 해당 번호를 찾지 못했습니다.');
+    lines.push('• 예: "2번 작업을 먼저 해" → /status 의 대기 지시 번호로 확인하거나 /new <목표> 로 지정하세요.');
+    lines.push('• 현재 작업은 그대로 계속 실행 중입니다.');
+    return lines.join('\n');
+  }
+  if (result.ok !== true) {
+    lines.push(`⚠️ 작업 전환 실패: ${result.reason ?? 'UNKNOWN'}`);
+    if (Array.isArray(result.survived) && result.survived.length > 0) lines.push(`• 살아있는 PID: ${fmtPids(result.survived)}`);
+    return lines.join('\n');
+  }
+  if (result.previousStopped) {
+    lines.push(`⏸ 기존 작업(${result.previousTaskId ?? '알 수 없음'})을 보류했습니다.`);
+    lines.push(`• 프로세스 종료 확인: ${result.previousVerification?.allGone === true ? '전 프로세스 종료' : '잔여 프로세스 있음'}`);
+    if (result.preservedCheckpointPath) lines.push(`• 체크포인트 보존: ${String(result.preservedCheckpointPath).replace(/^.*\/preserved\//u, 'preserved/')}`);
+    lines.push('• 완료/미완료 단계·수정 파일·테스트 결과를 보존했습니다. 나중에 "이전 작업 이어서 해" 로 재개됩니다.');
+  }
+  lines.push('▶️ 새 작업을 먼저 시작했습니다.');
+  if (result.taskId) lines.push(`• 작업 ID: ${result.taskId}`);
+  if (result.goal ?? goal) lines.push(`• 목표: ${String(result.goal ?? goal).slice(0, 200)}`);
+  if (result.pid) lines.push(`• 실행 PID: ${result.pid}${result.pgid ? ` (pgid ${result.pgid})` : ''}`);
+  lines.push('• 상태: /status · 즉시 중단: /stop · 이전 작업 재개: /resume');
+  return lines.join('\n');
+}
+
+/**
  * 명령 실행. deps 는 실제 구현(controller.mjs)이며, 테스트에서는 대체 구현을 주입한다.
  * 반환: {kind, reply, ok, result}
- */
-export async function handleMessage({ text, userId, chatId, deps, transport = 'unknown', mark = null }) {
+ */export async function handleMessage({ text, userId, chatId, deps, transport = 'unknown', mark = null }) {
   const parsed = parseCommand(text);
   // 단계별 타임스탬프(수신 → 분류 → 큐 저장 → 실행완료). 수신 시각은 파이프라인이 기록한다.
   const stage = typeof mark === 'function' ? mark : () => {};
@@ -257,6 +386,65 @@ export async function handleMessage({ text, userId, chatId, deps, transport = 'u
   if (parsed.kind === 'chat') {
     const intent = classifyIntent(parsed.arg ?? text);
     const busy = deps.isBusy ? await deps.isBusy() : false;
+
+    // 우선순위 2.5: "이전 작업 이어서 해" — 보류한 체크포인트에서 재개.
+    const resumeIntent = detectResumeIntent(parsed.arg ?? text);
+    if (resumeIntent.isResume && typeof deps.resumePrevious === 'function') {
+      const result = await deps.resumePrevious({ by: `telegram:${userId ?? chatId ?? 'unknown'}`, transport });
+      stage('exec_done', { kind: 'resume-previous', ok: result?.ok === true });
+      await deps.log?.({ event: 'COMMAND_RESUME_PREVIOUS', transport, ok: result?.ok === true, reason: result?.reason ?? null });
+      return { contract: COMMANDS_CONTRACT, kind: 'resume', intent: 'instruction', ok: result?.ok === true, reply: formatResumeReply(result), result };
+    }
+
+    // 우선순위 3: 명확한 우선순위 변경(자연어). 접두 키워드 없이도 동작해야 한다.
+    //   /stop(1) > /resume(2) > 전환(3) > 일반 지시(4) > 질문(5) 순서를 지킨다.
+    const switchIntent = parsed.switchIntent ?? detectSwitchIntent(parsed.arg ?? text);
+    if (switchIntent.isSwitch) {
+      let goal = switchIntent.goal;
+      if (!goal && switchIntent.ordinal && typeof deps.goalForOrdinal === 'function') {
+        goal = await deps.goalForOrdinal(switchIntent.ordinal);
+      }
+      await deps.log?.({
+        event: 'SWITCH_INTENT', transport, signal: switchIntent.signal, ordinal: switchIntent.ordinal,
+        goal: goal ? String(goal).slice(0, 160) : null, busy,
+      });
+      if (busy && goal) {
+        const result = await deps.switchGoal({
+          goal, mode: 'suspend', by: `telegram:${userId ?? chatId ?? 'unknown'}`, transport, source: 'natural-language',
+        });
+        stage('exec_done', { kind: 'switch', ok: result?.ok === true });
+        await deps.log?.({ event: 'COMMAND_SWITCH', transport, ok: result?.ok === true, reason: result?.reason ?? null, previousStopped: result?.previousStopped === true });
+        return { contract: COMMANDS_CONTRACT, kind: 'switch', intent: 'instruction', ok: result?.ok === true, reply: formatSwitchReply(result, { goal }), result };
+      }
+      if (busy && !goal) {
+        // 순번만 말했는데 대기 지시에서 찾지 못함 → 작업을 건드리지 않고 되묻는다(추측 금지).
+        await deps.log?.({ event: 'SWITCH_GOAL_UNRESOLVED', transport, ordinal: switchIntent.ordinal });
+        return {
+          contract: COMMANDS_CONTRACT, kind: 'switch-unresolved', intent: 'instruction', ok: false,
+          reply: formatSwitchReply({ reason: 'SWITCH_GOAL_UNRESOLVED' }), result: null,
+        };
+      }
+      // 실행 중 작업이 없으면 새 프로세스를 즉시 만들지 않고 FIFO 대기열에 '먼저 실행'으로 넣는다.
+      if (goal && typeof deps.enqueue === 'function') {
+        const queued = await deps.enqueue({ text: goal, kind: 'new-goal', by: `telegram:${userId ?? chatId ?? 'unknown'}`, transport });
+        stage('queued', { seq: queued?.item?.seq ?? null });
+        await deps.log?.({ event: 'COMMAND_QUEUED', transport, kind: 'new-goal', seq: queued?.item?.seq ?? null, source: 'natural-language-switch' });
+        return {
+          contract: COMMANDS_CONTRACT,
+          kind: queued?.duplicate ? 'queued-duplicate' : 'queued',
+          intent: 'instruction',
+          ok: true,
+          reply: [
+            '📥 우선순위 변경을 접수했습니다(실행 중 작업 없음).',
+            `• 대기 번호: ${queued?.position ?? '-'}번째 (seq ${queued?.item?.seq ?? '-'})`,
+            '• 처리 방식: 대기열 순서대로 새 작업으로 시작합니다.',
+            '• 확인: /status',
+          ].join('\n'),
+          result: queued,
+        };
+      }
+    }
+
     if (intent === 'instruction' && typeof deps.enqueue === 'function') {
       // 작업 지시: 작업 중이든 아니든 대기열에 "먼저" 저장한다(유실 금지).
       // 접수 응답은 큐 저장 직후 즉시 나간다 — 디스패처의 작업 완료를 기다리지 않는다.

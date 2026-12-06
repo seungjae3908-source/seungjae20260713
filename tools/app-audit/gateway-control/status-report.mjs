@@ -73,12 +73,17 @@ export function discoverServices({ processes = null } = {}) {
  * IDLE     = 기록도 없고 작업도 없다
  */
 export function deriveState({ stopDoc, liveTaskList }) {
+  const recorded = stopDoc?.state ?? null;
   if (liveTaskList.length > 0) {
-    if (stopDoc?.state === 'STOPPED') return 'STOP_PENDING';
+    if (recorded === 'STOPPED') return 'STOP_PENDING';
+    if (recorded === 'SUSPENDED') return 'SUSPEND_PENDING';
+    if (recorded === 'SUSPENDING') return 'SUSPENDING';
+    if (recorded === 'RESUMING') return 'RESUMING';
     return 'RUNNING';
   }
-  if (stopDoc?.state === 'STOPPED') return 'STOPPED';
-  if (stopDoc?.state === 'RUNNING') return 'WAITING';
+  if (recorded === 'STOPPED') return 'STOPPED';
+  if (recorded === 'SUSPENDED' || recorded === 'SUSPENDING') return 'SUSPENDED';
+  if (recorded === 'RUNNING' || recorded === 'RESUMING') return 'WAITING';
   return 'IDLE';
 }
 
@@ -116,7 +121,17 @@ export function buildStatus({
     contract: STATUS_CONTRACT,
     scheduler: readSchedulerStatus(stateRoot),
     state,
-    stateLabel: { RUNNING: '실행 중', STOPPED: '중단됨', STOP_PENDING: '중단 요청됨(잔여 프로세스)', WAITING: '대기 중', IDLE: '유휴' }[state] ?? state,
+    stateLabel: {
+      RUNNING: '실행 중',
+      STOPPED: '중단됨',
+      STOP_PENDING: '중단 요청됨(잔여 프로세스)',
+      SUSPENDING: '보류 처리 중(프로세스 종료 확인 중)',
+      SUSPEND_PENDING: '보류 요청됨(잔여 프로세스)',
+      SUSPENDED: '보류됨(체크포인트 보존 · /resume 로 재개 가능)',
+      RESUMING: '재개 중',
+      WAITING: '대기 중',
+      IDLE: '유휴',
+    }[state] ?? state,
     loopId,
     task: activeTask
       ? { taskId: activeTask.taskId, goal: activeTask.goal, model: activeTask.model, sessionId: activeTask.sessionId, role: activeTask.role, phase: activeTask.phase ?? cp?.phase ?? null }
@@ -144,6 +159,9 @@ export function buildStatus({
     stop: stopDoc
       ? { state: stopDoc.state, reason: stopDoc.reason, by: stopDoc.by, atIso: stopDoc.atIso, stopSeq: stopDoc.stopSeq, taskId: stopDoc.taskId, verification: stopDoc.verification }
       : null,
+    // 보류/전환 시점에 보존한 작업 스냅샷(요구 4). /status 와 /resume 답변의 근거가 된다.
+    work: stopDoc?.work ?? null,
+    preservedCheckpointPath: stopDoc?.preservedCheckpointPath ?? null,
     queue: queue.counts,
     queueRound: queue.round,
     instructions: {
@@ -183,7 +201,18 @@ export function formatStatusText(summary) {
   if (p.watchdog) lines.push(`• Watchdog: pid ${p.watchdog.pid}`);
   lines.push(`• Docker: ${s.docker.available ? (s.docker.containers.length > 0 ? s.docker.containers.join(', ') : '컨테이너 없음') : '도커 미설치(컨테이너 추적 불가)'}`);
   lines.push(`• 체크포인트: ${s.checkpoint.found ? `${s.checkpoint.phase ?? '-'} / ${s.checkpoint.status ?? '-'} (${s.checkpoint.updatedAtIso ?? '-'})` : '없음'}`);
-  if (s.stop) lines.push(`• 마지막 중단: ${s.stop.atIso} · ${s.stop.reason} · seq ${s.stop.stopSeq}${s.stop.verification?.allGone === true ? ' · 전 프로세스 종료 확인' : s.stop.verification ? ' · 잔여 프로세스 있음' : ''}`);
+  if (s.stop) lines.push(`• 마지막 중단/상태 기록: ${s.stop.atIso} · ${s.stop.state} · ${s.stop.reason} · seq ${s.stop.stopSeq}${s.stop.verification?.allGone === true ? ' · 전 프로세스 종료 확인' : s.stop.verification ? ' · 잔여 프로세스 있음' : ''}`);
+  if (s.work) {
+    const w = s.work;
+    lines.push(`• 보존된 작업: ${w.taskId ?? '-'}${w.goal ? ` — ${String(w.goal).slice(0, 80)}` : ''} (단계 ${w.phase ?? '-'})`);
+    lines.push(`   - 완료 단계: ${Array.isArray(w.doneSteps) && w.doneSteps.length > 0 ? `${w.doneSteps.length}건(최근 ${w.doneSteps.slice(-2).join(', ')})` : '기록 없음'}`);
+    if (Array.isArray(w.pendingSteps) && w.pendingSteps.length > 0) lines.push(`   - 다음 작업: ${w.pendingSteps.slice(0, 3).join(' | ')}`);
+    if (Array.isArray(w.changedFiles)) lines.push(`   - 수정 파일: ${w.changedFiles.length}건${w.changedFiles.length > 0 ? ` (${w.changedFiles.slice(0, 2).join(', ')})` : ''}`);
+    if (Array.isArray(w.testResults) && w.testResults.length > 0) lines.push(`   - 테스트/오류: ${w.testResults.join(' · ')}`);
+    if (Array.isArray(w.directives) && w.directives.length > 0) lines.push(`   - 사용자 지시: ${w.directives.slice(-2).join(' | ')}`);
+    if (s.preservedCheckpointPath) lines.push(`   - 보존 체크포인트: ${String(s.preservedCheckpointPath).replace(/^.*\/preserved\//u, 'preserved/')}`);
+  }
+  if (s.state === 'SUSPENDED') lines.push('• 재개: /resume (보류 시점 체크포인트부터, 완료 단계는 다시 실행하지 않음)');
   if (s.queue) lines.push(`• 큐: 전체 ${s.queue.total} / OPEN ${s.queue.open} / DONE ${s.queue.done} / BLOCKED ${s.queue.blocked}`);
   if (s.scheduler) {
     const last = s.scheduler.lastRunAtIso ? s.scheduler.lastRunAtIso.replace('T', ' ').slice(0, 19) : '없음';

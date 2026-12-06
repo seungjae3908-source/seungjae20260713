@@ -26,6 +26,7 @@ const COMMAND_KINDS = new Set(['stop', 'status', 'resume', 'help', 'tasks', 'new
 
 const INTERIM_ACK = {
   stop: '⏳ /stop 실행 중 — 자식 프로세스 종료를 실제로 확인하고 있습니다.',
+  switch: '⏳ 우선순위 변경 처리 중 — 기존 작업을 안전하게 보류하고 새 작업을 확인하고 있습니다.',
   resume: '⏳ /resume 실행 중 — 체크포인트와 잔여 프로세스를 확인하고 있습니다.',
   newgoal: '⏳ 새 작업 전환 처리 중 — 기존 작업 중단을 확인하고 있습니다.',
   status: '⏳ 실제 프로세스와 대조해 상태를 만드는 중입니다.',
@@ -75,12 +76,40 @@ export function createReceivePipeline({
   // 진행 중인 발송(수신 루프와 무관하게 추적). drain() 이 종료 시 이들까지 기다린다.
   const inflightSends = new Set();
 
+  /**
+   * 채팅별 발송 직렬화(요구 6: 메시지 순서 보장).
+   * 연속 메시지의 접수 응답이 서로 다른 비동기 경로에서 나가면 순서가 뒤집힐 수 있다.
+   * 같은 채팅으로는 항상 먼저 접수한 메시지의 발송이 끝난 뒤 다음 발송을 시작한다.
+   * (발송 자체는 transport 타임아웃으로 상한이 있어 무한 대기하지 않는다)
+   */
+  const sendChains = new Map();
+  function enqueueSend(chatId, task) {
+    const key = String(chatId ?? '');
+    const previous = sendChains.get(key) ?? Promise.resolve();
+    const next = previous.then(task, task);
+    sendChains.set(key, next.then(() => {}, () => {}));
+    return next;
+  }
+
   // 진행 중인 작업(제어명령 + 답변). drain() 은 이들까지 기다린다.
   let pendingJobs = 0;
 
   // 느린 답변용 풀(수신 루프와 무관). 제어명령은 이 풀을 쓰지 않는다(즉시 처리 보장).
   let active = 0;
   const waiting = [];
+  /**
+   * 같은 채팅의 질문은 "한 번에 하나, 접수 순서대로" 답한다(요구 6: 순서 보장).
+   * 풀(maxConcurrent)은 서로 다른 채팅의 병렬 처리만 담당한다.
+   * (같은 채팅에서 답변이 뒤집히면 사용자는 자기 질문에 대한 답을 잘못 읽는다)
+   */
+  const questionChains = new Map();
+  function enqueueQuestion(chatId, task) {
+    const key = String(chatId ?? '');
+    const previous = questionChains.get(key) ?? Promise.resolve();
+    const next = previous.then(() => schedule(task), () => schedule(task));
+    questionChains.set(key, next.then(() => {}, () => {}));
+    return next;
+  }
   function schedule(task) {
     return new Promise((resolve) => {
       const run = async () => {
@@ -132,8 +161,16 @@ export function createReceivePipeline({
 
   /** 발송은 어떤 경우에도 예외를 밖으로 던지지 않는다(폴러/디스패처 생존). */
   async function safeSend(record, text, meta = {}) {
-    const sent = (async () => {
+    // 접수 응답(ACK)은 문구가 동일/유사해 순서가 뒤바뀌어도 의미가 없으므로 직렬화하지 않는다.
+    //   → 연속 메시지 폭주에서도 각 접수 응답이 2초 안에 나간다(직렬화하면 네트워크 왕복이 누적).
+    // 실제 답변/명령 결과는 순서가 중요하므로 반드시 채팅별로 직렬화한다.
+    const run = async () => {
     const started = now();
+    // 이미 최종 응답이 나간 뒤라면 "⏳ 처리 중" 같은 중간 응답을 보내지 않는다.
+    // (순서가 뒤집혀 완료 후에 '처리 중'이 도착하는 실제 버그 방지)
+    if (typeof meta.skipIf === 'function' && meta.skipIf()) {
+      return { ok: false, status: 0, description: 'SKIPPED_SETTLED', startedAtMs: started, finishedAtMs: started };
+    }
     let result;
     try {
       result = await send(record.chatId, String(text ?? '').slice(0, 4000));
@@ -154,13 +191,16 @@ export function createReceivePipeline({
       ...(meta.extra ?? {}),
     });
     return { ...(result ?? {}), startedAtMs: started, finishedAtMs: finished };
-    })();
+    };
+    const ordered = meta.ordered !== false && meta.event !== 'ACK_SENT';
+    const sent = ordered ? enqueueSend(record.chatId, run) : run();
     inflightSends.add(sent);
     try { return await sent; } finally { inflightSends.delete(sent); }
   }
 
   async function sendAck(record, text, meta = {}) {
-    const sent = await safeSend(record, text, { event: meta.event ?? 'ACK_SENT', extra: meta.extra });
+    const sent = await safeSend(record, text, { event: meta.event ?? 'ACK_SENT', extra: meta.extra, skipIf: meta.skipIf });
+    if (sent.description === 'SKIPPED_SETTLED') return sent;
     if (record.tAckSent === null || record.tAckSent === undefined) record.tAckSent = sent.finishedAtMs;
     stats.acks += 1;
     latency(record, { ackSent: sent.ok === true, ackStatus: sent.status ?? 0 });
@@ -172,7 +212,7 @@ export function createReceivePipeline({
     let settled = false;
     const timer = setTimeout(() => {
       if (settled) return;
-      void sendAck(record, INTERIM_ACK[record.kind] ?? '⏳ 처리 중입니다.', { event: 'INTERIM_ACK' });
+      void sendAck(record, INTERIM_ACK[record.kind] ?? '⏳ 처리 중입니다.', { event: 'INTERIM_ACK', skipIf: () => settled });
     }, interimAckMs);
     if (typeof timer.unref === 'function') timer.unref();
 
@@ -195,7 +235,10 @@ export function createReceivePipeline({
       // 주의: settled 는 "발송까지 끝났다"는 뜻이다. 발송이 느린 경우(텔레그램 스로틀)에도
       // 중간 접수 응답이 2초 안에 나가도록 타이머를 발송 완료 시점까지 유지한다.
       const reply = handled?.reply ?? '응답을 만들 수 없습니다.';
-      const sent = await safeSend(record, reply, { event: 'COMMAND_SENT', extra: { command: handled?.kind ?? record.kind } });
+      // 상태/큐/도움말 응답은 서로 독립적인 스냅샷이다 → 직렬화 대기로 2초 SLA 를 깨지 않도록 병렬 발송.
+      // (중단/재개/전환 결과와 답변은 순서가 중요하므로 직렬화한다)
+      const snapshotKind = ['status', 'tasks', 'help'].includes(handled?.kind ?? record.kind);
+      const sent = await safeSend(record, reply, { event: 'COMMAND_SENT', ordered: !snapshotKind, extra: { command: handled?.kind ?? record.kind } });
       settled = true;
       clearTimeout(timer);
       record.tFinalSent = sent.finishedAtMs;
@@ -226,8 +269,9 @@ export function createReceivePipeline({
       intent: null,
     };
     const parsed = parseCommand(text);
-    record.kind = parsed.kind;
-    record.intent = parsed.kind === 'chat' ? classifyIntent(parsed.arg ?? text) : parsed.kind;
+    const switchIntent = parsed.switchIntent ?? null;
+    record.kind = switchIntent?.isSwitch ? 'switch' : parsed.kind;
+    record.intent = parsed.kind === 'chat' ? (switchIntent?.isSwitch ? 'switch' : classifyIntent(parsed.arg ?? text)) : parsed.kind;
     record.tClassified = now();
     stats.received += 1;
 
@@ -243,11 +287,12 @@ export function createReceivePipeline({
       },
     };
 
-    // 1) 제어명령 — 큐/작업 상태와 무관하게 즉시.
-    if (COMMAND_KINDS.has(parsed.kind)) {
+    // 1) 제어명령 + 자연어 우선순위 변경 — 큐/작업 상태와 무관하게 즉시.
+    //    우선순위: /stop > /resume > 명확한 전환 > 일반 지시 > 질문.
+    if (COMMAND_KINDS.has(parsed.kind) || switchIntent?.isSwitch) {
       stats.commands += 1;
       runCommandNow(record, ctx);
-      return { mode: 'command', kind: parsed.kind, record };
+      return { mode: 'command', kind: record.kind, record };
     }
 
     // 2) 작업 지시 — 큐에 먼저 저장하고 그 결과를 접수 응답으로 보낸다.
@@ -274,7 +319,7 @@ export function createReceivePipeline({
     stats.questions += 1;
     void sendAck(record, QUESTION_ACK, { event: 'ACK_SENT' });
     pendingJobs += 1;
-    void schedule(async () => {
+    void enqueueQuestion(record.chatId, async () => {
       let handled = null;
       try {
         handled = await handle({ ...ctx, mark: ctx.mark });

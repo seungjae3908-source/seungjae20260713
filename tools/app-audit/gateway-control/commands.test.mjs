@@ -197,7 +197,8 @@ test('/stop 과 /status 는 작업 중에도 즉시 실행된다(대기열 우�
 
 test('의도 분류: 질문은 답변, 지시는 대기열(작업 중에도 질문은 답을 받는다)', async () => {
   const questions = ['지금 뭐 하고 있어?', '진행 상황 알려줘', '왜 멈췄어?', '다음 단계가 뭐야', '지금 상태?'];
-  const instructions = ['차트 먼저 하는 게 어때?', 'P2-LIVE-STREAM-RECONNECT 먼저 해줘', '우선순위를 차트로 바꿔줘', '그 부분 수정해줘', '백테스트 타임아웃 처리 구현해'];
+  // '우선순위를 차트로 바꿔줘' 는 요구 3(자연어 우선순위 변경)에 따라 전환으로 처리된다 → 아래 별도 테스트.
+  const instructions = ['차트 먼저 하는 게 어때?', 'P2-LIVE-STREAM-RECONNECT 먼저 해줘', '그 부분 수정해줘', '백테스트 타임아웃 처리 구현해'];
   for (const text of questions) {
     const { deps, calls } = fakeDeps({ isBusy: async () => true });
     const result = await handleMessage({ text, userId: '6174128992', chatId: '1', deps });
