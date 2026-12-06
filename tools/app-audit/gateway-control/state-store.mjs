@@ -251,37 +251,82 @@ export function removeTask(stateRoot, { taskId, role = 'worker' }) {
 /* ── 중복 실행 방지용 명령 잠금 ───────────────────────────────────────── */
 
 /**
- * registry 정리(중복 taskId).
+ * registry 정리.
  *
- * 실제 관측: 같은 taskId(WORKER-446510)가 RUNNING 과 EXITED 두 항목으로 남아
- * "살아있는 작업" 판정이 흔들렸다. taskId+role 이 같은 항목은 하나만 남기고,
- * 살아있는(pid 생존) 항목을 우선 보존한다.
- * 반환: {removed:number, kept:number, duplicates:[{taskId, dropped}]}
+ * 실제 관측된 두 문제:
+ *   1) 같은 taskId(WORKER-446510)가 RUNNING 과 EXITED 두 항목으로 남아 "살아있는 작업" 판정이 흔들렸다.
+ *   2) 같은 PID 가 서로 다른 taskId(P2-LIVE-STREAM-RECONNECT / WORKER-453917)로 두 번 등록됐다.
+ *      한 프로세스는 하나의 작업이다 → 같은 PID 는 한 항목만 남긴다.
+ *   3) RUNNING/STARTING 으로 기록됐지만 PID 가 이미 죽은 "유령 워커" 가 남아 /status 를 거짓말로 만들었다.
+ *      → 살아있지 않은 RUNNING 은 EXITED 로 정정한다(기록은 보존, 상태만 사실로).
+ *
+ * 반환: {removed, kept, duplicates, ghosts}
  */
-export function pruneRegistry(stateRoot, { role = null } = {}) {
+export function pruneRegistry(stateRoot, { role = null, aliveCheck = pidAlive } = {}) {
   const doc = readRegistry(stateRoot);
-  const kept = new Map();
   const removed = [];
+  const ghosts = [];
+
+  // 1) taskId+role 중복 제거 — 살아있는 항목을 우선 보존한다.
+  const byTask = new Map();
   for (const task of doc.tasks) {
     const key = `${task.taskId}|${task.role}`;
-    const previous = kept.get(key);
-    if (!previous) { kept.set(key, task); continue; }
-    const previousAlive = pidAlive(previous.pid);
-    const currentAlive = pidAlive(task.pid);
-    // 살아있는 쪽을 남긴다. 둘 다 같으면 최신(updatedAtIso) 을 남긴다.
+    const previous = byTask.get(key);
+    if (!previous) { byTask.set(key, task); continue; }
+    const previousAlive = aliveCheck(previous.pid);
+    const currentAlive = aliveCheck(task.pid);
     const preferCurrent = currentAlive || !previousAlive;
     if (preferCurrent) {
-      removed.push({ taskId: previous.taskId, role: previous.role, pid: previous.pid });
-      kept.set(key, task);
+      removed.push({ taskId: previous.taskId, role: previous.role, pid: previous.pid, reason: 'DUPLICATE_TASK' });
+      byTask.set(key, task);
     } else {
-      removed.push({ taskId: task.taskId, role: task.role, pid: task.pid });
+      removed.push({ taskId: task.taskId, role: task.role, pid: task.pid, reason: 'DUPLICATE_TASK' });
     }
   }
-  const tasks = [...kept.values()].filter((task) => (role ? task.role === role : true));
-  if (removed.length > 0) {
-    writeJsonAtomic(registryPath(stateRoot), { schemaVersion: 1, contract: REGISTRY_CONTRACT, updatedAtIso: new Date().toISOString(), tasks });
+
+  // 2) 같은 PID 가 여러 작업으로 등록된 경우 하나만 남긴다(동일 PID 다중 워커 금지).
+  const byPid = new Map();
+  const ordered = [...byTask.values()];
+  for (const task of ordered) {
+    const pid = Number(task.pid);
+    if (!Number.isSafeInteger(pid) || pid <= 0) { byPid.set(`nopid:${task.taskId}|${task.role}`, task); continue; }
+    const previous = byPid.get(pid);
+    if (!previous) { byPid.set(pid, task); continue; }
+    const previousAlive = aliveCheck(previous.pid);
+    const currentAlive = aliveCheck(task.pid);
+    // 살아있는 항목 > 최근 등록(updatedAtIso) 항목 우선
+    const preferCurrent = currentAlive !== previousAlive
+      ? currentAlive
+      : String(task.updatedAtIso ?? task.startedAtIso ?? '') >= String(previous.updatedAtIso ?? previous.startedAtIso ?? '');
+    const winner = preferCurrent ? task : previous;
+    const loser = preferCurrent ? previous : task;
+    removed.push({ taskId: loser.taskId, role: loser.role, pid: loser.pid, reason: 'DUPLICATE_PID', keptTaskId: winner.taskId });
+    byPid.set(pid, winner);
   }
-  return { removed: removed.length, kept: tasks.length, duplicates: removed };
+
+  // 3) 유령 RUNNING 정정 — 기록은 남기고 상태만 사실(EXITED)로 바꾼다.
+  const tasks = [...byPid.values()].map((task) => {
+    const activeStates = ['RUNNING', 'STARTING', 'RESUMING', 'RUNNING_UNVERIFIED'];
+    if (!activeStates.includes(String(task.state))) return task;
+    if (aliveCheck(task.pid)) return task;
+    const ghost = {
+      taskId: task.taskId, role: task.role, pid: task.pid, previousState: task.state,
+      startedAtIso: task.startedAtIso ?? null, updatedAtIso: task.updatedAtIso ?? null,
+    };
+    ghosts.push(ghost);
+    return { ...task, state: 'EXITED', staleReason: 'PID_GONE', reconciledAtIso: new Date().toISOString() };
+  }).filter((task) => (role ? task.role === role : true));
+
+  if (removed.length > 0 || ghosts.length > 0) {
+    writeJsonAtomic(registryPath(stateRoot), { schemaVersion: 1, contract: REGISTRY_CONTRACT, updatedAtIso: new Date().toISOString(), tasks });
+    if (ghosts.length > 0) {
+      try { appendCommandLog(stateRoot, { event: 'REGISTRY_GHOST_RECONCILED', ghosts }); } catch { /* ignore */ }
+    }
+    if (removed.length > 0) {
+      try { appendCommandLog(stateRoot, { event: 'REGISTRY_PRUNED', removed }); } catch { /* ignore */ }
+    }
+  }
+  return { removed: removed.length, kept: tasks.length, duplicates: removed, ghosts };
 }
 
 function pidAlive(pid) {

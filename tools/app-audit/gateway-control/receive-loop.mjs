@@ -24,6 +24,9 @@ export const ACK_SLA_MS = 2_000;
 
 const COMMAND_KINDS = new Set(['stop', 'status', 'resume', 'help', 'tasks', 'newgoal']);
 
+/** 접수/중간 응답 — 레코드 체인에만 넣고 채팅 체인(느린 답변) 뒤에 세우지 않는다. */
+const ACK_EVENTS = new Set(['ACK_SENT', 'INTERIM_ACK']);
+
 const INTERIM_ACK = {
   stop: '⏳ /stop 실행 중 — 자식 프로세스 종료를 실제로 확인하고 있습니다.',
   switch: '⏳ 우선순위 변경 처리 중 — 기존 작업을 안전하게 보류하고 새 작업을 확인하고 있습니다.',
@@ -161,9 +164,12 @@ export function createReceivePipeline({
 
   /** 발송은 어떤 경우에도 예외를 밖으로 던지지 않는다(폴러/디스패처 생존). */
   async function safeSend(record, text, meta = {}) {
-    // 접수 응답(ACK)은 문구가 동일/유사해 순서가 뒤바뀌어도 의미가 없으므로 직렬화하지 않는다.
-    //   → 연속 메시지 폭주에서도 각 접수 응답이 2초 안에 나간다(직렬화하면 네트워크 왕복이 누적).
-    // 실제 답변/명령 결과는 순서가 중요하므로 반드시 채팅별로 직렬화한다.
+    // 요구 3: 접수 ACK 와 최종 응답의 순서를 실제 발송 순서까지 보장한다.
+    //   · 레코드(메시지) 단위 체인: 같은 메시지의 ACK → 중간응답 → 최종응답 순서를 고정한다.
+    //     (예전에는 ACK 가 체인을 우회해서 최종응답 뒤에 '⏳ 처리 중' 이 도착하는 사고가 났다)
+    //   · 채팅 단위 체인: 서로 다른 메시지의 최종응답끼리도 입력 순서를 지킨다.
+    //   · ACK 는 채팅 체인에 넣지 않는다 → 앞선 메시지의 느린 답변 뒤에 줄 서서 SLA 를 깨지 않는다.
+    const event = meta.event ?? 'SEND_RESULT';
     const run = async () => {
     const started = now();
     // 이미 최종 응답이 나간 뒤라면 "⏳ 처리 중" 같은 중간 응답을 보내지 않는다.
@@ -192,8 +198,10 @@ export function createReceivePipeline({
     });
     return { ...(result ?? {}), startedAtMs: started, finishedAtMs: finished };
     };
-    const ordered = meta.ordered !== false && meta.event !== 'ACK_SENT';
-    const sent = ordered ? enqueueSend(record.chatId, run) : run();
+    const recordChain = (record.sendChain ?? Promise.resolve()).then(run, run);
+    record.sendChain = recordChain.then(() => {}, () => {});
+    const throughChatChain = meta.ordered !== false && !ACK_EVENTS.has(event);
+    const sent = throughChatChain ? enqueueSend(record.chatId, () => recordChain) : recordChain;
     inflightSends.add(sent);
     try { return await sent; } finally { inflightSends.delete(sent); }
   }
@@ -209,10 +217,12 @@ export function createReceivePipeline({
 
   /** 제어명령: 대기열을 거치지 않고 즉시 실행. 늦어지면 중간 응답을 먼저 보낸다. */
   function runCommandNow(record, ctx) {
-    let settled = false;
+    // settled 는 "이 메시지의 최종 응답 발송이 시작됐다"는 뜻이다(레코드 단위).
+    // 최종 발송을 시작하기 전에 true 로 바꿔서, 늦게 도착한 중간 응답이 뒤늦게 나가지 않게 한다.
+    record.settled = false;
     const timer = setTimeout(() => {
-      if (settled) return;
-      void sendAck(record, INTERIM_ACK[record.kind] ?? '⏳ 처리 중입니다.', { event: 'INTERIM_ACK', skipIf: () => settled });
+      if (record.settled) return;
+      void sendAck(record, INTERIM_ACK[record.kind] ?? '⏳ 처리 중입니다.', { event: 'INTERIM_ACK', skipIf: () => record.settled === true });
     }, interimAckMs);
     if (typeof timer.unref === 'function') timer.unref();
 
@@ -223,8 +233,8 @@ export function createReceivePipeline({
         handled = await handle({ ...ctx, mark: ctx.mark });
       } catch (error) {
         stats.handleErrors += 1;
+        record.settled = true;
         const sent = await safeSend(record, `⚠️ 처리 오류: ${String(error?.code ?? error?.message ?? 'UNKNOWN').slice(0, 120)}`, { event: 'COMMAND_ERROR' });
-        settled = true;
         clearTimeout(timer);
         record.tFinalSent = sent.finishedAtMs;
         latency(record, { commandFailed: true });
@@ -235,11 +245,12 @@ export function createReceivePipeline({
       // 주의: settled 는 "발송까지 끝났다"는 뜻이다. 발송이 느린 경우(텔레그램 스로틀)에도
       // 중간 접수 응답이 2초 안에 나가도록 타이머를 발송 완료 시점까지 유지한다.
       const reply = handled?.reply ?? '응답을 만들 수 없습니다.';
+      // 최종 응답 발송을 시작하기 전에 settled 를 세운다 → 이후 중간 응답은 skipIf 로 차단된다.
+      record.settled = true;
       // 상태/큐/도움말 응답은 서로 독립적인 스냅샷이다 → 직렬화 대기로 2초 SLA 를 깨지 않도록 병렬 발송.
       // (중단/재개/전환 결과와 답변은 순서가 중요하므로 직렬화한다)
       const snapshotKind = ['status', 'tasks', 'help'].includes(handled?.kind ?? record.kind);
       const sent = await safeSend(record, reply, { event: 'COMMAND_SENT', ordered: !snapshotKind, extra: { command: handled?.kind ?? record.kind } });
-      settled = true;
       clearTimeout(timer);
       record.tFinalSent = sent.finishedAtMs;
       if (!record.tAckSent) record.tAckSent = sent.finishedAtMs;

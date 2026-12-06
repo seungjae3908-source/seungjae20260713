@@ -21,6 +21,114 @@ const COMMAND_ALIASES = new Map([
 /** 일반 문장이 "작업 변경 지시"인지 판별한다(질문/잡담은 작업을 건드리지 않는다). */
 const CHANGE_DIRECTIVE = /^(새\s*작업|작업\s*(변경|전환|교체)|방향\s*변경|우선순위\s*(변경|조정)|다음\s*작업|goal\s*:|new\s*:)/iu;
 
+/* ── 요구 1: 명령과 인용문 분리 ───────────────────────────────────────────
+ *
+ * 실제 사고(2026-12-06): 사용자가 보낸 1668자 장문 지시문(코드블록·인용 포함)이
+ * "이전 작업 재개" + "작업 전환" 으로 오탐되어 워커 프로세스가 실제로 실행됐다.
+ * 원인은 문자열 포함 검사(`/재개/` 가 문서 어디에 있어도 true)였다.
+ *
+ * 이제 명령 판정은 다음 세 형태에서만 성립한다.
+ *   (a) 단독 명령행   : `/stop`, `/status`, `/stop@BotName`
+ *   (b) 맨 단어 명령  : 메시지 전체가 `stop`/`중단`/`상태` 같은 한 단어일 때만
+ *   (c) 엄격한 실행 형식: 한 줄 + 길이 상한 이내 + 코드블록/표/인용문 없음
+ * 코드블록·표·인용문 안의 명령 표현은 전부 비실행 텍스트다. 불확실하면 일반 메시지로 보낸다.
+ */
+export const MAX_COMMAND_LINE_CHARS = 400;
+/** 새 작업 goal 로 허용하는 최대 길이(장문 메시지 전체를 goal 로 넘기지 않는다). */
+export const MAX_GOAL_CHARS = 120;
+/** 자연어 재개/전환 판정에 허용하는 최대 문장 길이. */
+export const MAX_INTENT_CHARS = 120;
+
+const NON_EXECUTABLE_PATTERNS = Object.freeze([
+  /```[\s\S]*?(?:```|$)/gu,        // 펜스 코드블록
+  /`[^`\n]{1,200}`/gu,             // 인라인 코드
+  /^[ \t]*\|.*\|[ \t]*$/gmu,       // 표 행
+  /^[ \t]*>.*$/gmu,                // 인용문(blockquote)
+]);
+const QUOTED_SPAN = /["'“”‘’「」『』][^\n]{1,300}?["'“”‘’」』]/gu;
+
+/** 코드블록/인라인코드/표/인용문/따옴표 인용을 비실행 텍스트로 제거한다. */
+export function stripNonExecutable(text) {
+  let out = String(text ?? '');
+  for (const pattern of NON_EXECUTABLE_PATTERNS) out = out.replace(pattern, ' ');
+  out = out.replace(QUOTED_SPAN, ' ');
+  return out;
+}
+
+const compact = (value) => String(value ?? '').replace(/\s+/gu, '');
+
+/**
+ * 메시지가 "실행 가능한 단일 명령행" 인지 판정한다.
+ * 반환: 정규화된 한 줄 또는 null(비실행 텍스트).
+ */
+export function executableLine(text) {
+  const raw = String(text ?? '').trim();
+  if (!raw) return null;
+  const stripped = stripNonExecutable(raw).trim();
+  if (!stripped) return null;                       // 전부 코드/인용 → 실행 금지
+  const lines = stripped.split(/\r?\n/u).map((line) => line.trim()).filter(Boolean);
+  if (lines.length !== 1) return null;              // 여러 줄 = 설명문/본문 → 실행 금지
+  const line = lines[0];
+  if (line.length > MAX_COMMAND_LINE_CHARS) return null; // 긴 설명문 → 실행 금지
+  // 인용/코드/표가 섞인 메시지는 "명령 예시를 언급한 대화" 로 본다(불확실 → 실행 금지).
+  if (compact(stripped) !== compact(raw)) return null;
+  return line;
+}
+
+/** 자연어 재개/전환 판정용 문장 형태 검사(짧은 단일 문장만 인정). */
+function intentShapeOk(value, maxChars = MAX_INTENT_CHARS) {
+  if (!value) return false;
+  if (value.length > maxChars) return false;
+  if (/[\r\n]/u.test(value)) return false;
+  if (value.includes('`') || value.includes('```')) return false;
+  if (/^[ \t]*[>|]/mu.test(value)) return false;
+  if (/[?？]\s*$/u.test(value)) return false;       // 질문은 실행 지시가 아니다
+  return true;
+}
+
+/* ── 요구 2: 새 작업 전환 검증 ──────────────────────────────────────────── */
+
+const GOAL_ACTION = /(구현|수정|고쳐|고치|추가|개선|보완|분석|조사|테스트|작성|정리|연결|복구|만들|배포|확인|검증|리팩터|리팩토링|최적화|제거|삭제|업데이트|설치|설정|전환|이관|리뷰|점검|설계|문서화|자동화|연동|통합|고도화|재연결|마이그레이션|fix|implement|add|update|refactor|migrate|test|build|deploy)/iu;
+const TASK_ID_LIKE = /^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+){2,}/u;
+
+/**
+ * 새 작업 goal 검증. 통과하지 못하면 작업을 만들지 않는다(요구 2).
+ *   explicit=true  : 사용자가 `/new`/`새 작업:` 으로 명시한 경우 → 형태(길이·한 줄·코드없음)만 검사
+ *   explicit=false : 자연어 문장에서 추론한 경우 → 형태 + "작업 지시 형태" + "질문 아님" 까지 검사
+ */
+export function validateGoal(goal, { explicit = false } = {}) {
+  const text = String(goal ?? '').trim();
+  if (!text) return { ok: false, reason: 'GOAL_EMPTY' };
+  if (text.length > MAX_GOAL_CHARS) return { ok: false, reason: 'GOAL_TOO_LONG', length: text.length, max: MAX_GOAL_CHARS };
+  if (/[\r\n]/u.test(text)) return { ok: false, reason: 'GOAL_MULTILINE' };
+  if (text.includes('`')) return { ok: false, reason: 'GOAL_CONTAINS_CODE' };
+  if (/^[ \t]*[>|]/u.test(text)) return { ok: false, reason: 'GOAL_CONTAINS_QUOTE_OR_TABLE' };
+  if (explicit) return { ok: true, reason: 'EXPLICIT_GOAL', goal: text };
+  if (/[?？]\s*$/u.test(text)) return { ok: false, reason: 'GOAL_IS_QUESTION' };
+  if (!GOAL_ACTION.test(text) && !TASK_ID_LIKE.test(text)) return { ok: false, reason: 'GOAL_NOT_DIRECTIVE' };
+  return { ok: true, reason: 'GOAL_VALID', goal: text };
+}
+
+const GOAL_REJECT_LABEL = {
+  GOAL_EMPTY: '목표 문장이 비어 있습니다.',
+  GOAL_TOO_LONG: `목표가 너무 깁니다(최대 ${MAX_GOAL_CHARS}자). 짧고 명확한 단일 작업으로 다시 보내주세요.`,
+  GOAL_MULTILINE: '목표가 여러 줄입니다. 한 줄짜리 단일 작업 지시만 새 작업으로 시작합니다.',
+  GOAL_CONTAINS_CODE: '코드/명령 예시가 포함된 메시지는 새 작업 목표로 쓰지 않습니다.',
+  GOAL_CONTAINS_QUOTE_OR_TABLE: '인용문/표가 포함된 메시지는 새 작업 목표로 쓰지 않습니다.',
+  GOAL_IS_QUESTION: '질문은 새 작업으로 변환하지 않습니다.',
+  GOAL_NOT_DIRECTIVE: '작업 지시 형태가 아니어서 새 작업을 만들지 않았습니다(예: "차트 오류 수정 구현").',
+};
+
+/** goal 검증 실패 응답 — 작업을 만들지 않았다는 사실을 정직하게 알린다. */
+export function formatGoalRejected(reason, { goal = null, length = null } = {}) {
+  const lines = [`⚠️ 새 작업을 시작하지 않았습니다: ${GOAL_REJECT_LABEL[reason] ?? reason}`];
+  if (goal) lines.push(`• 받은 문장: ${String(goal).replace(/\s+/gu, ' ').slice(0, 80)}${String(goal).length > 80 ? '…' : ''}`);
+  if (length) lines.push(`• 길이: ${length}자 / 허용 ${MAX_GOAL_CHARS}자`);
+  lines.push('• 현재 작업은 그대로 둡니다(중단·전환 없음).');
+  lines.push('• 예: /new 차트 재연결 오류 수정');
+  return lines.join('\n');
+}
+
 /**
  * 자연어 우선순위 변경 감지(요구 3).
  *
@@ -59,19 +167,25 @@ const SWITCH_SIGNALS = Object.freeze([
  */
 export function detectResumeIntent(text) {
   const value = String(text ?? '').trim();
-  if (!value) return { isResume: false };
+  if (!value) return { isResume: false, reason: 'EMPTY' };
+  // 장문/여러 줄/인용·코드 포함 메시지는 재개 지시가 아니다(실제 사고 재발 방지).
+  if (!intentShapeOk(value, MAX_INTENT_CHARS)) return { isResume: false, reason: 'NOT_EXECUTABLE_SHAPE' };
+  const target = stripNonExecutable(value).trim();
   const re = /(?:(?:이전|아까|보류|중단|멈춘|멈췄던|하던)\s*(?:작업|일|것|거)[^\n]{0,12}(?:이어|계속|재개|다시|복귀))|(?:이어서\s*(?:해|진행|시작))|(?:작업\s*재개)|(?:resume\s+previous)/iu;
-  return { isResume: re.test(value) };
+  return re.test(target) ? { isResume: true, reason: 'RESUME_SIGNAL' } : { isResume: false, reason: 'NONE' };
 }
 
 export function detectSwitchIntent(text) {
   const value = String(text ?? '').trim();
   if (!value) return { isSwitch: false, goal: null, ordinal: null, reason: 'EMPTY' };
+  if (!intentShapeOk(value, MAX_INTENT_CHARS)) return { isSwitch: false, goal: null, ordinal: null, reason: 'NOT_EXECUTABLE_SHAPE' };
+  const target = stripNonExecutable(value).trim();
+  if (!target) return { isSwitch: false, goal: null, ordinal: null, reason: 'NOT_EXECUTABLE_SHAPE' };
   for (const signal of SWITCH_SIGNALS) {
-    const match = signal.re.exec(value);
+    const match = signal.re.exec(target);
     if (!match) continue;
-    const ordinalMatch = /(\d+)\s*번/u.exec(value);
-    const goal = extractSwitchGoal(value, signal.name);
+    const ordinalMatch = /(\d+)\s*번/u.exec(target) ?? /(?:작업|태스크)\s*(\d+)/u.exec(target);
+    const goal = extractSwitchGoal(target, signal.name);
     return {
       isSwitch: true,
       goal,
@@ -99,12 +213,20 @@ function extractSwitchGoal(text, signalName) {
     const target = (match?.[1] ?? '').trim();
     return target.length >= 1 ? target : null;
   }
+  let candidate = cleaned;
   if (signalName === 'SUSPEND_THEN' || signalName === 'LATER_FIRST') {
     const parts = cleaned.split(/(?:중단|멈추|멈춰|보류|미루)[^\n]{0,12}?(?:하고|고|후|뒤|시키고서?)\s*/u);
     const tail = (parts[1] ?? '').trim();
-    return tail.length >= 2 ? tail : (cleaned.length >= 2 ? cleaned : null);
+    candidate = tail.length >= 2 ? tail : cleaned;
   }
-  return cleaned.length >= 2 ? cleaned : null;
+  // "작업 2를 먼저" 처럼 순번만 가리키는 표현은 목표 문장이 아니다 → 대기 지시에서 찾는다.
+  if (isOrdinalReference(candidate)) return null;
+  return candidate.length >= 2 ? candidate : null;
+}
+
+/** "작업 2", "2번" 처럼 대기 지시의 순번만 가리키는 문장인가. */
+function isOrdinalReference(value) {
+  return /^(?:작업\s*)?\d+\s*(?:번)?\s*(?:작업|태스크)?\s*(?:을|를|은|는)?\s*(?:먼저|우선|부터)?\s*(?:진행|처리|해|하자|시작해|시작)?[.!~]*$/u.test(String(value ?? '').trim());
 }
 
 
@@ -141,18 +263,27 @@ export function parseCommand(text) {
   const raw = String(text ?? '');
   const trimmed = raw.trim();
   if (!trimmed) return { contract: COMMANDS_CONTRACT, kind: 'empty', arg: null, raw };
-  const firstLine = trimmed.split(/\r?\n/u)[0].trim();
-  const [headRaw, ...rest] = firstLine.split(/\s+/u);
+  const notExecutable = {
+    contract: COMMANDS_CONTRACT, kind: 'chat', arg: trimmed, raw, executable: false,
+    switchIntent: { isSwitch: false, goal: null, ordinal: null, reason: 'NOT_EXECUTABLE_SHAPE' },
+  };
+  // 요구 1: 단독 명령행/엄격한 실행 형식이 아니면 명령이 아니다(장문·코드·표·인용문 → 비실행).
+  const line = executableLine(trimmed);
+  if (!line) return notExecutable;
+  const [headRaw, ...rest] = line.split(/\s+/u);
   // 그룹 채팅에서는 명령이 "/stop@봇이름" 으로 온다. 예전 구현은 정확히 '/stop' 만 인식해서
   // 그룹에서 보낸 /stop 이 '대화' 로 분류되고 아무것도 중단되지 않았다(실제 버그).
-  const head = headRaw.toLowerCase().replace(/^(\/[^\s@]+)@[^\s@]+$/u, '$1');
+  const head = headRaw.toLowerCase().replace(/^(\/[^\s@]+)@[^\s]+$/u, '$1');
   const kind = COMMAND_ALIASES.get(head) ?? null;
   if (kind) {
+    // 맨 단어 명령('stop', '상태')은 메시지 전체가 그 한 단어일 때만 인정한다.
+    // ("stop" 이라는 단어가 문장에 섞여 있어도 실행하지 않는다 — 불확실하면 일반 메시지)
+    if (!headRaw.startsWith('/') && (rest.length > 0 || !/^[\p{L}\p{N}_]+[.!~]*$/u.test(headRaw))) return notExecutable;
     const arg = rest.join(' ').trim();
-    return { contract: COMMANDS_CONTRACT, kind, arg: arg || null, raw, addressedAs: head === headRaw.toLowerCase() ? null : headRaw };
+    return { contract: COMMANDS_CONTRACT, kind, arg: arg || null, raw, executable: true, addressedAs: head === headRaw.toLowerCase() ? null : headRaw };
   }
-  if (CHANGE_DIRECTIVE.test(trimmed)) return { contract: COMMANDS_CONTRACT, kind: 'newgoal', arg: trimmed, raw };
-  return { contract: COMMANDS_CONTRACT, kind: 'chat', arg: trimmed, raw, switchIntent: detectSwitchIntent(trimmed) };
+  if (CHANGE_DIRECTIVE.test(line)) return { contract: COMMANDS_CONTRACT, kind: 'newgoal', arg: line, raw, executable: true, explicit: true };
+  return { contract: COMMANDS_CONTRACT, kind: 'chat', arg: trimmed, raw, executable: true, switchIntent: detectSwitchIntent(trimmed) };
 }
 
 export function isAllowedIdentity({ userId, chatId } = {}, { allowedUserIds = [], allowedChatIds = [] } = {}) {
@@ -367,16 +498,26 @@ export function formatSwitchReply(result, { goal = null } = {}) {
   }
 
   if (parsed.kind === 'newgoal') {
-    const explicit = /^\/(new|goal|새작업)/iu.test(String(text ?? '').trim());
-    const busy = deps.isBusy ? await deps.isBusy() : false;
-    if (busy && !explicit && typeof deps.enqueue === 'function') {
-      const queued = await deps.enqueue({ text: parsed.arg, kind: 'new-goal', by: `telegram:${userId ?? chatId ?? 'unknown'}`, transport });
-      await deps.log?.({ event: 'COMMAND_QUEUED', transport, kind: 'new-goal', seq: queued?.item?.seq ?? null });
-      return { contract: COMMANDS_CONTRACT, kind: 'queued', ok: true, reply: formatQueuedReply(queued), result: queued };
-    }
+    const explicit = parsed.explicit === true || /^\/(new|goal|새작업)/iu.test(String(text ?? '').trim());
     const goal = String(parsed.arg ?? '').replace(/^\/\S+\s*/u, '').trim();
     if (!goal) {
       return { contract: COMMANDS_CONTRACT, kind: 'newgoal', ok: false, reply: '사용법: /new <새 목표 문장>\n(예: /new AI 차트 재연결 실패 복구 구현)', result: null };
+    }
+    // 요구 2: 길이·한 줄·코드/인용 여부 검증을 통과해야만 새 작업을 만든다.
+    const verdict = validateGoal(goal, { explicit });
+    if (!verdict.ok) {
+      await deps.log?.({ event: 'NEW_GOAL_REJECTED', transport, reason: verdict.reason, length: goal.length });
+      return {
+        contract: COMMANDS_CONTRACT, kind: 'newgoal-rejected', ok: false,
+        reply: formatGoalRejected(verdict.reason, { goal, length: goal.length }),
+        result: { reason: verdict.reason, length: goal.length },
+      };
+    }
+    const busy = deps.isBusy ? await deps.isBusy() : false;
+    if (busy && !explicit && typeof deps.enqueue === 'function') {
+      const queued = await deps.enqueue({ text: goal, kind: 'new-goal', by: `telegram:${userId ?? chatId ?? 'unknown'}`, transport });
+      await deps.log?.({ event: 'COMMAND_QUEUED', transport, kind: 'new-goal', seq: queued?.item?.seq ?? null });
+      return { contract: COMMANDS_CONTRACT, kind: 'queued', ok: true, reply: formatQueuedReply(queued), result: queued };
     }
     const result = await deps.switchGoal({ goal, by: `telegram:${userId ?? chatId ?? 'unknown'}`, transport });
     await deps.log?.({ event: 'COMMAND_NEW_GOAL', transport, ok: result?.ok === true, previousStopped: result?.previousStopped === true, goal: goal.slice(0, 200) });
@@ -404,11 +545,18 @@ export function formatSwitchReply(result, { goal = null } = {}) {
       if (!goal && switchIntent.ordinal && typeof deps.goalForOrdinal === 'function') {
         goal = await deps.goalForOrdinal(switchIntent.ordinal);
       }
+      // 요구 2: 추론한 goal 은 길이·형태·명시적 작업 의도 검증을 통과해야만 새 작업이 된다.
+      const verdict = goal ? validateGoal(goal, { explicit: false }) : { ok: false, reason: 'GOAL_UNRESOLVED' };
       await deps.log?.({
         event: 'SWITCH_INTENT', transport, signal: switchIntent.signal, ordinal: switchIntent.ordinal,
         goal: goal ? String(goal).slice(0, 160) : null, busy,
+        goalValid: verdict.ok === true, goalReason: verdict.reason,
       });
-      if (busy && goal) {
+      if (!verdict.ok && goal) {
+        // 장문/질문/지시문을 새 작업으로 바꾸지 않는다 — 일반 메시지 경로로 흘려보낸다.
+        await deps.log?.({ event: 'SWITCH_GOAL_REJECTED', transport, signal: switchIntent.signal, reason: verdict.reason, goalPreview: String(goal).replace(/\s+/gu, ' ').slice(0, 120), length: String(goal).length });
+      }
+      if (busy && goal && verdict.ok) {
         const result = await deps.switchGoal({
           goal, mode: 'suspend', by: `telegram:${userId ?? chatId ?? 'unknown'}`, transport, source: 'natural-language',
         });
@@ -425,7 +573,8 @@ export function formatSwitchReply(result, { goal = null } = {}) {
         };
       }
       // 실행 중 작업이 없으면 새 프로세스를 즉시 만들지 않고 FIFO 대기열에 '먼저 실행'으로 넣는다.
-      if (goal && typeof deps.enqueue === 'function') {
+      //   (단, goal 검증을 통과한 경우에만 — 장문/질문/지시문은 새 작업으로 만들지 않는다)
+      if (goal && verdict.ok && typeof deps.enqueue === 'function') {
         const queued = await deps.enqueue({ text: goal, kind: 'new-goal', by: `telegram:${userId ?? chatId ?? 'unknown'}`, transport });
         stage('queued', { seq: queued?.item?.seq ?? null });
         await deps.log?.({ event: 'COMMAND_QUEUED', transport, kind: 'new-goal', seq: queued?.item?.seq ?? null, source: 'natural-language-switch' });

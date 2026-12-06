@@ -16,6 +16,7 @@ import {
   acquireControlLock, appendCommandLog, ensureControlDir, readStopState, recordRunning, recordState, recordStopped, releaseControlLock, upsertTask,
 } from './state-store.mjs';
 import { readPendingDirectives } from './directive-inbox.mjs';
+import { MAX_GOAL_CHARS } from './commands.mjs';
 
 export const RUNTIME_CONTRACT = 'goose-gateway-control-runtime/v1';
 
@@ -330,6 +331,11 @@ export function createRuntime({
   async function switchGoal({ goal, by = 'telegram', transport = 'unknown', runner = 'goose', localCommand = null, localArgs = [], mode = 'suspend' } = {}) {
     const text = String(goal ?? '').trim();
     if (!text) return { contract: RUNTIME_CONTRACT, ok: false, reason: 'GOAL_EMPTY' };
+    // 요구 2: 장문 메시지 전체를 goal 로 실행하지 않는다(마지막 방어선 — 라우터를 우회한 호출도 차단).
+    if (text.length > MAX_GOAL_CHARS || /[\r\n]/u.test(text)) {
+      await log({ event: 'GOAL_REJECTED', reason: 'GOAL_TOO_LONG_OR_MULTILINE', length: text.length, max: MAX_GOAL_CHARS, by, preview: text.replace(/\s+/gu, ' ').slice(0, 120) });
+      return { contract: RUNTIME_CONTRACT, ok: false, reason: 'GOAL_REJECTED_TOO_LONG', length: text.length, max: MAX_GOAL_CHARS };
+    }
     const live = liveTasks(stateRoot, loopId);
     const resolvedBefore = resolveTargets({ stateRoot, loopId });
     // 일시적 채팅 셸을 "진행 중 작업"으로 오인해 자기 자신을 죽이지 않도록 실제 작업만 판정한다.

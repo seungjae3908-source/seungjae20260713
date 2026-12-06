@@ -41,6 +41,35 @@ export function loadGooseBotConfig() {
 /** DeepSeek(개발) 작업 채팅의 기본값 — Goose Gateway 가 실제로 대화하는 사용자 채팅. */
 export const DEFAULT_WORK_CHAT_ID = '6174128992';
 
+/** 자동매매방 — 개발 메시지가 절대 도달하면 안 되는 채팅(운영에서 실제로 쓰는 값). */
+export const FORBIDDEN_WORK_CHAT_ID = '-1004468062565';
+
+/**
+ * 요구 4: 모든 개발 작업 보고/제어 응답의 목적지를 하나로 고정한다.
+ *
+ * 실제 사고: 그룹 채팅(-1001234567890)에서 보낸 명령의 응답이 그룹으로 되돌아갔고,
+ * 자동매매방 chat id 도 "요청한 chat id" 라는 이유로 목적지가 될 수 있었다.
+ * 이제 허용 목적지는 DeepSeek 전용 채팅 하나뿐이다. 그 외 값(그룹/자동매매방/미허용 id)은
+ * 전부 전용 채팅으로 강제하고, 강제 사실을 로그·응답 메타로 남긴다.
+ */
+export function resolveWorkTarget(requestedChatId = null, { workChatId = DEFAULT_WORK_CHAT_ID, autoTradingChatId = null, forbiddenChatIds = [] } = {}) {
+  const forbidden = new Set(
+    [FORBIDDEN_WORK_CHAT_ID, autoTradingChatId, ...forbiddenChatIds]
+      .map((value) => String(value ?? '').trim())
+      .filter(Boolean),
+  );
+  const requested = String(requestedChatId ?? '').trim();
+  const preferred = String(workChatId ?? '').trim();
+  // 전용 채팅 자체가 금지 목록에 들어 있으면 기본 전용 채팅으로 되돌린다(설정 오염 방어).
+  const work = preferred && !forbidden.has(preferred) ? preferred : DEFAULT_WORK_CHAT_ID;
+  if (!requested) return { chatId: work, forced: false, reason: 'DEFAULT_WORK_CHAT' };
+  if (requested === work) return { chatId: work, forced: false, reason: 'WORK_CHAT' };
+  const reason = forbidden.has(requested)
+    ? (requested === String(autoTradingChatId ?? '').trim() ? 'AUTO_TRADING_ROOM_FORCED' : 'FORBIDDEN_CHAT_FORCED')
+    : 'NOT_ALLOWED_CHAT_FORCED';
+  return { chatId: work, forced: true, reason, requestedChatId: requested };
+}
+
 /**
  * 작업 보고 전용 라우팅.
  *
@@ -71,13 +100,14 @@ export function loadWorkReportConfig(repoRoot, { env = process.env } = {}) {
   };
 }
 
-/** 작업 보고 채널로만 발송한다(자동매매방으로는 절대 보내지 않는다). */
+/** 작업 보고 채널로만 발송한다(자동매매방·그룹·미허용 id 로는 절대 보내지 않는다). */
 export async function sendWorkReport(repoRoot, text, { env = process.env, timeoutMs = 20_000, chatId = null } = {}) {
   const cfg = loadWorkReportConfig(repoRoot, { env });
-  const target = chatId && String(chatId) !== String(cfg.autoTradingChatId) ? String(chatId) : cfg.chatId;
-  if (!cfg.token) return { ok: false, status: 0, description: 'WORK_BOT_TOKEN_MISSING', chatId: target };
+  const routing = resolveWorkTarget(chatId, { workChatId: cfg.chatId, autoTradingChatId: cfg.autoTradingChatId });
+  const target = routing.chatId;
+  if (!cfg.token) return { ok: false, status: 0, description: 'WORK_BOT_TOKEN_MISSING', chatId: target, routing };
   const sent = await sendTelegramMessage(cfg.token, target, text, { timeoutMs });
-  return { ...sent, chatId: target, bot: cfg.bot, redirectedFromAutoTradingRoom: cfg.redirectedFromAutoTradingRoom };
+  return { ...sent, chatId: target, bot: cfg.bot, routing, redirectedFromAutoTradingRoom: cfg.redirectedFromAutoTradingRoom || routing.forced === true };
 }
 
 async function botApi(token, method, payload = null, { timeoutMs = 35_000 } = {}) {

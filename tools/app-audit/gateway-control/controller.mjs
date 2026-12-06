@@ -26,7 +26,7 @@ import { discoverGatewayWorkRoots, enforceStop, hasRealWork, liveTasks } from '.
 import { existsSync as fsExists, readFileSync as fsReadFileSync } from 'node:fs';
 import {
   acquirePollerLock, loadAppBotConfig, loadGooseBotConfig, loadWorkReportConfig, normalizeUpdate, parseEnvFile,
-  readOffset, releasePollerLock, sendTelegramMessage, sendWorkReport, writeOffset,
+  readOffset, releasePollerLock, resolveWorkTarget, sendTelegramMessage, sendWorkReport, writeOffset,
 } from './telegram-transport.mjs';
 import { appendCommandLog, controlPath, isHeld, pruneRegistry } from './state-store.mjs';
 import { createReceivePipeline, RECEIVE_CONTRACT, ACK_SLA_MS } from './receive-loop.mjs';
@@ -309,11 +309,13 @@ if (sub === 'poll') {
   //   (예전에는 app bot + TELEGRAM_CHAT_ID 로 보냈고, 그 값이 자동매매방과 같아서 작업 보고가 섞였다.)
   const workCfg = loadWorkReportConfig(REPO);
   const sendWithFallback = async (chatId, text) => {
-    if (dryRun) { print({ dryRun: true, chatId, preview: String(text).split('\n')[0] }); return { ok: true, status: 0, description: 'DRY_RUN' }; }
-    const target = chatId && String(chatId) !== String(workCfg.autoTradingChatId) ? String(chatId) : workCfg.chatId;
+    // 요구 4: 그룹/자동매매방 등 허용되지 않은 chat id 로 온 요청의 응답도 전용 채팅으로 고정한다.
+    // dry-run 출력도 실제 목적지(routing.chatId)를 보여준다 — 요청 chat id 를 목적지로 오해하지 않게.
+    const routing = resolveWorkTarget(chatId, { workChatId: workCfg.chatId, autoTradingChatId: workCfg.autoTradingChatId });
+    if (dryRun) { print({ dryRun: true, chatId: routing.chatId, requestedChatId: routing.requestedChatId ?? null, routing: routing.reason, preview: String(text).split('\n')[0] }); return { ok: true, status: 0, description: 'DRY_RUN' }; }
     try {
-      const sent = await sendWorkReport(REPO, text, { chatId: target, timeoutMs: 8_000 });
-      await appendCommandLog(STATE_ROOT, { event: 'WORK_REPORT_SENT', bot: sent.bot ?? 'goose', chatId: sent.chatId, ok: sent.ok === true, status: sent.status ?? 0, redirected: sent.redirectedFromAutoTradingRoom === true });
+      const sent = await sendWorkReport(REPO, text, { chatId: routing.chatId, timeoutMs: 8_000 });
+      await appendCommandLog(STATE_ROOT, { event: 'WORK_REPORT_SENT', bot: sent.bot ?? 'goose', chatId: sent.chatId, ok: sent.ok === true, status: sent.status ?? 0, redirected: sent.redirectedFromAutoTradingRoom === true, routing: routing.reason, requestedChatId: routing.requestedChatId ?? null });
       return sent;
     } catch (error) {
       return { ok: false, status: 0, description: String(error?.code ?? error?.message ?? 'SEND_FAILED').slice(0, 80) };
@@ -476,10 +478,15 @@ if (sub === 'bridge') {
   // 이전 구현은 /stop|/status|/resume|/help|/tasks 만 통과시키고 나머지 문장을 조용히 버렸다.
   // 사용자가 보낸 "추가 지시"가 바로 그 필터에 걸려 응답이 없던 것이 실제 버그였다 → 모든 문장을 처리한다.
   const bridgeSend = async (chatId, text) => {
-    if (dryRun) { print({ dryRun: true, chatId, preview: String(text).split('\n')[0] }); return { ok: true, status: 0, description: 'DRY_RUN' }; }
+    // 요구 4: 그룹 채팅(-100…)에서 온 명령/질문의 응답도 전용 채팅으로만 보낸다(dry-run 출력도 동일).
+    const routing = resolveWorkTarget(chatId, { workChatId: bridgeWorkCfg.chatId, autoTradingChatId: bridgeWorkCfg.autoTradingChatId });
+    if (dryRun) { print({ dryRun: true, chatId: routing.chatId, requestedChatId: routing.requestedChatId ?? null, routing: routing.reason, preview: String(text).split('\n')[0] }); return { ok: true, status: 0, description: 'DRY_RUN' }; }
     try {
-      const target = chatId && String(chatId) !== String(bridgeWorkCfg.autoTradingChatId) ? String(chatId) : pairedChatId;
-      return await sendWorkReport(REPO, text, { chatId: target, timeoutMs: 8_000 });
+      const sent = await sendWorkReport(REPO, text, { chatId: routing.chatId, timeoutMs: 8_000 });
+      if (routing.forced) {
+        await appendCommandLog(STATE_ROOT, { event: 'RESPONSE_REROUTED', transport: 'goose-bot', requestedChatId: routing.requestedChatId ?? null, chatId: routing.chatId, reason: routing.reason });
+      }
+      return sent;
     }
     catch (error) { return { ok: false, status: 0, description: String(error?.code ?? error?.message ?? 'SEND_FAILED').slice(0, 80) }; }
   };
