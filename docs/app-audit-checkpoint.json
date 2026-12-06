@@ -1,6 +1,6 @@
 {
   "checkpointVersion": 1,
-  "savedAt": "2026-12-05T21:55:00+09:00",
+  "savedAt": "2026-12-05T23:10:00+09:00",
   "session": "ROUND87-CHART-FIXES-DEPLOYED",
   "completedFeatures": [
     {
@@ -58,6 +58,32 @@
       "status": "DEPLOYED",
       "detail": "user horizontal price lines with per-symbol localStorage persistence; browser-verified add->persist->reload->clear",
       "at": "2026-12-05"
+    },
+    {
+      "id": "continuous-execution-engine",
+      "round": 91,
+      "status": "TESTED+PROVEN_WITH_LOGS",
+      "summary": "run-ai-dev-cycle --continuous: 작업 완료 시 다음 OPEN 작업 자동 실행. 격리 3건 연속(A→B→C, DeepSeek 패치+테스트+Gemini/Groq AGREED), kill -9 후 STALE_LEASE_RECLAIMED+RESUME_FROM_PHASE 복구, 중복 실행 0.",
+      "evidence": [
+        "docs/app-audit-round91-report.md"
+      ],
+      "tests": "npm run test:ai-dev-loop 97/97 PASS"
+    },
+    {
+      "id": "ai-dev-watchdog-scheduler",
+      "round": 91,
+      "status": "RUNNING_IN_PRODUCTION_LOOP",
+      "summary": "기존 루프를 호출하는 주체가 없던 문제 해결. lock+pid 로 중복 감시자 차단, 비정상 종료 백오프(시간당 6회 상한), 피크/쿼터 대기, 후보 0건 시 자동 등록. cron/PM2 불변.",
+      "evidence": [
+        "/var/lib/investment-research-production/ai-dev-loop/watchdog.jsonl"
+      ]
+    },
+    {
+      "id": "task-verifiability-prefilter",
+      "round": 91,
+      "status": "TESTED+DEPLOYED_TO_DEV_TOOLING",
+      "summary": "runCommand 없는 작업은 AI 호출 전에 제외(TASKS_NOT_VERIFIABLE, NO_VERIFIABLE_TASK). 유료 호출/시도 소모 0 실측. 테스트 4건 신설.",
+      "tests": "npm run test:ai-dev-loop 101/101 PASS"
     }
   ],
   "inProgress": [
@@ -109,6 +135,23 @@
       "status": "FIXED",
       "detail": "grade=ALL rejected with HTTP 400; now omits grade param for all-grade read",
       "at": "2026-12-05"
+    },
+    {
+      "id": "D-91-1",
+      "round": 91,
+      "severity": "P2",
+      "status": "FIXED",
+      "title": "runCommand 없는 큐 항목이 유료 AI 호출 후 TEST_COMMAND_NOT_CONFIGURED 로 격리되던 문제",
+      "fix": "lib/ai-dev-loop/task-verifiability.mjs 사전 차단 + NO_VERIFIABLE_TASK 종료 사유",
+      "evidence": "continuous.jsonl TASKS_NOT_VERIFIABLE / aiCalls:0"
+    },
+    {
+      "id": "D-91-2",
+      "round": 91,
+      "severity": "P1",
+      "status": "OPEN",
+      "title": "남은 실행가능 6개 항목에 검증 런커맨드/단위 테스트 부재(연속 실행이 기능 작업을 완료할 수 없음)",
+      "nextAction": "P1-VERIFIABLE-TASK-HARNESS 등록 완료 — 순수 로직 분리 후 단위 테스트 부여"
     }
   ],
   "filesChanged": {
@@ -195,23 +238,11 @@
     "readOnlyProbes": "PostgREST 43 tables counted, notification_preferences shape verified"
   },
   "deployState": {
-    "backendBundle": "/opt/stock-app/api-server/dist/index.mjs 4,341,139B (round85 백업 존재)",
-    "frontendBundle": "/opt/stock-app/stock-analyzer/dist/public index-BSMoy2bb-1793924303.js",
-    "frontendBackup": "/opt/stock-app/stock-analyzer/.bak-round86/*.20261205-1700",
-    "pm2": {
-      "online": 26,
-      "total": 26,
-      "stockAppRestarted": true
-    },
-    "rollback": "cp .bak-round86/index.html.20261205-1700 dist/public/index.html / cp dist/index.mjs.bak.round85-* dist/index.mjs && pm2 restart stock-app",
-    "frontend": {
-      "source": "/root/seungjae20260713/stock-analyzer",
-      "deployedTo": "/opt/stock-app/stock-analyzer/dist/public",
-      "backup": "dist/public.bak.round88",
-      "pm2Restart": false
-    },
-    "healthz": 200,
-    "apiHealth": 200
+    "round": 91,
+    "productionDeploy": false,
+    "pm2Restart": false,
+    "cronChange": false,
+    "operatorDbChange": false
   },
   "remainingTasks": [
     "P1 research-lab autonomy: OOS·paper-forward·유의성·실패기록·다음연구 선택 단계 구현",
@@ -221,18 +252,24 @@
     "P2 phase12 E2E fixture 주입 지원",
     "P2 FE 타입수정 /opt 전용분 → 워크스페이스 역반영"
   ],
-  "nextAutomaticTask": "QA DB(E2) 승인 후 2계정 데이터 격리·모의지갑 bootstrap·체결/잔고/손익 연동 검증, 그 전까지 다중차트 레이아웃·차트 가격알림 구현",
+  "nextAutomaticTask": {
+    "id": "P1-VERIFIABLE-TASK-HARNESS",
+    "title": "실행가능 항목에 검증 런커맨드 부여",
+    "owner": "human-approval"
+  },
   "protection": {
-    "head": "3c002e6af",
-    "cron": "42/d4fb761517bd",
-    "btcGridPid": 4022323,
-    "liveLocks": "LIVE_TRADING=false / FUTURES_LIVE_EXECUTION_AUTHORITY=NONE",
-    "pm2": "26/26",
-    "health": "200/200",
     "cronSha1": "d4fb761517bd",
-    "liveTrading": false,
-    "futuresLiveExecutionAuthority": "NONE",
-    "openSafetyFinding": "stock-app REAL_ORDER_ENABLED=true / PRIVATE_TRADING_API_ALLOWED=true (pre-existing, approval required)"
+    "pm2": "26/26",
+    "btcGridPid": 4022323,
+    "healthz": 200,
+    "apiHealth": 200,
+    "REAL_ORDER_ENABLED": false,
+    "PRIVATE_TRADING_API_ALLOWED": false,
+    "LIVE_TRADING": false,
+    "FUTURES_LIVE_EXECUTION_AUTHORITY": "NONE",
+    "ordersExecuted": 0,
+    "fundMovement": 0,
+    "operatorDbWrites": 0
   },
   "blockers": [
     {
@@ -275,5 +312,14 @@
       "hummingbot/hummingbot",
       "halazab/openchart"
     ]
+  },
+  "round": 91,
+  "queue": {
+    "total": 94,
+    "open": 21,
+    "done": 64,
+    "blocked": 9,
+    "round": 91,
+    "docIntegrity": true
   }
 }

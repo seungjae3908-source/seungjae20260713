@@ -1,0 +1,55 @@
+name: Frontend Unit Tests
+
+# P2-2 — 프론트 단위테스트(test:unit)를 CI 에 편입한다.
+# 기존 application-fast-ci.yml 은 변경범위(changed-scope) 검사만 수행하므로
+# stock-analyzer 단위테스트 전건을 별도 워크플로로 항상 실행한다.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'stock-analyzer/**'
+      - 'api-server/src/services/auto-trading-safety-gate.service.ts'
+      - 'api-server/src/services/auto-trading-safety-gate.service.test.ts'
+      - '.github/workflows/frontend-unit-tests.yml'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'package.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: frontend-unit-tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stock-analyzer-unit:
+    name: stock-analyzer test:unit + auto-trading safety gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Frontend unit tests (test:unit)
+        working-directory: stock-analyzer
+        run: pnpm run test:unit
+
+      - name: Backend auto-trading safety gate tests
+        working-directory: api-server
+        run: pnpm exec tsx --test src/services/auto-trading-safety-gate.service.test.ts
