@@ -96,7 +96,6 @@ function Zone({
       style={{
         position: 'relative',
         textAlign: 'left',
-        minHeight: 176,
         padding: 0,
         background: 'transparent',
         border: 'none',
@@ -114,35 +113,35 @@ function Zone({
         <span style={{ fontFamily: PIXEL_MONO, fontSize: 9, color: PIXEL.textMuted }}>{role}</span>
       </div>
 
-      {/* 직원 */}
-      <div style={{ position: 'absolute', left: 12, bottom: 12, display: 'flex', alignItems: 'flex-end', gap: 8 }}>
+      {/* 직원 — 구역 가운데에 세운다 */}
+      <div style={{ position: 'absolute', left: 0, right: 0, bottom: 10, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, pointerEvents: 'none' }}>
+        <span
+          style={{
+            maxWidth: 168,
+            fontFamily: PIXEL_MONO,
+            fontSize: 9.5,
+            lineHeight: 1.5,
+            textAlign: 'center',
+            color: toneColour(state.tone),
+            border: `1px solid ${toneColour(state.tone)}`,
+            background: PIXEL.panel,
+            padding: '2px 6px',
+            display: '-webkit-box',
+            WebkitLineClamp: 2,
+            WebkitBoxOrient: 'vertical',
+            overflow: 'hidden',
+          }}
+        >
+          {state.text}
+        </span>
         <div className={busy ? 'px-bob' : undefined}>
           <PixelSprite rows={sprite.rows} palette={sprite.palette} scale={6} label={`${who} 캐릭터`} />
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 3, paddingBottom: 3, maxWidth: 132 }}>
-          <span style={{ fontFamily: PIXEL_SANS, fontSize: 11, color: PIXEL.text }}>{who}</span>
-          <span
-            style={{
-              fontFamily: PIXEL_MONO,
-              fontSize: 9.5,
-              lineHeight: 1.5,
-              color: toneColour(state.tone),
-              border: `1px solid ${toneColour(state.tone)}`,
-              background: PIXEL.panel,
-              padding: '2px 5px',
-              display: '-webkit-box',
-              WebkitLineClamp: 2,
-              WebkitBoxOrient: 'vertical',
-              overflow: 'hidden',
-            }}
-          >
-            {state.text}
-          </span>
-        </div>
+        <span style={{ fontFamily: PIXEL_SANS, fontSize: 11, color: PIXEL.text }}>{who}</span>
       </div>
 
       {/* 가구 */}
-      <div style={{ position: 'absolute', right: 14, bottom: 18 }}>
+      <div style={{ position: 'absolute', right: 12, bottom: 12, opacity: 0.95 }}>
         <Desk accent={accent} busy={busy} variant={variant} />
       </div>
       <Lamp tone={state.tone} />

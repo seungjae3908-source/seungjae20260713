@@ -731,6 +731,7 @@ input[type='search']::-webkit-search-results-decoration {
   .pixel-zone:nth-child(2n) { border-right: 1px dashed #2c2c3d; }
   .pixel-zone:nth-child(3n) { border-right: none; }
 }
+.pixel-zone { height: 180px; }
 @media (max-width: 639px) {
-  .pixel-zone { min-height: 148px !important; }
+  .pixel-zone { height: 156px; }
 }

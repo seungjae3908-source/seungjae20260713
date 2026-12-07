@@ -7,6 +7,7 @@
  * 정직 규칙: 서버 상태를 못 읽으면 0 이나 '정상'이 아니라 '확인 불가'로 쓴다.
  */
 import { useCallback, useEffect, useState } from 'react';
+import { useAuth } from '@/lib/auth';
 import { useLocation } from 'wouter';
 import { OfficeFloor, type RoomState } from '@/components/pixel/office-scene';
 import { PixelButton, PixelChip, PixelPanel, PixelTabs } from '@/components/pixel/ui';
@@ -111,8 +112,25 @@ async function readOrders(signal: AbortSignal): Promise<OrderStatus> {
   }
 }
 
+function useClock(): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+}
+
+function stampText(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 export default function FloorPage({ forceTab }: { forceTab?: Tab } = {}) {
   const [location, navigate] = useLocation();
+  const auth = useAuth();
+  const now = useClock();
+  const memberName = auth.displayName?.trim() || '회원';
   const tab: Tab = forceTab ?? (location.startsWith('/trading') ? 'trading' : 'office');
   const [research, setResearch] = useState<ResearchStatus>({ kind: 'unknown', text: '불러오는 중' });
   const [auto, setAuto] = useState<AutoStatus>({ kind: 'unknown', text: '불러오는 중' });
@@ -205,16 +223,36 @@ export default function FloorPage({ forceTab }: { forceTab?: Tab } = {}) {
             ⚙
           </button>
         </div>
+        {/* 상태 줄 — 아이디 · 온라인 · 진행 요청 · 현재 시각 (폰에서 넘치지 않게 한 줄 고정) */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            padding: '0 10px 6px',
+            fontFamily: PIXEL_MONO,
+            fontSize: 10.5,
+            lineHeight: 1.5,
+            color: PIXEL.textMuted,
+            minWidth: 0,
+            overflow: 'hidden',
+          }}
+        >
+          <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, whiteSpace: 'nowrap' }}>
+            <span style={{ color: PIXEL.text, maxWidth: 96, overflow: 'hidden', textOverflow: 'ellipsis' }}>{memberName}</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: PIXEL.green }}>
+              <span className="px-blink" aria-hidden="true" style={{ width: 6, height: 6, background: PIXEL.green, display: 'inline-block' }} />
+              온라인
+            </span>
+            <span>진행요청 없음</span>
+            <span style={{ color: PIXEL.text }}>{stampText(now)}</span>
+          </span>
+        </div>
       </header>
 
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', padding: 10, display: 'flex', flexDirection: 'column', gap: 10 }}>
         {tab === 'office' ? (
           <>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <h1 style={{ margin: 0, fontSize: 17, color: PIXEL.gold, letterSpacing: '0.02em' }}>PIXEL TRADING FLOOR</h1>
-              <PixelChip tone="idle">부서 6개</PixelChip>
-              <span style={{ marginLeft: 'auto', fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>실제 상태만 표시</span>
-            </div>
             <OfficeFloor
               states={states}
               bulletin={bulletin}
