@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { Loader2, Send, ShieldAlert } from 'lucide-react';
 import { authorizedFetch } from '@/lib/auth-fetch.ts';
 import { displayCount } from '@/lib/display-count';
+import { describeErrorForDisplay } from '@/lib/error-reason';
 
 type Step = { seq: number; at: string; kind: string; label: string };
 type Job = {
@@ -125,7 +126,7 @@ export function ResearchTauricAgent() {
 
       {error ? (
         <p className="mt-3 flex items-start gap-2 text-xs text-destructive" role="status">
-          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{error}
+          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{describeErrorForDisplay(error)}
         </p>
       ) : null}
 

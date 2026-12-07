@@ -109,6 +109,8 @@ const AiChartPage = lazy(loadAiChartPage);
 const loadAiChatPage = () => import('@/pages/ai-chat');
 const AiChatPage = lazy(loadAiChatPage);
 const AiResearchTeamPage = lazy(() => import('@/pages/ai-research-team'));
+// 개발 전용: 권한 게이트 없이 R1 이식 화면 배치만 확인한다(프로덕션 번들에는 없다).
+const TradingR1PreviewPage = lazy(() => import('@/pages/trading-r1-preview'));
 const loadTechnicalWorkspacePage = () => import('@/pages/technical-workspace');
 const TechnicalWorkspacePage = lazy(loadTechnicalWorkspacePage);
 const Phase12TradeAutomationE2EPage = lazy(() => import('@/pages/phase12-trade-automation-e2e'));
@@ -396,6 +398,7 @@ function ApprovedRouter() {
     <Route path="/ai-chat" component={AiChatAccess} />
     <Route path="/research-center" component={ResearchCenterAccess} />
     <Route path="/ai-research-team" component={AiResearchTeamAccess} />
+    {import.meta.env.DEV ? <Route path="/__trading-r1-preview" component={TradingR1PreviewPage} /> : null}
     <Route path="/watchlist" component={WatchlistPage} />
     <Route path="/alerts" component={AlertsPage} />
     <Route path="/portfolio" component={PortfolioAccess} />
