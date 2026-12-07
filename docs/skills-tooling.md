@@ -489,3 +489,113 @@ node test.mjs phase12                # 960 tests, 960 pass, exit 0 (951 → 신�
 # 알림 전송 경로 회귀
 # telegram-notification.service.test.ts 63 tests, 63 pass, exit 0
 ```
+
+## 16 P1-8 적용 기록 — 시장 원장 대조(드리프트 확정)
+
+12.1절에서 보류했던 원장 드리프트를 **구성요소 원장 + 확정 게이트**로 구현했다.
+
+| 파일 | 역할 |
+|---|---|
+| `api-server/src/services/market-ledger-reconciliation.service.ts` | 실현손익·비용·증거금·예약 계산과 드리프트 판정(`market-ledger-reconciliation-v1`) |
+| `api-server/src/services/market-ledger-reconciliation.test.ts` | 11건 |
+| `api-server/src/services/trade-execution.service.ts` | 자동 실계좌 진입 경계에서 대조 실행, `DRIFT_UNRESOLVED`만 차단 |
+
+계산식(모두 KRW):
+
+```
+자동 보유 증거금 = Σ(체결 진입단가 × 잔여수량 × 검증환율)
+실현손익         = Σ(청산대금 − 청산수수료 − 매도세) − Σ(진입원가 + 진입수수료 비례분)
+비용             = Σ(체결 수수료 + 세금)  (펀딩은 라이브 원장이 없으면 미확인)
+예약             = Σ(미체결 자동 진입 주문의 estimatedKrw, 청산 제외)
+비교 잔고        = 거래소 사용가능 − 입출금 순액
+```
+
+상태 판정:
+
+| 상태 | 조건 | 신규 진입 |
+|---|---|---|
+| `NOT_APPLICABLE` | Paper 계좌 또는 수동 계획 | 영향 없음 |
+| `UNVERIFIED` | 아래 증거 중 하나라도 미확인 | **차단 안 함** |
+| `WITHIN_TOLERANCE` | 모든 증거 완비 + 부족분 ≤ 허용치(기본 1,000원) | 허용 |
+| `DRIFT_UNRESOLVED` | 모든 증거 완비 + 부족분 > 허용치 | **차단** |
+
+`UNVERIFIED` 로 남기는 조건(0으로 채우지 않는다):
+
+- `CAPITAL_MOVEMENT_LEDGER_UNAVAILABLE` — 계좌 시작 이후 순 입출금 원장 없음
+- `MANUAL_POSITION_SCOPE_UNVERIFIED` — 같은 계좌에 수동 보유 포지션 존재
+- `UNAUTHENTICATED_FILLED_ORDER_IN_ACCOUNT` / `UNTRACKED_ORDER_IN_ACCOUNT`
+- `SELL_TAX_UNVERIFIED` — 국내주식 매도 `taxAmount` 없음
+- `ORDER_FEE_CURRENCY_UNSUPPORTED:*` — 수수료가 결제 통화와 다름(예: BTC 수수료)
+- `LIVE_FUNDING_UNVERIFIED` — 라이브 선물 펀딩 정산 원장 없음
+- `EXCHANGE_SNAPSHOT_STALE` / `EXCHANGE_SNAPSHOT_NOT_CONNECTED`
+- `FX_UNVERIFIED:*` — KRW 외 잔고의 환율 근거 없음
+- `AUTO_POSITION_HISTORY_INCOMPLETE`
+
+설계 원칙:
+
+- **미확인은 차단이 아니다.** 증거가 없는데 막으면 정상 진입이 잠긴다(12.1절의 실패 모드).
+- **드리프트가 확인되면 다른 미확인 항목이 있어도 차단한다.** 차단 사유를 UNVERIFIED 로 희석하지 않는다.
+- 청산(reduceOnly)은 자본 부기 때문에 막지 않는다.
+- 입출금은 손익이 아니므로 비교 잔고에서 차감한다(`거래소 사용가능 − 순입출금`).
+- `null`(모름)과 `0`(확인된 0)을 구분한다. 거래가 없을 때의 실현손익 0은 확인된 0이다.
+
+현재 운영 연결: 원장 대조는 자동 실계좌 진입 경계에서 실행되지만,
+입출금 원장 공급자가 아직 없어 `capitalMovementsKrw: null` → `UNVERIFIED`(차단 안 함)다.
+공급자를 연결하면(`TradeExecutionService` 생성자 8번째 인자) 같은 코드가 자동으로 확정 단계로 넘어간다.
+
+검증:
+
+```bash
+cd api-server
+npx tsc -p tsconfig.json --noEmit   # exit 0
+node test.mjs phase12               # 971 tests, 971 pass, exit 0
+node test.mjs unit                  # 4086 pass, 0 fail, exit 0
+```
+
+## 17 비용표 드리프트 현황 (사람 승인 대기)
+
+`docs/research-loop/costs.json` 의 **선언 round-trip** 과 **구성 항목 합계**를 실측한 결과:
+
+| 시장 키 | 선언(bp) | 구성 합계(bp) | 차이 | 의미 |
+|---|---|---|---|---|
+| `crypto-futures-1h` | 12 | 13 | **−1** | 선언이 원가를 1bp 과소평가 |
+| `spot-upbit-4h` | 20 | 20 | 0 | 일치 |
+| `kr-stock-1d` | 33 | 37 | **−4** | 선언이 원가를 4bp 과소평가 |
+| `us-stock-1d` | 6 | 6 | 0 | 일치 |
+
+두 시장 모두 **선언 < 구성** 이므로, 선언값으로 계산한 순손익은 비용을 과소평가해 **낙관적**이다.
+코드는 이 차이를 `COST_COMPONENT_SUM_DRIFT` 로 노출만 하고 값을 고치지 않는다(protected-lock).
+
+해소 절차(운영자):
+
+1. `market-prediction-lab/docs/research-loop/costs.json` 의 선언값을 구성 합계에 맞추거나(권장: 12→13, 33→37),
+   구성 항목이 틀렸다면 구성 항목을 고친다. **둘 중 하나만** 바꾼다(동시에 바꾸면 원인 추적 불가).
+2. `cd market-prediction-lab && node scripts/record-cost-table-approval.js --by "<승인자>" --note "선언/구성 정합 수정"`
+3. 새 sha256 이 `cost-table-approvals.jsonl` 에 추가됐는지 확인한다.
+4. `cd ../api-server && node test.mjs unit` 으로 `cost-model-approval` 테스트가 새 해시를 승인 상태로 읽는지 확인한다.
+
+승인 전까지 승격 게이트는 `promotionAllowed: false`(intent=OBSERVATION ONLY)를 유지한다.
+
+## 18 남은 운영 항목 결정 기록 (2026-12-07)
+
+### 18.1 스킬 라우팅(트리거) 재측정 — gemini
+
+스킬 설명을 고친 뒤 무료 쿼터(60분) 회복 시점에 같은 평가셋(40문항)으로 재측정했다.
+
+| 시각(UTC) | provider | 정확도 | 정답/문항 | rate limited |
+|---|---|---|---|---|
+| 00:42 | gemini | 0.900 | 36/40 | false |
+| 02:22 | gemini | **1.000** | **40/40** | false |
+
+- 산출물: `data/skill-cli/routing/2026-12-07T02-22-56-350Z-gemini.json`
+- 원장: `data/skill-cli/routing/routing.jsonl`
+- 해석: 이전 오답 4건은 설명 문구 모호성에서 발생했다. 설명 수정 후 같은 평가셋에서 오답이 0이 됐다.
+  단, 이는 40문항 평가셋 기준이며 실제 트리거 정확도를 보장하지 않는다(문항을 늘리면 달라질 수 있다).
+
+### 18.2 context7 MCP 초기화 타임아웃 — 결정: 유지 + 상한 단축
+
+- 텔레그램 세션은 `GOOSE_OWN_EXTRA_EXTENSIONS` 가 비어 있어 context7 을 주입하지 않는다(영향 없음).
+- 대화형 goose 세션에서만 쓰이는데 `timeout: 300`(5분)이라, 서버가 멈추면 세션이 5분간 대기할 수 있었다.
+- 실측: context7 v4.9.6 은 `initialize` 에 1초 이내 응답한다(stdio probe).
+- 조치: `/root/.config/goose/config.yaml` 의 context7 `timeout` 을 **300 → 30** 으로 낮췄다(백업:
+  `config.yaml.bak-context7-timeout-*`). 기능은 유지하고, 멈췄을 때의 최대 대기를 30초로 제한한다.
