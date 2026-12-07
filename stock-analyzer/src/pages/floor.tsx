@@ -1,49 +1,66 @@
 /**
  * `/` PIXEL FLOOR — 앱의 첫 화면이자 뼈대.
  *
- * 위에 큰 탭 두 개: 사무실 / 트레이딩. 사무실은 직원·방·콘솔, 트레이딩은 남긴 세 기능
- * (AI 연구소 · AI 차트분석 · 자동매매)의 입구다. 화면 전체가 픽셀 톤을 쓴다.
+ * 위에 큰 탭 두 개: 사무실 / 트레이딩. 사무실은 한 층짜리 평면도(부서 6개 + 로비 콘솔),
+ * 트레이딩은 남긴 세 기능(연구소·차트분석·자동매매)의 입구다.
  *
  * 정직 규칙: 서버 상태를 못 읽으면 0 이나 '정상'이 아니라 '확인 불가'로 쓴다.
  */
 import { useCallback, useEffect, useState } from 'react';
 import { useLocation } from 'wouter';
-import { AgentConsole, OfficeScene, type RoomState } from '@/components/pixel/office-scene';
+import { OfficeFloor, type RoomState } from '@/components/pixel/office-scene';
 import { PixelButton, PixelChip, PixelPanel, PixelTabs } from '@/components/pixel/ui';
 import { authorizedFetch } from '@/lib/auth-fetch';
-import { PIXEL, PIXEL_MONO, PIXEL_SANS, clockText, type FloorLine, type RoomId } from '@/lib/pixel-floor';
+import { PIXEL, PIXEL_MONO, PIXEL_SANS, clockText, wonText, type FloorLine, type RoomId } from '@/lib/pixel-floor';
 import { APP_ROUTES } from '@/lib/app-navigation';
 
 type Tab = 'office' | 'trading';
 
-type ResearchStatus = { kind: 'ok'; question: string; runAt: string | null; status: string } | { kind: 'unknown'; text: string };
-type AutoStatus = { kind: 'ok'; active: boolean; blocked: boolean; text: string } | { kind: 'unknown'; text: string };
+type ResearchStatus =
+  | { kind: 'ok'; question: string; runAt: string | null; status: string }
+  | { kind: 'unknown'; text: string };
 
-function unknownResearch(reason: string): ResearchStatus {
-  return { kind: 'unknown', text: reason };
+type AutoStatus =
+  | { kind: 'ok'; active: boolean; blocked: boolean; text: string }
+  | { kind: 'unknown'; text: string };
+
+type RiskStatus =
+  | { kind: 'ok'; capital: number | null; dayPercent: number | null; weekPercent: number | null }
+  | { kind: 'unknown'; text: string };
+
+type OrderStatus =
+  | { kind: 'ok'; connected: number; names: string[] }
+  | { kind: 'unknown'; text: string };
+
+const UNKNOWN = '확인 불가';
+
+function oneLine(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const text = value.replace(/_/gu, ' ').trim();
+  return text.length ? text : null;
 }
 
 async function readResearch(signal: AbortSignal): Promise<ResearchStatus> {
   try {
     const response = await authorizedFetch('/api/research/tauric/latest', { signal });
-    if (!response.ok) return unknownResearch('확인 불가');
+    if (!response.ok) return { kind: 'unknown', text: UNKNOWN };
     const body = await response.json() as {
       available?: boolean;
       reason?: string | null;
       runs?: Array<{ question?: string; runAt?: string | null; status?: string }>;
     };
     const run = body.runs?.[0];
-    if (!body.available || !run?.question) return unknownResearch(oneLine(body.reason) ?? '기록 없음');
+    if (!body.available || !run?.question) return { kind: 'unknown', text: oneLine(body.reason) ?? '기록 없음' };
     return { kind: 'ok', question: run.question, runAt: run.runAt ?? null, status: run.status ?? 'UNKNOWN' };
   } catch {
-    return unknownResearch('확인 불가');
+    return { kind: 'unknown', text: UNKNOWN };
   }
 }
 
 async function readAuto(signal: AbortSignal): Promise<AutoStatus> {
   try {
     const response = await authorizedFetch('/api/trade-automation/safety-gate', { signal });
-    if (!response.ok) return { kind: 'unknown', text: '확인 불가' };
+    if (!response.ok) return { kind: 'unknown', text: UNKNOWN };
     const body = await response.json() as { overall?: string; blocked?: boolean; automaticEnabled?: boolean };
     const blocked = body.blocked === true || (typeof body.overall === 'string' && body.overall !== 'READY' && body.overall !== 'ALLOWED');
     return {
@@ -53,14 +70,45 @@ async function readAuto(signal: AbortSignal): Promise<AutoStatus> {
       text: blocked ? '차단' : body.automaticEnabled === true ? '가동' : '대기',
     };
   } catch {
-    return { kind: 'unknown', text: '확인 불가' };
+    return { kind: 'unknown', text: UNKNOWN };
   }
 }
 
-function oneLine(value: string | null | undefined): string | null {
-  if (!value) return null;
-  const text = value.replace(/_/gu, ' ').trim();
-  return text.length ? text : null;
+async function readRisk(signal: AbortSignal): Promise<RiskStatus> {
+  try {
+    const response = await authorizedFetch('/api/trade-automation/status', { signal });
+    if (!response.ok) return { kind: 'unknown', text: UNKNOWN };
+    const body = await response.json() as {
+      policy?: { totalCapitalKrw?: number; dailyLossLimitPercent?: number; weeklyLossLimitPercent?: number };
+    };
+    const policy = body.policy;
+    if (!policy) return { kind: 'unknown', text: UNKNOWN };
+    return {
+      kind: 'ok',
+      capital: typeof policy.totalCapitalKrw === 'number' ? policy.totalCapitalKrw : null,
+      dayPercent: typeof policy.dailyLossLimitPercent === 'number' ? policy.dailyLossLimitPercent : null,
+      weekPercent: typeof policy.weeklyLossLimitPercent === 'number' ? policy.weeklyLossLimitPercent : null,
+    };
+  } catch {
+    return { kind: 'unknown', text: UNKNOWN };
+  }
+}
+
+async function readOrders(signal: AbortSignal): Promise<OrderStatus> {
+  try {
+    const response = await authorizedFetch('/api/account-connections/status', { signal });
+    if (!response.ok) return { kind: 'unknown', text: UNKNOWN };
+    const body = await response.json() as {
+      providers?: Record<string, { configured?: boolean; displayName?: string }>;
+    };
+    const providers = body.providers ?? {};
+    const names = Object.entries(providers)
+      .filter(([, value]) => value?.configured === true)
+      .map(([id, value]) => value?.displayName ?? id);
+    return { kind: 'ok', connected: names.length, names };
+  } catch {
+    return { kind: 'unknown', text: UNKNOWN };
+  }
 }
 
 export default function FloorPage({ forceTab }: { forceTab?: Tab } = {}) {
@@ -68,55 +116,76 @@ export default function FloorPage({ forceTab }: { forceTab?: Tab } = {}) {
   const tab: Tab = forceTab ?? (location.startsWith('/trading') ? 'trading' : 'office');
   const [research, setResearch] = useState<ResearchStatus>({ kind: 'unknown', text: '불러오는 중' });
   const [auto, setAuto] = useState<AutoStatus>({ kind: 'unknown', text: '불러오는 중' });
+  const [risk, setRisk] = useState<RiskStatus>({ kind: 'unknown', text: '불러오는 중' });
+  const [orders, setOrders] = useState<OrderStatus>({ kind: 'unknown', text: '불러오는 중' });
 
   useEffect(() => {
     const controller = new AbortController();
     void readResearch(controller.signal).then((next) => { if (!controller.signal.aborted) setResearch(next); });
     void readAuto(controller.signal).then((next) => { if (!controller.signal.aborted) setAuto(next); });
+    void readRisk(controller.signal).then((next) => { if (!controller.signal.aborted) setRisk(next); });
+    void readOrders(controller.signal).then((next) => { if (!controller.signal.aborted) setOrders(next); });
     return () => controller.abort();
   }, []);
 
   const openRoom = useCallback((href: string) => navigate(href), [navigate]);
 
+  const riskText = risk.kind === 'ok'
+    ? [
+        risk.capital == null ? '자본 미확인' : wonText(risk.capital),
+        risk.dayPercent == null ? '일손실 미확인' : `일 -${risk.dayPercent}%`,
+        risk.weekPercent == null ? '주손실 미확인' : `주 -${risk.weekPercent}%`,
+      ].join(' · ')
+    : risk.text;
+
+  const orderText = orders.kind === 'ok'
+    ? orders.connected === 0 ? '연결 없음' : `연결 ${orders.connected}곳`
+    : orders.text;
+
   const states: Record<RoomId, RoomState> = {
     research: research.kind === 'ok'
       ? { text: `최근 조사 ${clockText(research.runAt)}`, tone: 'ok' }
       : { text: research.text, tone: 'idle' },
-    chart: { text: '상태 미연결', tone: 'idle' },
+    chart: { text: '화면에서 요청', tone: 'idle' },
     auto: auto.kind === 'ok'
       ? { text: auto.text, tone: auto.blocked ? 'error' : auto.active ? 'ok' : 'warn' }
       : { text: auto.text, tone: 'idle' },
-    desk: { text: '요약은 콘솔에', tone: 'idle' },
+    risk: risk.kind === 'ok'
+      ? { text: riskText, tone: 'warn' }
+      : { text: risk.text, tone: 'idle' },
+    order: orders.kind === 'ok'
+      ? { text: orders.names.length ? orders.names.join('·') : '연결 없음', tone: orders.connected ? 'ok' : 'idle' }
+      : { text: orders.text, tone: 'idle' },
+    record: { text: '일지 화면', tone: 'idle' },
   };
 
   const lines: FloorLine[] = [];
-  if (research.kind === 'ok') {
-    lines.push({ room: 'research', text: `최근 조사 ${clockText(research.runAt)} · ${research.status} · ${research.question}`, tone: 'ok' });
-  } else {
-    lines.push({ room: 'research', text: `리서치 기록 ${research.text}`, tone: 'idle' });
-  }
-  if (auto.kind === 'ok') {
-    lines.push({ room: 'auto', text: auto.blocked ? '안전 게이트가 주문을 막고 있습니다' : auto.active ? '자동매매 가동 중' : '자동매매 대기 (자동 실행 꺼짐)', tone: auto.blocked ? 'error' : auto.active ? 'ok' : 'warn' });
-  } else {
-    lines.push({ room: 'auto', text: `자동매매 상태 ${auto.text}`, tone: 'idle' });
-  }
+  lines.push(research.kind === 'ok'
+    ? { room: 'research', text: `최근 조사 ${clockText(research.runAt)} · ${research.status} · ${research.question}`, tone: 'ok' }
+    : { room: 'research', text: `리서치 기록 ${research.text}`, tone: 'idle' });
+  lines.push(auto.kind === 'ok'
+    ? { room: 'auto', text: auto.blocked ? '안전 게이트가 주문을 막고 있습니다' : auto.active ? '자동매매 가동 중' : '자동매매 대기 (자동 실행 꺼짐)', tone: auto.blocked ? 'error' : auto.active ? 'ok' : 'warn' }
+    : { room: 'auto', text: `자동매매 상태 ${auto.text}`, tone: 'idle' });
+  lines.push(risk.kind === 'ok'
+    ? { room: 'risk', text: riskText, tone: 'warn' }
+    : { room: 'risk', text: `한도 ${risk.text}`, tone: 'idle' });
+  lines.push(orders.kind === 'ok'
+    ? { room: 'order', text: orders.connected ? `거래소 연결 ${orders.connected}곳 — ${orders.names.join(', ')}` : '거래소 연결 없음 (계좌 화면에서 키 등록)', tone: orders.connected ? 'ok' : 'idle' }
+    : { room: 'order', text: `거래소 연결 ${orders.text}`, tone: 'idle' });
   lines.push({ room: 'chart', text: '차트분석은 화면에서 직접 요청합니다 (자동 실행 없음)', tone: 'idle' });
-  lines.push({ room: 'desk', text: '연구·차트·자동매매 결과는 증거가 아니며, 주문 권한은 회원 설정과 게이트를 따릅니다', tone: 'idle' });
+  lines.push({ room: 'record', text: '기록·보고는 일지 화면에서 확인합니다', tone: 'idle' });
+
+  const bulletin = auto.kind === 'ok' && auto.blocked
+    ? { text: '자동매매 차단 — 안전 게이트가 주문을 막고 있습니다', tone: 'error' as const }
+    : research.kind === 'ok'
+      ? { text: `최근 리서치 ${clockText(research.runAt)} · ${research.question}`, tone: 'ok' as const }
+      : { text: '표시할 상태를 확인하는 중입니다', tone: 'idle' as const };
 
   return (
     <div
       data-testid="pixel-floor-page"
-      style={{
-        height: '100%',
-        minHeight: 0,
-        display: 'flex',
-        flexDirection: 'column',
-        background: PIXEL.bg,
-        color: PIXEL.text,
-        fontFamily: PIXEL_SANS,
-      }}
+      style={{ height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column', background: PIXEL.bg, color: PIXEL.text, fontFamily: PIXEL_SANS }}
     >
-      {/* 상단 바 — 큰 탭 두 개 */}
       <header style={{ flexShrink: 0, borderBottom: `1px solid ${PIXEL.line}`, background: PIXEL.shell }}>
         <div style={{ display: 'flex', alignItems: 'stretch', gap: 6, padding: 6 }}>
           <div style={{ flex: 1, minWidth: 0 }}>
@@ -131,14 +200,7 @@ export default function FloorPage({ forceTab }: { forceTab?: Tab } = {}) {
             type="button"
             aria-label="설정"
             onClick={() => navigate(APP_ROUTES.settings)}
-            style={{
-              width: 44,
-              border: `1px solid ${PIXEL.line}`,
-              background: PIXEL.panel,
-              color: PIXEL.textMuted,
-              fontSize: 18,
-              cursor: 'pointer',
-            }}
+            style={{ width: 44, border: `1px solid ${PIXEL.line}`, background: PIXEL.panel, color: PIXEL.textMuted, fontSize: 18, cursor: 'pointer' }}
           >
             ⚙
           </button>
@@ -150,29 +212,16 @@ export default function FloorPage({ forceTab }: { forceTab?: Tab } = {}) {
           <>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <h1 style={{ margin: 0, fontSize: 17, color: PIXEL.gold, letterSpacing: '0.02em' }}>PIXEL TRADING FLOOR</h1>
-              <PixelChip tone="idle">직원 {Object.keys(states).length}명</PixelChip>
+              <PixelChip tone="idle">부서 6개</PixelChip>
               <span style={{ marginLeft: 'auto', fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>실제 상태만 표시</span>
             </div>
-            <div className="px-scanlines" style={{ flex: '0 0 auto', display: 'flex' }}>
-              <div style={{ flex: 1, minWidth: 0, display: 'flex' }}>
-                <OfficeScene states={states} onOpenRoom={openRoom} />
-              </div>
-            </div>
-            <div style={{ flex: '1 1 auto', minHeight: 150, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'stretch' }}>
-              <AgentConsole lines={lines} empty="아직 표시할 상태가 없습니다" style={{ flex: '1 1 320px' }} />
-              <PixelPanel title="오늘 요약" style={{ flex: '0 1 300px', minWidth: 240 }}>
-                <dl style={{ margin: 0, display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '4px 10px', fontFamily: PIXEL_MONO, fontSize: 11 }}>
-                  <dt style={{ color: PIXEL.textMuted }}>리서치</dt>
-                  <dd style={{ margin: 0, color: research.kind === 'ok' ? PIXEL.text : PIXEL.textMuted }}>
-                    {research.kind === 'ok' ? `최근 ${clockText(research.runAt)}` : research.text}
-                  </dd>
-                  <dt style={{ color: PIXEL.textMuted }}>자동매매</dt>
-                  <dd style={{ margin: 0, color: PIXEL.textMuted }}>{auto.kind === 'ok' ? auto.text : auto.text}</dd>
-                  <dt style={{ color: PIXEL.textMuted }}>주문 권한</dt>
-                  <dd style={{ margin: 0, color: PIXEL.textMuted }}>게이트가 막으면 실행 안 됨</dd>
-                </dl>
-              </PixelPanel>
-            </div>
+            <OfficeFloor
+              states={states}
+              bulletin={bulletin}
+              onOpenRoom={openRoom}
+              consoleLines={lines}
+              consoleEmpty="아직 표시할 상태가 없습니다"
+            />
           </>
         ) : (
           <>
@@ -194,7 +243,7 @@ export default function FloorPage({ forceTab }: { forceTab?: Tab } = {}) {
               />
               <TradeCard
                 title="자동매매"
-                subtitle="비트겟 실주문 · 업비트 현물 · 키움 주식"
+                subtitle="비트겟 실주문 · 업비트 현물 · 키움·토스 주식"
                 status={auto.kind === 'ok' ? auto.text : auto.text}
                 tone={auto.kind === 'ok' ? (auto.blocked ? 'error' : auto.active ? 'ok' : 'warn') : 'idle'}
                 onOpen={() => navigate(APP_ROUTES.autoTrading)}

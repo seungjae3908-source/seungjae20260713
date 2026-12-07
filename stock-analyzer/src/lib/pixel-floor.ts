@@ -40,22 +40,24 @@ export const PIXEL_MONO = "'GalmuriMono11', 'IBM Plex Mono', monospace";
 /** 픽셀 화면의 그림자 — 둥근 모서리 대신 딱 떨어지는 2px 그림자. */
 export const PIXEL_SHADOW = `0 2px 0 0 ${PIXEL.line}`;
 
-/** 사무실 방 정의 — 캐릭터 이름은 우리 것이고, 위치만 화면 구성이다. */
-export type RoomId = 'research' | 'chart' | 'auto' | 'desk';
+/** 사무실 부서 정의 — 한 층짜리 평면도에 배치한다. 부서 = 앱의 기능. */
+export type RoomId = 'research' | 'chart' | 'auto' | 'risk' | 'order' | 'record';
 
-export const ROOMS: ReadonlyArray<{
+export const DEPARTMENTS: ReadonlyArray<{
   id: RoomId;
   label: string;
   who: string;
   role: string;
-  /** 이 방에서 눌렀을 때 갈 곳 */
+  /** 이 부서를 눌렀을 때 갈 곳 */
   href: string;
   accent: string;
 }> = Object.freeze([
-  { id: 'research', label: '리서치룸', who: '리서처', role: 'AI 연구소', href: '/ai-research-team', accent: PIXEL.blue },
-  { id: 'chart', label: '차트데스크', who: '차티스트', role: 'AI 차트분석', href: '/ai-chart', accent: PIXEL.purple },
+  { id: 'research', label: '리서치부', who: '리서처', role: 'AI 연구소', href: '/ai-research-team', accent: PIXEL.blue },
+  { id: 'chart', label: '차트분석부', who: '차티스트', role: 'AI 차트분석', href: '/ai-chart', accent: PIXEL.purple },
   { id: 'auto', label: '자동매매실', who: '가드', role: '자동매매', href: '/auto-trading', accent: PIXEL.green },
-  { id: 'desk', label: '대표실', who: '대표', role: '오늘 요약', href: '/trading', accent: PIXEL.gold },
+  { id: 'risk', label: '리스크부', who: '리스크', role: '한도·자동정지', href: '/more', accent: PIXEL.red },
+  { id: 'order', label: '주문·체결', who: '오더', role: '계좌·주문', href: '/account', accent: PIXEL.gold },
+  { id: 'record', label: '기록·보고', who: '기록', role: '일지·리포트', href: '/journal', accent: PIXEL.textMuted },
 ] as const);
 
 /** 상태 한 줄 — 콘솔·말풍선에 쓰는 공통 모양. */

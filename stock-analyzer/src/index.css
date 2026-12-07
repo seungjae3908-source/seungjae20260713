@@ -716,3 +716,21 @@ input[type='search']::-webkit-search-results-decoration {
 @media (prefers-reduced-motion: reduce) {
   .px-bob, .px-blink { animation: none; }
 }
+
+/* 한 층짜리 평면도 — 폰 1열, 태블릿 2열, PC 3열. 같은 바닥이 이어진다. */
+.pixel-floor-plan { display: grid; grid-template-columns: minmax(0, 1fr); }
+.pixel-zone:focus-visible { outline: 1px solid #d5a72b; outline-offset: -1px; }
+.pixel-zone:hover { background: rgba(213, 167, 43, 0.05); }
+@media (min-width: 640px) {
+  .pixel-floor-plan { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pixel-zone:nth-child(2n) { border-right: none !important; }
+}
+@media (min-width: 1024px) {
+  .pixel-floor-plan { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .pixel-zone { border-right: 1px dashed #2c2c3d; }
+  .pixel-zone:nth-child(2n) { border-right: 1px dashed #2c2c3d; }
+  .pixel-zone:nth-child(3n) { border-right: none; }
+}
+@media (max-width: 639px) {
+  .pixel-zone { min-height: 148px !important; }
+}

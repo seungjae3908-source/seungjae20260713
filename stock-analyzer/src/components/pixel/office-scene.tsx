@@ -1,107 +1,78 @@
 /**
  * PIXEL FLOOR — 사무실 장면.
  *
- * 방 4개에 직원이 있고, 말풍선·램프·콘솔 문구는 **서버에서 온 실제 상태**만 쓴다.
- * 상태를 모르면 말풍선에 '확인 불가'라고 쓴다(0 이나 정상으로 꾸미지 않는다).
+ * 방을 칸칸이 나눈 박스가 아니라 **한 층짜리 평면도 하나**다. 부서는 그 안의 구역이고,
+ * 벽·바닥·조명이 한 장면으로 이어진다. 구역 경계는 반벽(얇은 선)으로만 표시한다.
+ *
+ * 상태 규칙: 말풍선·램프·콘솔은 서버 응답만 쓴다. 모르면 '확인 불가'.
  */
 import type { CSSProperties } from 'react';
-import { PIXEL, PIXEL_MONO, PIXEL_SANS, ROOMS, type FloorLine, type RoomId, toneColour } from '@/lib/pixel-floor';
+import { DEPARTMENTS, PIXEL, PIXEL_MONO, PIXEL_SANS, type FloorLine, type RoomId, toneColour } from '@/lib/pixel-floor';
 import { SPRITES } from './sprites';
-import { PixelChip, PixelPanel, PixelSprite } from './ui';
+import { PixelPanel, PixelSprite } from './ui';
 
 export type RoomState = { text: string; tone: FloorLine['tone'] };
 
 const FLOOR_TILE = [
-  `repeating-linear-gradient(90deg, ${PIXEL.lineSoft} 0 1px, transparent 1px 20px)`,
-  `repeating-linear-gradient(0deg, ${PIXEL.lineSoft} 0 1px, transparent 1px 20px)`,
-  `linear-gradient(180deg, #12121c 0%, #15151f 100%)`,
+  `repeating-linear-gradient(90deg, ${PIXEL.lineSoft} 0 1px, transparent 1px 22px)`,
+  `repeating-linear-gradient(0deg, ${PIXEL.lineSoft} 0 1px, transparent 1px 22px)`,
+  `linear-gradient(180deg, #14141f 0%, #101019 100%)`,
 ].join(', ');
 
-function Window({ accent }: { accent: string }) {
+function Monitor({ accent, busy, big = false }: { accent: string; busy: boolean; big?: boolean }) {
   return (
-    <div
-      aria-hidden="true"
-      style={{
-        position: 'absolute',
-        top: 12,
-        right: 12,
-        width: 62,
-        height: 34,
-        border: `1px solid ${PIXEL.line}`,
-        background: '#080b14',
-        overflow: 'hidden',
-      }}
-    >
-      <div style={{ position: 'absolute', inset: 0, background: `radial-gradient(circle at 70% 30%, ${accent}33, transparent 60%)` }} />
-      <span style={{ position: 'absolute', top: 6, left: 8, width: 2, height: 2, background: PIXEL.text }} />
-      <span style={{ position: 'absolute', top: 14, left: 30, width: 2, height: 2, background: PIXEL.textMuted }} />
-      <span style={{ position: 'absolute', top: 22, left: 46, width: 2, height: 2, background: PIXEL.text }} />
-      <span aria-hidden="true" style={{ position: 'absolute', left: 30, top: 0, bottom: 0, width: 1, background: PIXEL.line }} />
+    <div aria-hidden="true" style={{ position: 'relative', width: big ? 52 : 38, height: big ? 30 : 22, background: '#07070d', border: `1px solid ${PIXEL.line}` }}>
+      <div style={{ margin: 2, height: big ? 22 : 14, background: accent, opacity: busy ? 0.55 : 0.2 }} />
     </div>
   );
 }
 
-function Plant() {
-  return (
-    <div aria-hidden="true" style={{ position: 'absolute', left: 10, top: 44, width: 14, height: 26 }}>
-      <div style={{ position: 'absolute', bottom: 0, left: 2, width: 10, height: 8, background: '#4a3220', border: `1px solid ${PIXEL.line}` }} />
-      <div style={{ position: 'absolute', bottom: 8, left: 4, width: 6, height: 8, background: PIXEL.green, opacity: 0.7 }} />
-      <div style={{ position: 'absolute', bottom: 14, left: 1, width: 5, height: 6, background: PIXEL.green, opacity: 0.5 }} />
-      <div style={{ position: 'absolute', bottom: 14, left: 8, width: 5, height: 7, background: PIXEL.green, opacity: 0.6 }} />
-    </div>
-  );
-}
-
-function Lamp({ tone }: { tone: FloorLine['tone'] }) {
-  const colour = tone === 'idle' ? PIXEL.goldDim : toneColour(tone);
-  const lit = tone !== 'idle';
-  return (
-    <div aria-hidden="true" style={{ position: 'absolute', right: 16, bottom: 22, width: 16, height: 74 }}>
-      <div style={{ position: 'absolute', bottom: 0, left: 2, width: 12, height: 3, background: PIXEL.line }} />
-      <div style={{ position: 'absolute', bottom: 3, left: 7, width: 2, height: 52, background: PIXEL.line }} />
-      <div
-        style={{
-          position: 'absolute',
-          top: 0,
-          left: 1,
-          width: 14,
-          height: 12,
-          background: lit ? colour : PIXEL.panelAlt,
-          border: `1px solid ${lit ? colour : PIXEL.line}`,
-          boxShadow: lit ? `0 0 18px ${colour}` : 'none',
-        }}
-      />
-      <div style={{ position: 'absolute', top: 12, left: 5, width: 6, height: 2, background: lit ? colour : PIXEL.line, opacity: 0.6 }} />
-    </div>
-  );
-}
-
-function Desk({ accent, busy }: { accent: string; busy: boolean }) {
-  return (
-    <div aria-hidden="true" style={{ position: 'absolute', left: 108, bottom: 20, width: 78, height: 42 }}>
-      {/* 모니터 */}
-      <div style={{ position: 'absolute', bottom: 18, left: 6, width: 38, height: 24, background: '#07070d', border: `1px solid ${PIXEL.line}` }}>
-        <div style={{ margin: 2, height: 16, background: accent, opacity: busy ? 0.55 : 0.22 }} />
-        <div style={{ margin: '0 2px', height: 1, background: '#07070d' }} />
+function Desk({ accent, busy, variant }: { accent: string; busy: boolean; variant: 'desk' | 'rack' | 'shelf' }) {
+  if (variant === 'rack') {
+    return (
+      <div aria-hidden="true" style={{ position: 'relative', width: 54, height: 46, display: 'flex', flexDirection: 'column', gap: 2 }}>
+        {[0, 1, 2].map((row) => (
+          <div key={row} style={{ flex: 1, border: `1px solid ${PIXEL.line}`, background: '#12121a', display: 'flex', alignItems: 'center', gap: 3, paddingLeft: 3 }}>
+            <span style={{ width: 3, height: 3, background: row === 0 && busy ? PIXEL.green : PIXEL.goldDim }} />
+            <span style={{ flex: 1, height: 2, background: PIXEL.line }} />
+          </div>
+        ))}
       </div>
-      <div style={{ position: 'absolute', bottom: 14, left: 22, width: 6, height: 4, background: PIXEL.line }} />
-      {/* 책상 */}
-      <div style={{ position: 'absolute', bottom: 8, left: 0, right: 0, height: 6, background: '#3a2a1c', border: `1px solid ${PIXEL.line}` }} />
-      <div style={{ position: 'absolute', bottom: 0, left: 6, width: 4, height: 8, background: '#3a2a1c' }} />
-      <div style={{ position: 'absolute', bottom: 0, right: 6, width: 4, height: 8, background: '#3a2a1c' }} />
-      {/* 서류 더미 */}
-      <div style={{ position: 'absolute', bottom: 14, right: 6, width: 14, height: 4, background: PIXEL.textMuted, opacity: 0.35 }} />
+    );
+  }
+  if (variant === 'shelf') {
+    return (
+      <div aria-hidden="true" style={{ position: 'relative', width: 46, height: 40, border: `1px solid ${PIXEL.line}`, background: '#161620', display: 'flex', flexDirection: 'column', justifyContent: 'space-evenly', padding: '2px 3px' }}>
+        {[0, 1, 2].map((row) => (
+          <div key={row} style={{ display: 'flex', gap: 2 }}>
+            <span style={{ width: 5, height: 7, background: accent, opacity: 0.5 }} />
+            <span style={{ width: 5, height: 7, background: PIXEL.textMuted, opacity: 0.35 }} />
+            <span style={{ width: 5, height: 7, background: accent, opacity: 0.3 }} />
+            <span style={{ width: 5, height: 7, background: PIXEL.textMuted, opacity: 0.25 }} />
+          </div>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div aria-hidden="true" style={{ position: 'relative', width: 72, height: 40 }}>
+      <div style={{ position: 'absolute', top: 0, left: 4 }}><Monitor accent={accent} busy={busy} /></div>
+      <div style={{ position: 'absolute', top: 22, left: 20, width: 5, height: 4, background: PIXEL.line }} />
+      <div style={{ position: 'absolute', bottom: 6, left: 0, right: 0, height: 5, background: '#3a2a1c', border: `1px solid ${PIXEL.line}` }} />
+      <div style={{ position: 'absolute', bottom: 0, left: 6, width: 3, height: 6, background: '#3a2a1c' }} />
+      <div style={{ position: 'absolute', bottom: 0, right: 6, width: 3, height: 6, background: '#3a2a1c' }} />
     </div>
   );
 }
 
-function Room({
+function Zone({
   id,
   label,
   who,
   role,
   accent,
   state,
+  last,
   onOpen,
 }: {
   id: RoomId;
@@ -110,103 +81,160 @@ function Room({
   role: string;
   accent: string;
   state: RoomState;
+  last: boolean;
   onOpen: () => void;
 }) {
   const sprite = SPRITES[id];
   const busy = state.tone === 'ok' || state.tone === 'warn' || state.tone === 'error';
+  const variant = id === 'auto' ? 'rack' : id === 'record' ? 'shelf' : 'desk';
   return (
     <button
       type="button"
       onClick={onOpen}
       aria-label={`${label} — ${who}, ${role}. ${state.text}`}
+      className="pixel-zone"
       style={{
         position: 'relative',
         textAlign: 'left',
-        height: '100%',
-        minHeight: 196,
+        minHeight: 176,
         padding: 0,
-        border: `1px solid ${PIXEL.line}`,
-        background: PIXEL.shell,
+        background: 'transparent',
+        border: 'none',
+        borderRight: last ? 'none' : `1px dashed ${PIXEL.line}`,
+        borderBottom: `1px dashed ${PIXEL.line}`,
         cursor: 'pointer',
-        overflow: 'hidden',
         display: 'block',
         width: '100%',
       }}
     >
-      <div aria-hidden="true" style={{ position: 'absolute', inset: 0, background: '#1a1a26' }} />
-      <div aria-hidden="true" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '58%', backgroundImage: FLOOR_TILE, borderTop: `1px solid ${PIXEL.line}` }} />
-      <div aria-hidden="true" style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 3, background: accent, opacity: 0.5 }} />
-      <Window accent={accent} />
-      <Plant />
-
-      {/* 방 이름 + 직무 */}
-      <div style={{ position: 'absolute', top: 6, left: 8, right: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
-        <span style={{ fontFamily: PIXEL_SANS, fontSize: 12, color: PIXEL.text, textShadow: '1px 1px 0 #000' }}>{label}</span>
-        <span style={{ marginLeft: 'auto', fontFamily: PIXEL_MONO, fontSize: 9, color: PIXEL.textMuted }}>{role}</span>
+      {/* 구역 표시 — 바닥에 붙은 이름표 */}
+      <div style={{ position: 'absolute', top: 6, left: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
+        <span style={{ width: 6, height: 6, background: accent }} aria-hidden="true" />
+        <span style={{ fontFamily: PIXEL_SANS, fontSize: 12, color: PIXEL.text }}>{label}</span>
+        <span style={{ fontFamily: PIXEL_MONO, fontSize: 9, color: PIXEL.textMuted }}>{role}</span>
       </div>
 
-      {/* 직원 + 말풍선 */}
-      <div style={{ position: 'absolute', left: 10, bottom: 14, display: 'flex', flexDirection: 'column', gap: 4 }}>
-        <div
-          style={{
-            maxWidth: 150,
-            padding: '3px 6px',
-            background: PIXEL.panelAlt,
-            border: `1px solid ${toneColour(state.tone)}`,
-            fontFamily: PIXEL_MONO,
-            fontSize: 9.5,
-            lineHeight: 1.5,
-            color: toneColour(state.tone),
-            display: '-webkit-box',
-            WebkitLineClamp: 2,
-            WebkitBoxOrient: 'vertical',
-            overflow: 'hidden',
-          }}
-        >
-          {state.text}
+      {/* 직원 */}
+      <div style={{ position: 'absolute', left: 12, bottom: 12, display: 'flex', alignItems: 'flex-end', gap: 8 }}>
+        <div className={busy ? 'px-bob' : undefined}>
+          <PixelSprite rows={sprite.rows} palette={sprite.palette} scale={6} label={`${who} 캐릭터`} />
         </div>
-        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6 }}>
-          <div className={busy ? 'px-bob' : undefined} style={{ filter: busy ? 'drop-shadow(0 0 6px rgba(255,255,255,0.08))' : 'none' }}>
-            <PixelSprite rows={sprite.rows} palette={sprite.palette} scale={7} label={`${who} 캐릭터`} />
-          </div>
-          <span style={{ fontFamily: PIXEL_SANS, fontSize: 11, color: PIXEL.text, paddingBottom: 2 }}>{who}</span>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 3, paddingBottom: 3, maxWidth: 132 }}>
+          <span style={{ fontFamily: PIXEL_SANS, fontSize: 11, color: PIXEL.text }}>{who}</span>
+          <span
+            style={{
+              fontFamily: PIXEL_MONO,
+              fontSize: 9.5,
+              lineHeight: 1.5,
+              color: toneColour(state.tone),
+              border: `1px solid ${toneColour(state.tone)}`,
+              background: PIXEL.panel,
+              padding: '2px 5px',
+              display: '-webkit-box',
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: 'vertical',
+              overflow: 'hidden',
+            }}
+          >
+            {state.text}
+          </span>
         </div>
       </div>
 
-      <Desk accent={accent} busy={busy} />
+      {/* 가구 */}
+      <div style={{ position: 'absolute', right: 14, bottom: 18 }}>
+        <Desk accent={accent} busy={busy} variant={variant} />
+      </div>
       <Lamp tone={state.tone} />
     </button>
   );
 }
 
-export function OfficeScene({
-  states,
-  onOpenRoom,
-}: {
-  states: Record<RoomId, RoomState>;
-  onOpenRoom: (href: string) => void;
-}) {
+function Lamp({ tone }: { tone: FloorLine['tone'] }) {
+  const colour = tone === 'idle' ? PIXEL.goldDim : toneColour(tone);
+  const lit = tone !== 'idle';
+  return (
+    <div aria-hidden="true" style={{ position: 'absolute', right: 4, bottom: 34, width: 6, height: 44 }}>
+      <div style={{ position: 'absolute', bottom: 0, left: 1, width: 4, height: 2, background: PIXEL.line }} />
+      <div style={{ position: 'absolute', bottom: 2, left: 2, width: 1, height: 32, background: PIXEL.line }} />
+      <div style={{ position: 'absolute', top: 0, left: 0, width: 6, height: 8, background: lit ? colour : PIXEL.panelAlt, border: `1px solid ${lit ? colour : PIXEL.line}`, boxShadow: lit ? `0 0 10px ${colour}` : 'none' }} />
+    </div>
+  );
+}
+
+/** 전광판 — 오늘 상태 한 줄. */
+function Bulletin({ text, tone }: { text: string; tone: FloorLine['tone'] }) {
   return (
     <div
-      className="pixel-office-grid grid w-full grid-cols-1 gap-2 sm:grid-cols-2"
-      style={{ gridAutoRows: '214px', minHeight: 0, alignContent: 'start' }}
+      aria-live="polite"
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 8,
+        padding: '5px 10px',
+        borderBottom: `1px solid ${PIXEL.line}`,
+        background: '#0b0b13',
+        fontFamily: PIXEL_MONO,
+        fontSize: 10.5,
+        color: toneColour(tone),
+        minHeight: 26,
+        overflow: 'hidden',
+      }}
     >
-      {ROOMS.map((room) => (
-        <Room key={room.id} {...room} state={states[room.id]} onOpen={() => onOpenRoom(room.href)} />
-      ))}
+      <span className={tone === 'ok' ? 'px-blink' : undefined} aria-hidden="true">●</span>
+      <span style={{ color: PIXEL.gold }}>전광판</span>
+      <span style={{ color: PIXEL.textMuted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{text}</span>
+    </div>
+  );
+}
+
+/**
+ * 한 층짜리 사무실. 바깥 테두리 하나, 그 안에 6개 부서 구역 + 로비(콘솔).
+ * 좁은 화면에서는 같은 바닥이 세로로 이어지고, 넓은 화면에서는 3열로 펼쳐진다.
+ */
+export function OfficeFloor({
+  states,
+  bulletin,
+  onOpenRoom,
+  consoleLines,
+  consoleEmpty,
+}: {
+  states: Record<RoomId, RoomState>;
+  bulletin: { text: string; tone: FloorLine['tone'] };
+  onOpenRoom: (href: string) => void;
+  consoleLines: FloorLine[];
+  consoleEmpty: string;
+}) {
+  return (
+    <div style={{ border: `1px solid ${PIXEL.line}`, background: PIXEL.shell, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+      <Bulletin text={bulletin.text} tone={bulletin.tone} />
+      <div className="pixel-floor-plan px-scanlines" style={{ backgroundImage: FLOOR_TILE }}>
+        {DEPARTMENTS.map((zone, index) => (
+          <Zone
+            key={zone.id}
+            {...zone}
+            state={states[zone.id]}
+            last={index % 3 === 2}
+            onOpen={() => onOpenRoom(zone.href)}
+          />
+        ))}
+      </div>
+      <div style={{ borderTop: `2px solid ${PIXEL.line}`, padding: 8, background: PIXEL.bg }}>
+        <AgentConsole lines={consoleLines} empty={consoleEmpty} />
+      </div>
     </div>
   );
 }
 
 /** AGENT CONSOLE — 실제 상태 줄만 쌓는다. */
 export function AgentConsole({ lines, empty, style }: { lines: FloorLine[]; empty: string; style?: CSSProperties }) {
-  const label = (id: RoomId) => ROOMS.find((room) => room.id === id)?.who ?? '';
+  const label = (id: RoomId) => DEPARTMENTS.find((room) => room.id === id)?.who ?? '';
   return (
     <PixelPanel
       title="Agent Console"
       right={<span style={{ fontFamily: PIXEL_MONO, fontSize: 10 }}>{lines.length}줄</span>}
       style={{ minHeight: 0, ...style }}
-      bodyStyle={{ padding: 0, minHeight: 0, overflowY: 'auto' }}
+      bodyStyle={{ padding: 0, minHeight: 0, maxHeight: 180, overflowY: 'auto' }}
     >
       {lines.length === 0 ? (
         <p style={{ margin: 0, padding: '10px 12px', fontFamily: PIXEL_MONO, fontSize: 11, color: PIXEL.textMuted }}>{empty}</p>
@@ -215,18 +243,9 @@ export function AgentConsole({ lines, empty, style }: { lines: FloorLine[]; empt
           {lines.map((line, index) => (
             <li
               key={`${line.room}-${index}`}
-              style={{
-                display: 'flex',
-                gap: 8,
-                alignItems: 'baseline',
-                padding: '4px 10px',
-                fontFamily: PIXEL_MONO,
-                fontSize: 11,
-                lineHeight: 1.6,
-                color: toneColour(line.tone),
-              }}
+              style={{ display: 'flex', gap: 8, alignItems: 'baseline', padding: '4px 10px', fontFamily: PIXEL_MONO, fontSize: 11, lineHeight: 1.6, color: toneColour(line.tone) }}
             >
-              <span aria-hidden="true" style={{ color: toneColour(line.tone) }}>▸</span>
+              <span aria-hidden="true">▸</span>
               <span style={{ color: PIXEL.textMuted, flexShrink: 0 }}>{label(line.room)}</span>
               <span style={{ minWidth: 0, wordBreak: 'break-word' }}>{line.text}</span>
             </li>
@@ -236,5 +255,3 @@ export function AgentConsole({ lines, empty, style }: { lines: FloorLine[]; empt
     </PixelPanel>
   );
 }
-
-export { PixelChip };

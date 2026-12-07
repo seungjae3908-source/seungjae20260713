@@ -38,8 +38,16 @@ export const SPRITES = {
     rows: BODY,
     palette: { h: HAIR_GREY, s: SKIN, g: '#0d0d14', b: PIXEL.green, p: '#2c2c3d' },
   },
-  desk: {
+  risk: {
     rows: BODY,
-    palette: { h: HAIR_DARK, s: SKIN, g: PIXEL.gold, b: PIXEL.gold, p: '#2c2c3d' },
+    palette: { h: HAIR_GREY, s: SKIN, g: '#0d0d14', b: PIXEL.red, p: '#2c2c3d' },
+  },
+  order: {
+    rows: BODY,
+    palette: { h: HAIR_DARK, s: SKIN, g: '#0d0d14', b: PIXEL.gold, p: '#2c2c3d' },
+  },
+  record: {
+    rows: BODY,
+    palette: { h: HAIR_BROWN, s: SKIN, g: '#0d0d14', b: '#6f7c8c', p: '#2c2c3d' },
   },
 } as const;
