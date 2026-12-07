@@ -74,10 +74,19 @@ export const MA_CONFIG: { period: MaPeriod; color: string; label: string }[] = [
 export function PriceChart({
   candles,
   visibleMas,
+  bollinger,
+  showVolume = true,
 }: {
   candles: Candle[];
   indicators?: IndicatorSeries;
   visibleMas?: MaPeriod[];
+  /** 볼린저밴드(20, 2σ). 계산된 값만 그대로 그린다. */
+  bollinger?: {
+    upper: Array<{ time: number; value: number }>;
+    middle: Array<{ time: number; value: number }>;
+    lower: Array<{ time: number; value: number }>;
+  };
+  showVolume?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -114,15 +123,17 @@ export function PriceChart({
       priceFormat: { type: 'volume' },
     });
     volSeries.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
-    volSeries.setData(
-      candles.map(
-        (c): HistogramData => ({
-          time: c.time as Time,
-          value: c.volume,
-          color: c.close >= c.open ? 'rgba(34,197,94,0.4)' : 'rgba(239,68,68,0.4)',
-        }),
-      ),
-    );
+    if (showVolume) {
+      volSeries.setData(
+        candles.map(
+          (c): HistogramData => ({
+            time: c.time as Time,
+            value: c.volume,
+            color: c.close >= c.open ? 'rgba(34,197,94,0.4)' : 'rgba(239,68,68,0.4)',
+          }),
+        ),
+      );
+    }
 
     const enabled = visibleMas ?? MA_CONFIG.map((m) => m.period);
     for (const { period, color } of MA_CONFIG) {
@@ -133,12 +144,24 @@ export function PriceChart({
       s.setData(data);
     }
 
+    // 볼린저밴드 — 서버가 계산한 값만 그린다(캔들 수가 모자라면 선이 늦게 시작한다).
+    if (bollinger) {
+      const band = (points: Array<{ time: number; value: number }>, color: string) => {
+        if (points.length === 0) return;
+        const s = chart.addLineSeries({ color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
+        s.setData(points.map((p): LineData => ({ time: p.time as Time, value: p.value })));
+      };
+      band(bollinger.upper, 'rgba(168,85,247,0.55)');
+      band(bollinger.middle, 'rgba(255,255,255,0.22)');
+      band(bollinger.lower, 'rgba(168,85,247,0.55)');
+    }
+
     chart.timeScale().fitContent();
     return () => {
       chart.remove();
       chartRef.current = null;
     };
-  }, [candles, visibleMas]);
+  }, [candles, visibleMas, bollinger, showVolume]);
 
   return <div ref={ref} className="w-full" />;
 }

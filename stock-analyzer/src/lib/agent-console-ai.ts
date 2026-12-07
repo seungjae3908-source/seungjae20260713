@@ -1,0 +1,177 @@
+/**
+ * AGENT CONSOLE — LLM 해설 한 콜.
+ *
+ * - 새 공급자를 만들지 않고 기존 `/api/ai/chat`(Gemini 우선 → Groq 폴백)을 쓴다.
+ * - 숫자는 서버가 계산한 요약을 그대로 넣고, 모델에는 해설만 요청한다.
+ * - 같은 조건(종목·시간봉·마지막 봉·신호)이면 캐시를 재사용해 무료 쿼터를 아낀다.
+ * - 실패하면 예외를 던지지 않고 사유를 돌려준다(화면은 규칙 기반 로그로 계속 동작).
+ */
+import { authorizedFetch } from './auth-fetch.ts';
+import type { ChartBoardSummary } from './chart-summary.ts';
+import type { AnalysisMarket } from './analysis-selection';
+
+export type AgentExplanation = {
+  lines: string[];
+  provider: string | null;
+  model: string | null;
+  cached: boolean;
+};
+
+export type AgentExplanationFailure = {
+  code: string;
+  message: string;
+};
+
+const CACHE_TTL_MS = 10 * 60_000;
+const MIN_REQUEST_INTERVAL_MS = 3 * 60_000;
+
+const cache = new Map<string, { at: number; value: AgentExplanation }>();
+const lastRequestAt = new Map<string, number>();
+
+function moneyText(value: number): string {
+  return value.toLocaleString('ko-KR', { maximumFractionDigits: 4 });
+}
+
+function ratioText(value: number | null): string {
+  return value == null || !Number.isFinite(value) ? '—' : `${value.toFixed(2)}배`;
+}
+
+export function explanationSignature(input: {
+  market: AnalysisMarket;
+  symbol: string;
+  timeframe: string;
+  lastCandleTime: number | null;
+  summary: ChartBoardSummary;
+}): string {
+  return [
+    input.market,
+    input.symbol,
+    input.timeframe,
+    input.lastCandleTime ?? 'na',
+    input.summary.signal,
+    input.summary.trend,
+    input.summary.rsi14 == null ? 'na' : input.summary.rsi14.toFixed(0),
+  ].join('|');
+}
+
+/** 모델에 보내는 메시지 — 사실(숫자)만 넣고 해설만 요청한다. */
+export function buildExplanationMessage(input: {
+  market: AnalysisMarket;
+  symbol: string;
+  displayName: string;
+  timeframeLabel: string;
+  summary: ChartBoardSummary;
+  dataStatusLabel: string;
+}): string {
+  const { summary } = input;
+  return [
+    '[에이전트 콘솔 해설 요청]',
+    `종목: ${input.displayName} (${input.symbol}) · 시장: ${input.market} · 시간봉: ${input.timeframeLabel}`,
+    `현재가: ${moneyText(summary.latestClose)} · 직전 봉 대비: ${summary.changePercent == null ? '—' : `${summary.changePercent.toFixed(2)}%`}`,
+    `추세: ${summary.trend} · 신호: ${summary.signal} · 완료 봉: ${summary.closedCandles}`,
+    `RSI14: ${summary.rsi14 == null ? '—' : summary.rsi14.toFixed(1)} · MACD hist: ${summary.macdHistogram == null ? '—' : summary.macdHistogram.toFixed(2)} · 거래량(20): ${ratioText(summary.volumeRatio20)}`,
+    `지지: ${moneyText(summary.support)} · 저항: ${moneyText(summary.resistance)} · 무효화: ${moneyText(summary.invalidationReference)}`,
+    `데이터 상태: ${input.dataStatusLabel}`,
+    '요청: 위 수치만 근거로 3줄 이내로 해설하세요. 각 줄은 "추세:", "리스크:", "반대의견:"로 시작하고 40자 이내로 쓰세요.',
+    '새 숫자를 만들지 말고, 매수·매도 지시나 수익 보장·목표가 단정 표현은 쓰지 마세요.',
+  ].join('\n');
+}
+
+/** 모델 응답을 콘솔 줄로 자른다. 목록 기호/번호는 제거하고 3줄까지만 남긴다. */
+export function splitExplanationAnswer(answer: string): string[] {
+  return answer
+    .split(/\r?\n/u)
+    .map((line) => line.replace(/^\s*(?:[-*•·]|\d+[.)])\s*/u, '').trim())
+    .filter((line) => line.length > 0)
+    .slice(0, 3)
+    .map((line) => (line.length > 90 ? `${line.slice(0, 88)}…` : line));
+}
+
+export async function fetchAgentExplanation(input: {
+  market: AnalysisMarket;
+  symbol: string;
+  displayName: string;
+  timeframe: string;
+  timeframeLabel: string;
+  summary: ChartBoardSummary;
+  dataStatusLabel: string;
+  lastCandleTime: number | null;
+  signal: AbortSignal;
+}): Promise<{ ok: true; value: AgentExplanation } | { ok: false; failure: AgentExplanationFailure }> {
+  const key = explanationSignature(input);
+  const cached = cache.get(key);
+  if (cached && Date.now() - cached.at < CACHE_TTL_MS) {
+    return { ok: true, value: { ...cached.value, cached: true } };
+  }
+  if (Date.now() - (lastRequestAt.get(key) ?? 0) < MIN_REQUEST_INTERVAL_MS) {
+    return { ok: false, failure: { code: 'AI_CONSOLE_COOLDOWN', message: '해설 요청 간격 대기 중' } };
+  }
+  lastRequestAt.set(key, Date.now());
+
+  try {
+    const response = await authorizedFetch('/api/ai/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: buildExplanationMessage(input),
+        context: {
+          market: input.market,
+          symbol: input.symbol,
+          displayName: input.displayName,
+          ticker: input.symbol,
+          timeframe: input.timeframe,
+        },
+      }),
+      signal: input.signal,
+    });
+    const payload = await response.json().catch(() => null) as {
+      ok?: boolean;
+      answer?: string;
+      provider?: string | null;
+      model?: string | null;
+      error?: string;
+      message?: string;
+    } | null;
+    if (!response.ok || !payload?.ok) {
+      const code = payload?.error ?? `HTTP_${response.status}`;
+      return {
+        ok: false,
+        failure: {
+          code,
+          message: code === 'AI_CHAT_RATE_LIMITED'
+            ? '해설 요청이 많아 잠시 대기합니다'
+            : payload?.message ?? 'AI 해설을 받지 못했습니다',
+        },
+      };
+    }
+    const lines = splitExplanationAnswer(payload.answer ?? '');
+    if (lines.length === 0) {
+      return { ok: false, failure: { code: 'AI_CONSOLE_EMPTY', message: 'AI 해설이 비어 있습니다' } };
+    }
+    const value: AgentExplanation = {
+      lines,
+      provider: payload.provider ?? null,
+      model: payload.model ?? null,
+      cached: false,
+    };
+    cache.set(key, { at: Date.now(), value });
+    return { ok: true, value };
+  } catch (cause) {
+    if (input.signal.aborted) {
+      return { ok: false, failure: { code: 'AI_CONSOLE_ABORTED', message: '요청 취소' } };
+    }
+    return {
+      ok: false,
+      failure: {
+        code: 'AI_CONSOLE_FAILED',
+        message: cause instanceof Error ? cause.message : 'AI 해설을 받지 못했습니다',
+      },
+    };
+  }
+}
+
+/** 테스트용 — 캐시/간격 상태를 비운다. */
+export function resetAgentExplanationCache(): void {
+  cache.clear();
+  lastRequestAt.clear();
+}

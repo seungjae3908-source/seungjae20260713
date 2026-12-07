@@ -51,6 +51,7 @@ import {
 } from '@/lib/chart-indicator-engine';
 import { analyzeChartStructure, type ChartStructureResult } from '@/lib/chart-structure-engine';
 import { buildChartWaveTrendOverlay, type ChartWaveTrendOverlay } from '@/lib/chart-wave-trend';
+import { computePriceLevels as computeLevels, type PriceLevels } from '@/lib/chart-levels';
 import {
   UNIFIED_CHART_TIMEFRAMES,
   UnifiedChartDataError,
@@ -90,15 +91,6 @@ type SearchCandidate = {
   market: AnalysisMarket;
   price: number | null;
   changePercent: number | null;
-};
-
-type PriceLevels = {
-  support: number;
-  support2: number;
-  resistance: number;
-  resistance2: number;
-  targetReference: number;
-  invalidationReference: number;
 };
 
 type TimelineItem = {
@@ -348,28 +340,6 @@ async function searchCandidates(
     }))
     .filter((row) => row.symbol.includes(needle))
     .slice(0, 30);
-}
-
-function computeLevels(candles: NormalizedChartCandle[], indicators: ChartIndicatorResult): PriceLevels | null {
-  const latest = candles.at(-1);
-  if (!latest) return null;
-  const history = candles.filter((row) => row.isClosed).slice(-100, -1);
-  const fallback = Math.max(indicators.latest?.atr14 ?? 0, latest.close * 0.008);
-  const lows = history.map((row) => row.low).filter((price) => price < latest.close).sort((a, b) => b - a);
-  const highs = history.map((row) => row.high).filter((price) => price > latest.close).sort((a, b) => a - b);
-  const support = lows[0] ?? latest.close - fallback;
-  const support2 = lows.find((price) => price < support * 0.995) ?? support - fallback;
-  const resistance = highs[0] ?? latest.close + fallback;
-  const resistance2 = highs.find((price) => price > resistance * 1.005) ?? resistance + fallback;
-  const risk = Math.max(latest.close - support, fallback);
-  return {
-    support,
-    support2,
-    resistance,
-    resistance2,
-    targetReference: Math.max(resistance2, latest.close + risk * 1.8),
-    invalidationReference: Math.max(Number.EPSILON, Math.min(support, latest.close - risk)),
-  };
 }
 
 function buildCurrentAnalysis(input: {

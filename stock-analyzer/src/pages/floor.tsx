@@ -1,8 +1,8 @@
 /**
  * `/` PIXEL FLOOR — 앱의 첫 화면이자 뼈대.
  *
- * 위에 큰 탭 두 개: 사무실 / 트레이딩. 사무실은 한 층짜리 평면도(부서 6개 + 로비 콘솔),
- * 트레이딩은 남긴 세 기능(연구소·차트분석·자동매매)의 입구다.
+ * 위에 큰 탭 두 개: 연구소 / 트레이딩. 연구소는 4시장 선택 → 차트 → 평면도(부서 6개) →
+ * 차트 분석 → 에이전트 콘솔 순서이고, 트레이딩은 4시장 선택 → 차트 → 대시보드 → 자동매매 설정이다.
  *
  * 정직 규칙: 서버 상태를 못 읽으면 0 이나 '정상'이 아니라 '확인 불가'로 쓴다.
  */
@@ -10,8 +10,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/lib/auth';
 import { useLocation } from 'wouter';
 import { OfficeFloor, type RoomState } from '@/components/pixel/office-scene';
-import { PixelButton, PixelChip, PixelPanel, PixelTabs } from '@/components/pixel/ui';
+import { PixelTabs } from '@/components/pixel/ui';
+import { TradingConsole } from '@/components/pixel/trading-console';
 import { authorizedFetch } from '@/lib/auth-fetch';
+import { selectionQuery, type AnalysisSelection } from '@/lib/analysis-selection';
 import { PIXEL, PIXEL_MONO, PIXEL_SANS, clockText, wonText, type FloorLine, type RoomId } from '@/lib/pixel-floor';
 import { APP_ROUTES } from '@/lib/app-navigation';
 
@@ -131,6 +133,7 @@ export default function FloorPage({ forceTab }: { forceTab?: Tab } = {}) {
   const auth = useAuth();
   const now = useClock();
   const memberName = auth.displayName?.trim() || '회원';
+  // 연구소가 첫 화면이다. 트레이딩은 /trading 으로 들어간다.
   const tab: Tab = forceTab ?? (location.startsWith('/trading') ? 'trading' : 'office');
   const [research, setResearch] = useState<ResearchStatus>({ kind: 'unknown', text: '불러오는 중' });
   const [auto, setAuto] = useState<AutoStatus>({ kind: 'unknown', text: '불러오는 중' });
@@ -147,6 +150,28 @@ export default function FloorPage({ forceTab }: { forceTab?: Tab } = {}) {
   }, []);
 
   const openRoom = useCallback((href: string) => navigate(href), [navigate]);
+  const openTradingChart = useCallback((input: {
+    market: AnalysisSelection['market'];
+    ticker: string;
+    displayName: string;
+    timeframe: string;
+  }) => {
+    const assetType: AnalysisSelection['assetType'] = input.market === 'UPBIT'
+      ? 'coin_spot'
+      : input.market === 'BITGET'
+        ? 'coin_futures'
+        : 'stock';
+    const selection: AnalysisSelection = {
+      assetType,
+      market: input.market,
+      symbol: input.ticker,
+      ticker: input.ticker,
+      displayName: input.displayName,
+      timeframe: input.timeframe,
+      selectedAt: new Date().toISOString(),
+    };
+    navigate(`/ai-chart?${selectionQuery(selection)}`);
+  }, [navigate]);
 
   const riskText = risk.kind === 'ok'
     ? [
@@ -210,8 +235,8 @@ export default function FloorPage({ forceTab }: { forceTab?: Tab } = {}) {
             <PixelTabs<Tab>
               size="lg"
               value={tab}
-              onChange={(next) => navigate(next === 'office' ? '/' : '/trading')}
-              tabs={[{ id: 'office', label: '사무실' }, { id: 'trading', label: '트레이딩' }]}
+              onChange={(next) => navigate(next === 'office' ? '/office' : '/trading')}
+              tabs={[{ id: 'office', label: '연구소' }, { id: 'trading', label: '트레이딩' }]}
             />
           </div>
           <button
@@ -252,72 +277,29 @@ export default function FloorPage({ forceTab }: { forceTab?: Tab } = {}) {
 
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', padding: 10, display: 'flex', flexDirection: 'column', gap: 10 }}>
         {tab === 'office' ? (
-          <>
-            <OfficeFloor
-              states={states}
-              bulletin={bulletin}
-              onOpenRoom={openRoom}
-              consoleLines={lines}
-              consoleEmpty="아직 표시할 상태가 없습니다"
-            />
-          </>
+          <TradingConsole
+            variant="office"
+            onOpenAutoTrading={() => navigate(APP_ROUTES.autoTrading)}
+            onOpenFullChart={openTradingChart}
+            baseConsoleLines={lines}
+            middleSlot={(
+              <OfficeFloor
+                states={states}
+                bulletin={bulletin}
+                onOpenRoom={openRoom}
+                consoleLines={lines}
+                consoleEmpty="아직 표시할 상태가 없습니다"
+                showConsole={false}
+              />
+            )}
+          />
         ) : (
-          <>
-            <h1 style={{ margin: 0, fontSize: 17, color: PIXEL.gold }}>트레이딩</h1>
-            <div style={{ display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))' }}>
-              <TradeCard
-                title="AI 연구소"
-                subtitle="질문 → 조사 → 보고서"
-                status={research.kind === 'ok' ? `최근 ${clockText(research.runAt)}` : research.text}
-                tone={research.kind === 'ok' ? 'ok' : 'idle'}
-                onOpen={() => navigate(APP_ROUTES.aiResearchTeam)}
-              />
-              <TradeCard
-                title="AI 차트분석"
-                subtitle="차트 · 지표 · 시나리오"
-                status="화면에서 요청"
-                tone="idle"
-                onOpen={() => navigate(APP_ROUTES.aiChart)}
-              />
-              <TradeCard
-                title="자동매매"
-                subtitle="비트겟 실주문 · 업비트 현물 · 키움·토스 주식"
-                status={auto.kind === 'ok' ? auto.text : auto.text}
-                tone={auto.kind === 'ok' ? (auto.blocked ? 'error' : auto.active ? 'ok' : 'warn') : 'idle'}
-                onOpen={() => navigate(APP_ROUTES.autoTrading)}
-              />
-            </div>
-            <PixelPanel title="오늘의 원칙">
-              <ul style={{ margin: 0, paddingLeft: 18, fontFamily: PIXEL_MONO, fontSize: 11, lineHeight: 1.8, color: PIXEL.textMuted }}>
-                <li>리서치·차트 결과는 의견입니다. 증거가 아니고 주문 권한도 아닙니다.</li>
-                <li>자동매매는 안전 게이트를 통과할 때만 주문합니다. 막히면 화면에 그대로 표시합니다.</li>
-                <li>모르는 값은 0 이 아니라 <span style={{ color: PIXEL.text }}>—</span> 또는 <span style={{ color: PIXEL.text }}>확인 불가</span>로 씁니다.</li>
-              </ul>
-            </PixelPanel>
-          </>
+          <TradingConsole
+            onOpenAutoTrading={() => navigate(APP_ROUTES.autoTrading)}
+            onOpenFullChart={openTradingChart}
+          />
         )}
       </div>
     </div>
-  );
-}
-
-function TradeCard({
-  title,
-  subtitle,
-  status,
-  tone,
-  onOpen,
-}: {
-  title: string;
-  subtitle: string;
-  status: string;
-  tone: 'ok' | 'warn' | 'error' | 'idle';
-  onOpen: () => void;
-}) {
-  return (
-    <PixelPanel title={title} right={<PixelChip tone={tone}>{status}</PixelChip>}>
-      <p style={{ margin: '0 0 10px', fontFamily: PIXEL_MONO, fontSize: 11, color: PIXEL.textMuted, lineHeight: 1.7 }}>{subtitle}</p>
-      <PixelButton tone="gold" onClick={onOpen}>열기</PixelButton>
-    </PixelPanel>
   );
 }

@@ -3,6 +3,7 @@ import type { MemberCapability } from '../../../packages/member-access/src/index
 export const APP_ROUTES = {
   home: '/',
   homeAlias: '/home',
+  office: '/office',
   assets: '/stocks',
   unifiedSearchAlias: '/search',
   watchlist: '/watchlist',
@@ -239,6 +240,7 @@ export const APP_NAVIGATION: readonly NavigationGroup[] = [
 
 export const APP_ROUTE_PRESENTATIONS: readonly AppRoutePresentation[] = [
   { id: 'home', title: '홈', breadcrumb: ['홈'], groupId: 'home', exactPaths: [APP_ROUTES.home, APP_ROUTES.homeAlias] },
+  { id: 'office', title: '연구소', breadcrumb: ['연구소'], exactPaths: [APP_ROUTES.office] },
   { id: 'asset-search', title: '통합검색', breadcrumb: ['종목', '통합검색'], groupId: 'assets', exactPaths: [APP_ROUTES.assets, APP_ROUTES.unifiedSearchAlias] },
   { id: 'market-overview', title: '지수·시황', breadcrumb: ['종목', '지수·시황'], groupId: 'assets', exactPaths: [APP_ROUTES.marketOverview] },
   { id: 'recommendations', title: 'AI 추천', breadcrumb: ['종목', 'AI 추천'], groupId: 'assets', exactPaths: [APP_ROUTES.recommendations] },

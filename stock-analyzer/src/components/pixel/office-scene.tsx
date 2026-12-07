@@ -197,12 +197,15 @@ export function OfficeFloor({
   onOpenRoom,
   consoleLines,
   consoleEmpty,
+  showConsole = true,
 }: {
   states: Record<RoomId, RoomState>;
   bulletin: { text: string; tone: FloorLine['tone'] };
   onOpenRoom: (href: string) => void;
   consoleLines: FloorLine[];
   consoleEmpty: string;
+  /** 연구소 탭에서는 콘솔을 차트 분석 아래로 내리므로 평면도 안 콘솔을 끈다. */
+  showConsole?: boolean;
 }) {
   return (
     <div style={{ border: `1px solid ${PIXEL.line}`, background: PIXEL.shell, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
@@ -218,9 +221,11 @@ export function OfficeFloor({
           />
         ))}
       </div>
-      <div style={{ borderTop: `2px solid ${PIXEL.line}`, padding: 8, background: PIXEL.bg }}>
-        <AgentConsole lines={consoleLines} empty={consoleEmpty} />
-      </div>
+      {showConsole ? (
+        <div style={{ borderTop: `2px solid ${PIXEL.line}`, padding: 8, background: PIXEL.bg }}>
+          <AgentConsole lines={consoleLines} empty={consoleEmpty} />
+        </div>
+      ) : null}
     </div>
   );
 }

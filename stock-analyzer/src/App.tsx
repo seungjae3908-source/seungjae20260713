@@ -266,7 +266,7 @@ const REMOVED_FEATURE_PATHS = [
   '/learn',
 ] as const;
 
-const SIDEBAR_EXCLUDED_PATHS = new Set(['/install', '/', '/trading']);
+const SIDEBAR_EXCLUDED_PATHS = new Set(['/install', '/', '/trading', '/office']);
 
 function AppShell({ children }: { children: React.ReactNode }) {
   const [location] = useLocation();
@@ -281,7 +281,7 @@ function AppShell({ children }: { children: React.ReactNode }) {
     && !auth.loading
     && !path.startsWith('/__')
     && !SIDEBAR_EXCLUDED_PATHS.has(path);
-  return <div data-testid="app-shell" className="relative h-[100dvh] w-full overflow-hidden text-foreground"><AppBackground /><div data-testid={scannerRoute ? 'scanner-root' : undefined} data-app-sidebar={showSidebar ? 'true' : undefined} className={`relative z-10 mx-auto flex h-[100dvh] min-h-0 w-full overflow-hidden bg-background ${showSidebar ? 'max-w-screen-xl min-[1200px]:max-w-none' : wide ? 'max-w-screen-2xl' : 'max-w-screen-xl'}`}>{showSidebar ? <div data-testid="desktop-sidebar-slot" className="flex h-full shrink-0"><AppSidebar /></div> : null}<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"><OfflineBanner />{path === '/' || path === '/trading' ? null : <ProfessionalCommandBar />}{scannerRoute ? <ScannerReadinessStatus /> : null}<div className="min-h-0 flex-1 overflow-hidden"><DesktopSidebarMountedContext.Provider value={showSidebar}>{children}</DesktopSidebarMountedContext.Provider></div></div></div><OrderbookRouteDock /></div>;
+  return <div data-testid="app-shell" className="relative h-[100dvh] w-full overflow-hidden text-foreground"><AppBackground /><div data-testid={scannerRoute ? 'scanner-root' : undefined} data-app-sidebar={showSidebar ? 'true' : undefined} className={`relative z-10 mx-auto flex h-[100dvh] min-h-0 w-full overflow-hidden bg-background ${showSidebar ? 'max-w-screen-xl min-[1200px]:max-w-none' : wide ? 'max-w-screen-2xl' : 'max-w-screen-xl'}`}>{showSidebar ? <div data-testid="desktop-sidebar-slot" className="flex h-full shrink-0"><AppSidebar /></div> : null}<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"><OfflineBanner />{path === '/' || path === '/trading' || path === '/office' ? null : <ProfessionalCommandBar />}{scannerRoute ? <ScannerReadinessStatus /> : null}<div className="min-h-0 flex-1 overflow-hidden"><DesktopSidebarMountedContext.Provider value={showSidebar}>{children}</DesktopSidebarMountedContext.Provider></div></div></div><OrderbookRouteDock /></div>;
 }
 
 function gated(capability: MemberCapability, child: React.ReactNode) {
@@ -386,6 +386,7 @@ function ApprovedRouter() {
   return <Suspense fallback={<PageFallback />}><Switch>
     <Route path="/" component={FloorAccess} />
     <Route path="/trading" component={FloorAccess} />
+    <Route path="/office" component={FloorAccess} />
     <Route path="/home" component={HomeAccess} />
     {REMOVED_FEATURE_PATHS.map((path) => <Route key={path} path={path}><Redirect to="/" replace /></Route>)}
     <Route path="/stocks" component={UnifiedAssetSearchAccess} />
