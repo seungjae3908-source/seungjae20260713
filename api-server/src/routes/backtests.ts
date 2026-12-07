@@ -13,6 +13,11 @@ import {
 import { loadHistoricalBacktestCandles } from '../services/backtest-data.service';
 import { getFuturesContractRules } from '../services/futures-contract-rules.service';
 import { buildBacktestPaperHandoffBundle, type BacktestPaperCanonicalStrategyInput } from '../services/backtest-paper-handoff.service';
+import {
+  buildAfterTaxPnlReport,
+  costModelApprovalForBacktest,
+  type CostModelApproval,
+} from '../services/cost-model-approval.service';
 
 const MAX_REQUEST_BYTES = 64 * 1024;
 const EXECUTION_TIMEOUT_MS = 25_000;
@@ -267,11 +272,36 @@ export function createBacktestsRouter(dependencies: Partial<BacktestDependencies
         result.paperHandoffs ?? [], deps.researchCodeSha(), acceptedStrategyIdentityInputs,
       );
       if (runReference) result.paperHandoffRunId = runReference;
+      // Net PnL is only reportable on top of a human-approved cost table.
+      // A read/parse failure degrades to "unverified" and never invents costs.
+      let costProvenance: CostModelApproval | null = null;
+      let afterTaxPnl: ReturnType<typeof buildAfterTaxPnlReport> | null = null;
+      const costRequest = acceptedRequestForHandoff as BacktestRequest | null;
+      try {
+        if (!costRequest) throw new Error('BACKTEST_REQUEST_NOT_ACCEPTED');
+        costProvenance = costModelApprovalForBacktest(costRequest);
+        const sellTaxRate = costRequest.taxRate ?? (costRequest.market === 'kr-stock' ? 0.002 : 0);
+        const taxKrw = result.trades.reduce((sum, trade) => sum
+          + (trade.side === 'long' ? trade.exitPrice * trade.quantity * sellTaxRate : 0), 0);
+        afterTaxPnl = buildAfterTaxPnlReport({
+          approval: costProvenance,
+          netPnlKrw: result.finalCapital - result.initialCapital,
+          totalFeesKrw: result.totalFees,
+          totalSlippageKrw: result.totalSlippage,
+          totalFundingKrw: result.totalFunding,
+          taxKrw,
+        });
+      } catch {
+        costProvenance = null;
+        afterTaxPnl = null;
+      }
       return res.json({
         ok: true,
         mode: 'backtest-only',
         orderSubmitted: false,
         limits: { maximumCandles: BACKTEST_LIMITS.maximumCandles, maximumDurationMs: BACKTEST_LIMITS.maximumDurationMs, timeoutMs: EXECUTION_TIMEOUT_MS },
+        costProvenance,
+        afterTaxPnl,
         result,
       });
     } catch (error) {

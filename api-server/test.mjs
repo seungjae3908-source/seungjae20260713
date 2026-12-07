@@ -185,6 +185,22 @@ const groups = {
     path.join(root, 'src/services/trade-recovery-worker.test.ts'),
     path.join(root, 'src/services/trade-pre-submission-risk.test.ts'),
     path.join(root, 'src/services/trade-execution-pre-submission.test.ts'),
+    // 주문 실행 안전 게이트(order-execution-safety v1): 신원·중복 재전송·최종 허용금액·호가단위.
+    path.join(root, 'src/services/trade-order-execution-safety.test.ts'),
+    // 리스크 기반 수량(risk-position-sizing v1): 손절폭·연패·시장 배분·원장 드리프트.
+    path.join(root, 'src/services/trade-position-sizing-safety.test.ts'),
+    // 비용표 승인 체인(cost-model-approval v1): sha256·intent·엔진/표 일치·세전/세후 분리.
+    path.join(root, 'src/services/cost-model-approval.test.ts'),
+    // API 응답 계약 가드(api-contract-guard v1): 추가만 허용·타입 고정·null≠0·에러 형태·ISO 시각.
+    path.join(root, 'src/contracts/api-response-contract.test.ts'),
+    // 시장 데이터 판정(market-data-pipeline v1): 프로바이더 실패 vs 0건 vs 스테일 분리.
+    path.join(root, 'src/services/market-data-outcome.test.ts'),
+    // 알림 규칙(alerting-rules v1): 3종 상태·편집만 하고 끝내기 금지·실패 원인·신호 오인 문구.
+    path.join(root, 'src/services/alert-delivery-rules.test.ts'),
+    // 시장 원장 대조(market-ledger-reconciliation v1): 실현손익·비용·증거금·예약·드리프트 확정.
+    path.join(root, 'src/services/market-ledger-reconciliation.test.ts'),
+    // 캔들 경로 기존 계약(정렬·중복·빈 배열 정직 반환) 회귀 감시.
+    path.join(root, 'src/routes/crypto-candles-order.route.test.ts'),
     path.join(root, 'src/services/trade-execution-toss-verification.test.ts'),
     path.join(root, 'src/services/trade-order-amendment.service.test.ts'),
     path.join(root, 'src/services/trade-provider-http-error.service.test.ts'),

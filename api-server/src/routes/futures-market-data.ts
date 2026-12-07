@@ -8,6 +8,7 @@ import {
   getFuturesMarketStatus,
 } from '../services/futures-market-data.service';
 import { getFuturesContractRules } from '../services/futures-contract-rules.service';
+import { providerFailureOutcome, summarizeMarketDataOutcome } from '../services/market-data-outcome.service';
 import {
   CryptoFuturesDirectionalScannerService,
   type FuturesDirectionalView,
@@ -194,12 +195,25 @@ router.get('/crypto/futures/:symbol/contract-rules', async (req, res) => {
 });
 
 router.get('/crypto/futures/:symbol/candles', async (req, res) => {
+  const requestedLimit = Math.max(1, Math.min(1000, Number(req.query.limit ?? 200) || 200));
+  const requestedTimeframe = String(req.query.timeframe ?? req.query.granularity ?? '15m');
   try {
     const result = await getFuturesCandles({
       symbol: req.params.symbol,
       timeframe: req.query.timeframe ?? req.query.granularity ?? '15m',
       limit: req.query.limit ?? 200,
     });
+    // 서비스 status(error/disconnected)는 데이터 없음과 같은 뜻이 아니다.
+    // 캔들 자체를 판정해 0건/부분/스테일/실패를 응답에 남긴다.
+    const serviceFailed = result.status === 'error' || result.status === 'disconnected';
+    const dataState = serviceFailed
+      ? providerFailureOutcome({ provider: 'bitget', code: `FUTURES_STATUS_${result.status.toUpperCase()}`, message: result.warnings.join(' '), timeframe: result.timeframe, requestedCount: requestedLimit })
+      : summarizeMarketDataOutcome({
+          provider: 'bitget',
+          candles: result.data.map((candle) => ({ time: candle.timestamp })),
+          requestedCount: requestedLimit,
+          timeframe: result.timeframe,
+        });
     return res.json({
       ok: true,
       symbol: result.symbol,
@@ -208,8 +222,25 @@ router.get('/crypto/futures/:symbol/candles', async (req, res) => {
       data: result.data,
       warnings: result.warnings,
       updatedAt: result.updatedAt,
+      dataState,
     });
   } catch (error) {
+    if (error instanceof FuturesMarketDataError) {
+      res.status(error.statusCode).json({
+        ok: false,
+        code: error.code,
+        message: error.message,
+        // 기존 에러 형태(code/message)는 유지하고 판정만 추가한다.
+        dataState: providerFailureOutcome({
+          provider: 'bitget',
+          code: error.code,
+          message: error.message,
+          timeframe: requestedTimeframe,
+          requestedCount: requestedLimit,
+        }),
+      });
+      return;
+    }
     return sendError(res, error);
   }
 });

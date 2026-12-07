@@ -1,0 +1,74 @@
+{
+  "schemaVersion": "api-contract-guard-v1",
+  "note": "보호 대상 필드만 담는다. 여기 없는 필드는 강제하지 않으며, 여기 있는 필드가 사라지거나 타입이 바뀌거나 null<->0 이 뒤집히면 테스트가 실패한다.",
+  "backtests.run": {
+    "ok": true,
+    "mode": "backtest-only",
+    "orderSubmitted": false,
+    "limits": {
+      "maximumCandles": 0,
+      "maximumDurationMs": 0,
+      "timeoutMs": 0
+    },
+    "costProvenance": {
+      "version": "",
+      "status": "",
+      "reason": "",
+      "blockCodes": [],
+      "tablePath": "",
+      "tableSha256": null,
+      "approved": false,
+      "approvedAt": null,
+      "approvedBy": null,
+      "intent": "",
+      "promotionAllowed": false,
+      "netPnlReporting": "",
+      "tableMarket": null,
+      "declaredRoundTripBps": null,
+      "components": null,
+      "engineCostBps": null,
+      "parity": "",
+      "deltaBps": null,
+      "checkedAt": ""
+    },
+    "afterTaxPnl": {
+      "version": "",
+      "currency": "KRW",
+      "grossPnlKrw": null,
+      "commissionKrw": null,
+      "taxKrw": null,
+      "spreadKrw": null,
+      "slippageKrw": null,
+      "fundingKrw": null,
+      "fxKrw": null,
+      "withdrawalKrw": null,
+      "totalKnownCostKrw": null,
+      "preTaxNetPnlKrw": null,
+      "postTaxNetPnlKrw": null,
+      "reportable": false,
+      "promotionAllowed": false,
+      "status": "",
+      "notes": []
+    },
+    "result": {
+      "ok": true,
+      "mode": "backtest-only",
+      "orderSubmitted": false,
+      "market": "",
+      "symbol": "",
+      "timeframe": "",
+      "initialCapital": 0,
+      "finalCapital": 0,
+      "totalFees": 0,
+      "totalSlippage": 0,
+      "totalFunding": 0,
+      "warnings": [],
+      "trades": []
+    }
+  },
+  "error.shape": {
+    "ok": false,
+    "code": "",
+    "message": ""
+  }
+}

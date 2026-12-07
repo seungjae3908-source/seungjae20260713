@@ -6,6 +6,10 @@ import { BoundedTtlCache } from "../lib/bounded-ttl-cache";
 import { logProviderFailure } from "../lib/provider-failure-log";
 import { MarketDataService } from "../services/market-data.service";
 import {
+	summarizeMarketDataOutcome,
+	providerFailureOutcome,
+} from "../services/market-data-outcome.service";
+import {
 	getKiwoomShortSellingRaw,
 	type KiwoomUsExchange,
 } from "../providers/kiwoom";
@@ -1437,10 +1441,26 @@ router.get("/:ticker/chart", async (req, res) => {
 			rating: scoreToRating(overall),
 			count: meta.candles.length,
 			updatedAt: meta.fetchedAt,
+			dataState: summarizeMarketDataOutcome({
+				provider: meta.provider,
+				candles: meta.candles,
+				timeframe,
+			}),
 		});
 	} catch (error) {
 		console.error("stock chart route error:", error);
-		res.status(500).json({ ok: false, error: "STOCK_CHART_ROUTE_ERROR", ticker, timeframe });
+		res.status(500).json({
+			ok: false,
+			error: "STOCK_CHART_ROUTE_ERROR",
+			ticker,
+			timeframe,
+			dataState: providerFailureOutcome({
+				provider: "yahoo",
+				code: "STOCK_CHART_ROUTE_ERROR",
+				message: "주식 차트 데이터를 불러오지 못했습니다.",
+				timeframe,
+			}),
+		});
 	}
 });
 
@@ -1471,6 +1491,11 @@ router.get("/:ticker/candles", async (req, res) => {
 			candles: meta.candles,
 			count: meta.candles.length,
 			updatedAt: meta.fetchedAt,
+			dataState: summarizeMarketDataOutcome({
+				provider: meta.provider,
+				candles: meta.candles,
+				timeframe,
+			}),
 		});
 	} catch (error) {
 		console.error("stock candles route error:", error);
@@ -1480,6 +1505,12 @@ router.get("/:ticker/candles", async (req, res) => {
 			error: "STOCK_CANDLES_ROUTE_ERROR",
 			ticker,
 			timeframe,
+			dataState: providerFailureOutcome({
+				provider: "yahoo",
+				code: "STOCK_CANDLES_ROUTE_ERROR",
+				message: "주식 캔들 데이터를 불러오지 못했습니다.",
+				timeframe,
+			}),
 		});
 	}
 });

@@ -3,6 +3,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { requireMember } from '../middleware/auth';
 import { fetchNonEmptyPublicCandleRows } from '../lib/public-candle-retry';
 import { absoluteUpbitCandleTime } from '../lib/upbit-candle-time';
+import { providerFailureOutcome, summarizeMarketDataOutcome } from '../services/market-data-outcome.service';
 import cryptoAutoRouter from './crypto-auto';
 
 const router: IRouter = Router();
@@ -189,10 +190,28 @@ router.get('/crypto/spot/candles', async (req, res) => {
   try {
     const rows = await fetchNonEmptyPublicCandleRows(() => fetchJson<any[]>(url));
     const candles = rows.reverse().map((row) => ({ time: absoluteUpbitCandleTime(row), open: finite(row.opening_price), high: finite(row.high_price), low: finite(row.low_price), close: finite(row.trade_price), volume: finite(row.candle_acc_trade_volume), tradingValue: finite(row.candle_acc_trade_price) }));
-    return res.json({ ok: true, provider: 'upbit', fetchedAt: new Date().toISOString(), exchange: 'UPBIT', market: `KRW-${symbol}`, unit: tfPath ? tf : `${unit}m`, candles, count: candles.length, updatedAt: new Date().toISOString() });
+    const dataState = summarizeMarketDataOutcome({ provider: 'upbit', candles, requestedCount: count, timeframe: tfPath ? tf : `${unit}m` });
+    return res.json({ ok: true, provider: 'upbit', fetchedAt: new Date().toISOString(), exchange: 'UPBIT', market: `KRW-${symbol}`, unit: tfPath ? tf : `${unit}m`, candles, count: candles.length, updatedAt: new Date().toISOString(), dataState });
   } catch (error) {
     console.error('upbit candles error:', error);
-    return res.status(502).json({ ok: false, provider: 'upbit', exchange: 'UPBIT', candles: [], count: 0, error: 'UPBIT_CANDLES_UNAVAILABLE', message: '업비트 캔들 조회 실패 — 결과 0건이 아니라 조회 오류입니다.' });
+    // 재시도 후에도 0건이면 '조회 실패'가 아니라 '프로바이더가 0건을 응답'한 상태다.
+    // 두 경우를 같은 코드로 뭉개면 빈 차트의 원인을 추적할 수 없다.
+    const empty = error instanceof Error && error.message === 'PUBLIC_CANDLE_ROWS_EMPTY';
+    const dataState = empty
+      ? summarizeMarketDataOutcome({ provider: 'upbit', candles: [], requestedCount: count, timeframe: tfPath ? tf : `${unit}m` })
+      : providerFailureOutcome({ provider: 'upbit', code: 'UPBIT_CANDLES_UNAVAILABLE', message: '업비트 캔들 조회 실패', requestedCount: count, timeframe: tfPath ? tf : `${unit}m` });
+    return res.status(502).json({
+      ok: false,
+      provider: 'upbit',
+      exchange: 'UPBIT',
+      candles: [],
+      count: 0,
+      error: empty ? 'UPBIT_CANDLES_EMPTY' : 'UPBIT_CANDLES_UNAVAILABLE',
+      message: empty
+        ? '업비트가 재시도 후에도 0건을 응답했습니다. 조회 실패와 구분해 기록합니다.'
+        : '업비트 캔들 조회 실패 — 결과 0건이 아니라 조회 오류입니다.',
+      dataState,
+    });
   }
 });
 
@@ -273,6 +292,7 @@ router.get('/crypto/futures/candles', async (req, res) => {
       .filter((candle: { time: number | null }) => candle.time != null)
       .sort((left: { time: number | null }, right: { time: number | null }) => (left.time ?? 0) - (right.time ?? 0));
     const now = new Date().toISOString();
+    const dataState = summarizeMarketDataOutcome({ provider: 'bitget', candles, requestedCount: limit, timeframe: granularity });
     return res.json({
       ok: true,
       provider: 'bitget',
@@ -285,10 +305,22 @@ router.get('/crypto/futures/candles', async (req, res) => {
       candles,
       count: candles.length,
       updatedAt: now,
+      dataState,
     });
   } catch (error) {
     console.error('bitget candles error:', error);
-    return res.status(502).json({ ok: false, provider: 'bitget', exchange: 'BITGET', productType: BITGET_PRODUCT_TYPE, candles: [], count: 0, error: 'BITGET_CANDLES_UNAVAILABLE', message: '비트겟 선물 캔들 조회에 실패했습니다.' });
+    return res.status(502).json({
+      ok: false,
+      provider: 'bitget',
+      exchange: 'BITGET',
+      productType: BITGET_PRODUCT_TYPE,
+      candles: [],
+      count: 0,
+      error: 'BITGET_CANDLES_UNAVAILABLE',
+      message: '비트겟 선물 캔들 조회에 실패했습니다.',
+      // 응답을 받지 못했으므로 count 는 null 이다(0건과 구분).
+      dataState: providerFailureOutcome({ provider: 'bitget', code: 'BITGET_CANDLES_UNAVAILABLE', message: '비트겟 선물 캔들 조회에 실패했습니다.', requestedCount: limit, timeframe: granularity }),
+    });
   }
 });
 

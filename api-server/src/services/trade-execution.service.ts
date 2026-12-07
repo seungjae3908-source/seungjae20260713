@@ -21,6 +21,7 @@ import {
   assertAutomaticLiveTargetIsolation,
   readAutomaticLiveExecutionAccount,
 } from './automatic-live-position-isolation.service';
+import { evaluateMarketLedgerReconciliation, MARKET_LEDGER_RECONCILIATION_VERSION } from './market-ledger-reconciliation.service';
 import { resolveRulePackPilotDynamicCapPolicy } from './trade-rule-pack-pilot-capital.service';
 import { automaticLiveBudgetRequired } from './automatic-live-budget.service';
 import { TradeCancelReconciliationService } from './trade-cancel-reconciliation.service';
@@ -99,6 +100,17 @@ import {
   TradePreSubmissionRiskService,
   type PreSubmissionRiskResult,
 } from './trade-pre-submission-risk.service';
+import {
+  ORDER_DUPLICATE_SCAN_LIMIT,
+  evaluateOrderExecutionSafety,
+  type OrderExecutionSafetyDecision,
+  type OrderExecutionSafetyPeerOrder,
+} from './trade-order-execution-safety.service';
+import {
+  evaluatePositionSizing,
+  tradingAssetClassForPlan,
+  type PositionSizingDecision,
+} from './trade-position-sizing-safety.service';
 import { getScannerSignalLifecycleSnapshot } from './scanner-signal-lifecycle.service';
 import type {
   TradingExchange,
@@ -475,6 +487,11 @@ function decisionFrom(result: PreSubmissionRiskResult): TradingRiskDecision {
   return { allowed: result.allowed, blockCodes: result.blockCodes, warnings: result.warnings };
 }
 
+/** Order states that still consume this market's allocation. */
+const OPEN_ORDER_LANES: ReadonlySet<TradingOrder['state']> = new Set([
+  'SUBMITTED', 'ACCEPTED', 'PARTIALLY_FILLED', 'CANCEL_REQUESTED', 'RECOVERY_REQUIRED',
+]);
+
 function positiveNumber(value: unknown) {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
 }
@@ -730,6 +747,9 @@ export class TradeExecutionService {
     // Background execution supplies a fresh server membership read. This
     // revocation-only check cannot grant authority or replace any trade gate.
     private readonly memberAccessIsCurrent: ((userId: string, plan: TradingPlan) => Promise<boolean>) | null = null,
+    // 시장 원장 대조를 "확정"하려면 계좌 시작 이후 순 입출금(입금 − 출금)이 필요하다.
+    // 공급자가 없으면 null 로 남겨 UNVERIFIED(차단 안 함)가 된다. 0 은 "흐름 없음 확인"이다.
+    private readonly ledgerCapitalMovementsKrw: ((userId: string, plan: TradingPlan) => number | null | Promise<number | null>) | null = null,
   ) {
     this.automation = new TradeAutomationService(repository);
     this.recovery = new TradeOrderRecoveryService(repository);
@@ -1163,6 +1183,19 @@ export class TradeExecutionService {
       });
     }
 
+    // order-execution-safety v1: the last pre-submission gate. Identity,
+    // duplicate-client-id/open-order replay, the strictest entry ceiling and
+    // the Upbit tick are re-derived from stored state immediately before the
+    // claim. Anything it blocks never reaches a broker.
+    const safety = await this.orderExecutionSafety(userId, plan, order);
+    if (!safety.allowed) {
+      return this.automation.transition(order, 'REJECTED', 'ORDER_EXECUTION_SAFETY_BLOCKED', {
+        errorCode: safety.blockCodes[0] ?? 'ORDER_EXECUTION_SAFETY_BLOCKED',
+        orderExecutionSafety: safety,
+        orderSubmissionAttempted: false,
+      });
+    }
+
     const claimId = randomUUID();
     let claimed: TradingOrder | null;
     if (automaticLiveBudgetRequired(plan)) {
@@ -1330,6 +1363,75 @@ export class TradeExecutionService {
         : null);
   }
 
+  /**
+   * Reads exactly what the pure order-execution-safety gate needs. Plan
+   * lookups are bounded (ORDER_DUPLICATE_SCAN_LIMIT) so a long order history
+   * cannot turn one execution into an unbounded read fan-out.
+   */
+  private async orderExecutionSafety(
+    userId: string,
+    plan: TradingPlan,
+    order: TradingOrder,
+  ): Promise<OrderExecutionSafetyDecision & { positionSizing: PositionSizingDecision | null }> {
+    const [policy, orders] = await Promise.all([
+      this.repository.getPolicy(userId),
+      // Risk-reducing exits skip the capital/duplicate scan entirely, so their
+      // peer history is not read at all (an exit must not wait on it).
+      isRiskReducingExitPlan(plan)
+        ? Promise.resolve([] as TradingOrder[])
+        : this.repository.listOrders(userId),
+    ]);
+    const peers: OrderExecutionSafetyPeerOrder[] = [];
+    const planCache = new Map<string, TradingPlan | null>();
+    const orderTime = (value: TradingOrder) => {
+      const parsed = Date.parse(String(value.createdAt ?? ''));
+      return Number.isFinite(parsed) ? parsed : 0;
+    };
+    const recent = [...orders]
+      .filter((peer) => peer.id !== order.id)
+      .sort((left, right) => orderTime(right) - orderTime(left))
+      .slice(0, ORDER_DUPLICATE_SCAN_LIMIT);
+    for (const peer of recent) {
+      let peerPlan = planCache.get(peer.planId);
+      if (peerPlan === undefined) {
+        peerPlan = await this.repository.getPlan(userId, peer.planId);
+        planCache.set(peer.planId, peerPlan);
+      }
+      peers.push({ order: peer, plan: peerPlan });
+    }
+    const safety = evaluateOrderExecutionSafety({ plan, order, policy, peerOrders: peers });
+
+    // Per-market ledger reservation: unfilled entry orders of the same market
+    // already consume that market's allocation. Unknown balances stay unknown.
+    const lane = tradingAssetClassForPlan(plan);
+    const openOrderReservedKrw = isRiskReducingExitPlan(plan) ? 0 : peers.reduce((sum, peer) => {
+      if (!peer.plan || peer.plan.id === plan.id) return sum;
+      if (!OPEN_ORDER_LANES.has(peer.order.state)) return sum;
+      if (tradingAssetClassForPlan(peer.plan) !== lane) return sum;
+      if (isRiskReducingExitPlan(peer.plan)) return sum;
+      const notional = Number(peer.plan.estimatedKrw);
+      return sum + (Number.isFinite(notional) && notional > 0 ? notional : 0);
+    }, 0);
+    // Sizing is a real-capital gate: Paper simulation keeps its own research
+    // evidence rules and is not blocked here. Automatic live entries enforce
+    // the risk budget as a hard limit; manual live approvals keep the stop,
+    // allocation and ledger checks but may size by their approved amount.
+    const positionSizing = plan.accountMode === 'live' && !isRiskReducingExitPlan(plan)
+      ? evaluatePositionSizing({
+        plan, policy, ledger: { openOrderReservedKrw },
+        enforceRiskBudget: plan.executionMode === 'automatic',
+      })
+      : null;
+    if (!positionSizing) return { ...safety, positionSizing };
+    return {
+      ...safety,
+      allowed: safety.allowed && positionSizing.allowed,
+      blockCodes: [...new Set([...positionSizing.blockCodes, ...safety.blockCodes])],
+      warnings: [...new Set([...positionSizing.warnings, ...safety.warnings])],
+      positionSizing,
+    };
+  }
+
   private riskMetadata(risk: PreSubmissionRiskResult, attempted: boolean) {
     return {
       preSubmissionCheckedAt: risk.checkedAt,
@@ -1411,11 +1513,28 @@ export class TradeExecutionService {
       && !plan.signalReasons.some((reason) => reason.startsWith('AUTO_EXIT_ENTRY_PLAN:')))) return;
     // A manual trade may occur after the worker's earlier snapshot. Re-read at
     // EVERY mutation boundary; never sell/adopt ambiguous same-symbol assets.
-    const [snapshot, plans, orders] = await Promise.all([
+    const [snapshot, plans, orders, policy] = await Promise.all([
       readAutomaticLiveExecutionAccount(this.repository, userId, plan.exchange),
       this.repository.listPlans(userId), this.repository.listOrders(userId),
+      this.repository.getPolicy(userId),
     ]);
     assertAutomaticLiveTargetIsolation(snapshot, canonicalAutomaticLivePositions(plans, orders), plan);
+    // 입출금 원장은 아직 서버에 없다. 공급자가 없으면 null(미확인)이며 차단하지 않는다.
+    const movements = this.ledgerCapitalMovementsKrw
+      ? await this.ledgerCapitalMovementsKrw(userId, plan)
+      : null;
+    // 원장 대조(market-ledger-reconciliation v1). UNVERIFIED 는 차단하지 않고,
+    // 실현손익·비용·증거금·입출금이 모두 확인된 DRIFT_UNRESOLVED 만 신규 진입을 막는다.
+    // 청산(reduceOnly)은 자본 부기 때문에 막으면 안 되므로 대상에서 제외한다.
+    if (isRiskReducingExitPlan(plan)) return;
+    const reconciliation = evaluateMarketLedgerReconciliation({
+      plan, policy, snapshot, plans, orders,
+      capitalMovementsKrw: movements,
+    });
+    if (reconciliation.blocksNewEntries) {
+      const drift = reconciliation.projection?.driftKrw;
+      throw new Error(`MARKET_LEDGER_EXCHANGE_DRIFT_UNRESOLVED:${MARKET_LEDGER_RECONCILIATION_VERSION}:${drift == null ? 'UNKNOWN' : Math.round(drift)}`);
+    }
   }
 
   private async beginSubmissionIntent(order: TradingOrder, risk: PreSubmissionRiskResult) {
