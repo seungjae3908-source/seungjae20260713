@@ -130,7 +130,7 @@ export function chartDiffLines(
     drafts.push({
       dept: 'chart',
       kind: '분석',
-      text: `추세 ${previous.trend} → ${next.trend} · 신호 ${SIGNAL_TEXT[next.signal]} 유지`,
+      text: `추세 ${previous.trend} → ${next.trend} · 신호 ${SIGNAL_TEXT[next.signal]}`,
       tone: next.trend === '상승' ? 'ok' : next.trend === '하락' ? 'error' : 'idle',
     });
   }
@@ -210,10 +210,14 @@ export function appendFeedLines(
 ): AgentFeedLine[] {
   if (drafts.length === 0) return state;
   const next = [...state];
+  let added = false;
   for (const draft of drafts) {
     const last = next[next.length - 1];
     if (last && last.text === draft.text) continue;
     next.push({ id: nextId(), at, dept: draft.dept, kind: draft.kind, text: draft.text, tone: draft.tone });
+    added = true;
   }
+  // 새 줄이 하나도 없으면 상태를 그대로 돌려준다(불필요한 리렌더 방지).
+  if (!added) return state;
   return next.length > limit ? next.slice(next.length - limit) : next;
 }
