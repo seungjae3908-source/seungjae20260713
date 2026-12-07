@@ -150,3 +150,42 @@ Groq 은 이 경로의 두뇌가 아니라, 기존 `research-production` 의 가
 - `GEMINI_API_KEY=...`, `/var/...`, `/root/...` 같은 문자열은 `[redacted]`.
 - 기록에 `orderAllowed:true` 가 적혀 있어도 서버가 `NONE` 으로 덮어씁니다.
 - 화면에는 항상 **"증거 아님"** 배지와 "주문 권한 없음 · 승격 권한 제안만" 문구가 붙습니다.
+
+## 10. 앱 안에서 질문하기 (영상과 같은 흐름)
+
+| 층 | 대상 | 계약 |
+|---|---|---|
+| API | `POST /api/research/tauric/ask` | 202 + `jobId`. 사용자 분당 6회, 동시 1건, 질문 500자 |
+| API | `GET /api/research/tauric/job/:id` | 소유자만. 아니면 404(존재 여부도 숨김) |
+| 서비스 | `services/tauric-agent-job.service.ts` | `run.mjs --stream` 스폰, 이벤트→단계 번역 |
+| UI | `components/research-tauric-agent.tsx` | AI 분석실 탭 최상단. 0.8초 폴링으로 단계 누적 |
+
+실측 (2026-12-07, gemini-3.5-flash-lite):
+
+```
+단계: 질문 접수 · 에이전트 팀 구성 중 → main 시작 → 에이전트 보고 완료 → 답변 작성 완료
+답변: (3배 레버리지 청산 위험 설명)
+model=google/gemini-3.5-flash-lite durationMs=10813
+authority.executionAuthority=NONE
+```
+
+### 스트리밍 계약
+
+`run.mjs --stream` 은 엔진 이벤트를 stdout 에 **JSONL 그대로** 흘리고, 최종 요약만
+stderr 에 `__RUNNER_RESULT__{...}` 한 줄로 남긴다. 잡 서비스는 이 둘을 분리해 읽는다
+(요약이 이벤트 스트림에 섞이면 파싱이 깨진다).
+
+번역되는 이벤트: `agent.started` / `agent.completed` / `tool.called` / `tool.failed` / `notice`.
+`model.text.delta` 는 잡음이라 버린다.
+
+### 실패는 정직하게
+
+| 상황 | 결과 |
+|---|---|
+| 실행기가 결과를 안 남김 | `FAILED` + `TAURIC_RUNNER_NO_RESULT:<code>` |
+| 시간 초과(4분) | `FAILED` + `TAURIC_RESEARCH_TIMEOUT` |
+| 답변이 비었음 | `FAILED` + `TAURIC_EMPTY_ANSWER` |
+| 무료 한도 초과 | `FAILED` + `TAURIC_DAILY_QUOTA_EXHAUSTED` |
+| 동시 실행 초과 | 409 + `TAURIC_RESEARCH_BUSY` |
+
+빈 답변을 "성공" 으로 보여주지 않는다.

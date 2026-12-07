@@ -173,13 +173,6 @@ export const APP_NAVIGATION: readonly NavigationGroup[] = [
         capability: 'canAccessBasicInfo',
       },
       {
-        id: 'ai-chart',
-        href: APP_ROUTES.aiChart,
-        label: 'AI차트',
-        icon: 'chart',
-        capability: 'canAccessAiChart',
-      },
-      {
         id: 'auto-trading',
         href: APP_ROUTES.autoTrading,
         label: '기술매매',
@@ -357,7 +350,6 @@ export const MOBILE_NAVIGATION: readonly MobileNavigationTab[] = [
     ],
     menu: [
       { id: 'scanner', href: APP_ROUTES.scanner, label: 'AI 검색기', icon: 'search', capability: 'canAccessBasicInfo' },
-      { id: 'ai-chart', href: APP_ROUTES.aiChart, label: 'AI차트', icon: 'chart', capability: 'canAccessAiChart' },
       { id: 'backtests', href: APP_ROUTES.backtests, label: '과거검증', icon: 'chart', capability: 'canAccessBacktests' },
     ],
   },

@@ -202,6 +202,8 @@ const groups = {
     // 외부 리서치 읽기 전용(tauric-research-readonly-v1): 없으면 0건이 아니라 미확인,
     // 키/경로 마스킹, 권한 상수 덮어쓰기.
     path.join(root, 'src/services/tauric-research-readonly.test.ts'),
+    // 외부 리서치 질문 잡(tauric-agent-job-v1): 단계 스트리밍·실패 사유·동시 실행 상한.
+    path.join(root, 'src/services/tauric-agent-job.test.ts'),
     // 캔들 경로 기존 계약(정렬·중복·빈 배열 정직 반환) 회귀 감시.
     path.join(root, 'src/routes/crypto-candles-order.route.test.ts'),
     path.join(root, 'src/services/trade-execution-toss-verification.test.ts'),

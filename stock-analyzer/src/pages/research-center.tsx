@@ -48,6 +48,7 @@ import { fetchResearchJournalBinding, type ResearchJournalBindingReadback } from
 import { fetchStrategyPromotions, type StrategyPromotionResponse } from '@/lib/strategy-promotion';
 import { ResearchMarketsPanel } from '@/components/research-markets-panel';
 import { ResearchTauricPanel } from '@/components/research-tauric-panel';
+import { ResearchTauricAgent } from '@/components/research-tauric-agent';
 
 export type ResearchTab = 'overview' | 'ai-lab' | 'evidence' | 'paper';
 
@@ -436,6 +437,8 @@ function AiLabTab({ overview, cards }: { overview: ResearchCenterOverview; cards
         <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-[10px] font-black uppercase tracking-[0.18em] text-primary"></p><h2 className="mt-1 text-lg font-black">AI 분석실</h2></div><StatusBadge status={debate.actualEvidence ? 'accumulating' : 'unmeasured'} /></div>
         <p className="mt-2 text-xs text-muted-foreground">{debate.actualEvidence ? debate.finalLabel : 'AI 분석 근거 미수집'}</p>
       </div>
+
+      <ResearchTauricAgent />
 
       <ResearchTauricPanel />
 

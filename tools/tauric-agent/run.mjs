@@ -44,10 +44,11 @@ const ENV_FILE = process.env.TAURIC_ENV_FILE ?? join(ROOT, 'api-server', '.env')
 const CONTEXT_WINDOW = { gemini: 1_000_000, groq: 131_072 };
 
 function parseArgs(argv) {
-  const out = { provider: 'gemini', question: null, json: false, session: null, limitPerDay: null };
+  const out = { provider: 'gemini', question: null, json: false, session: null, limitPerDay: null, stream: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--json') out.json = true;
+    else if (arg === '--stream') out.stream = true;
     else if (arg === '--question' || arg === '-p') out.question = argv[++i] ?? null;
     else if (arg === '--provider') out.provider = argv[++i] ?? null;
     else if (arg === '--session') out.session = argv[++i] ?? null;
@@ -85,7 +86,7 @@ async function readJson(path, fallback) {
   }
 }
 
-function runChild({ env, question, home, timeoutMs }) {
+function runChild({ env, question, home, timeoutMs, onLine = null }) {
   return new Promise((resolveRun) => {
     const startedAt = Date.now();
     const child = spawn(process.execPath, [ENGINE_CLI, '-p', question, '--json'], {
@@ -100,7 +101,26 @@ function runChild({ env, question, home, timeoutMs }) {
       timedOut = true;
       child.kill('SIGTERM');
     }, timeoutMs);
-    child.stdout.on('data', (chunk) => { stdout += chunk.toString(); });
+    let buffer = '';
+    const flush = () => {
+      if (!onLine) return;
+      const line = buffer.trim();
+      buffer = '';
+      if (line) onLine(line);
+    };
+    child.stdout.on('data', (chunk) => {
+      const text = chunk.toString();
+      stdout += text;
+      if (!onLine) return;
+      buffer += text;
+      let index = buffer.indexOf('\n');
+      while (index >= 0) {
+        const line = buffer.slice(0, index).trim();
+        buffer = buffer.slice(index + 1);
+        if (line) onLine(line);
+        index = buffer.indexOf('\n');
+      }
+    });
     child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
     child.on('error', (error) => {
       clearTimeout(timer);
@@ -108,6 +128,7 @@ function runChild({ env, question, home, timeoutMs }) {
     });
     child.on('close', (code) => {
       clearTimeout(timer);
+      flush();
       resolveRun({ stdout, stderr, exitCode: code, timedOut, elapsedMs: Date.now() - startedAt });
     });
   });
@@ -121,6 +142,7 @@ export async function runTauricAgent({
   key = null,
   baseEnv = process.env,
   now = new Date(),
+  onEvent = null,
 } = {}) {
   if (typeof question !== 'string' || !question.trim()) {
     throw new TauricAgentPolicyError('TAURIC_QUESTION_REQUIRED', 'a question is required');
@@ -166,7 +188,7 @@ export async function runTauricAgent({
 
   const env = buildChildEnv(baseEnv, { provider, key: apiKey, home });
   const timeoutMs = 3 * 60_000 + 30_000;
-  const raw = await runChild({ env, question: question.trim(), home, timeoutMs });
+  const raw = await runChild({ env, question: question.trim(), home, timeoutMs, onLine: onEvent });
   const parsed = parseJsonl(raw.stdout);
 
   const status = raw.timedOut ? 'TIMEOUT' : parsed.status;
@@ -213,8 +235,12 @@ if (isMain) {
       provider: args.provider,
       session: args.session,
       limitPerDay: Number.isFinite(args.limitPerDay) ? args.limitPerDay : 20,
+      onEvent: args.stream ? (line) => { process.stdout.write(`${line}\n`); } : null,
     });
-    if (args.json) {
+    if (args.stream) {
+      // 스트리밍 모드: 이벤트는 이미 stdout 으로 흘러나갔다. 최종 요약만 stderr 한 줄로 남긴다.
+      process.stderr.write(`__RUNNER_RESULT__${JSON.stringify(result)}\n`);
+    } else if (args.json) {
       process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
     } else if (result.ok) {
       process.stdout.write(`${result.answer ?? '(no answer)'}\n`);

@@ -1,14 +1,40 @@
 import { Router, type RequestHandler } from 'express';
+import type { AuthenticatedRequest } from '../middleware/auth';
 import {
   TAURIC_RESEARCH_READONLY_VERSION,
   readTauricResearch,
   type TauricResearchReadback,
 } from '../services/tauric-research-readonly.service';
+import {
+  TAURIC_AGENT_JOB_VERSION,
+  TauricAgentJobBusy,
+  createTauricAgentJobs,
+  type TauricAgentJobs,
+} from '../services/tauric-agent-job.service';
 
 type TauricReader = () => Promise<TauricResearchReadback>;
 
+let sharedJobs: TauricAgentJobs | null = null;
+function jobs(): TauricAgentJobs {
+  if (!sharedJobs) sharedJobs = createTauricAgentJobs();
+  return sharedJobs;
+}
+
+/** 사용자별 질문 폭주 방지(분당 6회). 엔진 호출은 무료 쿼터를 쓰므로 서버에서 먼저 막는다. */
+const askBuckets = new Map<string, { count: number; resetAt: number }>();
+function acceptAsk(userId: string, now = Date.now()): boolean {
+  for (const [key, bucket] of askBuckets) if (bucket.resetAt <= now) askBuckets.delete(key);
+  const bucket = askBuckets.get(userId);
+  if (!bucket || bucket.resetAt <= now) {
+    askBuckets.set(userId, { count: 1, resetAt: now + 60_000 });
+    return true;
+  }
+  bucket.count += 1;
+  return bucket.count <= 6;
+}
+
 /**
- * GET 전용. 브라우저가 경로·쿼리를 넘길 수 없고, 서버가 아는 위치의 기록만 읽는다.
+ * GET 전용 조회 + 질문 접수. 브라우저가 경로·쿼리를 넘길 수 없고, 서버가 아는 위치만 읽는다.
  * 실패해도 2xx 로 감싸되 `available:false` + `reason` 을 남긴다(0건으로 꾸미지 않는다).
  */
 export const createResearchTauricHandler = (read: TauricReader = () => readTauricResearch()): RequestHandler => async (_req, res) => {
@@ -43,11 +69,56 @@ export const createResearchTauricHandler = (read: TauricReader = () => readTauri
   }
 };
 
-const router = Router();
-router.get('/latest', createResearchTauricHandler());
-router.all('/latest', (_req, res) => {
-  res.setHeader('Allow', 'GET');
-  res.status(405).json({ error: 'READ_ONLY', executionAuthority: 'NONE' });
-});
+export function createResearchTauricRouter(agentJobs: TauricAgentJobs = jobs()): Router {
+  const router = Router();
 
+  router.get('/latest', createResearchTauricHandler());
+
+  // 질문 접수 → 자식 프로세스로 격리 실행. 응답은 즉시 jobId.
+  router.post('/ask', (req: AuthenticatedRequest, res) => {
+    res.setHeader('Cache-Control', 'no-store, max-age=0');
+    const member = req.member;
+    if (!member) return void res.status(401).json({ ok: false, code: 'LOGIN_REQUIRED' });
+    const body = req.body && typeof req.body === 'object' ? req.body as Record<string, unknown> : {};
+    const question = typeof body.question === 'string' ? body.question.trim() : '';
+    if (!question) return void res.status(400).json({ ok: false, code: 'TAURIC_QUESTION_REQUIRED', message: '질문을 입력해 주세요.' });
+    if (question.length > 500) return void res.status(400).json({ ok: false, code: 'TAURIC_QUESTION_TOO_LONG', message: '질문은 500자 이내로 입력해 주세요.' });
+    if (!acceptAsk(member.id)) {
+      return void res.status(429).json({ ok: false, code: 'TAURIC_RATE_LIMITED', message: '잠시 후 다시 시도해 주세요.' });
+    }
+    try {
+      const job = agentJobs.start({ question, provider: 'gemini', userId: member.id });
+      return void res.status(202).json({ ok: true, schemaVersion: TAURIC_AGENT_JOB_VERSION, job });
+    } catch (error) {
+      if (error instanceof TauricAgentJobBusy) {
+        const status = error.code === 'TAURIC_RESEARCH_BUSY' || error.code === 'TAURIC_RESEARCH_ALREADY_RUNNING' ? 409 : 400;
+        return void res.status(status).json({ ok: false, code: error.code, executionAuthority: 'NONE' });
+      }
+      return void res.status(500).json({ ok: false, code: 'TAURIC_START_FAILED', executionAuthority: 'NONE' });
+    }
+  });
+
+  router.get('/job/:id', (req: AuthenticatedRequest, res) => {
+    res.setHeader('Cache-Control', 'no-store, max-age=0');
+    const member = req.member;
+    if (!member) return void res.status(401).json({ ok: false, code: 'LOGIN_REQUIRED' });
+    const job = agentJobs.get(String(req.params.id ?? ''), member.id);
+    // 소유자가 아니면 존재 여부도 알려주지 않는다.
+    if (!job) return void res.status(404).json({ ok: false, code: 'TAURIC_JOB_NOT_FOUND' });
+    return void res.status(200).json({ ok: true, job });
+  });
+
+  router.all('/latest', (_req, res) => {
+    res.setHeader('Allow', 'GET');
+    res.status(405).json({ error: 'READ_ONLY', executionAuthority: 'NONE' });
+  });
+  router.all('/ask', (_req, res) => {
+    res.setHeader('Allow', 'POST');
+    res.status(405).json({ error: 'POST_ONLY', executionAuthority: 'NONE' });
+  });
+
+  return router;
+}
+
+const router = createResearchTauricRouter();
 export default router;
