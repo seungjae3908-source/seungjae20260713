@@ -13,6 +13,7 @@ import kiwoomRankingsSafeRouter from './kiwoom-rankings-safe';
 import adminRouter from './admin';
 import researchCopilotRouter from './research-copilot';
 import researchOverviewRouter from './research-overview';
+import researchTauricRouter from './research-tauric';
 import videoResearchEvidenceRouter from './video-research-evidence';
 import secRouter from './sec.routes';
 import cryptoRouter from './crypto';
@@ -113,6 +114,10 @@ router.use(requireAuthenticated);
 
 // Approved active members can read sanitized shared research. Administrative
 // research operations and AI generation retain their independent admin guard.
+// External research (Tauric engine) is a separate read-only surface: it is not
+// evidence, cannot place orders, and is mounted before the overview router so
+// `/research/:anything` never swallows it.
+router.use('/research/tauric', requireCapability('canAccessBasicInfo'), researchTauricRouter);
 router.use('/research', requireCapability('canAccessBasicInfo'), researchOverviewRouter);
 
 // Read pre-existing sanitized research only; the nested workspace requires admin access.

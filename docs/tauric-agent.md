@@ -132,3 +132,21 @@ Groq 은 이 경로의 두뇌가 아니라, 기존 `research-production` 의 가
 1. 산출물을 `/research-center` 에 **추가 필드로만** 노출 (`api-contract-guard` 기준선 갱신).
 2. `ai-chat` 응답에 pre-mortem 블록 추가 — 가장 값어치 있고 안전한 지점.
 3. 리서치 루프의 `nextHypothesisFrom()` 빈 칸에 이 실행기 연결.
+
+## 9. 화면 노출 (2026-12-07 추가)
+
+| 층 | 대상 | 계약 |
+|---|---|---|
+| api-server | `GET /api/research/tauric/latest` (`canAccessBasicInfo`) | `tauric-research-readonly-v1` · GET 전용(그 외 405) |
+| 서비스 | `api-server/src/services/tauric-research-readonly.service.ts` | 화이트리스트 정규화 + 키/경로 마스킹 |
+| UI | `stock-analyzer/src/components/research-tauric-panel.tsx` | 연구센터 · AI 분석실 탭에 **추가만** |
+
+**기존 overview 계약은 건드리지 않았습니다.** 그래서 `api-contract-guard` 기준선에 구멍이 생기지 않습니다.
+
+정직성 규칙(테스트로 고정):
+
+- 기록이 없으면 `available:false` + `reason`. `totalRuns:null` 이며 0 으로 확정하지 않습니다.
+- `stderrTail`·`artifact` 경로는 응답에 나가지 않습니다.
+- `GEMINI_API_KEY=...`, `/var/...`, `/root/...` 같은 문자열은 `[redacted]`.
+- 기록에 `orderAllowed:true` 가 적혀 있어도 서버가 `NONE` 으로 덮어씁니다.
+- 화면에는 항상 **"증거 아님"** 배지와 "주문 권한 없음 · 승격 권한 제안만" 문구가 붙습니다.
