@@ -35,3 +35,9 @@ Thumbs.db
 stock-analyzer/test-results/
 stock-analyzer/playwright-report/
 **/playwright-report/
+
+# 벤더링한 외부 엔진 (재현: docs/tauric-agent.md). 562MB + 외부 소스라 커밋하지 않는다.
+packages/tradingagents/
+
+# 타우릭 실행기 런타임 상태(산출물·쿼터·엔진 홈). 코드가 아니라 실행 기록이다.
+data/tauric-agent/
