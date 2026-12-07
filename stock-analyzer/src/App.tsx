@@ -108,6 +108,7 @@ if (directAiChartColdRoute) {
 const AiChartPage = lazy(loadAiChartPage);
 const loadAiChatPage = () => import('@/pages/ai-chat');
 const AiChatPage = lazy(loadAiChatPage);
+const AiResearchTeamPage = lazy(() => import('@/pages/ai-research-team'));
 const loadTechnicalWorkspacePage = () => import('@/pages/technical-workspace');
 const TechnicalWorkspacePage = lazy(loadTechnicalWorkspacePage);
 const Phase12TradeAutomationE2EPage = lazy(() => import('@/pages/phase12-trade-automation-e2e'));
@@ -301,6 +302,7 @@ function PositionAccess() { return gated('canAccessPaperTrading', builder('POSIT
 function RecommendationsAccess() { return gated('canAccessRiskPreview', <RecommendationsPage />); }
 function StrategyPromotionAccess() { return gated('canAccessBacktests', <StrategyPromotionPage />); }
 function ResearchCenterAccess() { return gated('canAccessBasicInfo', <ResearchCenterPage />); }
+function AiResearchTeamAccess() { return gated('canAccessBasicInfo', <AiResearchTeamPage />); }
 function BacktestsAccess() { return gated('canAccessBacktests', <BacktestsPage />); }
 function PaperTradingRouteFallback() {
   return (
@@ -393,6 +395,7 @@ function ApprovedRouter() {
     <Route path="/ai-chart" component={AiChartAccess} />
     <Route path="/ai-chat" component={AiChatAccess} />
     <Route path="/research-center" component={ResearchCenterAccess} />
+    <Route path="/ai-research-team" component={AiResearchTeamAccess} />
     <Route path="/watchlist" component={WatchlistPage} />
     <Route path="/alerts" component={AlertsPage} />
     <Route path="/portfolio" component={PortfolioAccess} />

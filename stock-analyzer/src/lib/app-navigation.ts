@@ -22,6 +22,7 @@ export const APP_ROUTES = {
   recommendations: '/recommendations',
   aiChat: '/ai-chat',
   researchCenter: '/research-center',
+  aiResearchTeam: '/ai-research-team',
   portfolio: '/portfolio',
   position: '/position',
   journal: '/journal',
@@ -196,6 +197,7 @@ export const APP_NAVIGATION: readonly NavigationGroup[] = [
     exactPaths: [
       APP_ROUTES.aiChat,
       APP_ROUTES.researchCenter,
+      APP_ROUTES.aiResearchTeam,
       APP_ROUTES.portfolio,
       APP_ROUTES.position,
       APP_ROUTES.assetsPortfolio,
@@ -203,6 +205,7 @@ export const APP_NAVIGATION: readonly NavigationGroup[] = [
     menu: [
       { id: 'ai-chat', href: APP_ROUTES.aiChat, label: 'AI 정보', icon: 'chat', capability: 'canAccessBasicInfo' },
       { id: 'research-center', href: APP_ROUTES.researchCenter, label: '연구센터', icon: 'chart', capability: 'canAccessBasicInfo' },
+      { id: 'ai-research-team', href: APP_ROUTES.aiResearchTeam, label: 'AI 리서치 팀', icon: 'search', capability: 'canAccessBasicInfo' },
       {
         id: 'portfolio',
         href: APP_ROUTES.portfolio,
@@ -254,6 +257,7 @@ export const APP_ROUTE_PRESENTATIONS: readonly AppRoutePresentation[] = [
   { id: 'strategy-promotion', title: '전략 승격센터', breadcrumb: ['기술', '전략 승격센터'], groupId: 'technical', exactPaths: [APP_ROUTES.strategyPromotion] },
   { id: 'ai-chat', title: 'AI 정보', breadcrumb: ['정보', 'AI 정보'], groupId: 'information', exactPaths: [APP_ROUTES.aiChat] },
   { id: 'research-center', title: '연구센터', breadcrumb: ['정보', '연구센터'], groupId: 'information', exactPaths: [APP_ROUTES.researchCenter] },
+  { id: 'ai-research-team', title: 'AI 리서치 팀', breadcrumb: ['정보', 'AI 리서치 팀'], groupId: 'information', exactPaths: [APP_ROUTES.aiResearchTeam] },
   { id: 'portfolio', title: '포트폴리오', breadcrumb: ['정보', '포트폴리오'], groupId: 'information', exactPaths: [APP_ROUTES.portfolio, APP_ROUTES.assetsPortfolio] },
   { id: 'position', title: '포지션', breadcrumb: ['정보', '포지션'], groupId: 'information', exactPaths: [APP_ROUTES.position] },
   { id: 'settings', title: '앱 설정', breadcrumb: ['설정', '앱 설정'], groupId: 'settings', exactPaths: [APP_ROUTES.settings, APP_ROUTES.settingsAlias] },
