@@ -1,3 +1,29 @@
+/*
+ * PIXEL FLOOR 글꼴 — Galmuri (quiple/galmuri, SIL OFL 1.1). 자체 호스팅, 네트워크 요청 없음.
+ * 본문·크롬은 Galmuri11, 숫자·표는 GalmuriMono11.
+ */
+@font-face {
+  font-family: 'Galmuri11';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/galmuri11.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Galmuri9';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/galmuri9.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'GalmuriMono11';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/galmuri-mono11.woff2') format('woff2');
+}
+
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @plugin "@tailwindcss/typography";
@@ -155,119 +181,120 @@
   --color-disclosure: hsl(var(--disclosure));
   --color-disclosure-foreground: hsl(var(--disclosure-foreground));
 
-  --font-sans: 'IBM Plex Sans KR', 'Pretendard', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Segoe UI', sans-serif;
-  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
+  --font-sans: 'Galmuri11', 'IBM Plex Sans KR', 'Pretendard', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Segoe UI', sans-serif;
+  --font-mono: 'GalmuriMono11', 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
 
   /* Compact professional geometry: panels 12px, controls 8–10px. */
-  --radius-sm: 0.25rem;
-  --radius-md: 0.5rem;
-  --radius-lg: 0.5rem;
-  --radius-xl: 0.625rem;
-  --radius-2xl: 0.75rem;
-  --radius-3xl: 0.875rem;
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
+  --radius-2xl: 0px;
+  --radius-3xl: 0px;
 }
 
 /* Light theme (opt-in via settings) */
 :root {
-  --background: 210 24% 96%;
-  --foreground: 222 20% 12%;
+  /* PIXEL FLOOR — 종이(라이트) 팔레트 */
+  --background: 45 30% 95%;
+  --foreground: 240 15% 12%;
 
-  --card: 0 0% 100%;
-  --card-foreground: 222 20% 12%;
-  --card-border: 220 14% 88%;
+  --card: 45 40% 99%;
+  --card-foreground: 240 15% 12%;
+  --card-border: 42 18% 80%;
 
-  --border: 220 14% 86%;
-  --input: 220 14% 86%;
-  --ring: 210 100% 50%;
+  --border: 42 16% 82%;
+  --input: 42 16% 84%;
+  --ring: 44 90% 40%;
 
-  --primary: 210 100% 48%;
-  --primary-foreground: 0 0% 100%;
+  --primary: 44 90% 38%;
+  --primary-foreground: 45 60% 98%;
 
-  --secondary: 220 14% 92%;
-  --secondary-foreground: 222 20% 12%;
+  --secondary: 45 22% 90%;
+  --secondary-foreground: 240 15% 12%;
 
-  --muted: 220 14% 92%;
-  --muted-foreground: 220 9% 42%;
+  --muted: 45 22% 90%;
+  --muted-foreground: 240 8% 38%;
 
-  --accent: 220 14% 92%;
-  --accent-foreground: 222 20% 12%;
+  --accent: 45 25% 88%;
+  --accent-foreground: 240 15% 12%;
 
-  --destructive: 0 74% 52%;
+  --destructive: 0 70% 45%;
   --destructive-foreground: 0 0% 100%;
 
-  --positive: 142 68% 36%;
+  --positive: 140 60% 30%;
   --positive-foreground: 0 0% 100%;
 
-  --warning: 38 92% 45%;
+  --warning: 35 90% 38%;
   --warning-foreground: 40 100% 12%;
 
-  --ai: 212 100% 48%;
+  --ai: 213 90% 42%;
   --ai-foreground: 0 0% 100%;
-  --risk: 24 94% 48%;
+  --risk: 20 90% 45%;
   --risk-foreground: 0 0% 100%;
-  --disclosure: 270 72% 52%;
+  --disclosure: 275 55% 45%;
   --disclosure-foreground: 0 0% 100%;
 
-  --rise: 355 78% 52%;
-  --fall: 215 90% 50%;
+  --rise: 355 75% 45%;
+  --fall: 213 85% 42%;
 
-  --sidebar: 220 20% 98%;
-  --sidebar-foreground: 220 9% 38%;
-  --sidebar-active: 218 40% 92%;
-  --sidebar-hover: 220 14% 94%;
-  --popover: 0 0% 100%;
+  --sidebar: 45 30% 97%;
+  --sidebar-foreground: 240 8% 35%;
+  --sidebar-active: 45 30% 88%;
+  --sidebar-hover: 45 28% 92%;
+  --popover: 45 40% 99%;
 }
 
 /* Dark theme (default) — #0B0E13 base, #0F131A shell, #11161E panels, #1E252F lines. */
+/* Dark theme (default) — PIXEL FLOOR: 바탕 #0d0d14, 패널 #171724, 선 #2c2c3d, 금색 #d5a72b. */
 .dark {
-  --background: 218 27% 6%;
-  --foreground: 216 25% 92%;
+  --background: 240 20% 6%;
+  --foreground: 240 22% 93%;
 
-  /* Cards render at --card-alpha 0.72 over the base; these values resolve to #11161E / #1E252F. */
-  --card: 216 28% 10%;
-  --card-foreground: 216 25% 92%;
-  --card-border: 214 22% 19%;
+  --card: 240 20% 11%;
+  --card-foreground: 240 22% 93%;
+  --card-border: 240 15% 22%;
 
-  --border: 215 22% 15%;
-  --input: 215 21% 17%;
-  --ring: 215 95% 59%;
+  --border: 240 15% 20%;
+  --input: 240 15% 18%;
+  --ring: 44 67% 50%;
 
-  --primary: 215 95% 59%;
-  --primary-foreground: 0 0% 100%;
+  --primary: 44 67% 50%;
+  --primary-foreground: 40 60% 6%;
 
-  --secondary: 218 22% 14%;
-  --secondary-foreground: 216 25% 92%;
+  --secondary: 240 18% 14%;
+  --secondary-foreground: 240 22% 93%;
 
-  --muted: 216 25% 12%;
-  --muted-foreground: 217 11% 54%;
+  --muted: 240 18% 10%;
+  --muted-foreground: 240 11% 62%;
 
-  --accent: 218 30% 15%;
-  --accent-foreground: 216 25% 92%;
+  --accent: 240 20% 16%;
+  --accent-foreground: 240 22% 93%;
 
-  --destructive: 355 85% 60%;
+  --destructive: 0 84% 62%;
   --destructive-foreground: 0 0% 100%;
 
-  --positive: 151 62% 44%;
-  --positive-foreground: 150 100% 8%;
+  --positive: 138 60% 47%;
+  --positive-foreground: 140 100% 6%;
 
-  --warning: 37 91% 55%;
-  --warning-foreground: 40 100% 10%;
+  --warning: 35 95% 55%;
+  --warning-foreground: 35 100% 8%;
 
-  --ai: 215 95% 64%;
-  --ai-foreground: 0 0% 100%;
-  --risk: 26 96% 58%;
-  --risk-foreground: 24 100% 10%;
-  --disclosure: 272 86% 72%;
-  --disclosure-foreground: 0 0% 100%;
+  --ai: 213 100% 65%;
+  --ai-foreground: 220 60% 8%;
+  --risk: 20 95% 58%;
+  --risk-foreground: 20 100% 8%;
+  --disclosure: 275 70% 70%;
+  --disclosure-foreground: 275 60% 10%;
 
-  --rise: 355 85% 60%;
-  --fall: 215 95% 59%;
+  --rise: 355 85% 62%;
+  --fall: 213 95% 62%;
 
-  --sidebar: 218 27% 8%;
-  --sidebar-foreground: 215 16% 73%;
-  --sidebar-active: 218 30% 15%;
-  --sidebar-hover: 216 25% 12%;
-  --popover: 217 28% 9%;
+  --sidebar: 240 22% 8%;
+  --sidebar-foreground: 240 12% 70%;
+  --sidebar-active: 240 20% 15%;
+  --sidebar-hover: 240 18% 12%;
+  --popover: 240 20% 10%;
 }
 
 @layer base {
@@ -654,4 +681,38 @@ input[type='search']::-webkit-search-results-decoration {
   nav[aria-label='주요 메뉴'][data-testid='desktop-sidebar'] > div {
     max-width: none;
   }
+}
+
+/* ── PIXEL FLOOR: 움직임·질감 ────────────────────────────────────────────── */
+@keyframes px-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2px); }
+}
+@keyframes px-blink {
+  0%, 60% { opacity: 1; }
+  61%, 100% { opacity: 0.25; }
+}
+.px-bob { animation: px-bob 1.8s steps(2, end) infinite; }
+.px-blink { animation: px-blink 1.4s steps(1, end) infinite; }
+
+/* 스캔라인 — 픽셀 화면 질감. 아주 옅게, 가독성을 해치지 않는다. */
+.px-scanlines { position: relative; }
+.px-scanlines::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.16) 0 1px, transparent 1px 3px);
+  mix-blend-mode: multiply;
+}
+
+/* 방을 누를 수 있다는 것을 픽셀 테두리로만 알린다. */
+.pixel-office-grid > button:hover,
+.pixel-office-grid > button:focus-visible {
+  outline: 1px solid #d5a72b;
+  outline-offset: -1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .px-bob, .px-blink { animation: none; }
 }

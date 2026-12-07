@@ -30,6 +30,8 @@ import { fetchUnifiedChartData, UNIFIED_CHART_TIMEFRAMES, UnifiedChartDataError 
 import type { UiBuilderPageId } from '@/lib/ui-builder-full-layout';
 import type { MemberCapability } from '../../packages/member-access/src/index.js';
 import HomePage from '@/pages/home';
+import FloorPage from '@/pages/floor';
+const FloorPreviewPage = lazy(() => import('@/pages/floor-preview'));
 import RecommendationsPage from '@/pages/recommendations';
 
 const loadWatchlistPage = () => import('@/pages/watchlist');
@@ -264,7 +266,7 @@ const REMOVED_FEATURE_PATHS = [
   '/learn',
 ] as const;
 
-const SIDEBAR_EXCLUDED_PATHS = new Set(['/install']);
+const SIDEBAR_EXCLUDED_PATHS = new Set(['/install', '/', '/trading']);
 
 function AppShell({ children }: { children: React.ReactNode }) {
   const [location] = useLocation();
@@ -291,6 +293,7 @@ function builder(pageId: UiBuilderPageId, child: React.ReactNode) {
 }
 
 function HomeAccess() { return builder('HOME', <HomePage />); }
+function FloorAccess() { return <FloorPage />; }
 function ScannerAccess() {
   return gated('canAccessBasicInfo', <TechnicalWorkspacePage />);
 }
@@ -381,7 +384,8 @@ function JournalPage() {
 
 function ApprovedRouter() {
   return <Suspense fallback={<PageFallback />}><Switch>
-    <Route path="/" component={HomeAccess} />
+    <Route path="/" component={FloorAccess} />
+    <Route path="/trading" component={FloorAccess} />
     <Route path="/home" component={HomeAccess} />
     {REMOVED_FEATURE_PATHS.map((path) => <Route key={path} path={path}><Redirect to="/" replace /></Route>)}
     <Route path="/stocks" component={UnifiedAssetSearchAccess} />
@@ -440,6 +444,7 @@ function RootRouter() {
     {prRehearsalPreviewEnabled ? <Route path="/auto-rehearsal-preview" component={AutoRehearsalPreviewPage} /> : null}
     <Route path="/login" component={AccountPage} />
     <Route path="/install" component={InstallPage} />
+    {import.meta.env.DEV ? <Route path="/__floor-preview" component={FloorPreviewPage} /> : null}
     <Route component={AuthenticatedApp} />
   </Switch></Suspense>;
 }
