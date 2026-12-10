@@ -450,6 +450,8 @@ groups.unit = [
   // 자동매매 안전 게이트 5대 항목 파생 로직(P2-1)
   path.join(root, 'src/services/auto-trading-safety-gate.service.test.ts'),
   path.join(root, 'src/routes/trade-automation-safety-gate.route.test.ts'),
+  // 회원 긴급정지: 수동 포지션 미청산 계약 (P0)
+  path.join(root, 'src/services/member-trading-stop.service.test.ts'),
   // E2E 신호→알림: 배치 중단(401/403·미설정)·일시장애·불량 시각 (6차)
   path.join(root, 'src/services/telegram-v3-current-source.service.test.ts'),
   // 체결→잔고→손익 원장 일관성 + 엔진 상태기계 (라운드96: 삭제된 파사드/테스트 복원)

@@ -1081,7 +1081,7 @@ export function TradingConsole({
           </div>
         ) : null}
 
-        <div style={{ minHeight: 300, padding: 4, background: PIXEL.bg }}>          {chartQuery.isLoading ? (
+        <div style={{ minHeight: 300, padding: 4, background: '#ffffff' }}>          {chartQuery.isLoading ? (
             <ChartNotice text="차트 불러오는 중" tone="idle" />
           ) : chartQuery.isError ? (
             <ChartNotice
@@ -1279,7 +1279,7 @@ export function TradingConsole({
                   닫기
                 </button>
               </header>
-              <div style={{ flex: 1, minHeight: 0, padding: 6, display: 'flex', flexDirection: 'column' }}>
+              <div style={{ flex: 1, minHeight: 0, padding: 6, display: 'flex', flexDirection: 'column', background: '#ffffff' }}>
                 {candles.length === 0 ? (
                   <ChartNotice text="표시할 캔들이 없습니다. 심볼과 시간봉을 확인하세요." tone="idle" />
                 ) : (

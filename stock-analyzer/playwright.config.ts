@@ -36,7 +36,10 @@ export default defineConfig({
   use: {
     baseURL,
     browserName: 'chromium',
-    launchOptions: stagingMode ? undefined : { args: ['--disable-remote-fonts'] },
+    // 기본은 웹폰트 차단(결정적 렌더링). 한글 폰트 증거 스크린샷이 필요할 때만
+    // E2E_ALLOW_WEBFONTS=1 로 켠다. (차단 시 한글이 두부(□)로 보인다)
+    launchOptions: stagingMode ? undefined
+      : { args: process.env.E2E_ALLOW_WEBFONTS === '1' ? [] : ['--disable-remote-fonts'] },
     hasTouch: true,
     actionTimeout: 20_000,
     navigationTimeout: 30_000,

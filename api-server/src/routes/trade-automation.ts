@@ -72,6 +72,11 @@ import {
   type ReadonlyCredentialProvider,
 } from '../features/account-readonly/account-readonly.repository';
 import { normalizeTradingPolicy } from '../services/trade-automation-risk.service';
+import {
+  activeAutomaticPositions,
+  emergencyStopPolicy,
+  pausePolicy,
+} from '../services/member-trading-stop.service';
 import { liveConnectionVerificationAllowsReducingExit, liveConnectionVerificationFresh } from '../services/live-connection-verification.service';
 import {
   enforceMemberTradingPolicy,
@@ -373,6 +378,135 @@ async function cancelOpenEntryOrders(
 function emptyEntryOrderCancellation(): EntryOrderCancellation {
   return { entryOrdersCanceled: 0, entryOrderCancelsPending: 0, entryOrderCancelFailures: 0, protectiveExitOrdersKept: 0 };
 }
+
+/**
+ * 일시정지/긴급정지: 미체결 주문을 "전부" 취소한다.
+ * 보유 포지션은 건드리지 않는다(취소는 주문에만 적용).
+ */
+async function cancelOpenUnfilledOrders(
+  repository: TradingRepository, userId: string, summary: EntryOrderCancellation,
+) {
+  const cancellation = new TradeCancelReconciliationService(repository);
+  for (const order of await repository.listOrders(userId)) {
+    if (!CANCEL_RECONCILIATION_STATES.has(order.state)) continue;
+    try {
+      const plan = await repository.getPlan(userId, order.planId);
+      if (!plan) throw new Error('TRADE_PLAN_NOT_FOUND');
+      const canceled = await cancellation.cancel(userId, plan, order);
+      if (canceled.state === 'CANCELED') summary.entryOrdersCanceled += 1;
+      else summary.entryOrderCancelsPending += 1;
+    } catch {
+      summary.entryOrderCancelFailures += 1;
+    }
+  }
+  return summary;
+}
+
+const EXIT_SIDE: Record<string, 'buy' | 'sell'> = { buy: 'sell', long: 'sell', sell: 'buy', short: 'buy' };
+
+/**
+ * 긴급정지 청산: activeAutomaticPositions()가 고른 "자동 진입" 포지션만
+ * reduce-only 시장가로 청산한다. 수동 진입 계획은 이 함수에 전달되지 않는다.
+ */
+async function closeAutomaticPositions(
+  userId: string,
+  repository: TradingRepository,
+  automation: TradeAutomationService,
+  execution: TradeExecutionService,
+  policy: TradingPolicy,
+) {
+  const [plans, orders] = await Promise.all([
+    repository.listPlans(userId), repository.listOrders(userId),
+  ]);
+  const positions = activeAutomaticPositions(plans, orders);
+  const summary = {
+    automaticPositionsFound: positions.length,
+    automaticPositionsClosed: 0,
+    automaticPositionCloseFailures: 0,
+    manualPositionsTouched: 0,
+    closeResults: [] as Array<{ planId: string; symbol: string; ok: boolean; errorCode: string | null; orderId: string | null }>,
+  };
+  const plansById = new Map(plans.map((plan) => [plan.id, plan]));
+  for (const position of positions) {
+    const entry = plansById.get(position.planId);
+    const side = EXIT_SIDE[String(entry?.side ?? position.side)];
+    const referencePrice = entry?.marketSnapshot?.currentPrice ?? position.entryPrice;
+    if (!entry || !side || !(typeof referencePrice === 'number' && Number.isFinite(referencePrice) && referencePrice > 0)) {
+      summary.automaticPositionCloseFailures += 1;
+      summary.closeResults.push({
+        planId: position.planId, symbol: position.symbol, ok: false,
+        errorCode: 'EMERGENCY_EXIT_REFERENCE_PRICE_REQUIRED', orderId: null,
+      });
+      continue;
+    }
+    try {
+      const input: TradingPlanInput = {
+        userId,
+        exchange: entry.exchange,
+        accountMode: entry.accountMode,
+        stockBroker: entry.stockBroker ?? null,
+        stockExchange: entry.stockExchange ?? null,
+        strategyId: entry.strategyId,
+        signalId: `${entry.signalId}:emergency-exit:${Date.now()}`,
+        symbol: entry.symbol,
+        market: entry.market,
+        side,
+        orderType: 'market',
+        quantity: position.quantity,
+        quoteAmount: null,
+        limitPrice: referencePrice,
+        estimatedKrw: referencePrice * position.quantity,
+        stopPrice: referencePrice,
+        targetPrices: [],
+        splitRatios: [100],
+        leverage: entry.leverage ?? null,
+        marginMode: entry.marginMode ?? null,
+        reduceOnly: true,
+        invalidateAction: 'hold',
+        signalReasons: [
+          'EMERGENCY_STOP_EXIT',
+          `AUTO_EXIT_ENTRY_PLAN:${entry.id}`,
+          'MEMBER_EMERGENCY_STOP',
+        ],
+        marketSnapshot: {
+          ...entry.marketSnapshot,
+          currentPrice: referencePrice,
+          plannedPrice: referencePrice,
+        },
+        entryPrice: null,
+        entryZoneLow: null,
+        entryZoneHigh: null,
+      };
+      const created = await automation.createPlan(userId, input, policy, false, { protectiveExit: true });
+      if (!created.plan) {
+        summary.automaticPositionCloseFailures += 1;
+        summary.closeResults.push({
+          planId: position.planId, symbol: position.symbol, ok: false,
+          errorCode: created.decision.blockCodes[0] ?? 'EMERGENCY_EXIT_PLAN_BLOCKED', orderId: null,
+        });
+        continue;
+      }
+      const executed = await executeSubmittedPlan(userId, created.plan, automation, execution, null);
+      const ok = executed.order.state === 'FILLED' || executed.order.state === 'PARTIALLY_FILLED'
+        || executed.order.state === 'ACCEPTED' || executed.order.state === 'SUBMITTED';
+      if (ok) summary.automaticPositionsClosed += 1;
+      else summary.automaticPositionCloseFailures += 1;
+      summary.closeResults.push({
+        planId: position.planId, symbol: position.symbol, ok,
+        errorCode: ok ? null : executed.order.state, orderId: executed.order.id ?? null,
+      });
+    } catch (error) {
+      summary.automaticPositionCloseFailures += 1;
+      summary.closeResults.push({
+        planId: position.planId, symbol: position.symbol, ok: false,
+        errorCode: error instanceof Error ? error.message.split(':')[0]! : 'EMERGENCY_EXIT_FAILED',
+        orderId: null,
+      });
+    }
+  }
+  return summary;
+}
+
 
 function liveExecutionReadinessForConnection(
   exchange: TradingExchange,
@@ -2399,6 +2533,73 @@ router.post('/run/kill', async (req: AuthenticatedRequest, res) => {
       stillRunningMarkets: stopped.stillRunningMarkets, policy: stopped.policy,
       auditRecorded: stopped.auditRecorded, auditStorage: stopped.auditStorage,
       orderSubmitted: false, liveGateChangedByThisRequest: false,
+    });
+  } catch (error) { return errorResponse(res, error); }
+});
+
+/**
+ * 일시정지: 신규 자동 진입만 멈추고, 미체결 주문을 모두 취소한다.
+ * 보유 포지션(자동/수동 모두)과 보호주문은 청산하지 않는다.
+ */
+router.post('/run/pause', async (req: AuthenticatedRequest, res) => {
+  try {
+    const { userId, repository } = context(req);
+    const current = await repository.getPolicy(userId);
+    const policy = pausePolicy(normalizeTradingPolicy(current, maximumSingleEntryKrw(req)));
+    await repository.savePolicy(userId, policy);
+    const audit = await stopAutoRun(repository, userId, { isLive: autoRunLiveResolver, reason: 'MEMBER_PAUSE' });
+    const cancellation = await cancelOpenUnfilledOrders(repository, userId, emptyEntryOrderCancellation());
+    return res.json({
+      ok: true, paused: true, running: false,
+      positionsKept: true, unfilledOrdersCanceled: true,
+      ...cancellation, policy,
+      auditRecorded: audit.auditRecorded, auditStorage: audit.auditStorage,
+      orderSubmitted: false,
+    });
+  } catch (error) { return errorResponse(res, error); }
+});
+
+/**
+ * 긴급정지: 미체결 주문 전체 취소 + "자동매매가 진입한 포지션"만 시장가 청산.
+ * 수동 매수 포지션은 activeAutomaticPositions()가 애초에 제외하므로 건드리지 않는다.
+ */
+router.post('/run/emergency-stop', async (req: AuthenticatedRequest, res) => {
+  try {
+    const { userId, repository, automation, execution } = context(req);
+    const current = await repository.getPolicy(userId);
+    const policy = emergencyStopPolicy(normalizeTradingPolicy(current, maximumSingleEntryKrw(req)));
+    // 정지 플래그를 먼저 저장한다: 청산 중 오류가 나도 신규 진입은 이미 차단된다.
+    await repository.savePolicy(userId, policy);
+    const audit = await recordAutoRunKillSwitch(repository, userId, { policyBefore: current, isLive: autoRunLiveResolver });
+    const cancellation = await cancelOpenUnfilledOrders(repository, userId, emptyEntryOrderCancellation());
+    const close = await closeAutomaticPositions(userId, repository, automation, execution, policy);
+    return res.json({
+      ok: true, emergencyStopped: true, running: false,
+      unfilledOrdersCanceled: true, ...cancellation,
+      ...close,
+      manualPositionsTouched: 0,
+      policy,
+      auditRecorded: audit.auditRecorded, auditStorage: audit.auditStorage,
+    });
+  } catch (error) { return errorResponse(res, error); }
+});
+
+/**
+ * 차트 개인화: 로그인 회원이 자동매매로 현재 보유 중인 종목/손절가/목표가.
+ * 읽기 전용이며 주문·취소를 만들지 않는다.
+ */
+router.get('/active-positions', async (req: AuthenticatedRequest, res) => {
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  try {
+    const { userId, repository } = context(req);
+    const [plans, orders] = await Promise.all([
+      repository.listPlans(userId), repository.listOrders(userId),
+    ]);
+    const items = activeAutomaticPositions(plans, orders);
+    return res.json({
+      ok: true, userId, readOnly: true, orderRequests: 0, cancelRequests: 0,
+      count: items.length, items,
+      observedAt: new Date().toISOString(),
     });
   } catch (error) { return errorResponse(res, error); }
 });

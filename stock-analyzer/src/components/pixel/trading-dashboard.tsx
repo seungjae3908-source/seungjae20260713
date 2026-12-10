@@ -179,10 +179,10 @@ export function TradingDashboard(props: TradingDashboardProps) {
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 4 }}>
           <span style={{ fontFamily: PIXEL_SANS, fontSize: 12, fontWeight: 700, color: PIXEL.text }}>보유포지션</span>
           <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
-            {data?.positions.blocker ? `확인 불가 (${data.positions.blocker})` : `${data?.positions.items.length ?? 0}건 · 읽기 전용`}
+            {data?.positions?.blocker ? `확인 불가 (${data.positions.blocker})` : `${data?.positions?.items?.length ?? 0}건 · 읽기 전용`}
           </span>
         </div>
-        {data?.positions.items.length ? (
+        {data?.positions?.items?.length ? (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: 6 }} data-testid="tdash-positions">
             {data.positions.items.map((row) => (
               <div key={row.key} style={{ border: `1px solid ${PIXEL.line}`, background: PIXEL.shell, padding: '7px 9px', textAlign: 'center' }}>
@@ -203,7 +203,7 @@ export function TradingDashboard(props: TradingDashboardProps) {
           </div>
         ) : (
           <div style={{ border: `1px solid ${PIXEL.line}`, background: PIXEL.shell, padding: '14px 10px', fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted }} data-testid="tdash-positions-empty">
-            {data?.positions.blocker ? '포지션을 읽지 못했습니다. 잔고 연결을 확인해 주세요.' : '보유 중인 포지션이 없습니다.'}
+            {data?.positions?.blocker ? '포지션을 읽지 못했습니다. 잔고 연결을 확인해 주세요.' : '보유 중인 포지션이 없습니다.'}
           </div>
         )}
       </div>
@@ -216,7 +216,7 @@ export function TradingDashboard(props: TradingDashboardProps) {
             {data ? `${data.total}건 · ${data.page}페이지` : '조회 중'}
           </span>
         </div>
-        {data?.trades.length ? (
+        {data?.trades?.length ? (
           <div style={SCROLL}>
             <table style={TABLE} data-testid="tdash-trades">
               <thead><tr>{['시간', '시장', '종목', '방향', '수량', '가격', '손익', '상태'].map((head) => <th key={head} style={TH}>{head}</th>)}</tr></thead>

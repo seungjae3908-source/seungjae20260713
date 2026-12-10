@@ -16,8 +16,9 @@ import type { Candle, IndicatorSeries } from '@/lib/api';
 // Korean convention: 상승=빨강, 하락=파랑.
 const UP = '#F04452';
 const DOWN = '#3485FA';
-const GRID = 'rgba(255,255,255,0.05)';
-const TEXT = 'rgba(255,255,255,0.55)';
+// 화이트 테마 기준값. (앱 바탕이 밝으므로 흰 글자는 보이지 않는다)
+const GRID = 'rgba(24,32,46,0.07)';
+const TEXT = 'rgba(24,32,46,0.62)';
 
 const baseOptions = {
   layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: TEXT, fontSize: 11 },
@@ -108,6 +109,7 @@ export function PriceChart({
   height = 300,
   resetKey,
   priceLines,
+  dark = false,
 }: {
   candles: Candle[];
   indicators?: IndicatorSeries;
@@ -125,6 +127,8 @@ export function PriceChart({
   resetKey?: string;
   /** 손절가·목표가 등 회원 포지션 기준선. 서버가 준 값만 그린다. */
   priceLines?: readonly PriceLineSpec[];
+  /** true면 다크 테마(기본은 화이트 테마). */
+  dark?: boolean;
 }) {  const ref = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ChartSeriesRefs | null>(null);
@@ -147,9 +151,15 @@ export function PriceChart({
     // - 손가락 세로 드래그는 차트가 먹지 않고 페이지 스크롤로 넘긴다.
     const chart = createChart(el, {
       ...baseOptions,
+      ...(dark ? {
+        layout: { background: { type: ColorType.Solid, color: '#0b1018' }, textColor: 'rgba(203,213,225,0.72)', fontSize: 11 },
+        grid: { vertLines: { color: 'rgba(148,163,184,0.10)' }, horzLines: { color: 'rgba(148,163,184,0.10)' } },
+        rightPriceScale: { borderColor: 'rgba(148,163,184,0.22)', autoScale: true },
+        timeScale: { borderColor: 'rgba(148,163,184,0.22)', timeVisible: true, secondsVisible: false },
+      } : {}),
       width: el.clientWidth,
       height,
-      rightPriceScale: { borderColor: GRID, autoScale: true },
+      rightPriceScale: { borderColor: dark ? 'rgba(148,163,184,0.22)' : GRID, autoScale: true },
       handleScroll: {
         mouseWheel: false,
         pressedMouseMove: true,
@@ -326,6 +336,29 @@ export function PriceChart({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [priceLineSignature]);
+
+  // 손절/목표가가 캔들 범위 밖이면 선이 화면에 보이지 않는다.
+  // 기준선까지 포함해 가격축을 잡는다(값은 서버가 준 그대로, 새로 만들지 않는다).
+  useEffect(() => {
+    const series = seriesRef.current;
+    if (!series) return;
+    const valid = (priceLines ?? []).filter((line) => Number.isFinite(line.price) && line.price > 0).map((line) => line.price);
+    if (valid.length === 0 || candles.length === 0) {
+      series.candle.applyOptions({ autoscaleInfoProvider: undefined });
+      return;
+    }
+    const lows = candles.map((candle) => candle.low).filter((value) => Number.isFinite(value));
+    const highs = candles.map((candle) => candle.high).filter((value) => Number.isFinite(value));
+    if (lows.length === 0 || highs.length === 0) return;
+    const minValue = Math.min(...lows, ...valid);
+    const maxValue = Math.max(...highs, ...valid);
+    const padding = (maxValue - minValue) * 0.04 || maxValue * 0.01;
+    series.candle.applyOptions({
+      autoscaleInfoProvider: () => ({
+        priceRange: { minValue: minValue - padding, maxValue: maxValue + padding },
+      }),
+    });
+  }, [priceLineSignature, candles]);
 
   return <div ref={ref} className="w-full" style={{ height }} />;
 }

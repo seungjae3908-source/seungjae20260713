@@ -7,7 +7,9 @@
   font-style: normal;
   font-weight: 45 920;
   font-display: swap;
-  src: url('/fonts/PretendardVariable.woff2') format('woff2-variations');
+  /* 형식 힌트는 표준 woff2 로 둔다. 'woff2-variations' 만 쓰면 일부 브라우저가
+   * @font-face 를 무효로 보고 한글이 두부(□)로 떨어진다. */
+  src: url('/fonts/PretendardVariable.woff2') format('woff2');
 }
 
 @import 'tailwindcss';
