@@ -1,12 +1,29 @@
 {
-  "timestamp": "2026-12-10T00:52:51.154Z",
+  "timestamp": "2026-12-10T03:47:22.464Z",
   "regime": null,
   "leverage": 1,
   "leverageNote": "not_decided_by_scanner (leverage must be set by explicit operator policy)",
   "source": "futures_scan_latest.json",
-  "scanAt": "2026-12-10T00:50:03.246Z",
-  "status": "NO_SIGNAL",
-  "reason": "NO_CANDIDATE_THIS_SCAN",
-  "scannedCount": 46,
-  "signals": []
+  "scanAt": "2026-12-10T03:40:07.048Z",
+  "status": "SIGNALS",
+  "reason": null,
+  "scannedCount": 49,
+  "signals": [
+    {
+      "symbol": "ALLOUSDT",
+      "side": "LONG",
+      "entry": 0.14261,
+      "stop": 0.134523,
+      "score": 85,
+      "reason": "DROP_15.3% SELL_VOL_COOL_0.39x RSI_REBOUND_28.7 LOWER_BOUNCE"
+    },
+    {
+      "symbol": "WETUSDT",
+      "side": "LONG",
+      "entry": 0.0337,
+      "stop": 0.032884,
+      "score": 85,
+      "reason": "DROP_7.9% SELL_VOL_COOL_0.49x RSI_REBOUND_22.0 LOWER_BOUNCE"
+    }
+  ]
 }

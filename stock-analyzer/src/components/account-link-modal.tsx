@@ -150,10 +150,10 @@ function explainError(code: string | undefined, provider: Provider) {
 
 function SummaryCell({ label, children, note }: { label: string; children: React.ReactNode; note?: string }) {
   return (
-    <div className="min-w-0 overflow-hidden rounded-xl bg-white/5 p-2">
-      <p className="truncate text-[10px] font-bold text-white/40">{label}</p>
+    <div className="min-w-0 overflow-hidden rounded-xl bg-secondary p-2">
+      <p className="truncate text-[10px] font-bold text-muted-foreground">{label}</p>
       <div className="mt-0.5 min-w-0 space-y-0.5">{children}</div>
-      {note ? <p className="mt-0.5 truncate text-[10px] font-semibold text-white/35">{note}</p> : null}
+      {note ? <p className="mt-0.5 truncate text-[10px] font-semibold text-muted-foreground/70">{note}</p> : null}
     </div>
   );
 }
@@ -307,7 +307,7 @@ export function AccountLinkModalHost() {
 
   return (
     <div
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-3 backdrop-blur-[2px] sm:p-6"
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/45 p-3 backdrop-blur-[2px] sm:p-6"
       role="presentation"
       onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}
       data-testid="account-link-overlay"
@@ -316,22 +316,27 @@ export function AccountLinkModalHost() {
         role="dialog"
         aria-modal="true"
         aria-label="계좌연동"
-        className="flex max-h-[90vh] w-full max-w-[420px] min-w-0 flex-col overflow-hidden rounded-[22px] border border-white/10 bg-[#0A0C11] shadow-[0_28px_80px_-18px_rgba(0,0,0,0.95)]"
+        className="flex max-h-[90vh] w-full max-w-[420px] min-w-0 flex-col overflow-hidden rounded-[22px] border border-card-border bg-background shadow-[0_28px_80px_-18px_rgba(15,23,42,0.35)]"
         data-testid="account-link-modal"
       >
-        <header className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#101319] px-4 py-3">
+        <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-background px-3 py-2.5">
           <div className="flex min-w-0 items-center gap-2">
-            {def ? (
-              <button type="button" onClick={() => selectAccountLinkKind(null)} aria-label="계좌 선택으로 돌아가기" className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-[#171B23] text-white/60">
-                <ArrowLeft className="h-4 w-4" aria-hidden />
-              </button>
-            ) : null}
+            {/* '계정찾기(계정)' 화면과 동일한 뒤로가기 버튼: 44px, rounded-xl, card 배경, ArrowLeft 20px */}
+            <button
+              type="button"
+              onClick={() => { if (def) { selectAccountLinkKind(null); return; } close(); }}
+              aria-label={def ? '계좌 선택으로 돌아가기' : '뒤로 가기'}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-card-border bg-card"
+              data-testid="account-link-back"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </button>
             <div className="min-w-0">
-              <p className="text-[10px] font-extrabold tracking-[0.22em] text-amber-400/70">ACCOUNTS</p>
-              <h2 className="truncate text-lg font-black text-white">{def ? def.title : '계좌연동'}</h2>
+              <p className="text-[10px] font-extrabold tracking-[0.22em] text-muted-foreground">ACCOUNTS</p>
+              <h2 className="truncate text-lg font-black text-foreground">{def ? def.title : '계좌연동'}</h2>
             </div>
           </div>
-          <button type="button" onClick={close} aria-label="닫기" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-[#171B23] text-white/60" data-testid="account-link-close">
+          <button type="button" onClick={close} aria-label="닫기" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-card-border bg-card text-foreground" data-testid="account-link-close">
             <X className="h-5 w-5" aria-hidden />
           </button>
         </header>
@@ -345,14 +350,14 @@ export function AccountLinkModalHost() {
                   type="button"
                   onClick={() => selectAccountLinkKind(item.kind)}
                   data-testid={`account-link-tile-${item.kind}`}
-                  className="flex w-full items-center gap-3 rounded-2xl border border-white/10 bg-[#141822] p-3 text-left transition hover:border-amber-400/45 hover:bg-[#1A1F2B] active:scale-[0.99]"
+                  className="flex w-full items-center gap-3 rounded-2xl border border-card-border bg-card p-3 text-left transition hover:border-primary/40 hover:bg-secondary active:scale-[0.99]"
                 >
-                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-amber-400/25 bg-amber-400/10 text-amber-300">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-sky-400/30 bg-sky-400/10 text-sky-600">
                     {item.kind === 'SPOT' || item.kind === 'FUTURES' ? <Coins className="h-5 w-5" aria-hidden /> : <Wallet className="h-5 w-5" aria-hidden />}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-black text-white">{item.title}</span>
-                    <span className="mt-0.5 block truncate text-[11px] font-semibold text-white/45">{item.subtitle}</span>
+                    <span className="block text-sm font-black text-foreground">{item.title}</span>
+                    <span className="mt-0.5 block truncate text-[11px] font-semibold text-muted-foreground">{item.subtitle}</span>
                   </span>
                 </button>
               ))}
@@ -360,7 +365,7 @@ export function AccountLinkModalHost() {
           ) : (
             <div className="space-y-3" data-testid="account-link-form">
               {def.providers.length > 1 ? (
-                <div className="grid grid-cols-2 gap-1 rounded-xl bg-white/5 p-1" role="group" aria-label="증권사 선택">
+                <div className="grid grid-cols-2 gap-1 rounded-xl bg-secondary p-1" role="group" aria-label="증권사 선택">
                   {def.providers.map((candidate) => (
                     <button
                       key={candidate}
@@ -368,7 +373,7 @@ export function AccountLinkModalHost() {
                       onClick={() => { setProvider(candidate); setValues({}); setSnapshot(null); setMessage(''); }}
                       aria-pressed={provider === candidate}
                       data-testid={`account-link-broker-${candidate}`}
-                      className={`min-h-9 rounded-lg text-xs font-black ${provider === candidate ? 'bg-primary text-primary-foreground' : 'text-white/50'}`}
+                      className={`min-h-9 rounded-lg text-xs font-black ${provider === candidate ? 'bg-primary text-primary-foreground' : 'text-foreground/50'}`}
                     >
                       {PROVIDER_LABEL[candidate]}
                     </button>
@@ -378,14 +383,14 @@ export function AccountLinkModalHost() {
 
               {fields.map((field) => (
                 <label key={field.key} className="block">
-                  <span className="text-[11px] font-bold text-white/50">{field.label}</span>
+                  <span className="text-[11px] font-bold text-foreground/50">{field.label}</span>
                   <input
                     type="password"
                     autoComplete="off"
                     value={values[field.key] ?? ''}
                     onChange={(event) => setValues((current) => ({ ...current, [field.key]: event.target.value }))}
                     placeholder={storedFields[field.key] ?? field.placeholder}
-                    className="mt-1 min-h-11 w-full rounded-xl border border-white/10 bg-[#141822] px-3 text-sm font-semibold text-white placeholder:text-white/25"
+                    className="mt-1 min-h-11 w-full rounded-xl border border-card-border bg-card px-3 text-sm font-semibold text-foreground placeholder:text-foreground/25"
                     data-testid={`account-link-input-${field.key}`}
                   />
                 </label>
@@ -407,7 +412,7 @@ export function AccountLinkModalHost() {
                   onClick={() => void query(provider)}
                   disabled={busy !== null}
                   data-testid="account-link-query"
-                  className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-[#171B23] px-3 text-sm font-black text-white disabled:opacity-40"
+                  className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-card px-3 text-sm font-black text-foreground disabled:opacity-40"
                 >
                   {busy === 'query' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <RefreshCw className="h-4 w-4" aria-hidden />}
                   조회
@@ -415,13 +420,13 @@ export function AccountLinkModalHost() {
               </div>
 
               {message ? (
-                <p className="rounded-xl bg-white/5 p-2 text-[11px] font-bold text-white/70" data-testid="account-link-message">{message}</p>
+                <p className="rounded-xl bg-secondary p-2 text-[11px] font-bold text-foreground/80" data-testid="account-link-message">{message}</p>
               ) : null}
 
               {snapshot ? (
-                <section className="space-y-2 rounded-2xl border border-white/10 bg-[#101319] p-3" data-testid="account-link-summary">
+                <section className="space-y-2 rounded-2xl border border-card-border bg-background p-3" data-testid="account-link-summary">
                   <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                    <span className="flex min-w-0 items-center gap-1.5 text-xs font-black text-white">
+                    <span className="flex min-w-0 items-center gap-1.5 text-xs font-black text-foreground">
                       {snapshot.connected
                         ? <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden />
                         : <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" aria-hidden />}
@@ -437,42 +442,42 @@ export function AccountLinkModalHost() {
                   <div className="grid grid-cols-2 gap-2">
                     <SummaryCell label="현재잔액">
                       {accounts.length ? accounts.map((row) => (
-                        <p key={`${row.market}-${row.currency}`} className="truncate text-[13px] font-black leading-5 tabular-nums text-white">
+                        <p key={`${row.market}-${row.currency}`} className="truncate text-[13px] font-black leading-5 tabular-nums text-foreground">
                           {fmtInt(row.buyingPower)} {row.currency ?? ''}
                         </p>
                       )) : balances.length ? balances.slice(0, 3).map((row) => (
-                        <p key={row.currency} className="truncate text-[13px] font-black leading-5 tabular-nums text-white">
+                        <p key={row.currency} className="truncate text-[13px] font-black leading-5 tabular-nums text-foreground">
                           {fmtInt(row.total)} {row.currency}
                         </p>
                       )) : (
-                        <p className="text-[13px] font-black leading-5 text-white/45">미확인</p>
+                        <p className="text-[13px] font-black leading-5 text-muted-foreground">미확인</p>
                       )}
                     </SummaryCell>
                     <SummaryCell label={futures ? '원금(증거금)' : '원금(매입가)'} note={futures ? `보유 ${positions.length}포지션` : `보유 ${positions.length}종목`}>
-                      <p className="truncate text-[13px] font-black leading-5 tabular-nums text-white">
+                      <p className="truncate text-[13px] font-black leading-5 tabular-nums text-foreground">
                         {principal == null ? '미확인' : `${fmtInt(principal)} ${principalCurrency ?? ''}`}
                       </p>
-                      <p className="truncate text-[11px] font-bold leading-4 tabular-nums text-white/50">
+                      <p className="truncate text-[11px] font-bold leading-4 tabular-nums text-foreground/50">
                         평가 {fmtInt(evaluated)}
                       </p>
                     </SummaryCell>
                   </div>
 
                   <div className="min-w-0">
-                    <p className="mb-1 text-[11px] font-black text-white/70">보유종목</p>
+                    <p className="mb-1 text-[11px] font-black text-foreground/80">보유종목</p>
                     {positions.length ? (
                       <ul className="space-y-1">
                         {positions.map((row, index) => (
-                          <li key={`${row.symbol}-${index}`} className="rounded-lg bg-white/5 px-2 py-1.5">
+                          <li key={`${row.symbol}-${index}`} className="rounded-lg bg-secondary px-2 py-1.5">
                             <div className="flex min-w-0 items-center justify-between gap-2">
-                              <span className="min-w-0 truncate text-[11px] font-black text-white">
+                              <span className="min-w-0 truncate text-[11px] font-black text-foreground">
                                 {row.symbol}{row.side ? ` · ${row.side}` : ''}
                               </span>
-                              <span className="shrink-0 text-[11px] font-black tabular-nums text-white">
+                              <span className="shrink-0 text-[11px] font-black tabular-nums text-foreground">
                                 {fmtInt(row.quantity)}{provider === 'toss' || provider === 'kiwoom' ? '주' : ''}
                               </span>
                             </div>
-                            <div className="mt-0.5 flex min-w-0 items-center justify-between gap-2 text-[10px] font-semibold tabular-nums text-white/45">
+                            <div className="mt-0.5 flex min-w-0 items-center justify-between gap-2 text-[10px] font-semibold tabular-nums text-muted-foreground">
                               <span className="min-w-0 truncate">평단 {fmtPrice(row.averageEntryPrice)}</span>
                               <span className="min-w-0 truncate text-right">현재 {fmtPrice(row.currentPrice)}</span>
                             </div>
@@ -480,7 +485,7 @@ export function AccountLinkModalHost() {
                         ))}
                       </ul>
                     ) : (
-                      <p className="rounded-lg bg-white/5 px-2 py-2 text-[11px] font-semibold text-white/45">
+                      <p className="rounded-lg bg-secondary px-2 py-2 text-[11px] font-semibold text-muted-foreground">
                         {snapshot.connected ? '보유종목 없음' : '조회되면 여기에 표시됩니다.'}
                       </p>
                     )}
@@ -488,7 +493,7 @@ export function AccountLinkModalHost() {
                 </section>
               ) : null}
 
-              <p className="text-[10px] leading-4 text-white/35">
+              <p className="text-[10px] leading-4 text-muted-foreground/70">
                 키는 서버 암호화 저장소(Vault)에만 보관되고 화면에 다시 표시되지 않습니다. 조회 전용이며 주문·출금은 하지 않습니다.
               </p>
             </div>

@@ -853,8 +853,8 @@ var init_trade_automation_types = __esm({
     PRODUCTION_MEMBER_FOUR_MARKET_INITIAL_KRW = PRODUCTION_LIVE_MARKET_COUNT * PRODUCTION_MEMBER_MAX_SINGLE_ENTRY_KRW;
     PRODUCTION_ADMIN_FOUR_MARKET_INITIAL_KRW = PRODUCTION_LIVE_MARKET_COUNT * PRODUCTION_ADMIN_MAX_SINGLE_ENTRY_KRW;
     PRODUCTION_MIN_BITGET_LEVERAGE = 1;
-    PRODUCTION_MEMBER_MAX_BITGET_LEVERAGE = 3;
-    PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE = 7;
+    PRODUCTION_MEMBER_MAX_BITGET_LEVERAGE = 10;
+    PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE = 10;
     PRODUCTION_EXCHANGE_MAX_BITGET_LEVERAGE = 100;
     BITGET_LEVERAGE_OPTIONS = Object.freeze([1, 2, 3, 4, 5, 6, 7]);
     DEFAULT_TRADING_POLICY = Object.freeze({
@@ -14296,14 +14296,14 @@ function toneFromNewsText(text23, kr) {
   return positiveMatches > negativeMatches ? "positive" : "negative";
 }
 function summarizeNewsSentiment(items) {
-  const positive34 = items.filter((item) => item.tone === "positive");
+  const positive35 = items.filter((item) => item.tone === "positive");
   const negative = items.filter((item) => item.tone === "negative");
   const total2 = items.length;
   return {
-    positive: positive34,
+    positive: positive35,
     negative,
     news: items,
-    sentimentScore: total2 > 0 ? Math.round((positive34.length - negative.length) / total2 * 100) : 0
+    sentimentScore: total2 > 0 ? Math.round((positive35.length - negative.length) / total2 * 100) : 0
   };
 }
 
@@ -18444,7 +18444,7 @@ async function buildContext(entry) {
   }
   if (risk.status === "fulfilled" && risk.value) {
     ctx.riskDataAvailable = risk.value.feedAvailable;
-    const positive34 = [];
+    const positive35 = [];
     const negative = [];
     const items = [
       ...risk.value.filings ?? [],
@@ -18456,11 +18456,11 @@ async function buildContext(entry) {
       events.forEach((code, index) => {
         const label = labels[index] ?? code;
         if (NEGATIVE_EVENTS2.has(code)) negative.push(label);
-        else if (POSITIVE_EVENTS2.has(code)) positive34.push(label);
+        else if (POSITIVE_EVENTS2.has(code)) positive35.push(label);
       });
     }
     ctx.negativeEvents = Array.from(new Set(negative));
-    ctx.positiveEvents = Array.from(new Set(positive34));
+    ctx.positiveEvents = Array.from(new Set(positive35));
   }
   if (news.status === "fulfilled" && news.value && (news.value.positive?.length ?? 0) + (news.value.negative?.length ?? 0) > 0) {
     ctx.newsScore = news.value.sentimentScore;
@@ -25636,25 +25636,25 @@ function includesAny2(text23, words) {
 }
 function classifyTone(value2) {
   const source = cleanText3(value2);
-  const positive34 = POSITIVE_WORDS.filter(
+  const positive35 = POSITIVE_WORDS.filter(
     (word) => source.toLowerCase().includes(word.toLowerCase())
   ).length;
   const negative = NEGATIVE_WORDS.filter(
     (word) => source.toLowerCase().includes(word.toLowerCase())
   ).length;
-  if (positive34 === 0 && negative === 0) return "neutral";
-  return positive34 >= negative ? "positive" : "negative";
+  if (positive35 === 0 && negative === 0) return "neutral";
+  return positive35 >= negative ? "positive" : "negative";
 }
 function classifySignalTone(value2) {
   const source = cleanText3(value2);
-  const positive34 = POSITIVE_SIGNAL_WORDS.filter(
+  const positive35 = POSITIVE_SIGNAL_WORDS.filter(
     (word) => source.toLowerCase().includes(word.toLowerCase())
   ).length;
   const negative = NEGATIVE_SIGNAL_WORDS.filter(
     (word) => source.toLowerCase().includes(word.toLowerCase())
   ).length;
-  if (positive34 === 0 && negative === 0) return "neutral";
-  return positive34 >= negative ? "positive" : "negative";
+  if (positive35 === 0 && negative === 0) return "neutral";
+  return positive35 >= negative ? "positive" : "negative";
 }
 function pruneState() {
   const now = Date.now();
@@ -35016,10 +35016,10 @@ function calculateTradingRisk(input, now = /* @__PURE__ */ new Date()) {
     );
   }
   if (input.estimatedFundingRate !== 0) {
-    const positive34 = input.estimatedFundingRate > 0;
-    const likelyPays = positive34 && input.side === "long" || !positive34 && input.side === "short";
+    const positive35 = input.estimatedFundingRate > 0;
+    const likelyPays = positive35 && input.side === "long" || !positive35 && input.side === "short";
     warnings.push(
-      `${positive34 ? "\uC591(+)" : "\uC74C(-)"} \uD380\uB529 \uAE30\uC900\uC73C\uB85C ${input.side === "long" ? "\uB871" : "\uC20F"} \uD3EC\uC9C0\uC158\uC740 ${likelyPays ? "\uC9C0\uAE09 \uAC00\uB2A5\uC131" : "\uC218\uCDE8 \uAC00\uB2A5\uC131"}\uC774 \uC788\uC73C\uB098, \uCD5C\uB300 \uC190\uC2E4 \uACC4\uC0B0\uC5D0\uC11C\uB294 \uBCF4\uC218\uC801\uC73C\uB85C \uBE44\uC6A9\uC73C\uB85C \uBC18\uC601\uD588\uC2B5\uB2C8\uB2E4.`
+      `${positive35 ? "\uC591(+)" : "\uC74C(-)"} \uD380\uB529 \uAE30\uC900\uC73C\uB85C ${input.side === "long" ? "\uB871" : "\uC20F"} \uD3EC\uC9C0\uC158\uC740 ${likelyPays ? "\uC9C0\uAE09 \uAC00\uB2A5\uC131" : "\uC218\uCDE8 \uAC00\uB2A5\uC131"}\uC774 \uC788\uC73C\uB098, \uCD5C\uB300 \uC190\uC2E4 \uACC4\uC0B0\uC5D0\uC11C\uB294 \uBCF4\uC218\uC801\uC73C\uB85C \uBE44\uC6A9\uC73C\uB85C \uBC18\uC601\uD588\uC2B5\uB2C8\uB2E4.`
     );
   }
   const profit1 = calculateTargetProfit(
@@ -55408,7 +55408,7 @@ function futuresLiveCapabilityDecision(input) {
     if (!configuredCapabilities.has(required)) blockers.push(`FUTURES_LIVE_CAPABILITY_MISSING_${required}`);
   }
   const configuredMaxLeverage = Number(environment.FUTURES_LIVE_MAX_LEVERAGE ?? 0);
-  if (![2, 3, 4, 5, 6, 7].includes(configuredMaxLeverage)) blockers.push("FUTURES_LIVE_MAX_LEVERAGE_INVALID");
+  if (![2, 3, 4, 5, 6, 7, 8, 9, 10].includes(configuredMaxLeverage)) blockers.push("FUTURES_LIVE_MAX_LEVERAGE_INVALID");
   if (String(environment.FUTURES_LIVE_MARGIN_MODE ?? "").trim().toLowerCase() !== "isolated") {
     blockers.push("FUTURES_LIVE_MARGIN_MODE_INVALID");
   }
@@ -55422,7 +55422,7 @@ function futuresLiveCapabilityDecision(input) {
     }
     if (input.plan.marginMode !== "isolated") blockers.push("FUTURES_LIVE_ISOLATED_MARGIN_REQUIRED");
     const leverage = Number(input.plan.leverage ?? 0);
-    if (![2, 3, 4, 5, 6, 7].includes(leverage) || leverage > configuredMaxLeverage) {
+    if (![2, 3, 4, 5, 6, 7, 8, 9, 10].includes(leverage) || leverage > configuredMaxLeverage) {
       blockers.push("FUTURES_LIVE_LEVERAGE_NOT_ALLOWED");
     }
   }
@@ -69185,11 +69185,11 @@ function parseShock(snapshot3, message) {
   }
   const explicitlyNegative = Number(percentageMatch[1]) < 0;
   const negative = explicitlyNegative || negativeShockPattern.test(message);
-  const positive34 = !explicitlyNegative && positiveShockPattern.test(message);
-  if (!negative && !positive34) {
+  const positive35 = !explicitlyNegative && positiveShockPattern.test(message);
+  if (!negative && !positive35) {
     throw new InvestmentCopilotQueryError("DIRECTION_REQUIRED", "\uC0C1\uC2B9 \uB610\uB294 \uD558\uB77D \uBC29\uD5A5\uC744 \uBA85\uD655\uD788 \uC9C0\uC815\uD574 \uC8FC\uC138\uC694.");
   }
-  if (negative && positive34) {
+  if (negative && positive35) {
     throw new InvestmentCopilotQueryError("AMBIGUOUS_DIRECTION", "\uC0C1\uC2B9\uACFC \uD558\uB77D \uBC29\uD5A5\uC744 \uB3D9\uC2DC\uC5D0 \uC9C0\uC815\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
   }
   const ticker = resolveShockTicker(snapshot3, message, percentageMatch[0]);
@@ -73285,6 +73285,82 @@ function createSupabaseSplitOrderRepository(accessToken, authenticatedUserId) {
 init_trade_credential_vault_service();
 init_account_readonly_repository();
 init_trade_automation_risk_service();
+
+// src/services/member-trading-stop.service.ts
+var FILLED_STATES = /* @__PURE__ */ new Set(["PARTIALLY_FILLED", "FILLED"]);
+var EXIT_PARENT_PREFIX = "AUTO_EXIT_ENTRY_PLAN:";
+var EPSILON5 = 1e-8;
+var positive32 = (value2) => typeof value2 === "number" && Number.isFinite(value2) && value2 > 0;
+function isAutomaticEntryPlan(plan) {
+  if (plan.executionMode !== "automatic") return false;
+  if (plan.reduceOnly === true) return false;
+  if (plan.signalReasons.some((reason) => reason.startsWith(EXIT_PARENT_PREFIX))) return false;
+  return true;
+}
+function activeAutomaticPositions(plans, orders) {
+  const fillsByPlan = /* @__PURE__ */ new Map();
+  for (const order of orders) {
+    if (!FILLED_STATES.has(order.state) || !positive32(order.filledQuantity)) continue;
+    const row5 = fillsByPlan.get(order.planId) ?? { quantity: 0, priceSum: 0, priceQty: 0 };
+    row5.quantity += order.filledQuantity;
+    if (positive32(order.averageFillPrice)) {
+      row5.priceSum += order.averageFillPrice * order.filledQuantity;
+      row5.priceQty += order.filledQuantity;
+    }
+    fillsByPlan.set(order.planId, row5);
+  }
+  const exitedByEntry = /* @__PURE__ */ new Map();
+  for (const plan of plans) {
+    if (!plan.reduceOnly) continue;
+    const parent = plan.signalReasons.find((reason) => reason.startsWith(EXIT_PARENT_PREFIX))?.slice(EXIT_PARENT_PREFIX.length);
+    if (!parent) continue;
+    const filled = fillsByPlan.get(plan.id)?.quantity ?? 0;
+    if (filled <= 0) continue;
+    exitedByEntry.set(parent, (exitedByEntry.get(parent) ?? 0) + filled);
+  }
+  return plans.flatMap((plan) => {
+    if (!isAutomaticEntryPlan(plan)) return [];
+    const fill = fillsByPlan.get(plan.id);
+    if (!fill || fill.quantity <= EPSILON5) return [];
+    const remaining = fill.quantity - (exitedByEntry.get(plan.id) ?? 0);
+    if (remaining <= EPSILON5) return [];
+    return [{
+      planId: plan.id,
+      exchange: plan.exchange,
+      market: plan.market,
+      symbol: plan.symbol,
+      side: plan.side,
+      quantity: Number(remaining.toFixed(12)),
+      entryPrice: fill.priceQty > 0 ? Number((fill.priceSum / fill.priceQty).toFixed(12)) : null,
+      stopPrice: positive32(plan.stopPrice) ? plan.stopPrice : null,
+      targetPrices: plan.targetPrices.filter(positive32).slice(0, 6),
+      leverage: plan.leverage ?? null,
+      executionMode: "automatic"
+    }];
+  });
+}
+function pausePolicy(policy) {
+  return {
+    ...policy,
+    mode: "approval",
+    automaticEnabled: false,
+    emergencyStopped: policy.emergencyStopped === true
+  };
+}
+function emergencyStopPolicy(policy) {
+  return {
+    ...policy,
+    mode: "approval",
+    automaticEnabled: false,
+    emergencyStopped: true,
+    newEntriesStopped: true,
+    cryptoLiveArm: null,
+    marketEnabled: { domestic_stock: false, us_stock: false, crypto_spot: false, crypto_futures: false },
+    exchangeEnabled: { bitget: false, upbit: false, kiwoom: false, toss: false }
+  };
+}
+
+// src/routes/trade-automation.ts
 init_live_connection_verification_service();
 
 // src/services/formula-ai-auto-rehearsal.service.ts
@@ -73479,7 +73555,7 @@ function freeze4(value2) {
 function finite49(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
-function positive32(value2) {
+function positive33(value2) {
   return finite49(value2) && value2 > 0;
 }
 function nonNegative11(value2) {
@@ -73571,7 +73647,7 @@ function validateCandidateIdentity(candidate, nowMs, blockers) {
   }
   if (!candidateSafety(candidate)) add6(blockers, "CANONICAL_PAPER_SAFETY_ENVELOPE_INVALID");
   if (!nonEmpty20(signal.timeframe) || !Number.isInteger(signal.horizon) || signal.horizon <= 0) add6(blockers, "CANONICAL_PAPER_HORIZON_REQUIRED");
-  if (!positive32(signal.timestampMs) || !positive32(signal.ttlMs) || !positive32(signal.expiresAtMs) || signal.expiresAtMs !== signal.timestampMs + signal.ttlMs) add6(blockers, "CANONICAL_PAPER_LIFETIME_INVALID");
+  if (!positive33(signal.timestampMs) || !positive33(signal.ttlMs) || !positive33(signal.expiresAtMs) || signal.expiresAtMs !== signal.timestampMs + signal.ttlMs) add6(blockers, "CANONICAL_PAPER_LIFETIME_INVALID");
   else {
     if (signal.timestampMs > nowMs) add6(blockers, "CANONICAL_PAPER_FROM_FUTURE");
     if (nowMs >= signal.expiresAtMs) add6(blockers, "CANONICAL_PAPER_EXPIRED");
@@ -73604,8 +73680,8 @@ function validateRisk(bundle, nowMs, maxEvidenceAgeMs, blockers) {
     return;
   }
   if (!Array.isArray(risk.blockCodes) || risk.blockCodes.length !== 0) add6(blockers, "RISK_EVIDENCE_HAS_BLOCKERS");
-  if (!positive32(risk.recommendedQuantity)) add6(blockers, "RISK_RECOMMENDED_QUANTITY_REQUIRED");
-  if (!positive32(risk.evaluatedAtMs)) add6(blockers, "RISK_EVIDENCE_TIMESTAMP_INVALID");
+  if (!positive33(risk.recommendedQuantity)) add6(blockers, "RISK_RECOMMENDED_QUANTITY_REQUIRED");
+  if (!positive33(risk.evaluatedAtMs)) add6(blockers, "RISK_EVIDENCE_TIMESTAMP_INVALID");
   else if (risk.evaluatedAtMs > nowMs) add6(blockers, "RISK_EVIDENCE_FROM_FUTURE");
   else if (nowMs - risk.evaluatedAtMs > maxEvidenceAgeMs) add6(blockers, "RISK_EVIDENCE_STALE");
   if (bundle?.paperCandidate?.signal?.market === "CRYPTO_FUTURES") {
@@ -73626,13 +73702,13 @@ function validateExecution(bundle, nowMs, maxEvidenceAgeMs, blockers) {
   const provenance = execution?.costProvenance;
   if (!data2 || data2.publicOnly !== true || data2.dataQuality !== "READY") add6(blockers, "EXECUTION_PUBLIC_READY_EVIDENCE_REQUIRED");
   if (!nonEmpty20(data2?.provider) || !nonEmpty20(data2?.provenance)) add6(blockers, "EXECUTION_PROVENANCE_REQUIRED");
-  if (!positive32(data2?.asOfMs)) add6(blockers, "EXECUTION_TIMESTAMP_REQUIRED");
+  if (!positive33(data2?.asOfMs)) add6(blockers, "EXECUTION_TIMESTAMP_REQUIRED");
   else if (data2.asOfMs > nowMs) add6(blockers, "EXECUTION_EVIDENCE_FROM_FUTURE");
   else {
-    const maxAgeMs = positive32(data2?.maxAgeMs) ? Math.min(data2.maxAgeMs, maxEvidenceAgeMs) : null;
+    const maxAgeMs = positive33(data2?.maxAgeMs) ? Math.min(data2.maxAgeMs, maxEvidenceAgeMs) : null;
     if (maxAgeMs == null || nowMs - data2.asOfMs > maxAgeMs) add6(blockers, "EXECUTION_EVIDENCE_STALE");
   }
-  if (!positive32(data2?.tickSize)) add6(blockers, "EXECUTION_TICK_SIZE_REQUIRED");
+  if (!positive33(data2?.tickSize)) add6(blockers, "EXECUTION_TICK_SIZE_REQUIRED");
   if (data2?.privateApiUsed === true || data2?.privateTradingApiAllowed === true || data2?.liveOrderAllowed === true || data2?.orderSubmitted === true || data2?.exchangeRequestSent === true) add6(blockers, "EXECUTION_SAFETY_VIOLATION");
   if (!policy || !nonEmpty20(policy.version) || policy.version !== identity5?.costPolicyVersion) add6(blockers, "EXECUTION_COST_POLICY_IDENTITY_MISMATCH");
   if (policy?.source !== "SCANNER_COST_EVIDENCE_PERCENT_DIV_100" || policy?.unitConversion !== "PERCENT_DIV_100") {
@@ -73660,7 +73736,7 @@ function resolveCanonicalPaperAdmissionBridgeCandidate({
   maxEvidenceAgeMs = DEFAULT_MAX_EVIDENCE_AGE_MS
 } = {}) {
   const blockers = [];
-  if (!positive32(nowMs) || !positive32(maxEvidenceAgeMs)) return result("BLOCKED", ["ADMISSION_BRIDGE_CLOCK_INVALID"]);
+  if (!positive33(nowMs) || !positive33(maxEvidenceAgeMs)) return result("BLOCKED", ["ADMISSION_BRIDGE_CLOCK_INVALID"]);
   if (!bundle || typeof bundle !== "object" || Array.isArray(bundle)) return result("BLOCKED", ["ADMISSION_EVIDENCE_BUNDLE_REQUIRED"]);
   if (bundle.schemaVersion !== BUNDLE_VERSION) add6(blockers, "ADMISSION_EVIDENCE_SCHEMA_UNSUPPORTED");
   if (!safeEnvelope2(bundle)) add6(blockers, "ADMISSION_EVIDENCE_SAFETY_ENVELOPE_INVALID");
@@ -73733,7 +73809,7 @@ var CANONICAL_PAPER_SIMULATED_ORDER_POLICY = Object.freeze({
 function finite50(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
-function positive33(value2) {
+function positive34(value2) {
   return finite50(value2) && value2 > 0;
 }
 function nonEmpty21(value2) {
@@ -73773,16 +73849,16 @@ function quoteBlockers(dataEvidence, nowMs, maxEvidenceAgeMs) {
   const blockers = [];
   const quote2 = dataEvidence?.quoteEvidence;
   add7(blockers, "CANONICAL_TOP_OF_BOOK_QUOTE_REQUIRED", quote2?.available !== true);
-  add7(blockers, "CANONICAL_TOP_OF_BOOK_BID_REQUIRED", !positive33(quote2?.bid));
-  add7(blockers, "CANONICAL_TOP_OF_BOOK_ASK_REQUIRED", !positive33(quote2?.ask));
-  if (positive33(quote2?.bid) && positive33(quote2?.ask)) {
+  add7(blockers, "CANONICAL_TOP_OF_BOOK_BID_REQUIRED", !positive34(quote2?.bid));
+  add7(blockers, "CANONICAL_TOP_OF_BOOK_ASK_REQUIRED", !positive34(quote2?.ask));
+  if (positive34(quote2?.bid) && positive34(quote2?.ask)) {
     add7(blockers, "CANONICAL_TOP_OF_BOOK_CROSSED", quote2.bid > quote2.ask);
   }
-  add7(blockers, "CANONICAL_TOP_OF_BOOK_TIMESTAMP_REQUIRED", !positive33(quote2?.asOfMs));
-  add7(blockers, "CANONICAL_TOP_OF_BOOK_MAX_AGE_REQUIRED", !positive33(quote2?.maxAgeMs));
-  if (positive33(quote2?.asOfMs)) {
+  add7(blockers, "CANONICAL_TOP_OF_BOOK_TIMESTAMP_REQUIRED", !positive34(quote2?.asOfMs));
+  add7(blockers, "CANONICAL_TOP_OF_BOOK_MAX_AGE_REQUIRED", !positive34(quote2?.maxAgeMs));
+  if (positive34(quote2?.asOfMs)) {
     add7(blockers, "CANONICAL_TOP_OF_BOOK_FROM_FUTURE", quote2.asOfMs > nowMs);
-    if (positive33(quote2?.maxAgeMs)) {
+    if (positive34(quote2?.maxAgeMs)) {
       const allowedAgeMs = Math.min(quote2.maxAgeMs, maxEvidenceAgeMs);
       add7(blockers, "CANONICAL_TOP_OF_BOOK_STALE", nowMs - quote2.asOfMs > allowedAgeMs);
     }
@@ -73796,9 +73872,9 @@ function riskBlockers(risk, nowMs, maxEvidenceAgeMs) {
   add7(blockers, "CANONICAL_RISK_SAFETY_INVALID", risk?.simulatedOnly !== true || risk?.executionAuthority !== "NONE");
   add7(blockers, "CANONICAL_RISK_NOT_ALLOWED", risk?.allowed !== true);
   add7(blockers, "CANONICAL_RISK_BLOCK_CODES_PRESENT", !Array.isArray(risk?.blockCodes) || risk.blockCodes.length !== 0);
-  add7(blockers, "CANONICAL_RISK_QUANTITY_REQUIRED", !positive33(risk?.recommendedQuantity));
-  add7(blockers, "CANONICAL_RISK_TIMESTAMP_REQUIRED", !positive33(risk?.evaluatedAtMs));
-  if (positive33(risk?.evaluatedAtMs)) {
+  add7(blockers, "CANONICAL_RISK_QUANTITY_REQUIRED", !positive34(risk?.recommendedQuantity));
+  add7(blockers, "CANONICAL_RISK_TIMESTAMP_REQUIRED", !positive34(risk?.evaluatedAtMs));
+  if (positive34(risk?.evaluatedAtMs)) {
     add7(blockers, "CANONICAL_RISK_FROM_FUTURE", risk.evaluatedAtMs > nowMs);
     add7(blockers, "CANONICAL_RISK_STALE", nowMs - risk.evaluatedAtMs > maxEvidenceAgeMs);
   }
@@ -73814,10 +73890,10 @@ function identityBlockers(candidate, nowMs) {
   add7(blockers, "CANONICAL_PAPER_STYLE_REQUIRED", !STYLE_SET2.has(signal?.style));
   add7(blockers, "CANONICAL_PAPER_TIMEFRAME_REQUIRED", !nonEmpty21(signal?.timeframe));
   add7(blockers, "CANONICAL_PAPER_HORIZON_REQUIRED", !Number.isInteger(signal?.horizon) || signal.horizon <= 0);
-  add7(blockers, "CANONICAL_PAPER_TIMESTAMP_REQUIRED", !positive33(signal?.timestampMs));
-  add7(blockers, "CANONICAL_PAPER_EXPIRY_REQUIRED", !positive33(signal?.expiresAtMs));
-  if (positive33(signal?.timestampMs)) add7(blockers, "CANONICAL_PAPER_FROM_FUTURE", signal.timestampMs > nowMs);
-  if (positive33(signal?.expiresAtMs)) add7(blockers, "CANONICAL_PAPER_EXPIRED", nowMs >= signal.expiresAtMs);
+  add7(blockers, "CANONICAL_PAPER_TIMESTAMP_REQUIRED", !positive34(signal?.timestampMs));
+  add7(blockers, "CANONICAL_PAPER_EXPIRY_REQUIRED", !positive34(signal?.expiresAtMs));
+  if (positive34(signal?.timestampMs)) add7(blockers, "CANONICAL_PAPER_FROM_FUTURE", signal.timestampMs > nowMs);
+  if (positive34(signal?.expiresAtMs)) add7(blockers, "CANONICAL_PAPER_EXPIRED", nowMs >= signal.expiresAtMs);
   add7(blockers, "CANONICAL_STRATEGY_ID_REQUIRED", !nonEmpty21(identity5?.strategyId));
   add7(blockers, "CANONICAL_STRATEGY_VERSION_REQUIRED", !nonEmpty21(identity5?.strategyVersion));
   add7(blockers, "CANONICAL_PARAMETER_HASH_REQUIRED", !nonEmpty21(identity5?.parameterHash));
@@ -73839,25 +73915,25 @@ function identityBlockers(candidate, nowMs) {
 }
 function quantityBlockers(market, quantity3, dataEvidence) {
   const blockers = [];
-  if (!positive33(quantity3)) return ["CANONICAL_RISK_QUANTITY_REQUIRED"];
+  if (!positive34(quantity3)) return ["CANONICAL_RISK_QUANTITY_REQUIRED"];
   if (market === "KR_STOCK" || market === "US_STOCK") {
     add7(blockers, "STOCK_SIMULATED_QUANTITY_INTEGER_REQUIRED", !Number.isSafeInteger(quantity3));
   }
   if (market === "CRYPTO_SPOT") {
     const ask = dataEvidence?.quoteEvidence?.ask;
     const minNotional = dataEvidence?.minOrderNotional;
-    add7(blockers, "SPOT_SIMULATED_MIN_NOTIONAL_EVIDENCE_REQUIRED", !positive33(ask) || !positive33(minNotional));
-    if (positive33(ask) && positive33(minNotional)) {
+    add7(blockers, "SPOT_SIMULATED_MIN_NOTIONAL_EVIDENCE_REQUIRED", !positive34(ask) || !positive34(minNotional));
+    if (positive34(ask) && positive34(minNotional)) {
       add7(blockers, "SPOT_SIMULATED_MIN_NOTIONAL_NOT_MET", quantity3 * ask + Number.EPSILON < minNotional);
     }
   }
   if (market === "CRYPTO_FUTURES") {
     const minQty = dataEvidence?.minQty;
     const qtyStep = dataEvidence?.qtyStep;
-    add7(blockers, "FUTURES_SIMULATED_MIN_QTY_EVIDENCE_REQUIRED", !positive33(minQty));
-    add7(blockers, "FUTURES_SIMULATED_QTY_STEP_EVIDENCE_REQUIRED", !positive33(qtyStep));
-    if (positive33(minQty)) add7(blockers, "FUTURES_SIMULATED_MIN_QTY_NOT_MET", quantity3 + Number.EPSILON < minQty);
-    if (positive33(qtyStep)) {
+    add7(blockers, "FUTURES_SIMULATED_MIN_QTY_EVIDENCE_REQUIRED", !positive34(minQty));
+    add7(blockers, "FUTURES_SIMULATED_QTY_STEP_EVIDENCE_REQUIRED", !positive34(qtyStep));
+    if (positive34(minQty)) add7(blockers, "FUTURES_SIMULATED_MIN_QTY_NOT_MET", quantity3 + Number.EPSILON < minQty);
+    if (positive34(qtyStep)) {
       const units = quantity3 / qtyStep;
       add7(blockers, "FUTURES_SIMULATED_QTY_STEP_MISMATCH", Math.abs(units - Math.round(units)) > 1e-9);
     }
@@ -73885,7 +73961,7 @@ function resolveCanonicalPaperSimulationAuthority({
   nowMs = Date.now(),
   maxEvidenceAgeMs = DEFAULT_MAX_EVIDENCE_AGE_MS2
 } = {}) {
-  if (!positive33(nowMs) || !positive33(maxEvidenceAgeMs)) {
+  if (!positive34(nowMs) || !positive34(maxEvidenceAgeMs)) {
     return blocked8(["CANONICAL_SIMULATION_CLOCK_INVALID"]);
   }
   const blockers = identityBlockers(candidate, nowMs);
@@ -73898,10 +73974,10 @@ function resolveCanonicalPaperSimulationAuthority({
   const strategyIdentity2 = candidate?.signal?.strategyIdentity;
   blockers.push(...riskBlockers(risk, nowMs, maxEvidenceAgeMs));
   add7(blockers, "CANONICAL_EXECUTION_DATA_REQUIRED", !dataEvidence || dataEvidence.publicOnly !== true || dataEvidence.dataQuality !== "READY");
-  add7(blockers, "CANONICAL_EXECUTION_DATA_TIMESTAMP_REQUIRED", !positive33(dataEvidence?.asOfMs));
-  if (positive33(dataEvidence?.asOfMs)) {
+  add7(blockers, "CANONICAL_EXECUTION_DATA_TIMESTAMP_REQUIRED", !positive34(dataEvidence?.asOfMs));
+  if (positive34(dataEvidence?.asOfMs)) {
     add7(blockers, "CANONICAL_EXECUTION_DATA_FROM_FUTURE", dataEvidence.asOfMs > nowMs);
-    if (positive33(dataEvidence?.maxAgeMs)) {
+    if (positive34(dataEvidence?.maxAgeMs)) {
       add7(blockers, "CANONICAL_EXECUTION_DATA_STALE", nowMs - dataEvidence.asOfMs > Math.min(dataEvidence.maxAgeMs, maxEvidenceAgeMs));
     } else {
       add7(blockers, "CANONICAL_EXECUTION_DATA_MAX_AGE_REQUIRED");
@@ -74505,6 +74581,126 @@ async function cancelOpenEntryOrders(repository, userId, summary2) {
 }
 function emptyEntryOrderCancellation() {
   return { entryOrdersCanceled: 0, entryOrderCancelsPending: 0, entryOrderCancelFailures: 0, protectiveExitOrdersKept: 0 };
+}
+async function cancelOpenUnfilledOrders(repository, userId, summary2) {
+  const cancellation = new TradeCancelReconciliationService(repository);
+  for (const order of await repository.listOrders(userId)) {
+    if (!CANCEL_RECONCILIATION_STATES.has(order.state)) continue;
+    try {
+      const plan = await repository.getPlan(userId, order.planId);
+      if (!plan) throw new Error("TRADE_PLAN_NOT_FOUND");
+      const canceled = await cancellation.cancel(userId, plan, order);
+      if (canceled.state === "CANCELED") summary2.entryOrdersCanceled += 1;
+      else summary2.entryOrderCancelsPending += 1;
+    } catch {
+      summary2.entryOrderCancelFailures += 1;
+    }
+  }
+  return summary2;
+}
+var EXIT_SIDE = { buy: "sell", long: "sell", sell: "buy", short: "buy" };
+async function closeAutomaticPositions(userId, repository, automation, execution, policy) {
+  const [plans, orders] = await Promise.all([
+    repository.listPlans(userId),
+    repository.listOrders(userId)
+  ]);
+  const positions = activeAutomaticPositions(plans, orders);
+  const summary2 = {
+    automaticPositionsFound: positions.length,
+    automaticPositionsClosed: 0,
+    automaticPositionCloseFailures: 0,
+    manualPositionsTouched: 0,
+    closeResults: []
+  };
+  const plansById = new Map(plans.map((plan) => [plan.id, plan]));
+  for (const position of positions) {
+    const entry = plansById.get(position.planId);
+    const side2 = EXIT_SIDE[String(entry?.side ?? position.side)];
+    const referencePrice5 = entry?.marketSnapshot?.currentPrice ?? position.entryPrice;
+    if (!entry || !side2 || !(typeof referencePrice5 === "number" && Number.isFinite(referencePrice5) && referencePrice5 > 0)) {
+      summary2.automaticPositionCloseFailures += 1;
+      summary2.closeResults.push({
+        planId: position.planId,
+        symbol: position.symbol,
+        ok: false,
+        errorCode: "EMERGENCY_EXIT_REFERENCE_PRICE_REQUIRED",
+        orderId: null
+      });
+      continue;
+    }
+    try {
+      const input = {
+        userId,
+        exchange: entry.exchange,
+        accountMode: entry.accountMode,
+        stockBroker: entry.stockBroker ?? null,
+        stockExchange: entry.stockExchange ?? null,
+        strategyId: entry.strategyId,
+        signalId: `${entry.signalId}:emergency-exit:${Date.now()}`,
+        symbol: entry.symbol,
+        market: entry.market,
+        side: side2,
+        orderType: "market",
+        quantity: position.quantity,
+        quoteAmount: null,
+        limitPrice: referencePrice5,
+        estimatedKrw: referencePrice5 * position.quantity,
+        stopPrice: referencePrice5,
+        targetPrices: [],
+        splitRatios: [100],
+        leverage: entry.leverage ?? null,
+        marginMode: entry.marginMode ?? null,
+        reduceOnly: true,
+        invalidateAction: "hold",
+        signalReasons: [
+          "EMERGENCY_STOP_EXIT",
+          `AUTO_EXIT_ENTRY_PLAN:${entry.id}`,
+          "MEMBER_EMERGENCY_STOP"
+        ],
+        marketSnapshot: {
+          ...entry.marketSnapshot,
+          currentPrice: referencePrice5,
+          plannedPrice: referencePrice5
+        },
+        entryPrice: null,
+        entryZoneLow: null,
+        entryZoneHigh: null
+      };
+      const created = await automation.createPlan(userId, input, policy, false, { protectiveExit: true });
+      if (!created.plan) {
+        summary2.automaticPositionCloseFailures += 1;
+        summary2.closeResults.push({
+          planId: position.planId,
+          symbol: position.symbol,
+          ok: false,
+          errorCode: created.decision.blockCodes[0] ?? "EMERGENCY_EXIT_PLAN_BLOCKED",
+          orderId: null
+        });
+        continue;
+      }
+      const executed = await executeSubmittedPlan(userId, created.plan, automation, execution, null);
+      const ok = executed.order.state === "FILLED" || executed.order.state === "PARTIALLY_FILLED" || executed.order.state === "ACCEPTED" || executed.order.state === "SUBMITTED";
+      if (ok) summary2.automaticPositionsClosed += 1;
+      else summary2.automaticPositionCloseFailures += 1;
+      summary2.closeResults.push({
+        planId: position.planId,
+        symbol: position.symbol,
+        ok,
+        errorCode: ok ? null : executed.order.state,
+        orderId: executed.order.id ?? null
+      });
+    } catch (error) {
+      summary2.automaticPositionCloseFailures += 1;
+      summary2.closeResults.push({
+        planId: position.planId,
+        symbol: position.symbol,
+        ok: false,
+        errorCode: error instanceof Error ? error.message.split(":")[0] : "EMERGENCY_EXIT_FAILED",
+        orderId: null
+      });
+    }
+  }
+  return summary2;
 }
 function liveExecutionReadinessForConnection(exchange, connection, vaultEncryptionConfigured) {
   const blockers = [];
@@ -76299,6 +76495,78 @@ router26.post("/run/kill", async (req2, res) => {
       auditStorage: stopped.auditStorage,
       orderSubmitted: false,
       liveGateChangedByThisRequest: false
+    });
+  } catch (error) {
+    return errorResponse(res, error);
+  }
+});
+router26.post("/run/pause", async (req2, res) => {
+  try {
+    const { userId, repository } = context(req2);
+    const current = await repository.getPolicy(userId);
+    const policy = pausePolicy(normalizeTradingPolicy(current, maximumSingleEntryKrw(req2)));
+    await repository.savePolicy(userId, policy);
+    const audit = await stopAutoRun(repository, userId, { isLive: autoRunLiveResolver, reason: "MEMBER_PAUSE" });
+    const cancellation = await cancelOpenUnfilledOrders(repository, userId, emptyEntryOrderCancellation());
+    return res.json({
+      ok: true,
+      paused: true,
+      running: false,
+      positionsKept: true,
+      unfilledOrdersCanceled: true,
+      ...cancellation,
+      policy,
+      auditRecorded: audit.auditRecorded,
+      auditStorage: audit.auditStorage,
+      orderSubmitted: false
+    });
+  } catch (error) {
+    return errorResponse(res, error);
+  }
+});
+router26.post("/run/emergency-stop", async (req2, res) => {
+  try {
+    const { userId, repository, automation, execution } = context(req2);
+    const current = await repository.getPolicy(userId);
+    const policy = emergencyStopPolicy(normalizeTradingPolicy(current, maximumSingleEntryKrw(req2)));
+    await repository.savePolicy(userId, policy);
+    const audit = await recordAutoRunKillSwitch(repository, userId, { policyBefore: current, isLive: autoRunLiveResolver });
+    const cancellation = await cancelOpenUnfilledOrders(repository, userId, emptyEntryOrderCancellation());
+    const close = await closeAutomaticPositions(userId, repository, automation, execution, policy);
+    return res.json({
+      ok: true,
+      emergencyStopped: true,
+      running: false,
+      unfilledOrdersCanceled: true,
+      ...cancellation,
+      ...close,
+      manualPositionsTouched: 0,
+      policy,
+      auditRecorded: audit.auditRecorded,
+      auditStorage: audit.auditStorage
+    });
+  } catch (error) {
+    return errorResponse(res, error);
+  }
+});
+router26.get("/active-positions", async (req2, res) => {
+  res.setHeader("Cache-Control", "no-store, max-age=0");
+  try {
+    const { userId, repository } = context(req2);
+    const [plans, orders] = await Promise.all([
+      repository.listPlans(userId),
+      repository.listOrders(userId)
+    ]);
+    const items = activeAutomaticPositions(plans, orders);
+    return res.json({
+      ok: true,
+      userId,
+      readOnly: true,
+      orderRequests: 0,
+      cancelRequests: 0,
+      count: items.length,
+      items,
+      observedAt: (/* @__PURE__ */ new Date()).toISOString()
     });
   } catch (error) {
     return errorResponse(res, error);
@@ -92727,9 +92995,9 @@ function marketTone(response) {
   if (response.partial || response.sections.indices.status !== "ready") return "\uC790\uB8CC \uD655\uC778 \uC911";
   const moves = response.sections.indices.data.map((row5) => row5.changePercent).filter((value2) => value2 != null && Number.isFinite(value2));
   if (moves.length < 2) return "\uD310\uC815 \uBCF4\uB958 (\uC9C0\uC218 \uADFC\uAC70 \uBD80\uC871)";
-  const positive34 = moves.filter((n) => n > 0).length;
+  const positive35 = moves.filter((n) => n > 0).length;
   const negative = moves.filter((n) => n < 0).length;
-  if (positive34 >= Math.ceil(moves.length * 0.7)) return "\uC0C1\uC2B9 \uC6B0\uC704";
+  if (positive35 >= Math.ceil(moves.length * 0.7)) return "\uC0C1\uC2B9 \uC6B0\uC704";
   if (negative >= Math.ceil(moves.length * 0.7)) return "\uD558\uB77D \uC6B0\uC704";
   return "\uD63C\uC870";
 }

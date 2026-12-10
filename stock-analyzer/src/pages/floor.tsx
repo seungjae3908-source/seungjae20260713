@@ -124,6 +124,12 @@ function useClock(): Date {
   return now;
 }
 
+/** 시계만 스스로 1초마다 갱신한다. (페이지 전체 리렌더 → 클릭 유실 방지) */
+function FloorClock() {
+  const now = useClock();
+  return <span style={{ color: PIXEL.text, whiteSpace: 'nowrap' }} data-testid="floor-clock">{stampText(now)}</span>;
+}
+
 function stampText(date: Date): string {
   const pad = (value: number) => String(value).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
@@ -240,7 +246,7 @@ export default function FloorPage({ forceTab }: { forceTab?: Tab } = {}) {
                 </button>
               ) : null}
             </span>
-            <span style={{ color: PIXEL.text, whiteSpace: 'nowrap' }} data-testid="floor-clock">{stampText(now)}</span>
+            <FloorClock />
           </div>
         </div>
         {/* 그 아래 큰 탭 — 연구실 · 트레이딩 · 환경설정 */}

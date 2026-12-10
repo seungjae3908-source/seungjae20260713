@@ -99,14 +99,14 @@ export const PRODUCTION_ADMIN_FOUR_MARKET_INITIAL_KRW =
 // 1x is a real Bitget set-leverage value (no amplification); spot and stock markets
 // never carry a leverage field at all (see spot-live-limited-capability / kiwoom adapter).
 export const PRODUCTION_MIN_BITGET_LEVERAGE = 1 as const;
-export const PRODUCTION_MEMBER_MAX_BITGET_LEVERAGE = 3 as const;
-export const PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE = 7 as const;
+export const PRODUCTION_MEMBER_MAX_BITGET_LEVERAGE = 10 as const;
+export const PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE = 10 as const;
 /**
  * 거래소(Bitget)가 허용하는 최대 레버리지. 회원이 이보다 큰 값을 요청하면
  * 거래소 상한으로 잘라낸다(자동 캐핑) — 거래소가 거부하는 주문을 만들지 않는다.
  */
 export const PRODUCTION_EXCHANGE_MAX_BITGET_LEVERAGE = 100 as const;
-export type BitgetLeverage = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+export type BitgetLeverage = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
 
 /**
  * 요청 레버리지를 (1) 거래소 상한, (2) 회원/관리자 역할 상한 중 작은 값으로 캐핑한다.

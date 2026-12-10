@@ -569,6 +569,8 @@ export function SettingsModalHost() {
     function onDocumentClick(event: MouseEvent) {
       if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
       const target = event.target as Element | null;
+      // 열린 팝업(설정·계좌연동 등) 내부 클릭은 가로채지 않는다.
+      if (target?.closest?.('[role="dialog"]')) return;
       const anchor = target?.closest?.('a[href]') as HTMLAnchorElement | null;
       if (!anchor) return;
       if (anchor.target && anchor.target !== '_self') return;
@@ -998,7 +1000,7 @@ export function SettingsModalHost() {
                     key={item.id}
                     type="button"
                     onClick={() => {
-                      if (item.id === 'accounts') { closeSettingsModal(); openAccountLinkModal(); return; }
+                      if (item.id === 'accounts') { openAccountLinkModal(); closeSettingsModal(); return; }
                       if (item.id === 'auto-trading') { closeSettingsModal(); openAutoTradeModal(); return; }
                       setSettingsModalTab(item.id);
                     }}

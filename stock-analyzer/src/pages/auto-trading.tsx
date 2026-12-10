@@ -165,6 +165,9 @@ const MARKETS: Array<{
   { value: 'crypto_futures', label: '코인선물', journalMarket: 'CRYPTO_FUTURES', selectionMarket: 'BITGET', provider: 'Bitget' },
 ];
 
+// 모의매매 메뉴는 국내주식·미국주식만 노출한다. (코인 현물·선물 모의매매 메뉴는 정리)
+const PAPER_MARKETS: readonly TradingMarket[] = ['domestic_stock', 'us_stock'];
+
 const SECTIONS: Array<{ value: TradingSection; label: string }> = [
   { value: 'dashboard', label: '상태' },
   { value: 'orders', label: '주문' },
@@ -304,7 +307,9 @@ export default function AutoTradingPage({ fixture, embedded = false, initialMode
 
   useEffect(() => {
     const next = tradingRouteState();
-    setMarket(next.market === 'crypto_futures' && !canFutures ? 'domestic_stock' : next.market);
+    const routeMarket = next.market === 'crypto_futures' && !canFutures ? 'domestic_stock' : next.market;
+    // 모의매매는 국내·미국 주식만 제공한다. 코인 시장으로 들어오면 국내주식으로 되돌린다.
+    setMarket(mode === 'paper' && !PAPER_MARKETS.includes(routeMarket) ? 'domestic_stock' : routeMarket);
     setSection(next.section);
   }, [canFutures, location]);
 
@@ -496,6 +501,8 @@ export default function AutoTradingPage({ fixture, embedded = false, initialMode
   }
 
   const marketMeta = MARKETS.find((item) => item.value === market)!;
+  // 모의매매에서는 국내·미국 주식 시장만 보여준다.
+  const visibleMarkets = mode === 'paper' ? MARKETS.filter((item) => PAPER_MARKETS.includes(item.value)) : MARKETS;
   const selectionMatchesMarket = Boolean(selection && selection.market === marketMeta.selectionMarket);
   // Do not request automatic Paper holdings before the epoch and role-specific
   // four-market database guard are verified. Never fabricate an empty account.
@@ -1023,15 +1030,15 @@ export default function AutoTradingPage({ fixture, embedded = false, initialMode
                 onChange={(event) => setMarket(event.target.value as TradingMarket)}
                 className="min-h-10 min-w-0 flex-1 rounded-lg border border-card-border bg-background px-3 text-sm font-semibold"
               >
-                {MARKETS.map((item) => (
+                {visibleMarkets.map((item) => (
                   <option key={item.value} value={item.value} disabled={item.value === 'crypto_futures' && !canFutures}>
                     {item.label} · {item.provider}
                   </option>
                 ))}
               </select>
             </label>
-            <div className="hidden grid-cols-4 gap-2 sm:grid" aria-label="매매 시장 선택">
-              {MARKETS.map((item) => (
+            <div className={`hidden gap-2 sm:grid ${visibleMarkets.length === 2 ? 'grid-cols-2' : 'grid-cols-4'}`} aria-label="매매 시장 선택">
+              {visibleMarkets.map((item) => (
                 <SegmentedButton
                   key={item.value}
                   active={market === item.value}

@@ -43,7 +43,7 @@ type Status = {
   initialMaxOrderKrw?: number;
   discoveryMaxOrderKrw?: number;
   administratorOrderBaseline?: boolean;
-  maximumBitgetLeverage?: 3 | 7;
+  maximumBitgetLeverage?: number;
   administratorLeveragePolicy?: boolean;
   connections: Array<{
     exchange: Exchange; accountMode: 'paper' | 'mock' | 'live'; configured: boolean;
@@ -189,7 +189,7 @@ const MARKET_DESCRIPTIONS: Record<Market, string> = {
   crypto_futures: 'Bitget 고정 · LONG/SHORT, isolated · 역할별 레버리지 상한',
 };
 
-const BITGET_LEVERAGE_OPTIONS = [2, 3, 4, 5, 6, 7] as const;
+const BITGET_LEVERAGE_OPTIONS = [2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
 
 const DEFAULT_MARKETS: MarketSwitches = {
   domestic_stock: true,
@@ -788,7 +788,7 @@ export function TradeAutomationSettings({
           ))}
       </select>
       <span className="mt-2 block text-[11px] font-semibold text-muted-foreground">
-        {maximumBitgetLeverage === 7 ? '관리자 최대 7배' : '회원 최대 3배'} · isolated만 허용
+        {`최대 ${maximumBitgetLeverage}배`} · isolated만 허용
       </span>
     </label> : null}
 
