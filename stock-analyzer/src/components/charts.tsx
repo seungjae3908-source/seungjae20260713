@@ -4,6 +4,8 @@ import {
   ColorType,
   CrosshairMode,
   type IChartApi,
+  type IPriceLine,
+  LineStyle,
   type Time,
   type LineData,
   type CandlestickData,
@@ -80,6 +82,13 @@ type ChartSeriesRefs = {
   bands: BandSeries[];
 };
 
+export type PriceLineSpec = {
+  price: number;
+  color: string;
+  title: string;
+  style?: 'solid' | 'dashed' | 'dotted';
+};
+
 /**
  * 캔들 차트.
  *
@@ -98,6 +107,7 @@ export function PriceChart({
   showVolume = true,
   height = 300,
   resetKey,
+  priceLines,
 }: {
   candles: Candle[];
   indicators?: IndicatorSeries;
@@ -113,12 +123,14 @@ export function PriceChart({
   height?: number;
   /** 이 값이 바뀌면 보이는 구간을 전체 캔들로 되돌린다(종목·시간봉 변경 시). */
   resetKey?: string;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
+  /** 손절가·목표가 등 회원 포지션 기준선. 서버가 준 값만 그린다. */
+  priceLines?: readonly PriceLineSpec[];
+}) {  const ref = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ChartSeriesRefs | null>(null);
   const resetKeyRef = useRef<string | null>(null);
   const prevCountRef = useRef(0);
+  const priceLineRefs = useRef<IPriceLine[]>([]);
   useResize(ref, chartRef);
 
   // 높이 변경(전체 화면 전환)은 차트를 다시 만들지 않고 옵션만 바꾼다.
@@ -286,6 +298,34 @@ export function PriceChart({
       chart.timeScale().fitContent();
     }
   }, [candles, visibleMas, bollinger, showVolume, resetKey]);
+
+  // 손절가·목표가 기준선. 값이 바뀔 때만 기존 선을 지우고 다시 그린다.
+  const priceLineSignature = (priceLines ?? [])
+    .map((line) => `${line.price}:${line.color}:${line.title}:${line.style ?? 'dashed'}`)
+    .join('|');
+  useEffect(() => {
+    const series = seriesRef.current;
+    if (!series) return;
+    for (const line of priceLineRefs.current) {
+      try { series.candle.removePriceLine(line); } catch { /* 차트가 이미 교체됨 */ }
+    }
+    priceLineRefs.current = [];
+    for (const spec of priceLines ?? []) {
+      if (!Number.isFinite(spec.price) || spec.price <= 0) continue;
+      const lineStyle = spec.style === 'solid'
+        ? LineStyle.Solid
+        : spec.style === 'dotted' ? LineStyle.Dotted : LineStyle.Dashed;
+      priceLineRefs.current.push(series.candle.createPriceLine({
+        price: spec.price,
+        color: spec.color,
+        lineWidth: 1,
+        lineStyle,
+        axisLabelVisible: true,
+        title: spec.title,
+      }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [priceLineSignature]);
 
   return <div ref={ref} className="w-full" style={{ height }} />;
 }

@@ -13,7 +13,7 @@ import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import type { TradeAutomationStatus } from '@/components/trade-automation-settings';
 import { AUTO_RUN_STATE_LABELS, resolveAutoRun } from '@/components/auto-trading-run-control';
-import { PriceChart } from '@/components/charts';
+import { PriceChart, type PriceLineSpec } from '@/components/charts';
 import { TradingDashboard } from '@/components/pixel/trading-dashboard';
 import { PixelButton, PixelChip, PixelPanel, PixelTabs } from '@/components/pixel/ui';
 import { authorizedFetch } from '@/lib/auth-fetch';
@@ -331,11 +331,66 @@ export function TradingConsole({
     retry: 1,
   });
 
+  /**
+   * 차트 개인화: 로그인 회원이 자동매매로 "현재 진입(보유) 중"인 종목과
+   * 손절가/목표가. 읽기 전용 API만 호출하며, 실패하면 아무 선도 그리지 않는다.
+   */
+  const activePositionsQuery = useQuery({
+    queryKey: ['floor-active-positions'],
+    queryFn: async ({ signal }) => {
+      const response = await authorizedFetch('/api/trade-automation/active-positions', { cache: 'no-store', signal });
+      if (!response.ok) throw new Error('자동 보유 포지션을 확인할 수 없습니다.');
+      return await response.json() as {
+        items?: Array<{
+          planId: string; exchange: string; market: string; symbol: string; side: string;
+          quantity: number; entryPrice: number | null; stopPrice: number | null;
+          targetPrices: number[]; leverage: number | null;
+        }>;
+      };
+    },
+    staleTime: 10_000,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
+    retry: 1,
+  });
+
   const status = statusQuery.data ?? null;
   const policy = status?.policy ?? null;
   const autoRun = resolveAutoRun(status);
   const runState = autoRun?.state ?? null;
   const running = autoRun?.running === true;
+
+  // 차트 상단 개인화: 현재 로그인 회원의 자동 진입 포지션만 사용한다.
+  const activePositions = activePositionsQuery.data?.items ?? [];
+  const symbolKey = (value: string) => value.trim().toUpperCase().replace(/^KRW-/, '').replace(/[^A-Z0-9]/g, '');
+  const chartPosition = useMemo(() => {
+    const wanted = symbolKey(currentSymbol.symbol);
+    if (!wanted) return null;
+    return activePositions.find((item) => symbolKey(item.symbol) === wanted)
+      ?? activePositions.find((item) => {
+        const held = symbolKey(item.symbol);
+        return held.length >= 3 && wanted.length >= 3 && (held.startsWith(wanted) || wanted.startsWith(held));
+      })
+      ?? null;
+  }, [activePositions, currentSymbol.symbol]);
+
+  const chartPriceLines = useMemo<PriceLineSpec[]>(() => {
+    if (!chartPosition) return [];
+    const lines: PriceLineSpec[] = [];
+    if (typeof chartPosition.stopPrice === 'number' && chartPosition.stopPrice > 0) {
+      lines.push({ price: chartPosition.stopPrice, color: '#ef4444', title: '손절', style: 'dashed' });
+    }
+    chartPosition.targetPrices.slice(0, 3).forEach((price, index) => {
+      if (!(typeof price === 'number' && price > 0)) return;
+      lines.push({
+        price,
+        color: '#3b82f6',
+        title: chartPosition.targetPrices.length > 1 ? `목표${index + 1}` : '목표',
+        style: 'dashed',
+      });
+    });
+    return lines;
+  }, [chartPosition]);
 
   const [draftMarkets, setDraftMarkets] = useState<Record<MarketKey, boolean>>(EMPTY_MARKETS);
   const [draftLoss, setDraftLoss] = useState('');
@@ -980,8 +1035,53 @@ export function TradingConsole({
           </div>
         </div>
 
-        <div style={{ minHeight: 300, padding: 4, background: PIXEL.bg }}>
-          {chartQuery.isLoading ? (
+        {activePositions.length > 0 ? (
+          <div
+            data-testid="chart-active-position"
+            style={{
+              display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6,
+              padding: '6px 8px', borderTop: `1px solid ${PIXEL.line}`,
+              background: PIXEL.shell, fontFamily: PIXEL_SANS, fontSize: 10.5, color: PIXEL.textMuted,
+            }}
+          >
+            <span style={{ fontWeight: 800, color: PIXEL.gold }}>자동 진입 보유</span>
+            {activePositions.slice(0, 3).map((item) => {
+              const isCurrent = chartPosition?.planId === item.planId;
+              return (
+                <span
+                  key={item.planId}
+                  data-testid={isCurrent ? 'chart-active-position-current' : 'chart-active-position-other'}
+                  style={{
+                    padding: '2px 6px', borderRadius: 4,
+                    border: `1px solid ${isCurrent ? PIXEL.gold : PIXEL.line}`,
+                    color: isCurrent ? PIXEL.gold : PIXEL.text,
+                  }}
+                >
+                  {item.symbol} · {item.side === 'buy' || item.side === 'long' ? '롱' : '숏'}
+                </span>
+              );
+            })}
+            {activePositions.length > 3 ? <span>외 {activePositions.length - 3}종목</span> : null}
+            {chartPosition ? (
+              <span style={{ marginLeft: 'auto', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {chartPosition.stopPrice != null ? (
+                  <span style={{ color: '#ef4444' }}>
+                    손절 {formatChartPrice(chartPosition.stopPrice, market)}
+                  </span>
+                ) : null}
+                {chartPosition.targetPrices.length > 0 ? (
+                  <span style={{ color: '#3b82f6' }}>
+                    목표 {chartPosition.targetPrices.map((price) => formatChartPrice(price, market)).join(' / ')}
+                  </span>
+                ) : null}
+              </span>
+            ) : (
+              <span style={{ marginLeft: 'auto' }}>지금 보는 종목은 자동 보유 아님</span>
+            )}
+          </div>
+        ) : null}
+
+        <div style={{ minHeight: 300, padding: 4, background: PIXEL.bg }}>          {chartQuery.isLoading ? (
             <ChartNotice text="차트 불러오는 중" tone="idle" />
           ) : chartQuery.isError ? (
             <ChartNotice
@@ -998,6 +1098,7 @@ export function TradingConsole({
               bollinger={showBollinger ? bollinger : undefined}
               showVolume={showVolume}
               resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`}
+              priceLines={chartPriceLines}
             />
           )}
         </div>
@@ -1045,7 +1146,7 @@ export function TradingConsole({
             </p>
           ) : null}
           <MarketRunControls
-            marketEnabled={(policy?.marketEnabled ?? {}) as Record<string, boolean>}
+            running={running}
             blocked={Boolean(policy?.emergencyStopped || policy?.newEntriesStopped)}
             onChanged={() => { void statusQuery.refetch(); }}
           />
@@ -1189,6 +1290,7 @@ export function TradingConsole({
                     showVolume={showVolume}
                     height={Math.max(260, (viewportHeight || 720) - 112)}
                     resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`}
+                    priceLines={chartPriceLines}
                   />
                 )}
               </div>

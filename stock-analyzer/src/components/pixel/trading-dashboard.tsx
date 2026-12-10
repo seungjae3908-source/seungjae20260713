@@ -99,9 +99,8 @@ function Metric({ label, value, note, tone }: { label: string; value: string; no
 }
 
 export function TradingDashboard(props: TradingDashboardProps) {
-  const { running, runBusy, statusLoading, capitalKrw, marketLabel, candles, onToggleRun, onOpenSettings, blocked, onResumed, futures, capitalSharePercent, policyLeverage } = props;
+  const { statusLoading, capitalKrw, marketLabel, candles, onOpenSettings, blocked, onResumed, futures, capitalSharePercent, policyLeverage } = props;
   const [page, setPage] = useState(1);
-  const [manualMode, setManualMode] = useState(false);
   const [resumeBusy, setResumeBusy] = useState(false);
   const [resumeNotice, setResumeNotice] = useState('');
 
@@ -141,8 +140,6 @@ export function TradingDashboard(props: TradingDashboardProps) {
   const data = journalQuery.data ?? null;
   const stats = data?.stats ?? null;
 
-  useEffect(() => { if (running) setManualMode(false); }, [running]);
-
   const regime = useMemo(() => {
     const rows = candles.map((row) => ({ time: row.time, open: row.open, high: row.high, low: row.low, close: row.close, volume: row.volume ?? null }));
     const leverage = futures ? Math.max(1, Math.min(3, policyLeverage ?? 2)) : 1;
@@ -152,19 +149,6 @@ export function TradingDashboard(props: TradingDashboardProps) {
     });
   }, [candles, capitalKrw, futures, policyLeverage, capitalSharePercent]);
 
-  const handleAuto = useCallback(() => {
-    setManualMode(false);
-    onToggleRun();
-  }, [onToggleRun]);
-
-  const handleManual = useCallback(() => {
-    if (manualMode) { setManualMode(false); return; }
-    setManualMode(true);
-    if (running) onToggleRun();
-  }, [manualMode, running, onToggleRun]);
-
-  const autoActive = running && !manualMode;
-  const manualActive = manualMode && !running;
   const pnlTone = stats?.netPnlKrw == null ? undefined : stats.netPnlKrw >= 0 ? PIXEL.green : PIXEL.red;
 
   return (
@@ -316,18 +300,9 @@ export function TradingDashboard(props: TradingDashboardProps) {
         )}
       </div>
 
-      {/* 5) 작동/정지 스위치 */}
+      {/* 5) 제어 스위치는 상단 MarketRunControls 한 곳으로 통합했다.
+             여기에는 즉시정지 해제(재개 준비)만 남긴다. */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 10, flexWrap: 'wrap' }} data-testid="tdash-run-control">
-        <span data-testid="tdash-auto">
-          <PixelButton tone={running ? 'red' : 'gold'} disabled={runBusy || statusLoading} onClick={handleAuto}>
-            {runBusy ? '처리 중' : running ? '정지' : '자동'}
-          </PixelButton>
-        </span>
-        <span data-testid="tdash-manual">
-          <PixelButton tone={manualActive ? 'red' : undefined} disabled={runBusy || statusLoading} onClick={handleManual}>
-            {manualActive ? '정지' : '수동'}
-          </PixelButton>
-        </span>
         {statusLoading ? (
           <span data-testid="tdash-status-loading" style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>상태 확인 중…</span>
         ) : null}
