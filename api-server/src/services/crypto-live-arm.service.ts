@@ -1,0 +1,94 @@
+import type { TradingPlanInput } from './trade-automation.types';
+
+/**
+ * Owner "작동" button → crypto-only live arming.
+ *
+ * The dashboard button writes this record through an admin endpoint. It only
+ * ever authorises CRYPTO_SPOT / CRYPTO_FUTURES live entries and only up to the
+ * hard cap below; stock lanes are unaffected and stay paper. Every other gate
+ * (kill switch, connection, capability, order cap, spread, price drift,
+ * leverage, native protection) still applies.
+ */
+export type CryptoLiveArm = {
+  armedAt: string;
+  expiresAt: string;
+  markets: string[];
+  maximumOrderKrw: number;
+  armedBy: string;
+};
+
+export const CRYPTO_LIVE_ARM_HARD_CAP_KRW = 20_000;
+export const CRYPTO_LIVE_ARM_MAX_TTL_MINUTES = 24 * 60;
+export const CRYPTO_LIVE_ARM_MARKETS = ['CRYPTO_SPOT', 'CRYPTO_FUTURES'] as const;
+
+const POSITIVE = (value: unknown): number | null => {
+  const parsed = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+};
+
+export function normalizeCryptoLiveArm(value: unknown, now = new Date()): CryptoLiveArm | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const row = value as Record<string, unknown>;
+  const armedAt = typeof row.armedAt === 'string' ? row.armedAt : '';
+  const expiresAt = typeof row.expiresAt === 'string' ? row.expiresAt : '';
+  const armedAtMs = Date.parse(armedAt);
+  const expiresAtMs = Date.parse(expiresAt);
+  if (!Number.isFinite(armedAtMs) || !Number.isFinite(expiresAtMs)) return null;
+  if (expiresAtMs <= armedAtMs) return null;
+  if (expiresAtMs - armedAtMs > CRYPTO_LIVE_ARM_MAX_TTL_MINUTES * 60_000) return null;
+  if (armedAtMs > now.getTime() + 5 * 60_000) return null;
+  const markets = Array.isArray(row.markets)
+    ? row.markets.filter((market): market is string => typeof market === 'string')
+      .map((market) => market.trim().toUpperCase())
+      .filter((market) => (CRYPTO_LIVE_ARM_MARKETS as readonly string[]).includes(market))
+    : [];
+  if (markets.length === 0) return null;
+  const maximumOrderKrw = POSITIVE(row.maximumOrderKrw);
+  if (maximumOrderKrw === null || maximumOrderKrw > CRYPTO_LIVE_ARM_HARD_CAP_KRW) return null;
+  const armedBy = typeof row.armedBy === 'string' && row.armedBy.trim() ? row.armedBy.trim() : null;
+  if (!armedBy) return null;
+  return { armedAt: new Date(armedAtMs).toISOString(), expiresAt: new Date(expiresAtMs).toISOString(),
+    markets: [...new Set(markets)], maximumOrderKrw, armedBy };
+}
+
+export function cryptoLiveArmLane(plan: Pick<TradingPlanInput, 'exchange'>): string | null {
+  if (plan.exchange === 'upbit') return 'CRYPTO_SPOT';
+  if (plan.exchange === 'bitget') return 'CRYPTO_FUTURES';
+  return null;
+}
+
+export type CryptoLiveArmDecision = { allowed: boolean; blockCode: string | null };
+
+export function cryptoLiveArmDecision(
+  plan: TradingPlanInput,
+  arm: unknown,
+  now = new Date(),
+): CryptoLiveArmDecision {
+  const normalized = normalizeCryptoLiveArm(arm, now);
+  if (!normalized) return { allowed: false, blockCode: 'CRYPTO_LIVE_ARM_NOT_ACTIVE' };
+  if (Date.parse(normalized.expiresAt) <= now.getTime()) {
+    return { allowed: false, blockCode: 'CRYPTO_LIVE_ARM_EXPIRED' };
+  }
+  if (plan.accountMode !== 'live') return { allowed: false, blockCode: 'CRYPTO_LIVE_ARM_LIVE_ONLY' };
+  const lane = cryptoLiveArmLane(plan);
+  if (!lane) return { allowed: false, blockCode: 'CRYPTO_LIVE_ARM_MARKET_NOT_ALLOWED' };
+  if (!normalized.markets.includes(lane)) return { allowed: false, blockCode: 'CRYPTO_LIVE_ARM_MARKET_NOT_ALLOWED' };
+  if (plan.reduceOnly === true) return { allowed: false, blockCode: 'CRYPTO_LIVE_ARM_ENTRY_ONLY' };
+  const estimated = POSITIVE(plan.estimatedKrw);
+  if (estimated === null) return { allowed: false, blockCode: 'CRYPTO_LIVE_ARM_AMOUNT_REQUIRED' };
+  if (estimated > normalized.maximumOrderKrw) {
+    return { allowed: false, blockCode: 'CRYPTO_LIVE_ARM_AMOUNT_EXCEEDS_CAP' };
+  }
+  if (lane === 'CRYPTO_SPOT') {
+    if (plan.leverage != null || plan.marginMode != null) {
+      return { allowed: false, blockCode: 'CRYPTO_LIVE_ARM_SPOT_LEVERAGE_NOT_APPLICABLE' };
+    }
+    return { allowed: true, blockCode: null };
+  }
+  if (plan.marginMode !== 'isolated') return { allowed: false, blockCode: 'CRYPTO_LIVE_ARM_ISOLATED_MARGIN_REQUIRED' };
+  const leverage = Number(plan.leverage);
+  if (!Number.isInteger(leverage) || leverage < 2 || leverage > 7) {
+    return { allowed: false, blockCode: 'CRYPTO_LIVE_ARM_LEVERAGE_INVALID' };
+  }
+  return { allowed: true, blockCode: null };
+}

@@ -1,0 +1,100 @@
+{
+  "round": 18,
+  "task": "P3-SIGNAL-EVAL-POST-BARS-SOURCE",
+  "generatedAtIso": "2026-12-03T03:26:00+09:00",
+  "objective": "공개 캔들 원천을 사후 Outcome 배치에 연결하고, look-ahead/합성 봉 차단·정규화·조회 제한·원천 추적·계약 보존을 검증",
+  "implementation": {
+    "module": "api-server/src/services/scanner-post-bars.service.ts",
+    "tests": "api-server/src/services/scanner-post-bars.service.test.ts (12/12)",
+    "probe": "tools/app-audit/out/probe-signal-eval-post-bars.ts → .json",
+    "structure": [
+      "normalizePostSignalBars — floorIso(확정봉) 이후 + 평가 시각까지 마감된 봉만 수용, OHLC 유효성, 중복/충돌/순서 집계",
+      "collectScannerPostBars — 이벤트 수(maxEvents)·봉 수(maxBarsPerEvent)·조회 기간(maxLookbackMs)·동시성·데드라인 제한, 실패/미시작 사유 기록",
+      "createBitgetPostSignalCandleFetcher — 공개 history-candles 읽기 전용, 호출 직렬화 + 최소 간격(150ms) + 타임아웃(8s) + start/end/limit 바운드",
+      "runScannerOutcomeBatchFromSource — 수집 결과를 기존 runScannerOutcomeBatch에 barsFor로 주입(배치 계약 재사용, 무변경)",
+      "parseBitgetCandles — [ts, open, high, low, close]만 사용, 형식 오류 행은 버림"
+    ],
+    "lookAheadAndFabricationGuards": [
+      "ts <= max(signalTimestamp, dataTimestamp) 봉은 droppedPreCutoff",
+      "ts + barDuration > evaluatedAt(및 조회 시각) 봉은 droppedUnclosed — 형성 중/미래 봉 차단",
+      "OHLC 불성립(high<low, open/close 범위 밖, 비양수) 봉은 droppedInvalid",
+      "합성·보간·체결 추정 봉 생성 코드 없음. 봉이 없으면 PENDING(NO_POST_SIGNAL_BARS) 유지",
+      "같은 시각 충돌 봉은 첫 봉 유지 + duplicateConflicts 집계(덮어쓰기 금지)"
+    ],
+    "traceability": "provenance에 source 라벨, symbol, granularity, requestedFrom/To, fetched/accepted, dropped* 사유별 수, duplicates, reordered, fetchFailed/error, skippedReason, completeThrough 기록"
+  },
+  "probeResult": {
+    "scope": { "evaluatedAtIso": "2026-12-02T18:31:02.550Z", "candidateEvents": 89, "requestedEvents": 12, "truncatedEvents": 77 },
+    "candles": {
+      "fetched": 288,
+      "accepted": 277,
+      "droppedPreCutoff": 11,
+      "droppedUnclosed": 0,
+      "droppedInvalid": 0,
+      "duplicatesCollapsed": 0,
+      "duplicateConflicts": 0,
+      "reordered": 0,
+      "fetchFailed": 1,
+      "skippedReasons": { "MAX_EVENTS_EXCEEDED": 77 },
+      "completeThrough": "2026-12-02T18:30:00.000Z"
+    },
+    "batch": {
+      "inputEvents": 89,
+      "uniqueEvents": 89,
+      "resolved": 11,
+      "alreadyResolved": 0,
+      "pending": 78,
+      "missing": 0,
+      "conflicts": 0,
+      "errors": 0,
+      "accountedEvents": 89,
+      "accountingIdentityHolds": true,
+      "sourceFailures": 1
+    },
+    "outcomes": { "WIN": 3, "LOSS": 4, "EXPIRED": 4, "note": "표본 11건. 승률·수익성 주장 금지" },
+    "contractFields": "grossPnl/totalCost/netPnl/netReturnPercent 전부 null, targetBeforeStop은 모호 봉이면 null, resolutionSource=FUTURES_SCAN_POST_BARS"
+  },
+  "contractsPreserved": [
+    "15차: 확정봉 이후 사후 봉 필수, 미결 EXPIRED(종가 WIN 승격 금지), 동시 도달 targetBeforeStop=null, 금액/순수익률 null",
+    "16차: scan-outcome:<signalId> 멱등(재실행 ALREADY_RESOLVED), 기존 Outcome 보존, IDENTITY_CONFLICT 차단, 집계 항등식",
+    "배치 서비스 무변경: barsFor만 원천에서 공급"
+  ],
+  "findings": [
+    { "id": "F1", "status": "FIXED_IN_THIS_ROUND", "summary": "16차 배치의 확정 0건은 사후 봉 원천 부재 때문이었다. 공개 캔들 연결로 89건 중 11건 확정(PENDING 78: maxEvents 77 + 원천 실패 1)" },
+    { "id": "F2", "status": "NO_CHANGE_VERIFIED", "summary": "원천 연결 후에도 15·16차 계약이 그대로 유지됨(모호 봉 LOSS+null, 표류 EXPIRED, 멱등 재실행, 항등식)" },
+    { "id": "F3", "status": "HONEST_LIMIT", "summary": "확정 11건은 수익성 근거가 아니다. 비용·수량 모델이 없어 금액 손익은 null이며, 표본이 30건 미만이라 성과 주장 불가" }
+  ],
+  "tests": {
+    "newRegression": "12/12 PASS",
+    "registeredIn": "api-server/test.mjs groups.unit",
+    "backendTsc": "EXIT 0",
+    "backendUnit": "2870/2870 PASS (17차 2858 + 12)",
+    "frontendTsc": "EXIT 0",
+    "frontendUnit": "397/397 PASS",
+    "frontendBuild": "vite build PASS (PWA precache 141)"
+  },
+  "protectedIntegrity": {
+    "head": "1c9124231",
+    "branch": "agent/research-ui-markets-20261202",
+    "crontabLines": 42,
+    "crontabSha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+    "btcGridDaemonPid": 4022323,
+    "cryptoFutures15mFundingV2Sha256Prefix": "923103039780502db694",
+    "derivativesSuiteSha256Prefix": "c63bc2256862474e7eb6",
+    "protectedManifestSha256Prefix": "de7a7335cbdc9f373cab",
+    "stage2Sha256Sums": "42/42 OK",
+    "pm2Online": 26,
+    "healthz": "200 on :8080"
+  },
+  "blockedPreserved": [
+    "P0-DEPLOY-SHA-LINEAGE",
+    "P1-AUTHENTICATED-READONLY-PROBE",
+    "P2-2-MOBILE-PC-UI-VERIFY",
+    "E2E-AUTHENTICATED-USER-FLOW",
+    "P3-RESEARCH-LOOP-HASH",
+    "P3-STAGE6-H1",
+    "P3-SCANNER-FEED-EVAL-EVIDENCE"
+  ],
+  "approvalPending": ["P1-1-LOOP-SCHEDULER"],
+  "notClaimed": ["승률", "수익성", "예측력", "4시장 전체 확정 표본", "운영 스케줄러 연결"]
+}

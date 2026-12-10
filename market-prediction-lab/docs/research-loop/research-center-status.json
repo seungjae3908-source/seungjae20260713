@@ -1,0 +1,850 @@
+{
+  "schema": "research-center-status-v1",
+  "generatedAt": "2026-11-30T11:56:32.920Z",
+  "labRoot": "/root/seungjae20260713/market-prediction-lab",
+  "markets": {
+    "crypto-futures-1h": {
+      "target": {
+        "id": "crypto-futures-1h",
+        "market": "crypto-futures-1h",
+        "resultPath": "docs/derivatives-suite-result.json"
+      },
+      "latestExperiment": {
+        "ts": "2026-11-30T05:52:26.747Z",
+        "state": "ABORT",
+        "signature": "34c10b0584e1",
+        "experimentKey": "crypto-futures-1h|p=2411f63d70ef|c=16b648dfd829",
+        "failedStage": "suite",
+        "reasons": [
+          "logLoss_and_ece_not_improved",
+          "direction_breakdown_unavailable:per_trade_records_absent"
+        ]
+      },
+      "ml": {
+        "pass": false,
+        "aborted": false,
+        "reasons": [
+          "logLoss_and_ece_not_improved"
+        ],
+        "source": "history@2026-11-30T05:52:26.747Z"
+      },
+      "shadow": {
+        "available": true,
+        "at": "2026-11-30T11:13:01.553Z",
+        "status": "COMPLETED",
+        "source": "ops/shadow-crypto-1h/state/experiments.jsonl",
+        "costBps": 12,
+        "folds": 5,
+        "trades": 2917,
+        "meanEvBps": -7.39,
+        "worstMddBps": -12516.54,
+        "positiveEvFolds": 0,
+        "directionStatus": "available"
+      },
+      "trading": {
+        "verdict": "fail",
+        "blockers": [],
+        "failReasons": [
+          "net_ev_not_provable:observed_hit_rate_not_above_breakeven",
+          "net_ev_not_positive:-7.39bps",
+          "direction_LONG_net_ev_not_positive:-6.88",
+          "direction_SHORT_net_ev_not_positive:-7.61"
+        ],
+        "warnings": [
+          "component_sum_mismatch:sum=13,declared=12"
+        ],
+        "summary": {
+          "marketKey": "crypto-futures-1h",
+          "trades": 2917,
+          "meanEvBps": -7.39,
+          "worstMddBps": -12516.54,
+          "positiveEvFolds": 0,
+          "folds": 5,
+          "roundTripBps": 12,
+          "engineCostBps": 12,
+          "longOnly": false,
+          "directionStatus": "available",
+          "directionSource": "experiments.jsonl:pooled.direction"
+        },
+        "folds": {
+          "count": 5,
+          "evBps": [
+            -3.9,
+            -2.87,
+            -12.99,
+            -7.42,
+            -9.75
+          ],
+          "positive": 0,
+          "negative": 5,
+          "maxFoldShare": 0.3517
+        },
+        "sample": {
+          "trades": 2917,
+          "required": null,
+          "basis": "observed_hit_rate_not_above_breakeven",
+          "breakeven": 0.55,
+          "folds": 5,
+          "positiveEvFolds": 0
+        },
+        "mdd": {
+          "worstMddBps": -12516.54,
+          "foldMddBps": [
+            -4346.24,
+            -4662.45,
+            -12516.54,
+            -6132.03,
+            -5006.1
+          ],
+          "limitBps": null
+        },
+        "direction": {
+          "status": "available",
+          "reason": null,
+          "long": {
+            "trades": 1344,
+            "netEvBps": -6.88,
+            "hitRate": 0.5357,
+            "pnlBps": -9244.22,
+            "mddBps": -12588.92,
+            "maxConsecutiveLosses": 18
+          },
+          "short": {
+            "trades": 1573,
+            "netEvBps": -7.61,
+            "hitRate": 0.5054,
+            "pnlBps": -11969.98,
+            "mddBps": -20587.12,
+            "maxConsecutiveLosses": 25
+          },
+          "source": "experiments.jsonl:pooled.direction"
+        },
+        "riskProposal": {
+          "mddLimitBps": -18774.81,
+          "mddBasis": "observed worst fold MDD x1.5 (not enforced until policy sets mddLimitBps)",
+          "maxConsecutiveLosses": 25,
+          "consecutiveLossBasis": "observed max streak (not enforced until policy sets maxConsecutiveLosses)"
+        }
+      },
+      "paper": {
+        "status": "MISSING",
+        "verified": false,
+        "evidencePresent": false,
+        "ledger": {
+          "path": "ops/shadow-crypto-1h/state/paper-ledger.jsonl",
+          "entries": 0,
+          "withNet": 0
+        },
+        "blockers": [
+          "paper_forward_evidence_not_ready",
+          "paper_ledger_has_no_net_pnl"
+        ]
+      },
+      "promotion": {
+        "state": "ROLLBACK",
+        "reasons": [
+          "logLoss_and_ece_not_improved"
+        ],
+        "policySource": "docs/research-loop/gate-policy.json"
+      },
+      "cron": {
+        "schedule": "12 */3 * * *",
+        "paused": true,
+        "tag": "1H"
+      },
+      "promotedModule": {
+        "path": "/root/seungjae20260713/market-prediction-lab/docs/research-loop/auto-features/crypto-futures-1h.last-good.js",
+        "exists": false
+      }
+    },
+    "spot-upbit-4h": {
+      "target": {
+        "id": "spot-upbit-4h",
+        "market": "spot-upbit-4h",
+        "resultPath": "docs/upbit-spot-suite-result.json"
+      },
+      "latestExperiment": {
+        "ts": "2026-11-30T03:03:11.450Z",
+        "state": "ROLLBACK",
+        "signature": "354b3441814a",
+        "experimentKey": null,
+        "failedStage": "suite",
+        "reasons": [
+          "logLoss_and_ece_not_improved"
+        ]
+      },
+      "ml": {
+        "pass": false,
+        "aborted": false,
+        "reasons": [
+          "logLoss_and_ece_not_improved"
+        ],
+        "source": "history@2026-11-30T03:03:11.450Z"
+      },
+      "shadow": {
+        "available": true,
+        "at": "2026-11-30T11:37:52.974Z",
+        "status": "COMPLETED",
+        "source": "ops/shadow-multi/state/spot-upbit-4h/experiments.jsonl",
+        "costBps": 20,
+        "folds": 4,
+        "trades": 237,
+        "meanEvBps": -2.37,
+        "worstMddBps": -4676.22,
+        "positiveEvFolds": 3,
+        "directionStatus": "available"
+      },
+      "trading": {
+        "verdict": "fail",
+        "blockers": [],
+        "failReasons": [
+          "net_ev_not_provable:observed_hit_rate_not_above_breakeven",
+          "net_ev_not_positive:-2.37bps"
+        ],
+        "warnings": [
+          "fold_concentration_high:0.5315"
+        ],
+        "summary": {
+          "marketKey": "spot-upbit-4h",
+          "trades": 237,
+          "meanEvBps": -2.37,
+          "worstMddBps": -4676.22,
+          "positiveEvFolds": 3,
+          "folds": 4,
+          "roundTripBps": 20,
+          "engineCostBps": 20,
+          "longOnly": true,
+          "directionStatus": "long_only",
+          "directionSource": "market_policy"
+        },
+        "folds": {
+          "count": 4,
+          "evBps": [
+            16,
+            23.9,
+            -80,
+            30.63
+          ],
+          "positive": 3,
+          "negative": 1,
+          "maxFoldShare": 0.5315
+        },
+        "sample": {
+          "trades": 237,
+          "required": null,
+          "basis": "observed_hit_rate_not_above_breakeven",
+          "breakeven": 0.5556,
+          "folds": 4,
+          "positiveEvFolds": 3
+        },
+        "mdd": {
+          "worstMddBps": -4676.22,
+          "foldMddBps": [
+            -924.77,
+            -1709.57,
+            -4676.22,
+            -3242.92
+          ],
+          "limitBps": null
+        },
+        "direction": {
+          "status": "long_only",
+          "reason": "market_policy_long_only",
+          "long": null,
+          "short": null,
+          "source": "market_policy"
+        },
+        "riskProposal": {
+          "mddLimitBps": -7014.33,
+          "mddBasis": "observed worst fold MDD x1.5 (not enforced until policy sets mddLimitBps)",
+          "maxConsecutiveLosses": null,
+          "consecutiveLossBasis": "per-trade records absent — cannot propose"
+        }
+      },
+      "paper": {
+        "status": "MISSING",
+        "verified": false,
+        "evidencePresent": false,
+        "ledger": {
+          "path": "ops/shadow-multi/state/spot-upbit-4h/paper-ledger.jsonl",
+          "entries": 0,
+          "withNet": 0
+        },
+        "blockers": [
+          "paper_forward_evidence_not_ready",
+          "paper_ledger_has_no_net_pnl"
+        ]
+      },
+      "promotion": {
+        "state": "ROLLBACK",
+        "reasons": [
+          "logLoss_and_ece_not_improved"
+        ],
+        "policySource": "docs/research-loop/gate-policy.json"
+      },
+      "cron": {
+        "schedule": "27 */6 * * *",
+        "paused": true,
+        "tag": "SPOT"
+      },
+      "promotedModule": {
+        "path": "/root/seungjae20260713/market-prediction-lab/docs/research-loop/auto-features/spot-upbit-4h.last-good.js",
+        "exists": false
+      }
+    },
+    "kr-stock-1d": {
+      "target": {
+        "id": "kr-stock-1d",
+        "market": "kr-stock-1d",
+        "resultPath": "docs/stock-market-suite-result.kr-stock-1d.json"
+      },
+      "latestExperiment": null,
+      "ml": {
+        "pass": false,
+        "aborted": true,
+        "reasons": [
+          "no_history_entry"
+        ],
+        "source": "none"
+      },
+      "shadow": {
+        "available": true,
+        "at": "2026-11-30T11:55:51.431Z",
+        "status": "COMPLETED",
+        "source": "ops/shadow-multi/state/kr-stock-1d/experiments.jsonl",
+        "costBps": 33,
+        "folds": 5,
+        "trades": 808,
+        "meanEvBps": -24.42,
+        "worstMddBps": -39400.14,
+        "positiveEvFolds": 2,
+        "directionStatus": "available"
+      },
+      "trading": {
+        "verdict": "fail",
+        "blockers": [],
+        "failReasons": [
+          "net_ev_not_provable:observed_hit_rate_not_above_breakeven",
+          "net_ev_not_positive:-24.42bps"
+        ],
+        "warnings": [
+          "component_sum_mismatch:sum=37,declared=33"
+        ],
+        "summary": {
+          "marketKey": "kr-stock-1d",
+          "trades": 808,
+          "meanEvBps": -24.42,
+          "worstMddBps": -39400.14,
+          "positiveEvFolds": 2,
+          "folds": 5,
+          "roundTripBps": 33,
+          "engineCostBps": 33,
+          "longOnly": true,
+          "directionStatus": "long_only",
+          "directionSource": "market_policy"
+        },
+        "folds": {
+          "count": 5,
+          "evBps": [
+            -30.93,
+            24.69,
+            -75.86,
+            31.04,
+            -71.03
+          ],
+          "positive": 2,
+          "negative": 3,
+          "maxFoldShare": 0.3248
+        },
+        "sample": {
+          "trades": 808,
+          "required": null,
+          "basis": "observed_hit_rate_not_above_breakeven",
+          "breakeven": 0.555,
+          "folds": 5,
+          "positiveEvFolds": 2
+        },
+        "mdd": {
+          "worstMddBps": -39400.14,
+          "foldMddBps": [
+            -14583.52,
+            -6399.23,
+            -14616.51,
+            -9048.5,
+            -39400.14
+          ],
+          "limitBps": null
+        },
+        "direction": {
+          "status": "long_only",
+          "reason": "market_policy_long_only",
+          "long": null,
+          "short": null,
+          "source": "market_policy"
+        },
+        "riskProposal": {
+          "mddLimitBps": -59100.21,
+          "mddBasis": "observed worst fold MDD x1.5 (not enforced until policy sets mddLimitBps)",
+          "maxConsecutiveLosses": null,
+          "consecutiveLossBasis": "per-trade records absent — cannot propose"
+        }
+      },
+      "paper": {
+        "status": "MISSING",
+        "verified": false,
+        "evidencePresent": false,
+        "ledger": {
+          "path": "ops/shadow-multi/state/kr-stock-1d/paper-ledger.jsonl",
+          "entries": 0,
+          "withNet": 0
+        },
+        "blockers": [
+          "paper_forward_evidence_not_ready",
+          "paper_ledger_has_no_net_pnl"
+        ]
+      },
+      "promotion": {
+        "state": "ABORT",
+        "reasons": [
+          "no_history_entry"
+        ],
+        "policySource": "docs/research-loop/gate-policy.json"
+      },
+      "cron": {
+        "schedule": "10 16 * * 1-5",
+        "paused": true,
+        "tag": "KR"
+      },
+      "promotedModule": {
+        "path": "/root/seungjae20260713/market-prediction-lab/docs/research-loop/auto-features/kr-stock-1d.last-good.js",
+        "exists": false
+      }
+    },
+    "us-stock-1d": {
+      "target": {
+        "id": "us-stock-1d",
+        "market": "us-stock-1d",
+        "resultPath": "docs/stock-market-suite-result.us-stock-1d.json"
+      },
+      "latestExperiment": {
+        "ts": "2026-11-28T07:52:23.973Z",
+        "state": "ROLLBACK",
+        "signature": "fd3c462d0204",
+        "experimentKey": null,
+        "failedStage": "suite",
+        "reasons": [
+          "logLoss_and_ece_not_improved",
+          "macroF1_beyond_tolerance",
+          "accuracy_beyond_tolerance",
+          "overlay_attribution_inconclusive"
+        ]
+      },
+      "ml": {
+        "pass": false,
+        "aborted": false,
+        "reasons": [
+          "logLoss_and_ece_not_improved",
+          "macroF1_beyond_tolerance",
+          "accuracy_beyond_tolerance",
+          "overlay_attribution_inconclusive"
+        ],
+        "source": "history@2026-11-28T07:52:23.973Z"
+      },
+      "shadow": {
+        "available": true,
+        "at": "2026-11-30T11:56:26.392Z",
+        "status": "COMPLETED",
+        "source": "ops/shadow-multi/state/us-stock-1d/experiments.jsonl",
+        "costBps": 6,
+        "folds": 5,
+        "trades": 947,
+        "meanEvBps": 38.8,
+        "worstMddBps": -17470.49,
+        "positiveEvFolds": 4,
+        "directionStatus": "available"
+      },
+      "trading": {
+        "verdict": "pass",
+        "blockers": [],
+        "failReasons": [],
+        "warnings": [
+          "fold_concentration_high:0.5049"
+        ],
+        "summary": {
+          "marketKey": "us-stock-1d",
+          "trades": 947,
+          "meanEvBps": 38.8,
+          "worstMddBps": -17470.49,
+          "positiveEvFolds": 4,
+          "folds": 5,
+          "roundTripBps": 6,
+          "engineCostBps": 6,
+          "longOnly": true,
+          "directionStatus": "long_only",
+          "directionSource": "market_policy"
+        },
+        "folds": {
+          "count": 5,
+          "evBps": [
+            48.69,
+            -9.04,
+            107.08,
+            38.04,
+            9.22
+          ],
+          "positive": 4,
+          "negative": 1,
+          "maxFoldShare": 0.5049
+        },
+        "sample": {
+          "trades": 947,
+          "required": 308,
+          "basis": "two_sided_95_interval_vs_breakeven",
+          "breakeven": 0.5086,
+          "edge": 0.0554,
+          "folds": 5,
+          "positiveEvFolds": 4
+        },
+        "mdd": {
+          "worstMddBps": -17470.49,
+          "foldMddBps": [
+            -17470.49,
+            -7066.73,
+            -4141.49,
+            -5770.07,
+            -7102.17
+          ],
+          "limitBps": null
+        },
+        "direction": {
+          "status": "long_only",
+          "reason": "market_policy_long_only",
+          "long": null,
+          "short": null,
+          "source": "market_policy"
+        },
+        "riskProposal": {
+          "mddLimitBps": -26205.74,
+          "mddBasis": "observed worst fold MDD x1.5 (not enforced until policy sets mddLimitBps)",
+          "maxConsecutiveLosses": null,
+          "consecutiveLossBasis": "per-trade records absent — cannot propose"
+        }
+      },
+      "paper": {
+        "status": "PRESENT_UNVERIFIED",
+        "verified": false,
+        "evidencePresent": true,
+        "ledger": {
+          "path": "ops/shadow-multi/state/us-stock-1d/paper-ledger.jsonl",
+          "entries": 69,
+          "withNet": 69
+        },
+        "blockers": [
+          "paper_forward_evidence_not_ready"
+        ]
+      },
+      "promotion": {
+        "state": "ROLLBACK",
+        "reasons": [
+          "logLoss_and_ece_not_improved",
+          "macroF1_beyond_tolerance",
+          "accuracy_beyond_tolerance",
+          "overlay_attribution_inconclusive"
+        ],
+        "policySource": "docs/research-loop/gate-policy.json"
+      },
+      "cron": {
+        "schedule": "50 7 * * 2-6",
+        "paused": true,
+        "tag": "US"
+      },
+      "promotedModule": {
+        "path": "/root/seungjae20260713/market-prediction-lab/docs/research-loop/auto-features/us-stock-1d.last-good.js",
+        "exists": false
+      }
+    }
+  },
+  "areas": {
+    "discovery": {
+      "status": "linked",
+      "evidence": [
+        "docs/research-loop/history.jsonl"
+      ],
+      "detail": {
+        "cycles": 34,
+        "lastProvider": "gemini-3.5-flash-lite",
+        "lastSource": "gemini"
+      }
+    },
+    "strategy": {
+      "status": "linked",
+      "evidence": [
+        "docs/research-loop/history.jsonl",
+        "docs/research-loop/paper-candidates.jsonl",
+        "src/features/auto-features.js"
+      ],
+      "detail": {
+        "experimentKeys": 1,
+        "candidateSnapshots": 0,
+        "codeCandidatesAccepted": 0
+      }
+    },
+    "ml": {
+      "status": "linked",
+      "evidence": [
+        "docs/derivatives-suite-result.json",
+        "docs/upbit-spot-suite-result.json",
+        "docs/stock-market-suite-result.kr-stock-1d.json",
+        "docs/stock-market-suite-result.us-stock-1d.json"
+      ],
+      "detail": {
+        "suiteResultExists": 4
+      }
+    },
+    "failure": {
+      "status": "linked",
+      "evidence": [
+        "scripts/lib/auto-dev/failure-memory.js",
+        "docs/research-loop/history.jsonl"
+      ],
+      "detail": {
+        "stats": {
+          "total": 34,
+          "passes": 19,
+          "rollbacks": 14,
+          "skips": 0,
+          "pending": 0,
+          "aborts": 1,
+          "reasonCounts": {
+            "macro_f1_regressed": 2,
+            "accuracy_regressed": 1
+          }
+        },
+        "reasonCounts": {
+          "macro_f1_regressed": 2,
+          "accuracy_regressed": 1
+        },
+        "guidanceLines": 10
+      }
+    },
+    "backtest": {
+      "status": "linked",
+      "evidence": [
+        "/opt/stock-app/ops/shadow-crypto-1h/state",
+        "/opt/stock-app/ops/shadow-multi/state/us-stock-1d"
+      ],
+      "detail": {
+        "marketsWithExperiments": [
+          "crypto-futures-1h",
+          "spot-upbit-4h",
+          "kr-stock-1d",
+          "us-stock-1d"
+        ],
+        "foldsPerMarket": {
+          "crypto-futures-1h": 5,
+          "spot-upbit-4h": 4,
+          "kr-stock-1d": 5,
+          "us-stock-1d": 5
+        }
+      }
+    },
+    "oos": {
+      "status": "linked",
+      "evidence": [
+        "scripts/lib/auto-dev/trading-gate.js",
+        "tests/auto-dev-trading-gate.test.js",
+        "tests/temporal-*.test.js"
+      ],
+      "detail": {
+        "foldEvPerMarket": {
+          "crypto-futures-1h": [
+            -3.9,
+            -2.87,
+            -12.99,
+            -7.42,
+            -9.75
+          ],
+          "spot-upbit-4h": [
+            16,
+            23.9,
+            -80,
+            30.63
+          ],
+          "kr-stock-1d": [
+            -30.93,
+            24.69,
+            -75.86,
+            31.04,
+            -71.03
+          ],
+          "us-stock-1d": [
+            48.69,
+            -9.04,
+            107.08,
+            38.04,
+            9.22
+          ]
+        },
+        "positiveEvFolds": {
+          "crypto-futures-1h": 0,
+          "spot-upbit-4h": 3,
+          "kr-stock-1d": 2,
+          "us-stock-1d": 4
+        }
+      }
+    },
+    "paper": {
+      "status": "linked",
+      "evidence": [
+        "docs/research-loop/paper-forward",
+        "scripts/build-paper-forward-evidence.js"
+      ],
+      "detail": {
+        "crypto-futures-1h": {
+          "status": "MISSING",
+          "verified": false,
+          "ledger": {
+            "path": "ops/shadow-crypto-1h/state/paper-ledger.jsonl",
+            "entries": 0,
+            "withNet": 0
+          }
+        },
+        "spot-upbit-4h": {
+          "status": "MISSING",
+          "verified": false,
+          "ledger": {
+            "path": "ops/shadow-multi/state/spot-upbit-4h/paper-ledger.jsonl",
+            "entries": 0,
+            "withNet": 0
+          }
+        },
+        "kr-stock-1d": {
+          "status": "MISSING",
+          "verified": false,
+          "ledger": {
+            "path": "ops/shadow-multi/state/kr-stock-1d/paper-ledger.jsonl",
+            "entries": 0,
+            "withNet": 0
+          }
+        },
+        "us-stock-1d": {
+          "status": "PRESENT_UNVERIFIED",
+          "verified": false,
+          "ledger": {
+            "path": "ops/shadow-multi/state/us-stock-1d/paper-ledger.jsonl",
+            "entries": 69,
+            "withNet": 69
+          }
+        }
+      }
+    },
+    "promotion": {
+      "status": "linked",
+      "evidence": [
+        "scripts/lib/auto-dev/trading-gate.js",
+        "docs/research-loop/gate-policy.json",
+        "docs/research-loop/auto-features"
+      ],
+      "detail": {
+        "states": [
+          "ROLLBACK",
+          "ROLLBACK",
+          "ABORT",
+          "ROLLBACK"
+        ],
+        "policySource": "docs/research-loop/gate-policy.json",
+        "enforcedThresholds": {
+          "mddLimitBps": null,
+          "maxConsecutiveLosses": null,
+          "maxFoldConcentration": null
+        }
+      }
+    },
+    "markets": {
+      "status": "linked",
+      "evidence": [
+        "/opt/stock-app/ops/shadow-crypto-1h/state",
+        "/opt/stock-app/ops/shadow-multi/state/spot-upbit-4h",
+        "/opt/stock-app/ops/shadow-multi/state/kr-stock-1d",
+        "/opt/stock-app/ops/shadow-multi/state/us-stock-1d"
+      ],
+      "detail": {
+        "crypto-futures-1h": {
+          "state": "ROLLBACK",
+          "longOnly": false,
+          "direction": "available"
+        },
+        "spot-upbit-4h": {
+          "state": "ROLLBACK",
+          "longOnly": true,
+          "direction": "long_only"
+        },
+        "kr-stock-1d": {
+          "state": "ABORT",
+          "longOnly": true,
+          "direction": "long_only"
+        },
+        "us-stock-1d": {
+          "state": "ROLLBACK",
+          "longOnly": true,
+          "direction": "long_only"
+        }
+      }
+    },
+    "cron": {
+      "status": "linked",
+      "evidence": [
+        "crontab",
+        "scripts/research-center-status.js",
+        "scripts/notify-auto-dev-telegram.js"
+      ],
+      "detail": {
+        "jobs": [
+          {
+            "target": "crypto-futures-1h",
+            "tag": "1H",
+            "paused": true,
+            "schedule": "12 */3 * * *"
+          },
+          {
+            "target": "us-stock-1d",
+            "tag": "US",
+            "paused": true,
+            "schedule": "50 7 * * 2-6"
+          },
+          {
+            "target": "kr-stock-1d",
+            "tag": "KR",
+            "paused": true,
+            "schedule": "10 16 * * 1-5"
+          },
+          {
+            "target": "SPOT_UPBIT_4H",
+            "tag": "SPOT",
+            "paused": true,
+            "schedule": "27 */6 * * *"
+          }
+        ],
+        "allPaused": true,
+        "requireAiInCron": true
+      }
+    }
+  },
+  "history": {
+    "cycles": 34,
+    "lastAt": "2026-11-30T05:52:26.747Z",
+    "lastState": "ABORT"
+  },
+  "knownGaps": {
+    "cryptoDirectionRecords": "available",
+    "paperForwardVerifiedMarkets": [],
+    "enforcedRiskThresholds": {
+      "requireAllFoldsPositive": false,
+      "mddLimitBps": null,
+      "maxConsecutiveLosses": null,
+      "maxFoldConcentration": null,
+      "minimumTradesMode": "derived_from_hit_rate_confidence",
+      "confidenceZ": 1.96
+    }
+  }
+}

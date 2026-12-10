@@ -1,0 +1,15 @@
+{
+  "schema": "research-center-artifacts-sha256-v1",
+  "generatedAt": "2026-12-01T22:59:54.733Z",
+  "note": "읽기 전용 무결성 기준선. 원본 아티팩트는 수정하지 않는다.",
+  "artifacts": {
+    "docs/research-loop/research-center-status.json": "5a59694c71c98a07930a7c8c5764d6695cc0278f859ccb385c147d58dfea6188",
+    "docs/research-loop/history.jsonl": "f16c6f65e14d35bc0959f41679e3eabf87e16c6f4fea7629c26489fe7468adc0",
+    "docs/candidate-models-v2/crypto-futures-15m-funding-v2.json": "923103039780502db694a923c5cd22c8efe5db81199680d14206e4569aebed20",
+    "docs/candidate-models-v2/crypto-futures-1h-funding-v2.json": "d6191788f185b81c9e83df5ec6b942c5cbc1bc42093e1c52546ca6edda38444f",
+    "docs/upbit-spot-suite-result.json": "93c624366f0df4d31e9595b36336d2bfb71fb9c9b66192e974a5673199ff5b92",
+    "docs/stock-market-suite-result.kr-stock-1d.json": "d91a54ba4b6e37ab6fec5e765c21e7f1ebbb4e7c3c3c4003d36c4ff57f8d57ba",
+    "docs/stock-market-suite-result.us-stock-1d.json": "6bd3848963a8666c7a30dfd528241eed19bb6c3470cca0aead4201296ead8eb3",
+    "docs/derivatives-suite-result.json": "c63bc2256862474e7eb6534ae9f5c3a1d5c6b96cbd2868f6677b6096eea63211"
+  }
+}

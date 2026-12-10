@@ -1,0 +1,51 @@
+# Dependencies and local caches
+node_modules/
+.local/
+*.tsbuildinfo
+
+# Build output
+dist/
+**/dist/
+
+# Runtime data and logs
+api-server/data/
+# DART 기업코드 매핑은 콜드스타트 대비 번들로 유지 (벌크 다운로드가 3~4분 걸림)
+!api-server/data/dart-corpmap.json
+*.log
+
+# Local environment/secrets
+.env
+.env.*
+!.env.example
+
+# Gemini CLI and GitHub Action runtime
+.gemini/
+gemini-artifacts/
+gha-creds-*.json
+
+# OS/editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.backup-*
+.canary-dist/
+
+# Playwright artifacts (never commit run output)
+stock-analyzer/test-results/
+stock-analyzer/playwright-report/
+**/playwright-report/
+
+# 벤더링한 외부 엔진 (재현: docs/tauric-agent.md). 562MB + 외부 소스라 커밋하지 않는다.
+packages/tradingagents/
+
+# 타우릭 실행기 런타임 상태(산출물·쿼터·엔진 홈). 코드가 아니라 실행 기록이다.
+data/tauric-agent/
+
+# 로컬 백업(운영 환경값·덤프 포함 가능) — 절대 커밋 금지
+backups/
+.checkpoints/
+
+# 116MB 오사용 파일(푸시 차단 원인) — 절대 커밋 금지
+$BK
+.gh_token

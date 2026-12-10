@@ -1,0 +1,2802 @@
+{
+  "schema": "stage6-gross-edge-research-v1",
+  "generatedAt": "2026-12-02T00:59:00.643Z",
+  "dataWindow": {
+    "collectFromIso": "2025-10-28T00:00:00.000Z",
+    "collectToIso": "2026-12-02T00:00:00.000Z",
+    "note": "Stage 5 는 now-400d 롤링 수집이어서 경계 봉이 실행 시각에 따라 달라졌다. Stage 6 는 수집창을 고정해 재현 가능하게 했다."
+  },
+  "guardrails": {
+    "virginHoldoutOpened": false,
+    "holdoutSignalComputed": false,
+    "fRuleChanged": false,
+    "fParams": {
+      "tpAtrMult": 1,
+      "slAtrMult": 2.5
+    },
+    "oneHourUntouched": true,
+    "ledger": "stage6-experiment-ledger.jsonl (append-only)"
+  },
+  "holdoutSeal": {
+    "verified": true,
+    "detail": [
+      {
+        "symbol": "BTCUSDT",
+        "bars": 3744,
+        "sha256": "5e4a525147dffcf4f4dd7d2a2147116de901abe19b7d5248ea4969f01075d497",
+        "expectedSha256": "5e4a525147dffcf4f4dd7d2a2147116de901abe19b7d5248ea4969f01075d497",
+        "barsMatch": true,
+        "shaMatch": true
+      },
+      {
+        "symbol": "ETHUSDT",
+        "bars": 3744,
+        "sha256": "c1c8bd88d48e817407092a99324338ccfa8402e4499b5ccde38fa46101e05678",
+        "expectedSha256": "c1c8bd88d48e817407092a99324338ccfa8402e4499b5ccde38fa46101e05678",
+        "barsMatch": true,
+        "shaMatch": true
+      }
+    ],
+    "anchorsInHoldout": 0,
+    "anchorsInPoisoned": 0,
+    "rule": "봉인·폐기 구간 레코드는 buildAnchors 이전에 폐기되므로 앵커가 존재할 수 없다(계산값으로 확인)."
+  },
+  "reproducibility": {
+    "windowRepro": [
+      {
+        "symbol": "BTCUSDT",
+        "train": false,
+        "validation": true,
+        "virginHoldout": true
+      },
+      {
+        "symbol": "ETHUSDT",
+        "train": false,
+        "validation": true,
+        "virginHoldout": true
+      }
+    ],
+    "modelRepro": {
+      "id": "stage5-research-15m-ext-train-only-calibrated",
+      "temperature": 0.5,
+      "sha256": "e41ff7f25ea5d8e8ff30ea43d82a47ba9d50b22bdb9af3ec78bc5f2f32753fab",
+      "stage5Sha256": "1487d02eee065885df47faf8efcfd7ca1d98ab55b6e3698c0b9ab7cafd8fc28e",
+      "match": false
+    },
+    "dataBars": [
+      {
+        "symbol": "BTCUSDT",
+        "bars": 38400,
+        "gaps": 0
+      },
+      {
+        "symbol": "ETHUSDT",
+        "bars": 38400,
+        "gaps": 0
+      }
+    ]
+  },
+  "baseline": {
+    "train": {
+      "trades": 1171,
+      "grossBps": 1099.08,
+      "grossEvBps": 0.94,
+      "grossEvCi95": [
+        -5.59,
+        7.77
+      ],
+      "costBps": 21078,
+      "netBps": -19988.75,
+      "netEvBps": -17.07,
+      "netEvCi95": [
+        -23.6,
+        -10.23
+      ],
+      "hitRate": 0.5756,
+      "profitFactor": 0.6411,
+      "mddBps": -20245.54,
+      "exits": {
+        "SL": 143,
+        "TIME": 405,
+        "TP": 623
+      }
+    },
+    "validation": {
+      "trades": 99,
+      "grossBps": 354.28,
+      "grossEvBps": 3.58,
+      "grossEvCi95": [
+        -11.15,
+        20.86
+      ],
+      "costBps": 1782,
+      "netBps": -1434.46,
+      "netEvBps": -14.49,
+      "netEvCi95": [
+        -29.19,
+        2.76
+      ],
+      "hitRate": 0.5556,
+      "profitFactor": 0.6111,
+      "mddBps": -1538.16,
+      "exits": {
+        "TIME": 38,
+        "TP": 50,
+        "SL": 11
+      }
+    }
+  },
+  "researchA": {
+    "policies": [
+      {
+        "id": "A0_none",
+        "label": "기준선(레짐 필터 없음)",
+        "filter": null,
+        "train": {
+          "trades": 1171,
+          "grossBps": 1099.08,
+          "grossEvBps": 0.94,
+          "grossEvCi95": [
+            -5.59,
+            7.77
+          ],
+          "costBps": 21078,
+          "netBps": -19988.75,
+          "netEvBps": -17.07,
+          "netEvCi95": [
+            -23.6,
+            -10.23
+          ],
+          "hitRate": 0.5756,
+          "profitFactor": 0.6411,
+          "mddBps": -20245.54,
+          "exits": {
+            "SL": 143,
+            "TIME": 405,
+            "TP": 623
+          }
+        },
+        "bySide": {
+          "SHORT": {
+            "trades": 604,
+            "grossEvBps": 1.59,
+            "netEvBps": -16.41
+          },
+          "LONG": {
+            "trades": 567,
+            "grossEvBps": 0.24,
+            "netEvBps": -17.77
+          }
+        },
+        "byRegime": {
+          "DOWN": {
+            "trades": 544,
+            "grossEvBps": 1.02,
+            "netEvBps": -16.97
+          },
+          "RANGE": {
+            "trades": 267,
+            "grossEvBps": 3.41,
+            "netEvBps": -14.6
+          },
+          "UP": {
+            "trades": 360,
+            "grossEvBps": -1.02,
+            "netEvBps": -19.05
+          }
+        },
+        "folds": [
+          {
+            "fold": 1,
+            "trades": 293,
+            "netPnlBps": -3624.42,
+            "netEvBps": -12.37,
+            "fromIso": "2025-10-30T05:00:00.000Z",
+            "toIso": "2025-12-15T18:00:00.000Z"
+          },
+          {
+            "fold": 2,
+            "trades": 293,
+            "netPnlBps": -6208.67,
+            "netEvBps": -21.19,
+            "fromIso": "2025-12-15T19:00:00.000Z",
+            "toIso": "2026-02-09T03:00:00.000Z"
+          },
+          {
+            "fold": 3,
+            "trades": 293,
+            "netPnlBps": -3390.77,
+            "netEvBps": -11.57,
+            "fromIso": "2026-02-09T03:00:00.000Z",
+            "toIso": "2026-03-17T01:00:00.000Z"
+          },
+          {
+            "fold": 4,
+            "trades": 292,
+            "netPnlBps": -6764.89,
+            "netEvBps": -23.17,
+            "fromIso": "2026-03-17T03:00:00.000Z",
+            "toIso": "2026-06-29T18:00:00.000Z"
+          }
+        ],
+        "blockedTrades": 0,
+        "blockedEvBps": 0
+      },
+      {
+        "id": "A1_block_down_entries",
+        "label": "DOWN 레짐 신규 진입 전면 차단",
+        "filter": null,
+        "train": {
+          "trades": 637,
+          "grossBps": 1361.5,
+          "grossEvBps": 2.14,
+          "grossEvCi95": [
+            -4.16,
+            8.81
+          ],
+          "costBps": 11466,
+          "netBps": -10116.85,
+          "netEvBps": -15.88,
+          "netEvCi95": [
+            -22.18,
+            -9.2
+          ],
+          "hitRate": 0.5683,
+          "profitFactor": 0.619,
+          "mddBps": -11020.74,
+          "exits": {
+            "TP": 325,
+            "TIME": 241,
+            "SL": 71
+          }
+        },
+        "bySide": {
+          "SHORT": {
+            "trades": 207,
+            "grossEvBps": 1.44,
+            "netEvBps": -16.57
+          },
+          "LONG": {
+            "trades": 430,
+            "grossEvBps": 2.47,
+            "netEvBps": -15.55
+          }
+        },
+        "byRegime": {
+          "RANGE": {
+            "trades": 277,
+            "grossEvBps": 6.24,
+            "netEvBps": -11.76
+          },
+          "UP": {
+            "trades": 360,
+            "grossEvBps": -1.02,
+            "netEvBps": -19.05
+          }
+        },
+        "folds": [
+          {
+            "fold": 1,
+            "trades": 160,
+            "netPnlBps": -910.92,
+            "netEvBps": -5.69,
+            "fromIso": "2025-10-31T17:00:00.000Z",
+            "toIso": "2025-12-19T17:00:00.000Z"
+          },
+          {
+            "fold": 2,
+            "trades": 160,
+            "netPnlBps": -2033.46,
+            "netEvBps": -12.71,
+            "fromIso": "2025-12-19T17:00:00.000Z",
+            "toIso": "2026-02-20T20:00:00.000Z"
+          },
+          {
+            "fold": 3,
+            "trades": 160,
+            "netPnlBps": -3246.78,
+            "netEvBps": -20.29,
+            "fromIso": "2026-02-23T10:00:00.000Z",
+            "toIso": "2026-03-17T03:00:00.000Z"
+          },
+          {
+            "fold": 4,
+            "trades": 157,
+            "netPnlBps": -3925.69,
+            "netEvBps": -25,
+            "fromIso": "2026-03-17T04:00:00.000Z",
+            "toIso": "2026-06-29T18:00:00.000Z"
+          }
+        ],
+        "blockedTrades": 534,
+        "blockedEvBps": -18.49
+      },
+      {
+        "id": "A2_block_down_plus_flatten",
+        "label": "DOWN 진입 차단 + DOWN 전환 시 강제청산",
+        "filter": null,
+        "train": {
+          "trades": 641,
+          "grossBps": 712.71,
+          "grossEvBps": 1.11,
+          "grossEvCi95": [
+            -5.03,
+            7.87
+          ],
+          "costBps": 11538,
+          "netBps": -10838.11,
+          "netEvBps": -16.91,
+          "netEvCi95": [
+            -23.06,
+            -10.16
+          ],
+          "hitRate": 0.5491,
+          "profitFactor": 0.5946,
+          "mddBps": -11443.17,
+          "exits": {
+            "TP": 306,
+            "REGIME_DOWN": 48,
+            "TIME": 224,
+            "SL": 63
+          }
+        },
+        "bySide": {
+          "SHORT": {
+            "trades": 207,
+            "grossEvBps": 1.05,
+            "netEvBps": -16.96
+          },
+          "LONG": {
+            "trades": 434,
+            "grossEvBps": 1.14,
+            "netEvBps": -16.88
+          }
+        },
+        "byRegime": {
+          "RANGE": {
+            "trades": 281,
+            "grossEvBps": 4.3,
+            "netEvBps": -13.71
+          },
+          "UP": {
+            "trades": 360,
+            "grossEvBps": -1.38,
+            "netEvBps": -19.4
+          }
+        },
+        "folds": [
+          {
+            "fold": 1,
+            "trades": 161,
+            "netPnlBps": -1101.54,
+            "netEvBps": -6.84,
+            "fromIso": "2025-10-31T17:00:00.000Z",
+            "toIso": "2025-12-19T17:00:00.000Z"
+          },
+          {
+            "fold": 2,
+            "trades": 161,
+            "netPnlBps": -2396.26,
+            "netEvBps": -14.88,
+            "fromIso": "2025-12-19T18:00:00.000Z",
+            "toIso": "2026-02-20T20:00:00.000Z"
+          },
+          {
+            "fold": 3,
+            "trades": 161,
+            "netPnlBps": -3135.84,
+            "netEvBps": -19.48,
+            "fromIso": "2026-02-23T10:00:00.000Z",
+            "toIso": "2026-03-17T01:00:00.000Z"
+          },
+          {
+            "fold": 4,
+            "trades": 158,
+            "netPnlBps": -4204.47,
+            "netEvBps": -26.61,
+            "fromIso": "2026-03-17T03:00:00.000Z",
+            "toIso": "2026-06-29T18:00:00.000Z"
+          }
+        ],
+        "blockedTrades": 530,
+        "blockedEvBps": -17.27
+      },
+      {
+        "id": "A3_down_high_confidence",
+        "label": "DOWN 은 신뢰도(margin) 중앙값 이상만 허용",
+        "filter": "pMargin>=0.0352",
+        "train": {
+          "trades": 940,
+          "grossBps": -158.59,
+          "grossEvBps": -0.17,
+          "grossEvCi95": [
+            -8.29,
+            6.9
+          ],
+          "costBps": 16920,
+          "netBps": -17090.58,
+          "netEvBps": -18.18,
+          "netEvCi95": [
+            -26.32,
+            -11.08
+          ],
+          "hitRate": 0.5734,
+          "profitFactor": 0.6307,
+          "mddBps": -17782.2,
+          "exits": {
+            "TP": 494,
+            "SL": 114,
+            "TIME": 332
+          }
+        },
+        "bySide": {
+          "SHORT": {
+            "trades": 455,
+            "grossEvBps": 0.3,
+            "netEvBps": -17.71
+          },
+          "LONG": {
+            "trades": 485,
+            "grossEvBps": -0.61,
+            "netEvBps": -18.62
+          }
+        },
+        "byRegime": {
+          "DOWN": {
+            "trades": 310,
+            "grossEvBps": -1.76,
+            "netEvBps": -19.76
+          },
+          "RANGE": {
+            "trades": 270,
+            "grossEvBps": 2.79,
+            "netEvBps": -15.21
+          },
+          "UP": {
+            "trades": 360,
+            "grossEvBps": -1.02,
+            "netEvBps": -19.05
+          }
+        },
+        "folds": [
+          {
+            "fold": 1,
+            "trades": 235,
+            "netPnlBps": -1829.26,
+            "netEvBps": -7.78,
+            "fromIso": "2025-10-30T06:00:00.000Z",
+            "toIso": "2025-12-17T16:00:00.000Z"
+          },
+          {
+            "fold": 2,
+            "trades": 235,
+            "netPnlBps": -6460.45,
+            "netEvBps": -27.49,
+            "fromIso": "2025-12-17T16:00:00.000Z",
+            "toIso": "2026-02-09T02:00:00.000Z"
+          },
+          {
+            "fold": 3,
+            "trades": 235,
+            "netPnlBps": -3100.36,
+            "netEvBps": -13.19,
+            "fromIso": "2026-02-09T02:00:00.000Z",
+            "toIso": "2026-03-16T15:00:00.000Z"
+          },
+          {
+            "fold": 4,
+            "trades": 235,
+            "netPnlBps": -5700.51,
+            "netEvBps": -24.26,
+            "fromIso": "2026-03-16T16:00:00.000Z",
+            "toIso": "2026-06-29T18:00:00.000Z"
+          }
+        ],
+        "blockedTrades": 231,
+        "blockedEvBps": -12.55
+      }
+    ],
+    "downOnly": {
+      "trades": 551,
+      "grossBps": 591.19,
+      "grossEvBps": 1.07,
+      "grossEvCi95": [
+        -10.35,
+        12.22
+      ],
+      "costBps": 9918,
+      "netBps": -9324.82,
+      "netEvBps": -16.92,
+      "netEvCi95": [
+        -28.34,
+        -5.78
+      ],
+      "hitRate": 0.588,
+      "profitFactor": 0.6812,
+      "mddBps": -9520.64,
+      "exits": {
+        "SL": 73,
+        "TIME": 169,
+        "TP": 309
+      }
+    },
+    "upRangeBaseline": {
+      "trades": 627,
+      "grossBps": 541.8,
+      "grossEvBps": 0.86,
+      "grossEvCi95": [
+        -6.03,
+        7.7
+      ],
+      "costBps": 11286,
+      "netBps": -10756.02,
+      "netEvBps": -17.15,
+      "netEvCi95": [
+        -24.05,
+        -10.31
+      ],
+      "hitRate": 0.5662,
+      "profitFactor": 0.5992,
+      "mddBps": -11614.22,
+      "exits": {
+        "TP": 319,
+        "TIME": 236,
+        "SL": 72
+      }
+    },
+    "upRangeA1": {
+      "trades": 637,
+      "grossBps": 1361.5,
+      "grossEvBps": 2.14,
+      "grossEvCi95": [
+        -4.16,
+        8.81
+      ],
+      "costBps": 11466,
+      "netBps": -10116.85,
+      "netEvBps": -15.88,
+      "netEvCi95": [
+        -22.18,
+        -9.2
+      ],
+      "hitRate": 0.5683,
+      "profitFactor": 0.619,
+      "mddBps": -11020.74,
+      "exits": {
+        "TP": 325,
+        "TIME": 241,
+        "SL": 71
+      }
+    },
+    "marginMedian": 0.0352,
+    "selected": "A1_block_down_entries",
+    "effective": true,
+    "selectionRule": "Train Net EV 최대, 거래 ≥200, 기준선 초과 필요"
+  },
+  "researchB": {
+    "candidates": [
+      {
+        "id": "B_q20",
+        "rule": "quantile",
+        "thresholdBps": 28.69,
+        "targetBlockRate": 0.2,
+        "note": "Train 기대이동 분포의 분위값",
+        "passRate": 0.7993,
+        "blockRate": 0.2007,
+        "passCount": 1167,
+        "blockCount": 293,
+        "on": {
+          "trades": 900,
+          "grossBps": 1266.91,
+          "grossEvBps": 1.41,
+          "grossEvCi95": [
+            -7.03,
+            9.32
+          ],
+          "costBps": 16200,
+          "netBps": -14939.75,
+          "netEvBps": -16.6,
+          "netEvCi95": [
+            -25.02,
+            -8.7
+          ],
+          "hitRate": 0.5733,
+          "profitFactor": 0.6764,
+          "mddBps": -15351.79,
+          "exits": {
+            "TP": 473,
+            "TIME": 324,
+            "SL": 103
+          }
+        },
+        "off": {
+          "trades": 1171,
+          "grossBps": 1099.08,
+          "grossEvBps": 0.94,
+          "grossEvCi95": [
+            -5.59,
+            7.77
+          ],
+          "costBps": 21078,
+          "netBps": -19988.75,
+          "netEvBps": -17.07,
+          "netEvCi95": [
+            -23.6,
+            -10.23
+          ],
+          "hitRate": 0.5756,
+          "profitFactor": 0.6411,
+          "mddBps": -20245.54,
+          "exits": {
+            "SL": 143,
+            "TIME": 405,
+            "TP": 623
+          }
+        },
+        "deltaNetEvVsOff": 0.47,
+        "allAnchorMeanNetEvBps": -16.67,
+        "blockedAnchorMeanNetEvBps": -20.31,
+        "passAnchorMeanNetEvBps": -15.76,
+        "predictiveLiftBps": 4.55
+      },
+      {
+        "id": "B_q40",
+        "rule": "quantile",
+        "thresholdBps": 33.1,
+        "targetBlockRate": 0.4,
+        "note": "Train 기대이동 분포의 분위값",
+        "passRate": 0.6,
+        "blockRate": 0.4,
+        "passCount": 876,
+        "blockCount": 584,
+        "on": {
+          "trades": 665,
+          "grossBps": 84.6,
+          "grossEvBps": 0.13,
+          "grossEvCi95": [
+            -10.23,
+            9.77
+          ],
+          "costBps": 11970,
+          "netBps": -11888.71,
+          "netEvBps": -17.88,
+          "netEvCi95": [
+            -28.24,
+            -8.23
+          ],
+          "hitRate": 0.5684,
+          "profitFactor": 0.6814,
+          "mddBps": -12097.7,
+          "exits": {
+            "TIME": 245,
+            "TP": 343,
+            "SL": 77
+          }
+        },
+        "off": {
+          "trades": 1171,
+          "grossBps": 1099.08,
+          "grossEvBps": 0.94,
+          "grossEvCi95": [
+            -5.59,
+            7.77
+          ],
+          "costBps": 21078,
+          "netBps": -19988.75,
+          "netEvBps": -17.07,
+          "netEvCi95": [
+            -23.6,
+            -10.23
+          ],
+          "hitRate": 0.5756,
+          "profitFactor": 0.6411,
+          "mddBps": -20245.54,
+          "exits": {
+            "SL": 143,
+            "TIME": 405,
+            "TP": 623
+          }
+        },
+        "deltaNetEvVsOff": -0.81,
+        "allAnchorMeanNetEvBps": -16.67,
+        "blockedAnchorMeanNetEvBps": -16.73,
+        "passAnchorMeanNetEvBps": -16.64,
+        "predictiveLiftBps": 0.09
+      },
+      {
+        "id": "B_q50",
+        "rule": "quantile",
+        "thresholdBps": 35.69,
+        "targetBlockRate": 0.5,
+        "note": "Train 기대이동 분포의 분위값",
+        "passRate": 0.4986,
+        "blockRate": 0.5014,
+        "passCount": 728,
+        "blockCount": 732,
+        "on": {
+          "trades": 548,
+          "grossBps": 444.73,
+          "grossEvBps": 0.81,
+          "grossEvCi95": [
+            -11.9,
+            11.9
+          ],
+          "costBps": 9864,
+          "netBps": -9418,
+          "netEvBps": -17.19,
+          "netEvCi95": [
+            -29.91,
+            -6.1
+          ],
+          "hitRate": 0.5766,
+          "profitFactor": 0.7045,
+          "mddBps": -9524.79,
+          "exits": {
+            "TIME": 201,
+            "TP": 286,
+            "SL": 61
+          }
+        },
+        "off": {
+          "trades": 1171,
+          "grossBps": 1099.08,
+          "grossEvBps": 0.94,
+          "grossEvCi95": [
+            -5.59,
+            7.77
+          ],
+          "costBps": 21078,
+          "netBps": -19988.75,
+          "netEvBps": -17.07,
+          "netEvCi95": [
+            -23.6,
+            -10.23
+          ],
+          "hitRate": 0.5756,
+          "profitFactor": 0.6411,
+          "mddBps": -20245.54,
+          "exits": {
+            "SL": 143,
+            "TIME": 405,
+            "TP": 623
+          }
+        },
+        "deltaNetEvVsOff": -0.12,
+        "allAnchorMeanNetEvBps": -16.67,
+        "blockedAnchorMeanNetEvBps": -16.32,
+        "passAnchorMeanNetEvBps": -17.03,
+        "predictiveLiftBps": -0.72
+      },
+      {
+        "id": "B_q60",
+        "rule": "quantile",
+        "thresholdBps": 38.15,
+        "targetBlockRate": 0.6,
+        "note": "Train 기대이동 분포의 분위값",
+        "passRate": 0.4014,
+        "blockRate": 0.5986,
+        "passCount": 586,
+        "blockCount": 874,
+        "on": {
+          "trades": 433,
+          "grossBps": 1157.17,
+          "grossEvBps": 2.67,
+          "grossEvCi95": [
+            -10.91,
+            16.58
+          ],
+          "costBps": 7794,
+          "netBps": -6637.52,
+          "netEvBps": -15.33,
+          "netEvCi95": [
+            -28.92,
+            -1.42
+          ],
+          "hitRate": 0.5866,
+          "profitFactor": 0.7439,
+          "mddBps": -6787.35,
+          "exits": {
+            "TP": 232,
+            "TIME": 155,
+            "SL": 46
+          }
+        },
+        "off": {
+          "trades": 1171,
+          "grossBps": 1099.08,
+          "grossEvBps": 0.94,
+          "grossEvCi95": [
+            -5.59,
+            7.77
+          ],
+          "costBps": 21078,
+          "netBps": -19988.75,
+          "netEvBps": -17.07,
+          "netEvCi95": [
+            -23.6,
+            -10.23
+          ],
+          "hitRate": 0.5756,
+          "profitFactor": 0.6411,
+          "mddBps": -20245.54,
+          "exits": {
+            "SL": 143,
+            "TIME": 405,
+            "TP": 623
+          }
+        },
+        "deltaNetEvVsOff": 1.74,
+        "allAnchorMeanNetEvBps": -16.67,
+        "blockedAnchorMeanNetEvBps": -16.5,
+        "passAnchorMeanNetEvBps": -16.93,
+        "predictiveLiftBps": -0.43
+      },
+      {
+        "id": "B_q80",
+        "rule": "quantile",
+        "thresholdBps": 46.6,
+        "targetBlockRate": 0.8,
+        "note": "Train 기대이동 분포의 분위값",
+        "passRate": 0.2007,
+        "blockRate": 0.7993,
+        "passCount": 293,
+        "blockCount": 1167,
+        "on": {
+          "trades": 214,
+          "grossBps": -284.58,
+          "grossEvBps": -1.33,
+          "grossEvCi95": [
+            -24.64,
+            22.07
+          ],
+          "costBps": 3852,
+          "netBps": -4135.44,
+          "netEvBps": -19.32,
+          "netEvCi95": [
+            -42.64,
+            4.04
+          ],
+          "hitRate": 0.5841,
+          "profitFactor": 0.7351,
+          "mddBps": -4727.88,
+          "exits": {
+            "SL": 23,
+            "TP": 115,
+            "TIME": 76
+          }
+        },
+        "off": {
+          "trades": 1171,
+          "grossBps": 1099.08,
+          "grossEvBps": 0.94,
+          "grossEvCi95": [
+            -5.59,
+            7.77
+          ],
+          "costBps": 21078,
+          "netBps": -19988.75,
+          "netEvBps": -17.07,
+          "netEvCi95": [
+            -23.6,
+            -10.23
+          ],
+          "hitRate": 0.5756,
+          "profitFactor": 0.6411,
+          "mddBps": -20245.54,
+          "exits": {
+            "SL": 143,
+            "TIME": 405,
+            "TP": 623
+          }
+        },
+        "deltaNetEvVsOff": -2.25,
+        "allAnchorMeanNetEvBps": -16.67,
+        "blockedAnchorMeanNetEvBps": -16.89,
+        "passAnchorMeanNetEvBps": -15.81,
+        "predictiveLiftBps": 1.08
+      },
+      {
+        "id": "B_cost1x",
+        "rule": "costMultiple",
+        "thresholdBps": 18,
+        "targetBlockRate": null,
+        "note": "비용 18bps × 1",
+        "passRate": 0.9815,
+        "blockRate": 0.0185,
+        "passCount": 1433,
+        "blockCount": 27,
+        "on": {
+          "trades": 1144,
+          "grossBps": 1662.72,
+          "grossEvBps": 1.45,
+          "grossEvCi95": [
+            -5.64,
+            8.62
+          ],
+          "costBps": 20592,
+          "netBps": -18939.13,
+          "netEvBps": -16.56,
+          "netEvCi95": [
+            -23.65,
+            -9.38
+          ],
+          "hitRate": 0.5778,
+          "profitFactor": 0.6525,
+          "mddBps": -19195.92,
+          "exits": {
+            "SL": 136,
+            "TIME": 398,
+            "TP": 610
+          }
+        },
+        "off": {
+          "trades": 1171,
+          "grossBps": 1099.08,
+          "grossEvBps": 0.94,
+          "grossEvCi95": [
+            -5.59,
+            7.77
+          ],
+          "costBps": 21078,
+          "netBps": -19988.75,
+          "netEvBps": -17.07,
+          "netEvCi95": [
+            -23.6,
+            -10.23
+          ],
+          "hitRate": 0.5756,
+          "profitFactor": 0.6411,
+          "mddBps": -20245.54,
+          "exits": {
+            "SL": 143,
+            "TIME": 405,
+            "TP": 623
+          }
+        },
+        "deltaNetEvVsOff": 0.51,
+        "allAnchorMeanNetEvBps": -16.67,
+        "blockedAnchorMeanNetEvBps": -38.87,
+        "passAnchorMeanNetEvBps": -16.26,
+        "predictiveLiftBps": 22.62
+      },
+      {
+        "id": "B_cost1.5x",
+        "rule": "costMultiple",
+        "thresholdBps": 27,
+        "targetBlockRate": null,
+        "note": "비용 18bps × 1.5",
+        "passRate": 0.8479,
+        "blockRate": 0.1521,
+        "passCount": 1238,
+        "blockCount": 222,
+        "on": {
+          "trades": 962,
+          "grossBps": 1798.57,
+          "grossEvBps": 1.87,
+          "grossEvCi95": [
+            -6.2,
+            9.03
+          ],
+          "costBps": 17316,
+          "netBps": -15526.31,
+          "netEvBps": -16.14,
+          "netEvCi95": [
+            -24.2,
+            -8.97
+          ],
+          "hitRate": 0.5769,
+          "profitFactor": 0.6777,
+          "mddBps": -16094.85,
+          "exits": {
+            "TP": 510,
+            "TIME": 344,
+            "SL": 108
+          }
+        },
+        "off": {
+          "trades": 1171,
+          "grossBps": 1099.08,
+          "grossEvBps": 0.94,
+          "grossEvCi95": [
+            -5.59,
+            7.77
+          ],
+          "costBps": 21078,
+          "netBps": -19988.75,
+          "netEvBps": -17.07,
+          "netEvCi95": [
+            -23.6,
+            -10.23
+          ],
+          "hitRate": 0.5756,
+          "profitFactor": 0.6411,
+          "mddBps": -20245.54,
+          "exits": {
+            "SL": 143,
+            "TIME": 405,
+            "TP": 623
+          }
+        },
+        "deltaNetEvVsOff": 0.93,
+        "allAnchorMeanNetEvBps": -16.67,
+        "blockedAnchorMeanNetEvBps": -22.63,
+        "passAnchorMeanNetEvBps": -15.61,
+        "predictiveLiftBps": 7.03
+      },
+      {
+        "id": "B_cost2x",
+        "rule": "costMultiple",
+        "thresholdBps": 36,
+        "targetBlockRate": null,
+        "note": "비용 18bps × 2",
+        "passRate": 0.4856,
+        "blockRate": 0.5144,
+        "passCount": 709,
+        "blockCount": 751,
+        "on": {
+          "trades": 532,
+          "grossBps": 733.2,
+          "grossEvBps": 1.38,
+          "grossEvCi95": [
+            -11.29,
+            13.19
+          ],
+          "costBps": 9576,
+          "netBps": -8842.87,
+          "netEvBps": -16.62,
+          "netEvCi95": [
+            -29.32,
+            -4.82
+          ],
+          "hitRate": 0.5771,
+          "profitFactor": 0.713,
+          "mddBps": -8949.66,
+          "exits": {
+            "TIME": 198,
+            "TP": 277,
+            "SL": 57
+          }
+        },
+        "off": {
+          "trades": 1171,
+          "grossBps": 1099.08,
+          "grossEvBps": 0.94,
+          "grossEvCi95": [
+            -5.59,
+            7.77
+          ],
+          "costBps": 21078,
+          "netBps": -19988.75,
+          "netEvBps": -17.07,
+          "netEvCi95": [
+            -23.6,
+            -10.23
+          ],
+          "hitRate": 0.5756,
+          "profitFactor": 0.6411,
+          "mddBps": -20245.54,
+          "exits": {
+            "SL": 143,
+            "TIME": 405,
+            "TP": 623
+          }
+        },
+        "deltaNetEvVsOff": 0.45,
+        "allAnchorMeanNetEvBps": -16.67,
+        "blockedAnchorMeanNetEvBps": -17.02,
+        "passAnchorMeanNetEvBps": -16.31,
+        "predictiveLiftBps": 0.71
+      },
+      {
+        "id": "B_cost3x",
+        "rule": "costMultiple",
+        "thresholdBps": 54,
+        "targetBlockRate": null,
+        "note": "비용 18bps × 3",
+        "passRate": 0.1014,
+        "blockRate": 0.8986,
+        "passCount": 148,
+        "blockCount": 1312,
+        "on": {
+          "trades": 107,
+          "grossBps": -1305.77,
+          "grossEvBps": -12.2,
+          "grossEvCi95": [
+            -55.86,
+            23.04
+          ],
+          "costBps": 1926,
+          "netBps": -3234.72,
+          "netEvBps": -30.23,
+          "netEvCi95": [
+            -73.86,
+            5.05
+          ],
+          "hitRate": 0.5701,
+          "profitFactor": 0.6656,
+          "mddBps": -3733.18,
+          "exits": {
+            "TP": 54,
+            "SL": 15,
+            "TIME": 38
+          }
+        },
+        "off": {
+          "trades": 1171,
+          "grossBps": 1099.08,
+          "grossEvBps": 0.94,
+          "grossEvCi95": [
+            -5.59,
+            7.77
+          ],
+          "costBps": 21078,
+          "netBps": -19988.75,
+          "netEvBps": -17.07,
+          "netEvCi95": [
+            -23.6,
+            -10.23
+          ],
+          "hitRate": 0.5756,
+          "profitFactor": 0.6411,
+          "mddBps": -20245.54,
+          "exits": {
+            "SL": 143,
+            "TIME": 405,
+            "TP": 623
+          }
+        },
+        "deltaNetEvVsOff": -13.16,
+        "allAnchorMeanNetEvBps": -16.67,
+        "blockedAnchorMeanNetEvBps": -15.82,
+        "passAnchorMeanNetEvBps": -24.25,
+        "predictiveLiftBps": -8.43
+      }
+    ],
+    "selected": {
+      "id": "B_q60",
+      "thresholdBps": 38.15
+    },
+    "effective": false,
+    "selectionRule": "차단률 5~95%, Train 거래 ≥200, ON−OFF Net EV>0, blocked<pass 예측력>0"
+  },
+  "researchC": {
+    "signals": [
+      {
+        "id": "C0_model_only",
+        "label": "모델 argmax 그대로(기준선)",
+        "train": {
+          "trades": 1171,
+          "grossBps": 1099.08,
+          "grossEvBps": 0.94,
+          "grossEvCi95": [
+            -5.59,
+            7.77
+          ],
+          "costBps": 21078,
+          "netBps": -19988.75,
+          "netEvBps": -17.07,
+          "netEvCi95": [
+            -23.6,
+            -10.23
+          ],
+          "hitRate": 0.5756,
+          "profitFactor": 0.6411,
+          "mddBps": -20245.54,
+          "exits": {
+            "SL": 143,
+            "TIME": 405,
+            "TP": 623
+          }
+        },
+        "bySide": {
+          "SHORT": {
+            "trades": 604,
+            "grossEvBps": 1.59,
+            "netEvBps": -16.41
+          },
+          "LONG": {
+            "trades": 567,
+            "grossEvBps": 0.24,
+            "netEvBps": -17.77
+          }
+        },
+        "byRegime": {
+          "DOWN": {
+            "trades": 544,
+            "grossEvBps": 1.02,
+            "netEvBps": -16.97
+          },
+          "RANGE": {
+            "trades": 267,
+            "grossEvBps": 3.41,
+            "netEvBps": -14.6
+          },
+          "UP": {
+            "trades": 360,
+            "grossEvBps": -1.02,
+            "netEvBps": -19.05
+          }
+        },
+        "folds": [
+          {
+            "fold": 1,
+            "trades": 293,
+            "netPnlBps": -3624.42,
+            "netEvBps": -12.37,
+            "fromIso": "2025-10-30T05:00:00.000Z",
+            "toIso": "2025-12-15T18:00:00.000Z"
+          },
+          {
+            "fold": 2,
+            "trades": 293,
+            "netPnlBps": -6208.67,
+            "netEvBps": -21.19,
+            "fromIso": "2025-12-15T19:00:00.000Z",
+            "toIso": "2026-02-09T03:00:00.000Z"
+          },
+          {
+            "fold": 3,
+            "trades": 293,
+            "netPnlBps": -3390.77,
+            "netEvBps": -11.57,
+            "fromIso": "2026-02-09T03:00:00.000Z",
+            "toIso": "2026-03-17T01:00:00.000Z"
+          },
+          {
+            "fold": 4,
+            "trades": 292,
+            "netPnlBps": -6764.89,
+            "netEvBps": -23.17,
+            "fromIso": "2026-03-17T03:00:00.000Z",
+            "toIso": "2026-06-29T18:00:00.000Z"
+          }
+        ],
+        "passRate": 1
+      },
+      {
+        "id": "C1_margin_above_median",
+        "label": "확신도 margin ≥ Train 중앙값(과신/저신뢰 제거)",
+        "train": {
+          "trades": 614,
+          "grossBps": -136.02,
+          "grossEvBps": -0.22,
+          "grossEvCi95": [
+            -9.94,
+            10.1
+          ],
+          "costBps": 11052,
+          "netBps": -11194.86,
+          "netEvBps": -18.23,
+          "netEvCi95": [
+            -27.95,
+            -7.91
+          ],
+          "hitRate": 0.5814,
+          "profitFactor": 0.6639,
+          "mddBps": -11471.97,
+          "exits": {
+            "TP": 335,
+            "SL": 76,
+            "TIME": 203
+          }
+        },
+        "bySide": {
+          "SHORT": {
+            "trades": 331,
+            "grossEvBps": -0.96,
+            "netEvBps": -18.96
+          },
+          "LONG": {
+            "trades": 283,
+            "grossEvBps": 0.64,
+            "netEvBps": -17.38
+          }
+        },
+        "byRegime": {
+          "DOWN": {
+            "trades": 310,
+            "grossEvBps": -1.76,
+            "netEvBps": -19.76
+          },
+          "RANGE": {
+            "trades": 125,
+            "grossEvBps": 9.67,
+            "netEvBps": -8.33
+          },
+          "UP": {
+            "trades": 179,
+            "grossEvBps": -4.47,
+            "netEvBps": -22.5
+          }
+        },
+        "folds": [
+          {
+            "fold": 1,
+            "trades": 154,
+            "netPnlBps": -1674.46,
+            "netEvBps": -10.87,
+            "fromIso": "2025-10-30T06:00:00.000Z",
+            "toIso": "2025-12-15T16:00:00.000Z"
+          },
+          {
+            "fold": 2,
+            "trades": 154,
+            "netPnlBps": -3890.51,
+            "netEvBps": -25.26,
+            "fromIso": "2025-12-15T16:00:00.000Z",
+            "toIso": "2026-02-06T07:00:00.000Z"
+          },
+          {
+            "fold": 3,
+            "trades": 154,
+            "netPnlBps": -2393.03,
+            "netEvBps": -15.54,
+            "fromIso": "2026-02-06T08:00:00.000Z",
+            "toIso": "2026-03-16T05:00:00.000Z"
+          },
+          {
+            "fold": 4,
+            "trades": 152,
+            "netPnlBps": -3236.86,
+            "netEvBps": -21.3,
+            "fromIso": "2026-03-16T06:00:00.000Z",
+            "toIso": "2026-06-29T18:00:00.000Z"
+          }
+        ],
+        "passRate": 0.5
+      },
+      {
+        "id": "C2_trend_align",
+        "label": "방향이 EMA 정렬과 일치(UP→LONG, DOWN→SHORT)",
+        "train": {
+          "trades": 696,
+          "grossBps": 816.7,
+          "grossEvBps": 1.17,
+          "grossEvCi95": [
+            -9.43,
+            11.67
+          ],
+          "costBps": 12528,
+          "netBps": -11723.47,
+          "netEvBps": -16.84,
+          "netEvCi95": [
+            -27.45,
+            -6.36
+          ],
+          "hitRate": 0.5632,
+          "profitFactor": 0.6526,
+          "mddBps": -11838.78,
+          "exits": {
+            "SL": 82,
+            "TIME": 246,
+            "TP": 368
+          }
+        },
+        "bySide": {
+          "SHORT": {
+            "trades": 418,
+            "grossEvBps": 3.22,
+            "netEvBps": -14.78
+          },
+          "LONG": {
+            "trades": 278,
+            "grossEvBps": -1.9,
+            "netEvBps": -19.94
+          }
+        },
+        "byRegime": {
+          "DOWN": {
+            "trades": 418,
+            "grossEvBps": 3.22,
+            "netEvBps": -14.78
+          },
+          "UP": {
+            "trades": 278,
+            "grossEvBps": -1.9,
+            "netEvBps": -19.94
+          }
+        },
+        "folds": [
+          {
+            "fold": 1,
+            "trades": 174,
+            "netPnlBps": -2599.74,
+            "netEvBps": -14.94,
+            "fromIso": "2025-10-30T05:00:00.000Z",
+            "toIso": "2025-12-12T16:00:00.000Z"
+          },
+          {
+            "fold": 2,
+            "trades": 174,
+            "netPnlBps": -1875.24,
+            "netEvBps": -10.78,
+            "fromIso": "2025-12-12T17:00:00.000Z",
+            "toIso": "2026-02-07T02:00:00.000Z"
+          },
+          {
+            "fold": 3,
+            "trades": 174,
+            "netPnlBps": -3937.03,
+            "netEvBps": -22.63,
+            "fromIso": "2026-02-07T04:00:00.000Z",
+            "toIso": "2026-03-19T15:00:00.000Z"
+          },
+          {
+            "fold": 4,
+            "trades": 174,
+            "netPnlBps": -3311.46,
+            "netEvBps": -19.03,
+            "fromIso": "2026-03-19T18:00:00.000Z",
+            "toIso": "2026-06-29T18:00:00.000Z"
+          }
+        ],
+        "passRate": 0.5603
+      },
+      {
+        "id": "C3_vol_compression",
+        "label": "변동성 압축(ATR 백분위 ≤ 0.40)",
+        "train": {
+          "trades": 98,
+          "grossBps": 163.81,
+          "grossEvBps": 1.67,
+          "grossEvCi95": [
+            -10.46,
+            16.07
+          ],
+          "costBps": 1764,
+          "netBps": -1600.58,
+          "netEvBps": -16.33,
+          "netEvCi95": [
+            -28.48,
+            -1.95
+          ],
+          "hitRate": 0.5918,
+          "profitFactor": 0.6183,
+          "mddBps": -1829.93,
+          "exits": {
+            "TP": 53,
+            "SL": 13,
+            "TIME": 32
+          }
+        },
+        "bySide": {
+          "LONG": {
+            "trades": 70,
+            "grossEvBps": 5.73,
+            "netEvBps": -12.26
+          },
+          "SHORT": {
+            "trades": 28,
+            "grossEvBps": -8.48,
+            "netEvBps": -26.52
+          }
+        },
+        "byRegime": {
+          "DOWN": {
+            "trades": 12,
+            "grossEvBps": 17.23,
+            "netEvBps": -0.77
+          },
+          "UP": {
+            "trades": 43,
+            "grossEvBps": -14.56,
+            "netEvBps": -32.58
+          },
+          "RANGE": {
+            "trades": 43,
+            "grossEvBps": 13.56,
+            "netEvBps": -4.43
+          }
+        },
+        "folds": [
+          {
+            "fold": 1,
+            "trades": 25,
+            "netPnlBps": 63.25,
+            "netEvBps": 2.53,
+            "fromIso": "2025-11-05T14:00:00.000Z",
+            "toIso": "2026-02-03T07:00:00.000Z"
+          },
+          {
+            "fold": 2,
+            "trades": 25,
+            "netPnlBps": -542.91,
+            "netEvBps": -21.72,
+            "fromIso": "2026-02-03T11:00:00.000Z",
+            "toIso": "2026-02-07T07:00:00.000Z"
+          },
+          {
+            "fold": 3,
+            "trades": 25,
+            "netPnlBps": -634.78,
+            "netEvBps": -25.39,
+            "fromIso": "2026-02-07T08:00:00.000Z",
+            "toIso": "2026-03-03T02:00:00.000Z"
+          },
+          {
+            "fold": 4,
+            "trades": 23,
+            "netPnlBps": -486.14,
+            "netEvBps": -21.14,
+            "fromIso": "2026-03-03T04:00:00.000Z",
+            "toIso": "2026-06-17T09:00:00.000Z"
+          }
+        ],
+        "passRate": 0.0795
+      },
+      {
+        "id": "C4_vol_expansion",
+        "label": "변동성 확장(ATR 백분위 ≥ 0.60)",
+        "train": {
+          "trades": 966,
+          "grossBps": -555.28,
+          "grossEvBps": -0.57,
+          "grossEvCi95": [
+            -8.81,
+            6.43
+          ],
+          "costBps": 17388,
+          "netBps": -17952.25,
+          "netEvBps": -18.58,
+          "netEvCi95": [
+            -26.82,
+            -11.58
+          ],
+          "hitRate": 0.5673,
+          "profitFactor": 0.6253,
+          "mddBps": -18170.67,
+          "exits": {
+            "SL": 119,
+            "TIME": 340,
+            "TP": 507
+          }
+        },
+        "bySide": {
+          "SHORT": {
+            "trades": 521,
+            "grossEvBps": 0.65,
+            "netEvBps": -17.35
+          },
+          "LONG": {
+            "trades": 445,
+            "grossEvBps": -2.01,
+            "netEvBps": -20.03
+          }
+        },
+        "byRegime": {
+          "DOWN": {
+            "trades": 489,
+            "grossEvBps": -1.86,
+            "netEvBps": -19.85
+          },
+          "RANGE": {
+            "trades": 191,
+            "grossEvBps": 1.88,
+            "netEvBps": -16.14
+          },
+          "UP": {
+            "trades": 286,
+            "grossEvBps": -0.02,
+            "netEvBps": -18.06
+          }
+        },
+        "folds": [
+          {
+            "fold": 1,
+            "trades": 242,
+            "netPnlBps": -3214.2,
+            "netEvBps": -13.28,
+            "fromIso": "2025-10-30T05:00:00.000Z",
+            "toIso": "2025-12-10T23:00:00.000Z"
+          },
+          {
+            "fold": 2,
+            "trades": 242,
+            "netPnlBps": -5998.71,
+            "netEvBps": -24.79,
+            "fromIso": "2025-12-11T01:00:00.000Z",
+            "toIso": "2026-02-10T09:00:00.000Z"
+          },
+          {
+            "fold": 3,
+            "trades": 242,
+            "netPnlBps": -2845.65,
+            "netEvBps": -11.76,
+            "fromIso": "2026-02-10T15:00:00.000Z",
+            "toIso": "2026-03-23T03:00:00.000Z"
+          },
+          {
+            "fold": 4,
+            "trades": 240,
+            "netPnlBps": -5893.69,
+            "netEvBps": -24.56,
+            "fromIso": "2026-03-23T07:00:00.000Z",
+            "toIso": "2026-06-29T18:00:00.000Z"
+          }
+        ],
+        "passRate": 0.8267
+      },
+      {
+        "id": "C5_volume_spike",
+        "label": "거래량 급증(volRatio ≥ 1.2)",
+        "train": {
+          "trades": 535,
+          "grossBps": 265.19,
+          "grossEvBps": 0.5,
+          "grossEvCi95": [
+            -8.78,
+            9.24
+          ],
+          "costBps": 9630,
+          "netBps": -9365.67,
+          "netEvBps": -17.51,
+          "netEvCi95": [
+            -26.78,
+            -8.75
+          ],
+          "hitRate": 0.5963,
+          "profitFactor": 0.6178,
+          "mddBps": -9555.93,
+          "exits": {
+            "SL": 78,
+            "TP": 309,
+            "TIME": 148
+          }
+        },
+        "bySide": {
+          "SHORT": {
+            "trades": 262,
+            "grossEvBps": -0.92,
+            "netEvBps": -18.91
+          },
+          "LONG": {
+            "trades": 273,
+            "grossEvBps": 1.85,
+            "netEvBps": -16.16
+          }
+        },
+        "byRegime": {
+          "DOWN": {
+            "trades": 247,
+            "grossEvBps": 6.93,
+            "netEvBps": -11.07
+          },
+          "RANGE": {
+            "trades": 140,
+            "grossEvBps": -9.74,
+            "netEvBps": -27.73
+          },
+          "UP": {
+            "trades": 148,
+            "grossEvBps": -0.56,
+            "netEvBps": -18.58
+          }
+        },
+        "folds": [
+          {
+            "fold": 1,
+            "trades": 134,
+            "netPnlBps": -1487.25,
+            "netEvBps": -11.1,
+            "fromIso": "2025-10-30T05:00:00.000Z",
+            "toIso": "2025-12-15T15:00:00.000Z"
+          },
+          {
+            "fold": 2,
+            "trades": 134,
+            "netPnlBps": -2322.04,
+            "netEvBps": -17.33,
+            "fromIso": "2025-12-15T15:00:00.000Z",
+            "toIso": "2026-02-12T17:00:00.000Z"
+          },
+          {
+            "fold": 3,
+            "trades": 134,
+            "netPnlBps": -1215.22,
+            "netEvBps": -9.07,
+            "fromIso": "2026-02-12T17:00:00.000Z",
+            "toIso": "2026-03-27T11:00:00.000Z"
+          },
+          {
+            "fold": 4,
+            "trades": 133,
+            "netPnlBps": -4341.16,
+            "netEvBps": -32.64,
+            "fromIso": "2026-03-27T11:00:00.000Z",
+            "toIso": "2026-06-29T16:00:00.000Z"
+          }
+        ],
+        "passRate": 0.3705
+      },
+      {
+        "id": "C6_no_chase",
+        "label": "과확장 회피(|close−EMA20| / ATR ≤ 2)",
+        "train": {
+          "trades": 852,
+          "grossBps": -2334.47,
+          "grossEvBps": -2.74,
+          "grossEvCi95": [
+            -11.25,
+            4.97
+          ],
+          "costBps": 15336,
+          "netBps": -17675.13,
+          "netEvBps": -20.75,
+          "netEvCi95": [
+            -29.25,
+            -13.03
+          ],
+          "hitRate": 0.5528,
+          "profitFactor": 0.5944,
+          "mddBps": -17873.09,
+          "exits": {
+            "TIME": 311,
+            "TP": 430,
+            "SL": 111
+          }
+        },
+        "bySide": {
+          "SHORT": {
+            "trades": 420,
+            "grossEvBps": -1.16,
+            "netEvBps": -19.16
+          },
+          "LONG": {
+            "trades": 432,
+            "grossEvBps": -4.28,
+            "netEvBps": -22.29
+          }
+        },
+        "byRegime": {
+          "DOWN": {
+            "trades": 365,
+            "grossEvBps": -5.34,
+            "netEvBps": -23.32
+          },
+          "RANGE": {
+            "trades": 212,
+            "grossEvBps": 3.9,
+            "netEvBps": -14.11
+          },
+          "UP": {
+            "trades": 275,
+            "grossEvBps": -4.41,
+            "netEvBps": -22.44
+          }
+        },
+        "folds": [
+          {
+            "fold": 1,
+            "trades": 213,
+            "netPnlBps": -4852.99,
+            "netEvBps": -22.78,
+            "fromIso": "2025-10-30T05:00:00.000Z",
+            "toIso": "2025-12-17T16:00:00.000Z"
+          },
+          {
+            "fold": 2,
+            "trades": 213,
+            "netPnlBps": -4160.2,
+            "netEvBps": -19.53,
+            "fromIso": "2025-12-17T18:00:00.000Z",
+            "toIso": "2026-02-09T02:00:00.000Z"
+          },
+          {
+            "fold": 3,
+            "trades": 213,
+            "netPnlBps": -2767.07,
+            "netEvBps": -12.99,
+            "fromIso": "2026-02-09T02:00:00.000Z",
+            "toIso": "2026-03-16T17:00:00.000Z"
+          },
+          {
+            "fold": 4,
+            "trades": 213,
+            "netPnlBps": -5894.87,
+            "netEvBps": -27.68,
+            "fromIso": "2026-03-16T19:00:00.000Z",
+            "toIso": "2026-06-29T19:00:00.000Z"
+          }
+        ],
+        "passRate": 0.7322
+      },
+      {
+        "id": "C7_range_pos_extreme",
+        "label": "24봉 범위 극단 추격 회피",
+        "train": {
+          "trades": 881,
+          "grossBps": -1044.39,
+          "grossEvBps": -1.19,
+          "grossEvCi95": [
+            -8.3,
+            5.45
+          ],
+          "costBps": 15858,
+          "netBps": -16911.24,
+          "netEvBps": -19.2,
+          "netEvCi95": [
+            -26.31,
+            -12.55
+          ],
+          "hitRate": 0.5687,
+          "profitFactor": 0.6084,
+          "mddBps": -17040.55,
+          "exits": {
+            "TIME": 302,
+            "TP": 461,
+            "SL": 118
+          }
+        },
+        "bySide": {
+          "SHORT": {
+            "trades": 427,
+            "grossEvBps": -1.46,
+            "netEvBps": -19.46
+          },
+          "LONG": {
+            "trades": 454,
+            "grossEvBps": -0.92,
+            "netEvBps": -18.94
+          }
+        },
+        "byRegime": {
+          "DOWN": {
+            "trades": 384,
+            "grossEvBps": -9.11,
+            "netEvBps": -27.09
+          },
+          "RANGE": {
+            "trades": 210,
+            "grossEvBps": 9.72,
+            "netEvBps": -8.3
+          },
+          "UP": {
+            "trades": 287,
+            "grossEvBps": 1.43,
+            "netEvBps": -16.6
+          }
+        },
+        "folds": [
+          {
+            "fold": 1,
+            "trades": 221,
+            "netPnlBps": -4243.09,
+            "netEvBps": -19.2,
+            "fromIso": "2025-10-30T05:00:00.000Z",
+            "toIso": "2025-12-18T15:00:00.000Z"
+          },
+          {
+            "fold": 2,
+            "trades": 221,
+            "netPnlBps": -6191.26,
+            "netEvBps": -28.01,
+            "fromIso": "2025-12-18T15:00:00.000Z",
+            "toIso": "2026-02-09T11:00:00.000Z"
+          },
+          {
+            "fold": 3,
+            "trades": 221,
+            "netPnlBps": -2212.67,
+            "netEvBps": -10.01,
+            "fromIso": "2026-02-09T16:00:00.000Z",
+            "toIso": "2026-03-17T04:00:00.000Z"
+          },
+          {
+            "fold": 4,
+            "trades": 218,
+            "netPnlBps": -4264.22,
+            "netEvBps": -19.56,
+            "fromIso": "2026-03-17T16:00:00.000Z",
+            "toIso": "2026-06-29T19:00:00.000Z"
+          }
+        ],
+        "passRate": 0.7329
+      },
+      {
+        "id": "C8_breakout_fail_avoid",
+        "label": "직전 봉 꼬리 돌파 실패 회피(직전봉 종가 방향 일치)",
+        "train": {
+          "trades": 588,
+          "grossBps": 2783.53,
+          "grossEvBps": 4.73,
+          "grossEvCi95": [
+            -6.85,
+            16
+          ],
+          "costBps": 10584,
+          "netBps": -7799.36,
+          "netEvBps": -13.26,
+          "netEvCi95": [
+            -24.86,
+            -2.01
+          ],
+          "hitRate": 0.6105,
+          "profitFactor": 0.7068,
+          "mddBps": -8000.23,
+          "exits": {
+            "SL": 73,
+            "TP": 340,
+            "TIME": 175
+          }
+        },
+        "bySide": {
+          "SHORT": {
+            "trades": 334,
+            "grossEvBps": -1.33,
+            "netEvBps": -19.32
+          },
+          "LONG": {
+            "trades": 254,
+            "grossEvBps": 12.7,
+            "netEvBps": -5.3
+          }
+        },
+        "byRegime": {
+          "DOWN": {
+            "trades": 295,
+            "grossEvBps": 3.82,
+            "netEvBps": -14.17
+          },
+          "RANGE": {
+            "trades": 141,
+            "grossEvBps": -0.83,
+            "netEvBps": -18.84
+          },
+          "UP": {
+            "trades": 152,
+            "grossEvBps": 11.67,
+            "netEvBps": -6.33
+          }
+        },
+        "folds": [
+          {
+            "fold": 1,
+            "trades": 147,
+            "netPnlBps": -1442.73,
+            "netEvBps": -9.81,
+            "fromIso": "2025-10-30T05:00:00.000Z",
+            "toIso": "2025-12-12T18:00:00.000Z"
+          },
+          {
+            "fold": 2,
+            "trades": 147,
+            "netPnlBps": -2659.84,
+            "netEvBps": -18.09,
+            "fromIso": "2025-12-15T15:00:00.000Z",
+            "toIso": "2026-02-07T08:00:00.000Z"
+          },
+          {
+            "fold": 3,
+            "trades": 147,
+            "netPnlBps": 205.3,
+            "netEvBps": 1.4,
+            "fromIso": "2026-02-07T08:00:00.000Z",
+            "toIso": "2026-03-23T14:00:00.000Z"
+          },
+          {
+            "fold": 4,
+            "trades": 147,
+            "netPnlBps": -3902.09,
+            "netEvBps": -26.54,
+            "fromIso": "2026-03-23T16:00:00.000Z",
+            "toIso": "2026-06-29T16:00:00.000Z"
+          }
+        ],
+        "passRate": 0.4247
+      }
+    ],
+    "selected": "C8_breakout_fail_avoid",
+    "effective": true,
+    "selectionRule": "Train 거래 ≥200, Gross EV>0 이고 기준선 초과"
+  },
+  "combinations": [
+    "A+C"
+  ],
+  "validation": [
+    {
+      "id": "A0_baseline",
+      "study": "baseline",
+      "train": {
+        "trades": 1171,
+        "grossBps": 1099.08,
+        "grossEvBps": 0.94,
+        "grossEvCi95": [
+          -5.59,
+          7.77
+        ],
+        "costBps": 21078,
+        "netBps": -19988.75,
+        "netEvBps": -17.07,
+        "netEvCi95": [
+          -23.6,
+          -10.23
+        ],
+        "hitRate": 0.5756,
+        "profitFactor": 0.6411,
+        "mddBps": -20245.54,
+        "exits": {
+          "SL": 143,
+          "TIME": 405,
+          "TP": 623
+        }
+      },
+      "validation": {
+        "trades": 99,
+        "grossBps": 354.28,
+        "grossEvBps": 3.58,
+        "grossEvCi95": [
+          -11.15,
+          20.86
+        ],
+        "costBps": 1782,
+        "netBps": -1434.46,
+        "netEvBps": -14.49,
+        "netEvCi95": [
+          -29.19,
+          2.76
+        ],
+        "hitRate": 0.5556,
+        "profitFactor": 0.6111,
+        "mddBps": -1538.16,
+        "exits": {
+          "TIME": 38,
+          "TP": 50,
+          "SL": 11
+        }
+      },
+      "folds": [
+        {
+          "fold": 1,
+          "trades": 25,
+          "netPnlBps": -507.04,
+          "netEvBps": -20.28,
+          "fromIso": "2026-07-01T15:00:00.000Z",
+          "toIso": "2026-07-24T14:00:00.000Z"
+        },
+        {
+          "fold": 2,
+          "trades": 25,
+          "netPnlBps": -30.89,
+          "netEvBps": -1.24,
+          "fromIso": "2026-07-27T16:00:00.000Z",
+          "toIso": "2026-08-20T10:00:00.000Z"
+        },
+        {
+          "fold": 3,
+          "trades": 25,
+          "netPnlBps": -905.04,
+          "netEvBps": -36.2,
+          "fromIso": "2026-08-20T12:00:00.000Z",
+          "toIso": "2026-08-22T04:00:00.000Z"
+        },
+        {
+          "fold": 4,
+          "trades": 24,
+          "netPnlBps": 8.51,
+          "netEvBps": 0.35,
+          "fromIso": "2026-08-22T05:00:00.000Z",
+          "toIso": "2026-08-31T00:00:00.000Z"
+        }
+      ],
+      "bySide": {
+        "LONG": {
+          "trades": 72,
+          "grossEvBps": -2.41,
+          "netEvBps": -20.52
+        },
+        "SHORT": {
+          "trades": 27,
+          "grossEvBps": 19.56,
+          "netEvBps": 1.6
+        }
+      },
+      "byRegime": {
+        "UP": {
+          "trades": 72,
+          "grossEvBps": 2.66,
+          "netEvBps": -15.44
+        },
+        "DOWN": {
+          "trades": 11,
+          "grossEvBps": 17.59,
+          "netEvBps": -0.41
+        },
+        "RANGE": {
+          "trades": 16,
+          "grossEvBps": -1.9,
+          "netEvBps": -19.9
+        }
+      },
+      "foldsPositive": 1,
+      "maxFoldShare": 0.6235,
+      "maxRegimeShare": 0.7749
+    },
+    {
+      "id": "A:A1_block_down_entries",
+      "study": "A",
+      "train": {
+        "trades": 637,
+        "grossBps": 1361.5,
+        "grossEvBps": 2.14,
+        "grossEvCi95": [
+          -4.16,
+          8.81
+        ],
+        "costBps": 11466,
+        "netBps": -10116.85,
+        "netEvBps": -15.88,
+        "netEvCi95": [
+          -22.18,
+          -9.2
+        ],
+        "hitRate": 0.5683,
+        "profitFactor": 0.619,
+        "mddBps": -11020.74,
+        "exits": {
+          "TP": 325,
+          "TIME": 241,
+          "SL": 71
+        }
+      },
+      "validation": {
+        "trades": 88,
+        "grossBps": 160.76,
+        "grossEvBps": 1.83,
+        "grossEvCi95": [
+          -16.1,
+          20.3
+        ],
+        "costBps": 1584,
+        "netBps": -1429.98,
+        "netEvBps": -16.25,
+        "netEvCi95": [
+          -34.18,
+          2.24
+        ],
+        "hitRate": 0.5455,
+        "profitFactor": 0.5854,
+        "mddBps": -1478.21,
+        "exits": {
+          "TIME": 34,
+          "TP": 44,
+          "SL": 10
+        }
+      },
+      "folds": [
+        {
+          "fold": 1,
+          "trades": 22,
+          "netPnlBps": -316.46,
+          "netEvBps": -14.38,
+          "fromIso": "2026-07-01T15:00:00.000Z",
+          "toIso": "2026-07-27T17:00:00.000Z"
+        },
+        {
+          "fold": 2,
+          "trades": 22,
+          "netPnlBps": -107.13,
+          "netEvBps": -4.87,
+          "fromIso": "2026-07-27T23:00:00.000Z",
+          "toIso": "2026-08-20T13:00:00.000Z"
+        },
+        {
+          "fold": 3,
+          "trades": 22,
+          "netPnlBps": -713.28,
+          "netEvBps": -32.42,
+          "fromIso": "2026-08-20T16:00:00.000Z",
+          "toIso": "2026-08-22T02:00:00.000Z"
+        },
+        {
+          "fold": 4,
+          "trades": 22,
+          "netPnlBps": -293.11,
+          "netEvBps": -13.32,
+          "fromIso": "2026-08-22T04:00:00.000Z",
+          "toIso": "2026-08-31T00:00:00.000Z"
+        }
+      ],
+      "bySide": {
+        "LONG": {
+          "trades": 68,
+          "grossEvBps": -3.55,
+          "netEvBps": -21.67
+        },
+        "SHORT": {
+          "trades": 20,
+          "grossEvBps": 20.11,
+          "netEvBps": 2.16
+        }
+      },
+      "byRegime": {
+        "UP": {
+          "trades": 72,
+          "grossEvBps": 2.66,
+          "netEvBps": -15.44
+        },
+        "RANGE": {
+          "trades": 16,
+          "grossEvBps": -1.9,
+          "netEvBps": -19.9
+        }
+      },
+      "foldsPositive": 0,
+      "maxFoldShare": 0.4988,
+      "maxRegimeShare": 0.7774
+    },
+    {
+      "id": "C:C8_breakout_fail_avoid",
+      "study": "C",
+      "train": {
+        "trades": 588,
+        "grossBps": 2783.53,
+        "grossEvBps": 4.73,
+        "grossEvCi95": [
+          -6.85,
+          16
+        ],
+        "costBps": 10584,
+        "netBps": -7799.36,
+        "netEvBps": -13.26,
+        "netEvCi95": [
+          -24.86,
+          -2.01
+        ],
+        "hitRate": 0.6105,
+        "profitFactor": 0.7068,
+        "mddBps": -8000.23,
+        "exits": {
+          "SL": 73,
+          "TP": 340,
+          "TIME": 175
+        }
+      },
+      "validation": {
+        "trades": 49,
+        "grossBps": 449.83,
+        "grossEvBps": 9.18,
+        "grossEvCi95": [
+          -18.63,
+          35.05
+        ],
+        "costBps": 882,
+        "netBps": -436.83,
+        "netEvBps": -8.91,
+        "netEvCi95": [
+          -36.72,
+          17
+        ],
+        "hitRate": 0.6122,
+        "profitFactor": 0.7263,
+        "mddBps": -668.29,
+        "exits": {
+          "TIME": 16,
+          "TP": 29,
+          "SL": 4
+        }
+      },
+      "folds": [
+        {
+          "fold": 1,
+          "trades": 13,
+          "netPnlBps": -291.16,
+          "netEvBps": -22.4,
+          "fromIso": "2026-07-01T15:00:00.000Z",
+          "toIso": "2026-07-23T13:00:00.000Z"
+        },
+        {
+          "fold": 2,
+          "trades": 13,
+          "netPnlBps": 41.86,
+          "netEvBps": 3.22,
+          "fromIso": "2026-07-24T14:00:00.000Z",
+          "toIso": "2026-08-20T09:00:00.000Z"
+        },
+        {
+          "fold": 3,
+          "trades": 13,
+          "netPnlBps": -433.5,
+          "netEvBps": -33.35,
+          "fromIso": "2026-08-20T12:00:00.000Z",
+          "toIso": "2026-08-24T14:00:00.000Z"
+        },
+        {
+          "fold": 4,
+          "trades": 10,
+          "netPnlBps": 245.97,
+          "netEvBps": 24.6,
+          "fromIso": "2026-08-24T14:00:00.000Z",
+          "toIso": "2026-08-31T00:00:00.000Z"
+        }
+      ],
+      "bySide": {
+        "LONG": {
+          "trades": 34,
+          "grossEvBps": 2.8,
+          "netEvBps": -15.33
+        },
+        "SHORT": {
+          "trades": 15,
+          "grossEvBps": 23.63,
+          "netEvBps": 5.63
+        }
+      },
+      "byRegime": {
+        "DOWN": {
+          "trades": 8,
+          "grossEvBps": 9.13,
+          "netEvBps": -8.87
+        },
+        "UP": {
+          "trades": 33,
+          "grossEvBps": 10.84,
+          "netEvBps": -7.3
+        },
+        "RANGE": {
+          "trades": 8,
+          "grossEvBps": 2.4,
+          "netEvBps": -15.63
+        }
+      },
+      "foldsPositive": 2,
+      "maxFoldShare": 0.4282,
+      "maxRegimeShare": 0.5514
+    },
+    {
+      "id": "combo_A+C",
+      "study": "combo",
+      "train": null,
+      "validation": {
+        "trades": 41,
+        "grossBps": 376.82,
+        "grossEvBps": 9.19,
+        "grossEvCi95": [
+          -23.15,
+          37.14
+        ],
+        "costBps": 738,
+        "netBps": -365.84,
+        "netEvBps": -8.92,
+        "netEvCi95": [
+          -41.3,
+          18.99
+        ],
+        "hitRate": 0.6098,
+        "profitFactor": 0.735,
+        "mddBps": -569.87,
+        "exits": {
+          "TIME": 14,
+          "TP": 24,
+          "SL": 3
+        }
+      },
+      "folds": [
+        {
+          "fold": 1,
+          "trades": 11,
+          "netPnlBps": -81.25,
+          "netEvBps": -7.39,
+          "fromIso": "2026-07-01T15:00:00.000Z",
+          "toIso": "2026-07-27T23:00:00.000Z"
+        },
+        {
+          "fold": 2,
+          "trades": 11,
+          "netPnlBps": -42.67,
+          "netEvBps": -3.88,
+          "fromIso": "2026-07-29T14:00:00.000Z",
+          "toIso": "2026-08-20T13:00:00.000Z"
+        },
+        {
+          "fold": 3,
+          "trades": 11,
+          "netPnlBps": -399.81,
+          "netEvBps": -36.35,
+          "fromIso": "2026-08-20T16:00:00.000Z",
+          "toIso": "2026-08-24T14:00:00.000Z"
+        },
+        {
+          "fold": 4,
+          "trades": 8,
+          "netPnlBps": 157.89,
+          "netEvBps": 19.74,
+          "fromIso": "2026-08-24T16:00:00.000Z",
+          "toIso": "2026-08-31T00:00:00.000Z"
+        }
+      ],
+      "bySide": {
+        "LONG": {
+          "trades": 31,
+          "grossEvBps": 2.59,
+          "netEvBps": -15.56
+        },
+        "SHORT": {
+          "trades": 10,
+          "grossEvBps": 29.65,
+          "netEvBps": 11.65
+        }
+      },
+      "byRegime": {
+        "UP": {
+          "trades": 33,
+          "grossEvBps": 10.84,
+          "netEvBps": -7.3
+        },
+        "RANGE": {
+          "trades": 8,
+          "grossEvBps": 2.4,
+          "netEvBps": -15.63
+        }
+      },
+      "foldsPositive": 1,
+      "maxFoldShare": 0.5866,
+      "maxRegimeShare": 0.6583
+    }
+  ],
+  "costSensitivity": [
+    {
+      "arm": "A0_baseline",
+      "scenarios": [
+        {
+          "scenario": "conservative_18",
+          "costBps": 1782,
+          "basis": "Stage 4/5 주 판정",
+          "trades": 99,
+          "grossBps": 354.28,
+          "grossEvBps": 3.58,
+          "grossEvCi95": [
+            -11.15,
+            20.86
+          ],
+          "netBps": -1434.46,
+          "netEvBps": -14.49,
+          "netEvCi95": [
+            -29.19,
+            2.76
+          ],
+          "hitRate": 0.5556,
+          "profitFactor": 0.6111,
+          "mddBps": -1538.16,
+          "exits": {
+            "TIME": 38,
+            "TP": 50,
+            "SL": 11
+          }
+        },
+        {
+          "scenario": "measured_taker_16",
+          "costBps": 1584,
+          "basis": "실측 taker 6.0bps×2 + slip 2.0×2",
+          "trades": 99,
+          "grossBps": 354.28,
+          "grossEvBps": 3.58,
+          "grossEvCi95": [
+            -11.15,
+            20.86
+          ],
+          "netBps": -1236.46,
+          "netEvBps": -12.49,
+          "netEvCi95": [
+            -29.19,
+            2.76
+          ],
+          "hitRate": 0.5556,
+          "profitFactor": 0.6566,
+          "mddBps": -1344.16,
+          "exits": {
+            "TIME": 38,
+            "TP": 50,
+            "SL": 11
+          }
+        },
+        {
+          "scenario": "measured_maker_8",
+          "costBps": 792,
+          "basis": "실측 maker 2.0bps×2 + slip 2.0×2",
+          "trades": 99,
+          "grossBps": 354.28,
+          "grossEvBps": 3.58,
+          "grossEvCi95": [
+            -11.15,
+            20.86
+          ],
+          "netBps": -444.46,
+          "netEvBps": -4.49,
+          "netEvCi95": [
+            -29.19,
+            2.76
+          ],
+          "hitRate": 0.6162,
+          "profitFactor": 0.8636,
+          "mddBps": -660.08,
+          "exits": {
+            "TIME": 38,
+            "TP": 50,
+            "SL": 11
+          }
+        }
+      ]
+    },
+    {
+      "arm": "A:A1_block_down_entries",
+      "scenarios": [
+        {
+          "scenario": "conservative_18",
+          "costBps": 1584,
+          "basis": "Stage 4/5 주 판정",
+          "trades": 88,
+          "grossBps": 160.76,
+          "grossEvBps": 1.83,
+          "grossEvCi95": [
+            -16.1,
+            20.3
+          ],
+          "netBps": -1429.98,
+          "netEvBps": -16.25,
+          "netEvCi95": [
+            -34.18,
+            2.24
+          ],
+          "hitRate": 0.5455,
+          "profitFactor": 0.5854,
+          "mddBps": -1478.21,
+          "exits": {
+            "TIME": 34,
+            "TP": 44,
+            "SL": 10
+          }
+        },
+        {
+          "scenario": "measured_taker_16",
+          "costBps": 1408,
+          "basis": "실측 taker 6.0bps×2 + slip 2.0×2",
+          "trades": 88,
+          "grossBps": 160.76,
+          "grossEvBps": 1.83,
+          "grossEvCi95": [
+            -16.1,
+            20.3
+          ],
+          "netBps": -1253.98,
+          "netEvBps": -14.25,
+          "netEvCi95": [
+            -34.18,
+            2.24
+          ],
+          "hitRate": 0.5455,
+          "profitFactor": 0.6278,
+          "mddBps": -1304.21,
+          "exits": {
+            "TIME": 34,
+            "TP": 44,
+            "SL": 10
+          }
+        },
+        {
+          "scenario": "measured_maker_8",
+          "costBps": 704,
+          "basis": "실측 maker 2.0bps×2 + slip 2.0×2",
+          "trades": 88,
+          "grossBps": 160.76,
+          "grossEvBps": 1.83,
+          "grossEvCi95": [
+            -16.1,
+            20.3
+          ],
+          "netBps": -549.98,
+          "netEvBps": -6.25,
+          "netEvCi95": [
+            -34.18,
+            2.24
+          ],
+          "hitRate": 0.6023,
+          "profitFactor": 0.8201,
+          "mddBps": -662.7,
+          "exits": {
+            "TIME": 34,
+            "TP": 44,
+            "SL": 10
+          }
+        }
+      ]
+    },
+    {
+      "arm": "C:C8_breakout_fail_avoid",
+      "scenarios": [
+        {
+          "scenario": "conservative_18",
+          "costBps": 882,
+          "basis": "Stage 4/5 주 판정",
+          "trades": 49,
+          "grossBps": 449.83,
+          "grossEvBps": 9.18,
+          "grossEvCi95": [
+            -18.63,
+            35.05
+          ],
+          "netBps": -436.83,
+          "netEvBps": -8.91,
+          "netEvCi95": [
+            -36.72,
+            17
+          ],
+          "hitRate": 0.6122,
+          "profitFactor": 0.7263,
+          "mddBps": -668.29,
+          "exits": {
+            "TIME": 16,
+            "TP": 29,
+            "SL": 4
+          }
+        },
+        {
+          "scenario": "measured_taker_16",
+          "costBps": 784,
+          "basis": "실측 taker 6.0bps×2 + slip 2.0×2",
+          "trades": 49,
+          "grossBps": 449.83,
+          "grossEvBps": 9.18,
+          "grossEvCi95": [
+            -18.63,
+            35.05
+          ],
+          "netBps": -338.83,
+          "netEvBps": -6.91,
+          "netEvCi95": [
+            -36.72,
+            17
+          ],
+          "hitRate": 0.6122,
+          "profitFactor": 0.7825,
+          "mddBps": -590.29,
+          "exits": {
+            "TIME": 16,
+            "TP": 29,
+            "SL": 4
+          }
+        },
+        {
+          "scenario": "measured_maker_8",
+          "costBps": 392,
+          "basis": "실측 maker 2.0bps×2 + slip 2.0×2",
+          "trades": 49,
+          "grossBps": 449.83,
+          "grossEvBps": 9.18,
+          "grossEvCi95": [
+            -18.63,
+            35.05
+          ],
+          "netBps": 53.17,
+          "netEvBps": 1.09,
+          "netEvCi95": [
+            -36.72,
+            17
+          ],
+          "hitRate": 0.6939,
+          "profitFactor": 1.0377,
+          "mddBps": -362.42,
+          "exits": {
+            "TIME": 16,
+            "TP": 29,
+            "SL": 4
+          }
+        }
+      ]
+    },
+    {
+      "arm": "combo_A+C",
+      "scenarios": [
+        {
+          "scenario": "conservative_18",
+          "costBps": 738,
+          "basis": "Stage 4/5 주 판정",
+          "trades": 41,
+          "grossBps": 376.82,
+          "grossEvBps": 9.19,
+          "grossEvCi95": [
+            -23.15,
+            37.14
+          ],
+          "netBps": -365.84,
+          "netEvBps": -8.92,
+          "netEvCi95": [
+            -41.3,
+            18.99
+          ],
+          "hitRate": 0.6098,
+          "profitFactor": 0.735,
+          "mddBps": -569.87,
+          "exits": {
+            "TIME": 14,
+            "TP": 24,
+            "SL": 3
+          }
+        },
+        {
+          "scenario": "measured_taker_16",
+          "costBps": 656,
+          "basis": "실측 taker 6.0bps×2 + slip 2.0×2",
+          "trades": 41,
+          "grossBps": 376.82,
+          "grossEvBps": 9.19,
+          "grossEvCi95": [
+            -23.15,
+            37.14
+          ],
+          "netBps": -283.84,
+          "netEvBps": -6.92,
+          "netEvCi95": [
+            -41.3,
+            18.99
+          ],
+          "hitRate": 0.6098,
+          "profitFactor": 0.7895,
+          "mddBps": -505.87,
+          "exits": {
+            "TIME": 14,
+            "TP": 24,
+            "SL": 3
+          }
+        },
+        {
+          "scenario": "measured_maker_8",
+          "costBps": 328,
+          "basis": "실측 maker 2.0bps×2 + slip 2.0×2",
+          "trades": 41,
+          "grossBps": 376.82,
+          "grossEvBps": 9.19,
+          "grossEvCi95": [
+            -23.15,
+            37.14
+          ],
+          "netBps": 44.16,
+          "netEvBps": 1.08,
+          "netEvCi95": [
+            -41.3,
+            18.99
+          ],
+          "hitRate": 0.6829,
+          "profitFactor": 1.0361,
+          "mddBps": -307.28,
+          "exits": {
+            "TIME": 14,
+            "TP": 24,
+            "SL": 3
+          }
+        }
+      ]
+    }
+  ],
+  "lookaheadAudit": {
+    "method": "앵커 시점까지 봉을 잘라 EMA/ATR/레짐을 재계산해 원본과 비교(미래 봉 제거 민감도)",
+    "samples": [
+      {
+        "symbol": "BTCUSDT",
+        "checked": 120,
+        "mismatched": 0
+      },
+      {
+        "symbol": "ETHUSDT",
+        "checked": 120,
+        "mismatched": 0
+      }
+    ],
+    "passed": true
+  },
+  "checks": {
+    "trainGrossPositive": true,
+    "validationGrossPositive": true,
+    "validationGrossCiLowerPositive": false,
+    "sampleSufficient": false,
+    "notConcentrated": false,
+    "improvesBaseline": true,
+    "netPositiveAfterCost": false
+  },
+  "verdict": "INSUFFICIENT_SAMPLE",
+  "notes": [
+    "F(청산)는 Stage 5 고정값을 그대로 사용했다. 이번 단계에서 청산 규칙을 바꾸지 않았다.",
+    "Validation은 선택된 팔에 대해 1회만 평가했고, 결과를 보고 임계값을 재조정하지 않았다.",
+    "비용 전(Gross)과 비용 후(Net)를 분리해 기록했다.",
+    "Virgin Holdout은 해시 검증만 수행했고 어떤 신호·손익도 계산하지 않았다."
+  ]
+}

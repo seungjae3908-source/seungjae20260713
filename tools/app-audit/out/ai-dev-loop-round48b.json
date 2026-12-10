@@ -1,0 +1,227 @@
+{
+  "contract": "app-audit-round48b/v1",
+  "round": 48,
+  "phase": "최종 종료 검증 사이클",
+  "atKst": "2026-12-04 19:52 KST",
+  "protectedState": {
+    "before": {
+      "branch": "agent/research-ui-markets-20261202",
+      "head": "1c91242316",
+      "crontabLines": 42,
+      "crontabSha1": "d4fb7615…d32f18",
+      "disabledResearchTimers": 9,
+      "pm2": "26/26 online",
+      "healthz": 200,
+      "apiHealth": 200,
+      "btcGridPid": 4022323,
+      "scannerSha256": "e2194b3f…6b873",
+      "snapshot": "42/42"
+    },
+    "after": {
+      "branch": "agent/research-ui-markets-20261202",
+      "head": "1c91242316",
+      "crontabLines": 42,
+      "crontabSha1": "d4fb7615…d32f18",
+      "disabledResearchTimers": 9,
+      "pm2": "26/26 online",
+      "healthz": 200,
+      "apiHealth": 200,
+      "btcGridPid": 4022323,
+      "scannerSha256": "e2194b3f…6b873",
+      "snapshot": "42/42(protection.ok=true)"
+    },
+    "changed": [],
+    "safety": {
+      "executionAuthority": "NONE",
+      "liveTrading": false,
+      "paidFallback": false,
+      "pm2Restart": 0,
+      "productionDeploy": 0,
+      "mainPush": 0,
+      "crontabOrTimerEdit": 0
+    }
+  },
+  "task": {
+    "id": "P2-LOOP-PATCH-NOT-ROLLED-BACK-ON-FAILURE",
+    "files": [
+      "tools/app-audit/lib/ai-dev-loop/loop-runner.mjs",
+      "tools/app-audit/lib/ai-dev-loop/patch-executor.mjs"
+    ],
+    "change": "applyPatch 결과(originals)를 보관하고, 이후 단계 실패 시 restoreOriginalsV1 로 원자적 복원 → checkpoint.patchRollbacks + 원장 TASK_PATCH_ROLLED_BACK/ROLLBACK_FAILED 기록. deps.restorePatch 주입 시 그 경로 우선.",
+    "attempts": [
+      {
+        "attempt": 1,
+        "result": "CROSS_REVIEW_CONFLICTING",
+        "detail": "Gemini=ADOPT(gemini-3.1-flash-lite) vs Groq=REJECT(openai/gpt-oss-20b) → 자동 DONE 금지·격리. 이 시점 실행 프로세스는 패치 이전 코드를 메모리에 들고 있어 복원이 실행되지 못했고, 수정된 파일이 트리에 남았다(결함 자체의 재현)"
+      },
+      {
+        "attempt": 2,
+        "result": "DEEPSEEK_PATCH_UNPARSEABLE",
+        "detail": "finish=length, chars=0(reasoning 토큰 소진). 파일 변경 0(md5 동일)"
+      },
+      {
+        "attempt": 3,
+        "result": "AGREED",
+        "detail": "테스트 통과 + Gemini/Groq 양측 동일 판정 → 큐 자동 DONE(counts 77/10/59/8, sha 5e4a7efb2a0a)"
+      }
+    ],
+    "loopTestCommand": "node --test tools/app-audit/lib/ai-dev-loop/loop-runner.test.mjs (단일 경로 계약 준수, 15/15 PASS)"
+  },
+  "rollbackScenarios": [
+    {
+      "scenario": "테스트 실패",
+      "isolated": "TEST_FAILED",
+      "fileAfter": "ORIGINAL",
+      "patchRollbacks": {
+        "T-RB": {
+          "restoredOk": true
+        }
+      },
+      "ledger": [
+        "RESUME_DECISION",
+        "TASK_PATCH_ROLLED_BACK",
+        "TASK_ISOLATED_FAILURE"
+      ],
+      "pass": true
+    },
+    {
+      "scenario": "교차검토 CONFLICTING",
+      "isolated": "CROSS_REVIEW_CONFLICTING",
+      "fileAfter": "ORIGINAL",
+      "ledger": [
+        "TASK_PATCH_ROLLED_BACK"
+      ],
+      "pass": true
+    },
+    {
+      "scenario": "교차검토 REVIEW_INCOMPLETE(한쪽 누락)",
+      "isolated": "REVIEW_INCOMPLETE",
+      "fileAfter": "ORIGINAL",
+      "ledger": [
+        "TASK_PATCH_ROLLED_BACK"
+      ],
+      "pass": true
+    },
+    {
+      "scenario": "패치 적용 오류",
+      "isolated": "PATCH_REJECTED",
+      "fileAfter": "ORIGINAL(애초에 쓰기 없음)",
+      "patchRollbacks": null,
+      "ledger": [
+        "TASK_ISOLATED_FAILURE"
+      ],
+      "pass": true
+    },
+    {
+      "scenario": "대조군 AGREED",
+      "isolated": null,
+      "fileAfter": "PATCHED(유지)",
+      "ledger": [
+        "TASK_DONE"
+      ],
+      "pass": true
+    }
+  ],
+  "rollbackEvidenceNote": "5개 시나리오는 임시 저장소/임시 상태 디렉터리에서 실제 runAiDevLoopV1 로 실행했고, 그중 4개(실패 3종+대조군)를 tools/app-audit/lib/ai-dev-loop/rollback-scenarios.test.mjs 로 상설 회귀 테스트화했다(오퍼레이터 작성). 전체 테스트 86/86 PASS.",
+  "crossReview": {
+    "verdict": "AGREED",
+    "label": "교차검토 통과",
+    "gemini": "gemini-3.1-flash-lite",
+    "groq": "openai/gpt-oss-20b",
+    "conflictFromAttempt1": "ADOPT vs REJECT — 불일치 시 자동 DONE 금지 규칙이 실제로 작동"
+  },
+  "discovery": {
+    "status": "COMPLETE",
+    "runs": [
+      {
+        "at": "2026-12-04T10:00:06Z",
+        "query": "주식 단타",
+        "sourceCount": 3,
+        "providerNetworkCalls": 2
+      },
+      {
+        "at": "2026-12-04T10:15:05Z",
+        "query": "미국 주식 데이트레이딩",
+        "sourceCount": 3,
+        "providerNetworkCalls": 2
+      },
+      {
+        "at": "2026-12-04T10:30:04Z",
+        "query": "비트코인 기술적 분석",
+        "sourceCount": 3,
+        "providerNetworkCalls": 2
+      }
+    ],
+    "cursorProgression": {
+      "before": {
+        "nextQueryIndex": 0,
+        "updatedAt": "2026-12-04T09:30:03.859Z"
+      },
+      "now": {
+        "nextQueryIndex": 3,
+        "updatedAt": "2026-12-04T10:30:04.455Z"
+      },
+      "advanced": true
+    },
+    "note": "수정 전 09:45 실행은 BLOCKED(VIDEO_DURATION_INVALID)로 커서가 0 에 고정. 수정 후 3회 연속 COMPLETE 로 0→1→2→3 전진 확인."
+  },
+  "queue": {
+    "total": 77,
+    "open": 10,
+    "done": 59,
+    "blocked": 8,
+    "round": 48,
+    "sha256_16": "5e4a7efb2a0a0b66",
+    "openNonGated": [],
+    "openGatedApprovalRequiredTrue": 10,
+    "unchangedGated": [
+      "P1-1-LOOP-SCHEDULER",
+      "P3-AI-RETRY-AFTER-ADHERENCE",
+      "P2-VIDEO-AI-REVIEW-RESILIENCE",
+      "P2-AI-REVIEW-TO-TASK-PIPELINE",
+      "P2-DUAL-AI-VERIFY-DEDUPE",
+      "P2-AUTO-DEV-LOOP-RESUME",
+      "P2-RESEARCH-QUOTA-GATE-SCHEDULER",
+      "P2-DEEPSEEK-INTEGRATION",
+      "P3-VIDEO-AI-REVIEW-STALE-ENV-MODEL",
+      "P2-API-UNKNOWN-ROUTE-401"
+    ]
+  },
+  "tests": {
+    "aiDevLoop": "86/86 PASS(81 + 롤백 시나리오 5)",
+    "lastPatchLoopCommand": "loop-runner.test.mjs 15/15 PASS"
+  },
+  "telegram": {
+    "mode": "LIVE",
+    "channel": "INJECTED_SENDER",
+    "events": [
+      "STAGE_COMPLETE SENT",
+      "FAILURE SENT(CONFLICTING·UNPARSEABLE)",
+      "LOOP_START DUPLICATE_SUPPRESSED"
+    ],
+    "opsToken401": "미변경"
+  },
+  "honesty": [
+    "1차 실행(패치 직후)은 실행 프로세스가 이전 코드를 메모리에 들고 있어 복원이 불가능했고, 그 결과 수정 파일이 트리에 남은 채 큐가 OPEN 이었다 — 이번 결함이 실제로 재현된 사례다.",
+    "2차 시도는 DeepSeek 응답이 비어(추론 토큰 소진) 패치를 받지 못했다. 실패를 성공으로 적지 않았다.",
+    "DeepSeek 패치는 저장소 내 단위 테스트를 추가하지 않았다. 롤백 회귀 테스트는 오퍼레이터가 따로 작성해 상설화했다(패치 자체가 만든 테스트가 아님).",
+    "discovery 정상 COMPLETE 는 수정 이후 크론 3회(10:00/10:15/10:30Z)로 확인했다. 수정 이전 실패 95건과 비교해 커서 전진이 실제로 회복된 근거다."
+  ],
+  "verdict": {
+    "value": "종료 가능",
+    "criteria": {
+      "비보호 OPEN 0건": true,
+      "마지막 패치 테스트 PASS": true,
+      "Gemini/Groq AGREED": true,
+      "실패 시 원복 검증 PASS": true,
+      "discovery 정상 COMPLETE·커서 전진": true,
+      "보호 대상·안전 잠금 변경 0건": true
+    },
+    "remaining": [
+      "승인 대기 10건(approvalRequired=true) 개별 승인 판단",
+      "BLOCKED 8건 유지",
+      "RESEARCH_OPS_TELEGRAM_* 401 운영자 판단",
+      "운영 래퍼(/opt/stock-app) BLOCKED reason 로그 누락 — 수정 금지 범위"
+    ]
+  }
+}

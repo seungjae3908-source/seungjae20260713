@@ -1,0 +1,93 @@
+{
+  "round": 7,
+  "item": "E2E-PAPER-LEDGER-CONSISTENCY",
+  "generatedAt": "2026-12-02T20:35:55+09:00",
+  "backendTypecheck": "PASS",
+  "backendUnit": "2795/2795",
+  "ledgerConsistencyTests": "9/9",
+  "paperTradingEngineRegression": "91/91",
+  "frontendTypecheck": "PASS",
+  "frontendUnit": "373/373",
+  "frontendBuild": "PASS",
+  "fuzz": {
+    "steps": 400,
+    "appliedActions": 223,
+    "invariantFailures": 0,
+    "invariants": [
+      "cash==initial+realizedPnl",
+      "equity==cash+unrealizedPnl",
+      "available==equity-usedMargin",
+      "journal net==gross-costs",
+      "closed+remaining==initial",
+      "exit fills qty==journal.closedQuantity"
+    ]
+  },
+  "findings": [
+    {
+      "id": "PARTIAL-ENTRY-FILL-GATE",
+      "status": "FIXED",
+      "detail": "canonical evidence gate가 sample.fill.status==='FILLED'만 허용해 sampler가 이미 계산한 PARTIALLY_FILLED(체결수량 1/요청 5)를 CANONICAL_PAPER_OPEN_SAMPLE_REQUIRED로 거부했다. 실제 누적 체결수량 기준 회계가 원천 차단되던 결함.",
+      "fix": "manual-paper-canonical-contract.service.ts: FILLED|PARTIALLY_FILLED 허용. 수량은 기존대로 filledQuantity 사용."
+    },
+    {
+      "id": "PARTIAL-CLOSE-ACCOUNTING",
+      "status": "VERIFIED_NO_CHANGE",
+      "detail": "actualQuantity=min(quantity,remaining), entryFee 비례배분은 journal에, cashChange=fillGross-exitCost-funding. 부분청산→전체청산 회계 항등식/저널 crossfoot 유지."
+    },
+    {
+      "id": "FUNDING-DOUBLE-CHARGE",
+      "status": "VERIFIED_NO_CHANGE",
+      "detail": "8h/16h 두 부분청산 펀딩 합계가 entryReferencePrice×수량×rate×구간 적분과 1e-6 이내 일치."
+    },
+    {
+      "id": "DUPLICATE-EVENTS",
+      "status": "VERIFIED_NO_CHANGE",
+      "detail": "동일 eventId(place/close/mark/candle) 재전송 시 state JSON 불변, fills 0, duplicateEvent=true."
+    },
+    {
+      "id": "RESTART-RECOVERY",
+      "status": "VERIFIED_NO_CHANGE",
+      "detail": "부분청산 상태 JSON 왕복 후 mark+full close 결과가 직접 실행과 account/positions/fills/journal/processedEventIds deepEqual."
+    },
+    {
+      "id": "SPOT-VS-FUTURES",
+      "status": "VERIFIED_SEPARATED",
+      "detail": "CRYPTO_SPOT은 minimumOrderNotional·BUY/SELL만, CRYPTO_FUTURES는 fundingRate/leverage/marginMode/liquidationDistance 별도 요구. 현물 canonical fixture는 funding 0, 체결수량 기준 커미션."
+    }
+  ],
+  "protectedIntegrity": {
+    "head": "1c9124231",
+    "crontabLines": 42,
+    "crontabSha1Prefix": "d4fb761517bd",
+    "btcGridDaemonPid": 4022323,
+    "btcGridDaemonAlive": true,
+    "cryptoFutures15mFundingV2Sha256Prefix": "923103039780502db694",
+    "derivativesSuiteResultSha256Prefix": "c63bc2256862474e7eb6",
+    "protectedManifestSha256": "de7a7335cbdc9f373cab",
+    "frozenSha256": "e9417a2f5a33c0764a7d",
+    "stage2Sha256Sums": "42/42 OK",
+    "pm2Online": 26,
+    "healthz": "200 on :8080",
+    "flags": {
+      "executionAuthority": "NONE",
+      "liveTrading": false,
+      "deploy": false,
+      "pm2Restart": false,
+      "merge": false,
+      "push": false,
+      "orderSubmitted": false
+    }
+  },
+  "changedFiles": [
+    "api-server/src/services/manual-paper-canonical-contract.service.ts",
+    "api-server/src/services/manual-paper-canonical-contract.fixture.ts",
+    "api-server/src/services/paper-trading-ledger-consistency.test.ts",
+    "api-server/test.mjs",
+    "docs/app-audit-inventory.json",
+    "docs/app-audit-next-queue.json",
+    "tools/app-audit/out/verification-round7.json",
+    "docs/app-audit-round7-report.md"
+  ],
+  "nextAutoSelection": "E2E-AUTOMATION-WORKER-STATE",
+  "blockedUnchanged": true
+}

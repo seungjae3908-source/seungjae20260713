@@ -1,0 +1,47 @@
+{
+  "round": 64,
+  "type": "verification-correction",
+  "criteria": {
+    "before": 18,
+    "after": 6,
+    "total": 130,
+    "reason": "게이트 판정에 로딩 문구 포함 + 프로덕션 모드 설정누락 폴백을 권한거부로 오판"
+  },
+  "gateKinds": {
+    "plainMode": {
+      "STORAGE_NOT_CONFIGURED": 11,
+      "result": "24 passed / 1 skipped"
+    },
+    "mockMode": {
+      "LOGIN_REQUIRED": 9,
+      "publicTestVariant": [
+        "/auto-trading",
+        "/ai-chart"
+      ],
+      "result": "13 passed / 12 skipped"
+    }
+  },
+  "newSpecs": [
+    "e2e/readonly-gate/public-pages-observability.spec.ts",
+    "e2e/readonly-gate/install-page-interaction.spec.ts"
+  ],
+  "publicPages": {
+    "/alerts": "account fallback",
+    "/settings": "account fallback",
+    "/more": "account fallback",
+    "/install": "real content + copy button feedback",
+    "verdict": "honest, no fake data"
+  },
+  "protection": {
+    "changed": false,
+    "manifest": "39/40",
+    "queue": {
+      "total": 82,
+      "open": 11,
+      "done": 63,
+      "blocked": 8,
+      "sha256Prefix": "c1f5efd3a17c"
+    }
+  },
+  "productCodeChanged": false
+}

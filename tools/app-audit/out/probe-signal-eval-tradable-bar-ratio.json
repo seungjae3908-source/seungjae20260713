@@ -1,0 +1,75 @@
+{
+  "generatedAtIso": "2026-12-03T04:29:03.741Z",
+  "source": {
+    "symbol": "MEMEUSDT",
+    "granularity": "15m",
+    "fetched": 80,
+    "accepted": 80,
+    "zeroVolumeBars": 4
+  },
+  "baseline": {
+    "ratio": 0.95,
+    "denominatorSlots": 80,
+    "numeratorTradable": 76,
+    "positive": 76,
+    "zero": 4,
+    "nullValue": 0,
+    "missingVolumeField": 0,
+    "invalidOhlcSlots": 0,
+    "missingSlots": 0,
+    "duplicateSlotsCollapsed": 0,
+    "futureOrUnclosedBars": 0,
+    "outsideWindowBars": 0,
+    "unavailableReason": null,
+    "meaning": "POST_HOC_DATA_EVIDENCE_ONLY"
+  },
+  "afterDrop": {
+    "dropIndex": 2,
+    "denominatorSlots": 80,
+    "numerator": 76,
+    "missingSlots": 1,
+    "ratio": 0.95,
+    "accepted": 79
+  },
+  "afterCorrupt": {
+    "invalidOhlcSlots": 1,
+    "missingSlots": 0,
+    "ratio": 0.9375
+  },
+  "tooWide": {
+    "denominatorSlots": 30,
+    "ratio": null,
+    "reason": "EVALUATION_WINDOW_TOO_WIDE"
+  },
+  "round18Preservation": {
+    "recordedResolved": 11,
+    "replayResolved": 12,
+    "matched": 11,
+    "mismatched": 0,
+    "notReplayed": [],
+    "accountingIdentityHolds": true,
+    "counts": {
+      "resolved": 12,
+      "pending": 0,
+      "missing": 0,
+      "conflicts": 0,
+      "errors": 0
+    },
+    "rerun": {
+      "conflicts": 10,
+      "pending": 2,
+      "storedOutcomesUnchanged": 12,
+      "storedOutcomeTotal": 12
+    }
+  },
+  "checks": {
+    "denominatorIsSlotsNotBars": true,
+    "missingSlotSurvivesDrop": true,
+    "zeroNullMissingOutOfNumerator": true,
+    "invalidOhlcSeparated": true,
+    "exclusiveClasses": true,
+    "tooWideIsNullNotZero": true,
+    "noProfitClaim": true,
+    "round18Preserved": true
+  }
+}

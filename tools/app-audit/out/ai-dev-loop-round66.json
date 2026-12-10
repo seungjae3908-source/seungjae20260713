@@ -1,0 +1,106 @@
+{
+  "round": 66,
+  "type": "screen-layer-authorizedFetch-audit+product-fixes",
+  "protection": {
+    "changed": false,
+    "branch": "agent/research-ui-markets-20261202",
+    "head": "1c9124231",
+    "manifest": "39/40",
+    "cronSha1": "d4fb7617",
+    "pm2": "26/26",
+    "healthz": 200,
+    "btcGridPid": 4022323,
+    "queue": {
+      "total": 82,
+      "open": 11,
+      "done": 63,
+      "blocked": 8,
+      "sha256Prefix": "c1f5efd3a17c"
+    },
+    "safety": {
+      "executionAuthority": "NONE",
+      "liveTrading": false,
+      "autoTrading": false,
+      "realOrderEnabled": false,
+      "privateTradingApiAllowed": false,
+      "paidFallback": false
+    }
+  },
+  "audit": {
+    "sites": 74,
+    "files": 34,
+    "compliant": 71,
+    "fixed": 3,
+    "note": "round65 estimate of 18 sites was wrong"
+  },
+  "defects": [
+    {
+      "id": "PRICE-ALERT-DELETE",
+      "file": "components/price-alert-card.tsx",
+      "criteria": [
+        "6",
+        "7",
+        "1",
+        "2"
+      ],
+      "fix": "deletingId guard + disabled/aria-busy + status-aware messages + message outside open block"
+    },
+    {
+      "id": "EMERGENCY-STOP-NO-CATCH",
+      "file": "components/trade-automation-settings.tsx",
+      "criteria": [
+        "1",
+        "2",
+        "3",
+        "6",
+        "7"
+      ],
+      "fix": "try/catch/finally + json().catch + stopping guard + disabled/aria-busy"
+    },
+    {
+      "id": "BACKTEST-PAPER-VALIDATE-STATUS",
+      "file": "components/backtest-paper-candidate-preview.tsx",
+      "criteria": [
+        "1",
+        "3"
+      ],
+      "fix": "describeHttpFailure 분리 + json().catch"
+    }
+  ],
+  "changedFiles": [
+    "src/lib/error-reason.ts",
+    "src/components/price-alert-card.tsx",
+    "src/components/trade-automation-settings.tsx",
+    "src/components/backtest-paper-candidate-preview.tsx",
+    "src/lib/http-failure-message.test.ts (new test only)"
+  ],
+  "tests": {
+    "newUnit": "12/12",
+    "feSuite": {
+      "tests": 444,
+      "pass": 442,
+      "fail": 2,
+      "failClass": "BLOCKED_TEST_INFRA"
+    },
+    "tsc": {
+      "stock-analyzer": 0,
+      "api-server": 0
+    },
+    "e2ePublicRegression": "8/8"
+  },
+  "screenVerification": {
+    "errorBannerE2E": "BLOCKED (auth required)",
+    "mobileBanner": "BLOCKED (auth required)"
+  },
+  "criteria": {
+    "total": 130,
+    "pass": 6,
+    "unchanged": true,
+    "reason": "인증 부재 — 제품 결함 수정은 완료했으나 화면 실행 검증 항목 증가 없음"
+  },
+  "next": [
+    "AI 차트 실시간 재연결/오류 표시",
+    "인증 승인 시 3개 화면 실패 UI 재검증",
+    "api-server 테스트 러너 공백"
+  ]
+}

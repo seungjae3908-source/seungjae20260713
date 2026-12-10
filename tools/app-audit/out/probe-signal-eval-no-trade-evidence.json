@@ -1,0 +1,308 @@
+{
+  "probe": "probe-signal-eval-no-trade-evidence",
+  "round": 24,
+  "contract": "P3-SIGNAL-EVAL-NO-TRADE-EVIDENCE",
+  "readOnlyForApplication": true,
+  "writesPerformed": 0,
+  "tempLedgerWrites": {
+    "performed": true,
+    "location": "probe24-volume-bhAXtG",
+    "note": "검증용 원장은 temp에만 기록(애플리케이션/DB/거래 경로 무접촉)."
+  },
+  "realSource": {
+    "market": "CRYPTO_FUTURES",
+    "symbol": "MEMEUSDT",
+    "source": "bitget-public:history-candles?productType=USDT-FUTURES",
+    "fetched": 80,
+    "accepted": 80
+  },
+  "volumeBaseline": {
+    "fetched": 80,
+    "accepted": 80,
+    "evidence": {
+      "checkedBars": 80,
+      "provided": 80,
+      "positive": 67,
+      "zero": 13,
+      "nullValue": 0,
+      "missingField": 0,
+      "turnoverProvided": 80,
+      "turnoverMissingField": 0,
+      "volumeUnit": "BASE_ASSET",
+      "turnoverUnit": "QUOTE_ASSET",
+      "neighborZeroVolumeCandidates": 0
+    },
+    "zeroVolumeBars": 13,
+    "zeroVolumeExamples": [
+      {
+        "iso": "2026-12-02T03:45:00.000Z",
+        "volume": 0,
+        "turnover": 0,
+        "close": 0.00029
+      },
+      {
+        "iso": "2026-12-02T04:15:00.000Z",
+        "volume": 0,
+        "turnover": 0,
+        "close": 0.0002906
+      },
+      {
+        "iso": "2026-12-02T04:30:00.000Z",
+        "volume": 0,
+        "turnover": 0,
+        "close": 0.0002906
+      }
+    ],
+    "continuityGaps": 0,
+    "note": "원천이 0 거래 봉을 실제로 제공한다 → \"봉 부재\"를 무거래로 단정할 수 없다(보수적 판정 근거)."
+  },
+  "split": {
+    "candidates": [
+      "2026-12-02T04:45:00.000Z",
+      "2026-12-02T05:00:00.000Z"
+    ],
+    "stages": {
+      "detected": 2,
+      "sourceVerified": 2,
+      "missingConfirmed": 1,
+      "noTrade": 1,
+      "unverified": 0,
+      "sourceUnavailable": 0,
+      "evidenceKind": "CONTINUITY"
+    },
+    "identity": {
+      "detected": 2,
+      "sum": 2,
+      "recoveredIdentity": 2
+    },
+    "zeroVolumeRecovered": 1,
+    "withVolumeRecovered": 1,
+    "recoveredValues": [
+      {
+        "slotIso": "2026-12-02T04:45:00.000Z",
+        "volume": 0,
+        "turnover": 0,
+        "volumeState": "ZERO"
+      },
+      {
+        "slotIso": "2026-12-02T05:00:00.000Z",
+        "volume": 18881,
+        "turnover": 5.5019234,
+        "volumeState": "POSITIVE"
+      }
+    ],
+    "zeroBarTruth": {
+      "iso": "2026-12-02T04:45:00.000Z",
+      "volume": 0
+    },
+    "normalBarTruth": {
+      "iso": "2026-12-02T05:00:00.000Z",
+      "volume": 18881
+    },
+    "note": "0 거래 봉은 NO_TRADE(결측 아님)로, 정상 봉은 MISSING(전달 유실 확인)으로 분리된다."
+  },
+  "semantic": {
+    "missingVolume": {
+      "stages": {
+        "detected": 2,
+        "sourceVerified": 2,
+        "missingConfirmed": 2,
+        "noTrade": 0,
+        "unverified": 0,
+        "sourceUnavailable": 0,
+        "evidenceKind": "CONTINUITY"
+      },
+      "evidence": {
+        "recoveredWithVolume": 0,
+        "recoveredZeroVolume": 0,
+        "recoveredNullVolume": 0,
+        "recoveredMissingField": 2,
+        "turnoverProvidedRecovered": 0,
+        "neighborZeroVolumeCandidates": 0,
+        "volumeUnit": "BASE_ASSET",
+        "turnoverUnit": "QUOTE_ASSET"
+      }
+    },
+    "nullVolume": {
+      "stages": {
+        "detected": 2,
+        "sourceVerified": 2,
+        "missingConfirmed": 2,
+        "noTrade": 0,
+        "unverified": 0,
+        "sourceUnavailable": 0,
+        "evidenceKind": "CONTINUITY"
+      },
+      "evidence": {
+        "recoveredWithVolume": 0,
+        "recoveredZeroVolume": 0,
+        "recoveredNullVolume": 2,
+        "recoveredMissingField": 0,
+        "turnoverProvidedRecovered": 0,
+        "neighborZeroVolumeCandidates": 0,
+        "volumeUnit": "BASE_ASSET",
+        "turnoverUnit": "QUOTE_ASSET"
+      }
+    },
+    "invalidOhlcWithPositiveVolume": {
+      "fetched": 2,
+      "accepted": 1,
+      "droppedInvalid": 1
+    },
+    "note": "미제공/null은 0으로 바꾸지도, NO_TRADE로 확정하지도 않는다. volume>0도 무효 OHLC를 구제하지 않는다."
+  },
+  "units": {
+    "futures": {
+      "unit": "BASE_ASSET",
+      "turnoverUnit": "QUOTE_ASSET",
+      "sample": {
+        "volume": 0,
+        "turnover": 0
+      }
+    },
+    "spot": {
+      "unit": "BASE_ASSET",
+      "turnoverUnit": "QUOTE_ASSET",
+      "sample": {
+        "volume": 6.9141226,
+        "turnover": 550542292.71707
+      }
+    },
+    "stock": {
+      "unit": "SHARES",
+      "turnoverUnit": null,
+      "sample": {
+        "volume": 0
+      }
+    },
+    "note": "기초자산 수량(코인)·주식 수량(주)·거래대금(quote)은 단위가 달라 직접 비교하지 않는다."
+  },
+  "ledgerLink": {
+    "recorded": true,
+    "evidenceKind": "CONTINUITY",
+    "stages": {
+      "detected": 2,
+      "sourceVerified": 2,
+      "missingConfirmed": 1,
+      "noTrade": 1,
+      "unverified": 0,
+      "sourceUnavailable": 0,
+      "evidenceKind": "CONTINUITY"
+    },
+    "volumeEvidence": {
+      "recoveredWithVolume": 1,
+      "recoveredZeroVolume": 1,
+      "recoveredNullVolume": 0,
+      "recoveredMissingField": 0,
+      "turnoverProvidedRecovered": 2,
+      "neighborZeroVolumeCandidates": 0,
+      "volumeUnit": "BASE_ASSET",
+      "turnoverUnit": "QUOTE_ASSET"
+    },
+    "recoveredVolumes": [
+      {
+        "slotIso": "2026-12-02T04:45:00.000Z",
+        "volume": 0,
+        "turnover": 0,
+        "volumeState": "ZERO"
+      },
+      {
+        "slotIso": "2026-12-02T05:00:00.000Z",
+        "volume": 18881,
+        "turnover": 5.5019234,
+        "volumeState": "POSITIVE"
+      }
+    ],
+    "volumeHashPresent": true,
+    "barHashUnchangedByVolume": true,
+    "volumeValuesMatchSource": true,
+    "zeroVolumeTruth": {
+      "volume": 0,
+      "turnover": 0
+    },
+    "restored": [
+      {
+        "volume": 0,
+        "turnover": 0
+      },
+      {
+        "volume": 18881,
+        "turnover": 5.5019234
+      }
+    ],
+    "reportRoundTrip": {
+      "recoveredWithVolume": 1,
+      "recoveredZeroVolume": 1,
+      "recoveredNullVolume": 0,
+      "recoveredMissingField": 0,
+      "turnoverProvidedRecovered": 2,
+      "neighborZeroVolumeCandidates": 0,
+      "volumeUnit": "BASE_ASSET",
+      "turnoverUnit": "QUOTE_ASSET"
+    },
+    "restart": {
+      "childPid": 4187232,
+      "reused": true,
+      "fetches": 0,
+      "recordsAfter": 1,
+      "duplicateKeys": []
+    },
+    "tamperDetected": "SCANNER_RECOVERY_LEDGER_VOLUME_HASH_MISMATCH:2026-12-02T04:45:00.000Z"
+  },
+  "round18Preservation": {
+    "recordedResolved": 11,
+    "replayResolved": 12,
+    "matched": 11,
+    "mismatched": 0,
+    "notReplayed": [],
+    "accountingIdentityHolds": true,
+    "counts": {
+      "resolved": 12,
+      "pending": 0,
+      "missing": 0,
+      "conflicts": 0,
+      "errors": 0
+    },
+    "recoveryTotals": {
+      "signalsWithMissingGaps": 0,
+      "signalsRecovered": 0,
+      "missingSlotsBefore": 0,
+      "recoveredBars": 0,
+      "residualMissingSlots": 0,
+      "unresolvedByFetchFailure": 0
+    },
+    "volumeEvidence": [],
+    "rerun": {
+      "conflicts": 12,
+      "pending": 0,
+      "storedOutcomesUnchanged": 12,
+      "storedOutcomeTotal": 12
+    }
+  },
+  "checks": {
+    "zeroNullMissingSplit": true,
+    "zeroVolumeBarAccepted": true,
+    "noTradeVsMissingSplit": true,
+    "noTradeNotClaimedWithoutVolume": true,
+    "invalidOhlcNotRescuedByVolume": true,
+    "unitsSeparated": true,
+    "ledgerPreservesVolume": true,
+    "tamperDetected": true,
+    "round18Preserved": true
+  },
+  "notClaimed": [
+    "승률",
+    "수익성",
+    "예측력",
+    "전략 우위",
+    "NO_TRADE=결측 아님의 일반화"
+  ],
+  "limitations": [
+    "NO_TRADE는 \"원천이 0 거래 봉을 제공했을 때\"만 쓴다. 봉 자체가 없으면 이웃 volume이 0이어도 UNVERIFIED로 남긴다.",
+    "원천이 무거래 구간의 봉을 생략하는 경우와 전달 유실은 여전히 완전히 구분되지 않는다(0 거래 봉이 제공되는 원천에서만 일부 구분 가능).",
+    "Bitget MEMEUSDT 단일 심볼·최근 약 20시간 실측이며, 다른 거래소·심볼의 0 거래 정책은 별도 확인이 필요하다.",
+    "Upbit KRW 시장 6종 표본에서는 0 거래 봉이 관측되지 않았다(최소 volume 1.9e-07).",
+    "1차 응답 유실은 실제 봉을 빼서 재현했다.",
+    "15m Virgin Holdout(2026-09-01~2026-10-09) 창은 열지 않았다."
+  ]
+}

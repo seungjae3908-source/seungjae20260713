@@ -1,0 +1,82 @@
+[
+  {
+    "id": "1",
+    "query": "차트에서 1분봉이 몇 개 빠진 것 같아. Yahoo에서 받은 캔들 개수를 실제 거래 시간이랑 비교해서 설명해줘.",
+    "expect": "chart-analysis"
+  },
+  {
+    "id": "2",
+    "query": "RSI 다시 칠해달라는 요구인데, 미완성 봉으로 계산하면 안 되니까 닫힌 봉만 쓰는지 검토해줘.",
+    "expect": "chart-analysis"
+  },
+  {
+    "id": "3",
+    "query": "주문이 체결 안 됐는데 왜 그런지 거래소 응답이랑 주문 상태를 확인해줘.",
+    "expect": "none"
+  },
+  {
+    "id": "4",
+    "query": "텔레그램 답변이 깨져 보여. 줄바꿈이랑 정렬 좀 예쁘게 고쳐줘.",
+    "expect": "none"
+  },
+  {
+    "id": "5",
+    "query": "오늘 4개 시장 스캔이 0건인데 제공자 실패 때문인지 진짜로 신호가 없는 건지 구분해줘.",
+    "expect": "signal-search"
+  },
+  {
+    "id": "6",
+    "query": "신호 탐색 reject 사유별 집계를 뽑고, look-ahead 편향 없는지도 같이 확인해줘.",
+    "expect": "signal-search"
+  },
+  {
+    "id": "7",
+    "query": "이 전략 백테스트의 PBO랑 Deflated Sharpe 계산해서 과최적화인지 봐줘.",
+    "expect": "none"
+  },
+  {
+    "id": "8",
+    "query": "공시 중에서 유상증자나 CB 발행한 종목만 걸러서 정리해줘.",
+    "expect": "none"
+  },
+  {
+    "id": "9",
+    "query": "이번 전략 순PnL 계산하려는데 비용 테이블이 사람 승인된 건지 먼저 확인해줘.",
+    "expect": "cost-model-approval"
+  },
+  {
+    "id": "10",
+    "query": "costs.json의 sha256이 승인 로그에 있는지, 엔진 costBps랑 같은지 검사해줘.",
+    "expect": "cost-model-approval"
+  },
+  {
+    "id": "11",
+    "query": "백테스트 코드에서 수수료 상수를 0.05%로 바꿔줘.",
+    "expect": "none"
+  },
+  {
+    "id": "12",
+    "query": "지난달 수수료 정산 내역 엑셀로 뽑아줘.",
+    "expect": "none"
+  },
+  {
+    "id": "13",
+    "query": "커밋하기 전에 루트 pre-ci랑 api-server 타입체크·유닛테스트를 순서대로 돌려줘.",
+    "expect": "repo-preflight"
+  },
+  {
+    "id": "14",
+    "query": "여러 패키지 건드렸는데 머지해도 안전한지 게이트 확인해줘.",
+    "expect": "repo-preflight"
+  },
+  {
+    "id": "15",
+    "query": "이 코드 변경에서 보안 취약점이 새로 생겼는지 리뷰해줘.",
+    "expect": "none"
+  },
+  {
+    "id": "16",
+    "query": "프로덕션 서버 디스크 용량이랑 메모리 사용량 확인해줘.",
+    "expect": "none"
+  }
+]

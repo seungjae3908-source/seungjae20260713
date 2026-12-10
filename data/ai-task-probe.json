@@ -1,0 +1,237 @@
+{
+  "generatedAt": "2026-12-01T12:01:39.492Z",
+  "signalScannersUntouched": true,
+  "authority": "NONE",
+  "providersAvailable": {
+    "gemini": true,
+    "groq": true
+  },
+  "totals": {
+    "tasks": 10,
+    "ok": 10,
+    "failed": 0,
+    "fallbackUsed": 1,
+    "saved": 3,
+    "realCalls": 6
+  },
+  "tasks": [
+    {
+      "id": 1,
+      "name": "전략 조사(가설 탐색)",
+      "startedAt": "2026-12-01T12:01:30.422Z",
+      "latencyMs": 1318,
+      "ok": true,
+      "saved": false,
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "retries": 0,
+      "fallbackUsed": false,
+      "degraded": false,
+      "reason": null,
+      "attempts": [
+        {
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "status": 200,
+          "reason": "OK"
+        }
+      ],
+      "parsed": {
+        "area": "High-frequency microstructure feature engineering and order book imbalance modeling for short-term directional predictability",
+        "rationale": "Traditional crypto futures 1-hour models suffer from low signal-to-noise ratios using only OHLCV data. Incorporating tick-level order book dynamics, such as volume-synchronized probability of toxic flow (VPIN) and real-time bid-ask queue imbalances, significantly improves alpha generation and out-of-sample predictive accuracy for hourly horizons."
+      },
+      "schemaValid": true
+    },
+    {
+      "id": 2,
+      "name": "전략 설명·분석",
+      "startedAt": "2026-12-01T12:01:31.740Z",
+      "latencyMs": 1245,
+      "ok": true,
+      "saved": false,
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "retries": 0,
+      "fallbackUsed": false,
+      "degraded": false,
+      "reason": null,
+      "attempts": [
+        {
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "status": 200,
+          "reason": "OK"
+        }
+      ],
+      "parsed": null,
+      "schemaValid": false
+    },
+    {
+      "id": 3,
+      "name": "전략 후보 생성",
+      "startedAt": "2026-12-01T12:01:32.985Z",
+      "latencyMs": 1146,
+      "ok": true,
+      "saved": false,
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "retries": 0,
+      "fallbackUsed": false,
+      "degraded": false,
+      "reason": null,
+      "attempts": [
+        {
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "status": 200,
+          "reason": "OK"
+        }
+      ],
+      "parsed": {
+        "candidates": [
+          {
+            "name": "Hyperparameter tuning via grid search optimization",
+            "change": "Refine learning rate and regularization weights to minimize validation loss without altering model architecture."
+          },
+          {
+            "name": "Threshold moving for class imbalance",
+            "change": "Adjust decision thresholds on the output probabilities to optimize F1-score on the validation set."
+          }
+        ]
+      },
+      "schemaValid": true
+    },
+    {
+      "id": 4,
+      "name": "연구 결과 요약",
+      "startedAt": "2026-12-01T12:01:34.131Z",
+      "latencyMs": 931,
+      "ok": true,
+      "saved": false,
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "retries": 0,
+      "fallbackUsed": false,
+      "degraded": false,
+      "reason": null,
+      "attempts": [
+        {
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "status": 200,
+          "reason": "OK"
+        }
+      ],
+      "parsed": {
+        "headline": "Poor performance metrics suggest research hold."
+      },
+      "schemaValid": true
+    },
+    {
+      "id": 5,
+      "name": "백테스트 전 사전 분석",
+      "startedAt": "2026-12-01T12:01:35.062Z",
+      "latencyMs": 1410,
+      "ok": true,
+      "saved": false,
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "retries": 0,
+      "fallbackUsed": false,
+      "degraded": false,
+      "reason": null,
+      "attempts": [
+        {
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "status": 200,
+          "reason": "OK"
+        }
+      ],
+      "parsed": {
+        "runBacktest": false,
+        "preconditions": [
+          "The observed improvement in log-loss is below the 0.005 threshold, indicating negligible performance gain.",
+          "Computational resources should be conserved for changes with higher expected impact."
+        ]
+      },
+      "schemaValid": true
+    },
+    {
+      "id": 6,
+      "name": "연구 루프 실행(dry-run)",
+      "startedAt": "2026-12-01T12:01:36.472Z",
+      "latencyMs": 1676,
+      "ok": true,
+      "saved": true,
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "loopDegraded": false,
+      "loopTarget": "crypto-futures-1h",
+      "signalScannersUntouched": true,
+      "savedPath": "docs/research-loop/latest-cycle.json",
+      "failureReason": null
+    },
+    {
+      "id": 7,
+      "name": "연구 결과 저장·재읽기",
+      "startedAt": "2026-12-01T12:01:38.148Z",
+      "latencyMs": 2,
+      "ok": true,
+      "saved": true,
+      "savedPath": "/root/seungjae20260713/data/ai-task-probe-write-test.json"
+    },
+    {
+      "id": 8,
+      "name": "공급자 폴백(실패→다른 무료 모델)",
+      "startedAt": "2026-12-01T12:01:38.150Z",
+      "latencyMs": 623,
+      "ok": true,
+      "saved": false,
+      "provider": "groq",
+      "model": "openai/gpt-oss-20b",
+      "fallbackUsed": true,
+      "failureReason": null
+    },
+    {
+      "id": 9,
+      "name": "폴백 후 결과 정합성",
+      "startedAt": "2026-12-01T12:01:38.773Z",
+      "latencyMs": 717,
+      "ok": true,
+      "saved": false,
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "retries": 0,
+      "fallbackUsed": false,
+      "degraded": false,
+      "reason": null,
+      "attempts": [
+        {
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "status": 200,
+          "reason": "OK"
+        }
+      ],
+      "parsed": {
+        "target": "The exact outcome or variable being predicted.",
+        "hypothesis": "The proposed explanation or relationship being tested.",
+        "focus": "The specific aspect or central theme of the analysis."
+      },
+      "schemaValid": true
+    },
+    {
+      "id": 10,
+      "name": "응답 없음 → 상태 보존·재개",
+      "startedAt": "2026-12-01T12:01:39.490Z",
+      "latencyMs": 2,
+      "ok": true,
+      "saved": true,
+      "savedPath": "/root/seungjae20260713/data/ai-task-checkpoint.json",
+      "degraded": true,
+      "failureReason": "ALL_PROVIDERS_UNAVAILABLE",
+      "checkpointPreserved": true
+    }
+  ]
+}

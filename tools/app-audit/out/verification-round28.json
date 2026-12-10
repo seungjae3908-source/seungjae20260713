@@ -1,0 +1,207 @@
+{
+ "round": 28,
+ "task": "P3-SIGNAL-EVAL-WIDE-WINDOW-SLOT-COUNTING",
+ "completedAtIso": "2026-12-03T05:19:48Z",
+ "chain": "26차 슬롯 분모 → 27차 표본 상태 → 28차 광폭 구간 산술 슬롯 계수(경계 1999/2000/2001/0)",
+ "implementation": {
+  "location": "api-server/src/services/scanner-post-bars.service.ts",
+  "slotSchedule": "SlotSchedule{slotCount, counting, isExpectedSlot, unavailableReason} — 슬롯 배열을 만들지 않고 개수+소속 판정만 유지",
+  "continuous": "continuousSlotSchedule — kMin/kMax 산술로 slotCount 계산, O(1) 메모리(1년 창 35,040 슬롯도 elapsedMs 0)",
+  "calendar": "calendarSlotSchedule — 기존 expectedSlotStarts(세션·휴장·조기폐장) 사용, 400일 초과는 CALENDAR_WINDOW_TOO_WIDE(조용한 절단 금지)",
+  "ratioFromSchedule": "tradableBarRatioFromSchedule — 분모 미확정 시 denominatorSlots/missingSlots=null(0으로 대체 금지), 너무 넓으면 수치는 보존하고 ratio만 null",
+  "backwardCompat": "tradableBarRatioOf(배열)는 내부적으로 ENUMERATED schedule로 위임(기존 계약 유지)",
+  "boundaries": {
+   "1999": "정상(ratio 계산)",
+   "2000": "정상(상한 포함)",
+   "2001": "ratio=null + EVALUATION_WINDOW_TOO_WIDE, denominator 2001 보존",
+   "0": "ratio=null + NO_EXPECTED_SLOTS"
+  },
+  "gridSeparation": "24시간 시장=연속 격자, 주식=세션 달력. 야간·휴장은 결측 슬롯이 아님",
+  "noSynthesis": "관측 봉만 사용, look-ahead/미확정 봉은 droppedUnclosed로 분모·분자 제외(futureOrUnclosedBars)"
+ },
+ "probe": {
+  "path": "tools/app-audit/out/probe-signal-eval-wide-window-slot-counting.ts",
+  "output": "tools/app-audit/out/probe-signal-eval-wide-window-slot-counting.json",
+  "boundaries": {
+   "b1999": {
+    "slots": 1999,
+    "denominator": 1999,
+    "ratio": 0.0005,
+    "reason": null,
+    "counting": "ARITHMETIC"
+   },
+   "b2000": {
+    "slots": 2000,
+    "denominator": 2000,
+    "ratio": 0.0005,
+    "reason": null,
+    "counting": "ARITHMETIC"
+   },
+   "b2001": {
+    "slots": 2001,
+    "denominator": 2001,
+    "ratio": null,
+    "reason": "EVALUATION_WINDOW_TOO_WIDE",
+    "counting": "ARITHMETIC"
+   },
+   "zero": {
+    "denominator": 0,
+    "ratio": null,
+    "reason": "NO_EXPECTED_SLOTS"
+   }
+  },
+  "wide": {
+   "slots": 35040,
+   "elapsedMs": 0,
+   "denominator": 35040,
+   "reason": "EVALUATION_WINDOW_TOO_WIDE"
+  },
+  "calendar": {
+   "sessionSlots": 25,
+   "guard": {
+    "slots": null,
+    "denominator": null,
+    "reason": "CALENDAR_WINDOW_TOO_WIDE"
+   }
+  },
+  "realWide": {
+   "accepted": 80,
+   "denominator": 2960,
+   "ratio": null,
+   "reason": "EVALUATION_WINDOW_TOO_WIDE",
+   "classes": {
+    "positive": 78,
+    "zero": 2,
+    "null": 0,
+    "missingField": 0
+   }
+  },
+  "checks": {
+   "boundary1999": true,
+   "boundary2000": true,
+   "boundary2001": true,
+   "zeroSlots": true,
+   "wideIsArithmetic": true,
+   "wideKeepsCounts": true,
+   "calendarSessions": true,
+   "calendarGuard": true,
+   "realWideKeepsClasses": true,
+   "round18Preserved": true
+  }
+ },
+ "reaggregation": {
+  "round18Preservation": {
+   "recordedResolved": 11,
+   "replayResolved": 12,
+   "matched": 11,
+   "mismatched": 0,
+   "notReplayed": [],
+   "accountingIdentityHolds": true,
+   "counts": {
+    "resolved": 12,
+    "pending": 0,
+    "missing": 0,
+    "conflicts": 0,
+    "errors": 0
+   },
+   "rerun": {
+    "conflicts": 12,
+    "pending": 0,
+    "storedOutcomesUnchanged": 12,
+    "storedOutcomeTotal": 12
+   }
+  },
+  "boundaryTable": "1999→1999/0.0005, 2000→2000/0.0005, 2001→2001/null(TOO_WIDE), 0→0/null(NO_EXPECTED_SLOTS)",
+  "realWideWindow": {
+   "denominator": 2960,
+   "classes": {
+    "positive": 78,
+    "zero": 2,
+    "null": 0,
+    "missingField": 0
+   },
+   "ratio": null
+  },
+  "identities": {
+   "exclusiveClassesSum": true,
+   "input = resolved + alreadyResolved + pending + missing + conflicts + errors": true,
+   "detected = missingConfirmed + noTrade + unverified + sourceUnavailable": "유지(24차 회귀)",
+   "missingSlotsBefore = recovered + residual + unresolved": "유지(22차 회귀)"
+  }
+ },
+ "findings": [
+  {
+   "id": "F1",
+   "kind": "PERF",
+   "detail": "기존 구현은 최대 4,000슬롯 배열을 만들어 상한을 판정했다 → 산술 slotCount로 대체해 광폭 구간에서도 메모리 O(1)"
+  },
+  {
+   "id": "F2",
+   "kind": "BUGFIX",
+   "detail": "달력 expectedSlotStarts는 400일 가드로 조용히 절단될 수 있었다 → 일수 초과를 CALENDAR_WINDOW_TOO_WIDE로 명시(부분 계수로 오판하지 않음)"
+  },
+  {
+   "id": "F3",
+   "kind": "HONESTY",
+   "detail": "분모를 모를 때 denominatorSlots=null·missingSlots=null. 0으로 채우거나 0%로 표시하지 않는다"
+  },
+  {
+   "id": "F4",
+   "kind": "BOUNDARY",
+   "detail": "2,001 슬롯에서도 이미 센 분모·분자·분류는 보존하고 ratio만 null로 둔다(정보 손실 없음)"
+  }
+ ],
+ "tests": {
+  "newWideWindow": {
+   "file": "api-server/src/services/scanner-wide-window-slot-counting.test.ts",
+   "count": 12,
+   "result": "12/12 PASS",
+   "registeredIn": "api-server/test.mjs groups.unit"
+  },
+  "backendTypecheck": "0 errors",
+  "backendUnit": "2985/2985 PASS (fail 0)",
+  "frontend": {
+   "typecheck": "0 errors",
+   "unit": "397/397 PASS (fail 0)",
+   "build": "vite build PASS"
+  }
+ },
+ "contractsPreserved": [
+  "15차: 확정봉 이후 실제 봉, 미결 EXPIRED, 금액 null",
+  "16차: 배치 항등식",
+  "18차: 확정 11건 보존(matched 11 / mismatched 0)",
+  "22차: 원장 원자성·손상 fail-closed·barHash/volumeHash",
+  "23차: 3단계 공백 판정",
+  "24차: volume 4상태·단위",
+  "25차: ZERO 봉 확정 금지·targetBeforeStop=null",
+  "26차: 6분류 합 = 분모",
+  "27차: 3축 표본 상태·notJudged·DESCRIPTIVE_ONLY_NO_THRESHOLD"
+ ],
+ "notClaimed": [
+  "승률",
+  "수익성",
+  "예측력",
+  "체결 확률",
+  "유동성",
+  "통계적 유의성"
+ ],
+ "limitations": [
+  "슬롯 계수는 상한 초과 시에도 수치를 보존하지만 ratio는 null이다(임계값 정책 미확정)",
+  "달력 400일 초과 구간은 여전히 분모 불명(null) — 장기 백필 설계는 별도 과제",
+  "실 표본은 Bitget MEMEUSDT 15m 80봉과 18차 replay 12건뿐이다",
+  "슬롯 계수 모듈은 스케줄러·라우트·DB에 미연결"
+ ],
+ "blockedPreserved": [
+  "P0-DEPLOY-SHA-LINEAGE",
+  "P1-AUTHENTICATED-READONLY-PROBE",
+  "P2-2-MOBILE-PC-UI-VERIFY",
+  "E2E-AUTHENTICATED-USER-FLOW",
+  "P3-RESEARCH-LOOP-HASH",
+  "P3-STAGE6-H1",
+  "P3-SCANNER-FEED-EVAL-EVIDENCE"
+ ],
+ "approvalWaiting": [
+  "P1-1-LOOP-SCHEDULER"
+ ],
+ "holdout": "15m Virgin Holdout(2026-09-01~2026-10-09) 미개봉·미조회, 1H research_hold 유지"
+}

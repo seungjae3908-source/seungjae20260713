@@ -1,0 +1,127 @@
+{
+  "round": 24,
+  "task": "P3-SIGNAL-EVAL-NO-TRADE-EVIDENCE",
+  "completedAtIso": "2026-12-03T00:05:00.000Z",
+  "chain": "23차 P3-SIGNAL-EVAL-CONTINUITY-GAP → 24차 P3-SIGNAL-EVAL-NO-TRADE-EVIDENCE",
+  "probe": "tools/app-audit/out/probe-signal-eval-no-trade-evidence.ts → .json",
+  "implementation": {
+    "rawBar": "RawSourceBar에 volume·turnover 추가. undefined=필드 미제공, null=제공되었으나 null/빈 문자열/비수치, 0=명시적 0. null/미제공을 0으로 바꾸지 않는다(volumeValueOf가 Number(null)===0 함정 회피)",
+    "volumeState": "POSITIVE | ZERO | NULL | MISSING — volumeStateOf()",
+    "provenance": "volumeEvidence{checkedBars, provided, positive, zero, nullValue, missingField, turnoverProvided, turnoverMissingField, volumeUnit, turnoverUnit, neighborZeroVolumeCandidates}",
+    "units": "volumeUnitOf: CRYPTO_*=BASE_ASSET, KR/US=SHARES, 미상=UNKNOWN. turnoverUnitOf: CRYPTO_*=QUOTE_ASSET, 주식=null(미제공)",
+    "stages": "RecoveryStageSummary에 noTrade 추가 — detected = missingConfirmed + noTrade + unverified + sourceUnavailable, recoveredCount = missingConfirmed + noTrade",
+    "noTradeRule": "원천이 '명시적 0 거래 봉'을 제공한 슬롯만 noTrade(결측 아님, 봉은 존재·평가에 사용). volume 미제공/null/조회실패는 noTrade로 확정하지 않는다",
+    "hashPolicy": "기존 barHash=sha256(sourceTimestamp|OHLC) 계약 불변. 별도 volumeEvidenceHash=sha256(sourceTimestamp|volumeState|volume|turnover) + 원장 recovered[].volumeHash로 검증(22차 레코드에는 없으므로 하위 호환)",
+    "ledger": "recovered[]에 volume/turnover/volumeState/volumeHash, record에 volumeEvidence 기록. rawBarsFromRecord가 원본 값 복원 + volumeHash 재검증(불일치 시 VOLUME_HASH_MISMATCH)",
+    "parsers": "Bitget volume=row[5]·quoteVolume=row[6], Upbit candle_acc_trade_volume·candle_acc_trade_price, Yahoo quote.volume(있으면). 변환·반올림 없음"
+  },
+  "requiredScenarios": {
+    "zeroNullMissing": { "provided": 80, "positive": 67, "zero": 13, "nullValue": 0, "missingField": 0, "identity": "positive+zero+null+missing === checkedBars" },
+    "zeroVolumeNormalCandle": { "accepted": 80, "zeroVolumeBars": 13, "note": "volume 0이어도 OHLC가 유효하면 봉을 채택한다" },
+    "positiveVolumeInvalidOhlc": { "fetched": 2, "accepted": 1, "droppedInvalid": 1, "note": "volume>0은 무효 OHLC를 구제하지 않는다" },
+    "volumeWithoutTurnover": { "turnoverProvided": 80, "turnoverMissingField": 0, "stockTurnoverUnit": null, "note": "Yahoo 차트는 turnover 미제공 → 미제공으로 남긴다" },
+    "exchangeUnits": {
+      "futures": { "volumeUnit": "BASE_ASSET", "turnoverUnit": "QUOTE_ASSET" },
+      "spot": { "volumeUnit": "BASE_ASSET", "turnoverUnit": "QUOTE_ASSET", "sample": "volume 6.9141226 / turnover 550542292.72 (KRW)" },
+      "stock": { "volumeUnit": "SHARES", "turnoverUnit": null }
+    },
+    "failureVsNoTrade": { "rateLimited": { "recovered": 0, "residual": 0, "unresolved": 2, "noTrade": 0 }, "note": "조회 실패는 무거래로 확정하지 않는다" },
+    "restartVolumePreserved": {
+      "recordedVolumes": [{ "slotIso": "2026-12-02T04:45:00.000Z", "volume": 0, "turnover": 0, "volumeState": "ZERO" }, { "slotIso": "2026-12-02T05:00:00.000Z", "volume": 18881, "turnover": 5.5019234, "volumeState": "POSITIVE" }],
+      "restored": [{ "volume": 0, "turnover": 0 }, { "volume": 18881, "turnover": 5.5019234 }],
+      "barHashUnchangedByVolume": true,
+      "volumeValuesMatchSource": true,
+      "tamperDetected": "SCANNER_RECOVERY_LEDGER_VOLUME_HASH_MISMATCH:2026-12-02T04:45:00.000Z",
+      "restart": { "childPid": 4187232, "reused": true, "fetches": 0, "recordsAfter": 1, "duplicateKeys": [] }
+    }
+  },
+  "noTradeSplitEvidence": {
+    "realSource": { "market": "CRYPTO_FUTURES", "symbol": "MEMEUSDT", "source": "bitget-public:history-candles?productType=USDT-FUTURES", "fetched": 80, "accepted": 80 },
+    "realZeroVolumeBars": 13,
+    "firstPassDeliveryLoss": { "removed": ["0 거래 봉 1개", "정상 봉 1개"], "candidates": ["2026-12-02T04:45:00.000Z", "2026-12-02T05:00:00.000Z"] },
+    "stages": { "detected": 2, "sourceVerified": 2, "missingConfirmed": 1, "noTrade": 1, "unverified": 0, "sourceUnavailable": 0, "evidenceKind": "CONTINUITY" },
+    "identity": { "detected": 2, "missingConfirmed+noTrade+unverified+sourceUnavailable": 2, "recovered+residual+unresolved": 2 },
+    "recovered": [{ "slotIso": "2026-12-02T04:45:00.000Z", "volume": 0, "volumeState": "ZERO" }, { "slotIso": "2026-12-02T05:00:00.000Z", "volume": 18881, "volumeState": "POSITIVE" }],
+    "missingVolumeOrNull": { "noTrade": 0, "missingConfirmed": 2, "missingField": 2, "nullValue": 2, "note": "미제공·null은 NO_TRADE로 확정하지 않는다" }
+  },
+  "round18Preservation": {
+    "recordedResolved": 11,
+    "replayResolved": 12,
+    "matched": 11,
+    "mismatched": 0,
+    "notReplayed": 0,
+    "accountingIdentityHolds": true,
+    "counts": { "resolved": 12, "pending": 0, "missing": 0, "conflicts": 0, "errors": 0 },
+    "volumeEvidenceInBatch": "0건 — 18차 구간에 연속성 후보가 없어 복구 자체가 없었다(억지 후보 생성 없음)",
+    "rerun": { "conflicts": 12, "pending": 0, "storedOutcomesUnchanged": 12, "storedOutcomeTotal": 12 }
+  },
+  "findings": [
+    { "id": "F1", "status": "DONE", "detail": "volume/turnover 원본 보존 + 0/null/미제공 3분리. Number(null)===0 함정을 volumeValueOf로 차단(null이 0이 되지 않음)." },
+    { "id": "F2", "status": "DONE", "detail": "NO_TRADE 분리: 원천이 명시적 0 거래 봉을 준 슬롯만 noTrade로 세고(봉은 존재·평가 사용), volume 미제공/null/조회실패는 noTrade로 확정하지 않는다. stages 항등식 확장." },
+    { "id": "F3", "status": "DONE", "detail": "barHash 계약 불변 + 별도 volumeEvidenceHash로 volume/turnover 변조 감지(원장 재사용 시 재검증, 22차 레코드는 하위 호환)." },
+    { "id": "F4", "status": "OBSERVED", "detail": "실측: Bitget MEMEUSDT 15m 80봉 중 13봉이 실제 volume=0(quoteVolume=0)이고 OHLC는 존재한다. 반면 Upbit KRW 6종 표본에서는 0 거래 봉이 관측되지 않았다(최소 volume 1.9e-07)." },
+    { "id": "F5", "status": "HONEST_LIMIT", "detail": "봉 자체가 없고 이웃 volume만 0인 경우는 여전히 UNVERIFIED_MISSING이다(원천별 무거래 봉 생략 정책 미확인). NO_TRADE 확정 경로의 실사용 빈도는 낮다." },
+    { "id": "F6", "status": "HONEST_LIMIT", "detail": "0 거래 봉의 OHLC를 손절/목표 도달 판정에 그대로 쓰고 있다 — 실제 체결 가능성이 없는 가격일 수 있다 → 25차 과제로 등록." }
+  ],
+  "tests": {
+    "newVolumeEvidence": { "file": "api-server/src/services/scanner-volume-evidence.test.ts", "count": 12, "result": "12/12 PASS", "registeredIn": "api-server/test.mjs groups.unit" },
+    "continuity": "9/9 PASS (stages에 noTrade 추가 반영)",
+    "recovery": "11/11 PASS",
+    "ledger": "11/11 PASS",
+    "calendar": "9/9 PASS",
+    "postBars4market": "11/11 PASS",
+    "postBars": "12/12 PASS",
+    "backendTypecheck": "0 errors",
+    "backendUnit": "2933/2933 PASS (fail 0)",
+    "frontend": { "typecheck": "0 errors", "unit": "397/397 PASS", "build": "vite build PASS" }
+  },
+  "contractsPreserved": {
+    "barHashContractUnchanged": true,
+    "confirmedOnlyAfterClosedBar": true,
+    "lookAheadBlocked": true,
+    "syntheticBarsBlocked": true,
+    "longOnlyDirection": true,
+    "undecidedIsExpired": true,
+    "intrabarConflictTargetBeforeStopNull": true,
+    "moneyFieldsNull": true,
+    "scanOutcomeIdempotency": true,
+    "identityConflictBlocked": true,
+    "ledgerAtomicityCorruptionReuse": true,
+    "threeStageContinuity": true,
+    "missingSlotsIdentity": "recovered + residual + unresolved = 2+0+0 = 2 = missingSlotsBefore",
+    "stageIdentity": "missingConfirmed + noTrade + unverified + sourceUnavailable = 1+1+0+0 = 2 = detected",
+    "accountingIdentity": "input 12 = accounted 12",
+    "profitabilityClaimed": false,
+    "executionAuthority": "NONE"
+  },
+  "protectedIntegrity": {
+    "head": "1c9124231",
+    "branch": "agent/research-ui-markets-20261202",
+    "crontabLines": 42,
+    "crontabSha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+    "btcGridDaemonPid": 4022323,
+    "btcGridDaemonAlive": true,
+    "fundingV2Sha256Prefix": "923103039780502db694",
+    "derivativesSuiteSha256Prefix": "c63bc2256862474e7eb6",
+    "protectedManifestSha256Prefix": "de7a7335cbdc9f373cab",
+    "stage2Sha256sums": "42/42 OK",
+    "pm2Online": 26,
+    "healthz": "200 on :8080",
+    "scannerSourceSha256Prefix": "e2194b3f82394c10a0d7b239e48b8c82a19b0b1e",
+    "frozenSha256": "이 작업 트리에서 발견되지 않아 '확인 불가'로 정직 기록",
+    "restartDeployMergePush": "미수행(보호 조건)"
+  },
+  "blockedPreserved": ["P0-DEPLOY-SHA-LINEAGE", "P1-AUTHENTICATED-READONLY-PROBE", "P2-2-MOBILE-PC-UI-VERIFY", "E2E-AUTHENTICATED-USER-FLOW", "P3-RESEARCH-LOOP-HASH", "P3-STAGE6-H1", "P3-SCANNER-FEED-EVAL-EVIDENCE"],
+  "approvalWaiting": ["P1-1-LOOP-SCHEDULER"],
+  "notClaimed": ["승률", "수익성", "예측력", "전략 우위", "NO_TRADE 일반화"],
+  "limitations": [
+    "NO_TRADE는 원천이 0 거래 봉을 제공할 때만 쓴다. 봉 부재 + 이웃 0 volume은 여전히 UNVERIFIED다.",
+    "원천이 무거래 구간 봉을 생략하는 정책과 전달 유실은 완전히 분리되지 않는다.",
+    "Bitget MEMEUSDT 단일 심볼·최근 약 20시간 실측. Upbit 6종 표본에서는 0 거래 봉이 없었다.",
+    "0 거래 봉의 OHLC를 평가에 그대로 쓰는 문제는 미해결(25차 과제).",
+    "원장/복구/연속성은 스케줄러·API·DB에 미연결(오프라인 계약만).",
+    "1차 응답 유실은 실제 봉을 빼서 재현했다. KRX 달력 CURATED, 실 관측 2026-12-01~03.",
+    "bridge-sync는 PM2 online 구 코드로 계속 실행 중(14차 수정은 자연 재시작 시 적용)."
+  ],
+  "holdout": "15m Virgin Holdout(2026-09-01~2026-10-09) 미개봉."
+}

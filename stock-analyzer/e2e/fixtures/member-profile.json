@@ -1,0 +1,18 @@
+{
+  "note": "읽기 전용 게이트용 프로필 픽스처. 실제 계정 행에서 민감필드만 제거해 1회 추출.",
+  "profile": {
+    "id": "d9e3e12e-5cd1-4f52-9973-259f7753694d",
+    "display_name": "ScannerTest",
+    "role": "admin",
+    "status": "approved",
+    "approved_at": "2026-10-17T09:48:18.539014+00:00",
+    "approved_by": "b4331ad7-fde3-444f-bdb3-a4de3cdbdbe4",
+    "last_login_at": null,
+    "created_at": "2026-10-17T09:47:26.02255+00:00",
+    "updated_at": "2026-10-17T09:49:33.852984+00:00",
+    "membership_level": "admin",
+    "is_active": true,
+    "permissions_updated_at": "2026-10-17T09:49:33.852984+00:00",
+    "membership_expires_at": "2099-12-31T23:59:59+00:00"
+  }
+}

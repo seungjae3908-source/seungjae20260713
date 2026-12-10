@@ -1,0 +1,442 @@
+import { logger } from '../lib/logger';
+import { deliverMemberNotification } from './notification.service';
+import {
+  buildTelegramSignalIntelligenceInput,
+  collectTelegramSignalIntelligence,
+  type TelegramSignalDeliveryContext,
+  type TelegramSignalIntelligenceEvidence,
+} from './telegram-investment-intelligence.service';
+import {
+  fanoutMemberHoldingScannerAlert,
+  type MemberHoldingProducerSummary,
+} from './member-holdings-telegram-producer.service';
+import type { ScannerAlertCandidate } from './scanner-signal.types';
+import {
+  telegramMarketRoomChatId,
+  telegramMarketRoomForLane,
+  telegramStockLaneForMarket,
+  type TelegramMarketRoom,
+} from './telegram-market-room.service';
+import { markTelegramSignalAnnounced } from './telegram-signal-followup.service';
+import {
+  sendTelegramAlert,
+  sendTelegramAlertWithReceipt,
+  type TelegramAlertInput,
+  type TelegramAlertResult,
+  type TelegramDeliveryReceipt,
+} from './telegram-notification.service';
+import {
+  evaluateTelegramSignalFreshness,
+  type TelegramSignalFreshness,
+} from './telegram-signal-freshness.service';
+
+export type ScannerTelegramSender = (
+  input: TelegramAlertInput,
+) => Promise<TelegramAlertResult>;
+
+export type ScannerTelegramRoom = TelegramMarketRoom;
+export type ScannerTelegramRoomResolver = (room: ScannerTelegramRoom) => string | null;
+export type ScannerMemberHoldingProducer = (
+  alert: ScannerAlertCandidate,
+) => Promise<MemberHoldingProducerSummary>;
+export type ScannerTelegramDeliveryContext = TelegramSignalDeliveryContext & {
+  memberId?: string;
+};
+export type ScannerMemberNotificationDeliverer = typeof deliverMemberNotification;
+
+const MAX_RICH_ALERTS_PER_BATCH = 3;
+/**
+ * 텔레그램 스캐너 알림 발송이 명시적으로 활성화되었는지 확인.
+ * - LIVE_TELEGRAM_ACTIVATION_APPROVED === 'true'  (운영 게이트)
+ * - 또는 TELEGRAM_INTELLIGENCE_WORKER_ENABLED === 'true' (워커 게이트)
+ */
+export function isTelegramDeliveryActivated(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return (
+    env.LIVE_TELEGRAM_ACTIVATION_APPROVED === 'true' ||
+    env.TELEGRAM_INTELLIGENCE_WORKER_ENABLED === 'true'
+  );
+}
+
+function entryReference(alert: ScannerAlertCandidate): number | null {
+  if (!alert.entryZone) return null;
+  const { from, to } = alert.entryZone;
+  if (!Number.isFinite(from) || !Number.isFinite(to) || from <= 0 || to <= 0) return null;
+  return (from + to) / 2;
+}
+
+function planPercent(alert: ScannerAlertCandidate, price: number | null): number | null {
+  const entry = entryReference(alert);
+  if (entry == null || price == null || !Number.isFinite(price) || price <= 0) return null;
+  const raw = alert.direction === 'SHORT'
+    ? ((entry - price) / entry) * 100
+    : ((price - entry) / entry) * 100;
+  return Number(raw.toFixed(2));
+}
+
+function formatPlanPercent(value: number | null): string {
+  if (value == null) return 'N/A';
+  return `${value >= 0 ? '+' : ''}${value.toFixed(2)}%`;
+}
+
+function signalLabel(alert: ScannerAlertCandidate): string {
+  if (alert.assetClass === 'coin_futures') return alert.direction === 'SHORT' ? 'SHORT' : 'LONG';
+  return '매수';
+}
+
+function formatTargetPlan(alert: ScannerAlertCandidate): string {
+  if (!alert.targets.length) return 'N/A';
+  return alert.targets.slice(0, 3).map((target, index) =>
+    `TP${index + 1} ${target} (${formatPlanPercent(planPercent(alert, target))})`).join(' · ');
+}
+
+function tradePlanLines(alert: ScannerAlertCandidate): string[] {
+  const entry = alert.entryZone
+    ? `${alert.entryZone.from}~${alert.entryZone.to}`
+    : 'N/A';
+  const stop = alert.stopLoss == null ? 'N/A' : String(alert.stopLoss);
+  const actionState = alert.orderSubmitted || alert.exchangeRequestSent
+    ? '실행 상태 확인 필요'
+    : '주문 미제출 · 거래소 요청 없음';
+  return [
+    `신호: ${signalLabel(alert)}`,
+    `진입구간: ${entry}`,
+    `목표가: ${formatTargetPlan(alert)}`,
+    `손절/무효: ${stop} (${formatPlanPercent(planPercent(alert, alert.stopLoss))})`,
+    `주문상태: ${actionState}`,
+  ];
+}
+
+function pricePlanDetails(alert: ScannerAlertCandidate): string {
+  const lines = ['🚨 진입가능', ...tradePlanLines(alert)];
+  if (alert.evidence.length) lines.push(`판단 이유: ${alert.evidence.slice(0, 4).join(' · ')}`);
+  else lines.push('판단 이유: N/A');
+  return lines.join('\n');
+}
+
+export function scannerInAppNotificationInput(
+  alert: ScannerAlertCandidate,
+  context: ScannerTelegramDeliveryContext = {},
+): Parameters<typeof deliverMemberNotification>[0] | null {
+  const memberId = context.memberId?.trim();
+  if (!memberId) return null;
+  if (alert.assetClass === 'stock' && alert.direction !== 'LONG') return null;
+  if (alert.assetClass === 'coin_spot' && alert.direction !== 'LONG') return null;
+  if (alert.assetClass === 'coin_futures' && alert.direction !== 'LONG' && alert.direction !== 'SHORT') return null;
+  const stockLane = alert.assetClass === 'stock' ? telegramStockLaneForMarket(alert.market) : null;
+  if (alert.assetClass === 'stock' && !stockLane) return null;
+
+  const lane = alert.assetClass === 'coin_futures'
+    ? '코인선물'
+    : alert.assetClass === 'coin_spot'
+      ? '코인현물'
+      : stockLane === 'US_STOCK'
+        ? '미국주식'
+        : '국내주식';
+  const reasons = alert.evidence.map((item) => item.trim()).filter(Boolean).slice(0, 3);
+  return {
+    memberId,
+    type: alert.direction === 'SHORT' ? 'ai_sell_signal' : 'ai_strong_buy',
+    title: `검색기 ${signalLabel(alert)} 신호 · ${alert.symbol}`,
+    body: `${lane}${reasons.length ? ` · 근거 ${reasons.join(' / ')}` : ''} · 실제 주문/체결 아님`,
+    url: '/scanner',
+    app: true,
+    push: false,
+    metadata: {
+      source: 'SCANNER',
+      signalId: alert.signalId,
+      idempotencyKey: alert.idempotencyKey,
+      assetClass: alert.assetClass,
+      market: alert.market,
+      symbol: alert.symbol,
+      direction: alert.direction,
+      state: alert.state,
+      timeframe: context.timeframe ?? null,
+      generatedAt: context.generatedAt ?? null,
+    },
+  };
+}
+
+async function runScannerInAppNotification(
+  alert: ScannerAlertCandidate,
+  context: ScannerTelegramDeliveryContext,
+  deliver: ScannerMemberNotificationDeliverer,
+): Promise<void> {
+  const input = scannerInAppNotificationInput(alert, context);
+  if (!input) return;
+  try {
+    await deliver(input);
+  } catch (error) {
+    logger.warn(
+      {
+        signalId: alert.signalId,
+        memberId: input.memberId,
+        errorName: error instanceof Error ? error.name : 'UnknownError',
+      },
+      'scanner in-app notification_history delivery failed open',
+    );
+  }
+}
+
+export function scannerTelegramRoomFor(
+  alert: Pick<ScannerAlertCandidate, 'assetClass' | 'market'>,
+): ScannerTelegramRoom | null {
+  if (alert.assetClass === 'coin_spot') return telegramMarketRoomForLane('CRYPTO_SPOT');
+  if (alert.assetClass === 'coin_futures') return telegramMarketRoomForLane('CRYPTO_FUTURES');
+  if (alert.assetClass !== 'stock') return null;
+  const lane = telegramStockLaneForMarket(alert.market);
+  return lane ? telegramMarketRoomForLane(lane) : null;
+}
+
+export function scannerTelegramRoomChatId(room: ScannerTelegramRoom): string | null {
+  // Dedicated rooms are mandatory: never send a market signal to a shared legacy room.
+  return telegramMarketRoomChatId(room, process.env);
+}
+
+export function scannerTelegramInput(
+  alert: ScannerAlertCandidate,
+  resolveRoomChatId: ScannerTelegramRoomResolver = scannerTelegramRoomChatId,
+): TelegramAlertInput | null {
+  if (alert.state !== 'APPROVAL_PENDING' && alert.state !== 'READY_FOR_APPROVAL') return null;
+
+  const room = scannerTelegramRoomFor(alert);
+  if (!room) return null;
+  const destinationChatId = resolveRoomChatId(room);
+  if (!destinationChatId) return null;
+
+  if (alert.assetClass === 'stock') {
+    if (alert.direction !== 'LONG') return null;
+    return {
+      type: 'strong_buy',
+      symbol: alert.symbol,
+      market: alert.market,
+      details: pricePlanDetails(alert),
+      dedupeKey: alert.idempotencyKey,
+      destinationChatId,
+    };
+  }
+
+  if (alert.assetClass === 'coin_spot') {
+    if (alert.direction !== 'LONG') return null;
+    return {
+      type: 'crypto_spot_buy',
+      symbol: alert.symbol,
+      market: alert.market,
+      details: pricePlanDetails(alert),
+      dedupeKey: alert.idempotencyKey,
+      destinationChatId,
+    };
+  }
+
+  if (alert.assetClass === 'coin_futures') {
+    if (alert.direction !== 'LONG' && alert.direction !== 'SHORT') return null;
+    return {
+      type: alert.direction === 'LONG' ? 'crypto_futures_long' : 'crypto_futures_short',
+      symbol: alert.symbol,
+      market: alert.market,
+      details: pricePlanDetails(alert),
+      dedupeKey: alert.idempotencyKey,
+      destinationChatId,
+    };
+  }
+
+  return null;
+}
+
+function normalizeRichTradePlan(
+  input: TelegramAlertInput,
+  alert: ScannerAlertCandidate,
+): TelegramAlertInput {
+  if (!input.details) return input;
+  const lines = input.details.split('\n');
+  // buildTelegramSignalIntelligenceInput puts its legacy compact price-plan on
+  // line 2. Replace only that canonical line so evidence/news/AI stay intact.
+  if (lines.length >= 2) lines.splice(1, 1, ...tradePlanLines(alert));
+  else lines.push(...tradePlanLines(alert));
+  return { ...input, details: lines.join('\n') };
+}
+
+function removeStaleTelegramOrderButtons(buttons: TelegramAlertInput['buttons']): TelegramAlertInput['buttons'] {
+  if (!buttons) return buttons;
+  // Keep charts and news links, but never render a stale order-review button.
+  return buttons.map((row) => row.filter((button) => {
+    try {
+      const parsed = new URL(button.url);
+      return parsed.pathname.replace(/\/+$/u, '') !== '/telegram-order';
+    } catch {
+      return false;
+    }
+  })).filter((row) => row.length > 0);
+}
+
+function freshnessWarning(freshness: TelegramSignalFreshness): string | null {
+  if (freshness.status === 'FRESH') return null;
+  if (freshness.status === 'PARTIAL') return '⚠️ 일부 Evidence 미확인 · 표시된 근거만 사용';
+  return '⛔ 재검증 전 실시간 신호로 사용 금지';
+}
+
+export function addTelegramSignalFreshness(
+  input: TelegramAlertInput,
+  alert: ScannerAlertCandidate,
+  context: TelegramSignalDeliveryContext,
+  evidence: TelegramSignalIntelligenceEvidence | null = null,
+  nowMs?: number,
+): TelegramAlertInput {
+  const freshness = evaluateTelegramSignalFreshness({
+    generatedAt: context.generatedAt,
+    expiresAt: alert.expiresAt,
+    chart: evidence?.chart ?? null,
+    warnings: evidence?.warnings ?? [],
+    nowMs,
+  });
+  const warning = freshnessWarning(freshness);
+  const lines = input.details ? input.details.split('\n') : [];
+
+  if (freshness.status !== 'FRESH' && warning) lines.push(warning);
+  const actionable = freshness.status === 'FRESH'
+    && (alert.state === 'APPROVAL_PENDING' || alert.state === 'READY_FOR_APPROVAL')
+    && !alert.orderSubmitted && !alert.exchangeRequestSent;
+  return {
+    ...input,
+    details: lines.join('\n'),
+    buttons: actionable ? input.buttons : removeStaleTelegramOrderButtons(input.buttons),
+  };
+}
+
+async function richInput(
+  base: TelegramAlertInput,
+  alert: ScannerAlertCandidate,
+  context: TelegramSignalDeliveryContext,
+): Promise<TelegramAlertInput> {
+  if (process.env.TELEGRAM_SIGNAL_RICH_MEDIA_ENABLED !== 'true') {
+    return addTelegramSignalFreshness(base, alert, context);
+  }
+  try {
+    const evidence = await collectTelegramSignalIntelligence(alert, context);
+    return addTelegramSignalFreshness(
+      normalizeRichTradePlan(
+        buildTelegramSignalIntelligenceInput(base, alert, evidence, context),
+        alert,
+      ),
+      alert,
+      context,
+      evidence,
+    );
+  } catch (error) {
+    logger.warn(
+      { signalId: alert.signalId, errorName: error instanceof Error ? error.name : 'UnknownError' },
+      'scanner Telegram rich evidence unavailable; falling back to base alert',
+    );
+    return addTelegramSignalFreshness(base, alert, context);
+  }
+}
+
+async function runMemberHoldingProducer(
+  alert: ScannerAlertCandidate,
+  producer: ScannerMemberHoldingProducer,
+): Promise<void> {
+  try {
+    const result = await producer(alert);
+    if (result.status === 'DISABLED' || result.status === 'UNSUPPORTED_ASSET') return;
+    logger.info(
+      {
+        symbol: alert.symbol,
+        memberHoldingsStatus: result.status,
+        matchedCount: result.matchedCount,
+        policyCount: result.policyCount,
+        skippedCount: result.skippedCount,
+        errorCount: result.errorCount,
+      },
+      'member holdings Telegram producer evaluated scanner alert',
+    );
+  } catch (error) {
+    logger.warn(
+      {
+        symbol: alert.symbol,
+        errorName: error instanceof Error ? error.name : 'UnknownError',
+      },
+      'member holdings Telegram producer failed closed',
+    );
+  }
+}
+
+export async function deliverScannerTelegramAlerts(
+  alerts: ScannerAlertCandidate[],
+  sender: ScannerTelegramSender = sendTelegramAlert,
+  resolveRoomChatId: ScannerTelegramRoomResolver = scannerTelegramRoomChatId,
+  context: ScannerTelegramDeliveryContext = {},
+  memberHoldingProducer: ScannerMemberHoldingProducer = fanoutMemberHoldingScannerAlert,
+  memberNotificationDeliverer: ScannerMemberNotificationDeliverer = deliverMemberNotification,
+): Promise<void> {
+  if (alerts.length === 0) return;
+
+  // 실운영 게이트: 명시적 활성화가 없으면 텔레그램 시도 없이 in-app 만 실행.
+  // 테스트/모킹 경로(sender !== sendTelegramAlert)는 그대로 통과시켜 기존 계약 유지.
+  if (sender === sendTelegramAlert && !isTelegramDeliveryActivated()) {
+    await Promise.all(
+      alerts.map((alert) =>
+        runScannerInAppNotification(alert, context, memberNotificationDeliverer),
+      ),
+    );
+    return;
+  }
+
+  await Promise.all(alerts.map(async (alert, index) => {
+    // Central app history is member-scoped to the authenticated scanner caller
+    // and uses the existing notification_history writer. Push remains disabled.
+    const inAppEvaluation = runScannerInAppNotification(alert, context, memberNotificationDeliverer);
+    // Start the independently default-off member path without serializing the
+    // existing public-room path behind member DB/quote/Telegram latency.
+    const memberEvaluation = runMemberHoldingProducer(alert, memberHoldingProducer);
+
+    const base = scannerTelegramInput(alert, resolveRoomChatId);
+    if (!base) {
+      await Promise.all([inAppEvaluation, memberEvaluation]);
+      return;
+    }
+    const input = index < MAX_RICH_ALERTS_PER_BATCH
+      ? await richInput(base, alert, context)
+      : addTelegramSignalFreshness(base, alert, context);
+
+    let result: TelegramAlertResult;
+    let receipt: TelegramDeliveryReceipt | null = null;
+    try {
+      if (sender === sendTelegramAlert) {
+        const tracked = await sendTelegramAlertWithReceipt(input);
+        result = tracked.ok ? { ok: true, attempts: tracked.attempts } : tracked;
+        receipt = tracked.ok ? tracked.receipt : null;
+      } else {
+        result = await sender(input);
+      }
+    } catch (error) {
+      logger.warn(
+        {
+          alertType: input.type,
+          errorName: error instanceof Error ? error.name : 'UnknownError',
+        },
+        'scanner Telegram delivery failed open',
+      );
+      await Promise.all([inAppEvaluation, memberEvaluation]);
+      return;
+    }
+
+    if (result.ok) {
+      try {
+        await markTelegramSignalAnnounced(alert, Date.now(), undefined, receipt);
+      } catch (error) {
+        logger.warn(
+          {
+            signalId: alert.signalId,
+            alertType: input.type,
+            errorName: error instanceof Error ? error.name : 'UnknownError',
+          },
+          'scanner Telegram initial alert lacks durable followup checkpoint; failing closed until persistence recovers',
+        );
+        await Promise.all([inAppEvaluation, memberEvaluation]);
+        throw error;
+      }
+    }
+    await Promise.all([inAppEvaluation, memberEvaluation]);
+  }));
+}

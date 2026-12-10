@@ -1,0 +1,172 @@
+{
+  "round": 81,
+  "title": "인증된 QA 환경 준비도 확인 및 D3 번들 시차 계약 기록",
+  "mode": "READ_ONLY_READINESS_AND_CONTRACT_RECORD",
+  "protection": {
+    "before": {
+      "branch": "agent/research-ui-markets-20261202",
+      "head": "1c9124231",
+      "runResearchLoopSha256Prefix": "a68fe0574353ac3d",
+      "apiServerTestMjsSha256Prefix": "41502071bb5a34d5",
+      "stockAnalyzerPackageJsonSha256Prefix": "6ab7b4d9d82ab9ee",
+      "cronLines": 42,
+      "cronSha1Prefix": "d4fb761517bd",
+      "pm2": "26/26 online",
+      "stockAppRestartTime": 60,
+      "healthz": 200,
+      "apiHealth": 200,
+      "btcGridPid": 4022323,
+      "queueSha256Prefix": "c1f5efd3a17c",
+      "liveLocks": "executionAuthority=NONE, LIVE_TRADING=false, AUTO_TRADING=false, arm file absent",
+      "dashboard": { "P": 8, "S": 76, "B": 46, "N": 1, "percent": 6.2 }
+    },
+    "after": "IDENTICAL",
+    "mismatches": 0
+  },
+  "qaReadiness": {
+    "verdict": "BLOCKED",
+    "staging": {
+      "seungjaeStagingInPm2": false,
+      "pm2Total": 26,
+      "listeningPorts": ["0.0.0.0:3000 (kiwoom-proxy)", "0.0.0.0:8080 (stock-app)"],
+      "qaPortsOpen": [],
+      "definitionOnly": "/opt/stock-app/ecosystem.config.js seungjae-staging (script=/opt dist, cwd=/opt/stock-app/api-server, env_file=/opt/.env)"
+    },
+    "qaDatabase": {
+      "separated": false,
+      "evidence": {
+        "SUPABASE_URL": "identical across workspace .env, /opt .env, .env.production",
+        "SUPABASE_SERVICE_ROLE_KEY": "identical across all three",
+        "SUPABASE_ANON_KEY": "identical ws/opt, differs in .env.production"
+      },
+      "implication": "single shared Supabase project => write verification prohibited"
+    },
+    "qaAccount": {
+      "storageStateFile": "ABSENT (/root/.config/qa-readonly-storage-state.json)",
+      "qaDirs": "none",
+      "qaEnvKeys": { "workspace": 0, "opt": 0, "envProduction": 0 },
+      "verdict": "ABSENT — no account provided; creation/login prohibited"
+    },
+    "sessionValidity": "NOT_VERIFIABLE (no account); would need GET /api/auth/profile after approved login",
+    "authBoundary": "BLOCKED_AUTH_REQUIRED for every data endpoint measured in rounds 79-80"
+  },
+  "d3ContractDiff": {
+    "artifacts": {
+      "source": "HEAD 1c9124231 + uncommitted",
+      "optApiBundle": { "time": "2026-11-30 09:27", "nonTestSrcNewer": 27 },
+      "workspaceDist": { "time": "2026-11-20 20:45" },
+      "feBuild": { "time": "2026-12-04 16:11", "feSrcNewer": 140 }
+    },
+    "note": "both artifacts are stale relative to source; FE is newer than API bundle but still behind source",
+    "items": [
+      {
+        "id": 1,
+        "contract": "futures candle ascending sort",
+        "source": "PRESENT (.sort((left,right)=>...))",
+        "optBundle": "ABSENT (.sort( missing; .reverse() present in handler region)",
+        "feBuild": "n/a",
+        "impact": "runtime ordering defect reproducible (Round 68 fix not deployed)",
+        "status": "CONFIRMED"
+      },
+      {
+        "id": 2,
+        "contract": "candle time=null filter",
+        "source": "PRESENT (.filter(candle.time != null))",
+        "optBundle": "ABSENT (.filter( missing)",
+        "feBuild": "n/a",
+        "impact": "null-time bars can surface as latest bar",
+        "status": "CONFIRMED"
+      },
+      {
+        "id": 3,
+        "contract": "spot candles tf=1D/1W/1M",
+        "source": "PRESENT",
+        "optBundle": "PRESENT (candles/days=3, weeks=1, months=1, minutes=7)",
+        "feBuild": "n/a",
+        "status": "COMPATIBLE"
+      },
+      {
+        "id": 4,
+        "contract": "futures granularity allowlist (11 values)",
+        "source": "PRESENT",
+        "optBundle": "PRESENT (granularity markers)",
+        "feBuild": "n/a",
+        "status": "COMPATIBLE"
+      },
+      {
+        "id": 5,
+        "contract": "latestCandleByTime normalization (FE lib)",
+        "source": "PRESENT (chart-candle-normalizer.ts mtime 2026-12-05 09:41)",
+        "optBundle": "n/a",
+        "feBuild": "NOT_INCLUDED likely (built 2026-12-04 16:11 < source 12-05 09:41; minified name not searchable)",
+        "status": "PARTIALLY_CONFIRMED"
+      },
+      {
+        "id": 6,
+        "contract": "FE API path inventory (26 paths)",
+        "source": "n/a",
+        "optBundle": "26/26 present",
+        "feBuild": "26 used",
+        "status": "COMPATIBLE"
+      },
+      {
+        "id": 7,
+        "contract": "auth requirement",
+        "source": "requireAuthenticated",
+        "optBundle": "same",
+        "feBuild": "401 handling consistent",
+        "status": "COMPATIBLE"
+      }
+    ],
+    "deployApprovalSeparated": [
+      { "target": "/opt API bundle rebuild+deploy", "fixes": [1, 2], "risk": "HIGH", "approvalRequired": true },
+      { "target": "FE rebuild", "fixes": [5, "140 newer FE sources"], "risk": "MEDIUM", "approvalRequired": true },
+      { "target": "source changes", "fixes": [], "risk": "NONE", "note": "already fixed in source" }
+    ]
+  },
+  "authE2ePlan": {
+    "executed": false,
+    "steps": [
+      { "step": 1, "screen": "login", "api": "POST /api/auth/* then GET /api/auth/profile", "data": "session", "write": "QA account only" },
+      { "step": 2, "screen": "/ /home /market-overview", "api": "GET /api/market-overview", "write": false },
+      { "step": 3, "screen": "/stocks /stock-info /ai-chart", "api": "GET candles (4 markets)", "write": false },
+      { "step": 4, "screen": "/ai-chat /scanner", "api": "AI analysis / scanner read", "write": false },
+      { "step": 5, "screen": "/backtests /paper-trading", "api": "read existing artifacts", "write": "QA DB only" },
+      { "step": 6, "screen": "/research-center", "api": "/api/research/*", "write": false },
+      { "step": 7, "screen": "/journal /account /auto-trading", "api": "read only", "write": "never (safety locks)" }
+    ],
+    "isolationRules": [
+      "writes only when a QA-only DB/storage is confirmed; currently BLOCKED (shared Supabase)",
+      "existing stored data: read-only re-query only",
+      "orders/positions/private exchange API permanently excluded",
+      "evidence captured with secrets masked",
+      "session stored in isolated path chmod 600, never committed"
+    ]
+  },
+  "dashboard": { "P": 8, "S": 76, "B": 46, "N": 1, "percent": 6.2, "changed": false, "reason": "readiness/contract round; zero newly verified feature criteria" },
+  "nextSteps": {
+    "noApprovalNeeded": ["register D3 items 1-2 as release blockers"],
+    "approvalRequired": [
+      "issue dedicated QA account (minimum privilege)",
+      "separate QA database (project or schema isolation) + env injection",
+      "start isolated staging on separate port/cwd (new PM2 entry only)",
+      "rebuild+deploy API bundle (items 1-2) and rebuild FE (item 5 + 140 files)"
+    ],
+    "recommendedOrder": ["QA account", "isolated staging (read-only first)", "QA DB (write verification)", "bundle/FE rebuild", "authenticated E2E 7 steps"]
+  },
+  "counts": {
+    "accountsCreated": 0,
+    "loginAttempts": 0,
+    "dbConnections": 0,
+    "dbWrites": 0,
+    "stateChangingRequests": 0,
+    "externalApiCalls": 0,
+    "buildsOrDeploys": 0,
+    "pm2Actions": 0,
+    "cronChanges": 0,
+    "secretsPrinted": 0,
+    "localHttpGetProbes": 2
+  },
+  "finalState": "QA_READINESS_BLOCKED",
+  "artifacts": ["docs/app-audit-round81-report.md", "tools/app-audit/out/ai-dev-loop-round81.json", "docs/app-audit-master-dashboard.md (section 19 appended)"]
+}

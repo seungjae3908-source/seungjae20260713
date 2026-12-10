@@ -1,0 +1,94 @@
+{
+  "round": 9,
+  "task": "E2E-BACKTEST-COST-PARITY",
+  "title": "백테스트 ↔ 실비용(수수료·슬리피지·펀딩) 일치 검증",
+  "startedAt": "2026-12-02T12:20:00.000Z",
+  "finishedAt": "2026-12-02T12:45:00.000Z",
+  "mode": "read-only-probe + minimal-fix",
+  "chain": "8차 E2E-AUTOMATION-WORKER-STATE → 9차 E2E-BACKTEST-COST-PARITY",
+  "probe": {
+    "path": "tools/app-audit/out/probe-backtest-cost-parity.json",
+    "inputs": { "reference": 100, "quantity": 10, "fundingRatePerInterval": 0.0001, "fundingIntervalHours": 8, "slippageRate": 0.0005 },
+    "funding": {
+      "mismatchedRows": 5,
+      "examples": [
+        { "holdHours": 4, "paper": 0.05, "backtestBefore": 0, "backtestAfter": 0.05 },
+        { "holdHours": 20, "paper": 0.25, "backtestBefore": 0.2001, "backtestAfter": 0.25 }
+      ]
+    },
+    "slippage": { "mismatchedRows": 0 },
+    "taxPolicyRef": { "currentDistinctRefs": 1, "proposedDistinctRefs": 3 }
+  },
+  "findings": [
+    {
+      "id": "F1",
+      "area": "funding-periods",
+      "status": "FIXED",
+      "detail": "백테스트는 보유시간을 정수 펀딩 구간으로 floor해 8시간 미만 보유의 펀딩비를 0으로 계산했다. Paper 정산은 elapsedHours/intervalHours 연속(소수) 구간으로 부과하므로 동일 거래의 비용이 달랐다(4시간: 백테스트 0 vs Paper 0.05)."
+    },
+    {
+      "id": "F2",
+      "area": "funding-notional-base",
+      "status": "FIXED",
+      "detail": "백테스트 펀딩 기준액이 슬리피지가 반영된 entryPrice*quantity(risk.notionalValue)였으나 Paper는 진입 참조가(entryReferencePrice)*quantity를 쓴다. 참조가 기준으로 통일했다."
+    },
+    {
+      "id": "F3",
+      "area": "cost-policy-tax",
+      "status": "FIXED",
+      "detail": "KR 주식 매도 거래세(0.2%)가 costPolicy 해시에서 빠져 세금 가정이 다른 요청이 동일 costPolicyRef를 공유했다(3개 세율 → 1개 ref). taxRate를 costPolicy에 포함해 분리했다."
+    },
+    {
+      "id": "F4",
+      "area": "cost-component-coverage",
+      "status": "FIXED",
+      "detail": "Paper canonical은 8개 비용 컴포넌트(commission/tax/slippage/funding/spread/latency/liquidityImpact/partialFillImpact)를 요구하지만 백테스트는 4개만 모델링한다. costPolicy에 modeledCostComponents=['commission','tax','slippage','funding']를 선언해 나머지 4개에 대한 parity 주장을 차단했다."
+    },
+    {
+      "id": "F5",
+      "area": "slippage-formula",
+      "status": "NO_CHANGE_VERIFIED",
+      "detail": "백테스트의 raw/filled 가격 분리 slippageCost=max(0,rawGross-filledGross)와 Paper adverseFillPrice 기반 |fill-reference|*qty가 long/short·이익/손실 4조합에서 delta 0으로 일치했다(재작성 불필요)."
+    }
+  ],
+  "changedFiles": [
+    "api-server/src/services/backtest-engine.service.ts",
+    "api-server/src/services/backtest-paper-handoff.service.ts",
+    "api-server/src/services/backtest-cost-parity.test.ts",
+    "api-server/test.mjs"
+  ],
+  "tests": {
+    "backendTypecheck": "PASS",
+    "backendUnit": { "passed": 2805, "failed": 0 },
+    "costParityTests": { "passed": 8, "failed": 0 },
+    "frontendTypecheck": "PASS",
+    "frontendUnit": { "passed": 383, "failed": 0 },
+    "frontendBuild": "PASS"
+  },
+  "protectedIntegrity": {
+    "head": "1c9124231",
+    "crontabLines": 42,
+    "crontabSha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+    "btcGridDaemonPid": 4022323,
+    "btcGridDaemonAlive": true,
+    "frozenSha256": "e9417a2f5a33c0764a7d",
+    "pm2Online": 26,
+    "healthz": "200 (:8080)",
+    "virginHoldoutSealed": true,
+    "researchHold1h": true,
+    "runResearchLoopModified": false,
+    "deployRestartMergePushExecuted": false,
+    "executionAuthority": "NONE",
+    "liveTrading": false,
+    "liveOrdersSubmitted": 0
+  },
+  "blockedPreserved": [
+    "P0-DEPLOY-SHA-LINEAGE",
+    "P1-AUTHENTICATED-READONLY-PROBE",
+    "P2-2-MOBILE-PC-UI-VERIFY",
+    "E2E-AUTHENTICATED-USER-FLOW",
+    "P3-RESEARCH-LOOP-HASH",
+    "P3-STAGE6-H1"
+  ],
+  "nextAutoSelection": "E2E-RESEARCH-RESULT-LEDGER"
+}

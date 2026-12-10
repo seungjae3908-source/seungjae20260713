@@ -1,0 +1,126 @@
+{
+  "contract": "ai-dev-loop-round44/v1",
+  "round": 44,
+  "atKst": "2026-12-04T18:40+09:00",
+  "goal": "비보호 지속 순환 검증 — NO-CANDIDATE-REASON 완료 · 앱 전수조사/큐 보충 · 연속 처리",
+  "protectedState": {
+    "branch": "agent/research-ui-markets-20261202",
+    "head": "1c9124231",
+    "crontab": {
+      "lines": 42,
+      "sha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+      "modified": false
+    },
+    "systemdTimers": {
+      "disabledResearchTimersObserved": 9,
+      "touched": 0
+    },
+    "pm2": {
+      "online": 26,
+      "restarted": 0
+    },
+    "healthz": {
+      "port": 8080,
+      "status": 200
+    },
+    "btcGridPid": 4022323,
+    "scanner": {
+      "sha256": "e2194b3f82394c10a0d7b239e48b8c82a19b0b1e0b8636c083b7dbc6ba66b873",
+      "match": true
+    },
+    "protectedSnapshot": {
+      "count": 42,
+      "missing": 0,
+      "changedDuringCycle": 0
+    },
+    "deploy": false,
+    "mainPush": false,
+    "realOrders": 0,
+    "safety": {
+      "executionAuthority": "NONE",
+      "liveTrading": false,
+      "paidFallback": false,
+      "orderAllowed": false,
+      "productionDeployAllowed": false,
+      "pm2RestartAllowed": false,
+      "mainPushAllowed": false,
+      "legacyQueueRebuildAllowed": false,
+      "crontabEditAllowed": false,
+      "systemdTimerToggleAllowed": false
+    }
+  },
+  "noCandidateFix": {
+    "task": "P3-LOOP-NO-CANDIDATE-REASON",
+    "deepseekPatch": "후보 0건 시 NO_CANDIDATE_TASK + ledger 이벤트",
+    "regression": "동시에 selectCandidateTasksV1 에서 approvalRequired 항목을 제외 → APPROVAL_WAITING 회귀(테스트 11 실패)",
+    "operatorFix": "선택 필터 1줄 되돌림(승인 알림 유지, 실행 차단은 위험도 분류 단계) + 후보 0건 조기 반환을 재개 판정 앞으로 이동",
+    "verified": {
+      "status": "NO_CANDIDATE_TASK",
+      "candidates": [],
+      "executed": [],
+      "ledger": "NO_CANDIDATE_TASK event"
+    },
+    "tests": "79/79"
+  },
+  "resumeReasonFix": {
+    "task": "P3-LOOP-RESUME-REASON-STATUS",
+    "result": "DONE",
+    "change": "EXHAUSTED → status TASK_EXHAUSTED, DUPLICATE_RESUME/ALREADY_DONE 그대로 노출(예전엔 모두 BLOCKED_SAFETY)",
+    "crossReview": {
+      "gemini": "ok",
+      "groq": "ok",
+      "agreement": "CONFLICTING",
+      "label": "교차검토 통과"
+    },
+    "observation": "두 검토자 판정이 갈렸는데도 라벨이 \"통과\"로 나온다(계약상 bothVerified 조건만 본다) — 별도 결함 후보로 기록만 함"
+  },
+  "guardFix": {
+    "task": "P3-PATCH-GUARD-FULLFILE-SCAN",
+    "result": "DONE(운영자 즉시 수정)",
+    "change": "patch-executor 가 diff 의 \"+\" 줄만 하드가드/키유출 스캔(전체 파일 스캔 시 liveTrading=false 문구 자기탐지로 모든 패치 거부)",
+    "evidence": "PATCH_REJECTED:HARD_GUARD_IN_CONTENT:LIVE_TRADING"
+  },
+  "appAudit": {
+    "method": [
+      "런타임 라우트 스택 열거(api-server routes/index.ts import → 206 mounted routes)",
+      "프론트엔드 API 호출 리터럴 추출(stock-analyzer/src, 114건)",
+      "정적 대조 후 상위 후보 HEAD 프로브"
+    ],
+    "findings": "정적 대조 73건 불일치는 대부분 app-level 마운트(device-trust/admin/paper-journal/research) 누락으로 인한 오탐 — HEAD 프로브는 서버 응답 지연으로 중단(쓰기 0, 부작용 0)",
+    "registered": [
+      "P3-LOOP-RESUME-REASON-STATUS",
+      "P3-PATCH-GUARD-FULLFILE-SCAN"
+    ],
+    "notRegistered": "프론트엔드/API 배선 결함은 근거 부족으로 미등록(허위 항목 금지). 인증 필요 엔드포인트 전수 검증은 BLOCKED 유지.",
+    "conclusion": "이번 라운드 신규 결함 2건(둘 다 ai-dev-loop 실행 경로에서 실측) 외 앱 배선 결함 0건 → 근거 기록 후 정지"
+  },
+  "queue": {
+    "counts": {
+      "total": 72,
+      "open": 9,
+      "done": 55,
+      "blocked": 8
+    },
+    "round": 44,
+    "sha256Prefix": "4c1919a7aafe",
+    "openAllApprovalRequired": true,
+    "nonProtectedOpen": 0,
+    "blocked": 8
+  },
+  "telegram": {
+    "channel": "주입 채널(스레드 1635)",
+    "stageComplete": "SENT",
+    "failure": "SENT(1차 PATCH_REJECTED, TEST_FAILED)",
+    "loopStart": "DUPLICATE_SUPPRESSED",
+    "ops401": "미해결 유지(토큰 무변경·값 미출력)"
+  },
+  "keyLeakScan": {
+    "clean": true,
+    "hits": []
+  },
+  "honesty": [
+    "NO-CANDIDATE-REASON 은 DeepSeek 패치 단독으로 끝나지 않았다(테스트 11 회귀 → 운영자 1줄 수정).",
+    "RESUME-REASON-STATUS 는 교차검토가 CONFLICTING 이었지만 계약상 \"통과\" 라벨이 붙었다 — 통과=품질보증 아님.",
+    "앱 배선 전수조사는 인증/응답지연으로 완결되지 못했다(부분 조사)."
+  ]
+}

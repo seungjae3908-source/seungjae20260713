@@ -1,0 +1,1798 @@
+{
+  "schema": "stage4-validation-arms-v1",
+  "generatedAt": "2026-12-01T23:57:53.269Z",
+  "frozenSpecHash": "673769e1c3d346f2cc783850908cd7f5c514b987a8bbdd949634d29c7a4e949d",
+  "split": {
+    "validationAnchors": 354
+  },
+  "arms": {
+    "A": {
+      "params": {
+        "fMode": "off",
+        "cMode": "off",
+        "eMode": "off",
+        "tpAtrMult": 1,
+        "slAtrMult": 2.5,
+        "moveMult": 1,
+        "costFactor": 1
+      },
+      "costs": {
+        "maker": {
+          "trades": 67,
+          "grossBps": -1245.42,
+          "costBps": 536,
+          "fundingBps": 0.56,
+          "netBps": -1781.98,
+          "netEvBps": -26.6,
+          "netEvCi95": [
+            -65.69,
+            12.1
+          ],
+          "hitRate": 0.403,
+          "profitFactor": 0.6206,
+          "mddBps": -2400.15,
+          "mfeMeanBps": 106.82,
+          "maeMeanBps": -116.81,
+          "captureRate": -4.933,
+          "top20ProfitShare": 0.858,
+          "exitReasons": {
+            "TIME": 67
+          },
+          "folds": [
+            {
+              "fold": 1,
+              "trades": 16,
+              "startIso": "2026-11-16T15:00:00.000Z",
+              "endIso": "2026-11-18T21:00:00.000Z",
+              "netEvBps": -10.69,
+              "netBps": -170.98
+            },
+            {
+              "fold": 2,
+              "trades": 16,
+              "startIso": "2026-11-19T02:00:00.000Z",
+              "endIso": "2026-11-20T19:00:00.000Z",
+              "netEvBps": -75.93,
+              "netBps": -1214.88
+            },
+            {
+              "fold": 3,
+              "trades": 16,
+              "startIso": "2026-11-20T20:00:00.000Z",
+              "endIso": "2026-11-21T12:00:00.000Z",
+              "netEvBps": 32.58,
+              "netBps": 521.23
+            },
+            {
+              "fold": 4,
+              "trades": 19,
+              "startIso": "2026-11-21T14:00:00.000Z",
+              "endIso": "2026-11-23T21:00:00.000Z",
+              "netEvBps": -48.28,
+              "netBps": -917.35
+            }
+          ],
+          "bySide": {
+            "LONG": {
+              "trades": 33,
+              "netEvBps": -57.17,
+              "grossMeanBps": -49.18,
+              "hitRate": 0.303
+            },
+            "SHORT": {
+              "trades": 34,
+              "netEvBps": 3.07,
+              "grossMeanBps": 11.1,
+              "hitRate": 0.5
+            }
+          },
+          "byRegime": {
+            "DOWN": {
+              "trades": 37,
+              "netEvBps": -12.78,
+              "grossMeanBps": -4.75,
+              "hitRate": 0.4865
+            },
+            "RANGE": {
+              "trades": 19,
+              "netEvBps": -30.78,
+              "grossMeanBps": -22.8,
+              "hitRate": 0.3158
+            },
+            "UP": {
+              "trades": 11,
+              "netEvBps": -65.85,
+              "grossMeanBps": -57.85,
+              "hitRate": 0.2727
+            }
+          },
+          "skips": {
+            "positionOpen": 45,
+            "regimeFiltered": 0,
+            "costFiltered": 0,
+            "neutral": 242,
+            "noSide": 0
+          }
+        },
+        "taker": {
+          "trades": 67,
+          "grossBps": -1245.42,
+          "costBps": 1072,
+          "fundingBps": 0.56,
+          "netBps": -2317.98,
+          "netEvBps": -34.6,
+          "netEvCi95": [
+            -73.69,
+            4.1
+          ],
+          "hitRate": 0.3881,
+          "profitFactor": 0.5383,
+          "mddBps": -2803.66,
+          "mfeMeanBps": 106.82,
+          "maeMeanBps": -116.81,
+          "captureRate": -4.933,
+          "top20ProfitShare": 0.884,
+          "exitReasons": {
+            "TIME": 67
+          },
+          "folds": [
+            {
+              "fold": 1,
+              "trades": 16,
+              "startIso": "2026-11-16T15:00:00.000Z",
+              "endIso": "2026-11-18T21:00:00.000Z",
+              "netEvBps": -18.69,
+              "netBps": -298.98
+            },
+            {
+              "fold": 2,
+              "trades": 16,
+              "startIso": "2026-11-19T02:00:00.000Z",
+              "endIso": "2026-11-20T19:00:00.000Z",
+              "netEvBps": -83.93,
+              "netBps": -1342.88
+            },
+            {
+              "fold": 3,
+              "trades": 16,
+              "startIso": "2026-11-20T20:00:00.000Z",
+              "endIso": "2026-11-21T12:00:00.000Z",
+              "netEvBps": 24.58,
+              "netBps": 393.23
+            },
+            {
+              "fold": 4,
+              "trades": 19,
+              "startIso": "2026-11-21T14:00:00.000Z",
+              "endIso": "2026-11-23T21:00:00.000Z",
+              "netEvBps": -56.28,
+              "netBps": -1069.35
+            }
+          ],
+          "bySide": {
+            "LONG": {
+              "trades": 33,
+              "netEvBps": -65.17,
+              "grossMeanBps": -49.18,
+              "hitRate": 0.303
+            },
+            "SHORT": {
+              "trades": 34,
+              "netEvBps": -4.92,
+              "grossMeanBps": 11.1,
+              "hitRate": 0.4706
+            }
+          },
+          "byRegime": {
+            "DOWN": {
+              "trades": 37,
+              "netEvBps": -20.78,
+              "grossMeanBps": -4.75,
+              "hitRate": 0.4595
+            },
+            "RANGE": {
+              "trades": 19,
+              "netEvBps": -38.78,
+              "grossMeanBps": -22.8,
+              "hitRate": 0.3158
+            },
+            "UP": {
+              "trades": 11,
+              "netEvBps": -73.85,
+              "grossMeanBps": -57.85,
+              "hitRate": 0.2727
+            }
+          },
+          "skips": {
+            "positionOpen": 45,
+            "regimeFiltered": 0,
+            "costFiltered": 0,
+            "neutral": 242,
+            "noSide": 0
+          }
+        },
+        "conservative": {
+          "trades": 67,
+          "grossBps": -1245.42,
+          "costBps": 1206,
+          "fundingBps": 0.56,
+          "netBps": -2451.98,
+          "netEvBps": -36.6,
+          "netEvCi95": [
+            -75.69,
+            2.1
+          ],
+          "hitRate": 0.3881,
+          "profitFactor": 0.5195,
+          "mddBps": -2905.66,
+          "mfeMeanBps": 106.82,
+          "maeMeanBps": -116.81,
+          "captureRate": -4.933,
+          "top20ProfitShare": 0.891,
+          "exitReasons": {
+            "TIME": 67
+          },
+          "folds": [
+            {
+              "fold": 1,
+              "trades": 16,
+              "startIso": "2026-11-16T15:00:00.000Z",
+              "endIso": "2026-11-18T21:00:00.000Z",
+              "netEvBps": -20.69,
+              "netBps": -330.98
+            },
+            {
+              "fold": 2,
+              "trades": 16,
+              "startIso": "2026-11-19T02:00:00.000Z",
+              "endIso": "2026-11-20T19:00:00.000Z",
+              "netEvBps": -85.93,
+              "netBps": -1374.88
+            },
+            {
+              "fold": 3,
+              "trades": 16,
+              "startIso": "2026-11-20T20:00:00.000Z",
+              "endIso": "2026-11-21T12:00:00.000Z",
+              "netEvBps": 22.58,
+              "netBps": 361.23
+            },
+            {
+              "fold": 4,
+              "trades": 19,
+              "startIso": "2026-11-21T14:00:00.000Z",
+              "endIso": "2026-11-23T21:00:00.000Z",
+              "netEvBps": -58.28,
+              "netBps": -1107.35
+            }
+          ],
+          "bySide": {
+            "LONG": {
+              "trades": 33,
+              "netEvBps": -67.17,
+              "grossMeanBps": -49.18,
+              "hitRate": 0.303
+            },
+            "SHORT": {
+              "trades": 34,
+              "netEvBps": -6.93,
+              "grossMeanBps": 11.1,
+              "hitRate": 0.4706
+            }
+          },
+          "byRegime": {
+            "DOWN": {
+              "trades": 37,
+              "netEvBps": -22.78,
+              "grossMeanBps": -4.75,
+              "hitRate": 0.4595
+            },
+            "RANGE": {
+              "trades": 19,
+              "netEvBps": -40.78,
+              "grossMeanBps": -22.8,
+              "hitRate": 0.3158
+            },
+            "UP": {
+              "trades": 11,
+              "netEvBps": -75.85,
+              "grossMeanBps": -57.85,
+              "hitRate": 0.2727
+            }
+          },
+          "skips": {
+            "positionOpen": 45,
+            "regimeFiltered": 0,
+            "costFiltered": 0,
+            "neutral": 242,
+            "noSide": 0
+          }
+        }
+      }
+    },
+    "B_F": {
+      "params": {
+        "fMode": "on",
+        "cMode": "off",
+        "eMode": "off",
+        "tpAtrMult": 0.75,
+        "slAtrMult": 2.5,
+        "moveMult": 1,
+        "costFactor": 1
+      },
+      "costs": {
+        "maker": {
+          "trades": 87,
+          "grossBps": -391.9,
+          "costBps": 696,
+          "fundingBps": 0.04,
+          "netBps": -1087.94,
+          "netEvBps": -12.51,
+          "netEvCi95": [
+            -30.26,
+            3.88
+          ],
+          "hitRate": 0.5862,
+          "profitFactor": 0.6747,
+          "mddBps": -1387.75,
+          "mfeMeanBps": 66.57,
+          "maeMeanBps": -75.35,
+          "captureRate": -2.909,
+          "top20ProfitShare": 0.483,
+          "exitReasons": {
+            "TP": 48,
+            "TIME": 28,
+            "SL": 11
+          },
+          "folds": [
+            {
+              "fold": 1,
+              "trades": 21,
+              "startIso": "2026-11-16T15:00:00.000Z",
+              "endIso": "2026-11-19T02:00:00.000Z",
+              "netEvBps": -15.15,
+              "netBps": -318.21
+            },
+            {
+              "fold": 2,
+              "trades": 21,
+              "startIso": "2026-11-19T17:00:00.000Z",
+              "endIso": "2026-11-20T19:00:00.000Z",
+              "netEvBps": -21.46,
+              "netBps": -450.57
+            },
+            {
+              "fold": 3,
+              "trades": 21,
+              "startIso": "2026-11-20T21:00:00.000Z",
+              "endIso": "2026-11-21T14:00:00.000Z",
+              "netEvBps": -1.33,
+              "netBps": -27.93
+            },
+            {
+              "fold": 4,
+              "trades": 24,
+              "startIso": "2026-11-21T14:00:00.000Z",
+              "endIso": "2026-11-23T21:00:00.000Z",
+              "netEvBps": -12.13,
+              "netBps": -291.23
+            }
+          ],
+          "bySide": {
+            "LONG": {
+              "trades": 42,
+              "netEvBps": -32.7,
+              "grossMeanBps": -24.7,
+              "hitRate": 0.4762
+            },
+            "SHORT": {
+              "trades": 45,
+              "netEvBps": 6.35,
+              "grossMeanBps": 14.35,
+              "hitRate": 0.6889
+            }
+          },
+          "byRegime": {
+            "DOWN": {
+              "trades": 49,
+              "netEvBps": -11.52,
+              "grossMeanBps": -3.52,
+              "hitRate": 0.5714
+            },
+            "RANGE": {
+              "trades": 23,
+              "netEvBps": -6.03,
+              "grossMeanBps": 1.97,
+              "hitRate": 0.6522
+            },
+            "UP": {
+              "trades": 15,
+              "netEvBps": -25.64,
+              "grossMeanBps": -17.64,
+              "hitRate": 0.5333
+            }
+          },
+          "skips": {
+            "positionOpen": 25,
+            "regimeFiltered": 0,
+            "costFiltered": 0,
+            "neutral": 242,
+            "noSide": 0
+          }
+        },
+        "taker": {
+          "trades": 87,
+          "grossBps": -391.9,
+          "costBps": 1392,
+          "fundingBps": 0.04,
+          "netBps": -1783.94,
+          "netEvBps": -20.51,
+          "netEvCi95": [
+            -38.26,
+            -4.12
+          ],
+          "hitRate": 0.5632,
+          "profitFactor": 0.5096,
+          "mddBps": -1899.75,
+          "mfeMeanBps": 66.57,
+          "maeMeanBps": -75.35,
+          "captureRate": -2.909,
+          "top20ProfitShare": 0.51,
+          "exitReasons": {
+            "TP": 48,
+            "TIME": 28,
+            "SL": 11
+          },
+          "folds": [
+            {
+              "fold": 1,
+              "trades": 21,
+              "startIso": "2026-11-16T15:00:00.000Z",
+              "endIso": "2026-11-19T02:00:00.000Z",
+              "netEvBps": -23.15,
+              "netBps": -486.21
+            },
+            {
+              "fold": 2,
+              "trades": 21,
+              "startIso": "2026-11-19T17:00:00.000Z",
+              "endIso": "2026-11-20T19:00:00.000Z",
+              "netEvBps": -29.46,
+              "netBps": -618.57
+            },
+            {
+              "fold": 3,
+              "trades": 21,
+              "startIso": "2026-11-20T21:00:00.000Z",
+              "endIso": "2026-11-21T14:00:00.000Z",
+              "netEvBps": -9.33,
+              "netBps": -195.93
+            },
+            {
+              "fold": 4,
+              "trades": 24,
+              "startIso": "2026-11-21T14:00:00.000Z",
+              "endIso": "2026-11-23T21:00:00.000Z",
+              "netEvBps": -20.13,
+              "netBps": -483.23
+            }
+          ],
+          "bySide": {
+            "LONG": {
+              "trades": 42,
+              "netEvBps": -40.7,
+              "grossMeanBps": -24.7,
+              "hitRate": 0.4524
+            },
+            "SHORT": {
+              "trades": 45,
+              "netEvBps": -1.65,
+              "grossMeanBps": 14.35,
+              "hitRate": 0.6667
+            }
+          },
+          "byRegime": {
+            "DOWN": {
+              "trades": 49,
+              "netEvBps": -19.52,
+              "grossMeanBps": -3.52,
+              "hitRate": 0.551
+            },
+            "RANGE": {
+              "trades": 23,
+              "netEvBps": -14.03,
+              "grossMeanBps": 1.97,
+              "hitRate": 0.6087
+            },
+            "UP": {
+              "trades": 15,
+              "netEvBps": -33.64,
+              "grossMeanBps": -17.64,
+              "hitRate": 0.5333
+            }
+          },
+          "skips": {
+            "positionOpen": 25,
+            "regimeFiltered": 0,
+            "costFiltered": 0,
+            "neutral": 242,
+            "noSide": 0
+          }
+        },
+        "conservative": {
+          "trades": 87,
+          "grossBps": -391.9,
+          "costBps": 1566,
+          "fundingBps": 0.04,
+          "netBps": -1957.94,
+          "netEvBps": -22.51,
+          "netEvCi95": [
+            -40.26,
+            -6.12
+          ],
+          "hitRate": 0.5632,
+          "profitFactor": 0.4728,
+          "mddBps": -2031.05,
+          "mfeMeanBps": 66.57,
+          "maeMeanBps": -75.35,
+          "captureRate": -2.909,
+          "top20ProfitShare": 0.518,
+          "exitReasons": {
+            "TP": 48,
+            "TIME": 28,
+            "SL": 11
+          },
+          "folds": [
+            {
+              "fold": 1,
+              "trades": 21,
+              "startIso": "2026-11-16T15:00:00.000Z",
+              "endIso": "2026-11-19T02:00:00.000Z",
+              "netEvBps": -25.15,
+              "netBps": -528.21
+            },
+            {
+              "fold": 2,
+              "trades": 21,
+              "startIso": "2026-11-19T17:00:00.000Z",
+              "endIso": "2026-11-20T19:00:00.000Z",
+              "netEvBps": -31.46,
+              "netBps": -660.57
+            },
+            {
+              "fold": 3,
+              "trades": 21,
+              "startIso": "2026-11-20T21:00:00.000Z",
+              "endIso": "2026-11-21T14:00:00.000Z",
+              "netEvBps": -11.33,
+              "netBps": -237.93
+            },
+            {
+              "fold": 4,
+              "trades": 24,
+              "startIso": "2026-11-21T14:00:00.000Z",
+              "endIso": "2026-11-23T21:00:00.000Z",
+              "netEvBps": -22.13,
+              "netBps": -531.23
+            }
+          ],
+          "bySide": {
+            "LONG": {
+              "trades": 42,
+              "netEvBps": -42.7,
+              "grossMeanBps": -24.7,
+              "hitRate": 0.4524
+            },
+            "SHORT": {
+              "trades": 45,
+              "netEvBps": -3.65,
+              "grossMeanBps": 14.35,
+              "hitRate": 0.6667
+            }
+          },
+          "byRegime": {
+            "DOWN": {
+              "trades": 49,
+              "netEvBps": -21.52,
+              "grossMeanBps": -3.52,
+              "hitRate": 0.551
+            },
+            "RANGE": {
+              "trades": 23,
+              "netEvBps": -16.03,
+              "grossMeanBps": 1.97,
+              "hitRate": 0.6087
+            },
+            "UP": {
+              "trades": 15,
+              "netEvBps": -35.64,
+              "grossMeanBps": -17.64,
+              "hitRate": 0.5333
+            }
+          },
+          "skips": {
+            "positionOpen": 25,
+            "regimeFiltered": 0,
+            "costFiltered": 0,
+            "neutral": 242,
+            "noSide": 0
+          }
+        }
+      }
+    },
+    "C_C": {
+      "params": {
+        "fMode": "off",
+        "cMode": "noRange",
+        "eMode": "off",
+        "tpAtrMult": 1,
+        "slAtrMult": 2.5,
+        "moveMult": 1,
+        "costFactor": 1
+      },
+      "costs": {
+        "maker": {
+          "trades": 50,
+          "grossBps": -895.39,
+          "costBps": 400,
+          "fundingBps": 0.92,
+          "netBps": -1296.31,
+          "netEvBps": -25.93,
+          "netEvCi95": [
+            -71.92,
+            20.11
+          ],
+          "hitRate": 0.4,
+          "profitFactor": 0.6429,
+          "mddBps": -1685.38,
+          "mfeMeanBps": 115.35,
+          "maeMeanBps": -118.04,
+          "captureRate": -62.914,
+          "top20ProfitShare": 0.814,
+          "exitReasons": {
+            "TIME": 50
+          },
+          "folds": [
+            {
+              "fold": 1,
+              "trades": 12,
+              "startIso": "2026-11-17T15:00:00.000Z",
+              "endIso": "2026-11-19T18:00:00.000Z",
+              "netEvBps": -29.41,
+              "netBps": -352.9
+            },
+            {
+              "fold": 2,
+              "trades": 12,
+              "startIso": "2026-11-19T19:00:00.000Z",
+              "endIso": "2026-11-20T18:00:00.000Z",
+              "netEvBps": -87.67,
+              "netBps": -1052.03
+            },
+            {
+              "fold": 3,
+              "trades": 12,
+              "startIso": "2026-11-20T19:00:00.000Z",
+              "endIso": "2026-11-21T08:00:00.000Z",
+              "netEvBps": 51.71,
+              "netBps": 620.55
+            },
+            {
+              "fold": 4,
+              "trades": 14,
+              "startIso": "2026-11-21T08:00:00.000Z",
+              "endIso": "2026-11-23T18:00:00.000Z",
+              "netEvBps": -36.57,
+              "netBps": -511.93
+            }
+          ],
+          "bySide": {
+            "LONG": {
+              "trades": 25,
+              "netEvBps": -63.14,
+              "grossMeanBps": -55.14,
+              "hitRate": 0.32
+            },
+            "SHORT": {
+              "trades": 25,
+              "netEvBps": 11.28,
+              "grossMeanBps": 19.32,
+              "hitRate": 0.48
+            }
+          },
+          "byRegime": {
+            "DOWN": {
+              "trades": 38,
+              "netEvBps": -15.02,
+              "grossMeanBps": -7,
+              "hitRate": 0.4474
+            },
+            "UP": {
+              "trades": 12,
+              "netEvBps": -60.46,
+              "grossMeanBps": -52.46,
+              "hitRate": 0.25
+            }
+          },
+          "skips": {
+            "positionOpen": 35,
+            "regimeFiltered": 104,
+            "costFiltered": 0,
+            "neutral": 165,
+            "noSide": 0
+          }
+        },
+        "taker": {
+          "trades": 50,
+          "grossBps": -895.39,
+          "costBps": 800,
+          "fundingBps": 0.92,
+          "netBps": -1696.31,
+          "netEvBps": -33.93,
+          "netEvCi95": [
+            -79.92,
+            12.11
+          ],
+          "hitRate": 0.4,
+          "profitFactor": 0.5617,
+          "mddBps": -1957.38,
+          "mfeMeanBps": 115.35,
+          "maeMeanBps": -118.04,
+          "captureRate": -62.914,
+          "top20ProfitShare": 0.838,
+          "exitReasons": {
+            "TIME": 50
+          },
+          "folds": [
+            {
+              "fold": 1,
+              "trades": 12,
+              "startIso": "2026-11-17T15:00:00.000Z",
+              "endIso": "2026-11-19T18:00:00.000Z",
+              "netEvBps": -37.41,
+              "netBps": -448.9
+            },
+            {
+              "fold": 2,
+              "trades": 12,
+              "startIso": "2026-11-19T19:00:00.000Z",
+              "endIso": "2026-11-20T18:00:00.000Z",
+              "netEvBps": -95.67,
+              "netBps": -1148.03
+            },
+            {
+              "fold": 3,
+              "trades": 12,
+              "startIso": "2026-11-20T19:00:00.000Z",
+              "endIso": "2026-11-21T08:00:00.000Z",
+              "netEvBps": 43.71,
+              "netBps": 524.55
+            },
+            {
+              "fold": 4,
+              "trades": 14,
+              "startIso": "2026-11-21T08:00:00.000Z",
+              "endIso": "2026-11-23T18:00:00.000Z",
+              "netEvBps": -44.57,
+              "netBps": -623.93
+            }
+          ],
+          "bySide": {
+            "LONG": {
+              "trades": 25,
+              "netEvBps": -71.14,
+              "grossMeanBps": -55.14,
+              "hitRate": 0.32
+            },
+            "SHORT": {
+              "trades": 25,
+              "netEvBps": 3.28,
+              "grossMeanBps": 19.32,
+              "hitRate": 0.48
+            }
+          },
+          "byRegime": {
+            "DOWN": {
+              "trades": 38,
+              "netEvBps": -23.02,
+              "grossMeanBps": -7,
+              "hitRate": 0.4474
+            },
+            "UP": {
+              "trades": 12,
+              "netEvBps": -68.46,
+              "grossMeanBps": -52.46,
+              "hitRate": 0.25
+            }
+          },
+          "skips": {
+            "positionOpen": 35,
+            "regimeFiltered": 104,
+            "costFiltered": 0,
+            "neutral": 165,
+            "noSide": 0
+          }
+        },
+        "conservative": {
+          "trades": 50,
+          "grossBps": -895.39,
+          "costBps": 900,
+          "fundingBps": 0.92,
+          "netBps": -1796.31,
+          "netEvBps": -35.93,
+          "netEvCi95": [
+            -81.92,
+            10.11
+          ],
+          "hitRate": 0.4,
+          "profitFactor": 0.543,
+          "mddBps": -2025.38,
+          "mfeMeanBps": 115.35,
+          "maeMeanBps": -118.04,
+          "captureRate": -62.914,
+          "top20ProfitShare": 0.844,
+          "exitReasons": {
+            "TIME": 50
+          },
+          "folds": [
+            {
+              "fold": 1,
+              "trades": 12,
+              "startIso": "2026-11-17T15:00:00.000Z",
+              "endIso": "2026-11-19T18:00:00.000Z",
+              "netEvBps": -39.41,
+              "netBps": -472.9
+            },
+            {
+              "fold": 2,
+              "trades": 12,
+              "startIso": "2026-11-19T19:00:00.000Z",
+              "endIso": "2026-11-20T18:00:00.000Z",
+              "netEvBps": -97.67,
+              "netBps": -1172.03
+            },
+            {
+              "fold": 3,
+              "trades": 12,
+              "startIso": "2026-11-20T19:00:00.000Z",
+              "endIso": "2026-11-21T08:00:00.000Z",
+              "netEvBps": 41.71,
+              "netBps": 500.55
+            },
+            {
+              "fold": 4,
+              "trades": 14,
+              "startIso": "2026-11-21T08:00:00.000Z",
+              "endIso": "2026-11-23T18:00:00.000Z",
+              "netEvBps": -46.57,
+              "netBps": -651.93
+            }
+          ],
+          "bySide": {
+            "LONG": {
+              "trades": 25,
+              "netEvBps": -73.14,
+              "grossMeanBps": -55.14,
+              "hitRate": 0.32
+            },
+            "SHORT": {
+              "trades": 25,
+              "netEvBps": 1.28,
+              "grossMeanBps": 19.32,
+              "hitRate": 0.48
+            }
+          },
+          "byRegime": {
+            "DOWN": {
+              "trades": 38,
+              "netEvBps": -25.02,
+              "grossMeanBps": -7,
+              "hitRate": 0.4474
+            },
+            "UP": {
+              "trades": 12,
+              "netEvBps": -70.46,
+              "grossMeanBps": -52.46,
+              "hitRate": 0.25
+            }
+          },
+          "skips": {
+            "positionOpen": 35,
+            "regimeFiltered": 104,
+            "costFiltered": 0,
+            "neutral": 165,
+            "noSide": 0
+          }
+        }
+      }
+    },
+    "D_E": {
+      "params": {
+        "fMode": "off",
+        "cMode": "off",
+        "eMode": "on",
+        "tpAtrMult": 1,
+        "slAtrMult": 2.5,
+        "moveMult": 0.5,
+        "costFactor": 1
+      },
+      "costs": {
+        "maker": {
+          "trades": 67,
+          "grossBps": -1245.42,
+          "costBps": 536,
+          "fundingBps": 0.56,
+          "netBps": -1781.98,
+          "netEvBps": -26.6,
+          "netEvCi95": [
+            -65.69,
+            12.1
+          ],
+          "hitRate": 0.403,
+          "profitFactor": 0.6206,
+          "mddBps": -2400.15,
+          "mfeMeanBps": 106.82,
+          "maeMeanBps": -116.81,
+          "captureRate": -4.933,
+          "top20ProfitShare": 0.858,
+          "exitReasons": {
+            "TIME": 67
+          },
+          "folds": [
+            {
+              "fold": 1,
+              "trades": 16,
+              "startIso": "2026-11-16T15:00:00.000Z",
+              "endIso": "2026-11-18T21:00:00.000Z",
+              "netEvBps": -10.69,
+              "netBps": -170.98
+            },
+            {
+              "fold": 2,
+              "trades": 16,
+              "startIso": "2026-11-19T02:00:00.000Z",
+              "endIso": "2026-11-20T19:00:00.000Z",
+              "netEvBps": -75.93,
+              "netBps": -1214.88
+            },
+            {
+              "fold": 3,
+              "trades": 16,
+              "startIso": "2026-11-20T20:00:00.000Z",
+              "endIso": "2026-11-21T12:00:00.000Z",
+              "netEvBps": 32.58,
+              "netBps": 521.23
+            },
+            {
+              "fold": 4,
+              "trades": 19,
+              "startIso": "2026-11-21T14:00:00.000Z",
+              "endIso": "2026-11-23T21:00:00.000Z",
+              "netEvBps": -48.28,
+              "netBps": -917.35
+            }
+          ],
+          "bySide": {
+            "LONG": {
+              "trades": 33,
+              "netEvBps": -57.17,
+              "grossMeanBps": -49.18,
+              "hitRate": 0.303
+            },
+            "SHORT": {
+              "trades": 34,
+              "netEvBps": 3.07,
+              "grossMeanBps": 11.1,
+              "hitRate": 0.5
+            }
+          },
+          "byRegime": {
+            "DOWN": {
+              "trades": 37,
+              "netEvBps": -12.78,
+              "grossMeanBps": -4.75,
+              "hitRate": 0.4865
+            },
+            "RANGE": {
+              "trades": 19,
+              "netEvBps": -30.78,
+              "grossMeanBps": -22.8,
+              "hitRate": 0.3158
+            },
+            "UP": {
+              "trades": 11,
+              "netEvBps": -65.85,
+              "grossMeanBps": -57.85,
+              "hitRate": 0.2727
+            }
+          },
+          "skips": {
+            "positionOpen": 45,
+            "regimeFiltered": 0,
+            "costFiltered": 25,
+            "neutral": 217,
+            "noSide": 0
+          }
+        },
+        "taker": {
+          "trades": 67,
+          "grossBps": -1245.42,
+          "costBps": 1072,
+          "fundingBps": 0.56,
+          "netBps": -2317.98,
+          "netEvBps": -34.6,
+          "netEvCi95": [
+            -73.69,
+            4.1
+          ],
+          "hitRate": 0.3881,
+          "profitFactor": 0.5383,
+          "mddBps": -2803.66,
+          "mfeMeanBps": 106.82,
+          "maeMeanBps": -116.81,
+          "captureRate": -4.933,
+          "top20ProfitShare": 0.884,
+          "exitReasons": {
+            "TIME": 67
+          },
+          "folds": [
+            {
+              "fold": 1,
+              "trades": 16,
+              "startIso": "2026-11-16T15:00:00.000Z",
+              "endIso": "2026-11-18T21:00:00.000Z",
+              "netEvBps": -18.69,
+              "netBps": -298.98
+            },
+            {
+              "fold": 2,
+              "trades": 16,
+              "startIso": "2026-11-19T02:00:00.000Z",
+              "endIso": "2026-11-20T19:00:00.000Z",
+              "netEvBps": -83.93,
+              "netBps": -1342.88
+            },
+            {
+              "fold": 3,
+              "trades": 16,
+              "startIso": "2026-11-20T20:00:00.000Z",
+              "endIso": "2026-11-21T12:00:00.000Z",
+              "netEvBps": 24.58,
+              "netBps": 393.23
+            },
+            {
+              "fold": 4,
+              "trades": 19,
+              "startIso": "2026-11-21T14:00:00.000Z",
+              "endIso": "2026-11-23T21:00:00.000Z",
+              "netEvBps": -56.28,
+              "netBps": -1069.35
+            }
+          ],
+          "bySide": {
+            "LONG": {
+              "trades": 33,
+              "netEvBps": -65.17,
+              "grossMeanBps": -49.18,
+              "hitRate": 0.303
+            },
+            "SHORT": {
+              "trades": 34,
+              "netEvBps": -4.92,
+              "grossMeanBps": 11.1,
+              "hitRate": 0.4706
+            }
+          },
+          "byRegime": {
+            "DOWN": {
+              "trades": 37,
+              "netEvBps": -20.78,
+              "grossMeanBps": -4.75,
+              "hitRate": 0.4595
+            },
+            "RANGE": {
+              "trades": 19,
+              "netEvBps": -38.78,
+              "grossMeanBps": -22.8,
+              "hitRate": 0.3158
+            },
+            "UP": {
+              "trades": 11,
+              "netEvBps": -73.85,
+              "grossMeanBps": -57.85,
+              "hitRate": 0.2727
+            }
+          },
+          "skips": {
+            "positionOpen": 45,
+            "regimeFiltered": 0,
+            "costFiltered": 25,
+            "neutral": 217,
+            "noSide": 0
+          }
+        },
+        "conservative": {
+          "trades": 67,
+          "grossBps": -1245.42,
+          "costBps": 1206,
+          "fundingBps": 0.56,
+          "netBps": -2451.98,
+          "netEvBps": -36.6,
+          "netEvCi95": [
+            -75.69,
+            2.1
+          ],
+          "hitRate": 0.3881,
+          "profitFactor": 0.5195,
+          "mddBps": -2905.66,
+          "mfeMeanBps": 106.82,
+          "maeMeanBps": -116.81,
+          "captureRate": -4.933,
+          "top20ProfitShare": 0.891,
+          "exitReasons": {
+            "TIME": 67
+          },
+          "folds": [
+            {
+              "fold": 1,
+              "trades": 16,
+              "startIso": "2026-11-16T15:00:00.000Z",
+              "endIso": "2026-11-18T21:00:00.000Z",
+              "netEvBps": -20.69,
+              "netBps": -330.98
+            },
+            {
+              "fold": 2,
+              "trades": 16,
+              "startIso": "2026-11-19T02:00:00.000Z",
+              "endIso": "2026-11-20T19:00:00.000Z",
+              "netEvBps": -85.93,
+              "netBps": -1374.88
+            },
+            {
+              "fold": 3,
+              "trades": 16,
+              "startIso": "2026-11-20T20:00:00.000Z",
+              "endIso": "2026-11-21T12:00:00.000Z",
+              "netEvBps": 22.58,
+              "netBps": 361.23
+            },
+            {
+              "fold": 4,
+              "trades": 19,
+              "startIso": "2026-11-21T14:00:00.000Z",
+              "endIso": "2026-11-23T21:00:00.000Z",
+              "netEvBps": -58.28,
+              "netBps": -1107.35
+            }
+          ],
+          "bySide": {
+            "LONG": {
+              "trades": 33,
+              "netEvBps": -67.17,
+              "grossMeanBps": -49.18,
+              "hitRate": 0.303
+            },
+            "SHORT": {
+              "trades": 34,
+              "netEvBps": -6.93,
+              "grossMeanBps": 11.1,
+              "hitRate": 0.4706
+            }
+          },
+          "byRegime": {
+            "DOWN": {
+              "trades": 37,
+              "netEvBps": -22.78,
+              "grossMeanBps": -4.75,
+              "hitRate": 0.4595
+            },
+            "RANGE": {
+              "trades": 19,
+              "netEvBps": -40.78,
+              "grossMeanBps": -22.8,
+              "hitRate": 0.3158
+            },
+            "UP": {
+              "trades": 11,
+              "netEvBps": -75.85,
+              "grossMeanBps": -57.85,
+              "hitRate": 0.2727
+            }
+          },
+          "skips": {
+            "positionOpen": 45,
+            "regimeFiltered": 0,
+            "costFiltered": 25,
+            "neutral": 217,
+            "noSide": 0
+          }
+        }
+      }
+    },
+    "E_FC": {
+      "params": {
+        "fMode": "on",
+        "cMode": "noRange",
+        "eMode": "off",
+        "tpAtrMult": 0.75,
+        "slAtrMult": 2.5,
+        "moveMult": 1,
+        "costFactor": 1
+      },
+      "costs": {
+        "maker": {
+          "trades": 65,
+          "grossBps": -430.46,
+          "costBps": 520,
+          "fundingBps": 0.04,
+          "netBps": -950.5,
+          "netEvBps": -14.62,
+          "netEvCi95": [
+            -34.59,
+            4.26
+          ],
+          "hitRate": 0.5538,
+          "profitFactor": 0.6425,
+          "mddBps": -1285.58,
+          "mfeMeanBps": 71.36,
+          "maeMeanBps": -80.26,
+          "captureRate": -1.865,
+          "top20ProfitShare": 0.484,
+          "exitReasons": {
+            "TIME": 23,
+            "TP": 34,
+            "SL": 8
+          },
+          "folds": [
+            {
+              "fold": 1,
+              "trades": 16,
+              "startIso": "2026-11-17T15:00:00.000Z",
+              "endIso": "2026-11-20T01:00:00.000Z",
+              "netEvBps": -35.28,
+              "netBps": -564.48
+            },
+            {
+              "fold": 2,
+              "trades": 16,
+              "startIso": "2026-11-20T02:00:00.000Z",
+              "endIso": "2026-11-20T19:00:00.000Z",
+              "netEvBps": -19.95,
+              "netBps": -319.13
+            },
+            {
+              "fold": 3,
+              "trades": 16,
+              "startIso": "2026-11-20T21:00:00.000Z",
+              "endIso": "2026-11-21T09:00:00.000Z",
+              "netEvBps": 18.08,
+              "netBps": 289.34
+            },
+            {
+              "fold": 4,
+              "trades": 17,
+              "startIso": "2026-11-21T17:00:00.000Z",
+              "endIso": "2026-11-23T18:00:00.000Z",
+              "netEvBps": -20.95,
+              "netBps": -356.23
+            }
+          ],
+          "bySide": {
+            "LONG": {
+              "trades": 31,
+              "netEvBps": -43.64,
+              "grossMeanBps": -35.64,
+              "hitRate": 0.4194
+            },
+            "SHORT": {
+              "trades": 34,
+              "netEvBps": 11.84,
+              "grossMeanBps": 19.84,
+              "hitRate": 0.6765
+            }
+          },
+          "byRegime": {
+            "DOWN": {
+              "trades": 49,
+              "netEvBps": -11.52,
+              "grossMeanBps": -3.52,
+              "hitRate": 0.5714
+            },
+            "UP": {
+              "trades": 16,
+              "netEvBps": -24.11,
+              "grossMeanBps": -16.11,
+              "hitRate": 0.5
+            }
+          },
+          "skips": {
+            "positionOpen": 20,
+            "regimeFiltered": 104,
+            "costFiltered": 0,
+            "neutral": 165,
+            "noSide": 0
+          }
+        },
+        "taker": {
+          "trades": 65,
+          "grossBps": -430.46,
+          "costBps": 1040,
+          "fundingBps": 0.04,
+          "netBps": -1470.5,
+          "netEvBps": -22.62,
+          "netEvCi95": [
+            -42.59,
+            -3.74
+          ],
+          "hitRate": 0.5385,
+          "profitFactor": 0.4921,
+          "mddBps": -1613.58,
+          "mfeMeanBps": 71.36,
+          "maeMeanBps": -80.26,
+          "captureRate": -1.865,
+          "top20ProfitShare": 0.507,
+          "exitReasons": {
+            "TIME": 23,
+            "TP": 34,
+            "SL": 8
+          },
+          "folds": [
+            {
+              "fold": 1,
+              "trades": 16,
+              "startIso": "2026-11-17T15:00:00.000Z",
+              "endIso": "2026-11-20T01:00:00.000Z",
+              "netEvBps": -43.28,
+              "netBps": -692.48
+            },
+            {
+              "fold": 2,
+              "trades": 16,
+              "startIso": "2026-11-20T02:00:00.000Z",
+              "endIso": "2026-11-20T19:00:00.000Z",
+              "netEvBps": -27.95,
+              "netBps": -447.13
+            },
+            {
+              "fold": 3,
+              "trades": 16,
+              "startIso": "2026-11-20T21:00:00.000Z",
+              "endIso": "2026-11-21T09:00:00.000Z",
+              "netEvBps": 10.08,
+              "netBps": 161.34
+            },
+            {
+              "fold": 4,
+              "trades": 17,
+              "startIso": "2026-11-21T17:00:00.000Z",
+              "endIso": "2026-11-23T18:00:00.000Z",
+              "netEvBps": -28.95,
+              "netBps": -492.23
+            }
+          ],
+          "bySide": {
+            "LONG": {
+              "trades": 31,
+              "netEvBps": -51.64,
+              "grossMeanBps": -35.64,
+              "hitRate": 0.4194
+            },
+            "SHORT": {
+              "trades": 34,
+              "netEvBps": 3.84,
+              "grossMeanBps": 19.84,
+              "hitRate": 0.6471
+            }
+          },
+          "byRegime": {
+            "DOWN": {
+              "trades": 49,
+              "netEvBps": -19.52,
+              "grossMeanBps": -3.52,
+              "hitRate": 0.551
+            },
+            "UP": {
+              "trades": 16,
+              "netEvBps": -32.11,
+              "grossMeanBps": -16.11,
+              "hitRate": 0.5
+            }
+          },
+          "skips": {
+            "positionOpen": 20,
+            "regimeFiltered": 104,
+            "costFiltered": 0,
+            "neutral": 165,
+            "noSide": 0
+          }
+        },
+        "conservative": {
+          "trades": 65,
+          "grossBps": -430.46,
+          "costBps": 1170,
+          "fundingBps": 0.04,
+          "netBps": -1600.5,
+          "netEvBps": -24.62,
+          "netEvCi95": [
+            -44.59,
+            -5.74
+          ],
+          "hitRate": 0.5385,
+          "profitFactor": 0.4584,
+          "mddBps": -1695.58,
+          "mfeMeanBps": 71.36,
+          "maeMeanBps": -80.26,
+          "captureRate": -1.865,
+          "top20ProfitShare": 0.514,
+          "exitReasons": {
+            "TIME": 23,
+            "TP": 34,
+            "SL": 8
+          },
+          "folds": [
+            {
+              "fold": 1,
+              "trades": 16,
+              "startIso": "2026-11-17T15:00:00.000Z",
+              "endIso": "2026-11-20T01:00:00.000Z",
+              "netEvBps": -45.28,
+              "netBps": -724.48
+            },
+            {
+              "fold": 2,
+              "trades": 16,
+              "startIso": "2026-11-20T02:00:00.000Z",
+              "endIso": "2026-11-20T19:00:00.000Z",
+              "netEvBps": -29.95,
+              "netBps": -479.13
+            },
+            {
+              "fold": 3,
+              "trades": 16,
+              "startIso": "2026-11-20T21:00:00.000Z",
+              "endIso": "2026-11-21T09:00:00.000Z",
+              "netEvBps": 8.08,
+              "netBps": 129.34
+            },
+            {
+              "fold": 4,
+              "trades": 17,
+              "startIso": "2026-11-21T17:00:00.000Z",
+              "endIso": "2026-11-23T18:00:00.000Z",
+              "netEvBps": -30.95,
+              "netBps": -526.23
+            }
+          ],
+          "bySide": {
+            "LONG": {
+              "trades": 31,
+              "netEvBps": -53.64,
+              "grossMeanBps": -35.64,
+              "hitRate": 0.4194
+            },
+            "SHORT": {
+              "trades": 34,
+              "netEvBps": 1.84,
+              "grossMeanBps": 19.84,
+              "hitRate": 0.6471
+            }
+          },
+          "byRegime": {
+            "DOWN": {
+              "trades": 49,
+              "netEvBps": -21.52,
+              "grossMeanBps": -3.52,
+              "hitRate": 0.551
+            },
+            "UP": {
+              "trades": 16,
+              "netEvBps": -34.11,
+              "grossMeanBps": -16.11,
+              "hitRate": 0.5
+            }
+          },
+          "skips": {
+            "positionOpen": 20,
+            "regimeFiltered": 104,
+            "costFiltered": 0,
+            "neutral": 165,
+            "noSide": 0
+          }
+        }
+      }
+    },
+    "F_FCE": {
+      "params": {
+        "fMode": "on",
+        "cMode": "noRange",
+        "eMode": "on",
+        "tpAtrMult": 0.75,
+        "slAtrMult": 2.5,
+        "moveMult": 0.5,
+        "costFactor": 1
+      },
+      "costs": {
+        "maker": {
+          "trades": 65,
+          "grossBps": -430.46,
+          "costBps": 520,
+          "fundingBps": 0.04,
+          "netBps": -950.5,
+          "netEvBps": -14.62,
+          "netEvCi95": [
+            -34.59,
+            4.26
+          ],
+          "hitRate": 0.5538,
+          "profitFactor": 0.6425,
+          "mddBps": -1285.58,
+          "mfeMeanBps": 71.36,
+          "maeMeanBps": -80.26,
+          "captureRate": -1.865,
+          "top20ProfitShare": 0.484,
+          "exitReasons": {
+            "TIME": 23,
+            "TP": 34,
+            "SL": 8
+          },
+          "folds": [
+            {
+              "fold": 1,
+              "trades": 16,
+              "startIso": "2026-11-17T15:00:00.000Z",
+              "endIso": "2026-11-20T01:00:00.000Z",
+              "netEvBps": -35.28,
+              "netBps": -564.48
+            },
+            {
+              "fold": 2,
+              "trades": 16,
+              "startIso": "2026-11-20T02:00:00.000Z",
+              "endIso": "2026-11-20T19:00:00.000Z",
+              "netEvBps": -19.95,
+              "netBps": -319.13
+            },
+            {
+              "fold": 3,
+              "trades": 16,
+              "startIso": "2026-11-20T21:00:00.000Z",
+              "endIso": "2026-11-21T09:00:00.000Z",
+              "netEvBps": 18.08,
+              "netBps": 289.34
+            },
+            {
+              "fold": 4,
+              "trades": 17,
+              "startIso": "2026-11-21T17:00:00.000Z",
+              "endIso": "2026-11-23T18:00:00.000Z",
+              "netEvBps": -20.95,
+              "netBps": -356.23
+            }
+          ],
+          "bySide": {
+            "LONG": {
+              "trades": 31,
+              "netEvBps": -43.64,
+              "grossMeanBps": -35.64,
+              "hitRate": 0.4194
+            },
+            "SHORT": {
+              "trades": 34,
+              "netEvBps": 11.84,
+              "grossMeanBps": 19.84,
+              "hitRate": 0.6765
+            }
+          },
+          "byRegime": {
+            "DOWN": {
+              "trades": 49,
+              "netEvBps": -11.52,
+              "grossMeanBps": -3.52,
+              "hitRate": 0.5714
+            },
+            "UP": {
+              "trades": 16,
+              "netEvBps": -24.11,
+              "grossMeanBps": -16.11,
+              "hitRate": 0.5
+            }
+          },
+          "skips": {
+            "positionOpen": 20,
+            "regimeFiltered": 104,
+            "costFiltered": 19,
+            "neutral": 146,
+            "noSide": 0
+          }
+        },
+        "taker": {
+          "trades": 65,
+          "grossBps": -430.46,
+          "costBps": 1040,
+          "fundingBps": 0.04,
+          "netBps": -1470.5,
+          "netEvBps": -22.62,
+          "netEvCi95": [
+            -42.59,
+            -3.74
+          ],
+          "hitRate": 0.5385,
+          "profitFactor": 0.4921,
+          "mddBps": -1613.58,
+          "mfeMeanBps": 71.36,
+          "maeMeanBps": -80.26,
+          "captureRate": -1.865,
+          "top20ProfitShare": 0.507,
+          "exitReasons": {
+            "TIME": 23,
+            "TP": 34,
+            "SL": 8
+          },
+          "folds": [
+            {
+              "fold": 1,
+              "trades": 16,
+              "startIso": "2026-11-17T15:00:00.000Z",
+              "endIso": "2026-11-20T01:00:00.000Z",
+              "netEvBps": -43.28,
+              "netBps": -692.48
+            },
+            {
+              "fold": 2,
+              "trades": 16,
+              "startIso": "2026-11-20T02:00:00.000Z",
+              "endIso": "2026-11-20T19:00:00.000Z",
+              "netEvBps": -27.95,
+              "netBps": -447.13
+            },
+            {
+              "fold": 3,
+              "trades": 16,
+              "startIso": "2026-11-20T21:00:00.000Z",
+              "endIso": "2026-11-21T09:00:00.000Z",
+              "netEvBps": 10.08,
+              "netBps": 161.34
+            },
+            {
+              "fold": 4,
+              "trades": 17,
+              "startIso": "2026-11-21T17:00:00.000Z",
+              "endIso": "2026-11-23T18:00:00.000Z",
+              "netEvBps": -28.95,
+              "netBps": -492.23
+            }
+          ],
+          "bySide": {
+            "LONG": {
+              "trades": 31,
+              "netEvBps": -51.64,
+              "grossMeanBps": -35.64,
+              "hitRate": 0.4194
+            },
+            "SHORT": {
+              "trades": 34,
+              "netEvBps": 3.84,
+              "grossMeanBps": 19.84,
+              "hitRate": 0.6471
+            }
+          },
+          "byRegime": {
+            "DOWN": {
+              "trades": 49,
+              "netEvBps": -19.52,
+              "grossMeanBps": -3.52,
+              "hitRate": 0.551
+            },
+            "UP": {
+              "trades": 16,
+              "netEvBps": -32.11,
+              "grossMeanBps": -16.11,
+              "hitRate": 0.5
+            }
+          },
+          "skips": {
+            "positionOpen": 20,
+            "regimeFiltered": 104,
+            "costFiltered": 19,
+            "neutral": 146,
+            "noSide": 0
+          }
+        },
+        "conservative": {
+          "trades": 65,
+          "grossBps": -430.46,
+          "costBps": 1170,
+          "fundingBps": 0.04,
+          "netBps": -1600.5,
+          "netEvBps": -24.62,
+          "netEvCi95": [
+            -44.59,
+            -5.74
+          ],
+          "hitRate": 0.5385,
+          "profitFactor": 0.4584,
+          "mddBps": -1695.58,
+          "mfeMeanBps": 71.36,
+          "maeMeanBps": -80.26,
+          "captureRate": -1.865,
+          "top20ProfitShare": 0.514,
+          "exitReasons": {
+            "TIME": 23,
+            "TP": 34,
+            "SL": 8
+          },
+          "folds": [
+            {
+              "fold": 1,
+              "trades": 16,
+              "startIso": "2026-11-17T15:00:00.000Z",
+              "endIso": "2026-11-20T01:00:00.000Z",
+              "netEvBps": -45.28,
+              "netBps": -724.48
+            },
+            {
+              "fold": 2,
+              "trades": 16,
+              "startIso": "2026-11-20T02:00:00.000Z",
+              "endIso": "2026-11-20T19:00:00.000Z",
+              "netEvBps": -29.95,
+              "netBps": -479.13
+            },
+            {
+              "fold": 3,
+              "trades": 16,
+              "startIso": "2026-11-20T21:00:00.000Z",
+              "endIso": "2026-11-21T09:00:00.000Z",
+              "netEvBps": 8.08,
+              "netBps": 129.34
+            },
+            {
+              "fold": 4,
+              "trades": 17,
+              "startIso": "2026-11-21T17:00:00.000Z",
+              "endIso": "2026-11-23T18:00:00.000Z",
+              "netEvBps": -30.95,
+              "netBps": -526.23
+            }
+          ],
+          "bySide": {
+            "LONG": {
+              "trades": 31,
+              "netEvBps": -53.64,
+              "grossMeanBps": -35.64,
+              "hitRate": 0.4194
+            },
+            "SHORT": {
+              "trades": 34,
+              "netEvBps": 1.84,
+              "grossMeanBps": 19.84,
+              "hitRate": 0.6471
+            }
+          },
+          "byRegime": {
+            "DOWN": {
+              "trades": 49,
+              "netEvBps": -21.52,
+              "grossMeanBps": -3.52,
+              "hitRate": 0.551
+            },
+            "UP": {
+              "trades": 16,
+              "netEvBps": -34.11,
+              "grossMeanBps": -16.11,
+              "hitRate": 0.5
+            }
+          },
+          "skips": {
+            "positionOpen": 20,
+            "regimeFiltered": 104,
+            "costFiltered": 19,
+            "neutral": 146,
+            "noSide": 0
+          }
+        }
+      }
+    }
+  }
+}

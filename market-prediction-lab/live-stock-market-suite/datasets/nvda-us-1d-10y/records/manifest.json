@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "createdAt": 1795773378038,
+  "metadata": {
+    "market": "US_STOCK",
+    "symbol": "NVDA",
+    "timeframe": "1d",
+    "lookback": 200,
+    "horizon": 5,
+    "stride": 2
+  },
+  "splitReport": {
+    "total": 1154,
+    "train": 807,
+    "validation": 171,
+    "test": 172,
+    "purgedBetweenTrainValidation": 2,
+    "purgedBetweenValidationTest": 2,
+    "trainLastFutureTimestamp": 1708439400000,
+    "validationFirstAnchorTimestamp": 1708525800000,
+    "validationLastFutureTimestamp": 1752067800000,
+    "testFirstAnchorTimestamp": 1752154200000
+  },
+  "outputs": {
+    "train": {
+      "path": "/root/seungjae20260713/market-prediction-lab/live-stock-market-suite/datasets/nvda-us-1d-10y/records/train.jsonl",
+      "count": 807,
+      "sha256": "f25cc88c5a5a053870313c3fc2388dfcaa3260a7da11732b881094409b414160",
+      "byteLength": 1000588
+    },
+    "validation": {
+      "path": "/root/seungjae20260713/market-prediction-lab/live-stock-market-suite/datasets/nvda-us-1d-10y/records/validation.jsonl",
+      "count": 171,
+      "sha256": "15a7a97863b8c266099ab8454e9ac3a24c395bbad67b350b454594356dabfb6b",
+      "byteLength": 211981
+    },
+    "test": {
+      "path": "/root/seungjae20260713/market-prediction-lab/live-stock-market-suite/datasets/nvda-us-1d-10y/records/test.jsonl",
+      "count": 172,
+      "sha256": "725d6368c37dbd1968af36b5814489873c35436a78f69f71b4ff806c3db84a13",
+      "byteLength": 213482
+    }
+  }
+}

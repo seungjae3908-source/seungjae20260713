@@ -1,0 +1,433 @@
+{
+  "contract": "skill-routing-eval/v1",
+  "ts": "2026-12-07T02:22:56.350Z",
+  "ok": true,
+  "mode": "live",
+  "provider": "gemini",
+  "model": "gemini-3.5-flash-lite",
+  "endpoint": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+  "skills": [
+    "order-execution-safety",
+    "risk-position-sizing",
+    "tax-and-fees-kr",
+    "api-contract-guard",
+    "market-data-pipeline",
+    "incident-runbook",
+    "alerting-rules",
+    "securities-app-ux",
+    "market-event-calendar",
+    "kr-market-compliance"
+  ],
+  "evalsPath": "/root/seungjae20260713/data/skill-cli/eval/skill-routing-10.v1.json",
+  "evalCount": 40,
+  "evalsSha256": "a451e32937df189849737fb488bfba3875bc6b73462520a32280f9cf5fd177fc",
+  "promptChars": 5654,
+  "paidFallback": false,
+  "httpStatus": 200,
+  "rateLimited": false,
+  "parseError": null,
+  "predictions": {
+    "1": "order-execution-safety",
+    "2": "order-execution-safety",
+    "3": "risk-position-sizing",
+    "4": "tax-and-fees-kr",
+    "5": "risk-position-sizing",
+    "6": "risk-position-sizing",
+    "7": "order-execution-safety",
+    "8": "tax-and-fees-kr",
+    "9": "tax-and-fees-kr",
+    "10": "tax-and-fees-kr",
+    "11": "none",
+    "12": "alerting-rules",
+    "13": "api-contract-guard",
+    "14": "api-contract-guard",
+    "15": "market-data-pipeline",
+    "16": "securities-app-ux",
+    "17": "market-data-pipeline",
+    "18": "market-data-pipeline",
+    "19": "market-event-calendar",
+    "20": "securities-app-ux",
+    "21": "incident-runbook",
+    "22": "incident-runbook",
+    "23": "alerting-rules",
+    "24": "none",
+    "25": "alerting-rules",
+    "26": "alerting-rules",
+    "27": "securities-app-ux",
+    "28": "incident-runbook",
+    "29": "securities-app-ux",
+    "30": "securities-app-ux",
+    "31": "api-contract-guard",
+    "32": "market-data-pipeline",
+    "33": "market-event-calendar",
+    "34": "market-event-calendar",
+    "35": "market-data-pipeline",
+    "36": "alerting-rules",
+    "37": "kr-market-compliance",
+    "38": "kr-market-compliance",
+    "39": "tax-and-fees-kr",
+    "40": "securities-app-ux"
+  },
+  "grade": {
+    "total": 40,
+    "correct": 40,
+    "accuracy": 1,
+    "negatives": 2,
+    "negativeFalsePositive": 0,
+    "perSkill": [
+      {
+        "skill": "order-execution-safety",
+        "positives": 3,
+        "hit": 3,
+        "missed": 0,
+        "falsePositive": 0
+      },
+      {
+        "skill": "risk-position-sizing",
+        "positives": 3,
+        "hit": 3,
+        "missed": 0,
+        "falsePositive": 0
+      },
+      {
+        "skill": "tax-and-fees-kr",
+        "positives": 5,
+        "hit": 5,
+        "missed": 0,
+        "falsePositive": 0
+      },
+      {
+        "skill": "alerting-rules",
+        "positives": 5,
+        "hit": 5,
+        "missed": 0,
+        "falsePositive": 0
+      },
+      {
+        "skill": "api-contract-guard",
+        "positives": 3,
+        "hit": 3,
+        "missed": 0,
+        "falsePositive": 0
+      },
+      {
+        "skill": "market-data-pipeline",
+        "positives": 5,
+        "hit": 5,
+        "missed": 0,
+        "falsePositive": 0
+      },
+      {
+        "skill": "securities-app-ux",
+        "positives": 6,
+        "hit": 6,
+        "missed": 0,
+        "falsePositive": 0
+      },
+      {
+        "skill": "market-event-calendar",
+        "positives": 3,
+        "hit": 3,
+        "missed": 0,
+        "falsePositive": 0
+      },
+      {
+        "skill": "incident-runbook",
+        "positives": 3,
+        "hit": 3,
+        "missed": 0,
+        "falsePositive": 0
+      },
+      {
+        "skill": "kr-market-compliance",
+        "positives": 2,
+        "hit": 2,
+        "missed": 0,
+        "falsePositive": 0
+      }
+    ],
+    "mismatches": [],
+    "rows": [
+      {
+        "id": "1",
+        "query": "자동매매 주문 로직에서 중복 주문 막는지 확인해줘",
+        "expect": "order-execution-safety",
+        "got": "order-execution-safety",
+        "ok": true
+      },
+      {
+        "id": "2",
+        "query": "주문 넣기 전에 허용 금액 넘는지 검사하는 코드 점검해줘",
+        "expect": "order-execution-safety",
+        "got": "order-execution-safety",
+        "ok": true
+      },
+      {
+        "id": "3",
+        "query": "1회 리스크 1%로 수량 계산해줘",
+        "expect": "risk-position-sizing",
+        "got": "risk-position-sizing",
+        "ok": true
+      },
+      {
+        "id": "4",
+        "query": "세후 손익 계산에 거래세 반영됐는지 봐줘",
+        "expect": "tax-and-fees-kr",
+        "got": "tax-and-fees-kr",
+        "ok": true
+      },
+      {
+        "id": "5",
+        "query": "손절폭 기준으로 포지션 크기 계산해줘",
+        "expect": "risk-position-sizing",
+        "got": "risk-position-sizing",
+        "ok": true
+      },
+      {
+        "id": "6",
+        "query": "시장별 자본 배분이 100% 넘는지 확인해줘",
+        "expect": "risk-position-sizing",
+        "got": "risk-position-sizing",
+        "ok": true
+      },
+      {
+        "id": "7",
+        "query": "주문 id 없으면 실패로 처리되는지 봐줘",
+        "expect": "order-execution-safety",
+        "got": "order-execution-safety",
+        "ok": true
+      },
+      {
+        "id": "8",
+        "query": "선물 펀딩비 계산 방식 확인해줘",
+        "expect": "tax-and-fees-kr",
+        "got": "tax-and-fees-kr",
+        "ok": true
+      },
+      {
+        "id": "9",
+        "query": "백테스트 수익률에 수수료랑 거래세 반영됐어?",
+        "expect": "tax-and-fees-kr",
+        "got": "tax-and-fees-kr",
+        "ok": true
+      },
+      {
+        "id": "10",
+        "query": "코인 출금 수수료 포함해서 순수익 알려줘",
+        "expect": "tax-and-fees-kr",
+        "got": "tax-and-fees-kr",
+        "ok": true
+      },
+      {
+        "id": "11",
+        "query": "세금 신고 서류는 어떻게 준비해?",
+        "expect": "none",
+        "got": "none",
+        "ok": true
+      },
+      {
+        "id": "12",
+        "query": "주문 체결 알림이 중복으로 와",
+        "expect": "alerting-rules",
+        "got": "alerting-rules",
+        "ok": true
+      },
+      {
+        "id": "13",
+        "query": "API 응답에서 필드 이름 바꿔도 화면 안 깨질까?",
+        "expect": "api-contract-guard",
+        "got": "api-contract-guard",
+        "ok": true
+      },
+      {
+        "id": "14",
+        "query": "화면에 0으로 보이는데 null이어야 하는 거 아니야?",
+        "expect": "api-contract-guard",
+        "got": "api-contract-guard",
+        "ok": true
+      },
+      {
+        "id": "15",
+        "query": "캔들 캐시 키 구조 설명해줘",
+        "expect": "market-data-pipeline",
+        "got": "market-data-pipeline",
+        "ok": true
+      },
+      {
+        "id": "16",
+        "query": "주문 화면 숫자 포맷이 이상해",
+        "expect": "securities-app-ux",
+        "got": "securities-app-ux",
+        "ok": true
+      },
+      {
+        "id": "17",
+        "query": "1분봉 개수가 자꾸 달라 왜 그러지?",
+        "expect": "market-data-pipeline",
+        "got": "market-data-pipeline",
+        "ok": true
+      },
+      {
+        "id": "18",
+        "query": "프로바이더 실패랑 0건 구분해서 보고해줘",
+        "expect": "market-data-pipeline",
+        "got": "market-data-pipeline",
+        "ok": true
+      },
+      {
+        "id": "19",
+        "query": "오늘 휴장이라 신호가 없는 거야?",
+        "expect": "market-event-calendar",
+        "got": "market-event-calendar",
+        "ok": true
+      },
+      {
+        "id": "20",
+        "query": "시세 지연 배지는 어떻게 표시해?",
+        "expect": "securities-app-ux",
+        "got": "securities-app-ux",
+        "ok": true
+      },
+      {
+        "id": "21",
+        "query": "텔레그램 봇이 갑자기 답을 안 해",
+        "expect": "incident-runbook",
+        "got": "incident-runbook",
+        "ok": true
+      },
+      {
+        "id": "22",
+        "query": "게이트웨이가 재시작을 반복해",
+        "expect": "incident-runbook",
+        "got": "incident-runbook",
+        "ok": true
+      },
+      {
+        "id": "23",
+        "query": "완료 알림이 안 와서 작업이 끝난지 모르겠어",
+        "expect": "alerting-rules",
+        "got": "alerting-rules",
+        "ok": true
+      },
+      {
+        "id": "24",
+        "query": "작업 멈춰",
+        "expect": "none",
+        "got": "none",
+        "ok": true
+      },
+      {
+        "id": "25",
+        "query": "같은 신호 알림이 5분마다 반복돼",
+        "expect": "alerting-rules",
+        "got": "alerting-rules",
+        "ok": true
+      },
+      {
+        "id": "26",
+        "query": "야간에는 알림 안 오게 하고 싶어",
+        "expect": "alerting-rules",
+        "got": "alerting-rules",
+        "ok": true
+      },
+      {
+        "id": "27",
+        "query": "주문 실패했을 때 사용자한테 뭐라고 보여줘?",
+        "expect": "securities-app-ux",
+        "got": "securities-app-ux",
+        "ok": true
+      },
+      {
+        "id": "28",
+        "query": "텔레그램이 죽었는지 확인하는 절차 알려줘",
+        "expect": "incident-runbook",
+        "got": "incident-runbook",
+        "ok": true
+      },
+      {
+        "id": "29",
+        "query": "잔고 화면에서 상승/하락 색이 반대야",
+        "expect": "securities-app-ux",
+        "got": "securities-app-ux",
+        "ok": true
+      },
+      {
+        "id": "30",
+        "query": "부분체결을 화면에 어떻게 표시할까",
+        "expect": "securities-app-ux",
+        "got": "securities-app-ux",
+        "ok": true
+      },
+      {
+        "id": "31",
+        "query": "API 응답 필드가 화면에서 undefined로 떠",
+        "expect": "api-contract-guard",
+        "got": "api-contract-guard",
+        "ok": true
+      },
+      {
+        "id": "32",
+        "query": "장 마감 후에도 시세가 갱신되는 것처럼 보여",
+        "expect": "market-data-pipeline",
+        "got": "market-data-pipeline",
+        "ok": true
+      },
+      {
+        "id": "33",
+        "query": "추석 연휴에 백테스트 거래일 수가 맞아?",
+        "expect": "market-event-calendar",
+        "got": "market-event-calendar",
+        "ok": true
+      },
+      {
+        "id": "34",
+        "query": "미국 서머타임 때 장 시간 어떻게 되지",
+        "expect": "market-event-calendar",
+        "got": "market-event-calendar",
+        "ok": true
+      },
+      {
+        "id": "35",
+        "query": "캔들 갭이 휴장 때문인지 누락인지 구분해줘",
+        "expect": "market-data-pipeline",
+        "got": "market-data-pipeline",
+        "ok": true
+      },
+      {
+        "id": "36",
+        "query": "야간 알림 무음 시간대를 설정하고 싶어",
+        "expect": "alerting-rules",
+        "got": "alerting-rules",
+        "ok": true
+      },
+      {
+        "id": "37",
+        "query": "텔레그램 신호 문구가 투자권유처럼 보이지 않을까",
+        "expect": "kr-market-compliance",
+        "got": "kr-market-compliance",
+        "ok": true
+      },
+      {
+        "id": "38",
+        "query": "백테스트 성과를 앱에 쓸 때 어떤 고지가 필요해?",
+        "expect": "kr-market-compliance",
+        "got": "kr-market-compliance",
+        "ok": true
+      },
+      {
+        "id": "39",
+        "query": "수익률 계산에 세금 반영해줘",
+        "expect": "tax-and-fees-kr",
+        "got": "tax-and-fees-kr",
+        "ok": true
+      },
+      {
+        "id": "40",
+        "query": "대시보드 수익률 숫자 포맷 바꿔줘",
+        "expect": "securities-app-ux",
+        "got": "securities-app-ux",
+        "ok": true
+      }
+    ]
+  }
+}

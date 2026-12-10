@@ -1,0 +1,115 @@
+{
+  "kind": "E2E-BACKTEST-COST-PARITY-probe",
+  "generatedAt": "2026-12-02T12:27:56.545Z",
+  "inputs": {
+    "reference": 100,
+    "rawEntryPrice": 100,
+    "quantity": 10,
+    "rate": 0.0001,
+    "intervalHours": 8,
+    "slippageRate": 0.0005
+  },
+  "funding": {
+    "rows": [
+      {
+        "holdHours": 1,
+        "side": "long",
+        "paper": 0.0125,
+        "backtest": 0,
+        "delta": -0.0125,
+        "backtestIntervals": 0
+      },
+      {
+        "holdHours": 4,
+        "side": "long",
+        "paper": 0.05,
+        "backtest": 0,
+        "delta": -0.05,
+        "backtestIntervals": 0
+      },
+      {
+        "holdHours": 8,
+        "side": "long",
+        "paper": 0.1,
+        "backtest": 0.10005,
+        "delta": 0.00005,
+        "backtestIntervals": 1
+      },
+      {
+        "holdHours": 16,
+        "side": "long",
+        "paper": 0.2,
+        "backtest": 0.2001,
+        "delta": 0.0001,
+        "backtestIntervals": 2
+      },
+      {
+        "holdHours": 20,
+        "side": "long",
+        "paper": 0.25,
+        "backtest": 0.2001,
+        "delta": -0.0499,
+        "backtestIntervals": 2
+      }
+    ],
+    "mismatchedRows": 5
+  },
+  "slippage": {
+    "rows": [
+      {
+        "side": "long",
+        "rawEntry": 100,
+        "rawExit": 110,
+        "backtest": 1.05,
+        "paper": 1.05,
+        "delta": 0
+      },
+      {
+        "side": "long",
+        "rawEntry": 100,
+        "rawExit": 90,
+        "backtest": 0.95,
+        "paper": 0.95,
+        "delta": 0
+      },
+      {
+        "side": "short",
+        "rawEntry": 100,
+        "rawExit": 90,
+        "backtest": 0.95,
+        "paper": 0.95,
+        "delta": 0
+      },
+      {
+        "side": "short",
+        "rawEntry": 100,
+        "rawExit": 110,
+        "backtest": 1.05,
+        "paper": 1.05,
+        "delta": 0
+      }
+    ],
+    "mismatchedRows": 0
+  },
+  "taxPolicyRef": {
+    "rows": [
+      {
+        "taxRate": 0,
+        "current": "backtest-cost-v1:108eeee9b5a63a1d005704827369cba93bee77be39e08a1c494e8e01a6c89775",
+        "proposed": "backtest-cost-v1:f8145d93ec0b9d3370194366ef09bfed721a4d3da4b24089558b1b89b7b142ef"
+      },
+      {
+        "taxRate": 0.002,
+        "current": "backtest-cost-v1:108eeee9b5a63a1d005704827369cba93bee77be39e08a1c494e8e01a6c89775",
+        "proposed": "backtest-cost-v1:f4d9bd8fcc1c3a71714f72e5c5e8f36d39310a1faff24a540588749e5344fee2"
+      },
+      {
+        "taxRate": 0.003,
+        "current": "backtest-cost-v1:108eeee9b5a63a1d005704827369cba93bee77be39e08a1c494e8e01a6c89775",
+        "proposed": "backtest-cost-v1:95ab5e70d9db0b2850d4d3d2dc072a9adbee173b19a445bd1794d457cacf5d77"
+      }
+    ],
+    "currentDistinctRefs": 1,
+    "proposedDistinctRefs": 3
+  }
+}

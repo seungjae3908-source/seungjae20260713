@@ -1,0 +1,233 @@
+{
+ "round": 27,
+ "task": "P3-SIGNAL-EVAL-RATIO-AWARE-SAMPLE-STATUS",
+ "completedAtIso": "2026-12-03T04:54:25Z",
+ "chain": "26차 tradableBarRatio → 27차 비율 인지 표본 상태(데이터 근거/독립 Outcome/통계적 충분성 분리)",
+ "implementation": {
+  "module": "api-server/src/services/signal-ratio-aware-sample.service.ts",
+  "axes": {
+   "dataEvidence": "COMPLETE | INSUFFICIENT_DATA_EVIDENCE | UNVERIFIED — 비율 값의 크기가 아니라 증거의 유무/완전성만 본다",
+   "independentOutcomes": "signalId 기준 고유 확정 Outcome 수(중복 레코드 제외)",
+   "statisticalSufficiency": "선언된 minimumSampleSize 대비 — 과학적 보증이 아니라 설정 계약",
+   "verdict": "UNVERIFIED > INSUFFICIENT_DATA_EVIDENCE > INSUFFICIENT_SAMPLE > READY_FOR_REVIEW 순 우선"
+  },
+  "noArbitraryThresholds": "비율 0.05도 1.0도 정상/불량 판정에 쓰지 않는다(테스트로 고정). notJudged=[RATIO_THRESHOLD, TRADABILITY, FILL_PROBABILITY, LIQUIDITY, SLIPPAGE, PROFITABILITY]",
+  "nullRatio": "ratio=null은 정상 표본이 아니며 nullReasons(NO_EXPECTED_SLOTS, EVALUATION_WINDOW_TOO_WIDE …)로 사유를 센다",
+  "duplicates": "중복 Outcome 레코드는 independentOutcomes를 늘리지 않는다(표본 독립성)",
+  "ratioDistribution": "min/median/max/mean 서술 통계만 — 판정 미사용",
+  "wiringReadModel": "PerformanceQuery.ratioEvidence(선택) → SignalPerformanceReadModel.ratioAwareSample (기존 카운터·지표 불변)",
+  "wiringBatch": "PostBarsBatchResult.ratioDiagnostics(고유 신호 기준) — ratioDiagnosticsOf(provenance)",
+  "schemaUnchanged": "PersistentSignalOutcome 20키 불변"
+ },
+ "probe": {
+  "path": "tools/app-audit/out/probe-signal-eval-ratio-aware-sample-status.ts",
+  "output": "tools/app-audit/out/probe-signal-eval-ratio-aware-sample-status.json",
+  "sample": {
+   "events": 12,
+   "outcomes": 12,
+   "provenanceRows": 12,
+   "uniqueSignals": 12
+  },
+  "status": {
+   "verdict": "INSUFFICIENT_SAMPLE",
+   "dataEvidence": "COMPLETE",
+   "statisticalSufficiency": "INSUFFICIENT_SAMPLE",
+   "minimumSampleSize": 30,
+   "outcomeRecords": 12,
+   "independentOutcomes": 12,
+   "duplicateOutcomeRecords": 0,
+   "ratioCoverage": {
+    "uniqueSignals": 12,
+    "withRatio": 12,
+    "withoutEvidence": 0,
+    "nullRatio": 0,
+    "nullReasons": {}
+   },
+   "ratioDistribution": {
+    "min": 1,
+    "median": 1,
+    "max": 1,
+    "mean": 1
+   },
+   "notJudged": [
+    "RATIO_THRESHOLD",
+    "TRADABILITY",
+    "FILL_PROBABILITY",
+    "LIQUIDITY",
+    "SLIPPAGE",
+    "PROFITABILITY"
+   ],
+   "meaning": "DESCRIPTIVE_ONLY_NO_THRESHOLD"
+  },
+  "duplicated": {
+   "records": 48,
+   "independent": 12,
+   "duplicates": 36,
+   "verdict": "INSUFFICIENT_SAMPLE"
+  },
+  "noEvidence": {
+   "verdict": "UNVERIFIED",
+   "dataEvidence": "UNVERIFIED"
+  },
+  "nullReason": {
+   "verdict": "INSUFFICIENT_DATA_EVIDENCE",
+   "reasons": {
+    "EVALUATION_WINDOW_TOO_WIDE": 1
+   }
+  },
+  "lowRatio": {
+   "verdict": "READY_FOR_REVIEW",
+   "distribution": {
+    "min": 0.01,
+    "median": 0.03,
+    "max": 0.05,
+    "mean": 0.03
+   }
+  },
+  "tooWide": {
+   "ratio": null,
+   "reason": "EVALUATION_WINDOW_TOO_WIDE",
+   "denominator": 50
+  },
+  "diagnostics": {
+   "events": 12,
+   "uniqueSignals": 12,
+   "withRatio": 12,
+   "nullRatio": 0,
+   "noRatioProvenance": 0,
+   "nullReasons": {},
+   "invalidOhlcSlots": 0,
+   "missingSlots": 0,
+   "duplicateSlotsCollapsed": 0,
+   "futureOrUnclosedBars": 0,
+   "outsideWindowBars": 12
+  },
+  "checks": {
+   "axesSeparated": true,
+   "duplicatesNotIndependent": true,
+   "noEvidenceIsUnverified": true,
+   "nullRatioReasonSeparated": true,
+   "tooWideIsNull": true,
+   "lowRatioNotRejected": true,
+   "readModelExposes": true,
+   "diagnosticsUnique": true,
+   "round18Preserved": true
+  }
+ },
+ "reaggregation": {
+  "round18Preservation": {
+   "recordedResolved": 11,
+   "replayResolved": 12,
+   "matched": 11,
+   "mismatched": 0,
+   "notReplayed": [],
+   "accountingIdentityHolds": true,
+   "counts": {
+    "resolved": 12,
+    "pending": 0,
+    "missing": 0,
+    "conflicts": 0,
+    "errors": 0
+   },
+   "rerun": {
+    "conflicts": 12,
+    "pending": 0,
+    "storedOutcomesUnchanged": 12,
+    "storedOutcomeTotal": 12
+   }
+  },
+  "sampleStatusDistribution": {
+   "READY_FOR_REVIEW": 0,
+   "INSUFFICIENT_SAMPLE": 1,
+   "INSUFFICIENT_DATA_EVIDENCE": 0,
+   "UNVERIFIED": 0,
+   "note": "실 표본 12 독립 Outcome, 모두 ratio 1.0 — 그래도 30 미만이므로 READY 아님"
+  },
+  "identities": {
+   "exclusiveClassesSum": true,
+   "input = resolved + alreadyResolved + pending + missing + conflicts + errors": true,
+   "detected = missingConfirmed + noTrade + unverified + sourceUnavailable": "유지(24차 회귀)",
+   "missingSlotsBefore = recovered + residual + unresolved": "유지(22차 회귀)"
+  }
+ },
+ "findings": [
+  {
+   "id": "F1",
+   "kind": "DESIGN",
+   "detail": "표본 상태를 단일 점수로 합치지 않고 3축으로 분리 — '근거 없음'과 '표본 부족'과 '비율 낮음'을 섞지 않는다"
+  },
+  {
+   "id": "F2",
+   "kind": "HONESTY",
+   "detail": "최소 표본 30은 설정 계약이며 과학적 충분성 보증이 아니다. verdict는 READY_FOR_REVIEW까지만 말한다"
+  },
+  {
+   "id": "F3",
+   "kind": "EDGE",
+   "detail": "중복 Outcome 4배 주입(48 레코드)에서도 independentOutcomes 12 유지 — 중복은 표본을 늘리지 않는다"
+  },
+  {
+   "id": "F4",
+   "kind": "GAP",
+   "detail": "2000 슬롯 초과 구간은 여전히 ratio=null(EVALUATION_WINDOW_TOO_WIDE) — 넓은 구간의 정직한 슬롯 계수는 28차 과제"
+  },
+  {
+   "id": "F5",
+   "kind": "SCOPE",
+   "detail": "read model 필드는 추가형이며 라우트/UI에는 아직 연결하지 않았다(기존 계약 보존)"
+  }
+ ],
+ "tests": {
+  "newRatioAwareSample": {
+   "file": "api-server/src/services/signal-ratio-aware-sample.service.test.ts",
+   "count": 14,
+   "result": "14/14 PASS",
+   "registeredIn": "api-server/test.mjs groups.unit"
+  },
+  "backendTypecheck": "0 errors",
+  "backendUnit": "2973/2973 PASS (fail 0)",
+  "frontend": {
+   "typecheck": "0 errors",
+   "unit": "397/397 PASS (fail 0)",
+   "build": "vite build PASS"
+  }
+ },
+ "contractsPreserved": [
+  "15차: 확정봉 이후 실제 봉, 미결 EXPIRED, 금액 null",
+  "16차: 배치 항등식",
+  "18차: 확정 11건 보존(matched 11 / mismatched 0)",
+  "22차: 원장 원자성·손상 fail-closed·barHash/volumeHash",
+  "23차: 3단계 공백 판정",
+  "24차: volume 4상태·단위",
+  "25차: ZERO 봉 확정 금지·targetBeforeStop=null",
+  "26차: 6분류 합 = 분모, null 사유"
+ ],
+ "notClaimed": [
+  "승률",
+  "수익성",
+  "예측력",
+  "체결 확률",
+  "유동성",
+  "통계적 유의성"
+ ],
+ "limitations": [
+  "minimumSampleSize=30은 선언된 계약이며 통계적 검정이 아니다",
+  "실 표본은 18차 replay 12건 — 모든 비율이 1.0이어도 표본 부족으로 READY가 아니다",
+  "ratioAwareSample은 read model 선택 필드로, 라우트/UI·스케줄러·DB에 아직 연결되지 않았다",
+  "2000 슬롯 초과 구간은 ratio=null로 남는다",
+  "비율 분포는 서술 통계이며 어떤 임계값도 확정되지 않았다"
+ ],
+ "blockedPreserved": [
+  "P0-DEPLOY-SHA-LINEAGE",
+  "P1-AUTHENTICATED-READONLY-PROBE",
+  "P2-2-MOBILE-PC-UI-VERIFY",
+  "E2E-AUTHENTICATED-USER-FLOW",
+  "P3-RESEARCH-LOOP-HASH",
+  "P3-STAGE6-H1",
+  "P3-SCANNER-FEED-EVAL-EVIDENCE"
+ ],
+ "approvalWaiting": [
+  "P1-1-LOOP-SCHEDULER"
+ ],
+ "holdout": "15m Virgin Holdout(2026-09-01~2026-10-09) 미개봉·미조회, 1H research_hold 유지"
+}

@@ -1,0 +1,2375 @@
+{
+  "generatedAt": "2026-12-02T11:06:06.742Z",
+  "repo": {
+    "path": "/root/seungjae20260713",
+    "branch": "agent/research-ui-markets-20261202",
+    "head": "1c9124231",
+    "dirtyFiles": 104
+  },
+  "frontend": {
+    "framework": "Vite + React + wouter + TanStack Query + Radix/shadcn",
+    "pages": [
+      "account",
+      "admin",
+      "agent-hub-control",
+      "ai-chart",
+      "ai-chat",
+      "alerts",
+      "auto-rehearsal-preview",
+      "auto-trading",
+      "backtests",
+      "detail",
+      "home",
+      "install",
+      "market-overview",
+      "more",
+      "not-found",
+      "paper-trading",
+      "phase12-trade-automation-e2e",
+      "phase4-risk-e2e",
+      "phase5-backtest-e2e",
+      "phase6-paper-trading-e2e",
+      "phase7-journal-sync-e2e",
+      "phase8-release-candidate-e2e",
+      "phase9-ai-review-e2e",
+      "portfolio",
+      "portfolio-v2",
+      "recommendations",
+      "research-center",
+      "research-center-workspace",
+      "scanner",
+      "signal-scanner",
+      "stock-info",
+      "strategy-promotion",
+      "technical-workspace",
+      "telegram-signal-order",
+      "ui-builder-layout-control",
+      "unified-asset-search",
+      "watchlist"
+    ],
+    "pageCount": 37,
+    "typecheck": "PASS (tsc --noEmit 0 errors)",
+    "unitTests": "430/430 PASS (tsx --test src/lib/*.test.ts src/hooks/*.test.ts)"
+  },
+  "backend": {
+    "framework": "Express 5 (TypeScript)",
+    "routeCount": 199,
+    "routeFiles": 37,
+    "typecheck": "PASS",
+    "unitTests": "2751/2752 PASS (node test.mjs unit)",
+    "topLevelGroups": {
+      "trade-automation": 34,
+      "stocks": 23,
+      "paper-journal": 18,
+      "admin": 17,
+      "crypto": 16,
+      "market": 11,
+      "kiwoom": 8,
+      "notifications": 8,
+      "account-connections": 7,
+      "device-trust": 7,
+      "strategy-promotion": 6,
+      "search": 5,
+      "watchlist": 4,
+      "portfolio": 3,
+      "push": 3,
+      "healthz": 2,
+      "research": 2,
+      "scanner": 2,
+      "backtests": 2,
+      "signal-performance": 2
+    }
+  },
+  "integration": {
+    "frontendApiPaths": 114,
+    "apiRoutes": 199
+  },
+  "auditRound": "round40",
+  "audit2": {
+    "routeSideEffectAudit": {
+      "classifiedRoutes": 203,
+      "kinds": {
+        "READ_ONLY_SAFE": 88,
+        "MUTATING": 84,
+        "GET_EXTERNAL_IO": 31
+      },
+      "probe": {
+        "probedRoutes": 86,
+        "summary": {
+          "OK_200_ACCESSIBLE": 3,
+          "FAIL_CLOSED_VERIFIED": 85
+        },
+        "authenticated": false
+      }
+    },
+    "tests": {
+      "frontend": "350/350 (tsx --test)",
+      "backendUnit": "2751/2752 (known root-chmod infra test)"
+    },
+    "completedThisRound": [
+      "P1-1",
+      "P1-2",
+      "P1-3",
+      "P2-1",
+      "P2-2(CI·인벤토리 큐)"
+    ],
+    "safetyGate": {
+      "endpoint": "GET /api/trade-automation/safety-gate",
+      "ui": "stock-analyzer/src/components/auto-trading-safety-gate-panel.tsx"
+    }
+  },
+  "nextQueue": {
+    "path": "docs/app-audit-next-queue.json",
+    "generatedAtIso": "2026-12-04T06:40:00.000Z",
+    "counts": {
+      "total": 65,
+      "open": 9,
+      "done": 48,
+      "blocked": 8
+    },
+    "note": "round40: 실제 큐(병합 후) 기준으로 동기화. 이전 값 22/7/9/6 은 2026-12-02 스테일."
+  },
+  "audit3": {
+    "verification": {
+      "generatedAtIso": "2026-12-02T19:20:00.000Z",
+      "round": 3,
+      "backendUnit": {
+        "command": "cd api-server && node ./test.mjs unit",
+        "pass": 2762,
+        "fail": 0
+      },
+      "frontendTypecheck": {
+        "command": "cd stock-analyzer && npx tsc -p tsconfig.json --noEmit",
+        "result": "PASS"
+      },
+      "frontendUnit": {
+        "command": "cd stock-analyzer && npx tsx --test src/lib/*.test.ts",
+        "pass": 356,
+        "fail": 0
+      },
+      "frontendBuild": {
+        "command": "npx vite build --outDir /tmp/audit-ui-build3",
+        "result": "PASS",
+        "bundleContainsSafetyGate": true
+      },
+      "integration": {
+        "command": "npx tsx --test src/routes/trade-automation-safety-gate.route.test.ts",
+        "pass": 3,
+        "fail": 0
+      },
+      "paperForward": {
+        "command": "node tools/app-audit/paper-forward-observation.mjs",
+        "observedDays": 30.48,
+        "verdict": "PAPER_FORWARD_CONTINUE"
+      },
+      "uiContract": {
+        "title": "화면 표시 수치 == API 배열 집계",
+        "result": "PASS",
+        "tests": [
+          "auto-trading-safety-gate.test.ts (드리프트 2건)",
+          "auto-trading-safety-gate-page-contract.test.ts (마운트/읽기전용/폴링중단 3건)"
+        ]
+      }
+    },
+    "paperForwardObservation": {
+      "observedDays": 30.48,
+      "verdict": "PAPER_FORWARD_CONTINUE",
+      "books": [
+        {
+          "book": "D",
+          "points": 2927,
+          "firstIso": "2026-11-01T22:15:00.000Z",
+          "lastIso": "2026-12-02T09:45:00.000Z",
+          "firstEquity": 1000,
+          "lastEquity": 894.71,
+          "netPnl": -105.29,
+          "maxDrawdownPercent": -13.827
+        },
+        {
+          "book": "CONTROL",
+          "points": 2927,
+          "firstIso": "2026-11-01T22:15:00.000Z",
+          "lastIso": "2026-12-02T09:45:00.000Z",
+          "firstEquity": 1000,
+          "lastEquity": 886.56,
+          "netPnl": -113.44,
+          "maxDrawdownPercent": -15.125
+        },
+        {
+          "book": "D_REDUCED",
+          "points": 2927,
+          "firstIso": "2026-11-01T22:15:00.000Z",
+          "lastIso": "2026-12-02T09:45:00.000Z",
+          "firstEquity": 1000,
+          "lastEquity": 964.05,
+          "netPnl": -35.95,
+          "maxDrawdownPercent": -5.07
+        }
+      ]
+    },
+    "tests": {
+      "backendUnit": "2762/2762",
+      "frontendUnit": "356/356",
+      "frontendTypecheck": "PASS",
+      "frontendBuild": "PASS",
+      "integration": "3/3"
+    },
+    "completedThisRound": [
+      "P3-BACKEND-TEST-INFRA",
+      "P3-PAPER-FORWARD-OBSERVATION",
+      "P2-PANEL-AUTH-POLLING",
+      "P2-UI-DATA-CONSISTENCY"
+    ],
+    "nextAutoSelection": "P2-UI-DATA-CONSISTENCY-OTHER-PAGES"
+  },
+  "audit4": {
+    "verification": {
+      "generatedAtIso": "2026-12-02T19:45:00.000Z",
+      "round": 4,
+      "scope": [
+        "pages/home.tsx",
+        "pages/research-center.tsx (+research-center-workspace)",
+        "components/unified-trade-journal-panel.tsx"
+      ],
+      "frontendTypecheck": {
+        "command": "cd stock-analyzer && npx tsc -p tsconfig.json --noEmit",
+        "result": "PASS"
+      },
+      "frontendUnit": {
+        "command": "cd stock-analyzer && npx tsx --test src/lib/*.test.ts",
+        "pass": 364,
+        "fail": 0
+      },
+      "frontendBuild": {
+        "command": "npx vite build --outDir /tmp/audit-ui-build4",
+        "result": "PASS"
+      },
+      "backendUnit": {
+        "command": "cd api-server && node ./test.mjs unit",
+        "pass": 2762,
+        "fail": 0,
+        "note": "4차에서 백엔드 코드 미변경, 3차 결과 유지"
+      },
+      "uiContract": {
+        "result": "PASS",
+        "tests": [
+          "journal-safety-display.test.ts — safety 미확인 시 0 단정 금지 4건",
+          "ui-data-consistency.test.ts — 리서치센터 집계 미수집/불일치/실제 0 구분 4건",
+          "auto-trading-safety-gate.test.ts — 화면 수치 == API 집계 2건",
+          "auto-trading-safety-gate-page-contract.test.ts — 마운트/읽기전용 3건"
+        ]
+      },
+      "findings": [
+        {
+          "screen": "매매일지",
+          "issue": "로딩/실패 시 '주문/취소/정정 0건 · 실계좌 조회 0회'를 사실처럼 표시(하드코딩)",
+          "fix": "safety 객체 없으면 UNKNOWN 표시, 있으면 서버 값만 노출"
+        },
+        {
+          "screen": "리서치센터",
+          "issue": "상위 집계(성공 1/2)와 작업별 성공 수가 불일치해도 상태 칩이 '정상'",
+          "fix": "cycleHasSuccessMismatch → '집계 불일치'(warning) 반환"
+        },
+        {
+          "screen": "대시보드(home)",
+          "issue": "없음 — 로딩/확인 필요/데이터 없음/시세 확인됨을 이미 구분",
+          "fix": "무변경"
+        }
+      ]
+    },
+    "screensAudited": [
+      "pages/home.tsx",
+      "pages/research-center.tsx (+research-center-workspace)",
+      "components/unified-trade-journal-panel.tsx"
+    ],
+    "findings": [
+      {
+        "screen": "매매일지",
+        "issue": "로딩/실패 시 '주문/취소/정정 0건 · 실계좌 조회 0회'를 사실처럼 표시(하드코딩)",
+        "fix": "safety 객체 없으면 UNKNOWN 표시, 있으면 서버 값만 노출"
+      },
+      {
+        "screen": "리서치센터",
+        "issue": "상위 집계(성공 1/2)와 작업별 성공 수가 불일치해도 상태 칩이 '정상'",
+        "fix": "cycleHasSuccessMismatch → '집계 불일치'(warning) 반환"
+      },
+      {
+        "screen": "대시보드(home)",
+        "issue": "없음 — 로딩/확인 필요/데이터 없음/시세 확인됨을 이미 구분",
+        "fix": "무변경"
+      }
+    ],
+    "tests": {
+      "frontendUnit": "364/364",
+      "backendUnit": "2762/2762",
+      "frontendTypecheck": "PASS",
+      "frontendBuild": "PASS"
+    },
+    "completedThisRound": [
+      "P2-UI-DATA-CONSISTENCY-OTHER-PAGES"
+    ],
+    "nextAutoSelection": "P2-UI-DATA-CONSISTENCY-REMAINING"
+  },
+  "audit5": {
+    "verification": {
+      "generatedAtIso": "2026-12-02T19:58:00.000Z",
+      "round": 5,
+      "scope": [
+        "pages/detail.tsx",
+        "pages/stock-info.tsx",
+        "pages/market-overview.tsx",
+        "pages/scanner.tsx",
+        "pages/portfolio.tsx",
+        "pages/alerts.tsx",
+        "pages/more.tsx(설정)"
+      ],
+      "frontendTypecheck": {
+        "command": "cd stock-analyzer && npx tsc -p tsconfig.json --noEmit",
+        "result": "PASS"
+      },
+      "frontendUnit": {
+        "command": "cd stock-analyzer && npx tsx --test src/lib/*.test.ts",
+        "pass": 373,
+        "fail": 0
+      },
+      "frontendBuild": {
+        "command": "npx vite build --outDir /tmp/audit-ui-build5",
+        "result": "PASS"
+      },
+      "backendUnit": {
+        "command": "cd api-server && node ./test.mjs unit",
+        "pass": 2762,
+        "fail": 0,
+        "note": "5차 백엔드 코드 미변경"
+      },
+      "findings": [
+        {
+          "screen": "알림",
+          "issue": "'내 알림 N' 이 로딩/실패 시 0으로 표시(0 vs 미확인 혼동), 시장 신호 탭도 피드 실패 시 0",
+          "fix": "displayCount — 알 수 없으면 '—', 실제 0만 0",
+          "severity": "불일치"
+        },
+        {
+          "screen": "포트폴리오",
+          "issue": "원가 0/미확인이면 수익률 0%로 표시, 평가손익이 실현손익/비용 반영처럼 읽힘",
+          "fix": "portfolioReturnRate null → '—', '수수료·세금 미반영(실현손익 아님)' 문구 추가",
+          "severity": "불일치"
+        },
+        {
+          "screen": "업비트/비트겟 작업공간",
+          "issue": "조회 실패·지연 상태에서도 '실시간 차트 생중계 / 실제 계좌 실시간 반영' 고정 표기",
+          "fix": "freshnessState/Label — 오류=연결 오류, 3주기 초과=지연, 데이터 없음=확인 필요",
+          "severity": "불일치"
+        },
+        {
+          "screen": "종목 상세/종목정보",
+          "issue": "없음 — 오류/부분/정상 및 '최신 뉴스 없음'·'데이터 없음' 구분",
+          "fix": "무변경",
+          "severity": "정상"
+        },
+        {
+          "screen": "시장 현황",
+          "issue": "없음 — provider_error/partial/실패 문구 분리",
+          "fix": "무변경",
+          "severity": "정상"
+        },
+        {
+          "screen": "스캐너",
+          "issue": "없음 — dataState(ok/delayed/stale/insufficient) 정렬·표시, 갱신 시각 표기",
+          "fix": "무변경",
+          "severity": "정상"
+        },
+        {
+          "screen": "설정",
+          "issue": "없음 — 화면 설정과 서버 설정을 명시적으로 구분('데이터·AI 연결은 서버 설정을 따릅니다')",
+          "fix": "무변경",
+          "severity": "정상"
+        }
+      ]
+    },
+    "screensAudited": [
+      "pages/detail.tsx",
+      "pages/stock-info.tsx",
+      "pages/market-overview.tsx",
+      "pages/scanner.tsx",
+      "pages/portfolio.tsx",
+      "pages/alerts.tsx",
+      "pages/more.tsx(설정)"
+    ],
+    "findings": [
+      {
+        "screen": "알림",
+        "issue": "'내 알림 N' 이 로딩/실패 시 0으로 표시(0 vs 미확인 혼동), 시장 신호 탭도 피드 실패 시 0",
+        "fix": "displayCount — 알 수 없으면 '—', 실제 0만 0",
+        "severity": "불일치"
+      },
+      {
+        "screen": "포트폴리오",
+        "issue": "원가 0/미확인이면 수익률 0%로 표시, 평가손익이 실현손익/비용 반영처럼 읽힘",
+        "fix": "portfolioReturnRate null → '—', '수수료·세금 미반영(실현손익 아님)' 문구 추가",
+        "severity": "불일치"
+      },
+      {
+        "screen": "업비트/비트겟 작업공간",
+        "issue": "조회 실패·지연 상태에서도 '실시간 차트 생중계 / 실제 계좌 실시간 반영' 고정 표기",
+        "fix": "freshnessState/Label — 오류=연결 오류, 3주기 초과=지연, 데이터 없음=확인 필요",
+        "severity": "불일치"
+      },
+      {
+        "screen": "종목 상세/종목정보",
+        "issue": "없음 — 오류/부분/정상 및 '최신 뉴스 없음'·'데이터 없음' 구분",
+        "fix": "무변경",
+        "severity": "정상"
+      },
+      {
+        "screen": "시장 현황",
+        "issue": "없음 — provider_error/partial/실패 문구 분리",
+        "fix": "무변경",
+        "severity": "정상"
+      },
+      {
+        "screen": "스캐너",
+        "issue": "없음 — dataState(ok/delayed/stale/insufficient) 정렬·표시, 갱신 시각 표기",
+        "fix": "무변경",
+        "severity": "정상"
+      },
+      {
+        "screen": "설정",
+        "issue": "없음 — 화면 설정과 서버 설정을 명시적으로 구분('데이터·AI 연결은 서버 설정을 따릅니다')",
+        "fix": "무변경",
+        "severity": "정상"
+      }
+    ],
+    "tests": {
+      "frontendUnit": "373/373",
+      "backendUnit": "2762/2762",
+      "frontendTypecheck": "PASS",
+      "frontendBuild": "PASS"
+    },
+    "completedThisRound": [
+      "P2-UI-DATA-CONSISTENCY-REMAINING"
+    ],
+    "e2eGapsRegistered": [
+      "E2E-SIGNAL-TO-ALERT",
+      "E2E-PAPER-LEDGER-CONSISTENCY",
+      "E2E-BACKTEST-COST-PARITY",
+      "E2E-RESEARCH-RESULT-LEDGER",
+      "E2E-AUTOMATION-WORKER-STATE",
+      "E2E-EXCHANGE-CONNECTION-ERRORS",
+      "E2E-AUTHENTICATED-USER-FLOW"
+    ],
+    "nextAutoSelection": "E2E-SIGNAL-TO-ALERT"
+  },
+  "audit6": {
+    "verification": {
+      "generatedAtIso": "2026-12-02T20:25:00.000Z",
+      "round": 6,
+      "scope": [
+        "api-server/src/services/signal-intelligence-telegram-subscriber.service.ts",
+        "api-server/src/services/telegram-v3-current-source.service.ts",
+        "api-server/src/services/telegram-test-message.service.ts",
+        "stock-analyzer/src/pages/alerts.tsx"
+      ],
+      "chain": {
+        "collectSignals": "SIGNAL_INTELLIGENCE_URL (loopback only) → snapshot.serviceSha/safety.executionAuthority=NONE 검증",
+        "validateAndDedupe": "12-lane coverage + episodeKey(불변) + 14일 만료 + pre-send UNKNOWN tombstone",
+        "eventVsDelivery": "classifyTelegramSubscriberSend — ACCEPTED / KNOWN_NO_SEND / UNCONFIRMED 분리",
+        "historyAndUi": "ledger(tombstone) → 알림 이력 API → alerts UI (0 vs 미확인 구분, 5차 반영)"
+      },
+      "backendTypecheck": {
+        "command": "cd api-server && npx tsc -p tsconfig.json --noEmit",
+        "result": "PASS"
+      },
+      "backendUnit": {
+        "command": "cd api-server && node ./test.mjs unit",
+        "pass": 2787,
+        "fail": 0
+      },
+      "signalAlertTests": {
+        "command": "npx tsx --test src/services/telegram-v3-current-source.service.test.ts",
+        "pass": 25,
+        "fail": 0
+      },
+      "frontendUnit": {
+        "command": "cd stock-analyzer && npx tsx --test src/lib/*.test.ts",
+        "pass": 373,
+        "fail": 0,
+        "note": "6차 프론트 코드 미변경"
+      },
+      "findings": [
+        {
+          "area": "인증/권한 만료",
+          "issue": "Bot API 401/403 응답 시 이벤트마다 재시도 → 배치 전체가 같은 실패를 반복(최대 10,000건)",
+          "fix": "telegramBatchAbortReason — AUTH_REJECTED/NOT_CONFIGURED 이면 배치 즉시 중단",
+          "state": "수정"
+        },
+        {
+          "area": "원인 기록",
+          "issue": "episodeKey 없음/dedupeKey 없음이 failed/skipped 카운트로만 뭉개져 원인 구분 불가",
+          "fix": "invalidEpisodes / missingDedupeKey 카운터 + health(lastStoppedReason 등) 노출",
+          "state": "수정"
+        },
+        {
+          "area": "이벤트 vs 전달",
+          "issue": "없음 — pre-send UNKNOWN 예약으로 '생성만 하고 성공 처리' 불가, 재시작 후 자동 재전송 차단",
+          "fix": "무변경(기존 테스트로 확인)",
+          "state": "정상"
+        },
+        {
+          "area": "중복",
+          "issue": "없음 — episodeKey(불변) + 14일 윈도 + legacy 후보 dedupe",
+          "fix": "무변경",
+          "state": "정상"
+        },
+        {
+          "area": "불량 시각",
+          "issue": "없음 — sourceAsOf 미래(+5s)/역전(at>=expires)/NaN/비정규 ISO 차단, 현재시각 NaN 도 INVALID_RESPONSE",
+          "fix": "무변경 + NaN 회귀 테스트 추가",
+          "state": "정상"
+        },
+        {
+          "area": "ledger 손상/심볼릭",
+          "issue": "없음 — LEDGER_UNREADABLE 로 전송 억제, 원본 보존",
+          "fix": "무변경",
+          "state": "정상"
+        },
+        {
+          "area": "테스트 알림 격리",
+          "issue": "없음 — telegram-test-message.service 는 delivery ledger(state path) 접근 0",
+          "fix": "무변경(소스 확인)",
+          "state": "정상"
+        }
+      ],
+      "addedTests": [
+        "401/403 배치 즉시 중단(두 번째 이벤트 미시도)",
+        "NOT_CONFIGURED 배치 중단 + 성공 계산 금지",
+        "HTTP 500 은 중단하지 않고 계속(일시 장애)",
+        "telegramBatchAbortReason 분류 6케이스",
+        "현재 시각 NaN → INVALID_RESPONSE, 전송 0"
+      ]
+    },
+    "chain": {
+      "collectSignals": "SIGNAL_INTELLIGENCE_URL (loopback only) → snapshot.serviceSha/safety.executionAuthority=NONE 검증",
+      "validateAndDedupe": "12-lane coverage + episodeKey(불변) + 14일 만료 + pre-send UNKNOWN tombstone",
+      "eventVsDelivery": "classifyTelegramSubscriberSend — ACCEPTED / KNOWN_NO_SEND / UNCONFIRMED 분리",
+      "historyAndUi": "ledger(tombstone) → 알림 이력 API → alerts UI (0 vs 미확인 구분, 5차 반영)"
+    },
+    "findings": [
+      {
+        "area": "인증/권한 만료",
+        "issue": "Bot API 401/403 응답 시 이벤트마다 재시도 → 배치 전체가 같은 실패를 반복(최대 10,000건)",
+        "fix": "telegramBatchAbortReason — AUTH_REJECTED/NOT_CONFIGURED 이면 배치 즉시 중단",
+        "state": "수정"
+      },
+      {
+        "area": "원인 기록",
+        "issue": "episodeKey 없음/dedupeKey 없음이 failed/skipped 카운트로만 뭉개져 원인 구분 불가",
+        "fix": "invalidEpisodes / missingDedupeKey 카운터 + health(lastStoppedReason 등) 노출",
+        "state": "수정"
+      },
+      {
+        "area": "이벤트 vs 전달",
+        "issue": "없음 — pre-send UNKNOWN 예약으로 '생성만 하고 성공 처리' 불가, 재시작 후 자동 재전송 차단",
+        "fix": "무변경(기존 테스트로 확인)",
+        "state": "정상"
+      },
+      {
+        "area": "중복",
+        "issue": "없음 — episodeKey(불변) + 14일 윈도 + legacy 후보 dedupe",
+        "fix": "무변경",
+        "state": "정상"
+      },
+      {
+        "area": "불량 시각",
+        "issue": "없음 — sourceAsOf 미래(+5s)/역전(at>=expires)/NaN/비정규 ISO 차단, 현재시각 NaN 도 INVALID_RESPONSE",
+        "fix": "무변경 + NaN 회귀 테스트 추가",
+        "state": "정상"
+      },
+      {
+        "area": "ledger 손상/심볼릭",
+        "issue": "없음 — LEDGER_UNREADABLE 로 전송 억제, 원본 보존",
+        "fix": "무변경",
+        "state": "정상"
+      },
+      {
+        "area": "테스트 알림 격리",
+        "issue": "없음 — telegram-test-message.service 는 delivery ledger(state path) 접근 0",
+        "fix": "무변경(소스 확인)",
+        "state": "정상"
+      }
+    ],
+    "tests": {
+      "backendUnit": "2787/2787",
+      "backendTypecheck": "PASS",
+      "signalAlert": "25/25",
+      "frontendUnit": "373/373"
+    },
+    "completedThisRound": [
+      "E2E-SIGNAL-TO-ALERT"
+    ],
+    "nextAutoSelection": "E2E-PAPER-LEDGER-CONSISTENCY"
+  },
+  "audit7": {
+    "verification": "tools/app-audit/out/verification-round7.json",
+    "chain": "6차 E2E-SIGNAL-TO-ALERT → 7차 E2E-PAPER-LEDGER-CONSISTENCY",
+    "findings": [
+      "부분체결(누적 체결수량) canonical gate 차단 결함 수정",
+      "부분청산/펀딩/중복/재시작/통계 회계 항등식 무결함 확인"
+    ],
+    "tests": {
+      "backendUnit": "2795/2795",
+      "ledgerConsistency": "9/9",
+      "frontendUnit": "373/373"
+    },
+    "completedThisRound": [
+      "E2E-PAPER-LEDGER-CONSISTENCY"
+    ],
+    "nextAutoSelection": "E2E-AUTOMATION-WORKER-STATE",
+    "note": "현물(spot)은 notional/funding 미적용·최소주문금액, 선물은 funding/leverage/margin/liquidation 규칙으로 분리 검증"
+  },
+  "audit8": {
+    "verification": "tools/app-audit/out/verification-round8.json",
+    "chain": "7차 E2E-PAPER-LEDGER-CONSISTENCY → 8차 E2E-AUTOMATION-WORKER-STATE",
+    "findings": [
+      "정책 RUNNING만으로 '작동 중' 표시하던 화면↔워커 불일치 수정",
+      "워커 health에 마지막 성공 틱/마지막 실제 작업 진행 추가, 실패·유휴 틱 위장 차단",
+      "핸드오프 차단·오류·지연·중단·상태 조회 실패를 각각 구분 표시"
+    ],
+    "tests": {
+      "backendUnit": "2797/2797",
+      "workerHealth": "2/2",
+      "frontendUnit": "383/383",
+      "workerStateHelper": "10/10"
+    },
+    "completedThisRound": [
+      "E2E-AUTOMATION-WORKER-STATE"
+    ],
+    "nextAutoSelection": "E2E-BACKTEST-COST-PARITY"
+  },
+  "audit9": {
+    "verification": "tools/app-audit/out/verification-round9.json",
+    "chain": "8차 E2E-AUTOMATION-WORKER-STATE → 9차 E2E-BACKTEST-COST-PARITY",
+    "probe": "tools/app-audit/out/probe-backtest-cost-parity.json",
+    "tests": {
+      "backendTypecheck": "PASS",
+      "backendUnit": "2805/2805",
+      "costParity": "8/8",
+      "frontendTypecheck": "PASS",
+      "frontendUnit": "383/383",
+      "frontendBuild": "PASS"
+    },
+    "findings": [
+      "F1 funding floor→continuous FIXED",
+      "F2 funding notional slipped→reference FIXED",
+      "F3 taxRate in costPolicyRef FIXED",
+      "F4 modeledCostComponents declared FIXED",
+      "F5 slippage parity NO_CHANGE_VERIFIED"
+    ],
+    "completedThisRound": [
+      "E2E-BACKTEST-COST-PARITY"
+    ],
+    "nextAutoSelection": "E2E-RESEARCH-RESULT-LEDGER"
+  },
+  "audit10": {
+    "verification": "tools/app-audit/out/verification-round10.json",
+    "probe": "tools/app-audit/out/probe-research-ledger.json",
+    "chain": "9차 E2E-BACKTEST-COST-PARITY → 10차 E2E-RESEARCH-RESULT-LEDGER",
+    "artifactToLedger": "4/4 replay match (outcome·reason·metrics·dedupeKey)",
+    "ledgerIntegrity": "reversals 0 / duplicateCycles 0 / corruptLines 0",
+    "completedThisRound": [
+      "E2E-RESEARCH-RESULT-LEDGER"
+    ],
+    "fixes": [
+      "F1 corrupt ledger fail-closed",
+      "F2 corrupt state no-overwrite",
+      "F3 reversal/duplicate detection",
+      "F4 STATE_UNAVAILABLE instead of 0 rows",
+      "F5 state↔ledger divergence exposed"
+    ],
+    "tests": {
+      "autonomousLoop": "18/18 (신규 8)",
+      "backendUnit": "2804/2805, 2803/2805 (P3 flake)",
+      "frontendUnit": "383/383",
+      "frontendBuild": "PASS"
+    },
+    "nextAutoSelection": "E2E-EXCHANGE-CONNECTION-ERRORS"
+  },
+  "audit11": {
+    "verification": "tools/app-audit/out/verification-round11.json",
+    "chain": "10차 E2E-RESEARCH-RESULT-LEDGER → 11차 E2E-EXCHANGE-CONNECTION-ERRORS",
+    "completedThisRound": [
+      "E2E-EXCHANGE-CONNECTION-ERRORS"
+    ],
+    "fixes": [
+      "F1 오류 6종 분류",
+      "F2 포지션 0개 단정 금지",
+      "F3 stale 캐시 신선도 경고",
+      "F4 차트 실시간 고정 문구 제거",
+      "F5 세션 vs API Key 인증 구분",
+      "F6 재시도/설정확인 분기"
+    ],
+    "noChange": [
+      "F7 futures DataStatus 기존 정상",
+      "F8 서버 잔고 무변경"
+    ],
+    "tests": {
+      "frontendUnit": "397/397 (신규 14)",
+      "frontendBuild": "PASS",
+      "backendUnit": "2805/2805",
+      "backendTypecheck": "PASS"
+    },
+    "nextAutoSelection": "P3-4MARKET-SIGNAL-EVAL"
+  },
+  "audit12": {
+    "verification": "tools/app-audit/out/verification-round12.json",
+    "probe": "tools/app-audit/out/probe-4market-signal-eval.json",
+    "chain": "11차 E2E-EXCHANGE-CONNECTION-ERRORS → 12차 P3-4MARKET-SIGNAL-EVAL",
+    "completedThisRound": [
+      "P3-4MARKET-SIGNAL-EVAL"
+    ],
+    "markets": {
+      "KR_STOCK": {
+        "natural": 1939,
+        "evaluable": 0,
+        "missing": 1939,
+        "directionPolicy": "LONG_ONLY",
+        "unsupported": 0
+      },
+      "US_STOCK": {
+        "natural": 1555,
+        "evaluable": 0,
+        "missing": 1555,
+        "directionPolicy": "LONG_ONLY",
+        "unsupported": 0
+      },
+      "CRYPTO_SPOT": {
+        "natural": 2260,
+        "evaluable": 0,
+        "missing": 2260,
+        "directionPolicy": "LONG_ONLY",
+        "unsupported": 0
+      },
+      "CRYPTO_FUTURES": {
+        "natural": 3007,
+        "evaluable": 0,
+        "missing": 3007,
+        "directionPolicy": "LONG_SHORT",
+        "unsupported": 0
+      }
+    },
+    "tests": {
+      "signalPerformancePersistence": "16/16 (신규 6)",
+      "backendUnit": "2827/2827",
+      "frontendUnit": "397/397",
+      "backendTypecheck": "PASS",
+      "frontendTypecheck": "PASS",
+      "frontendBuild": "PASS"
+    },
+    "nextAutoSelectionPending": true,
+    "nextAutoSelection": "P3-WORK-POOL-TIMING-FLAKE"
+  },
+  "audit13": {
+    "verification": "tools/app-audit/out/verification-round13.json",
+    "harness": "tools/app-audit/out/repro-bounded-work-pool-flake.sh",
+    "chain": "12차 P3-4MARKET-SIGNAL-EVAL → 13차 P3-WORK-POOL-TIMING-FLAKE",
+    "completedThisRound": [
+      "P3-WORK-POOL-TIMING-FLAKE"
+    ],
+    "reproduction": {
+      "before": "11/12 실패",
+      "after": "0/24 통과"
+    },
+    "tests": {
+      "backendUnit": "2827/2827 x2",
+      "frontendUnit": "397/397",
+      "backendTypecheck": "PASS",
+      "frontendTypecheck": "PASS",
+      "frontendBuild": "PASS"
+    },
+    "nextAutoSelectionPending": true,
+    "nextAutoSelection": "P3-SIGNAL-EVAL-SAMPLE-PRODUCER"
+  },
+  "audit14": {
+    "verification": "tools/app-audit/out/verification-round14.json",
+    "probe": "tools/app-audit/out/probe-signal-eval-producer.json",
+    "chain": "13차 P3-WORK-POOL-TIMING-FLAKE → 14차 P3-SIGNAL-EVAL-SAMPLE-PRODUCER",
+    "completedThisRound": [
+      "P3-SIGNAL-EVAL-SAMPLE-PRODUCER"
+    ],
+    "signalEvalSamples": {
+      "CRYPTO_FUTURES": {
+        "natural": 421,
+        "evaluableBefore": 0,
+        "evaluableAfter": 349,
+        "missing": 72
+      },
+      "KR_STOCK": "protected producer, unchanged",
+      "US_STOCK": "protected producer, unchanged",
+      "CRYPTO_SPOT": "protected producer, unchanged"
+    },
+    "tests": {
+      "newContract": "6/6",
+      "backendUnit": "2833/2833",
+      "frontendUnit": "397/397",
+      "backendTypecheck": "PASS",
+      "frontendTypecheck": "PASS",
+      "frontendBuild": "PASS"
+    },
+    "nextAutoSelectionPending": true,
+    "nextAutoSelection": "P3-SIGNAL-EVAL-EVENT-PRODUCER"
+  },
+  "audit15": {
+    "verification": "tools/app-audit/out/verification-round15.json",
+    "probe": "tools/app-audit/out/probe-signal-eval-event-plan.json",
+    "chain": "14차 P3-SIGNAL-EVAL-SAMPLE-PRODUCER → 15차 P3-SIGNAL-EVAL-EVENT-PRODUCER",
+    "completedThisRound": [
+      "P3-SIGNAL-EVAL-EVENT-PRODUCER"
+    ],
+    "eventPath": {
+      "historyCycles": 1287,
+      "plannedEventInstances": 532,
+      "uniqueSignalIds": 351,
+      "collapsedDuplicates": 181,
+      "skippedMissing": 2046,
+      "idempotentInserted": 2,
+      "idempotentUnchanged": 2,
+      "prematureOutcome": "SCANNER_OUTCOME_EVALUATED_BEFORE_FIRST_CLOSED_BAR"
+    },
+    "tests": {
+      "newContract": "12/12",
+      "backendUnit": "2845/2845",
+      "frontendUnit": "397/397",
+      "backendTypecheck": "PASS",
+      "frontendTypecheck": "PASS",
+      "frontendBuild": "PASS"
+    },
+    "nextAutoSelectionPending": true,
+    "nextAutoSelection": "P3-SIGNAL-EVAL-OUTCOME-BATCH"
+  },
+  "audit16": {
+    "verification": "tools/app-audit/out/verification-round16.json",
+    "probe": "tools/app-audit/out/probe-signal-eval-outcome-batch.json",
+    "chain": "15차 P3-SIGNAL-EVAL-EVENT-PRODUCER → 16차 P3-SIGNAL-EVAL-OUTCOME-BATCH",
+    "completedThisRound": [
+      "P3-SIGNAL-EVAL-OUTCOME-BATCH"
+    ],
+    "outcomeBatch": {
+      "implementation": "api-server/src/services/scanner-signal-outcome-batch.service.ts (runScannerOutcomeBatch)",
+      "regressionTest": "api-server/src/services/scanner-signal-outcome-batch.service.test.ts (13/13)",
+      "realData": {
+        "historyCycles": 1292,
+        "plannedEventInstances": 541,
+        "uniqueSignalIds": 357,
+        "collapsedDuplicateInstances": 184,
+        "planErrors": 0,
+        "skippedMissing": 4092,
+        "postSignalBarsAvailable": 0,
+        "batch": {
+          "inputEvents": 541,
+          "uniqueEvents": 357,
+          "duplicateEvents": 184,
+          "duplicateConflicts": 184,
+          "resolved": 0,
+          "alreadyResolved": 0,
+          "pending": 357,
+          "missing": 0,
+          "conflicts": 184,
+          "errors": 0,
+          "accountedEvents": 541,
+          "accountingIdentityHolds": true
+        }
+      },
+      "syntheticDemo": {
+        "run1Resolved": 3,
+        "run2AlreadyResolved": 3,
+        "driftedDuplicateConflicts": 1,
+        "storedOutcome": "LOSS",
+        "targetBeforeStop": null,
+        "netPnl": null,
+        "profitabilityClaimed": false,
+        "executionAuthority": "NONE"
+      },
+      "fixes": [
+        "드리프트 중복(signalId 동일·내용 상이)을 CONFLICT(DUPLICATE_EVENT_DIFFERS)로 노출",
+        "owner 검사를 evidence 검사보다 먼저 수행"
+      ],
+      "honesty": "실제 사후 OHLC 부재 → 확정 0건·PENDING 357. 봉을 합성해 확정하지 않았다."
+    },
+    "tests": {
+      "batchRegression": "13/13 PASS",
+      "backendTsc": "0",
+      "backendUnit": "2858/2858 PASS",
+      "frontendTsc": "0",
+      "frontendUnit": "397/397 PASS",
+      "build": "PASS"
+    },
+    "residualFlake": {
+      "item": "P3-WORK-POOL-TIMING-FLAKE-RESIDUAL",
+      "observed": "3 burner 1/6, 6 burner 2/12 실패(간헐)",
+      "productDefect": "없음(테스트 wall-clock 의존 잔여)"
+    },
+    "nextAutoSelection": "P3-WORK-POOL-TIMING-FLAKE-RESIDUAL"
+  },
+  "audit17": {
+    "verification": "tools/app-audit/out/verification-round17.json",
+    "harness": "tools/app-audit/out/repro-bounded-work-pool-flake.sh [runs] [burners]",
+    "chain": "16차 P3-SIGNAL-EVAL-OUTCOME-BATCH → 17차 P3-WORK-POOL-TIMING-FLAKE-RESIDUAL",
+    "completedThisRound": [
+      "P3-WORK-POOL-TIMING-FLAKE-RESIDUAL"
+    ],
+    "rootCause": "테스트 wall-clock 예산 의존(제품 결함 아님): 데드라인 선점·항목 타임아웃 경주·취소vs타임아웃 경주·optional 3/4 유도 격리 창 부족",
+    "reproduction": {
+      "threeBurnersBefore": {
+        "runs": 24,
+        "failed": 3
+      },
+      "threeBurnersBefore2": {
+        "runs": 12,
+        "failed": 1
+      },
+      "sixBurnersBefore": {
+        "runs": 12,
+        "failed": 2
+      },
+      "sixBurnersIsolated": {
+        "runs": 8,
+        "failed": 1
+      },
+      "threeBurnersAfter": {
+        "runs": 24,
+        "failed": 0
+      },
+      "sixBurnersAfter": {
+        "runs": 12,
+        "failed": 0
+      }
+    },
+    "fixes": {
+      "files": 2,
+      "testsAdjusted": 9,
+      "assertLinesChanged": 0,
+      "productSourceChanged": 0
+    },
+    "tests": {
+      "targeted": "56/56",
+      "backendTsc": "0",
+      "backendUnit": "2858/2858",
+      "backendUnitUnderLoad3Burner": "2858/2858",
+      "frontendTsc": "0",
+      "frontendUnit": "397/397",
+      "build": "PASS"
+    },
+    "nextAutoSelection": "P3-SIGNAL-EVAL-POST-BARS-SOURCE"
+  },
+  "audit18": {
+    "verification": "tools/app-audit/out/verification-round18.json",
+    "probe": "tools/app-audit/out/probe-signal-eval-post-bars.json",
+    "chain": "17차 P3-WORK-POOL-TIMING-FLAKE-RESIDUAL → 18차 P3-SIGNAL-EVAL-POST-BARS-SOURCE",
+    "completedThisRound": [
+      "P3-SIGNAL-EVAL-POST-BARS-SOURCE"
+    ],
+    "source": {
+      "label": "bitget-public:history-candles?productType=USDT-FUTURES",
+      "module": "api-server/src/services/scanner-post-bars.service.ts",
+      "limits": {
+        "maxEvents": 50,
+        "maxBarsPerEvent": 200,
+        "concurrency": 2,
+        "minIntervalMs": 150,
+        "timeoutMs": 8000,
+        "maxLookbackMs": 259200000
+      }
+    },
+    "probeResult": {
+      "candidateEvents": 89,
+      "requestedEvents": 12,
+      "truncatedEvents": 77,
+      "fetched": 288,
+      "accepted": 277,
+      "droppedPreCutoff": 11,
+      "droppedUnclosed": 0,
+      "fetchFailed": 1,
+      "resolved": 11,
+      "pending": 78,
+      "missing": 0,
+      "conflicts": 0,
+      "errors": 0,
+      "accountingIdentityHolds": true,
+      "outcomes": {
+        "WIN": 3,
+        "LOSS": 4,
+        "EXPIRED": 4
+      }
+    },
+    "tests": {
+      "newRegression": "12/12",
+      "backendTsc": "0",
+      "backendUnit": "2870/2870",
+      "frontendTsc": "0",
+      "frontendUnit": "397/397",
+      "build": "PASS"
+    },
+    "honesty": "확정 11건은 수익성 근거가 아니다(비용·수량 모델 없음, 금액 null, 표본<30). 운영 스케줄러·원장 기록에는 연결하지 않았다.",
+    "nextAutoSelection": "P3-SIGNAL-EVAL-4MARKET-POST-BARS"
+  },
+  "audit19": {
+    "verification": "tools/app-audit/out/verification-round19.json",
+    "probe": "tools/app-audit/out/probe-signal-eval-4market-post-bars.json",
+    "chain": "18차 P3-SIGNAL-EVAL-POST-BARS-SOURCE → 19차 P3-SIGNAL-EVAL-4MARKET-POST-BARS",
+    "completedThisRound": [
+      "P3-SIGNAL-EVAL-4MARKET-POST-BARS"
+    ],
+    "sources": {
+      "CRYPTO_FUTURES": "bitget-public:history-candles?productType=USDT-FUTURES",
+      "CRYPTO_SPOT": "upbit-public:candles",
+      "KR_STOCK": "yahoo-public:chart",
+      "US_STOCK": "yahoo-public:chart"
+    },
+    "sessionModels": {
+      "KR_STOCK": "KR_REGULAR(09:00–15:30 Asia/Seoul)",
+      "US_STOCK": "US_REGULAR(09:30–16:00 America/New_York, DST 자동)",
+      "CRYPTO_SPOT": "ALWAYS_OPEN",
+      "CRYPTO_FUTURES": "ALWAYS_OPEN"
+    },
+    "gapPolicy": "공백 시작과 다음 봉 직전이 모두 장중일 때만 UNVERIFIED_MISSING, 그 외 SESSION_BREAK. 휴장일·조기폐장 달력 미반영은 정직한 한계로 남김.",
+    "probeResult": {
+      "round18Replay": {
+        "resolved": 12,
+        "matchedRound18Outcome": 11,
+        "mismatched": 0,
+        "outcomesReplayed": {
+          "WIN": 3,
+          "LOSS": 4,
+          "EXPIRED": 4
+        }
+      },
+      "preservation": {
+        "existingOutcomesPreserved": 11,
+        "conflictsAtNewerEvaluation": 10,
+        "storedOutcomesUnchanged": true
+      },
+      "idempotency": {
+        "secondRunAlreadyResolved": 6,
+        "conflicts": 0,
+        "storedOutcomesUnchanged": true
+      },
+      "futuresBatch": {
+        "resolved": 0,
+        "conflicts": 12,
+        "pending": 0,
+        "accountedEvents": 12,
+        "accountingIdentityHolds": true
+      },
+      "krUsSpotBatch": {
+        "resolved": 3,
+        "conflicts": 0,
+        "pending": 0,
+        "accountedEvents": 3,
+        "accountingIdentityHolds": true,
+        "outcomes": {
+          "EXPIRED": 3
+        }
+      },
+      "candles": {
+        "fetched": 444,
+        "accepted": 432,
+        "droppedPreCutoff": 12,
+        "droppedInvalid": 0,
+        "duplicateConflicts": 0,
+        "fetchFailed": 0
+      },
+      "usSessionBreakGaps": 1,
+      "unverifiedGaps": 0,
+      "syntheticSignalLevels": true
+    },
+    "tests": {
+      "newRegression": "10/10",
+      "existingPostBars": "12/12",
+      "backendTsc": "0",
+      "backendUnit": "2880/2880",
+      "frontendTsc": "0",
+      "frontendUnit": "397/397",
+      "build": "PASS"
+    },
+    "honesty": "KR/US/SPOT은 자연 스캐너 표본이 없어 원천 연결만 합성 신호 레벨로 검증했다. 확정 0/충돌 12는 데이터 오류가 아니라 '이미 확정된 12건을 더 늦은 시각에 재평가했다'는 보존 증거다. 4시장 사후 평가 완성 아님, 승률·수익성 미주장.",
+    "nextAutoSelection": "P3-SIGNAL-EVAL-SESSION-CALENDAR"
+  },
+  "audit20": {
+    "verification": "tools/app-audit/out/verification-round20.json",
+    "probe": "tools/app-audit/out/probe-signal-eval-session-calendar.json",
+    "chain": "19차 P3-SIGNAL-EVAL-4MARKET-POST-BARS → 20차 P3-SIGNAL-EVAL-SESSION-CALENDAR",
+    "completedThisRound": [
+      "P3-SIGNAL-EVAL-SESSION-CALENDAR"
+    ],
+    "module": "api-server/src/services/market-trading-calendar.ts",
+    "calendars": {
+      "KRX": {
+        "version": "krx-calendar-v1",
+        "coverageYears": [
+          2025,
+          2026
+        ],
+        "confidence": "CURATED"
+      },
+      "NYSE": {
+        "version": "nyse-calendar-v1",
+        "coverageYears": [
+          2024,
+          2025,
+          2026,
+          2027,
+          2028,
+          2029,
+          2030
+        ],
+        "confidence": "RULE"
+      },
+      "NASDAQ": {
+        "version": "nasdaq-calendar-v1",
+        "coverageYears": [
+          2024,
+          2025,
+          2026,
+          2027,
+          2028,
+          2029,
+          2030
+        ],
+        "confidence": "RULE"
+      }
+    },
+    "classification": {
+      "SESSION_BREAK": "거래 시간 없음",
+      "MISSING": "완전 봉 슬롯 부재 + 달력 커버",
+      "UNVERIFIED_MISSING": "달력 미커버/24h 시장"
+    },
+    "probeResult": {
+      "krGaps": {
+        "sessionBreak": 1,
+        "missing": 0,
+        "unverified": 0
+      },
+      "usGaps": {
+        "sessionBreak": 1,
+        "missing": 0,
+        "unverified": 0
+      },
+      "round18Replay": {
+        "recorded": 11,
+        "matched": 11,
+        "mismatched": 0,
+        "resolved": 12,
+        "identityHolds": true
+      },
+      "syntheticBatch": {
+        "resolved": 2,
+        "conflicts": 0,
+        "accounted": 2,
+        "identityHolds": true
+      },
+      "dst": {
+        "preSpringForward": "2026-03-06T14:30:00Z",
+        "postSpringForward": "2026-03-09T13:30:00Z",
+        "postFallBack": "2026-11-02T14:30:00Z"
+      },
+      "earlyClose": {
+        "2026-11-27": "13:00",
+        "2026-12-24": "13:00",
+        "2026-07-02": "13:00"
+      },
+      "uncoveredYear": "2027 KRX → UNKNOWN_CALENDAR"
+    },
+    "tests": {
+      "newCalendar": "9/9",
+      "postBars4market": "11/11",
+      "postBars": "12/12",
+      "backendTsc": "0",
+      "backendUnit": "2890/2890",
+      "frontendTsc": "0",
+      "frontendUnit": "397/397",
+      "build": "PASS"
+    },
+    "honesty": "KRX 휴장일은 큐레이션(미검증)이며 커버리지 밖 연도는 추측하지 않는다. 실 관측 구간은 2026-12-01~03뿐이고 휴장 공백은 달력 판정으로만 확인했다. 승률·수익성 미주장.",
+    "nextAutoSelection": "P3-SIGNAL-EVAL-MISSING-BAR-RECOVERY"
+  },
+  "audit21": {
+    "verification": "tools/app-audit/out/verification-round21.json",
+    "probe": "tools/app-audit/out/probe-signal-eval-missing-bar-recovery.json",
+    "chain": "20차 P3-SIGNAL-EVAL-SESSION-CALENDAR → 21차 P3-SIGNAL-EVAL-MISSING-BAR-RECOVERY",
+    "completedThisRound": [
+      "P3-SIGNAL-EVAL-MISSING-BAR-RECOVERY"
+    ],
+    "module": "api-server/src/services/scanner-missing-bar-recovery.service.ts",
+    "recovery": {
+      "scope": "달력이 MISSING으로 판정한 완전 봉 슬롯만",
+      "rawTimestamp": "sourceTimestamp + normalizedIso 동시 기록",
+      "partial": "recoveredCount / residualCount / unresolvedCount 분리",
+      "failureSeparation": "조회 실패는 unresolvedByFetchFailure(실제 결측 아님)",
+      "idempotencyKey": "recover-<sha256(signalId|calendarId|slots)>"
+    },
+    "probeResult": {
+      "firstPass": {
+        "accepted": 10,
+        "missingGaps": 1,
+        "sessionBreakGaps": 1,
+        "predictedMissingSlots": 1
+      },
+      "recovery": {
+        "recovered": 1,
+        "residual": 0,
+        "unresolved": 0,
+        "sourceTimestamp": 1796097600
+      },
+      "fetchFailure": {
+        "recovered": 0,
+        "residual": 0,
+        "unresolved": 1,
+        "error": "YAHOO_HTTP_429"
+      },
+      "round18Replay": {
+        "recorded": 11,
+        "matched": 11,
+        "mismatched": 0,
+        "resolved": 12,
+        "identityHolds": true
+      },
+      "rerunAtNewerEvaluation": {
+        "conflicts": 12,
+        "storedOutcomesUnchanged": 12
+      },
+      "sourceAvailabilityVariance": "한 실행에서 특정 신호의 사후 봉이 비어 PENDING 1건 → 재실행 12/12"
+    },
+    "tests": {
+      "newRecovery": "11/11",
+      "calendar": "9/9",
+      "postBars4market": "11/11",
+      "postBars": "12/12",
+      "backendTsc": "0",
+      "backendUnit": "2901/2901",
+      "frontendTsc": "0",
+      "frontendUnit": "397/397",
+      "build": "PASS"
+    },
+    "honesty": "복구는 읽기 전용이며 원장에 영속화되지 않는다(재시작 후 재조회 가능) — 22차 과제. 복구 건수로 승률·수익성을 주장하지 않는다. KRX 달력 CURATED 한계와 실측 범위(2026-12-01~03) 유지.",
+    "nextAutoSelection": "P3-SIGNAL-EVAL-RECOVERY-LEDGER"
+  },
+  "audit22": {
+    "verification": "tools/app-audit/out/verification-round22.json",
+    "probe": "tools/app-audit/out/probe-signal-eval-recovery-ledger.json",
+    "chain": "21차 P3-SIGNAL-EVAL-MISSING-BAR-RECOVERY → 22차 P3-SIGNAL-EVAL-RECOVERY-LEDGER",
+    "completedThisRound": [
+      "P3-SIGNAL-EVAL-RECOVERY-LEDGER"
+    ],
+    "module": "api-server/src/services/scanner-recovery-ledger.service.ts",
+    "ledger": {
+      "version": "recovery-ledger-v1",
+      "storage": "append-only JSONL, 전체 파일 temp write + renameSync 교체(원자), lock 파일(openSync wx)로 프로세스 간 직렬화",
+      "idempotencyKey": "recover-<sha256(signalId|calendarId|slots)>",
+      "barIdentity": "barHash=sha256(sourceTimestamp|open|high|low|close), 실제 원천 봉과 대조 후에만 기록",
+      "corruption": "corruptLines/reversals/duplicateKeys/truncatedTail 노출 + read/get/summarize fail-closed",
+      "reuse": "VERIFIED 레코드 → rawBarsFromRecord(해시 재검증)로 원천 재조회 없이 복원",
+      "wiring": "스케줄러·API 라우트 미연결(오프라인 계약만)"
+    },
+    "fiveChecks": {
+      "atomicity": {
+        "injectedFailure": "WRITE_FAILED:EIO",
+        "ledgerUnchanged": true,
+        "tempFilesLeft": 0,
+        "retryInserted": true
+      },
+      "concurrency": {
+        "childProcesses": 4,
+        "insertedTrue": 1,
+        "insertedFalse": 3,
+        "records": 1,
+        "duplicateKeys": []
+      },
+      "corruption": {
+        "corruptLines": [
+          3
+        ],
+        "truncatedTail": true,
+        "readError": "RecoveryLedgerIntegrityError",
+        "filePreserved": true
+      },
+      "processRestart": {
+        "childPids": [
+          4178815,
+          4178851
+        ],
+        "reused": [
+          true,
+          true
+        ],
+        "fetches": [
+          0,
+          0
+        ],
+        "ledgerBytesIdentical": true,
+        "sameRecoveredBars": true,
+        "recordsAfterRestart": 1,
+        "duplicateOutcomes": 0
+      },
+      "dataIntegrity": {
+        "ledgerBars": 1,
+        "matchedAgainstSource": 1,
+        "hashMismatch": [],
+        "tamperedRejected": "VALUE_MISMATCH",
+        "tamperLedgerCreated": false
+      }
+    },
+    "probeResult": {
+      "realSource": {
+        "market": "KR_STOCK",
+        "symbol": "005930",
+        "granularity": "1h",
+        "fetched": 12,
+        "accepted": 11,
+        "missingGaps": 1,
+        "sessionBreakGaps": 1,
+        "calendarId": "KRX",
+        "calendarConfidence": "CURATED"
+      },
+      "recovery": {
+        "missingSlotsBefore": 1,
+        "recovered": 1,
+        "residual": 0,
+        "unresolved": 0,
+        "sourceTimestamp": 1796097600,
+        "normalizedIso": "2026-12-01T04:00:00.000Z",
+        "idempotencyKey": "recover-b29bfa42d1b8592fa9c63d2853727bc0"
+      },
+      "round18Replay": {
+        "recorded": 11,
+        "matched": 11,
+        "mismatched": 0,
+        "resolved": 12,
+        "identityHolds": true
+      },
+      "rerunAtNewerEvaluation": {
+        "conflicts": 12,
+        "storedOutcomesUnchanged": 12,
+        "storedOutcomeTotal": 12
+      },
+      "separateMetrics": {
+        "ledgerRecords": 1,
+        "ledgerRecoveredBars": 1,
+        "outcomeResolved": 12
+      },
+      "cryptoFuturesNote": "24h 시장은 달력으로 MISSING 증명 불가(UNVERIFIED_MISSING) → recoveryTotals/ledgerTotals 0 (복구 실패 아님)"
+    },
+    "tests": {
+      "newLedger": "11/11",
+      "recovery": "11/11",
+      "calendar": "9/9",
+      "postBars4market": "11/11",
+      "postBars": "12/12",
+      "backendTsc": "0",
+      "backendUnit": "2912/2912",
+      "frontendTsc": "0",
+      "frontendUnit": "397/397",
+      "build": "PASS"
+    },
+    "honesty": "복구 원장 건수와 Outcome 확정 건수는 별도 지표이며 복구/확정 건수로 승률·수익성을 주장하지 않는다. 원장은 오프라인 계약만 검증했고 스케줄러·API·DB에 연결하지 않았다. 재시작 검증은 같은 호스트 child 프로세스 기준이다. KRX 달력 CURATED, 실측 범위 2026-12-01~03 유지.",
+    "nextAutoSelection": "P3-SIGNAL-EVAL-CONTINUITY-GAP"
+  },
+  "audit23": {
+    "verification": "tools/app-audit/out/verification-round23.json",
+    "probe": "tools/app-audit/out/probe-signal-eval-continuity-gap.json",
+    "chain": "22차 P3-SIGNAL-EVAL-RECOVERY-LEDGER → 23차 P3-SIGNAL-EVAL-CONTINUITY-GAP",
+    "completedThisRound": [
+      "P3-SIGNAL-EVAL-CONTINUITY-GAP"
+    ],
+    "modules": [
+      "api-server/src/services/scanner-post-bars.service.ts",
+      "api-server/src/services/scanner-missing-bar-recovery.service.ts",
+      "api-server/src/services/scanner-recovery-ledger.service.ts"
+    ],
+    "continuity": {
+      "stages": [
+        "GAP_DETECTED",
+        "SOURCE_VERIFIED",
+        "MISSING",
+        "UNVERIFIED_MISSING"
+      ],
+      "evidenceKind": "CALENDAR | CONTINUITY (provenance·report·ledger)",
+      "grid": "관측 간격이 barMs 정수배일 때만 슬롯 열거, 아니면 phaseMismatch(추측 금지)",
+      "listing": "첫 관측 봉 이전 구간은 상장/데이터 시작 경계로 억제(preListingBoundary)",
+      "failureKinds": [
+        "RATE_LIMITED",
+        "SOURCE_MAINTENANCE",
+        "TIMEOUT",
+        "NETWORK",
+        "HTTP_ERROR",
+        "UNKNOWN"
+      ],
+      "ledger": "continuity 키에 evidenceKind 포함(달력 키는 22차 산식 유지), stages/barHash/원본 timestamp 기록",
+      "batch": "달력 MISSING 또는 연속성 후보(CONTINUITY)만 재조회(maxRecoverySignals 예산 유지)",
+      "fixedDefect": "Bitget granularity 대소문자(1h→1H) 결함 수정"
+    },
+    "probeResult": {
+      "baseline": {
+        "fetched": 80,
+        "accepted": 80,
+        "continuityGaps": 0,
+        "missingGaps": 0
+      },
+      "gapDetected": {
+        "continuityGaps": 1,
+        "candidates": 2,
+        "stage": "GAP_DETECTED"
+      },
+      "sourceVerifiedFull": {
+        "detected": 2,
+        "missingConfirmed": 2,
+        "unverified": 0
+      },
+      "partial": {
+        "detected": 3,
+        "missingConfirmed": 1,
+        "unverified": 2
+      },
+      "granularity": {
+        "15m": 80,
+        "1h": 20,
+        "phaseMismatchProbe": {
+          "candidateSlots": 0,
+          "phaseMismatchGaps": 1
+        }
+      },
+      "listing": {
+        "preListingBoundary": true,
+        "candidates": 0
+      },
+      "failures": {
+        "RATE_LIMITED": 2,
+        "SOURCE_MAINTENANCE": 2,
+        "TIMEOUT": 2,
+        "residual": 0
+      },
+      "ordering": {
+        "reordered": 5,
+        "duplicatesCollapsed": 1,
+        "duplicateConflicts": 1,
+        "sortedAscending": true
+      },
+      "ledger": {
+        "evidenceKind": "CONTINUITY",
+        "barHashMatchesSource": true,
+        "restartReused": true,
+        "fetches": 0,
+        "records": 1
+      },
+      "round18": {
+        "recorded": 11,
+        "matched": 11,
+        "mismatched": 0,
+        "resolved": 12,
+        "identityHolds": true,
+        "storedOutcomesUnchanged": 12
+      }
+    },
+    "tests": {
+      "newContinuity": "9/9",
+      "recovery": "11/11",
+      "ledger": "11/11",
+      "calendar": "9/9",
+      "postBars4market": "11/11",
+      "postBars": "12/12",
+      "backendTsc": "0",
+      "backendUnit": "2921/2921",
+      "frontendTsc": "0",
+      "frontendUnit": "397/397",
+      "build": "PASS"
+    },
+    "honesty": "연속성 후보는 결측 확정이 아니며 원천 대조로만 MISSING이 된다. 무거래 구간과 유실을 구분할 volume 근거는 아직 버린다(24차 과제). 원장/복구는 스케줄러·API·DB 미연결. 복구/확정 건수로 승률·수익성을 주장하지 않는다.",
+    "nextAutoSelection": "P3-SIGNAL-EVAL-NO-TRADE-EVIDENCE"
+  },
+  "audit24": {
+    "verification": "tools/app-audit/out/verification-round24.json",
+    "probe": "tools/app-audit/out/probe-signal-eval-no-trade-evidence.json",
+    "chain": "23차 P3-SIGNAL-EVAL-CONTINUITY-GAP → 24차 P3-SIGNAL-EVAL-NO-TRADE-EVIDENCE",
+    "completedThisRound": [
+      "P3-SIGNAL-EVAL-NO-TRADE-EVIDENCE"
+    ],
+    "modules": [
+      "api-server/src/services/scanner-post-bars.service.ts",
+      "api-server/src/services/scanner-missing-bar-recovery.service.ts",
+      "api-server/src/services/scanner-recovery-ledger.service.ts"
+    ],
+    "volumeEvidence": {
+      "fields": [
+        "volume?",
+        "turnover?",
+        "volumeState(POSITIVE|ZERO|NULL|MISSING)"
+      ],
+      "provenance": "volumeEvidence{checkedBars,provided,positive,zero,nullValue,missingField,turnoverProvided,turnoverMissingField,volumeUnit,turnoverUnit,neighborZeroVolumeCandidates}",
+      "noTradeRule": "원천이 명시적 0 거래 봉을 제공한 슬롯만 noTrade(결측 아님, 봉 존재·평가 사용). 미제공/null/조회실패는 noTrade 아님",
+      "stageIdentity": "detected = missingConfirmed + noTrade + unverified + sourceUnavailable / recoveredCount = missingConfirmed + noTrade",
+      "hash": "barHash(OHLC) 계약 불변 + 별도 volumeEvidenceHash(원장 volumeHash, 22차 레코드 하위 호환)",
+      "units": "BASE_ASSET(코인)/SHARES(주식)/QUOTE_ASSET(turnover), Yahoo turnover 미제공",
+      "nullTrap": "Number(null)===0 회피(volumeValueOf)"
+    },
+    "probeResult": {
+      "realSource": {
+        "symbol": "MEMEUSDT",
+        "fetched": 80,
+        "accepted": 80,
+        "zeroVolumeBars": 13
+      },
+      "split": {
+        "detected": 2,
+        "missingConfirmed": 1,
+        "noTrade": 1,
+        "unverified": 0,
+        "sourceUnavailable": 0
+      },
+      "recoveredVolumes": [
+        {
+          "volume": 0,
+          "volumeState": "ZERO"
+        },
+        {
+          "volume": 18881,
+          "volumeState": "POSITIVE"
+        }
+      ],
+      "missingOrNullVolume": {
+        "noTrade": 0,
+        "missingField": 2,
+        "nullValue": 2
+      },
+      "invalidOhlcWithPositiveVolume": {
+        "droppedInvalid": 1
+      },
+      "units": {
+        "futures": "BASE_ASSET/QUOTE_ASSET",
+        "spot": "BASE_ASSET/QUOTE_ASSET",
+        "stock": "SHARES/null"
+      },
+      "ledger": {
+        "volumeValuesMatchSource": true,
+        "barHashUnchangedByVolume": true,
+        "tamperDetected": "VOLUME_HASH_MISMATCH",
+        "restartReused": true,
+        "fetches": 0
+      },
+      "upbitZeroVolumeSample": "KRW 6종 200봉 표본에서 0 거래 봉 0건(최소 volume 1.9e-07)",
+      "round18": {
+        "recorded": 11,
+        "matched": 11,
+        "mismatched": 0,
+        "resolved": 12,
+        "identityHolds": true,
+        "storedOutcomesUnchanged": 12
+      }
+    },
+    "tests": {
+      "newVolumeEvidence": "12/12",
+      "continuity": "9/9",
+      "recovery": "11/11",
+      "ledger": "11/11",
+      "calendar": "9/9",
+      "postBars4market": "11/11",
+      "postBars": "12/12",
+      "backendTsc": "0",
+      "backendUnit": "2933/2933",
+      "frontendTsc": "0",
+      "frontendUnit": "397/397",
+      "build": "PASS"
+    },
+    "honesty": "NO_TRADE는 원천이 0 거래 봉을 제공할 때만 쓰며 일반화하지 않는다. 0 거래 봉의 OHLC를 손절/목표 도달 판정에 그대로 쓰는 문제는 미해결(25차). 원장/복구는 스케줄러·API·DB 미연결. 복구/확정 건수로 승률·수익성을 주장하지 않는다.",
+    "nextAutoSelection": "P3-SIGNAL-EVAL-ZERO-VOLUME-BAR-HANDLING"
+  },
+  "audit25": {
+    "verification": "tools/app-audit/out/verification-round25.json",
+    "probe": "tools/app-audit/out/probe-signal-eval-zero-volume-bar-handling.json",
+    "chain": "24차 NO-TRADE-EVIDENCE → 25차 ZERO-VOLUME-BAR-HANDLING",
+    "completedThisRound": [
+      "P3-SIGNAL-EVAL-ZERO-VOLUME-BAR-HANDLING"
+    ],
+    "zeroVolumeRule": {
+      "zero": "목표/손절 접촉은 기록만, WIN/LOSS/MFE/MAE/평가 종가에서 제외 → 미결 EXPIRED",
+      "null": "불확실로 분리(unverifiedVolumeBarsSkipped), 무거래 아님",
+      "missing": "필드 미제공은 무거래 증거가 아님 → 15차 OHLC 계약 유지, volumeEvidence.missingField로 계수",
+      "continuation": "ZERO 이후 POSITIVE 봉을 timestamp 오름차순으로 계속 평가",
+      "targetBeforeStop": "비확정 봉 반대편 접촉 시 null(순서 불명), 동시 도달 null 규칙 유지",
+      "schema": "PersistentSignalOutcome 20키 불변, 배치 reasons로 근거 노출"
+    },
+    "probeResult": {
+      "zeroBarNotDecisive": true,
+      "continuesInOrder": true,
+      "oppositeBarrierUnknown": true,
+      "nullIsUncertaintyNotNoTrade": true,
+      "contract15Preserved": true,
+      "round18Preserved": true,
+      "noSyntheticBars": true
+    },
+    "probeSource": {
+      "symbol": "MEMEUSDT",
+      "granularity": "15m",
+      "fetched": 80,
+      "accepted": 76,
+      "zeroVolumeBars": 10
+    },
+    "tests": {
+      "newZeroVolume": "14/14 PASS",
+      "backendUnit": "2947/2947 PASS (fail 0)",
+      "backendTypecheck": "0 errors"
+    },
+    "honesty": "0 거래 봉 규칙은 체결 증거 부재를 미결로 남길 뿐 수익성·승률을 주장하지 않는다. 복구/배치/평가 모듈은 스케줄러·라우트·DB 미연결.",
+    "nextAutoSelection": "P3-SIGNAL-EVAL-TRADABLE-BAR-RATIO"
+  },
+  "updatedAtIso": "2026-12-03T05:19:48Z",
+  "audit26": {
+    "verification": "tools/app-audit/out/verification-round26.json",
+    "probe": "tools/app-audit/out/probe-signal-eval-tradable-bar-ratio.json",
+    "chain": "25차 ZERO 봉 규칙 → 26차 tradableBarRatio",
+    "completedThisRound": [
+      "P3-SIGNAL-EVAL-TRADABLE-BAR-RATIO"
+    ],
+    "tradableBarRatio": {
+      "denominator": "평가 구간 고유 원천 슬롯(달력 세션/24h 관측 위상 격자, MISSING 포함)",
+      "numerator": "POSITIVE + 유효 OHLC",
+      "exclusiveClasses": [
+        "positive",
+        "zero",
+        "nullValue",
+        "missingVolumeField",
+        "invalidOhlcSlots",
+        "missingSlots"
+      ],
+      "nullReasons": [
+        "NO_EXPECTED_SLOTS",
+        "EVALUATION_WINDOW_TOO_WIDE"
+      ],
+      "separateCounts": [
+        "duplicateSlotsCollapsed",
+        "futureOrUnclosedBars",
+        "outsideWindowBars"
+      ],
+      "meaning": "POST_HOC_DATA_EVIDENCE_ONLY"
+    },
+    "probeResult": {
+      "denominatorIsSlotsNotBars": true,
+      "missingSlotSurvivesDrop": true,
+      "zeroNullMissingOutOfNumerator": true,
+      "invalidOhlcSeparated": true,
+      "exclusiveClasses": true,
+      "tooWideIsNullNotZero": true,
+      "noProfitClaim": true,
+      "round18Preserved": true
+    },
+    "probeReal": {
+      "fetched": 80,
+      "accepted": 80,
+      "positive": 76,
+      "zero": 4,
+      "missing": 0,
+      "ratio": 0.95
+    },
+    "tests": {
+      "newTradableRatio": "12/12 PASS",
+      "backendUnit": "2959/2959 PASS (fail 0)",
+      "backendTypecheck": "0 errors"
+    },
+    "honesty": "비율은 데이터 근거 비율이며 승률·수익성·체결 확률이 아니다. 통계 read model 연결은 27차.",
+    "nextAutoSelection": "P3-SIGNAL-EVAL-RATIO-AWARE-SAMPLE-STATUS"
+  },
+  "audit27": {
+    "verification": "tools/app-audit/out/verification-round27.json",
+    "probe": "tools/app-audit/out/probe-signal-eval-ratio-aware-sample-status.json",
+    "chain": "26차 tradableBarRatio → 27차 비율 인지 표본 상태",
+    "completedThisRound": [
+      "P3-SIGNAL-EVAL-RATIO-AWARE-SAMPLE-STATUS"
+    ],
+    "ratioAwareSample": {
+      "axes": [
+        "dataEvidence",
+        "independentOutcomes",
+        "statisticalSufficiency"
+      ],
+      "verdictOrder": [
+        "UNVERIFIED",
+        "INSUFFICIENT_DATA_EVIDENCE",
+        "INSUFFICIENT_SAMPLE",
+        "READY_FOR_REVIEW"
+      ],
+      "noThreshold": "비율 크기로 정상/불량 판정 금지(notJudged 6항목)",
+      "duplicates": "중복 Outcome은 독립 표본 아님",
+      "wiring": [
+        "SignalPerformanceReadModel.ratioAwareSample",
+        "PostBarsBatchResult.ratioDiagnostics"
+      ],
+      "schema": "PersistentSignalOutcome 20키 불변"
+    },
+    "probeResult": {
+      "axesSeparated": true,
+      "duplicatesNotIndependent": true,
+      "noEvidenceIsUnverified": true,
+      "nullRatioReasonSeparated": true,
+      "tooWideIsNull": true,
+      "lowRatioNotRejected": true,
+      "readModelExposes": true,
+      "diagnosticsUnique": true,
+      "round18Preserved": true
+    },
+    "probeReal": {
+      "outcomes": 12,
+      "independent": 12,
+      "verdict": "INSUFFICIENT_SAMPLE",
+      "ratioDistribution": {
+        "min": 1,
+        "median": 1,
+        "max": 1,
+        "mean": 1
+      }
+    },
+    "tests": {
+      "newRatioAwareSample": "14/14 PASS",
+      "backendUnit": "2973/2973 PASS (fail 0)",
+      "backendTypecheck": "0 errors"
+    },
+    "honesty": "표본 상태는 데이터 근거·독립 표본·설정된 최소표본만 말한다. 승률·수익성·통계적 유의성 아님. 라우트/UI 미연결.",
+    "nextAutoSelection": "P3-SIGNAL-EVAL-WIDE-WINDOW-SLOT-COUNTING"
+  },
+  "audit28": {
+    "verification": "tools/app-audit/out/verification-round28.json",
+    "probe": "tools/app-audit/out/probe-signal-eval-wide-window-slot-counting.json",
+    "chain": "26차 슬롯 분모 → 27차 표본 상태 → 28차 광폭 산술 계수",
+    "completedThisRound": [
+      "P3-SIGNAL-EVAL-WIDE-WINDOW-SLOT-COUNTING"
+    ],
+    "wideWindow": {
+      "schedule": [
+        "ARITHMETIC",
+        "ENUMERATED",
+        "NOT_COMPUTED"
+      ],
+      "boundaries": {
+        "1999": "ratio 계산",
+        "2000": "ratio 계산",
+        "2001": "ratio null + EVALUATION_WINDOW_TOO_WIDE(수치 보존)",
+        "0": "ratio null + NO_EXPECTED_SLOTS"
+      },
+      "calendarGuard": "CALENDAR_WINDOW_TOO_WIDE(400일 초과 시 조용한 절단 금지)",
+      "unknownDenominator": "denominatorSlots=null, missingSlots=null",
+      "memory": "1년 창 35,040 슬롯 elapsedMs 0(배열 생성 없음)"
+    },
+    "probeResult": {
+      "boundary1999": true,
+      "boundary2000": true,
+      "boundary2001": true,
+      "zeroSlots": true,
+      "wideIsArithmetic": true,
+      "wideKeepsCounts": true,
+      "calendarSessions": true,
+      "calendarGuard": true,
+      "realWideKeepsClasses": true,
+      "round18Preserved": true
+    },
+    "probeReal": {
+      "accepted": 80,
+      "denominator": 2960,
+      "classes": {
+        "positive": 78,
+        "zero": 2,
+        "null": 0,
+        "missingField": 0
+      },
+      "ratio": null
+    },
+    "tests": {
+      "newWideWindow": "12/12 PASS",
+      "backendUnit": "2985/2985 PASS (fail 0)",
+      "backendTypecheck": "0 errors"
+    },
+    "honesty": "슬롯 계수는 데이터 근거 산정일 뿐 승률·수익성·체결 확률이 아니다. 스케줄러·라우트·DB 미연결.",
+    "nextAutoSelection": "P3-SIGNAL-EVAL-GRANULARITY-ISOLATION"
+  },
+  "audit29": {
+    "verification": "tools/app-audit/out/verification-round29.json",
+    "probe": "tools/app-audit/out/probe-signal-eval-granularity-isolation.json",
+    "chain": "26차 슬롯 분모 → 27차 표본 상태 → 28차 광폭 산술 계수 → 29차 granularity 분리",
+    "completedThisRound": [
+      "P3-SIGNAL-EVAL-GRANULARITY-ISOLATION"
+    ],
+    "granularityIsolation": {
+      "module": "signal-granularity-isolation.service.ts",
+      "grouping": "granularity 라벨별 barMs·슬롯 분모·ratio 분포·표본 수 분리",
+      "combinedRatio": null,
+      "combinedRatioReason": "MIXED_GRANULARITY_AGGREGATION_NOT_ALLOWED",
+      "crossGranularityDuplicate": "signalId 고유 기준, 그룹 내 중복 계수 금지",
+      "unknownLabel": "unassigned → UNVERIFIED (그룹 추측 금지)",
+      "barMsMismatch": "INSUFFICIENT_DATA_EVIDENCE"
+    },
+    "probeResult": {
+      "checksPassed": 9,
+      "checksTotal": 9,
+      "groups": 3,
+      "round18Matched": 11,
+      "round18Mismatched": 0
+    },
+    "tests": {
+      "newGranularityIsolation": "15/15 PASS",
+      "backendUnit": "3000/3000 PASS",
+      "frontendUnit": "397/397 PASS",
+      "frontendBuild": "PASS"
+    },
+    "honesty": {
+      "ratioNotProfitability": true,
+      "holdoutSealed": true,
+      "notConnectedToSchedulerOrRoutes": true,
+      "blocked": 7
+    },
+    "nextAutoSelection": "P2-COSTS-CONFIG-PARITY"
+  },
+  "audit30": {
+    "verification": "tools/app-audit/out/verification-round30.json",
+    "chain": "29차 granularity 분리 → 30차 비용 구성 정합성 + UI 0건 폴백 정직성",
+    "completedThisRound": [
+      "P2-COSTS-CONFIG-PARITY",
+      "P2-UI-ACTIVITY-ZERO-FALLBACK"
+    ],
+    "costParity": {
+      "markets": 4,
+      "consistent": 2,
+      "drift": 2,
+      "driftMarkets": [
+        "crypto-futures-1h",
+        "kr-stock-1d"
+      ],
+      "futures": "declared 12 vs composed 13 (+1bp)",
+      "kr": "declared 33 vs composed 37 (+4bp)",
+      "repriced": false,
+      "test": "10/10 PASS"
+    },
+    "uiFix": {
+      "screen": "/auto-trading",
+      "symptom": "로딩/실패 시 0건 표시",
+      "fix": "displayCountUnit → 미확인",
+      "tests": "3/3 + 6/6"
+    },
+    "tests": {
+      "marketPredictionLab": "2425/2422 pass, 기존 실패 3건 동일",
+      "apiServerUnit": "3000/3000",
+      "frontendUnit": "407/407",
+      "build": "PASS"
+    },
+    "honesty": {
+      "renderedUiCheck": "BLOCKED(인증/브라우저 없음)",
+      "uiInventoryComplete": false,
+      "overallAppComplete": false
+    },
+    "nextAutoSelection": "P2-UI-STATE-HONESTY-SWEEP",
+    "uiSweepSlice": {
+      "researchCenter": "displayCount 적용·3/3",
+      "signalScanner": "displayCount 적용·2/2",
+      "status": "OPEN(부분 완료)"
+    }
+  },
+  "audit31": {
+    "verification": "tools/app-audit/out/verification-round31.json",
+    "chain": "30차 UI 0건 폴백 3화면 → 31차 전 화면 상태 정직성 스윕",
+    "completedThisRound": [
+      "P2-UI-STATE-HONESTY-SWEEP"
+    ],
+    "sweep": {
+      "filesChanged": 9,
+      "spotsFixed": 17,
+      "staticScanFiles": 233,
+      "nullishZeroOccurrences": 43,
+      "pipeZeroDisplayPatterns": 0
+    },
+    "guardTests": "5 files / 20 assertions (ui-state-honesty-guards 6)",
+    "uiVerification": {
+      "desktop": "1440x900 login rendered",
+      "mobile": "390x844 login rendered",
+      "authenticated": "BLOCKED"
+    },
+    "tests": {
+      "marketPredictionLab": "2425/2422(기존 실패 3)",
+      "apiServerUnit": "3000/3000",
+      "frontendUnit": "413/413",
+      "build": "PASS"
+    },
+    "honesty": {
+      "authScreensVerified": false,
+      "allScreensManuallyInspected": false,
+      "overallAppComplete": false
+    },
+    "nextAutoSelection": "P2-UI-API-WIRING-AUDIT",
+    "wiringProbe": {
+      "artifact": "tools/app-audit/out/ui-api-wiring-static-probe.json",
+      "reliable": false,
+      "reason": "라우트가 상수·중첩 라우터로 조립되어 정적 리터럴 추출로는 /api/health 조차 unmatched 로 오탐",
+      "decision": "unmatched 33건을 결함으로 기록하지 않음. P2-UI-API-WIRING-AUDIT 는 런타임 라우트 테이블 방식으로 재시도"
+    }
+  },
+  "audit32": {
+    "verification": "tools/app-audit/out/verification-round32.json",
+    "chain": "31차 UI 상태 정직성 → 32차 UI↔API 연결 대조",
+    "completedThisRound": [],
+    "partial": [
+      "P2-UI-API-WIRING-AUDIT"
+    ],
+    "wiringAudit": {
+      "runtimeRoutes": 234,
+      "staticRoutes": 190,
+      "prefixRecovery": "불가(Express 5)",
+      "liveProbeBlocked": "401 before routing",
+      "defectClaims": 0
+    },
+    "deliverable": "route-inventory.test.ts 4/4 (라우트 소실 감지)",
+    "tests": {
+      "apiServerUnit": "3004/3004",
+      "frontendUnit": "413/413",
+      "marketPredictionLab": "2425/2422(기존 3)",
+      "build": "PASS"
+    },
+    "honesty": {
+      "fullWiringVerified": false,
+      "authProbe": "BLOCKED",
+      "overallAppComplete": false
+    },
+    "nextAutoSelection": "P2-UI-ERROR-STATE-NORMALIZATION"
+  },
+  "audit33": {
+    "done": [
+      "P2-UI-ERROR-STATE-NORMALIZATION"
+    ],
+    "errorStateNormalization": {
+      "helper": "describeErrorForDisplay",
+      "normalizedScreens": 15,
+      "scannedTsx": 139,
+      "withErrorUi": 54,
+      "usingSharedMapping": 27,
+      "rawRenderAfterFix": [
+        "pages/ui-builder-layout-control.tsx"
+      ],
+      "meaning": "STATIC_SCAN_ONLY_NOT_A_RUNTIME_PROOF"
+    },
+    "queueRuleFix": "tools/app-audit/next-task.mjs 가 blockedOn/blockedReason 항목을 실행 불가로 건너뛴다",
+    "tests": {
+      "frontendUnit": "422/422 PASS",
+      "frontendTsc": "0",
+      "frontendBuild": "PASS",
+      "apiServerUnit": "3004/3004 PASS",
+      "apiServerTsc": "0"
+    },
+    "nextAutoSelection": "없음(승인 대기만 남음)"
+  },
+  "audit34": {
+    "rediscovery": "37 페이지 / 47 라우트 / 내부 링크 / API 88경로 / 라우트 스텁 / 오류상태 / MPL 303 테스트파일 / 공개 라우트 렌더",
+    "newDone": [
+      "P2-MPL-TEST-SUITE-GREEN",
+      "P2-UI-AGENT-HUB-STATE-HONESTY"
+    ],
+    "newOpen": [
+      "P3-API-SPECIAL-FEED-CONTRACT-DRIFT"
+    ],
+    "marketPredictionLab": {
+      "tests": "2425/2425 PASS",
+      "fail": 0,
+      "previousKnownFailures": "3 → 0"
+    },
+    "tests": {
+      "frontendUnit": "427/427 PASS",
+      "apiServerUnit": "3006/3006 PASS",
+      "frontendBuild": "PASS",
+      "apiServerTsc": "0",
+      "frontendTsc": "0"
+    },
+    "nextAutoSelection": "P3-API-SPECIAL-FEED-CONTRACT-DRIFT",
+    "apiServerUnit": "3006/3006 PASS"
+  },
+  "audit35": {
+    "authBoundary": "무세션 8 read / 5 write fail-closed 테스트 4/4",
+    "aiUsageAudit": "ai-usage-audit-v1, quota UNKNOWN, cost null, gemini model drift 1건 OPEN(승인 대기)",
+    "rediscovery": {
+      "iterations": 3,
+      "stable": true,
+      "deadLinks": 0,
+      "unroutedPages": 0,
+      "rawErrorRenders": "1(dev tool whitelist)"
+    },
+    "nextAutoSelection": "없음",
+    "queueCounts": {
+      "total": 53,
+      "open": 2,
+      "done": 42,
+      "blocked": 8
+    },
+    "tests": {
+      "apiServerUnit": "3010/3010 PASS",
+      "marketPredictionLab": "2431/2431 PASS",
+      "frontendUnit": "430/430 PASS"
+    },
+    "newOpen": [
+      "P2-AI-MODEL-DRIFT-GEMINI(승인 대기)",
+      "P3-AI-RETRY-AFTER-ADHERENCE(보호 파일 승인 대기)"
+    ],
+    "dashboardHomeTests": "3/3 PASS (신규 전용 계약 테스트)"
+  },
+  "audit36": {
+    "approvedModelUpdate": {
+      "from": "gemini-3.1-flash-lite",
+      "to": "gemini-3.5-flash-lite",
+      "files": 6,
+      "drift": 0,
+      "paidPath": false
+    },
+    "tests": {
+      "apiServerUnit": "3016/3016 PASS",
+      "marketPredictionLab": "2431/2431 PASS",
+      "frontendUnit": "430/430 PASS",
+      "frontendBuild": "PASS"
+    },
+    "queueCounts": {
+      "total": 53,
+      "open": 1,
+      "done": 43,
+      "blocked": 8
+    },
+    "nextAutoSelection": "없음 — 승인 대기/외부 차단만"
+  },
+  "audit37": {
+    "mode": "READ_ONLY_AUDIT",
+    "generatedAtIso": "2026-12-04T04:40:00Z",
+    "artifacts": [
+      "tools/app-audit/out/ai-collab-audit-round37.json",
+      "docs/app-audit-round37-report.md"
+    ],
+    "flowVerdicts": {
+      "A_deepseek_to_review": "NOT_IMPLEMENTED",
+      "B_review_to_fix_task": "NOT_IMPLEMENTED",
+      "C_quota_stop_checkpoint_resume": "NOT_IMPLEMENTED",
+      "D_duplicate_and_loop_guard": "LIVE_VERIFIED"
+    },
+    "flowVerdictRule": "흐름은 종단 자동 연계의 가장 약한 고리 기준, 세부 기능은 별도 4단계 판정",
+    "subVerdicts": {
+      "A2_research_ai_review_scheduled": "LIVE_VERIFIED",
+      "A3_video_ai_review_scheduled": "LIVE_VERIFIED",
+      "A4_shadow_pipeline_groq_gemini": "LIVE_VERIFIED",
+      "B4_auto_dev_loop_from_review": "DISCONNECTED_CODE",
+      "C1_429_safe_stop_research": "LIVE_VERIFIED",
+      "C2_quota_governor_cooldown": "TEST_ONLY_UNVERIFIED",
+      "C3_coordinator_quota_gate": "DISCONNECTED_CODE",
+      "C4_checkpoint_resume": "NOT_IMPLEMENTED",
+      "D1_video_dedupe_daily_cap": "LIVE_VERIFIED",
+      "D2_evidence_digest_cache": "LIVE_VERIFIED",
+      "D3_shadow_budget_window_guard": "LIVE_VERIFIED",
+      "D4_auto_dev_cycle_guard": "DISCONNECTED_CODE",
+      "D5_dual_ai_router_limits": "LIVE_VERIFIED",
+      "D6_cross_verify_hypothesis_dedupe": "NOT_IMPLEMENTED",
+      "D7_queue_reselection_guard": "LIVE_VERIFIED"
+    },
+    "findings": [
+      {
+        "id": "F1",
+        "severity": "P2",
+        "summary": "research/ops Gemini 키 401 — 2026-11-30T02:07Z부터 607건 교차검토 실패(정상 92/753)",
+        "evidence": [
+          "state/reviews/*.json",
+          "shadow-multi/state/gemini-worker.json",
+          "pipeline.log gemini ok:false"
+        ],
+        "queueItem": "P2-RESEARCH-GEMINI-CREDENTIAL-401"
+      },
+      {
+        "id": "F2",
+        "severity": "P2",
+        "summary": "video-ai-review 429/Retry-After 0건 + 실패 격리 비영속 + 체크포인트 부재",
+        "evidence": [
+          "run-video-research.mjs:226,240",
+          "rg '429' → 0건"
+        ],
+        "queueItem": "P2-VIDEO-AI-REVIEW-RESILIENCE"
+      },
+      {
+        "id": "F3",
+        "severity": "P2",
+        "summary": "invocationMode가 cron을 MANUAL로 기록(scheduledInvocationObserved 항상 false)",
+        "evidence": [
+          "research-ai-review-worker.mjs:147-150,380",
+          "ai-review/latest.json"
+        ],
+        "queueItem": "P2-RESEARCH-AI-INVOCATION-HONESTY"
+      },
+      {
+        "id": "F4",
+        "severity": "P2",
+        "summary": "AI 검토 지적 → 수정 작업 변환·재투입·재검토 파이프라인 부재",
+        "evidence": [
+          "reviews/ 소비자 0",
+          "ledger 소비자 0",
+          "auto-dev-loop PAUSED"
+        ],
+        "queueItem": "P2-AI-REVIEW-TO-TASK-PIPELINE"
+      },
+      {
+        "id": "F5",
+        "severity": "P2",
+        "summary": "DeepSeek 코드·설정·트리거 0건",
+        "evidence": [
+          "rg -il deepseek → 감사 산출물 2개"
+        ],
+        "queueItem": "P2-DEEPSEEK-INTEGRATION"
+      },
+      {
+        "id": "F6",
+        "severity": "P2",
+        "summary": "coordinator quota gate가 스케줄러에 미연결",
+        "evidence": [
+          "autonomous-research-coordinator-v2.mjs:60,88",
+          "crontab 호출 0건"
+        ],
+        "queueItem": "P2-RESEARCH-QUOTA-GATE-SCHEDULER"
+      },
+      {
+        "id": "F7",
+        "severity": "P2",
+        "summary": "auto-dev 4개 루프 PAUSED + checkpoint/resume 부재",
+        "evidence": [
+          "crontab:6-9",
+          "docs/research-loop/latest-cycle.json 2026-12-01"
+        ],
+        "queueItem": "P2-AUTO-DEV-LOOP-RESUME"
+      },
+      {
+        "id": "F8",
+        "severity": "P2",
+        "summary": "dual-ai-verify 가설 dedupe 부재(hypothesisId=timestamp)",
+        "evidence": [
+          "research-dual-ai-verify.mjs:236",
+          "ledger.jsonl"
+        ],
+        "queueItem": "P2-DUAL-AI-VERIFY-DEDUPE"
+      },
+      {
+        "id": "F9",
+        "severity": "P3",
+        "summary": "dual-ai-verify 모델 폴백 기본값 drift(2.5-flash/llama-3.3-70b) — env 우선으로 런타임 영향 없음",
+        "evidence": [
+          "research-dual-ai-verify.mjs:157-158",
+          "data/ai-working-models.json"
+        ],
+        "queueItem": "P3-DUAL-AI-VERIFY-MODEL-FALLBACK-DRIFT"
+      }
+    ],
+    "runtimeEvidence": {
+      "aiJobsOnCron": [
+        "ai-review 45 */3 * * *",
+        "video-ai-review */15 * * * *",
+        "research-dual-ai-verify 40 7 * * *",
+        "shadow pipeline 10 9 / 10 22",
+        "shadow ML loops (4)",
+        "auto-dev loops (4) = #PAUSED-20261130#"
+      ],
+      "observedVolumes": {
+        "videoReviewsTotal": 753,
+        "videoReviewsToday": 68,
+        "videoDailyCap": 250,
+        "gemini401Count": 607,
+        "shadowGroqCallsToday": 32,
+        "shadowGeminiCallsToday": 0,
+        "researchAiReviewNetworkCalls": 0
+      },
+      "remainingFreeQuota": "UNKNOWN",
+      "costUsd": null
+    },
+    "testsRun": {
+      "researchProduction": "44/44 PASS (quota-governor 6 + review-worker 25+ + free-ai-quota-gate)",
+      "marketPredictionLab": "25/25 PASS (ai-usage-audit + auto-dev-cycle-guard)",
+      "note": "이번 라운드는 소스 무수정이므로 전체 회귀는 수행하지 않았다. 관련 스위트만 실행해 커버리지 주장을 확인했다."
+    },
+    "queueCounts": {
+      "total": 62,
+      "open": 11,
+      "done": 43,
+      "blocked": 8
+    },
+    "newQueueItemsAdded": [
+      "P2-RESEARCH-GEMINI-CREDENTIAL-401",
+      "P2-VIDEO-AI-REVIEW-RESILIENCE",
+      "P2-RESEARCH-AI-INVOCATION-HONESTY",
+      "P2-AI-REVIEW-TO-TASK-PIPELINE",
+      "P2-DUAL-AI-VERIFY-DEDUPE",
+      "P3-DUAL-AI-VERIFY-MODEL-FALLBACK-DRIFT",
+      "P2-AUTO-DEV-LOOP-RESUME",
+      "P2-RESEARCH-QUOTA-GATE-SCHEDULER",
+      "P2-DEEPSEEK-INTEGRATION"
+    ],
+    "runnableOpen": [
+      "P2-RESEARCH-AI-INVOCATION-HONESTY",
+      "P3-DUAL-AI-VERIFY-MODEL-FALLBACK-DRIFT"
+    ],
+    "protectionUnchanged": true,
+    "honesty": {
+      "confirmed": [
+        "3개 AI 검토 경로 크론 실행(로그/상태 파일)",
+        "유료 모델 전환 코드 0건",
+        "DeepSeek/검토→작업 변환/체크포인트 재개 구현 0건"
+      ],
+      "notVerified": [
+        "실제 잔여 무료 한도(UNKNOWN)",
+        "429 런타임 사례 미관측(쿨다운 준수 TEST_ONLY)",
+        "AI별 비용(null, 원장 없음)",
+        "Gemini 키 무효는 간접 증거(직접 재호출 미실시)"
+      ]
+    }
+  },
+  "audit38": {
+    "mode": "APPROVED_NO_OPEN_EXECUTION",
+    "generatedAtIso": "2026-12-04T05:30:00Z",
+    "executed": [
+      "P2-RESEARCH-AI-INVOCATION-HONESTY",
+      "P3-DUAL-AI-VERIFY-MODEL-FALLBACK-DRIFT"
+    ],
+    "newModules": [
+      "research-production/src/research-invocation-context-v1.mjs",
+      "research-production/src/research-dual-ai-model-policy-v1.mjs"
+    ],
+    "modifiedFiles": [
+      "research-production/src/research-ai-review-worker.mjs",
+      "research-production/src/research-video-discovery-worker.mjs",
+      "research-production/bin/research-dual-ai-verify.mjs",
+      "research-production/deploy/research-video.env.example",
+      "research-production/src/research-one-pass-source-pins-v1.mjs",
+      "research-production/test/research-provider-bootstrap.test.mjs"
+    ],
+    "newTests": [
+      "research-production/test/research-invocation-context-v1.test.mjs (11)",
+      "research-production/test/research-dual-ai-model-policy-v1.test.mjs (9)"
+    ],
+    "geminiKey": {
+      "researchKeyPrefix": "AQ",
+      "researchKeyProbes": "401 UNAUTHENTICATED (query param / x-goog-api-key / bearer)",
+      "apiServerKeyProbes": "200 (gemini-3.5-flash-lite, gemini-3.1-flash-lite)",
+      "conclusion": "research/ops 키 값 무효 — 교체는 승인 필요",
+      "keyValuesPrinted": false
+    },
+    "testsRun": {
+      "researchProduction": "1020/1020 PASS",
+      "marketPredictionLab": "2431/2431 PASS",
+      "apiServer": "tsc 0 errors / unit 3016/3016 PASS",
+      "frontend": "tsc 0 errors / unit 430/430 PASS / vite build PASS"
+    },
+    "preExistingDriftFixed": 3,
+    "queueCounts": {
+      "total": 62,
+      "open": 9,
+      "done": 45,
+      "blocked": 8
+    },
+    "runnableOpen": [],
+    "protectionUnchanged": true,
+    "honesty": {
+      "confirmed": [
+        "cron 부모 계보에서 CRON 기록(production preflight 실측)",
+        "무료 allowlist 외 모델 미호출(fail-closed)",
+        "전체 회귀 4개 영역 PASS"
+      ],
+      "notVerified": [
+        "실제 crontab 스케줄 실행에서의 CRON 기록(다음 15:45 KST 이후 확인 필요)",
+        "research Gemini 키 401 해소(승인 대기)",
+        "dual-ai-verify 실제 재실행 결과(원장 중복 방지 위해 미실행)"
+      ]
+    }
+  },
+  "audit39": {
+    "mode": "APPROVED_CREDENTIAL_SYNC",
+    "generatedAtIso": "2026-12-04T05:55:00Z",
+    "executed": [
+      "P2-RESEARCH-GEMINI-CREDENTIAL-401"
+    ],
+    "credentialSync": {
+      "source": "api-server/.env",
+      "sourceFingerprint8": "ca4b000b",
+      "targets": [
+        "/etc/investment-research/research-providers.env",
+        "/etc/investment-research/research-ai.env"
+      ],
+      "previousFingerprint8": "08522ea3",
+      "modeOwnerPreserved": true,
+      "changedLines": 1,
+      "keyValuesPrinted": false
+    },
+    "geminiCallVerification": {
+      "model": "gemini-3.5-flash-lite",
+      "before": 401,
+      "after": 200,
+      "hasText": true,
+      "latencyMs": 1846
+    },
+    "codeChanges": 0,
+    "newQueueItem": "P3-VIDEO-AI-REVIEW-STALE-ENV-MODEL (approvalRequired=true, 미실행)",
+    "testsRun": {
+      "researchProduction": "1020/1020 PASS",
+      "marketPredictionLab": "2431/2431 PASS",
+      "apiServer": "tsc 0 / unit 3016/3016 PASS",
+      "frontend": "tsc 0 / unit 430/430 PASS / build PASS"
+    },
+    "queueCounts": {
+      "total": 63,
+      "open": 9,
+      "done": 46,
+      "blocked": 8
+    },
+    "runnableOpen": [],
+    "protectionUnchanged": true
+  },
+  "audit40": {
+    "mode": "AI_DEV_LOOP_FOUNDATION_IMPLEMENTATION",
+    "newModules": [
+      "queue-merge-writer.mjs",
+      "risk-classifier.mjs",
+      "peak-window.mjs",
+      "deepseek-gate.mjs",
+      "checkpoint-store.mjs",
+      "telegram-notify.mjs",
+      "safety-guard.mjs",
+      "loop-runner.mjs",
+      "index.mjs",
+      "ai-dev-loop.mjs",
+      "legacy-writer-freeze.json"
+    ],
+    "queue": {
+      "before": {
+        "total": 63,
+        "open": 9,
+        "done": 46,
+        "blocked": 8
+      },
+      "after": {
+        "total": 65,
+        "open": 9,
+        "done": 48,
+        "blocked": 8
+      },
+      "backup": "tools/app-audit/out/queue-backups/app-audit-next-queue.2026-12-04T06-41-06-356Z.json",
+      "legacyWriterFrozen": true
+    },
+    "autoFixItems": [
+      "P3-INVENTORY-NEXTQUEUE-COUNTS-STALE",
+      "P3-NEXT-TASK-LEGACY-WRITER-HINT"
+    ],
+    "testsRun": {
+      "toolsAiDevLoop": "70/70 PASS",
+      "researchProduction": "1020/1020 PASS",
+      "marketPredictionLab": "2431/2431 PASS",
+      "apiServer": "tsc 0 / unit 3016/3016 PASS",
+      "frontend": "tsc 0 / unit 430/430 PASS / build PASS"
+    },
+    "notifications": {
+      "mode": "DRY_RUN",
+      "networkCalls": 0,
+      "duplicateSuppressed": 7
+    },
+    "deepseek": {
+      "enabled": false,
+      "reason": "REQUIRES_APPROVAL"
+    },
+    "artifact": "tools/app-audit/out/ai-dev-loop-round40.json"
+  }
+}

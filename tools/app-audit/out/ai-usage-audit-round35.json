@@ -1,0 +1,67 @@
+{
+ "version": "ai-usage-audit-v1",
+ "generatedAt": "2026-12-04T04:05:44.159Z",
+ "providers": [
+  {
+   "provider": "gemini",
+   "registryModel": "gemini-3.5-flash-lite",
+   "registryVerifiedAt": "2026-12-01T12:15:27.517Z",
+   "registryStatus": 200,
+   "freeStatus": "FREE_CONFIRMED",
+   "availability": "AVAILABLE",
+   "rateLimitUntil": null,
+   "lastFailureType": null,
+   "lastFailureStatus": null,
+   "appDefaultModel": "gemini-3.5-flash-lite",
+   "modelDrift": {
+    "provider": "gemini",
+    "registryModel": "gemini-3.5-flash-lite",
+    "appDefaultModel": "gemini-3.5-flash-lite",
+    "matches": true,
+    "interpretation": "REGISTRY_VERIFIED_MODEL_VS_APP_DEFAULT"
+   },
+   "remainingQuota": "UNKNOWN",
+   "remainingQuotaReason": "PROVIDER_QUOTA_NOT_EXPOSED_TO_CLIENT"
+  },
+  {
+   "provider": "groq",
+   "registryModel": "openai/gpt-oss-20b",
+   "registryVerifiedAt": "2026-12-01T12:04:10.362Z",
+   "registryStatus": 200,
+   "freeStatus": "FREE_CONFIRMED",
+   "availability": "AVAILABLE",
+   "rateLimitUntil": null,
+   "lastFailureType": null,
+   "lastFailureStatus": null,
+   "appDefaultModel": "openai/gpt-oss-20b",
+   "modelDrift": {
+    "provider": "groq",
+    "registryModel": "openai/gpt-oss-20b",
+    "appDefaultModel": "openai/gpt-oss-20b",
+    "matches": true,
+    "interpretation": "REGISTRY_VERIFIED_MODEL_VS_APP_DEFAULT"
+   },
+   "remainingQuota": "UNKNOWN",
+   "remainingQuotaReason": "PROVIDER_QUOTA_NOT_EXPOSED_TO_CLIENT"
+  }
+ ],
+ "modelDrift": [],
+ "callAccounting": {
+  "callsRecorded": null,
+  "callsByProvider": null,
+  "costUsd": null,
+  "source": "NO_USAGE_LEDGER",
+  "reason": "NO_LOCAL_CALL_LEDGER_AND_PROVIDERS_DO_NOT_REPORT_USAGE"
+ },
+ "guardrails": {
+  "rateLimitHandling": {
+   "staticEvidence": true,
+   "parsesRetryAfter": true,
+   "perProviderCooldown": true,
+   "note": "STATIC_CODE_EVIDENCE_ONLY_NOT_A_RUNTIME_PROOF"
+  },
+  "duplicateGuard": "STATIC_PRESENT",
+  "checkpointResume": "UNKNOWN"
+ },
+ "meaning": "READ_ONLY_NO_QUOTA_ESTIMATION"
+}

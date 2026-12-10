@@ -1,0 +1,912 @@
+{
+  "schemaVersion": 1,
+  "status": "pass",
+  "stage": "complete",
+  "verifiedAt": 1796854538162,
+  "durationMs": 33500,
+  "researchOnly": true,
+  "branchWrite": false,
+  "liveOrderAllowed": false,
+  "privateAccountRequestAllowed": false,
+  "dataSource": "Yahoo public chart API",
+  "scope": {
+    "markets": [
+      "US_STOCK"
+    ],
+    "groups": [
+      "us-stock-1d"
+    ],
+    "requestedGroups": [
+      "us-stock-1d"
+    ],
+    "scopedByEnv": true,
+    "timeframe": "1d",
+    "requestedHistoryYearsApprox": 10,
+    "symbols": {
+      "US_STOCK": [
+        "AAPL",
+        "MSFT",
+        "NVDA"
+      ]
+    }
+  },
+  "limitations": [
+    "Representative-symbol research is not full-universe optimization.",
+    "Prediction accuracy is not equivalent to strategy profitability.",
+    "No stock model may change live scanner thresholds until separate cost-aware PnL OOS and walk-forward validation passes."
+  ],
+  "datasets": [
+    {
+      "id": "aapl-us-1d-10y",
+      "status": "pass",
+      "durationMs": 5590,
+      "market": "US_STOCK",
+      "symbol": "AAPL",
+      "providerSymbol": "AAPL",
+      "timeframe": "1d",
+      "requestedDays": 3650,
+      "candleCount": 2512,
+      "firstTimestamp": 1481553000000,
+      "lastTimestamp": 1796826600000,
+      "normalizedQuality": {
+        "candleCount": 2512,
+        "duplicates": 0,
+        "outOfOrder": 0,
+        "gaps": 0,
+        "zeroVolume": 0,
+        "maximumGapMs": 345600000,
+        "status": "clean",
+        "issues": [],
+        "duplicateRowsRemoved": 0,
+        "rejectedRows": 0,
+        "rejected": []
+      },
+      "records": 1154,
+      "split": {
+        "total": 1154,
+        "train": 807,
+        "validation": 171,
+        "test": 172,
+        "purgedBetweenTrainValidation": 2,
+        "purgedBetweenValidationTest": 2,
+        "trainLastFutureTimestamp": 1709562600000,
+        "validationFirstAnchorTimestamp": 1709649000000,
+        "validationLastFutureTimestamp": 1753191000000,
+        "testFirstAnchorTimestamp": 1753277400000
+      },
+      "classCounts": {
+        "train": {
+          "bullish": 398,
+          "neutral": 140,
+          "bearish": 269
+        },
+        "validation": {
+          "bullish": 81,
+          "neutral": 31,
+          "bearish": 59
+        },
+        "test": {
+          "bullish": 90,
+          "neutral": 23,
+          "bearish": 59
+        }
+      },
+      "baselineTest": {
+        "sampleCount": 172,
+        "accuracy": 0.36627906976744184,
+        "balancedAccuracy": 0.2547394852479598,
+        "macroF1": 0.25170068027210885,
+        "logLoss": 1.311329755156609,
+        "brier": 0.7634806603665123,
+        "expectedCalibrationError": 0.19608051373528648,
+        "perClass": {
+          "bullish": {
+            "support": 90,
+            "precision": 0.49056603773584906,
+            "recall": 0.5777777777777777,
+            "f1": 0.5306122448979591
+          },
+          "neutral": {
+            "support": 23,
+            "precision": 0,
+            "recall": 0,
+            "f1": 0
+          },
+          "bearish": {
+            "support": 59,
+            "precision": 0.28205128205128205,
+            "recall": 0.1864406779661017,
+            "f1": 0.22448979591836735
+          }
+        },
+        "confusion": {
+          "bullish": {
+            "bullish": 52,
+            "neutral": 16,
+            "bearish": 22
+          },
+          "neutral": {
+            "bullish": 17,
+            "neutral": 0,
+            "bearish": 6
+          },
+          "bearish": {
+            "bullish": 37,
+            "neutral": 11,
+            "bearish": 11
+          }
+        }
+      },
+      "outputs": {
+        "train": {
+          "count": 807,
+          "sha256": "507e78384890b73808ab29e7597420d0c05716af1ee707627cd04bcf991569f8"
+        },
+        "validation": {
+          "count": 171,
+          "sha256": "d41b8e86d1dbdaa7b2f1473ce64885ff479663d329bd915af033b268efb5cf8a"
+        },
+        "test": {
+          "count": 172,
+          "sha256": "1a2af2068d62ab9debf075a06843ae9248f06c8b98a156b8a5475c414c1c2bc6"
+        }
+      },
+      "candleSha256": "cd030237863d13f45f6b28c3c0da50f691487da58a601c06a6142b1a23e5542e"
+    },
+    {
+      "id": "msft-us-1d-10y",
+      "status": "pass",
+      "durationMs": 1911,
+      "market": "US_STOCK",
+      "symbol": "MSFT",
+      "providerSymbol": "MSFT",
+      "timeframe": "1d",
+      "requestedDays": 3650,
+      "candleCount": 2512,
+      "firstTimestamp": 1481553000000,
+      "lastTimestamp": 1796826600000,
+      "normalizedQuality": {
+        "candleCount": 2512,
+        "duplicates": 0,
+        "outOfOrder": 0,
+        "gaps": 0,
+        "zeroVolume": 0,
+        "maximumGapMs": 345600000,
+        "status": "clean",
+        "issues": [],
+        "duplicateRowsRemoved": 0,
+        "rejectedRows": 0,
+        "rejected": []
+      },
+      "records": 1154,
+      "split": {
+        "total": 1154,
+        "train": 807,
+        "validation": 171,
+        "test": 172,
+        "purgedBetweenTrainValidation": 2,
+        "purgedBetweenValidationTest": 2,
+        "trainLastFutureTimestamp": 1709562600000,
+        "validationFirstAnchorTimestamp": 1709649000000,
+        "validationLastFutureTimestamp": 1753191000000,
+        "testFirstAnchorTimestamp": 1753277400000
+      },
+      "classCounts": {
+        "train": {
+          "bullish": 403,
+          "neutral": 150,
+          "bearish": 254
+        },
+        "validation": {
+          "bullish": 85,
+          "neutral": 32,
+          "bearish": 54
+        },
+        "test": {
+          "bullish": 65,
+          "neutral": 34,
+          "bearish": 73
+        }
+      },
+      "baselineTest": {
+        "sampleCount": 172,
+        "accuracy": 0.31976744186046513,
+        "balancedAccuracy": 0.29549370854769724,
+        "macroF1": 0.2956171078711333,
+        "logLoss": 1.3812105775079124,
+        "brier": 0.8009356193455658,
+        "expectedCalibrationError": 0.22388718883503136,
+        "perClass": {
+          "bullish": {
+            "support": 65,
+            "precision": 0.3108108108108108,
+            "recall": 0.35384615384615387,
+            "f1": 0.33093525179856115
+          },
+          "neutral": {
+            "support": 34,
+            "precision": 0.18181818181818182,
+            "recall": 0.17647058823529413,
+            "f1": 0.17910447761194032
+          },
+          "bearish": {
+            "support": 73,
+            "precision": 0.4,
+            "recall": 0.3561643835616438,
+            "f1": 0.37681159420289856
+          }
+        },
+        "confusion": {
+          "bullish": {
+            "bullish": 23,
+            "neutral": 17,
+            "bearish": 25
+          },
+          "neutral": {
+            "bullish": 14,
+            "neutral": 6,
+            "bearish": 14
+          },
+          "bearish": {
+            "bullish": 37,
+            "neutral": 10,
+            "bearish": 26
+          }
+        }
+      },
+      "outputs": {
+        "train": {
+          "count": 807,
+          "sha256": "46a707fe206f54b41c5d9bf8b0c33bc687a3fbe06b181c7a46bde4b6971d70ac"
+        },
+        "validation": {
+          "count": 171,
+          "sha256": "1e570c9cf2837cce78fa151d445bbdb6016619e5ebde8ff705deb35496ecdbe0"
+        },
+        "test": {
+          "count": 172,
+          "sha256": "a7250c6c302a64228ea1477fedf61f40b2961467865a8d74a86627fa8109266b"
+        }
+      },
+      "candleSha256": "5e60f75d552841e288b96678120caadcc4ec3b9ec553fbcfd45cf2d307730bf3"
+    },
+    {
+      "id": "nvda-us-1d-10y",
+      "status": "pass",
+      "durationMs": 1797,
+      "market": "US_STOCK",
+      "symbol": "NVDA",
+      "providerSymbol": "NVDA",
+      "timeframe": "1d",
+      "requestedDays": 3650,
+      "candleCount": 2512,
+      "firstTimestamp": 1481553000000,
+      "lastTimestamp": 1796826600000,
+      "normalizedQuality": {
+        "candleCount": 2512,
+        "duplicates": 0,
+        "outOfOrder": 0,
+        "gaps": 0,
+        "zeroVolume": 0,
+        "maximumGapMs": 345600000,
+        "status": "clean",
+        "issues": [],
+        "duplicateRowsRemoved": 0,
+        "rejectedRows": 0,
+        "rejected": []
+      },
+      "records": 1154,
+      "split": {
+        "total": 1154,
+        "train": 807,
+        "validation": 171,
+        "test": 172,
+        "purgedBetweenTrainValidation": 2,
+        "purgedBetweenValidationTest": 2,
+        "trainLastFutureTimestamp": 1709562600000,
+        "validationFirstAnchorTimestamp": 1709649000000,
+        "validationLastFutureTimestamp": 1753191000000,
+        "testFirstAnchorTimestamp": 1753277400000
+      },
+      "classCounts": {
+        "train": {
+          "bullish": 402,
+          "neutral": 153,
+          "bearish": 252
+        },
+        "validation": {
+          "bullish": 92,
+          "neutral": 23,
+          "bearish": 56
+        },
+        "test": {
+          "bullish": 65,
+          "neutral": 39,
+          "bearish": 68
+        }
+      },
+      "baselineTest": {
+        "sampleCount": 172,
+        "accuracy": 0.27906976744186046,
+        "balancedAccuracy": 0.2550779286073404,
+        "macroF1": 0.2516940550827375,
+        "logLoss": 1.4570302085897822,
+        "brier": 0.8410236216930668,
+        "expectedCalibrationError": 0.29368945683479547,
+        "perClass": {
+          "bullish": {
+            "support": 65,
+            "precision": 0.2839506172839506,
+            "recall": 0.35384615384615387,
+            "f1": 0.3150684931506849
+          },
+          "neutral": {
+            "support": 39,
+            "precision": 0.14285714285714285,
+            "recall": 0.10256410256410256,
+            "f1": 0.11940298507462686
+          },
+          "bearish": {
+            "support": 68,
+            "precision": 0.3333333333333333,
+            "recall": 0.3088235294117647,
+            "f1": 0.3206106870229008
+          }
+        },
+        "confusion": {
+          "bullish": {
+            "bullish": 23,
+            "neutral": 14,
+            "bearish": 28
+          },
+          "neutral": {
+            "bullish": 21,
+            "neutral": 4,
+            "bearish": 14
+          },
+          "bearish": {
+            "bullish": 37,
+            "neutral": 10,
+            "bearish": 21
+          }
+        }
+      },
+      "outputs": {
+        "train": {
+          "count": 807,
+          "sha256": "a542aeaaae0d0270e425b0a95acb26d6a762c556bd81dde8a658f005e0dfcd0a"
+        },
+        "validation": {
+          "count": 171,
+          "sha256": "61371b9b1ca7ff418713bc4ffdff94da7a90da84734107cd5de29712e678935d"
+        },
+        "test": {
+          "count": 172,
+          "sha256": "8c85e1fd616463c4dfba31ea3bb133d02c237651f715d0dc0afe414e01e00408"
+        }
+      },
+      "candleSha256": "fcc93942775d5ff0096b0920bf2da2815e7f515bb34b3bd640b8e20efb62c4d8"
+    }
+  ],
+  "models": {
+    "us-stock-1d": {
+      "status": "research_hold",
+      "market": "US_STOCK",
+      "crossSymbol": true,
+      "sourceDatasets": [
+        "aapl-us-1d-10y",
+        "msft-us-1d-10y",
+        "nvda-us-1d-10y"
+      ],
+      "classCounts": {
+        "train": {
+          "bullish": 1203,
+          "neutral": 443,
+          "bearish": 775
+        },
+        "validation": {
+          "bullish": 258,
+          "neutral": 86,
+          "bearish": 169
+        },
+        "test": {
+          "bullish": 220,
+          "neutral": 96,
+          "bearish": 200
+        }
+      },
+      "modelId": "tiny-softmax-us-stock-1d-v1-calibrated",
+      "modelSha256": "15aff8b8399448b8edc0a70714e3f897421392f680c6665e254845894a5be236",
+      "featureOrder": [
+        "return5",
+        "return20",
+        "emaGap",
+        "rsiCentered",
+        "macdHistogramPct",
+        "atrPct",
+        "volumeRatio",
+        "trendSlope",
+        "sentimentScore",
+        "benchmarkReturn",
+        "foreignNetRatio",
+        "institutionNetRatio",
+        "openInterestChange",
+        "fundingRate",
+        "longShortBias",
+        "afRetSpread",
+        "afReturnAccel",
+        "afEmaGapNorm",
+        "afVolRatioLog",
+        "afAtrRegime",
+        "afRsiExtreme",
+        "afMacdAgreement",
+        "afFundingBias",
+        "afFlowImbalance",
+        "afPositioningSkew"
+      ],
+      "featureVisibility": {
+        "applied": true,
+        "keys": [
+          "afRetSpread",
+          "afReturnAccel",
+          "afEmaGapNorm",
+          "afVolRatioLog",
+          "afAtrRegime",
+          "afRsiExtreme",
+          "afMacdAgreement",
+          "afFundingBias",
+          "afFlowImbalance",
+          "afPositioningSkew"
+        ],
+        "baselineLength": 15,
+        "effectiveLength": 25,
+        "normalizationLength": 25,
+        "overlayEnv": "auto",
+        "marketEnv": null,
+        "source": "trainTinySoftmaxModel(featureOrder)"
+      },
+      "temperature": 2.2,
+      "training": {
+        "sampleCount": 2421,
+        "classCounts": {
+          "bullish": 1203,
+          "neutral": 443,
+          "bearish": 775
+        },
+        "epochsRun": 520,
+        "learningRate": 0.075,
+        "l2": 0.003,
+        "weightedTrainingLoss": 1.0837938538846505
+      },
+      "calibration": {
+        "sampleCount": 513,
+        "validationLogLoss": 1.1978384566903064,
+        "inferenceContract": "deployed-rule-model-65-35"
+      },
+      "baselineTest": {
+        "sampleCount": 516,
+        "accuracy": 0.32170542635658916,
+        "balancedAccuracy": 0.2798737373737374,
+        "macroF1": 0.2774187846454165,
+        "logLoss": 1.383190180418101,
+        "brier": 0.8018133004683817,
+        "expectedCalibrationError": 0.23692671831575246,
+        "perClass": {
+          "bullish": {
+            "support": 220,
+            "precision": 0.37547892720306514,
+            "recall": 0.44545454545454544,
+            "f1": 0.40748440748440745
+          },
+          "neutral": {
+            "support": 96,
+            "precision": 0.11363636363636363,
+            "recall": 0.10416666666666667,
+            "f1": 0.10869565217391304
+          },
+          "bearish": {
+            "support": 200,
+            "precision": 0.3473053892215569,
+            "recall": 0.29,
+            "f1": 0.3160762942779291
+          }
+        },
+        "confusion": {
+          "bullish": {
+            "bullish": 98,
+            "neutral": 47,
+            "bearish": 75
+          },
+          "neutral": {
+            "bullish": 52,
+            "neutral": 10,
+            "bearish": 34
+          },
+          "bearish": {
+            "bullish": 111,
+            "neutral": 31,
+            "bearish": 58
+          }
+        }
+      },
+      "candidateTest": {
+        "sampleCount": 516,
+        "accuracy": 0.23449612403100775,
+        "balancedAccuracy": 0.30318181818181816,
+        "macroF1": 0.22138231044541287,
+        "logLoss": 1.200490044174742,
+        "brier": 0.7288392584789275,
+        "expectedCalibrationError": 0.19333752835302898,
+        "perClass": {
+          "bullish": {
+            "support": 220,
+            "precision": 0.371900826446281,
+            "recall": 0.20454545454545456,
+            "f1": 0.26392961876832843
+          },
+          "neutral": {
+            "support": 96,
+            "precision": 0.1744186046511628,
+            "recall": 0.625,
+            "f1": 0.2727272727272727
+          },
+          "bearish": {
+            "support": 200,
+            "precision": 0.3137254901960784,
+            "recall": 0.08,
+            "f1": 0.12749003984063745
+          }
+        },
+        "confusion": {
+          "bullish": {
+            "bullish": 45,
+            "neutral": 150,
+            "bearish": 25
+          },
+          "neutral": {
+            "bullish": 26,
+            "neutral": 60,
+            "bearish": 10
+          },
+          "bearish": {
+            "bullish": 50,
+            "neutral": 134,
+            "bearish": 16
+          }
+        }
+      },
+      "comparison": {
+        "promoted": false,
+        "status": "candidate_hold",
+        "logLossImprovement": 0.18270013624335912,
+        "macroF1Delta": -0.056036474200003655,
+        "accuracyDelta": -0.08720930232558141,
+        "reasons": [
+          "macro_f1_regressed",
+          "accuracy_regressed"
+        ]
+      },
+      "perDataset": {
+        "aapl-us-1d-10y": {
+          "baseline": {
+            "sampleCount": 172,
+            "accuracy": 0.36627906976744184,
+            "balancedAccuracy": 0.2547394852479598,
+            "macroF1": 0.25170068027210885,
+            "logLoss": 1.311329755156609,
+            "brier": 0.7634806603665123,
+            "expectedCalibrationError": 0.19608051373528648,
+            "perClass": {
+              "bullish": {
+                "support": 90,
+                "precision": 0.49056603773584906,
+                "recall": 0.5777777777777777,
+                "f1": 0.5306122448979591
+              },
+              "neutral": {
+                "support": 23,
+                "precision": 0,
+                "recall": 0,
+                "f1": 0
+              },
+              "bearish": {
+                "support": 59,
+                "precision": 0.28205128205128205,
+                "recall": 0.1864406779661017,
+                "f1": 0.22448979591836735
+              }
+            },
+            "confusion": {
+              "bullish": {
+                "bullish": 52,
+                "neutral": 16,
+                "bearish": 22
+              },
+              "neutral": {
+                "bullish": 17,
+                "neutral": 0,
+                "bearish": 6
+              },
+              "bearish": {
+                "bullish": 37,
+                "neutral": 11,
+                "bearish": 11
+              }
+            }
+          },
+          "candidate": {
+            "sampleCount": 172,
+            "accuracy": 0.22093023255813954,
+            "balancedAccuracy": 0.24863123993558775,
+            "macroF1": 0.17955573837926778,
+            "logLoss": 1.1797541721898508,
+            "brier": 0.7179236441243543,
+            "expectedCalibrationError": 0.2021244201571183,
+            "perClass": {
+              "bullish": {
+                "support": 90,
+                "precision": 0.5283018867924528,
+                "recall": 0.3111111111111111,
+                "f1": 0.3916083916083916
+              },
+              "neutral": {
+                "support": 23,
+                "precision": 0.08849557522123894,
+                "recall": 0.43478260869565216,
+                "f1": 0.14705882352941177
+              },
+              "bearish": {
+                "support": 59,
+                "precision": 0,
+                "recall": 0,
+                "f1": 0
+              }
+            },
+            "confusion": {
+              "bullish": {
+                "bullish": 28,
+                "neutral": 58,
+                "bearish": 4
+              },
+              "neutral": {
+                "bullish": 11,
+                "neutral": 10,
+                "bearish": 2
+              },
+              "bearish": {
+                "bullish": 14,
+                "neutral": 45,
+                "bearish": 0
+              }
+            }
+          },
+          "comparison": {
+            "promoted": false,
+            "status": "candidate_hold",
+            "logLossImprovement": 0.1315755829667582,
+            "macroF1Delta": -0.07214494189284107,
+            "accuracyDelta": -0.1453488372093023,
+            "reasons": [
+              "macro_f1_regressed",
+              "accuracy_regressed"
+            ]
+          }
+        },
+        "msft-us-1d-10y": {
+          "baseline": {
+            "sampleCount": 172,
+            "accuracy": 0.31976744186046513,
+            "balancedAccuracy": 0.29549370854769724,
+            "macroF1": 0.2956171078711333,
+            "logLoss": 1.3812105775079124,
+            "brier": 0.8009356193455658,
+            "expectedCalibrationError": 0.22388718883503136,
+            "perClass": {
+              "bullish": {
+                "support": 65,
+                "precision": 0.3108108108108108,
+                "recall": 0.35384615384615387,
+                "f1": 0.33093525179856115
+              },
+              "neutral": {
+                "support": 34,
+                "precision": 0.18181818181818182,
+                "recall": 0.17647058823529413,
+                "f1": 0.17910447761194032
+              },
+              "bearish": {
+                "support": 73,
+                "precision": 0.4,
+                "recall": 0.3561643835616438,
+                "f1": 0.37681159420289856
+              }
+            },
+            "confusion": {
+              "bullish": {
+                "bullish": 23,
+                "neutral": 17,
+                "bearish": 25
+              },
+              "neutral": {
+                "bullish": 14,
+                "neutral": 6,
+                "bearish": 14
+              },
+              "bearish": {
+                "bullish": 37,
+                "neutral": 10,
+                "bearish": 26
+              }
+            }
+          },
+          "candidate": {
+            "sampleCount": 172,
+            "accuracy": 0.20930232558139536,
+            "balancedAccuracy": 0.2865369119196678,
+            "macroF1": 0.18845598845598852,
+            "logLoss": 1.2003241894981487,
+            "brier": 0.7288321428236212,
+            "expectedCalibrationError": 0.21619717013755113,
+            "perClass": {
+              "bullish": {
+                "support": 65,
+                "precision": 0.12,
+                "recall": 0.046153846153846156,
+                "f1": 0.06666666666666668
+              },
+              "neutral": {
+                "support": 34,
+                "precision": 0.19166666666666668,
+                "recall": 0.6764705882352942,
+                "f1": 0.29870129870129875
+              },
+              "bearish": {
+                "support": 73,
+                "precision": 0.37037037037037035,
+                "recall": 0.136986301369863,
+                "f1": 0.2
+              }
+            },
+            "confusion": {
+              "bullish": {
+                "bullish": 3,
+                "neutral": 50,
+                "bearish": 12
+              },
+              "neutral": {
+                "bullish": 6,
+                "neutral": 23,
+                "bearish": 5
+              },
+              "bearish": {
+                "bullish": 16,
+                "neutral": 47,
+                "bearish": 10
+              }
+            }
+          },
+          "comparison": {
+            "promoted": false,
+            "status": "candidate_hold",
+            "logLossImprovement": 0.18088638800976375,
+            "macroF1Delta": -0.1071611194151448,
+            "accuracyDelta": -0.11046511627906977,
+            "reasons": [
+              "macro_f1_regressed",
+              "accuracy_regressed"
+            ]
+          }
+        },
+        "nvda-us-1d-10y": {
+          "baseline": {
+            "sampleCount": 172,
+            "accuracy": 0.27906976744186046,
+            "balancedAccuracy": 0.2550779286073404,
+            "macroF1": 0.2516940550827375,
+            "logLoss": 1.4570302085897822,
+            "brier": 0.8410236216930668,
+            "expectedCalibrationError": 0.29368945683479547,
+            "perClass": {
+              "bullish": {
+                "support": 65,
+                "precision": 0.2839506172839506,
+                "recall": 0.35384615384615387,
+                "f1": 0.3150684931506849
+              },
+              "neutral": {
+                "support": 39,
+                "precision": 0.14285714285714285,
+                "recall": 0.10256410256410256,
+                "f1": 0.11940298507462686
+              },
+              "bearish": {
+                "support": 68,
+                "precision": 0.3333333333333333,
+                "recall": 0.3088235294117647,
+                "f1": 0.3206106870229008
+              }
+            },
+            "confusion": {
+              "bullish": {
+                "bullish": 23,
+                "neutral": 14,
+                "bearish": 28
+              },
+              "neutral": {
+                "bullish": 21,
+                "neutral": 4,
+                "bearish": 14
+              },
+              "bearish": {
+                "bullish": 37,
+                "neutral": 10,
+                "bearish": 21
+              }
+            }
+          },
+          "candidate": {
+            "sampleCount": 172,
+            "accuracy": 0.27325581395348836,
+            "balancedAccuracy": 0.3319758672699849,
+            "macroF1": 0.25293138099339657,
+            "logLoss": 1.2213917708362265,
+            "brier": 0.7397619884888097,
+            "expectedCalibrationError": 0.17182051771303639,
+            "perClass": {
+              "bullish": {
+                "support": 65,
+                "precision": 0.32558139534883723,
+                "recall": 0.2153846153846154,
+                "f1": 0.2592592592592593
+              },
+              "neutral": {
+                "support": 39,
+                "precision": 0.24324324324324326,
+                "recall": 0.6923076923076923,
+                "f1": 0.36000000000000004
+              },
+              "bearish": {
+                "support": 68,
+                "precision": 0.3333333333333333,
+                "recall": 0.08823529411764706,
+                "f1": 0.13953488372093023
+              }
+            },
+            "confusion": {
+              "bullish": {
+                "bullish": 14,
+                "neutral": 42,
+                "bearish": 9
+              },
+              "neutral": {
+                "bullish": 9,
+                "neutral": 27,
+                "bearish": 3
+              },
+              "bearish": {
+                "bullish": 20,
+                "neutral": 42,
+                "bearish": 6
+              }
+            }
+          },
+          "comparison": {
+            "promoted": true,
+            "status": "candidate_pass",
+            "logLossImprovement": 0.23563843775355564,
+            "macroF1Delta": 0.0012373259106590595,
+            "accuracyDelta": -0.005813953488372103,
+            "reasons": []
+          }
+        }
+      },
+      "featureLimitations": [
+        "daily_price_volume_features_only",
+        "no_corporate_action_adjustment_beyond_provider_chart_contract",
+        "no_point_in_time_fundamental_features",
+        "no_news_or_flow_features",
+        "classification_metrics_are_not_trading_pnl"
+      ]
+    }
+  }
+}

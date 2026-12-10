@@ -1,0 +1,12 @@
+{
+  "timestamp": "2026-12-10T00:52:51.154Z",
+  "regime": null,
+  "leverage": 1,
+  "leverageNote": "not_decided_by_scanner (leverage must be set by explicit operator policy)",
+  "source": "futures_scan_latest.json",
+  "scanAt": "2026-12-10T00:50:03.246Z",
+  "status": "NO_SIGNAL",
+  "reason": "NO_CANDIDATE_THIS_SCAN",
+  "scannedCount": 46,
+  "signals": []
+}

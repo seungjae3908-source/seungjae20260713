@@ -1,0 +1,443 @@
+{
+  "round": 37,
+  "generatedAtIso": "2026-12-04T04:35:00Z",
+  "mode": "READ_ONLY_AUDIT",
+  "scopeNote": "이번 라운드는 소스·설정·보호 파일·PM2·크론을 수정하지 않았다. 감사 산출물(JSON/MD)과 인벤토리/큐 기록만 갱신했다.",
+  "verdictRule": "흐름 판정은 종단 자동 연계(코드→트리거→상태 전달→런타임 흔적) 기준으로 가장 약한 고리를 따른다. 세부 기능은 각각 별도 4단계로 판정한다.",
+  "verdictLevels": ["LIVE_VERIFIED", "DISCONNECTED_CODE", "TEST_ONLY_UNVERIFIED", "NOT_IMPLEMENTED"],
+
+  "protection": {
+    "branch": "agent/research-ui-markets-20261202",
+    "head": "1c9124231",
+    "crontabLines": 42,
+    "crontabSha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+    "btcGridPid": 4022323,
+    "btcGridCmd": "node src/paper-forward/daemon.js",
+    "scannerSha256": "e2194b3f82394c10a0d7b239e48b8c82a19b0b1e0b8636c083b7dbc6ba66b873",
+    "stage2Sha256SumsLines": 42,
+    "healthz": 200,
+    "pm2": { "total": 26, "online": 26 },
+    "executionAuthority": "NONE",
+    "liveTrading": false,
+    "fifteenMinuteVirginHoldout": "SEALED_UNCHANGED",
+    "oneHourResearchHold": "MAINTAINED",
+    "pendingApprovalsUnchanged": [
+      "P1-1-LOOP-SCHEDULER",
+      "P3-AI-RETRY-AFTER-ADHERENCE",
+      "costs.json 12 vs 13 / 33 vs 37",
+      "인증 필요 BLOCKED 8건"
+    ],
+    "modifiedThisRound": false,
+    "verifiedAtIso": "2026-12-04T04:29:00Z"
+  },
+
+  "configurationState": {
+    "providerKeys": {
+      "api-server/.env": { "GEMINI_API_KEY": "SET(53ch)", "GROQ_API_KEY": "SET", "GEMINI_MODEL": "gemini-3.5-flash-lite", "GROQ_MODEL": "openai/gpt-oss-20b" },
+      "/etc/investment-research/research-providers.env": { "GEMINI_API_KEY": "SET(53ch, 다른 키)", "GROQ_API_KEY": "SET", "GEMINI_MODEL": "SET", "GROQ_MODEL": "SET" },
+      "/etc/investment-research/research-ai.env": { "GEMINI_API_KEY": "SET(53ch, research-providers와 동일)", "GROQ_API_KEY": "SET" },
+      "/etc/investment-research/research-video.env": { "GEMINI_API_KEY": "NOT_PRESENT", "note": "영상 수집 전용 설정만 존재 — 키 오버라이드 없음" }
+    },
+    "keyValuesPrinted": false,
+    "deepseek": { "state": "NOT_CONFIGURED", "codeReferences": 0, "onlyMentions": ["tools/app-audit/out/verification-round35.json", "docs/app-audit-round35-report.md"] },
+    "registry": { "file": "data/ai-working-models.json", "gemini": "gemini-3.5-flash-lite", "groq": "openai/gpt-oss-20b", "freeStatus": "FREE_CONFIRMED" }
+  },
+
+  "flows": {
+    "A": {
+      "title": "DeepSeek 완료 → Gemini/Groq 자동 검토",
+      "verdict": "NOT_IMPLEMENTED",
+      "verdictReason": "DeepSeek 실행·완료 이벤트 자체가 존재하지 않는다. Gemini/Groq 검토 구간은 별도 워크스트림으로 실제 작동하지만, DeepSeek→검토 연결은 코드·설정·트리거 모두 0건이다.",
+      "subflows": [
+        {
+          "id": "A1",
+          "name": "DeepSeek 실행/완료 이벤트 → 다음 단계 트리거(콜백·큐·파일감시·워커·CLI 체인)",
+          "verdict": "NOT_IMPLEMENTED",
+          "evidence": [
+            { "file": "repo-wide rg -il 'deepseek'", "line": null, "note": "코드/설정/워커 0건. 감사 산출물 2개(tools/app-audit/out/verification-round35.json, docs/app-audit-round35-report.md)에만 문자열 존재" }
+          ],
+          "runtime": { "logEvidence": "없음", "stateFiles": "없음" }
+        },
+        {
+          "id": "A2",
+          "name": "연구 사이클 완료 → Gemini/Groq 교차 검토(ai-review 잡)",
+          "verdict": "LIVE_VERIFIED",
+          "evidence": [
+            { "file": "crontab", "line": 15, "note": "45 */3 * * * run-video-research.mjs ai-review → logs/ai-review.log" },
+            { "file": "/opt/stock-app/ops/video-research/run-video-research.mjs", "line": 291, "note": "JOBS['ai-review'] → research-production/bin/research-ai-review.mjs run" },
+            { "file": "research-production/bin/research-ai-review.mjs", "line": 40, "note": "PARTIAL_AI_UNAVAILABLE/WAITING_FOR_FREE_AI/DEFERRED_RETRY 시 exit code 75" },
+            { "file": "research-production/src/research-ai-review-worker.mjs", "line": 386, "note": "runResearchAiReviewScan 엔트리포인트" }
+          ],
+          "runtime": {
+            "logs": "logs/ai-review.log 최근 3건 {job:ai-review, ok:true, status:NO_NEW_EVIDENCE, reason:CONFIGURED_FREE_ONLY_QUOTA_UNKNOWN} at 2026-12-03T21:45 / 2026-12-04T00:45 / 03:45Z (3시간 주기 실행 확인)",
+            "stateFiles": "/var/lib/investment-research-production/ai-review/latest.json (researchSha 1c912423…, provider groq, model openai/gpt-oss-20b, providerNetworkCalls 0)",
+            "observedAtIso": "2026-12-04T03:45:04Z"
+          }
+        },
+        {
+          "id": "A3",
+          "name": "유튜브 영상별 Gemini+Groq 교차 검토(video-ai-review 잡)",
+          "verdict": "LIVE_VERIFIED",
+          "evidence": [
+            { "file": "crontab", "line": 13, "note": "*/15 * * * * run-video-research.mjs video-ai-review (flock 중복 방지)" },
+            { "file": "/opt/stock-app/ops/video-research/run-video-research.mjs", "line": 240, "note": "groq → gemini 순차 호출, gemini 401/403이면 해당 회차만 geminiDisabled" },
+            { "file": "/opt/stock-app/ops/video-research/run-video-research.mjs", "line": 252, "note": "ok 여부로 state.videos/failures 증가, state/reviews/<videoId>.json 1건씩 저장" }
+          ],
+          "runtime": {
+            "artifacts": "state/reviews/*.json 753건 (CROSS_REVIEWED 92 / PARTIAL 629 / FAILED 32)",
+            "ledger": "state/review-ledger.json {date:2026-12-04, videos:68, calls:68, failures:0, lastAt:2026-12-04T04:30:20Z}",
+            "defect": "gemini leg 607건이 GEMINI_HTTP_401로 실패(2026-11-30T02:07:05Z ~ 2026-12-04T04:30:18Z), 마지막 gemini 성공 2026-11-30T01:52:16Z → 5일간 교차검토 실질 불가(PARTIAL/FAILED). 유료 전환은 없음."
+          }
+        },
+        {
+          "id": "A4",
+          "name": "shadow 파이프라인 ML 완료 → Groq 1차 선별 → Gemini 리스크 심사(단일 프로세스 체인)",
+          "verdict": "LIVE_VERIFIED",
+          "evidence": [
+            { "file": "crontab", "line": 31, "note": "10 9 * * * pipeline.mjs --phase all" },
+            { "file": "crontab", "line": 32, "note": "10 22 * * * pipeline.mjs --phase all --notify" },
+            { "file": "/opt/stock-app/ops/shadow-multi/pipeline.mjs", "line": 382, "note": "phaseGroq(summary) → phaseGemini(summary, brake) 순차 실행" },
+            { "file": "/opt/stock-app/ops/shadow-multi/pipeline.mjs", "line": 293, "note": "GROQ_HTTP_429를 명시적으로 분기" }
+          ],
+          "runtime": {
+            "logs": "logs/pipeline.log 2026-12-03T22:10Z 실행: groq ok:true(anomalies 0), gemini ok:false(text empty)",
+            "budget": "state/api-budget.json {date:2026-12-04, calls:{groq:32, gemini:0}, caps:{groq:700, gemini:1050}}",
+            "defect": "gemini-worker state lastError=GEMINI_HTTP_401 → CLI 폴백도 실패, 5일 이상 gemini 심사 미작동"
+          }
+        }
+      ],
+      "gapSummary": [
+        "DeepSeek은 코드·설정·트리거 전무 → 흐름 A의 출발점이 없다",
+        "Gemini/Groq 검토는 3개 워크스트림(ai-review, video-ai-review, shadow pipeline)에서 실제 스케줄 실행 중",
+        "단, research/ops용 Gemini 키가 401로 5일간 무효 → 교차검토 품질 저하(유료 폴백은 없음)"
+      ]
+    },
+
+    "B": {
+      "title": "AI 검토 지적 → 수정 작업 자동 전달 → 수정 후 재검토",
+      "verdict": "NOT_IMPLEMENTED",
+      "verdictReason": "검토 산출물을 소비해 작업 명세/큐 항목을 만드는 코드가 0건이다. reviews/*.json, ledger.jsonl, latest.json의 blockedProfiles/deferredProfiles를 읽는 소비자는 테스트와 작성자 자신뿐이다.",
+      "subflows": [
+        {
+          "id": "B1",
+          "name": "video reviews/*.json → 수정 작업 변환",
+          "verdict": "NOT_IMPLEMENTED",
+          "evidence": [
+            { "file": "rg 'state/reviews|reviews/\\$\\{|NEEDS_FIX|needs_fix' (repo + /opt/stock-app/ops, logs/docs 제외)", "line": null, "note": "0건 — 작성자 외 소비자 없음" },
+            { "file": "/opt/stock-app/ops/video-research/run-video-research.mjs", "line": 274, "note": "결과는 로그/파일로만 출력되고 어떤 큐에도 쓰지 않는다" }
+          ],
+          "runtime": { "logEvidence": "reviews 753건 생성, 소비 흔적 0" }
+        },
+        {
+          "id": "B2",
+          "name": "cross-verification ledger(REJECT/PILOT) → 작업 변환",
+          "verdict": "NOT_IMPLEMENTED",
+          "evidence": [
+            { "file": "rg 'research-cross-verification|ledger.jsonl'", "line": null, "note": "쓰기 측(research-dual-ai-verify.mjs:237-238,254)과 테스트(research-production/test/ai-cross-verification-v1.test.mjs:102)만 존재. 읽어서 작업을 만드는 코드 없음" }
+          ],
+          "runtime": { "ledger": "data/research-cross-verification/ledger.jsonl — 매일 1건 append, finalDecision INSUFFICIENT/promotable:false" }
+        },
+        {
+          "id": "B3",
+          "name": "research worker blockedProfiles/deferredProfiles → 작업 변환",
+          "verdict": "NOT_IMPLEMENTED",
+          "evidence": [
+            { "file": "research-production/src/research-ai-review-worker.mjs", "line": 540, "note": "결과 객체에 blockedProfiles/deferredProfiles를 담아 latest.json에 저장할 뿐, 큐 생성 없음" },
+            { "file": "/var/lib/investment-research-production/ai-review/latest.json", "line": null, "note": "deferredProfiles[0] = {profile:forward, reason:STALE_RELEASE_EVIDENCE} — 5일간 동일 상태로 방치(작업화 0)" }
+          ],
+          "runtime": { "stateFiles": "latest.json, ai-review/attempts/*.json, ai-review/reviews/*.json" }
+        },
+        {
+          "id": "B4",
+          "name": "지적 → 코드 수정 에이전트 재투입 및 재검토 루프",
+          "verdict": "DISCONNECTED_CODE",
+          "evidence": [
+            { "file": "market-prediction-lab/scripts/auto-dev-loop.js", "line": 526, "note": "evaluateGuards 기반 제안→적용→검증 파이프라인은 존재하나 AI 검토 결과를 입력으로 받지 않는다" },
+            { "file": "crontab", "line": 6, "note": "auto-dev 4개 루프 전부 #PAUSED-20261130# → 실행 경로 자체가 정지" }
+          ],
+          "runtime": { "logEvidence": "market-prediction-lab/logs/auto-dev-*.log 없음, docs/research-loop/latest-cycle.json 최종 2026-12-01T12:15:27Z(3일 경과)" }
+        }
+      ],
+      "gapSummary": [
+        "B는 완전 미구현: AI 지적이 사람이 읽는 로그/파일로 끝나고 작업화·재투입·재검토가 없다",
+        "유일한 자동 수정 루프(auto-dev-loop)는 크론에서 PAUSED 상태이며 AI 검토 입력과도 무관"
+      ]
+    },
+
+    "C": {
+      "title": "무료 한도 소진 → 안전 중단 → 회복 후 체크포인트 재개",
+      "verdict": "NOT_IMPLEMENTED",
+      "verdictReason": "안전 중단·상태 기록은 일부 실제 작동하지만, '중단 지점부터 재개(checkpoint/resume)'는 어떤 워크스트림에도 없다. 흐름 전체 기준 가장 약한 고리가 미구현이다.",
+      "subflows": [
+        {
+          "id": "C1",
+          "name": "429/한도 소진 시 유료 전환 없이 안전 중단 (research ai-review)",
+          "verdict": "LIVE_VERIFIED",
+          "evidence": [
+            { "file": "research-production/src/research-ai-review-worker.mjs", "line": 307, "note": "429 → FREE_AI_RATE_LIMITED, 401/403 → FREE_AI_AUTH_REJECTED, 408/504 → FREE_AI_TIMEOUT" },
+            { "file": "research-production/src/research-ai-review-worker.mjs", "line": 13, "note": "RECOVERABLE_PROVIDER_ERRORS 집합으로 일시 오류만 1회 재시도" },
+            { "file": "research-production/src/research-ai-review-worker.mjs", "line": 502, "note": "retryAfterAt = now + retryAfterMsForReason(reason) 로 다음 실행까지 차단" },
+            { "file": "research-production/bin/research-ai-review.mjs", "line": 40, "note": "PARTIAL_AI_UNAVAILABLE/WAITING_FOR_FREE_AI/DEFERRED_RETRY → exit 75" }
+          ],
+          "runtime": {
+            "stateFiles": "/var/lib/investment-research-production/ai-review/latest.json safety{paidFallback:false, executionAuthority:NONE, liveTrading:false, orderAllowed:false}",
+            "logEvidence": "ai-review.log status NO_NEW_EVIDENCE reason CONFIGURED_FREE_ONLY_QUOTA_UNKNOWN (한도 소진이 아니라 검토 대상 없음)"
+          }
+        },
+        {
+          "id": "C2",
+          "name": "429 → cooldown 상태 기록 및 다음 acquire 차단 (quota governor)",
+          "verdict": "TEST_ONLY_UNVERIFIED",
+          "evidence": [
+            { "file": "research-production/src/research-provider-quota-v1.mjs", "line": 64, "note": "DAILY_EXHAUSTED → throw QUOTA_DAILY_EXHAUSTED_<provider> (루프 금지)" },
+            { "file": "research-production/src/research-provider-quota-v1.mjs", "line": 87, "note": "429/403 → blockedUntil = now + min(Retry-After, 1h), 기본 1분" },
+            { "file": "research-production/test/research-provider-quota-v1.test.mjs", "line": 44, "note": "'429 sets a cooldown that the next acquire honours' 외 6/6 통과" }
+          ],
+          "runtime": {
+            "stateFiles": "governor 상태는 프로세스 메모리(state Map) — 파일 체크포인트 없음(스냅샷 미영속)",
+            "logEvidence": "cross-verification.log/ledger.jsonl에 429 발생 흔적 없음 → 쿨다운 경로 런타임 미관측"
+          }
+        },
+        {
+          "id": "C3",
+          "name": "coordinator의 무료 AI quota gate 읽기/쓰기 (중단→회복 연결)",
+          "verdict": "DISCONNECTED_CODE",
+          "evidence": [
+            { "file": "research-production/bin/autonomous-research-coordinator-v2.mjs", "line": 60, "note": "readFreeAiQuotaGateV1(stateRoot)" },
+            { "file": "research-production/bin/autonomous-research-coordinator-v2.mjs", "line": 88, "note": "writeFreeAiQuotaGateV1(stateRoot, gate)" },
+            { "file": "crontab", "line": null, "note": "coordinator를 호출하는 크론/PM2 엔트리 0건 → 자동 실행되지 않음" }
+          ],
+          "runtime": { "logEvidence": "coordinator 실행 로그 없음" }
+        },
+        {
+          "id": "C4",
+          "name": "중단 지점부터 재개(checkpoint/resume)",
+          "verdict": "NOT_IMPLEMENTED",
+          "evidence": [
+            { "file": "/opt/stock-app/ops/video-research/run-video-research.mjs", "line": 226, "note": "상태는 {date, videos, calls, failures, lastAt} 일자 카운터뿐 — 단계·오프셋 없음" },
+            { "file": "/opt/stock-app/ops/video-research/run-video-research.mjs", "line": 240, "note": "geminiDisabled는 회차 지역 변수 → 다음 회차에 다시 401 호출(영속 격리 없음)" },
+            { "file": "rg '429' /opt/stock-app/ops/video-research/run-video-research.mjs", "line": null, "note": "0건 — Retry-After/백오프 처리 없음" },
+            { "file": "market-prediction-lab/scripts/auto-dev-loop.js", "line": 78, "note": "CYCLE_PATH latest-cycle.json은 가드 상태이며 중단 작업 재개용 체크포인트가 아니다" }
+          ],
+          "runtime": { "stateFiles": "review-ledger.json(일자 카운터), latest-cycle.json(2026-12-01 이후 갱신 없음)" }
+        }
+      ],
+      "gapSummary": [
+        "안전 중단(429/401 fail-closed)과 상태 기록은 research ai-review 경로에서 실제 작동",
+        "quota governor의 쿨다운은 테스트만 통과(TEST_ONLY_UNVERIFIED), 상태가 파일로 영속되지 않는다",
+        "video 잡은 429/Retry-After 처리 0건 + gemini 401을 회차마다 반복 → 5일간 607회 무효 호출",
+        "체크포인트/재개는 어디에도 구현되지 않음"
+      ]
+    },
+
+    "D": {
+      "title": "동일 작업 중복 생성·무한 반복 방지",
+      "verdict": "LIVE_VERIFIED",
+      "verdictReason": "자동 실행 중인 3개 AI 경로 모두 중복 방지·호출 상한이 코드와 런타임에서 확인된다(중복 리뷰 0건, 일일 상한 준수). 단 cross-verification 가설 dedupe는 별도 미구현.",
+      "subflows": [
+        {
+          "id": "D1",
+          "name": "video-ai-review 중복 검토 방지 + 일일 상한",
+          "verdict": "LIVE_VERIFIED",
+          "evidence": [
+            { "file": "/opt/stock-app/ops/video-research/run-video-research.mjs", "line": 37, "note": "AI_REVIEWS_PER_DAY = 250" },
+            { "file": "/opt/stock-app/ops/video-research/run-video-research.mjs", "line": 229, "note": "remainingToday === 0 → DAILY_CAP_REACHED 로 즉시 종료" },
+            { "file": "/opt/stock-app/ops/video-research/run-video-research.mjs", "line": 252, "note": "검토 결과를 state/reviews/<videoId>.json 1건씩 저장 → 존재하는 id는 재검토 제외" }
+          ],
+          "runtime": { "artifacts": "753개 파일 = 고유 videoId 753개(중복 0), 당일 68건 / 상한 250", "logEvidence": "video-ai-review.log DAILY_CAP_REACHED / NOTHING_TO_REVIEW 상태 존재" }
+        },
+        {
+          "id": "D2",
+          "name": "research ai-review evidence-digest 캐시 + 호출 상한 + 재시도 상한",
+          "verdict": "LIVE_VERIFIED",
+          "evidence": [
+            { "file": "research-production/src/research-ai-review-worker.mjs", "line": 441, "note": "성공 리뷰를 reviews/<evidenceDigest>.json 로 캐시, 동일 digest면 cacheHit" },
+            { "file": "research-production/src/research-ai-review-worker.mjs", "line": 404, "note": "callLimit = min(maxCalls, PROFILES.length) — 호출 상한" },
+            { "file": "research-production/src/research-ai-review-worker.mjs", "line": 465, "note": "attempt < 2 — 일시 오류 1회만 재시도" }
+          ],
+          "runtime": { "stateFiles": "latest.json {providerNetworkCalls:0, cacheHits:0, maxTransientRetriesPerProfile:1}", "logEvidence": "3시간 주기 실행에서 4번째 요청 없음(테스트 'budget exhaustion never sends a fourth request'와 일치)" }
+        },
+        {
+          "id": "D3",
+          "name": "shadow pipeline 호출 예산·바 구간 가드",
+          "verdict": "LIVE_VERIFIED",
+          "evidence": [
+            { "file": "/opt/stock-app/ops/shadow-multi/ai.mjs", "line": 61, "note": "remaining(budget) = caps - calls (groq 700 / gemini 1050 일일)" },
+            { "file": "/opt/stock-app/ops/shadow-multi/ai.mjs", "line": 87, "note": "windowGuard: 같은 bar 구간에서 maxPerWindow 초과 시 NO_NEW_BAR" },
+            { "file": "/opt/stock-app/ops/shadow-multi/gemini-worker.mjs", "line": 30, "note": "dailyCap 150 + perMinuteCap" }
+          ],
+          "runtime": { "stateFiles": "api-budget.json skipped.crypto-futures-1h = {reason:NO_NEW_BAR, window_run_cap:1} → 중복 실행 차단 실제 작동" }
+        },
+        {
+          "id": "D4",
+          "name": "auto-dev cycle guard(중복 가설·변경 없음 차단)",
+          "verdict": "DISCONNECTED_CODE",
+          "evidence": [
+            { "file": "market-prediction-lab/scripts/auto-dev-loop.js", "line": 526, "note": "evaluateGuards({... allowDuplicate}) 로 skip 판정" },
+            { "file": "market-prediction-lab/tests/auto-dev-cycle-guard.test.js", "line": 207, "note": "guard.skipReason === duplicate 고정(테스트 통과)" },
+            { "file": "crontab", "line": 6, "note": "4개 루프 모두 #PAUSED-20261130# → 런타임 미작동" }
+          ],
+          "runtime": { "stateFiles": "docs/research-loop/latest-cycle.json 최종 2026-12-01T12:15:27Z (3일 정지)" }
+        },
+        {
+          "id": "D5",
+          "name": "dual-ai-router 시도 상한(AI_LIMITS)",
+          "verdict": "LIVE_VERIFIED",
+          "evidence": [
+            { "file": "market-prediction-lab/scripts/lib/auto-dev/dual-ai-router.js", "line": 48, "note": "AI_LIMITS {maxAttemptsPerProvider:2, maxTotalAttempts:4, maxRetriesPerFailedCode:1}" },
+            { "file": "market-prediction-lab/scripts/lib/auto-dev/dual-ai-router.js", "line": 312, "note": "attempts.length >= maxTotalAttempts 이면 즉시 중단" },
+            { "file": "market-prediction-lab/tests/auto-dev-cycle-guard.test.js", "line": 82, "note": "attempts.length <= AI_LIMITS.maxTotalAttempts 검증" }
+          ],
+          "runtime": { "note": "상한 코드는 daily dual-ai-verify 실행 경로에서 사용되지만, 실제 상한 도달 사례는 로그에 없음" }
+        },
+        {
+          "id": "D6",
+          "name": "cross-verification 동일 가설 dedupe",
+          "verdict": "NOT_IMPLEMENTED",
+          "evidence": [
+            { "file": "research-production/bin/research-dual-ai-verify.mjs", "line": 236, "note": "hypothesisId = `live-${Date.now()}` → 실행마다 새 ID, 동일 가설 반복 차단 없음" },
+            { "file": "data/research-cross-verification/ledger.jsonl", "line": null, "note": "동일/유사 가설이 매일 새 hypothesisId로 append (19KB 누적)" }
+          ],
+          "runtime": { "logEvidence": "cross-verification.log 매일 07:40 1회, finalDecision INSUFFICIENT 반복" }
+        },
+        {
+          "id": "D7",
+          "name": "개발 큐 재선택 무한 루프 방지",
+          "verdict": "LIVE_VERIFIED",
+          "evidence": [
+            { "file": "tools/app-audit/next-task.mjs", "line": null, "note": "blockedOn/blockedReason 있는 항목은 승인 대기와 동일하게 스킵(33차)" }
+          ],
+          "runtime": { "command": "node tools/app-audit/next-task.mjs --json", "result": "no runnable task; exit=2 (승인/외부차단 10건만 남음)" }
+        }
+      ],
+      "gapSummary": [
+        "자동 실행 경로의 중복·무한 호출 방지는 실제 작동(중복 리뷰 0, NO_NEW_BAR 스킵, 호출 상한)",
+        "cross-verification은 가설 dedupe가 없어 동일 가설이 매일 새 ID로 원장에 누적",
+        "auto-dev cycle guard는 구현·테스트되어 있으나 크론 PAUSED로 런타임 미작동"
+      ]
+    }
+  },
+
+  "runtimeEvidence": {
+    "crontabAiJobs": [
+      { "line": 3, "schedule": "10 7 * * *", "job": "research-public-discovery" },
+      { "line": 5, "schedule": "40 7 * * *", "job": "research-dual-ai-verify" },
+      { "line": 11, "schedule": "*/15 * * * *", "job": "video discovery" },
+      { "line": 13, "schedule": "*/15 * * * *", "job": "video-ai-review" },
+      { "line": 15, "schedule": "45 */3 * * *", "job": "ai-review (연구 사이클 Gemini/Groq)" },
+      { "line": 31, "schedule": "10 9 * * *", "job": "shadow pipeline (Groq+Gemini)" },
+      { "line": 32, "schedule": "10 22 * * *", "job": "shadow pipeline --notify" },
+      { "line": 17, "schedule": "3,13,23,33,43,53 * * * *", "job": "shadow ML auto-loop crypto-1h" },
+      { "line": 19, "schedule": "38 */6 * * *", "job": "shadow ML spot-4h" },
+      { "line": 21, "schedule": "5 17 * * 1-5", "job": "shadow ML kr-1d" },
+      { "line": 23, "schedule": "36 8 * * 2-6", "job": "shadow ML us-1d" },
+      { "line": 6, "schedule": "#PAUSED-20261130#", "job": "auto-dev crypto-futures-1h" },
+      { "line": 7, "schedule": "#PAUSED-20261130#", "job": "auto-dev us-stock-1d" },
+      { "line": 8, "schedule": "#PAUSED-20261130#", "job": "auto-dev kr-stock-1d" },
+      { "line": 9, "schedule": "#PAUSED-20261130#", "job": "auto-dev SPOT_UPBIT_4H" }
+    ],
+    "aiCallVolumesObserved": {
+      "videoAiReview": { "todayVideos": 68, "todayCalls": 68, "dailyCap": 250, "source": "state/review-ledger.json" },
+      "shadowPipeline": { "groqCalls": 32, "geminiCalls": 0, "caps": { "groq": 700, "gemini": 1050 }, "source": "state/api-budget.json" },
+      "geminiWorker": { "calls": 1, "dailyCap": 150, "lastError": "GEMINI_HTTP_401", "source": "state/gemini-worker.json" },
+      "researchAiReview": { "providerNetworkCalls": 0, "cacheHits": 0, "source": "ai-review/latest.json" },
+      "crossVerification": { "runsPerDay": 1, "ledgerBytes": 19456, "source": "cross-verification.log + ledger.jsonl" }
+    },
+    "providerCostHandling": {
+      "paidFallbackInCode": false,
+      "evidence": [
+        "ai-review/latest.json safety.paidFallback=false",
+        "video review records safety.paidFallback=false",
+        "api-server ai-chat.service.ts:500,526 → 429를 AI_CHAT_RATE_LIMITED로 종료(모델 승격 없음)",
+        "research-provider-quota-v1.mjs:64 → DAILY_EXHAUSTED throw"
+      ]
+    },
+    "remainingFreeQuota": "UNKNOWN (PROVIDER_QUOTA_NOT_EXPOSED_TO_CLIENT) — 일일 상한(설정값)만 확인, 실제 잔여량은 확인 불가"
+  },
+
+  "testCoverage": {
+    "researchProduction": {
+      "testFiles": 119,
+      "relevant": [
+        { "file": "test/research-ai-review-worker.test.mjs", "cases": "25+ (free-only fail-closed, digest 캐시 1회 검토, stale-release deferral, 429/타임아웃/5xx 매핑, 백오프 보존, 4번째 요청 금지, 1-call 예산)" },
+        { "file": "test/research-provider-quota-v1.test.mjs", "cases": "6/6 (정책 검증, RPM 대기, RPD 중단, 429 쿨다운, TPM, 대기 예산 초과)" },
+        { "file": "test/free-ai-quota-gate-v1.test.mjs", "cases": "gate 읽기/쓰기·rate limit 판정" },
+        { "file": "test/ai-cross-verification-v1.test.mjs", "cases": "ledger append/분류" }
+      ],
+      "blindSpots": [
+        "research-dual-ai-verify.mjs 엔트리포인트(모델 폴백 기본값·hypothesisId 생성)에 대한 테스트 없음",
+        "coordinator의 cron 연결(부재)을 검증하는 테스트 없음",
+        "invocationMode가 cron 실행을 MANUAL로 기록하는 문제를 잡는 테스트 없음"
+      ]
+    },
+    "marketPredictionLab": {
+      "relevant": [
+        { "file": "tests/auto-dev-cycle-guard.test.js", "cases": "중복/변경없음 가드 + AI_LIMITS 상한(provider 2 / 총 4)" },
+        { "file": "tests/ai-usage-audit.test.js", "cases": "잔여 한도 UNKNOWN, 원장 없으면 null, drift 표면화" }
+      ],
+      "blindSpots": [
+        "auto-dev-loop 체크포인트/재개 동작 테스트 없음(기능 자체가 없음)",
+        "크론 PAUSED 상태로 실제 실행 경로가 검증되지 않음"
+      ]
+    },
+    "opsScripts": {
+      "videoResearch": { "tests": 0, "note": "/opt/stock-app/ops/video-research 하위 테스트 파일 없음 — 398줄 잡 러너 전체가 테스트 사각지대" },
+      "shadowMulti": { "tests": "external-events/selftest.mjs 1개(이벤트 수집 한정)", "note": "pipeline/ai.mjs/gemini-worker에 대한 테스트 없음" }
+    },
+    "apiServer": {
+      "relevant": [
+        { "file": "src/services/ai-chat.service.test.ts", "cases": "18/18 (429 매핑, malformed 200 fail-closed, 네트워크/타임아웃 retryable)" },
+        { "file": "src/services/ai-chat-free-model-guard.test.ts", "cases": "4/4 (무료 모델 고정, 유료 경로 0건)" }
+      ],
+      "blindSpots": ["실제 Gemini/Groq 키로의 종단 호출은 mock — 실호출·잔여 한도는 UNKNOWN"]
+    },
+    "appAudit": {
+      "relevant": ["tools/app-audit/next-task.mjs (blockedOn 스킵 규칙, exit 2 확인)"],
+      "blindSpots": ["AI 검토 결과→큐 자동 등록을 검증하는 테스트 없음(기능 자체가 없음)"]
+    }
+  },
+
+  "newQueueItems": [
+    { "id": "P2-RESEARCH-GEMINI-CREDENTIAL-401", "approvalRequired": true, "reason": "자격증명 교체/설정 결정 필요(운영 /etc 파일)" },
+    { "id": "P2-VIDEO-AI-REVIEW-RESILIENCE", "approvalRequired": true, "reason": "운영 스크립트(/opt/stock-app/ops) 수정 + 실패 정책 결정" },
+    { "id": "P2-RESEARCH-AI-INVOCATION-HONESTY", "approvalRequired": false, "reason": "비보호 repo 파일의 라벨링 정직성 수정" },
+    { "id": "P2-AI-REVIEW-TO-TASK-PIPELINE", "approvalRequired": true, "reason": "AI 지적을 자동으로 개발 큐에 넣는 거버넌스 결정" },
+    { "id": "P2-DUAL-AI-VERIFY-DEDUPE", "approvalRequired": true, "reason": "연구 원장 계보(lineage) 정책 결정" },
+    { "id": "P3-DUAL-AI-VERIFY-MODEL-FALLBACK-DRIFT", "approvalRequired": false, "reason": "비보호 파일 기본값 정합(환경변수 우선이라 런타임 영향 없음)" },
+    { "id": "P2-AUTO-DEV-LOOP-RESUME", "approvalRequired": true, "reason": "크론 재개 + 체크포인트 설계 결정" },
+    { "id": "P2-RESEARCH-QUOTA-GATE-SCHEDULER", "approvalRequired": true, "reason": "크론 추가(42줄 보호) — 반드시 승인 필요" },
+    { "id": "P2-DEEPSEEK-INTEGRATION", "approvalRequired": true, "reason": "신규 AI 공급자 도입 전략 결정" }
+  ],
+
+  "notModified": [
+    { "target": "research-production/src/research-ai-review-worker.mjs", "reason": "읽기 전용 감사 라운드 — 산출물/큐 기록만 허용" },
+    { "target": "research-production/bin/research-dual-ai-verify.mjs", "reason": "동일(모델 기본값·hypothesisId 변경은 승인/정책 필요)" },
+    { "target": "/opt/stock-app/ops/video-research/run-video-research.mjs", "reason": "운영 런타임 스크립트 — 수정 금지" },
+    { "target": "/etc/investment-research/research-providers.env", "reason": "자격증명 파일 — 키 회전은 운영자 결정" },
+    { "target": "market-prediction-lab/scripts/auto-dev-loop.js, scripts/lib/auto-dev/dual-ai-router.js", "reason": "보호 매니페스트 등재 파일" },
+    { "target": "crontab", "reason": "42줄 보호(sha1 d4fb7615…) — 재개/추가 승인 필요" },
+    { "target": "PM2 / 배포 / main 병합·push", "reason": "절대 보호 조건" }
+  ],
+
+  "honesty": {
+    "confirmed": [
+      "3개 AI 검토 경로(ai-review 3시간, video-ai-review 15분, shadow pipeline 1일 2회)가 크론으로 실제 실행 중이며 로그/상태 파일로 확인됨",
+      "자동 실행 경로 어디에도 유료 모델 전환 코드가 없고, 429는 종료/쿨다운으로 처리됨",
+      "DeepSeek 관련 코드·설정은 0건",
+      "검토 결과를 작업으로 변환하는 소비자는 0건",
+      "체크포인트/재개 구현은 0건"
+    ],
+    "notVerified": [
+      "실제 Gemini/Groq 잔여 무료 한도(RPM/TPM/RPD) — 클라이언트에 노출되지 않아 UNKNOWN",
+      "유료 결제·쿼터 대시보드 상태 — 확인 불가",
+      "429 발생 시 실제 대기 시간 준수 — 런타임 429 사례 미관측",
+      "AI별 비용(USD) — 사용 원장 없음(null)",
+      "PM2로 상주하는 AI 워커 존재 여부 — AI 잡은 모두 크론 1회성 프로세스"
+    ],
+    "notClaimed": [
+      "검토 품질·판정 정확도",
+      "자동 수정 루프의 실제 개선 효과",
+      "cross-verification 결정의 유효성(ledger finalDecision은 INSUFFICIENT)"
+    ]
+  }
+}

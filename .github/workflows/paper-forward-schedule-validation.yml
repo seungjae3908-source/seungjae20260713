@@ -1,0 +1,947 @@
+name: Paper Forward Schedule Activation Validation
+
+on:
+  pull_request:
+    branches: [main, fix/natural-position-observation-clean-transport-20260830]
+    paths:
+      - api-server/package.json
+      - api-server/scripts/ai-preview-diagnostic-contract.mjs
+      - api-server/scripts/contract-source-text.mjs
+      - api-server/scripts/contract-source-text.test.mjs
+      - api-server/scripts/staging-detail-canonical-route-contract.mjs
+      - api-server/scripts/verify-ai-preview-diagnostic-contract.mjs
+      - api-server/scripts/verify-ai-preview-diagnostic-contract.test.mjs
+      - api-server/scripts/verify-staging-detail-canonical-route-contract.mjs
+      - api-server/scripts/verify-production-us-chart-candle-priority-contract.mjs
+      - api-server/src/kiwoom-chart-window.test.ts
+      - api-server/src/providers/krx-source-pair.test.ts
+      - api-server/src/providers/krx.ts
+      - api-server/src/providers/nasdaq-trader.test.ts
+      - api-server/src/providers/nasdaq-trader.ts
+      - api-server/src/providers/us-universe.ts
+      - api-server/src/providers/yahoo-timeframe.test.ts
+      - api-server/src/providers/yahoo.ts
+      - api-server/src/routes/bounded-market-scan.ts
+      - api-server/src/routes/crypto-signal-scan.ts
+      - api-server/src/routes/scanner-ai-evidence-review.smoke.test.ts
+      - api-server/src/services/bounded-scanner.service.test.ts
+      - api-server/src/services/bounded-scanner.service.ts
+      - api-server/src/services/market-data.service.ts
+      - api-server/src/services/market-intelligence-ai-analysis.service.test.ts
+      - api-server/src/services/market-intelligence-ai-analysis.service.ts
+      - api-server/src/services/scanner-ai-evidence-review.service.test.ts
+      - api-server/src/services/scanner-ai-evidence-review.service.ts
+      - api-server/src/services/scanner-ai-provider.service.test.ts
+      - api-server/src/services/scanner-ai-provider.service.ts
+      - api-server/src/services/scanner-crypto-price-precision.service.test.ts
+      - api-server/src/services/scanner-data-quality.service.test.ts
+      - api-server/src/services/scanner-data-quality.service.ts
+      - api-server/src/services/scanner-candidate-ranking.service.test.ts
+      - api-server/src/services/scanner-candidate-ranking.service.ts
+      - api-server/src/services/scanner-indicator-library.service.ts
+      - api-server/src/services/scanner-market-profile-overlay.service.ts
+      - api-server/src/services/scanner-outcome.test.ts
+      - api-server/src/services/scanner-provider-health.service.ts
+      - api-server/src/services/scanner-quant-hardening.service.test.ts
+      - api-server/src/services/scanner-quant-hardening.service.ts
+      - api-server/src/services/scanner-quant-strategy.service.test.ts
+      - api-server/src/services/scanner-quant-strategy.service.ts
+      - api-server/src/services/scanner-signal-lifecycle.service.test.ts
+      - api-server/src/services/scanner-signal-lifecycle.service.ts
+      - api-server/src/services/scanner-signal.types.ts
+      - api-server/src/services/scanner-universe.service.ts
+      - api-server/src/services/stock-signal-scanner-aggregation.test.ts
+      - api-server/src/services/stock-signal-scanner.service.ts
+      - api-server/src/services/telegram-v3-current-source.service.test.ts
+      - api-server/src/services/telegram-v3-current-source.service.ts
+      - api-server/src/services/telegram-v3-signal-followup.service.test.ts
+      - api-server/src/services/telegram-v3-signal-followup.service.ts
+      - api-server/src/services/signal-intelligence-telegram-subscriber.service.ts
+      - api-server/src/services/telegram-signal-message-v2.service.test.ts
+      - api-server/src/services/telegram-signal-message-v2.service.ts
+      - api-server/src/services/unified-asset-search-fallback.test.ts
+      - api-server/src/services/unified-asset-search.service.ts
+      - api-server/test.mjs
+      - api-server/src/lib/rss-date.test.ts
+      - api-server/src/lib/rss-date.ts
+      - api-server/src/providers/yahoo.test.ts
+      - api-server/src/routes/backtests.smoke.test.ts
+      - api-server/src/routes/bounded-market-scan.smoke.test.ts
+      - api-server/src/routes/market-information.smoke.test.ts
+      - api-server/src/routes/market-information.ts
+      - api-server/src/routes/stocks.ts
+      - stock-analyzer/e2e/market-information-timeout-contract.spec.ts
+      - api-server/src/services/trade-automation-run-control.service.test.ts
+      - api-server/src/services/trade-automation-run-control.service.ts
+      - api-server/src/services/trade-kill-switch.service.ts
+      - api-server/supabase/migrations/2026101701_trade_automation_run_control.down.sql
+      - api-server/supabase/migrations/2026101701_trade_automation_run_control.sql
+      - stock-analyzer/e2e/detail-auto-ui-compact.spec.ts
+      - stock-analyzer/e2e/scanner-chart-broadcast.spec.ts
+      - stock-analyzer/src/components/auto-trading-run-control.tsx
+      - stock-analyzer/src/pages/phase12-trade-automation-e2e.tsx
+      - api-server/src/services/trade-kill-switch.test.ts
+      - api-server/src/services/trade-pre-submission-risk.service.ts
+      - signal-intelligence-v3/README.md
+      - signal-intelligence-v3/ARCHITECTURE.md
+      - signal-intelligence-v3/scripts/diagnose-public-providers.ts
+      - signal-intelligence-v3/scripts/run-public-scanner-cycle.ts
+      - signal-intelligence-v3/src/auto-trading-handoff-bridge.d.mts
+      - signal-intelligence-v3/src/auto-trading-handoff-bridge.mjs
+      - signal-intelligence-v3/src/canonical-adapter.mjs
+      - signal-intelligence-v3/src/engine.mjs
+      - signal-intelligence-v3/src/forward-ledger.mjs
+      - signal-intelligence-v3/src/public-provider-diagnostics.mjs
+      - signal-intelligence-v3/src/research-evidence-bridge.mjs
+      - signal-intelligence-v3/src/public-cycle-progress-v2.mjs
+      - signal-intelligence-v3/src/public-stock-provider-adapter.mjs
+      - signal-intelligence-v3/src/server.mjs
+      - signal-intelligence-v3/tests/auto-trading-handoff-bridge.test.mjs
+      - signal-intelligence-v3/tests/canonical-adapter.test.mjs
+      - signal-intelligence-v3/tests/forward-ledger.test.mjs
+      - signal-intelligence-v3/tests/public-cycle-progress-v2.test.mjs
+      - signal-intelligence-v3/tests/public-provider-diagnostics.test.mjs
+      - signal-intelligence-v3/tests/research-evidence-bridge.test.mjs
+      - signal-intelligence-v3/tests/public-stock-provider-adapter.test.mjs
+      - signal-intelligence-v3/tests/server.test.mjs
+      - stock-analyzer/e2e/expanded-gap-closure.spec.ts
+      - stock-analyzer/e2e/final-expanded-targeted-evidence.spec.ts
+      - stock-analyzer/e2e/phase11-ai-workspace.spec.ts
+      - stock-analyzer/e2e/scanner-direction-badges.spec.ts
+      - stock-analyzer/e2e/scanner-mobile-collision.spec.ts
+      - stock-analyzer/e2e/scanner-mobile-detail-tabs.spec.ts
+      - stock-analyzer/e2e/signal-scanner-mobile-ranking-direction.spec.ts
+      - stock-analyzer/e2e/signal-scanner-quality-panel.spec.ts
+      - stock-analyzer/e2e/signal-scanner.spec.ts
+      - stock-analyzer/src/lib/scanner-request.test.ts
+      - stock-analyzer/src/lib/signal-scanner.ts
+      - stock-analyzer/src/pages/signal-scanner.tsx
+      - .github/scripts/scanner-readonly-repair-scope.mjs
+      - .github/tests/scanner-readonly-repair-scope.test.mjs
+      - .github/scripts/verify-research-workspace-sync-v3.mjs
+      - .github/workflows/research-workspace-integration-v1.yml
+      - .github/scripts/paper-forward-reviewed-paths.mjs
+      # Separately approved Paper scope supplement: exactly 19 paths.
+      - .github/scripts/production-postdeploy-qa-evidence.cjs
+      - .github/scripts/production-postdeploy-qa-evidence.test.cjs
+      - .github/scripts/verify-production-preactivation-evidence.cjs
+      - .github/tests/production-auto-live-only-release-contract.test.mjs
+      - .github/workflows/production-automatic-trading-gate.yml
+      - api-server/scripts/apply-staging-supabase-bootstrap.mjs
+      - api-server/scripts/verify-phase8-db.sh
+      - api-server/scripts/verify-production-automatic-trading-gate.mjs
+      - api-server/src/index.ts
+      - api-server/src/routes/trade-automation.smoke.test.ts
+      - api-server/src/routes/trade-automation.ts
+      - api-server/src/services/automatic-live-position-isolation.service.ts
+      - api-server/src/services/member-auto-trading-ai-review-evidence.service.ts
+      - api-server/src/services/trade-automation-integration.test.ts
+      - api-server/src/services/trade-exchange-adapters.service.ts
+      - api-server/src/services/trade-rule-pack-pilot-capital.service.ts
+      - api-server/supabase/bootstrap/staging-bootstrap.sql
+      - stock-analyzer/e2e/production-auto-live-only-qa.spec.ts
+      # Owner-approved exact AUTO safety paths; no directory-wide trigger.
+      - .github/config/automatic-live-preactivation-checklist.json
+      - .github/scripts/automatic-live-preactivation-audit.cjs
+      - .github/scripts/automatic-live-preactivation-audit.test.cjs
+      - .github/scripts/production-auto-live-signal-identity.test.cjs
+      - .github/scripts/production-manual-live-receipts.cjs
+      - .github/scripts/production-manual-live-receipts.test.cjs
+      - .github/tests/kiwoom-readonly-recovery-security-contract.test.mjs
+      - .github/tests/production-auto-live-budget-contract.test.mjs
+      - .github/workflows/application-fast-ci.yml
+      - api-server/scripts/automatic-live-preflight-stages.mjs
+      - api-server/scripts/automatic-live-preflight-stages.test.mjs
+      - api-server/scripts/kiwoom-readonly-recovery-security-contract.mjs
+      - api-server/scripts/run-automatic-live-preflight-tests.mjs
+      - api-server/scripts/verify-automatic-live-budget-concurrency.sh
+      - api-server/scripts/verify-phase8-security.mjs
+      - api-server/src/services/automatic-live-budget.service.test.ts
+      - api-server/src/services/automatic-live-budget.service.ts
+      - api-server/src/services/automatic-live-owner-policy.service.test.ts
+      - api-server/src/services/automatic-live-owner-policy.service.ts
+      - api-server/src/services/automatic-live-position-isolation.service.test.ts
+      - api-server/src/services/automatic-live-preactivation-audit.service.test.ts
+      - api-server/src/services/automatic-live-preactivation-audit.service.ts
+      - api-server/src/services/automatic-live-unrealized-risk.service.test.ts
+      - api-server/src/services/automatic-live-unrealized-risk.service.ts
+      - api-server/src/services/bitget-native-protection-readonly.service.test.ts
+      - api-server/src/services/bitget-native-protection-readonly.service.ts
+      - api-server/src/services/kiwoom-readonly-order-recovery.service.test.ts
+      - api-server/src/services/kiwoom-readonly-order-recovery.service.ts
+      - api-server/src/services/member-auto-trading-ai-review-evidence.service.test.ts
+      - api-server/src/services/public-live-plan-origin.service.test.ts
+      - api-server/src/services/public-live-plan-origin.service.ts
+      - api-server/src/services/trade-automation-repository-compatibility.test.ts
+      - api-server/src/services/trade-execution-snapshot.service.ts
+      - api-server/src/services/trade-history-completeness.service.test.ts
+      - api-server/src/services/trade-history-completeness.service.ts
+      - api-server/src/services/trade-kiwoom-readonly-contract.test.ts
+      - api-server/src/services/trade-order-recovery.service.ts
+      - api-server/src/services/trade-order-recovery.test.ts
+      - api-server/src/services/trade-recovery-worker.service.ts
+      - api-server/src/services/trade-recovery-worker.test.ts
+      - api-server/src/services/trading-provider-response.service.test.ts
+      - api-server/src/services/trading-provider-response.service.ts
+      - api-server/supabase/migrations/20261012010706_automatic_live_atomic_budget.down.sql
+      - api-server/supabase/migrations/20261012010706_automatic_live_atomic_budget.sql
+      - api-server/supabase/test/automatic_live_atomic_budget_integration.sql
+      - ops/apply-production-auto-live-budget.mjs
+      - ops/production-auto-live-signal-identity.cjs
+      - ops/production-auto-live-signal-source-audit.mjs
+      - stock-analyzer/e2e/production-auto-live-policy-prepare.spec.ts
+      # Frozen read-only automatic Paper holdings Staging repair, no new LIVE scope.
+      - stock-analyzer/src/pages/auto-trading.tsx
+      - stock-analyzer/src/components/trading-holdings-panel.tsx
+      - stock-analyzer/e2e/auto-trading-professional-ui.spec.ts
+      - .github/scripts/research-center-batch-scope.mjs
+      - .github/tests/research-center-batch-scope.test.mjs
+      - market-prediction-lab/src/paper-public-provider-authority-v1.js
+      - market-prediction-lab/src/adaptive-multi-evidence-cost-liquidity-v2.js
+      - market-prediction-lab/src/adaptive-multi-evidence-e2e-v2.js
+      - market-prediction-lab/src/adaptive-multi-evidence-event-normalization-v2.js
+      - market-prediction-lab/src/adaptive-multi-evidence-formula-tournament-v2.js
+      - market-prediction-lab/src/adaptive-multi-evidence-global-risk-v2.js
+      - market-prediction-lab/src/adaptive-multi-evidence-independence-v2.js
+      - market-prediction-lab/src/adaptive-multi-evidence-journal-v2.js
+      - market-prediction-lab/src/adaptive-multi-evidence-market-features-v2.js
+      - market-prediction-lab/src/adaptive-multi-evidence-meta-decision-v2.js
+      - market-prediction-lab/src/adaptive-multi-evidence-natural-paper-v2.js
+      - market-prediction-lab/src/adaptive-multi-evidence-position-policy-v2.js
+      - market-prediction-lab/src/adaptive-multi-evidence-price-structure-v2.js
+      - market-prediction-lab/src/adaptive-multi-evidence-regime-router-v2.js
+      - market-prediction-lab/src/adaptive-multi-evidence-research-ingest-v2.js
+      - market-prediction-lab/src/adaptive-multi-evidence-strategy-health-v2.js
+      - market-prediction-lab/src/adaptive-multi-evidence-strategy-portfolio-v2.js
+      - market-prediction-lab/src/adaptive-multi-evidence-validation-v2.js
+      - market-prediction-lab/tests/adaptive-multi-evidence-cost-liquidity-v2.test.js
+      - market-prediction-lab/tests/adaptive-multi-evidence-e2e-v2.test.js
+      - market-prediction-lab/tests/adaptive-multi-evidence-event-normalization-v2.test.js
+      - market-prediction-lab/tests/adaptive-multi-evidence-formula-tournament-v2.test.js
+      - market-prediction-lab/tests/adaptive-multi-evidence-global-risk-v2.test.js
+      - market-prediction-lab/tests/adaptive-multi-evidence-independence-v2.test.js
+      - market-prediction-lab/tests/adaptive-multi-evidence-journal-v2.test.js
+      - market-prediction-lab/tests/adaptive-multi-evidence-market-features-v2.test.js
+      - market-prediction-lab/tests/adaptive-multi-evidence-meta-decision-v2.test.js
+      - market-prediction-lab/tests/adaptive-multi-evidence-natural-paper-v2.test.js
+      - market-prediction-lab/tests/adaptive-multi-evidence-position-policy-v2.test.js
+      - market-prediction-lab/tests/adaptive-multi-evidence-regime-router-v2.test.js
+      - market-prediction-lab/tests/adaptive-multi-evidence-research-ingest-v2.test.js
+      - market-prediction-lab/tests/adaptive-multi-evidence-strategy-health-v2.test.js
+      - market-prediction-lab/tests/adaptive-multi-evidence-strategy-portfolio-v2.test.js
+      - market-prediction-lab/tests/adaptive-multi-evidence-validation-v2.test.js
+      - .github/workflows/public-forward-liquidity-server-shadow-activation.yml
+      - .github/workflows/public-forward-liquidity-server-canonical-activation-v1.yml
+      - ops/activate-public-forward-liquidity-server-canonical-v1.sh
+      - ops/check-public-forward-liquidity-server-component-equivalence-v1.sh
+      - market-intelligence-sidecar/config/public-forward-liquidity-server-component-paths-v1.txt
+      - market-intelligence-sidecar/tests/public-forward-liquidity-server-canonical-cutover-readiness-v1.test.mjs
+      - market-intelligence-sidecar/tests/public-forward-liquidity-server-canonical-activation-v1.test.mjs
+      - market-intelligence-sidecar/src/public-forward-liquidity-server-canonical-cutover-readiness-v1.mjs
+      - market-intelligence-sidecar/scripts/run-public-forward-liquidity-server-canonical-runtime-v1.mjs
+      - .github/workflows/authoritative-paper-runtime-factory-v1.yml
+      - .github/scripts/current-main-ci-provenance.cjs
+      - .github/tests/current-main-ci-provenance.test.cjs
+      - .github/tests/production-automatic-paper-only-gate-contract.test.mjs
+      - .github/workflows/production-automatic-paper-only-gate.yml
+      - stock-analyzer/e2e/production-automatic-paper-activation.spec.ts
+      - stock-analyzer/playwright.production-automatic-paper-activation.config.ts
+      - api-server/src/routes/backtests.ts
+      - api-server/src/services/backtest-data.service.ts
+      - api-server/src/services/backtest-engine.service.test.ts
+      - api-server/src/services/backtest-engine.service.ts
+      - api-server/src/services/backtest-paper-handoff.service.test.ts
+      - api-server/src/services/backtest-paper-handoff.service.ts
+      - api-server/src/services/futures-market-data.service.ts
+      - api-server/src/services/paper-trading.types.ts
+      - packages/strategy-hypothesis/src/backtest-paper-handoff.js
+      - packages/strategy-hypothesis/src/backtest-paper-handoff.d.ts
+      - stock-analyzer/src/components/backtest-research-panel.tsx
+      - stock-analyzer/src/lib/backtest.ts
+      - stock-analyzer/e2e/phase5-backtest.spec.ts
+      - stock-analyzer/src/pages/phase5-backtest-e2e.tsx
+      - stock-analyzer/e2e/backtester-korean-result-ui.spec.ts
+      - stock-analyzer/src/lib/excel-export.ts
+      - api-server/scripts/build-authoritative-paper-runtime-package.mjs
+      - api-server/src/services/authoritative-paper-callback-owners.service.ts
+      - api-server/src/services/authoritative-paper-evidence-sources.service.ts
+      - api-server/src/services/authoritative-paper-execution-cost-sources.service.ts
+      - api-server/src/services/authoritative-paper-generic-risk-policy-producer.service.ts
+      - api-server/src/services/authoritative-paper-runtime-package.entry.ts
+      - api-server/src/services/paper-trading-state-snapshot.service.ts
+      - api-server/src/services/paper-trading-state-publisher.service.ts
+      - api-server/src/services/manual-paper-canonical-runtime-evidence-source.service.ts
+      - api-server/src/services/manual-paper-canonical-runtime-evidence-source.service.test.ts
+      - api-server/src/services/manual-paper-canonical-runtime-readiness.service.ts
+      - api-server/src/services/manual-paper-canonical-runtime-readiness.service.test.ts
+      - api-server/src/services/paper-canonical-validation-freshness-policy.service.ts
+      - api-server/src/services/paper-canonical-validation-freshness-policy.service.test.ts
+      - ops/check-paper-canonical-pm2-safety.mjs
+      - market-prediction-lab/tests/paper-canonical-pm2-safety-probe-v1.test.js
+      - ops/materialize-paper-canonical-forward-observer.mjs
+      - ops/publish-paper-canonical-validation-freshness-policy.mjs
+      - market-prediction-lab/tests/paper-canonical-forward-observer-materialization-v1.test.js
+      - market-prediction-lab/tests/paper-canonical-validation-freshness-configuration-v1.test.js
+      - .github/workflows/paper-canonical-evidence-bridge.yml
+      - .github/workflows/paper-canonical-runtime-readiness.yml
+      - .github/workflows/paper-canonical-seven-blocker-repair.yml
+      - .github/tests/pr-exact-head-paper-repair-checkout.test.mjs
+      - api-server/scripts/check-paper-canonical-runtime-readiness-remote.ts
+      - market-prediction-lab/src/paper-canonical-seven-blocker-repair-plan-v1.js
+      - market-prediction-lab/tests/paper-canonical-seven-blocker-repair-plan-v1.test.js
+      - market-prediction-lab/tests/paper-canonical-seven-blocker-repair-cli-v1.test.js
+      - ops/plan-paper-canonical-seven-blocker-repair.mjs
+      - api-server/src/services/manual-paper-natural-contract.d.ts
+      - api-server/src/routes/paper-trading.ts
+      - api-server/src/routes/paper-trading.smoke.test.ts
+      - api-server/src/services/paper-simulated-execution-evidence.service.ts
+      - api-server/src/services/crypto-signal-scanner.service.ts
+      - api-server/src/services/crypto-signal-scanner.service.test.ts
+      - api-server/src/services/forward-recommendation-observer-runtime.service.ts
+      - api-server/src/services/forward-recommendation-observer-runtime.service.test.ts
+      - api-server/src/services/fast-profitability-activation.service.test.ts
+      - api-server/src/scripts/run-forward-recommendation-observer-cycle.ts
+      - api-server/src/services/forward-observer-canonical-metadata.service.ts
+      - api-server/src/services/forward-observer-canonical-metadata.service.test.ts
+      - api-server/src/services/forward-observer-scanner-quality-consumer.service.ts
+      - api-server/src/services/forward-observer-scanner-quality-consumer.service.test.ts
+      - api-server/src/services/forward-observer-validation-receipt-owner.service.ts
+      - api-server/src/services/forward-observer-validation-receipt-owner.service.test.ts
+      - api-server/src/services/scanner-canonical-paper-identity.service.ts
+      - api-server/src/services/scanner-crypto-futures-paper-admission-composer.service.ts
+      - api-server/src/services/scanner-crypto-futures-paper-admission-composer.service.test.ts
+      - api-server/src/services/scanner-crypto-futures-paper-admission-evidence-producer.service.ts
+      - api-server/src/services/scanner-crypto-futures-paper-admission-evidence-producer.service.test.ts
+      - api-server/src/services/scanner-market-profile-overlay.service.test.ts
+      - api-server/src/services/scanner-paper-admission-evidence-bundle.service.ts
+      - api-server/src/services/strategy-promotion.service.ts
+      - api-server/src/services/strategy-promotion.service.test.ts
+      - market-intelligence-sidecar/src/execution-quality.mjs
+      - market-intelligence-sidecar/src/execution-quality.d.mts
+      - market-intelligence-sidecar/tests/execution-quality.test.mjs
+      - market-prediction-lab/runtime/authoritative-paper-runtime-v1/authoritative-paper-runtime-v1.manifest.json
+      - market-prediction-lab/runtime/authoritative-paper-runtime-v1/authoritative-paper-runtime-v1.mjs
+      - market-prediction-lab/src/authoritative-natural-paper-accounting-v1.js
+      - market-prediction-lab/src/authoritative-paper-evidence-source-ownership-v1.js
+      - market-prediction-lab/src/authoritative-paper-runtime-stage-evidence-caller-v1.js
+      - market-prediction-lab/src/authoritative-paper-runtime-stage-evidence-reader-v1.js
+      - market-prediction-lab/src/authoritative-paper-runtime-factory-v1.js
+      - market-prediction-lab/src/authoritative-paper-runtime-package-v1.js
+      - market-prediction-lab/src/authoritative-paper-natural-funnel-v1.js
+      - market-prediction-lab/src/canonical-paper-admission-bridge-v1.js
+      - market-prediction-lab/tests/canonical-paper-admission-bridge-v1.test.js
+      - market-prediction-lab/src/canonical-paper-admission-bundle-injection-runtime-v1.js
+      - market-prediction-lab/src/canonical-meaningful-search-paper-runtime-v1.js
+      - market-prediction-lab/src/bitget-position-tier-v1.js
+      - market-prediction-lab/src/bitget-position-tier-v1.d.ts
+      - market-prediction-lab/src/eth-v6-paper-forward-source-v1.js
+      - market-prediction-lab/src/eth-v6-paper-settlement-source-v1.js
+      - market-prediction-lab/src/four-market-paper-sampler-v1.js
+      - market-prediction-lab/src/four-market-paper-settlement-v1.js
+      - market-prediction-lab/src/meaningful-search-scheduled-paper-provider-v1.js
+      - market-prediction-lab/src/member-auto-trading-paper-handoff-v1.js
+      - market-prediction-lab/src/member-auto-trading-paper-handoff-v1.d.ts
+      - market-prediction-lab/src/paper-forward-evidence-runtime-v1.js
+      - market-prediction-lab/src/natural-paper-public-position-observation-v1.js
+      - market-prediction-lab/src/paper-scheduler-driver-v1.js
+      - market-prediction-lab/src/paper-forward-schedule-runtime-base-v1.js
+      - market-prediction-lab/src/paper-forward-schedule-runtime-v1.js
+      - market-prediction-lab/src/natural-paper-position-settlement-lifecycle-v1.js
+      - market-prediction-lab/src/natural-paper-trigger-bound-settlement-cost-producer-v1.js
+      - market-prediction-lab/src/natural-paper-authoritative-settlement-cost-collector-v1.js
+      - market-prediction-lab/src/bitget-funding-cost-owner-v1.js
+      - market-prediction-lab/src/recurring-paper-loop-v1.js
+      - market-prediction-lab/scripts/run-paper-forward-schedule.js
+      - market-prediction-lab/scripts/run-shadow-cycle.js
+      - market-prediction-lab/tests/authoritative-natural-paper-accounting-v1.test.js
+      - market-prediction-lab/tests/authoritative-paper-runtime-factory-v1.test.js
+      - market-prediction-lab/tests/authoritative-paper-runtime-package-v1.test.js
+      - market-prediction-lab/tests/authoritative-paper-natural-funnel-v1.test.js
+      - market-prediction-lab/tests/canonical-paper-admission-bundle-injection-runtime-v1.test.js
+      - market-prediction-lab/tests/canonical-meaningful-search-paper-runtime-v1.test.js
+      - market-prediction-lab/tests/eth-v6-paper-forward-source-v1.test.js
+      - market-prediction-lab/tests/eth-v6-paper-settlement-source-v1.test.js
+      - market-prediction-lab/tests/four-market-paper-settlement-v1.test.js
+      - market-prediction-lab/tests/meaningful-search-scheduled-paper-provider-v1.test.js
+      - market-prediction-lab/tests/member-auto-trading-paper-handoff-v1.test.js
+      - market-prediction-lab/tests/natural-paper-account-cli-contract-v1.test.js
+      - market-prediction-lab/tests/paper-forward-canonical-admission-cutover-v1.test.js
+      - market-prediction-lab/tests/paper-forward-research-natural-source-integration-v1.test.js
+      - market-prediction-lab/tests/paper-forward-evidence-runtime-v1.test.js
+      - market-prediction-lab/tests/natural-paper-public-position-observation-v1.test.js
+      - market-prediction-lab/tests/natural-paper-public-position-observation-runtime-v1.test.js
+      - market-prediction-lab/tests/paper-scheduler-driver-v1.test.js
+      - market-prediction-lab/tests/paper-forward-schedule-authoritative-source-wiring-v1.test.js
+      - market-prediction-lab/tests/paper-forward-schedule-authoritative-stage-adoption-v1.test.js
+      - market-prediction-lab/tests/paper-forward-schedule-runtime-v1.test.js
+      - market-prediction-lab/tests/natural-paper-position-settlement-lifecycle-v1.test.js
+      - market-prediction-lab/tests/natural-paper-trigger-bound-settlement-cost-producer-v1.test.js
+      - market-prediction-lab/tests/natural-paper-authoritative-settlement-cost-collector-v1.test.js
+      - market-prediction-lab/tests/bitget-funding-cost-owner-v1.test.js
+      - market-prediction-lab/tests/recurring-paper-loop-v1.test.js
+      - market-prediction-lab/tests/research-production-paper-forward-cutover.test.js
+      - market-prediction-lab/tests/paper-forward-no-deploy-snapshot-bridge-v1.test.js
+      - market-prediction-lab/tests/paper-forward-no-deploy-cron-diagnostics-v1.test.js
+      - market-prediction-lab/config/paper-risk-policy/natural-paper-btcusdt-v1.json
+      - market-prediction-lab/scripts/materialize-paper-risk-policy-record.mjs
+      - market-prediction-lab/tests/paper-risk-policy-human-approval-v1.test.js
+      - research-production/deploy/prepare-paper-state-readonly-transport.mjs
+      - research-production/deploy/research-production@.service
+      - research-production/src/engine.mjs
+      - research-production/src/natural-cycle-verdict-trace.mjs
+      - research-production/test/paper-state-readonly-transport.test.mjs
+      - research-production/test/research-engine.test.mjs
+      - research-production/test/paper-risk-policy-transport.test.mjs
+      - .github/workflows/prediction-lab-pr-head-unit.yml
+      - research-production/test/natural-cycle-verdict-trace.test.mjs
+      - market-prediction-lab/tests/research-production-readonly-evidence-observability.test.js
+      - ops/research-production-readonly-evidence.sh
+      - .github/workflows/research-production-natural-cycle-evidence.yml
+      - .github/workflows/research-production-forward-one-shot.yml
+      - research-production/test/research-production-forward-one-shot-workflow.test.mjs
+      - ops/install-paper-forward-schedule.sh
+      - ops/verify-paper-forward-genuine-cost-window.mjs
+      - .github/tests/paper-forward-genuine-cost-window.test.mjs
+      - ops/bridge-paper-forward-no-deploy-snapshot.mjs
+      - ops/run-paper-forward-flat-snapshot-republish.mjs
+      - market-prediction-lab/tests/paper-forward-flat-snapshot-republish-contract-v1.test.js
+      - ops/collect-paper-forward-no-deploy-diagnostics.mjs
+      - ops/disable-paper-forward-schedule.sh
+      - .github/workflows/paper-forward-schedule-activation.yml
+      - .github/workflows/paper-forward-schedule-no-deploy-activation.yml
+      - .github/workflows/paper-forward-no-deploy-readonly-diagnostics.yml
+      - .github/workflows/paper-forward-schedule-disable.yml
+      - .github/workflows/paper-forward-schedule-validation.yml
+      - .github/workflows/research-center-predeploy-validation.yml
+      - .github/workflows/research-production-validation.yml
+      - market-prediction-lab/scripts/run-formula-auto-backtest-queue-v1.js
+      - market-prediction-lab/src/formula-auto-backtest-queue-v1.js
+      - market-prediction-lab/src/registered-formula-prospective-watch-v1.js
+      - market-prediction-lab/tests/registered-formula-prospective-watch-v1.test.js
+      - api-server/src/services/trade-automation-unified-journal-adapter.ts
+      - api-server/src/services/trade-automation.types.ts
+      - api-server/src/services/admin-four-market-paper-readback.service.ts
+      - api-server/src/services/admin-four-market-paper-readback.service.test.ts
+      - api-server/src/services/automatic-paper-journal-mirror.service.ts
+      - api-server/src/services/automatic-paper-journal-mirror.service.test.ts
+      - api-server/src/services/unified-trade-journal.service.test.ts
+      - api-server/src/routes/paper-journal.ts
+      - api-server/src/services/member-auto-trading-exit-plan.service.ts
+      - api-server/src/services/member-auto-trading-exit-plan.service.test.ts
+      - api-server/src/services/trade-execution.service.ts
+      - api-server/src/services/paper-futures-funding-certificate.service.ts
+      - api-server/src/services/paper-futures-funding-certificate.service.test.ts
+      - api-server/src/services/trade-automation.repository.ts
+      - api-server/src/services/trade-automation.service.ts
+      - api-server/src/services/trade-execution-pre-submission.test.ts
+      - api-server/src/services/member-auto-trading-background-worker.service.ts
+      - api-server/src/services/member-auto-trading-background-worker.service.test.ts
+      - .github/tests/trading-ops-consolidated-preflight.test.mjs
+      - market-prediction-lab/src/formula-paper-registry-readback-v1.js
+      - market-prediction-lab/tests/formula-paper-registry-readback-v1.test.js
+      - market-prediction-lab/tests/formula-auto-backtest-queue-v1.test.js
+      - market-prediction-lab/tests/research-bundle-formula-fixture.js
+      - research-production/test/historical-pipelines.test.mjs
+      - .github/workflows/prediction-lab-scanner-spot-4h-dataset-evidence.yml
+      - .github/workflows/prediction-lab-scanner-spot-spread-archive-validation.yml
+      - .github/workflows/prediction-lab-scanner-spot-spread-forward-collector-dormant.yml
+      - market-prediction-lab/docs/scanner-quality-current-evidence-readiness-20260927.md
+      - market-prediction-lab/scripts/run-scanner-quality-artifact-producer-v1.js
+      - market-prediction-lab/scripts/run-scanner-spot-4h-dataset-materializer-v1.js
+      - market-prediction-lab/scripts/run-scanner-spot-spread-archive-v1.js
+      - market-prediction-lab/src/scanner-quality-artifact-producer-v1.js
+      - market-prediction-lab/src/scanner-spot-4h-dataset-materializer-v1.js
+      - market-prediction-lab/src/scanner-spot-spread-archive-v1.js
+      - market-prediction-lab/src/upbit-spot-history.js
+      - market-prediction-lab/tests/scanner-quality-artifact-producer-cli-v1.test.js
+      - market-prediction-lab/tests/scanner-quality-artifact-producer-v1.test.js
+      - market-prediction-lab/tests/scanner-spot-4h-dataset-materializer-v1.test.js
+      - market-prediction-lab/tests/scanner-spot-spread-archive-v1.test.js
+      - market-prediction-lab/tests/scanner-spot-spread-forward-collector-dormant.test.js
+      - market-prediction-lab/tests/upbit-spot-history.test.js
+      - research-production/src/research-canonical-dataset-component.mjs
+      - research-production/src/research-dataset-snapshot-store.mjs
+      - research-production/test/research-canonical-dataset-component.test.mjs
+      - research-production/test/research-dataset-snapshot-store.test.mjs
+      - api-server/src/services/crypto-benchmark-regime.service.ts
+      - api-server/src/services/trade-automation-risk.service.ts
+  push:
+    branches:
+      - agent/paper-forward-schedule-activation-v1
+      - agent/paper-forward-stale-disable-race-guard-v1
+      - fix/paper-forward-activation-post-approval-main-guard-v1
+      - fix/paper-forward-disable-moving-main-liveness-v1
+      - agent/paper-forward-outcome-natural-settlement-v1
+      - agent/research-paper-forward-identity-cutover-v1
+    paths:
+      - market-prediction-lab/src/authoritative-natural-paper-accounting-v1.js
+      - market-prediction-lab/src/paper-forward-schedule-runtime-v1.js
+      - market-prediction-lab/src/recurring-paper-loop-v1.js
+      - market-prediction-lab/scripts/run-paper-forward-schedule.js
+      - market-prediction-lab/tests/authoritative-natural-paper-accounting-v1.test.js
+      - market-prediction-lab/tests/natural-paper-account-cli-contract-v1.test.js
+      - market-prediction-lab/tests/paper-forward-schedule-runtime-v1.test.js
+      - market-prediction-lab/tests/research-production-paper-forward-cutover.test.js
+      - ops/install-paper-forward-schedule.sh
+      - ops/disable-paper-forward-schedule.sh
+      - .github/workflows/paper-forward-schedule-activation.yml
+      - .github/workflows/paper-forward-schedule-no-deploy-activation.yml
+      - .github/workflows/paper-forward-schedule-disable.yml
+      - .github/workflows/paper-forward-schedule-validation.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: paper-forward-schedule-validation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Verify bounded allowlist is PR-trigger covered
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          import subprocess
+          text = Path('.github/workflows/paper-forward-schedule-validation.yml').read_text()
+          pull = text.split('  pull_request:\n', 1)[1].split('  push:\n', 1)[0]
+          trigger = [line.split('- ', 1)[1].strip() for line in pull.splitlines() if line.startswith('      - ')]
+          allowed = subprocess.check_output(
+              ['node', '.github/scripts/paper-forward-reviewed-paths.mjs'], text=True
+          ).splitlines()
+          auto_safety = subprocess.check_output(
+              ['node', '.github/scripts/paper-forward-reviewed-paths.mjs', '--list-auto-live-safety'], text=True
+          ).splitlines()
+          if len(auto_safety) != 52 or len(set(auto_safety)) != 52:
+              raise SystemExit('AUTO_LIVE_REVIEWED_SCOPE_MUST_BE_EXACTLY_52')
+          auto_supplement = subprocess.check_output(
+              ['node', '.github/scripts/paper-forward-reviewed-paths.mjs', '--list-auto-live-supplement'], text=True
+          ).splitlines()
+          if len(auto_supplement) != 19 or len(set(auto_supplement)) != 19:
+              raise SystemExit('AUTO_LIVE_SUPPLEMENT_MUST_BE_EXACTLY_19')
+          auto_signal = subprocess.check_output(
+              ['node', '.github/scripts/paper-forward-reviewed-paths.mjs', '--list-auto-signal-pipeline'], text=True
+          ).splitlines()
+          if len(auto_signal) != 52 or len(set(auto_signal)) != 52:
+              raise SystemExit('AUTO_SIGNAL_PIPELINE_SCOPE_MUST_BE_EXACTLY_52')
+          scanner = subprocess.check_output(
+              ['node', '.github/scripts/scanner-readonly-repair-scope.mjs', '--list-paths'], text=True
+          ).splitlines()
+          if len(trigger) != len(set(trigger)):
+              raise SystemExit('PAPER_FORWARD_VALIDATION_TRIGGER_DUPLICATE_PATH')
+          if len(allowed) != len(set(allowed)):
+              raise SystemExit('PAPER_FORWARD_VALIDATION_ALLOWLIST_DUPLICATE_PATH')
+          missing = sorted(set(allowed + auto_safety + auto_supplement + auto_signal + scanner) - set(trigger))
+          if missing:
+              raise SystemExit('PAPER_FORWARD_VALIDATION_TRIGGER_COVERAGE_MISSING:' + ','.join(missing))
+          PY
+
+      - name: Require bounded Paper and four-market backtester diff
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            base="$(git merge-base HEAD "origin/${{ github.event.pull_request.base.ref }}")"
+          else
+            base="$(git merge-base HEAD origin/main)"
+          fi
+          git cat-file -e "$base^{commit}"
+          # Immutable scanner bytes are classification evidence, never execution
+          # approval. Validate unchanged deployment/order guards before inclusion.
+          node --test .github/tests/scanner-readonly-repair-scope.test.mjs
+          node .github/scripts/scanner-readonly-repair-scope.mjs --verify "$base"
+          mapfile -t changed < <(git diff --name-only "$base"...HEAD)
+          mapfile -t allowed < <(node .github/scripts/paper-forward-reviewed-paths.mjs)
+          mapfile -t auto_safety < <(node .github/scripts/paper-forward-reviewed-paths.mjs --list-auto-live-safety)
+          test "${#auto_safety[@]}" -eq 52
+          allowed+=("${auto_safety[@]}")
+          mapfile -t auto_supplement < <(node .github/scripts/paper-forward-reviewed-paths.mjs --list-auto-live-supplement)
+          test "${#auto_supplement[@]}" -eq 19
+          allowed+=("${auto_supplement[@]}")
+          mapfile -t auto_signal < <(node .github/scripts/paper-forward-reviewed-paths.mjs --list-auto-signal-pipeline)
+          test "${#auto_signal[@]}" -eq 52
+          allowed+=("${auto_signal[@]}")
+          # The Research Center batch shares Paper readbacks, not Live authority.
+          # Add exact reviewed paths, while preserving every Paper safety test.
+          node --test .github/tests/research-center-batch-scope.test.mjs
+          mapfile -t research_batch < <(node .github/scripts/research-center-batch-scope.mjs --list-paths)
+          test "${#research_batch[@]}" -gt 0
+          allowed+=("${research_batch[@]}")
+          mapfile -t scanner_repair < <(node .github/scripts/scanner-readonly-repair-scope.mjs --list-paths)
+          allowed+=("${scanner_repair[@]}")
+          # Precise staging-only automatic Paper holdings GET fix. The owner
+          # reviewed 50 AUTO + 19 supplemental safety scopes are unchanged.
+          # These three source/test blobs and BOTH Trading guards are pinned.
+          paper_holdings_readonly=(
+            stock-analyzer/src/pages/auto-trading.tsx
+            stock-analyzer/src/components/trading-holdings-panel.tsx
+            stock-analyzer/e2e/auto-trading-professional-ui.spec.ts
+          )
+          scope_requested=false
+          for path in "${changed[@]}"; do
+            case "$path" in
+              stock-analyzer/src/pages/auto-trading.tsx|stock-analyzer/src/components/trading-holdings-panel.tsx|stock-analyzer/e2e/auto-trading-professional-ui.spec.ts)
+                scope_requested=true ;;
+            esac
+          done
+          # Owner-approved per-market automatic LIVE scope; user-clicked Paper is
+          # kept and named 모의매매 (2026-10-17). Exact UI/spec blobs and BOTH
+          # Trading guards are pinned; the gate verifier must pass. Paper safety
+          # is unchanged.
+          # Owner re-pinned 2026-10-17 (PR #1928): the four UI/spec blobs below
+          # are the run-button versions; the holdings panel keeps its own exact
+          # pin and must stay unchanged.
+          market_scope_ui=(
+            stock-analyzer/src/pages/auto-trading.tsx
+            stock-analyzer/src/components/trade-automation-settings.tsx
+            stock-analyzer/e2e/phase12-trade-automation.spec.ts
+            stock-analyzer/e2e/trade-approval-queue-unavailable.spec.ts
+          )
+          market_scope_expected=(
+            de178653e68ac0dce5fbf631fc12e203977712e1
+            910906461d29a31fa72659fd91784362b03e7b4a
+            05f59589197111d0961af67bc39c3f3aa88a6987
+            6d0939b3cafc0fb34eb1b110bab2c2bbacdf6d3d
+          )
+          market_scope_requested=false
+          for path in "${changed[@]}"; do
+            printf '%s\n' "${market_scope_ui[@]}" | grep -Fx "$path" >/dev/null && market_scope_requested=true
+          done
+          if [[ "$market_scope_requested" == true ]]; then
+            [[ "$(git rev-parse HEAD:stock-analyzer/src/components/trading-holdings-panel.tsx)" == "d2a8de70e6ac11198fa3ed5bf99664e323e4f303" ]] || {
+              echo "MARKET_SCOPE_UI_BLOB_DRIFT:stock-analyzer/src/components/trading-holdings-panel.tsx" >&2; exit 1;
+            }
+            for i in "${!market_scope_ui[@]}"; do
+              path="${market_scope_ui[$i]}"
+              printf '%s\n' "${changed[@]}" | grep -Fx "$path" >/dev/null || {
+                echo "MARKET_SCOPE_UI_REQUIRED_PATH_MISSING:$path" >&2; exit 1;
+              }
+              [[ "$(git rev-parse "HEAD:$path")" == "${market_scope_expected[$i]}" ]] || {
+                echo "MARKET_SCOPE_UI_BLOB_DRIFT:$path" >&2; exit 1;
+              }
+            done
+            market_scope_guards=(
+              .github/workflows/production-automatic-trading-gate.yml
+              api-server/scripts/verify-production-automatic-trading-gate.mjs
+            )
+            market_scope_guard_expected=(
+              4be3074430fd04fcc58f29c3c73ac0aba119387e
+              cc1180c0e9b690890e200e9879404e405f9d55a3
+            )
+            for i in "${!market_scope_guards[@]}"; do
+              path="${market_scope_guards[$i]}"
+              printf '%s\n' "${changed[@]}" | grep -Fx "$path" >/dev/null || {
+                echo "MARKET_SCOPE_TRADING_GUARD_REQUIRED:$path" >&2; exit 1;
+              }
+              [[ "$(git rev-parse "HEAD:$path")" == "${market_scope_guard_expected[$i]}" ]] || {
+                echo "MARKET_SCOPE_TRADING_GUARD_DRIFT:$path" >&2; exit 1;
+              }
+            done
+            node api-server/scripts/verify-production-automatic-trading-gate.mjs >/dev/null
+            allowed+=("${market_scope_ui[@]}")
+            scope_requested=false
+          fi
+          if [[ "$scope_requested" == true ]]; then
+            [[ "$base" == "00dc3910d0d580837e2506e9f3d36f2faf43c380" ]] || {
+              echo 'PAPER_HOLDINGS_READONLY_BASE_DRIFT' >&2; exit 1;
+            }
+            paper_holdings_expected=(
+              ac2a1782e2837b59232c061aa896987771176b84
+              d0e788abd195586fc736df6c17c16d2f178ab146
+              a18dfd351f9d7925e8b2f6cf7be29fbe44049136
+            )
+            for i in "${!paper_holdings_readonly[@]}"; do
+              path="${paper_holdings_readonly[$i]}"
+              printf '%s\n' "${changed[@]}" | grep -Fx "$path" >/dev/null || {
+                echo "PAPER_HOLDINGS_READONLY_REQUIRED_PATH_MISSING:$path" >&2; exit 1;
+              }
+              [[ "$(git rev-parse "HEAD:$path")" == "${paper_holdings_expected[$i]}" ]] || {
+                echo "PAPER_HOLDINGS_READONLY_BLOB_DRIFT:$path" >&2; exit 1;
+              }
+            done
+            trading_guards=(
+              .github/workflows/production-automatic-trading-gate.yml
+              api-server/scripts/verify-production-automatic-trading-gate.mjs
+            )
+            guard_expected=(
+              39022a0ec56735afb087a185cf5167f6fa0887a2
+              c4f0ad9d1adcb409e99680033a4510d6bcd6db4c
+            )
+            for i in "${!trading_guards[@]}"; do
+              path="${trading_guards[$i]}"
+              printf '%s\n' "${changed[@]}" | grep -Fx "$path" >/dev/null || {
+                echo "PAPER_HOLDINGS_READONLY_TRADING_GUARD_REQUIRED:$path" >&2; exit 1;
+              }
+              [[ "$(git rev-parse "HEAD:$path")" == "${guard_expected[$i]}" ]] || {
+                echo "PAPER_HOLDINGS_READONLY_TRADING_GUARD_DRIFT:$path" >&2; exit 1;
+              }
+            done
+            node api-server/scripts/verify-production-automatic-trading-gate.mjs >/dev/null
+          fi
+          allowed+=("${paper_holdings_readonly[@]}")
+          test "${#changed[@]}" -ge 1
+          test "${#changed[@]}" -le "${#allowed[@]}"
+          for path in "${changed[@]}"; do
+            # Exactly these unrelated paths use their own Research AI /
+            # public forward sample authority checks; never waive Paper paths.
+            case "$path" in
+              .github/workflows/research-ai-production-activation.yml|research-production/bin/research-approved-job-intake.mjs|research-production/test/research-ai-activation-contract.test.mjs|research-production/test/research-approved-job-intake.test.mjs|.github/workflows/public-forward-liquidity-successor-schedule-activation-authority.yml|.github/workflows/public-forward-liquidity-successor-schedule-seam-validation.yml|.github/workflows/public-forward-liquidity-successor-scheduled-capture.yml|market-intelligence-sidecar/src/public-forward-liquidity-successor-schedule-activation-authority-v1.mjs|market-intelligence-sidecar/tests/public-forward-liquidity-successor-schedule-activation-authority-v1.test.mjs) continue ;;
+            esac
+            printf '%s\n' "${allowed[@]}" | grep -Fx "$path" >/dev/null || {
+              echo "unexpected path: $path" >&2
+              exit 1
+            }
+            if [[ "$path" == stock-analyzer/* ]]; then
+              case "$path" in
+                stock-analyzer/src/components/backtest-research-panel.tsx|stock-analyzer/src/lib/backtest.ts|stock-analyzer/src/lib/excel-export.ts|stock-analyzer/src/pages/phase5-backtest-e2e.tsx|stock-analyzer/e2e/phase5-backtest.spec.ts|stock-analyzer/e2e/backtester-korean-result-ui.spec.ts|stock-analyzer/e2e/production-automatic-paper-activation.spec.ts|stock-analyzer/playwright.production-automatic-paper-activation.config.ts|stock-analyzer/e2e/market-information-timeout-contract.spec.ts|stock-analyzer/e2e/detail-auto-ui-compact.spec.ts|stock-analyzer/e2e/scanner-chart-broadcast.spec.ts|stock-analyzer/src/components/auto-trading-run-control.tsx|stock-analyzer/src/pages/phase12-trade-automation-e2e.tsx) ;;
+                *)
+                  if ! printf '%s\n' "${research_batch[@]}" "${scanner_repair[@]}" | grep -Fx "$path" >/dev/null \
+                    && ! printf '%s\n' "${auto_safety[@]}" | grep -Fx "$path" >/dev/null \
+                    && ! printf '%s\n' "${auto_supplement[@]}" | grep -Fx "$path" >/dev/null \
+                    && ! printf '%s\n' "${paper_holdings_readonly[@]}" | grep -Fx "$path" >/dev/null \
+                    && ! { [[ "$market_scope_requested" == true ]] && printf '%s\n' "${market_scope_ui[@]}" | grep -Fx "$path" >/dev/null; }; then
+                    echo "Unexpected Paper-facing UI change: $path" >&2
+                    exit 1
+                  fi
+                  ;;
+              esac
+            fi
+          done
+
+      - name: Verify Research formula queue does not grant execution authority
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          node --check market-prediction-lab/src/formula-auto-backtest-queue-v1.js
+          node --check market-prediction-lab/scripts/run-formula-auto-backtest-queue-v1.js
+          node --test market-prediction-lab/tests/formula-auto-backtest-queue-v1.test.js
+          node --check market-prediction-lab/src/registered-formula-prospective-watch-v1.js
+          node --test market-prediction-lab/tests/registered-formula-prospective-watch-v1.test.js
+          node --test market-prediction-lab/tests/formula-paper-registry-readback-v1.test.js
+          grep -Fq "executionAuthority: 'NONE'" market-prediction-lab/src/formula-auto-backtest-queue-v1.js
+          grep -Fq 'FORMULA_QUEUE_UNATTESTED_STAGE_EVIDENCE_FORBIDDEN' market-prediction-lab/src/formula-auto-backtest-queue-v1.js
+          grep -Fq "id: 'formula-backtest-queue'" research-production/src/engine.mjs
+
+      - name: Validate JavaScript and shell syntax
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          lifecycle_source=market-prediction-lab/src/natural-paper-position-settlement-lifecycle-v1.js
+          lifecycle_test=market-prediction-lab/tests/natural-paper-position-settlement-lifecycle-v1.test.js
+          if [[ -e "$lifecycle_source" || -e "$lifecycle_test" ]]; then
+            test -f "$lifecycle_source"
+            test -f "$lifecycle_test"
+            node --check "$lifecycle_source"
+            node --check "$lifecycle_test"
+          fi
+          producer_source=market-prediction-lab/src/natural-paper-public-position-observation-v1.js
+          producer_test=market-prediction-lab/tests/natural-paper-public-position-observation-v1.test.js
+          producer_runtime_test=market-prediction-lab/tests/natural-paper-public-position-observation-runtime-v1.test.js
+          if [[ -e "$producer_source" || -e "$producer_test" || -e "$producer_runtime_test" ]]; then
+            test -f "$producer_source"
+            test -f "$producer_test"
+            test -f "$producer_runtime_test"
+            node --check "$producer_source"
+            node --check "$producer_test"
+            node --check "$producer_runtime_test"
+          fi
+          node --check market-prediction-lab/src/authoritative-natural-paper-accounting-v1.js
+          node --check market-prediction-lab/src/paper-forward-evidence-runtime-v1.js
+          node --check market-prediction-lab/src/paper-scheduler-driver-v1.js
+          node --check market-prediction-lab/src/paper-forward-schedule-runtime-base-v1.js
+          node --check market-prediction-lab/src/paper-forward-schedule-runtime-v1.js
+          node --check market-prediction-lab/src/recurring-paper-loop-v1.js
+          node --check market-prediction-lab/src/natural-paper-authoritative-settlement-cost-collector-v1.js
+          node --check market-prediction-lab/src/bitget-funding-cost-owner-v1.js
+          node --check market-prediction-lab/tests/natural-paper-authoritative-settlement-cost-collector-v1.test.js
+          node --check market-prediction-lab/tests/bitget-funding-cost-owner-v1.test.js
+          node --check market-prediction-lab/src/authoritative-paper-evidence-source-ownership-v1.js
+          node --check market-prediction-lab/src/authoritative-paper-runtime-factory-v1.js
+          node --check market-prediction-lab/src/authoritative-paper-runtime-package-v1.js
+          node --check market-prediction-lab/src/authoritative-paper-natural-funnel-v1.js
+          node --check market-prediction-lab/src/canonical-paper-admission-bundle-injection-runtime-v1.js
+          node --check market-prediction-lab/src/canonical-paper-admission-bridge-v1.js
+          node --check market-prediction-lab/tests/canonical-paper-admission-bridge-v1.test.js
+          node --check market-prediction-lab/src/bitget-position-tier-v1.js
+          node --check market-prediction-lab/src/eth-v6-paper-forward-source-v1.js
+          node --check market-prediction-lab/src/eth-v6-paper-settlement-source-v1.js
+          node --check market-prediction-lab/src/meaningful-search-scheduled-paper-provider-v1.js
+          node --check market-prediction-lab/src/member-auto-trading-paper-handoff-v1.js
+          node --check market-intelligence-sidecar/src/execution-quality.mjs
+          node --check market-prediction-lab/runtime/authoritative-paper-runtime-v1/authoritative-paper-runtime-v1.mjs
+          node --check market-prediction-lab/scripts/run-paper-forward-schedule.js
+          node --check market-prediction-lab/tests/authoritative-natural-paper-accounting-v1.test.js
+          node --check market-prediction-lab/tests/authoritative-paper-runtime-factory-v1.test.js
+          node --check market-prediction-lab/tests/authoritative-paper-runtime-package-v1.test.js
+          node --check market-prediction-lab/tests/authoritative-paper-natural-funnel-v1.test.js
+          node --check market-prediction-lab/tests/canonical-paper-admission-bundle-injection-runtime-v1.test.js
+          node --check market-prediction-lab/tests/meaningful-search-scheduled-paper-provider-v1.test.js
+          node --check market-prediction-lab/tests/member-auto-trading-paper-handoff-v1.test.js
+          node --check market-prediction-lab/tests/natural-paper-account-cli-contract-v1.test.js
+          node --check market-prediction-lab/tests/paper-forward-evidence-runtime-v1.test.js
+          node --check market-prediction-lab/tests/paper-scheduler-driver-v1.test.js
+          node --check market-prediction-lab/tests/paper-forward-schedule-authoritative-source-wiring-v1.test.js
+          node --check market-prediction-lab/tests/paper-forward-schedule-authoritative-stage-adoption-v1.test.js
+          node --check market-prediction-lab/tests/paper-forward-schedule-runtime-v1.test.js
+          node --check market-prediction-lab/tests/research-production-paper-forward-cutover.test.js
+          node --check market-prediction-lab/tests/paper-forward-no-deploy-snapshot-bridge-v1.test.js
+          node --check market-prediction-lab/tests/paper-forward-no-deploy-cron-diagnostics-v1.test.js
+          node --check market-prediction-lab/scripts/materialize-paper-risk-policy-record.mjs
+          node --check market-prediction-lab/tests/paper-risk-policy-human-approval-v1.test.js
+          node --check ops/bridge-paper-forward-no-deploy-snapshot.mjs
+          node --check ops/run-paper-forward-flat-snapshot-republish.mjs
+          node --check ops/collect-paper-forward-no-deploy-diagnostics.mjs
+          bash -n ops/install-paper-forward-schedule.sh
+          bash -n ops/disable-paper-forward-schedule.sh
+
+      - name: Run focused scheduler, restart, replay, and safety regression
+        working-directory: market-prediction-lab
+        run: |
+          node --test \
+            tests/authoritative-natural-paper-accounting-v1.test.js \
+            tests/authoritative-paper-natural-funnel-v1.test.js \
+            tests/canonical-paper-admission-bundle-injection-runtime-v1.test.js \
+            tests/canonical-paper-admission-bridge-v1.test.js \
+            tests/natural-paper-account-cli-contract-v1.test.js \
+            tests/authoritative-paper-runtime-factory-v1.test.js \
+            tests/authoritative-paper-runtime-package-v1.test.js \
+            tests/eth-v6-paper-forward-source-v1.test.js \
+            tests/eth-v6-paper-settlement-source-v1.test.js \
+            tests/meaningful-search-scheduled-paper-provider-v1.test.js \
+            tests/member-auto-trading-paper-handoff-v1.test.js \
+            tests/paper-forward-schedule-authoritative-source-wiring-v1.test.js \
+            tests/paper-forward-schedule-authoritative-stage-adoption-v1.test.js \
+            tests/paper-scheduler-driver-v1.test.js \
+            tests/paper-forward-evidence-runtime-v1.test.js \
+            tests/paper-forward-schedule-runtime-v1.test.js \
+            tests/paper-forward-no-deploy-snapshot-bridge-v1.test.js \
+            tests/paper-forward-no-deploy-cron-diagnostics-v1.test.js \
+            tests/natural-paper-authoritative-settlement-cost-collector-v1.test.js \
+            tests/paper-risk-policy-human-approval-v1.test.js \
+            tests/research-production-paper-forward-cutover.test.js
+          if [[ -f tests/natural-paper-position-settlement-lifecycle-v1.test.js ]]; then
+            node --test tests/natural-paper-position-settlement-lifecycle-v1.test.js
+          fi
+          if [[ -f tests/natural-paper-public-position-observation-v1.test.js || -f tests/natural-paper-public-position-observation-runtime-v1.test.js ]]; then
+            test -f tests/natural-paper-public-position-observation-v1.test.js
+            test -f tests/natural-paper-public-position-observation-runtime-v1.test.js
+            node --test \
+              tests/natural-paper-public-position-observation-v1.test.js \
+              tests/natural-paper-public-position-observation-runtime-v1.test.js
+          fi
+
+      - name: Verify activation remains Paper-only and fail-closed
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          schedule_runtime_base=market-prediction-lab/src/paper-forward-schedule-runtime-base-v1.js
+          grep -F "PAPER_FORWARD_SCHEDULE_ACTIVE='true'" ops/install-paper-forward-schedule.sh >/dev/null
+          grep -F "PAPER_FORWARD_OUTCOME_ACCUMULATION_ENABLED='\$OUTCOME_ACCUMULATION_ENABLED'" ops/install-paper-forward-schedule.sh >/dev/null
+          grep -F "PAPER_FORWARD_OUTCOME_ACCUMULATION_ENABLED=true" .github/workflows/paper-forward-schedule-no-deploy-activation.yml >/dev/null
+          grep -F "PRIVATE_TRADING_API_ALLOWED='false'" ops/install-paper-forward-schedule.sh >/dev/null
+          grep -F "REAL_ORDER_ENABLED='false'" ops/install-paper-forward-schedule.sh >/dev/null
+          grep -F '*/15 * * * *' ops/install-paper-forward-schedule.sh >/dev/null
+          grep -F 'paper-forward-identity-clean-cutover-v1' ops/install-paper-forward-schedule.sh >/dev/null
+          grep -F 'predecessorStatePreserved: true' ops/install-paper-forward-schedule.sh >/dev/null
+          grep -F 'predecessorPerformanceMixed: false' ops/install-paper-forward-schedule.sh >/dev/null
+          grep -F 'PAPER_FORWARD_RISK_POLICY_DECISION_PATH' ops/install-paper-forward-schedule.sh >/dev/null
+          grep -F 'materialize-paper-risk-policy-record.mjs' ops/install-paper-forward-schedule.sh >/dev/null
+          grep -F '"riskPercent": 0.5' market-prediction-lab/config/paper-risk-policy/natural-paper-btcusdt-v1.json >/dev/null
+          grep -F '"requestedLeverage": 2' market-prediction-lab/config/paper-risk-policy/natural-paper-btcusdt-v1.json >/dev/null
+          grep -F '"maximumLeverage": 5' market-prediction-lab/config/paper-risk-policy/natural-paper-btcusdt-v1.json >/dev/null
+          grep -F '"marginMode": "isolated"' market-prediction-lab/config/paper-risk-policy/natural-paper-btcusdt-v1.json >/dev/null
+          grep -F 'financialValuesFromApprovedDecision:true' market-prediction-lab/scripts/materialize-paper-risk-policy-record.mjs >/dev/null
+          grep -F 'canonicalCycleIntervalMs: FOUR_HOURS_MS' "$schedule_runtime_base" >/dev/null
+          grep -F 'financialMutationAdaptersEnabled: false' "$schedule_runtime_base" >/dev/null
+          grep -F 'externalFinancialMutationAllowed: false' "$schedule_runtime_base" >/dev/null
+          grep -F 'syntheticSeedAllowed: false' market-prediction-lab/src/authoritative-natural-paper-accounting-v1.js >/dev/null
+          grep -F 'recurringLedgerDerivationAllowed: false' market-prediction-lab/src/authoritative-natural-paper-accounting-v1.js >/dev/null
+          grep -F 'PAPER_FORWARD_AUTHORITATIVE_ACCOUNT_SEED_REQUIRED' "$schedule_runtime_base" >/dev/null
+          grep -F 'paper-forward-authoritative-account-v1' "$schedule_runtime_base" >/dev/null
+          grep -F 'RESEARCH_PRODUCTION' market-prediction-lab/scripts/run-paper-forward-schedule.js >/dev/null
+          grep -F 'loadValidatedAuthoritativePaperRuntimePackage' market-prediction-lab/scripts/run-paper-forward-schedule.js >/dev/null
+          grep -F '3dae58f78d1118bc5b9f5b431adbfa50d63d4f5c' market-prediction-lab/runtime/authoritative-paper-runtime-v1/authoritative-paper-runtime-v1.manifest.json >/dev/null
+          grep -F '"executionAuthority": "NONE"' market-prediction-lab/runtime/authoritative-paper-runtime-v1/authoritative-paper-runtime-v1.manifest.json >/dev/null
+          grep -F '"privateApiAllowed": false' market-prediction-lab/runtime/authoritative-paper-runtime-v1/authoritative-paper-runtime-v1.manifest.json >/dev/null
+          grep -F '"liveTrading": false' market-prediction-lab/runtime/authoritative-paper-runtime-v1/authoritative-paper-runtime-v1.manifest.json >/dev/null
+          grep -F '"scheduleActivationAuthority": false' market-prediction-lab/runtime/authoritative-paper-runtime-v1/authoritative-paper-runtime-v1.manifest.json >/dev/null
+          grep -F '"financialMutationAllowed": false' market-prediction-lab/runtime/authoritative-paper-runtime-v1/authoritative-paper-runtime-v1.manifest.json >/dev/null
+          grep -F 'research-production-paper-identity-cutover-v1' market-prediction-lab/scripts/run-paper-forward-schedule.js >/dev/null
+          ! grep -R --line-number -E 'stock-analyzer/|LIVE_TRADING=.?(true|1)|PRIVATE_TRADING_API_ALLOWED=.?(true|1)|REAL_ORDER_ENABLED=.?(true|1)' \
+            market-prediction-lab/src/authoritative-natural-paper-accounting-v1.js \
+            market-prediction-lab/src/authoritative-paper-natural-funnel-v1.js \
+            market-prediction-lab/src/canonical-paper-admission-bundle-injection-runtime-v1.js \
+            market-prediction-lab/src/paper-forward-evidence-runtime-v1.js \
+            market-prediction-lab/src/paper-forward-schedule-runtime-base-v1.js \
+            market-prediction-lab/src/paper-forward-schedule-runtime-v1.js \
+            market-prediction-lab/src/recurring-paper-loop-v1.js \
+            market-prediction-lab/src/natural-paper-authoritative-settlement-cost-collector-v1.js \
+            market-prediction-lab/scripts/run-paper-forward-schedule.js \
+            ops/bridge-paper-forward-no-deploy-snapshot.mjs \
+            ops/collect-paper-forward-no-deploy-diagnostics.mjs \
+            ops/install-paper-forward-schedule.sh \
+            ops/disable-paper-forward-schedule.sh
+
+      - name: Verify Production approval race guards
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          workflow=.github/workflows/paper-forward-schedule-activation.yml
+          grep -F 'Revalidate current main after Production environment approval' "$workflow" >/dev/null
+          grep -F 'Activation target became stale while awaiting Production approval' "$workflow" >/dev/null
+          grep -F 'Revalidate current main before schedule installation' "$workflow" >/dev/null
+          grep -F 'Activation target became stale during Production deployment; refusing schedule install' "$workflow" >/dev/null
+          test "$(grep -Fc 'main.data.commit.sha !== target' "$workflow")" -ge 3
+          post_approval_line="$(grep -nF 'Revalidate current main after Production environment approval' "$workflow" | head -1 | cut -d: -f1)"
+          deploy_line="$(grep -nF 'Deploy exact approved revision with canonical canary and rollback safeguards' "$workflow" | head -1 | cut -d: -f1)"
+          pre_install_line="$(grep -nF 'Revalidate current main before schedule installation' "$workflow" | head -1 | cut -d: -f1)"
+          install_line="$(grep -nF 'Install fail-closed Paper Forward schedule without immediate manual cycle' "$workflow" | head -1 | cut -d: -f1)"
+          test "$post_approval_line" -lt "$deploy_line"
+          test "$deploy_line" -lt "$pre_install_line"
+          test "$pre_install_line" -lt "$install_line"
+          grep -F 'Collect sanitized cron failure diagnostics before disable' "$workflow" >/dev/null
+          grep -F 'paper-forward-sanitized-cron-failure-v1' "$workflow" >/dev/null
+          diagnostics_line="$(grep -nF 'Collect sanitized cron failure diagnostics before disable' "$workflow" | head -1 | cut -d: -f1)"
+          disable_line="$(grep -nF 'Disable schedule automatically if activation validation fails' "$workflow" | head -1 | cut -d: -f1)"
+          test "$diagnostics_line" -lt "$disable_line"
+
+      - name: Verify stale schedule emergency disable contract
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          workflow=.github/workflows/paper-forward-schedule-disable.yml
+          test -f "$workflow"
+          grep -F "startsWith(github.event.comment.body, '/disable-paper-forward-schedule ')" "$workflow" >/dev/null
+          grep -F "environment: production" "$workflow" >/dev/null
+          grep -F "target === currentMain" "$workflow" >/dev/null
+          test "$(grep -Fc 'compareCommitsWithBasehead' "$workflow")" -ge 2
+          grep -F "comparison.data.behind_by !== 0" "$workflow" >/dev/null
+          grep -F "Revalidate stale target ancestry after Production environment approval" "$workflow" >/dev/null
+          grep -F "Refusing emergency disable because stale target is not an ancestor of current main after Production approval" "$workflow" >/dev/null
+          grep -F "Post-approval stale ancestry guard accepted" "$workflow" >/dev/null
+          ! grep -F "Current main moved again before emergency disable" "$workflow" >/dev/null
+          ! grep -F "EXPECTED_MAIN_SHA" "$workflow" >/dev/null
+          grep -F '[[ "$DEPLOYED_SHA" == "$TARGET_SHA" ]]' "$workflow" >/dev/null
+          grep -F '< ops/disable-paper-forward-schedule.sh' "$workflow" >/dev/null
+          grep -F "cronEntryCountAfter: Number(cronCountRaw)" "$workflow" >/dev/null
+          grep -F "orderAuthorityOff: disabled.orderAuthority === false" "$workflow" >/dev/null
+
+      - name: Final exact HEAD and clean workspace
+        run: |
+          set -Eeuo pipefail
+          test -z "$(git status --porcelain)"

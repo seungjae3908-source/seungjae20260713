@@ -1,0 +1,148 @@
+{
+  "contract": "ai-dev-loop-round-v1",
+  "round": 60,
+  "atKst": "2026-12-05T03:36:00+09:00",
+  "goal": "QA 테스트 계정 저장 위치·환경변수 명칭 조사 + A1/A2 인증 경로 적합성 평가(읽기 전용)",
+  "qaAccountDiscovery": {
+    "envVarsChecked": {
+      "PRODUCTION_QA_LOGIN": false,
+      "PRODUCTION_QA_PASSWORD": false,
+      "PRODUCTION_BASE_URL": false,
+      "PRODUCTION_READONLY_E2E": false,
+      "PRODUCTION_MEMBER_READONLY_QA": false,
+      "PRODUCTION_ACCOUNT_READONLY_LIVE_QA": false,
+      "READONLY_GATE_STORAGE_STATE": false,
+      "STAGING_BASE_URL": false,
+      "PHASE10_STAGING_E2E": false
+    },
+    "envFilesScanned": [
+      {
+        "path": "api-server/.env",
+        "totalKeys": 31,
+        "matchedKeys": [
+          "SUPABASE_ANON_KEY",
+          "SUPABASE_SERVICE_ROLE_KEY",
+          "SUPABASE_URL"
+        ]
+      },
+      {
+        "path": ".env",
+        "totalKeys": 9,
+        "matchedKeys": []
+      },
+      {
+        "path": "/etc/investment-research/research-providers.env",
+        "totalKeys": 6,
+        "matchedKeys": []
+      },
+      {
+        "path": "api-server/.env.bak.* (4개 백업)",
+        "totalKeys": 27,
+        "matchedKeys": [
+          "SUPABASE_ANON_KEY",
+          "SUPABASE_SERVICE_ROLE_KEY",
+          "SUPABASE_URL"
+        ]
+      }
+    ],
+    "secretsStore": {
+      "path": "/root/.config/goose/secrets.yaml",
+      "totalKeys": 5,
+      "matched": []
+    },
+    "archivedSpecs": [
+      "_archive_20261108/stock-analyzer/e2e/production-*-qa.spec.ts",
+      "_archive_20261108/stock-analyzer/e2e/support/production-readonly-login.ts"
+    ],
+    "conclusion": "승인된 QA 테스트 계정/자격증명 설정이 이 환경에 존재하지 않음. Supabase 프로젝트 키(서버측)만 존재."
+  },
+  "pathEvaluation": {
+    "A1": {
+      "verdict": "FAIL",
+      "reasons": [
+        "PRODUCTION_BASE_URL 미설정 — 접속 대상 오리진 없음",
+        "승인된 QA 계정 없음",
+        "유일한 실서비스 오리진은 /opt/stock-app 운영 배포본으로 쓰기·실거래 위험 존재"
+      ],
+      "residual": "운영자 제공 시 재평가 가능(조회 전용 + 계정 승인 상태 필요)"
+    },
+    "A2": {
+      "verdict": "UNKNOWN",
+      "reasons": [
+        "인프라 요소는 충족: api-server/.env 에 SUPABASE_URL/SUPABASE_ANON_KEY 존재, 로컬 Vite 기동 가능, /api 프록시 8080"
+      ],
+      "blockers": [
+        "프론트엔드는 VITE_SUPABASE_URL/VITE_SUPABASE_ANON_KEY 필요(현재 stock-analyzer .env 없음, 서버측 키를 VITE_ 로 주입하는 운영 승인 필요)",
+        "승인된 QA 계정 없음(가입·승인 절차 필요)",
+        "계정이 approved 멤버가 아니면 데이터 영역 접근 불가"
+      ]
+    },
+    "mock4173": {
+      "verdict": "FAIL",
+      "reason": "VITE_SUPABASE_URL 이 존재하지 않는 /__e2e-supabase 로 강제 — 실제 인증 경로 아님"
+    }
+  },
+  "recommendation": {
+    "primary": "A2",
+    "why": "실 오리진을 건드리지 않고 로컬에서 실 Supabase 인증을 사용할 수 있는 유일한 경로. 단 QA 계정 + VITE_ env 주입 승인 필요.",
+    "fallback": "A1(운영자 URL·계정 제공 시)",
+    "notRecommended": [
+      "mock 4173 기반 데이터 PASS 표기",
+      "운영 배포본에 대한 쓰기 가능 경로 접근"
+    ]
+  },
+  "secretExposure": {
+    "valuesPrinted": false,
+    "valuesRead": false,
+    "envValuesPrinted": false,
+    "onlyPresenceAndNames": true
+  },
+  "protected": {
+    "head": "1c91242316",
+    "branch": "agent/research-ui-markets-20261202",
+    "crontabLines": 42,
+    "crontabSha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+    "disabledResearchTimers": 9,
+    "pm2": "26/26 online",
+    "healthz": 200,
+    "apiHealth": 200,
+    "btcGridPid": 4022323,
+    "scannerSha256": "e2194b3f82394c10a0d7b239e48b8c82a19b0b1e0b8636c083b7dbc6ba66b873",
+    "protectedManifest": {
+      "entries": 40,
+      "headMatch": 40,
+      "worktreeMatch": 39
+    },
+    "runResearchLoop": "선행 미커밋 유지",
+    "safety": {
+      "executionAuthority": "NONE",
+      "liveTrading": false,
+      "paidFallback": false,
+      "autoTrading": false,
+      "realOrderEnabled": false,
+      "privateTradingApiAllowed": false
+    }
+  },
+  "queue": {
+    "counts": {
+      "total": 82,
+      "open": 11,
+      "done": 63,
+      "blocked": 8
+    },
+    "sha256": "c1f5efd3a17c7907c688ed2e3777558db27654a93aa83926fe0454a74d4e32a7",
+    "approvalPending": 11,
+    "blocked": 8,
+    "orphan": 141,
+    "unchanged": true
+  },
+  "execution": {
+    "loginAttempted": false,
+    "serverStarted": false,
+    "storageStateCreated": false,
+    "codeChanged": false,
+    "queueChanged": false,
+    "dbAccessed": false
+  },
+  "verdict": "QA 계정 없음 — A1 FAIL, A2 UNKNOWN(인프라 충족·계정 부재), mock 4173 FAIL. 추천 A2(계정·env 주입 승인 필요)."
+}

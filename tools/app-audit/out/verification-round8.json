@@ -1,0 +1,102 @@
+{
+  "round": 8,
+  "item": "E2E-AUTOMATION-WORKER-STATE",
+  "generatedAt": "2026-12-02T21:00:08+09:00",
+  "backendTypecheck": "PASS",
+  "backendUnit": "2797/2797",
+  "workerHealthTests": "2/2",
+  "frontendTypecheck": "PASS",
+  "frontendUnit": "383/383",
+  "frontendBuild": "PASS",
+  "findings": [
+    {
+      "id": "UI-RUN-BADGE-WORKER-BLIND",
+      "status": "FIXED",
+      "detail": "자동매매 화면의 '작동 중' 배지와 run-control 배지가 정책 상태(autoRun.state=RUNNING)만으로 표시되어, 워커 중단/오류/하트비트 지연/핸드오프 차단 시에도 '작동 중'으로 보였다.",
+      "fix": "lib/auto-trading-worker-state.ts(순수 판정) + auto-trading.tsx/run-control 배지·불일치 경고·서버 워커/하트비트/마지막 진행 표시. 정책 ON + 워커 비RUNNING이면 '정책 ON · 워커 …' 경고."
+    },
+    {
+      "id": "HEALTH-NO-SUCCESS-VS-ACTIVITY",
+      "status": "FIXED",
+      "detail": "워커 health가 lastTickAt(시도)과 tickOk만 있어 '마지막 성공 작업'과 '마지막 실제 진행'을 구분할 수 없었다.",
+      "fix": "lastSuccessfulTickAt(깨끗한 틱에서만 갱신), lastActivityAt/lastActivity(평가·체결·계획·청산>0일 때만 갱신) 추가. buildMemberAutoTradingBackgroundRuntimeHealth 순수 전이 함수로 분리해 실패/유휴 틱이 성공·진행 시각을 위장하지 못하게 함."
+    },
+    {
+      "id": "STOPPED-HEALTH-EVIDENCE",
+      "status": "VERIFIED_NO_CHANGE",
+      "detail": "stop()은 enabled=false, tickOk=null, errorCode=BACKGROUND_WORKER_STOPPED를 남기고 마지막 성공 증거는 보존한다."
+    },
+    {
+      "id": "OVERLAP-SKIP",
+      "status": "VERIFIED_NO_CHANGE",
+      "detail": "overlapSkipped 틱은 health를 갱신하지 않아 중복 실행을 신선한 하트비트로 위장하지 않는다."
+    },
+    {
+      "id": "IDLE-VS-BROKEN",
+      "status": "VERIFIED_NO_CHANGE",
+      "detail": "조용한 시장의 정상 유휴 틱은 실행 중으로, 작업 없음은 lastActivityAt 미갱신으로 구분한다(정상 유휴를 오류로 표시하지 않음)."
+    },
+    {
+      "id": "STATUS-READ-FAILURE",
+      "status": "FIXED",
+      "detail": "/status 조회 실패 시 배지가 '정지됨'으로 보이던 문제 → '상태 조회 실패'(warn)로 표시."
+    }
+  ],
+  "tests": {
+    "backendUnit": {
+      "passed": 2797,
+      "failed": 0
+    },
+    "workerHealth": {
+      "passed": 2,
+      "failed": 0
+    },
+    "frontendUnit": {
+      "passed": 383,
+      "failed": 0
+    },
+    "workerStateHelper": {
+      "passed": 10,
+      "failed": 0
+    }
+  },
+  "protectedIntegrity": {
+    "head": "1c9124231",
+    "crontabLines": 42,
+    "crontabSha1Prefix": "d4fb761517bd",
+    "btcGridDaemonPid": 4022323,
+    "btcGridDaemonAlive": true,
+    "cryptoFutures15mFundingV2Sha256Prefix": "923103039780502d",
+    "derivativesSuiteResultSha256Prefix": "c63bc2256862474e",
+    "protectedManifestSha256Prefix": "de7a7335cbdc9f37",
+    "frozenSha256Prefix": "e9417a2f5a33c076",
+    "stage2Sha256Sums": "42/42 OK",
+    "pm2Online": 26,
+    "healthz": "200 on :8080",
+    "flags": {
+      "executionAuthority": "NONE",
+      "liveTrading": false,
+      "deploy": false,
+      "pm2Restart": false,
+      "merge": false,
+      "push": false,
+      "orderSubmitted": false
+    }
+  },
+  "changedFiles": [
+    "api-server/src/services/member-auto-trading-background-worker.service.ts",
+    "api-server/src/services/member-auto-trading-background-worker.service.test.ts",
+    "api-server/src/routes/trade-automation.ts",
+    "stock-analyzer/src/lib/auto-trading-worker-state.ts",
+    "stock-analyzer/src/lib/auto-trading-worker-state.test.ts",
+    "stock-analyzer/src/pages/auto-trading.tsx",
+    "stock-analyzer/src/components/auto-trading-run-control.tsx",
+    "stock-analyzer/src/components/trade-automation-settings.tsx",
+    "docs/app-audit-inventory.json",
+    "docs/app-audit-next-queue.json",
+    "tools/app-audit/out/verification-round8.json",
+    "docs/app-audit-round8-report.md"
+  ],
+  "nextAutoSelection": "E2E-BACKTEST-COST-PARITY",
+  "blockedUnchanged": true
+}

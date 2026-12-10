@@ -1,0 +1,12 @@
+[Unit]
+Description=Run the AI dev loop scheduler every 30 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=27min
+RandomizedDelaySec=60
+Persistent=true
+Unit=ai-dev-loop-scheduler.service
+
+[Install]
+WantedBy=timers.target

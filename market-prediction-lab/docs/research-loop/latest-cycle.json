@@ -1,0 +1,30 @@
+{
+  "generatedAt": "2026-12-01T12:15:27.521Z",
+  "signalScannersUntouched": true,
+  "providersAvailable": {
+    "groq": true,
+    "gemini": true
+  },
+  "compactSummary": "FUTURES_15M: status=shadow_candidate_v2 v2=acc=0.292 f1=0.258 ll=1.129 ece=0.114 reasons=none\nFUTURES_1H: status=research_hold v2=acc=0.176 f1=0.127 ll=1.229 ece=0.251 reasons=overall_log_loss_improvement_insufficient,overall_macro_f1_regressed\nSPOT_UPBIT_4H: status=research_hold cand=acc=0.314 f1=0.257 ll=1.160 ece=0.146 reasons=accuracy_regressed\nKR_STOCK_1D: status=research_hold cand=acc=0.330 f1=0.318 ll=1.151 ece=0.119 reasons=macro_f1_regressed,accuracy_regressed\nUS_STOCK_1D: status=research_hold cand=acc=0.267 f1=0.259 ll=1.170 ece=0.158 reasons=macro_f1_regressed,accuracy_regressed",
+  "suggestion": {
+    "source": "gemini",
+    "model": "gemini-3.5-flash-lite",
+    "target": "crypto-futures-1h",
+    "hypothesis": "[Focus 1h logLoss & ECE] The shadow candidate v2 for FUTURES_15M shows the most promising metrics among current models (acc=0.292, f1=0.258, lowest log loss at 1.129), making it the primary candidate for promotion preparation while other timeframes and assets require calibration due to macro F1 and accuracy regressions.",
+    "focus": "calibration"
+  },
+  "aiModelAttempts": [
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "reason": "OK"
+    }
+  ],
+  "aiDegraded": false,
+  "aiCachePath": "/root/seungjae20260713/data/ai-working-models.json",
+  "suiteCheck": {
+    "executed": false,
+    "status": "skipped_dry_run"
+  }
+}

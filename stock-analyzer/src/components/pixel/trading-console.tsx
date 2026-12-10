@@ -1,0 +1,1544 @@
+/**
+ * PIXEL FLOOR — 트레이딩 탭 본문.
+ *
+ * 위에서부터: 4시장 선택 → 차트 → 매매내역 대시보드(작동/정지 스위치 포함).
+ *
+ * 정직 규칙:
+ * - 차트는 서버가 준 완료/진행 봉을 그대로 그린다(임시 캔들 생성 없음).
+ * - 자동매매 설정은 /api/trade-automation/status 의 실제 정책을 읽고 저장한다.
+ * - 서버 상태를 못 읽으면 0 이나 '정상'이 아니라 '확인 불가'로 쓴다.
+ */
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { useQuery } from '@tanstack/react-query';
+import type { TradeAutomationStatus } from '@/components/trade-automation-settings';
+import { AUTO_RUN_STATE_LABELS, resolveAutoRun } from '@/components/auto-trading-run-control';
+import { PriceChart } from '@/components/charts';
+import { TradingDashboard } from '@/components/pixel/trading-dashboard';
+import { PixelButton, PixelChip, PixelPanel, PixelTabs } from '@/components/pixel/ui';
+import { authorizedFetch } from '@/lib/auth-fetch';
+import {
+  chartDataStatus,
+  chartDataStatusLabel,
+  formatChartPercent,
+  formatChartPrice,
+  latestCandleSourceTimeMs,
+  type ChartDataStatus,
+} from '@/lib/chart-display';
+import { summarizeChartForBoard, type ChartBoardSignal, type ChartBoardSummary } from '@/lib/chart-summary';
+import { aggregateTimeframeVerdict, type TimeframeKey, type TimeframeRow } from '@/lib/timeframe-verdict';
+import {
+  DATA_STATUS_TEXT,
+  SIGNAL_TEXT,
+  analysisAllowed,
+  appendFeedLines,
+  chartDiffLines,
+  contextLine,
+  dataStatusLine,
+  minuteSnapshotLine,
+  type AgentFeedDraft,
+  type AgentFeedLine,
+} from '@/lib/agent-console-feed';
+import { explanationSignature, fetchAgentExplanation } from '@/lib/agent-console-ai';
+import { bollingerSeries, computeChartIndicators } from '@/lib/chart-indicator-engine';
+import { buildExpertReads, type ExpertRead } from '@/lib/chart-expert-read';
+import { marketSessionState, type MarketSession } from '@/lib/market-session';
+import {
+  deriveUnifiedSearchOutcome,
+  fetchUnifiedAssetSuggestions,
+  type UnifiedAssetSuggestion,
+} from '@/lib/unified-asset-search';
+import { PIXEL, PIXEL_MONO, PIXEL_SANS, clockText, wonText, type FloorLine } from '@/lib/pixel-floor';
+import type { AnalysisMarket } from '@/lib/analysis-selection';
+import {
+  MARKET_LANES,
+  marketLaneForChartMarket,
+  type MarketLane,
+  type MarketLaneId,
+  type MarketPolicyKey,
+} from '@/lib/market-lanes';
+import { MarketRunControls } from './market-run-controls';
+import {
+  fetchUnifiedChartData,
+  normalizeUnifiedSymbol,
+  type UnifiedChartTimeframe,
+} from '@/lib/unified-chart-data';
+
+type LaneId = MarketLaneId;
+type MarketKey = MarketPolicyKey;
+type Exchange = 'bitget' | 'upbit' | 'kiwoom' | 'toss';
+
+type Lane = MarketLane & { symbol: string; name: string };
+
+const LANES: readonly Lane[] = MARKET_LANES.map((lane) => ({
+  ...lane,
+  symbol: lane.defaultSymbol,
+  name: lane.defaultName,
+}));
+
+/** 시장별 기본 종목(삼성전자·Apple·비트코인·BTCUSDT). */
+function defaultSymbols(): Record<LaneId, { symbol: string; name: string }> {
+  return {
+    KR: { symbol: laneById('KR').symbol, name: laneById('KR').name },
+    US: { symbol: laneById('US').symbol, name: laneById('US').name },
+    SPOT: { symbol: laneById('SPOT').symbol, name: laneById('SPOT').name },
+    FUTURES: { symbol: laneById('FUTURES').symbol, name: laneById('FUTURES').name },
+  };
+}
+
+/**
+ * 분석은 '완료된 봉'까지만 쓴다.
+ * 진행 중인 마지막 봉은 값이 계속 바뀌어 지표가 다시 그려지므로(repaint) 판정이 흔들린다.
+ */
+function closedCandleList<T extends { isClosed: boolean }>(list: T[]): T[] {
+  const closed = list.filter((candle) => candle.isClosed);
+  return closed.length >= 2 ? closed : list;
+}
+
+/** 시장·종목·시간봉 선택을 브라우저에 남겨 새로고침·탭 이동에도 같은 종목을 유지한다. */
+const FLOOR_SELECTION_KEY = 'pixel-floor-selection-v1';
+
+type FloorSelection = {
+  laneId: LaneId;
+  timeframe: UnifiedChartTimeframe;
+  symbols: Record<LaneId, { symbol: string; name: string }>;
+};
+
+function loadFloorSelection(): FloorSelection | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(FLOOR_SELECTION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      laneId?: unknown;
+      timeframe?: unknown;
+      symbols?: Partial<Record<LaneId, { symbol?: unknown; name?: unknown }>>;
+    } | null;
+    const symbols = defaultSymbols();
+    const stored = parsed?.symbols ?? {};
+    (Object.keys(symbols) as LaneId[]).forEach((id) => {
+      const entry = stored[id];
+      const symbol = typeof entry?.symbol === 'string' ? entry.symbol.trim() : '';
+      if (!symbol) return;
+      const name = typeof entry?.name === 'string' && entry.name.trim() ? entry.name.trim() : symbols[id].name;
+      symbols[id] = { symbol, name };
+    });
+    const laneId: LaneId = parsed?.laneId === 'US' || parsed?.laneId === 'SPOT' || parsed?.laneId === 'FUTURES' ? parsed.laneId : 'KR';
+    const timeframe = (CHART_TIMEFRAMES as readonly string[]).includes(String(parsed?.timeframe))
+      ? parsed?.timeframe as UnifiedChartTimeframe
+      : '1H';
+    return { laneId, timeframe, symbols };
+  } catch {
+    return null;
+  }
+}
+
+function saveFloorSelection(next: FloorSelection): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(FLOOR_SELECTION_KEY, JSON.stringify(next));
+  } catch {
+    /* 저장 실패는 무시한다 — 화면은 계속 동작해야 한다. */
+  }
+}
+
+const POLICY_MARKETS: readonly { key: MarketKey; label: string }[] = [
+  { key: 'domestic_stock', label: '국내주식' },
+  { key: 'us_stock', label: '미국주식' },
+  { key: 'crypto_spot', label: '코인현물' },
+  { key: 'crypto_futures', label: '코인선물' },
+];
+
+const CHART_TIMEFRAMES: readonly UnifiedChartTimeframe[] = ['1m', '5m', '15m', '1H', '4H', '1D'];
+
+const TIMEFRAME_LABELS: Record<UnifiedChartTimeframe, string> = {
+  '1m': '1분',
+  '3m': '3분',
+  '5m': '5분',
+  '15m': '15분',
+  '30m': '30분',
+  '1H': '1시간',
+  '4H': '4시간',
+  '1D': '일봉',
+};
+
+const STATUS_TONE: Record<ChartDataStatus, 'ok' | 'warn' | 'error' | 'idle'> = {
+  ok: 'ok',
+  delayed: 'warn',
+  stale: 'warn',
+  insufficient: 'idle',
+  unavailable: 'error',
+};
+
+const EMPTY_MARKETS: Record<MarketKey, boolean> = {
+  domestic_stock: false,
+  us_stock: false,
+  crypto_spot: false,
+  crypto_futures: false,
+};
+
+const SIGNAL_LABEL: Record<ChartBoardSignal, string> = { WATCH: '관찰', HOLD: '유지', EXIT: '이탈' };
+const SIGNAL_TONE: Record<ChartBoardSignal, 'ok' | 'warn' | 'idle'> = { WATCH: 'idle', HOLD: 'ok', EXIT: 'warn' };
+const PATTERN_STATUS_LABEL: Record<'candidate' | 'confirmed' | 'invalidated', string> = {
+  candidate: '형성 중',
+  confirmed: '확인됨',
+  invalidated: '무효',
+};
+function exchangesForMarkets(
+  marketEnabled: Record<MarketKey, boolean>,
+  broker: { domestic_stock: 'kiwoom' | 'toss'; us_stock: 'kiwoom' },
+): Record<Exchange, boolean> {
+  return {
+    bitget: marketEnabled.crypto_futures,
+    upbit: marketEnabled.crypto_spot,
+    kiwoom: (marketEnabled.domestic_stock && broker.domestic_stock === 'kiwoom')
+      || (marketEnabled.us_stock && broker.us_stock === 'kiwoom'),
+    toss: marketEnabled.domestic_stock && broker.domestic_stock === 'toss',
+  };
+}
+
+function laneById(id: LaneId): Lane {
+  return LANES.find((lane) => lane.id === id) ?? LANES[0];
+}
+
+function volumeText(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return '—';
+  if (value >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(2)}B`;
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(2)}M`;
+  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}K`;
+  return value.toLocaleString('ko-KR', { maximumFractionDigits: 2 });
+}
+
+/** 지표 값 표시 — 모르는 값은 0 이 아니라 '—' 로 쓴다. */
+function signedText(value: number | null | undefined, digits = 4): string {
+  if (value == null || !Number.isFinite(value)) return '—';
+  const text = Math.abs(value) < 1 ? value.toFixed(digits) : value.toFixed(2);
+  return value > 0 ? `+${text}` : text;
+}
+
+function ratioText(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return '—';
+  return `${value.toFixed(2)}배`;
+}
+
+export function TradingConsole({
+  variant = 'trading',
+  onOpenAutoTrading,
+  middleSlot,
+  baseConsoleLines: _baseConsoleLines,
+}: {
+  variant?: 'trading' | 'office';
+  onOpenAutoTrading: () => void;
+  /** 사무실 탭에서 차트와 차트 분석 사이에 들어가는 블록(평면도). */
+  middleSlot?: ReactNode;
+  /** 연구소 탭 서버 상태 줄(리서치·자동매매·리스크·주문). */
+  baseConsoleLines?: FloorLine[];
+}) {
+  // 마지막으로 보던 시장·종목·시간봉을 그대로 되살린다(없으면 기본값).
+  const [restoredSelection] = useState<FloorSelection | null>(() => loadFloorSelection());
+  const [laneId, setLaneId] = useState<LaneId>(() => restoredSelection?.laneId ?? 'KR');
+  const [timeframe, setTimeframe] = useState<UnifiedChartTimeframe>(() => restoredSelection?.timeframe ?? '1H');
+  const [symbols, setSymbols] = useState<Record<LaneId, { symbol: string; name: string }>>(() => restoredSelection?.symbols ?? defaultSymbols());
+  const [symbolInput, setSymbolInput] = useState(() => (restoredSelection?.symbols ?? defaultSymbols())[restoredSelection?.laneId ?? 'KR'].symbol);
+  const [symbolError, setSymbolError] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchText, setSearchText] = useState('');
+  const lane = laneById(laneId);
+  const market = lane.market;
+  const currentSymbol = symbols[laneId];
+
+  // 전체 차트 — 예전 화면으로 이동하지 않고, 이 팝업 안에서 차트만 크게 띄운다.
+  const [chartExpanded, setChartExpanded] = useState(false);
+  const [viewportHeight, setViewportHeight] = useState(0);
+
+  useEffect(() => {
+    if (!chartExpanded) return;
+    const sync = () => setViewportHeight(window.innerHeight);
+    sync();
+    window.addEventListener('resize', sync);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setChartExpanded(false);
+    };
+    window.addEventListener('keydown', onKey);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('resize', sync);
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [chartExpanded]);
+
+  // 선택이 바뀔 때마다 브라우저에 남긴다 — 시장별 종목이 서로 섞이지 않게.
+  useEffect(() => {
+    saveFloorSelection({ laneId, timeframe, symbols });
+  }, [laneId, timeframe, symbols]);
+
+  useEffect(() => {
+    setSymbolInput(symbols[laneId].symbol);
+    setSymbolError('');
+    setSearchOpen(false);
+  }, [laneId, symbols]);
+
+  // 입력이 멈춘 뒤에만 서버 검색을 보낸다(타이핑마다 요청하지 않음).
+  useEffect(() => {
+    if (!searchOpen) return;
+    const next = symbolInput.trim();
+    const timer = window.setTimeout(() => setSearchText(next), 250);
+    return () => window.clearTimeout(timer);
+  }, [symbolInput, searchOpen]);
+
+  const chartQuery = useQuery({
+    queryKey: ['unified-chart-data', market, currentSymbol.symbol, timeframe],
+    queryFn: ({ signal }) => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe, signal }),
+    enabled: Boolean(currentSymbol.symbol),
+    staleTime: 15_000,
+    // 갱신 주기: 분·시간봉 15초, 일봉 60초. 어느 쪽이든 "1분마다 갱신" 요구보다 빠르거나 같다.
+    refetchInterval: timeframe === '1D' ? 60_000 : 15_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
+    retry: 1,
+  });
+
+  const searchQuery = useQuery({
+    queryKey: ['floor-market-search', lane.id, searchText],
+    queryFn: ({ signal }) => fetchUnifiedAssetSuggestions({
+      q: searchText,
+      asset: lane.assetFilter,
+      market: lane.searchMarket,
+      limit: 20,
+      signal,
+    }),
+    enabled: searchOpen && searchText.length > 0,
+    staleTime: 30_000,
+    retry: 1,
+  });
+  const searchResults = searchQuery.data?.results ?? [];
+  const searchOutcome = searchQuery.data ? deriveUnifiedSearchOutcome(searchQuery.data) : null;
+  const searchStale = searchQuery.data?.stale === true || searchQuery.data?.partial === true;
+  const searchEmptyText = `'${searchText}' 와 일치하는 종목이 없습니다.`;
+
+  const statusQuery = useQuery({
+    queryKey: ['floor-trade-automation-status'],
+    queryFn: async ({ signal }) => {
+      const response = await authorizedFetch('/api/trade-automation/status', { cache: 'no-store', signal });
+      if (!response.ok) throw new Error('자동매매 상태를 확인할 수 없습니다.');
+      return await response.json() as TradeAutomationStatus;
+    },
+    staleTime: 10_000,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
+    retry: 1,
+  });
+
+  const status = statusQuery.data ?? null;
+  const policy = status?.policy ?? null;
+  const autoRun = resolveAutoRun(status);
+  const runState = autoRun?.state ?? null;
+  const running = autoRun?.running === true;
+
+  const [draftMarkets, setDraftMarkets] = useState<Record<MarketKey, boolean>>(EMPTY_MARKETS);
+  const [draftLoss, setDraftLoss] = useState('');
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [runBusy, setRunBusy] = useState(false);
+  const [confirmSave, setConfirmSave] = useState(false);
+  const [notice, setNotice] = useState('');
+
+  // 정책이 도착하면 초안을 동기화한다. 사용자가 고친 뒤에는 서버 재조회가 초안을 덮지 않는다.
+  const dirtyRef = useRef(false);
+  dirtyRef.current = dirty;
+  useEffect(() => {
+    if (!policy || dirtyRef.current) return;
+    setDraftMarkets({
+      domestic_stock: policy.marketEnabled?.domestic_stock === true,
+      us_stock: policy.marketEnabled?.us_stock === true,
+      crypto_spot: policy.marketEnabled?.crypto_spot === true,
+      crypto_futures: policy.marketEnabled?.crypto_futures === true,
+    });
+    setDraftLoss(typeof policy.dailyLossLimitPercent === 'number' ? String(policy.dailyLossLimitPercent) : '');
+  }, [policy]);
+
+  const candles = useMemo(
+    () => chartQuery.data?.normalization.candles ?? [],
+    [chartQuery.data],
+  );
+  // 정확도 규칙: 지표·판정은 완료 봉까지만 계산한다(진행 봉 repaint 제거).
+  const analysisCandles = useMemo(() => closedCandleList(candles), [candles]);
+  // 차트 요약 — 캔들이 2개 미만이면 null (가짜 분석 금지).
+  const summary = useMemo(() => summarizeChartForBoard(analysisCandles), [analysisCandles]);
+  const latest = candles.at(-1) ?? null;
+  const previous = candles.at(-2) ?? null;
+  // 공급자가 아직 채우지 않은 마지막 봉(시·고·저·종가 동일 + 거래량 0)은 거래량 0 이 아니라 '미제공'으로 본다.
+  const latestVolumeMissing = latest != null && latest.volume === 0
+    && latest.open === latest.close && latest.high === latest.low;
+  const changePercent = latest && previous && previous.close > 0
+    ? ((latest.close - previous.close) / previous.close) * 100
+    : null;
+  const dataStatus = chartDataStatus(chartQuery.data, chartQuery.isError);
+  const latestTime = latestCandleSourceTimeMs(chartQuery.data);
+  const sourceTime = latest?.sourceTime ?? (latestTime == null ? null : new Date(latestTime).toISOString());
+
+  // --- 시장 상태(장중/장 마감) + 마지막 갱신 시각 -----------------------------
+  // 장이 끝나서 봉이 오래된 것을 '데이터 지연'으로 잘못 표시하지 않기 위해 쓴다.
+  const session = useMemo<MarketSession>(
+    () => marketSessionState(market),
+    // 1분마다 다시 계산해 장 시작·마감 라벨이 따라가게 한다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [market, chartQuery.dataUpdatedAt],
+  );
+  const lastUpdatedLabel = chartQuery.dataUpdatedAt > 0
+    ? clockText(new Date(chartQuery.dataUpdatedAt).toISOString())
+    : '—';
+
+  // --- 실시간분석 10항목(실제 지표값 기반) ------------------------------------
+  const expertIndicators = useMemo(
+    () => (analysisCandles.length > 0 ? computeChartIndicators(analysisCandles) : null),
+    [analysisCandles],
+  );
+  const expertReads = useMemo<ExpertRead[]>(() => {
+    if (!summary || !expertIndicators) return [];
+    const latestPoint = expertIndicators.latest;
+    const previousPoint = expertIndicators.points.at(-2) ?? null;
+    return buildExpertReads({
+      summary,
+      sma5: latestPoint?.sma5 ?? null,
+      sma20: latestPoint?.sma20 ?? null,
+      sma60: latestPoint?.sma60 ?? null,
+      macdHistogram: latestPoint?.macdHistogram ?? null,
+      macdHistogramPrev: previousPoint?.macdHistogram ?? null,
+      atr14: latestPoint?.atr14 ?? null,
+      market,
+      timeframeLabel: TIMEFRAME_LABELS[timeframe],
+    });
+  }, [summary, expertIndicators, market, timeframe]);
+
+  // --- 타임프레임별 분석(분봉·시간봉·일봉을 각각 따로 계산) -------------------
+  const mtf5m = useQuery({
+    queryKey: ['floor-mtf', market, currentSymbol.symbol, '5m'],
+    queryFn: ({ signal }) => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '5m', signal, timeoutMs: 12_000 }),
+    enabled: variant === 'office' && Boolean(currentSymbol.symbol) && timeframe !== '5m',
+    staleTime: 60_000,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
+    retry: 0,
+  });
+  const mtf1m = useQuery({
+    queryKey: ['floor-mtf', market, currentSymbol.symbol, '1m'],
+    queryFn: ({ signal }) => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '1m', signal, timeoutMs: 12_000 }),
+    enabled: variant === 'office' && Boolean(currentSymbol.symbol) && timeframe !== '1m',
+    staleTime: 45_000,
+    refetchInterval: 45_000,
+    refetchOnWindowFocus: true,
+    retry: 0,
+  });
+  const mtf15m = useQuery({
+    queryKey: ['floor-mtf', market, currentSymbol.symbol, '15m'],
+    queryFn: ({ signal }) => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '15m', signal, timeoutMs: 12_000 }),
+    enabled: variant === 'office' && Boolean(currentSymbol.symbol) && timeframe !== '15m',
+    staleTime: 60_000,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
+    retry: 0,
+  });
+  const mtf4h = useQuery({
+    queryKey: ['floor-mtf', market, currentSymbol.symbol, '4H'],
+    queryFn: ({ signal }) => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '4H', signal, timeoutMs: 12_000 }),
+    enabled: variant === 'office' && Boolean(currentSymbol.symbol) && timeframe !== '4H',
+    staleTime: 120_000,
+    refetchInterval: 120_000,
+    refetchOnWindowFocus: true,
+    retry: 0,
+  });
+  const mtf1h = useQuery({
+    queryKey: ['floor-mtf', market, currentSymbol.symbol, '1H'],
+    queryFn: ({ signal }) => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '1H', signal, timeoutMs: 12_000 }),
+    enabled: variant === 'office' && Boolean(currentSymbol.symbol) && timeframe !== '1H',
+    staleTime: 60_000,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
+    retry: 0,
+  });
+  const mtf1d = useQuery({
+    queryKey: ['floor-mtf', market, currentSymbol.symbol, '1D'],
+    queryFn: ({ signal }) => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '1D', signal, timeoutMs: 12_000 }),
+    enabled: variant === 'office' && Boolean(currentSymbol.symbol) && timeframe !== '1D',
+    staleTime: 60_000,
+    refetchInterval: 120_000,
+    refetchOnWindowFocus: true,
+    retry: 0,
+  });
+
+  const multiTimeframe = useMemo<TimeframeRow[]>(() => {
+    const pick = (
+      key: TimeframeKey,
+      label: string,
+      data: typeof mtf5m.data,
+      isError: boolean,
+    ): TimeframeRow => {
+      if (timeframe === key) return { key, label, summary, status: dataStatus };
+      return {
+        key,
+        label,
+        summary: summarizeChartForBoard(closedCandleList(data?.normalization.candles ?? [])),
+        status: chartDataStatus(data, isError),
+      };
+    };
+    return [
+      pick('1m', '1분봉', mtf1m.data, mtf1m.isError),
+      pick('5m', '5분봉', mtf5m.data, mtf5m.isError),
+      pick('15m', '15분봉', mtf15m.data, mtf15m.isError),
+      pick('1H', '1시간봉', mtf1h.data, mtf1h.isError),
+      pick('4H', '4시간봉', mtf4h.data, mtf4h.isError),
+      pick('1D', '일봉', mtf1d.data, mtf1d.isError),
+    ];
+  }, [timeframe, summary, dataStatus, mtf1m.data, mtf1m.isError, mtf5m.data, mtf5m.isError, mtf15m.data, mtf15m.isError, mtf1h.data, mtf1h.isError, mtf4h.data, mtf4h.isError, mtf1d.data, mtf1d.isError]);
+
+  // --- 차트 지표 토글 -------------------------------------------------------
+  const [showMas, setShowMas] = useState(true);
+  const [showBollinger, setShowBollinger] = useState(true);
+  const [showVolume, setShowVolume] = useState(true);
+  const indicatorResult = useMemo(
+    () => (showBollinger && candles.length > 0 ? computeChartIndicators(candles) : null),
+    [candles, showBollinger],
+  );
+  const bollinger = useMemo(
+    () => (indicatorResult ? bollingerSeries(indicatorResult) : undefined),
+    [indicatorResult],
+  );
+
+  // --- 에이전트 콘솔 피드 ---------------------------------------------------
+  const [feedLines, setFeedLines] = useState<AgentFeedLine[]>([]);
+  const [aiState, setAiState] = useState<{
+    status: 'idle' | 'loading' | 'ok' | 'error';
+    provider: string | null;
+    model: string | null;
+    message: string | null;
+  }>({ status: 'idle', provider: null, model: null, message: null });
+
+  const feedIdRef = useRef(1);
+  const nextFeedId = () => {
+    feedIdRef.current += 1;
+    return feedIdRef.current;
+  };
+  const feedContextKey = `${market}|${currentSymbol.symbol}|${timeframe}`;
+  const previousFeedKeyRef = useRef('');
+  const previousSummaryRef = useRef<ChartBoardSummary | null>(null);
+  const previousStatusRef = useRef<ChartDataStatus | null>(null);
+
+  useEffect(() => {
+    const now = Date.now();
+    const push = (drafts: AgentFeedDraft[]) => {
+      if (drafts.length === 0) return;
+      setFeedLines((current) => appendFeedLines(current, drafts, now, nextFeedId));
+    };
+
+    if (previousFeedKeyRef.current !== feedContextKey) {
+      previousFeedKeyRef.current = feedContextKey;
+      previousSummaryRef.current = null;
+      previousStatusRef.current = null;
+      // 종목·시장·시간봉이 바뀌면 이전 종목의 분석 줄은 지운다.
+      // (비트코인을 눌렀는데 삼성전자 줄이 그대로 남던 문제)
+      setFeedLines([]);
+      setAiState({ status: 'idle', provider: null, model: null, message: null });
+      push([contextLine({
+        displayName: currentSymbol.name,
+        symbol: currentSymbol.symbol,
+        timeframeLabel: TIMEFRAME_LABELS[timeframe],
+      })]);
+    }
+
+    if (previousStatusRef.current !== dataStatus) {
+      const line = dataStatusLine(previousStatusRef.current, dataStatus);
+      previousStatusRef.current = dataStatus;
+      if (line) push([line]);
+    }
+
+    if (!analysisAllowed(dataStatus)) {
+      previousSummaryRef.current = summary;
+      return;
+    }
+
+    push(chartDiffLines(previousSummaryRef.current, summary));
+    previousSummaryRef.current = summary;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [feedContextKey, summary, dataStatus, currentSymbol.name, currentSymbol.symbol, timeframe]);
+
+  // --- 1분마다 현재 상태 한 줄(실제 지표값) 남기기 --------------------------
+  // 값이 그대로여도 "1분마다 갱신" 요구대로 한 줄씩 쌓는다. 인용하는 값은
+  // 요약(summary)의 종가·등락률과 실제 MA20 뿐이고, 없으면 '확인 불가'로 쓴다.
+  const minuteSnapshotRef = useRef({
+    ready: false,
+    timeframeLabel: '',
+    latestClose: 0,
+    changePercent: null as number | null,
+    sma20: null as number | null,
+    rsi14: null as number | null,
+  });
+  minuteSnapshotRef.current = {
+    ready: variant === 'office' && summary != null && analysisAllowed(dataStatus),
+    timeframeLabel: TIMEFRAME_LABELS[timeframe],
+    latestClose: summary?.latestClose ?? 0,
+    changePercent: summary?.changePercent ?? null,
+    sma20: expertIndicators?.latest?.sma20 ?? null,
+    rsi14: summary?.rsi14 ?? null,
+  };
+
+  useEffect(() => {
+    if (variant !== 'office') return;
+    const timer = window.setInterval(() => {
+      const snapshot = minuteSnapshotRef.current;
+      if (!snapshot.ready) return;
+      const draft = minuteSnapshotLine({
+        timeframeLabel: snapshot.timeframeLabel,
+        latestClose: snapshot.latestClose,
+        changePercent: snapshot.changePercent,
+        sma20: snapshot.sma20,
+        rsi14: snapshot.rsi14,
+      });
+      setFeedLines((current) => appendFeedLines(current, [draft], Date.now(), nextFeedId, 60, { skipDedupe: true }));
+    }, 60_000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [variant, feedContextKey]);
+
+  // LLM 해설 — 이벤트(서명 변화)에서만 한 콜. 실패하면 규칙 기반 줄로 대체한다.
+  const aiSignature = variant === 'office' && summary && analysisAllowed(dataStatus)
+    ? explanationSignature({
+        market,
+        symbol: currentSymbol.symbol,
+        timeframe,
+        lastCandleTime: latest?.time ?? latestTime,
+        summary,
+      })
+    : null;
+
+  useEffect(() => {
+    if (!aiSignature || !summary) return;
+    const controller = new AbortController();
+    setAiState({ status: 'loading', provider: null, model: null, message: null });
+    void fetchAgentExplanation({
+      market,
+      symbol: currentSymbol.symbol,
+      displayName: currentSymbol.name,
+      timeframe,
+      timeframeLabel: TIMEFRAME_LABELS[timeframe],
+      summary,
+      dataStatusLabel: DATA_STATUS_TEXT[dataStatus],
+      lastCandleTime: latest?.time ?? latestTime,
+      signal: controller.signal,
+    }).then((result) => {
+      if (controller.signal.aborted) return;
+      const now = Date.now();
+      if (result.ok) {
+        setAiState({
+          status: 'ok',
+          provider: result.value.provider,
+          model: result.value.model,
+          message: result.value.cached ? '캐시 재사용' : null,
+        });
+        const drafts: AgentFeedDraft[] = result.value.lines.map((text) => ({
+          dept: 'market',
+          kind: '분석',
+          text,
+          tone: 'idle',
+        }));
+        setFeedLines((current) => appendFeedLines(current, drafts, now, nextFeedId));
+        return;
+      }
+      // AI 해설이 실패해도 화면에는 오류 문구를 남기지 않는다.
+      // 규칙 기반(실제 지표값) 줄이 이미 쌓여 있으므로 그 값만 그대로 보여준다.
+      if (result.failure.code === 'AI_CONSOLE_COOLDOWN' || result.failure.code === 'AI_CONSOLE_ABORTED') return;
+      setAiState({ status: 'idle', provider: null, model: null, message: null });
+    });
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aiSignature]);
+
+  const activity = status?.marketActivityByMarket?.[lane.policyKey];
+  const autoStateText = runState ? AUTO_RUN_STATE_LABELS[runState] : statusQuery.isLoading ? '확인 중' : statusQuery.isError ? '확인 불가' : '확인 불가';
+  const marketSwitchState = policy?.emergencyStopped || policy?.newEntriesStopped ? '재개 준비 필요' : autoStateText;
+
+  function applySymbol() {
+    const normalized = normalizeUnifiedSymbol(market, symbolInput);
+    if (!normalized) {
+      setSymbolError('유효한 심볼을 입력하세요.');
+      return;
+    }
+    setSymbolError('');
+    setSearchOpen(false);
+    setSymbols((current) => ({
+      ...current,
+      [laneId]: {
+        symbol: normalized,
+        name: normalized === current[laneId].symbol ? current[laneId].name : symbolInput.trim() || normalized,
+      },
+    }));
+  }
+
+  // 검색 결과 선택: 대표종목 칩 없이, 이 시장 거래소 전체 목록에서 고른 종목으로 차트를 바꾼다.
+  function selectSuggestion(item: UnifiedAssetSuggestion) {
+    const normalized = normalizeUnifiedSymbol(market, item.ticker ?? item.symbol ?? item.productCode);
+    if (!normalized) {
+      setSymbolError('이 종목의 심볼을 확인할 수 없습니다. 심볼을 직접 입력하세요.');
+      return;
+    }
+    setSymbolError('');
+    setSearchOpen(false);
+    setSearchText('');
+    setSymbolInput(normalized);
+    setSymbols((current) => ({
+      ...current,
+      [laneId]: {
+        symbol: normalized,
+        name: item.displayName || item.koreanName || normalized,
+      },
+    }));
+  }
+
+  function toggleDraftMarket(key: MarketKey) {
+    setDirty(true);
+    setDraftMarkets((current) => ({ ...current, [key]: !current[key] }));
+  }
+
+  function changeDraftLoss(next: string) {
+    setDirty(true);
+    setDraftLoss(next);
+  }
+
+  async function savePolicy() {
+    if (!policy || saving) return;
+    const loss = Number(draftLoss);
+    if (!Number.isFinite(loss) || loss < 0.1 || loss > 5) {
+      setNotice('일일 손실한도는 0.1% ~ 5% 사이로 입력하세요.');
+      return;
+    }
+    setSaving(true);
+    setNotice('');
+    try {
+      const broker = {
+        domestic_stock: policy.stockBrokerByMarket?.domestic_stock === 'toss' ? 'toss' as const : 'kiwoom' as const,
+        us_stock: 'kiwoom' as const,
+      };
+      const response = await authorizedFetch('/api/trade-automation/policy', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...policy,
+          mode: 'automatic',
+          marketEnabled: draftMarkets,
+          stockBrokerByMarket: broker,
+          exchangeEnabled: exchangesForMarkets(draftMarkets, broker),
+          dailyLossLimitPercent: loss,
+          confirmation: { acknowledged: true },
+        }),
+      });
+      const payload = await response.json().catch(() => null) as { policy?: TradeAutomationStatus['policy']; error?: string } | null;
+      if (!response.ok) {
+        throw new Error(payload?.error === 'MEMBER_TRADING_RESUME_REQUIRED'
+          ? '즉시정지 상태입니다. 자동매매 화면에서 재개 준비를 먼저 해주세요.'
+          : payload?.error === 'AUTOMATIC_TRADING_CONFIRMATION_REQUIRED'
+            ? '자동매매 확인이 필요합니다. 자동매매 화면에서 확인 후 저장하세요.'
+            : '자동매매 설정을 저장하지 못했습니다.');
+      }
+      setDirty(false);
+      setConfirmSave(false);
+      setNotice('자동매매 설정을 저장했습니다.');
+      await statusQuery.refetch();
+      void payload;
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : '자동매매 설정을 저장하지 못했습니다.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function toggleRun() {
+    if (runBusy || !status) return;
+    setRunBusy(true);
+    setNotice('');
+    try {
+      const response = await authorizedFetch('/api/trade-automation/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ running: !running }),
+      });
+      const payload = await response.json().catch(() => null) as { error?: string; liveMarkets?: string[] } | null;
+      if (response.status === 409 && payload?.error === 'AUTO_RUN_LIVE_CONFIRMATION_REQUIRED') {
+        setNotice('실거래 시장은 자동매매 화면에서 한 번 확인해야 작동할 수 있습니다.');
+        return;
+      }
+      if (response.status === 409 && payload?.error === 'GLOBAL_EMERGENCY_STOP_ACTIVE') {
+        setNotice('전역 긴급정지가 켜져 있어 자동 실행을 시작할 수 없습니다. 안전 게이트 해제 후 다시 시도해 주세요.');
+        return;
+      }
+      if (!response.ok) throw new Error('자동 실행 상태를 바꾸지 못했습니다.');
+      setNotice(running ? '자동 실행을 정지했습니다.' : '자동 실행을 작동했습니다.');
+      await statusQuery.refetch();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : '자동 실행 상태를 바꾸지 못했습니다.');
+    } finally {
+      setRunBusy(false);
+    }
+  }
+
+  const switchDisabled = !policy || saving || Boolean(policy.emergencyStopped || policy.newEntriesStopped);
+
+  // 장 마감 때문에 봉이 오래된 경우는 '오래된 데이터'가 아니라 '장 마감'으로 쓴다.
+  const chartClosedStale = session.open === false && (dataStatus === 'stale' || dataStatus === 'delayed');
+  const chartStatusLabel = chartClosedStale ? '장 마감' : chartDataStatusLabel(dataStatus);
+  const chartStatusTone = chartClosedStale ? 'idle' : STATUS_TONE[dataStatus];
+
+  return (
+    <div data-testid="trading-console" style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
+      {/* 최상단: 4시장 선택 */}
+      <section aria-label="4시장 선택" data-testid="trading-market-selector">
+        <PixelTabs<LaneId>
+          value={laneId}
+          onChange={(next) => setLaneId(next)}
+          tabs={LANES.map((item) => ({ id: item.id, label: item.label }))}
+        />
+      </section>
+
+      {/* 차트 */}
+      <PixelPanel
+        title={`차트 · ${lane.label}`}
+        right={<PixelChip tone={chartStatusTone}>{chartStatusLabel}</PixelChip>}
+        bodyStyle={{ padding: 0 }}
+      >
+        <div style={{ padding: 8, borderBottom: `1px solid ${PIXEL.line}`, display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+            <input
+              aria-label="종목 검색"
+              role="combobox"
+              aria-expanded={searchOpen}
+              aria-controls="floor-symbol-search-results"
+              aria-autocomplete="list"
+              value={symbolInput}
+              onFocus={(event) => { setSearchOpen(true); event.currentTarget.select(); }}
+              onChange={(event) => { setSymbolInput(event.target.value); setSearchOpen(true); }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') applySymbol();
+                if (event.key === 'Escape') { setSearchOpen(false); setSearchText(''); }
+              }}
+              placeholder={`${lane.label} 종목 검색 (예: ${lane.symbol})`}
+              style={{
+                flex: 1,
+                minWidth: 0,
+                height: 32,
+                padding: '0 8px',
+                border: `1px solid ${PIXEL.line}`,
+                background: PIXEL.bg,
+                color: PIXEL.text,
+                fontFamily: PIXEL_MONO,
+                fontSize: 12,
+              }}
+            />
+            <PixelButton tone="gold" onClick={applySymbol}>적용</PixelButton>
+          </div>
+          {symbolError ? <p role="alert" style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.red }}>{symbolError}</p> : null}
+          {searchOpen ? (
+            <div
+              id="floor-symbol-search-results"
+              role="listbox"
+              aria-label={`${lane.label} 검색 결과`}
+              data-testid="trading-symbol-search"
+              style={{ border: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt, maxHeight: 224, overflowY: 'auto' }}
+            >
+              <p style={{ margin: 0, padding: '5px 8px', borderBottom: `1px solid ${PIXEL.line}`, fontFamily: PIXEL_MONO, fontSize: 9.5, lineHeight: 1.6, color: PIXEL.textMuted }}>
+                {lane.label} 거래소 전체 종목에서 검색합니다. 고르면 차트가 그 종목으로 바뀝니다.
+              </p>
+              {searchText.length === 0 ? (
+                <p style={{ margin: 0, padding: '8px', fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted }}>
+                  종목명 또는 심볼을 입력하세요. (예: {lane.defaultName}, {lane.symbol})
+                </p>
+              ) : searchQuery.isError ? (
+                <div style={{ padding: '8px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10.5, lineHeight: 1.7, color: PIXEL.red }}>
+                    {searchQuery.error instanceof Error ? searchQuery.error.message : '검색 결과를 불러오지 못했습니다.'}
+                  </p>
+                  <div>
+                    <PixelButton onClick={() => void searchQuery.refetch()}>다시 시도</PixelButton>
+                  </div>
+                </div>
+              ) : searchQuery.isLoading ? (
+                <p style={{ margin: 0, padding: '8px', fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted }}>검색 중</p>
+              ) : searchOutcome === 'RESULTS_AVAILABLE' ? (
+                <>
+                  <p style={{ margin: 0, padding: '4px 8px', fontFamily: PIXEL_MONO, fontSize: 9.5, color: PIXEL.textMuted }}>
+                    {searchResults.length}건{searchStale ? ' · 일부 거래소 목록은 읽지 못했습니다' : ''}
+                  </p>
+                  {searchResults.map((item) => {
+                    const rawSymbol = item.ticker ?? item.symbol ?? item.productCode;
+                    const selected = currentSymbol.symbol === normalizeUnifiedSymbol(market, rawSymbol);
+                    return (
+                      <button
+                        key={`${item.market}:${item.id}`}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => selectSuggestion(item)}
+                        style={{
+                          width: '100%',
+                          minHeight: 36,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 8,
+                          padding: '4px 8px',
+                          border: 'none',
+                          borderTop: `1px solid ${PIXEL.line}`,
+                          background: selected ? PIXEL.bg : 'transparent',
+                          color: PIXEL.text,
+                          textAlign: 'left',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <span style={{ flex: 1, minWidth: 0, fontFamily: PIXEL_SANS, fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {item.displayName || item.koreanName || rawSymbol}
+                        </span>
+                        <span style={{ fontFamily: PIXEL_MONO, fontSize: 10.5, color: selected ? PIXEL.gold : PIXEL.textMuted }}>{rawSymbol}</span>
+                        <span style={{ fontFamily: PIXEL_MONO, fontSize: 9, color: PIXEL.textMuted }}>{item.exchange}</span>
+                      </button>
+                    );
+                  })}
+                </>
+              ) : searchOutcome === 'NO_MATCH' ? (
+                <p style={{ margin: 0, padding: '8px', fontFamily: PIXEL_MONO, fontSize: 10.5, lineHeight: 1.7, color: PIXEL.textMuted }}>
+                  {searchEmptyText} 심볼을 직접 입력하고 적용을 눌러도 됩니다.
+                </p>
+              ) : searchOutcome === 'PROVIDER_UNAVAILABLE' ? (
+                <div style={{ padding: '8px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10.5, lineHeight: 1.7, color: PIXEL.textMuted }}>
+                    거래소 목록을 일부만 읽었습니다. 결과가 비어 있을 수 있으니 잠시 후 다시 시도하세요.
+                  </p>
+                  <div>
+                    <PixelButton onClick={() => void searchQuery.refetch()}>다시 시도</PixelButton>
+                  </div>
+                </div>
+              ) : (
+                <p style={{ margin: 0, padding: '8px', fontFamily: PIXEL_MONO, fontSize: 10.5, lineHeight: 1.7, color: PIXEL.textMuted }}>
+                  검색 데이터를 읽지 못했습니다. 심볼을 직접 입력해 적용할 수 있습니다.
+                </p>
+              )}
+            </div>
+          ) : null}
+          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+            {CHART_TIMEFRAMES.map((item) => {
+              const selected = item === timeframe;
+              return (
+                <button
+                  key={item}
+                  type="button"
+                  aria-pressed={selected}
+                  data-testid={`tf-tab-${item}`}
+                  onClick={() => setTimeframe(item)}
+                  style={{
+                    minHeight: 26,
+                    padding: '0 8px',
+                    border: `1px solid ${selected ? PIXEL.gold : PIXEL.line}`,
+                    background: selected ? PIXEL.panelAlt : PIXEL.bg,
+                    color: selected ? PIXEL.gold : PIXEL.textMuted,
+                    fontFamily: PIXEL_SANS,
+                    fontSize: 11,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {TIMEFRAME_LABELS[item]}
+                </button>
+              );
+            })}
+            <span aria-hidden="true" style={{ width: 1, alignSelf: 'stretch', margin: '2px 2px', background: PIXEL.line }} />
+            {([
+              { id: 'ma', label: 'MA', on: showMas, toggle: () => setShowMas((value) => !value) },
+              { id: 'bollinger', label: '볼린저', on: showBollinger, toggle: () => setShowBollinger((value) => !value) },
+              { id: 'volume', label: '거래량', on: showVolume, toggle: () => setShowVolume((value) => !value) },
+            ] as const).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={item.on}
+                onClick={item.toggle}
+                data-testid={`chart-indicator-${item.id}`}
+                style={{
+                  minHeight: 26,
+                  padding: '0 8px',
+                  border: `1px solid ${item.on ? PIXEL.blue : PIXEL.line}`,
+                  background: item.on ? 'rgba(77,157,255,0.10)' : PIXEL.bg,
+                  color: item.on ? PIXEL.blue : PIXEL.textMuted,
+                  fontFamily: PIXEL_SANS,
+                  fontSize: 11,
+                  cursor: 'pointer',
+                }}
+              >
+                {item.label}
+              </button>
+            ))}
+            <span style={{ marginLeft: 'auto', alignSelf: 'center', fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
+              {chartQuery.data?.provider ?? '공급자 확인 중'}
+            </span>
+          </div>
+        </div>
+
+        <div style={{ minHeight: 300, padding: 4, background: PIXEL.bg }}>
+          {chartQuery.isLoading ? (
+            <ChartNotice text="차트 불러오는 중" tone="idle" />
+          ) : chartQuery.isError ? (
+            <ChartNotice
+              text={chartQuery.error instanceof Error ? chartQuery.error.message : '차트 데이터를 불러오지 못했습니다.'}
+              tone="error"
+              action={<PixelButton onClick={() => void chartQuery.refetch()}>다시 시도</PixelButton>}
+            />
+          ) : candles.length === 0 ? (
+            <ChartNotice text="표시할 캔들이 없습니다. 심볼과 시간봉을 확인하세요." tone="idle" />
+          ) : (
+            <PriceChart
+              candles={candles}
+              visibleMas={showMas ? undefined : []}
+              bollinger={showBollinger ? bollinger : undefined}
+              showVolume={showVolume}
+              resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`}
+            />
+          )}
+        </div>
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 8, padding: '6px 8px', borderTop: `1px solid ${PIXEL.line}`, fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted, textAlign: 'center' }}>
+          <span style={{ color: PIXEL.text }}>{currentSymbol.name} · {currentSymbol.symbol}</span>
+          <span>{formatChartPrice(latest?.close, market)}</span>
+          <span style={{ color: changePercent == null ? PIXEL.textMuted : changePercent >= 0 ? PIXEL.green : PIXEL.red }}>
+            직전 봉 대비 {formatChartPercent(changePercent)}
+          </span>
+          <span>{sourceTime ? `최근 봉 ${clockText(sourceTime)}` : '최근 봉 —'}</span>
+          <button
+            type="button"
+            aria-expanded={chartExpanded}
+            onClick={() => setChartExpanded(true)}
+            style={{
+              minHeight: 24,
+              padding: '0 8px',
+              border: `1px solid ${PIXEL.goldDim}`,
+              background: PIXEL.panelAlt,
+              color: PIXEL.gold,
+              fontFamily: PIXEL_SANS,
+              fontSize: 10.5,
+              cursor: 'pointer',
+            }}
+          >
+            전체 차트
+          </button>
+        </div>
+      </PixelPanel>
+
+      {/* 사무실 탭: 차트 아래에 평면도가 들어온다 */}
+      {variant === 'office' ? middleSlot : null}
+
+      {/* 대시보드 · 자동매매 간단 설정은 트레이딩 탭 전용 */}
+      {variant === 'trading' ? (
+        <>
+          {notice ? (
+            <p
+              role="status"
+              data-testid="trading-notice"
+              style={{ margin: '0 0 6px', padding: '6px 8px', border: `1px solid ${PIXEL.line}`, background: PIXEL.shell, fontFamily: PIXEL_SANS, fontSize: 11, lineHeight: 1.5, color: PIXEL.text }}
+            >
+              {notice}
+            </p>
+          ) : null}
+          <MarketRunControls
+            marketEnabled={(policy?.marketEnabled ?? {}) as Record<string, boolean>}
+            blocked={Boolean(policy?.emergencyStopped || policy?.newEntriesStopped)}
+            onChanged={() => { void statusQuery.refetch(); }}
+          />
+          <TradingDashboard
+            running={running}
+            runBusy={runBusy}
+            statusLoading={statusQuery.isLoading}
+            capitalKrw={policy?.totalCapitalKrw ?? null}
+            marketLabel={lane.label}
+            candles={candles ?? []}
+            onToggleRun={() => void toggleRun()}
+            onOpenSettings={onOpenAutoTrading}
+            blocked={Boolean(policy?.emergencyStopped || policy?.newEntriesStopped)}
+            onResumed={() => { void statusQuery.refetch(); }}
+            futures={laneId === 'FUTURES'}
+            capitalSharePercent={policy?.maxAssetPercent ?? null}
+            policyLeverage={policy?.bitgetLeverage ?? null}
+          />
+
+        </>
+      ) : null}
+
+      {/* 연구소 탭: 종합분석 → 실시간분석 (전광판·캐릭터 평면도 제거) */}
+      {variant === 'office' ? (
+        <>
+          <LiveAgentConsole
+            market={market}
+            lines={feedLines}
+            contextLabel={`${currentSymbol.name} ${currentSymbol.symbol} · ${TIMEFRAME_LABELS[timeframe]}`}
+            ai={aiState}
+            summary={summary}
+            dataStatus={dataStatus}
+            session={session}
+            lastUpdatedLabel={lastUpdatedLabel}
+          />
+          <ChartAnalysisPanel
+            summary={summary}
+            market={market}
+            laneLabel={lane.label}
+            displayName={currentSymbol.name}
+            symbol={currentSymbol.symbol}
+            timeframe={timeframe}
+            dataStatus={dataStatus}
+            chartFailed={chartQuery.isError}
+            volumeRatioMissing={latestVolumeMissing}
+            session={session}
+            lastUpdatedLabel={lastUpdatedLabel}
+            expertReads={expertReads}
+            multiTimeframe={multiTimeframe}
+          />
+        </>
+      ) : null}
+
+      {/* 전체 차트 — 예전 화면으로 가지 않고, 이 팝업에서 차트만 크게 보여준다. */}
+      {chartExpanded && typeof document !== 'undefined'
+        ? createPortal(
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="전체 차트"
+              data-testid="full-chart-modal"
+              style={{
+                position: 'fixed',
+                inset: 0,
+                zIndex: 90,
+                display: 'flex',
+                flexDirection: 'column',
+                background: 'rgba(4,6,10,0.97)',
+                color: PIXEL.text,
+                fontFamily: PIXEL_SANS,
+              }}
+            >
+              <header
+                style={{
+                  flexShrink: 0,
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8,
+                  padding: '8px 10px',
+                  borderBottom: `1px solid ${PIXEL.line}`,
+                  background: PIXEL.shell,
+                  textAlign: 'center',
+                }}
+              >
+                <strong style={{ fontSize: 14, color: PIXEL.text }}>
+                  {currentSymbol.name} · {currentSymbol.symbol}
+                </strong>
+                <span style={{ fontFamily: PIXEL_MONO, fontSize: 11, color: PIXEL.textMuted }}>
+                  {lane.label} · {TIMEFRAME_LABELS[timeframe]} · {formatChartPrice(latest?.close, market)}
+                </span>
+                <span style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'center' }}>
+                  {CHART_TIMEFRAMES.map((item) => (
+                    <button
+                      key={item}
+                      type="button"
+                      aria-pressed={item === timeframe}
+                      onClick={() => setTimeframe(item)}
+                      style={{
+                        minHeight: 24,
+                        padding: '0 8px',
+                        border: `1px solid ${item === timeframe ? PIXEL.gold : PIXEL.line}`,
+                        background: item === timeframe ? PIXEL.panelAlt : PIXEL.bg,
+                        color: item === timeframe ? PIXEL.gold : PIXEL.textMuted,
+                        fontFamily: PIXEL_SANS,
+                        fontSize: 11,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {TIMEFRAME_LABELS[item]}
+                    </button>
+                  ))}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setChartExpanded(false)}
+                  style={{
+                    minHeight: 26,
+                    marginLeft: 'auto',
+                    padding: '0 10px',
+                    border: `1px solid ${PIXEL.line}`,
+                    background: PIXEL.panel,
+                    color: PIXEL.text,
+                    fontFamily: PIXEL_SANS,
+                    fontSize: 12,
+                    cursor: 'pointer',
+                  }}
+                >
+                  닫기
+                </button>
+              </header>
+              <div style={{ flex: 1, minHeight: 0, padding: 6, display: 'flex', flexDirection: 'column' }}>
+                {candles.length === 0 ? (
+                  <ChartNotice text="표시할 캔들이 없습니다. 심볼과 시간봉을 확인하세요." tone="idle" />
+                ) : (
+                  <PriceChart
+                    candles={candles}
+                    visibleMas={showMas ? undefined : []}
+                    bollinger={showBollinger ? bollinger : undefined}
+                    showVolume={showVolume}
+                    height={Math.max(260, (viewportHeight || 720) - 112)}
+                    resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`}
+                  />
+                )}
+              </div>
+              <footer
+                style={{
+                  flexShrink: 0,
+                  padding: '6px 10px',
+                  borderTop: `1px solid ${PIXEL.line}`,
+                  fontFamily: PIXEL_MONO,
+                  fontSize: 10.5,
+                  color: PIXEL.textMuted,
+                  textAlign: 'center',
+                }}
+              >
+                드래그로 옆으로 이동 · 휠·핀치로 확대·축소 (위아래 고정) · ESC 로 닫기
+              </footer>
+            </div>,
+            document.body,
+          )
+        : null}
+    </div>
+  );
+}
+
+/**
+ * AGENT CONSOLE — 선택 종목 기준 종합분석.
+ * 표시 규칙:
+ * - 제목은 '종합분석' 하나만 둔다(전체/분석/점검 필터, 접기 버튼 없음).
+ * - 리스트는 위에서 아래로 흐른다(오래된 줄이 위, 새 줄이 아래). 새 줄이 오면 아래로 따라간다.
+ * - 줄 모양은 "AI · 5분봉 MA20 47,592 아래로 눌려 있어요" 처럼 한 줄로 읽힌다.
+ * - 서버 운영 상태 줄(baseLines)은 종목과 무관하므로 여기에 섞지 않는다.
+ */
+const CONSOLE_SPEAKER = 'AI';
+
+function LiveAgentConsole({
+  market,
+  lines,
+  contextLabel,
+  ai,
+  summary,
+  dataStatus,
+  session,
+  lastUpdatedLabel,
+}: {
+  market: AnalysisMarket;
+  lines: AgentFeedLine[];
+  contextLabel: string;
+  ai: { status: 'idle' | 'loading' | 'ok' | 'error'; provider: string | null; model: string | null; message: string | null };
+  summary: ChartBoardSummary | null;
+  dataStatus: ChartDataStatus;
+  session: MarketSession;
+  lastUpdatedLabel: string;
+}) {
+  // AI 해설 상태는 사실만 표시한다(모델/공급자 미확인 시 '—', 추정 금지).
+  const aiStatusLabel = ai.status === 'loading'
+    ? 'AI 해설 생성 중'
+    : ai.status === 'error'
+      ? 'AI 해설 실패'
+      : ai.status === 'ok'
+        ? `AI ${ai.provider ?? '—'}${ai.model ? `/${ai.model}` : ''}`
+        : 'AI 대기';
+  const aiStatusTone: 'ok' | 'warn' | 'error' | 'idle' = ai.status === 'ok'
+    ? 'ok' : ai.status === 'error' ? 'error' : ai.status === 'loading' ? 'warn' : 'idle';
+  // 장 마감으로 마지막 봉이 오래된 경우는 '지연'이 아니다. 그대로 정직하게 구분한다.
+  const staleBecauseClosed = session.open === false && (dataStatus === 'stale' || dataStatus === 'delayed');
+  const statusText = staleBecauseClosed ? `장 마감 · ${DATA_STATUS_TEXT[dataStatus]}` : DATA_STATUS_TEXT[dataStatus];
+
+  const verdict = dataStatus === 'unavailable'
+    ? '분석 보류'
+    : dataStatus === 'insufficient'
+      ? '판정 대기'
+      : staleBecauseClosed
+        ? '장 마감'
+        : dataStatus === 'stale'
+          ? '데이터 지연'
+          : summary == null
+            ? '판정 대기'
+            : summary.signal === 'HOLD'
+              ? '유지 판정'
+              : summary.signal === 'EXIT'
+                ? '이탈 판정'
+                : '판정 대기';
+  const verdictTone: 'ok' | 'warn' | 'error' | 'idle' = dataStatus === 'unavailable'
+    ? 'error'
+    : staleBecauseClosed
+      ? 'idle'
+      : dataStatus === 'stale' || dataStatus === 'insufficient'
+        ? 'warn'
+        : summary?.signal === 'HOLD'
+          ? 'ok'
+          : summary?.signal === 'EXIT'
+            ? 'error'
+            : 'idle';
+
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const node = scrollRef.current;
+    if (!node) return;
+    node.scrollTop = node.scrollHeight;
+  }, [lines.length]);
+
+  return (
+    <div data-testid="agent-console" style={{ minWidth: 0 }}>
+      <PixelPanel
+        title="종합분석"
+        right={<PixelChip tone={verdictTone}>{verdict}</PixelChip>}
+        bodyStyle={{ padding: 0 }}
+      >
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', justifyContent: 'center', padding: '5px 8px', borderBottom: `1px solid ${PIXEL.line}`, fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted, textAlign: 'center' }}>
+          <span style={{ color: PIXEL.text }}>{contextLabel}</span>
+          <span>{session.open === false ? `${session.label} · 마지막 봉 기준` : statusText}</span>
+          <span>갱신 <span style={{ color: PIXEL.text }}>{lastUpdatedLabel}</span></span>
+          <span>현재가 <span style={{ color: PIXEL.text }}>{summary ? formatChartPrice(summary.latestClose, market) : '—'}</span></span>
+          <span>직전봉 <span style={{ color: summary?.changePercent == null ? PIXEL.text : (summary.changePercent >= 0 ? PIXEL.green : PIXEL.red) }}>{summary ? formatChartPercent(summary.changePercent) : '—'}</span></span>
+          <span>RSI14 <span style={{ color: PIXEL.text }}>{summary?.rsi14 == null ? '—' : summary.rsi14.toFixed(1)}</span></span>
+          <span>완료봉 <span style={{ color: PIXEL.text }}>{summary ? `${summary.closedCandles}개` : '—'}</span></span>
+          <PixelChip tone={aiStatusTone}>{aiStatusLabel}</PixelChip>
+        </div>
+
+        <div ref={scrollRef} style={{ maxHeight: 240, overflowY: 'auto' }}>
+          {lines.length === 0 ? (
+            <p style={{ margin: 0, padding: '10px 12px', fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted, textAlign: 'center' }}>
+              아직 기록이 없습니다. 차트가 갱신되면 여기에 쌓입니다.
+            </p>
+          ) : (
+            <ul style={{ listStyle: 'none', margin: 0, padding: '4px 0' }}>
+              {lines.map((line) => (
+                <li
+                  key={line.id}
+                  style={{
+                    display: 'flex',
+                    gap: 8,
+                    alignItems: 'baseline',
+                    justifyContent: 'center',
+                    padding: '4px 10px',
+                    fontFamily: PIXEL_MONO,
+                    fontSize: 10.5,
+                    lineHeight: 1.7,
+                    textAlign: 'center',
+                    color: line.tone === 'ok' ? PIXEL.green : line.tone === 'warn' ? PIXEL.gold : line.tone === 'error' ? PIXEL.red : PIXEL.text,
+                  }}
+                >
+                  <span style={{ minWidth: 0, wordBreak: 'break-word' }}>
+                    <span style={{ color: PIXEL.textMuted }}>{CONSOLE_SPEAKER} · </span>
+                    {line.text}
+                  </span>
+                  <span style={{ color: PIXEL.textMuted, flexShrink: 0, fontSize: 9.5 }}>
+                    {line.at == null ? '상태' : clockText(new Date(line.at).toISOString())}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </PixelPanel>
+    </div>
+  );
+}
+
+function ChartAnalysisPanel({
+  summary,
+  market,
+  laneLabel,
+  displayName,
+  symbol,
+  timeframe,
+  dataStatus,
+  chartFailed,
+  volumeRatioMissing,
+  session,
+  lastUpdatedLabel,
+  expertReads,
+  multiTimeframe,
+}: {
+  summary: ChartBoardSummary | null;
+  market: AnalysisMarket;
+  laneLabel: string;
+  displayName: string;
+  symbol: string;
+  timeframe: UnifiedChartTimeframe;
+  dataStatus: ChartDataStatus;
+  chartFailed: boolean;
+  volumeRatioMissing: boolean;
+  session: MarketSession;
+  lastUpdatedLabel: string;
+  expertReads: ExpertRead[];
+  multiTimeframe: TimeframeRow[];
+}) {
+  const changeTone = summary == null || summary.changePercent == null
+    ? PIXEL.textMuted
+    : summary.changePercent >= 0 ? PIXEL.green : PIXEL.red;
+  // 장 마감 때문에 봉이 오래된 경우를 '오래된 데이터'로 오해하지 않게 구분한다.
+  const staleBecauseClosed = session.open === false && (dataStatus === 'stale' || dataStatus === 'delayed');
+  // 전 시간봉 종합판정 — 1·5·15분·1·4시간·일봉을 합쳐 하나로 판정한다.
+  const timeframeVerdict = useMemo(() => aggregateTimeframeVerdict(multiTimeframe), [multiTimeframe]);
+  const statusLabelText = staleBecauseClosed
+    ? '장 마감 기준'
+    : chartDataStatusLabel(dataStatus);
+  return (
+    <div data-testid="office-chart-analysis" style={{ minWidth: 0 }}>
+      <PixelPanel
+        title={`실시간분석 · ${laneLabel}`}
+        right={summary
+          ? <PixelChip tone={SIGNAL_TONE[summary.signal]}>{`신호 ${SIGNAL_LABEL[summary.signal]}`}</PixelChip>
+          : <PixelChip tone="idle">분석 없음</PixelChip>}
+      >
+        {!summary ? (
+          <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10.5, lineHeight: 1.7, color: PIXEL.textMuted }}>
+            {chartFailed
+              ? '차트 연결 오류로 분석을 만들 수 없습니다.'
+              : '캔들이 2개 미만이라 분석을 만들지 않습니다. 심볼과 시간봉을 확인하세요.'}
+          </p>
+        ) : (
+          <>
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'baseline', gap: 8, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted }}>
+              <span style={{ color: PIXEL.text }}>{displayName} · {symbol}</span>
+              <span>{formatChartPrice(summary.latestClose, market)}</span>
+              <span style={{ color: changeTone }}>직전 봉 대비 {formatChartPercent(summary.changePercent)}</span>
+              <span>{TIMEFRAME_LABELS[timeframe]}</span>
+              {/* 데이터 부족·정상 문구는 쓰지 않는다 — 실제 값이 있는 항목만 보여준다. */}
+              {staleBecauseClosed || (dataStatus !== 'ok' && dataStatus !== 'insufficient') ? <span>{statusLabelText}</span> : null}
+              <span>갱신 <span style={{ color: PIXEL.text }}>{lastUpdatedLabel}</span></span>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 6, marginTop: 8 }}>
+              <Tile
+                label="추세"
+                value={summary.trend}
+                note="파동·이동평균 기준"
+                tone={summary.trend === '상승' ? PIXEL.green : summary.trend === '하락' ? PIXEL.red : undefined}
+              />
+              <Tile
+                label="방향"
+                value={summary.bias === 'bullish' ? '상승 우위' : summary.bias === 'bearish' ? '하락 우위' : '중립'}
+                note="추세에서 파생"
+                tone={summary.bias === 'bullish' ? PIXEL.green : summary.bias === 'bearish' ? PIXEL.red : undefined}
+              />
+              <Tile label="신호" value={SIGNAL_LABEL[summary.signal]} note={`${summary.signal} · 규칙 기반`} />
+              <Tile label="완료 봉" value={`${summary.closedCandles}개`} note={TIMEFRAME_LABELS[timeframe]} />
+              <Tile label="지지 참고" value={formatChartPrice(summary.support, market)} note="최근 저점 기준" />
+              <Tile label="저항 참고" value={formatChartPrice(summary.resistance, market)} note="최근 고점 기준" />
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 8, marginTop: 8, padding: '6px 8px', border: `1px solid ${PIXEL.line}`, background: PIXEL.bg, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted }}>
+              {summary.rsi14 != null ? <span>RSI14 <span style={{ color: PIXEL.text }}>{summary.rsi14.toFixed(1)}</span></span> : null}
+              {summary.macdHistogram != null ? <span>MACD hist <span style={{ color: summary.macdHistogram >= 0 ? PIXEL.green : PIXEL.red }}>{signedText(summary.macdHistogram)}</span></span> : null}
+              {!volumeRatioMissing && summary.volumeRatio20 != null ? <span>거래량(20) <span style={{ color: PIXEL.text }}>{ratioText(summary.volumeRatio20)}</span></span> : null}
+              {summary.pattern ? <span>패턴 <span style={{ color: PIXEL.text }}>{summary.pattern.label + ' · ' + PATTERN_STATUS_LABEL[summary.pattern.status] + ' · ' + (summary.pattern.bias === 'bullish' ? '상승' : '하락')}</span></span> : null}
+            </div>
+
+            {/* 전 시간봉 종합판정 — 1분·5분·15분·1시간·4시간·일봉을 합쳐 하나로 판정한다. */}
+            <div data-testid="chart-timeframe-verdict" style={{ marginTop: 8, padding: '8px 10px', border: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontFamily: PIXEL_MONO, fontSize: 10.5 }}>
+              <span style={{ fontSize: 9.5, letterSpacing: '0.04em', color: PIXEL.textMuted }}>종합판정</span>
+              <span data-testid="chart-verdict-value" style={{ fontSize: 13, fontWeight: 700, color: timeframeVerdict.tone === 'ok' ? PIXEL.green : timeframeVerdict.tone === 'error' ? PIXEL.red : timeframeVerdict.tone === 'warn' ? PIXEL.gold : PIXEL.textMuted }}>
+                {timeframeVerdict.verdict}
+              </span>
+              <span style={{ color: PIXEL.textMuted }}>가중점수 {timeframeVerdict.score >= 0 ? '+' : ''}{timeframeVerdict.score.toFixed(2)}</span>
+              <span style={{ color: PIXEL.textMuted }}>상승 <span style={{ color: PIXEL.green }}>{timeframeVerdict.bullish}</span> · 하락 <span style={{ color: PIXEL.red }}>{timeframeVerdict.bearish}</span> · 중립 {timeframeVerdict.neutral}</span>
+              <span style={{ color: PIXEL.textMuted }}>계산 {timeframeVerdict.used}/{timeframeVerdict.total}봉</span>
+              <span data-testid="chart-verdict-note" style={{ flexBasis: '100%', color: PIXEL.textMuted, fontSize: 9.5 }}>{timeframeVerdict.note}</span>
+            </div>
+
+            {/* 지금 선택한 봉 기준 분석 — 탭을 누르면 이 블록과 아래 상세 값이 그 봉 기준으로 바뀐다. */}
+            <div data-testid="chart-current-timeframe" style={{ marginTop: 6, fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted, textAlign: 'center' }}>
+              지금 보는 봉: <span style={{ color: PIXEL.gold }}>{TIMEFRAME_LABELS[timeframe]}</span>
+            </div>
+
+            {/* 타임프레임별 분석 — 실제로 계산된 봉이 있는 시간봉만 보여준다(없는 칸은 만들지 않는다). */}
+            {multiTimeframe.some((row) => row.summary != null) ? (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 6, marginTop: 8 }}>
+              {multiTimeframe.filter((row) => row.summary != null).map((row) => (
+                // 칸 안을 반으로 나눈다 — 왼쪽은 봉·추세/신호, 오른쪽은 RSI·완료봉. 모든 칸이 같은 폭·같은 정렬을 쓴다.
+                <div key={row.key} data-testid={`mtf-cell-${row.key}`} style={{ minWidth: 0, padding: '7px 8px', border: `1px solid ${PIXEL.line}`, background: PIXEL.bg }}>
+                  <p style={{ margin: 0, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 9.5, color: PIXEL.textMuted }}>{row.label}</p>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', alignItems: 'center', marginTop: 2 }}>
+                    <p style={{ margin: 0, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 12, fontWeight: 700, color: row.summary!.trend === '상승' ? PIXEL.green : row.summary!.trend === '하락' ? PIXEL.red : PIXEL.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {row.summary!.trend + ' · ' + SIGNAL_LABEL[row.summary!.signal]}
+                    </p>
+                    <p style={{ margin: 0, paddingLeft: 6, borderLeft: `1px solid ${PIXEL.line}`, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 9, color: PIXEL.textMuted }}>
+                      {'RSI ' + (row.summary!.rsi14 == null ? '—' : row.summary!.rsi14.toFixed(1)) + ' · 완료 ' + row.summary!.closedCandles + '봉'}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+            ) : null}
+
+            {/* 종목 분석 — 값이 있는 항목만 계산값 그대로 인용한다(추측·추임새 없음). */}
+            {expertReads.length > 0 ? (
+              <ul style={{ listStyle: 'none', margin: '8px 0 0', padding: 0, border: `1px solid ${PIXEL.line}`, background: PIXEL.bg }}>
+                {expertReads.map((read) => (
+                  <li key={read.key} style={{ padding: '6px 8px', borderBottom: `1px solid ${PIXEL.line}`, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 10.5, lineHeight: 1.65 }}>
+                    {/* 제목(라벨)은 위, 값·설명은 아래 — 중앙 정렬. */}
+                    <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 9.5, letterSpacing: '0.04em', color: PIXEL.textMuted }}>{read.label}</p>
+                    <p style={{ margin: '2px 0 0', minWidth: 0, wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
+                      <span style={{ color: read.tone === 'ok' ? PIXEL.green : read.tone === 'error' ? PIXEL.red : read.tone === 'warn' ? PIXEL.gold : PIXEL.text, fontWeight: 700, marginRight: 8 }}>{read.value}</span>
+                      <span style={{ color: PIXEL.textMuted }}>{read.read}</span>
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', marginTop: 8, textAlign: 'center' }}>
+              <span style={{ fontFamily: PIXEL_MONO, fontSize: 9.5, lineHeight: 1.6, color: PIXEL.textMuted }}>
+                규칙 기반 참고값이며 주문 지시가 아닙니다. 지지·저항은 최근 캔들 기준입니다.
+              </span>
+            </div>
+          </>
+        )}
+      </PixelPanel>
+    </div>
+  );
+}
+
+function Tile({
+  label,
+  value,
+  note,
+  tone,
+}: {
+  label: string;
+  value: string;
+  note: string;
+  tone?: string;
+}) {
+  return (
+    <div style={{ minWidth: 0, padding: '7px 8px', border: `1px solid ${PIXEL.line}`, background: PIXEL.bg, textAlign: 'center' }}>
+      <p style={{ margin: 0, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 9.5, letterSpacing: '0.04em', color: PIXEL.textMuted }}>{label}</p>
+      <p style={{ margin: '2px 0 0', textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 13, fontWeight: 700, color: tone ?? PIXEL.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        {value}
+      </p>
+      <p style={{ margin: '1px 0 0', textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 9, color: PIXEL.textMuted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{note}</p>
+    </div>
+  );
+}
+
+function ChartNotice({
+  text,
+  tone,
+  action,
+}: {
+  text: string;
+  tone: 'idle' | 'error';
+  action?: ReactNode;
+}) {
+  return (
+    <div style={{ minHeight: 292, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8, padding: 16, textAlign: 'center' }}>
+      <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 11, lineHeight: 1.7, color: tone === 'error' ? PIXEL.red : PIXEL.textMuted }}>{text}</p>
+      {action}
+    </div>
+  );
+}

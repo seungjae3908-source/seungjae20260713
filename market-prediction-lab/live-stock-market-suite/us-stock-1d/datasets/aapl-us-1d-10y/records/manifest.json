@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "createdAt": 1796854510173,
+  "metadata": {
+    "market": "US_STOCK",
+    "symbol": "AAPL",
+    "timeframe": "1d",
+    "lookback": 200,
+    "horizon": 5,
+    "stride": 2
+  },
+  "splitReport": {
+    "total": 1154,
+    "train": 807,
+    "validation": 171,
+    "test": 172,
+    "purgedBetweenTrainValidation": 2,
+    "purgedBetweenValidationTest": 2,
+    "trainLastFutureTimestamp": 1709562600000,
+    "validationFirstAnchorTimestamp": 1709649000000,
+    "validationLastFutureTimestamp": 1753191000000,
+    "testFirstAnchorTimestamp": 1753277400000
+  },
+  "outputs": {
+    "train": {
+      "path": "/root/seungjae20260713/market-prediction-lab/live-stock-market-suite/us-stock-1d/datasets/aapl-us-1d-10y/records/train.jsonl",
+      "count": 807,
+      "sha256": "507e78384890b73808ab29e7597420d0c05716af1ee707627cd04bcf991569f8",
+      "byteLength": 1187677
+    },
+    "validation": {
+      "path": "/root/seungjae20260713/market-prediction-lab/live-stock-market-suite/us-stock-1d/datasets/aapl-us-1d-10y/records/validation.jsonl",
+      "count": 171,
+      "sha256": "d41b8e86d1dbdaa7b2f1473ce64885ff479663d329bd915af033b268efb5cf8a",
+      "byteLength": 251741
+    },
+    "test": {
+      "path": "/root/seungjae20260713/market-prediction-lab/live-stock-market-suite/us-stock-1d/datasets/aapl-us-1d-10y/records/test.jsonl",
+      "count": 172,
+      "sha256": "1a2af2068d62ab9debf075a06843ae9248f06c8b98a156b8a5475c414c1c2bc6",
+      "byteLength": 253171
+    }
+  }
+}

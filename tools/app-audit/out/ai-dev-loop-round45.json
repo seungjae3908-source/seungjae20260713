@@ -1,0 +1,143 @@
+{
+  "contract": "ai-dev-loop-round45/v1",
+  "round": 45,
+  "atKst": "2026-12-04T18:55+09:00",
+  "goal": "교차검토 합의 계약 엄격화 + 앱 전수조사 기반 비보호 순환",
+  "protectedState": {
+    "branch": "agent/research-ui-markets-20261202",
+    "head": "1c9124231",
+    "crontab": {
+      "lines": 42,
+      "sha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+      "modified": false
+    },
+    "systemdTimers": {
+      "disabledResearchTimersObserved": 9,
+      "touched": 0
+    },
+    "pm2": {
+      "online": 26,
+      "restarted": 0
+    },
+    "healthz": {
+      "port": 8080,
+      "status": 200
+    },
+    "btcGridPid": 4022323,
+    "scanner": {
+      "sha256": "e2194b3f82394c10a0d7b239e48b8c82a19b0b1e0b8636c083b7dbc6ba66b873",
+      "match": true
+    },
+    "protectedSnapshot": {
+      "count": 42,
+      "missing": 0,
+      "changedDuringCycle": 0
+    },
+    "deploy": false,
+    "mainPush": false,
+    "realOrders": 0,
+    "safety": {
+      "executionAuthority": "NONE",
+      "liveTrading": false,
+      "paidFallback": false,
+      "orderAllowed": false,
+      "productionDeployAllowed": false,
+      "pm2RestartAllowed": false,
+      "mainPushAllowed": false,
+      "legacyQueueRebuildAllowed": false,
+      "crontabEditAllowed": false,
+      "systemdTimerToggleAllowed": false
+    }
+  },
+  "crossReviewContract": {
+    "verdicts": [
+      "AGREED",
+      "CONFLICTING",
+      "REVIEW_INCOMPLETE"
+    ],
+    "autoDoneAllowed": "AGREED only",
+    "labels": {
+      "AGREED": "교차검토 통과",
+      "CONFLICTING": "교차검토 불일치(CONFLICTING — 자동 완료 금지)",
+      "REVIEW_INCOMPLETE": "교차검토 미확인"
+    },
+    "recording": "CONFLICTING → tasksIsolated[{errorCode:CROSS_REVIEW_CONFLICTING, opinions:{gemini,groq}, conflictDetail}], ledger TASK_ISOLATED_FAILURE",
+    "selfReviewGuard": "검토 leg vendor/model 에 deepseek 포함 시 SELF_REVIEW_FORBIDDEN",
+    "tests": {
+      "file": "telegram-notify.test.mjs + loop-runner.test.mjs",
+      "total": "81/81 PASS",
+      "cases": [
+        "AGREED → autoDoneAllowed=true",
+        "CONFLICTING → autoDoneAllowed=false, 양측 의견 기록, STAGE_COMPLETE 미발송",
+        "REVIEW_INCOMPLETE 분리",
+        "SELF_REVIEW_FORBIDDEN"
+      ]
+    }
+  },
+  "appAudit": {
+    "method": [
+      "프론트 API 호출 리터럴 114건 vs 백엔드 라우트 경로 204개(텍스트+런타임 206 마운트) 세그먼트 대조",
+      "마운트 접두사별 라우트 존재 확인(4개 시장·paper-journal·backtests·research)",
+      "ai-review 최신 상태 파일 확인"
+    ],
+    "results": {
+      "feLiterals": 114,
+      "matched": 114,
+      "unmatched": 0,
+      "marketRoutes": {
+        "futures": 13,
+        "us": 16,
+        "kr_in_market_ts": 14,
+        "upbit_via_crypto_routes": true
+      },
+      "paperJournal": 20,
+      "backtests": 2,
+      "research": 3
+    },
+    "aiReviewState": {
+      "observedAtKst": "2026-12-04 15:45",
+      "invocationMode": "CRON",
+      "status": "NO_NEW_EVIDENCE",
+      "reviews": 0,
+      "note": "크론 자연 실행 기록 존재, 신규 증거 없음(정상)"
+    },
+    "registered": 0,
+    "notRegistered": "경로 불일치 0건 + 인증 필요 엔드포인트 실호출 검증은 BLOCKED(무인증/부하) — 근거 부족으로 항목 등록 금지",
+    "limitation": "권한별 접근·버튼/폼 저장 동작·4시장 데이터 정합성의 실동작 검증은 인증 세션/부하 문제로 이번 라운드 미완(오탐 등록 회피)"
+  },
+  "operatorFixRegistered": {
+    "id": "P2-CROSS-REVIEW-STRICT-VERDICT",
+    "approvalRequired": true,
+    "status": "DONE",
+    "completionRound": 45,
+    "note": "계약 변경은 운영 정책에 준하므로 승인 대상으로 등록 후 이번 라운드에서 완료 처리(자동 실행 아님)"
+  },
+  "queue": {
+    "counts": {
+      "total": 73,
+      "open": 9,
+      "done": 56,
+      "blocked": 8
+    },
+    "round": 45,
+    "sha256Prefix": "f8e6fbc12cab",
+    "openAllApprovalRequired": true,
+    "nonProtectedOpen": 0,
+    "blocked": 8,
+    "finalRun": "NO_CANDIDATE_TASK (원장 이벤트 기록)"
+  },
+  "telegram": {
+    "channel": "주입 채널(스레드 1635)",
+    "stageComplete": "없음(이번 라운드 자동 완료 작업 0건)",
+    "ops401": "미해결 유지(토큰 무변경·값 미출력)"
+  },
+  "keyLeakScan": {
+    "clean": true,
+    "hits": []
+  },
+  "honesty": [
+    "이번 라운드 자동 완료(DONE) 작업은 0건 — 계약 변경은 오퍼레이터가 직접 수행했고 큐에는 승인 대상으로 기록했다.",
+    "CONFLICTING 차단은 테스트로만 검증했고 실제 라이브 충돌 사례는 재현하지 않았다(모델 판정이 비결정적).",
+    "앱 배선은 경로 수준 대조만 완료 — 권한/동작 수준 검증은 BLOCKED 로 남긴다."
+  ]
+}

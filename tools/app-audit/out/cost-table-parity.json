@@ -1,0 +1,73 @@
+{
+  "schemaVersion": "cost-table-parity-v1",
+  "modelVersion": "cost-model-v1",
+  "markets": [
+    {
+      "id": "crypto-futures-1h",
+      "unit": "BPS",
+      "declaredRoundTripBps": 12,
+      "componentRoundTripBps": 13,
+      "deltaBps": 1,
+      "status": "COMPONENT_SUM_DRIFT",
+      "assumedHorizonMoveBps": 120,
+      "longOnly": false,
+      "fallbackRoundTripBps": 12,
+      "fallbackMatchesDeclared": true
+    },
+    {
+      "id": "spot-upbit-4h",
+      "unit": "BPS",
+      "declaredRoundTripBps": 20,
+      "componentRoundTripBps": 20,
+      "deltaBps": 0,
+      "status": "CONSISTENT",
+      "assumedHorizonMoveBps": 180,
+      "longOnly": true,
+      "fallbackRoundTripBps": 20,
+      "fallbackMatchesDeclared": true
+    },
+    {
+      "id": "kr-stock-1d",
+      "unit": "BPS",
+      "declaredRoundTripBps": 33,
+      "componentRoundTripBps": 37,
+      "deltaBps": 4,
+      "status": "COMPONENT_SUM_DRIFT",
+      "assumedHorizonMoveBps": 300,
+      "longOnly": true,
+      "fallbackRoundTripBps": 33,
+      "fallbackMatchesDeclared": true
+    },
+    {
+      "id": "us-stock-1d",
+      "unit": "BPS",
+      "declaredRoundTripBps": 6,
+      "componentRoundTripBps": 6,
+      "deltaBps": 0,
+      "status": "CONSISTENT",
+      "assumedHorizonMoveBps": 350,
+      "longOnly": true,
+      "fallbackRoundTripBps": 6,
+      "fallbackMatchesDeclared": true
+    }
+  ],
+  "summary": {
+    "markets": 4,
+    "consistent": 2,
+    "drift": 2,
+    "missingComponents": 0,
+    "driftMarkets": [
+      "crypto-futures-1h",
+      "kr-stock-1d"
+    ],
+    "missingMarkets": [],
+    "fallbackMismatchMarkets": [],
+    "declaredTotalBps": 71,
+    "composedTotalBps": 76
+  },
+  "repriced": false,
+  "gating": false,
+  "meaning": "PARITY_AUDIT_ONLY_NO_REPRICING",
+  "note": "선언값은 그대로 보고한다. 구성 항목과의 차이는 운영자 정책 결정 사항이며, 이 모듈은 값을 바꾸지 않는다.",
+  "tablePresent": true
+}

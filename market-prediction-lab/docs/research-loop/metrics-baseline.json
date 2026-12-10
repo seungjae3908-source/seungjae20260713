@@ -1,0 +1,40 @@
+{
+  "crypto-futures-1h": {
+    "updatedAt": "2026-11-29T12:15:20.439Z",
+    "target": "crypto-futures-1h",
+    "status": "research_hold",
+    "metrics": {
+      "logLoss": 1.2141092916811238,
+      "macroF1": 0.11944361944361943,
+      "accuracy": 0.16796875,
+      "expectedCalibrationError": 0.26586664612685884
+    },
+    "reasons": [
+      "overall_log_loss_improvement_insufficient",
+      "overall_macro_f1_regressed",
+      "btcusdt-futures-1h-83d:macro_f1_regressed"
+    ],
+    "model": null,
+    "source": "deterministic-fallback",
+    "featureOrderLength": 25,
+    "autoFeatureCount": 10
+  },
+  "spot-upbit-4h": {
+    "updatedAt": "2026-11-29T06:29:24.468Z",
+    "target": "spot-upbit-4h",
+    "status": "research_hold",
+    "metrics": {
+      "logLoss": 1.1531095186316282,
+      "macroF1": 0.25814819893218877,
+      "accuracy": 0.31666666666666665,
+      "expectedCalibrationError": 0.1459757111965786
+    },
+    "reasons": [
+      "accuracy_regressed"
+    ],
+    "model": "openai/gpt-oss-20b",
+    "source": "groq",
+    "featureOrderLength": null,
+    "autoFeatureCount": 0
+  }
+}

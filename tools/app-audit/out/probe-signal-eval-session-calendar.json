@@ -1,0 +1,350 @@
+{
+  "probe": "probe-signal-eval-session-calendar",
+  "round": 20,
+  "contract": "P3-SIGNAL-EVAL-SESSION-CALENDAR",
+  "readOnly": true,
+  "writesPerformed": 0,
+  "evaluatedAtIso": "2026-12-02T19:47:59.264Z",
+  "calendarFacts": {
+    "calendars": [
+      {
+        "id": "KRX",
+        "version": "krx-calendar-v1",
+        "timeZone": "Asia/Seoul",
+        "openMinute": 540,
+        "closeMinute": 930,
+        "coverageYears": [
+          2025,
+          2026
+        ],
+        "source": "KRX 휴장일 공고 기반 수기 큐레이션(설/추석·대체공휴일·임시공휴일 포함)",
+        "confidence": "CURATED"
+      },
+      {
+        "id": "NYSE",
+        "version": "nyse-calendar-v1",
+        "timeZone": "America/New_York",
+        "openMinute": 570,
+        "closeMinute": 960,
+        "coverageYears": [
+          2024,
+          2025,
+          2026,
+          2027,
+          2028,
+          2029,
+          2030
+        ],
+        "source": "규칙 기반: 고정일(관측일 보정)·n번째 월요일·부활절(성금요일)·추수감사절",
+        "confidence": "RULE"
+      },
+      {
+        "id": "NASDAQ",
+        "version": "nasdaq-calendar-v1",
+        "timeZone": "America/New_York",
+        "openMinute": 570,
+        "closeMinute": 960,
+        "coverageYears": [
+          2024,
+          2025,
+          2026,
+          2027,
+          2028,
+          2029,
+          2030
+        ],
+        "source": "규칙 기반: 고정일(관측일 보정)·n번째 월요일·부활절(성금요일)·추수감사절",
+        "confidence": "RULE"
+      }
+    ],
+    "krx": [
+      {
+        "date": "2026-12-01",
+        "dateIso": "2026-12-01",
+        "status": "TRADING_DAY",
+        "sessionOpenMinute": 540,
+        "sessionCloseMinute": 930,
+        "reason": null,
+        "confidence": "CURATED"
+      },
+      {
+        "date": "2026-12-25",
+        "dateIso": "2026-12-25",
+        "status": "HOLIDAY",
+        "sessionOpenMinute": null,
+        "sessionCloseMinute": null,
+        "reason": "KRX holiday (curated)",
+        "confidence": "CURATED"
+      },
+      {
+        "date": "2026-03-02",
+        "dateIso": "2026-03-02",
+        "status": "HOLIDAY",
+        "sessionOpenMinute": null,
+        "sessionCloseMinute": null,
+        "reason": "KRX holiday (curated)",
+        "confidence": "CURATED"
+      },
+      {
+        "date": "2026-10-05",
+        "dateIso": "2026-10-05",
+        "status": "HOLIDAY",
+        "sessionOpenMinute": null,
+        "sessionCloseMinute": null,
+        "reason": "KRX holiday (curated)",
+        "confidence": "CURATED"
+      },
+      {
+        "date": "2027-01-05",
+        "dateIso": "2027-01-05",
+        "status": "UNKNOWN_CALENDAR",
+        "sessionOpenMinute": null,
+        "sessionCloseMinute": null,
+        "reason": "calendar coverage 2025–2026 (year 2027)",
+        "confidence": "NONE"
+      }
+    ],
+    "nyse": [
+      {
+        "date": "2026-11-26",
+        "dateIso": "2026-11-26",
+        "status": "HOLIDAY",
+        "sessionOpenMinute": null,
+        "sessionCloseMinute": null,
+        "reason": "Thanksgiving Day",
+        "confidence": "RULE"
+      },
+      {
+        "date": "2026-11-27",
+        "dateIso": "2026-11-27",
+        "status": "EARLY_CLOSE",
+        "sessionOpenMinute": 570,
+        "sessionCloseMinute": 780,
+        "reason": "Day after Thanksgiving",
+        "confidence": "RULE"
+      },
+      {
+        "date": "2026-12-24",
+        "dateIso": "2026-12-24",
+        "status": "EARLY_CLOSE",
+        "sessionOpenMinute": 570,
+        "sessionCloseMinute": 780,
+        "reason": "Christmas Eve",
+        "confidence": "RULE"
+      },
+      {
+        "date": "2026-12-25",
+        "dateIso": "2026-12-25",
+        "status": "HOLIDAY",
+        "sessionOpenMinute": null,
+        "sessionCloseMinute": null,
+        "reason": "Christmas Day",
+        "confidence": "RULE"
+      },
+      {
+        "date": "2026-07-02",
+        "dateIso": "2026-07-02",
+        "status": "EARLY_CLOSE",
+        "sessionOpenMinute": 570,
+        "sessionCloseMinute": 780,
+        "reason": "Independence Day eve (observed)",
+        "confidence": "RULE"
+      },
+      {
+        "date": "2026-07-03",
+        "dateIso": "2026-07-03",
+        "status": "HOLIDAY",
+        "sessionOpenMinute": null,
+        "sessionCloseMinute": null,
+        "reason": "Independence Day",
+        "confidence": "RULE"
+      }
+    ],
+    "nasdaq": [
+      {
+        "date": "2026-11-27",
+        "dateIso": "2026-11-27",
+        "status": "EARLY_CLOSE",
+        "sessionOpenMinute": 570,
+        "sessionCloseMinute": 780,
+        "reason": "Day after Thanksgiving",
+        "confidence": "RULE"
+      },
+      {
+        "date": "2026-12-24",
+        "dateIso": "2026-12-24",
+        "status": "EARLY_CLOSE",
+        "sessionOpenMinute": 570,
+        "sessionCloseMinute": 780,
+        "reason": "Christmas Eve",
+        "confidence": "RULE"
+      }
+    ],
+    "dst": {
+      "preSpringForward": "2026-03-06T14:30:00.000Z",
+      "postSpringForward": "2026-03-09T13:30:00.000Z",
+      "postFallBack": "2026-11-02T14:30:00.000Z",
+      "krxSummer": "2026-07-06T00:00:00.000Z"
+    },
+    "gapFacts": {
+      "krxOvernightExpectedBars": {
+        "expectedBars": 0,
+        "unknownDays": 0
+      },
+      "krxHolidayExpectedBars": {
+        "expectedBars": 0,
+        "unknownDays": 0
+      },
+      "krxUncoveredYear": {
+        "expectedBars": 0,
+        "unknownDays": 1
+      },
+      "krxSessionMinutes": 390,
+      "usEarlyCloseMinutes": 210
+    },
+    "resolutions": {
+      "usUnknownExchange": {
+        "calendarId": "NYSE",
+        "resolution": "EXCHANGE_UNKNOWN_DEFAULT_NYSE",
+        "note": "거래소 미상 — NYSE 달력으로 판정(추정)."
+      },
+      "usNasdaq": {
+        "calendarId": "NASDAQ",
+        "resolution": "EXPLICIT_EXCHANGE",
+        "note": "NASDAQ 달력."
+      },
+      "kr": {
+        "calendarId": "KRX",
+        "resolution": "MARKET_DEFAULT",
+        "note": "KRX 정규장 달력."
+      },
+      "spot": {
+        "calendarId": null,
+        "resolution": "ALWAYS_OPEN",
+        "note": "24시간 시장 — 거래 달력이 없다."
+      }
+    }
+  },
+  "marketEvidence": [
+    {
+      "market": "KR_STOCK",
+      "symbol": "005930",
+      "source": "yahoo-public:chart",
+      "calendarId": "KRX",
+      "calendarVersion": "krx-calendar-v1",
+      "calendarConfidence": "CURATED",
+      "calendarResolution": "MARKET_DEFAULT",
+      "accepted": 11,
+      "fetched": 12,
+      "fetchFailed": false,
+      "fetchError": null,
+      "sessionBreakGaps": 1,
+      "missingGaps": 0,
+      "unverifiedGaps": 0,
+      "gapSamples": [
+        {
+          "fromIso": "2026-12-01T06:00:00.000Z",
+          "toIso": "2026-12-02T00:00:00.000Z",
+          "classification": "SESSION_BREAK",
+          "calendarId": "KRX",
+          "expectedBars": 0,
+          "reason": "no trading minutes in gap"
+        }
+      ],
+      "completeThroughIso": "2026-12-02T07:00:00.000Z",
+      "sessionModel": "KR_REGULAR",
+      "sessionVerdicts": {
+        "outsideRegular": "OUTSIDE_SESSION"
+      }
+    },
+    {
+      "market": "US_STOCK",
+      "symbol": "AAPL",
+      "source": "yahoo-public:chart",
+      "calendarId": "NYSE",
+      "calendarVersion": "nyse-calendar-v1",
+      "calendarConfidence": "RULE",
+      "calendarResolution": "EXCHANGE_UNKNOWN_DEFAULT_NYSE",
+      "accepted": 11,
+      "fetched": 14,
+      "fetchFailed": false,
+      "fetchError": null,
+      "sessionBreakGaps": 1,
+      "missingGaps": 0,
+      "unverifiedGaps": 0,
+      "gapSamples": [
+        {
+          "fromIso": "2026-12-01T21:30:00.000Z",
+          "toIso": "2026-12-02T14:30:00.000Z",
+          "classification": "SESSION_BREAK",
+          "calendarId": "NYSE",
+          "expectedBars": 0,
+          "reason": "no trading minutes in gap"
+        }
+      ],
+      "completeThroughIso": "2026-12-02T19:30:00.000Z",
+      "sessionModel": "US_REGULAR",
+      "sessionVerdicts": {
+        "outsideRegular": "OUTSIDE_SESSION"
+      }
+    }
+  ],
+  "round18Preservation": {
+    "evaluatedAtIso": "2026-12-02T18:31:02.550Z",
+    "recordedResolved": 11,
+    "replayResolved": 12,
+    "matched": 11,
+    "mismatched": 0,
+    "notReplayed": [],
+    "replayOutcomeCounts": {
+      "WIN": 4,
+      "EXPIRED": 4,
+      "LOSS": 4
+    },
+    "accountingIdentityHolds": true,
+    "accountedEvents": 12,
+    "inputEvents": 12
+  },
+  "syntheticBatch": {
+    "inputEvents": 2,
+    "resolved": 2,
+    "pending": 0,
+    "missing": 0,
+    "conflicts": 0,
+    "errors": 0,
+    "accountedEvents": 2,
+    "accountingIdentityHolds": true,
+    "statusCounts": {
+      "RESOLVED": 2
+    },
+    "provenance": [
+      {
+        "market": "KR_STOCK",
+        "calendarId": "KRX",
+        "missingGaps": 0,
+        "sessionBreakGaps": 1,
+        "unverifiedGaps": 0
+      },
+      {
+        "market": "US_STOCK",
+        "calendarId": "NYSE",
+        "missingGaps": 0,
+        "sessionBreakGaps": 1,
+        "unverifiedGaps": 0
+      }
+    ]
+  },
+  "notClaimed": [
+    "승률",
+    "수익성",
+    "예측력",
+    "전략 우위",
+    "달력 100% 검증"
+  ],
+  "limitations": [
+    "KRX 휴장일은 큐레이션(2025–2026)이며 KRX 공고와 재검증이 필요하다. 커버리지 밖 연도는 UNKNOWN_CALENDAR다.",
+    "실 데이터로 관측한 것은 2026-12-01~03 구간이며, 성탄절/추수감사절 휴장 공백은 실측이 아니라 달력 판정으로만 확인했다.",
+    "KR/US 자연 스캐너 표본이 없어 시장 배치는 합성 신호 레벨(원천 연결 전용)이다.",
+    "15m Virgin Holdout(2026-09-01~2026-10-09) 창은 열지 않았다."
+  ]
+}

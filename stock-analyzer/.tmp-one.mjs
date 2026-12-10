@@ -1,0 +1,13 @@
+import { chromium } from '@playwright/test';
+const browser = await chromium.launch({ executablePath: '/usr/bin/chromium-browser', args: ['--no-sandbox'] });
+const ctx = await browser.newContext({ viewport: { width: 834, height: 1112 }, locale: 'ko-KR' });
+const page = await ctx.newPage();
+page.on('pageerror', e => console.log('PAGEERROR:', String(e).slice(0,300)));
+page.on('console', m => { if (m.type() === 'error') console.log('CONSOLE:', m.text().slice(0,300)); });
+const res = await page.goto('http://127.0.0.1:5199/__floor-preview', { waitUntil: 'networkidle' });
+console.log('status', res.status());
+await page.waitForTimeout(1500);
+console.log('body len', (await page.locator('body').innerText()).length);
+console.log((await page.locator('body').innerText()).slice(0,200).replace(/\n/g,' / '));
+await page.screenshot({ path: '/tmp/floor-check-834.png' });
+await browser.close();

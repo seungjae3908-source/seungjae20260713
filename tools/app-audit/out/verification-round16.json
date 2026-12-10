@@ -1,0 +1,150 @@
+{
+  "round": 16,
+  "task": "P3-SIGNAL-EVAL-OUTCOME-BATCH",
+  "generatedAtIso": "2026-12-03T00:57:00+09:00",
+  "objective": "PersistentSignalEvent 사후 Outcome 배치 평가·기록의 정합성·멱등성·복구 보존·집계 항등성 점검 및 최소 수정",
+  "contractsPreserved": [
+    "확정봉 이후 실제 사후 봉이 있어야만 확정 (SCANNER_OUTCOME_EVALUATED_BEFORE_FIRST_CLOSED_BAR / WITHOUT_POST_SIGNAL_BARS)",
+    "미결은 EXPIRED, 종가 표류 WIN 승격 금지",
+    "동시 도달 봉은 보수적 LOSS + targetBeforeStop=null",
+    "비용/수량 모델 부재 → grossPnl/totalCost/netPnl/netReturnPercent=null",
+    "outcomeId = scan-outcome:<signalId>, 신호당 1건",
+    "persistSignalOutcome IDENTITY_CONFLICT 차단"
+  ],
+  "probe": {
+    "script": "tools/app-audit/out/probe-signal-eval-outcome-batch.ts",
+    "artifact": "tools/app-audit/out/probe-signal-eval-outcome-batch.json",
+    "readOnly": true,
+    "writesPerformed": 0,
+    "realData": {
+      "historyCycles": 1292,
+      "plannedEventInstances": 541,
+      "uniqueSignalIds": 357,
+      "collapsedDuplicateInstances": 184,
+      "skippedReasonCounts": { "TARGET1_MISSING": 2046, "DATA_TIMESTAMP_INVALID": 2046 },
+      "planErrors": 0,
+      "postSignalBarsAvailable": 0,
+      "batch": {
+        "inputEvents": 541,
+        "uniqueEvents": 357,
+        "duplicateEvents": 184,
+        "duplicateConflicts": 184,
+        "resolved": 0,
+        "alreadyResolved": 0,
+        "pending": 357,
+        "missing": 0,
+        "conflicts": 184,
+        "errors": 0,
+        "accountedEvents": 541,
+        "accountingIdentityHolds": true
+      },
+      "interpretation": "실제 이력에는 사후 OHLC가 없으므로 봉을 합성하지 않았다. 확정 0건·PENDING 357건이 정직한 결과이며, 같은 signalId 재게시 184건은 DUPLICATE_EVENT_DIFFERS 충돌로 드러난다."
+    },
+    "syntheticContractDemo": {
+      "label": "SYNTHETIC_BARS_MEMORY_ONLY",
+      "run1": { "inputEvents": 3, "resolved": 3, "accountingIdentityHolds": true },
+      "run2": { "resolved": 0, "alreadyResolved": 3, "outcomesInMemory": 3 },
+      "run3DriftedDuplicate": { "inputEvents": 2, "uniqueEvents": 1, "duplicateEvents": 1, "duplicateConflicts": 1, "conflicts": 1, "alreadyResolved": 1, "accountingIdentityHolds": true },
+      "storedOutcomeFields": { "outcome": "LOSS", "targetBeforeStop": null, "grossPnl": null, "totalCost": null, "netPnl": null, "netReturnPercent": null },
+      "profitabilityClaimed": false,
+      "executionAuthority": "NONE"
+    }
+  },
+  "findings": [
+    {
+      "id": "F1",
+      "status": "FIXED",
+      "severity": "MEDIUM",
+      "summary": "같은 signalId인데 내용이 다른 중복 이벤트를 Set으로 조용히 접어버려 식별자 드리프트(IDENTITY_CONFLICT)가 배치에서 사라졌다",
+      "evidence": "실제 이력 541 인스턴스 중 184건이 같은 signalId·다른 createdAt; 수정 전에는 duplicateEvents로만 세어지고 충돌은 보고되지 않았다",
+      "fix": "첫 인스턴스만 평가하되 내용이 다르면 CONFLICT(DUPLICATE_EVENT_DIFFERS) 항목으로 노출, report.duplicateConflicts 추가, accountingIdentityHolds를 accounted === unique + duplicateConflicts && items.length === accounted && unique + duplicateEvents === input 로 확장",
+      "files": ["api-server/src/services/scanner-signal-outcome-batch.service.ts"]
+    },
+    {
+      "id": "F2",
+      "status": "FIXED",
+      "severity": "LOW",
+      "summary": "소유자 불일치 검사가 증거 검사 뒤에 있어, 다른 사용자의 결측 이벤트가 MISSING으로 분류됐다",
+      "fix": "owner 검사를 evidence 검사보다 먼저 수행(다른 사용자의 이벤트는 증거 유무와 무관하게 ERROR/OWNER_MISMATCH)",
+      "files": ["api-server/src/services/scanner-signal-outcome-batch.service.ts"]
+    },
+    {
+      "id": "F3",
+      "status": "NO_CHANGE_VERIFIED",
+      "summary": "15차 buildScannerSignalOutcome/evaluateSignalOutcome/persistSignalOutcome은 재작성하지 않고 그대로 사용했으며 계약이 배치에서도 유지됨(조기 확정 차단·EXPIRED·targetBeforeStop null·금액 null·outcomeId 고정·IDENTITY_CONFLICT)",
+      "evidence": "batch 13/13 테스트 중 계약 테스트 4건 통과, probe synthetic demo"
+    },
+    {
+      "id": "F4",
+      "status": "CONSTRAINT_HONORED",
+      "summary": "실제 이력에는 사후 OHLC 봉이 없어 확정 0건. 봉을 만들어 확정하는 대신 전부 PENDING(NO_POST_SIGNAL_BARS)으로 남겼다",
+      "evidence": "probe realData.batch.pending=357, resolved=0"
+    },
+    {
+      "id": "F5",
+      "status": "RESIDUAL_FLAKE_OBSERVED",
+      "severity": "MEDIUM",
+      "summary": "13차에서 결정론화한 bounded-work-pool/bounded-scanner 테스트가 과도한 CPU 경쟁(6 busy loop, 2코어)에서 드물게 다시 실패한다. 제품 불변식 위반이 아니라 테스트의 wall-clock 의존 잔여분이다.",
+      "evidence": {
+        "command": "3 또는 6 busy loop + npx tsx --test api-server/src/lib/bounded-work-pool.test.ts api-server/src/services/bounded-scanner.service.test.ts",
+        "threeBurnerHarness": "tools/app-audit/out/repro-bounded-work-pool-flake.sh 6 → FAILED 1/6 ('deadline prevents the full catalog from starting')",
+        "sixBurner": "12회 중 2회 실패: 'caller abort is logically terminal while non-cooperative physical work remains observable' (false !== true), 'timed-out lanes are not reused while non-cooperative work is still running' ([] !== [0,1])",
+        "control": "동일 명령 3회 반복(3 burners, 18회) 및 단독 반복 8회에서는 재현되지 않음 → 간헐적"
+      },
+      "honesty": "13차 DONE 근거(3 burner 24/24)는 당시 사실이나, 더 강한 부하에서 잔여 플레이크가 남아 있음을 이번 라운드에서 관측했다. PASS로 덮지 않고 신규 OPEN(P3-WORK-POOL-TIMING-FLAKE-RESIDUAL)으로 등록한다."
+    }
+  ],
+  "tests": {
+    "newRegression": "api-server/src/services/scanner-signal-outcome-batch.service.test.ts 13/13 PASS",
+    "registeredIn": "api-server/test.mjs groups.unit",
+    "backendTsc": "EXIT 0",
+    "backendUnit": "2858/2858 PASS (15차 2845 + 13 신규)",
+    "frontendTsc": "EXIT 0",
+    "frontendUnit": "397/397 PASS",
+    "frontendBuild": "vite build PASS (✓ built in 54.99s, PWA precache 141)",
+    "flakeHarness": "1/6 FAILED (3 burners) — F5 참조"
+  },
+  "regressionCoverage": [
+    "동일 배치 재실행: 1회차 RESOLVED → 2회차 ALREADY_RESOLVED, 저장 Outcome 1건·값 불변",
+    "부분 실패 복구: 사후 봉 없는 이벤트 PENDING → 봉 공급 후 RESOLVED, 이미 확정된 Outcome deepEqual 보존",
+    "조기 확정 차단: 확정봉+15m 이전 평가 → PENDING(NOT_YET_CLOSED), 원장 0건",
+    "집계 항등식: input 5 = unique 2 + duplicate 3, accounted 2 = items 2",
+    "드리프트 중복: duplicateConflicts 1, CONFLICT(DUPLICATE_EVENT_DIFFERS), 표본 증가 없음",
+    "MISSING(EVIDENCE_INCOMPLETE + TARGET1_MISSING) / OWNER_MISMATCH / EXISTING_OUTCOME_DIFFERS 원본 보존 / SIGNAL_OUTCOME_IDENTITY_CONFLICT → CONFLICT",
+    "15차 계약: 동시 도달 LOSS+targetBeforeStop null, 미결 EXPIRED, grossPnl/totalCost/netPnl/netReturnPercent null",
+    "profitabilityClaimed=false, executionAuthority=NONE, hitRate/winRate 등 수익성 필드 부재",
+    "배치 입력 오류 fail-closed(SCANNER_BATCH_OWNER_REQUIRED, SCANNER_BATCH_EVALUATED_AT_INVALID)"
+  ],
+  "protectedIntegrity": {
+    "head": "1c9124231",
+    "branch": "agent/research-ui-markets-20261202",
+    "crontabLines": 42,
+    "crontabSha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+    "btcGridDaemonPid": 4022323,
+    "btcGridDaemonAlive": true,
+    "cryptoFutures15mFundingV2Sha256Prefix": "923103039780502db694",
+    "cryptoFutures15mFundingV2Path": "market-prediction-lab/docs/candidate-models-v2/crypto-futures-15m-funding-v2.json",
+    "derivativesSuiteSha256Prefix": "c63bc2256862474e7eb6",
+    "protectedManifestSha256Prefix": "de7a7335cbdc9f373cab",
+    "stage2Sha256Sums": "42/42 OK",
+    "pm2Online": 26,
+    "healthz": "200 on :8080",
+    "notes": "이번 라운드에서 운영 서비스 중단·PM2 재시작·배포·병합·push·실주문·거래소 쓰기 0건. /opt/stock-app의 funding-v2 사본은 배포 시점 사본(c1de62…)으로, 기준선 해시는 저장소 사본 기준이다."
+  },
+  "blockedPreserved": [
+    "P0-DEPLOY-SHA-LINEAGE",
+    "P1-AUTHENTICATED-READONLY-PROBE",
+    "P2-2-MOBILE-PC-UI-VERIFY",
+    "E2E-AUTHENTICATED-USER-FLOW",
+    "P3-RESEARCH-LOOP-HASH",
+    "P3-STAGE6-H1",
+    "P3-SCANNER-FEED-EVAL-EVIDENCE"
+  ],
+  "approvalPending": ["P1-1-LOOP-SCHEDULER"],
+  "operationalNotes": [
+    "bridge-sync는 PM2 online 구 코드 실행 중(14차 수정은 자연 재시작 시 적용). 재시작·배포하지 않았다.",
+    "배치 서비스는 아직 어떤 스케줄러·라우트에도 연결하지 않았다(오프라인 계약만).",
+    "평가가능 표본 ≠ 수익성: 이 배치는 승률·수익성을 산출하지 않는다(profitabilityClaimed=false)."
+  ],
+  "notClaimed": ["승률", "수익성", "전략 우위", "실거래 성과", "17차 이후 작업 완료"]
+}

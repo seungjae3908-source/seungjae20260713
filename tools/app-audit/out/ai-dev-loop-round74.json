@@ -1,0 +1,220 @@
+{
+  "round": 74,
+  "title": "WRITE_RISK cleanup repair + 16 safe test registration",
+  "finalState": "ROUND_74_COMPLETE",
+  "approvedScope": {
+    "A1": ["api-server/src/services/forward-observer-scanner-quality-consumer.service.test.ts", "api-server/src/services/telegram-v3-signal-followup.service.test.ts"],
+    "A2": "api-server/test.mjs",
+    "productCodeChangedLines": 0
+  },
+  "protection": {
+    "start": {
+      "branch": "agent/research-ui-markets-20261202",
+      "head": "1c9124231",
+      "protectedManifest": { "matched": 39, "total": 40, "diff": "scripts/run-research-loop.js" },
+      "runResearchLoopSha256Prefix": "a68fe0574353ac3d",
+      "cronLines": 42,
+      "cronSha1Prefix": "d4fb761517bd",
+      "pm2": "26/26",
+      "health": { "healthz": 200, "apiHealth": 200 },
+      "btcGridPid": 4022323,
+      "queue": { "total": 82, "open": 11, "done": 63, "blocked": 8, "sha256Prefix": "c1f5efd3a17c" },
+      "dashboard": { "P": 8, "S": 76, "B": 46, "N": 1, "verifiedRatio": "6.2%" }
+    },
+    "end": {
+      "branch": "agent/research-ui-markets-20261202",
+      "head": "1c9124231",
+      "protectedManifest": { "matched": 39, "total": 40, "diff": "scripts/run-research-loop.js" },
+      "runResearchLoopSha256Prefix": "a68fe0574353ac3d",
+      "cronLines": 42,
+      "cronSha1Prefix": "d4fb761517bd",
+      "pm2": "26/26",
+      "health": { "healthz": 200, "apiHealth": 200 },
+      "btcGridPid": 4022323,
+      "queue": { "total": 82, "open": 11, "done": 63, "blocked": 8, "sha256Prefix": "c1f5efd3a17c" },
+      "dashboard": { "P": 8, "S": 76, "B": 46, "N": 1, "verifiedRatio": "6.2%" },
+      "safetyFlags": {
+        "executionAuthority": "NONE",
+        "liveTrading": false,
+        "paidFallback": false,
+        "AUTO_TRADING": false,
+        "REAL_ORDER_ENABLED": false,
+        "PRIVATE_TRADING_API_ALLOWED": false
+      }
+    },
+    "changed": false
+  },
+  "A1": {
+    "files": [
+      {
+        "id": 3,
+        "file": "api-server/src/services/forward-observer-scanner-quality-consumer.service.test.ts",
+        "method": "per-test try/finally with rm(root, {recursive:true, force:true})",
+        "targets": "mkdtemp(path.join(os.tmpdir(),'forward-quality-')) only (2 call sites)",
+        "initFailureCoverage": "all body statements after mkdtemp are inside try, so finally runs on any init/read failure",
+        "assertionsChanged": 0,
+        "diff": { "added": 35, "removed": 27 },
+        "result": { "tests": 7, "pass": 7, "fail": 0, "rc": 0 },
+        "cleanupEvidence": { "peakDirsDuringRun": 1, "dirsAfterRun": 0 }
+      },
+      {
+        "id": 6,
+        "file": "api-server/src/services/telegram-v3-signal-followup.service.test.ts",
+        "method": "file-level after() hook + temporaryDirectories registry pushed immediately after mkdtemp",
+        "targets": "mkdtemp(path.join(tmpdir(),'telegram-v3-followup-')) only (9 harness calls)",
+        "initFailureCoverage": "registry push happens immediately after mkdtemp, so later harness init failure still triggers after() cleanup",
+        "assertionsChanged": 0,
+        "diff": { "added": 10, "removed": 2 },
+        "result": { "tests": 5, "pass": 5, "fail": 0, "rc": 0 },
+        "cleanupEvidence": { "preExistingDirsBefore": 12, "preExistingDirsAfter": 12, "newLeaks": 0 }
+      }
+    ],
+    "tmpdirItselfDeleted": false,
+    "sharedParentDeleted": false,
+    "cleanupFailureMaskedAsSuccess": false,
+    "newSideEffects": 0
+  },
+  "A2": {
+    "sourceOfTruth": ["docs/app-audit-round73-report.md table rows 61-78", "tools/app-audit/out/ai-dev-loop-round73.json eligible=true records"],
+    "registeredIds": [1, 2, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18],
+    "excludedIds": [3, 6],
+    "exclusionReason": "#3 and #6 were cleanup-repaired this round but deliberately not registered pending separate approval",
+    "files": [
+      "src/routes/research-workspace-pit-minute-coverage.smoke.test.ts",
+      "src/services/signal-intelligence-telegram-subscriber.service.test.ts",
+      "src/services/public-forward-partial-fill-calibration-runtime-locator-activation.service.test.ts",
+      "src/services/public-forward-partial-fill-calibration-split-audit.service.test.ts",
+      "src/services/public-forward-partial-fill-calibration-runtime-binding-resolver.service.test.ts",
+      "src/services/research-bundle-file-store.test.mjs",
+      "src/services/public-forward-partial-fill-calibration-production-reader.service.test.ts",
+      "src/services/research-paper-dataset-identity-prewire.test.ts",
+      "src/services/strategy-promotion.service.test.ts",
+      "src/services/forward-observer-validation-receipt-owner.service.test.ts",
+      "src/services/public-forward-partial-fill-calibration-runtime-binding-contract.test.ts",
+      "src/services/public-forward-partial-fill-calibration-pointer-recovery.service.test.ts",
+      "src/services/public-forward-partial-fill-calibration-production-caller.service.test.ts",
+      "src/services/public-forward-partial-fill-calibration-dataset-store.service.test.ts",
+      "src/services/fast-profitability-evidence-runtime.service.test.ts",
+      "src/services/public-forward-partial-fill-calibration-capture-ingest.service.test.ts"
+    ],
+    "filenameDiscrepancyResolved": {
+      "id": 13,
+      "reportMarkdownSpelling": "…calibration-runtime-binding-contract.service.test.ts",
+      "actualFileAndJsonRecord": "…public-forward-partial-fill-calibration-runtime-binding-contract.test.ts",
+      "resolution": "used the real existing filename (no .service); markdown row considered a typo"
+    },
+    "allFilesExist": true,
+    "registeredExactlyOnce": true
+  },
+  "groupCounts": {
+    "ungroupedSafeFiles": { "before": 72, "after": 88, "delta": 16 },
+    "ungroupedSafeDistinct": { "before": 72, "after": 88 },
+    "ungroupedSafeTests": { "before": 546, "after": 713, "delta": 167 },
+    "apiServerTestFilesOnDisk": 298,
+    "registeredApiServerFiles": { "before": 256, "after": 272, "delta": 16 },
+    "unregisteredApiServerFiles": { "before": 42, "after": 26, "delta": -16 },
+    "testMjsPathRefs": { "before": 287, "after": 303 },
+    "testMjsDistinctPaths": { "before": 278, "after": 294 },
+    "unregisteredBreakdown": {
+      "envDependentNetworkReview": 22,
+      "environmentDependent": 2,
+      "excludedIds3and6": 2
+    }
+  },
+  "duplicateCheck": {
+    "eachNewFileInUngroupedSafe": 1,
+    "eachNewFileTotalInTestMjs": 1,
+    "duplicatesAdded": 0,
+    "preExistingCrossGroupDuplicates": 9,
+    "preExistingDuplicatesTouched": false,
+    "otherGroupsModified": false,
+    "allowedModesChanged": false,
+    "runCommandsOrOptionsChanged": false
+  },
+  "perFileResults": [
+    { "id": 1, "tests": 1, "pass": 1, "fail": 0, "rc": 0 },
+    { "id": 2, "tests": 10, "pass": 10, "fail": 0, "rc": 0 },
+    { "id": 4, "tests": 12, "pass": 12, "fail": 0, "rc": 0 },
+    { "id": 5, "tests": 12, "pass": 12, "fail": 0, "rc": 0 },
+    { "id": 7, "tests": 30, "pass": 30, "fail": 0, "rc": 0 },
+    { "id": 8, "tests": 9, "pass": 9, "fail": 0, "rc": 0 },
+    { "id": 9, "tests": 13, "pass": 13, "fail": 0, "rc": 0 },
+    { "id": 10, "tests": 3, "pass": 3, "fail": 0, "rc": 0 },
+    { "id": 11, "tests": 10, "pass": 10, "fail": 0, "rc": 0 },
+    { "id": 12, "tests": 4, "pass": 4, "fail": 0, "rc": 0 },
+    { "id": 13, "tests": 24, "pass": 24, "fail": 0, "rc": 0 },
+    { "id": 14, "tests": 8, "pass": 8, "fail": 0, "rc": 0 },
+    { "id": 15, "tests": 7, "pass": 7, "fail": 0, "rc": 0 },
+    { "id": 16, "tests": 9, "pass": 9, "fail": 0, "rc": 0 },
+    { "id": 17, "tests": 9, "pass": 9, "fail": 0, "rc": 0 },
+    { "id": 18, "tests": 6, "pass": 6, "fail": 0, "rc": 0 }
+  ],
+  "perFileTotal": { "files": 16, "tests": 167, "pass": 167, "fail": 0, "matchesGroupDelta": true },
+  "checks": {
+    "ungroupedSafe": { "tests": 713, "pass": 713, "fail": 0, "suites": 1, "rc": 0 },
+    "phase2Canary": { "tests": 22, "pass": 22, "fail": 0, "rc": 0 },
+    "candlesContract": { "tests": 5, "pass": 5, "fail": 0 },
+    "apiServerTsc": { "errors": 0, "rc": 0 },
+    "stockAnalyzerTsc": { "errors": 0, "rc": 0 },
+    "nodeCheckTestMjs": { "rc": 0 },
+    "gitDiffCheck": { "rc": 0 }
+  },
+  "incidentAndResolution": {
+    "issue": "isolated per-file run of id 7 T29 failed with ENOENT for api-server/.github/workflows/public-forward-partial-fill-release-binding-publication.yml",
+    "classification": "HARNESS_DEFECT (not product, not test)",
+    "rootCause": "T29 reads resolve(process.cwd(), '.github/workflows/…'); test.mjs spawns node --test with cwd=repositoryRoot, but the ad-hoc harness used cwd=api-server",
+    "resolution": "harness cwd corrected to repositoryRoot -> 30/30 pass; product and test code untouched",
+    "hidden": false
+  },
+  "changedFiles": [
+    { "file": "api-server/test.mjs", "added": 21, "removed": 2, "kind": "test-group-registration" },
+    { "file": "api-server/src/services/forward-observer-scanner-quality-consumer.service.test.ts", "added": 35, "removed": 27, "kind": "test-cleanup" },
+    { "file": "api-server/src/services/telegram-v3-signal-followup.service.test.ts", "added": 10, "removed": 2, "kind": "test-cleanup" }
+  ],
+  "changedFilesTotal": { "files": 3, "added": 66, "removed": 31, "productCodeAdded": 0, "productCodeRemoved": 0 },
+  "productCodeProof": {
+    "claim": "0 lines of product code changed this round",
+    "evidence": [
+      "git status at round start already listed the product-code modifications as pre-existing (crypto.ts, signal-performance-learning.service.ts, App.tsx, ...)",
+      "mtime: this round's three files are 2026-12-05 11:29-11:34, while product files are 10:11 or 2026-12-03",
+      "git status limited to the three approved paths returns exactly those three files"
+    ]
+  },
+  "prohibitionsRespected": {
+    "packageInstalls": 0,
+    "lockfileChanges": 0,
+    "envFileEdits": 0,
+    "viteSupabaseInjection": 0,
+    "pm2Restarts": 0,
+    "reboots": 0,
+    "productionDeploys": 0,
+    "mainMergeOrPush": 0,
+    "dbChangesOrMigrations": 0,
+    "realOrdersOrPrivateExchangeApi": 0,
+    "qaAccountCreationOrLogin": 0,
+    "protectedFileScannerCronBtcGridQueueChanges": 0,
+    "runResearchLoopUncommittedEdits": 0,
+    "resetCheckoutStashRestoreAmendOverwrite": 0,
+    "testExecutionOutsideApprovedScope": 0
+  },
+  "completionCriteria": {
+    "a1CleanupVerified": true,
+    "a2SixteenRegisteredOnce": true,
+    "sixteenFilesPass": true,
+    "ungroupedSafeFailZeroRcZero": true,
+    "noRegression": true,
+    "typescriptErrorsZero": true,
+    "duplicateRegistrationsZero": true,
+    "productCodeZeroLines": true,
+    "protectionUnchanged": true
+  },
+  "openItems": [
+    "register #3 and #6 in a separate approved round (expected +12 tests)",
+    "read-only audit (A3) for 22 ENV_DEPENDENT_NETWORK_REVIEW files and 2 ENVIRONMENT_DEPENDENT files",
+    "pre-existing 9 cross-group duplicate registrations remain untouched",
+    "CONTRACT_AMBIGUOUS A4 (missing required field reported as MISMATCH) deferred",
+    "auth-required E2E and per-tier CapabilityGate verification remain BLOCKED",
+    "dashboard unchanged at P8/S76/B46/N1 = 6.2% (test-infrastructure round)"
+  ],
+  "dashboard": { "P": 8, "S": 76, "B": 46, "N": 1, "verifiedRatio": "6.2%", "delta": 0 }
+}

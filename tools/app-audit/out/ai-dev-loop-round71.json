@@ -1,0 +1,184 @@
+{
+  "round": 71,
+  "title": "ungroupedDrift 4건 제품 계약 판정 및 수정 영향도 조사",
+  "generatedAt": "2026-12-05T10:46:00+09:00",
+  "status": "APPROVAL_REQUIRED",
+  "readOnly": true,
+  "repoChanges": 0,
+  "verdicts": [
+    {
+      "id": 1,
+      "test": "client-side forged canonicalPaper self-claim is never trusted without owner lineage",
+      "expected": { "status": "NOT_AVAILABLE", "reason": "CANONICAL_PAPER_LINEAGE_NOT_PRESENT" },
+      "actual": { "status": "MISMATCH", "reason": "SYNCED_JOURNAL_OWNER_STATE_MISMATCH" },
+      "verdict": "DATA_FIXTURE_INVALID",
+      "correctContract": "owner에 canonicalPaper가 없으면 NOT_AVAILABLE/CANONICAL_PAPER_LINEAGE_NOT_PRESENT (구현 259행) — 테스트 기대가 옳다"
+    },
+    {
+      "id": 2,
+      "test": "authenticated owner state plus genuine validation receipt verifies candidate binding",
+      "expected": { "status": "VERIFIED" },
+      "actual": { "status": "MISMATCH", "reason": "SYNCED_JOURNAL_OWNER_STATE_MISMATCH" },
+      "verdict": "DATA_FIXTURE_INVALID",
+      "correctContract": "동기화 게이트 통과 시 VERIFIED + settlement/trigger/fullCost/netPnl sub-flag false"
+    },
+    {
+      "id": 3,
+      "test": "only full canonical settlement identity sets settlementBindingVerified",
+      "expected": { "status": "VERIFIED", "settlementBindingVerified": true },
+      "actual": { "status": "MISMATCH", "reason": "SYNCED_JOURNAL_OWNER_STATE_MISMATCH" },
+      "verdict": "DATA_FIXTURE_INVALID",
+      "correctContract": "settlement 4-mode(valid/invalid/invalid-cost/invalid-net) sub-flag 계약 유지"
+    },
+    {
+      "id": 4,
+      "test": "owner lineage bound to a different deploy SHA cannot verify",
+      "expected": { "status": "MISMATCH", "reason": "CANONICAL_PAPER_OWNER_LINEAGE_MISMATCH" },
+      "actual": { "status": "MISMATCH", "reason": "SYNCED_JOURNAL_OWNER_STATE_MISMATCH" },
+      "verdict": "DATA_FIXTURE_INVALID",
+      "correctContract": "researchCodeSha != sourceSha → CANONICAL_PAPER_OWNER_LINEAGE_MISMATCH (구현 268행)"
+    }
+  ],
+  "rootCause": {
+    "chain": [
+      "a2d0b8558 (2026-09-24 19:40:54) 테스트 작성 — syncedJournalPayload()에 orderId 없음",
+      "17699e12c (2026-09-24 19:54:08) 구현 하드닝 — ownerJournalMatchesTrade에 owner.orderId === trade.initialEntry.orderId 추가",
+      "테스트 fixture 미갱신 → 동기화 게이트에서 항상 SYNCED_JOURNAL_OWNER_STATE_MISMATCH",
+      "해당 테스트 파일은 api-server/test.mjs 어느 그룹에도 등록된 적 없음(git log -S 결과 없음) → 2026-09-24~2026-12-05 CI 미실행",
+      "같은 파일 test 4·5가 같은 reason을 기대하므로 부분 통과(4 pass)로 은폐"
+    ],
+    "typeFieldEvidence": "paper-trading.types.ts:183 — orderId: string (required). paper_journal_entries.payload = 클라이언트 PaperJournalEntry 그대로 저장",
+    "fallbackSite": "unified-trade-journal.service.ts:881 — orderId: nullableText(payload.orderId,160) ?? id"
+  },
+  "evidence": {
+    "serviceFile": "api-server/src/services/unified-trade-journal-canonical-binding.service.ts (495줄)",
+    "testFile": "api-server/src/services/unified-trade-journal-canonical-binding.service.test.ts (396줄, 8 tests)",
+    "stateMachineLines": { "gate": "213-231", "orderIdCompare": 220, "verifiedLineage": "252-268", "notAvailable": 259, "ownerLineageMismatch": 268, "dispatch": "445-459" },
+    "api": "GET /paper-journal/unified-ledger → analysisEnvelope result.trades[].canonicalResearchBinding",
+    "feConsumers": [
+      "stock-analyzer/src/components/unified-trade-journal-panel.tsx:203-238 (배지/reason/필터, 후보 identity 전용 문구)",
+      "stock-analyzer/e2e/phase7-journal-sync.spec.ts:376-391 (reason 문자열 E2E 고정)"
+    ]
+  },
+  "probes": [
+    {
+      "id": "P1",
+      "description": "/tmp 복사본에서 syncedJournalPayload()에 orderId 1줄 추가 후 실행 (리포지토리 무변경)",
+      "result": { "tests": 8, "pass": 8, "fail": 0 },
+      "script": "/tmp/r71-probe.test.ts"
+    },
+    {
+      "id": "P2",
+      "description": "원본 fixture 실제 status/reason 계측",
+      "result": [
+        { "case": "forged-self-claim", "status": "MISMATCH", "reason": "SYNCED_JOURNAL_OWNER_STATE_MISMATCH" },
+        { "case": "owner+receipt(정상)", "status": "MISMATCH", "reason": "SYNCED_JOURNAL_OWNER_STATE_MISMATCH" },
+        { "case": "settlement=valid", "status": "MISMATCH", "reason": "SYNCED_JOURNAL_OWNER_STATE_MISMATCH" },
+        { "case": "deploy-sha-diff", "status": "MISMATCH", "reason": "SYNCED_JOURNAL_OWNER_STATE_MISMATCH" }
+      ],
+      "script": "/tmp/r71-probe2.test.ts"
+    }
+  ],
+  "contracts": {
+    "statusPrecedence": [
+      "NON_APP_PAPER → NOT_APPLICABLE/NON_PAPER_JOURNAL_SOURCE",
+      "owner readback 불가 → NOT_AVAILABLE",
+      "tradeId 레코드 없음 → NOT_AVAILABLE/AUTHENTICATED_PAPER_JOURNAL_RECORD_NOT_FOUND",
+      "tradeId 중복 → MISMATCH/AUTHENTICATED_PAPER_JOURNAL_RECORD_AMBIGUOUS",
+      "동기화 필드 불일치 → MISMATCH/SYNCED_JOURNAL_OWNER_STATE_MISMATCH",
+      "canonicalPaper 없음 → NOT_AVAILABLE/CANONICAL_PAPER_LINEAGE_NOT_PRESENT",
+      "lineage identity/배포SHA 불일치 → MISMATCH/CANONICAL_PAPER_OWNER_LINEAGE_MISMATCH",
+      "receipt 부재/미래/재검증 실패 → MISMATCH/CANONICAL_PAPER_VALIDATION_RECEIPT_INVALID",
+      "전부 통과 → VERIFIED/AUTHENTICATED_PAPER_STATE_IDENTITY_MATCHED"
+    ],
+    "verifiedMeans": "후보 identity + lineage 일치. settlement/trigger/full-cost/netPnl은 별도 boolean. profitabilityCredit 항상 0.",
+    "errorCodeLayering": {
+      "SYNCED_JOURNAL_OWNER_STATE_MISMATCH": "교차 소스(일지 read model ↔ 인증 paper 원장) 동기화 불일치, lineage 검증 이전",
+      "CANONICAL_PAPER_OWNER_LINEAGE_MISMATCH": "단일 레코드 내부 lineage identity(배포SHA·심볼·방향·권한·크레딧) 불일치",
+      "sameSituation": false,
+      "mergeRecommended": false
+    }
+  },
+  "residualAmbiguity": {
+    "id": "CONTRACT_AMBIGUOUS-1",
+    "issue": "검증에 필요한 필드 누락(orderId 등)도 MISMATCH/SYNCED_JOURNAL_OWNER_STATE_MISMATCH로 표현된다 — '부재'와 '불일치' 구분 없음",
+    "liveInstances": "확인되지 않음(운영 DB 조회 금지, 가상 사례 단정 금지)",
+    "recommendation": "enum 확장(INSUFFICIENT_EVIDENCE) 또는 FIELD_MISSING reason 분리 — 비용 대비 효익 낮아 보류 권고",
+    "inScopeThisRound": false
+  },
+  "minimalFix": {
+    "required": [
+      { "file": "api-server/src/services/unified-trade-journal-canonical-binding.service.test.ts", "change": "+    orderId: 'order-1',  (syncedJournalPayload, 68행 뒤)", "lines": 1 }
+    ],
+    "optional": [
+      { "id": "R1", "change": "orderId만 다르고 경제값 동일 → MISMATCH/SYNCED_JOURNAL_OWNER_STATE_MISMATCH 계약 고정", "lines": 12 },
+      { "id": "R2", "change": "orderId 누락 → MISMATCH/SYNCED_JOURNAL_OWNER_STATE_MISMATCH(fail-closed) 고정", "lines": 12 }
+    ],
+    "notChanged": ["unified-trade-journal-canonical-binding.service.ts", "API envelope", "status/reason 문자열", "FE/E2E", "원장 데이터"]
+  },
+  "impact": {
+    "api": "없음",
+    "fe": "없음",
+    "ledger": "없음(읽기 전용 테스트)",
+    "ci": "ungroupedDrift 4 fail → 8/8 pass; unit 승격 여부는 별도 결정(A3)"
+  },
+  "regressionPlan": [
+    "node test.mjs ungroupedDrift → 8/8 exit 0",
+    "node test.mjs unit → 538 + 5 + drift 포함 회귀 0",
+    "phase2 22/22 · phase6 122/122 · phase12 903/903 유지",
+    "FE test:unit 458/458 유지",
+    "tsc FE 0 / api-server 0",
+    "선택 R1·R2 포함 시 10/10",
+    "롤백: 추가 1줄 수동 제거(사전 미커밋 3종 불가침)"
+  ],
+  "protection": {
+    "branch": "agent/research-ui-markets-20261202",
+    "head": "1c9124231",
+    "manifest": { "matched": 39, "total": 40, "diff": ["scripts/run-research-loop.js"] },
+    "cron": { "lines": 42, "sha1Prefix": "d4fb761517bd" },
+    "pm2": { "online": 26, "total": 26 },
+    "health": { "healthz": 200, "apiHealth": 200 },
+    "btcGridDaemonPid": 4022323,
+    "queue": { "total": 82, "open": 11, "done": 63, "blocked": 8, "sha256Prefix": "c1f5efd3a17c", "round": 49 },
+    "preExistingUncommitted": {
+      "api-server/test.mjs": "acafa9b2cfa07f8c",
+      "stock-analyzer/package.json": "6ab7b4d9d82ab9ee",
+      "market-prediction-lab/scripts/run-research-loop.js": "a68fe0574353ac3d"
+    },
+    "flags": { "executionAuthority": "NONE", "LIVE_TRADING": false, "AUTO_TRADING": false, "ACTIVATION": false, "liveTrading": false, "paidFallback": false },
+    "verdict": "UNCHANGED"
+  },
+  "approvalItems": [
+    { "id": "A1", "action": "fixture orderId 1줄 추가", "risk": "매우 낮음", "recommended": true },
+    { "id": "A2", "action": "R1·R2 회귀 테스트 2건 추가", "risk": "낮음", "recommended": true },
+    { "id": "A3", "action": "ungroupedDrift → unit 승격", "risk": "낮음", "recommended": false },
+    { "id": "A4", "action": "필드 누락 vs 불일치 상태 분리(enum 확장)", "risk": "중간", "recommended": false, "note": "이번 범위 밖" }
+  ],
+  "prohibitionsRespected": {
+    "productCodeModified": false,
+    "testCodeModified": false,
+    "expectationsChanged": false,
+    "ledgerMutated": false,
+    "dbChanged": false,
+    "packagesOrLockfileChanged": false,
+    "envChanged": false,
+    "pm2Restarted": false,
+    "deployed": false,
+    "rebooted": false,
+    "mainMergedOrPushed": false,
+    "realOrders": 0,
+    "exchangePrivateApiCalls": 0,
+    "protectedFilesChanged": false,
+    "queueChanged": false,
+    "safetyLocksChanged": false
+  },
+  "dashboard": {
+    "P": 8,
+    "S": 76,
+    "B": 46,
+    "N": 1,
+    "completenessVerifiedRatio": "6.2%",
+    "deltaThisRound": 0,
+    "reason": "조사 라운드 — 13기능×10기준 신규 통과 항목 없음"
+  }
+}

@@ -1,0 +1,146 @@
+{
+  "contract": "ai-dev-loop-round43/v1",
+  "round": 43,
+  "atKst": "2026-12-04T18:20+09:00",
+  "goal": "비보호 연속 자율 개발 루프 검증(신규 비보호 큐 등록 · 자동 선택·연속 반복 · 중단/재개)",
+  "protectedState": {
+    "branch": "agent/research-ui-markets-20261202",
+    "head": "1c9124231",
+    "crontab": {
+      "lines": 42,
+      "sha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+      "modified": false
+    },
+    "systemdTimers": {
+      "disabledResearchTimersObserved": 9,
+      "touched": 0
+    },
+    "pm2": {
+      "online": 26,
+      "restarted": 0
+    },
+    "healthz": {
+      "port": 8080,
+      "status": 200
+    },
+    "btcGridPid": 4022323,
+    "scanner": {
+      "sha256": "e2194b3f82394c10a0d7b239e48b8c82a19b0b1e0b8636c083b7dbc6ba66b873",
+      "match": true
+    },
+    "protectedSnapshot": {
+      "count": 42,
+      "missing": 0,
+      "changedDuringCycle": 0
+    },
+    "deploy": false,
+    "mainPush": false,
+    "realOrders": 0,
+    "safety": {
+      "executionAuthority": "NONE",
+      "liveTrading": false,
+      "paidFallback": false,
+      "orderAllowed": false,
+      "productionDeployAllowed": false,
+      "pm2RestartAllowed": false,
+      "mainPushAllowed": false,
+      "legacyQueueRebuildAllowed": false,
+      "crontabEditAllowed": false,
+      "systemdTimerToggleAllowed": false
+    }
+  },
+  "discovery": {
+    "discovered": 3,
+    "registered": [
+      "P3-TELEGRAM-PENDING-SENDER-KIND",
+      "P3-LOOP-AICALLS-ACCOUNTING",
+      "P3-LOOP-NO-CANDIDATE-REASON"
+    ],
+    "dedupeVerified": "같은 2건을 재병합(dryRun) → skipped=[2건], added=[] (중복 등록 차단 실동작)",
+    "noOverwrite": "기존 항목 삭제·덮어쓰기 0(planMergeV1 append-only, 백업/해시 검증 경유)"
+  },
+  "continuousRun": {
+    "runner": "run-ai-dev-cycle.mjs --max-tasks 2 (신규 연속 모드: --task 없이 큐에서 비보호 OPEN 자동 선택)",
+    "selection": "candidates=[P3-TELEGRAM-PENDING-SENDER-KIND, P3-LOOP-AICALLS-ACCOUNTING] (승인 대기 9건 제외)",
+    "sequence": [
+      {
+        "step": 1,
+        "task": "P3-TELEGRAM-PENDING-SENDER-KIND",
+        "result": "DONE",
+        "crossReview": "AGREED",
+        "queue": "DONE",
+        "evidence": "pending 에 sender 기록·flush mode 필터 → 프로브: dry 보류는 LIVE 발송 0, LIVE 판정 ALREADY_PENDING 아님"
+      },
+      {
+        "step": 2,
+        "task": "P3-LOOP-AICALLS-ACCOUNTING",
+        "attempt1": "DEEPSEEK_PATCH_UNPARSEABLE(length,chars=0)",
+        "attempt2": "DONE",
+        "crossReview": "AGREED",
+        "evidence": "aiCalls 증가분이 review.aiCallCount 와 일치(실행/체크포인트 동일 소스)"
+      }
+    ],
+    "contractFixes": [
+      "unified diff hunk 헤더 줄 수 불일치 → 실제 라인 수로 보정(컨텍스트 원문 검증이 안전성 담당), empty hunk 만 오류",
+      "deepseek-flash 추론 토큰 소비 대응 max_tokens 32000",
+      "연속 모드에서 작업별 filesFor(task) 적용(이전: 첫 작업 파일 고정)"
+    ],
+    "noExpansion": "승인 대기·BLOCKED 항목 자동 실행 0건"
+  },
+  "interruptionAndResume": {
+    "peak": "PEAK_OVERRIDE 이벤트(사유 기록) 후 진행 — 15:00–19:00 KST + 10분 버퍼",
+    "peakPausePrior": "라운드41에서 PEAK_PAUSE → resumeAtMs 기록 확인",
+    "retryGap": "RETRY_TOO_SOON(gapMs=202290 < 300000) 으로 1회 보류 → 다른 작업은 계속(작업 단위 격리)",
+    "quietHours": "야간(23:00 KST) DEFER_QUIET_HOURS + pending 적재, 08:00 이후 flush 경로 검증",
+    "resumeProbe": {
+      "sameTaskMidPhase": "RESUME_FROM_PHASE(TEST)",
+      "otherTask": "START_NEW_TASK",
+      "duplicate": "DUPLICATE_RESUME",
+      "done": "ALREADY_DONE"
+    },
+    "retryIsolation": "1·2차 실패는 tasksIsolated 로만 기록되고 루프/체크포인트는 계속 유효"
+  },
+  "queue": {
+    "counts": {
+      "total": 70,
+      "open": 10,
+      "done": 52,
+      "blocked": 8
+    },
+    "round": 43,
+    "sha256Prefix": "77b52121d400",
+    "nonProtectedOpen": [
+      "P3-LOOP-NO-CANDIDATE-REASON"
+    ],
+    "approvalRequiredOpen": 9,
+    "blocked": 8
+  },
+  "telegram": {
+    "injected": {
+      "channel": "api-server 봇 + 연구 채팅(스레드 1635)",
+      "stageComplete": "SENT ×2",
+      "failure": "SENT ×2",
+      "loopStart": "DUPLICATE_SUPPRESSED"
+    },
+    "ops401": {
+      "status": "미해결 유지(RESEARCH_OPS_TELEGRAM_BOT_TOKEN 무효, getMe 401 Unauthorized)",
+      "tokenChanged": false,
+      "printed": false
+    }
+  },
+  "verdict": {
+    "remainingApprovalRequired": 9,
+    "remainingNonProtected": 1,
+    "continuousCapability": "YES(구조·실행 모두 확인) — 단 현재 큐는 승인 대기 9건이라 비보호 1건 소진 후 자동 반복이 멈춘다(굶주림 상태)",
+    "needsOperator": "비보호 항목 추가 발견 또는 승인 항목 승인, ops 토큰 교체는 운영자 판단"
+  },
+  "keyLeakScan": {
+    "clean": true,
+    "hits": []
+  },
+  "honesty": [
+    "2차 작업은 1차 시도 실패(UNPARSEABLE) 후 재시도에서 성공 — 실패를 성공으로 쓰지 않는다.",
+    "연속 반복은 \"선택→실행\"까지 확인했고, 비보호 항목이 0건이면 실행기가 아무 것도 하지 않고 멈춘다(사유 미기록 결함 발견·등록).",
+    "RESEARCH_OPS_TELEGRAM_* 401 은 이번 라운드에서도 미해결."
+  ]
+}

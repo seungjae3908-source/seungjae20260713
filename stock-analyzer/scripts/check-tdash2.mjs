@@ -1,0 +1,27 @@
+import fs from 'node:fs';
+import { chromium } from '@playwright/test';
+const token = fs.readFileSync('/tmp/tok_td.txt', 'utf8').trim();
+const BASE = 'http://127.0.0.1:8080';
+const browser = await chromium.launch({ executablePath: '/usr/bin/chromium-browser', args: ['--no-sandbox'] });
+const ctx = await browser.newContext({ viewport: { width: 1440, height: 1100 }, serviceWorkers: 'block' });
+await ctx.addInitScript((value) => {
+  window.localStorage.setItem('auth-token', value);
+  window.localStorage.setItem('seungjae-auth-token', value);
+}, token);
+const page = await ctx.newPage();
+page.on('console', (m) => { if (m.type() === 'error') console.log('CONSOLE_ERR', m.text().slice(0, 100)); });
+await page.goto(`${BASE}/trading`, { waitUntil: 'networkidle' });
+await page.waitForTimeout(9000);
+console.log('url', page.url());
+const metrics = await page.locator('[data-testid^="tdash-metric-"]').allInnerTexts();
+console.log('metrics', JSON.stringify(metrics));
+console.log('page', await page.locator('[data-testid="tdash-page"]').innerText().catch(() => 'none'));
+const regime = await page.locator('[data-testid="tdash-regime"]').innerText().catch(() => 'none');
+console.log('regime', regime.replace(/\n/g, ' | ').slice(0, 500));
+console.log('buttons', await page.locator('[data-testid="tdash-auto"]').innerText().catch(() => 'none'), '/', await page.locator('[data-testid="tdash-manual"]').innerText().catch(() => 'none'));
+console.log('tradesTable', await page.locator('[data-testid="tdash-trades"]').count());
+await page.screenshot({ path: '/tmp/tdash.png', fullPage: true });
+await page.setViewportSize({ width: 390, height: 900 });
+await page.waitForTimeout(1500);
+await page.screenshot({ path: '/tmp/tdash-mobile.png', fullPage: true });
+await browser.close();

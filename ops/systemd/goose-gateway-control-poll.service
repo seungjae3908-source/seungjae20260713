@@ -1,0 +1,27 @@
+[Unit]
+StartLimitIntervalSec=300
+StartLimitBurst=10
+Description=Goose Gateway Control Plane - Telegram command poller (existing app bot, getUpdates)
+Documentation=file:///root/seungjae20260713/docs/gateway-control-architecture.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/root/seungjae20260713
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node /root/seungjae20260713/tools/app-audit/gateway-control/controller.mjs \
+  --state-root /var/lib/investment-research-production poll
+Restart=always
+RestartSec=5
+# 중복 폴러 방지: 애플리케이션 lock(app-bot-poller.lock)이 2차 방어선이다.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=false
+ProtectHome=false
+StandardOutput=append:/root/qa-staging/data/gw-control-logs/poller.log
+StandardError=append:/root/qa-staging/data/gw-control-logs/poller.log
+
+[Install]
+WantedBy=multi-user.target

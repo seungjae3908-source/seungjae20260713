@@ -1,0 +1,15 @@
+{
+ "round": 33,
+ "task": "P2-UI-ERROR-STATE-NORMALIZATION",
+ "scannedTsx": 139,
+ "withErrorUi": 54,
+ "usingSharedMapping": 27,
+ "rawRenderAfterFix": [
+  "pages/ui-builder-layout-control.tsx"
+ ],
+ "meaning": "STATIC_SCAN_ONLY_NOT_A_RUNTIME_PROOF",
+ "limitations": [
+  "정적 스캔은 조건부 렌더를 실행하지 않는다",
+  "인증 세션 없이는 실제 401/403/타임아웃 화면을 확인할 수 없다(BLOCKED)"
+ ]
+}
