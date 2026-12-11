@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { OctagonX, Play, ShieldAlert, Square } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { OctagonX, Pause, Play, ShieldAlert, Square } from 'lucide-react';
 import { authorizedFetch } from '@/lib/auth-fetch';
 import { describeWorkerRuntime, resolveEffectiveRunLabel } from '@/lib/auto-trading-worker-state';
 import type { TradeAutomationStatus } from '@/components/trade-automation-settings';
@@ -116,6 +116,13 @@ export function AutoTradingRunControl({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [liveConfirm, setLiveConfirm] = useState<Market[] | null>(null);
+  const [stopChoiceOpen, setStopChoiceOpen] = useState(false);
+  useEffect(() => {
+    if (!stopChoiceOpen) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setStopChoiceOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [stopChoiceOpen]);
   const autoRun = resolveAutoRun(status);
   const state: AutoRunState = autoRun?.state ?? 'STOPPED';
   // 정책 상태와 실제 워커 실행을 분리해 표시한다(정책만으로 '작동 중' 금지).
@@ -189,6 +196,7 @@ export function AutoTradingRunControl({
   async function stopEverything() {
     if (busy || !autoRun) return;
     setMessage('');
+    setStopChoiceOpen(false);
     if (fixture) {
       const markets = Object.fromEntries(MARKETS.map((market) => [market, { ...autoRun.markets[market], enabled: false }])) as AutoRun['markets'];
       applyFixture({
@@ -203,13 +211,56 @@ export function AutoTradingRunControl({
     setBusy(true);
     try {
       const response = await authorizedFetch('/api/trade-automation/run/emergency-stop', { method: 'POST' });
-      const payload = await response.json().catch(() => null) as { error?: string } | null;
+      const payload = await response.json().catch(() => null) as {
+        error?: string; entryOrdersCanceled?: number; manualOrdersKept?: number;
+        automaticPositionsFound?: number; automaticPositionsClosed?: number;
+        automaticPositionCloseFailures?: number;
+      } | null;
       if (!response.ok) throw new Error(payload?.error ?? '즉시 정지에 실패했습니다.');
-      setMessage('모든 자동매매를 즉시 정지했습니다. 4시장 신규 주문이 차단됩니다.');
+      const found = payload?.automaticPositionsFound ?? 0;
+      const closed = payload?.automaticPositionsClosed ?? 0;
+      const failed = payload?.automaticPositionCloseFailures ?? 0;
+      const canceled = payload?.entryOrdersCanceled ?? 0;
+      const kept = payload?.manualOrdersKept ?? 0;
+      setMessage(`긴급정지되었습니다. 자동 보유 ${found}건 중 ${closed}건 즉시청산 요청`
+        + (failed > 0 ? ` · ${failed}건 실패` : '')
+        + ` · 자동 미체결 ${canceled}건 취소 · 직접 낸 주문 ${kept}건 유지`);
       const latest = await readStatus().catch(() => null);
       if (latest) onStatus(latest);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '즉시 정지에 실패했습니다.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** 일시정지: 자동매매가 낸 미체결 진입 주문만 취소한다. 보유 포지션·수동 주문·보호주문은 유지한다. */
+  async function pauseAutomatic() {
+    if (busy || !autoRun) return;
+    setMessage('');
+    setStopChoiceOpen(false);
+    if (fixture) {
+      applyFixture({
+        state: 'STOPPED', switchOn: false, running: false, orderMethod: 'STOPPED', lastAction: 'STOP',
+      }, { mode: 'approval', automaticEnabled: false });
+      setMessage('일시정지: 자동매매 미체결 주문만 취소하고 보유 포지션은 유지합니다.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const response = await authorizedFetch('/api/trade-automation/run/pause', { method: 'POST' });
+      const payload = await response.json().catch(() => null) as {
+        error?: string; entryOrdersCanceled?: number; entryOrderCancelsPending?: number;
+        entryOrderCancelFailures?: number; manualOrdersKept?: number; protectiveExitOrdersKept?: number;
+      } | null;
+      if (!response.ok) throw new Error(payload?.error ?? '일시정지에 실패했습니다.');
+      const canceled = payload?.entryOrdersCanceled ?? 0;
+      const kept = (payload?.manualOrdersKept ?? 0) + (payload?.protectiveExitOrdersKept ?? 0);
+      setMessage(`일시정지되었습니다. 자동 미체결 ${canceled}건 취소 · 보유 포지션 유지 · 직접 낸 주문·보호주문 ${kept}건 유지`);
+      const latest = await readStatus().catch(() => null);
+      if (latest) onStatus(latest);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '일시정지에 실패했습니다.');
     } finally {
       setBusy(false);
     }
@@ -254,43 +305,6 @@ export function AutoTradingRunControl({
         </p>
       ) : null}
 
-      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-[2fr_1fr]">
-        {killSwitch ? (
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            className="flex min-h-14 items-center justify-center gap-2 rounded-xl border border-card-border bg-secondary px-4 text-base font-bold"
-            data-testid="auto-trading-run-resume"
-          >
-            설정 탭에서 재개 준비
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => void sendRun(!running)}
-            disabled={busy || loading || !autoRun}
-            aria-pressed={running}
-            className={[
-              'flex min-h-14 items-center justify-center gap-2 rounded-xl px-4 text-base font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-50',
-              running ? 'border border-card-border bg-background text-foreground' : 'bg-primary text-primary-foreground',
-            ].join(' ')}
-            data-testid="auto-trading-run-toggle"
-          >
-            {running ? <Square className="h-5 w-5" aria-hidden="true" /> : <Play className="h-5 w-5" aria-hidden="true" />}
-            {busy ? '처리 중' : running ? '정지' : '작동'}
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={() => void stopEverything()}
-          disabled={busy || killSwitch || !autoRun}
-          className="flex min-h-14 items-center justify-center gap-2 rounded-xl border border-destructive/40 bg-destructive/10 px-3 text-sm font-bold text-destructive disabled:cursor-not-allowed disabled:opacity-50"
-          data-testid="auto-trading-kill-switch"
-        >
-          <OctagonX className="h-4 w-4" aria-hidden="true" />모든 자동매매 즉시 정지
-        </button>
-      </div>
-
       <ul className="mt-3 grid grid-cols-2 gap-1.5 sm:grid-cols-4" aria-label="시장별 실행 방식" data-testid="auto-trading-run-lanes">
         {MARKETS.map((market) => {
           const row = autoRun?.markets[market];
@@ -307,7 +321,86 @@ export function AutoTradingRunControl({
       <p className="mt-2 break-keep text-xs leading-5 text-muted-foreground">
         실거래/모의는 시장별 서버 실거래 스위치가 정합니다. 작동 버튼은 모의 시장을 실거래로 바꾸지 않습니다.
       </p>
+
+      {/* 작동 버튼은 1개만 — 방식 판정칸(시장별 실행 방식) 바로 아래에 둔다. 작동 중에는 같은 버튼이 '정지'가 된다. */}
+      <div className="mt-3">
+        {killSwitch ? (
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="flex min-h-14 w-full items-center justify-center gap-2 rounded-xl border border-card-border bg-secondary px-4 text-base font-bold"
+            data-testid="auto-trading-run-resume"
+          >
+            설정 탭에서 재개 준비
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              if (running) { setMessage(''); setStopChoiceOpen(true); return; }
+              void sendRun(true);
+            }}
+            disabled={busy || loading || !autoRun}
+            aria-pressed={running}
+            className={[
+              'flex min-h-14 w-full items-center justify-center gap-2 rounded-xl px-4 text-base font-black transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+              running ? 'border border-destructive/40 bg-destructive/10 text-destructive' : 'bg-primary text-primary-foreground',
+            ].join(' ')}
+            data-testid="auto-trading-run-toggle"
+          >
+            {running ? <Square className="h-5 w-5" aria-hidden="true" /> : <Play className="h-5 w-5" aria-hidden="true" />}
+            {busy ? '처리 중' : running ? '정지' : '작동'}
+          </button>
+        )}
+      </div>
       {message ? <p role="status" className="mt-2 break-keep rounded-lg bg-secondary p-2.5 text-xs font-semibold" data-testid="auto-trading-run-message">{message}</p> : null}
+
+      {stopChoiceOpen ? (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]"
+          role="presentation"
+          onMouseDown={(event) => { if (event.target === event.currentTarget) setStopChoiceOpen(false); }}
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-label="자동매매 정지 방식 선택"
+            className="w-full max-w-[340px] rounded-2xl border border-card-border bg-card p-5 text-center shadow-2xl"
+            data-testid="auto-trading-stop-modal"
+          >
+            <h3 className="text-base font-black text-foreground">정지 방식 선택</h3>
+            <p className="mt-1 text-xs font-semibold text-muted-foreground">자동매매를 어떻게 멈출까요?</p>
+            <div className="mt-4 grid gap-2">
+              <button
+                type="button"
+                onClick={() => void pauseAutomatic()}
+                disabled={busy}
+                className="min-h-12 rounded-xl border border-amber-400/60 bg-amber-500/10 px-4 text-sm font-extrabold text-amber-700 disabled:opacity-50"
+                data-testid="auto-trading-stop-pause"
+              >
+                <span className="flex items-center justify-center gap-2"><Pause className="h-4 w-4" aria-hidden="true" />일시정지</span>
+                <span className="mt-0.5 block text-[11px] font-semibold text-muted-foreground">보유 종목 유지 · 자동 미체결만 취소</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void stopEverything()}
+                disabled={busy}
+                className="min-h-12 rounded-xl border border-destructive/50 bg-destructive/10 px-4 text-sm font-extrabold text-destructive disabled:opacity-50"
+                data-testid="auto-trading-stop-emergency"
+              >
+                <span className="flex items-center justify-center gap-2"><OctagonX className="h-4 w-4" aria-hidden="true" />긴급정지</span>
+                <span className="mt-0.5 block text-[11px] font-semibold text-muted-foreground">자동 보유 종목 즉시청산 · 자동 미체결 전체취소</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setStopChoiceOpen(false)}
+                className="min-h-11 rounded-xl border border-card-border px-4 text-sm font-bold"
+                data-testid="auto-trading-stop-cancel"
+              >취소</button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {liveConfirm ? (
         <div className="fixed inset-0 z-50 flex items-end bg-black/50 p-3 sm:items-center sm:justify-center" role="dialog" aria-modal="true" aria-label="실거래 자동 작동 확인">
@@ -323,7 +416,7 @@ export function AutoTradingRunControl({
             <ul className="mt-3 list-disc space-y-1 pl-5 text-xs leading-5 text-muted-foreground">
               <li>매 주문마다 일일 손실한도·종목당 한도·중복주문 검사를 다시 합니다.</li>
               <li>일일 손실한도에 도달하면 자동으로 정지합니다.</li>
-              <li>언제든 정지 또는 "모든 자동매매 즉시 정지"로 멈출 수 있습니다.</li>
+              <li>언제든 &quot;정지&quot; 버튼으로 멈출 수 있습니다(일시정지/긴급정지 선택).</li>
             </ul>
             {null}
             <div className="mt-5 grid grid-cols-2 gap-2">

@@ -27,6 +27,8 @@ type Props = {
   loadApi?: typeof getUnifiedTradeJournal;
   forcedMarket?: UnifiedJournalFilters['market'] & UnifiedTradeMarket;
   forcedSource?: UnifiedJournalFilters['source'] & UnifiedTradeSource;
+  /** 자동매매(실거래·모의) 기록만 표시한다. 직접매매 기록은 목록에서 제외된다. */
+  autoOnly?: boolean;
   title?: string;
   description?: string;
 };
@@ -272,6 +274,7 @@ export function UnifiedTradeJournalPanel({
   loadApi = getUnifiedTradeJournal,
   forcedMarket,
   forcedSource,
+  autoOnly = false,
   title = '통합 매매일지·매매 품질 복기',
   description = '수익 성과와 매매 과정의 품질을 분리해 결정론적으로 평가합니다.',
 }: Props) {
@@ -325,6 +328,7 @@ export function UnifiedTradeJournalPanel({
     if (!data) return [];
     const query = searchText.trim().toLowerCase();
     return data.trades.filter((trade) => {
+      if (autoOnly && journalBookForTrade(trade) === 'MANUAL') return false;
       if (journalBook !== 'ALL' && journalBookForTrade(trade) !== journalBook) return false;
       if (!dateInside(trade, periodStart, periodEnd)) return false;
       const bindingStatus = trade.canonicalResearchBinding?.status ?? 'NOT_AVAILABLE';
@@ -352,7 +356,7 @@ export function UnifiedTradeJournalPanel({
       ].join(' ').toLowerCase();
       return searchable.includes(query);
     });
-  }, [bindingFilter, data, journalBook, periodEnd, periodStart, searchText, triggerFilter]);
+  }, [autoOnly, bindingFilter, data, journalBook, periodEnd, periodStart, searchText, triggerFilter]);
   const bindingIssues = useMemo(() => {
     if (!data) return [];
     const groups = new Map<string, {
@@ -461,12 +465,18 @@ export function UnifiedTradeJournalPanel({
       {importMessage ? <p role="status" className="mt-3 rounded-xl border border-border bg-muted/30 p-3 text-xs font-semibold" data-testid="unified-journal-import-message">{importMessage}</p> : null}
 
       <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4" data-testid="unified-journal-book-tabs">
-        {([
-          ['ALL', '전체'],
-          ['MANUAL', '직접매매'],
-          ['AUTO_REAL', '자동매매'],
-          ['AUTO_PAPER', '자동모의매매'],
-        ] as const).map(([key, label]) => (
+        {((autoOnly
+          ? [
+            ['ALL', '자동 전체'],
+            ['AUTO_REAL', '자동매매'],
+            ['AUTO_PAPER', '자동모의매매'],
+          ]
+          : [
+            ['ALL', '전체'],
+            ['MANUAL', '직접매매'],
+            ['AUTO_REAL', '자동매매'],
+            ['AUTO_PAPER', '자동모의매매'],
+          ]) as ReadonlyArray<readonly [JournalBook, string]>).map(([key, label]) => (
           <button key={key} type="button" onClick={() => setJournalBook(key)} aria-pressed={journalBook === key}
             className={`${buttonClass} ${journalBook === key ? 'border-primary bg-primary/10 text-primary' : ''}`}
             data-testid={`journal-book-${key.toLowerCase()}`}>{label}</button>

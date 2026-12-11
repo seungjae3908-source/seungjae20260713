@@ -15,6 +15,7 @@ import { UnifiedTradeJournalPanel } from '@/components/unified-trade-journal-pan
 import { UserBrokerTelegramPanel } from '@/components/user-broker-telegram-panel';
 import { AdminFourMarketPaperPanel } from '@/components/admin-four-market-paper-panel';
 import { AUTO_RUN_STATE_LABELS, AutoTradingRunControl, resolveAutoRun } from '@/components/auto-trading-run-control';
+import { AutoTradingPositionSummary } from '@/components/auto-trading-position-summary';
 import { describeWorkerRuntime, resolveEffectiveRunLabel } from '@/lib/auto-trading-worker-state';
 import { TradingHoldingsPanel, type TradingHolding } from '@/components/trading-holdings-panel';
 import { authorizedFetch } from '@/lib/auth-fetch';
@@ -608,6 +609,8 @@ export default function AutoTradingPage({ fixture, embedded = false, initialMode
         onStatus={(next) => { setRuntimeStatus(next); setRuntimeReadError(false); }}
         onOpenSettings={() => setSection('settings')}
       />
+      {/* 보유 포지션 칸: 자동매매가 실제로 진입한 종목만, 선택한 시장 기준으로 정렬해 보여준다. */}
+      <AutoTradingPositionSummary market={market} />
       <section
         aria-label="자동매매 실행 상태"
         className="rounded-2xl border border-primary/20 bg-primary/5 p-3"
@@ -974,8 +977,9 @@ export default function AutoTradingPage({ fixture, embedded = false, initialMode
     <div className="space-y-3" data-testid="trading-workspace-journal">
       <UnifiedTradeJournalPanel
         forcedMarket={marketMeta.journalMarket}
+        autoOnly
         title="매매일지"
-        description={marketMeta.label + ' · 직접매매/자동매매/자동모의매매'}
+        description={marketMeta.label + ' · 자동매매 기록만 표시(직접매매 제외)'}
       />
       {mode === 'paper' && userId ? (
         <details className="rounded-2xl border border-card-border bg-card" data-testid="paper-journal-sync-tools">
