@@ -89,7 +89,15 @@ export function createPositionFromOrder(
     transitionPaperOrder(order, 'rejected', at);
     throw new PaperTradingError('DUPLICATE_SYMBOL_POSITION', '동일 종목의 중복 포지션 또는 대기 주문이 있습니다.');
   }
-  const notional = fillPrice * order.quantity;
+  // 체결 정합: canonical 체결이 있으면 주문 수량으로 재계산하지 않고
+  // canonical 이 기록한 체결 수량·명목가치를 그대로 원장 기준으로 쓴다.
+  // (주문 수량과 체결 수량이 다른 경우 증거금·수수료·포지션 크기가 서로 어긋나던 문제)
+  const canonicalQuantity = canonical ? canonical.sample.fill.filledQuantity : null;
+  if (canonicalQuantity != null && (!finite(canonicalQuantity) || canonicalQuantity <= 0)) {
+    throw new PaperTradingError('INVALID_FILL', '모의체결 수량이 올바르지 않습니다.');
+  }
+  const filledQuantity = canonicalQuantity ?? order.quantity;
+  const notional = canonical ? canonical.sample.fill.notional : fillPrice * filledQuantity;
   const requiredMargin = notional / order.leverage;
   const entryFee = canonical ? canonical.sample.fill.costs.commission : notional * order.entryFeeRate;
   const entryImmediateCost = canonical?.sample.fill.costs.immediateCost ?? entryFee;
@@ -98,7 +106,7 @@ export function createPositionFromOrder(
     transitionPaperOrder(order, 'rejected', at);
     throw new PaperTradingError('INSUFFICIENT_MARGIN', '사용 가능 증거금이 부족합니다.');
   }
-  const slippageCost = Math.abs(fillPrice - reference) * order.quantity;
+  const slippageCost = Math.abs(fillPrice - reference) * filledQuantity;
   const positionId = createId('paper_position', order.id);
   const position: PaperPosition = {
     id: positionId,
@@ -106,17 +114,17 @@ export function createPositionFromOrder(
     side: order.side,
     entryPrice: fillPrice,
     currentPrice: reference,
-    quantity: order.quantity,
-    remainingQuantity: order.quantity,
+    quantity: filledQuantity,
+    remainingQuantity: filledQuantity,
     leverage: order.leverage,
-    notionalValue: reference * order.quantity,
+    notionalValue: canonical ? notional : reference * filledQuantity,
     requiredMargin,
     stopLossPrice: order.stopLossPrice,
     takeProfitPrice1: order.takeProfitPrice1 ?? null,
     takeProfitPrice2: order.takeProfitPrice2 ?? null,
     unrealizedPnl: order.side === 'long'
-      ? (reference - fillPrice) * order.quantity
-      : (fillPrice - reference) * order.quantity,
+      ? (reference - fillPrice) * filledQuantity
+      : (fillPrice - reference) * filledQuantity,
     realizedPnl: canonical ? -entryImmediateCost : -entryFee - slippageCost,
     totalFees: entryFee,
     totalSlippage: slippageCost,
@@ -152,8 +160,8 @@ export function createPositionFromOrder(
     orderId: order.id,
     positionId,
     price: fillPrice,
-    quantity: order.quantity,
-    grossValue: fillPrice * order.quantity,
+    quantity: filledQuantity,
+    grossValue: canonical ? notional : fillPrice * filledQuantity,
     fee: entryFee,
     slippageCost,
     fundingCost: 0,

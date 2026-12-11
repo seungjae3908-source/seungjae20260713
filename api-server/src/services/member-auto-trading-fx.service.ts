@@ -63,7 +63,9 @@ export async function resolveMemberAutoTradingKrwRate(
     const price = Number(quote.price);
     const observedAtMs = timestamp(quote.updatedAt);
     if (!positive(price)) throw new Error('BACKGROUND_USDKRW_RATE_INVALID');
-    assertFresh(observedAtMs, nowMs, 24 * 60 * 60_000, 'BACKGROUND_USDKRW_RATE_STALE');
+    // FX 세션에서 USD/KRW 는 분 단위로 갱신된다. 24시간을 허용하면 주말·연휴를
+    // 넘긴 환율로 원화 손절가와 손익을 계산하게 되므로 10분으로 조인다.
+    assertFresh(observedAtMs, nowMs, 10 * 60_000, 'BACKGROUND_USDKRW_RATE_STALE');
     return Object.freeze({
       market,
       krwPerQuoteCurrency: price,

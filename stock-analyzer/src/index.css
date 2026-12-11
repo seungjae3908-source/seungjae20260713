@@ -682,6 +682,9 @@ input[type='search']::-webkit-search-results-decoration {
 }
 .px-bob { animation: px-bob 1.8s steps(2, end) infinite; }
 .px-blink { animation: px-blink 1.4s steps(1, end) infinite; }
+/* 로딩 스피너 — 재시도 중에는 소리 없이 이것만 돈다. */
+@keyframes px-spin { to { transform: rotate(360deg); } }
+.px-spin { animation: px-spin 0.9s linear infinite; }
 
 /* 스캔라인 — 픽셀 화면 질감. 아주 옅게, 가독성을 해치지 않는다. */
 .px-scanlines { position: relative; }
@@ -701,7 +704,7 @@ input[type='search']::-webkit-search-results-decoration {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .px-bob, .px-blink { animation: none; }
+  .px-bob, .px-blink, .px-spin { animation: none; }
 }
 
 /* 한 층짜리 평면도 — 폰 1열, 태블릿 2열, PC 3열. 같은 바닥이 이어진다. */

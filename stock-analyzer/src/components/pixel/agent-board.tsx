@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DEPARTMENTS, PIXEL, PIXEL_MONO, PIXEL_SANS, toneColour, type RoomId } from '@/lib/pixel-floor';
 import { SPRITE_ACCENT, type SpriteKey } from './sprites';
-import { loadDept, type DeptState } from './departments-board';
+import { loadDept, clearDeptCache, type DeptState } from './departments-board';
 import { ResearchOffice } from './research-office';
 
 const REFRESH_MS = 45_000;
@@ -21,6 +21,8 @@ export function AgentBoard() {
   const [selected, setSelected] = useState<RoomId>('market');
   const [states, setStates] = useState<Partial<Record<RoomId, DeptState>>>({});
   const [loading, setLoading] = useState(true);
+  /** 첫 순차 조회(2개씩)가 끝났는지. 끝나기 전에는 아직 안 읽은 칸을 '확인 불가'로 단정하지 않는다. */
+  const [batchDone, setBatchDone] = useState(false);
   const [refreshedAt, setRefreshedAt] = useState<string | null>(null);
 
   const loadOne = useCallback(async (id: RoomId, signal: AbortSignal) => {
@@ -29,7 +31,7 @@ export function AgentBoard() {
     setStates((current) => ({ ...current, [id]: next }));
   }, []);
 
-  // 첫 1회: 선택된 에이전트를 먼저 채우고, 나머지는 3개씩 묶어 채운다.
+  // 첫 1회: 선택된 에이전트를 먼저 채우고, 나머지는 2개씩 나눠 순차로 채운다.
   // (12개를 전부 동시에 부르면 공급자 경합으로 오히려 늦어진다 — 확인됨.)
   useEffect(() => {
     const controller = new AbortController();
@@ -42,8 +44,11 @@ export function AgentBoard() {
 
       const rest = DEPARTMENTS.filter((dept) => dept.id !== selected);
       const failed: RoomId[] = [];
-      for (let index = 0; index < rest.length; index += 3) {
-        const chunk = rest.slice(index, index + 3);
+      for (let index = 0; index < rest.length; index += 2) {
+        const chunk = rest.slice(index, index + 2);
+        // 앞 묶음이 끝난 뒤 잠깐 쉬어 공급자가 같은 자원을 두 번 계산하지 않게 한다.
+        if (index > 0) await new Promise((resolve) => { window.setTimeout(resolve, 300); });
+        if (controller.signal.aborted) return;
         const results = await Promise.all(chunk.map(async (dept) => [dept.id, await loadDept(dept.id, controller.signal)] as const));
         if (controller.signal.aborted) return;
         const okStates: Partial<Record<RoomId, DeptState>> = {};
@@ -53,16 +58,19 @@ export function AgentBoard() {
         }
         setStates((current) => ({ ...current, ...okStates }));
       }
-      // 첫 호출은 공급자 캐시가 비어 실패가 잦다. 실패한 것만 한 번 더 시도한다(두 번째는 캐시로 빠르다).
+      // 첫 호출은 공급자 캐시가 비어 실패가 잦다. 실패한 것만 한 번 더, 순차로 시도한다.
       if (failed.length && !controller.signal.aborted) {
-        await Promise.all(failed.map(async (id) => {
+        await new Promise((resolve) => { window.setTimeout(resolve, 1_500); });
+        for (const id of failed) {
+          if (controller.signal.aborted) return;
           const retry = await loadDept(id, controller.signal);
           if (controller.signal.aborted) return;
           setStates((current) => ({ ...current, [id]: retry }));
-        }));
+        }
       }
       if (controller.signal.aborted) return;
       setLoading(false);
+      setBatchDone(true);
       setRefreshedAt(new Date().toISOString());
     })();
     return () => controller.abort();
@@ -71,8 +79,11 @@ export function AgentBoard() {
   }, []);
 
   // 선택한 에이전트가 아직 안 불러와졌으면 바로 조회한다(배치를 기다리지 않는다).
+  // 앞선 조회가 실패해 '확인 불가'로 굳은 칸도 여기서 다시 읽는다(사용자가 '다시 조회'를 누르기 전까지
+  // 실패 화면이 그대로 남던 문제 — 선택 시점에 한 번 더 시도한다).
   useEffect(() => {
-    if (states[selected]) return;
+    const cached = states[selected];
+    if (cached && cached.status !== '확인 불가') return;
     const controller = new AbortController();
     void loadOne(selected, controller.signal).then(() => {
       if (!controller.signal.aborted) setRefreshedAt(new Date().toISOString());
@@ -105,11 +116,14 @@ export function AgentBoard() {
 
   async function reloadAll() {
     const controller = new AbortController();
+    clearDeptCache();
     for (const item of DEPARTMENTS) {
+      if (controller.signal.aborted) return;
       const next = await loadDept(item.id, controller.signal);
       if (controller.signal.aborted) return;
       setStates((current) => ({ ...current, [item.id]: next }));
     }
+    setBatchDone(true);
     setRefreshedAt(new Date().toISOString());
   }
 
@@ -120,6 +134,7 @@ export function AgentBoard() {
 
   async function refreshSelected() {
     const controller = new AbortController();
+    clearDeptCache();
     setStates((current) => ({ ...current, [selected]: current[selected] as DeptState }));
     await loadOne(selected, controller.signal);
     setRefreshedAt(new Date().toISOString());
@@ -138,7 +153,7 @@ export function AgentBoard() {
             fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.text,
           }}
         >
-          <span>{failedCount}개 에이전트가 공급자 지연으로 값을 받지 못했습니다.</span>
+          <span>{failedCount}개 에이전트가 아직 값을 받지 못했습니다. 잠시 후 다시 확인해 주세요.</span>
           <button
             type="button"
             onClick={() => void reloadAll()}
@@ -169,7 +184,7 @@ export function AgentBoard() {
           <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
             <span aria-hidden style={{ width: 6, height: 6, background: toneColour(tone) }} />
             <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: toneColour(tone) }}>
-              {state ? (tone === 'ok' ? '정상' : tone === 'warn' ? '주의' : tone === 'error' ? '위험' : '대기') : loading ? '조회 중' : '확인 불가'}
+              {state ? (tone === 'ok' ? '정상' : tone === 'warn' ? '주의' : tone === 'error' ? '위험' : '대기') : loading || !batchDone ? '조회 중' : '확인 불가'}
             </span>
           </span>
         </div>
@@ -191,8 +206,21 @@ export function AgentBoard() {
             ))}
           </div>
 
-          <div data-testid="agent-board-status" style={{ fontFamily: PIXEL_MONO, fontSize: 12, color: PIXEL.text, lineHeight: 1.5 }}>
-            {state ? state.status : loading ? '조회 중…' : '확인 불가'}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <div data-testid="agent-board-status" style={{ fontFamily: PIXEL_MONO, fontSize: 12, color: PIXEL.text, lineHeight: 1.5 }}>
+              {state ? state.status : loading || !batchDone ? '조회 중…' : '확인 불가'}
+            </div>
+            {state?.badge ? (
+              <span
+                data-testid="agent-board-badge"
+                style={{
+                  fontFamily: PIXEL_MONO, fontSize: 9.5, padding: '1px 7px', lineHeight: 1.7,
+                  border: `1px solid ${PIXEL.gold}`, background: PIXEL.panelAlt, color: PIXEL.gold,
+                }}
+              >
+                {state.badge}
+              </span>
+            ) : null}
           </div>
 
           <div className="agent-metric-grid" data-testid="agent-metric-grid">

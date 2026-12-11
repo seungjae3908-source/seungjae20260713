@@ -353,6 +353,7 @@ type EntryOrderCancellation = {
   entryOrderCancelsPending: number;
   entryOrderCancelFailures: number;
   protectiveExitOrdersKept: number;
+  manualOrdersKept: number;
 };
 
 async function cancelOpenEntryOrders(
@@ -376,12 +377,17 @@ async function cancelOpenEntryOrders(
 }
 
 function emptyEntryOrderCancellation(): EntryOrderCancellation {
-  return { entryOrdersCanceled: 0, entryOrderCancelsPending: 0, entryOrderCancelFailures: 0, protectiveExitOrdersKept: 0 };
+  return {
+    entryOrdersCanceled: 0, entryOrderCancelsPending: 0,
+    entryOrderCancelFailures: 0, protectiveExitOrdersKept: 0, manualOrdersKept: 0,
+  };
 }
 
 /**
- * 일시정지/긴급정지: 미체결 주문을 "전부" 취소한다.
- * 보유 포지션은 건드리지 않는다(취소는 주문에만 적용).
+ * 일시정지/긴급정지: "자동매매가 낸" 미체결 진입 주문만 취소한다.
+ * - executionMode !== 'automatic' 인 주문(직접 낸 주문)은 절대 취소하지 않는다.
+ * - 보호주문(reduce-only·현물 SELL)도 유지한다 — 포지션을 들고 있는 동안 손절선이 사라지면 안 된다.
+ * - 거래소 전체 취소(cancel-all) 같은 명령은 쓰지 않는다. 주문 1건씩 정식 취소 경로로만 처리한다.
  */
 async function cancelOpenUnfilledOrders(
   repository: TradingRepository, userId: string, summary: EntryOrderCancellation,
@@ -392,6 +398,10 @@ async function cancelOpenUnfilledOrders(
     try {
       const plan = await repository.getPlan(userId, order.planId);
       if (!plan) throw new Error('TRADE_PLAN_NOT_FOUND');
+      // 수동 주문은 손대지 않는다(집계만 한다).
+      if (plan.executionMode !== 'automatic') { summary.manualOrdersKept += 1; continue; }
+      // 자동 진입 주문만 취소한다. 자동 보호주문(청산 주문)은 유지한다.
+      if (!isEntryOrderPlan(plan)) { summary.protectiveExitOrdersKept += 1; continue; }
       const canceled = await cancellation.cancel(userId, plan, order);
       if (canceled.state === 'CANCELED') summary.entryOrdersCanceled += 1;
       else summary.entryOrderCancelsPending += 1;
@@ -2329,9 +2339,10 @@ router.post('/emergency-stop', async (req: AuthenticatedRequest, res) => {
     await repository.savePolicy(userId, policy);
     // The stop is already persisted; the audit write can never undo it.
     const audit = await recordAutoRunKillSwitch(repository, userId, { policyBefore: current, isLive: autoRunLiveResolver });
-    // After the stop is persisted (nothing new can start), cancel this
-    // member's open ENTRY orders. Protective exits stay in place.
-    const cancellation = await cancelOpenEntryOrders(repository, userId, emptyEntryOrderCancellation());
+    // After the stop is persisted (nothing new can start), cancel ONLY this
+    // member's AUTOMATIC open ENTRY orders. Manually placed orders and
+    // protective exits stay in place (수동 주문은 절대 취소하지 않는다).
+    const cancellation = await cancelOpenUnfilledOrders(repository, userId, emptyEntryOrderCancellation());
     return res.json({
       ok: true, emergencyStopped: true, newOrdersBlocked: true,
       existingOrdersCanceled: cancellation.entryOrderCancelFailures === 0 && cancellation.entryOrderCancelsPending === 0,
@@ -2481,6 +2492,7 @@ router.post('/run', async (req: AuthenticatedRequest, res) => {
         policy: started.policy,
         auditRecorded: started.auditRecorded ?? false, auditStorage: started.auditStorage ?? null,
         orderSubmitted: false, liveGateChangedByThisRequest: false,
+        signalPipeline: await readHandoffHealth(),
       });
     }
     if (req.body.running === false) {
@@ -2514,6 +2526,7 @@ router.post('/run', async (req: AuthenticatedRequest, res) => {
       perOrderApprovalRequired: false,
       auditRecorded: started.auditRecorded ?? false, auditStorage: started.auditStorage ?? null,
       orderSubmitted: false, liveGateChangedByThisRequest: false,
+      signalPipeline: await readHandoffHealth(),
     });
   } catch (error) { return errorResponse(res, error); }
 });

@@ -10,6 +10,7 @@ import { PaperTradingPanel } from '@/components/paper-trading-panel';
 import { FormulaAiAutoRehearsalPanel } from '@/components/formula-ai-auto-rehearsal-panel';
 import { ScannerApprovalComposer } from '@/components/scanner-approval-composer';
 import { TradeAutomationSettings } from '@/components/trade-automation-settings';
+import { PaperExecutionSettings } from '@/components/paper-execution-settings';
 import { UnifiedTradeJournalPanel } from '@/components/unified-trade-journal-panel';
 import { UserBrokerTelegramPanel } from '@/components/user-broker-telegram-panel';
 import { AdminFourMarketPaperPanel } from '@/components/admin-four-market-paper-panel';
@@ -957,6 +958,9 @@ export default function AutoTradingPage({ fixture, embedded = false, initialMode
       <div className="flex items-center gap-2">
         <Settings2 className="h-4 w-4 text-primary" />
         <h2 className="text-sm font-bold">모의매매 설정</h2>
+      </div>
+      <div className="mt-3">
+        <PaperExecutionSettings />
       </div>
       <div className="mt-3 space-y-2 text-xs leading-5 text-muted-foreground">
         <p>시장 선택은 상단 4시장 버튼에서 통합 관리합니다.</p>

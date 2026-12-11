@@ -3432,6 +3432,7 @@ function backgroundRunResult(overrides: Partial<MemberAutoTradingBackgroundRunRe
     liveExitOrders: 0,
     liveTrackedPositions: 0,
     exitBlocked: 0,
+    exitIsolatedEntries: 0,
     privateTradingRequests: 0,
     executionEventsInserted: 0,
     notificationDeliveriesQueued: 0,
@@ -3491,4 +3492,93 @@ test('E2E-AUTOMATION-WORKER-STATE: invalid health timestamp fails closed', () =>
     () => buildMemberAutoTradingBackgroundRuntimeHealth(seed, backgroundRunResult(), 'not-a-date', false),
     /TIMESTAMP/,
   );
+});
+
+test('손절 1건은 그 종목만 정리하고 다른 종목 미체결·신규 진입은 계속된다 (계좌 마비 금지)', async () => {
+  const nowMs = Date.now();
+  const repository = new InMemoryTradingRepository();
+  await repository.savePolicy(USER, policy());
+  const base = handoff(nowMs) as any;
+  const entryA = base.entries[0];
+  const clone = (source: any, symbol: string, suffix: string) => {
+    const copy = JSON.parse(JSON.stringify(source));
+    copy.handoffId = 'paper-auto-handoff:sha256:' + suffix.repeat(64);
+    copy.signalId = 'signal-worker-' + suffix;
+    copy.identity.signalId = 'signal-worker-' + suffix;
+    copy.identity.candidateId = 'paper-candidate-v1:' + suffix.repeat(64);
+    copy.identity.symbol = symbol;
+    copy.signal.signalId = 'signal-worker-' + suffix;
+    copy.signal.symbol = symbol;
+    copy.signal.strategyIdentity.candidateId = 'paper-candidate-v1:' + suffix.repeat(64);
+    return copy;
+  };
+  const entryB = clone(entryA, 'ETH', 'c');
+  const twoLane = (at: number, btcMark: number, extra: any[] = []) => {
+    // 지갑 개설 시각은 첫 틱에 고정한다(운영에서도 지갑은 한 번 열리면 유지된다).
+    // 틱마다 새 지갑 시각을 주면 이전 틱의 자동 주문이 지갑 epoch 밖으로 밀려
+    // 포지션 추적 자체가 사라지고, 손절 평가가 실행되지 않는다.
+    const s: any = source(repository, at, { walletCreatedAtMs: nowMs });
+    // 실제 핸드오프는 틱마다 새로 읽은 공개 시세 증거(asOfMs)를 담는다.
+    // 고정된 과거 증거를 재사용하면 신규 진입이 'MARKET_DATA_DELAYED' 로
+    // 막히는데, 이는 손절 격리 로직과 무관한 픽스처 문제다.
+    const refreshed = (entry: any) => {
+      const copy = JSON.parse(JSON.stringify(entry));
+      copy.evaluatedAtMs = at;
+      copy.execution.dataEvidence.asOfMs = at - 1_000;
+      return copy;
+    };
+    s.readHandoff = async () => ({
+      ...base,
+      evaluatedAtMs: at,
+      entryCount: 2 + extra.length,
+      entries: [refreshed(entryA), refreshed(entryB), ...extra.map(refreshed)],
+    });
+    s.readMarketMark = async (_market: string, symbol: string) => ({
+      market: 'CRYPTO_SPOT', symbol,
+      price: String(symbol).toUpperCase().includes('ETH') ? 100_050 : btcMark,
+      observedAt: new Date(at).toISOString(), source: 'test-public-mark',
+    });
+    return s;
+  };
+
+  const first = await withFetchMock(() => new MemberAutoTradingBackgroundWorker(twoLane(nowMs, 100_050)).runOnce(new Date(nowMs)));
+  assert.ok(first.filledOrders >= 1, '자동 진입이 체결된다');
+  const beforeStop = (await repository.listPlans(USER)).filter((plan) => plan.symbol === 'ETH');
+  assert.ok(beforeStop.length >= 1, '종목 B(ETH) 자동 진입 계획이 있다');
+
+  // 종목 A(BTC)가 손절가(95,000) 아래로 밀린 틱 + 같은 틱에 종목 B 신규 신호 1건
+  const entryC = clone(entryB, 'ETH', 'a');
+  const stopTick = await withFetchMock(() => new MemberAutoTradingBackgroundWorker(twoLane(nowMs + 5_000, 90_000, [entryC])).runOnce(new Date(nowMs + 5_000)));
+  assert.equal(stopTick.paperExitOrders, 1, '손절난 종목 A만 청산된다');
+  assert.equal(stopTick.exitBlocked, 0, '손절 1건이 엔진을 멈추지 않는다');
+  assert.ok(stopTick.filledOrders >= 1, '다른 종목의 신규 진입은 계속 진행된다');
+  const orders = await repository.listOrders(USER);
+  assert.equal(orders.filter((order) => order.state === 'CANCELED').length, 0, '다른 종목의 미체결 주문은 취소되지 않는다');
+  const plans = (await repository.listPlans(USER)).filter((plan) => plan.symbol === 'ETH');
+  assert.ok(plans.length >= 2, '종목 B 계획은 그대로 남고 신규 계획도 추가된다');
+});
+
+test('일시정지/재시작은 DB 정책 플래그로 남고 워커가 즉시 따른다', async () => {
+  const nowMs = Date.now();
+  const repository = new InMemoryTradingRepository();
+  await repository.savePolicy(USER, normalizeTradingPolicy({ ...policy(), mode: 'approval', automaticEnabled: false }));
+  const paperLanes = () => false;
+  const started = await startAutoRun(repository, USER, { isLive: paperLanes, liveConfirmed: false });
+  assert.equal(started.ok, true);
+  const running = await repository.getPolicy(USER);
+  const run = await withFetchMock(() => new MemberAutoTradingBackgroundWorker(
+    source(repository, nowMs, { policyOverride: running })).runOnce(new Date(nowMs)));
+  assert.equal(run.createdPlans, 1, '자동 시작 후 신규 진입 1건');
+
+  await stopAutoRun(repository, USER, { isLive: paperLanes });
+  const paused = await repository.getPolicy(USER);
+  assert.equal(paused.automaticEnabled, false, '정지 상태가 DB 정책에 저장된다');
+  const pausedRun = await withFetchMock(() => new MemberAutoTradingBackgroundWorker(
+    source(repository, nowMs + 60_000, { policyOverride: paused })).runOnce(new Date(nowMs + 60_000)));
+  assert.equal(pausedRun.createdPlans, 0, '정지 중에는 신규 진입 0건');
+
+  const resumed = await startAutoRun(repository, USER, { isLive: paperLanes, liveConfirmed: false });
+  assert.equal(resumed.ok, true);
+  const resumedPolicy = await repository.getPolicy(USER);
+  assert.equal(resumedPolicy.automaticEnabled, true, '다시 자동을 누르면 DB 플래그가 켜진다');
 });

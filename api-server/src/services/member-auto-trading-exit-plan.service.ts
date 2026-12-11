@@ -1,6 +1,7 @@
 import type { TradingOrder, TradingPlan, TradingPlanInput } from './trade-automation.types';
 import type { MemberAutoTradingFxQuote } from './member-auto-trading-fx.service';
 import type { MemberAutoTradingMarketMark } from './member-auto-trading-market-mark.service';
+import { exitMarkMaxAgeMs } from './member-auto-trading-exit-session.service';
 
 export type MemberAutoTradingExitReason = 'STOP_LOSS' | 'TAKE_PROFIT' | 'TRAILING_TAKE_PROFIT';
 
@@ -210,13 +211,13 @@ export function buildAutomaticExitPlanInput(input: {
   if (!Number.isFinite(now) || now <= 0) throw new Error('BACKGROUND_EXIT_CLOCK_INVALID');
   const observedMs = Date.parse(mark.observedAt);
   if (!Number.isFinite(observedMs)) throw new Error('BACKGROUND_EXIT_MARK_TIMESTAMP_REQUIRED');
-  const maxMarkAgeMs = expectedMarket === 'KR_STOCK' || expectedMarket === 'US_STOCK'
-    ? 60_000 : 30_000;
+  const maxMarkAgeMs = exitMarkMaxAgeMs(expectedMarket);
   if (observedMs > now + 5_000 || now - observedMs > maxMarkAgeMs) {
     throw new Error('BACKGROUND_EXIT_MARK_NOT_FRESH');
   }
   const quoteAtMs = Date.parse(fx.observedAt);
-  const maxFxAgeMs = expectedMarket === 'US_STOCK' ? 24 * 60 * 60_000
+  // USD/KRW 24시간 허용은 주말·연휴 넘긴 환율로 손절가를 계산하게 만든다.
+  const maxFxAgeMs = expectedMarket === 'US_STOCK' ? 10 * 60_000
     : expectedMarket === 'CRYPTO_FUTURES' ? 10 * 60_000 : 5 * 60_000;
   if (quoteAtMs > now + 5_000 || now - quoteAtMs > maxFxAgeMs) {
     throw new Error('BACKGROUND_EXIT_FX_NOT_FRESH');

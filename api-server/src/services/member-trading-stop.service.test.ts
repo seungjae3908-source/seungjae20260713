@@ -55,7 +55,7 @@ test('수동(manual) 진입 계획은 자동 청산 대상에서 제외된다', 
   assert.equal(isAutomaticEntryPlan(MANUAL), false);
   const positions = activeAutomaticPositions(
     [MANUAL, AUTO],
-    [order({ id: 'o-manual', planId: 'plan-manual', symbol: '000660' }), order({ id: 'o-auto', planId: 'plan-auto' })],
+    [order({ id: 'o-manual', planId: 'plan-manual' }), order({ id: 'o-auto', planId: 'plan-auto' })],
   );
   assert.deepEqual(positions.map((p) => p.planId), ['plan-auto']);
   assert.equal(positions[0]!.symbol, '005930');
@@ -68,7 +68,7 @@ test('자동 청산(reduceOnly) 계획은 진입 포지션으로 세지 않고 �
   const exit = plan({ id: 'plan-exit', reduceOnly: true, signalReasons: ['AUTO_EXIT_ENTRY_PLAN:plan-auto'], side: 'sell' });
   const positions = activeAutomaticPositions(
     [AUTO, exit],
-    [order({ id: 'o-auto', planId: 'plan-auto' }), order({ id: 'o-exit', planId: 'plan-exit', side: 'sell', filledQuantity: 4 })],
+    [order({ id: 'o-auto', planId: 'plan-auto' }), order({ id: 'o-exit', planId: 'plan-exit', filledQuantity: 4 })],
   );
   assert.deepEqual(positions.map((p) => p.planId), ['plan-auto']);
   assert.equal(positions[0]!.quantity, 6);

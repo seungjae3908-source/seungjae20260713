@@ -5,7 +5,7 @@ import { kstDayKey, sameKstDay } from './kst-day-key';
 test('KST 자정 경계: 같은 순간의 UTC 날짜와 KST 날짜는 다를 수 있다', () => {
   // KST 2026-12-10 05:27 == UTC 2026-12-09 20:27
   assert.equal(kstDayKey('2026-12-09T20:27:00Z'), '2026-12-10');
-  assert.equal(kstDayKey('2026-12-09T20:27:00Z').slice(0, 10), '2026-12-10');
+  assert.equal(kstDayKey('2026-12-09T20:27:00Z')?.slice(0, 10), '2026-12-10');
 });
 
 test('KST 00:30 과 KST 09:30 은 같은 KST 하루다', () => {

@@ -202,7 +202,7 @@ export function AutoTradingRunControl({
     }
     setBusy(true);
     try {
-      const response = await authorizedFetch('/api/trade-automation/emergency-stop', { method: 'POST' });
+      const response = await authorizedFetch('/api/trade-automation/run/emergency-stop', { method: 'POST' });
       const payload = await response.json().catch(() => null) as { error?: string } | null;
       if (!response.ok) throw new Error(payload?.error ?? '즉시 정지에 실패했습니다.');
       setMessage('모든 자동매매를 즉시 정지했습니다. 4시장 신규 주문이 차단됩니다.');

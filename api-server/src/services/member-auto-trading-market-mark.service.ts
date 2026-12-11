@@ -1,5 +1,6 @@
 import MarketDataService from './market-data.service';
 import { getFuturesMarketSnapshot } from './futures-market-data.service';
+import { exitMarkMaxAgeMs } from './member-auto-trading-exit-session.service';
 
 export type MemberAutoTradingMarket =
   | 'KR_STOCK' | 'US_STOCK' | 'CRYPTO_SPOT' | 'CRYPTO_FUTURES';
@@ -64,6 +65,8 @@ export function createMemberAutoTradingMarketMarkReader(
     const cleanSymbol = symbol.trim().toUpperCase();
     if (!cleanSymbol) throw new Error('BACKGROUND_EXIT_MARK_SYMBOL_REQUIRED');
     const clock = now();
+    // 시장별 신선도 한계(env 로 조정 가능). 고정 60초/30초 하드코딩을 없앤다.
+    const markMaxAgeMs = exitMarkMaxAgeMs(market);
 
     if (market === 'KR_STOCK' || market === 'US_STOCK') {
       const quote = await stockQuoteReader(cleanSymbol);
@@ -73,7 +76,7 @@ export function createMemberAutoTradingMarketMarkReader(
         market,
         symbol: cleanSymbol,
         price,
-        observedAt: observedAt(quote.updatedAt, clock, 60_000),
+        observedAt: observedAt(quote.updatedAt, clock, markMaxAgeMs),
         source: String(quote.source ?? 'market-data-service'),
       });
     }
@@ -97,7 +100,7 @@ export function createMemberAutoTradingMarketMarkReader(
         market,
         symbol: cleanSymbol.replace(/^KRW-/u, ''),
         price,
-        observedAt: observedAt(new Date(timestamp).toISOString(), clock, 30_000),
+        observedAt: observedAt(new Date(timestamp).toISOString(), clock, markMaxAgeMs),
         source: 'upbit-public-ticker',
       });
     }
@@ -109,7 +112,7 @@ export function createMemberAutoTradingMarketMarkReader(
       market,
       symbol: cleanSymbol,
       price,
-      observedAt: observedAt(snapshot.updatedAt, clock, 30_000),
+      observedAt: observedAt(snapshot.updatedAt, clock, markMaxAgeMs),
       source: snapshot.source || 'bitget-public-v2',
     });
   };

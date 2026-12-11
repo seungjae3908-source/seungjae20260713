@@ -3,7 +3,6 @@ import { useLocation } from 'wouter';
 import {
   Activity,
   AlertTriangle,
-  ArrowLeft,
   KeyRound,
   CheckCircle2,
   ChevronRight,
@@ -16,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { authorizedFetch } from '@/lib/auth-fetch';
+import { ModalHeader } from '@/components/ui/modal-header';
 import { useAuth } from '@/lib/auth';
 import { closeSettingsModal, isSettingsHref, setSettingsModalTab, useSettingsModal, type SettingsModalTab } from '@/lib/settings-modal';
 import { openAccountLinkModal } from '@/lib/account-link-modal';
@@ -911,45 +911,25 @@ export function SettingsModalHost() {
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-labelledby="settings-modal-title"
+        aria-label="설정"
         className="relative flex max-h-[90vh] w-full max-w-[540px] min-w-0 flex-col overflow-hidden rounded-[22px] border border-card-border bg-card shadow-[0_28px_80px_-18px_rgba(0,0,0,0.95)] sm:max-h-[84vh]"
         data-testid="settings-modal"
       >
-        <header className="relative flex shrink-0 items-start justify-between gap-3 border-b border-card-border bg-card px-4 py-3.5">
-          <div className="min-w-0">
-            <p className="text-[10px] font-extrabold tracking-[0.22em] text-amber-400/70">SETTINGS</p>
-            <h2 id="settings-modal-title" className="mt-0.5 text-lg font-black tracking-tight text-foreground">설정</h2>
-            <p className="mt-0.5 truncate text-[11px] font-semibold text-muted-foreground">
-              {signedIn ? (auth.displayName ?? auth.user?.email ?? '로그인됨') : '로그인하면 연결을 사용할 수 있습니다'}
-            </p>
-          </div>
-          <button
-            type="button"
-            aria-label={modal.tab === 'menu' ? '설정 닫기' : '설정 메뉴로 돌아가기'}
-            onClick={() => {
-              // 하위 화면에서 X → 환경설정 메뉴로 돌아간다(팝업은 그대로 유지). 메뉴에서 X → 닫기.
-              if (modal.tab !== 'menu') { setSettingsModalTab('menu'); return; }
-              closeSettingsModal();
-            }}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-card-border bg-secondary text-foreground/70 transition hover:border-amber-400/40 hover:text-foreground"
-            data-testid="settings-modal-close"
-          >
-            <X className="h-5 w-5" aria-hidden />
-          </button>
-          <span aria-hidden className="absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-amber-400/60 to-transparent" />
-        </header>
+        <ModalHeader
+          eyebrow="SETTINGS"
+          title="설정"
+          subtitle={signedIn ? (auth.displayName ?? auth.user?.email ?? '로그인됨') : '로그인하면 연결을 사용할 수 있습니다'}
+          // 하위 화면에서 뒤로가기 → 설정 메뉴. 메뉴에서 뒤로가기 → 팝업 닫기.
+          onBack={() => { if (modal.tab !== 'menu') { setSettingsModalTab('menu'); return; } closeSettingsModal(); }}
+          backLabel={modal.tab === 'menu' ? '설정 닫기' : '설정 메뉴로 돌아가기'}
+          backTestId="settings-modal-back"
+          onClose={closeSettingsModal}
+          closeLabel={modal.tab === 'menu' ? '설정 닫기' : '설정 닫기'}
+          closeTestId="settings-modal-close"
+        />
 
         {modal.tab === 'menu' ? null : (
-          <div className="flex shrink-0 items-center gap-2 border-b border-card-border bg-secondary px-3 py-2">
-            <button
-              type="button"
-              aria-label="설정 메뉴로 돌아가기"
-              onClick={() => setSettingsModalTab('menu')}
-              data-testid="settings-modal-back"
-              className="flex h-9 items-center gap-1 rounded-xl border border-card-border bg-secondary px-2.5 text-xs font-extrabold text-foreground/70 transition hover:text-foreground"
-            >
-              <ArrowLeft className="h-4 w-4" aria-hidden /> 뒤로가기
-            </button>
+          <div className="flex shrink-0 items-center justify-center gap-2 border-b border-card-border bg-secondary px-3 py-2">
             <span className="truncate text-sm font-black text-foreground" data-testid="settings-modal-section">
               {sectionTitle[modal.tab]}
             </span>

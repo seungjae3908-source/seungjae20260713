@@ -1,17 +1,19 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { authorizedFetch } from '@/lib/auth-fetch';
 import { PIXEL, PIXEL_SANS } from '@/lib/pixel-floor';
 
 /**
- * 자동매매 제어 — 단일 '자동' 버튼 + 중앙 정지 팝업.
+ * 자동매매 제어 — 단일 '자동' 버튼 + 중앙 정지 팝업 + 결과 확인 팝업.
  *
- * - 시장별(국내/미국/코인현물/코인선물) 카드는 화면에서 삭제했다.
- * - '수동' 버튼도 삭제했다. 남은 제어는 '자동'(시작 = 자동 ON)과 '정지' 두 개다.
- * - '정지'를 누르면 화면 정중앙 모달이 열리고 [일시정지] / [긴급정지]를 고른다.
- *   · 일시정지 → POST /api/trade-automation/run/pause   (미체결 주문만 취소, 포지션 유지)
- *   · 긴급정지 → POST /api/trade-automation/run/emergency-stop
- *     (미체결 전체 취소 + 자동매매 진입 포지션만 청산, 수동 포지션은 유지)
+ * - '자동'  → POST /api/trade-automation/run           (자동 ON)
+ * - '정지'  → 중앙 모달에서 [일시정지] / [긴급정지] 선택
+ *     · 일시정지 → POST /api/trade-automation/run/pause
+ *       (자동매매가 낸 미체결 진입 주문만 취소, 포지션·수동 주문 유지)
+ *     · 긴급정지 → POST /api/trade-automation/run/emergency-stop
+ *       (자동매매 미체결 진입 주문 취소 + 자동매매 진입 포지션만 reduce-only 청산)
+ * - 결과는 화면 중앙 확인 팝업으로 보여주고 [확인]을 누르면 닫힌다.
+ *   응답이 오면 화면 상태(자동 ON/OFF)를 즉시 바꾼다(서버 재조회를 기다리지 않는다).
  */
 
 type StopResult = {
@@ -20,11 +22,22 @@ type StopResult = {
   entryOrdersCanceled?: number;
   entryOrderCancelsPending?: number;
   entryOrderCancelFailures?: number;
+  protectiveExitOrdersKept?: number;
+  manualOrdersKept?: number;
   automaticPositionsFound?: number;
   automaticPositionsClosed?: number;
   automaticPositionCloseFailures?: number;
   manualPositionsTouched?: number;
+  signalPipeline?: {
+    entryCount?: number;
+    status?: string | null;
+    ageMinutes?: number | null;
+    stale?: boolean;
+    blockers?: string[];
+  } | null;
 };
+
+type ResultPopup = { tone: 'ok' | 'stop'; title: string; body: string; detail: string };
 
 const ERROR_TEXT: Record<string, string> = {
   GLOBAL_EMERGENCY_STOP_ACTIVE: '서버 전체 비상정지 중이라 시작할 수 없습니다.',
@@ -36,6 +49,16 @@ const ERROR_TEXT: Record<string, string> = {
 
 function errorMessage(error: string | undefined) {
   return (error && ERROR_TEXT[error]) ?? '요청을 처리하지 못했습니다.';
+}
+
+/** ESC 키로 열린 팝업을 닫는다(모달 공통). */
+function useEscape(active: boolean, close: () => void) {
+  useEffect(() => {
+    if (!active) return undefined;
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') close(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [active, close]);
 }
 
 export function MarketRunControls({
@@ -50,6 +73,17 @@ export function MarketRunControls({
   const [busy, setBusy] = useState(false);
   const [stopOpen, setStopOpen] = useState(false);
   const [notice, setNotice] = useState('');
+  const [result, setResult] = useState<ResultPopup | null>(null);
+  // 서버 재조회 전에도 화면 상태가 즉시 바뀌도록 두는 지역 상태(응답 오면 덮어쓴다).
+  const [localRunning, setLocalRunning] = useState<boolean | null>(null);
+
+  useEffect(() => { setLocalRunning(null); }, [running]);
+  const isRunning = localRunning ?? running;
+
+  const closeStop = () => setStopOpen(false);
+  const closeResult = () => setResult(null);
+  useEscape(stopOpen, closeStop);
+  useEscape(result !== null, closeResult);
 
   async function call(path: string, body: Record<string, unknown>) {
     setBusy(true);
@@ -79,35 +113,63 @@ export function MarketRunControls({
       running: true,
       confirmation: { liveAutomaticWithoutPerOrderApproval: true },
     });
-    if (payload) {
-      setNotice('자동매매를 켰습니다. 켜진 시장의 적격 신호를 자동으로 처리합니다.');
-      onChanged();
-    }
+    if (!payload) return;
+    setLocalRunning(true);
+    const pipeline = payload.signalPipeline;
+    // 작동 ON 직후 신호 파이프라인이 멈춰 있으면 "자동 ON인데 주문 0건"이 되므로
+    // 이유를 같은 팝업에서 바로 알린다(거짓 '작동 중' 표시 방지).
+    const pipelineLine = pipeline
+      ? ` · 신호 ${pipeline.status ?? 'UNKNOWN'} · 진입후보 ${pipeline.entryCount ?? 0}건`
+        + (pipeline.ageMinutes != null ? ` · ${pipeline.ageMinutes}분 전` : '')
+        + (pipeline.stale ? ' (지연)' : '')
+        + (pipeline.blockers?.length ? ` · 차단 ${pipeline.blockers.slice(0, 2).join(', ')}` : '')
+      : '';
+    setResult({
+      tone: 'ok',
+      title: '자동매매 시작',
+      body: '자동매매가 작동되었습니다.',
+      detail: '켜진 시장의 적격 신호를 자동으로 처리합니다.' + pipelineLine,
+    });
+    onChanged();
   }
 
   async function pause() {
     const payload = await call('/api/trade-automation/run/pause', {});
-    if (payload) {
-      setStopOpen(false);
-      const canceled = payload.entryOrdersCanceled ?? 0;
-      setNotice(`일시정지: 미체결 주문 ${canceled}건을 취소했습니다. 보유 포지션은 그대로입니다.`);
-      onChanged();
-    }
+    if (!payload) return; // 팝업은 유지하고, 실패 사유는 팝업 안 notice 로 보여준다.
+    setStopOpen(false);
+    setLocalRunning(false);
+    const canceled = payload.entryOrdersCanceled ?? 0;
+    const kept = payload.manualOrdersKept ?? 0;
+    setResult({
+      tone: 'stop',
+      title: '일시정지',
+      body: '일시정지되었습니다. (자동매매 미체결 취소, 포지션 유지)',
+      detail: `자동 미체결 ${canceled}건 취소 · 직접 낸 주문 ${kept}건은 그대로 두었습니다.`,
+    });
+    onChanged();
   }
 
   async function emergencyStop() {
     const payload = await call('/api/trade-automation/run/emergency-stop', {});
-    if (payload) {
-      setStopOpen(false);
-      const closed = payload.automaticPositionsClosed ?? 0;
-      const failed = payload.automaticPositionCloseFailures ?? 0;
-      setNotice(
-        `긴급정지: 자동 진입 포지션 ${closed}건 청산 요청`
-        + (failed > 0 ? `, ${failed}건 실패` : '')
-        + '. 수동 포지션은 건드리지 않았습니다.',
-      );
-      onChanged();
-    }
+    if (!payload) return; // 팝업 유지 + 실패 사유 표시(버튼이 안 눌린 것처럼 보이지 않게).
+    setStopOpen(false);
+    setLocalRunning(false);
+    const found = payload.automaticPositionsFound ?? 0;
+    const closed = payload.automaticPositionsClosed ?? 0;
+    const failed = payload.automaticPositionCloseFailures ?? 0;
+    const canceled = payload.entryOrdersCanceled ?? 0;
+    const kept = payload.manualOrdersKept ?? 0;
+    setResult({
+      tone: 'stop',
+      title: '긴급정지',
+      body: found === 0
+        ? '긴급정지 되었습니다. (자동 진입 포지션 없음 · 미체결 취소만 수행)'
+        : '긴급정지 되었습니다. (자동매매 미체결 취소 및 자동 진입 포지션 시장가 청산)',
+      detail: `자동 진입 포지션 ${found}건 중 ${closed}건 청산 요청`
+        + (failed > 0 ? ` · ${failed}건 실패` : '')
+        + ` · 자동 미체결 ${canceled}건 취소 · 직접 낸 주문 ${kept}건 유지`,
+    });
+    onChanged();
   }
 
   const buttonStyle = (tone: 'gold' | 'red' | 'line', disabled: boolean) => ({
@@ -124,27 +186,58 @@ export function MarketRunControls({
     whiteSpace: 'nowrap' as const,
   });
 
+  const overlay = (onDismiss: () => void, children: React.ReactNode) => createPortal(
+    <div
+      data-testid="run-popup-backdrop"
+      style={{
+        position: 'fixed', inset: 0, zIndex: 2000,
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        padding: 16, background: 'rgba(0,0,0,0.62)',
+      }}
+      onClick={(event) => { if (event.target === event.currentTarget) onDismiss(); }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        style={{
+          width: 'min(420px, 100%)',
+          border: `1px solid ${PIXEL.line}`,
+          background: PIXEL.shell,
+          borderRadius: 10,
+          padding: 16,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 10,
+          boxShadow: '0 20px 60px rgba(0,0,0,0.55)',
+        }}
+      >
+        {children}
+      </div>
+    </div>,
+    document.body,
+  );
+
   return (
     <section
       aria-label="자동매매 제어"
       data-testid="market-run-controls"
-      style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
+      style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6, textAlign: 'center' }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, flexWrap: 'wrap', width: '100%' }}>
         <span style={{ fontFamily: PIXEL_SANS, fontSize: 11, fontWeight: 800, color: PIXEL.text }}>자동매매 제어</span>
         <span
           data-testid="market-run-state"
-          style={{ fontFamily: PIXEL_SANS, fontSize: 10.5, fontWeight: 700, color: running ? PIXEL.gold : PIXEL.textMuted }}
+          style={{ fontFamily: PIXEL_SANS, fontSize: 10.5, fontWeight: 700, color: isRunning ? PIXEL.gold : PIXEL.textMuted }}
         >
-          {running ? '자동 ON' : '자동 OFF'}
+          {isRunning ? '자동 ON' : '자동 OFF'}
         </span>
-        <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+        <span style={{ display: 'flex', gap: 6, justifyContent: 'center', alignItems: 'center', width: '100%' }}>
           <button
             type="button"
             data-testid="auto-run-start"
-            disabled={busy || running || blocked}
+            disabled={busy || isRunning || blocked}
             onClick={() => void startAuto()}
-            style={buttonStyle('gold', busy || running || blocked)}
+            style={buttonStyle('gold', busy || isRunning || blocked)}
           >
             자동
           </button>
@@ -160,76 +253,55 @@ export function MarketRunControls({
         </span>
       </div>
       {notice ? (
-        <p role="status" data-testid="market-run-notice" style={{ margin: 0, fontFamily: PIXEL_SANS, fontSize: 11, lineHeight: 1.5, color: PIXEL.text }}>
+        <p role="alert" data-testid="market-run-notice" style={{ margin: 0, fontFamily: PIXEL_SANS, fontSize: 11, lineHeight: 1.5, color: '#fca5a5' }}>
           {notice}
         </p>
       ) : null}
 
-      {stopOpen && typeof document !== 'undefined' ? createPortal(
-        <div
-          data-testid="stop-choice-backdrop"
-          style={{
-            position: 'fixed', inset: 0, zIndex: 2000,
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            padding: 16, background: 'rgba(0,0,0,0.62)',
-          }}
-          onClick={(event) => { if (event.target === event.currentTarget) setStopOpen(false); }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="정지 방식 선택"
-            data-testid="stop-choice-modal"
-            style={{
-              width: 'min(420px, 100%)',
-              border: `1px solid ${PIXEL.line}`,
-              background: PIXEL.shell,
-              borderRadius: 10,
-              padding: 16,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 10,
-              boxShadow: '0 20px 60px rgba(0,0,0,0.55)',
-            }}
-          >
-            <h2 style={{ margin: 0, fontFamily: PIXEL_SANS, fontSize: 15, fontWeight: 800, color: PIXEL.text }}>정지 방식 선택</h2>
-            <p style={{ margin: 0, fontFamily: PIXEL_SANS, fontSize: 11.5, lineHeight: 1.6, color: PIXEL.textMuted }}>
-              일시정지는 미체결 주문만 취소하고 보유 포지션은 유지합니다.
-              긴급정지는 자동매매가 진입한 포지션만 시장가로 청산하며, 직접 매수한 포지션은 건드리지 않습니다.
+      {stopOpen ? overlay(closeStop, (
+        <div data-testid="stop-choice-modal" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <h2 style={{ margin: 0, fontFamily: PIXEL_SANS, fontSize: 15, fontWeight: 800, color: PIXEL.text }}>정지 방식 선택</h2>
+          <p style={{ margin: 0, fontFamily: PIXEL_SANS, fontSize: 11.5, lineHeight: 1.6, color: PIXEL.textMuted }}>
+            일시정지는 자동매매가 낸 미체결 주문만 취소하고 보유 포지션은 유지합니다.
+            긴급정지는 자동매매가 진입한 포지션만 시장가로 청산하며, 직접 낸 주문과 포지션은 건드리지 않습니다.
+          </p>
+          {notice ? (
+            <p role="alert" data-testid="stop-choice-notice" style={{ margin: 0, fontFamily: PIXEL_SANS, fontSize: 11.5, lineHeight: 1.6, color: '#fca5a5', fontWeight: 700 }}>
+              {notice}
             </p>
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                data-testid="stop-choice-cancel"
-                disabled={busy}
-                onClick={() => setStopOpen(false)}
-                style={buttonStyle('line', busy)}
-              >
-                닫기
-              </button>
-              <button
-                type="button"
-                data-testid="stop-choice-pause"
-                disabled={busy}
-                onClick={() => void pause()}
-                style={buttonStyle('gold', busy)}
-              >
-                일시정지
-              </button>
-              <button
-                type="button"
-                data-testid="stop-choice-emergency"
-                disabled={busy}
-                onClick={() => void emergencyStop()}
-                style={buttonStyle('red', busy)}
-              >
-                긴급정지
-              </button>
-            </div>
+          ) : null}
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'center', alignItems: 'center', flexWrap: 'wrap', width: '100%' }}>
+            <button type="button" data-testid="stop-choice-cancel" disabled={busy} onClick={closeStop} style={buttonStyle('line', busy)}>
+              닫기
+            </button>
+            <button type="button" data-testid="stop-choice-pause" disabled={busy} onClick={() => void pause()} style={buttonStyle('gold', busy)}>
+              {busy ? '처리 중…' : '일시정지'}
+            </button>
+            <button type="button" data-testid="stop-choice-emergency" disabled={busy} onClick={() => void emergencyStop()} style={buttonStyle('red', busy)}>
+              {busy ? '처리 중…' : '긴급정지'}
+            </button>
           </div>
-        </div>,
-        document.body,
-      ) : null}
+        </div>
+      )) : null}
+
+      {result ? overlay(closeResult, (
+        <div data-testid="run-result-modal" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <h2 style={{ margin: 0, fontFamily: PIXEL_SANS, fontSize: 15, fontWeight: 800, color: result.tone === 'ok' ? PIXEL.gold : '#fca5a5' }}>
+            {result.title}
+          </h2>
+          <p data-testid="run-result-body" style={{ margin: 0, fontFamily: PIXEL_SANS, fontSize: 12.5, lineHeight: 1.6, color: PIXEL.text }}>
+            {result.body}
+          </p>
+          <p data-testid="run-result-detail" style={{ margin: 0, fontFamily: PIXEL_SANS, fontSize: 11, lineHeight: 1.55, color: PIXEL.textMuted }}>
+            {result.detail}
+          </p>
+          <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', width: '100%' }}>
+            <button type="button" data-testid="run-result-confirm" onClick={closeResult} style={buttonStyle('gold', false)}>
+              확인
+            </button>
+          </div>
+        </div>
+      )) : null}
     </section>
   );
 }

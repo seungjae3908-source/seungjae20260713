@@ -526,7 +526,7 @@ export function TradeAutomationSettings({
       return;
     }
     try {
-      const response = await authorizedFetch('/api/trade-automation/emergency-stop', { method: 'POST' });
+      const response = await authorizedFetch('/api/trade-automation/run/emergency-stop', { method: 'POST' });
       // 서버가 JSON 이 아닌 본문(프록시 502 HTML 등)을 돌려줘도 파싱 실패로 예외가 새지 않게 한다.
       const payload = await response.json().catch(() => null) as { error?: string } | null;
       if (!response.ok) {

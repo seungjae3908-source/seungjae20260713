@@ -584,11 +584,11 @@ function promotionCandidateEvidenceComplete(outcomes, drift) {
 function classifyPromotionDrift(stages) {
   const byStage = stageMap(stages);
   const baseline = byStage.get("HISTORICAL_BACKTEST");
-  const observed = byStage.get("RECOMMENDATION_OUTCOMES");
+  const observed2 = byStage.get("RECOMMENDATION_OUTCOMES");
   const baselineSamples = baseline?.sampleCount ?? baseline?.sampleSize ?? baseline?.tradeCount ?? null;
-  const observedSamples = observed?.sampleCount ?? observed?.sampleSize ?? observed?.tradeCount ?? null;
-  const upstreamClassification = observed?.metrics?.driftClassification;
-  const driftPolicyVersion = observed?.metrics?.driftPolicyVersion;
+  const observedSamples = observed2?.sampleCount ?? observed2?.sampleSize ?? observed2?.tradeCount ?? null;
+  const upstreamClassification = observed2?.metrics?.driftClassification;
+  const driftPolicyVersion = observed2?.metrics?.driftPolicyVersion;
   const classification = typeof upstreamClassification === "string" && ["HEALTHY", "WATCH", "DEGRADED", "CRITICAL"].includes(upstreamClassification) ? upstreamClassification : null;
   if (baselineSamples == null || observedSamples == null || observedSamples < STRATEGY_PROMOTION_POLICY.minimumObservedOutcomeSamples || !classification || typeof driftPolicyVersion !== "string" || !driftPolicyVersion.trim()) {
     return {
@@ -603,9 +603,9 @@ function classifyPromotionDrift(stages) {
     };
   }
   const baselineHitRate = typeof baseline?.metrics?.hitRate === "number" ? baseline.metrics.hitRate : null;
-  const observedHitRate = typeof observed?.metrics?.hitRate === "number" ? observed.metrics.hitRate : null;
+  const observedHitRate = typeof observed2?.metrics?.hitRate === "number" ? observed2.metrics.hitRate : null;
   const baselineEv = typeof baseline?.metrics?.expectedValue === "number" ? baseline.metrics.expectedValue : null;
-  const observedEv = typeof observed?.metrics?.expectedValue === "number" ? observed.metrics.expectedValue : null;
+  const observedEv = typeof observed2?.metrics?.expectedValue === "number" ? observed2.metrics.expectedValue : null;
   const hitRateGap = baselineHitRate == null || observedHitRate == null ? null : observedHitRate - baselineHitRate;
   const expectedValueGap = baselineEv == null || observedEv == null ? null : observedEv - baselineEv;
   return {
@@ -29347,15 +29347,15 @@ function taskEvidence(cycles, patterns) {
   return evidence("MISSING_EVIDENCE", "CANONICAL_TASK_MISSING", "research.cycles.tasks");
 }
 function backtestEvidence(cycles) {
-  const observed = cycles.filter((cycle) => cycle.present === true && ["fast-historical", "long-history"].includes(String(cycle.profile ?? "")));
-  if (!observed.length) return evidence("MISSING_EVIDENCE", "BACKTEST_CYCLE_MISSING", "research.cycles");
-  if (observed.some((cycle) => FAILED_TASK_STATES.has(normalizedStatus(cycle.status)) || (optionalCount(cycle.failedCount) ?? 0) > 0)) {
-    return evidence("FAIL", "BACKTEST_CYCLE_FAILED", "research.cycles", observed.length);
+  const observed2 = cycles.filter((cycle) => cycle.present === true && ["fast-historical", "long-history"].includes(String(cycle.profile ?? "")));
+  if (!observed2.length) return evidence("MISSING_EVIDENCE", "BACKTEST_CYCLE_MISSING", "research.cycles");
+  if (observed2.some((cycle) => FAILED_TASK_STATES.has(normalizedStatus(cycle.status)) || (optionalCount(cycle.failedCount) ?? 0) > 0)) {
+    return evidence("FAIL", "BACKTEST_CYCLE_FAILED", "research.cycles", observed2.length);
   }
-  if (observed.some((cycle) => HEALTHY_TASK_STATES.has(normalizedStatus(cycle.status)))) {
-    return evidence("HEALTHY", "CANONICAL_BACKTEST_PRESENT", "research.cycles", observed.length);
+  if (observed2.some((cycle) => HEALTHY_TASK_STATES.has(normalizedStatus(cycle.status)))) {
+    return evidence("HEALTHY", "CANONICAL_BACKTEST_PRESENT", "research.cycles", observed2.length);
   }
-  return evidence("WATCH", "BACKTEST_CYCLE_NOT_TERMINAL_SUCCESS", "research.cycles", observed.length);
+  return evidence("WATCH", "BACKTEST_CYCLE_NOT_TERMINAL_SUCCESS", "research.cycles", observed2.length);
 }
 function canonicalShadowDriftEvidence(overview, minimumRequiredCount) {
   const wrappers = records(record3(overview.shadow)?.canonicalHandoffs);
@@ -29395,8 +29395,8 @@ function canonicalShadowDriftEvidence(overview, minimumRequiredCount) {
   const qualities = handoffs.map((handoff) => record3(handoff.directionalQuality));
   const qualityCounts = qualities.map((quality2) => optionalCount(quality2?.settledN));
   const qualityComplete = qualities.every((quality2, index) => quality2 && (qualityCounts[index] ?? 0) > 0 && ["bullRecall", "bearRecall", "macroF1", "balancedAccuracy"].every((field) => typeof quality2[field] === "number" && Number.isFinite(quality2[field])) && ["bullish", "neutral", "bearish"].every((name) => typeof record3(quality2.perClass)?.[name] === "object" && typeof record3(record3(quality2.perClass)?.[name])?.recall === "number"));
-  const observed = qualityCounts.every((count3) => count3 !== null) ? qualityCounts.reduce((sum, count3) => sum + (count3 ?? 0), 0) : null;
-  const quality = minimumRequiredCount === null ? evidence("MISSING_EVIDENCE", "CANONICAL_MINIMUM_SAMPLE_POLICY_MISSING", "canonicalStrategyHealth.policy", observed) : !qualityComplete ? evidence("MISSING_EVIDENCE", "CANONICAL_SHADOW_SETTLED_DIRECTIONAL_QUALITY_MISSING", "shadow.canonicalHandoffs", observed, minimumRequiredCount) : observed === null || observed < minimumRequiredCount ? evidence("MISSING_EVIDENCE", "CANONICAL_SHADOW_MINIMUM_SAMPLE_DEFICIT", "shadow.canonicalHandoffs", observed, minimumRequiredCount) : qualities.some((row5) => row5?.bullRecall === 0 || row5?.bearRecall === 0) ? evidence("FAIL", "CANONICAL_SHADOW_DIRECTIONAL_RECALL_ZERO", "shadow.canonicalHandoffs", observed, minimumRequiredCount) : evidence("HEALTHY", "CANONICAL_SHADOW_DIRECTIONAL_QUALITY_VALID", "shadow.canonicalHandoffs", observed, minimumRequiredCount);
+  const observed2 = qualityCounts.every((count3) => count3 !== null) ? qualityCounts.reduce((sum, count3) => sum + (count3 ?? 0), 0) : null;
+  const quality = minimumRequiredCount === null ? evidence("MISSING_EVIDENCE", "CANONICAL_MINIMUM_SAMPLE_POLICY_MISSING", "canonicalStrategyHealth.policy", observed2) : !qualityComplete ? evidence("MISSING_EVIDENCE", "CANONICAL_SHADOW_SETTLED_DIRECTIONAL_QUALITY_MISSING", "shadow.canonicalHandoffs", observed2, minimumRequiredCount) : observed2 === null || observed2 < minimumRequiredCount ? evidence("MISSING_EVIDENCE", "CANONICAL_SHADOW_MINIMUM_SAMPLE_DEFICIT", "shadow.canonicalHandoffs", observed2, minimumRequiredCount) : qualities.some((row5) => row5?.bullRecall === 0 || row5?.bearRecall === 0) ? evidence("FAIL", "CANONICAL_SHADOW_DIRECTIONAL_RECALL_ZERO", "shadow.canonicalHandoffs", observed2, minimumRequiredCount) : evidence("HEALTHY", "CANONICAL_SHADOW_DIRECTIONAL_QUALITY_VALID", "shadow.canonicalHandoffs", observed2, minimumRequiredCount);
   const driftStatuses = handoffs.map((handoff) => normalizedStatus(record3(handoff.driftVerdict)?.status).toUpperCase());
   const drift = driftStatuses.some((status2) => status2 === "BRAKE") ? evidence("FAIL", "CANONICAL_DRIFT_BRAKE", "shadow.canonicalHandoffs", handoffs.length) : driftStatuses.some((status2) => status2 === "NOT_EVALUABLE" || !status2) ? evidence("MISSING_EVIDENCE", "CANONICAL_DRIFT_NOT_EVALUABLE", "shadow.canonicalHandoffs", handoffs.length) : driftStatuses.some((status2) => status2 === "WATCH") ? evidence("WATCH", "CANONICAL_DRIFT_WATCH", "shadow.canonicalHandoffs", handoffs.length) : driftStatuses.every((status2) => status2 === "STABLE") ? evidence("HEALTHY", "CANONICAL_DRIFT_STABLE", "shadow.canonicalHandoffs", handoffs.length) : evidence("MISSING_EVIDENCE", "CANONICAL_DRIFT_STATUS_INVALID", "shadow.canonicalHandoffs", handoffs.length);
   return { quality, drift };
@@ -30193,16 +30193,16 @@ function sanitizeMarketWatchReadback(value2) {
   if (v.prospectiveSampleStudy != null) {
     const row5 = record5(v.prospectiveSampleStudy);
     const pending = watchSafeCount(row5?.pendingCount, 1025);
-    const observed = watchSafeCount(row5?.observedCoarseToday, 1e12);
+    const observed2 = watchSafeCount(row5?.observedCoarseToday, 1e12);
     const blocked10 = watchSafeCount(row5?.blockedToday, 1e12);
     const untracked = watchSafeCount(row5?.untrackedThisCycle, 49);
-    if (!row5 || row5.status !== "PUBLIC_PRICE_OBSERVATION_ONLY" || pending == null || observed == null || blocked10 == null || untracked == null || row5.economicEvidenceCredit !== 0 || row5.paperCredit !== 0 || row5.oosCredit !== 0) {
+    if (!row5 || row5.status !== "PUBLIC_PRICE_OBSERVATION_ONLY" || pending == null || observed2 == null || blocked10 == null || untracked == null || row5.economicEvidenceCredit !== 0 || row5.paperCredit !== 0 || row5.oosCredit !== 0) {
       return emptyMarketWatch("INVALID", true);
     }
     prospectiveSampleStudy = {
       status: "PUBLIC_PRICE_OBSERVATION_ONLY",
       pendingCount: pending,
-      observedCoarseToday: observed,
+      observedCoarseToday: observed2,
       blockedToday: blocked10,
       untrackedThisCycle: untracked,
       economicEvidenceCredit: 0,
@@ -47673,7 +47673,12 @@ function createPositionFromOrder(state2, order, reference, fillPrice, reason, ev
     transitionPaperOrder(order, "rejected", at);
     throw new PaperTradingError("DUPLICATE_SYMBOL_POSITION", "\uB3D9\uC77C \uC885\uBAA9\uC758 \uC911\uBCF5 \uD3EC\uC9C0\uC158 \uB610\uB294 \uB300\uAE30 \uC8FC\uBB38\uC774 \uC788\uC2B5\uB2C8\uB2E4.");
   }
-  const notional = fillPrice * order.quantity;
+  const canonicalQuantity = canonical11 ? canonical11.sample.fill.filledQuantity : null;
+  if (canonicalQuantity != null && (!finite9(canonicalQuantity) || canonicalQuantity <= 0)) {
+    throw new PaperTradingError("INVALID_FILL", "\uBAA8\uC758\uCCB4\uACB0 \uC218\uB7C9\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+  }
+  const filledQuantity = canonicalQuantity ?? order.quantity;
+  const notional = canonical11 ? canonical11.sample.fill.notional : fillPrice * filledQuantity;
   const requiredMargin = notional / order.leverage;
   const entryFee = canonical11 ? canonical11.sample.fill.costs.commission : notional * order.entryFeeRate;
   const entryImmediateCost = canonical11?.sample.fill.costs.immediateCost ?? entryFee;
@@ -47682,7 +47687,7 @@ function createPositionFromOrder(state2, order, reference, fillPrice, reason, ev
     transitionPaperOrder(order, "rejected", at);
     throw new PaperTradingError("INSUFFICIENT_MARGIN", "\uC0AC\uC6A9 \uAC00\uB2A5 \uC99D\uAC70\uAE08\uC774 \uBD80\uC871\uD569\uB2C8\uB2E4.");
   }
-  const slippageCost = Math.abs(fillPrice - reference) * order.quantity;
+  const slippageCost = Math.abs(fillPrice - reference) * filledQuantity;
   const positionId = createId("paper_position", order.id);
   const position = {
     id: positionId,
@@ -47690,15 +47695,15 @@ function createPositionFromOrder(state2, order, reference, fillPrice, reason, ev
     side: order.side,
     entryPrice: fillPrice,
     currentPrice: reference,
-    quantity: order.quantity,
-    remainingQuantity: order.quantity,
+    quantity: filledQuantity,
+    remainingQuantity: filledQuantity,
     leverage: order.leverage,
-    notionalValue: reference * order.quantity,
+    notionalValue: canonical11 ? notional : reference * filledQuantity,
     requiredMargin,
     stopLossPrice: order.stopLossPrice,
     takeProfitPrice1: order.takeProfitPrice1 ?? null,
     takeProfitPrice2: order.takeProfitPrice2 ?? null,
-    unrealizedPnl: order.side === "long" ? (reference - fillPrice) * order.quantity : (fillPrice - reference) * order.quantity,
+    unrealizedPnl: order.side === "long" ? (reference - fillPrice) * filledQuantity : (fillPrice - reference) * filledQuantity,
     realizedPnl: canonical11 ? -entryImmediateCost : -entryFee - slippageCost,
     totalFees: entryFee,
     totalSlippage: slippageCost,
@@ -47734,8 +47739,8 @@ function createPositionFromOrder(state2, order, reference, fillPrice, reason, ev
     orderId: order.id,
     positionId,
     price: fillPrice,
-    quantity: order.quantity,
-    grossValue: fillPrice * order.quantity,
+    quantity: filledQuantity,
+    grossValue: canonical11 ? notional : fillPrice * filledQuantity,
     fee: entryFee,
     slippageCost,
     fundingCost: 0,
@@ -57075,6 +57080,320 @@ async function liveEntryArmPresent(nowMs = Date.now()) {
   }
 }
 
+// src/services/market-trading-calendar.ts
+var KR_HOLIDAY_SOURCE = "KRX \uD734\uC7A5\uC77C \uACF5\uACE0 \uAE30\uBC18 \uC218\uAE30 \uD050\uB808\uC774\uC158(\uC124/\uCD94\uC11D\xB7\uB300\uCCB4\uACF5\uD734\uC77C\xB7\uC784\uC2DC\uACF5\uD734\uC77C \uD3EC\uD568)";
+var US_RULE_SOURCE = "\uADDC\uCE59 \uAE30\uBC18: \uACE0\uC815\uC77C(\uAD00\uCE21\uC77C \uBCF4\uC815)\xB7n\uBC88\uC9F8 \uC6D4\uC694\uC77C\xB7\uBD80\uD65C\uC808(\uC131\uAE08\uC694\uC77C)\xB7\uCD94\uC218\uAC10\uC0AC\uC808";
+var KRX_HOLIDAYS = Object.freeze({
+  2025: [
+    "2025-01-01",
+    "2025-01-27",
+    "2025-01-28",
+    "2025-01-29",
+    "2025-01-30",
+    "2025-03-03",
+    "2025-05-05",
+    "2025-05-06",
+    "2025-06-03",
+    "2025-06-06",
+    "2025-08-15",
+    "2025-10-03",
+    "2025-10-06",
+    "2025-10-07",
+    "2025-10-08",
+    "2025-10-09",
+    "2025-12-25"
+  ],
+  2026: [
+    "2026-01-01",
+    "2026-02-16",
+    "2026-02-17",
+    "2026-02-18",
+    "2026-03-02",
+    "2026-05-05",
+    "2026-05-25",
+    "2026-06-03",
+    "2026-06-06",
+    "2026-08-15",
+    "2026-09-24",
+    "2026-09-25",
+    "2026-10-05",
+    "2026-10-09",
+    "2026-12-25"
+  ]
+});
+var US_HOLIDAY_OVERRIDES = Object.freeze({
+  NYSE: {},
+  NASDAQ: {}
+});
+var SPECS = Object.freeze({
+  KRX: {
+    id: "KRX",
+    version: "krx-calendar-v1",
+    timeZone: "Asia/Seoul",
+    openMinute: 9 * 60,
+    closeMinute: 15 * 60 + 30,
+    coverageYears: [2025, 2026],
+    source: KR_HOLIDAY_SOURCE,
+    confidence: "CURATED"
+  },
+  NYSE: {
+    id: "NYSE",
+    version: "nyse-calendar-v1",
+    timeZone: "America/New_York",
+    openMinute: 9 * 60 + 30,
+    closeMinute: 16 * 60,
+    coverageYears: [2024, 2025, 2026, 2027, 2028, 2029, 2030],
+    source: US_RULE_SOURCE,
+    confidence: "RULE"
+  },
+  NASDAQ: {
+    id: "NASDAQ",
+    version: "nasdaq-calendar-v1",
+    timeZone: "America/New_York",
+    openMinute: 9 * 60 + 30,
+    closeMinute: 16 * 60,
+    coverageYears: [2024, 2025, 2026, 2027, 2028, 2029, 2030],
+    source: US_RULE_SOURCE,
+    confidence: "RULE"
+  }
+});
+function zonedParts(ms, timeZone) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hour12: false,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    weekday: "short"
+  }).formatToParts(new Date(ms));
+  const get = (type) => parts.find((part) => part.type === type)?.value ?? "";
+  return {
+    year: Number(get("year")),
+    month: Number(get("month")),
+    day: Number(get("day")),
+    hour: Number(get("hour")) % 24,
+    minute: Number(get("minute")),
+    second: Number(get("second")),
+    weekday: get("weekday")
+  };
+}
+var WEEKDAY_INDEX = Object.freeze({ Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 });
+function civilDateOf(ms, timeZone) {
+  const parts = zonedParts(ms, timeZone);
+  return { year: parts.year, month: parts.month, day: parts.day, weekday: WEEKDAY_INDEX[parts.weekday] ?? 0 };
+}
+function pad(value2) {
+  return String(value2).padStart(2, "0");
+}
+function isoDateOf(year, month, day) {
+  return `${year}-${pad(month)}-${pad(day)}`;
+}
+function easterSunday(year) {
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = year % 100;
+  const d = Math.floor(b / 4);
+  const e = b % 4;
+  const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4);
+  const k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31);
+  const day = (h + l - 7 * m + 114) % 31 + 1;
+  return { month, day };
+}
+function nthWeekdayOfMonth(year, month, weekday, nth) {
+  const first = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
+  const offset = (weekday - first + 7) % 7;
+  return 1 + offset + (nth - 1) * 7;
+}
+function lastWeekdayOfMonth(year, month, weekday) {
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const lastDow = new Date(Date.UTC(year, month - 1, lastDay)).getUTCDay();
+  return lastDay - (lastDow - weekday + 7) % 7;
+}
+function observed(year, month, day) {
+  const dow = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  if (dow === 6) return isoDateOf(year, month, day - 1);
+  if (dow === 0) return isoDateOf(year, month, day + 1);
+  return isoDateOf(year, month, day);
+}
+function usRuleHolidays(year) {
+  const map = /* @__PURE__ */ new Map();
+  const add8 = (date, name) => map.set(date, name);
+  add8(observed(year, 1, 1), "New Year's Day");
+  add8(isoDateOf(year, 1, nthWeekdayOfMonth(year, 1, 1, 3)), "Martin Luther King Jr. Day");
+  add8(isoDateOf(year, 2, nthWeekdayOfMonth(year, 2, 1, 3)), "Washington's Birthday");
+  const easter = easterSunday(year);
+  const goodFriday = new Date(Date.UTC(year, easter.month - 1, easter.day - 2));
+  add8(isoDateOf(goodFriday.getUTCFullYear(), goodFriday.getUTCMonth() + 1, goodFriday.getUTCDate()), "Good Friday");
+  add8(isoDateOf(year, 5, lastWeekdayOfMonth(year, 5, 1)), "Memorial Day");
+  if (year >= 2022) add8(observed(year, 6, 19), "Juneteenth");
+  add8(observed(year, 7, 4), "Independence Day");
+  add8(isoDateOf(year, 9, nthWeekdayOfMonth(year, 9, 1, 1)), "Labor Day");
+  add8(isoDateOf(year, 11, nthWeekdayOfMonth(year, 11, 4, 4)), "Thanksgiving Day");
+  add8(observed(year, 12, 25), "Christmas Day");
+  return map;
+}
+function usEarlyCloses(year, holidays) {
+  const map = /* @__PURE__ */ new Map();
+  const thanks = nthWeekdayOfMonth(year, 11, 4, 4);
+  const afterThanks = new Date(Date.UTC(year, 10, thanks + 1));
+  const afterIso = isoDateOf(afterThanks.getUTCFullYear(), afterThanks.getUTCMonth() + 1, afterThanks.getUTCDate());
+  if (!holidays.has(afterIso)) map.set(afterIso, "Day after Thanksgiving");
+  const july3 = isoDateOf(year, 7, 3);
+  const july3Dow = new Date(Date.UTC(year, 6, 3)).getUTCDay();
+  if (july3Dow >= 1 && july3Dow <= 5 && !holidays.has(july3)) {
+    map.set(july3, "Independence Day eve");
+  } else if (holidays.has(july3)) {
+    const july2 = isoDateOf(year, 7, 2);
+    const july2Dow = new Date(Date.UTC(year, 6, 2)).getUTCDay();
+    if (july2Dow >= 1 && july2Dow <= 5 && !holidays.has(july2)) map.set(july2, "Independence Day eve (observed)");
+  }
+  const dec24 = isoDateOf(year, 12, 24);
+  const dec24Dow = new Date(Date.UTC(year, 11, 24)).getUTCDay();
+  if (dec24Dow >= 1 && dec24Dow <= 4 && !holidays.has(dec24)) map.set(dec24, "Christmas Eve");
+  return map;
+}
+function usCalendarMaps(id5, year) {
+  const holidays = usRuleHolidays(year);
+  for (const date of US_HOLIDAY_OVERRIDES[id5][year] ?? []) holidays.set(date, "Exchange override");
+  return { holidays, earlyCloses: usEarlyCloses(year, holidays) };
+}
+function krxCalendarMaps(year) {
+  const holidays = /* @__PURE__ */ new Map();
+  for (const date of KRX_HOLIDAYS[year] ?? []) holidays.set(date, "KRX holiday (curated)");
+  return { holidays, earlyCloses: /* @__PURE__ */ new Map() };
+}
+function isCoveredYear(id5, year) {
+  return SPECS[id5].coverageYears.includes(year);
+}
+function calendarDayOf(id5, ms) {
+  const spec = SPECS[id5];
+  const civil = civilDateOf(ms, spec.timeZone);
+  const dateIso = isoDateOf(civil.year, civil.month, civil.day);
+  if (!isCoveredYear(id5, civil.year)) {
+    return Object.freeze({
+      dateIso,
+      status: "UNKNOWN_CALENDAR",
+      sessionOpenMinute: null,
+      sessionCloseMinute: null,
+      reason: `calendar coverage ${spec.coverageYears[0]}\u2013${spec.coverageYears.at(-1)} (year ${civil.year})`,
+      confidence: "NONE"
+    });
+  }
+  if (civil.weekday === 0 || civil.weekday === 6) {
+    return Object.freeze({
+      dateIso,
+      status: "HOLIDAY",
+      sessionOpenMinute: null,
+      sessionCloseMinute: null,
+      reason: "weekend",
+      confidence: spec.confidence
+    });
+  }
+  const maps = id5 === "KRX" ? krxCalendarMaps(civil.year) : usCalendarMaps(id5, civil.year);
+  const holiday = maps.holidays.get(dateIso);
+  if (holiday) {
+    return Object.freeze({
+      dateIso,
+      status: "HOLIDAY",
+      sessionOpenMinute: null,
+      sessionCloseMinute: null,
+      reason: holiday,
+      confidence: spec.confidence
+    });
+  }
+  const early = maps.earlyCloses.get(dateIso);
+  if (early) {
+    return Object.freeze({
+      dateIso,
+      status: "EARLY_CLOSE",
+      sessionOpenMinute: spec.openMinute,
+      sessionCloseMinute: 13 * 60,
+      reason: early,
+      confidence: spec.confidence
+    });
+  }
+  return Object.freeze({
+    dateIso,
+    status: "TRADING_DAY",
+    sessionOpenMinute: spec.openMinute,
+    sessionCloseMinute: spec.closeMinute,
+    reason: null,
+    confidence: spec.confidence
+  });
+}
+function classifyWithCalendar(id5, ms) {
+  const spec = SPECS[id5];
+  const info = calendarDayOf(id5, ms);
+  if (info.status === "UNKNOWN_CALENDAR") return "UNKNOWN_CALENDAR";
+  if (info.status === "HOLIDAY") return "OUTSIDE_SESSION";
+  const civil = civilDateOf(ms, spec.timeZone);
+  const minute = zonedParts(ms, spec.timeZone).hour * 60 + zonedParts(ms, spec.timeZone).minute;
+  if (civil.weekday === 0 || civil.weekday === 6) return "OUTSIDE_SESSION";
+  return minute >= (info.sessionOpenMinute ?? spec.openMinute) && minute < (info.sessionCloseMinute ?? spec.closeMinute) ? "SESSION" : "OUTSIDE_SESSION";
+}
+
+// src/services/member-auto-trading-exit-session.service.ts
+function usEquityCalendarId(stockExchange) {
+  return String(stockExchange ?? "").trim().toUpperCase() === "NASDAQ" ? "NASDAQ" : "NYSE";
+}
+function exitSessionDecision(input) {
+  const { nowMs } = input;
+  if (!Number.isFinite(nowMs) || nowMs <= 0) throw new Error("BACKGROUND_EXIT_CLOCK_INVALID");
+  if (input.market === "CRYPTO_SPOT" || input.market === "CRYPTO_FUTURES") {
+    return Object.freeze({
+      allowed: true,
+      calendarId: null,
+      status: "ALWAYS_OPEN",
+      code: "BACKGROUND_EXIT_SESSION_OPEN"
+    });
+  }
+  const calendarId = input.market === "KR_STOCK" ? "KRX" : usEquityCalendarId(input.stockExchange);
+  const classification = classifyWithCalendar(calendarId, nowMs);
+  if (classification === "SESSION") {
+    return Object.freeze({
+      allowed: true,
+      calendarId,
+      status: "SESSION",
+      code: "BACKGROUND_EXIT_SESSION_OPEN"
+    });
+  }
+  if (classification === "UNKNOWN_CALENDAR") {
+    return Object.freeze({
+      allowed: true,
+      calendarId,
+      status: "UNKNOWN_CALENDAR",
+      code: "BACKGROUND_EXIT_CALENDAR_UNKNOWN"
+    });
+  }
+  const override = input.allowOutsideSession ?? process.env.MEMBER_AUTO_EXIT_OUTSIDE_SESSION_ALLOWED === "true";
+  return Object.freeze({
+    allowed: override,
+    calendarId,
+    status: "OUTSIDE_SESSION",
+    code: override ? "BACKGROUND_EXIT_SESSION_OPEN" : "BACKGROUND_EXIT_MARKET_CLOSED"
+  });
+}
+var DEFAULT_MARK_MAX_AGE_MS = Object.freeze({
+  KR_STOCK: 6e4,
+  US_STOCK: 6e4,
+  CRYPTO_SPOT: 3e4,
+  CRYPTO_FUTURES: 3e4
+});
+function exitMarkMaxAgeMs(market) {
+  const raw = Number(process.env[`MEMBER_AUTO_${market}_MARK_MAX_AGE_MS`]);
+  if (Number.isFinite(raw) && raw >= 1e3 && raw <= 24 * 60 * 6e4) return raw;
+  return DEFAULT_MARK_MAX_AGE_MS[market];
+}
+
 // src/services/member-auto-trading-background-worker.service.ts
 init_live_connection_verification_service();
 
@@ -57149,7 +57468,7 @@ async function resolveMemberAutoTradingKrwRate(market, options = {}) {
     const price2 = Number(quote2.price);
     const observedAtMs2 = timestamp2(quote2.updatedAt);
     if (!positive21(price2)) throw new Error("BACKGROUND_USDKRW_RATE_INVALID");
-    assertFresh(observedAtMs2, nowMs, 24 * 60 * 6e4, "BACKGROUND_USDKRW_RATE_STALE");
+    assertFresh(observedAtMs2, nowMs, 10 * 6e4, "BACKGROUND_USDKRW_RATE_STALE");
     return Object.freeze({
       market,
       krwPerQuoteCurrency: price2,
@@ -59807,8 +60126,8 @@ function applyScannerSignalLifecycle(memberId2, cards, now = Date.now()) {
     const baseSignalId = strategyScopedBaseSignalId(card);
     const key3 = lifecycleKey(memberId2, baseSignalId);
     const existing = records3.get(key3);
-    const observed = card.evidence.find((item) => item.key === "data-quality")?.observedAt ?? card.observedAt;
-    const evidenceAt = scannerTimestampMs(observed);
+    const observed2 = card.evidence.find((item) => item.key === "data-quality")?.observedAt ?? card.observedAt;
+    const evidenceAt = scannerTimestampMs(observed2);
     const validEvidence = evidenceAt != null && evidenceAt <= now;
     const freshEvidence = validEvidence && (!existing || evidenceAt > existing.lastEvidenceAt);
     let cycle = existing?.cycle ?? 1;
@@ -61189,15 +61508,20 @@ var TradeExecutionService = class {
     this.assertExecutionGenerationActive();
     const positionMode = bitgetAccountPositionMode(accountSettings) ?? bitgetAccountPositionMode(accounts);
     if (plan.reduceOnly === true && positionMode === "hedge_mode") {
-      const holdSide = plan.side === "short" ? "long" : "short";
-      const closed = assertBitgetSuccess2(await sendExchangeRequest(
-        BASE_URLS3.bitget,
-        prepareBitgetClosePositions(credentials, plan.symbol, holdSide),
-        ORDER_TIMEOUT_MS
-      ));
-      const row5 = Array.isArray(closed?.successList) ? closed.successList.find(isRecord10) : null;
-      if (!row5) throw new Error("BITGET_CLOSE_POSITION_NOT_ACKNOWLEDGED");
-      return { orderId: text14(row5.orderId), reconciliationRequired: false, risk };
+      const holdSide = plan.side === "short" || plan.side === "buy" ? "long" : "short";
+      const heldSize = (Array.isArray(positions) ? positions.filter(isRecord10) : []).filter((row5) => String(row5.symbol ?? "").toUpperCase() === plan.symbol.toUpperCase() && String(row5.holdSide ?? "").toLowerCase() === holdSide).reduce((sum, row5) => sum + Math.abs(Number(row5.total ?? 0)), 0);
+      const requested = Math.abs(Number(plan.quantity));
+      const closesEverything = Number.isFinite(heldSize) && heldSize > 0 && Number.isFinite(requested) && requested + 1e-9 >= heldSize;
+      if (closesEverything) {
+        const closed = assertBitgetSuccess2(await sendExchangeRequest(
+          BASE_URLS3.bitget,
+          prepareBitgetClosePositions(credentials, plan.symbol, holdSide),
+          ORDER_TIMEOUT_MS
+        ));
+        const row5 = Array.isArray(closed?.successList) ? closed.successList.find(isRecord10) : null;
+        if (!row5) throw new Error("BITGET_CLOSE_POSITION_NOT_ACKNOWLEDGED");
+        return { orderId: text14(row5.orderId), reconciliationRequired: false, risk };
+      }
     }
     const orderRequest = prepareBitgetOrder(
       credentials,
@@ -61329,8 +61653,15 @@ var TradeExecutionService = class {
     );
     const rows6 = Array.isArray(accounts.data) ? accounts.data.filter(isRecord10) : [];
     const krw = rows6.find((row5) => String(row5.currency ?? "") === "KRW");
-    if (plan.side === "buy" && Number(krw?.balance ?? 0) < Number(plan.quoteAmount ?? plan.estimatedKrw)) {
-      throw new Error("UPBIT_INSUFFICIENT_BALANCE");
+    if (plan.side === "buy") {
+      const approvedKrw = Number(plan.quoteAmount ?? plan.estimatedKrw);
+      const bid = isRecord10(chance.market) && isRecord10(chance.market.bid) ? chance.market.bid : null;
+      const parsedFee = bid ? Number(bid.fee) : Number.NaN;
+      const feeRate = Number.isFinite(parsedFee) && parsedFee >= 0 && parsedFee < 0.1 ? parsedFee : 5e-4;
+      const requiredKrw = approvedKrw * (1 + feeRate) + 1;
+      if (!(Number(krw?.balance ?? 0) >= requiredKrw)) {
+        throw new Error("UPBIT_INSUFFICIENT_BALANCE");
+      }
     }
     const baseCurrency = plan.symbol.toUpperCase().replace(/^KRW-/, "");
     const asset2 = rows6.find((row5) => String(row5.currency ?? "").toUpperCase() === baseCurrency);
@@ -61926,12 +62257,12 @@ function buildAutomaticExitPlanInput(input) {
   if (!Number.isFinite(now) || now <= 0) throw new Error("BACKGROUND_EXIT_CLOCK_INVALID");
   const observedMs = Date.parse(mark.observedAt);
   if (!Number.isFinite(observedMs)) throw new Error("BACKGROUND_EXIT_MARK_TIMESTAMP_REQUIRED");
-  const maxMarkAgeMs = expectedMarket2 === "KR_STOCK" || expectedMarket2 === "US_STOCK" ? 6e4 : 3e4;
+  const maxMarkAgeMs = exitMarkMaxAgeMs(expectedMarket2);
   if (observedMs > now + 5e3 || now - observedMs > maxMarkAgeMs) {
     throw new Error("BACKGROUND_EXIT_MARK_NOT_FRESH");
   }
   const quoteAtMs = Date.parse(fx.observedAt);
-  const maxFxAgeMs = expectedMarket2 === "US_STOCK" ? 24 * 60 * 6e4 : expectedMarket2 === "CRYPTO_FUTURES" ? 10 * 6e4 : 5 * 6e4;
+  const maxFxAgeMs = expectedMarket2 === "US_STOCK" ? 10 * 6e4 : expectedMarket2 === "CRYPTO_FUTURES" ? 10 * 6e4 : 5 * 6e4;
   if (quoteAtMs > now + 5e3 || now - quoteAtMs > maxFxAgeMs) {
     throw new Error("BACKGROUND_EXIT_FX_NOT_FRESH");
   }
@@ -62023,6 +62354,7 @@ function createMemberAutoTradingMarketMarkReader(dependencies = {}) {
     const cleanSymbol3 = symbol2.trim().toUpperCase();
     if (!cleanSymbol3) throw new Error("BACKGROUND_EXIT_MARK_SYMBOL_REQUIRED");
     const clock = now();
+    const markMaxAgeMs = exitMarkMaxAgeMs(market);
     if (market === "KR_STOCK" || market === "US_STOCK") {
       const quote2 = await stockQuoteReader(cleanSymbol3);
       const price2 = finitePositive5(quote2.price);
@@ -62031,7 +62363,7 @@ function createMemberAutoTradingMarketMarkReader(dependencies = {}) {
         market,
         symbol: cleanSymbol3,
         price: price2,
-        observedAt: observedAt(quote2.updatedAt, clock, 6e4),
+        observedAt: observedAt(quote2.updatedAt, clock, markMaxAgeMs),
         source: String(quote2.source ?? "market-data-service")
       });
     }
@@ -62052,7 +62384,7 @@ function createMemberAutoTradingMarketMarkReader(dependencies = {}) {
         market,
         symbol: cleanSymbol3.replace(/^KRW-/u, ""),
         price: price2,
-        observedAt: observedAt(new Date(timestamp8).toISOString(), clock, 3e4),
+        observedAt: observedAt(new Date(timestamp8).toISOString(), clock, markMaxAgeMs),
         source: "upbit-public-ticker"
       });
     }
@@ -62063,7 +62395,7 @@ function createMemberAutoTradingMarketMarkReader(dependencies = {}) {
       market,
       symbol: cleanSymbol3,
       price,
-      observedAt: observedAt(snapshot3.updatedAt, clock, 3e4),
+      observedAt: observedAt(snapshot3.updatedAt, clock, markMaxAgeMs),
       source: snapshot3.source || "bitget-public-v2"
     });
   };
@@ -63203,9 +63535,9 @@ function telegramDeliveryTickConfirmed(previouslyConfirmed, result2) {
   return previouslyConfirmed;
 }
 function verifiedRecentTelegramDeliveryReceipt(row5, nowMs = Date.now()) {
-  const observed = Date.parse(row5?.updated_at ?? "");
-  if (row5?.state !== "SENT" || !Number.isFinite(nowMs) || !Number.isFinite(observed) || observed > nowMs + 5e3 || nowMs - observed > 24 * 60 * 6e4) return null;
-  return new Date(observed).toISOString();
+  const observed2 = Date.parse(row5?.updated_at ?? "");
+  if (row5?.state !== "SENT" || !Number.isFinite(nowMs) || !Number.isFinite(observed2) || observed2 > nowMs + 5e3 || nowMs - observed2 > 24 * 60 * 6e4) return null;
+  return new Date(observed2).toISOString();
 }
 var TelegramDeliveryWorker = class {
   constructor(source, service2, batchSize2 = 50) {
@@ -64365,6 +64697,13 @@ function withBenchmarkDrawdown(input, benchmarkDrawdownPercent) {
   if (input.exchange !== "bitget" && input.exchange !== "upbit") return input;
   return { ...input, marketSnapshot: { ...input.marketSnapshot, benchmarkDrawdownPercent } };
 }
+function automaticSignalOccurrenceId(entry) {
+  const timestampMs5 = Number(entry.signal.timestampMs);
+  if (!Number.isFinite(timestampMs5) || timestampMs5 <= 0) {
+    throw new Error("BACKGROUND_SIGNAL_OCCURRENCE_TIMESTAMP_REQUIRED");
+  }
+  return `${entry.identity.signalId}@${timestampMs5}`;
+}
 function buildPlanInput(member2, entry, runtime, fx, nowMs, accountMode = "paper") {
   const mapping = marketMapping(entry.identity.market, member2.policy);
   const quote2 = currentPrice(entry);
@@ -64429,7 +64768,7 @@ function buildPlanInput(member2, entry, runtime, fx, nowMs, accountMode = "paper
     stockExchange,
     strategyId: entry.identity.strategyId,
     signalId: entry.identity.signalId,
-    signalOccurrenceId: `${entry.identity.signalId}@${String(entry.signal.timestampMs ?? entry.evaluatedAtMs)}`,
+    signalOccurrenceId: automaticSignalOccurrenceId(entry),
     symbol: entry.identity.symbol,
     market: mapping.planMarket,
     side: side2,
@@ -64701,6 +65040,14 @@ async function processAutomaticExit(input) {
     return { status: "IDEMPOTENT", privateRequests: 0, orderCreated: false };
   }
   const market = tradeMarketForPlan(input.position.plan);
+  const session = exitSessionDecision({
+    market,
+    stockExchange: input.position.plan.stockExchange ?? null,
+    nowMs: input.now.getTime()
+  });
+  if (!session.allowed) {
+    return { status: "HOLD_SESSION_CLOSED", privateRequests: 0, orderCreated: false };
+  }
   const mark = await input.source.readMarketMark(market, input.position.plan.symbol);
   const sizing = automaticEntryExitSizing(input.position.plan);
   const decide = (currentPrice2) => automaticExitDecision({
@@ -64792,6 +65139,9 @@ async function processAutomaticExit(input) {
 function intervalMs(value2) {
   const parsed = Number(value2);
   return Number.isFinite(parsed) ? Math.max(MIN_INTERVAL_MS, Math.min(MAX_INTERVAL_MS, Math.trunc(parsed))) : DEFAULT_INTERVAL_MS;
+}
+function symbolIsolationKey(value2) {
+  return typeof value2 === "string" ? value2.toUpperCase().replace(/[^A-Z0-9]/gu, "") : "";
 }
 function errorCode(error) {
   const value2 = error instanceof Error ? error.message.split(":")[0] : "BACKGROUND_AUTOMATION_FAILED";
@@ -64888,6 +65238,7 @@ var MemberAutoTradingBackgroundWorker = class {
       liveExitOrders: 0,
       liveTrackedPositions: 0,
       exitBlocked: 0,
+      exitIsolatedEntries: 0,
       privateTradingRequests: 0,
       executionEventsInserted: 0,
       notificationDeliveriesQueued: 0,
@@ -65101,6 +65452,16 @@ var MemberAutoTradingBackgroundWorker = class {
         }
         let entryProjectionHealthy = liveModeRequested ? nativeProtectionHealthy : adminWalletDbGuardReady && await syncExecutionProjection();
         let exitChanged = false;
+        const exitIsolatedSymbols = /* @__PURE__ */ new Set();
+        const paperLaneReadyBeforeExits = runtime.paperFinancialRiskReady;
+        const fourMarketReadyBeforeExits = runtime.fourMarketRisk ? new Map(ADMIN_FOUR_PAPER_MARKETS.map((market) => [
+          market,
+          runtime.fourMarketRisk[market].ready === true
+        ])) : null;
+        const laneReadyForIsolatedExitTick = (market) => {
+          if (exitIsolatedSymbols.size === 0) return false;
+          return fourMarketReadyBeforeExits ? fourMarketReadyBeforeExits.get(market) === true : paperLaneReadyBeforeExits;
+        };
         for (const position of !liveModeRequested && memberAutoExecutionEnabled && runtime.paperAccountReady ? trackedAutomaticPositions(runtime, "paper") : []) {
           try {
             const exit = await processAutomaticExit({
@@ -65113,7 +65474,10 @@ var MemberAutoTradingBackgroundWorker = class {
               live: false,
               isActive: () => !this.stopped
             });
-            if (exit.orderCreated) exitChanged = true;
+            if (exit.orderCreated) {
+              exitChanged = true;
+              exitIsolatedSymbols.add(symbolIsolationKey(position.plan.symbol));
+            }
             if (exit.status === "EXIT_SUBMITTED" && exit.orderCreated) {
               result2.paperExitOrders += 1;
             } else if (exit.status.startsWith("BLOCKED")) {
@@ -65151,7 +65515,10 @@ var MemberAutoTradingBackgroundWorker = class {
                   isActive: () => !this.stopped
                 });
                 result2.privateTradingRequests += exit.privateRequests;
-                if (exit.orderCreated) exitChanged = true;
+                if (exit.orderCreated) {
+                  exitChanged = true;
+                  exitIsolatedSymbols.add(symbolIsolationKey(position.plan.symbol));
+                }
                 if (exit.status === "EXIT_SUBMITTED" && exit.orderCreated) {
                   result2.liveExitOrders += 1;
                 } else if (exit.status.startsWith("BLOCKED")) {
@@ -65173,12 +65540,13 @@ var MemberAutoTradingBackgroundWorker = class {
             await refreshRuntime();
           } catch {
             result2.exitBlocked += 1;
-            result2.newEntriesFailClosed = true;
-            continue;
           }
-          entryProjectionHealthy = liveModeRequested ? entryProjectionHealthy : adminWalletDbGuardReady && await syncExecutionProjection() && entryProjectionHealthy;
+          if (!liveModeRequested && adminWalletDbGuardReady) {
+            const projectionsHealthy = await syncExecutionProjection();
+            if (!projectionsHealthy) entryProjectionHealthy = false;
+          }
         }
-        if (!entryProjectionHealthy) {
+        if (!entryProjectionHealthy && exitIsolatedSymbols.size === 0) {
           result2.blocked += entries.length;
           continue;
         }
@@ -65189,8 +65557,10 @@ var MemberAutoTradingBackgroundWorker = class {
         const paperLaneReady = runtime.paperAccountReady && (runtime.fourMarketRisk != null || runtime.paperFinancialRiskReady) && adminWalletDbGuardReady;
         if (!paperLaneReady && !liveModeRequested) {
           result2.newEntriesFailClosed = true;
-          result2.blocked += entries.length;
-          continue;
+          if (exitIsolatedSymbols.size === 0) {
+            result2.blocked += entries.length;
+            continue;
+          }
         }
         for (const entry of entries) {
           if (!policyAllowsEntry(
@@ -65204,6 +65574,11 @@ var MemberAutoTradingBackgroundWorker = class {
           if (liveModeRequested && !liveMarketScope.includes(entry.identity.market)) {
             result2.skipped += 1;
             result2.liveEntriesOutsideMarketScope += 1;
+            continue;
+          }
+          if (exitIsolatedSymbols.has(symbolIsolationKey(entry.identity.symbol))) {
+            result2.skipped += 1;
+            result2.exitIsolatedEntries += 1;
             continue;
           }
           result2.evaluated += 1;
@@ -65225,10 +65600,14 @@ var MemberAutoTradingBackgroundWorker = class {
             }
             const candidateMarket = marketMapping(entry.identity.market, member2.policy).assetClass;
             const refreshedPaperLaneReady = runtime.paperAccountReady && adminWalletDbGuardReady && (runtime.fourMarketRisk ? runtime.fourMarketRisk[candidateMarket].ready === true : runtime.paperFinancialRiskReady);
-            if (!refreshedPaperLaneReady && !liveModeRequested) {
+            if (!refreshedPaperLaneReady && !liveModeRequested && exitIsolatedSymbols.size === 0) {
               result2.newEntriesFailClosed = true;
               result2.blocked += 1;
               continue;
+            }
+            const paperLaneReadyThisEntry = refreshedPaperLaneReady || !liveModeRequested && laneReadyForIsolatedExitTick(candidateMarket);
+            if (!paperLaneReadyThisEntry && !liveModeRequested) {
+              result2.newEntriesFailClosed = true;
             }
             let fx = fxCache.get(entry.identity.market);
             if (!fx) {
@@ -65245,7 +65624,7 @@ var MemberAutoTradingBackgroundWorker = class {
             }
             const benchmarkDrawdown = cryptoEntry ? benchmarkDrawdownCache ?? null : null;
             const persistentStop = await repository.getGlobalEmergencyStop();
-            if (!liveModeRequested && refreshedPaperLaneReady) {
+            if (!liveModeRequested && paperLaneReadyThisEntry) {
               let paperInput = withBenchmarkDrawdown(
                 buildPlanInput(member2, entry, runtime, fx, nowMs, "paper"),
                 benchmarkDrawdown
@@ -70070,8 +70449,8 @@ async function buildSignalPerformanceReadModel(repository, ownerId, query = {}) 
   });
   const directionByMarket = {};
   for (const breakdown of markets2) {
-    const observed = [...new Set(evaluated.filter((row5) => row5.event.snapshot.market === breakdown.market).map((row5) => row5.event.snapshot.direction))];
-    directionByMarket[breakdown.market] = { directionPolicy: breakdown.directionPolicy, observedDirections: observed, unsupportedSignals: breakdown.unsupportedDirectionSignals };
+    const observed2 = [...new Set(evaluated.filter((row5) => row5.event.snapshot.market === breakdown.market).map((row5) => row5.event.snapshot.direction))];
+    directionByMarket[breakdown.market] = { directionPolicy: breakdown.directionPolicy, observedDirections: observed2, unsupportedSignals: breakdown.unsupportedDirectionSignals };
   }
   const directionViolations = Object.values(directionByMarket).reduce((sum, row5) => sum + row5.unsupportedSignals, 0);
   const ratioAwareSample = classifyRatioAwareSample({
@@ -72395,15 +72774,15 @@ function automaticLiveLifecycleCoverage(checks) {
   const byId = new Map(checks.map((check2) => [check2.id, check2]));
   const controls = LIFECYCLE_CONTROLS.map((control) => {
     const evidence3 = control.observedBy?.map((id5) => byId.get(id5));
-    const observed = evidence3?.length && evidence3.every((check2) => check2 !== void 0);
+    const observed2 = evidence3?.length && evidence3.every((check2) => check2 !== void 0);
     const codes = [...new Set((evidence3 ?? []).flatMap((check2) => check2?.codes ?? []))];
-    const status2 = !observed ? "NOT_OBSERVED" : evidence3.every((check2) => check2.status === "PASS") ? "PASS" : "BLOCKED";
+    const status2 = !observed2 ? "NOT_OBSERVED" : evidence3.every((check2) => check2.status === "PASS") ? "PASS" : "BLOCKED";
     return {
       id: control.id,
       phase: control.phase,
       status: status2,
       codes,
-      observationScope: observed ? "CURRENT_MEMBER_ACCOUNT_AND_SIGNAL" : "SEPARATE_OPERATIONAL_EVIDENCE_REQUIRED"
+      observationScope: observed2 ? "CURRENT_MEMBER_ACCOUNT_AND_SIGNAL" : "SEPARATE_OPERATIONAL_EVIDENCE_REQUIRED"
     };
   });
   return {
@@ -74580,7 +74959,13 @@ async function cancelOpenEntryOrders(repository, userId, summary2) {
   return summary2;
 }
 function emptyEntryOrderCancellation() {
-  return { entryOrdersCanceled: 0, entryOrderCancelsPending: 0, entryOrderCancelFailures: 0, protectiveExitOrdersKept: 0 };
+  return {
+    entryOrdersCanceled: 0,
+    entryOrderCancelsPending: 0,
+    entryOrderCancelFailures: 0,
+    protectiveExitOrdersKept: 0,
+    manualOrdersKept: 0
+  };
 }
 async function cancelOpenUnfilledOrders(repository, userId, summary2) {
   const cancellation = new TradeCancelReconciliationService(repository);
@@ -74589,6 +74974,14 @@ async function cancelOpenUnfilledOrders(repository, userId, summary2) {
     try {
       const plan = await repository.getPlan(userId, order.planId);
       if (!plan) throw new Error("TRADE_PLAN_NOT_FOUND");
+      if (plan.executionMode !== "automatic") {
+        summary2.manualOrdersKept += 1;
+        continue;
+      }
+      if (!isEntryOrderPlan(plan)) {
+        summary2.protectiveExitOrdersKept += 1;
+        continue;
+      }
       const canceled = await cancellation.cancel(userId, plan, order);
       if (canceled.state === "CANCELED") summary2.entryOrdersCanceled += 1;
       else summary2.entryOrderCancelsPending += 1;
@@ -76250,7 +76643,7 @@ router26.post("/emergency-stop", async (req2, res) => {
     }, maximumSingleEntryKrw(req2));
     await repository.savePolicy(userId, policy);
     const audit = await recordAutoRunKillSwitch(repository, userId, { policyBefore: current, isLive: autoRunLiveResolver });
-    const cancellation = await cancelOpenEntryOrders(repository, userId, emptyEntryOrderCancellation());
+    const cancellation = await cancelOpenUnfilledOrders(repository, userId, emptyEntryOrderCancellation());
     return res.json({
       ok: true,
       emergencyStopped: true,
@@ -76422,7 +76815,8 @@ router26.post("/run", async (req2, res) => {
         auditRecorded: started2.auditRecorded ?? false,
         auditStorage: started2.auditStorage ?? null,
         orderSubmitted: false,
-        liveGateChangedByThisRequest: false
+        liveGateChangedByThisRequest: false,
+        signalPipeline: await readHandoffHealth()
       });
     }
     if (req2.body.running === false) {
@@ -76467,7 +76861,8 @@ router26.post("/run", async (req2, res) => {
       auditRecorded: started.auditRecorded ?? false,
       auditStorage: started.auditStorage ?? null,
       orderSubmitted: false,
-      liveGateChangedByThisRequest: false
+      liveGateChangedByThisRequest: false,
+      signalPipeline: await readHandoffHealth()
     });
   } catch (error) {
     return errorResponse(res, error);
@@ -92482,8 +92877,8 @@ function renderSignalMessageV2(input, options = {}) {
   if (targets.some((target) => movePercent(entryRef2, target, input.direction) <= 0)) return null;
   const evidence3 = (Array.isArray(input.evidence) ? input.evidence : []).filter(evidenceIsVerified).slice(0, 6);
   if (evidence3.length === 0) return null;
-  const observed = kstLabel(input.observedAt);
-  if (!observed) return null;
+  const observed2 = kstLabel(input.observedAt);
+  if (!observed2) return null;
   const fmt = (value2) => formatSignalPrice(value2, market);
   const name = input.name?.trim() ? `${input.name.trim()} (${input.symbol})` : input.symbol;
   const dot = input.direction === "SHORT" ? "\u{1F534}" : "\u{1F7E2}";
@@ -92530,7 +92925,7 @@ function renderSignalMessageV2(input, options = {}) {
     }
   }
   lines.push("\xB7 \uC218\uC218\uB8CC\xB7\uC138\uAE08\xB7\uC2AC\uB9AC\uD53C\uC9C0 \uBC18\uC601 \uAE30\uC900");
-  lines.push("", `\u{1F552} ${observed} \uAE30\uC900 \xB7 ${input.sourceLabel?.trim() || "\uC2E0\uD638\uAC80\uC0C9\uAE30"}`);
+  lines.push("", `\u{1F552} ${observed2} \uAE30\uC900 \xB7 ${input.sourceLabel?.trim() || "\uC2E0\uD638\uAC80\uC0C9\uAE30"}`);
   lines.push("\u{1F512} \uC54C\uB9BC\uB9CC \uBCF4\uB0B4\uC694. \uC8FC\uBB38\uC740 \uC571\uC5D0\uC11C \uC9C1\uC811 \uD655\uC778 \uD6C4 \uC9C4\uD589\uB3FC\uC694.");
   return { title: title2, details: lines.join("\n"), buttons: signalButtonsV2(input, options.appBaseUrl) };
 }
@@ -94495,8 +94890,8 @@ var SignalIntelligenceTelegramDeliveryState = class {
   // receipts retain their existing conservative 14-day/no-auto-replay policy.
   async hasLegacyCandidate(id5, now = /* @__PURE__ */ new Date(), sourceAsOf) {
     await this.load();
-    const observed = Date.parse(sourceAsOf ?? "");
-    if (typeof id5 !== "string" || id5.length === 0 || id5.length > 400 || typeof sourceAsOf !== "string" || !Number.isFinite(now.getTime()) || !Number.isFinite(observed) || observed > now.getTime() + 5e3 || new Date(observed).toISOString() !== sourceAsOf)
+    const observed2 = Date.parse(sourceAsOf ?? "");
+    if (typeof id5 !== "string" || id5.length === 0 || id5.length > 400 || typeof sourceAsOf !== "string" || !Number.isFinite(now.getTime()) || !Number.isFinite(observed2) || observed2 > now.getTime() + 5e3 || new Date(observed2).toISOString() !== sourceAsOf)
       throw new Error(LEDGER_ERROR);
     const suffix = ":NEW_CANDIDATE:" + id5 + "::CANDIDATE";
     const legacy = /^signal-intelligence-v3:[0-9a-f]{40}:NEW_CANDIDATE:/u;

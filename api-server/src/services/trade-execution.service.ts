@@ -1763,15 +1763,30 @@ export class TradeExecutionService {
     this.assertExecutionGenerationActive();
     const positionMode = bitgetAccountPositionMode(accountSettings) ?? bitgetAccountPositionMode(accounts);
     if (plan.reduceOnly === true && positionMode === 'hedge_mode') {
-      // 양방향 계정은 reduceOnly 시장가가 22002(No position to close)로 거부된다.
-      // 공식 close-positions 로 해당 방향 포지션을 전량 청산한다.
-      const holdSide = plan.side === 'short' ? 'long' : 'short';
-      const closed = assertBitgetSuccess(await sendExchangeRequest(BASE_URLS.bitget,
-        prepareBitgetClosePositions(credentials, plan.symbol, holdSide), ORDER_TIMEOUT_MS));
-      const row = Array.isArray((closed as Record<string, unknown>)?.successList)
-        ? ((closed as Record<string, unknown>).successList as unknown[]).find(isRecord) : null;
-      if (!row) throw new Error('BITGET_CLOSE_POSITION_NOT_ACKNOWLEDGED');
-      return { orderId: text(row.orderId), reconciliationRequired: false, risk };
+      // 양방향 계정은 reduceOnly 주문에 tradeSide 가 필수다(아래 prepareBitgetOrder 가 넣는다).
+      // close-positions 는 "해당 심볼·방향의 남은 수량 전부"를 닫는 명령이므로,
+      // 부분 청산(25%·수량 지정)에 쓰면 한 포지션 종료가 계좌 전체 정산으로 번진다.
+      // → 거래소 보유 수량을 확인해 "전량 청산일 때만" close-positions 를 쓰고,
+      //   부분 청산은 수량이 지정된 reduce-only 주문 경로로 내려보낸다.
+      const holdSide = plan.side === 'short' || plan.side === 'buy' ? 'long' : 'short';
+      const heldSize = (Array.isArray(positions) ? positions.filter(isRecord) : [])
+        .filter((row) => String(row.symbol ?? '').toUpperCase() === plan.symbol.toUpperCase()
+          && String(row.holdSide ?? '').toLowerCase() === holdSide)
+        .reduce((sum, row) => sum + Math.abs(Number(row.total ?? 0)), 0);
+      const requested = Math.abs(Number(plan.quantity));
+      // 보유 수량을 확인할 수 없으면(0/비정상) 과청산을 막기 위해 부분 청산으로 취급한다.
+      const closesEverything = Number.isFinite(heldSize) && heldSize > 0
+        && Number.isFinite(requested) && requested + 1e-9 >= heldSize;
+      if (closesEverything) {
+        const closed = assertBitgetSuccess(await sendExchangeRequest(BASE_URLS.bitget,
+          prepareBitgetClosePositions(credentials, plan.symbol, holdSide), ORDER_TIMEOUT_MS));
+        const row = Array.isArray((closed as Record<string, unknown>)?.successList)
+          ? ((closed as Record<string, unknown>).successList as unknown[]).find(isRecord) : null;
+        if (!row) throw new Error('BITGET_CLOSE_POSITION_NOT_ACKNOWLEDGED');
+        return { orderId: text(row.orderId), reconciliationRequired: false, risk };
+      }
+      // 부분 청산: 아래 수량 지정 주문 경로로 계속한다. 실패하면 주문 오류로 끝내고
+      // close-positions 로 승격하지 않는다(전량 청산 사고 방지).
     }
     const orderRequest = prepareBitgetOrder(credentials, risk.plan, order.clientOrderId, undefined,
       bitgetAccountPositionMode(accountSettings) ?? bitgetAccountPositionMode(accounts));
@@ -1888,8 +1903,18 @@ export class TradeExecutionService {
       await this.repository.listOrders(userId));
     const rows = Array.isArray(accounts.data) ? accounts.data.filter(isRecord) : [];
     const krw = rows.find((row) => String(row.currency ?? '') === 'KRW');
-    if (plan.side === 'buy' && Number(krw?.balance ?? 0) < Number(plan.quoteAmount ?? plan.estimatedKrw)) {
-      throw new Error('UPBIT_INSUFFICIENT_BALANCE');
+    if (plan.side === 'buy') {
+      // 시장가 매수는 주문금액과 수수료가 KRW 잔고에서 함께 차감된다. 잔고가
+      // 주문금액과 '정확히 같으면' 거래소가 수수료 부족으로 거부하므로, 수수료
+      // 여유까지 포함해 미리 막는다(승인금액은 절대 늘리지 않는다).
+      const approvedKrw = Number(plan.quoteAmount ?? plan.estimatedKrw);
+      const bid = isRecord(chance.market) && isRecord(chance.market.bid) ? chance.market.bid : null;
+      const parsedFee = bid ? Number(bid.fee) : Number.NaN;
+      const feeRate = Number.isFinite(parsedFee) && parsedFee >= 0 && parsedFee < 0.1 ? parsedFee : 0.0005;
+      const requiredKrw = approvedKrw * (1 + feeRate) + 1;
+      if (!(Number(krw?.balance ?? 0) >= requiredKrw)) {
+        throw new Error('UPBIT_INSUFFICIENT_BALANCE');
+      }
     }
     const baseCurrency = plan.symbol.toUpperCase().replace(/^KRW-/, '');
     const asset = rows.find((row) => String(row.currency ?? '').toUpperCase() === baseCurrency);

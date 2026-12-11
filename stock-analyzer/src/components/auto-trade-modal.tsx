@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Activity, ArrowLeft, Coins, LineChart, Loader2, TrendingUp, Wallet, X } from 'lucide-react';
+import { Activity, Coins, LineChart, Loader2, TrendingUp, Wallet } from 'lucide-react';
 import { authorizedFetch } from '@/lib/auth-fetch';
+import { ModalHeader } from '@/components/ui/modal-header';
+import { SaveConfirmDialog } from '@/components/ui/save-confirm-dialog';
 import {
   closeAutoTradeModal,
   selectAutoTradeMarket,
@@ -91,10 +93,10 @@ function Row({
   return (
     <label className="block" data-testid={testId}>
       <span className="flex items-baseline justify-between gap-1">
-        <span className="truncate text-[11px] font-bold text-white/80">{label}</span>
-        {hint ? <span className="shrink-0 text-[9px] font-extrabold text-white/35">{hint}</span> : null}
+        <span className="truncate text-[11px] font-bold text-foreground/80">{label}</span>
+        {hint ? <span className="shrink-0 text-[9px] font-extrabold text-muted-foreground">{hint}</span> : null}
       </span>
-      <span className="mt-0.5 flex items-center gap-1 rounded-xl border border-white/10 bg-[#12161F] px-2 focus-within:border-amber-400/60">
+      <span className="mt-0.5 flex items-center gap-1 rounded-xl border border-card-border bg-background px-2 focus-within:border-amber-400/60">
         <input
           type="text"
           inputMode="decimal"
@@ -102,9 +104,9 @@ function Row({
           spellCheck={false}
           value={value}
           onChange={(event) => onChange(event.currentTarget.value)}
-          className="h-9 min-w-0 flex-1 bg-transparent text-sm font-extrabold tabular-nums text-white outline-none"
+          className="h-9 min-w-0 flex-1 bg-transparent text-sm font-extrabold tabular-nums text-foreground outline-none"
         />
-        <span className="shrink-0 text-[10px] font-extrabold text-white/40">{suffix}</span>
+        <span className="shrink-0 text-[10px] font-extrabold text-muted-foreground">{suffix}</span>
       </span>
     </label>
   );
@@ -117,6 +119,8 @@ export function AutoTradeModalHost() {
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const [busy, setBusy] = useState<'load' | 'save' | null>(null);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  // 저장 성공 시 공통 알림 팝업("저장되었습니다." + [확인])을 띄운다.
+  const [savedNotice, setSavedNotice] = useState(false);
   // 저장이 '즉시정지'로 막혔을 때만 해제 버튼을 보여준다(사용자가 스스로 빠져나올 수 있게).
   const [needsResume, setNeedsResume] = useState(false);
 
@@ -240,6 +244,7 @@ export function AutoTradeModalHost() {
         ? ' 1회 주문 한도가 자본의 20%를 넘습니다. 손절 한 번에 하루 한도를 넘길 수 있어 10% 이하를 권장합니다.'
         : '';
       setMessage({ kind: 'ok', text: `${market.title} 설정을 저장했습니다.${capitalNote}` });
+      setSavedNotice(true);
     } catch {
       setMessage({ kind: 'error', text: '저장 요청이 실패했습니다.' });
     } finally {
@@ -277,7 +282,7 @@ export function AutoTradeModalHost() {
 
   return (
     <div
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-3 backdrop-blur-[2px] sm:p-6"
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/45 p-3 backdrop-blur-[2px] sm:p-6"
       role="presentation"
       onMouseDown={(event) => { if (event.target === event.currentTarget) closeAutoTradeModal(); }}
       data-testid="auto-trade-overlay"
@@ -286,46 +291,25 @@ export function AutoTradeModalHost() {
         role="dialog"
         aria-modal="true"
         aria-label="자동매매 설정"
-        className="flex max-h-[90vh] w-full max-w-[420px] min-w-0 flex-col overflow-hidden rounded-[22px] border border-white/10 bg-[#0A0C11] shadow-[0_28px_80px_-18px_rgba(0,0,0,0.95)]"
+        className="flex max-h-[90vh] w-full max-w-[420px] min-w-0 flex-col overflow-hidden rounded-[22px] border border-card-border bg-background shadow-[0_28px_80px_-18px_rgba(15,23,42,0.35)]"
         data-testid="auto-trade-modal"
       >
-        <header className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#101319] px-4 py-3">
-          <div className="flex min-w-0 items-center gap-2">
-            {market ? (
-              <button
-                type="button"
-                onClick={() => selectAutoTradeMarket(null)}
-                aria-label="시장 선택으로 돌아가기"
-                data-testid="auto-trade-back"
-                className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-[#171B23] text-white/60"
-              >
-                <ArrowLeft className="h-4 w-4" aria-hidden />
-              </button>
-            ) : null}
-            <div className="min-w-0">
-              <p className="text-[10px] font-extrabold tracking-[0.22em] text-amber-400/70">AUTO TRADE</p>
-              <h2 className="truncate text-lg font-black tracking-tight text-white">{market ? market.title : '자동매매'}</h2>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              // 시장을 고른 상태에서 X → 시장 선택 화면. 선택 화면에서 X → 팝업 닫기.
-              if (market) { setMessage(null); selectAutoTradeMarket(null); return; }
-              closeAutoTradeModal();
-            }}
-            aria-label="자동매매 설정 닫기"
-            data-testid="auto-trade-close"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-[#171B23] text-white/60"
-          >
-            <X className="h-4 w-4" aria-hidden />
-          </button>
-        </header>
+        <ModalHeader
+          eyebrow="AUTO TRADE"
+          title={market ? market.title : '자동매매'}
+          // 뒤로가기: 시장 선택 → 시장 목록. 목록에서 뒤로가기 → 팝업 닫기.
+          onBack={() => { setMessage(null); if (market) { selectAutoTradeMarket(null); return; } closeAutoTradeModal(); }}
+          backLabel={market ? '시장 선택으로 돌아가기' : '자동매매 설정 닫기'}
+          backTestId="auto-trade-back"
+          onClose={closeAutoTradeModal}
+          closeLabel="자동매매 설정 닫기"
+          closeTestId="auto-trade-close"
+        />
 
         <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-4 py-3">
           {!market ? (
             <>
-              <p className="text-center text-[11px] font-bold text-white/45">
+              <p className="text-center text-[11px] font-bold text-muted-foreground">
                 설정할 시장을 선택하세요. 시장마다 투입자본이 따로 저장됩니다.
               </p>
               <div className="space-y-2">
@@ -337,25 +321,25 @@ export function AutoTradeModalHost() {
                       type="button"
                       onClick={() => selectAutoTradeMarket(row.id)}
                       data-testid={`auto-trade-tile-${row.id}`}
-                      className="flex w-full items-center gap-3 rounded-2xl border border-white/10 bg-[#141822] p-3 text-left transition hover:border-amber-400/45 hover:bg-[#1A1F2B] active:scale-[0.99]"
+                      className="flex w-full items-center gap-3 rounded-2xl border border-card-border bg-card p-3 text-left transition hover:border-amber-400/45 hover:bg-secondary active:scale-[0.99]"
                     >
                       <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-amber-400/25 bg-amber-400/10 text-amber-300">
                         <Icon className="h-5 w-5" aria-hidden />
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-black text-white">{row.title}</span>
-                        <span className="mt-0.5 block truncate text-[11px] font-semibold text-white/45">{row.subtitle}</span>
+                        <span className="block text-sm font-black text-foreground">{row.title}</span>
+                        <span className="mt-0.5 block truncate text-[11px] font-semibold text-muted-foreground">{row.subtitle}</span>
                       </span>
                     </button>
                   );
                 })}
               </div>
-              <p className="rounded-xl bg-white/5 p-2 text-[10px] leading-4 text-white/45">
+              <p className="rounded-xl bg-secondary/60 p-2 text-[10px] leading-4 text-muted-foreground">
                 이 팝업은 금액·위험·규모 값만 저장합니다. 자동매매 ON/OFF와 실거래 스위치는 바뀌지 않습니다.
               </p>
             </>
           ) : busy === 'load' && !status ? (
-            <div className="flex items-center justify-center gap-2 py-10 text-[11px] font-bold text-white/50">
+            <div className="flex items-center justify-center gap-2 py-10 text-[11px] font-bold text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> 설정을 불러오는 중입니다
             </div>
           ) : !status?.policy ? (
@@ -364,7 +348,7 @@ export function AutoTradeModalHost() {
             </p>
           ) : (
             <>
-              <div className="rounded-2xl border border-white/10 bg-white/5 p-2.5">
+              <div className="rounded-2xl border border-card-border bg-secondary/60 p-2.5">
                 <p className="text-[10px] font-extrabold text-amber-400/80">{market.title} 전용 · 시장별 저장</p>
                 <div className="mt-1.5">
                   <Row
@@ -391,8 +375,8 @@ export function AutoTradeModalHost() {
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-white/10 bg-white/5 p-2.5">
-                <p className="text-[10px] font-extrabold text-white/55">전 시장 공통</p>
+              <div className="rounded-2xl border border-card-border bg-secondary/60 p-2.5">
+                <p className="text-[10px] font-extrabold text-muted-foreground">전 시장 공통</p>
                 <div className="mt-1.5 grid grid-cols-1 gap-1.5">
                   <Row label="1회 주문한도 (자본의 10% 자동)" value={draft.maxOrderKrw} suffix="원"
                     onChange={(next) => { setDraft((c) => ({ ...c, maxOrderKrw: next })); setMessage(null); }} testId="auto-trade-max-order" />
@@ -418,14 +402,14 @@ export function AutoTradeModalHost() {
                   </div>
                 </div>
               ) : (
-                <p className="rounded-xl bg-white/5 p-2 text-[10px] font-bold text-white/35">
+                <p className="rounded-xl bg-secondary/60 p-2 text-[10px] font-bold text-muted-foreground">
                   레버리지는 코인선물에서만 설정할 수 있습니다.
                 </p>
               )}
 
               {message ? (
                 <p
-                  className={`rounded-xl p-2 text-[11px] font-bold ${message.kind === 'ok' ? 'bg-emerald-500/10 text-emerald-400' : 'bg-destructive/10 text-destructive'}`}
+                  className={`rounded-xl p-2 text-[11px] font-bold ${message.kind === 'ok' ? 'bg-emerald-500/10 text-emerald-500' : 'bg-destructive/10 text-destructive'}`}
                   data-testid="auto-trade-message"
                 >
                   {message.text}
@@ -458,7 +442,7 @@ export function AutoTradeModalHost() {
                   disabled={busy === 'save'}
                   onClick={() => { setDraft(draftFrom(status?.policy, market)); setMessage(null); }}
                   data-testid="auto-trade-reset"
-                  className="min-h-10 rounded-xl border border-white/10 bg-[#141822] text-xs font-extrabold text-white/70 disabled:opacity-40"
+                  className="min-h-10 rounded-xl border border-card-border bg-card text-xs font-extrabold text-foreground disabled:opacity-40"
                 >
                   되돌리기
                 </button>
@@ -467,6 +451,7 @@ export function AutoTradeModalHost() {
           )}
         </div>
       </div>
+      <SaveConfirmDialog open={savedNotice} onConfirm={() => setSavedNotice(false)} />
     </div>
   );
 }

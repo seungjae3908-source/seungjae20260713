@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowLeft, CheckCircle2, Coins, KeyRound, Loader2, RefreshCw, Wallet, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Coins, KeyRound, Loader2, RefreshCw, Wallet } from 'lucide-react';
+import { ModalHeader } from '@/components/ui/modal-header';
+import { SaveConfirmDialog } from '@/components/ui/save-confirm-dialog';
 import { authorizedFetch } from '@/lib/auth-fetch';
 import { useAuth } from '@/lib/auth';
 import {
@@ -165,6 +167,8 @@ export function AccountLinkModalHost() {
   const [values, setValues] = useState<Record<string, string>>({});
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [message, setMessage] = useState('');
+  // 저장 성공 시 자동매매 팝업과 동일한 공통 알림("저장되었습니다." + [확인])을 띄운다.
+  const [savedNotice, setSavedNotice] = useState(false);
   const [busy, setBusy] = useState<'save' | 'query' | null>(null);
   /** 저장된 키는 원문 대신 마스킹(••••••••)으로만 보여준다. */
   const [storedFields, setStoredFields] = useState<Record<string, string>>({});
@@ -264,6 +268,7 @@ export function AccountLinkModalHost() {
       }
       setValues({});
       setMessage(`${PROVIDER_LABEL[provider]} 키를 저장했습니다.`);
+      setSavedNotice(true);
       await loadStoredFields(provider, accessToken);
       await query(provider);
     } catch {
@@ -319,27 +324,16 @@ export function AccountLinkModalHost() {
         className="flex max-h-[90vh] w-full max-w-[420px] min-w-0 flex-col overflow-hidden rounded-[22px] border border-card-border bg-background shadow-[0_28px_80px_-18px_rgba(15,23,42,0.35)]"
         data-testid="account-link-modal"
       >
-        <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-background px-3 py-2.5">
-          <div className="flex min-w-0 items-center gap-2">
-            {/* '계정찾기(계정)' 화면과 동일한 뒤로가기 버튼: 44px, rounded-xl, card 배경, ArrowLeft 20px */}
-            <button
-              type="button"
-              onClick={() => { if (def) { selectAccountLinkKind(null); return; } close(); }}
-              aria-label={def ? '계좌 선택으로 돌아가기' : '뒤로 가기'}
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-card-border bg-card"
-              data-testid="account-link-back"
-            >
-              <ArrowLeft className="h-5 w-5" />
-            </button>
-            <div className="min-w-0">
-              <p className="text-[10px] font-extrabold tracking-[0.22em] text-muted-foreground">ACCOUNTS</p>
-              <h2 className="truncate text-lg font-black text-foreground">{def ? def.title : '계좌연동'}</h2>
-            </div>
-          </div>
-          <button type="button" onClick={close} aria-label="닫기" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-card-border bg-card text-foreground" data-testid="account-link-close">
-            <X className="h-5 w-5" aria-hidden />
-          </button>
-        </header>
+        <ModalHeader
+          eyebrow="ACCOUNTS"
+          title={def ? def.title : '계좌연동'}
+          onBack={() => { if (def) { selectAccountLinkKind(null); return; } close(); }}
+          backLabel={def ? '계좌 선택으로 돌아가기' : '뒤로 가기'}
+          backTestId="account-link-back"
+          onClose={close}
+          closeLabel="닫기"
+          closeTestId="account-link-close"
+        />
 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
           {!def ? (
@@ -500,6 +494,7 @@ export function AccountLinkModalHost() {
           )}
         </div>
       </div>
+      <SaveConfirmDialog open={savedNotice} onConfirm={() => setSavedNotice(false)} />
     </div>
   );
 }

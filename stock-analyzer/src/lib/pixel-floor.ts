@@ -64,7 +64,7 @@ export const DEPARTMENTS: ReadonlyArray<{
 }> = Object.freeze([
   { id: 'market', label: '시황실', who: '시황 담당', role: '시황 + 거시 요약', href: '/market-overview', accent: PIXEL.blue,
     agent: '시황·거시 에이전트', agentLine: '지수 등락으로 오늘 장의 기조를 한 줄로 요약합니다.',
-    skills: ['지수 등락 집계', '기조 판정', '공급자 상태'] },
+    skills: ['지수 등락 집계', '기조 판정', '데이터 상태'] },
   { id: 'kr', label: '국내주식실', who: '국내 담당', role: '오늘의 테마·이슈', href: '/scanner?market=KR', accent: PIXEL.red,
     agent: '국내주식 에이전트', agentLine: '오늘의 테마·이슈를 요약하고 추천종목 3개를 고릅니다.',
     skills: ['테마 요약', '거래대금 순위', '추천 3종목'] },
@@ -82,10 +82,10 @@ export const DEPARTMENTS: ReadonlyArray<{
     skills: ['사이클 상태', '차단 데이터 집계', '결과 요약'] },
   { id: 'strategy', label: '전략실', who: '전략 담당', role: '전략 검증 기록', href: '/ai-research-team', accent: '#7a5cc7',
     agent: '전략 에이전트', agentLine: '전략 연구 실행 기록을 읽어 최근 검증 결과를 보여줍니다.',
-    skills: ['연구 실행 기록', '모델·제공자 표기', '상태 판정'] },
+    skills: ['연구 실행 기록', '모델 표기', '상태 판정'] },
   { id: 'ml', label: '머신러닝실', who: 'ML 담당', role: '모델 학습 상태', href: '/ai-research-team', accent: '#2f8f9d',
-    agent: '머신러닝 에이전트', agentLine: '모델 학습·검증 작업의 상태를 점검합니다(파이프라인 미연결 시 그대로 표기).',
-    skills: ['작업 상태 점검', '실패·차단 집계', '미연결 여부 표기'] },
+    agent: '머신러닝 에이전트', agentLine: '모델 학습·검증 준비 상태를 확인합니다.',
+    skills: ['작업 상태 점검', '보류·중단 집계', '준비 여부 표기'] },
   { id: 'disclosure', label: '공시실', who: '공시 담당', role: '최신 공시 수집', href: '/market-overview', accent: '#8a6a2f',
     agent: '공시 에이전트', agentLine: '국내 대표 종목의 최신 공시를 주기적으로 모아 제목을 보여줍니다.',
     skills: ['DART/SEC 수집', '최신순 정렬', '원문 링크'] },
@@ -102,8 +102,8 @@ export const DEPARTMENTS: ReadonlyArray<{
     agent: '이벤트 감시 에이전트', agentLine: '공시·급변 알림에서 중요한 사유만 골라 보여줍니다.',
     skills: ['중요도 분류', '급변 감지', '중복 억제'] },
   { id: 'quality', label: '품질실', who: '품질 담당', role: '데이터 응답 점검', href: '/market-overview', accent: PIXEL.green,
-    agent: '데이터 품질 에이전트', agentLine: '지표별 응답 성공·실패와 지연을 점검합니다.',
-    skills: ['성공/실패 집계', '지연 감지', '마지막 정상값'] },
+    agent: '데이터 품질 에이전트', agentLine: '시장 값이 정상적으로 들어오는지 확인합니다.',
+    skills: ['정상 확인 집계', '지연 감지', '마지막 정상값'] },
 ] as const);
 
 /** 상태 한 줄 — 콘솔·말풍선에 쓰는 공통 모양. */

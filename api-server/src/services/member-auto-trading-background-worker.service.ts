@@ -20,6 +20,7 @@ import {
 } from './trade-automation.repository';
 import { normalizeTradingPolicy } from './trade-automation-risk.service';
 import { liveEntryArmPresent } from './member-auto-trading-live-arm.service';
+import { exitSessionDecision } from './member-auto-trading-exit-session.service';
 import { liveConnectionVerificationFresh } from './live-connection-verification.service';
 import { canonicalAiReviewEvidenceValid } from './member-auto-trading-ai-review-evidence.service';
 import { TradeAutomationService } from './trade-automation.service';
@@ -498,6 +499,8 @@ export type MemberAutoTradingBackgroundRunResult = {
   liveExitOrders: number;
   liveTrackedPositions: number;
   exitBlocked: number;
+  /** 이번 틱에서 손절/청산이 나 제외된 종목의 신규 진입 수(다른 종목은 계속 진행). */
+  exitIsolatedEntries: number;
   privateTradingRequests: number;
   executionEventsInserted: number;
   notificationDeliveriesQueued: number;
@@ -1604,6 +1607,17 @@ function withBenchmarkDrawdown(input: TradingPlanInput, benchmarkDrawdownPercent
   return { ...input, marketSnapshot: { ...input.marketSnapshot, benchmarkDrawdownPercent } };
 }
 
+/** 같은 신호가 사이클마다 '새 기회'로 계산되면 중복 진입이 된다. 신호 시각이
+ * 없을 때 사이클 시각(evaluatedAtMs)으로 대체하면 핸드오프가 갱신될 때마다
+ * 같은 신호가 새 진입 후보가 되므로, 시각 증거가 없으면 진입하지 않는다. */
+function automaticSignalOccurrenceId(entry: MemberAutoTradingPaperHandoffEntry) {
+  const timestampMs = Number(entry.signal.timestampMs);
+  if (!Number.isFinite(timestampMs) || timestampMs <= 0) {
+    throw new Error('BACKGROUND_SIGNAL_OCCURRENCE_TIMESTAMP_REQUIRED');
+  }
+  return `${entry.identity.signalId}@${timestampMs}`;
+}
+
 function buildPlanInput(
   member: EligibleMember,
   entry: MemberAutoTradingPaperHandoffEntry,
@@ -1696,7 +1710,7 @@ function buildPlanInput(
     stockExchange,
     strategyId: entry.identity.strategyId,
     signalId: entry.identity.signalId,
-    signalOccurrenceId: `${entry.identity.signalId}@${String(entry.signal.timestampMs ?? entry.evaluatedAtMs)}`,
+    signalOccurrenceId: automaticSignalOccurrenceId(entry),
     symbol: entry.identity.symbol,
     market: mapping.planMarket,
     side,
@@ -2056,6 +2070,16 @@ async function processAutomaticExit(input: {
     return { status: 'IDEMPOTENT' as const, privateRequests: 0, orderCreated: false };
   }
   const market = tradeMarketForPlan(input.position.plan);
+  // 진입은 스냅샷의 session.status 로 장중 여부를 확인하지만 청산 경로에는
+  // 검사가 없었다. 장외·휴장에 마지막 체결가로 시장가 청산을 시도하면 거래소가
+  // 거부하거나 시간외에 체결된다. 확실히 닫힌 경우에만 주문을 보내지 않는다.
+  const session = exitSessionDecision({
+    market, stockExchange: input.position.plan.stockExchange ?? null,
+    nowMs: input.now.getTime(),
+  });
+  if (!session.allowed) {
+    return { status: 'HOLD_SESSION_CLOSED' as const, privateRequests: 0, orderCreated: false };
+  }
   const mark = await input.source.readMarketMark(market, input.position.plan.symbol);
   const sizing = automaticEntryExitSizing(input.position.plan);
   const decide = (currentPrice: number) => automaticExitDecision({
@@ -2164,6 +2188,11 @@ function intervalMs(value: unknown) {
   return Number.isFinite(parsed)
     ? Math.max(MIN_INTERVAL_MS, Math.min(MAX_INTERVAL_MS, Math.trunc(parsed)))
     : DEFAULT_INTERVAL_MS;
+}
+
+/** 손절 종목 분리용 심볼 키 — 표기 차이(BTC/KRW ↔ BTC)에도 같은 종목으로 묶는다. */
+function symbolIsolationKey(value: unknown) {
+  return typeof value === 'string' ? value.toUpperCase().replace(/[^A-Z0-9]/gu, '') : '';
 }
 
 function errorCode(error: unknown) {
@@ -2276,6 +2305,7 @@ export class MemberAutoTradingBackgroundWorker {
       liveExitOrders: 0,
       liveTrackedPositions: 0,
       exitBlocked: 0,
+      exitIsolatedEntries: 0,
       privateTradingRequests: 0,
       executionEventsInserted: 0,
       notificationDeliveriesQueued: 0,
@@ -2524,6 +2554,25 @@ export class MemberAutoTradingBackgroundWorker {
           ? nativeProtectionHealthy
           : adminWalletDbGuardReady && await syncExecutionProjection();
         let exitChanged = false;
+        // 손절/익절로 청산이 난 종목만 이번 틱에서 분리한다. 다른 종목의
+        // 미체결 주문과 신규 진입 엔진은 건드리지 않는다(손절 1건이 계좌 전체를 멈추던 버그).
+        const exitIsolatedSymbols = new Set<string>();
+        // 청산 주문이 새로 생기면 그 정산 증거가 확정될 때까지 위험 원장은 이번 틱만
+        // '미확정'이 된다. 청산 직전에 확인된 위험 증거를 보관해 두고, 청산된 종목이
+        // 아닌 다른 종목의 신규 진입 판단에만 사용한다(손절 1건이 계좌를 마비시키던 버그).
+        const paperLaneReadyBeforeExits = runtime.paperFinancialRiskReady;
+        const fourMarketReadyBeforeExits = runtime.fourMarketRisk
+          ? new Map(ADMIN_FOUR_PAPER_MARKETS.map((market) => [
+              market, runtime.fourMarketRisk![market].ready === true,
+            ]))
+          : null;
+        /** 이번 틱 청산 1건 때문에 미확정이 된 위험 원장을 청산 직전 증거로 대체할 수 있는지. */
+        const laneReadyForIsolatedExitTick = (market: TradingAssetClass) => {
+          if (exitIsolatedSymbols.size === 0) return false;
+          return fourMarketReadyBeforeExits
+            ? fourMarketReadyBeforeExits.get(market) === true
+            : paperLaneReadyBeforeExits;
+        };
         for (const position of !liveModeRequested
           && memberAutoExecutionEnabled && runtime.paperAccountReady
           ? trackedAutomaticPositions(runtime, 'paper') : []) {
@@ -2538,7 +2587,10 @@ export class MemberAutoTradingBackgroundWorker {
               live: false,
               isActive: () => !this.stopped,
             });
-            if (exit.orderCreated) exitChanged = true;
+            if (exit.orderCreated) {
+              exitChanged = true;
+              exitIsolatedSymbols.add(symbolIsolationKey(position.plan.symbol));
+            }
             if (exit.status === 'EXIT_SUBMITTED' && exit.orderCreated) {
               result.paperExitOrders += 1;
             } else if (exit.status.startsWith('BLOCKED')) {
@@ -2580,7 +2632,10 @@ export class MemberAutoTradingBackgroundWorker {
                   isActive: () => !this.stopped,
                 });
                 result.privateTradingRequests += exit.privateRequests;
-                if (exit.orderCreated) exitChanged = true;
+                if (exit.orderCreated) {
+                  exitChanged = true;
+                  exitIsolatedSymbols.add(symbolIsolationKey(position.plan.symbol));
+                }
                 if (exit.status === 'EXIT_SUBMITTED' && exit.orderCreated) {
                   result.liveExitOrders += 1;
                 } else if (exit.status.startsWith('BLOCKED')) {
@@ -2603,17 +2658,17 @@ export class MemberAutoTradingBackgroundWorker {
             // Fetch the new exit order before selecting exact outbox IDs.
             await refreshRuntime();
           } catch {
+            // 재조회 실패는 그 청산 종목만 막는다. 다른 종목의 신규 진입까지
+            // 멈추면 손절 1건이 계좌 전체를 마비시킨다(확인된 버그).
             result.exitBlocked += 1;
-            result.newEntriesFailClosed = true;
-            continue;
           }
-          entryProjectionHealthy = liveModeRequested
-            ? entryProjectionHealthy
-            : adminWalletDbGuardReady
-              && (await syncExecutionProjection()) && entryProjectionHealthy;
+          if (!liveModeRequested && adminWalletDbGuardReady) {
+            const projectionsHealthy = await syncExecutionProjection();
+            if (!projectionsHealthy) entryProjectionHealthy = false;
+          }
         }
 
-        if (!entryProjectionHealthy) {
+        if (!entryProjectionHealthy && exitIsolatedSymbols.size === 0) {
           result.blocked += entries.length;
           continue;
         }
@@ -2632,8 +2687,13 @@ export class MemberAutoTradingBackgroundWorker {
           && adminWalletDbGuardReady;
         if (!paperLaneReady && !liveModeRequested) {
           result.newEntriesFailClosed = true;
-          result.blocked += entries.length;
-          continue;
+          // 손절/청산이 난 직후에는 그 청산 주문의 정산 증거가 아직 확정되지 않아
+          // 위험 원장이 이번 틱만 미확정이 된다. 이때 계좌 전체 신규 진입을 막으면
+          // 손절 1건이 계좌를 마비시킨다(확인된 버그). 청산 종목만 제외하고 계속한다.
+          if (exitIsolatedSymbols.size === 0) {
+            result.blocked += entries.length;
+            continue;
+          }
         }
         for (const entry of entries) {
           if (!policyAllowsEntry(
@@ -2649,6 +2709,12 @@ export class MemberAutoTradingBackgroundWorker {
           if (liveModeRequested && !liveMarketScope.includes(entry.identity.market)) {
             result.skipped += 1;
             result.liveEntriesOutsideMarketScope += 1;
+            continue;
+          }
+          if (exitIsolatedSymbols.has(symbolIsolationKey(entry.identity.symbol))) {
+            // 방금 손절/청산이 난 종목만 이번 틱에서 제외한다.
+            result.skipped += 1;
+            result.exitIsolatedEntries += 1;
             continue;
           }
           result.evaluated += 1;
@@ -2678,10 +2744,17 @@ export class MemberAutoTradingBackgroundWorker {
               && (runtime.fourMarketRisk
                 ? runtime.fourMarketRisk[candidateMarket].ready === true
                 : runtime.paperFinancialRiskReady);
-            if (!refreshedPaperLaneReady && !liveModeRequested) {
+            if (!refreshedPaperLaneReady && !liveModeRequested && exitIsolatedSymbols.size === 0) {
               result.newEntriesFailClosed = true;
               result.blocked += 1;
               continue;
+            }
+            // 청산 1건의 정산 미확정은 그 종목만의 사건이다. 청산 직전에 위험 증거가
+            // 확인돼 있었다면 청산되지 않은 종목은 이번 틱에도 계속 평가한다.
+            const paperLaneReadyThisEntry = refreshedPaperLaneReady
+              || (!liveModeRequested && laneReadyForIsolatedExitTick(candidateMarket));
+            if (!paperLaneReadyThisEntry && !liveModeRequested) {
+              result.newEntriesFailClosed = true;
             }
             let fx = fxCache.get(entry.identity.market);
             if (!fx) {
@@ -2698,7 +2771,7 @@ export class MemberAutoTradingBackgroundWorker {
             }
             const benchmarkDrawdown = cryptoEntry ? benchmarkDrawdownCache ?? null : null;
             const persistentStop = await repository.getGlobalEmergencyStop();
-            if (!liveModeRequested && refreshedPaperLaneReady) {
+            if (!liveModeRequested && paperLaneReadyThisEntry) {
               let paperInput = withBenchmarkDrawdown(
                 buildPlanInput(member, entry, runtime, fx, nowMs, 'paper'), benchmarkDrawdown,
               );
