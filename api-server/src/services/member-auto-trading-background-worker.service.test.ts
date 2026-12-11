@@ -14,6 +14,7 @@ import { tradeAutomationJournalPayloadsFromSnapshot } from './trade-automation-u
 import { automaticLiveExecutionEnabled } from './trade-automation.service';
 import {
   DEFAULT_TRADING_POLICY,
+  PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE,
   PRODUCTION_ADMIN_MAX_SINGLE_ENTRY_KRW,
   type ExchangeConnection,
   type TradingPlan,
@@ -88,7 +89,10 @@ test('current membership, expiry, role ceiling and cached batch ceiling must agr
   assert.equal(currentLiveMemberAccessMatchesBatch(admin, 500_000, spot), false, 'upgrade cannot inherit old batch authority');
   assert.equal(currentLiveMemberAccessMatchesBatch(admin, 1_000_000, { ...spot, accountMode: 'paper' }), false);
   assert.equal(currentLiveMemberAccessMatchesBatch(admin, 1_000_000, { ...futures, leverage: 1 }), true, '1x is a valid Bitget leverage');
-  for (const leverage of [0, 8, 7.1, null, Number.NaN]) {
+  assert.equal(currentLiveMemberAccessMatchesBatch(admin, 1_000_000,
+    { ...futures, leverage: PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE }), true, '상한(10x)은 유효하다');
+  // 2026-12-10 정책으로 상한이 10배가 되어 8x는 유효하다. 상한 초과·비정수만 거부한다.
+  for (const leverage of [0, PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE + 1, 7.1, null, Number.NaN]) {
     assert.equal(currentLiveMemberAccessMatchesBatch(admin, 1_000_000, { ...futures, leverage }), false);
   }
 });
@@ -674,7 +678,7 @@ test('stock automatic routing allows domestic Toss/Kiwoom but forces US Kiwoom',
   assert.equal(marketMapping('US_STOCK', kiwoom).exchange, 'kiwoom');
 });
 
-test('Bitget futures worker preserves administrator 4x-7x and blocks the same evidence for members', async () => {
+test('Bitget futures worker honors the 2-10x policy for administrator and member alike', async () => {
   for (const expectedLeverage of [4, 5, 6, 7] as const) {
   const nowMs = Date.now();
   const repository = new InMemoryTradingRepository();
@@ -777,8 +781,11 @@ test('Bitget futures worker preserves administrator 4x-7x and blocks the same ev
     },
   });
   const memberResult = await withFetchMock(() => memberWorker.runOnce(new Date(nowMs)));
-  assert.equal(memberResult.createdPlans, 0);
-  assert.equal((await memberRepository.listPlans(USER)).length, 0);
+  // 2026-12-10 정책: 회원 상한도 10배이므로 같은 증거로 회원도 1건 진입한다(관리자 전용 아님).
+  assert.equal(memberResult.createdPlans, 1);
+  const memberPlans = await memberRepository.listPlans(USER);
+  assert.equal(memberPlans.length, 1);
+  assert.equal(memberPlans[0]?.leverage, expectedLeverage);
   }
 });
 
