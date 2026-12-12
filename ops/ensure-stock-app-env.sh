@@ -42,7 +42,10 @@ for item in open(proc_path, 'rb').read().decode('utf-8', 'replace').split('\0'):
     if '=' in item:
         k, v = item.split('=', 1)
         proc[k] = v
-skip = {'NODE_ENV', 'PORT', 'PATH', 'HOME', 'PWD', 'npm_config_*'}
+# DEPLOY_SHA 는 .env 정본이 아니라 배포(enable-live-trading.sh / deploy-production.sh)가
+# 실제 코드 커밋으로 주입하는 값이다. .env 는 chattr +i 로 잠겨 배포 때 갱신되지 않으므로
+# 여기서 감시하면 낡은 SHA 로 되돌려 /api/health identityMatch=false 를 만든다(실측 12/12~13).
+skip = {'NODE_ENV', 'PORT', 'PATH', 'HOME', 'PWD', 'DEPLOY_SHA', 'npm_config_*'}
 drift = sorted(k for k, v in canon.items()
                if k not in skip and not k.startswith('npm_')
                and v and proc.get(k, '') != v)
@@ -61,10 +64,25 @@ if [ -z "$DRIFT" ]; then
 fi
 
 log "drift_detected pid=$PID keys=$DRIFT -> restart with canonical env"
+
+# 재기동 시 배포 신원(DEPLOY_SHA)은 .env 가 아니라 현재 실행 중인 프로세스 값을 이어받는다.
+# .env 의 낡은 SHA 로 되돌리면 identityMatch=false 가 되어 증거 수집기가 판정을 거부한다.
+RUNNING_DEPLOY_SHA="$(python3 - "/proc/$PID/environ" <<'PY'
+import sys
+for item in open(sys.argv[1], 'rb').read().decode('utf-8', 'replace').split('\0'):
+    if item.startswith('DEPLOY_SHA='):
+        print(item.split('=', 1)[1].strip())
+        break
+PY
+)"
+
 set -a
 # shellcheck disable=SC1090
 . "$CANON"
 set +a
+if [ -n "${RUNNING_DEPLOY_SHA:-}" ]; then
+  export DEPLOY_SHA="$RUNNING_DEPLOY_SHA"
+fi
 pm2 restart "$APP" --update-env >/dev/null 2>&1
 sleep 6
 NEWPID=$(pm2 pid "$APP" 2>/dev/null | tail -1 | tr -d '[:space:]')
