@@ -2070,7 +2070,9 @@ export function CryptoTradingWorkspace({
             <NumberField label="손절률" value={settings.stopLossPercent} min={0.2} max={15} step={0.1} suffix="%" onChange={(value) => updateSettings({ stopLossPercent: clamp(value, 0.2, 15) })} />
             <NumberField label="목표 수익률" value={settings.targetProfitPercent} min={0.2} max={50} step={0.1} suffix="%" onChange={(value) => updateSettings({ targetProfitPercent: clamp(value, 0.2, 50) })} />
             <NumberField label="최대 동시보유" value={settings.maxOpenPositions} min={1} max={20} step={1} suffix="개" onChange={(value) => updateSettings({ maxOpenPositions: clamp(Math.round(value), 1, 20) })} />
-            <NumberField label="하루 신규주문" value={settings.maxDailyOrders} min={1} max={100} step={1} suffix="회" onChange={(value) => updateSettings({ maxDailyOrders: clamp(Math.round(value), 1, 100) })} />
+            {/* 0 = 기회 기반(제한 없음). min 을 1로 두면 하루 1건 제한이 강제되어
+                24시간 운용에서 두 번째 진입이 DAILY_ORDER_LIMIT 으로 막힌다. */}
+            <NumberField label="하루 신규주문 (0=제한 없음)" value={settings.maxDailyOrders} min={0} max={100} step={1} suffix="회" onChange={(value) => updateSettings({ maxDailyOrders: clamp(Math.round(value), 0, 100) })} />
           </div>
 
           {null}
@@ -2152,7 +2154,9 @@ export function CryptoTradingWorkspace({
             <Metric label="미실현 손익" value={unrealizedPLUSDT == null ? "조회 필요" : `${formatPrice(unrealizedPLUSDT)} USDT`} />
             <Metric label="격리 사용가능" value={`${formatPrice(isolatedAvailableUSDT)} USDT`} />
             <Metric label="현재 보유" value={positionsQuery.data == null ? (positionsQuery.isLoading ? "조회 중" : "확인 필요") : `${positions.length}/${settings.maxOpenPositions}개`} />
-            <Metric label="오늘 주문" value={`${numberOf(autoStatus.data?.todayOrders)}/${settings.maxDailyOrders}회`} />
+            <Metric label="오늘 주문" value={settings.maxDailyOrders > 0
+              ? `${numberOf(autoStatus.data?.todayOrders)}/${settings.maxDailyOrders}회`
+              : `${numberOf(autoStatus.data?.todayOrders)}회 · 제한 없음`} />
           </div>
           {accountUpdatedAt && (
             <p className="mt-2 text-right text-[9px] font-bold text-muted-foreground">계좌 기준시각 · {new Date(accountUpdatedAt).toLocaleTimeString("ko-KR")}</p>

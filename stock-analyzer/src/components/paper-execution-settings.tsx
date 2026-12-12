@@ -37,7 +37,7 @@ export function PaperExecutionSettings() {
           setServerMaximum(Number(payload.maximumBitgetLeverage));
         }
       } catch {
-        // 읽기 실패 시 상한을 단정하지 않고 3배 기준으로만 표시한다.
+        // 읽기 실패 시 상한을 단정하지 않는다(화면은 '서버 상한 확인 필요'로 표시).
         if (!cancelled) setServerMaximum(null);
       }
     })();
@@ -159,7 +159,7 @@ export function PaperExecutionSettings() {
           })}
         </div>
         <p className="mt-2 break-keep text-[11px] font-semibold text-muted-foreground" data-testid="paper-leverage-applied">
-          요청 {leverage.requested}배 · 적용 {leverage.applied}배 · 서버 상한 {leverage.maximum}배
+          요청 {leverage.requested}배 · 적용 {leverage.applied}배 · 서버 상한 {leverage.maximumKnown ? `${leverage.maximum}배` : '확인 필요'}
           {leverage.capped ? ' (요청값이 상한을 넘어 자동 제한)' : ''}
         </p>
       </div>

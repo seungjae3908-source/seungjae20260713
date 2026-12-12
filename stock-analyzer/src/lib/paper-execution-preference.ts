@@ -44,9 +44,16 @@ export function normalizePaperInvestmentKrw(value: unknown): number {
   return Math.min(PAPER_MAX_INVESTMENT_KRW, Math.max(PAPER_MIN_INVESTMENT_KRW, Math.floor(numeric)));
 }
 
-/** 서버 상한(없으면 3배)까지만 적용하고, 요청값은 그대로 보존해 캡핑 사실을 보여준다. */
+/**
+ * 서버 상한까지만 적용하고, 요청값은 그대로 보존해 캡핑 사실을 보여준다.
+ *
+ * maximumKnown=false 는 "서버 상한을 아직 못 읽었다"는 뜻이다. 이때 3배 같은 값을
+ * 상한으로 단정해 화면에 '서버 상한 3배'라고 쓰면 없는 사실을 지어내는 것이다
+ * (정책 상한은 10배인데 3배로 표시되던 결함). 값은 그대로 두고 표시만 미확인으로 낸다.
+ */
 export function capPaperLeverage(requested: unknown, serverMaximum: unknown) {
-  const max = Number.isFinite(Number(serverMaximum)) && Number(serverMaximum) >= 1
+  const maximumKnown = Number.isFinite(Number(serverMaximum)) && Number(serverMaximum) >= 1;
+  const max = maximumKnown
     ? Math.floor(Number(serverMaximum))
     : DEFAULT_PAPER_EXECUTION_PREFERENCE.leverage;
   const requestedNumber = Number(requested);
@@ -54,7 +61,13 @@ export function capPaperLeverage(requested: unknown, serverMaximum: unknown) {
     ? Math.floor(requestedNumber)
     : DEFAULT_PAPER_EXECUTION_PREFERENCE.leverage;
   const applied = Math.min(requestedSafe, max);
-  return { requested: requestedSafe, applied, maximum: max, capped: requestedSafe > applied };
+  return {
+    requested: requestedSafe,
+    applied,
+    maximum: max,
+    maximumKnown,
+    capped: requestedSafe > applied,
+  };
 }
 
 /** 모의 주문 명목가치 = 투자금액 × 레버리지. 수수료·슬리피지는 서버 계산이 담당한다. */

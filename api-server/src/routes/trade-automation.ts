@@ -2472,6 +2472,15 @@ router.post('/crypto-live/arm', requireAdmin, async (req: AuthenticatedRequest, 
       ...(autoRenew ? { autoRenew: true } : {}),
     }, now);
     if (!arm) throw new Error('CRYPTO_LIVE_ARM_RECORD_INVALID');
+    // 전역 긴급정지는 레인을 가리지 않는다(주식 사고로 걸린 정지도 포함). 코인 '작동'
+    // 버튼이 그것을 조용히 풀면 사고 원인이 남은 채 자동매매가 다시 돈다. 해제는
+    // 하되(버튼 한 번으로 작동해야 함) 사실을 응답과 로그에 반드시 남긴다.
+    const clearedGlobalEmergencyStop = await repository.getGlobalEmergencyStop().catch(() => false);
+    if (clearedGlobalEmergencyStop) {
+      console.warn('[crypto-live-arm] 전역 긴급정지를 해제하고 코인 무장을 시작합니다', {
+        userId: userId.slice(0, 8), previousPolicyEmergencyStopped: current.emergencyStopped === true,
+      });
+    }
     const policy = { ...current, cryptoLiveArm: arm, emergencyStopped: false,
       newEntriesStopped: false, mode: 'automatic' as const, automaticEnabled: true,
       // 코인 현물/선물만 실거래 레인을 연다. 주식 lanes 는 기존(페이퍼) 값을 유지한다.
@@ -2483,6 +2492,7 @@ router.post('/crypto-live/arm', requireAdmin, async (req: AuthenticatedRequest, 
     await repository.setGlobalEmergencyStop(false, userId);
     return res.json({ ok: true, armed: true, arm, gateApplySeconds: 30,
       orderSubmitted: false, liveGateChangedByThisRequest: false,
+      clearedGlobalEmergencyStop,
       note: '서버 실거래 게이트는 감독 프로세스가 최대 30초 내 반영합니다.' });
   } catch (error) { return errorResponse(res, error); }
 });
