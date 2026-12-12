@@ -438,7 +438,14 @@ export class TradeAutomationService {
     assertOrderTransition(from, toState);
     const next: TradingOrder = { ...order, state: toState, updatedAt: new Date().toISOString() };
     if (typeof metadata.exchangeOrderId === 'string') next.exchangeOrderId = metadata.exchangeOrderId;
-    if (typeof metadata.filledQuantity === 'number') next.filledQuantity = metadata.filledQuantity;
+    if (typeof metadata.filledQuantity === 'number') {
+      next.filledQuantity = metadata.filledQuantity;
+      // 잔여수량 정의: 요청 - 체결. 이 갱신이 빠지면 전량 체결 뒤에도
+      // remainingQuantity 가 요청수량으로 남아 통합저널 정합성 경고가 반복된다.
+      const requested = Number.isFinite(Number(next.requestedQuantity))
+        ? Number(next.requestedQuantity) : Number(metadata.filledQuantity);
+      next.remainingQuantity = Math.max(0, requested - Number(metadata.filledQuantity));
+    }
     if (typeof metadata.averageFillPrice === 'number') next.averageFillPrice = metadata.averageFillPrice;
     if (typeof metadata.feeAmount === 'number' && Number.isFinite(metadata.feeAmount) && metadata.feeAmount >= 0) next.feeAmount = metadata.feeAmount;
     if (typeof metadata.feeCurrency === 'string' && metadata.feeCurrency.trim()) next.feeCurrency = metadata.feeCurrency.trim().toUpperCase();
