@@ -9,14 +9,6 @@
   },
   "candles": [
     {
-      "timestamp": 1481500800000,
-      "open": 160800,
-      "high": 161600,
-      "low": 157600,
-      "close": 158400,
-      "volume": 302605
-    },
-    {
       "timestamp": 1481587200000,
       "open": 158800,
       "high": 159000,
@@ -19558,11 +19550,27 @@
       "high": 165300,
       "low": 161000,
       "close": 163700,
-      "volume": 390242
+      "volume": 404326
+    },
+    {
+      "timestamp": 1796860800000,
+      "open": 166200,
+      "high": 167700,
+      "low": 164200,
+      "close": 164500,
+      "volume": 777225
+    },
+    {
+      "timestamp": 1796947200000,
+      "open": 160000,
+      "high": 161800,
+      "low": 158600,
+      "close": 159000,
+      "volume": 760929
     }
   ],
   "quality": {
-    "candleCount": 2444,
+    "candleCount": 2445,
     "duplicates": 0,
     "outOfOrder": 0,
     "gaps": 27,

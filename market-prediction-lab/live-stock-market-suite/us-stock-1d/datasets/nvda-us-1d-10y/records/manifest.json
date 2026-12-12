@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "createdAt": 1796854514048,
+  "createdAt": 1797027313843,
   "metadata": {
     "market": "US_STOCK",
     "symbol": "NVDA",
@@ -10,35 +10,35 @@
     "stride": 2
   },
   "splitReport": {
-    "total": 1154,
-    "train": 807,
+    "total": 1155,
+    "train": 808,
     "validation": 171,
     "test": 172,
     "purgedBetweenTrainValidation": 2,
     "purgedBetweenValidationTest": 2,
-    "trainLastFutureTimestamp": 1709562600000,
-    "validationFirstAnchorTimestamp": 1709649000000,
-    "validationLastFutureTimestamp": 1753191000000,
-    "testFirstAnchorTimestamp": 1753277400000
+    "trainLastFutureTimestamp": 1709821800000,
+    "validationFirstAnchorTimestamp": 1709908200000,
+    "validationLastFutureTimestamp": 1753450200000,
+    "testFirstAnchorTimestamp": 1753709400000
   },
   "outputs": {
     "train": {
       "path": "/root/seungjae20260713/market-prediction-lab/live-stock-market-suite/us-stock-1d/datasets/nvda-us-1d-10y/records/train.jsonl",
-      "count": 807,
-      "sha256": "a542aeaaae0d0270e425b0a95acb26d6a762c556bd81dde8a658f005e0dfcd0a",
-      "byteLength": 1187304
+      "count": 808,
+      "sha256": "ae536559d68b50bc515399651a113764a508a963a1a8716cd2caf4772775fdfb",
+      "byteLength": 1188712
     },
     "validation": {
       "path": "/root/seungjae20260713/market-prediction-lab/live-stock-market-suite/us-stock-1d/datasets/nvda-us-1d-10y/records/validation.jsonl",
       "count": 171,
-      "sha256": "61371b9b1ca7ff418713bc4ffdff94da7a90da84734107cd5de29712e678935d",
-      "byteLength": 251682
+      "sha256": "05305894f9ba47dbfe3e86fb5481add04978e08fdb06e43d944ed0fee6f7b9b4",
+      "byteLength": 251549
     },
     "test": {
       "path": "/root/seungjae20260713/market-prediction-lab/live-stock-market-suite/us-stock-1d/datasets/nvda-us-1d-10y/records/test.jsonl",
       "count": 172,
-      "sha256": "8c85e1fd616463c4dfba31ea3bb133d02c237651f715d0dc0afe414e01e00408",
-      "byteLength": 253199
+      "sha256": "1fbb59412dc737d23fdcf8d20cf3adb4d592a992e31c29e6720d725babb42e13",
+      "byteLength": 253323
     }
   }
 }

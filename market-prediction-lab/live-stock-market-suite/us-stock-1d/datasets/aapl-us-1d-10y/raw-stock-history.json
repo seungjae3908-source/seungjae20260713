@@ -9,21 +9,13 @@
   ],
   "timeframe": "1d",
   "source": "yahoo-public-chart",
-  "collectedAt": 1796854506359,
-  "requestedStartTime": 1481494504662,
-  "requestedEndTime": 1796854504662,
-  "firstTimestamp": 1481553000000,
-  "lastTimestamp": 1796826600000,
-  "candleCount": 2512,
+  "collectedAt": 1797027305146,
+  "requestedStartTime": 1481667303254,
+  "requestedEndTime": 1797027303254,
+  "firstTimestamp": 1481639400000,
+  "lastTimestamp": 1796999400000,
+  "candleCount": 2513,
   "candles": [
-    {
-      "timestamp": 1481553000000,
-      "open": 28.322500228881836,
-      "high": 28.75,
-      "low": 28.122499465942383,
-      "close": 28.325000762939453,
-      "volume": 105497600
-    },
     {
       "timestamp": 1481639400000,
       "open": 28.459999084472656,
@@ -20107,10 +20099,26 @@
     {
       "timestamp": 1796826600000,
       "open": 353.55999755859375,
-      "high": 353.8446044921875,
+      "high": 353.8500061035156,
       "low": 348.1400146484375,
       "close": 352.2699890136719,
-      "volume": 30576722
+      "volume": 31704400
+    },
+    {
+      "timestamp": 1796913000000,
+      "open": 348.20001220703125,
+      "high": 351.7799987792969,
+      "low": 340.8699951171875,
+      "close": 341.42999267578125,
+      "volume": 40286200
+    },
+    {
+      "timestamp": 1796999400000,
+      "open": 341.1300048828125,
+      "high": 342.3525085449219,
+      "low": 338.1700134277344,
+      "close": 338.6499938964844,
+      "volume": 40734396
     }
   ],
   "liveOrderAllowed": false,

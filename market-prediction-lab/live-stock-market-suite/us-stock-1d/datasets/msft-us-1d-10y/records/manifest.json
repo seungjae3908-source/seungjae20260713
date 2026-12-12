@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "createdAt": 1796854512168,
+  "createdAt": 1797027310958,
   "metadata": {
     "market": "US_STOCK",
     "symbol": "MSFT",
@@ -10,35 +10,35 @@
     "stride": 2
   },
   "splitReport": {
-    "total": 1154,
-    "train": 807,
+    "total": 1155,
+    "train": 808,
     "validation": 171,
     "test": 172,
     "purgedBetweenTrainValidation": 2,
     "purgedBetweenValidationTest": 2,
-    "trainLastFutureTimestamp": 1709562600000,
-    "validationFirstAnchorTimestamp": 1709649000000,
-    "validationLastFutureTimestamp": 1753191000000,
-    "testFirstAnchorTimestamp": 1753277400000
+    "trainLastFutureTimestamp": 1709821800000,
+    "validationFirstAnchorTimestamp": 1709908200000,
+    "validationLastFutureTimestamp": 1753450200000,
+    "testFirstAnchorTimestamp": 1753709400000
   },
   "outputs": {
     "train": {
       "path": "/root/seungjae20260713/market-prediction-lab/live-stock-market-suite/us-stock-1d/datasets/msft-us-1d-10y/records/train.jsonl",
-      "count": 807,
-      "sha256": "46a707fe206f54b41c5d9bf8b0c33bc687a3fbe06b181c7a46bde4b6971d70ac",
-      "byteLength": 1187351
+      "count": 808,
+      "sha256": "3df05f747bc99c2235c263e4b851dc0d2c72379e2489e2179ad7172a095d24a8",
+      "byteLength": 1188544
     },
     "validation": {
       "path": "/root/seungjae20260713/market-prediction-lab/live-stock-market-suite/us-stock-1d/datasets/msft-us-1d-10y/records/validation.jsonl",
       "count": 171,
-      "sha256": "1e570c9cf2837cce78fa151d445bbdb6016619e5ebde8ff705deb35496ecdbe0",
-      "byteLength": 251826
+      "sha256": "7b194962ecdd00d4c0f81611b8f9418b873a700b3ddc170593b2f800555419d8",
+      "byteLength": 251820
     },
     "test": {
       "path": "/root/seungjae20260713/market-prediction-lab/live-stock-market-suite/us-stock-1d/datasets/msft-us-1d-10y/records/test.jsonl",
       "count": 172,
-      "sha256": "a7250c6c302a64228ea1477fedf61f40b2961467865a8d74a86627fa8109266b",
-      "byteLength": 253381
+      "sha256": "acb66988769a0c8fa83d71975f6394a9fdb261c4683b7a5838bca1e7c91b3918",
+      "byteLength": 253436
     }
   }
 }
