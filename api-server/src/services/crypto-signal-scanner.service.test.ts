@@ -368,7 +368,7 @@ test('Williams futures permits SHORT while spot keeps SHORT disabled', () => {
 
 
 test('crypto scanner deadline leaves room under the browser app API timeout', () => {
-  const source = readFileSync(path.resolve(process.cwd(), 'stock-analyzer/src/lib/auth-bootstrap.ts'), 'utf8');
+  const source = readFileSync(new URL('../../../stock-analyzer/src/lib/auth-bootstrap.ts', import.meta.url), 'utf8');
   const match = source.match(/APP_API_REQUEST_TIMEOUT_MS\s*=\s*([\d_]+)/);
   assert.ok(match, 'browser API timeout constant must exist');
   const browserDeadlineMs = Number(match[1].replaceAll('_', ''));

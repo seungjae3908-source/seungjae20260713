@@ -242,10 +242,15 @@ async function sendExchangeRequest(
       return payload;
     } catch (error) {
       lastError = error;
-      if (attempt + 1 >= attempts) {
+      const errorCode = error instanceof Error ? error.message.split(':')[0] : 'UNKNOWN';
+      // 재시도는 '일시적' 실패에만 건다(타임아웃·네트워크·429·5xx·빈 응답).
+      // 400/401/403 같은 업무적 거부는 다시 보내도 결과가 같고, 같은 읽기를 두 번
+      // 쏘면 공급자 rate limit 만 소모한다(실측: Classic 계정 조회 2회 → UTA 폴백 지연).
+      const canRetry = attempt + 1 < attempts && isTransientTradingProviderError(errorCode);
+      if (!canRetry) {
         console.error('[exchange-preflight] request failed', { path: request.path,
-          method: request.method, attempt: attempt + 1,
-          errorCode: error instanceof Error ? error.message.split(':')[0] : 'UNKNOWN' });
+          method: request.method, attempt: attempt + 1, errorCode });
+        throw error;
       }
     }
   }
