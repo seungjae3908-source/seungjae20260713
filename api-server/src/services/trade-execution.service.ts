@@ -1891,6 +1891,7 @@ export class TradeExecutionService {
       });
       throw new Error('UPBIT_PLAN_QUOTE_EXCEEDS_APPROVED');
     }
+    const preflightStartedAt = Date.now();
     const [accounts, chance, ticker, orderbook, waitOrders, watchOrders] = await Promise.all([
       sendUpbitPayloadRequest(prepareUpbitAccounts(credentials), PREFLIGHT_TIMEOUT_MS).then(assertUpbitSuccess),
       sendExchangeRequest(BASE_URLS.upbit, prepareUpbitOrderChance(credentials, plan.symbol), PREFLIGHT_TIMEOUT_MS).then(assertUpbitSuccess),
@@ -1924,12 +1925,34 @@ export class TradeExecutionService {
     if (isRecord(chance.market) && String(chance.market.state ?? 'active') !== 'active') throw new Error('UPBIT_MARKET_HALTED');
     const exchangeMinimum = upbitMinimumOrderTotal(chance, plan.side === 'buy' ? 'buy' : 'sell');
     if (exchangeMinimum != null && plan.estimatedKrw < exchangeMinimum) throw new Error('UPBIT_MINIMUM_ORDER');
+    // 사전조회(계좌·주문가능·미체결)는 수 초가 걸릴 수 있다. 그 사이 시세가
+    // 낡은 것으로 계산되면 위험검사가 '실제 데이터 지연'이 아니라 조회 소요시간
+    // 때문에 주문을 막는다(운영 실측: BTC 시세 자체는 0.3~1.3초, 검사 시점 지연 7.4초).
+    // 안전 기준(5초)은 그대로 두고, 검사 직전에 시세·호가를 다시 받아
+    // 지연값이 실제 시세 신선도를 반영하도록 맞춘다.
+    let riskTicker = ticker;
+    let riskOrderbook = orderbook;
+    const initialQuoteAgeMs = Date.now() - (Number(isRecord(ticker) ? ticker.timestamp : Number.NaN) || 0);
+    if (!Number.isFinite(initialQuoteAgeMs) || initialQuoteAgeMs > 2_000) {
+      const [refreshedTicker, refreshedOrderbook] = await Promise.all([
+        sendUpbitPayloadRequest(prepareUpbitExecutionTicker(plan.symbol), PREFLIGHT_TIMEOUT_MS).then(assertUpbitSuccess),
+        sendUpbitPayloadRequest(prepareUpbitExecutionOrderbook(plan.symbol), PREFLIGHT_TIMEOUT_MS).then(assertUpbitSuccess),
+      ]);
+      riskTicker = refreshedTicker;
+      riskOrderbook = refreshedOrderbook;
+    }
+    console.error('[upbit-risk-timing]', JSON.stringify({
+      preflightMs: Date.now() - preflightStartedAt,
+      initialQuoteAgeMs,
+      refreshedQuoteAgeMs: Date.now() - (Number((Array.isArray(riskTicker?.data) ? riskTicker.data[0]?.timestamp : riskTicker?.timestamp)) || 0),
+      symbol: plan.symbol,
+    }));
     const risk = await this.riskService.evaluate({
       userId,
       expectedPlan: plan,
       order,
       snapshot: buildUpbitExecutionSnapshot({
-        plan, accounts, chance, ticker, orderbook,
+        plan, accounts, chance, ticker: riskTicker, orderbook: riskOrderbook,
         signal: this.signalSnapshot(userId, plan),
       }),
       serverLiveEnabled: liveExecutionEnabled('upbit'),
