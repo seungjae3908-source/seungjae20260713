@@ -18,6 +18,7 @@ import {
   fetchTradingPlanMarketIntelligence,
   marketIntelligenceTradeDecision,
 } from './trade-market-intelligence.service';
+import { alignmentBlocksAutomaticEntry, alignmentReasons, intelligenceAlignment } from './market-intelligence-alignment.service';
 import {
   liveExecutionAuthority,
   spotLiveCapabilityDecision,
@@ -180,6 +181,41 @@ export class TradeAutomationService {
       || await this.repository.getGlobalEmergencyStop();
   }
 
+  /**
+   * AI(시장 인텔리전스) 의견을 주문 판단에 결합한다.
+   *
+   * - 자동 진입에서 AI 의견이 규칙 방향과 정면으로 반대면 주문하지 않는다
+   *   (blockCode: AI_RULE_CONFLICT_SKIP). 막은 이유와 점수 차이는 사유로 남는다.
+   * - 중립/판단 불가는 막지 않고 근거만 기록한다(정보 부재로 자동매매가 조용히
+   *   멈추는 것을 막기 위해). 판단 근거는 계획 경고로 남아 감사 추적이 된다.
+   * - 청산(reduceOnly)은 이 계약에서 제외한다. 손절을 AI 의견으로 지연시키지 않는다.
+   */
+  private withIntelligenceAlignment<T extends { allowed: boolean; warnings: string[] }>(
+    input: TradingPlanInput,
+    decision: T & { intelligence?: { status?: string; serviceSha?: string | null;
+      scanner?: { bullishScore?: number | null; bearishScore?: number | null } } | null },
+  ): T {
+    // 계획 입력에는 실행모드가 아직 없을 수 있다(주문 시점에 확정). 없으면 수동으로 본다.
+    const executionMode = (input as { executionMode?: string }).executionMode;
+    const automatic = executionMode === 'automatic';
+    if (!decision.allowed || input.reduceOnly === true) return decision;
+    const intelligence = decision.intelligence;
+    if (!intelligence || intelligence.status !== 'READY') return decision;
+    const verdict = intelligenceAlignment(input.side, intelligence.scanner ?? {});
+    const reasons = alignmentReasons(verdict, intelligence.serviceSha ?? null);
+    if (alignmentBlocksAutomaticEntry({
+      verdict, reduceOnly: input.reduceOnly, automatic, live: input.accountMode === 'live',
+    })) {
+      return {
+        ...decision,
+        allowed: false,
+        blockCode: 'AI_RULE_CONFLICT_SKIP',
+        warnings: [...decision.warnings, ...reasons],
+      } as unknown as T;
+    }
+    return { ...decision, warnings: [...decision.warnings, ...reasons] } as T;
+  }
+
   private async marketIntelligenceDecision(input: TradingPlanInput, scopeUserId?: string) {
     if (input.reduceOnly === true && !isRiskReducingExitPlan(input)) {
       return { allowed: false, blockCode: 'REDUCE_ONLY_SIDE_INVALID', warnings: [] };
@@ -204,7 +240,9 @@ export class TradeAutomationService {
     }
     const intelligence = await fetchTradingPlanMarketIntelligence(input);
     const decision = marketIntelligenceTradeDecision(intelligence, input.accountMode);
-    if (decision.allowed || decision.blockCode !== 'MARKET_INTELLIGENCE_FORWARD_EVIDENCE_REQUIRED') return decision;
+    if (decision.allowed || decision.blockCode !== 'MARKET_INTELLIGENCE_FORWARD_EVIDENCE_REQUIRED') {
+      return this.withIntelligenceAlignment(input, decision);
+    }
     // 대표님이 대시보드에서 코인 자동매매를 켠 경우(arm)에만 포워드 증거 게이트를
     // 통과시킨다. 코인 현물/선물 한정 + 주문상한 + 만료시각이 모두 맞아야 하고,
     // 긴급정지·주문상한·스프레드·레버리지·보호주문 검사는 그대로 적용된다.
@@ -213,11 +251,12 @@ export class TradeAutomationService {
     const policy = await this.repository.getPolicy(ownerId);
     const armed = cryptoLiveArmDecision(input, policy?.cryptoLiveArm ?? null);
     if (!armed.allowed) return decision;
-    return {
+    return this.withIntelligenceAlignment(input, {
       allowed: true,
       blockCode: null,
       warnings: [...decision.warnings, 'CRYPTO_LIVE_ARM_FORWARD_EVIDENCE_BYPASSED'],
-    };
+      intelligence,
+    } as never);
   }
 
   /**
