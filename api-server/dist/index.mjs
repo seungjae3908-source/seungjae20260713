@@ -912,7 +912,7 @@ function normalizeCryptoLiveArm(value2, now = /* @__PURE__ */ new Date()) {
   const expiresAtMs = Date.parse(expiresAt);
   if (!Number.isFinite(armedAtMs) || !Number.isFinite(expiresAtMs)) return null;
   if (expiresAtMs <= armedAtMs) return null;
-  if (expiresAtMs - armedAtMs > CRYPTO_LIVE_ARM_MAX_TTL_MINUTES * 6e4) return null;
+  if (expiresAtMs - armedAtMs > CRYPTO_LIVE_ARM_MAX_TTL_MINUTES * 6e4 + 6e4) return null;
   if (armedAtMs > now.getTime() + 5 * 6e4) return null;
   const markets2 = Array.isArray(row5.markets) ? row5.markets.filter((market) => typeof market === "string").map((market) => market.trim().toUpperCase()).filter((market) => CRYPTO_LIVE_ARM_MARKETS.includes(market)) : [];
   if (markets2.length === 0) return null;

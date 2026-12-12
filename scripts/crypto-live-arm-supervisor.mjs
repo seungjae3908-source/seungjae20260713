@@ -71,8 +71,11 @@ async function renewIfNeeded(arm) {
   if (!payload?.cryptoLiveArm) return { ok: false, reason: 'arm payload missing' };
   // armedAt 도 함께 갱신해야 TTL(expiresAt-armedAt)이 24시간 상한을 넘지 않는다.
   // (armedAt 을 고정하면 두 번째 연장에서 TTL>24h 가 되어 arm 이 무효화된다.)
-  const nowIso = new Date().toISOString();
-  const nextExpiry = new Date(Date.now() + 24 * 60 * 60_000).toISOString();
+  // 24h 상한을 정확히 넘기면 normalizeCryptoLiveArm 이 무장을 무효로 판정한다
+  // (실측: TTL 24h+1.088s → armed=false 로 조용히 해제됨). 60초 여유를 둔다.
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const nextExpiry = new Date(nowMs + 24 * 60 * 60_000 - 60_000).toISOString();
   const nextPayload = {
     ...payload,
     cryptoLiveArm: { ...payload.cryptoLiveArm, armedAt: nowIso, expiresAt: nextExpiry },

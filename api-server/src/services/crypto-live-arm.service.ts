@@ -37,7 +37,9 @@ export function normalizeCryptoLiveArm(value: unknown, now = new Date()): Crypto
   const expiresAtMs = Date.parse(expiresAt);
   if (!Number.isFinite(armedAtMs) || !Number.isFinite(expiresAtMs)) return null;
   if (expiresAtMs <= armedAtMs) return null;
-  if (expiresAtMs - armedAtMs > CRYPTO_LIVE_ARM_MAX_TTL_MINUTES * 60_000) return null;
+  // 작성자(감독/라우트)가 상한을 1초라도 넘기면 무장이 통째로 무효가 되어
+  // 자동매매가 조용히 멈춘다. 1분 여유를 허용한다.
+  if (expiresAtMs - armedAtMs > CRYPTO_LIVE_ARM_MAX_TTL_MINUTES * 60_000 + 60_000) return null;
   if (armedAtMs > now.getTime() + 5 * 60_000) return null;
   const markets = Array.isArray(row.markets)
     ? row.markets.filter((market): market is string => typeof market === 'string')
