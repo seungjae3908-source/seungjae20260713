@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   cryptoPilotSignal, runCryptoAutoPilotTick, runCryptoSpotExitGuard, CRYPTO_AUTO_PILOT_STRATEGY_ID,
-  CRYPTO_AUTO_PILOT_PLAN_MARKER,
+  CRYPTO_AUTO_PILOT_PLAN_MARKER, cryptoPilotBitgetQuantity, snapProtectionPrices,
 } from './crypto-auto-pilot.service';
 import type { Candle } from './crypto-auto-pilot.service';
 
@@ -249,8 +249,10 @@ test('현물: 손절가 이탈 시에만 reduceOnly 매도 계획을 만든다',
     getPolicy: async () => armedPolicy(Date.now()),
   } as never;
   const automation = {
-    createPlan: async (_u: string, plan: { side: string; reduceOnly: boolean; quantity: number }) => {
+    createPlan: async (_u: string, plan: { side: string; reduceOnly: boolean; quantity: number; signalReasons: string[] }) => {
       calls.push(`createPlan:${plan.side}:reduceOnly=${plan.reduceOnly}:qty=${plan.quantity}`);
+      // 자동 청산은 진입 계획 계보를 반드시 달고 나가야 한다(격리 검사 통과 조건).
+      assert.ok(plan.signalReasons.includes('AUTO_EXIT_ENTRY_PLAN:plan-1'), '청산 계획에 진입 계보가 없음');
       return { plan: { id: 'exit-1', state: 'SUBMITTED' }, duplicate: false, decision: { allowed: true, blockCodes: [] } };
     },
     createOrder: async () => { calls.push('createOrder'); return { order: { id: 'o2' } }; },
@@ -319,4 +321,90 @@ test('현물: 이미 청산 계획을 낸 건은 중복 청산하지 않는다',
   });
   assert.equal(created, 0);
   assert.equal(result.status, 'NO_OPEN_POSITION');
+});
+
+test('bitget quantity: 승인금액(KRW)을 환율로 환산해 계약 스텝에 맞춘다', () => {
+  const rules = { symbol: 'ETHUSDT', quantityStep: 0.0001, minimumQuantity: 0.0001, minimumNotionalUsdt: 5, priceStep: 0.1 };
+  // 10,000원 / 1,380 = 7.246 USDT 명목 → 7.246/3,000 = 0.002415 → 스텝 0.0001 → 0.0024
+  assert.equal(cryptoPilotBitgetQuantity({
+    entry: 3_000, orderKrw: 10_000, krwPerUsdt: 1_380, rules,
+  }), 0.0024);
+  // 레버리지를 명목가에 곱하면 승인금액의 3배 주문이 된다(과거 결함). 배수를 적용하지 않는다.
+  assert.ok(cryptoPilotBitgetQuantity({
+    entry: 3_000, orderKrw: 10_000, krwPerUsdt: 1_380, rules,
+  })! < 0.0072);
+  // BTCUSDT 는 최소 1스텝(0.0001 BTC ≈ 9 USDT)이 10,000원보다 커서 주문하지 않는다.
+  assert.equal(cryptoPilotBitgetQuantity({
+    entry: 90_000, orderKrw: 10_000, krwPerUsdt: 1_380,
+    rules: { symbol: 'BTCUSDT', quantityStep: 0.0001, minimumQuantity: 0.0001, minimumNotionalUsdt: 5, priceStep: 0.1 },
+  }), null);
+  // 최소명목(5 USDT) 미달이면 주문하지 않는다.
+  assert.equal(cryptoPilotBitgetQuantity({
+    entry: 3_000, orderKrw: 1_000, krwPerUsdt: 1_380, rules,
+  }), null);
+  // 환율/계약규칙을 모르면 계산하지 않는다(추정 금지).
+  assert.equal(cryptoPilotBitgetQuantity({
+    entry: 3_000, orderKrw: 10_000, krwPerUsdt: null, rules,
+  }), null);
+  assert.equal(cryptoPilotBitgetQuantity({
+    entry: 3_000, orderKrw: 10_000, krwPerUsdt: 1_380, rules: null,
+  }), null);
+});
+
+test('선물 보호 가격은 계약 호가 단위에 정렬된다', () => {
+  // BTCUSDT pricePlace=1, priceEndStep=1 → 0.1 단위. 정렬하지 않으면
+  // 거래소가 BITGET_AUTOMATIC_PROTECTION_PRICE_STEP 로 주문을 거부한다.
+  const snapped = snapProtectionPrices({ entry: 90_000.05, stop: 89_500.07, target: 91_000.03, step: 0.1, long: true });
+  assert.ok(snapped);
+  const onStep = (value: number) => Math.abs(value / 0.1 - Math.round(value / 0.1)) < 1e-9;
+  assert.ok(onStep(snapped!.stopPrice));
+  assert.ok(onStep(snapped!.targetPrices[0]!));
+  assert.ok(snapped!.stopPrice < 90_000.05 && snapped!.targetPrices[0]! > 90_000.05);
+  // 반대 방향(숏)도 유효해야 한다.
+  const short = snapProtectionPrices({ entry: 3_000, stop: 3_010, target: 2_980, step: 0.0001, long: false });
+  assert.ok(short && short.stopPrice > 3_000 && short.targetPrices[0]! < 3_000);
+  // 스텝을 모르면 계산하지 않는다(추정 금지).
+  assert.equal(snapProtectionPrices({ entry: 3_000, stop: 3_010, target: 2_980, step: 0, long: false }), null);
+});
+
+test('현물 자동청산 성공/차단은 접수·완료·실패 3종 알림으로 남는다', async () => {
+  const exited: Array<{ kind: string; action: string; symbol: string; reason?: string | null }> = [];
+  const baseRepository = {
+    listPlans: async () => [pilotPlan()],
+    listOrders: async () => [filledOrder('plan-1')],
+    getPolicy: async () => armedPolicy(Date.now()),
+  } as never;
+
+  // 1) 청산이 체결되면 '완료' 알림이 나가고, 원인(손절)이 함께 남는다.
+  await runCryptoSpotExitGuard({
+    repository: baseRepository,
+    automation: {
+      createPlan: async () => ({ plan: { id: 'exit-1', state: 'SUBMITTED' }, duplicate: false, decision: { allowed: true, blockCodes: [] } }),
+      createOrder: async () => ({ order: { id: 'o2' } }),
+    } as never,
+    execution: { execute: async () => ({ state: 'FILLED', lastErrorCode: null }) } as never,
+    userId: 'u1', price: async () => 59_000_000,
+    notify: (event) => { exited.push(event as never); },
+  });
+  assert.equal(exited.length, 1);
+  assert.equal(exited[0]!.kind, 'DONE');
+  assert.equal(exited[0]!.action, 'EXIT');
+  assert.equal(exited[0]!.symbol, 'KRW-BTC');
+  assert.match(String(exited[0]!.reason), /CRYPTO_PILOT_STOP_LOSS/);
+
+  // 2) 리스크 게이트가 청산을 막으면 '실패' 알림에 차단 코드가 반드시 들어간다.
+  //    이 알림이 없으면 자동 청산이 조용히 멈춘 것을 운영자가 알 수 없다.
+  const blocked: Array<{ kind: string; reason?: string | null }> = [];
+  const result = await runCryptoSpotExitGuard({
+    repository: baseRepository,
+    automation: {
+      createPlan: async () => ({ plan: null, duplicate: false, decision: { allowed: false, blockCodes: ['DAILY_ORDER_LIMIT'] } }),
+    } as never,
+    execution: {} as never,
+    userId: 'u1', price: async () => 59_000_000,
+    notify: (event) => { blocked.push(event as never); },
+  });
+  assert.equal(result.status, 'NO_OPEN_POSITION');
+  assert.equal(blocked[0]!.kind, 'FAILED');
+  assert.match(String(blocked[0]!.reason), /CRYPTO_PILOT_STOP_LOSS:DAILY_ORDER_LIMIT/);
 });

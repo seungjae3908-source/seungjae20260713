@@ -103,3 +103,23 @@ test('bitget hedge mode: same symbol long and short are two distinct positions, 
     { provider: 'bitget', positions: [position('long', 32), position('long', 10214)] }, []),
   /POSITION_AMBIGUOUS/);
 });
+
+test('현물: 같은 코인을 수동 보유와 섞어도 자동 소유분만큼은 청산 가능하다', () => {
+  const entry = { ...plan('btc-entry'), exchange: 'upbit' as const, symbol: 'KRW-BTC' };
+  const fill = order('btc-fill', entry, 0.00002);
+  const owned = canonicalAutomaticLivePositions([entry], [fill]);
+  const position = (quantity: number) => ({
+    market: 'UPBIT', symbol: 'KRW-BTC', displayName: null, quantity,
+    availableQuantity: quantity, averageEntryPrice: 66_000_000, currentPrice: 66_000_000,
+    marketValue: null, unrealizedPnl: null, unrealizedPnlPercent: null,
+    leverage: null, liquidationPrice: null, marginMode: null, side: null,
+  });
+  // 수동 보유가 섞여 총 잔고가 자동 소유분보다 많아도 청산 대상으로 인정한다.
+  const mixed = partitionAutomaticLiveProviderPositions(
+    { provider: 'upbit', positions: [position(0.00035)] }, owned);
+  assert.equal(mixed.automaticOwned.length, 1);
+  assert.equal(mixed.manualProtected.length, 0);
+  // 잔고가 자동 소유분보다 적으면(수동 매도 등) 이전과 같이 막는다.
+  assert.throws(() => partitionAutomaticLiveProviderPositions(
+    { provider: 'upbit', positions: [position(0.00001)] }, owned), /POSITION_QUANTITY_DRIFT/);
+});

@@ -131,9 +131,23 @@ export function partitionAutomaticLiveProviderPositions(
       throw new Error('BACKGROUND_LIVE_PROVIDER_POSITION_SIDE_MISMATCH');
     }
     if (snapshot.provider === 'bitget' && position.leverage !== match.plan.leverage) throw new Error('BACKGROUND_LIVE_PROVIDER_LEVERAGE_DRIFT');
-    if (!finite(position.availableQuantity)
-      || Math.abs(Math.abs(position.quantity) - match.remainingQuantity) > Math.max(TOLERANCE, match.remainingQuantity * 1e-6)
-      || Math.abs(Math.abs(position.availableQuantity) - match.remainingQuantity) > Math.max(TOLERANCE, match.remainingQuantity * 1e-6)) {
+    if (!finite(position.availableQuantity)) throw new Error('BACKGROUND_LIVE_POSITION_QUANTITY_DRIFT');
+    const providerQuantity = Math.abs(position.quantity);
+    const availableQuantity = Math.abs(position.availableQuantity);
+    if (snapshot.provider === 'bitget') {
+      // 선물은 포지션 단위로 소유가 분리되므로 엄격히 일치해야 한다.
+      if (Math.abs(providerQuantity - match.remainingQuantity) > Math.max(TOLERANCE, match.remainingQuantity * 1e-6)
+        || Math.abs(availableQuantity - match.remainingQuantity) > Math.max(TOLERANCE, match.remainingQuantity * 1e-6)) {
+        throw new Error('BACKGROUND_LIVE_POSITION_QUANTITY_DRIFT');
+      }
+    } else if (providerQuantity + TOLERANCE < match.remainingQuantity
+      || availableQuantity + TOLERANCE < match.remainingQuantity) {
+      // 현물은 같은 코인을 수동 보유와 섞어 보관한다(계좌 잔고는 소유 구분이 없다).
+      // "전량 일치"를 요구하면 대표님이 같은 코인을 조금이라도 들고 있는 한
+      // 자동 청산이 영구히 차단된다(실측: 12/09 수동 BTC 보유 → DRIFT).
+      // 자동 소유분 이상의 잔량은 그대로 수동 보호분으로 남고, 청산 수량은
+      // assertAutomaticLiveTargetIsolation 이 부모 잔여수량 이하로 제한한다.
+      // 자동 소유분조차 없으면(=잔고 부족) 이전과 동일하게 DRIFT 로 막는다.
       throw new Error('BACKGROUND_LIVE_POSITION_QUANTITY_DRIFT');
     }
     automaticOwned.push(position);

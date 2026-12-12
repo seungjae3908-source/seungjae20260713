@@ -4,6 +4,7 @@ import { TradeExecutionService } from './trade-execution.service';
 import { normalizeCryptoLiveArm } from './crypto-live-arm.service';
 import type { TradingPlan, TradingPlanInput, TradingPolicy } from './trade-automation.types';
 import type { PreparedExchangeRequest } from './trade-exchange-adapters.service';
+import type { CryptoPilotAlertEvent, CryptoPilotNotifier } from './crypto-pilot-alert.service';
 
 /**
  * 코인 현물/선물 완전자동 파일럿.
@@ -19,6 +20,10 @@ export const CRYPTO_AUTO_PILOT_INTERVAL_MS = 5 * 60_000;
 export const CRYPTO_AUTO_PILOT_EXIT_INTERVAL_MS = 30_000;
 export const CRYPTO_AUTO_PILOT_SYMBOL_COOLDOWN_MS = 4 * 60 * 60_000;
 export const CRYPTO_AUTO_PILOT_MAX_PLANS_PER_DAY = 2;
+/** 청산 주문이 거부됐을 때 재시도 간격(계획 무한 생성 방지). */
+export const EXIT_RETRY_INTERVAL_MS = 5 * 60_000;
+/** 업비트 최소 주문금액. 이보다 작은 잔량은 매도 주문이 거부된다. */
+export const UPBIT_MINIMUM_ORDER_KRW = 5_000;
 export const CRYPTO_AUTO_PILOT_ORDER_KRW = 10_000;
 export const CRYPTO_AUTO_PILOT_STRATEGY_ID = 'crypto_pilot_closed_5m_trend_breakout';
 
@@ -131,6 +136,20 @@ async function publicJson(url: string): Promise<unknown> {
   return response.json();
 }
 
+/**
+ * 청산 판정용 현재가. 5분봉 종가를 쓰면 30초 감시 루프가 실제로는 5분마다
+ * 갱신되는 값만 보게 되어 "급락 시 5분 공백"이 그대로 남는다. 공개 티커를 쓴다.
+ */
+export async function readUpbitPrice(symbol: string): Promise<number | null> {
+  try {
+    const rows = await publicJson(
+      `https://api.upbit.com/v1/ticker?markets=${encodeURIComponent(symbol)}`) as unknown[];
+    const row = Array.isArray(rows) ? rows[0] as Record<string, unknown> : null;
+    const price = finite(row?.trade_price);
+    return price !== null && price > 0 ? price : null;
+  } catch { return null; }
+}
+
 export async function readUpbitCandles(symbol: string): Promise<Candle[]> {
   const rows = await publicJson(
     `https://api.upbit.com/v1/candles/minutes/5?market=${encodeURIComponent(symbol)}&count=200`) as unknown[];
@@ -161,10 +180,109 @@ export async function readBitgetCandles(symbol: string): Promise<Candle[]> {
     .sort((a, b) => a.openTimeMs - b.openTimeMs);
 }
 
+/**
+ * 비트겟 선물 계약 규칙(수량 스텝·최소수량·최소명목). 수량을 반올림 없이
+ * 임의로 정하면 거래소가 주문을 거부하거나, 반대로 자릿수를 잘못 맞춰
+ * 승인금액의 수백 배 주문이 만들어진다. 실제 계약값을 읽어서만 계산한다.
+ */
+export type BitgetContractRules = {
+  symbol: string; quantityStep: number; minimumQuantity: number; minimumNotionalUsdt: number;
+  /** 호가 단위. 자동 진입은 손절/익절 가격이 이 단위에 정렬되어야 거래소가 받는다. */
+  priceStep: number;
+};
+
+const CONTRACT_RULES_TTL_MS = 60 * 60_000;
+const contractRulesCache = new Map<string, { rules: BitgetContractRules; expiresAt: number }>();
+
+export async function readBitgetContractRules(symbol: string): Promise<BitgetContractRules | null> {
+  const key = symbol.toUpperCase();
+  const hit = contractRulesCache.get(key);
+  if (hit && hit.expiresAt > Date.now()) return hit.rules;
+  try {
+    const payload = await publicJson(
+      `https://api.bitget.com/api/v2/mix/market/contracts?symbol=${encodeURIComponent(key)}&productType=USDT-FUTURES`,
+    ) as Record<string, unknown>;
+    const row = Array.isArray(payload.data) ? payload.data[0] as Record<string, unknown> : null;
+    const quantityStep = finite(row?.sizeMultiplier);
+    const minimumQuantity = finite(row?.minTradeNum);
+    const minimumNotionalUsdt = finite(row?.minTradeUSDT);
+    if (quantityStep === null || quantityStep <= 0 || minimumQuantity === null || minimumQuantity <= 0) return null;
+    const pricePlace = finite(row?.pricePlace) ?? 0;
+    const priceEndStep = finite(row?.priceEndStep) ?? 1;
+    const priceStep = priceEndStep > 0 ? priceEndStep * 10 ** -pricePlace : 0;
+    const rules: BitgetContractRules = {
+      symbol: key,
+      quantityStep,
+      minimumQuantity,
+      minimumNotionalUsdt: minimumNotionalUsdt !== null && minimumNotionalUsdt > 0 ? minimumNotionalUsdt : 0,
+      priceStep: Number.isFinite(priceStep) && priceStep > 0 ? priceStep : 0,
+    };
+    contractRulesCache.set(key, { rules, expiresAt: Date.now() + CONTRACT_RULES_TTL_MS });
+    return rules;
+  } catch { return null; }
+}
+
+/**
+ * 승인금액(KRW) → 수량. 원화와 USDT 를 섞어 계산하던 결함을 대체한다.
+ * (기존: floor(orderKrw*leverage/entry) → BTCUSDT 에서 1계약=1BTC, 즉 승인금액의
+ *  수백 배 주문이 만들어졌고 리스크 게이트가 전부 거부해 선물 레인이 죽어 있었다.)
+ *
+ * 주의: 리스크 엔진은 `estimatedKrw` 를 **명목가(notional)** 로 보고
+ * requiredMargin = estimatedKrw / leverage 로 계산한다. 따라서 레버리지를
+ * 명목가에 곱하면 승인금액의 leverage 배 주문이 되어 상한을 위반한다.
+ * 여기서는 명목가 = orderKrw 로 고정한다(레버리지는 증거금을 줄일 뿐이다).
+ * 수량이 최소수량/최소명목에 못 미치면 null 을 돌려주고 그 레인은 주문하지 않는다.
+ */
+export function cryptoPilotBitgetQuantity(input: {
+  entry: number; orderKrw: number; krwPerUsdt: number | null; rules: BitgetContractRules | null;
+}): number | null {
+  const { entry, orderKrw, krwPerUsdt, rules } = input;
+  if (!rules || !Number.isFinite(entry) || entry <= 0) return null;
+  if (!Number.isFinite(orderKrw) || orderKrw <= 0) return null;
+  if (krwPerUsdt === null || !Number.isFinite(krwPerUsdt) || krwPerUsdt <= 0) return null;
+  const notionalUsdt = orderKrw / krwPerUsdt;
+  if (notionalUsdt < rules.minimumNotionalUsdt) return null;
+  const raw = notionalUsdt / entry;
+  const steps = Math.floor(raw / rules.quantityStep + 1e-9);
+  const quantity = steps * rules.quantityStep;
+  if (!Number.isFinite(quantity) || quantity < rules.minimumQuantity) return null;
+  // 스텝 자체가 소수(0.0001)일 수 있으므로 부동소수 잔재를 정리한다.
+  return Number(quantity.toFixed(10));
+}
+
+/**
+ * 손절/익절 가격을 계약 호가 단위에 맞춘다. `BITGET_AUTOMATIC_PROTECTION_PRICE_STEP`
+ * (자동 진입은 보호 가격이 호가 단위에 정렬돼야 함) 때문에, 임의 소수로 반올림한
+ * 가격은 거의 항상 거래소에서 거부된다. 스냅 후에도 방향이 뒤집히면 null.
+ */
+export function snapProtectionPrices(input: {
+  entry: number; stop: number; target: number; step: number; long: boolean;
+}): { stopPrice: number; targetPrices: number[] } | null {
+  const { entry, step, long } = input;
+  if (!(step > 0) || !(entry > 0)) return null;
+  const snap = (value: number) => Number((Math.round(value / step) * step).toFixed(10));
+  let stop = snap(input.stop);
+  let target = snap(input.target);
+  // 스냅으로 방향이 무너지면 한 단계씩 밀어 유효한 보호 가격을 만든다.
+  if (long) {
+    if (!(stop < entry)) stop = snap(entry - step);
+    if (!(target > entry)) target = snap(entry + step);
+    if (!(stop > 0) || !(stop < entry) || !(target > entry)) return null;
+  } else {
+    if (!(stop > entry)) stop = snap(entry + step);
+    if (!(target < entry)) target = snap(entry - step);
+    if (!(stop > entry) || !(target > 0) || !(target < entry)) return null;
+  }
+  return { stopPrice: stop, targetPrices: [target] };
+}
+
 async function signedRequest(request: PreparedExchangeRequest, baseUrl: string) {
   const query = request.query ? request.query.replace(/^\?/u, '') : '';
   const response = await fetch(`${baseUrl}${request.path}${query ? `?${query}` : ''}`, {
     method: request.method, headers: request.headers, body: request.body, redirect: 'error',
+    // 공개 요청과 달리 사설 요청에는 타임아웃이 없었다. 한 연결이 멈추면 tick 이
+    // 90초 워치독까지 매달려 그 사이 모든 신호 평가가 밀린다.
+    signal: AbortSignal.timeout(CRYPTO_AUTO_PILOT_HTTP_TIMEOUT_MS),
   });
   if (!response.ok) throw new Error(`CRYPTO_PILOT_PRIVATE_HTTP_${response.status}`);
   return response.json() as Promise<Record<string, unknown>>;
@@ -206,15 +324,30 @@ export async function readCryptoPilotBalances(
   }
 }
 
+let krwPerUsdtCache: { rate: number; atMs: number } | null = null;
+const KRW_PER_USDT_FRESH_MS = 10 * 60_000;
+const KRW_PER_USDT_MAX_STALE_MS = 30 * 60_000;
+
 export async function readKrwPerUsdt(): Promise<number | null> {
+  const now = Date.now();
+  if (krwPerUsdtCache && now - krwPerUsdtCache.atMs < KRW_PER_USDT_FRESH_MS) {
+    return krwPerUsdtCache.rate;
+  }
   try {
     const rows = await publicJson('https://api.upbit.com/v1/ticker?markets=KRW-USDT') as unknown[];
     const row = Array.isArray(rows) ? rows[0] as Record<string, unknown> : null;
     const price = finite(row?.trade_price);
-    return price !== null && price > 0 ? price : null;
-  } catch {
-    return null;
+    if (price !== null && price > 0) {
+      krwPerUsdtCache = { rate: price, atMs: now };
+      return price;
+    }
+  } catch { /* 아래에서 마지막 정상값으로 폴백 */ }
+  // 일시적인 공개 API 실패로 선물 레인 전체가 5분씩 멈추지 않도록, 최근 정상값을
+  // 제한적으로 재사용한다(환율은 분 단위로 거의 변하지 않는다). 30분을 넘으면 모른다.
+  if (krwPerUsdtCache && now - krwPerUsdtCache.atMs <= KRW_PER_USDT_MAX_STALE_MS) {
+    return krwPerUsdtCache.rate;
   }
+  return null;
 }
 
 export type CryptoPilotTickResult = {
@@ -225,7 +358,45 @@ export type CryptoPilotTickResult = {
 
 const recentPlanForSymbol = (plans: TradingPlan[], symbol: string, nowMs: number) =>
   plans.some((plan) => plan.symbol.toUpperCase() === symbol.toUpperCase()
+    && pilotAttempted(plan)
     && nowMs - Date.parse(plan.createdAt) < CRYPTO_AUTO_PILOT_SYMBOL_COOLDOWN_MS);
+
+// 승인 대기에서 끝났거나(자동 승격 실패) 리스크 재검사로 만료된 계획은 주문 시도가
+// 아니므로 쿨다운·일일한도를 소진하지 않는다. 이걸 세면 시도조차 못 한 계획 2건이
+// 하루 한도를 다 써서 파일럿이 그날 내내 BLOCKED 로 죽는다.
+const pilotAttempted = (plan: TradingPlan) =>
+  plan.state !== 'APPROVAL_PENDING' && plan.state !== 'EXPIRED';
+
+/** 일일 한도는 한국 시간(KST) 자정 기준이다. UTC 로 자르면 09:00 KST 에 리셋됐다. */
+const kstDayKey = (value: string | number) => {
+  const ms = typeof value === 'number' ? value : Date.parse(value);
+  return new Date(ms + 9 * 60 * 60_000).toISOString().slice(0, 10);
+};
+
+/**
+ * 알림은 부가 기능이다. 발송 실패가 매매 판단을 되돌리면(청산 취소 등) 그게 더 큰
+ * 사고이므로 여기서는 예외를 삼킨다. 실제 발송 실패는 호출자가 로그로 남긴다.
+ */
+export async function fireCryptoPilotAlert(
+  notify: CryptoPilotNotifier | undefined,
+  event: CryptoPilotAlertEvent,
+): Promise<void> {
+  if (!notify) return;
+  try { await notify(event); } catch { /* 알림 실패는 매매를 막지 않는다 */ }
+}
+
+/**
+ * 주문 상태 → 알림 3종. 접수(ACCEPTED)/완료(DONE)/실패(FAILED)만 존재한다.
+ * RECOVERY_REQUIRED 처럼 결과가 불명인 상태는 '실패'로 보내되 원인 코드를 함께
+ * 남겨 운영자가 바로 대조할 수 있게 한다.
+ */
+export function cryptoPilotAlertKindForOrderState(state: string): 'ACCEPTED' | 'DONE' | 'FAILED' {
+  const normalized = String(state ?? '').toUpperCase();
+  if (normalized === 'FILLED') return 'DONE';
+  if (normalized === 'SUBMITTED' || normalized === 'ACCEPTED'
+    || normalized === 'PARTIALLY_FILLED' || normalized === 'CANCEL_REQUESTED') return 'ACCEPTED';
+  return 'FAILED';
+}
 
 export const CRYPTO_AUTO_PILOT_PLAN_MARKER = 'CRYPTO_PILOT_CLOSED_CANDLE_ONLY';
 
@@ -235,8 +406,8 @@ export const CRYPTO_AUTO_PILOT_PLAN_MARKER = 'CRYPTO_PILOT_CLOSED_CANDLE_ONLY';
 const plansCreatedToday = (plans: TradingPlan[], nowMs: number) =>
   plans.filter((plan) => plan.strategyId === CRYPTO_AUTO_PILOT_STRATEGY_ID
     && (plan.signalReasons ?? []).includes(CRYPTO_AUTO_PILOT_PLAN_MARKER)
-    && new Date(plan.createdAt).toISOString().slice(0, 10)
-    === new Date(nowMs).toISOString().slice(0, 10)).length;
+    && pilotAttempted(plan)
+    && kstDayKey(plan.createdAt) === kstDayKey(nowMs)).length;
 
 export async function runCryptoAutoPilotTick(input: {
   repository: TradingRepository;
@@ -248,6 +419,11 @@ export async function runCryptoAutoPilotTick(input: {
   candles?: (lane: CryptoPilotLane) => Promise<Candle[]>;
   balances?: (lane: CryptoPilotLane, symbol: string) => Promise<CryptoPilotBalances | null>;
   spotPrice?: (symbol: string) => Promise<number | null>;
+  /** KRW/USDT 환율. 비트겟 선물 수량 계산에만 쓰인다(현물은 불필요). */
+  krwPerUsdt?: number | null;
+  contractRules?: (symbol: string) => Promise<BitgetContractRules | null>;
+  /** 접수/완료/실패 알림. 테스트에서는 생략(순수 함수 유지). */
+  notify?: CryptoPilotNotifier;
 }): Promise<CryptoPilotTickResult> {
   const nowMs = input.nowMs ?? Date.now();
   const policy: TradingPolicy = await input.repository.getPolicy(input.userId);
@@ -265,7 +441,7 @@ export async function runCryptoAutoPilotTick(input: {
   // 파일럿이 직접 감시하고, 대상은 파일럿이 만든 계획의 체결분뿐이다.
   const exitGuard = await runCryptoSpotExitGuard({
     repository: input.repository, automation: input.automation, execution: input.execution,
-    userId: input.userId, nowMs, price: input.spotPrice,
+    userId: input.userId, nowMs, price: input.spotPrice, notify: input.notify,
   });
   if (exitGuard.status === 'EXIT_REQUESTED' || exitGuard.status === 'EXIT_FAILED') {
     return {
@@ -302,9 +478,37 @@ export async function runCryptoAutoPilotTick(input: {
     if (!balances) { attempts.push({ lane: label, outcome: 'BALANCE_UNAVAILABLE' }); continue; }
 
     const orderKrw = Math.min(CRYPTO_AUTO_PILOT_ORDER_KRW, arm.maximumOrderKrw);
-    const quantity = lane.exchange === 'upbit'
-      ? orderKrw / signal.entry
-      : Math.max(1, Math.floor((orderKrw * 3) / signal.entry));
+    let quantity: number;
+    // 현물은 보호 가격을 기록만 하고(거래소 손절주문 없음) 선물은 호가 단위로 스냅한다.
+    let protection: { stopPrice: number; targetPrices: number[] } = {
+      stopPrice: signal.stopPrice, targetPrices: signal.targetPrices,
+    };
+    if (lane.exchange === 'upbit') {
+      quantity = Number((orderKrw / signal.entry).toFixed(8));
+    } else {
+      // 레버리지는 증거금만 줄인다. 명목가 상한(승인금액)은 orderKrw 로 고정한다.
+      // 순수 함수가 네트워크를 타지 않도록 계약 규칙은 호출자가 주입한다(없으면 주문 금지).
+      const rules = input.contractRules ? await input.contractRules(lane.symbol) : null;
+      const sized = cryptoPilotBitgetQuantity({
+        entry: signal.entry, orderKrw, krwPerUsdt: input.krwPerUsdt ?? null, rules,
+      });
+      if (sized === null) {
+        attempts.push({ lane: label, outcome: 'SIZED_BELOW_MINIMUM' });
+        continue;
+      }
+      quantity = sized;
+      // 자동 진입은 보호 가격이 계약 호가 단위에 정렬돼야 거래소가 받는다.
+      const snapped = snapProtectionPrices({
+        entry: signal.entry, stop: signal.stopPrice,
+        target: signal.targetPrices.at(-1) ?? signal.entry, step: rules?.priceStep ?? 0,
+        long: signal.side !== 'short',
+      });
+      if (!snapped) {
+        attempts.push({ lane: label, outcome: 'PROTECTION_PRICE_STEP_UNAVAILABLE' });
+        continue;
+      }
+      protection = snapped;
+    }
     const planInput: TradingPlanInput = {
       exchange: lane.exchange,
       accountMode: 'live',
@@ -317,8 +521,11 @@ export async function runCryptoAutoPilotTick(input: {
       quantity: lane.exchange === 'upbit' ? Number(quantity.toFixed(8)) : quantity,
       quoteAmount: lane.exchange === 'upbit' ? orderKrw : null,
       estimatedKrw: orderKrw,
-      stopPrice: signal.stopPrice,
-      targetPrices: signal.targetPrices,
+      // 진입가를 남겨야 보호주문(손절<진입<익절) 방향 검증과 화면 표시가 실제값을 쓴다.
+      entryPrice: signal.entry,
+      limitPrice: null,
+      stopPrice: protection.stopPrice,
+      targetPrices: protection.targetPrices,
       splitRatios: [1],
       leverage: lane.exchange === 'bitget' ? 3 : null,
       marginMode: lane.exchange === 'bitget' ? 'isolated' : null,
@@ -329,6 +536,7 @@ export async function runCryptoAutoPilotTick(input: {
       signalReasons: [...signal.reasons, 'CRYPTO_PILOT_CLOSED_CANDLE_ONLY'],
       marketSnapshot: {
         observedAt: new Date(nowMs).toISOString(),
+        currentPrice: signal.entry,
         dataDelayMs: 3_000,
         oneMinuteMovePercent: 0,
         spreadPercent: 0.1,
@@ -349,20 +557,48 @@ export async function runCryptoAutoPilotTick(input: {
       const created = await input.automation.createPlan(input.userId, planInput, policy, false);
       if (!created.plan) {
         attempts.push({ lane: label, outcome: 'PLAN_BLOCKED', blockCodes: created.decision.blockCodes });
+        await fireCryptoPilotAlert(input.notify, {
+          kind: 'FAILED', lane: lane.exchange === 'upbit' ? 'spot' : 'futures', action: 'ENTRY',
+          symbol: lane.symbol, side: signal.side === 'short' ? 'short' : 'long',
+          price: signal.entry, quantity, amountKrw: orderKrw,
+          reason: (created.decision.blockCodes ?? []).join(',') || 'PLAN_BLOCKED', atMs: nowMs,
+        });
         continue;
       }
       const plan = created.duplicate || created.plan.state !== 'APPROVAL_PENDING'
         ? created.plan : await input.automation.beginAutomaticPlan(input.userId, created.plan.id);
       if (plan.state !== 'SUBMITTED') {
         attempts.push({ lane: label, outcome: `PLAN_STATE_${plan.state}`, planId: plan.id });
+        await fireCryptoPilotAlert(input.notify, {
+          kind: 'FAILED', lane: lane.exchange === 'upbit' ? 'spot' : 'futures', action: 'ENTRY',
+          symbol: lane.symbol, side: signal.side === 'short' ? 'short' : 'long',
+          price: signal.entry, quantity, amountKrw: orderKrw,
+          reason: `PLAN_STATE_${plan.state}`, planId: plan.id, atMs: nowMs,
+        });
         continue;
       }
       const { order } = await input.automation.createOrder(input.userId, plan);
       const executed = await input.execution.execute(input.userId, plan, order);
       attempts.push({ lane: label, outcome: `EXECUTED_${executed.state}`, planId: plan.id });
+      await fireCryptoPilotAlert(input.notify, {
+        kind: cryptoPilotAlertKindForOrderState(executed.state),
+        lane: lane.exchange === 'upbit' ? 'spot' : 'futures', action: 'ENTRY',
+        symbol: lane.symbol, side: signal.side === 'short' ? 'short' : 'long',
+        price: signal.entry, quantity, amountKrw: orderKrw,
+        // 실패/결과불명 알림에는 원인 1줄이 반드시 들어간다.
+        reason: executed.state === 'FILLED' ? null
+          : (executed.lastErrorCode ?? `ORDER_STATE_${executed.state}`),
+        planId: plan.id, atMs: nowMs,
+      });
       return { status: 'ORDERED', attempts };
     } catch (error) {
-      attempts.push({ lane: label, outcome: `ERROR:${error instanceof Error ? error.message.split(':')[0] : 'UNKNOWN'}` });
+      const code = error instanceof Error ? error.message.split(':')[0] : 'UNKNOWN';
+      attempts.push({ lane: label, outcome: `ERROR:${code}` });
+      await fireCryptoPilotAlert(input.notify, {
+        kind: 'FAILED', lane: lane.exchange === 'upbit' ? 'spot' : 'futures', action: 'ENTRY',
+        symbol: lane.symbol, side: signal.side === 'short' ? 'short' : 'long',
+        price: signal.entry, quantity, amountKrw: orderKrw, reason: code, atMs: nowMs,
+      });
     }
   }
   return { status: attempts.some((row) => row.outcome.startsWith('ERROR')) ? 'BLOCKED' : 'NO_SIGNAL', attempts };
@@ -388,34 +624,59 @@ export async function startCryptoAutoPilot(input: {
   const { decryptTradingCredentials } = await import('./trade-credential-vault.service');
   let running = false;
 
+  // 접수/완료/실패 3종만 보낸다. 발송 실패는 로그 1줄로 남기고 매매는 계속한다.
+  const notify: CryptoPilotNotifier = async (event) => {
+    const { deliverCryptoPilotAlert } = await import('./crypto-pilot-alert.service');
+    const result = await deliverCryptoPilotAlert(event);
+    if (!result.ok) {
+      log('ALERT_NOT_SENT', { kind: event.kind, lane: event.lane, symbol: event.symbol,
+        skipped: result.skipped ?? null, errorCode: result.errorCode ?? null });
+    }
+  };
+
   // 한 번의 tick 이 영구히 멈추면 자동매매가 조용히 죽는다(운영 실측 2026-12-12:
   // 재기동 후 첫 tick 이 반환되지 않아 로그가 0줄, 이후 setInterval tick 은
   // running=true 가드에 걸려 전부 무시됨). tick 전체에 상한을 두고 실패를 남긴다.
   const runTickOnce = async () => {
       const fx = await readKrwPerUsdt();
       for (const userId of input.userIds) {
+        // 한 사용자의 예외(자격증명 복호화 실패 등)가 뒤 사용자의 tick 을 막지 않게
+        // 사용자 단위로 격리한다(다중 사용자 운용 시 앞 사람 오류로 전원 정지 방지).
+        try {
         const repository = input.repositoryFor?.(userId) ?? createServiceRoleTradingRepository(userId);
         const automation = new TradeAutomationService(repository);
         const execution = new TradeExecutionService(repository);
         const result = await runCryptoAutoPilotTick({
           repository, automation, execution, userId,
           spotPrice: async (symbol) => {
+            const ticker = await readUpbitPrice(symbol);
+            if (ticker !== null) return ticker;
             try {
               const candles = await readUpbitCandles(symbol);
               return candles.at(-1)?.close ?? null;
             } catch { return null; }
           },
           balances: async (lane) => {
-            if (fx === null) return null;
+            // KRW/USDT 환율은 비트겟(USDT 계좌)에만 필요하다. 환율 조회가 실패했다고
+            // 업비트 현물 레인까지 BALANCE_UNAVAILABLE 로 막으면, 현물 자동매매가
+            // 무관한 환율 API 하나 때문에 조용히 멈춘다.
+            if (lane.exchange === 'bitget' && fx === null) return null;
             const connection = await repository.getConnection(userId, lane.exchange);
             if (!connection?.encryptedCredentials) return null;
             const credentials = decryptTradingCredentials(connection.encryptedCredentials) as unknown as Record<string, unknown>;
             return readCryptoPilotBalances(lane.exchange, credentials,
               { upbitAccounts: (value) => prepareUpbitAccounts(value as never),
-                bitgetAccount: (value) => prepareBitgetAccount(value as never) }, fx);
+                bitgetAccount: (value) => prepareBitgetAccount(value as never) }, fx ?? 1);
           },
+          krwPerUsdt: fx,
+          contractRules: readBitgetContractRules,
+          notify,
         });
         if (result.status !== 'NO_ARM') log(result.status, { userId: userId.slice(0, 8), result });
+        } catch (error) {
+          log('tick failed', { userId: userId.slice(0, 8),
+            error: error instanceof Error ? error.message.split(':')[0] : 'UNKNOWN' });
+        }
       }
   };
   const tick = async () => {
@@ -448,22 +709,25 @@ export async function startCryptoAutoPilot(input: {
   // 진입은 여전히 5분 주기이며, 여기서는 청산만 수행한다.
   let exitRunning = false;
   let exitTicks = 0;
-  const exitTick = async () => {
-    if (exitRunning) return;
-    exitRunning = true;
-    try {
+  const exitBody = async () => {
       for (const userId of input.userIds) {
+        // 한 사용자의 예외가 다른 사용자의 청산 감시를 막지 않게 격리한다.
+        try {
         const repository = input.repositoryFor?.(userId) ?? createServiceRoleTradingRepository(userId);
         const automation = new TradeAutomationService(repository);
         const execution = new TradeExecutionService(repository);
         const result = await runCryptoSpotExitGuard({
           repository, automation, execution, userId,
           price: async (symbol) => {
+            // 현재가 우선, 실패 시 직전 5분봉 종가로 폴백(fail-open 아님: 값이 없으면 청산 판정 보류).
+            const ticker = await readUpbitPrice(symbol);
+            if (ticker !== null) return ticker;
             try {
               const candles = await readUpbitCandles(symbol);
               return candles.at(-1)?.close ?? null;
             } catch { return null; }
           },
+          notify,
         });
         if (result.status === 'EXIT_REQUESTED' || result.status === 'EXIT_FAILED') {
           log(result.status === 'EXIT_FAILED' ? 'SPOT_EXIT_FAILED' : 'SPOT_EXIT_REQUESTED', {
@@ -473,10 +737,33 @@ export async function startCryptoAutoPilot(input: {
           // 10분마다 감시 생존 신호(포지션 유무와 무관). 청산 루프가 죽었는지 즉시 판별용.
           log('SPOT_EXIT_WATCH', { userId: userId.slice(0, 8), status: result.status, ticks: exitTicks });
         }
+        } catch (error) {
+          log('exit tick failed', { userId: userId.slice(0, 8),
+            error: error instanceof Error ? error.message.split(':')[0] : 'UNKNOWN' });
+        }
       }
+  };
+  // 진입 tick 과 같은 이유로 청산 tick 에도 상한을 둔다. 청산 루프가 반환되지 않으면
+  // exitRunning=true 로 굳어 30초 감시가 영구히 침묵한다(=손절이 죽는다).
+  const exitTick = async () => {
+    if (exitRunning) return;
+    exitRunning = true;
+    let exitWatchdog: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        exitBody(),
+        new Promise<never>((_, reject) => {
+          exitWatchdog = setTimeout(
+            () => reject(new Error('CRYPTO_PILOT_EXIT_TICK_TIMEOUT')),
+            CRYPTO_AUTO_PILOT_TICK_TIMEOUT_MS,
+          );
+          exitWatchdog.unref?.();
+        }),
+      ]);
     } catch (error) {
       log('exit tick failed', { error: error instanceof Error ? error.message.split(':')[0] : 'UNKNOWN' });
     } finally {
+      if (exitWatchdog) clearTimeout(exitWatchdog);
       exitRunning = false;
     }
   };
@@ -507,6 +794,7 @@ export async function runCryptoSpotExitGuard(input: {
   userId: string;
   nowMs?: number;
   price?: (symbol: string) => Promise<number | null>;
+  notify?: CryptoPilotNotifier;
 }): Promise<CryptoPilotExitOutcome> {
   const nowMs = input.nowMs ?? Date.now();
   const [plans, orders, policy] = await Promise.all([
@@ -528,18 +816,34 @@ export async function runCryptoSpotExitGuard(input: {
     const entry = orders.find((order) => order.planId === plan.id
       && order.state === 'FILLED' && order.filledQuantity > 0);
     if (!entry) continue;
-    // 이미 청산 계획을 낸 종목은 다시 건드리지 않는다.
-    const alreadyExited = orders.some((order) => order.state !== 'REJECTED'
-      && order.createdAt > entry.createdAt
-      && plans.some((candidate) => candidate.id === order.planId
-        && candidate.strategyId === CRYPTO_AUTO_PILOT_STRATEGY_ID
-        && candidate.reduceOnly === true
-        && candidate.symbol.toUpperCase() === plan.symbol.toUpperCase()));
-    if (alreadyExited) continue;
+    // 이미 청산 계획을 낸 종목은 다시 건드리지 않는다. 다만 청산 주문이 거부된
+    // 경우(리스크 재검사·최소주문 등)에는 영원히 포기하지 않고 5분 간격으로만
+    // 재시도한다. 이 간격이 없으면 30초마다 새 청산 계획이 생성되어 계획/주문이
+    // 무한히 쌓인다(운영 실측: 계획 20건 고착).
+    const exitPlanExists = (candidate: TradingPlan) => candidate.strategyId === CRYPTO_AUTO_PILOT_STRATEGY_ID
+      && candidate.reduceOnly === true
+      && candidate.symbol.toUpperCase() === plan.symbol.toUpperCase()
+      && Date.parse(candidate.createdAt) > Date.parse(entry.createdAt);
+    const lastExitPlan = plans.filter(exitPlanExists)
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
+    if (lastExitPlan) {
+      const exitCompleted = orders.some((order) => order.planId === lastExitPlan.id
+        && order.state !== 'REJECTED');
+      const retryDue = nowMs - Date.parse(lastExitPlan.createdAt) >= EXIT_RETRY_INTERVAL_MS;
+      if (exitCompleted || !retryDue) continue;
+    }
     openCount += 1;
     const last = input.price ? await input.price(plan.symbol) : null;
     if (last === null || !Number.isFinite(last) || last <= 0) {
       exits.push({ symbol: plan.symbol, side: 'sell', reason: 'PRICE_UNAVAILABLE',
+        quantity: entry.filledQuantity, outcome: 'SKIPPED' });
+      continue;
+    }
+    // 업비트 최소 주문금액(5,000원) 미만 잔량은 거래소가 매도를 거부한다.
+    // 그대로 계속 시도하면 30초마다 실패만 쌓이므로 시도하지 않고 사유를 남긴다.
+    const exitNotionalKrw = entry.filledQuantity * last;
+    if (exitNotionalKrw < UPBIT_MINIMUM_ORDER_KRW) {
+      exits.push({ symbol: plan.symbol, side: 'sell', reason: 'BELOW_EXCHANGE_MINIMUM',
         quantity: entry.filledQuantity, outcome: 'SKIPPED' });
       continue;
     }
@@ -565,7 +869,11 @@ export async function runCryptoSpotExitGuard(input: {
       leverage: null, marginMode: null, reduceOnly: true,
       executionMode: 'automatic',
       estimatedSlippagePercent: 0.05, averageSpreadPercent: 0.1,
-      signalReasons: [reason, 'CRYPTO_PILOT_SPOT_EXIT_GUARD'],
+      // 자동 청산은 "어느 진입 포지션을 줄이는가"를 계보로 증명해야 한다
+      // (execution.beginSubmissionIntent → assertAutomaticLivePositionIsolation).
+      // 이 사유가 없으면 매도가 BACKGROUND_LIVE_CANONICAL_EXIT_OWNERSHIP_REQUIRED 로
+      // 거부되어 현물 자동청산이 영원히 실행되지 않는다.
+      signalReasons: [reason, 'CRYPTO_PILOT_SPOT_EXIT_GUARD', `AUTO_EXIT_ENTRY_PLAN:${plan.id}`],
       marketSnapshot: {
         observedAt: new Date(nowMs).toISOString(), dataDelayMs: 3_000,
         oneMinuteMovePercent: 0, spreadPercent: 0.1, orderbookGapPercent: 0.1,
@@ -577,8 +885,16 @@ export async function runCryptoSpotExitGuard(input: {
     try {
       const created = await input.automation.createPlan(input.userId, exitInput, policy, false);
       if (!created.plan) {
+        const codes = (created.decision.blockCodes ?? []).join(',') || 'PLAN_BLOCKED';
         exits.push({ symbol: plan.symbol, side: 'sell', reason, quantity: entry.filledQuantity,
-          outcome: `PLAN_BLOCKED:${(created.decision.blockCodes ?? []).join(',')}` });
+          outcome: `PLAN_BLOCKED:${codes}` });
+        // 손절/익절이 막혔다는 사실은 반드시 알린다. 이 알림이 없으면 자동 청산이
+        // 조용히 멈춘 것을 아무도 모른다(운영 실측: 계획 20건 고착을 로그로만 확인).
+        await fireCryptoPilotAlert(input.notify, {
+          kind: 'FAILED', lane: 'spot', action: 'EXIT', symbol: plan.symbol,
+          price: last, quantity: entry.filledQuantity, reason: `${reason}:${codes}`,
+          planId: plan.id, atMs: nowMs,
+        });
         continue;
       }
       const submitted = created.plan.state === 'APPROVAL_PENDING'
@@ -586,16 +902,34 @@ export async function runCryptoSpotExitGuard(input: {
       if (submitted.state !== 'SUBMITTED') {
         exits.push({ symbol: plan.symbol, side: 'sell', reason, quantity: entry.filledQuantity,
           outcome: `PLAN_STATE_${submitted.state}`, planId: submitted.id });
+        await fireCryptoPilotAlert(input.notify, {
+          kind: 'FAILED', lane: 'spot', action: 'EXIT', symbol: plan.symbol,
+          price: last, quantity: entry.filledQuantity,
+          reason: `${reason}:PLAN_STATE_${submitted.state}`, planId: submitted.id, atMs: nowMs,
+        });
         continue;
       }
       const { order } = await input.automation.createOrder(input.userId, submitted);
       const executed = await input.execution.execute(input.userId, submitted, order);
       exits.push({ symbol: plan.symbol, side: 'sell', reason, quantity: entry.filledQuantity,
         outcome: `EXECUTED_${executed.state}`, planId: submitted.id });
+      await fireCryptoPilotAlert(input.notify, {
+        kind: cryptoPilotAlertKindForOrderState(executed.state), lane: 'spot', action: 'EXIT',
+        symbol: plan.symbol, price: last, quantity: entry.filledQuantity,
+        reason: executed.state === 'FILLED' ? reason
+          : `${reason}:${executed.lastErrorCode ?? `ORDER_STATE_${executed.state}`}`,
+        planId: submitted.id, atMs: nowMs,
+      });
       return { status: 'EXIT_REQUESTED', exits };
     } catch (error) {
+      const code = error instanceof Error ? error.message.split(':')[0] : 'UNKNOWN';
       exits.push({ symbol: plan.symbol, side: 'sell', reason, quantity: entry.filledQuantity,
-        outcome: `ERROR:${error instanceof Error ? error.message.split(':')[0] : 'UNKNOWN'}` });
+        outcome: `ERROR:${code}` });
+      await fireCryptoPilotAlert(input.notify, {
+        kind: 'FAILED', lane: 'spot', action: 'EXIT', symbol: plan.symbol,
+        price: last, quantity: entry.filledQuantity, reason: `${reason}:${code}`,
+        planId: plan.id, atMs: nowMs,
+      });
       return { status: 'EXIT_FAILED', exits };
     }
   }
