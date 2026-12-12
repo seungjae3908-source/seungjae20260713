@@ -4,7 +4,7 @@
 # - 보호 파일(/opt/stock-app/api-server/.env, chattr +i)은 건드리지 않고
 #   pm2 프로세스 환경변수로만 주입한다. 그래서 `disable-live-trading.sh` 또는
 #   env 없이 재시작하면 즉시 원래(닫힘) 상태로 돌아간다.
-# - 레버리지 상한은 3배, 격리마진(isolated) 고정. 시장은 CRYPTO_FUTURES/CRYPTO_SPOT 만.
+# - 레버리지 상한은 정책(2~10배) 적용, 격리마진(isolated) 고정. 시장은 CRYPTO_FUTURES/CRYPTO_SPOT 만.
 set -euo pipefail
 
 APP_NAME="${APP_NAME:-stock-app}"
@@ -46,6 +46,12 @@ LIVE=(
   TRADE_PRIVATE_RECOVERY_LOOKUP_ENABLED=true
   TRADE_RECOVERY_INTERVAL_MS=300000
 )
+
+# 배포 신원(health identity)을 실제 배포 코드와 일치시킨다. 이 값이 .deploy/current-sha
+# 와 다르면 /api/health 가 identityMatch=false 를 돌려주고, 증거 수집기·모니터링이
+# '어느 커밋이 도는지' 알 수 없어 판정을 거부한다(실측: 0a1133f vs eb9eb01e).
+DEPLOY_SHA="${DEPLOY_SHA:-$(git -C "$(dirname "$0")/.." rev-parse HEAD 2>/dev/null || true)}"
+if [ -n "$DEPLOY_SHA" ]; then LIVE+=("DEPLOY_SHA=$DEPLOY_SHA"); fi
 
 if [ -n "$GROQ_KEY" ]; then
   env "${LIVE[@]}" GROQ_API_KEY="$GROQ_KEY" pm2 reload "$APP_NAME" --update-env >/dev/null
