@@ -59,5 +59,12 @@ else
   env "${LIVE[@]}" pm2 reload "$APP_NAME" --update-env >/dev/null
 fi
 
+# pm2 는 --update-env 로도 이미 존재하는 키를 유지하는 경우가 있다(실측: DEPLOY_SHA 가
+# 0a1133f 로 남아 /api/health identityMatch=false). 신원 값이 어긋날 때만 한 번 더 주입한다.
+current_sha="$(pm2 jlist 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const a=JSON.parse(s);const p=a.find(x=>x.name===process.argv[1]);process.stdout.write(String(p&&p.pm2_env&&p.pm2_env.DEPLOY_SHA||""))}catch{}})' "$APP_NAME" || true)"
+if [ -n "${DEPLOY_SHA:-}" ] && [ "$current_sha" != "$DEPLOY_SHA" ]; then
+  DEPLOY_SHA="$DEPLOY_SHA" pm2 reload "$APP_NAME" --update-env >/dev/null
+fi
+
 sleep 5
 echo "enabled: ${#LIVE[@]} env keys"
