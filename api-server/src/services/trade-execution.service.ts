@@ -1302,13 +1302,20 @@ export class TradeExecutionService {
       }
     } else claimed = await this.repository.claimOrderExecution(order, orderVersion(order), claimId);
     if (!claimed) {
-      const current = await this.repository.getOrder(userId, order.id) ?? order;
+      let current = await this.repository.getOrder(userId, order.id) ?? order;
       // A claim we did not obtain on an order that is still unsubmitted means
       // another attempt (or a stale lease from an interrupted request) owns
       // the execution claim. Returning the order here looks like a successful
       // execution and strands the order in SUBMITTED forever, so surface a
       // bounded, retryable outcome instead. The claim is leased for
       // EXECUTION_CLAIM_LEASE_SECONDS, after which a retry can take it.
+      if (current.state === 'SUBMITTED' && !current.submissionStartedAt) {
+        // 동시에 들어온 같은 주문(더블 클릭·재시도 워커·API 재호출)은 오류가 아니라
+        // 같은 결과를 받아야 한다. 곧바로 CLAIM_BUSY 를 던지면 호출자는 이를 '실패'로
+        // 보고 재시도 폭주를 만들고, 화면에는 정상 주문이 실패로 보인다. 리스가
+        // 살아 있는 짧은 구간만 기다렸다가 최신 상태를 그대로 돌려준다.
+        current = await this.waitForSubmissionAttempt(userId, order.id, current);
+      }
       if (current.state === 'SUBMITTED' && !current.submissionStartedAt) {
         throw new Error(`TRADE_ORDER_EXECUTION_CLAIM_BUSY:${EXECUTION_CLAIM_LEASE_SECONDS}`);
       }
@@ -1686,6 +1693,26 @@ export class TradeExecutionService {
       state: 'EXPIRED',
       updatedAt: new Date().toISOString(),
     }, 'SUBMITTED', planVersion(current));
+  }
+
+  /**
+   * 다른 시도가 실행 클레임을 쥐고 있는 동안 최신 주문 상태를 짧게 기다린다.
+   * 반환값은 '기다린 뒤의 최신 주문'이며, 여전히 제출 전이면 호출자가 CLAIM_BUSY 로
+   * 판단한다(진짜로 리스만 잡고 멈춘 경우). 매매 판단을 바꾸지 않는 읽기 전용 대기다.
+   */
+  private async waitForSubmissionAttempt(
+    userId: string, orderId: string, fallback: TradingOrder, timeoutMs = 3_000,
+  ): Promise<TradingOrder> {
+    const deadline = Date.now() + timeoutMs;
+    let current = fallback;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const latest = await this.repository.getOrder(userId, orderId);
+      if (!latest) return current;
+      current = latest;
+      if (latest.submissionStartedAt || latest.state !== 'SUBMITTED') return latest;
+    }
+    return current;
   }
 
   private async executeBitget(

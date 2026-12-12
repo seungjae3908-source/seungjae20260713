@@ -160,6 +160,17 @@ function serverLiveEnabledForPlan(input: TradingPlanInput, policy: TradingPolicy
   return liveExecutionEnabled(input.exchange);
 }
 
+/**
+ * 수량 뺄셈에서 2진 부동소수 잔재를 지운다(0.001 - 0.0004 = 0.0006000000000000001).
+ * 잔여수량은 원장 비교·화면 표시·거래소 재조회에 그대로 쓰이므로 지수 표기가 아닌
+ * 12자리 유효숫자로 정리해 '0.0006' 과 같게 만든다(비교·표시 오탐 방지).
+ */
+export function subtractQuantity(total: number, filled: number): number {
+  const value = Number(total) - Number(filled);
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Number(value.toPrecision(12)));
+}
+
 export class TradeAutomationService {
   constructor(private repository: TradingRepository) {}
 
@@ -444,7 +455,7 @@ export class TradeAutomationService {
       // remainingQuantity 가 요청수량으로 남아 통합저널 정합성 경고가 반복된다.
       const requested = Number.isFinite(Number(next.requestedQuantity))
         ? Number(next.requestedQuantity) : Number(metadata.filledQuantity);
-      next.remainingQuantity = Math.max(0, requested - Number(metadata.filledQuantity));
+      next.remainingQuantity = subtractQuantity(requested, Number(metadata.filledQuantity));
     }
     if (typeof metadata.averageFillPrice === 'number') next.averageFillPrice = metadata.averageFillPrice;
     if (typeof metadata.feeAmount === 'number' && Number.isFinite(metadata.feeAmount) && metadata.feeAmount >= 0) next.feeAmount = metadata.feeAmount;

@@ -2,7 +2,7 @@ import type { TradingRepository } from './trade-automation.repository';
 import { readBoundedTradingProviderJson } from './trading-provider-response.service';
 import { kiwoomRecoveryOrderIdentityValid, kiwoomReadonlyRecoverySnapshot, readCompleteKiwoomOrderRows,
   kiwoomReadonlyRecoveryRequestValid } from './kiwoom-readonly-order-recovery.service';
-import { TradeAutomationService, liveCapabilityDecision } from './trade-automation.service';
+import { TradeAutomationService, liveCapabilityDecision, subtractQuantity } from './trade-automation.service';
 import { decryptTradingCredentials } from './trade-credential-vault.service';
 import { isTransientTradingProviderError, tradingProviderHttpErrorCode, tradingProviderNetworkErrorCode, tradingProviderTimeoutCode } from './trade-provider-http-error.service';
 import {
@@ -206,7 +206,7 @@ function bitgetSnapshot(payload: ExchangePayload, plan: TradingPlan, order: Trad
   const providerStatusCode = String(row.status ?? row.state ?? '').toLowerCase();
   const requestedQuantity = finiteNumber(row.size ?? row.quantity ?? row.qty) ?? order.requestedQuantity;
   const filledQuantity = knownFilledQuantity(row.baseVolume ?? row.filledQty ?? row.filledQuantity ?? row.accBaseVolume, 'BITGET');
-  const remainingQuantity = requestedQuantity === null ? null : Math.max(0, requestedQuantity - filledQuantity);
+  const remainingQuantity = requestedQuantity === null ? null : subtractQuantity(requestedQuantity, filledQuantity);
   const state = stateFromBitget(providerStatusCode, filledQuantity);
   if (!state) throw new Error('BITGET_ORDER_STATUS_UNKNOWN');
   const updatedAt = timestamp(row.uTime ?? row.updatedTime ?? row.updated_at);
@@ -262,7 +262,7 @@ function upbitSnapshot(payload: ExchangePayload, plan: TradingPlan, order: Tradi
   const requestedQuantity = quoteSized ? null : finiteNumber(row.volume) ?? order.requestedQuantity;
   const filledQuantity = knownFilledQuantity(row.executed_volume, 'UPBIT');
   const remainingQuantity = finiteNumber(row.remaining_volume)
-    ?? (requestedQuantity === null ? null : Math.max(0, requestedQuantity - filledQuantity));
+    ?? (requestedQuantity === null ? null : subtractQuantity(requestedQuantity, filledQuantity));
   const state = stateFromUpbit(providerStatusCode, filledQuantity);
   if (!state) throw new Error('UPBIT_ORDER_STATUS_UNKNOWN');
   const rawFills = Array.isArray(row.trades) ? row.trades.filter(isRecord) : [];
@@ -405,7 +405,7 @@ function tossSnapshot(payload: ExchangePayload, plan: TradingPlan, order: Tradin
   const requestedQuantity = finiteNumber(row.quantity) ?? order.requestedQuantity;
   const filledQuantity = knownFilledQuantity(execution.filledQuantity ?? row.filledQuantity ?? row.executedQuantity, 'TOSS');
   const remainingQuantity = finiteNumber(row.remainingQuantity)
-    ?? (requestedQuantity === null ? null : Math.max(0, requestedQuantity - filledQuantity));
+    ?? (requestedQuantity === null ? null : subtractQuantity(requestedQuantity, filledQuantity));
   const providerStatusCode = String(row.status ?? row.orderStatus ?? row.state ?? '').toLowerCase();
   const state = stateFromToss(providerStatusCode, filledQuantity);
   if (!state) throw new Error('TOSS_ORDER_STATUS_UNKNOWN');
