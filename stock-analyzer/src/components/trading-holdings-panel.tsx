@@ -207,11 +207,16 @@ export function TradingHoldingsPanel({ market, providers, accountMode, origin, u
               </dl>
             </details> : null}
           </section>
+          {selected.ownership !== 'AUTO' ? <p role="status" data-testid="holding-chart-auto-only"
+            className="break-keep text-xs text-muted-foreground">자동매매가 매수한 종목만 차트로 열 수 있습니다. 기존·수동 보유는 종목상세에서만 확인하세요.</p> : null}
           <div className="grid grid-cols-2 gap-2">
             <button type="button" className="min-h-11 rounded-xl border border-card-border px-3 text-sm font-semibold"
               onClick={() => navigateAsset(selected, false)}>종목상세</button>
-            <button type="button" disabled={!canChart} className="min-h-11 rounded-xl bg-primary px-3 text-sm font-semibold text-primary-foreground disabled:opacity-40"
-              onClick={() => navigateAsset(selected, true)}>AI차트</button>
+            <button type="button" data-testid="holding-chart-open"
+              disabled={!canChart || selected.ownership !== 'AUTO'}
+              title={selected.ownership === 'AUTO' ? undefined : '자동매매가 매수한 종목만 차트로 열 수 있습니다'}
+              className="min-h-11 rounded-xl bg-primary px-3 text-sm font-semibold text-primary-foreground disabled:opacity-40"
+              onClick={() => { if (selected.ownership === 'AUTO') navigateAsset(selected, true); }}>AI차트</button>
           </div>
         </div> : null}
       </dialog>
