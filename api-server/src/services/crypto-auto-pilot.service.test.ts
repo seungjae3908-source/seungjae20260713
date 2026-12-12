@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   cryptoPilotSignal, runCryptoAutoPilotTick, runCryptoSpotExitGuard, CRYPTO_AUTO_PILOT_STRATEGY_ID,
+  CRYPTO_AUTO_PILOT_PLAN_MARKER,
 } from './crypto-auto-pilot.service';
 import type { Candle } from './crypto-auto-pilot.service';
 
@@ -232,6 +233,7 @@ function pilotPlan(over: Record<string, unknown> = {}) {
     side: 'buy', orderType: 'market', quantity: 0.0001, quoteAmount: 10_000,
     estimatedKrw: 10_000, stopPrice: 60_000_000, targetPrices: [70_000_000],
     splitRatios: [1], leverage: null, marginMode: null, reduceOnly: false,
+    signalReasons: [CRYPTO_AUTO_PILOT_PLAN_MARKER],
     createdAt: new Date().toISOString(), ...over,
   } as never;
 }

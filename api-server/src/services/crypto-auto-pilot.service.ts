@@ -470,6 +470,9 @@ export async function runCryptoSpotExitGuard(input: {
   ]);
   // 진입 계획(매수)만 포지션 후보로 본다. 청산 계획 자체는 감시 대상이 아니다.
   const pilotPlans = plans.filter((plan) => plan.strategyId === CRYPTO_AUTO_PILOT_STRATEGY_ID
+    // 파일럿이 만든 계획만 청산 대상이다. strategyId 만 보면 오너 검증주문처럼
+    // 같은 id 를 쓰는 수동 매수까지 자동 청산 대상이 되어 대표님 보유가 팔린다.
+    && (plan.signalReasons ?? []).includes(CRYPTO_AUTO_PILOT_PLAN_MARKER)
     && plan.exchange === 'upbit' && plan.accountMode === 'live'
     && plan.side === 'buy' && plan.reduceOnly !== true);
   const exits: CryptoPilotExitOutcome['exits'] = [];
