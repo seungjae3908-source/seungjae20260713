@@ -50,7 +50,11 @@ LIVE=(
 # 배포 신원(health identity)을 실제 배포 코드와 일치시킨다. 이 값이 .deploy/current-sha
 # 와 다르면 /api/health 가 identityMatch=false 를 돌려주고, 증거 수집기·모니터링이
 # '어느 커밋이 도는지' 알 수 없어 판정을 거부한다(실측: 0a1133f vs eb9eb01e).
-DEPLOY_SHA="${DEPLOY_SHA:-$(git -C "$(dirname "$0")/.." rev-parse HEAD 2>/dev/null || true)}"
+# 상속된 DEPLOY_SHA 를 그대로 믿지 않는다(감독 프로세스 env 에 낡은 값이 남아 있으면
+# 신원이 다시 어긋난다 — 실측: 0a1133f 로 되돌아감). 배포 코드의 실제 커밋을 우선 쓰고,
+# git 을 못 읽는 환경에서만 DEPLOY_SHA_OVERRIDE 로 명시 지정한다.
+DEPLOY_SHA="$(git -C "$(dirname "$0")/.." rev-parse HEAD 2>/dev/null || true)"
+if [ -z "$DEPLOY_SHA" ]; then DEPLOY_SHA="${DEPLOY_SHA_OVERRIDE:-}"; fi
 if [ -n "$DEPLOY_SHA" ]; then LIVE+=("DEPLOY_SHA=$DEPLOY_SHA"); fi
 
 if [ -n "$GROQ_KEY" ]; then
