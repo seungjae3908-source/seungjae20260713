@@ -15,6 +15,8 @@ import type { PreparedExchangeRequest } from './trade-exchange-adapters.service'
  * 주문 권한·상한·보호주문 규칙은 기존 안전 장치가 그대로 집행한다.
  */
 export const CRYPTO_AUTO_PILOT_INTERVAL_MS = 5 * 60_000;
+// 현물 자동청산 감시 주기(거래소 손절주문이 없으므로 별도 루프로 30초마다 확인).
+export const CRYPTO_AUTO_PILOT_EXIT_INTERVAL_MS = 30_000;
 export const CRYPTO_AUTO_PILOT_SYMBOL_COOLDOWN_MS = 4 * 60 * 60_000;
 export const CRYPTO_AUTO_PILOT_MAX_PLANS_PER_DAY = 2;
 export const CRYPTO_AUTO_PILOT_ORDER_KRW = 10_000;
@@ -373,6 +375,7 @@ export async function runCryptoAutoPilotTick(input: {
 export async function startCryptoAutoPilot(input: {
   userIds: string[];
   intervalMs?: number;
+  exitIntervalMs?: number;
   repositoryFor?: (userId: string) => TradingRepository;
   log?: (message: string, detail?: Record<string, unknown>) => void;
 }) {
@@ -440,6 +443,49 @@ export async function startCryptoAutoPilot(input: {
   await tick();
   const timer = setInterval(tick, input.intervalMs ?? CRYPTO_AUTO_PILOT_INTERVAL_MS);
   timer.unref?.();
+  // 현물은 거래소 손절주문이 없어 파일럿이 직접 감시한다. 진입 주기(5분)와 분리해
+  // 30초마다 손절/목표를 확인한다(대표 요청: 급락 시 5분 공백 제거).
+  // 진입은 여전히 5분 주기이며, 여기서는 청산만 수행한다.
+  let exitRunning = false;
+  let exitTicks = 0;
+  const exitTick = async () => {
+    if (exitRunning) return;
+    exitRunning = true;
+    try {
+      for (const userId of input.userIds) {
+        const repository = input.repositoryFor?.(userId) ?? createServiceRoleTradingRepository(userId);
+        const automation = new TradeAutomationService(repository);
+        const execution = new TradeExecutionService(repository);
+        const result = await runCryptoSpotExitGuard({
+          repository, automation, execution, userId,
+          price: async (symbol) => {
+            try {
+              const candles = await readUpbitCandles(symbol);
+              return candles.at(-1)?.close ?? null;
+            } catch { return null; }
+          },
+        });
+        if (result.status === 'EXIT_REQUESTED' || result.status === 'EXIT_FAILED') {
+          log(result.status === 'EXIT_FAILED' ? 'SPOT_EXIT_FAILED' : 'SPOT_EXIT_REQUESTED', {
+            userId: userId.slice(0, 8), exits: result.exits,
+          });
+        } else if (exitTicks % 20 === 0) {
+          // 10분마다 감시 생존 신호(포지션 유무와 무관). 청산 루프가 죽었는지 즉시 판별용.
+          log('SPOT_EXIT_WATCH', { userId: userId.slice(0, 8), status: result.status, ticks: exitTicks });
+        }
+      }
+    } catch (error) {
+      log('exit tick failed', { error: error instanceof Error ? error.message.split(':')[0] : 'UNKNOWN' });
+    } finally {
+      exitRunning = false;
+    }
+  };
+  const exitIntervalMs = input.exitIntervalMs ?? CRYPTO_AUTO_PILOT_EXIT_INTERVAL_MS;
+  const exitTimer = setInterval(() => { exitTicks += 1; void exitTick(); }, exitIntervalMs);
+  exitTimer.unref?.();
+  log('spot exit guard started', { intervalMs: exitIntervalMs });
+  // 기동 직후 1회 즉시 점검: 재기동 사이에 손절가를 이탈한 포지션을 바로 정리한다.
+  void exitTick();
   return timer;
 }
 

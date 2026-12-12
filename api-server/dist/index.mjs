@@ -925,7 +925,8 @@ function normalizeCryptoLiveArm(value2, now = /* @__PURE__ */ new Date()) {
     expiresAt: new Date(expiresAtMs).toISOString(),
     markets: [...new Set(markets2)],
     maximumOrderKrw,
-    armedBy
+    armedBy,
+    ...row5.autoRenew === true ? { autoRenew: true } : {}
   };
 }
 function cryptoLiveArmLane(plan) {
@@ -61640,6 +61641,7 @@ var TradeExecutionService = class {
       });
       throw new Error("UPBIT_PLAN_QUOTE_EXCEEDS_APPROVED");
     }
+    const preflightStartedAt = Date.now();
     const [accounts, chance, ticker, orderbook, waitOrders, watchOrders] = await Promise.all([
       sendUpbitPayloadRequest(prepareUpbitAccounts(credentials), PREFLIGHT_TIMEOUT_MS).then(assertUpbitSuccess2),
       sendExchangeRequest(BASE_URLS3.upbit, prepareUpbitOrderChance(credentials, plan.symbol), PREFLIGHT_TIMEOUT_MS).then(assertUpbitSuccess2),
@@ -61673,6 +61675,24 @@ var TradeExecutionService = class {
     if (isRecord10(chance.market) && String(chance.market.state ?? "active") !== "active") throw new Error("UPBIT_MARKET_HALTED");
     const exchangeMinimum = upbitMinimumOrderTotal(chance, plan.side === "buy" ? "buy" : "sell");
     if (exchangeMinimum != null && plan.estimatedKrw < exchangeMinimum) throw new Error("UPBIT_MINIMUM_ORDER");
+    let riskTicker = ticker;
+    let riskOrderbook = orderbook;
+    const initialQuoteTimestamp = Number(isRecord10(ticker) ? ticker.timestamp : Number.NaN);
+    const initialQuoteAgeMs = Number.isFinite(initialQuoteTimestamp) ? Date.now() - initialQuoteTimestamp : null;
+    if (initialQuoteAgeMs === null || initialQuoteAgeMs > 2e3) {
+      const [refreshedTicker, refreshedOrderbook] = await Promise.all([
+        sendUpbitPayloadRequest(prepareUpbitExecutionTicker(plan.symbol), PREFLIGHT_TIMEOUT_MS).then(assertUpbitSuccess2),
+        sendUpbitPayloadRequest(prepareUpbitExecutionOrderbook(plan.symbol), PREFLIGHT_TIMEOUT_MS).then(assertUpbitSuccess2)
+      ]);
+      riskTicker = refreshedTicker;
+      riskOrderbook = refreshedOrderbook;
+    }
+    console.error("[upbit-risk-timing]", JSON.stringify({
+      preflightMs: Date.now() - preflightStartedAt,
+      initialQuoteAgeMs,
+      refreshedQuoteAgeMs: Date.now() - (Number(Array.isArray(riskTicker?.data) ? riskTicker.data[0]?.timestamp : riskTicker?.timestamp) || 0),
+      symbol: plan.symbol
+    }));
     const risk = await this.riskService.evaluate({
       userId,
       expectedPlan: plan,
@@ -61681,8 +61701,8 @@ var TradeExecutionService = class {
         plan,
         accounts,
         chance,
-        ticker,
-        orderbook,
+        ticker: riskTicker,
+        orderbook: riskOrderbook,
         signal: this.signalSnapshot(userId, plan)
       }),
       serverLiveEnabled: liveExecutionEnabled("upbit")
@@ -76335,7 +76355,13 @@ router26.post("/resume", async (req2, res) => {
       repository.getPolicy(userId),
       repository.getGlobalEmergencyStop()
     ]);
-    const policy = resumeMemberTradingPolicy(current);
+    const resumed = resumeMemberTradingPolicy(current);
+    const liveArm = normalizeCryptoLiveArm(current.cryptoLiveArm ?? null, /* @__PURE__ */ new Date());
+    const policy = liveArm == null ? resumed : {
+      ...resumed,
+      marketEnabled: { ...resumed.marketEnabled, crypto_spot: true, crypto_futures: true },
+      exchangeEnabled: { ...resumed.exchangeEnabled, upbit: true, bitget: true }
+    };
     await repository.savePolicy(userId, policy);
     const audit = await recordAutoRunResume(repository, userId, { policyBefore: current, isLive: autoRunLiveResolver });
     return res.json({
@@ -76748,14 +76774,16 @@ router26.post("/crypto-live/arm", requireAdmin, async (req2, res) => {
       throw new Error("CRYPTO_LIVE_ARM_CONFIRMATION_REQUIRED");
     }
     const now = /* @__PURE__ */ new Date();
-    const ttlMinutes = Number(req2.body?.ttlMinutes ?? 240);
+    const autoRenew = req2.body?.autoRenew === true;
+    const ttlMinutes = Number(req2.body?.ttlMinutes ?? (autoRenew ? CRYPTO_LIVE_ARM_MAX_TTL_MINUTES : 240));
     const maximumOrderKrw = Number(req2.body?.maximumOrderKrw ?? CRYPTO_LIVE_ARM_HARD_CAP_KRW);
     const arm = normalizeCryptoLiveArm({
       armedAt: now.toISOString(),
       expiresAt: new Date(now.getTime() + ttlMinutes * 6e4).toISOString(),
       markets: [...CRYPTO_LIVE_ARM_MARKETS],
       maximumOrderKrw,
-      armedBy: userId
+      armedBy: userId,
+      ...autoRenew ? { autoRenew: true } : {}
     }, now);
     if (!arm) throw new Error("CRYPTO_LIVE_ARM_RECORD_INVALID");
     const policy = {
@@ -92245,6 +92273,7 @@ function createTradeRecoveryRuntime(worker, intervalMs2, publishHealth, clock = 
 // src/services/crypto-auto-pilot.service.ts
 init_crypto_live_arm_service();
 var CRYPTO_AUTO_PILOT_INTERVAL_MS = 5 * 6e4;
+var CRYPTO_AUTO_PILOT_EXIT_INTERVAL_MS = 3e4;
 var CRYPTO_AUTO_PILOT_SYMBOL_COOLDOWN_MS = 4 * 60 * 6e4;
 var CRYPTO_AUTO_PILOT_MAX_PLANS_PER_DAY = 2;
 var CRYPTO_AUTO_PILOT_ORDER_KRW = 1e4;
@@ -92324,8 +92353,13 @@ function round10(value2) {
   const digits = value2 >= 100 ? 2 : value2 >= 1 ? 4 : 8;
   return Number(value2.toFixed(digits));
 }
+var CRYPTO_AUTO_PILOT_TICK_TIMEOUT_MS = 9e4;
+var CRYPTO_AUTO_PILOT_HTTP_TIMEOUT_MS = 1e4;
 async function publicJson(url) {
-  const response = await fetch(url, { headers: { Accept: "application/json" } });
+  const response = await fetch(url, {
+    headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(CRYPTO_AUTO_PILOT_HTTP_TIMEOUT_MS)
+  });
   if (!response.ok) throw new Error(`CRYPTO_PILOT_PUBLIC_HTTP_${response.status}`);
   return response.json();
 }
@@ -92405,7 +92439,8 @@ async function readKrwPerUsdt() {
   }
 }
 var recentPlanForSymbol = (plans, symbol2, nowMs) => plans.some((plan) => plan.symbol.toUpperCase() === symbol2.toUpperCase() && nowMs - Date.parse(plan.createdAt) < CRYPTO_AUTO_PILOT_SYMBOL_COOLDOWN_MS);
-var plansCreatedToday = (plans, nowMs) => plans.filter((plan) => plan.strategyId === CRYPTO_AUTO_PILOT_STRATEGY_ID && new Date(plan.createdAt).toISOString().slice(0, 10) === new Date(nowMs).toISOString().slice(0, 10)).length;
+var CRYPTO_AUTO_PILOT_PLAN_MARKER = "CRYPTO_PILOT_CLOSED_CANDLE_ONLY";
+var plansCreatedToday = (plans, nowMs) => plans.filter((plan) => plan.strategyId === CRYPTO_AUTO_PILOT_STRATEGY_ID && (plan.signalReasons ?? []).includes(CRYPTO_AUTO_PILOT_PLAN_MARKER) && new Date(plan.createdAt).toISOString().slice(0, 10) === new Date(nowMs).toISOString().slice(0, 10)).length;
 async function runCryptoAutoPilotTick(input) {
   const nowMs = input.nowMs ?? Date.now();
   const policy = await input.repository.getPolicy(input.userId);
@@ -92542,55 +92577,116 @@ async function startCryptoAutoPilot(input) {
   } = await Promise.resolve().then(() => (init_trade_exchange_adapters_service(), trade_exchange_adapters_service_exports));
   const { decryptTradingCredentials: decryptTradingCredentials2 } = await Promise.resolve().then(() => (init_trade_credential_vault_service(), trade_credential_vault_service_exports));
   let running = false;
+  const runTickOnce = async () => {
+    const fx = await readKrwPerUsdt();
+    for (const userId of input.userIds) {
+      const repository = input.repositoryFor?.(userId) ?? createServiceRoleTradingRepository2(userId);
+      const automation = new TradeAutomationService(repository);
+      const execution = new TradeExecutionService(repository);
+      const result2 = await runCryptoAutoPilotTick({
+        repository,
+        automation,
+        execution,
+        userId,
+        spotPrice: async (symbol2) => {
+          try {
+            const candles = await readUpbitCandles(symbol2);
+            return candles.at(-1)?.close ?? null;
+          } catch {
+            return null;
+          }
+        },
+        balances: async (lane) => {
+          if (fx === null) return null;
+          const connection = await repository.getConnection(userId, lane.exchange);
+          if (!connection?.encryptedCredentials) return null;
+          const credentials = decryptTradingCredentials2(connection.encryptedCredentials);
+          return readCryptoPilotBalances(
+            lane.exchange,
+            credentials,
+            {
+              upbitAccounts: (value2) => prepareUpbitAccounts2(value2),
+              bitgetAccount: (value2) => prepareBitgetAccount2(value2)
+            },
+            fx
+          );
+        }
+      });
+      if (result2.status !== "NO_ARM") log(result2.status, { userId: userId.slice(0, 8), result: result2 });
+    }
+  };
   const tick = async () => {
     if (running) return;
     running = true;
+    let watchdog;
     try {
-      const fx = await readKrwPerUsdt();
-      for (const userId of input.userIds) {
-        const repository = input.repositoryFor?.(userId) ?? createServiceRoleTradingRepository2(userId);
-        const automation = new TradeAutomationService(repository);
-        const execution = new TradeExecutionService(repository);
-        const result2 = await runCryptoAutoPilotTick({
-          repository,
-          automation,
-          execution,
-          userId,
-          spotPrice: async (symbol2) => {
-            try {
-              const candles = await readUpbitCandles(symbol2);
-              return candles.at(-1)?.close ?? null;
-            } catch {
-              return null;
-            }
-          },
-          balances: async (lane) => {
-            if (fx === null) return null;
-            const connection = await repository.getConnection(userId, lane.exchange);
-            if (!connection?.encryptedCredentials) return null;
-            const credentials = decryptTradingCredentials2(connection.encryptedCredentials);
-            return readCryptoPilotBalances(
-              lane.exchange,
-              credentials,
-              {
-                upbitAccounts: (value2) => prepareUpbitAccounts2(value2),
-                bitgetAccount: (value2) => prepareBitgetAccount2(value2)
-              },
-              fx
-            );
-          }
-        });
-        if (result2.status !== "NO_ARM") log(result2.status, { userId: userId.slice(0, 8), result: result2 });
-      }
+      await Promise.race([
+        runTickOnce(),
+        new Promise((_, reject) => {
+          watchdog = setTimeout(
+            () => reject(new Error("CRYPTO_PILOT_TICK_TIMEOUT")),
+            CRYPTO_AUTO_PILOT_TICK_TIMEOUT_MS
+          );
+          watchdog.unref?.();
+        })
+      ]);
     } catch (error) {
       log("tick failed", { error: error instanceof Error ? error.message.split(":")[0] : "UNKNOWN" });
     } finally {
+      if (watchdog) clearTimeout(watchdog);
       running = false;
     }
   };
   await tick();
   const timer = setInterval(tick, input.intervalMs ?? CRYPTO_AUTO_PILOT_INTERVAL_MS);
   timer.unref?.();
+  let exitRunning = false;
+  let exitTicks = 0;
+  const exitTick = async () => {
+    if (exitRunning) return;
+    exitRunning = true;
+    try {
+      for (const userId of input.userIds) {
+        const repository = input.repositoryFor?.(userId) ?? createServiceRoleTradingRepository2(userId);
+        const automation = new TradeAutomationService(repository);
+        const execution = new TradeExecutionService(repository);
+        const result2 = await runCryptoSpotExitGuard({
+          repository,
+          automation,
+          execution,
+          userId,
+          price: async (symbol2) => {
+            try {
+              const candles = await readUpbitCandles(symbol2);
+              return candles.at(-1)?.close ?? null;
+            } catch {
+              return null;
+            }
+          }
+        });
+        if (result2.status === "EXIT_REQUESTED" || result2.status === "EXIT_FAILED") {
+          log(result2.status === "EXIT_FAILED" ? "SPOT_EXIT_FAILED" : "SPOT_EXIT_REQUESTED", {
+            userId: userId.slice(0, 8),
+            exits: result2.exits
+          });
+        } else if (exitTicks % 20 === 0) {
+          log("SPOT_EXIT_WATCH", { userId: userId.slice(0, 8), status: result2.status, ticks: exitTicks });
+        }
+      }
+    } catch (error) {
+      log("exit tick failed", { error: error instanceof Error ? error.message.split(":")[0] : "UNKNOWN" });
+    } finally {
+      exitRunning = false;
+    }
+  };
+  const exitIntervalMs = input.exitIntervalMs ?? CRYPTO_AUTO_PILOT_EXIT_INTERVAL_MS;
+  const exitTimer = setInterval(() => {
+    exitTicks += 1;
+    void exitTick();
+  }, exitIntervalMs);
+  exitTimer.unref?.();
+  log("spot exit guard started", { intervalMs: exitIntervalMs });
+  void exitTick();
   return timer;
 }
 async function runCryptoSpotExitGuard(input) {
@@ -92600,7 +92696,7 @@ async function runCryptoSpotExitGuard(input) {
     input.repository.listOrders(input.userId),
     input.repository.getPolicy(input.userId)
   ]);
-  const pilotPlans = plans.filter((plan) => plan.strategyId === CRYPTO_AUTO_PILOT_STRATEGY_ID && plan.exchange === "upbit" && plan.accountMode === "live" && plan.side === "buy" && plan.reduceOnly !== true);
+  const pilotPlans = plans.filter((plan) => plan.strategyId === CRYPTO_AUTO_PILOT_STRATEGY_ID && (plan.signalReasons ?? []).includes(CRYPTO_AUTO_PILOT_PLAN_MARKER) && plan.exchange === "upbit" && plan.accountMode === "live" && plan.side === "buy" && plan.reduceOnly !== true);
   const exits = [];
   let openCount = 0;
   for (const plan of pilotPlans) {

@@ -15,6 +15,8 @@ export type CryptoLiveArm = {
   markets: string[];
   maximumOrderKrw: number;
   armedBy: string;
+  /** true 면 감독 프로세스가 만료 전 자동 연장(24시간 상시 운용). 기본 false. */
+  autoRenew?: boolean;
 };
 
 export const CRYPTO_LIVE_ARM_HARD_CAP_KRW = 20_000;
@@ -48,7 +50,8 @@ export function normalizeCryptoLiveArm(value: unknown, now = new Date()): Crypto
   const armedBy = typeof row.armedBy === 'string' && row.armedBy.trim() ? row.armedBy.trim() : null;
   if (!armedBy) return null;
   return { armedAt: new Date(armedAtMs).toISOString(), expiresAt: new Date(expiresAtMs).toISOString(),
-    markets: [...new Set(markets)], maximumOrderKrw, armedBy };
+    markets: [...new Set(markets)], maximumOrderKrw, armedBy,
+    ...(row.autoRenew === true ? { autoRenew: true } : {}) };
 }
 
 export function cryptoLiveArmLane(plan: Pick<TradingPlanInput, 'exchange'>): string | null {

@@ -22,13 +22,27 @@ const MARKETS = Object.keys(MARKET_LABELS) as Market[];
  * 최대 30초 내 실거래 게이트를 열거나 닫는다.
  */
 async function setCryptoLiveArm(armed: boolean): Promise<void> {
-  await authorizedFetch('/api/trade-automation/crypto-live/arm', {
+  await controlFetch('/api/trade-automation/crypto-live/arm', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(armed
-      ? { armed: true, confirmation: 'ARM_CRYPTO_LIVE_AUTOTRADING', maximumOrderKrw: 20000, ttlMinutes: 240 }
+      // autoRenew: 감독 프로세스가 만료 30분 전 자동 연장 → 24시간 상시 운용.
+      // (TTL 기본값은 서버가 24시간으로 잡는다. 해제하면 즉시 닫힌다.)
+      ? { armed: true, confirmation: 'ARM_CRYPTO_LIVE_AUTOTRADING', maximumOrderKrw: 20000, autoRenew: true }
       : { armed: false, confirmation: 'DISARM_CRYPTO_LIVE_AUTOTRADING' }),
   });
+}
+
+/**
+ * 상태 변경 API 전용 fetch. 실거래 게이트를 env 로 재주입하는 과정에서
+ * 서버가 잠깐(수 초) 502/503 을 돌려줄 수 있다. 이 엔드포인트들은 주문이 아니라
+ * "작동/정지/일시정지" 상태 설정이므로 1회 재시도해도 안전하다.
+ */
+async function controlFetch(path: string, init: RequestInit): Promise<Response> {
+  const first = await authorizedFetch(path, init);
+  if (first.status !== 502 && first.status !== 503) return first;
+  await new Promise((resolve) => setTimeout(resolve, 2500));
+  return authorizedFetch(path, init);
 }
 
 const RUN_ERROR_LABELS: Record<string, string> = {
@@ -169,7 +183,7 @@ export function AutoTradingRunControl({
     setBusy(true);
     try {
       await setCryptoLiveArm(nextRunning && liveConfirmed).catch(() => null);
-      const response = await authorizedFetch('/api/trade-automation/run', {
+      const response = await controlFetch('/api/trade-automation/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(nextRunning
@@ -210,7 +224,7 @@ export function AutoTradingRunControl({
     }
     setBusy(true);
     try {
-      const response = await authorizedFetch('/api/trade-automation/run/emergency-stop', { method: 'POST' });
+      const response = await controlFetch('/api/trade-automation/run/emergency-stop', { method: 'POST' });
       const payload = await response.json().catch(() => null) as {
         error?: string; entryOrdersCanceled?: number; manualOrdersKept?: number;
         automaticPositionsFound?: number; automaticPositionsClosed?: number;
@@ -248,7 +262,7 @@ export function AutoTradingRunControl({
     }
     setBusy(true);
     try {
-      const response = await authorizedFetch('/api/trade-automation/run/pause', { method: 'POST' });
+      const response = await controlFetch('/api/trade-automation/run/pause', { method: 'POST' });
       const payload = await response.json().catch(() => null) as {
         error?: string; entryOrdersCanceled?: number; entryOrderCancelsPending?: number;
         entryOrderCancelFailures?: number; manualOrdersKept?: number; protectiveExitOrdersKept?: number;

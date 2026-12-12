@@ -26,9 +26,9 @@ OFF=(
 )
 
 if [ -n "$GROQ_KEY" ]; then
-  env "${OFF[@]}" GROQ_API_KEY="$GROQ_KEY" pm2 restart "$APP_NAME" --update-env >/dev/null
+  env "${OFF[@]}" GROQ_API_KEY="$GROQ_KEY" pm2 reload "$APP_NAME" --update-env >/dev/null
 else
-  env "${OFF[@]}" pm2 restart "$APP_NAME" --update-env >/dev/null
+  env "${OFF[@]}" pm2 reload "$APP_NAME" --update-env >/dev/null
 fi
 
 sleep 5

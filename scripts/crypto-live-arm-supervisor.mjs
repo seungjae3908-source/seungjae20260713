@@ -46,9 +46,42 @@ async function activeArm() {
     if (!Number.isFinite(expires) || expires <= now) continue;
     if (!markets.includes('CRYPTO_SPOT') && !markets.includes('CRYPTO_FUTURES')) continue;
     if (!Number.isFinite(cap) || cap <= 0) continue;
-    return { userId: row.user_id, expiresAt: new Date(expires).toISOString(), markets, cap };
+    return { userId: row.user_id, expiresAt: new Date(expires).toISOString(), markets, cap,
+      autoRenew: arm.autoRenew === true, expiresMs: expires };
   }
   return null;
+}
+
+// autoRenew 무장: 만료 30분 전에 24시간 연장한다(대표 요청: 24시간 상시 운용).
+// 자동 연장은 payload 의 cryptoLiveArm.expiresAt 만 갱신하며 다른 정책 값은 건드리지 않는다.
+async function renewIfNeeded(arm) {
+  if (!arm?.autoRenew) return null;
+  const remainingMs = arm.expiresMs - Date.now();
+  if (!Number.isFinite(remainingMs) || remainingMs > 30 * 60_000) return null;
+  const env = readEnv();
+  const base = env.SUPABASE_URL;
+  const key = env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!base || !key) return { ok: false, reason: 'supabase env missing' };
+  const headers = { apikey: key, Authorization: `Bearer ${key}`, 'content-type': 'application/json' };
+  const read = await fetch(`${base}/rest/v1/trade_automation_profiles?select=payload&user_id=eq.${arm.userId}`,
+    { headers });
+  if (!read.ok) return { ok: false, reason: `read ${read.status}` };
+  const rows = await read.json();
+  const payload = rows?.[0]?.payload;
+  if (!payload?.cryptoLiveArm) return { ok: false, reason: 'arm payload missing' };
+  // armedAt 도 함께 갱신해야 TTL(expiresAt-armedAt)이 24시간 상한을 넘지 않는다.
+  // (armedAt 을 고정하면 두 번째 연장에서 TTL>24h 가 되어 arm 이 무효화된다.)
+  const nowIso = new Date().toISOString();
+  const nextExpiry = new Date(Date.now() + 24 * 60 * 60_000).toISOString();
+  const nextPayload = {
+    ...payload,
+    cryptoLiveArm: { ...payload.cryptoLiveArm, armedAt: nowIso, expiresAt: nextExpiry },
+  };
+  const patch = await fetch(`${base}/rest/v1/trade_automation_profiles?user_id=eq.${arm.userId}`, {
+    method: 'PATCH', headers: { ...headers, Prefer: 'return=minimal' },
+    body: JSON.stringify({ payload: nextPayload }),
+  });
+  return { ok: patch.ok, expiresAt: nextExpiry, status: patch.status };
 }
 
 function gatesOpen() {
@@ -82,6 +115,11 @@ async function tick() {
   running = true;
   try {
     const arm = await activeArm();
+    if (arm) {
+      const renewed = await renewIfNeeded(arm);
+      if (renewed) log(renewed.ok ? '무장 자동 연장(24h)' : '무장 자동 연장 실패',
+        { arm: arm.userId, result: renewed });
+    }
     const gates = gatesOpen();
     if (gates.open === null) { log('pm2 상태 확인 실패', gates); return; }
     if (arm && !gates.open) {

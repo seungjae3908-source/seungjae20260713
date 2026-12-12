@@ -7,7 +7,7 @@ import {
 } from '../services/trade-automation.repository';
 import { readFile } from 'node:fs/promises';
 import { tripKillSwitchForRiskFailure } from '../services/trade-kill-switch.service';
-import { CRYPTO_LIVE_ARM_HARD_CAP_KRW, CRYPTO_LIVE_ARM_MARKETS, normalizeCryptoLiveArm } from '../services/crypto-live-arm.service';
+import { CRYPTO_LIVE_ARM_HARD_CAP_KRW, CRYPTO_LIVE_ARM_MARKETS, CRYPTO_LIVE_ARM_MAX_TTL_MINUTES, normalizeCryptoLiveArm } from '../services/crypto-live-arm.service';
 import { automaticLiveExecutionEnabled, liveExecutionEnabled, TradeAutomationService } from '../services/trade-automation.service';
 import { TradeCancelReconciliationService } from '../services/trade-cancel-reconciliation.service';
 import { TradeExecutionService } from '../services/trade-execution.service';
@@ -2039,7 +2039,16 @@ router.post('/resume', async (req: AuthenticatedRequest, res) => {
       repository.getPolicy(userId),
       repository.getGlobalEmergencyStop(),
     ]);
-    const policy = resumeMemberTradingPolicy(current);
+    const resumed = resumeMemberTradingPolicy(current);
+    // 무장(arm)이 살아 있으면 즉시정지 해제 시 코인 두 레인을 원상 복구한다.
+    // (예전에는 해제 후 marketEnabled/exchangeEnabled 가 전부 false 로 남아
+    //  UI가 arm 을 다시 걸기 전까지 "작동"이 409 AUTO_RUN_MARKET_REQUIRED 로 막혔다.)
+    const liveArm = normalizeCryptoLiveArm(current.cryptoLiveArm ?? null, new Date());
+    const policy = liveArm == null ? resumed : {
+      ...resumed,
+      marketEnabled: { ...resumed.marketEnabled, crypto_spot: true, crypto_futures: true },
+      exchangeEnabled: { ...resumed.exchangeEnabled, upbit: true, bitget: true },
+    };
     await repository.savePolicy(userId, policy);
     // The resume is already persisted; the audit write can never undo it.
     const audit = await recordAutoRunResume(repository, userId, { policyBefore: current, isLive: autoRunLiveResolver });
@@ -2449,7 +2458,10 @@ router.post('/crypto-live/arm', requireAdmin, async (req: AuthenticatedRequest, 
       throw new Error('CRYPTO_LIVE_ARM_CONFIRMATION_REQUIRED');
     }
     const now = new Date();
-    const ttlMinutes = Number(req.body?.ttlMinutes ?? 240);
+    // autoRenew=true 면 감독 프로세스가 만료 전 자동 연장한다(대표 요청: 24시간 상시 운용).
+    // TTL 기본값도 24시간(최대치)으로 두고, 해제(false) 시 즉시 닫힌다.
+    const autoRenew = req.body?.autoRenew === true;
+    const ttlMinutes = Number(req.body?.ttlMinutes ?? (autoRenew ? CRYPTO_LIVE_ARM_MAX_TTL_MINUTES : 240));
     const maximumOrderKrw = Number(req.body?.maximumOrderKrw ?? CRYPTO_LIVE_ARM_HARD_CAP_KRW);
     const arm = normalizeCryptoLiveArm({
       armedAt: now.toISOString(),
@@ -2457,6 +2469,7 @@ router.post('/crypto-live/arm', requireAdmin, async (req: AuthenticatedRequest, 
       markets: [...CRYPTO_LIVE_ARM_MARKETS],
       maximumOrderKrw,
       armedBy: userId,
+      ...(autoRenew ? { autoRenew: true } : {}),
     }, now);
     if (!arm) throw new Error('CRYPTO_LIVE_ARM_RECORD_INVALID');
     const policy = { ...current, cryptoLiveArm: arm, emergencyStopped: false,

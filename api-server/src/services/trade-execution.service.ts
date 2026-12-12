@@ -1932,8 +1932,12 @@ export class TradeExecutionService {
     // 지연값이 실제 시세 신선도를 반영하도록 맞춘다.
     let riskTicker = ticker;
     let riskOrderbook = orderbook;
-    const initialQuoteAgeMs = Date.now() - (Number(isRecord(ticker) ? ticker.timestamp : Number.NaN) || 0);
-    if (!Number.isFinite(initialQuoteAgeMs) || initialQuoteAgeMs > 2_000) {
+    const initialQuoteTimestamp = Number(isRecord(ticker) ? ticker.timestamp : Number.NaN);
+    // timestamp 가 없으면 `|| 0` 으로 계산해 지연이 56년(1.79e12ms)으로 찍히는 표시 버그가 있었다.
+    // 값이 없으면 null 로 두고 무조건 재조회한다(안전 기준 5초는 그대로).
+    const initialQuoteAgeMs = Number.isFinite(initialQuoteTimestamp)
+      ? Date.now() - initialQuoteTimestamp : null;
+    if (initialQuoteAgeMs === null || initialQuoteAgeMs > 2_000) {
       const [refreshedTicker, refreshedOrderbook] = await Promise.all([
         sendUpbitPayloadRequest(prepareUpbitExecutionTicker(plan.symbol), PREFLIGHT_TIMEOUT_MS).then(assertUpbitSuccess),
         sendUpbitPayloadRequest(prepareUpbitExecutionOrderbook(plan.symbol), PREFLIGHT_TIMEOUT_MS).then(assertUpbitSuccess),

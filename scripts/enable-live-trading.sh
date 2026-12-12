@@ -42,9 +42,9 @@ LIVE=(
 )
 
 if [ -n "$GROQ_KEY" ]; then
-  env "${LIVE[@]}" GROQ_API_KEY="$GROQ_KEY" pm2 restart "$APP_NAME" --update-env >/dev/null
+  env "${LIVE[@]}" GROQ_API_KEY="$GROQ_KEY" pm2 reload "$APP_NAME" --update-env >/dev/null
 else
-  env "${LIVE[@]}" pm2 restart "$APP_NAME" --update-env >/dev/null
+  env "${LIVE[@]}" pm2 reload "$APP_NAME" --update-env >/dev/null
 fi
 
 sleep 5
