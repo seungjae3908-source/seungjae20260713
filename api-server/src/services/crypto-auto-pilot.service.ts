@@ -115,9 +115,16 @@ function round(value: number): number {
   return Number(value.toFixed(digits));
 }
 
-/** 공개 시세만 사용한다. 실패는 신호 없음(skip)으로 처리하고 주문하지 않는다. */
+export const CRYPTO_AUTO_PILOT_TICK_TIMEOUT_MS = 90_000;
+export const CRYPTO_AUTO_PILOT_HTTP_TIMEOUT_MS = 10_000;
+
+/** 공개 시세만 사용한다. 실패는 신호 없음(skip)으로 처리하고 주문하지 않는다.
+ *  타임아웃이 없으면 응답이 멈춘 연결 하나가 파일럿 tick 전체를 영구히 잡아먹는다. */
 async function publicJson(url: string): Promise<unknown> {
-  const response = await fetch(url, { headers: { Accept: 'application/json' } });
+  const response = await fetch(url, {
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(CRYPTO_AUTO_PILOT_HTTP_TIMEOUT_MS),
+  });
   if (!response.ok) throw new Error(`CRYPTO_PILOT_PUBLIC_HTTP_${response.status}`);
   return response.json();
 }
@@ -218,9 +225,14 @@ const recentPlanForSymbol = (plans: TradingPlan[], symbol: string, nowMs: number
   plans.some((plan) => plan.symbol.toUpperCase() === symbol.toUpperCase()
     && nowMs - Date.parse(plan.createdAt) < CRYPTO_AUTO_PILOT_SYMBOL_COOLDOWN_MS);
 
-// 파일럿이 스스로 만든 계획만 센다. 대표님이 손으로 만든 계획이 한도를 잡아먹지 않게 한다.
+export const CRYPTO_AUTO_PILOT_PLAN_MARKER = 'CRYPTO_PILOT_CLOSED_CANDLE_ONLY';
+
+// 파일럿이 스스로 만든 계획만 센다. 대표님이 손으로 만든 계획(오너 검증 주문 등)이
+// 같은 strategyId 를 쓰더라도 일일 한도를 잡아먹지 않게 파일럿 마커까지 확인한다.
+// (실측 2026-12-12: 수동 검증 계획 6건이 한도 2건을 소진해 파일럿이 하루 종일 BLOCKED)
 const plansCreatedToday = (plans: TradingPlan[], nowMs: number) =>
   plans.filter((plan) => plan.strategyId === CRYPTO_AUTO_PILOT_STRATEGY_ID
+    && (plan.signalReasons ?? []).includes(CRYPTO_AUTO_PILOT_PLAN_MARKER)
     && new Date(plan.createdAt).toISOString().slice(0, 10)
     === new Date(nowMs).toISOString().slice(0, 10)).length;
 
@@ -373,10 +385,10 @@ export async function startCryptoAutoPilot(input: {
   const { decryptTradingCredentials } = await import('./trade-credential-vault.service');
   let running = false;
 
-  const tick = async () => {
-    if (running) return;
-    running = true;
-    try {
+  // 한 번의 tick 이 영구히 멈추면 자동매매가 조용히 죽는다(운영 실측 2026-12-12:
+  // 재기동 후 첫 tick 이 반환되지 않아 로그가 0줄, 이후 setInterval tick 은
+  // running=true 가드에 걸려 전부 무시됨). tick 전체에 상한을 두고 실패를 남긴다.
+  const runTickOnce = async () => {
       const fx = await readKrwPerUsdt();
       for (const userId of input.userIds) {
         const repository = input.repositoryFor?.(userId) ?? createServiceRoleTradingRepository(userId);
@@ -402,9 +414,26 @@ export async function startCryptoAutoPilot(input: {
         });
         if (result.status !== 'NO_ARM') log(result.status, { userId: userId.slice(0, 8), result });
       }
+  };
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    let watchdog: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        runTickOnce(),
+        new Promise<never>((_, reject) => {
+          watchdog = setTimeout(
+            () => reject(new Error('CRYPTO_PILOT_TICK_TIMEOUT')),
+            CRYPTO_AUTO_PILOT_TICK_TIMEOUT_MS,
+          );
+          watchdog.unref?.();
+        }),
+      ]);
     } catch (error) {
       log('tick failed', { error: error instanceof Error ? error.message.split(':')[0] : 'UNKNOWN' });
     } finally {
+      if (watchdog) clearTimeout(watchdog);
       running = false;
     }
   };
