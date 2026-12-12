@@ -589,7 +589,14 @@ export class TradeAutomationService {
     Object.assign(order, result.order);
     const escalationCodes: string[] = [];
     if (typeof metadata.errorCode === 'string') escalationCodes.push(metadata.errorCode);
-    if (order.state === 'RECOVERY_REQUIRED') {
+    // 주문이 RECOVERY_REQUIRED 라는 이유만으로 전역 긴급정지를 걸면 안 된다.
+    // 서버 재시작 대조(SERVER_RESTART_RECONCILIATION_REQUIRED)나 설정/권한 때문에
+    // 조회만 막힌 경우에도 전역 정지가 걸려, 아무도 누르지 않으면 자동매매가
+    // 조용히 멈춘다(24시간 운용 불가). 실제로 거래소에 주문을 보냈고 그 결과를
+    // 모르는 경우(orderSubmissionAttempted && submissionOutcome==='unknown')에만 건다.
+    if (order.state === 'RECOVERY_REQUIRED'
+      && metadata.orderSubmissionAttempted === true
+      && metadata.submissionOutcome === 'unknown') {
       escalationCodes.push('ORDER_STATE_UNKNOWN', 'EXECUTION_RECONCILIATION_FAILED');
     }
     if (escalationCodes.length > 0) {

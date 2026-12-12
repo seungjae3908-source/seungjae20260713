@@ -4566,4 +4566,34 @@ router.post('/recovery/scan', async (req: AuthenticatedRequest, res) => {
   } catch (error) { return errorResponse(res, error); }
 });
 
+router.post('/recovery/adjudicate', async (req: AuthenticatedRequest, res) => {
+  try {
+    // 운영자 수동 재판정: 설정/권한으로 한 번 manual 이 붙은 RECOVERY_REQUIRED 주문을
+    // 읽기 전용 거래소 조회로 다시 대조한다. 어떤 주문/취소도 전송하지 않는다.
+    if (req.body?.confirmation !== 'ADJUDICATE_RECOVERY_ORDER') {
+      throw new Error('RECOVERY_ADJUDICATE_CONFIRMATION_REQUIRED');
+    }
+    const orderId = String(req.body?.orderId ?? '').trim();
+    if (!orderId) throw new Error('RECOVERY_ADJUDICATE_ORDER_ID_REQUIRED');
+    const { userId, repository, execution } = context(req);
+    const order = await repository.getOrder(userId, orderId);
+    if (!order) throw new Error('TRADE_ORDER_NOT_FOUND');
+    if (order.state !== 'RECOVERY_REQUIRED') return res.json({ ok: true, changed: false, order });
+    const plan = await repository.getPlan(userId, order.planId);
+    if (!plan) throw new Error('TRADE_PLAN_NOT_FOUND');
+    // reconcile() 는 전달받은 order 객체를 제자리에서 갱신하므로(transition 의
+    // Object.assign), 변경 여부는 호출 전 스냅샷으로 판정해야 한다.
+    const before = { state: order.state, manualReviewRequired: order.manualReviewRequired === true };
+    const adjudicated = await execution.reconcile(userId, plan, order, { operatorAdjudication: true });
+    return res.json({
+      ok: true,
+      changed: adjudicated.state !== before.state
+        || (adjudicated.manualReviewRequired === true) !== before.manualReviewRequired,
+      order: adjudicated,
+      exchangeOrdersSubmitted: false,
+      ordersCancelled: 0,
+    });
+  } catch (error) { return errorResponse(res, error); }
+});
+
 export default router;

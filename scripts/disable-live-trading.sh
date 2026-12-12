@@ -23,6 +23,9 @@ OFF=(
   AUTO_TRADING=false
   LIVE_AUTOMATIC_TRADING_ENABLED=false
   MEMBER_AUTO_TRADING_LIVE_BACKGROUND_ENABLED=false
+  # 실거래 게이트가 닫히면 주문 복구 워커(읽기 전용)도 함께 멈춘다.
+  TRADE_RECOVERY_WORKER_ENABLED=false
+  TRADE_PRIVATE_RECOVERY_LOOKUP_ENABLED=false
 )
 
 if [ -n "$GROQ_KEY" ]; then

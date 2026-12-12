@@ -39,6 +39,12 @@ LIVE=(
   MEMBER_AUTO_TRADING_LIVE_BACKGROUND_ENABLED=true
   CRYPTO_AUTO_PILOT_ENABLED=true
   CRYPTO_AUTO_PILOT_USER_IDS=b4331ad7-fde3-444f-bdb3-a4de3cdbdbe4
+  # 주문 복구 워커(읽기 전용). RECOVERY_REQUIRED/미체결 주문을 거래소 GET 으로
+  # 자동 대조해 원장 드리프트를 스스로 정리한다. 주문/취소 전송은 0건이다.
+  # 5분 간격: 방금 제출된 주문이 in-flight 인 동안 claim 하지 않도록 여유를 둔다.
+  TRADE_RECOVERY_WORKER_ENABLED=true
+  TRADE_PRIVATE_RECOVERY_LOOKUP_ENABLED=true
+  TRADE_RECOVERY_INTERVAL_MS=300000
 )
 
 if [ -n "$GROQ_KEY" ]; then

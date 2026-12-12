@@ -1418,6 +1418,8 @@ export class TradeExecutionService {
           errorCode: 'POST_ORDER_QUERY_FAILED',
           submissionAttemptId: order.submissionAttemptId,
           submissionOutcome: 'unknown',
+          // 주문은 실제로 전송됐고 조회만 실패한 경우다(결과 불명) → 전역 정지 대상.
+          orderSubmissionAttempted: true,
           recoveryRequired: true,
           orderResubmitted: false,
         });
@@ -1453,8 +1455,13 @@ export class TradeExecutionService {
     }
   }
 
-  async reconcile(userId: string, plan: TradingPlan, order: TradingOrder) {
-    return this.recovery.reconcile(userId, plan, order);
+  async reconcile(
+    userId: string,
+    plan: TradingPlan,
+    order: TradingOrder,
+    options: { operatorAdjudication?: boolean } = {},
+  ) {
+    return this.recovery.reconcile(userId, plan, order, options);
   }
 
   async cancel(userId: string, plan: TradingPlan, order: TradingOrder) {

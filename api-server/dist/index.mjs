@@ -5251,7 +5251,7 @@ function partitionAutomaticLiveProviderPositions(snapshot3, owned) {
     if (!finite26(position.quantity)) throw new Error("BACKGROUND_LIVE_PROVIDER_POSITION_QUANTITY_UNAVAILABLE");
     if (position.quantity === 0) continue;
     if (snapshot3.provider !== "bitget" && position.quantity < 0) throw new Error("BACKGROUND_LIVE_CASH_SHORT_POSITION_FORBIDDEN");
-    const key3 = `${position.market.toUpperCase()}:${symbolKey(position.symbol)}`;
+    const key3 = `${position.market.toUpperCase()}:${symbolKey(position.symbol)}${snapshot3.provider === "bitget" ? `:${String(position.side ?? "").toLowerCase()}` : ""}`;
     if (!symbolKey(position.symbol) || seen.has(key3)) throw new Error("BACKGROUND_LIVE_PROVIDER_POSITION_AMBIGUOUS");
     seen.add(key3);
     const matches2 = owned.filter(({ plan }) => sameInstrument(plan, snapshot3.provider, position));
@@ -13622,23 +13622,24 @@ var HEADERS = {
   Accept: "application/json",
   "Accept-Encoding": "gzip, deflate"
 };
+async function loadCikMap() {
+  const data2 = await fetchJson3(
+    "https://www.sec.gov/files/company_tickers.json",
+    { provider: "sec-edgar", headers: HEADERS }
+  );
+  const byTicker = {};
+  for (const key3 of Object.keys(data2)) {
+    const entry = data2[key3];
+    byTicker[entry.ticker.toUpperCase()] = String(entry.cik_str).padStart(10, "0");
+  }
+  return byTicker;
+}
 async function getCikByTicker(ticker) {
-  const map = await cached("sec:tickermap", TTL.mapping, async () => {
-    const data2 = await fetchJson3(
-      "https://www.sec.gov/files/company_tickers.json",
-      { provider: "sec-edgar", headers: HEADERS }
-    );
-    const byTicker = /* @__PURE__ */ new Map();
-    for (const key3 of Object.keys(data2)) {
-      const entry = data2[key3];
-      byTicker.set(
-        entry.ticker.toUpperCase(),
-        String(entry.cik_str).padStart(10, "0")
-      );
-    }
-    return byTicker;
+  const map = await cached("sec:tickermap", TTL.mapping, loadCikMap, {
+    // 과거 Map 직렬화 사고로 {} 가 캐시에 남아 있을 수 있으므로 빈 맵은 미스로 취급한다.
+    acceptCached: (value2) => value2 != null && Object.keys(value2).length > 0
   });
-  const cik = map.get(ticker.toUpperCase());
+  const cik = map[ticker.toUpperCase()];
   if (!cik) {
     throw new ProviderError("UNAVAILABLE", "sec-edgar", `no CIK for ${ticker}`);
   }
@@ -55829,7 +55830,11 @@ var TradeAutomationService = class {
     assertOrderTransition(from, toState);
     const next = { ...order, state: toState, updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
     if (typeof metadata.exchangeOrderId === "string") next.exchangeOrderId = metadata.exchangeOrderId;
-    if (typeof metadata.filledQuantity === "number") next.filledQuantity = metadata.filledQuantity;
+    if (typeof metadata.filledQuantity === "number") {
+      next.filledQuantity = metadata.filledQuantity;
+      const requested = Number.isFinite(Number(next.requestedQuantity)) ? Number(next.requestedQuantity) : Number(metadata.filledQuantity);
+      next.remainingQuantity = Math.max(0, requested - Number(metadata.filledQuantity));
+    }
     if (typeof metadata.averageFillPrice === "number") next.averageFillPrice = metadata.averageFillPrice;
     if (typeof metadata.feeAmount === "number" && Number.isFinite(metadata.feeAmount) && metadata.feeAmount >= 0) next.feeAmount = metadata.feeAmount;
     if (typeof metadata.feeCurrency === "string" && metadata.feeCurrency.trim()) next.feeCurrency = metadata.feeCurrency.trim().toUpperCase();
@@ -55922,7 +55927,7 @@ var TradeAutomationService = class {
     Object.assign(order, result2.order);
     const escalationCodes = [];
     if (typeof metadata.errorCode === "string") escalationCodes.push(metadata.errorCode);
-    if (order.state === "RECOVERY_REQUIRED") {
+    if (order.state === "RECOVERY_REQUIRED" && metadata.orderSubmissionAttempted === true && metadata.submissionOutcome === "unknown") {
       escalationCodes.push("ORDER_STATE_UNKNOWN", "EXECUTION_RECONCILIATION_FAILED");
     }
     if (escalationCodes.length > 0) {
@@ -58146,6 +58151,20 @@ var BASE_URLS = {
   toss: "https://openapi.tossinvest.com"
 };
 var QUANTITY_EPSILON = 1e-12;
+var CONFIG_RECOVERABLE_RECOVERY_BLOCKS = /* @__PURE__ */ new Set([
+  "SPOT_LIVE_EXECUTION_AUTHORITY_MISMATCH",
+  "FUTURES_LIVE_EXECUTION_AUTHORITY_MISMATCH",
+  "SPOT_LIVE_PROVIDER_GATE_OFF",
+  "LIVE_TRADING_OFF",
+  "ORDER_EXECUTION_ENABLED_OFF",
+  "LIVE_TRADING_ACTIVATION_APPROVED_OFF",
+  "SPOT_LIVE_LIMITED_ACTIVATION_APPROVED_OFF",
+  "REAL_ORDER_ENABLED_OFF",
+  "PRIVATE_TRADING_API_ALLOWED_OFF"
+]);
+function configRecoverableRecoveryBlock(code) {
+  return CONFIG_RECOVERABLE_RECOVERY_BLOCKS.has(code) || code.startsWith("SPOT_LIVE_CAPABILITY_MISSING_") || code.startsWith("FUTURES_LIVE_CAPABILITY_MISSING_");
+}
 function isRecord6(value2) {
   return Boolean(value2) && typeof value2 === "object" && !Array.isArray(value2);
 }
@@ -58573,11 +58592,19 @@ var TradeOrderRecoveryService = class {
     this.automation = new TradeAutomationService(repository);
   }
   automation;
-  async reconcile(userId, plan, order) {
+  /**
+   * operatorAdjudication: 운영자가 명시적으로 재판정을 요청한 경우에만 manualReviewRequired
+   * 플래그를 넘겨 읽기 전용 거래소 조회를 다시 수행한다. 이 경로가 없으면 설정/권한 문제로
+   * 한 번 manual 이 붙은 주문은(예: 12/09 SPOT_LIVE_EXECUTION_AUTHORITY_MISMATCH) 영원히
+   * 원장에 남아 24시간 운용 중 계획이 SUBMITTED 로 고착된다. 조회는 GET 전용이며
+   * 어떤 주문/취소도 전송하지 않는다(assertReadonlyOrderRecoveryRequest 강제).
+   */
+  async reconcile(userId, plan, order, options = {}) {
     if (order.userId !== userId || plan.userId !== userId || order.planId !== plan.id) throw new Error("USER_SCOPE_MISMATCH");
     if (order.state !== "RECOVERY_REQUIRED") return order;
     const contractAdjudication = order.manualReviewRequired && plan.exchange === "upbit" && order.retryCount < 3 && order.lastErrorCode === "UPBIT_QUOTE_ORDER_CONTRACT_MISMATCH";
-    if (order.manualReviewRequired && !contractAdjudication) return order;
+    const operatorOverride = options.operatorAdjudication === true && order.manualReviewRequired === true && order.lastErrorCode !== "UPBIT_QUOTE_ORDER_CONTRACT_MISMATCH";
+    if (order.manualReviewRequired && !contractAdjudication && !operatorOverride) return order;
     if (order.nextRetryAt && Date.parse(order.nextRetryAt) > Date.now()) return order;
     const connection = await this.repository.getConnection(userId, plan.exchange);
     if (!connection?.configured || !connection.encryptedCredentials) {
@@ -58591,11 +58618,8 @@ var TradeOrderRecoveryService = class {
     }
     const readCapability = liveCapabilityDecision(plan.exchange, "OPEN_ORDER_READ");
     if (!readCapability.allowed) {
-      return this.pending(
-        order,
-        readCapability.blockCodes[0] ?? "SPOT_LIVE_OPEN_ORDER_READ_CAPABILITY_BLOCKED",
-        true
-      );
+      const blockCode = readCapability.blockCodes[0] ?? "SPOT_LIVE_OPEN_ORDER_READ_CAPABILITY_BLOCKED";
+      return this.pending(order, blockCode, !configRecoverableRecoveryBlock(blockCode));
     }
     if (plan.exchange === "kiwoom" && !kiwoomRecoveryOrderIdentityValid(plan, order)) {
       return this.pending(
@@ -58777,6 +58801,10 @@ var TradeOrderRecoveryService = class {
         manualReviewRequired: requiresReview,
         cancellationIntent: Boolean(order.cancelRequestClaimId || order.cancelRequestedAt),
         submissionOutcome: "unknown",
+        // 설정/권한 때문에 조회 자체가 막힌 경우까지 전역 긴급정지를 걸면
+        // 아무도 누르지 않는 한 자동매매가 영구히 멈춘다(24시간 운용 불가).
+        // 실제 주문 결과를 확인하려다 실패한 경우에만 전역 정지 대상으로 둔다.
+        orderSubmissionAttempted: !configRecoverableRecoveryBlock(errorCode5),
         recoveryRequired: true,
         orderResubmitted: false
       }
@@ -61218,6 +61246,8 @@ var TradeExecutionService = class {
           errorCode: "POST_ORDER_QUERY_FAILED",
           submissionAttemptId: order.submissionAttemptId,
           submissionOutcome: "unknown",
+          // 주문은 실제로 전송됐고 조회만 실패한 경우다(결과 불명) → 전역 정지 대상.
+          orderSubmissionAttempted: true,
           recoveryRequired: true,
           orderResubmitted: false
         });
@@ -61252,8 +61282,8 @@ var TradeExecutionService = class {
       });
     }
   }
-  async reconcile(userId, plan, order) {
-    return this.recovery.reconcile(userId, plan, order);
+  async reconcile(userId, plan, order, options = {}) {
+    return this.recovery.reconcile(userId, plan, order, options);
   }
   async cancel(userId, plan, order) {
     return this.cancelService.cancel(userId, plan, order);
@@ -78719,6 +78749,32 @@ router26.post("/recovery/scan", async (req2, res) => {
       manualReviewRequired: orders.filter((order) => order.manualReviewRequired).length,
       orders,
       exchangeOrdersSubmitted: false
+    });
+  } catch (error) {
+    return errorResponse(res, error);
+  }
+});
+router26.post("/recovery/adjudicate", async (req2, res) => {
+  try {
+    if (req2.body?.confirmation !== "ADJUDICATE_RECOVERY_ORDER") {
+      throw new Error("RECOVERY_ADJUDICATE_CONFIRMATION_REQUIRED");
+    }
+    const orderId = String(req2.body?.orderId ?? "").trim();
+    if (!orderId) throw new Error("RECOVERY_ADJUDICATE_ORDER_ID_REQUIRED");
+    const { userId, repository, execution } = context(req2);
+    const order = await repository.getOrder(userId, orderId);
+    if (!order) throw new Error("TRADE_ORDER_NOT_FOUND");
+    if (order.state !== "RECOVERY_REQUIRED") return res.json({ ok: true, changed: false, order });
+    const plan = await repository.getPlan(userId, order.planId);
+    if (!plan) throw new Error("TRADE_PLAN_NOT_FOUND");
+    const before = { state: order.state, manualReviewRequired: order.manualReviewRequired === true };
+    const adjudicated = await execution.reconcile(userId, plan, order, { operatorAdjudication: true });
+    return res.json({
+      ok: true,
+      changed: adjudicated.state !== before.state || adjudicated.manualReviewRequired === true !== before.manualReviewRequired,
+      order: adjudicated,
+      exchangeOrdersSubmitted: false,
+      ordersCancelled: 0
     });
   } catch (error) {
     return errorResponse(res, error);

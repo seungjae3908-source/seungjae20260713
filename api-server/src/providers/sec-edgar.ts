@@ -20,23 +20,29 @@ interface TickerMapEntry {
   title: string;
 }
 
+// 주의: cached() 는 TTL.mapping(24h) >= 5분이면 Supabase market_cache 에
+// jsonb 로 영속화한다. Map 인스턴스는 JSON 직렬화 시 {} 가 되어 캐시 적중 시
+// map.get 이 사라진다(실측: "TypeError: map.get is not a function" 로
+// 미국주식 공시/재무 피드가 전부 실패). 반드시 JSON-안전한 plain object 로 저장한다.
+async function loadCikMap(): Promise<Record<string, string>> {
+  const data = await fetchJson<Record<string, TickerMapEntry>>(
+    'https://www.sec.gov/files/company_tickers.json',
+    { provider: 'sec-edgar', headers: HEADERS },
+  );
+  const byTicker: Record<string, string> = {};
+  for (const key of Object.keys(data)) {
+    const entry = data[key];
+    byTicker[entry.ticker.toUpperCase()] = String(entry.cik_str).padStart(10, '0');
+  }
+  return byTicker;
+}
+
 async function getCikByTicker(ticker: string): Promise<string> {
-  const map = await cached('sec:tickermap', TTL.mapping, async () => {
-    const data = await fetchJson<Record<string, TickerMapEntry>>(
-      'https://www.sec.gov/files/company_tickers.json',
-      { provider: 'sec-edgar', headers: HEADERS },
-    );
-    const byTicker = new Map<string, string>();
-    for (const key of Object.keys(data)) {
-      const entry = data[key];
-      byTicker.set(
-        entry.ticker.toUpperCase(),
-        String(entry.cik_str).padStart(10, '0'),
-      );
-    }
-    return byTicker;
+  const map = await cached('sec:tickermap', TTL.mapping, loadCikMap, {
+    // 과거 Map 직렬화 사고로 {} 가 캐시에 남아 있을 수 있으므로 빈 맵은 미스로 취급한다.
+    acceptCached: (value) => value != null && Object.keys(value).length > 0,
   });
-  const cik = map.get(ticker.toUpperCase());
+  const cik = map[ticker.toUpperCase()];
   if (!cik) {
     throw new ProviderError('UNAVAILABLE', 'sec-edgar', `no CIK for ${ticker}`);
   }

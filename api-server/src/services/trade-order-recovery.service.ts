@@ -42,6 +42,27 @@ const BASE_URLS = {
 
 const QUANTITY_EPSILON = 1e-12;
 
+// 거래소 조회가 "설정/권한" 때문에 막힌 경우를 나타내는 차단 코드.
+// 이런 코드는 운영자가 env/정책을 되돌리면 즉시 정상화될 수 있으므로
+// 영구 수동 검토로 고정하지 않고 제한 재시도를 예약한다.
+const CONFIG_RECOVERABLE_RECOVERY_BLOCKS = new Set<string>([
+  'SPOT_LIVE_EXECUTION_AUTHORITY_MISMATCH',
+  'FUTURES_LIVE_EXECUTION_AUTHORITY_MISMATCH',
+  'SPOT_LIVE_PROVIDER_GATE_OFF',
+  'LIVE_TRADING_OFF',
+  'ORDER_EXECUTION_ENABLED_OFF',
+  'LIVE_TRADING_ACTIVATION_APPROVED_OFF',
+  'SPOT_LIVE_LIMITED_ACTIVATION_APPROVED_OFF',
+  'REAL_ORDER_ENABLED_OFF',
+  'PRIVATE_TRADING_API_ALLOWED_OFF',
+]);
+
+function configRecoverableRecoveryBlock(code: string): boolean {
+  return CONFIG_RECOVERABLE_RECOVERY_BLOCKS.has(code)
+    || code.startsWith('SPOT_LIVE_CAPABILITY_MISSING_')
+    || code.startsWith('FUTURES_LIVE_CAPABILITY_MISSING_');
+}
+
 function isRecord(value: unknown): value is ExchangePayload {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
@@ -536,7 +557,19 @@ export class TradeOrderRecoveryService {
     this.automation = new TradeAutomationService(repository);
   }
 
-  async reconcile(userId: string, plan: TradingPlan, order: TradingOrder) {
+  /**
+   * operatorAdjudication: 운영자가 명시적으로 재판정을 요청한 경우에만 manualReviewRequired
+   * 플래그를 넘겨 읽기 전용 거래소 조회를 다시 수행한다. 이 경로가 없으면 설정/권한 문제로
+   * 한 번 manual 이 붙은 주문은(예: 12/09 SPOT_LIVE_EXECUTION_AUTHORITY_MISMATCH) 영원히
+   * 원장에 남아 24시간 운용 중 계획이 SUBMITTED 로 고착된다. 조회는 GET 전용이며
+   * 어떤 주문/취소도 전송하지 않는다(assertReadonlyOrderRecoveryRequest 강제).
+   */
+  async reconcile(
+    userId: string,
+    plan: TradingPlan,
+    order: TradingOrder,
+    options: { operatorAdjudication?: boolean } = {},
+  ) {
     if (order.userId !== userId || plan.userId !== userId || order.planId !== plan.id) throw new Error('USER_SCOPE_MISMATCH');
     if (order.state !== 'RECOVERY_REQUIRED') return order;
     // An adjudication for an already-flagged quote-amount contract violation may
@@ -545,7 +578,10 @@ export class TradeOrderRecoveryService {
     const contractAdjudication = order.manualReviewRequired
       && plan.exchange === 'upbit' && order.retryCount < 3
       && order.lastErrorCode === 'UPBIT_QUOTE_ORDER_CONTRACT_MISMATCH';
-    if (order.manualReviewRequired && !contractAdjudication) return order;
+    const operatorOverride = options.operatorAdjudication === true
+      && order.manualReviewRequired === true
+      && order.lastErrorCode !== 'UPBIT_QUOTE_ORDER_CONTRACT_MISMATCH';
+    if (order.manualReviewRequired && !contractAdjudication && !operatorOverride) return order;
     if (order.nextRetryAt && Date.parse(order.nextRetryAt) > Date.now()) return order;
 
     const connection = await this.repository.getConnection(userId, plan.exchange);
@@ -560,11 +596,10 @@ export class TradeOrderRecoveryService {
     }
     const readCapability = liveCapabilityDecision(plan.exchange, 'OPEN_ORDER_READ');
     if (!readCapability.allowed) {
-      return this.pending(
-        order,
-        readCapability.blockCodes[0] ?? 'SPOT_LIVE_OPEN_ORDER_READ_CAPABILITY_BLOCKED',
-        true,
-      );
+      const blockCode = readCapability.blockCodes[0] ?? 'SPOT_LIVE_OPEN_ORDER_READ_CAPABILITY_BLOCKED';
+      // 설정/권한(env) 때문에 막힌 조회는 복구 가능성이 있으므로 재시도 예약,
+      // 그 외(공급자 미지원·하드 거부)는 즉시 수동 검토로 남긴다.
+      return this.pending(order, blockCode, !configRecoverableRecoveryBlock(blockCode));
     }
     if (plan.exchange === 'kiwoom' && !kiwoomRecoveryOrderIdentityValid(plan, order)) {
       return this.pending(
@@ -743,6 +778,10 @@ export class TradeOrderRecoveryService {
         manualReviewRequired: requiresReview,
         cancellationIntent: Boolean(order.cancelRequestClaimId || order.cancelRequestedAt),
         submissionOutcome: 'unknown',
+        // 설정/권한 때문에 조회 자체가 막힌 경우까지 전역 긴급정지를 걸면
+        // 아무도 누르지 않는 한 자동매매가 영구히 멈춘다(24시간 운용 불가).
+        // 실제 주문 결과를 확인하려다 실패한 경우에만 전역 정지 대상으로 둔다.
+        orderSubmissionAttempted: !configRecoverableRecoveryBlock(errorCode),
         recoveryRequired: true,
         orderResubmitted: false,
       },

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canonicalAutomaticLivePositions } from './automatic-live-position-isolation.service';
+import { canonicalAutomaticLivePositions, partitionAutomaticLiveProviderPositions } from './automatic-live-position-isolation.service';
 import { completeTradingHistory } from './trade-history-completeness.service';
 import type { TradingPlan, TradingOrder } from './trade-automation.types';
 
@@ -82,4 +82,24 @@ test('indexed exit graph rejects multi-parent, foreign-owner and over-close fill
   assert.throws(() => canonicalAutomaticLivePositions([entry, exit], [fill, order('close', exit, 11)]),
     /EXIT_QUANTITY_DRIFT/);
   assert.deepEqual(canonicalAutomaticLivePositions([entry, exit], [fill, order('close', exit, 10)]), []);
+});
+
+test('bitget hedge mode: same symbol long and short are two distinct positions, not ambiguity', () => {
+  // 회귀 방지: 심볼만으로 중복을 판정하면 헤지 모드의 long+short 가
+  // BACKGROUND_LIVE_PROVIDER_POSITION_AMBIGUOUS 로 오판되어 보유 원장이
+  // 영구히 UNRESOLVED 가 된다(실측 FIGHTUSDT 2건).
+  const position = (side: string, quantity: number) => ({
+    market: 'BITGET', symbol: 'FIGHTUSDT', displayName: null, quantity,
+    availableQuantity: quantity, averageEntryPrice: 0.03, currentPrice: 0.0295,
+    marketValue: null, unrealizedPnl: null, unrealizedPnlPercent: null,
+    leverage: 3, liquidationPrice: null, marginMode: 'isolated', side,
+  });
+  const snapshot = { provider: 'bitget' as const, positions: [position('long', 32), position('short', 10214)] };
+  const partition = partitionAutomaticLiveProviderPositions(snapshot, []);
+  assert.equal(partition.manualProtected.length, 2);
+  assert.equal(partition.automaticOwned.length, 0);
+  // 같은 side 가 중복으로 오면 여전히 모호성으로 막아야 한다.
+  assert.throws(() => partitionAutomaticLiveProviderPositions(
+    { provider: 'bitget', positions: [position('long', 32), position('long', 10214)] }, []),
+  /POSITION_AMBIGUOUS/);
 });

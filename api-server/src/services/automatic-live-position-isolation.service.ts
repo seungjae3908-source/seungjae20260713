@@ -116,7 +116,11 @@ export function partitionAutomaticLiveProviderPositions(
     // reconciliation, never permission to buy into or sell a manual holding.
     if (position.quantity === 0) continue;
     if (snapshot.provider !== 'bitget' && position.quantity < 0) throw new Error('BACKGROUND_LIVE_CASH_SHORT_POSITION_FORBIDDEN');
-    const key = `${position.market.toUpperCase()}:${symbolKey(position.symbol)}`;
+    const key = `${position.market.toUpperCase()}:${symbolKey(position.symbol)}${snapshot.provider === 'bitget'
+      // 비트겟은 hedge_mode 를 쓰므로 같은 심볼에 long/short 포지션이 동시에 존재한다.
+      // 심볼만으로 중복을 판정하면 정상적인 헤지 포지션이 AMBIGUOUS 로 오판되어
+      // 보유 원장이 영구히 UNRESOLVED 가 된다(실측: FIGHTUSDT long+short).
+      ? `:${String(position.side ?? '').toLowerCase()}` : ''}`;
     if (!symbolKey(position.symbol) || seen.has(key)) throw new Error('BACKGROUND_LIVE_PROVIDER_POSITION_AMBIGUOUS');
     seen.add(key);
     const matches = owned.filter(({ plan }) => sameInstrument(plan, snapshot.provider, position));
