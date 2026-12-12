@@ -56,7 +56,7 @@ test('futures live create requires exact Bitget limited authority and read prere
   assert.ok(missingRead.blockCodes.includes('FUTURES_LIVE_CAPABILITY_MISSING_OPEN_ORDER_READ'));
 });
 
-test('futures live rejects non-Bitget, crossed margin, and leverage outside 2x-7x', () => {
+test('futures live rejects non-Bitget, crossed margin, and leverage outside 2x-10x', () => {
   const nonBitget = futuresLiveCapabilityDecision({
     exchange: 'upbit',
     capability: 'ORDER_CREATE',
@@ -82,7 +82,7 @@ test('futures live rejects non-Bitget, crossed margin, and leverage outside 2x-7
   assert.equal(maxAllowed.allowed, true);
 
   const leverage = futuresLivePlanCapabilityDecision(
-    plan({ leverage: 8 }),
+    plan({ leverage: 11 }),
     'ORDER_CREATE',
     environment(),
   );

@@ -90,7 +90,7 @@ export function normalizeTradingPolicy(
   const leverage = input.bitgetLeverage == null
     ? DEFAULT_TRADING_POLICY.bitgetLeverage
     : Number(input.bitgetLeverage);
-  // 저장 계약: 정책에 저장되는 레버리지는 항상 역할 상한(회원 3x/관리자 7x) 이내다.
+  // 저장 계약: 정책에 저장되는 레버리지는 항상 역할 상한(회원·관리자 10x) 이내다.
   // 거래소 상한을 넘는 요청은 API 계층에서 먼저 상한으로 캐핑한 뒤 이 함수에 들어온다.
   if (!Number.isInteger(leverage)
     || leverage < PRODUCTION_MIN_BITGET_LEVERAGE
@@ -164,8 +164,8 @@ export function normalizeTradingPolicy(
       : Math.round(clampNumber(input.maxDailyOrders, 1, 100, 0)),
     maxConsecutiveLosses: Math.round(clampNumber(input.maxConsecutiveLosses, 1, 20, DEFAULT_TRADING_POLICY.maxConsecutiveLosses)),
     // Stored policies from before role-scoped leverage are read fail-closed.
-    // Administrator 4x-7x values remain exact; member values above 3x are
-    // reduced to the member ceiling before any Paper or Live worker sees them.
+    // Administrator and member 1x-10x values are stored exact; anything above
+    // the role ceiling is reduced before any Paper or Live worker sees it.
     bitgetLeverage: Math.min(leverage, maximumBitgetLeverage) as BitgetLeverage,
     riskOptimizationEnabled: input.riskOptimizationEnabled !== false,
     pilotStage,

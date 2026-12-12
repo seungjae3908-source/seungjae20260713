@@ -11,6 +11,18 @@ function normalized(overrides: Record<string, unknown> = {}) {
   } as never);
 }
 
+test('시장별 투입자본은 100만원 상한을 넘지 못한다', () => {
+  const current = normalized({ maxAssetClassKrw: { domestic_stock: 900_000, us_stock: 900_000, crypto_spot: 900_000, crypto_futures: 900_000 } });
+  const candidate = normalized({
+    totalCapitalKrw: 10_000_000,
+    maxAssetClassKrw: { domestic_stock: 5_000_000, us_stock: 5_000_000, crypto_spot: 5_000_000, crypto_futures: 5_000_000 },
+  });
+  const enforced = enforceMemberTradingPolicy(candidate, current);
+  for (const key of ['domestic_stock', 'us_stock', 'crypto_spot', 'crypto_futures'] as const) {
+    assert.equal(enforced.maxAssetClassKrw[key], 1_000_000);
+  }
+});
+
 test('member policy save never relaxes stricter hidden safety limits', () => {
   const current = normalized({
     maxInstrumentKrw: 400_000,
@@ -36,7 +48,10 @@ test('member policy save never relaxes stricter hidden safety limits', () => {
   const enforced = enforceMemberTradingPolicy(candidate, current);
 
   assert.equal(enforced.maxInstrumentKrw, 400_000);
-  assert.deepEqual(enforced.maxAssetClassKrw, current.maxAssetClassKrw);
+  // 시장별 투입자본은 총자본·100만원 상한 안에서 올릴 수 있다(설정값이 저장되도록).
+  assert.deepEqual(enforced.maxAssetClassKrw, {
+    domestic_stock: 1_000_000, us_stock: 1_000_000, crypto_spot: 1_000_000, crypto_futures: 1_000_000,
+  });
   assert.equal(enforced.weeklyLossLimitPercent, 4);
   assert.deepEqual(enforced.riskPerTradePercent, current.riskPerTradePercent);
   assert.equal(enforced.totalDailyLossLimitPercent, 0.5);

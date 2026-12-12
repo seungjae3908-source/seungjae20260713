@@ -93,7 +93,7 @@ test('업비트 현물에 레버리지가 붙으면 거부한다', () => {
   assert.equal(decision.reasonCode, 'OWNER_LIVE_VERIFICATION_SPOT_LEVERAGE_NOT_APPLICABLE');
 });
 
-test('비트겟은 격리마진 + 2~7배만 허용한다', () => {
+test('비트겟은 격리마진 + 2~10배만 허용한다', () => {
   const bitget = (over: Record<string, unknown> = {}) => upbitPlan({
     exchange: 'bitget', market: 'USDT-FUTURES', leverage: 3, marginMode: 'isolated', ...over,
   });
@@ -103,7 +103,7 @@ test('비트겟은 격리마진 + 2~7배만 허용한다', () => {
     'OWNER_LIVE_VERIFICATION_ISOLATED_MARGIN_REQUIRED',
   );
   assert.equal(
-    ownerVerificationOrderDecision(bitget({ leverage: 8 }), baseEnv()).reasonCode,
+    ownerVerificationOrderDecision(bitget({ leverage: 11 }), baseEnv()).reasonCode,
     'OWNER_LIVE_VERIFICATION_LEVERAGE_INVALID',
   );
 });

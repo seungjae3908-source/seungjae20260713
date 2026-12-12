@@ -87,7 +87,7 @@ export function cryptoLiveArmDecision(
   }
   if (plan.marginMode !== 'isolated') return { allowed: false, blockCode: 'CRYPTO_LIVE_ARM_ISOLATED_MARGIN_REQUIRED' };
   const leverage = Number(plan.leverage);
-  if (!Number.isInteger(leverage) || leverage < 2 || leverage > 7) {
+  if (!Number.isInteger(leverage) || leverage < 2 || leverage > 10) {
     return { allowed: false, blockCode: 'CRYPTO_LIVE_ARM_LEVERAGE_INVALID' };
   }
   return { allowed: true, blockCode: null };

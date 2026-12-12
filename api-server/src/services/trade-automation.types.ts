@@ -117,7 +117,7 @@ export function capBitgetLeverage(requested: number, roleMaximum: number): numbe
   const lower = PRODUCTION_MIN_BITGET_LEVERAGE;
   return Math.max(lower, Math.min(Math.trunc(requested), upper));
 }
-export const BITGET_LEVERAGE_OPTIONS: readonly BitgetLeverage[] = Object.freeze([1, 2, 3, 4, 5, 6, 7] as const);
+export const BITGET_LEVERAGE_OPTIONS: readonly BitgetLeverage[] = Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const);
 export function isBitgetLeverage(value: unknown): value is BitgetLeverage {
   return typeof value === 'number' && Number.isInteger(value)
     && value >= PRODUCTION_MIN_BITGET_LEVERAGE && value <= PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE;

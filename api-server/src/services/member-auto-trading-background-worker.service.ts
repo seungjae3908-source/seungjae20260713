@@ -1858,7 +1858,7 @@ export function assertCanonicalLiveProviderPositions(
 export function liveProviderSnapshotReadyForAutomaticWarmup(
   snapshot: CanonicalAccountSnapshot,
   owned: readonly AutomaticLiveOwnedPosition[],
-  maximumLeverage = 7,
+  maximumLeverage = 10,
 ) {
   try {
     assertAutomaticLiveSnapshotIsolation(snapshot, owned, maximumLeverage);

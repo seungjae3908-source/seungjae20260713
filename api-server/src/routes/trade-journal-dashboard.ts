@@ -33,6 +33,23 @@ type ClosedTrade = {
   strategy: string | null;
 };
 
+export type LaneKey = 'domestic_stock' | 'us_stock' | 'crypto_spot' | 'crypto_futures';
+const LANE_KEYS: readonly LaneKey[] = ['domestic_stock', 'us_stock', 'crypto_spot', 'crypto_futures'];
+
+/**
+ * 거래 기록의 시장 표기를 4시장 키로 정규화한다.
+ * 기록마다 표기가 달라서(USDT-FUTURES / KRW / KR / US / CRYPTO_SPOT ...) 한 곳에서 맞춘다.
+ */
+export function laneOfMarket(value: string | null | undefined): LaneKey | null {
+  const raw = String(value ?? '').trim().toUpperCase();
+  if (!raw) return null;
+  if (raw.includes('FUTURE') || raw.includes('BITGET') || raw.endsWith('USDT')) return 'crypto_futures';
+  if (raw === 'KRW' || raw.includes('UPBIT') || raw.includes('SPOT')) return 'crypto_spot';
+  if (raw === 'KR' || raw === 'KRX' || raw.includes('DOMESTIC') || raw.includes('KOSPI') || raw.includes('KOSDAQ')) return 'domestic_stock';
+  if (raw === 'US' || raw.includes('NASDAQ') || raw.includes('NYSE') || raw.includes('US_STOCK')) return 'us_stock';
+  return null;
+}
+
 const finite = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) ? value : null;
 const text = (value: unknown): string | null =>
@@ -76,6 +93,8 @@ router.get('/journal-dashboard', async (req: any, res: any) => {
     const accessToken = req.accessToken as string | undefined;
     if (!memberId || !accessToken) return res.status(401).json({ ok: false, error: 'LOGIN_REQUIRED' });
 
+    const requestedLane = String(req.query.market ?? '').trim();
+    const laneFilter = (LANE_KEYS as readonly string[]).includes(requestedLane) ? requestedLane as LaneKey : null;
     const page = Math.max(1, Number.parseInt(String(req.query.page ?? '1'), 10) || 1);
     const pageSize = Math.min(PAGE_SIZE_MAX, Math.max(1,
       Number.parseInt(String(req.query.pageSize ?? String(PAGE_SIZE_DEFAULT)), 10) || PAGE_SIZE_DEFAULT));
@@ -129,6 +148,8 @@ router.get('/journal-dashboard', async (req: any, res: any) => {
       if (order.state !== 'FILLED') continue;
       const plan = planById.get(order.planId);
       if (!plan) continue;
+      // 이 화면은 '자동매매가 한 것'만 보여준다. 수동/승인주문 체결은 제외한다.
+      if (plan.executionMode !== 'automatic') continue;
       closed.push({
         id: String(order.id),
         time: String(order.updatedAt ?? order.createdAt ?? new Date().toISOString()),
@@ -147,26 +168,36 @@ router.get('/journal-dashboard', async (req: any, res: any) => {
 
     closed.sort((a, b) => timeOf(b.time) - timeOf(a.time));
 
+    // 4시장 분리: 이 화면은 현재 탭의 시장 기록만 본다.
+    const scoped = laneFilter ? closed.filter((trade) => laneOfMarket(trade.market) === laneFilter) : closed;
+
     // 통계는 손익을 아는 청산 거래만 사용한다.
-    const pnlKnown = closed.filter((trade) => trade.pnlKrw != null);
+    const pnlKnown = scoped.filter((trade) => trade.pnlKrw != null);
     const since24h = Date.now() - 24 * 60 * 60 * 1000;
     const recent = pnlKnown.filter((trade) => timeOf(trade.time) >= since24h);
     const sumOf = (rows: ClosedTrade[]) => rows.reduce((sum, trade) => sum + (trade.pnlKrw ?? 0), 0);
     const winCount = (rows: ClosedTrade[]) => rows.filter((trade) => (trade.pnlKrw ?? 0) > 0).length;
 
     const totalPnl = pnlKnown.length ? sumOf(pnlKnown) : null;
-    const startCapitalKrw = finite((policy as any)?.totalCapitalKrw);
+    // 시작 자금은 '이 화면 시장(레인)의 투입자본'이다. 환경설정 자동매매 팝업이
+    // 저장하는 maxAssetClassKrw 값을 그대로 읽어야 화면과 설정이 어긋나지 않는다.
+    const marketCapital = laneFilter
+      ? finite((policy as any)?.maxAssetClassKrw?.[laneFilter])
+      : null;
+    const startCapitalKrw = marketCapital ?? finite((policy as any)?.totalCapitalKrw);
     const startedAt = startedAtOf((control as any)?.control, audits);
     const runningSinceMs = startedAt ? timeOf(startedAt) : null;
 
-    const pageTrades = closed.slice((page - 1) * pageSize, page * pageSize);
+    const pageTrades = scoped.slice((page - 1) * pageSize, page * pageSize);
 
     // 3) 보유 포지션 — 읽기 전용 계산. 실패하면 blocker만 남기고 비운다.
     let positions: any[] = [];
     let positionsBlocker: string | null = null;
     try {
       const holdings = paperTradingHoldings(plans as any, orders as any, 'automatic');
-      positions = (holdings.items ?? []).map((row: any) => ({
+      positions = (holdings.items ?? [])
+        .filter((row: any) => (laneFilter ? laneOfMarket(row.market) === laneFilter : true))
+        .map((row: any) => ({
         key: String(row.key ?? row.symbol),
         market: row.market ?? null,
         symbol: row.symbol ?? null,
@@ -189,8 +220,10 @@ router.get('/journal-dashboard', async (req: any, res: any) => {
       generatedAt: new Date().toISOString(),
       page,
       pageSize,
-      total: closed.length,
-      hasNext: page * pageSize < closed.length,
+      lane: laneFilter,
+      total: scoped.length,
+      hasNext: page * pageSize < scoped.length,
+      focusSymbol: positions[0]?.symbol ?? pageTrades[0]?.symbol ?? null,
       stats: {
         winRate24h: ratio(winCount(recent), recent.length),
         winRateAll: ratio(winCount(pnlKnown), pnlKnown.length),

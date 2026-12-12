@@ -40,12 +40,14 @@ export function enforceMemberTradingPolicy(
       candidate.maxInstrumentKrw ?? DEFAULT_TRADING_POLICY.maxInstrumentKrw,
       noMoreThan(current.maxInstrumentKrw, DEFAULT_TRADING_POLICY.maxInstrumentKrw),
     ),
-    // 저장은 기존(현재) 한도를 절대 완화할 수 없다: 후보값·현재값·자본상한 중 최솟값.
+    // 시장별 투입자본은 '총자본과 100만원 상한' 안에서 다시 올릴 수 있다.
+    // (한 번 낮추면 영구히 못 올리던 동작은 사용자가 설정한 금액이 저장되지 않는 원인이었다.)
+    // 상한을 넘는 값은 여전히 capitalCap 으로 잘린다 — 안전 상한 자체는 그대로다.
     maxAssetClassKrw: {
-      domestic_stock: noMoreThan(noMoreThan(candidateClassLimits.domestic_stock, currentClassLimits.domestic_stock), capitalCap),
-      us_stock: noMoreThan(noMoreThan(candidateClassLimits.us_stock, currentClassLimits.us_stock), capitalCap),
-      crypto_spot: noMoreThan(noMoreThan(candidateClassLimits.crypto_spot, currentClassLimits.crypto_spot), capitalCap),
-      crypto_futures: noMoreThan(noMoreThan(candidateClassLimits.crypto_futures, currentClassLimits.crypto_futures), capitalCap),
+      domestic_stock: noMoreThan(candidateClassLimits.domestic_stock, capitalCap),
+      us_stock: noMoreThan(candidateClassLimits.us_stock, capitalCap),
+      crypto_spot: noMoreThan(candidateClassLimits.crypto_spot, capitalCap),
+      crypto_futures: noMoreThan(candidateClassLimits.crypto_futures, capitalCap),
     },
     weeklyLossLimitPercent: noMoreThan(
       candidate.weeklyLossLimitPercent ?? DEFAULT_TRADING_POLICY.weeklyLossLimitPercent,

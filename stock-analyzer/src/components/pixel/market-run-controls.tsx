@@ -89,23 +89,49 @@ export function MarketRunControls({
     setBusy(true);
     setNotice('');
     try {
-      const response = await authorizedFetch(path, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      const payload = (await response.json().catch(() => null)) as StopResult | null;
-      if (!response.ok) {
-        setNotice(errorMessage(payload?.error));
-        return null;
-      }
-      return payload;
-    } catch {
-      setNotice('요청이 실패했습니다. 잠시 후 다시 시도해 주세요.');
-      return null;
+      return await requestWithRetry(path, body);
     } finally {
       setBusy(false);
     }
+  }
+
+  async function requestWithRetry(path: string, body: Record<string, unknown>) {
+    // 서버가 유휴 후 첫 요청에서 수십 초~2분 걸려 게이트웨이(Cloudflare)가 524를
+    // 돌려주는 경우가 있다. 시작/정지 요청은 같은 값을 다시 보내도 결과가 같으므로
+    // (이미 켜져 있으면 alreadyRunning) 짧은 타임아웃 + 재시도로 흡수한다.
+    let lastAborted = false;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 45_000);
+      try {
+        const response = await authorizedFetch(path, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+          signal: controller.signal,
+        });
+        const payload = (await response.json().catch(() => null)) as (StopResult & { error?: string }) | null;
+        if (!response.ok) {
+          // 서버가 돌려준 사유는 그대로 보여주고 재시도하지 않는다.
+          setNotice(errorMessage(payload?.error ?? undefined));
+          return null;
+        }
+        return payload;
+      } catch {
+        lastAborted = controller.signal.aborted;
+        if (attempt < 2) {
+          setNotice('서버 응답이 느려 다시 시도하고 있습니다. 잠시만 기다려 주세요.');
+          await new Promise((resolve) => setTimeout(resolve, 1200));
+          continue;
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    setNotice(lastAborted
+      ? '서버 응답이 없습니다. 잠시 후 다시 눌러 주세요.'
+      : '요청이 실패했습니다. 잠시 후 다시 시도해 주세요.');
+    return null;
   }
 
   async function startAuto() {
@@ -224,33 +250,24 @@ export function MarketRunControls({
       style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6, textAlign: 'center' }}
     >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, flexWrap: 'wrap', width: '100%' }}>
-        <span style={{ fontFamily: PIXEL_SANS, fontSize: 11, fontWeight: 800, color: PIXEL.text }}>자동매매 제어</span>
-        <span
-          data-testid="market-run-state"
-          style={{ fontFamily: PIXEL_SANS, fontSize: 10.5, fontWeight: 700, color: isRunning ? PIXEL.gold : PIXEL.textMuted }}
+        {/* 문구는 지운다. 화면에는 버튼 하나만 남기고, 상태는 버튼 라벨/색으로만 보여준다.
+            (테스트가 참조하는 상태 식별자는 화면에 보이지 않게 숨겨 둔다.) */}
+        <span data-testid="market-run-state" className="sr-only" aria-hidden="true">{isRunning ? 'RUNNING' : 'STOPPED'}</span>
+        {/* 버튼 1개로 통일: 꺼져 있으면 '자동 시작', 켜져 있으면 '정지'.
+            정지 방식(일시정지/긴급정지)은 기존 확인 팝업에서 그대로 고른다. */}
+        <button
+          type="button"
+          data-testid={isRunning ? 'auto-run-stop' : 'auto-run-start'}
+          data-auto-run-state={isRunning ? 'running' : 'stopped'}
+          disabled={busy || (!isRunning && blocked)}
+          onClick={() => {
+            if (isRunning) { setNotice(''); setStopOpen(true); return; }
+            void startAuto();
+          }}
+          style={{ ...buttonStyle(isRunning ? 'red' : 'gold', busy || (!isRunning && blocked)), minWidth: 132, minHeight: 36, fontSize: 13 }}
         >
-          {isRunning ? '자동 ON' : '자동 OFF'}
-        </span>
-        <span style={{ display: 'flex', gap: 6, justifyContent: 'center', alignItems: 'center', width: '100%' }}>
-          <button
-            type="button"
-            data-testid="auto-run-start"
-            disabled={busy || isRunning || blocked}
-            onClick={() => void startAuto()}
-            style={buttonStyle('gold', busy || isRunning || blocked)}
-          >
-            자동
-          </button>
-          <button
-            type="button"
-            data-testid="auto-run-stop"
-            disabled={busy}
-            onClick={() => { setNotice(''); setStopOpen(true); }}
-            style={buttonStyle('red', busy)}
-          >
-            정지
-          </button>
-        </span>
+          {busy ? '처리 중…' : isRunning ? '정지' : '자동 시작'}
+        </button>
       </div>
       {notice ? (
         <p role="alert" data-testid="market-run-notice" style={{ margin: 0, fontFamily: PIXEL_SANS, fontSize: 11, lineHeight: 1.5, color: '#fca5a5' }}>

@@ -2161,7 +2161,7 @@ test('member can save Bitget 1x and a 1x policy blocks every higher plan', async
   }
 });
 
-test('member Bitget leverage stops at 3x while an administrator can save exact 7x', async () => {
+test('member Bitget leverage is stored exact up to 10x while above 10x is rejected', async () => {
   const isolated = new InMemoryTradingRepository();
   setTradeAutomationRepositoryFactoryForTests(() => isolated);
   const policyBody = {
@@ -2179,11 +2179,11 @@ test('member Bitget leverage stops at 3x while an administrator can save exact 7
     });
     assert.equal(capped.status, 200);
     const cappedBody = await capped.json() as Record<string, any>;
-    assert.equal(cappedBody.leverage.capped, true);
+    assert.equal(cappedBody.leverage.capped, false);
     assert.equal(cappedBody.leverage.requested, 4);
-    assert.equal(cappedBody.leverage.applied, 3);
-    assert.equal(cappedBody.leverage.maximumLeverage, 3);
-    assert.equal(cappedBody.policy.bitgetLeverage, 3);
+    assert.equal(cappedBody.leverage.applied, 4);
+    assert.equal(cappedBody.leverage.maximumLeverage, 10);
+    assert.equal(cappedBody.policy.bitgetLeverage, 4);
 
     // 거래소 상한(100배)을 넘는 값은 계약이 없으므로 그대로 거부한다.
     const rejected = await fetch(`${regular.baseUrl}/api/trade-automation/policy`, {
@@ -2204,7 +2204,7 @@ test('member Bitget leverage stops at 3x while an administrator can save exact 7
       .policy.bitgetLeverage, 3);
     const status = await fetch(`${regular.baseUrl}/api/trade-automation/status`);
     const statusBody = await status.json() as Record<string, any>;
-    assert.equal(statusBody.maximumBitgetLeverage, 3);
+    assert.equal(statusBody.maximumBitgetLeverage, 10);
     assert.equal(statusBody.administratorLeveragePolicy, false);
   } finally { await close(regular.server); }
 
@@ -2212,14 +2212,14 @@ test('member Bitget leverage stops at 3x while an administrator can save exact 7
   try {
     const saved = await fetch(`${administrator.baseUrl}/api/trade-automation/policy`, {
       method: 'PUT', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ ...policyBody, bitgetLeverage: 7 }),
+      body: JSON.stringify({ ...policyBody, bitgetLeverage: 10 }),
     });
     assert.equal(saved.status, 200);
     assert.equal((await saved.json() as { policy: { bitgetLeverage: number } })
-      .policy.bitgetLeverage, 7);
+      .policy.bitgetLeverage, 10);
     const status = await fetch(`${administrator.baseUrl}/api/trade-automation/status`);
     const statusBody = await status.json() as Record<string, any>;
-    assert.equal(statusBody.maximumBitgetLeverage, 7);
+    assert.equal(statusBody.maximumBitgetLeverage, 10);
     assert.equal(statusBody.administratorLeveragePolicy, true);
   } finally {
     await close(administrator.server);
@@ -3333,7 +3333,7 @@ test('formula+AI rehearsal HTTP route proves four-market readiness and never cre
     assert.equal(body.telegram.ready, true);
     assert.equal(body.futures.marginMode, 'isolated');
     assert.equal(body.futures.maxLeverage, 7);
-    assert.equal(body.futures.maximumLeverageForRequester, 7);
+    assert.equal(body.futures.maximumLeverageForRequester, 10);
     assert.equal(body.ai.positiveDecision, 'PASS');
     assert.equal(body.ai.vetoDecision, 'VETO');
     assert.equal(body.ai.vetoBlocked, true);

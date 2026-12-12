@@ -49,7 +49,7 @@ test('caps and futures shape are enforced', () => {
     'CRYPTO_LIVE_ARM_AMOUNT_EXCEEDS_CAP');
   assert.equal(cryptoLiveArmDecision(plan({ marginMode: 'cross' }), arm(), now).blockCode,
     'CRYPTO_LIVE_ARM_ISOLATED_MARGIN_REQUIRED');
-  assert.equal(cryptoLiveArmDecision(plan({ leverage: 8 }), arm(), now).blockCode,
+  assert.equal(cryptoLiveArmDecision(plan({ leverage: 11 }), arm(), now).blockCode,
     'CRYPTO_LIVE_ARM_LEVERAGE_INVALID');
   assert.equal(cryptoLiveArmDecision(plan({ leverage: 2.5 }), arm(), now).blockCode,
     'CRYPTO_LIVE_ARM_LEVERAGE_INVALID');

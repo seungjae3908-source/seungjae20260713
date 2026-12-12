@@ -222,8 +222,11 @@ export function evaluateFormulaAiAutoRehearsal(input: FormulaAiRehearsalInput): 
   if (input.market === 'CRYPTO_FUTURES') {
     if (input.futuresMarginMode !== 'isolated') add(blockers, 'FORMULA_AI_FUTURES_ISOLATED_REQUIRED');
     const leverage = Number(input.futuresLeverage);
-    const maximumLeverage = input.futuresMaximumLeverage === PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE
-      ? PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE
+    // 회원·관리자 하드 상한이 모두 10배라 숫자 비교로 역할을 구분할 수 없다.
+    // 호출자가 넘긴 요청자 상한을 그대로 쓰되, 하드 상한(10배)을 넘지 않게 자른다.
+    const requestedMaximum = Number(input.futuresMaximumLeverage);
+    const maximumLeverage = Number.isInteger(requestedMaximum) && requestedMaximum >= 2
+      ? Math.min(requestedMaximum, PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE)
       : PRODUCTION_MEMBER_MAX_BITGET_LEVERAGE;
     if (!Number.isInteger(leverage) || leverage < 2 || leverage > maximumLeverage) {
       add(blockers, 'FORMULA_AI_FUTURES_LEVERAGE_LIMIT');

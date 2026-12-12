@@ -856,7 +856,7 @@ var init_trade_automation_types = __esm({
     PRODUCTION_MEMBER_MAX_BITGET_LEVERAGE = 10;
     PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE = 10;
     PRODUCTION_EXCHANGE_MAX_BITGET_LEVERAGE = 100;
-    BITGET_LEVERAGE_OPTIONS = Object.freeze([1, 2, 3, 4, 5, 6, 7]);
+    BITGET_LEVERAGE_OPTIONS = Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     DEFAULT_TRADING_POLICY = Object.freeze({
       mode: "approval",
       automaticEnabled: false,
@@ -957,7 +957,7 @@ function cryptoLiveArmDecision(plan, arm, now = /* @__PURE__ */ new Date()) {
   }
   if (plan.marginMode !== "isolated") return { allowed: false, blockCode: "CRYPTO_LIVE_ARM_ISOLATED_MARGIN_REQUIRED" };
   const leverage = Number(plan.leverage);
-  if (!Number.isInteger(leverage) || leverage < 2 || leverage > 7) {
+  if (!Number.isInteger(leverage) || leverage < 2 || leverage > 10) {
     return { allowed: false, blockCode: "CRYPTO_LIVE_ARM_LEVERAGE_INVALID" };
   }
   return { allowed: true, blockCode: null };
@@ -1154,7 +1154,7 @@ function ownerVerificationOrderDecision(plan, environment = process.env) {
   if (plan.exchange === "bitget") {
     if (plan.marginMode !== "isolated") return DENIED("OWNER_LIVE_VERIFICATION_ISOLATED_MARGIN_REQUIRED");
     const leverage = Number(plan.leverage);
-    if (!Number.isInteger(leverage) || leverage < 2 || leverage > 7) {
+    if (!Number.isInteger(leverage) || leverage < 2 || leverage > 10) {
       return DENIED("OWNER_LIVE_VERIFICATION_LEVERAGE_INVALID");
     }
   }
@@ -1212,7 +1212,7 @@ var init_evidence_backed_auto_strategy_catalog_service = __esm({
       maxConsecutiveLosses: 3,
       lossCooldownMinutes: 30,
       sameSymbolReentryRequiresFreshSignal: true,
-      futuresMaxLeverage: 7,
+      futuresMaxLeverage: 10,
       paperMirrorRequired: true,
       pairedFillComparisonRequired: true,
       liveOrderRequiresExplicitConfirmation: false,
@@ -1347,7 +1347,7 @@ var init_evidence_backed_auto_strategy_catalog_service = __esm({
           "VWAP/EMA20 \uB20C\uB9BC \uB610\uB294 \uBC18\uB4F1 \uC2E4\uD328 \uD6C4 \uAD6C\uC870 \uC7AC\uD655\uC778",
           "\uC804\uACE0/\uC804\uC800 \uC7AC\uB3CC\uD30C\uC5D0\uC11C\uB9CC \uC9C4\uC785 \uD6C4\uBCF4",
           "Funding \uADF9\uB2E8/\uBE44\uC815\uC0C1 spread/depth/liquidation chase\uB294 VETO",
-          "isolated margin, 2~7x \uC0C1\uD55C\uC740 \uBCC4\uB3C4 Risk Engine\uC774 \uAC15\uC81C"
+          "isolated margin, 2~10x \uC0C1\uD55C\uC740 \uBCC4\uB3C4 Risk Engine\uC774 \uAC15\uC81C"
         ]),
         requiredEvidence: req("orderFlowReady", "oiReady", "cvdReady", "takerFlowReady", "fundingRiskReady"),
         paperResearchAllowedWhenReady: true,
@@ -1975,8 +1975,8 @@ function normalizeTradingPolicy(value2, requestedMaximumSingleEntryKrw = PRODUCT
     maxDailyOrders: Number(input.maxDailyOrders) === 0 ? 0 : Math.round(clampNumber(input.maxDailyOrders, 1, 100, 0)),
     maxConsecutiveLosses: Math.round(clampNumber(input.maxConsecutiveLosses, 1, 20, DEFAULT_TRADING_POLICY.maxConsecutiveLosses)),
     // Stored policies from before role-scoped leverage are read fail-closed.
-    // Administrator 4x-7x values remain exact; member values above 3x are
-    // reduced to the member ceiling before any Paper or Live worker sees them.
+    // Administrator and member 1x-10x values are stored exact; anything above
+    // the role ceiling is reduced before any Paper or Live worker sees it.
     bitgetLeverage: Math.min(leverage, maximumBitgetLeverage2),
     riskOptimizationEnabled: input.riskOptimizationEnabled !== false,
     pilotStage,
@@ -5276,7 +5276,7 @@ function partitionAutomaticLiveProviderPositions(snapshot3, owned) {
   }
   return { manualProtected, automaticOwned };
 }
-function assertAutomaticLiveSnapshotIsolation(snapshot3, owned, maximumLeverage = 7) {
+function assertAutomaticLiveSnapshotIsolation(snapshot3, owned, maximumLeverage = 10) {
   if (!snapshot3.connected || snapshot3.stale || snapshot3.status !== "CONNECTED" || snapshot3.errorCode != null) {
     throw new Error("BACKGROUND_LIVE_ACCOUNT_SNAPSHOT_NOT_FRESH");
   }
@@ -40962,7 +40962,7 @@ router17.post("/crypto/futures/auto/plan", requireMember, async (req2, res) => {
       return res.status(400).json({ ok: false, message: "\uBE44\uD2B8\uAC9F \uC120\uBB3C\uC740 \uACA9\uB9AC \uB9C8\uC9C4\uB9CC \uD5C8\uC6A9\uB429\uB2C8\uB2E4." });
     }
     if (!Number.isInteger(requestedLeverage) || requestedLeverage < 2 || requestedLeverage > 7) {
-      return res.status(400).json({ ok: false, message: "\uB808\uBC84\uB9AC\uC9C0\uB294 2~7\uBC30 \uC815\uC218\uB9CC \uD5C8\uC6A9\uB429\uB2C8\uB2E4." });
+      return res.status(400).json({ ok: false, message: "\uB808\uBC84\uB9AC\uC9C0\uB294 2~10\uBC30 \uC815\uC218\uB9CC \uD5C8\uC6A9\uB429\uB2C8\uB2E4." });
     }
     if (!(marginAmountUSDT > 0)) {
       return res.status(400).json({ ok: false, message: "1\uD68C \uC99D\uAC70\uAE08(USDT)\uC744 \uC785\uB825\uD558\uC138\uC694." });
@@ -41248,8 +41248,8 @@ router17.post("/crypto/futures/auto/configure-plan", requireMember, async (req2,
     if (marginMode !== "isolated") {
       return res.status(400).json({ ok: false, message: "\uBE44\uD2B8\uAC9F \uC120\uBB3C\uC740 \uACA9\uB9AC \uB9C8\uC9C4\uB9CC \uD5C8\uC6A9\uB429\uB2C8\uB2E4." });
     }
-    if (!Number.isInteger(leverage) || leverage < 2 || leverage > 7) {
-      return res.status(400).json({ ok: false, message: "\uB808\uBC84\uB9AC\uC9C0\uB294 2~7\uBC30 \uC815\uC218\uB9CC \uD5C8\uC6A9\uB429\uB2C8\uB2E4." });
+    if (!Number.isInteger(leverage) || leverage < 2 || leverage > 10) {
+      return res.status(400).json({ ok: false, message: "\uB808\uBC84\uB9AC\uC9C0\uB294 2~10\uBC30 \uC815\uC218\uB9CC \uD5C8\uC6A9\uB429\uB2C8\uB2E4." });
     }
     const positions = await allPositions();
     if (positions.length) {
@@ -41282,7 +41282,7 @@ router17.post("/crypto/futures/auto/configure", requireMember, async (req2, res)
     plan = consumeApproval(req2, "CONFIGURE");
     const config = await contractConfig(plan.symbol);
     const serverMaxLeverage = clamp2(Math.floor(finiteNumber2(process.env.CRYPTO_AUTO_TRADE_MAX_LEVERAGE, 7)), 2, 7);
-    if (!Number.isInteger(plan.leverage) || plan.leverage < 2 || plan.leverage > 7 || plan.leverage < config.minLever || plan.leverage > config.maxLever || plan.leverage > serverMaxLeverage) {
+    if (!Number.isInteger(plan.leverage) || plan.leverage < 2 || plan.leverage > 10 || plan.leverage < config.minLever || plan.leverage > config.maxLever || plan.leverage > serverMaxLeverage) {
       throw new Error(`\uC694\uCCAD \uB808\uBC84\uB9AC\uC9C0 ${plan.leverage}\uBC30\uB97C \uADF8\uB300\uB85C \uC801\uC6A9\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.`);
     }
     const leverage = plan.leverage;
@@ -46212,7 +46212,7 @@ var BacktestValidationError = class extends Error {
     this.name = "BacktestValidationError";
   }
 };
-var BACKTEST_LIMITS = Object.freeze({ minimumCandles: 60, maximumCandles: 2e4, maximumDurationMs: 366 * 24 * 60 * 6e4, maximumConcurrentPositions: 5, maximumTradesPerDay: 100, maximumLeverage: 7 });
+var BACKTEST_LIMITS = Object.freeze({ minimumCandles: 60, maximumCandles: 2e4, maximumDurationMs: 366 * 24 * 60 * 6e4, maximumConcurrentPositions: 5, maximumTradesPerDay: 100, maximumLeverage: 10 });
 var KR_STOCK_SELL_TAX_RATE = 2e-3;
 var sellTaxRate = (request) => request.taxRate ?? (request.market === "kr-stock" ? KR_STOCK_SELL_TAX_RATE : 0);
 var IMPLEMENTED_STRATEGIES = /* @__PURE__ */ new Set(["trend_pullback", "breakout", "vwap_reclaim"]);
@@ -46246,7 +46246,7 @@ function validateBacktestRequest(request) {
   if (!finite18(request.riskPercent) || request.riskPercent <= 0 || request.riskPercent > 1) throw new BacktestValidationError("INVALID_RISK_PERCENT", "\uAC70\uB798\uB2F9 \uC704\uD5D8\uB960\uC740 0% \uCD08\uACFC 1% \uC774\uD558\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
   const maximumLeverage = request.market === "crypto-futures" ? BACKTEST_LIMITS.maximumLeverage : 1;
   if (!finite18(request.leverage) || request.leverage < 1 || request.leverage > maximumLeverage) {
-    throw new BacktestValidationError("INVALID_LEVERAGE", request.market === "crypto-futures" ? "\uCF54\uC778\uC120\uBB3C \uB808\uBC84\uB9AC\uC9C0\uB294 1~7\uBC30\uB9CC \uC9C0\uC6D0\uD569\uB2C8\uB2E4." : "\uD604\uBB3C\xB7\uC8FC\uC2DD \uBC31\uD14C\uC2A4\uD2B8\uB294 1\uBC30\uB9CC \uC9C0\uC6D0\uD569\uB2C8\uB2E4.");
+    throw new BacktestValidationError("INVALID_LEVERAGE", request.market === "crypto-futures" ? "\uCF54\uC778\uC120\uBB3C \uB808\uBC84\uB9AC\uC9C0\uB294 1~10\uBC30\uB9CC \uC9C0\uC6D0\uD569\uB2C8\uB2E4." : "\uD604\uBB3C\xB7\uC8FC\uC2DD \uBC31\uD14C\uC2A4\uD2B8\uB294 1\uBC30\uB9CC \uC9C0\uC6D0\uD569\uB2C8\uB2E4.");
   }
   for (const rate2 of [request.entryFeeRate, request.exitFeeRate, request.slippageRate]) if (!finite18(rate2) || rate2 < 0 || rate2 >= 1) throw new BacktestValidationError("INVALID_COST_RATE", "\uC218\uC218\uB8CC\uC640 \uC2AC\uB9AC\uD53C\uC9C0 \uBE44\uC728\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
   if (request.taxRate !== void 0 && (!finite18(request.taxRate) || request.taxRate < 0 || request.taxRate >= 1)) throw new BacktestValidationError("INVALID_COST_RATE", "\uAC70\uB798\uC138 \uBE44\uC728\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
@@ -53852,12 +53852,14 @@ function enforceMemberTradingPolicy(candidate, current) {
       candidate.maxInstrumentKrw ?? DEFAULT_TRADING_POLICY.maxInstrumentKrw,
       noMoreThan(current.maxInstrumentKrw, DEFAULT_TRADING_POLICY.maxInstrumentKrw)
     ),
-    // 저장은 기존(현재) 한도를 절대 완화할 수 없다: 후보값·현재값·자본상한 중 최솟값.
+    // 시장별 투입자본은 '총자본과 100만원 상한' 안에서 다시 올릴 수 있다.
+    // (한 번 낮추면 영구히 못 올리던 동작은 사용자가 설정한 금액이 저장되지 않는 원인이었다.)
+    // 상한을 넘는 값은 여전히 capitalCap 으로 잘린다 — 안전 상한 자체는 그대로다.
     maxAssetClassKrw: {
-      domestic_stock: noMoreThan(noMoreThan(candidateClassLimits.domestic_stock, currentClassLimits.domestic_stock), capitalCap),
-      us_stock: noMoreThan(noMoreThan(candidateClassLimits.us_stock, currentClassLimits.us_stock), capitalCap),
-      crypto_spot: noMoreThan(noMoreThan(candidateClassLimits.crypto_spot, currentClassLimits.crypto_spot), capitalCap),
-      crypto_futures: noMoreThan(noMoreThan(candidateClassLimits.crypto_futures, currentClassLimits.crypto_futures), capitalCap)
+      domestic_stock: noMoreThan(candidateClassLimits.domestic_stock, capitalCap),
+      us_stock: noMoreThan(candidateClassLimits.us_stock, capitalCap),
+      crypto_spot: noMoreThan(candidateClassLimits.crypto_spot, capitalCap),
+      crypto_futures: noMoreThan(candidateClassLimits.crypto_futures, capitalCap)
     },
     weeklyLossLimitPercent: noMoreThan(
       candidate.weeklyLossLimitPercent ?? DEFAULT_TRADING_POLICY.weeklyLossLimitPercent,
@@ -64874,7 +64876,7 @@ function tradeMarketForPlan(plan) {
   if (plan.exchange === "bitget") return "CRYPTO_FUTURES";
   return plan.market === "US" ? "US_STOCK" : "KR_STOCK";
 }
-function liveProviderSnapshotReadyForAutomaticWarmup(snapshot3, owned, maximumLeverage = 7) {
+function liveProviderSnapshotReadyForAutomaticWarmup(snapshot3, owned, maximumLeverage = 10) {
   try {
     assertAutomaticLiveSnapshotIsolation(snapshot3, owned, maximumLeverage);
     return true;
@@ -73888,7 +73890,8 @@ function evaluateFormulaAiAutoRehearsal(input) {
   if (input.market === "CRYPTO_FUTURES") {
     if (input.futuresMarginMode !== "isolated") add5(blockers, "FORMULA_AI_FUTURES_ISOLATED_REQUIRED");
     const leverage = Number(input.futuresLeverage);
-    const maximumLeverage = input.futuresMaximumLeverage === PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE ? PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE : PRODUCTION_MEMBER_MAX_BITGET_LEVERAGE;
+    const requestedMaximum = Number(input.futuresMaximumLeverage);
+    const maximumLeverage = Number.isInteger(requestedMaximum) && requestedMaximum >= 2 ? Math.min(requestedMaximum, PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE) : PRODUCTION_MEMBER_MAX_BITGET_LEVERAGE;
     if (!Number.isInteger(leverage) || leverage < 2 || leverage > maximumLeverage) {
       add5(blockers, "FORMULA_AI_FUTURES_LEVERAGE_LIMIT");
     }
@@ -75820,6 +75823,23 @@ router26.get("/live-preactivation-readiness", async (req2, res) => {
     return errorResponse(res, error);
   }
 });
+router26.get("/policy-limits", async (req2, res) => {
+  res.setHeader("Cache-Control", "no-store, max-age=0");
+  try {
+    const { userId, repository } = context(req2);
+    const policy = await repository.getPolicy(userId);
+    return res.json({
+      ok: true,
+      policy,
+      maximumBitgetLeverage: maximumBitgetLeverage(req2),
+      emergencyStopped: policy.emergencyStopped === true,
+      actualOrderSubmittedByStatusRequest: false,
+      privateTradingRequestSent: false
+    });
+  } catch (error) {
+    return errorResponse(res, error);
+  }
+});
 router26.get("/status", async (req2, res) => {
   try {
     const { userId, repository } = context(req2);
@@ -75922,7 +75942,8 @@ router26.get("/status", async (req2, res) => {
       discoveryMaxOrderKrw: discoveryMaximumSingleEntryKrw(req2),
       administratorOrderBaseline: maximumSingleEntryKrw(req2) === PRODUCTION_ADMIN_MAX_SINGLE_ENTRY_KRW,
       maximumBitgetLeverage: maximumBitgetLeverage(req2),
-      administratorLeveragePolicy: maximumBitgetLeverage(req2) === PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE,
+      // 회원·관리자 상한이 모두 10배가 되어 숫자 비교로는 구분할 수 없다. 권한으로 판정한다.
+      administratorLeveragePolicy: Boolean(req2.member && hasCapability(req2.member, "canManageMembers")),
       connections: safeConnections(connections),
       emergencyStopped: policy.emergencyStopped || persistentGlobalStop || environmentGlobalStop,
       emergencyStopSources: {
@@ -78683,6 +78704,16 @@ import { Router as Router38 } from "express";
 var router27 = Router38();
 var PAGE_SIZE_DEFAULT = 10;
 var PAGE_SIZE_MAX = 50;
+var LANE_KEYS = ["domestic_stock", "us_stock", "crypto_spot", "crypto_futures"];
+function laneOfMarket(value2) {
+  const raw = String(value2 ?? "").trim().toUpperCase();
+  if (!raw) return null;
+  if (raw.includes("FUTURE") || raw.includes("BITGET") || raw.endsWith("USDT")) return "crypto_futures";
+  if (raw === "KRW" || raw.includes("UPBIT") || raw.includes("SPOT")) return "crypto_spot";
+  if (raw === "KR" || raw === "KRX" || raw.includes("DOMESTIC") || raw.includes("KOSPI") || raw.includes("KOSDAQ")) return "domestic_stock";
+  if (raw === "US" || raw.includes("NASDAQ") || raw.includes("NYSE") || raw.includes("US_STOCK")) return "us_stock";
+  return null;
+}
 var finite51 = (value2) => typeof value2 === "number" && Number.isFinite(value2) ? value2 : null;
 var text18 = (value2) => typeof value2 === "string" && value2.trim() !== "" ? value2 : null;
 var timeOf = (value2) => {
@@ -78719,6 +78750,8 @@ router27.get("/journal-dashboard", async (req2, res) => {
     const memberId2 = req2.member?.id;
     const accessToken = req2.accessToken;
     if (!memberId2 || !accessToken) return res.status(401).json({ ok: false, error: "LOGIN_REQUIRED" });
+    const requestedLane = String(req2.query.market ?? "").trim();
+    const laneFilter = LANE_KEYS.includes(requestedLane) ? requestedLane : null;
     const page = Math.max(1, Number.parseInt(String(req2.query.page ?? "1"), 10) || 1);
     const pageSize = Math.min(PAGE_SIZE_MAX, Math.max(
       1,
@@ -78768,6 +78801,7 @@ router27.get("/journal-dashboard", async (req2, res) => {
       if (order.state !== "FILLED") continue;
       const plan = planById.get(order.planId);
       if (!plan) continue;
+      if (plan.executionMode !== "automatic") continue;
       closed.push({
         id: String(order.id),
         time: String(order.updatedAt ?? order.createdAt ?? (/* @__PURE__ */ new Date()).toISOString()),
@@ -78784,21 +78818,23 @@ router27.get("/journal-dashboard", async (req2, res) => {
       });
     }
     closed.sort((a, b) => timeOf(b.time) - timeOf(a.time));
-    const pnlKnown = closed.filter((trade) => trade.pnlKrw != null);
+    const scoped2 = laneFilter ? closed.filter((trade) => laneOfMarket(trade.market) === laneFilter) : closed;
+    const pnlKnown = scoped2.filter((trade) => trade.pnlKrw != null);
     const since24h = Date.now() - 24 * 60 * 60 * 1e3;
     const recent = pnlKnown.filter((trade) => timeOf(trade.time) >= since24h);
     const sumOf = (rows6) => rows6.reduce((sum, trade) => sum + (trade.pnlKrw ?? 0), 0);
     const winCount = (rows6) => rows6.filter((trade) => (trade.pnlKrw ?? 0) > 0).length;
     const totalPnl = pnlKnown.length ? sumOf(pnlKnown) : null;
-    const startCapitalKrw = finite51(policy?.totalCapitalKrw);
+    const marketCapital = laneFilter ? finite51(policy?.maxAssetClassKrw?.[laneFilter]) : null;
+    const startCapitalKrw = marketCapital ?? finite51(policy?.totalCapitalKrw);
     const startedAt = startedAtOf(control?.control, audits);
     const runningSinceMs = startedAt ? timeOf(startedAt) : null;
-    const pageTrades = closed.slice((page - 1) * pageSize, page * pageSize);
+    const pageTrades = scoped2.slice((page - 1) * pageSize, page * pageSize);
     let positions = [];
     let positionsBlocker = null;
     try {
       const holdings = paperTradingHoldings(plans, orders, "automatic");
-      positions = (holdings.items ?? []).map((row5) => ({
+      positions = (holdings.items ?? []).filter((row5) => laneFilter ? laneOfMarket(row5.market) === laneFilter : true).map((row5) => ({
         key: String(row5.key ?? row5.symbol),
         market: row5.market ?? null,
         symbol: row5.symbol ?? null,
@@ -78820,8 +78856,10 @@ router27.get("/journal-dashboard", async (req2, res) => {
       generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
       page,
       pageSize,
-      total: closed.length,
-      hasNext: page * pageSize < closed.length,
+      lane: laneFilter,
+      total: scoped2.length,
+      hasNext: page * pageSize < scoped2.length,
+      focusSymbol: positions[0]?.symbol ?? pageTrades[0]?.symbol ?? null,
       stats: {
         winRate24h: ratio(winCount(recent), recent.length),
         winRateAll: ratio(winCount(pnlKnown), pnlKnown.length),

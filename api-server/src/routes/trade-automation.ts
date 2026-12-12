@@ -1492,6 +1492,27 @@ router.get('/live-preactivation-readiness', async (req: AuthenticatedRequest, re
   } catch (error) { return errorResponse(res, error); }
 });
 
+/**
+ * 설정 팝업 전용 경량 조회 — 저장된 정책과 요청자 레버리지 상한만 돌려준다.
+ * /status 는 주문·계획·연결까지 읽어 느릴 때가 있어, 팝업이 '설정을 불러오는 중'에서
+ * 멈추면 사용자가 바꾼 값이 저장되지 않는다. 이 경로는 읽기 1회로 끝난다.
+ */
+router.get('/policy-limits', async (req: AuthenticatedRequest, res) => {
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  try {
+    const { userId, repository } = context(req);
+    const policy = await repository.getPolicy(userId);
+    return res.json({
+      ok: true,
+      policy,
+      maximumBitgetLeverage: maximumBitgetLeverage(req),
+      emergencyStopped: policy.emergencyStopped === true,
+      actualOrderSubmittedByStatusRequest: false,
+      privateTradingRequestSent: false,
+    });
+  } catch (error) { return errorResponse(res, error); }
+});
+
 router.get('/status', async (req: AuthenticatedRequest, res) => {
   try {
     const { userId, repository } = context(req);
@@ -1598,7 +1619,8 @@ router.get('/status', async (req: AuthenticatedRequest, res) => {
       discoveryMaxOrderKrw: discoveryMaximumSingleEntryKrw(req),
       administratorOrderBaseline: maximumSingleEntryKrw(req) === PRODUCTION_ADMIN_MAX_SINGLE_ENTRY_KRW,
       maximumBitgetLeverage: maximumBitgetLeverage(req),
-      administratorLeveragePolicy: maximumBitgetLeverage(req) === PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE,
+      // 회원·관리자 상한이 모두 10배가 되어 숫자 비교로는 구분할 수 없다. 권한으로 판정한다.
+      administratorLeveragePolicy: Boolean(req.member && hasCapability(req.member, 'canManageMembers')),
       connections: safeConnections(connections),
       emergencyStopped: policy.emergencyStopped || persistentGlobalStop || environmentGlobalStop,
       emergencyStopSources: {

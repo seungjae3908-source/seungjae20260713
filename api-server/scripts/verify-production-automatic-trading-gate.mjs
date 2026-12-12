@@ -118,8 +118,8 @@ requireText(workflow, 'execution/read-only encrypted credential contracts', 'AUT
 // 1x is the floor on every Bitget path (policy, plan, live isolation); spot and
 // stock plans never carry leverage. Raising either role ceiling stays an owner decision.
 requireText(tradeTypes, 'PRODUCTION_MIN_BITGET_LEVERAGE = 1', 'AUTO_GATE_MIN_LEVERAGE_FLOOR_MISSING');
-requireText(tradeTypes, 'PRODUCTION_MEMBER_MAX_BITGET_LEVERAGE = 3', 'AUTO_GATE_MEMBER_LEVERAGE_LIMIT_MISSING');
-requireText(tradeTypes, 'PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE = 7', 'AUTO_GATE_ADMIN_LEVERAGE_LIMIT_MISSING');
+requireText(tradeTypes, 'PRODUCTION_MEMBER_MAX_BITGET_LEVERAGE = 10', 'AUTO_GATE_MEMBER_LEVERAGE_LIMIT_MISSING');
+requireText(tradeTypes, 'PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE = 10', 'AUTO_GATE_ADMIN_LEVERAGE_LIMIT_MISSING');
 requireText(tradeTypes, 'PRODUCTION_MEMBER_FOUR_MARKET_INITIAL_KRW', 'AUTO_GATE_MEMBER_FOUR_MARKET_LIVE_TOTAL_MISSING');
 requireText(tradeTypes, 'PRODUCTION_ADMIN_FOUR_MARKET_INITIAL_KRW', 'AUTO_GATE_ADMIN_FOUR_MARKET_LIVE_TOTAL_MISSING');
 requireText(tradeRisk, 'Math.min(leverage, maximumBitgetLeverage)', 'AUTO_GATE_ROLE_LEVERAGE_NORMALIZATION_MISSING');

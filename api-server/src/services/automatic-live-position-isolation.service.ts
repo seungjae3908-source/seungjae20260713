@@ -142,7 +142,7 @@ export function partitionAutomaticLiveProviderPositions(
   return { manualProtected, automaticOwned };
 }
 
-export function assertAutomaticLiveSnapshotIsolation(snapshot: CanonicalAccountSnapshot, owned: readonly AutomaticLiveOwnedPosition[], maximumLeverage = 7) {
+export function assertAutomaticLiveSnapshotIsolation(snapshot: CanonicalAccountSnapshot, owned: readonly AutomaticLiveOwnedPosition[], maximumLeverage = 10) {
   if (!snapshot.connected || snapshot.stale || snapshot.status !== 'CONNECTED' || snapshot.errorCode != null) {
     throw new Error('BACKGROUND_LIVE_ACCOUNT_SNAPSHOT_NOT_FRESH');
   }

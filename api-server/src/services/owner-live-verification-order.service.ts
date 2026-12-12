@@ -99,11 +99,11 @@ export function ownerVerificationOrderDecision(
   if (plan.exchange === 'upbit' && (plan.leverage != null || plan.marginMode != null)) {
     return DENIED('OWNER_LIVE_VERIFICATION_SPOT_LEVERAGE_NOT_APPLICABLE');
   }
-  // Bitget 은 격리마진 + 2~7배만.
+  // Bitget 은 격리마진 + 2~10배만.
   if (plan.exchange === 'bitget') {
     if (plan.marginMode !== 'isolated') return DENIED('OWNER_LIVE_VERIFICATION_ISOLATED_MARGIN_REQUIRED');
     const leverage = Number(plan.leverage);
-    if (!Number.isInteger(leverage) || leverage < 2 || leverage > 7) {
+    if (!Number.isInteger(leverage) || leverage < 2 || leverage > 10) {
       return DENIED('OWNER_LIVE_VERIFICATION_LEVERAGE_INVALID');
     }
   }

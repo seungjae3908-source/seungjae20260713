@@ -15,6 +15,7 @@ import type { TradeAutomationStatus } from '@/components/trade-automation-settin
 import { AUTO_RUN_STATE_LABELS, resolveAutoRun } from '@/components/auto-trading-run-control';
 import { PriceChart, type PriceLineSpec } from '@/components/charts';
 import { TradingDashboard } from '@/components/pixel/trading-dashboard';
+import { decideRegime } from '@/lib/grid-regime-plan';
 import { PixelButton, PixelChip, PixelPanel, PixelTabs } from '@/components/pixel/ui';
 import { authorizedFetch } from '@/lib/auth-fetch';
 import {
@@ -52,6 +53,7 @@ import { PIXEL, PIXEL_MONO, PIXEL_SANS, clockText, wonText, type FloorLine } fro
 import type { AnalysisMarket } from '@/lib/analysis-selection';
 import {
   MARKET_LANES,
+  laneKeyOfTradingMarket,
   marketLaneForChartMarket,
   type MarketLane,
   type MarketLaneId,
@@ -373,6 +375,29 @@ export function TradingConsole({
       })
       ?? null;
   }, [activePositions, currentSymbol.symbol]);
+
+  // 자동매매가 지금 진입해 있는 종목만 모은다(이 탭의 시장).
+  const laneAutoPositions = useMemo(
+    () => activePositions.filter((item) => laneKeyOfTradingMarket(item.market) === lane.policyKey),
+    [activePositions, lane.policyKey],
+  );
+
+  /**
+   * 차트 자동 전환: 자동매매가 진입한 종목이 있으면 그 차트로 따라간다.
+   * 같은 종목으로는 한 번만 움직이고, 이후 사용자가 직접 고른 종목을 되돌리지 않는다.
+   */
+  const autoFocusRef = useRef<string | null>(null);
+  useEffect(() => {
+    const focus = laneAutoPositions[0];
+    const wanted = focus?.symbol ? symbolKey(focus.symbol) : '';
+    if (!wanted) return;
+    if (symbolKey(currentSymbol.symbol) === wanted) { autoFocusRef.current = `${laneId}:${wanted}`; return; }
+    const key = `${laneId}:${wanted}`;
+    if (autoFocusRef.current === key) return;
+    autoFocusRef.current = key;
+    setSymbols((prev) => ({ ...prev, [laneId]: { symbol: focus!.symbol, name: focus!.symbol } }));
+    setSymbolInput(focus!.symbol);
+  }, [laneAutoPositions, currentSymbol.symbol, laneId]);
 
   const chartPriceLines = useMemo<PriceLineSpec[]>(() => {
     if (!chartPosition) return [];
@@ -843,6 +868,19 @@ export function TradingConsole({
   const chartClosedStale = session.open === false && (dataStatus === 'stale' || dataStatus === 'delayed');
   const chartStatusLabel = chartClosedStale ? '장 마감' : chartDataStatusLabel(dataStatus);
   const chartStatusTone = chartClosedStale ? 'idle' : STATUS_TONE[dataStatus];
+  // 차트 상단에 시장추세를 짧게 붙인다(확정봉 60개 미만이면 '관망').
+  const chartRegime = decideRegime(
+    (candles ?? []).map((row) => ({ time: row.time, open: row.open, high: row.high, low: row.low, close: row.close, volume: row.volume ?? null })),
+    policy?.totalCapitalKrw ?? null,
+    { leverage: policy?.bitgetLeverage ?? undefined, capitalSharePercent: policy?.maxAssetPercent ?? undefined },
+  );
+  const chartTrend = chartRegime.regime === 'TREND_UP'
+    ? { label: '상승추세', tone: 'ok' as const }
+    : chartRegime.regime === 'TREND_DOWN'
+      ? { label: '하락추세', tone: 'error' as const }
+      : chartRegime.regime === 'RANGE'
+        ? { label: '횡보', tone: 'warn' as const }
+        : { label: '관망', tone: 'idle' as const };
 
   return (
     <div data-testid="trading-console" style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
@@ -858,7 +896,17 @@ export function TradingConsole({
       {/* 차트 */}
       <PixelPanel
         title={`차트 · ${lane.label}`}
-        right={<PixelChip tone={chartStatusTone}>{chartStatusLabel}</PixelChip>}
+        right={<>
+          <PixelChip tone={chartStatusTone}>{chartStatusLabel}</PixelChip>
+          <span data-testid="chart-trend-label" data-chart-trend={chartRegime.regime}>
+            <PixelChip tone={chartTrend.tone}>{chartTrend.label}</PixelChip>
+          </span>
+          {laneAutoPositions.length ? (
+            <span data-testid="chart-auto-entry">
+              <PixelChip tone="warn">{`자동 진입 ${laneAutoPositions.length}`}</PixelChip>
+            </span>
+          ) : null}
+        </>}
         bodyStyle={{ padding: 0 }}
       >
         <div style={{ padding: 8, borderBottom: `1px solid ${PIXEL.line}`, display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -1145,11 +1193,6 @@ export function TradingConsole({
               {notice}
             </p>
           ) : null}
-          <MarketRunControls
-            running={running}
-            blocked={Boolean(policy?.emergencyStopped || policy?.newEntriesStopped)}
-            onChanged={() => { void statusQuery.refetch(); }}
-          />
           <TradingDashboard
             running={running}
             runBusy={runBusy}
@@ -1164,8 +1207,14 @@ export function TradingConsole({
             futures={laneId === 'FUTURES'}
             capitalSharePercent={policy?.maxAssetPercent ?? null}
             policyLeverage={policy?.bitgetLeverage ?? null}
+            marketKey={lane.policyKey}
           />
-
+          {/* 자동매매 제어는 화면 맨 아래 한 곳, 버튼 1개로 통일했다. */}
+          <MarketRunControls
+            running={running}
+            blocked={Boolean(policy?.emergencyStopped || policy?.newEntriesStopped)}
+            onChanged={() => { void statusQuery.refetch(); }}
+          />
         </>
       ) : null}
 

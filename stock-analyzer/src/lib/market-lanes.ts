@@ -73,6 +73,20 @@ export const MARKET_LANES: readonly MarketLane[] = Object.freeze([
   },
 ]);
 
+/**
+ * 거래 기록의 시장 표기(USDT-FUTURES / KRW / KR / US / CRYPTO_SPOT ...)를
+ * 4시장 정책 키로 정규화한다. 서버(trade-journal-dashboard)와 같은 규칙이다.
+ */
+export function laneKeyOfTradingMarket(value: string | null | undefined): MarketPolicyKey | null {
+  const raw = String(value ?? '').trim().toUpperCase();
+  if (!raw) return null;
+  if (raw.includes('FUTURE') || raw.includes('BITGET') || raw.endsWith('USDT')) return 'crypto_futures';
+  if (raw === 'KRW' || raw.includes('UPBIT') || raw.includes('SPOT')) return 'crypto_spot';
+  if (raw === 'KR' || raw === 'KRX' || raw.includes('DOMESTIC') || raw.includes('KOSPI') || raw.includes('KOSDAQ')) return 'domestic_stock';
+  if (raw === 'US' || raw.includes('NASDAQ') || raw.includes('NYSE') || raw.includes('US_STOCK')) return 'us_stock';
+  return null;
+}
+
 export function marketLaneById(id: MarketLaneId): MarketLane {
   return MARKET_LANES.find((lane) => lane.id === id) ?? MARKET_LANES[0];
 }

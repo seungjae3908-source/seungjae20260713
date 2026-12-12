@@ -127,21 +127,37 @@ export function AutoTradeModalHost() {
   const load = useCallback(async () => {
     setBusy('load');
     setMessage(null);
-    try {
-      const response = await authorizedFetch('/api/trade-automation/status', { headers: { accept: 'application/json' } });
-      const payload = (await response.json().catch(() => ({}))) as Status & { error?: string };
-      if (!response.ok || !payload.policy) {
-        setStatus(null);
-        setMessage({ kind: 'error', text: '자동매매 설정을 불러오지 못했습니다. 로그인 상태를 확인해 주세요.' });
-        return;
+    // 네트워크가 끊기거나 요청이 중단(ERR_ABORTED)돼도 조용히 포기하지 않고 다시 시도한다.
+    // 예전에는 팝업을 연 직후 시장을 누르면 요청이 끊겨 '불러오지 못했습니다'로 끝났다.
+    // 서버가 간헐적으로 아주 느릴 때(수십 초~2분) 한 번의 요청에 화면이 묶이지 않도록
+    // 시도마다 6초 타임아웃을 두고 짧게 여러 번 재시도한다. 성공하는 즉시 폼을 채운다.
+    let lastError = '';
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 6000);
+      try {
+        const response = await authorizedFetch('/api/trade-automation/policy-limits', {
+          headers: { accept: 'application/json' }, cache: 'no-store', signal: controller.signal,
+        });
+        const payload = (await response.json().catch(() => ({}))) as Status & { error?: string };
+        if (response.ok && payload.policy) {
+          setStatus(payload);
+          setMessage(null);
+          setBusy(null);
+          return;
+        }
+        lastError = payload.error ?? `HTTP ${response.status}`;
+      } catch (error) {
+        lastError = error instanceof Error ? error.message : 'NETWORK_FAILED';
+      } finally {
+        clearTimeout(timer);
       }
-      setStatus(payload);
-    } catch {
-      setStatus(null);
-      setMessage({ kind: 'error', text: '자동매매 설정을 불러오지 못했습니다.' });
-    } finally {
-      setBusy(null);
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      if (attempt === 2) setMessage({ kind: 'error', text: '설정을 불러오는 중입니다. 잠시만 기다려 주세요.' });
     }
+    setStatus(null);
+    setMessage({ kind: 'error', text: `자동매매 설정을 불러오지 못했습니다${lastError ? ` (${lastError})` : ''}. 잠시 후 다시 열어 주세요.` });
+    setBusy(null);
   }, []);
 
   useEffect(() => {
@@ -239,11 +255,20 @@ export function AutoTradeModalHost() {
       }
       setNeedsResume(false);
       setStatus(payload);
+      // 서버가 값을 조정했다면 조용히 넘기지 않고 화면에 그대로 알린다.
+      const appliedCapital = payload.policy?.maxAssetClassKrw?.[market.capitalKey];
+      const requestedCapital = rawCapital ? Number(rawCapital) : null;
+      const clampNote = requestedCapital != null && typeof appliedCapital === 'number' && appliedCapital !== requestedCapital
+        ? ` 요청한 ${requestedCapital.toLocaleString('ko-KR')}원은 이 계정의 시장 투입자본 상한(최대 100만원·총자본 이내) 때문에 ${appliedCapital.toLocaleString('ko-KR')}원으로 저장되었습니다.`
+        : '';
+      if (typeof appliedCapital === 'number') {
+        setDraft((current) => ({ ...current, capital: String(appliedCapital) }));
+      }
       const capitalNote = typeof payload.policy?.totalCapitalKrw === 'number' && numbers.maxOrderKrw != null
         && numbers.maxOrderKrw > payload.policy.totalCapitalKrw * 0.2
         ? ' 1회 주문 한도가 자본의 20%를 넘습니다. 손절 한 번에 하루 한도를 넘길 수 있어 10% 이하를 권장합니다.'
         : '';
-      setMessage({ kind: 'ok', text: `${market.title} 설정을 저장했습니다.${capitalNote}` });
+      setMessage({ kind: 'ok', text: `${market.title} 설정을 저장했습니다.${clampNote}${capitalNote}` });
       setSavedNotice(true);
     } catch {
       setMessage({ kind: 'error', text: '저장 요청이 실패했습니다.' });
@@ -266,7 +291,7 @@ export function AutoTradeModalHost() {
         setMessage({ kind: 'error', text: '즉시정지를 해제하지 못했습니다. 잠시 후 다시 시도해 주세요.' });
         return;
       }
-      const refreshed = await authorizedFetch('/api/trade-automation/status', { cache: 'no-store' });
+      const refreshed = await authorizedFetch('/api/trade-automation/policy-limits', { cache: 'no-store' });
       const next = (await refreshed.json().catch(() => ({}))) as Status;
       if (next.policy) setStatus(next);
       setNeedsResume(false);

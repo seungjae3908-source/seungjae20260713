@@ -169,7 +169,7 @@ test('unknown cost, stale data, incomplete stage gates, and missing recovery evi
   }
 });
 
-test('Bitget futures requires 2x-7x isolated evidence while preserving 7x in the frozen plan', () => {
+test('Bitget futures requires 2x-10x isolated evidence while preserving 7x in the frozen plan', () => {
   const zeroFunding = inputFor('CRYPTO_FUTURES', 'BITGET', 'LONG');
   zeroFunding.providerEvidence = { ...zeroFunding.providerEvidence as Extract<FourMarketAutoProviderEvidence, { kind: 'BITGET' }>, leverage: 7 };
   const ready = evaluateFourMarketAutoPredeployReadiness(zeroFunding, NOW);
@@ -178,7 +178,7 @@ test('Bitget futures requires 2x-7x isolated evidence while preserving 7x in the
   assert.equal(ready.frozenOrderPlan?.marginMode, 'isolated');
 
   for (const providerEvidence of [
-    { ...(zeroFunding.providerEvidence as Extract<FourMarketAutoProviderEvidence, { kind: 'BITGET' }>), leverage: 8 },
+    { ...(zeroFunding.providerEvidence as Extract<FourMarketAutoProviderEvidence, { kind: 'BITGET' }>), leverage: 11 },
     { ...(zeroFunding.providerEvidence as Extract<FourMarketAutoProviderEvidence, { kind: 'BITGET' }>), marginMode: 'crossed' as const },
   ]) {
     const blocked = inputFor('CRYPTO_FUTURES', 'BITGET', 'LONG');
