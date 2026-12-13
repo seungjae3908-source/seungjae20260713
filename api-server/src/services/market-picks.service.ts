@@ -243,7 +243,7 @@ export function buildFuturesPicks(
     if (!value) continue;
     if ((row.tradingValue ?? 0) < 5_000_000) continue;
     // 하루 ±25% 이상 움직인 종목은 이미 늦었다(추격 금지).
-    if (Math.abs(row.changePercent ?? 0) >= 25) continue;
+    if (Math.abs(row.changePercent ?? 0) >= 20) continue;
     longs.push({ row, score: value.long, position: value.position });
     shorts.push({ row, score: value.short, position: value.position });
   }
@@ -290,10 +290,12 @@ async function loadStockRows(lane: 'KR' | 'US'): Promise<QuoteRow[]> {
     rows.push(...result.value.popular, ...result.value.recommended, ...result.value.gainers);
   }
   if (rows.length) return uniqueRows(rows);
-  // 목록이 비면 시세 API로 인기 종목을 직접 확인한다(빈 목록을 '후보 없음'으로 단정하지 않는다).
-  const tickers = uniqueRows(rows).map((row) => row.ticker).slice(0, 40);
-  if (!tickers.length) return [];
-  const quotes = await MarketDataService.getQuotes(tickers);
+  // 목록 공급자가 실패하면 대표 유동성 종목의 "실제 시세"로 후보를 계산한다.
+  // (값은 여전히 공급자 응답이고, 후보 유니버스만 고정이다. 빈 목록을 '후보 없음'으로 단정하지 않는다.)
+  const universe = lane === 'KR'
+    ? ['005930', '000660', '373220', '207940', '005380', '035420', '051910', '006400', '068270', '005490']
+    : ['AAPL', 'MSFT', 'NVDA', 'AMZN', 'GOOGL', 'META', 'TSLA', 'AVGO', 'AMD', 'NFLX'];
+  const quotes = await MarketDataService.getQuotes(universe);
   return uniqueRows(quotes as QuoteRow[]);
 }
 
