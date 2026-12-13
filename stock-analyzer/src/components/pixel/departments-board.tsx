@@ -1646,7 +1646,7 @@ export function DepartmentsBoard({ onOpen, title = '부서 현황판' }: { onOpe
 
                   {state && state.details.length ? (
                     <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
-                      {state.details.slice(0, 5).map((row, index) => (
+                      {state.details.slice(0, 7).map((row, index) => (
                         <li key={`${row.label}-${index}`} style={{ display: 'flex', gap: 8, minWidth: 0, fontFamily: PIXEL_MONO, fontSize: 10.5, lineHeight: 1.5 }}>
                           <span style={{ color: PIXEL.gold, flexShrink: 0 }}>{row.label}</span>
                           <span style={{ color: PIXEL.text, minWidth: 0, wordBreak: 'break-word' }}>{row.value}</span>
