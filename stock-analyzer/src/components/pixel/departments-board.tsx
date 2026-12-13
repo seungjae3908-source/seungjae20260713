@@ -26,6 +26,8 @@ export type DeptPick = {
   market: 'KR' | 'US' | 'SPOT' | 'FUTURES';
   price: number | null;
   changePercent: number | null;
+  /** 선물은 롱·숏 후보를 나눠 보여준다. 주식·현물은 LONG(매수 관점)만 쓴다. */
+  direction?: 'LONG' | 'SHORT';
   /** 왜 이 종목을 골랐는지 (실제 수치) */
   reasons: string[];
   /** 함께 봐야 할 위험 */
@@ -232,6 +234,54 @@ function rangePosition(row: Record<string, unknown>): number | null {
   return Math.max(0, Math.min(100, ((price - low) / (high - low)) * 100));
 }
 
+/**
+ * "거래대금 순위"가 아니라 '지금 사서 벌 수 있는 근거'로 후보를 고른다.
+ * 근거는 실데이터 3가지뿐이다 — ①당일 범위에서 가격 위치 ②등락(모멘텀) ③평가 점수.
+ * 값이 없으면 점수를 만들지 않는다(null). 확률·목표가를 지어내지 않는다.
+ */
+function clamp01(value: number): number {
+  return Math.max(0, Math.min(1, value));
+}
+
+function stockCandidateScore(row: Record<string, unknown>): {
+  score: number;
+  position: number;
+  change: number | null;
+  ratingScore: number | null;
+  rating: string | null;
+  tradingValue: number | null;
+} | null {
+  const price = num(row.price);
+  const high = num(row.high);
+  const low = num(row.low);
+  if (price == null || high == null || low == null || high <= low) return null;
+  const position = clamp01((price - low) / (high - low)) * 100;
+  const change = num(row.changePercent);
+  const ratingRow = (row.rating && typeof row.rating === 'object') ? row.rating as Record<string, unknown> : null;
+  const ratingScore = num(ratingRow?.score);
+  const rating = textOf(ratingRow?.rating);
+  const tradingValue = num(row.tradingValue);
+  // 매수 관점 점수: 범위 상단(수급 우위) 45 + 모멘텀 35 + 평가 20
+  const momentum = clamp01(((change ?? 0) + 5) / 10);
+  const quality = clamp01((ratingScore ?? 50) / 100);
+  const score = 45 * (position / 100) + 35 * momentum + 20 * quality;
+  return { score, position, change, ratingScore, rating, tradingValue };
+}
+
+/** 선물 숏 후보 점수: 범위 하단 + 약한 모멘텀 + 롱 쏠림(양의 펀딩). */
+function futuresShortScore(row: Record<string, unknown>): number | null {
+  const price = num(row.price) ?? num(row.lastPrice);
+  const high = num(row.high24h) ?? num(row.high);
+  const low = num(row.low24h) ?? num(row.low);
+  if (price == null || high == null || low == null || high <= low) return null;
+  const position = clamp01((price - low) / (high - low)) * 100;
+  const change = num(row.changePercent) ?? 0;
+  const funding = num(row.fundingRatePercent) ?? 0;
+  const weakness = clamp01((-change + 5) / 10);
+  const fundingCrowd = clamp01((funding + 0.05) / 0.1);
+  return 45 * ((100 - position) / 100) + 35 * weakness + 20 * fundingCrowd;
+}
+
 /** 지수 등락으로 오늘 기조를 계산한다(값이 없으면 '확인 불가'). */
 function derivedMood(indices: Array<Record<string, unknown>>): string {
   const changes = indices.map((row) => num(row.changePercent)).filter((value): value is number => value != null);
@@ -314,9 +364,25 @@ export async function loadDept(id: RoomId, signal: AbortSignal): Promise<DeptSta
     ]);
     const recRows = rowsOf(rec?.rows);
     const popular = rowsOf(movers?.popular);
+    const gainers = rowsOf(movers?.gainers);
+    const moversRecommended = rowsOf(movers?.recommended);
     const fromThemes = themeStocks(themes);
-    const pool = recRows.length ? recRows : popular.length ? popular : fromThemes;
-    const rows = pool.slice(0, 3);
+    // 후보 풀은 넓게 잡고(추천·상승률·내부점수·거래대금), 고르는 기준은 '매수 근거 점수'다.
+    const candidateMap = new Map<string, Record<string, unknown>>();
+    for (const row of [...recRows, ...gainers, ...moversRecommended, ...popular, ...fromThemes]) {
+      const ticker = textOf(row.ticker) ?? textOf(row.symbol);
+      if (!ticker || candidateMap.has(ticker)) continue;
+      candidateMap.set(ticker, row);
+    }
+    const candidates = [...candidateMap.values()];
+    // 유동성 하한(이보다 작으면 사고팔기 어렵다): 국내 50억, 해외 3천만 달러 상당.
+    const minTradingValue = market === 'KR' ? 5_000_000_000 : 30_000_000;
+    const scored = candidates
+      .map((row) => ({ row, scored: stockCandidateScore(row) }))
+      .filter((item): item is { row: Record<string, unknown>; scored: NonNullable<ReturnType<typeof stockCandidateScore>> } => item.scored !== null)
+      .filter((item) => item.scored.tradingValue == null || item.scored.tradingValue >= minTradingValue)
+      .sort((a, b) => b.scored.score - a.scored.score);
+    const rows = (scored.length ? scored.slice(0, 3).map((item) => item.row) : candidates.slice(0, 3));
     const themeNames = rowsOf(themes?.themes)
       .slice(0, 3)
       .map((row) => themeLabel(row))
@@ -339,30 +405,28 @@ export async function loadDept(id: RoomId, signal: AbortSignal): Promise<DeptSta
         asOf: stamp(home?.updatedAt) ?? null,
       };
     }
-    const source = recRows.length ? '추천' : popular.length ? '거래대금 상위' : '테마 상위';
+    const source = scored.length ? '매수 근거 점수' : recRows.length ? '추천' : popular.length ? '거래대금 상위' : '테마 상위';
     // 부서 산출물: 오늘 선별한 종목 3개 + 이유(서버가 준 실제 수치만 쓴다).
-    const stockPicks: DeptPick[] = rows.slice(0, 3).map((row) => {
-      const change = num(row.changePercent);
-      const tradingValue = num(row.tradingValue);
-      const ratingRow = (row.rating && typeof row.rating === 'object') ? row.rating as Record<string, unknown> : null;
-      const rating = textOf(ratingRow?.rating);
-      const reasonText = textOf(row.reason);
-      const themeText = textOf(row.theme);
-      const reasons: string[] = [];
-      if (tradingValue != null) reasons.push(`거래대금 ${moneyText(tradingValue)}`);
-      if (change != null) reasons.push(`등락 ${pctText(change)}`);
-      if (reasonText) reasons.push(reasonText);
-      if (!reasonText && themeText) reasons.push(`테마 ${themeText}`);
+    const stockPicks: DeptPick[] = scored.slice(0, 3).map(({ row, scored: detail }) => {
+      const reasons: string[] = [
+        `당일 범위 ${detail.position.toFixed(0)}% 상단(수급 우위)`,
+        `등락 ${pctText(detail.change)}`,
+      ];
+      if (detail.rating && detail.ratingScore != null) reasons.push(`평가 ${detail.rating} ${detail.ratingScore}점`);
+      else if (detail.tradingValue != null) reasons.push(`거래대금 ${moneyText(detail.tradingValue)}`);
       const risks: string[] = [];
-      if (change != null && change <= -3) risks.push(`당일 ${pctText(change)} — 추세 이탈 주의`);
-      if (rating === 'SELL' || rating === 'STRONG_SELL') risks.push(`평가 ${rating} — 매도 우위`);
+      if (detail.change != null && detail.change <= -3) risks.push(`당일 ${pctText(detail.change)} — 추세 이탈 주의`);
+      if (detail.change != null && detail.change >= 12) risks.push(`단기 급등 ${pctText(detail.change)} — 추격 주의`);
+      if (detail.rating === 'SELL' || detail.rating === 'STRONG_SELL') risks.push(`평가 ${detail.rating} — 매도 우위`);
+      if (detail.position >= 97) risks.push('당일 고점 부근 — 눌림 확인');
       if (!risks.length) risks.push('실적·공시 일정은 차트 화면에서 확인');
       return {
         ticker: textOf(row.ticker) ?? textOf(row.symbol) ?? '',
         name: nameOf(row),
         market: market as 'KR' | 'US',
         price: num(row.price),
-        changePercent: change,
+        changePercent: detail.change,
+        direction: 'LONG' as const,
         reasons: reasons.slice(0, 3),
         risks: risks.slice(0, 2),
         asOf: stamp(row.updatedAt) ?? stamp(movers?.updatedAt) ?? null,
@@ -440,23 +504,36 @@ export async function loadDept(id: RoomId, signal: AbortSignal): Promise<DeptSta
         asOf: stamp(markets?.updatedAt),
       };
     }
-    // 부서 산출물: 거래대금 상위 3종목 + 이유.
+    // 부서 산출물: 매수 근거 점수 상위 3종목(거래대금 순위가 아니다).
     // 스테이블코인은 '선별 종목'이 아니므로 제외한다(가격이 1달러에 고정).
     const STABLE = new Set(['USDT', 'USDC', 'DAI', 'TUSD', 'BUSD', 'USDE', 'FDUSD', 'PYUSD']);
-    const spotPicks: DeptPick[] = byValue.filter((row) => {
-      const code = (textOf(row.market) ?? textOf(row.symbol) ?? nameOf(row)).replace(/^KRW-/, '').toUpperCase();
-      return !STABLE.has(code);
-    }).slice(0, 3).map((row) => {
-      const change = num(row.changePercent);
-      const tradingValue = num(row.tradingValue24h);
-      const pos = rangePosition(row);
-      const reasons: string[] = [];
-      if (tradingValue != null) reasons.push(`24h 거래대금 ${moneyText(tradingValue)}`);
-      if (pos != null) reasons.push(`24h 범위 ${pos.toFixed(0)}% 위치`);
-      if (change != null) reasons.push(`등락 ${pctText(change)}`);
+    const spotScored = list
+      .filter((row) => {
+        const code = (textOf(row.market) ?? textOf(row.symbol) ?? nameOf(row)).replace(/^KRW-/, '').toUpperCase();
+        return !STABLE.has(code);
+      })
+      .map((row) => {
+        const pos = rangePosition(row);
+        const change = num(row.changePercent);
+        const tradingValue = num(row.tradingValue24h);
+        if (pos == null) return null;
+        // 범위 상단 50 + 모멘텀 30 + 유동성 20 (값이 없으면 그 항목은 0으로 두지 않고 제외한다)
+        const momentum = clamp01(((change ?? 0) + 3) / 6);
+        const liquidity = clamp01((tradingValue ?? 0) / 20_000_000_000);
+        return { row, pos, change, tradingValue, score: 50 * (pos / 100) + 30 * momentum + 20 * liquidity };
+      })
+      .filter((item): item is { row: Record<string, unknown>; pos: number; change: number | null; tradingValue: number | null; score: number } => item !== null)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3);
+    const spotPicks: DeptPick[] = spotScored.map(({ row, pos, change, tradingValue }) => {
+      const reasons: string[] = [
+        `24h 범위 ${pos.toFixed(0)}% 상단(수급 우위)`,
+        `등락 ${pctText(change)}`,
+        tradingValue != null ? `24h 거래대금 ${moneyText(tradingValue)}` : '거래대금 확인 불가',
+      ];
       const risks: string[] = [];
       if (change != null && change > 15) risks.push(`단기 급등 ${pctText(change)} — 추격 주의`);
-      if (pos != null && pos > 90) risks.push('24h 고점 근처 — 되돌림 주의');
+      if (pos > 90) risks.push('24h 고점 근처 — 되돌림 주의');
       if (!risks.length) risks.push('유동성은 거래대금 기준으로 확인');
       return {
         ticker: (textOf(row.market) ?? textOf(row.symbol) ?? nameOf(row)).replace(/^KRW-/, ''),
@@ -515,31 +592,64 @@ export async function loadDept(id: RoomId, signal: AbortSignal): Promise<DeptSta
       .sort((a, b) => (num(b.tradingValue24h) ?? 0) - (num(a.tradingValue24h) ?? 0))
       .slice(0, 2);
     if (!cards.length && !list.length) return UNKNOWN;
-    // 부서 산출물: 거래대금 상위 + 펀딩 극값을 합쳐 최대 3종목.
-    const futuresRows = [...byValue, ...byFunding.filter((row) => !byValue.includes(row))].slice(0, 3);
-    const futuresPicks: DeptPick[] = futuresRows.map((row) => {
-      const change = num(row.changePercent);
-      const funding = num(row.fundingRatePercent);
-      const tradingValue = num(row.tradingValue24h);
+    // 부서 산출물: 롱 후보와 숏 후보를 따로 고른다(대표 지시 12/13).
+    // 롱 = 범위 상단 + 상승 모멘텀 / 숏 = 범위 하단 + 하락 모멘텀 + 롱 쏠림(양의 펀딩).
+    const fundingOf = (row: Record<string, unknown>) => num(row.fundingRatePercent);
+    const longScored = list
+      .map((row) => {
+        const price = num(row.price) ?? num(row.lastPrice);
+        const high = num(row.high24h) ?? num(row.high);
+        const low = num(row.low24h) ?? num(row.low);
+        if (price == null || high == null || low == null || high <= low) return null;
+        const position = clamp01((price - low) / (high - low)) * 100;
+        const change = num(row.changePercent) ?? 0;
+        const funding = fundingOf(row) ?? 0;
+        const momentum = clamp01((change + 5) / 10);
+        const fundingEdge = clamp01((-funding + 0.05) / 0.1);
+        return { row, position, change, funding, score: 45 * (position / 100) + 35 * momentum + 20 * fundingEdge };
+      })
+      .filter((item): item is { row: Record<string, unknown>; position: number; change: number; funding: number; score: number } => item !== null)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3);
+    const shortScored = list
+      .map((row) => ({ row, score: futuresShortScore(row) }))
+      .filter((item): item is { row: Record<string, unknown>; score: number } => item.score !== null)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3);
+
+    const toFuturesPick = (
+      row: Record<string, unknown>,
+      direction: 'LONG' | 'SHORT',
+      extra: { position?: number; change?: number | null; funding?: number | null },
+    ): DeptPick => {
+      const change = extra.change ?? num(row.changePercent);
+      const funding = extra.funding ?? fundingOf(row);
       const reasons: string[] = [];
-      if (tradingValue != null) reasons.push(`24h 거래대금 ${moneyText(tradingValue)}`);
-      if (funding != null) reasons.push(`펀딩 ${pctText(funding)}`);
+      if (extra.position != null) reasons.push(`${direction === 'LONG' ? '범위 상단' : '범위 하단'} ${direction === 'LONG' ? extra.position.toFixed(0) : (100 - extra.position).toFixed(0)}%`);
       if (change != null) reasons.push(`등락 ${pctText(change)}`);
+      if (funding != null) reasons.push(`펀딩 ${pctText(funding)}${direction === 'LONG' ? ' (숏 쏠림이면 유리)' : ' (롱 쏠림이면 유리)'}`);
       const risks: string[] = [];
-      if (funding != null && Math.abs(funding) >= 0.05) risks.push(`펀딩 극값 ${pctText(funding)} — 롱·숏 쏠림 주의`);
-      if (change != null && Math.abs(change) > 12) risks.push(`단기 변동 ${pctText(change)} — 레버리지 주의`);
+      if (funding != null && Math.abs(funding) >= 0.05) risks.push(`펀딩 극값 ${pctText(funding)} — 쏠림 되돌림 주의`);
+      if (change != null && Math.abs(change) > 15) risks.push(`단기 변동 ${pctText(change)} — 레버리지 주의`);
       if (!risks.length) risks.push('선물은 청산가·레버리지를 함께 확인');
       return {
         ticker: (textOf(row.symbol) ?? textOf(row.market) ?? nameOf(row)).replace(/^KRW-/, ''),
         name: nameOf(row),
         market: 'FUTURES' as const,
+        direction,
         price: num(row.price) ?? num(row.lastPrice),
         changePercent: change,
         reasons: reasons.slice(0, 3),
         risks: risks.slice(0, 2),
         asOf: stamp(tickers?.updatedAt) ?? null,
       };
-    }).filter((pick) => pick.ticker.length > 0);
+    };
+
+    const futuresPicks: DeptPick[] = [
+      ...longScored.map((item) => toFuturesPick(item.row, 'LONG', { position: item.position, change: item.change, funding: item.funding })),
+      ...shortScored.map((item) => toFuturesPick(item.row, 'SHORT', { change: num(item.row.changePercent), funding: fundingOf(item.row) })),
+    ].filter((pick) => pick.ticker.length > 0);
+
     return {
       picks: futuresPicks.length ? futuresPicks : undefined,
       status: `${list.length}심볼 감시 · 신호 ${cards.length}건`,

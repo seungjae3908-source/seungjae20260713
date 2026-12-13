@@ -260,7 +260,7 @@ export function AgentBoard() {
           {(state?.picks ?? []).length ? (
             <div data-testid="agent-picks" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
-                오늘 선별한 종목 — 누르면 이유와 차트로 이동
+                오늘 매수 근거 상위 — 누르면 이유와 차트로 이동
               </p>
               {(state?.picks ?? []).map((item, index) => {
                 const change = item.changePercent;
@@ -277,6 +277,17 @@ export function AgentBoard() {
                       color: PIXEL.text, cursor: 'pointer', fontFamily: PIXEL_SANS, minWidth: 0,
                     }}
                   >
+                    {item.direction ? (
+                      <span
+                        style={{
+                          fontFamily: PIXEL_MONO, fontSize: 9, padding: '1px 5px', flexShrink: 0,
+                          border: `1px solid ${item.direction === 'LONG' ? PIXEL.green : PIXEL.red}`,
+                          color: item.direction === 'LONG' ? PIXEL.green : PIXEL.red,
+                        }}
+                      >
+                        {item.direction === 'LONG' ? '롱' : '숏'}
+                      </span>
+                    ) : null}
                     <span style={{ fontSize: 12.5, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {item.name}
                     </span>
@@ -361,6 +372,17 @@ export function AgentBoard() {
             }}
           >
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+              {pickDetail.pick.direction ? (
+                <span
+                  style={{
+                    fontFamily: PIXEL_MONO, fontSize: 9.5, padding: '1px 6px',
+                    border: `1px solid ${pickDetail.pick.direction === 'LONG' ? PIXEL.green : PIXEL.red}`,
+                    color: pickDetail.pick.direction === 'LONG' ? PIXEL.green : PIXEL.red,
+                  }}
+                >
+                  {pickDetail.pick.direction === 'LONG' ? '롱 후보' : '숏 후보'}
+                </span>
+              ) : null}
               <strong style={{ fontSize: 15, color: PIXEL.text }}>{pickDetail.pick.name}</strong>
               <span style={{ fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted }}>
                 {pickDetail.pick.ticker} · {pickDetail.deptLabel}
