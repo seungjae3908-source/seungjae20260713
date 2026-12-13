@@ -39,7 +39,7 @@ import {
   type AgentFeedDraft,
   type AgentFeedLine,
 } from '@/lib/agent-console-feed';
-import { explanationSignature, fetchAgentExplanation } from '@/lib/agent-console-ai';
+import { explanationRefreshBucket, explanationSignature, fetchAgentExplanation } from '@/lib/agent-console-ai';
 import { bollingerSeries, computeChartIndicators } from '@/lib/chart-indicator-engine';
 import { buildExpertReads, type ExpertRead } from '@/lib/chart-expert-read';
 import { marketSessionState, type MarketSession } from '@/lib/market-session';
@@ -243,6 +243,21 @@ function ratioText(value: number | null | undefined): string {
   return `${value.toFixed(2)}배`;
 }
 
+/**
+ * 시세 나이 표시 — 화면이 '최신'이라고 우기지 않게 실제 나이를 적는다.
+ * 코인(24시간 거래)은 초 단위까지, 주식은 장 마감 뒤 오래된 값이 흔하므로 분 단위로 적는다.
+ * 5초 이내면 아무것도 쓰지 않는다(정상 실시간).
+ */
+export function quoteAgeLabel(stampMs: number | null, intradayAlways: boolean): string | null {
+  if (stampMs == null || !Number.isFinite(stampMs)) return null;
+  const ageSec = Math.max(0, Math.floor((Date.now() - stampMs) / 1000));
+  if (ageSec < 5) return null;
+  if (ageSec < 60) return intradayAlways ? `지연 ${ageSec}초` : null;
+  const ageMin = Math.floor(ageSec / 60);
+  if (ageMin < 60) return ageMin >= 5 || intradayAlways ? `지연 ${ageMin}분` : null;
+  return `지연 ${Math.floor(ageMin / 60)}시간`;
+}
+
 export function TradingConsole({
   variant = 'trading',
   onOpenAutoTrading,
@@ -325,7 +340,8 @@ export function TradingConsole({
     queryFn: ({ signal }) => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe, signal }),
     enabled: Boolean(currentSymbol.symbol),
     staleTime: 15_000,
-    // 갱신 주기: 분·시간봉 15초, 일봉 60초. 어느 쪽이든 "1분마다 갱신" 요구보다 빠르거나 같다.
+    // 갱신 주기: 분·시간봉 15초, 일봉 60초. 모든 봉이 "1분마다 갱신" 요구보다 빠르거나 같다.
+    // 화면의 '갱신' 표시는 실제 응답 시각(dataUpdatedAt)을 그대로 쓴다(최신인 척하지 않는다).
     refetchInterval: timeframe === '1D' ? 60_000 : 15_000,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
@@ -385,6 +401,64 @@ export function TradingConsole({
     refetchOnWindowFocus: true,
     retry: 1,
   });
+
+  /**
+   * 실시간 현재가 — 봉 마감과 무관하게 10초마다 새로 받는다(4시장 모두).
+   * 차트(봉)는 확정봉 기준이라 늦을 수 있어, '지금 얼마인지'는 시세 API로 따로 보여준다.
+   * 값이 오래됐으면(장 마감·공급자 지연) 나이를 그대로 적는다(최신인 척하지 않는다).
+   */
+  const quoteQuery = useQuery({
+    queryKey: ['floor-live-quote', market, currentSymbol.symbol],
+    enabled: Boolean(currentSymbol.symbol),
+    staleTime: 5_000,
+    refetchInterval: 10_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
+    retry: 1,
+    queryFn: async ({ signal }): Promise<{ price: number | null; changePercent: number | null; updatedAt: string | null; ageLabel: string | null } | null> => {
+      const symbol = currentSymbol.symbol.trim().toUpperCase();
+      if (!symbol) return null;
+      // 시장마다 시세 공급자가 다르다: 주식=/api/quotes, 코인현물=업비트, 코인선물=비트겟.
+      if (market === 'UPBIT') {
+        const upbitMarket = symbol.startsWith('KRW-') ? symbol : `KRW-${symbol}`;
+        const response = await authorizedFetch(`/api/crypto/spot/tickers?markets=${encodeURIComponent(upbitMarket)}`, { cache: 'no-store', signal });
+        if (!response.ok) return null;
+        const body = await response.json() as { tickers?: Array<Record<string, unknown>> };
+        const row = (body.tickers ?? [])[0];
+        if (!row) return null;
+        const price = typeof row.price === 'number' ? row.price : null;
+        const changePercent = typeof row.changePercent === 'number' ? row.changePercent : null;
+        const stamp = typeof row.timestamp === 'number' ? row.timestamp : null;
+        return { price, changePercent, updatedAt: stamp ? new Date(stamp).toISOString() : null, ageLabel: quoteAgeLabel(stamp, true) };
+      }
+      if (market === 'BITGET') {
+        const response = await authorizedFetch(`/api/crypto/futures/tickers?symbol=${encodeURIComponent(symbol)}`, { cache: 'no-store', signal });
+        if (!response.ok) return null;
+        const body = await response.json() as { tickers?: Array<Record<string, unknown>> };
+        const row = (body.tickers ?? [])[0];
+        if (!row) return null;
+        const price = typeof row.price === 'number' ? row.price : null;
+        const changePercent = typeof row.changePercent === 'number'
+          ? row.changePercent
+          : (typeof row.changePercent24h === 'number' ? row.changePercent24h : null);
+        const stamp = typeof row.timestamp === 'number' ? row.timestamp : null;
+        return { price, changePercent, updatedAt: stamp ? new Date(stamp).toISOString() : null, ageLabel: quoteAgeLabel(stamp, true) };
+      }
+      const ticker = symbol.replace(/^KRW-/, '').trim();
+      if (!ticker) return null;
+      const response = await authorizedFetch(`/api/quotes?tickers=${encodeURIComponent(ticker)}`, { cache: 'no-store', signal });
+      if (!response.ok) return null;
+      const body = await response.json() as { quotes?: Array<Record<string, unknown>> };
+      const row = (body.quotes ?? [])[0];
+      if (!row) return null;
+      const price = typeof row.price === 'number' ? row.price : null;
+      const changePercent = typeof row.changePercent === 'number' ? row.changePercent : null;
+      const updatedAt = typeof row.updatedAt === 'string' ? row.updatedAt : null;
+      const stamp = updatedAt ? new Date(updatedAt).getTime() : null;
+      return { price, changePercent, updatedAt, ageLabel: quoteAgeLabel(Number.isFinite(stamp) ? stamp : null, false) };
+    },
+  });
+  const liveQuote = quoteQuery.data ?? null;
 
   const status = statusQuery.data ?? null;
   const policy = status?.policy ?? null;
@@ -541,8 +615,9 @@ export function TradingConsole({
     queryKey: ['floor-mtf', market, currentSymbol.symbol, '1m'],
     queryFn: ({ signal }) => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '1m', signal, timeoutMs: 12_000 }),
     enabled: variant === 'office' && Boolean(currentSymbol.symbol) && timeframe !== '1m',
-    staleTime: 45_000,
-    refetchInterval: 45_000,
+    staleTime: 30_000,
+    // 다른 시간봉도 1분 주기로 맞춘다(대표 지시: 분봉·시간봉·일봉 모두 1분마다 갱신).
+    refetchInterval: 60_000,
     refetchOnWindowFocus: true,
     retry: 0,
   });
@@ -559,8 +634,8 @@ export function TradingConsole({
     queryKey: ['floor-mtf', market, currentSymbol.symbol, '4H'],
     queryFn: ({ signal }) => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '4H', signal, timeoutMs: 12_000 }),
     enabled: variant === 'office' && Boolean(currentSymbol.symbol) && timeframe !== '4H',
-    staleTime: 120_000,
-    refetchInterval: 120_000,
+    staleTime: 60_000,
+    refetchInterval: 60_000,
     refetchOnWindowFocus: true,
     retry: 0,
   });
@@ -578,7 +653,7 @@ export function TradingConsole({
     queryFn: ({ signal }) => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '1D', signal, timeoutMs: 12_000 }),
     enabled: variant === 'office' && Boolean(currentSymbol.symbol) && timeframe !== '1D',
     staleTime: 60_000,
-    refetchInterval: 120_000,
+    refetchInterval: 60_000,
     refetchOnWindowFocus: true,
     retry: 0,
   });
@@ -724,6 +799,8 @@ export function TradingConsole({
         timeframe,
         lastCandleTime: latest?.time ?? latestTime,
         summary,
+        // 봉이 그대로여도 3분/10분/30분 구간마다 다시 묻는다(AI 해설도 갱신).
+        refreshBucket: explanationRefreshBucket(timeframe),
       })
     : null;
 
@@ -1245,6 +1322,7 @@ export function TradingConsole({
             dataStatus={dataStatus}
             session={session}
             lastUpdatedLabel={lastUpdatedLabel}
+            liveQuote={liveQuote}
           />
           <ChartAnalysisPanel
             summary={summary}
@@ -1398,6 +1476,7 @@ function LiveAgentConsole({
   dataStatus,
   session,
   lastUpdatedLabel,
+  liveQuote,
 }: {
   market: AnalysisMarket;
   lines: AgentFeedLine[];
@@ -1407,6 +1486,7 @@ function LiveAgentConsole({
   dataStatus: ChartDataStatus;
   session: MarketSession;
   lastUpdatedLabel: string;
+  liveQuote: { price: number | null; changePercent: number | null; updatedAt: string | null; ageLabel: string | null } | null;
 }) {
   // AI 해설 상태는 사실만 표시한다(모델/공급자 미확인 시 '—', 추정 금지).
   const aiStatusLabel = ai.status === 'loading'
@@ -1467,7 +1547,15 @@ function LiveAgentConsole({
           <span style={{ color: PIXEL.text }}>{contextLabel}</span>
           <span>{session.open === false ? `${session.label} · 마지막 봉 기준` : statusText}</span>
           <span>갱신 <span style={{ color: PIXEL.text }}>{lastUpdatedLabel}</span></span>
-          <span>현재가 <span style={{ color: PIXEL.text }}>{summary ? formatChartPrice(summary.latestClose, market) : '—'}</span></span>
+          <span>
+            현재가{' '}
+            <span style={{ color: PIXEL.text }}>
+              {liveQuote?.price != null
+                ? formatChartPrice(liveQuote.price, market)
+                : summary ? formatChartPrice(summary.latestClose, market) : '—'}
+            </span>
+            {liveQuote?.ageLabel ? <span style={{ color: PIXEL.gold }}> · {liveQuote.ageLabel}</span> : null}
+          </span>
           <span>직전봉 <span style={{ color: summary?.changePercent == null ? PIXEL.text : (summary.changePercent >= 0 ? PIXEL.green : PIXEL.red) }}>{summary ? formatChartPercent(summary.changePercent) : '—'}</span></span>
           <span>RSI14 <span style={{ color: PIXEL.text }}>{summary?.rsi14 == null ? '—' : summary.rsi14.toFixed(1)}</span></span>
           <span>완료봉 <span style={{ color: PIXEL.text }}>{summary ? `${summary.closedCandles}개` : '—'}</span></span>

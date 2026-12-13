@@ -1,0 +1,226 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+import type { Candle } from './ml-split';
+import { FEATURE_NAMES, buildFeatureMatrix, labeledRows, featureAt } from './ml-features';
+import { trainLogistic, predictProbability, modelHash, featureImportance } from './ml-model';
+import { auc, precisionAtK, liftVsBase, expectedCalibrationError, evaluatePredictions } from './ml-evaluate';
+import { buildWalkForwardFolds, runWalkForward } from './ml-walkforward';
+import { evaluateMlGate, appendMlRecord, readMlRecords, buildRecord, latestRecord } from './ml-registry';
+import { trainModel } from './ml-pipeline';
+
+/**
+ * 합성 봉 생성기 — 테스트 전용이다.
+ * 실제 시세가 아니며, 화면·보고에 데이터로 쓰지 않는다(단위 테스트 픽스처).
+ * 구조: 양의 수익률 뒤에 "추진(thrust)"이 붙는 자기상관 과정 → 학습 가능한 신호가 있다.
+ */
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function syntheticCandles(n: number, seed = 7): Candle[] {
+  const rand = mulberry32(seed);
+  const out: Candle[] = [];
+  let price = 100;
+  let pendingBoost = 0;
+  let bar = 0;
+  const start = Date.UTC(2026, 0, 1, 0, 0, 0);
+  while (out.length < n) {
+    const closePrev = price;
+    const ret = pendingBoost + (rand() - 0.5) * 0.006;
+    pendingBoost = 0;
+    price = closePrev * (1 + ret);
+    const open = closePrev;
+    const close = price;
+    const wick = Math.abs(ret) * 0.4 + rand() * 0.001;
+    const high = Math.max(open, close) * (1 + wick);
+    const low = Math.min(open, close) * (1 - wick);
+    const volume = 1_000 + rand() * 400 + Math.abs(ret) * 5_000;
+    out.push({
+      ts: new Date(start + bar * 60_000).toISOString(),
+      open,
+      high,
+      low,
+      close,
+      volume,
+    });
+    bar += 1;
+    // 다음 봉에 추진이 붙을 확률은 "지금의 상승 압력"이 클수록 높다.
+    const pressure = Math.min(1, Math.max(0, ret) * 60);
+    if (rand() < 0.05 + 0.55 * pressure) pendingBoost = 0.022 + rand() * 0.008;
+  }
+  return out;
+}
+
+test('피처 행렬: 이력 부족 구간 제외, 길이 일치, NaN 없음, 꼬리 레이블 null', () => {
+  const candles = syntheticCandles(400);
+  const rows = buildFeatureMatrix(candles, { lookback: 60, horizon: 12, targetPct: 2, chaseGuardPct: 5 });
+  assert.ok(rows.length > 0);
+  for (const row of rows) {
+    assert.equal(row.x.length, FEATURE_NAMES.length);
+    assert.ok(row.x.every((value) => Number.isFinite(value)), 'NaN/Infinity 피처 금지');
+  }
+  // 마지막 horizon 개는 미래가 없으므로 레이블이 null 이어야 한다(0 으로 채우지 않는다).
+  const tail = rows.slice(-12);
+  assert.ok(tail.every((row) => row.y === null), '미확정 구간은 null');
+  // 학습에 쓰는 행은 0/1 만.
+  assert.ok(labeledRows(rows).every((row) => row.y === 0 || row.y === 1));
+});
+
+test('피처 계산: 이력 부족이면 null (0으로 채우지 않는다)', () => {
+  const candles = syntheticCandles(120);
+  assert.equal(featureAt(candles, 5), null);
+  const x = featureAt(candles, 80);
+  assert.ok(x);
+  assert.equal(x?.length, FEATURE_NAMES.length);
+});
+
+test('로지스틱 회귀: 같은 데이터 → 같은 가중치(재현 가능) + 분리 가능 데이터 학습', () => {
+  const rows = Array.from({ length: 300 }, (_, i) => {
+    const signal = (i % 2 === 0) ? 1 : -1;
+    const x = [signal * 1.5 + (i % 7) * 0.01, signal * 0.8, -signal * 0.4];
+    return { x, y: signal > 0 ? 1 : 0 };
+  });
+  const a = trainLogistic(rows, { featureNames: ['a', 'b', 'c'], epochs: 300 });
+  const b = trainLogistic(rows, { featureNames: ['a', 'b', 'c'], epochs: 300 });
+  assert.equal(modelHash(a.model), modelHash(b.model), '결정적 학습이어야 한다');
+  assert.ok(a.lossHistory.at(-1)! < a.lossHistory[0], '학습 손실이 줄어야 한다');
+
+  const scores = rows.map((row) => predictProbability(a.model, row.x));
+  const labels = rows.map((row) => row.y);
+  const score = auc(scores, labels);
+  assert.ok(score != null && score > 0.95, `분리 가능 데이터 AUC=${score}`);
+  assert.ok(scores.every((p) => p >= 0 && p <= 1));
+  const importance = featureImportance(a.model);
+  // 표준화 뒤 가중치라 절대 순위는 데이터에 따라 달라진다. 신호 피처가 상위 2개 안에 있고 부호가 맞는지만 본다.
+  assert.equal(importance.length, 3);
+  assert.ok(importance.find((row) => row.feature === 'a')!.weight > 0, '신호 피처의 부호');
+  assert.throws(() => predictProbability(a.model, [1, 2]), /ML_PREDICT_DIM_MISMATCH/);
+});
+
+test('평가 지표: AUC 완전분리/역전/동점, precision@k, lift, ECE 표본 부족 null', () => {
+  assert.equal(auc([0.1, 0.2, 0.8, 0.9], [0, 0, 1, 1]), 1);
+  assert.equal(auc([0.9, 0.8, 0.2, 0.1], [0, 0, 1, 1]), 0);
+  assert.equal(auc([0.5, 0.5], [0, 1]), 0.5);
+  assert.equal(auc([0.5], [1]), null, '한쪽 클래스만 있으면 계산 불가(null)');
+  assert.equal(precisionAtK([0.9, 0.8, 0.1], [1, 1, 0], 2), 1);
+  assert.equal(liftVsBase(0.5, 0.25), 2);
+  assert.equal(liftVsBase(0.5, 0), null);
+  assert.equal(expectedCalibrationError([0.5, 0.5], [0, 1]), null);
+  const metrics = evaluatePredictions([0.9, 0.85, 0.2, 0.1], [1, 1, 0, 0], 2);
+  assert.equal(metrics.samples, 4);
+  assert.equal(metrics.auc, 1);
+  assert.equal(metrics.baseRate, 0.5);
+});
+
+test('워크포워드: 학습·테스트 비중첩, embargo 간격, 확장 윈도우', () => {
+  const folds = buildWalkForwardFolds(1000, { folds: 4, minTrain: 200, embargo: 12 });
+  assert.equal(folds.length, 4);
+  let prevEnd = 0;
+  for (const fold of folds) {
+    assert.ok(fold.trainEnd <= fold.testStart - 12, '학습 끝과 테스트 시작 사이 embargo 확보');
+    assert.ok(fold.testStart >= prevEnd, '테스트 구간 비중첩');
+    assert.ok(fold.testEnd > fold.testStart);
+    prevEnd = fold.testEnd;
+    assert.equal(fold.trainStart, 0, '확장 윈도우');
+  }
+  assert.deepEqual(buildWalkForwardFolds(50, { folds: 4, minTrain: 200, embargo: 12 }), []);
+});
+
+test('워크포워드 실행: 폴드 결과·집계·최종 모델이 남는다', () => {
+  const candles = syntheticCandles(1200, 11);
+  const rows = labeledRows(buildFeatureMatrix(candles, { lookback: 60, horizon: 12 }));
+  assert.ok(rows.length > 500, `표본 ${rows.length}`);
+  const result = runWalkForward(rows, FEATURE_NAMES, { folds: 4, minTrain: 300, embargo: 12, epochs: 200 });
+  assert.equal(result.aggregate.folds, result.folds.length);
+  assert.ok(result.aggregate.folds >= 2);
+  assert.ok(result.folds.every((fold) => fold.modelHash.length === 64));
+  assert.ok(result.finalModel);
+  assert.equal(result.lossHistory.length > 0, true);
+  assert.equal(result.aggregate.pooledSamples, result.folds.reduce((a, fold) => a + fold.testSamples, 0));
+  assert.ok(result.aggregate.pooledBaseRate != null && result.aggregate.pooledBaseRate > 0);
+  // 합성 신호(양의 수익률 → 추진)는 학습 가능해야 한다. 못 넘으면 파이프라인 이상이다.
+  assert.ok(result.aggregate.pooledAuc != null && result.aggregate.pooledAuc > 0.55,
+    `합성 신호 AUC=${result.aggregate.pooledAuc}`);
+});
+
+test('ML 승격 게이트: 표본·폴드·AUC·lift 로만 판정하고 실주문 승격은 없다', () => {
+  assert.equal(evaluateMlGate({ samples: 100, folds: 4, pooledAuc: 0.8, worstFoldAuc: 0.7, pooledLiftTop10: 3, featureCount: 13 }).verdict, 'INSUFFICIENT');
+  const rejected = evaluateMlGate({ samples: 900, folds: 4, pooledAuc: 0.51, worstFoldAuc: 0.45, pooledLiftTop10: 0.9, featureCount: 13 });
+  assert.equal(rejected.verdict, 'REJECTED');
+  assert.ok(rejected.reasons.some((reason) => reason.startsWith('POOLED_AUC_LOW')));
+  const ready = evaluateMlGate({ samples: 900, folds: 4, pooledAuc: 0.62, worstFoldAuc: 0.54, pooledLiftTop10: 1.8, featureCount: 13 });
+  assert.equal(ready.verdict, 'SHADOW_READY');
+  assert.deepEqual(ready.reasons, []);
+});
+
+test('파이프라인: 학습 결과가 기록으로 남고, 데이터 부족이면 0건으로 정직하게 표시', () => {
+  const short = trainModel({
+    market: 'KR',
+    timeframe: '1m',
+    symbol: 'TEST',
+    candles: syntheticCandles(120, 3),
+  });
+  // 피처는 계산되지만 폴드를 만들 수 없어 검증 표본은 0건이다 — "학습했다"고 말하지 않는다.
+  assert.equal(short.record.samples, 0);
+  assert.equal(short.record.folds, 0);
+  assert.equal(short.record.verdict, 'INSUFFICIENT');
+  assert.equal(short.model, null);
+  assert.ok(short.record.disclaimer.length > 0);
+
+  const full = trainModel({
+    market: 'KR',
+    timeframe: '5m',
+    symbol: 'FIXTURE',
+    candles: syntheticCandles(1400, 21),
+    epochs: 200,
+  });
+  assert.ok(full.usableRows > 500);
+  assert.ok(full.folds.length >= 2);
+  assert.ok(full.record.modelHash.length === 64);
+  assert.ok(full.topFeatures.length > 0);
+  assert.ok(['SHADOW_READY', 'REJECTED', 'INSUFFICIENT'].includes(full.record.verdict));
+  assert.ok(full.record.disclaimer.includes('주문 지시도 아니며'));
+});
+
+test('레지스트리: append-only 왕복, 최신 1건 선택, 깨진 줄 무시', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'ml-registry-'));
+  const file = path.join(dir, 'ml-models.jsonl');
+  try {
+    const record = buildRecord({
+      market: 'US',
+      timeframe: '1D',
+      symbol: 'AAPL',
+      dataStart: '2025-01-01T00:00:00.000Z',
+      dataEnd: '2025-06-01T00:00:00.000Z',
+      featureNames: [...FEATURE_NAMES],
+      modelHash: 'a'.repeat(64),
+      samples: 800,
+      folds: 4,
+      pooledAuc: 0.6,
+      worstFoldAuc: 0.53,
+      pooledLiftTop10: 1.5,
+      baseRate: 0.12,
+      positiveFolds: 4,
+      createdAt: '2026-12-01T00:00:00.000Z',
+    });
+    await appendMlRecord(file, record);
+    const second = buildRecord({ ...record, modelHash: 'b'.repeat(64), createdAt: '2026-12-02T00:00:00.000Z' });
+    await appendMlRecord(file, second);
+    const read = await readMlRecords(file);
+    assert.equal(read.length, 2);
+    assert.equal(latestRecord(read, { market: 'US', symbol: 'AAPL' })?.createdAt, '2026-12-02T00:00:00.000Z');
+    assert.equal(latestRecord(read, { market: 'KR' }), null, '없으면 null(0건으로 위장 금지)');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

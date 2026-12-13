@@ -1,5 +1,7 @@
+import path from 'node:path';
 import { Router, type RequestHandler } from 'express';
 import { sanitizeResearchCenterOverview } from '../services/research-center-readonly-contract.service';
+import { readMlRecords, latestRecord, type MlModelRecord } from '../research/ml-registry';
 
 const URL = 'http://127.0.0.1:18090/api/research/overview';
 export const createResearchOverviewHandler = (read: typeof fetch = fetch): RequestHandler => async (_req, res) => {
@@ -20,6 +22,70 @@ export const createResearchOverviewHandler = (read: typeof fetch = fetch): Reque
     clearTimeout(timeout);
   }
 };
+
+/**
+ * ML 모델 레지스트리 읽기 — append-only JSONL 의 마지막 상태만 보여준다.
+ *
+ * 이 응답은 "후보 순위 모델"의 검증 결과이며 거래 성과가 아니다. 표본·폴드가 모자란 항목은
+ * verdict=INSUFFICIENT 그대로 나간다(0건/성공으로 위장하지 않는다).
+ */
+export function createMlModelsHandler(registryPath?: string): RequestHandler {
+  return async (_req, res) => {
+    const file = registryPath
+      ?? process.env.ML_REGISTRY_PATH?.trim()
+      ?? path.join(process.cwd(), 'data', 'ml', 'ml-models.jsonl');
+    res.setHeader('Cache-Control', 'no-store, max-age=0');
+    const records = await readMlRecords(file);
+    if (!records.length) {
+      return void res.json({
+        models: [],
+        count: 0,
+        registryPath: file,
+        note: '아직 학습 기록이 없습니다. node scripts/ml-train.mjs 로 학습을 실행하면 여기에 쌓입니다.',
+        updatedAt: new Date().toISOString(),
+      });
+    }
+    const keys = new Map<string, MlModelRecord>();
+    for (const record of records) {
+      const key = `${record.market}:${record.symbol}:${record.timeframe}`;
+      const current = keys.get(key);
+      if (!current || current.createdAt < record.createdAt) keys.set(key, record);
+    }
+    const models = [...keys.values()]
+      .sort((a, b) => (b.pooledAuc ?? -1) - (a.pooledAuc ?? -1))
+      .map((record) => ({
+        id: record.id,
+        market: record.market,
+        symbol: record.symbol,
+        timeframe: record.timeframe,
+        createdAt: record.createdAt,
+        samples: record.samples,
+        folds: record.folds,
+        pooledAuc: record.pooledAuc,
+        worstFoldAuc: record.worstFoldAuc,
+        liftTop10: record.pooledLiftTop10,
+        baseRate: record.baseRate,
+        verdict: record.verdict,
+        reasons: record.reasons,
+        topFeatures: record.featureNames,
+        disclaimer: record.disclaimer,
+      }));
+    const latestOverall = latestRecord(records, {});
+    return void res.json({
+      models,
+      count: models.length,
+      registryPath: file,
+      shadowReady: models.filter((model) => model.verdict === 'SHADOW_READY').length,
+      rejected: models.filter((model) => model.verdict === 'REJECTED').length,
+      insufficient: models.filter((model) => model.verdict === 'INSUFFICIENT').length,
+      totalRecords: records.length,
+      latestAt: latestOverall?.createdAt ?? null,
+      updatedAt: new Date().toISOString(),
+    });
+  };
+}
+
 const router = Router();
 router.get('/overview', createResearchOverviewHandler());
+router.get('/ml/models', createMlModelsHandler());
 export default router;

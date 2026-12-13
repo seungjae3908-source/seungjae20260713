@@ -292,6 +292,8 @@ const groups = {
 // WRITE_RISK/ENV_DEPENDENT_NETWORK/ENVIRONMENT_DEPENDENT 는 실행하지 않았다.
 groups.ungroupedSafe = [
   path.join(root, 'src/modules/portfolio/intelligence-v2.test.ts'),
+  // ML 코어(피처·워크포워드·게이트·레지스트리) — 실제 학습 경로의 회귀 방지
+  path.join(root, 'src/research/ml-core.test.ts'),
   path.join(root, 'src/lib/provider-failure-log.test.ts'),
   path.join(root, 'src/lib/rss-date.test.ts'),
   path.join(root, 'src/routes/agent-hub-control-contract.test.ts'),

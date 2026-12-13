@@ -36,12 +36,25 @@ function ratioText(value: number | null): string {
   return value == null || !Number.isFinite(value) ? '—' : `${value.toFixed(2)}배`;
 }
 
+/**
+ * 해설 갱신 구간 — 봉이 아직 안 닫혀 서명이 그대로여도 해설이 묵지 않게 시간 구간을 서명에 넣는다.
+ * 무료 쿼터(분당 한도)를 지키려고 짧은 봉은 3분, 시간봉은 10분, 일봉은 30분마다 새로 묻는다.
+ * 값(종가·지표)은 항상 서버 요약에서 오고, 구간은 "언제 다시 물을지"만 정한다.
+ */
+export function explanationRefreshBucket(timeframe: string, nowMs = Date.now()): number {
+  const short = timeframe === '1m' || timeframe === '5m' || timeframe === '15m';
+  const mid = timeframe === '1H' || timeframe === '4H';
+  const windowMs = short ? 3 * 60_000 : mid ? 10 * 60_000 : 30 * 60_000;
+  return Math.floor(nowMs / windowMs);
+}
+
 export function explanationSignature(input: {
   market: AnalysisMarket;
   symbol: string;
   timeframe: string;
   lastCandleTime: number | null;
   summary: ChartBoardSummary;
+  refreshBucket?: number;
 }): string {
   return [
     input.market,
@@ -51,6 +64,7 @@ export function explanationSignature(input: {
     input.summary.signal,
     input.summary.trend,
     input.summary.rsi14 == null ? 'na' : input.summary.rsi14.toFixed(0),
+    input.refreshBucket ?? 'na',
   ].join('|');
 }
 

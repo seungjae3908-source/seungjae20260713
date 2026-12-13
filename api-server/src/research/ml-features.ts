@@ -1,0 +1,237 @@
+/**
+ * ML 피처 엔지니어링 — 확정 봉만 쓴다(미래 참조 금지).
+ *
+ * 규칙:
+ *  - 모든 피처는 i번째 봉 "까지"의 값만 쓴다. i+1 이상은 레이블 계산에만 쓰고,
+ *    레이블은 학습/평가 단계에서만 소비한다(피처 벡터에는 절대 섞지 않는다).
+ *  - 계산 불가(이력 부족)면 그 행은 버린다. 0으로 채워 넣지 않는다.
+ *  - 피처 이름과 순서는 FEATURE_NAMES 로 고정한다. 모델 가중치는 이 순서에 묶인다.
+ */
+import type { Candle } from './ml-split';
+
+export const FEATURE_NAMES = [
+  'ret1',
+  'ret3',
+  'ret5',
+  'vol10',
+  'rsi14',
+  'macdHist',
+  'atrPct',
+  'volZ20',
+  'rangePos',
+  'distSma20',
+  'distSma60',
+  'sma20Slope',
+  'bodyPct',
+] as const;
+
+export type FeatureName = (typeof FEATURE_NAMES)[number];
+
+export interface FeatureRow {
+  ts: string;
+  x: number[];
+  /** 전방(pre-surge) 레이블. 계산 불가 구간은 null. */
+  y: number | null;
+}
+
+export interface FeatureOptions {
+  /** 피처 계산에 필요한 최소 이력(봉 개수). */
+  lookback: number;
+  /** 레이블 지평(봉 개수). */
+  horizon: number;
+  /** '터지기'로 볼 전방 상승률(%). */
+  targetPct: number;
+  /** 이미 오른 뒤 따라사는 것을 막는 과거 상승률 상한(%). */
+  chaseGuardPct: number;
+}
+
+export const DEFAULT_FEATURE_OPTIONS: FeatureOptions = {
+  lookback: 60,
+  horizon: 12,
+  targetPct: 2,
+  chaseGuardPct: 5,
+};
+
+function finite(value: number): boolean {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+export function sma(values: readonly number[], period: number): Array<number | null> {
+  const out: Array<number | null> = new Array(values.length).fill(null);
+  let sum = 0;
+  for (let i = 0; i < values.length; i += 1) {
+    sum += values[i];
+    if (i >= period) sum -= values[i - period];
+    if (i >= period - 1) out[i] = sum / period;
+  }
+  return out;
+}
+
+function ema(values: readonly number[], period: number): number[] {
+  const k = 2 / (period + 1);
+  const out: number[] = [];
+  let prev = values[0] ?? 0;
+  for (let i = 0; i < values.length; i += 1) {
+    prev = i === 0 ? (values[0] ?? 0) : values[i] * k + prev * (1 - k);
+    out.push(prev);
+  }
+  return out;
+}
+
+export function rsiSeries(values: readonly number[], period = 14): Array<number | null> {
+  const out: Array<number | null> = new Array(values.length).fill(null);
+  let gain = 0;
+  let loss = 0;
+  for (let i = 1; i < values.length; i += 1) {
+    const diff = values[i] - values[i - 1];
+    const up = Math.max(0, diff);
+    const down = Math.max(0, -diff);
+    if (i <= period) {
+      gain += up;
+      loss += down;
+      if (i === period) {
+        const avgGain = gain / period;
+        const avgLoss = loss / period;
+        out[i] = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
+      }
+      continue;
+    }
+    gain = (gain * (period - 1) + up) / period;
+    loss = (loss * (period - 1) + down) / period;
+    out[i] = loss === 0 ? 100 : 100 - 100 / (1 + gain / loss);
+  }
+  return out;
+}
+
+export function atrSeries(candles: readonly Candle[], period = 14): Array<number | null> {
+  const out: Array<number | null> = new Array(candles.length).fill(null);
+  const trs: number[] = [];
+  for (let i = 0; i < candles.length; i += 1) {
+    const c = candles[i];
+    const prevClose = i === 0 ? c.open : candles[i - 1].close;
+    const tr = Math.max(c.high - c.low, Math.abs(c.high - prevClose), Math.abs(c.low - prevClose));
+    trs.push(tr);
+    if (i >= period) {
+      const window = trs.slice(i - period + 1, i + 1);
+      out[i] = window.reduce((a, b) => a + b, 0) / period;
+    }
+  }
+  return out;
+}
+
+function stdev(values: readonly number[]): number {
+  if (values.length < 2) return 0;
+  const mean = values.reduce((a, b) => a + b, 0) / values.length;
+  const variance = values.reduce((a, b) => a + (b - mean) ** 2, 0) / (values.length - 1);
+  return Math.sqrt(Math.max(0, variance));
+}
+
+/**
+ * 레이블: horizon 봉 안에 targetPct 이상 상승(고가 기준)이 왔는지.
+ * 이미 chaseGuardPct 넘게 오른 뒤라면 0(따라사기 금지) — ml-split.labelPreSurge 와 같은 규칙.
+ */
+export function labelForwardSurge(
+  candles: readonly Candle[],
+  horizon: number,
+  targetPct: number,
+  chaseGuardPct: number,
+): Array<number | null> {
+  const out: Array<number | null> = new Array(candles.length).fill(null);
+  for (let i = 0; i < candles.length; i += 1) {
+    if (i + horizon >= candles.length) continue; // 미래가 아직 없음 → 레이블 없음(0 아님)
+    const base = candles[i].close;
+    if (!finite(base) || base <= 0) continue;
+    const past = candles[Math.max(0, i - horizon)].close;
+    const pastGain = ((base - past) / past) * 100;
+    if (finite(pastGain) && pastGain >= chaseGuardPct) {
+      out[i] = 0;
+      continue;
+    }
+    let hit = 0;
+    for (let j = i + 1; j <= i + horizon; j += 1) {
+      if (((candles[j].high - base) / base) * 100 >= targetPct) {
+        hit = 1;
+        break;
+      }
+    }
+    out[i] = hit;
+  }
+  return out;
+}
+
+/** i번째 봉까지의 피처. 이력이 부족하거나 값이 비정상이면 null. */
+export function featureAt(candles: readonly Candle[], i: number): number[] | null {
+  if (i < DEFAULT_FEATURE_OPTIONS.lookback) return null;
+  const closes = candles.map((c) => c.close);
+  const volumes = candles.map((c) => c.volume);
+  const c = candles[i];
+  if (!finite(c.close) || c.close <= 0) return null;
+
+  const window = candles.slice(Math.max(0, i - 60), i + 1);
+  const windowCloses = window.map((row) => row.close);
+  const rets: number[] = [];
+  for (let k = 1; k < windowCloses.length; k += 1) {
+    const prev = windowCloses[k - 1];
+    if (!finite(prev) || prev <= 0) return null;
+    rets.push(windowCloses[k] / prev - 1);
+  }
+  if (rets.length < 10) return null;
+
+  const sma20 = sma(closes, 20)[i];
+  const sma60 = sma(closes, 60)[i];
+  const sma20Prev = sma(closes, 20)[i - 5];
+  const rsi = rsiSeries(closes, 14)[i];
+  const atr = atrSeries(candles, 14)[i];
+  const ema12 = ema(closes, 12);
+  const ema26 = ema(closes, 26);
+  const macd = ema12.map((v, idx) => v - ema26[idx]);
+  const signal = ema(macd, 9);
+  const macdHist = macd[i] - signal[i];
+
+  const volWindow = volumes.slice(Math.max(0, i - 19), i + 1);
+  const volMean = volWindow.reduce((a, b) => a + b, 0) / volWindow.length;
+  const volSd = stdev(volWindow);
+
+  const last20 = candles.slice(Math.max(0, i - 19), i + 1);
+  const high20 = Math.max(...last20.map((row) => row.high));
+  const low20 = Math.min(...last20.map((row) => row.low));
+
+  const x = [
+    rets.at(-1) ?? 0,
+    (windowCloses.at(-1) as number) / (windowCloses.at(-4) as number) - 1,
+    (windowCloses.at(-1) as number) / (windowCloses.at(-6) as number) - 1,
+    stdev(rets.slice(-10)),
+    rsi ?? 50,
+    macdHist,
+    atr != null && c.close > 0 ? atr / c.close : 0,
+    volSd > 0 ? (volumes[i] - volMean) / volSd : 0,
+    high20 > low20 ? (c.close - low20) / (high20 - low20) : 0.5,
+    sma20 != null && sma20 > 0 ? c.close / sma20 - 1 : 0,
+    sma60 != null && sma60 > 0 ? c.close / sma60 - 1 : 0,
+    sma20 != null && sma20Prev != null && sma20Prev > 0 ? sma20 / sma20Prev - 1 : 0,
+    c.high > c.low ? (c.close - c.open) / (c.high - c.low) : 0,
+  ];
+  if (x.some((value) => !finite(value))) return null;
+  return x;
+}
+
+/** 학습 행렬. 이력 부족 행은 제외하고, 레이블 없는(미래 미확정) 행은 y=null 로 남긴다. */
+export function buildFeatureMatrix(
+  candles: readonly Candle[],
+  options: Partial<FeatureOptions> = {},
+): FeatureRow[] {
+  const opts = { ...DEFAULT_FEATURE_OPTIONS, ...options };
+  const labels = labelForwardSurge(candles, opts.horizon, opts.targetPct, opts.chaseGuardPct);
+  const rows: FeatureRow[] = [];
+  for (let i = opts.lookback; i < candles.length; i += 1) {
+    const x = featureAt(candles, i);
+    if (!x) continue;
+    rows.push({ ts: candles[i].ts, x, y: labels[i] });
+  }
+  return rows;
+}
+
+/** 학습에 바로 쓸 수 있는 행(레이블 확정분)만. */
+export function labeledRows(rows: readonly FeatureRow[]): Array<{ ts: string; x: number[]; y: number }> {
+  return rows.filter((row): row is { ts: string; x: number[]; y: number } => row.y === 0 || row.y === 1);
+}
