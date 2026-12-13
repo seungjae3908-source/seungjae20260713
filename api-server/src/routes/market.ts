@@ -228,7 +228,14 @@ router.get('/quotes', async (req, res) => {
 router.get('/market/movers', async (req, res) => {
   const scope = normalizeMarket(req.query.market);
   try {
-    const loaded = await marketLastGood.load(`market:movers:${scope}`, 30_000, () => liveListingsWithDiagnostics(scope));
+    // 250종목 시세 계산이 3~6초 걸린다. 만료 후 120초까지는 마지막 정상값(stale=true)을 즉시 주고
+    // 새 값은 백그라운드에서 받아, /lab 화면이 목록을 기다리며 멈추지 않게 한다.
+    const loaded = await marketLastGood.load(
+      `market:movers:${scope}`,
+      60_000,
+      () => liveListingsWithDiagnostics(scope),
+      { staleWhileRevalidateMs: 120_000 },
+    );
     const live = loaded.value;
     const rows = live.rows;
     if (!rows.length) {
@@ -400,7 +407,12 @@ router.get('/market/briefing', async (_req, res) => {
 router.get('/market/themes', async (req, res) => {
   const market = String(req.query.market ?? 'KR').toUpperCase() === 'US' ? 'US' : 'KR';
   try {
-    const loaded = await marketLastGood.load(`market:themes:${market}`, 60_000, () => ThemesService.getThemes(market));
+    const loaded = await marketLastGood.load(
+      `market:themes:${market}`,
+      60_000,
+      () => ThemesService.getThemes(market),
+      { staleWhileRevalidateMs: 120_000 },
+    );
     return res.json({ ...loaded.value, stale: loaded.stale, cachedAt: loaded.cachedAt });
   } catch (error) {
     console.error('market themes route error:', error);

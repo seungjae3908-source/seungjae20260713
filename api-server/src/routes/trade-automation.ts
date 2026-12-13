@@ -119,6 +119,14 @@ import {
 
 const router: IRouter = Router();
 router.use(createScannerPaperPlansRouter());
+// 자동매매 설정·계좌 연결·작동/종료를 바꾸는 쓰기 요청이 오면 /status 캐시를 즉시 버린다.
+// 그래야 화면이 낡은 '작동중' 스냅샷을 붙잡지 않고 새 계산을 받는다.
+router.use((req, res, next) => {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
+  const userId = String((req as AuthenticatedRequest).member?.id ?? '');
+  if (userId) tradeAutomationStatusCache.delete(userId);
+  return next();
+});
 const EXCHANGES = new Set<TradingExchange>(['bitget', 'upbit', 'kiwoom', 'toss']);
 const CANCEL_RECONCILIATION_STATES = new Set([
   'SUBMITTED', 'ACCEPTED', 'PARTIALLY_FILLED', 'CANCEL_REQUESTED', 'RECOVERY_REQUIRED',
@@ -1532,6 +1540,11 @@ const TRADE_AUTOMATION_STATUS_CACHE_TTL_MS = 5_000;
  * 늦게 끝난 계산 결과는 버린다(이미 답을 보냈다).
  */
 const TRADE_AUTOMATION_STATUS_DEADLINE_MS = 9_000;
+/**
+ * 계산이 오래 걸려도 화면을 세우지 않도록, 만료된 스냅샷은 이 시간까지 즉시 재사용한다.
+ * 새 계산은 백그라운드에서 돌고, 자동매매 설정·연결을 바꾸는 쓰기 요청이 오면 캐시를 버린다.
+ */
+const TRADE_AUTOMATION_STATUS_STALE_SERVE_MS = 30_000;
 const TRADE_AUTOMATION_STATUS_TIMEOUT_PAYLOAD: Record<string, unknown> = {
   ok: false,
   status: 'UNAVAILABLE',
@@ -1708,54 +1721,81 @@ async function buildTradeAutomationStatus(req: AuthenticatedRequest, res: any) {
   }
 }
 
+/**
+ * 한 회원의 /status 계산을 단일 비행으로 수행하고 성공 응답만 캐시한다.
+ * 반환값은 항상 resolve 되는 Promise 이며, 실패·마감 초과는 null 로 끝난다.
+ */
+function computeTradeAutomationStatus(
+  req: AuthenticatedRequest,
+  userId: string,
+): Promise<Record<string, unknown> | null> {
+  const previous = tradeAutomationStatusCache.get(userId);
+  if (previous?.inFlight) return previous.inFlight;
+  let settle: (body: Record<string, unknown> | null) => void = () => {};
+  const inFlight = new Promise<Record<string, unknown> | null>((resolve) => { settle = resolve; });
+  tradeAutomationStatusCache.set(userId, {
+    at: previous?.at ?? 0,
+    body: previous?.body ?? null,
+    inFlight,
+  });
+
+  let answered = false;
+  let deadline: ReturnType<typeof setTimeout> | null = null;
+  const finish = (payload: Record<string, unknown> | null) => {
+    if (answered) return;
+    answered = true;
+    if (deadline) clearTimeout(deadline);
+    const okBody = payload && payload.ok === true ? payload : null;
+    if (okBody) {
+      tradeAutomationStatusCache.set(userId, { at: Date.now(), body: okBody, inFlight: null });
+    } else {
+      const fallback = previous?.body ?? null;
+      tradeAutomationStatusCache.set(userId, { at: previous?.at ?? 0, body: fallback, inFlight: null });
+    }
+    settle(okBody);
+  };
+  deadline = setTimeout(() => finish(null), TRADE_AUTOMATION_STATUS_DEADLINE_MS);
+  deadline.unref?.();
+
+  // 실제 핸들러는 res.json / res.status / res.setHeader 만 사용한다. 계산만 백그라운드로
+  // 돌리기 위한 스텁 응답이며, 클라이언트로는 아래에서 한 번만 응답한다.
+  const stub: any = {
+    setHeader: () => stub,
+    status: () => stub,
+    json: (payload: Record<string, unknown>) => {
+      finish(payload);
+      return stub;
+    },
+  };
+  buildTradeAutomationStatus(req, stub).catch(() => finish(null));
+  return inFlight;
+}
+
 function serveTradeAutomationStatus(req: AuthenticatedRequest, res: any) {
   const userId = String(req.member?.id ?? '');
   // 테스트(저장소 주입)에서는 요청마다 상태가 바뀌므로 캐시를 쓰지 않는다.
   if (!userId || repositoryFactoryForTests) return buildTradeAutomationStatus(req, res);
   const hit = tradeAutomationStatusCache.get(userId);
-  if (hit?.body && Date.now() - hit.at < TRADE_AUTOMATION_STATUS_CACHE_TTL_MS) {
+  const age = hit?.at ? Date.now() - hit.at : Number.POSITIVE_INFINITY;
+  if (hit?.body && age < TRADE_AUTOMATION_STATUS_CACHE_TTL_MS) {
     return res.json(hit.body);
   }
-  if (hit?.inFlight) {
-    // 동시에 들어온 요청은 같은 계산을 기다린다. 계산이 실패/초과하면 같은 실패 payload 로 답한다.
-    return hit.inFlight
+  if (hit?.body && age < TRADE_AUTOMATION_STATUS_STALE_SERVE_MS) {
+    // 계산이 2~9초 걸린다. 만료된 스냅샷(30초 이내)이 있으면 즉시 답하고 뒤에서 새로 계산한다.
+    // 화면이 기다리다 실패 payload 를 받아 '확인 불가'로 굳는 문제를 없앤다.
+    void computeTradeAutomationStatus(req, userId);
+    return res.json({ ...hit.body, servedFromCache: true, statusAgeMs: age });
+  }
+  const pending = hit?.inFlight ?? null;
+  if (pending && !hit?.body) {
+    // 첫 계산: 동시에 들어온 요청은 같은 계산을 기다린다. 실패/초과하면 같은 실패 payload 로 답한다.
+    return pending
       .then((body) => res.json(body ?? TRADE_AUTOMATION_STATUS_TIMEOUT_PAYLOAD))
       .catch(() => res.json(TRADE_AUTOMATION_STATUS_TIMEOUT_PAYLOAD));
   }
-  let settle: (body: Record<string, unknown> | null) => void = () => {};
-  const inFlight = new Promise<Record<string, unknown> | null>((resolve) => { settle = resolve; });
-  tradeAutomationStatusCache.set(userId, { at: 0, body: hit?.body ?? null, inFlight });
-  const originalJson = res.json.bind(res);
-  let answered = false;
-  const deadline = setTimeout(() => {
-    if (answered) return;
-    answered = true;
-    tradeAutomationStatusCache.delete(userId);
-    settle(null);
-    originalJson(TRADE_AUTOMATION_STATUS_TIMEOUT_PAYLOAD);
-  }, TRADE_AUTOMATION_STATUS_DEADLINE_MS);
-  deadline.unref?.();
-  res.json = (payload: Record<string, unknown>) => {
-    if (answered) return res;
-    answered = true;
-    clearTimeout(deadline);
-    const okBody = payload && payload.ok === true ? payload : null;
-    if (okBody) tradeAutomationStatusCache.set(userId, { at: Date.now(), body: okBody, inFlight: null });
-    else tradeAutomationStatusCache.delete(userId);
-    settle(okBody);
-    return originalJson(payload);
-  };
-  return buildTradeAutomationStatus(req, res).catch((error: unknown) => {
-    clearTimeout(deadline);
-    tradeAutomationStatusCache.delete(userId);
-    if (!answered) {
-      answered = true;
-      settle(null);
-      return originalJson(TRADE_AUTOMATION_STATUS_TIMEOUT_PAYLOAD);
-    }
-    settle(null);
-    return undefined;
-  });
+  return computeTradeAutomationStatus(req, userId)
+    .then((body) => res.json(body ?? TRADE_AUTOMATION_STATUS_TIMEOUT_PAYLOAD))
+    .catch(() => res.json(TRADE_AUTOMATION_STATUS_TIMEOUT_PAYLOAD));
 }
 
 router.get('/status', (req: AuthenticatedRequest, res) => serveTradeAutomationStatus(req, res));
