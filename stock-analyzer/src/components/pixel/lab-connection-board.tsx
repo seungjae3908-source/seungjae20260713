@@ -266,7 +266,6 @@ export function LabConnectionBoard() {
     snapshot.health.reachable && snapshot.health.identityMatched === false
       ? '서버가 도는 코드와 배포 표식이 다릅니다(재배포 필요)' : null,
     snapshot.health.reachable ? null : snapshot.health.reason,
-    snapshot.safety.blocked === true ? `안전 게이트: ${snapshot.safety.blockers.join(', ') || '주문 차단'}` : null,
     snapshot.auto.reachable ? null : snapshot.auto.reason,
     snapshot.accounts.reachable ? null : snapshot.accounts.reason,
     snapshot.ai.reachable ? null : snapshot.ai.reason,
