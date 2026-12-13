@@ -15,7 +15,6 @@ import type { TradeAutomationStatus } from '@/components/trade-automation-settin
 import { AUTO_RUN_STATE_LABELS, resolveAutoRun } from '@/components/auto-trading-run-control';
 import { PriceChart, type PriceLineSpec } from '@/components/charts';
 import { TradingDashboard } from '@/components/pixel/trading-dashboard';
-import { decideRegime } from '@/lib/grid-regime-plan';
 import { PixelButton, PixelChip, PixelPanel, PixelTabs } from '@/components/pixel/ui';
 import { authorizedFetch } from '@/lib/auth-fetch';
 import {
@@ -362,7 +361,6 @@ export function TradingConsole({
   const runState = autoRun?.state ?? null;
   const running = autoRun?.running === true;
   // 4시장은 각자 작동/종료한다. 이 탭의 상태만 본다(다른 시장 상태를 섞지 않는다).
-  const laneLive = autoRun?.markets?.[lane.policyKey]?.lane === 'live';
   const laneRunning = autoRun?.markets?.[lane.policyKey]?.enabled === true
     && status?.policy?.automaticEnabled === true
     && !(status?.policy?.emergencyStopped || status?.policy?.newEntriesStopped);
@@ -873,20 +871,6 @@ export function TradingConsole({
   const chartClosedStale = session.open === false && (dataStatus === 'stale' || dataStatus === 'delayed');
   const chartStatusLabel = chartClosedStale ? '장 마감' : chartDataStatusLabel(dataStatus);
   const chartStatusTone = chartClosedStale ? 'idle' : STATUS_TONE[dataStatus];
-  // 차트 상단에 시장추세를 짧게 붙인다(확정봉 60개 미만이면 '관망').
-  const chartRegime = decideRegime(
-    (candles ?? []).map((row) => ({ time: row.time, open: row.open, high: row.high, low: row.low, close: row.close, volume: row.volume ?? null })),
-    policy?.totalCapitalKrw ?? null,
-    { leverage: policy?.bitgetLeverage ?? undefined, capitalSharePercent: policy?.maxAssetPercent ?? undefined },
-  );
-  const chartTrend = chartRegime.regime === 'TREND_UP'
-    ? { label: '상승추세', tone: 'ok' as const }
-    : chartRegime.regime === 'TREND_DOWN'
-      ? { label: '하락추세', tone: 'error' as const }
-      : chartRegime.regime === 'RANGE'
-        ? { label: '횡보', tone: 'warn' as const }
-        : { label: '관망', tone: 'idle' as const };
-
   return (
     <div data-testid="trading-console" style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
       {/* 최상단: 4시장 선택 */}
@@ -899,27 +883,9 @@ export function TradingConsole({
       </section>
 
       {/* 차트 */}
+      {/* 대표 지시(2026-12-13): 차트 상단의 '◆ 자동매매 작동중 · 시장명 · 실거래/모의' 칩 줄을 없앴다.
+          작동 상태는 매매일지 칸의 작동 버튼 하나로만 보여준다(4시장 공통). */}
       <PixelPanel
-        title={(
-          <span
-            data-testid="tdash-run-state"
-            data-running={laneRunning ? 'true' : 'false'}
-            style={{ color: laneRunning ? PIXEL.green : PIXEL.textMuted, fontWeight: 800 }}
-          >
-            {laneRunning ? '자동매매 작동중' : '자동매매 정지중'}
-          </span>
-        )}
-        right={(
-          <>
-            <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>{lane.label}</span>
-            <PixelChip tone={laneLive ? 'ok' : 'idle'}>{laneLive ? '실거래' : '모의'}</PixelChip>
-            {laneAutoPositions.length ? (
-              <span data-testid="chart-auto-entry">
-                <PixelChip tone="warn">{`자동 진입 ${laneAutoPositions.length}`}</PixelChip>
-              </span>
-            ) : null}
-          </>
-        )}
         bodyStyle={{ padding: 0 }}
       >
         <div style={{ padding: 8, borderBottom: `1px solid ${PIXEL.line}`, display: 'flex', flexDirection: 'column', gap: 6 }}>

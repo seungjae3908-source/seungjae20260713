@@ -34,15 +34,45 @@ function acceptAsk(userId: string, now = Date.now()): boolean {
 }
 
 /**
+ * 실행기록(JSONL) 읽기는 파일 크기에 따라 4초까지 걸린다(실측 12/13 /api/research/tauric/latest 4.4초).
+ * 화면이 여러 번 불러도 같은 결과이므로 5초만 재사용하고 동시 요청은 한 번만 읽는다.
+ * 실패는 캐시하지 않는다(값을 지어내지 않고 매번 다시 읽는다).
+ */
+const TAURIC_READBACK_CACHE_TTL_MS = 5_000;
+let tauricReadbackCache: { at: number; payload: TauricResearchReadback } | null = null;
+let tauricReadbackInFlight: Promise<TauricResearchReadback> | null = null;
+
+const defaultTauricReader: TauricReader = () => readTauricResearch();
+
+async function readTauricWithCache(read: TauricReader): Promise<TauricResearchReadback> {
+  if (read !== defaultTauricReader) return read();
+  const now = Date.now();
+  if (tauricReadbackCache && now - tauricReadbackCache.at < TAURIC_READBACK_CACHE_TTL_MS) {
+    return tauricReadbackCache.payload;
+  }
+  if (tauricReadbackInFlight) return tauricReadbackInFlight;
+  const started = read().then((payload) => {
+    tauricReadbackCache = { at: Date.now(), payload };
+    return payload;
+  });
+  tauricReadbackInFlight = started;
+  started.then(
+    () => { tauricReadbackInFlight = null; },
+    () => { tauricReadbackInFlight = null; },
+  );
+  return started;
+}
+
+/**
  * GET 전용 조회 + 질문 접수. 브라우저가 경로·쿼리를 넘길 수 없고, 서버가 아는 위치만 읽는다.
  * 실패해도 2xx 로 감싸되 `available:false` + `reason` 을 남긴다(0건으로 꾸미지 않는다).
  */
-export const createResearchTauricHandler = (read: TauricReader = () => readTauricResearch()): RequestHandler => async (_req, res) => {
+export const createResearchTauricHandler = (read: TauricReader = defaultTauricReader): RequestHandler => async (_req, res) => {
   res.setHeader('Cache-Control', 'no-store, max-age=0');
   res.setHeader('Vary', 'Authorization, Cookie');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   try {
-    const payload = await read();
+    const payload = await readTauricWithCache(read);
     return void res.status(200).json(payload);
   } catch {
     return void res.status(200).json({
