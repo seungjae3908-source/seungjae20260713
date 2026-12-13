@@ -8,6 +8,7 @@
  *  - 선물은 롱·숏을 나눠서 낸다(숏 후보를 롱으로 섞지 않는다).
  */
 import { MarketListingService } from './market-listing.service';
+import { MarketDataService } from './market-data.service';
 import { fetchPublicMarketJson } from './public-market-http';
 import type { QuoteRow } from '../services/market-data.service';
 
@@ -145,6 +146,8 @@ export function buildStockPicks(
     });
     if (!scoredRow) continue;
     if ((scoredRow.tradingValue ?? 0) < minTradingValue) continue;
+    // 이미 크게 오른 뒤 따라사는 후보는 제외한다(추격 금지).
+    if ((scoredRow.change ?? 0) >= 12) continue;
     scored.push({ row, scored: scoredRow });
   }
   scored.sort((a, b) => b.scored.score - a.scored.score);
@@ -198,6 +201,7 @@ export function buildSpotPicks(
     });
     if (!value) continue;
     if ((value.tradingValue ?? 0) < 1_000_000_000) continue; // 10억 미만은 호가 얇음
+    if ((value.change ?? 0) >= 15) continue; // 급등 추격 제외
     scored.push({ row, scored: value });
   }
   scored.sort((a, b) => b.scored.score - a.scored.score);
@@ -238,6 +242,8 @@ export function buildFuturesPicks(
     const value = futuresEvidenceScore(row);
     if (!value) continue;
     if ((row.tradingValue ?? 0) < 5_000_000) continue;
+    // 하루 ±25% 이상 움직인 종목은 이미 늦었다(추격 금지).
+    if (Math.abs(row.changePercent ?? 0) >= 25) continue;
     longs.push({ row, score: value.long, position: value.position });
     shorts.push({ row, score: value.short, position: value.position });
   }
@@ -271,10 +277,24 @@ export function buildFuturesPicks(
   ];
 }
 
+/**
+ * KRX/NASDAQ/NYSE 를 모두 합쳐 후보를 만든다(한 시장만 보면 후보가 비는 경우가 있다).
+ * 한 시장이 실패해도 나머지로 계속 간다 — 일부 성공을 전부 실패로 만들지 않는다.
+ */
 async function loadStockRows(lane: 'KR' | 'US'): Promise<QuoteRow[]> {
-  const key = lane === 'KR' ? 'KOSPI' : 'NASDAQ';
-  const listings = await MarketListingService.getMarketListings(key as never);
-  return uniqueRows([...listings.popular, ...listings.recommended, ...listings.gainers]);
+  const keys = lane === 'KR' ? ['KRX'] : ['NASDAQ', 'NYSE'];
+  const settled = await Promise.allSettled(keys.map((key) => MarketListingService.getMarketListings(key as never)));
+  const rows: QuoteRow[] = [];
+  for (const result of settled) {
+    if (result.status !== 'fulfilled') continue;
+    rows.push(...result.value.popular, ...result.value.recommended, ...result.value.gainers);
+  }
+  if (rows.length) return uniqueRows(rows);
+  // 목록이 비면 시세 API로 인기 종목을 직접 확인한다(빈 목록을 '후보 없음'으로 단정하지 않는다).
+  const tickers = uniqueRows(rows).map((row) => row.ticker).slice(0, 40);
+  if (!tickers.length) return [];
+  const quotes = await MarketDataService.getQuotes(tickers);
+  return uniqueRows(quotes as QuoteRow[]);
 }
 
 async function loadSpotRows(): Promise<Array<Parameters<typeof buildSpotPicks>[0][number]>> {
