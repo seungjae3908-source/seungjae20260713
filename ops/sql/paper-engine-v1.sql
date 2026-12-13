@@ -7,6 +7,20 @@
 -- - 값이 없으면 NULL 로 둔다(0으로 지어내지 않는다).
 -- - 모든 시각은 timestamptz(UTC). 화면에서 KST 로 변환한다.
 
+create table if not exists public.paper_sessions (
+  id                uuid        primary key default gen_random_uuid(),
+  member_id         uuid        not null,
+  market            text        not null check (market in ('KR', 'US', 'CRYPTO_SPOT', 'CRYPTO_FUTURES')),
+  strategy_id       text        null,
+  started_at        timestamptz not null default now(),
+  ended_at          timestamptz null,
+  end_reason        text        null check (end_reason in ('USER_STOP', 'STRATEGY_CHANGED', 'EMERGENCY_STOP')),
+  start_deploy_sha  text        null,
+  end_deploy_sha    text        null,
+  initial_capital_krw numeric(20, 2) null,
+  created_at        timestamptz not null default now()
+);
+
 create table if not exists public.paper_runtime_state (
   member_id            uuid        not null,
   market               text        not null check (market in ('KR', 'US', 'CRYPTO_SPOT', 'CRYPTO_FUTURES')),
@@ -26,20 +40,6 @@ comment on column public.paper_runtime_state.session_id is
   '현재 회차. null 이면 회차 없음(정지 상태). 배포·재기동은 이 값을 바꾸지 않는다.';
 comment on column public.paper_runtime_state.lease_owner is
   'tick 을 수행 중인 엔진 인스턴스 id. lease 만료 전에는 다른 인스턴스가 tick 을 잡지 않는다(중복 주문 방지).';
-
-create table if not exists public.paper_sessions (
-  id                uuid        primary key default gen_random_uuid(),
-  member_id         uuid        not null,
-  market            text        not null check (market in ('KR', 'US', 'CRYPTO_SPOT', 'CRYPTO_FUTURES')),
-  strategy_id       text        null,
-  started_at        timestamptz not null default now(),
-  ended_at          timestamptz null,
-  end_reason        text        null check (end_reason in ('USER_STOP', 'STRATEGY_CHANGED', 'EMERGENCY_STOP')),
-  start_deploy_sha  text        null,
-  end_deploy_sha    text        null,
-  initial_capital_krw numeric(20, 2) null,
-  created_at        timestamptz not null default now()
-);
 
 create index if not exists paper_sessions_member_market_idx
   on public.paper_sessions (member_id, market, started_at desc);
