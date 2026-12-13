@@ -196,6 +196,12 @@ async function main(): Promise<void> {
   const backtest = process.argv.includes('--backtest');
   // 백필 캐시(data/ml/candles)를 쓰면 업비트 200봉 제한을 우회해 더 긴 이력으로 학습한다.
   const candlesDir = readArg('candles-dir', '');
+  // 구간 분할 — 상승장/하락장에서 같은 규칙이 버티는지 따로 재기 위한 필터(YYYY-MM-DD).
+  const fromDate = readArg('from', '');
+  const labelMode = readArg('label', 'surge') === 'triple' ? 'triple' as const : 'surge' as const;
+  const barrierStop = Number(readArg('barrier-stop', '1.5'));
+  const barrierTake = Number(readArg('barrier-take', '3'));
+  const toDate = readArg('to', '');
   // 롱/숏 대칭 학습 — 코인선물은 숏도 수익원이므로 한쪽만 재면 절반만 본 셈이다.
   const directions = readArg('directions', 'long')
     .split(',').map((value) => value.trim().toLowerCase())
@@ -209,7 +215,7 @@ async function main(): Promise<void> {
   for (const { market, symbol } of options.symbols) {
     for (const timeframe of options.timeframes) {
       for (const direction of (directions.length ? directions : ['long' as const])) {
-      const label = `${market}:${symbol}:${timeframe}${direction === 'short' ? ':SHORT' : ''}`;
+      const label = `${market}:${symbol}:${timeframe}${direction === 'short' ? ':SHORT' : ''}${labelMode === 'triple' ? ':3B' : ''}`;
       try {
         // 공급자(Kiwoom 등)가 응답 없이 매달리면 학습 슬롯 전체를 잡아먹는다 → 30초 상한.
         let candles: Candle[] = [];
@@ -236,6 +242,14 @@ async function main(): Promise<void> {
           }
           candles = normalizeCandles(await response.json());
         }
+        if (fromDate || toDate) {
+          const fromMs = fromDate ? Date.parse(`${fromDate}T00:00:00Z`) : Number.NEGATIVE_INFINITY;
+          const toMs = toDate ? Date.parse(`${toDate}T23:59:59Z`) : Number.POSITIVE_INFINITY;
+          candles = candles.filter((candle) => {
+            const ms = Date.parse(candle.ts);
+            return Number.isFinite(ms) && ms >= fromMs && ms <= toMs;
+          });
+        }
         if (candles.length < 120) {
           summary.push({ label, ok: false, reason: `INSUFFICIENT_CANDLES(${candles.length})` });
           continue;
@@ -246,7 +260,13 @@ async function main(): Promise<void> {
           symbol,
           direction,
           candles,
-          featureOptions: { horizon: options.horizon, targetPct: options.targetPct },
+          featureOptions: {
+            horizon: options.horizon,
+            targetPct: options.targetPct,
+            labelMode,
+            barrierStopPct: barrierStop,
+            barrierTakePct: barrierTake,
+          },
         });
         let backtestReport: unknown = null;
         let backtestSummary: MlBacktestSummary | null = null;

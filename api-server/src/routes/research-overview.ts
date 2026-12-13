@@ -103,6 +103,11 @@ export function createMlModelsHandler(registryPath?: string): RequestHandler {
         costApproved: bestBacktest.backtest?.costApproved ?? false,
       } : null,
       withBacktest: withBacktest.length,
+      // '검증통과'는 순위 모델 품질이지 수익 증명이 아니다. 백테스트 판정을 따로 센다.
+      observationOnly: models.filter((model) => model.backtest?.verdict === 'OBSERVATION_ONLY').length,
+      noEdge: models.filter((model) => model.backtest?.verdict === 'NO_EDGE').length,
+      costDominated: models.filter((model) => model.backtest?.verdict === 'COST_DOMINATED').length,
+      profitableProven: 0,
       totalRecords: records.length,
       latestAt: latestOverall?.createdAt ?? null,
       updatedAt: new Date().toISOString(),

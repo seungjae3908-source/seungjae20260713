@@ -36,6 +36,8 @@ export interface MlModelRecord {
   market: string;
   /** long = 상승 후보 모델, short = 하락 후보 모델. */
   direction?: 'long' | 'short';
+  /** 레이블 방식(surge=전방 이동, triple=3중 장벽). */
+  labelMode?: 'surge' | 'triple';
   timeframe: string;
   symbol: string;
   dataStart: string | null;
@@ -134,6 +136,7 @@ export function evaluateMlGate(
 export function buildRecord(input: {
   market: string;
   direction?: 'long' | 'short';
+  labelMode?: 'surge' | 'triple';
   timeframe: string;
   symbol: string;
   dataStart: string | null;
@@ -164,6 +167,7 @@ export function buildRecord(input: {
   return {
     id: `${input.market}:${input.timeframe}:${input.symbol}:${input.direction ?? 'long'}:${input.modelHash.slice(0, 12)}`,
     direction: input.direction ?? 'long',
+    labelMode: input.labelMode ?? 'surge',
     createdAt,
     market: input.market,
     timeframe: input.timeframe,

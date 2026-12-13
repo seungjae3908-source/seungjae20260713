@@ -66,6 +66,7 @@ function pickIndices(names: readonly string[]): number[] {
 
 export function trainModel(input: TrainModelInput): TrainModelResult {
   const direction = input.direction ?? 'long';
+  const labelMode = input.featureOptions?.labelMode ?? 'surge';
   const rows = buildFeatureMatrix(input.candles, { ...input.featureOptions, direction });
   const supervised = labeledRows(rows).map((row) => ({ x: row.x, y: row.y, ts: row.ts }));
 

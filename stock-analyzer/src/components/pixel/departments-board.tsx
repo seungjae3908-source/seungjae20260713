@@ -1288,6 +1288,10 @@ function volumeMultiple(rows: Array<Record<string, unknown>>): number | null {
         insufficient?: unknown;
         latestAt?: unknown;
         withBacktest?: unknown;
+        observationOnly?: unknown;
+        noEdge?: unknown;
+        costDominated?: unknown;
+        profitableProven?: unknown;
         bestBacktest?: Record<string, unknown> | null;
       }
       | null;
@@ -1322,7 +1326,7 @@ function volumeMultiple(rows: Array<Record<string, unknown>>): number | null {
       const pf = num(bestBacktest.profitFactor);
       const mdd = num(bestBacktest.maxDrawdownPct);
       return [
-        `${textOf(bestBacktest.market) ?? '—'} ${textOf(bestBacktest.symbol) ?? '—'} ${textOf(bestBacktest.timeframe) ?? '—'}`,
+        `${textOf(bestBacktest.market) ?? '—'} ${textOf(bestBacktest.symbol) ?? '—'} ${textOf(bestBacktest.timeframe) ?? '—'} ${textOf(bestBacktest.direction) === 'short' ? '숏' : '롱'}`,
         `${trades ?? 0}건`,
         `순기대 ${expectancy == null ? '—' : `${expectancy.toFixed(3)}%`}`,
         `PF ${pf == null ? '—' : pf.toFixed(2)}`,
@@ -1353,10 +1357,14 @@ function volumeMultiple(rows: Array<Record<string, unknown>>): number | null {
       ],
       details: [
         ...models.slice(0, 3).map((model) => ({
-          label: `${textOf(model.market) ?? '—'} ${textOf(model.symbol) ?? '—'} ${textOf(model.timeframe) ?? '—'}`,
+          label: `${textOf(model.market) ?? '—'} ${textOf(model.symbol) ?? '—'} ${textOf(model.timeframe) ?? '—'}${textOf(model.direction) === 'short' ? ' 숏' : ''}`,
           value: `${textOf(model.verdict) ?? '판정 없음'} · AUC ${aucText(model.pooledAuc)} · lift ${aucText(model.liftTop10)}`,
         })),
         { label: 'OOS 백테스트', value: backtestLine },
+        {
+          label: '수익 증명',
+          value: `0건 — 관측 ${num(body.observationOnly) ?? 0} · 비용초과 ${num(body.costDominated) ?? 0} · 엣지없음 ${num(body.noEdge) ?? 0} (백테스트는 승격 근거가 아닙니다)`,
+        },
         { label: '확률 보정', value: calibrationLine },
         { label: '주문 반영', value: '아니오 (ML은 후보 순위일 뿐)' },
       ],

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import type { Candle } from './ml-split';
-import { FEATURE_NAMES, buildFeatureMatrix, labeledRows, featureAt, labelForwardDrop } from './ml-features';
+import { FEATURE_NAMES, buildFeatureMatrix, labeledRows, featureAt, labelForwardDrop, labelTripleBarrier } from './ml-features';
 import { evaluateThreshold } from './ml-backtest';
 import { trainLogistic, predictProbability, modelHash, featureImportance } from './ml-model';
 import { auc, precisionAtK, liftVsBase, expectedCalibrationError, evaluatePredictions } from './ml-evaluate';
@@ -332,4 +332,20 @@ test('숏 백테스트: 하락하면 순기대 양수, 상승하면 손실 (손�
     { horizon: 4, costRoundTripBps: 12, stopPct: 2, takePct: 2, direction: 'SHORT' },
   );
   assert.ok((up.avgGrossPct ?? 0) < 0, `상승장 숏 gross=${up.avgGrossPct}`);
+});
+
+test('3중 장벽 레이블: 목표 먼저 1, 손절 먼저 0, 미도달 null (청산규칙과 같은 문제)', () => {
+  const mk = (i: number, close: number, highMul: number, lowMul: number): Candle => ({
+    ts: new Date(Date.UTC(2026, 0, 1) + i * 3_600_000).toISOString(),
+    open: close, high: close * highMul, low: close * lowMul, close, volume: 1000,
+  });
+  const base = mk(0, 100, 1, 1);
+  const upHit = [base, mk(1, 101, 1.05, 0.999), mk(2, 104, 1.05, 0.999), mk(3, 104, 1.05, 0.999)];
+  const downHit = [base, mk(1, 99, 1.001, 0.95), mk(2, 96, 1.001, 0.95), mk(3, 96, 1.001, 0.95)];
+  const flat = [base, mk(1, 100.1, 1.005, 0.995), mk(2, 100.2, 1.005, 0.995), mk(3, 100.1, 1.005, 0.995)];
+  assert.equal(labelTripleBarrier(upHit, 3, 1.5, 3, 'long')[0], 1, '목표 먼저');
+  assert.equal(labelTripleBarrier(downHit, 3, 1.5, 3, 'long')[0], 0, '손절 먼저');
+  assert.equal(labelTripleBarrier(flat, 3, 1.5, 3, 'long')[0], null, '미도달은 null');
+  assert.equal(labelTripleBarrier(downHit, 3, 1.5, 3, 'short')[0], 1, '숏은 하락이 목표');
+  assert.equal(labelTripleBarrier(upHit, 3, 1.5, 3, 'short')[0], 0, '숏은 상승이 손절');
 });

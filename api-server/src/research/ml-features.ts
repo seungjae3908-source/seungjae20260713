@@ -50,6 +50,16 @@ export type TradeDirection = 'long' | 'short';
 export interface FeatureOptions {
   /** long = 상승(pre-surge) 레이블, short = 하락(pre-drop) 레이블. */
   direction?: TradeDirection;
+  /**
+   * 레이블 방식.
+   *  - 'surge': horizon 안에 targetPct 이상 움직였는지(방향 무관 손익 아님)
+   *  - 'triple': 3중 장벽 — 목표 먼저 닿으면 1, 손절 먼저 닿으면 0, 둘 다 아니면 버림(null).
+   *    실제 청산규칙과 레이블을 일치시켜 '맞히는 문제'와 '버는 문제'를 같게 만든다.
+   */
+  labelMode?: 'surge' | 'triple';
+  /** triple 레이블의 장벽 폭(%). */
+  barrierStopPct?: number;
+  barrierTakePct?: number;
   /** 피처 계산에 필요한 최소 이력(봉 개수). */
   lookback: number;
   /** 레이블 지평(봉 개수). */
@@ -62,6 +72,9 @@ export interface FeatureOptions {
 
 export const DEFAULT_FEATURE_OPTIONS: FeatureOptions = {
   direction: 'long',
+  labelMode: 'surge',
+  barrierStopPct: 1.5,
+  barrierTakePct: 3,
   lookback: 60,
   horizon: 12,
   targetPct: 2,
@@ -208,6 +221,42 @@ export function labelForwardDrop(
   return out;
 }
 
+/**
+ * 3중 장벽 레이블 — 청산규칙과 같은 문제를 학습한다.
+ *  목표(takePct)에 먼저 닿으면 1, 손절(stopPct)에 먼저 닿으면 0,
+ *  지평 안에 둘 다 안 닿으면 null(정보 없음 — 억지로 0/1을 만들지 않는다).
+ *  같은 봉 안에서 둘 다 닿으면 보수적으로 손절 먼저(0)로 본다.
+ */
+export function labelTripleBarrier(
+  candles: readonly Candle[],
+  horizon: number,
+  stopPct: number,
+  takePct: number,
+  direction: TradeDirection = 'long',
+): Array<number | null> {
+  const out: Array<number | null> = new Array(candles.length).fill(null);
+  for (let i = 0; i < candles.length; i += 1) {
+    if (i + horizon >= candles.length) continue;
+    const base = candles[i].close;
+    if (!finite(base) || base <= 0) continue;
+    let label: number | null = null;
+    for (let j = i + 1; j <= i + horizon; j += 1) {
+      const bar = candles[j];
+      const upPct = ((bar.high - base) / base) * 100;
+      const downPct = ((base - bar.low) / base) * 100;
+      if (direction === 'short') {
+        if (upPct >= stopPct) { label = 0; break; }      // 손절 먼저
+        if (downPct >= takePct) { label = 1; break; }     // 목표 먼저
+      } else {
+        if (downPct >= stopPct) { label = 0; break; }
+        if (upPct >= takePct) { label = 1; break; }
+      }
+    }
+    out[i] = label;
+  }
+  return out;
+}
+
 /** i번째 봉까지의 피처. 이력이 부족하거나 값이 비정상이면 null. */
 export function featureAt(candles: readonly Candle[], i: number): number[] | null {
   if (i < DEFAULT_FEATURE_OPTIONS.lookback) return null;
@@ -325,9 +374,17 @@ export function buildFeatureMatrix(
   options: Partial<FeatureOptions> = {},
 ): FeatureRow[] {
   const opts = { ...DEFAULT_FEATURE_OPTIONS, ...options };
-  const labels = opts.direction === 'short'
-    ? labelForwardDrop(candles, opts.horizon, opts.targetPct, opts.chaseGuardPct)
-    : labelForwardSurge(candles, opts.horizon, opts.targetPct, opts.chaseGuardPct);
+  const labels = opts.labelMode === 'triple'
+    ? labelTripleBarrier(
+      candles,
+      opts.horizon,
+      opts.barrierStopPct ?? 1.5,
+      opts.barrierTakePct ?? 3,
+      opts.direction ?? 'long',
+    )
+    : opts.direction === 'short'
+      ? labelForwardDrop(candles, opts.horizon, opts.targetPct, opts.chaseGuardPct)
+      : labelForwardSurge(candles, opts.horizon, opts.targetPct, opts.chaseGuardPct);
   const rows: FeatureRow[] = [];
   for (let i = opts.lookback; i < candles.length; i += 1) {
     const x = featureAt(candles, i);
