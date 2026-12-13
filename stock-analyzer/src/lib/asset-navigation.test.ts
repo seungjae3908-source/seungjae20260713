@@ -76,14 +76,11 @@ test('legacy crypto route resolves only explicit Upbit spot or Bitget USDT futur
   assert.throws(() => resolveLegacyCryptoDetailPath(''), AssetRouteNotResolved);
 });
 
-test('legacy stock and crypto routes converge on canonical stock-info resolvers', () => {
+test('legacy stock and crypto 상세 라우트는 3화면 정리와 함께 제거되었다', () => {
   const app = readFileSync(path.join(repositoryRoot, 'stock-analyzer/src/App.tsx'), 'utf8');
-  assert.match(app, /function LegacyStockDetailRedirect\(\)/);
-  assert.match(app, /resolveAssetDetailPath\(\{ assetClass: 'KR_STOCK'/);
-  assert.match(app, /resolveAssetDetailPath\(\{ assetClass: 'US_STOCK'/);
-  assert.match(app, /<Route path="\/stock\/:ticker" component=\{LegacyStockDetailRedirect\} \/>/);
-  assert.match(app, /resolveLegacyCryptoDetailPath/);
-  assert.match(app, /<Route path="\/crypto\/:symbol" component=\{CryptoDetailRedirect\} \/>/);
-  assert.doesNotMatch(app, /coinMarket=spot&symbol=/);
-  assert.doesNotMatch(app, /<Route path="\/stock\/:ticker" component=\{DetailPage\} \/>/);
+  // 2026-12-13 대표 결정: 화면은 /office · /trading · /lab 세 개만 남긴다.
+  assert.doesNotMatch(app, /<Route path="\/stock\/:ticker"/);
+  assert.doesNotMatch(app, /<Route path="\/crypto\/:symbol"/);
+  assert.doesNotMatch(app, /<Route path="\/stock-info"/);
+  assert.match(app, /<Redirect to="\/office" replace \/>/);
 });

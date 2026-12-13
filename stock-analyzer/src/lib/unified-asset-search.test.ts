@@ -142,16 +142,14 @@ test('keeps Upbit spot and Bitget futures detail identities separate', () => {
   assert.equal(futuresPath.params.get('symbol'), 'BTCUSDT');
 });
 
-test('application routes keep unified search capability-gated and separate from legacy lists', () => {
+test('삭제한 통합검색 화면의 라우트가 App 에 남아 있지 않다', () => {
   const appSource = readFileSync(path.join(repositoryRoot, 'stock-analyzer/src/App.tsx'), 'utf8');
-
-  assert.match(appSource, /function UnifiedAssetSearchAccess\(\) \{ return gated\('canAccessBasicInfo', builder\('ASSET_SEARCH', <UnifiedAssetSearchPage \/>\)\); \}/);
-  assert.match(appSource, /<Route path="\/stocks" component=\{UnifiedAssetSearchAccess\} \/>/);
-  assert.match(appSource, /<Route path="\/search" component=\{UnifiedAssetSearchAccess\} \/>/);
-  assert.doesNotMatch(appSource, /\bSearchPage\b|\bStocksPage\b|@\/pages\/search'|@\/pages\/stocks'/);
-  assert.match(appSource, /'\/market-rankings',/);
-  assert.match(appSource, /'\/market-browser',/);
-  assert.match(appSource, /REMOVED_FEATURE_PATHS\.map\(\(path\) => <Route key=\{path\} path=\{path\}><Redirect to="\/" replace \/><\/Route>\)\}/);
+  // 2026-12-13 대표 결정으로 화면은 /office · /trading · /lab 세 개만 남는다.
+  assert.doesNotMatch(appSource, /UnifiedAssetSearchPage/);
+  assert.doesNotMatch(appSource, /<Route path="\/stocks"/);
+  assert.doesNotMatch(appSource, /<Route path="\/search"/);
+  assert.doesNotMatch(appSource, /REMOVED_FEATURE_PATHS/);
+  assert.match(appSource, /<Redirect to="\/office" replace \/>/);
 });
 
 test('keeps Production main global console contract intact', () => {

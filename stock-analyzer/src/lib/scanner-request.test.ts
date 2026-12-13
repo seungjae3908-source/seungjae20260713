@@ -467,11 +467,11 @@ test('last-good cache is bounded by age and never reused across member identitie
   } finally { Date.now = originalNow; }
 });
 
-test('QueryClient wraps only scanner queries with the TanStack AbortSignal', () => {
+test('삭제한 검색기 화면의 QueryClient 배선이 App 에 남아 있지 않다', () => {
+  // 2026-12-13: 검색기 화면을 삭제했으므로 App.tsx 는 scanner 질의를 가로채지 않는다.
   const app = source('stock-analyzer/src/App.tsx');
-  assert.match(app, /resolved\.queryKey\?\.\[0\] !== 'scan'/);
-  assert.match(app, /withActiveQuerySignal\(context\.signal, \(\) => queryFn\(context\)\)/);
-  assert.match(app, /installScannerAbortBridge\(queryClient\)/);
+  assert.doesNotMatch(app, /installScannerAbortBridge/);
+  assert.doesNotMatch(app, /withActiveQuerySignal\(context\.signal/);
 });
 
 test('scanner readiness UI distinguishes loading, complete, empty, partial, error, and retry', () => {

@@ -1,47 +1,48 @@
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
 const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
 const nav = readFileSync(new URL('./app-navigation.ts', import.meta.url), 'utf8');
 const sidebar = readFileSync(new URL('../components/app-sidebar.tsx', import.meta.url), 'utf8');
-const panelUrl = new URL('../components/unified-trade-journal-panel.tsx', import.meta.url);
-const panel = existsSync(panelUrl) ? readFileSync(panelUrl, 'utf8') : '';
 
 /**
- * 라운드51 계약: 매매일지는 전용 라우트(/journal)와 메뉴를 갖고, 기존 저널 패널을 재사용한다.
- * 새 API 를 만들지 않는다. 메뉴의 실제 원천은 app-navigation.ts 의 APP_NAVIGATION 이다
- * (app-sidebar.tsx 는 SIDEBAR_NAVIGATION 을 그대로 렌더링하므로 여기서 문자열을 찾지 않는다).
+ * 2026-12-13 대표 결정 계약: 화면은 사무실(/office) · 트레이딩(/trading) · 연구실(/lab) 세 개만 남긴다.
+ * 삭제한 화면으로 가는 링크는 404 가 아니라 /office 로 보낸다. 매매일지는 트레이딩 화면 안에서만 본다.
  */
-describe('매매일지 전용 화면 계약', () => {
-  it('전용 라우트가 있다', () => {
-    assert.ok(/path="\/journal"/u.test(app), 'App.tsx 에 path="/journal" 라우트가 있어야 한다');
+describe('3화면 전용 계약', () => {
+  it('세 화면 라우트만 남아 있다', () => {
+    for (const path of ['/', '/office', '/trading', '/lab']) {
+      assert.ok(app.includes(`<Route path="${path}"`), `App.tsx 에 ${path} 라우트가 있어야 한다`);
+    }
+    assert.ok(/<Redirect to="\/office" replace \/>/u.test(app), '나머지 경로는 /office 로 보내야 한다');
   });
 
-  it('라우트 경로 상수가 정의되어 있다', () => {
-    assert.ok(/journal:\s*'\/journal'/u.test(nav), 'app-navigation.ts 의 APP_ROUTES 에 journal 경로가 있어야 한다');
+  it('삭제한 화면 페이지를 import 하지 않는다', () => {
+    const removed = [
+      'pages/watchlist', 'pages/alerts', 'pages/signal-scanner', 'pages/telegram-signal-order',
+      'pages/stock-info', 'pages/detail', 'pages/market-overview', 'pages/unified-asset-search',
+      'pages/portfolio', 'pages/portfolio-v2', 'pages/strategy-promotion', 'pages/research-center',
+      'pages/research-center-workspace', 'pages/admin', 'pages/agent-hub-control', 'pages/backtests',
+      'pages/paper-trading', 'pages/auto-trading', 'pages/auto-rehearsal-preview',
+      'pages/ui-builder-layout-control', 'pages/ai-chart', 'pages/ai-chat', 'pages/ai-research-team',
+      'pages/technical-workspace', 'pages/recommendations', 'pages/not-found',
+    ];
+    for (const page of removed) {
+      assert.equal(app.includes(page), false, `App.tsx 가 ${page} 를 import 하면 안 된다`);
+    }
   });
 
-  it('메뉴 항목이 APP_NAVIGATION 에 등록되고 사이드바가 그 원천을 쓴다', () => {
-    assert.ok(/\{[^}]*id:\s*'journal'[^}]*href:\s*APP_ROUTES\.journal[^}]*label:\s*'매매일지'/u.test(nav),
-      'APP_NAVIGATION 에 id/href/label 이 갖춰진 매매일지 메뉴 항목이 있어야 한다');
+  it('경로 상수는 세 화면으로 접혀 있다', () => {
+    assert.ok(/journal:\s*'\/trading'/u.test(nav), '매매일지는 트레이딩 화면으로 접혀야 한다');
+    assert.ok(/scanner:\s*'\/trading'/u.test(nav), '검색기는 트레이딩 화면으로 접혀야 한다');
+    assert.ok(/backtests:\s*'\/lab'/u.test(nav), '과거검증은 연구실 화면으로 접혀야 한다');
+    assert.ok(/aiChat:\s*'\/lab'/u.test(nav), 'AI 정보는 연구실 화면으로 접혀야 한다');
+  });
+
+  it('메뉴는 사무실·트레이딩·연구실 세 개다', () => {
+    const groups = nav.match(/label: '(사무실|트레이딩|연구실)'/gu) ?? [];
+    assert.ok(groups.length >= 3, '세 화면 메뉴가 정의되어야 한다');
     assert.ok(/SIDEBAR_NAVIGATION/u.test(sidebar), 'app-sidebar.tsx 가 SIDEBAR_NAVIGATION 을 사용해야 한다');
-  });
-
-  it('기존 저널 패널을 재사용한다', () => {
-    assert.equal(existsSync(panelUrl), true);
-    assert.ok(/UnifiedTradeJournalPanel|unified-trade-journal-panel/u.test(app), 'App.tsx 가 기존 저널 패널을 사용해야 한다');
-  });
-
-  it('목록·상세 표시가 연결되어 있다', () => {
-    assert.ok(/data-testid="unified-journal-list"/u.test(panel), '거래 목록 영역이 있어야 한다');
-    assert.ok(/data-testid="unified-journal-detail"/u.test(panel), '선택 거래 상세 영역이 있어야 한다');
-  });
-
-  it('빈 데이터 상태와 오류 상태를 구분한다', () => {
-    assert.ok(/role="alert"/u.test(panel), '오류는 role=alert 로 표시되어야 한다');
-    assert.ok(/error\s*\?/u.test(panel), '오류 영역은 error 상태에만 렌더링되어야 한다');
-    assert.ok(/data-testid="unified-journal-empty-filter-result"/u.test(panel), '빈 목록 상태는 별도 영역으로 표시되어야 한다');
-    assert.ok(!/빈\s*목록[^\n]*role="alert"|role="alert"[^\n]*빈\s*목록/u.test(panel), '빈 상태를 오류로 표시하면 안 된다');
   });
 });
