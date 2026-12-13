@@ -899,18 +899,25 @@ export function TradingConsole({
 
       {/* 차트 */}
       <PixelPanel
-        title={`차트 · ${lane.label}`}
-        right={<>
-          <PixelChip tone={chartStatusTone}>{chartStatusLabel}</PixelChip>
-          <span data-testid="chart-trend-label" data-chart-trend={chartRegime.regime}>
-            <PixelChip tone={chartTrend.tone}>{chartTrend.label}</PixelChip>
+        title={(
+          <span
+            data-testid="tdash-run-state"
+            data-running={laneRunning ? 'true' : 'false'}
+            style={{ color: laneRunning ? PIXEL.green : PIXEL.textMuted, fontWeight: 800 }}
+          >
+            {laneRunning ? '자동매매 작동중' : '자동매매 정지중'}
           </span>
-          {laneAutoPositions.length ? (
-            <span data-testid="chart-auto-entry">
-              <PixelChip tone="warn">{`자동 진입 ${laneAutoPositions.length}`}</PixelChip>
-            </span>
-          ) : null}
-        </>}
+        )}
+        right={(
+          <>
+            <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>{lane.label}</span>
+            {laneAutoPositions.length ? (
+              <span data-testid="chart-auto-entry">
+                <PixelChip tone="warn">{`자동 진입 ${laneAutoPositions.length}`}</PixelChip>
+              </span>
+            ) : null}
+          </>
+        )}
         bodyStyle={{ padding: 0 }}
       >
         <div style={{ padding: 8, borderBottom: `1px solid ${PIXEL.line}`, display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -1133,21 +1140,6 @@ export function TradingConsole({
           </div>
         ) : null}
 
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, margin: '0 0 4px', fontFamily: PIXEL_MONO, fontSize: 10.5, textAlign: 'center' }}>
-          <span style={{ color: PIXEL.textMuted }}>{lane.label} 자동</span>
-          <span
-            data-testid="tdash-run-state"
-            data-running={laneRunning ? 'true' : 'false'}
-            style={{
-              padding: '1px 8px', borderRadius: 999, fontWeight: 800,
-              color: laneRunning ? '#ffffff' : PIXEL.textMuted,
-              background: laneRunning ? PIXEL.green : 'transparent',
-              border: `1px solid ${laneRunning ? PIXEL.green : PIXEL.line}`,
-            }}
-          >
-            {laneRunning ? '작동중' : '정지'}
-          </span>
-        </div>
         <div style={{ minHeight: 300, padding: 4, background: '#ffffff' }}>          {chartQuery.isLoading ? (
             <ChartNotice text="차트 불러오는 중" tone="idle" />
           ) : chartQuery.isError ? (
@@ -1224,18 +1216,21 @@ export function TradingConsole({
             blocked={Boolean(policy?.emergencyStopped || policy?.newEntriesStopped)}
             onResumed={() => { void statusQuery.refetch(); }}
             futures={laneId === 'FUTURES'}
+            runControlSlot={(
+              <MarketRunControls
+                running={laneRunning}
+                blocked={Boolean(policy?.emergencyStopped || policy?.newEntriesStopped)}
+                market={lane.policyKey}
+                laneLabel={lane.label}
+                onChanged={() => { void statusQuery.refetch(); void activePositionsQuery.refetch(); }}
+              />
+            )}
             capitalSharePercent={policy?.maxAssetPercent ?? null}
             policyLeverage={policy?.bitgetLeverage ?? null}
             marketKey={lane.policyKey}
           />
           {/* 자동매매 제어는 화면 맨 아래 한 곳, 버튼 1개로 통일했다. */}
-          <MarketRunControls
-            running={laneRunning}
-            blocked={Boolean(policy?.emergencyStopped || policy?.newEntriesStopped)}
-            market={lane.policyKey}
-            laneLabel={lane.label}
-            onChanged={() => { void statusQuery.refetch(); void activePositionsQuery.refetch(); }}
-          />
+
         </>
       ) : null}
 

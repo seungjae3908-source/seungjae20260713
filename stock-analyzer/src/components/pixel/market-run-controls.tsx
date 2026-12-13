@@ -184,7 +184,59 @@ export function MarketRunControls({
    * - 주식은 서버 실거래 게이트(허용목록·연결검증)가 열려 있을 때만 실주문이
    *   나가고, 닫혀 있으면 자동모의매매로 돈다. 화면은 그 상태를 그대로 알린다.
    */
+  type Preflight = { ok: boolean; lane: 'live' | 'paper'; lines: string[]; blockedReason: string | null };
+
+  /**
+   * 작동 전 사전 점검(2026-12-13 대표 지시).
+   * 자금·연결이 준비되지 않았는데 '작동중'으로 켜지던 문제를 막는다.
+   * 점검에서 막히면 작동을 켜지 않고 사유만 보여준다.
+   */
+  async function preflight(): Promise<Preflight | null> {
+    try {
+      const response = await authorizedFetch('/api/trade-automation/status', { cache: 'no-store' });
+      if (!response.ok) return null;
+      const status = (await response.json()) as {
+        policy?: {
+          emergencyStopped?: boolean; newEntriesStopped?: boolean; enabledStrategies?: string[];
+        };
+        emergencyStopped?: boolean;
+        connections?: { exchange?: string; accountMode?: string; configured?: boolean; lastVerifiedAt?: string | null }[];
+        autoRun?: { markets?: Record<string, { lane?: string; exchange?: string }> };
+      };
+      const policy = status.policy ?? {};
+      const laneInfo = status.autoRun?.markets?.[market] ?? null;
+      const laneLive = laneInfo?.lane === 'live';
+      const conn = (status.connections ?? []).find((row) => row.exchange === laneInfo?.exchange && row.accountMode === 'live');
+      const verifiedMs = conn?.lastVerifiedAt ? Date.parse(conn.lastVerifiedAt) : Number.NaN;
+      const verifiedFresh = Number.isFinite(verifiedMs) && Date.now() - verifiedMs < 30 * 86_400_000;
+      const lines: string[] = [];
+      let blockedReason: string | null = null;
+      if (policy.emergencyStopped || policy.newEntriesStopped || status.emergencyStopped) {
+        lines.push('긴급정지: 해제 필요');
+        blockedReason = '긴급정지 상태입니다. 설정에서 재개 준비를 먼저 해주세요.';
+      } else lines.push('긴급정지: 없음');
+      if (!laneLive) lines.push('실거래: 꺼짐(모의 자동매매)');
+      else if (!conn?.configured) { lines.push(`연결(${laneInfo?.exchange ?? '-'}): 미설정`); blockedReason ??= '거래소 연결이 없습니다. 설정에서 API 키를 연결해 주세요.'; }
+      else if (!verifiedFresh) { lines.push(`연결검증(${laneInfo?.exchange ?? '-'}): 만료`); blockedReason ??= '거래소 연결 재검증이 필요합니다(30일 경과).'; }
+      else lines.push(`연결검증(${laneInfo?.exchange ?? '-'}): 정상 ${new Date(verifiedMs).toLocaleDateString('ko-KR')}`);
+      const strategies = policy.enabledStrategies ?? [];
+      if (strategies.length === 0) { lines.push('전략: 미설정'); blockedReason ??= '자동매매 전략이 설정되지 않았습니다.'; }
+      else lines.push(`전략: ${strategies.length}개`);
+      return { ok: blockedReason === null, lane: laneLive ? 'live' : 'paper', lines, blockedReason };
+    } catch { return null; }
+  }
+
   async function startAuto() {
+    const pre = await preflight();
+    if (pre && !pre.ok) {
+      setResult({
+        tone: 'stop',
+        title: `${laneLabel} 작동 불가`,
+        body: pre.blockedReason ?? '사전 점검을 통과하지 못했습니다.',
+        detail: pre.lines.join(' · '),
+      });
+      return;
+    }
     const started = await call('/api/trade-automation/run', {
       running: true,
       market,
@@ -214,8 +266,11 @@ export function MarketRunControls({
     setResult({
       tone: 'ok',
       title: `${laneLabel} 작동중`,
-      body: `${laneLabel} 자동매매가 작동을 시작했습니다.`,
-      detail: '적격 신호를 자동으로 처리합니다. 작동중 버튼을 누르면 보유 포지션은 유지하고 자동 미체결만 취소합니다.' + gateLine + pipelineLine,
+      body: `${laneLabel} 자동매매가 작동을 시작했습니다.`
+        + (pre?.lane === 'paper' ? ' (지금은 모의 자동매매 — 실주문은 나가지 않습니다)' : ''),
+      detail: (pre ? pre.lines.join(' · ') + ' · ' : '')
+        + '적격 신호를 자동으로 처리합니다. 작동중 버튼을 누르면 보유 포지션은 유지하고 자동 미체결만 취소합니다.'
+        + gateLine + pipelineLine,
     });
     onChanged();
   }

@@ -13,7 +13,7 @@ export function PixelPanel({
   style,
   bodyStyle,
 }: {
-  title?: string;
+  title?: ReactNode;
   right?: ReactNode;
   children: ReactNode;
   style?: CSSProperties;

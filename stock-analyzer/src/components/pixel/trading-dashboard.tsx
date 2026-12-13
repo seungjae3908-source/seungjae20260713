@@ -65,6 +65,8 @@ export type TradingDashboardProps = {
   policyLeverage: number | null;
   /** 현재 탭의 4시장 키 — 매매내역·보유포지션을 이 시장만 보여준다. */
   marketKey: 'domestic_stock' | 'us_stock' | 'crypto_spot' | 'crypto_futures';
+  /** 작동/작동중 버튼 — 매매일지 칸 안(페이지 이동 버튼 아래)에 들어간다. */
+  runControlSlot?: React.ReactNode;
 };
 
 const num = (value: number | null | undefined, digits = 0) =>
@@ -103,7 +105,7 @@ function Metric({ label, value, note, tone }: { label: string; value: string; no
 }
 
 export function TradingDashboard(props: TradingDashboardProps) {
-  const { statusLoading, capitalKrw, marketLabel, onOpenSettings, blocked, onResumed, marketKey } = props;
+  const { statusLoading, capitalKrw, marketLabel, onOpenSettings, blocked, onResumed, marketKey, runControlSlot } = props;
   const [page, setPage] = useState(1);
   // 회차(작동~종료) 선택: null 이면 현재/최근 회차.
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -269,6 +271,8 @@ export function TradingDashboard(props: TradingDashboardProps) {
           <span style={{ fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted }} data-testid="tdash-page">[페이지 {data?.page ?? page}{data ? ` / ${Math.max(1, Math.ceil(data.total / data.pageSize))}` : ''}]</span>
           <PixelButton disabled={!data?.hasNext || journalQuery.isFetching} onClick={() => setPage((value) => value + 1)}>다음 10건</PixelButton>
         </div>
+        {/* 작동/작동중 버튼은 매매일지 칸 안에 둔다(대표 지시). */}
+        {runControlSlot ? <div style={{ marginTop: 8, borderTop: `1px solid ${PIXEL.line}`, paddingTop: 8 }}>{runControlSlot}</div> : null}
       </div>
 
       {/* 5) 제어 스위치는 상단 MarketRunControls 한 곳으로 통합했다.
