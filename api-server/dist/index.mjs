@@ -24512,8 +24512,9 @@ async function requireAuthenticatedProfileBootstrap(req2, res, next, dependencie
   }
   const token3 = bearerToken(req2);
   if (!token3) return res.status(401).json({ error: "LOGIN_REQUIRED" });
-  const authPromise = dependencies.getSupabase().auth.getUser(token3);
-  const subjectCandidate = unverifiedJwtSubject(token3);
+  const cachedUserId = dependencies === defaultAuthDependencies ? readVerifiedSession(token3) : null;
+  const authPromise = cachedUserId ? Promise.resolve({ data: { user: { id: cachedUserId } }, error: null }) : dependencies.getSupabase().auth.getUser(token3);
+  const subjectCandidate = cachedUserId ?? unverifiedJwtSubject(token3);
   const readOwnProfile = (userId) => dependencies.getUserSupabase(token3).from("profiles").select("*").eq("id", userId).maybeSingle();
   const [authResult, concurrentProfileResult] = await Promise.all([
     authPromise,
@@ -24523,6 +24524,7 @@ async function requireAuthenticatedProfileBootstrap(req2, res, next, dependencie
   if (authResult.error || !authUser) {
     return res.status(401).json({ error: "INVALID_SESSION" });
   }
+  if (!cachedUserId) rememberVerifiedSession(token3, authUser.id);
   const profileResult = concurrentProfileResult ?? await readOwnProfile(authUser.id);
   if (!applyAuthenticatedProfile(
     req2,

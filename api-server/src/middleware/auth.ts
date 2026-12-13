@@ -234,8 +234,13 @@ export async function requireAuthenticatedProfileBootstrap(
   const token = bearerToken(req);
   if (!token) return res.status(401).json({ error: 'LOGIN_REQUIRED' });
 
-  const authPromise = dependencies.getSupabase().auth.getUser(token);
-  const subjectCandidate = unverifiedJwtSubject(token);
+  // 최근 30초 안에 검증된 토큰이면 GoTrue 왕복을 건너뛴다(주입 의존성=테스트에서는 미사용).
+  // 프로필·권한은 아래에서 요청마다 DB 에서 새로 읽으므로 권한 상태를 캐시하는 것이 아니다.
+  const cachedUserId = dependencies === defaultAuthDependencies ? readVerifiedSession(token) : null;
+  const authPromise = cachedUserId
+    ? Promise.resolve({ data: { user: { id: cachedUserId } }, error: null })
+    : dependencies.getSupabase().auth.getUser(token);
+  const subjectCandidate = cachedUserId ?? unverifiedJwtSubject(token);
   const readOwnProfile = (userId: string) => dependencies.getUserSupabase(token)
     .from('profiles')
     .select('*')
@@ -254,6 +259,7 @@ export async function requireAuthenticatedProfileBootstrap(
   if (authResult.error || !authUser) {
     return res.status(401).json({ error: 'INVALID_SESSION' });
   }
+  if (!cachedUserId) rememberVerifiedSession(token, authUser.id);
   const profileResult = concurrentProfileResult ?? await readOwnProfile(authUser.id);
   if (!applyAuthenticatedProfile(
     req,
