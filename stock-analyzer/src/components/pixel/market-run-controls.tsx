@@ -56,7 +56,34 @@ const ERROR_TEXT: Record<string, string> = {
   AUTO_RUN_MARKET_REQUIRED: '자동매매를 켤 시장이 없습니다. 설정 탭에서 시장을 먼저 켜고 저장해주세요.',
   AUTO_RUN_LIVE_CONFIRMATION_REQUIRED: '실거래 시장은 한 번 확인이 필요합니다.',
   STOCK_LIVE_TRADING_BLOCKED: '주식 실거래가 차단되어 시작할 수 없습니다.',
+  // 잔고·자금 부족은 '왜 주문이 안 나가는지'를 화면에서 바로 알 수 있게 별도 문구로 알린다.
+  BALANCE_UNAVAILABLE: '잔액이 부족하거나 잔고를 읽을 수 없어 주문할 수 없습니다. 거래소 입금·연결 상태를 확인하세요.',
+  INSUFFICIENT_BALANCE: '잔액이 부족해 주문할 수 없습니다. 입금 후 다시 시도하세요.',
+  INSUFFICIENT_FUNDS: '잔액이 부족해 주문할 수 없습니다. 입금 후 다시 시도하세요.',
+  AVAILABLE_BALANCE_INSUFFICIENT: '주문 가능 금액이 부족합니다. 입금 또는 보유 수량을 확인하세요.',
+  CASH_BALANCE_UNAVAILABLE: '예수금(현금 잔고)을 읽을 수 없습니다. 계좌 연결을 확인하세요.',
 };
+
+/** 서버가 돌려주는 차단 코드를 대표가 읽을 수 있는 말로 바꾼다. */
+const BLOCKER_TEXT: Record<string, string> = {
+  BALANCE_UNAVAILABLE: '잔액 부족',
+  INSUFFICIENT_BALANCE: '잔액 부족',
+  INSUFFICIENT_FUNDS: '잔액 부족',
+  AVAILABLE_BALANCE_INSUFFICIENT: '주문가능금액 부족',
+  CASH_BALANCE_UNAVAILABLE: '예수금 조회 불가',
+  SERVER_PROFITABILITY_ATTESTATION_REQUIRED: '수익성 증거 미비',
+  SERVER_STRATEGY_PROMOTION_NOT_FOUND: '전략 승격 증거 부족(페이퍼 검증 누적 필요)',
+  ECONOMICS_REQUIRED: '비용·기대값 근거 필요',
+  CORRELATED_EXPOSURE_REQUIRED: '상관 노출 근거 필요',
+  RISK_BUDGET_EXCEEDED: '리스크 예산 초과',
+  PILOT_FORMULA_AI_EXCEPTION_REQUIRED: '파일럿 예외 승인 필요',
+  PROVIDER_NOT_VERIFIED: '거래소 연결 재검증 필요',
+  OWNERSHIP_REQUIRED: '자동 보유 대조 필요',
+};
+
+function blockerText(code: string) {
+  return BLOCKER_TEXT[code] ?? code;
+}
 
 function errorMessage(error: string | undefined) {
   return (error && ERROR_TEXT[error]) ?? '요청을 처리하지 못했습니다.';
@@ -176,7 +203,7 @@ export function MarketRunControls({
     const pipelineLine = pipeline
       ? ` · 신호 ${pipeline.status ?? 'UNKNOWN'} · 진입후보 ${pipeline.entryCount ?? 0}건`
         + (pipeline.stale ? ' (지연)' : '')
-        + (pipeline.blockers?.length ? ` · 차단 ${pipeline.blockers.slice(0, 2).join(', ')}` : '')
+        + (pipeline.blockers?.length ? ` · 차단 ${pipeline.blockers.slice(0, 3).map(blockerText).join(', ')}` : '')
       : '';
     const gate = started.liveGate;
     const gateLine = gate
