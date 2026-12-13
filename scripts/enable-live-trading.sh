@@ -35,6 +35,11 @@ LIVE=(
   # 자동매매 워커
   AUTO_TRADING=true
   LIVE_AUTOMATIC_TRADING_ENABLED=true
+  # 새 자동 실진입 시장 범위. 미설정이면 코드 기본값이 '4시장 전체'인데,
+  # 주식 실거래는 차단(정책 marketEnabled=false + 주식 실행 권한 없음)이라
+  # all-four readiness 가 영원히 false → 워크업이 끝나지 않아 코인 실진입도
+  # 조용히 영구 차단된다(실측 12/13). 실제 부여한 권한과 동일하게 코인만 연다.
+  MEMBER_AUTO_TRADING_LIVE_MARKETS=CRYPTO_SPOT,CRYPTO_FUTURES
   MEMBER_AUTO_TRADING_PAPER_ONLY_ENABLED=false
   MEMBER_AUTO_TRADING_LIVE_BACKGROUND_ENABLED=true
   CRYPTO_AUTO_PILOT_ENABLED=true
