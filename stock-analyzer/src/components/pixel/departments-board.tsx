@@ -355,6 +355,16 @@ async function loadLanePicksState(lane: 'KR' | 'US' | 'SPOT' | 'FUTURES', signal
   };
 }
 
+/** DART 접수일(20261209) 같은 압축 날짜도 표시 가능한 시각으로 바꾼다. */
+function disclosureStamp(value: unknown): string | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return stamp(value);
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (!text) return null;
+  const compact = /^(\d{4})(\d{2})(\d{2})$/u.exec(text);
+  if (compact) return `${compact[1].slice(2)}-${compact[2]}-${compact[3]}`;
+  return stamp(text);
+}
+
 export async function loadDept(id: RoomId, signal: AbortSignal): Promise<DeptState> {
   // 4시장 공통 빠른 경로: 서버가 계산한 매수 근거 후보를 먼저 쓴다(분석실·텔레그램과 동일 계산).
   if (id === 'kr' || id === 'us' || id === 'spot' || id === 'futures') {
@@ -839,14 +849,14 @@ function volumeMultiple(rows: Array<Record<string, unknown>>): number | null {
       metrics: [
         { label: '종목', value: ticker },
         { label: '공시', value: `${items.length}건` },
-        { label: '최신', value: stamp(items[0].publishedAt) ?? stamp(items[0].date) ?? UNKNOWN_TEXT },
+        { label: '최신', value: disclosureStamp(items[0].publishedAt) ?? disclosureStamp(items[0].date) ?? UNKNOWN_TEXT },
       ],
       details: items.slice(0, 4).map((row) => ({
         label: textOf(row.materialEventLabels ? undefined : row.report) ?? '공시',
-        value: textOf(row.report) ?? textOf(row.title) ?? UNKNOWN_TEXT,
+        value: (textOf(row.report) ?? textOf(row.title) ?? UNKNOWN_TEXT).replace(/\s+/gu, ' ').trim(),
         href: textOf(row.url) ?? undefined,
       })),
-      asOf: stamp(items[0].publishedAt) ?? stamp(items[0].date),
+      asOf: disclosureStamp(items[0].publishedAt) ?? disclosureStamp(items[0].date),
     };
   }
 
@@ -871,14 +881,14 @@ function volumeMultiple(rows: Array<Record<string, unknown>>): number | null {
       metrics: [
         { label: '종목', value: ticker },
         { label: '뉴스', value: `${items.length}건` },
-        { label: '최신', value: stamp(items[0].publishedAt) ?? stamp(items[0].date) ?? UNKNOWN_TEXT },
+        { label: '최신', value: disclosureStamp(items[0].publishedAt) ?? disclosureStamp(items[0].date) ?? UNKNOWN_TEXT },
       ],
       details: items.slice(0, 4).map((row) => ({
         label: textOf(row.source) ?? '뉴스',
         value: textOf(row.title) ?? UNKNOWN_TEXT,
         href: textOf(row.url) ?? textOf(row.link) ?? undefined,
       })),
-      asOf: stamp(items[0].publishedAt) ?? stamp(items[0].date),
+      asOf: disclosureStamp(items[0].publishedAt) ?? disclosureStamp(items[0].date),
     };
   }
 
@@ -1044,7 +1054,7 @@ function volumeMultiple(rows: Array<Record<string, unknown>>): number | null {
     for (const row of disclosures.slice(0, 4)) {
       rows.push({
         label: '공시',
-        value: textOf(row.report) ?? textOf(row.title) ?? UNKNOWN_TEXT,
+        value: (textOf(row.report) ?? textOf(row.title) ?? UNKNOWN_TEXT).replace(/\s+/gu, ' ').trim(),
         href: textOf(row.url) ?? undefined,
         high: Array.isArray(row.materialEventLabels) && row.materialEventLabels.length > 0,
         at: stamp(row.publishedAt) ?? stamp(row.date),
