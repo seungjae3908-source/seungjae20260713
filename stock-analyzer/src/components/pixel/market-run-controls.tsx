@@ -214,9 +214,9 @@ export function MarketRunControls({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, marginTop: 10 }} data-testid="tdash-run-control">
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <span style={{ fontFamily: PIXEL_MONO, fontSize: 10.5, color: isRunning ? PIXEL.green : PIXEL.textMuted }} data-testid="tdash-run-state">
-          상태: {isRunning ? '작동 중' : '정지'}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'center' }}>
+        <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
+          {isRunning ? '돌고 있음' : '멈춤'}
         </span>
         <button
           type="button"
@@ -231,7 +231,7 @@ export function MarketRunControls({
             background: 'transparent',
           }}
         >
-          {busy ? '처리 중…' : isRunning ? '종료' : '작동'}
+          {busy ? '처리 중…' : isRunning ? '작동중' : '정지'}
         </button>
       </div>
       {disabledReason ? <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>{disabledReason}</span> : null}

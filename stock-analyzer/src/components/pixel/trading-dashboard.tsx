@@ -230,31 +230,39 @@ export function TradingDashboard(props: TradingDashboardProps) {
           </p>
         ) : null}
         {data?.trades?.length ? (
-          <div style={SCROLL}>
-            <table style={TABLE} data-testid="tdash-trades">
-              <thead><tr>{['시간', '시장', '종목', '방향', '수량', '가격', '손익', '상태'].map((head) => <th key={head} style={TH}>{head}</th>)}</tr></thead>
-              <tbody>
-                {data.trades.map((row) => (
-                  <tr key={row.id}>
-                    <td style={TD}>{clock(row.time)}</td>
-                    <td style={TD}>{row.market ?? '—'}</td>
-                    <td style={{ ...TD, fontWeight: 700 }}>{row.symbol}</td>
-                    <td style={{ ...TD, color: row.side === 'long' || row.side === 'BUY' ? PIXEL.green : row.side === 'short' || row.side === 'SELL' ? PIXEL.red : PIXEL.textMuted }}>{row.side ?? '—'}</td>
-                    <td style={TD}>{num(row.quantity, 4)}</td>
-                    <td style={TD}>{num(row.price, 2)}</td>
-                    <td style={{ ...TD, color: row.pnlKrw == null ? PIXEL.textMuted : row.pnlKrw >= 0 ? PIXEL.green : PIXEL.red }}>
-                      {row.pnlKrw == null ? '—' : `${Math.round(row.pnlKrw).toLocaleString('ko-KR')}원`}
-                    </td>
-                    <td style={TD}>{row.status}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div data-testid="tdash-trades" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {data.trades.map((row, index) => {
+              const pnlColor = row.pnlKrw == null ? PIXEL.textMuted : row.pnlKrw >= 0 ? PIXEL.green : PIXEL.red;
+              const sideColor = row.side === 'long' || row.side === 'BUY' ? PIXEL.green
+                : row.side === 'short' || row.side === 'SELL' ? PIXEL.red : PIXEL.textMuted;
+              return (
+                <div
+                  key={row.id}
+                  data-testid={`tdash-trade-${index + 1}`}
+                  style={{
+                    display: 'grid', gridTemplateColumns: '0.7fr 1.1fr 1.1fr 0.6fr 0.9fr 0.9fr 0.9fr 0.7fr',
+                    alignItems: 'center', gap: 4, border: `1px solid ${PIXEL.line}`,
+                    background: PIXEL.shell, padding: '5px 8px', fontFamily: PIXEL_MONO, fontSize: 10,
+                  }}
+                >
+                  <span style={{ color: PIXEL.textMuted }}>{clock(row.time)}</span>
+                  <span>{row.market ?? '—'}</span>
+                  <span style={{ fontWeight: 700, color: PIXEL.text }}>{row.symbol}</span>
+                  <span style={{ color: sideColor }}>{row.side ?? '—'}</span>
+                  <span>수량 {num(row.quantity, 4)}</span>
+                  <span>{num(row.price, 2)}</span>
+                  <span style={{ color: pnlColor, fontWeight: 700 }}>
+                    {row.pnlKrw == null ? '—' : `${Math.round(row.pnlKrw).toLocaleString('ko-KR')}원`}
+                  </span>
+                  <span style={{ color: PIXEL.textMuted }}>{row.status}</span>
+                </div>
+              );
+            })}
           </div>
         ) : (
-          <p style={{ margin: 0, padding: '8px 0', fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted }}>
+          <div data-testid="tdash-trades-empty" style={{ border: `1px solid ${PIXEL.line}`, background: PIXEL.shell, padding: '14px 10px', fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted }}>
             {journalQuery.isError ? '매매일지를 읽지 못했습니다.' : `이 회차에 ${marketLabel} 자동매매가 체결한 기록이 없습니다.`}
-          </p>
+          </div>
         )}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 6 }}>
           <PixelButton disabled={page <= 1 || journalQuery.isFetching} onClick={() => setPage((value) => Math.max(1, value - 1))}>이전 10건</PixelButton>
