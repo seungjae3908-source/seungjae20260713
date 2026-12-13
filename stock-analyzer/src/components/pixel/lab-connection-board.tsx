@@ -250,16 +250,21 @@ export function LabConnectionBoard() {
   const [checkedAt, setCheckedAt] = useState<string | null>(null);
 
   const load = useCallback(async (signal: AbortSignal) => {
-    // 서로 독립인 5개 점검을 병렬로 읽는다(한 곳이 느려도 나머지는 먼저 표시).
-    const [health, auto, safety, accounts, ai] = await Promise.all([
-      readJson('/api/health', signal).then((r) => readHealth(r.body, r.ok, r.status)).catch(() => EMPTY.health),
-      readJson('/api/trade-automation/status', signal, AUTO_PROBE_TIMEOUT_MS).then((r) => readAuto(r.body, r.ok, r.status)).catch(() => EMPTY.auto),
-      readJson('/api/trade-automation/safety-gate', signal).then((r) => readSafety(r.body, r.ok, r.status)).catch(() => EMPTY.safety),
-      readJson('/api/account-connections/status', signal).then((r) => readAccounts(r.body, r.ok, r.status)).catch(() => EMPTY.accounts),
-      readJson('/api/research/tauric/latest', signal).then((r) => readAi(r.body, r.ok, r.status)).catch(() => EMPTY.ai),
+    // 서로 독립인 5개 점검을 병렬로 읽고, **도착한 칸부터 바로 표시**한다.
+    // (한 칸이 느리다고 나머지 네 칸까지 '점검 중'으로 가리지 않는다. 실측 12/13:
+    //  /status 가 25초 늦으면 점검판 전체가 그동안 비어 보였다.)
+    const apply = (patch: Partial<Snapshot>) => {
+      if (signal.aborted) return;
+      setSnapshot((prev) => ({ ...prev, ...patch }));
+    };
+    await Promise.all([
+      readJson('/api/health', signal).then((r) => apply({ health: readHealth(r.body, r.ok, r.status) })).catch(() => undefined),
+      readJson('/api/trade-automation/status', signal, AUTO_PROBE_TIMEOUT_MS).then((r) => apply({ auto: readAuto(r.body, r.ok, r.status) })).catch(() => undefined),
+      readJson('/api/trade-automation/safety-gate', signal).then((r) => apply({ safety: readSafety(r.body, r.ok, r.status) })).catch(() => undefined),
+      readJson('/api/account-connections/status', signal).then((r) => apply({ accounts: readAccounts(r.body, r.ok, r.status) })).catch(() => undefined),
+      readJson('/api/research/tauric/latest', signal).then((r) => apply({ ai: readAi(r.body, r.ok, r.status) })).catch(() => undefined),
     ]);
     if (signal.aborted) return;
-    setSnapshot({ health, auto, safety, accounts, ai });
     setLoading(false);
     setCheckedAt(new Date().toISOString());
   }, []);
