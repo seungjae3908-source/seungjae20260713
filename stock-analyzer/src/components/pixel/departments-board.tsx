@@ -306,7 +306,63 @@ function nameOf(row: Record<string, unknown>): string {
 }
 
 /** 부서별 실제 엔드포인트. 여러 소스를 함께 읽어 빈 화면을 줄인다(값이 없으면 '확인 불가'). */
+/**
+ * 4시장 후보를 서버 계산(/api/research/picks) 한 번으로 받는다.
+ * 분석실·텔레그램과 같은 계산이라 화면마다 순위가 달라지지 않고, 응답도 1초 안에 온다.
+ * 후보가 없으면 null 을 돌려 기존(느린) 경로로 넘긴다.
+ */
+async function loadLanePicksState(lane: 'KR' | 'US' | 'SPOT' | 'FUTURES', signal: AbortSignal): Promise<DeptState | null> {
+  const body = await readJson(`/api/research/picks?lane=${lane}&limit=3`, signal, 12_000) as
+    | { picks?: Array<Record<string, unknown>>; dataStatus?: string; note?: string | null; asOf?: string | null }
+    | null;
+  if (!body || body.dataStatus !== 'ok') return null;
+  const rows = rowsOf(body.picks);
+  if (!rows.length) return null;
+  const picks: DeptPick[] = rows.map((row) => ({
+    ticker: textOf(row.ticker) ?? '',
+    name: textOf(row.name) ?? textOf(row.ticker) ?? '',
+    market: lane,
+    price: num(row.price),
+    changePercent: num(row.changePercent),
+    direction: textOf(row.direction) === 'SHORT' ? 'SHORT' as const : 'LONG' as const,
+    reasons: Array.isArray(row.reasons) ? row.reasons.map(String) : [],
+    risks: Array.isArray(row.risks) ? row.risks.map(String) : [],
+    asOf: textOf(row.asOf) ?? null,
+  })).filter((pick) => pick.ticker.length > 0);
+  if (!picks.length) return null;
+  const best = rows[0];
+  const bestScore = num(best?.score);
+  const laneLabel = lane === 'KR' ? '국내주식' : lane === 'US' ? '해외주식' : lane === 'SPOT' ? '코인현물' : '코인선물';
+  return {
+    picks,
+    status: `매수 근거 상위 ${picks.length}종목 (${laneLabel})`,
+    tone: 'ok',
+    metrics: [
+      { label: '후보', value: `${picks.length}종목`, tone: 'ok' },
+      { label: '최고 근거', value: bestScore != null ? bestScore.toFixed(1) : UNKNOWN_TEXT, tone: 'ok' },
+      { label: '기준', value: '매수 근거 점수', tone: 'idle' },
+    ],
+    details: picks.map((pick) => ({
+      label: `${pick.direction === 'SHORT' ? '숏 ' : '롱 '}${pick.name}`,
+      value: [
+        pick.ticker,
+        pctText(pick.changePercent),
+        pick.reasons.slice(0, 2).join(' · '),
+        pick.risks[0] ? `위험: ${pick.risks[0]}` : null,
+      ].filter(Boolean).join(' · '),
+    })).slice(0, 4),
+    asOf: stamp(body.asOf),
+  };
+}
+
 export async function loadDept(id: RoomId, signal: AbortSignal): Promise<DeptState> {
+  // 4시장 공통 빠른 경로: 서버가 계산한 매수 근거 후보를 먼저 쓴다(분석실·텔레그램과 동일 계산).
+  if (id === 'kr' || id === 'us' || id === 'spot' || id === 'futures') {
+    const lane = id === 'kr' ? 'KR' : id === 'us' ? 'US' : id === 'spot' ? 'SPOT' : 'FUTURES';
+    const fast = await loadLanePicksState(lane, signal).catch(() => null);
+    if (fast) return fast;
+  }
+
   // 시황 + 거시 — 브리핑과 지수를 함께 읽는다.
   if (id === 'market') {
     // /api/market/briefing 은 공급자 응답이 느려 화면이 멈춘다(확인됨). 지수·지표 요약으로 대체한다.
