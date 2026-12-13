@@ -1347,7 +1347,7 @@ function volumeMultiple(rows: Array<Record<string, unknown>>): number | null {
       return `ECE ${beforeEce.toFixed(3)} → ${afterEce.toFixed(3)} (${afterEce <= beforeEce ? '개선' : '개선 없음'}, T=${temperature ?? 1})`;
     })();
     return {
-      status: `모델 ${models.length}개 · 검증통과 ${ready}건 · 백테스트 ${withBacktest}건`,
+      status: `모델 ${models.length}개 · 검증통과 ${ready}건 · 백테스트 ${withBacktest}건 · 수익증명 0건`,
       tone: ready > 0 ? 'ok' : 'warn',
       metrics: [
         { label: '모델', value: `${models.length}개`, tone: 'ok' },
@@ -1355,18 +1355,16 @@ function volumeMultiple(rows: Array<Record<string, unknown>>): number | null {
         { label: '백테스트', value: `${withBacktest}건`, tone: withBacktest > 0 ? 'ok' : 'idle' },
         { label: '최고 OOS AUC', value: aucText(best?.pooledAuc) },
       ],
+      // 화면은 상세 행을 일부만 보여준다. 가장 중요한 것(오늘 후보·수익 증명)을 앞에 둔다.
       details: [
-        ...models.slice(0, 3).map((model) => ({
+        { label: '오늘의 관측 후보', value: await mlCandidateLine() },
+        { label: '수익 증명', value: `0건 — 관측 ${num(body.observationOnly) ?? 0} · 비용초과 ${num(body.costDominated) ?? 0} · 엣지없음 ${num(body.noEdge) ?? 0} (백테스트는 승격 근거가 아닙니다)` },
+        { label: 'OOS 백테스트', value: backtestLine },
+        { label: '확률 보정', value: calibrationLine },
+        ...models.slice(0, 2).map((model) => ({
           label: `${textOf(model.market) ?? '—'} ${textOf(model.symbol) ?? '—'} ${textOf(model.timeframe) ?? '—'}${textOf(model.direction) === 'short' ? ' 숏' : ''}`,
           value: `${textOf(model.verdict) ?? '판정 없음'} · AUC ${aucText(model.pooledAuc)} · lift ${aucText(model.liftTop10)}`,
         })),
-        { label: 'OOS 백테스트', value: backtestLine },
-        {
-          label: '수익 증명',
-          value: `0건 — 관측 ${num(body.observationOnly) ?? 0} · 비용초과 ${num(body.costDominated) ?? 0} · 엣지없음 ${num(body.noEdge) ?? 0} (백테스트는 승격 근거가 아닙니다)`,
-        },
-        { label: '확률 보정', value: calibrationLine },
-        { label: '오늘의 관측 후보', value: await mlCandidateLine() },
         { label: '주문 반영', value: '아니오 (ML은 후보 순위일 뿐)' },
       ],
       asOf: stamp(body.latestAt),
