@@ -128,9 +128,11 @@ function uniqueRows<T extends { ticker?: string; symbol?: string }>(rows: T[]): 
 export function buildStockPicks(
   lane: 'KR' | 'US',
   rows: QuoteRow[],
-  options: { limit?: number; minTradingValue?: number; asOf?: string | null } = {},
+  options: { limit?: number; minTradingValue?: number; minScore?: number; asOf?: string | null } = {},
 ): EvidencePick[] {
   const limit = options.limit ?? 3;
+  // 근거 점수 하한. 하한 없이 상위 N개를 뽑으면 '마이너스 등락 종목'도 추천처럼 보인다.
+  const minScore = options.minScore ?? 55;
   const minTradingValue = options.minTradingValue ?? (lane === 'KR' ? 5_000_000_000 : 30_000_000);
   const scored: Array<{ row: QuoteRow; scored: ScoredRow }> = [];
   for (const row of uniqueRows(rows)) {
@@ -151,7 +153,7 @@ export function buildStockPicks(
     scored.push({ row, scored: scoredRow });
   }
   scored.sort((a, b) => b.scored.score - a.scored.score);
-  return scored.slice(0, limit).map(({ row, scored: value }) => {
+  return scored.filter((entry) => entry.scored.score >= minScore).slice(0, limit).map(({ row, scored: value }) => {
     const reasons = [
       `당일 범위 상단 ${Math.round(value.position)}%`,
       value.change == null ? '등락 확인 불가' : `등락 ${value.change >= 0 ? '+' : ''}${value.change.toFixed(2)}%`,
@@ -184,9 +186,10 @@ export function buildSpotPicks(
     changePercent?: number | null;
     tradingValue?: number | null;
   }>,
-  options: { limit?: number; asOf?: string | null } = {},
+  options: { limit?: number; minScore?: number; asOf?: string | null } = {},
 ): EvidencePick[] {
   const limit = options.limit ?? 3;
+  const minScore = options.minScore ?? 55;
   const scored: Array<{ row: typeof rows[number]; scored: ScoredRow }> = [];
   for (const row of rows) {
     const base = String(row.symbol ?? '').replace(/^KRW-/, '').toUpperCase();
@@ -205,7 +208,7 @@ export function buildSpotPicks(
     scored.push({ row, scored: value });
   }
   scored.sort((a, b) => b.scored.score - a.scored.score);
-  return scored.slice(0, limit).map(({ row, scored: value }) => ({
+  return scored.filter((entry) => entry.scored.score >= minScore).slice(0, limit).map(({ row, scored: value }) => ({
     ticker: String(row.symbol).startsWith('KRW-') ? String(row.symbol) : `KRW-${String(row.symbol)}`,
     name: String(row.symbol).replace(/^KRW-/, ''),
     market: 'SPOT' as const,
@@ -233,9 +236,10 @@ export function buildFuturesPicks(
     fundingRatePercent?: number | null;
     tradingValue?: number | null;
   }>,
-  options: { limit?: number; asOf?: string | null } = {},
+  options: { limit?: number; minScore?: number; asOf?: string | null } = {},
 ): EvidencePick[] {
   const limit = options.limit ?? 3;
+  const minScore = options.minScore ?? 50;
   const longs: Array<{ row: typeof rows[number]; score: number; position: number }> = [];
   const shorts: Array<{ row: typeof rows[number]; score: number; position: number }> = [];
   for (const row of rows) {
@@ -272,8 +276,8 @@ export function buildFuturesPicks(
     };
   };
   return [
-    ...longs.slice(0, limit).map((item) => toPick(item, 'LONG')),
-    ...shorts.slice(0, limit).map((item) => toPick(item, 'SHORT')),
+    ...longs.filter((item) => item.score >= minScore).slice(0, limit).map((item) => toPick(item, 'LONG')),
+    ...shorts.filter((item) => item.score >= minScore).slice(0, limit).map((item) => toPick(item, 'SHORT')),
   ];
 }
 
@@ -352,20 +356,34 @@ async function loadFuturesRows(): Promise<Array<Parameters<typeof buildFuturesPi
 const LANE_NOTE = '이 목록은 매수 근거 순위입니다. 주문 지시가 아니며, 자동매매는 승격된 전략만 주문합니다.';
 
 /** 시장별 후보. 실패는 예외를 던지지 않고 dataStatus='unavailable' 로 돌려준다(화면이 멈추지 않게). */
+/** 후보가 비었을 때 '공급자 실패'가 아니라 '기준 미달'임을 숫자로 말한다. */
+function belowThresholdNote(threshold: string, bestScore: number | null): string {
+  if (bestScore == null) return `기준(${threshold})을 넘는 후보가 없습니다. 조건을 만족하는 종목이 없습니다.`;
+  return `기준(${threshold}) 미달 — 오늘 최고 근거 ${bestScore.toFixed(1)}점. 억지 추천을 하지 않습니다.`;
+}
+
 export async function getLanePicks(lane: PickLane, limit = 3): Promise<LanePicks> {
   const asOf = new Date().toISOString();
   try {
     if (lane === 'KR' || lane === 'US') {
       const rows = await loadStockRows(lane);
       const picks = buildStockPicks(lane, rows, { limit, asOf });
-      return { lane, picks, dataStatus: picks.length ? 'ok' : 'unavailable', asOf, note: LANE_NOTE };
+      if (picks.length) return { lane, picks, dataStatus: 'ok', asOf, note: LANE_NOTE };
+      const best = buildStockPicks(lane, rows, { limit: 1, minScore: 0, asOf });
+      return { lane, picks, dataStatus: 'ok', asOf, note: belowThresholdNote('근거 55', best[0]?.score ?? null) };
     }
     if (lane === 'SPOT') {
-      const picks = buildSpotPicks(await loadSpotRows(), { limit, asOf });
-      return { lane, picks, dataStatus: picks.length ? 'ok' : 'unavailable', asOf, note: LANE_NOTE };
+      const rows = await loadSpotRows();
+      const picks = buildSpotPicks(rows, { limit, asOf });
+      if (picks.length) return { lane, picks, dataStatus: 'ok', asOf, note: LANE_NOTE };
+      const best = buildSpotPicks(rows, { limit: 1, minScore: 0, asOf });
+      return { lane, picks, dataStatus: 'ok', asOf, note: belowThresholdNote('근거 55', best[0]?.score ?? null) };
     }
-    const picks = buildFuturesPicks(await loadFuturesRows(), { limit, asOf });
-    return { lane, picks, dataStatus: picks.length ? 'ok' : 'unavailable', asOf, note: LANE_NOTE };
+    const rows = await loadFuturesRows();
+    const picks = buildFuturesPicks(rows, { limit, asOf });
+    if (picks.length) return { lane, picks, dataStatus: 'ok', asOf, note: LANE_NOTE };
+    const best = buildFuturesPicks(rows, { limit: 1, minScore: 0, asOf });
+    return { lane, picks, dataStatus: 'ok', asOf, note: belowThresholdNote('근거 50', best[0]?.score ?? null) };
   } catch (error) {
     return {
       lane,

@@ -317,7 +317,25 @@ async function loadLanePicksState(lane: 'KR' | 'US' | 'SPOT' | 'FUTURES', signal
     | null;
   if (!body || body.dataStatus !== 'ok') return null;
   const rows = rowsOf(body.picks);
-  if (!rows.length) return null;
+  const laneLabelEarly = lane === 'KR' ? '국내주식' : lane === 'US' ? '해외주식' : lane === 'SPOT' ? '코인현물' : '코인선물';
+  if (!rows.length) {
+    // 후보 0건은 공급자 실패가 아니라 '기준 미달'이다. 억지 추천 대신 이유를 적는다.
+    return {
+      picks: [],
+      status: `후보 없음 (${laneLabelEarly}) · ${textOf(body.note) ?? '기준 미달'}`,
+      tone: 'warn',
+      metrics: [
+        { label: '후보', value: '0종목', tone: 'idle' },
+        { label: '기준', value: '근거 점수 하한', tone: 'idle' },
+        { label: '판정', value: '기준 미달', tone: 'warn' },
+      ],
+      details: [
+        { label: '안내', value: textOf(body.note) ?? '오늘은 근거 점수 기준을 넘는 종목이 없습니다.' },
+        { label: '원칙', value: '억지 추천을 하지 않습니다. 기준을 넘는 후보가 생기면 다시 표시됩니다.' },
+      ],
+      asOf: stamp(body.asOf),
+    };
+  }
   const picks: DeptPick[] = rows.map((row) => ({
     ticker: textOf(row.ticker) ?? '',
     name: textOf(row.name) ?? textOf(row.ticker) ?? '',
