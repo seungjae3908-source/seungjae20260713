@@ -1319,6 +1319,7 @@ export function TradingConsole({
       {/* 연구소 탭: 종합분석 → 실시간분석 (전광판·캐릭터 평면도 제거) */}
       {variant === 'office' ? (
         <>
+          <LivePicksStrip market={market} />
           <LiveAgentConsole
             market={market}
             lines={feedLines}
@@ -1472,6 +1473,79 @@ export function TradingConsole({
  * - 서버 운영 상태 줄(baseLines)은 종목과 무관하므로 여기에 섞지 않는다.
  */
 const CONSOLE_SPEAKER = 'AI';
+
+/**
+ * 분석실 매수 근거 상위 — /lab·텔레그램과 같은 서버 계산(/api/research/picks)을 쓴다.
+ * 값을 지어내지 않는다: 응답이 없으면 '후보 확인 불가'만 적는다. 클릭하면 차트로 이동한다.
+ */
+function LivePicksStrip({ market }: { market: AnalysisMarket }) {
+  const lane = market === 'KR' ? 'KR' : market === 'US' ? 'US' : market === 'UPBIT' ? 'SPOT' : 'FUTURES';
+  const picksQuery = useQuery({
+    queryKey: ['floor-live-picks', lane],
+    staleTime: 60_000,
+    refetchInterval: 120_000,
+    refetchOnWindowFocus: true,
+    retry: 1,
+    queryFn: async ({ signal }): Promise<{ picks: Array<Record<string, unknown>>; dataStatus: string; note: string | null } | null> => {
+      const response = await authorizedFetch(`/api/research/picks?lane=${lane}&limit=3`, { cache: 'no-store', signal });
+      if (!response.ok) return null;
+      const body = await response.json() as { picks?: Array<Record<string, unknown>>; dataStatus?: string; note?: string | null };
+      return { picks: Array.isArray(body.picks) ? body.picks : [], dataStatus: body.dataStatus ?? 'unavailable', note: body.note ?? null };
+    },
+  });
+  const picks = picksQuery.data?.picks ?? [];
+  return (
+    <PixelPanel
+      title="매수 근거 상위"
+      right={<PixelChip tone={picks.length ? 'ok' : 'idle'}>{picks.length ? `${picks.length}건` : '확인 중'}</PixelChip>}
+      bodyStyle={{ padding: 0 }}
+    >
+      <div data-testid="office-picks" style={{ padding: '6px 10px', fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted }}>
+        {picksQuery.isLoading ? (
+          <span>불러오는 중…</span>
+        ) : picks.length === 0 ? (
+          <span>{picksQuery.data?.note ?? '후보 확인 불가(공급자 응답 없음)'}</span>
+        ) : (
+          <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 4 }}>
+            {picks.map((pick, index) => {
+              const ticker = String(pick.ticker ?? '');
+              const direction = String(pick.direction ?? 'LONG');
+              const change = typeof pick.changePercent === 'number' ? pick.changePercent : null;
+              const score = typeof pick.score === 'number' ? pick.score : null;
+              const reasons = Array.isArray(pick.reasons) ? pick.reasons.map(String) : [];
+              const risk = Array.isArray(pick.risks) && pick.risks.length ? String(pick.risks[0]) : null;
+              return (
+                <li key={`${ticker}-${direction}-${index}`}>
+                  <button
+                    type="button"
+                    data-testid={`office-pick-${index}`}
+                    onClick={() => {
+                      const target = lane === 'SPOT' && !ticker.startsWith('KRW-') ? `KRW-${ticker}` : ticker;
+                      const targetMarket = lane === 'KR' ? 'domestic' : lane === 'US' ? 'us' : lane === 'SPOT' ? 'spot' : 'futures';
+                      window.location.assign(`/trading?symbol=${encodeURIComponent(target)}&market=${targetMarket}`);
+                    }}
+                    style={{ width: '100%', textAlign: 'left', background: 'transparent', border: 'none', padding: '2px 0', cursor: 'pointer', color: PIXEL.text, fontFamily: PIXEL_MONO, fontSize: 10.5 }}
+                  >
+                    <span style={{ color: direction === 'SHORT' ? PIXEL.red : PIXEL.green }}>{direction === 'SHORT' ? '숏' : '롱'}</span>{' '}
+                    <span>{String(pick.name ?? ticker)}</span>{' '}
+                    <span style={{ color: change == null ? PIXEL.textMuted : change >= 0 ? PIXEL.green : PIXEL.red }}>
+                      {change == null ? '—' : `${change >= 0 ? '+' : ''}${change.toFixed(2)}%`}
+                    </span>{' '}
+                    <span style={{ color: PIXEL.gold }}>근거 {score == null ? '—' : score.toFixed(1)}</span>
+                    <div style={{ color: PIXEL.textMuted, fontSize: 10 }}>{reasons.slice(0, 2).join(' · ')}{risk ? ` · 위험: ${risk}` : ''}</div>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <div style={{ marginTop: 4, fontSize: 10, color: PIXEL.textMuted }}>
+          주문 지시가 아닙니다. 자동매매는 승격된 전략만 주문합니다.
+        </div>
+      </div>
+    </PixelPanel>
+  );
+}
 
 function LiveAgentConsole({
   market,
