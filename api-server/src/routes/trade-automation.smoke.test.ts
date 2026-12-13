@@ -642,6 +642,18 @@ test('holdings connect only actual canonical AUTO fills to stored entry evidence
     { records, role: 'member', nowMs }).items.map(row => row.symbol), ['000660']);
   assert.throws(() => paperTradingHoldings([paperAuto], [currentOrder], 'automatic',
     { records: [], role: 'member', nowMs }), /HOLDINGS_PAPER_WALLET_EPOCH_UNVERIFIED/);
+  // 레거시 '체결인데 수량 없음' 기록 하나가 보유포지션 패널 전체를 비우지 않는다.
+  // (실측: 2026-10-06 QA canary 모의 주문, state=FILLED, filledQuantity=0)
+  const legacyPlan = { ...paperAuto, id: 'legacy-qa', symbol: '999999' };
+  const legacyOrder = { ...order, id: 'legacy-fill', planId: 'legacy-qa', filledQuantity: 0 };
+  const excluded = paperTradingHoldings([paperAuto, legacyPlan], [currentOrder, legacyOrder], 'automatic');
+  assert.deepEqual(excluded.items.map(row => row.symbol), ['000660']);
+  assert.equal((excluded as any).unreconcilablePlanCount, 1);
+  // 반대로 실제 체결 수량이 있으면 그대로 보인다(제외 아님).
+  const partialExit = { ...order, id: 'partial-cancel-fill', planId: 'entry', state: 'CANCELED', filledQuantity: 0.5 };
+  const partial = paperTradingHoldings([paperAuto], [partialExit], 'automatic');
+  assert.equal((partial as any).unreconcilablePlanCount, 0);
+  assert.equal(partial.items[0]!.quantity, 0.5);
 });
 
 test('holdings API rejects unauthorized users and invalid scopes before provider access', async () => {

@@ -86,6 +86,574 @@ var init_supabase = __esm({
   }
 });
 
+// src/lib/logger.ts
+import pino from "pino";
+var isDevelopment, logger;
+var init_logger = __esm({
+  "src/lib/logger.ts"() {
+    "use strict";
+    isDevelopment = true;
+    logger = pino({
+      level: process.env.LOG_LEVEL ?? "info",
+      redact: [
+        "req.headers.authorization",
+        "req.headers.cookie",
+        "res.headers['set-cookie']",
+        "req.headers.x-auto-trade-key",
+        "req.body.password",
+        "req.body.secretkey",
+        "req.body.appsecret"
+      ],
+      ...isDevelopment ? {
+        transport: {
+          target: "pino-pretty",
+          options: { colorize: true }
+        }
+      } : {}
+    });
+  }
+});
+
+// src/services/telegram-readable-format.service.ts
+function normalizeTelegramReadableText(value2) {
+  const raw = String(value2 ?? "").replace(/\r\n?/gu, "\n").replace(/\\r\\n|\\n/gu, "\n").replace(/[\u200B\uFEFF]/gu, "");
+  const lines = raw.split("\n").map((line2) => line2.trim().replace(/[ \t]{2,}/gu, " "));
+  const result2 = [];
+  for (const line2 of lines) {
+    if (!line2) {
+      if (result2.length && result2.at(-1) !== "") result2.push("");
+      continue;
+    }
+    if (SECTION_HEADING.test(line2) && result2.length && result2.at(-1) !== "") result2.push("");
+    if (LONG_GROUP.test(line2) && line2.length > 72 && line2.includes(" \xB7 ")) {
+      const [first, ...rest] = line2.split(" \xB7 ");
+      result2.push(first);
+      for (const item of rest) result2.push("\u2022 " + item);
+      continue;
+    }
+    result2.push(line2);
+  }
+  return result2.join("\n").replace(/\n{3,}/gu, "\n\n").trim();
+}
+var SECTION_HEADING, LONG_GROUP;
+var init_telegram_readable_format_service = __esm({
+  "src/services/telegram-readable-format.service.ts"() {
+    "use strict";
+    SECTION_HEADING = /^\[[^\]\n]{1,72}\]/u;
+    LONG_GROUP = /^(?:지수|거래대금\/주요|목표가|익절 계획|선물 수급):/u;
+  }
+});
+
+// src/services/telegram-notification.service.ts
+var telegram_notification_service_exports = {};
+__export(telegram_notification_service_exports, {
+  TELEGRAM_ALERT_TYPES: () => TELEGRAM_ALERT_TYPES,
+  clearTelegramAlertState: () => clearTelegramAlertState,
+  editTelegramMessage: () => editTelegramMessage,
+  escapeTelegramHtml: () => escapeTelegramHtml,
+  isTelegramConfigured: () => isTelegramConfigured,
+  normalizeTelegramHttpUrl: () => normalizeTelegramHttpUrl,
+  renderTelegramAlert: () => renderTelegramAlert,
+  sendTelegramAlert: () => sendTelegramAlert,
+  sendTelegramAlertWithReceipt: () => sendTelegramAlertWithReceipt,
+  telegramInlineKeyboard: () => telegramInlineKeyboard
+});
+import { createHash as createHash2 } from "node:crypto";
+function sleep4(ms) {
+  return new Promise((resolve21) => setTimeout(resolve21, ms));
+}
+function token() {
+  return process.env.TELEGRAM_BOT_TOKEN?.trim() || null;
+}
+function defaultChatId() {
+  return process.env.TELEGRAM_CHAT_ID?.trim() || null;
+}
+function destinationFor(input) {
+  return input.destinationChatId?.trim() || defaultChatId();
+}
+function isTelegramConfigured() {
+  return Boolean(token() && defaultChatId());
+}
+function escapeTelegramHtml(value2) {
+  return String(value2 ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function formatNumber(value2) {
+  if (value2 == null || !Number.isFinite(value2)) return null;
+  return value2.toLocaleString("en-US", { maximumFractionDigits: 8 });
+}
+function titleForType(type) {
+  switch (type) {
+    case "strong_buy":
+      return "\u{1F7E2} \uB9E4\uC218 \uC2E0\uD638";
+    case "strong_sell":
+      return "\u{1F534} \uAC15\uD55C\uB9E4\uB3C4 \uC2E0\uD638";
+    case "crypto_spot_buy":
+      return "\u{1F7E2} \uB9E4\uC218 \uC2E0\uD638";
+    case "crypto_futures_long":
+      return "\u{1F7E6} \uCF54\uC778\uC120\uBB3C LONG \uC2E0\uD638";
+    case "crypto_futures_short":
+      return "\u{1F7E7} \uCF54\uC778\uC120\uBB3C SHORT \uC2E0\uD638";
+    case "price_alert":
+      return "\u{1F514} \uAC00\uACA9 \uC54C\uB9BC";
+    case "provider_outage":
+      return "\u26A0\uFE0F \uB370\uC774\uD130 Provider \uC7A5\uC560";
+    case "system_critical":
+      return "\u{1F6A8} \uC2DC\uC2A4\uD15C \uC911\uC694 \uACBD\uACE0";
+    case "intelligence_report":
+      return "\u{1F4CA} \uD22C\uC790 \uC778\uD154\uB9AC\uC804\uC2A4 \uB9AC\uD3EC\uD2B8";
+  }
+}
+function escapedPrefix(text23, budget) {
+  let result2 = "";
+  for (const codePoint of text23) {
+    const piece = escapeTelegramHtml(codePoint);
+    if (result2.length + piece.length > budget) break;
+    result2 += piece;
+  }
+  return result2;
+}
+function boundedTelegramHtmlLines(lines) {
+  let result2 = "";
+  for (const line2 of lines) {
+    const separator = result2 ? "\n" : "";
+    const escaped = escapeTelegramHtml(line2.text);
+    const formatted = line2.bold ? "<b>" + escaped + "</b>" : escaped;
+    if (result2.length + separator.length + formatted.length <= TELEGRAM_TEXT_LIMIT) {
+      result2 += separator + formatted;
+      continue;
+    }
+    const budget = TELEGRAM_TEXT_LIMIT - result2.length - separator.length - (line2.bold ? 7 : 0) - 1;
+    if (budget > 0) {
+      const shortened = escapedPrefix(line2.text, budget);
+      if (shortened) result2 += separator + (line2.bold ? "<b>" + shortened + "\u2026</b>" : shortened + "\u2026");
+    }
+    break;
+  }
+  return result2.trimEnd();
+}
+function renderTelegramAlert(input) {
+  const customTitle = typeof input.title === "string" && input.title.trim() ? input.title.trim().slice(0, 180) : null;
+  const lines = [
+    { text: customTitle || titleForType(input.type), bold: true },
+    { text: "" }
+  ];
+  if (!customTitle && input.symbol) {
+    lines.push({ text: input.symbol + (input.market ? " \xB7 " + input.market : "") });
+  }
+  if (input.provider) lines.push({ text: input.provider });
+  const currentPrice2 = formatNumber(input.currentPrice);
+  if (currentPrice2) lines.push({ text: "\uD604\uC7AC\uAC00 " + currentPrice2 });
+  const targetPrice = formatNumber(input.targetPrice);
+  if (targetPrice) lines.push({ text: "\uAE30\uC900\uAC00 " + targetPrice });
+  const details2 = normalizeTelegramReadableText(input.details);
+  if (details2) {
+    if (lines.at(-1)?.text !== "") lines.push({ text: "" });
+    for (const line2 of details2.split("\n")) {
+      lines.push({ text: line2, bold: /^\[[^\]\n]{1,72}\]/u.test(line2) });
+    }
+  }
+  if (input.timestamp && !customTitle) {
+    lines.push({ text: "" }, { text: input.timestamp });
+  }
+  return boundedTelegramHtmlLines(lines);
+}
+function normalizeTelegramHttpUrl(value2) {
+  if (typeof value2 !== "string" || !value2.trim()) return null;
+  try {
+    const url = new URL(value2.trim());
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    url.username = "";
+    url.password = "";
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+function telegramInlineKeyboard(buttons) {
+  if (!Array.isArray(buttons)) return null;
+  const rows6 = buttons.slice(0, 8).flatMap((row5) => {
+    if (!Array.isArray(row5)) return [];
+    const safe3 = row5.slice(0, 3).flatMap((button) => {
+      const text23 = String(button?.text ?? "").normalize("NFKC").trim().slice(0, 64);
+      const url = normalizeTelegramHttpUrl(button?.url);
+      return text23 && url ? [{ text: text23, url }] : [];
+    });
+    return safe3.length ? [safe3] : [];
+  });
+  return rows6.length ? { inline_keyboard: rows6 } : null;
+}
+function normalizeWindow(value2, fallback) {
+  if (value2 == null || !Number.isFinite(value2)) return fallback;
+  return Math.max(0, Math.min(24 * 60 * 60 * 1e3, Math.trunc(value2)));
+}
+function hashFor(input, rendered, destination2) {
+  const source = `${destination2}:${input.dedupeKey?.trim() || rendered}`;
+  return createHash2("sha256").update(source).digest("hex");
+}
+function cooldownKeyFor(input, destination2) {
+  const subject = input.symbol?.trim().toUpperCase() || input.provider?.trim().toLowerCase() || "global";
+  return `${destination2}:${input.type}:${subject}`;
+}
+function prune2(now) {
+  const oldest = now - 24 * 60 * 60 * 1e3;
+  for (const [key3, value2] of deliveredAtByHash) {
+    if (value2 < oldest) deliveredAtByHash.delete(key3);
+  }
+  for (const [key3, value2] of deliveredAtByCooldownKey) {
+    if (value2 < oldest) deliveredAtByCooldownKey.delete(key3);
+  }
+  const uncertainOldest = now - 14 * 24 * 60 * 6e4;
+  for (const [key3, value2] of unconfirmedAtByHash) {
+    if (value2 < uncertainOldest) unconfirmedAtByHash.delete(key3);
+  }
+}
+function clearTelegramAlertState() {
+  deliveredAtByHash.clear();
+  deliveredAtByCooldownKey.clear();
+  inFlightHashes.clear();
+  unconfirmedAtByHash.clear();
+}
+async function retryDelay3(response, attempt) {
+  const hints = [];
+  const rawHeader = response.headers.get("retry-after");
+  if (rawHeader !== null) {
+    const header = rawHeader.trim();
+    const seconds = /^(?:0|[1-9]\d*)(?:\.\d+)?$/u.test(header) ? Number(header) : Number.NaN;
+    const fromDate = /GMT$/iu.test(header) ? Date.parse(header) : Number.NaN;
+    hints.push(Number.isFinite(seconds) && seconds >= 0 ? Math.ceil(seconds * 1e3) : Number.isFinite(fromDate) ? Math.max(0, fromDate - Date.now()) : Number.POSITIVE_INFINITY);
+  }
+  const length = response.headers.get("content-length");
+  const bounded = length === null || /^\d+$/u.test(length) && Number(length) <= 4096;
+  if (bounded) {
+    try {
+      const payload2 = await response.clone().json();
+      const params = payload2 && typeof payload2 === "object" ? payload2.parameters : void 0;
+      if (params && typeof params === "object" && "retry_after" in params) {
+        const seconds = params.retry_after;
+        hints.push(typeof seconds === "number" && Number.isSafeInteger(seconds) && seconds >= 0 ? seconds * 1e3 : Number.POSITIVE_INFINITY);
+      }
+    } catch {
+    }
+  } else {
+    hints.push(Number.POSITIVE_INFINITY);
+  }
+  const delay2 = hints.length > 0 ? Math.max(...hints) : Math.min(MAX_RETRY_DELAY_MS2, 300 * (attempt + 1));
+  return Number.isFinite(delay2) && delay2 >= 0 && delay2 <= MAX_RETRY_DELAY_MS2 ? Math.ceil(delay2) : null;
+}
+function safePhoto(input) {
+  if (!input) return null;
+  if (input.bytes instanceof Uint8Array && input.bytes.byteLength > 0 && input.bytes.byteLength <= 10 * 1024 * 1024) {
+    return { bytes: input.bytes, filename: input.filename?.trim().slice(0, 80) || "signal-evidence.png" };
+  }
+  const url = normalizeTelegramHttpUrl(input.url);
+  return url ? { url } : null;
+}
+async function sendOnce(botToken, destination2, text23, input, attempt) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS4);
+  try {
+    const keyboard = telegramInlineKeyboard(input.buttons);
+    const photo = text23.length <= TELEGRAM_CAPTION_LIMIT ? safePhoto(input.photo) : null;
+    const messageKind = photo ? "PHOTO" : "TEXT";
+    const renderedText = text23;
+    const endpoint2 = photo ? "sendPhoto" : "sendMessage";
+    let body;
+    let headers;
+    if (photo?.bytes) {
+      const form = new FormData();
+      form.append("chat_id", destination2);
+      form.append("caption", renderedText);
+      form.append("parse_mode", "HTML");
+      form.append("protect_content", "true");
+      if (keyboard) form.append("reply_markup", JSON.stringify(keyboard));
+      const bytes2 = Buffer.from(photo.bytes);
+      const arrayBuffer = bytes2.buffer.slice(bytes2.byteOffset, bytes2.byteOffset + bytes2.byteLength);
+      form.append("photo", new Blob([arrayBuffer], { type: "image/png" }), photo.filename || "signal-evidence.png");
+      body = form;
+      headers = { Accept: "application/json" };
+    } else {
+      const payload2 = photo?.url ? {
+        chat_id: destination2,
+        photo: photo.url,
+        caption: renderedText,
+        parse_mode: "HTML",
+        protect_content: true
+      } : {
+        chat_id: destination2,
+        text: renderedText,
+        parse_mode: "HTML",
+        protect_content: true,
+        link_preview_options: { is_disabled: input.linkPreview !== true }
+      };
+      if (keyboard) payload2.reply_markup = keyboard;
+      body = JSON.stringify(payload2);
+      headers = { Accept: "application/json", "Content-Type": "application/json" };
+    }
+    const response = await fetch(
+      `${TELEGRAM_API_BASE_URL}/bot${encodeURIComponent(botToken)}/${endpoint2}`,
+      { method: "POST", headers, body, signal: controller.signal }
+    );
+    if (response.status === 429 && attempt < MAX_RETRIES) {
+      const delay2 = await retryDelay3(response, attempt);
+      if (delay2 !== null) {
+        clearTimeout(timeout);
+        await sleep4(delay2);
+        return sendOnce(botToken, destination2, text23, input, attempt + 1);
+      }
+    }
+    if (!response.ok) {
+      return {
+        delivered: false,
+        attempts: attempt + 1,
+        messageId: null,
+        messageKind,
+        renderedText,
+        errorCode: response.status >= 500 ? "TELEGRAM_SEND_OUTCOME_UNCONFIRMED" : `TELEGRAM_HTTP_${response.status}`
+      };
+    }
+    let result2;
+    try {
+      result2 = await response.json();
+    } catch {
+      return {
+        delivered: false,
+        attempts: attempt + 1,
+        messageId: null,
+        messageKind,
+        renderedText,
+        errorCode: "TELEGRAM_SEND_OUTCOME_UNCONFIRMED"
+      };
+    }
+    const rawMessageId = result2.result?.message_id;
+    const messageId = typeof rawMessageId === "number" && Number.isInteger(rawMessageId) && rawMessageId > 0 ? rawMessageId : null;
+    return {
+      delivered: result2.ok === true && messageId !== null,
+      attempts: attempt + 1,
+      messageId,
+      messageKind,
+      renderedText,
+      errorCode: result2.ok === true ? messageId === null ? "TELEGRAM_SEND_OUTCOME_UNCONFIRMED" : null : "TELEGRAM_API_REJECTED"
+    };
+  } catch {
+    return {
+      delivered: false,
+      attempts: attempt + 1,
+      messageId: null,
+      messageKind: text23.length <= TELEGRAM_CAPTION_LIMIT && safePhoto(input.photo) ? "PHOTO" : "TEXT",
+      renderedText: text23,
+      errorCode: "TELEGRAM_SEND_OUTCOME_UNCONFIRMED"
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+async function sendTelegramAlertWithReceipt(input, options) {
+  const overrideToken = options?.botToken?.trim();
+  const botToken = overrideToken ? overrideToken : token();
+  const destination2 = destinationFor(input);
+  if (!botToken || !destination2) {
+    return { ok: false, attempts: 0, skipped: "NOT_CONFIGURED" };
+  }
+  const rendered = renderTelegramAlert(input);
+  const hash9 = hashFor(input, rendered, destination2);
+  const cooldownKey = cooldownKeyFor(input, destination2);
+  const now = Date.now();
+  prune2(now);
+  const duplicateWindowMs = normalizeWindow(
+    input.duplicateWindowMs,
+    DEFAULT_DUPLICATE_WINDOW_MS
+  );
+  const cooldownMs = normalizeWindow(input.cooldownMs, DEFAULT_COOLDOWN_MS);
+  const uncertainAt = unconfirmedAtByHash.get(hash9);
+  if (uncertainAt != null && now - uncertainAt <= 14 * 24 * 60 * 6e4) {
+    return {
+      ok: false,
+      attempts: 0,
+      skipped: "OUTCOME_UNCONFIRMED",
+      errorCode: "TELEGRAM_SEND_OUTCOME_UNCONFIRMED"
+    };
+  }
+  const lastDuplicate = deliveredAtByHash.get(hash9);
+  if (inFlightHashes.has(hash9) || lastDuplicate != null && now - lastDuplicate < duplicateWindowMs) {
+    return { ok: false, attempts: 0, skipped: "DUPLICATE" };
+  }
+  const lastCooldown = deliveredAtByCooldownKey.get(cooldownKey);
+  if (lastCooldown != null && now - lastCooldown < cooldownMs) {
+    return { ok: false, attempts: 0, skipped: "COOLDOWN" };
+  }
+  inFlightHashes.add(hash9);
+  try {
+    const result2 = await sendOnce(botToken, destination2, rendered, input, 0);
+    if (!result2.delivered) {
+      const uncertain = result2.errorCode === "TELEGRAM_SEND_OUTCOME_UNCONFIRMED";
+      if (uncertain) unconfirmedAtByHash.set(hash9, Date.now());
+      logger.warn(
+        {
+          alertType: input.type,
+          attempts: result2.attempts,
+          code: uncertain ? "TELEGRAM_SEND_OUTCOME_UNCONFIRMED" : "TELEGRAM_DELIVERY_REJECTED"
+        },
+        "telegram alert delivery failed"
+      );
+      return {
+        ok: false,
+        attempts: result2.attempts,
+        skipped: uncertain ? "OUTCOME_UNCONFIRMED" : "DELIVERY_FAILED",
+        errorCode: result2.errorCode
+      };
+    }
+    const deliveredAt2 = Date.now();
+    deliveredAtByHash.set(hash9, deliveredAt2);
+    deliveredAtByCooldownKey.set(cooldownKey, deliveredAt2);
+    return {
+      ok: true,
+      attempts: result2.attempts,
+      receipt: {
+        messageId: result2.messageId,
+        messageKind: result2.messageKind,
+        renderedText: result2.renderedText
+      }
+    };
+  } catch {
+    logger.warn({ alertType: input.type }, "telegram alert delivery failed");
+    return { ok: false, attempts: 0, skipped: "DELIVERY_FAILED" };
+  } finally {
+    inFlightHashes.delete(hash9);
+  }
+}
+async function sendTelegramAlert(input) {
+  const result2 = await sendTelegramAlertWithReceipt(input);
+  return result2.ok ? { ok: true, attempts: result2.attempts } : result2;
+}
+function boundedTelegramEditHtml(text23, limit) {
+  if (text23.length <= limit) return text23;
+  const tokens = text23.match(/<[^<>]*>|&(?:[a-z]+|#[0-9]+|#x[0-9a-f]+);|[\s\S]/giu) ?? [];
+  const openTags = [];
+  let result2 = "";
+  for (const token3 of tokens) {
+    const opening = /^<(b|strong|i|em|u|s|strike|code|pre|a)(?:\s[^<>]*)?>$/iu.exec(token3);
+    const closing = /^<\/(b|strong|i|em|u|s|strike|code|pre|a)>$/iu.exec(token3);
+    const nextOpen = [...openTags];
+    if (opening) nextOpen.push(opening[1].toLowerCase());
+    else if (closing && nextOpen.at(-1) === closing[1].toLowerCase()) nextOpen.pop();
+    const closingCost = nextOpen.reduce((n, tag) => n + tag.length + 3, 0);
+    if (result2.length + token3.length + closingCost + 1 > limit) break;
+    result2 += token3;
+    openTags.splice(0, openTags.length, ...nextOpen);
+  }
+  const closings = [...openTags].reverse().map((tag) => "</" + tag + ">").join("");
+  return result2.trimEnd() + "\u2026" + closings;
+}
+async function editTelegramMessage(input) {
+  const botToken = token();
+  const destination2 = input.destinationChatId.trim();
+  if (!botToken || !destination2 || !Number.isInteger(input.messageId) || input.messageId <= 0) {
+    return { ok: false, attempts: 0, skipped: "NOT_CONFIGURED" };
+  }
+  const renderedText = boundedTelegramEditHtml(
+    input.text,
+    input.messageKind === "PHOTO" ? TELEGRAM_CAPTION_LIMIT : TELEGRAM_TEXT_LIMIT
+  );
+  const run = async (attempt) => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS4);
+    try {
+      const endpoint2 = input.messageKind === "PHOTO" ? "editMessageCaption" : "editMessageText";
+      const payload2 = {
+        chat_id: destination2,
+        message_id: input.messageId,
+        parse_mode: "HTML"
+      };
+      if (input.messageKind === "PHOTO") payload2.caption = renderedText;
+      else {
+        payload2.text = renderedText;
+        payload2.link_preview_options = { is_disabled: input.linkPreview !== true };
+      }
+      if (input.buttons !== void 0) {
+        payload2.reply_markup = telegramInlineKeyboard(input.buttons) ?? { inline_keyboard: [] };
+      }
+      const response = await fetch(
+        `${TELEGRAM_API_BASE_URL}/bot${encodeURIComponent(botToken)}/${endpoint2}`,
+        {
+          method: "POST",
+          headers: { Accept: "application/json", "Content-Type": "application/json" },
+          body: JSON.stringify(payload2),
+          signal: controller.signal
+        }
+      );
+      if (response.status === 429 && attempt < MAX_RETRIES) {
+        const delay2 = await retryDelay3(response, attempt);
+        if (delay2 !== null) {
+          clearTimeout(timeout);
+          await sleep4(delay2);
+          return run(attempt + 1);
+        }
+      }
+      if (!response.ok) {
+        return response.status >= 500 ? {
+          ok: false,
+          attempts: attempt + 1,
+          skipped: "OUTCOME_UNCONFIRMED",
+          errorCode: "TELEGRAM_SEND_OUTCOME_UNCONFIRMED"
+        } : { ok: false, attempts: attempt + 1, skipped: "DELIVERY_FAILED" };
+      }
+      let result2;
+      try {
+        result2 = await response.json();
+      } catch {
+        return {
+          ok: false,
+          attempts: attempt + 1,
+          skipped: "OUTCOME_UNCONFIRMED",
+          errorCode: "TELEGRAM_SEND_OUTCOME_UNCONFIRMED"
+        };
+      }
+      return result2.ok === true ? { ok: true, attempts: attempt + 1 } : { ok: false, attempts: attempt + 1, skipped: "DELIVERY_FAILED" };
+    } catch {
+      return {
+        ok: false,
+        attempts: attempt + 1,
+        skipped: "OUTCOME_UNCONFIRMED",
+        errorCode: "TELEGRAM_SEND_OUTCOME_UNCONFIRMED"
+      };
+    } finally {
+      clearTimeout(timeout);
+    }
+  };
+  return run(0);
+}
+var TELEGRAM_API_BASE_URL, REQUEST_TIMEOUT_MS4, MAX_RETRIES, MAX_RETRY_DELAY_MS2, DEFAULT_DUPLICATE_WINDOW_MS, DEFAULT_COOLDOWN_MS, TELEGRAM_TEXT_LIMIT, TELEGRAM_CAPTION_LIMIT, TELEGRAM_ALERT_TYPES, deliveredAtByHash, deliveredAtByCooldownKey, inFlightHashes, unconfirmedAtByHash;
+var init_telegram_notification_service = __esm({
+  "src/services/telegram-notification.service.ts"() {
+    "use strict";
+    init_logger();
+    init_telegram_readable_format_service();
+    TELEGRAM_API_BASE_URL = "https://api.telegram.org";
+    REQUEST_TIMEOUT_MS4 = 5e3;
+    MAX_RETRIES = 1;
+    MAX_RETRY_DELAY_MS2 = 2e3;
+    DEFAULT_DUPLICATE_WINDOW_MS = 5 * 60 * 1e3;
+    DEFAULT_COOLDOWN_MS = 60 * 1e3;
+    TELEGRAM_TEXT_LIMIT = 4096;
+    TELEGRAM_CAPTION_LIMIT = 1024;
+    TELEGRAM_ALERT_TYPES = [
+      "strong_buy",
+      "strong_sell",
+      "crypto_spot_buy",
+      "crypto_futures_long",
+      "crypto_futures_short",
+      "price_alert",
+      "provider_outage",
+      "system_critical",
+      "intelligence_report"
+    ];
+    deliveredAtByHash = /* @__PURE__ */ new Map();
+    deliveredAtByCooldownKey = /* @__PURE__ */ new Map();
+    inFlightHashes = /* @__PURE__ */ new Set();
+    unconfirmedAtByHash = /* @__PURE__ */ new Map();
+  }
+});
+
 // src/services/trade-credential-vault.service.ts
 var trade_credential_vault_service_exports = {};
 __export(trade_credential_vault_service_exports, {
@@ -5195,7 +5763,7 @@ function canonicalAutomaticLivePositions(plans, orders) {
       exitsByEntryId.set(parentId, exits);
     }
   }
-  const filled = (order) => ["PARTIALLY_FILLED", "FILLED"].includes(order.state) && finite26(order.filledQuantity) && order.filledQuantity > TOLERANCE;
+  const filled = (order) => finite26(order.filledQuantity) && order.filledQuantity > TOLERANCE && (EXECUTED_ORDER_STATES.has(order.state) || PARTIAL_TERMINAL_ORDER_STATES.has(order.state));
   const fillsByPlanId = /* @__PURE__ */ new Map();
   const orderIds = /* @__PURE__ */ new Set();
   for (const order of orders) {
@@ -5204,7 +5772,10 @@ function canonicalAutomaticLivePositions(plans, orders) {
     const plan = plansById.get(order.planId);
     if (!plan && order.filledQuantity > TOLERANCE) throw new Error("BACKGROUND_LIVE_CANONICAL_PLAN_MISSING");
     if (plan?.accountMode === "live" && automatic(plan)) {
-      if (["PARTIALLY_FILLED", "FILLED"].includes(order.state) && (!finite26(order.filledQuantity) || order.filledQuantity <= TOLERANCE) || order.filledQuantity > TOLERANCE && !["PARTIALLY_FILLED", "FILLED"].includes(order.state)) {
+      const executed = finite26(order.filledQuantity) ? order.filledQuantity : 0;
+      const claimsFill = EXECUTED_ORDER_STATES.has(order.state);
+      const partialTerminal = PARTIAL_TERMINAL_ORDER_STATES.has(order.state) && executed > TOLERANCE;
+      if (claimsFill !== executed > TOLERANCE && !partialTerminal) {
         throw new Error("BACKGROUND_LIVE_CANONICAL_FILL_RECONCILIATION_REQUIRED");
       }
     }
@@ -5265,7 +5836,14 @@ function partitionAutomaticLiveProviderPositions(snapshot3, owned) {
       throw new Error("BACKGROUND_LIVE_PROVIDER_POSITION_SIDE_MISMATCH");
     }
     if (snapshot3.provider === "bitget" && position.leverage !== match.plan.leverage) throw new Error("BACKGROUND_LIVE_PROVIDER_LEVERAGE_DRIFT");
-    if (!finite26(position.availableQuantity) || Math.abs(Math.abs(position.quantity) - match.remainingQuantity) > Math.max(TOLERANCE, match.remainingQuantity * 1e-6) || Math.abs(Math.abs(position.availableQuantity) - match.remainingQuantity) > Math.max(TOLERANCE, match.remainingQuantity * 1e-6)) {
+    if (!finite26(position.availableQuantity)) throw new Error("BACKGROUND_LIVE_POSITION_QUANTITY_DRIFT");
+    const providerQuantity = Math.abs(position.quantity);
+    const availableQuantity = Math.abs(position.availableQuantity);
+    if (snapshot3.provider === "bitget") {
+      if (Math.abs(providerQuantity - match.remainingQuantity) > Math.max(TOLERANCE, match.remainingQuantity * 1e-6) || Math.abs(availableQuantity - match.remainingQuantity) > Math.max(TOLERANCE, match.remainingQuantity * 1e-6)) {
+        throw new Error("BACKGROUND_LIVE_POSITION_QUANTITY_DRIFT");
+      }
+    } else if (providerQuantity + TOLERANCE < match.remainingQuantity || availableQuantity + TOLERANCE < match.remainingQuantity) {
       throw new Error("BACKGROUND_LIVE_POSITION_QUANTITY_DRIFT");
     }
     automaticOwned.push(position);
@@ -5281,13 +5859,26 @@ function assertAutomaticLiveSnapshotIsolation(snapshot3, owned, maximumLeverage 
   if (!snapshot3.connected || snapshot3.stale || snapshot3.status !== "CONNECTED" || snapshot3.errorCode != null) {
     throw new Error("BACKGROUND_LIVE_ACCOUNT_SNAPSHOT_NOT_FRESH");
   }
-  if (!Array.isArray(snapshot3.openOrders) || snapshot3.openOrders.length !== 0) throw new Error("BACKGROUND_LIVE_OPEN_ORDERS_UNRECONCILED");
+  if (!Array.isArray(snapshot3.openOrders)) throw new Error("BACKGROUND_LIVE_OPEN_ORDERS_UNAVAILABLE");
+  for (const order of snapshot3.openOrders) {
+    if (!symbolKey(String(order.symbol ?? ""))) throw new Error("BACKGROUND_LIVE_OPEN_ORDERS_UNRECONCILED");
+    if (!finite26(order.remainingQuantity) || order.remainingQuantity <= TOLERANCE) {
+      throw new Error("BACKGROUND_LIVE_OPEN_ORDERS_UNRECONCILED");
+    }
+  }
   const partition = partitionAutomaticLiveProviderPositions(snapshot3, owned);
   if (snapshot3.provider === "bitget") {
-    if (snapshot3.positionMode !== "one_way_mode") throw new Error("BITGET_ONE_WAY_MODE_REQUIRED");
+    const positionMode = String(snapshot3.positionMode ?? "").trim().toLowerCase();
+    if (positionMode !== "one_way_mode" && positionMode !== "hedge_mode") {
+      throw new Error("BITGET_POSITION_MODE_UNSUPPORTED");
+    }
     for (const position of [...partition.manualProtected, ...partition.automaticOwned]) {
       if (position.marginMode !== "isolated") throw new Error("BITGET_MARGIN_MODE_MISMATCH");
       if (!Number.isInteger(position.leverage) || position.leverage < PRODUCTION_MIN_BITGET_LEVERAGE || position.leverage > maximumLeverage) throw new Error("BITGET_LEVERAGE_LIMIT");
+      if (positionMode === "hedge_mode") {
+        const side2 = String(position.side ?? "").trim().toLowerCase();
+        if (side2 !== "long" && side2 !== "short") throw new Error("BITGET_HEDGE_POSITION_SIDE_REQUIRED");
+      }
     }
   }
   return partition;
@@ -5295,11 +5886,17 @@ function assertAutomaticLiveSnapshotIsolation(snapshot3, owned, maximumLeverage 
 function assertAutomaticLiveTargetIsolation(snapshot3, owned, plan) {
   const partition = assertAutomaticLiveSnapshotIsolation(snapshot3, owned);
   if (snapshot3.provider !== plan.exchange) throw new Error("BACKGROUND_LIVE_ACCOUNT_PROVIDER_MISMATCH");
-  if (partition.manualProtected.some((position) => sameInstrument(plan, snapshot3.provider, position))) {
+  if (!plan.reduceOnly && (snapshot3.openOrders ?? []).some((order) => symbolKey(String(order.symbol ?? "")) === symbolKey(plan.symbol))) {
+    throw new Error("BACKGROUND_LIVE_OPEN_ORDER_ON_TARGET");
+  }
+  const hedge = snapshot3.provider === "bitget" && String(snapshot3.positionMode ?? "").trim().toLowerCase() === "hedge_mode";
+  const planHoldSide = plan.side === "short" || plan.side === "sell" ? "short" : "long";
+  const sameDirection = (position) => !hedge || String(position.side ?? "").trim().toLowerCase() === planHoldSide;
+  if (partition.manualProtected.some((position) => sameInstrument(plan, snapshot3.provider, position) && sameDirection(position))) {
     throw new Error("BACKGROUND_LIVE_MANUAL_ASSET_PROTECTED");
   }
   if (!plan.reduceOnly) {
-    if (partition.automaticOwned.some((position) => sameInstrument(plan, snapshot3.provider, position))) {
+    if (partition.automaticOwned.some((position) => sameInstrument(plan, snapshot3.provider, position) && sameDirection(position))) {
       throw new Error("BACKGROUND_LIVE_AUTOMATIC_POSITION_ALREADY_OPEN");
     }
     return;
@@ -5362,7 +5959,7 @@ function automaticLiveIsolationReceipt(snapshot3, owned, maximumLeverage) {
     autoTradingAuthorityGranted: false
   };
 }
-var AUTOMATIC_LIVE_POSITION_ISOLATION_POLICY, TOLERANCE, EXIT_PARENT, symbolKey, finite26, automatic, sameInstrument;
+var AUTOMATIC_LIVE_POSITION_ISOLATION_POLICY, TOLERANCE, EXECUTED_ORDER_STATES, PARTIAL_TERMINAL_ORDER_STATES, EXIT_PARENT, symbolKey, finite26, automatic, sameInstrument;
 var init_automatic_live_position_isolation_service = __esm({
   "src/services/automatic-live-position-isolation.service.ts"() {
     "use strict";
@@ -5372,6 +5969,8 @@ var init_automatic_live_position_isolation_service = __esm({
     init_trade_history_completeness_service();
     AUTOMATIC_LIVE_POSITION_ISOLATION_POLICY = "manual-protected-auto-ledger-v1";
     TOLERANCE = 1e-8;
+    EXECUTED_ORDER_STATES = /* @__PURE__ */ new Set(["PARTIALLY_FILLED", "FILLED"]);
+    PARTIAL_TERMINAL_ORDER_STATES = /* @__PURE__ */ new Set(["CANCELED", "CANCELLED", "EXPIRED"]);
     EXIT_PARENT = "AUTO_EXIT_ENTRY_PLAN:";
     symbolKey = (value2) => value2.trim().toUpperCase().replace(/^KRW-/u, "");
     finite26 = (value2) => typeof value2 === "number" && Number.isFinite(value2);
@@ -5710,10 +6309,10 @@ function reconcileOrders(orders, issues) {
   }
   return [...byOrder.values()].filter((order) => order.filledQuantity > 0 && order.averageFillPrice != null && order.filledAt != null);
 }
-function grade(score) {
-  if (score >= 85) return "A";
-  if (score >= 70) return "B";
-  if (score >= 55) return "C";
+function grade(score2) {
+  if (score2 >= 85) return "A";
+  if (score2 >= 70) return "B";
+  if (score2 >= 55) return "C";
   return "D";
 }
 function reviewCycle(cycle) {
@@ -7829,6 +8428,113 @@ var init_trade_automation_repository = __esm({
   }
 });
 
+// src/services/crypto-pilot-alert.service.ts
+var crypto_pilot_alert_service_exports = {};
+__export(crypto_pilot_alert_service_exports, {
+  cryptoPilotAlertChatId: () => cryptoPilotAlertChatId,
+  cryptoPilotAlertDedupeKey: () => cryptoPilotAlertDedupeKey,
+  cryptoPilotPriceBucket: () => cryptoPilotPriceBucket,
+  deliverCryptoPilotAlert: () => deliverCryptoPilotAlert,
+  renderCryptoPilotAlert: () => renderCryptoPilotAlert
+});
+function formatNumber4(value2, digits = 8) {
+  if (value2 == null || !Number.isFinite(value2)) return null;
+  return Number(value2).toLocaleString("en-US", { maximumFractionDigits: digits });
+}
+function cryptoPilotPriceBucket(price) {
+  if (price == null || !Number.isFinite(price) || price <= 0) return "na";
+  return Number(price).toPrecision(4);
+}
+function cryptoPilotAlertDedupeKey(event2) {
+  const symbol2 = String(event2.symbol ?? "").trim().toUpperCase();
+  return [
+    "crypto-pilot",
+    event2.kind.toLowerCase(),
+    event2.lane,
+    event2.action.toLowerCase(),
+    symbol2,
+    event2.side ?? "na",
+    cryptoPilotPriceBucket(event2.price)
+  ].join(":");
+}
+function titleFor(event2) {
+  if (event2.kind === "FAILED") return "\u26A0\uFE0F \uC790\uB3D9\uB9E4\uB9E4 \uC2E4\uD328";
+  if (event2.kind === "DONE") {
+    return event2.action === "EXIT" ? "\u2705 \uC790\uB3D9\uB9E4\uB9E4 \uCCAD\uC0B0 \uCCB4\uACB0" : "\u2705 \uC790\uB3D9\uB9E4\uB9E4 \uCCB4\uACB0";
+  }
+  return event2.action === "EXIT" ? "\u{1F916} \uC790\uB3D9\uB9E4\uB9E4 \uCCAD\uC0B0 \uC811\uC218" : "\u{1F916} \uC790\uB3D9\uB9E4\uB9E4 \uC811\uC218";
+}
+function typeFor(event2) {
+  if (event2.kind === "FAILED") return "system_critical";
+  if (event2.action === "EXIT") return "strong_sell";
+  if (event2.lane === "spot") return "crypto_spot_buy";
+  return event2.side === "short" ? "crypto_futures_short" : "crypto_futures_long";
+}
+function renderCryptoPilotAlert(event2) {
+  const lines = [];
+  lines.push(`${LANE_LABEL[event2.lane]} \xB7 ${String(event2.symbol ?? "").toUpperCase() || "UNKNOWN"}`);
+  const direction = event2.action === "ENTRY" ? event2.side ? `\uC9C4\uC785 ${SIDE_LABEL[event2.side]}` : "\uC9C4\uC785" : `\uCCAD\uC0B0(${ACTION_LABEL.EXIT})`;
+  lines.push(direction);
+  const quantity3 = formatNumber4(event2.quantity);
+  if (quantity3) lines.push(`\uC218\uB7C9 ${quantity3}`);
+  const price = formatNumber4(event2.price, 4);
+  if (price) lines.push(`\uAC00\uACA9 ${price}`);
+  const amount = formatNumber4(event2.amountKrw, 0);
+  if (amount) lines.push(`\uAE08\uC561 ${amount}\uC6D0`);
+  if (event2.kind === "FAILED") lines.push(`\uC0AC\uC720 ${event2.reason?.trim() || "UNRECORDED"}`);
+  else if (event2.reason?.trim()) lines.push(`\uAE30\uC900 ${event2.reason.trim()}`);
+  if (event2.planId) lines.push(`\uACC4\uD68D ${event2.planId}`);
+  const at = new Date(event2.atMs ?? Date.now());
+  if (Number.isFinite(at.getTime())) lines.push(at.toISOString().replace("T", " ").slice(0, 19) + " UTC");
+  return {
+    type: typeFor(event2),
+    title: titleFor(event2),
+    details: lines.join("\n"),
+    timestamp: new Date(event2.atMs ?? Date.now()).toISOString(),
+    dedupeKey: cryptoPilotAlertDedupeKey(event2),
+    // 접수 → 체결이 1분 안에 일어나도 체결 알림이 쿨다운에 먹히지 않게 쿨다운을 끈다.
+    cooldownMs: 0,
+    duplicateWindowMs: 30 * 6e4
+  };
+}
+function cryptoPilotAlertChatId(lane, environment = process.env) {
+  const specific = lane === "spot" ? environment.TELEGRAM_CRYPTO_SPOT_CHAT_ID : environment.TELEGRAM_AUTO_TRADING_CHAT_ID;
+  const chosen = String(specific ?? "").trim() || String(environment.TELEGRAM_CHAT_ID ?? "").trim();
+  return chosen || void 0;
+}
+async function deliverCryptoPilotAlert(event2, dependencies = {}) {
+  const input = renderCryptoPilotAlert(event2);
+  const destinationChatId = cryptoPilotAlertChatId(event2.lane, dependencies.environment ?? process.env);
+  const payload2 = destinationChatId ? { ...input, destinationChatId } : input;
+  try {
+    const send = dependencies.send ?? (await Promise.resolve().then(() => (init_telegram_notification_service(), telegram_notification_service_exports))).sendTelegramAlert;
+    const result2 = await send(payload2);
+    if (result2.ok) return { ok: true };
+    const failed = result2;
+    return { ok: false, skipped: failed.skipped, errorCode: failed.errorCode ?? null };
+  } catch (error) {
+    return { ok: false, skipped: "DELIVERY_FAILED", errorCode: error instanceof Error ? error.message : "UNKNOWN" };
+  }
+}
+var LANE_LABEL, ACTION_LABEL, SIDE_LABEL;
+var init_crypto_pilot_alert_service = __esm({
+  "src/services/crypto-pilot-alert.service.ts"() {
+    "use strict";
+    LANE_LABEL = {
+      spot: "\uCF54\uC778 \uD604\uBB3C",
+      futures: "\uCF54\uC778 \uC120\uBB3C"
+    };
+    ACTION_LABEL = {
+      ENTRY: "\uC9C4\uC785",
+      EXIT: "\uCCAD\uC0B0"
+    };
+    SIDE_LABEL = {
+      long: "LONG",
+      short: "SHORT"
+    };
+  }
+});
+
 // src/index.ts
 import express from "express";
 import cors from "cors";
@@ -8587,23 +9293,23 @@ function detectSignals(candles, ind) {
   return signals;
 }
 function technicalScore(candles, ind, signals) {
-  let score = 50;
+  let score2 = 50;
   const map = new Map(signals.map((s) => [s.key, s]));
-  if (map.get("golden_cross")?.active) score += 12;
-  if (map.get("dead_cross")?.active) score -= 12;
-  if (map.get("volume_surge")?.active) score += 5;
-  if (map.get("macd_buy")?.active) score += 10;
-  if (map.get("macd_sell")?.active) score -= 10;
+  if (map.get("golden_cross")?.active) score2 += 12;
+  if (map.get("dead_cross")?.active) score2 -= 12;
+  if (map.get("volume_surge")?.active) score2 += 5;
+  if (map.get("macd_buy")?.active) score2 += 10;
+  if (map.get("macd_sell")?.active) score2 -= 10;
   const n = candles.length;
   const price = candles[n - 1]?.close ?? 0;
   const ma60 = ind.ma60[n - 1];
-  if (ma60) score += price > ma60 ? 8 : -8;
+  if (ma60) score2 += price > ma60 ? 8 : -8;
   const rsi5 = ind.rsi[n - 1];
   if (rsi5 != null) {
-    if (rsi5 >= 70) score -= 6;
-    else if (rsi5 <= 30) score += 6;
+    if (rsi5 >= 70) score2 -= 6;
+    else if (rsi5 <= 30) score2 += 6;
   }
-  return Math.max(0, Math.min(100, Math.round(score)));
+  return Math.max(0, Math.min(100, Math.round(score2)));
 }
 
 // src/sample/financials.ts
@@ -8723,8 +9429,8 @@ function computeScores(ticker) {
 }
 
 // src/sample/rating.ts
-function scoreToRating(score) {
-  const s = Math.max(0, Math.min(100, Math.round(score)));
+function scoreToRating(score2) {
+  const s = Math.max(0, Math.min(100, Math.round(score2)));
   let rating;
   if (s >= 80) rating = "STRONG_BUY";
   else if (s >= 60) rating = "BUY";
@@ -14154,14 +14860,14 @@ function buildCashBurn(raw) {
   return { cashBalance, quarterlyBurn, survivalQuarters };
 }
 function buildHealth(r) {
-  let score = 50;
-  if (r.roe >= 15) score += 20;
-  else if (r.roe >= 5) score += 8;
-  else if (r.roe < 0) score -= 20;
-  if (r.debtRatio <= 80) score += 15;
-  else if (r.debtRatio > 200) score -= 15;
-  if (r.per > 0 && r.per < 30) score += 5;
-  const confidence = Math.max(10, Math.min(95, score));
+  let score2 = 50;
+  if (r.roe >= 15) score2 += 20;
+  else if (r.roe >= 5) score2 += 8;
+  else if (r.roe < 0) score2 -= 20;
+  if (r.debtRatio <= 80) score2 += 15;
+  else if (r.debtRatio > 200) score2 -= 15;
+  if (r.per > 0 && r.per < 30) score2 += 5;
+  const confidence = Math.max(10, Math.min(95, score2));
   const level = confidence >= 66 ? "STRONG" : confidence >= 40 ? "AVERAGE" : "WEAK";
   return { level, confidence };
 }
@@ -14795,13 +15501,13 @@ var DILUTION_EVENTS = /* @__PURE__ */ new Set([
 function clamp(n) {
   return Math.max(5, Math.min(90, Math.round(n)));
 }
-function levelFor(score) {
-  if (score >= 67) return "HIGH";
-  if (score >= 34) return "MEDIUM";
+function levelFor(score2) {
+  if (score2 >= 67) return "HIGH";
+  if (score2 >= 34) return "MEDIUM";
   return "LOW";
 }
-function mk(label, score, explanation) {
-  return { label, score, level: levelFor(score), explanation };
+function mk(label, score2, explanation) {
+  return { label, score: score2, level: levelFor(score2), explanation };
 }
 function hasKeyword(text23, words) {
   const l = text23.toLowerCase();
@@ -16476,7 +17182,7 @@ async function undervaluedCard(entry) {
     risks.push(`\uC774\uC775 \uAC10\uC18C ${profitGrowth.toFixed(1)}%`);
   }
   if (weight === 0) return null;
-  const score = Math.round(strength / weight * 100);
+  const score2 = Math.round(strength / weight * 100);
   const factorsSeen = [per, pbr, roe, debtRatio].filter((v) => v != null).length;
   const dataQuality = factorsSeen >= 3 ? "ok" : factorsSeen >= 1 ? "partial" : "insufficient";
   if (risks.length === 0) risks.push("\uC7AC\uBB34\uC0C1 \uD2B9\uC774 \uB9AC\uC2A4\uD06C \uBBF8\uD655\uC778");
@@ -16499,7 +17205,7 @@ async function undervaluedCard(entry) {
     currency: entry.currency,
     price: quoteRow.price,
     changePercent: quoteRow.changePercent,
-    score,
+    score: score2,
     per,
     pbr,
     roe,
@@ -17909,7 +18615,7 @@ function computeAccumulation(candles, ind, ctx) {
   const totalWeight = Object.values(factors).reduce((a, f) => a + f.weight, 0);
   const applicableWeight = applicable.reduce((a, f) => a + f.weight, 0);
   const weightedStrength = applicable.reduce((a, f) => a + f.weight * f.strength, 0);
-  const score = applicableWeight > 0 ? Math.round(weightedStrength / applicableWeight * 100) : 0;
+  const score2 = applicableWeight > 0 ? Math.round(weightedStrength / applicableWeight * 100) : 0;
   const passed = [];
   const failed = [];
   for (const f of Object.values(factors)) {
@@ -17925,14 +18631,14 @@ function computeAccumulation(candles, ind, ctx) {
   const confidence = Math.round(coverage * lengthFactor * 100);
   const dataQuality = n < 40 ? "insufficient" : coverage < 0.75 ? "partial" : "ok";
   const nearResistance = boxHi > 0 ? price / boxHi : 0;
-  let breakout = score * 0.7;
+  let breakout = score2 * 0.7;
   if (factors.bollinger.strength && factors.bollinger.strength >= 0.6) breakout += 8;
   if (factors.volume.strength && factors.volume.strength >= 0.6) breakout += 8;
   if (nearResistance >= 0.95) breakout += 6;
   const breakoutProbability = Math.max(0, Math.min(95, Math.round(breakout)));
-  const expectedPeriod = score >= 75 ? "1~3\uC8FC" : score >= 55 ? "2~4\uC8FC" : "4~8\uC8FC";
-  const stars = Math.max(1, Math.min(5, Math.ceil(score / 20)));
-  const label = score >= 80 ? "\uB9E4\uC9D1 \uC9C4\uD589 \uAC00\uB2A5\uC131 \uB9E4\uC6B0 \uB192\uC74C" : score >= 65 ? "\uB9E4\uC9D1 \uC9C4\uD589 \uAC00\uB2A5\uC131 \uB192\uC74C" : score >= 50 ? "\uB9E4\uC9D1 \uAD00\uCC30 \uD544\uC694" : score >= 35 ? "\uB9E4\uC9D1 \uCD08\uAE30 \uB2E8\uACC4" : "\uB9E4\uC9D1 \uC2E0\uD638 \uC57D\uD568";
+  const expectedPeriod = score2 >= 75 ? "1~3\uC8FC" : score2 >= 55 ? "2~4\uC8FC" : "4~8\uC8FC";
+  const stars = Math.max(1, Math.min(5, Math.ceil(score2 / 20)));
+  const label = score2 >= 80 ? "\uB9E4\uC9D1 \uC9C4\uD589 \uAC00\uB2A5\uC131 \uB9E4\uC6B0 \uB192\uC74C" : score2 >= 65 ? "\uB9E4\uC9D1 \uC9C4\uD589 \uAC00\uB2A5\uC131 \uB192\uC74C" : score2 >= 50 ? "\uB9E4\uC9D1 \uAD00\uCC30 \uD544\uC694" : score2 >= 35 ? "\uB9E4\uC9D1 \uCD08\uAE30 \uB2E8\uACC4" : "\uB9E4\uC9D1 \uC2E0\uD638 \uC57D\uD568";
   const cur = ctx.currency;
   const ma20v = last(ind.ma20) ?? price;
   const strategy2 = {
@@ -17958,7 +18664,7 @@ function computeAccumulation(candles, ind, ctx) {
     ]
   };
   return {
-    score,
+    score: score2,
     stars,
     label,
     confidence,
@@ -17970,13 +18676,13 @@ function computeAccumulation(candles, ind, ctx) {
     dataQuality
   };
 }
-function mk2(key3, label, category, active, score, confidence, tone, reasons, missing, action, dataQuality = "ok") {
+function mk2(key3, label, category, active, score2, confidence, tone, reasons, missing, action, dataQuality = "ok") {
   return {
     key: key3,
     label,
     category,
     active,
-    score: Math.max(0, Math.min(100, Math.round(score))),
+    score: Math.max(0, Math.min(100, Math.round(score2))),
     confidence: Math.max(0, Math.min(100, Math.round(confidence))),
     tone,
     reasons,
@@ -18676,8 +19382,8 @@ function candleDataState(candles, timeframe2) {
 function dataStateRank(state2) {
   return state2 === "ok" ? 4 : state2 === "delayed" ? 3 : state2 === "stale" ? 2 : state2 === "insufficient" ? 1 : 0;
 }
-function factor(score, status2, reasons) {
-  return { score: score == null ? null : Math.max(0, Math.min(100, Math.round(score))), status: status2, reasons };
+function factor(score2, status2, reasons) {
+  return { score: score2 == null ? null : Math.max(0, Math.min(100, Math.round(score2))), status: status2, reasons };
 }
 function scoreBreakdown(cond, candles, ctx, liquidity, dataState, marketChangePercent) {
   const latestVolume = candles.at(-1)?.volume ?? null;
@@ -19116,7 +19822,7 @@ function buildUndervalued(a) {
     stopLoss = roundPrice2(a.price - 1.5 * a.atr, a.entry.currency);
     stopBasis = "ATR(14) 1.5\uBC30 \uD558\uB2E8";
   }
-  const score = Math.min(
+  const score2 = Math.min(
     100,
     Math.round(
       valuationHits * 18 + (stability === "\uC548\uC815" ? 15 : stability === "\uBCF4\uD1B5" ? 7 : 0) + (a.newsRisk === "\uB0AE\uC74C" ? 10 : a.newsRisk === "\uBCF4\uD1B5" ? 4 : 0) + (profitTrend.length && profitTrend.reduce((s, v) => s + v, 0) > 0 ? 12 : 0) + (a.ma240 != null && a.price <= a.ma240 * 1.05 ? 10 : 0)
@@ -19124,14 +19830,14 @@ function buildUndervalued(a) {
   );
   const dataQuality = missing.length === 0 ? "sufficient" : missing.length <= 2 ? "partial" : "insufficient";
   if (dataQuality === "insufficient") return null;
-  return finalizeRow(a, "undervalued", "\uC800\uD3C9\uAC00 \uD6C4\uBCF4", reasons, used, missing, risks, score, {
+  return finalizeRow(a, "undervalued", "\uC800\uD3C9\uAC00 \uD6C4\uBCF4", reasons, used, missing, risks, score2, {
     targetPrice,
     targetBasis,
     stopLoss,
     stopBasis,
     shortTermOutlook: "\uB2E8\uAE30 \uBAA8\uBA58\uD140\uBCF4\uB2E4 \uBC38\uB958\uC5D0\uC774\uC158 \uD68C\uBCF5\uC5D0 \uBB34\uAC8C \u2014 \uAE09\uB4F1 \uC2E0\uD638\uB294 \uC544\uB2D8",
     midTermOutlook: "\uC7AC\uBB34\uBE44\uC728\uACFC \uC774\uC775 \uCD94\uC138\uAC00 \uC720\uC9C0\uB418\uBA74 \uC911\uAE30 \uC7AC\uD3C9\uAC00 \uC5EC\uC9C0 (\uADDC\uCE59 \uAE30\uBC18 \uD310\uB2E8)",
-    opinion: score >= 70 && risks.length === 0 ? "\uB9E4\uC218" : "\uAD00\uB9DD",
+    opinion: score2 >= 70 && risks.length === 0 ? "\uB9E4\uC218" : "\uAD00\uB9DD",
     dataQuality
   });
 }
@@ -19196,7 +19902,7 @@ function buildBreakout(a) {
   }
   const risks = baseRisks(a);
   if (a.fin == null) risks.push(a.finSource === "none" ? "\uC7AC\uBB34 \uB370\uC774\uD130 \uC5C6\uC74C \u2014 \uAE30\uC220\uC801 \uC2E0\uD638 \uC704\uC8FC \uD6C4\uBCF4" : "\uC2E4\uC81C \uC7AC\uBB34 \uBBF8\uD655\uBCF4(\uC0D8\uD50C \uBBF8\uC0AC\uC6A9) \u2014 \uAE30\uC220\uC801 \uC2E0\uD638 \uC704\uC8FC \uD6C4\uBCF4");
-  const score = Math.min(
+  const score2 = Math.min(
     100,
     Math.round(
       35 + Math.min(20, (volRatio - 1.5) * 10) + (a.boxConsolidation ? 10 : 0) + (a.macdHist != null && a.macdHist > 0 ? 10 : 0) + (a.ma20 != null && a.ma60 != null && a.ma20 > a.ma60 ? 10 : 0) + (a.ctx.newsScore != null && a.ctx.newsScore > 20 ? 8 : 0) + (breakoutAge <= 2 ? 7 : 0)
@@ -19204,18 +19910,18 @@ function buildBreakout(a) {
   );
   const dataQuality = missing.length === 0 ? "sufficient" : missing.length <= 2 ? "partial" : "insufficient";
   if (dataQuality === "insufficient") return null;
-  return finalizeRow(a, "breakout", "\uCD08\uAE30 \uCD94\uC138\uB3CC\uD30C \uD6C4\uBCF4", reasons, used, missing, risks, score, {
+  return finalizeRow(a, "breakout", "\uCD08\uAE30 \uCD94\uC138\uB3CC\uD30C \uD6C4\uBCF4", reasons, used, missing, risks, score2, {
     targetPrice,
     targetBasis,
     stopLoss,
     stopBasis,
     shortTermOutlook: `\uB3CC\uD30C ${breakoutAge}\uAC70\uB798\uC77C\uC9F8 \u2014 \uAC70\uB798\uB7C9 \uC720\uC9C0 \uC5EC\uBD80\uAC00 \uAD00\uAC74 (\uADDC\uCE59 \uAE30\uBC18 \uD310\uB2E8)`,
     midTermOutlook: "\uB3CC\uD30C\uC120 \uC704 \uC548\uCC29 \uC2DC \uCD94\uC138 \uC9C0\uC18D \uC5EC\uC9C0, \uC774\uD0C8 \uC2DC \uC190\uC808 \uAE30\uC900 \uC900\uC218 \uD544\uC694",
-    opinion: score >= 70 && risks.length === 0 ? "\uB9E4\uC218" : "\uAD00\uB9DD",
+    opinion: score2 >= 70 && risks.length === 0 ? "\uB9E4\uC218" : "\uAD00\uB9DD",
     dataQuality
   });
 }
-function finalizeRow(a, category, categoryLabel, reasons, usedData, missingData, risks, score, extra) {
+function finalizeRow(a, category, categoryLabel, reasons, usedData, missingData, risks, score2, extra) {
   const riskLevel2 = risks.length === 0 ? "LOW" : risks.length <= 2 ? "MEDIUM" : "HIGH";
   return {
     ticker: a.entry.ticker,
@@ -19234,7 +19940,7 @@ function finalizeRow(a, category, categoryLabel, reasons, usedData, missingData,
     financialStability: financialStability(a),
     newsRisk: a.newsRisk,
     riskLevel: riskLevel2,
-    score,
+    score: score2,
     generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
     dataUpdatedAt: a.dataUpdatedAt,
     providers: a.providers,
@@ -23055,524 +23761,8 @@ import { randomUUID as randomUUID2 } from "node:crypto";
 // src/features/user-broker-telegram/telegram-alert-policy.repository.ts
 init_supabase();
 
-// src/services/telegram-notification.service.ts
-import { createHash as createHash2 } from "node:crypto";
-
-// src/lib/logger.ts
-import pino from "pino";
-var isDevelopment = true;
-var logger = pino({
-  level: process.env.LOG_LEVEL ?? "info",
-  redact: [
-    "req.headers.authorization",
-    "req.headers.cookie",
-    "res.headers['set-cookie']",
-    "req.headers.x-auto-trade-key",
-    "req.body.password",
-    "req.body.secretkey",
-    "req.body.appsecret"
-  ],
-  ...isDevelopment ? {
-    transport: {
-      target: "pino-pretty",
-      options: { colorize: true }
-    }
-  } : {}
-});
-
-// src/services/telegram-readable-format.service.ts
-var SECTION_HEADING = /^\[[^\]\n]{1,72}\]/u;
-var LONG_GROUP = /^(?:지수|거래대금\/주요|목표가|익절 계획|선물 수급):/u;
-function normalizeTelegramReadableText(value2) {
-  const raw = String(value2 ?? "").replace(/\r\n?/gu, "\n").replace(/\\r\\n|\\n/gu, "\n").replace(/[\u200B\uFEFF]/gu, "");
-  const lines = raw.split("\n").map((line2) => line2.trim().replace(/[ \t]{2,}/gu, " "));
-  const result2 = [];
-  for (const line2 of lines) {
-    if (!line2) {
-      if (result2.length && result2.at(-1) !== "") result2.push("");
-      continue;
-    }
-    if (SECTION_HEADING.test(line2) && result2.length && result2.at(-1) !== "") result2.push("");
-    if (LONG_GROUP.test(line2) && line2.length > 72 && line2.includes(" \xB7 ")) {
-      const [first, ...rest] = line2.split(" \xB7 ");
-      result2.push(first);
-      for (const item of rest) result2.push("\u2022 " + item);
-      continue;
-    }
-    result2.push(line2);
-  }
-  return result2.join("\n").replace(/\n{3,}/gu, "\n\n").trim();
-}
-
-// src/services/telegram-notification.service.ts
-var TELEGRAM_API_BASE_URL = "https://api.telegram.org";
-var REQUEST_TIMEOUT_MS4 = 5e3;
-var MAX_RETRIES = 1;
-var MAX_RETRY_DELAY_MS2 = 2e3;
-var DEFAULT_DUPLICATE_WINDOW_MS = 5 * 60 * 1e3;
-var DEFAULT_COOLDOWN_MS = 60 * 1e3;
-var TELEGRAM_TEXT_LIMIT = 4096;
-var TELEGRAM_CAPTION_LIMIT = 1024;
-var deliveredAtByHash = /* @__PURE__ */ new Map();
-var deliveredAtByCooldownKey = /* @__PURE__ */ new Map();
-var inFlightHashes = /* @__PURE__ */ new Set();
-var unconfirmedAtByHash = /* @__PURE__ */ new Map();
-function sleep4(ms) {
-  return new Promise((resolve21) => setTimeout(resolve21, ms));
-}
-function token() {
-  return process.env.TELEGRAM_BOT_TOKEN?.trim() || null;
-}
-function defaultChatId() {
-  return process.env.TELEGRAM_CHAT_ID?.trim() || null;
-}
-function destinationFor(input) {
-  return input.destinationChatId?.trim() || defaultChatId();
-}
-function escapeTelegramHtml(value2) {
-  return String(value2 ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-}
-function formatNumber(value2) {
-  if (value2 == null || !Number.isFinite(value2)) return null;
-  return value2.toLocaleString("en-US", { maximumFractionDigits: 8 });
-}
-function titleForType(type) {
-  switch (type) {
-    case "strong_buy":
-      return "\u{1F7E2} \uB9E4\uC218 \uC2E0\uD638";
-    case "strong_sell":
-      return "\u{1F534} \uAC15\uD55C\uB9E4\uB3C4 \uC2E0\uD638";
-    case "crypto_spot_buy":
-      return "\u{1F7E2} \uB9E4\uC218 \uC2E0\uD638";
-    case "crypto_futures_long":
-      return "\u{1F7E6} \uCF54\uC778\uC120\uBB3C LONG \uC2E0\uD638";
-    case "crypto_futures_short":
-      return "\u{1F7E7} \uCF54\uC778\uC120\uBB3C SHORT \uC2E0\uD638";
-    case "price_alert":
-      return "\u{1F514} \uAC00\uACA9 \uC54C\uB9BC";
-    case "provider_outage":
-      return "\u26A0\uFE0F \uB370\uC774\uD130 Provider \uC7A5\uC560";
-    case "system_critical":
-      return "\u{1F6A8} \uC2DC\uC2A4\uD15C \uC911\uC694 \uACBD\uACE0";
-    case "intelligence_report":
-      return "\u{1F4CA} \uD22C\uC790 \uC778\uD154\uB9AC\uC804\uC2A4 \uB9AC\uD3EC\uD2B8";
-  }
-}
-function escapedPrefix(text23, budget) {
-  let result2 = "";
-  for (const codePoint of text23) {
-    const piece = escapeTelegramHtml(codePoint);
-    if (result2.length + piece.length > budget) break;
-    result2 += piece;
-  }
-  return result2;
-}
-function boundedTelegramHtmlLines(lines) {
-  let result2 = "";
-  for (const line2 of lines) {
-    const separator = result2 ? "\n" : "";
-    const escaped = escapeTelegramHtml(line2.text);
-    const formatted = line2.bold ? "<b>" + escaped + "</b>" : escaped;
-    if (result2.length + separator.length + formatted.length <= TELEGRAM_TEXT_LIMIT) {
-      result2 += separator + formatted;
-      continue;
-    }
-    const budget = TELEGRAM_TEXT_LIMIT - result2.length - separator.length - (line2.bold ? 7 : 0) - 1;
-    if (budget > 0) {
-      const shortened = escapedPrefix(line2.text, budget);
-      if (shortened) result2 += separator + (line2.bold ? "<b>" + shortened + "\u2026</b>" : shortened + "\u2026");
-    }
-    break;
-  }
-  return result2.trimEnd();
-}
-function renderTelegramAlert(input) {
-  const customTitle = typeof input.title === "string" && input.title.trim() ? input.title.trim().slice(0, 180) : null;
-  const lines = [
-    { text: customTitle || titleForType(input.type), bold: true },
-    { text: "" }
-  ];
-  if (!customTitle && input.symbol) {
-    lines.push({ text: input.symbol + (input.market ? " \xB7 " + input.market : "") });
-  }
-  if (input.provider) lines.push({ text: input.provider });
-  const currentPrice2 = formatNumber(input.currentPrice);
-  if (currentPrice2) lines.push({ text: "\uD604\uC7AC\uAC00 " + currentPrice2 });
-  const targetPrice = formatNumber(input.targetPrice);
-  if (targetPrice) lines.push({ text: "\uAE30\uC900\uAC00 " + targetPrice });
-  const details2 = normalizeTelegramReadableText(input.details);
-  if (details2) {
-    if (lines.at(-1)?.text !== "") lines.push({ text: "" });
-    for (const line2 of details2.split("\n")) {
-      lines.push({ text: line2, bold: /^\[[^\]\n]{1,72}\]/u.test(line2) });
-    }
-  }
-  if (input.timestamp && !customTitle) {
-    lines.push({ text: "" }, { text: input.timestamp });
-  }
-  return boundedTelegramHtmlLines(lines);
-}
-function normalizeTelegramHttpUrl(value2) {
-  if (typeof value2 !== "string" || !value2.trim()) return null;
-  try {
-    const url = new URL(value2.trim());
-    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
-    url.username = "";
-    url.password = "";
-    return url.toString();
-  } catch {
-    return null;
-  }
-}
-function telegramInlineKeyboard(buttons) {
-  if (!Array.isArray(buttons)) return null;
-  const rows6 = buttons.slice(0, 8).flatMap((row5) => {
-    if (!Array.isArray(row5)) return [];
-    const safe3 = row5.slice(0, 3).flatMap((button) => {
-      const text23 = String(button?.text ?? "").normalize("NFKC").trim().slice(0, 64);
-      const url = normalizeTelegramHttpUrl(button?.url);
-      return text23 && url ? [{ text: text23, url }] : [];
-    });
-    return safe3.length ? [safe3] : [];
-  });
-  return rows6.length ? { inline_keyboard: rows6 } : null;
-}
-function normalizeWindow(value2, fallback) {
-  if (value2 == null || !Number.isFinite(value2)) return fallback;
-  return Math.max(0, Math.min(24 * 60 * 60 * 1e3, Math.trunc(value2)));
-}
-function hashFor(input, rendered, destination2) {
-  const source = `${destination2}:${input.dedupeKey?.trim() || rendered}`;
-  return createHash2("sha256").update(source).digest("hex");
-}
-function cooldownKeyFor(input, destination2) {
-  const subject = input.symbol?.trim().toUpperCase() || input.provider?.trim().toLowerCase() || "global";
-  return `${destination2}:${input.type}:${subject}`;
-}
-function prune2(now) {
-  const oldest = now - 24 * 60 * 60 * 1e3;
-  for (const [key3, value2] of deliveredAtByHash) {
-    if (value2 < oldest) deliveredAtByHash.delete(key3);
-  }
-  for (const [key3, value2] of deliveredAtByCooldownKey) {
-    if (value2 < oldest) deliveredAtByCooldownKey.delete(key3);
-  }
-  const uncertainOldest = now - 14 * 24 * 60 * 6e4;
-  for (const [key3, value2] of unconfirmedAtByHash) {
-    if (value2 < uncertainOldest) unconfirmedAtByHash.delete(key3);
-  }
-}
-async function retryDelay3(response, attempt) {
-  const hints = [];
-  const rawHeader = response.headers.get("retry-after");
-  if (rawHeader !== null) {
-    const header = rawHeader.trim();
-    const seconds = /^(?:0|[1-9]\d*)(?:\.\d+)?$/u.test(header) ? Number(header) : Number.NaN;
-    const fromDate = /GMT$/iu.test(header) ? Date.parse(header) : Number.NaN;
-    hints.push(Number.isFinite(seconds) && seconds >= 0 ? Math.ceil(seconds * 1e3) : Number.isFinite(fromDate) ? Math.max(0, fromDate - Date.now()) : Number.POSITIVE_INFINITY);
-  }
-  const length = response.headers.get("content-length");
-  const bounded = length === null || /^\d+$/u.test(length) && Number(length) <= 4096;
-  if (bounded) {
-    try {
-      const payload2 = await response.clone().json();
-      const params = payload2 && typeof payload2 === "object" ? payload2.parameters : void 0;
-      if (params && typeof params === "object" && "retry_after" in params) {
-        const seconds = params.retry_after;
-        hints.push(typeof seconds === "number" && Number.isSafeInteger(seconds) && seconds >= 0 ? seconds * 1e3 : Number.POSITIVE_INFINITY);
-      }
-    } catch {
-    }
-  } else {
-    hints.push(Number.POSITIVE_INFINITY);
-  }
-  const delay2 = hints.length > 0 ? Math.max(...hints) : Math.min(MAX_RETRY_DELAY_MS2, 300 * (attempt + 1));
-  return Number.isFinite(delay2) && delay2 >= 0 && delay2 <= MAX_RETRY_DELAY_MS2 ? Math.ceil(delay2) : null;
-}
-function safePhoto(input) {
-  if (!input) return null;
-  if (input.bytes instanceof Uint8Array && input.bytes.byteLength > 0 && input.bytes.byteLength <= 10 * 1024 * 1024) {
-    return { bytes: input.bytes, filename: input.filename?.trim().slice(0, 80) || "signal-evidence.png" };
-  }
-  const url = normalizeTelegramHttpUrl(input.url);
-  return url ? { url } : null;
-}
-async function sendOnce(botToken, destination2, text23, input, attempt) {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS4);
-  try {
-    const keyboard = telegramInlineKeyboard(input.buttons);
-    const photo = text23.length <= TELEGRAM_CAPTION_LIMIT ? safePhoto(input.photo) : null;
-    const messageKind = photo ? "PHOTO" : "TEXT";
-    const renderedText = text23;
-    const endpoint2 = photo ? "sendPhoto" : "sendMessage";
-    let body;
-    let headers;
-    if (photo?.bytes) {
-      const form = new FormData();
-      form.append("chat_id", destination2);
-      form.append("caption", renderedText);
-      form.append("parse_mode", "HTML");
-      form.append("protect_content", "true");
-      if (keyboard) form.append("reply_markup", JSON.stringify(keyboard));
-      const bytes2 = Buffer.from(photo.bytes);
-      const arrayBuffer = bytes2.buffer.slice(bytes2.byteOffset, bytes2.byteOffset + bytes2.byteLength);
-      form.append("photo", new Blob([arrayBuffer], { type: "image/png" }), photo.filename || "signal-evidence.png");
-      body = form;
-      headers = { Accept: "application/json" };
-    } else {
-      const payload2 = photo?.url ? {
-        chat_id: destination2,
-        photo: photo.url,
-        caption: renderedText,
-        parse_mode: "HTML",
-        protect_content: true
-      } : {
-        chat_id: destination2,
-        text: renderedText,
-        parse_mode: "HTML",
-        protect_content: true,
-        link_preview_options: { is_disabled: input.linkPreview !== true }
-      };
-      if (keyboard) payload2.reply_markup = keyboard;
-      body = JSON.stringify(payload2);
-      headers = { Accept: "application/json", "Content-Type": "application/json" };
-    }
-    const response = await fetch(
-      `${TELEGRAM_API_BASE_URL}/bot${encodeURIComponent(botToken)}/${endpoint2}`,
-      { method: "POST", headers, body, signal: controller.signal }
-    );
-    if (response.status === 429 && attempt < MAX_RETRIES) {
-      const delay2 = await retryDelay3(response, attempt);
-      if (delay2 !== null) {
-        clearTimeout(timeout);
-        await sleep4(delay2);
-        return sendOnce(botToken, destination2, text23, input, attempt + 1);
-      }
-    }
-    if (!response.ok) {
-      return {
-        delivered: false,
-        attempts: attempt + 1,
-        messageId: null,
-        messageKind,
-        renderedText,
-        errorCode: response.status >= 500 ? "TELEGRAM_SEND_OUTCOME_UNCONFIRMED" : `TELEGRAM_HTTP_${response.status}`
-      };
-    }
-    let result2;
-    try {
-      result2 = await response.json();
-    } catch {
-      return {
-        delivered: false,
-        attempts: attempt + 1,
-        messageId: null,
-        messageKind,
-        renderedText,
-        errorCode: "TELEGRAM_SEND_OUTCOME_UNCONFIRMED"
-      };
-    }
-    const rawMessageId = result2.result?.message_id;
-    const messageId = typeof rawMessageId === "number" && Number.isInteger(rawMessageId) && rawMessageId > 0 ? rawMessageId : null;
-    return {
-      delivered: result2.ok === true && messageId !== null,
-      attempts: attempt + 1,
-      messageId,
-      messageKind,
-      renderedText,
-      errorCode: result2.ok === true ? messageId === null ? "TELEGRAM_SEND_OUTCOME_UNCONFIRMED" : null : "TELEGRAM_API_REJECTED"
-    };
-  } catch {
-    return {
-      delivered: false,
-      attempts: attempt + 1,
-      messageId: null,
-      messageKind: text23.length <= TELEGRAM_CAPTION_LIMIT && safePhoto(input.photo) ? "PHOTO" : "TEXT",
-      renderedText: text23,
-      errorCode: "TELEGRAM_SEND_OUTCOME_UNCONFIRMED"
-    };
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-async function sendTelegramAlertWithReceipt(input, options) {
-  const overrideToken = options?.botToken?.trim();
-  const botToken = overrideToken ? overrideToken : token();
-  const destination2 = destinationFor(input);
-  if (!botToken || !destination2) {
-    return { ok: false, attempts: 0, skipped: "NOT_CONFIGURED" };
-  }
-  const rendered = renderTelegramAlert(input);
-  const hash9 = hashFor(input, rendered, destination2);
-  const cooldownKey = cooldownKeyFor(input, destination2);
-  const now = Date.now();
-  prune2(now);
-  const duplicateWindowMs = normalizeWindow(
-    input.duplicateWindowMs,
-    DEFAULT_DUPLICATE_WINDOW_MS
-  );
-  const cooldownMs = normalizeWindow(input.cooldownMs, DEFAULT_COOLDOWN_MS);
-  const uncertainAt = unconfirmedAtByHash.get(hash9);
-  if (uncertainAt != null && now - uncertainAt <= 14 * 24 * 60 * 6e4) {
-    return {
-      ok: false,
-      attempts: 0,
-      skipped: "OUTCOME_UNCONFIRMED",
-      errorCode: "TELEGRAM_SEND_OUTCOME_UNCONFIRMED"
-    };
-  }
-  const lastDuplicate = deliveredAtByHash.get(hash9);
-  if (inFlightHashes.has(hash9) || lastDuplicate != null && now - lastDuplicate < duplicateWindowMs) {
-    return { ok: false, attempts: 0, skipped: "DUPLICATE" };
-  }
-  const lastCooldown = deliveredAtByCooldownKey.get(cooldownKey);
-  if (lastCooldown != null && now - lastCooldown < cooldownMs) {
-    return { ok: false, attempts: 0, skipped: "COOLDOWN" };
-  }
-  inFlightHashes.add(hash9);
-  try {
-    const result2 = await sendOnce(botToken, destination2, rendered, input, 0);
-    if (!result2.delivered) {
-      const uncertain = result2.errorCode === "TELEGRAM_SEND_OUTCOME_UNCONFIRMED";
-      if (uncertain) unconfirmedAtByHash.set(hash9, Date.now());
-      logger.warn(
-        {
-          alertType: input.type,
-          attempts: result2.attempts,
-          code: uncertain ? "TELEGRAM_SEND_OUTCOME_UNCONFIRMED" : "TELEGRAM_DELIVERY_REJECTED"
-        },
-        "telegram alert delivery failed"
-      );
-      return {
-        ok: false,
-        attempts: result2.attempts,
-        skipped: uncertain ? "OUTCOME_UNCONFIRMED" : "DELIVERY_FAILED",
-        errorCode: result2.errorCode
-      };
-    }
-    const deliveredAt2 = Date.now();
-    deliveredAtByHash.set(hash9, deliveredAt2);
-    deliveredAtByCooldownKey.set(cooldownKey, deliveredAt2);
-    return {
-      ok: true,
-      attempts: result2.attempts,
-      receipt: {
-        messageId: result2.messageId,
-        messageKind: result2.messageKind,
-        renderedText: result2.renderedText
-      }
-    };
-  } catch {
-    logger.warn({ alertType: input.type }, "telegram alert delivery failed");
-    return { ok: false, attempts: 0, skipped: "DELIVERY_FAILED" };
-  } finally {
-    inFlightHashes.delete(hash9);
-  }
-}
-async function sendTelegramAlert(input) {
-  const result2 = await sendTelegramAlertWithReceipt(input);
-  return result2.ok ? { ok: true, attempts: result2.attempts } : result2;
-}
-function boundedTelegramEditHtml(text23, limit) {
-  if (text23.length <= limit) return text23;
-  const tokens = text23.match(/<[^<>]*>|&(?:[a-z]+|#[0-9]+|#x[0-9a-f]+);|[\s\S]/giu) ?? [];
-  const openTags = [];
-  let result2 = "";
-  for (const token3 of tokens) {
-    const opening = /^<(b|strong|i|em|u|s|strike|code|pre|a)(?:\s[^<>]*)?>$/iu.exec(token3);
-    const closing = /^<\/(b|strong|i|em|u|s|strike|code|pre|a)>$/iu.exec(token3);
-    const nextOpen = [...openTags];
-    if (opening) nextOpen.push(opening[1].toLowerCase());
-    else if (closing && nextOpen.at(-1) === closing[1].toLowerCase()) nextOpen.pop();
-    const closingCost = nextOpen.reduce((n, tag) => n + tag.length + 3, 0);
-    if (result2.length + token3.length + closingCost + 1 > limit) break;
-    result2 += token3;
-    openTags.splice(0, openTags.length, ...nextOpen);
-  }
-  const closings = [...openTags].reverse().map((tag) => "</" + tag + ">").join("");
-  return result2.trimEnd() + "\u2026" + closings;
-}
-async function editTelegramMessage(input) {
-  const botToken = token();
-  const destination2 = input.destinationChatId.trim();
-  if (!botToken || !destination2 || !Number.isInteger(input.messageId) || input.messageId <= 0) {
-    return { ok: false, attempts: 0, skipped: "NOT_CONFIGURED" };
-  }
-  const renderedText = boundedTelegramEditHtml(
-    input.text,
-    input.messageKind === "PHOTO" ? TELEGRAM_CAPTION_LIMIT : TELEGRAM_TEXT_LIMIT
-  );
-  const run = async (attempt) => {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS4);
-    try {
-      const endpoint2 = input.messageKind === "PHOTO" ? "editMessageCaption" : "editMessageText";
-      const payload2 = {
-        chat_id: destination2,
-        message_id: input.messageId,
-        parse_mode: "HTML"
-      };
-      if (input.messageKind === "PHOTO") payload2.caption = renderedText;
-      else {
-        payload2.text = renderedText;
-        payload2.link_preview_options = { is_disabled: input.linkPreview !== true };
-      }
-      if (input.buttons !== void 0) {
-        payload2.reply_markup = telegramInlineKeyboard(input.buttons) ?? { inline_keyboard: [] };
-      }
-      const response = await fetch(
-        `${TELEGRAM_API_BASE_URL}/bot${encodeURIComponent(botToken)}/${endpoint2}`,
-        {
-          method: "POST",
-          headers: { Accept: "application/json", "Content-Type": "application/json" },
-          body: JSON.stringify(payload2),
-          signal: controller.signal
-        }
-      );
-      if (response.status === 429 && attempt < MAX_RETRIES) {
-        const delay2 = await retryDelay3(response, attempt);
-        if (delay2 !== null) {
-          clearTimeout(timeout);
-          await sleep4(delay2);
-          return run(attempt + 1);
-        }
-      }
-      if (!response.ok) {
-        return response.status >= 500 ? {
-          ok: false,
-          attempts: attempt + 1,
-          skipped: "OUTCOME_UNCONFIRMED",
-          errorCode: "TELEGRAM_SEND_OUTCOME_UNCONFIRMED"
-        } : { ok: false, attempts: attempt + 1, skipped: "DELIVERY_FAILED" };
-      }
-      let result2;
-      try {
-        result2 = await response.json();
-      } catch {
-        return {
-          ok: false,
-          attempts: attempt + 1,
-          skipped: "OUTCOME_UNCONFIRMED",
-          errorCode: "TELEGRAM_SEND_OUTCOME_UNCONFIRMED"
-        };
-      }
-      return result2.ok === true ? { ok: true, attempts: attempt + 1 } : { ok: false, attempts: attempt + 1, skipped: "DELIVERY_FAILED" };
-    } catch {
-      return {
-        ok: false,
-        attempts: attempt + 1,
-        skipped: "OUTCOME_UNCONFIRMED",
-        errorCode: "TELEGRAM_SEND_OUTCOME_UNCONFIRMED"
-      };
-    } finally {
-      clearTimeout(timeout);
-    }
-  };
-  return run(0);
-}
-
 // src/services/telegram-alert-policy.service.ts
+init_telegram_notification_service();
 var TELEGRAM_POLICY_MARKETS = [
   "KR",
   "US",
@@ -26251,22 +26441,22 @@ function deriveAnalysis(inputs) {
   ];
   const buyReasons = pick4(buyCandidates);
   const sellReasons = pick4(sellCandidates);
-  let score = 50;
-  score += Math.max(-10, Math.min(10, dp));
-  if (margin !== null) score += margin > 0.15 ? 12 : margin < 0.05 ? -12 : 0;
-  if (netMargin !== null) score += netMargin > 0.1 ? 8 : netMargin < 0 ? -12 : 0;
-  if (debtRatio !== null) score += debtRatio < 0.5 ? 6 : debtRatio > 1 ? -8 : 0;
-  if (signals?.goldenCross) score += 8;
-  if (signals?.deadCross) score -= 8;
-  if (rsi5 !== null) score += rsi5 <= 30 ? 4 : rsi5 >= 70 ? -4 : 0;
-  score = Math.max(0, Math.min(100, Math.round(score)));
+  let score2 = 50;
+  score2 += Math.max(-10, Math.min(10, dp));
+  if (margin !== null) score2 += margin > 0.15 ? 12 : margin < 0.05 ? -12 : 0;
+  if (netMargin !== null) score2 += netMargin > 0.1 ? 8 : netMargin < 0 ? -12 : 0;
+  if (debtRatio !== null) score2 += debtRatio < 0.5 ? 6 : debtRatio > 1 ? -8 : 0;
+  if (signals?.goldenCross) score2 += 8;
+  if (signals?.deadCross) score2 -= 8;
+  if (rsi5 !== null) score2 += rsi5 <= 30 ? 4 : rsi5 >= 70 ? -4 : 0;
+  score2 = Math.max(0, Math.min(100, Math.round(score2)));
   const up = dp >= 0;
   const outlook = {
     shortTerm: up ? `\uB2E8\uAE30\uC801\uC73C\uB85C\uB294 ${dp.toFixed(2)}% \uC0C1\uC2B9 \uD750\uB984\uACFC \uCD5C\uADFC \uC218\uAE09\uC744 \uACE0\uB824\uD560 \uB54C \uAC15\uC138\uAC00 \uC774\uC5B4\uC9C8 \uC218 \uC788\uC73C\uB098 \uBCC0\uB3D9\uC131\uC5D0 \uC720\uC758\uD574\uC57C \uD569\uB2C8\uB2E4.` : `\uB2E8\uAE30\uC801\uC73C\uB85C\uB294 ${Math.abs(dp).toFixed(2)}% \uD558\uB77D \uB4F1 \uC870\uC815 \uC555\uB825\uC774 \uC6B0\uC138\uD558\uC5EC \uC9C0\uC9C0\uC120 \uD655\uC778 \uC804\uAE4C\uC9C0 \uBCF4\uC218\uC801 \uC811\uADFC\uC774 \uD544\uC694\uD569\uB2C8\uB2E4.`,
-    midTerm: score >= 65 ? "\uC911\uAE30\uC801\uC73C\uB85C\uB294 \uC2E4\uC801\uACFC \uC7AC\uBB34 \uC9C0\uD45C\uAC00 \uC591\uD638\uD574 \uC548\uC815\uC801\uC778 \uC6B0\uC0C1\uD5A5\uC774 \uAE30\uB300\uB429\uB2C8\uB2E4." : score >= 45 ? "\uC911\uAE30\uC801\uC73C\uB85C\uB294 \uC2E4\uC801 \uBC29\uD5A5\uC131\uC5D0 \uB530\uB77C \uBC15\uC2A4\uAD8C \uD750\uB984\uC774 \uC608\uC0C1\uB429\uB2C8\uB2E4." : "\uC911\uAE30\uC801\uC73C\uB85C\uB294 \uC2E4\uC801\xB7\uC7AC\uBB34 \uBD88\uD655\uC2E4\uC131\uC73C\uB85C \uBCC0\uB3D9\uC131 \uD655\uB300\uAC00 \uC6B0\uB824\uB429\uB2C8\uB2E4.",
-    longTerm: score >= 65 ? "\uC7A5\uAE30\uC801\uC73C\uB85C\uB294 \uACBD\uC7C1 \uC6B0\uC704\uB97C \uBC14\uD0D5\uC73C\uB85C \uAE30\uC5C5\uAC00\uCE58 \uC0C1\uC2B9\uC774 \uAE30\uB300\uB429\uB2C8\uB2E4." : score >= 45 ? "\uC7A5\uAE30\uC801\uC73C\uB85C\uB294 \uC2E0\uC131\uC7A5 \uB3D9\uB825 \uD655\uBCF4 \uC5EC\uBD80\uAC00 \uAD00\uAC74\uC785\uB2C8\uB2E4." : "\uC7A5\uAE30\uC801\uC73C\uB85C\uB294 \uC0AC\uC5C5\xB7\uC7AC\uBB34 \uAD6C\uC870 \uAC1C\uC120 \uD655\uC778 \uD6C4 \uC811\uADFC\uC774 \uBC14\uB78C\uC9C1\uD569\uB2C8\uB2E4."
+    midTerm: score2 >= 65 ? "\uC911\uAE30\uC801\uC73C\uB85C\uB294 \uC2E4\uC801\uACFC \uC7AC\uBB34 \uC9C0\uD45C\uAC00 \uC591\uD638\uD574 \uC548\uC815\uC801\uC778 \uC6B0\uC0C1\uD5A5\uC774 \uAE30\uB300\uB429\uB2C8\uB2E4." : score2 >= 45 ? "\uC911\uAE30\uC801\uC73C\uB85C\uB294 \uC2E4\uC801 \uBC29\uD5A5\uC131\uC5D0 \uB530\uB77C \uBC15\uC2A4\uAD8C \uD750\uB984\uC774 \uC608\uC0C1\uB429\uB2C8\uB2E4." : "\uC911\uAE30\uC801\uC73C\uB85C\uB294 \uC2E4\uC801\xB7\uC7AC\uBB34 \uBD88\uD655\uC2E4\uC131\uC73C\uB85C \uBCC0\uB3D9\uC131 \uD655\uB300\uAC00 \uC6B0\uB824\uB429\uB2C8\uB2E4.",
+    longTerm: score2 >= 65 ? "\uC7A5\uAE30\uC801\uC73C\uB85C\uB294 \uACBD\uC7C1 \uC6B0\uC704\uB97C \uBC14\uD0D5\uC73C\uB85C \uAE30\uC5C5\uAC00\uCE58 \uC0C1\uC2B9\uC774 \uAE30\uB300\uB429\uB2C8\uB2E4." : score2 >= 45 ? "\uC7A5\uAE30\uC801\uC73C\uB85C\uB294 \uC2E0\uC131\uC7A5 \uB3D9\uB825 \uD655\uBCF4 \uC5EC\uBD80\uAC00 \uAD00\uAC74\uC785\uB2C8\uB2E4." : "\uC7A5\uAE30\uC801\uC73C\uB85C\uB294 \uC0AC\uC5C5\xB7\uC7AC\uBB34 \uAD6C\uC870 \uAC1C\uC120 \uD655\uC778 \uD6C4 \uC811\uADFC\uC774 \uBC14\uB78C\uC9C1\uD569\uB2C8\uB2E4."
   };
-  return { buyReasons, sellReasons, outlook, score };
+  return { buyReasons, sellReasons, outlook, score: score2 };
 }
 
 // src/lib/signals.ts
@@ -27498,11 +27688,11 @@ var RATING_KO = {
   SELL: "\uB9E4\uB3C4",
   STRONG_SELL: "\uC801\uADF9 \uB9E4\uB3C4"
 };
-function scoreToAnalysisRating(score) {
-  if (score >= 75) return "STRONG_BUY";
-  if (score >= 60) return "BUY";
-  if (score > 40) return "HOLD";
-  if (score > 25) return "SELL";
+function scoreToAnalysisRating(score2) {
+  if (score2 >= 75) return "STRONG_BUY";
+  if (score2 >= 60) return "BUY";
+  if (score2 > 40) return "HOLD";
+  if (score2 > 25) return "SELL";
   return "STRONG_SELL";
 }
 function buildStockAnalysis(input) {
@@ -30930,6 +31120,7 @@ import { Router as Router15 } from "express";
 // src/features/user-broker-telegram/telegram-rooms.repository.ts
 init_supabase();
 init_trade_credential_vault_service();
+init_telegram_notification_service();
 function client2() {
   if (!hasSupabaseServerKey()) throw new Error("TELEGRAM_ROOM_STORAGE_UNAVAILABLE");
   return getSupabase();
@@ -31038,6 +31229,7 @@ async function listRoomsForChat(chatId) {
 }
 
 // src/routes/account-recovery.ts
+init_telegram_notification_service();
 var CODE_TTL_MS = 10 * 60 * 1e3;
 var RESET_EMAIL_DOMAIN = "accounts.seungjae-stock.com";
 function loginEmail(login) {
@@ -40945,7 +41137,7 @@ router17.post("/crypto/futures/auto/plan", requireMember, async (req2, res) => {
     const marginMode = String(req2.body?.marginMode ?? "isolated");
     const requestedLeverage = finiteNumber2(req2.body?.leverage, 2);
     const marginAmountUSDT = finiteNumber2(req2.body?.marginAmountUSDT, 0);
-    const score = clamp2(finiteNumber2(req2.body?.score, 0), 0, 100);
+    const score2 = clamp2(finiteNumber2(req2.body?.score, 0), 0, 100);
     const oppositeScore = clamp2(finiteNumber2(req2.body?.oppositeScore, 0), 0, 100);
     const minScore = clamp2(finiteNumber2(req2.body?.minScore, 70), 50, 95);
     const stopLossPercent = clamp2(finiteNumber2(req2.body?.stopLossPercent, 1.5), 0.2, 15);
@@ -40969,10 +41161,10 @@ router17.post("/crypto/futures/auto/plan", requireMember, async (req2, res) => {
     if (!(marginAmountUSDT > 0)) {
       return res.status(400).json({ ok: false, message: "1\uD68C \uC99D\uAC70\uAE08(USDT)\uC744 \uC785\uB825\uD558\uC138\uC694." });
     }
-    if (score < minScore || score - oppositeScore < 10) {
+    if (score2 < minScore || score2 - oppositeScore < 10) {
       return res.status(400).json({
         ok: false,
-        message: `\uC2E0\uD638 \uC870\uAC74 \uBBF8\uB2EC\uC785\uB2C8\uB2E4. \uC120\uD0DD \uC2E0\uD638 ${score.toFixed(0)}\uC810, \uBC18\uB300 \uC2E0\uD638 ${oppositeScore.toFixed(0)}\uC810, \uCD5C\uC18C ${minScore.toFixed(0)}\uC810\uC774 \uD544\uC694\uD569\uB2C8\uB2E4.`
+        message: `\uC2E0\uD638 \uC870\uAC74 \uBBF8\uB2EC\uC785\uB2C8\uB2E4. \uC120\uD0DD \uC2E0\uD638 ${score2.toFixed(0)}\uC810, \uBC18\uB300 \uC2E0\uD638 ${oppositeScore.toFixed(0)}\uC810, \uCD5C\uC18C ${minScore.toFixed(0)}\uC810\uC774 \uD544\uC694\uD569\uB2C8\uB2E4.`
       });
     }
     const member2 = memberId(req2);
@@ -41039,7 +41231,7 @@ router17.post("/crypto/futures/auto/plan", requireMember, async (req2, res) => {
       sizeText: priceText(size, Math.max(config.volumePlace, decimalPlaces2(config.sizeMultiplier))),
       stopPrice,
       targetPrice,
-      score,
+      score: score2,
       oppositeScore,
       minScore,
       reasons,
@@ -42948,34 +43140,34 @@ function alignedCandle(direction, candle) {
   return direction === "LONG" ? candle.close >= candle.open : candle.close <= candle.open;
 }
 function derivativeScore(direction, fundingRate, openInterest, reasons) {
-  let score = 0;
+  let score2 = 0;
   if (openInterest != null && openInterest > 0) {
-    score += 4;
+    score2 += 4;
     reasons.push("\uBBF8\uACB0\uC81C\uC57D\uC815 \uB370\uC774\uD130 \uD655\uC778");
   }
-  if (fundingRate == null) return score;
+  if (fundingRate == null) return score2;
   if (direction === "LONG") {
     if (fundingRate < -6e-4) {
-      score += 8;
+      score2 += 8;
       reasons.push("\uC74C(-) \uD380\uB529 \uACFC\uC5F4\uC758 \uBC18\uB300\uD3B8 LONG \uAE30\uD68C");
     } else if (fundingRate <= 3e-4) {
-      score += 4;
+      score2 += 4;
       reasons.push("LONG\uC5D0 \uACFC\uB3C4\uD558\uC9C0 \uC54A\uC740 \uD380\uB529");
     } else if (fundingRate > 1e-3) {
-      score -= 6;
+      score2 -= 6;
       reasons.push("\uACFC\uB3C4\uD55C \uC591(+) \uD380\uB529 LONG \uD328\uB110\uD2F0");
     }
   } else if (fundingRate > 6e-4) {
-    score += 8;
+    score2 += 8;
     reasons.push("\uC591(+) \uD380\uB529 \uACFC\uC5F4\uC758 \uBC18\uB300\uD3B8 SHORT \uAE30\uD68C");
   } else if (fundingRate >= -3e-4) {
-    score += 4;
+    score2 += 4;
     reasons.push("SHORT\uC5D0 \uACFC\uB3C4\uD558\uC9C0 \uC54A\uC740 \uD380\uB529");
   } else if (fundingRate < -1e-3) {
-    score -= 6;
+    score2 -= 6;
     reasons.push("\uACFC\uB3C4\uD55C \uC74C(-) \uD380\uB529 SHORT \uD328\uB110\uD2F0");
   }
-  return score;
+  return score2;
 }
 function evaluateFuturesDirectionalFormula(input) {
   const now = input.now ?? Date.now();
@@ -43109,7 +43301,7 @@ function evaluateFuturesDirectionalFormula(input) {
   else if (dataCompleteness < 80) scoreCap = 69;
   if (stale) scoreCap = Math.min(scoreCap, 49);
   if (riskScore > 60) scoreCap = Math.min(scoreCap, 64);
-  const score = Math.round(clamp3(Math.min(positiveScore - Math.round(riskScore * 0.15), scoreCap)));
+  const score2 = Math.round(clamp3(Math.min(positiveScore - Math.round(riskScore * 0.15), scoreCap)));
   const verifiedInputs = [
     ma5 != null && ma20 != null,
     currentRsi != null,
@@ -43126,7 +43318,7 @@ function evaluateFuturesDirectionalFormula(input) {
   ));
   const dataState = stale ? "stale" : rows6.length < 20 ? "insufficient" : dataCompleteness < 80 ? "partial" : "complete";
   const pricePlan4 = buildPricePlan({ ...input, candles: rows6, now }, input.direction, currentAtr);
-  const strongSignalEligible = conditionMatched && score >= 75 && confidence >= 70 && dataCompleteness >= 80 && riskScore <= 45 && dataState === "complete" && pricePlan4.riskReward != null && pricePlan4.riskReward >= 1.5;
+  const strongSignalEligible = conditionMatched && score2 >= 75 && confidence >= 70 && dataCompleteness >= 80 && riskScore <= 45 && dataState === "complete" && pricePlan4.riskReward != null && pricePlan4.riskReward >= 1.5;
   if (stale) warnings.push("\uC2DC\uC138 \uB610\uB294 \uCE94\uB4E4\uC774 \uC624\uB798\uB410\uC2B5\uB2C8\uB2E4.");
   if (spreadPercent2 == null) warnings.push("\uC2A4\uD504\uB808\uB4DC \uBBF8\uD655\uC778");
   if (input.fundingRate == null) warnings.push("\uD380\uB529\uBE44 \uBBF8\uD655\uC778");
@@ -43168,7 +43360,7 @@ function evaluateFuturesDirectionalFormula(input) {
   ];
   return {
     direction: input.direction,
-    score,
+    score: score2,
     confidence,
     riskScore,
     dataCompleteness,
@@ -43241,9 +43433,9 @@ function timeframeMs2(timeframe2) {
 function bitgetGranularity(timeframe2) {
   return timeframe2 === "60m" ? "1H" : timeframe2;
 }
-function riskLevel(score) {
-  if (score <= 30) return "LOW";
-  if (score <= 60) return "MEDIUM";
+function riskLevel(score2) {
+  if (score2 <= 30) return "LOW";
+  if (score2 <= 60) return "MEDIUM";
   return "HIGH";
 }
 function spreadPercent(bid, ask) {
@@ -43859,13 +44051,13 @@ function evaluateScannerDataQuality(input) {
   }
   const warningCount = issues.filter((issue) => issue.severity === "warning").length;
   const blockingCount = issues.filter((issue) => issue.severity === "blocking").length;
-  const score = Math.round(clamp4(100 - warningCount * 10 - blockingCount * 35));
+  const score2 = Math.round(clamp4(100 - warningCount * 10 - blockingCount * 35));
   const state2 = blockingCount > 0 ? "DATA_UNTRUSTED" : warningCount > 0 ? "DEGRADED" : "TRUSTED";
   const freshnessRestricted = issues.some((issue) => issue.code === "STALE_TIMESTAMP" || issue.code === "MARKET_CLOSED");
   return {
     state: state2,
-    score,
-    strongSignalAllowed: state2 !== "DATA_UNTRUSTED" && score >= 80 && !freshnessRestricted,
+    score: score2,
+    strongSignalAllowed: state2 !== "DATA_UNTRUSTED" && score2 >= 80 && !freshnessRestricted,
     issues,
     observedCandleCount: input.candles.length,
     expectedIntervalMs,
@@ -44170,15 +44362,15 @@ function scoreRelativeVolume(value2) {
   return 100;
 }
 function scoreLiquidity(spreadPercent2, tradingValue) {
-  let score = tradingValue != null && tradingValue > 0 ? 65 : 30;
-  if (spreadPercent2 == null) return score;
-  if (spreadPercent2 <= 0.05) score += 35;
-  else if (spreadPercent2 <= 0.1) score += 28;
-  else if (spreadPercent2 <= 0.2) score += 18;
-  else if (spreadPercent2 <= 0.4) score += 4;
-  else if (spreadPercent2 <= 0.8) score -= 20;
-  else score -= 40;
-  return clamp5(score);
+  let score2 = tradingValue != null && tradingValue > 0 ? 65 : 30;
+  if (spreadPercent2 == null) return score2;
+  if (spreadPercent2 <= 0.05) score2 += 35;
+  else if (spreadPercent2 <= 0.1) score2 += 28;
+  else if (spreadPercent2 <= 0.2) score2 += 18;
+  else if (spreadPercent2 <= 0.4) score2 += 4;
+  else if (spreadPercent2 <= 0.8) score2 -= 20;
+  else score2 -= 40;
+  return clamp5(score2);
 }
 function scoreRisk(riskScore) {
   return riskScore == null ? 35 : clamp5(100 - riskScore);
@@ -44349,13 +44541,13 @@ function hasIndependentSignalEvidence(factors, direction) {
   if (direction === "NEUTRAL") return false;
   return directionAlignedFactor(factors.technical, direction) && directionAlignedFactor(factors.trend, direction) && directionAlignedFactor(factors.momentum, direction) && directionAlignedFactor(factors.marketRegime, direction) && factors.volume > NORMALIZED_FACTOR_MIDPOINT;
 }
-function gradeFor(score, factors, input, aiValidation, direction) {
+function gradeFor(score2, factors, input, aiValidation, direction) {
   const limits = limitsFor(input.mode);
-  const sEligible = score >= limits.sGradeScore && hasIndependentSignalEvidence(factors, direction) && input.dataQuality.state === "TRUSTED" && input.dataQuality.strongSignalAllowed && input.dataQuality.score >= 90 && (input.riskScore ?? 101) <= limits.sGradeMaxRiskScore && factors.liquidity >= 70 && factors.volatility >= 60 && alignedDirectionalScore(factors.marketRegime, direction) >= 70 && aiValidation.status === "PASS";
+  const sEligible = score2 >= limits.sGradeScore && hasIndependentSignalEvidence(factors, direction) && input.dataQuality.state === "TRUSTED" && input.dataQuality.strongSignalAllowed && input.dataQuality.score >= 90 && (input.riskScore ?? 101) <= limits.sGradeMaxRiskScore && factors.liquidity >= 70 && factors.volatility >= 60 && alignedDirectionalScore(factors.marketRegime, direction) >= 70 && aiValidation.status === "PASS";
   if (sEligible) return "S";
-  if (score >= 78) return "A";
-  if (score >= 68) return "B";
-  if (score >= 55) return "C";
+  if (score2 >= 78) return "A";
+  if (score2 >= 68) return "B";
+  if (score2 >= 55) return "C";
   return "D";
 }
 function runScannerQuantStrategy(input) {
@@ -44367,15 +44559,15 @@ function runScannerQuantStrategy(input) {
   const factors = input.mode === "scalping" ? scalpingFactors(primary, context2, input) : input.mode === "position" ? positionFactors(primary, context2, input) : swingFactors(primary, context2, input);
   const limits = limitsFor(input.mode);
   const direction = inferDirection(factors, primary, context2, input.allowShort);
-  let score = weightedScore(factors, weightsFor(input.mode), direction);
-  if (input.dataQuality.state === "DEGRADED") score = Math.min(score, 74);
-  if (input.dataQuality.state === "DATA_UNTRUSTED") score = Math.min(score, 49);
-  if (aiValidation.status === "VETO") score = Math.min(score, 49);
-  if (aiValidation.status === "PARTIAL") score = Math.min(score, 79);
-  if (contextInsufficient) score = Math.min(score, 74);
+  let score2 = weightedScore(factors, weightsFor(input.mode), direction);
+  if (input.dataQuality.state === "DEGRADED") score2 = Math.min(score2, 74);
+  if (input.dataQuality.state === "DATA_UNTRUSTED") score2 = Math.min(score2, 49);
+  if (aiValidation.status === "VETO") score2 = Math.min(score2, 49);
+  if (aiValidation.status === "PARTIAL") score2 = Math.min(score2, 79);
+  if (contextInsufficient) score2 = Math.min(score2, 74);
   const independentSignalEvidence = hasIndependentSignalEvidence(factors, direction);
-  const strongSignalEligible = !contextInsufficient && direction !== "NEUTRAL" && independentSignalEvidence && score >= limits.strongScore && input.dataQuality.state !== "DATA_UNTRUSTED" && input.dataQuality.strongSignalAllowed && input.dataQuality.score >= limits.minDataQualityScore && (input.riskScore ?? 101) <= limits.maxRiskScore && factors.liquidity >= limits.minLiquidityFactor && factors.volatility >= limits.minVolatilityFactor && aiValidation.status !== "VETO";
-  const grade2 = gradeFor(score, factors, input, aiValidation, direction);
+  const strongSignalEligible = !contextInsufficient && direction !== "NEUTRAL" && independentSignalEvidence && score2 >= limits.strongScore && input.dataQuality.state !== "DATA_UNTRUSTED" && input.dataQuality.strongSignalAllowed && input.dataQuality.score >= limits.minDataQualityScore && (input.riskScore ?? 101) <= limits.maxRiskScore && factors.liquidity >= limits.minLiquidityFactor && factors.volatility >= limits.minVolatilityFactor && aiValidation.status !== "VETO";
+  const grade2 = gradeFor(score2, factors, input, aiValidation, direction);
   const reasons = [
     `\uC804\uB7B5 ${input.mode}`,
     `\uAE30\uC220 ${Math.round(factors.technical)}`,
@@ -44398,7 +44590,7 @@ function runScannerQuantStrategy(input) {
     ...contextMissing ? ["CONTEXT_TIMEFRAME_EVIDENCE_UNAVAILABLE"] : [],
     ...!contextMissing && contextInsufficient ? ["CONTEXT_TIMEFRAME_HISTORY_INSUFFICIENT"] : []
   ];
-  return { mode: input.mode, score, grade: grade2, direction, factors, primary, context: context2, strongSignalEligible, reasons, warnings, aiValidation };
+  return { mode: input.mode, score: score2, grade: grade2, direction, factors, primary, context: context2, strongSignalEligible, reasons, warnings, aiValidation };
 }
 function scannerContextTimeframe(mode) {
   if (mode === "scalping") return "15m";
@@ -45555,6 +45747,7 @@ var trading_risk_default = router22;
 
 // src/routes/backtests.ts
 import { Router as Router30 } from "express";
+init_logger();
 
 // src/services/product-paper-source-registry.service.ts
 import { createHash as createHash34, randomUUID as randomUUID8 } from "node:crypto";
@@ -55176,6 +55369,65 @@ async function fetchTradingPlanMarketIntelligence(input, options = {}) {
   );
 }
 
+// src/services/market-intelligence-alignment.service.ts
+var ALIGNMENT_MINIMUM_EDGE = 5;
+function score(value2) {
+  if (typeof value2 !== "number" || !Number.isFinite(value2)) return null;
+  if (value2 < 0 || value2 > 100) return null;
+  return value2;
+}
+function alignmentSideIsBuy(side2) {
+  return side2 === "buy" || side2 === "long";
+}
+function intelligenceAlignment(side2, scores, minimumEdge = ALIGNMENT_MINIMUM_EDGE) {
+  const bullish = score(scores.bullishScore);
+  const bearish = score(scores.bearishScore);
+  if (bullish === null || bearish === null) {
+    return {
+      state: "UNKNOWN",
+      score: null,
+      oppositeScore: null,
+      edge: null,
+      reason: "INTELLIGENCE_SCORE_UNAVAILABLE"
+    };
+  }
+  const alignedScore = alignmentSideIsBuy(side2) ? bullish : bearish;
+  const oppositeScore = alignmentSideIsBuy(side2) ? bearish : bullish;
+  const edge = Number((alignedScore - oppositeScore).toFixed(2));
+  if (Math.abs(edge) < minimumEdge) {
+    return {
+      state: "NEUTRAL",
+      score: alignedScore,
+      oppositeScore,
+      edge,
+      reason: "INTELLIGENCE_NEUTRAL_WITHIN_NOISE"
+    };
+  }
+  return edge > 0 ? { state: "ALIGNED", score: alignedScore, oppositeScore, edge, reason: null } : {
+    state: "CONFLICT",
+    score: alignedScore,
+    oppositeScore,
+    edge,
+    reason: "INTELLIGENCE_OPPOSES_RULE_DIRECTION"
+  };
+}
+function alignmentReasons(verdict, serviceSha) {
+  const reasons = [`AI_ALIGNMENT:${verdict.state}`];
+  if (verdict.edge !== null) reasons.push(`AI_EDGE:${verdict.edge}`);
+  if (verdict.reason) reasons.push(`AI_ALIGNMENT_REASON:${verdict.reason}`);
+  if (serviceSha) reasons.push(`AI_SOURCE:market-intelligence@${serviceSha.slice(0, 12)}`);
+  return reasons;
+}
+var ALIGNMENT_BLOCKING_EDGE = 20;
+function alignmentBlocksAutomaticEntry(input) {
+  if (!input.automatic || !input.live) return false;
+  if (input.reduceOnly === true) return false;
+  if (input.verdict.state !== "CONFLICT") return false;
+  const edge = input.verdict.edge;
+  if (edge === null) return false;
+  return Math.abs(edge) >= (input.minimumBlockingEdge ?? ALIGNMENT_BLOCKING_EDGE);
+}
+
 // src/services/spot-live-limited-capability.service.ts
 var SPOT_LIVE_ALLOWED_CAPABILITIES = Object.freeze([
   "BALANCE_READ",
@@ -55565,12 +55817,49 @@ function serverLiveEnabledForPlan(input, policy) {
   }
   return liveExecutionEnabled(input.exchange);
 }
+function subtractQuantity(total2, filled) {
+  const value2 = Number(total2) - Number(filled);
+  if (!Number.isFinite(value2)) return 0;
+  return Math.max(0, Number(value2.toPrecision(12)));
+}
 var TradeAutomationService = class {
   constructor(repository) {
     this.repository = repository;
   }
   async emergencyStopActive(userId, policy) {
     return policy.emergencyStopped || process.env.TRADING_EMERGENCY_STOP === "true" || await this.repository.getGlobalEmergencyStop();
+  }
+  /**
+   * AI(시장 인텔리전스) 의견을 주문 판단에 결합한다.
+   *
+   * - 자동 진입에서 AI 의견이 규칙 방향과 정면으로 반대면 주문하지 않는다
+   *   (blockCode: AI_RULE_CONFLICT_SKIP). 막은 이유와 점수 차이는 사유로 남는다.
+   * - 중립/판단 불가는 막지 않고 근거만 기록한다(정보 부재로 자동매매가 조용히
+   *   멈추는 것을 막기 위해). 판단 근거는 계획 경고로 남아 감사 추적이 된다.
+   * - 청산(reduceOnly)은 이 계약에서 제외한다. 손절을 AI 의견으로 지연시키지 않는다.
+   */
+  withIntelligenceAlignment(input, decision) {
+    const executionMode = input.executionMode;
+    const automatic2 = executionMode === "automatic";
+    if (!decision.allowed || input.reduceOnly === true) return decision;
+    const intelligence = decision.intelligence;
+    if (!intelligence || intelligence.status !== "READY") return decision;
+    const verdict = intelligenceAlignment(input.side, intelligence.scanner ?? {});
+    const reasons = alignmentReasons(verdict, intelligence.serviceSha ?? null);
+    if (alignmentBlocksAutomaticEntry({
+      verdict,
+      reduceOnly: input.reduceOnly,
+      automatic: automatic2,
+      live: input.accountMode === "live"
+    })) {
+      return {
+        ...decision,
+        allowed: false,
+        blockCode: "AI_RULE_CONFLICT_SKIP",
+        warnings: [...decision.warnings, ...reasons]
+      };
+    }
+    return { ...decision, warnings: [...decision.warnings, ...reasons] };
   }
   async marketIntelligenceDecision(input, scopeUserId) {
     if (input.reduceOnly === true && !isRiskReducingExitPlan(input)) {
@@ -55593,17 +55882,20 @@ var TradeAutomationService = class {
     }
     const intelligence = await fetchTradingPlanMarketIntelligence(input);
     const decision = marketIntelligenceTradeDecision(intelligence, input.accountMode);
-    if (decision.allowed || decision.blockCode !== "MARKET_INTELLIGENCE_FORWARD_EVIDENCE_REQUIRED") return decision;
+    if (decision.allowed || decision.blockCode !== "MARKET_INTELLIGENCE_FORWARD_EVIDENCE_REQUIRED") {
+      return this.withIntelligenceAlignment(input, decision);
+    }
     const ownerId = scopeUserId ?? input.userId;
     if (!ownerId) return decision;
     const policy = await this.repository.getPolicy(ownerId);
     const armed = cryptoLiveArmDecision(input, policy?.cryptoLiveArm ?? null);
     if (!armed.allowed) return decision;
-    return {
+    return this.withIntelligenceAlignment(input, {
       allowed: true,
       blockCode: null,
-      warnings: [...decision.warnings, "CRYPTO_LIVE_ARM_FORWARD_EVIDENCE_BYPASSED"]
-    };
+      warnings: [...decision.warnings, "CRYPTO_LIVE_ARM_FORWARD_EVIDENCE_BYPASSED"],
+      intelligence
+    });
   }
   /**
    * Owner decision 2026-10-18: an emergency stop or 작동 OFF blocks new
@@ -55833,7 +56125,7 @@ var TradeAutomationService = class {
     if (typeof metadata.filledQuantity === "number") {
       next.filledQuantity = metadata.filledQuantity;
       const requested = Number.isFinite(Number(next.requestedQuantity)) ? Number(next.requestedQuantity) : Number(metadata.filledQuantity);
-      next.remainingQuantity = Math.max(0, requested - Number(metadata.filledQuantity));
+      next.remainingQuantity = subtractQuantity(requested, Number(metadata.filledQuantity));
     }
     if (typeof metadata.averageFillPrice === "number") next.averageFillPrice = metadata.averageFillPrice;
     if (typeof metadata.feeAmount === "number" && Number.isFinite(metadata.feeAmount) && metadata.feeAmount >= 0) next.feeAmount = metadata.feeAmount;
@@ -58293,7 +58585,7 @@ function bitgetSnapshot(payload2, plan, order) {
   const providerStatusCode = String(row5.status ?? row5.state ?? "").toLowerCase();
   const requestedQuantity = finiteNumber5(row5.size ?? row5.quantity ?? row5.qty) ?? order.requestedQuantity;
   const filledQuantity = knownFilledQuantity(row5.baseVolume ?? row5.filledQty ?? row5.filledQuantity ?? row5.accBaseVolume, "BITGET");
-  const remainingQuantity2 = requestedQuantity === null ? null : Math.max(0, requestedQuantity - filledQuantity);
+  const remainingQuantity2 = requestedQuantity === null ? null : subtractQuantity(requestedQuantity, filledQuantity);
   const state2 = stateFromBitget(providerStatusCode, filledQuantity);
   if (!state2) throw new Error("BITGET_ORDER_STATUS_UNKNOWN");
   const updatedAt = timestamp3(row5.uTime ?? row5.updatedTime ?? row5.updated_at);
@@ -58339,7 +58631,7 @@ function upbitSnapshot(payload2, plan, order) {
   }
   const requestedQuantity = quoteSized ? null : finiteNumber5(row5.volume) ?? order.requestedQuantity;
   const filledQuantity = knownFilledQuantity(row5.executed_volume, "UPBIT");
-  const remainingQuantity2 = finiteNumber5(row5.remaining_volume) ?? (requestedQuantity === null ? null : Math.max(0, requestedQuantity - filledQuantity));
+  const remainingQuantity2 = finiteNumber5(row5.remaining_volume) ?? (requestedQuantity === null ? null : subtractQuantity(requestedQuantity, filledQuantity));
   const state2 = stateFromUpbit(providerStatusCode, filledQuantity);
   if (!state2) throw new Error("UPBIT_ORDER_STATUS_UNKNOWN");
   const rawFills = Array.isArray(row5.trades) ? row5.trades.filter(isRecord6) : [];
@@ -58462,7 +58754,7 @@ function tossSnapshot(payload2, plan, order) {
   const execution = isRecord6(row5.execution) ? row5.execution : {};
   const requestedQuantity = finiteNumber5(row5.quantity) ?? order.requestedQuantity;
   const filledQuantity = knownFilledQuantity(execution.filledQuantity ?? row5.filledQuantity ?? row5.executedQuantity, "TOSS");
-  const remainingQuantity2 = finiteNumber5(row5.remainingQuantity) ?? (requestedQuantity === null ? null : Math.max(0, requestedQuantity - filledQuantity));
+  const remainingQuantity2 = finiteNumber5(row5.remainingQuantity) ?? (requestedQuantity === null ? null : subtractQuantity(requestedQuantity, filledQuantity));
   const providerStatusCode = String(row5.status ?? row5.orderStatus ?? row5.state ?? "").toLowerCase();
   const state2 = stateFromToss(providerStatusCode, filledQuantity);
   if (!state2) throw new Error("TOSS_ORDER_STATUS_UNKNOWN");
@@ -60309,13 +60601,16 @@ async function sendExchangeRequest(baseUrl3, request, timeoutMs = ORDER_TIMEOUT_
       return payload2;
     } catch (error) {
       lastError = error;
-      if (attempt + 1 >= attempts) {
+      const errorCode5 = error instanceof Error ? error.message.split(":")[0] : "UNKNOWN";
+      const canRetry = attempt + 1 < attempts && isTransientTradingProviderError(errorCode5);
+      if (!canRetry) {
         console.error("[exchange-preflight] request failed", {
           path: request.path,
           method: request.method,
           attempt: attempt + 1,
-          errorCode: error instanceof Error ? error.message.split(":")[0] : "UNKNOWN"
+          errorCode: errorCode5
         });
+        throw error;
       }
     }
   }
@@ -61142,7 +61437,10 @@ var TradeExecutionService = class {
       }
     } else claimed = await this.repository.claimOrderExecution(order, orderVersion3(order), claimId);
     if (!claimed) {
-      const current = await this.repository.getOrder(userId, order.id) ?? order;
+      let current = await this.repository.getOrder(userId, order.id) ?? order;
+      if (current.state === "SUBMITTED" && !current.submissionStartedAt) {
+        current = await this.waitForSubmissionAttempt(userId, order.id, current);
+      }
       if (current.state === "SUBMITTED" && !current.submissionStartedAt) {
         throw new Error(`TRADE_ORDER_EXECUTION_CLAIM_BUSY:${EXECUTION_CLAIM_LEASE_SECONDS}`);
       }
@@ -61456,6 +61754,23 @@ var TradeExecutionService = class {
       state: "EXPIRED",
       updatedAt: (/* @__PURE__ */ new Date()).toISOString()
     }, "SUBMITTED", planVersion4(current));
+  }
+  /**
+   * 다른 시도가 실행 클레임을 쥐고 있는 동안 최신 주문 상태를 짧게 기다린다.
+   * 반환값은 '기다린 뒤의 최신 주문'이며, 여전히 제출 전이면 호출자가 CLAIM_BUSY 로
+   * 판단한다(진짜로 리스만 잡고 멈춘 경우). 매매 판단을 바꾸지 않는 읽기 전용 대기다.
+   */
+  async waitForSubmissionAttempt(userId, orderId, fallback, timeoutMs = 3e3) {
+    const deadline = Date.now() + timeoutMs;
+    let current = fallback;
+    while (Date.now() < deadline) {
+      await new Promise((resolve21) => setTimeout(resolve21, 100));
+      const latest = await this.repository.getOrder(userId, orderId);
+      if (!latest) return current;
+      current = latest;
+      if (latest.submissionStartedAt || latest.state !== "SUBMITTED") return latest;
+    }
+    return current;
   }
   async executeBitget(userId, plan, order, credentials) {
     const [accounts, positions, pending, contracts, ticker, depth, accountSettings] = await Promise.all([
@@ -63492,8 +63807,10 @@ async function queueManualPortfolioNotifications(userId, uploaded, service2, mem
 
 // src/features/user-broker-telegram/user-broker-telegram.worker.ts
 init_supabase();
+init_telegram_notification_service();
 
 // src/features/user-broker-telegram/user-broker-telegram.transport.ts
+init_telegram_readable_format_service();
 var TELEGRAM_API_BASE_URL2 = "https://api.telegram.org";
 var REQUEST_TIMEOUT_MS9 = 5e3;
 var HttpUserTelegramTransport = class {
@@ -63969,6 +64286,8 @@ var executionProjectionTransport = {
 };
 var backgroundWorkerHandle = null;
 var backgroundWorkerGeneration = 0;
+var BACKGROUND_TICK_BUDGET_MS = 12e4;
+var backgroundTickStallReportedAt = 0;
 var backgroundRuntimeHealth = Object.freeze({
   nativeProtectionErrorCode: null,
   enabled: false,
@@ -65234,6 +65553,10 @@ var MemberAutoTradingBackgroundWorker = class {
   liveCycleAllFourWitnessUserId = null;
   liveCycleScopedPolicyReadySeen = false;
   liveCycleScopedWitnessUserId = null;
+  /** 실진입 워밍업이 왜 막혔는지 5분 1회만 남긴다(무음 차단 방지). */
+  liveWarmupBlockLoggedAt = 0;
+  /** scoped readiness 차단 사유도 5분 1회만 남긴다. */
+  liveScopedBlockLoggedAt = 0;
   handoffEntryOffset = 0;
   stop() {
     this.stopped = true;
@@ -65877,8 +66200,9 @@ var MemberAutoTradingBackgroundWorker = class {
         this.liveCycleAllFourPolicyReadySeen ||= result2.liveAllFourPolicyReadyMembers > 0;
         this.liveCycleScopedPolicyReadySeen ||= result2.liveScopedPolicyReadyMembers > 0;
         if (cycleComplete && !liveScopeAllFour && this.liveCycleScopedPolicyReadySeen && this.liveCycleScopedWitnessUserId && this.source.revalidateLiveScopedReadiness) {
+          const scopedWitnessUserId = this.liveCycleScopedWitnessUserId;
           const scopedWitnessStillReady = await this.source.revalidateLiveScopedReadiness(
-            this.liveCycleScopedWitnessUserId,
+            scopedWitnessUserId,
             liveMarketScope
           );
           if (!scopedWitnessStillReady) {
@@ -65886,6 +66210,11 @@ var MemberAutoTradingBackgroundWorker = class {
             this.liveCyclePolicyReadySeen = false;
             this.liveCycleScopedPolicyReadySeen = false;
             this.liveCycleScopedWitnessUserId = null;
+            console.error("[member-auto-trading-background] scoped readiness revalidation failed", {
+              errorCode: "LIVE_SCOPED_READINESS_REVALIDATION_FAILED",
+              userId: scopedWitnessUserId.slice(0, 8),
+              scope: result2.liveMarketScope
+            });
           }
         }
         if (cycleComplete && this.liveCycleAllFourPolicyReadySeen && this.liveCycleAllFourWitnessUserId && this.source.revalidateLiveAllFourReadiness) {
@@ -65909,6 +66238,21 @@ var MemberAutoTradingBackgroundWorker = class {
         if (this.liveCycleHardWarmupBlocked) {
           this.liveEntryWarmupComplete = false;
           result2.newEntriesFailClosed = true;
+          const nowMsLog = Date.now();
+          if (nowMsLog - this.liveWarmupBlockLoggedAt > 5 * 6e4) {
+            this.liveWarmupBlockLoggedAt = nowMsLog;
+            console.error("[member-auto-trading-background] live entry warmup blocked", {
+              errorCode: "LIVE_ENTRY_WARMUP_BLOCKED",
+              handoffReady: result2.handoffReady,
+              nativeProtectionErrorCode: result2.nativeProtectionErrorCode,
+              liveExitsSuppressedByPolicy: result2.liveExitsSuppressedByPolicy,
+              executionSyncFailures: result2.executionSyncFailures,
+              executionSyncMissingReferences: result2.executionSyncMissingReferences,
+              globalEmergencyStopActive: result2.globalEmergencyStopActive,
+              memberAuditFailedThisTick,
+              stopped: this.stopped
+            });
+          }
           result2.liveCycleOrderEligible = false;
           result2.liveCyclePolicyReady = false;
           result2.liveCycleAllFourPolicyReady = false;
@@ -65982,6 +66326,8 @@ var SupabaseMemberAutoTradingBackgroundSource = class {
   maximumSingleEntryKrwByUserId = /* @__PURE__ */ new Map();
   memberBatchCursor = null;
   lastMemberBatchCompletedCycle = true;
+  /** scoped readiness 차단 사유를 5분 1회만 남긴다. */
+  liveScopedBlockLoggedAt = 0;
   async readHandoff(nowMs) {
     let parsed;
     try {
@@ -66152,7 +66498,48 @@ var SupabaseMemberAutoTradingBackgroundSource = class {
       owned,
       maximumSingleEntryKrw2 === PRODUCTION_ADMIN_MAX_SINGLE_ENTRY_KRW ? PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE : PRODUCTION_MEMBER_MAX_BITGET_LEVERAGE
     ));
-    return hasCapability(profile, "canAccessAutoTrading") && hasCapability(profile, "canPlaceOrders") && (!scope.includes("CRYPTO_FUTURES") || hasCapability(profile, "canAccessFutures")) && automaticPolicyHasMarketScope(policy, scope) && liveScopedConnectionVerificationReady(policy, connections, scope, nowMs) && liveSnapshotsReady && nativeProtectionReady && !persistentGlobalStop && process.env.TRADING_EMERGENCY_STOP !== "true";
+    const conditions = {
+      autoTradingCapability: hasCapability(profile, "canAccessAutoTrading"),
+      placeOrdersCapability: hasCapability(profile, "canPlaceOrders"),
+      futuresCapability: !scope.includes("CRYPTO_FUTURES") || hasCapability(profile, "canAccessFutures"),
+      policyScope: automaticPolicyHasMarketScope(policy, scope),
+      connectionVerified: liveScopedConnectionVerificationReady(policy, connections, scope, nowMs),
+      snapshotsReady: liveSnapshotsReady,
+      nativeProtectionReady,
+      noGlobalStop: !persistentGlobalStop && process.env.TRADING_EMERGENCY_STOP !== "true"
+    };
+    const ready = Object.values(conditions).every(Boolean);
+    if (!ready && Date.now() - this.liveScopedBlockLoggedAt > 5 * 6e4) {
+      this.liveScopedBlockLoggedAt = Date.now();
+      console.error("[member-auto-trading-background] live scoped readiness blocked", {
+        errorCode: "LIVE_SCOPED_READINESS_BLOCKED",
+        conditions,
+        snapshots: liveSnapshots.map((snapshot3) => {
+          let isolationError = null;
+          try {
+            assertAutomaticLiveSnapshotIsolation(
+              snapshot3,
+              owned,
+              maximumSingleEntryKrw2 === PRODUCTION_ADMIN_MAX_SINGLE_ENTRY_KRW ? PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE : PRODUCTION_MEMBER_MAX_BITGET_LEVERAGE
+            );
+          } catch (error) {
+            isolationError = error instanceof Error ? error.message.split(":")[0] : "UNKNOWN";
+          }
+          return {
+            provider: snapshot3?.provider ?? null,
+            connected: snapshot3?.connected ?? null,
+            stale: snapshot3?.stale ?? null,
+            status: snapshot3?.status ?? null,
+            errorCode: snapshot3?.errorCode ?? null,
+            positionMode: snapshot3?.positionMode ?? null,
+            openOrders: Array.isArray(snapshot3?.openOrders) ? snapshot3.openOrders.length : null,
+            positions: Array.isArray(snapshot3?.positions) ? snapshot3.positions.length : null,
+            isolationError
+          };
+        })
+      });
+    }
+    return ready;
   }
   async revalidateLiveMemberAccess(userId, plan) {
     const { data: data2, error } = await this.client.from("profiles").select("id,role,status,membership_level,is_active,membership_expires_at").eq("id", userId).limit(2);
@@ -66364,9 +66751,35 @@ function startMemberAutoTradingBackgroundWorker() {
   const tick = async () => {
     if (!current()) return;
     try {
-      const result2 = await worker.runOnce(/* @__PURE__ */ new Date());
+      const work = worker.runOnce(/* @__PURE__ */ new Date());
+      work.catch(() => {
+      });
+      let budgetTimer;
+      const result2 = await Promise.race([
+        work,
+        new Promise((_, reject) => {
+          budgetTimer = setTimeout(
+            () => reject(new Error("MEMBER_BACKGROUND_TICK_BUDGET_EXCEEDED")),
+            BACKGROUND_TICK_BUDGET_MS
+          );
+          budgetTimer.unref?.();
+        })
+      ]).finally(() => {
+        if (budgetTimer) clearTimeout(budgetTimer);
+      });
       if (!current()) return;
-      if (result2.overlapSkipped) return;
+      if (result2.overlapSkipped) {
+        const nowMs = Date.now();
+        if (nowMs - backgroundTickStallReportedAt > 5 * 6e4) {
+          backgroundTickStallReportedAt = nowMs;
+          console.error("[member-auto-trading-background] tick overlap skipped", {
+            errorCode: "BACKGROUND_TICK_OVERLAP_SKIPPED",
+            sinceLastTickAt: backgroundRuntimeHealth.lastTickAt
+          });
+        }
+        return;
+      }
+      backgroundTickStallReportedAt = 0;
       backgroundRuntimeHealth = buildMemberAutoTradingBackgroundRuntimeHealth(
         backgroundRuntimeHealth,
         result2,
@@ -71981,6 +72394,7 @@ init_crypto_live_arm_service();
 // src/services/trading-holdings-readonly.service.ts
 init_automatic_live_position_isolation_service();
 var finite47 = (value2) => typeof value2 === "number" && Number.isFinite(value2);
+var TOLERANCE2 = 1e-8;
 var positive31 = (value2) => finite47(value2) && value2 > 0 ? value2 : null;
 var key2 = (symbol2) => symbol2.trim().toUpperCase().replace(/^KRW-/u, "");
 var isAuto = (plan) => plan.executionMode === "automatic" || plan.signalReasons.includes("CANONICAL_LIVE_AUTO_HANDOFF") || plan.signalReasons.some((reason) => reason.startsWith("AUTO_EXIT_ENTRY_PLAN:"));
@@ -72048,15 +72462,22 @@ function liveTradingHoldings(snapshot3, plans, orders) {
   } catch (error) {
     blocker = error instanceof Error ? error.message.split(":")[0] : "HOLDINGS_OWNERSHIP_UNRESOLVED";
   }
+  const displayTolerance = 1e-8;
+  let ownershipMixed = false;
   const items = snapshot3.positions.flatMap((position, index) => {
     if (snapshot3.provider === "upbit" && key2(position.symbol) === "KRW" || position.quantity === 0) return [];
     const autoOwned = !blocker && autoPositions.includes(position);
-    const plan = autoOwned ? owned.find((row5) => row5.plan.exchange === snapshot3.provider && key2(row5.plan.symbol) === key2(position.symbol) && (snapshot3.provider === "upbit" || snapshot3.provider === "bitget" || row5.plan.market.toUpperCase() === position.market.toUpperCase()))?.plan ?? null : null;
+    const ownedRow = autoOwned ? owned.find((row5) => row5.plan.exchange === snapshot3.provider && key2(row5.plan.symbol) === key2(position.symbol) && (snapshot3.provider === "upbit" || snapshot3.provider === "bitget" || row5.plan.market.toUpperCase() === position.market.toUpperCase())) ?? null : null;
+    const providedQuantity = finite47(position.quantity) ? Math.abs(position.quantity) : null;
+    const surplus = ownedRow && providedQuantity != null ? providedQuantity - Math.abs(ownedRow.remainingQuantity) : 0;
+    const mixed = autoOwned && (!ownedRow || providedQuantity == null || surplus > Math.max(displayTolerance, Math.abs(ownedRow.remainingQuantity) * 1e-6));
+    if (mixed) ownershipMixed = true;
+    const ownership = blocker || mixed ? "UNRESOLVED" : autoOwned ? "AUTO" : "MANUAL";
     return [holding(
       position,
       snapshot3.provider,
-      blocker ? "UNRESOLVED" : autoOwned ? "AUTO" : "MANUAL",
-      plan,
+      ownership,
+      ownership === "AUTO" ? ownedRow?.plan ?? null : null,
       orders,
       snapshot3.provider + ":" + position.market + ":" + position.symbol + ":" + index
     )];
@@ -72066,7 +72487,7 @@ function liveTradingHoldings(snapshot3, plans, orders) {
     accountMode: "live",
     checkedAt: snapshot3.checkedAt,
     stale: snapshot3.stale,
-    ownershipVerified: blocker == null,
+    ownershipVerified: blocker == null && !ownershipMixed,
     blocker,
     items
   };
@@ -72090,14 +72511,23 @@ function paperTradingHoldings(plans, orders, origin, wallet) {
   }
   const paperIds = new Set(paperPlans.map((plan) => plan.id));
   const paperOrders = orders.filter((order) => paperIds.has(order.planId));
+  const unreconcilable = /* @__PURE__ */ new Set();
+  for (const order of paperOrders) {
+    const executed = finite47(order.filledQuantity) ? order.filledQuantity : 0;
+    const claimsFill = EXECUTED_ORDER_STATES.has(order.state);
+    const partialTerminal = PARTIAL_TERMINAL_ORDER_STATES.has(order.state) && executed > TOLERANCE2;
+    if (claimsFill !== executed > TOLERANCE2 && !partialTerminal) unreconcilable.add(order.planId);
+  }
+  const shownPlans = paperPlans.filter((plan) => !unreconcilable.has(plan.id));
+  const shownOrders = paperOrders.filter((order) => !unreconcilable.has(order.planId));
   const projected = canonicalAutomaticLivePositions(
-    paperPlans.map((plan) => ({ ...plan, accountMode: "live", executionMode: "automatic" })),
-    paperOrders
+    shownPlans.map((plan) => ({ ...plan, accountMode: "live", executionMode: "automatic" })),
+    shownOrders
   );
   const items = projected.flatMap(({ plan, remainingQuantity: remainingQuantity2 }) => {
-    const original = paperPlans.find((row5) => row5.id === plan.id);
+    const original = shownPlans.find((row5) => row5.id === plan.id);
     if (isAuto(original) !== (origin === "automatic")) return [];
-    const order = paperOrders.find((row5) => row5.planId === plan.id);
+    const order = shownOrders.find((row5) => row5.planId === plan.id);
     return [holding({
       market: plan.market,
       symbol: plan.symbol,
@@ -72112,7 +72542,7 @@ function paperTradingHoldings(plans, orders, origin, wallet) {
       leverage: plan.leverage ?? null,
       liquidationPrice: null,
       marginMode: plan.marginMode ?? null
-    }, plan.exchange, origin === "automatic" ? "AUTO" : "MANUAL", original, paperOrders, plan.id)];
+    }, plan.exchange, origin === "automatic" ? "AUTO" : "MANUAL", original, shownOrders, plan.id)];
   });
   return {
     ...safety4,
@@ -72121,6 +72551,8 @@ function paperTradingHoldings(plans, orders, origin, wallet) {
     stale: false,
     ownershipVerified: true,
     blocker: null,
+    // 대조 불가로 제외한 계획 수(0 이면 전부 증거 있음). 화면에서 숨기지 않고 알린다.
+    unreconcilablePlanCount: unreconcilable.size,
     items
   };
 }
@@ -73718,7 +74150,7 @@ init_account_readonly_repository();
 init_trade_automation_risk_service();
 
 // src/services/member-trading-stop.service.ts
-var FILLED_STATES = /* @__PURE__ */ new Set(["PARTIALLY_FILLED", "FILLED"]);
+var FILLED_STATES = /* @__PURE__ */ new Set(["PARTIALLY_FILLED", "FILLED", "CANCELED", "CANCELLED", "EXPIRED"]);
 var EXIT_PARENT_PREFIX = "AUTO_EXIT_ENTRY_PLAN:";
 var EPSILON5 = 1e-8;
 var positive32 = (value2) => typeof value2 === "number" && Number.isFinite(value2) && value2 > 0;
@@ -73728,7 +74160,7 @@ function isAutomaticEntryPlan(plan) {
   if (plan.signalReasons.some((reason) => reason.startsWith(EXIT_PARENT_PREFIX))) return false;
   return true;
 }
-function activeAutomaticPositions(plans, orders) {
+function activeAutomaticPositions(plans, orders, accountMode = "live") {
   const fillsByPlan = /* @__PURE__ */ new Map();
   for (const order of orders) {
     if (!FILLED_STATES.has(order.state) || !positive32(order.filledQuantity)) continue;
@@ -73751,6 +74183,7 @@ function activeAutomaticPositions(plans, orders) {
   }
   return plans.flatMap((plan) => {
     if (!isAutomaticEntryPlan(plan)) return [];
+    if (accountMode !== "all" && plan.accountMode !== accountMode) return [];
     const fill = fillsByPlan.get(plan.id);
     if (!fill || fill.quantity <= EPSILON5) return [];
     const remaining = fill.quantity - (exitedByEntry.get(plan.id) ?? 0);
@@ -76816,6 +77249,13 @@ router26.post("/crypto-live/arm", requireAdmin, async (req2, res) => {
       ...autoRenew ? { autoRenew: true } : {}
     }, now);
     if (!arm) throw new Error("CRYPTO_LIVE_ARM_RECORD_INVALID");
+    const clearedGlobalEmergencyStop = await repository.getGlobalEmergencyStop().catch(() => false);
+    if (clearedGlobalEmergencyStop) {
+      console.warn("[crypto-live-arm] \uC804\uC5ED \uAE34\uAE09\uC815\uC9C0\uB97C \uD574\uC81C\uD558\uACE0 \uCF54\uC778 \uBB34\uC7A5\uC744 \uC2DC\uC791\uD569\uB2C8\uB2E4", {
+        userId: userId.slice(0, 8),
+        previousPolicyEmergencyStopped: current.emergencyStopped === true
+      });
+    }
     const policy = {
       ...current,
       cryptoLiveArm: arm,
@@ -76836,6 +77276,7 @@ router26.post("/crypto-live/arm", requireAdmin, async (req2, res) => {
       gateApplySeconds: 30,
       orderSubmitted: false,
       liveGateChangedByThisRequest: false,
+      clearedGlobalEmergencyStop,
       note: "\uC11C\uBC84 \uC2E4\uAC70\uB798 \uAC8C\uC774\uD2B8\uB294 \uAC10\uB3C5 \uD504\uB85C\uC138\uC2A4\uAC00 \uCD5C\uB300 30\uCD08 \uB0B4 \uBC18\uC601\uD569\uB2C8\uB2E4."
     });
   } catch (error) {
@@ -76885,6 +77326,7 @@ router26.post("/run", async (req2, res) => {
           liveGateChangedByThisRequest: false
         });
       }
+      const liveGate = sanitizedAutomaticRuntimeHealth();
       return res.json({
         ok: true,
         running: true,
@@ -76895,6 +77337,14 @@ router26.post("/run", async (req2, res) => {
         auditStorage: started2.auditStorage ?? null,
         orderSubmitted: false,
         liveGateChangedByThisRequest: false,
+        liveGate: {
+          armPresent: liveGate.liveEntryArmPresent,
+          warmupComplete: liveGate.liveEntryWarmupComplete,
+          entriesArmed: liveGate.liveEntriesArmed,
+          newEntriesFailClosed: liveGate.newEntriesFailClosed,
+          marketScope: liveGate.liveMarketScope,
+          errorCode: liveGate.errorCode
+        },
         signalPipeline: await readHandoffHealth()
       });
     }
@@ -78916,8 +79366,10 @@ router27.get("/journal-dashboard", async (req2, res) => {
     const pageTrades = scoped2.slice((page - 1) * pageSize, page * pageSize);
     let positions = [];
     let positionsBlocker = null;
+    let unreconcilablePlanCount = 0;
     try {
       const holdings = paperTradingHoldings(plans, orders, "automatic");
+      unreconcilablePlanCount = holdings.unreconcilablePlanCount ?? 0;
       positions = (holdings.items ?? []).filter((row5) => laneFilter ? laneOfMarket(row5.market) === laneFilter : true).map((row5) => ({
         key: String(row5.key ?? row5.symbol),
         market: row5.market ?? null,
@@ -78961,7 +79413,7 @@ router27.get("/journal-dashboard", async (req2, res) => {
         totalCapitalKrw: startCapitalKrw != null && totalPnl != null ? startCapitalKrw + totalPnl : startCapitalKrw,
         sampleNote: pnlKnown.length === 0 ? "\uC190\uC775\uC744 \uC544\uB294 \uCCAD\uC0B0 \uAE30\uB85D\uC774 \uC544\uC9C1 \uC5C6\uC2B5\uB2C8\uB2E4. \uC2B9\uB960\xB7\uD3C9\uADE0\uC218\uC775\uC740 \u2014 \uB85C \uD45C\uC2DC\uD569\uB2C8\uB2E4." : pnlKnown.length < 5 ? `\uCCAD\uC0B0 ${pnlKnown.length}\uAC74\uC740 \uD45C\uBCF8\uC774 \uC801\uC5B4 \uC2B9\uB960\uC744 \uCC38\uACE0\uC6A9\uC73C\uB85C\uB9CC \uBCF4\uC138\uC694.` : null
       },
-      positions: { items: positions, blocker: positionsBlocker, readOnly: true },
+      positions: { items: positions, blocker: positionsBlocker, unreconcilablePlanCount, readOnly: true },
       trades: pageTrades,
       journalBlockers,
       orderSubmitted: false,
@@ -79437,8 +79889,8 @@ function scoreBreakdown2(conditions, candles, context2, liquidity, dataState, ma
   const riskEvents = context2.negativeEvents?.length ?? 0;
   const financialValues = [context2.financials?.per, context2.financials?.pbr, context2.financials?.roe].filter((item) => typeof item === "number" && Number.isFinite(item));
   const bounded = (value2) => Math.max(0, Math.min(100, Math.round(value2)));
-  const factor2 = (score, status2, reasons) => ({
-    score: score == null ? null : bounded(score),
+  const factor2 = (score2, status2, reasons) => ({
+    score: score2 == null ? null : bounded(score2),
     status: status2,
     reasons
   });
@@ -80185,7 +80637,7 @@ function applyStockSignalPolicy(input) {
   if (universeEntry.listingStatus !== "LISTED") scoreCap = Math.min(scoreCap, 64);
   if (dataState === "partial") scoreCap = Math.min(scoreCap, 69);
   if (["stale", "insufficient", "unavailable"].includes(dataState)) scoreCap = Math.min(scoreCap, 59);
-  const score = Math.round(clamp8(Math.min(fixedScore, scoreCap)));
+  const score2 = Math.round(clamp8(Math.min(fixedScore, scoreCap)));
   const confidence = Math.round(clamp8(Math.min(
     Number.isFinite(card.confidence) ? card.confidence : 0,
     dataCompleteness,
@@ -80214,7 +80666,7 @@ function applyStockSignalPolicy(input) {
   const direction = "LONG";
   const observedAt2 = card.analyzedAt || (/* @__PURE__ */ new Date()).toISOString();
   const technicalPlan = pricePlan(card.price, candles, direction, card.market, universeEntry.assetType, observedAt2);
-  const strongSignalEligible = allSelectedMatched && score >= 75 && confidence >= 70 && dataCompleteness >= 80 && card.riskScore != null && card.riskScore <= 45 && card.liquidity != null && card.liquidity > 0 && dataState === "complete" && technicalPlan.plan.riskReward != null && technicalPlan.plan.riskReward >= 1.5 && universeEntry.listingStatus === "LISTED";
+  const strongSignalEligible = allSelectedMatched && score2 >= 75 && confidence >= 70 && dataCompleteness >= 80 && card.riskScore != null && card.riskScore <= 45 && card.liquidity != null && card.liquidity > 0 && dataState === "complete" && technicalPlan.plan.riskReward != null && technicalPlan.plan.riskReward >= 1.5 && universeEntry.listingStatus === "LISTED";
   const warnings = [];
   if (unverified.length) warnings.push(`\uBBF8\uD655\uC778 \uC870\uAC74 ${unverified.length}\uAC1C`);
   if (card.riskScore == null) warnings.push("\uC704\uD5D8 \uB370\uC774\uD130 \uC5C6\uC74C");
@@ -80241,7 +80693,7 @@ function applyStockSignalPolicy(input) {
     changePercent: Number.isFinite(card.changePercent) ? card.changePercent : null,
     direction,
     signalState: strongSignalEligible ? "WATCHING" : dataState === "unavailable" ? "INVALIDATED" : "DETECTED",
-    score,
+    score: score2,
     confidence,
     dataCompleteness,
     riskScore: card.riskScore,
@@ -80467,7 +80919,7 @@ function applyScannerMarketProfile(input) {
   const keepStrong = input.card.strongSignalEligible && evaluation.confirmed && !evaluation.hardBlocked;
   const demote = !evaluation.confirmed || evaluation.hardBlocked || evaluation.unverified;
   const scoreCap = evaluation.hardBlocked ? 64 : demote ? 74 : 100;
-  const score = Math.round(clamp9(Math.min(input.card.score, scoreCap)));
+  const score2 = Math.round(clamp9(Math.min(input.card.score, scoreCap)));
   const warnings = [
     ...input.card.warnings,
     ...evaluation.warnings,
@@ -80476,7 +80928,7 @@ function applyScannerMarketProfile(input) {
   ];
   return {
     ...input.card,
-    score,
+    score: score2,
     strongSignalEligible: keepStrong,
     signalGrade: demote ? demoteStrongGrade(input.card.signalGrade) : input.card.signalGrade,
     signalState: demote && input.card.signalState !== "INVALIDATED" ? "CANDIDATE" : input.card.signalState,
@@ -81756,6 +82208,9 @@ function withScannerCanonicalActions(response) {
   };
 }
 
+// src/services/scanner-telegram-delivery.service.ts
+init_logger();
+
 // src/services/telegram-evidence-chart.service.ts
 import { deflateSync } from "node:zlib";
 var WIDTH = 960;
@@ -81957,6 +82412,7 @@ function renderTelegramEvidenceChart(input) {
 }
 
 // src/services/telegram-investment-intelligence.service.ts
+init_telegram_notification_service();
 var STOCK_TIMEFRAMES = /* @__PURE__ */ new Set(["1m", "3m", "5m", "15m", "30m", "60m", "4H", "1D", "1W", "1M"]);
 var FUTURES_TIMEFRAMES = /* @__PURE__ */ new Set(["1m", "3m", "5m", "15m", "30m", "1H", "4H", "6H", "12H", "1D", "1W"]);
 var MAX_AI_TEXT = 500;
@@ -82293,6 +82749,7 @@ function buildTelegramSignalIntelligenceInput(base3, alert, evidence3, context2 
 init_supabase();
 
 // src/services/member-holdings-telegram-alert.service.ts
+init_telegram_notification_service();
 var MEMBER_HOLDING_ASSET_CLASSES = [
   "stock",
   "coin_spot",
@@ -82846,6 +83303,9 @@ async function fanoutMemberHoldingScannerAlert(alert, dependencies = {}) {
   };
 }
 
+// src/services/telegram-signal-followup.service.ts
+init_logger();
+
 // src/services/telegram-signal-followup.repository.ts
 init_supabase();
 var scannerSignalStates = /* @__PURE__ */ new Set([
@@ -83052,6 +83512,7 @@ function createTelegramSignalFollowupRepository() {
 }
 
 // src/services/telegram-signal-followup.service.ts
+init_telegram_notification_service();
 var announced = /* @__PURE__ */ new Map();
 var LEDGER_TTL_MS = 7 * 24 * 60 * 6e4;
 function finite56(value2) {
@@ -83413,6 +83874,9 @@ async function deliverScannerTelegramFollowups(cards, sender = sendTelegramAlert
     );
   }
 }
+
+// src/services/scanner-telegram-delivery.service.ts
+init_telegram_notification_service();
 
 // src/services/telegram-signal-freshness.service.ts
 function parsedIso(value2) {
@@ -84748,7 +85212,7 @@ function analyze2(request, ticker, candles, spread, now) {
   else if (dataCompleteness < 80) scoreCap = 69;
   if (stale) scoreCap = Math.min(scoreCap, 49);
   if (riskScore > 60) scoreCap = Math.min(scoreCap, 64);
-  const score = Math.round(Math.min(strongest, scoreCap));
+  const score2 = Math.round(Math.min(strongest, scoreCap));
   const scoreGap = Math.abs(longScore - shortScore);
   const confidence = Math.round(Math.min(
     dataCompleteness,
@@ -84815,7 +85279,7 @@ function analyze2(request, ticker, candles, spread, now) {
     });
   }
   const technicalPlan = pricePlan3(ticker, candles, direction, request.market);
-  const strongSignalEligible = direction !== "NEUTRAL" && conditionMatched && score >= 75 && confidence >= 70 && dataCompleteness >= 80 && riskScore <= 45 && dataState === "complete" && technicalPlan.pricePlan.riskReward != null && technicalPlan.pricePlan.riskReward >= 1.5;
+  const strongSignalEligible = direction !== "NEUTRAL" && conditionMatched && score2 >= 75 && confidence >= 70 && dataCompleteness >= 80 && riskScore <= 45 && dataState === "complete" && technicalPlan.pricePlan.riskReward != null && technicalPlan.pricePlan.riskReward >= 1.5;
   const warnings = [];
   if (stale) warnings.push("\uC2DC\uC138 \uB610\uB294 \uCE94\uB4E4\uC774 \uC624\uB798\uB410\uC2B5\uB2C8\uB2E4.");
   if (ticker.warning) warnings.push("\uC5C5\uBE44\uD2B8 \uC720\uC758 \uC885\uBAA9\uC785\uB2C8\uB2E4.");
@@ -84837,7 +85301,7 @@ function analyze2(request, ticker, candles, spread, now) {
     changePercent: ticker.changePercent,
     direction,
     signalState: strongSignalEligible ? "WATCHING" : "DETECTED",
-    score,
+    score: score2,
     confidence,
     dataCompleteness,
     riskScore,
@@ -89307,8 +89771,8 @@ function scoreUnifiedAssetDocument(document, rawQuery, preferredMarket) {
   if (!query.lower || !/[\p{L}\p{N}]/u.test(query.nfkc)) return null;
   const values = valuesForDocument(document);
   let result2 = null;
-  const choose = (score2, matchType, matchedValue) => {
-    if (!result2 || score2 > result2.score) result2 = { score: score2, matchType, matchedValue };
+  const choose = (score3, matchType, matchedValue) => {
+    if (!result2 || score3 > result2.score) result2 = { score: score3, matchType, matchedValue };
   };
   for (const item of values.codes) {
     if (equivalent(query, item.normalized)) choose(1e4, "code_exact", item.value);
@@ -89343,13 +89807,13 @@ function scoreUnifiedAssetDocument(document, rawQuery, preferredMarket) {
   }
   const finalResult = result2;
   if (!finalResult) return null;
-  let score = finalResult.score;
-  if (document.active) score += 300;
-  if (preferredMarket && document.market === preferredMarket) score += 200;
+  let score2 = finalResult.score;
+  if (document.active) score2 += 300;
+  if (preferredMarket && document.market === preferredMarket) score2 += 200;
   if (Number.isFinite(document.liquidityRank) && Number(document.liquidityRank) > 0) {
-    score += Math.max(0, 100 - Math.min(100, Number(document.liquidityRank)));
+    score2 += Math.max(0, 100 - Math.min(100, Number(document.liquidityRank)));
   }
-  return { document, score, matchType: finalResult.matchType, matchedValue: finalResult.matchedValue };
+  return { document, score: score2, matchType: finalResult.matchType, matchedValue: finalResult.matchedValue };
 }
 function searchUnifiedAssetDocuments(documents, query, options = {}) {
   const normalized = normalizeSearchText(query);
@@ -91272,6 +91736,7 @@ import { timingSafeEqual as timingSafeEqual4 } from "node:crypto";
 import { Router as Router47 } from "express";
 
 // src/services/telegram-test-message.service.ts
+init_telegram_notification_service();
 var TEST_MESSAGE = "[TEST] Telegram \uC5F0\uACB0 \uD655\uC778 \uBA54\uC2DC\uC9C0\uC785\uB2C8\uB2E4. \uD22C\uC790 \uC2E0\uD638\uAC00 \uC544\uB2C8\uBA70 \uC2E4\uC81C \uC8FC\uBB38/\uCCB4\uACB0\uC774 \uC544\uB2D9\uB2C8\uB2E4.";
 function isTelegramActivationApproved(environment = process.env) {
   return environment.LIVE_TELEGRAM_ACTIVATION_APPROVED === "true";
@@ -92332,6 +92797,8 @@ var CRYPTO_AUTO_PILOT_INTERVAL_MS = 5 * 6e4;
 var CRYPTO_AUTO_PILOT_EXIT_INTERVAL_MS = 3e4;
 var CRYPTO_AUTO_PILOT_SYMBOL_COOLDOWN_MS = 4 * 60 * 6e4;
 var CRYPTO_AUTO_PILOT_MAX_PLANS_PER_DAY = 2;
+var EXIT_RETRY_INTERVAL_MS = 5 * 6e4;
+var UPBIT_MINIMUM_ORDER_KRW = 5e3;
 var CRYPTO_AUTO_PILOT_ORDER_KRW = 1e4;
 var CRYPTO_AUTO_PILOT_STRATEGY_ID = "crypto_pilot_closed_5m_trend_breakout";
 var DEFAULT_CRYPTO_PILOT_UNIVERSE = [
@@ -92411,6 +92878,21 @@ function round10(value2) {
 }
 var CRYPTO_AUTO_PILOT_TICK_TIMEOUT_MS = 9e4;
 var CRYPTO_AUTO_PILOT_HTTP_TIMEOUT_MS = 1e4;
+var CRYPTO_AUTO_PILOT_LANE_TIMEOUT_MS = 2e4;
+async function withTimeout2(work, timeoutMs, code) {
+  let timer;
+  try {
+    return await Promise.race([
+      work,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(code)), timeoutMs);
+        timer.unref?.();
+      })
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 async function publicJson(url) {
   const response = await fetch(url, {
     headers: { Accept: "application/json" },
@@ -92418,6 +92900,18 @@ async function publicJson(url) {
   });
   if (!response.ok) throw new Error(`CRYPTO_PILOT_PUBLIC_HTTP_${response.status}`);
   return response.json();
+}
+async function readUpbitPrice(symbol2) {
+  try {
+    const rows6 = await publicJson(
+      `https://api.upbit.com/v1/ticker?markets=${encodeURIComponent(symbol2)}`
+    );
+    const row5 = Array.isArray(rows6) ? rows6[0] : null;
+    const price = finite61(row5?.trade_price);
+    return price !== null && price > 0 ? price : null;
+  } catch {
+    return null;
+  }
 }
 async function readUpbitCandles(symbol2) {
   const rows6 = await publicJson(
@@ -92453,13 +92947,77 @@ async function readBitgetCandles(symbol2) {
     };
   }).filter((candle) => Number.isFinite(candle.close) && candle.close > 0).sort((a, b) => a.openTimeMs - b.openTimeMs);
 }
+var CONTRACT_RULES_TTL_MS2 = 60 * 6e4;
+var contractRulesCache = /* @__PURE__ */ new Map();
+async function readBitgetContractRules(symbol2) {
+  const key3 = symbol2.toUpperCase();
+  const hit = contractRulesCache.get(key3);
+  if (hit && hit.expiresAt > Date.now()) return hit.rules;
+  try {
+    const payload2 = await publicJson(
+      `https://api.bitget.com/api/v2/mix/market/contracts?symbol=${encodeURIComponent(key3)}&productType=USDT-FUTURES`
+    );
+    const row5 = Array.isArray(payload2.data) ? payload2.data[0] : null;
+    const quantityStep = finite61(row5?.sizeMultiplier);
+    const minimumQuantity = finite61(row5?.minTradeNum);
+    const minimumNotionalUsdt = finite61(row5?.minTradeUSDT);
+    if (quantityStep === null || quantityStep <= 0 || minimumQuantity === null || minimumQuantity <= 0) return null;
+    const pricePlace = finite61(row5?.pricePlace) ?? 0;
+    const priceEndStep = finite61(row5?.priceEndStep) ?? 1;
+    const priceStep = priceEndStep > 0 ? priceEndStep * 10 ** -pricePlace : 0;
+    const rules2 = {
+      symbol: key3,
+      quantityStep,
+      minimumQuantity,
+      minimumNotionalUsdt: minimumNotionalUsdt !== null && minimumNotionalUsdt > 0 ? minimumNotionalUsdt : 0,
+      priceStep: Number.isFinite(priceStep) && priceStep > 0 ? priceStep : 0
+    };
+    contractRulesCache.set(key3, { rules: rules2, expiresAt: Date.now() + CONTRACT_RULES_TTL_MS2 });
+    return rules2;
+  } catch {
+    return null;
+  }
+}
+function cryptoPilotBitgetQuantity(input) {
+  const { entry, orderKrw, krwPerUsdt, rules: rules2 } = input;
+  if (!rules2 || !Number.isFinite(entry) || entry <= 0) return null;
+  if (!Number.isFinite(orderKrw) || orderKrw <= 0) return null;
+  if (krwPerUsdt === null || !Number.isFinite(krwPerUsdt) || krwPerUsdt <= 0) return null;
+  const notionalUsdt = orderKrw / krwPerUsdt;
+  if (notionalUsdt < rules2.minimumNotionalUsdt) return null;
+  const raw = notionalUsdt / entry;
+  const steps = Math.floor(raw / rules2.quantityStep + 1e-9);
+  const quantity3 = steps * rules2.quantityStep;
+  if (!Number.isFinite(quantity3) || quantity3 < rules2.minimumQuantity) return null;
+  return Number(quantity3.toFixed(10));
+}
+function snapProtectionPrices(input) {
+  const { entry, step, long } = input;
+  if (!(step > 0) || !(entry > 0)) return null;
+  const snap = (value2) => Number((Math.round(value2 / step) * step).toFixed(10));
+  let stop = snap(input.stop);
+  let target = snap(input.target);
+  if (long) {
+    if (!(stop < entry)) stop = snap(entry - step);
+    if (!(target > entry)) target = snap(entry + step);
+    if (!(stop > 0) || !(stop < entry) || !(target > entry)) return null;
+  } else {
+    if (!(stop > entry)) stop = snap(entry + step);
+    if (!(target < entry)) target = snap(entry - step);
+    if (!(stop > entry) || !(target > 0) || !(target < entry)) return null;
+  }
+  return { stopPrice: stop, targetPrices: [target] };
+}
 async function signedRequest(request, baseUrl3) {
   const query = request.query ? request.query.replace(/^\?/u, "") : "";
   const response = await fetch(`${baseUrl3}${request.path}${query ? `?${query}` : ""}`, {
     method: request.method,
     headers: request.headers,
     body: request.body,
-    redirect: "error"
+    redirect: "error",
+    // 공개 요청과 달리 사설 요청에는 타임아웃이 없었다. 한 연결이 멈추면 tick 이
+    // 90초 워치독까지 매달려 그 사이 모든 신호 평가가 밀린다.
+    signal: AbortSignal.timeout(CRYPTO_AUTO_PILOT_HTTP_TIMEOUT_MS)
   });
   if (!response.ok) throw new Error(`CRYPTO_PILOT_PRIVATE_HTTP_${response.status}`);
   return response.json();
@@ -92484,19 +93042,50 @@ async function readCryptoPilotBalances(exchange, credentials, adapters, fxKrwPer
     return null;
   }
 }
+var krwPerUsdtCache = null;
+var KRW_PER_USDT_FRESH_MS = 10 * 6e4;
+var KRW_PER_USDT_MAX_STALE_MS = 30 * 6e4;
 async function readKrwPerUsdt() {
+  const now = Date.now();
+  if (krwPerUsdtCache && now - krwPerUsdtCache.atMs < KRW_PER_USDT_FRESH_MS) {
+    return krwPerUsdtCache.rate;
+  }
   try {
     const rows6 = await publicJson("https://api.upbit.com/v1/ticker?markets=KRW-USDT");
     const row5 = Array.isArray(rows6) ? rows6[0] : null;
     const price = finite61(row5?.trade_price);
-    return price !== null && price > 0 ? price : null;
+    if (price !== null && price > 0) {
+      krwPerUsdtCache = { rate: price, atMs: now };
+      return price;
+    }
   } catch {
-    return null;
+  }
+  if (krwPerUsdtCache && now - krwPerUsdtCache.atMs <= KRW_PER_USDT_MAX_STALE_MS) {
+    return krwPerUsdtCache.rate;
+  }
+  return null;
+}
+var recentPlanForSymbol = (plans, symbol2, nowMs) => plans.some((plan) => plan.symbol.toUpperCase() === symbol2.toUpperCase() && pilotAttempted(plan) && nowMs - Date.parse(plan.createdAt) < CRYPTO_AUTO_PILOT_SYMBOL_COOLDOWN_MS);
+var pilotAttempted = (plan) => plan.state !== "APPROVAL_PENDING" && plan.state !== "EXPIRED";
+var kstDayKey2 = (value2) => {
+  const ms = typeof value2 === "number" ? value2 : Date.parse(value2);
+  return new Date(ms + 9 * 60 * 6e4).toISOString().slice(0, 10);
+};
+async function fireCryptoPilotAlert(notify, event2) {
+  if (!notify) return;
+  try {
+    await notify(event2);
+  } catch {
   }
 }
-var recentPlanForSymbol = (plans, symbol2, nowMs) => plans.some((plan) => plan.symbol.toUpperCase() === symbol2.toUpperCase() && nowMs - Date.parse(plan.createdAt) < CRYPTO_AUTO_PILOT_SYMBOL_COOLDOWN_MS);
+function cryptoPilotAlertKindForOrderState(state2) {
+  const normalized = String(state2 ?? "").toUpperCase();
+  if (normalized === "FILLED") return "DONE";
+  if (normalized === "SUBMITTED" || normalized === "ACCEPTED" || normalized === "PARTIALLY_FILLED" || normalized === "CANCEL_REQUESTED") return "ACCEPTED";
+  return "FAILED";
+}
 var CRYPTO_AUTO_PILOT_PLAN_MARKER = "CRYPTO_PILOT_CLOSED_CANDLE_ONLY";
-var plansCreatedToday = (plans, nowMs) => plans.filter((plan) => plan.strategyId === CRYPTO_AUTO_PILOT_STRATEGY_ID && (plan.signalReasons ?? []).includes(CRYPTO_AUTO_PILOT_PLAN_MARKER) && new Date(plan.createdAt).toISOString().slice(0, 10) === new Date(nowMs).toISOString().slice(0, 10)).length;
+var plansCreatedToday = (plans, nowMs) => plans.filter((plan) => plan.strategyId === CRYPTO_AUTO_PILOT_STRATEGY_ID && (plan.signalReasons ?? []).includes(CRYPTO_AUTO_PILOT_PLAN_MARKER) && pilotAttempted(plan) && kstDayKey2(plan.createdAt) === kstDayKey2(nowMs)).length;
 async function runCryptoAutoPilotTick(input) {
   const nowMs = input.nowMs ?? Date.now();
   const policy = await input.repository.getPolicy(input.userId);
@@ -92514,7 +93103,8 @@ async function runCryptoAutoPilotTick(input) {
     execution: input.execution,
     userId: input.userId,
     nowMs,
-    price: input.spotPrice
+    price: input.spotPrice,
+    notify: input.notify
   });
   if (exitGuard.status === "EXIT_REQUESTED" || exitGuard.status === "EXIT_FAILED") {
     return {
@@ -92560,7 +93150,39 @@ async function runCryptoAutoPilotTick(input) {
       continue;
     }
     const orderKrw = Math.min(CRYPTO_AUTO_PILOT_ORDER_KRW, arm.maximumOrderKrw);
-    const quantity3 = lane.exchange === "upbit" ? orderKrw / signal.entry : Math.max(1, Math.floor(orderKrw * 3 / signal.entry));
+    let quantity3;
+    let protection = {
+      stopPrice: signal.stopPrice,
+      targetPrices: signal.targetPrices
+    };
+    if (lane.exchange === "upbit") {
+      quantity3 = Number((orderKrw / signal.entry).toFixed(8));
+    } else {
+      const rules2 = input.contractRules ? await input.contractRules(lane.symbol) : null;
+      const sized = cryptoPilotBitgetQuantity({
+        entry: signal.entry,
+        orderKrw,
+        krwPerUsdt: input.krwPerUsdt ?? null,
+        rules: rules2
+      });
+      if (sized === null) {
+        attempts.push({ lane: label, outcome: "SIZED_BELOW_MINIMUM" });
+        continue;
+      }
+      quantity3 = sized;
+      const snapped = snapProtectionPrices({
+        entry: signal.entry,
+        stop: signal.stopPrice,
+        target: signal.targetPrices.at(-1) ?? signal.entry,
+        step: rules2?.priceStep ?? 0,
+        long: signal.side !== "short"
+      });
+      if (!snapped) {
+        attempts.push({ lane: label, outcome: "PROTECTION_PRICE_STEP_UNAVAILABLE" });
+        continue;
+      }
+      protection = snapped;
+    }
     const planInput = {
       exchange: lane.exchange,
       accountMode: "live",
@@ -92573,8 +93195,11 @@ async function runCryptoAutoPilotTick(input) {
       quantity: lane.exchange === "upbit" ? Number(quantity3.toFixed(8)) : quantity3,
       quoteAmount: lane.exchange === "upbit" ? orderKrw : null,
       estimatedKrw: orderKrw,
-      stopPrice: signal.stopPrice,
-      targetPrices: signal.targetPrices,
+      // 진입가를 남겨야 보호주문(손절<진입<익절) 방향 검증과 화면 표시가 실제값을 쓴다.
+      entryPrice: signal.entry,
+      limitPrice: null,
+      stopPrice: protection.stopPrice,
+      targetPrices: protection.targetPrices,
       splitRatios: [1],
       leverage: lane.exchange === "bitget" ? 3 : null,
       marginMode: lane.exchange === "bitget" ? "isolated" : null,
@@ -92585,6 +93210,7 @@ async function runCryptoAutoPilotTick(input) {
       signalReasons: [...signal.reasons, "CRYPTO_PILOT_CLOSED_CANDLE_ONLY"],
       marketSnapshot: {
         observedAt: new Date(nowMs).toISOString(),
+        currentPrice: signal.entry,
         dataDelayMs: 3e3,
         oneMinuteMovePercent: 0,
         spreadPercent: 0.1,
@@ -92604,19 +93230,71 @@ async function runCryptoAutoPilotTick(input) {
       const created = await input.automation.createPlan(input.userId, planInput, policy, false);
       if (!created.plan) {
         attempts.push({ lane: label, outcome: "PLAN_BLOCKED", blockCodes: created.decision.blockCodes });
+        await fireCryptoPilotAlert(input.notify, {
+          kind: "FAILED",
+          lane: lane.exchange === "upbit" ? "spot" : "futures",
+          action: "ENTRY",
+          symbol: lane.symbol,
+          side: signal.side === "short" ? "short" : "long",
+          price: signal.entry,
+          quantity: quantity3,
+          amountKrw: orderKrw,
+          reason: (created.decision.blockCodes ?? []).join(",") || "PLAN_BLOCKED",
+          atMs: nowMs
+        });
         continue;
       }
       const plan = created.duplicate || created.plan.state !== "APPROVAL_PENDING" ? created.plan : await input.automation.beginAutomaticPlan(input.userId, created.plan.id);
       if (plan.state !== "SUBMITTED") {
         attempts.push({ lane: label, outcome: `PLAN_STATE_${plan.state}`, planId: plan.id });
+        await fireCryptoPilotAlert(input.notify, {
+          kind: "FAILED",
+          lane: lane.exchange === "upbit" ? "spot" : "futures",
+          action: "ENTRY",
+          symbol: lane.symbol,
+          side: signal.side === "short" ? "short" : "long",
+          price: signal.entry,
+          quantity: quantity3,
+          amountKrw: orderKrw,
+          reason: `PLAN_STATE_${plan.state}`,
+          planId: plan.id,
+          atMs: nowMs
+        });
         continue;
       }
       const { order } = await input.automation.createOrder(input.userId, plan);
       const executed = await input.execution.execute(input.userId, plan, order);
       attempts.push({ lane: label, outcome: `EXECUTED_${executed.state}`, planId: plan.id });
+      await fireCryptoPilotAlert(input.notify, {
+        kind: cryptoPilotAlertKindForOrderState(executed.state),
+        lane: lane.exchange === "upbit" ? "spot" : "futures",
+        action: "ENTRY",
+        symbol: lane.symbol,
+        side: signal.side === "short" ? "short" : "long",
+        price: signal.entry,
+        quantity: quantity3,
+        amountKrw: orderKrw,
+        // 실패/결과불명 알림에는 원인 1줄이 반드시 들어간다.
+        reason: executed.state === "FILLED" ? null : executed.lastErrorCode ?? `ORDER_STATE_${executed.state}`,
+        planId: plan.id,
+        atMs: nowMs
+      });
       return { status: "ORDERED", attempts };
     } catch (error) {
-      attempts.push({ lane: label, outcome: `ERROR:${error instanceof Error ? error.message.split(":")[0] : "UNKNOWN"}` });
+      const code = error instanceof Error ? error.message.split(":")[0] : "UNKNOWN";
+      attempts.push({ lane: label, outcome: `ERROR:${code}` });
+      await fireCryptoPilotAlert(input.notify, {
+        kind: "FAILED",
+        lane: lane.exchange === "upbit" ? "spot" : "futures",
+        action: "ENTRY",
+        symbol: lane.symbol,
+        side: signal.side === "short" ? "short" : "long",
+        price: signal.entry,
+        quantity: quantity3,
+        amountKrw: orderKrw,
+        reason: code,
+        atMs: nowMs
+      });
     }
   }
   return { status: attempts.some((row5) => row5.outcome.startsWith("ERROR")) ? "BLOCKED" : "NO_SIGNAL", attempts };
@@ -92633,76 +93311,127 @@ async function startCryptoAutoPilot(input) {
   } = await Promise.resolve().then(() => (init_trade_exchange_adapters_service(), trade_exchange_adapters_service_exports));
   const { decryptTradingCredentials: decryptTradingCredentials2 } = await Promise.resolve().then(() => (init_trade_credential_vault_service(), trade_credential_vault_service_exports));
   let running = false;
+  const notify = async (event2) => {
+    const { deliverCryptoPilotAlert: deliverCryptoPilotAlert2 } = await Promise.resolve().then(() => (init_crypto_pilot_alert_service(), crypto_pilot_alert_service_exports));
+    const result2 = await deliverCryptoPilotAlert2(event2);
+    if (!result2.ok) {
+      log("ALERT_NOT_SENT", {
+        kind: event2.kind,
+        lane: event2.lane,
+        symbol: event2.symbol,
+        skipped: result2.skipped ?? null,
+        errorCode: result2.errorCode ?? null
+      });
+    }
+  };
   const runTickOnce = async () => {
     const fx = await readKrwPerUsdt();
     for (const userId of input.userIds) {
-      const repository = input.repositoryFor?.(userId) ?? createServiceRoleTradingRepository2(userId);
-      const automation = new TradeAutomationService(repository);
-      const execution = new TradeExecutionService(repository);
-      const result2 = await runCryptoAutoPilotTick({
-        repository,
-        automation,
-        execution,
-        userId,
-        spotPrice: async (symbol2) => {
-          try {
-            const candles = await readUpbitCandles(symbol2);
-            return candles.at(-1)?.close ?? null;
-          } catch {
-            return null;
-          }
-        },
-        balances: async (lane) => {
-          if (fx === null) return null;
-          const connection = await repository.getConnection(userId, lane.exchange);
-          if (!connection?.encryptedCredentials) return null;
-          const credentials = decryptTradingCredentials2(connection.encryptedCredentials);
-          return readCryptoPilotBalances(
-            lane.exchange,
-            credentials,
-            {
-              upbitAccounts: (value2) => prepareUpbitAccounts2(value2),
-              bitgetAccount: (value2) => prepareBitgetAccount2(value2)
-            },
-            fx
-          );
-        }
+      try {
+        const repository = input.repositoryFor?.(userId) ?? createServiceRoleTradingRepository2(userId);
+        const automation = new TradeAutomationService(repository);
+        const execution = new TradeExecutionService(repository);
+        const result2 = await runCryptoAutoPilotTick({
+          repository,
+          automation,
+          execution,
+          userId,
+          spotPrice: async (symbol2) => {
+            const ticker = await readUpbitPrice(symbol2);
+            if (ticker !== null) return ticker;
+            try {
+              const candles = await readUpbitCandles(symbol2);
+              return candles.at(-1)?.close ?? null;
+            } catch {
+              return null;
+            }
+          },
+          // 레인 단위 상한: 공급자 지연이 누적돼 tick 전체가 타임아웃되는 것을 막는다.
+          candles: async (lane) => withTimeout2(
+            lane.exchange === "upbit" ? readUpbitCandles(lane.symbol) : readBitgetCandles(lane.symbol),
+            CRYPTO_AUTO_PILOT_LANE_TIMEOUT_MS,
+            "CRYPTO_PILOT_LANE_TIMEOUT"
+          ),
+          balances: async (lane) => {
+            if (lane.exchange === "bitget" && fx === null) return null;
+            const connection = await repository.getConnection(userId, lane.exchange);
+            if (!connection?.encryptedCredentials) return null;
+            const credentials = decryptTradingCredentials2(connection.encryptedCredentials);
+            return readCryptoPilotBalances(
+              lane.exchange,
+              credentials,
+              {
+                upbitAccounts: (value2) => prepareUpbitAccounts2(value2),
+                bitgetAccount: (value2) => prepareBitgetAccount2(value2)
+              },
+              fx ?? 1
+            );
+          },
+          krwPerUsdt: fx,
+          contractRules: readBitgetContractRules,
+          notify
+        });
+        if (result2.status !== "NO_ARM") log(result2.status, { userId: userId.slice(0, 8), result: result2 });
+      } catch (error) {
+        log("tick failed", {
+          userId: userId.slice(0, 8),
+          error: error instanceof Error ? error.message.split(":")[0] : "UNKNOWN"
+        });
+      }
+    }
+  };
+  const runWithBudget = async (label, body, onSettled) => {
+    const startedAt = Date.now();
+    const work = body();
+    work.catch(() => {
+    });
+    let watchdog;
+    const overBudget = new Promise((resolve21) => {
+      watchdog = setTimeout(() => resolve21("OVER_BUDGET"), CRYPTO_AUTO_PILOT_TICK_TIMEOUT_MS);
+      watchdog.unref?.();
+    });
+    const settled = work.then(() => "SETTLED", () => "FAILED");
+    try {
+      const outcome = await Promise.race([settled, overBudget]);
+      if (outcome === "OVER_BUDGET") {
+        log("tick over budget", {
+          kind: label,
+          elapsedMs: Date.now() - startedAt,
+          budgetMs: CRYPTO_AUTO_PILOT_TICK_TIMEOUT_MS
+        });
+        return;
+      }
+      if (outcome === "FAILED") {
+        const error = await work.then(() => null, (reason) => reason);
+        log("tick failed", {
+          kind: label,
+          error: error instanceof Error ? error.message.split(":")[0] : "UNKNOWN"
+        });
+      }
+    } finally {
+      if (watchdog) clearTimeout(watchdog);
+      void work.finally(onSettled).catch(() => {
       });
-      if (result2.status !== "NO_ARM") log(result2.status, { userId: userId.slice(0, 8), result: result2 });
     }
   };
   const tick = async () => {
-    if (running) return;
-    running = true;
-    let watchdog;
-    try {
-      await Promise.race([
-        runTickOnce(),
-        new Promise((_, reject) => {
-          watchdog = setTimeout(
-            () => reject(new Error("CRYPTO_PILOT_TICK_TIMEOUT")),
-            CRYPTO_AUTO_PILOT_TICK_TIMEOUT_MS
-          );
-          watchdog.unref?.();
-        })
-      ]);
-    } catch (error) {
-      log("tick failed", { error: error instanceof Error ? error.message.split(":")[0] : "UNKNOWN" });
-    } finally {
-      if (watchdog) clearTimeout(watchdog);
-      running = false;
+    if (running) {
+      log("tick skipped", { kind: "tick", reason: "STILL_RUNNING" });
+      return;
     }
+    running = true;
+    await runWithBudget("tick", runTickOnce, () => {
+      running = false;
+    });
   };
   await tick();
   const timer = setInterval(tick, input.intervalMs ?? CRYPTO_AUTO_PILOT_INTERVAL_MS);
   timer.unref?.();
   let exitRunning = false;
   let exitTicks = 0;
-  const exitTick = async () => {
-    if (exitRunning) return;
-    exitRunning = true;
-    try {
-      for (const userId of input.userIds) {
+  const exitBody = async () => {
+    for (const userId of input.userIds) {
+      try {
         const repository = input.repositoryFor?.(userId) ?? createServiceRoleTradingRepository2(userId);
         const automation = new TradeAutomationService(repository);
         const execution = new TradeExecutionService(repository);
@@ -92712,13 +93441,16 @@ async function startCryptoAutoPilot(input) {
           execution,
           userId,
           price: async (symbol2) => {
+            const ticker = await readUpbitPrice(symbol2);
+            if (ticker !== null) return ticker;
             try {
               const candles = await readUpbitCandles(symbol2);
               return candles.at(-1)?.close ?? null;
             } catch {
               return null;
             }
-          }
+          },
+          notify
         });
         if (result2.status === "EXIT_REQUESTED" || result2.status === "EXIT_FAILED") {
           log(result2.status === "EXIT_FAILED" ? "SPOT_EXIT_FAILED" : "SPOT_EXIT_REQUESTED", {
@@ -92728,12 +93460,23 @@ async function startCryptoAutoPilot(input) {
         } else if (exitTicks % 20 === 0) {
           log("SPOT_EXIT_WATCH", { userId: userId.slice(0, 8), status: result2.status, ticks: exitTicks });
         }
+      } catch (error) {
+        log("exit tick failed", {
+          userId: userId.slice(0, 8),
+          error: error instanceof Error ? error.message.split(":")[0] : "UNKNOWN"
+        });
       }
-    } catch (error) {
-      log("exit tick failed", { error: error instanceof Error ? error.message.split(":")[0] : "UNKNOWN" });
-    } finally {
-      exitRunning = false;
     }
+  };
+  const exitTick = async () => {
+    if (exitRunning) {
+      log("exit tick skipped", { reason: "STILL_RUNNING" });
+      return;
+    }
+    exitRunning = true;
+    await runWithBudget("exit", exitBody, () => {
+      exitRunning = false;
+    });
   };
   const exitIntervalMs = input.exitIntervalMs ?? CRYPTO_AUTO_PILOT_EXIT_INTERVAL_MS;
   const exitTimer = setInterval(() => {
@@ -92755,18 +93498,49 @@ async function runCryptoSpotExitGuard(input) {
   const pilotPlans = plans.filter((plan) => plan.strategyId === CRYPTO_AUTO_PILOT_STRATEGY_ID && (plan.signalReasons ?? []).includes(CRYPTO_AUTO_PILOT_PLAN_MARKER) && plan.exchange === "upbit" && plan.accountMode === "live" && plan.side === "buy" && plan.reduceOnly !== true);
   const exits = [];
   let openCount = 0;
+  const lastPriceBySymbol = /* @__PURE__ */ new Map();
+  if (input.price) {
+    const symbols = [...new Set(pilotPlans.map((plan) => plan.symbol))];
+    await Promise.all(symbols.map(async (symbol2) => {
+      try {
+        lastPriceBySymbol.set(symbol2, await withTimeout2(
+          Promise.resolve(input.price(symbol2)),
+          CRYPTO_AUTO_PILOT_LANE_TIMEOUT_MS,
+          "CRYPTO_PILOT_EXIT_PRICE_TIMEOUT"
+        ));
+      } catch {
+        lastPriceBySymbol.set(symbol2, null);
+      }
+    }));
+  }
   for (const plan of pilotPlans) {
     const entry = orders.find((order) => order.planId === plan.id && order.state === "FILLED" && order.filledQuantity > 0);
     if (!entry) continue;
-    const alreadyExited = orders.some((order) => order.state !== "REJECTED" && order.createdAt > entry.createdAt && plans.some((candidate) => candidate.id === order.planId && candidate.strategyId === CRYPTO_AUTO_PILOT_STRATEGY_ID && candidate.reduceOnly === true && candidate.symbol.toUpperCase() === plan.symbol.toUpperCase()));
-    if (alreadyExited) continue;
+    const exitPlanExists = (candidate) => candidate.strategyId === CRYPTO_AUTO_PILOT_STRATEGY_ID && candidate.reduceOnly === true && candidate.symbol.toUpperCase() === plan.symbol.toUpperCase() && Date.parse(candidate.createdAt) > Date.parse(entry.createdAt);
+    const lastExitPlan = plans.filter(exitPlanExists).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
+    if (lastExitPlan) {
+      const exitCompleted = orders.some((order) => order.planId === lastExitPlan.id && order.state !== "REJECTED");
+      const retryDue = nowMs - Date.parse(lastExitPlan.createdAt) >= EXIT_RETRY_INTERVAL_MS;
+      if (exitCompleted || !retryDue) continue;
+    }
     openCount += 1;
-    const last3 = input.price ? await input.price(plan.symbol) : null;
+    const last3 = lastPriceBySymbol.get(plan.symbol) ?? null;
     if (last3 === null || !Number.isFinite(last3) || last3 <= 0) {
       exits.push({
         symbol: plan.symbol,
         side: "sell",
         reason: "PRICE_UNAVAILABLE",
+        quantity: entry.filledQuantity,
+        outcome: "SKIPPED"
+      });
+      continue;
+    }
+    const exitNotionalKrw = entry.filledQuantity * last3;
+    if (exitNotionalKrw < UPBIT_MINIMUM_ORDER_KRW) {
+      exits.push({
+        symbol: plan.symbol,
+        side: "sell",
+        reason: "BELOW_EXCHANGE_MINIMUM",
         quantity: entry.filledQuantity,
         outcome: "SKIPPED"
       });
@@ -92806,7 +93580,11 @@ async function runCryptoSpotExitGuard(input) {
       executionMode: "automatic",
       estimatedSlippagePercent: 0.05,
       averageSpreadPercent: 0.1,
-      signalReasons: [reason, "CRYPTO_PILOT_SPOT_EXIT_GUARD"],
+      // 자동 청산은 "어느 진입 포지션을 줄이는가"를 계보로 증명해야 한다
+      // (execution.beginSubmissionIntent → assertAutomaticLivePositionIsolation).
+      // 이 사유가 없으면 매도가 BACKGROUND_LIVE_CANONICAL_EXIT_OWNERSHIP_REQUIRED 로
+      // 거부되어 현물 자동청산이 영원히 실행되지 않는다.
+      signalReasons: [reason, "CRYPTO_PILOT_SPOT_EXIT_GUARD", `AUTO_EXIT_ENTRY_PLAN:${plan.id}`],
       marketSnapshot: {
         observedAt: new Date(nowMs).toISOString(),
         dataDelayMs: 3e3,
@@ -92827,12 +93605,24 @@ async function runCryptoSpotExitGuard(input) {
     try {
       const created = await input.automation.createPlan(input.userId, exitInput, policy, false);
       if (!created.plan) {
+        const codes = (created.decision.blockCodes ?? []).join(",") || "PLAN_BLOCKED";
         exits.push({
           symbol: plan.symbol,
           side: "sell",
           reason,
           quantity: entry.filledQuantity,
-          outcome: `PLAN_BLOCKED:${(created.decision.blockCodes ?? []).join(",")}`
+          outcome: `PLAN_BLOCKED:${codes}`
+        });
+        await fireCryptoPilotAlert(input.notify, {
+          kind: "FAILED",
+          lane: "spot",
+          action: "EXIT",
+          symbol: plan.symbol,
+          price: last3,
+          quantity: entry.filledQuantity,
+          reason: `${reason}:${codes}`,
+          planId: plan.id,
+          atMs: nowMs
         });
         continue;
       }
@@ -92846,6 +93636,17 @@ async function runCryptoSpotExitGuard(input) {
           outcome: `PLAN_STATE_${submitted.state}`,
           planId: submitted.id
         });
+        await fireCryptoPilotAlert(input.notify, {
+          kind: "FAILED",
+          lane: "spot",
+          action: "EXIT",
+          symbol: plan.symbol,
+          price: last3,
+          quantity: entry.filledQuantity,
+          reason: `${reason}:PLAN_STATE_${submitted.state}`,
+          planId: submitted.id,
+          atMs: nowMs
+        });
         continue;
       }
       const { order } = await input.automation.createOrder(input.userId, submitted);
@@ -92858,14 +93659,37 @@ async function runCryptoSpotExitGuard(input) {
         outcome: `EXECUTED_${executed.state}`,
         planId: submitted.id
       });
+      await fireCryptoPilotAlert(input.notify, {
+        kind: cryptoPilotAlertKindForOrderState(executed.state),
+        lane: "spot",
+        action: "EXIT",
+        symbol: plan.symbol,
+        price: last3,
+        quantity: entry.filledQuantity,
+        reason: executed.state === "FILLED" ? reason : `${reason}:${executed.lastErrorCode ?? `ORDER_STATE_${executed.state}`}`,
+        planId: submitted.id,
+        atMs: nowMs
+      });
       return { status: "EXIT_REQUESTED", exits };
     } catch (error) {
+      const code = error instanceof Error ? error.message.split(":")[0] : "UNKNOWN";
       exits.push({
         symbol: plan.symbol,
         side: "sell",
         reason,
         quantity: entry.filledQuantity,
-        outcome: `ERROR:${error instanceof Error ? error.message.split(":")[0] : "UNKNOWN"}`
+        outcome: `ERROR:${code}`
+      });
+      await fireCryptoPilotAlert(input.notify, {
+        kind: "FAILED",
+        lane: "spot",
+        action: "EXIT",
+        symbol: plan.symbol,
+        price: last3,
+        quantity: entry.filledQuantity,
+        reason: `${reason}:${code}`,
+        planId: plan.id,
+        atMs: nowMs
       });
       return { status: "EXIT_FAILED", exits };
     }
@@ -92875,6 +93699,7 @@ async function runCryptoSpotExitGuard(input) {
 }
 
 // src/services/telegram-intelligence-worker.service.ts
+init_logger();
 import path13 from "node:path";
 import { constants as fileConstants } from "node:fs";
 import { lstat as lstat9, mkdir as mkdir15, open as open12, rename as rename9 } from "node:fs/promises";
@@ -92972,6 +93797,9 @@ function dueTelegramIntelligenceReports(now, audience) {
   }
   return due.filter((plan) => plan.destinations.length > 0);
 }
+
+// src/services/telegram-market-brief.service.ts
+init_logger();
 
 // src/services/telegram-signal-message-v2.service.ts
 var SIGNAL_SPLIT_V2 = Object.freeze({ buy: Object.freeze([30, 30, 40]), sell: Object.freeze([30, 30, 40]) });
@@ -93428,6 +94256,7 @@ function aGradeWatchLines(lanes) {
 }
 
 // src/services/telegram-market-brief.service.ts
+init_telegram_notification_service();
 var BRIEF_TIMEOUT_MS = 8e3;
 var STOCK_ROOMS2 = ["stocks-kr", "stocks-us"];
 var CRYPTO_ROOMS = ["coins-spot", "coins-futures"];
@@ -93719,6 +94548,9 @@ function buildTelegramMarketBriefInput(input) {
     buttons
   };
 }
+
+// src/services/telegram-intelligence-worker.service.ts
+init_telegram_notification_service();
 
 // src/services/alert-delivery-rules.service.ts
 var WORDING_PATTERNS = [
@@ -94283,14 +95115,18 @@ function startTelegramIntelligenceWorker() {
 }
 
 // src/services/signal-intelligence-telegram-subscriber.service.ts
+init_logger();
 import path15 from "node:path";
 import { constants as fileConstants3 } from "node:fs";
 import { lstat as lstat10, open as open14, mkdir as mkdir17, rename as rename11 } from "node:fs/promises";
+init_telegram_notification_service();
 
 // src/services/telegram-v3-signal-followup.service.ts
+init_logger();
 import path14 from "node:path";
 import { constants as fileConstants2 } from "node:fs";
 import { mkdir as mkdir16, open as open13, readFile as readFile22, rename as rename10 } from "node:fs/promises";
+init_telegram_notification_service();
 var DEFAULT_INTERVAL_MS3 = 6e4;
 var MAX_ENTRIES = 500;
 var MAX_STATE_BYTES = 2097152;
@@ -95493,6 +96329,8 @@ async function sendAiWatchWithDurableReceipt(store2, dedupeKey, alert, now, deli
 }
 
 // src/services/signal-intelligence-ai-watch.service.ts
+init_telegram_notification_service();
+init_logger();
 var SIGNAL_URL = "http://127.0.0.1:8790/v1/signals";
 var RESCAN_URL = "http://127.0.0.1:8790/internal/rescan";
 var DEFAULT_INTERVAL_MS5 = 12e4;

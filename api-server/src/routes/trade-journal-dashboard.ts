@@ -193,8 +193,10 @@ router.get('/journal-dashboard', async (req: any, res: any) => {
     // 3) 보유 포지션 — 읽기 전용 계산. 실패하면 blocker만 남기고 비운다.
     let positions: any[] = [];
     let positionsBlocker: string | null = null;
+    let unreconcilablePlanCount = 0;
     try {
       const holdings = paperTradingHoldings(plans as any, orders as any, 'automatic');
+      unreconcilablePlanCount = (holdings as any).unreconcilablePlanCount ?? 0;
       positions = (holdings.items ?? [])
         .filter((row: any) => (laneFilter ? laneOfMarket(row.market) === laneFilter : true))
         .map((row: any) => ({
@@ -247,7 +249,7 @@ router.get('/journal-dashboard', async (req: any, res: any) => {
             ? `청산 ${pnlKnown.length}건은 표본이 적어 승률을 참고용으로만 보세요.`
             : null,
       },
-      positions: { items: positions, blocker: positionsBlocker, readOnly: true },
+      positions: { items: positions, blocker: positionsBlocker, unreconcilablePlanCount, readOnly: true },
       trades: pageTrades,
       journalBlockers,
       orderSubmitted: false,

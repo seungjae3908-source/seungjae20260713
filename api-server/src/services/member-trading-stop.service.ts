@@ -11,7 +11,9 @@
  */
 import type { TradingOrder, TradingPlan, TradingPolicy } from './trade-automation.types';
 
-const FILLED_STATES = new Set(['PARTIALLY_FILLED', 'FILLED']);
+// 부분체결 후 취소도 체결분은 실제 소유/청산 수량이다. 빼면 남은 수량이
+// 과대 계산되어 청산 주문이 초과 접수된다.
+const FILLED_STATES = new Set(['PARTIALLY_FILLED', 'FILLED', 'CANCELED', 'CANCELLED', 'EXPIRED']);
 const EXIT_PARENT_PREFIX = 'AUTO_EXIT_ENTRY_PLAN:';
 const EPSILON = 1e-8;
 
@@ -49,6 +51,7 @@ export type ActiveAutomaticPosition = {
 export function activeAutomaticPositions(
   plans: readonly TradingPlan[],
   orders: readonly TradingOrder[],
+  accountMode: 'live' | 'paper' | 'all' = 'live',
 ): ActiveAutomaticPosition[] {
   const fillsByPlan = new Map<string, { quantity: number; priceSum: number; priceQty: number }>();
   for (const order of orders) {
@@ -76,6 +79,9 @@ export function activeAutomaticPositions(
 
   return plans.flatMap((plan) => {
     if (!isAutomaticEntryPlan(plan)) return [];
+    // 기본은 실계좌 기준이다. 모의 계획까지 섞으면 차트의 '자동 진입 보유'
+    // 표시에 10월 모의 체결이 현재 보유처럼 뜬다(실측: 20건).
+    if (accountMode !== 'all' && plan.accountMode !== accountMode) return [];
     const fill = fillsByPlan.get(plan.id);
     if (!fill || fill.quantity <= EPSILON) return [];
     const remaining = fill.quantity - (exitedByEntry.get(plan.id) ?? 0);

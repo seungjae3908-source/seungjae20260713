@@ -2532,11 +2532,23 @@ router.post('/run', async (req: AuthenticatedRequest, res) => {
           orderSubmitted: false, liveGateChangedByThisRequest: false,
         });
       }
+      // '자동 ON' 이 곧 '실주문이 나간다' 는 뜻은 아니다. 실진입 게이트 상태를
+      // 같은 응답에 실어 화면이 '작동 중' 만 크게 띄우고 실제로는 아무 주문도
+      // 나가지 않는 상태를 숨기지 않게 한다.
+      const liveGate = sanitizedAutomaticRuntimeHealth();
       return res.json({
         ok: true, running: true, market: scopedMarket, alreadyRunning: started.alreadyRunning,
         policy: started.policy,
         auditRecorded: started.auditRecorded ?? false, auditStorage: started.auditStorage ?? null,
         orderSubmitted: false, liveGateChangedByThisRequest: false,
+        liveGate: {
+          armPresent: liveGate.liveEntryArmPresent,
+          warmupComplete: liveGate.liveEntryWarmupComplete,
+          entriesArmed: liveGate.liveEntriesArmed,
+          newEntriesFailClosed: liveGate.newEntriesFailClosed,
+          marketScope: liveGate.liveMarketScope,
+          errorCode: liveGate.errorCode,
+        },
         signalPipeline: await readHandoffHealth(),
       });
     }

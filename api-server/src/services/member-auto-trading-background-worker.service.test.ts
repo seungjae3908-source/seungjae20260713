@@ -2319,8 +2319,14 @@ test('live warmup rechecks current provider exposure, open orders, and Bitget on
   });
   const bitgetPlan = { symbol: 'BTCUSDT', side: 'long', exchange: 'bitget', leverage: 7 } as TradingPlan;
   assert.equal(liveProviderSnapshotReadyForAutomaticWarmup(snapshot('toss'), []), true);
+  // 다른 종목의 수동 미체결 주문 하나로 계좌 전체 워밍업을 막지는 않는다.
+  // (그 종목 신규 진입은 assertAutomaticLiveTargetIsolation 이 막는다)
   assert.equal(liveProviderSnapshotReadyForAutomaticWarmup(snapshot('toss', {
     openOrders: [{ id: 'manual-open', market: 'KR', symbol: '005930', side: 'buy', price: 1, quantity: 1, remainingQuantity: 1, status: 'OPEN' }],
+  }), []), true);
+  // 종목/잔량을 식별할 수 없는 미체결 주문은 계속 fail-closed.
+  assert.equal(liveProviderSnapshotReadyForAutomaticWarmup(snapshot('toss', {
+    openOrders: [{ id: 'unknown-open', market: 'KR', symbol: null, side: 'buy', price: 1, quantity: 1, remainingQuantity: 1, status: 'OPEN' }],
   }), []), false);
   assert.equal(liveProviderSnapshotReadyForAutomaticWarmup(snapshot('toss', {
     positions: [{ market: 'KR', symbol: '005930', quantity: 1, availableQuantity: 1, averageEntryPrice: 1, currentPrice: 1, marketValue: 1, unrealizedPnl: 0, unrealizedPnlPercent: 0, leverage: null, liquidationPrice: null, marginMode: null, side: null }],

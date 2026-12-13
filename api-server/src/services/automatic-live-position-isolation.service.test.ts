@@ -154,3 +154,41 @@ test('bitget hedge mode is allowed for automatic entries, and the opposite side 
   assert.throws(() => assertAutomaticLiveSnapshotIsolation(
     { ...snapshot, positionMode: 'combined_mode' }, []), /POSITION_MODE_UNSUPPORTED/);
 });
+
+test('다른 종목의 수동 미체결 주문은 전체 자동매매를 막지 않고 그 종목 진입만 막는다', () => {
+  const snapshot: any = { provider: 'bitget', connected: true, stale: false, status: 'CONNECTED',
+    errorCode: null, positionMode: 'hedge_mode', positions: [], openOrders: [{
+      id: 'manual-pending', market: 'BITGET', symbol: 'FIGHTUSDT', side: 'SELL',
+      price: 0.043, quantity: 2308, remainingQuantity: 2308, status: 'live',
+    }] };
+  // 계좌 전체 워밍업은 통과한다(대표가 앱에서 직접 넣은 다른 종목 주문 1건).
+  assert.doesNotThrow(() => assertAutomaticLiveSnapshotIsolation(snapshot, []));
+  const btc: any = { ...plan('pending-btc'), exchange: 'bitget', market: 'USDT', symbol: 'BTCUSDT',
+    side: 'long', reduceOnly: false, executionMode: 'automatic',
+    signalReasons: ['CANONICAL_LIVE_AUTO_HANDOFF'] };
+  assert.doesNotThrow(() => assertAutomaticLiveTargetIsolation(snapshot, [], btc));
+  // 같은 종목에 미체결 주문이 남아 있으면 그 종목 신규 진입은 막는다.
+  const fight: any = { ...btc, id: 'pending-fight', symbol: 'FIGHTUSDT' };
+  assert.throws(() => assertAutomaticLiveTargetIsolation(snapshot, [], fight), /OPEN_ORDER_ON_TARGET/);
+  // 종목이나 잔량을 식별할 수 없는 주문은 계속 전체를 막는다(fail-closed).
+  assert.throws(() => assertAutomaticLiveSnapshotIsolation(
+    { ...snapshot, openOrders: [{ ...snapshot.openOrders[0], symbol: null }] }, []), /OPEN_ORDERS_UNRECONCILED/);
+  assert.throws(() => assertAutomaticLiveSnapshotIsolation(
+    { ...snapshot, openOrders: [{ ...snapshot.openOrders[0], remainingQuantity: null }] }, []), /OPEN_ORDERS_UNRECONCILED/);
+});
+
+test('부분체결 후 취소된 주문도 실제 체결분으로 인정한다', () => {
+  const entry = plan('partial-cancel');
+  const partial: TradingOrder = { ...order('partial-cancel-order', entry), state: 'CANCELED', filledQuantity: 0.4 };
+  const owned = canonicalAutomaticLivePositions(completeTradingHistory([entry]),
+    completeTradingHistory([partial]));
+  assert.equal(owned.length, 1);
+  assert.equal(owned[0]!.remainingQuantity, 0.4);
+  // 체결 상태인데 수량이 없는 기록, 또는 체결 수량이 있는 거부 주문은 계속 막는다.
+  assert.throws(() => canonicalAutomaticLivePositions(completeTradingHistory([entry]),
+    completeTradingHistory([{ ...partial, state: 'FILLED', filledQuantity: 0 }])),
+  /FILL_RECONCILIATION_REQUIRED/);
+  assert.throws(() => canonicalAutomaticLivePositions(completeTradingHistory([entry]),
+    completeTradingHistory([{ ...partial, state: 'REJECTED', filledQuantity: 0.4 }])),
+  /FILL_RECONCILIATION_REQUIRED/);
+});

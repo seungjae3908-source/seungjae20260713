@@ -40,7 +40,7 @@ type JournalResponse = {
     recent24hCount: number; runningSince: string | null; runningMs: number | null;
     startCapitalKrw: number | null; totalCapitalKrw: number | null; sampleNote: string | null;
   };
-  positions: { items: JournalPosition[]; blocker: string | null; readOnly: boolean };
+  positions: { items: JournalPosition[]; blocker: string | null; unreconcilablePlanCount?: number | null; readOnly: boolean };
   trades: JournalTrade[];
   journalBlockers?: string[];
 };
@@ -227,6 +227,12 @@ export function TradingDashboard(props: TradingDashboardProps) {
               : `이 시장(${marketLabel})에서 자동매매가 진입한 포지션이 없습니다.`}
           </div>
         )}
+        {/* 대조 불가로 제외한 기록은 숨기지 않고 수를 알린다(수량 증거가 없어 소유로 인정 불가). */}
+        {data?.positions?.unreconcilablePlanCount ? (
+          <p data-testid="tdash-positions-unreconciled" style={{ margin: '6px 0 0', fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted, lineHeight: 1.6 }}>
+            체결 수량 증거가 없어 대조에서 제외한 기록 {data.positions.unreconcilablePlanCount}건이 있습니다(보유로 계산하지 않음).
+          </p>
+        ) : null}
       </div>
 
       {/* 3) 매매내역 */}

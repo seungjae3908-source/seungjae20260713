@@ -8,6 +8,13 @@ import { tradingHistoryComplete } from './trade-history-completeness.service';
 
 export const AUTOMATIC_LIVE_POSITION_ISOLATION_POLICY = 'manual-protected-auto-ledger-v1';
 const TOLERANCE = 1e-8;
+// 체결이 확정된 주문 상태.
+export const EXECUTED_ORDER_STATES: ReadonlySet<string> = new Set(['PARTIALLY_FILLED', 'FILLED']);
+// 부분체결 후 취소/만료는 거래소에서 정상적으로 나오는 결과다. 체결수량이
+// 남아 있으면 그 수량은 실제 소유분이므로 체결로 인정해야 한다. 인정하지 않으면
+// 자동 소유분이 과소 계산되어 청산이 OWNERSHIP_REQUIRED 로 막히고(포지션 방치),
+// 보유 원장도 영구히 UNRESOLVED 로 남는다.
+export const PARTIAL_TERMINAL_ORDER_STATES: ReadonlySet<string> = new Set(['CANCELED', 'CANCELLED', 'EXPIRED']);
 const EXIT_PARENT = 'AUTO_EXIT_ENTRY_PLAN:';
 const symbolKey = (value: string) => value.trim().toUpperCase().replace(/^KRW-/u, '');
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
@@ -44,8 +51,8 @@ export function canonicalAutomaticLivePositions(plans: readonly TradingPlan[], o
       exitsByEntryId.set(parentId, exits);
     }
   }
-  const filled = (order: TradingOrder) => ['PARTIALLY_FILLED', 'FILLED'].includes(order.state)
-    && finite(order.filledQuantity) && order.filledQuantity > TOLERANCE;
+  const filled = (order: TradingOrder) => finite(order.filledQuantity) && order.filledQuantity > TOLERANCE
+    && (EXECUTED_ORDER_STATES.has(order.state) || PARTIAL_TERMINAL_ORDER_STATES.has(order.state));
   const fillsByPlanId = new Map<string, TradingOrder[]>();
   const orderIds = new Set<string>();
   for (const order of orders) {
@@ -54,9 +61,12 @@ export function canonicalAutomaticLivePositions(plans: readonly TradingPlan[], o
     const plan = plansById.get(order.planId);
     if (!plan && order.filledQuantity > TOLERANCE) throw new Error('BACKGROUND_LIVE_CANONICAL_PLAN_MISSING');
     if (plan?.accountMode === 'live' && automatic(plan)) {
-      if (['PARTIALLY_FILLED', 'FILLED'].includes(order.state)
-        && (!finite(order.filledQuantity) || order.filledQuantity <= TOLERANCE)
-        || order.filledQuantity > TOLERANCE && !['PARTIALLY_FILLED', 'FILLED'].includes(order.state)) {
+      const executed = finite(order.filledQuantity) ? order.filledQuantity : 0;
+      const claimsFill = EXECUTED_ORDER_STATES.has(order.state);
+      const partialTerminal = PARTIAL_TERMINAL_ORDER_STATES.has(order.state) && executed > TOLERANCE;
+      // 체결 상태인데 수량이 없거나, 체결 수량이 있는데 상태가 체결/부분체결/
+      // 부분체결취소가 아니면 증거가 모순이다. 이때만 대조 실패로 막는다.
+      if ((claimsFill !== executed > TOLERANCE) && !partialTerminal) {
         throw new Error('BACKGROUND_LIVE_CANONICAL_FILL_RECONCILIATION_REQUIRED');
       }
     }
@@ -164,7 +174,18 @@ export function assertAutomaticLiveSnapshotIsolation(snapshot: CanonicalAccountS
   if (!snapshot.connected || snapshot.stale || snapshot.status !== 'CONNECTED' || snapshot.errorCode != null) {
     throw new Error('BACKGROUND_LIVE_ACCOUNT_SNAPSHOT_NOT_FRESH');
   }
-  if (!Array.isArray(snapshot.openOrders) || snapshot.openOrders.length !== 0) throw new Error('BACKGROUND_LIVE_OPEN_ORDERS_UNRECONCILED');
+  if (!Array.isArray(snapshot.openOrders)) throw new Error('BACKGROUND_LIVE_OPEN_ORDERS_UNAVAILABLE');
+  // 미체결 주문이 하나라도 있으면 전부 차단하는 규칙은 안전해 보이지만,
+  // 대표님이 거래소 앱에서 직접 넣어둔 다른 종목 지정가 1건 때문에 자동매매
+  // 전체가 영구 차단된다(실측: FIGHTUSDT 매도 지정가 → liveEntryWarmupComplete=false).
+  // 종목·잔량을 식별할 수 있는 주문은 그 종목의 신규 진입만 막고(아래
+  // assertAutomaticLiveTargetIsolation), 식별할 수 없는 주문은 계속 전체를 막는다.
+  for (const order of snapshot.openOrders) {
+    if (!symbolKey(String(order.symbol ?? ''))) throw new Error('BACKGROUND_LIVE_OPEN_ORDERS_UNRECONCILED');
+    if (!finite(order.remainingQuantity) || order.remainingQuantity <= TOLERANCE) {
+      throw new Error('BACKGROUND_LIVE_OPEN_ORDERS_UNRECONCILED');
+    }
+  }
   const partition = partitionAutomaticLiveProviderPositions(snapshot, owned);
   if (snapshot.provider === 'bitget') {
     // 롱·숏을 동시에 운용하려면 계정이 hedge_mode 여야 한다(같은 심볼에 롱/숏 공존).
@@ -190,6 +211,13 @@ export function assertAutomaticLiveSnapshotIsolation(snapshot: CanonicalAccountS
 export function assertAutomaticLiveTargetIsolation(snapshot: CanonicalAccountSnapshot, owned: readonly AutomaticLiveOwnedPosition[], plan: TradingPlan) {
   const partition = assertAutomaticLiveSnapshotIsolation(snapshot, owned);
   if (snapshot.provider !== plan.exchange) throw new Error('BACKGROUND_LIVE_ACCOUNT_PROVIDER_MISMATCH');
+  // 같은 종목에 미체결 주문이 남아 있으면 그 종목의 신규 진입은 막는다. 수동
+  // 주문이 체결되면 자동 진입분과 섞여 소유 구분이 깨지기 때문이다. 청산은
+  // 자동 소유분 상한 안에서만 나가므로 막지 않는다(막으면 보호가 사라진다).
+  if (!plan.reduceOnly
+    && (snapshot.openOrders ?? []).some((order) => symbolKey(String(order.symbol ?? '')) === symbolKey(plan.symbol))) {
+    throw new Error('BACKGROUND_LIVE_OPEN_ORDER_ON_TARGET');
+  }
   // 헷지 계정은 같은 심볼의 반대 방향 포지션이 정상이다. 방향까지 같을 때만
   // '이미 보유/수동 보호 자산'으로 판정해 롱·숏 동시 운용을 막지 않는다.
   const hedge = snapshot.provider === 'bitget'

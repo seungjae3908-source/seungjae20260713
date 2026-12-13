@@ -108,3 +108,14 @@ test('긴급정지 정책은 신규진입·실거래 무장·시장/거래소를
   assert.deepEqual(stopped.marketEnabled, { domestic_stock: false, us_stock: false, crypto_spot: false, crypto_futures: false });
   assert.deepEqual(stopped.exchangeEnabled, { bitget: false, upbit: false, kiwoom: false, toss: false });
 });
+
+test('자동 진입 보유 목록은 기본이 실계좌이고 모의 계획은 제외한다', () => {
+  const paperAuto = plan({ id: 'plan-paper', symbol: 'BTC', market: 'KRW', exchange: 'upbit', accountMode: 'paper' });
+  const rows = [AUTO, paperAuto];
+  const fills = [order({ id: 'o-auto', planId: 'plan-auto', filledQuantity: 10 }),
+    order({ id: 'o-paper', planId: 'plan-paper', filledQuantity: 0.05 })];
+  // 화면의 '자동 진입 보유' 는 실계좌 기준이다(모의 체결이 섞이면 실제 보유로 오인된다).
+  assert.deepEqual(activeAutomaticPositions(rows, fills).map((p) => p.planId), ['plan-auto']);
+  assert.deepEqual(activeAutomaticPositions(rows, fills, 'paper').map((p) => p.planId), ['plan-paper']);
+  assert.deepEqual(activeAutomaticPositions(rows, fills, 'all').map((p) => p.planId), ['plan-auto', 'plan-paper']);
+});

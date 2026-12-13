@@ -28,6 +28,14 @@ type StopResult = {
   automaticPositionsClosed?: number;
   automaticPositionCloseFailures?: number;
   manualPositionsTouched?: number;
+  liveGate?: {
+    armPresent?: boolean;
+    warmupComplete?: boolean;
+    entriesArmed?: boolean;
+    newEntriesFailClosed?: boolean;
+    marketScope?: string[];
+    errorCode?: string | null;
+  } | null;
   signalPipeline?: {
     entryCount?: number;
     status?: string | null;
@@ -150,11 +158,19 @@ export function MarketRunControls({
         + (pipeline.stale ? ' (지연)' : '')
         + (pipeline.blockers?.length ? ` · 차단 ${pipeline.blockers.slice(0, 2).join(', ')}` : '')
       : '';
+    // 실거래 게이트가 닫혀 있으면 '작동 중' 만 보여주지 않는다. 자동매매는
+    // 켜졌지만 실주문이 나가지 않는 상태(무장 없음·워밍업 미완료)를 같이 알린다.
+    const gate = payload.liveGate;
+    const gateLine = gate
+      ? gate.entriesArmed
+        ? ` · 실거래 진입 가능(${(gate.marketScope ?? []).join(', ') || '범위 미설정'})`
+        : ` · 실주문은 아직 나가지 않습니다(${gate.armPresent ? '워밍업/준비 미완료' : '실거래 무장 없음'})`
+      : '';
     setResult({
       tone: 'ok',
       title: '자동매매 시작',
-      body: '자동매매가 작동되었습니다.',
-      detail: '켜진 시장의 적격 신호를 자동으로 처리합니다.' + pipelineLine,
+      body: gate && !gate.entriesArmed ? '자동매매가 켜졌습니다. 실주문은 준비 중입니다.' : '자동매매가 작동되었습니다.',
+      detail: '켜진 시장의 적격 신호를 자동으로 처리합니다.' + gateLine + pipelineLine,
     });
     onChanged();
   }
