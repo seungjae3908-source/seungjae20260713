@@ -2249,6 +2249,8 @@ export class MemberAutoTradingBackgroundWorker {
   private liveCycleScopedWitnessUserId: string | null = null;
   /** 실진입 워밍업이 왜 막혔는지 5분 1회만 남긴다(무음 차단 방지). */
   private liveWarmupBlockLoggedAt = 0;
+  /** scoped readiness 차단 사유도 5분 1회만 남긴다. */
+  private liveScopedBlockLoggedAt = 0;
   private handoffEntryOffset = 0;
 
   constructor(private readonly source: MemberAutoTradingBackgroundSource) {}
@@ -3136,6 +3138,8 @@ export class SupabaseMemberAutoTradingBackgroundSource implements MemberAutoTrad
   private readonly maximumSingleEntryKrwByUserId = new Map<string, number>();
   private memberBatchCursor: string | null = null;
   private lastMemberBatchCompletedCycle = true;
+  /** scoped readiness 차단 사유를 5분 1회만 남긴다. */
+  private liveScopedBlockLoggedAt = 0;
 
   constructor(
     private readonly client: SupabaseClient = getSupabase(),
@@ -3369,15 +3373,34 @@ export class SupabaseMemberAutoTradingBackgroundSource implements MemberAutoTrad
       liveProviderSnapshotReadyForAutomaticWarmup(snapshot, owned,
         maximumSingleEntryKrw === PRODUCTION_ADMIN_MAX_SINGLE_ENTRY_KRW
           ? PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE : PRODUCTION_MEMBER_MAX_BITGET_LEVERAGE));
-    return hasCapability(profile, 'canAccessAutoTrading')
-      && hasCapability(profile, 'canPlaceOrders')
-      && (!scope.includes('CRYPTO_FUTURES') || hasCapability(profile, 'canAccessFutures'))
-      && automaticPolicyHasMarketScope(policy, scope)
-      && liveScopedConnectionVerificationReady(policy, connections, scope, nowMs)
-      && liveSnapshotsReady
-      && nativeProtectionReady
-      && !persistentGlobalStop
-      && process.env.TRADING_EMERGENCY_STOP !== 'true';
+    const conditions = {
+      autoTradingCapability: hasCapability(profile, 'canAccessAutoTrading'),
+      placeOrdersCapability: hasCapability(profile, 'canPlaceOrders'),
+      futuresCapability: !scope.includes('CRYPTO_FUTURES') || hasCapability(profile, 'canAccessFutures'),
+      policyScope: automaticPolicyHasMarketScope(policy, scope),
+      connectionVerified: liveScopedConnectionVerificationReady(policy, connections, scope, nowMs),
+      snapshotsReady: liveSnapshotsReady,
+      nativeProtectionReady,
+      noGlobalStop: !persistentGlobalStop && process.env.TRADING_EMERGENCY_STOP !== 'true',
+    };
+    const ready = Object.values(conditions).every(Boolean);
+    if (!ready && Date.now() - this.liveScopedBlockLoggedAt > 5 * 60_000) {
+      this.liveScopedBlockLoggedAt = Date.now();
+      // 어느 조건이 막혔는지 남긴다(무음 차단 방지). 스냅샷 실패는 provider 별 오류코드를
+      // 함께 남겨 거래소/자격증명 문제인지 즉시 구분할 수 있게 한다.
+      console.error('[member-auto-trading-background] live scoped readiness blocked', {
+        errorCode: 'LIVE_SCOPED_READINESS_BLOCKED',
+        conditions,
+        snapshots: liveSnapshots.map((snapshot) => ({
+          provider: snapshot?.provider ?? null,
+          connected: snapshot?.connected ?? null,
+          stale: snapshot?.stale ?? null,
+          status: snapshot?.status ?? null,
+          errorCode: snapshot?.errorCode ?? null,
+        })),
+      });
+    }
+    return ready;
   }
 
   async revalidateLiveMemberAccess(userId: string, plan: Pick<TradingPlanInput, 'accountMode' | 'exchange' | 'leverage'>) {
