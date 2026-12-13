@@ -255,7 +255,14 @@ export function quoteAgeLabel(stampMs: number | null, intradayAlways: boolean): 
   if (ageSec < 60) return intradayAlways ? `지연 ${ageSec}초` : null;
   const ageMin = Math.floor(ageSec / 60);
   if (ageMin < 60) return ageMin >= 5 || intradayAlways ? `지연 ${ageMin}분` : null;
-  return `지연 ${Math.floor(ageMin / 60)}시간`;
+  const ageHours = Math.floor(ageMin / 60);
+  // 주식은 장 마감(주말 포함) 뒤 값이 오래된 게 정상이다. '지연 50시간'은 고장으로 읽히므로
+  // 6시간이 넘으면 마감 표기로 바꾼다(코인은 24시간이라 그대로 지연을 적는다).
+  if (!intradayAlways && ageHours >= 6) {
+    const ageDays = Math.floor(ageHours / 24);
+    return ageDays >= 1 ? `장 마감 · 종가 (${ageDays}일 전)` : '장 마감 · 종가';
+  }
+  return `지연 ${ageHours}시간`;
 }
 
 export function TradingConsole({

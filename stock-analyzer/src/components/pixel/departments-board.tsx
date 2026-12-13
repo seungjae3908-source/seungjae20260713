@@ -971,8 +971,11 @@ function volumeMultiple(rows: Array<Record<string, unknown>>): number | null {
     const overall = textOf(body.overall) ?? UNKNOWN_TEXT;
     // 차단은 '고장'이 아니라 '안전게이트가 설계대로 동작 중'이라는 뜻이다.
     // 빨간 오류로 칠하면 대표가 장애로 오해하고, 게이트를 급히 열게 된다.
-    const reasons = Array.isArray(body.reasons)
-      ? (body.reasons as unknown[]).map((row) => textOf(row)).filter((row): row is string => Boolean(row))
+    // 서버 계약: blockedReasons: [{ code, label, scope, severity }]
+    const reasons = Array.isArray(body.blockedReasons)
+      ? (body.blockedReasons as Array<Record<string, unknown>>)
+        .map((row) => textOf(row.label) ?? textOf(row.code))
+        .filter((row): row is string => Boolean(row))
       : [];
     return {
       status: blocked ? `자동주문 차단(설계) · ${overall}` : `주문 가능 · ${overall}`,
