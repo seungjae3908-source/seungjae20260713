@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import type { Candle } from './ml-split';
-import { FEATURE_NAMES, buildFeatureMatrix, labeledRows, featureAt } from './ml-features';
+import { FEATURE_NAMES, buildFeatureMatrix, labeledRows, featureAt, labelForwardDrop } from './ml-features';
+import { evaluateThreshold } from './ml-backtest';
 import { trainLogistic, predictProbability, modelHash, featureImportance } from './ml-model';
 import { auc, precisionAtK, liftVsBase, expectedCalibrationError, evaluatePredictions } from './ml-evaluate';
 import { buildWalkForwardFolds, runWalkForward } from './ml-walkforward';
@@ -279,4 +280,56 @@ test('파이프라인: 앙상블·캘리브레이션 결과가 기록에 함께 
   assert.ok(result.record.ensemble?.singleModelAuc != null);
   assert.ok(result.calibrationNote.length > 0);
   assert.ok(result.oos.probabilities.length > 0);
+});
+
+test('숏 레이블: 하락 시 1, 이미 빠진 뒤(추격 숏) 0, 미확정 구간 null', () => {
+  const candles: Candle[] = [];
+  const start = Date.UTC(2026, 0, 1);
+  let price = 100;
+  for (let i = 0; i < 60; i += 1) {
+    price = i < 20 ? 100 : price * 0.99; // 20봉 뒤부터 매 봉 -1% (추격 숏 가드 5% 이내)
+    candles.push({
+      ts: new Date(start + i * 3_600_000).toISOString(),
+      open: price * 1.001, high: price * 1.002, low: price * 0.985, close: price, volume: 1000,
+    });
+  }
+  const labels = labelForwardDrop(candles, 3, 2, 5);
+  assert.ok(labels.slice(20, 50).every((value) => value === 1), '하락 구간은 숏 레이블 1');
+  assert.ok(labels.slice(-3).every((value) => value === null), '미확정 구간은 null');
+  // 이미 5% 넘게 빠진 뒤에는 0(추격 숏 금지)
+  assert.equal(labels[40], 1);
+  const chase = labelForwardDrop(candles, 3, 2, 1);
+  assert.ok(chase.slice(21, 50).some((value) => value === 0), '추격 숏 구간은 0');
+});
+
+test('숏 백테스트: 하락하면 순기대 양수, 상승하면 손실 (손절/목표 부호 대칭)', () => {
+  const make = (step: number): Candle[] => {
+    const out: Candle[] = [];
+    const start = Date.UTC(2026, 0, 1);
+    let price = 100;
+    for (let i = 0; i < 40; i += 1) {
+      price = price * (1 + step);
+      out.push({
+        ts: new Date(start + i * 3_600_000).toISOString(),
+        open: price, high: price * 1.004, low: price * 0.996, close: price, volume: 1000,
+      });
+    }
+    return out;
+  };
+  const timestamps = make(-0.01).map((candle) => candle.ts);
+  const probabilities = timestamps.map(() => 0.9);
+  const down = evaluateThreshold(
+    { timestamps, probabilities, candles: make(-0.01) },
+    0.5,
+    { horizon: 4, costRoundTripBps: 12, stopPct: 2, takePct: 2, direction: 'SHORT' },
+  );
+  assert.equal(down.verdict, 'INSUFFICIENT'); // 거래 30건 미만 표본
+  assert.ok((down.avgGrossPct ?? 0) > 0, `하락장 숏 gross=${down.avgGrossPct}`);
+
+  const up = evaluateThreshold(
+    { timestamps, probabilities, candles: make(0.01) },
+    0.5,
+    { horizon: 4, costRoundTripBps: 12, stopPct: 2, takePct: 2, direction: 'SHORT' },
+  );
+  assert.ok((up.avgGrossPct ?? 0) < 0, `상승장 숏 gross=${up.avgGrossPct}`);
 });

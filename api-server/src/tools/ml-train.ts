@@ -63,7 +63,7 @@ function candleUrl(base: string, market: Market, symbol: string, timeframe: stri
       : `${base}/api/crypto/spot/candles?symbol=${encodeURIComponent(marketCode)}&count=200`;
   }
   if (market === 'BITGET') {
-    return `${base}/api/crypto/futures/candles?symbol=${encodeURIComponent(symbol)}&granularity=${encodeURIComponent(timeframe)}&limit=300`;
+    return `${base}/api/crypto/futures/candles?symbol=${encodeURIComponent(symbol)}&granularity=${encodeURIComponent(timeframe)}&limit=1000`;
   }
   return `${base}/api/stocks/${encodeURIComponent(symbol)}/candles?tf=${encodeURIComponent(timeframe)}`;
 }
@@ -194,6 +194,12 @@ async function main(): Promise<void> {
     targetPct: Number(readArg('target-pct', '2')),
   };
   const backtest = process.argv.includes('--backtest');
+  // 백필 캐시(data/ml/candles)를 쓰면 업비트 200봉 제한을 우회해 더 긴 이력으로 학습한다.
+  const candlesDir = readArg('candles-dir', '');
+  // 롱/숏 대칭 학습 — 코인선물은 숏도 수익원이므로 한쪽만 재면 절반만 본 셈이다.
+  const directions = readArg('directions', 'long')
+    .split(',').map((value) => value.trim().toLowerCase())
+    .filter((value): value is 'long' | 'short' => value === 'long' || value === 'short');
   const costsPath = readArg('costs', '../market-prediction-lab/docs/research-loop/costs.json');
   const approvalsPath = readArg('approvals', '../market-prediction-lab/docs/research-loop/cost-table-approvals.jsonl');
 
@@ -202,18 +208,34 @@ async function main(): Promise<void> {
 
   for (const { market, symbol } of options.symbols) {
     for (const timeframe of options.timeframes) {
-      const label = `${market}:${symbol}:${timeframe}`;
+      for (const direction of (directions.length ? directions : ['long' as const])) {
+      const label = `${market}:${symbol}:${timeframe}${direction === 'short' ? ':SHORT' : ''}`;
       try {
         // 공급자(Kiwoom 등)가 응답 없이 매달리면 학습 슬롯 전체를 잡아먹는다 → 30초 상한.
-        const response = await fetch(candleUrl(options.apiBase, market, symbol, timeframe), {
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
-          signal: AbortSignal.timeout(30_000),
-        });
-        if (!response.ok) {
-          summary.push({ label, ok: false, reason: `HTTP_${response.status}` });
-          continue;
+        let candles: Candle[] = [];
+        let source = 'api';
+        if (candlesDir) {
+          try {
+            const body = JSON.parse(await readFile(`${candlesDir}/${market}-${symbol}-${timeframe}.json`, 'utf8')) as { candles?: Candle[] };
+            if (Array.isArray(body.candles) && body.candles.length > 0) {
+              candles = normalizeCandles({ candles: body.candles });
+              source = 'cache';
+            }
+          } catch {
+            candles = [];
+          }
         }
-        const candles = normalizeCandles(await response.json());
+        if (!candles.length) {
+          const response = await fetch(candleUrl(options.apiBase, market, symbol, timeframe), {
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+            signal: AbortSignal.timeout(30_000),
+          });
+          if (!response.ok) {
+            summary.push({ label, ok: false, reason: `HTTP_${response.status}` });
+            continue;
+          }
+          candles = normalizeCandles(await response.json());
+        }
         if (candles.length < 120) {
           summary.push({ label, ok: false, reason: `INSUFFICIENT_CANDLES(${candles.length})` });
           continue;
@@ -222,6 +244,7 @@ async function main(): Promise<void> {
           market,
           timeframe,
           symbol,
+          direction,
           candles,
           featureOptions: { horizon: options.horizon, targetPct: options.targetPct },
         });
@@ -238,10 +261,45 @@ async function main(): Promise<void> {
               costRoundTripBps: costBps,
               stopPct: 2,
               takePct: 4,
+              direction: direction === 'short' ? 'SHORT' : 'LONG',
               // 기저율이 낮은 모델이라 고정 임계값 대신 OOS 확률 분포의 상위 분위를 쓴다.
               thresholds: quantileThresholds(result.oos.probabilities).map((value) => Math.round(value * 1000) / 1000),
             },
           );
+          // 청산 규칙 그리드 — 같은 신호라도 손절/목표 폭에 따라 손익이 뒤집힌다.
+          // 한 조합만 보고 '수익/손실'을 단정하지 않기 위해 여러 청산 규칙을 같이 잰다.
+          const exitProfiles: Array<{ stopPct: number | null; takePct: number | null; regimeSma: number | null; label: string }> = [
+            { stopPct: null, takePct: null, regimeSma: null, label: '지평 종가 청산' },
+            { stopPct: 2, takePct: 4, regimeSma: null, label: '손절2·목표4' },
+            { stopPct: 1.5, takePct: 3, regimeSma: null, label: '손절1.5·목표3' },
+            { stopPct: 2, takePct: 2, regimeSma: null, label: '손절2·목표2(1:1)' },
+            { stopPct: 1, takePct: 2, regimeSma: null, label: '손절1·목표2' },
+            { stopPct: 0.8, takePct: 1.6, regimeSma: null, label: '손절0.8·목표1.6' },
+            // 체제 필터 조합 — 상승 추세에서만 롱.
+            { stopPct: 1.5, takePct: 3, regimeSma: 200, label: '추세200↑ · 손절1.5·목표3' },
+            { stopPct: 2, takePct: 4, regimeSma: 200, label: '추세200↑ · 손절2·목표4' },
+            { stopPct: 1.5, takePct: 3, regimeSma: 50, label: '추세50↑ · 손절1.5·목표3' },
+          ];
+          const thresholds = quantileThresholds(result.oos.probabilities).map((value) => Math.round(value * 1000) / 1000);
+          const exitGrid = exitProfiles.map((profile) => {
+            const rows = sweepThresholds(
+              { timestamps: result.oos.timestamps, probabilities: result.oos.probabilities, candles },
+              {
+                horizon: options.horizon,
+                costRoundTripBps: costBps,
+                stopPct: profile.stopPct ?? undefined,
+                takePct: profile.takePct ?? undefined,
+                regimeSma: profile.regimeSma,
+                direction: direction === 'short' ? 'SHORT' : 'LONG',
+                thresholds,
+              },
+            );
+            const eligibleRows = rows.filter((row) => row.trades >= 30);
+            const best = (eligibleRows.length ? eligibleRows : rows)
+              .slice()
+              .sort((a, b) => (b.expectancyPct ?? -999) - (a.expectancyPct ?? -999))[0] ?? null;
+            return { profile: profile.label, stopPct: profile.stopPct, takePct: profile.takePct, regimeSma: profile.regimeSma, best };
+          });
           const sortedP = [...result.oos.probabilities].sort((a, b) => a - b);
           const matched = result.oos.timestamps.filter((ts) => candles.some((c) => c.ts === ts)).length;
           // '돈이 된 구간'을 고른다: 거래 30건 이상 중 기대값 최대. 없으면 거래 최다 구간(관측용).
@@ -250,6 +308,7 @@ async function main(): Promise<void> {
             .slice()
             .sort((a, b) => (b.expectancyPct ?? -999) - (a.expectancyPct ?? -999))[0] ?? null;
           backtestSummary = chosen ? {
+            direction,
             marketKey,
             costBps,
             costApproved: cost.costApproved,
@@ -275,6 +334,15 @@ async function main(): Promise<void> {
           } : null;
           backtestReport = {
             chosen,
+            exitGrid: exitGrid.map((entry) => ({
+              profile: entry.profile,
+              trades: entry.best?.trades ?? 0,
+              winRate: entry.best?.winRate ?? null,
+              expectancyPct: entry.best?.expectancyPct ?? null,
+              profitFactor: entry.best?.profitFactor ?? null,
+              maxDrawdownPct: entry.best?.maxDrawdownPct ?? null,
+              verdict: entry.best?.verdict ?? null,
+            })),
             diagnostics: {
               matchedTimestamps: matched,
               oosTimestamps: result.oos.timestamps.length,
@@ -300,6 +368,7 @@ async function main(): Promise<void> {
           backtest: backtestReport,
           label,
           ok: true,
+          source,
           candles: candles.length,
           usableRows: result.usableRows,
           samples: result.record.samples,
@@ -314,6 +383,7 @@ async function main(): Promise<void> {
         });
       } catch (error) {
         summary.push({ label, ok: false, reason: error instanceof Error ? error.message : 'UNKNOWN' });
+      }
       }
     }
   }

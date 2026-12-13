@@ -13,6 +13,8 @@ import { calibrationHoldout, describeCalibration, type CalibrationSplit } from '
 
 export interface TrainModelInput {
   market: string;
+  /** 롱/숏 모델 구분. 기록에 남겨 화면·백테스트가 같은 방향을 쓴다. */
+  direction?: 'long' | 'short';
   timeframe: string;
   symbol: string;
   candles: readonly Candle[];
@@ -63,7 +65,8 @@ function pickIndices(names: readonly string[]): number[] {
 }
 
 export function trainModel(input: TrainModelInput): TrainModelResult {
-  const rows = buildFeatureMatrix(input.candles, input.featureOptions);
+  const direction = input.direction ?? 'long';
+  const rows = buildFeatureMatrix(input.candles, { ...input.featureOptions, direction });
   const supervised = labeledRows(rows).map((row) => ({ x: row.x, y: row.y, ts: row.ts }));
 
   if (!supervised.length) {
@@ -114,6 +117,7 @@ export function trainModel(input: TrainModelInput): TrainModelResult {
   const model = walk.finalModel;
   const record = buildRecord({
     market: input.market,
+    direction,
     timeframe: input.timeframe,
     symbol: input.symbol,
     dataStart: input.candles[0]?.ts ?? null,

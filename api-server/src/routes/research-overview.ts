@@ -48,7 +48,8 @@ export function createMlModelsHandler(registryPath?: string): RequestHandler {
     }
     const keys = new Map<string, MlModelRecord>();
     for (const record of records) {
-      const key = `${record.market}:${record.symbol}:${record.timeframe}`;
+      // 롱/숏은 서로 다른 모델이다 — 키에 방향을 넣지 않으면 숏이 롱을 덮어쓴다.
+      const key = `${record.market}:${record.symbol}:${record.timeframe}:${record.direction ?? 'long'}`;
       const current = keys.get(key);
       if (!current || current.createdAt < record.createdAt) keys.set(key, record);
     }
@@ -57,6 +58,7 @@ export function createMlModelsHandler(registryPath?: string): RequestHandler {
       .map((record) => ({
         id: record.id,
         market: record.market,
+        direction: record.direction ?? 'long',
         symbol: record.symbol,
         timeframe: record.timeframe,
         createdAt: record.createdAt,
@@ -89,6 +91,7 @@ export function createMlModelsHandler(registryPath?: string): RequestHandler {
       insufficient: models.filter((model) => model.verdict === 'INSUFFICIENT').length,
       bestBacktest: bestBacktest ? {
         symbol: bestBacktest.symbol,
+        direction: bestBacktest.direction ?? 'long',
         market: bestBacktest.market,
         timeframe: bestBacktest.timeframe,
         trades: bestBacktest.backtest?.trades ?? null,

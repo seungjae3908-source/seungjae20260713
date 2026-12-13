@@ -18,6 +18,16 @@ export interface BacktestOptions {
   stopPct?: number;
   /** 목표 폭(%). 미지정 시 목표 없음(지평 종가 청산). */
   takePct?: number;
+  /**
+   * 추세 체제 필터 — 진입 시점 종가가 N봉 단순이동평균 위일 때만 롱 진입한다.
+   * ML 이 '터질 후보'를 골라도 시장이 하락 체제면 롱은 진다(실측: 코인 1H 전 청산규칙 마이너스).
+   */
+  regimeSma?: number | null;
+  /**
+   * 포지션 방향. short 이면 하락에 베팅한다(선물 전용 가정).
+   * 손절/목표 부호가 뒤집히고, 체제 필터는 '종가 < SMA' 일 때만 진입한다.
+   */
+  direction?: 'LONG' | 'SHORT';
 }
 
 export interface ThresholdResult {
@@ -54,6 +64,19 @@ export function evaluateThreshold(
     probabilityByTs.set(input.timestamps[index], input.probabilities[index]);
   }
   const costPct = options.costRoundTripBps / 100;
+  const isShort = options.direction === 'SHORT';
+  // 체제 필터용 이동평균(확정 봉만).
+  let regimeSma: Array<number | null> | null = null;
+  if (options.regimeSma != null && options.regimeSma > 0) {
+    const period = Math.floor(options.regimeSma);
+    regimeSma = new Array(input.candles.length).fill(null);
+    let sum = 0;
+    for (let index = 0; index < input.candles.length; index += 1) {
+      sum += input.candles[index].close;
+      if (index >= period) sum -= input.candles[index - period].close;
+      if (index >= period - 1) regimeSma[index] = sum / period;
+    }
+  }
 
   const nets: number[] = [];
   const grosses: number[] = [];
@@ -65,6 +88,16 @@ export function evaluateThreshold(
     if (probability == null || !(probability >= threshold)) {
       k += 1;
       continue;
+    }
+    if (regimeSma) {
+      const smaValue = regimeSma[k];
+      const aligned = smaValue != null && (isShort
+        ? input.candles[k].close < smaValue
+        : input.candles[k].close > smaValue);
+      if (!aligned) {
+        k += 1;
+        continue; // 체제와 반대 방향 신호는 버린다(신호가 아니라 체제가 문제일 때)
+      }
     }
     const entryIndex = k + 1;
     const entry = input.candles[entryIndex]?.open;
@@ -79,12 +112,13 @@ export function evaluateThreshold(
       const bar = input.candles[j];
       const lowPct = ((bar.low - entry) / entry) * 100;
       const highPct = ((bar.high - entry) / entry) * 100;
-      if (options.stopPct != null && lowPct <= -options.stopPct) {
+      // 숏은 손절/목표가 반대다: 위로 가면 손절, 아래로 가면 목표.
+      if (options.stopPct != null && (isShort ? highPct >= options.stopPct : lowPct <= -options.stopPct)) {
         grossPct = -options.stopPct;
         exitIndex = j;
         break;
       }
-      if (options.takePct != null && highPct >= options.takePct) {
+      if (options.takePct != null && (isShort ? lowPct <= -options.takePct : highPct >= options.takePct)) {
         grossPct = options.takePct;
         exitIndex = j;
         break;
@@ -96,7 +130,7 @@ export function evaluateThreshold(
         k += 1;
         continue;
       }
-      grossPct = ((exitClose - entry) / entry) * 100;
+      grossPct = (isShort ? (entry - exitClose) / entry : (exitClose - entry) / entry) * 100;
     }
     const netPct = grossPct - costPct;
     grosses.push(grossPct);

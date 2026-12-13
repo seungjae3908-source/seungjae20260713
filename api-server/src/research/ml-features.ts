@@ -45,7 +45,11 @@ export interface FeatureRow {
   y: number | null;
 }
 
+export type TradeDirection = 'long' | 'short';
+
 export interface FeatureOptions {
+  /** long = 상승(pre-surge) 레이블, short = 하락(pre-drop) 레이블. */
+  direction?: TradeDirection;
   /** 피처 계산에 필요한 최소 이력(봉 개수). */
   lookback: number;
   /** 레이블 지평(봉 개수). */
@@ -57,6 +61,7 @@ export interface FeatureOptions {
 }
 
 export const DEFAULT_FEATURE_OPTIONS: FeatureOptions = {
+  direction: 'long',
   lookback: 60,
   horizon: 12,
   targetPct: 2,
@@ -161,6 +166,39 @@ export function labelForwardSurge(
     let hit = 0;
     for (let j = i + 1; j <= i + horizon; j += 1) {
       if (((candles[j].high - base) / base) * 100 >= targetPct) {
+        hit = 1;
+        break;
+      }
+    }
+    out[i] = hit;
+  }
+  return out;
+}
+
+/**
+ * 숏 레이블: horizon 봉 안에 targetPct 이상 하락(저가 기준)이 왔는지.
+ * 이미 크게 빠진 뒤라면 0(추격 숏 금지) — 롱의 chaseGuard 와 대칭 규칙이다.
+ */
+export function labelForwardDrop(
+  candles: readonly Candle[],
+  horizon: number,
+  targetPct: number,
+  chaseGuardPct: number,
+): Array<number | null> {
+  const out: Array<number | null> = new Array(candles.length).fill(null);
+  for (let i = 0; i < candles.length; i += 1) {
+    if (i + horizon >= candles.length) continue;
+    const base = candles[i].close;
+    if (!finite(base) || base <= 0) continue;
+    const past = candles[Math.max(0, i - horizon)].close;
+    const pastDrop = -((base - past) / past) * 100;
+    if (finite(pastDrop) && pastDrop >= chaseGuardPct) {
+      out[i] = 0;
+      continue;
+    }
+    let hit = 0;
+    for (let j = i + 1; j <= i + horizon; j += 1) {
+      if (((base - candles[j].low) / base) * 100 >= targetPct) {
         hit = 1;
         break;
       }
@@ -287,7 +325,9 @@ export function buildFeatureMatrix(
   options: Partial<FeatureOptions> = {},
 ): FeatureRow[] {
   const opts = { ...DEFAULT_FEATURE_OPTIONS, ...options };
-  const labels = labelForwardSurge(candles, opts.horizon, opts.targetPct, opts.chaseGuardPct);
+  const labels = opts.direction === 'short'
+    ? labelForwardDrop(candles, opts.horizon, opts.targetPct, opts.chaseGuardPct)
+    : labelForwardSurge(candles, opts.horizon, opts.targetPct, opts.chaseGuardPct);
   const rows: FeatureRow[] = [];
   for (let i = opts.lookback; i < candles.length; i += 1) {
     const x = featureAt(candles, i);

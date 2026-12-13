@@ -34,6 +34,8 @@ export interface MlModelRecord {
   id: string;
   createdAt: string;
   market: string;
+  /** long = 상승 후보 모델, short = 하락 후보 모델. */
+  direction?: 'long' | 'short';
   timeframe: string;
   symbol: string;
   dataStart: string | null;
@@ -65,6 +67,7 @@ export interface MlModelRecord {
 }
 
 export interface MlBacktestSummary {
+  direction?: 'long' | 'short';
   marketKey: string;
   costBps: number;
   costApproved: boolean;
@@ -130,6 +133,7 @@ export function evaluateMlGate(
 
 export function buildRecord(input: {
   market: string;
+  direction?: 'long' | 'short';
   timeframe: string;
   symbol: string;
   dataStart: string | null;
@@ -158,7 +162,8 @@ export function buildRecord(input: {
     featureCount: input.featureNames.length,
   });
   return {
-    id: `${input.market}:${input.timeframe}:${input.symbol}:${input.modelHash.slice(0, 12)}`,
+    id: `${input.market}:${input.timeframe}:${input.symbol}:${input.direction ?? 'long'}:${input.modelHash.slice(0, 12)}`,
+    direction: input.direction ?? 'long',
     createdAt,
     market: input.market,
     timeframe: input.timeframe,
