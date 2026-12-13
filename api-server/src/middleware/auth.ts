@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { getSupabase, getUserSupabase, isSupabaseConfigured } from '../lib/supabase';
 import {
@@ -42,6 +43,41 @@ const defaultAuthDependencies: AuthDependencies = {
 function bearerToken(req: Request): string | null {
   const value = req.header('authorization') ?? '';
   return value.toLowerCase().startsWith('bearer ') ? value.slice(7).trim() : null;
+}
+
+/**
+ * JWT 검증(getUser) 결과의 짧은 캐시. 화면 한 장이 API 를 10~20번 부르면 매번 Supabase
+ * 인증 서버로 왕복해, 인증이 몰릴 때 응답이 수십 초로 늘었다(실측 12/13: /api/auth/profile
+ * 15초 초과). 검증된 사용자 ID만 30초 재사용하고, 프로필·권한은 요청마다 DB 에서 새로 읽는다.
+ * 테스트처럼 의존성을 주입한 호출에는 캐시를 쓰지 않는다(호출 순서 계약 보존).
+ */
+const VERIFIED_SESSION_CACHE_TTL_MS = 30_000;
+const VERIFIED_SESSION_CACHE_MAX = 512;
+const verifiedSessions = new Map<string, { userId: string; expiresAt: number }>();
+
+function verifiedSessionKey(token: string): string {
+  return createHash('sha256').update(token).digest('base64url');
+}
+
+function readVerifiedSession(token: string): string | null {
+  const hit = verifiedSessions.get(verifiedSessionKey(token));
+  if (!hit) return null;
+  if (hit.expiresAt <= Date.now()) {
+    verifiedSessions.delete(verifiedSessionKey(token));
+    return null;
+  }
+  return hit.userId;
+}
+
+function rememberVerifiedSession(token: string, userId: string): void {
+  if (verifiedSessions.size >= VERIFIED_SESSION_CACHE_MAX) {
+    const oldest = verifiedSessions.keys().next();
+    if (!oldest.done) verifiedSessions.delete(oldest.value);
+  }
+  verifiedSessions.set(verifiedSessionKey(token), {
+    userId,
+    expiresAt: Date.now() + VERIFIED_SESSION_CACHE_TTL_MS,
+  });
 }
 
 function unverifiedJwtSubject(token: string): string | null {
@@ -126,8 +162,12 @@ async function authenticate(
     return false;
   }
 
-  const authPromise = dependencies.getSupabase().auth.getUser(token);
-  const subjectCandidate = unverifiedJwtSubject(token);
+  // 최근 30초 안에 검증된 토큰이면 GoTrue 왕복을 건너뛴다(주입 의존성=테스트에서는 미사용).
+  const cachedUserId = dependencies === defaultAuthDependencies ? readVerifiedSession(token) : null;
+  const authPromise = cachedUserId
+    ? Promise.resolve({ data: { user: { id: cachedUserId } }, error: null })
+    : dependencies.getSupabase().auth.getUser(token);
+  const subjectCandidate = cachedUserId ?? unverifiedJwtSubject(token);
   const readOwnProfile = (userId: string, concurrent = false) => {
     const query = dependencies.getUserSupabase(token)
       .from('profiles')
@@ -150,6 +190,7 @@ async function authenticate(
     res.status(401).json({ error: 'INVALID_SESSION' });
     return false;
   }
+  if (!cachedUserId) rememberVerifiedSession(token, auth.user.id);
 
   // Always resolve authorization from the current database profile. Client role
   // claims and request bodies are never authoritative.

@@ -944,7 +944,7 @@ var init_signal_performance_learning_service = __esm({
 });
 
 // src/services/strategy-promotion.service.ts
-import { createHash as createHash17 } from "node:crypto";
+import { createHash as createHash18 } from "node:crypto";
 function stableValue(value2) {
   if (Array.isArray(value2)) return value2.map(stableValue);
   if (!value2 || typeof value2 !== "object") return value2;
@@ -953,7 +953,7 @@ function stableValue(value2) {
   );
 }
 function strategyParameterHash(profile) {
-  return createHash17("sha256").update(JSON.stringify(stableValue(profile))).digest("hex");
+  return createHash18("sha256").update(JSON.stringify(stableValue(profile))).digest("hex");
 }
 function strategyCandidateId(identity5) {
   const candidateIdentity = {
@@ -973,7 +973,7 @@ function strategyCandidateId(identity5) {
     costPolicyVersion: identity5.costPolicyVersion,
     riskPolicyVersion: identity5.riskPolicyVersion
   };
-  const digest13 = createHash17("sha256").update(JSON.stringify(stableValue(candidateIdentity))).digest("hex");
+  const digest13 = createHash18("sha256").update(JSON.stringify(stableValue(candidateIdentity))).digest("hex");
   return `paper-candidate-v1:${digest13}`;
 }
 function assetClass(market) {
@@ -1745,7 +1745,7 @@ var init_owner_live_verification_order_service = __esm({
 });
 
 // src/services/evidence-backed-auto-strategy-catalog.service.ts
-import { createHash as createHash47 } from "node:crypto";
+import { createHash as createHash48 } from "node:crypto";
 function req(...keys) {
   return Object.freeze([...COMMON, ...keys]);
 }
@@ -2210,7 +2210,7 @@ var init_live_connection_verification_service = __esm({
 });
 
 // src/services/trade-split-order-planner.service.ts
-import { createHash as createHash48 } from "node:crypto";
+import { createHash as createHash49 } from "node:crypto";
 function finitePositive(value2) {
   return typeof value2 === "number" && Number.isFinite(value2) && value2 > 0;
 }
@@ -2222,7 +2222,7 @@ function fixed(value2, decimals) {
   return Number(value2.toFixed(decimals));
 }
 function deterministicId(value2) {
-  const hex = createHash48("sha256").update(value2).digest("hex").slice(0, 32);
+  const hex = createHash49("sha256").update(value2).digest("hex").slice(0, 32);
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 function normalizeSplitRatios(splitRatios) {
@@ -2282,7 +2282,7 @@ function buildEntrySplitLegs(plan) {
       legKey,
       legType: "ENTRY",
       sequenceNo,
-      idempotencyKey: createHash48("sha256").update(`submit:${identity5}`).digest("hex"),
+      idempotencyKey: createHash49("sha256").update(`submit:${identity5}`).digest("hex"),
       plannedQuantity: quantities[index],
       plannedQuoteAmount: quoteAmounts[index],
       plannedPrice: plan.limitPrice ?? null,
@@ -3106,7 +3106,7 @@ __export(trade_exchange_adapters_service_exports, {
   upbitVolumeString: () => upbitVolumeString,
   validateBitgetContractRules: () => validateBitgetContractRules
 });
-import { createHash as createHash49, createHmac as createHmac3, randomUUID as randomUUID10 } from "node:crypto";
+import { createHash as createHash50, createHmac as createHmac3, randomUUID as randomUUID10 } from "node:crypto";
 function jsonBody(value2) {
   return JSON.stringify(value2);
 }
@@ -3629,7 +3629,7 @@ function buildUpbitJwt(credentials, query, nonce = randomUUID10()) {
   const header = base64Url2(JSON.stringify({ alg: "HS512", typ: "JWT" }));
   const payload2 = { access_key: credentials.accessKey, nonce };
   if (query) {
-    payload2.query_hash = createHash49("sha512").update(query).digest("hex");
+    payload2.query_hash = createHash50("sha512").update(query).digest("hex");
     payload2.query_hash_alg = "SHA512";
   }
   const encodedPayload = base64Url2(JSON.stringify(payload2));
@@ -4637,7 +4637,7 @@ var init_exchange_readonly_providers = __esm({
 });
 
 // src/features/account-readonly/providers/kiwoom-readonly.provider.ts
-import { createHash as createHash50 } from "node:crypto";
+import { createHash as createHash51 } from "node:crypto";
 function record12(value2) {
   return value2 !== null && typeof value2 === "object" && !Array.isArray(value2);
 }
@@ -4696,7 +4696,7 @@ function parseExpiresAt(value2) {
   return timestamp8;
 }
 function credentialFingerprint(credentials) {
-  return createHash50("sha256").update(credentials.appKey).update("\0").update(credentials.appSecret).digest("hex");
+  return createHash51("sha256").update(credentials.appKey).update("\0").update(credentials.appSecret).digest("hex");
 }
 function normalizeDomesticSymbol(value2) {
   if (typeof value2 !== "string") throw new AccountReadonlyError("KIWOOM_POSITION_IDENTITY_INVALID");
@@ -5068,7 +5068,7 @@ var init_kiwoom_readonly_provider = __esm({
 });
 
 // src/features/account-readonly/providers/toss-readonly.provider.ts
-import { createHash as createHash51 } from "node:crypto";
+import { createHash as createHash52 } from "node:crypto";
 function tossRetryDelayMs(headers) {
   const raw = headers["retry-after"] ?? headers["x-ratelimit-reset"];
   const seconds = nullableNumber2(raw);
@@ -5097,7 +5097,7 @@ async function waitForTossRetry(delayMs, signal) {
   });
 }
 function credentialKey(credentials) {
-  return createHash51("sha256").update(credentials.clientId).update("\0").update(credentials.clientSecret).digest("hex");
+  return createHash52("sha256").update(credentials.clientId).update("\0").update(credentials.clientSecret).digest("hex");
 }
 function createTossReadonlyTransport(fetchImpl = fetch, apiOrigin = TOSS_API_ORIGIN, oauthOrigin = TOSS_OAUTH_ORIGIN) {
   const normalizedApiOrigin = new URL(apiOrigin).origin;
@@ -5980,7 +5980,7 @@ var init_automatic_live_position_isolation_service = __esm({
 });
 
 // src/services/unified-trade-journal.service.ts
-import { createHash as createHash52 } from "node:crypto";
+import { createHash as createHash53 } from "node:crypto";
 function isObject7(value2) {
   return Boolean(value2) && typeof value2 === "object" && !Array.isArray(value2);
 }
@@ -6010,7 +6010,7 @@ function stringValue2(value2, field) {
   return value2.trim();
 }
 function hash8(value2, size = 16) {
-  return createHash52("sha256").update(value2).digest("hex").slice(0, size);
+  return createHash53("sha256").update(value2).digest("hex").slice(0, size);
 }
 function maskBrokerAccountReference(broker, accountReference) {
   const normalized = stringValue2(accountReference, "accountReference");
@@ -24306,6 +24306,7 @@ var SpecialFeedService = {
 
 // src/middleware/auth.ts
 init_supabase();
+import { createHash as createHash2 } from "node:crypto";
 
 // ../packages/member-access/src/index.js
 var MEMBER_TIERS = ["pending", "associate", "regular", "admin"];
@@ -24407,6 +24408,31 @@ function bearerToken(req2) {
   const value2 = req2.header("authorization") ?? "";
   return value2.toLowerCase().startsWith("bearer ") ? value2.slice(7).trim() : null;
 }
+var VERIFIED_SESSION_CACHE_TTL_MS = 3e4;
+var VERIFIED_SESSION_CACHE_MAX = 512;
+var verifiedSessions = /* @__PURE__ */ new Map();
+function verifiedSessionKey(token3) {
+  return createHash2("sha256").update(token3).digest("base64url");
+}
+function readVerifiedSession(token3) {
+  const hit = verifiedSessions.get(verifiedSessionKey(token3));
+  if (!hit) return null;
+  if (hit.expiresAt <= Date.now()) {
+    verifiedSessions.delete(verifiedSessionKey(token3));
+    return null;
+  }
+  return hit.userId;
+}
+function rememberVerifiedSession(token3, userId) {
+  if (verifiedSessions.size >= VERIFIED_SESSION_CACHE_MAX) {
+    const oldest = verifiedSessions.keys().next();
+    if (!oldest.done) verifiedSessions.delete(oldest.value);
+  }
+  verifiedSessions.set(verifiedSessionKey(token3), {
+    userId,
+    expiresAt: Date.now() + VERIFIED_SESSION_CACHE_TTL_MS
+  });
+}
 function unverifiedJwtSubject(token3) {
   const parts = token3.split(".");
   if (parts.length !== 3 || !parts[1]) return null;
@@ -24455,8 +24481,9 @@ async function authenticate(req2, res, dependencies = defaultAuthDependencies) {
     res.status(401).json({ error: "LOGIN_REQUIRED" });
     return false;
   }
-  const authPromise = dependencies.getSupabase().auth.getUser(token3);
-  const subjectCandidate = unverifiedJwtSubject(token3);
+  const cachedUserId = dependencies === defaultAuthDependencies ? readVerifiedSession(token3) : null;
+  const authPromise = cachedUserId ? Promise.resolve({ data: { user: { id: cachedUserId } }, error: null }) : dependencies.getSupabase().auth.getUser(token3);
+  const subjectCandidate = cachedUserId ?? unverifiedJwtSubject(token3);
   const readOwnProfile = (userId, concurrent = false) => {
     const query = dependencies.getUserSupabase(token3).from("profiles").select("*").eq("id", userId);
     return concurrent ? query.maybeSingle() : query.single();
@@ -24467,6 +24494,7 @@ async function authenticate(req2, res, dependencies = defaultAuthDependencies) {
     res.status(401).json({ error: "INVALID_SESSION" });
     return false;
   }
+  if (!cachedUserId) rememberVerifiedSession(token3, auth.user.id);
   const { data: profile, error } = concurrentProfilePromise ? await concurrentProfilePromise : await readOwnProfile(auth.user.id);
   return applyAuthenticatedProfile(req2, res, token3, auth.user.id, profile, error);
 }
@@ -27254,7 +27282,7 @@ function parseMemberChangeRequest(value2) {
 }
 
 // src/services/strategy-health-research-adapter.service.ts
-import { createHash as createHash2 } from "node:crypto";
+import { createHash as createHash3 } from "node:crypto";
 
 // src/services/strategy-health-observatory.service.ts
 function finite2(value2) {
@@ -27373,7 +27401,7 @@ function canonical(value2, stack = /* @__PURE__ */ new Set()) {
   return Object.fromEntries(Object.keys(source).sort().map((key3) => [key3, canonical(source[key3], next)]));
 }
 function canonicalDigest(value2) {
-  return createHash2("sha256").update(JSON.stringify(canonical(value2))).digest("hex");
+  return createHash3("sha256").update(JSON.stringify(canonical(value2))).digest("hex");
 }
 function record3(value2) {
   return value2 && typeof value2 === "object" && !Array.isArray(value2) ? value2 : null;
@@ -29024,7 +29052,7 @@ var admin_default = router8;
 
 // src/routes/account-recovery.ts
 init_supabase();
-import { createHash as createHash3, randomInt, timingSafeEqual } from "node:crypto";
+import { createHash as createHash4, randomInt, timingSafeEqual } from "node:crypto";
 import { Router as Router11 } from "express";
 
 // src/features/user-broker-telegram/telegram-rooms.repository.ts
@@ -29145,11 +29173,11 @@ var RESET_EMAIL_DOMAIN = "accounts.seungjae-stock.com";
 function loginEmail(login) {
   const normalized = login.normalize("NFKC").trim().toLowerCase();
   if (!normalized) return null;
-  const local = createHash3("sha256").update(`seungjae-stock-account:${normalized}`).digest("hex").slice(0, 40);
+  const local = createHash4("sha256").update(`seungjae-stock-account:${normalized}`).digest("hex").slice(0, 40);
   return `${local}@${RESET_EMAIL_DOMAIN}`;
 }
 function codeHash(memberId2, code) {
-  return createHash3("sha256").update(`${memberId2}:${code}`).digest("hex");
+  return createHash4("sha256").update(`${memberId2}:${code}`).digest("hex");
 }
 async function findMemberIdByEmail(email) {
   if (!hasSupabaseServerKey()) return null;
@@ -29292,17 +29320,17 @@ var account_recovery_default = accountRecoveryRouter;
 import { Router as Router12 } from "express";
 
 // src/services/research-copilot.service.ts
-import { createHash as createHash18 } from "node:crypto";
+import { createHash as createHash19 } from "node:crypto";
 
 // ../market-prediction-lab/src/autonomous-strategy-formula-generator-v1.js
-import { createHash as createHash7 } from "node:crypto";
+import { createHash as createHash8 } from "node:crypto";
 import { performance as performance2 } from "node:perf_hooks";
 
 // ../packages/strategy-hypothesis/src/contract.js
-import { createHash as createHash5 } from "node:crypto";
+import { createHash as createHash6 } from "node:crypto";
 
 // ../packages/external-research/src/canonical-json.js
-import { createHash as createHash4 } from "node:crypto";
+import { createHash as createHash5 } from "node:crypto";
 function deepFreeze(value2) {
   if (value2 && typeof value2 === "object" && !Object.isFrozen(value2)) {
     Object.freeze(value2);
@@ -29466,7 +29494,7 @@ var DECISION_KEYS = Object.freeze([
 ]);
 
 // ../market-prediction-lab/src/research-trial-registry.js
-import { createHash as createHash6 } from "node:crypto";
+import { createHash as createHash7 } from "node:crypto";
 var FORWARD_ONLY_STAGES = Object.freeze(/* @__PURE__ */ new Set(["final_holdout", "shadow", "paper"]));
 var ALLOWED_STAGES = Object.freeze(/* @__PURE__ */ new Set([
   "development",
@@ -29722,7 +29750,7 @@ function canonicalSerializeStrategyFormulaV1(value2) {
   return JSON.stringify(p1Canonical(value2));
 }
 function p1Hash(value2) {
-  return createHash7("sha256").update(canonicalSerializeStrategyFormulaV1(value2), "utf8").digest("hex");
+  return createHash8("sha256").update(canonicalSerializeStrategyFormulaV1(value2), "utf8").digest("hex");
 }
 function p1Freeze(value2) {
   if (value2 && typeof value2 === "object" && !Object.isFrozen(value2)) {
@@ -30082,33 +30110,33 @@ function assertFormulaCandidateV1(candidate) {
 }
 
 // ../research-production/src/research-ai-review-worker.mjs
-import { createHash as createHash16 } from "node:crypto";
+import { createHash as createHash17 } from "node:crypto";
 import { mkdir as mkdir7, readFile as readFile7, rename as rename5, writeFile as writeFile5 } from "node:fs/promises";
 import { dirname as dirname5, join as join4, resolve as resolve5 } from "node:path";
 
 // ../research-production/src/engine.mjs
 import { execFileSync, spawn } from "node:child_process";
-import { createHash as createHash15 } from "node:crypto";
+import { createHash as createHash16 } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { cp, mkdir as mkdir6, open as open3, readFile as readFile6, rename as rename4, rm, stat, statfs, writeFile as writeFile4 } from "node:fs/promises";
 import { cpus } from "node:os";
 import { dirname as dirname4, isAbsolute as isAbsolute3, join as join3, resolve as resolve4, sep } from "node:path";
 
 // ../research-production/src/autonomous-research-closed-loop-v1.mjs
-import { createHash as createHash14 } from "node:crypto";
+import { createHash as createHash15 } from "node:crypto";
 import { constants as constants2 } from "node:fs";
 import { lstat as lstat2, mkdir as mkdir5, open as open2, readFile as readFile5, readdir as readdir2, realpath as realpath2, rename as rename3 } from "node:fs/promises";
 import { dirname as dirname3, isAbsolute as isAbsolute2, join as join2, resolve as resolve3 } from "node:path";
 
 // ../market-prediction-lab/src/formula-auto-backtest-queue-v1.js
-import { createHash as createHash11, randomBytes as randomBytes3 } from "node:crypto";
+import { createHash as createHash12, randomBytes as randomBytes3 } from "node:crypto";
 import { constants } from "node:fs";
 import { hostname } from "node:os";
 import { lstat, mkdir as mkdir3, open, readFile as readFile3, readdir, realpath, rename, unlink } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 // ../market-prediction-lab/src/evidence-backed-formula-entry-evaluator-v1.js
-import { createHash as createHash8 } from "node:crypto";
+import { createHash as createHash9 } from "node:crypto";
 var EVIDENCE_BACKED_FORMULA_ENTRY_EVALUATOR_VERSION = 1;
 var CASH_MARKETS = /* @__PURE__ */ new Set(["KR_STOCK", "US_STOCK", "CRYPTO_SPOT"]);
 var SUPPORTED_MARKETS = /* @__PURE__ */ new Set([...CASH_MARKETS, "CRYPTO_FUTURES"]);
@@ -30146,7 +30174,7 @@ function mean(values) {
   return values.reduce((sum, value2) => sum + value2, 0) / values.length;
 }
 function parameterIdentity(formulaHash, selectedParameters) {
-  return createHash8("sha256").update(canonicalSerializeStrategyFormulaV1({ formulaHash, selectedParameters }), "utf8").digest("hex");
+  return createHash9("sha256").update(canonicalSerializeStrategyFormulaV1({ formulaHash, selectedParameters }), "utf8").digest("hex");
 }
 function validateSelectedParameters(formulaCandidate, generatedCandidate) {
   if (!generatedCandidate || generatedCandidate.formulaCandidateId !== formulaCandidate.candidateId || generatedCandidate.formulaHash !== formulaCandidate.formulaHash || !HASH64.test(generatedCandidate.parameterIdentity ?? "")) {
@@ -30511,7 +30539,7 @@ var MARKETS = Object.freeze([
 var TIMEFRAMES = Object.freeze(["15m", "1h", "4h", "1d"]);
 
 // ../market-prediction-lab/src/data-quality.js
-import { createHash as createHash9 } from "node:crypto";
+import { createHash as createHash10 } from "node:crypto";
 
 // ../market-prediction-lab/src/timeframes.js
 var TIMEFRAME_MS = Object.freeze({
@@ -30730,7 +30758,7 @@ function calculateSignalExcursion({ action, entryPrice, candles }) {
 }
 
 // ../market-prediction-lab/src/research-validation-layer.js
-import { createHash as createHash10 } from "node:crypto";
+import { createHash as createHash11 } from "node:crypto";
 var STRATEGY_PROMOTION_PIPELINE = Object.freeze([
   "strategy",
   "historical_backtest",
@@ -31624,7 +31652,7 @@ var RESEARCH_PAPER_COST_FIELDS = Object.freeze([
 var MAX_INTAKE_BYTES = 8 * 1024 * 1024;
 
 // ../market-prediction-lab/src/research-cache-provenance.js
-import { createHash as createHash12 } from "node:crypto";
+import { createHash as createHash13 } from "node:crypto";
 var RESEARCH_DATASET_IDENTITY_SCHEMA_VERSION = "ResearchDatasetIdentityV1";
 var CACHE_REUSE_STATUS = Object.freeze({
   EXACT_IDENTITY_MATCH: "EXACT_IDENTITY_MATCH",
@@ -31659,7 +31687,7 @@ function deepFreeze4(value2) {
   return Object.freeze(value2);
 }
 function sha256Canonical(value2) {
-  return createHash12("sha256").update(canonicalJson(value2)).digest("hex");
+  return createHash13("sha256").update(canonicalJson(value2)).digest("hex");
 }
 function nonEmptyString(value2, label) {
   if (typeof value2 !== "string" || value2.trim().length === 0) throw new TypeError(`${label} is required`);
@@ -32007,7 +32035,7 @@ var NATURAL_DISQUALIFYING_FLAGS = Object.freeze([
 ]);
 
 // ../research-production/src/research-failure-memory.mjs
-import { createHash as createHash13 } from "node:crypto";
+import { createHash as createHash14 } from "node:crypto";
 
 // ../research-production/src/research-failure-memory-store.mjs
 import { mkdir as mkdir4, readFile as readFile4, rename as rename2, writeFile as writeFile3 } from "node:fs/promises";
@@ -32663,7 +32691,7 @@ function timestamp(value2) {
   return typeof value2 === "number" && Number.isFinite(value2) && value2 > 0 ? value2 : null;
 }
 function digest(value2) {
-  return createHash18("sha256").update(JSON.stringify(value2)).digest("hex");
+  return createHash19("sha256").update(JSON.stringify(value2)).digest("hex");
 }
 function id(value2) {
   return typeof value2 === "string" && /^[a-zA-Z0-9_.:-]{1,120}$/.test(value2) ? value2 : null;
@@ -33259,7 +33287,7 @@ function calculateTradingRisk(input, now = /* @__PURE__ */ new Date()) {
 }
 
 // src/services/paper-trading-state-snapshot.service.ts
-import { createHash as createHash19 } from "node:crypto";
+import { createHash as createHash20 } from "node:crypto";
 import { mkdir as mkdir8, open as open4, readFile as readFile8, rename as rename6, rm as rm2 } from "node:fs/promises";
 import { dirname as dirname6, isAbsolute as isAbsolute4 } from "node:path";
 
@@ -33597,7 +33625,7 @@ function canonicalJson2(value2) {
   return JSON.stringify(value2);
 }
 function stateDigest(state2) {
-  return createHash19("sha256").update(canonicalJson2(state2)).digest("hex");
+  return createHash20("sha256").update(canonicalJson2(state2)).digest("hex");
 }
 function assertSnapshotState(state2, nowMs, maximumAgeMs2) {
   validateState(state2);
@@ -34367,7 +34395,7 @@ var AUTHORITATIVE_PAPER_GENERIC_RISK_POLICY_PRODUCER_SAFETY = Object.freeze({
 });
 
 // ../market-prediction-lab/src/shadow-evidence-handoff-v1.js
-import { createHash as createHash20 } from "node:crypto";
+import { createHash as createHash21 } from "node:crypto";
 
 // ../market-prediction-lab/src/shadow-feature-drift-diagnostics.js
 var CLASSES = Object.freeze(["bullish", "neutral", "bearish"]);
@@ -34421,7 +34449,7 @@ function bytes(value2) {
 }
 function sha256Bytes(value2) {
   const source = bytes(value2);
-  return source ? createHash20("sha256").update(source).digest("hex") : null;
+  return source ? createHash21("sha256").update(source).digest("hex") : null;
 }
 function iso(value2) {
   const parsed = Date.parse(value2);
@@ -35169,7 +35197,7 @@ function createResearchBundleFileStore(stateRoot2) {
 }
 
 // src/services/research-same-candidate-prewire.service.ts
-import { createHash as createHash21 } from "node:crypto";
+import { createHash as createHash22 } from "node:crypto";
 import { readFile as readFile10 } from "node:fs/promises";
 import { isAbsolute as isAbsolute6, join as join6, resolve as resolve7, sep as sep2 } from "node:path";
 var STAGES2 = ["FORWARD", "SHADOW", "PAPER", "SETTLEMENT"];
@@ -35204,7 +35232,7 @@ function stable(value2) {
   return JSON.stringify(value2) ?? "null";
 }
 function hash(value2) {
-  return createHash21("sha256").update(stable(value2)).digest("hex");
+  return createHash22("sha256").update(stable(value2)).digest("hex");
 }
 function unique3(values) {
   return [...new Set(values)];
@@ -36781,7 +36809,7 @@ function createProviderReadinessHandler({ authorize, readEnvironment = () => pro
 
 // ../packages/external-research/src/research-workspace-worker-v9.js
 import { constants as constants4 } from "node:fs";
-import { createHash as createHash22, randomBytes as randomBytes4 } from "node:crypto";
+import { createHash as createHash23, randomBytes as randomBytes4 } from "node:crypto";
 import { lstat as lstat4, mkdir as mkdir11, open as open6, readdir as readdir3, readFile as readFile14, realpath as realpath4, rename as rename7, rm as rm3 } from "node:fs/promises";
 import { isAbsolute as isAbsolute7, join as join7 } from "node:path";
 var fail4 = (code) => {
@@ -36793,7 +36821,7 @@ var iso3 = (x) => typeof x === "string" && Number.isFinite(Date.parse(x)) && new
 var id2 = (x) => typeof x === "string" && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$/.test(x);
 var digest4 = (x) => typeof x === "string" && /^[a-f0-9]{64}$/.test(x);
 var integer = (x, a, b) => Number.isSafeInteger(x) && x >= a && x <= b;
-var sha2 = (value2) => createHash22("sha256").update(value2).digest("hex");
+var sha2 = (value2) => createHash23("sha256").update(value2).digest("hex");
 var safeCode = (x) => typeof x === "string" && /^[A-Z][A-Z0-9_]{1,95}$/.test(x);
 var kinds = /* @__PURE__ */ new Set(["VIDEO_PREPARE", "VIDEO_EXECUTE_APPROVED", "VIDEO_DUAL_REVIEW_APPROVED"]);
 var runners = Object.freeze({
@@ -37162,7 +37190,7 @@ function createResearchWorkerQueue(root, { clock = () => (/* @__PURE__ */ new Da
 
 // ../packages/external-research/src/research-workspace-orchestrator-v10.js
 import { constants as constants5 } from "node:fs";
-import { createHash as createHash23 } from "node:crypto";
+import { createHash as createHash24 } from "node:crypto";
 import { lstat as lstat5, open as open7, realpath as realpath5 } from "node:fs/promises";
 import { isAbsolute as isAbsolute8, join as join8 } from "node:path";
 var fail5 = (code) => {
@@ -37254,15 +37282,15 @@ async function readResearchOrchestratorStatusV10(root) {
 
 // ../packages/external-research/src/research-workspace-one-shot-review-v15.js
 import { constants as constants6 } from "node:fs";
-import { createHash as createHash26 } from "node:crypto";
+import { createHash as createHash27 } from "node:crypto";
 import { lstat as lstat6, open as open8, realpath as realpath6 } from "node:fs/promises";
 import { isAbsolute as isAbsolute9, join as join9, resolve as resolve11 } from "node:path";
 
 // ../packages/external-research/src/research-workspace-runtime-binding-v11.js
-import { createHash as createHash25 } from "node:crypto";
+import { createHash as createHash26 } from "node:crypto";
 
 // ../packages/external-research/src/video-intelligence.js
-import { createHash as createHash24 } from "node:crypto";
+import { createHash as createHash25 } from "node:crypto";
 var VIDEO_RESEARCH_CATEGORIES = Object.freeze([
   "TECHNICAL_ANALYSIS",
   "CHART_PATTERN",
@@ -37305,7 +37333,7 @@ var fail6 = (code) => {
 };
 var object4 = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
 var canonical5 = (x) => Array.isArray(x) ? x.map(canonical5) : object4(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, canonical5(x[k])])) : x;
-var sha3 = (x) => createHash25("sha256").update(JSON.stringify(canonical5(x))).digest("hex");
+var sha3 = (x) => createHash26("sha256").update(JSON.stringify(canonical5(x))).digest("hex");
 var SAFE = Object.freeze({ executionAuthority: "NONE", automaticActivation: false, automaticAdoption: false, profitabilityProven: false });
 var MARKET_SIDE_POLICY2 = Object.freeze({
   KR_STOCK: /* @__PURE__ */ new Set(["LONG"]),
@@ -37335,7 +37363,7 @@ var safe = (x, max = 800) => typeof x === "string" && x.trim().length > 0 && x.l
 var KINDS = /* @__PURE__ */ new Set(["ENTRY", "EXIT", "STOP_LOSS", "POSITION_SIZING", "EXECUTION_ASSUMPTION", "CONTEXT"]);
 var REQUIRED = /* @__PURE__ */ new Set(["ENTRY", "EXIT", "STOP_LOSS", "POSITION_SIZING", "EXECUTION_ASSUMPTION"]);
 var canonical6 = (x) => Array.isArray(x) ? x.map(canonical6) : object5(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, canonical6(x[k])])) : x;
-var sha4 = (x) => createHash26("sha256").update(JSON.stringify(canonical6(x))).digest("hex");
+var sha4 = (x) => createHash27("sha256").update(JSON.stringify(canonical6(x))).digest("hex");
 var freeze2 = (x) => {
   if (x && typeof x === "object" && !Object.isFrozen(x)) {
     Object.values(x).forEach(freeze2);
@@ -37516,10 +37544,10 @@ async function readResearchOneShotReviewV15(root, { checkedAt = (/* @__PURE__ */
 import { constants as constants7 } from "node:fs";
 import { lstat as lstat7, open as open9, realpath as realpath7 } from "node:fs/promises";
 import { isAbsolute as isAbsolute10, join as join10 } from "node:path";
-import { createHash as createHash28 } from "node:crypto";
+import { createHash as createHash29 } from "node:crypto";
 
 // ../packages/external-research/src/research-workspace-v1.js
-import { createHash as createHash27 } from "node:crypto";
+import { createHash as createHash28 } from "node:crypto";
 var WORKSPACE_SCHEMA = "research-workspace-v1";
 var REGISTRY_SCHEMA = "research-workspace-registry-v1";
 var MARKETS4 = Object.freeze(["KR_STOCK", "US_STOCK", "CRYPTO_SPOT", "CRYPTO_FUTURES", "UNKNOWN"]);
@@ -37575,7 +37603,7 @@ function canonical7(v) {
 }
 function evidenceDigest(value2) {
   inert(value2);
-  return createHash27("sha256").update(JSON.stringify(canonical7(value2))).digest("hex");
+  return createHash28("sha256").update(JSON.stringify(canonical7(value2))).digest("hex");
 }
 function authority(value2) {
   check(object6(value2) && value2.executionAuthority === "NONE" && value2.economicEvidenceCredit === 0 && value2.profitabilityCredit === 0, "SOURCE_AUTHORITY_INVALID");
@@ -37882,7 +37910,7 @@ var fail9 = (code) => {
 };
 var plain = (value2) => value2 !== null && typeof value2 === "object" && !Array.isArray(value2);
 var exactKeys = (value2, keys) => plain(value2) && Object.keys(value2).length === keys.length && keys.every((k) => Object.hasOwn(value2, k));
-var hash2 = (bytes2) => createHash28("sha256").update(bytes2).digest("hex");
+var hash2 = (bytes2) => createHash29("sha256").update(bytes2).digest("hex");
 function createResearchWorkspaceStore(root) {
   if (typeof root !== "string" || !isAbsolute10(root)) fail9("ABSOLUTE_TRUSTED_ROOT_REQUIRED");
   async function readFixed(name, limit) {
@@ -37971,7 +37999,7 @@ import { lstat as lstat8, open as open10 } from "node:fs/promises";
 import { dirname as dirname7, isAbsolute as isAbsolute11, join as join11, resolve as resolve12 } from "node:path";
 
 // ../market-prediction-lab/src/four-market-pit-minute-compact-selected-window-v1.js
-import { createHash as createHash29 } from "node:crypto";
+import { createHash as createHash30 } from "node:crypto";
 
 // ../market-prediction-lab/src/research-selected-window-v1.js
 var UTC_DAY_MS_V1 = 864e5;
@@ -38039,7 +38067,7 @@ var STATUSES = /* @__PURE__ */ new Set([
   "SOURCE_ATTESTED_DAY_MINUTE_INVENTORY_ONLY"
 ]);
 var UINT = (x) => Number.isSafeInteger(x) && x >= 0;
-var HASH2 = (x) => createHash29("sha256").update(JSON.stringify(x)).digest("hex");
+var HASH2 = (x) => createHash30("sha256").update(JSON.stringify(x)).digest("hex");
 var utc = (x) => new Date(x).toISOString().slice(0, 10);
 var own = (obj, key3) => Object.prototype.hasOwnProperty.call(obj, key3);
 var fail10 = (why) => {
@@ -38755,7 +38783,7 @@ function absoluteUpbitCandleTime(row5) {
 
 // src/routes/crypto-auto.ts
 import { Router as Router20 } from "express";
-import { createHash as createHash30, createHmac, randomBytes as randomBytes5, randomUUID as randomUUID5, timingSafeEqual as timingSafeEqual2 } from "node:crypto";
+import { createHash as createHash31, createHmac, randomBytes as randomBytes5, randomUUID as randomUUID5, timingSafeEqual as timingSafeEqual2 } from "node:crypto";
 import { mkdir as mkdir12, readFile as readFile15, writeFile as writeFile6 } from "node:fs/promises";
 import path7 from "node:path";
 var router14 = Router20();
@@ -38831,8 +38859,8 @@ function configuredExecutionKey() {
   );
 }
 function constantTimeEqual(left, right) {
-  const leftHash = createHash30("sha256").update(left).digest();
-  const rightHash = createHash30("sha256").update(right).digest();
+  const leftHash = createHash31("sha256").update(left).digest();
+  const rightHash = createHash31("sha256").update(right).digest();
   return timingSafeEqual2(leftHash, rightHash);
 }
 function executionKeyValid(req2) {
@@ -40636,10 +40664,10 @@ async function getFuturesContractRules(value2) {
 }
 
 // src/services/crypto-futures-directional-scanner.service.ts
-import { createHash as createHash32, randomUUID as randomUUID7 } from "node:crypto";
+import { createHash as createHash33, randomUUID as randomUUID7 } from "node:crypto";
 
 // src/services/crypto-futures-derivatives-evidence.service.ts
-import { createHash as createHash31 } from "node:crypto";
+import { createHash as createHash32 } from "node:crypto";
 var BITGET_BASE_URL3 = "https://api.bitget.com";
 var BITGET_POSITION_TIER_PATH = "/api/v3/market/position-tier";
 var BITGET_CATEGORY = "USDT-FUTURES";
@@ -40672,7 +40700,7 @@ function approximatelyEqual(left, right) {
   return Math.abs(left - right) <= scale * 1e-9;
 }
 function evidenceDigest2(symbol2, observedAtMs, rows6) {
-  return createHash31("sha256").update(JSON.stringify({ symbol: symbol2, observedAtMs, rows: rows6 })).digest("hex");
+  return createHash32("sha256").update(JSON.stringify({ symbol: symbol2, observedAtMs, rows: rows6 })).digest("hex");
 }
 function normalizeBitgetPositionTierEvidence(input) {
   const now = input.now ?? Date.now();
@@ -41533,7 +41561,7 @@ var defaultProviders = {
   now: Date.now
 };
 function signalId(request, ticker, direction) {
-  const digest13 = createHash32("sha256").update([
+  const digest13 = createHash33("sha256").update([
     request.memberId,
     "crypto-futures-directional",
     ticker.symbol,
@@ -43486,13 +43514,13 @@ function closePosition(state2, action, now, canonical11) {
 }
 
 // src/services/manual-paper-canonical-contract.service.ts
-import { createHash as createHash41 } from "node:crypto";
+import { createHash as createHash42 } from "node:crypto";
 
 // ../market-prediction-lab/src/four-market-paper-sampler-v1.js
-import { createHash as createHash34 } from "node:crypto";
+import { createHash as createHash35 } from "node:crypto";
 
 // ../market-prediction-lab/src/four-market-execution-v2.js
-import { createHash as createHash33 } from "node:crypto";
+import { createHash as createHash34 } from "node:crypto";
 var EXECUTION_MARKETS = Object.freeze([
   "KR_STOCK",
   "US_STOCK",
@@ -43746,7 +43774,7 @@ function buildFourMarketExecutionContext({
     maxParticipationRate: executionPolicy?.maxParticipationRate ?? null,
     costRates: NON_NEGATIVE_COST_FIELDS.reduce((acc, field) => ({ ...acc, [field]: costPolicy?.[field] ?? null }), {})
   });
-  const parityFingerprint = createHash33("sha256").update(stableSerialize(parityPayload)).digest("hex");
+  const parityFingerprint = createHash34("sha256").update(stableSerialize(parityPayload)).digest("hex");
   return Object.freeze({
     schemaVersion: 2,
     status: blockers.length === 0 ? "READY" : "BLOCKED",
@@ -43914,7 +43942,7 @@ function stableSerialize2(value2) {
   return JSON.stringify(value2);
 }
 function hash3(value2) {
-  return createHash34("sha256").update(stableSerialize2(value2)).digest("hex");
+  return createHash35("sha256").update(stableSerialize2(value2)).digest("hex");
 }
 function normalizePaperExecutionDirection(market, signalDirection) {
   if (market === "CRYPTO_FUTURES") {
@@ -44150,7 +44178,7 @@ function buildFourMarketPaperSample({
 }
 
 // ../market-prediction-lab/src/four-market-paper-settlement-v1.js
-import { createHash as createHash35 } from "node:crypto";
+import { createHash as createHash36 } from "node:crypto";
 var SETTLED_MINIMUM_SAMPLE_SIZE = 30;
 function finite17(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
@@ -44172,7 +44200,7 @@ function stableSerialize3(value2) {
   return JSON.stringify(value2);
 }
 function hash4(value2) {
-  return createHash35("sha256").update(stableSerialize3(value2)).digest("hex");
+  return createHash36("sha256").update(stableSerialize3(value2)).digest("hex");
 }
 function entryDirection(sample) {
   return sample?.identity?.executionDirection;
@@ -44531,10 +44559,10 @@ function summarizeSettledPaperSamples(settlements = [], minimumSampleSize = SETT
 }
 
 // ../market-prediction-lab/src/recurring-paper-loop-v1.js
-import { createHash as createHash40 } from "node:crypto";
+import { createHash as createHash41 } from "node:crypto";
 
 // ../market-prediction-lab/src/authoritative-natural-paper-accounting-v1.js
-import { createHash as createHash36 } from "node:crypto";
+import { createHash as createHash37 } from "node:crypto";
 var SCHEMA_VERSION = "authoritative-natural-paper-account-ledger-v1";
 var ENTRY_EVIDENCE_VERSION = "authoritative-natural-paper-entry-accounting-v1";
 var MARKET = "CRYPTO_FUTURES";
@@ -44674,10 +44702,10 @@ function authoritativeNaturalPaperAccountingSummary(ledger) {
 var AUTHORITATIVE_NATURAL_PAPER_ENTRY_ACCOUNTING_EVIDENCE_VERSION = ENTRY_EVIDENCE_VERSION;
 
 // ../market-prediction-lab/src/natural-paper-position-settlement-lifecycle-v1.js
-import { createHash as createHash39 } from "node:crypto";
+import { createHash as createHash40 } from "node:crypto";
 
 // ../market-prediction-lab/src/adaptive-multi-evidence-point-in-time-v2.js
-import { createHash as createHash37 } from "node:crypto";
+import { createHash as createHash38 } from "node:crypto";
 var ADAPTIVE_MULTI_EVIDENCE_FAMILIES = Object.freeze([
   "PRICE_STRUCTURE",
   "TREND",
@@ -44813,7 +44841,7 @@ var PAPER_FORWARD_PROVIDER_AUTHORITY = Object.freeze({
 });
 
 // ../market-prediction-lab/src/natural-paper-trigger-bound-settlement-cost-producer-v1.js
-import { createHash as createHash38 } from "node:crypto";
+import { createHash as createHash39 } from "node:crypto";
 var NATURAL_PAPER_TRIGGER_BOUND_SETTLEMENT_COST_PRODUCER_VERSION = "natural-paper-trigger-bound-settlement-cost-producer-v1";
 var AUTHORITATIVE_NATURAL_PAPER_TRIGGER_SETTLEMENT_EVIDENCE_VERSION = "authoritative-natural-paper-trigger-settlement-evidence-v1";
 var CANONICALLY_BOUND_OBSERVATIONS = /* @__PURE__ */ new WeakSet();
@@ -44846,7 +44874,7 @@ function stableSerialize4(value2, seen = /* @__PURE__ */ new WeakSet()) {
 }
 function hash5(value2) {
   try {
-    return createHash38("sha256").update(stableSerialize4(value2)).digest("hex");
+    return createHash39("sha256").update(stableSerialize4(value2)).digest("hex");
   } catch {
     return null;
   }
@@ -45251,7 +45279,7 @@ function stableSerialize5(value2) {
   return JSON.stringify(value2);
 }
 function hash6(value2) {
-  return createHash39("sha256").update(stableSerialize5(value2)).digest("hex");
+  return createHash40("sha256").update(stableSerialize5(value2)).digest("hex");
 }
 function finite19(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
@@ -45334,7 +45362,7 @@ function sameRiskPolicyIdentity(left, right) {
   return Boolean(left && right && left.policyId === right.policyId && left.policyVersion === right.policyVersion && left.source === right.source && String(left.researchCodeSha ?? "").toLowerCase() === String(right.researchCodeSha ?? "").toLowerCase());
 }
 function jsonDigest2(value2) {
-  return createHash39("sha256").update(JSON.stringify(value2)).digest("hex");
+  return createHash40("sha256").update(JSON.stringify(value2)).digest("hex");
 }
 function validateNaturalHandoff(position, observation, state2, cycle) {
   if (position.lifecycle.sampleEligibility.provenanceClass !== NATURAL_FORWARD) return;
@@ -45368,7 +45396,7 @@ function validateNaturalHandoff(position, observation, state2, cycle) {
   const accountPayload = {
     publisherAccountIdSha256: binding2.publisherAccountIdSha256.toLowerCase(),
     sourceSha: binding2.sourceSha.toLowerCase(),
-    accountIdSha256: createHash39("sha256").update(binding2.accountId).digest("hex")
+    accountIdSha256: createHash40("sha256").update(binding2.accountId).digest("hex")
   };
   const accountDigest2 = jsonDigest2(accountPayload);
   const reservations = state2.ledger.reservations?.filter((row5) => row5.status === OPEN && row5.positionId === position.positionId && row5.paperSampleId === position.paperSampleId);
@@ -45936,7 +45964,7 @@ function stableSerialize6(value2) {
   return JSON.stringify(value2);
 }
 function hash7(value2) {
-  return createHash40("sha256").update(stableSerialize6(value2)).digest("hex");
+  return createHash41("sha256").update(stableSerialize6(value2)).digest("hex");
 }
 function nonEmpty10(value2) {
   return typeof value2 === "string" && value2.trim().length > 0;
@@ -46908,7 +46936,7 @@ function stable2(value2) {
   return JSON.stringify(value2) ?? "null";
 }
 function manualPaperEvidenceSha256(value2) {
-  return createHash41("sha256").update(stable2(value2)).digest("hex");
+  return createHash42("sha256").update(stable2(value2)).digest("hex");
 }
 function assertManualPaperCanonicalIdentity(expected, actual) {
   const value2 = row4(actual);
@@ -47159,7 +47187,7 @@ function assertFinitePaperState(state2) {
 }
 
 // src/services/paper-trading-state-publisher.service.ts
-import { createHash as createHash42 } from "node:crypto";
+import { createHash as createHash43 } from "node:crypto";
 import { readFile as readFile16 } from "node:fs/promises";
 import { isAbsolute as isAbsolute13, join as join12, resolve as resolve14 } from "node:path";
 var PAPER_STATE_TRANSPORT_PUBLISH_RESULT_VERSION = "paper-state-transport-publish-result-v2";
@@ -47171,7 +47199,7 @@ var DEFAULT_MAXIMUM_AGE_MS = 65 * 6e4;
 var MINIMUM_AGE_MS = 1e3;
 var MAXIMUM_AGE_MS = 4 * 60 * 6e4;
 function accountDigest(value2) {
-  return createHash42("sha256").update(value2).digest("hex");
+  return createHash43("sha256").update(value2).digest("hex");
 }
 function immutableSha7(value2) {
   return typeof value2 === "string" && /^[0-9a-f]{40}$/u.test(value2);
@@ -47376,7 +47404,7 @@ async function publishAuthenticatedPaperTradingState(input, dependencies = {}) {
 }
 
 // src/services/product-paper-source-registry.service.ts
-import { createHash as createHash43, randomUUID as randomUUID8 } from "node:crypto";
+import { createHash as createHash44, randomUUID as randomUUID8 } from "node:crypto";
 
 // ../packages/strategy-hypothesis/src/backtest-paper-handoff.js
 var BACKTEST_PAPER_HANDOFF_VERSION = "backtest-paper-reference-v1";
@@ -47615,7 +47643,7 @@ var MARKET2 = Object.freeze({
   CRYPTO_FUTURES: "CRYPTO_FUTURES"
 });
 function scannerLiveEntryDraftId(input) {
-  return createHash43("sha256").update([
+  return createHash44("sha256").update([
     input.accountId,
     input.sourceSha,
     input.sourceId,
@@ -47865,13 +47893,13 @@ import { readFile as readFile18 } from "node:fs/promises";
 import { isAbsolute as isAbsolute14, join as join14, resolve as resolve15 } from "node:path";
 
 // src/services/forward-observer-validation-receipt-owner.service.ts
-import { createHash as createHash45, randomUUID as randomUUID9 } from "node:crypto";
+import { createHash as createHash46, randomUUID as randomUUID9 } from "node:crypto";
 import { mkdir as mkdir13, readFile as readFile17, rename as rename8, writeFile as writeFile7 } from "node:fs/promises";
 import path8 from "node:path";
 
 // src/services/forward-recommendation-observer.service.ts
 init_signal_performance_learning_service();
-import { createHash as createHash44 } from "node:crypto";
+import { createHash as createHash45 } from "node:crypto";
 var FORWARD_OBSERVATION_SOURCE = "LIVE_RECOMMENDATION";
 var FORWARD_OBSERVATION_MINIMUM_SAMPLE_SIZE = 30;
 function nonEmpty12(value2) {
@@ -47900,7 +47928,7 @@ function forwardObservationIdentityKey(identity5) {
   ].join("|");
 }
 function observationId(snapshot3, identity5) {
-  return createHash44("sha256").update([
+  return createHash45("sha256").update([
     FORWARD_OBSERVATION_SOURCE,
     snapshot3.signalId,
     snapshot3.timestamp,
@@ -48063,7 +48091,7 @@ var SUPPORTED_MARKETS4 = Object.freeze([
   "CRYPTO_FUTURES"
 ]);
 function sha256Text(value2) {
-  return createHash45("sha256").update(value2).digest("hex");
+  return createHash46("sha256").update(value2).digest("hex");
 }
 function nonEmpty13(value2) {
   return typeof value2 === "string" && value2.trim().length > 0;
@@ -49127,12 +49155,12 @@ function createPaperTradingRouter(dependencies = {}) {
 var paper_trading_default = createPaperTradingRouter();
 
 // src/routes/paper-journal.ts
-import { createHash as createHash64 } from "node:crypto";
+import { createHash as createHash65 } from "node:crypto";
 import { Router as Router25 } from "express";
 
 // src/services/paper-journal-analytics.service.ts
 init_paper_journal_types();
-import { createHash as createHash46 } from "node:crypto";
+import { createHash as createHash47 } from "node:crypto";
 var WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 var finite21 = (value2) => typeof value2 === "number" && Number.isFinite(value2);
 var text7 = (value2, fallback = "") => typeof value2 === "string" ? value2 : fallback;
@@ -49344,7 +49372,7 @@ function calculatePaperJournalAnalytics(payloads) {
   };
 }
 function anonymizedId(id5) {
-  return createHash46("sha256").update(`paper-review-v1:${id5}`).digest("hex").slice(0, 16);
+  return createHash47("sha256").update(`paper-review-v1:${id5}`).digest("hex").slice(0, 16);
 }
 function createTradingReviewDataset(payloads, analytics2 = calculatePaperJournalAnalytics(payloads)) {
   const trades = payloads.map(normalizeTrade).filter((trade) => trade != null);
@@ -49708,7 +49736,7 @@ function resumeMemberTradingPolicy(current) {
 }
 
 // src/services/paper-futures-funding-certificate.service.ts
-import { createHash as createHash53 } from "node:crypto";
+import { createHash as createHash54 } from "node:crypto";
 
 // ../market-prediction-lab/src/bitget-public-client.js
 var DEFAULT_BASE_URL2 = "https://api.bitget.com";
@@ -50347,7 +50375,7 @@ async function issueProtectedPaperFundingCertificate(request) {
     ]);
   }
   if (Math.abs(payments - history2.totalFundingCost) > 1e-6 || Math.abs(credits - history2.excludedFundingCredit) > 1e-6 || Date.now() - exitAtMs > MAX_FUNDING_CERTIFICATION_LAG_MS) return null;
-  const eventDigest = createHash53("sha256").update(JSON.stringify({
+  const eventDigest = createHash54("sha256").update(JSON.stringify({
     version: PAPER_FUNDING_CERTIFICATE_VERSION,
     ownerId: entryOrder.userId,
     symbol: symbol2,
@@ -50375,7 +50403,7 @@ async function issueProtectedPaperFundingCertificate(request) {
 }
 
 // src/services/trade-automation.service.ts
-import { createHash as createHash54, randomUUID as randomUUID12 } from "node:crypto";
+import { createHash as createHash55, randomUUID as randomUUID12 } from "node:crypto";
 
 // src/services/trade-order-state-machine.service.ts
 var TRANSITIONS = {
@@ -51626,7 +51654,7 @@ function tradingIdempotencyKey(userId, input) {
   if (typeof input.signalOccurrenceId === "string" && input.signalOccurrenceId.trim()) {
     parts.splice(5, 0, input.signalOccurrenceId.trim());
   }
-  return createHash54("sha256").update(parts.join(":")).digest("hex");
+  return createHash55("sha256").update(parts.join(":")).digest("hex");
 }
 function liveCapabilityDecision(exchange, capability) {
   if (exchange !== "bitget") {
@@ -52993,7 +53021,7 @@ import path10 from "node:path";
 import { readFile as readFile19 } from "node:fs/promises";
 
 // ../market-prediction-lab/src/member-auto-trading-paper-handoff-v1.js
-import { createHash as createHash55 } from "node:crypto";
+import { createHash as createHash56 } from "node:crypto";
 var MEMBER_AUTO_TRADING_PAPER_HANDOFF_VERSION = "member-auto-trading-paper-handoff-v1";
 var CASH_MARKETS4 = /* @__PURE__ */ new Set(["KR_STOCK", "US_STOCK", "CRYPTO_SPOT"]);
 var FORBIDDEN_PUBLIC_EVIDENCE_KEY = /(credential|secret|access[_-]?key|api[_-]?key|passphrase|authorization|cookie|account[_-]?id|balance|equity)/iu;
@@ -53026,7 +53054,7 @@ function canonical8(value2) {
   return JSON.stringify(value2);
 }
 function digest10(value2) {
-  return createHash55("sha256").update(canonical8(value2)).digest("hex");
+  return createHash56("sha256").update(canonical8(value2)).digest("hex");
 }
 function unsafeEvidenceKey(value2) {
   if (!value2 || typeof value2 !== "object") return null;
@@ -53543,7 +53571,7 @@ init_live_connection_verification_service();
 
 // src/services/member-auto-trading-ai-review-evidence.service.ts
 init_evidence_backed_auto_strategy_catalog_service();
-import { createHash as createHash56 } from "node:crypto";
+import { createHash as createHash57 } from "node:crypto";
 function canonical9(value2) {
   if (Array.isArray(value2)) return `[${value2.map(canonical9).join(",")}]`;
   if (value2 && typeof value2 === "object") {
@@ -53572,7 +53600,7 @@ function canonicalAiReviewEvidenceValid(review, identity5, evaluatedAtMs) {
   ];
   if (Object.keys(v).sort().join("|") !== fields.sort().join("|")) return false;
   const { reviewDigest, ...body } = v;
-  return v.schemaVersion === "canonical-signal-ai-review-v1" && v.source === "CANONICAL_SIGNAL_AI_REVIEW" && v.signalId === identity5.signalId && v.strategyId === identity5.strategyId && v.market === identity5.market && v.direction === identity5.direction && typeof v.researchCodeSha === "string" && /^[a-f0-9]{40}$/i.test(v.researchCodeSha) && v.researchCodeSha.toLowerCase() === identity5.researchCodeSha.toLowerCase() && v.decision === "PASS" && v.liveEligibility === "PASS_ONLY_ELIGIBLE" && typeof v.evidenceDigest === "string" && /^[a-f0-9]{64}$/.test(v.evidenceDigest) && typeof v.reviewedAtMs === "number" && Number.isFinite(v.reviewedAtMs) && typeof v.expiresAtMs === "number" && Number.isFinite(v.expiresAtMs) && v.reviewedAtMs > 0 && v.reviewedAtMs <= evaluatedAtMs && v.expiresAtMs > v.reviewedAtMs && v.expiresAtMs > evaluatedAtMs && v.expiresAtMs - v.reviewedAtMs <= STRATEGY_RULE_PACK_AI_REVIEW_MAX_TTL_MS && typeof reviewDigest === "string" && /^[a-f0-9]{64}$/.test(reviewDigest) && reviewDigest === createHash56("sha256").update(canonical9(body)).digest("hex");
+  return v.schemaVersion === "canonical-signal-ai-review-v1" && v.source === "CANONICAL_SIGNAL_AI_REVIEW" && v.signalId === identity5.signalId && v.strategyId === identity5.strategyId && v.market === identity5.market && v.direction === identity5.direction && typeof v.researchCodeSha === "string" && /^[a-f0-9]{40}$/i.test(v.researchCodeSha) && v.researchCodeSha.toLowerCase() === identity5.researchCodeSha.toLowerCase() && v.decision === "PASS" && v.liveEligibility === "PASS_ONLY_ELIGIBLE" && typeof v.evidenceDigest === "string" && /^[a-f0-9]{64}$/.test(v.evidenceDigest) && typeof v.reviewedAtMs === "number" && Number.isFinite(v.reviewedAtMs) && typeof v.expiresAtMs === "number" && Number.isFinite(v.expiresAtMs) && v.reviewedAtMs > 0 && v.reviewedAtMs <= evaluatedAtMs && v.expiresAtMs > v.reviewedAtMs && v.expiresAtMs > evaluatedAtMs && v.expiresAtMs - v.reviewedAtMs <= STRATEGY_RULE_PACK_AI_REVIEW_MAX_TTL_MS && typeof reviewDigest === "string" && /^[a-f0-9]{64}$/.test(reviewDigest) && reviewDigest === createHash57("sha256").update(canonical9(body)).digest("hex");
 }
 
 // src/services/trade-execution.service.ts
@@ -56161,7 +56189,7 @@ function evaluateOrderExecutionSafety(input) {
 }
 
 // src/services/scanner-signal-lifecycle.service.ts
-import { createHash as createHash57 } from "node:crypto";
+import { createHash as createHash58 } from "node:crypto";
 var records3 = /* @__PURE__ */ new Map();
 var RECORD_TTL_MS = 7 * 24 * 60 * 6e4;
 var SCANNER_TERMINAL_STATES = /* @__PURE__ */ new Set([
@@ -56182,7 +56210,7 @@ var ORDER_OWNED_STATES = /* @__PURE__ */ new Set([
   "CANCELLED"
 ]);
 function alertKey(signalId4) {
-  return `scanner-alert:${createHash57("sha256").update(`${signalId4}:APPROVAL_PENDING`).digest("hex").slice(0, 32)}`;
+  return `scanner-alert:${createHash58("sha256").update(`${signalId4}:APPROVAL_PENDING`).digest("hex").slice(0, 32)}`;
 }
 function lifecycleKey(memberId2, baseSignalId) {
   return `${memberId2}:${baseSignalId}`;
@@ -58055,7 +58083,7 @@ var TradeExecutionService = class {
 init_trade_automation_types();
 
 // src/services/member-auto-trading-paper-position-bridge.service.ts
-import { createHash as createHash58 } from "node:crypto";
+import { createHash as createHash59 } from "node:crypto";
 var createNaturalPaperPositionLifecycle2 = createNaturalPaperPositionLifecycle;
 var MEMBER_AUTO_TRADING_PAPER_POSITION_BRIDGE_VERSION = "member-auto-trading-paper-position-bridge-v1";
 var POSITION_OPEN_EVENT_REASON = "PAPER_POSITION_LIFECYCLE_OPENED";
@@ -58069,10 +58097,10 @@ function nonEmpty18(value2) {
   return typeof value2 === "string" && value2.trim().length > 0;
 }
 function sha2562(value2) {
-  return createHash58("sha256").update(JSON.stringify(value2)).digest("hex");
+  return createHash59("sha256").update(JSON.stringify(value2)).digest("hex");
 }
 function deterministicUuid(seed) {
-  const hex = createHash58("sha256").update(seed).digest("hex").slice(0, 32).split("");
+  const hex = createHash59("sha256").update(seed).digest("hex").slice(0, 32).split("");
   hex[12] = "5";
   const variant = Number.parseInt(hex[16], 16);
   hex[16] = (variant & 3 | 8).toString(16);
@@ -58629,7 +58657,7 @@ function createMemberAutoTradingMarketMarkReader(dependencies = {}) {
 var readMemberAutoTradingMarketMark = createMemberAutoTradingMarketMarkReader();
 
 // src/features/user-broker-telegram/user-broker-telegram.service.ts
-import { createHash as createHash59, randomBytes as randomBytes6, randomUUID as randomUUID15 } from "node:crypto";
+import { createHash as createHash60, randomBytes as randomBytes6, randomUUID as randomUUID15 } from "node:crypto";
 
 // src/services/telegram-market-room.service.ts
 var US_STOCK_MARKET_CODES = /* @__PURE__ */ new Set([
@@ -58749,7 +58777,7 @@ function telegramConnectionRecovery(connection, deliveries) {
   return latest ? { required: true, errorCode: latest.lastErrorCode, failedAt: latest.updatedAt } : { required: false, errorCode: null, failedAt: null };
 }
 function hashTelegramLinkToken(token3) {
-  return createHash59("sha256").update(token3).digest("hex");
+  return createHash60("sha256").update(token3).digest("hex");
 }
 function maskBrokerAccount(value2) {
   const normalized = String(value2 ?? "").replace(/\s+/g, "").trim();
@@ -59476,10 +59504,10 @@ var TradeExecutionEventBridgeService = class {
 
 // src/features/user-broker-telegram/user-broker-telegram.runtime.ts
 init_unified_trade_journal_service();
-import { createHash as createHash60 } from "node:crypto";
+import { createHash as createHash61 } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 function stableId(value2) {
-  return createHash60("sha256").update(value2).digest("hex").slice(0, 32);
+  return createHash61("sha256").update(value2).digest("hex").slice(0, 32);
 }
 function brokerName(exchange) {
   if (exchange === "upbit") return "UPBIT";
@@ -62726,7 +62754,7 @@ function startMemberAutoTradingBackgroundWorker() {
 init_trade_automation_unified_journal_adapter();
 
 // src/services/automatic-paper-journal-mirror.service.ts
-import { createHash as createHash61 } from "node:crypto";
+import { createHash as createHash62 } from "node:crypto";
 var AUTOMATIC_PAPER_JOURNAL_MIRROR_VERSION = "automatic-paper-journal-canonical-mirror/v1";
 var object8 = (value2) => value2 !== null && typeof value2 === "object" && !Array.isArray(value2);
 var nonempty = (value2) => typeof value2 === "string" && value2.length > 0 && value2.length <= 160;
@@ -62820,7 +62848,7 @@ function verifiedOwnerAccountScope(payload2, ownerId) {
   const isVerifiedUpbitOrderUuid = broker === "UPBIT" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(String(payload2.brokerOrderId ?? ""));
   if (nonempty(ownerId) && isVerifiedUpbitOrderUuid) {
     const prefix = broker + "-****-";
-    const hash9 = (identity5) => createHash61("sha256").update(identity5).digest("hex").slice(0, 10);
+    const hash9 = (identity5) => createHash62("sha256").update(identity5).digest("hex").slice(0, 10);
     const expectedApp = prefix + hash9(broker + ":" + ownerId);
     const expectedVault = prefix + hash9(broker.toLowerCase() + ":" + ownerId);
     if (APP_LIVE_SOURCES.has(source) && payload2.accountIdMasked === expectedApp || source === broker + "_API" && payload2.accountIdMasked === expectedVault) {
@@ -62960,7 +62988,7 @@ function reconcileScopedExternalJournalHistory(known, external, ownerId) {
 
 // src/services/paper-journal-sync.service.ts
 init_paper_journal_types();
-import { createHash as createHash62 } from "node:crypto";
+import { createHash as createHash63 } from "node:crypto";
 var forbiddenKey = /(?:api.?key|secret|authorization|bearer|access.?token|refresh.?token|private.?key)/i;
 var userIdentityKey = /^(?:user_?id|userid)$/i;
 var unsafeObjectKey = /^(?:__proto__|prototype|constructor)$/i;
@@ -63039,7 +63067,7 @@ function differenceSummary(server, device) {
   return differences.length ? differences : ["\uAC19\uC740 version\uC774\uC9C0\uB9CC \uB0B4\uC6A9 \uD574\uC2DC\uAC00 \uB2E4\uB985\uB2C8\uB2E4."];
 }
 function conflictId(record23) {
-  const digest13 = createHash62("sha256").update(`${record23.kind}:${record23.id}:${record23.version}:${canonical10(record23.payload)}:${record23.deletedAt ?? ""}`).digest("hex").slice(0, 24);
+  const digest13 = createHash63("sha256").update(`${record23.kind}:${record23.id}:${record23.version}:${canonical10(record23.payload)}:${record23.deletedAt ?? ""}`).digest("hex").slice(0, 24);
   return `conflict:${digest13}`;
 }
 function safeFailure(record23, cause) {
@@ -63161,7 +63189,7 @@ async function resolvePaperJournalConflict(repository, userId, conflictIdValue, 
   else if (choice === "device") records4.push(await repository.upsertRecord(userId, cloneWithVersion(conflict.deviceRecord, Math.max(conflict.serverRecord.version, conflict.deviceRecord.version) + 1, serverTime), serverTime));
   else {
     records4.push(conflict.serverRecord);
-    const suffix = createHash62("sha256").update(`${conflict.id}:${serverTime}`).digest("hex").slice(0, 10);
+    const suffix = createHash63("sha256").update(`${conflict.id}:${serverTime}`).digest("hex").slice(0, 10);
     const copyId = `${conflict.deviceRecord.id}-copy-${suffix}`.slice(0, 160);
     records4.push(await repository.upsertRecord(userId, cloneWithVersion(conflict.deviceRecord, 1, serverTime, copyId), serverTime));
   }
@@ -63183,7 +63211,7 @@ init_trade_credential_vault_service();
 init_unified_trade_journal_service();
 init_account_readonly_errors();
 init_account_readonly_repository();
-import { createHash as createHash63 } from "node:crypto";
+import { createHash as createHash64 } from "node:crypto";
 
 // src/features/account-readonly/account-readonly.route.ts
 import { Router as Router24 } from "express";
@@ -63476,7 +63504,7 @@ function requiredText4(value2) {
   return typeof value2 === "string" && value2.trim() ? value2.trim() : null;
 }
 function maskedVaultReference(provider, userId) {
-  const digest13 = createHash63("sha256").update(`${provider}:${userId}`).digest("hex").slice(0, 10);
+  const digest13 = createHash64("sha256").update(`${provider}:${userId}`).digest("hex").slice(0, 10);
   return `${provider.toUpperCase()}-****-${digest13}`;
 }
 function historyDays(range) {
@@ -67621,7 +67649,7 @@ function importedHistoryRecord(payload2, observedAt2) {
     String(payload2.positionSide ?? payload2.side ?? ""),
     sourceTime
   ].join("|");
-  const digest13 = createHash64("sha256").update(identity5).digest("hex").slice(0, 32);
+  const digest13 = createHash65("sha256").update(identity5).digest("hex").slice(0, 32);
   const persistedPayload = {
     ...payload2,
     observedAt: sourceTime,
@@ -67640,7 +67668,7 @@ function importedHistoryRecord(payload2, observedAt2) {
   };
 }
 function importBatchKey(recordIds, index) {
-  const digest13 = createHash64("sha256").update(recordIds.join("|")).digest("hex").slice(0, 24);
+  const digest13 = createHash65("sha256").update(recordIds.join("|")).digest("hex").slice(0, 24);
   return `broker-import-${index}-${digest13}`;
 }
 function containsForbiddenContractField(value2) {
@@ -68684,7 +68712,7 @@ var paper_journal_default = createPaperJournalRouter();
 
 // src/routes/backup.ts
 init_supabase();
-import { createHash as createHash65 } from "node:crypto";
+import { createHash as createHash66 } from "node:crypto";
 import { Router as Router26 } from "express";
 var router17 = Router26();
 var ALLOWED_KEYS = /* @__PURE__ */ new Set([
@@ -68734,7 +68762,7 @@ function normalizePayload(value2) {
 }
 function checksum(payload2) {
   const sorted = Object.fromEntries(Object.entries(payload2).sort(([a], [b]) => a.localeCompare(b)));
-  return createHash65("sha256").update(JSON.stringify(sorted)).digest("hex");
+  return createHash66("sha256").update(JSON.stringify(sorted)).digest("hex");
 }
 function requireBackupTimestamp(value2) {
   if (typeof value2 !== "string" || value2.trim() === "") {
@@ -68886,7 +68914,7 @@ var ai_chat_default = router18;
 // src/routes/trade-automation.ts
 init_account_readonly_runtime();
 init_trade_automation_repository();
-import { createHash as createHash68 } from "node:crypto";
+import { createHash as createHash69 } from "node:crypto";
 import { Router as Router29 } from "express";
 import { readFile as readFile20 } from "node:fs/promises";
 init_crypto_live_arm_service();
@@ -69061,7 +69089,7 @@ function paperTradingHoldings(plans, orders, origin, wallet) {
 init_automatic_live_position_isolation_service();
 
 // src/services/trade-order-amendment.service.ts
-import { createHash as createHash66 } from "node:crypto";
+import { createHash as createHash67 } from "node:crypto";
 init_trade_credential_vault_service();
 init_trade_exchange_adapters_service();
 var BASE_URLS4 = {
@@ -69089,7 +69117,7 @@ function requestId(value2) {
   return normalized;
 }
 function nextClientOrderId(userId, order, amendRequestId, revision) {
-  const digest13 = createHash66("sha256").update([userId, order.id, amendRequestId, String(revision)].join(":")).digest("hex").slice(0, 18);
+  const digest13 = createHash67("sha256").update([userId, order.id, amendRequestId, String(revision)].join(":")).digest("hex").slice(0, 18);
   return `sj-${order.exchange}-a${revision}-${digest13}`;
 }
 function latestAmendment(order, id5) {
@@ -70901,7 +70929,7 @@ init_formula_ai_live_exception_service();
 import { Router as Router28 } from "express";
 
 // ../market-prediction-lab/src/canonical-paper-admission-bridge-v1.js
-import { createHash as createHash67 } from "node:crypto";
+import { createHash as createHash68 } from "node:crypto";
 var BUNDLE_VERSION = "scanner-paper-admission-evidence-bundle-v1";
 var DEFAULT_MAX_EVIDENCE_AGE_MS = 3e4;
 var COST_FIELDS2 = Object.freeze([
@@ -70946,7 +70974,7 @@ function stableSerialize7(value2) {
   return JSON.stringify(value2) ?? "null";
 }
 function digest11(value2) {
-  return createHash67("sha256").update(stableSerialize7(value2)).digest("hex");
+  return createHash68("sha256").update(stableSerialize7(value2)).digest("hex");
 }
 function clone3(value2) {
   return structuredClone(value2);
@@ -72199,7 +72227,7 @@ function exitPreviewSide(provider, position) {
 }
 var EXIT_DRAFT_TTL_MS = 3e4;
 function exitDraftIdentity(input) {
-  return createHash68("sha256").update([
+  return createHash69("sha256").update([
     input.userId,
     input.provider,
     input.market,
@@ -72214,7 +72242,7 @@ function exitDraftIdentity(input) {
 }
 var EXIT_PLAN_TTL_MS = 6e4;
 function exitPlanIdentity(input) {
-  return createHash68("sha256").update([
+  return createHash69("sha256").update([
     "ai-chart-canonical-exit-plan-v2",
     input.userId,
     input.exitDraftId,
@@ -72233,7 +72261,7 @@ function exitPlanIdentity(input) {
 }
 var EXIT_APPROVAL_INTENT_TTL_MS = 2e4;
 function exitApprovalIntentIdentity(input) {
-  return createHash68("sha256").update([
+  return createHash69("sha256").update([
     "ai-chart-exit-approval-intent-v1",
     input.userId,
     input.planId,
@@ -72255,7 +72283,7 @@ function exitApprovalIntentIdentity(input) {
 var EXIT_ORDER_TIME_RISK_TTL_MS = 1e4;
 var EXIT_ORDER_TIME_RISK_MAX_ACCOUNT_AGE_MS = 15e3;
 function exitRiskIntentIdentity(input) {
-  return createHash68("sha256").update([
+  return createHash69("sha256").update([
     "ai-chart-exit-order-time-risk-v1",
     input.userId,
     input.approvalIntentId,
@@ -72279,7 +72307,7 @@ function exitRiskIntentIdentity(input) {
 var EXIT_EXECUTION_PREFLIGHT_TTL_MS = 5e3;
 var EXIT_EXECUTION_PREFLIGHT_MAX_ACCOUNT_AGE_MS = 1e4;
 function exitExecutionPreflightIdentity(input) {
-  return createHash68("sha256").update([
+  return createHash69("sha256").update([
     "ai-chart-exit-execution-preflight-v1",
     input.userId,
     input.riskIntentId,
@@ -72305,7 +72333,7 @@ function exitExecutionPreflightIdentity(input) {
 var EXIT_EXECUTION_PACKAGE_TTL_MS = 3e3;
 var EXIT_EXECUTION_PACKAGE_MAX_ACCOUNT_AGE_MS = 5e3;
 function exitExecutionPackageIdentity(input) {
-  return createHash68("sha256").update([
+  return createHash69("sha256").update([
     "ai-chart-exit-execution-package-v1",
     input.userId,
     input.preflightIntentId,
@@ -72332,7 +72360,7 @@ function exitExecutionPackageIdentity(input) {
 }
 var EXIT_PROVIDER_SUBMISSION_GATE_TTL_MS = 2e3;
 function exitProviderSubmissionGateIdentity(input) {
-  return createHash68("sha256").update([
+  return createHash69("sha256").update([
     "ai-chart-exit-provider-submission-gate-v1",
     input.userId,
     input.executionPackageId,
@@ -77004,7 +77032,7 @@ function buildScannerDiscoveryView(cards, options) {
 }
 
 // src/services/scanner-signal-policy.service.ts
-import { createHash as createHash69 } from "node:crypto";
+import { createHash as createHash70 } from "node:crypto";
 
 // src/services/market-price-precision.service.ts
 var US_RULE_612_NEW_TICK_COMPLIANCE_AT = Date.UTC(2026, 10, 2);
@@ -77249,7 +77277,7 @@ function expiry(timeframe2, observedAt2) {
   return new Date((Number.isFinite(base3) ? base3 : Date.now()) + ttl).toISOString();
 }
 function signalId2(memberId2, entry, direction, timeframe2, selected2) {
-  const digest13 = createHash69("sha256").update([memberId2, entry.market, entry.ticker, direction, timeframe2, [...selected2].sort().join("|")].join(":")).digest("hex").slice(0, 24);
+  const digest13 = createHash70("sha256").update([memberId2, entry.market, entry.ticker, direction, timeframe2, [...selected2].sort().join("|")].join(":")).digest("hex").slice(0, 24);
   return `signal:${digest13}`;
 }
 function applyStockSignalPolicy(input) {
@@ -77798,7 +77826,7 @@ function applyScannerQuantHardening(input) {
 }
 
 // src/services/market-intelligence-ai-analysis.service.ts
-import { createHash as createHash70 } from "node:crypto";
+import { createHash as createHash71 } from "node:crypto";
 var secretPattern3 = /(?:bearer\s+[a-z0-9._-]+|sk-[a-z0-9_-]{12,}|eyJ[a-z0-9_-]{12,}\.|authorization\s*:|(?:refresh[_ -]?token|access[_ -]?token|api[_ -]?key|private[_ -]?key|password|비밀번호|계좌번호|주민등록번호|실행키|주문\s*승인\s*토큰)\s*[:=]\s*\S{6,})/i;
 var tradeInstructionPattern = /(?:확정\s*매수|반드시\s*(?:매수|매도)|(?:지금|즉시|전액|몰빵).{0,24}(?:매수|매도|롱|숏|진입)|(?:매수|매도|롱|숏|진입).{0,24}(?:하세요|하십시오|해야\s*합니다)|\b(?:buy|sell|long|short)\s+(?:now|immediately)\b)/i;
 var generatedUrlPattern = /(?:https?:\/\/|www\.|javascript:|data:text\/html)/i;
@@ -78033,7 +78061,7 @@ var MarketIntelligenceAiAnalyzer = class {
     if (input.publishedAt && (!Number.isFinite(Date.parse(input.publishedAt)) || Date.parse(input.publishedAt) > this.now())) {
       return unavailable6(input, "PUBLIC_EVIDENCE_TIMESTAMP_INVALID");
     }
-    const contentKey = createHash70("sha256").update(JSON.stringify(input)).digest("hex");
+    const contentKey = createHash71("sha256").update(JSON.stringify(input)).digest("hex");
     this.pruneExpired();
     const cached2 = this.completed.get(contentKey);
     if (cached2 && cached2.expiresAt > this.now()) {
@@ -78833,7 +78861,7 @@ var ScannerProviderHealthTracker = class {
 };
 
 // src/services/scanner-universe.service.ts
-import { createHash as createHash71 } from "node:crypto";
+import { createHash as createHash72 } from "node:crypto";
 var lastGood = /* @__PURE__ */ new Map();
 var CACHE_MS3 = 12 * 60 * 6e4;
 var SCANNER_PROVIDER_ROSTER_MINIMUM = Object.freeze({ KR: 500, US: 1e3 });
@@ -79077,7 +79105,7 @@ var ScannerUniverseService = {
   },
   async batch(market, cursorValue, batchSizeValue, signal, deadlineMs) {
     const universe = await this.get(market, signal, deadlineMs);
-    const rosterId = createHash71("sha256").update(JSON.stringify([
+    const rosterId = createHash72("sha256").update(JSON.stringify([
       market,
       universe.source,
       universe.rawTotalCount ?? universe.totalCount,
@@ -81575,7 +81603,7 @@ function withScannerOutcome(response) {
 }
 
 // src/services/scanner-ai-evidence-review.service.ts
-import { createHash as createHash72 } from "node:crypto";
+import { createHash as createHash73 } from "node:crypto";
 var safety7 = Object.freeze({
   publicEvidenceOnly: true,
   executionAuthority: "NONE",
@@ -81615,7 +81643,7 @@ var ScannerAiEvidenceReviewer = class {
         `\uC704\uD5D8/\uACBD\uACE0: ${text23(card.warnings)}. \uB3C5\uB9BD \uAC80\uC99D \uC0C1\uD0DC ${card.backtestQuality?.status ?? "missing"}; \uC774 \uAC80\uD1A0\uB294 OOS\xB7\uC218\uC775\uC131 \uC99D\uBA85\uC774 \uC544\uB2D8.`
       ].map((f) => f.slice(0, 260));
       const blocked10 = card.dataState !== "complete" || card.dataQuality?.state !== "TRUSTED" || !Number.isFinite(card.price) || card.price <= 0 || !Number.isFinite(Date.parse(card.observedAt)) || Date.parse(card.observedAt) > this.now() || !Number.isFinite(Date.parse(card.expiresAt)) || Date.parse(card.expiresAt) <= this.now();
-      const evidenceKey = createHash72("sha256").update(JSON.stringify({ signalId: card.signalId, market, facts, blocked: blocked10, grade: card.signalGrade })).digest("hex");
+      const evidenceKey = createHash73("sha256").update(JSON.stringify({ signalId: card.signalId, market, facts, blocked: blocked10, grade: card.signalGrade })).digest("hex");
       const input = {
         analysisKey: evidenceKey,
         aiMode: "CHEAP_AI",
@@ -82014,7 +82042,7 @@ var bounded_market_scan_default = createBoundedMarketScanRouter();
 import { Router as Router33 } from "express";
 
 // src/services/crypto-signal-scanner.service.ts
-import { createHash as createHash73, randomUUID as randomUUID19 } from "node:crypto";
+import { createHash as createHash74, randomUUID as randomUUID19 } from "node:crypto";
 var UPBIT_BASE4 = "https://api.upbit.com";
 var BITGET_BASE7 = "https://api.bitget.com";
 var BITGET_PRODUCT_TYPE5 = "USDT-FUTURES";
@@ -82361,7 +82389,7 @@ function pricePlan3(ticker, candles, direction, market) {
   };
 }
 function signalId3(request, ticker, direction) {
-  const digest13 = createHash73("sha256").update([
+  const digest13 = createHash74("sha256").update([
     request.memberId,
     request.market,
     ticker.symbol,
@@ -82703,7 +82731,7 @@ function createCryptoSignalScannerService(providers2 = defaultProviders2) {
       const effectiveMaxBatchSize = forwardPublicSpot ? 5 : MAX_BATCH_SIZE;
       const batchSize2 = Math.max(5, Math.min(effectiveMaxBatchSize, requestedBatchSize));
       const orderedRows = [...universe.rows].sort((left, right) => left.symbol.localeCompare(right.symbol));
-      const rosterId = createHash73("sha256").update(JSON.stringify([
+      const rosterId = createHash74("sha256").update(JSON.stringify([
         request.market,
         universe.source,
         orderedRows.map((row5) => row5.symbol)
@@ -88101,7 +88129,7 @@ function createSupabaseMemberInvestmentRepository(accessToken, authenticatedUser
 }
 
 // src/features/member-investment/member-investment.service.ts
-import { createHash as createHash74, randomUUID as randomUUID21 } from "node:crypto";
+import { createHash as createHash75, randomUUID as randomUUID21 } from "node:crypto";
 
 // src/features/member-investment/member-investment-risk-gate.service.ts
 var MAX_ACCOUNT_DATA_AGE_MS = 6e4;
@@ -88226,7 +88254,7 @@ function policyMode(value2) {
 function idempotencyKey(userId, input) {
   const explicit = input.idempotencyKey?.trim();
   if (explicit) return explicit.slice(0, 128);
-  return createHash74("sha256").update(JSON.stringify([
+  return createHash75("sha256").update(JSON.stringify([
     userId,
     input.connectionId,
     input.sourceSignalId,
@@ -91150,7 +91178,7 @@ function signalMessageInputFromV3Row(row5) {
 }
 
 // src/services/telegram-v3-current-source.service.ts
-import { createHash as createHash75 } from "node:crypto";
+import { createHash as createHash76 } from "node:crypto";
 var IDS = ["KR", "US", "SPOT", "FUTURES"].flatMap((m) => ["SCALPING_15M", m === "SPOT" ? "SWING_4H" : "SWING_60M", "MID_LONG_1D"].map((x) => m + "_" + x));
 var SHA4 = /^[0-9a-f]{40}$/u;
 var EPOCH = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
@@ -91187,7 +91215,7 @@ function verifiedTelegramV3EpisodeKey(value2, nowMs = Date.now()) {
     identity5.costPolicyVersion,
     stamp.slice(0, 10)
   ]);
-  return "signal-intelligence-v3:episode-v2:" + createHash75("sha256").update(payload2, "utf8").digest("hex");
+  return "signal-intelligence-v3:episode-v2:" + createHash76("sha256").update(payload2, "utf8").digest("hex");
 }
 function verifiedTelegramV3ProfitLineage(row5, origin, market, event2) {
   const identity5 = OBJ(origin.paperIdentity), edge = OBJ(row5.evidence);
@@ -93508,7 +93536,7 @@ function startSignalIntelligenceTelegramSubscriber() {
 import path15 from "node:path";
 
 // src/services/telegram-ai-watch-delivery.service.ts
-import { createHash as createHash76 } from "node:crypto";
+import { createHash as createHash77 } from "node:crypto";
 function aiWatchDurableKey(input) {
   if (!input || typeof input.signalId !== "string" || input.signalId.length < 1 || input.signalId.length > 400 || !["NEW_CANDIDATE", "RESCAN_REQUESTED"].includes(input.eventType) || !/^\d{4}-\d{2}-\d{2}$/.test(input.sourceDay) || !Number.isFinite(Date.parse(input.sourceDay)) || new Date(input.sourceDay).toISOString().slice(0, 10) !== input.sourceDay || !["POSITIVE", "NEGATIVE", "MIXED", "NONE"].includes(input.catalyst) || !["BREAKOUT", "BREAKDOWN", "FAILED_BREAKOUT", "VOLUME_ANOMALY", "VOLATILITY_EXPANSION", "NONE"].includes(input.technicalChange) || typeof input.contradiction !== "boolean") {
     throw new Error("TELEGRAM_AI_WATCH_IDENTITY_INVALID");
@@ -93522,7 +93550,7 @@ function aiWatchDurableKey(input) {
     input.technicalChange,
     input.contradiction
   ]);
-  return "telegram-intelligence:ai-watch-v1:" + createHash76("sha256").update(normalized, "utf8").digest("hex");
+  return "telegram-intelligence:ai-watch-v1:" + createHash77("sha256").update(normalized, "utf8").digest("hex");
 }
 async function sendAiWatchWithDurableReceipt(store2, dedupeKey, alert, now, deliver) {
   if (!/^telegram-intelligence:ai-watch-v1:[0-9a-f]{64}$/.test(dedupeKey) || !Number.isFinite(now.getTime())) {
@@ -93982,17 +94010,17 @@ function setFrontendStaticCacheHeaders(response, frontendDist2, filePath) {
 }
 
 // src/services/public-forward-partial-fill-calibration-production-reader.service.ts
-import { createHash as createHash80 } from "node:crypto";
+import { createHash as createHash81 } from "node:crypto";
 import { lstat as lstat11, readFile as readFile24, realpath as realpath8, stat as stat3 } from "node:fs/promises";
 import { isAbsolute as isAbsolute16, relative as relative2, resolve as resolve17 } from "node:path";
 
 // src/services/public-forward-partial-fill-calibration-dataset-store.service.ts
-import { createHash as createHash78 } from "node:crypto";
+import { createHash as createHash79 } from "node:crypto";
 import { mkdir as mkdir18, open as open15, readFile as readFile23, rename as rename12, rm as rm4, stat as stat2, writeFile as writeFile9 } from "node:fs/promises";
 import { isAbsolute as isAbsolute15, relative, resolve as resolve16 } from "node:path";
 
 // src/services/public-forward-partial-fill-calibration-collector.service.ts
-import { createHash as createHash77 } from "node:crypto";
+import { createHash as createHash78 } from "node:crypto";
 var PUBLIC_FORWARD_PARTIAL_FILL_CALIBRATION_COLLECTOR_VERSION = "public-forward-partial-fill-calibration-collector-v1";
 var PUBLIC_FORWARD_PARTIAL_FILL_CALIBRATION_SAFETY = Object.freeze({
   publicDataOnly: true,
@@ -94050,7 +94078,7 @@ function canonicalize(value2) {
   );
 }
 function sha2563(value2) {
-  return createHash78("sha256").update(JSON.stringify(canonicalize(value2))).digest("hex");
+  return createHash79("sha256").update(JSON.stringify(canonicalize(value2))).digest("hex");
 }
 function exactSha8(value2) {
   const normalized = String(value2 ?? "").trim().toLowerCase();
@@ -94168,7 +94196,7 @@ function verifyPublicForwardPartialFillCalibrationDataset(dataset) {
 }
 
 // src/services/public-forward-partial-fill-calibration-split-audit.service.ts
-import { createHash as createHash79 } from "node:crypto";
+import { createHash as createHash80 } from "node:crypto";
 var PUBLIC_FORWARD_PARTIAL_FILL_SPLIT_AUDIT_VERSION = "public-forward-partial-fill-calibration-split-audit-v1";
 var PUBLIC_FORWARD_PARTIAL_FILL_SPLIT_AUDIT_SAFETY = Object.freeze({
   verifiedForwardDatasetRequired: true,
@@ -94203,7 +94231,7 @@ function canonicalize2(value2) {
   );
 }
 function digest12(value2) {
-  return createHash79("sha256").update(JSON.stringify(canonicalize2(value2))).digest("hex");
+  return createHash80("sha256").update(JSON.stringify(canonicalize2(value2))).digest("hex");
 }
 function nonEmpty23(value2) {
   const normalized = String(value2 ?? "").trim();
@@ -94665,7 +94693,7 @@ async function readPublicForwardPartialFillCalibrationDatasetReadOnly(input) {
     if (error.code === "ENOENT") throw new Error("BLOCKED_READER:DATASET_MISSING");
     throw error;
   }
-  if (validated.expectedDatasetBytesDigest && createHash80("sha256").update(datasetBytes).digest("hex") !== validated.expectedDatasetBytesDigest) {
+  if (validated.expectedDatasetBytesDigest && createHash81("sha256").update(datasetBytes).digest("hex") !== validated.expectedDatasetBytesDigest) {
     throw new Error("DATASET_CORRUPT:DATASET_BYTES_DIGEST_MISMATCH");
   }
   let parsed;
@@ -94768,12 +94796,12 @@ async function readAndConnectPublicForwardPartialFillCalibrationSplitAudit(input
 }
 
 // src/services/public-forward-partial-fill-calibration-runtime-binding-resolver.service.ts
-import { createHash as createHash83 } from "node:crypto";
+import { createHash as createHash84 } from "node:crypto";
 import { lstat as lstat14, readFile as readFile27, realpath as realpath11, stat as stat4 } from "node:fs/promises";
 import { isAbsolute as isAbsolute19, relative as relative5, resolve as resolve20 } from "node:path";
 
 // src/services/public-forward-partial-fill-calibration-dataset-pointer.service.ts
-import { createHash as createHash81, randomUUID as randomUUID23 } from "node:crypto";
+import { createHash as createHash82, randomUUID as randomUUID23 } from "node:crypto";
 import { link as link2, lstat as lstat12, mkdir as mkdir19, readFile as readFile25, realpath as realpath9, rm as rm5, writeFile as writeFile10 } from "node:fs/promises";
 import { isAbsolute as isAbsolute17, relative as relative3, resolve as resolve18 } from "node:path";
 var PUBLIC_FORWARD_PARTIAL_FILL_CALIBRATION_DATASET_POINTER_VERSION = "public-forward-partial-fill-calibration-dataset-pointer-v1";
@@ -94816,7 +94844,7 @@ function canonicalize3(value2) {
   );
 }
 function sha256Canonical2(value2) {
-  return createHash81("sha256").update(JSON.stringify(canonicalize3(value2))).digest("hex");
+  return createHash82("sha256").update(JSON.stringify(canonicalize3(value2))).digest("hex");
 }
 function bodyWithoutPointerDigest(value2) {
   return Object.fromEntries(
@@ -94907,7 +94935,7 @@ function verifyPublicForwardPartialFillCalibrationDatasetPointer(pointer, expect
 }
 
 // src/services/public-forward-partial-fill-calibration-release-binding.service.ts
-import { createHash as createHash82, randomUUID as randomUUID24 } from "node:crypto";
+import { createHash as createHash83, randomUUID as randomUUID24 } from "node:crypto";
 import { link as link3, lstat as lstat13, mkdir as mkdir20, readFile as readFile26, realpath as realpath10, rm as rm6, writeFile as writeFile11 } from "node:fs/promises";
 import { dirname as dirname8, isAbsolute as isAbsolute18, relative as relative4, resolve as resolve19 } from "node:path";
 var PUBLIC_FORWARD_PARTIAL_FILL_CALIBRATION_RELEASE_BINDING_VERSION = "public-forward-partial-fill-calibration-release-binding-v1";
@@ -94972,7 +95000,7 @@ function bodyWithoutDigest(value2) {
 }
 function computePublicForwardPartialFillReleaseBindingDigest(value2) {
   const body = Object.fromEntries(Object.entries(value2).filter(([key3]) => key3 !== "releaseBindingDigest"));
-  return createHash82("sha256").update(JSON.stringify(canonicalize4(body))).digest("hex");
+  return createHash83("sha256").update(JSON.stringify(canonicalize4(body))).digest("hex");
 }
 function validPublicationProvenance(value2, releaseControlReference) {
   return Boolean(value2) && REPOSITORY2.test(value2.repository) && exactSha10(value2.exactMainSha) && value2.issueNumber === 23 && nonEmpty25(value2.approvalReference) && nonEmpty25(value2.approvedBy) && releaseControlReference === `https://github.com/${value2.repository}/issues/23`;
@@ -95055,7 +95083,7 @@ var PUBLIC_FORWARD_PARTIAL_FILL_RUNTIME_BINDING_RESOLVER_SAFETY = Object.freeze(
 var SHA2568 = /^[a-f0-9]{64}$/u;
 var COMMIT_SHA5 = /^[a-f0-9]{40}$/u;
 function sha256Bytes2(value2) {
-  return createHash83("sha256").update(value2).digest("hex");
+  return createHash84("sha256").update(value2).digest("hex");
 }
 function exactDigest6(value2) {
   const normalized = String(value2 ?? "").trim().toLowerCase();
