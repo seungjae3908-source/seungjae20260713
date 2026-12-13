@@ -1241,6 +1241,12 @@ export function TradingConsole({
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 8, padding: '6px 8px', borderTop: `1px solid ${PIXEL.line}`, fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted, textAlign: 'center' }}>
           <span style={{ color: PIXEL.text }}>{currentSymbol.name} · {currentSymbol.symbol}</span>
           <span>{formatChartPrice(latest?.close, market)}</span>
+          {liveQuote?.price != null ? (
+            <span>
+              현재가 <span style={{ color: PIXEL.text }}>{formatChartPrice(liveQuote.price, market)}</span>
+              {liveQuote.ageLabel ? <span style={{ color: PIXEL.gold }}> · {liveQuote.ageLabel}</span> : null}
+            </span>
+          ) : null}
           <span style={{ color: changePercent == null ? PIXEL.textMuted : changePercent >= 0 ? PIXEL.green : PIXEL.red }}>
             직전 봉 대비 {formatChartPercent(changePercent)}
           </span>
