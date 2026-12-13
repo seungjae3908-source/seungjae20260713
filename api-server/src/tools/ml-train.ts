@@ -11,7 +11,7 @@
 import { appendMlRecord, type MlBacktestSummary } from '../research/ml-registry';
 import { trainModel } from '../research/ml-pipeline';
 import { sweepThresholds, costApprovalState, quantileThresholds } from '../research/ml-backtest';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import type { Candle } from '../research/ml-split';
 
@@ -196,6 +196,7 @@ async function main(): Promise<void> {
   const backtest = process.argv.includes('--backtest');
   // 백필 캐시(data/ml/candles)를 쓰면 업비트 200봉 제한을 우회해 더 긴 이력으로 학습한다.
   const candlesDir = readArg('candles-dir', '');
+  const modelsDir = readArg('models-dir', 'data/ml/models');
   // 구간 분할 — 상승장/하락장에서 같은 규칙이 버티는지 따로 재기 위한 필터(YYYY-MM-DD).
   const fromDate = readArg('from', '');
   const labelMode = readArg('label', 'surge') === 'triple' ? 'triple' as const : 'surge' as const;
@@ -382,6 +383,32 @@ async function main(): Promise<void> {
             oosSamples: result.oos.probabilities.length,
             sweep,
           };
+        }
+        // 모델 가중치를 저장해야 '오늘의 후보'를 계산할 수 있다(레지스트리는 해시·성적만 남긴다).
+        if (result.model) {
+          const sorted = [...result.oos.probabilities].sort((a, b) => a - b);
+          const q95 = sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(0.95 * (sorted.length - 1)))] : 0.5;
+          await mkdir(modelsDir, { recursive: true });
+          await writeFile(
+            `${modelsDir}/${market}-${symbol}-${timeframe}-${direction}.json`,
+            JSON.stringify({
+              model: result.model,
+              meta: {
+                market,
+                symbol,
+                timeframe,
+                direction,
+                labelMode,
+                verdict: result.record.verdict,
+                pooledAuc: result.record.pooledAuc,
+                threshold: Math.round(q95 * 1000) / 1000,
+                dataEnd: result.record.dataEnd,
+                createdAt: result.record.createdAt,
+                horizon: options.horizon,
+              },
+            }),
+            'utf8',
+          );
         }
         await appendMlRecord(options.outFile, { ...result.record, backtest: backtestSummary });
         summary.push({

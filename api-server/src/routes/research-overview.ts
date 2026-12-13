@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { Router, type RequestHandler } from 'express';
 import { sanitizeResearchCenterOverview } from '../services/research-center-readonly-contract.service';
 import { readMlRecords, latestRecord, type MlModelRecord } from '../research/ml-registry';
@@ -135,8 +136,37 @@ export const createMarketPicksHandler: RequestHandler = async (req, res) => {
   }
 };
 
+/**
+ * 오늘의 ML 관측 후보 — ml-score 가 만든 파일을 그대로 읽는다.
+ * 모델이 없거나 캔들이 부족하면 0건과 사유를 돌려준다(후보를 지어내지 않는다).
+ */
+export function createMlCandidatesHandler(candidatesDir?: string): RequestHandler {
+  return async (req, res) => {
+    const lane = String(req.query.lane ?? 'US').toUpperCase();
+    if (!['KR', 'US', 'SPOT', 'FUTURES'].includes(lane)) {
+      return void res.status(400).json({ error: 'INVALID_LANE', message: 'lane 은 KR/US/SPOT/FUTURES 중 하나입니다.' });
+    }
+    const dir = candidatesDir ?? process.env.ML_CANDIDATES_DIR?.trim() ?? path.join(process.cwd(), 'data', 'ml');
+    res.setHeader('Cache-Control', 'no-store, max-age=0');
+    try {
+      const body = await readFile(path.join(dir, `candidates-${lane}.json`), 'utf8');
+      const payload = JSON.parse(body) as Record<string, unknown>;
+      return void res.json({ ...payload, stale: false });
+    } catch {
+      return void res.json({
+        lane,
+        generatedAt: null,
+        candidates: [],
+        ranked: [],
+        note: '아직 후보 산출 기록이 없습니다. ML 재학습·채점이 실행되면 여기에 쌓입니다.',
+      });
+    }
+  };
+}
+
 const router = Router();
 router.get('/overview', createResearchOverviewHandler());
 router.get('/ml/models', createMlModelsHandler());
 router.get('/picks', createMarketPicksHandler);
+router.get('/ml/candidates', createMlCandidatesHandler());
 export default router;

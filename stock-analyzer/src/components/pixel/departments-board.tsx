@@ -1366,6 +1366,7 @@ function volumeMultiple(rows: Array<Record<string, unknown>>): number | null {
           value: `0건 — 관측 ${num(body.observationOnly) ?? 0} · 비용초과 ${num(body.costDominated) ?? 0} · 엣지없음 ${num(body.noEdge) ?? 0} (백테스트는 승격 근거가 아닙니다)`,
         },
         { label: '확률 보정', value: calibrationLine },
+        { label: '오늘의 관측 후보', value: await mlCandidateLine() },
         { label: '주문 반영', value: '아니오 (ML은 후보 순위일 뿐)' },
       ],
       asOf: stamp(body.latestAt),
@@ -1373,6 +1374,21 @@ function volumeMultiple(rows: Array<Record<string, unknown>>): number | null {
   }
 
   return UNKNOWN;
+}
+
+/** ML 관측 후보 한 줄 — 주문 지시가 아니라는 문구를 항상 붙인다. */
+async function mlCandidateLine(): Promise<string> {
+  const body = await readJson('/api/research/ml/candidates?lane=US', new AbortController().signal, 6000) as
+    | { candidates?: Array<Record<string, unknown>>; note?: unknown; generatedAt?: unknown }
+    | null;
+  if (!body) return '확인 불가(응답 없음)';
+  const rows = Array.isArray(body.candidates) ? body.candidates : [];
+  if (!rows.length) return `${textOf(body.note) ?? '오늘은 임계값을 넘는 후보가 없습니다.'}`;
+  const top = rows.slice(0, 3).map((row) => {
+    const probability = num(row.probability);
+    return `${textOf(row.symbol) ?? '—'} ${probability == null ? '' : probability.toFixed(3)}`;
+  }).join(' · ');
+  return `${top} (관측용 · 주문 지시 아님)`;
 }
 
 function StatusDot({ tone }: { tone: Tone }) {
