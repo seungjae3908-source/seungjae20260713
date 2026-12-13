@@ -193,8 +193,13 @@ export function MarketRunControls({
    */
   async function preflight(): Promise<Preflight | null> {
     try {
-      const response = await authorizedFetch('/api/trade-automation/status', { cache: 'no-store' });
-      if (!response.ok) return null;
+      // 상태 읽기는 서버가 느릴 때가 있다(실측 12초 초과). 자체 상한을 넘겨 점검이
+      // 조용히 '통과'로 처리되지 않게 한다.
+      const response = await authorizedFetch('/api/trade-automation/status', { cache: 'no-store' }, { timeoutMs: 25_000 });
+      if (!response.ok) {
+        return { ok: false, lane: 'paper', lines: [],
+          blockedReason: `자동매매 상태를 읽지 못했습니다(HTTP ${response.status}). 잠시 후 다시 시도하세요.` };
+      }
       const status = (await response.json()) as {
         policy?: {
           emergencyStopped?: boolean; newEntriesStopped?: boolean; enabledStrategies?: string[];
@@ -223,7 +228,11 @@ export function MarketRunControls({
       if (strategies.length === 0) { lines.push('전략: 미설정'); blockedReason ??= '자동매매 전략이 설정되지 않았습니다.'; }
       else lines.push(`전략: ${strategies.length}개`);
       return { ok: blockedReason === null, lane: laneLive ? 'live' : 'paper', lines, blockedReason };
-    } catch { return null; }
+    } catch {
+      // 점검을 못 했으면 '통과'가 아니라 '작동 불가'로 처리한다(무점검 시작 금지).
+      return { ok: false, lane: 'paper', lines: [],
+        blockedReason: '자동매매 상태를 확인하지 못했습니다(서버 응답 지연). 잠시 후 다시 시도하세요.' };
+    }
   }
 
   async function startAuto() {

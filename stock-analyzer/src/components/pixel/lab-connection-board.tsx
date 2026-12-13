@@ -102,7 +102,9 @@ async function readJson(
   const onAbort = () => controller.abort();
   signal.addEventListener('abort', onAbort);
   try {
-    const response = await authorizedFetch(path, { signal: controller.signal, cache: 'no-store' } as RequestInit);
+    const response = await authorizedFetch(path, { signal: controller.signal, cache: 'no-store' } as RequestInit,
+      // 자체 상한(12s)에 먼저 잘리지 않게 호출별 상한을 넘긴다.
+      { timeoutMs });
     let body: unknown = null;
     try { body = await response.json(); } catch { body = null; }
     return { ok: response.ok, status: response.status, body };
