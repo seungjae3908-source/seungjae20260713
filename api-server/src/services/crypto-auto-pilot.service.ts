@@ -701,15 +701,21 @@ export async function startCryptoAutoPilot(input: {
         }
       }
   };
-  // 실행 중 플래그는 '본문이 실제로 끝났을 때'만 해제한다. 타임아웃으로 먼저 풀어버리면
-  // 아직 살아 있는 이전 tick 과 새 tick 이 겹쳐 같은 종목에 계획/주문이 두 번 만들어질 수
-  // 있다(중복 주문 위험). 타임아웃은 '경보'로만 쓰고, 본문이 끝나면 자동으로 풀린다.
+  // 실행 중 플래그는 기본적으로 '본문이 실제로 끝났을 때' 해제한다. 타임아웃으로 곧바로
+  // 풀어버리면 아직 살아 있는 이전 tick 과 새 tick 이 겹쳐 같은 종목에 계획/주문이 두 번
+  // 만들어질 수 있다(중복 주문 위험). 다만 본문이 영영 끝나지 않으면(공급자/DB 응답 무한 대기)
+  // 플래그가 영구히 잠겨 청산 감시가 조용히 죽는다(실측 12/13 exit STILL_RUNNING 무한 반복
+  // = 손절 감시 정지). 그래서 예산의 2배(2회 연속 초과)를 넘기면 강제로 잠금을 풀고 CRITICAL
+  // 로그를 남긴다. 손절이 죽는 것보다 드물게 겹치는 편이 낫다.
+  const hungOverBudget = { tick: 0, exit: 0 };
   const runWithBudget = async (
     label: 'tick' | 'exit',
     body: () => Promise<unknown>,
     onSettled: () => void,
   ) => {
     const startedAt = Date.now();
+    let released = false;
+    const release = () => { if (released) return; released = true; onSettled(); };
     const work = body();
     // 본문이 늦게 실패해도 unhandled rejection 이 되지 않게 관찰자를 붙인다.
     work.catch(() => {});
@@ -722,10 +728,20 @@ export async function startCryptoAutoPilot(input: {
     try {
       const outcome = await Promise.race([settled, overBudget]);
       if (outcome === 'OVER_BUDGET') {
+        hungOverBudget[label] += 1;
         log('tick over budget', { kind: label, elapsedMs: Date.now() - startedAt,
-          budgetMs: CRYPTO_AUTO_PILOT_TICK_TIMEOUT_MS });
+          budgetMs: CRYPTO_AUTO_PILOT_TICK_TIMEOUT_MS, consecutive: hungOverBudget[label] });
+        if (hungOverBudget[label] >= 2) {
+          // 두 번 연속 예산을 넘겼다 = 본문이 응답을 영영 못 받고 있다. 잠금을 풀어
+          // 다음 주기가 다시 시도하게 한다(청산 감시 생존 우선).
+          log('tick hung aborted', { kind: label, elapsedMs: Date.now() - startedAt,
+            code: 'CRYPTO_AUTO_PILOT_HUNG_ABORTED', consecutive: hungOverBudget[label] });
+          hungOverBudget[label] = 0;
+          release();
+        }
         return;
       }
+      hungOverBudget[label] = 0;
       if (outcome === 'FAILED') {
         const error = await work.then(() => null, (reason: unknown) => reason);
         log('tick failed', { kind: label,
@@ -735,7 +751,7 @@ export async function startCryptoAutoPilot(input: {
       if (watchdog) clearTimeout(watchdog);
       // 본문이 아직 돌고 있으면 여기서 풀지 않는다. 끝나는 순간(성공/실패 무관) 풀린다.
       // finally 체인이 만든 새 프라미스의 거부는 반드시 삼킨다(unhandled rejection 방지).
-      void work.finally(onSettled).catch(() => {});
+      void work.finally(release).catch(() => {});
     }
   };
   const tick = async () => {

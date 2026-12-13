@@ -88,10 +88,17 @@ function reasonOf(body: unknown, fallback: string): string {
 /** 점검 1건의 시간 상한. 한 호출이 멈추면 Promise.all 이 영원히 대기해
  *  네 시장이 모두 '확인 불가'로 굳었다(2026-12-13 실측: /status 응답 지연). */
 const PROBE_TIMEOUT_MS = 12_000;
+/** 자동매매 상태는 서버가 읽는 양이 많아 늦을 때가 있다(실측 12초 초과).
+ *  이 한 칸이 늦는다고 '확인 불가'로 굳지 않게 더 넉넉히 기다린다. */
+const AUTO_PROBE_TIMEOUT_MS = 25_000;
 
-async function readJson(path: string, signal: AbortSignal): Promise<{ ok: boolean; status: number; body: unknown }> {
+async function readJson(
+  path: string,
+  signal: AbortSignal,
+  timeoutMs = PROBE_TIMEOUT_MS,
+): Promise<{ ok: boolean; status: number; body: unknown }> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   const onAbort = () => controller.abort();
   signal.addEventListener('abort', onAbort);
   try {
@@ -244,7 +251,7 @@ export function LabConnectionBoard() {
     // 서로 독립인 5개 점검을 병렬로 읽는다(한 곳이 느려도 나머지는 먼저 표시).
     const [health, auto, safety, accounts, ai] = await Promise.all([
       readJson('/api/health', signal).then((r) => readHealth(r.body, r.ok, r.status)).catch(() => EMPTY.health),
-      readJson('/api/trade-automation/status', signal).then((r) => readAuto(r.body, r.ok, r.status)).catch(() => EMPTY.auto),
+      readJson('/api/trade-automation/status', signal, AUTO_PROBE_TIMEOUT_MS).then((r) => readAuto(r.body, r.ok, r.status)).catch(() => EMPTY.auto),
       readJson('/api/trade-automation/safety-gate', signal).then((r) => readSafety(r.body, r.ok, r.status)).catch(() => EMPTY.safety),
       readJson('/api/account-connections/status', signal).then((r) => readAccounts(r.body, r.ok, r.status)).catch(() => EMPTY.accounts),
       readJson('/api/research/tauric/latest', signal).then((r) => readAi(r.body, r.ok, r.status)).catch(() => EMPTY.ai),

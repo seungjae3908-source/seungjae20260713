@@ -93487,8 +93487,15 @@ async function startCryptoAutoPilot(input) {
       }
     }
   };
+  const hungOverBudget = { tick: 0, exit: 0 };
   const runWithBudget = async (label, body, onSettled) => {
     const startedAt = Date.now();
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      onSettled();
+    };
     const work = body();
     work.catch(() => {
     });
@@ -93501,13 +93508,26 @@ async function startCryptoAutoPilot(input) {
     try {
       const outcome = await Promise.race([settled, overBudget]);
       if (outcome === "OVER_BUDGET") {
+        hungOverBudget[label] += 1;
         log("tick over budget", {
           kind: label,
           elapsedMs: Date.now() - startedAt,
-          budgetMs: CRYPTO_AUTO_PILOT_TICK_TIMEOUT_MS
+          budgetMs: CRYPTO_AUTO_PILOT_TICK_TIMEOUT_MS,
+          consecutive: hungOverBudget[label]
         });
+        if (hungOverBudget[label] >= 2) {
+          log("tick hung aborted", {
+            kind: label,
+            elapsedMs: Date.now() - startedAt,
+            code: "CRYPTO_AUTO_PILOT_HUNG_ABORTED",
+            consecutive: hungOverBudget[label]
+          });
+          hungOverBudget[label] = 0;
+          release();
+        }
         return;
       }
+      hungOverBudget[label] = 0;
       if (outcome === "FAILED") {
         const error = await work.then(() => null, (reason) => reason);
         log("tick failed", {
@@ -93517,7 +93537,7 @@ async function startCryptoAutoPilot(input) {
       }
     } finally {
       if (watchdog) clearTimeout(watchdog);
-      void work.finally(onSettled).catch(() => {
+      void work.finally(release).catch(() => {
       });
     }
   };
