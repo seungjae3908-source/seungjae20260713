@@ -65578,6 +65578,18 @@ var MemberAutoTradingBackgroundWorker = class {
     this.stopped = true;
     this.liveEntryWarmupComplete = false;
   }
+  /**
+   * tick 본문이 예산을 넘겨 영원히 끝나지 않을 때 in-flight 잠금을 강제로 푼다.
+   * 잠금을 푼 채로 두지 않으면 이후 모든 tick 이 overlapSkipped 로만 끝나
+   * '살아 있으나 아무 일도 하지 않는' 상태가 영구화된다(2026-12-13 실측).
+   * 새 진입은 다시 워밍업을 관찰할 때까지 fail-closed 로 둔다.
+   */
+  forceAbortHungTick() {
+    if (!this.running) return false;
+    this.running = false;
+    this.liveEntryWarmupComplete = false;
+    return true;
+  }
   async runOnce(now = /* @__PURE__ */ new Date()) {
     const liveModeRequested = liveBackgroundEnabled();
     const liveMarketScope = automaticLiveMarketScope();
@@ -66826,6 +66838,12 @@ function startMemberAutoTradingBackgroundWorker() {
       console.error("[member-auto-trading-background] tick failed", {
         errorCode: errorCode(error)
       });
+      if (errorCode(error) === "MEMBER_BACKGROUND_TICK_BUDGET_EXCEEDED" && worker.forceAbortHungTick()) {
+        console.error("[member-auto-trading-background] hung tick aborted", {
+          errorCode: "BACKGROUND_TICK_HUNG_ABORTED",
+          budgetMs: BACKGROUND_TICK_BUDGET_MS
+        });
+      }
     }
   };
   const timer = setInterval(() => {

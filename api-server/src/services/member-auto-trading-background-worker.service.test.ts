@@ -3601,3 +3601,20 @@ test('일시정지/재시작은 DB 정책 플래그로 남고 워커가 즉시 �
   const resumedPolicy = await repository.getPolicy(USER);
   assert.equal(resumedPolicy.automaticEnabled, true, '다시 자동을 누르면 DB 플래그가 켜진다');
 });
+
+test('예산을 넘긴 hung tick 은 in-flight 잠금을 풀어 워커가 영구 정지하지 않는다', async () => {
+  const state: { release: null | (() => void) } = { release: null };
+  const worker = new MemberAutoTradingBackgroundWorker({
+    readHandoff() {
+      return new Promise<never>((resolve) => { state.release = () => resolve(null as never); });
+    },
+  } as never);
+  const hung = worker.runOnce(new Date());
+  // 본문이 끝나지 않으면 다음 tick 은 겹침으로 건너뛴다(기존 동작).
+  assert.equal((await worker.runOnce(new Date())).overlapSkipped, true);
+  // 예산 초과 워치독이 잠금을 풀면 다음 tick 이 다시 본문을 실행한다.
+  assert.equal(worker.forceAbortHungTick(), true);
+  assert.equal(worker.forceAbortHungTick(), false);
+  state.release?.();
+  await hung.catch(() => {});
+});

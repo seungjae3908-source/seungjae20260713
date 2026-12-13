@@ -2257,6 +2257,19 @@ export class MemberAutoTradingBackgroundWorker {
 
   stop() { this.stopped = true; this.liveEntryWarmupComplete = false; }
 
+  /**
+   * tick 본문이 예산을 넘겨 영원히 끝나지 않을 때 in-flight 잠금을 강제로 푼다.
+   * 잠금을 푼 채로 두지 않으면 이후 모든 tick 이 overlapSkipped 로만 끝나
+   * '살아 있으나 아무 일도 하지 않는' 상태가 영구화된다(2026-12-13 실측).
+   * 새 진입은 다시 워밍업을 관찰할 때까지 fail-closed 로 둔다.
+   */
+  forceAbortHungTick(): boolean {
+    if (!this.running) return false;
+    this.running = false;
+    this.liveEntryWarmupComplete = false;
+    return true;
+  }
+
   async runOnce(now = new Date()): Promise<MemberAutoTradingBackgroundRunResult> {
     const liveModeRequested = liveBackgroundEnabled();
     const liveMarketScope = automaticLiveMarketScope();
@@ -3706,6 +3719,15 @@ export function startMemberAutoTradingBackgroundWorker(): { stop(): void } | nul
       console.error('[member-auto-trading-background] tick failed', {
         errorCode: errorCode(error),
       });
+      // 예산 초과 = tick 본문이 끝나지 않았다는 뜻이다. in-flight 잠금을 풀지 않으면
+      // 이후 tick 은 영구히 overlapSkipped 만 돌려주고 워커는 조용히 죽는다.
+      if (errorCode(error) === 'MEMBER_BACKGROUND_TICK_BUDGET_EXCEEDED'
+        && worker.forceAbortHungTick()) {
+        console.error('[member-auto-trading-background] hung tick aborted', {
+          errorCode: 'BACKGROUND_TICK_HUNG_ABORTED',
+          budgetMs: BACKGROUND_TICK_BUDGET_MS,
+        });
+      }
     }
   };
   const timer = setInterval(() => { void tick(); }, intervalMs(process.env.MEMBER_AUTO_TRADING_BACKGROUND_INTERVAL_MS));
