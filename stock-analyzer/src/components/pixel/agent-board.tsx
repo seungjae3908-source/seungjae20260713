@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DEPARTMENTS, PIXEL, PIXEL_MONO, PIXEL_SANS, toneColour, type RoomId } from '@/lib/pixel-floor';
 import { SPRITE_ACCENT, type SpriteKey } from './sprites';
-import { loadDept, clearDeptCache, type DeptState } from './departments-board';
+import { loadDept, clearDeptCache, type DeptPick, type DeptState } from './departments-board';
 import { ResearchOffice } from './research-office';
 
 const REFRESH_MS = 45_000;
@@ -24,6 +24,8 @@ export function AgentBoard() {
   /** 첫 순차 조회(2개씩)가 끝났는지. 끝나기 전에는 아직 안 읽은 칸을 '확인 불가'로 단정하지 않는다. */
   const [batchDone, setBatchDone] = useState(false);
   const [refreshedAt, setRefreshedAt] = useState<string | null>(null);
+  /** 종목을 눌렀을 때 뜨는 추천 이유 팝업. */
+  const [pickDetail, setPickDetail] = useState<{ pick: DeptPick; deptLabel: string } | null>(null);
 
   const loadOne = useCallback(async (id: RoomId, signal: AbortSignal) => {
     const next = await loadDept(id, signal);
@@ -131,6 +133,17 @@ export function AgentBoard() {
   const state = states[selected] ?? null;
   const accent = SPRITE_ACCENT[dept.id as SpriteKey];
   const tone = state?.tone ?? 'idle';
+
+  /** 추천 종목을 차트 화면으로 넘긴다. 시장까지 함께 넘겨 4시장 탭이 맞춰 열린다. */
+  function openChart(pick: DeptPick) {
+    const market = pick.market === 'KR' ? 'domestic'
+      : pick.market === 'US' ? 'us'
+        : pick.market === 'SPOT' ? 'spot' : 'futures';
+    const symbol = pick.market === 'SPOT' && !pick.ticker.startsWith('KRW-')
+      ? `KRW-${pick.ticker}`
+      : pick.ticker;
+    window.location.assign(`/trading?symbol=${encodeURIComponent(symbol)}&market=${market}`);
+  }
 
   async function refreshSelected() {
     const controller = new AbortController();
@@ -244,6 +257,40 @@ export function AgentBoard() {
             ))}
           </div>
 
+          {(state?.picks ?? []).length ? (
+            <div data-testid="agent-picks" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
+                오늘 선별한 종목 — 누르면 이유와 차트로 이동
+              </p>
+              {(state?.picks ?? []).map((item, index) => {
+                const change = item.changePercent;
+                const toneColourValue = change == null ? PIXEL.textMuted : change >= 0 ? PIXEL.green : PIXEL.red;
+                return (
+                  <button
+                    key={`${item.ticker}-${index}`}
+                    type="button"
+                    data-testid={`agent-pick-${index}`}
+                    onClick={() => setPickDetail({ pick: item, deptLabel: dept.label })}
+                    style={{
+                      display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left',
+                      padding: '7px 9px', border: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt,
+                      color: PIXEL.text, cursor: 'pointer', fontFamily: PIXEL_SANS, minWidth: 0,
+                    }}
+                  >
+                    <span style={{ fontSize: 12.5, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {item.name}
+                    </span>
+                    <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>{item.ticker}</span>
+                    <span style={{ marginLeft: 'auto', fontFamily: PIXEL_MONO, fontSize: 11.5, color: toneColourValue }}>
+                      {change == null ? '—' : `${change > 0 ? '+' : ''}${change.toFixed(2)}%`}
+                    </span>
+                    <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.blue }}>이유 →</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+
           {(state?.details ?? []).length ? (
             <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 4 }}>
               {(state?.details ?? []).slice(0, 5).map((line, index) => (
@@ -293,6 +340,82 @@ export function AgentBoard() {
           </div>
         </div>
       </section>
+
+      {pickDetail ? (
+        <div
+          data-testid="agent-pick-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${pickDetail.pick.name} 추천 이유`}
+          onClick={() => setPickDetail(null)}
+          style={{
+            position: 'fixed', inset: 0, background: 'rgba(8,10,14,0.72)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, zIndex: 200,
+          }}
+        >
+          <div
+            onClick={(event) => event.stopPropagation()}
+            style={{
+              width: '100%', maxWidth: 420, background: PIXEL.panel, border: `1px solid ${PIXEL.line}`,
+              boxShadow: `0 4px 0 0 ${PIXEL.lineSoft}`, padding: 14, display: 'flex', flexDirection: 'column', gap: 10,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+              <strong style={{ fontSize: 15, color: PIXEL.text }}>{pickDetail.pick.name}</strong>
+              <span style={{ fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted }}>
+                {pickDetail.pick.ticker} · {pickDetail.deptLabel}
+              </span>
+              <span style={{ marginLeft: 'auto', fontFamily: PIXEL_MONO, fontSize: 12, color: (pickDetail.pick.changePercent ?? 0) >= 0 ? PIXEL.green : PIXEL.red }}>
+                {pickDetail.pick.price != null ? pickDetail.pick.price.toLocaleString('ko-KR') : '가격 확인 불가'}
+                {pickDetail.pick.changePercent == null ? '' : ` · ${pickDetail.pick.changePercent > 0 ? '+' : ''}${pickDetail.pick.changePercent.toFixed(2)}%`}
+              </span>
+            </div>
+
+            <div>
+              <p style={{ margin: '0 0 4px', fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.green }}>왜 뽑혔나</p>
+              <ul style={{ margin: 0, paddingLeft: 16, fontSize: 11.5, lineHeight: 1.6, color: PIXEL.text }}>
+                {pickDetail.pick.reasons.map((line, index) => <li key={`r-${index}`}>{line}</li>)}
+              </ul>
+            </div>
+
+            <div>
+              <p style={{ margin: '0 0 4px', fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.gold }}>위험</p>
+              <ul style={{ margin: 0, paddingLeft: 16, fontSize: 11.5, lineHeight: 1.6, color: PIXEL.textMuted }}>
+                {pickDetail.pick.risks.map((line, index) => <li key={`k-${index}`}>{line}</li>)}
+              </ul>
+            </div>
+
+            <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 9.5, color: PIXEL.textMuted, lineHeight: 1.5 }}>
+              데이터 {pickDetail.pick.asOf ?? '기준 시각 확인 불가'} · 이 추천은 주문 지시가 아닙니다. 자동매매는 승격된 전략만 주문합니다.
+            </p>
+
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                type="button"
+                data-testid="agent-pick-chart"
+                onClick={() => openChart(pickDetail.pick)}
+                style={{
+                  flex: 1, fontFamily: PIXEL_SANS, fontSize: 12.5, fontWeight: 700, padding: '9px 10px',
+                  border: `1px solid ${PIXEL.blue}`, background: PIXEL.blue, color: '#fff', cursor: 'pointer',
+                }}
+              >
+                차트 가기
+              </button>
+              <button
+                type="button"
+                data-testid="agent-pick-close"
+                onClick={() => setPickDetail(null)}
+                style={{
+                  flex: 1, fontFamily: PIXEL_SANS, fontSize: 12.5, padding: '9px 10px',
+                  border: `1px solid ${PIXEL.line}`, background: PIXEL.shell, color: PIXEL.text, cursor: 'pointer',
+                }}
+              >
+                닫기
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
     </div>
   );

@@ -134,6 +134,27 @@ function loadFloorSelection(): FloorSelection | null {
   }
 }
 
+/**
+ * 연구실 추천 팝업의 [차트 가기]는 /trading?symbol=...&market=... 로 들어온다.
+ * URL 이 있으면 저장된 마지막 선택보다 우선한다(대표가 방금 누른 종목이 열려야 한다).
+ */
+function loadSelectionFromUrl(): { laneId: LaneId; symbol: string } | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const symbol = (params.get('symbol') ?? '').trim();
+    if (!symbol) return null;
+    const market = (params.get('market') ?? '').trim().toLowerCase();
+    const laneId: LaneId = market === 'us' || market === 'us_stock' ? 'US'
+      : market === 'spot' || market === 'crypto_spot' ? 'SPOT'
+        : market === 'futures' || market === 'crypto_futures' ? 'FUTURES'
+          : 'KR';
+    return { laneId, symbol };
+  } catch {
+    return null;
+  }
+}
+
 function saveFloorSelection(next: FloorSelection): void {
   if (typeof window === 'undefined') return;
   try {
@@ -235,12 +256,22 @@ export function TradingConsole({
   /** 연구소 탭 서버 상태 줄(리서치·자동매매·리스크·주문). */
   baseConsoleLines?: FloorLine[];
 }) {
-  // 마지막으로 보던 시장·종목·시간봉을 그대로 되살린다(없으면 기본값).
+  // URL(?symbol=&market=) > 마지막으로 보던 선택 > 기본값 순으로 되살린다.
+  const [urlSelection] = useState<{ laneId: LaneId; symbol: string } | null>(() => loadSelectionFromUrl());
   const [restoredSelection] = useState<FloorSelection | null>(() => loadFloorSelection());
-  const [laneId, setLaneId] = useState<LaneId>(() => restoredSelection?.laneId ?? 'KR');
+  const initialSelection = ((): FloorSelection => {
+    const base: FloorSelection = restoredSelection ?? { laneId: 'KR', timeframe: '1H' as UnifiedChartTimeframe, symbols: defaultSymbols() };
+    if (!urlSelection) return base;
+    return {
+      ...base,
+      laneId: urlSelection.laneId,
+      symbols: { ...base.symbols, [urlSelection.laneId]: { symbol: urlSelection.symbol, name: urlSelection.symbol } },
+    };
+  })();
+  const [laneId, setLaneId] = useState<LaneId>(initialSelection.laneId);
   const [timeframe, setTimeframe] = useState<UnifiedChartTimeframe>(() => restoredSelection?.timeframe ?? '1H');
-  const [symbols, setSymbols] = useState<Record<LaneId, { symbol: string; name: string }>>(() => restoredSelection?.symbols ?? defaultSymbols());
-  const [symbolInput, setSymbolInput] = useState(() => (restoredSelection?.symbols ?? defaultSymbols())[restoredSelection?.laneId ?? 'KR'].symbol);
+  const [symbols, setSymbols] = useState<Record<LaneId, { symbol: string; name: string }>>(initialSelection.symbols);
+  const [symbolInput, setSymbolInput] = useState(() => initialSelection.symbols[initialSelection.laneId].symbol);
   const [symbolError, setSymbolError] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchText, setSearchText] = useState('');

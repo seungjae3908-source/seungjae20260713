@@ -15,6 +15,25 @@ type Tone = 'ok' | 'warn' | 'error' | 'idle';
 
 type DeptLine = { label: string; value: string; tone?: Tone; href?: string };
 
+/**
+ * 부서가 오늘 실제로 "선별한 종목". 대표 지시(12/13): 각 부서는 자기 시장에서 종목을 골라
+ * 이유와 함께 보여주고, 누르면 이유 팝업 → 차트 이동. 값은 서버 응답에서만 만든다.
+ */
+export type DeptPick = {
+  ticker: string;
+  name: string;
+  /** 차트 화면에서 열 시장 */
+  market: 'KR' | 'US' | 'SPOT' | 'FUTURES';
+  price: number | null;
+  changePercent: number | null;
+  /** 왜 이 종목을 골랐는지 (실제 수치) */
+  reasons: string[];
+  /** 함께 봐야 할 위험 */
+  risks: string[];
+  /** 데이터 기준 시각 */
+  asOf: string | null;
+};
+
 export type DeptState = {
   /** 카드에 한 줄로 쓰는 상태 */
   status: string;
@@ -27,6 +46,8 @@ export type DeptState = {
   asOf: string | null;
   /** 실제 알림이 아니라 대체 소스로 채운 경우 화면에 붙이는 표식(예: '시세 변동') */
   badge?: string;
+  /** 오늘 이 부서가 선별한 종목(최대 3). 없으면 undefined — 0건을 지어내지 않는다. */
+  picks?: DeptPick[];
 };
 
 // 화면에는 개발자 용어(엔드포인트·공급자·null)를 쓰지 않는다. 사용자는 원인 대신 '다음 행동'만 알면 된다.
@@ -319,7 +340,36 @@ export async function loadDept(id: RoomId, signal: AbortSignal): Promise<DeptSta
       };
     }
     const source = recRows.length ? '추천' : popular.length ? '거래대금 상위' : '테마 상위';
+    // 부서 산출물: 오늘 선별한 종목 3개 + 이유(서버가 준 실제 수치만 쓴다).
+    const stockPicks: DeptPick[] = rows.slice(0, 3).map((row) => {
+      const change = num(row.changePercent);
+      const tradingValue = num(row.tradingValue);
+      const ratingRow = (row.rating && typeof row.rating === 'object') ? row.rating as Record<string, unknown> : null;
+      const rating = textOf(ratingRow?.rating);
+      const reasonText = textOf(row.reason);
+      const themeText = textOf(row.theme);
+      const reasons: string[] = [];
+      if (tradingValue != null) reasons.push(`거래대금 ${moneyText(tradingValue)}`);
+      if (change != null) reasons.push(`등락 ${pctText(change)}`);
+      if (reasonText) reasons.push(reasonText);
+      if (!reasonText && themeText) reasons.push(`테마 ${themeText}`);
+      const risks: string[] = [];
+      if (change != null && change <= -3) risks.push(`당일 ${pctText(change)} — 추세 이탈 주의`);
+      if (rating === 'SELL' || rating === 'STRONG_SELL') risks.push(`평가 ${rating} — 매도 우위`);
+      if (!risks.length) risks.push('실적·공시 일정은 차트 화면에서 확인');
+      return {
+        ticker: textOf(row.ticker) ?? textOf(row.symbol) ?? '',
+        name: nameOf(row),
+        market: market as 'KR' | 'US',
+        price: num(row.price),
+        changePercent: change,
+        reasons: reasons.slice(0, 3),
+        risks: risks.slice(0, 2),
+        asOf: stamp(row.updatedAt) ?? stamp(movers?.updatedAt) ?? null,
+      };
+    }).filter((pick) => pick.ticker.length > 0);
     return {
+      picks: stockPicks.length ? stockPicks : undefined,
       status: themeNames.length
         ? `대표 테마 ${themeNames[0]} · ${source} ${rows.length}종목`
         : `${source} ${rows.length}종목`,
@@ -390,7 +440,32 @@ export async function loadDept(id: RoomId, signal: AbortSignal): Promise<DeptSta
         asOf: stamp(markets?.updatedAt),
       };
     }
+    // 부서 산출물: 거래대금 상위 3종목 + 이유.
+    const spotPicks: DeptPick[] = byValue.map((row) => {
+      const change = num(row.changePercent);
+      const tradingValue = num(row.tradingValue24h);
+      const pos = rangePosition(row);
+      const reasons: string[] = [];
+      if (tradingValue != null) reasons.push(`24h 거래대금 ${moneyText(tradingValue)}`);
+      if (pos != null) reasons.push(`24h 범위 ${pos.toFixed(0)}% 위치`);
+      if (change != null) reasons.push(`등락 ${pctText(change)}`);
+      const risks: string[] = [];
+      if (change != null && change > 15) risks.push(`단기 급등 ${pctText(change)} — 추격 주의`);
+      if (pos != null && pos > 90) risks.push('24h 고점 근처 — 되돌림 주의');
+      if (!risks.length) risks.push('유동성은 거래대금 기준으로 확인');
+      return {
+        ticker: (textOf(row.market) ?? textOf(row.symbol) ?? nameOf(row)).replace(/^KRW-/, ''),
+        name: nameOf(row),
+        market: 'SPOT' as const,
+        price: num(row.price) ?? num(row.tradePrice),
+        changePercent: change,
+        reasons: reasons.slice(0, 3),
+        risks: risks.slice(0, 2),
+        asOf: stamp(tickers?.updatedAt) ?? null,
+      };
+    }).filter((pick) => pick.ticker.length > 0);
     return {
+      picks: spotPicks.length ? spotPicks : undefined,
       status: `${list.length}종목 감시 · 신호 ${cards.length}건`,
       tone: cards.length ? 'ok' : 'warn',
       metrics: [
@@ -435,7 +510,33 @@ export async function loadDept(id: RoomId, signal: AbortSignal): Promise<DeptSta
       .sort((a, b) => (num(b.tradingValue24h) ?? 0) - (num(a.tradingValue24h) ?? 0))
       .slice(0, 2);
     if (!cards.length && !list.length) return UNKNOWN;
+    // 부서 산출물: 거래대금 상위 + 펀딩 극값을 합쳐 최대 3종목.
+    const futuresRows = [...byValue, ...byFunding.filter((row) => !byValue.includes(row))].slice(0, 3);
+    const futuresPicks: DeptPick[] = futuresRows.map((row) => {
+      const change = num(row.changePercent);
+      const funding = num(row.fundingRatePercent);
+      const tradingValue = num(row.tradingValue24h);
+      const reasons: string[] = [];
+      if (tradingValue != null) reasons.push(`24h 거래대금 ${moneyText(tradingValue)}`);
+      if (funding != null) reasons.push(`펀딩 ${pctText(funding)}`);
+      if (change != null) reasons.push(`등락 ${pctText(change)}`);
+      const risks: string[] = [];
+      if (funding != null && Math.abs(funding) >= 0.05) risks.push(`펀딩 극값 ${pctText(funding)} — 롱·숏 쏠림 주의`);
+      if (change != null && Math.abs(change) > 12) risks.push(`단기 변동 ${pctText(change)} — 레버리지 주의`);
+      if (!risks.length) risks.push('선물은 청산가·레버리지를 함께 확인');
+      return {
+        ticker: (textOf(row.symbol) ?? textOf(row.market) ?? nameOf(row)).replace(/^KRW-/, ''),
+        name: nameOf(row),
+        market: 'FUTURES' as const,
+        price: num(row.price) ?? num(row.lastPrice),
+        changePercent: change,
+        reasons: reasons.slice(0, 3),
+        risks: risks.slice(0, 2),
+        asOf: stamp(tickers?.updatedAt) ?? null,
+      };
+    }).filter((pick) => pick.ticker.length > 0);
     return {
+      picks: futuresPicks.length ? futuresPicks : undefined,
       status: `${list.length}심볼 감시 · 신호 ${cards.length}건`,
       tone: cards.length ? 'ok' : 'warn',
       metrics: [
@@ -618,7 +719,25 @@ function volumeMultiple(rows: Array<Record<string, unknown>>): number | null {
     const trend = slope > 0.3 ? '상승' : slope < -0.3 ? '하락' : '횡보';
     const grade = trend === '상승' && gap > 0 && (rsiValue ?? 50) < 70 ? 'A'
       : trend !== '하락' && (rsiValue ?? 50) < 75 ? 'B' : 'C';
+    const chartPick: DeptPick = {
+      ticker,
+      name: ticker,
+      market: 'KR' as const,
+      price: last,
+      changePercent: null,
+      reasons: [
+        `추세 ${trend} (MA20 ${slope > 0 ? '+' : ''}${slope.toFixed(2)}%)`,
+        `RSI(14) ${rsiValue != null ? rsiValue.toFixed(1) : UNKNOWN_TEXT}`,
+        volMult != null ? `거래량 ${volMult.toFixed(2)}배` : `ATR(14) ${atr != null ? `${atr.toFixed(2)}%` : UNKNOWN_TEXT}`,
+      ],
+      risks: [
+        grade === 'C' ? '추세 약화 또는 과열 — 신규 진입 주의' : '확정봉 기준이며 확률·수익 보장이 아닙니다',
+        rsiValue != null && rsiValue > 70 ? `RSI ${rsiValue.toFixed(1)} 과열` : '봉 개수가 적으면 등급 신뢰도가 낮습니다',
+      ],
+      asOf: stamp(body?.updatedAt) ?? stamp(body?.fetchedAt),
+    };
     return {
+      picks: [chartPick],
       status: `${ticker} ${trend} · 등급 ${grade}`,
       tone: grade === 'A' ? 'ok' : grade === 'B' ? 'warn' : 'idle',
       metrics: [
