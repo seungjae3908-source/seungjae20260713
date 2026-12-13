@@ -1133,7 +1133,7 @@ export function TradingConsole({
           </div>
         ) : null}
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, margin: '0 0 4px', fontFamily: PIXEL_MONO, fontSize: 10.5 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, margin: '0 0 4px', fontFamily: PIXEL_MONO, fontSize: 10.5, textAlign: 'center' }}>
           <span style={{ color: PIXEL.textMuted }}>{lane.label} 자동</span>
           <span
             data-testid="tdash-run-state"

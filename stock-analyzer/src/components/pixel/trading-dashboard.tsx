@@ -214,7 +214,7 @@ export function TradingDashboard(props: TradingDashboardProps) {
 
       {/* 3) 매매내역 */}
       <div style={{ marginTop: 10 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, marginBottom: 4 }}>
           <span style={{ fontFamily: PIXEL_SANS, fontSize: 12, fontWeight: 700, color: PIXEL.text }}>매매일지 <span style={{ color: PIXEL.gold }}>자동</span></span>
           <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
             {data?.session
@@ -241,7 +241,7 @@ export function TradingDashboard(props: TradingDashboardProps) {
                   data-testid={`tdash-trade-${index + 1}`}
                   style={{
                     display: 'grid', gridTemplateColumns: '0.7fr 1.1fr 1.1fr 0.6fr 0.9fr 0.9fr 0.9fr 0.7fr',
-                    alignItems: 'center', gap: 4, border: `1px solid ${PIXEL.line}`,
+                    alignItems: 'center', gap: 4, textAlign: 'center', border: `1px solid ${PIXEL.line}`,
                     background: PIXEL.shell, padding: '5px 8px', fontFamily: PIXEL_MONO, fontSize: 10,
                   }}
                 >

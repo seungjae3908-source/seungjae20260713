@@ -93,6 +93,12 @@ export function MarketRunControls({
   const [localRunning, setLocalRunning] = useState<boolean | null>(null);
 
   useEffect(() => { setLocalRunning(null); }, [running]);
+  // 낙관적 표시는 15초만 유지한다. 다른 기기에서 끄면 서버값(prop)이 이긴다.
+  useEffect(() => {
+    if (localRunning === null) return undefined;
+    const timer = setTimeout(() => setLocalRunning(null), 15_000);
+    return () => clearTimeout(timer);
+  }, [localRunning]);
   const isRunning = localRunning ?? running;
 
   const closeResult = () => setResult(null);
@@ -180,8 +186,8 @@ export function MarketRunControls({
       : '';
     setResult({
       tone: 'ok',
-      title: `${laneLabel} 작동`,
-      body: `${laneLabel} 자동매매를 켰습니다.`,
+      title: `${laneLabel} 작동중`,
+      body: `${laneLabel} 자동매매가 작동을 시작했습니다.`,
       detail: '적격 신호를 자동으로 처리합니다. 종료를 누르면 보유 포지션은 유지하고 미체결만 취소합니다.' + gateLine + pipelineLine,
     });
     onChanged();
@@ -202,8 +208,8 @@ export function MarketRunControls({
     const manualKept = stopped.manualOrdersKept ?? 0;
     setResult({
       tone: 'stop',
-      title: `${laneLabel} 종료`,
-      body: `${laneLabel} 자동매매를 종료했습니다. 상태: 정지`,
+      title: `${laneLabel} 작동`,
+      body: `${laneLabel} 정지되었습니다.`,
       detail: `보유 포지션 유지 · 자동 미체결 취소 ${canceled}건`
         + (pending ? ` · 확인 중 ${pending}건` : '')
         + (failures ? ` · 실패 ${failures}건` : '')
@@ -214,24 +220,21 @@ export function MarketRunControls({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, marginTop: 10 }} data-testid="tdash-run-control">
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'center' }}>
-        <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
-          {isRunning ? '돌고 있음' : '멈춤'}
-        </span>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'center', width: '100%' }}>
         <button
           type="button"
           data-testid="tdash-run-toggle"
           disabled={busy || (blocked && !isRunning)}
           onClick={() => void (isRunning ? stopAuto() : startAuto())}
           style={{
-            minWidth: 120, padding: '7px 16px', cursor: busy ? 'progress' : 'pointer',
-            borderRadius: 6, fontWeight: 800, fontSize: 12.5, fontFamily: PIXEL_SANS,
+            minWidth: 150, padding: '9px 20px', cursor: busy ? 'progress' : 'pointer',
+            borderRadius: 6, fontWeight: 800, fontSize: 13, fontFamily: PIXEL_SANS, textAlign: 'center',
             color: isRunning ? PIXEL.red : PIXEL.green,
             border: `1px solid ${isRunning ? PIXEL.red : PIXEL.green}`,
             background: 'transparent',
           }}
         >
-          {busy ? '처리 중…' : isRunning ? '작동중' : '정지'}
+          {busy ? '처리 중…' : isRunning ? '작동중' : '작동'}
         </button>
       </div>
       {disabledReason ? <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>{disabledReason}</span> : null}
@@ -241,11 +244,11 @@ export function MarketRunControls({
           style={{ position: 'fixed', inset: 0, background: '#00000088', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 70 }}
           onClick={closeResult}>
           <div onClick={(event) => event.stopPropagation()}
-            style={{ width: 'min(460px, 92vw)', background: PIXEL.shell, border: `1px solid ${PIXEL.line}`, borderRadius: 10, padding: 16 }}>
-            <h2 style={{ margin: 0, fontFamily: PIXEL_SANS, fontSize: 15, fontWeight: 800, color: PIXEL.text }}>{result.title}</h2>
-            <p style={{ margin: '8px 0 4px', fontFamily: PIXEL_SANS, fontSize: 12.5, fontWeight: 700, color: PIXEL.text }}>{result.body}</p>
-            <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10.5, lineHeight: 1.7, color: PIXEL.textMuted }}>{result.detail}</p>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
+            style={{ width: 'min(460px, 92vw)', background: PIXEL.shell, border: `1px solid ${PIXEL.line}`, borderRadius: 10, padding: 16, textAlign: 'center' }}>
+            <h2 style={{ margin: 0, fontFamily: PIXEL_SANS, fontSize: 15, fontWeight: 800, color: PIXEL.text, textAlign: 'center' }}>{result.title}</h2>
+            <p style={{ margin: '8px 0 4px', fontFamily: PIXEL_SANS, fontSize: 12.5, fontWeight: 700, color: PIXEL.text, textAlign: 'center' }}>{result.body}</p>
+            <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10.5, lineHeight: 1.7, color: PIXEL.textMuted, textAlign: 'center' }}>{result.detail}</p>
+            <div style={{ display: 'flex', justifyContent: 'center', marginTop: 12 }}>
               <button type="button" onClick={closeResult}
                 style={{ padding: '6px 14px', cursor: 'pointer', borderRadius: 6, fontWeight: 700, fontSize: 12, fontFamily: PIXEL_SANS, color: PIXEL.text, border: `1px solid ${PIXEL.line}`, background: 'transparent' }}>
                 확인
