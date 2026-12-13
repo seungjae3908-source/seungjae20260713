@@ -12,6 +12,7 @@ import {
 import { startPriceAlertMonitor } from './services/notification.service';
 import { startTradeRecoveryWorker, readTradeRecoveryRuntimeHealth } from './services/trade-recovery-worker.service';
 import { startMarketBoardWarmup } from './services/market-board-warmup.service';
+import { startMarketPicksTelegram } from './services/market-picks-telegram.service';
 import { startCryptoAutoPilot } from './services/crypto-auto-pilot.service';
 import {
   readMemberAutoTradingBackgroundRuntimeHealth,
@@ -332,6 +333,7 @@ app.listen(
       startTradeRecoveryWorker();
       // /lab 현황판 목록을 미리 계산해 두어 첫 화면이 3~17초 기다리지 않게 한다(공개 시세 읽기만).
       startMarketBoardWarmup();
+startMarketPicksTelegram();
       startMemberAutoTradingBackgroundWorker();
       // 대표님 무장(arm)이 살아있는 동안 5분마다 닫힌 캔들 신호로 코인 자동 진입.
       // 무장이 없으면 tick 은 아무 것도 하지 않는다.

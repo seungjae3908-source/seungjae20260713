@@ -2,6 +2,7 @@ import path from 'node:path';
 import { Router, type RequestHandler } from 'express';
 import { sanitizeResearchCenterOverview } from '../services/research-center-readonly-contract.service';
 import { readMlRecords, latestRecord, type MlModelRecord } from '../research/ml-registry';
+import { getAllLanePicks, getLanePicks, type PickLane } from '../services/market-picks.service';
 
 const URL = 'http://127.0.0.1:18090/api/research/overview';
 export const createResearchOverviewHandler = (read: typeof fetch = fetch): RequestHandler => async (_req, res) => {
@@ -85,7 +86,28 @@ export function createMlModelsHandler(registryPath?: string): RequestHandler {
   };
 }
 
+/**
+ * 4시장 매수 근거 후보 — 화면(분석실)과 텔레그램이 같은 계산을 쓴다.
+ * GET /api/research/picks?lane=KR|US|SPOT|FUTURES (없으면 4시장 전부)
+ */
+export const createMarketPicksHandler: RequestHandler = async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  const lane = String(req.query.lane ?? '').toUpperCase();
+  const limit = Math.min(5, Math.max(1, Number(req.query.limit ?? 3) || 3));
+  try {
+    if (['KR', 'US', 'SPOT', 'FUTURES'].includes(lane)) {
+      const picks = await getLanePicks(lane as PickLane, limit);
+      return void res.json({ generatedAt: new Date().toISOString(), ...picks });
+    }
+    const lanes = await getAllLanePicks(limit);
+    return void res.json({ generatedAt: new Date().toISOString(), lanes });
+  } catch {
+    return void res.status(503).json({ error: 'PICKS_UNAVAILABLE', message: '후보를 계산하지 못했습니다.' });
+  }
+};
+
 const router = Router();
 router.get('/overview', createResearchOverviewHandler());
 router.get('/ml/models', createMlModelsHandler());
+router.get('/picks', createMarketPicksHandler);
 export default router;
