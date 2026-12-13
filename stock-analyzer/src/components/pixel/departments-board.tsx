@@ -1161,37 +1161,51 @@ function volumeMultiple(rows: Array<Record<string, unknown>>): number | null {
     };
   }
 
-  // 머신러닝 — 준비 중이면 에러처럼 보이지 않게 회색 카드로 '준비 중'만 적는다.
+  // 머신러닝 — 실제 학습 기록(/api/research/ml/models)만 보여준다.
+  // 기록이 없으면 '학습 기록 없음'이고, 검증 표본이 모자란 모델은 INSUFFICIENT 그대로 적는다.
   if (id === 'ml') {
-    const body = await readJson('/api/research/overview', signal);
-    const research = (body?.research ?? {}) as Record<string, unknown>;
-    const modelKeys = body
-      ? Object.keys(body).filter((key) => /model|learn|train|predict/i.test(key))
-      : [];
-    if (!body || !modelKeys.length) {
+    const body = await readJson('/api/research/ml/models', signal) as
+      | { models?: Array<Record<string, unknown>>; shadowReady?: unknown; rejected?: unknown; insufficient?: unknown; latestAt?: unknown }
+      | null;
+    const models = Array.isArray(body?.models) ? body.models : [];
+    if (!body || !models.length) {
       return {
-        status: '준비 중',
+        status: '학습 기록 없음',
         tone: 'idle',
         metrics: [
-          { label: '모델', value: '준비 중', tone: 'idle' },
-          { label: '학습', value: '준비 중', tone: 'idle' },
+          { label: '모델', value: '0건', tone: 'idle' },
+          { label: '검증', value: '기록 없음', tone: 'idle' },
         ],
         details: [
-          { label: '안내', value: '모델 학습이 시작되면 이 자리에 결과가 표시됩니다.' },
+          { label: '안내', value: '실제 봉으로 학습을 실행하면 이 자리에 검증 결과가 쌓입니다.' },
+          { label: '주문 반영', value: '아니오' },
         ],
         asOf: null,
       };
     }
+    const best = models[0];
+    const aucText = (value: unknown): string => {
+      const parsed = num(value);
+      return parsed == null ? '—' : parsed.toFixed(3);
+    };
+    const ready = num(body.shadowReady) ?? 0;
     return {
-      status: '학습 기록 확인됨',
-      tone: 'ok',
+      status: `모델 ${models.length}개 · 검증통과 ${ready}건`,
+      tone: ready > 0 ? 'ok' : 'warn',
       metrics: [
-        { label: '학습 기록', value: `${modelKeys.length}건`, tone: 'ok' },
-        { label: '보류', value: `${num(research.blockedDataTasks) ?? 0}`, tone: 'idle' },
-        { label: '최근 갱신', value: stamp(body.generatedAt) ?? UNKNOWN_TEXT },
+        { label: '모델', value: `${models.length}개`, tone: 'ok' },
+        { label: '검증통과', value: `${ready}건`, tone: ready > 0 ? 'ok' : 'idle' },
+        { label: '탈락', value: `${num(body.rejected) ?? 0}건`, tone: 'idle' },
+        { label: '최고 OOS AUC', value: aucText(best?.pooledAuc) },
       ],
-      details: modelKeys.slice(0, 4).map(() => ({ label: '모델', value: '학습 기록 있음' })),
-      asOf: stamp(body.generatedAt),
+      details: [
+        ...models.slice(0, 4).map((model) => ({
+          label: `${textOf(model.market) ?? '—'} ${textOf(model.symbol) ?? '—'} ${textOf(model.timeframe) ?? '—'}`,
+          value: `${textOf(model.verdict) ?? '판정 없음'} · AUC ${aucText(model.pooledAuc)} · lift ${aucText(model.liftTop10)}`,
+        })),
+        { label: '주문 반영', value: '아니오 (ML은 후보 순위일 뿐)' },
+      ],
+      asOf: stamp(body.latestAt),
     };
   }
 
