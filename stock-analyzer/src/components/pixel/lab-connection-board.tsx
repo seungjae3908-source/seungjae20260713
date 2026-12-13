@@ -85,11 +85,27 @@ function reasonOf(body: unknown, fallback: string): string {
   return fallback;
 }
 
+/** 점검 1건의 시간 상한. 한 호출이 멈추면 Promise.all 이 영원히 대기해
+ *  네 시장이 모두 '확인 불가'로 굳었다(2026-12-13 실측: /status 응답 지연). */
+const PROBE_TIMEOUT_MS = 12_000;
+
 async function readJson(path: string, signal: AbortSignal): Promise<{ ok: boolean; status: number; body: unknown }> {
-  const response = await authorizedFetch(path, { signal, cache: 'no-store' } as RequestInit);
-  let body: unknown = null;
-  try { body = await response.json(); } catch { body = null; }
-  return { ok: response.ok, status: response.status, body };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
+  const onAbort = () => controller.abort();
+  signal.addEventListener('abort', onAbort);
+  try {
+    const response = await authorizedFetch(path, { signal: controller.signal, cache: 'no-store' } as RequestInit);
+    let body: unknown = null;
+    try { body = await response.json(); } catch { body = null; }
+    return { ok: response.ok, status: response.status, body };
+  } catch {
+    // 시간 초과/중단은 '확인 불가'(0·정상으로 지어내지 않는다).
+    return { ok: false, status: 0, body: null };
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', onAbort);
+  }
 }
 
 function readHealth(body: unknown, ok: boolean, status: number): Snapshot['health'] {
@@ -308,7 +324,7 @@ export function LabConnectionBoard() {
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 2, fontFamily: PIXEL_SANS, fontSize: 10, color: PIXEL.textMuted }}>
         {problems.length === 0 ? (
-          <span style={{ color: toneColour('ok') }}>지금 확인된 오류가 없습니다. 각 줄을 누르면 그 시장 화면으로 이동합니다.</span>
+          <span style={{ color: toneColour('idle') }}>각 줄을 누르면 그 시장 화면으로 이동합니다.</span>
         ) : problems.map((problem) => (
           <span key={problem} style={{ color: toneColour('error') }}>· {problem}</span>
         ))}

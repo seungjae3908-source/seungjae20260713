@@ -16,14 +16,6 @@ import { PixelSprite } from './ui';
 
 type DeskLive = { text: string; tone: 'ok' | 'warn' | 'error' | 'idle' };
 
-const WORK_PHRASES = [
-  '리포트 작성 중',
-  '데이터 정리 중',
-  '차트 확인 중',
-  '근거 링크 점검',
-  '수치 교차검증',
-];
-
 /** 실험 벤치 배치 — 2줄 벤치에 7명이 나눠 앉는다(비율 좌표). */
 const LAYOUT: Record<RoomId, { left: string; top: string; walk: number; delay: number }> = {
   market:     { left: '2%',  top: '8%',  walk: 58, delay: 0 },
@@ -127,7 +119,7 @@ export function ResearchOffice({
   selected?: RoomId | null;
   onSelect?: (id: RoomId) => void;
 }) {
-  const [tick, setTick] = useState(0);
+  const [tick, setTick] = useState(0); // eslint-disable-line @typescript-eslint/no-unused-vars
 
   useEffect(() => {
     const timer = window.setInterval(() => setTick((value) => value + 1), 4200);
@@ -136,7 +128,9 @@ export function ResearchOffice({
 
   const desks = useMemo(() => DEPARTMENTS.map((dept) => {
     const state = live?.[dept.id];
-    const phrase = state?.text ?? WORK_PHRASES[(tick + dept.id.length) % WORK_PHRASES.length];
+    // 응답이 없으면 작업 문구를 돌리지 않는다. 그 문구는 '일하는 중'처럼 보여
+    // 실제 연결 여부를 가렸다(2026-12-13 대표 지적). 연결되지 않았으면 그대로 말한다.
+    const phrase = state?.text ?? '연결 안 됨';
     return { dept, state, phrase };
   }), [live, tick]);
 
