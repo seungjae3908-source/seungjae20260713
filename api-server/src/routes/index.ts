@@ -4,11 +4,9 @@ import healthRouter from './health';
 import marketRouter from './market';
 import marketSummaryAvailabilityRouter from './market-summary-availability';
 import marketInformationRouter from './market-information';
-import newsRouter from './news.route';
 import providerDebugRouter from './provider-debug';
 import pushRouter from './push';
 import stocksRouter from './stocks';
-import watchlistRouter from './watchlist';
 import kiwoomRouter from './kiwoom.routes';
 import kiwoomRankingsSafeRouter from './kiwoom-rankings-safe';
 import adminRouter from './admin';
@@ -21,9 +19,6 @@ import videoResearchEvidenceRouter from './video-research-evidence';
 import secRouter from './sec.routes';
 import cryptoRouter from './crypto';
 import futuresMarketDataRouter from './futures-market-data';
-import stockOrderbookRouter from './stock-orderbook';
-import tradingRiskRouter from './trading-risk';
-import backtestsRouter from './backtests';
 import paperTradingRouter from './paper-trading';
 import paperJournalRouter from './paper-journal';
 import backupRouter from './backup';
@@ -34,7 +29,6 @@ import autoRehearsalPreviewRouter from './auto-rehearsal-preview';
 import boundedMarketScanRouter from './bounded-market-scan';
 import cryptoSignalScanRouter from './crypto-signal-scan';
 import strategyPromotionRouter from './strategy-promotion';
-import portfolioIntelligenceRouter from './portfolio-intelligence';
 import unifiedSearchRouter from './unified-search';
 import accountConnectionsRouter from './account-connections';
 import { createAccountReadonlyRouter } from '../features/account-readonly/account-readonly.route';
@@ -191,20 +185,6 @@ router.use('/market-information/coins-spot', requireCapability('canAccessSpot'))
 router.use('/market-information/coins-futures', requireCapability('canAccessFutures'));
 router.use('/market-information', requireCapability('canAccessBasicInfo'), marketInformationRouter);
 
-// Canonical orderbook is public-provider/read-only, but still respects the
-// same member capability boundary as the underlying market surface.
-router.use('/orderbook', (req, res, next) => {
-  const assetClass = String(req.query.assetClass ?? '').trim().toLowerCase();
-  const capability = assetClass === 'crypto_futures'
-    ? 'canAccessFutures'
-    : assetClass === 'crypto_spot'
-      ? 'canAccessSpot'
-      : 'canAccessBasicInfo';
-  requireCapability(capability)(req, res, next);
-});
-router.use('/stocks/:ticker/orderbook', requireCapability('canAccessBasicInfo'));
-router.use('/', stockOrderbookRouter);
-
 router.use('/crypto/spot', requireCapability('canAccessSpot'));
 router.use('/crypto/futures', (req, res, next) => {
   const aiChartPublicRead = req.method === 'GET'
@@ -223,9 +203,6 @@ router.use('/crypto/futures', requireCapability('canAccessFutures'));
 router.use('/', futuresMarketDataRouter);
 
 router.use('/trading-risk', requireCapability('canAccessRiskPreview'));
-router.use('/', tradingRiskRouter);
-router.use('/backtests', requireCapability('canAccessBacktests'));
-router.use('/', backtestsRouter);
 router.use('/paper-trading', requireCapability('canAccessPaperTrading'));
 router.use('/', paperTradingRouter);
 router.use('/paper-journal', (req, res, next) => {
@@ -254,8 +231,10 @@ router.use('/trade-automation', tradeAutomationRouter);
 router.use('/user-integrations', requireCapability('canConnectPersonalTelegram'));
 router.use('/user-integrations', userBrokerTelegramRouter);
 
+// 2026-12-13 대표 결정: 화면은 /office · /trading · /lab 세 개만 남긴다.
+// 그 세 화면이 쓰지 않는 API(과거검증·주문장·뉴스·관심종목·포트폴리오 인텔리전스·트레이딩 리스크)는
+// 서버에서도 내렸다. 남긴 것은 시세·차트·검색·자동매매·연구·계정·설정뿐이다.
 router.use(requireCapability('canAccessBasicInfo'));
-router.use('/', portfolioIntelligenceRouter);
 router.use('/', unifiedSearchRouter);
 router.use('/', aiChatRouter);
 // Normalize only the market-summary provider availability envelope before the
@@ -264,7 +243,6 @@ router.use('/', aiChatRouter);
 // as an explicit fail-closed dataState without browser-visible fake prices.
 router.use('/market/summary', marketSummaryAvailabilityRouter);
 router.use('/', marketRouter);
-router.use('/', newsRouter);
 // The safe rankings route must run before the legacy Kiwoom router. It keeps
 // the strict primary provider contract, but serves explicitly marked real-data
 // fallback rows when the optional Kiwoom provider is unavailable.
@@ -272,7 +250,6 @@ router.use('/kiwoom', kiwoomRankingsSafeRouter);
 router.use('/kiwoom', kiwoomRouter);
 router.use('/debug', requireAdmin, providerDebugRouter);
 router.use('/', pushRouter);
-router.use('/', watchlistRouter);
 
 // The coin special-feed provider is optional. A disconnected provider is an
 // empty, non-fatal feature state rather than a browser-visible HTTP failure.

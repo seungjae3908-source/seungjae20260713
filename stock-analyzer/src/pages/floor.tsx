@@ -12,7 +12,6 @@ import { useLocation } from 'wouter';
 import { PixelTabs } from '@/components/pixel/ui';
 import { TradingConsole } from '@/components/pixel/trading-console';
 import { AgentBoard } from '@/components/pixel/agent-board';
-import { LabConnectionBoard } from '@/components/pixel/lab-connection-board';
 import { LoginGate } from '@/components/pixel/login-gate';
 import { authorizedFetch } from '@/lib/auth-fetch';
 import { PIXEL, PIXEL_MONO, PIXEL_SANS, clockText, wonText, type FloorLine } from '@/lib/pixel-floor';
@@ -270,11 +269,8 @@ export default function FloorPage({ forceTab }: { forceTab?: Tab } = {}) {
         {!auth.session && !auth.loading ? (
           <LoginGate />
         ) : tab === 'lab' ? (
-          // 연구실 = 4시장 연결 점검(무엇이 연결돼 있고 무엇이 막혔는지) + 부서 현황판.
-          // 점검판이 먼저다: 투자자가 '지금 이 앱이 실제로 어디까지 연결됐는지'를
-          // 먼저 확인하고, 그 다음에 부서별 요약을 본다.
+          // 연구실 = 부서(에이전트) 현황판. 대표 지시(2026-12-13)로 4시장 연결 점검 칸은 삭제했다.
           <>
-            <LabConnectionBoard />
             <AgentBoard />
           </>
         ) : tab === 'office' ? (

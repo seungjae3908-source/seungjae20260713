@@ -99,7 +99,9 @@ export default defineConfig({
         // index.html(첫 화면)은 precache 에서 뺀다. precache 는 '캐시 우선'이라
         // 배포해도 예전 화면이 계속 나온다. 첫 화면은 아래 NetworkFirst 로 처리한다.
         globPatterns: ['**/*.{js,css,svg,png,woff2}'],
-        globIgnores: ['**/index.html', '**/registerSW.js', '**/manifest.webmanifest'],
+        // 폰트(특히 Pretendard 가변 2MB)는 첫 방문 precache 에서 뺀다. 첫 화면 로딩을
+        // 막지 않게 하고, 실제로 쓰일 때 아래 font 런타임 캐시(CacheFirst)가 받아 둔다.
+        globIgnores: ['**/index.html', '**/registerSW.js', '**/manifest.webmanifest', '**/fonts/**'],
         importScripts: ['/push-sw.js'],
         // index.html 을 precache 하지 않으므로 SPA fallback 은 끈다(라우팅은 NetworkFirst 가 담당).
         navigateFallback: null,

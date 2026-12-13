@@ -1526,6 +1526,22 @@ router.get('/policy-limits', async (req: AuthenticatedRequest, res) => {
  * 읽기 전용·주문 없음 계약(actualOrderSubmittedByStatusRequest=false)은 그대로다.
  */
 const TRADE_AUTOMATION_STATUS_CACHE_TTL_MS = 5_000;
+/**
+ * 상태 계산이 이 시간을 넘기면 화면에 '읽지 못했습니다'를 즉시 돌려준다. 계산이 늦는다고
+ * 브라우저가 수십 초를 기다리면 대표가 '작동' 버튼에서 아무 반응을 못 본다(실측 12/13 45초).
+ * 늦게 끝난 계산 결과는 버린다(이미 답을 보냈다).
+ */
+const TRADE_AUTOMATION_STATUS_DEADLINE_MS = 9_000;
+const TRADE_AUTOMATION_STATUS_TIMEOUT_PAYLOAD: Record<string, unknown> = {
+  ok: false,
+  status: 'UNAVAILABLE',
+  error: 'STATUS_DEADLINE_EXCEEDED',
+  readOnlyStatusRequest: true,
+  readinessKnown: false,
+  credentialsReturned: false,
+  privateTradingRequestSent: false,
+  actualOrderSubmittedByStatusRequest: false,
+};
 type StatusCacheEntry = {
   at: number;
   body: Record<string, unknown> | null;
@@ -1701,15 +1717,28 @@ function serveTradeAutomationStatus(req: AuthenticatedRequest, res: any) {
     return res.json(hit.body);
   }
   if (hit?.inFlight) {
+    // 동시에 들어온 요청은 같은 계산을 기다린다. 계산이 실패/초과하면 같은 실패 payload 로 답한다.
     return hit.inFlight
-      .then((body) => (body ? res.json(body) : buildTradeAutomationStatus(req, res)))
-      .catch(() => buildTradeAutomationStatus(req, res));
+      .then((body) => res.json(body ?? TRADE_AUTOMATION_STATUS_TIMEOUT_PAYLOAD))
+      .catch(() => res.json(TRADE_AUTOMATION_STATUS_TIMEOUT_PAYLOAD));
   }
   let settle: (body: Record<string, unknown> | null) => void = () => {};
   const inFlight = new Promise<Record<string, unknown> | null>((resolve) => { settle = resolve; });
   tradeAutomationStatusCache.set(userId, { at: 0, body: hit?.body ?? null, inFlight });
   const originalJson = res.json.bind(res);
+  let answered = false;
+  const deadline = setTimeout(() => {
+    if (answered) return;
+    answered = true;
+    tradeAutomationStatusCache.delete(userId);
+    settle(null);
+    originalJson(TRADE_AUTOMATION_STATUS_TIMEOUT_PAYLOAD);
+  }, TRADE_AUTOMATION_STATUS_DEADLINE_MS);
+  deadline.unref?.();
   res.json = (payload: Record<string, unknown>) => {
+    if (answered) return res;
+    answered = true;
+    clearTimeout(deadline);
     const okBody = payload && payload.ok === true ? payload : null;
     if (okBody) tradeAutomationStatusCache.set(userId, { at: Date.now(), body: okBody, inFlight: null });
     else tradeAutomationStatusCache.delete(userId);
@@ -1717,9 +1746,15 @@ function serveTradeAutomationStatus(req: AuthenticatedRequest, res: any) {
     return originalJson(payload);
   };
   return buildTradeAutomationStatus(req, res).catch((error: unknown) => {
+    clearTimeout(deadline);
     tradeAutomationStatusCache.delete(userId);
+    if (!answered) {
+      answered = true;
+      settle(null);
+      return originalJson(TRADE_AUTOMATION_STATUS_TIMEOUT_PAYLOAD);
+    }
     settle(null);
-    throw error;
+    return undefined;
   });
 }
 
