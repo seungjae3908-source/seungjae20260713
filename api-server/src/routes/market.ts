@@ -169,6 +169,25 @@ async function liveListings(scope: MarketScope): Promise<QuoteRow[]> {
   return (await liveListingsWithDiagnostics(scope)).rows;
 }
 
+/**
+ * /lab 부서 현황판이 읽는 시장 목록을 미리 데워 둔다.
+ * 250종목 시세 계산이 3~17초 걸려, 캐시가 빈 상태로 첫 화면을 열면 목록이 늦게 뜬다.
+ * 백그라운드에서 주기적으로 갱신해 실제 사용자 요청은 캐시에서 즉시 답하게 한다.
+ * 실패해도 아무 것도 지어내지 않는다(에러는 삼키고 기존 캐시만 유지).
+ */
+export async function warmMarketBoardCache(scope: 'KR' | 'US'): Promise<void> {
+  await marketLastGood
+    .load(`market:movers:${scope}`, 60_000, () => liveListingsWithDiagnostics(scope), {
+      staleWhileRevalidateMs: 120_000,
+    })
+    .catch(() => undefined);
+  await marketLastGood
+    .load(`market:themes:${scope}`, 60_000, () => ThemesService.getThemes(scope), {
+      staleWhileRevalidateMs: 120_000,
+    })
+    .catch(() => undefined);
+}
+
 router.get('/config', (_req, res) => {
   res.json({
     ok: true,
