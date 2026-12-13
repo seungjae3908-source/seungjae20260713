@@ -13,12 +13,24 @@ import { sendTelegramAlert, type TelegramAlertInput } from './telegram-notificat
 
 const KST_OFFSET_MS = 9 * 60 * 60_000;
 
-const LANE_CHAT_ENV: Record<PickLane, string> = {
-  KR: 'TELEGRAM_KR_STOCK_CHAT_ID',
-  US: 'TELEGRAM_US_STOCK_CHAT_ID',
-  SPOT: 'TELEGRAM_CRYPTO_SPOT_CHAT_ID',
-  FUTURES: 'TELEGRAM_CRYPTO_FUTURES_CHAT_ID',
+/**
+ * 방 라우팅 — 전용 방이 없으면 일반 방으로 내려간다(알림이 조용히 사라지지 않게).
+ * 우선순위: 전용 → 시장 공통 → 대표 채팅.
+ */
+const LANE_CHAT_ENV: Record<PickLane, string[]> = {
+  KR: ['TELEGRAM_KR_STOCK_CHAT_ID', 'TELEGRAM_AUTO_TRADING_CHAT_ID', 'TELEGRAM_CHAT_ID'],
+  US: ['TELEGRAM_US_STOCK_CHAT_ID', 'TELEGRAM_AUTO_TRADING_CHAT_ID', 'TELEGRAM_CHAT_ID'],
+  SPOT: ['TELEGRAM_CRYPTO_SPOT_CHAT_ID', 'TELEGRAM_AUTO_TRADING_CHAT_ID', 'TELEGRAM_CHAT_ID'],
+  FUTURES: ['TELEGRAM_CRYPTO_FUTURES_CHAT_ID', 'TELEGRAM_CRYPTO_SPOT_CHAT_ID', 'TELEGRAM_AUTO_TRADING_CHAT_ID', 'TELEGRAM_CHAT_ID'],
 };
+
+export function resolveLaneChatId(lane: PickLane, environment: NodeJS.ProcessEnv = process.env): string | null {
+  for (const key of LANE_CHAT_ENV[lane]) {
+    const value = environment[key]?.trim();
+    if (value) return value;
+  }
+  return null;
+}
 
 const LANE_LABEL: Record<PickLane, string> = {
   KR: '국내주식',
@@ -104,8 +116,8 @@ export async function sendLaneDigest(
 ): Promise<DigestSendResult> {
   const nowMs = options.nowMs ?? Date.now();
   const environment = options.environment ?? process.env;
-  const chatId = environment[LANE_CHAT_ENV[lane]]?.trim();
-  if (!chatId) return { lane, sent: false, reason: `CHAT_NOT_CONFIGURED:${LANE_CHAT_ENV[lane]}` };
+  const chatId = resolveLaneChatId(lane, environment);
+  if (!chatId) return { lane, sent: false, reason: `CHAT_NOT_CONFIGURED:${LANE_CHAT_ENV[lane].join('|')}` };
 
   const loadPicks = options.loadPicks ?? getLanePicks;
   const picks = await loadPicks(lane, 4);
