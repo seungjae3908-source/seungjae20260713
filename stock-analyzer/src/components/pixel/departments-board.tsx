@@ -969,16 +969,27 @@ function volumeMultiple(rows: Array<Record<string, unknown>>): number | null {
     const blocked = body.blocked === true;
     const enabled = body.automaticEnabled === true;
     const overall = textOf(body.overall) ?? UNKNOWN_TEXT;
+    // 차단은 '고장'이 아니라 '안전게이트가 설계대로 동작 중'이라는 뜻이다.
+    // 빨간 오류로 칠하면 대표가 장애로 오해하고, 게이트를 급히 열게 된다.
+    const reasons = Array.isArray(body.reasons)
+      ? (body.reasons as unknown[]).map((row) => textOf(row)).filter((row): row is string => Boolean(row))
+      : [];
     return {
-      status: blocked ? `차단 · ${overall}` : `주문 가능 · ${overall}`,
-      tone: blocked ? 'error' : 'ok',
+      status: blocked ? `자동주문 차단(설계) · ${overall}` : `주문 가능 · ${overall}`,
+      tone: blocked ? 'warn' : 'ok',
       metrics: [
         { label: '안전게이트', value: overall },
-        { label: '차단', value: blocked ? '차단' : '허용', tone: blocked ? 'error' : 'ok' },
+        { label: '자동주문', value: blocked ? '차단' : '허용', tone: blocked ? 'warn' : 'ok' },
         { label: '자동매매', value: enabled ? '가동' : '대기', tone: enabled ? 'ok' : 'idle' },
       ],
       details: [
-        { label: '판정', value: blocked ? '지금은 자동 주문이 막혀 있습니다. 사유를 먼저 확인하세요.' : '지금은 주문 가능 상태입니다. 실거래 스위치는 별도입니다.' },
+        {
+          label: '판정',
+          value: blocked
+            ? '정상 동작: 안전게이트가 실주문을 막고 있습니다. 개방은 대표 승인 후 별도 절차로만 합니다.'
+            : '주문 가능 상태입니다. 실거래 스위치는 별도입니다.',
+        },
+        { label: '사유', value: reasons.length ? reasons.slice(0, 3).join(' · ') : '사유 미제공(서버 응답)' },
         { label: '근거', value: '자동매매 안전 점검 결과' },
       ],
       asOf: stamp(body.checkedAt) ?? stamp(body.asOf) ?? stamp(new Date().toISOString()),
