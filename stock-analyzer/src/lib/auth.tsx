@@ -17,6 +17,7 @@ import {
   getInitialAuthBootstrapUserId,
   type InitialMemberProfile,
 } from '@/lib/auth-initial-bootstrap';
+import { clearSessionAccessTokenCache } from '@/lib/auth-fetch';
 import {
   prepareBackupForSessionEnd,
   resumeBackupForSession,
@@ -442,6 +443,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           ]);
           const { error } = await getSupabase().auth.signOut();
           if (error) throw error;
+          clearSessionAccessTokenCache();
           applySession(null);
           profileRequestsRef.current.finishLogout();
           userIntegrationsRequestLifecycle.finishLogout();

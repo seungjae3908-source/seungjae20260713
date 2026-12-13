@@ -277,13 +277,7 @@ export async function authorizedFetch(
 
   try {
     if (isSupabaseConfigured && !headers.has('Authorization')) {
-      const { data, error } = await withFiniteDeadline(
-        getSupabase().auth.getSession(),
-        APP_API_SESSION_TIMEOUT_MS,
-        'APP_API_SESSION_TIMEOUT',
-      );
-      if (error) throw error;
-      const token = data.session?.access_token;
+      const token = await resolveSessionAccessToken();
       if (token) headers.set('Authorization', `Bearer ${token}`);
     }
 
@@ -319,4 +313,51 @@ export async function authorizedFetch(
     signal?.removeEventListener('abort', handleParentAbort);
     pageReadSignal?.removeEventListener('abort', handlePageReadAbort);
   }
+}
+
+/**
+ * 액세스 토큰 조회 캐시 — 화면 한 장이 API 를 10~20번 부르면 supabase-js 의 getSession() 이
+ * 매번 navigator lock 을 잡고, 그 락이 밀리면 요청이 8초 예산을 넘겨
+ * '회원 정보 저장소 응답이 ...' 로 실패했다(실측 12/13). 토큰 자체는 브라우저 메모리에만 있고,
+ * 만료 60초 전까지만 최대 20초 재사용하며 동시 호출은 한 번의 조회를 공유한다.
+ */
+const SESSION_TOKEN_CACHE_MS = 20_000;
+let cachedSessionToken: { token: string; reusableUntil: number } | null = null;
+let pendingSessionToken: Promise<string | null> | null = null;
+
+/** 로그아웃·계정 전환 시 이전 토큰이 남지 않게 비운다. */
+export function clearSessionAccessTokenCache(): void {
+  cachedSessionToken = null;
+  pendingSessionToken = null;
+}
+
+async function resolveSessionAccessToken(): Promise<string | null> {
+  const now = Date.now();
+  if (cachedSessionToken && cachedSessionToken.reusableUntil > now) return cachedSessionToken.token;
+  if (pendingSessionToken) return pendingSessionToken;
+  pendingSessionToken = (async () => {
+    try {
+      const { data, error } = await withFiniteDeadline(
+        getSupabase().auth.getSession(),
+        APP_API_SESSION_TIMEOUT_MS,
+        'APP_API_SESSION_TIMEOUT',
+      );
+      if (error) throw error;
+      const session = data.session;
+      const token = session?.access_token;
+      if (!token) {
+        cachedSessionToken = null;
+        return null;
+      }
+      const expiresAtMs = Number(session?.expires_at ?? 0) * 1000;
+      const cacheUntil = expiresAtMs > now + 60_000
+        ? Math.min(now + SESSION_TOKEN_CACHE_MS, expiresAtMs - 60_000)
+        : now;
+      cachedSessionToken = cacheUntil > now ? { token, reusableUntil: cacheUntil } : null;
+      return token;
+    } finally {
+      pendingSessionToken = null;
+    }
+  })();
+  return pendingSessionToken;
 }
