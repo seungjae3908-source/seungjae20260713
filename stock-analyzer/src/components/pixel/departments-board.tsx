@@ -441,7 +441,12 @@ export async function loadDept(id: RoomId, signal: AbortSignal): Promise<DeptSta
       };
     }
     // 부서 산출물: 거래대금 상위 3종목 + 이유.
-    const spotPicks: DeptPick[] = byValue.map((row) => {
+    // 스테이블코인은 '선별 종목'이 아니므로 제외한다(가격이 1달러에 고정).
+    const STABLE = new Set(['USDT', 'USDC', 'DAI', 'TUSD', 'BUSD', 'USDE', 'FDUSD', 'PYUSD']);
+    const spotPicks: DeptPick[] = byValue.filter((row) => {
+      const code = (textOf(row.market) ?? textOf(row.symbol) ?? nameOf(row)).replace(/^KRW-/, '').toUpperCase();
+      return !STABLE.has(code);
+    }).slice(0, 3).map((row) => {
       const change = num(row.changePercent);
       const tradingValue = num(row.tradingValue24h);
       const pos = rangePosition(row);
