@@ -841,6 +841,23 @@ export async function runCryptoSpotExitGuard(input: {
   const exits: CryptoPilotExitOutcome['exits'] = [];
   let openCount = 0;
 
+  // 가격 조회를 계획마다 순차로 await 하면 공급자 지연이 그대로 누적되어 손절
+  // 감시 tick 이 90초 예산을 넘겼다(실측 12/13 exit over budget 90002ms). 종목별
+  // 조회를 병렬로 하고 각 호출에 상한을 둬서 감시 주기를 지킨다.
+  const lastPriceBySymbol = new Map<string, number | null>();
+  if (input.price) {
+    const symbols = [...new Set(pilotPlans.map((plan) => plan.symbol))];
+    await Promise.all(symbols.map(async (symbol) => {
+      try {
+        lastPriceBySymbol.set(symbol, await withTimeout(
+          Promise.resolve(input.price!(symbol)), CRYPTO_AUTO_PILOT_LANE_TIMEOUT_MS,
+          'CRYPTO_PILOT_EXIT_PRICE_TIMEOUT'));
+      } catch {
+        lastPriceBySymbol.set(symbol, null);
+      }
+    }));
+  }
+
   for (const plan of pilotPlans) {
     const entry = orders.find((order) => order.planId === plan.id
       && order.state === 'FILLED' && order.filledQuantity > 0);
@@ -862,7 +879,7 @@ export async function runCryptoSpotExitGuard(input: {
       if (exitCompleted || !retryDue) continue;
     }
     openCount += 1;
-    const last = input.price ? await input.price(plan.symbol) : null;
+    const last = lastPriceBySymbol.get(plan.symbol) ?? null;
     if (last === null || !Number.isFinite(last) || last <= 0) {
       exits.push({ symbol: plan.symbol, side: 'sell', reason: 'PRICE_UNAVAILABLE',
         quantity: entry.filledQuantity, outcome: 'SKIPPED' });

@@ -2247,6 +2247,8 @@ export class MemberAutoTradingBackgroundWorker {
   private liveCycleAllFourWitnessUserId: string | null = null;
   private liveCycleScopedPolicyReadySeen = false;
   private liveCycleScopedWitnessUserId: string | null = null;
+  /** 실진입 워밍업이 왜 막혔는지 5분 1회만 남긴다(무음 차단 방지). */
+  private liveWarmupBlockLoggedAt = 0;
   private handoffEntryOffset = 0;
 
   constructor(private readonly source: MemberAutoTradingBackgroundSource) {}
@@ -2989,14 +2991,20 @@ export class MemberAutoTradingBackgroundWorker {
           && this.liveCycleScopedPolicyReadySeen
           && this.liveCycleScopedWitnessUserId
           && this.source.revalidateLiveScopedReadiness) {
+          const scopedWitnessUserId = this.liveCycleScopedWitnessUserId;
           const scopedWitnessStillReady = await this.source.revalidateLiveScopedReadiness(
-            this.liveCycleScopedWitnessUserId, liveMarketScope,
+            scopedWitnessUserId, liveMarketScope,
           );
           if (!scopedWitnessStillReady) {
             this.liveCycleOrderEligibleSeen = false;
             this.liveCyclePolicyReadySeen = false;
             this.liveCycleScopedPolicyReadySeen = false;
             this.liveCycleScopedWitnessUserId = null;
+            console.error('[member-auto-trading-background] scoped readiness revalidation failed', {
+              errorCode: 'LIVE_SCOPED_READINESS_REVALIDATION_FAILED',
+              userId: scopedWitnessUserId.slice(0, 8),
+              scope: result.liveMarketScope,
+            });
           }
         }
         if (cycleComplete
@@ -3033,6 +3041,23 @@ export class MemberAutoTradingBackgroundWorker {
         if (this.liveCycleHardWarmupBlocked) {
           this.liveEntryWarmupComplete = false;
           result.newEntriesFailClosed = true;
+          const nowMsLog = Date.now();
+          if (nowMsLog - this.liveWarmupBlockLoggedAt > 5 * 60_000) {
+            this.liveWarmupBlockLoggedAt = nowMsLog;
+            // 왜 실진입이 닫혀 있는지 남긴다. 이 로그가 없으면 워밍업이 영구
+            // 차단돼도 health 의 false 만 보이고 원인은 알 수 없다.
+            console.error('[member-auto-trading-background] live entry warmup blocked', {
+              errorCode: 'LIVE_ENTRY_WARMUP_BLOCKED',
+              handoffReady: result.handoffReady,
+              nativeProtectionErrorCode: result.nativeProtectionErrorCode,
+              liveExitsSuppressedByPolicy: result.liveExitsSuppressedByPolicy,
+              executionSyncFailures: result.executionSyncFailures,
+              executionSyncMissingReferences: result.executionSyncMissingReferences,
+              globalEmergencyStopActive: result.globalEmergencyStopActive,
+              memberAuditFailedThisTick,
+              stopped: this.stopped,
+            });
+          }
           // Publish effective readiness, not a pre-block witness snapshot.
           // Otherwise a failed earlier batch is reported ready on a later one.
           result.liveCycleOrderEligible = false;
