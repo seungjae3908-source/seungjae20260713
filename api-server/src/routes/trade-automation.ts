@@ -2576,6 +2576,7 @@ router.post('/run', async (req: AuthenticatedRequest, res) => {
         orderSubmitted: false, liveGateChangedByThisRequest: false,
       });
     }
+    const liveGateAll = sanitizedAutomaticRuntimeHealth();
     return res.json({
       ok: true, running: true, policy: started.policy, alreadyRunning: started.alreadyRunning,
       liveMarkets: started.liveMarkets, paperMarkets: started.paperMarkets,
@@ -2583,6 +2584,15 @@ router.post('/run', async (req: AuthenticatedRequest, res) => {
       perOrderApprovalRequired: false,
       auditRecorded: started.auditRecorded ?? false, auditStorage: started.auditStorage ?? null,
       orderSubmitted: false, liveGateChangedByThisRequest: false,
+      // '자동 ON' != '실주문이 나간다'. 실진입 게이트를 같이 돌려준다.
+      liveGate: {
+        armPresent: liveGateAll.liveEntryArmPresent,
+        warmupComplete: liveGateAll.liveEntryWarmupComplete,
+        entriesArmed: liveGateAll.liveEntriesArmed,
+        newEntriesFailClosed: liveGateAll.newEntriesFailClosed,
+        marketScope: liveGateAll.liveMarketScope,
+        errorCode: liveGateAll.errorCode,
+      },
       signalPipeline: await readHandoffHealth(),
     });
   } catch (error) { return errorResponse(res, error); }
