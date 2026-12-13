@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Redirect, Route, Switch, Router as WouterRouter, useLocation } from 'wouter';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from '@/components/ui/toaster';
@@ -8,9 +8,9 @@ import { AuthProvider, useAuth } from '@/lib/auth';
 import { AppBackground } from '@/components/app-background';
 import { OfflineBanner } from '@/components/offline-banner';
 import { AppSidebar, useDesktopShell } from '@/components/app-sidebar';
-import { SettingsModalHost } from '@/components/settings-modal';
-import { AccountLinkModalHost } from '@/components/account-link-modal';
-import { AutoTradeModalHost } from '@/components/auto-trade-modal';
+import { useSettingsModal } from '@/lib/settings-modal';
+import { useAccountLinkModal } from '@/lib/account-link-modal';
+import { useAutoTradeModal } from '@/lib/auto-trade-modal';
 import { DesktopSidebarMountedContext } from '@/lib/desktop-shell-context';
 import { PageFallback } from '@/components/data-state';
 import { AppErrorBoundary, RouteErrorBoundary } from '@/components/app-error-boundary';
@@ -24,6 +24,35 @@ import FloorPage from '@/pages/floor';
  * 라우트 · 컴포넌트 · import 를 모두 제거했다. 예전 링크는 404 대신 /office 로 보낸다.
  */
 const AccountPage = lazy(() => import('@/pages/account'));
+/*
+ * 설정·계좌연동·자동매매설정 팝업은 사용자가 열 때만 내려받는다.
+ * (첫 화면 JS 에서 세 팝업 코드를 빼서 로딩을 줄인다. 열린 뒤에는 캐시되어 즉시 뜬다.)
+ */
+const SettingsModalHost = lazy(() => import('@/components/settings-modal').then((m) => ({ default: m.SettingsModalHost })));
+const AccountLinkModalHost = lazy(() => import('@/components/account-link-modal').then((m) => ({ default: m.AccountLinkModalHost })));
+const AutoTradeModalHost = lazy(() => import('@/components/auto-trade-modal').then((m) => ({ default: m.AutoTradeModalHost })));
+
+/** 한 번이라도 열린 팝업은 계속 마운트해 둔다(닫기는 즉시 반영). */
+function DeferredModalHosts() {
+  const settings = useSettingsModal();
+  const accountLink = useAccountLinkModal();
+  const autoTrade = useAutoTradeModal();
+  const [opened, setOpened] = useState({ settings: false, accountLink: false, autoTrade: false });
+  useEffect(() => {
+    setOpened((prev) => ({
+      settings: prev.settings || settings.open,
+      accountLink: prev.accountLink || accountLink.open,
+      autoTrade: prev.autoTrade || autoTrade.open,
+    }));
+  }, [settings.open, accountLink.open, autoTrade.open]);
+  return (
+    <Suspense fallback={null}>
+      {opened.settings ? <SettingsModalHost /> : null}
+      {opened.accountLink ? <AccountLinkModalHost /> : null}
+      {opened.autoTrade ? <AutoTradeModalHost /> : null}
+    </Suspense>
+  );
+}
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -56,9 +85,7 @@ function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       </div>
-      <SettingsModalHost />
-      <AccountLinkModalHost />
-      <AutoTradeModalHost />
+      <DeferredModalHosts />
     </div>
   );
 }
