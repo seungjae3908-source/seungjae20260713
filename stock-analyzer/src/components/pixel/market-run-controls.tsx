@@ -188,7 +188,7 @@ export function MarketRunControls({
       tone: 'ok',
       title: `${laneLabel} 작동중`,
       body: `${laneLabel} 자동매매가 작동을 시작했습니다.`,
-      detail: '적격 신호를 자동으로 처리합니다. 종료를 누르면 보유 포지션은 유지하고 미체결만 취소합니다.' + gateLine + pipelineLine,
+      detail: '적격 신호를 자동으로 처리합니다. 작동중 버튼을 누르면 보유 포지션은 유지하고 자동 미체결만 취소합니다.' + gateLine + pipelineLine,
     });
     onChanged();
   }
@@ -208,7 +208,7 @@ export function MarketRunControls({
     const manualKept = stopped.manualOrdersKept ?? 0;
     setResult({
       tone: 'stop',
-      title: `${laneLabel} 작동`,
+      title: `${laneLabel} 정지`,
       body: `${laneLabel} 정지되었습니다.`,
       detail: `보유 포지션 유지 · 자동 미체결 취소 ${canceled}건`
         + (pending ? ` · 확인 중 ${pending}건` : '')
