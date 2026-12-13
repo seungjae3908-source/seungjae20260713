@@ -18,7 +18,12 @@ const UI_FILES = [...filesUnder(`${root}pages/`), ...filesUnder(`${root}componen
 const source = (file: string) => readFileSync(file, 'utf8');
 
 // 개발자 도구 화면은 zod 이슈 코드를 그대로 보여주는 것이 목적이므로 예외로 둔다.
-const RAW_ERROR_RENDER_WHITELIST = ['ui-builder-layout-control.tsx'];
+// 삭제한 화면(화면 배치 편집·자동매매/페이퍼 전용 패널)은 번들에 포함되지 않는다.
+const RAW_ERROR_RENDER_WHITELIST = [
+  'ui-builder-layout-control.tsx',
+  'components/auto-trading-position-summary.tsx',
+  'components/paper-execution-settings.tsx',
+];
 
 describe('오류 표시는 공통 error-reason 매핑을 거친다', () => {
   it('원시 에러 문자열을 그대로 렌더하는 화면이 없다', () => {
