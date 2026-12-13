@@ -1519,7 +1519,21 @@ router.get('/policy-limits', async (req: AuthenticatedRequest, res) => {
   } catch (error) { return errorResponse(res, error); }
 });
 
-router.get('/status', async (req: AuthenticatedRequest, res) => {
+/**
+ * 상태 조회는 정책·연결·주문·계획과 준비도 계산을 한 번에 만든다(응답 20KB). 화면 여러 곳이
+ * 동시에 부르면 같은 계산이 중복되어 25초를 넘겼다(실측 12/13, /lab 점검판 '자동 확인 불가').
+ * 같은 회원의 동시 요청은 한 번의 계산 결과를 공유하고 5초 동안 재사용한다.
+ * 읽기 전용·주문 없음 계약(actualOrderSubmittedByStatusRequest=false)은 그대로다.
+ */
+const TRADE_AUTOMATION_STATUS_CACHE_TTL_MS = 5_000;
+type StatusCacheEntry = {
+  at: number;
+  body: Record<string, unknown> | null;
+  inFlight: Promise<Record<string, unknown> | null> | null;
+};
+const tradeAutomationStatusCache = new Map<string, StatusCacheEntry>();
+
+async function buildTradeAutomationStatus(req: AuthenticatedRequest, res: any) {
   try {
     const { userId, repository } = context(req);
     const [policy, connections, orders, plans, persistentGlobalStop] = await Promise.all([
@@ -1676,7 +1690,40 @@ router.get('/status', async (req: AuthenticatedRequest, res) => {
     }
     return errorResponse(res, error);
   }
-});
+}
+
+function serveTradeAutomationStatus(req: AuthenticatedRequest, res: any) {
+  const userId = String(req.member?.id ?? '');
+  // 테스트(저장소 주입)에서는 요청마다 상태가 바뀌므로 캐시를 쓰지 않는다.
+  if (!userId || repositoryFactoryForTests) return buildTradeAutomationStatus(req, res);
+  const hit = tradeAutomationStatusCache.get(userId);
+  if (hit?.body && Date.now() - hit.at < TRADE_AUTOMATION_STATUS_CACHE_TTL_MS) {
+    return res.json(hit.body);
+  }
+  if (hit?.inFlight) {
+    return hit.inFlight
+      .then((body) => (body ? res.json(body) : buildTradeAutomationStatus(req, res)))
+      .catch(() => buildTradeAutomationStatus(req, res));
+  }
+  let settle: (body: Record<string, unknown> | null) => void = () => {};
+  const inFlight = new Promise<Record<string, unknown> | null>((resolve) => { settle = resolve; });
+  tradeAutomationStatusCache.set(userId, { at: 0, body: hit?.body ?? null, inFlight });
+  const originalJson = res.json.bind(res);
+  res.json = (payload: Record<string, unknown>) => {
+    const okBody = payload && payload.ok === true ? payload : null;
+    if (okBody) tradeAutomationStatusCache.set(userId, { at: Date.now(), body: okBody, inFlight: null });
+    else tradeAutomationStatusCache.delete(userId);
+    settle(okBody);
+    return originalJson(payload);
+  };
+  return buildTradeAutomationStatus(req, res).catch((error: unknown) => {
+    tradeAutomationStatusCache.delete(userId);
+    settle(null);
+    throw error;
+  });
+}
+
+router.get('/status', (req: AuthenticatedRequest, res) => serveTradeAutomationStatus(req, res));
 
 router.get('/safety-gate', async (req: AuthenticatedRequest, res) => {
   // 자동매매 안전 게이트 5대 항목 — 읽기 전용 파생 뷰.

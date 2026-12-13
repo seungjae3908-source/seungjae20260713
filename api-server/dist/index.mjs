@@ -76358,7 +76358,9 @@ router26.get("/policy-limits", async (req2, res) => {
     return errorResponse(res, error);
   }
 });
-router26.get("/status", async (req2, res) => {
+var TRADE_AUTOMATION_STATUS_CACHE_TTL_MS = 5e3;
+var tradeAutomationStatusCache = /* @__PURE__ */ new Map();
+async function buildTradeAutomationStatus(req2, res) {
   try {
     const { userId, repository } = context(req2);
     const [policy, connections, orders, plans, persistentGlobalStop] = await Promise.all([
@@ -76511,7 +76513,38 @@ router26.get("/status", async (req2, res) => {
     }
     return errorResponse(res, error);
   }
-});
+}
+function serveTradeAutomationStatus(req2, res) {
+  const userId = String(req2.member?.id ?? "");
+  if (!userId || repositoryFactoryForTests) return buildTradeAutomationStatus(req2, res);
+  const hit = tradeAutomationStatusCache.get(userId);
+  if (hit?.body && Date.now() - hit.at < TRADE_AUTOMATION_STATUS_CACHE_TTL_MS) {
+    return res.json(hit.body);
+  }
+  if (hit?.inFlight) {
+    return hit.inFlight.then((body) => body ? res.json(body) : buildTradeAutomationStatus(req2, res)).catch(() => buildTradeAutomationStatus(req2, res));
+  }
+  let settle2 = () => {
+  };
+  const inFlight5 = new Promise((resolve21) => {
+    settle2 = resolve21;
+  });
+  tradeAutomationStatusCache.set(userId, { at: 0, body: hit?.body ?? null, inFlight: inFlight5 });
+  const originalJson = res.json.bind(res);
+  res.json = (payload2) => {
+    const okBody = payload2 && payload2.ok === true ? payload2 : null;
+    if (okBody) tradeAutomationStatusCache.set(userId, { at: Date.now(), body: okBody, inFlight: null });
+    else tradeAutomationStatusCache.delete(userId);
+    settle2(okBody);
+    return originalJson(payload2);
+  };
+  return buildTradeAutomationStatus(req2, res).catch((error) => {
+    tradeAutomationStatusCache.delete(userId);
+    settle2(null);
+    throw error;
+  });
+}
+router26.get("/status", (req2, res) => serveTradeAutomationStatus(req2, res));
 router26.get("/safety-gate", async (req2, res) => {
   try {
     const { userId, repository } = context(req2);
