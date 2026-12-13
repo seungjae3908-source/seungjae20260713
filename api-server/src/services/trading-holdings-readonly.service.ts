@@ -69,18 +69,34 @@ export function liveTradingHoldings(snapshot: CanonicalAccountSnapshot, plans: r
   } catch (error) {
     blocker = error instanceof Error ? error.message.split(':')[0]! : 'HOLDINGS_OWNERSHIP_UNRESOLVED';
   }
+  // 현물은 같은 종목을 수동 보유와 섞어 담을 수 있어 계좌 잔고만으로 소유가 갈리지
+  // 않는다. 실행 경로(isolation)는 수동 보유가 있다고 자동 청산을 막지 않지만,
+  // 화면에서 잔고 전체를 '자동'으로 표시하면 수동 보유분까지 자동 진입 증거로
+  // 오인된다. 그래서 표시 계층에서는 자동 소유분을 초과하는 잔량이 있으면
+  // UNRESOLVED 로 내리고(증거 없음) ownershipVerified 를 false 로 낮춘다.
+  const displayTolerance = 1e-8;
+  let ownershipMixed = false;
   const items = snapshot.positions.flatMap((position, index) => {
     if (snapshot.provider === 'upbit' && key(position.symbol) === 'KRW' || position.quantity === 0) return [];
     const autoOwned = !blocker && autoPositions.includes(position);
-    const plan = autoOwned ? owned.find(row => row.plan.exchange === snapshot.provider
+    const ownedRow = autoOwned ? owned.find(row => row.plan.exchange === snapshot.provider
       && key(row.plan.symbol) === key(position.symbol)
       && (snapshot.provider === 'upbit' || snapshot.provider === 'bitget'
-        || row.plan.market.toUpperCase() === position.market.toUpperCase()))?.plan ?? null : null;
-    return [holding(position, snapshot.provider, blocker ? 'UNRESOLVED' : autoOwned ? 'AUTO' : 'MANUAL',
-      plan, orders, snapshot.provider + ':' + position.market + ':' + position.symbol + ':' + index)];
+        || row.plan.market.toUpperCase() === position.market.toUpperCase())) ?? null : null;
+    const providedQuantity = finite(position.quantity) ? Math.abs(position.quantity) : null;
+    const surplus = ownedRow && providedQuantity != null
+      ? providedQuantity - Math.abs(ownedRow.remainingQuantity)
+      : 0;
+    const mixed = autoOwned && (!ownedRow || providedQuantity == null
+      || surplus > Math.max(displayTolerance, Math.abs(ownedRow.remainingQuantity) * 1e-6));
+    if (mixed) ownershipMixed = true;
+    const ownership = blocker || mixed ? 'UNRESOLVED' as const : autoOwned ? 'AUTO' as const : 'MANUAL' as const;
+    return [holding(position, snapshot.provider, ownership,
+      ownership === 'AUTO' ? ownedRow?.plan ?? null : null,
+      orders, snapshot.provider + ':' + position.market + ':' + position.symbol + ':' + index)];
   });
   return { ...safety, accountMode: 'live', checkedAt: snapshot.checkedAt, stale: snapshot.stale,
-    ownershipVerified: blocker == null, blocker, items };
+    ownershipVerified: blocker == null && !ownershipMixed, blocker, items };
 }
 
 /** Simulated canonical fills only. Wallet epochs are supplied by the Paper-only route. */

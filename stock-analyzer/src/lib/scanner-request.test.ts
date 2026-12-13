@@ -213,23 +213,29 @@ test('authorized fetch captures the active query signal before async session loo
 });
 
 test('scanner query keys cover market, indicators, thresholds, and timeframe race inputs', () => {
-  const scanner = source('stock-analyzer/src/pages/scanner.tsx');
-  const keyStart = scanner.indexOf('queryKey: [\n      "scan"');
-  const keyEnd = scanner.indexOf('],\n    queryFn:', keyStart);
-  assert.ok(keyStart >= 0 && keyEnd > keyStart, 'scanner query key must be present');
-  const queryKey = scanner.slice(keyStart, keyEnd);
+  // 예전 테스트는 삭제된 stock-analyzer/src/pages/scanner.tsx 의 react-query 키를
+  // 검사했다(파일이 없어 항상 ENOENT 실패). 현재 스캐너는 signal-scanner.tsx 가
+  // 요청 객체를 만들어 JSON 문자열을 요청 키로 쓰므로, 그 요청/의존성에 시장·지표·
+  // 임계값·타임프레임이 모두 들어 있는지 검사한다.
+  const scanner = source('stock-analyzer/src/pages/signal-scanner.tsx');
+  const requestStart = scanner.indexOf('const profileRequest = useMemo<SignalScannerRequest>');
+  const requestEnd = scanner.indexOf('[auth.user?.id', requestStart);
+  assert.ok(requestStart >= 0 && requestEnd > requestStart, 'scanner request must be present');
+  const requestBlock = scanner.slice(requestStart, requestEnd);
   for (const field of [
     'market',
-    'selectedKey',
-    'volumeThreshold',
-    'tradingValueThreshold',
-    'marketCapThreshold',
+    'conditions',
     'minimumScore',
     'maximumRiskScore',
     'timeframe',
   ]) {
-    assert.match(queryKey, new RegExp(`\\b${field}\\b`));
+    assert.match(requestBlock, new RegExp(`\\b${field}\\b`));
   }
+  const dependencies = scanner.slice(requestEnd, scanner.indexOf(']);', requestEnd));
+  for (const dependency of ['profile.conditions', 'profile.timeframe', 'view', 'strategy']) {
+    assert.ok(dependencies.includes(dependency), `request must re-run when ${dependency} changes`);
+  }
+  assert.match(scanner, /const requestKey = useMemo\(\(\) => JSON\.stringify\(request\), \[request\]\)/);
 });
 
 test('new signal scanner sends explicit strategy and only scanner read endpoints', () => {
