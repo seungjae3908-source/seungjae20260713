@@ -1,14 +1,23 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 
 import express from 'express';
 
 import { KNOWN_API_SEGMENTS_V1, apiRouteScopeV1, unknownApiRoutePayloadV1 } from './api-route-scope.ts';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
+// 번들(CJS) 실행에서는 import.meta.url 이 없어 경로 계산이 실패한다.
+// cwd(루트 또는 api-server)에서 위로 올라가며 리포 파일을 찾는다.
+function repoFile(relative: string): string {
+  let dir = process.cwd();
+  for (let depth = 0; depth < 5; depth += 1) {
+    const candidate = path.join(dir, relative);
+    if (existsSync(candidate)) return candidate;
+    dir = path.dirname(dir);
+  }
+  throw new Error(`repository file not found: ${relative}`);
+}
 
 /** 실제 라우터와 같은 순서(미지 경로 404 → 인증)를 재현하는 최소 앱. */
 function buildApp() {
@@ -80,7 +89,7 @@ test('watchlistRouter 가 자체 정의한 /member-watchlist 도 KNOWN 이어야
 });
 
 test('index.ts 에 직접 마운트된 라우터가 KNOWN 목록에서 빠지지 않는다(드리프트 방지)', () => {
-  const source = readFileSync(resolve(HERE, 'index.ts'), 'utf8');
+  const source = readFileSync(repoFile('api-server/src/routes/index.ts'), 'utf8');
   const mounted = new Set<string>();
   for (const match of source.matchAll(/router\.use\(\s*'\/([A-Za-z0-9._:-]+)/gu)) {
     const segment = String(match[1] ?? '').split('/')[0]?.toLowerCase();

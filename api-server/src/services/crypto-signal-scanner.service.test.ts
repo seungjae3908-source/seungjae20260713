@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   CRYPTO_SCANNER_DEADLINE_MS,
@@ -368,7 +368,17 @@ test('Williams futures permits SHORT while spot keeps SHORT disabled', () => {
 
 
 test('crypto scanner deadline leaves room under the browser app API timeout', () => {
-  const source = readFileSync(new URL('../../../stock-analyzer/src/lib/auth-bootstrap.ts', import.meta.url), 'utf8');
+  // 번들(CJS) 실행에서는 import.meta.url 이 없어 new URL(..., import.meta.url) 이 실패한다.
+  const locate = (relative: string): string => {
+    let dir = process.cwd();
+    for (let depth = 0; depth < 5; depth += 1) {
+      const candidate = path.join(dir, relative);
+      if (existsSync(candidate)) return candidate;
+      dir = path.dirname(dir);
+    }
+    throw new Error(`repository file not found: ${relative}`);
+  };
+  const source = readFileSync(locate('stock-analyzer/src/lib/auth-bootstrap.ts'), 'utf8');
   const match = source.match(/APP_API_REQUEST_TIMEOUT_MS\s*=\s*([\d_]+)/);
   assert.ok(match, 'browser API timeout constant must exist');
   const browserDeadlineMs = Number(match[1].replaceAll('_', ''));

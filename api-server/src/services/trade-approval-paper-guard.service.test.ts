@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+
+// 번들(esbuild CJS)에서는 import.meta.url 이 사라져 new URL(..., import.meta.url) 이
+// 'Invalid URL' 로 실패한다(리포 표준 테스트 러너도 동일). 리포 루트를 워크스페이스
+// 표식으로 찾아 cwd 의존 없이 파일을 읽는다.
+function repositoryFile(relative: string): string {
+  let dir = process.cwd();
+  for (let depth = 0; depth < 4; depth += 1) {
+    if (existsSync(path.join(dir, 'pnpm-workspace.yaml'))) return path.join(dir, relative);
+    dir = path.dirname(dir);
+  }
+  return path.resolve(process.cwd(), relative);
+}
 import test from 'node:test';
 import { automaticLiveExecutionEnabled, liveExecutionEnabled } from './trade-automation.service';
 import {
@@ -63,7 +75,7 @@ test('approval policy always disables automatic execution and every exchange swi
 });
 
 test('production deploy resets every live-order authority gate to fail closed', () => {
-  const deploy = readFileSync(new URL('../../../ops/deploy-production.sh', import.meta.url), 'utf8');
+  const deploy = readFileSync(repositoryFile('ops/deploy-production.sh'), 'utf8');
   for (const flag of [
     'LIVE_TRADING=false',
     'AUTO_TRADING=false',

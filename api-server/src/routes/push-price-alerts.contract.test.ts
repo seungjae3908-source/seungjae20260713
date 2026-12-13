@@ -1,11 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 
-const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(join(here, 'push.ts'), 'utf8');
+// 번들(CJS) 실행에서는 import.meta.url 이 없어 경로 계산이 실패한다.
+function repoFile(relative: string): string {
+  let dir = process.cwd();
+  for (let depth = 0; depth < 5; depth += 1) {
+    const candidate = path.join(dir, relative);
+    if (existsSync(candidate)) return candidate;
+    dir = path.dirname(dir);
+  }
+  throw new Error(`repository file not found: ${relative}`);
+}
+
+const source = readFileSync(repoFile('api-server/src/routes/push.ts'), 'utf8');
 
 /**
  * 가격 알림 저장 계약.

@@ -124,6 +124,24 @@ function round(value: number): number {
 
 export const CRYPTO_AUTO_PILOT_TICK_TIMEOUT_MS = 90_000;
 export const CRYPTO_AUTO_PILOT_HTTP_TIMEOUT_MS = 10_000;
+// 한 레인(심볼)이 tick 전체 시간을 잡아먹지 않게 하는 상한. 4개 레인 × 20초 = 80초로
+// tick 예산(90초) 안에 들어온다. 초과한 레인은 그 회차만 건너뛰고 다음 tick 에서 재시도한다.
+export const CRYPTO_AUTO_PILOT_LANE_TIMEOUT_MS = 20_000;
+
+async function withTimeout<T>(work: Promise<T>, timeoutMs: number, code: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(code)), timeoutMs);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 /** 공개 시세만 사용한다. 실패는 신호 없음(skip)으로 처리하고 주문하지 않는다.
  *  타임아웃이 없으면 응답이 멈춘 연결 하나가 파일럿 tick 전체를 영구히 잡아먹는다. */
@@ -656,6 +674,10 @@ export async function startCryptoAutoPilot(input: {
               return candles.at(-1)?.close ?? null;
             } catch { return null; }
           },
+          // 레인 단위 상한: 공급자 지연이 누적돼 tick 전체가 타임아웃되는 것을 막는다.
+          candles: async (lane) => withTimeout(
+            lane.exchange === 'upbit' ? readUpbitCandles(lane.symbol) : readBitgetCandles(lane.symbol),
+            CRYPTO_AUTO_PILOT_LANE_TIMEOUT_MS, 'CRYPTO_PILOT_LANE_TIMEOUT'),
           balances: async (lane) => {
             // KRW/USDT 환율은 비트겟(USDT 계좌)에만 필요하다. 환율 조회가 실패했다고
             // 업비트 현물 레인까지 BALANCE_UNAVAILABLE 로 막으면, 현물 자동매매가
@@ -679,27 +701,47 @@ export async function startCryptoAutoPilot(input: {
         }
       }
   };
-  const tick = async () => {
-    if (running) return;
-    running = true;
+  // 실행 중 플래그는 '본문이 실제로 끝났을 때'만 해제한다. 타임아웃으로 먼저 풀어버리면
+  // 아직 살아 있는 이전 tick 과 새 tick 이 겹쳐 같은 종목에 계획/주문이 두 번 만들어질 수
+  // 있다(중복 주문 위험). 타임아웃은 '경보'로만 쓰고, 본문이 끝나면 자동으로 풀린다.
+  const runWithBudget = async (
+    label: 'tick' | 'exit',
+    body: () => Promise<unknown>,
+    onSettled: () => void,
+  ) => {
+    const startedAt = Date.now();
+    const work = body();
+    // 본문이 늦게 실패해도 unhandled rejection 이 되지 않게 관찰자를 붙인다.
+    work.catch(() => {});
     let watchdog: ReturnType<typeof setTimeout> | undefined;
+    const overBudget = new Promise<'OVER_BUDGET'>((resolve) => {
+      watchdog = setTimeout(() => resolve('OVER_BUDGET'), CRYPTO_AUTO_PILOT_TICK_TIMEOUT_MS);
+      watchdog.unref?.();
+    });
+    const settled = work.then(() => 'SETTLED' as const, () => 'FAILED' as const);
     try {
-      await Promise.race([
-        runTickOnce(),
-        new Promise<never>((_, reject) => {
-          watchdog = setTimeout(
-            () => reject(new Error('CRYPTO_PILOT_TICK_TIMEOUT')),
-            CRYPTO_AUTO_PILOT_TICK_TIMEOUT_MS,
-          );
-          watchdog.unref?.();
-        }),
-      ]);
-    } catch (error) {
-      log('tick failed', { error: error instanceof Error ? error.message.split(':')[0] : 'UNKNOWN' });
+      const outcome = await Promise.race([settled, overBudget]);
+      if (outcome === 'OVER_BUDGET') {
+        log('tick over budget', { kind: label, elapsedMs: Date.now() - startedAt,
+          budgetMs: CRYPTO_AUTO_PILOT_TICK_TIMEOUT_MS });
+        return;
+      }
+      if (outcome === 'FAILED') {
+        const error = await work.then(() => null, (reason: unknown) => reason);
+        log('tick failed', { kind: label,
+          error: error instanceof Error ? error.message.split(':')[0] : 'UNKNOWN' });
+      }
     } finally {
       if (watchdog) clearTimeout(watchdog);
-      running = false;
+      // 본문이 아직 돌고 있으면 여기서 풀지 않는다. 끝나는 순간(성공/실패 무관) 풀린다.
+      // finally 체인이 만든 새 프라미스의 거부는 반드시 삼킨다(unhandled rejection 방지).
+      void work.finally(onSettled).catch(() => {});
     }
+  };
+  const tick = async () => {
+    if (running) { log('tick skipped', { kind: 'tick', reason: 'STILL_RUNNING' }); return; }
+    running = true;
+    await runWithBudget('tick', runTickOnce, () => { running = false; });
   };
   await tick();
   const timer = setInterval(tick, input.intervalMs ?? CRYPTO_AUTO_PILOT_INTERVAL_MS);
@@ -746,26 +788,13 @@ export async function startCryptoAutoPilot(input: {
   // 진입 tick 과 같은 이유로 청산 tick 에도 상한을 둔다. 청산 루프가 반환되지 않으면
   // exitRunning=true 로 굳어 30초 감시가 영구히 침묵한다(=손절이 죽는다).
   const exitTick = async () => {
-    if (exitRunning) return;
-    exitRunning = true;
-    let exitWatchdog: ReturnType<typeof setTimeout> | undefined;
-    try {
-      await Promise.race([
-        exitBody(),
-        new Promise<never>((_, reject) => {
-          exitWatchdog = setTimeout(
-            () => reject(new Error('CRYPTO_PILOT_EXIT_TICK_TIMEOUT')),
-            CRYPTO_AUTO_PILOT_TICK_TIMEOUT_MS,
-          );
-          exitWatchdog.unref?.();
-        }),
-      ]);
-    } catch (error) {
-      log('exit tick failed', { error: error instanceof Error ? error.message.split(':')[0] : 'UNKNOWN' });
-    } finally {
-      if (exitWatchdog) clearTimeout(exitWatchdog);
-      exitRunning = false;
+    if (exitRunning) {
+      // 손절 감시가 겹치지 않게 건너뛴다. 단, 침묵하지 않도록 사유를 남긴다.
+      log('exit tick skipped', { reason: 'STILL_RUNNING' });
+      return;
     }
+    exitRunning = true;
+    await runWithBudget('exit', exitBody, () => { exitRunning = false; });
   };
   const exitIntervalMs = input.exitIntervalMs ?? CRYPTO_AUTO_PILOT_EXIT_INTERVAL_MS;
   const exitTimer = setInterval(() => { exitTicks += 1; void exitTick(); }, exitIntervalMs);

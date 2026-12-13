@@ -560,6 +560,12 @@ export type MemberAutoTradingBackgroundRuntimeHealth = Readonly<{
 
 let backgroundWorkerHandle: { stop(): void } | null = null;
 let backgroundWorkerGeneration = 0;
+// tick 이 반환되지 않으면 worker.running 이 true 로 굳어 이후 tick 이 전부 조용히
+// 건너뛰어진다(운영 실측 2026-12-13 05:32 KST: 신규 주문·청산 감시가 3시간 침묵,
+// health lastTickAt 도 그 시각에 멈춤). 본문을 취소할 수는 없지만(중복 실행 금지),
+// 예산 초과를 5분에 한 번 경보하고 health.errorCode 로 노출해 즉시 인지하게 한다.
+const BACKGROUND_TICK_BUDGET_MS = 120_000;
+let backgroundTickStallReportedAt = 0;
 let backgroundRuntimeHealth: MemberAutoTradingBackgroundRuntimeHealth = Object.freeze({
   nativeProtectionErrorCode: null,
   enabled: false,
@@ -3576,9 +3582,35 @@ export function startMemberAutoTradingBackgroundWorker(): { stop(): void } | nul
   const tick = async () => {
     if (!current()) return;
     try {
-      const result = await worker.runOnce(new Date());
+      const work = worker.runOnce(new Date());
+      // 본문이 늦게 실패해도 unhandled rejection 이 되지 않게 관찰자를 붙인다.
+      work.catch(() => {});
+      let budgetTimer: ReturnType<typeof setTimeout> | undefined;
+      const result = await Promise.race([
+        work,
+        new Promise<never>((_, reject) => {
+          budgetTimer = setTimeout(
+            () => reject(new Error('MEMBER_BACKGROUND_TICK_BUDGET_EXCEEDED')),
+            BACKGROUND_TICK_BUDGET_MS,
+          );
+          budgetTimer.unref?.();
+        }),
+      ]).finally(() => { if (budgetTimer) clearTimeout(budgetTimer); });
       if (!current()) return; // stopped/replaced asynchronous ticks cannot resurrect health
-      if (result.overlapSkipped) return;
+      if (result.overlapSkipped) {
+        // 겹침으로 건너뛴 tick 은 health 를 갱신하지 않는다(정상 tick 만 갱신 계약).
+        // 그런데 이 상태가 길어지면 '살아 있으나 멈춘' 상태를 아무도 모른다 → 주기 경보.
+        const nowMs = Date.now();
+        if (nowMs - backgroundTickStallReportedAt > 5 * 60_000) {
+          backgroundTickStallReportedAt = nowMs;
+          console.error('[member-auto-trading-background] tick overlap skipped', {
+            errorCode: 'BACKGROUND_TICK_OVERLAP_SKIPPED',
+            sinceLastTickAt: backgroundRuntimeHealth.lastTickAt,
+          });
+        }
+        return;
+      }
+      backgroundTickStallReportedAt = 0;
       backgroundRuntimeHealth = buildMemberAutoTradingBackgroundRuntimeHealth(
         backgroundRuntimeHealth, result, new Date().toISOString(), liveBackgroundEnabled());
       if (result.handoffStatus !== 'READY' || result.evaluated > 0

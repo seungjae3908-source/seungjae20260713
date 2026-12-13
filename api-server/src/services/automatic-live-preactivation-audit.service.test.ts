@@ -1,7 +1,19 @@
 import test from 'node:test';
 import './automatic-live-owner-policy.service.test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+
+// 번들(CJS)에서는 import.meta.url 이 없어 new URL(..., import.meta.url) 이 실패한다.
+// 리포 루트를 워크스페이스 표식으로 찾아 cwd 의존 없이 읽는다.
+function repositoryFile(relative: string): string {
+  let dir = process.cwd();
+  for (let depth = 0; depth < 4; depth += 1) {
+    if (existsSync(path.join(dir, 'pnpm-workspace.yaml'))) return path.join(dir, relative);
+    dir = path.dirname(dir);
+  }
+  return path.resolve(process.cwd(), relative);
+}
 import { automaticLiveLifecycleCoverage, auditAutomaticLivePreactivation } from './automatic-live-preactivation-audit.service';
 import { InMemoryTradingRepository } from './trade-automation.repository';
 import type { MemberAutoTradingBackgroundSource } from './member-auto-trading-background-worker.service';
@@ -290,7 +302,7 @@ test('uppercase credentials and arbitrary provider errors never become sanitized
 test('one coverage report retains all 26 lifecycle controls and never promotes unobserved operations', async () => {
   const audit = await historyAudit([], []);
   // cwd 에 의존하면 api-server 에서 돌릴 때 '파일 없음'으로 거짓 실패한다(사전 게이트 오탐).
-  const manifest = JSON.parse(readFileSync(new URL('../../../.github/config/automatic-live-preactivation-checklist.json', import.meta.url), 'utf8'));
+  const manifest = JSON.parse(readFileSync(repositoryFile('.github/config/automatic-live-preactivation-checklist.json'), 'utf8'));
   assert.deepEqual(audit.lifecycleCoverage.controls.map(({ id, phase }) => ({ id, phase })),
     manifest.requiredChecks.map(({ id, phase }: { id: string; phase: string }) => ({ id, phase })));
   assert.equal(audit.lifecycleCoverage.controls.length, 26);
