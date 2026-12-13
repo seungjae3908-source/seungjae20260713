@@ -2325,8 +2325,14 @@ test('live warmup rechecks current provider exposure, open orders, and Bitget on
   assert.equal(liveProviderSnapshotReadyForAutomaticWarmup(snapshot('toss', {
     positions: [{ market: 'KR', symbol: '005930', quantity: 1, availableQuantity: 1, averageEntryPrice: 1, currentPrice: 1, marketValue: 1, unrealizedPnl: 0, unrealizedPnlPercent: 0, leverage: null, liquidationPrice: null, marginMode: null, side: null }],
   }), []), true);
+  // 헷지모드도 정상 운용 모드다(롱·숏 동시 보유). 방향이 있는 포지션은 통과하고,
+  // 방향 없는 포지션/알 수 없는 모드는 계속 막는다.
   assert.equal(liveProviderSnapshotReadyForAutomaticWarmup(snapshot('bitget', {
     positionMode: 'hedge_mode',
+  }), []), true);
+  assert.equal(liveProviderSnapshotReadyForAutomaticWarmup(snapshot('bitget', {
+    positionMode: 'hedge_mode',
+    positions: [{ market: 'USDT', symbol: 'BTCUSDT', quantity: 1, availableQuantity: 1, averageEntryPrice: 1, currentPrice: 1, marketValue: 1, unrealizedPnl: 0, unrealizedPnlPercent: 0, leverage: 7, liquidationPrice: null, marginMode: 'isolated', side: null }],
   }), []), false);
   assert.equal(liveProviderSnapshotReadyForAutomaticWarmup(snapshot('bitget', {
     positions: [{ market: 'USDT', symbol: 'BTCUSDT', quantity: 1, availableQuantity: 1, averageEntryPrice: 1, currentPrice: 1, marketValue: 1, unrealizedPnl: 0, unrealizedPnlPercent: 0, leverage: 7, liquidationPrice: null, marginMode: 'isolated', side: 'long' }],

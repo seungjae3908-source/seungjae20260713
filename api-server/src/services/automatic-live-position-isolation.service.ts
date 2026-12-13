@@ -167,10 +167,21 @@ export function assertAutomaticLiveSnapshotIsolation(snapshot: CanonicalAccountS
   if (!Array.isArray(snapshot.openOrders) || snapshot.openOrders.length !== 0) throw new Error('BACKGROUND_LIVE_OPEN_ORDERS_UNRECONCILED');
   const partition = partitionAutomaticLiveProviderPositions(snapshot, owned);
   if (snapshot.provider === 'bitget') {
-    if (snapshot.positionMode !== 'one_way_mode') throw new Error('BITGET_ONE_WAY_MODE_REQUIRED');
+    // 롱·숏을 동시에 운용하려면 계정이 hedge_mode 여야 한다(같은 심볼에 롱/숏 공존).
+    // 원웨이만 허용하면 대표님 계정 설정과 충돌해 선물 자동진입이 영구 차단된다.
+    // 두 모드 모두 허용하되, hedge 계정은 포지션 방향(long/short)이 반드시 있어야
+    // 청산·중복판정이 어긋나지 않는다.
+    const positionMode = String(snapshot.positionMode ?? '').trim().toLowerCase();
+    if (positionMode !== 'one_way_mode' && positionMode !== 'hedge_mode') {
+      throw new Error('BITGET_POSITION_MODE_UNSUPPORTED');
+    }
     for (const position of [...partition.manualProtected, ...partition.automaticOwned]) {
       if (position.marginMode !== 'isolated') throw new Error('BITGET_MARGIN_MODE_MISMATCH');
       if (!Number.isInteger(position.leverage) || position.leverage! < PRODUCTION_MIN_BITGET_LEVERAGE || position.leverage! > maximumLeverage) throw new Error('BITGET_LEVERAGE_LIMIT');
+      if (positionMode === 'hedge_mode') {
+        const side = String(position.side ?? '').trim().toLowerCase();
+        if (side !== 'long' && side !== 'short') throw new Error('BITGET_HEDGE_POSITION_SIDE_REQUIRED');
+      }
     }
   }
   return partition;
@@ -179,11 +190,20 @@ export function assertAutomaticLiveSnapshotIsolation(snapshot: CanonicalAccountS
 export function assertAutomaticLiveTargetIsolation(snapshot: CanonicalAccountSnapshot, owned: readonly AutomaticLiveOwnedPosition[], plan: TradingPlan) {
   const partition = assertAutomaticLiveSnapshotIsolation(snapshot, owned);
   if (snapshot.provider !== plan.exchange) throw new Error('BACKGROUND_LIVE_ACCOUNT_PROVIDER_MISMATCH');
-  if (partition.manualProtected.some((position) => sameInstrument(plan, snapshot.provider, position))) {
+  // 헷지 계정은 같은 심볼의 반대 방향 포지션이 정상이다. 방향까지 같을 때만
+  // '이미 보유/수동 보호 자산'으로 판정해 롱·숏 동시 운용을 막지 않는다.
+  const hedge = snapshot.provider === 'bitget'
+    && String(snapshot.positionMode ?? '').trim().toLowerCase() === 'hedge_mode';
+  const planHoldSide = plan.side === 'short' || plan.side === 'sell' ? 'short' : 'long';
+  const sameDirection = (position: CanonicalPosition) =>
+    !hedge || String(position.side ?? '').trim().toLowerCase() === planHoldSide;
+  if (partition.manualProtected.some((position) => sameInstrument(plan, snapshot.provider, position)
+    && sameDirection(position))) {
     throw new Error('BACKGROUND_LIVE_MANUAL_ASSET_PROTECTED');
   }
   if (!plan.reduceOnly) {
-    if (partition.automaticOwned.some((position) => sameInstrument(plan, snapshot.provider, position))) {
+    if (partition.automaticOwned.some((position) => sameInstrument(plan, snapshot.provider, position)
+      && sameDirection(position))) {
       throw new Error('BACKGROUND_LIVE_AUTOMATIC_POSITION_ALREADY_OPEN');
     }
     return;

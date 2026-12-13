@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canonicalAutomaticLivePositions, partitionAutomaticLiveProviderPositions } from './automatic-live-position-isolation.service';
+import { assertAutomaticLiveSnapshotIsolation, assertAutomaticLiveTargetIsolation, canonicalAutomaticLivePositions, partitionAutomaticLiveProviderPositions } from './automatic-live-position-isolation.service';
 import { completeTradingHistory } from './trade-history-completeness.service';
 import type { TradingPlan, TradingOrder } from './trade-automation.types';
 
@@ -122,4 +122,35 @@ test('현물: 같은 코인을 수동 보유와 섞어도 자동 소유분만큼
   // 잔고가 자동 소유분보다 적으면(수동 매도 등) 이전과 같이 막는다.
   assert.throws(() => partitionAutomaticLiveProviderPositions(
     { provider: 'upbit', positions: [position(0.00001)] }, owned), /POSITION_QUANTITY_DRIFT/);
+});
+
+
+test('bitget hedge mode is allowed for automatic entries, and the opposite side is a separate position', () => {
+  const position = (side: string, quantity: number) => ({
+    market: 'BITGET', symbol: 'BTCUSDT', displayName: null, quantity,
+    availableQuantity: quantity, averageEntryPrice: 100, currentPrice: 100,
+    marketValue: null, unrealizedPnl: null, unrealizedPnlPercent: null,
+    leverage: 3, liquidationPrice: null, marginMode: 'isolated', side,
+  });
+  const snapshot: any = { provider: 'bitget', connected: true, stale: false, status: 'CONNECTED',
+    errorCode: null, positionMode: 'hedge_mode', openOrders: [],
+    positions: [position('long', 1)] };
+  // 워밍업 검사: hedge_mode 도 통과해야 한다(이전에는 원웨이만 허용해 영구 차단).
+  assert.equal(assertAutomaticLiveSnapshotIsolation(snapshot, []).manualProtected.length, 1);
+  // 같은 방향(SHORT) 신규 진입은 롱 보유와 무관하게 허용된다.
+  const shortEntry: any = { ...plan('hedge-short'), exchange: 'bitget', market: 'USDT',
+    symbol: 'BTCUSDT', side: 'short', reduceOnly: false, executionMode: 'automatic',
+    signalReasons: ['CANONICAL_LIVE_AUTO_HANDOFF'] };
+  assert.doesNotThrow(() => assertAutomaticLiveTargetIsolation(snapshot, [], shortEntry));
+  // 같은 방향(LONG)은 수동 보호 포지션과 겹치므로 막는다(자동 롱도 동일).
+  const longEntry: any = { ...shortEntry, id: 'hedge-long', side: 'long' };
+  assert.throws(() => assertAutomaticLiveTargetIsolation(snapshot, [], longEntry),
+    /MANUAL_ASSET_PROTECTED|AUTOMATIC_POSITION_ALREADY_OPEN/);
+  // hedge 계정인데 포지션 방향이 없으면 청산·중복판정이 어긋나므로 막는다.
+  assert.throws(() => assertAutomaticLiveSnapshotIsolation(
+    { ...snapshot, positions: [{ ...position('long', 1), side: null }] }, []),
+  /HEDGE_POSITION_SIDE_REQUIRED/);
+  // 알 수 없는 모드는 계속 차단한다.
+  assert.throws(() => assertAutomaticLiveSnapshotIsolation(
+    { ...snapshot, positionMode: 'combined_mode' }, []), /POSITION_MODE_UNSUPPORTED/);
 });
