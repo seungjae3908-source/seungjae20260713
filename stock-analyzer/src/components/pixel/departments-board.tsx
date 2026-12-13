@@ -1358,6 +1358,7 @@ function volumeMultiple(rows: Array<Record<string, unknown>>): number | null {
       // 화면은 상세 행을 일부만 보여준다. 가장 중요한 것(오늘 후보·수익 증명)을 앞에 둔다.
       details: [
         { label: '오늘의 관측 후보', value: await mlCandidateLine() },
+        { label: '관측 원장(4시장)', value: await mlLedgerLine() },
         { label: '수익 증명', value: `0건 — 관측 ${num(body.observationOnly) ?? 0} · 비용초과 ${num(body.costDominated) ?? 0} · 엣지없음 ${num(body.noEdge) ?? 0} (백테스트는 승격 근거가 아닙니다)` },
         { label: 'OOS 백테스트', value: backtestLine },
         { label: '확률 보정', value: calibrationLine },
@@ -1374,19 +1375,52 @@ function volumeMultiple(rows: Array<Record<string, unknown>>): number | null {
   return UNKNOWN;
 }
 
-/** ML 관측 후보 한 줄 — 주문 지시가 아니라는 문구를 항상 붙인다. */
+/** ML 관측 후보 한 줄 — 4시장 전부. 주문 지시가 아니라는 문구를 항상 붙인다. */
 async function mlCandidateLine(): Promise<string> {
-  const body = await readJson('/api/research/ml/candidates?lane=US', new AbortController().signal, 6000) as
-    | { candidates?: Array<Record<string, unknown>>; note?: unknown; generatedAt?: unknown }
+  const lanes = ['KR', 'US', 'SPOT', 'FUTURES'] as const;
+  const signal = new AbortController().signal;
+  const results = await Promise.all(lanes.map(async (lane) => {
+    const body = await readJson(`/api/research/ml/candidates?lane=${lane}`, signal, 6000) as
+      | { candidates?: Array<Record<string, unknown>>; note?: unknown }
+      | null;
+    return { lane, rows: Array.isArray(body?.candidates) ? body.candidates : [], note: body?.note };
+  }));
+  const hits = results.flatMap(({ lane, rows }) => rows.slice(0, 2).map((row) => {
+    const probability = num(row.probability);
+    const direction = textOf(row.direction) === 'short' ? '숏' : '롱';
+    return `${lane} ${textOf(row.symbol) ?? '—'} ${direction} ${probability == null ? '' : probability.toFixed(3)}`;
+  }));
+  const missing = results.filter(({ rows }) => rows.length === 0).map(({ lane }) => lane);
+  if (!hits.length) return '4시장 임계값 통과 0건 (억지 추천 안 함 · 주문 지시 아님)';
+  const suffix = missing.length ? ` · 후보 0건: ${missing.join('·')}` : '';
+  return `${hits.join(' / ')} (관측용 · 주문 지시 아님)${suffix}`;
+}
+
+/** 관측 원장 한 줄 — 10분 틱이 남긴 실제 기록만 읽는다. 결산 전에는 승률을 —로 둔다. */
+async function mlLedgerLine(): Promise<string> {
+  const body = await readJson('/api/research/ml/ledger', new AbortController().signal, 6000) as
+    | { totalEntries?: unknown; open?: unknown; closed?: unknown; markets?: Record<string, Record<string, unknown>> }
     | null;
   if (!body) return '확인 불가(응답 없음)';
-  const rows = Array.isArray(body.candidates) ? body.candidates : [];
-  if (!rows.length) return `${textOf(body.note) ?? '오늘은 임계값을 넘는 후보가 없습니다.'}`;
-  const top = rows.slice(0, 3).map((row) => {
-    const probability = num(row.probability);
-    return `${textOf(row.symbol) ?? '—'} ${probability == null ? '' : probability.toFixed(3)}`;
+  const total = num(body.totalEntries) ?? 0;
+  const open = num(body.open) ?? 0;
+  const closed = num(body.closed) ?? 0;
+  if (!total) return '아직 기록 0건 (10분 틱이 실행되면 쌓입니다)';
+  const perMarket = (['KR', 'US', 'SPOT', 'FUTURES'] as const).map((lane) => {
+    const bucket = (body.markets ?? {})[lane] ?? {};
+    return `${lane} ${num(bucket.entries) ?? 0}`;
   }).join(' · ');
-  return `${top} (관측용 · 주문 지시 아님)`;
+  const closedBuckets = (['KR', 'US', 'SPOT', 'FUTURES'] as const)
+    .map((lane) => ({ lane, bucket: (body.markets ?? {})[lane] ?? {} }))
+    .filter(({ bucket }) => (num(bucket.closed) ?? 0) > 0);
+  const performance = closedBuckets.length
+    ? closedBuckets.map(({ lane, bucket }) => {
+      const winRate = num(bucket.winRate);
+      const avg = num(bucket.avgNetPct);
+      return `${lane} 승률 ${winRate == null ? '—' : `${(winRate * 100).toFixed(0)}%`} · 건당 ${avg == null ? '—' : `${avg > 0 ? '+' : ''}${avg.toFixed(3)}%`}`;
+    }).join(' / ')
+    : '결산 0건 — 승률·기대값 판정 불가';
+  return `누적 ${total}건 · 결산 ${closed} · 진행 ${open} · ${perMarket} / ${performance}`;
 }
 
 function StatusDot({ tone }: { tone: Tone }) {

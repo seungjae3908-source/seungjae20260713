@@ -349,3 +349,102 @@ test('3중 장벽 레이블: 목표 먼저 1, 손절 먼저 0, 미도달 null (�
   assert.equal(labelTripleBarrier(downHit, 3, 1.5, 3, 'short')[0], 1, '숏은 하락이 목표');
   assert.equal(labelTripleBarrier(upHit, 3, 1.5, 3, 'short')[0], 0, '숏은 상승이 손절');
 });
+
+// ── 관측 원장(shadow ledger) — 기록·결산·집계 ─────────────────────────────────
+import {
+  buildEntry, settleEntry, summarizeLedger, ledgerId, DEFAULT_HORIZON_BARS,
+} from '../services/ml-ledger.service';
+
+function ledgerCandles(closes: number[], startMs = Date.UTC(2026, 5, 1)): Candle[] {
+  return closes.map((close, index) => ({
+    ts: new Date(startMs + index * 86_400_000).toISOString(),
+    open: close, high: close * 1.001, low: close * 0.999, close, volume: 1000,
+  }));
+}
+
+test('관측 원장: 멱등키가 시장·종목·방향·신호봉으로 고정된다', () => {
+  const a = ledgerId({ market: 'US', symbol: 'MSFT', direction: 'long', signalBarTs: '2026-06-01T14:30:00.000Z' });
+  const b = ledgerId({ market: 'US', symbol: 'MSFT', direction: 'long', signalBarTs: '2026-06-01T14:30:00.000Z' });
+  const c = ledgerId({ market: 'US', symbol: 'MSFT', direction: 'short', signalBarTs: '2026-06-01T14:30:00.000Z' });
+  assert.equal(a, b);
+  assert.notEqual(a, c);
+});
+
+test('관측 원장: 진입은 신호 다음 봉 시가, 다음 봉이 없으면 PENDING_ENTRY 로 남긴다', () => {
+  const candles = ledgerCandles([100, 101, 102]);
+  const entry = buildEntry({
+    market: 'US', symbol: 'MSFT', timeframe: '1D', direction: 'long',
+    signalBarTs: candles[0].ts, probability: 0.99, threshold: 0.98,
+    modelVerdict: 'SHADOW_READY', pooledAuc: 0.75, costBps: 6,
+    now: '2026-06-01T00:00:00.000Z',
+  }, candles);
+  assert.ok(entry);
+  assert.equal(entry.entryPrice, 101);
+  assert.equal(entry.status, 'OPEN');
+  assert.equal(entry.entryTs, candles[1].ts);
+
+  const lastBarPending = buildEntry({
+    market: 'US', symbol: 'MSFT', timeframe: '1D', direction: 'long',
+    signalBarTs: candles[2].ts, probability: 0.99, threshold: 0.98,
+    modelVerdict: 'SHADOW_READY', pooledAuc: 0.75, costBps: 6,
+    now: '2026-06-01T00:00:00.000Z',
+  }, candles);
+  assert.ok(lastBarPending);
+  assert.equal(lastBarPending.status, 'PENDING_ENTRY');
+  assert.equal(lastBarPending.entryPrice, null);
+});
+
+test('관측 원장: 같은 봉에서 손절·목표가 동시에 닿으면 보수적으로 손절로 결산한다', () => {
+  const base = ledgerCandles([100, 100]);
+  const spike: Candle = {
+    ts: new Date(Date.parse(base[1].ts) + 86_400_000).toISOString(),
+    open: 100, high: 110, low: 90, close: 100, volume: 1000,
+  };
+  const candles = [...base, spike];
+  const entry = buildEntry({
+    market: 'KR', symbol: '005930', timeframe: '1D', direction: 'long',
+    signalBarTs: base[0].ts, probability: 0.99, threshold: 0.9,
+    modelVerdict: 'SHADOW_READY', pooledAuc: 0.6, costBps: 33,
+    stopPct: 2, takePct: 4, horizonBars: 3,
+    now: '2026-06-01T00:00:00.000Z',
+  }, candles);
+  assert.ok(entry);
+  const settled = settleEntry(entry, candles, '2026-06-10T00:00:00.000Z');
+  assert.equal(settled.status, 'STOP');
+  assert.equal(settled.grossPct, -2);
+  assert.ok((settled.netPct ?? 0) < 0, '비용 차감 후 순손익은 더 나빠야 한다');
+});
+
+test('관측 원장: 지평까지 손절·목표 미도달이면 만기 종가로 결산한다', () => {
+  const candles = ledgerCandles([100, 100.5, 100.6, 100.7, 100.8]);
+  const entry = buildEntry({
+    market: 'SPOT', symbol: 'KRW-BTC', timeframe: '4H', direction: 'long',
+    signalBarTs: candles[0].ts, probability: 0.9, threshold: 0.8,
+    modelVerdict: 'SHADOW_READY', pooledAuc: 0.6, costBps: 20,
+    stopPct: 5, takePct: 10, horizonBars: 2,
+    now: '2026-06-01T00:00:00.000Z',
+  }, candles);
+  assert.ok(entry);
+  const settled = settleEntry(entry, candles, '2026-06-30T00:00:00.000Z');
+  assert.equal(settled.status, 'EXPIRED');
+  assert.equal(settled.exitPrice, 100.7);
+  assert.ok((settled.grossPct ?? 0) > 0);
+});
+
+test('관측 원장: 미결산 항목은 0으로 위장하지 않고 null 로 남기고 시장별로 집계한다', () => {
+  const candles = ledgerCandles([100, 101, 99, 103, 102, 104]);
+  const open = buildEntry({
+    market: 'US', symbol: 'MSFT', timeframe: '1D', direction: 'long',
+    signalBarTs: candles[0].ts, probability: 0.99, threshold: 0.9,
+    modelVerdict: 'SHADOW_READY', pooledAuc: 0.7, costBps: 6,
+    stopPct: 50, takePct: 90, horizonBars: DEFAULT_HORIZON_BARS,
+    now: '2026-06-01T00:00:00.000Z',
+  }, candles);
+  assert.ok(open);
+  const summary = summarizeLedger([open], '2026-06-02T00:00:00.000Z');
+  assert.equal(summary.totalEntries, 1);
+  assert.equal(summary.closed, 0);
+  assert.equal(summary.markets.US.winRate, null);
+  assert.equal(summary.markets.US.avgNetPct, null);
+  assert.equal(summary.markets.KR.entries, 0);
+});

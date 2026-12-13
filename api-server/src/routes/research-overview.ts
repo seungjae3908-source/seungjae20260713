@@ -164,9 +164,36 @@ export function createMlCandidatesHandler(candidatesDir?: string): RequestHandle
   };
 }
 
+/**
+ * 관측 원장 요약 — 10분 틱이 남긴 ledger.jsonl / ledger-summary.json 을 그대로 읽는다.
+ * 실주문 없음. 결산 전에는 승률/기대값을 null 로 둔다(0으로 위장 금지).
+ */
+export function createMlLedgerHandler(dataDir?: string): RequestHandler {
+  return async (_req, res) => {
+    const dir = dataDir ?? process.env.ML_LEDGER_DIR?.trim() ?? path.join(process.cwd(), 'data', 'ml');
+    res.setHeader('Cache-Control', 'no-store, max-age=0');
+    try {
+      const raw = await readFile(path.join(dir, 'ledger-summary.json'), 'utf8');
+      const summary = JSON.parse(raw) as Record<string, unknown>;
+      return void res.json({ ...summary, source: 'ledger-summary.json', note: '관측 기록입니다. 주문 지시가 아닙니다.' });
+    } catch {
+      return void res.json({
+        generatedAt: null,
+        totalEntries: 0,
+        open: 0,
+        pending: 0,
+        closed: 0,
+        markets: {},
+        note: '아직 관측 원장 기록이 없습니다. 10분 틱이 실행되면 여기에 쌓입니다.',
+      });
+    }
+  };
+}
+
 const router = Router();
 router.get('/overview', createResearchOverviewHandler());
 router.get('/ml/models', createMlModelsHandler());
 router.get('/picks', createMarketPicksHandler);
 router.get('/ml/candidates', createMlCandidatesHandler());
+router.get('/ml/ledger', createMlLedgerHandler());
 export default router;

@@ -33,8 +33,9 @@ UNIVERSE=(
   "KR:005930:1D" "KR:000660:1D" "KR:035420:1D" "KR:005380:1D"
   "KR:051910:1D" "KR:207940:1D" "US:NVDA:1D" "US:AAPL:1D"
   "US:MSFT:1D" "US:AMD:1D" "US:TSLA:1D" "US:META:1D"
-  "US:AMZN:1D" "UPBIT:KRW-BTC:4H" "UPBIT:KRW-ETH:4H" "UPBIT:KRW-SOL:4H"
-  "BITGET:BTCUSDT:1H" "BITGET:ETHUSDT:1H" "BITGET:SOLUSDT:1H" "BITGET:XRPUSDT:1H"
+  "US:AMZN:1D" "US:GOOGL:1D" "UPBIT:KRW-BTC:4H" "UPBIT:KRW-ETH:4H"
+  "UPBIT:KRW-SOL:4H" "UPBIT:KRW-XRP:4H" "BITGET:BTCUSDT:1H" "BITGET:ETHUSDT:1H"
+  "BITGET:SOLUSDT:1H" "BITGET:XRPUSDT:1H"
 )
 
 SLOT=$(( ($(date +%s) / 1800) % 12 ))
@@ -50,12 +51,21 @@ for offset in 0 1; do
   SYMBOL=${REST%%:*}
   TF=${REST##*:}
   START=$(date +%s)
-  timeout 300 node scripts/ml-train.mjs \
+  # 코인은 백필 캐시를 우선 쓰고(거래소 1회 200봉 제한 회피), 롱·숏을 모두 학습한다.
+  case "$MARKET" in
+    BITGET) DIRECTIONS="long,short" ;;
+    UPBIT) DIRECTIONS="long" ;;
+    *) DIRECTIONS="long" ;;
+  esac
+  timeout 420 node scripts/ml-train.mjs \
     --symbols "${MARKET}:${SYMBOL}" \
     --timeframes "$TF" \
     --login-id "${ML_LOGIN_ID:-}" \
     --login-pw "${ML_LOGIN_PW:-}" \
+    --candles-dir data/ml/candles \
+    --directions "$DIRECTIONS" \
     --backtest \
+    --models-dir data/ml/models \
     --out "$OUT" > "$LOGDIR/last-$MARKET-$SYMBOL.json" 2>&1
   CODE=$?
   ELAPSED=$(( $(date +%s) - START ))
@@ -84,6 +94,7 @@ done
 # 학습 직후 '오늘의 관측 후보'를 다시 계산한다(주문 아님).
 for LANE in US KR SPOT FUTURES; do
   timeout 180 node scripts/ml-score.mjs --lane "$LANE" --models-dir data/ml/models --out-dir /opt/stock-app/data/ml \
+    --candles-dir data/ml/candles \
     --login-id "${ML_LOGIN_ID:-}" --login-pw "${ML_LOGIN_PW:-}" > "$LOGDIR/score-$LANE.json" 2>&1
   SIZE=$(stat -c %s "$LOGDIR/score-$LANE.json" 2>/dev/null || echo 0)
   printf '{"at":"%s","lane":"%s","scoreBytes":%d}\n' "$(date -Iseconds)" "$LANE" "$SIZE" >> "$LOGDIR/score.jsonl"

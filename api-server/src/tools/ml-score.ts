@@ -103,8 +103,19 @@ function normalizeCandles(payload: unknown): Candle[] {
   return [...seen.values()].sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
 }
 
+const LANE_PREFIX: Record<string, Market> = {
+  US: 'US',
+  KR: 'KR',
+  SPOT: 'UPBIT',
+  FUTURES: 'BITGET',
+  UPBIT: 'UPBIT',
+  BITGET: 'BITGET',
+};
+
 async function main(): Promise<void> {
-  const lane = readArg('lane', 'US').toUpperCase() as Market;
+  const laneArg = readArg('lane', 'US').toUpperCase();
+  const lanePrefix = LANE_PREFIX[laneArg] ?? (laneArg as Market);
+  const lane = laneArg;
   const modelsDir = readArg('models-dir', 'data/ml/models');
   const outDir = readArg('out-dir', 'data/ml');
   const apiBase = readArg('api-base', 'http://127.0.0.1:8080').replace(/\/$/u, '');
@@ -113,7 +124,7 @@ async function main(): Promise<void> {
 
   let files: string[] = [];
   try {
-    files = (await readdir(modelsDir)).filter((name) => name.startsWith(`${lane}-`) && name.endsWith('.json'));
+    files = (await readdir(modelsDir)).filter((name) => name.startsWith(`${lanePrefix}-`) && name.endsWith('.json'));
   } catch {
     files = [];
   }
@@ -193,7 +204,7 @@ async function main(): Promise<void> {
   const qualified = candidates.filter((row) => row.qualified === true).slice(0, limit);
   const payload = {
     generatedAt: new Date().toISOString(),
-    lane,
+    lane: laneArg,
     modelCount: files.length,
     candidates: qualified,
     ranked: candidates.slice(0, limit),
