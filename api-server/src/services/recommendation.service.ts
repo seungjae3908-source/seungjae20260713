@@ -85,6 +85,15 @@ export interface RecommendationResult {
  */
 const POOL_LIMIT = 60;
 const ANALYSIS_CONCURRENCY = 10;
+/**
+ * 시장별 분석 예산. 국내는 공급자가 빨라 3.2초/동시 10으로 충분하지만, 해외는 종목당
+ * 3회(캔들·시세·컨텍스트) 조회가 느려 동시 10에서 대부분 3.2초를 넘겼다(실측 12/13:
+ * US provider_timeout 59/60). 해외만 동시 3·8초 예산으로 낮춰 실제 값을 받는다.
+ */
+const ANALYSIS_PROFILE: Record<'KR' | 'US', { concurrency: number; budgetMs: number }> = {
+  KR: { concurrency: ANALYSIS_CONCURRENCY, budgetMs: RECOMMENDATION_ANALYSIS_BUDGET_MS },
+  US: { concurrency: 3, budgetMs: 8_000 },
+};
 const MAX_ROWS_PER_CATEGORY = 30;
 const REFRESH_MS = 5 * 60 * 1000;
 const STALE_DAYS = 7;
@@ -622,8 +631,9 @@ async function getRecommendations(marketInput: string): Promise<RecommendationRe
     // 동시성 제한 풀: 각 항목의 예산 타이머는 실제로 분석을 시작하는 시점부터 흐른다.
     const settled: Array<{ a: Analyzed | null; exclude?: ExcludeReason }> = new Array(pool.length);
     let cursor = 0;
+    const profile = ANALYSIS_PROFILE[market];
     const workers = Array.from(
-      { length: Math.max(1, Math.min(ANALYSIS_CONCURRENCY, pool.length)) },
+      { length: Math.max(1, Math.min(profile.concurrency, pool.length)) },
       async () => {
         for (;;) {
           const index = cursor;
@@ -631,7 +641,7 @@ async function getRecommendations(marketInput: string): Promise<RecommendationRe
           if (index >= pool.length) return;
           const entry = pool[index];
           try {
-            settled[index] = await withRecommendationDeadline(analyze(entry));
+            settled[index] = await withRecommendationDeadline(analyze(entry), profile.budgetMs);
           } catch (error) {
             settled[index] = {
               a: null,
