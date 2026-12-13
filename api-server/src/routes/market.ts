@@ -186,6 +186,11 @@ export async function warmMarketBoardCache(scope: 'KR' | 'US'): Promise<void> {
       staleWhileRevalidateMs: 120_000,
     })
     .catch(() => undefined);
+  await marketLastGood
+    .load(`market:reco:${scope}`, 60_000, () => RecommendationService.getRecommendations(scope), {
+      staleWhileRevalidateMs: 120_000,
+    })
+    .catch(() => undefined);
 }
 
 router.get('/config', (_req, res) => {
@@ -514,12 +519,18 @@ router.get('/market/recommendations', async (req, res) => {
   const market = String(req.query.market ?? 'KR').toUpperCase() === 'US' ? 'US' : 'KR';
   const category = String(req.query.category ?? 'all');
   try {
-    const result = await RecommendationService.getRecommendations(market);
+    const loaded = await marketLastGood.load(
+      `market:reco:${market}`,
+      60_000,
+      () => RecommendationService.getRecommendations(market),
+      { staleWhileRevalidateMs: 120_000 },
+    );
+    const result: any = loaded.value;
     const rows =
       category === 'undervalued' || category === 'breakout'
-        ? result.rows.filter((row) => row.category === category)
+        ? result.rows.filter((row: any) => row.category === category)
         : result.rows;
-    return res.json({ ...result, rows, category });
+    return res.json({ ...result, rows, category, stale: loaded.stale, cachedAt: loaded.cachedAt });
   } catch (error) {
     console.error('market recommendations error:', error);
     return res.status(502).json({
