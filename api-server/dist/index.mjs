@@ -76721,12 +76721,18 @@ router26.put("/policy", async (req2, res) => {
     }
     const enforced = enforceMemberTradingPolicy(candidate, current);
     const capitalKrw = Number.isFinite(enforced.totalCapitalKrw) ? enforced.totalCapitalKrw : 0;
+    const capitalOrderLimit = Math.min(
+      maximumSingleEntryKrw(req2),
+      limitFromCapital(capitalKrw, 0.1, 1e4, MEMBER_ORDER_LIMIT_MAX_KRW)
+    );
+    const capitalProvided = Number.isFinite(Number(req2.body?.totalCapitalKrw));
+    const requestedOrderLimit = Number(req2.body?.maxOrderKrw);
+    const explicitLower = Number.isFinite(requestedOrderLimit) && requestedOrderLimit > 0 && requestedOrderLimit < Math.max(current.maxOrderKrw, enforced.maxOrderKrw);
+    let appliedOrderLimit = capitalProvided ? capitalOrderLimit : Math.max(enforced.maxOrderKrw, capitalOrderLimit);
+    if (explicitLower) appliedOrderLimit = Math.min(appliedOrderLimit, Math.round(requestedOrderLimit));
     const policy = {
       ...enforced,
-      maxOrderKrw: Math.min(maximumSingleEntryKrw(req2), Math.max(
-        enforced.maxOrderKrw,
-        limitFromCapital(capitalKrw, 0.1, 1e4, MEMBER_ORDER_LIMIT_MAX_KRW)
-      )),
+      maxOrderKrw: appliedOrderLimit,
       maxInstrumentKrw: Math.min(MEMBER_ASSET_CLASS_CAP_KRW, Math.max(
         enforced.maxInstrumentKrw,
         limitFromCapital(capitalKrw, 0.05, 1e4, MEMBER_ASSET_CLASS_CAP_KRW)

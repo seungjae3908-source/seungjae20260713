@@ -2106,7 +2106,9 @@ test('member order baseline stays 500k while an administrator may save the 1M ba
     ...DEFAULT_TRADING_POLICY,
     mode: 'approval',
     automaticEnabled: false,
-    totalCapitalKrw: 1_000_000,
+    // 1회 한도는 총자금의 10% 로 산정되므로, 역할 상한이 걸리는지 보려면
+    // 총자금을 역할 상한보다 크게 둔다(여기서는 1,000만원 → 산정값 100만원).
+    totalCapitalKrw: 10_000_000,
     maxOrderKrw: 1_000_000,
   };
 
@@ -2117,8 +2119,7 @@ test('member order baseline stays 500k while an administrator may save the 1M ba
       body: JSON.stringify(requestBody),
     });
     assert.equal(saved.status, 200);
-    // 2026-12-13 대표 결정: 1회 한도는 '총자금 산정값'과 '저장된 값' 중 큰 쪽을 따르되
-    // 회원 기본 상한(50만원)을 넘지 않는다. 현재값이 이미 50만원이므로 그대로 유지된다.
+    // 1회 한도 = min(총자금 10%, 역할 상한). 회원 상한은 50만원이라 50만원이 적용된다.
     const memberSaved = await saved.json() as { policy: { maxOrderKrw: number } };
     assert.equal(memberSaved.policy.maxOrderKrw, 500_000);
     const status = await fetch(`${regular.baseUrl}/api/trade-automation/status`);
@@ -2147,6 +2148,37 @@ test('member order baseline stays 500k while an administrator may save the 1M ba
     assert.equal(statusBody.administratorOrderBaseline, true);
   } finally {
     await close(administrator.server);
+    setTradeAutomationRepositoryFactoryForTests(() => repository);
+  }
+});
+
+test('1회 주문 한도는 대표가 입력한 총자금을 따라 오르고 내려간다', async () => {
+  const isolated = new InMemoryTradingRepository();
+  setTradeAutomationRepositoryFactoryForTests(() => isolated);
+  const regular = await startServer(true, 'admin');
+  const save = async (body: Record<string, unknown>) => {
+    const response = await fetch(`${regular.baseUrl}/api/trade-automation/policy`, {
+      method: 'PUT', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        ...DEFAULT_TRADING_POLICY, mode: 'approval', automaticEnabled: false, ...body,
+      }),
+    });
+    assert.equal(response.status, 200);
+    return (await response.json() as { policy: { maxOrderKrw: number; totalCapitalKrw: number } }).policy;
+  };
+  try {
+    // 총자금 100만원 → 1회 한도 10만원
+    assert.equal((await save({ totalCapitalKrw: 1_000_000, maxOrderKrw: 1_000_000 })).maxOrderKrw, 100_000);
+    // 총자금을 400만원으로 올리면 1회 한도도 함께 오른다 → 40만원
+    assert.equal((await save({ totalCapitalKrw: 4_000_000, maxOrderKrw: 400_000 })).maxOrderKrw, 400_000);
+    // 화면에서 1회 한도를 더 낮게 직접 입력하면 그 값을 존중한다(안전 방향).
+    assert.equal((await save({ totalCapitalKrw: 4_000_000, maxOrderKrw: 30_000 })).maxOrderKrw, 30_000);
+    // 총자금을 50만원으로 내리면 1회 한도도 함께 내려간다 → 5만원
+    assert.equal((await save({ totalCapitalKrw: 500_000, maxOrderKrw: 400_000 })).maxOrderKrw, 50_000);
+    // 총자금이 아주 작아도 최소 1만원은 보장한다.
+    assert.equal((await save({ totalCapitalKrw: 50_000 })).maxOrderKrw, 10_000);
+  } finally {
+    await close(regular.server);
     setTradeAutomationRepositoryFactoryForTests(() => repository);
   }
 });

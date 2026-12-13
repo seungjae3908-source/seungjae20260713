@@ -1917,17 +1917,29 @@ router.put('/policy', async (req: AuthenticatedRequest, res) => {
       candidate.enabledAssets = { bitget: [], upbit: [], kiwoom: [], toss: [] };
     }
     const enforced = enforceMemberTradingPolicy(candidate, current);
-    // 1회/종목당 한도는 대표님이 입력한 총자금에 비례해 올린다(2026-12-13 결정).
+    // 1회/종목당 한도는 대표님이 입력한 총자금에 따라 운영된다(2026-12-13 결정).
     // - 종목당 5%(최소 1만원), 1회 10%(최소 1만원)
     // - 역할 기본 상한(회원 50만원·관리자 100만원)과 절대 상한은 그대로 지킨다.
-    // - 이미 저장된 값이 더 크면 그 값을 유지한다(한도를 임의로 낮추지 않는다).
+    // - 총자금을 직접 입력(요청 본문에 totalCapitalKrw 포함)하면 그 값의 10%로 '내려가는 것도' 따른다.
+    //   총자금을 보내지 않는 요청(내부 호출)은 기존 계약대로 '저장된 값보다 낮추지 않는다'.
+    // - 화면에서 1회 한도를 직접 더 낮게 입력하면 그 값을 존중한다(안전 방향은 항상 허용).
     const capitalKrw = Number.isFinite(enforced.totalCapitalKrw) ? enforced.totalCapitalKrw : 0;
+    const capitalOrderLimit = Math.min(
+      maximumSingleEntryKrw(req),
+      limitFromCapital(capitalKrw, 0.10, 10_000, MEMBER_ORDER_LIMIT_MAX_KRW),
+    );
+    const capitalProvided = Number.isFinite(Number((req.body as { totalCapitalKrw?: unknown } | undefined)?.totalCapitalKrw));
+    const requestedOrderLimit = Number((req.body as { maxOrderKrw?: unknown } | undefined)?.maxOrderKrw);
+    // '직접 더 낮게 입력'은 저장된 현재값과 비교한다(enforce 는 이미 더 엄격한 값을 고른 뒤다).
+    const explicitLower = Number.isFinite(requestedOrderLimit) && requestedOrderLimit > 0
+      && requestedOrderLimit < Math.max(current.maxOrderKrw, enforced.maxOrderKrw);
+    let appliedOrderLimit = capitalProvided
+      ? capitalOrderLimit
+      : Math.max(enforced.maxOrderKrw, capitalOrderLimit);
+    if (explicitLower) appliedOrderLimit = Math.min(appliedOrderLimit, Math.round(requestedOrderLimit));
     const policy = {
       ...enforced,
-      maxOrderKrw: Math.min(maximumSingleEntryKrw(req), Math.max(
-        enforced.maxOrderKrw,
-        limitFromCapital(capitalKrw, 0.10, 10_000, MEMBER_ORDER_LIMIT_MAX_KRW),
-      )),
+      maxOrderKrw: appliedOrderLimit,
       maxInstrumentKrw: Math.min(MEMBER_ASSET_CLASS_CAP_KRW, Math.max(
         enforced.maxInstrumentKrw,
         limitFromCapital(capitalKrw, 0.05, 10_000, MEMBER_ASSET_CLASS_CAP_KRW),
