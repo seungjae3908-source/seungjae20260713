@@ -14,6 +14,20 @@ export type MemberAutoTradingMarketMark = Readonly<{
 }>;
 
 type StockQuoteReader = (symbol: string) => Promise<Record<string, unknown>>;
+// 시세 I/O 는 반드시 시간 상한을 가져야 한다. 상한이 없으면 한 번의 응답 없는
+// 연결이 백그라운드 워커 tick 본문을 영구히 붙잡아, 이후 tick 이 전부
+// overlapSkipped 로 조용히 멈춘다(실측 12/13 11:00 워커 정지, 재기동만이 복구).
+export const MEMBER_MARK_READ_TIMEOUT_MS = 8_000;
+
+function withDeadline<T>(work: Promise<T>, timeoutMs: number, code: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    // unref 하지 않는다: 대기 중인 상한 타이머가 유일한 핸들이면 Node 가
+    // 이벤트 루프를 비우고 프로세스/테스트를 먼저 끝내 버린다.
+    timer = setTimeout(() => reject(new Error(code)), timeoutMs);
+  });
+  return Promise.race([work, timeout]).finally(() => { if (timer) clearTimeout(timer); }) as Promise<T>;
+}
 type FuturesSnapshotReader = (symbol: string) => Promise<{
   price: number | null;
   markPrice: number | null;
@@ -27,6 +41,7 @@ export type MemberAutoTradingMarketMarkDependencies = {
   futuresSnapshotReader?: FuturesSnapshotReader;
   fetchImpl?: typeof fetch;
   now?: () => Date;
+  timeoutMs?: number;
 };
 
 function finitePositive(value: unknown): number | null {
@@ -57,6 +72,7 @@ export function createMemberAutoTradingMarketMarkReader(
   const futuresSnapshotReader = dependencies.futuresSnapshotReader ?? getFuturesMarketSnapshot;
   const fetchImpl = dependencies.fetchImpl ?? fetch;
   const now = dependencies.now ?? (() => new Date());
+  const timeoutMs = dependencies.timeoutMs ?? MEMBER_MARK_READ_TIMEOUT_MS;
 
   return async function readMark(
     market: MemberAutoTradingMarket,
@@ -69,7 +85,7 @@ export function createMemberAutoTradingMarketMarkReader(
     const markMaxAgeMs = exitMarkMaxAgeMs(market);
 
     if (market === 'KR_STOCK' || market === 'US_STOCK') {
-      const quote = await stockQuoteReader(cleanSymbol);
+      const quote = await withDeadline(stockQuoteReader(cleanSymbol), timeoutMs, 'BACKGROUND_EXIT_STOCK_QUOTE_TIMEOUT');
       const price = finitePositive(quote.price);
       if (price == null) throw new Error('BACKGROUND_EXIT_STOCK_PRICE_REQUIRED');
       return Object.freeze({
@@ -85,9 +101,11 @@ export function createMemberAutoTradingMarketMarkReader(
       const providerMarket = upbitMarket(cleanSymbol);
       const url = new URL('https://api.upbit.com/v1/ticker');
       url.searchParams.set('markets', providerMarket);
-      const response = await fetchImpl(url, { method: 'GET', headers: { accept: 'application/json' } });
+      const response = await withDeadline(
+        fetchImpl(url, { method: 'GET', headers: { accept: 'application/json' }, signal: AbortSignal.timeout(timeoutMs) }),
+        timeoutMs, 'BACKGROUND_EXIT_UPBIT_MARK_TIMEOUT');
       if (!response.ok) throw new Error('BACKGROUND_EXIT_UPBIT_MARK_UNAVAILABLE');
-      const rows = await response.json() as unknown;
+      const rows = await withDeadline(response.json() as Promise<unknown>, timeoutMs, 'BACKGROUND_EXIT_UPBIT_MARK_TIMEOUT');
       const row = Array.isArray(rows) && rows[0] && typeof rows[0] === 'object'
         ? rows[0] as Record<string, unknown>
         : null;
@@ -105,7 +123,7 @@ export function createMemberAutoTradingMarketMarkReader(
       });
     }
 
-    const snapshot = await futuresSnapshotReader(cleanSymbol);
+    const snapshot = await withDeadline(futuresSnapshotReader(cleanSymbol), timeoutMs, 'BACKGROUND_EXIT_BITGET_MARK_TIMEOUT');
     const price = finitePositive(snapshot.markPrice ?? snapshot.price);
     if (price == null || snapshot.isDelayed) throw new Error('BACKGROUND_EXIT_BITGET_MARK_UNAVAILABLE');
     return Object.freeze({

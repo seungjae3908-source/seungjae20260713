@@ -24,3 +24,17 @@ test('stale mark fails closed', async () => {
   });
   await assert.rejects(()=>reader('KR_STOCK','005930'),/BACKGROUND_EXIT_MARK_STALE/);
 });
+
+test('응답 없는 시세 공급자는 시간 상한으로 끊겨 워커 tick 을 붙잡지 않는다', async () => {
+  const never = new Promise<never>(() => {});
+  const reader = createMemberAutoTradingMarketMarkReader({
+    timeoutMs: 25,
+    stockQuoteReader: () => never,
+    futuresSnapshotReader: () => never,
+    fetchImpl: (() => never) as unknown as typeof fetch,
+    now: () => new Date(),
+  });
+  await assert.rejects(reader('CRYPTO_SPOT', 'BTC'), /UPBIT_MARK_TIMEOUT/);
+  await assert.rejects(reader('CRYPTO_FUTURES', 'BTCUSDT'), /BITGET_MARK_TIMEOUT/);
+  await assert.rejects(reader('US_STOCK', 'AAPL'), /STOCK_QUOTE_TIMEOUT/);
+});

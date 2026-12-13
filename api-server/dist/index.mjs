@@ -62695,6 +62695,16 @@ function buildAutomaticExitPlanInput(input) {
 }
 
 // src/services/member-auto-trading-market-mark.service.ts
+var MEMBER_MARK_READ_TIMEOUT_MS = 8e3;
+function withDeadline(work, timeoutMs, code) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(code)), timeoutMs);
+  });
+  return Promise.race([work, timeout]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
 function finitePositive5(value2) {
   const parsed = Number(value2);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
@@ -62717,13 +62727,14 @@ function createMemberAutoTradingMarketMarkReader(dependencies = {}) {
   const futuresSnapshotReader = dependencies.futuresSnapshotReader ?? getFuturesMarketSnapshot;
   const fetchImpl = dependencies.fetchImpl ?? fetch;
   const now = dependencies.now ?? (() => /* @__PURE__ */ new Date());
+  const timeoutMs = dependencies.timeoutMs ?? MEMBER_MARK_READ_TIMEOUT_MS;
   return async function readMark(market, symbol2) {
     const cleanSymbol3 = symbol2.trim().toUpperCase();
     if (!cleanSymbol3) throw new Error("BACKGROUND_EXIT_MARK_SYMBOL_REQUIRED");
     const clock = now();
     const markMaxAgeMs = exitMarkMaxAgeMs(market);
     if (market === "KR_STOCK" || market === "US_STOCK") {
-      const quote2 = await stockQuoteReader(cleanSymbol3);
+      const quote2 = await withDeadline(stockQuoteReader(cleanSymbol3), timeoutMs, "BACKGROUND_EXIT_STOCK_QUOTE_TIMEOUT");
       const price2 = finitePositive5(quote2.price);
       if (price2 == null) throw new Error("BACKGROUND_EXIT_STOCK_PRICE_REQUIRED");
       return Object.freeze({
@@ -62738,9 +62749,13 @@ function createMemberAutoTradingMarketMarkReader(dependencies = {}) {
       const providerMarket = upbitMarket(cleanSymbol3);
       const url = new URL("https://api.upbit.com/v1/ticker");
       url.searchParams.set("markets", providerMarket);
-      const response = await fetchImpl(url, { method: "GET", headers: { accept: "application/json" } });
+      const response = await withDeadline(
+        fetchImpl(url, { method: "GET", headers: { accept: "application/json" }, signal: AbortSignal.timeout(timeoutMs) }),
+        timeoutMs,
+        "BACKGROUND_EXIT_UPBIT_MARK_TIMEOUT"
+      );
       if (!response.ok) throw new Error("BACKGROUND_EXIT_UPBIT_MARK_UNAVAILABLE");
-      const rows6 = await response.json();
+      const rows6 = await withDeadline(response.json(), timeoutMs, "BACKGROUND_EXIT_UPBIT_MARK_TIMEOUT");
       const row5 = Array.isArray(rows6) && rows6[0] && typeof rows6[0] === "object" ? rows6[0] : null;
       const price2 = finitePositive5(row5?.trade_price);
       const timestamp8 = Number(row5?.timestamp);
@@ -62755,7 +62770,7 @@ function createMemberAutoTradingMarketMarkReader(dependencies = {}) {
         source: "upbit-public-ticker"
       });
     }
-    const snapshot3 = await futuresSnapshotReader(cleanSymbol3);
+    const snapshot3 = await withDeadline(futuresSnapshotReader(cleanSymbol3), timeoutMs, "BACKGROUND_EXIT_BITGET_MARK_TIMEOUT");
     const price = finitePositive5(snapshot3.markPrice ?? snapshot3.price);
     if (price == null || snapshot3.isDelayed) throw new Error("BACKGROUND_EXIT_BITGET_MARK_UNAVAILABLE");
     return Object.freeze({
