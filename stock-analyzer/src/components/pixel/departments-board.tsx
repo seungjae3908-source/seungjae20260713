@@ -814,11 +814,22 @@ function volumeMultiple(rows: Array<Record<string, unknown>>): number | null {
       items = rowsOf(body?.items);
     }
     if (!items.length) {
+      const configured = body?.providerConfigured !== false;
+      const providerLabel = textOf(body?.provider) ?? '공시';
       return {
-        status: `${ticker} 최근 공시 없음`,
-        tone: 'idle',
-        metrics: [{ label: '종목', value: ticker }, { label: '공시', value: '0건' }],
-        details: [{ label: '안내', value: '최근 확인된 공시가 없습니다.' }],
+        status: configured ? `${ticker} 최근 공시 없음` : `${providerLabel} 연결 안 됨`,
+        tone: configured ? 'idle' : 'warn',
+        metrics: [
+          { label: '종목', value: ticker },
+          { label: '공시', value: '0건' },
+          { label: '공급자', value: configured ? `${providerLabel} 연결됨` : `${providerLabel} 키 미설정`, tone: configured ? 'ok' : 'warn' },
+        ],
+        details: [{
+          label: '안내',
+          value: configured
+            ? '최근 확인된 공시가 없습니다.'
+            : `${providerLabel} 키가 서버에 없어 공시를 가져오지 못했습니다. "공시 없음"이 아니라 "조회 불가"입니다.`,
+        }],
         asOf: stamp(body?.updatedAt),
       };
     }
@@ -1166,11 +1177,18 @@ function volumeMultiple(rows: Array<Record<string, unknown>>): number | null {
         asOf: null,
       };
     }
+    // 런타임이 멈춘 경우(사이클 누락)는 "확인 중"이 아니라 "정지"다.
+    // 자동 연구 크론이 PAUSED 인 동안 화면이 영원히 '확인 중'으로 보이면 운영자가 원인을 알 수 없다.
+    const liveness = (state.runtimeLiveness ?? {}) as Record<string, unknown>;
+    const missed = num(liveness.missedCycles);
+    const staleRuntime = liveness.stale === true || (missed != null && missed > 0);
     return {
-      status: `수집 ${statusKo(textOf(research.status)) ?? '상태 확인 중'} · 보류 ${num(research.blockedDataTasks) ?? 0} · 중단 ${num(research.failedTasks) ?? 0}`,
-      tone: num(research.failedTasks) ? 'error' : num(research.blockedDataTasks) ? 'warn' : 'ok',
+      status: staleRuntime
+        ? `자동 연구 정지 · 마지막 사이클 ${stamp(state.latestCycleAt) ?? UNKNOWN_TEXT}${missed ? ` · ${missed}사이클 누락` : ''}`
+        : `수집 ${statusKo(textOf(research.status)) ?? '상태 확인 중'} · 보류 ${num(research.blockedDataTasks) ?? 0} · 중단 ${num(research.failedTasks) ?? 0}`,
+      tone: num(research.failedTasks) ? 'error' : (staleRuntime || num(research.blockedDataTasks)) ? 'warn' : 'ok',
       metrics: [
-        { label: '연구 상태', value: statusKo(textOf(research.status)) ?? UNKNOWN_TEXT },
+        { label: '연구 상태', value: staleRuntime ? '정지(사이클 누락)' : (statusKo(textOf(research.status)) ?? UNKNOWN_TEXT) },
         { label: '최근 사이클', value: stamp(state.latestCycleAt) ?? UNKNOWN_TEXT },
         { label: '보류/중단', value: `${num(research.blockedDataTasks) ?? 0} / ${num(research.failedTasks) ?? 0}`, tone: num(research.failedTasks) ? 'error' : 'warn' },
       ],

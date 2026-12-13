@@ -1816,12 +1816,22 @@ const items = await withLiveCache(
 () => fetchAllFilings(ticker, allHistory),
 );
 
+// 공급자 키가 없으면 "공시 없음"이 아니라 "연결 안 됨"이다. 둘을 구분하지 않으면
+// 사용자는 공시가 없는 종목이라고 믿게 된다(실측: DART_API_KEY 미설정).
+const dartConfigured = Boolean(process.env.DART_API_KEY);
+const secConfigured = Boolean(process.env.SEC_USER_AGENT || process.env.SEC_EDGAR_USER_AGENT);
+const providerConfigured = /^\d{6}$/.test(ticker) ? dartConfigured : secConfigured;
+
 res.json({
 ticker,
 disclosures: items,
 filings: items,
 items,
-summary: items.length
+providerConfigured,
+provider: /^\d{6}$/.test(ticker) ? "DART" : "SEC",
+summary: !providerConfigured
+? (/^\d{6}$/.test(ticker) ? "DART 키가 설정되지 않아 공시를 조회하지 못했습니다." : "SEC EDGAR 설정이 없어 공시를 조회하지 못했습니다.")
+: items.length
 ? simpleDartSummary(items[0]) +
 (items.length > 1
 ? " 최근 공시는 총 " + items.length + "건입니다."
