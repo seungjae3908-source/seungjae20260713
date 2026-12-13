@@ -23,6 +23,17 @@ export const FEATURE_NAMES = [
   'distSma60',
   'sma20Slope',
   'bodyPct',
+  'gapPct',
+  'drawdown60',
+  'distHigh60',
+  'volTrend',
+  // 중기 추세·체결가·연속성·변동성 체제·비대칭 하방 — 한 봉의 wick 이 아니라 상태를 본다.
+  'roc20',
+  'vwapDist20',
+  'upStreak',
+  'rangeExp',
+  'rsiSlope',
+  'downVol',
 ] as const;
 
 export type FeatureName = (typeof FEATURE_NAMES)[number];
@@ -180,8 +191,12 @@ export function featureAt(candles: readonly Candle[], i: number): number[] | nul
   const sma20 = sma(closes, 20)[i];
   const sma60 = sma(closes, 60)[i];
   const sma20Prev = sma(closes, 20)[i - 5];
-  const rsi = rsiSeries(closes, 14)[i];
+  const rsiSeriesValues = rsiSeries(closes, 14);
+  const rsi = rsiSeriesValues[i];
+  const rsiPrev = rsiSeriesValues[i - 5];
   const atr = atrSeries(candles, 14)[i];
+  const atr5 = atrSeries(candles, 5)[i];
+  const atr20 = atrSeries(candles, 20)[i];
   const ema12 = ema(closes, 12);
   const ema26 = ema(closes, 26);
   const macd = ema12.map((v, idx) => v - ema26[idx]);
@@ -195,6 +210,7 @@ export function featureAt(candles: readonly Candle[], i: number): number[] | nul
   const last20 = candles.slice(Math.max(0, i - 19), i + 1);
   const high20 = Math.max(...last20.map((row) => row.high));
   const low20 = Math.min(...last20.map((row) => row.low));
+  const high60 = Math.max(...window.map((row) => row.high));
 
   const x = [
     rets.at(-1) ?? 0,
@@ -210,6 +226,56 @@ export function featureAt(candles: readonly Candle[], i: number): number[] | nul
     sma60 != null && sma60 > 0 ? c.close / sma60 - 1 : 0,
     sma20 != null && sma20Prev != null && sma20Prev > 0 ? sma20 / sma20Prev - 1 : 0,
     c.high > c.low ? (c.close - c.open) / (c.high - c.low) : 0,
+    // 갭: 전일 종가 대비 시가. 뉴스·공시 반응을 봉 안에서 바로 잡는다.
+    i > 0 && candles[i - 1].close > 0 ? c.open / candles[i - 1].close - 1 : 0,
+    // 60봉 최고 대비 현재 낙폭(0=고점, 1=바닥권).
+    high60 > 0 ? 1 - c.close / high60 : 0,
+    // 60봉 최고까지 거리(음수면 신고가 부근).
+    high60 > 0 ? c.close / high60 - 1 : 0,
+    // 거래량 추세: 최근 5봉 평균 / 20봉 평균. 1보다 크면 거래가 붙는 중.
+    (() => {
+      const last5 = volumes.slice(Math.max(0, i - 4), i + 1);
+      const last20 = volumes.slice(Math.max(0, i - 19), i + 1);
+      const avg5 = last5.reduce((a, b) => a + b, 0) / Math.max(1, last5.length);
+      const avg20 = last20.reduce((a, b) => a + b, 0) / Math.max(1, last20.length);
+      return avg20 > 0 ? Math.min(5, avg5 / avg20) : 1;
+    })(),
+    // 20봉 수익률 — 단기 되돌림/추세 지속을 구분한다.
+    i >= 20 && closes[i - 20] > 0 ? closes[i] / closes[i - 20] - 1 : 0,
+    // 20봉 VWAP 대비 거리 — 거래량 가중 체결가보다 위/아래인지(매수세 우위).
+    (() => {
+      const last = candles.slice(Math.max(0, i - 19), i + 1);
+      let pv = 0;
+      let vol = 0;
+      for (const row of last) {
+        const typical = (row.high + row.low + row.close) / 3;
+        pv += typical * row.volume;
+        vol += row.volume;
+      }
+      if (!(vol > 0)) return 0;
+      const vwap = pv / vol;
+      return vwap > 0 ? c.close / vwap - 1 : 0;
+    })(),
+    // 연속 상승 봉 수(0~1 정규화) — 추세 초입인지 과열인지.
+    (() => {
+      let streak = 0;
+      for (let k = i; k > 0 && streak < 5; k -= 1) {
+        if (candles[k].close > candles[k - 1].close) streak += 1;
+        else break;
+      }
+      return streak / 5;
+    })(),
+    // 변동성 체제: 단기 ATR / 장기 ATR. 1보다 크면 변동이 확대되는 중.
+    atr5 != null && atr20 != null && atr20 > 0 ? Math.min(3, atr5 / atr20) : 1,
+    // RSI 기울기(5봉) — 과매수/과매도 탈출 방향.
+    rsi != null && rsiPrev != null ? (rsi - rsiPrev) / 100 : 0,
+    // 하방 변동성 비율 — 같은 변동성이라도 아래로 크게 흔들리면 위험하다.
+    (() => {
+      const downs = rets.filter((value) => value < 0);
+      const all = stdev(rets);
+      if (!(all > 0) || downs.length < 2) return 0.5;
+      return Math.min(2, stdev(downs) / all);
+    })(),
   ];
   if (x.some((value) => !finite(value))) return null;
   return x;

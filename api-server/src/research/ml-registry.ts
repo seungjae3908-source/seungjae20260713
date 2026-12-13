@@ -51,6 +51,42 @@ export interface MlModelRecord {
   reasons: string[];
   /** 화면·보고에 반드시 함께 나가는 문장. */
   disclaimer: string;
+  /** 앙상블(피처 블록별 모델 평균) 사용 여부와 성능 비교. */
+  ensemble?: { blocks: number; pooledAuc: number | null; singleModelAuc: number | null };
+  /** OOS 확률 캘리브레이션(온도 스케일링) — 앞 구간 적합, 뒤 구간 평가. */
+  calibration?: {
+    temperature: number;
+    samples: number;
+    before: { logLoss: number | null; brier: number | null; ece: number | null };
+    after: { logLoss: number | null; brier: number | null; ece: number | null };
+  } | null;
+  /** 비용 반영 OOS 백테스트 요약 — "이 점수가 돈이 되는가"의 관측값. */
+  backtest?: MlBacktestSummary | null;
+}
+
+export interface MlBacktestSummary {
+  marketKey: string;
+  costBps: number;
+  costApproved: boolean;
+  horizon: number;
+  chosenThreshold: number | null;
+  trades: number;
+  winRate: number | null;
+  avgGrossPct: number | null;
+  expectancyPct: number | null;
+  profitFactor: number | null;
+  maxDrawdownPct: number | null;
+  verdict: 'INSUFFICIENT' | 'NO_EDGE' | 'COST_DOMINATED' | 'OBSERVATION_ONLY';
+  sweep: Array<{
+    threshold: number;
+    trades: number;
+    winRate: number | null;
+    expectancyPct: number | null;
+    profitFactor: number | null;
+    maxDrawdownPct: number | null;
+    verdict: string;
+  }>;
+  at: string;
 }
 
 export const ML_DISCLAIMER =
@@ -108,6 +144,9 @@ export function buildRecord(input: {
   baseRate: number | null;
   positiveFolds: number;
   createdAt?: string;
+  ensemble?: MlModelRecord['ensemble'];
+  calibration?: MlModelRecord['calibration'];
+  backtest?: MlModelRecord['backtest'];
 }): MlModelRecord {
   const createdAt = input.createdAt ?? new Date().toISOString();
   const gate = evaluateMlGate({
@@ -138,6 +177,9 @@ export function buildRecord(input: {
     verdict: gate.verdict,
     reasons: gate.reasons,
     disclaimer: ML_DISCLAIMER,
+    ensemble: input.ensemble,
+    calibration: input.calibration ?? null,
+    backtest: input.backtest ?? null,
   };
 }
 

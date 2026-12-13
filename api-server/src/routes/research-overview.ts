@@ -69,9 +69,17 @@ export function createMlModelsHandler(registryPath?: string): RequestHandler {
         verdict: record.verdict,
         reasons: record.reasons,
         topFeatures: record.featureNames,
+        ensemble: record.ensemble ?? null,
+        calibration: record.calibration ?? null,
+        backtest: record.backtest ?? null,
         disclaimer: record.disclaimer,
       }));
     const latestOverall = latestRecord(records, {});
+    // 비용 반영 OOS 백테스트가 남은 모델 중 '기대값 최대 + 거래 30건 이상' — 화면 요약용.
+    const withBacktest = models.filter((model) => model.backtest && model.backtest.trades >= 30);
+    const bestBacktest = withBacktest
+      .slice()
+      .sort((a, b) => (b.backtest?.expectancyPct ?? -999) - (a.backtest?.expectancyPct ?? -999))[0] ?? null;
     return void res.json({
       models,
       count: models.length,
@@ -79,6 +87,19 @@ export function createMlModelsHandler(registryPath?: string): RequestHandler {
       shadowReady: models.filter((model) => model.verdict === 'SHADOW_READY').length,
       rejected: models.filter((model) => model.verdict === 'REJECTED').length,
       insufficient: models.filter((model) => model.verdict === 'INSUFFICIENT').length,
+      bestBacktest: bestBacktest ? {
+        symbol: bestBacktest.symbol,
+        market: bestBacktest.market,
+        timeframe: bestBacktest.timeframe,
+        trades: bestBacktest.backtest?.trades ?? null,
+        expectancyPct: bestBacktest.backtest?.expectancyPct ?? null,
+        winRate: bestBacktest.backtest?.winRate ?? null,
+        profitFactor: bestBacktest.backtest?.profitFactor ?? null,
+        maxDrawdownPct: bestBacktest.backtest?.maxDrawdownPct ?? null,
+        verdict: bestBacktest.backtest?.verdict ?? null,
+        costApproved: bestBacktest.backtest?.costApproved ?? false,
+      } : null,
+      withBacktest: withBacktest.length,
       totalRecords: records.length,
       latestAt: latestOverall?.createdAt ?? null,
       updatedAt: new Date().toISOString(),

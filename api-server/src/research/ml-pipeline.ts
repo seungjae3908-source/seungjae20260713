@@ -9,6 +9,7 @@ import { buildFeatureMatrix, labeledRows, FEATURE_NAMES, type FeatureOptions } f
 import { runWalkForward } from './ml-walkforward';
 import { featureImportance, modelHash, type LogisticModel } from './ml-model';
 import { buildRecord, type MlModelRecord } from './ml-registry';
+import { calibrationHoldout, describeCalibration, type CalibrationSplit } from './ml-calibration';
 
 export interface TrainModelInput {
   market: string;
@@ -37,11 +38,33 @@ export interface TrainModelResult {
   }>;
   /** 학습에 실제로 쓴 행 수(피처 계산 가능 + 레이블 확정). */
   usableRows: number;
+  /** 폴드 테스트(진짜 OOS) 예측 — 비용 백테스트 입력. */
+  oos: { timestamps: string[]; probabilities: number[]; labels: number[] };
+  /** 확률 캘리브레이션(앞 구간 적합 → 뒤 구간 평가). 표본 부족이면 null. */
+  calibration: CalibrationSplit | null;
+  /** 사람이 읽는 캘리브레이션 한 줄. */
+  calibrationNote: string;
+}
+
+/**
+ * 피처 블록 — 성격이 다른 세 축을 따로 학습해 평균한다.
+ * 한 축(예: 거래량 급증)이 특정 구간에서 무의미해져도 다른 축이 버틴다.
+ */
+export const FEATURE_BLOCKS = [
+  { name: 'trend', indices: pickIndices(['ret1', 'ret3', 'ret5', 'roc20', 'rsi14', 'rsiSlope', 'macdHist', 'distSma20', 'distSma60', 'sma20Slope', 'upStreak']) },
+  { name: 'flow', indices: pickIndices(['vol10', 'volZ20', 'volTrend', 'vwapDist20', 'bodyPct', 'gapPct']) },
+  { name: 'risk', indices: pickIndices(['atrPct', 'rangeExp', 'rangePos', 'drawdown60', 'distHigh60', 'downVol']) },
+] as const;
+
+function pickIndices(names: readonly string[]): number[] {
+  return names
+    .map((name) => (FEATURE_NAMES as readonly string[]).indexOf(name))
+    .filter((index) => index >= 0);
 }
 
 export function trainModel(input: TrainModelInput): TrainModelResult {
   const rows = buildFeatureMatrix(input.candles, input.featureOptions);
-  const supervised = labeledRows(rows).map((row) => ({ x: row.x, y: row.y }));
+  const supervised = labeledRows(rows).map((row) => ({ x: row.x, y: row.y, ts: row.ts }));
 
   if (!supervised.length) {
     // 데이터가 모자라면 "학습했음"이라고 말하지 않는다.
@@ -61,7 +84,16 @@ export function trainModel(input: TrainModelInput): TrainModelResult {
       baseRate: null,
       positiveFolds: 0,
     });
-    return { record: empty, model: null, topFeatures: [], folds: [], usableRows: 0 };
+    return {
+      record: empty,
+      model: null,
+      topFeatures: [],
+      folds: [],
+      usableRows: 0,
+      oos: { timestamps: [], probabilities: [], labels: [] },
+      calibration: null,
+      calibrationNote: describeCalibration(null),
+    };
   }
 
   const walk = runWalkForward(supervised, FEATURE_NAMES, {
@@ -71,7 +103,13 @@ export function trainModel(input: TrainModelInput): TrainModelResult {
     epochs: input.epochs,
     learningRate: input.learningRate,
     l2: input.l2,
+    blocks: FEATURE_BLOCKS,
   });
+
+  const calibration: CalibrationSplit | null = calibrationHoldout(
+    walk.aggregate.pooledProbabilities,
+    walk.aggregate.pooledLabels,
+  );
 
   const model = walk.finalModel;
   const record = buildRecord({
@@ -89,6 +127,12 @@ export function trainModel(input: TrainModelInput): TrainModelResult {
     pooledLiftTop10: walk.aggregate.pooledLiftTop10,
     baseRate: walk.aggregate.pooledBaseRate,
     positiveFolds: walk.aggregate.positiveFolds,
+    ensemble: {
+      blocks: walk.aggregate.blockCount,
+      pooledAuc: walk.aggregate.pooledAuc,
+      singleModelAuc: walk.aggregate.singleModelAuc,
+    },
+    calibration,
   });
 
   return {
@@ -104,5 +148,12 @@ export function trainModel(input: TrainModelInput): TrainModelResult {
       liftTop10: fold.metrics.liftTop10,
     })),
     usableRows: supervised.length,
+    oos: {
+      timestamps: walk.aggregate.pooledTimestamps,
+      probabilities: walk.aggregate.pooledProbabilities,
+      labels: walk.aggregate.pooledLabels,
+    },
+    calibration,
+    calibrationNote: describeCalibration(calibration),
   };
 }

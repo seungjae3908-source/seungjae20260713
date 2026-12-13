@@ -13,6 +13,8 @@ import { createHash } from 'node:crypto';
 export interface TrainingRow {
   x: number[];
   y: number;
+  /** 봉 시각(백테스트에서 진입 시점을 맞추는 데 쓴다). */
+  ts?: string;
 }
 
 export interface LogisticModel {

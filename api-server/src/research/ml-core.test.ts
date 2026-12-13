@@ -11,6 +11,7 @@ import { auc, precisionAtK, liftVsBase, expectedCalibrationError, evaluatePredic
 import { buildWalkForwardFolds, runWalkForward } from './ml-walkforward';
 import { evaluateMlGate, appendMlRecord, readMlRecords, buildRecord, latestRecord } from './ml-registry';
 import { trainModel } from './ml-pipeline';
+import { applyTemperature, fitTemperature, calibrationHoldout, describeCalibration } from './ml-calibration';
 
 /**
  * 합성 봉 생성기 — 테스트 전용이다.
@@ -223,4 +224,59 @@ test('레지스트리: append-only 왕복, 최신 1건 선택, 깨진 줄 무시
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('확률 보정: 과장된 확률은 온도를 올려 낮추고, holdout 에서만 평가한다', () => {
+  // p=0.9 라고 말하지만 실제로는 50%만 양성 — 과장된 모델.
+  const probabilities = Array.from({ length: 600 }, (_, i) => (i % 2 === 0 ? 0.9 : 0.88));
+  const labels = Array.from({ length: 600 }, (_, i) => (i % 3 === 0 ? 1 : 0));
+  const temperature = fitTemperature(probabilities, labels);
+  assert.ok(temperature > 1, `과장 확률은 T>1 이어야 한다(실측 ${temperature})`);
+  const scaled = applyTemperature([0.9], temperature)[0];
+  assert.ok(scaled < 0.9 && scaled > 0, '보정 후 확률은 0과 1 사이로 내려온다');
+
+  const split = calibrationHoldout(probabilities, labels);
+  assert.ok(split);
+  assert.ok(split!.samples > 0);
+  assert.ok(split!.after.brier != null && split!.before.brier != null);
+  assert.ok(split!.after.brier! <= split!.before.brier! + 1e-9, 'holdout Brier 가 나빠지면 안 된다');
+  assert.ok(describeCalibration(split).includes('ECE'));
+
+  // 표본 부족은 null — 0 이나 1로 채우지 않는다.
+  assert.equal(calibrationHoldout([0.5, 0.6], [0, 1]), null);
+  assert.equal(describeCalibration(null), '캘리브레이션 판정 불가(표본 부족)');
+});
+
+test('앙상블: 피처 블록별 모델 평균이 워크포워드 OOS 예측에 반영된다', () => {
+  const candles = syntheticCandles(1400, 31);
+  const rows = labeledRows(buildFeatureMatrix(candles, { lookback: 60, horizon: 12 }));
+  const blocks = [
+    { name: 'trend', indices: [0, 1, 2, 4, 9, 10, 11] },
+    { name: 'flow', indices: [3, 7, 12, 13, 16] },
+  ];
+  const withBlocks = runWalkForward(rows, FEATURE_NAMES, { folds: 4, minTrain: 300, embargo: 12, epochs: 200, blocks });
+  const single = runWalkForward(rows, FEATURE_NAMES, { folds: 4, minTrain: 300, embargo: 12, epochs: 200 });
+  assert.equal(withBlocks.aggregate.blockCount, 2);
+  assert.equal(single.aggregate.blockCount, 0);
+  assert.equal(withBlocks.aggregate.pooledSamples, single.aggregate.pooledSamples);
+  assert.ok(withBlocks.aggregate.pooledAuc != null && withBlocks.aggregate.pooledAuc > 0.5,
+    `앙상블 AUC=${withBlocks.aggregate.pooledAuc}`);
+  assert.ok(withBlocks.aggregate.singleModelAuc != null, '단일 모델 비교값이 남아야 한다');
+  // 폴드 해시는 블록 조합 해시(64자)로 남는다.
+  assert.ok(withBlocks.folds.every((fold) => fold.modelHash.length === 64));
+});
+
+test('파이프라인: 앙상블·캘리브레이션 결과가 기록에 함께 남는다', () => {
+  const result = trainModel({
+    market: 'US',
+    timeframe: '1D',
+    symbol: 'FIXTURE',
+    candles: syntheticCandles(1600, 41),
+    epochs: 200,
+  });
+  assert.ok(result.record.ensemble);
+  assert.equal(result.record.ensemble?.blocks, 3);
+  assert.ok(result.record.ensemble?.singleModelAuc != null);
+  assert.ok(result.calibrationNote.length > 0);
+  assert.ok(result.oos.probabilities.length > 0);
 });

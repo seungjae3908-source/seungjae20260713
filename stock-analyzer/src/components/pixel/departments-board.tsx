@@ -1249,7 +1249,15 @@ function volumeMultiple(rows: Array<Record<string, unknown>>): number | null {
   // 기록이 없으면 '학습 기록 없음'이고, 검증 표본이 모자란 모델은 INSUFFICIENT 그대로 적는다.
   if (id === 'ml') {
     const body = await readJson('/api/research/ml/models', signal) as
-      | { models?: Array<Record<string, unknown>>; shadowReady?: unknown; rejected?: unknown; insufficient?: unknown; latestAt?: unknown }
+      | {
+        models?: Array<Record<string, unknown>>;
+        shadowReady?: unknown;
+        rejected?: unknown;
+        insufficient?: unknown;
+        latestAt?: unknown;
+        withBacktest?: unknown;
+        bestBacktest?: Record<string, unknown> | null;
+      }
       | null;
     const models = Array.isArray(body?.models) ? body.models : [];
     if (!body || !models.length) {
@@ -1273,20 +1281,51 @@ function volumeMultiple(rows: Array<Record<string, unknown>>): number | null {
       return parsed == null ? '—' : parsed.toFixed(3);
     };
     const ready = num(body.shadowReady) ?? 0;
+    const withBacktest = num(body.withBacktest) ?? 0;
+    const bestBacktest = body.bestBacktest ?? null;
+    const backtestLine = (() => {
+      if (!bestBacktest) return '아직 없음 (학습만 됨 · 비용 백테스트 미실행)';
+      const trades = num(bestBacktest.trades);
+      const expectancy = num(bestBacktest.expectancyPct);
+      const pf = num(bestBacktest.profitFactor);
+      const mdd = num(bestBacktest.maxDrawdownPct);
+      return [
+        `${textOf(bestBacktest.market) ?? '—'} ${textOf(bestBacktest.symbol) ?? '—'} ${textOf(bestBacktest.timeframe) ?? '—'}`,
+        `${trades ?? 0}건`,
+        `순기대 ${expectancy == null ? '—' : `${expectancy.toFixed(3)}%`}`,
+        `PF ${pf == null ? '—' : pf.toFixed(2)}`,
+        `MDD ${mdd == null ? '—' : `${mdd.toFixed(2)}%`}`,
+        textOf(bestBacktest.verdict) ?? '판정 없음',
+        Boolean(bestBacktest.costApproved) ? '비용표 승인' : '비용표 미승인(관측값)',
+      ].join(' · ');
+    })();
+    const calibrationLine = (() => {
+      const calibration = (best?.calibration ?? null) as Record<string, unknown> | null;
+      if (!calibration) return '판정 불가(표본 부족)';
+      const before = (calibration.before ?? {}) as Record<string, unknown>;
+      const after = (calibration.after ?? {}) as Record<string, unknown>;
+      const beforeEce = num(before.ece);
+      const afterEce = num(after.ece);
+      const temperature = num(calibration.temperature);
+      if (beforeEce == null || afterEce == null) return '판정 불가(구간 부족)';
+      return `ECE ${beforeEce.toFixed(3)} → ${afterEce.toFixed(3)} (${afterEce <= beforeEce ? '개선' : '개선 없음'}, T=${temperature ?? 1})`;
+    })();
     return {
-      status: `모델 ${models.length}개 · 검증통과 ${ready}건`,
+      status: `모델 ${models.length}개 · 검증통과 ${ready}건 · 백테스트 ${withBacktest}건`,
       tone: ready > 0 ? 'ok' : 'warn',
       metrics: [
         { label: '모델', value: `${models.length}개`, tone: 'ok' },
         { label: '검증통과', value: `${ready}건`, tone: ready > 0 ? 'ok' : 'idle' },
-        { label: '탈락', value: `${num(body.rejected) ?? 0}건`, tone: 'idle' },
+        { label: '백테스트', value: `${withBacktest}건`, tone: withBacktest > 0 ? 'ok' : 'idle' },
         { label: '최고 OOS AUC', value: aucText(best?.pooledAuc) },
       ],
       details: [
-        ...models.slice(0, 4).map((model) => ({
+        ...models.slice(0, 3).map((model) => ({
           label: `${textOf(model.market) ?? '—'} ${textOf(model.symbol) ?? '—'} ${textOf(model.timeframe) ?? '—'}`,
           value: `${textOf(model.verdict) ?? '판정 없음'} · AUC ${aucText(model.pooledAuc)} · lift ${aucText(model.liftTop10)}`,
         })),
+        { label: 'OOS 백테스트', value: backtestLine },
+        { label: '확률 보정', value: calibrationLine },
         { label: '주문 반영', value: '아니오 (ML은 후보 순위일 뿐)' },
       ],
       asOf: stamp(body.latestAt),

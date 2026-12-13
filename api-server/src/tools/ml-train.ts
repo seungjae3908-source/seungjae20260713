@@ -8,9 +8,11 @@
  *  - 결과 기록은 append-only JSONL. 게이트를 통과하지 못한 모델도 REJECTED 로 남는다.
  *  - 이 CLI 는 주문을 내지 않는다. 어떤 경로로도 실주문과 연결돼 있지 않다.
  */
-import { createHash } from 'node:crypto';
-import { appendMlRecord } from '../research/ml-registry';
+import { appendMlRecord, type MlBacktestSummary } from '../research/ml-registry';
 import { trainModel } from '../research/ml-pipeline';
+import { sweepThresholds, costApprovalState, quantileThresholds } from '../research/ml-backtest';
+import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import type { Candle } from '../research/ml-split';
 
 type Market = 'KR' | 'US' | 'UPBIT' | 'BITGET';
@@ -126,6 +128,57 @@ async function resolveToken(options: CliOptions): Promise<string | null> {
   return passwordGrant(options.loginId, options.loginPw, options.supabaseUrl, options.supabaseAnonKey);
 }
 
+/**
+ * 승인된 비용표에서 왕복 비용(bps)을 읽는다.
+ * 비용표 sha256 이 승인 기록(cost-table-approvals.jsonl)에 없으면 costApproved=false 로 남기고
+ * 그래도 숫자는 보여준다(관측값). 승격 근거로 쓰지 않는다는 표시가 함께 나간다.
+ */
+async function loadCostContext(costsPath: string, approvalsPath: string, marketKey: string) {
+  try {
+    const raw = await readFile(costsPath);
+    const sha = createHash('sha256').update(raw).digest('hex');
+    const table = JSON.parse(raw.toString('utf8')) as { markets?: Record<string, { roundTripBps?: number; assumedHorizonMoveBps?: number }> };
+    const entry = table.markets?.[marketKey] ?? null;
+    let approvedShas: string[] = [];
+    try {
+      const lines = (await readFile(approvalsPath, 'utf8')).split(/\r?\n/u).filter(Boolean);
+      approvedShas = lines
+        .map((line) => {
+          try {
+            return String((JSON.parse(line) as { sha256?: string }).sha256 ?? '');
+          } catch {
+            return '';
+          }
+        })
+        .filter(Boolean);
+    } catch {
+      approvedShas = [];
+    }
+    return {
+      marketKey,
+      roundTripBps: typeof entry?.roundTripBps === 'number' ? entry.roundTripBps : null,
+      tableSha256: sha,
+      ...costApprovalState({ tableSha256: sha, approvedShas }),
+    };
+  } catch (error) {
+    return {
+      marketKey,
+      roundTripBps: null,
+      tableSha256: null,
+      costApproved: false,
+      note: `비용표를 읽지 못했습니다: ${error instanceof Error ? error.message : 'UNKNOWN'}`,
+    };
+  }
+}
+
+const MARKET_COST_KEY: Record<string, string> = {
+  'KR:1D': 'kr-stock-1d',
+  'US:1D': 'us-stock-1d',
+  'UPBIT:4H': 'spot-upbit-4h',
+  'UPBIT:1H': 'spot-upbit-4h',
+  'BITGET:1H': 'crypto-futures-1h',
+};
+
 async function main(): Promise<void> {
   const options: CliOptions = {
     apiBase: readArg('api-base', 'http://127.0.0.1:8080').replace(/\/$/u, ''),
@@ -140,6 +193,9 @@ async function main(): Promise<void> {
     horizon: Number(readArg('horizon', '12')),
     targetPct: Number(readArg('target-pct', '2')),
   };
+  const backtest = process.argv.includes('--backtest');
+  const costsPath = readArg('costs', '../market-prediction-lab/docs/research-loop/costs.json');
+  const approvalsPath = readArg('approvals', '../market-prediction-lab/docs/research-loop/cost-table-approvals.jsonl');
 
   const token = await resolveToken(options);
   const summary: Array<Record<string, unknown>> = [];
@@ -148,8 +204,10 @@ async function main(): Promise<void> {
     for (const timeframe of options.timeframes) {
       const label = `${market}:${symbol}:${timeframe}`;
       try {
+        // 공급자(Kiwoom 등)가 응답 없이 매달리면 학습 슬롯 전체를 잡아먹는다 → 30초 상한.
         const response = await fetch(candleUrl(options.apiBase, market, symbol, timeframe), {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
+          signal: AbortSignal.timeout(30_000),
         });
         if (!response.ok) {
           summary.push({ label, ok: false, reason: `HTTP_${response.status}` });
@@ -167,8 +225,79 @@ async function main(): Promise<void> {
           candles,
           featureOptions: { horizon: options.horizon, targetPct: options.targetPct },
         });
-        await appendMlRecord(options.outFile, result.record);
+        let backtestReport: unknown = null;
+        let backtestSummary: MlBacktestSummary | null = null;
+        if (backtest) {
+          const marketKey = MARKET_COST_KEY[`${market}:${timeframe}`] ?? '';
+          const cost = await loadCostContext(costsPath, approvalsPath, marketKey);
+          const costBps = cost.roundTripBps ?? 20;
+          const sweep = sweepThresholds(
+            { timestamps: result.oos.timestamps, probabilities: result.oos.probabilities, candles },
+            {
+              horizon: options.horizon,
+              costRoundTripBps: costBps,
+              stopPct: 2,
+              takePct: 4,
+              // 기저율이 낮은 모델이라 고정 임계값 대신 OOS 확률 분포의 상위 분위를 쓴다.
+              thresholds: quantileThresholds(result.oos.probabilities).map((value) => Math.round(value * 1000) / 1000),
+            },
+          );
+          const sortedP = [...result.oos.probabilities].sort((a, b) => a - b);
+          const matched = result.oos.timestamps.filter((ts) => candles.some((c) => c.ts === ts)).length;
+          // '돈이 된 구간'을 고른다: 거래 30건 이상 중 기대값 최대. 없으면 거래 최다 구간(관측용).
+          const eligible = sweep.filter((row) => row.trades >= 30);
+          const chosen = (eligible.length ? eligible : sweep)
+            .slice()
+            .sort((a, b) => (b.expectancyPct ?? -999) - (a.expectancyPct ?? -999))[0] ?? null;
+          backtestSummary = chosen ? {
+            marketKey,
+            costBps,
+            costApproved: cost.costApproved,
+            horizon: options.horizon,
+            chosenThreshold: chosen.threshold,
+            trades: chosen.trades,
+            winRate: chosen.winRate,
+            avgGrossPct: chosen.avgGrossPct,
+            expectancyPct: chosen.expectancyPct,
+            profitFactor: chosen.profitFactor,
+            maxDrawdownPct: chosen.maxDrawdownPct,
+            verdict: chosen.verdict,
+            sweep: sweep.map((row) => ({
+              threshold: row.threshold,
+              trades: row.trades,
+              winRate: row.winRate,
+              expectancyPct: row.expectancyPct,
+              profitFactor: row.profitFactor,
+              maxDrawdownPct: row.maxDrawdownPct,
+              verdict: row.verdict,
+            })),
+            at: new Date().toISOString(),
+          } : null;
+          backtestReport = {
+            chosen,
+            diagnostics: {
+              matchedTimestamps: matched,
+              oosTimestamps: result.oos.timestamps.length,
+              probMin: sortedP[0] ?? null,
+              probMedian: sortedP[Math.floor(sortedP.length / 2)] ?? null,
+              probMax: sortedP.at(-1) ?? null,
+              probOver05: sortedP.filter((v) => v >= 0.5).length,
+              qualifying0846: result.oos.probabilities.filter((v) => v >= 0.846).length,
+              firstProbs: result.oos.probabilities.slice(0, 5).map((v) => Math.round(v * 1000) / 1000),
+              firstTs: result.oos.timestamps.slice(0, 3),
+            },
+            marketKey,
+            costBps,
+            costApproved: cost.costApproved,
+            costNote: cost.note,
+            tableSha256: cost.tableSha256,
+            oosSamples: result.oos.probabilities.length,
+            sweep,
+          };
+        }
+        await appendMlRecord(options.outFile, { ...result.record, backtest: backtestSummary });
         summary.push({
+          backtest: backtestReport,
           label,
           ok: true,
           candles: candles.length,
@@ -179,6 +308,8 @@ async function main(): Promise<void> {
           liftTop10: result.record.pooledLiftTop10,
           verdict: result.record.verdict,
           reasons: result.record.reasons,
+          ensemble: result.record.ensemble ?? null,
+          calibration: result.calibrationNote,
           topFeatures: result.topFeatures.map((row) => `${row.feature}:${row.weight.toFixed(3)}`),
         });
       } catch (error) {
