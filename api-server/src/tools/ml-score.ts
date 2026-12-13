@@ -198,9 +198,11 @@ async function main(): Promise<void> {
     candidates: qualified,
     ranked: candidates.slice(0, limit),
     skipped: skipped.slice(0, 10),
-    note: qualified.length
-      ? '관측 후보입니다. 수익이 증명되지 않았고 주문 지시가 아닙니다.'
-      : '오늘은 임계값을 넘는 후보가 없습니다(억지 추천 금지).',
+    note: files.length === 0
+      ? '아직 이 레인에 학습된 모델이 없습니다(후보 산출 불가).'
+      : qualified.length
+        ? '관측 후보입니다. 수익이 증명되지 않았고 주문 지시가 아닙니다.'
+        : '오늘은 임계값을 넘는 후보가 없습니다(억지 추천 금지).',
   };
   await mkdir(outDir, { recursive: true });
   await writeFile(path.join(outDir, `candidates-${lane}.json`), JSON.stringify(payload, null, 2), 'utf8');
