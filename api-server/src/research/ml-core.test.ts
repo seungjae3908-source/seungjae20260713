@@ -448,3 +448,59 @@ test('관측 원장: 미결산 항목은 0으로 위장하지 않고 null 로 �
   assert.equal(summary.markets.US.avgNetPct, null);
   assert.equal(summary.markets.KR.entries, 0);
 });
+
+// ── 승격 게이트 — 표본·기간·구간 안정성 ─────────────────────────────────────
+import { evaluatePromotionGate, PROMOTION_REQUIRED_CLOSED } from '../services/ml-ledger.service';
+
+function syntheticLedger(count: number, netFn: (index: number) => number, dayStep = 1): any[] {
+  const start = Date.UTC(2026, 0, 1);
+  return Array.from({ length: count }, (_, index) => ({
+    id: `US:X:long:${index}`,
+    market: 'US',
+    symbol: 'X',
+    timeframe: '1D',
+    direction: 'long',
+    signalBarTs: new Date(start + index * dayStep * 86_400_000).toISOString(),
+    probability: 0.9,
+    threshold: 0.8,
+    modelVerdict: 'SHADOW_READY',
+    pooledAuc: 0.6,
+    entryTs: new Date(start + index * dayStep * 86_400_000 + 60_000).toISOString(),
+    entryPrice: 100,
+    stopPct: 2,
+    takePct: 4,
+    horizonBars: 12,
+    costBps: 6,
+    status: 'EXPIRED',
+    exitTs: new Date(start + index * dayStep * 86_400_000 + 120_000).toISOString(),
+    exitPrice: 101,
+    grossPct: netFn(index),
+    netPct: netFn(index),
+    recordedAt: new Date(start).toISOString(),
+    settledAt: new Date(start).toISOString(),
+  }));
+}
+
+test('승격 게이트: 결산 100건 미만이면 성과를 말하지 않는다', () => {
+  const gate = evaluatePromotionGate(syntheticLedger(40, () => 0.5), new Date(Date.UTC(2026, 11, 1)).toISOString());
+  assert.equal(gate.verdict, 'INSUFFICIENT_SAMPLE');
+  assert.equal(gate.closed, 40);
+  assert.equal(gate.requiredClosed, PROMOTION_REQUIRED_CLOSED);
+});
+
+test('승격 게이트: 표본·기간이 차도 구간 부호가 뒤집히면 불통과', () => {
+  // 전반은 +1%, 후반은 -0.2% → 구간 선택 효과로 판정
+  const entries = syntheticLedger(120, (index) => (index < 60 ? 1 : -0.2));
+  const gate = evaluatePromotionGate(entries, new Date(Date.UTC(2026, 11, 1)).toISOString());
+  assert.equal(gate.verdict, 'UNSTABLE_SEGMENTS');
+  assert.equal(gate.segments.length, 2);
+  assert.ok((gate.segments[0].avgNetPct ?? 0) > 0);
+  assert.ok((gate.segments[1].avgNetPct ?? 0) < 0);
+});
+
+test('승격 게이트: 세 조건을 모두 통과해야 PROMOTION_READY (실주문 허가는 아님)', () => {
+  const entries = syntheticLedger(120, (index) => 0.3 + (index % 5) * 0.02);
+  const gate = evaluatePromotionGate(entries, new Date(Date.UTC(2026, 11, 1)).toISOString());
+  assert.equal(gate.verdict, 'PROMOTION_READY');
+  assert.ok(gate.reasons[0].includes('모의 100건'));
+});

@@ -176,6 +176,7 @@ export interface LedgerSummary {
     maxDrawdownPct: number | null;
     lastSignalAt: string | null;
   }>;
+  gate?: LedgerPromotionGate;
   note: string;
 }
 
@@ -232,6 +233,101 @@ export function summarizeLedger(entries: readonly LedgerEntry[], now = new Date(
   };
 }
 
+export interface LedgerGateSegment {
+  label: string;
+  closed: number;
+  avgNetPct: number | null;
+}
+
+export interface LedgerPromotionGate {
+  verdict: 'INSUFFICIENT_SAMPLE' | 'INSUFFICIENT_DAYS' | 'NEGATIVE_EDGE' | 'UNSTABLE_SEGMENTS' | 'PROMOTION_READY';
+  closed: number;
+  requiredClosed: number;
+  elapsedDays: number;
+  requiredDays: number;
+  avgNetPct: number | null;
+  segments: LedgerGateSegment[];
+  reasons: string[];
+  note: string;
+}
+
+export const PROMOTION_REQUIRED_CLOSED = 100;
+export const PROMOTION_REQUIRED_DAYS = 14;
+
+/**
+ * 승격 게이트 — 표본·기간·구간 안정성 세 조건을 모두 통과해야 다음 단계(모의 100건)로 간다.
+ *
+ * 규칙:
+ *  - 결산 100건 미만이면 성과를 말하지 않는다(INSUFFICIENT_SAMPLE).
+ *  - 첫 신호로부터 14일 미만이면 시장 국면 1개만 본 것이므로 판정하지 않는다.
+ *  - 전반/후반 구간의 평균 순손익 부호가 다르면 구간 선택 효과로 보고 불통과 처리한다.
+ *  - 통과해도 '모의 100건 + 대표 승인' 전에는 실주문 근거가 아니다.
+ */
+export function evaluatePromotionGate(
+  entries: readonly LedgerEntry[],
+  now = new Date().toISOString(),
+): LedgerPromotionGate {
+  const closedEntries = entries
+    .filter((entry) => entry.netPct != null && ['TAKE', 'STOP', 'EXPIRED'].includes(entry.status))
+    .sort((a, b) => (a.signalBarTs < b.signalBarTs ? -1 : 1));
+  const closed = closedEntries.length;
+  const nets = closedEntries.map((entry) => entry.netPct as number);
+  const avgNetPct = closed ? Math.round((nets.reduce((a, b) => a + b, 0) / closed) * 1000) / 1000 : null;
+  const firstStamp = entries.length
+    ? [...entries].sort((a, b) => (a.signalBarTs < b.signalBarTs ? -1 : 1))[0].signalBarTs
+    : null;
+  const elapsedDays = firstStamp
+    ? Math.floor((Date.parse(now) - Date.parse(firstStamp)) / 86_400_000)
+    : 0;
+
+  const segmentOf = (label: string, slice: readonly LedgerEntry[]): LedgerGateSegment => {
+    const values = slice.map((entry) => entry.netPct).filter((value): value is number => value != null);
+    return {
+      label,
+      closed: values.length,
+      avgNetPct: values.length ? Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 1000) / 1000 : null,
+    };
+  };
+  // 구간 안정성: 결산을 시간순으로 전반/후반으로 나눠 부호를 비교한다(상승/하락 국면 대용).
+  const half = Math.floor(closed / 2);
+  const segments: LedgerGateSegment[] = closed >= 4
+    ? [segmentOf('전반', closedEntries.slice(0, half)), segmentOf('후반', closedEntries.slice(half))]
+    : [];
+
+  const reasons: string[] = [];
+  let verdict: LedgerPromotionGate['verdict'];
+  if (closed < PROMOTION_REQUIRED_CLOSED) {
+    verdict = 'INSUFFICIENT_SAMPLE';
+    reasons.push(`결산 ${closed}/${PROMOTION_REQUIRED_CLOSED}건 — 표본 부족`);
+  } else if (elapsedDays < PROMOTION_REQUIRED_DAYS) {
+    verdict = 'INSUFFICIENT_DAYS';
+    reasons.push(`경과 ${elapsedDays}/${PROMOTION_REQUIRED_DAYS}일 — 기간 부족`);
+  } else if ((avgNetPct ?? 0) <= 0) {
+    verdict = 'NEGATIVE_EDGE';
+    reasons.push(`건당 평균 ${avgNetPct}% — 비용 차감 후 엣지 없음`);
+  } else if (segments.length === 2
+    && (segments.some((segment) => segment.avgNetPct == null || segment.avgNetPct <= 0)
+      || Math.sign(segments[0].avgNetPct as number) !== Math.sign(segments[1].avgNetPct as number))) {
+    verdict = 'UNSTABLE_SEGMENTS';
+    reasons.push(`전반 ${segments[0].avgNetPct}% / 후반 ${segments[1].avgNetPct}% — 구간 선택 효과 의심`);
+  } else {
+    verdict = 'PROMOTION_READY';
+    reasons.push('표본·기간·구간 조건 통과 — 다음 단계는 모의 100건 + 대표 승인');
+  }
+
+  return {
+    verdict,
+    closed,
+    requiredClosed: PROMOTION_REQUIRED_CLOSED,
+    elapsedDays,
+    requiredDays: PROMOTION_REQUIRED_DAYS,
+    avgNetPct,
+    segments,
+    reasons,
+    note: '승격 게이트는 실주문 허가가 아닙니다. 통과해도 모의 100건과 대표 승인이 남아 있습니다.',
+  };
+}
+
 export async function readLedger(filePath: string): Promise<LedgerEntry[]> {
   let text = '';
   try {
@@ -258,7 +354,8 @@ export async function persistLedger(dir: string, entries: readonly LedgerEntry[]
   await mkdir(dir, { recursive: true });
   await writeFile(path.join(dir, 'ledger.jsonl'), entries.map((entry) => JSON.stringify(entry)).join('\n') + (entries.length ? '\n' : ''), 'utf8');
   const summary = summarizeLedger(entries);
-  await writeFile(path.join(dir, 'ledger-summary.json'), JSON.stringify(summary, null, 2), 'utf8');
+  const payload = { ...summary, gate: evaluatePromotionGate(entries, summary.generatedAt) };
+  await writeFile(path.join(dir, 'ledger-summary.json'), JSON.stringify(payload, null, 2), 'utf8');
 }
 
 export async function appendNewEntries(filePath: string, entries: readonly LedgerEntry[]): Promise<void> {

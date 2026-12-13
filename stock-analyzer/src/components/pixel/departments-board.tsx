@@ -1399,7 +1399,11 @@ async function mlCandidateLine(): Promise<string> {
 /** 관측 원장 한 줄 — 10분 틱이 남긴 실제 기록만 읽는다. 결산 전에는 승률을 —로 둔다. */
 async function mlLedgerLine(): Promise<string> {
   const body = await readJson('/api/research/ml/ledger', new AbortController().signal, 6000) as
-    | { totalEntries?: unknown; open?: unknown; closed?: unknown; markets?: Record<string, Record<string, unknown>> }
+    | {
+      totalEntries?: unknown; open?: unknown; closed?: unknown;
+      markets?: Record<string, Record<string, unknown>>;
+      gate?: Record<string, unknown>;
+    }
     | null;
   if (!body) return '확인 불가(응답 없음)';
   const total = num(body.totalEntries) ?? 0;
@@ -1420,7 +1424,18 @@ async function mlLedgerLine(): Promise<string> {
       return `${lane} 승률 ${winRate == null ? '—' : `${(winRate * 100).toFixed(0)}%`} · 건당 ${avg == null ? '—' : `${avg > 0 ? '+' : ''}${avg.toFixed(3)}%`}`;
     }).join(' / ')
     : '결산 0건 — 승률·기대값 판정 불가';
-  return `누적 ${total}건 · 결산 ${closed} · 진행 ${open} · ${perMarket} / ${performance}`;
+  const gate = (body.gate ?? null) as Record<string, unknown> | null;
+  const gateLabel: Record<string, string> = {
+    INSUFFICIENT_SAMPLE: '표본 부족',
+    INSUFFICIENT_DAYS: '기간 부족',
+    NEGATIVE_EDGE: '엣지 없음',
+    UNSTABLE_SEGMENTS: '구간 불안정',
+    PROMOTION_READY: '조건 통과(모의 100건·대표 승인 필요)',
+  };
+  const gateText = gate
+    ? ` / 게이트 ${gateLabel[String(gate.verdict)] ?? String(gate.verdict)} (결산 ${num(gate.closed) ?? 0}/${num(gate.requiredClosed) ?? 100} · 경과 ${num(gate.elapsedDays) ?? 0}/${num(gate.requiredDays) ?? 14}일)`
+    : '';
+  return `누적 ${total}건 · 결산 ${closed} · 진행 ${open} · ${perMarket} / ${performance}${gateText}`;
 }
 
 function StatusDot({ tone }: { tone: Tone }) {

@@ -61,7 +61,22 @@ export function buildLedgerMessage(input: {
     lines.push('신규 신호 없음 (임계값 통과 0건)');
   }
   lines.push('');
-  lines.push(`누적 결산 ${summary.closed}건 · 진행 ${summary.open}건 · 승격 기준 100건`);
+  const gate = summary.gate;
+  if (gate) {
+    const label: Record<string, string> = {
+      INSUFFICIENT_SAMPLE: '표본 부족',
+      INSUFFICIENT_DAYS: '기간 부족',
+      NEGATIVE_EDGE: '엣지 없음',
+      UNSTABLE_SEGMENTS: '구간 불안정',
+      PROMOTION_READY: '조건 통과(모의 100건·대표 승인 필요)',
+    };
+    const segments = gate.segments.length === 2
+      ? ` · 전반 ${gate.segments[0].avgNetPct ?? '—'}% / 후반 ${gate.segments[1].avgNetPct ?? '—'}%`
+      : '';
+    lines.push(`승격 게이트 · ${label[gate.verdict] ?? gate.verdict} (결산 ${gate.closed}/${gate.requiredClosed}건 · 경과 ${gate.elapsedDays}/${gate.requiredDays}일${segments})`);
+  } else {
+    lines.push(`누적 결산 ${summary.closed}건 · 진행 ${summary.open}건 · 승격 기준 100건`);
+  }
   return lines.join('\n');
 }
 

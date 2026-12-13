@@ -28,23 +28,39 @@ if [ -f "$OUT" ]; then
   fi
 fi
 
-# 4시장 유니버스 — 30분마다 2개씩, 12슬롯(6시간)이면 전 종목 한 바퀴.
+# 4시장 유니버스 — 30분마다 3개씩 21슬롯 순환.
 UNIVERSE=(
+  # 해외주식 1D (30)
+  "US:NVDA:1D" "US:AAPL:1D" "US:MSFT:1D" "US:AMD:1D" "US:TSLA:1D"
+  "US:META:1D" "US:AMZN:1D" "US:GOOGL:1D" "US:NFLX:1D" "US:AVGO:1D"
+  "US:INTC:1D" "US:QCOM:1D" "US:MU:1D" "US:ORCL:1D" "US:CRM:1D"
+  "US:ADBE:1D" "US:PYPL:1D" "US:SHOP:1D" "US:UBER:1D" "US:PLTR:1D"
+  "US:COIN:1D" "US:JPM:1D" "US:BAC:1D" "US:XOM:1D" "US:CVX:1D"
+  "US:WMT:1D" "US:COST:1D" "US:DIS:1D" "US:NKE:1D" "US:BA:1D"
+  # 국내주식 1D (12)
   "KR:005930:1D" "KR:000660:1D" "KR:035420:1D" "KR:005380:1D"
-  "KR:051910:1D" "KR:207940:1D" "US:NVDA:1D" "US:AAPL:1D"
-  "US:MSFT:1D" "US:AMD:1D" "US:TSLA:1D" "US:META:1D"
-  "US:AMZN:1D" "US:GOOGL:1D" "UPBIT:KRW-BTC:4H" "UPBIT:KRW-ETH:4H"
-  "UPBIT:KRW-SOL:4H" "UPBIT:KRW-XRP:4H" "BITGET:BTCUSDT:1H" "BITGET:ETHUSDT:1H"
-  "BITGET:SOLUSDT:1H" "BITGET:XRPUSDT:1H"
+  "KR:051910:1D" "KR:207940:1D" "KR:005490:1D" "KR:012330:1D"
+  "KR:006400:1D" "KR:068270:1D" "KR:035720:1D" "KR:105560:1D"
+  # 국내주식 1H — 왕복 33bps 돌파 실험(1D 에서는 비용에 막혔다)
+  "KR:005930:1H" "KR:035420:1H" "KR:000660:1H"
+  # 코인현물 4H (8) — 1D 는 2026-12-14 실측에서 비용 차감 후 순기대 음수로 종결
+  "UPBIT:KRW-BTC:4H" "UPBIT:KRW-ETH:4H" "UPBIT:KRW-SOL:4H" "UPBIT:KRW-XRP:4H"
+  "UPBIT:KRW-DOGE:4H" "UPBIT:KRW-ADA:4H" "UPBIT:KRW-AVAX:4H" "UPBIT:KRW-LINK:4H"
+  # 코인선물 1H (8) — 롱·숏 동시 학습
+  "BITGET:BTCUSDT:1H" "BITGET:ETHUSDT:1H" "BITGET:SOLUSDT:1H" "BITGET:XRPUSDT:1H"
+  "BITGET:DOGEUSDT:1H" "BITGET:ADAUSDT:1H" "BITGET:AVAXUSDT:1H" "BITGET:LINKUSDT:1H"
 )
 
-SLOT=$(( ($(date +%s) / 1800) % 12 ))
+# 30분 슬롯마다 3종목 → 61종목이면 약 10.5시간에 한 바퀴(24시간 내내 순환).
+SLOTS=21
+SLOT=$(( ($(date +%s) / 1800) % SLOTS ))
 COUNT=${#UNIVERSE[@]}
+PER_SLOT=3
 
 cd "$ROOT/api-server" || exit 1
 
-for offset in 0 1; do
-  IDX=$(( (SLOT * 2 + offset) % COUNT ))
+for offset in $(seq 0 $((PER_SLOT - 1))); do
+  IDX=$(( (SLOT * PER_SLOT + offset) % COUNT ))
   ITEM=${UNIVERSE[$IDX]}
   MARKET=${ITEM%%:*}
   REST=${ITEM#*:}
