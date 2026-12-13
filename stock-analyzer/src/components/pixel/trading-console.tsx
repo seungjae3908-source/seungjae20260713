@@ -362,6 +362,7 @@ export function TradingConsole({
   const runState = autoRun?.state ?? null;
   const running = autoRun?.running === true;
   // 4시장은 각자 작동/종료한다. 이 탭의 상태만 본다(다른 시장 상태를 섞지 않는다).
+  const laneLive = autoRun?.markets?.[lane.policyKey]?.lane === 'live';
   const laneRunning = autoRun?.markets?.[lane.policyKey]?.enabled === true
     && status?.policy?.automaticEnabled === true
     && !(status?.policy?.emergencyStopped || status?.policy?.newEntriesStopped);
@@ -911,6 +912,7 @@ export function TradingConsole({
         right={(
           <>
             <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>{lane.label}</span>
+            <PixelChip tone={laneLive ? 'ok' : 'idle'}>{laneLive ? '실거래' : '모의'}</PixelChip>
             {laneAutoPositions.length ? (
               <span data-testid="chart-auto-entry">
                 <PixelChip tone="warn">{`자동 진입 ${laneAutoPositions.length}`}</PixelChip>
