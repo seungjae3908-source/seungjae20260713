@@ -3391,13 +3391,28 @@ export class SupabaseMemberAutoTradingBackgroundSource implements MemberAutoTrad
       console.error('[member-auto-trading-background] live scoped readiness blocked', {
         errorCode: 'LIVE_SCOPED_READINESS_BLOCKED',
         conditions,
-        snapshots: liveSnapshots.map((snapshot) => ({
-          provider: snapshot?.provider ?? null,
-          connected: snapshot?.connected ?? null,
-          stale: snapshot?.stale ?? null,
-          status: snapshot?.status ?? null,
-          errorCode: snapshot?.errorCode ?? null,
-        })),
+        snapshots: liveSnapshots.map((snapshot) => {
+          // 어떤 격리 조건이 스냅샷을 거부했는지 1줄로 남긴다.
+          let isolationError: string | null = null;
+          try {
+            assertAutomaticLiveSnapshotIsolation(snapshot, owned,
+              maximumSingleEntryKrw === PRODUCTION_ADMIN_MAX_SINGLE_ENTRY_KRW
+                ? PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE : PRODUCTION_MEMBER_MAX_BITGET_LEVERAGE);
+          } catch (error) {
+            isolationError = error instanceof Error ? error.message.split(':')[0]! : 'UNKNOWN';
+          }
+          return {
+            provider: snapshot?.provider ?? null,
+            connected: snapshot?.connected ?? null,
+            stale: snapshot?.stale ?? null,
+            status: snapshot?.status ?? null,
+            errorCode: snapshot?.errorCode ?? null,
+            positionMode: (snapshot as { positionMode?: unknown })?.positionMode ?? null,
+            openOrders: Array.isArray(snapshot?.openOrders) ? snapshot.openOrders.length : null,
+            positions: Array.isArray(snapshot?.positions) ? snapshot.positions.length : null,
+            isolationError,
+          };
+        }),
       });
     }
     return ready;
