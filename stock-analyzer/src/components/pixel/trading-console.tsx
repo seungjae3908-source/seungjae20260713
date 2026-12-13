@@ -327,8 +327,8 @@ export function TradingConsole({
       if (!response.ok) throw new Error('자동매매 상태를 확인할 수 없습니다.');
       return await response.json() as TradeAutomationStatus;
     },
-    staleTime: 10_000,
-    refetchInterval: 30_000,
+    staleTime: 5_000,
+    refetchInterval: 12_000,
     refetchOnWindowFocus: true,
     retry: 1,
   });
@@ -350,8 +350,8 @@ export function TradingConsole({
         }>;
       };
     },
-    staleTime: 10_000,
-    refetchInterval: 30_000,
+    staleTime: 5_000,
+    refetchInterval: 12_000,
     refetchOnWindowFocus: true,
     retry: 1,
   });
@@ -361,6 +361,10 @@ export function TradingConsole({
   const autoRun = resolveAutoRun(status);
   const runState = autoRun?.state ?? null;
   const running = autoRun?.running === true;
+  // 4시장은 각자 작동/종료한다. 이 탭의 상태만 본다(다른 시장 상태를 섞지 않는다).
+  const laneRunning = autoRun?.markets?.[lane.policyKey]?.enabled === true
+    && status?.policy?.automaticEnabled === true
+    && !(status?.policy?.emergencyStopped || status?.policy?.newEntriesStopped);
 
   // 차트 상단 개인화: 현재 로그인 회원의 자동 진입 포지션만 사용한다.
   const activePositions = activePositionsQuery.data?.items ?? [];
@@ -1194,7 +1198,7 @@ export function TradingConsole({
             </p>
           ) : null}
           <TradingDashboard
-            running={running}
+            running={laneRunning}
             runBusy={runBusy}
             statusLoading={statusQuery.isLoading}
             capitalKrw={policy?.totalCapitalKrw ?? null}
@@ -1211,9 +1215,11 @@ export function TradingConsole({
           />
           {/* 자동매매 제어는 화면 맨 아래 한 곳, 버튼 1개로 통일했다. */}
           <MarketRunControls
-            running={running}
+            running={laneRunning}
             blocked={Boolean(policy?.emergencyStopped || policy?.newEntriesStopped)}
-            onChanged={() => { void statusQuery.refetch(); }}
+            market={lane.policyKey}
+            laneLabel={lane.label}
+            onChanged={() => { void statusQuery.refetch(); void activePositionsQuery.refetch(); }}
           />
         </>
       ) : null}

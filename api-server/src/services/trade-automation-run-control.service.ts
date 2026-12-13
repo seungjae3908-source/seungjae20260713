@@ -387,9 +387,10 @@ export async function startAutoRunMarket(repository: TradingRepository, userId: 
 }): Promise<StartAutoRunMarketResult> {
   const now = input.now ?? new Date();
   const market = input.market;
-  if (isStockAssetClass(market)) {
-    return { ok: false, status: 409, error: 'STOCK_LIVE_TRADING_BLOCKED', market };
-  }
+  // 주식 레인도 시장별로 작동/종료할 수 있다(2026-12-13 대표 결정).
+  // 실주문 여부는 아래 isLive(서버 실거래 게이트·연결검증·허용목록)가 결정하고,
+  // 게이트가 닫혀 있으면 그 시장은 자동모의매매로만 돈다. 즉 이 함수가
+  // 주식 실주문을 직접 열지 않는다.
   const [current, persistentGlobalStop, { control }] = await Promise.all([
     repository.getPolicy(userId),
     repository.getGlobalEmergencyStop(),
@@ -471,9 +472,11 @@ export async function stopAutoRunMarket(repository: TradingRepository, userId: s
   const audit = await recordAutoRunChange(repository, {
     userId,
     action: input.auditAction ?? 'STOP',
-    reason: input.reason ?? 'MEMBER_STOP_MARKET',
+    reason: input.reason ?? `MEMBER_STOP_MARKET:${market}`,
     actor: 'member',
-    lanes: autoRunMarketLanes(current, input.isLive),
+    // 변경 후 상태를 남긴다. 변경 전 상태를 남기면 이 시장이 계속 ON 으로
+    // 보여 회차(작동~종료)가 닫히지 않는다.
+    lanes: autoRunMarketLanes(policy, input.isLive),
     control,
     now,
   });

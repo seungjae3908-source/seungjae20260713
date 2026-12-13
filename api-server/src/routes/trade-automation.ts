@@ -79,7 +79,10 @@ import {
 } from '../services/member-trading-stop.service';
 import { liveConnectionVerificationAllowsReducingExit, liveConnectionVerificationFresh } from '../services/live-connection-verification.service';
 import {
+  MEMBER_ASSET_CLASS_CAP_KRW,
+  MEMBER_ORDER_LIMIT_MAX_KRW,
   enforceMemberTradingPolicy,
+  limitFromCapital,
   resumeMemberTradingPolicy,
 } from '../services/trade-automation-policy-guard.service';
 import { spotLiveRuntimeStatus } from '../services/spot-live-limited-capability.service';
@@ -358,6 +361,7 @@ type EntryOrderCancellation = {
 
 async function cancelOpenEntryOrders(
   repository: TradingRepository, userId: string, summary: EntryOrderCancellation,
+  onlyMarket?: TradingAssetClass,
 ) {
   const cancellation = new TradeCancelReconciliationService(repository);
   for (const order of await repository.listOrders(userId)) {
@@ -366,6 +370,8 @@ async function cancelOpenEntryOrders(
       const plan = await repository.getPlan(userId, order.planId);
       if (!plan) throw new Error('TRADE_PLAN_NOT_FOUND');
       if (!isEntryOrderPlan(plan)) { summary.protectiveExitOrdersKept += 1; continue; }
+      // 시장별 종료: 그 시장 계획의 주문만 취소한다.
+      if (onlyMarket && tradingAssetClassForPlan(plan) !== onlyMarket) continue;
       const canceled = await cancellation.cancel(userId, plan, order);
       if (canceled.state === 'CANCELED') summary.entryOrdersCanceled += 1;
       else summary.entryOrderCancelsPending += 1;
@@ -1910,7 +1916,23 @@ router.put('/policy', async (req: AuthenticatedRequest, res) => {
       candidate.exchangeEnabled = { bitget: false, upbit: false, kiwoom: false, toss: false };
       candidate.enabledAssets = { bitget: [], upbit: [], kiwoom: [], toss: [] };
     }
-    const policy = enforceMemberTradingPolicy(candidate, current);
+    const enforced = enforceMemberTradingPolicy(candidate, current);
+    // 1회/종목당 한도는 대표님이 입력한 총자금에 비례해 올린다(2026-12-13 결정).
+    // - 종목당 5%(최소 1만원), 1회 10%(최소 1만원)
+    // - 역할 기본 상한(회원 50만원·관리자 100만원)과 절대 상한은 그대로 지킨다.
+    // - 이미 저장된 값이 더 크면 그 값을 유지한다(한도를 임의로 낮추지 않는다).
+    const capitalKrw = Number.isFinite(enforced.totalCapitalKrw) ? enforced.totalCapitalKrw : 0;
+    const policy = {
+      ...enforced,
+      maxOrderKrw: Math.min(maximumSingleEntryKrw(req), Math.max(
+        enforced.maxOrderKrw,
+        limitFromCapital(capitalKrw, 0.10, 10_000, MEMBER_ORDER_LIMIT_MAX_KRW),
+      )),
+      maxInstrumentKrw: Math.min(MEMBER_ASSET_CLASS_CAP_KRW, Math.max(
+        enforced.maxInstrumentKrw,
+        limitFromCapital(capitalKrw, 0.05, 10_000, MEMBER_ASSET_CLASS_CAP_KRW),
+      )),
+    };
     await repository.savePolicy(userId, policy);
     await recordAutoRunPolicyToggle(repository, userId, { before: current, after: policy, isLive: autoRunLiveResolver });
     return res.json({
@@ -2510,15 +2532,40 @@ router.post('/run', async (req: AuthenticatedRequest, res) => {
     }
     if (scopedMarket) {
       if (req.body.running === false) {
+        // 종료 = ①이 시장 신규 진입 중지 ②그 시장의 자동매매 미체결만 취소
+        // ③보유 포지션 유지 ④해당 레인 실거래 게이트 해제. 다른 시장은 손대지 않는다.
         const stopped = await stopAutoRunMarket(repository, userId, {
-          market: scopedMarket, isLive: autoRunLiveResolver, reason: 'MEMBER_STOP_MARKET',
+          market: scopedMarket, isLive: autoRunLiveResolver, reason: `MEMBER_STOP_MARKET:${scopedMarket}`,
         });
+        const cancellation = await cancelOpenEntryOrders(repository, userId, emptyEntryOrderCancellation(), scopedMarket)
+          .catch(() => emptyEntryOrderCancellation());
+        // 코인 레인만 무장에서 뺀다. (주식은 무장 파일을 쓰지 않는다)
+        let armRemoved: string[] = [];
+        if (scopedMarket === 'crypto_spot' || scopedMarket === 'crypto_futures') {
+          const armKey = scopedMarket === 'crypto_spot' ? 'CRYPTO_SPOT' : 'CRYPTO_FUTURES';
+          const before = await repository.getPolicy(userId).catch(() => null);
+          const arm = normalizeCryptoLiveArm(before?.cryptoLiveArm ?? null);
+          if (arm && arm.markets.includes(armKey as any)) {
+            const markets = arm.markets.filter((market) => market !== armKey);
+            await repository.savePolicy(userId, {
+              ...(before as any),
+              cryptoLiveArm: markets.length ? { ...arm, markets } : null,
+            });
+            armRemoved = [armKey];
+          }
+        }
         return res.json({
           ok: true, running: false, market: scopedMarket,
           stillRunningMarkets: stopped.stillRunningMarkets,
           policy: stopped.policy,
           auditRecorded: stopped.auditRecorded, auditStorage: stopped.auditStorage,
-          orderSubmitted: false, liveGateChangedByThisRequest: false,
+          entryOrdersCanceled: cancellation.entryOrdersCanceled,
+          entryOrderCancelsPending: cancellation.entryOrderCancelsPending,
+          entryOrderCancelFailures: cancellation.entryOrderCancelFailures,
+          manualOrdersKept: cancellation.manualOrdersKept,
+          positionsKept: true,
+          liveArmMarketsRemoved: armRemoved,
+          orderSubmitted: false, liveGateChangedByThisRequest: armRemoved.length > 0,
         });
       }
       const started = await startAutoRunMarket(repository, userId, {

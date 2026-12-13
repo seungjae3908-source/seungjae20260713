@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_TRADING_POLICY } from './trade-automation.types';
 import { normalizeTradingPolicy } from './trade-automation-risk.service';
-import { enforceMemberTradingPolicy } from './trade-automation-policy-guard.service';
+import { MEMBER_ASSET_CLASS_CAP_KRW, MEMBER_ORDER_LIMIT_MAX_KRW, enforceMemberTradingPolicy, limitFromCapital } from './trade-automation-policy-guard.service';
 
 function normalized(overrides: Record<string, unknown> = {}) {
   return normalizeTradingPolicy({
@@ -90,4 +90,16 @@ test('member policy save may tighten hidden safety limits further', () => {
   assert.equal(enforced.minStrategySampleSize, 150);
   assert.equal(enforced.minProfitFactor, 1.6);
   assert.equal(enforced.maxEstimatedSlippagePercent, 0.08);
+});
+
+test('총자금에서 산정하는 1회·종목당 한도는 자본에 비례하고 절대 상한을 지킨다', () => {
+  // 정책 저장 라우트가 이 함수로 한도를 산정한다(대표 결정 2026-12-13).
+  assert.equal(limitFromCapital(1_000_000, 0.05, 10_000, MEMBER_ASSET_CLASS_CAP_KRW), 50_000);
+  assert.equal(limitFromCapital(1_000_000, 0.10, 10_000, MEMBER_ORDER_LIMIT_MAX_KRW), 100_000);
+  assert.equal(limitFromCapital(4_000_000, 0.05, 10_000, MEMBER_ASSET_CLASS_CAP_KRW), 200_000);
+  assert.equal(limitFromCapital(4_000_000, 0.10, 10_000, MEMBER_ORDER_LIMIT_MAX_KRW), 400_000);
+  // 자본이 커도 절대 상한을 넘지 않고, 작아도 최소 1만원 아래로 내려가지 않는다.
+  assert.equal(limitFromCapital(100_000_000, 0.05, 10_000, MEMBER_ASSET_CLASS_CAP_KRW), 1_000_000);
+  assert.equal(limitFromCapital(100_000_000, 0.10, 10_000, MEMBER_ORDER_LIMIT_MAX_KRW), 2_000_000);
+  assert.equal(limitFromCapital(1_000, 0.10, 10_000, MEMBER_ORDER_LIMIT_MAX_KRW), 10_000);
 });

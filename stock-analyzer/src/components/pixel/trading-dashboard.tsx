@@ -25,6 +25,7 @@ type JournalPosition = {
   quantity: number | null; averageEntryPrice: number | null; marketValue: number | null;
   unrealizedPnl: number | null; unrealizedPnlPercent: number | null; leverage: number | null;
   currency: string | null; ownership: string | null;
+  stopPrice?: number | null; targetPrices?: number[];
 };
 
 type JournalResponse = {
@@ -40,7 +41,9 @@ type JournalResponse = {
     recent24hCount: number; runningSince: string | null; runningMs: number | null;
     startCapitalKrw: number | null; totalCapitalKrw: number | null; sampleNote: string | null;
   };
-  positions: { items: JournalPosition[]; blocker: string | null; unreconcilablePlanCount?: number | null; readOnly: boolean };
+  positions: { items: JournalPosition[]; blocker: string | null; count?: number; unreconcilablePlanCount?: number | null; readOnly: boolean };
+  session?: { id: string; startedAt: string; endedAt: string | null; status: 'OPEN' | 'CLOSED'; stopReason: string | null; tradeCount: number } | null;
+  sessions?: Array<{ id: string; startedAt: string; endedAt: string | null; status: 'OPEN' | 'CLOSED'; stopReason: string | null }>;
   trades: JournalTrade[];
   journalBlockers?: string[];
 };
@@ -102,6 +105,10 @@ function Metric({ label, value, note, tone }: { label: string; value: string; no
 export function TradingDashboard(props: TradingDashboardProps) {
   const { statusLoading, capitalKrw, marketLabel, onOpenSettings, blocked, onResumed, marketKey } = props;
   const [page, setPage] = useState(1);
+  // 회차(작동~종료) 선택: null 이면 현재/최근 회차.
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [sessionsOpen, setSessionsOpen] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(false);
   const [resumeBusy, setResumeBusy] = useState(false);
   const [resumeNotice, setResumeNotice] = useState('');
 
@@ -127,14 +134,17 @@ export function TradingDashboard(props: TradingDashboardProps) {
   }, [resumeBusy, onResumed]);
 
   const journalQuery = useQuery({
-    queryKey: ['trade-journal-dashboard', page, marketKey],
+    queryKey: ['trade-journal-dashboard', page, marketKey, sessionId],
     queryFn: async () => {
-      const response = await authorizedFetch(`/api/trade-automation/journal-dashboard?page=${page}&pageSize=10&market=${marketKey}`, { cache: 'no-store' });
+      const session = sessionId ? `&session=${encodeURIComponent(sessionId)}` : '';
+      const response = await authorizedFetch(`/api/trade-automation/journal-dashboard?page=${page}&pageSize=10&market=${marketKey}${session}`, { cache: 'no-store' });
       if (!response.ok) throw new Error('매매일지를 확인할 수 없습니다.');
       return await response.json() as JournalResponse;
     },
-    staleTime: 15_000,
-    refetchInterval: 30_000,
+    staleTime: 5_000,
+    // 실거래 현황은 스스로 갱신한다(수동 새로고침 없이).
+    refetchInterval: 12_000,
+    refetchOnWindowFocus: true,
     retry: 1,
   });
 
@@ -167,58 +177,31 @@ export function TradingDashboard(props: TradingDashboardProps) {
         <p style={{ margin: '6px 0 0', fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted, lineHeight: 1.6 }}>{stats.sampleNote}</p>
       ) : null}
 
-      {/* 2) 보유 포지션 */}
-      <div style={{ marginTop: 10 }}>
+      {/* 2) 보유 포지션 — 이 시장에서 자동매매가 실제로 산 것만, 시장당 1칸 */}
+      <div style={{ marginTop: 10 }} data-testid="tdash-positions-block">
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 4 }}>
           <span style={{ fontFamily: PIXEL_SANS, fontSize: 12, fontWeight: 700, color: PIXEL.text }}>보유포지션 <span style={{ color: PIXEL.gold }}>자동</span></span>
           <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
-            {data?.positions?.blocker ? '체결 대조 준비 중' : `${data?.positions?.items?.length ?? 0}건 · ${marketLabel} · 읽기 전용`}
+            {data?.positions?.blocker ? '체결 대조 준비 중' : `${data?.positions?.items?.length ?? 0}종목 · ${marketLabel} · 실계좌 자동매수만`}
           </span>
         </div>
         {data?.positions?.items?.length ? (
-          <div className="tdash-position-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(176px, 1fr))', gap: 8 }} data-testid="tdash-positions">
-            {data.positions.items.map((row) => {
-              const up = (row.unrealizedPnl ?? 0) >= 0;
-              const tone = row.unrealizedPnl == null ? PIXEL.textMuted : up ? PIXEL.green : PIXEL.red;
-              const sideLabel = row.side === 'long' ? '롱' : row.side === 'short' ? '숏' : '—';
-              const sideTone = row.side === 'long' ? PIXEL.green : row.side === 'short' ? PIXEL.red : PIXEL.textMuted;
-              return (
-                <div
-                  key={row.key}
-                  data-testid={`tdash-position-${row.symbol ?? 'unknown'}`}
-                  style={{
-                    border: `1px solid ${tone}55`,
-                    borderLeft: `3px solid ${tone}`,
-                    background: PIXEL.shell,
-                    borderRadius: 8,
-                    padding: '8px 10px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 5,
-                    minWidth: 0,
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-                    <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: PIXEL_SANS, fontSize: 12.5, fontWeight: 800, color: PIXEL.text }}>
-                      {row.symbol ?? '—'}
-                    </span>
-                    <span style={{ borderRadius: 999, border: `1px solid ${sideTone}`, color: sideTone, padding: '0 6px', fontSize: 9.5, fontWeight: 700 }}>
-                      {sideLabel}{row.leverage ? ` ×${row.leverage}` : ''}
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 6 }}>
-                    <span style={{ fontFamily: PIXEL_MONO, fontSize: 14.5, fontWeight: 700, color: tone }}>{pct(row.unrealizedPnlPercent)}</span>
-                    <span style={{ fontFamily: PIXEL_MONO, fontSize: 11, color: tone }}>{won(row.unrealizedPnl)}</span>
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2px 8px', fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
-                    <span>수량 {num(row.quantity, 4)}</span>
-                    <span>평단 {num(row.averageEntryPrice, 2)}</span>
-                    <span>평가 {num(row.marketValue, 0)}</span>
-                    <span style={{ color: PIXEL.gold, fontWeight: 700 }}>자동</span>
-                  </div>
-                </div>
-              );
-            })}
+          <div
+            style={{ border: `1px solid ${PIXEL.line}`, borderLeft: `3px solid ${PIXEL.green}`, background: PIXEL.shell, borderRadius: 8, padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: 6 }}
+            data-testid="tdash-positions"
+          >
+            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
+              <span style={{ fontFamily: PIXEL_SANS, fontSize: 12.5, fontWeight: 800, color: PIXEL.text }}>{marketLabel} 자동 보유 {data.positions.items.length}종목</span>
+              <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>읽기 전용</span>
+            </div>
+            {data.positions.items.map((row) => (
+              <div key={row.key} data-testid={`tdash-position-${row.symbol ?? 'unknown'}`} style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr 1fr 1fr', gap: '2px 8px', borderTop: `1px dashed ${PIXEL.line}`, paddingTop: 5, fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.text }}>
+                <span style={{ fontWeight: 700 }}>{row.symbol ?? '—'}{row.leverage ? ` ×${row.leverage}` : ''}</span>
+                <span>수량 {num(row.quantity, 6)}</span>
+                <span>평단 {num(row.averageEntryPrice, 2)}</span>
+                <span style={{ color: PIXEL.gold }}>손절 {num(row.stopPrice ?? null, 0)}{row.targetPrices?.length ? ` · 목표 ${num(row.targetPrices[0]!, 0)}` : ''}</span>
+              </div>
+            ))}
           </div>
         ) : (
           <div style={{ border: `1px solid ${PIXEL.line}`, background: PIXEL.shell, padding: '14px 10px', fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted }} data-testid="tdash-positions-empty" data-positions-blocker={data?.positions?.blocker ?? ''}>
@@ -227,22 +210,25 @@ export function TradingDashboard(props: TradingDashboardProps) {
               : `이 시장(${marketLabel})에서 자동매매가 진입한 포지션이 없습니다.`}
           </div>
         )}
-        {/* 대조 불가로 제외한 기록은 숨기지 않고 수를 알린다(수량 증거가 없어 소유로 인정 불가). */}
-        {data?.positions?.unreconcilablePlanCount ? (
-          <p data-testid="tdash-positions-unreconciled" style={{ margin: '6px 0 0', fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted, lineHeight: 1.6 }}>
-            체결 수량 증거가 없어 대조에서 제외한 기록 {data.positions.unreconcilablePlanCount}건이 있습니다(보유로 계산하지 않음).
-          </p>
-        ) : null}
       </div>
 
       {/* 3) 매매내역 */}
       <div style={{ marginTop: 10 }}>
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 4 }}>
-          <span style={{ fontFamily: PIXEL_SANS, fontSize: 12, fontWeight: 700, color: PIXEL.text }}>매매내역 <span style={{ color: PIXEL.gold }}>자동</span></span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+          <span style={{ fontFamily: PIXEL_SANS, fontSize: 12, fontWeight: 700, color: PIXEL.text }}>매매일지 <span style={{ color: PIXEL.gold }}>자동</span></span>
           <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
-            {data ? `${data.total}건 · ${marketLabel} · ${data.page}페이지` : '조회 중'}
+            {data?.session
+              ? `${clock(data.session.startedAt)}~${data.session.endedAt ? clock(data.session.endedAt) : '진행 중'} · ${data.total}건`
+              : (data ? '작동 기록 없음' : '조회 중')}
           </span>
+          <span style={{ flex: 1 }} />
+          <PixelButton data-testid="tdash-sessions-open" onClick={() => setSessionsOpen(true)}>전체</PixelButton>
         </div>
+        {data?.session?.status === 'CLOSED' ? (
+          <p style={{ margin: '0 0 4px', fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
+            회차 종료({data.session.stopReason ?? '종료'}) — 요약만 표시합니다. 상세는 ‘전체’에서 회차를 선택하세요.
+          </p>
+        ) : null}
         {data?.trades?.length ? (
           <div style={SCROLL}>
             <table style={TABLE} data-testid="tdash-trades">
@@ -267,7 +253,7 @@ export function TradingDashboard(props: TradingDashboardProps) {
           </div>
         ) : (
           <p style={{ margin: 0, padding: '8px 0', fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted }}>
-            {journalQuery.isError ? '매매일지를 읽지 못했습니다.' : `이 시장(${marketLabel})에서 자동매매가 체결한 기록이 없습니다.`}
+            {journalQuery.isError ? '매매일지를 읽지 못했습니다.' : `이 회차에 ${marketLabel} 자동매매가 체결한 기록이 없습니다.`}
           </p>
         )}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 6 }}>
@@ -298,6 +284,76 @@ export function TradingDashboard(props: TradingDashboardProps) {
       ) : null}
       {resumeNotice ? (
         <p role="status" style={{ margin: '6px 0 0', fontFamily: PIXEL_MONO, fontSize: 10, lineHeight: 1.6, color: PIXEL.text }}>{resumeNotice}</p>
+      ) : null}
+
+      {/* 회차(작동~종료) 목록 — 종료된 회차의 상세는 여기서 연다. */}
+      {sessionsOpen ? (
+        <div role="dialog" aria-modal="true" data-testid="tdash-sessions-modal"
+          style={{ position: 'fixed', inset: 0, background: '#00000088', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60 }}
+          onClick={() => setSessionsOpen(false)}>
+          <div onClick={(event) => event.stopPropagation()}
+            style={{ width: 'min(520px, 92vw)', maxHeight: '76vh', overflowY: 'auto', background: PIXEL.shell, border: `1px solid ${PIXEL.line}`, borderRadius: 10, padding: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+              <h2 style={{ margin: 0, fontFamily: PIXEL_SANS, fontSize: 14, fontWeight: 800, color: PIXEL.text }}>{marketLabel} 회차 목록</h2>
+              <span style={{ flex: 1 }} />
+              <PixelButton onClick={() => setSessionsOpen(false)}>닫기</PixelButton>
+            </div>
+            {data?.sessions?.length ? data.sessions.map((row) => (
+              <button
+                key={row.id}
+                type="button"
+                data-testid={`tdash-session-${row.id}`}
+                onClick={() => { setSessionId(row.id); setPage(1); setSessionsOpen(false); setDetailOpen(true); }}
+                style={{ display: 'flex', width: '100%', alignItems: 'center', gap: 8, padding: '8px 10px', marginBottom: 6, cursor: 'pointer', textAlign: 'left', background: row.id === data.session?.id ? '#ffffff10' : 'transparent', border: `1px solid ${PIXEL.line}`, borderRadius: 6, fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.text }}
+              >
+                <span style={{ flex: 1 }}>{clock(row.startedAt)} ~ {row.endedAt ? clock(row.endedAt) : '진행 중'}</span>
+                <span style={{ color: row.status === 'OPEN' ? PIXEL.green : PIXEL.textMuted }}>{row.status === 'OPEN' ? '작동 중' : '종료'}</span>
+                <span style={{ color: PIXEL.textMuted }}>{row.stopReason ?? ''}</span>
+              </button>
+            )) : (
+              <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted }}>아직 작동 기록이 없습니다.</p>
+            )}
+          </div>
+        </div>
+      ) : null}
+
+      {/* 회차 상세 — 선택한 회차의 체결/청산 내역 */}
+      {detailOpen ? (
+        <div role="dialog" aria-modal="true" data-testid="tdash-session-detail"
+          style={{ position: 'fixed', inset: 0, background: '#00000088', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 61 }}
+          onClick={() => setDetailOpen(false)}>
+          <div onClick={(event) => event.stopPropagation()}
+            style={{ width: 'min(720px, 94vw)', maxHeight: '80vh', overflowY: 'auto', background: PIXEL.shell, border: `1px solid ${PIXEL.line}`, borderRadius: 10, padding: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+              <h2 style={{ margin: 0, fontFamily: PIXEL_SANS, fontSize: 14, fontWeight: 800, color: PIXEL.text }}>
+                회차 상세 · {data?.session ? `${clock(data.session.startedAt)} ~ ${data.session.endedAt ? clock(data.session.endedAt) : '진행 중'}` : '—'}
+              </h2>
+              <span style={{ flex: 1 }} />
+              <PixelButton onClick={() => setDetailOpen(false)}>닫기</PixelButton>
+            </div>
+            {data?.trades?.length ? (
+              <div style={{ overflowX: 'auto', border: `1px solid ${PIXEL.line}` }}>
+                <table style={TABLE}>
+                  <thead><tr>{['시간', '종목', '방향', '수량', '가격', '상태'].map((head) => <th key={head} style={TH}>{head}</th>)}</tr></thead>
+                  <tbody>
+                    {data.trades.map((row) => (
+                      <tr key={row.id}>
+                        <td style={TD}>{clock(row.time)}</td>
+                        <td style={TD}>{row.symbol}</td>
+                        <td style={TD}>{row.side ?? '—'}</td>
+                        <td style={TD}>{num(row.quantity, 6)}</td>
+                        <td style={TD}>{num(row.price, 2)}</td>
+                        <td style={TD}>{row.status}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted }}>이 회차에 체결 기록이 없습니다.</p>
+            )}
+          </div>
+        </div>
       ) : null}
     </PixelPanel>
   );

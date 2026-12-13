@@ -22392,11 +22392,11 @@ async function publicMarketContext(context2, signal) {
   if (!context2.symbol) return { selection: context2, data: { ...emptyDataDisclosure } };
   if (context2.market === "UPBIT" || context2.market === "BITGET") {
     try {
-      const crypto2 = await loadPublicCryptoAiContext(context2.market, context2.symbol, signal);
+      const crypto = await loadPublicCryptoAiContext(context2.market, context2.symbol, signal);
       return {
         selection: context2,
-        crypto: crypto2,
-        data: crypto2.disclosure
+        crypto,
+        data: crypto.disclosure
       };
     } catch (cause) {
       if (signal?.aborted) throw cause;
@@ -46603,11 +46603,11 @@ function drawdowns(initialCapital, trades) {
   }
   return { equity, equityCurve, drawdownCurve, maximumDrawdown, maximumDrawdownPercent };
 }
-function dailyReturns(initialCapital, trades, candles, crypto2) {
+function dailyReturns(initialCapital, trades, candles, crypto) {
   const pnlByDay = /* @__PURE__ */ new Map();
   for (const trade of trades) pnlByDay.set(utcDay(trade.exitTime), (pnlByDay.get(utcDay(trade.exitTime)) ?? 0) + trade.netPnl);
   const days = new Set(candles.map((candle) => utcDay(candle.timestamp)));
-  if (crypto2 && candles.length) {
+  if (crypto && candles.length) {
     const dayMs = 24 * 60 * 6e4;
     const first = Math.floor(candles[0].timestamp / dayMs) * dayMs;
     for (let time3 = first; time3 <= candles[candles.length - 1].timestamp; time3 += dayMs) days.add(utcDay(time3));
@@ -46623,9 +46623,9 @@ function dailyReturns(initialCapital, trades, candles, crypto2) {
   return returns;
 }
 function ratioStatistics(initialCapital, trades, candles, market) {
-  const crypto2 = market === "crypto-spot" || market === "crypto-futures";
-  const periodsPerYear = crypto2 ? 365 : 252;
-  const returns = dailyReturns(initialCapital, trades, candles, crypto2);
+  const crypto = market === "crypto-spot" || market === "crypto-futures";
+  const periodsPerYear = crypto ? 365 : 252;
+  const returns = dailyReturns(initialCapital, trades, candles, crypto);
   if (returns.length < 5) return { sharpe: null, sortino: null };
   const mean6 = returns.reduce((sum, value2) => sum + value2, 0) / returns.length;
   const variance = returns.reduce((sum, value2) => sum + (value2 - mean6) ** 2, 0) / (returns.length - 1);
@@ -54030,6 +54030,11 @@ function noLessThan(value2, floor) {
   return Math.max(value2, floor);
 }
 var MEMBER_ASSET_CLASS_CAP_KRW = 1e6;
+var MEMBER_ORDER_LIMIT_MAX_KRW = 2e6;
+function limitFromCapital(capitalKrw, ratio2, floorKrw, ceilingKrw) {
+  const capital = Number.isFinite(capitalKrw) && capitalKrw > 0 ? capitalKrw : 0;
+  return Math.min(ceilingKrw, Math.max(floorKrw, Math.round(capital * ratio2 / 1e3) * 1e3));
+}
 function enforceMemberTradingPolicy(candidate, current) {
   const candidateClassLimits = candidate.maxAssetClassKrw ?? DEFAULT_TRADING_POLICY.maxAssetClassKrw;
   const currentClassLimits = current.maxAssetClassKrw ?? DEFAULT_TRADING_POLICY.maxAssetClassKrw;
@@ -55081,15 +55086,9 @@ async function recordAutoRunResume(repository, userId, input) {
   });
 }
 var STOCK_ASSET_CLASSES = Object.freeze(["domestic_stock", "us_stock"]);
-function isStockAssetClass(assetClass2) {
-  return STOCK_ASSET_CLASSES.includes(assetClass2);
-}
 async function startAutoRunMarket(repository, userId, input) {
   const now = input.now ?? /* @__PURE__ */ new Date();
   const market = input.market;
-  if (isStockAssetClass(market)) {
-    return { ok: false, status: 409, error: "STOCK_LIVE_TRADING_BLOCKED", market };
-  }
   const [current, persistentGlobalStop, { control }] = await Promise.all([
     repository.getPolicy(userId),
     repository.getGlobalEmergencyStop(),
@@ -55160,9 +55159,11 @@ async function stopAutoRunMarket(repository, userId, input) {
   const audit = await recordAutoRunChange(repository, {
     userId,
     action: input.auditAction ?? "STOP",
-    reason: input.reason ?? "MEMBER_STOP_MARKET",
+    reason: input.reason ?? `MEMBER_STOP_MARKET:${market}`,
     actor: "member",
-    lanes: autoRunMarketLanes(current, input.isLive),
+    // 변경 후 상태를 남긴다. 변경 전 상태를 남기면 이 시장이 계속 ON 으로
+    // 보여 회차(작동~종료)가 닫히지 않는다.
+    lanes: autoRunMarketLanes(policy, input.isLive),
     control,
     now
   });
@@ -75439,7 +75440,7 @@ function isEntryOrderPlan(plan) {
   if (plan.reduceOnly === true) return false;
   return plan.exchange === "bitget" || plan.side === "buy";
 }
-async function cancelOpenEntryOrders(repository, userId, summary2) {
+async function cancelOpenEntryOrders(repository, userId, summary2, onlyMarket) {
   const cancellation = new TradeCancelReconciliationService(repository);
   for (const order of await repository.listOrders(userId)) {
     if (!CANCEL_RECONCILIATION_STATES.has(order.state)) continue;
@@ -75450,6 +75451,7 @@ async function cancelOpenEntryOrders(repository, userId, summary2) {
         summary2.protectiveExitOrdersKept += 1;
         continue;
       }
+      if (onlyMarket && tradingAssetClassForPlan2(plan) !== onlyMarket) continue;
       const canceled = await cancellation.cancel(userId, plan, order);
       if (canceled.state === "CANCELED") summary2.entryOrdersCanceled += 1;
       else summary2.entryOrderCancelsPending += 1;
@@ -76717,7 +76719,19 @@ router26.put("/policy", async (req2, res) => {
       candidate.exchangeEnabled = { bitget: false, upbit: false, kiwoom: false, toss: false };
       candidate.enabledAssets = { bitget: [], upbit: [], kiwoom: [], toss: [] };
     }
-    const policy = enforceMemberTradingPolicy(candidate, current);
+    const enforced = enforceMemberTradingPolicy(candidate, current);
+    const capitalKrw = Number.isFinite(enforced.totalCapitalKrw) ? enforced.totalCapitalKrw : 0;
+    const policy = {
+      ...enforced,
+      maxOrderKrw: Math.min(maximumSingleEntryKrw(req2), Math.max(
+        enforced.maxOrderKrw,
+        limitFromCapital(capitalKrw, 0.1, 1e4, MEMBER_ORDER_LIMIT_MAX_KRW)
+      )),
+      maxInstrumentKrw: Math.min(MEMBER_ASSET_CLASS_CAP_KRW, Math.max(
+        enforced.maxInstrumentKrw,
+        limitFromCapital(capitalKrw, 0.05, 1e4, MEMBER_ASSET_CLASS_CAP_KRW)
+      ))
+    };
     await repository.savePolicy(userId, policy);
     await recordAutoRunPolicyToggle(repository, userId, { before: current, after: policy, isLive: autoRunLiveResolver });
     return res.json({
@@ -77313,8 +77327,23 @@ router26.post("/run", async (req2, res) => {
         const stopped = await stopAutoRunMarket(repository, userId, {
           market: scopedMarket,
           isLive: autoRunLiveResolver,
-          reason: "MEMBER_STOP_MARKET"
+          reason: `MEMBER_STOP_MARKET:${scopedMarket}`
         });
+        const cancellation = await cancelOpenEntryOrders(repository, userId, emptyEntryOrderCancellation(), scopedMarket).catch(() => emptyEntryOrderCancellation());
+        let armRemoved = [];
+        if (scopedMarket === "crypto_spot" || scopedMarket === "crypto_futures") {
+          const armKey = scopedMarket === "crypto_spot" ? "CRYPTO_SPOT" : "CRYPTO_FUTURES";
+          const before = await repository.getPolicy(userId).catch(() => null);
+          const arm = normalizeCryptoLiveArm(before?.cryptoLiveArm ?? null);
+          if (arm && arm.markets.includes(armKey)) {
+            const markets2 = arm.markets.filter((market) => market !== armKey);
+            await repository.savePolicy(userId, {
+              ...before,
+              cryptoLiveArm: markets2.length ? { ...arm, markets: markets2 } : null
+            });
+            armRemoved = [armKey];
+          }
+        }
         return res.json({
           ok: true,
           running: false,
@@ -77323,8 +77352,14 @@ router26.post("/run", async (req2, res) => {
           policy: stopped.policy,
           auditRecorded: stopped.auditRecorded,
           auditStorage: stopped.auditStorage,
+          entryOrdersCanceled: cancellation.entryOrdersCanceled,
+          entryOrderCancelsPending: cancellation.entryOrderCancelsPending,
+          entryOrderCancelFailures: cancellation.entryOrderCancelFailures,
+          manualOrdersKept: cancellation.manualOrdersKept,
+          positionsKept: true,
+          liveArmMarketsRemoved: armRemoved,
           orderSubmitted: false,
-          liveGateChangedByThisRequest: false
+          liveGateChangedByThisRequest: armRemoved.length > 0
         });
       }
       const started2 = await startAutoRunMarket(repository, userId, {
@@ -79282,26 +79317,30 @@ var timeOf = (value2) => {
 function ratio(wins, total2) {
   return total2 > 0 ? wins / total2 * 100 : null;
 }
-function startedAtOf(control, audits) {
-  const candidate = (row5) => {
-    if (!row5 || typeof row5 !== "object") return null;
-    const record23 = row5;
-    for (const key3 of ["startedAt", "runningSince", "activatedAt", "lastStartedAt"]) {
-      const value2 = text18(record23[key3]);
-      if (value2 && Number.isFinite(Date.parse(value2))) return value2;
+function laneSessionsFromAudits(audits, lane) {
+  const rows6 = [...audits].map((row5) => ({ row: row5, at: text18(row5?.createdAt), on: lane === null ? Array.isArray(row5?.liveMarkets) && row5.liveMarkets.length > 0 || Array.isArray(row5?.paperMarkets) && row5.paperMarkets.length > 0 : Array.isArray(row5?.liveMarkets) && row5.liveMarkets.includes(lane) || Array.isArray(row5?.paperMarkets) && row5.paperMarkets.includes(lane) })).filter((entry) => entry.at && Number.isFinite(Date.parse(entry.at))).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const sessions = [];
+  let open16 = null;
+  for (const entry of rows6) {
+    if (entry.on && !open16) {
+      open16 = { startedAt: entry.at };
+      continue;
     }
-    return null;
-  };
-  const fromControl = candidate(control);
-  if (fromControl) return fromControl;
-  for (const row5 of audits) {
-    const record23 = row5;
-    const started = record23.running === true || record23.nextRunning === true || record23.action === "START";
-    if (!started) continue;
-    const value2 = candidate(record23) ?? text18(record23.at) ?? text18(record23.createdAt);
-    if (value2 && Number.isFinite(Date.parse(value2))) return value2;
+    if (!entry.on && open16) {
+      sessions.push({
+        id: `${lane ?? "all"}:${open16.startedAt}`,
+        startedAt: open16.startedAt,
+        endedAt: entry.at,
+        status: "CLOSED",
+        stopReason: text18(entry.row?.reason) ?? text18(entry.row?.action)
+      });
+      open16 = null;
+    }
   }
-  return null;
+  if (open16) {
+    sessions.push({ id: `${lane ?? "all"}:${open16.startedAt}`, startedAt: open16.startedAt, endedAt: null, status: "OPEN", stopReason: null });
+  }
+  return sessions.reverse();
 }
 router27.get("/journal-dashboard", async (req2, res) => {
   res.setHeader("Cache-Control", "no-store, max-age=0");
@@ -79317,130 +79356,149 @@ router27.get("/journal-dashboard", async (req2, res) => {
       Number.parseInt(String(req2.query.pageSize ?? String(PAGE_SIZE_DEFAULT)), 10) || PAGE_SIZE_DEFAULT
     ));
     const repository = createSupabaseTradingRepository(accessToken, memberId2);
-    const [policy, plans, orders, control] = await Promise.all([
+    const [policy, plans, orders, control, audits] = await Promise.all([
       repository.getPolicy(memberId2).catch(() => null),
       repository.listPlans(memberId2).catch(() => []),
       repository.listOrders(memberId2).catch(() => []),
-      readAutoRunControl(repository, memberId2).catch(() => ({ control: null }))
+      readAutoRunControl(repository, memberId2).catch(() => ({ control: null })),
+      readAutoRunAudit(repository, memberId2, 200).then((row5) => row5.entries).catch(() => [])
     ]);
-    const audits = await readAutoRunAudit(repository, memberId2, 20).then((row5) => row5.entries).catch(() => []);
-    let journalRecords = [];
-    let journalBlockers = [];
-    try {
-      journalRecords = await createSupabasePaperJournalRepository(accessToken, memberId2).listSnapshot(memberId2);
-    } catch (error) {
-      journalBlockers = [error instanceof Error ? error.message.split(":")[0] : "JOURNAL_UNAVAILABLE"];
-    }
-    const closed = [];
-    for (const record23 of journalRecords) {
-      const payload2 = record23?.payload ?? {};
-      if (String(payload2.status ?? "") !== "closed") continue;
-      const closedAt = text18(payload2.closedAt);
-      if (!closedAt) continue;
-      const netPnl = finite51(payload2.netPnl);
-      const notional = finite51(payload2.notionalValue);
-      const pnlPercent = netPnl != null && notional != null && notional > 0 ? netPnl / notional * 100 : null;
-      closed.push({
-        id: String(payload2.tradeId ?? payload2.id ?? record23?.id ?? crypto.randomUUID()),
-        time: closedAt,
-        market: text18(payload2.market),
-        symbol: String(payload2.symbol ?? "\uC54C \uC218 \uC5C6\uC74C").toUpperCase(),
-        side: text18(payload2.side),
-        quantity: finite51(payload2.quantity) ?? finite51(payload2.filledQuantity),
-        price: finite51(payload2.exitPrice) ?? finite51(payload2.averageFillPrice),
-        pnlKrw: netPnl,
-        pnlPercent,
-        status: "\uCCAD\uC0B0",
-        source: "PAPER_JOURNAL",
-        strategy: text18(payload2.strategyName)
-      });
-    }
+    const sessions = laneSessionsFromAudits(audits, laneFilter);
+    const requestedSession = String(req2.query.session ?? "").trim();
+    const selected2 = sessions.find((row5) => row5.id === requestedSession) ?? sessions[0] ?? null;
+    const windowStart = selected2 ? Date.parse(selected2.startedAt) : null;
+    const windowEnd = selected2?.endedAt ? Date.parse(selected2.endedAt) : null;
     const planById = new Map(plans.map((plan) => [plan.id, plan]));
+    const isExecuted = (state2, quantity3) => typeof quantity3 === "number" && Number.isFinite(quantity3) && quantity3 > 1e-8 && ["FILLED", "PARTIALLY_FILLED", "CANCELED", "CANCELLED", "EXPIRED"].includes(state2);
+    const liveTrades = [];
     for (const order of orders) {
-      if (order.state !== "FILLED") continue;
       const plan = planById.get(order.planId);
       if (!plan) continue;
+      if (plan.accountMode !== "live") continue;
       if (plan.executionMode !== "automatic") continue;
-      closed.push({
+      if (!isExecuted(String(order.state), order.filledQuantity)) continue;
+      const lane = laneOfMarket(plan.market);
+      if (laneFilter && lane !== laneFilter) continue;
+      const at = text18(order.updatedAt) ?? text18(order.createdAt) ?? (/* @__PURE__ */ new Date()).toISOString();
+      const atMs = Date.parse(at);
+      if (windowStart != null && Number.isFinite(atMs) && atMs < windowStart) continue;
+      if (windowEnd != null && Number.isFinite(atMs) && atMs > windowEnd) continue;
+      liveTrades.push({
         id: String(order.id),
-        time: String(order.updatedAt ?? order.createdAt ?? (/* @__PURE__ */ new Date()).toISOString()),
+        time: at,
         market: text18(plan.market),
         symbol: String(plan.symbol ?? "\uC54C \uC218 \uC5C6\uC74C").toUpperCase(),
         side: text18(plan.side),
-        quantity: finite51(order.filledQuantity),
-        price: finite51(order.averageFillPrice),
+        quantity: finite51(order.filledQuantity) ? order.filledQuantity : null,
+        price: finite51(order.averageFillPrice) ? order.averageFillPrice : null,
+        // 실거래 손익은 청산 체결과 비용표가 있어야 계산한다. 없으면 0 이 아니라 null(—).
         pnlKrw: null,
         pnlPercent: null,
-        status: plan.accountMode === "paper" ? "\uBAA8\uC758 \uCCB4\uACB0" : "\uC2E4 \uCCB4\uACB0",
+        status: plan.reduceOnly === true ? "\uCCAD\uC0B0" : "\uC9C4\uC785",
         source: "LIVE_ORDER",
         strategy: text18(plan.strategyName) ?? null
       });
     }
-    closed.sort((a, b) => timeOf(b.time) - timeOf(a.time));
-    const scoped2 = laneFilter ? closed.filter((trade) => laneOfMarket(trade.market) === laneFilter) : closed;
-    const pnlKnown = scoped2.filter((trade) => trade.pnlKrw != null);
-    const since24h = Date.now() - 24 * 60 * 60 * 1e3;
-    const recent = pnlKnown.filter((trade) => timeOf(trade.time) >= since24h);
+    liveTrades.sort((a, b) => timeOf(b.time) - timeOf(a.time));
+    const pnlKnown = liveTrades.filter((trade) => trade.pnlKrw != null);
     const sumOf = (rows6) => rows6.reduce((sum, trade) => sum + (trade.pnlKrw ?? 0), 0);
-    const winCount = (rows6) => rows6.filter((trade) => (trade.pnlKrw ?? 0) > 0).length;
     const totalPnl = pnlKnown.length ? sumOf(pnlKnown) : null;
     const marketCapital = laneFilter ? finite51(policy?.maxAssetClassKrw?.[laneFilter]) : null;
     const startCapitalKrw = marketCapital ?? finite51(policy?.totalCapitalKrw);
-    const startedAt = startedAtOf(control?.control, audits);
-    const runningSinceMs = startedAt ? timeOf(startedAt) : null;
-    const pageTrades = scoped2.slice((page - 1) * pageSize, page * pageSize);
+    const runningSinceMs = windowStart;
+    const runningMs = runningSinceMs == null ? null : Math.max(0, (windowEnd ?? Date.now()) - runningSinceMs);
     let positions = [];
     let positionsBlocker = null;
-    let unreconcilablePlanCount = 0;
     try {
-      const holdings = paperTradingHoldings(plans, orders, "automatic");
-      unreconcilablePlanCount = holdings.unreconcilablePlanCount ?? 0;
-      positions = (holdings.items ?? []).filter((row5) => laneFilter ? laneOfMarket(row5.market) === laneFilter : true).map((row5) => ({
-        key: String(row5.key ?? row5.symbol),
-        market: row5.market ?? null,
-        symbol: row5.symbol ?? null,
-        side: row5.side ?? null,
-        quantity: row5.quantity ?? null,
-        averageEntryPrice: row5.averageEntryPrice ?? null,
-        marketValue: row5.marketValue ?? null,
-        unrealizedPnl: row5.unrealizedPnl ?? null,
-        unrealizedPnlPercent: row5.unrealizedPnlPercent ?? null,
-        leverage: row5.leverage ?? null,
-        currency: row5.currency ?? null,
-        ownership: row5.ownership ?? null
+      const owned = activeAutomaticPositions(plans, orders);
+      const bySymbol = /* @__PURE__ */ new Map();
+      for (const item of owned) {
+        if (laneFilter && laneOfMarket(item.market) !== laneFilter) continue;
+        const key3 = String(item.symbol).toUpperCase();
+        const current = bySymbol.get(key3);
+        const quantity3 = Number(item.quantity);
+        if (!current) {
+          bySymbol.set(key3, {
+            key: key3,
+            market: item.market,
+            symbol: item.symbol,
+            side: item.side,
+            quantity: quantity3,
+            notional: quantity3 * (item.entryPrice ?? 0),
+            entryPrice: item.entryPrice,
+            stopPrice: item.stopPrice,
+            targetPrices: item.targetPrices ?? [],
+            leverage: item.leverage ?? null,
+            ownership: "AUTO"
+          });
+          continue;
+        }
+        const notional = current.notional + quantity3 * (item.entryPrice ?? 0);
+        current.quantity += quantity3;
+        current.notional = notional;
+        current.entryPrice = current.quantity > 0 ? notional / current.quantity : current.entryPrice;
+        if (item.stopPrice != null) current.stopPrice = item.stopPrice;
+        if (Array.isArray(item.targetPrices) && item.targetPrices.length) current.targetPrices = item.targetPrices;
+      }
+      positions = [...bySymbol.values()].map((row5) => ({
+        key: row5.key,
+        market: row5.market,
+        symbol: row5.symbol,
+        side: row5.side,
+        quantity: row5.quantity,
+        averageEntryPrice: row5.entryPrice,
+        marketValue: null,
+        unrealizedPnl: null,
+        unrealizedPnlPercent: null,
+        leverage: row5.leverage,
+        currency: laneFilter === "crypto_futures" || laneFilter === "us_stock" ? null : "KRW",
+        stopPrice: row5.stopPrice,
+        targetPrices: row5.targetPrices,
+        ownership: "AUTO"
       }));
     } catch (error) {
       positionsBlocker = error instanceof Error ? error.message.split(":")[0] : "POSITIONS_UNAVAILABLE";
     }
+    const pageTrades = liveTrades.slice((page - 1) * pageSize, page * pageSize);
+    const dayAgo = Date.now() - 24 * 60 * 60 * 1e3;
     return res.json({
       ok: true,
       generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
       page,
       pageSize,
       lane: laneFilter,
-      total: scoped2.length,
-      hasNext: page * pageSize < scoped2.length,
+      total: liveTrades.length,
+      hasNext: page * pageSize < liveTrades.length,
       focusSymbol: positions[0]?.symbol ?? pageTrades[0]?.symbol ?? null,
+      session: selected2 ? {
+        id: selected2.id,
+        startedAt: selected2.startedAt,
+        endedAt: selected2.endedAt,
+        status: selected2.status,
+        stopReason: selected2.stopReason,
+        tradeCount: liveTrades.length
+      } : null,
+      sessions: sessions.map((row5) => ({ ...row5, tradeCount: null })),
       stats: {
-        winRate24h: ratio(winCount(recent), recent.length),
-        winRateAll: ratio(winCount(pnlKnown), pnlKnown.length),
+        winRate24h: ratio(
+          liveTrades.filter((trade) => timeOf(trade.time) >= dayAgo && (trade.pnlKrw ?? 0) > 0).length,
+          liveTrades.filter((trade) => timeOf(trade.time) >= dayAgo && trade.pnlKrw != null).length
+        ),
+        winRateAll: ratio(pnlKnown.filter((trade) => (trade.pnlKrw ?? 0) > 0).length, pnlKnown.length),
         netPnlKrw: totalPnl,
         tradeCount: pnlKnown.length,
         avgPnlKrw: pnlKnown.length ? sumOf(pnlKnown) / pnlKnown.length : null,
-        avgPnlPercent: (() => {
-          const withPercent = pnlKnown.filter((trade) => trade.pnlPercent != null);
-          return withPercent.length ? withPercent.reduce((sum, trade) => sum + (trade.pnlPercent ?? 0), 0) / withPercent.length : null;
-        })(),
-        recent24hCount: recent.length,
-        runningSince: startedAt,
-        runningMs: runningSinceMs ? Math.max(0, Date.now() - runningSinceMs) : null,
+        avgPnlPercent: null,
+        recent24hCount: liveTrades.filter((trade) => timeOf(trade.time) >= dayAgo).length,
+        runningSince: selected2?.startedAt ?? null,
+        runningMs,
         startCapitalKrw,
-        totalCapitalKrw: startCapitalKrw != null && totalPnl != null ? startCapitalKrw + totalPnl : startCapitalKrw,
-        sampleNote: pnlKnown.length === 0 ? "\uC190\uC775\uC744 \uC544\uB294 \uCCAD\uC0B0 \uAE30\uB85D\uC774 \uC544\uC9C1 \uC5C6\uC2B5\uB2C8\uB2E4. \uC2B9\uB960\xB7\uD3C9\uADE0\uC218\uC775\uC740 \u2014 \uB85C \uD45C\uC2DC\uD569\uB2C8\uB2E4." : pnlKnown.length < 5 ? `\uCCAD\uC0B0 ${pnlKnown.length}\uAC74\uC740 \uD45C\uBCF8\uC774 \uC801\uC5B4 \uC2B9\uB960\uC744 \uCC38\uACE0\uC6A9\uC73C\uB85C\uB9CC \uBCF4\uC138\uC694.` : null
+        totalCapitalKrw: startCapitalKrw == null || totalPnl == null ? startCapitalKrw : startCapitalKrw + totalPnl,
+        sampleNote: pnlKnown.length === 0 ? "\uC2E4\uAC70\uB798 \uCCAD\uC0B0 \uC190\uC775\uC774 \uC544\uC9C1 \uC5C6\uC2B5\uB2C8\uB2E4. \uC2B9\uB960\xB7\uD3C9\uADE0\uC218\uC775\uC740 \u2014 \uB85C \uD45C\uC2DC\uD569\uB2C8\uB2E4." : pnlKnown.length < 5 ? `\uCCAD\uC0B0 ${pnlKnown.length}\uAC74\uC740 \uD45C\uBCF8\uC774 \uC801\uC5B4 \uCC38\uACE0\uC6A9\uC73C\uB85C\uB9CC \uBCF4\uC138\uC694.` : null
       },
-      positions: { items: positions, blocker: positionsBlocker, unreconcilablePlanCount, readOnly: true },
+      positions: { items: positions, blocker: positionsBlocker, count: positions.length, readOnly: true },
       trades: pageTrades,
-      journalBlockers,
+      journalBlockers: [],
       orderSubmitted: false,
       cancelRequests: 0,
       privateTradingRequestSent: false
@@ -90945,7 +91003,7 @@ function createSupabaseMemberInvestmentRepository(accessToken, authenticatedUser
   };
   return {
     async getOverview(userId) {
-      const [connections, snapshots, stock, crypto2, futures, policies, intents] = await Promise.all([
+      const [connections, snapshots, stock, crypto, futures, policies, intents] = await Promise.all([
         selectMany("broker_exchange_connections", "*", userId),
         selectMany("account_snapshots", "*", userId),
         selectMany("portfolio_holdings", "*", userId),
@@ -90958,7 +91016,7 @@ function createSupabaseMemberInvestmentRepository(accessToken, authenticatedUser
         connections: connections.map(connectionFrom),
         snapshots: snapshots.map(snapshotFrom),
         stockHoldings: stock.map(holdingFrom),
-        cryptoSpotHoldings: crypto2.map(cryptoHoldingFrom),
+        cryptoSpotHoldings: crypto.map(cryptoHoldingFrom),
         futuresPositions: futures.map(futuresPositionFrom),
         policies: policies.map(policyFrom),
         intents: intents.map(intentFrom)
