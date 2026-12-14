@@ -101,6 +101,43 @@ export type PriceLineSpec = {
  * 차트 인스턴스는 한 번만 만들고 데이터만 갈아끼운다. (다시 만들면 사용자가 옮겨둔
  * 위치가 초기화되어 '차트가 안 움직이는' 것처럼 보이기 때문)
  */
+const TIME_ZONE_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
+
+function timeZoneParts(timeZone: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = `${timeZone}:${JSON.stringify(options)}`;
+  let formatter = TIME_ZONE_FORMATTERS.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('ko-KR', { ...options, timeZone });
+    TIME_ZONE_FORMATTERS.set(key, formatter);
+  }
+  return formatter;
+}
+
+function timeToDate(time: Time): Date | null {
+  if (typeof time === 'number') {
+    const ms = time * 1_000;
+    return Number.isFinite(ms) ? new Date(ms) : null;
+  }
+  if (time && typeof time === 'object' && 'year' in time && 'month' in time && 'day' in time) {
+    return new Date(Date.UTC(time.year, time.month - 1, time.day, 12));
+  }
+  return null;
+}
+
+/** 시장 시간대의 시:분 — 예: 18:05. */
+function marketClock(time: Time, timeZone: string): string {
+  const date = timeToDate(time);
+  if (!date) return '';
+  return timeZoneParts(timeZone, { hour: '2-digit', minute: '2-digit', hour12: false }).format(date);
+}
+
+/** 시장 시간대의 날짜 — 예: 12.14 */
+function marketDay(time: Time, timeZone: string): string {
+  const date = timeToDate(time);
+  if (!date) return '';
+  return timeZoneParts(timeZone, { month: '2-digit', day: '2-digit' }).format(date).replace(/\s/g, '');
+}
+
 export function PriceChart({
   candles,
   visibleMas,
@@ -110,6 +147,8 @@ export function PriceChart({
   resetKey,
   priceLines,
   dark = false,
+  timeZone = 'Asia/Seoul',
+  pricePrecision,
 }: {
   candles: Candle[];
   indicators?: IndicatorSeries;
@@ -129,6 +168,13 @@ export function PriceChart({
   priceLines?: readonly PriceLineSpec[];
   /** true면 다크 테마(기본은 화이트 테마). */
   dark?: boolean;
+  /**
+   * 시간축 라벨을 읽을 시장 시간대. lightweight-charts 기본값은 UTC 라서
+   * 한국 18:00 봉이 09:00 으로 보이는 문제가 있었다. 시장 시간대로 표시한다.
+   */
+  timeZone?: string;
+  /** 가격축 소수 자릿수. 원화는 0(230000.00 → 230,000), 달러·코인은 통화 단위에 맞춘다. */
+  pricePrecision?: number;
 }) {  const ref = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ChartSeriesRefs | null>(null);
@@ -255,6 +301,38 @@ export function PriceChart({
     // 차트 인스턴스는 마운트 시 한 번만 만든다(높이·데이터는 아래 효과가 갱신).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // 시간축 라벨을 시장 시간대로 표시한다. (기본 UTC면 한국 18:00 봉이 09:00 으로 보인다)
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    chart.applyOptions({
+      localization: {
+        locale: 'ko-KR',
+        timeFormatter: (time: Time) => marketClock(time, timeZone),
+      },
+      timeScale: {
+        tickMarkFormatter: (time: Time, tickMarkType: number) => (
+          tickMarkType === 3 || tickMarkType === 4
+            ? marketClock(time, timeZone)
+            : marketDay(time, timeZone)
+        ),
+      },
+    });
+  }, [timeZone]);
+
+  // 가격축 소수 자릿수 — 원화는 정수, 달러는 2자리, 코인은 통화 단위에 맞춘다.
+  useEffect(() => {
+    const series = seriesRef.current;
+    if (!series || pricePrecision == null || !Number.isInteger(pricePrecision) || pricePrecision < 0 || pricePrecision > 8) return;
+    series.candle.applyOptions({
+      priceFormat: {
+        type: 'price',
+        precision: pricePrecision,
+        minMove: Number((10 ** -pricePrecision).toFixed(pricePrecision)),
+      },
+    });
+  }, [pricePrecision]);
 
   useEffect(() => {
     const series = seriesRef.current;

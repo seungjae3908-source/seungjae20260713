@@ -20,6 +20,7 @@ import { authorizedFetch } from '@/lib/auth-fetch';
 import {
   chartDataStatus,
   chartDataStatusLabel,
+  chartPricePrecision,
   formatChartPercent,
   formatChartPrice,
   latestCandleSourceTimeMs,
@@ -64,6 +65,7 @@ import {
   normalizeUnifiedSymbol,
   type UnifiedChartTimeframe,
 } from '@/lib/unified-chart-data';
+import { chartMarketTimeZone } from '@/lib/chart-candle-normalizer';
 
 type LaneId = MarketLaneId;
 type MarketKey = MarketPolicyKey;
@@ -572,7 +574,11 @@ export function TradingConsole({
     : null;
   const dataStatus = chartDataStatus(chartQuery.data, chartQuery.isError);
   const latestTime = latestCandleSourceTimeMs(chartQuery.data);
-  const sourceTime = latest?.sourceTime ?? (latestTime == null ? null : new Date(latestTime).toISOString());
+  // 정규화된 epoch 를 우선 쓴다. 공급자 원문("20261214183700")은 Date 가 해석하지 못해
+  // 화면에 '최근 봉 --:--' 로 남았다.
+  const sourceTime = latestTime != null
+    ? new Date(latestTime).toISOString()
+    : (latest?.sourceTime ?? null);
 
   // --- 시장 상태(장중/장 마감) + 마지막 갱신 시각 -----------------------------
   // 장이 끝나서 봉이 오래된 것을 '데이터 지연'으로 잘못 표시하지 않기 위해 쓴다.
@@ -1241,6 +1247,8 @@ export function TradingConsole({
               showVolume={showVolume}
               resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`}
               priceLines={chartPriceLines}
+              timeZone={chartMarketTimeZone(market)}
+              pricePrecision={chartPricePrecision(market, latest?.close ?? null)}
             />
           )}
         </div>
@@ -1447,6 +1455,8 @@ export function TradingConsole({
                     height={Math.max(260, (viewportHeight || 720) - 112)}
                     resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`}
                     priceLines={chartPriceLines}
+                    timeZone={chartMarketTimeZone(market)}
+                    pricePrecision={chartPricePrecision(market, latest?.close ?? null)}
                   />
                 )}
               </div>
@@ -1603,7 +1613,9 @@ function LiveAgentConsole({
               ? '유지 판정'
               : summary.signal === 'EXIT'
                 ? '이탈 판정'
-                : '판정 대기';
+                : summary.signal === 'WATCH'
+                  ? '관찰 중'
+                  : '판정 대기';
   const verdictTone: 'ok' | 'warn' | 'error' | 'idle' = dataStatus === 'unavailable'
     ? 'error'
     : staleBecauseClosed

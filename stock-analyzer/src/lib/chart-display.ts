@@ -21,6 +21,23 @@ export function formatChartPrice(value: number | null | undefined, market: Analy
   return `${value.toLocaleString('ko-KR', { maximumFractionDigits: value >= 1000 ? 0 : 8 })}원`;
 }
 
+/**
+ * 가격축 소수 자릿수 — 차트 눈금이 통화 단위와 맞도록.
+ * 원화는 정수(176,100), 달러는 2자리, 코인은 가격 크기에 따라 2~8자리.
+ */
+export function chartPricePrecision(market: AnalysisMarket, price: number | null | undefined): number {
+  if (market === 'US') return price != null && Number.isFinite(price) && Math.abs(price) < 1 ? 4 : 2;
+  if (market === 'UPBIT' || market === 'BITGET') {
+    if (price == null || !Number.isFinite(price)) return 2;
+    const size = Math.abs(price);
+    if (size >= 1_000) return 2;
+    if (size >= 0.1) return 4;
+    if (size >= 0.01) return 6;
+    return 8;
+  }
+  return 0;
+}
+
 export function formatChartPercent(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) return '-';
   return `${value > 0 ? '+' : ''}${value.toFixed(2)}%`;

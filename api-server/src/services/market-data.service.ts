@@ -20,6 +20,15 @@ const KR_TOSS_SUCCESS_TAIL_MS = 10_000;
 const MAX_PROVIDER_CLOCK_SKEW_MS = 5 * 60 * 1000;
 const krTossCandlesInFlight = new Map<string, Promise<Candle[]>>();
 const krTossCandlesSuccessTail = new Map<string, { candles: Candle[]; expiresAt: number }>();
+/*
+ * 같은 화면이 같은 캔들을 여러 경로(/candles·/chart·다중 시간봉 분석)로
+ * 동시에 요청한다. 캐시가 없으면 6개 시간봉 × 2경로가 한꺼번에 공급자에
+ * 몰려 2초 데드라인을 넘기고 빈 차트(provider: none)가 된다.
+ * 실제 공급자 응답만, 짧은 TTL 로 재사용한다(빈 응답은 캐시하지 않는다).
+ */
+const KR_INTERACTIVE_META_TTL_MS = 20_000;
+const krInteractiveMetaCache = new Map<string, { at: number; meta: MarketDataCandlesMeta }>();
+const krInteractiveMetaInFlight = new Map<string, Promise<MarketDataCandlesMeta>>();
 const KR_INTERACTIVE_TIMEFRAMES = new Set([
   '1m',
   '3m',
@@ -309,6 +318,38 @@ async function getBoundedKrIntradayCandlesMeta(
   return getBoundedKrInteractiveCandlesMeta(ticker, timeframe, options);
 }
 
+/**
+ * 짧은 TTL 캐시 + 동시요청 병합.
+ * - 빈 응답(provider: none)은 캐시하지 않는다. 다음 요청이 다시 공급자를 시도해야 한다.
+ * - 캐시의 fetchedAt 은 실제 공급자 수신 시각이므로 화면의 '갱신' 표시가 정직하다.
+ * - 진행 중 요청은 공유하되 호출자 signal 은 넘기지 않는다(한 화면의 취소가 다른 화면을 막지 않게).
+ */
+async function getCachedKrInteractiveCandlesMeta(
+  ticker: string,
+  timeframe: Timeframe,
+  options: YahooChartRequestOptions = {},
+): Promise<MarketDataCandlesMeta> {
+  const key = `${String(ticker).trim()}:${String(timeframe)}`;
+  const hit = krInteractiveMetaCache.get(key);
+  if (hit && Date.now() - hit.at < KR_INTERACTIVE_META_TTL_MS) return hit.meta;
+  const inFlight = krInteractiveMetaInFlight.get(key);
+  if (inFlight) return inFlight;
+
+  const request = (async () => {
+    const meta = await getBoundedKrInteractiveCandlesMeta(ticker, timeframe, { ...options, signal: undefined });
+    if (Array.isArray(meta.candles) && meta.candles.length > 0) {
+      krInteractiveMetaCache.set(key, { at: Date.now(), meta });
+    }
+    return meta;
+  })();
+  krInteractiveMetaInFlight.set(key, request);
+  try {
+    return await request;
+  } finally {
+    if (krInteractiveMetaInFlight.get(key) === request) krInteractiveMetaInFlight.delete(key);
+  }
+}
+
 export class MarketDataService extends BaseMarketDataService {
   static async getQuote(ticker: string): Promise<Quote> {
     try {
@@ -349,11 +390,11 @@ export class MarketDataService extends BaseMarketDataService {
      * directly and keep their deep pagination semantics.
      */
     if (isBoundedKrIntradayRequest(ticker, timeframe)) {
-      return getBoundedKrIntradayCandlesMeta(ticker, timeframe, options);
+      return getCachedKrInteractiveCandlesMeta(ticker, timeframe, options);
     }
 
     if (isBoundedKrInteractiveRequest(ticker, timeframe)) {
-      return getBoundedKrInteractiveCandlesMeta(ticker, timeframe, options);
+      return getCachedKrInteractiveCandlesMeta(ticker, timeframe, options);
     }
 
     let primaryResult: MarketDataCandlesMeta | null = null;
