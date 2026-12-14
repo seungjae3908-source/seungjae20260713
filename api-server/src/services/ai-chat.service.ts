@@ -536,7 +536,7 @@ async function requestGeminiAnswer(
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: aiChatSystemInstruction }] },
         contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: { maxOutputTokens: 800, thinkingConfig: { thinkingLevel: 'low' } },
+        generationConfig: { maxOutputTokens: 2048, thinkingConfig: { thinkingLevel: 'low' } },
       }),
     });
   } catch (cause) {
@@ -561,7 +561,7 @@ async function requestGroqAnswer(config: AiChatProviderConfig, prompt: string, f
     response = await fetchImpl(groqChatEndpoint, {
       method: 'POST', signal,
       headers: { 'content-type': 'application/json', authorization: `Bearer ${config.apiKey}` },
-      body: JSON.stringify({ model: config.model, temperature: 0.2, max_tokens: 800, messages: [
+      body: JSON.stringify({ model: config.model, temperature: 0.2, max_tokens: 1600, messages: [
         { role: 'system', content: systemInstruction }, { role: 'user', content: prompt },
       ] }),
     });
@@ -639,7 +639,7 @@ async function requestOpenAiCompatibleAnswer(
     body: JSON.stringify({
       model: config.model,
       temperature: 0.2,
-      max_tokens: 800,
+      max_tokens: 1600,
       messages: [
         { role: 'system', content: aiChatSystemInstruction },
         { role: 'user', content: prompt },

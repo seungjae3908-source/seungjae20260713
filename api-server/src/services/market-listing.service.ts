@@ -678,12 +678,14 @@ async function getMarketListings(market: MarketKey): Promise<MarketListings> {
     // 250종목에 ~17초가 걸려 목록 예산 6초를 넘기고, 6레인 동시 타임아웃이 서킷을 열어
     // 나머지 후보가 전부 CAPACITY/CIRCUIT 거부로 사라졌다(실측 popular 2행).
     let prefetchedQuotes: Map<string, Partial<Quote>> | null = null;
-    if (market === 'KRX') {
-      try {
+    try {
+      if (market === 'KRX') {
         prefetchedQuotes = await naver.getQuotesBatch(candidates);
-      } catch {
-        prefetchedQuotes = null;
+      } else if (candidates.length > 0 && candidates.every((entry) => entry.market === 'US')) {
+        prefetchedQuotes = await yahoo.getQuotesBatch(candidates);
       }
+    } catch {
+      prefetchedQuotes = null;
     }
     const batchCovered = prefetchedQuotes != null
       && candidates.length > 0

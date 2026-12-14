@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { getIndexQuote, getQuote } from './yahoo';
+import { getIndexQuote, getQuote, getQuotesBatch } from './yahoo';
+import * as yahoo from './yahoo';
 
 const originalFetch = globalThis.fetch;
 const originalNow = Date.now;
@@ -177,4 +178,44 @@ test('falls back to meta.previousClose only when the series has no prior bar', a
 
   const index = await getIndexQuote('^KS11');
   assert.equal(index.changeAmount, 50);
+});
+
+test('Yahoo 배치 시세: crumb 세션으로 다종목을 1요청에 받고 가격/등락을 채운다', async () => {
+  const urls: string[] = [];
+  let quoteUrl = '';
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    urls.push(url);
+    if (url.startsWith('https://fc.yahoo.com')) {
+      return new Response('', { status: 404, headers: { 'set-cookie': 'A1=abc; Path=/', 'content-type': 'text/html' } });
+    }
+    if (url.includes('/v1/test/getcrumb')) {
+      return new Response('crumb123', { status: 200, headers: { 'content-type': 'text/plain' } });
+    }
+    if (url.includes('/v7/finance/quote')) {
+      quoteUrl = url;
+      return response({
+        quoteResponse: {
+          result: [
+            { symbol: 'AAPL', regularMarketPrice: 332.67, regularMarketPreviousClose: 338.65, regularMarketChange: -5.98, regularMarketChangePercent: -1.77, regularMarketVolume: 46435656, regularMarketOpen: 339.7, regularMarketDayHigh: 340.4, regularMarketDayLow: 331.2, regularMarketTime: 1797282001 },
+            { symbol: 'MSFT', regularMarketPrice: 428.19, regularMarketPreviousClose: 439.9, regularMarketVolume: 1000, regularMarketTime: 1797282001 },
+          ],
+        },
+      });
+    }
+    throw new Error(`UNEXPECTED_URL:${url}`);
+  };
+
+  const quotes = await yahoo.getQuotesBatch([
+    { ticker: 'AAPL', name: 'Apple', market: 'US', currency: 'USD' } as any,
+    { ticker: 'MSFT', name: 'Microsoft', market: 'US', currency: 'USD' } as any,
+  ]);
+  assert.match(quoteUrl, /crumb=crumb123/);
+  assert.match(quoteUrl, /symbols=AAPL%2CMSFT/);
+  assert.equal(quotes.get('AAPL')?.price, 332.67);
+  assert.equal(quotes.get('AAPL')?.name, 'Apple');
+  assert.equal(quotes.get('AAPL')?.changePercent, -1.77);
+  assert.equal(quotes.get('AAPL')?.volume, 46435656);
+  assert.equal(quotes.get('MSFT')?.price, 428.19);
+  assert.ok(quotes.get('MSFT')?.changeAmount !== undefined);
 });

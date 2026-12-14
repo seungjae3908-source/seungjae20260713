@@ -625,3 +625,154 @@ export async function getYahooSector(ticker: string): Promise<string | null> {
 
   return null;
 }
+
+// ---- 다종목 배치 시세 (v7 quote + crumb) ----------------------------------
+// v8 chart 는 종목당 1요청이라 250종목 x ~1s/동시6 이면 목록 예산(6초)을 넘기고,
+// 6레인 동시 타임아웃이 provider 서킷을 열어 NYSE 후보 전체가 거부됐다(실측 0/250).
+// v7 quote 는 crumb 쿠키 세션으로 250종목을 1요청(~0.8초)에 돌려준다.
+const YAHOO_QUOTE_BATCH_TIMEOUT_MS = 4_000;
+const YAHOO_QUOTE_BATCH_CHUNK_SIZE = 100;
+const YAHOO_QUOTE_SESSION_TTL_MS = 30 * 60_000;
+
+let yahooQuoteSession: { cookie: string; crumb: string; expiresAt: number } | null = null;
+
+async function fetchYahooQuoteSession(force = false) {
+  if (!force && yahooQuoteSession && Date.now() < yahooQuoteSession.expiresAt) {
+    return yahooQuoteSession;
+  }
+
+  const userAgent =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36';
+  const cookieResponse = await fetch('https://fc.yahoo.com', {
+    redirect: 'manual',
+    signal: AbortSignal.timeout(YAHOO_QUOTE_BATCH_TIMEOUT_MS),
+    headers: { accept: 'text/html,*/*', 'user-agent': userAgent },
+  });
+  const headers = cookieResponse.headers as Headers & { getSetCookie?: () => string[] };
+  const rawCookies = typeof headers.getSetCookie === 'function'
+    ? headers.getSetCookie()
+    : [cookieResponse.headers.get('set-cookie') ?? ''];
+  const cookie = rawCookies
+    .map((value) => value.split(';')[0])
+    .filter(Boolean)
+    .join('; ');
+
+  if (!cookie) throw new Error('YAHOO_QUOTE_SESSION_COOKIE_MISSING');
+
+  const crumbResponse = await fetch('https://query1.finance.yahoo.com/v1/test/getcrumb', {
+    signal: AbortSignal.timeout(YAHOO_QUOTE_BATCH_TIMEOUT_MS),
+    headers: { accept: 'text/plain,*/*', cookie, 'user-agent': userAgent },
+  });
+  const crumb = (await crumbResponse.text()).trim();
+
+  if (!crumbResponse.ok || !crumb) {
+    throw new Error(`YAHOO_QUOTE_CRUMB_HTTP_${crumbResponse.status}`);
+  }
+
+  yahooQuoteSession = { cookie, crumb, expiresAt: Date.now() + YAHOO_QUOTE_SESSION_TTL_MS };
+  return yahooQuoteSession;
+}
+
+export async function getQuotesBatch(
+  entries: ReadonlyArray<CatalogEntry | string>,
+): Promise<Map<string, Partial<Quote>>> {
+  const quotes = new Map<string, Partial<Quote>>();
+  const seen = new Set<string>();
+  const items: Array<{ ticker: string; symbol: string; name: string }> = [];
+
+  for (const entry of entries) {
+    const ticker = getTickerFromEntry(entry);
+    if (isKrTicker(ticker) || isQualifiedKrTicker(ticker)) continue;
+    let symbol: string;
+    try {
+      symbol = yahooSymbol(ticker, { exchange: (entry as any)?.exchange });
+    } catch {
+      continue;
+    }
+    if (!symbol || seen.has(symbol)) continue;
+    seen.add(symbol);
+    items.push({ ticker, symbol, name: getNameFromEntry(entry, ticker) });
+  }
+
+  if (!items.length) return quotes;
+
+  const userAgent =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36';
+  let session: { cookie: string; crumb: string } | null = null;
+
+  try {
+    session = await fetchYahooQuoteSession();
+  } catch {
+    return quotes;
+  }
+
+  for (let offset = 0; offset < items.length; offset += YAHOO_QUOTE_BATCH_CHUNK_SIZE) {
+    const chunk = items.slice(offset, offset + YAHOO_QUOTE_BATCH_CHUNK_SIZE);
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const url =
+          `https://query1.finance.yahoo.com/v7/finance/quote?symbols=${encodeURIComponent(chunk.map((item) => item.symbol).join(','))}`
+          + `&crumb=${encodeURIComponent(session.crumb)}`;
+        const response = await fetch(url, {
+          signal: AbortSignal.timeout(YAHOO_QUOTE_BATCH_TIMEOUT_MS),
+          headers: { accept: 'application/json,text/plain,*/*', 'user-agent': userAgent, cookie: session.cookie },
+        });
+
+        if (response.status === 401 && attempt === 0) {
+          yahooQuoteSession = null;
+          session = await fetchYahooQuoteSession(true);
+          continue;
+        }
+        if (!response.ok) throw new Error(`YAHOO_QUOTE_BATCH_HTTP_${response.status}`);
+
+        const data = await response.json() as any;
+        const results: any[] = Array.isArray(data?.quoteResponse?.result) ? data.quoteResponse.result : [];
+        const bySymbol = new Map(chunk.map((item) => [item.symbol, item]));
+
+        for (const row of results) {
+          const matched = bySymbol.get(cleanTicker(row?.symbol));
+          if (!matched) continue;
+          const price = safeNumber(row?.regularMarketPrice);
+          if (!(price > 0)) continue;
+          const previousClose = safeNumber(row?.regularMarketPreviousClose) || price;
+          const changeAmount = row?.regularMarketChange != null
+            ? safeNumber(row.regularMarketChange)
+            : price - previousClose;
+          const changePercent = row?.regularMarketChangePercent != null
+            ? safeNumber(row.regularMarketChangePercent)
+            : (previousClose ? (changeAmount / previousClose) * 100 : 0);
+          const volume = safeNumber(row?.regularMarketVolume);
+          const marketTime = safeNumber(row?.regularMarketTime);
+
+          quotes.set(matched.ticker, {
+            ticker: matched.ticker,
+            symbol: matched.symbol,
+            name: matched.name,
+            price,
+            currentPrice: price,
+            regularMarketPrice: price,
+            close: price,
+            previousClose,
+            prevClose: previousClose,
+            change: changeAmount,
+            changeAmount,
+            changePercent,
+            regularMarketChangePercent: changePercent,
+            volume,
+            tradingValue: price * volume,
+            open: safeNumber(row?.regularMarketOpen),
+            high: safeNumber(row?.regularMarketDayHigh),
+            low: safeNumber(row?.regularMarketDayLow),
+            updatedAt: marketTime > 0 ? new Date(marketTime * 1000).toISOString() : new Date().toISOString(),
+          } as Partial<Quote>);
+        }
+        break;
+      } catch {
+        if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 150));
+      }
+    }
+  }
+
+  return quotes;
+}
