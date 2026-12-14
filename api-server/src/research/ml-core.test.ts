@@ -13,6 +13,7 @@ import { buildWalkForwardFolds, runWalkForward } from './ml-walkforward';
 import { evaluateMlGate, appendMlRecord, readMlRecords, buildRecord, latestRecord } from './ml-registry';
 import { trainModel } from './ml-pipeline';
 import { applyTemperature, fitTemperature, calibrationHoldout, describeCalibration } from './ml-calibration';
+import { evaluateDisclosureAvoidance, eventBarDistance, AVOID_TYPES } from './disclosure-avoidance';
 
 /**
  * 합성 봉 생성기 — 테스트 전용이다.
@@ -730,4 +731,54 @@ test('이벤트 스터디: 평균이 비용 후 음수면 NO_EDGE 로 남긴다'
   assert.ok(bucket);
   assert.equal(bucket?.horizons[0].verdict, 'NO_EDGE');
   assert.ok((bucket?.horizons[0].avgNetPct ?? 0) < 0);
+});
+
+test('공시 회피: 신호 봉 직전 봉의 공시는 회피로 태그된다', () => {
+  const candles: Candle[] = Array.from({ length: 10 }, (_, index) => ({
+    ts: new Date(Date.UTC(2026, 2, 2) + index * 86_400_000).toISOString(),
+    open: 100, high: 101, low: 99, close: 100, volume: 1000,
+  }));
+  // 2번째 봉(2026-03-03) 공시, 신호 봉은 3번째 봉(2026-03-04) → 봉 거리 1
+  const events = [{ date: '2026-03-03', type: 'CAPITAL_RAISE', report: '유상증자 결정' }];
+  const flag = evaluateDisclosureAvoidance(events, candles, candles[2].ts);
+  assert.ok(flag);
+  assert.equal(flag?.type, 'CAPITAL_RAISE');
+  assert.equal(flag?.barDistance, 1);
+  assert.equal(flag?.report, '유상증자 결정');
+});
+
+test('공시 회피: 봉 거리 2 이상(공시 다음다음 봉)은 회피가 아니다', () => {
+  const candles: Candle[] = Array.from({ length: 10 }, (_, index) => ({
+    ts: new Date(Date.UTC(2026, 2, 2) + index * 86_400_000).toISOString(),
+    open: 100, high: 101, low: 99, close: 100, volume: 1000,
+  }));
+  const events = [{ date: '2026-03-02', type: 'EARNINGS' }];
+  // 공시 봉이 신호 봉 '한 봉 전'이면 거리 1(회피), 두 봉 전이면 거리 2(회피 아님).
+  assert.equal(eventBarDistance(candles, '2026-03-02', candles[0].ts), 0);
+  assert.equal(eventBarDistance(candles, '2026-03-02', candles[1].ts), 1);
+  assert.equal(eventBarDistance(candles, '2026-03-02', candles[2].ts), 2);
+  assert.equal(evaluateDisclosureAvoidance(events, candles, candles[2].ts), null);
+});
+
+test('공시 회피: 회피 대상이 아닌 유형(자사주 매입)은 태그하지 않는다', () => {
+  const candles: Candle[] = Array.from({ length: 5 }, (_, index) => ({
+    ts: new Date(Date.UTC(2026, 2, 2) + index * 86_400_000).toISOString(),
+    open: 100, high: 101, low: 99, close: 100, volume: 1000,
+  }));
+  const events = [{ date: '2026-03-02', type: 'BUYBACK' }];
+  assert.equal(evaluateDisclosureAvoidance(events, candles, candles[1].ts), null);
+  assert.ok(!AVOID_TYPES.includes('BUYBACK' as never));
+});
+
+test('이벤트 스터디: 공시 파일이 최신순이어도 중첩 제거가 정상 동작한다', () => {
+  // 60봉, 공시 6건(최신순으로 뒤집어 전달). dedupe 를 켜도 순서 때문에 전부 걸러지면 안 된다.
+  const candles: Candle[] = Array.from({ length: 60 }, (_, index) => ({
+    ts: new Date(Date.UTC(2026, 0, 1) + index * 86_400_000).toISOString(),
+    open: 100, high: 101, low: 99, close: 100, volume: 1000,
+  }));
+  const ascending = ['2026-01-05', '2026-01-15', '2026-01-25', '2026-02-05', '2026-02-15', '2026-02-25'];
+  const events = [...ascending].reverse().map((date) => ({ date, type: 'EARNINGS' }));
+  const result = runEventStudy([{ symbol: 'X', candles, events }], { horizons: [1], costRoundTripBps: 6, minSamples: 30, dedupe: true });
+  const bucket = result.buckets.find((item) => item.type === 'EARNINGS');
+  assert.equal(bucket?.horizons[0].samples, ascending.length);
 });

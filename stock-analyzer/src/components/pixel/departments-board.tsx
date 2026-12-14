@@ -1517,6 +1517,7 @@ async function mlLedgerLine(): Promise<string> {
       totalEntries?: unknown; open?: unknown; closed?: unknown;
       markets?: Record<string, Record<string, unknown>>;
       gate?: Record<string, unknown>;
+      disclosure?: Record<string, unknown> | null;
     }
     | null;
   if (!body) return '확인 불가(응답 없음)';
@@ -1549,7 +1550,21 @@ async function mlLedgerLine(): Promise<string> {
   const gateText = gate
     ? ` / 게이트 ${gateLabel[String(gate.verdict)] ?? String(gate.verdict)} (결산 ${num(gate.closed) ?? 0}/${num(gate.requiredClosed) ?? 100} · 경과 ${num(gate.elapsedDays) ?? 0}/${num(gate.requiredDays) ?? 14}일)`
     : '';
-  return `누적 ${total}건 · 결산 ${closed} · 진행 ${open} · ${perMarket} / ${performance}${gateText}`;
+  const disclosure = (body.disclosure ?? null) as Record<string, unknown> | null;
+  let disclosureText = '';
+  if (disclosure) {
+    const tagged = num(disclosure.tagged) ?? 0;
+    const avoidClosed = num(disclosure.avoidClosed) ?? 0;
+    const avoidAvg = num(disclosure.avoidAvgNetPct);
+    const cleanClosed = num(disclosure.cleanClosed) ?? 0;
+    const cleanAvg = num(disclosure.cleanAvgNetPct);
+    if (tagged > 0) {
+      disclosureText = (avoidClosed > 0 && cleanClosed > 0)
+        ? ` / 공시회피 ${tagged}건(결산 ${avoidClosed}) 건당 ${avoidAvg == null ? '—' : `${avoidAvg > 0 ? '+' : ''}${avoidAvg.toFixed(3)}%`} vs 비회피 ${cleanClosed}건 ${cleanAvg == null ? '—' : `${cleanAvg > 0 ? '+' : ''}${cleanAvg.toFixed(3)}%`}`
+        : ` / 공시회피 태그 ${tagged}건 (결산 대기)`;
+    }
+  }
+  return `누적 ${total}건 · 결산 ${closed} · 진행 ${open} · ${perMarket} / ${performance}${gateText}${disclosureText}`;
 }
 
 function StatusDot({ tone }: { tone: Tone }) {

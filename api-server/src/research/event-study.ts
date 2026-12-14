@@ -149,7 +149,12 @@ export function runEventStudy(
 
   for (const item of series) {
     const lastUsed = new Map<string, number>();
-    for (const event of item.events) {
+    // 중첩 제거(dedupe)는 '과거 → 미래' 순서를 전제로 한다.
+    //  공시 파일은 최신순으로 저장될 수 있으므로(실측 2026-12-14: DART 최신우선 적재),
+    //  여기서 반드시 시간 오름차순으로 정렬한 뒤 판정한다. 정렬을 빼면
+    //  eventMs - previous 가 음수가 되어 모든 이벤트가 중첩으로 걸러진다.
+    const orderedEvents = [...item.events].sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
+    for (const event of orderedEvents) {
       events += 1;
       if (!item.candles.length) {
         unmatched += 1;

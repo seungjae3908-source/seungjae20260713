@@ -99,14 +99,18 @@ async function main(): Promise<void> {
 
   for (const symbol of symbols) {
     let candles: Candle[] = [];
-    try {
-      const response = await fetch(`${apiBase}/api/stocks/${encodeURIComponent(symbol)}/candles?tf=${encodeURIComponent(timeframe)}`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-        signal: AbortSignal.timeout(30_000),
-      });
-      if (response.ok) candles = normalizeCandles(await response.json());
-    } catch {
-      candles = [];
+    // 재시도 2회 — 공급자 일시 실패(429·5xx)로 종목이 조용히 빠지면 표본이 줄어 판정이 흔들린다.
+    for (let attempt = 0; attempt < 3 && candles.length === 0; attempt += 1) {
+      try {
+        const response = await fetch(`${apiBase}/api/stocks/${encodeURIComponent(symbol)}/candles?tf=${encodeURIComponent(timeframe)}`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          signal: AbortSignal.timeout(30_000),
+        });
+        if (response.ok) candles = normalizeCandles(await response.json());
+      } catch {
+        candles = [];
+      }
+      if (candles.length < 250) await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
     }
     if (candles.length < 250) {
       skipped.push({ symbol, reason: `INSUFFICIENT_CANDLES(${candles.length})` });

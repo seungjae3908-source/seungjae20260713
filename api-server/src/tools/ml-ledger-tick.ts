@@ -14,6 +14,9 @@ import {
 } from '../services/ml-ledger.service';
 import { buildLedgerMessage, sendTelegramMessage } from '../services/ml-ledger-telegram.service';
 import { costApprovalState } from '../research/ml-backtest';
+import {
+  evaluateDisclosureAvoidance, readDisclosureEvents, type DisclosureEvent,
+} from '../research/disclosure-avoidance';
 import type { Candle } from '../research/ml-split';
 
 type Market = 'KR' | 'US' | 'SPOT' | 'FUTURES';
@@ -190,6 +193,7 @@ async function main(): Promise<void> {
   const candlesDir = readArg('candles-dir', 'data/ml/candles');
   const apiBase = readArg('api-base', 'http://127.0.0.1:8080').replace(/\/$/u, '');
   const costsPath = readArg('costs', '../market-prediction-lab/docs/research-loop/costs.json');
+  const eventsDir = readArg('events-dir', '/opt/stock-app/data/events');
   const notifyMode = readArg('notify', 'none');
   const notifyThrottleMs = Number(readArg('notify-throttle-ms', String(60 * 60 * 1000)));
   const now = new Date().toISOString();
@@ -197,6 +201,8 @@ async function main(): Promise<void> {
   const costs = await loadCosts(costsPath);
   const token = await resolveToken();
   const cache = new Map<string, Candle[]>();
+  // 공시 이벤트는 종목당 한 번만 읽는다(파일 I/O 절약). 없으면 빈 배열.
+  const eventCache = new Map<string, DisclosureEvent[]>();
   const allEntries = await readLedger(path.join(dataDir, 'ledger.jsonl'));
   const knownIds = new Set(allEntries.map((entry) => entry.id));
   const newEntries: LedgerEntry[] = [];
@@ -225,6 +231,16 @@ async function main(): Promise<void> {
         api: mapping.api, symbol, timeframe, apiBase, candlesDir, token, cache,
       });
       if (!candles.length) continue;
+      const eventKey = `${lane}:${symbol}`;
+      let events = eventCache.get(eventKey);
+      if (!events) {
+        events = await readDisclosureEvents(eventsDir, lane === 'KR' ? 'KR' : 'US', symbol);
+        eventCache.set(eventKey, events);
+      }
+      // 공시 직후 1봉 안쪽이면 '회피 태그'를 붙인다. 기록은 그대로 남긴다(나중에 비교하기 위해).
+      const disclosure = (lane === 'KR' || lane === 'US')
+        ? evaluateDisclosureAvoidance(events, candles, barAt)
+        : null;
       const entry = buildEntry({
         market: lane,
         symbol,
@@ -237,6 +253,7 @@ async function main(): Promise<void> {
         pooledAuc: typeof row.pooledAuc === 'number' ? row.pooledAuc : null,
         costBps,
         now,
+        disclosure,
       }, candles);
       if (!entry) continue;
       newEntries.push(entry);
@@ -289,6 +306,7 @@ async function main(): Promise<void> {
         takePct: entry.takePct,
         horizonBars: entry.horizonBars,
         now,
+        disclosure: entry.disclosure ?? null,
       }, candles) ?? entry
       : entry;
     const { settleEntry } = await import('../services/ml-ledger.service');

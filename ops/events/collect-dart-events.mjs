@@ -91,7 +91,7 @@ async function fetchFilings(corpCode, from, to) {
       page_no: String(pageNo),
       page_count: '100',
       sort: 'date',
-      sort_mth: 'asc',
+      sort_mth: 'desc',
     });
     // 실제 파라미터명은 crtfc_key 다(오타 방지).
     const url = `https://opendart.fss.or.kr/api/list.json?${query.toString().replace('crtc_key', 'crtfc_key')}`;
@@ -113,7 +113,7 @@ async function fetchFilings(corpCode, from, to) {
     }
     pageNo += 1;
     await new Promise((resolve) => setTimeout(resolve, 150));
-  } while (pageNo <= totalPage && pageNo <= 10);
+  } while (pageNo <= totalPage && pageNo <= 40);
   return items;
 }
 
@@ -129,6 +129,31 @@ async function main() {
   const from = ymd(new Date(now.getTime() - YEARS * 365 * 24 * 3600 * 1000));
   const to = ymd(now);
 
+  const MAX_EVENTS = Number(process.env.DART_EVENTS_MAX ?? 3000);
+
+  /**
+   * 구간을 최신부터 3개월씩 거꾸로 훑는다.
+   *
+   * 왜: opendart list.json 은 한 번에 최대 100건×페이지라, 3년을 한 번에 조회하면
+   *     오래된 공시부터 상한에 걸려 '최근 1년'이 통째로 빠졌다(실측 2026-12-14:
+   *     삼성전자 1000건이 2024-01~2025-10 에서 끊김). 회피 규칙은 최근 공시가 핵심이라
+   *     최신 구간부터 모으고, 상한에 도달하면 멈춘다.
+   */
+  function windows(fromYmd, toYmd, months) {
+    const out = [];
+    const toDate = new Date(`${toYmd.slice(0, 4)}-${toYmd.slice(4, 6)}-${toYmd.slice(6, 8)}T00:00:00Z`);
+    let end = toDate;
+    const floor = new Date(`${fromYmd.slice(0, 4)}-${fromYmd.slice(4, 6)}-${fromYmd.slice(6, 8)}T00:00:00Z`);
+    while (end > floor) {
+      const start = new Date(end);
+      start.setUTCMonth(start.getUTCMonth() - months);
+      const startClamped = start < floor ? floor : start;
+      out.push([ymd(startClamped), ymd(end)]);
+      end = new Date(startClamped.getTime() - 86_400_000);
+    }
+    return out;
+  }
+
   const summary = [];
   for (const ticker of TICKERS) {
     const corp = map[ticker];
@@ -137,7 +162,21 @@ async function main() {
       continue;
     }
     try {
-      const items = await fetchFilings(corp.corpCode, from, to);
+      const collected = [];
+      for (const [windowFrom, windowTo] of windows(from, to, 3)) {
+        const chunk = await fetchFilings(corp.corpCode, windowFrom, windowTo);
+        collected.push(...chunk);
+        if (collected.length >= MAX_EVENTS) break;
+      }
+      const seen = new Set();
+      const items = collected
+        .filter((item) => {
+          if (seen.has(item.rceptNo)) return false;
+          seen.add(item.rceptNo);
+          return true;
+        })
+        .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
+        .slice(0, MAX_EVENTS);
       const file = path.join(OUT_DIR, `dart-${ticker}.jsonl`);
       await writeFile(file, items.map((item) => JSON.stringify(item)).join('\n') + (items.length ? '\n' : ''), 'utf8');
       const byType = {};

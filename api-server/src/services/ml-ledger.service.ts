@@ -38,6 +38,11 @@ export interface LedgerEntry {
   netPct: number | null;
   recordedAt: string;
   settledAt: string | null;
+  /**
+   * 공시 회피 태그 — 신호 봉 직전 1봉 안에 회피 대상 공시가 있었으면 채운다.
+   * 기록은 지우지 않는다. 태그별 성과를 나중에 비교하기 위해서다.
+   */
+  disclosure?: { type: string; report: string | null; eventDate: string; barDistance: number } | null;
 }
 
 export const DEFAULT_STOP_PCT = 2;
@@ -66,6 +71,7 @@ export interface OpenInput {
   takePct?: number;
   horizonBars?: number;
   now?: string;
+  disclosure?: { type: string; report: string | null; eventDate: string; barDistance: number } | null;
 }
 
 /**
@@ -100,6 +106,7 @@ export function buildEntry(input: OpenInput, candles: readonly Candle[]): Ledger
     netPct: null,
     recordedAt: input.now ?? new Date().toISOString(),
     settledAt: null,
+    disclosure: input.disclosure ?? null,
   };
   if (!next) return base;
   return {
@@ -177,6 +184,15 @@ export interface LedgerSummary {
     lastSignalAt: string | null;
   }>;
   gate?: LedgerPromotionGate;
+  /** 공시 회피 태그 성적 — 태그된 건과 아닌 건의 결산 결과를 나눠 본다. */
+  disclosure?: {
+    tagged: number;
+    avoidClosed: number;
+    avoidAvgNetPct: number | null;
+    cleanClosed: number;
+    cleanAvgNetPct: number | null;
+    types: Record<string, { tagged: number; closed: number; avgNetPct: number | null }>;
+  };
   note: string;
 }
 
@@ -222,6 +238,26 @@ export function summarizeLedger(entries: readonly LedgerEntry[], now = new Date(
     bucket.maxDrawdownPct = Math.round(maxDrawdown * 100) / 100;
   }
   const closedTotal = ordered.filter((entry) => entry.netPct != null && ['TAKE', 'STOP', 'EXPIRED'].includes(entry.status)).length;
+  const isClosed = (entry: LedgerEntry) => entry.netPct != null
+    && ['TAKE', 'STOP', 'EXPIRED'].includes(entry.status);
+  const avgOf = (slice: readonly LedgerEntry[]): number | null => {
+    const values = slice.map((entry) => entry.netPct).filter((value): value is number => value != null);
+    if (!values.length) return null;
+    return Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 1000) / 1000;
+  };
+  const tagged = ordered.filter((entry) => Boolean(entry.disclosure));
+  const avoidClosed = tagged.filter(isClosed);
+  const cleanClosed = ordered.filter((entry) => !entry.disclosure && isClosed(entry));
+  const types: Record<string, { tagged: number; closed: number; avgNetPct: number | null }> = {};
+  for (const entry of tagged) {
+    const type = entry.disclosure?.type ?? 'OTHER';
+    const bucket = types[type] ?? (types[type] = { tagged: 0, closed: 0, avgNetPct: null });
+    bucket.tagged += 1;
+    if (isClosed(entry)) bucket.closed += 1;
+  }
+  for (const key of Object.keys(types)) {
+    types[key].avgNetPct = avgOf(tagged.filter((entry) => (entry.disclosure?.type ?? 'OTHER') === key));
+  }
   return {
     generatedAt: now,
     totalEntries: ordered.length,
@@ -229,6 +265,14 @@ export function summarizeLedger(entries: readonly LedgerEntry[], now = new Date(
     pending: ordered.filter((entry) => entry.status === 'PENDING_ENTRY').length,
     closed: closedTotal,
     markets,
+    disclosure: {
+      tagged: tagged.length,
+      avoidClosed: avoidClosed.length,
+      avoidAvgNetPct: avgOf(avoidClosed),
+      cleanClosed: cleanClosed.length,
+      cleanAvgNetPct: avgOf(cleanClosed),
+      types,
+    },
     note: '관측 원장입니다. 주문 지시가 아니며, 표본이 쌓이기 전에는 성과로 해석하지 않습니다.',
   };
 }
