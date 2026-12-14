@@ -1492,10 +1492,19 @@ async function mlEventStudyLine(): Promise<string> {
     }
   }
   if (!rows.length) return '표본 30건 이상 유형 없음 (판정 보류)';
-  // 유의한 회피 신호: 초과수익이 음수이고 |t|>=2
-  const avoid = rows.filter((row) => row.excess < 0 && Math.abs(row.t) >= 2)
-    .sort((a, b) => a.excess - b.excess)
-    .slice(0, 2);
+  // 유의한 회피 신호: 초과수익이 음수이고 |t|>=2.
+  // h1(다음 봉)을 먼저 보여준다 — 실제로 행동이 걸리는 지평이고, 같은 유형이 h1·h5 로
+  // 중복 표시되면 유형이 몇 개 없는 것처럼 보이기 때문이다.
+  const avoidCandidates = rows.filter((row) => row.excess < 0 && Math.abs(row.t) >= 2)
+    .sort((a, b) => (a.horizon === 1 ? -1 : b.horizon === 1 ? 1 : 0) || a.excess - b.excess);
+  const avoid: Row[] = [];
+  const seenTypes = new Set<string>();
+  for (const row of avoidCandidates) {
+    if (seenTypes.has(row.type)) continue;
+    seenTypes.add(row.type);
+    avoid.push(row);
+    if (avoid.length === 2) break;
+  }
   const positive = rows.filter((row) => row.excess > 0 && Math.abs(row.t) >= 2)
     .sort((a, b) => b.excess - a.excess)
     .slice(0, 1);
