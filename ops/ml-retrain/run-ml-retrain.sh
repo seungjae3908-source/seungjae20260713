@@ -43,6 +43,9 @@ UNIVERSE=(
   "KR:006400:1D" "KR:068270:1D" "KR:035720:1D" "KR:105560:1D"
   # 국내주식 1H — 왕복 33bps 돌파 실험(1D 에서는 비용에 막혔다)
   "KR:005930:1H" "KR:035420:1H" "KR:000660:1H"
+  "KR:005380:1H" "KR:051910:1H" "KR:068270:1H"
+  # 해외주식 1H — 1D 는 12봉(≈2.5주) 지평이라 결산이 느리다. 1H 는 하루 안에 결산된다.
+  "US:AAPL:1H" "US:NVDA:1H" "US:TSLA:1H" "US:MSFT:1H"
   # 코인현물 4H (8) — 1D 는 2026-12-14 실측에서 비용 차감 후 순기대 음수로 종결
   "UPBIT:KRW-BTC:4H" "UPBIT:KRW-ETH:4H" "UPBIT:KRW-SOL:4H" "UPBIT:KRW-XRP:4H"
   "UPBIT:KRW-DOGE:4H" "UPBIT:KRW-ADA:4H" "UPBIT:KRW-AVAX:4H" "UPBIT:KRW-LINK:4H"
