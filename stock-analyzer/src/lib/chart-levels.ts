@@ -36,7 +36,10 @@ export function computePriceLevels(
     support2,
     resistance,
     resistance2,
-    targetReference: Math.max(resistance2, latest.close + risk * 1.8),
+    // The second resistance level is the target reference. It used to be
+    // forced to max(resistance2, close + risk*1.8), which made every stock's
+    // displayed risk/reward exactly 1.80:1 regardless of its actual chart.
+    targetReference: resistance2,
     invalidationReference: Math.max(Number.EPSILON, Math.min(support, latest.close - risk)),
   };
 }

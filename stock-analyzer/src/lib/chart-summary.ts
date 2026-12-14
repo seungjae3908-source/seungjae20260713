@@ -5,7 +5,7 @@
  * 방향·추세·지지/저항·신호만 짧게 줄인다. 데이터가 모자라면 만들지 않는다.
  */
 import type { NormalizedChartCandle } from './chart-candle-normalizer.ts';
-import { computeChartIndicators } from './chart-indicator-engine.ts';
+import { computeChartIndicators, type ChartIndicatorResult } from './chart-indicator-engine.ts';
 import { computePriceLevels } from './chart-levels.ts';
 import { analyzeChartStructure } from './chart-structure-engine.ts';
 import { buildChartWaveTrendOverlay } from './chart-wave-trend.ts';
@@ -38,14 +38,43 @@ export type ChartBoardSummary = {
 /** RSI14(15봉)·MACD(26봉)·SMA20(20봉)을 계산할 수 있는 최소 완료 봉 수. */
 export const MIN_BOARD_CANDLES = 30;
 
-export function summarizeChartForBoard(candles: NormalizedChartCandle[]): ChartBoardSummary | null {
+/**
+ * Board signal rule. Only a confirmed pattern may drive HOLD/EXIT; a pattern
+ * that was invalidated is broken evidence and must fall back to trend+MACD.
+ * Previously any non-candidate pattern (including invalidated) fixed the
+ * signal: an invalidated W bottom kept HOLD on a falling chart, and an
+ * invalidated M top kept EXIT on a rising chart.
+ */
+export function resolveChartBoardSignal(input: {
+  trend: ChartBoardTrend;
+  macdHistogram: number | null;
+  pattern: {
+    status: 'candidate' | 'confirmed' | 'invalidated';
+    bias: 'bullish' | 'bearish';
+  } | null;
+}): ChartBoardSignal {
+  const { trend, macdHistogram, pattern } = input;
+  if (pattern?.status === 'candidate') return 'WATCH';
+  if (pattern?.status === 'confirmed' && pattern.bias === 'bullish') return 'HOLD';
+  if (pattern?.status === 'confirmed' && pattern.bias === 'bearish') return 'EXIT';
+  const bullishMomentum = trend === '상승' && (macdHistogram == null || macdHistogram >= 0);
+  const bearishMomentum = trend === '하락' && (macdHistogram == null || macdHistogram <= 0);
+  if (bullishMomentum) return 'HOLD';
+  if (bearishMomentum) return 'EXIT';
+  return 'WATCH';
+}
+
+export function summarizeChartForBoard(
+  candles: NormalizedChartCandle[],
+  precomputedIndicators?: ChartIndicatorResult,
+): ChartBoardSummary | null {
   // 봉이 모자라면 지표를 0이나 중립으로 지어내지 않고 판정을 만들지 않는다.
   if (candles.length < MIN_BOARD_CANDLES) return null;
   const latest = candles[candles.length - 1];
   const previous = candles[candles.length - 2];
   if (!latest || !previous || !(previous.close > 0)) return null;
 
-  const indicators = computeChartIndicators(candles);
+  const indicators = precomputedIndicators ?? computeChartIndicators(candles);
   const levels = computePriceLevels(candles, indicators);
   if (!levels) return null;
   const structure = analyzeChartStructure(candles);
@@ -63,19 +92,16 @@ export function summarizeChartForBoard(candles: NormalizedChartCandle[]): ChartB
   const pattern = structure.patterns
     .filter((item) => item.status !== 'expired')
     .sort((left, right) => right.updatedAtTime - left.updatedAtTime)[0] ?? null;
-  const bullishMomentum = trend === '상승' && (current?.macdHistogram == null || current.macdHistogram >= 0);
-  const bearishMomentum = trend === '하락' && (current?.macdHistogram == null || current.macdHistogram <= 0);
-  const signal: ChartBoardSignal = pattern?.status === 'candidate'
-    ? 'WATCH'
-    : pattern?.bias === 'bullish'
-      ? 'HOLD'
-      : pattern?.bias === 'bearish'
-        ? 'EXIT'
-        : bullishMomentum
-          ? 'HOLD'
-          : bearishMomentum
-            ? 'EXIT'
-            : 'WATCH';
+  const signal = resolveChartBoardSignal({
+    trend,
+    macdHistogram: current?.macdHistogram ?? null,
+    pattern: pattern
+      ? {
+          status: pattern.status === 'confirmed' ? 'confirmed' : pattern.status === 'invalidated' ? 'invalidated' : 'candidate',
+          bias: pattern.bias,
+        }
+      : null,
+  });
 
   return {
     trend,

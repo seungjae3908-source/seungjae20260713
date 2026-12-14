@@ -149,15 +149,15 @@ test('multi-market request builder maps every required market and timeframe', ()
   );
   assert.deepEqual(
     buildUnifiedChartUrls({ market: 'UPBIT', symbol: 'KRW-BTC', timeframe: '1H' }),
-    ['/api/crypto/spot/candles?symbol=BTC&count=200&unit=60'],
+    ['/api/crypto/spot/candles?symbol=BTC&count=600&unit=60'],
   );
   assert.deepEqual(
     buildUnifiedChartUrls({ market: 'UPBIT', symbol: 'BTC', timeframe: '1D' }),
-    ['/api/crypto/spot/candles?symbol=BTC&count=200&tf=1D'],
+    ['/api/crypto/spot/candles?symbol=BTC&count=600&tf=1D'],
   );
   assert.deepEqual(
     buildUnifiedChartUrls({ market: 'BITGET', symbol: 'btc-usdt', timeframe: '15m' }),
-    ['/api/crypto/futures/candles?symbol=BTCUSDT&granularity=15m&limit=300'],
+    ['/api/crypto/futures/candles?symbol=BTCUSDT&granularity=15m&limit=600'],
   );
 });
 
@@ -408,4 +408,48 @@ test('계약: 선물 캔들 라우트는 reverse 가 아니라 시간 오름차�
   const page = await readRepoFile('stock-analyzer/src/pages/stock-info.tsx', '../pages/stock-info.tsx');
   assert.match(page, /latestCandleByTime\(candles\)/u);
   assert.equal(/candles\?\.at\(-1\)/u.test(page), false, '배열 마지막을 최신으로 가정하면 안 된다');
+});
+
+test('KR daily bar closes at 15:30 KST instead of waiting 24 hours from its timestamp', () => {
+  const rows = [
+    candle('20261211', 100),
+    candle('20261214', 104),
+  ];
+  const beforeClose = normalizeChartCandles(rows, '1D', Date.UTC(2026, 11, 14, 6, 29, 50) / 1_000, { market: 'KR' });
+  assert.equal(beforeClose.candles[1].isClosed, false);
+  const afterClose = normalizeChartCandles(rows, '1D', Date.UTC(2026, 11, 14, 6, 30, 5) / 1_000, { market: 'KR' });
+  assert.equal(afterClose.candles[1].isClosed, true);
+  assert.equal(afterClose.candles[1].closeStateSource, 'clock');
+  // 20:56 KST on the same session day must already include today's bar.
+  const evening = normalizeChartCandles(rows, '1D', Date.UTC(2026, 11, 14, 11, 56, 0) / 1_000, { market: 'KR' });
+  assert.equal(evening.candles[1].isClosed, true);
+});
+
+test('US daily bar closes at 16:00 ET (DST-aware) instead of 24h after the session open', () => {
+  const winter = [candle('2026-12-11T14:30:00.000Z', 104)];
+  assert.equal(
+    normalizeChartCandles(winter, '1D', Date.UTC(2026, 11, 12, 1, 0, 0) / 1_000, { market: 'US' }).candles[0].isClosed,
+    true,
+  );
+  assert.equal(
+    normalizeChartCandles(winter, '1D', Date.UTC(2026, 11, 11, 20, 59, 0) / 1_000, { market: 'US' }).candles[0].isClosed,
+    false,
+  );
+  const summer = [candle('2026-07-10T13:30:00.000Z', 104)];
+  assert.equal(
+    normalizeChartCandles(summer, '1D', Date.UTC(2026, 6, 10, 20, 0, 10) / 1_000, { market: 'US' }).candles[0].isClosed,
+    true,
+  );
+});
+
+test('24/7 crypto daily bars keep the plain interval close', () => {
+  const rows = [candle('2026-12-13T15:00:00.000Z', 100)];
+  assert.equal(
+    normalizeChartCandles(rows, '1D', Date.UTC(2026, 11, 14, 14, 59, 0) / 1_000, { market: 'UPBIT' }).candles[0].isClosed,
+    false,
+  );
+  assert.equal(
+    normalizeChartCandles(rows, '1D', Date.UTC(2026, 11, 14, 15, 0, 5) / 1_000, { market: 'UPBIT' }).candles[0].isClosed,
+    true,
+  );
 });

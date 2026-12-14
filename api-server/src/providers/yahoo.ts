@@ -288,7 +288,7 @@ function normalizeYahooCandles(result: YahooChartResult): Candle[] {
   const quote = result.indicators?.quote?.[0];
   if (!result.timestamp?.length || !quote) return [];
 
-  return result.timestamp
+  const rows = result.timestamp
     .map((timestamp, index) => {
       const close = safeNumber(quote.close?.[index]);
 
@@ -302,6 +302,23 @@ function normalizeYahooCandles(result: YahooChartResult): Candle[] {
       } as Candle;
     })
     .filter((candle) => candle.close > 0);
+
+  // Yahoo often appends a placeholder trailing bar after the session/hours:
+  // open=high=low=close and volume=0 (verified live: 005930 1H 15:00 KST and
+  // AAPL 1H 16:00 ET). It is not a traded candle; keeping it as a closed bar
+  // turned volumeRatio20 into 0 and added a flat bar to ATR/pattern inputs.
+  // Only strip degenerate bars at the tail; a real zero-volume flat bar in the
+  // middle of history is preserved.
+  while (rows.length > 0) {
+    const last = rows[rows.length - 1];
+    const placeholder = last.volume === 0
+      && last.open === last.high
+      && last.high === last.low
+      && last.low === last.close;
+    if (!placeholder) break;
+    rows.pop();
+  }
+  return rows;
 }
 
 function aggregateContinuousCandles(
@@ -348,12 +365,68 @@ function aggregateContinuousCandles(
   return output;
 }
 
+/**
+ * Session-anchored 4H aggregation for Yahoo 60m rows.
+ *
+ * Grouping from the start of a contiguous run and dropping anything short of
+ * four bars lost the entire afternoon session every day (KR hourly rows are
+ * 09:00..15:00 = 7 bars, so 13/14/15 were flushed away and a two-year 4H
+ * chart held only one bar per day). Buckets now start at the run's first bar
+ * (09:00 KST for KR, 09:30 ET for US) and keep a short closing bucket when it
+ * has at least 2 real bars. A 1-bar tail is more likely a data gap than a
+ * session segment, so it stays dropped instead of fabricating a 4H bar.
+ */
+function aggregateSessionAnchoredCandles(
+  rows: Candle[],
+  size: number,
+  maximumGapMs: number,
+): Candle[] {
+  if (size <= 1) return rows;
+  const output: Candle[] = [];
+  let run: Candle[] = [];
+
+  const emit = (chunk: Candle[]) => {
+    output.push({
+      time: chunk[0].time,
+      open: chunk[0].open,
+      high: Math.max(...chunk.map((item) => item.high)),
+      low: Math.min(...chunk.map((item) => item.low)),
+      close: chunk[chunk.length - 1].close,
+      volume: chunk.reduce((sum, item) => sum + item.volume, 0),
+    });
+  };
+
+  const flushRun = () => {
+    for (let start = 0; start < run.length; start += size) {
+      const chunk = run.slice(start, start + size);
+      const isTail = start + size >= run.length;
+      if (chunk.length === size || (isTail && chunk.length >= 2)) emit(chunk);
+    }
+    run = [];
+  };
+
+  for (const row of rows) {
+    if (run.length > 0) {
+      const previousMs = Date.parse(String(run[run.length - 1].time));
+      const currentMs = Date.parse(String(row.time));
+      const contiguous = Number.isFinite(previousMs)
+        && Number.isFinite(currentMs)
+        && currentMs > previousMs
+        && currentMs - previousMs <= maximumGapMs;
+      if (!contiguous) flushRun();
+    }
+    run.push(row);
+  }
+  flushRun();
+  return output;
+}
+
 export function aggregateYahooDerivedTimeframe(timeframe: string, rows: Candle[]): Candle[] {
   switch (String(timeframe)) {
     case '3m':
       return aggregateContinuousCandles(rows, 3, 90_000);
     case '4H':
-      return aggregateContinuousCandles(rows, 4, 90 * 60_000);
+      return aggregateSessionAnchoredCandles(rows, 4, 90 * 60_000);
     default:
       return rows;
   }

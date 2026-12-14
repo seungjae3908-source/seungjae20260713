@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { NormalizedChartCandle } from './chart-candle-normalizer.ts';
-import { summarizeChartForBoard } from './chart-summary.ts';
+import { resolveChartBoardSignal, summarizeChartForBoard } from './chart-summary.ts';
 
 function candles(count = 140, options: { openLast?: boolean } = {}): NormalizedChartCandle[] {
   return Array.from({ length: count }, (_, index) => {
@@ -75,4 +75,40 @@ test('진행 중(미완료) 봉은 완료 봉 수에서 제외한다', () => {
   const summary = summarizeChartForBoard(rows);
   assert.ok(summary);
   assert.equal(summary.closedCandles, rows.length - 1);
+});
+
+test('invalidated patterns do not freeze the board signal', () => {
+  // 라이브 실례: 하락 추세 + 무효화된 W자(불리시) → HOLD 고정 버그
+  assert.equal(
+    resolveChartBoardSignal({
+      trend: '하락',
+      macdHistogram: -1,
+      pattern: { status: 'invalidated', bias: 'bullish' },
+    }),
+    'EXIT',
+  );
+  // 라이브 실례: 상승 추세 + 무효화된 M자(베어리시) → EXIT 고정 버그
+  assert.equal(
+    resolveChartBoardSignal({
+      trend: '상승',
+      macdHistogram: 1,
+      pattern: { status: 'invalidated', bias: 'bearish' },
+    }),
+    'HOLD',
+  );
+  assert.equal(
+    resolveChartBoardSignal({
+      trend: '상승',
+      macdHistogram: -1,
+      pattern: { status: 'invalidated', bias: 'bearish' },
+    }),
+    'WATCH',
+  );
+});
+
+test('candidate and confirmed patterns keep their intended signal mapping', () => {
+  assert.equal(resolveChartBoardSignal({ trend: '상승', macdHistogram: 1, pattern: { status: 'candidate', bias: 'bearish' } }), 'WATCH');
+  assert.equal(resolveChartBoardSignal({ trend: '하락', macdHistogram: -1, pattern: { status: 'confirmed', bias: 'bullish' } }), 'HOLD');
+  assert.equal(resolveChartBoardSignal({ trend: '상승', macdHistogram: 1, pattern: { status: 'confirmed', bias: 'bearish' } }), 'EXIT');
+  assert.equal(resolveChartBoardSignal({ trend: '중립', macdHistogram: 0, pattern: null }), 'WATCH');
 });

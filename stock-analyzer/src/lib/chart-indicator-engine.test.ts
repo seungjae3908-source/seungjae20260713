@@ -4,6 +4,7 @@ import type { NormalizedChartCandle } from './chart-candle-normalizer.ts';
 import {
   bollingerSeries,
   computeChartIndicators,
+  computeVwapSeries,
   indicatorSeries,
 } from './chart-indicator-engine.ts';
 
@@ -44,17 +45,31 @@ function ema(values: number[], period: number): number | null {
   return value;
 }
 
+/** Wilder RSI reference (same smoothing rule as the engine). */
 function rsi(values: number[], period = 14): number | null {
   if (values.length <= period) return null;
-  const changes = values.slice(1).map((value, index) => value - values[index]).slice(-period);
-  const gain = changes.reduce((sum, value) => sum + Math.max(value, 0), 0) / period;
-  const loss = changes.reduce((sum, value) => sum + Math.max(-value, 0), 0) / period;
-  if (loss === 0) return 100;
-  return 100 - 100 / (1 + gain / loss);
+  const changes = values.slice(1).map((value, index) => value - values[index]);
+  let averageGain = 0;
+  let averageLoss = 0;
+  for (let index = 0; index < period; index += 1) {
+    averageGain += Math.max(changes[index], 0);
+    averageLoss += Math.max(-changes[index], 0);
+  }
+  averageGain /= period;
+  averageLoss /= period;
+  for (let index = period; index < changes.length; index += 1) {
+    averageGain = (averageGain * (period - 1) + Math.max(changes[index], 0)) / period;
+    averageLoss = (averageLoss * (period - 1) + Math.max(-changes[index], 0)) / period;
+  }
+  if (averageGain === 0 && averageLoss === 0) return 50;
+  if (averageLoss === 0) return 100;
+  if (averageGain === 0) return 0;
+  return 100 - 100 / (1 + averageGain / averageLoss);
 }
 
+/** Wilder ATR reference. */
 function atr(rows: NormalizedChartCandle[], period = 14): number | null {
-  if (rows.length < 2) return null;
+  if (rows.length <= period) return null;
   const ranges = rows.slice(1).map((row, index) => {
     const previous = rows[index];
     return Math.max(
@@ -63,7 +78,11 @@ function atr(rows: NormalizedChartCandle[], period = 14): number | null {
       Math.abs(row.low - previous.close),
     );
   });
-  return average(ranges.slice(-period));
+  let value = ranges.slice(0, period).reduce((sum, item) => sum + item, 0) / period;
+  for (let index = period; index < ranges.length; index += 1) {
+    value = (value * (period - 1) + ranges[index]) / period;
+  }
+  return value;
 }
 
 function closeEnough(actual: number | null, expected: number | null, tolerance = 1e-9) {
@@ -136,5 +155,51 @@ test('insufficient history stays unavailable instead of inventing indicator valu
   assert.equal(result.latest!.rsi14, null);
   assert.equal(result.latest!.macd, null);
   assert.equal(result.latest!.bollinger20, null);
-  assert.ok(result.latest!.atr14 != null);
+  assert.equal(result.latest!.atr14, null, 'ATR14 needs 14 true ranges, not a partial average');
+  assert.ok(computeChartIndicators(candles(15)).latest!.atr14 != null);
+});
+
+test('RSI uses Wilder smoothing instead of a plain moving average', () => {
+  // Real 600-bar series where SMA-RSI and Wilder-RSI diverged in the live audit.
+  const rows = candles(140).map((row, index) => ({ ...row, close: 100 + index * 0.37 + Math.sin(index / 2.7) * 4 }));
+  const closes = rows.map((row) => row.close);
+  const latest = computeChartIndicators(rows).latest!;
+  closeEnough(latest.rsi14, rsi(closes), 1e-9);
+  assert.ok(latest.rsi14 != null && latest.rsi14 > 0 && latest.rsi14 < 100);
+});
+
+test('RSI of a flat price series is neutral 50, not overbought 100', () => {
+  const rows = candles(40).map((row) => ({ ...row, open: 100, high: 100, low: 100, close: 100 }));
+  const latest = computeChartIndicators(rows).latest!;
+  assert.equal(latest.rsi14, 50);
+});
+
+test('intraday VWAP resets at the UTC day and daily VWAP uses a rolling 20-bar window', () => {
+  const intraday = Array.from({ length: 6 }, (_, index) => ({
+    time: Date.UTC(2026, 11, 14, 0, index * 60) / 1_000,
+    open: 100 + index,
+    high: 100 + index,
+    low: 100 + index,
+    close: 100 + index,
+    volume: 10,
+  })).map((row) => ({ ...row, sourceTime: String(row.time), isClosed: true, closeStateSource: 'provider' as const }));
+  const nextDay = { ...intraday[0], time: Date.UTC(2026, 11, 15, 0, 0) / 1_000, close: 500, high: 500, low: 500 };
+  const series = computeVwapSeries([...intraday, nextDay]);
+  assert.ok(series[5] != null && series[5] < 110);
+  assert.equal(series[6], 500, 'new UTC day starts a fresh VWAP');
+
+  const daily = Array.from({ length: 25 }, (_, index) => ({
+    time: Date.UTC(2026, 9, 1 + index) / 1_000,
+    open: 100 + index,
+    high: 100 + index,
+    low: 100 + index,
+    close: 100 + index,
+    volume: 1,
+    sourceTime: String(index),
+    isClosed: true,
+    closeStateSource: 'provider' as const,
+  }));
+  const dailySeries = computeVwapSeries(daily);
+  assert.equal(dailySeries[18], null, 'rolling 20-bar VWAP needs 20 bars');
+  assert.ok(Math.abs((dailySeries[24] ?? 0) - (100 + (5 + 24) / 2)) < 1e-9);
 });

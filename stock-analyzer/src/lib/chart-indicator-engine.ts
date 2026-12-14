@@ -97,14 +97,25 @@ class EmaAccumulator {
 
 class RsiAccumulator {
   private previousClose: number | null = null;
-  private readonly gains: RollingWindow;
-  private readonly losses: RollingWindow;
+  private readonly period: number;
+  private seededChanges = 0;
+  private gainSum = 0;
+  private lossSum = 0;
+  private averageGain: number | null = null;
+  private averageLoss: number | null = null;
 
   constructor(period: number) {
-    this.gains = new RollingWindow(period);
-    this.losses = new RollingWindow(period);
+    this.period = period;
   }
 
+  /**
+   * Wilder RSI (same smoothing as RMA in TradingView): the first `period`
+   * changes seed the average, then each new change is smoothed with
+   * (previous * (period - 1) + current) / period. A plain SMA of gains/losses
+   * drifts from the standard RSI and turns a price series that never moved
+   * into RSI 100 (avgLoss === 0 while avgGain is also 0). Flat input is
+   * neutral (50), not overbought.
+   */
   push(close: number): number | null {
     if (this.previousClose == null) {
       this.previousClose = close;
@@ -112,24 +123,115 @@ class RsiAccumulator {
     }
     const change = close - this.previousClose;
     this.previousClose = close;
-    this.gains.push(Math.max(change, 0));
-    this.losses.push(Math.max(-change, 0));
-    const averageGain = this.gains.mean();
-    const averageLoss = this.losses.mean();
-    if (averageGain == null || averageLoss == null) return null;
-    if (averageLoss === 0) return 100;
-    return 100 - 100 / (1 + averageGain / averageLoss);
+    const gain = Math.max(change, 0);
+    const loss = Math.max(-change, 0);
+
+    if (this.averageGain == null || this.averageLoss == null) {
+      this.seededChanges += 1;
+      this.gainSum += gain;
+      this.lossSum += loss;
+      if (this.seededChanges < this.period) return null;
+      this.averageGain = this.gainSum / this.period;
+      this.averageLoss = this.lossSum / this.period;
+    } else {
+      this.averageGain = (this.averageGain * (this.period - 1) + gain) / this.period;
+      this.averageLoss = (this.averageLoss * (this.period - 1) + loss) / this.period;
+    }
+
+    if (this.averageGain === 0 && this.averageLoss === 0) return 50;
+    if (this.averageLoss === 0) return 100;
+    if (this.averageGain === 0) return 0;
+    return 100 - 100 / (1 + this.averageGain / this.averageLoss);
   }
+}
+
+export type ChartVwapMode = 'session' | 'rolling20';
+
+type VwapInput = Pick<NormalizedChartCandle, 'time' | 'high' | 'low' | 'close' | 'volume'>;
+
+/**
+ * VWAP anchor rule. Daily+ bars cannot reset every UTC day (that would equal a
+ * single typical price), so they use a rolling 20-bar VWAP. Intraday bars reset
+ * at the UTC calendar day, which is the same boundary as the 09:00 KST Korean
+ * open (00:00Z) and keeps a US regular session (09:30-16:00 ET) inside one day.
+ * Previously VWAP accumulated over the entire loaded history (10 years of daily
+ * bars), so it stopped describing traded value and just tracked long-run drift.
+ */
+export function chartVwapMode(candles: ReadonlyArray<{ time: number }>): ChartVwapMode {
+  if (candles.length < 2) return 'session';
+  const gaps: number[] = [];
+  for (let index = 1; index < candles.length; index += 1) {
+    const gap = candles[index].time - candles[index - 1].time;
+    if (gap > 0) gaps.push(gap);
+  }
+  if (!gaps.length) return 'session';
+  gaps.sort((left, right) => left - right);
+  const medianGap = gaps[Math.floor(gaps.length / 2)];
+  return medianGap >= 20 * 60 * 60 ? 'rolling20' : 'session';
+}
+
+class VwapAccumulator {
+  private readonly mode: ChartVwapMode;
+  private sessionDay: number | null = null;
+  private sessionTypicalVolume = 0;
+  private sessionVolume = 0;
+  private readonly recentTypicalVolumes: number[] = [];
+  private readonly recentVolumes: number[] = [];
+
+  constructor(mode: ChartVwapMode) {
+    this.mode = mode;
+  }
+
+  push(candle: VwapInput): number | null {
+    const typical = (candle.high + candle.low + candle.close) / 3;
+    const volume = Number.isFinite(candle.volume) && candle.volume > 0 ? candle.volume : 0;
+    if (this.mode === 'session') {
+      const day = Math.floor(candle.time / 86_400);
+      if (this.sessionDay !== day) {
+        this.sessionDay = day;
+        this.sessionTypicalVolume = 0;
+        this.sessionVolume = 0;
+      }
+      this.sessionTypicalVolume += typical * volume;
+      this.sessionVolume += volume;
+      if (this.sessionVolume <= 0) return null;
+      return this.sessionTypicalVolume / this.sessionVolume;
+    }
+
+    this.recentTypicalVolumes.push(typical * volume);
+    this.recentVolumes.push(volume);
+    if (this.recentTypicalVolumes.length > 20) {
+      this.recentTypicalVolumes.shift();
+      this.recentVolumes.shift();
+    }
+    if (this.recentTypicalVolumes.length < 20) return null;
+    const totalVolume = this.recentVolumes.reduce((sum, item) => sum + item, 0);
+    if (totalVolume <= 0) return null;
+    return this.recentTypicalVolumes.reduce((sum, item) => sum + item, 0) / totalVolume;
+  }
+}
+
+export function computeVwapSeries(candles: ReadonlyArray<VwapInput>): ChartIndicatorValue[] {
+  const accumulator = new VwapAccumulator(chartVwapMode(candles));
+  return candles.map((candle) => accumulator.push(candle));
 }
 
 class AtrAccumulator {
   private previousClose: number | null = null;
-  private readonly trueRanges: RollingWindow;
+  private readonly period: number;
+  private seededRanges = 0;
+  private rangeSum = 0;
+  private current: number | null = null;
 
   constructor(period: number) {
-    this.trueRanges = new RollingWindow(period);
+    this.period = period;
   }
 
+  /**
+   * Wilder ATR: 14 true ranges are required before a value exists, then the
+   * average is smoothed with (previous * (period - 1) + current) / period.
+   * A partial average over 1-13 ranges was previously returned as "ATR14".
+   */
   push(candle: NormalizedChartCandle): number | null {
     if (this.previousClose == null) {
       this.previousClose = candle.close;
@@ -141,8 +243,15 @@ class AtrAccumulator {
       Math.abs(candle.low - this.previousClose),
     );
     this.previousClose = candle.close;
-    this.trueRanges.push(trueRange);
-    return this.trueRanges.mean(false);
+    if (this.current == null) {
+      this.seededRanges += 1;
+      this.rangeSum += trueRange;
+      if (this.seededRanges < this.period) return null;
+      this.current = this.rangeSum / this.period;
+      return this.current;
+    }
+    this.current = (this.current * (this.period - 1) + trueRange) / this.period;
+    return this.current;
   }
 }
 
@@ -164,8 +273,7 @@ export function computeChartIndicators(candles: NormalizedChartCandle[]): ChartI
   const macdSignal = new EmaAccumulator(9);
   const rsi14 = new RsiAccumulator(14);
   const atr14 = new AtrAccumulator(14);
-  let cumulativeTypicalVolume = 0;
-  let cumulativeVolume = 0;
+  const vwapAccumulator = new VwapAccumulator(chartVwapMode(candles));
   const points: ChartIndicatorPoint[] = [];
 
   for (const candle of candles) {
@@ -184,10 +292,7 @@ export function computeChartIndicators(candles: NormalizedChartCandle[]): ChartI
     const signal = macd == null ? null : macdSignal.push(macd);
     const histogram = macd != null && signal != null ? macd - signal : null;
 
-    const typicalPrice = (candle.high + candle.low + candle.close) / 3;
-    cumulativeTypicalVolume += typicalPrice * candle.volume;
-    cumulativeVolume += candle.volume;
-    const vwap = cumulativeVolume > 0 ? cumulativeTypicalVolume / cumulativeVolume : null;
+    const vwap = vwapAccumulator.push(candle);
 
     const middle = bollinger20.mean();
     const deviation = bollinger20.standardDeviation();

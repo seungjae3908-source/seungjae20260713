@@ -19,3 +19,22 @@ describe('computePriceLevels', () => {
     assert.equal(res?.resistance, 110);
   });
 });
+
+describe('computePriceLevels target reference', () => {
+  it('uses the real second resistance instead of forcing an 1.8x risk target', () => {
+    const candles = Array.from({ length: 30 }, () => ({
+      isClosed: true,
+      low: 95,
+      high: 100.5,
+      close: 100,
+    }));
+    const res = computePriceLevels(candles as any, { latest: { atr14: 1 } } as any);
+    assert.ok(res);
+    assert.equal(res.support, 95);
+    assert.equal(res.resistance, 100.5);
+    assert.equal(res.resistance2, 101.5);
+    assert.equal(res.targetReference, 101.5);
+    // 이전 구현은 close + risk*1.8 = 109 로 강제로 올려 손익비를 1.8로 고정했다.
+    assert.ok(res.targetReference < 100 + (100 - res.support) * 1.8);
+  });
+});

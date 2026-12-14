@@ -43,6 +43,7 @@ import {
   type ChartAnalysis,
 } from "@/lib/chart-analysis";
 import { normalizeChartCandles } from "@/lib/chart-candle-normalizer";
+import { computeVwapSeries } from "@/lib/chart-indicator-engine";
 
 export type ChartBroadcastMarket = "KR" | "US";
 
@@ -329,8 +330,8 @@ function timeframeSeconds(timeframe: ChartTimeframe): number {
 	return map[timeframe];
 }
 
-function normalizeCandles(rows: AnyObj[], timeframe: ChartTimeframe): CandlePoint[] {
-	return normalizeChartCandles(rows, timeframe).candles.map((row) => ({
+function normalizeCandles(rows: AnyObj[], timeframe: ChartTimeframe, market: ChartBroadcastMarket): CandlePoint[] {
+	return normalizeChartCandles(rows, timeframe, undefined, { market }).candles.map((row) => ({
 		time: row.time as UTCTimestamp,
 		sourceTime: row.sourceTime,
 		open: row.open,
@@ -438,25 +439,35 @@ function ema(values: number[], period: number): number | null {
 	return value;
 }
 
+// Wilder RSI — plain SMA of gains/losses drifted from the standard RSI and
+// returned 100 for a flat price series (avgLoss 0 with avgGain also 0).
 function rsi(values: number[], period = 14): number | null {
 	if (values.length <= period) return null;
-	const changes = values
-		.slice(1)
-		.map((value, index) => value - values[index])
-		.slice(-period);
-	const gain = changes.reduce((sum, value) => sum + Math.max(value, 0), 0) / period;
-	const loss = changes.reduce((sum, value) => sum + Math.max(-value, 0), 0) / period;
-	if (loss === 0) return 100;
-	return 100 - 100 / (1 + gain / loss);
+	const changes = values.slice(1).map((value, index) => value - values[index]);
+	let averageGain = 0;
+	let averageLoss = 0;
+	for (let index = 0; index < period; index += 1) {
+		averageGain += Math.max(changes[index], 0);
+		averageLoss += Math.max(-changes[index], 0);
+	}
+	averageGain /= period;
+	averageLoss /= period;
+	for (let index = period; index < changes.length; index += 1) {
+		averageGain = (averageGain * (period - 1) + Math.max(changes[index], 0)) / period;
+		averageLoss = (averageLoss * (period - 1) + Math.max(-changes[index], 0)) / period;
+	}
+	if (averageGain === 0 && averageLoss === 0) return 50;
+	if (averageLoss === 0) return 100;
+	if (averageGain === 0) return 0;
+	return 100 - 100 / (1 + averageGain / averageLoss);
 }
 
 function atr(candles: CandlePoint[], period = 14): number {
-	if (candles.length < 2) return 0;
-	const rows = candles.slice(-(period + 1));
+	if (candles.length <= period) return 0;
 	const ranges: number[] = [];
-	for (let index = 1; index < rows.length; index += 1) {
-		const current = rows[index];
-		const previous = rows[index - 1];
+	for (let index = 1; index < candles.length; index += 1) {
+		const current = candles[index];
+		const previous = candles[index - 1];
 		ranges.push(
 			Math.max(
 				current.high - current.low,
@@ -465,7 +476,11 @@ function atr(candles: CandlePoint[], period = 14): number {
 			),
 		);
 	}
-	return average(ranges) ?? 0;
+	let value = ranges.slice(0, period).reduce((sum, item) => sum + item, 0) / period;
+	for (let index = period; index < ranges.length; index += 1) {
+		value = (value * (period - 1) + ranges[index]) / period;
+	}
+	return value;
 }
 
 function seriesSma(candles: CandlePoint[], period: number) {
@@ -495,15 +510,12 @@ function seriesBollinger(candles: CandlePoint[], period = 20, multiplier = 2) {
 }
 
 function seriesVwap(candles: CandlePoint[]) {
-	let cumulativeValue = 0;
-	let cumulativeVolume = 0;
+	// Intraday resets at the UTC day; daily+ uses a rolling 20-bar VWAP.
+	const values = computeVwapSeries(candles);
 	return candles
-		.map((row) => {
-			const typical = (row.high + row.low + row.close) / 3;
-			cumulativeValue += typical * row.volume;
-			cumulativeVolume += row.volume;
-			if (cumulativeVolume <= 0) return null;
-			return { time: row.time as Time, value: cumulativeValue / cumulativeVolume };
+		.map((row, index) => {
+			const value = values[index];
+			return value == null ? null : { time: row.time as Time, value };
 		})
 		.filter((row): row is { time: Time; value: number } => row != null);
 }
@@ -1118,8 +1130,8 @@ export function ChartBroadcastPanel({ market, onSignalChange, onAnalysisChange, 
 	};
 
 	const candles = useMemo(
-		() => normalizeCandles(chart.data?.candles ?? [], timeframe),
-		[chart.data?.candles, timeframe],
+		() => normalizeCandles(chart.data?.candles ?? [], timeframe, market),
+		[chart.data?.candles, timeframe, market],
 	);
 	const snapshot = useMemo(
 		() => (candles.length >= 2 ? technicalSnapshot(candles, marketContext) : null),

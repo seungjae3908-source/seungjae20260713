@@ -581,8 +581,16 @@ export function TradingConsole({
   );
   // 정확도 규칙: 지표·판정은 완료 봉까지만 계산한다(진행 봉 repaint 제거).
   const analysisCandles = useMemo(() => closedCandleList(candles), [candles]);
+  // 지표는 완료봉 기준으로 한 번만 계산해 요약과 실시간분석이 함께 쓴다.
+  const expertIndicators = useMemo(
+    () => (analysisCandles.length > 0 ? computeChartIndicators(analysisCandles) : null),
+    [analysisCandles],
+  );
   // 차트 요약 — 캔들이 2개 미만이면 null (가짜 분석 금지).
-  const summary = useMemo(() => summarizeChartForBoard(analysisCandles), [analysisCandles]);
+  const summary = useMemo(
+    () => summarizeChartForBoard(analysisCandles, expertIndicators ?? undefined),
+    [analysisCandles, expertIndicators],
+  );
   const latest = candles.at(-1) ?? null;
   const previous = candles.at(-2) ?? null;
   // 공급자가 아직 채우지 않은 마지막 봉(시·고·저·종가 동일 + 거래량 0)은 거래량 0 이 아니라 '미제공'으로 본다.
@@ -628,10 +636,6 @@ export function TradingConsole({
     : '—';
 
   // --- 실시간분석 10항목(실제 지표값 기반) ------------------------------------
-  const expertIndicators = useMemo(
-    () => (analysisCandles.length > 0 ? computeChartIndicators(analysisCandles) : null),
-    [analysisCandles],
-  );
   const expertReads = useMemo<ExpertRead[]>(() => {
     if (!summary || !expertIndicators) return [];
     const latestPoint = expertIndicators.latest;

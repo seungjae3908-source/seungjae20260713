@@ -419,6 +419,8 @@ export async function fetchUnifiedChartData(input: {
         let normalization = normalizeChartCandles(
           candleRows(payload),
           input.timeframe as ChartCandleTimeframe,
+          undefined,
+          { market: input.market },
         );
         if (normalization.candles.length < 2) {
           await waitForSignalAwareDelay(INSUFFICIENT_CANDLE_RETRY_DELAY_MS, linked.signal);
@@ -433,6 +435,8 @@ export async function fetchUnifiedChartData(input: {
           normalization = normalizeChartCandles(
             candleRows(payload),
             input.timeframe as ChartCandleTimeframe,
+            undefined,
+            { market: input.market },
           );
         }
         // A successful HTTP response is not usable chart evidence when fewer

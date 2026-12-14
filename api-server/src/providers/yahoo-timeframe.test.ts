@@ -124,3 +124,57 @@ test('Yahoo derived timeframes never bridge an overnight or missing-data gap', (
     candle('2026-08-19T14:30:00.000Z', 110, 112, 109, 111, 30),
   ]);
 });
+
+test('Yahoo 4H keeps the afternoon session bucket instead of dropping it', () => {
+  const hours = [0, 1, 2, 3, 4, 5, 6].map((hour) => candle(
+    new Date(Date.UTC(2026, 11, 14, hour, 0, 0)).toISOString(),
+    100 + hour, 101 + hour, 99 + hour, 100.5 + hour, 10 + hour,
+  ));
+  const result = aggregateYahooDerivedTimeframe('4H', hours);
+  assert.equal(result.length, 2);
+  assert.equal(result[0].time, '2026-12-14T00:00:00.000Z');
+  assert.equal(result[0].open, 100);
+  assert.equal(result[0].high, 104);
+  assert.equal(result[0].low, 99);
+  assert.equal(result[0].close, 103.5);
+  assert.equal(result[0].volume, 10 + 11 + 12 + 13);
+  // 13:00-15:30 KST 오후 세션 3봉
+  assert.equal(result[1].time, '2026-12-14T04:00:00.000Z');
+  assert.equal(result[1].high, 107);
+  assert.equal(result[1].close, 106.5);
+  assert.equal(result[1].volume, 14 + 15 + 16);
+});
+
+test('Yahoo 4H keeps a short closing bucket only when it has at least two bars', () => {
+  const five = [0, 1, 2, 3, 4].map((hour) => candle(
+    new Date(Date.UTC(2026, 11, 14, hour, 0, 0)).toISOString(),
+    100, 101, 99, 100, 10,
+  ));
+  assert.equal(aggregateYahooDerivedTimeframe('4H', five).length, 1);
+  const six = five.concat(candle('2026-12-14T05:00:00.000Z', 100, 101, 99, 100, 10));
+  assert.equal(aggregateYahooDerivedTimeframe('4H', six).length, 2);
+});
+
+test('Yahoo drops a trailing placeholder bar (flat OHLC, zero volume)', async t => {
+  const payload = {
+    chart: {
+      result: [{
+        meta: { symbol: 'AAPL', regularMarketTime: 1_700_007_200 },
+        timestamp: [1_700_000_000, 1_700_003_600, 1_700_007_200],
+        indicators: {
+          quote: [{
+            open: [100, 101, 102],
+            high: [102, 103, 102],
+            low: [99, 100, 102],
+            close: [101, 102, 102],
+            volume: [10, 20, 0],
+          }],
+        },
+      }],
+    },
+  };
+  t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify(payload)));
+  const rows = await getCandles('AAPL', '1H');
+  assert.equal(rows.length, 2);
+  assert.equal(rows.at(-1)?.time, new Date(1_700_003_600 * 1_000).toISOString());
+});

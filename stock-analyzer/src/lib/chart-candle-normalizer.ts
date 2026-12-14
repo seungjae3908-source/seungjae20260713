@@ -216,12 +216,68 @@ function normalizeRow(row: RawCandle): Omit<NormalizedChartCandle, 'isClosed' | 
   };
 }
 
+export type NormalizeChartCandlesOptions = {
+  /** Market lane ('KR' | 'US' | 'UPBIT' | 'BITGET'). Used to close daily bars at the exchange close. */
+  market?: string;
+};
+
+function timeZoneOffsetSeconds(epochMs: number, timeZone: string): number {
+  const formatter = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'longOffset' });
+  const zonePart = formatter.formatToParts(new Date(epochMs)).find((part) => part.type === 'timeZoneName')?.value ?? 'GMT';
+  if (zonePart === 'GMT') return 0;
+  const match = /^GMT([+-])(\d{2}):?(\d{2})?$/.exec(zonePart);
+  if (!match) return 0;
+  const sign = match[1] === '-' ? -1 : 1;
+  return sign * (Number(match[2]) * 3_600 + Number(match[3] ?? 0) * 60);
+}
+
+function exchangeWallClockToSeconds(
+  year: number,
+  month: number,
+  date: number,
+  hour: number,
+  minute: number,
+  timeZone: string,
+): number {
+  const wall = Date.UTC(year, month, date, hour, minute) / 1_000;
+  let offset = timeZoneOffsetSeconds(wall * 1_000, timeZone);
+  let candidate = wall - offset;
+  offset = timeZoneOffsetSeconds(candidate * 1_000, timeZone);
+  candidate = wall - offset;
+  return candidate;
+}
+
+/**
+ * Daily bars carry the session date, not a 24-hour interval that starts at the
+ * bar timestamp. Using the bar time + 86,400s kept today's completed daily bar
+ * out of every analysis for 17+ hours after the Korean close (15:30 KST) and
+ * ~9.5 hours after the US close (16:00 ET). Recognize the exchange close
+ * instead, while 24/7 crypto markets keep the plain interval rule.
+ */
+function exchangeDailyCloseSeconds(time: number, market: string | undefined): number | null {
+  const normalized = String(market ?? '').trim().toUpperCase();
+  if (normalized !== 'KR' && normalized !== 'US') return null;
+  const day = new Date(time * 1_000);
+  const year = day.getUTCFullYear();
+  const month = day.getUTCMonth();
+  const date = day.getUTCDate();
+  if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(date)) return null;
+  if (normalized === 'KR') {
+    // KRX regular session closes 15:30 KST (= 06:30 UTC), no DST.
+    return Date.UTC(year, month, date, 6, 30) / 1_000;
+  }
+  // US regular session closes 16:00 America/New_York, DST-aware.
+  return exchangeWallClockToSeconds(year, month, date, 16, 0, 'America/New_York');
+}
+
 function closeState(
   row: RawCandle,
   time: number,
   nextTime: number | null,
   intervalSeconds: number,
   nowSeconds: number,
+  timeframe: ChartCandleTimeframe,
+  market: string | undefined,
 ): Pick<NormalizedChartCandle, 'isClosed' | 'closeStateSource'> {
   const providerState = explicitClosed(row);
   if (providerState != null) {
@@ -229,6 +285,10 @@ function closeState(
   }
   if (nextTime != null && nextTime > time) {
     return { isClosed: true, closeStateSource: 'sequence' };
+  }
+  const dailyClose = timeframe === '1D' ? exchangeDailyCloseSeconds(time, market) : null;
+  if (dailyClose != null && Number.isFinite(nowSeconds) && nowSeconds >= dailyClose + 5) {
+    return { isClosed: true, closeStateSource: 'clock' };
   }
   if (Number.isFinite(nowSeconds) && nowSeconds >= time + intervalSeconds + 5) {
     return { isClosed: true, closeStateSource: 'clock' };
@@ -240,6 +300,7 @@ export function normalizeChartCandles(
   rows: RawCandle[],
   timeframe: ChartCandleTimeframe,
   nowSeconds = Math.floor(Date.now() / 1_000),
+  options: NormalizeChartCandlesOptions = {},
 ): ChartCandleNormalizationResult {
   const accepted: Array<{ normalized: Omit<NormalizedChartCandle, 'isClosed' | 'closeStateSource'>; raw: RawCandle }> = [];
   let droppedRows = 0;
@@ -273,7 +334,7 @@ export function normalizeChartCandles(
     const nextTime = unique[index + 1]?.normalized.time ?? null;
     return {
       ...item.normalized,
-      ...closeState(item.raw, item.normalized.time, nextTime, intervalSeconds, nowSeconds),
+      ...closeState(item.raw, item.normalized.time, nextTime, intervalSeconds, nowSeconds, timeframe, options.market),
     };
   });
 
