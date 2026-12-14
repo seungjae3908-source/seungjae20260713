@@ -687,3 +687,47 @@ test('PBO: 구간마다 다른 변형이 이기는 구조(우연한 최고)는 �
   assert.equal(result.verdict === 'CAUTION' || result.verdict === 'OVERFIT_RISK', true, `verdict=${result.verdict} pbo=${result.pbo}`);
   assert.ok((result.pbo ?? 0) >= 0.3, `pbo=${result.pbo}`);
 });
+
+// ── 이벤트 스터디 — 공시 유형별 사후 수익률 ─────────────────────────────────
+import { runEventStudy, eventReturn } from './event-study';
+
+test('이벤트 수익: 공시일 다음 봉 시가 진입, horizon 봉 뒤 종가 청산, 비용 차감', () => {
+  const mk = (i: number, open: number, close: number): Candle => ({
+    ts: new Date(Date.UTC(2026, 5, 1) + i * 86_400_000).toISOString(),
+    open, high: Math.max(open, close) * 1.001, low: Math.min(open, close) * 0.999, close, volume: 1000,
+  });
+  const candles = [mk(0, 100, 100), mk(1, 100, 101), mk(2, 101, 102), mk(3, 102, 103), mk(4, 103, 104)];
+  const net = eventReturn(candles, '2026-06-01', 2, 20);
+  // 공시일(6/1) 봉 다음(6/2) 시가 100 → 6/4 종가 103 = +3% - 0.2%
+  assert.ok(net != null);
+  assert.ok(Math.abs((net as number) - 2.8) < 0.01, `net=${net}`);
+});
+
+test('이벤트 스터디: 표본 30건 미만은 평균을 판정하지 않는다', () => {
+  const candles: Candle[] = Array.from({ length: 40 }, (_, index) => ({
+    ts: new Date(Date.UTC(2026, 0, 1) + index * 86_400_000).toISOString(),
+    open: 100, high: 101, low: 99, close: 100, volume: 1000,
+  }));
+  const events = [{ date: '2026-01-02', type: 'EARNINGS' }, { date: '2026-01-20', type: 'EARNINGS' }];
+  const result = runEventStudy([{ symbol: 'X', candles, events }], { horizons: [1], costRoundTripBps: 6, minSamples: 30 });
+  assert.equal(result.matched, 2);
+  assert.equal(result.buckets[0].horizons[0].verdict, 'INSUFFICIENT');
+  assert.equal(result.buckets[0].horizons[0].avgNetPct, null);
+});
+
+test('이벤트 스터디: 평균이 비용 후 음수면 NO_EDGE 로 남긴다', () => {
+  // 40봉, 공시 다음날마다 -2% 하락하는 구조
+  const candles: Candle[] = Array.from({ length: 60 }, (_, index) => {
+    const base = 100 * (1 - 0.02) ** index;
+    return {
+      ts: new Date(Date.UTC(2026, 0, 1) + index * 86_400_000).toISOString(),
+      open: base, high: base * 1.001, low: base * 0.98, close: base * 0.98, volume: 1000,
+    };
+  });
+  const events = Array.from({ length: 35 }, (_, index) => ({ date: new Date(Date.UTC(2026, 0, 1) + index * 86_400_000).toISOString().slice(0, 10), type: 'MATERIAL' }));
+  const result = runEventStudy([{ symbol: 'X', candles, events }], { horizons: [1], costRoundTripBps: 6, minSamples: 30 });
+  const bucket = result.buckets.find((item) => item.type === 'MATERIAL');
+  assert.ok(bucket);
+  assert.equal(bucket?.horizons[0].verdict, 'NO_EDGE');
+  assert.ok((bucket?.horizons[0].avgNetPct ?? 0) < 0);
+});
