@@ -671,8 +671,10 @@ async function enrichRecommended(row: QuoteRow): Promise<QuoteRow> {
   return enriched;
 }
 
+export const MARKET_LISTING_LOAD_TIMEOUT_MS = 20_000;
+
 async function getMarketListings(market: MarketKey): Promise<MarketListings> {
-  return cached(`listing:v6:${market}`, TTL.quote, async () => {
+  return cached(`listing:v6:${market}`, TTL.quote, () => withListingLoadTimeout(market, async () => {
     const candidates = await buildCandidates(market);
     // 국내 시세는 다종목 배치 한 번으로 채운다. 개별 요청(종목당 ~400ms, 동시 6)은
     // 250종목에 ~17초가 걸려 목록 예산 6초를 넘기고, 6레인 동시 타임아웃이 서킷을 열어
@@ -735,9 +737,9 @@ async function getMarketListings(market: MarketKey): Promise<MarketListings> {
         return signal.aborted ? null : enriched;
       },
       {
-        concurrency: 3,
-        deadlineMs: 5_000,
-        itemTimeoutMs: 4_500,
+        concurrency: 6,
+        deadlineMs: 6_000,
+        itemTimeoutMs: 5_500,
       },
     );
     const recommended = recommendationWork.values.filter(
@@ -763,6 +765,16 @@ async function getMarketListings(market: MarketKey): Promise<MarketListings> {
         usableRecommendationCount: recommended.length,
       },
     };
+  }));
+}
+
+function withListingLoadTimeout<T>(market: MarketKey, loader: () => Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`MARKET_LISTING_LOAD_TIMEOUT:${market}`)), MARKET_LISTING_LOAD_TIMEOUT_MS);
+  });
+  return Promise.race([loader(), timeout]).finally(() => {
+    if (timer) clearTimeout(timer);
   });
 }
 

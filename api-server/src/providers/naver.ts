@@ -129,7 +129,7 @@ export const NAVER_QUOTE_ATTEMPT_TIMEOUT_MS = 2_000;
 // 국내 시세는 polling API 가 쉼표 구분 다종목 응답을 지원한다(실측 250종목 218ms).
 // 종목당 개별 요청(250요청 x ~400ms / 동시 6 = ~17초)은 목록 예산 6초를 못 맞춘다.
 export const NAVER_BATCH_TIMEOUT_MS = 4_000;
-export const NAVER_BATCH_CHUNK_SIZE = 50;
+export const NAVER_BATCH_CHUNK_SIZE = 250;
 
 async function fetchJson<T>(url: string, timeoutMs = NAVER_HTTP_TIMEOUT_MS): Promise<T> {
   const res = await fetch(url, {
@@ -396,11 +396,12 @@ export async function getQuotesBatch(
   )];
   const quotes = new Map<string, Partial<Quote>>();
 
+  const chunks: string[][] = [];
   for (let offset = 0; offset < codes.length; offset += NAVER_BATCH_CHUNK_SIZE) {
-    const chunk = codes.slice(offset, offset + NAVER_BATCH_CHUNK_SIZE);
+    chunks.push(codes.slice(offset, offset + NAVER_BATCH_CHUNK_SIZE));
+  }
 
-    let datas: any[] = [];
-
+  const fetchChunk = async (chunk: string[]): Promise<any[]> => {
     // 청크 실패는 1회만 짧게 재시도한다. 여기서 비면 호출자가 종목별 개별 조회로
     // 폴백해 250요청(~17초)이 되어 목록 예산을 다시 넘기기 때문이다.
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -409,13 +410,20 @@ export async function getQuotesBatch(
           `https://polling.finance.naver.com/api/realtime/domestic/stock/${chunk.join(',')}`,
           NAVER_BATCH_TIMEOUT_MS,
         );
-        datas = Array.isArray(data?.datas) ? data.datas : [];
-        if (datas.length > 0) break;
+        const datas = Array.isArray(data?.datas) ? data.datas : [];
+        if (datas.length > 0) return datas;
       } catch {
-        if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 150));
+        // 다음 시도로 넘어간다.
       }
+      if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 150));
     }
+    return [];
+  };
 
+  // 청크는 병렬로 보낸다(순차로 재시도하면 느린 응답에서 수십 초가 누적된다).
+  const chunkResults = await Promise.all(chunks.map((chunk) => fetchChunk(chunk)));
+
+  for (const datas of chunkResults) {
     for (const raw of datas) {
       const code = normalizeKrCode(raw?.itemCode ?? raw?.cd ?? '');
 

@@ -631,7 +631,7 @@ export async function getYahooSector(ticker: string): Promise<string | null> {
 // 6레인 동시 타임아웃이 provider 서킷을 열어 NYSE 후보 전체가 거부됐다(실측 0/250).
 // v7 quote 는 crumb 쿠키 세션으로 250종목을 1요청(~0.8초)에 돌려준다.
 const YAHOO_QUOTE_BATCH_TIMEOUT_MS = 4_000;
-const YAHOO_QUOTE_BATCH_CHUNK_SIZE = 100;
+const YAHOO_QUOTE_BATCH_CHUNK_SIZE = 250;
 const YAHOO_QUOTE_SESSION_TTL_MS = 30 * 60_000;
 
 let yahooQuoteSession: { cookie: string; crumb: string; expiresAt: number } | null = null;
@@ -781,9 +781,12 @@ export async function getQuotesBatch(
   }
 
   const runChunks = async (list: YahooBatchItem[]) => {
+    const chunks: YahooBatchItem[][] = [];
     for (let offset = 0; offset < list.length; offset += YAHOO_QUOTE_BATCH_CHUNK_SIZE) {
-      await requestYahooQuoteChunk(session!, list.slice(offset, offset + YAHOO_QUOTE_BATCH_CHUNK_SIZE), quotes);
+      chunks.push(list.slice(offset, offset + YAHOO_QUOTE_BATCH_CHUNK_SIZE));
     }
+    // 청크는 병렬로 보낸다(순차 재시도 누적으로 목록 로딩이 수십 초 걸리던 문제).
+    await Promise.all(chunks.map((chunk) => requestYahooQuoteChunk(session!, chunk, quotes)));
   };
 
   await runChunks(items);
