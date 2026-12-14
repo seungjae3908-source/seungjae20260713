@@ -160,9 +160,11 @@ async function main(): Promise<void> {
         continue;
       }
       const threshold = quantile(trained.oos.probabilities, thresholdQuantile);
+      // 시장별 이벤트 소스: 국내는 DART(dart-), 해외는 SEC(sec-)
+      const eventFile = market === 'KR' ? `dart-${symbolRaw}.jsonl` : `sec-${symbolRaw}.jsonl`;
       let events: Array<{ date: string; type: string }> = [];
       try {
-        events = (await readFile(path.join(eventsDir, `sec-${symbolRaw}.jsonl`), 'utf8'))
+        events = (await readFile(path.join(eventsDir, eventFile), 'utf8'))
           .split(/\r?\n/u).filter(Boolean)
           .map((line) => {
             try { const row = JSON.parse(line) as { date?: string; type?: string }; return { date: String(row.date ?? ''), type: String(row.type ?? 'OTHER') }; } catch { return { date: '', type: 'OTHER' }; }
