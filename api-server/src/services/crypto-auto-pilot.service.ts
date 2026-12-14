@@ -129,6 +129,12 @@ export const CRYPTO_AUTO_PILOT_TICK_TIMEOUT_MS = 90_000;
 // 누적될 수 있다(실측 재기동 후 5회 연속 15초 초과 → 이후 정상). 차가운 경로 전체
 // 최악치(왕복 4회 × 7초 = 28초)를 덮도록 30초로 잡는다.
 export const CRYPTO_AUTO_PILOT_EXIT_STATE_TIMEOUT_MS = 30_000;
+// 진입 tick(5분)과 청산 tick(30초)이 같은 순간에 시작되면 둘 다 같은 거래 이력
+// 전체를 읽어 Supabase 동시 요청이 2배가 된다. 실측(12/15): 동시 읽기가 겹치면
+// 개별 요청이 3.5~5초로 느려져 완전 이력 대조(왕복 4회)가 30초를 넘기고
+// CRYPTO_PILOT_EXIT_STATE_TIMEOUT 이 매 5분 발생했다. 짧은 공유 스냅샷으로
+// 겹치는 읽기를 하나로 합친다(쓰기가 생기면 즉시 무효화).
+export const CRYPTO_AUTO_PILOT_STATE_CACHE_TTL_MS = 15_000;
 export const CRYPTO_AUTO_PILOT_HTTP_TIMEOUT_MS = 10_000;
 // 한 레인(심볼)이 tick 전체 시간을 잡아먹지 않게 하는 상한. 4개 레인 × 20초 = 80초로
 // tick 예산(90초) 안에 들어온다. 초과한 레인은 그 회차만 건너뛰고 다음 tick 에서 재시도한다.
@@ -448,9 +454,14 @@ export async function runCryptoAutoPilotTick(input: {
   contractRules?: (symbol: string) => Promise<BitgetContractRules | null>;
   /** 접수/완료/실패 알림. 테스트에서는 생략(순수 함수 유지). */
   notify?: CryptoPilotNotifier;
+  /** 진입/청산 tick 이 공유하는 상태 읽기(동시 전체 이력 조회 중복 방지). */
+  readState?: () => Promise<CryptoPilotTradingState>;
+  /** 진입 계획/주문을 만든 뒤 공유 스냅샷을 버리는 콜백. */
+  invalidateState?: () => void;
 }): Promise<CryptoPilotTickResult> {
   const nowMs = input.nowMs ?? Date.now();
-  const policy: TradingPolicy = await input.repository.getPolicy(input.userId);
+  const shared = input.readState ? await input.readState() : null;
+  const policy: TradingPolicy = shared?.policy ?? await input.repository.getPolicy(input.userId);
   const arm = normalizeCryptoLiveArm(policy?.cryptoLiveArm ?? null, new Date(nowMs));
   if (!arm || Date.parse(arm.expiresAt) <= nowMs) return { status: 'NO_ARM', attempts: [] };
   if (policy.emergencyStopped || policy.newEntriesStopped
@@ -466,8 +477,10 @@ export async function runCryptoAutoPilotTick(input: {
   const exitGuard = await runCryptoSpotExitGuard({
     repository: input.repository, automation: input.automation, execution: input.execution,
     userId: input.userId, nowMs, price: input.spotPrice, notify: input.notify,
+    readState: input.readState, invalidateState: input.invalidateState,
   });
   if (exitGuard.status === 'EXIT_REQUESTED' || exitGuard.status === 'EXIT_FAILED') {
+    input.invalidateState?.();
     return {
       status: 'ORDERED',
       reason: `SPOT_EXIT:${exitGuard.exits[0]?.reason ?? 'UNKNOWN'}`,
@@ -475,7 +488,7 @@ export async function runCryptoAutoPilotTick(input: {
         outcome: row.outcome, planId: row.planId })),
     };
   }
-  const plans = await input.repository.listPlans(input.userId);
+  const plans = shared?.plans ?? await input.repository.listPlans(input.userId);
   if (plansCreatedToday(plans, nowMs) >= CRYPTO_AUTO_PILOT_MAX_PLANS_PER_DAY) {
     return { status: 'BLOCKED', reason: 'CRYPTO_PILOT_DAILY_PLAN_LIMIT', attempts: [] };
   }
@@ -722,6 +735,16 @@ export async function startCryptoAutoPilot(input: {
   // 한 번의 tick 이 영구히 멈추면 자동매매가 조용히 죽는다(운영 실측 2026-12-12:
   // 재기동 후 첫 tick 이 반환되지 않아 로그가 0줄, 이후 setInterval tick 은
   // running=true 가드에 걸려 전부 무시됨). tick 전체에 상한을 두고 실패를 남긴다.
+  // 진입 tick 과 청산 tick 이 같은 순간에 시작돼도 거래 이력 전체를 두 번 읽지
+  // 않게 사용자별 공유 상태 읽기를 둔다(겹치는 읽기는 하나의 요청으로 합쳐진다).
+  const stateReaders = new Map<string, ReturnType<typeof createCryptoPilotStateReader>>();
+  const stateReaderFor = (userId: string, repository: TradingRepository) => {
+    const existing = stateReaders.get(userId);
+    if (existing) return existing;
+    const created = createCryptoPilotStateReader({ repository, userId });
+    stateReaders.set(userId, created);
+    return created;
+  };
   const runTickOnce = async () => {
       const fx = await readKrwPerUsdt();
       for (const userId of input.userIds) {
@@ -731,8 +754,10 @@ export async function startCryptoAutoPilot(input: {
         const repository = input.repositoryFor?.(userId) ?? createServiceRoleTradingRepository(userId);
         const automation = new TradeAutomationService(repository);
         const execution = new TradeExecutionService(repository);
+        const state = stateReaderFor(userId, repository);
         const result = await runCryptoAutoPilotTick({
           repository, automation, execution, userId,
+          readState: state.read, invalidateState: state.invalidate,
           spotPrice: async (symbol) => {
             const ticker = await readUpbitPrice(symbol);
             if (ticker !== null) return ticker;
@@ -761,6 +786,7 @@ export async function startCryptoAutoPilot(input: {
           contractRules: readBitgetContractRules,
           notify,
         });
+        if (result.status === 'ORDERED') state.invalidate();
         if (result.status !== 'NO_ARM') log(result.status, { userId: userId.slice(0, 8), result });
         } catch (error) {
           log('tick failed', { userId: userId.slice(0, 8),
@@ -794,8 +820,10 @@ export async function startCryptoAutoPilot(input: {
         const repository = input.repositoryFor?.(userId) ?? createServiceRoleTradingRepository(userId);
         const automation = new TradeAutomationService(repository);
         const execution = new TradeExecutionService(repository);
+        const state = stateReaderFor(userId, repository);
         const result = await runCryptoSpotExitGuard({
           repository, automation, execution, userId,
+          readState: state.read, invalidateState: state.invalidate,
           price: async (symbol) => {
             // 현재가 우선, 실패 시 직전 5분봉 종가로 폴백(fail-open 아님: 값이 없으면 청산 판정 보류).
             const ticker = await readUpbitPrice(symbol);
@@ -839,6 +867,56 @@ export async function startCryptoAutoPilot(input: {
   return timer;
 }
 
+export type CryptoPilotTradingState = {
+  plans: TradingPlan[]; orders: TradingOrder[]; policy: TradingPolicy;
+};
+
+/**
+ * 진입 tick 과 청산 tick 이 공유하는 거래 상태 읽기.
+ * - 동시 호출은 하나의 in-flight 약속을 같이 기다린다(요청 수 2배 방지).
+ * - 성공 결과는 ttlMs 동안 재사용한다. 실패는 캐시하지 않는다.
+ * - 계획/주문 쓰기가 생기면 invalidate() 로 즉시 버린다.
+ * 읽기 자체는 기존과 동일한 완전 이력(listPlans/listOrders)+정책을 그대로 쓴다.
+ */
+export function createCryptoPilotStateReader(input: {
+  repository: TradingRepository;
+  userId: string;
+  ttlMs?: number;
+  timeoutMs?: number;
+  now?: () => number;
+}) {
+  const ttlMs = input.ttlMs ?? CRYPTO_AUTO_PILOT_STATE_CACHE_TTL_MS;
+  const timeoutMs = input.timeoutMs ?? CRYPTO_AUTO_PILOT_EXIT_STATE_TIMEOUT_MS;
+  const clock = input.now ?? Date.now;
+  let cached: { atMs: number; value: CryptoPilotTradingState } | null = null;
+  let inflight: Promise<CryptoPilotTradingState> | null = null;
+  const read = async (): Promise<CryptoPilotTradingState> => {
+    if (cached && ttlMs > 0 && clock() - cached.atMs < ttlMs) return cached.value;
+    if (inflight) return inflight;
+    const request = (async () => {
+      const [plans, orders, policy] = await Promise.all([
+        withTimeout(input.repository.listPlans(input.userId), timeoutMs, 'CRYPTO_PILOT_EXIT_STATE_TIMEOUT'),
+        withTimeout(input.repository.listOrders(input.userId), timeoutMs, 'CRYPTO_PILOT_EXIT_STATE_TIMEOUT'),
+        withTimeout(input.repository.getPolicy(input.userId), timeoutMs, 'CRYPTO_PILOT_EXIT_STATE_TIMEOUT'),
+      ]);
+      const value = { plans, orders, policy };
+      cached = { atMs: clock(), value };
+      return value;
+    })();
+    inflight = request;
+    try {
+      return await request;
+    } finally {
+      if (inflight === request) inflight = null;
+    }
+  };
+  return {
+    read,
+    peek: () => cached?.value ?? null,
+    invalidate: () => { cached = null; },
+  };
+}
+
 export type CryptoPilotExitOutcome = {
   status: 'NO_OPEN_POSITION' | 'HELD' | 'EXIT_REQUESTED' | 'EXIT_FAILED';
   exits: Array<{ symbol: string; side: string; reason: string; quantity: number;
@@ -858,13 +936,22 @@ export async function runCryptoSpotExitGuard(input: {
   nowMs?: number;
   price?: (symbol: string) => Promise<number | null>;
   notify?: CryptoPilotNotifier;
+  /** 공유 상태 읽기(없으면 기존처럼 매 호출 완전 이력을 읽는다). */
+  readState?: () => Promise<CryptoPilotTradingState>;
+  /** 청산 계획을 만든 뒤 공유 스냅샷을 버리는 콜백. */
+  invalidateState?: () => void;
 }): Promise<CryptoPilotExitOutcome> {
   const nowMs = input.nowMs ?? Date.now();
-  const [plans, orders, policy] = await Promise.all([
-    withTimeout(input.repository.listPlans(input.userId), CRYPTO_AUTO_PILOT_EXIT_STATE_TIMEOUT_MS, 'CRYPTO_PILOT_EXIT_STATE_TIMEOUT'),
-    withTimeout(input.repository.listOrders(input.userId), CRYPTO_AUTO_PILOT_EXIT_STATE_TIMEOUT_MS, 'CRYPTO_PILOT_EXIT_STATE_TIMEOUT'),
-    withTimeout(input.repository.getPolicy(input.userId), CRYPTO_AUTO_PILOT_EXIT_STATE_TIMEOUT_MS, 'CRYPTO_PILOT_EXIT_STATE_TIMEOUT'),
-  ]);
+  const { plans, orders, policy } = input.readState
+    ? await input.readState()
+    : await (async () => {
+      const [plans, orders, policy] = await Promise.all([
+        withTimeout(input.repository.listPlans(input.userId), CRYPTO_AUTO_PILOT_EXIT_STATE_TIMEOUT_MS, 'CRYPTO_PILOT_EXIT_STATE_TIMEOUT'),
+        withTimeout(input.repository.listOrders(input.userId), CRYPTO_AUTO_PILOT_EXIT_STATE_TIMEOUT_MS, 'CRYPTO_PILOT_EXIT_STATE_TIMEOUT'),
+        withTimeout(input.repository.getPolicy(input.userId), CRYPTO_AUTO_PILOT_EXIT_STATE_TIMEOUT_MS, 'CRYPTO_PILOT_EXIT_STATE_TIMEOUT'),
+      ]);
+      return { plans, orders, policy };
+    })();
   // 진입 계획(매수)만 포지션 후보로 본다. 청산 계획 자체는 감시 대상이 아니다.
   const pilotPlans = plans.filter((plan) => plan.strategyId === CRYPTO_AUTO_PILOT_STRATEGY_ID
     // 파일럿이 만든 계획만 청산 대상이다. strategyId 만 보면 오너 검증주문처럼
@@ -964,6 +1051,7 @@ export async function runCryptoSpotExitGuard(input: {
     } as unknown as TradingPlanInput;
     try {
       const created = await input.automation.createPlan(input.userId, exitInput, policy, false);
+      if (created.plan) input.invalidateState?.();
       if (!created.plan) {
         const codes = (created.decision.blockCodes ?? []).join(',') || 'PLAN_BLOCKED';
         exits.push({ symbol: plan.symbol, side: 'sell', reason, quantity: entry.filledQuantity,
@@ -991,6 +1079,7 @@ export async function runCryptoSpotExitGuard(input: {
       }
       const { order } = await input.automation.createOrder(input.userId, submitted);
       const executed = await input.execution.execute(input.userId, submitted, order);
+      input.invalidateState?.();
       exits.push({ symbol: plan.symbol, side: 'sell', reason, quantity: entry.filledQuantity,
         outcome: `EXECUTED_${executed.state}`, planId: submitted.id });
       await fireCryptoPilotAlert(input.notify, {

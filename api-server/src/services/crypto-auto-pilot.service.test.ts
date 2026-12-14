@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   cryptoPilotSignal, runCryptoAutoPilotTick, runCryptoSpotExitGuard, CRYPTO_AUTO_PILOT_STRATEGY_ID,
   CRYPTO_AUTO_PILOT_PLAN_MARKER, cryptoPilotBitgetQuantity, snapProtectionPrices,
-  createSingleFlightGuard,
+  createSingleFlightGuard, createCryptoPilotStateReader,
 } from './crypto-auto-pilot.service';
 import type { Candle } from './crypto-auto-pilot.service';
 
@@ -441,4 +441,62 @@ test('단일 실행 잠금: 멈춘 청산 본문은 예산 2배 경과 후 강�
   assert.equal(guard.isActive(), false);
   releaseFirst?.();
   await first;
+});
+
+test('공유 상태 읽기: 진입/청산 tick 이 겹쳐도 전체 이력은 한 번만 읽고 TTL 안에는 재사용한다', async () => {
+  let plans = 0, orders = 0, policies = 0;
+  let release: (() => void) | null = null;
+  let now = 1_000;
+  const repository = {
+    listPlans: async () => { plans += 1; await new Promise<void>((resolve) => { release = resolve; }); return [{ id: 'p1' }]; },
+    listOrders: async () => { orders += 1; return [{ id: 'o1' }]; },
+    getPolicy: async () => { policies += 1; return { mode: 'automatic' }; },
+  } as never;
+  const reader = createCryptoPilotStateReader({ repository, userId: 'u1', ttlMs: 15_000, now: () => now });
+  const first = reader.read();
+  const second = reader.read(); // 동시 호출 → 같은 in-flight 약속 공유
+  await Promise.resolve();
+  assert.equal(plans, 1);
+  release?.();
+  const [a, b] = await Promise.all([first, second]);
+  assert.equal(a, b);
+  assert.equal(orders, 1);
+  assert.equal(policies, 1);
+  // TTL 안에는 추가 DB 읽기 없음
+  now += 5_000;
+  await reader.read();
+  assert.equal(plans, 1);
+  assert.equal(orders, 1);
+  // TTL 경과 후 다시 읽는다
+  now += 15_000;
+  release = null;
+  const third = reader.read();
+  await Promise.resolve();
+  release?.();
+  await third;
+  assert.equal(plans, 2);
+  // 쓰기 뒤 무효화하면 TTL 안이라도 다시 읽는다
+  reader.invalidate();
+  release = null;
+  const fourth = reader.read();
+  await Promise.resolve();
+  release?.();
+  await fourth;
+  assert.equal(plans, 3);
+});
+
+test('공유 상태 읽기: 실패한 읽기는 캐시하지 않는다', async () => {
+  let calls = 0;
+  const repository = {
+    listPlans: async () => { calls += 1; if (calls === 1) throw new Error('DB_DOWN'); return []; },
+    listOrders: async () => [],
+    getPolicy: async () => ({ mode: 'automatic' }),
+  } as never;
+  let now = 1_000;
+  const reader = createCryptoPilotStateReader({ repository, userId: 'u1', ttlMs: 15_000, now: () => now });
+  await assert.rejects(reader.read(), /DB_DOWN/);
+  assert.equal(reader.peek(), null);
+  const value = await reader.read();
+  assert.equal(value.plans.length, 0);
+  assert.equal(calls, 2);
 });

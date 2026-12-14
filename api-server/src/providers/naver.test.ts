@@ -31,6 +31,22 @@ test.afterEach(() => {
   Date.now = originalNow;
 });
 
+test('Naver 시세 요청에는 항상 상한 신호가 붙는다(닫힌 소켓에서 영구 대기 방지)', async () => {
+  const signals: Array<AbortSignal | undefined> = [];
+  globalThis.fetch = async (_input, init) => {
+    signals.push(init?.signal ?? undefined);
+    return jsonResponse({
+      datas: [{
+        stockName: '삼성전자', closePrice: '269,000',
+        localTradedAt: '2026-09-10T15:30:00+09:00',
+      }],
+    });
+  };
+  await getQuote('005930');
+  assert.ok(signals.length >= 1);
+  assert.ok(signals.every((signal) => signal instanceof AbortSignal));
+});
+
 test('preserves Naver localTradedAt instead of request wall clock', async () => {
   Date.now = () => Date.parse('2026-09-10T10:00:00.000Z');
   globalThis.fetch = async () => jsonResponse({

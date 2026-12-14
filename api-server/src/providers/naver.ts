@@ -117,8 +117,17 @@ function dateToIso(localDate: string) {
   return new Date(parsed).toISOString();
 }
 
-async function fetchJson<T>(url: string): Promise<T> {
+// Naver 요청에 상한이 없으면 닫힌 keep-alive 소켓에서 fetch 가 영구히 멈춘다.
+// 그러면 시세 목록 작업 풀의 물리 동시성 슬롯(providerCapacity)이 영원히 점유되어
+// 국내 시세 목록 전체가 CAPACITY_EXHAUSTED 로 막힌다(실측 12/15 /api/market/movers?market=KR
+// 503: 25분간 6슬롯 고착 → 249/250 거부). 응답 본문까지 포함해 상한을 건다.
+export const NAVER_HTTP_TIMEOUT_MS = 5_000;
+// 시세 목록 항목 예산(6초) 안에서 실패 후 Yahoo 폴백까지 끝나도록 짧게 끊는다.
+export const NAVER_QUOTE_ATTEMPT_TIMEOUT_MS = 2_000;
+
+async function fetchJson<T>(url: string, timeoutMs = NAVER_HTTP_TIMEOUT_MS): Promise<T> {
   const res = await fetch(url, {
+    signal: AbortSignal.timeout(timeoutMs),
     headers: {
       accept: 'application/json,text/plain,*/*',
       'accept-language': 'ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7',
@@ -135,8 +144,9 @@ async function fetchJson<T>(url: string): Promise<T> {
   return (await res.json()) as T;
 }
 
-async function fetchText(url: string): Promise<string> {
+async function fetchText(url: string, timeoutMs = NAVER_HTTP_TIMEOUT_MS): Promise<string> {
   const res = await fetch(url, {
+    signal: AbortSignal.timeout(timeoutMs),
     headers: {
       accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
       'accept-language': 'ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7',
@@ -292,7 +302,7 @@ async function fetchNaverPoll(code: string): Promise<NaverPollItem | null> {
 
   for (const url of urls) {
     try {
-      const data = await fetchJson<any>(url);
+      const data = await fetchJson<any>(url, NAVER_QUOTE_ATTEMPT_TIMEOUT_MS);
 
       const item =
         data?.datas?.[0] ??
@@ -374,7 +384,9 @@ export async function getQuote(
     }
   }
 
-  const html = await fetchText(`https://finance.naver.com/item/main.naver?code=${code}`);
+  const html = await fetchText(
+    `https://finance.naver.com/item/main.naver?code=${code}`, NAVER_QUOTE_ATTEMPT_TIMEOUT_MS,
+  );
   const parsed = parseNaverHtmlQuote(code, html, fallbackName);
 
   if (!safeNumber((parsed as any).price)) {

@@ -312,6 +312,27 @@ test('Gemini 429 and retryable 5xx fall back to Groq exactly once', async () => 
   }
 });
 
+test('AI 답변에 기준 날짜가 있어도 개인정보로 오탐 차단하지 않는다', async () => {
+  const previous = snapshotAiEnvironment(); clearAiEnvironment();
+  process.env.GEMINI_API_KEY = 'fake-gemini';
+  try {
+    const result = await answerAiChat({ message: '삼성전자 공시 요약' }, async () => new Response(JSON.stringify({
+      candidates: [{ content: { parts: [{ text: '데이터 기준 시각은 2026-12-14(월) 17:00이며, 2026-12-13~2026-12-14 공시가 확인됩니다.' }] } }],
+    }), { status: 200 }));
+    assert.match(result.answer, /2026-12-14/);
+  } finally { restoreAiEnvironment(previous); }
+});
+
+test('AI 답변에 라벨이 붙은 생년월일·주민번호가 있으면 계속 차단한다', async () => {
+  const previous = snapshotAiEnvironment(); clearAiEnvironment();
+  process.env.GEMINI_API_KEY = 'fake-gemini';
+  try {
+    await assert.rejects(answerAiChat({ message: '요약' }, async () => new Response(JSON.stringify({
+      candidates: [{ content: { parts: [{ text: '생년월일: 1990-01-02 확인' }] } }],
+    }), { status: 200 })), (cause: unknown) => cause instanceof AiChatError && cause.code === 'AI_CHAT_UNSAFE_RESPONSE');
+  } finally { restoreAiEnvironment(previous); }
+});
+
 test('Gemini safety and prohibited-content rejection never call Groq', async () => {
   for (const finishReason of ['SAFETY', 'PROHIBITED_CONTENT']) {
     const previous = snapshotAiEnvironment(); clearAiEnvironment();
