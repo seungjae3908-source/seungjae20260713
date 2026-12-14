@@ -77,6 +77,18 @@ export function buildLedgerMessage(input: {
   } else {
     lines.push(`누적 결산 ${summary.closed}건 · 진행 ${summary.open}건 · 승격 기준 100건`);
   }
+  // 공시 회피 태그 — 태그된 건과 아닌 건의 결산 성과를 나눠 보여준다(표본 없으면 '결산 대기').
+  const disclosure = summary.disclosure;
+  if (disclosure && disclosure.tagged > 0) {
+    const fmt = (value: number | null | undefined) => (value == null
+      ? '—'
+      : `${value > 0 ? '+' : ''}${value.toFixed(3)}%`);
+    if (disclosure.avoidClosed > 0 && disclosure.cleanClosed > 0) {
+      lines.push(`공시 회피 태그 ${disclosure.tagged}건 — 결산 ${disclosure.avoidClosed}건 건당 ${fmt(disclosure.avoidAvgNetPct)} vs 비회피 ${disclosure.cleanClosed}건 ${fmt(disclosure.cleanAvgNetPct)}`);
+    } else {
+      lines.push(`공시 회피 태그 ${disclosure.tagged}건 (결산 대기 · 신규 매수 금지 대상, 매수 신호 아님)`);
+    }
+  }
   return lines.join('\n');
 }
 
