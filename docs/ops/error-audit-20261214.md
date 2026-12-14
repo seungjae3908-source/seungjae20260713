@@ -44,3 +44,10 @@
 | FN-14 | 전략실 tauric 일일 실행 | crontab `30 23` | 관찰 | OBSERVE | crontab 시각은 서버 cron이 UTC로 평가해 08:30 KST에 실행(주석 의도와 일치). 실행 기록은 12-07 및 12-14 20:41 수동 1건 → 당일 08:30 KST 첫 자동 실행 예정. 실패 아님(스케줄 대기) |
 
 원칙: 실주문·실거래 플래그·임계값 인하 없음. 값이 없으면 null/확인 불가. 수익 예측력은 미검증.
+
+### 2차 수정 후 실측 (commit b7b261e69 / 4c9b818ee, release-verify PASS, finalize EXIT=0)
+- 전체 공시(`/api/stocks/005930/disclosures?all=1`): 로컬 21.9초→2.02초, 실사이트 0.45초(캐시), HTTP 200. `items 40, totalCount 10226, truncated true` — 2000건 상한을 숨기지 않고 필드로 노출.
+- AI 해설(`/api/ai/chat` KR 005930): 4.28초 200, `data.status=partial`, `missing=["뉴스"]`(3.5초 상한 초과분을 누락으로 정직 표시).
+- 연구실: 재기동 후 첫 화면 14칸 "조회 중"(연결 안 됨 0), 20초 뒤 "자동 연구 정지" 표시 없음, 페이지 오류 0. `/api/research/overview` `missedCycles=0, status=LIVE, latestCycleAt` 갱신 확인.
+- 코인 손절/익절 감시: 재기동 직후 `SPOT_EXIT_WATCH status=NO_OPEN_POSITION ticks=0` 정상, `exit tick skipped STILL_RUNNING` 신규 0건. 냉시작 5회 타임아웃(15초) 후 회복하는 패턴을 확인해 상태 읽기 상한을 30초로 올림(4c9b818ee) → 이후 실패 0건.
+- 자동매매 회귀: exit-plan/exit-session/bitget 보호주문/trade-risk-envelope/tpsl/safety-gate/member-trading-stop/주문안전성/member-investment 75/75, 코인 파일럿+AI 테스트 53/53, stock-analyzer 단위 520/520, 타입체크 0.

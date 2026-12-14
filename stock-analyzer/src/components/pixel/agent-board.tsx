@@ -109,17 +109,21 @@ export function AgentBoard() {
   }, [selected, loadOne]);
 
   const live = useMemo(() => {
-    // 아직 응답이 안 온 칸도 '연결 안 됨'으로 단정하지 않고 '조회 중'으로 표시한다.
-    // (이전에는 states 에 없는 id 가 빠져 research-office 기본 문구 '연결 안 됨'이 떴다.)
+    // 응답 전에는 '연결 안 됨'이 아니라 '조회 중', 첫 조회+재시도가 끝난 뒤에도
+    // 값이 없으면 '확인 불가'로 표시한다(영원히 '조회 중'으로 남지 않게).
+    const pendingText = batchDone ? '확인 불가' : '조회 중';
     const entries = DEPARTMENTS.map((dept) => {
       const state = states[dept.id];
       return [
         dept.id,
-        { text: state?.status ?? '조회 중', tone: state?.tone ?? 'idle' },
+        {
+          text: state?.status ?? pendingText,
+          tone: state?.tone ?? (batchDone ? 'warn' : 'idle') as 'ok' | 'warn' | 'error' | 'idle',
+        },
       ] as const;
     });
     return Object.fromEntries(entries) as Partial<Record<RoomId, { text: string; tone: 'ok' | 'warn' | 'error' | 'idle' }>>;
-  }, [states]);
+  }, [states, batchDone]);
 
   const failedCount = DEPARTMENTS.filter((item) => (states[item.id]?.status ?? '') === '확인 불가').length;
 
