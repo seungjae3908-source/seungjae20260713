@@ -10,6 +10,10 @@ export interface MarketListingWorkOptions {
   itemTimeoutMs?: number;
   signal?: AbortSignal;
   now?: () => number;
+  // 배치 시세로 이미 값을 확보한 작업은 외부 provider 를 호출하지 않으므로
+  // process-wide admission 슬롯을 잡지 않는다(다른 provider 와의 슬롯 경쟁으로
+  // CAPACITY_EXHAUSTED 대량 거부가 나는 것을 막는다).
+  admission?: boolean;
 }
 
 export interface MarketListingWorkDiagnostics {
@@ -43,13 +47,15 @@ export async function collectMarketListingWork<Item, Result>(
     itemTimeoutMs: options.itemTimeoutMs ?? MARKET_LISTING_ITEM_TIMEOUT_MS,
     signal: options.signal,
     now: options.now,
-    admission: {
-      identity: {
-        provider: 'market-listing',
-        domain: 'public-market',
-        operationClass: 'listing-work',
-      },
-    },
+    admission: options.admission === false
+      ? false
+      : {
+          identity: {
+            provider: 'market-listing',
+            domain: 'public-market',
+            operationClass: 'listing-work',
+          },
+        },
   });
 
   const values = pool.outcomes

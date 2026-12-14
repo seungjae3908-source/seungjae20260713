@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { getCandles, getQuote } from './naver';
+import { getCandles, getQuote, getQuotesBatch } from './naver';
+import * as naver from './naver';
 
 const originalFetch = globalThis.fetch;
 const originalNow = Date.now;
@@ -140,4 +141,41 @@ test('rejects malformed Naver candle dates instead of replacing them with reques
   ]);
 
   await assert.rejects(getCandles('005930'), /NAVER_CANDLE_DATE_INVALID/);
+});
+
+test('Naver 배치 시세: 다종목 요청 1회로 채우고 거래대금은 Raw 숫자를 쓴다', async () => {
+  const urls: string[] = [];
+  let sawSignal = false;
+  globalThis.fetch = async (input, init) => {
+    urls.push(String(input));
+    if (init?.signal instanceof AbortSignal) sawSignal = true;
+    return jsonResponse({
+      datas: [
+        {
+          itemCode: '005930', stockName: '삼성전자', closePrice: '175,200', closePriceRaw: '175200',
+          compareToPreviousClosePrice: '-700', compareToPreviousClosePriceRaw: '-700',
+          fluctuationsRatio: '-0.40', fluctuationsRatioRaw: '-0.40',
+          accumulatedTradingVolume: '15,350,995', accumulatedTradingVolumeRaw: '15350995',
+          accumulatedTradingValue: '2조 7,162억', accumulatedTradingValueRaw: '2716156000000',
+          openPriceRaw: '179700', highPriceRaw: '180300', lowPriceRaw: '174800',
+          localTradedAt: '2026-12-14T15:30:00+09:00',
+        },
+        {
+          itemCode: '000660', stockName: 'SK하이닉스', closePriceRaw: '1187000',
+          compareToPreviousClosePriceRaw: '12000', fluctuationsRatioRaw: '1.02',
+          accumulatedTradingVolumeRaw: '3000000', accumulatedTradingValueRaw: '3561000000000',
+          localTradedAt: '2026-12-14T15:30:00+09:00',
+        },
+      ],
+    });
+  };
+
+  const quotes = await naver.getQuotesBatch(['005930', '000660']);
+  assert.equal(urls.length, 1);
+  assert.match(urls[0], /domestic\/stock\/005930,000660$/);
+  assert.equal(sawSignal, true);
+  assert.equal(quotes.get('005930')?.price, 175200);
+  assert.equal(quotes.get('005930')?.tradingValue, 2716156000000);
+  assert.equal(quotes.get('000660')?.tradingValue, 3561000000000);
+  assert.equal(quotes.get('000660')?.volume, 3000000);
 });

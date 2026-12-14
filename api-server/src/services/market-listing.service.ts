@@ -13,10 +13,11 @@ import {
 import { getUsUniverse } from '../providers/us-universe';
 import { getKrUniverse } from '../providers/krx';
 import * as yahoo from '../providers/yahoo';
+import * as naver from '../providers/naver';
 import { computeScores } from '../sample/scores';
 import { scoreToRating } from '../sample/rating';
 import { cached, TTL } from '../lib/cache';
-import type { Rating, Candle } from '../sample/types';
+import type { Rating, Candle, Quote } from '../sample/types';
 import { MarketDataService, type QuoteRow } from './market-data.service';
 import { FinancialService } from './financial.service';
 import { NewsService } from './news.service';
@@ -407,13 +408,15 @@ async function buildCandidates(market: MarketKey): Promise<CatalogEntry[]> {
 async function toRow(
   entry: CatalogEntry,
   signal?: AbortSignal,
+  prefetchedQuotes?: Map<string, Partial<Quote>> | null,
 ): Promise<QuoteRow | null> {
   if (signal?.aborted) return null;
 
   try {
-    const quote = entry.market === 'US'
-      ? await yahoo.getQuote(entry)
-      : await MarketDataService.getQuote(entry.ticker);
+    const quote = prefetchedQuotes?.get(entry.ticker)
+      ?? (entry.market === 'US'
+        ? await yahoo.getQuote(entry)
+        : await MarketDataService.getQuote(entry.ticker));
 
     if (signal?.aborted || !quote) return null;
 
@@ -671,9 +674,24 @@ async function enrichRecommended(row: QuoteRow): Promise<QuoteRow> {
 async function getMarketListings(market: MarketKey): Promise<MarketListings> {
   return cached(`listing:v6:${market}`, TTL.quote, async () => {
     const candidates = await buildCandidates(market);
+    // 국내 시세는 다종목 배치 한 번으로 채운다. 개별 요청(종목당 ~400ms, 동시 6)은
+    // 250종목에 ~17초가 걸려 목록 예산 6초를 넘기고, 6레인 동시 타임아웃이 서킷을 열어
+    // 나머지 후보가 전부 CAPACITY/CIRCUIT 거부로 사라졌다(실측 popular 2행).
+    let prefetchedQuotes: Map<string, Partial<Quote>> | null = null;
+    if (market === 'KRX') {
+      try {
+        prefetchedQuotes = await naver.getQuotesBatch(candidates);
+      } catch {
+        prefetchedQuotes = null;
+      }
+    }
+    const batchCovered = prefetchedQuotes != null
+      && candidates.length > 0
+      && candidates.every((entry) => prefetchedQuotes!.has(entry.ticker));
     const quoteWork = await collectMarketListingWork(
       candidates,
-      (entry, _index, signal) => toRow(entry, signal),
+      (entry, _index, signal) => toRow(entry, signal, prefetchedQuotes),
+      { admission: batchCovered ? false : undefined },
     );
 
     let rows = quoteWork.values.filter(

@@ -31,8 +31,9 @@ function cleanTicker(value: unknown) {
   return String(value ?? '').trim().toUpperCase();
 }
 
-function onlyDigits(value: string) {
-  return value.replace(/\D/g, '');
+function normalizeKrCode(value: string) {
+  // KRX 단축코드는 6자리 숫자 외에 우선주/전환주 등 4자리+영문+숫자(00104K)도 있다.
+  return value.trim().toUpperCase().replace(/[^0-9A-Z]/g, '');
 }
 
 function safeNumber(value: unknown, fallback = 0) {
@@ -48,7 +49,8 @@ function safeNumber(value: unknown, fallback = 0) {
 }
 
 function isKrTicker(ticker: string) {
-  return /^\d{6}$/.test(ticker);
+  // KRX 단축코드: 6자리 숫자 또는 4자리 숫자로 시작하는 6자 영숫자(예: 00104K, 0099X0, 37550L).
+  return /^\d{4}[0-9A-Z]{2}$/.test(ticker);
 }
 
 function getTickerFromEntry(entryOrTicker: CatalogEntry | string) {
@@ -124,6 +126,10 @@ function dateToIso(localDate: string) {
 export const NAVER_HTTP_TIMEOUT_MS = 5_000;
 // 시세 목록 항목 예산(6초) 안에서 실패 후 Yahoo 폴백까지 끝나도록 짧게 끊는다.
 export const NAVER_QUOTE_ATTEMPT_TIMEOUT_MS = 2_000;
+// 국내 시세는 polling API 가 쉼표 구분 다종목 응답을 지원한다(실측 250종목 218ms).
+// 종목당 개별 요청(250요청 x ~400ms / 동시 6 = ~17초)은 목록 예산 6초를 못 맞춘다.
+export const NAVER_BATCH_TIMEOUT_MS = 4_000;
+export const NAVER_BATCH_CHUNK_SIZE = 50;
 
 async function fetchJson<T>(url: string, timeoutMs = NAVER_HTTP_TIMEOUT_MS): Promise<T> {
   const res = await fetch(url, {
@@ -290,8 +296,67 @@ function parseNaverHtmlQuote(code: string, html: string, fallbackName: string): 
   } as Partial<Quote>;
 }
 
+function naverPollItemFromRaw(code: string, item: any): NaverPollItem | null {
+  if (!item) return null;
+  const updatedAt = providerTimestampToIso(item.localTradedAt);
+  return {
+    cd: code,
+    nm: item.nm ?? item.stockName ?? item.name,
+    // Raw 필드가 있으면 우선한다. accumulatedTradingValue("2조 7,162억") 같은
+    // 한글 축약 문자열은 숫자 파서에서 0 이 되어 거래대금이 price*volume 로 대체된다.
+    nv: item.nv ?? item.closePriceRaw ?? item.closePrice ?? item.nowPrice,
+    cv: item.cv ?? item.compareToPreviousClosePriceRaw ?? item.compareToPreviousClosePrice ?? item.changePrice,
+    cr: item.cr ?? item.fluctuationsRatioRaw ?? item.fluctuationsRatio ?? item.changeRate,
+    aq: item.aq ?? item.accumulatedTradingVolumeRaw ?? item.accumulatedTradingVolume,
+    aa: item.aa ?? item.accumulatedTradingValueRaw ?? item.accumulatedTradingValue,
+    hv: item.hv ?? item.highPriceRaw ?? item.highPrice,
+    lv: item.lv ?? item.lowPriceRaw ?? item.lowPrice,
+    ov: item.ov ?? item.openPriceRaw ?? item.openPrice,
+    pcv: item.pcv ?? item.previousClosePriceRaw ?? item.previousClosePrice,
+    updatedAt,
+  };
+}
+
+function quoteFromNaverPollItem(
+  code: string,
+  item: NaverPollItem,
+  fallbackName: string,
+): Partial<Quote> | null {
+  const price = safeNumber(item.nv);
+
+  if (!(price > 0)) return null;
+
+  const changeAmount = safeNumber(item.cv);
+  const changePercent = safeNumber(item.cr);
+  const previousClose =
+    safeNumber(item.pcv) || (changePercent === -100 ? price : price - changeAmount);
+  const volume = safeNumber(item.aq);
+  const tradingValue = safeNumber(item.aa) || price * volume;
+
+  return {
+    ticker: code,
+    name: String(item.nm ?? fallbackName),
+    price,
+    currentPrice: price,
+    regularMarketPrice: price,
+    close: price,
+    previousClose,
+    prevClose: previousClose,
+    change: changeAmount,
+    changeAmount,
+    changePercent,
+    regularMarketChangePercent: changePercent,
+    volume,
+    tradingValue,
+    open: safeNumber(item.ov),
+    high: safeNumber(item.hv),
+    low: safeNumber(item.lv),
+    updatedAt: item.updatedAt,
+  } as Partial<Quote>;
+}
+
 async function fetchNaverPoll(code: string): Promise<NaverPollItem | null> {
-  const cleanCode = onlyDigits(code);
+  const cleanCode = normalizeKrCode(code);
 
   if (!isKrTicker(cleanCode)) return null;
 
@@ -313,22 +378,7 @@ async function fetchNaverPoll(code: string): Promise<NaverPollItem | null> {
 
       if (!item) continue;
 
-      const updatedAt = providerTimestampToIso(item.localTradedAt);
-
-      return {
-        cd: cleanCode,
-        nm: item.nm ?? item.stockName ?? item.name,
-        nv: item.nv ?? item.closePrice ?? item.nowPrice,
-        cv: item.cv ?? item.compareToPreviousClosePrice ?? item.changePrice,
-        cr: item.cr ?? item.fluctuationsRatio ?? item.changeRate,
-        aq: item.aq ?? item.accumulatedTradingVolume,
-        aa: item.aa ?? item.accumulatedTradingValue,
-        hv: item.hv ?? item.highPrice,
-        lv: item.lv ?? item.lowPrice,
-        ov: item.ov ?? item.openPrice,
-        pcv: item.pcv ?? item.previousClosePrice,
-        updatedAt,
-      };
+      return naverPollItemFromRaw(cleanCode, item);
     } catch {
       // try next provider shape before the HTML fallback
     }
@@ -337,11 +387,59 @@ async function fetchNaverPoll(code: string): Promise<NaverPollItem | null> {
   return null;
 }
 
+// 다종목 배치 시세. 실패한 청크는 비워 두고 호출자가 개별 조회로 폴백한다.
+export async function getQuotesBatch(
+  entries: ReadonlyArray<CatalogEntry | string>,
+): Promise<Map<string, Partial<Quote>>> {
+  const codes = [...new Set(
+    entries.map((entry) => normalizeKrCode(getTickerFromEntry(entry))).filter(isKrTicker),
+  )];
+  const quotes = new Map<string, Partial<Quote>>();
+
+  for (let offset = 0; offset < codes.length; offset += NAVER_BATCH_CHUNK_SIZE) {
+    const chunk = codes.slice(offset, offset + NAVER_BATCH_CHUNK_SIZE);
+
+    let datas: any[] = [];
+
+    // 청크 실패는 1회만 짧게 재시도한다. 여기서 비면 호출자가 종목별 개별 조회로
+    // 폴백해 250요청(~17초)이 되어 목록 예산을 다시 넘기기 때문이다.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const data = await fetchJson<any>(
+          `https://polling.finance.naver.com/api/realtime/domestic/stock/${chunk.join(',')}`,
+          NAVER_BATCH_TIMEOUT_MS,
+        );
+        datas = Array.isArray(data?.datas) ? data.datas : [];
+        if (datas.length > 0) break;
+      } catch {
+        if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 150));
+      }
+    }
+
+    for (const raw of datas) {
+      const code = normalizeKrCode(raw?.itemCode ?? raw?.cd ?? '');
+
+      if (!isKrTicker(code)) continue;
+
+      try {
+        const item = naverPollItemFromRaw(code, raw);
+        if (!item) continue;
+        const quote = quoteFromNaverPollItem(code, item, code);
+        if (quote) quotes.set(code, quote);
+      } catch {
+        // 항목 시각/필드 오류는 그 종목만 개별 조회로 넘긴다.
+      }
+    }
+  }
+
+  return quotes;
+}
+
 export async function getQuote(
   entryOrTicker: CatalogEntry | string,
 ): Promise<Partial<Quote>> {
   const ticker = getTickerFromEntry(entryOrTicker);
-  const code = onlyDigits(ticker);
+  const code = normalizeKrCode(ticker);
   const fallbackName = getNameFromEntry(entryOrTicker, code);
 
   if (!isKrTicker(code)) {
@@ -351,37 +449,9 @@ export async function getQuote(
   const item = await fetchNaverPoll(code);
 
   if (item) {
-    const price = safeNumber(item.nv);
+    const quoted = quoteFromNaverPollItem(code, item, fallbackName);
 
-    if (price > 0) {
-      const changeAmount = safeNumber(item.cv);
-      const changePercent = safeNumber(item.cr);
-      const previousClose =
-        safeNumber(item.pcv) || (changePercent === -100 ? price : price - changeAmount);
-      const volume = safeNumber(item.aq);
-      const tradingValue = safeNumber(item.aa) || price * volume;
-
-      return {
-        ticker: code,
-        name: String(item.nm ?? fallbackName),
-        price,
-        currentPrice: price,
-        regularMarketPrice: price,
-        close: price,
-        previousClose,
-        prevClose: previousClose,
-        change: changeAmount,
-        changeAmount,
-        changePercent,
-        regularMarketChangePercent: changePercent,
-        volume,
-        tradingValue,
-        open: safeNumber(item.ov),
-        high: safeNumber(item.hv),
-        low: safeNumber(item.lv),
-        updatedAt: item.updatedAt,
-      } as Partial<Quote>;
-    }
+    if (quoted) return quoted;
   }
 
   const html = await fetchText(
@@ -402,7 +472,7 @@ export async function getCandles(
   entryOrTicker: CatalogEntry | string,
 ): Promise<Candle[]> {
   const ticker = getTickerFromEntry(entryOrTicker);
-  const code = onlyDigits(ticker);
+  const code = normalizeKrCode(ticker);
 
   if (!isKrTicker(code)) {
     throw new Error(`NAVER_ONLY_SUPPORTS_KR_TICKER:${ticker}`);
@@ -441,7 +511,7 @@ export async function getCompanyProfile(
   entryOrTicker: CatalogEntry | string,
 ): Promise<any> {
   const ticker = getTickerFromEntry(entryOrTicker);
-  const code = onlyDigits(ticker);
+  const code = normalizeKrCode(ticker);
   const name = getNameFromEntry(entryOrTicker, code);
 
   return {
@@ -468,7 +538,7 @@ export async function getRatios(
   entryOrTicker: CatalogEntry | string,
 ): Promise<NaverRatios> {
   const ticker = getTickerFromEntry(entryOrTicker);
-  const code = onlyDigits(ticker);
+  const code = normalizeKrCode(ticker);
 
   if (!isKrTicker(code)) {
     throw new Error(`NAVER_ONLY_SUPPORTS_KR_TICKER:${ticker}`);
