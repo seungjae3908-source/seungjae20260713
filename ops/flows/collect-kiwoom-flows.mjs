@@ -14,7 +14,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-const DEFAULT_SYMBOLS = '005930,000660,035420,005380,051910,207940,005490,012330,006400,068270,035720,105560';
+const DEFAULT_SYMBOLS = '005930,000660,035420,005380,051910,207940,005490,012330,006400,068270,035720,105560,000270,012450,034020,373220,015760,055550,086790,017670,030200,003550,011200,010130,009150,011070,003670,096770,000100,259960,003490,011170,000810,032640,018880,241560,000120,004020,001040,028260,010140,042660,064350,047050,271560,090430,161390,079550,047810,103140,009830,001570,000080,004990,069960,139480,023530,282330,007070,097950';
 
 function arg(name, fallback) {
   const inline = process.argv.find((a) => a.startsWith(`--${name}=`));
@@ -129,6 +129,8 @@ async function main() {
     } catch (error) {
       summary.push({ symbol, error: error instanceof Error ? error.message : 'UNKNOWN' });
     }
+    // 거래소 API 과호출 방지(60종목 순차 호출).
+    await new Promise((resolve) => setTimeout(resolve, 250));
   }
   const failed = summary.filter((s) => s.error).length;
   console.log(JSON.stringify({ at: new Date().toISOString(), out: OUT_DIR, symbols: summary.length, failed, summary }, null, 2));
