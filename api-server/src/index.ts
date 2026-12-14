@@ -36,6 +36,7 @@ import {
   resolveApiBindHost,
 } from './lib/api-bind-host';
 import { readRuntimeDeploymentIdentity } from './lib/deployment-identity';
+import { processWideProviderAdmission } from './lib/provider-admission-control';
 import {
   FRONTEND_REVALIDATE_CACHE_CONTROL,
   setFrontendStaticCacheHeaders,
@@ -151,9 +152,14 @@ app.get('/health', (_req, res) => {
   res.json(healthPayload('/health'));
 });
 
-app.get('/api/health', (_req, res) => {
+app.get('/api/health', (req, res) => {
   res.setHeader('Cache-Control', 'no-store, max-age=0');
-  res.json(healthPayload('/api/health'));
+  const payload = healthPayload('/api/health');
+  if (req.query.diagnostics === '1') {
+    res.json({ ...payload, providerAdmission: processWideProviderAdmission.snapshot() });
+    return;
+  }
+  res.json(payload);
 });
 
 /* API routes remain before frontend static files. Scanner authentication and

@@ -407,14 +407,52 @@ async function defaultFuturesUniverse(signal?: AbortSignal): Promise<CryptoUnive
   return { rows, source: 'bitget-public', providerErrorCount: 0 };
 }
 
+// Closed Upbit candles change only when a new bucket closes. A short,
+// timeframe-scaled cache keeps repeated scans (and 5m/1m scans that share the
+// 15m context series) from re-spending the Upbit candle-group budget.
+const SPOT_CANDLE_CACHE_TTL_MS: Record<CryptoTimeframe, number> = {
+  '1m': 15_000,
+  '3m': 20_000,
+  '5m': 25_000,
+  '15m': 45_000,
+  '60m': 90_000,
+  '4H': 180_000,
+  '1D': 600_000,
+};
+const SPOT_CANDLE_CACHE_MAX = 600;
+const spotCandleCache = new Map<string, { at: number; rows: CryptoCandle[] }>();
+
+function readSpotCandleCache(symbol: string, timeframe: CryptoTimeframe): CryptoCandle[] | null {
+  const key = `${symbol}:${timeframe}`;
+  const entry = spotCandleCache.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.at > SPOT_CANDLE_CACHE_TTL_MS[timeframe]) {
+    spotCandleCache.delete(key);
+    return null;
+  }
+  return entry.rows;
+}
+
+function writeSpotCandleCache(symbol: string, timeframe: CryptoTimeframe, rows: CryptoCandle[]): void {
+  if (!rows.length) return;
+  const key = `${symbol}:${timeframe}`;
+  if (spotCandleCache.size >= SPOT_CANDLE_CACHE_MAX && !spotCandleCache.has(key)) {
+    const oldest = spotCandleCache.keys().next().value;
+    if (oldest != null) spotCandleCache.delete(oldest);
+  }
+  spotCandleCache.set(key, { at: Date.now(), rows });
+}
+
 const defaultProviders: CryptoScannerProviders = {
   async getUniverse(market, signal) {
     return market === 'spot' ? defaultSpotUniverse(signal) : defaultFuturesUniverse(signal);
   },
   async getCandles(market, symbol, timeframe, signal) {
     if (market === 'spot') {
+      const cachedRows = readSpotCandleCache(symbol, timeframe);
+      if (cachedRows) return cachedRows;
       const rows = await fetchJson<UpbitCandleRow[]>(`${UPBIT_BASE}${spotCandlePath(symbol, timeframe)}`, signal);
-      return normalizeCryptoScannerCandles(rows.map((row) => ({
+      const normalized = normalizeCryptoScannerCandles(rows.map((row) => ({
         // timestamp is the last trade time; the UTC field is the bar's start.
         time: upbitScannerCandleTimestamp(row.candle_date_time_utc),
         open: finite(row.opening_price) ?? Number.NaN,
@@ -424,6 +462,8 @@ const defaultProviders: CryptoScannerProviders = {
         volume: finite(row.candle_acc_trade_volume) ?? Number.NaN,
         quoteVolume: finite(row.candle_acc_trade_price),
       })), Date.now(), timeframe);
+      writeSpotCandleCache(symbol, timeframe, normalized);
+      return normalized;
     }
     const payload = await fetchJson<BitgetEnvelope<unknown[]>>(
       `${BITGET_BASE}/api/v2/mix/market/candles?symbol=${encodeURIComponent(symbol)}&productType=${BITGET_PRODUCT_TYPE}&granularity=${encodeURIComponent(bitgetGranularity(timeframe))}&limit=200`,
