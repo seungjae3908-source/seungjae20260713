@@ -1882,7 +1882,7 @@ function ChartAnalysisPanel({
 
             <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', marginTop: 8, textAlign: 'center' }}>
               <span style={{ fontFamily: PIXEL_MONO, fontSize: 9.5, lineHeight: 1.6, color: PIXEL.textMuted }}>
-                규칙 기반 참고값이며 주문 지시가 아닙니다. 지지·저항은 최근 캔들 기준입니다.
+                규칙 기반 참고값이며 주문 지시가 아닙니다. 지지·저항은 최근 캔들 기준이고, 수익성(적중률)은 관측 원장으로 검증 중입니다.
               </span>
             </div>
           </>
