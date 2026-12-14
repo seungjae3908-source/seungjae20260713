@@ -90,6 +90,8 @@ async function main(): Promise<void> {
   const horizons = readArg('horizons', '1,3,5,20').split(',').map((value) => Number(value)).filter((value) => value > 0);
   const minSamples = Number(readArg('min-samples', '30'));
   const dedupe = readArg('dedupe', '0') === '1';
+  // 금액 규모 분할 — dart-amounts-{symbol}.jsonl 이 있으면 자동으로 붙인다.
+  const magnitude = readArg('magnitude', '0') === '1';
   const outPath = readArg('out', '');
 
   const costBps = await loadCost(costsPath, costKey, market === 'KR' ? 33 : 6);
@@ -123,8 +125,12 @@ async function main(): Promise<void> {
         .split(/\r?\n/u).filter(Boolean)
         .map((line) => {
           try {
-            const row = JSON.parse(line) as { date?: string; type?: string; report?: string; form?: string };
-            return { date: String(row.date ?? ''), type: String(row.type ?? 'OTHER'), report: String(row.report ?? row.form ?? '') };
+            const row = JSON.parse(line) as { date?: string; type?: string; report?: string; form?: string; rceptNo?: string };
+            return {
+              date: String(row.date ?? ''), type: String(row.type ?? 'OTHER'),
+              report: String(row.report ?? row.form ?? ''),
+              ...(row.rceptNo ? { rceptNo: row.rceptNo } : {}),
+            } as EventRecordInput & { rceptNo?: string };
           } catch {
             return { date: '', type: 'OTHER', report: '' };
           }
@@ -134,10 +140,37 @@ async function main(): Promise<void> {
       skipped.push({ symbol, reason: 'EVENT_FILE_MISSING' });
       continue;
     }
+    if (magnitude) {
+      // 공시 금액(원)은 원문에서 따로 뽑아 둔 파일에서 붙인다. 없으면 금액 없이 진행.
+      try {
+        const amounts = new Map<string, number>();
+        const text = await readFile(path.join(eventsDir, `dart-amounts-${symbol}.jsonl`), 'utf8');
+        for (const line of text.split(/\r?\n/u)) {
+          if (!line.trim()) continue;
+          try {
+            const row = JSON.parse(line) as { rceptNo?: string; amountKrw?: number | null };
+            if (row.rceptNo && typeof row.amountKrw === 'number' && row.amountKrw > 0) amounts.set(row.rceptNo, row.amountKrw);
+          } catch {
+            continue;
+          }
+        }
+        if (amounts.size) {
+          events = events.map((event) => {
+            const rceptNo = (event as { rceptNo?: string }).rceptNo;
+            const amountKrw = rceptNo ? amounts.get(rceptNo) ?? null : null;
+            return amountKrw == null ? event : { ...event, amountKrw };
+          });
+        }
+      } catch {
+        // 금액 파일이 없으면 유형 단위 결과만 낸다.
+      }
+    }
     series.push({ symbol, candles, events });
   }
 
-  const result = runEventStudy(series, { horizons, costRoundTripBps: costBps, minSamples, dedupe });
+  const result = runEventStudy(series, {
+    horizons, costRoundTripBps: costBps, minSamples, dedupe, magnitudeSplit: magnitude,
+  });
   const payload = {
     generatedAt: new Date().toISOString(),
     market,

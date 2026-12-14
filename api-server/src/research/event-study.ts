@@ -19,6 +19,8 @@ export interface EventRecordInput {
   type: string;
   /** 공시 원문 제목(사람이 읽는 근거). */
   report?: string;
+  /** 공시 금액(원). 원문에서 추출한 값이며 없으면 null/undefined. */
+  amountKrw?: number | null;
 }
 
 export interface EventStudyOptions {
@@ -30,6 +32,12 @@ export interface EventStudyOptions {
    * horizon 봉이 지나기 전 이벤트는 건너뛴다(중첩 표본이 t값을 부풀리는 것을 막는다).
    */
   dedupe?: boolean;
+  /**
+   * 금액 규모 분할. true 면 금액이 있는 이벤트를 종목·유형별 중앙값 기준으로
+   * '대형/소형'으로 나눠 버킷을 추가한다(`${type}:LARGE`, `${type}:SMALL`).
+   * 같은 유상증자라도 규모에 따라 충격이 다를 수 있다는 가설을 직접 측정하기 위해서다.
+   */
+  magnitudeSplit?: boolean;
 }
 
 export interface EventStudyBucket {
@@ -141,6 +149,27 @@ export function runEventStudy(
     universeBaseline.set(horizon, values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0);
   }
 
+  // 금액 규모 분할용 — 종목·유형별 중앙값. 표본이 3건 미만이면 나누지 않는다(중앙값이 의미 없음).
+  const amountMedian = new Map<string, number>();
+  if (options.magnitudeSplit) {
+    const byKey = new Map<string, number[]>();
+    for (const item of series) {
+      for (const event of item.events) {
+        if (event.amountKrw == null || !(event.amountKrw > 0)) continue;
+        const key = `${item.symbol}#${event.type}`;
+        const list = byKey.get(key) ?? [];
+        list.push(event.amountKrw);
+        byKey.set(key, list);
+      }
+    }
+    for (const [key, values] of byKey.entries()) {
+      if (values.length < 3) continue;
+      const sorted = [...values].sort((a, b) => a - b);
+      const middle = Math.floor(sorted.length / 2);
+      amountMedian.set(key, sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2);
+    }
+  }
+
   const perType = new Map<string, Map<number, number[]>>();
   const perTypeExcess = new Map<string, Map<number, number[]>>();
   let events = 0;
@@ -175,17 +204,24 @@ export function runEventStudy(
         if (net == null) continue;
         if (options.dedupe) lastUsed.set(`${event.type}#${horizon}`, eventMs);
         used = true;
-        const byHorizon = perType.get(event.type) ?? new Map<number, number[]>();
-        const list = byHorizon.get(horizon) ?? [];
-        list.push(net);
-        byHorizon.set(horizon, list);
-        perType.set(event.type, byHorizon);
         const base = baseline.get(item.symbol)?.get(horizon) ?? 0;
-        const excessByHorizon = perTypeExcess.get(event.type) ?? new Map<number, number[]>();
-        const excessList = excessByHorizon.get(horizon) ?? [];
-        excessList.push(net - base);
-        excessByHorizon.set(horizon, excessList);
-        perTypeExcess.set(event.type, excessByHorizon);
+        const record = (typeKey: string) => {
+          const byHorizon = perType.get(typeKey) ?? new Map<number, number[]>();
+          const list = byHorizon.get(horizon) ?? [];
+          list.push(net);
+          byHorizon.set(horizon, list);
+          perType.set(typeKey, byHorizon);
+          const excessByHorizon = perTypeExcess.get(typeKey) ?? new Map<number, number[]>();
+          const excessList = excessByHorizon.get(horizon) ?? [];
+          excessList.push(net - base);
+          excessByHorizon.set(horizon, excessList);
+          perTypeExcess.set(typeKey, excessByHorizon);
+        };
+        record(event.type);
+        const median = amountMedian.get(`${item.symbol}#${event.type}`);
+        if (median != null && event.amountKrw != null && event.amountKrw > 0) {
+          record(`${event.type}:${event.amountKrw >= median ? 'LARGE' : 'SMALL'}`);
+        }
       }
       if (used) matched += 1;
       else unmatched += 1;

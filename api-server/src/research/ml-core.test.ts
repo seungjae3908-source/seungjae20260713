@@ -820,3 +820,24 @@ test('진입 게이트: 코인은 공시 대상이 아니고, 봉이 없으면 �
   assert.equal(noBars.allowed, false);
   assert.equal(noBars.reason, 'CANDLES_UNAVAILABLE');
 });
+
+test('이벤트 스터디: 금액 규모로 나눠 대형/소형 버킷을 따로 낸다', () => {
+  const candles: Candle[] = Array.from({ length: 60 }, (_, index) => ({
+    ts: new Date(Date.UTC(2026, 0, 1) + index * 86_400_000).toISOString(),
+    open: 100, high: 101, low: 99, close: 100, volume: 1000,
+  }));
+  const events = [
+    { date: '2026-01-05', type: 'CAPITAL_RAISE', amountKrw: 1000 },
+    { date: '2026-01-06', type: 'CAPITAL_RAISE', amountKrw: 2000 },
+    { date: '2026-01-07', type: 'CAPITAL_RAISE', amountKrw: 9000 },
+  ];
+  const result = runEventStudy([{ symbol: 'X', candles, events }], {
+    horizons: [1], costRoundTripBps: 0, minSamples: 1, magnitudeSplit: true,
+  });
+  const keys = result.buckets.map((bucket) => bucket.type);
+  assert.ok(keys.includes('CAPITAL_RAISE'));
+  assert.ok(keys.includes('CAPITAL_RAISE:LARGE'));
+  assert.ok(keys.includes('CAPITAL_RAISE:SMALL'));
+  const large = result.buckets.find((bucket) => bucket.type === 'CAPITAL_RAISE:LARGE');
+  assert.equal(large?.horizons[0].samples, 2);
+});

@@ -1474,9 +1474,15 @@ async function mlPboLine(): Promise<string> {
  * 여기서 나오는 신호는 전부 '회피'(사지 말 것)다. 매수 신호로 쓰지 않는다.
  */
 async function mlEventStudyLine(): Promise<string> {
-  const body = await readJson('/api/research/ml/event-study', new AbortController().signal, 6000) as
-    | { buckets?: Array<Record<string, unknown>>; dedupe?: unknown; market?: unknown; note?: unknown }
-    | null;
+  const signal = new AbortController().signal;
+  const [body, magnitude] = await Promise.all([
+    readJson('/api/research/ml/event-study', signal, 6000) as Promise<
+      { buckets?: Array<Record<string, unknown>>; dedupe?: unknown; market?: unknown; note?: unknown } | null
+    >,
+    readJson('/api/research/ml/event-magnitude', signal, 6000) as Promise<
+      { buckets?: Array<Record<string, unknown>> } | null
+    >,
+  ]);
   if (!body) return '확인 불가(응답 없음)';
   const buckets = Array.isArray(body.buckets) ? body.buckets : [];
   if (!buckets.length) return '기록 없음 (6시간 검증이 실행되면 쌓입니다)';
@@ -1530,6 +1536,22 @@ async function mlEventStudyLine(): Promise<string> {
   const market = textOf(body.market) ?? 'KR';
   if (!parts.length) return `${market} ${dedupe} · 유의한 초과수익 없음 (공시만으로 매매 근거 없음)`;
   parts.push('회피는 신규매수 금지용 · 매수 신호 아님');
+  // 규모별 대조 — 소형/대형 중 어느 쪽이 더 나쁜지. 표본 20건 미만은 말하지 않는다.
+  if (magnitude && Array.isArray(magnitude.buckets)) {
+    const pickMagnitude = (typeKey: string): string | null => {
+      const bucket = magnitude.buckets?.find((item) => textOf(item.type) === typeKey);
+      const horizons = Array.isArray(bucket?.horizons) ? bucket?.horizons as Array<Record<string, unknown>> : [];
+      const h1 = horizons.find((row) => num(row.horizon) === 1);
+      const samples = num(h1?.samples) ?? 0;
+      const excess = num(h1?.excessNetPct);
+      const t = num(h1?.excessTStat);
+      if (samples < 20 || excess == null || t == null) return null;
+      return `${excess > 0 ? '+' : ''}${excess.toFixed(2)}%(t=${t.toFixed(2)}, ${samples}건)`;
+    };
+    const small = pickMagnitude('CAPITAL_RAISE:SMALL');
+    const large = pickMagnitude('CAPITAL_RAISE:LARGE');
+    if (small && large) parts.push(`유상증자 규모별 h1 소형 ${small} vs 대형 ${large}`);
+  }
   return `${market} ${dedupe} · ${parts.join(' · ')}`;
 }
 

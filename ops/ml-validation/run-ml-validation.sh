@@ -64,6 +64,17 @@ timeout 900 node scripts/event-study.mjs \
   --out "$APP/event-study-KR-dedup.json" > "$LOGDIR/event-study-kr.json" 2>&1
 EV_KR_CODE=$?
 
+# 규모 분할(금액 있는 공시만) — '큰 유상증자가 더 나쁘다'는 가설을 직접 측정한다.
+#  실측 2026-12-14: 오히려 소형이 나빴다(소형 h1 -1.43% vs 대형 -0.04%). 가설은 반증됐고,
+#  회피 규칙은 규모로 좁히지 않는다(현행 유지). 측정만 계속한다.
+timeout 900 node scripts/event-study.mjs \
+  --market KR --symbols "$KR_EVENT_SYMBOLS" --timeframe 1D \
+  --events-dir /opt/stock-app/data/events --horizons 1,5,20 --dedupe 1 --magnitude 1 \
+  --cost-key kr-stock-1d \
+  --login-id "${ML_LOGIN_ID:-}" --login-pw "${ML_LOGIN_PW:-}" \
+  --out "$APP/event-study-KR-magnitude.json" > "$LOGDIR/event-study-kr-magnitude.json" 2>&1
+EV_MAG_CODE=$?
+
 timeout 900 node scripts/event-study.mjs \
   --market US --symbols "$US_EVENT_SYMBOLS" --timeframe 1D \
   --events-dir /opt/stock-app/data/events --horizons 1,5,20 --dedupe 1 \
@@ -88,11 +99,12 @@ SUMMARY=$(node -e '
     metaFilter: pick("/opt/stock-app/data/ml/meta-filter-US-1D.json", ["signals", "basePrecision", "metaPrecision", "metaTrades", "verdict"]),
     eventStudyKR: pick("/opt/stock-app/data/ml/event-study-KR-dedup.json", ["symbolsIncluded", "events", "matched", "dedupe"]),
     eventStudyUS: pick("/opt/stock-app/data/ml/event-study-US.json", ["symbolsIncluded", "events", "matched", "dedupe"]),
+    eventMagnitude: pick("/opt/stock-app/data/ml/event-study-KR-magnitude.json", ["symbolsIncluded", "matched"]),
   }));
 ' 2>/dev/null)
 
-printf '{"at":"%s","crossExit":%d,"metaExit":%d,"eventKrExit":%d,"eventUsExit":%d,"elapsedMs":%d,"summary":%s}\n' \
-  "$(date -Iseconds)" "$CS_CODE" "$MF_CODE" "$EV_KR_CODE" "$EV_US_CODE" "$((ELAPSED * 1000))" "${SUMMARY:-{\}}" >> "$LOGDIR/validation.jsonl"
+printf '{"at":"%s","crossExit":%d,"metaExit":%d,"eventKrExit":%d,"eventMagExit":%d,"eventUsExit":%d,"elapsedMs":%d,"summary":%s}\n' \
+  "$(date -Iseconds)" "$CS_CODE" "$MF_CODE" "$EV_KR_CODE" "$EV_MAG_CODE" "$EV_US_CODE" "$((ELAPSED * 1000))" "${SUMMARY:-{\}}" >> "$LOGDIR/validation.jsonl"
 
 if [ -f "$LOGDIR/validation.jsonl" ]; then
   tail -n 2000 "$LOGDIR/validation.jsonl" > "$LOGDIR/validation.jsonl.tmp" && mv "$LOGDIR/validation.jsonl.tmp" "$LOGDIR/validation.jsonl"

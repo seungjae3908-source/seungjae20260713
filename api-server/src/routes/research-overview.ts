@@ -222,4 +222,5 @@ router.get('/ml/cross-section', createMlValidationHandler('cross-section-US-1D-t
 router.get('/ml/meta-filter', createMlValidationHandler('meta-filter-US-1D.json'));
 router.get('/ml/pbo', createMlValidationHandler('cross-section-US-1D-sweep.json'));
 router.get('/ml/event-study', createMlValidationHandler('event-study-KR-dedup.json'));
+router.get('/ml/event-magnitude', createMlValidationHandler('event-study-KR-magnitude.json'));
 export default router;
