@@ -1359,6 +1359,7 @@ function volumeMultiple(rows: Array<Record<string, unknown>>): number | null {
       details: [
         { label: '오늘의 관측 후보', value: await mlCandidateLine() },
         { label: '관측 원장(4시장)', value: await mlLedgerLine() },
+        { label: '승격 준비도', value: await mlPromotionLine() },
         { label: '횡단면·메타 검증', value: await mlValidationLine() },
         { label: '과최적화 위험(PBO)', value: await mlPboLine() },
         { label: '공시 이벤트 검증', value: await mlEventStudyLine() },
@@ -1555,6 +1556,26 @@ async function mlEventStudyLine(): Promise<string> {
   return `${market} ${dedupe} · ${parts.join(' · ')}`;
 }
 
+/**
+ * 승격 준비도 한 줄 — 실거래로 넘어가려면 무엇이 빠졌는지 보여준다.
+ * 이 줄은 '켜졌다/꺼졌다'를 말하지 않는다. 조건 체크리스트만 말한다.
+ */
+async function mlPromotionLine(): Promise<string> {
+  const body = await readJson('/api/research/ml/promotion', new AbortController().signal, 6000) as
+    | { verdict?: unknown; checklist?: Array<Record<string, unknown>>; blockingCount?: unknown; nextAction?: unknown }
+    | null;
+  if (!body) return '확인 불가(응답 없음)';
+  const verdict = textOf(body.verdict);
+  const checklist = Array.isArray(body.checklist) ? body.checklist : [];
+  if (!verdict || !checklist.length) return '기록 없음 (10분 틱이 실행되면 생성됩니다)';
+  const blocking = checklist.filter((item) => item.met !== true);
+  const head = verdict === 'READY_FOR_OWNER_REVIEW'
+    ? '조건 충족 · 대표 검토 단계'
+    : `미충족 ${blocking.length}개`;
+  const detail = blocking.slice(0, 3).map((item) => `${textOf(item.label) ?? '—'} ${textOf(item.current) ?? ''}`.trim()).join(' · ');
+  return `${head}${detail ? ` — ${detail}` : ''} (실주문 아님)`;
+}
+
 /** 관측 원장 한 줄 — 10분 틱이 남긴 실제 기록만 읽는다. 결산 전에는 승률을 —로 둔다. */
 async function mlLedgerLine(): Promise<string> {
   const body = await readJson('/api/research/ml/ledger', new AbortController().signal, 6000) as
@@ -1572,7 +1593,8 @@ async function mlLedgerLine(): Promise<string> {
   if (!total) return '아직 기록 0건 (10분 틱이 실행되면 쌓입니다)';
   const perMarket = (['KR', 'US', 'SPOT', 'FUTURES'] as const).map((lane) => {
     const bucket = (body.markets ?? {})[lane] ?? {};
-    return `${lane} ${num(bucket.entries) ?? 0}`;
+    const weight = num(bucket.avgSizeWeight);
+    return `${lane} ${num(bucket.entries) ?? 0}${weight == null ? '' : `(${weight.toFixed(2)})`}`;
   }).join(' · ');
   const closedBuckets = (['KR', 'US', 'SPOT', 'FUTURES'] as const)
     .map((lane) => ({ lane, bucket: (body.markets ?? {})[lane] ?? {} }))

@@ -15,6 +15,7 @@ import { trainModel } from './ml-pipeline';
 import { applyTemperature, fitTemperature, calibrationHoldout, describeCalibration } from './ml-calibration';
 import { evaluateDisclosureAvoidance, eventBarDistance, AVOID_TYPES } from './disclosure-avoidance';
 import { checkEntryAllowed, isDisclosureMarket } from './disclosure-entry-guard';
+import { annualizedVolPct, drawdownPctFromNets, recommendWeight, DEFAULT_SIZING_POLICY } from './position-sizing';
 
 /**
  * 합성 봉 생성기 — 테스트 전용이다.
@@ -850,4 +851,49 @@ test('이벤트 스터디: 금액 규모로 나눠 대형/소형 버킷을 따�
   assert.ok(keys.includes('CAPITAL_RAISE:SMALL'));
   const large = result.buckets.find((bucket) => bucket.type === 'CAPITAL_RAISE:LARGE');
   assert.equal(large?.horizons[0].samples, 2);
+});
+
+test('사이징: 연 변동성이 목표보다 높으면 비중을 줄이고, 낮으면 늘리되 상한을 넘지 않는다', () => {
+  // 작은 진폭의 교대 등락 — 상승/하락이 번갈아 나와 표준편차가 0 이 아니면서 목표(12%)보다 작다.
+  const steady = (amplitude) => Array.from({ length: 40 }, (_, index) => {
+    const close = 100 * (1 + (index % 2 === 0 ? amplitude : -amplitude));
+    return {
+      ts: new Date(Date.UTC(2026, 0, 1) + index * 86_400_000).toISOString(),
+      open: close, high: close * 1.001, low: close * 0.999, close, volume: 1000,
+    };
+  });
+  // 진폭이 작으면 연 변동성이 목표(12%)보다 낮아 비중은 상한(1.0)까지만
+  const calm = recommendWeight({ candles: steady(0.0005), timeframe: '1D', currentDrawdownPct: 0 });
+  assert.ok(calm.weight != null && calm.weight <= DEFAULT_SIZING_POLICY.maxWeight);
+  assert.equal(calm.drawdownScale, 1);
+  // 변동이 큰 봉 → 비중 축소
+  const wild = recommendWeight({ candles: steady(0.04), timeframe: '1D', currentDrawdownPct: 0 });
+  assert.ok((wild.weight ?? 1) < (calm.weight ?? 0));
+});
+
+test('사이징: 드로다운이 시작선을 넘으면 감속이 걸리고, 최소 배수 밑으로는 내려가지 않는다', () => {
+  const candles = Array.from({ length: 40 }, (_, index) => ({
+    ts: new Date(Date.UTC(2026, 0, 1) + index * 86_400_000).toISOString(),
+    open: 100, high: 101, low: 99, close: 100, volume: 1000,
+  }));
+  const atFifteen = recommendWeight({ candles, timeframe: '1D', currentDrawdownPct: 15 });
+  const atNinety = recommendWeight({ candles, timeframe: '1D', currentDrawdownPct: 90 });
+  assert.equal(atFifteen.drawdownScale, 0.95);
+  assert.equal(atNinety.drawdownScale, DEFAULT_SIZING_POLICY.drawdownMinScale);
+  // 변동성이 0 이면 비중은 계산 불가(null) — 임의 기본값을 넣지 않는다.
+  //  단, 감속 배수는 변동성과 무관하게 반드시 계산한다(위험 축소를 놓치지 않기 위해).
+  assert.equal(atFifteen.weight, null);
+  assert.equal(atFifteen.drawdownScale, 0.95);
+});
+
+test('사이징: 누적 순손익 드로다운과 연 변동성 스케일을 계산한다', () => {
+  assert.equal(drawdownPctFromNets([1, 2, -1, -1, -1]), 3);
+  const candles = Array.from({ length: 30 }, (_, index) => ({
+    ts: new Date(Date.UTC(2026, 0, 1) + index * 3_600_000).toISOString(),
+    open: 100 + (index % 2), high: 101, low: 99, close: 100 + (index % 2), volume: 1000,
+  }));
+  const hourly = annualizedVolPct(candles, '1H', 20);
+  const daily = annualizedVolPct(candles, '1D', 20);
+  assert.ok(hourly != null && daily != null);
+  assert.ok((hourly ?? 0) > (daily ?? 0)); // 1H 가 연율화 배수가 크다
 });

@@ -45,6 +45,10 @@ export interface LedgerEntry {
   disclosure?: { type: string; report: string | null; eventDate: string; barDistance: number } | null;
   /** 공시 회피로 '신규 진입 금지' 판정을 받은 후보인가(기록은 계속한다). */
   entryBlocked?: boolean;
+  /** 기록 시점 권고 비중(0~1). 계산 불가면 null. 주문 지시가 아니다. */
+  sizeWeight?: number | null;
+  /** 기록 시점 연 변동성(%). */
+  annualVolPct?: number | null;
 }
 
 export const DEFAULT_STOP_PCT = 2;
@@ -75,6 +79,8 @@ export interface OpenInput {
   now?: string;
   disclosure?: { type: string; report: string | null; eventDate: string; barDistance: number } | null;
   entryBlocked?: boolean;
+  sizeWeight?: number | null;
+  annualVolPct?: number | null;
 }
 
 /**
@@ -111,6 +117,8 @@ export function buildEntry(input: OpenInput, candles: readonly Candle[]): Ledger
     settledAt: null,
     disclosure: input.disclosure ?? null,
     entryBlocked: input.entryBlocked === true,
+    sizeWeight: input.sizeWeight ?? null,
+    annualVolPct: input.annualVolPct ?? null,
   };
   if (!next) return base;
   return {
@@ -187,6 +195,7 @@ export interface LedgerSummary {
     profitFactor: number | null;
     maxDrawdownPct: number | null;
     lastSignalAt: string | null;
+    avgSizeWeight: number | null;
   }>;
   gate?: LedgerPromotionGate;
   /** 공시 회피 태그 성적 — 태그된 건과 아닌 건의 결산 결과를 나눠 본다. */
@@ -205,7 +214,7 @@ const emptyMarket = () => ({
   entries: 0, closed: 0, open: 0, wins: 0,
   winRate: null as number | null, avgNetPct: null as number | null,
   profitFactor: null as number | null, maxDrawdownPct: null as number | null,
-  lastSignalAt: null as string | null,
+  lastSignalAt: null as string | null, avgSizeWeight: null as number | null,
 });
 
 export function summarizeLedger(entries: readonly LedgerEntry[], now = new Date().toISOString()): LedgerSummary {
@@ -217,6 +226,11 @@ export function summarizeLedger(entries: readonly LedgerEntry[], now = new Date(
     bucket.entries += 1;
     if (!bucket.lastSignalAt || entry.signalBarTs > bucket.lastSignalAt) bucket.lastSignalAt = entry.signalBarTs;
     if (entry.status === 'OPEN' || entry.status === 'PENDING_ENTRY') bucket.open += 1;
+    if (typeof entry.sizeWeight === 'number') {
+      const previous = bucket.avgSizeWeight ?? 0;
+      const count = ordered.filter((row) => row.market === entry.market && typeof row.sizeWeight === 'number').length;
+      bucket.avgSizeWeight = Math.round((previous + (entry.sizeWeight - previous) / count) * 1000) / 1000;
+    }
   }
   for (const market of Object.keys(markets)) {
     const closed = ordered.filter((entry) => entry.market === market

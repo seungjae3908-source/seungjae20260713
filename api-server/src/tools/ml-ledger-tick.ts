@@ -17,6 +17,7 @@ import { costApprovalState } from '../research/ml-backtest';
 import {
   evaluateDisclosureAvoidance, readDisclosureEvents, type DisclosureEvent,
 } from '../research/disclosure-avoidance';
+import { recommendWeight, drawdownPctFromNets } from '../research/position-sizing';
 import type { Candle } from '../research/ml-split';
 
 type Market = 'KR' | 'US' | 'SPOT' | 'FUTURES';
@@ -223,6 +224,16 @@ async function main(): Promise<void> {
   const newEntries: LedgerEntry[] = [];
   const laneReport: Array<Record<string, unknown>> = [];
 
+  // 시장별 누적 드로다운(결산 순손익 기준) — 사이징 감속에 쓴다.
+  const drawdownByMarket = new Map<string, number>();
+  for (const lane of lanes) {
+    const nets = allEntries
+      .filter((entry) => entry.market === lane && entry.netPct != null)
+      .sort((a, b) => (a.signalBarTs < b.signalBarTs ? -1 : 1))
+      .map((entry) => entry.netPct as number);
+    drawdownByMarket.set(lane, nets.length ? drawdownPctFromNets(nets) : 0);
+  }
+
   for (const lane of lanes) {
     const mapping = LANE_MARKET[lane];
     const costBps = costs.bps[mapping.costKey] ?? (lane === 'US' ? 6 : lane === 'KR' ? 33 : lane === 'SPOT' ? 20 : 12);
@@ -262,6 +273,12 @@ async function main(): Promise<void> {
       const disclosure = evaluated ?? (blockedRow && row.disclosureType
         ? { type: String(row.disclosureType), report: row.blockReason ?? null, eventDate: '', barDistance: 0 }
         : null);
+      // 권고 비중(변동성 타깃 + 드로다운 감속). 주문 지시가 아니라 기록용 숫자다.
+      const sizing = recommendWeight({
+        candles,
+        timeframe,
+        currentDrawdownPct: drawdownByMarket.get(lane) ?? 0,
+      });
       const entry = buildEntry({
         market: lane,
         symbol,
@@ -276,6 +293,8 @@ async function main(): Promise<void> {
         now,
         disclosure,
         entryBlocked: blockedRow,
+        sizeWeight: sizing.weight,
+        annualVolPct: sizing.annualVolPct,
       }, candles);
       if (!entry) continue;
       newEntries.push(entry);
@@ -329,6 +348,9 @@ async function main(): Promise<void> {
         horizonBars: entry.horizonBars,
         now,
         disclosure: entry.disclosure ?? null,
+        entryBlocked: entry.entryBlocked,
+        sizeWeight: entry.sizeWeight ?? null,
+        annualVolPct: entry.annualVolPct ?? null,
       }, candles) ?? entry
       : entry;
     const { settleEntry } = await import('../services/ml-ledger.service');
