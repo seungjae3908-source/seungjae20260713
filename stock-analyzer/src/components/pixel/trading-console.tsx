@@ -71,6 +71,25 @@ type LaneId = MarketLaneId;
 type MarketKey = MarketPolicyKey;
 type Exchange = 'bitget' | 'upbit' | 'kiwoom' | 'toss';
 
+/**
+ * 다중 시간봉 조회를 한꺼번에 쏘지 않는다.
+ * 6개 시간봉이 동시에 공급자에 몰리면 4H 처럼 페이지가 많은 봉이 2초 예산을 넘겨
+ * 빈 차트(provider: none)가 됐다. 시간봉별로 조금씩 늦춰 순차에 가깝게 보낸다.
+ */
+const MTF_STAGGER_MS: Record<string, number> = {
+  '1m': 250,
+  '5m': 700,
+  '15m': 1_150,
+  '1H': 1_600,
+  '4H': 2_050,
+  '1D': 2_500,
+};
+
+function staggerDelay(timeframe: string): Promise<void> {
+  const delay = MTF_STAGGER_MS[timeframe] ?? 0;
+  return delay > 0 ? new Promise((resolve) => { window.setTimeout(resolve, delay); }) : Promise.resolve();
+}
+
 type Lane = MarketLane & { symbol: string; name: string };
 
 const LANES: readonly Lane[] = MARKET_LANES.map((lane) => ({
@@ -617,7 +636,7 @@ export function TradingConsole({
   // --- 타임프레임별 분석(분봉·시간봉·일봉을 각각 따로 계산) -------------------
   const mtf5m = useQuery({
     queryKey: ['floor-mtf', market, currentSymbol.symbol, '5m'],
-    queryFn: ({ signal }) => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '5m', signal, timeoutMs: 12_000 }),
+    queryFn: async ({ signal }) => { await staggerDelay('5m'); return fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '5m', signal, timeoutMs: 12_000 }); },
     enabled: variant === 'office' && Boolean(currentSymbol.symbol) && timeframe !== '5m',
     staleTime: 60_000,
     refetchInterval: 60_000,
@@ -626,7 +645,7 @@ export function TradingConsole({
   });
   const mtf1m = useQuery({
     queryKey: ['floor-mtf', market, currentSymbol.symbol, '1m'],
-    queryFn: ({ signal }) => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '1m', signal, timeoutMs: 12_000 }),
+    queryFn: async ({ signal }) => { await staggerDelay('1m'); return fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '1m', signal, timeoutMs: 12_000 }); },
     enabled: variant === 'office' && Boolean(currentSymbol.symbol) && timeframe !== '1m',
     staleTime: 30_000,
     // 다른 시간봉도 1분 주기로 맞춘다(대표 지시: 분봉·시간봉·일봉 모두 1분마다 갱신).
@@ -636,7 +655,7 @@ export function TradingConsole({
   });
   const mtf15m = useQuery({
     queryKey: ['floor-mtf', market, currentSymbol.symbol, '15m'],
-    queryFn: ({ signal }) => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '15m', signal, timeoutMs: 12_000 }),
+    queryFn: async ({ signal }) => { await staggerDelay('15m'); return fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '15m', signal, timeoutMs: 12_000 }); },
     enabled: variant === 'office' && Boolean(currentSymbol.symbol) && timeframe !== '15m',
     staleTime: 60_000,
     refetchInterval: 60_000,
@@ -645,7 +664,7 @@ export function TradingConsole({
   });
   const mtf4h = useQuery({
     queryKey: ['floor-mtf', market, currentSymbol.symbol, '4H'],
-    queryFn: ({ signal }) => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '4H', signal, timeoutMs: 12_000 }),
+    queryFn: async ({ signal }) => { await staggerDelay('4H'); return fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '4H', signal, timeoutMs: 12_000 }); },
     enabled: variant === 'office' && Boolean(currentSymbol.symbol) && timeframe !== '4H',
     staleTime: 60_000,
     refetchInterval: 60_000,
@@ -654,7 +673,7 @@ export function TradingConsole({
   });
   const mtf1h = useQuery({
     queryKey: ['floor-mtf', market, currentSymbol.symbol, '1H'],
-    queryFn: ({ signal }) => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '1H', signal, timeoutMs: 12_000 }),
+    queryFn: async ({ signal }) => { await staggerDelay('1H'); return fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '1H', signal, timeoutMs: 12_000 }); },
     enabled: variant === 'office' && Boolean(currentSymbol.symbol) && timeframe !== '1H',
     staleTime: 60_000,
     refetchInterval: 60_000,
@@ -663,7 +682,7 @@ export function TradingConsole({
   });
   const mtf1d = useQuery({
     queryKey: ['floor-mtf', market, currentSymbol.symbol, '1D'],
-    queryFn: ({ signal }) => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '1D', signal, timeoutMs: 12_000 }),
+    queryFn: async ({ signal }) => { await staggerDelay('1D'); return fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '1D', signal, timeoutMs: 12_000 }); },
     enabled: variant === 'office' && Boolean(currentSymbol.symbol) && timeframe !== '1D',
     staleTime: 60_000,
     refetchInterval: 60_000,
