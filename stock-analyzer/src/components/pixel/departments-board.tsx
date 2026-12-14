@@ -1410,7 +1410,7 @@ async function mlCandidateLine(): Promise<string> {
       : '4시장 임계값 통과 0건 (억지 추천 안 함 · 주문 지시 아님)';
   }
   const suffix = missing.length ? ` · 후보 0건: ${missing.join('·')}` : '';
-  return `${hits.join(' / ')} (관측용 · 주문 지시 아님)${suffix}`;
+  return `${hits.join(' / ')} (관측용 · 주문 지시 아님)${suffix}${blockedText}`;
 }
 
 /** 횡단면(상위 K 담기)·메타 필터 검증 한 줄 — 저장된 관측 결과만 읽는다. */
