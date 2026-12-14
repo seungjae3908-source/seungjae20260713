@@ -761,14 +761,24 @@ test('공시 회피: 봉 거리 2 이상(공시 다음다음 봉)은 회피가 �
   assert.equal(evaluateDisclosureAvoidance(events, candles, candles[2].ts), null);
 });
 
-test('공시 회피: 회피 대상이 아닌 유형(자사주 매입)은 태그하지 않는다', () => {
+test('공시 회피: 자사주(BUYBACK)도 60종목 실측에서 유의하게 음수라 회피 대상에 포함된다', () => {
   const candles: Candle[] = Array.from({ length: 5 }, (_, index) => ({
     ts: new Date(Date.UTC(2026, 2, 2) + index * 86_400_000).toISOString(),
     open: 100, high: 101, low: 99, close: 100, volume: 1000,
   }));
   const events = [{ date: '2026-03-02', type: 'BUYBACK' }];
+  assert.ok(AVOID_TYPES.includes('BUYBACK' as never));
+  const flag = evaluateDisclosureAvoidance(events, candles, candles[1].ts);
+  assert.equal(flag?.type, 'BUYBACK');
+});
+
+test('공시 회피: 목록에 없는 미지 유형은 기본적으로 태그하지 않는다(오탐 방지)', () => {
+  const candles: Candle[] = Array.from({ length: 5 }, (_, index) => ({
+    ts: new Date(Date.UTC(2026, 2, 2) + index * 86_400_000).toISOString(),
+    open: 100, high: 101, low: 99, close: 100, volume: 1000,
+  }));
+  const events = [{ date: '2026-03-02', type: 'SAMPLE_TYPE' }];
   assert.equal(evaluateDisclosureAvoidance(events, candles, candles[1].ts), null);
-  assert.ok(!AVOID_TYPES.includes('BUYBACK' as never));
 });
 
 test('이벤트 스터디: 공시 파일이 최신순이어도 중첩 제거가 정상 동작한다', () => {

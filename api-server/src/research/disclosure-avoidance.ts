@@ -2,8 +2,8 @@
  * 공시 회피 규칙 — "공시 직후에는 사지 않는다"만 결정론으로 판정한다.
  *
  * 근거(실측, 2026-12-14):
- *  - 국내(DART 30종목, 중첩 제거): EARNINGS h1 -0.995%(t=-7.98), OTHER h1 -0.553%(t=-7.28),
- *    CAPITAL_RAISE h1 -0.669%(t=-2.79), OWNERSHIP h1 -0.329%(t=-3.30).
+ *  - 국내(DART 60종목, 중첩 제거): OTHER h1 -0.535%(t=-9.40), EARNINGS -0.839%(t=-8.77),
+ *    OWNERSHIP -0.334%(t=-4.06), BUYBACK -0.456%(t=-2.26), CAPITAL_RAISE -0.324%(t=-1.88).
  *  - 미국(SEC 30종목, 중첩 제거): CAPITAL_RAISE h1 -0.281%(t=-3.17), EARNINGS h1 -0.301%(t=-2.30).
  *  → 공시 다음 봉 진입은 평균적으로 손실이다. 이건 '매수 신호'가 아니라 '신규 매수 금지' 근거다.
  *
@@ -16,8 +16,17 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Candle } from '../research/ml-split';
 
-/** 실측에서 유의하게 음(-)의 초과수익이 나온 유형만 쓴다. */
-export const AVOID_TYPES = ['CAPITAL_RAISE', 'EARNINGS', 'LEGAL', 'OTHER'] as const;
+/**
+ * 회피 대상 유형 — 60종목 재측정(2026-12-14)에서 **모든 유형이 h1 음(-)** 이었다.
+ *   OTHER -0.535%(t=-9.40) · EARNINGS -0.839%(t=-8.77) · OWNERSHIP -0.334%(t=-4.06)
+ *   BUYBACK -0.456%(t=-2.26) · CAPITAL_RAISE -0.324%(t=-1.88) · LEGAL -0.741%(t=-1.74)
+ * 30종목에서는 BUYBACK 이 유의하지 않았는데(t=-1.57), 표본을 두 배로 늘리자 유의해졌다.
+ * → 규칙은 "공시가 있으면 다음 봉 신규 진입 금지"로 단순하게 둔다. 유형별 예외를 두지 않는다.
+ *  (유형은 기록·표시용으로 남긴다. 나중에 특정 유형만 빼는 근거가 생기면 여기서 좁힌다.)
+ */
+export const AVOID_TYPES = [
+  'CAPITAL_RAISE', 'EARNINGS', 'BUYBACK', 'OWNERSHIP', 'LEGAL', 'OTHER',
+] as const;
 
 /** 공시 봉 이후 이 봉 수 안쪽이면 '회피'(신규 진입 금지)로 본다. 실측 h1 기준. */
 export const DEFAULT_AVOID_BAR_DISTANCE = 1;
