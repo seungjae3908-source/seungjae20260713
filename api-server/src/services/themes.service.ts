@@ -24,6 +24,9 @@ import {
 } from "../data/asset-type";
 import { SECTOR_MAP } from "../data/sectors";
 import { MarketDataService } from "./market-data.service";
+import * as naver from "../providers/naver";
+import * as yahoo from "../providers/yahoo";
+import { collectMarketListingWork } from "./market-listing-work-pool";
 import { cached, TTL } from "../lib/cache";
 import type { Market, Currency } from "../data/catalog";
 import type { Quote } from "../sample/types";
@@ -744,17 +747,44 @@ async function buildThemes(market: "KR" | "US"): Promise<ThemesData> {
 
     // 실제 시세가 확인된 종목만 결과에 포함합니다.
     // 제공처 실패 시 가격 0이나 등락률 0으로 대체하지 않습니다.
-    const live = await Promise.all(
-      entries.map(async (entry) => {
-        let quote: Quote | null = null;
-        try {
-          quote = await MarketDataService.getQuote(entry.ticker);
-        } catch {
-          quote = null;
-        }
-        return { entry, quote, assetType: assetTypeOf(entry) };
-      }),
-    );
+    // 종목당 개별 요청 134개를 무제한 동시에 보내면 공급자/소켓이 막혀 60초 넘게
+    // 끝나지 않았다(실측 /api/market/themes?market=KR 60초 타임아웃). 배치 시세로
+    // 한 번에 채우고, 빠진 종목만 동시 6개·6초 예산으로 개별 보완한다.
+    type LiveRow = { entry: CatalogEntry; quote: Quote | null; assetType: AssetType };
+    let prefetched: Map<string, Partial<Quote>> | null = null;
+    try {
+      prefetched = market === "KR"
+        ? await naver.getQuotesBatch(entries)
+        : await yahoo.getQuotesBatch(entries);
+    } catch {
+      prefetched = null;
+    }
+    const prefetchedLive: LiveRow[] = entries
+      .filter((entry) => prefetched?.has(entry.ticker))
+      .map((entry) => ({
+        entry,
+        quote: prefetched!.get(entry.ticker) as Quote,
+        assetType: assetTypeOf(entry),
+      }));
+    const missingEntries = entries.filter((entry) => !prefetched?.has(entry.ticker));
+    let fallbackLive: LiveRow[] = [];
+    if (missingEntries.length) {
+      const fallbackWork = await collectMarketListingWork(
+        missingEntries,
+        async (entry, _index, signal): Promise<LiveRow | null> => {
+          if (signal.aborted) return null;
+          try {
+            const quote = await MarketDataService.getQuote(entry.ticker);
+            return { entry, quote, assetType: assetTypeOf(entry) };
+          } catch {
+            return null;
+          }
+        },
+        { concurrency: 6, deadlineMs: 6_000, itemTimeoutMs: 5_500 },
+      );
+      fallbackLive = fallbackWork.values.filter((row): row is LiveRow => row !== null);
+    }
+    const live: LiveRow[] = [...prefetchedLive, ...fallbackLive];
 
     // Bucket ThemeStocks by theme key.
     const buckets = new Map<string, ThemeStock[]>();

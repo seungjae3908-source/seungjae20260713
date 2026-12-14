@@ -128,7 +128,7 @@ export const CRYPTO_AUTO_PILOT_TICK_TIMEOUT_MS = 90_000;
 // 서버 재기동 직후 Supabase 연결이 차가워 첫 몇 개 읽기가 3.5초×재시도를 거치며
 // 누적될 수 있다(실측 재기동 후 5회 연속 15초 초과 → 이후 정상). 차가운 경로 전체
 // 최악치(왕복 4회 × 7초 = 28초)를 덮도록 30초로 잡는다.
-export const CRYPTO_AUTO_PILOT_EXIT_STATE_TIMEOUT_MS = 30_000;
+export const CRYPTO_AUTO_PILOT_EXIT_STATE_TIMEOUT_MS = 45_000;
 // 진입 tick(5분)과 청산 tick(30초)이 같은 순간에 시작되면 둘 다 같은 거래 이력
 // 전체를 읽어 Supabase 동시 요청이 2배가 된다. 실측(12/15): 동시 읽기가 겹치면
 // 개별 요청이 3.5~5초로 느려져 완전 이력 대조(왕복 4회)가 30초를 넘기고
