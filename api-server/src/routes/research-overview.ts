@@ -190,10 +190,33 @@ export function createMlLedgerHandler(dataDir?: string): RequestHandler {
   };
 }
 
+/**
+ * 횡단면 랭킹·메타 필터 검증 결과 — 파일로 저장된 관측값을 그대로 읽는다.
+ * 없으면 0건과 사유를 돌려준다(지어내지 않는다).
+ */
+export function createMlValidationHandler(fileName: string, dataDir?: string): RequestHandler {
+  return async (_req, res) => {
+    const dir = dataDir ?? process.env.ML_CANDIDATES_DIR?.trim() ?? path.join(process.cwd(), 'data', 'ml');
+    res.setHeader('Cache-Control', 'no-store, max-age=0');
+    try {
+      const raw = await readFile(path.join(dir, fileName), 'utf8');
+      return void res.json({ ...JSON.parse(raw) as Record<string, unknown>, stale: false });
+    } catch {
+      return void res.json({
+        generatedAt: null,
+        verdict: 'INSUFFICIENT',
+        reasons: ['아직 검증 기록이 없습니다. 횡단면·메타 검증 타이머가 실행되면 쌓입니다.'],
+      });
+    }
+  };
+}
+
 const router = Router();
 router.get('/overview', createResearchOverviewHandler());
 router.get('/ml/models', createMlModelsHandler());
 router.get('/picks', createMarketPicksHandler);
 router.get('/ml/candidates', createMlCandidatesHandler());
 router.get('/ml/ledger', createMlLedgerHandler());
+router.get('/ml/cross-section', createMlValidationHandler('cross-section-US-1D-top1.json'));
+router.get('/ml/meta-filter', createMlValidationHandler('meta-filter-US-1D.json'));
 export default router;

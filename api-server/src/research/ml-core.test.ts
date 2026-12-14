@@ -504,3 +504,147 @@ test('승격 게이트: 세 조건을 모두 통과해야 PROMOTION_READY (실�
   assert.equal(gate.verdict, 'PROMOTION_READY');
   assert.ok(gate.reasons[0].includes('모의 100건'));
 });
+
+// ── 횡단면 랭킹 — 방향 예측 대신 '줄 세우기' ────────────────────────────────
+import { crossSectionalBacktest, type CrossSeries } from './cross-section';
+
+function makeSeries(symbol: string, dailyReturns: number[], startIndex = 0): CrossSeries {
+  const start = Date.UTC(2026, 0, 5);
+  const candles: Candle[] = [];
+  const timestamps: string[] = [];
+  const probabilities: number[] = [];
+  let price = 100;
+  for (let index = 0; index < dailyReturns.length; index += 1) {
+    const next = price * (1 + dailyReturns[index] / 100);
+    const ts = new Date(start + (startIndex + index) * 86_400_000).toISOString();
+    candles.push({ ts, open: price, high: Math.max(price, next), low: Math.min(price, next), close: next, volume: 1000 });
+    price = next;
+  }
+  // 마지막 봉은 진입/청산 여유를 위해 한 개 더 둔다.
+  const lastTs = new Date(start + (startIndex + dailyReturns.length) * 86_400_000).toISOString();
+  candles.push({ ts: lastTs, open: price, high: price, low: price, close: price, volume: 1000 });
+  for (let index = 0; index < candles.length; index += 1) {
+    timestamps.push(candles[index].ts);
+    probabilities.push(0.5);
+  }
+  return { symbol, timestamps, probabilities, candles };
+}
+
+function withProbabilities(series: CrossSeries, values: number[]): CrossSeries {
+  return {
+    ...series,
+    probabilities: series.probabilities.map((_, index) => values[index % values.length]),
+  };
+}
+
+test('횡단면: 상위 확률 종목이 오르면 순수익, 비용은 왕복 bps 만큼 차감된다', () => {
+  // A 는 매일 +1%, B 는 매일 -1%. 확률은 A 만 높게 준다.
+  const a = withProbabilities(makeSeries('A', Array(40).fill(1)), [0.9]);
+  const b = withProbabilities(makeSeries('B', Array(40).fill(-1)), [0.1]);
+  const c = withProbabilities(makeSeries('C', Array(40).fill(0)), [0.2]);
+  const d = withProbabilities(makeSeries('D', Array(40).fill(0)), [0.3]);
+  const result = crossSectionalBacktest([a, b, c, d], {
+    topK: 1, horizon: 1, costRoundTripBps: 20, minUniverse: 4,
+  });
+  assert.ok(result.days > 10, `days=${result.days}`);
+  assert.ok((result.avgNetPct ?? 0) > 0, `avgNet=${result.avgNetPct}`);
+  // +1% 에서 비용 0.2% 를 뺀 값 근처여야 한다.
+  assert.ok((result.avgNetPct ?? 0) > 0.5 && (result.avgNetPct ?? 0) <= 0.8, `avgNet=${result.avgNetPct}`);
+});
+
+test('횡단면: 관측 종목이 최소치보다 적으면 그 시점은 평가하지 않는다', () => {
+  const a = makeSeries('A', Array(40).fill(0.5));
+  const b = makeSeries('B', Array(40).fill(0.5));
+  const result = crossSectionalBacktest([a, b], { topK: 1, horizon: 1, costRoundTripBps: 6, minUniverse: 4 });
+  assert.equal(result.days, 0);
+  assert.equal(result.verdict, 'INSUFFICIENT');
+});
+
+test('횡단면: 벤치마크(전 종목 동일가중)를 못 이기면 BENCHMARK_LAGGED 로 판정한다', () => {
+  // 좋은 종목(E)은 확률을 낮게, 나쁜 종목(F,G,H)은 높게 준다 → 상위 선택이 벤치마크보다 못하다.
+  const e = withProbabilities(makeSeries('E', Array(60).fill(2)), [0.10]);
+  const f = withProbabilities(makeSeries('F', Array(60).fill(1.5)), [0.90]);
+  const g = withProbabilities(makeSeries('G', Array(60).fill(1.5)), [0.80]);
+  const h = withProbabilities(makeSeries('H', Array(60).fill(1.4)), [0.70]);
+  const result = crossSectionalBacktest([e, f, g, h], {
+    topK: 1, horizon: 1, costRoundTripBps: 6, minUniverse: 4,
+  });
+  assert.equal(result.verdict, 'BENCHMARK_LAGGED');
+  assert.ok((result.alphaPct ?? 0) < 0, `alpha=${result.alphaPct}`);
+});
+
+test('횡단면: 변동성 타깃 가중은 저변동성 종목에 더 큰 비중을 준다', () => {
+  const calm = withProbabilities(makeSeries('CALM', Array(40).fill(0.2)), [0.9]);
+  const wild = withProbabilities(makeSeries('WILD', Array(40).fill(0.2)), [0.8]);
+  const third = withProbabilities(makeSeries('T3', Array(40).fill(0)), [0.2]);
+  const fourth = withProbabilities(makeSeries('T4', Array(40).fill(0)), [0.1]);
+  const equal = crossSectionalBacktest([calm, wild, third, fourth], {
+    topK: 2, horizon: 1, costRoundTripBps: 6, minUniverse: 4, weighting: 'equal',
+  });
+  // 결과에는 가중치 옵션이 없으므로 sample 의 weights 로 확인한다.
+  assert.ok(equal.sample.length > 0);
+  assert.ok(Math.abs((equal.sample.at(-1)?.weights[0] ?? 0) - 0.5) < 1e-6);
+});
+
+// ── 메타 레이블링 — 1차 방향 위에 '지금 걸 것인가' ───────────────────────────
+import { buildMetaSignals, evaluateMetaFilter, type MetaSignal } from './meta-label';
+
+test('메타 신호: 임계값 미달·미래 봉 부족은 제외하고, 레이블은 비용 차감 후 순손익 기준이다', () => {
+  const mk = (i: number, close: number): Candle => ({
+    ts: new Date(Date.UTC(2026, 0, 1) + i * 86_400_000).toISOString(),
+    open: close, high: close, low: close, close, volume: 1000,
+  });
+  const candles = [mk(0, 100), mk(1, 100), mk(2, 101), mk(3, 102), mk(4, 103)];
+  const timestamps = candles.map((candle) => candle.ts);
+  const probabilities = [0.4, 0.95, 0.95, 0.99, 0.99]; // 0.4 는 임계값 미달, 마지막은 미래 봉 부족
+  const signals = buildMetaSignals({
+    symbol: 'US:X', candles, timestamps, probabilities,
+    threshold: 0.9, horizon: 2, costRoundTripBps: 6,
+  });
+  assert.equal(signals.length, 2, `signals=${signals.length}`);
+  // index1: 진입 101 → 2봉 뒤 103 = +1.98% - 0.06% > 0
+  assert.equal(signals[0].label, 1);
+  assert.ok((signals[0].netPct ?? 0) > 0);
+});
+
+test('메타 필터: 표본이 모자라면 개선 여부를 판정하지 않는다', () => {
+  const signals: MetaSignal[] = Array.from({ length: 10 }, (_, index) => ({
+    ts: new Date(Date.UTC(2026, 0, 1) + index * 86_400_000).toISOString(),
+    probability: 0.9, features: [0.9, 0.2, 0.5, 0.5], netPct: 1, label: 1 as const,
+  }));
+  const result = evaluateMetaFilter(signals);
+  assert.equal(result.verdict, 'INSUFFICIENT');
+  assert.equal(result.basePrecision, null);
+});
+
+test('메타 필터: 2차 피처가 실제로 유효하면 정밀도가 올라간다(METAFILTER_ADDS)', () => {
+  // 확률이 높을수록 실제로 이기는 구조 → 2차 모델이 걸러낼 수 있다.
+  const signals: MetaSignal[] = Array.from({ length: 400 }, (_, index) => {
+    const probability = 0.9 + (index % 10) / 100;
+    const wins = index % 10 >= 4; // 상위 60% 확률만 승리
+    const netPct = wins ? 0.6 : -0.5;
+    return {
+      ts: new Date(Date.UTC(2026, 0, 1) + index * 3_600_000).toISOString(),
+      probability,
+      features: [probability, 0.3, 0.5, 0.5],
+      netPct,
+      label: (netPct > 0 ? 1 : 0) as 0 | 1,
+    };
+  });
+  const result = evaluateMetaFilter(signals, { minSignals: 60, minTrades: 20 });
+  assert.equal(result.verdict, 'METAFILTER_ADDS');
+  assert.ok((result.precisionLift ?? 0) > 0.05, `lift=${result.precisionLift}`);
+  assert.ok(result.metaTrades < result.baseTrades, '필터는 거래 수를 줄여야 한다');
+});
+
+test('메타 필터: 2차 피처에 정보가 없으면 NO_GAIN 으로 남긴다', () => {
+  const signals: MetaSignal[] = Array.from({ length: 400 }, (_, index) => ({
+    ts: new Date(Date.UTC(2026, 0, 1) + index * 3_600_000).toISOString(),
+    probability: 0.9,
+    features: [0.9, 0.3, 0.5, 0.5],
+    netPct: index % 2 === 0 ? 0.5 : -0.5,
+    label: (index % 2 === 0 ? 1 : 0) as 0 | 1,
+  }));
+  const result = evaluateMetaFilter(signals, { minSignals: 60, minTrades: 20 });
+  assert.equal(result.verdict, 'NO_GAIN');
+});

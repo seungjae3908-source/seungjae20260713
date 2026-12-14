@@ -1359,6 +1359,7 @@ function volumeMultiple(rows: Array<Record<string, unknown>>): number | null {
       details: [
         { label: '오늘의 관측 후보', value: await mlCandidateLine() },
         { label: '관측 원장(4시장)', value: await mlLedgerLine() },
+        { label: '횡단면·메타 검증', value: await mlValidationLine() },
         { label: '수익 증명', value: `0건 — 관측 ${num(body.observationOnly) ?? 0} · 비용초과 ${num(body.costDominated) ?? 0} · 엣지없음 ${num(body.noEdge) ?? 0} (백테스트는 승격 근거가 아닙니다)` },
         { label: 'OOS 백테스트', value: backtestLine },
         { label: '확률 보정', value: calibrationLine },
@@ -1394,6 +1395,45 @@ async function mlCandidateLine(): Promise<string> {
   if (!hits.length) return '4시장 임계값 통과 0건 (억지 추천 안 함 · 주문 지시 아님)';
   const suffix = missing.length ? ` · 후보 0건: ${missing.join('·')}` : '';
   return `${hits.join(' / ')} (관측용 · 주문 지시 아님)${suffix}`;
+}
+
+/** 횡단면(상위 K 담기)·메타 필터 검증 한 줄 — 저장된 관측 결과만 읽는다. */
+async function mlValidationLine(): Promise<string> {
+  const signal = new AbortController().signal;
+  const [cross, meta] = await Promise.all([
+    readJson('/api/research/ml/cross-section', signal, 6000) as Promise<Record<string, unknown> | null>,
+    readJson('/api/research/ml/meta-filter', signal, 6000) as Promise<Record<string, unknown> | null>,
+  ]);
+  const parts: string[] = [];
+  if (cross) {
+    const verdict = textOf(cross.verdict) ?? '판정 없음';
+    const alpha = num(cross.alphaPct);
+    const avg = num(cross.avgNetPct);
+    const bench = num(cross.benchmarkAvgPct);
+    const sharpe = num(cross.sharpe);
+    const days = num(cross.days);
+    if (days == null || days === 0) {
+      parts.push(`횡단면: ${verdict} (평가 0회)`);
+    } else {
+      parts.push(`횡단면 ${days}회 · 건당 ${avg == null ? '—' : `${avg > 0 ? '+' : ''}${avg.toFixed(3)}%`} · 벤치 ${bench == null ? '—' : `${bench.toFixed(3)}%`} · 알파 ${alpha == null ? '—' : `${alpha > 0 ? '+' : ''}${alpha.toFixed(3)}%`} · 샤프 ${sharpe == null ? '—' : sharpe.toFixed(2)} · ${verdict}`);
+    }
+  } else {
+    parts.push('횡단면: 기록 없음');
+  }
+  if (meta) {
+    const verdict = textOf(meta.verdict) ?? '판정 없음';
+    const base = num(meta.basePrecision);
+    const after = num(meta.metaPrecision);
+    const trades = num(meta.metaTrades);
+    if (base == null) {
+      parts.push(`메타: ${verdict}`);
+    } else {
+      parts.push(`메타 정밀도 ${(base * 100).toFixed(1)}% → ${after == null ? '—' : `${(after * 100).toFixed(1)}%`} (${trades ?? 0}건) · ${verdict}`);
+    }
+  } else {
+    parts.push('메타: 기록 없음');
+  }
+  return parts.join(' / ');
 }
 
 /** 관측 원장 한 줄 — 10분 틱이 남긴 실제 기록만 읽는다. 결산 전에는 승률을 —로 둔다. */
