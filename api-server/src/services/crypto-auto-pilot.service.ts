@@ -125,7 +125,10 @@ function round(value: number): number {
 export const CRYPTO_AUTO_PILOT_TICK_TIMEOUT_MS = 90_000;
 // 청산 판정에 필요한 DB 읽기(listPlans/listOrders/getPolicy)가 무한 대기하면
 // 30초 손절 감시가 통째로 멈춘다. 읽기만 짧게 끊고 다음 주기에 다시 시도한다.
-export const CRYPTO_AUTO_PILOT_EXIT_STATE_TIMEOUT_MS = 15_000;
+// 서버 재기동 직후 Supabase 연결이 차가워 첫 몇 개 읽기가 3.5초×재시도를 거치며
+// 누적될 수 있다(실측 재기동 후 5회 연속 15초 초과 → 이후 정상). 차가운 경로 전체
+// 최악치(왕복 4회 × 7초 = 28초)를 덮도록 30초로 잡는다.
+export const CRYPTO_AUTO_PILOT_EXIT_STATE_TIMEOUT_MS = 30_000;
 export const CRYPTO_AUTO_PILOT_HTTP_TIMEOUT_MS = 10_000;
 // 한 레인(심볼)이 tick 전체 시간을 잡아먹지 않게 하는 상한. 4개 레인 × 20초 = 80초로
 // tick 예산(90초) 안에 들어온다. 초과한 레인은 그 회차만 건너뛰고 다음 tick 에서 재시도한다.
