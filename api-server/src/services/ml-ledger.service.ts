@@ -14,6 +14,43 @@ import type { Candle } from '../research/ml-split';
 
 export type LedgerStatus = 'PENDING_ENTRY' | 'OPEN' | 'TAKE' | 'STOP' | 'EXPIRED';
 
+/** 타임프레임 1봉 길이(ms). 모르는 값은 1일로 본다. */
+export function barMsFor(timeframe: string): number {
+  const table: Record<string, number> = {
+    '1m': 60_000, '5m': 300_000, '15m': 900_000, '30m': 1_800_000,
+    '1H': 3_600_000, '4H': 14_400_000, '1D': 86_400_000, '1W': 604_800_000,
+  };
+  return table[timeframe] ?? 86_400_000;
+}
+
+/**
+ * 아직 확정되지 않은 마지막 봉을 버린다.
+ *
+ * 왜: 진행 중인 봉의 고가·저가·종가로 손절/목표를 판정하면 그 봉이 끝나면서 결과가 바뀐다
+ * (리페인팅). 결산은 확정봉만 본다.
+ */
+export function dropUnclosedBars<T extends { ts: string }>(candles: readonly T[], timeframe: string, nowMs = Date.now()): T[] {
+  const barMs = barMsFor(timeframe);
+  const closed = candles.filter((candle) => Date.parse(candle.ts) + barMs <= nowMs);
+  return closed;
+}
+
+/**
+ * 봉 시각 해석 — 정확 일치가 없으면 '그 시각 이후 첫 봉'을 쓴다.
+ *
+ * 왜: 봉을 다시 받아오면 정렬·결측 때문에 진입봉 ts 가 사라질 수 있다. 정확 일치만 고집하면
+ * 그 항목이 영원히 OPEN 으로 남아 원장이 조용히 멈춘다(실제로 7/7 동결 사고가 있었다).
+ */
+export function resolveBarIndex(candles: readonly { ts: string }[], ts: string | null): { index: number; exact: boolean } {
+  if (!candles.length || !ts) return { index: -1, exact: false };
+  const exact = candles.findIndex((candle) => candle.ts === ts);
+  if (exact >= 0) return { index: exact, exact: true };
+  const target = Date.parse(ts);
+  if (!Number.isFinite(target)) return { index: -1, exact: false };
+  const index = candles.findIndex((candle) => Date.parse(candle.ts) >= target);
+  return { index, exact: false };
+}
+
 export interface LedgerEntry {
   id: string;
   market: string;
@@ -49,6 +86,8 @@ export interface LedgerEntry {
   sizeWeight?: number | null;
   /** 기록 시점 연 변동성(%). */
   annualVolPct?: number | null;
+  /** 결산 사유(정상 청산이 아닌 경우). 예: ENTRY_BAR_MISSING */
+  settleReason?: string | null;
 }
 
 export const DEFAULT_STOP_PCT = 2;
@@ -90,7 +129,9 @@ export interface OpenInput {
 export function buildEntry(input: OpenInput, candles: readonly Candle[]): LedgerEntry | null {
   const signalIndex = candles.findIndex((candle) => candle.ts === input.signalBarTs);
   if (signalIndex < 0) return null;
-  const next = candles[signalIndex + 1];
+  // 진입봉 = 신호 봉 '다음' 봉. 신호 봉이 사라진 경우엔 신호 시각 이후 첫 봉을 쓴다(정확 일치 강제 금지).
+  const direct = candles[signalIndex + 1] ?? null;
+  const next = direct ?? candles.find((candle) => Date.parse(candle.ts) > Date.parse(input.signalBarTs)) ?? null;
   const base: LedgerEntry = {
     id: ledgerId(input),
     market: input.market,
@@ -135,8 +176,27 @@ export function buildEntry(input: OpenInput, candles: readonly Candle[]): Ledger
  */
 export function settleEntry(entry: LedgerEntry, candles: readonly Candle[], now = new Date().toISOString()): LedgerEntry {
   if (entry.status === 'TAKE' || entry.status === 'STOP' || entry.status === 'EXPIRED') return entry;
-  const entryIndex = entry.entryTs ? candles.findIndex((candle) => candle.ts === entry.entryTs) : -1;
-  if (entryIndex < 0 || entry.entryPrice == null || !(entry.entryPrice > 0)) return entry;
+  if (entry.entryPrice == null || !(entry.entryPrice > 0)) return entry;
+  const resolved = resolveBarIndex(candles, entry.entryTs);
+  if (resolved.index < 0) return entry;
+  const entryIndex = resolved.index;
+  const barMs = barMsFor(entry.timeframe);
+  // 진입봉이 사라졌고 그 사이에 여러 봉이 비었다면 가격 경로를 알 수 없다 → 성과 계산 없이 정리한다.
+  if (!resolved.exact && entry.entryTs) {
+    const gapBars = (Date.parse(candles[entryIndex].ts) - Date.parse(entry.entryTs)) / barMs;
+    if (gapBars > 1.5) {
+      return {
+        ...entry,
+        status: 'EXPIRED',
+        exitTs: candles[entryIndex].ts,
+        exitPrice: null,
+        grossPct: null,
+        netPct: null,
+        settleReason: 'ENTRY_BAR_MISSING',
+        settledAt: now,
+      };
+    }
+  }
   const isShort = entry.direction === 'short';
   const lastIndex = Math.min(entryIndex + entry.horizonBars, candles.length - 1);
   const costPct = entry.costBps / 100;
@@ -185,6 +245,8 @@ export interface LedgerSummary {
   pending: number;
   closed: number;
   blocked: number;
+  /** 가격 경로를 알 수 없어 성과 계산에서 제외한 건수(진입봉 소실 등). */
+  dataGap?: number;
   markets: Record<string, {
     entries: number;
     closed: number;
@@ -284,6 +346,7 @@ export function summarizeLedger(entries: readonly LedgerEntry[], now = new Date(
     pending: ordered.filter((entry) => entry.status === 'PENDING_ENTRY').length,
     closed: closedTotal,
     blocked: ordered.filter((entry) => entry.entryBlocked === true).length,
+    dataGap: ordered.filter((entry) => entry.settleReason != null).length,
     markets,
     disclosure: {
       tagged: tagged.length,

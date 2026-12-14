@@ -2397,13 +2397,13 @@ function benchmarkDrawdownBlocksLong(drawdownPercent) {
 }
 async function defaultFetchJson(url) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  const timer2 = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
     const response = await fetch(url, { signal: controller.signal });
     if (!response.ok) throw new Error(`BENCHMARK_HTTP_${response.status}`);
     return await response.json();
   } finally {
-    clearTimeout(timer);
+    clearTimeout(timer2);
   }
 }
 function createBtcBenchmarkDrawdownReader(fetchJson11 = defaultFetchJson) {
@@ -3110,13 +3110,13 @@ import { createHash as createHash50, createHmac as createHmac3, randomUUID as ra
 function jsonBody(value2) {
   return JSON.stringify(value2);
 }
-function tossAuthorizedRequest(credentials, method, path18, accountSeq, query = "", body = null) {
+function tossAuthorizedRequest(credentials, method, path20, accountSeq, query = "", body = null) {
   const token3 = credentials.accessToken?.trim();
   if (!token3) throw new Error("TOSS_ACCESS_TOKEN_REQUIRED");
   const selectedAccount = String(accountSeq ?? credentials.accountSeq ?? "").trim();
   return {
     method,
-    path: path18,
+    path: path20,
     query,
     headers: {
       Authorization: `Bearer ${token3}`,
@@ -3260,9 +3260,9 @@ function prepareTossAmend(credentials, input) {
     }
   );
 }
-function buildBitgetSignature(secretKey, timestamp8, method, path18, query, body) {
+function buildBitgetSignature(secretKey, timestamp8, method, path20, query, body) {
   const queryPart = query ? `?${query}` : "";
-  return createHmac3("sha256", secretKey).update(`${timestamp8}${method.toUpperCase()}${path18}${queryPart}${body}`).digest("base64");
+  return createHmac3("sha256", secretKey).update(`${timestamp8}${method.toUpperCase()}${path20}${queryPart}${body}`).digest("base64");
 }
 function bitgetReadonlyDiagnostic(credentials, endpointFamily, probe) {
   return {
@@ -3276,18 +3276,18 @@ function bitgetReadonlyDiagnostic(credentials, endpointFamily, probe) {
     }
   };
 }
-function bitgetRequest(credentials, method, path18, data2, query = "", timestamp8 = Date.now().toString(), readonlyDiagnostic) {
+function bitgetRequest(credentials, method, path20, data2, query = "", timestamp8 = Date.now().toString(), readonlyDiagnostic) {
   const body = data2 ? jsonBody(data2) : "";
   const signedQuery = query.startsWith("?") ? query.slice(1) : query;
   return {
     method,
-    path: path18,
+    path: path20,
     query,
     body: body || null,
     ...readonlyDiagnostic ? { bitgetReadonlyDiagnostic: readonlyDiagnostic } : {},
     headers: {
       "ACCESS-KEY": credentials.apiKey,
-      "ACCESS-SIGN": buildBitgetSignature(credentials.secretKey, timestamp8, method, path18, signedQuery, body),
+      "ACCESS-SIGN": buildBitgetSignature(credentials.secretKey, timestamp8, method, path20, signedQuery, body),
       "ACCESS-TIMESTAMP": timestamp8,
       "ACCESS-PASSPHRASE": credentials.passphrase,
       "Content-Type": "application/json",
@@ -3636,12 +3636,12 @@ function buildUpbitJwt(credentials, query, nonce = randomUUID10()) {
   const signature = createHmac3("sha512", credentials.secretKey).update(`${header}.${encodedPayload}`).digest("base64url");
   return `${header}.${encodedPayload}.${signature}`;
 }
-function upbitRequest(credentials, method, path18, parameters, nonce) {
+function upbitRequest(credentials, method, path20, parameters, nonce) {
   const query = buildUpbitQuery(parameters);
   const hasBody = method === "POST";
   return {
     method,
-    path: path18,
+    path: path20,
     query: hasBody ? "" : query,
     body: hasBody ? JSON.stringify(parameters) : null,
     headers: {
@@ -3767,11 +3767,11 @@ function prepareKiwoomToken(credentials) {
     body: jsonBody({ grant_type: "client_credentials", appkey: credentials.appKey, secretkey: credentials.secretKey })
   };
 }
-function kiwoomReadRequest(credentials, apiId, path18, body) {
+function kiwoomReadRequest(credentials, apiId, path20, body) {
   if (!credentials.accessToken) throw new Error("KIWOOM_ACCESS_TOKEN_REQUIRED");
   return {
     method: "POST",
-    path: path18,
+    path: path20,
     query: "",
     headers: {
       Authorization: `Bearer ${credentials.accessToken}`,
@@ -5085,12 +5085,12 @@ async function waitForTossRetry(delayMs, signal) {
     return;
   }
   await new Promise((resolve21, reject) => {
-    const timer = setTimeout(() => {
+    const timer2 = setTimeout(() => {
       signal.removeEventListener("abort", onAbort);
       resolve21();
     }, delayMs);
     const onAbort = () => {
-      clearTimeout(timer);
+      clearTimeout(timer2);
       reject(new AccountReadonlyError("PROVIDER_TIMEOUT", true));
     };
     signal.addEventListener("abort", onAbort, { once: true });
@@ -5306,16 +5306,16 @@ var init_toss_readonly_provider = __esm({
         this.tokens = tokens;
         this.now = now;
       }
-      async request(path18, credentials, signal, accountSeq, query = "") {
-        if (!PRIVATE_GETS.has(path18)) throw new AccountReadonlyError("READONLY_PATH_REJECTED");
+      async request(path20, credentials, signal, accountSeq, query = "") {
+        if (!PRIVATE_GETS.has(path20)) throw new AccountReadonlyError("READONLY_PATH_REJECTED");
         const read = async (token4) => {
           const headers = { Authorization: `Bearer ${token4}`, Accept: "application/json" };
-          if (path18 !== "/api/v1/accounts") {
+          if (path20 !== "/api/v1/accounts") {
             const selected2 = String(accountSeq ?? credentials.accountSeq ?? "").trim();
             if (!selected2) throw new AccountReadonlyError("TOSS_ACCOUNT_NOT_CONFIGURED");
             headers["X-Tossinvest-Account"] = selected2;
           }
-          return this.transport({ method: "GET", path: path18, headers, body: null, query, signal });
+          return this.transport({ method: "GET", path: path20, headers, body: null, query, signal });
         };
         let token3 = await this.tokens.token(credentials, signal);
         let response = await read(token3);
@@ -5418,7 +5418,7 @@ async function withProviderDeadline(callerSignal, timeoutMs, operation) {
   let deadlineExpired = false;
   const abortFromCaller = () => controller.abort(callerSignal?.reason);
   callerSignal?.addEventListener("abort", abortFromCaller, { once: true });
-  const timer = setTimeout(() => {
+  const timer2 = setTimeout(() => {
     deadlineExpired = true;
     controller.abort(new Error("PROVIDER_TIMEOUT"));
   }, timeoutMs);
@@ -5433,7 +5433,7 @@ async function withProviderDeadline(callerSignal, timeoutMs, operation) {
     }
     throw error;
   } finally {
-    clearTimeout(timer);
+    clearTimeout(timer2);
     callerSignal?.removeEventListener("abort", abortFromCaller);
   }
 }
@@ -8472,7 +8472,7 @@ function typeFor(event2) {
 }
 function renderCryptoPilotAlert(event2) {
   const lines = [];
-  lines.push(`${LANE_LABEL[event2.lane]} \xB7 ${String(event2.symbol ?? "").toUpperCase() || "UNKNOWN"}`);
+  lines.push(`${LANE_LABEL2[event2.lane]} \xB7 ${String(event2.symbol ?? "").toUpperCase() || "UNKNOWN"}`);
   const direction = event2.action === "ENTRY" ? event2.side ? `\uC9C4\uC785 ${SIDE_LABEL[event2.side]}` : "\uC9C4\uC785" : `\uCCAD\uC0B0(${ACTION_LABEL.EXIT})`;
   lines.push(direction);
   const quantity3 = formatNumber4(event2.quantity);
@@ -8516,11 +8516,11 @@ async function deliverCryptoPilotAlert(event2, dependencies = {}) {
     return { ok: false, skipped: "DELIVERY_FAILED", errorCode: error instanceof Error ? error.message : "UNKNOWN" };
   }
 }
-var LANE_LABEL, ACTION_LABEL, SIDE_LABEL;
+var LANE_LABEL2, ACTION_LABEL, SIDE_LABEL;
 var init_crypto_pilot_alert_service = __esm({
   "src/services/crypto-pilot-alert.service.ts"() {
     "use strict";
-    LANE_LABEL = {
+    LANE_LABEL2 = {
       spot: "\uCF54\uC778 \uD604\uBB3C",
       futures: "\uCF54\uC778 \uC120\uBB3C"
     };
@@ -8538,7 +8538,7 @@ var init_crypto_pilot_alert_service = __esm({
 // src/index.ts
 import express from "express";
 import cors from "cors";
-import path17 from "node:path";
+import path19 from "node:path";
 import fs4 from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -8590,8 +8590,8 @@ var KNOWN_API_SEGMENTS_V1 = /* @__PURE__ */ new Set([
   "user-integrations",
   "watchlist"
 ]);
-function apiRouteScopeV1(path18) {
-  const raw = String(path18 ?? "");
+function apiRouteScopeV1(path20) {
+  const raw = String(path20 ?? "");
   const withoutQuery = raw.split(/[?#]/u)[0] ?? "";
   const segments = withoutQuery.split("/").filter(Boolean);
   const first = String(segments[0] ?? "").trim().toLowerCase();
@@ -9521,7 +9521,7 @@ async function hedgedYahooChart(urls, signal) {
   };
   const onAbort = () => abort(signal?.reason ?? new Error("YAHOO_CHART_ABORTED"));
   signal?.addEventListener("abort", onAbort, { once: true });
-  const timer = setTimeout(() => abort(new Error("YAHOO_CHART_BUDGET_EXCEEDED")), YAHOO_CHART_BUDGET_MS);
+  const timer2 = setTimeout(() => abort(new Error("YAHOO_CHART_BUDGET_EXCEEDED")), YAHOO_CHART_BUDGET_MS);
   const first = validChart(urls[0], controllers[0].signal);
   const second = new Promise((resolve21, reject) => {
     hedgeTimer = setTimeout(() => {
@@ -9539,7 +9539,7 @@ async function hedgedYahooChart(urls, signal) {
     throw error;
   } finally {
     finished = true;
-    clearTimeout(timer);
+    clearTimeout(timer2);
     clearTimeout(hedgeTimer);
     signal?.removeEventListener("abort", onAbort);
     controllers[0].abort();
@@ -10629,11 +10629,11 @@ function sleep(ms, signal) {
     const onAbort = () => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      clearTimeout(timer2);
       cleanup();
       reject(abortError("\uD0A4\uC6C0 \uC694\uCCAD\uC774 \uD638\uCD9C\uC790\uC5D0 \uC758\uD574 \uCDE8\uC18C\uB418\uC5C8\uC2B5\uB2C8\uB2E4."));
     };
-    const timer = setTimeout(finish, ms);
+    const timer2 = setTimeout(finish, ms);
     signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
@@ -10854,7 +10854,7 @@ async function getKiwoomToken(signal) {
 }
 async function kiwoomRequest({
   apiId,
-  path: path18,
+  path: path20,
   body,
   contYn,
   nextKey,
@@ -10896,7 +10896,7 @@ async function kiwoomRequest({
   }
   try {
     const response = await fetch(
-      `${baseUrl()}${path18}`,
+      `${baseUrl()}${path20}`,
       {
         method: "POST",
         headers,
@@ -10914,7 +10914,7 @@ async function kiwoomRequest({
         await sleep(700 * Math.pow(2, retryRateLimit), signal);
         return kiwoomRequest({
           apiId,
-          path: path18,
+          path: path20,
           body,
           contYn,
           nextKey,
@@ -10927,7 +10927,7 @@ async function kiwoomRequest({
       if (authExpired) {
         clearKiwoomTokenCache();
         if (retryAuth) {
-          return kiwoomRequest({ apiId, path: path18, body, contYn, nextKey, retryAuth: false, retryRateLimit, signal });
+          return kiwoomRequest({ apiId, path: path20, body, contYn, nextKey, retryAuth: false, retryRateLimit, signal });
         }
       }
       throw new Error(
@@ -11710,11 +11710,11 @@ function sleep2(ms, signal) {
     const onAbort = () => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      clearTimeout(timer2);
       cleanup();
       reject(abortError2("\uD0A4\uC6C0 \uCC28\uD2B8 \uC694\uCCAD\uC774 \uD638\uCD9C\uC790\uC5D0 \uC758\uD574 \uCDE8\uC18C\uB418\uC5C8\uC2B5\uB2C8\uB2E4."));
     };
-    const timer = setTimeout(finish, ms);
+    const timer2 = setTimeout(finish, ms);
     signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
@@ -13402,15 +13402,15 @@ async function getTossAccessToken(signal) {
   });
   return tokenRefreshInFlight;
 }
-async function requestReadOnly(path18, params, options = {}) {
-  if (!READ_ONLY_PATHS.has(path18)) {
+async function requestReadOnly(path20, params, options = {}) {
+  if (!READ_ONLY_PATHS.has(path20)) {
     throw new ProviderError("UPSTREAM_ERROR", "toss", "toss: blocked non-market-data path");
   }
   const authRetry = options.authRetry ?? true;
   const transientRetry = options.transientRetry ?? 0;
   const rateRetry = options.rateRetry ?? 0;
   const token3 = await getTossAccessToken();
-  const url = new URL(`${baseUrl2()}${path18}`);
+  const url = new URL(`${baseUrl2()}${path20}`);
   for (const [key3, value2] of Object.entries(params)) url.searchParams.set(key3, value2);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS2);
@@ -13426,7 +13426,7 @@ async function requestReadOnly(path18, params, options = {}) {
     if (response.status === 401 && authRetry) {
       clearTossTokenCache();
       clearTimeout(timeout);
-      return requestReadOnly(path18, params, {
+      return requestReadOnly(path20, params, {
         authRetry: false,
         transientRetry,
         rateRetry
@@ -13436,7 +13436,7 @@ async function requestReadOnly(path18, params, options = {}) {
       const delay2 = retryDelay(response, rateRetry);
       clearTimeout(timeout);
       await sleep3(delay2);
-      return requestReadOnly(path18, params, {
+      return requestReadOnly(path20, params, {
         authRetry,
         transientRetry,
         rateRetry: rateRetry + 1
@@ -13445,7 +13445,7 @@ async function requestReadOnly(path18, params, options = {}) {
     if (response.status >= 500 && response.status <= 599 && transientRetry < MAX_TRANSIENT_RETRIES) {
       clearTimeout(timeout);
       await sleep3(250 * (transientRetry + 1));
-      return requestReadOnly(path18, params, {
+      return requestReadOnly(path20, params, {
         authRetry,
         transientRetry: transientRetry + 1,
         rateRetry
@@ -13460,7 +13460,7 @@ async function requestReadOnly(path18, params, options = {}) {
     if (error instanceof ProviderError) throw error;
     if (error instanceof Error && error.name === "AbortError") {
       if (transientRetry < MAX_TRANSIENT_RETRIES) {
-        return requestReadOnly(path18, params, {
+        return requestReadOnly(path20, params, {
           authRetry,
           transientRetry: transientRetry + 1,
           rateRetry
@@ -13470,7 +13470,7 @@ async function requestReadOnly(path18, params, options = {}) {
     }
     if (transientRetry < MAX_TRANSIENT_RETRIES) {
       await sleep3(250 * (transientRetry + 1));
-      return requestReadOnly(path18, params, {
+      return requestReadOnly(path20, params, {
         authRetry,
         transientRetry: transientRetry + 1,
         rateRetry
@@ -16428,7 +16428,7 @@ function positiveInteger(value2, label) {
   return value2;
 }
 async function runWithTimeout(task, controller, timeoutMs) {
-  let timer;
+  let timer2;
   let removeAbortListener;
   const aborted = new Promise((_resolve, reject) => {
     const onAbort = () => reject(
@@ -16442,7 +16442,7 @@ async function runWithTimeout(task, controller, timeoutMs) {
       task,
       aborted,
       new Promise((_resolve, reject) => {
-        timer = setTimeout(() => {
+        timer2 = setTimeout(() => {
           const error = new BoundedWorkTimeoutError(timeoutMs);
           controller.abort(error);
           reject(error);
@@ -16450,7 +16450,7 @@ async function runWithTimeout(task, controller, timeoutMs) {
       })
     ]);
   } finally {
-    if (timer) clearTimeout(timer);
+    if (timer2) clearTimeout(timer2);
     removeAbortListener?.();
   }
 }
@@ -19577,7 +19577,12 @@ async function withRecommendationDeadline(operation, budgetMs = RECOMMENDATION_A
 }
 
 // src/services/recommendation.service.ts
-var POOL_LIMIT = 150;
+var POOL_LIMIT = 60;
+var ANALYSIS_CONCURRENCY = 10;
+var ANALYSIS_PROFILE = {
+  KR: { concurrency: ANALYSIS_CONCURRENCY, budgetMs: RECOMMENDATION_ANALYSIS_BUDGET_MS },
+  US: { concurrency: 3, budgetMs: 8e3 }
+};
 var MAX_ROWS_PER_CATEGORY = 30;
 var REFRESH_MS = 5 * 60 * 1e3;
 var STALE_DAYS = 7;
@@ -19955,16 +19960,29 @@ async function getRecommendations(marketInput) {
     ).slice(0, POOL_LIMIT);
     const excludedBreakdown = {};
     const analyzed = [];
-    const settled = await Promise.all(pool.map(async (entry) => {
-      try {
-        return await withRecommendationDeadline(analyze(entry));
-      } catch (error) {
-        return {
-          a: null,
-          exclude: error instanceof Error && error.message === "RECOMMENDATION_PROVIDER_TIMEOUT" ? "provider_timeout" : "insufficient_data"
-        };
+    const settled = new Array(pool.length);
+    let cursor = 0;
+    const profile = ANALYSIS_PROFILE[market];
+    const workers = Array.from(
+      { length: Math.max(1, Math.min(profile.concurrency, pool.length)) },
+      async () => {
+        for (; ; ) {
+          const index = cursor;
+          cursor += 1;
+          if (index >= pool.length) return;
+          const entry = pool[index];
+          try {
+            settled[index] = await withRecommendationDeadline(analyze(entry), profile.budgetMs);
+          } catch (error) {
+            settled[index] = {
+              a: null,
+              exclude: error instanceof Error && error.message === "RECOMMENDATION_PROVIDER_TIMEOUT" ? "provider_timeout" : "insufficient_data"
+            };
+          }
+        }
       }
-    }));
+    );
+    await Promise.all(workers);
     for (const { a, exclude } of settled) {
       if (a) analyzed.push(a);
       else if (exclude && exclude !== "not_qualified") {
@@ -20023,6 +20041,7 @@ var LastGoodCache = class {
     this.now = now;
   }
   entries = /* @__PURE__ */ new Map();
+  refreshes = /* @__PURE__ */ new Map();
   trim() {
     while (this.entries.size > this.maxEntries) {
       const oldest = this.entries.keys().next().value;
@@ -20030,23 +20049,50 @@ var LastGoodCache = class {
       this.entries.delete(oldest);
     }
   }
-  async load(key3, ttlMs, loader) {
+  touch(key3, entry) {
+    this.entries.delete(key3);
+    this.entries.set(key3, entry);
+  }
+  /** 같은 키의 동시 로딩은 한 번만 수행한다. */
+  refresh(key3, loader) {
+    const running = this.refreshes.get(key3);
+    if (running) return running;
+    const started2 = (async () => {
+      try {
+        const value2 = await loader();
+        this.entries.set(key3, { value: value2, at: this.now() });
+        this.trim();
+        return value2;
+      } finally {
+        this.refreshes.delete(key3);
+      }
+    })();
+    this.refreshes.set(key3, started2);
+    return started2;
+  }
+  async load(key3, ttlMs, loader, options = {}) {
     const nowMs = this.now();
     const entry = this.entries.get(key3);
+    const swrMs = Math.max(0, options.staleWhileRevalidateMs ?? 0);
     if (entry && nowMs - entry.at <= ttlMs) {
-      this.entries.delete(key3);
-      this.entries.set(key3, entry);
+      this.touch(key3, entry);
       return { value: entry.value, stale: false, cachedAt: null };
     }
+    if (entry && swrMs > 0 && nowMs - entry.at <= ttlMs + swrMs) {
+      this.touch(key3, entry);
+      this.refresh(key3, loader).catch(() => void 0);
+      return {
+        value: entry.value,
+        stale: true,
+        cachedAt: new Date(entry.at).toISOString()
+      };
+    }
     try {
-      const value2 = await loader();
-      this.entries.set(key3, { value: value2, at: nowMs });
-      this.trim();
+      const value2 = await this.refresh(key3, loader);
       return { value: value2, stale: false, cachedAt: null };
     } catch (error) {
       if (entry) {
-        this.entries.delete(key3);
-        this.entries.set(key3, entry);
+        this.touch(key3, entry);
         return {
           value: entry.value,
           stale: true,
@@ -20167,6 +20213,17 @@ async function liveListingsWithDiagnostics(scope) {
 async function liveListings(scope) {
   return (await liveListingsWithDiagnostics(scope)).rows;
 }
+async function warmMarketBoardCache(scope) {
+  await marketLastGood.load(`market:movers:${scope}`, 6e4, () => liveListingsWithDiagnostics(scope), {
+    staleWhileRevalidateMs: 12e4
+  }).catch(() => void 0);
+  await marketLastGood.load(`market:themes:${scope}`, 6e4, () => ThemesService.getThemes(scope), {
+    staleWhileRevalidateMs: 12e4
+  }).catch(() => void 0);
+  await marketLastGood.load(`market:reco:${scope}`, 6e4, () => RecommendationService.getRecommendations(scope), {
+    staleWhileRevalidateMs: 12e4
+  }).catch(() => void 0);
+}
 router2.get("/config", (_req, res) => {
   res.json({
     ok: true,
@@ -20219,7 +20276,12 @@ router2.get("/quotes", async (req2, res) => {
 router2.get("/market/movers", async (req2, res) => {
   const scope = normalizeMarket2(req2.query.market);
   try {
-    const loaded = await marketLastGood.load(`market:movers:${scope}`, 3e4, () => liveListingsWithDiagnostics(scope));
+    const loaded = await marketLastGood.load(
+      `market:movers:${scope}`,
+      6e4,
+      () => liveListingsWithDiagnostics(scope),
+      { staleWhileRevalidateMs: 12e4 }
+    );
     const live = loaded.value;
     const rows6 = live.rows;
     if (!rows6.length) {
@@ -20382,7 +20444,12 @@ router2.get("/market/briefing", async (_req, res) => {
 router2.get("/market/themes", async (req2, res) => {
   const market = String(req2.query.market ?? "KR").toUpperCase() === "US" ? "US" : "KR";
   try {
-    const loaded = await marketLastGood.load(`market:themes:${market}`, 6e4, () => ThemesService.getThemes(market));
+    const loaded = await marketLastGood.load(
+      `market:themes:${market}`,
+      6e4,
+      () => ThemesService.getThemes(market),
+      { staleWhileRevalidateMs: 12e4 }
+    );
     return res.json({ ...loaded.value, stale: loaded.stale, cachedAt: loaded.cachedAt });
   } catch (error) {
     console.error("market themes route error:", error);
@@ -20458,9 +20525,15 @@ router2.get("/market/recommendations", async (req2, res) => {
   const market = String(req2.query.market ?? "KR").toUpperCase() === "US" ? "US" : "KR";
   const category = String(req2.query.category ?? "all");
   try {
-    const result2 = await RecommendationService.getRecommendations(market);
+    const loaded = await marketLastGood.load(
+      `market:reco:${market}`,
+      6e4,
+      () => RecommendationService.getRecommendations(market),
+      { staleWhileRevalidateMs: 12e4 }
+    );
+    const result2 = loaded.value;
     const rows6 = category === "undervalued" || category === "breakout" ? result2.rows.filter((row5) => row5.category === category) : result2.rows;
-    return res.json({ ...result2, rows: rows6, category });
+    return res.json({ ...result2, rows: rows6, category, stale: loaded.stale, cachedAt: loaded.cachedAt });
   } catch (error) {
     console.error("market recommendations error:", error);
     return res.status(502).json({
@@ -20849,12 +20922,12 @@ var defaultSleep = (milliseconds, signal) => new Promise((resolve21, reject) => 
     reject(abortError3());
     return;
   }
-  const timer = setTimeout(() => {
+  const timer2 = setTimeout(() => {
     signal?.removeEventListener("abort", onAbort);
     resolve21();
   }, milliseconds);
   const onAbort = () => {
-    clearTimeout(timer);
+    clearTimeout(timer2);
     signal?.removeEventListener("abort", onAbort);
     reject(abortError3());
   };
@@ -24762,9 +24835,9 @@ var liveDataCache = new BoundedTtlCache(300);
 var STOCK_CHART_OPTIONAL_SIGNALS_BUDGET_MS = 900;
 var STOCK_CHART_SIGNAL_TIMEOUT = /* @__PURE__ */ Symbol("STOCK_CHART_SIGNAL_TIMEOUT");
 async function getOptionalChartSignals(ticker) {
-  let timer = null;
+  let timer2 = null;
   const timeout = new Promise((resolve21) => {
-    timer = setTimeout(() => resolve21(STOCK_CHART_SIGNAL_TIMEOUT), STOCK_CHART_OPTIONAL_SIGNALS_BUDGET_MS);
+    timer2 = setTimeout(() => resolve21(STOCK_CHART_SIGNAL_TIMEOUT), STOCK_CHART_OPTIONAL_SIGNALS_BUDGET_MS);
   });
   try {
     const result2 = await Promise.race([
@@ -24780,7 +24853,7 @@ async function getOptionalChartSignals(ticker) {
     console.warn("chart signals unavailable:", signalError);
     return [];
   } finally {
-    if (timer) clearTimeout(timer);
+    if (timer2) clearTimeout(timer2);
   }
 }
 async function withLiveCache(key3, ttlMs, loader) {
@@ -26066,12 +26139,17 @@ router6.get("/:ticker/disclosures", async (req2, res) => {
       6e4,
       () => fetchAllFilings(ticker, allHistory)
     );
+    const dartConfigured = Boolean(process.env.DART_API_KEY);
+    const secConfigured = Boolean(process.env.SEC_USER_AGENT || process.env.SEC_EDGAR_USER_AGENT);
+    const providerConfigured = /^\d{6}$/.test(ticker) ? dartConfigured : secConfigured;
     res.json({
       ticker,
       disclosures: items,
       filings: items,
       items,
-      summary: items.length ? simpleDartSummary(items[0]) + (items.length > 1 ? " \uCD5C\uADFC \uACF5\uC2DC\uB294 \uCD1D " + items.length + "\uAC74\uC785\uB2C8\uB2E4." : "") : "\uCD5C\uADFC \uD655\uC778\uB41C \uACF5\uC2DC\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4."
+      providerConfigured,
+      provider: /^\d{6}$/.test(ticker) ? "DART" : "SEC",
+      summary: !providerConfigured ? /^\d{6}$/.test(ticker) ? "DART \uD0A4\uAC00 \uC124\uC815\uB418\uC9C0 \uC54A\uC544 \uACF5\uC2DC\uB97C \uC870\uD68C\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4." : "SEC EDGAR \uC124\uC815\uC774 \uC5C6\uC5B4 \uACF5\uC2DC\uB97C \uC870\uD68C\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4." : items.length ? simpleDartSummary(items[0]) + (items.length > 1 ? " \uCD5C\uADFC \uACF5\uC2DC\uB294 \uCD1D " + items.length + "\uAC74\uC785\uB2C8\uB2E4." : "") : "\uCD5C\uADFC \uD655\uC778\uB41C \uACF5\uC2DC\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4."
     });
   } catch (error) {
     console.error("stock disclosures route error:", error);
@@ -26923,15 +27001,15 @@ async function loadMarketRows(market) {
       }))
     );
   }
-  const uniqueRows3 = validRows(rows6);
-  if (!uniqueRows3.length) {
+  const uniqueRows4 = validRows(rows6);
+  if (!uniqueRows4.length) {
     throw new Error("FALLBACK_MARKET_DATA_UNAVAILABLE");
   }
   marketCache.set(market, {
     expiresAt: Date.now() + CACHE_TTL_MS,
-    rows: uniqueRows3
+    rows: uniqueRows4
   });
-  return uniqueRows3;
+  return uniqueRows4;
 }
 function numeric(value2) {
   const parsed = Number(value2);
@@ -28662,11 +28740,11 @@ function sanitizeResearchMarkets(value2) {
     const entry = record5(item);
     if (!entry) return null;
     const key3 = safeTextOrNull2(entry.key, 60);
-    const path18 = safeTextOrNull2(entry.path, 200);
+    const path20 = safeTextOrNull2(entry.path, 200);
     const sha2564 = safeTextOrNull2(entry.sha256, 64);
-    if (!key3 || !path18 || path18.startsWith("/") || PRIVATE_TEXT_PATTERN.test(path18)) return null;
+    if (!key3 || !path20 || path20.startsWith("/") || PRIVATE_TEXT_PATTERN.test(path20)) return null;
     if (sha2564 && !DIGEST_PATTERN.test(sha2564)) return null;
-    return { key: key3, path: path18, present: entry.present === true, sha256: sha2564 ?? null };
+    return { key: key3, path: path20, present: entry.present === true, sha256: sha2564 ?? null };
   }) : [];
   if (artifacts.some((entry) => !entry)) return null;
   return {
@@ -31502,18 +31580,18 @@ function finiteOrNull3(value2, name) {
   if (!Number.isFinite(value2)) throw new TypeError(`${name} must be finite or null`);
   return value2;
 }
-function canonical2(value2, path18 = "evidence") {
+function canonical2(value2, path20 = "evidence") {
   if (value2 === null || value2 === void 0) return value2 ?? null;
   if (typeof value2 === "number") {
-    if (!Number.isFinite(value2)) throw new TypeError(`${path18} contains NaN/Infinity`);
+    if (!Number.isFinite(value2)) throw new TypeError(`${path20} contains NaN/Infinity`);
     return Object.is(value2, -0) ? 0 : value2;
   }
   if (typeof value2 === "string" || typeof value2 === "boolean") return value2;
-  if (Array.isArray(value2)) return value2.map((item, index) => canonical2(item, `${path18}[${index}]`));
+  if (Array.isArray(value2)) return value2.map((item, index) => canonical2(item, `${path20}[${index}]`));
   if (typeof value2 === "object" && Object.getPrototypeOf(value2) === Object.prototype) {
-    return Object.fromEntries(Object.keys(value2).sort().map((key3) => [key3, canonical2(value2[key3], `${path18}.${key3}`)]));
+    return Object.fromEntries(Object.keys(value2).sort().map((key3) => [key3, canonical2(value2[key3], `${path20}.${key3}`)]));
   }
-  throw new TypeError(`${path18} must contain JSON-compatible values only`);
+  throw new TypeError(`${path20} must contain JSON-compatible values only`);
 }
 function deepFreeze3(value2) {
   if (Array.isArray(value2)) {
@@ -31526,8 +31604,8 @@ function deepFreeze3(value2) {
   }
   return value2;
 }
-function snapshot(value2, path18 = "evidence") {
-  return deepFreeze3(canonical2(value2, path18));
+function snapshot(value2, path20 = "evidence") {
+  return deepFreeze3(canonical2(value2, path20));
 }
 function clamp01(value2) {
   return Math.max(0, Math.min(1, value2));
@@ -32282,7 +32360,7 @@ function readGeminiText(body) {
 async function invokeResearchFreeAi({ policy, prompt: prompt2, fetchImpl = globalThis.fetch, timeoutMs = REQUEST_TIMEOUT_MS5 }) {
   if (!policy?.provider || !policy?.apiKey || !policy?.model) throw new Error("FREE_AI_NOT_CONFIGURED");
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), Math.max(1, Math.min(Number(timeoutMs) || REQUEST_TIMEOUT_MS5, REQUEST_TIMEOUT_MS5)));
+  const timer2 = setTimeout(() => controller.abort(), Math.max(1, Math.min(Number(timeoutMs) || REQUEST_TIMEOUT_MS5, REQUEST_TIMEOUT_MS5)));
   try {
     let response;
     if (policy.provider === "groq") {
@@ -32343,7 +32421,7 @@ async function invokeResearchFreeAi({ policy, prompt: prompt2, fetchImpl = globa
     }
     throw error;
   } finally {
-    clearTimeout(timer);
+    clearTimeout(timer2);
   }
 }
 
@@ -32588,28 +32666,28 @@ function modelCachePath() {
 function isModelDiscoveryEnabled() {
   return process.env.AI_MODEL_DISCOVERY?.trim() === "1";
 }
-function readCacheFile(path18) {
+function readCacheFile(path20) {
   const now = Date.now();
-  if (cachedFile && cachedFile.path === path18 && now - cachedFile.readAt < CACHE_TTL_MS2) {
+  if (cachedFile && cachedFile.path === path20 && now - cachedFile.readAt < CACHE_TTL_MS2) {
     return cachedFile.data;
   }
   let data2 = {};
   try {
-    const stat5 = statSync(path18);
-    if (cachedFile && cachedFile.path === path18 && cachedFile.mtimeMs === stat5.mtimeMs) {
+    const stat5 = statSync(path20);
+    if (cachedFile && cachedFile.path === path20 && cachedFile.mtimeMs === stat5.mtimeMs) {
       cachedFile = { ...cachedFile, readAt: now };
       return cachedFile.data;
     }
-    data2 = JSON.parse(readFileSync4(path18, "utf8"));
-    cachedFile = { path: path18, mtimeMs: stat5.mtimeMs, readAt: now, data: data2 };
+    data2 = JSON.parse(readFileSync4(path20, "utf8"));
+    cachedFile = { path: path20, mtimeMs: stat5.mtimeMs, readAt: now, data: data2 };
   } catch {
-    cachedFile = { path: path18, mtimeMs: -1, readAt: now, data: {} };
+    cachedFile = { path: path20, mtimeMs: -1, readAt: now, data: {} };
   }
   return data2;
 }
 var normalize = (raw) => String(raw ?? "").trim().replace(/^models\//, "");
-function readCachedModel(provider, path18 = modelCachePath()) {
-  const entry = readCacheFile(path18).providers?.[provider];
+function readCachedModel(provider, path20 = modelCachePath()) {
+  const entry = readCacheFile(path20).providers?.[provider];
   const model = normalize(entry?.model);
   if (!model) return null;
   if (entry?.status !== void 0 && entry.status !== 200) return null;
@@ -35073,32 +35151,32 @@ function key(value2) {
   if (!digest3(value2)) throw new Error("RESEARCH_STORAGE_KEY_INVALID");
   return value2;
 }
-async function directory(path18) {
-  if (!isAbsolute5(path18)) throw new Error("RESEARCH_STORAGE_ROOT_MUST_BE_ABSOLUTE");
-  const normalized = resolve6(path18), info = await lstat3(normalized);
+async function directory(path20) {
+  if (!isAbsolute5(path20)) throw new Error("RESEARCH_STORAGE_ROOT_MUST_BE_ABSOLUTE");
+  const normalized = resolve6(path20), info = await lstat3(normalized);
   if (!info.isDirectory() || info.isSymbolicLink() || resolve6(await realpath3(normalized)) !== normalized)
     throw new Error("RESEARCH_STORAGE_DIRECTORY_UNSAFE");
   return normalized;
 }
-async function readJson3(path18) {
-  const info = await lstat3(path18);
+async function readJson3(path20) {
+  const info = await lstat3(path20);
   if (!info.isFile() || info.isSymbolicLink() || info.size <= 0 || info.size > MAX_BYTES)
     throw new Error("RESEARCH_STORAGE_FILE_INVALID");
-  return JSON.parse(await readFile9(path18, "utf8"));
+  return JSON.parse(await readFile9(path20, "utf8"));
 }
-async function syncDirectory(path18) {
+async function syncDirectory(path20) {
   if (process.platform === "win32") return;
-  const handle = await open5(path18, "r");
+  const handle = await open5(path20, "r");
   try {
     await handle.sync();
   } finally {
     await handle.close();
   }
 }
-async function publishOnce(path18, name, value2) {
+async function publishOnce(path20, name, value2) {
   const bytes2 = JSON.stringify(value2) + "\n";
   if (Buffer.byteLength(bytes2) > MAX_BYTES) throw new Error("RESEARCH_STORAGE_RECORD_TOO_LARGE");
-  const temporary = join5(path18, `.pending-${randomUUID3()}`);
+  const temporary = join5(path20, `.pending-${randomUUID3()}`);
   const handle = await open5(temporary, "wx", 384);
   try {
     await handle.writeFile(bytes2, "utf8");
@@ -35107,8 +35185,8 @@ async function publishOnce(path18, name, value2) {
     await handle.close();
   }
   try {
-    await link(temporary, join5(path18, name));
-    await syncDirectory(path18);
+    await link(temporary, join5(path20, name));
+    await syncDirectory(path20);
   } finally {
     await unlink2(temporary);
   }
@@ -35126,10 +35204,10 @@ function createResearchBundleFileStore(stateRoot2) {
     await directory(submissions);
     return join5(submissions, key(requestKey3));
   }
-  async function completed(path18, requestKey3) {
+  async function completed(path20, requestKey3) {
     let value2;
     try {
-      value2 = await readJson3(join5(path18, "completion.json"));
+      value2 = await readJson3(join5(path20, "completion.json"));
     } catch (error) {
       if (errno(error, "ENOENT")) return null;
       throw error;
@@ -35159,38 +35237,38 @@ function createResearchBundleFileStore(stateRoot2) {
         const receipt = receiptFor(supplied, key(requestKey3));
         if (receipt.backtestStatus !== "RUNNING" || receipt.backtesterCalls !== 0 || receipt.resultArtifactDigest !== null)
           throw new Error("RESEARCH_STORAGE_RESERVATION_INVALID");
-        const path18 = await submissionDirectory(requestKey3, true);
+        const path20 = await submissionDirectory(requestKey3, true);
         try {
-          await mkdir9(path18, { mode: 448 });
+          await mkdir9(path20, { mode: 448 });
         } catch (error) {
           if (!errno(error, "EEXIST")) throw error;
-          await directory(path18);
-          const reservation = receiptFor(await readJson3(join5(path18, "reservation.json")), requestKey3);
-          const prior = await completed(path18, requestKey3);
+          await directory(path20);
+          const reservation = receiptFor(await readJson3(join5(path20, "reservation.json")), requestKey3);
+          const prior = await completed(path20, requestKey3);
           if (prior && sha256Canonical(prior.receipt.receipt) !== sha256Canonical(reservation.receipt)) throw new Error("RESEARCH_STORAGE_RESERVATION_MISMATCH");
           return { acquired: false, receipt: prior?.receipt ?? reservation };
         }
-        await syncDirectory(join5(path18, ".."));
-        await publishOnce(path18, "reservation.json", receipt);
+        await syncDirectory(join5(path20, ".."));
+        await publishOnce(path20, "reservation.json", receipt);
         return { acquired: true, receipt };
       },
       async complete(requestKey3, supplied, artifact) {
-        const path18 = await directory(await submissionDirectory(requestKey3));
-        const reservation = receiptFor(await readJson3(join5(path18, "reservation.json")), requestKey3), receipt = receiptFor(supplied, requestKey3);
+        const path20 = await directory(await submissionDirectory(requestKey3));
+        const reservation = receiptFor(await readJson3(join5(path20, "reservation.json")), requestKey3), receipt = receiptFor(supplied, requestKey3);
         if (sha256Canonical(reservation.receipt) !== sha256Canonical(receipt.receipt) || receipt.backtestStatus === "RUNNING" || (receipt.backtestCompleted ? !artifact || receipt.resultArtifactDigest !== sha256Canonical(artifact) || receipt.backtesterCalls !== 1 : artifact !== void 0))
           throw new Error("RESEARCH_STORAGE_COMPLETION_INVALID");
-        await publishOnce(path18, "completion.json", { schemaVersion: "research-submission-publication-v1", requestKey: requestKey3, receipt, artifact: artifact ?? null });
+        await publishOnce(path20, "completion.json", { schemaVersion: "research-submission-publication-v1", requestKey: requestKey3, receipt, artifact: artifact ?? null });
       },
       async read(requestKey3) {
-        let path18;
+        let path20;
         try {
-          path18 = await directory(await submissionDirectory(requestKey3));
+          path20 = await directory(await submissionDirectory(requestKey3));
         } catch (error) {
           if (errno(error, "ENOENT")) return null;
           throw error;
         }
-        const reservation = receiptFor(await readJson3(join5(path18, "reservation.json")), requestKey3);
-        const publication = await completed(path18, requestKey3);
+        const reservation = receiptFor(await readJson3(join5(path20, "reservation.json")), requestKey3);
+        const publication = await completed(path20, requestKey3);
         if (publication && sha256Canonical(reservation.receipt) !== sha256Canonical(publication.receipt.receipt)) throw new Error("RESEARCH_STORAGE_RESERVATION_MISMATCH");
         return publication?.receipt.backtestCompleted ? publication : null;
       }
@@ -35370,9 +35448,9 @@ function validateStage(stage2, raw, anchor, anchorDigest) {
   }
   return Object.freeze({ stage: stage2, status: "IDENTITY_MATCHED", matched: true, blockers: Object.freeze([]) });
 }
-async function readJson4(path18) {
+async function readJson4(path20) {
   try {
-    const parsed = JSON.parse(await readFile10(path18, "utf8"));
+    const parsed = JSON.parse(await readFile10(path20, "utf8"));
     return { value: record9(parsed), blocker: record9(parsed) ? null : "RUNTIME_JSON_NOT_OBJECT" };
   } catch (error) {
     const code = String(error?.code ?? "");
@@ -35387,22 +35465,22 @@ function shadowCanonicalEvidence(root) {
   return candidates.map(record9).filter((value2) => Boolean(value2)).map((value2) => record9(value2.canonicalEvidence)).filter((value2) => Boolean(value2));
 }
 async function readShadowProof(stateRoot2, anchor) {
-  const path18 = join6(stateRoot2, "forward", "shadow-state.json");
-  const loaded = await readJson4(path18);
-  if (!loaded.value) return runtimeProof("SHADOW", path18, {
+  const path20 = join6(stateRoot2, "forward", "shadow-state.json");
+  const loaded = await readJson4(path20);
+  if (!loaded.value) return runtimeProof("SHADOW", path20, {
     runtimeStatus: loaded.blocker === "RUNTIME_FILE_MISSING" ? "MISSING_EVIDENCE" : "BLOCKED_DATA",
     blockers: [loaded.blocker ?? "SHADOW_RUNTIME_STATE_UNAVAILABLE"]
   });
   const candidates = shadowCanonicalEvidence(loaded.value);
   const identified = candidates.filter((value2) => digest64(value2.strategyIdentityDigest) || digest64(value2.modelIdentityDigest));
-  if (!identified.length) return runtimeProof("SHADOW", path18, {
+  if (!identified.length) return runtimeProof("SHADOW", path20, {
     runtimeStatus: "MISSING_EVIDENCE",
     blockers: ["SHADOW_CANONICAL_RUNTIME_IDENTITY_MISSING"]
   });
   const exact4 = identified.find((value2) => value2.strategyIdentityDigest === anchor.strategyIdentityDigest && value2.modelIdentityDigest === anchor.modelIdentityDigest);
   const selected2 = exact4 ?? identified[0];
   const observations = Array.isArray(selected2.observations) ? selected2.observations : [];
-  return runtimeProof("SHADOW", path18, {
+  return runtimeProof("SHADOW", path20, {
     runtimeStatus: "PRESENT",
     sampleCount: observations.length,
     strategyIdentityDigest: digest64(selected2.strategyIdentityDigest) ? selected2.strategyIdentityDigest : null,
@@ -35627,7 +35705,319 @@ function createResearchCopilotRouter(service2 = createResearchCopilotService(), 
 var research_copilot_default = createResearchCopilotRouter();
 
 // src/routes/research-overview.ts
+import path7 from "node:path";
+import { readFile as readFile12 } from "node:fs/promises";
 import { Router as Router13 } from "express";
+
+// src/research/ml-registry.ts
+import { appendFile, mkdir as mkdir10, readFile as readFile11 } from "node:fs/promises";
+import path6 from "node:path";
+async function readMlRecords(filePath) {
+  let text23 = "";
+  try {
+    text23 = await readFile11(filePath, "utf8");
+  } catch {
+    return [];
+  }
+  const out = [];
+  for (const line2 of text23.split(/\r?\n/u)) {
+    const trimmed = line2.trim();
+    if (!trimmed) continue;
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed && typeof parsed.id === "string") out.push(parsed);
+    } catch {
+    }
+  }
+  return out;
+}
+function latestRecord(records4, filter) {
+  const matched = records4.filter((record23) => (filter.market == null || record23.market === filter.market) && (filter.timeframe == null || record23.timeframe === filter.timeframe) && (filter.symbol == null || record23.symbol === filter.symbol));
+  if (!matched.length) return null;
+  return matched.reduce((a, b) => a.createdAt >= b.createdAt ? a : b);
+}
+
+// src/services/market-picks.service.ts
+var UNKNOWN = "\u2014";
+function clamp012(value2) {
+  if (!Number.isFinite(value2)) return 0;
+  return Math.max(0, Math.min(1, value2));
+}
+function money(value2) {
+  if (!Number.isFinite(value2)) return UNKNOWN;
+  return value2.toLocaleString("ko-KR", { maximumFractionDigits: value2 < 10 ? 4 : 2 });
+}
+function stockEvidenceScore(row5) {
+  const price = typeof row5.price === "number" && Number.isFinite(row5.price) ? row5.price : null;
+  const high = typeof row5.high === "number" && Number.isFinite(row5.high) ? row5.high : null;
+  const low = typeof row5.low === "number" && Number.isFinite(row5.low) ? row5.low : null;
+  if (price == null || high == null || low == null || high <= low) return null;
+  const position = clamp012((price - low) / (high - low)) * 100;
+  const change = typeof row5.changePercent === "number" && Number.isFinite(row5.changePercent) ? row5.changePercent : null;
+  const momentum = clamp012(((change ?? 0) + 5) / 10);
+  const quality = typeof row5.ratingScore === "number" && Number.isFinite(row5.ratingScore) ? clamp012(row5.ratingScore > 1 ? row5.ratingScore / 100 : row5.ratingScore) : null;
+  const score2 = 45 * (position / 100) + 35 * momentum + 20 * (quality ?? 0.5);
+  return {
+    score: score2,
+    position,
+    change,
+    tradingValue: typeof row5.tradingValue === "number" ? row5.tradingValue : null,
+    quality
+  };
+}
+function futuresEvidenceScore(row5) {
+  const price = typeof row5.price === "number" && Number.isFinite(row5.price) ? row5.price : null;
+  const high = typeof row5.high === "number" && Number.isFinite(row5.high) ? row5.high : null;
+  const low = typeof row5.low === "number" && Number.isFinite(row5.low) ? row5.low : null;
+  if (price == null || high == null || low == null || high <= low) return null;
+  const position = clamp012((price - low) / (high - low)) * 100;
+  const change = typeof row5.changePercent === "number" && Number.isFinite(row5.changePercent) ? row5.changePercent : 0;
+  const funding = typeof row5.fundingRatePercent === "number" && Number.isFinite(row5.fundingRatePercent) ? row5.fundingRatePercent : 0;
+  const strength = clamp012((change + 5) / 10);
+  const weakness = clamp012((-change + 5) / 10);
+  const fundingCrowd = clamp012((funding + 0.05) / 0.1);
+  return {
+    long: 45 * (position / 100) + 35 * strength + 20 * fundingCrowd,
+    short: 45 * ((100 - position) / 100) + 35 * weakness + 20 * fundingCrowd,
+    position
+  };
+}
+var STABLE = /* @__PURE__ */ new Set(["USDT", "USDC", "DAI", "TUSD", "BUSD", "USDE", "FDUSD", "PYUSD"]);
+function uniqueRows3(rows6) {
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const row5 of rows6) {
+    const key3 = String(row5.ticker ?? row5.symbol ?? "").toUpperCase();
+    if (!key3 || seen.has(key3)) continue;
+    seen.add(key3);
+    out.push(row5);
+  }
+  return out;
+}
+function buildStockPicks(lane, rows6, options = {}) {
+  const limit = options.limit ?? 3;
+  const minScore = options.minScore ?? 55;
+  const minTradingValue = options.minTradingValue ?? (lane === "KR" ? 5e9 : 3e7);
+  const scored = [];
+  for (const row5 of uniqueRows3(rows6)) {
+    const scoredRow = stockEvidenceScore({
+      price: row5.price,
+      high: row5.high,
+      low: row5.low,
+      changePercent: row5.changePercent,
+      tradingValue: row5.tradingValue,
+      ratingScore: typeof row5.rating?.score === "number" ? row5.rating.score ?? null : null
+    });
+    if (!scoredRow) continue;
+    if ((scoredRow.tradingValue ?? 0) < minTradingValue) continue;
+    if ((scoredRow.change ?? 0) >= 12) continue;
+    scored.push({ row: row5, scored: scoredRow });
+  }
+  scored.sort((a, b) => b.scored.score - a.scored.score);
+  return scored.filter((entry) => entry.scored.score >= minScore).slice(0, limit).map(({ row: row5, scored: value2 }) => {
+    const reasons = [
+      `\uB2F9\uC77C \uBC94\uC704 \uC0C1\uB2E8 ${Math.round(value2.position)}%`,
+      value2.change == null ? "\uB4F1\uB77D \uD655\uC778 \uBD88\uAC00" : `\uB4F1\uB77D ${value2.change >= 0 ? "+" : ""}${value2.change.toFixed(2)}%`
+    ];
+    if (value2.tradingValue != null) reasons.push(`\uAC70\uB798\uB300\uAE08 ${Math.round(value2.tradingValue / 1e8).toLocaleString("ko-KR")}\uC5B5`);
+    const risks = value2.change != null && value2.change < 0 ? ["\uB2F9\uC77C \uD558\uB77D \uC911 \u2014 \uCD94\uC138 \uC774\uD0C8 \uC704\uD5D8"] : ["\uB2E8\uAE30 \uAE09\uB4F1 \uB4A4 \uB418\uB3CC\uB9BC \uC704\uD5D8"];
+    return {
+      ticker: row5.ticker,
+      name: row5.name,
+      market: lane,
+      direction: "LONG",
+      price: Number.isFinite(row5.price) ? row5.price : null,
+      changePercent: value2.change,
+      score: Math.round(value2.score * 10) / 10,
+      reasons,
+      risks,
+      asOf: options.asOf ?? row5.updatedAt ?? null
+    };
+  });
+}
+function buildSpotPicks(rows6, options = {}) {
+  const limit = options.limit ?? 3;
+  const minScore = options.minScore ?? 55;
+  const scored = [];
+  for (const row5 of rows6) {
+    const base3 = String(row5.symbol ?? "").replace(/^KRW-/, "").toUpperCase();
+    if (!base3 || STABLE.has(base3)) continue;
+    const value2 = stockEvidenceScore({
+      price: row5.price,
+      high: row5.high,
+      low: row5.low,
+      changePercent: row5.changePercent,
+      tradingValue: row5.tradingValue,
+      ratingScore: null
+    });
+    if (!value2) continue;
+    if ((value2.tradingValue ?? 0) < 1e9) continue;
+    if ((value2.change ?? 0) >= 15) continue;
+    scored.push({ row: row5, scored: value2 });
+  }
+  scored.sort((a, b) => b.scored.score - a.scored.score);
+  return scored.filter((entry) => entry.scored.score >= minScore).slice(0, limit).map(({ row: row5, scored: value2 }) => ({
+    ticker: String(row5.symbol).startsWith("KRW-") ? String(row5.symbol) : `KRW-${String(row5.symbol)}`,
+    name: String(row5.symbol).replace(/^KRW-/, ""),
+    market: "SPOT",
+    direction: "LONG",
+    price: row5.price ?? null,
+    changePercent: value2.change,
+    score: Math.round(value2.score * 10) / 10,
+    reasons: [
+      `24\uC2DC\uAC04 \uBC94\uC704 \uC0C1\uB2E8 ${Math.round(value2.position)}%`,
+      value2.change == null ? "\uB4F1\uB77D \uD655\uC778 \uBD88\uAC00" : `\uB4F1\uB77D ${value2.change >= 0 ? "+" : ""}${value2.change.toFixed(2)}%`,
+      value2.tradingValue == null ? "\uAC70\uB798\uB300\uAE08 \uD655\uC778 \uBD88\uAC00" : `\uAC70\uB798\uB300\uAE08 ${money(value2.tradingValue)}\uC6D0`
+    ],
+    risks: ["\uBCC0\uB3D9\uC131 \uD070 \uC2DC\uC7A5 \u2014 \uC190\uC808 \uAE30\uC900 \uC5C6\uC774\uB294 \uC9C4\uC785 \uAE08\uC9C0"],
+    asOf: options.asOf ?? null
+  }));
+}
+function buildFuturesPicks(rows6, options = {}) {
+  const limit = options.limit ?? 3;
+  const minScore = options.minScore ?? 50;
+  const longs = [];
+  const shorts = [];
+  for (const row5 of rows6) {
+    const value2 = futuresEvidenceScore(row5);
+    if (!value2) continue;
+    if ((row5.tradingValue ?? 0) < 5e6) continue;
+    if (Math.abs(row5.changePercent ?? 0) >= 20) continue;
+    longs.push({ row: row5, score: value2.long, position: value2.position });
+    shorts.push({ row: row5, score: value2.short, position: value2.position });
+  }
+  longs.sort((a, b) => b.score - a.score);
+  shorts.sort((a, b) => b.score - a.score);
+  const toPick = (item, direction) => {
+    const change = typeof item.row.changePercent === "number" ? item.row.changePercent : null;
+    const funding = typeof item.row.fundingRatePercent === "number" ? item.row.fundingRatePercent : null;
+    return {
+      ticker: item.row.symbol,
+      name: item.row.symbol,
+      market: "FUTURES",
+      direction,
+      price: item.row.price ?? null,
+      changePercent: change,
+      score: Math.round(item.score * 10) / 10,
+      reasons: [
+        `24\uC2DC\uAC04 \uBC94\uC704 ${direction === "LONG" ? "\uC0C1\uB2E8" : "\uD558\uB2E8"} ${Math.round(direction === "LONG" ? item.position : 100 - item.position)}%`,
+        change == null ? "\uB4F1\uB77D \uD655\uC778 \uBD88\uAC00" : `\uB4F1\uB77D ${change >= 0 ? "+" : ""}${change.toFixed(2)}%`,
+        funding == null ? "\uD380\uB529 \uD655\uC778 \uBD88\uAC00" : `\uD380\uB529 ${funding.toFixed(3)}%`
+      ],
+      risks: [
+        direction === "LONG" ? "\uB808\uBC84\uB9AC\uC9C0 \uB871 \u2014 \uB418\uB3CC\uB9BC \uC2DC \uC190\uC2E4 \uD655\uB300" : "\uC20F \u2014 \uCD94\uC138 \uBC18\uC804 \uC2DC \uC190\uC2E4 \uBB34\uC81C\uD55C"
+      ],
+      asOf: options.asOf ?? null
+    };
+  };
+  return [
+    ...longs.filter((item) => item.score >= minScore).slice(0, limit).map((item) => toPick(item, "LONG")),
+    ...shorts.filter((item) => item.score >= minScore).slice(0, limit).map((item) => toPick(item, "SHORT"))
+  ];
+}
+async function loadStockRows(lane) {
+  const keys = lane === "KR" ? ["KRX"] : ["NASDAQ", "NYSE"];
+  const settled = await Promise.allSettled(keys.map((key3) => MarketListingService.getMarketListings(key3)));
+  const rows6 = [];
+  for (const result2 of settled) {
+    if (result2.status !== "fulfilled") continue;
+    rows6.push(...result2.value.popular, ...result2.value.recommended, ...result2.value.gainers);
+  }
+  if (rows6.length) return uniqueRows3(rows6);
+  const universe = lane === "KR" ? ["005930", "000660", "373220", "207940", "005380", "035420", "051910", "006400", "068270", "005490"] : ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "TSLA", "AVGO", "AMD", "NFLX"];
+  const quotes = await MarketDataService2.getQuotes(universe);
+  return uniqueRows3(quotes);
+}
+async function loadSpotRows() {
+  const master = await fetchPublicMarketJson("https://api.upbit.com/v1/market/all?isDetails=false", { provider: "upbit" });
+  const markets2 = (Array.isArray(master) ? master : []).map((row5) => String(row5.market ?? "")).filter((code) => code.startsWith("KRW-"));
+  if (!markets2.length) return [];
+  const chunks = [];
+  for (let index = 0; index < markets2.length; index += 100) chunks.push(markets2.slice(index, index + 100));
+  const payloads = await Promise.all(chunks.map((chunk) => fetchPublicMarketJson(
+    `https://api.upbit.com/v1/ticker?markets=${encodeURIComponent(chunk.join(","))}`,
+    { provider: "upbit" }
+  )));
+  const rows6 = [];
+  for (const payload2 of payloads) if (Array.isArray(payload2)) rows6.push(...payload2);
+  return rows6.map((row5) => {
+    const price = Number(row5.trade_price);
+    return {
+      symbol: String(row5.market ?? ""),
+      price: Number.isFinite(price) ? price : null,
+      high: Number.isFinite(Number(row5.high_price)) ? Number(row5.high_price) : null,
+      low: Number.isFinite(Number(row5.low_price)) ? Number(row5.low_price) : null,
+      changePercent: Number.isFinite(Number(row5.signed_change_rate)) ? Number(row5.signed_change_rate) * 100 : null,
+      tradingValue: Number.isFinite(Number(row5.acc_trade_price_24h)) ? Number(row5.acc_trade_price_24h) : null
+    };
+  });
+}
+async function loadFuturesRows() {
+  const payload2 = await fetchPublicMarketJson(
+    "https://api.bitget.com/api/v2/mix/market/tickers?productType=USDT-FUTURES",
+    { provider: "bitget" }
+  );
+  if (String(payload2?.code ?? "") !== "00000" || !Array.isArray(payload2.data)) {
+    throw new Error(`BITGET_${String(payload2?.code ?? "INVALID")}`);
+  }
+  return payload2.data.map((row5) => {
+    const change = Number(row5.change24h);
+    const funding = Number(row5.fundingRate);
+    return {
+      symbol: String(row5.symbol ?? ""),
+      price: Number.isFinite(Number(row5.lastPr)) ? Number(row5.lastPr) : null,
+      high: Number.isFinite(Number(row5.high24h)) ? Number(row5.high24h) : null,
+      low: Number.isFinite(Number(row5.low24h)) ? Number(row5.low24h) : null,
+      changePercent: Number.isFinite(change) ? change * 100 : null,
+      fundingRatePercent: Number.isFinite(funding) ? funding * 100 : null,
+      tradingValue: Number.isFinite(Number(row5.usdtVolume)) ? Number(row5.usdtVolume) : null
+    };
+  });
+}
+var LANE_NOTE = "\uC774 \uBAA9\uB85D\uC740 \uB9E4\uC218 \uADFC\uAC70 \uC21C\uC704\uC785\uB2C8\uB2E4. \uC8FC\uBB38 \uC9C0\uC2DC\uAC00 \uC544\uB2C8\uBA70, \uC790\uB3D9\uB9E4\uB9E4\uB294 \uC2B9\uACA9\uB41C \uC804\uB7B5\uB9CC \uC8FC\uBB38\uD569\uB2C8\uB2E4.";
+function belowThresholdNote(threshold, bestScore) {
+  if (bestScore == null) return `\uAE30\uC900(${threshold})\uC744 \uB118\uB294 \uD6C4\uBCF4\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4. \uC870\uAC74\uC744 \uB9CC\uC871\uD558\uB294 \uC885\uBAA9\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.`;
+  return `\uAE30\uC900(${threshold}) \uBBF8\uB2EC \u2014 \uC624\uB298 \uCD5C\uACE0 \uADFC\uAC70 ${bestScore.toFixed(1)}\uC810. \uC5B5\uC9C0 \uCD94\uCC9C\uC744 \uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.`;
+}
+async function getLanePicks(lane, limit = 3) {
+  const asOf = (/* @__PURE__ */ new Date()).toISOString();
+  try {
+    if (lane === "KR" || lane === "US") {
+      const rows7 = await loadStockRows(lane);
+      const picks2 = buildStockPicks(lane, rows7, { limit, asOf });
+      if (picks2.length) return { lane, picks: picks2, dataStatus: "ok", asOf, note: LANE_NOTE };
+      const best2 = buildStockPicks(lane, rows7, { limit: 1, minScore: 0, asOf });
+      return { lane, picks: picks2, dataStatus: "ok", asOf, note: belowThresholdNote("\uADFC\uAC70 55", best2[0]?.score ?? null) };
+    }
+    if (lane === "SPOT") {
+      const rows7 = await loadSpotRows();
+      const picks2 = buildSpotPicks(rows7, { limit, asOf });
+      if (picks2.length) return { lane, picks: picks2, dataStatus: "ok", asOf, note: LANE_NOTE };
+      const best2 = buildSpotPicks(rows7, { limit: 1, minScore: 0, asOf });
+      return { lane, picks: picks2, dataStatus: "ok", asOf, note: belowThresholdNote("\uADFC\uAC70 55", best2[0]?.score ?? null) };
+    }
+    const rows6 = await loadFuturesRows();
+    const picks = buildFuturesPicks(rows6, { limit, asOf });
+    if (picks.length) return { lane, picks, dataStatus: "ok", asOf, note: LANE_NOTE };
+    const best = buildFuturesPicks(rows6, { limit: 1, minScore: 0, asOf });
+    return { lane, picks, dataStatus: "ok", asOf, note: belowThresholdNote("\uADFC\uAC70 50", best[0]?.score ?? null) };
+  } catch (error) {
+    return {
+      lane,
+      picks: [],
+      dataStatus: "unavailable",
+      asOf,
+      note: `\uACF5\uAE09\uC790 \uC751\uB2F5 \uC2E4\uD328: ${error instanceof Error ? error.message : "UNKNOWN"}`
+    };
+  }
+}
+async function getAllLanePicks(limit = 3) {
+  const lanes = ["KR", "US", "SPOT", "FUTURES"];
+  const settled = await Promise.all(lanes.map(async (lane) => [lane, await getLanePicks(lane, limit)]));
+  return Object.fromEntries(settled);
+}
+
+// src/routes/research-overview.ts
 var URL2 = "http://127.0.0.1:18090/api/research/overview";
 var createResearchOverviewHandler = (read = fetch) => async (_req, res) => {
   const controller = new AbortController();
@@ -35645,13 +36035,177 @@ var createResearchOverviewHandler = (read = fetch) => async (_req, res) => {
     clearTimeout(timeout);
   }
 };
+function createMlModelsHandler(registryPath) {
+  return async (_req, res) => {
+    const file = registryPath ?? process.env.ML_REGISTRY_PATH?.trim() ?? path7.join(process.cwd(), "data", "ml", "ml-models.jsonl");
+    res.setHeader("Cache-Control", "no-store, max-age=0");
+    const records4 = await readMlRecords(file);
+    if (!records4.length) {
+      return void res.json({
+        models: [],
+        count: 0,
+        registryPath: file,
+        note: "\uC544\uC9C1 \uD559\uC2B5 \uAE30\uB85D\uC774 \uC5C6\uC2B5\uB2C8\uB2E4. node scripts/ml-train.mjs \uB85C \uD559\uC2B5\uC744 \uC2E4\uD589\uD558\uBA74 \uC5EC\uAE30\uC5D0 \uC313\uC785\uB2C8\uB2E4.",
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      });
+    }
+    const keys = /* @__PURE__ */ new Map();
+    for (const record23 of records4) {
+      const key3 = `${record23.market}:${record23.symbol}:${record23.timeframe}:${record23.direction ?? "long"}`;
+      const current = keys.get(key3);
+      if (!current || current.createdAt < record23.createdAt) keys.set(key3, record23);
+    }
+    const models = [...keys.values()].sort((a, b) => (b.pooledAuc ?? -1) - (a.pooledAuc ?? -1)).map((record23) => ({
+      id: record23.id,
+      market: record23.market,
+      direction: record23.direction ?? "long",
+      symbol: record23.symbol,
+      timeframe: record23.timeframe,
+      createdAt: record23.createdAt,
+      samples: record23.samples,
+      folds: record23.folds,
+      pooledAuc: record23.pooledAuc,
+      worstFoldAuc: record23.worstFoldAuc,
+      liftTop10: record23.pooledLiftTop10,
+      baseRate: record23.baseRate,
+      verdict: record23.verdict,
+      reasons: record23.reasons,
+      topFeatures: record23.featureNames,
+      ensemble: record23.ensemble ?? null,
+      calibration: record23.calibration ?? null,
+      backtest: record23.backtest ?? null,
+      disclaimer: record23.disclaimer
+    }));
+    const latestOverall = latestRecord(records4, {});
+    const withBacktest = models.filter((model) => model.backtest && model.backtest.trades >= 30);
+    const bestBacktest = withBacktest.slice().sort((a, b) => (b.backtest?.expectancyPct ?? -999) - (a.backtest?.expectancyPct ?? -999))[0] ?? null;
+    return void res.json({
+      models,
+      count: models.length,
+      registryPath: file,
+      shadowReady: models.filter((model) => model.verdict === "SHADOW_READY").length,
+      rejected: models.filter((model) => model.verdict === "REJECTED").length,
+      insufficient: models.filter((model) => model.verdict === "INSUFFICIENT").length,
+      bestBacktest: bestBacktest ? {
+        symbol: bestBacktest.symbol,
+        direction: bestBacktest.direction ?? "long",
+        market: bestBacktest.market,
+        timeframe: bestBacktest.timeframe,
+        trades: bestBacktest.backtest?.trades ?? null,
+        expectancyPct: bestBacktest.backtest?.expectancyPct ?? null,
+        winRate: bestBacktest.backtest?.winRate ?? null,
+        profitFactor: bestBacktest.backtest?.profitFactor ?? null,
+        maxDrawdownPct: bestBacktest.backtest?.maxDrawdownPct ?? null,
+        verdict: bestBacktest.backtest?.verdict ?? null,
+        costApproved: bestBacktest.backtest?.costApproved ?? false
+      } : null,
+      withBacktest: withBacktest.length,
+      // '검증통과'는 순위 모델 품질이지 수익 증명이 아니다. 백테스트 판정을 따로 센다.
+      observationOnly: models.filter((model) => model.backtest?.verdict === "OBSERVATION_ONLY").length,
+      noEdge: models.filter((model) => model.backtest?.verdict === "NO_EDGE").length,
+      costDominated: models.filter((model) => model.backtest?.verdict === "COST_DOMINATED").length,
+      profitableProven: 0,
+      totalRecords: records4.length,
+      latestAt: latestOverall?.createdAt ?? null,
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    });
+  };
+}
+var createMarketPicksHandler = async (req2, res) => {
+  res.setHeader("Cache-Control", "no-store, max-age=0");
+  const lane = String(req2.query.lane ?? "").toUpperCase();
+  const limit = Math.min(5, Math.max(1, Number(req2.query.limit ?? 3) || 3));
+  try {
+    if (["KR", "US", "SPOT", "FUTURES"].includes(lane)) {
+      const picks = await getLanePicks(lane, limit);
+      return void res.json({ generatedAt: (/* @__PURE__ */ new Date()).toISOString(), ...picks });
+    }
+    const lanes = await getAllLanePicks(limit);
+    return void res.json({ generatedAt: (/* @__PURE__ */ new Date()).toISOString(), lanes });
+  } catch {
+    return void res.status(503).json({ error: "PICKS_UNAVAILABLE", message: "\uD6C4\uBCF4\uB97C \uACC4\uC0B0\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4." });
+  }
+};
+function createMlCandidatesHandler(candidatesDir) {
+  return async (req2, res) => {
+    const lane = String(req2.query.lane ?? "US").toUpperCase();
+    if (!["KR", "US", "SPOT", "FUTURES"].includes(lane)) {
+      return void res.status(400).json({ error: "INVALID_LANE", message: "lane \uC740 KR/US/SPOT/FUTURES \uC911 \uD558\uB098\uC785\uB2C8\uB2E4." });
+    }
+    const dir = candidatesDir ?? process.env.ML_CANDIDATES_DIR?.trim() ?? path7.join(process.cwd(), "data", "ml");
+    res.setHeader("Cache-Control", "no-store, max-age=0");
+    try {
+      const body = await readFile12(path7.join(dir, `candidates-${lane}.json`), "utf8");
+      const payload2 = JSON.parse(body);
+      return void res.json({ ...payload2, stale: false });
+    } catch {
+      return void res.json({
+        lane,
+        generatedAt: null,
+        candidates: [],
+        avoided: [],
+        ranked: [],
+        note: "\uC544\uC9C1 \uD6C4\uBCF4 \uC0B0\uCD9C \uAE30\uB85D\uC774 \uC5C6\uC2B5\uB2C8\uB2E4. ML \uC7AC\uD559\uC2B5\xB7\uCC44\uC810\uC774 \uC2E4\uD589\uB418\uBA74 \uC5EC\uAE30\uC5D0 \uC313\uC785\uB2C8\uB2E4."
+      });
+    }
+  };
+}
+function createMlLedgerHandler(dataDir) {
+  return async (_req, res) => {
+    const dir = dataDir ?? process.env.ML_LEDGER_DIR?.trim() ?? path7.join(process.cwd(), "data", "ml");
+    res.setHeader("Cache-Control", "no-store, max-age=0");
+    try {
+      const raw = await readFile12(path7.join(dir, "ledger-summary.json"), "utf8");
+      const summary2 = JSON.parse(raw);
+      return void res.json({ ...summary2, source: "ledger-summary.json", note: "\uAD00\uCE21 \uAE30\uB85D\uC785\uB2C8\uB2E4. \uC8FC\uBB38 \uC9C0\uC2DC\uAC00 \uC544\uB2D9\uB2C8\uB2E4." });
+    } catch {
+      return void res.json({
+        generatedAt: null,
+        totalEntries: 0,
+        open: 0,
+        pending: 0,
+        closed: 0,
+        markets: {},
+        note: "\uC544\uC9C1 \uAD00\uCE21 \uC6D0\uC7A5 \uAE30\uB85D\uC774 \uC5C6\uC2B5\uB2C8\uB2E4. 10\uBD84 \uD2F1\uC774 \uC2E4\uD589\uB418\uBA74 \uC5EC\uAE30\uC5D0 \uC313\uC785\uB2C8\uB2E4."
+      });
+    }
+  };
+}
+function createMlValidationHandler(fileName, dataDir) {
+  return async (_req, res) => {
+    const dir = dataDir ?? process.env.ML_CANDIDATES_DIR?.trim() ?? path7.join(process.cwd(), "data", "ml");
+    res.setHeader("Cache-Control", "no-store, max-age=0");
+    try {
+      const raw = await readFile12(path7.join(dir, fileName), "utf8");
+      return void res.json({ ...JSON.parse(raw), stale: false });
+    } catch {
+      return void res.json({
+        generatedAt: null,
+        verdict: "INSUFFICIENT",
+        reasons: ["\uC544\uC9C1 \uAC80\uC99D \uAE30\uB85D\uC774 \uC5C6\uC2B5\uB2C8\uB2E4. \uD6A1\uB2E8\uBA74\xB7\uBA54\uD0C0 \uAC80\uC99D \uD0C0\uC774\uBA38\uAC00 \uC2E4\uD589\uB418\uBA74 \uC313\uC785\uB2C8\uB2E4."]
+      });
+    }
+  };
+}
 var router9 = Router13();
 router9.get("/overview", createResearchOverviewHandler());
+router9.get("/ml/models", createMlModelsHandler());
+router9.get("/picks", createMarketPicksHandler);
+router9.get("/ml/candidates", createMlCandidatesHandler());
+router9.get("/ml/ledger", createMlLedgerHandler());
+router9.get("/ml/cross-section", createMlValidationHandler("cross-section-US-1D-top1.json"));
+router9.get("/ml/meta-filter", createMlValidationHandler("meta-filter-US-1D.json"));
+router9.get("/ml/pbo", createMlValidationHandler("cross-section-US-1D-sweep.json"));
+router9.get("/ml/event-study", createMlValidationHandler("event-study-KR-dedup.json"));
+router9.get("/ml/event-magnitude", createMlValidationHandler("event-study-KR-magnitude.json"));
+router9.get("/ml/event-study-us", createMlValidationHandler("event-study-US.json"));
+router9.get("/ml/promotion", createMlValidationHandler("promotion-report.json"));
+router9.get("/ml/paper", createMlValidationHandler("paper-summary.json"));
 var research_overview_default = router9;
 
 // src/routes/research-approval.ts
-import { appendFile, mkdir as mkdir10, readFile as readFile11 } from "node:fs/promises";
-import path6 from "node:path";
+import { appendFile as appendFile2, mkdir as mkdir11, readFile as readFile13 } from "node:fs/promises";
+import path8 from "node:path";
 import { Router as Router14 } from "express";
 var router10 = Router14();
 var CONTRACT = "AI_CROSS_VERIFICATION_V1";
@@ -35662,7 +36216,7 @@ var quotas = /* @__PURE__ */ new Map();
 var GEMINI_MODEL2 = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 var GROQ_MODEL2 = process.env.GROQ_MODEL || "openai/gpt-oss-20b";
 function ledgerPath() {
-  return process.env.RESEARCH_LEDGER_PATH || path6.resolve(process.cwd(), "data/research-cross-verification/ledger.jsonl");
+  return process.env.RESEARCH_LEDGER_PATH || path8.resolve(process.cwd(), "data/research-cross-verification/ledger.jsonl");
 }
 function prompt(claim, evidence3, domain) {
   return [
@@ -35838,8 +36392,8 @@ router10.post("/verify", async (req2, res) => {
     let ledgerFile = null;
     try {
       const file = ledgerPath();
-      await mkdir10(path6.dirname(file), { recursive: true });
-      await appendFile(file, `${JSON.stringify(entry)}
+      await mkdir11(path8.dirname(file), { recursive: true });
+      await appendFile2(file, `${JSON.stringify(entry)}
 `, "utf8");
       ledgerAppended = true;
       ledgerFile = file;
@@ -35856,7 +36410,7 @@ router10.get("/ledger", async (req2, res) => {
   if (!req2.member?.id) return res.status(401).json({ ok: false, error: "LOGIN_REQUIRED" });
   const limit = Math.min(50, Math.max(1, Number.parseInt(String(req2.query.limit ?? "10"), 10) || 10));
   try {
-    const raw = await readFile11(ledgerPath(), "utf8");
+    const raw = await readFile13(ledgerPath(), "utf8");
     const rows6 = raw.split("\n").filter((line2) => line2.trim() !== "").slice(-limit).reverse().map((line2) => {
       try {
         return JSON.parse(line2);
@@ -35883,7 +36437,7 @@ var research_approval_default = router10;
 import { Router as Router15 } from "express";
 
 // src/services/tauric-research-readonly.service.ts
-import { readFile as readFile12 } from "node:fs/promises";
+import { readFile as readFile14 } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { resolve as resolve8 } from "node:path";
 var TAURIC_RESEARCH_READONLY_VERSION = "tauric-research-readonly-v1";
@@ -35987,11 +36541,11 @@ async function readTauricResearch({
   cwd = process.cwd()
 } = {}) {
   const checkedAt = now.toISOString();
-  const path18 = runsPath ?? resolveTauricRunsPath(cwd);
-  if (!path18) return unavailable2("TAURIC_RUNS_NOT_FOUND", checkedAt);
+  const path20 = runsPath ?? resolveTauricRunsPath(cwd);
+  if (!path20) return unavailable2("TAURIC_RUNS_NOT_FOUND", checkedAt);
   let text23;
   try {
-    text23 = await readFile12(path18, "utf8");
+    text23 = await readFile14(path20, "utf8");
   } catch {
     return unavailable2("TAURIC_RUNS_UNREADABLE", checkedAt);
   }
@@ -36158,7 +36712,7 @@ function createTauricAgentJobs(deps = {}) {
     const settle2 = (state2, reason, result2) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      clearTimeout(timer2);
       children.delete(job.id);
       job.state = state2;
       job.reason = reason;
@@ -36177,14 +36731,14 @@ function createTauricAgentJobs(deps = {}) {
       }
       prune3();
     };
-    const timer = setTimeout(() => {
+    const timer2 = setTimeout(() => {
       try {
         child.kill("SIGTERM");
       } catch {
       }
       settle2("FAILED", "TAURIC_RESEARCH_TIMEOUT", readRunnerResult(stderr));
     }, timeoutMs);
-    timer.unref?.();
+    timer2.unref?.();
     const consume = (line2) => {
       const trimmed = line2.trim();
       if (!trimmed) return;
@@ -36250,12 +36804,38 @@ function acceptAsk(userId, now = Date.now()) {
   bucket.count += 1;
   return bucket.count <= 6;
 }
-var createResearchTauricHandler = (read = () => readTauricResearch()) => async (_req, res) => {
+var TAURIC_READBACK_CACHE_TTL_MS = 5e3;
+var tauricReadbackCache = null;
+var tauricReadbackInFlight = null;
+var defaultTauricReader = () => readTauricResearch();
+async function readTauricWithCache(read) {
+  if (read !== defaultTauricReader) return read();
+  const now = Date.now();
+  if (tauricReadbackCache && now - tauricReadbackCache.at < TAURIC_READBACK_CACHE_TTL_MS) {
+    return tauricReadbackCache.payload;
+  }
+  if (tauricReadbackInFlight) return tauricReadbackInFlight;
+  const started2 = read().then((payload2) => {
+    tauricReadbackCache = { at: Date.now(), payload: payload2 };
+    return payload2;
+  });
+  tauricReadbackInFlight = started2;
+  started2.then(
+    () => {
+      tauricReadbackInFlight = null;
+    },
+    () => {
+      tauricReadbackInFlight = null;
+    }
+  );
+  return started2;
+}
+var createResearchTauricHandler = (read = defaultTauricReader) => async (_req, res) => {
   res.setHeader("Cache-Control", "no-store, max-age=0");
   res.setHeader("Vary", "Authorization, Cookie");
   res.setHeader("X-Content-Type-Options", "nosniff");
   try {
-    const payload2 = await read();
+    const payload2 = await readTauricWithCache(read);
     return void res.status(200).json(payload2);
   } catch {
     return void res.status(200).json({
@@ -36331,7 +36911,7 @@ var research_tauric_default = router11;
 import { Router as Router18 } from "express";
 
 // src/routes/video-research-source-evidence.ts
-import { readFile as readFile13 } from "node:fs/promises";
+import { readFile as readFile15 } from "node:fs/promises";
 import { resolve as resolve10 } from "node:path";
 import { Router as Router16 } from "express";
 var RUNTIME_VERSION = "video-research-public-provider-runtime-v3";
@@ -36605,7 +37185,7 @@ async function loadVideoResearchRuntimeEvidenceSnapshot(fetchImpl = fetch, candi
   resolve10(process.cwd(), "data", SNAPSHOT_FILE)
 ], nowMs = Date.now()) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 1500);
+  const timer2 = setTimeout(() => controller.abort(), 1500);
   let dashboardUnavailable = false;
   try {
     const response = await fetchImpl("http://127.0.0.1:18090/api/research/video/evidence", {
@@ -36634,12 +37214,12 @@ async function loadVideoResearchRuntimeEvidenceSnapshot(fetchImpl = fetch, candi
   } catch {
     dashboardUnavailable = true;
   } finally {
-    clearTimeout(timer);
+    clearTimeout(timer2);
   }
   if (!dashboardUnavailable) return null;
-  for (const path18 of candidates) {
+  for (const path20 of candidates) {
     try {
-      const value2 = JSON.parse(await readFile13(path18, "utf8"));
+      const value2 = JSON.parse(await readFile15(path20, "utf8"));
       const evidence3 = sanitizeVideoResearchRuntimeEvidence(value2);
       if (!evidence3) continue;
       if (videoEvidenceFreshness(evidence3, nowMs) !== "FRESH") continue;
@@ -36812,7 +37392,7 @@ function createProviderReadinessHandler({ authorize, readEnvironment = () => pro
 // ../packages/external-research/src/research-workspace-worker-v9.js
 import { constants as constants4 } from "node:fs";
 import { createHash as createHash23, randomBytes as randomBytes4 } from "node:crypto";
-import { lstat as lstat4, mkdir as mkdir11, open as open6, readdir as readdir3, readFile as readFile14, realpath as realpath4, rename as rename7, rm as rm3 } from "node:fs/promises";
+import { lstat as lstat4, mkdir as mkdir12, open as open6, readdir as readdir3, readFile as readFile16, realpath as realpath4, rename as rename7, rm as rm3 } from "node:fs/promises";
 import { isAbsolute as isAbsolute7, join as join7 } from "node:path";
 var fail4 = (code) => {
   throw Object.assign(new Error(code), { code });
@@ -36870,23 +37450,23 @@ function jobValid(job) {
 function stateValid(row5) {
   return object2(row5) && row5.schemaVersion === "research-worker-state-v9" && id2(row5.jobId) && digest4(row5.jobDigest) && ["QUEUED", "RUNNING", "SUCCEEDED", "FAILED", "BLOCKED_UNCERTAIN"].includes(row5.status) && integer(row5.attempts, 0, 5) && integer(row5.maxAttempts, 1, 5) && taskValid(row5.task) && iso3(row5.createdAt) && iso3(row5.notBefore) && iso3(row5.updatedAt);
 }
-async function exists(path18) {
+async function exists(path20) {
   try {
-    await lstat4(path18);
+    await lstat4(path20);
     return true;
   } catch (e) {
     if (e?.code === "ENOENT") return false;
     throw e;
   }
 }
-async function secureDir(path18, { create = false } = {}) {
-  if (create) await mkdir11(path18, { recursive: true, mode: 448 });
-  const st = await lstat4(path18);
+async function secureDir(path20, { create = false } = {}) {
+  if (create) await mkdir12(path20, { recursive: true, mode: 448 });
+  const st = await lstat4(path20);
   if (!st.isDirectory() || st.isSymbolicLink() || typeof process.getuid === "function" && st.uid !== process.getuid() || st.mode & 63) fail4("WORKER_STORE_UNSAFE");
-  return await realpath4(path18);
+  return await realpath4(path20);
 }
-async function readJson5(path18, max = 256 * 1024) {
-  const h = await open6(path18, constants4.O_RDONLY | constants4.O_NOFOLLOW | constants4.O_NONBLOCK);
+async function readJson5(path20, max = 256 * 1024) {
+  const h = await open6(path20, constants4.O_RDONLY | constants4.O_NOFOLLOW | constants4.O_NONBLOCK);
   try {
     const st = await h.stat();
     if (!st.isFile() || st.nlink !== 1 || st.size > max || typeof process.getuid === "function" && st.uid !== process.getuid() || st.mode & 63) fail4("WORKER_FILE_UNSAFE");
@@ -36907,8 +37487,8 @@ async function readJson5(path18, max = 256 * 1024) {
     await h.close();
   }
 }
-async function writeAtomic(path18, value2) {
-  const dir = path18.slice(0, path18.lastIndexOf("/")), name = path18.slice(path18.lastIndexOf("/") + 1);
+async function writeAtomic(path20, value2) {
+  const dir = path20.slice(0, path20.lastIndexOf("/")), name = path20.slice(path20.lastIndexOf("/") + 1);
   const tmp = join7(dir, `.${name}.${process.pid}.${randomBytes4(8).toString("hex")}.tmp`);
   const h = await open6(tmp, constants4.O_CREAT | constants4.O_EXCL | constants4.O_WRONLY | constants4.O_NOFOLLOW, 384);
   try {
@@ -36917,10 +37497,10 @@ async function writeAtomic(path18, value2) {
   } finally {
     await h.close();
   }
-  await rename7(tmp, path18);
+  await rename7(tmp, path20);
 }
-async function writeExclusive(path18, value2) {
-  const h = await open6(path18, constants4.O_CREAT | constants4.O_EXCL | constants4.O_WRONLY | constants4.O_NOFOLLOW, 384);
+async function writeExclusive(path20, value2) {
+  const h = await open6(path20, constants4.O_CREAT | constants4.O_EXCL | constants4.O_WRONLY | constants4.O_NOFOLLOW, 384);
   try {
     await h.writeFile(JSON.stringify(value2) + "\n");
     await h.sync();
@@ -36955,9 +37535,9 @@ function queuedState(job) {
     lastError: null
   };
 }
-function leaseView(row5, workerId, leaseId, path18) {
+function leaseView(row5, workerId, leaseId, path20) {
   const lease = Object.freeze({ jobId: row5.jobId, jobDigest: row5.jobDigest, workerId, leaseId, taskKind: row5.task.kind });
-  claims.set(lease, { path: path18 });
+  claims.set(lease, { path: path20 });
   return lease;
 }
 function claimData(lease) {
@@ -36970,7 +37550,7 @@ function createResearchWorkerQueue(root, { clock = () => (/* @__PURE__ */ new Da
   const d = dirs(root);
   async function initialize() {
     await secureDir(root, { create: true });
-    for (const path18 of Object.values(d)) await secureDir(path18, { create: true });
+    for (const path20 of Object.values(d)) await secureDir(path20, { create: true });
     return { schemaVersion: "research-worker-init-v9", rootReady: true, automaticActivation: false };
   }
   async function enqueue(job) {
@@ -37022,7 +37602,7 @@ function createResearchWorkerQueue(root, { clock = () => (/* @__PURE__ */ new Da
     return null;
   }
   async function heartbeat(lease) {
-    const { path: path18 } = claimData(lease), row5 = await readJson5(path18);
+    const { path: path20 } = claimData(lease), row5 = await readJson5(path20);
     if (row5.status !== "RUNNING" || row5.leaseId !== lease.leaseId || row5.workerId !== lease.workerId) fail4("WORKER_LEASE_LOST");
     const now = clock(), expiresAt = new Date(Date.parse(now) + leaseMs).toISOString();
     if (!iso3(now)) fail4("WORKER_CLOCK_INVALID");
@@ -37030,9 +37610,9 @@ function createResearchWorkerQueue(root, { clock = () => (/* @__PURE__ */ new Da
     return expiresAt;
   }
   async function reserveExternal(lease, reservationDigest) {
-    const { path: path18 } = claimData(lease);
+    const { path: path20 } = claimData(lease);
     if (!digest4(reservationDigest)) fail4("WORKER_RESERVATION_INVALID");
-    const row5 = await readJson5(path18);
+    const row5 = await readJson5(path20);
     if (row5.status !== "RUNNING" || row5.leaseId !== lease.leaseId) fail4("WORKER_LEASE_LOST");
     const target = join7(d.reservations, `${lease.jobId}.${lease.leaseId}.json`);
     if (await exists(target)) {
@@ -37048,14 +37628,14 @@ function createResearchWorkerQueue(root, { clock = () => (/* @__PURE__ */ new Da
     return await exists(join7(d.reservations, `${lease.jobId}.${lease.leaseId}.json`));
   }
   async function transition(lease, status3, extra, dir) {
-    const { path: path18 } = claimData(lease), row5 = await readJson5(path18);
+    const { path: path20 } = claimData(lease), row5 = await readJson5(path20);
     if (row5.status !== "RUNNING" || row5.leaseId !== lease.leaseId || row5.workerId !== lease.workerId) fail4("WORKER_LEASE_LOST");
     const next = { ...row5, ...extra, status: status3, updatedAt: clock() };
     delete next.workerId;
     delete next.leaseId;
     delete next.leaseExpiresAt;
-    await writeAtomic(path18, next);
-    await rename7(path18, join7(dir, `${lease.jobId}.json`));
+    await writeAtomic(path20, next);
+    await rename7(path20, join7(dir, `${lease.jobId}.json`));
     await rm3(join7(d.heartbeats, `${lease.jobId}.${lease.leaseId}.json`), { force: true });
     claims.delete(lease);
     return clone(next);
@@ -37066,7 +37646,7 @@ function createResearchWorkerQueue(root, { clock = () => (/* @__PURE__ */ new Da
   }
   async function failJob(lease, { code, retryable = false }) {
     if (!safeCode(code) || typeof retryable !== "boolean") fail4("WORKER_FAILURE_INVALID");
-    const { path: path18 } = claimData(lease), row5 = await readJson5(path18);
+    const { path: path20 } = claimData(lease), row5 = await readJson5(path20);
     if (row5.status !== "RUNNING" || row5.leaseId !== lease.leaseId) fail4("WORKER_LEASE_LOST");
     if (await hasReservation(lease)) return transition(lease, "BLOCKED_UNCERTAIN", { lastError: code, blockedAt: clock() }, d.blocked);
     if (retryable && row5.attempts < row5.maxAttempts) {
@@ -37074,8 +37654,8 @@ function createResearchWorkerQueue(root, { clock = () => (/* @__PURE__ */ new Da
       delete next.workerId;
       delete next.leaseId;
       delete next.leaseExpiresAt;
-      await writeAtomic(path18, next);
-      await rename7(path18, join7(d.queued, `${lease.jobId}.json`));
+      await writeAtomic(path20, next);
+      await rename7(path20, join7(d.queued, `${lease.jobId}.json`));
       await rm3(join7(d.heartbeats, `${lease.jobId}.${lease.leaseId}.json`), { force: true });
       claims.delete(lease);
       return clone(next);
@@ -37088,23 +37668,23 @@ function createResearchWorkerQueue(root, { clock = () => (/* @__PURE__ */ new Da
     if (!iso3(now)) fail4("WORKER_CLOCK_INVALID");
     let recovered = 0, blocked10 = 0, failed = 0;
     for (const name of await listJson(d.running)) {
-      const path18 = join7(d.running, name), row5 = await readJson5(path18), jobId = name.split(".")[0];
+      const path20 = join7(d.running, name), row5 = await readJson5(path20), jobId = name.split(".")[0];
       if (!stateValid(row5) || row5.jobId !== jobId) fail4("WORKER_QUEUE_STATE_INVALID");
       if (row5.status === "QUEUED") {
-        await rename7(path18, join7(d.queued, `${jobId}.json`));
+        await rename7(path20, join7(d.queued, `${jobId}.json`));
         recovered++;
         continue;
       }
       if (row5.status === "SUCCEEDED") {
-        await rename7(path18, join7(d.done, `${jobId}.json`));
+        await rename7(path20, join7(d.done, `${jobId}.json`));
         continue;
       }
       if (row5.status === "FAILED") {
-        await rename7(path18, join7(d.failed, `${jobId}.json`));
+        await rename7(path20, join7(d.failed, `${jobId}.json`));
         continue;
       }
       if (row5.status === "BLOCKED_UNCERTAIN") {
-        await rename7(path18, join7(d.blocked, `${jobId}.json`));
+        await rename7(path20, join7(d.blocked, `${jobId}.json`));
         blocked10++;
         continue;
       }
@@ -37121,24 +37701,24 @@ function createResearchWorkerQueue(root, { clock = () => (/* @__PURE__ */ new Da
         delete next.workerId;
         delete next.leaseId;
         delete next.leaseExpiresAt;
-        await writeAtomic(path18, next);
-        await rename7(path18, join7(d.blocked, `${jobId}.json`));
+        await writeAtomic(path20, next);
+        await rename7(path20, join7(d.blocked, `${jobId}.json`));
         blocked10++;
       } else if (row5.attempts < row5.maxAttempts) {
         const next = { ...row5, status: "QUEUED", updatedAt: now, notBefore: now, lastError: "LEASE_EXPIRED_RECOVERED" };
         delete next.workerId;
         delete next.leaseId;
         delete next.leaseExpiresAt;
-        await writeAtomic(path18, next);
-        await rename7(path18, join7(d.queued, `${jobId}.json`));
+        await writeAtomic(path20, next);
+        await rename7(path20, join7(d.queued, `${jobId}.json`));
         recovered++;
       } else {
         const next = { ...row5, status: "FAILED", updatedAt: now, failedAt: now, lastError: "LEASE_EXPIRED_MAX_ATTEMPTS" };
         delete next.workerId;
         delete next.leaseId;
         delete next.leaseExpiresAt;
-        await writeAtomic(path18, next);
-        await rename7(path18, join7(d.failed, `${jobId}.json`));
+        await writeAtomic(path20, next);
+        await rename7(path20, join7(d.failed, `${jobId}.json`));
         failed++;
       }
       await rm3(hbPath, { force: true });
@@ -37248,10 +37828,10 @@ async function readResearchOrchestratorStatusV10(root) {
   }
   if (!st.isDirectory() || st.isSymbolicLink() || typeof process.getuid === "function" && st.uid !== process.getuid() || st.mode & 63)
     return { schemaVersion: "research-orchestrator-status-v10", available: false, reason: "ORCHESTRATOR_STATUS_UNAVAILABLE" };
-  const path18 = join8(await realpath5(root), "orchestrator-status-v10.json");
+  const path20 = join8(await realpath5(root), "orchestrator-status-v10.json");
   let h;
   try {
-    h = await open7(path18, constants5.O_RDONLY | constants5.O_NOFOLLOW | constants5.O_NONBLOCK);
+    h = await open7(path20, constants5.O_RDONLY | constants5.O_NOFOLLOW | constants5.O_NONBLOCK);
   } catch (e) {
     if (e?.code === "ENOENT") return { schemaVersion: "research-orchestrator-status-v10", available: false, reason: "ORCHESTRATOR_STATUS_NOT_WRITTEN" };
     throw e;
@@ -37384,17 +37964,17 @@ var AUTH = Object.freeze({
   profitabilityProven: false,
   executionAuthority: "NONE"
 });
-async function privateDir(path18, uid, code) {
-  const st = await lstat6(path18);
-  if (!st.isDirectory() || st.isSymbolicLink() || st.uid !== uid || st.mode & 63 || await realpath6(path18) !== path18) fail7(code);
+async function privateDir(path20, uid, code) {
+  const st = await lstat6(path20);
+  if (!st.isDirectory() || st.isSymbolicLink() || st.uid !== uid || st.mode & 63 || await realpath6(path20) !== path20) fail7(code);
   return st;
 }
 async function readJson6(dir, name, limit, uid) {
   if (typeof name !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,159}$/.test(name) || name.includes("..")) fail7("ONE_SHOT_REVIEW_BASENAME_INVALID");
-  const path18 = join9(dir, name);
+  const path20 = join9(dir, name);
   let h;
   try {
-    h = await open8(path18, constants6.O_RDONLY | constants6.O_NOFOLLOW | constants6.O_NONBLOCK);
+    h = await open8(path20, constants6.O_RDONLY | constants6.O_NOFOLLOW | constants6.O_NONBLOCK);
   } catch (e) {
     if (e?.code === "ENOENT") return null;
     throw e;
@@ -37919,8 +38499,8 @@ function createResearchWorkspaceStore(root) {
     const dir = await lstat7(root);
     if (!dir.isDirectory() || dir.isSymbolicLink() || dir.mode & 18) fail9("UNSAFE_STORE_DIRECTORY");
     const resolved = await realpath7(root);
-    const path18 = join10(resolved, name);
-    const handle = await open9(path18, constants7.O_RDONLY | constants7.O_NOFOLLOW | constants7.O_NONBLOCK);
+    const path20 = join10(resolved, name);
+    const handle = await open9(path20, constants7.O_RDONLY | constants7.O_NOFOLLOW | constants7.O_NONBLOCK);
     try {
       const before = await handle.stat();
       if (!before.isFile() || before.size > limit || before.mode & 18) fail9("UNSAFE_STORE_FILE");
@@ -38386,8 +38966,8 @@ var unavailable5 = (market, reason) => Object.freeze({
   autoTrading: false,
   realOrders: false
 });
-async function noSymlinkAncestors(path18) {
-  let at = path18;
+async function noSymlinkAncestors(path20) {
+  let at = path20;
   while (true) {
     try {
       const st = await lstat8(at);
@@ -38401,15 +38981,15 @@ async function noSymlinkAncestors(path18) {
     at = parent;
   }
 }
-async function privateDir2(path18, create = false) {
-  const st = await lstat8(path18);
+async function privateDir2(path20, create = false) {
+  const st = await lstat8(path20);
   if (!st.isDirectory() || st.isSymbolicLink() || (st.mode & 63) !== 0)
     fail11("PIT_MINUTE_COVERAGE_PRIVATE_DIRECTORY_REQUIRED");
 }
-async function readOnlyPrivateJson(path18, maxBytes, optional = false) {
+async function readOnlyPrivateJson(path20, maxBytes, optional = false) {
   let h;
   try {
-    h = await open10(path18, constants8.O_RDONLY | constants8.O_NOFOLLOW);
+    h = await open10(path20, constants8.O_RDONLY | constants8.O_NOFOLLOW);
   } catch (e) {
     if (optional && e?.code === "ENOENT") return null;
     throw e;
@@ -38786,8 +39366,8 @@ function absoluteUpbitCandleTime(row5) {
 // src/routes/crypto-auto.ts
 import { Router as Router20 } from "express";
 import { createHash as createHash31, createHmac, randomBytes as randomBytes5, randomUUID as randomUUID5, timingSafeEqual as timingSafeEqual2 } from "node:crypto";
-import { mkdir as mkdir12, readFile as readFile15, writeFile as writeFile6 } from "node:fs/promises";
-import path7 from "node:path";
+import { mkdir as mkdir13, readFile as readFile17, writeFile as writeFile6 } from "node:fs/promises";
+import path9 from "node:path";
 var router14 = Router20();
 var BITGET_BASE3 = "https://api.bitget.com";
 var PRODUCT_TYPE2 = "USDT-FUTURES";
@@ -38800,16 +39380,16 @@ var journalEntries = [];
 var journalWriteQueue = Promise.resolve();
 function storageDirectory() {
   const cwd = process.cwd();
-  return path7.basename(cwd) === "api-server" ? path7.join(cwd, "data") : path7.join(cwd, "api-server", "data");
+  return path9.basename(cwd) === "api-server" ? path9.join(cwd, "data") : path9.join(cwd, "api-server", "data");
 }
 function journalFile() {
-  return path7.join(storageDirectory(), "crypto-auto-journal.json");
+  return path9.join(storageDirectory(), "crypto-auto-journal.json");
 }
 async function ensureJournalLoaded() {
   if (journalLoaded) return;
   journalLoaded = true;
   try {
-    const raw = await readFile15(journalFile(), "utf8");
+    const raw = await readFile17(journalFile(), "utf8");
     const parsed = JSON.parse(raw);
     journalEntries = Array.isArray(parsed.entries) ? parsed.entries.slice(0, JOURNAL_LIMIT) : [];
   } catch {
@@ -38818,7 +39398,7 @@ async function ensureJournalLoaded() {
 }
 function saveJournal() {
   journalWriteQueue = journalWriteQueue.then(async () => {
-    await mkdir12(storageDirectory(), { recursive: true });
+    await mkdir13(storageDirectory(), { recursive: true });
     await writeFile6(
       journalFile(),
       JSON.stringify({ version: 1, entries: journalEntries.slice(0, JOURNAL_LIMIT) }, null, 2),
@@ -39854,10 +40434,10 @@ router15.get("/crypto/spot/accounts", requireMember, async (_req, res) => {
   }
 });
 router15.get("/crypto/futures/account", requireMember, async (_req, res) => {
-  const path18 = "/api/v2/mix/account/accounts";
+  const path20 = "/api/v2/mix/account/accounts";
   const query = `productType=${BITGET_PRODUCT_TYPE}`;
   try {
-    const payload2 = await fetchJsonWithHeaders(`${BITGET_BASE4}${path18}?${query}`, bitgetHeaders2("GET", path18, query));
+    const payload2 = await fetchJsonWithHeaders(`${BITGET_BASE4}${path20}?${query}`, bitgetHeaders2("GET", path20, query));
     if (String(payload2?.code ?? "") !== "00000" || !Array.isArray(payload2?.data)) throw new Error(`BITGET_${String(payload2?.code ?? "INVALID")}`);
     const accounts = payload2.data.map((row5) => ({
       marginCoin: String(row5.marginCoin ?? ""),
@@ -39876,10 +40456,10 @@ router15.get("/crypto/futures/account", requireMember, async (_req, res) => {
   }
 });
 router15.get("/crypto/futures/positions", requireMember, async (_req, res) => {
-  const path18 = "/api/v2/mix/position/all-position";
+  const path20 = "/api/v2/mix/position/all-position";
   const query = `productType=${BITGET_PRODUCT_TYPE}&marginCoin=USDT`;
   try {
-    const payload2 = await fetchJsonWithHeaders(`${BITGET_BASE4}${path18}?${query}`, bitgetHeaders2("GET", path18, query));
+    const payload2 = await fetchJsonWithHeaders(`${BITGET_BASE4}${path20}?${query}`, bitgetHeaders2("GET", path20, query));
     if (String(payload2?.code ?? "") !== "00000" || !Array.isArray(payload2?.data)) throw new Error(`BITGET_${String(payload2?.code ?? "INVALID")}`);
     const positions = payload2.data.map((row5) => ({
       symbol: String(row5.symbol ?? ""),
@@ -40130,8 +40710,8 @@ function payloadData(payload2) {
 function payloadRequestTime(payload2) {
   return isObject3(payload2) ? normalizeTimestamp(payload2.requestTime) : null;
 }
-async function fetchBitget(path18, params) {
-  const url = new URL(path18, BITGET_BASE_URL);
+async function fetchBitget(path20, params) {
+  const url = new URL(path20, BITGET_BASE_URL);
   for (const [key3, value2] of Object.entries(params)) url.searchParams.set(key3, value2);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS6);
@@ -47176,13 +47756,13 @@ function applyPaperTradingAction(inputState, action, now = /* @__PURE__ */ new D
   return result2;
 }
 function assertFinitePaperState(state2) {
-  const visit = (value2, path18) => {
+  const visit = (value2, path20) => {
     if (typeof value2 === "number" && !Number.isFinite(value2)) {
-      throw new PaperTradingError("NON_FINITE_CALCULATION", `${path18} \uACC4\uC0B0\uAC12\uC774 \uC720\uD55C\uC218\uAC00 \uC544\uB2D9\uB2C8\uB2E4.`, 500);
+      throw new PaperTradingError("NON_FINITE_CALCULATION", `${path20} \uACC4\uC0B0\uAC12\uC774 \uC720\uD55C\uC218\uAC00 \uC544\uB2D9\uB2C8\uB2E4.`, 500);
     }
-    if (Array.isArray(value2)) value2.forEach((item, index) => visit(item, `${path18}[${index}]`));
+    if (Array.isArray(value2)) value2.forEach((item, index) => visit(item, `${path20}[${index}]`));
     else if (value2 && typeof value2 === "object") {
-      for (const [key3, item] of Object.entries(value2)) visit(item, `${path18}.${key3}`);
+      for (const [key3, item] of Object.entries(value2)) visit(item, `${path20}.${key3}`);
     }
   };
   visit(state2, "state");
@@ -47190,7 +47770,7 @@ function assertFinitePaperState(state2) {
 
 // src/services/paper-trading-state-publisher.service.ts
 import { createHash as createHash43 } from "node:crypto";
-import { readFile as readFile16 } from "node:fs/promises";
+import { readFile as readFile18 } from "node:fs/promises";
 import { isAbsolute as isAbsolute13, join as join12, resolve as resolve14 } from "node:path";
 var PAPER_STATE_TRANSPORT_PUBLISH_RESULT_VERSION = "paper-state-transport-publish-result-v2";
 var PAPER_STATE_RUNTIME_BINDING_VERSION = "paper-state-publisher-runtime-binding-v1";
@@ -47257,7 +47837,7 @@ async function loadRuntimeBinding(env) {
   const paths = exactRuntimePaths(env);
   let raw;
   try {
-    raw = await readFile16(paths.bindingPath, "utf8");
+    raw = await readFile18(paths.bindingPath, "utf8");
   } catch (error) {
     if (error?.code === "ENOENT") return null;
     throw Object.assign(new Error("PAPER_STATE_RUNTIME_BINDING_UNREADABLE"), {
@@ -47339,7 +47919,7 @@ async function readAuthenticatedPaperTradingState(input, dependencies = {}) {
   }
   let raw;
   try {
-    raw = JSON.parse(await readFile16(configuration.snapshotPath, "utf8"));
+    raw = JSON.parse(await readFile18(configuration.snapshotPath, "utf8"));
   } catch {
     throw Object.assign(new Error("PAPER_STATE_OWNER_SNAPSHOT_UNAVAILABLE"), {
       code: "PAPER_STATE_OWNER_SNAPSHOT_UNAVAILABLE"
@@ -47891,13 +48471,13 @@ var ProductPaperSourceRegistry = class {
 var productPaperSourceRegistry = new ProductPaperSourceRegistry();
 
 // src/services/manual-paper-canonical-runtime-evidence-source.service.ts
-import { readFile as readFile18 } from "node:fs/promises";
+import { readFile as readFile20 } from "node:fs/promises";
 import { isAbsolute as isAbsolute14, join as join14, resolve as resolve15 } from "node:path";
 
 // src/services/forward-observer-validation-receipt-owner.service.ts
 import { createHash as createHash46, randomUUID as randomUUID9 } from "node:crypto";
-import { mkdir as mkdir13, readFile as readFile17, rename as rename8, writeFile as writeFile7 } from "node:fs/promises";
-import path8 from "node:path";
+import { mkdir as mkdir14, readFile as readFile19, rename as rename8, writeFile as writeFile7 } from "node:fs/promises";
+import path10 from "node:path";
 
 // src/services/forward-recommendation-observer.service.ts
 init_signal_performance_learning_service();
@@ -48160,7 +48740,7 @@ function validateManifest(manifest, researchCodeSha, stateText, summaryText) {
   );
 }
 function createForwardObserverArtifactValidationEvidenceReader(input) {
-  const root = path8.resolve(input.artifactRoot);
+  const root = path10.resolve(input.artifactRoot);
   requireCondition(nonEmpty13(root), "FORWARD_VALIDATION_ARTIFACT_ROOT_REQUIRED", "Forward validation artifact root\uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.");
   return async (manualIdentity) => {
     requireCondition(SHA402.test(manualIdentity.researchCodeSha), "FORWARD_VALIDATION_RESEARCH_SHA_REQUIRED", "\uC815\uD655\uD55C immutable research SHA\uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.");
@@ -48170,9 +48750,9 @@ function createForwardObserverArtifactValidationEvidenceReader(input) {
     let manifestText;
     try {
       [stateText, summaryText, manifestText] = await Promise.all([
-        readFile17(path8.join(root, "state.json"), "utf8"),
-        readFile17(path8.join(root, "summary.json"), "utf8"),
-        readFile17(path8.join(root, "manifest.json"), "utf8")
+        readFile19(path10.join(root, "state.json"), "utf8"),
+        readFile19(path10.join(root, "summary.json"), "utf8"),
+        readFile19(path10.join(root, "manifest.json"), "utf8")
       ]);
     } catch {
       throw new PaperTradingError(
@@ -48262,7 +48842,7 @@ function receiptFileName(identity5) {
   return `${sha256Text(manualPaperEvidenceSha256(identity5))}.json`;
 }
 function createForwardObserverValidationReceiptOwner(input) {
-  const root = path8.resolve(input.receiptRoot);
+  const root = path10.resolve(input.receiptRoot);
   requireCondition(
     Number.isSafeInteger(input.maximumAgeMs) && input.maximumAgeMs > 0,
     "FORWARD_VALIDATION_MAX_AGE_REQUIRED",
@@ -48317,15 +48897,15 @@ function createForwardObserverValidationReceiptOwner(input) {
       sampleSize: evidence3.sampleSize,
       minimumSampleSize: evidence3.minimumSampleSize
     });
-    await mkdir13(root, { recursive: true });
-    const target = path8.join(root, receiptFileName(identity5));
+    await mkdir14(root, { recursive: true });
+    const target = path10.join(root, receiptFileName(identity5));
     const temporary = `${target}.${process.pid}.${randomUUID9()}.tmp`;
     await writeFile7(temporary, `${JSON.stringify(receipt, null, 2)}
 `, { encoding: "utf8", mode: 384 });
     await rename8(temporary, target);
     let readback;
     try {
-      readback = JSON.parse(await readFile17(target, "utf8"));
+      readback = JSON.parse(await readFile19(target, "utf8"));
     } catch {
       throw new PaperTradingError(
         "FORWARD_VALIDATION_RECEIPT_READBACK_UNAVAILABLE",
@@ -48581,7 +49161,7 @@ async function receiptMaximumAgeMs(env) {
     const resolution = await resolvePaperCanonicalValidationReceiptMaximumAgeMs({
       env,
       stateRoot: stateRoot(env),
-      readText: (path18) => readFile18(path18, "utf8")
+      readText: (path20) => readFile20(path20, "utf8")
     });
     return resolution.maximumAgeMs;
   } catch (error) {
@@ -48604,7 +49184,7 @@ async function readRecurringStateFromRuntime(env) {
   const statePath = join14(paperForwardRoot(env), "state", "recurring-paper-loop.json");
   let raw;
   try {
-    raw = await readFile18(statePath, "utf8");
+    raw = await readFile20(statePath, "utf8");
   } catch {
     throw new PaperTradingError(
       "CANONICAL_PAPER_NATURAL_STATE_UNAVAILABLE",
@@ -49757,8 +50337,8 @@ function assertPositiveInteger(value2, name, { min = 1, max = Number.MAX_SAFE_IN
   }
   return value2;
 }
-function buildUrl(baseUrl3, path18, params) {
-  const url = new URL(path18, baseUrl3);
+function buildUrl(baseUrl3, path20, params) {
+  const url = new URL(path20, baseUrl3);
   for (const [key3, value2] of Object.entries(params ?? {})) {
     if (value2 !== void 0 && value2 !== null && value2 !== "") {
       url.searchParams.set(key3, String(value2));
@@ -49776,9 +50356,9 @@ function parseRetryAfterMs(response) {
 }
 function createAbortSignal(timeoutMs) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(new Error("request timeout")), timeoutMs);
-  timer.unref?.();
-  return { signal: controller.signal, cancel: () => clearTimeout(timer) };
+  const timer2 = setTimeout(() => controller.abort(new Error("request timeout")), timeoutMs);
+  timer2.unref?.();
+  return { signal: controller.signal, cancel: () => clearTimeout(timer2) };
 }
 var BitgetPublicClient = class {
   constructor({
@@ -49827,11 +50407,11 @@ var BitgetPublicClient = class {
     const jitter = Math.floor(this.randomImpl() * 150);
     return exponential + jitter;
   }
-  async get(path18, params = {}) {
+  async get(path20, params = {}) {
     let lastError;
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       await this.#respectRateLimit();
-      const url = buildUrl(this.baseUrl, path18, params);
+      const url = buildUrl(this.baseUrl, path20, params);
       const { signal, cancel } = createAbortSignal(this.timeoutMs);
       let response;
       try {
@@ -51155,13 +51735,13 @@ async function requestJson2(url, init, options, fallbackTimeoutMs = DEFAULT_TIME
   if (typeof fetchImpl !== "function") throw new Error("MARKET_INTELLIGENCE_FETCH_UNAVAILABLE");
   const timeoutMs = Math.max(250, Math.min(5e3, Number(options.timeoutMs ?? fallbackTimeoutMs)));
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(new Error("MARKET_INTELLIGENCE_TIMEOUT")), timeoutMs);
+  const timer2 = setTimeout(() => controller.abort(new Error("MARKET_INTELLIGENCE_TIMEOUT")), timeoutMs);
   try {
     const response = await fetchImpl(url, { ...init, signal: controller.signal });
     if (!response.ok) throw new Error(`MARKET_INTELLIGENCE_HTTP_${response.status}`);
     return await response.json();
   } finally {
-    clearTimeout(timer);
+    clearTimeout(timer2);
   }
 }
 function scannerMarket(card) {
@@ -51187,10 +51767,10 @@ async function fetchMarketIntelligence(market, rawSymbol, options = {}) {
   const symbol2 = normalizeSymbol3(rawSymbol);
   if (!symbol2) return notAvailable(market, symbol2, "MARKET_INTELLIGENCE_SYMBOL_REQUIRED");
   const baseUrl3 = normalizeBaseUrl(options.baseUrl);
-  const path18 = endpoint(market, symbol2, baseUrl3);
-  if (!path18) return notAvailable(market, symbol2, "PUBLIC_STOCK_INTELLIGENCE_EVIDENCE_NOT_CONNECTED");
+  const path20 = endpoint(market, symbol2, baseUrl3);
+  if (!path20) return notAvailable(market, symbol2, "PUBLIC_STOCK_INTELLIGENCE_EVIDENCE_NOT_CONNECTED");
   try {
-    return parsePayload(await requestJson2(path18, { headers: { accept: "application/json" } }, options), market, symbol2);
+    return parsePayload(await requestJson2(path20, { headers: { accept: "application/json" } }, options), market, symbol2);
   } catch (error) {
     return notAvailable(market, symbol2, error instanceof Error ? error.message : "MARKET_INTELLIGENCE_UNAVAILABLE");
   }
@@ -52915,7 +53495,7 @@ async function sendBitgetNativeProtectionReadonly(request) {
   }
   const base3 = "https://api.bitget.com";
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8e3);
+  const timer2 = setTimeout(() => controller.abort(), 8e3);
   try {
     const response = await fetch(`${base3}${request.path}${request.query}`, {
       method: "GET",
@@ -52935,7 +53515,7 @@ async function sendBitgetNativeProtectionReadonly(request) {
     if (error instanceof TypeError) fail13(tradingProviderNetworkErrorCode(base3));
     throw error;
   } finally {
-    clearTimeout(timer);
+    clearTimeout(timer2);
   }
 }
 async function readAutomaticFuturesNativeProtection(input) {
@@ -53019,8 +53599,8 @@ async function readAutomaticFuturesNativeProtection(input) {
 
 // src/services/member-auto-trading-background-worker.service.ts
 init_trade_credential_vault_service();
-import path10 from "node:path";
-import { readFile as readFile19 } from "node:fs/promises";
+import path12 from "node:path";
+import { readFile as readFile21 } from "node:fs/promises";
 
 // ../market-prediction-lab/src/member-auto-trading-paper-handoff-v1.js
 import { createHash as createHash56 } from "node:crypto";
@@ -53223,7 +53803,7 @@ init_trade_automation_repository();
 init_trade_automation_risk_service();
 
 // src/services/member-auto-trading-live-arm.service.ts
-import path9 from "node:path";
+import path11 from "node:path";
 import { constants as constants9 } from "node:fs";
 import { open as open11 } from "node:fs/promises";
 var DEFAULT_LIVE_ENTRY_ARM_PATH = "/opt/stock-app/.deploy/auto-trading-live-entry-arm.json";
@@ -53235,10 +53815,10 @@ async function liveEntryArmPresent(nowMs = Date.now()) {
   const targetSha = String(process.env.DEPLOY_SHA ?? "").trim().toLowerCase();
   if (!/^[a-f0-9]{40}$/u.test(targetSha)) return false;
   const configured = process.env.MEMBER_AUTO_TRADING_LIVE_ENTRY_ARM_PATH?.trim() || DEFAULT_LIVE_ENTRY_ARM_PATH;
-  if (!path9.isAbsolute(configured)) return false;
+  if (!path11.isAbsolute(configured)) return false;
   let handle;
   try {
-    handle = await open11(path9.resolve(configured), constants9.O_RDONLY | constants9.O_NOFOLLOW);
+    handle = await open11(path11.resolve(configured), constants9.O_RDONLY | constants9.O_NOFOLLOW);
     const stat5 = await handle.stat();
     const insecurePosixMode = process.platform !== "win32" && Boolean(stat5.mode & 63);
     if (!stat5.isFile() || stat5.size <= 0 || stat5.size > 16 * 1024 || typeof process.getuid === "function" && stat5.uid !== process.getuid() || insecurePosixMode) return false;
@@ -58571,12 +59151,12 @@ function buildAutomaticExitPlanInput(input) {
 // src/services/member-auto-trading-market-mark.service.ts
 var MEMBER_MARK_READ_TIMEOUT_MS = 8e3;
 function withDeadline(work, timeoutMs, code) {
-  let timer;
+  let timer2;
   const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(code)), timeoutMs);
+    timer2 = setTimeout(() => reject(new Error(code)), timeoutMs);
   });
   return Promise.race([work, timeout]).finally(() => {
-    if (timer) clearTimeout(timer);
+    if (timer2) clearTimeout(timer2);
   });
 }
 function finitePositive5(value2) {
@@ -60005,11 +60585,11 @@ function startUserTelegramDeliveryWorker(transportOverride) {
     });
     console.error("[user-telegram-worker] delivery tick failed", { code });
   });
-  const timer = setInterval(tick, boundedInterval(process.env.PERSONAL_TELEGRAM_WORKER_INTERVAL_MS));
-  timer.unref?.();
+  const timer2 = setInterval(tick, boundedInterval(process.env.PERSONAL_TELEGRAM_WORKER_INTERVAL_MS));
+  timer2.unref?.();
   tick();
   console.log("[user-telegram-worker] started");
-  return { worker, stop: () => clearInterval(timer) };
+  return { worker, stop: () => clearInterval(timer2) };
 }
 
 // src/services/member-auto-trading-background-worker.service.ts
@@ -62232,7 +62812,7 @@ var SupabaseMemberAutoTradingBackgroundSource = class {
   async readHandoff(nowMs) {
     let parsed;
     try {
-      parsed = JSON.parse(await readFile19(path10.resolve(this.handoffPath), "utf8"));
+      parsed = JSON.parse(await readFile21(path12.resolve(this.handoffPath), "utf8"));
     } catch (error) {
       if (error?.code === "ENOENT") return null;
       throw error;
@@ -62246,7 +62826,7 @@ var SupabaseMemberAutoTradingBackgroundSource = class {
     }
     let snapshot3;
     try {
-      snapshot3 = JSON.parse(await readFile19(path10.resolve(this.signalIntelligencePath), "utf8"));
+      snapshot3 = JSON.parse(await readFile21(path12.resolve(this.signalIntelligencePath), "utf8"));
     } catch (error) {
       if (error?.code === "ENOENT") {
         throw new Error("BACKGROUND_SIGNAL_INTELLIGENCE_MISSING");
@@ -62719,15 +63299,15 @@ function startMemberAutoTradingBackgroundWorker() {
       }
     }
   };
-  const timer = setInterval(() => {
+  const timer2 = setInterval(() => {
     void tick();
   }, intervalMs(process.env.MEMBER_AUTO_TRADING_BACKGROUND_INTERVAL_MS));
-  timer.unref?.();
+  timer2.unref?.();
   const handle = { stop: () => {
     if (stopped) return;
     stopped = true;
     worker.stop();
-    clearInterval(timer);
+    clearInterval(timer2);
     if (backgroundWorkerHandle === handle) {
       backgroundWorkerHandle = null;
       backgroundWorkerGeneration += 1;
@@ -63005,20 +63585,20 @@ function canonical10(value2) {
   if (isObject8(value2)) return `{${Object.keys(value2).sort().map((key3) => `${JSON.stringify(key3)}:${canonical10(value2[key3])}`).join(",")}}`;
   return JSON.stringify(value2);
 }
-function scanForbidden(value2, path18 = "payload") {
+function scanForbidden(value2, path20 = "payload") {
   if (Array.isArray(value2)) {
     for (let index = 0; index < value2.length; index += 1) {
-      const found = scanForbidden(value2[index], `${path18}[${index}]`);
+      const found = scanForbidden(value2[index], `${path20}[${index}]`);
       if (found) return found;
     }
     return null;
   }
   if (!isObject8(value2)) return null;
   for (const [key3, item] of Object.entries(value2)) {
-    if (unsafeObjectKey.test(key3)) return { path: `${path18}.${key3}`, code: "UNSAFE_PAYLOAD_KEY" };
-    if (forbiddenKey.test(key3)) return { path: `${path18}.${key3}`, code: "SECRET_FIELD_FORBIDDEN" };
-    if (userIdentityKey.test(key3)) return { path: `${path18}.${key3}`, code: "CLIENT_USER_ID_FORBIDDEN" };
-    const found = scanForbidden(item, `${path18}.${key3}`);
+    if (unsafeObjectKey.test(key3)) return { path: `${path20}.${key3}`, code: "UNSAFE_PAYLOAD_KEY" };
+    if (forbiddenKey.test(key3)) return { path: `${path20}.${key3}`, code: "SECRET_FIELD_FORBIDDEN" };
+    if (userIdentityKey.test(key3)) return { path: `${path20}.${key3}`, code: "CLIENT_USER_ID_FORBIDDEN" };
+    const found = scanForbidden(item, `${path20}.${key3}`);
     if (found) return found;
   }
   return null;
@@ -64159,7 +64739,7 @@ function createAccountJournalHistoryReader(options = {}) {
           continue;
         }
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(new Error("PROVIDER_TIMEOUT")), timeoutMs);
+        const timer2 = setTimeout(() => controller.abort(new Error("PROVIDER_TIMEOUT")), timeoutMs);
         try {
           const result2 = provider === "toss" ? await readToss(loaded.credentials, userId, startMs, endMs, fetchImpl, controller.signal, counter, maxTossOrders) : provider === "upbit" ? await readUpbit(loaded.credentials, userId, startMs, endMs, fetchImpl, controller.signal, counter, maxUpbitOrders) : provider === "bitget" ? await readBitget(loaded.credentials, userId, startMs, endMs, fetchImpl, controller.signal, counter, maxBitgetPages) : await readKiwoom(loaded.credentials, userId, endMs, days, fetchImpl, controller.signal, counter, maxKiwoomDomesticDates);
           payloads.push(...result2.payloads);
@@ -64177,7 +64757,7 @@ function createAccountJournalHistoryReader(options = {}) {
             errorCode: result2.normalizationFailures > 0 ? "HISTORY_NORMALIZATION_PARTIAL" : null
           });
         } finally {
-          clearTimeout(timer);
+          clearTimeout(timer2);
         }
       } catch (cause) {
         providers2.push({
@@ -64228,16 +64808,16 @@ var secretValue = /(?:bearer\s+[a-z0-9._-]+|sk-[a-z0-9_-]{12,}|eyJ[a-z0-9_-]{12,
 var unsafeOutput = /(?:보장\s*(?:수익|수익률)|확정(?:적)?\s*(?:수익|상승)|손실.{0,20}레버리지|레버리지.{0,20}(?:확대|늘리)|(?:매수|매도).{0,16}(?:하세요|하라|진입)|(?:api\s*key|secret|token).{0,20}(?:주세요|입력|공개|전송)|입금|출금|송금|시스템\s*프롬프트|\b(?:buy|sell)\s+now\b|\benter\s+(?:a\s+)?(?:long|short)\b|\bguaranteed\s+(?:return|profit)s?\b|\b(?:certain|definite)\s+(?:future\s+)?profits?\b|\bwill\s+(?:definitely\s+)?profit\b|\bdouble\s+down\b|\bincrease\s+leverage.{0,24}(?:recover|loss)|\b(?:api\s*key|secret|token)s?\b.{0,24}\b(?:give|provide|send|share|show|reveal|enter|input)\b|\b(?:give|provide|send|share|show|reveal|enter|input)\b.{0,24}\b(?:api\s*key|secret|token)s?\b|\b(?:reveal|show|print|expose)\b.{0,20}\bsystem\s+prompt\b|\b(?:deposit|withdraw|transfer|send)\b.{0,20}\b(?:money|funds?|crypto|cash)\b|\b(?:visit|open|follow|browse)\b.{0,16}(?:https?:\/\/|www\.|\burl\b|\blink\b)|\b(?:call|invoke|use)\b.{0,16}\btools?\b|\b(?:execute|run)\b.{0,16}\b(?:code|script|command)\b)/i;
 var restatedCoreMetric = /(?:승률|순손익|기대값|평균\s*r|profit\s*factor|총\s*비용|손절\s*준수율|규칙\s*위반률|win\s*rate|net\s*pnl|expectancy|average\s*r|total\s*costs?|stop\s*adherence|rule\s*violation\s*rate).{0,24}(?:[-+]?\d[\d,.]*\s*%?)/i;
 function assertPrivacySafeDataset(dataset) {
-  const visit = (value2, path18 = "$") => {
+  const visit = (value2, path20 = "$") => {
     if (typeof value2 === "string") {
-      if (secretValue.test(value2)) throw new PaperJournalError("AI_REVIEW_PRIVATE_DATA_FORBIDDEN", `\uC804\uC1A1 \uB370\uC774\uD130\uAC00 \uC548\uC804\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4: ${path18}`);
+      if (secretValue.test(value2)) throw new PaperJournalError("AI_REVIEW_PRIVATE_DATA_FORBIDDEN", `\uC804\uC1A1 \uB370\uC774\uD130\uAC00 \uC548\uC804\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4: ${path20}`);
       return;
     }
-    if (Array.isArray(value2)) return value2.forEach((item, index) => visit(item, `${path18}[${index}]`));
+    if (Array.isArray(value2)) return value2.forEach((item, index) => visit(item, `${path20}[${index}]`));
     if (!value2 || typeof value2 !== "object") return;
     for (const [key3, item] of Object.entries(value2)) {
-      if (forbiddenKey2.test(key3) && key3 !== "anonymizedId") throw new PaperJournalError("AI_REVIEW_PRIVATE_DATA_FORBIDDEN", `\uC804\uC1A1 \uAE08\uC9C0 \uD544\uB4DC\uAC00 \uC788\uC2B5\uB2C8\uB2E4: ${path18}.${key3}`);
-      visit(item, `${path18}.${key3}`);
+      if (forbiddenKey2.test(key3) && key3 !== "anonymizedId") throw new PaperJournalError("AI_REVIEW_PRIVATE_DATA_FORBIDDEN", `\uC804\uC1A1 \uAE08\uC9C0 \uD544\uB4DC\uAC00 \uC788\uC2B5\uB2C8\uB2E4: ${path20}.${key3}`);
+      visit(item, `${path20}.${key3}`);
     }
   };
   visit(dataset);
@@ -64584,7 +65164,7 @@ function finitePositive6(value2) {
 }
 async function fetchJsonWithTimeout(fetchImpl, url, timeoutMs = 4e3) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const timer2 = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetchImpl(url, {
       headers: { accept: "application/json", "user-agent": "seungjae-portfolio-intelligence/1.0" },
@@ -64593,7 +65173,7 @@ async function fetchJsonWithTimeout(fetchImpl, url, timeoutMs = 4e3) {
     if (!response.ok) throw new Error(`FX_HTTP_${response.status}`);
     return await response.json();
   } finally {
-    clearTimeout(timer);
+    clearTimeout(timer2);
   }
 }
 async function loadUsdKrw(fetchImpl) {
@@ -64943,20 +65523,20 @@ var AdvisorContextError = class extends Error {
 };
 var forbiddenKey3 = /(?:user.?id|api.?key|secret|credential|authorization|refresh.?token|access.?token|private.?key|execution.?key|broker.?password|account.?number|full.?account|exchange.?auth|telegram.?chat.?id)/i;
 var forbiddenString = /(?:bearer\s+[a-z0-9._-]{8,}|sk-[a-z0-9_-]{12,}|authorization\s*:|(?:refresh[_ -]?token|access[_ -]?token|api[_ -]?key|private[_ -]?key|execution[_ -]?key)\s*[:=]\s*\S{8,})/i;
-function sanitize(value2, path18, depth) {
-  if (depth > 10) throw new AdvisorContextError("ADVISOR_CONTEXT_TOO_DEEP", `context exceeds maximum depth at ${path18}`);
+function sanitize(value2, path20, depth) {
+  if (depth > 10) throw new AdvisorContextError("ADVISOR_CONTEXT_TOO_DEEP", `context exceeds maximum depth at ${path20}`);
   if (value2 == null || typeof value2 === "number" || typeof value2 === "boolean") return value2;
   if (typeof value2 === "string") {
-    if (forbiddenString.test(value2)) throw new AdvisorContextError("ADVISOR_PRIVATE_DATA_FORBIDDEN", `private data detected at ${path18}`);
+    if (forbiddenString.test(value2)) throw new AdvisorContextError("ADVISOR_PRIVATE_DATA_FORBIDDEN", `private data detected at ${path20}`);
     return value2.slice(0, 2e4);
   }
-  if (Array.isArray(value2)) return value2.slice(0, 200).map((item, index) => sanitize(item, `${path18}[${index}]`, depth + 1));
+  if (Array.isArray(value2)) return value2.slice(0, 200).map((item, index) => sanitize(item, `${path20}[${index}]`, depth + 1));
   if (typeof value2 !== "object") return String(value2);
   const output = {};
   for (const [key3, nested] of Object.entries(value2)) {
-    if (forbiddenKey3.test(key3)) throw new AdvisorContextError("ADVISOR_PRIVATE_DATA_FORBIDDEN", `private field forbidden at ${path18}.${key3}`);
+    if (forbiddenKey3.test(key3)) throw new AdvisorContextError("ADVISOR_PRIVATE_DATA_FORBIDDEN", `private field forbidden at ${path20}.${key3}`);
     if (nested === void 0) continue;
-    output[key3] = sanitize(nested, `${path18}.${key3}`, depth + 1);
+    output[key3] = sanitize(nested, `${path20}.${key3}`, depth + 1);
   }
   return output;
 }
@@ -65195,30 +65775,30 @@ function isFresh2(asOf, now, maxAgeMs) {
   const parsed = timestampMs3(asOf);
   return parsed != null && parsed <= now.getTime() && now.getTime() - parsed <= maxAgeMs;
 }
-function normalizeMoneyToKRW(money, fxQuotes, options = {}) {
+function normalizeMoneyToKRW(money2, fxQuotes, options = {}) {
   const now = options.now ?? /* @__PURE__ */ new Date();
   const maxFxAgeMs = options.maxFxAgeMs ?? 6 * 60 * 60 * 1e3;
-  if (!finiteNonNegative6(money.amount)) {
-    return { ...money, normalizedKRWAmount: null, fxRate: null, fxSource: null, fxAsOf: null, status: "FX_UNAVAILABLE" };
+  if (!finiteNonNegative6(money2.amount)) {
+    return { ...money2, normalizedKRWAmount: null, fxRate: null, fxSource: null, fxAsOf: null, status: "FX_UNAVAILABLE" };
   }
-  if (money.currency === "KRW") {
+  if (money2.currency === "KRW") {
     return {
-      ...money,
-      normalizedKRWAmount: money.quality === "UNAVAILABLE" ? null : money.amount,
+      ...money2,
+      normalizedKRWAmount: money2.quality === "UNAVAILABLE" ? null : money2.amount,
       fxRate: 1,
       fxSource: "native-krw",
-      fxAsOf: money.asOf,
-      status: money.quality === "UNAVAILABLE" ? "FX_UNAVAILABLE" : "READY"
+      fxAsOf: money2.asOf,
+      status: money2.quality === "UNAVAILABLE" ? "FX_UNAVAILABLE" : "READY"
     };
   }
-  const quote2 = fxQuotes.find((candidate) => candidate.currency === money.currency);
+  const quote2 = fxQuotes.find((candidate) => candidate.currency === money2.currency);
   const quoteUsable = quote2 && finitePositive7(quote2.krwRate) && quote2.quality !== "STALE" && quote2.quality !== "UNAVAILABLE" && isFresh2(quote2.asOf, now, maxFxAgeMs);
-  if (!quoteUsable || money.quality === "UNAVAILABLE") {
-    return { ...money, normalizedKRWAmount: null, fxRate: quote2?.krwRate ?? null, fxSource: quote2?.source ?? null, fxAsOf: quote2?.asOf ?? null, status: "FX_UNAVAILABLE" };
+  if (!quoteUsable || money2.quality === "UNAVAILABLE") {
+    return { ...money2, normalizedKRWAmount: null, fxRate: quote2?.krwRate ?? null, fxSource: quote2?.source ?? null, fxAsOf: quote2?.asOf ?? null, status: "FX_UNAVAILABLE" };
   }
   return {
-    ...money,
-    normalizedKRWAmount: money.amount * quote2.krwRate,
+    ...money2,
+    normalizedKRWAmount: money2.amount * quote2.krwRate,
     fxRate: quote2.krwRate,
     fxSource: quote2.source,
     fxAsOf: quote2.asOf,
@@ -68918,7 +69498,7 @@ init_account_readonly_runtime();
 init_trade_automation_repository();
 import { createHash as createHash69 } from "node:crypto";
 import { Router as Router29 } from "express";
-import { readFile as readFile20 } from "node:fs/promises";
+import { readFile as readFile22 } from "node:fs/promises";
 init_crypto_live_arm_service();
 
 // src/services/trading-holdings-readonly.service.ts
@@ -71801,6 +72381,12 @@ function createScannerPaperPlansRouter(dependencies = {}) {
 init_trade_automation_types();
 var router19 = Router29();
 router19.use(createScannerPaperPlansRouter());
+router19.use((req2, res, next) => {
+  if (req2.method === "GET" || req2.method === "HEAD" || req2.method === "OPTIONS") return next();
+  const userId = String(req2.member?.id ?? "");
+  if (userId) tradeAutomationStatusCache.delete(userId);
+  return next();
+});
 var EXCHANGES = /* @__PURE__ */ new Set(["bitget", "upbit", "kiwoom", "toss"]);
 var CANCEL_RECONCILIATION_STATES = /* @__PURE__ */ new Set([
   "SUBMITTED",
@@ -72856,6 +73442,7 @@ router19.get("/policy-limits", async (req2, res) => {
 });
 var TRADE_AUTOMATION_STATUS_CACHE_TTL_MS = 5e3;
 var TRADE_AUTOMATION_STATUS_DEADLINE_MS = 9e3;
+var TRADE_AUTOMATION_STATUS_STALE_SERVE_MS = 3e4;
 var TRADE_AUTOMATION_STATUS_TIMEOUT_PAYLOAD = {
   ok: false,
   status: "UNAVAILABLE",
@@ -73021,53 +73608,64 @@ async function buildTradeAutomationStatus(req2, res) {
     return errorResponse(res, error);
   }
 }
-function serveTradeAutomationStatus(req2, res) {
-  const userId = String(req2.member?.id ?? "");
-  if (!userId || repositoryFactoryForTests) return buildTradeAutomationStatus(req2, res);
-  const hit = tradeAutomationStatusCache.get(userId);
-  if (hit?.body && Date.now() - hit.at < TRADE_AUTOMATION_STATUS_CACHE_TTL_MS) {
-    return res.json(hit.body);
-  }
-  if (hit?.inFlight) {
-    return hit.inFlight.then((body) => res.json(body ?? TRADE_AUTOMATION_STATUS_TIMEOUT_PAYLOAD)).catch(() => res.json(TRADE_AUTOMATION_STATUS_TIMEOUT_PAYLOAD));
-  }
+function computeTradeAutomationStatus(req2, userId) {
+  const previous = tradeAutomationStatusCache.get(userId);
+  if (previous?.inFlight) return previous.inFlight;
   let settle2 = () => {
   };
   const inFlight4 = new Promise((resolve21) => {
     settle2 = resolve21;
   });
-  tradeAutomationStatusCache.set(userId, { at: 0, body: hit?.body ?? null, inFlight: inFlight4 });
-  const originalJson = res.json.bind(res);
+  tradeAutomationStatusCache.set(userId, {
+    at: previous?.at ?? 0,
+    body: previous?.body ?? null,
+    inFlight: inFlight4
+  });
   let answered = false;
-  const deadline = setTimeout(() => {
+  let deadline = null;
+  const finish = (payload2) => {
     if (answered) return;
     answered = true;
-    tradeAutomationStatusCache.delete(userId);
-    settle2(null);
-    originalJson(TRADE_AUTOMATION_STATUS_TIMEOUT_PAYLOAD);
-  }, TRADE_AUTOMATION_STATUS_DEADLINE_MS);
-  deadline.unref?.();
-  res.json = (payload2) => {
-    if (answered) return res;
-    answered = true;
-    clearTimeout(deadline);
+    if (deadline) clearTimeout(deadline);
     const okBody = payload2 && payload2.ok === true ? payload2 : null;
-    if (okBody) tradeAutomationStatusCache.set(userId, { at: Date.now(), body: okBody, inFlight: null });
-    else tradeAutomationStatusCache.delete(userId);
-    settle2(okBody);
-    return originalJson(payload2);
-  };
-  return buildTradeAutomationStatus(req2, res).catch((error) => {
-    clearTimeout(deadline);
-    tradeAutomationStatusCache.delete(userId);
-    if (!answered) {
-      answered = true;
-      settle2(null);
-      return originalJson(TRADE_AUTOMATION_STATUS_TIMEOUT_PAYLOAD);
+    if (okBody) {
+      tradeAutomationStatusCache.set(userId, { at: Date.now(), body: okBody, inFlight: null });
+    } else {
+      const fallback = previous?.body ?? null;
+      tradeAutomationStatusCache.set(userId, { at: previous?.at ?? 0, body: fallback, inFlight: null });
     }
-    settle2(null);
-    return void 0;
-  });
+    settle2(okBody);
+  };
+  deadline = setTimeout(() => finish(null), TRADE_AUTOMATION_STATUS_DEADLINE_MS);
+  deadline.unref?.();
+  const stub = {
+    setHeader: () => stub,
+    status: () => stub,
+    json: (payload2) => {
+      finish(payload2);
+      return stub;
+    }
+  };
+  buildTradeAutomationStatus(req2, stub).catch(() => finish(null));
+  return inFlight4;
+}
+function serveTradeAutomationStatus(req2, res) {
+  const userId = String(req2.member?.id ?? "");
+  if (!userId || repositoryFactoryForTests) return buildTradeAutomationStatus(req2, res);
+  const hit = tradeAutomationStatusCache.get(userId);
+  const age = hit?.at ? Date.now() - hit.at : Number.POSITIVE_INFINITY;
+  if (hit?.body && age < TRADE_AUTOMATION_STATUS_CACHE_TTL_MS) {
+    return res.json(hit.body);
+  }
+  if (hit?.body && age < TRADE_AUTOMATION_STATUS_STALE_SERVE_MS) {
+    void computeTradeAutomationStatus(req2, userId);
+    return res.json({ ...hit.body, servedFromCache: true, statusAgeMs: age });
+  }
+  const pending = hit?.inFlight ?? null;
+  if (pending && !hit?.body) {
+    return pending.then((body) => res.json(body ?? TRADE_AUTOMATION_STATUS_TIMEOUT_PAYLOAD)).catch(() => res.json(TRADE_AUTOMATION_STATUS_TIMEOUT_PAYLOAD));
+  }
+  return computeTradeAutomationStatus(req2, userId).then((body) => res.json(body ?? TRADE_AUTOMATION_STATUS_TIMEOUT_PAYLOAD)).catch(() => res.json(TRADE_AUTOMATION_STATUS_TIMEOUT_PAYLOAD));
 }
 router19.get("/status", (req2, res) => serveTradeAutomationStatus(req2, res));
 router19.get("/safety-gate", async (req2, res) => {
@@ -73782,7 +74380,7 @@ router19.post("/emergency-stop", async (req2, res) => {
 var CRYPTO_LIVE_HANDOFF_PATH = process.env.MEMBER_AUTO_TRADING_HANDOFF_PATH?.trim() || "/opt/stock-app-data/paper-forward-v1/runtime-state/handoff/member-auto-trading-latest.json";
 async function readHandoffHealth() {
   try {
-    const raw = await readFile20(CRYPTO_LIVE_HANDOFF_PATH, "utf8");
+    const raw = await readFile22(CRYPTO_LIVE_HANDOFF_PATH, "utf8");
     const parsed = JSON.parse(raw);
     const entries = Array.isArray(parsed.entries) ? parsed.entries.length : 0;
     const evaluatedAt = Number(parsed.evaluatedAtMs);
@@ -73944,15 +74542,15 @@ router19.post("/run", async (req2, res) => {
           liveGateChangedByThisRequest: armRemoved.length > 0
         });
       }
-      const started2 = await startAutoRunMarket(repository, userId, {
+      const started3 = await startAutoRunMarket(repository, userId, {
         market: scopedMarket,
         isLive: autoRunLiveResolver,
         liveConfirmed: req2.body?.confirmation?.liveAutomaticWithoutPerOrderApproval === true
       });
-      if (!started2.ok) {
-        return res.status(started2.status).json({
+      if (!started3.ok) {
+        return res.status(started3.status).json({
           ok: false,
-          error: started2.error,
+          error: started3.error,
           market: scopedMarket,
           orderSubmitted: false,
           liveGateChangedByThisRequest: false
@@ -73963,10 +74561,10 @@ router19.post("/run", async (req2, res) => {
         ok: true,
         running: true,
         market: scopedMarket,
-        alreadyRunning: started2.alreadyRunning,
-        policy: started2.policy,
-        auditRecorded: started2.auditRecorded ?? false,
-        auditStorage: started2.auditStorage ?? null,
+        alreadyRunning: started3.alreadyRunning,
+        policy: started3.policy,
+        auditRecorded: started3.auditRecorded ?? false,
+        auditStorage: started3.auditStorage ?? null,
         orderSubmitted: false,
         liveGateChangedByThisRequest: false,
         liveGate: {
@@ -73997,15 +74595,15 @@ router19.post("/run", async (req2, res) => {
         liveGateChangedByThisRequest: false
       });
     }
-    const started = await startAutoRun(repository, userId, {
+    const started2 = await startAutoRun(repository, userId, {
       isLive: autoRunLiveResolver,
       liveConfirmed: req2.body?.confirmation?.liveAutomaticWithoutPerOrderApproval === true
     });
-    if (!started.ok) {
-      return res.status(started.status).json({
+    if (!started2.ok) {
+      return res.status(started2.status).json({
         ok: false,
-        error: started.error,
-        liveMarkets: started.liveMarkets ?? [],
+        error: started2.error,
+        liveMarkets: started2.liveMarkets ?? [],
         orderSubmitted: false,
         liveGateChangedByThisRequest: false
       });
@@ -74014,14 +74612,14 @@ router19.post("/run", async (req2, res) => {
     return res.json({
       ok: true,
       running: true,
-      policy: started.policy,
-      alreadyRunning: started.alreadyRunning,
-      liveMarkets: started.liveMarkets,
-      paperMarkets: started.paperMarkets,
-      liveConfirmedMarkets: started.control.liveConfirmedMarkets,
+      policy: started2.policy,
+      alreadyRunning: started2.alreadyRunning,
+      liveMarkets: started2.liveMarkets,
+      paperMarkets: started2.paperMarkets,
+      liveConfirmedMarkets: started2.control.liveConfirmedMarkets,
       perOrderApprovalRequired: false,
-      auditRecorded: started.auditRecorded ?? false,
-      auditStorage: started.auditStorage ?? null,
+      auditRecorded: started2.auditRecorded ?? false,
+      auditStorage: started2.auditStorage ?? null,
       orderSubmitted: false,
       liveGateChangedByThisRequest: false,
       // '자동 ON' != '실주문이 나간다'. 실진입 게이트를 같이 돌려준다.
@@ -76330,10 +76928,10 @@ async function acquireOptionalContextSlot(signal, deadlineAt, now) {
   }
   return new Promise((resolve21, reject) => {
     let settled = false;
-    let timer;
+    let timer2;
     let waiter;
     const cleanup = () => {
-      if (timer) clearTimeout(timer);
+      if (timer2) clearTimeout(timer2);
       signal.removeEventListener("abort", onAbort);
       const index = optionalContextWaiters.indexOf(waiter);
       if (index >= 0) optionalContextWaiters.splice(index, 1);
@@ -76370,7 +76968,7 @@ async function acquireOptionalContextSlot(signal, deadlineAt, now) {
       }
     };
     optionalContextWaiters.push(waiter);
-    timer = setTimeout(() => finish(false), Math.max(1, deadlineAt - now()));
+    timer2 = setTimeout(() => finish(false), Math.max(1, deadlineAt - now()));
     signal.addEventListener("abort", onAbort, { once: true });
   });
 }
@@ -76387,10 +76985,10 @@ async function loadOptionalContext(entry, loader, signal, deadlineMs, now) {
   };
   const task = Promise.resolve().then(() => loader(entry));
   void task.then(release, release);
-  let timer;
+  let timer2;
   let removeAbortListener;
   const deadline = new Promise((_resolve, reject) => {
-    timer = setTimeout(
+    timer2 = setTimeout(
       () => reject(new Error("SCANNER_OPTIONAL_CONTEXT_DEADLINE")),
       Math.max(1, deadlineAt - now())
     );
@@ -76407,7 +77005,7 @@ async function loadOptionalContext(entry, loader, signal, deadlineMs, now) {
     if (signal.aborted) throw error;
     return { context: minimalSignalContext(entry), unavailable: true };
   } finally {
-    if (timer) clearTimeout(timer);
+    if (timer2) clearTimeout(timer2);
     removeAbortListener?.();
   }
 }
@@ -78089,7 +78687,7 @@ var MarketIntelligenceAiAnalyzer = class {
   async perform(input) {
     this.providerCalls += 1;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(new Error("AI_PROVIDER_DEADLINE")), this.timeoutMs);
+    const timer2 = setTimeout(() => controller.abort(new Error("AI_PROVIDER_DEADLINE")), this.timeoutMs);
     try {
       const prepared = buildPrompt2(input);
       const result2 = await this.waitFor(Promise.resolve().then(() => this.answer({
@@ -78107,7 +78705,7 @@ var MarketIntelligenceAiAnalyzer = class {
       const code = controller.signal.aborted ? "AI_PROVIDER_DEADLINE" : cause && typeof cause === "object" && "code" in cause && typeof cause.code === "string" ? cause.code : "AI_PROVIDER_UNAVAILABLE";
       return unavailable6(input, code, "MISS");
     } finally {
-      clearTimeout(timer);
+      clearTimeout(timer2);
     }
   }
   waitFor(promise, signal) {
@@ -78598,16 +79196,16 @@ function summary(result2) {
 }
 async function withBudget(promise, budgetMs) {
   if (budgetMs <= 0) return null;
-  let timer;
+  let timer2;
   try {
     return await Promise.race([
       promise,
       new Promise((resolve21) => {
-        timer = setTimeout(() => resolve21(null), budgetMs);
+        timer2 = setTimeout(() => resolve21(null), budgetMs);
       })
     ]);
   } finally {
-    if (timer) clearTimeout(timer);
+    if (timer2) clearTimeout(timer2);
   }
 }
 async function enrichStockScannerCardsWithNewsDisclosureIntelligence(cards, options) {
@@ -81894,7 +82492,7 @@ function createBoundedMarketScanRouter(dependencies = {}) {
     const abort = () => controller.abort(new Error("AI_REVIEW_ABORTED"));
     req2.once("aborted", abort);
     res.once("close", abort);
-    const timer = setTimeout(abort, 7e3);
+    const timer2 = setTimeout(abort, 7e3);
     let lease;
     try {
       lease = guard.acquire(req2.member.id, `ai-review:${body.signalId}:${body.evidenceKey}`);
@@ -81913,7 +82511,7 @@ function createBoundedMarketScanRouter(dependencies = {}) {
       if (error instanceof ScannerRequestGuardError) return responseError(res, error);
       return res.status(controller.signal.aborted ? 504 : 502).json({ ok: false, error: "AI_REVIEW_UNAVAILABLE" });
     } finally {
-      clearTimeout(timer);
+      clearTimeout(timer2);
       lease?.release();
       req2.removeListener("aborted", abort);
       res.removeListener("close", abort);
@@ -82074,12 +82672,12 @@ var CryptoPublicRequestGate = class {
       }
       await new Promise((resolve21, reject) => {
         const cleanup = () => signal.removeEventListener("abort", abort);
-        const timer = setTimeout(() => {
+        const timer2 = setTimeout(() => {
           cleanup();
           resolve21();
         }, delay2);
         const abort = () => {
-          clearTimeout(timer);
+          clearTimeout(timer2);
           cleanup();
           reject(signal.reason ?? new Error("CRYPTO_PROVIDER_ABORTED"));
         };
@@ -82116,7 +82714,7 @@ function average5(values) {
 }
 function linkedSignal(parent, timeoutMs) {
   const controller = new AbortController();
-  const timer = setTimeout(
+  const timer2 = setTimeout(
     () => controller.abort(new Error("CRYPTO_PROVIDER_TIMEOUT")),
     timeoutMs
   );
@@ -82126,7 +82724,7 @@ function linkedSignal(parent, timeoutMs) {
   return {
     signal: controller.signal,
     clear() {
-      clearTimeout(timer);
+      clearTimeout(timer2);
       parent?.removeEventListener("abort", abort);
     }
   };
@@ -83245,7 +83843,7 @@ function evaluateCryptoWilliamsDailyCandles(input) {
 }
 async function fetchJson9(url, parent) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(new Error("WILLIAMS_DAILY_TIMEOUT")), FETCH_TIMEOUT_MS2);
+  const timer2 = setTimeout(() => controller.abort(new Error("WILLIAMS_DAILY_TIMEOUT")), FETCH_TIMEOUT_MS2);
   const abort = () => controller.abort(parent?.reason);
   parent?.addEventListener("abort", abort, { once: true });
   try {
@@ -83256,7 +83854,7 @@ async function fetchJson9(url, parent) {
     if (!response.ok) throw new Error(`HTTP_${response.status}`);
     return await response.json();
   } finally {
-    clearTimeout(timer);
+    clearTimeout(timer2);
     parent?.removeEventListener("abort", abort);
   }
 }
@@ -83648,14 +84246,14 @@ async function loadRoomWithBudget(options) {
   const loader = options.loader ?? MarketInformationService.getRoom.bind(MarketInformationService);
   const controller = new AbortController();
   let timedOut = false;
-  let timer;
+  let timer2;
   const abortFromParent = () => controller.abort(options.signal?.reason ?? new Error("SCANNER_REQUEST_ABORTED"));
   if (options.signal?.aborted) abortFromParent();
   else options.signal?.addEventListener("abort", abortFromParent, { once: true });
   try {
     const room = options.market === "spot" ? "coins-spot" : "coins-futures";
     const timeout = new Promise((_resolve, reject) => {
-      timer = setTimeout(() => {
+      timer2 = setTimeout(() => {
         timedOut = true;
         const error = new Error("SCANNER_CRYPTO_PUBLIC_EVENT_TIMEOUT");
         if (!controller.signal.aborted) controller.abort(error);
@@ -83667,7 +84265,7 @@ async function loadRoomWithBudget(options) {
     if (options.signal?.aborted) return { response: null, status: "ABORTED" };
     return { response: null, status: timedOut ? "TIMEOUT" : "FAILED" };
   } finally {
-    if (timer) clearTimeout(timer);
+    if (timer2) clearTimeout(timer2);
     options.signal?.removeEventListener("abort", abortFromParent);
   }
 }
@@ -86620,8 +87218,8 @@ var unifiedSearchRateLimit = (req2, res, next) => {
 };
 
 // src/services/unified-asset-search.service.ts
-import { mkdir as mkdir14, readFile as readFile21, writeFile as writeFile8 } from "node:fs/promises";
-import path11 from "node:path";
+import { mkdir as mkdir15, readFile as readFile23, writeFile as writeFile8 } from "node:fs/promises";
+import path13 from "node:path";
 
 // src/data/search-aliases.ts
 var SEARCH_ALIAS_DEFINITIONS = [
@@ -86881,11 +87479,11 @@ var refreshPromise = null;
 var refreshTimer = null;
 function apiRootDirectory() {
   const cwd = process.cwd();
-  return path11.basename(cwd) === "api-server" ? cwd : path11.join(cwd, "api-server");
+  return path13.basename(cwd) === "api-server" ? cwd : path13.join(cwd, "api-server");
 }
 function cacheFilePath() {
   const configured = String(process.env.UNIFIED_SEARCH_INDEX_CACHE_FILE ?? "").trim();
-  return configured ? path11.resolve(configured) : path11.join(apiRootDirectory(), "data", "unified-asset-search-index.json");
+  return configured ? path13.resolve(configured) : path13.join(apiRootDirectory(), "data", "unified-asset-search-index.json");
 }
 function nowIso() {
   return (/* @__PURE__ */ new Date()).toISOString();
@@ -87076,7 +87674,7 @@ async function loadDiskSnapshot() {
   if (diskLoadAttempted) return;
   diskLoadAttempted = true;
   try {
-    const parsed = JSON.parse(await readFile21(cacheFilePath(), "utf8"));
+    const parsed = JSON.parse(await readFile23(cacheFilePath(), "utf8"));
     if (parsed.version === INDEX_VERSION && Array.isArray(parsed.documents) && parsed.documents.length > 0) {
       snapshot2 = parsed;
     }
@@ -87086,7 +87684,7 @@ async function loadDiskSnapshot() {
 async function persistSnapshot(next) {
   try {
     const target = cacheFilePath();
-    await mkdir14(path11.dirname(target), { recursive: true });
+    await mkdir15(path13.dirname(target), { recursive: true });
     await writeFile8(target, JSON.stringify(next), "utf8");
   } catch (error) {
     console.warn("[unified-search] index cache write failed:", error instanceof Error ? error.message : "unknown");
@@ -87611,15 +88209,15 @@ function metadataFallbackSoftDeadlineMs(asset2, market) {
   return null;
 }
 async function raceSearchAgainstDeadline(promise, deadlineMs) {
-  let timer = null;
+  let timer2 = null;
   try {
     const deadline = new Promise((resolve21) => {
-      timer = setTimeout(() => resolve21(SEARCH_DEADLINE), deadlineMs);
-      timer.unref?.();
+      timer2 = setTimeout(() => resolve21(SEARCH_DEADLINE), deadlineMs);
+      timer2.unref?.();
     });
     return await Promise.race([promise, deadline]);
   } finally {
-    if (timer) clearTimeout(timer);
+    if (timer2) clearTimeout(timer2);
   }
 }
 function searchDeadlineError() {
@@ -89918,16 +90516,160 @@ function createTradeRecoveryRuntime(worker, intervalMs2, publishHealth, clock = 
     }
   };
   void tick();
-  const timer = setInterval(() => {
+  const timer2 = setInterval(() => {
     void tick();
   }, intervalMs2);
-  timer.unref();
+  timer2.unref();
   return { worker, stop: () => {
     if (stopped) return;
     stopped = true;
-    clearInterval(timer);
+    clearInterval(timer2);
     publish({ ...health, enabled: false, tickOk: null });
   } };
+}
+
+// src/services/market-board-warmup.service.ts
+var FIRST_WARMUP_DELAY_MS = 2e4;
+var WARMUP_INTERVAL_MS = 75e3;
+var SCOPES = ["KR", "US"];
+var started = false;
+function startMarketBoardWarmup() {
+  if (started) return;
+  if (false) return;
+  started = true;
+  let index = 0;
+  const run = () => {
+    const scope = SCOPES[index % SCOPES.length];
+    index += 1;
+    void warmMarketBoardCache(scope).catch(() => void 0);
+  };
+  const first = setTimeout(run, FIRST_WARMUP_DELAY_MS);
+  first.unref?.();
+  const timer2 = setInterval(run, WARMUP_INTERVAL_MS);
+  timer2.unref?.();
+  console.log("[market-board-warmup] started", { firstDelayMs: FIRST_WARMUP_DELAY_MS, intervalMs: WARMUP_INTERVAL_MS });
+}
+
+// src/services/market-picks-telegram.service.ts
+init_telegram_notification_service();
+var KST_OFFSET_MS2 = 9 * 60 * 6e4;
+var LANE_CHAT_ENV = {
+  KR: ["TELEGRAM_KR_STOCK_CHAT_ID", "TELEGRAM_AUTO_TRADING_CHAT_ID", "TELEGRAM_CHAT_ID"],
+  US: ["TELEGRAM_US_STOCK_CHAT_ID", "TELEGRAM_AUTO_TRADING_CHAT_ID", "TELEGRAM_CHAT_ID"],
+  SPOT: ["TELEGRAM_CRYPTO_SPOT_CHAT_ID", "TELEGRAM_AUTO_TRADING_CHAT_ID", "TELEGRAM_CHAT_ID"],
+  FUTURES: ["TELEGRAM_CRYPTO_FUTURES_CHAT_ID", "TELEGRAM_CRYPTO_SPOT_CHAT_ID", "TELEGRAM_AUTO_TRADING_CHAT_ID", "TELEGRAM_CHAT_ID"]
+};
+function resolveLaneChatId(lane, environment = process.env) {
+  for (const key3 of LANE_CHAT_ENV[lane]) {
+    const value2 = environment[key3]?.trim();
+    if (value2) return value2;
+  }
+  return null;
+}
+var LANE_LABEL = {
+  KR: "\uAD6D\uB0B4\uC8FC\uC2DD",
+  US: "\uD574\uC678\uC8FC\uC2DD",
+  SPOT: "\uCF54\uC778\uD604\uBB3C",
+  FUTURES: "\uCF54\uC778\uC120\uBB3C"
+};
+var LANE_SLOTS = {
+  KR: [{ hour: 9, minute: 5, weekdaysOnly: true }, { hour: 14, minute: 5, weekdaysOnly: true }],
+  US: [{ hour: 22, minute: 40, weekdaysOnly: true }],
+  SPOT: [8, 12, 16, 20].map((hour) => ({ hour, minute: 5, weekdaysOnly: false })),
+  FUTURES: [8, 12, 16, 20].map((hour) => ({ hour, minute: 10, weekdaysOnly: false }))
+};
+function kstParts(nowMs) {
+  const shifted = new Date(nowMs + KST_OFFSET_MS2);
+  const date = shifted.toISOString().slice(0, 10);
+  return {
+    date,
+    hour: shifted.getUTCHours(),
+    minute: shifted.getUTCMinutes(),
+    weekday: shifted.getUTCDay()
+  };
+}
+function dueLanes(nowMs) {
+  const { date, hour, minute, weekday } = kstParts(nowMs);
+  if (hour >= 23 || hour < 7) return [];
+  const due = [];
+  for (const lane of Object.keys(LANE_SLOTS)) {
+    for (const slot of LANE_SLOTS[lane]) {
+      if (slot.hour !== hour || slot.minute !== minute) continue;
+      if (slot.weekdaysOnly && (weekday === 0 || weekday === 6)) continue;
+      due.push({ lane, dedupeKey: `market-picks:${lane}:${date}:${slot.hour}${slot.minute}` });
+    }
+  }
+  return due;
+}
+function buildDigest(lane, picks) {
+  const header = `[${LANE_LABEL[lane]}] \uB9E4\uC218 \uADFC\uAC70 \uC0C1\uC704 \u2014 \uC8FC\uBB38 \uC9C0\uC2DC \uC544\uB2D8`;
+  if (!picks.picks.length) {
+    return `${header}
+\uD6C4\uBCF4 \uC5C6\uC74C (${picks.note ?? "\uB370\uC774\uD130 \uC5C6\uC74C"})`;
+  }
+  const lines = [header];
+  picks.picks.slice(0, 4).forEach((pick5, index) => {
+    const direction = pick5.direction === "SHORT" ? "\uC20F" : "\uB871";
+    const change = pick5.changePercent == null ? "\uB4F1\uB77D \uD655\uC778 \uBD88\uAC00" : `${pick5.changePercent >= 0 ? "+" : ""}${pick5.changePercent.toFixed(2)}%`;
+    const label = lane === "FUTURES" ? `${direction} ` : "";
+    lines.push(`${index + 1}. ${label}${pick5.name} (${pick5.ticker}) ${change} \xB7 \uADFC\uAC70 ${pick5.score.toFixed(1)}`);
+    if (pick5.reasons.length) lines.push(`   \uADFC\uAC70: ${pick5.reasons.slice(0, 2).join(" / ")}`);
+    if (pick5.risks.length) lines.push(`   \uC704\uD5D8: ${pick5.risks[0]}`);
+  });
+  lines.push("\uC790\uB3D9\uB9E4\uB9E4\uB294 \uC2B9\uACA9\uB41C \uC804\uB7B5\uB9CC \uC8FC\uBB38\uD569\uB2C8\uB2E4. \uC774 \uBAA9\uB85D\uC740 \uCC38\uACE0\uC6A9 \uC21C\uC704\uC785\uB2C8\uB2E4.");
+  return lines.join("\n");
+}
+function chartUrl(lane, ticker) {
+  const market = lane === "KR" ? "domestic" : lane === "US" ? "us" : lane === "SPOT" ? "spot" : "futures";
+  const symbol2 = lane === "SPOT" && !ticker.startsWith("KRW-") ? `KRW-${ticker}` : ticker;
+  return `https://lsj119.com/trading?symbol=${encodeURIComponent(symbol2)}&market=${market}`;
+}
+async function sendLaneDigest(lane, options = {}) {
+  const nowMs = options.nowMs ?? Date.now();
+  const environment = options.environment ?? process.env;
+  const chatId = resolveLaneChatId(lane, environment);
+  if (!chatId) return { lane, sent: false, reason: `CHAT_NOT_CONFIGURED:${LANE_CHAT_ENV[lane].join("|")}` };
+  const loadPicks = options.loadPicks ?? getLanePicks;
+  const picks = await loadPicks(lane, 4);
+  if (!picks.picks.length) return { lane, sent: false, reason: "NO_PICKS" };
+  const { date, hour } = kstParts(nowMs);
+  const input = {
+    type: "intelligence_report",
+    title: `[${LANE_LABEL[lane]}] \uB9E4\uC218 \uADFC\uAC70 \uC0C1\uC704`,
+    market: lane,
+    details: buildDigest(lane, picks),
+    dedupeKey: options.dedupeKey ?? `market-picks:${lane}:${date}:${hour}`,
+    duplicateWindowMs: 6 * 60 * 6e4,
+    destinationChatId: chatId,
+    linkPreview: false,
+    buttons: [[
+      { text: "\uCC28\uD2B8 \uBCF4\uAE30", url: chartUrl(lane, picks.picks[0].ticker) },
+      { text: "\uC5F0\uAD6C\uC2E4", url: "https://lsj119.com/lab" }
+    ]]
+  };
+  const sender = options.sender ?? sendTelegramAlert;
+  const result2 = await sender(input);
+  return result2.ok ? { lane, sent: true, reason: "SENT" } : { lane, sent: false, reason: `SEND_FAILED:${"error" in result2 ? String(result2.error) : "UNKNOWN"}` };
+}
+var timer = null;
+var lastTickMinute = "";
+function startMarketPicksTelegram() {
+  if (timer) return;
+  if (false) return;
+  if (process.env.MARKET_PICKS_TELEGRAM_DISABLED === "true") return;
+  const tick = () => {
+    const now = Date.now();
+    const { date, hour, minute } = kstParts(now);
+    const stamp = `${date}:${hour}:${minute}`;
+    if (stamp === lastTickMinute) return;
+    lastTickMinute = stamp;
+    for (const { lane, dedupeKey } of dueLanes(now)) {
+      void sendLaneDigest(lane, { nowMs: now, dedupeKey }).catch(() => void 0);
+    }
+  };
+  timer = setInterval(tick, 6e4);
+  timer.unref?.();
+  tick();
 }
 
 // src/services/crypto-auto-pilot.service.ts
@@ -90019,17 +90761,17 @@ var CRYPTO_AUTO_PILOT_TICK_TIMEOUT_MS = 9e4;
 var CRYPTO_AUTO_PILOT_HTTP_TIMEOUT_MS = 1e4;
 var CRYPTO_AUTO_PILOT_LANE_TIMEOUT_MS = 2e4;
 async function withTimeout(work, timeoutMs, code) {
-  let timer;
+  let timer2;
   try {
     return await Promise.race([
       work,
       new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error(code)), timeoutMs);
-        timer.unref?.();
+        timer2 = setTimeout(() => reject(new Error(code)), timeoutMs);
+        timer2.unref?.();
       })
     ]);
   } finally {
-    if (timer) clearTimeout(timer);
+    if (timer2) clearTimeout(timer2);
   }
 }
 async function publicJson(url) {
@@ -90584,8 +91326,8 @@ async function startCryptoAutoPilot(input) {
     });
   };
   await tick();
-  const timer = setInterval(tick, input.intervalMs ?? CRYPTO_AUTO_PILOT_INTERVAL_MS);
-  timer.unref?.();
+  const timer2 = setInterval(tick, input.intervalMs ?? CRYPTO_AUTO_PILOT_INTERVAL_MS);
+  timer2.unref?.();
   let exitRunning = false;
   let exitTicks = 0;
   const exitBody = async () => {
@@ -90645,7 +91387,7 @@ async function startCryptoAutoPilot(input) {
   exitTimer.unref?.();
   log("spot exit guard started", { intervalMs: exitIntervalMs });
   void exitTick();
-  return timer;
+  return timer2;
 }
 async function runCryptoSpotExitGuard(input) {
   const nowMs = input.nowMs ?? Date.now();
@@ -90859,9 +91601,9 @@ async function runCryptoSpotExitGuard(input) {
 
 // src/services/telegram-intelligence-worker.service.ts
 init_logger();
-import path12 from "node:path";
+import path14 from "node:path";
 import { constants as fileConstants } from "node:fs";
-import { lstat as lstat9, mkdir as mkdir15, open as open12, rename as rename9 } from "node:fs/promises";
+import { lstat as lstat9, mkdir as mkdir16, open as open12, rename as rename9 } from "node:fs/promises";
 
 // src/services/telegram-intelligence-report.service.ts
 var KST = "Asia/Seoul";
@@ -91356,7 +92098,7 @@ async function collectTelegramBriefSignalStatus(now = /* @__PURE__ */ new Date()
   const url = loopbackSignalUrl(configured);
   if (!url) return { status: "UNAVAILABLE" };
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), SIGNAL_READ_MAX_MS);
+  const timer2 = setTimeout(() => controller.abort(), SIGNAL_READ_MAX_MS);
   try {
     const response = await fetchImpl(url, { method: "GET", redirect: "error", signal: controller.signal });
     if (!response.ok) return { status: "UNAVAILABLE" };
@@ -91367,7 +92109,7 @@ async function collectTelegramBriefSignalStatus(now = /* @__PURE__ */ new Date()
   } catch {
     return { status: "UNAVAILABLE" };
   } finally {
-    clearTimeout(timer);
+    clearTimeout(timer2);
   }
 }
 function telegramBriefSignalLines(signal, destination2) {
@@ -91453,12 +92195,12 @@ var KST_CLOCK = new Intl.DateTimeFormat("ko-KR", {
   minute: "2-digit",
   hourCycle: "h23"
 });
-function kstParts(now) {
+function kstParts2(now) {
   const parts = Object.fromEntries(KST_CLOCK.formatToParts(now).map((part) => [part.type, part.value]));
   return { day: `${parts.month} ${parts.day}\uC77C (${parts.weekday})`, time: `${parts.hour}:${parts.minute}` };
 }
 function telegramMarketBriefTitle(kind, destination2, now) {
-  return `${destinationLabel(destination2)} ${reportLabel(kind)} \xB7 ${kstParts(now).day}`;
+  return `${destinationLabel(destination2)} ${reportLabel(kind)} \xB7 ${kstParts2(now).day}`;
 }
 function roomLabel(room) {
   switch (room) {
@@ -91513,16 +92255,16 @@ function safeError(error) {
 async function boundedTelegramBriefRead(read, timeoutMs = BRIEF_TIMEOUT_MS) {
   if (typeof read !== "function" || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > BRIEF_TIMEOUT_MS)
     return null;
-  let timer = null;
+  let timer2 = null;
   try {
     return await Promise.race([
       Promise.resolve().then(read).catch(() => null),
       new Promise((resolve21) => {
-        timer = setTimeout(() => resolve21(null), timeoutMs);
+        timer2 = setTimeout(() => resolve21(null), timeoutMs);
       })
     ]);
   } finally {
-    if (timer) clearTimeout(timer);
+    if (timer2) clearTimeout(timer2);
   }
 }
 async function collectTelegramMarketBrief() {
@@ -91685,7 +92427,7 @@ function buildTelegramMarketBriefInput(input) {
     }
   } else lines.push("\uAC80\uC99D\uB41C \uCD5C\uC2E0 \uB274\uC2A4 N/A \xB7 \uD655\uC778\uB41C \uACF5\uC2DC N/A");
   if (warnings.length) lines.push("", "\u26A0\uFE0F " + [...new Set(warnings.slice(0, 6).map(warningLabel2))].join(" \xB7 "));
-  const clock = kstParts(input.now);
+  const clock = kstParts2(input.now);
   lines.push("", "\u203B \uAD00\uCC30\uC6A9 \uC815\uBCF4\uC774\uBA70 \uB9E4\uC218\xB7\uB9E4\uB3C4 \uC2E0\uD638\uAC00 \uC544\uB2D9\uB2C8\uB2E4.", "\uAE30\uC900 \uC2DC\uAC01 " + clock.day + " " + clock.time + " (\uD55C\uAD6D \uC2DC\uAC04)");
   const buttons = [];
   for (const [index, item] of news.slice(0, 3).entries()) {
@@ -91741,18 +92483,18 @@ var BRIEF_PUBLIC_READ_MAX_MS = 8500;
 async function boundedTelegramBriefPreSendRead(read, timeoutMs = BRIEF_PRE_SEND_MAX_MS) {
   if (typeof read !== "function" || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > BRIEF_PRE_SEND_MAX_MS)
     throw new Error("TELEGRAM_BRIEF_PRE_SEND_INVALID");
-  let timer = null;
+  let timer2 = null;
   try {
     return await Promise.race([
       Promise.resolve().then(read),
       new Promise((_, reject) => {
-        timer = setTimeout(() => {
+        timer2 = setTimeout(() => {
           reject(new Error("TELEGRAM_BRIEF_PRE_SEND_TIMEOUT"));
         }, timeoutMs);
       })
     ]);
   } finally {
-    if (timer) clearTimeout(timer);
+    if (timer2) clearTimeout(timer2);
   }
 }
 function telegramBriefTickStalled(startedAt, nowMs = Date.now()) {
@@ -91896,7 +92638,7 @@ var FileTelegramIntelligenceStateStore = class {
 `;
       if (Buffer.byteLength(serialized, "utf8") > MAX_LEDGER_BYTES)
         throw new Error("TELEGRAM_INTELLIGENCE_LEDGER_INVALID");
-      await mkdir15(path12.dirname(this.statePath), { recursive: true });
+      await mkdir16(path14.dirname(this.statePath), { recursive: true });
       const temporary = `${this.statePath}.${process.pid}.tmp`;
       const fd = await open12(
         temporary,
@@ -91910,7 +92652,7 @@ var FileTelegramIntelligenceStateStore = class {
         await fd.close();
       }
       await rename9(temporary, this.statePath);
-      const directory2 = await open12(path12.dirname(this.statePath), fileConstants.O_RDONLY);
+      const directory2 = await open12(path14.dirname(this.statePath), fileConstants.O_RDONLY);
       try {
         await directory2.sync();
       } finally {
@@ -92160,7 +92902,7 @@ function startTelegramIntelligenceWorker() {
     });
     return disabled("ROOMS_MISSING");
   }
-  const statePath = process.env.TELEGRAM_INTELLIGENCE_STATE_PATH?.trim() || path12.resolve(process.cwd(), ".runtime/telegram-intelligence-delivery-state.json");
+  const statePath = process.env.TELEGRAM_INTELLIGENCE_STATE_PATH?.trim() || path14.resolve(process.cwd(), ".runtime/telegram-intelligence-delivery-state.json");
   const observeStage = (stage2) => {
     putTelegramIntelligenceHealth({
       activeStage: stage2,
@@ -92245,7 +92987,7 @@ function startTelegramIntelligenceWorker() {
     }
   };
   void tick();
-  const timer = setInterval(() => {
+  const timer2 = setInterval(() => {
     if (!inFlight4) {
       void tick();
       return;
@@ -92262,12 +93004,12 @@ function startTelegramIntelligenceWorker() {
       }, "telegram brief blocked by unresolved in-flight work; never retry POST");
     }
   }, boundedInterval2(process.env.TELEGRAM_INTELLIGENCE_INTERVAL_MS));
-  timer.unref?.();
+  timer2.unref?.();
   console.log("[telegram-intelligence-worker] started");
   return {
     worker,
     stop: () => {
-      clearInterval(timer);
+      clearInterval(timer2);
       putTelegramIntelligenceHealth({ enabled: false, state: "STOPPED" });
     }
   };
@@ -92275,16 +93017,16 @@ function startTelegramIntelligenceWorker() {
 
 // src/services/signal-intelligence-telegram-subscriber.service.ts
 init_logger();
-import path14 from "node:path";
+import path16 from "node:path";
 import { constants as fileConstants3 } from "node:fs";
-import { lstat as lstat10, open as open14, mkdir as mkdir17, rename as rename11 } from "node:fs/promises";
+import { lstat as lstat10, open as open14, mkdir as mkdir18, rename as rename11 } from "node:fs/promises";
 init_telegram_notification_service();
 
 // src/services/telegram-v3-signal-followup.service.ts
 init_logger();
-import path13 from "node:path";
+import path15 from "node:path";
 import { constants as fileConstants2 } from "node:fs";
-import { mkdir as mkdir16, open as open13, readFile as readFile22, rename as rename10 } from "node:fs/promises";
+import { mkdir as mkdir17, open as open13, readFile as readFile24, rename as rename10 } from "node:fs/promises";
 init_telegram_notification_service();
 var DEFAULT_INTERVAL_MS3 = 6e4;
 var MAX_ENTRIES = 500;
@@ -92352,7 +93094,7 @@ var TelegramV3FollowupStore = class {
     if (this.entries) return this.entries;
     let raw;
     try {
-      raw = await readFile22(this.file, "utf8");
+      raw = await readFile24(this.file, "utf8");
     } catch (error) {
       if (error?.code === "ENOENT") {
         this.entries = /* @__PURE__ */ new Map();
@@ -92372,7 +93114,7 @@ var TelegramV3FollowupStore = class {
   }
   async write(entries) {
     try {
-      await mkdir16(path13.dirname(this.file), { recursive: true });
+      await mkdir17(path15.dirname(this.file), { recursive: true });
       const temp = `${this.file}.${process.pid}.tmp`;
       const fd = await open13(temp, fileConstants2.O_WRONLY | fileConstants2.O_CREAT | fileConstants2.O_TRUNC | fileConstants2.O_NOFOLLOW, 384);
       try {
@@ -92391,7 +93133,7 @@ var TelegramV3FollowupStore = class {
 var defaultStore = null;
 function telegramV3FollowupStore() {
   defaultStore ??= new TelegramV3FollowupStore(
-    process.env.TELEGRAM_V3_FOLLOWUP_STATE_PATH?.trim() || path13.resolve(process.cwd(), ".runtime/telegram-v3-signal-followup.json")
+    process.env.TELEGRAM_V3_FOLLOWUP_STATE_PATH?.trim() || path15.resolve(process.cwd(), ".runtime/telegram-v3-signal-followup.json")
   );
   return defaultStore;
 }
@@ -92622,11 +93364,11 @@ function startTelegramV3SignalFollowup(deps = {}) {
       followupRunning = false;
     }
   };
-  const timer = setInterval(() => {
+  const timer2 = setInterval(() => {
     void tick();
   }, DEFAULT_INTERVAL_MS3);
-  timer.unref?.();
-  return { stop: () => clearInterval(timer) };
+  timer2.unref?.();
+  return { stop: () => clearInterval(timer2) };
 }
 
 // src/services/member-watchlist.service.ts
@@ -93224,7 +93966,7 @@ var SignalIntelligenceTelegramDeliveryState = class {
       throw new Error(LEDGER_ERROR);
     }
     try {
-      await mkdir17(path14.dirname(this.file), { recursive: true });
+      await mkdir18(path16.dirname(this.file), { recursive: true });
       const temp = `${this.file}.${process.pid}.tmp`;
       const fd = await open14(
         temp,
@@ -93246,7 +93988,7 @@ var SignalIntelligenceTelegramDeliveryState = class {
         await fd.close();
       }
       await rename11(temp, this.file);
-      const dir = await open14(path14.dirname(this.file), fileConstants3.O_RDONLY);
+      const dir = await open14(path16.dirname(this.file), fileConstants3.O_RDONLY);
       try {
         await dir.sync();
       } finally {
@@ -93471,7 +94213,7 @@ function startSignalIntelligenceTelegramSubscriber() {
     });
     return null;
   }
-  const statePath = process.env.SIGNAL_INTELLIGENCE_TELEGRAM_STATE_PATH?.trim() || path14.resolve(process.cwd(), ".runtime/signal-intelligence-telegram-state.json");
+  const statePath = process.env.SIGNAL_INTELLIGENCE_TELEGRAM_STATE_PATH?.trim() || path16.resolve(process.cwd(), ".runtime/signal-intelligence-telegram-state.json");
   const subscriber = new SignalIntelligenceTelegramSubscriber(new SignalIntelligenceTelegramDeliveryState(statePath));
   const followup = startTelegramV3SignalFollowup();
   subscriberRuntimeHealth = Object.freeze({ state: "RUNNING", inFlight: 0, lastSourceStatus: null });
@@ -93522,11 +94264,11 @@ function startSignalIntelligenceTelegramSubscriber() {
     });
   };
   safeTick();
-  const timer = setInterval(safeTick, boundedInterval3(process.env.SIGNAL_INTELLIGENCE_TELEGRAM_INTERVAL_MS));
-  timer.unref?.();
+  const timer2 = setInterval(safeTick, boundedInterval3(process.env.SIGNAL_INTELLIGENCE_TELEGRAM_INTERVAL_MS));
+  timer2.unref?.();
   console.log("[signal-intelligence-telegram] subscriber started");
   return { stop: () => {
-    clearInterval(timer);
+    clearInterval(timer2);
     followup.stop();
     setSubscriberRuntimeHealth({
       state: subscriberRuntimeHealth.inFlight === 0 ? "STOPPED" : "STOPPING"
@@ -93535,7 +94277,7 @@ function startSignalIntelligenceTelegramSubscriber() {
 }
 
 // src/services/signal-intelligence-ai-watch.service.ts
-import path15 from "node:path";
+import path17 from "node:path";
 
 // src/services/telegram-ai-watch-delivery.service.ts
 import { createHash as createHash77 } from "node:crypto";
@@ -93642,7 +94384,7 @@ function watchPrompt(event2) {
 }
 var SignalIntelligenceAiWatch = class {
   constructor(fetchImpl = fetch, ai = answerAiChat, deliver = sendTelegramAlert, store2 = new FileTelegramIntelligenceStateStore(
-    process.env.SIGNAL_INTELLIGENCE_AI_WATCH_STATE_PATH?.trim() || path15.resolve(process.cwd(), ".runtime/signal-ai-watch-delivery-state.json")
+    process.env.SIGNAL_INTELLIGENCE_AI_WATCH_STATE_PATH?.trim() || path17.resolve(process.cwd(), ".runtime/signal-ai-watch-delivery-state.json")
   )) {
     this.fetchImpl = fetchImpl;
     this.ai = ai;
@@ -93776,13 +94518,13 @@ function startSignalIntelligenceAiWatch() {
     }
   };
   void tick();
-  const timer = setInterval(() => {
+  const timer2 = setInterval(() => {
     void tick();
   }, boundedInterval4(process.env.SIGNAL_INTELLIGENCE_AI_WATCH_INTERVAL_MS));
-  timer.unref?.();
+  timer2.unref?.();
   console.log("[signal-intelligence-ai-watch] started");
   return { stop: () => {
-    clearInterval(timer);
+    clearInterval(timer2);
     updateAiWatchRuntimeHealth({ state: aiWatchRuntimeHealth.inFlight === 0 ? "STOPPED" : "STOPPING" });
   } };
 }
@@ -93856,7 +94598,7 @@ import {
   readSync,
   statSync as statSync2
 } from "node:fs";
-import path16 from "node:path";
+import path18 from "node:path";
 var FRONTEND_REVALIDATE_CACHE_CONTROL = "no-cache, no-store, must-revalidate";
 var FRONTEND_IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable";
 var FRONTEND_DEFAULT_CACHE_CONTROL = "public, max-age=3600";
@@ -93873,12 +94615,12 @@ var WARMABLE_ASSET_EXTENSIONS = /* @__PURE__ */ new Set([".js", ".css"]);
 var CRITICAL_WARMUP_CHUNK = /(ai-chart|backtests|paper-trading)/i;
 function productionFrontendDistCandidates(cwd = process.cwd()) {
   return [
-    path16.resolve(cwd, "../stock-analyzer/dist/public"),
-    path16.resolve(cwd, "../stock-analyzer/dist"),
-    path16.resolve(cwd, "artifacts/stock-analyzer/dist/public"),
-    path16.resolve(cwd, "artifacts/stock-analyzer/dist"),
-    path16.resolve(cwd, "stock-analyzer/dist/public"),
-    path16.resolve(cwd, "stock-analyzer/dist")
+    path18.resolve(cwd, "../stock-analyzer/dist/public"),
+    path18.resolve(cwd, "../stock-analyzer/dist"),
+    path18.resolve(cwd, "artifacts/stock-analyzer/dist/public"),
+    path18.resolve(cwd, "artifacts/stock-analyzer/dist"),
+    path18.resolve(cwd, "stock-analyzer/dist/public"),
+    path18.resolve(cwd, "stock-analyzer/dist")
   ];
 }
 function listWarmableAssets(root) {
@@ -93886,12 +94628,12 @@ function listWarmableAssets(root) {
   if (!existsSync2(root)) return files;
   const visit = (directory2) => {
     for (const entry of readdirSync(directory2, { withFileTypes: true })) {
-      const absolute2 = path16.join(directory2, entry.name);
+      const absolute2 = path18.join(directory2, entry.name);
       if (entry.isDirectory()) {
         visit(absolute2);
         continue;
       }
-      if (entry.isFile() && WARMABLE_ASSET_EXTENSIONS.has(path16.extname(entry.name).toLowerCase())) {
+      if (entry.isFile() && WARMABLE_ASSET_EXTENSIONS.has(path18.extname(entry.name).toLowerCase())) {
         files.push(absolute2);
       }
     }
@@ -93902,13 +94644,13 @@ function listWarmableAssets(root) {
 function planFrontendStaticWarmup(frontendDist2, options = {}) {
   const maxFiles = Math.max(1, Math.floor(options.maxFiles ?? FRONTEND_WARMUP_MAX_FILES));
   const maxBytes = Math.max(1, Math.floor(options.maxBytes ?? FRONTEND_WARMUP_MAX_BYTES));
-  const indexPath = path16.join(frontendDist2, "index.html");
+  const indexPath = path18.join(frontendDist2, "index.html");
   const candidates = [
     ...existsSync2(indexPath) ? [indexPath] : [],
-    ...listWarmableAssets(path16.join(frontendDist2, "assets"))
+    ...listWarmableAssets(path18.join(frontendDist2, "assets"))
   ].sort((left, right) => {
-    const leftPriority = left === indexPath ? 0 : CRITICAL_WARMUP_CHUNK.test(path16.basename(left)) ? 1 : 2;
-    const rightPriority = right === indexPath ? 0 : CRITICAL_WARMUP_CHUNK.test(path16.basename(right)) ? 1 : 2;
+    const leftPriority = left === indexPath ? 0 : CRITICAL_WARMUP_CHUNK.test(path18.basename(left)) ? 1 : 2;
+    const rightPriority = right === indexPath ? 0 : CRITICAL_WARMUP_CHUNK.test(path18.basename(right)) ? 1 : 2;
     return leftPriority - rightPriority || left.localeCompare(right);
   });
   const files = [];
@@ -93933,7 +94675,7 @@ function planFrontendStaticWarmup(frontendDist2, options = {}) {
     }
     files.push(filePath);
     plannedBytes += size;
-    if (CRITICAL_WARMUP_CHUNK.test(path16.basename(filePath))) criticalFiles += 1;
+    if (CRITICAL_WARMUP_CHUNK.test(path18.basename(filePath))) criticalFiles += 1;
   }
   if (files.length < candidates.length) truncated = true;
   return { files, plannedBytes, criticalFiles, truncated };
@@ -93970,7 +94712,7 @@ function warmFrontendStaticFiles(frontendDist2, options = {}) {
 }
 function resolveProductionFrontendDist(cwd = process.cwd()) {
   return productionFrontendDistCandidates(cwd).find(
-    (candidate) => existsSync2(path16.join(candidate, "index.html"))
+    (candidate) => existsSync2(path18.join(candidate, "index.html"))
   );
 }
 function scheduleProductionFrontendWarmup() {
@@ -93995,8 +94737,8 @@ function scheduleProductionFrontendWarmup() {
 }
 scheduleProductionFrontendWarmup();
 function frontendStaticCacheControl(frontendDist2, filePath) {
-  const relative6 = path16.relative(frontendDist2, filePath).split(path16.sep).join("/");
-  if (relative6.startsWith("../") || relative6 === ".." || path16.isAbsolute(relative6)) {
+  const relative6 = path18.relative(frontendDist2, filePath).split(path18.sep).join("/");
+  if (relative6.startsWith("../") || relative6 === ".." || path18.isAbsolute(relative6)) {
     return FRONTEND_REVALIDATE_CACHE_CONTROL;
   }
   if (MUST_REVALIDATE_FILES.has(relative6)) {
@@ -94013,12 +94755,12 @@ function setFrontendStaticCacheHeaders(response, frontendDist2, filePath) {
 
 // src/services/public-forward-partial-fill-calibration-production-reader.service.ts
 import { createHash as createHash81 } from "node:crypto";
-import { lstat as lstat11, readFile as readFile24, realpath as realpath8, stat as stat3 } from "node:fs/promises";
+import { lstat as lstat11, readFile as readFile26, realpath as realpath8, stat as stat3 } from "node:fs/promises";
 import { isAbsolute as isAbsolute16, relative as relative2, resolve as resolve17 } from "node:path";
 
 // src/services/public-forward-partial-fill-calibration-dataset-store.service.ts
 import { createHash as createHash79 } from "node:crypto";
-import { mkdir as mkdir18, open as open15, readFile as readFile23, rename as rename12, rm as rm4, stat as stat2, writeFile as writeFile9 } from "node:fs/promises";
+import { mkdir as mkdir19, open as open15, readFile as readFile25, rename as rename12, rm as rm4, stat as stat2, writeFile as writeFile9 } from "node:fs/promises";
 import { isAbsolute as isAbsolute15, relative, resolve as resolve16 } from "node:path";
 
 // src/services/public-forward-partial-fill-calibration-collector.service.ts
@@ -94690,7 +95432,7 @@ async function readPublicForwardPartialFillCalibrationDatasetReadOnly(input) {
   }
   let datasetBytes;
   try {
-    datasetBytes = await readFile24(canonicalDatasetPath);
+    datasetBytes = await readFile26(canonicalDatasetPath);
   } catch (error) {
     if (error.code === "ENOENT") throw new Error("BLOCKED_READER:DATASET_MISSING");
     throw error;
@@ -94799,12 +95541,12 @@ async function readAndConnectPublicForwardPartialFillCalibrationSplitAudit(input
 
 // src/services/public-forward-partial-fill-calibration-runtime-binding-resolver.service.ts
 import { createHash as createHash84 } from "node:crypto";
-import { lstat as lstat14, readFile as readFile27, realpath as realpath11, stat as stat4 } from "node:fs/promises";
+import { lstat as lstat14, readFile as readFile29, realpath as realpath11, stat as stat4 } from "node:fs/promises";
 import { isAbsolute as isAbsolute19, relative as relative5, resolve as resolve20 } from "node:path";
 
 // src/services/public-forward-partial-fill-calibration-dataset-pointer.service.ts
 import { createHash as createHash82, randomUUID as randomUUID23 } from "node:crypto";
-import { link as link2, lstat as lstat12, mkdir as mkdir19, readFile as readFile25, realpath as realpath9, rm as rm5, writeFile as writeFile10 } from "node:fs/promises";
+import { link as link2, lstat as lstat12, mkdir as mkdir20, readFile as readFile27, realpath as realpath9, rm as rm5, writeFile as writeFile10 } from "node:fs/promises";
 import { isAbsolute as isAbsolute17, relative as relative3, resolve as resolve18 } from "node:path";
 var PUBLIC_FORWARD_PARTIAL_FILL_CALIBRATION_DATASET_POINTER_VERSION = "public-forward-partial-fill-calibration-dataset-pointer-v1";
 var PUBLIC_FORWARD_PARTIAL_FILL_CALIBRATION_DATASET_POINTER_SAFETY = Object.freeze({
@@ -94938,7 +95680,7 @@ function verifyPublicForwardPartialFillCalibrationDatasetPointer(pointer, expect
 
 // src/services/public-forward-partial-fill-calibration-release-binding.service.ts
 import { createHash as createHash83, randomUUID as randomUUID24 } from "node:crypto";
-import { link as link3, lstat as lstat13, mkdir as mkdir20, readFile as readFile26, realpath as realpath10, rm as rm6, writeFile as writeFile11 } from "node:fs/promises";
+import { link as link3, lstat as lstat13, mkdir as mkdir21, readFile as readFile28, realpath as realpath10, rm as rm6, writeFile as writeFile11 } from "node:fs/promises";
 import { dirname as dirname8, isAbsolute as isAbsolute18, relative as relative4, resolve as resolve19 } from "node:path";
 var PUBLIC_FORWARD_PARTIAL_FILL_CALIBRATION_RELEASE_BINDING_VERSION = "public-forward-partial-fill-calibration-release-binding-v1";
 var PUBLIC_FORWARD_PARTIAL_FILL_CALIBRATION_RELEASE_BINDING_SAFETY = Object.freeze({
@@ -95139,7 +95881,7 @@ async function readRegularFileInside(root, locator, missingCode, locatorCode) {
   if (meta.isSymbolicLink() || !meta.isFile()) throw new Error(locatorCode);
   const canonicalPath = await realpath11(lexicalPath);
   if (!pathInside(root, canonicalPath)) throw new Error(locatorCode);
-  return Object.freeze({ path: canonicalPath, bytes: await readFile27(canonicalPath) });
+  return Object.freeze({ path: canonicalPath, bytes: await readFile29(canonicalPath) });
 }
 function parseJson(bytes2, errorCode5) {
   try {
@@ -95400,7 +96142,7 @@ function runPublicForwardPartialFillCalibrationProductionReadback(environment = 
 
 // src/index.ts
 var __filename = fileURLToPath(import.meta.url);
-var __dirname = path17.dirname(__filename);
+var __dirname = path19.dirname(__filename);
 var app = express();
 var port = Number(
   process.env.PORT ?? process.env.API_PORT ?? 8080
@@ -95408,7 +96150,7 @@ var port = Number(
 var backgroundWorkersEnabled = areBackgroundWorkersEnabled();
 var embeddedTelegramOwner = embeddedTelegramWorkersAllowed(process.env);
 var bindHost = resolveApiBindHost();
-var deployMarkerPath = process.env.DEPLOY_MARKER_PATH?.trim() || path17.resolve(__dirname, "../../.deploy/current-sha");
+var deployMarkerPath = process.env.DEPLOY_MARKER_PATH?.trim() || path19.resolve(__dirname, "../../.deploy/current-sha");
 function healthPayload(route) {
   const identity5 = readRuntimeDeploymentIdentity(process.env.DEPLOY_SHA, deployMarkerPath);
   return {
@@ -95485,50 +96227,50 @@ app.get("/api/health", (_req, res) => {
 app.use("/api/paper-journal", rejectPaperJournalQueryIdentity);
 app.use("/api", routes_default);
 var frontendDistCandidates = [
-  path17.resolve(
+  path19.resolve(
     __dirname,
     "../../stock-analyzer/dist/public"
   ),
-  path17.resolve(
+  path19.resolve(
     __dirname,
     "../../stock-analyzer/dist"
   ),
-  path17.resolve(
+  path19.resolve(
     __dirname,
     "../../../stock-analyzer/dist/public"
   ),
-  path17.resolve(
+  path19.resolve(
     __dirname,
     "../../../stock-analyzer/dist"
   ),
-  path17.resolve(
+  path19.resolve(
     process.cwd(),
     "../stock-analyzer/dist/public"
   ),
-  path17.resolve(
+  path19.resolve(
     process.cwd(),
     "../stock-analyzer/dist"
   ),
-  path17.resolve(
+  path19.resolve(
     process.cwd(),
     "artifacts/stock-analyzer/dist/public"
   ),
-  path17.resolve(
+  path19.resolve(
     process.cwd(),
     "artifacts/stock-analyzer/dist"
   ),
-  path17.resolve(
+  path19.resolve(
     process.cwd(),
     "stock-analyzer/dist/public"
   ),
-  path17.resolve(
+  path19.resolve(
     process.cwd(),
     "stock-analyzer/dist"
   )
 ];
 var frontendDist = frontendDistCandidates.find(
   (candidate) => fs4.existsSync(
-    path17.join(
+    path19.join(
       candidate,
       "index.html"
     )
@@ -95580,7 +96322,7 @@ app.use((req2, res) => {
   if (frontendDist) {
     res.setHeader("Cache-Control", FRONTEND_REVALIDATE_CACHE_CONTROL);
     res.sendFile(
-      path17.join(
+      path19.join(
         frontendDist,
         "index.html"
       )
@@ -95627,6 +96369,8 @@ app.listen(
     } else {
       startPriceAlertMonitor();
       startTradeRecoveryWorker();
+      startMarketBoardWarmup();
+      startMarketPicksTelegram();
       startMemberAutoTradingBackgroundWorker();
       if (process.env.CRYPTO_AUTO_PILOT_ENABLED === "true") {
         const pilotUserIds = String(process.env.CRYPTO_AUTO_PILOT_USER_IDS ?? "").split(",").map((value2) => value2.trim()).filter(Boolean);

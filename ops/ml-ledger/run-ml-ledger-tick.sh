@@ -56,8 +56,11 @@ if [ -f "$LOGDIR/tick.jsonl" ]; then
   tail -n 5000 "$LOGDIR/tick.jsonl" > "$LOGDIR/tick.jsonl.tmp" && mv "$LOGDIR/tick.jsonl.tmp" "$LOGDIR/tick.jsonl"
 fi
 
-exit "$CODE"
+# 승격 준비도 보고서 갱신 — 원장·모의 기록이 갱신될 때마다 체크리스트도 최신으로 둔다(주문 없음).
+# 주의: 이 블록은 반드시 exit 앞에 있어야 한다(뒤에 두면 한 번도 실행되지 않는다).
+timeout 60 node "$ROOT/ops/ml/promotion-report.mjs" --data-dir /opt/stock-app/data/ml >> "$LOGDIR/promotion.log" 2>&1
+if [ -f "$LOGDIR/promotion.log" ]; then
+  tail -n 2000 "$LOGDIR/promotion.log" > "$LOGDIR/promotion.log.tmp" && mv "$LOGDIR/promotion.log.tmp" "$LOGDIR/promotion.log"
+fi
 
-# 승격 준비도 보고서 갱신 — 원장이 갱신될 때마다 체크리스트도 최신으로 둔다(주문 없음).
-timeout 60 node ops/ml/promotion-report.mjs --data-dir /opt/stock-app/data/ml >> "$LOGDIR/promotion.log" 2>&1
-tail -n 2000 "$LOGDIR/promotion.log" > "$LOGDIR/promotion.log.tmp" 2>/dev/null && mv "$LOGDIR/promotion.log.tmp" "$LOGDIR/promotion.log" 2>/dev/null || true
+exit "$CODE"

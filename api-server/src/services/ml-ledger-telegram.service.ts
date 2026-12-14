@@ -8,6 +8,7 @@
  *  - 토큰/방 ID 는 환경변수만 쓴다(코드에 하드코딩 금지).
  */
 import type { LedgerSummary } from './ml-ledger.service';
+import type { PaperSummary } from '../research/paper-forward';
 
 export const LEDGER_DISCLAIMER = '주문 지시 아님 · 관측 기록(실주문 없음)';
 
@@ -37,6 +38,8 @@ function laneLine(name: string, bucket: LedgerSummary['markets'][string] | undef
 export function buildLedgerMessage(input: {
   summary: LedgerSummary;
   newSignals?: Array<{ market: string; symbol: string; direction: string; probability: number }>;
+  /** 모의 체결 계좌(있으면 한 줄 덧붙인다). 주문 아님. */
+  paper?: PaperSummary | null;
   atKst?: string;
 }): string {
   const { summary } = input;
@@ -87,6 +90,16 @@ export function buildLedgerMessage(input: {
       lines.push(`공시 회피 태그 ${disclosure.tagged}건 — 결산 ${disclosure.avoidClosed}건 건당 ${fmt(disclosure.avoidAvgNetPct)} vs 비회피 ${disclosure.cleanClosed}건 ${fmt(disclosure.cleanAvgNetPct)}`);
     } else {
       lines.push(`공시 회피 태그 ${disclosure.tagged}건 (결산 대기 · 신규 매수 금지 대상, 매수 신호 아님)`);
+    }
+  }
+  // 모의 체결(paper) — 실행 가정을 통과한 건수. 차단·가격없음 건은 세지 않는다.
+  if (input.paper) {
+    const paper = input.paper;
+    if (paper.trades > 0) {
+      const avg = paper.avgNetPct == null ? '—' : `${paper.avgNetPct > 0 ? '+' : ''}${paper.avgNetPct.toFixed(3)}%`;
+      lines.push(`모의 체결 ${paper.trades}/100건 · 승률 ${paper.winRate == null ? '—' : `${(paper.winRate * 100).toFixed(0)}%`} · 건당 ${avg} · 모의자본 ${Math.round(paper.equityKrw).toLocaleString('ko-KR')}원`);
+    } else {
+      lines.push(`모의 체결 0/100건 (결산 전 · 차단 제외 ${paper.skipped.blocked}건 · 가격없음 제외 ${paper.skipped.noPrice}건)`);
     }
   }
   return lines.join('\n');

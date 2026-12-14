@@ -1360,6 +1360,7 @@ function volumeMultiple(rows: Array<Record<string, unknown>>): number | null {
         { label: '오늘의 관측 후보', value: await mlCandidateLine() },
         { label: '관측 원장(4시장)', value: await mlLedgerLine() },
         { label: '승격 준비도', value: await mlPromotionLine() },
+        { label: '모의 체결(paper)', value: await mlPaperLine() },
         { label: '횡단면·메타 검증', value: await mlValidationLine() },
         { label: '과최적화 위험(PBO)', value: await mlPboLine() },
         { label: '공시 이벤트 검증', value: await mlEventStudyLine() },
@@ -1574,6 +1575,35 @@ async function mlPromotionLine(): Promise<string> {
     : `미충족 ${blocking.length}개`;
   const detail = blocking.slice(0, 3).map((item) => `${textOf(item.label) ?? '—'} ${textOf(item.current) ?? ''}`.trim()).join(' · ');
   return `${head}${detail ? ` — ${detail}` : ''} (실주문 아님)`;
+}
+
+/**
+ * 모의 체결 한 줄 — 관측 원장 결산에 체결률·추가 슬리피지를 적용한 별도 계좌.
+ * 주문이 아니며, 차단된 후보는 세지 않는다.
+ */
+async function mlPaperLine(): Promise<string> {
+  const body = await readJson('/api/research/ml/paper', new AbortController().signal, 6000) as
+    | {
+      trades?: unknown; winRate?: unknown; avgNetPct?: unknown; avgLedgerNetPct?: unknown;
+      equityKrw?: unknown; returnPct?: unknown; maxDrawdownPct?: unknown;
+      skipped?: Record<string, unknown> | null;
+    }
+    | null;
+  if (!body) return '확인 불가(응답 없음)';
+  const paperTrades = num(body.trades) ?? 0;
+  const skipped = (body.skipped ?? {}) as Record<string, unknown>;
+  const skippedText = `결산 전·차단 건 제외(차단 ${num(skipped.blocked) ?? 0} / 가격없음 ${num(skipped.noPrice) ?? 0})`;
+  if (!paperTrades) return `모의 체결 0건 — ${skippedText}`;
+  const winRate = num(body.winRate);
+  const avg = num(body.avgNetPct);
+  const ledgerAvg = num(body.avgLedgerNetPct);
+  const equity = num(body.equityKrw);
+  const returnPct = num(body.returnPct);
+  const mdd = num(body.maxDrawdownPct);
+  const pct = (value: number | null) => (value == null ? '—' : `${value > 0 ? '+' : ''}${value.toFixed(3)}%`);
+  const perf = `승률 ${winRate == null ? '—' : `${(winRate * 100).toFixed(0)}%`} · 건당 ${pct(avg)}${ledgerAvg == null ? '' : ` (원장 ${pct(ledgerAvg)})`}`;
+  const account = `모의자본 ${equity == null ? '—' : `${Math.round(equity).toLocaleString('ko-KR')}원`}${returnPct == null ? '' : ` (${pct(returnPct)})`}${mdd == null ? '' : ` · MDD ${mdd.toFixed(2)}%`}`;
+  return `${paperTrades}건 · ${perf} / ${account} (주문 아님)`;
 }
 
 /** 관측 원장 한 줄 — 10분 틱이 남긴 실제 기록만 읽는다. 결산 전에는 승률을 —로 둔다. */

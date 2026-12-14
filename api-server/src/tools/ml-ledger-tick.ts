@@ -11,6 +11,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
   buildEntry, readLedger, persistLedger, summarizeLedger, type LedgerEntry,
+  barMsFor, dropUnclosedBars,
 } from '../services/ml-ledger.service';
 import { buildLedgerMessage, sendTelegramMessage } from '../services/ml-ledger-telegram.service';
 import { costApprovalState } from '../research/ml-backtest';
@@ -18,6 +19,7 @@ import {
   evaluateDisclosureAvoidance, readDisclosureEvents, type DisclosureEvent,
 } from '../research/disclosure-avoidance';
 import { recommendWeight, drawdownPctFromNets } from '../research/position-sizing';
+import { summarizePaper, DEFAULT_PAPER_POLICY } from '../research/paper-forward';
 import type { Candle } from '../research/ml-split';
 
 type Market = 'KR' | 'US' | 'SPOT' | 'FUTURES';
@@ -152,17 +154,34 @@ async function loadCandles(input: {
   } catch {
     candles = [];
   }
-  if (!candles.length) {
+  // 캐시가 낡았으면(마지막 봉이 2봉 이상 과거) 새로 받아 병합한다.
+  // 캐시만 믿으면 신호가 없던 종목의 봉이 그대로 얼어붙어 결산이 조용히 멈춘다.
+  const barMs = barMsFor(input.timeframe);
+  const lastMs = candles.length ? Date.parse(candles[candles.length - 1].ts) : 0;
+  const stale = !candles.length || Date.now() - lastMs > barMs * (input.timeframe === '1D' ? 4 : 2);
+  if (stale) {
     try {
       const response = await fetch(candleUrl(input.apiBase, input.api, input.symbol, input.timeframe), {
         headers: input.token ? { Authorization: `Bearer ${input.token}` } : {},
         signal: AbortSignal.timeout(30_000),
       });
-      if (response.ok) candles = normalizeCandles(await response.json());
+      if (response.ok) {
+        const fetched = normalizeCandles(await response.json());
+        if (fetched.length) {
+          const merged = new Map<string, Candle>();
+          for (const candle of [...candles, ...fetched]) merged.set(candle.ts, candle);
+          candles = [...merged.values()].sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
+          await mkdir(input.candlesDir, { recursive: true });
+          await writeFile(`${input.candlesDir}/${input.api}-${input.symbol}-${input.timeframe}.json`,
+            JSON.stringify({ generatedAt: new Date().toISOString(), candles }), 'utf8');
+        }
+      }
     } catch {
-      candles = [];
+      // 실패하면 기존 캐시로 계속한다(없는 봉을 만들지 않는다).
     }
   }
+  // 결산·기록은 확정봉만 쓴다(진행 중 봉으로 손절/목표를 판정하면 리페인팅이 된다).
+  candles = dropUnclosedBars(candles, input.timeframe);
   input.cache.set(key, candles);
   return candles;
 }
@@ -360,6 +379,14 @@ async function main(): Promise<void> {
   await persistLedger(dataDir, settled);
   const summary = summarizeLedger(settled, now);
 
+  // 모의 체결(paper forward) — 결산된 신호에 체결률·추가 슬리피지를 적용해 별도 계좌로 기록한다.
+  // 주문 없음. 차단된 후보는 대상이 아니다(게이트가 막았으면 주문도 없었다).
+  const paper = summarizePaper(settled, DEFAULT_PAPER_POLICY, now);
+  await mkdir(dataDir, { recursive: true });
+  await writeFile(path.join(dataDir, 'paper-trades.jsonl'),
+    paper.trades.map((trade) => JSON.stringify(trade)).join('\n') + (paper.trades.length ? '\n' : ''), 'utf8');
+  await writeFile(path.join(dataDir, 'paper-summary.json'), JSON.stringify(paper.summary, null, 2), 'utf8');
+
   // 텔레그램: daily=무조건, new=신규 신호 있을 때만(1시간 억제), none=발송 안 함
   let notify: Record<string, unknown> | null = null;
   if (notifyMode !== 'none') {
@@ -373,6 +400,7 @@ async function main(): Promise<void> {
     if (fresh) {
       const text = buildLedgerMessage({
         summary,
+        paper: paper.summary,
         newSignals: newEntries.map((entry) => ({
           market: entry.market, symbol: entry.symbol, direction: entry.direction, probability: entry.probability,
         })),
@@ -397,6 +425,13 @@ async function main(): Promise<void> {
       byMarket: summary.markets,
     },
     notify,
+    paper: {
+      trades: paper.summary.trades,
+      winRate: paper.summary.winRate,
+      avgNetPct: paper.summary.avgNetPct,
+      equityKrw: paper.summary.equityKrw,
+      skipped: paper.summary.skipped,
+    },
     dataDir,
     note: '관측 원장입니다. 주문 지시가 아닙니다.',
   }, null, 2));

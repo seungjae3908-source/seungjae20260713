@@ -855,7 +855,7 @@ test('이벤트 스터디: 금액 규모로 나눠 대형/소형 버킷을 따�
 
 test('사이징: 연 변동성이 목표보다 높으면 비중을 줄이고, 낮으면 늘리되 상한을 넘지 않는다', () => {
   // 작은 진폭의 교대 등락 — 상승/하락이 번갈아 나와 표준편차가 0 이 아니면서 목표(12%)보다 작다.
-  const steady = (amplitude) => Array.from({ length: 40 }, (_, index) => {
+  const steady = (amplitude: number) => Array.from({ length: 40 }, (_, index) => {
     const close = 100 * (1 + (index % 2 === 0 ? amplitude : -amplitude));
     return {
       ts: new Date(Date.UTC(2026, 0, 1) + index * 86_400_000).toISOString(),
@@ -896,4 +896,107 @@ test('사이징: 누적 순손익 드로다운과 연 변동성 스케일을 계
   const daily = annualizedVolPct(candles, '1D', 20);
   assert.ok(hourly != null && daily != null);
   assert.ok((hourly ?? 0) > (daily ?? 0)); // 1H 가 연율화 배수가 크다
+});
+
+// ── 결산 견고성 — 진입봉 소실·미확정봉 (동결 사고 회귀 방지) ──────────────────
+import {
+  barMsFor, dropUnclosedBars, resolveBarIndex,
+} from '../services/ml-ledger.service';
+import { paperTradeFor, summarizePaper, DEFAULT_PAPER_POLICY } from './paper-forward';
+
+test('결산: 진입봉 시각이 사라져도(봉 1개 어긋남) 그대로 동결되지 않고 결산된다', () => {
+  const candles = ledgerCandles([100, 100.5, 100.6, 100.7, 100.8]);
+  const entry = buildEntry({
+    market: 'US', symbol: 'MSFT', timeframe: '1D', direction: 'long',
+    signalBarTs: candles[0].ts, probability: 0.99, threshold: 0.9,
+    modelVerdict: 'SHADOW_READY', pooledAuc: 0.7, costBps: 6,
+    stopPct: 50, takePct: 90, horizonBars: 2,
+    now: '2026-06-01T00:00:00.000Z',
+  }, candles);
+  assert.ok(entry);
+  // 봉 재수신으로 진입봉(정확 일치)이 사라진 상황을 재현: 진입봉을 목록에서 뺀다.
+  const withoutEntryBar = candles.filter((candle) => candle.ts !== entry.entryTs);
+  const settled = settleEntry(entry, withoutEntryBar, '2026-06-30T00:00:00.000Z');
+  assert.notEqual(settled.status, 'OPEN', '진입봉이 없어도 OPEN 으로 얼어붙으면 안 된다');
+  assert.ok(['EXPIRED', 'TAKE', 'STOP'].includes(settled.status));
+});
+
+test('결산: 진입봉이 여러 봉 비어 가격 경로를 모르면 성과를 지어내지 않고 제외한다', () => {
+  const candles = ledgerCandles([100, 100.5, 100.6, 100.7, 100.8, 100.9]);
+  const entry = buildEntry({
+    market: 'US', symbol: 'MSFT', timeframe: '1D', direction: 'long',
+    signalBarTs: candles[0].ts, probability: 0.99, threshold: 0.9,
+    modelVerdict: 'SHADOW_READY', pooledAuc: 0.7, costBps: 6,
+    stopPct: 2, takePct: 4, horizonBars: 3,
+    now: '2026-06-01T00:00:00.000Z',
+  }, candles);
+  assert.ok(entry);
+  const gapped = candles.filter((_, index) => index === 0 || index >= 4);
+  const settled = settleEntry(entry, gapped, '2026-06-30T00:00:00.000Z');
+  assert.equal(settled.status, 'EXPIRED');
+  assert.equal(settled.settleReason, 'ENTRY_BAR_MISSING');
+  assert.equal(settled.netPct, null, '모르는 가격으로 손익을 만들지 않는다');
+  const summary = summarizeLedger([settled], '2026-06-30T00:00:00.000Z');
+  assert.equal(summary.closed, 0);
+  assert.equal(summary.dataGap, 1);
+});
+
+test('결산: 진행 중인 봉은 확정 전이므로 결산에서 제외한다(리페인팅 방지)', () => {
+  const nowMs = Date.UTC(2026, 6, 1, 12, 0, 0);
+  const candles = [
+    { ts: new Date(nowMs - 3 * 3_600_000).toISOString(), open: 1, high: 1, low: 1, close: 1, volume: 1 },
+    { ts: new Date(nowMs - 2 * 3_600_000).toISOString(), open: 1, high: 1, low: 1, close: 1, volume: 1 },
+    { ts: new Date(nowMs - 30 * 60_000).toISOString(), open: 1, high: 1, low: 1, close: 1, volume: 1 },
+  ];
+  const closed = dropUnclosedBars(candles, '1H', nowMs);
+  assert.equal(closed.length, 2, '아직 끝나지 않은 마지막 봉은 빠진다');
+  assert.equal(barMsFor('4H'), 4 * 3_600_000);
+  assert.equal(barMsFor('알수없음'), 86_400_000);
+  const resolved = resolveBarIndex(candles, new Date(nowMs - 3 * 3_600_000 + 1).toISOString());
+  assert.equal(resolved.exact, false);
+  assert.equal(resolved.index, 1, '정확 일치가 없으면 그 이후 첫 봉을 쓴다');
+});
+
+// ── 모의 체결(paper forward) — 체결률·추가 슬리피지·차단 제외 ────────────────
+function closedEntry(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'US:MSFT:long:2026-06-01T14:30:00.000Z',
+    market: 'US', symbol: 'MSFT', direction: 'long' as const, timeframe: '1D',
+    signalBarTs: '2026-06-01T14:30:00.000Z',
+    entryTs: '2026-06-02T14:30:00.000Z', exitTs: '2026-06-05T14:30:00.000Z',
+    status: 'TAKE', netPct: 3.94, sizeWeight: 1, entryBlocked: false,
+    disclosure: null, settleReason: null,
+    ...overrides,
+  };
+}
+
+test('모의 체결: 체결률·추가 슬리피지를 반영하고 차단·가격없음 건은 세지 않는다', () => {
+  const trade = paperTradeFor(closedEntry());
+  assert.ok(trade);
+  // US: 체결률 0.95, 추가 슬리피지 3bps
+  assert.equal(trade.paperNetPct, Math.round((3.94 * 0.95 - 0.03) * 1000) / 1000);
+  assert.equal(trade.notionalKrw, 95_000);
+  assert.equal(paperTradeFor(closedEntry({ entryBlocked: true })), null);
+  assert.equal(paperTradeFor(closedEntry({ netPct: null })), null);
+  assert.equal(paperTradeFor(closedEntry({ settleReason: 'ENTRY_BAR_MISSING' })), null);
+  assert.equal(paperTradeFor(closedEntry({ status: 'OPEN' })), null);
+});
+
+test('모의 체결: 계좌 요약은 결정적이고 손익·드로다운을 원 단위로 계산한다', () => {
+  const entries = [
+    closedEntry({ id: 'a', netPct: 4, sizeWeight: 1 }),
+    closedEntry({ id: 'b', netPct: -2, sizeWeight: 0.5 }),
+    closedEntry({ id: 'c', netPct: 1, sizeWeight: 0.2 }),
+  ];
+  const first = summarizePaper(entries, DEFAULT_PAPER_POLICY, '2026-07-01T00:00:00.000Z');
+  const again = summarizePaper(entries, DEFAULT_PAPER_POLICY, '2026-07-01T00:00:00.000Z');
+  assert.deepEqual(first.summary, again.summary, '같은 입력이면 같은 결과(멱등)');
+  assert.equal(first.summary.trades, 3);
+  assert.equal(first.summary.totalPnlKrw, first.trades.reduce((sum, trade) => sum + trade.pnlKrw, 0));
+  assert.equal(first.summary.equityKrw, DEFAULT_PAPER_POLICY.startingCapitalKrw + first.summary.totalPnlKrw);
+  assert.ok((first.summary.maxDrawdownPct ?? 0) >= 0);
+  // 손실 1건이므로 승률은 2/3
+  assert.equal(first.summary.winRate, 0.667);
+  // 비중은 0.2 하한으로 잘린다(주문 크기 0 이 되지 않게)
+  assert.equal(first.trades[2].sizeWeight, 0.2);
 });

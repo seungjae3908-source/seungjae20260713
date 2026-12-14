@@ -225,4 +225,5 @@ router.get('/ml/event-study', createMlValidationHandler('event-study-KR-dedup.js
 router.get('/ml/event-magnitude', createMlValidationHandler('event-study-KR-magnitude.json'));
 router.get('/ml/event-study-us', createMlValidationHandler('event-study-US.json'));
 router.get('/ml/promotion', createMlValidationHandler('promotion-report.json'));
+router.get('/ml/paper', createMlValidationHandler('paper-summary.json'));
 export default router;

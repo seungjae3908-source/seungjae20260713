@@ -52,10 +52,73 @@ async function readLedgerEntries() {
   }
 }
 
+/**
+ * 모델 드리프트 감시 — '같은 코호트(시장:타임프레임:라벨)' 안에서 최근 AUC 가 기준선보다 떨어졌는지 본다.
+ * 왜: 코인 4H 모델과 주식 1D 모델을 섞어 비교하면 AUC 차이가 드리프트처럼 보인다(실제로 오탐이 났다).
+ * 코호트 표본이 8건 미만이면 판정하지 않는다(없는 추세를 만들지 않는다).
+ */
+async function modelDrift() {
+  let rows = [];
+  try {
+    const text = await readFile(path.join(DATA_DIR, 'ml-models.jsonl'), 'utf8');
+    rows = text.split('\n').filter(Boolean).slice(-1200).map((line) => {
+      try { return JSON.parse(line); } catch { return null; }
+    }).filter(Boolean);
+  } catch {
+    return { verdict: 'NO_DATA', cohorts: [], note: '모델 기록 없음' };
+  }
+  const groups = new Map();
+  for (const row of rows) {
+    const auc = Number(row.pooledAuc ?? row.auc ?? NaN);
+    if (!Number.isFinite(auc)) continue;
+    const key = `${row.market ?? '?'}:${row.timeframe ?? '?'}:${row.labelMode ?? '?'}`;
+    groups.get(key)?.push(auc) ?? groups.set(key, [auc]);
+  }
+  const cohorts = [...groups.entries()]
+    .filter(([, values]) => values.length >= 8)
+    .map(([key, values]) => {
+      const baseline = median(values);
+      const recent = median(values.slice(-5));
+      const ratio = baseline > 0 ? Math.round((recent / baseline) * 1000) / 1000 : null;
+      return {
+        cohort: key, samples: values.length,
+        baselineAuc: Math.round(baseline * 1000) / 1000,
+        recentAuc: Math.round(recent * 1000) / 1000,
+        ratio,
+      };
+    })
+    .sort((a, b) => (a.ratio ?? 1) - (b.ratio ?? 1));
+  if (!cohorts.length) {
+    return { verdict: 'INSUFFICIENT', cohorts: [], note: '코호트 표본 8건 미만 — 판정 불가' };
+  }
+  const worst = cohorts[0];
+  const verdict = worst.ratio == null ? 'INSUFFICIENT'
+    : worst.ratio < 0.9 ? 'MODEL_DRIFT'
+      : worst.ratio < 0.97 ? 'WATCH' : 'STABLE';
+  return {
+    verdict,
+    worstCohort: worst.cohort,
+    cohorts: cohorts.slice(0, 3),
+    note: verdict === 'MODEL_DRIFT'
+      ? `${worst.cohort} AUC ${worst.baselineAuc}→${worst.recentAuc} — 재학습·피처 점검`
+      : verdict === 'WATCH' ? `${worst.cohort} 소폭 하락 — 관찰` : '코호트별 기준선 근처 유지',
+  };
+}
+
+function median(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
 async function main() {
   const summary = await readJson('ledger-summary.json', null);
   const entries = await readLedgerEntries();
   const costs = await readJson('cost-approval-state.json', null);
+  const paper = await readJson('paper-summary.json', null);
+
+  const paperTrades = Number(paper?.trades ?? 0);
+  const drift = await modelDrift();
 
   const closed = Number(summary?.closed ?? 0);
   const gate = summary?.gate ?? null;
@@ -78,6 +141,22 @@ async function main() {
     : null;
 
   const elapsedDays = Number(gate?.elapsedDays ?? 0);
+  // 표본 도달 예상 — 지금 속도로 100건이 언제 차는지 계산한다. '곧 된다'는 말 대신 숫자로 답하기 위해.
+  const firstSignalMs = entries.length
+    ? Math.min(...entries.map((entry) => Date.parse(String(entry.signalBarTs ?? ''))).filter((value) => Number.isFinite(value)))
+    : null;
+  const elapsedExactDays = firstSignalMs ? Math.max(0.01, (Date.now() - firstSignalMs) / 86_400_000) : 0;
+  const closedPerDay = elapsedExactDays > 0 ? closed / elapsedExactDays : null;
+  const projection = closed >= REQUIRED_CLOSED
+    ? { closedPerDay, daysToTarget: 0, estimatedDate: new Date().toISOString().slice(0, 10), met: true }
+    : (closedPerDay && closedPerDay > 0)
+      ? {
+        closedPerDay: Math.round(closedPerDay * 100) / 100,
+        daysToTarget: Math.ceil((REQUIRED_CLOSED - closed) / closedPerDay),
+        estimatedDate: new Date(Date.now() + ((REQUIRED_CLOSED - closed) / closedPerDay) * 86_400_000).toISOString().slice(0, 10),
+        met: false,
+      }
+      : { closedPerDay: 0, daysToTarget: null, estimatedDate: null, met: false };
   const segmentsStable = !String(gate?.verdict ?? '').includes('UNSTABLE');
   const edgePositive = avgNet != null && avgNet > 0;
 
@@ -113,8 +192,8 @@ async function main() {
     {
       id: 'PAPER_TRADES',
       label: `모의 체결 ${REQUIRED_PAPER_TRADES}건 이상`,
-      met: false,
-      current: '0/100 (모의 엔진 미가동)',
+      met: paperTrades >= REQUIRED_PAPER_TRADES,
+      current: `${paperTrades}/${REQUIRED_PAPER_TRADES}${paper?.avgNetPct != null ? ` · 건당 ${paper.avgNetPct}%` : ''}${paper?.skipped?.blocked ? ` · 차단 제외 ${paper.skipped.blocked}건` : ''}${paper?.skipped?.noPrice ? ` · 가격없음 제외 ${paper.skipped.noPrice}건` : ''}`,
       why: '모의 없이 실주문은 없다. 슬리피지·부분체결을 실전 전에 확인해야 한다.',
     },
     {
@@ -137,7 +216,9 @@ async function main() {
     if (days && !days.met) return `경과 ${days.current}. 시장 국면을 더 봐야 합니다.`;
     const edge = checklist.find((item) => item.id === 'POSITIVE_EDGE');
     if (edge && !edge.met) return `비용 후 평균이 ${edge.current}. 규칙을 고치거나 접어야 합니다.`;
-    return '모의 엔진을 켜고 100건을 채운 뒤 대표 승인을 받으세요.';
+    const paperItem = checklist.find((item) => item.id === 'PAPER_TRADES');
+    if (paperItem && !paperItem.met) return `모의 체결 ${paperItem.current}. 원장 결산이 늘어나면 자동으로 함께 늘어납니다.`;
+    return '모의 100건을 채운 뒤 대표 승인을 받으세요.';
   })();
 
   const report = {
@@ -147,6 +228,7 @@ async function main() {
     checklist,
     blockingCount: blocking.length,
     nextAction,
+    projection,
     performance: {
       closed,
       wins,
@@ -158,7 +240,19 @@ async function main() {
       cleanClosed: cleanClosed.length,
       cleanAvgNetPct: cleanAvg == null ? null : Math.round(cleanAvg * 1000) / 1000,
       disclosureTagged: disclosure?.tagged ?? 0,
+      paper: paper == null ? null : {
+        trades: paper.trades,
+        winRate: paper.winRate,
+        avgNetPct: paper.avgNetPct,
+        avgLedgerNetPct: paper.avgLedgerNetPct,
+        avgFillRatio: paper.avgFillRatio,
+        equityKrw: paper.equityKrw,
+        returnPct: paper.returnPct,
+        maxDrawdownPct: paper.maxDrawdownPct,
+        skipped: paper.skipped,
+      },
     },
+    modelDrift: drift,
     costApproval: costs?.costApproved ?? null,
     note: '승격 조건 체크리스트입니다. 이 파일은 어떤 게이트도 열지 않습니다. 실주문은 대표 승인으로만 열립니다.',
   };
@@ -188,18 +282,24 @@ async function main() {
     costKeys: {
       KR: 'kr-stock-1d', US: 'us-stock-1d', SPOT: 'spot-upbit-4h', FUTURES: 'crypto-futures-1h',
     },
-    evidenceBasis: {
+      evidenceBasis: {
       disclosureAvoidanceH1: {
         KR60: 'OTHER -0.535%(t=-9.40) · EARNINGS -0.839%(t=-8.77) · BUYBACK -0.456%(t=-2.26)',
         US60: 'OWNERSHIP -0.072%(t=-2.81) · MATERIAL -0.122%(t=-2.69) · CAPITAL_RAISE -0.196%(t=-3.16)',
       },
       ledger: report.performance,
+      paper: paper == null ? null : { trades: paper.trades, avgNetPct: paper.avgNetPct, fillRatio: paper.avgFillRatio },
+      modelDrift: drift.verdict,
     },
     note: '모의 단계 정의서입니다. 이 파일만으로는 어떤 주문도 나가지 않습니다.',
   };
   await writeFile(path.join(DATA_DIR, 'paper-strategy-candidate-1.json'), JSON.stringify(candidate, null, 2), 'utf8');
 
-  console.log(JSON.stringify({ ok: true, verdict, blocking: blocking.map((item) => `${item.id}:${item.current}`), nextAction }, null, 2));
+  console.log(JSON.stringify({
+    ok: true, verdict,
+    blocking: blocking.map((item) => `${item.id}:${item.current}`),
+    paperTrades, modelDrift: drift.verdict, nextAction, projection,
+  }, null, 2));
 }
 
 void main();
