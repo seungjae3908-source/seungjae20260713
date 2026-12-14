@@ -662,3 +662,14 @@ KR 1D 12종목, 1차 확률 90분위 신호 1,287건.
 
 - 판정: **35피처가 사전 기준(ΔAUC ≥ +0.01)을 충족**. 최악폴드도 0.608 → 0.659로 개선(구간 안정성).
 - 다음 단계(미착수): ①`ml-train`에 `--with-flow --with-regime` 선택 팔 추가 ②`ml-score` 실시간 채점 시 지수·수급을 동일 규칙으로 공급 ③그 뒤 SHADOW_READY 재판정. **지금 라이브 모델을 바로 교체하지 않는다**(770행·5개월 표본).
+
+## 2026-12-14 18:18 KST — 인수인계장 갱신 + 상태 재실측
+
+- 라이브 `531e3da7d`, identityMatch true. 원장 누적 7 · 진행 6 · 결산 0 · 차단 1 · dataGap 1 (18:12 틱).
+- 모의 0/100, 모의자본 1,000,000원, 가격없음 제외 1. 승격 NOT_READY(미충족 5), projection closedPerDay 0 → daysToTarget null.
+- 드리프트 WATCH: UPBIT:1H 0.681→0.645(.948) · US:1D:surge 0.788→0.765(.971) · US:1D 0.841→0.835(.993).
+- 6시간 검증 17:21 전 항목 exit 0 / 906초. 18:20 회차부터 flowAbExit 기록.
+- flow-ab 결과(18:17): 12종목 공통 770행, base .6944 / +수급 .6942 / +레짐 .7005 / +둘다 .7060(Δ+0.0116, 최악폴드 .608→.659).
+- **발견**: flow-ab `verdict`는 수급 단독 delta만 판정 → 결합 팔 개선(+0.0116)이 판정에 반영되지 않음(verdict NO_DIFFERENCE). 사전 등록 기준으로 combined 판정 추가 필요(P1-보조).
+- **발견**: flow-ab perSymbol `000660` = INSUFFICIENT_CANDLES(candles 0) — 조회 과호출/페이싱 문제.
+- P1 배선 지점 확정: `ml-pipeline.ts trainModel`(rows→labeledRows 사이 append) · `FEATURE_BLOCKS/pickIndices`가 FEATURE_NAMES만 보는 문제 · `ml-score ModelBundle.meta`에 featureNames 없음 → 길이 검증 추가 필요.
