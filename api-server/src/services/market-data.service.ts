@@ -13,7 +13,22 @@ import type { Candle, CompanyProfile, Quote, Timeframe } from '../sample/types';
 export type { SearchResult, QuoteRow };
 
 const FALLBACK_PROFILE_DESCRIPTION = '기업 정보를 확인 중입니다.';
-const APP_KR_INTERACTIVE_CANDLE_LIMIT = 600;
+// 시간봉마다 페이지 수·응답 시간이 달라 '한도'를 다르게 둔다.
+// 1m 600봉은 6페이지(≈2.7초)라 2.5초 예산을 넘겨 빈 차트가 됐다(실측).
+const KR_INTERACTIVE_LIMIT_BY_TIMEFRAME: Record<string, number> = {
+  '1m': 400,
+  '3m': 400,
+  '5m': 400,
+  '15m': 480,
+  '30m': 480,
+  '60m': 600,
+  '1H': 600,
+  '4H': 600,
+  '1D': 600,
+};
+function krInteractiveCandleLimit(timeframe: Timeframe): number {
+  return KR_INTERACTIVE_LIMIT_BY_TIMEFRAME[String(timeframe)] ?? 300;
+}
 export const APP_KR_INTRADAY_DEADLINE_MS = 2_500;
 const APP_KR_INTERACTIVE_YAHOO_HEDGE_DELAY_MS = 100;
 const KR_TOSS_SUCCESS_TAIL_MS = 10_000;
@@ -194,7 +209,7 @@ async function getBoundedKrInteractiveCandlesMeta(
       const result = await getKiwoomChartCandlesMeta(
         String(ticker).trim(),
         String(timeframe),
-        APP_KR_INTERACTIVE_CANDLE_LIMIT,
+        krInteractiveCandleLimit(timeframe),
         {
           signal: controller.signal,
           deadlineAt,
