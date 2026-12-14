@@ -14,6 +14,40 @@ const HEADERS = {
   'Accept-Encoding': 'gzip, deflate',
 };
 
+const SEC_MAX_CONCURRENT_REQUESTS = 4;
+// SEC fair-access guidance: max 10 requests/second. Bursts above it return 403,
+// and each 403 surfaced as a full stack trace in risk analysis (7MB error log).
+const SEC_MIN_START_INTERVAL_MS = 130;
+let secActiveRequests = 0;
+let secLastStartAt = 0;
+const secWaiters: Array<() => void> = [];
+
+async function acquireSecSlot(): Promise<() => void> {
+  while (secActiveRequests >= SEC_MAX_CONCURRENT_REQUESTS) {
+    await new Promise<void>((resolve) => secWaiters.push(resolve));
+  }
+  const waitMs = SEC_MIN_START_INTERVAL_MS - (Date.now() - secLastStartAt);
+  if (waitMs > 0) await new Promise<void>((resolve) => setTimeout(resolve, waitMs));
+  secActiveRequests += 1;
+  secLastStartAt = Date.now();
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    secActiveRequests = Math.max(0, secActiveRequests - 1);
+    secWaiters.shift()?.();
+  };
+}
+
+async function secFetchJson<T>(url: string): Promise<T> {
+  const release = await acquireSecSlot();
+  try {
+    return await fetchJson<T>(url, { provider: 'sec-edgar', headers: HEADERS });
+  } finally {
+    release();
+  }
+}
+
 interface TickerMapEntry {
   cik_str: number;
   ticker: string;
@@ -25,9 +59,8 @@ interface TickerMapEntry {
 // map.get 이 사라진다(실측: "TypeError: map.get is not a function" 로
 // 미국주식 공시/재무 피드가 전부 실패). 반드시 JSON-안전한 plain object 로 저장한다.
 async function loadCikMap(): Promise<Record<string, string>> {
-  const data = await fetchJson<Record<string, TickerMapEntry>>(
+  const data = await secFetchJson<Record<string, TickerMapEntry>>(
     'https://www.sec.gov/files/company_tickers.json',
-    { provider: 'sec-edgar', headers: HEADERS },
   );
   const byTicker: Record<string, string> = {};
   for (const key of Object.keys(data)) {
@@ -93,9 +126,8 @@ export async function getFilings(
 ): Promise<SecFiling[]> {
   const cik = await getCikByTicker(ticker);
   return cached(`sec:filinglist:${cik}`, TTL.risk, async () => {
-    const data = await fetchJson<Submissions>(
+    const data = await secFetchJson<Submissions>(
       `https://data.sec.gov/submissions/CIK${cik}.json`,
-      { provider: 'sec-edgar', headers: HEADERS },
     );
     const recent = data.filings?.recent;
     const forms = recent?.form ?? [];
@@ -152,13 +184,10 @@ export async function getCompanyFactsSummary(
 ): Promise<CompanyFactsSummary> {
   const cik = await getCikByTicker(ticker);
   return cached(`sec:companyfacts:${cik}`, TTL.risk, async () => {
-    const data = await fetchJson<{
+    const data = await secFetchJson<{
       entityName?: string;
       facts?: Record<string, Record<string, { units?: Record<string, Array<{ val?: number; end?: string; fy?: number; fp?: string; form?: string }>> }>>;
-    }>(`https://data.sec.gov/api/xbrl/companyfacts/CIK${cik}.json`, {
-      provider: 'sec-edgar',
-      headers: HEADERS,
-    });
+    }>(`https://data.sec.gov/api/xbrl/companyfacts/CIK${cik}.json`);
     const gaap = data.facts?.['us-gaap'] ?? {};
     const out: CompanyFactsSummary = {
       entityName: data.entityName ?? ticker,
@@ -205,9 +234,8 @@ export interface FilingCounts {
 export async function getFilingCounts(ticker: string): Promise<FilingCounts> {
   const cik = await getCikByTicker(ticker);
   return cached(`sec:filings:${cik}`, TTL.risk, async () => {
-    const data = await fetchJson<Submissions>(
+    const data = await secFetchJson<Submissions>(
       `https://data.sec.gov/submissions/CIK${cik}.json`,
-      { provider: 'sec-edgar', headers: HEADERS },
     );
     const forms = data.filings?.recent?.form ?? [];
     const dates = data.filings?.recent?.filingDate ?? [];
@@ -271,9 +299,8 @@ function daysBetween(a: string, b: string): number {
 
 async function concept(cik: string, tag: string): Promise<XbrlPoint[]> {
   try {
-    const data = await fetchJson<XbrlConcept>(
+    const data = await secFetchJson<XbrlConcept>(
       `https://data.sec.gov/api/xbrl/companyconcept/CIK${cik}/us-gaap/${tag}.json`,
-      { provider: 'sec-edgar', headers: HEADERS },
     );
     const units = data.units ?? {};
     const key = Object.keys(units)[0];
