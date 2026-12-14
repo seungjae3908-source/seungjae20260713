@@ -31,6 +31,93 @@ function krInteractiveCandleLimit(timeframe: Timeframe): number {
 }
 export const APP_KR_INTRADAY_DEADLINE_MS = 2_500;
 const APP_KR_INTERACTIVE_YAHOO_HEDGE_DELAY_MS = 100;
+/*
+ * 국내 4H = 09:00 KST 기준 4시간 묶음(09:00·13:00·17:00...).
+ * 키움에 4H 를 직접 요청하면 60분봉을 4배(2,400행) 받아야 해 2.5초 예산을 자주 넘기고
+ * Yahoo 대체(484봉)로 떨어졌다. 화면이 함께 읽는 1H(60분봉 600행) 캐시를 합쳐
+ * 4H(약 160봉)를 만들면 추가 요청 없이 즉시 응답한다.
+ * 값은 원천 60분봉만으로 합산한다(원천이 없으면 시도하지 않는다).
+ */
+const KR_4H_BUCKET_MS = 4 * 60 * 60 * 1000;
+const KR_4H_SESSION_ANCHOR_MS = 9 * 60 * 60 * 1000;
+const KR_4H_FROM_1H_MIN_BARS = 4;
+
+function compactWallClockDigits(time: unknown): string | null {
+  const digits = String(time ?? '').replace(/\D/g, '');
+  if (digits.length < 12 || digits.length > 14) return null;
+  return digits;
+}
+
+function formatCompactWallClock(wallMs: number): string {
+  const date = new Date(wallMs);
+  const pad = (value: number, size = 2) => String(value).padStart(size, '0');
+  return `${date.getUTCFullYear()}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}`;
+}
+
+/**
+ * 키움 60분봉('YYYYMMDDHHmmss', KST 벽시계)을 09:00 KST 기준 4시간 묶음으로 합친다.
+ * 시가=첫 봉 시가, 고가=최대, 저가=최소, 종가=마지막 봉 종가, 거래량=합계.
+ * 60분봉이 아닌 시각 형식(ISO/에폭)은 합치지 않는다(형식을 모르면 값을 만들지 않는다).
+ */
+export function aggregateKrHourlyCandlesTo4h(candles: Candle[]): Candle[] {
+  const buckets = new Map<string, {
+    wallStartMs: number;
+    open: number;
+    high: number;
+    low: number;
+    close: number;
+    volume: number;
+  }>();
+  const rows = candles
+    .map((candle) => ({ candle, digits: compactWallClockDigits(candle.time) }))
+    .filter((row): row is { candle: Candle; digits: string } => row.digits != null)
+    .map((row) => ({ candle: row.candle, digits: row.digits.padEnd(14, '0') }))
+    .sort((left, right) => Number(left.digits) - Number(right.digits));
+
+  for (const { candle, digits } of rows) {
+    const wallMs = Date.UTC(
+      Number(digits.slice(0, 4)),
+      Number(digits.slice(4, 6)) - 1,
+      Number(digits.slice(6, 8)),
+      Number(digits.slice(8, 10)),
+      Number(digits.slice(10, 12)),
+      Number(digits.slice(12, 14)),
+    );
+    if (!Number.isFinite(wallMs)) continue;
+    const volume = Number.isFinite(candle.volume) ? Math.max(0, candle.volume) : 0;
+    if (![candle.open, candle.high, candle.low, candle.close].every((value) => Number.isFinite(value))) continue;
+
+    const bucketStartMs = Math.floor((wallMs - KR_4H_SESSION_ANCHOR_MS) / KR_4H_BUCKET_MS) * KR_4H_BUCKET_MS + KR_4H_SESSION_ANCHOR_MS;
+    const key = formatCompactWallClock(bucketStartMs);
+    const current = buckets.get(key);
+    if (!current) {
+      buckets.set(key, {
+        wallStartMs: bucketStartMs,
+        open: candle.open,
+        high: candle.high,
+        low: candle.low,
+        close: candle.close,
+        volume,
+      });
+      continue;
+    }
+    current.high = Math.max(current.high, candle.high);
+    current.low = Math.min(current.low, candle.low);
+    current.close = candle.close;
+    current.volume += volume;
+  }
+
+  return [...buckets.entries()]
+    .sort((left, right) => left[1].wallStartMs - right[1].wallStartMs)
+    .map(([time, bucket]) => ({
+      time,
+      open: bucket.open,
+      high: bucket.high,
+      low: bucket.low,
+      close: bucket.close,
+      volume: bucket.volume,
+    }));
+}
 const KR_TOSS_SUCCESS_TAIL_MS = 10_000;
 const MAX_PROVIDER_CLOCK_SKEW_MS = 5 * 60 * 1000;
 const krTossCandlesInFlight = new Map<string, Promise<Candle[]>>();
@@ -294,10 +381,39 @@ async function getBoundedKrInteractiveCandlesMeta(
         })()
       : null;
 
+  // 국내 4H 전용: 화면이 함께 읽는 1H(키움 60분봉) 캐시를 4시간 묶음으로 합친다.
+  // 1H 원천이 키움이 아니거나 부족하면 시도하지 않고 기존 경로(키움 4H·Yahoo)에 맡긴다.
+  const kr4hAttempt: Promise<MarketDataCandlesMeta> | null = String(timeframe) === '4H'
+    ? (async () => {
+        // 화면·라우트가 쓰는 시간봉 키는 '1H'다(제공처 계약). 같은 캐시 키를 공유해야 재사용이 된다.
+        const hourly = await getCachedKrInteractiveCandlesMeta(String(ticker).trim(), '1H' as Timeframe, { ...options, signal: undefined });
+        if (controller.signal.aborted) throw interactiveAbortError();
+        if (hourly.provider !== 'kiwoom' || hourly.candles.length < KR_4H_FROM_1H_MIN_BARS) {
+          throw new Error(`KR_4H_1H_SOURCE_UNAVAILABLE:${hourly.provider}`);
+        }
+        const candles = aggregateKrHourlyCandlesTo4h(hourly.candles as Candle[]);
+        if (candles.length < minimumUsefulCandles(timeframe)) {
+          throw new Error('KR_4H_1H_AGGREGATE_INSUFFICIENT');
+        }
+        return {
+          candles,
+          provider: 'kiwoom',
+          fetchedAt: new Date().toISOString(),
+          evidence: {
+            completeness: hourly.evidence?.completeness ?? 'partial',
+            reason: 'AGGREGATED_FROM_1H_KIWOOM',
+            pagesFetched: hourly.evidence?.pagesFetched ?? null,
+            targetCandles: hourly.evidence?.targetCandles ?? null,
+          },
+        };
+      })()
+    : null;
+
   const providerAttempts: Promise<MarketDataCandlesMeta>[] = [
     kiwoomAttempt,
     yahooAttempt,
     ...(tossAttempt ? [tossAttempt] : []),
+    ...(kr4hAttempt ? [kr4hAttempt] : []),
   ];
 
   try {
@@ -363,6 +479,12 @@ async function getCachedKrInteractiveCandlesMeta(
   } finally {
     if (krInteractiveMetaInFlight.get(key) === request) krInteractiveMetaInFlight.delete(key);
   }
+}
+
+/** 테스트 격리 전용: 인터랙티브 캔들 20초 캐시를 비운다. 운영 코드에서는 부르지 않는다. */
+export function clearKrInteractiveCandleCacheForTest(): void {
+  krInteractiveMetaCache.clear();
+  krInteractiveMetaInFlight.clear();
 }
 
 export class MarketDataService extends BaseMarketDataService {

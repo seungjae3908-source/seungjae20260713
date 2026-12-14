@@ -33,42 +33,44 @@ export function AgentBoard() {
     setStates((current) => ({ ...current, [id]: next }));
   }, []);
 
-  // 첫 1회: 선택된 에이전트를 먼저 채우고, 나머지는 2개씩 나눠 순차로 채운다.
-  // (12개를 전부 동시에 부르면 공급자 경합으로 오히려 늦어진다 — 확인됨.)
+  // 첫 1회: 선택된 에이전트를 첫 묶음에 넣고 3개씩 나눠 채운다.
+  // - 선택을 먼저 기다리지 않는다(첫 화면이 1개 응답에 막히지 않게).
+  // - 3개씩인 이유: 공급자 경합을 막으면서 2개씩 300ms 간격(기존 13~20초)보다 훨씬 빠르다.
+  // - 같은 경로(시장 요약·거래대금 상위 등)는 readJson 이 동시요청 병합·20초 캐시로 한 번만 부른다.
+  // - 각 칸은 응답이 오는 대로 바로 채운다(묶음 전체를 기다리지 않는다).
   useEffect(() => {
     const controller = new AbortController();
     void (async () => {
-      const selectedState = await loadDept(selected, controller.signal);
-      if (controller.signal.aborted) return;
-      setStates((current) => ({ ...current, [selected]: selectedState }));
-      setLoading(false);
-      setRefreshedAt(new Date().toISOString());
-
-      const rest = DEPARTMENTS.filter((dept) => dept.id !== selected);
+      const ordered: RoomId[] = [selected, ...DEPARTMENTS.map((dept) => dept.id).filter((id) => id !== selected)];
       const failed: RoomId[] = [];
-      for (let index = 0; index < rest.length; index += 2) {
-        const chunk = rest.slice(index, index + 2);
-        // 앞 묶음이 끝난 뒤 잠깐 쉬어 공급자가 같은 자원을 두 번 계산하지 않게 한다.
-        if (index > 0) await new Promise((resolve) => { window.setTimeout(resolve, 300); });
+      for (let index = 0; index < ordered.length; index += 3) {
+        if (index > 0) await new Promise((resolve) => { window.setTimeout(resolve, 120); });
         if (controller.signal.aborted) return;
-        const results = await Promise.all(chunk.map(async (dept) => [dept.id, await loadDept(dept.id, controller.signal)] as const));
-        if (controller.signal.aborted) return;
-        const okStates: Partial<Record<RoomId, DeptState>> = {};
-        for (const [id, state] of results) {
-          if ((state.status ?? '') === '확인 불가') failed.push(id);
-          else okStates[id] = state;
-        }
-        setStates((current) => ({ ...current, ...okStates }));
-      }
-      // 첫 호출은 공급자 캐시가 비어 실패가 잦다. 실패한 것만 한 번 더, 순차로 시도한다.
-      if (failed.length && !controller.signal.aborted) {
-        await new Promise((resolve) => { window.setTimeout(resolve, 1_500); });
-        for (const id of failed) {
+        const chunk = ordered.slice(index, index + 3);
+        await Promise.all(chunk.map(async (id) => {
+          const state = await loadDept(id, controller.signal);
           if (controller.signal.aborted) return;
+          if ((state.status ?? '') === '확인 불가') {
+            failed.push(id);
+            return;
+          }
+          setStates((current) => ({ ...current, [id]: state }));
+        }));
+        if (controller.signal.aborted) return;
+        if (index === 0) {
+          setLoading(false);
+          setRefreshedAt(new Date().toISOString());
+        }
+      }
+      // 첫 호출은 공급자 캐시가 비어 실패가 잦다. 실패한 것만 한 번 더, 함께 시도한다.
+      if (failed.length && !controller.signal.aborted) {
+        await new Promise((resolve) => { window.setTimeout(resolve, 1_200); });
+        if (controller.signal.aborted) return;
+        await Promise.all(failed.map(async (id) => {
           const retry = await loadDept(id, controller.signal);
           if (controller.signal.aborted) return;
           setStates((current) => ({ ...current, [id]: retry }));
-        }
+        }));
       }
       if (controller.signal.aborted) return;
       setLoading(false);
@@ -119,12 +121,16 @@ export function AgentBoard() {
   async function reloadAll() {
     const controller = new AbortController();
     clearDeptCache();
-    for (const item of DEPARTMENTS) {
+    for (let index = 0; index < DEPARTMENTS.length; index += 3) {
       if (controller.signal.aborted) return;
-      const next = await loadDept(item.id, controller.signal);
-      if (controller.signal.aborted) return;
-      setStates((current) => ({ ...current, [item.id]: next }));
+      const chunk = DEPARTMENTS.slice(index, index + 3);
+      await Promise.all(chunk.map(async (item) => {
+        const next = await loadDept(item.id, controller.signal);
+        if (controller.signal.aborted) return;
+        setStates((current) => ({ ...current, [item.id]: next }));
+      }));
     }
+    if (controller.signal.aborted) return;
     setBatchDone(true);
     setRefreshedAt(new Date().toISOString());
   }
