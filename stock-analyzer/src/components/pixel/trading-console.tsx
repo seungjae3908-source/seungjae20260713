@@ -598,6 +598,22 @@ export function TradingConsole({
   const sourceTime = latestTime != null
     ? new Date(latestTime).toISOString()
     : (latest?.sourceTime ?? null);
+  // '최근 봉' 은 그 시장의 시간대로 적는다. 한국 봉을 보면서 미국 봉 시각을 KST로만
+  // 적으면 시장 시간과 어긋나 보인다(예: 미국 16:00 ET = 다음날 06:00 KST).
+  const sourceTimeLabel = (() => {
+    if (!sourceTime) return '최근 봉 —';
+    const at = new Date(sourceTime);
+    if (Number.isNaN(at.getTime())) return '최근 봉 —';
+    const zone = chartMarketTimeZone(market);
+    try {
+      const clock = new Intl.DateTimeFormat('ko-KR', { timeZone: zone, hour: '2-digit', minute: '2-digit', hour12: false }).format(at);
+      const day = new Intl.DateTimeFormat('ko-KR', { timeZone: zone, month: '2-digit', day: '2-digit' }).format(at).replace(/\s/g, '');
+      const zoneLabel = zone === 'America/New_York' ? 'ET' : 'KST';
+      return `최근 봉 ${day} ${clock} ${zoneLabel}`;
+    } catch {
+      return `최근 봉 ${clockText(sourceTime)}`;
+    }
+  })();
 
   // --- 시장 상태(장중/장 마감) + 마지막 갱신 시각 -----------------------------
   // 장이 끝나서 봉이 오래된 것을 '데이터 지연'으로 잘못 표시하지 않기 위해 쓴다.
@@ -1284,7 +1300,7 @@ export function TradingConsole({
           <span style={{ color: changePercent == null ? PIXEL.textMuted : changePercent >= 0 ? PIXEL.green : PIXEL.red }}>
             직전 봉 대비 {formatChartPercent(changePercent)}
           </span>
-          <span>{sourceTime ? `최근 봉 ${clockText(sourceTime)}` : '최근 봉 —'}</span>
+          <span>{sourceTimeLabel}</span>
           <button
             type="button"
             aria-expanded={chartExpanded}
