@@ -125,6 +125,11 @@ export interface CryptoScannerProviders {
     ticker: CryptoTicker,
     signal: AbortSignal,
   ): Promise<{ bid: number | null; ask: number | null }>;
+  getSpreads?(
+    market: CryptoMarket,
+    tickers: CryptoTicker[],
+    signal: AbortSignal,
+  ): Promise<Map<string, { bid: number | null; ask: number | null }>>;
   now(): number;
 }
 
@@ -168,6 +173,7 @@ interface UpbitOrderbookUnit {
 }
 
 interface UpbitOrderbookRow {
+  market?: unknown;
   orderbook_units?: UpbitOrderbookUnit[];
 }
 
@@ -302,16 +308,18 @@ async function defaultSpotUniverse(signal?: AbortSignal): Promise<CryptoUniverse
   for (let index = 0; index < listed.length; index += 100) chunks.push(listed.slice(index, index + 100));
   const tickerRows: UpbitTickerRow[] = [];
   let providerErrorCount = 0;
-  for (const chunk of chunks) {
-    try {
-      const rows = await fetchJson<UpbitTickerRow[]>(
-        `${UPBIT_BASE}/v1/ticker?markets=${encodeURIComponent(chunk.map((row) => row.market).join(','))}`,
-        signal,
-        8_000,
-      );
-      tickerRows.push(...rows);
-    } catch (error) {
-      if (signal?.aborted) throw error;
+  // Chunks are independent; run them concurrently so the request gate only
+  // spaces their start times instead of waiting for each response in turn.
+  const chunkResults = await Promise.allSettled(chunks.map((chunk) => fetchJson<UpbitTickerRow[]>(
+    `${UPBIT_BASE}/v1/ticker?markets=${encodeURIComponent(chunk.map((row) => row.market).join(','))}`,
+    signal,
+    8_000,
+  )));
+  for (const result of chunkResults) {
+    if (result.status === 'fulfilled') {
+      tickerRows.push(...result.value);
+    } else {
+      if (signal?.aborted) throw result.reason;
       providerErrorCount += 1;
     }
   }
@@ -429,6 +437,25 @@ const defaultProviders: CryptoScannerProviders = {
     );
     const unit = rows[0]?.orderbook_units?.[0];
     return { bid: finite(unit?.bid_price), ask: finite(unit?.ask_price) };
+  },
+  async getSpreads(market, tickers, signal) {
+    const spreads = new Map<string, { bid: number | null; ask: number | null }>();
+    if (!tickers.length) return spreads;
+    if (market === 'futures') {
+      for (const ticker of tickers) spreads.set(ticker.symbol, { bid: ticker.bid, ask: ticker.ask });
+      return spreads;
+    }
+    const markets = tickers.map((ticker) => `KRW-${ticker.symbol}`).join(',');
+    const rows = await fetchJson<UpbitOrderbookRow[]>(
+      `${UPBIT_BASE}/v1/orderbook?markets=${encodeURIComponent(markets)}&level=0`,
+      signal,
+    );
+    for (const row of rows) {
+      const symbol = text(row.market).replace(/^KRW-/, '');
+      const unit = row.orderbook_units?.[0];
+      if (symbol) spreads.set(symbol, { bid: finite(unit?.bid_price), ask: finite(unit?.ask_price) });
+    }
+    return spreads;
   },
   now: Date.now,
 };
@@ -930,15 +957,31 @@ export function createCryptoSignalScannerService(
       const cursor = Math.max(0, Math.min(orderedRows.length, Math.floor(request.cursor) || 0));
       const batch = orderedRows.slice(cursor, cursor + batchSize);
       const nextCursor = cursor + batch.length < universe.rows.length ? cursor + batch.length : null;
+      // One batched orderbook request for the whole page avoids one provider
+      // round trip per symbol, which otherwise serializes behind the public
+      // request gate and pushes the scan past its deadline.
+      let prefetchedSpreads: Map<string, { bid: number | null; ask: number | null }> | null = null;
+      if (providers.getSpreads && batch.length > 0) {
+        const spreadPrefetch = linkedSignal(request.signal, Math.min(DEADLINE_MS, 2_500));
+        try {
+          prefetchedSpreads = await providers.getSpreads(request.market, batch, spreadPrefetch.signal);
+        } catch (error) {
+          if (request.signal?.aborted) throw request.signal.reason ?? error;
+          prefetchedSpreads = null;
+        } finally {
+          spreadPrefetch.clear();
+        }
+      }
       const work = await runBoundedWorkPool(
         batch,
         async (ticker, _index, signal) => {
+          const prefetchedSpread = prefetchedSpreads?.get(ticker.symbol);
           const [candles, contextCandles, spread] = await Promise.all([
             providers.getCandles(request.market, ticker.symbol, request.timeframe, signal),
             request.timeframe === contextTimeframe
               ? Promise.resolve<CryptoCandle[] | null>(null)
               : providers.getCandles(request.market, ticker.symbol, contextTimeframe, signal).catch(() => []),
-            providers.getSpread(request.market, ticker, signal),
+            prefetchedSpread ? Promise.resolve(prefetchedSpread) : providers.getSpread(request.market, ticker, signal),
           ]);
           const candidate = analyze(
             { ...request, strategyMode },

@@ -439,7 +439,7 @@ test('단일 실행 잠금: 멈춘 청산 본문은 예산 2배 경과 후 강�
   assert.equal(aborted!.detail?.code, 'CRYPTO_AUTO_PILOT_HUNG_ABORTED');
   assert.equal(calls, 2);
   assert.equal(guard.isActive(), false);
-  releaseFirst?.();
+  (releaseFirst as (() => void) | null)?.();
   await first;
 });
 
@@ -457,7 +457,7 @@ test('공유 상태 읽기: 진입/청산 tick 이 겹쳐도 전체 이력은 �
   const second = reader.read(); // 동시 호출 → 같은 in-flight 약속 공유
   await Promise.resolve();
   assert.equal(plans, 1);
-  release?.();
+  (release as (() => void) | null)?.();
   const [a, b] = await Promise.all([first, second]);
   assert.equal(a, b);
   assert.equal(orders, 1);
@@ -472,7 +472,7 @@ test('공유 상태 읽기: 진입/청산 tick 이 겹쳐도 전체 이력은 �
   release = null;
   const third = reader.read();
   await Promise.resolve();
-  release?.();
+  (release as (() => void) | null)?.();
   await third;
   assert.equal(plans, 2);
   // 쓰기 뒤 무효화하면 TTL 안이라도 다시 읽는다
@@ -480,7 +480,7 @@ test('공유 상태 읽기: 진입/청산 tick 이 겹쳐도 전체 이력은 �
   release = null;
   const fourth = reader.read();
   await Promise.resolve();
-  release?.();
+  (release as (() => void) | null)?.();
   await fourth;
   assert.equal(plans, 3);
 });

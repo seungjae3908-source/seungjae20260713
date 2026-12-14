@@ -2,7 +2,7 @@ import type { TradingRepository } from './trade-automation.repository';
 import { TradeAutomationService } from './trade-automation.service';
 import { TradeExecutionService } from './trade-execution.service';
 import { normalizeCryptoLiveArm } from './crypto-live-arm.service';
-import type { TradingPlan, TradingPlanInput, TradingPolicy } from './trade-automation.types';
+import type { TradingOrder, TradingPlan, TradingPlanInput, TradingPolicy } from './trade-automation.types';
 import type { PreparedExchangeRequest } from './trade-exchange-adapters.service';
 import type { CryptoPilotAlertEvent, CryptoPilotNotifier } from './crypto-pilot-alert.service';
 
