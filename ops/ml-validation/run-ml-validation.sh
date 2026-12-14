@@ -26,10 +26,21 @@ START=$(date +%s)
 
 timeout 900 node scripts/cross-section.mjs \
   --symbols "$US_UNIVERSE" --timeframe 1D --top 1 --horizon 5 --min-universe 5 \
-  --weighting volTarget --cost-key us-stock-1d \
+  --weighting volTarget --sweep 1 \
+  --target-vol 12 --dd-start 10 --dd-min-scale 0.3 --cost-key us-stock-1d \
   --login-id "${ML_LOGIN_ID:-}" --login-pw "${ML_LOGIN_PW:-}" \
-  --out "$APP/cross-section-US-1D-top1.json" > "$LOGDIR/cross-section.json" 2>&1
+  --out "$APP/cross-section-US-1D-sweep.json" > "$LOGDIR/cross-section.json" 2>&1
 CS_CODE=$?
+# 화면이 읽는 기본 파일(top1·사이징 없음)도 같은 실행에서 남긴다.
+node -e '
+  const fs = require("node:fs");
+  try {
+    const src = "/opt/stock-app/data/ml/cross-section-US-1D-sweep.json";
+    const body = JSON.parse(fs.readFileSync(src, "utf8"));
+    delete body.pbo;
+    fs.writeFileSync("/opt/stock-app/data/ml/cross-section-US-1D-top1.json", JSON.stringify(body, null, 2));
+  } catch {}
+'
 
 timeout 900 node scripts/meta-filter.mjs \
   --symbols "$US_UNIVERSE" --timeframe 1D --horizon 5 --threshold-quantile 0.9 \

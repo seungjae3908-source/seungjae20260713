@@ -1360,6 +1360,7 @@ function volumeMultiple(rows: Array<Record<string, unknown>>): number | null {
         { label: '오늘의 관측 후보', value: await mlCandidateLine() },
         { label: '관측 원장(4시장)', value: await mlLedgerLine() },
         { label: '횡단면·메타 검증', value: await mlValidationLine() },
+        { label: '과최적화 위험(PBO)', value: await mlPboLine() },
         { label: '수익 증명', value: `0건 — 관측 ${num(body.observationOnly) ?? 0} · 비용초과 ${num(body.costDominated) ?? 0} · 엣지없음 ${num(body.noEdge) ?? 0} (백테스트는 승격 근거가 아닙니다)` },
         { label: 'OOS 백테스트', value: backtestLine },
         { label: '확률 보정', value: calibrationLine },
@@ -1434,6 +1435,23 @@ async function mlValidationLine(): Promise<string> {
     parts.push('메타: 기록 없음');
   }
   return parts.join(' / ');
+}
+
+/** PBO 한 줄 — 변형 선택이 평가 구간에서도 유지되는지(과최적화 확률). */
+async function mlPboLine(): Promise<string> {
+  const body = await readJson('/api/research/ml/pbo', new AbortController().signal, 6000) as
+    | { pbo?: Record<string, unknown> | null; note?: unknown }
+    | null;
+  if (!body) return '확인 불가(응답 없음)';
+  const pbo = (body.pbo ?? null) as Record<string, unknown> | null;
+  if (!pbo) return '아직 스윕 기록 없음 (6시간 검증이 실행되면 쌓입니다)';
+  const value = num(pbo.pbo);
+  const verdict = textOf(pbo.verdict) ?? '판정 없음';
+  const variants = num(pbo.strategies);
+  const samples = num(pbo.commonSamples) ?? num(pbo.samples);
+  const median = num(pbo.medianOosRank);
+  if (value == null) return `${verdict} — 계산 불가(변형·표본 부족)`;
+  return `PBO ${(value * 100).toFixed(0)}% · ${verdict} · 변형 ${variants ?? 0}개 · 공통표본 ${samples ?? 0}개 · 중위 OOS순위 ${median == null ? '—' : median.toFixed(2)}`;
 }
 
 /** 관측 원장 한 줄 — 10분 틱이 남긴 실제 기록만 읽는다. 결산 전에는 승률을 —로 둔다. */

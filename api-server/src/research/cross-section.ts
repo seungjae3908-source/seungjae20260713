@@ -40,6 +40,15 @@ export interface CrossSectionOptions {
    * 1 로 두면 매 봉 진입(중첩)이며, 그 경우 MDD 는 '%p 누적'으로만 읽어야 한다.
    */
   stride?: number;
+  /**
+   * 연 변동성 목표(%). 주면 실현 변동성에 반비례해 포지션을 줄이거나 늘린다(상한 1.5배).
+   * null 이면 사이징 없음.
+   */
+  targetVolAnnualPct?: number | null;
+  /** 드로다운 감속: peak 대비 startPct% 하락하면 노출을 minScale 까지 줄인다. */
+  drawdownThrottle?: { startPct: number; minScale: number } | null;
+  /** 전체 트레이드 목록을 결과에 담을지(PBO 계산용). */
+  includeTrades?: boolean;
 }
 
 export interface CrossSectionTrade {
@@ -64,9 +73,17 @@ export interface CrossSectionResult {
   sharpe: number | null;
   maxDrawdownPct: number | null;
   annualizedTurnover: number | null;
+  /** 평균 노출(1=풀, 0.3=30%). 사이징 없으면 1. */
+  exposureAvg: number | null;
+  sizing: {
+    targetVolAnnualPct: number | null;
+    drawdownThrottle: { startPct: number; minScale: number } | null;
+  };
   verdict: 'INSUFFICIENT' | 'NO_EDGE' | 'COST_DOMINATED' | 'BENCHMARK_LAGGED' | 'OBSERVATION_ONLY';
   reasons: string[];
   sample: CrossSectionTrade[];
+  /** includeTrades=true 일 때만 채워진다(PBO 입력). */
+  tradesAll?: CrossSectionTrade[];
   note: string;
 }
 
@@ -108,6 +125,8 @@ export function crossSectionalBacktest(
   const weighting = options.weighting ?? 'equal';
   const volWindow = Math.max(2, Math.trunc(options.volWindow ?? 14));
   const stride = Math.max(1, Math.trunc(options.stride ?? horizon));
+  const targetVol = options.targetVolAnnualPct ?? null;
+  const throttle = options.drawdownThrottle ?? null;
 
   // 종목별 조회 구조: ts → { probability, candleIndex }
   const lookup = series.map((item) => {
@@ -127,6 +146,11 @@ export function crossSectionalBacktest(
   const allStamps = [...new Set(lookup.flatMap((item) => [...item.byStamp.keys()]))].sort();
 
   const trades: CrossSectionTrade[] = [];
+  // 사이징 상태
+  const netHistory: number[] = [];
+  let equity = 1;
+  let peak = 1;
+  let scaleSum = 0;
   // 비중첩 진입: 기준 시리즈의 봉 인덱스로 stride 간격을 강제한다(겹치는 포지션 금지).
   const anchorIndexByTs = new Map<string, number>();
   const anchor = lookup[0];
@@ -195,13 +219,41 @@ export function crossSectionalBacktest(
       : null;
 
     if (anchorIndex != null) lastEntryAnchorIndex = anchorIndex;
+
+    // ① 변동성 타깃: 최근 트레이드 실현 변동성의 역수로 노출 조절
+    let scale = 1;
+    if (targetVol != null && netHistory.length >= 20) {
+      const window = netHistory.slice(-20);
+      const mean = window.reduce((a, b) => a + b, 0) / window.length;
+      const variance = window.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (window.length - 1);
+      const std = Math.sqrt(variance);
+      const annualVol = std * Math.sqrt(252 / horizon);
+      if (annualVol > 0) scale = Math.min(1.5, Math.max(0.2, targetVol / annualVol));
+    }
+    // ② 드로다운 감속: 손실이 깊어지면 노출을 줄여 생존한다.
+    if (throttle) {
+      const drawdownPct = ((peak - equity) / peak) * 100;
+      if (drawdownPct > throttle.startPct) {
+        const excess = (drawdownPct - throttle.startPct) / Math.max(1, throttle.startPct);
+        scale *= Math.max(throttle.minScale, 1 - excess);
+      }
+    }
+
+    const grossPct = gross * scale;
+    const netPct = (gross - costPct) * scale;
+    equity *= 1 + netPct / 100;
+    peak = Math.max(peak, equity);
+    netHistory.push(netPct);
+    scaleSum += scale;
+
     trades.push({
       ts,
       symbols: ranked.map((row) => row.symbol),
       weights: normalized.map((weight) => ROUND(weight, 4)),
-      grossPct: ROUND(gross),
-      netPct: ROUND(gross - costPct),
-      benchmarkPct: benchmarkPct == null ? null : ROUND(benchmarkPct),
+      grossPct: ROUND(grossPct),
+      netPct: ROUND(netPct),
+      // 벤치마크에도 같은 노출 스케일을 적용한다 — 동일 위험 기준 비교(사이징이 알파를 왜곡하지 않게).
+      benchmarkPct: benchmarkPct == null ? null : ROUND(benchmarkPct * scale),
     });
   }
 
@@ -212,6 +264,8 @@ export function crossSectionalBacktest(
       costRoundTripBps: options.costRoundTripBps,
       avgNetPct: null, benchmarkAvgPct: null, alphaPct: null, hitRate: null,
       sharpe: null, maxDrawdownPct: null, annualizedTurnover: null,
+      exposureAvg: null,
+      sizing: { targetVolAnnualPct: targetVol, drawdownThrottle: throttle },
       verdict: 'INSUFFICIENT',
       reasons: [`평가 가능한 시점 0건 — 최소 ${minUniverse}종목이 같은 시점에 OOS 예측을 가져야 합니다`],
       sample: [],
@@ -237,14 +291,14 @@ export function crossSectionalBacktest(
   const periodsPerYear = 252 / horizon;
   const sharpe = std > 0 ? (mean / std) * Math.sqrt(periodsPerYear) : null;
 
-  // 복리 누적(자본 대비) — 중첩 없는 진입이므로 이 해석이 맞다.
-  let equity = 1;
-  let peak = 1;
+  // 복리 누적(자본 대비) — 중첩 없는 진입이므로 이 해석이 맞다. (사이징 반영된 순서 그대로 재계산)
+  let curve = 1;
+  let curvePeak = 1;
   let maxDrawdown = 0;
   for (const net of nets) {
-    equity *= 1 + net / 100;
-    peak = Math.max(peak, equity);
-    maxDrawdown = Math.max(maxDrawdown, ((peak - equity) / peak) * 100);
+    curve *= 1 + net / 100;
+    curvePeak = Math.max(curvePeak, curve);
+    maxDrawdown = Math.max(maxDrawdown, ((curvePeak - curve) / curvePeak) * 100);
   }
 
   const reasons: string[] = [];
@@ -279,9 +333,15 @@ export function crossSectionalBacktest(
     sharpe: sharpe == null ? null : ROUND(sharpe, 2),
     maxDrawdownPct: ROUND(maxDrawdown, 2),
     annualizedTurnover: ROUND(periodsPerYear * topK, 1),
+    exposureAvg: days ? ROUND(scaleSum / days, 3) : null,
+    sizing: {
+      targetVolAnnualPct: targetVol,
+      drawdownThrottle: throttle,
+    },
     verdict,
     reasons,
     sample: trades.slice(-5),
+    ...(options.includeTrades ? { tradesAll: trades } : {}),
     note: `관측값입니다. 실주문 근거가 아니며, 표본이 쌓이기 전에는 성과로 해석하지 않습니다. 진입 간격 ${stride}봉(비중첩 기준).`,
   };
 }

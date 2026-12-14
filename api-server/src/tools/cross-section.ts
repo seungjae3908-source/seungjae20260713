@@ -13,6 +13,7 @@ import path from 'node:path';
 import type { Candle } from '../research/ml-split';
 import { trainModel } from '../research/ml-pipeline';
 import { crossSectionalBacktest, type CrossSeries } from '../research/cross-section';
+import { computePbo } from '../research/pbo';
 
 type Market = 'KR' | 'US' | 'UPBIT' | 'BITGET';
 
@@ -137,6 +138,13 @@ async function main(): Promise<void> {
   const horizon = Number(readArg('horizon', '5'));
   const minUniverse = Number(readArg('min-universe', '4'));
   const weighting = readArg('weighting', 'volTarget') === 'equal' ? 'equal' as const : 'volTarget' as const;
+  const targetVolRaw = readArg('target-vol', '');
+  const targetVolAnnualPct = targetVolRaw ? Number(targetVolRaw) : null;
+  const ddStartRaw = readArg('dd-start', '');
+  const ddMinRaw = readArg('dd-min-scale', '0.3');
+  const drawdownThrottle = ddStartRaw
+    ? { startPct: Number(ddStartRaw), minScale: Number(ddMinRaw) }
+    : null;
   const apiBase = readArg('api-base', 'http://127.0.0.1:8080').replace(/\/$/u, '');
   const candlesDir = readArg('candles-dir', 'data/ml/candles');
   const costsPath = readArg('costs', '../market-prediction-lab/docs/research-loop/costs.json');
@@ -184,9 +192,59 @@ async function main(): Promise<void> {
     }
   }
 
+  const sweep = readArg('sweep', '') === '1';
+  const sizingOptions = { targetVolAnnualPct, drawdownThrottle };
   const result = crossSectionalBacktest(series, {
     topK, horizon, costRoundTripBps: cost.bps, minUniverse, weighting,
+    ...sizingOptions,
   });
+
+  // ── 변형 스윕 + PBO(과최적화 확률) ──────────────────────────────────────────
+  let pbo: unknown = null;
+  if (sweep) {
+    const variants: Array<{ name: string; topK: number; horizon: number; weighting: 'equal' | 'volTarget' }> = [];
+    for (const k of [1, 2, 3]) {
+      for (const h of [3, 5, 10]) {
+        for (const w of ['equal', 'volTarget'] as const) {
+          variants.push({ name: `top${k}-h${h}-${w}`, topK: k, horizon: h, weighting: w });
+        }
+      }
+    }
+    const runs = variants.map((variant) => ({
+      variant,
+      outcome: crossSectionalBacktest(series, {
+        topK: variant.topK,
+        horizon: variant.horizon,
+        costRoundTripBps: cost.bps,
+        minUniverse,
+        weighting: variant.weighting,
+        includeTrades: true,
+        ...sizingOptions,
+      }),
+    }));
+    // 공통 시점만 남겨 변형 간 비교를 공정하게 만든다.
+    const stampSets = runs.map((run) => new Set((run.outcome.tradesAll ?? []).map((trade) => trade.ts)));
+    const common = stampSets.length
+      ? [...stampSets[0]].filter((ts) => stampSets.every((set) => set.has(ts))).sort()
+      : [];
+    const strategySeries = runs.map((run) => {
+      const byTs = new Map((run.outcome.tradesAll ?? []).map((trade) => [trade.ts, trade.netPct]));
+      return { name: run.variant.name, returns: common.map((ts) => byTs.get(ts) ?? 0) };
+    });
+    const pboResult = computePbo(strategySeries, { blocks: 8 });
+    pbo = {
+      ...pboResult,
+      variants: runs.map((run) => ({
+        name: run.variant.name,
+        days: run.outcome.days,
+        avgNetPct: run.outcome.avgNetPct,
+        alphaPct: run.outcome.alphaPct,
+        sharpe: run.outcome.sharpe,
+        maxDrawdownPct: run.outcome.maxDrawdownPct,
+      })),
+      commonSamples: common.length,
+    };
+  }
 
   const payload = {
     generatedAt: new Date().toISOString(),
@@ -198,6 +256,7 @@ async function main(): Promise<void> {
     costApproved: cost.approved,
     weighting,
     ...result,
+    pbo,
     note: '관측값입니다. 실주문 근거가 아니며, 100건·14일·구간 안정성 게이트를 통과해야 다음 단계입니다.',
   };
 

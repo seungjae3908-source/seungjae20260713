@@ -648,3 +648,42 @@ test('메타 필터: 2차 피처에 정보가 없으면 NO_GAIN 으로 남긴다
   const result = evaluateMetaFilter(signals, { minSignals: 60, minTrades: 20 });
   assert.equal(result.verdict, 'NO_GAIN');
 });
+
+// ── PBO(과최적화 확률) — CSCV ───────────────────────────────────────────────
+import { computePbo } from './pbo';
+
+test('PBO: 한 전략이 모든 구간에서 우위면 과최적화 확률이 낮다(ROBUST)', () => {
+  const samples = 240;
+  const winner = Array.from({ length: samples }, (_, index) => 0.5 + (index % 3) * 0.01);
+  const loserA = Array.from({ length: samples }, () => -0.2);
+  const loserB = Array.from({ length: samples }, (_, index) => (index % 2 === 0 ? -0.1 : -0.3));
+  const result = computePbo([
+    { name: 'winner', returns: winner },
+    { name: 'loserA', returns: loserA },
+    { name: 'loserB', returns: loserB },
+  ]);
+  assert.equal(result.verdict, 'ROBUST');
+  assert.ok((result.pbo ?? 1) <= 0.3, `pbo=${result.pbo}`);
+});
+
+test('PBO: 변형이 2개 미만이면 판정하지 않는다', () => {
+  const result = computePbo([{ name: 'only', returns: Array(100).fill(0.1) }]);
+  assert.equal(result.verdict, 'INSUFFICIENT');
+  assert.equal(result.pbo, null);
+});
+
+test('PBO: 구간마다 다른 변형이 이기는 구조(우연한 최고)는 과최적화 위험이 높다', () => {
+  // 블록 8개 중 각 전략은 자기 블록에서만 좋고 나머지에서 나쁘다 → IS 최고가 OOS 에서 최하로 떨어진다.
+  const samples = 240;
+  const blockSize = samples / 8;
+  const strategies = Array.from({ length: 6 }, (_, strategyIndex) => ({
+    name: `block${strategyIndex}`,
+    returns: Array.from({ length: samples }, (_, index) => {
+      const block = Math.floor(index / blockSize);
+      return block === strategyIndex ? 2 : -0.5;
+    }),
+  }));
+  const result = computePbo(strategies, { blocks: 8 });
+  assert.equal(result.verdict === 'CAUTION' || result.verdict === 'OVERFIT_RISK', true, `verdict=${result.verdict} pbo=${result.pbo}`);
+  assert.ok((result.pbo ?? 0) >= 0.3, `pbo=${result.pbo}`);
+});
