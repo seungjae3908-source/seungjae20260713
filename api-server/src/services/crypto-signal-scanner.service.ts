@@ -61,7 +61,10 @@ export class CryptoPublicRequestGate {
     }
   }
 }
-const upbitRequestGate = new CryptoPublicRequestGate(150);
+// Upbit advertises `remaining-req: group=candles; sec=9` (≈111ms per start);
+// 120ms stays just under that budget while fitting a 24-symbol dual-timeframe
+// spot page (48 candle requests ≈ 5.8s) inside the 9s scanner deadline.
+const upbitRequestGate = new CryptoPublicRequestGate(120);
 const bitgetRequestGate = new CryptoPublicRequestGate(100);
 
 type CryptoMarket = 'spot' | 'futures';
@@ -294,7 +297,16 @@ function bitgetGranularity(timeframe: CryptoTimeframe): string {
   return timeframe === '60m' ? '1H' : timeframe;
 }
 
-async function defaultSpotUniverse(signal?: AbortSignal): Promise<CryptoUniverse> {
+const UPBIT_MARKET_CACHE_TTL_MS = 5 * 60_000;
+let upbitKrwMarketCache: {
+  at: number;
+  listed: Array<{ market: string; name: string; warning: boolean; symbol: string }>;
+} | null = null;
+
+async function loadUpbitKrwMarkets(signal?: AbortSignal) {
+  if (upbitKrwMarketCache && Date.now() - upbitKrwMarketCache.at <= UPBIT_MARKET_CACHE_TTL_MS) {
+    return upbitKrwMarketCache.listed;
+  }
   const markets = await fetchJson<UpbitMarketRow[]>(`${UPBIT_BASE}/v1/market/all?isDetails=true`, signal, 8_000);
   const listed = markets
     .map((row) => ({
@@ -304,6 +316,12 @@ async function defaultSpotUniverse(signal?: AbortSignal): Promise<CryptoUniverse
     }))
     .filter((row) => row.market.startsWith('KRW-'))
     .map((row) => ({ ...row, symbol: row.market.replace(/^KRW-/, '') }));
+  upbitKrwMarketCache = { at: Date.now(), listed };
+  return listed;
+}
+
+async function defaultSpotUniverse(signal?: AbortSignal): Promise<CryptoUniverse> {
+  const listed = await loadUpbitKrwMarkets(signal);
   const chunks: Array<typeof listed> = [];
   for (let index = 0; index < listed.length; index += 100) chunks.push(listed.slice(index, index + 100));
   const tickerRows: UpbitTickerRow[] = [];
