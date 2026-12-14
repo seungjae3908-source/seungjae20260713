@@ -610,7 +610,7 @@ test('메타 신호: 임계값 미달·미래 봉 부족은 제외하고, 레이
 test('메타 필터: 표본이 모자라면 개선 여부를 판정하지 않는다', () => {
   const signals: MetaSignal[] = Array.from({ length: 10 }, (_, index) => ({
     ts: new Date(Date.UTC(2026, 0, 1) + index * 86_400_000).toISOString(),
-    probability: 0.9, features: [0.9, 0.2, 0.5, 0.5], netPct: 1, label: 1 as const,
+    probability: 0.9, features: [0.9, 0.2, 0.5, 0.5, 0, 0, 0, 0], netPct: 1, label: 1 as const,
   }));
   const result = evaluateMetaFilter(signals);
   assert.equal(result.verdict, 'INSUFFICIENT');
@@ -626,7 +626,7 @@ test('메타 필터: 2차 피처가 실제로 유효하면 정밀도가 올라�
     return {
       ts: new Date(Date.UTC(2026, 0, 1) + index * 3_600_000).toISOString(),
       probability,
-      features: [probability, 0.3, 0.5, 0.5],
+      features: [probability, 0.3, 0.5, 0.5, 0, 0, 0, 0],
       netPct,
       label: (netPct > 0 ? 1 : 0) as 0 | 1,
     };
@@ -641,7 +641,7 @@ test('메타 필터: 2차 피처에 정보가 없으면 NO_GAIN 으로 남긴다
   const signals: MetaSignal[] = Array.from({ length: 400 }, (_, index) => ({
     ts: new Date(Date.UTC(2026, 0, 1) + index * 3_600_000).toISOString(),
     probability: 0.9,
-    features: [0.9, 0.3, 0.5, 0.5],
+    features: [0.9, 0.3, 0.5, 0.5, 0, 0, 0, 0],
     netPct: index % 2 === 0 ? 0.5 : -0.5,
     label: (index % 2 === 0 ? 1 : 0) as 0 | 1,
   }));

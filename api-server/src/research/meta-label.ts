@@ -25,8 +25,15 @@ export interface MetaSignal {
   label: 0 | 1;
 }
 
+export interface EventRecord {
+  date: string; // YYYY-MM-DD
+  type: string; // EARNINGS | CAPITAL_RAISE | MATERIAL | OWNERSHIP | LEGAL | OTHER
+}
+
 export interface MetaInput {
   symbol: string;
+  /** 공시 이벤트 이력(오름차순). 없으면 이벤트 피처는 0 으로 둔다. */
+  events?: readonly EventRecord[];
   candles: readonly Candle[];
   timestamps: readonly string[];
   probabilities: readonly number[];
@@ -76,6 +83,20 @@ export function buildMetaSignals(input: MetaInput): MetaSignal[] {
   input.candles.forEach((candle, index) => indexByTs.set(candle.ts, index));
   const costPct = input.costRoundTripBps / 100;
   const out: MetaSignal[] = [];
+  const events = [...(input.events ?? [])].sort((a, b) => (a.date < b.date ? -1 : 1));
+  const eventTimes = events.map((event) => ({ ms: Date.parse(`${event.date}T00:00:00Z`), type: event.type }));
+
+  /** 신호 시점 이전(<= 당일) 가장 최근 공시와의 경과일. */
+  const daysSinceLastEvent = (signalMs: number, type?: string): number | null => {
+    let best: number | null = null;
+    for (const event of eventTimes) {
+      if (event.ms > signalMs) break;
+      if (type && event.type !== type) continue;
+      const days = (signalMs - event.ms) / 86_400_000;
+      if (best == null || days < best) best = days;
+    }
+    return best;
+  };
 
   input.timestamps.forEach((ts, order) => {
     const probability = input.probabilities[order];
@@ -92,6 +113,11 @@ export function buildMetaSignals(input: MetaInput): MetaSignal[] {
     const close = input.candles[index].close;
     const distSma50 = sma50 && close > 0 ? ((close - sma50) / sma50) * 100 : 0;
     const volZ = volZAt(input.candles, index, 20) ?? 0;
+    const signalMs = Date.parse(ts);
+    const lastAny = eventTimes.length ? daysSinceLastEvent(signalMs) : null;
+    const lastEarnings = eventTimes.length ? daysSinceLastEvent(signalMs, 'EARNINGS') : null;
+    const lastCapital = eventTimes.length ? daysSinceLastEvent(signalMs, 'CAPITAL_RAISE') : null;
+    const lastMaterial = eventTimes.length ? daysSinceLastEvent(signalMs, 'MATERIAL') : null;
     out.push({
       ts,
       probability,
@@ -101,6 +127,11 @@ export function buildMetaSignals(input: MetaInput): MetaSignal[] {
         clamp01(atr / 10),
         clamp01((distSma50 + 20) / 40),
         clamp01((volZ + 3) / 6),
+        // 이벤트 피처: 실적·자금조달·중요공시 이후 경과일(짧을수록 1)
+        lastEarnings == null ? 0 : clamp01(1 - lastEarnings / 60),
+        lastCapital == null ? 0 : clamp01(1 - lastCapital / 90),
+        lastMaterial == null ? 0 : clamp01(1 - lastMaterial / 30),
+        lastAny == null ? 0 : clamp01(1 - lastAny / 30),
       ],
       netPct,
       label: netPct > 0 ? 1 : 0,
@@ -159,7 +190,7 @@ export function evaluateMetaFilter(
     };
   }
 
-  const META_FEATURES = ['prob1', 'atrPct', 'distSma50', 'volZ'] as const;
+  const META_FEATURES = ['prob1', 'atrPct', 'distSma50', 'volZ', 'earningsRecency', 'capitalRecency', 'materialRecency', 'anyEventRecency'] as const;
   const trained = trainLogistic(
     fit.map((signal) => ({ x: signal.features, y: signal.label })),
     { featureNames: [...META_FEATURES], epochs, learningRate: 0.3, l2: 0.001 },

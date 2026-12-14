@@ -44,7 +44,7 @@ node -e '
 
 timeout 900 node scripts/meta-filter.mjs \
   --symbols "$US_UNIVERSE" --timeframe 1D --horizon 5 --threshold-quantile 0.9 \
-  --cost-key us-stock-1d \
+  --cost-key us-stock-1d --events-dir /opt/stock-app/data/events \
   --login-id "${ML_LOGIN_ID:-}" --login-pw "${ML_LOGIN_PW:-}" \
   --out "$APP/meta-filter-US-1D.json" > "$LOGDIR/meta-filter.json" 2>&1
 MF_CODE=$?

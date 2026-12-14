@@ -135,6 +135,7 @@ async function main(): Promise<void> {
   const costKey = readArg('cost-key', 'us-stock-1d');
   const outPath = readArg('out', '');
   const costBps = await loadCostBps(costsPath, costKey, 6);
+  const eventsDir = readArg('events-dir', '/opt/stock-app/data/events');
 
   const token = await resolveToken();
   const allSignals: MetaSignal[] = [];
@@ -159,6 +160,17 @@ async function main(): Promise<void> {
         continue;
       }
       const threshold = quantile(trained.oos.probabilities, thresholdQuantile);
+      let events: Array<{ date: string; type: string }> = [];
+      try {
+        events = (await readFile(path.join(eventsDir, `sec-${symbolRaw}.jsonl`), 'utf8'))
+          .split(/\r?\n/u).filter(Boolean)
+          .map((line) => {
+            try { const row = JSON.parse(line) as { date?: string; type?: string }; return { date: String(row.date ?? ''), type: String(row.type ?? 'OTHER') }; } catch { return { date: '', type: 'OTHER' }; }
+          })
+          .filter((row) => row.date);
+      } catch {
+        events = [];
+      }
       const signals = buildMetaSignals({
         symbol: `${market}:${symbolRaw}`,
         candles,
@@ -167,6 +179,7 @@ async function main(): Promise<void> {
         threshold,
         horizon,
         costRoundTripBps: costBps,
+        events,
       });
       allSignals.push(...signals);
       perSymbol.push({
@@ -174,6 +187,7 @@ async function main(): Promise<void> {
         threshold: Math.round(threshold * 1000) / 1000,
         signals: signals.length,
         positives: signals.filter((signal) => signal.label === 1).length,
+        events: events.length,
       });
     } catch (error) {
       perSymbol.push({ symbol: entry, reason: error instanceof Error ? error.message : 'TRAIN_FAILED' });
