@@ -127,7 +127,9 @@ function AuthenticatedApp() {
   useEffect(() => {
     if (!auth.isApproved) return;
     // 로그인 직후 로그인/계정 화면 청크를 미리 받아 둔다(오프라인 재진입 대비).
-    void import('@/pages/account');
+    // 첫 차트 요청과 겹치지 않도록 화면이 자리 잡은 뒤로 미룬다.
+    const timer = window.setTimeout(() => { void import('@/pages/account'); }, 4_000);
+    return () => window.clearTimeout(timer);
   }, [auth.isApproved]);
   if (auth.loading) return <PageFallback />;
   if (auth.bootstrapError) return <Suspense fallback={<PageFallback />}><AccountPage /></Suspense>;
