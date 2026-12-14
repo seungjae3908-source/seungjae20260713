@@ -1356,13 +1356,12 @@ function volumeMultiple(rows: Array<Record<string, unknown>>): number | null {
         { label: '최고 OOS AUC', value: aucText(best?.pooledAuc) },
       ],
       // 화면은 상세 행을 일부만 보여준다. 가장 중요한 것(오늘 후보·수익 증명)을 앞에 둔다.
+      // 카드 상세는 5줄 제한이 있어, 결정에 직접 쓰이는 5개만 남기고 나머지는 같은 줄에 붙인다.
       details: [
         { label: '오늘의 관측 후보', value: await mlCandidateLine() },
         { label: '관측 원장(4시장)', value: await mlLedgerLine() },
-        { label: '승격 준비도', value: await mlPromotionLine() },
-        { label: '모의 체결(paper)', value: await mlPaperLine() },
-        { label: '횡단면·메타 검증', value: await mlValidationLine() },
-        { label: '과최적화 위험(PBO)', value: await mlPboLine() },
+        { label: '승격 준비도', value: `${await mlPromotionLine()} / ${await mlPaperShort()}` },
+        { label: '횡단면·메타 검증', value: `${await mlValidationLine()} / ${await mlPboShort()}` },
         { label: '공시 이벤트 검증', value: await mlEventStudyLine() },
         { label: '수익 증명', value: `0건 — 관측 ${num(body.observationOnly) ?? 0} · 비용초과 ${num(body.costDominated) ?? 0} · 엣지없음 ${num(body.noEdge) ?? 0} (백테스트는 승격 근거가 아닙니다)` },
         { label: 'OOS 백테스트', value: backtestLine },
@@ -1555,6 +1554,27 @@ async function mlEventStudyLine(): Promise<string> {
     if (small && large) parts.push(`유상증자 규모별 h1 소형 ${small} vs 대형 ${large}`);
   }
   return `${market} ${dedupe} · ${parts.join(' · ')}`;
+}
+
+/** 모의 체결 짧은 요약 — 승격 줄에 붙여 쓴다(카드 상세는 줄 수 제한이 있다). */
+async function mlPaperShort(): Promise<string> {
+  const body = await readJson('/api/research/ml/paper', new AbortController().signal, 6000) as
+    | { trades?: unknown; avgNetPct?: unknown } | null;
+  if (!body) return '모의 확인 불가';
+  const trades = num(body.trades) ?? 0;
+  const avg = num(body.avgNetPct);
+  return `모의 ${trades}/100건${avg == null ? '' : ` · 건당 ${avg > 0 ? '+' : ''}${avg.toFixed(3)}%`}`;
+}
+
+/** PBO 짧은 요약 — 횡단면 줄에 붙인다. */
+async function mlPboShort(): Promise<string> {
+  const body = await readJson('/api/research/ml/pbo', new AbortController().signal, 6000) as
+    | { pbo?: Record<string, unknown> | null } | null;
+  const pbo = (body?.pbo ?? null) as Record<string, unknown> | null;
+  if (!pbo) return 'PBO 기록 없음';
+  const value = num(pbo.pbo);
+  const verdict = textOf(pbo.verdict) ?? '판정 없음';
+  return value == null ? `PBO ${verdict}` : `PBO ${(value * 100).toFixed(0)}% ${verdict}`;
 }
 
 /**
