@@ -51,3 +51,8 @@
 - 연구실: 재기동 후 첫 화면 14칸 "조회 중"(연결 안 됨 0), 20초 뒤 "자동 연구 정지" 표시 없음, 페이지 오류 0. `/api/research/overview` `missedCycles=0, status=LIVE, latestCycleAt` 갱신 확인.
 - 코인 손절/익절 감시: 재기동 직후 `SPOT_EXIT_WATCH status=NO_OPEN_POSITION ticks=0` 정상, `exit tick skipped STILL_RUNNING` 신규 0건. 냉시작 5회 타임아웃(15초) 후 회복하는 패턴을 확인해 상태 읽기 상한을 30초로 올림(4c9b818ee) → 이후 실패 0건.
 - 자동매매 회귀: exit-plan/exit-session/bitget 보호주문/trade-risk-envelope/tpsl/safety-gate/member-trading-stop/주문안전성/member-investment 75/75, 코인 파일럿+AI 테스트 53/53, stock-analyzer 단위 520/520, 타입체크 0.
+
+### 잔여 관찰
+- 재기동 직후 첫 1~2회 코인 청산 tick 이 Supabase 상태 읽기 지연으로 `CRYPTO_PILOT_EXIT_STATE_TIMEOUT` 1회 기록되지만, 잠금 강제 해제/재시도로 다음 주기부터 정상 동작(`STILL_RUNNING` 신규 0건, SPOT_EXIT_WATCH 정상). 실거래 스위치·주문 없음.
+- AI 안전 필터가 추천성 문장을 감지하면 `AI_CHAT_UNSAFE_RESPONSE`(502)로 차단(의도된 안전 동작, 일반 질의는 200).
+- 연구 루프 디스크 여유는 정리 후 6.9G(기준 5G). `research-production` runs 누적(4.2G)으로 재발 가능하니 모니터링 필요.
