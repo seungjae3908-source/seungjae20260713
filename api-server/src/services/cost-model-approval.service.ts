@@ -83,8 +83,10 @@ function round(value: number, digits = 4) {
 /** api-server backtest market (+ timeframe) -> costs.json market id. */
 export function costTableMarketFor(market: string, timeframe?: string | null): string | null {
   const normalized = String(market ?? '').trim().toLowerCase();
-  if (normalized === 'kr-stock') return 'kr-stock-1d';
-  if (normalized === 'us-stock') return 'us-stock-1d';
+  // 시간봉은 별도 키를 쓴다(왕복비용은 같지만 이름과 근거를 분리해야 감사가 된다).
+  const intraday = String(timeframe ?? '').toUpperCase().endsWith('H');
+  if (normalized === 'kr-stock') return intraday ? 'kr-stock-1h' : 'kr-stock-1d';
+  if (normalized === 'us-stock') return intraday ? 'us-stock-1h' : 'us-stock-1d';
   if (normalized === 'crypto-spot' || normalized === 'spot') return 'spot-upbit-4h';
   if (normalized === 'crypto-futures' || normalized === 'futures') {
     return String(timeframe ?? '').includes('1h') ? 'crypto-futures-1h' : 'crypto-futures-1h';

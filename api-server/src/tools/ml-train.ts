@@ -173,7 +173,9 @@ async function loadCostContext(costsPath: string, approvalsPath: string, marketK
 
 const MARKET_COST_KEY: Record<string, string> = {
   'KR:1D': 'kr-stock-1d',
+  'KR:1H': 'kr-stock-1h',
   'US:1D': 'us-stock-1d',
+  'US:1H': 'us-stock-1h',
   'UPBIT:4H': 'spot-upbit-4h',
   'UPBIT:1H': 'spot-upbit-4h',
   'BITGET:1H': 'crypto-futures-1h',

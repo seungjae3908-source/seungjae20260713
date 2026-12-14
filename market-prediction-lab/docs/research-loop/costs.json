@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "modelVersion": "cost-model-v1",
-  "updatedAt": "2026-11-28T13:00:00+09:00",
+  "updatedAt": "2026-12-14T17:10:00+09:00",
   "intent": "OBSERVATION ONLY. These numbers feed the EV / turnover / NO-TRADE telemetry in metrics-observed.json and history.jsonl. They are NOT a promotion gate: a cycle can still be PROMOTED with a negative EV estimate. Promote to a gate only after the observation series is reviewed.",
   "assumptionDisclaimer": "roundTripBps and assumedHorizonMoveBps are operator defaults, not measured fills. assumedHorizonMoveBps is the typical absolute move over the label horizon and only scales the EV estimate; it never changes classification metrics.",
   "units": {
@@ -19,7 +19,10 @@
       },
       "assumedHorizonMoveBps": 120,
       "longOnly": false,
-      "leverage": { "typical": 3, "max": 10 },
+      "leverage": {
+        "typical": 3,
+        "max": 10
+      },
       "characteristics": [
         "taker fee dominates the per-trade cost; maker-only execution would roughly halve it",
         "funding is paid every 8h on the held notional, so multi-bar holds accumulate carry",
@@ -36,7 +39,10 @@
       },
       "assumedHorizonMoveBps": 180,
       "longOnly": true,
-      "leverage": { "typical": 1, "max": 1 },
+      "leverage": {
+        "typical": 1,
+        "max": 1
+      },
       "characteristics": [
         "long-only: bearish predictions can only be expressed as NO-TRADE (exit to cash)",
         "KRW order book is thinner than majors, so the 5bp/side slippage assumption matters most here",
@@ -55,7 +61,10 @@
       },
       "assumedHorizonMoveBps": 300,
       "longOnly": true,
-      "leverage": { "typical": 1, "max": 1 },
+      "leverage": {
+        "typical": 1,
+        "max": 1
+      },
       "characteristics": [
         "securities transaction tax (~0.20% incl. rural levy) is charged on SELL only, so it is a one-sided 20bp",
         "daily limits (+-30%) and VI halts can make an intended exit unfillable",
@@ -73,11 +82,57 @@
       },
       "assumedHorizonMoveBps": 350,
       "longOnly": true,
-      "leverage": { "typical": 1, "max": 1 },
+      "leverage": {
+        "typical": 1,
+        "max": 1
+      },
       "characteristics": [
         "zero-commission brokers still charge the spread; 2bp/side assumes liquid large caps",
         "SEC/TAF fees are sub-bp at retail size and are folded into slippage",
         "overnight gaps carry the horizon risk (no intraday stop is modelled)",
+        "long-only in this research pipeline"
+      ]
+    },
+    "us-stock-1h": {
+      "label": "US cash equity, 1h bars",
+      "roundTripBps": 6,
+      "components": {
+        "commissionBpsPerSide": 0,
+        "spreadBpsPerSide": 2,
+        "slippageBpsPerSide": 1
+      },
+      "assumedHorizonMoveBps": 60,
+      "longOnly": true,
+      "leverage": {
+        "typical": 1,
+        "max": 1
+      },
+      "characteristics": [
+        "same per-round-trip cost as us-stock-1d: commission 0 + spread/slippage only",
+        "intraday bars mean more round trips per day, so cost per unit of opportunity is higher, not lower",
+        "no overnight gap risk, but no intraday stop modeling yet",
+        "long-only in this research pipeline"
+      ]
+    },
+    "kr-stock-1h": {
+      "label": "KRX cash equity, 1h bars",
+      "roundTripBps": 33,
+      "components": {
+        "commissionBpsPerSide": 1.5,
+        "sellTaxBpsSell": 20,
+        "spreadBpsPerSide": 4,
+        "slippageBpsPerSide": 3
+      },
+      "assumedHorizonMoveBps": 90,
+      "longOnly": true,
+      "leverage": {
+        "typical": 1,
+        "max": 1
+      },
+      "characteristics": [
+        "same per-round-trip cost as kr-stock-1d: 20bp sell tax is one-sided and charged on every sell",
+        "intraday bars multiply round trips, so the 33bp cost is the dominant hurdle",
+        "daily limits (+-30%) and VI halts still apply",
         "long-only in this research pipeline"
       ]
     }

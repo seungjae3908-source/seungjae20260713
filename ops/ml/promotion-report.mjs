@@ -281,6 +281,7 @@ async function main() {
     },
     costKeys: {
       KR: 'kr-stock-1d', US: 'us-stock-1d', SPOT: 'spot-upbit-4h', FUTURES: 'crypto-futures-1h',
+      'KR:1H': 'kr-stock-1h', 'US:1H': 'us-stock-1h',
     },
       evidenceBasis: {
       disclosureAvoidanceH1: {

@@ -56,9 +56,9 @@ interface CandidateFile {
   note?: string;
 }
 
-const LANE_MARKET: Record<Market, { api: 'KR' | 'US' | 'UPBIT' | 'BITGET'; costKey: string }> = {
-  KR: { api: 'KR', costKey: 'kr-stock-1d' },
-  US: { api: 'US', costKey: 'us-stock-1d' },
+const LANE_MARKET: Record<Market, { api: 'KR' | 'US' | 'UPBIT' | 'BITGET'; costKey: string; intradayCostKey?: string }> = {
+  KR: { api: 'KR', costKey: 'kr-stock-1d', intradayCostKey: 'kr-stock-1h' },
+  US: { api: 'US', costKey: 'us-stock-1d', intradayCostKey: 'us-stock-1h' },
   SPOT: { api: 'UPBIT', costKey: 'spot-upbit-4h' },
   FUTURES: { api: 'BITGET', costKey: 'crypto-futures-1h' },
 };
@@ -275,6 +275,10 @@ async function main(): Promise<void> {
       const id = `${lane}:${symbol}:${direction}:${barAt}`;
       if (knownIds.has(id)) continue;
       const timeframe = String(row.timeframe ?? (lane === 'KR' || lane === 'US' ? '1D' : lane === 'SPOT' ? '4H' : '1H'));
+      // 시간봉 후보는 1H 전용 비용키를 쓴다(비용표에 별도 승인된 키). 없으면 일봉 키로 폴백하지 않고 기록만 한다.
+      const intraday = /H$/u.test(timeframe) && timeframe !== '1D';
+      const rowCostKey = intraday && mapping.intradayCostKey ? mapping.intradayCostKey : mapping.costKey;
+      const rowCostBps = costs.bps[rowCostKey] ?? costBps;
       const candles = await loadCandles({
         api: mapping.api, symbol, timeframe, apiBase, candlesDir, token, cache,
       });
@@ -308,7 +312,7 @@ async function main(): Promise<void> {
         threshold: Number(row.threshold ?? 0),
         modelVerdict: String(row.verdict ?? 'UNKNOWN'),
         pooledAuc: typeof row.pooledAuc === 'number' ? row.pooledAuc : null,
-        costBps,
+        costBps: rowCostBps,
         now,
         disclosure,
         entryBlocked: blockedRow,
@@ -325,6 +329,7 @@ async function main(): Promise<void> {
       candidates: rows.length,
       opened,
       costBps,
+      intradayCostBps: mapping.intradayCostKey ? (costs.bps[mapping.intradayCostKey] ?? null) : null,
       costApproved: costs.approved[mapping.costKey] ?? false,
     });
   }
