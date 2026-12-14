@@ -119,7 +119,14 @@ async function fetchFilings(corpCode, from, to) {
 
 async function main() {
   if (!API_KEY) {
-    console.log(JSON.stringify({ ok: false, error: 'DART_API_KEY_MISSING' }, null, 2));
+    // 전 종목 실패는 '정상 종료'가 아니다 — 조용히 0 으로 끝나면 파이프라인이 죽은 걸 아무도 모른다(실측 2026-12-14: SEC 30종목 전부 403 인데 exit 0).
+  const okCount = summary.filter((row) => row.ok === true).length;
+  if (okCount === 0 && summary.length > 0) {
+    console.error('ALL_TICKERS_FAILED: 모든 종목 수집이 실패했습니다(종료코드 2).');
+    process.exitCode = 2;
+  }
+
+  console.log(JSON.stringify({ ok: false, error: 'DART_API_KEY_MISSING' }, null, 2));
     process.exitCode = 1;
     return;
   }
@@ -194,6 +201,8 @@ async function main() {
     from,
     to,
     outDir: OUT_DIR,
+    okCount: summary.filter((row) => row.ok === true).length,
+    failedCount: summary.filter((row) => row.ok !== true).length,
     summary,
     note: '공시 이벤트 이력입니다. 학습·검증 입력이며 주문 신호가 아닙니다.',
   }, null, 2));

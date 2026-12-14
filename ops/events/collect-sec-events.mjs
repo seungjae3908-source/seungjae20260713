@@ -17,7 +17,10 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 const OUT_DIR = process.env.SEC_EVENTS_DIR ?? '/opt/stock-app/data/events';
-const USER_AGENT = process.env.SEC_USER_AGENT ?? 'seungjae-stock research (contact: lsj119.com)';
+// SEC EDGAR 는 User-Agent 에 연락처가 없거나 비어 있으면 403 을 준다.
+//  /etc/stock-app.env 에 `SEC_USER_AGENT=" "` 처럼 공백만 들어 있는 경우가 실제로 있었고,
+//  `??` 연산자는 빈 문자열을 걸러내지 못해 헤더가 ' ' 가 되면서 30종목 전부 403 이 났다(실측 2026-12-14).
+const USER_AGENT = (process.env.SEC_USER_AGENT ?? '').trim() || 'seungjae-stock research (contact: lsj119.com)';
 const TICKERS = (process.env.SEC_EVENT_TICKERS
   ?? 'AAPL,MSFT,NVDA,AMD,TSLA,META,AMZN,GOOGL,NFLX,AVGO,INTC,QCOM,MU,ORCL,CRM,ADBE,PYPL,SHOP,UBER,PLTR,COIN,JPM,BAC,XOM,CVX,WMT,COST,DIS,NKE,BA')
   .split(',').map((value) => value.trim().toUpperCase()).filter(Boolean);
@@ -96,9 +99,18 @@ async function main() {
     await new Promise((resolve) => setTimeout(resolve, 150));
   }
 
+  // 전 종목 실패는 '정상 종료'가 아니다 — 조용히 0 으로 끝나면 파이프라인이 죽은 걸 아무도 모른다(실측 2026-12-14: SEC 30종목 전부 403 인데 exit 0).
+  const okCount = summary.filter((row) => row.ok === true).length;
+  if (okCount === 0 && summary.length > 0) {
+    console.error('ALL_TICKERS_FAILED: 모든 종목 수집이 실패했습니다(종료코드 2).');
+    process.exitCode = 2;
+  }
+
   console.log(JSON.stringify({
     generatedAt: new Date().toISOString(),
     outDir: OUT_DIR,
+    okCount: summary.filter((row) => row.ok === true).length,
+    failedCount: summary.filter((row) => row.ok !== true).length,
     summary,
     note: 'SEC 공시 이벤트 이력입니다. 학습·검증 입력이며 주문 신호가 아닙니다.',
   }, null, 2));
