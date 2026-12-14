@@ -80,6 +80,46 @@ function finite(value: unknown): number | null {
   return Number.isFinite(number) ? number : null;
 }
 
+/**
+ * 업비트 공개 캔들 API 는 IP 기준 초당 9회(group=candles, sec=9) 한도를 둔다.
+ * 분석실은 시간봉 6개를 동시에 요청하고 600봉을 위해 봉마다 3페이지를 받으므로
+ * 최대 18회가 몰려 HTTP 429 로 차트가 사라졌다(실측 2026-12-14).
+ * 요청 시작 간격을 130ms 이상으로 직렬화하고 429 는 짧게 재시도한다.
+ */
+const UPBIT_CANDLE_MIN_INTERVAL_MS = 130;
+let upbitCandleLastStartAt = 0;
+let upbitCandlePacingQueue: Promise<void> = Promise.resolve();
+
+function waitMilliseconds(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function reserveUpbitCandleSlot(): Promise<void> {
+  const slot = upbitCandlePacingQueue.then(async () => {
+    const wait = Math.max(0, upbitCandleLastStartAt + UPBIT_CANDLE_MIN_INTERVAL_MS - Date.now());
+    if (wait > 0) await waitMilliseconds(wait);
+    upbitCandleLastStartAt = Date.now();
+  });
+  upbitCandlePacingQueue = slot.catch(() => undefined);
+  return slot;
+}
+
+async function fetchUpbitCandlePage(url: string): Promise<any[]> {
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await reserveUpbitCandleSlot();
+    try {
+      return await fetchNonEmptyPublicCandleRows(() => fetchJson<any[]>(url));
+    } catch (error) {
+      lastError = error;
+      const message = error instanceof Error ? error.message : '';
+      if (!message.includes('HTTP_429') || attempt >= 2) throw error;
+      await waitMilliseconds(300 * (attempt + 1));
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('UPBIT_CANDLE_PAGE_FAILED');
+}
+
 router.use('/crypto', (_req, res, next) => {
   res.setHeader('Cache-Control', 'no-store');
   next();
@@ -180,7 +220,10 @@ router.get('/crypto/spot/orderbook', async (req, res) => {
 });
 
 router.get('/crypto/spot/candles', async (req, res) => {
-  const symbol = safeSymbol(req.query.symbol || 'BTC');
+  const requestedSymbol = safeSymbol(req.query.symbol || 'BTC');
+  // KRW-BTC 같은 마켓 코드가 들어와도 KRW-KRW-BTC 로 이중 접두되지 않게 한다.
+  const symbol = requestedSymbol.replace(/^KRW[-_:]?/i, '') || 'BTC';
+  const marketCode = `KRW-${symbol}`;
   const unit = Math.max(1, Math.min(240, Number(req.query.unit ?? 15) || 15));
   // 업비트는 1회 200개까지만 준다. 더 긴 과거 봉은 to(기준 시각)로 이어 받아 합친다.
   const count = Math.max(1, Math.min(600, Number(req.query.count ?? 120) || 120));
@@ -188,8 +231,8 @@ router.get('/crypto/spot/candles', async (req, res) => {
   const tf = String(req.query.tf ?? '').toUpperCase();
   const tfPath = tf === '1D' ? 'days' : tf === '1W' ? 'weeks' : tf === '1M' ? 'months' : null;
   const baseUrl = tfPath
-    ? `${UPBIT_BASE}/v1/candles/${tfPath}?market=${encodeURIComponent(`KRW-${symbol}`)}`
-    : `${UPBIT_BASE}/v1/candles/minutes/${unit}?market=${encodeURIComponent(`KRW-${symbol}`)}`;
+    ? `${UPBIT_BASE}/v1/candles/${tfPath}?market=${encodeURIComponent(marketCode)}`
+    : `${UPBIT_BASE}/v1/candles/minutes/${unit}?market=${encodeURIComponent(marketCode)}`;
   try {
     const collected: any[][] = [];
     let remaining = count;
@@ -197,7 +240,7 @@ router.get('/crypto/spot/candles', async (req, res) => {
     while (remaining > 0) {
       const take = Math.min(200, remaining);
       const pageUrl: string = `${baseUrl}&count=${take}${to ? `&to=${encodeURIComponent(to)}` : ''}`;
-      const page: any[] = await fetchNonEmptyPublicCandleRows(() => fetchJson<any[]>(pageUrl));
+      const page: any[] = await fetchUpbitCandlePage(pageUrl);
       collected.push(page);
       remaining -= page.length;
       if (page.length < take) break;
@@ -217,9 +260,9 @@ router.get('/crypto/spot/candles', async (req, res) => {
     const rows = merged.slice(0, count);
     const candles = rows.reverse().map((row) => ({ time: absoluteUpbitCandleTime(row), open: finite(row.opening_price), high: finite(row.high_price), low: finite(row.low_price), close: finite(row.trade_price), volume: finite(row.candle_acc_trade_volume), tradingValue: finite(row.candle_acc_trade_price) }));
     const dataState = summarizeMarketDataOutcome({ provider: 'upbit', candles, requestedCount: count, timeframe: tfPath ? tf : `${unit}m` });
-    return res.json({ ok: true, provider: 'upbit', fetchedAt: new Date().toISOString(), exchange: 'UPBIT', market: `KRW-${symbol}`, unit: tfPath ? tf : `${unit}m`, candles, count: candles.length, updatedAt: new Date().toISOString(), dataState });
+    return res.json({ ok: true, provider: 'upbit', fetchedAt: new Date().toISOString(), exchange: 'UPBIT', market: marketCode, unit: tfPath ? tf : `${unit}m`, candles, count: candles.length, updatedAt: new Date().toISOString(), dataState });
   } catch (error) {
-    console.error('upbit candles error:', error);
+    console.error(`upbit candles error (market=${marketCode} unit=${tfPath ? tf : unit} count=${count}):`, error instanceof Error ? error.message : error);
     // 재시도 후에도 0건이면 '조회 실패'가 아니라 '프로바이더가 0건을 응답'한 상태다.
     // 두 경우를 같은 코드로 뭉개면 빈 차트의 원인을 추적할 수 없다.
     const empty = error instanceof Error && error.message === 'PUBLIC_CANDLE_ROWS_EMPTY';
@@ -294,7 +337,8 @@ router.get('/crypto/futures/tickers', async (req, res) => {
 });
 
 router.get('/crypto/futures/candles', async (req, res) => {
-  const symbol = safeSymbol(req.query.symbol || 'BTCUSDT');
+  // BTC-USDT·BTC_USDT 같은 표기가 와도 비트겟 심볼(BTCUSDT)로 정규화한다.
+  const symbol = safeSymbol(req.query.symbol || 'BTCUSDT').replace(/[-_/]/g, '') || 'BTCUSDT';
   const allowed = new Set(['1m', '3m', '5m', '15m', '30m', '1H', '4H', '6H', '12H', '1D', '1W']);
   const rawGranularity = String(req.query.granularity ?? '15m');
   const granularity = allowed.has(rawGranularity) ? rawGranularity : '15m';
@@ -337,7 +381,7 @@ router.get('/crypto/futures/candles', async (req, res) => {
       dataState,
     });
   } catch (error) {
-    console.error('bitget candles error:', error);
+    console.error(`bitget candles error (symbol=${symbol} granularity=${granularity} limit=${limit}):`, error instanceof Error ? error.message : error);
     return res.status(502).json({
       ok: false,
       provider: 'bitget',

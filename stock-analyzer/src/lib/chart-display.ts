@@ -8,7 +8,7 @@ import type { AnalysisMarket } from './analysis-selection.tsx';
 import { chartTimeframeSeconds } from './chart-candle-normalizer.ts';
 import type { UnifiedChartData } from './unified-chart-data.ts';
 
-export type ChartDataStatus = 'ok' | 'delayed' | 'stale' | 'insufficient' | 'unavailable';
+export type ChartDataStatus = 'loading' | 'ok' | 'delayed' | 'stale' | 'insufficient' | 'unavailable';
 
 export function formatChartPrice(value: number | null | undefined, market: AnalysisMarket): string {
   if (value == null || !Number.isFinite(value)) return '-';
@@ -53,8 +53,13 @@ export function chartDataStatus(
   data: UnifiedChartData | undefined,
   failed: boolean,
   now = Date.now(),
+  options: { loading?: boolean } = {},
 ): ChartDataStatus {
   if (failed) return 'unavailable';
+  // 첫 요청이 아직 진행 중인 상태를 '데이터 부족'으로 분류하면 화면에
+  // 데이터 부족이 잠깐 표시되고, 실패 시 '데이터 부족 → 연결 오류'라는
+  // 잘못된 기록이 남는다. 로딩과 실제 부족을 구분한다.
+  if (!data && options.loading) return 'loading';
   if (!data || data.normalization.candles.length < 2) return 'insufficient';
   const sourceTimeMs = latestCandleSourceTimeMs(data);
   if (sourceTimeMs == null || !Number.isFinite(now) || sourceTimeMs > now) return 'delayed';
@@ -73,6 +78,7 @@ export function chartDataStatus(
 
 export function chartDataStatusLabel(status: ChartDataStatus): string {
   return {
+    loading: '확인 중',
     ok: '정상',
     delayed: '지연',
     stale: '오래된 데이터',

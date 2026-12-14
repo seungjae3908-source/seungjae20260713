@@ -46,6 +46,7 @@ export const DATA_STATUS_TEXT: Record<ChartDataStatus, string> = {
   stale: '오래된 데이터',
   insufficient: '데이터 부족',
   unavailable: '연결 오류',
+  loading: '확인 중',
 };
 
 export const DATA_STATUS_TONE: Record<ChartDataStatus, AgentFeedTone> = {
@@ -54,6 +55,7 @@ export const DATA_STATUS_TONE: Record<ChartDataStatus, AgentFeedTone> = {
   stale: 'warn',
   insufficient: 'idle',
   unavailable: 'error',
+  loading: 'idle',
 };
 
 /** 데이터 상태가 정상일 때만 분석 줄을 만든다. */
@@ -73,12 +75,12 @@ export function contextLine(context: AgentFeedContext): AgentFeedDraft {
 
 export function dataStatusLine(previous: ChartDataStatus | null, next: ChartDataStatus): AgentFeedDraft | null {
   if (previous === next) return null;
-  // 정상·데이터 부족은 점검 줄로 남기지 않는다(화면에는 실제 값만 보여준다).
-  if (next === 'ok' || next === 'insufficient') return null;
+  // 정상·데이터 부족·확인 중은 점검 줄로 남기지 않는다(화면에는 실제 값만 보여준다).
+  if (next === 'ok' || next === 'insufficient' || next === 'loading') return null;
   return {
     dept: 'market',
     kind: '점검',
-    text: previous == null
+    text: previous == null || previous === 'loading'
       ? `데이터 상태 ${DATA_STATUS_TEXT[next]}`
       : `데이터 상태 ${DATA_STATUS_TEXT[previous]} → ${DATA_STATUS_TEXT[next]}`,
     tone: DATA_STATUS_TONE[next],

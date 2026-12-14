@@ -117,7 +117,7 @@ type AiChartRealtimeHealth = {
   integrityIssues: AiChartStreamIntegrityIssue[];
 };
 
-type AiChartDataStatus = 'ok' | 'delayed' | 'stale' | 'insufficient' | 'unavailable';
+type AiChartDataStatus = 'loading' | 'ok' | 'delayed' | 'stale' | 'insufficient' | 'unavailable';
 
 const EMPTY_CANDLES: NormalizedChartCandle[] = [];
 const MARKET_OPTIONS: Array<{ key: AnalysisMarket; label: string }> = [
@@ -234,8 +234,10 @@ function sourceAwareChartDataStatus(
   data: UnifiedChartData | undefined,
   failed: boolean,
   now = Date.now(),
+  loading = false,
 ): AiChartDataStatus {
   if (failed) return 'unavailable';
+  if (!data && loading) return 'loading';
   if (!data || data.normalization.candles.length < 2) return 'insufficient';
   const sourceTimeMs = latestCandleSourceTimeMs(data);
   if (sourceTimeMs == null || !Number.isFinite(now) || sourceTimeMs > now) return 'delayed';
@@ -273,6 +275,7 @@ function scannerActionLabel(action: AnalysisSelection['action']): string {
 
 function dataStatusLabel(status: AiChartDataStatus): string {
   return {
+    loading: '확인 중',
     ok: '정상',
     delayed: '지연',
     stale: '오래된 데이터',
@@ -282,6 +285,7 @@ function dataStatusLabel(status: AiChartDataStatus): string {
 }
 
 function dataStatusClass(status: AiChartDataStatus): string {
+  if (status === 'loading') return 'border-card-border bg-secondary text-muted-foreground';
   if (status === 'ok') return 'border-positive/30 bg-positive/10 text-positive';
   if (status === 'delayed' || status === 'stale') return 'border-warning/30 bg-warning/10 text-warning';
   return 'border-destructive/30 bg-destructive/10 text-destructive';
@@ -807,7 +811,7 @@ export function UnifiedAnalysisChart({ selection, onSelectionChange, onAnalysisC
   });
   const toggleOverlay = (key: OverlayKey) => setOverlays((current) => persistOverlays({ ...current, [key]: !current[key] }));
 
-  const dataStatus = sourceAwareChartDataStatus(chartQuery.data, chartQuery.isError);
+  const dataStatus = sourceAwareChartDataStatus(chartQuery.data, chartQuery.isError, Date.now(), chartQuery.isLoading);
   const latest = candles.at(-1);
   const currentIndicator = indicators.latest;
   const searchRows = searchQuery.data ?? [];
@@ -942,7 +946,17 @@ export function UnifiedAnalysisChart({ selection, onSelectionChange, onAnalysisC
           {settingsOpen && <div className="mt-2 flex flex-wrap gap-2 rounded-2xl border border-card-border bg-background p-3">{OVERLAY_OPTIONS.map((item) => <button key={item.key} type="button" data-testid={`overlay-${item.key}`} onClick={() => toggleOverlay(item.key)} className={cn('rounded-full border px-3 py-1.5 text-[11px] font-extrabold', overlays[item.key] ? 'border-primary bg-primary/10 text-primary' : 'border-card-border bg-card text-muted-foreground')}>{overlays[item.key] ? '✓ ' : '+ '}{item.label}</button>)}</div>}
         </div>
         <div className="min-h-[390px] bg-background/30">
-          {chartQuery.isLoading ? <Centered tall><Loader2 className="h-5 w-5 animate-spin" /> 차트 불러오는 중</Centered> : chartQuery.isError ? <div className="flex h-[390px] flex-col items-center justify-center px-6 text-center" data-testid={chartAuthBlocked ? 'chart-auth-required' : 'chart-error-state'}><AlertTriangle className="h-8 w-8 text-destructive" /><p className="mt-3 text-sm font-black">{chartAuthBlocked ? (chartErrorKind === 'forbidden' ? '차트를 볼 권한이 없습니다.' : '로그인이 필요합니다.') : '차트 데이터를 불러오지 못했습니다.'}</p><p role="alert" className="mt-1 break-keep text-xs font-bold leading-5 text-muted-foreground">{errorMessage}</p>{chartAuthBlocked ? <a href="/account" className="mt-4 rounded-full bg-primary px-4 py-2 text-xs font-black text-primary-foreground">계정·로그인으로 이동</a> : <button type="button" onClick={() => void chartQuery.refetch()} className="mt-4 rounded-full bg-primary px-4 py-2 text-xs font-black text-primary-foreground">다시 시도</button>}</div> : candles.length < 2 || !levels ? <div className="flex h-[390px] flex-col items-center justify-center px-6 text-center" data-testid="chart-empty-state"><BarChart3 className="h-8 w-8 text-muted-foreground" /><p className="mt-3 text-sm font-black">표시할 유효한 캔들이 없습니다.</p>{null}</div> : <PatternAwareUnifiedChartCanvas ref={realtimeCanvasRef} selection={selection} candles={candles} indicators={indicators} levels={levels} analysis={analysis} pricePlan={pricePlan} overlays={overlays} structure={structure} waveTrend={waveTrend} timeframe={timeframe} resetKey={`${market}:${selection.ticker}:${timeframe}`} market={market} onCandleSelect={handleCandleSelect} />}
+          {chartQuery.isLoading && candles.length === 0 ? <Centered tall><Loader2 className="h-5 w-5 animate-spin" /> 차트 불러오는 중</Centered> : chartQuery.isError && candles.length < 2 ? <div className="flex h-[390px] flex-col items-center justify-center px-6 text-center" data-testid={chartAuthBlocked ? 'chart-auth-required' : 'chart-error-state'}><AlertTriangle className="h-8 w-8 text-destructive" /><p className="mt-3 text-sm font-black">{chartAuthBlocked ? (chartErrorKind === 'forbidden' ? '차트를 볼 권한이 없습니다.' : '로그인이 필요합니다.') : '차트 데이터를 불러오지 못했습니다.'}</p><p role="alert" className="mt-1 break-keep text-xs font-bold leading-5 text-muted-foreground">{errorMessage}</p>{chartAuthBlocked ? <a href="/account" className="mt-4 rounded-full bg-primary px-4 py-2 text-xs font-black text-primary-foreground">계정·로그인으로 이동</a> : <button type="button" onClick={() => void chartQuery.refetch()} className="mt-4 rounded-full bg-primary px-4 py-2 text-xs font-black text-primary-foreground">다시 시도</button>}</div> : candles.length < 2 || !levels ? <div className="flex h-[390px] flex-col items-center justify-center px-6 text-center" data-testid="chart-empty-state"><BarChart3 className="h-8 w-8 text-muted-foreground" /><p className="mt-3 text-sm font-black">표시할 유효한 캔들이 없습니다.</p>{null}</div> : (
+            <>
+              {chartQuery.isError ? (
+                <div role="alert" data-testid="chart-refresh-error" className="flex flex-wrap items-center justify-between gap-2 border-b border-destructive/30 bg-destructive/5 px-3 py-2 text-xs font-bold text-destructive">
+                  <span className="break-keep">최신 차트 갱신 실패 · 마지막 정상 봉 기준으로 표시 중 ({errorMessage})</span>
+                  {chartAuthBlocked ? <a href="/account" className="rounded-full bg-primary px-3 py-1 text-[11px] font-black text-primary-foreground">계정·로그인으로 이동</a> : <button type="button" onClick={() => void chartQuery.refetch()} className="rounded-full bg-primary px-3 py-1 text-[11px] font-black text-primary-foreground">다시 시도</button>}
+                </div>
+              ) : null}
+              <PatternAwareUnifiedChartCanvas ref={realtimeCanvasRef} selection={selection} candles={candles} indicators={indicators} levels={levels} analysis={analysis} pricePlan={pricePlan} overlays={overlays} structure={structure} waveTrend={waveTrend} timeframe={timeframe} resetKey={`${market}:${selection.ticker}:${timeframe}`} market={market} onCandleSelect={handleCandleSelect} />
+            </>
+          )}
         </div>
       </section>
 

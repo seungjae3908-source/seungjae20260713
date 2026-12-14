@@ -32,4 +32,11 @@ describe('agent-console-feed', () => {
       assert.notEqual(draft, null);
     }
   });
+
+  it('dataStatusLine: 로딩은 기록하지 않고 로딩 이후 실패는 오해할 전이를 만들지 않는다', () => {
+    assert.equal(dataStatusLine(null, 'loading'), null);
+    assert.equal(dataStatusLine('loading', 'ok'), null);
+    const line = dataStatusLine('loading', 'unavailable');
+    assert.equal(line?.text, '데이터 상태 연결 오류');
+  });
 });

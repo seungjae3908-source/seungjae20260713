@@ -211,6 +211,7 @@ const STATUS_TONE: Record<ChartDataStatus, 'ok' | 'warn' | 'error' | 'idle'> = {
   stale: 'warn',
   insufficient: 'idle',
   unavailable: 'error',
+  loading: 'idle',
 };
 
 const EMPTY_MARKETS: Record<MarketKey, boolean> = {
@@ -373,7 +374,8 @@ export function TradingConsole({
     refetchInterval: timeframe === '1D' ? 60_000 : 15_000,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
-    retry: 1,
+    // 서버 재기동·일시적 연결 끊김 한 번으로 차트가 사라지지 않게 한 번 더 시도한다.
+    retry: 2,
   });
 
   const searchQuery = useQuery({
@@ -599,7 +601,11 @@ export function TradingConsole({
   const changePercent = latest && previous && previous.close > 0
     ? ((latest.close - previous.close) / previous.close) * 100
     : null;
-  const dataStatus = chartDataStatus(chartQuery.data, chartQuery.isError);
+  const chartLoading = chartQuery.isLoading;
+  const dataStatus = chartDataStatus(chartQuery.data, chartQuery.isError, Date.now(), { loading: chartLoading });
+  const chartErrorMessage = chartQuery.error instanceof Error
+    ? chartQuery.error.message
+    : '차트 데이터를 불러오지 못했습니다.';
   const latestTime = latestCandleSourceTimeMs(chartQuery.data);
   // 정규화된 epoch 를 우선 쓴다. 공급자 원문("20261214183700")은 Date 가 해석하지 못해
   // 화면에 '최근 봉 --:--' 로 남았다.
@@ -631,6 +637,11 @@ export function TradingConsole({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [market, chartQuery.dataUpdatedAt],
   );
+  // 장 마감으로 마지막 봉이 오래된 것은 정상 휴장 상태다. 이때까지 '오래된 데이터'로
+  // 막으면 폐장 후 분석이 멈춘 것처럼 보인다. 라벨은 '장 마감 기준'으로 두고
+  // 분석·에이전트 콘솔 갱신은 계속한다.
+  const staleBecauseClosed = session.open === false && (dataStatus === 'stale' || dataStatus === 'delayed');
+  const feedDataStatus: ChartDataStatus = staleBecauseClosed ? 'ok' : dataStatus;
   const lastUpdatedLabel = chartQuery.dataUpdatedAt > 0
     ? clockText(new Date(chartQuery.dataUpdatedAt).toISOString())
     : '—';
@@ -789,13 +800,13 @@ export function TradingConsole({
       })]);
     }
 
-    if (previousStatusRef.current !== dataStatus) {
-      const line = dataStatusLine(previousStatusRef.current, dataStatus);
-      previousStatusRef.current = dataStatus;
+    if (previousStatusRef.current !== feedDataStatus) {
+      const line = dataStatusLine(previousStatusRef.current, feedDataStatus);
+      previousStatusRef.current = feedDataStatus;
       if (line) push([line]);
     }
 
-    if (!analysisAllowed(dataStatus)) {
+    if (!analysisAllowed(feedDataStatus)) {
       previousSummaryRef.current = summary;
       return;
     }
@@ -803,7 +814,7 @@ export function TradingConsole({
     push(chartDiffLines(previousSummaryRef.current, summary));
     previousSummaryRef.current = summary;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [feedContextKey, summary, dataStatus, currentSymbol.name, currentSymbol.symbol, timeframe]);
+  }, [feedContextKey, summary, feedDataStatus, currentSymbol.name, currentSymbol.symbol, timeframe]);
 
   // --- 1분마다 현재 상태 한 줄(실제 지표값) 남기기 --------------------------
   // 값이 그대로여도 "1분마다 갱신" 요구대로 한 줄씩 쌓는다. 인용하는 값은
@@ -817,7 +828,7 @@ export function TradingConsole({
     rsi14: null as number | null,
   });
   minuteSnapshotRef.current = {
-    ready: variant === 'office' && summary != null && analysisAllowed(dataStatus),
+    ready: variant === 'office' && summary != null && analysisAllowed(feedDataStatus),
     timeframeLabel: TIMEFRAME_LABELS[timeframe],
     latestClose: summary?.latestClose ?? 0,
     changePercent: summary?.changePercent ?? null,
@@ -844,7 +855,7 @@ export function TradingConsole({
   }, [variant, feedContextKey]);
 
   // LLM 해설 — 이벤트(서명 변화)에서만 한 콜. 실패하면 규칙 기반 줄로 대체한다.
-  const aiSignature = variant === 'office' && summary && analysisAllowed(dataStatus)
+  const aiSignature = variant === 'office' && summary && analysisAllowed(feedDataStatus)
     ? explanationSignature({
         market,
         symbol: currentSymbol.symbol,
@@ -1268,27 +1279,41 @@ export function TradingConsole({
           </div>
         ) : null}
 
-        <div style={{ minHeight: 300, padding: 4, background: '#ffffff' }}>          {chartQuery.isLoading ? (
+        <div style={{ minHeight: 300, padding: 4, background: '#ffffff' }}>          {chartQuery.isLoading && candles.length === 0 ? (
             <ChartNotice text="차트 불러오는 중" tone="idle" />
-          ) : chartQuery.isError ? (
+          ) : chartQuery.isError && candles.length < 2 ? (
             <ChartNotice
-              text={chartQuery.error instanceof Error ? chartQuery.error.message : '차트 데이터를 불러오지 못했습니다.'}
+              text={chartErrorMessage}
               tone="error"
               action={<PixelButton onClick={() => void chartQuery.refetch()}>다시 시도</PixelButton>}
             />
           ) : candles.length === 0 ? (
             <ChartNotice text="표시할 캔들이 없습니다. 심볼과 시간봉을 확인하세요." tone="idle" />
           ) : (
-            <PriceChart
-              candles={candles}
-              visibleMas={showMas ? undefined : []}
-              bollinger={showBollinger ? bollinger : undefined}
-              showVolume={showVolume}
-              resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`}
-              priceLines={chartPriceLines}
-              timeZone={chartMarketTimeZone(market)}
-              pricePrecision={chartPricePrecision(market, latest?.close ?? null)}
-            />
+            <>
+              {/* 일시적인 갱신 실패로 이미 받아 둔 차트를 지우지 않는다. 마지막 정상 봉을
+                  그대로 보여주되, 최신이 아니라는 사실과 재시도 버튼을 함께 표시한다. */}
+              {chartQuery.isError ? (
+                <div
+                  role="alert"
+                  data-testid="chart-refresh-error"
+                  style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '6px 8px', borderBottom: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt, fontFamily: PIXEL_SANS, fontSize: 11, color: PIXEL.red }}
+                >
+                  <span>최신 차트 갱신 실패 · 마지막 정상 봉 기준으로 표시 중 ({chartErrorMessage})</span>
+                  <PixelButton onClick={() => void chartQuery.refetch()}>다시 시도</PixelButton>
+                </div>
+              ) : null}
+              <PriceChart
+                candles={candles}
+                visibleMas={showMas ? undefined : []}
+                bollinger={showBollinger ? bollinger : undefined}
+                showVolume={showVolume}
+                resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`}
+                priceLines={chartPriceLines}
+                timeZone={chartMarketTimeZone(market)}
+                pricePrecision={chartPricePrecision(market, latest?.close ?? null)}
+              />
+            </>
           )}
         </div>
 
@@ -1394,6 +1419,7 @@ export function TradingConsole({
             timeframe={timeframe}
             dataStatus={dataStatus}
             chartFailed={chartQuery.isError}
+            chartLoading={chartLoading}
             volumeRatioMissing={latestVolumeMissing}
             session={session}
             lastUpdatedLabel={lastUpdatedLabel}
@@ -1483,8 +1509,17 @@ export function TradingConsole({
                 </button>
               </header>
               <div style={{ flex: 1, minHeight: 0, padding: 6, display: 'flex', flexDirection: 'column', background: '#ffffff' }}>
+                {chartQuery.isError && candles.length >= 2 ? (
+                  <div
+                    role="alert"
+                    style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '4px 8px', borderBottom: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt, fontFamily: PIXEL_SANS, fontSize: 11, color: PIXEL.red }}
+                  >
+                    <span>최신 차트 갱신 실패 · 마지막 정상 봉 기준으로 표시 중 ({chartErrorMessage})</span>
+                    <PixelButton onClick={() => void chartQuery.refetch()}>다시 시도</PixelButton>
+                  </div>
+                ) : null}
                 {candles.length === 0 ? (
-                  <ChartNotice text="표시할 캔들이 없습니다. 심볼과 시간봉을 확인하세요." tone="idle" />
+                  <ChartNotice text={chartLoading ? '차트 불러오는 중' : '표시할 캔들이 없습니다. 심볼과 시간봉을 확인하세요.'} tone="idle" />
                 ) : (
                   <PriceChart
                     candles={candles}
@@ -1749,6 +1784,7 @@ function ChartAnalysisPanel({
   timeframe,
   dataStatus,
   chartFailed,
+  chartLoading,
   volumeRatioMissing,
   session,
   lastUpdatedLabel,
@@ -1763,6 +1799,7 @@ function ChartAnalysisPanel({
   timeframe: UnifiedChartTimeframe;
   dataStatus: ChartDataStatus;
   chartFailed: boolean;
+  chartLoading: boolean;
   volumeRatioMissing: boolean;
   session: MarketSession;
   lastUpdatedLabel: string;
@@ -1789,9 +1826,11 @@ function ChartAnalysisPanel({
       >
         {!summary ? (
           <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10.5, lineHeight: 1.7, color: PIXEL.textMuted }}>
-            {chartFailed
-              ? '차트 연결 오류로 분석을 만들 수 없습니다.'
-              : '캔들이 2개 미만이라 분석을 만들지 않습니다. 심볼과 시간봉을 확인하세요.'}
+            {chartLoading
+              ? '차트 데이터를 확인하는 중입니다.'
+              : chartFailed
+                ? '차트 연결 오류로 분석을 만들 수 없습니다.'
+                : '캔들이 2개 미만이라 분석을 만들지 않습니다. 심볼과 시간봉을 확인하세요.'}
           </p>
         ) : (
           <>
