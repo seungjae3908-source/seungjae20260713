@@ -123,6 +123,9 @@ function round(value: number): number {
 }
 
 export const CRYPTO_AUTO_PILOT_TICK_TIMEOUT_MS = 90_000;
+// 청산 판정에 필요한 DB 읽기(listPlans/listOrders/getPolicy)가 무한 대기하면
+// 30초 손절 감시가 통째로 멈춘다. 읽기만 짧게 끊고 다음 주기에 다시 시도한다.
+export const CRYPTO_AUTO_PILOT_EXIT_STATE_TIMEOUT_MS = 15_000;
 export const CRYPTO_AUTO_PILOT_HTTP_TIMEOUT_MS = 10_000;
 // 한 레인(심볼)이 tick 전체 시간을 잡아먹지 않게 하는 상한. 4개 레인 × 20초 = 80초로
 // tick 예산(90초) 안에 들어온다. 초과한 레인은 그 회차만 건너뛰고 다음 tick 에서 재시도한다.
@@ -626,10 +629,72 @@ export async function runCryptoAutoPilotTick(input: {
  * 실제 프로세스에서 5분마다 도는 실행기. 무장(arm)이 없으면 아무 것도 하지 않는다.
  * 계좌 자격증명/잔고는 저장된 연결에서 읽고, 실패하면 그 레인은 주문하지 않는다.
  */
+/**
+ * 단일 실행 잠금 + 정지 감시.
+ * 본문이 끝나면 잠금을 풀고, 끝나지 않으면 timeoutMs 의 2배 경과 시 잠금을 강제 해제한다.
+ * 핵심: '이미 실행 중'인 경로에서도 경과를 검사해야 한다. 잠금이 풀린 뒤에만 검사하면
+ * 한 번 멈춘 본문 때문에 두 번째 검사가 영영 호출되지 않아 영구 정지한다.
+ */
+export function createSingleFlightGuard(input: {
+  label: string;
+  timeoutMs: number;
+  log: (message: string, detail?: Record<string, unknown>) => void;
+  run: () => Promise<unknown>;
+  skipMessage?: string;
+  failedMessage?: string;
+  abortedMessage?: string;
+  skipLogIntervalMs?: number;
+  /** 테스트용 시계 주입(기본 Date.now). */
+  now?: () => number;
+}) {
+  const clock = input.now ?? Date.now;
+  let active = false;
+  let startedAt = 0;
+  let attempt = 0;
+  let lastSkipLogAt = -Infinity;
+  const staleLockMs = input.timeoutMs * 2;
+  const invoke = async () => {
+    if (active) {
+      const elapsed = clock() - startedAt;
+      if (elapsed < staleLockMs) {
+        const interval = input.skipLogIntervalMs ?? 0;
+        if (interval <= 0 || clock() - lastSkipLogAt >= interval) {
+          lastSkipLogAt = clock();
+          input.log(input.skipMessage ?? `${input.label} skipped`, {
+            reason: 'STILL_RUNNING', elapsedMs: elapsed,
+          });
+        }
+        return;
+      }
+      input.log(input.abortedMessage ?? `${input.label} hung aborted`, {
+        kind: input.label, elapsedMs: elapsed,
+        code: 'CRYPTO_AUTO_PILOT_HUNG_ABORTED', budgetMs: input.timeoutMs,
+      });
+      active = false;
+    }
+    active = true;
+    startedAt = clock();
+    const current = ++attempt;
+    try {
+      await input.run();
+    } catch (error) {
+      input.log(input.failedMessage ?? `${input.label} failed`, {
+        error: error instanceof Error ? error.message.split(':')[0] : 'UNKNOWN',
+      });
+    } finally {
+      // 강제 해제 뒤 새로 시작된 시도의 잠금을 오래된 시도의 finally 가 풀지 않게 한다.
+      if (attempt === current) active = false;
+    }
+  };
+  return { invoke, isActive: () => active };
+}
+
 export async function startCryptoAutoPilot(input: {
   userIds: string[];
   intervalMs?: number;
   exitIntervalMs?: number;
+  /** 테스트/튜닝용 예산 재정의. 기본 90초, 잠금 강제 해제는 2배. */
+  tickTimeoutMs?: number;
   repositoryFor?: (userId: string) => TradingRepository;
   log?: (message: string, detail?: Record<string, unknown>) => void;
 }) {
@@ -640,7 +705,6 @@ export async function startCryptoAutoPilot(input: {
     prepareUpbitAccounts, prepareBitgetAccount,
   } = await import('./trade-exchange-adapters.service');
   const { decryptTradingCredentials } = await import('./trade-credential-vault.service');
-  let running = false;
 
   // 접수/완료/실패 3종만 보낸다. 발송 실패는 로그 1줄로 남기고 매매는 계속한다.
   const notify: CryptoPilotNotifier = async (event) => {
@@ -701,71 +765,24 @@ export async function startCryptoAutoPilot(input: {
         }
       }
   };
-  // 실행 중 플래그는 기본적으로 '본문이 실제로 끝났을 때' 해제한다. 타임아웃으로 곧바로
-  // 풀어버리면 아직 살아 있는 이전 tick 과 새 tick 이 겹쳐 같은 종목에 계획/주문이 두 번
-  // 만들어질 수 있다(중복 주문 위험). 다만 본문이 영영 끝나지 않으면(공급자/DB 응답 무한 대기)
-  // 플래그가 영구히 잠겨 청산 감시가 조용히 죽는다(실측 12/13 exit STILL_RUNNING 무한 반복
-  // = 손절 감시 정지). 그래서 예산의 2배(2회 연속 초과)를 넘기면 강제로 잠금을 풀고 CRITICAL
-  // 로그를 남긴다. 손절이 죽는 것보다 드물게 겹치는 편이 낫다.
-  const hungOverBudget = { tick: 0, exit: 0 };
-  const runWithBudget = async (
-    label: 'tick' | 'exit',
-    body: () => Promise<unknown>,
-    onSettled: () => void,
-  ) => {
-    const startedAt = Date.now();
-    let released = false;
-    const release = () => { if (released) return; released = true; onSettled(); };
-    const work = body();
-    // 본문이 늦게 실패해도 unhandled rejection 이 되지 않게 관찰자를 붙인다.
-    work.catch(() => {});
-    let watchdog: ReturnType<typeof setTimeout> | undefined;
-    const overBudget = new Promise<'OVER_BUDGET'>((resolve) => {
-      watchdog = setTimeout(() => resolve('OVER_BUDGET'), CRYPTO_AUTO_PILOT_TICK_TIMEOUT_MS);
-      watchdog.unref?.();
-    });
-    const settled = work.then(() => 'SETTLED' as const, () => 'FAILED' as const);
-    try {
-      const outcome = await Promise.race([settled, overBudget]);
-      if (outcome === 'OVER_BUDGET') {
-        hungOverBudget[label] += 1;
-        log('tick over budget', { kind: label, elapsedMs: Date.now() - startedAt,
-          budgetMs: CRYPTO_AUTO_PILOT_TICK_TIMEOUT_MS, consecutive: hungOverBudget[label] });
-        if (hungOverBudget[label] >= 2) {
-          // 두 번 연속 예산을 넘겼다 = 본문이 응답을 영영 못 받고 있다. 잠금을 풀어
-          // 다음 주기가 다시 시도하게 한다(청산 감시 생존 우선).
-          log('tick hung aborted', { kind: label, elapsedMs: Date.now() - startedAt,
-            code: 'CRYPTO_AUTO_PILOT_HUNG_ABORTED', consecutive: hungOverBudget[label] });
-          hungOverBudget[label] = 0;
-          release();
-        }
-        return;
-      }
-      hungOverBudget[label] = 0;
-      if (outcome === 'FAILED') {
-        const error = await work.then(() => null, (reason: unknown) => reason);
-        log('tick failed', { kind: label,
-          error: error instanceof Error ? error.message.split(':')[0] : 'UNKNOWN' });
-      }
-    } finally {
-      if (watchdog) clearTimeout(watchdog);
-      // 본문이 아직 돌고 있으면 여기서 풀지 않는다. 끝나는 순간(성공/실패 무관) 풀린다.
-      // finally 체인이 만든 새 프라미스의 거부는 반드시 삼킨다(unhandled rejection 방지).
-      void work.finally(release).catch(() => {});
-    }
-  };
-  const tick = async () => {
-    if (running) { log('tick skipped', { kind: 'tick', reason: 'STILL_RUNNING' }); return; }
-    running = true;
-    await runWithBudget('tick', runTickOnce, () => { running = false; });
-  };
+  // 실행 중 잠금은 본문이 실제로 끝나면 해제한다(겹침 방지). 본문이 공급자/DB 무한 대기로
+  // 끝나지 않으면 잠금이 영구히 남아 청산 감시가 조용히 죽으므로(실측 12/13~14
+  // 'exit tick skipped STILL_RUNNING' 무한 반복 = 손절 감시 정지), 예산의 2배(기본 180초)를
+  // 넘기면 강제로 잠금을 풀고 새 주기를 허용한다.
+  const tickTimeoutMs = Number.isFinite(input.tickTimeoutMs) && Number(input.tickTimeoutMs) > 0
+    ? Number(input.tickTimeoutMs)
+    : CRYPTO_AUTO_PILOT_TICK_TIMEOUT_MS;
+  const tickGuard = createSingleFlightGuard({
+    label: 'tick', timeoutMs: tickTimeoutMs, log, run: runTickOnce,
+    skipMessage: 'tick skipped', failedMessage: 'tick failed', abortedMessage: 'tick hung aborted',
+  });
+  const tick = () => tickGuard.invoke();
   await tick();
   const timer = setInterval(tick, input.intervalMs ?? CRYPTO_AUTO_PILOT_INTERVAL_MS);
   timer.unref?.();
   // 현물은 거래소 손절주문이 없어 파일럿이 직접 감시한다. 진입 주기(5분)와 분리해
   // 30초마다 손절/목표를 확인한다(대표 요청: 급락 시 5분 공백 제거).
   // 진입은 여전히 5분 주기이며, 여기서는 청산만 수행한다.
-  let exitRunning = false;
   let exitTicks = 0;
   const exitBody = async () => {
       for (const userId of input.userIds) {
@@ -802,16 +819,14 @@ export async function startCryptoAutoPilot(input: {
       }
   };
   // 진입 tick 과 같은 이유로 청산 tick 에도 상한을 둔다. 청산 루프가 반환되지 않으면
-  // exitRunning=true 로 굳어 30초 감시가 영구히 침묵한다(=손절이 죽는다).
-  const exitTick = async () => {
-    if (exitRunning) {
-      // 손절 감시가 겹치지 않게 건너뛴다. 단, 침묵하지 않도록 사유를 남긴다.
-      log('exit tick skipped', { reason: 'STILL_RUNNING' });
-      return;
-    }
-    exitRunning = true;
-    await runWithBudget('exit', exitBody, () => { exitRunning = false; });
-  };
+  // 잠금이 굳어 30초 감시가 영구히 침묵한다(=손절이 죽는다).
+  // 스킵 로그는 30초마다 쌓이지 않게 5분에 한 번만 남긴다.
+  const exitGuard = createSingleFlightGuard({
+    label: 'exit', timeoutMs: tickTimeoutMs, log, run: exitBody,
+    skipMessage: 'exit tick skipped', failedMessage: 'exit tick failed',
+    abortedMessage: 'exit tick hung aborted', skipLogIntervalMs: 5 * 60_000,
+  });
+  const exitTick = () => exitGuard.invoke();
   const exitIntervalMs = input.exitIntervalMs ?? CRYPTO_AUTO_PILOT_EXIT_INTERVAL_MS;
   const exitTimer = setInterval(() => { exitTicks += 1; void exitTick(); }, exitIntervalMs);
   exitTimer.unref?.();
@@ -843,9 +858,9 @@ export async function runCryptoSpotExitGuard(input: {
 }): Promise<CryptoPilotExitOutcome> {
   const nowMs = input.nowMs ?? Date.now();
   const [plans, orders, policy] = await Promise.all([
-    input.repository.listPlans(input.userId),
-    input.repository.listOrders(input.userId),
-    input.repository.getPolicy(input.userId),
+    withTimeout(input.repository.listPlans(input.userId), CRYPTO_AUTO_PILOT_EXIT_STATE_TIMEOUT_MS, 'CRYPTO_PILOT_EXIT_STATE_TIMEOUT'),
+    withTimeout(input.repository.listOrders(input.userId), CRYPTO_AUTO_PILOT_EXIT_STATE_TIMEOUT_MS, 'CRYPTO_PILOT_EXIT_STATE_TIMEOUT'),
+    withTimeout(input.repository.getPolicy(input.userId), CRYPTO_AUTO_PILOT_EXIT_STATE_TIMEOUT_MS, 'CRYPTO_PILOT_EXIT_STATE_TIMEOUT'),
   ]);
   // 진입 계획(매수)만 포지션 후보로 본다. 청산 계획 자체는 감시 대상이 아니다.
   const pilotPlans = plans.filter((plan) => plan.strategyId === CRYPTO_AUTO_PILOT_STRATEGY_ID

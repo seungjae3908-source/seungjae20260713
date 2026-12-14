@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   cryptoPilotSignal, runCryptoAutoPilotTick, runCryptoSpotExitGuard, CRYPTO_AUTO_PILOT_STRATEGY_ID,
   CRYPTO_AUTO_PILOT_PLAN_MARKER, cryptoPilotBitgetQuantity, snapProtectionPrices,
+  createSingleFlightGuard,
 } from './crypto-auto-pilot.service';
 import type { Candle } from './crypto-auto-pilot.service';
 
@@ -407,4 +408,37 @@ test('현물 자동청산 성공/차단은 접수·완료·실패 3종 알림으
   assert.equal(result.status, 'NO_OPEN_POSITION');
   assert.equal(blocked[0]!.kind, 'FAILED');
   assert.match(String(blocked[0]!.reason), /CRYPTO_PILOT_STOP_LOSS:DAILY_ORDER_LIMIT/);
+});
+
+test('단일 실행 잠금: 멈춘 청산 본문은 예산 2배 경과 후 강제 해제되어 다음 주기가 다시 실행된다', async () => {
+  const logs: Array<{ message: string; detail?: Record<string, unknown> }> = [];
+  let calls = 0;
+  let now = 1_000;
+  let releaseFirst: (() => void) | null = null;
+  const guard = createSingleFlightGuard({
+    label: 'exit', timeoutMs: 30,
+    log: (message, detail) => { logs.push({ message, detail }); },
+    skipMessage: 'exit tick skipped', abortedMessage: 'exit tick hung aborted',
+    skipLogIntervalMs: 0,
+    now: () => now,
+    run: async () => {
+      calls += 1;
+      if (calls === 1) await new Promise<void>((resolve) => { releaseFirst = resolve; });
+    },
+  });
+  const first = guard.invoke(); // 1차 실행이 끝나지 않는다(DB/공급자 무한 대기 모사)
+  await Promise.resolve();
+  now += 10;
+  await guard.invoke(); // 아직 예산 2배 전이므로 겹침 스킵
+  assert.equal(calls, 1);
+  assert.ok(logs.some((line) => line.message === 'exit tick skipped'));
+  now += 80;
+  await guard.invoke(); // 예산 2배 경과 → 강제 해제 후 새 실행
+  const aborted = logs.find((line) => line.message === 'exit tick hung aborted');
+  assert.ok(aborted);
+  assert.equal(aborted!.detail?.code, 'CRYPTO_AUTO_PILOT_HUNG_ABORTED');
+  assert.equal(calls, 2);
+  assert.equal(guard.isActive(), false);
+  releaseFirst?.();
+  await first;
 });

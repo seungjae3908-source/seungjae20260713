@@ -358,7 +358,24 @@ force: true,
 return dartCorpMapCache.get(ticker) ?? "";
 }
 
-async function fetchDartFilings(ticker: string, allHistory = false) {
+// 전체 이력 조회는 DART 페이지가 수십~백여 개(삼성전자 103페이지)라
+// 순차 조회 시 20~60초가 걸려 프록시 타임아웃(502)으로 이어진다.
+// 최신 페이지부터 병렬(4개)로 최대 20페이지까지만 읽고, 전체 예산(9초)을 넘기면
+// 수집한 만큼만 정상 응답한다.
+const DART_PAGE_TIMEOUT_MS = 8_000;
+const DART_ALL_HISTORY_MAX_PAGES = 20;
+const DART_ALL_HISTORY_BUDGET_MS = 9_000;
+const DART_PAGE_CONCURRENCY = 4;
+const SEC_HISTORY_TIMEOUT_MS = 8_000;
+const SEC_HISTORY_MAX_FILES = 6;
+
+interface FilingFetchResult {
+	items: any[];
+	truncated?: boolean;
+	totalCount?: number;
+}
+
+async function fetchDartFilings(ticker: string, allHistory = false): Promise<FilingFetchResult> {
 	const apiKey = String(process.env.DART_API_KEY ?? "").trim();
 	const ymd = (date: Date) => date.toISOString().slice(0, 10).replace(/-/g, "");
 	const endDate = new Date();
@@ -374,16 +391,13 @@ async function fetchDartFilings(ticker: string, allHistory = false) {
 		source: "DART",
 	};
 
-	if (!apiKey || !/^\d{6}$/.test(ticker)) return [];
+	if (!apiKey || !/^\d{6}$/.test(ticker)) return { items: [] };
 
 	const corpCode = await getDartCorpCode(ticker, apiKey);
-	if (!corpCode) return [fallback];
+	if (!corpCode) return { items: [fallback] };
 
 	const items: any[] = [];
-	let pageNo = 1;
-	let totalPage = 1;
-
-	do {
+	const fetchPage = async (pageNo: number) => {
 		const query = new URLSearchParams({
 			crtfc_key: apiKey,
 			corp_code: corpCode,
@@ -397,6 +411,7 @@ async function fetchDartFilings(ticker: string, allHistory = false) {
 		});
 		const response = await fetch(
 			"https://opendart.fss.or.kr/api/list.json?" + query.toString(),
+			{ signal: AbortSignal.timeout(DART_PAGE_TIMEOUT_MS) },
 		);
 		if (!response.ok) throw new Error("DART_LIST_HTTP_" + response.status);
 		const data: any = await response.json();
@@ -404,11 +419,42 @@ async function fetchDartFilings(ticker: string, allHistory = false) {
 		if (data?.status && data.status !== "000" && data.status !== "013") {
 			throw new Error(`DART_LIST_${String(data.status)}:${String(data.message ?? "")}`);
 		}
-		if (Array.isArray(data?.list)) items.push(...data.list);
+		return {
+			list: Array.isArray(data?.list) ? data.list : [],
+			totalPage: Math.max(1, Number(data?.total_page ?? 1) || 1),
+			totalCount: Math.max(0, Number(data?.total_count ?? 0) || 0),
+		};
+	};
 
-		totalPage = Math.max(1, Number(data?.total_page ?? 1) || 1);
-		pageNo += 1;
-	} while (pageNo <= totalPage && (allHistory || pageNo <= 1));
+	const first = await fetchPage(1);
+	items.push(...first.list);
+	const totalPages = allHistory ? first.totalPage : 1;
+	const lastPage = Math.min(totalPages, DART_ALL_HISTORY_MAX_PAGES);
+	let failedPages = 0;
+
+	if (lastPage > 1) {
+		const deadline = Date.now() + DART_ALL_HISTORY_BUDGET_MS;
+		const pending = Array.from({ length: lastPage - 1 }, (_, index) => index + 2);
+		let cursor = 0;
+		const worker = async () => {
+			while (cursor < pending.length) {
+				if (Date.now() > deadline) return;
+				const pageNo = pending[cursor];
+				cursor += 1;
+				try {
+					const page = await fetchPage(pageNo);
+					items.push(...page.list);
+				} catch (error) {
+					failedPages += 1;
+					console.warn(`dart filings page failed: ticker=${ticker} page=${pageNo} error=${String(error)}`);
+				}
+			}
+		};
+		await Promise.all(
+			Array.from({ length: Math.min(DART_PAGE_CONCURRENCY, pending.length) }, () => worker()),
+		);
+	}
+	const truncated = allHistory && (totalPages > lastPage || failedPages > 0);
 
 	const unique = new Map<string, any>();
 	for (const item of items) {
@@ -424,7 +470,8 @@ async function fetchDartFilings(ticker: string, allHistory = false) {
 			? "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=" + item.rcept_no
 			: fallback.url,
 		source: "DART",
-	}));
+	}))
+		.sort((a: any, b: any) => String(b.rcept_dt ?? "").localeCompare(String(a.rcept_dt ?? "")));
 
 	const grouped = new Map<string, any>();
 	for (const item of result) {
@@ -439,7 +486,11 @@ async function fetchDartFilings(ticker: string, allHistory = false) {
 	}
 
 	const groupedItems = [...grouped.values()];
-	return allHistory ? groupedItems : groupedItems.slice(0, 5);
+	return {
+		items: allHistory ? groupedItems : groupedItems.slice(0, 5),
+		truncated,
+		totalCount: first.totalCount || items.length,
+	};
 }
 
 interface SecTickerEntry {
@@ -512,43 +563,58 @@ function secColumnRows(source: any, cik: string) {
 	return rows;
 }
 
-async function fetchSecFilings(ticker: string) {
+async function fetchSecFilings(ticker: string, allHistory = false): Promise<FilingFetchResult> {
 	const cik = await getSecCik(ticker);
-	if (!cik) return [];
+	if (!cik) return { items: [] };
 
 	const response = await fetch(
 		`https://data.sec.gov/submissions/CIK${cik}.json`,
-		{ headers: secHeaders() },
+		{ headers: secHeaders(), signal: AbortSignal.timeout(SEC_HISTORY_TIMEOUT_MS) },
 	);
 	if (!response.ok) throw new Error("SEC_SUBMISSIONS_HTTP_" + response.status);
 	const data: any = await response.json();
 	const items = secColumnRows(data?.filings?.recent ?? {}, cik);
 
-	for (const file of Array.isArray(data?.filings?.files) ? data.filings.files : []) {
-		const name = String(file?.name ?? "").trim();
-		if (!name) continue;
-		const historyResponse = await fetch(
-			`https://data.sec.gov/submissions/${encodeURIComponent(name)}`,
-			{ headers: secHeaders() },
+	const historyFiles = (Array.isArray(data?.filings?.files) ? data.filings.files : [])
+		.map((file: any) => String(file?.name ?? "").trim())
+		.filter(Boolean);
+	const filesToFetch = allHistory ? historyFiles.slice(0, SEC_HISTORY_MAX_FILES) : [];
+	if (filesToFetch.length) {
+		const results = await Promise.allSettled(
+			filesToFetch.map(async (name: string) => {
+				const historyResponse = await fetch(
+					`https://data.sec.gov/submissions/${encodeURIComponent(name)}`,
+					{ headers: secHeaders(), signal: AbortSignal.timeout(SEC_HISTORY_TIMEOUT_MS) },
+				);
+				if (!historyResponse.ok) return [];
+				const history: any = await historyResponse.json();
+				return secColumnRows(history, cik);
+			}),
 		);
-		if (!historyResponse.ok) continue;
-		const history: any = await historyResponse.json();
-		items.push(...secColumnRows(history, cik));
+		for (const result of results) {
+			if (result.status === "fulfilled") items.push(...result.value);
+			else console.warn(`sec filings history failed: ticker=${ticker} error=${String(result.reason)}`);
+		}
 	}
 
 	const unique = new Map<string, any>();
 	for (const item of items) {
 		if (!unique.has(item.accessionNumber)) unique.set(item.accessionNumber, item);
 	}
-	return [...unique.values()].sort((a, b) =>
+	const sorted = [...unique.values()].sort((a, b) =>
 		String(b.filingDate).localeCompare(String(a.filingDate)),
 	);
+	return {
+		items: allHistory ? sorted : sorted.slice(0, 5),
+		truncated: allHistory && historyFiles.length > filesToFetch.length,
+		totalCount: sorted.length,
+	};
 }
 
-async function fetchAllFilings(ticker: string, allHistory = false) {
+async function fetchAllFilings(ticker: string, allHistory = false): Promise<FilingFetchResult> {
 	return /^\d{6}$/.test(ticker)
 		? fetchDartFilings(ticker, allHistory)
-		: fetchSecFilings(ticker).then((items) => allHistory ? items : items.slice(0, 5));
+		: fetchSecFilings(ticker, allHistory);
 }
 
 function metricRow(rows: string[][], patterns: RegExp[]) {
@@ -1776,15 +1842,18 @@ router.get("/:ticker/filings", async (req, res) => {
 	const allHistory = String(req.query.all ?? "") === "1";
 	res.setHeader("Cache-Control", "no-store, max-age=0");
 	try {
-		const items = await withLiveCache(
+		const filingResult = await withLiveCache(
 			`filings:${ticker}:${allHistory ? "all" : "recent"}`,
-			60_000,
+			allHistory ? 10 * 60_000 : 60_000,
 			() => fetchAllFilings(ticker, allHistory),
 		);
+		const items = filingResult.items;
 		res.json({
 			ticker,
 			filings: items,
 			items,
+			truncated: filingResult.truncated === true,
+			totalCount: filingResult.totalCount ?? items.length,
 			summary:
 				simpleDartSummary(items[0]) +
 				(items.length > 1
@@ -1810,11 +1879,12 @@ const allHistory = String(req.query.all ?? "") === "1";
 res.setHeader("Cache-Control", "no-store, max-age=0");
 
 try {
-const items = await withLiveCache(
+const filingResult = await withLiveCache(
 `disclosures:v4:${ticker}:${allHistory ? "all" : "recent"}`,
-60_000,
+allHistory ? 10 * 60_000 : 60_000,
 () => fetchAllFilings(ticker, allHistory),
 );
+const items = filingResult.items;
 
 // 공급자 키가 없으면 "공시 없음"이 아니라 "연결 안 됨"이다. 둘을 구분하지 않으면
 // 사용자는 공시가 없는 종목이라고 믿게 된다(실측: DART_API_KEY 미설정).
@@ -1827,6 +1897,8 @@ ticker,
 disclosures: items,
 filings: items,
 items,
+truncated: filingResult.truncated === true,
+totalCount: filingResult.totalCount ?? items.length,
 providerConfigured,
 provider: /^\d{6}$/.test(ticker) ? "DART" : "SEC",
 summary: !providerConfigured

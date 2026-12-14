@@ -216,6 +216,31 @@ function dataUnavailable(selection: AiChatContext, missing: string[]): PublicMar
   };
 }
 
+// 공개 데이터 수집 상한. 뉴스(실측 5초)·재무(DART 다회 호출)가 AI 응답 전체를
+// 6~12초로 늘려 프록시 타임아웃(502) 위험을 키웠다. 늦은 항목은 '누락'으로 정직하게
+// 표시하고 AI 답변은 진행한다(값을 지어내지 않는다).
+const AI_CHAT_CONTEXT_PROVIDER_TIMEOUT_MS = 3_500;
+const AI_CHAT_CONTEXT_CACHE_TTL_MS = 45_000;
+
+function settleWithTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('AI_CONTEXT_PROVIDER_TIMEOUT')), timeoutMs);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    // Promise.race 가 이미 결과를 받은 경우 타이머 정리는 아래 체인에서 수행한다.
+    void promise.catch(() => {}).finally(() => { if (timer) clearTimeout(timer); });
+  }
+}
+
+type CachedMarketContext = Omit<PublicMarketContext, 'selection'> & { collectedAtMs: number };
+const publicMarketContextCache = new Map<string, CachedMarketContext>();
+
 async function publicMarketContext(context: AiChatContext, signal?: AbortSignal): Promise<PublicMarketContext> {
   if (!context.symbol) return { selection: context, data: { ...emptyDataDisclosure } };
 
@@ -240,11 +265,18 @@ async function publicMarketContext(context: AiChatContext, signal?: AbortSignal)
     return dataUnavailable(context, ['지원되는 공개 시장 컨텍스트']);
   }
 
+  const cacheKey = `${context.market}:${context.symbol}`;
+  const cached = publicMarketContextCache.get(cacheKey);
+  if (cached && Date.now() - cached.collectedAtMs < AI_CHAT_CONTEXT_CACHE_TTL_MS) {
+    const { collectedAtMs: _collectedAtMs, ...cachedValue } = cached;
+    return { ...cachedValue, selection: context };
+  }
+
   const [quote, company, news, financials] = await Promise.allSettled([
-    MarketDataService.getQuote(context.symbol),
-    MarketDataService.getCompanyProfile(context.symbol),
-    NewsService.getNews(context.symbol),
-    FinancialService.getFinancials(context.symbol),
+    settleWithTimeout(MarketDataService.getQuote(context.symbol), AI_CHAT_CONTEXT_PROVIDER_TIMEOUT_MS),
+    settleWithTimeout(MarketDataService.getCompanyProfile(context.symbol), AI_CHAT_CONTEXT_PROVIDER_TIMEOUT_MS),
+    settleWithTimeout(NewsService.getNews(context.symbol), AI_CHAT_CONTEXT_PROVIDER_TIMEOUT_MS),
+    settleWithTimeout(FinancialService.getFinancials(context.symbol), AI_CHAT_CONTEXT_PROVIDER_TIMEOUT_MS),
   ]);
   const collectedAt = new Date().toISOString();
   const quoteValue = quote.status === 'fulfilled' ? quote.value : null;
@@ -278,7 +310,7 @@ async function publicMarketContext(context: AiChatContext, signal?: AbortSignal)
     financialValue ? '공개 재무 공급자(DART/SEC 및 연동 공급자)' : '',
   ]);
 
-  return {
+  const result: PublicMarketContext = {
     selection: context,
     quote: quoteValue ?? undefined,
     company: companyValue ? {
@@ -305,6 +337,16 @@ async function publicMarketContext(context: AiChatContext, signal?: AbortSignal)
       missing,
     },
   };
+  // 완전 실패(0개)는 캐시하지 않는다 — 일시 장애를 45초 동안 굳히지 않기 위해서다.
+  if (availableCount > 0) {
+    if (publicMarketContextCache.size >= 100) {
+      const oldestKey = publicMarketContextCache.keys().next().value;
+      if (oldestKey) publicMarketContextCache.delete(oldestKey);
+    }
+    const { selection: _selection, ...cacheable } = result;
+    publicMarketContextCache.set(cacheKey, { ...cacheable, collectedAtMs: Date.now() });
+  }
+  return result;
 }
 
 export function actionRefusal(message: string): AiChatResult | null {
@@ -724,6 +766,7 @@ export async function answerAiChat(
   if (externalSignal?.aborted) onAbort();
   else externalSignal?.addEventListener('abort', onAbort, { once: true });
 
+  const startedAt = Date.now();
   try {
     const publicContext = await withAbort(publicMarketContext(context, controller.signal), controller.signal);
     if (context.symbol && context.timeframe) {
@@ -734,7 +777,10 @@ export async function answerAiChat(
       };
     }
     const prompt = publicQuestionPayload(message, publicContext, portfolioAssistantContext);
-    const providerResult = await withAbort(sharedProviderAnswer(configs, prompt, fetchImpl, safeTimeoutMs), controller.signal);
+    // 공개 컨텍스트 수집에 쓴 시간을 공급자 예산에서 빼서, 전체 타임아웃(504) 대신
+    // 공급자 실패(502/503)로 정직하게 끝나게 한다. 최소 5초는 남긴다.
+    const providerBudgetMs = Math.max(5_000, safeTimeoutMs - (Date.now() - startedAt) - 500);
+    const providerResult = await withAbort(sharedProviderAnswer(configs, prompt, fetchImpl, providerBudgetMs), controller.signal);
     const answer = providerResult.answer;
     if (secretPattern.test(answer) || privateDataPattern.test(answer) || unsafeAnswer.test(answer)) {
       throw new AiChatError('AI_CHAT_UNSAFE_RESPONSE', '안전하지 않은 AI 응답이 차단되었습니다.', 502);

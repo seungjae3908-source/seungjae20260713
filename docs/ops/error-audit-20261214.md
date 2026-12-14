@@ -30,3 +30,17 @@
 - 전체 오류 재현 스윕: 4개 탭·4개 시장·6개 시간봉·전체차트·팝업 5종·모바일 390px에서 HTTP 4xx/5xx 0(검증 중 AI 1건 제외), 가로 넘침 0.
 
 비고: 실거래 스위치·주문·저장/삭제 버튼은 감사 중 누르지 않았다. 수익 예측력은 미검증이다.
+
+## 2차 — 기능(함수) 단위 전수 감사 (2026-12-15 00:05~ KST)
+
+| ID | 기능 | 입력/조건 | 상태 | 결과 | 증거/조치 |
+|---|---|---|---|---|---|
+| FN-09 | 연구실 에이전트 칸 초기 문구 | 첫 진입(응답 전) | 오류 | FIXED | `states`에 없는 id가 빠져 `ResearchOffice` 기본 문구 "연결 안 됨"으로 표시됨(실측 첫 12초 14칸 전부). `agent-board.tsx` live를 DEPARTMENTS 전체 기준으로 만들어 미응답 칸은 "조회 중" |
+| FN-10 | 자동 연구 루프 생존 | research-production@forward.timer | 오류 | FIXED | systemd 저널: `research storage free space below safety floor: free=4918222848 required=5368709120`로 23:06·00:05 사이클 실패(failed_closed). 디스크 94%(4.7G 여유). 비활성 snap 이전 리비전 10개·snapd 캐시·apt 목록·회전된 pm2 로그 정리 → 7.0G 여유. `systemctl start research-production@forward.service` 성공, `/api/research/overview` `missedCycles=0, status=LIVE, latestCycleAt=00:32` 확인 |
+| FN-11 | 전체 공시 이력 조회 | `/api/stocks/005930/disclosures?all=1` | 오류(502/44s) | FIXED | DART 전체 이력 10,226건=103페이지를 순차 조회(페이지당 ~0.6s)해 프록시 타임아웃. `stocks.ts` DART 페이지 병렬 4개·최대 20페이지·총 9초 예산·페이지 타임아웃 8s, 결과 날짜 정렬, `truncated`/`totalCount` 추가, 전체 이력 캐시 10분. SEC 이력도 병렬·타임아웃·최대 6파일. `stock-info.tsx` 과거 이력은 50건씩 "더 보기"로 DOM 폭주 방지 |
+| FN-12 | 코인 자동매매 손절/익절 감시 | `crypto-auto-pilot` exit tick | P0 오류 | FIXED | 운영 로그 `exit tick skipped STILL_RUNNING` 856회 연속(00:46까지): `runWithBudget`의 2회 연속 초과 잠금 해제가 skip 가드 뒤에만 있어 한 번 멈추면 영영 재검사되지 않는 사각지대. `createSingleFlightGuard`로 '이미 실행 중' 경로에서 경과 검사(예산 2배=180초 시 강제 해제, 시도 번호로 옛 finally 격리), 청산 판정 DB 읽기 3종에 15초 상한, 30초 스킵 로그는 5분 1회로 제한. 회귀 테스트 추가(53/53 통과) |
+| FN-13 | 자동매매 손절/익절·보호주문 로직 | 단위 계약 75건 | 정상 | PASS | exit-plan·exit-session·bitget 보호주문 읽기전용·trade-risk-envelope·bitget tpsl·safety-gate·member-trading-stop·주문안전성·member-investment 75/75 통과. 실주문 없음 |
+| AI-02 | 종합분석 AI 해설 지연/502 | `/api/ai/chat` KR/US 컨텍스트 | 오류(간헐 502) | FIXED | 공개 컨텍스트 4개 공급자(시세·기업·뉴스·재무)에 상한이 없어 6~12초 소요 → 시세/기업/뉴스/재무 각 3.5초 상한, 성공 컨텍스트 45초 캐시(asOf는 실제 수집 시각 유지, 완전 실패는 캐시 안 함), 남은 예산에서 컨텍스트 소요를 빼 공급자에 배정(최소 5초)해 504 대신 502/503으로 정직하게 종료. AI 채팅 테스트 53건 중 해당분 통과 |
+| FN-14 | 전략실 tauric 일일 실행 | crontab `30 23` | 관찰 | OBSERVE | crontab 시각은 서버 cron이 UTC로 평가해 08:30 KST에 실행(주석 의도와 일치). 실행 기록은 12-07 및 12-14 20:41 수동 1건 → 당일 08:30 KST 첫 자동 실행 예정. 실패 아님(스케줄 대기) |
+
+원칙: 실주문·실거래 플래그·임계값 인하 없음. 값이 없으면 null/확인 불가. 수익 예측력은 미검증.
