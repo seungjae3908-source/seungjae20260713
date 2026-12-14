@@ -52,6 +52,7 @@ import {
 import { analyzeChartStructure, type ChartStructureResult } from '@/lib/chart-structure-engine';
 import { buildChartWaveTrendOverlay, type ChartWaveTrendOverlay } from '@/lib/chart-wave-trend';
 import { computePriceLevels as computeLevels, type PriceLevels } from '@/lib/chart-levels';
+import { resolveChartBoardSignal } from '@/lib/chart-summary';
 import {
   UNIFIED_CHART_TIMEFRAMES,
   UnifiedChartDataError,
@@ -370,25 +371,24 @@ function buildCurrentAnalysis(input: {
         ? current.sma5 > current.sma20 ? '상승' : current.sma5 < current.sma20 ? '하락' : '중립'
         : '중립';
   const volumeRatio = current?.volumeRatio20 ?? 1;
-  const bullishMomentum = trend === '상승' && (current?.macdHistogram == null || current.macdHistogram >= 0);
-  const bearishMomentum = trend === '하락' && (current?.macdHistogram == null || current.macdHistogram <= 0);
   const dataStatus = sourceAwareChartDataStatus(input.data, false);
-  const directionalSignal = pattern?.status === 'candidate'
-    ? 'WATCH'
-    : pattern?.bias === 'bullish'
-      ? 'HOLD'
-      : pattern?.bias === 'bearish'
-        ? 'EXIT'
-        : bullishMomentum
-          ? 'HOLD'
-          : bearishMomentum
-            ? 'EXIT'
-            : 'WATCH';
+  // 무효(invalidated) 패턴은 깨진 근거이므로 신호·신뢰도에 반영하지 않는다.
+  const directionalSignal = resolveChartBoardSignal({
+    trend,
+    macdHistogram: current?.macdHistogram ?? null,
+    pattern: pattern
+      ? {
+          status: pattern.status === 'confirmed' ? 'confirmed' : pattern.status === 'invalidated' ? 'invalidated' : 'candidate',
+          bias: pattern.bias,
+        }
+      : null,
+  });
   const signal = dataStatus === 'ok' ? directionalSignal : 'WATCH';
+  const patternScore = pattern?.status === 'confirmed' ? 15 : pattern?.status === 'candidate' ? 8 : 0;
   const technicalScore = Math.max(20, Math.min(92, Math.round(
     45 +
     (trend === '중립' ? 0 : 12) +
-    (pattern ? 15 : 0) +
+    patternScore +
     Math.min(12, Math.max(0, (volumeRatio - 1) * 12)) +
     (latest.isClosed ? 8 : -8),
   )));

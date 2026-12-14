@@ -412,7 +412,10 @@ export function AiChartV2IntelligencePanel({ selection, analysis, mode, onModeCh
       : query.isError
         ? 'unavailable' as const
         : 'insufficient' as const;
-    const candles = data?.normalization.candles ?? [];
+    const rawCandles = data?.normalization.candles ?? [];
+    // 보조 시간봉 근거는 완료봉만 사용한다(진행 중 마지막 봉 repaint 방지).
+    const closedCandles = rawCandles.filter((candle) => candle.isClosed);
+    const candles = closedCandles.length >= 2 ? closedCandles : rawCandles;
     const indicators = computeChartIndicators(candles);
     const structure = analyzeChartStructure(candles);
     const latest = candles.at(-1);

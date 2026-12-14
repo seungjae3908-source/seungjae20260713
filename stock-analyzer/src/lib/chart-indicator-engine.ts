@@ -145,6 +145,17 @@ class RsiAccumulator {
   }
 }
 
+/** Single-series Wilder RSI for lightweight callers that only have closes. */
+export function wilderRsi(closes: ReadonlyArray<number>, period = 14): number | null {
+  const accumulator = new RsiAccumulator(period);
+  let value: number | null = null;
+  for (const close of closes) {
+    const next = accumulator.push(close);
+    if (next != null) value = next;
+  }
+  return value;
+}
+
 export type ChartVwapMode = 'session' | 'rolling20';
 
 type VwapInput = Pick<NormalizedChartCandle, 'time' | 'high' | 'low' | 'close' | 'volume'>;

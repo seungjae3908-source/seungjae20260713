@@ -46,6 +46,7 @@ import { apiGet } from "@/lib/api";
 import { BottomNav } from "@/components/bottom-nav";
 import { useAssetMode } from "@/lib/asset-mode";
 import { cn } from "@/lib/utils";
+import { wilderRsi, computeVwapSeries } from "@/lib/chart-indicator-engine";
 import { FuturesMarketStatusPanel } from "@/components/futures-market-status-panel";
 
 export type CryptoWorkspaceViewMode = "condition" | "chart" | "auto";
@@ -324,17 +325,7 @@ function emaSeries(values: number[], period: number) {
 }
 
 function rsi(values: number[], period = 14) {
-  if (values.length <= period) return null;
-  let gains = 0;
-  let losses = 0;
-  for (let index = values.length - period; index < values.length; index += 1) {
-    const difference = values[index] - values[index - 1];
-    if (difference >= 0) gains += difference;
-    else losses += Math.abs(difference);
-  }
-  if (losses === 0) return 100;
-  const relativeStrength = gains / period / (losses / period);
-  return 100 - 100 / (1 + relativeStrength);
+  return wilderRsi(values, period);
 }
 
 function macdSnapshot(values: number[]) {
@@ -401,16 +392,11 @@ function rollingBollinger(candles: Candle[], period = 20) {
 }
 
 function rollingVwap(candles: Candle[]) {
-  let cumulativePriceVolume = 0;
-  let cumulativeVolume = 0;
-  return candles.map((row) => {
-    const typical = (row.high + row.low + row.close) / 3;
-    cumulativePriceVolume += typical * row.volume;
-    cumulativeVolume += row.volume;
-    return {
-      time: row.time as Time,
-      value: cumulativeVolume > 0 ? cumulativePriceVolume / cumulativeVolume : row.close,
-    };
+  // 엔진과 같은 기준: 분·시간봉은 UTC 일자 리셋, 일봉은 20봉 롤링. 값이 없으면 close로 지어내지 않는다.
+  const values = computeVwapSeries(candles);
+  return candles.flatMap((row, index) => {
+    const value = values[index];
+    return value == null ? [] : [{ time: row.time as Time, value }];
   });
 }
 

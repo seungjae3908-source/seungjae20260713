@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { DEPARTMENTS, PIXEL, PIXEL_MONO, PIXEL_SANS, type RoomId, toneColour } from '@/lib/pixel-floor';
 import { authorizedFetch } from '@/lib/auth-fetch';
+import { wilderRsi } from '@/lib/chart-indicator-engine';
 import { SPRITE_ACCENT, type SpriteKey } from './sprites';
 
 type Tone = 'ok' | 'warn' | 'error' | 'idle';
@@ -787,20 +788,9 @@ function volumeOf(row: Record<string, unknown>): number | null {
   return num(row.v) ?? num(row.volume);
 }
 
-/** RSI(14) — 확정봉 종가만 쓴다. */
+/** RSI(14) — 확정봉 종가만 쓰고 Wilder 평활(엔진과 동일 규칙). */
 function rsi(closes: number[], period = 14): number | null {
-  if (closes.length < period + 1) return null;
-  let gain = 0;
-  let loss = 0;
-  for (let i = closes.length - period; i < closes.length; i += 1) {
-    const diff = closes[i] - closes[i - 1];
-    if (diff >= 0) gain += diff; else loss -= diff;
-  }
-  const avgGain = gain / period;
-  const avgLoss = loss / period;
-  if (avgLoss === 0) return 100;
-  const rs = avgGain / avgLoss;
-  return 100 - 100 / (1 + rs);
+  return wilderRsi(closes, period);
 }
 
 /** ATR(14) — 가격 대비 변동성(%). */
