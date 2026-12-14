@@ -1,0 +1,279 @@
+{
+  "generatedAt": "2026-12-14T08:15:50.950Z",
+  "market": "KR",
+  "timeframe": "1D",
+  "symbolsIncluded": 59,
+  "skipped": [
+    {
+      "symbol": "005930",
+      "reason": "INSUFFICIENT_CANDLES(0)"
+    }
+  ],
+  "costBps": 33,
+  "costApproved": true,
+  "dedupe": true,
+  "events": 22277,
+  "matched": 12961,
+  "unmatched": 9316,
+  "buckets": [
+    {
+      "type": "OTHER",
+      "samples": 6478,
+      "horizons": [
+        {
+          "horizon": 1,
+          "samples": 6478,
+          "avgNetPct": -0.512,
+          "medianNetPct": -0.571,
+          "hitRate": 0.412,
+          "tStat": -8.99,
+          "baselineNetPct": 0.015,
+          "excessNetPct": -0.53,
+          "excessTStat": -9.31,
+          "verdict": "NO_EDGE"
+        },
+        {
+          "horizon": 5,
+          "samples": 4526,
+          "avgNetPct": -0.287,
+          "medianNetPct": -0.602,
+          "hitRate": 0.449,
+          "tStat": -2.44,
+          "baselineNetPct": 0.218,
+          "excessNetPct": -0.521,
+          "excessTStat": -4.42,
+          "verdict": "NO_EDGE"
+        },
+        {
+          "horizon": 20,
+          "samples": 2158,
+          "avgNetPct": 0.496,
+          "medianNetPct": -1.202,
+          "hitRate": 0.443,
+          "tStat": 1.56,
+          "baselineNetPct": 0.948,
+          "excessNetPct": -0.489,
+          "excessTStat": -1.54,
+          "verdict": "NO_EDGE"
+        }
+      ]
+    },
+    {
+      "type": "OWNERSHIP",
+      "samples": 2968,
+      "horizons": [
+        {
+          "horizon": 1,
+          "samples": 2968,
+          "avgNetPct": -0.295,
+          "medianNetPct": -0.464,
+          "hitRate": 0.424,
+          "tStat": -3.6,
+          "baselineNetPct": 0.015,
+          "excessNetPct": -0.315,
+          "excessTStat": -3.84,
+          "verdict": "NO_EDGE"
+        },
+        {
+          "horizon": 5,
+          "samples": 2342,
+          "avgNetPct": -0.114,
+          "medianNetPct": -0.651,
+          "hitRate": 0.442,
+          "tStat": -0.7,
+          "baselineNetPct": 0.218,
+          "excessNetPct": -0.363,
+          "excessTStat": -2.22,
+          "verdict": "NO_EDGE"
+        },
+        {
+          "horizon": 20,
+          "samples": 1446,
+          "avgNetPct": 0.736,
+          "medianNetPct": -0.695,
+          "hitRate": 0.469,
+          "tStat": 1.83,
+          "baselineNetPct": 0.948,
+          "excessNetPct": -0.308,
+          "excessTStat": -0.77,
+          "verdict": "NO_EDGE"
+        }
+      ]
+    },
+    {
+      "type": "EARNINGS",
+      "samples": 2228,
+      "horizons": [
+        {
+          "horizon": 1,
+          "samples": 2228,
+          "avgNetPct": -0.82,
+          "medianNetPct": -0.816,
+          "hitRate": 0.382,
+          "tStat": -8.57,
+          "baselineNetPct": 0.015,
+          "excessNetPct": -0.836,
+          "excessTStat": -8.75,
+          "verdict": "NO_EDGE"
+        },
+        {
+          "horizon": 5,
+          "samples": 2023,
+          "avgNetPct": -0.462,
+          "medianNetPct": -0.956,
+          "hitRate": 0.427,
+          "tStat": -2.74,
+          "baselineNetPct": 0.218,
+          "excessNetPct": -0.682,
+          "excessTStat": -4.05,
+          "verdict": "NO_EDGE"
+        },
+        {
+          "horizon": 20,
+          "samples": 1263,
+          "avgNetPct": 1.193,
+          "medianNetPct": -0.423,
+          "hitRate": 0.483,
+          "tStat": 2.72,
+          "baselineNetPct": 0.948,
+          "excessNetPct": 0.228,
+          "excessTStat": 0.52,
+          "verdict": "OBSERVATION_ONLY"
+        }
+      ]
+    },
+    {
+      "type": "CAPITAL_RAISE",
+      "samples": 628,
+      "horizons": [
+        {
+          "horizon": 1,
+          "samples": 628,
+          "avgNetPct": -0.301,
+          "medianNetPct": -0.33,
+          "hitRate": 0.419,
+          "tStat": -1.75,
+          "baselineNetPct": 0.015,
+          "excessNetPct": -0.311,
+          "excessTStat": -1.81,
+          "verdict": "NO_EDGE"
+        },
+        {
+          "horizon": 5,
+          "samples": 525,
+          "avgNetPct": 0.248,
+          "medianNetPct": -0.33,
+          "hitRate": 0.48,
+          "tStat": 0.66,
+          "baselineNetPct": 0.218,
+          "excessNetPct": 0.012,
+          "excessTStat": 0.03,
+          "verdict": "OBSERVATION_ONLY"
+        },
+        {
+          "horizon": 20,
+          "samples": 287,
+          "avgNetPct": 1.921,
+          "medianNetPct": -0.33,
+          "hitRate": 0.477,
+          "tStat": 1.96,
+          "baselineNetPct": 0.948,
+          "excessNetPct": 0.795,
+          "excessTStat": 0.81,
+          "verdict": "OBSERVATION_ONLY"
+        }
+      ]
+    },
+    {
+      "type": "BUYBACK",
+      "samples": 463,
+      "horizons": [
+        {
+          "horizon": 1,
+          "samples": 463,
+          "avgNetPct": -0.405,
+          "medianNetPct": -0.596,
+          "hitRate": 0.406,
+          "tStat": -1.99,
+          "baselineNetPct": 0.015,
+          "excessNetPct": -0.438,
+          "excessTStat": -2.15,
+          "verdict": "NO_EDGE"
+        },
+        {
+          "horizon": 5,
+          "samples": 423,
+          "avgNetPct": 0.454,
+          "medianNetPct": -0.439,
+          "hitRate": 0.475,
+          "tStat": 1.19,
+          "baselineNetPct": 0.218,
+          "excessNetPct": 0.205,
+          "excessTStat": 0.54,
+          "verdict": "OBSERVATION_ONLY"
+        },
+        {
+          "horizon": 20,
+          "samples": 322,
+          "avgNetPct": 1.586,
+          "medianNetPct": -0.489,
+          "hitRate": 0.472,
+          "tStat": 1.93,
+          "baselineNetPct": 0.948,
+          "excessNetPct": 0.619,
+          "excessTStat": 0.76,
+          "verdict": "OBSERVATION_ONLY"
+        }
+      ]
+    },
+    {
+      "type": "LEGAL",
+      "samples": 196,
+      "horizons": [
+        {
+          "horizon": 1,
+          "samples": 196,
+          "avgNetPct": -0.711,
+          "medianNetPct": -0.516,
+          "hitRate": 0.403,
+          "tStat": -1.67,
+          "baselineNetPct": 0.015,
+          "excessNetPct": -0.741,
+          "excessTStat": -1.74,
+          "verdict": "NO_EDGE"
+        },
+        {
+          "horizon": 5,
+          "samples": 147,
+          "avgNetPct": -0.621,
+          "medianNetPct": -0.834,
+          "hitRate": 0.408,
+          "tStat": -0.69,
+          "baselineNetPct": 0.218,
+          "excessNetPct": -0.922,
+          "excessTStat": -1.02,
+          "verdict": "NO_EDGE"
+        },
+        {
+          "horizon": 20,
+          "samples": 102,
+          "avgNetPct": 0.994,
+          "medianNetPct": -0.554,
+          "hitRate": 0.441,
+          "tStat": 0.62,
+          "baselineNetPct": 0.948,
+          "excessNetPct": -0.128,
+          "excessTStat": -0.08,
+          "verdict": "NO_EDGE"
+        }
+      ]
+    }
+  ],
+  "horizons": [
+    1,
+    5,
+    20
+  ],
+  "costRoundTripBps": 33,
+  "note": "관측값입니다. 공시 유형별 사후 수익률이며 실주문 근거가 아닙니다."
+}

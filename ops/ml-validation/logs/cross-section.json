@@ -1,0 +1,288 @@
+{
+  "generatedAt": "2026-12-14T08:09:30.538Z",
+  "lane": "US",
+  "timeframe": "1D",
+  "universe": [
+    "US:AAPL",
+    "US:MSFT",
+    "US:NVDA",
+    "US:TSLA",
+    "US:META",
+    "US:GOOGL",
+    "US:AMZN",
+    "US:NFLX",
+    "US:AVGO",
+    "US:INTC",
+    "US:QCOM",
+    "US:MU",
+    "US:ORCL",
+    "US:CRM",
+    "US:ADBE",
+    "US:PYPL",
+    "US:SHOP",
+    "US:UBER",
+    "US:PLTR",
+    "US:COIN",
+    "US:JPM",
+    "US:BAC",
+    "US:XOM",
+    "US:CVX",
+    "US:WMT",
+    "US:COST",
+    "US:DIS",
+    "US:NKE",
+    "US:BA",
+    "US:AMD"
+  ],
+  "skipped": [],
+  "costBps": 6,
+  "costApproved": true,
+  "weighting": "volTarget",
+  "days": 291,
+  "trades": 291,
+  "topK": 1,
+  "horizon": 5,
+  "costRoundTripBps": 6,
+  "avgNetPct": 0.071,
+  "benchmarkAvgPct": 0.122,
+  "alphaPct": -0.051,
+  "hitRate": 0.533,
+  "sharpe": 0.19,
+  "maxDrawdownPct": 28.94,
+  "annualizedTurnover": 50.4,
+  "exposureAvg": 0.452,
+  "sizing": {
+    "targetVolAnnualPct": 12,
+    "drawdownThrottle": {
+      "startPct": 10,
+      "minScale": 0.3
+    }
+  },
+  "verdict": "BENCHMARK_LAGGED",
+  "reasons": [
+    "벤치마크 대비 -0.051% — 종목 선택이 전체 보유보다 못함"
+  ],
+  "sample": [
+    {
+      "ts": "2026-10-22T13:30:00.000Z",
+      "symbols": [
+        "US:MU"
+      ],
+      "weights": [
+        1
+      ],
+      "grossPct": 3.429,
+      "netPct": 3.404,
+      "benchmarkPct": 0.244
+    },
+    {
+      "ts": "2026-10-29T13:30:00.000Z",
+      "symbols": [
+        "US:META"
+      ],
+      "weights": [
+        1
+      ],
+      "grossPct": -0.793,
+      "netPct": -0.824,
+      "benchmarkPct": -2.759
+    },
+    {
+      "ts": "2026-11-05T14:30:00.000Z",
+      "symbols": [
+        "US:NVDA"
+      ],
+      "weights": [
+        1
+      ],
+      "grossPct": -6.723,
+      "netPct": -6.754,
+      "benchmarkPct": 2.238
+    },
+    {
+      "ts": "2026-11-12T14:30:00.000Z",
+      "symbols": [
+        "US:COIN"
+      ],
+      "weights": [
+        1
+      ],
+      "grossPct": -2.639,
+      "netPct": -2.65,
+      "benchmarkPct": -1.342
+    },
+    {
+      "ts": "2026-11-19T14:30:00.000Z",
+      "symbols": [
+        "US:NVDA"
+      ],
+      "weights": [
+        1
+      ],
+      "grossPct": 0.667,
+      "netPct": 0.658,
+      "benchmarkPct": 0.454
+    }
+  ],
+  "note": "관측값입니다. 실주문 근거가 아니며, 100건·14일·구간 안정성 게이트를 통과해야 다음 단계입니다.",
+  "pbo": {
+    "pbo": 0.314,
+    "combinations": 70,
+    "medianOosRank": 0.588,
+    "blocks": 8,
+    "strategies": 18,
+    "samples": 49,
+    "verdict": "CAUTION",
+    "reasons": [
+      "PBO 31% — 과최적화 주의 구간(30~50%)"
+    ],
+    "note": "PBO는 \"최고 변형을 고르는 행위\"의 위험을 재는 값입니다. 실주문 근거가 아닙니다.",
+    "variants": [
+      {
+        "name": "top1-h3-equal",
+        "days": 485,
+        "avgNetPct": 0.026,
+        "alphaPct": -0.022,
+        "sharpe": 0.12,
+        "maxDrawdownPct": 30.83
+      },
+      {
+        "name": "top1-h3-volTarget",
+        "days": 485,
+        "avgNetPct": 0.026,
+        "alphaPct": -0.022,
+        "sharpe": 0.12,
+        "maxDrawdownPct": 30.83
+      },
+      {
+        "name": "top1-h5-equal",
+        "days": 291,
+        "avgNetPct": 0.071,
+        "alphaPct": -0.051,
+        "sharpe": 0.19,
+        "maxDrawdownPct": 28.94
+      },
+      {
+        "name": "top1-h5-volTarget",
+        "days": 291,
+        "avgNetPct": 0.071,
+        "alphaPct": -0.051,
+        "sharpe": 0.19,
+        "maxDrawdownPct": 28.94
+      },
+      {
+        "name": "top1-h10-equal",
+        "days": 146,
+        "avgNetPct": -0.171,
+        "alphaPct": -0.36,
+        "sharpe": -0.3,
+        "maxDrawdownPct": 40.26
+      },
+      {
+        "name": "top1-h10-volTarget",
+        "days": 146,
+        "avgNetPct": -0.171,
+        "alphaPct": -0.36,
+        "sharpe": -0.3,
+        "maxDrawdownPct": 40.26
+      },
+      {
+        "name": "top2-h3-equal",
+        "days": 485,
+        "avgNetPct": -0.055,
+        "alphaPct": -0.094,
+        "sharpe": -0.33,
+        "maxDrawdownPct": 29.95
+      },
+      {
+        "name": "top2-h3-volTarget",
+        "days": 485,
+        "avgNetPct": -0.059,
+        "alphaPct": -0.087,
+        "sharpe": -0.36,
+        "maxDrawdownPct": 31.54
+      },
+      {
+        "name": "top2-h5-equal",
+        "days": 291,
+        "avgNetPct": 0.069,
+        "alphaPct": -0.11,
+        "sharpe": 0.23,
+        "maxDrawdownPct": 29.91
+      },
+      {
+        "name": "top2-h5-volTarget",
+        "days": 291,
+        "avgNetPct": -0.046,
+        "alphaPct": -0.184,
+        "sharpe": -0.16,
+        "maxDrawdownPct": 27.57
+      },
+      {
+        "name": "top2-h10-equal",
+        "days": 146,
+        "avgNetPct": 0.117,
+        "alphaPct": -0.23,
+        "sharpe": 0.18,
+        "maxDrawdownPct": 31.36
+      },
+      {
+        "name": "top2-h10-volTarget",
+        "days": 146,
+        "avgNetPct": 0.069,
+        "alphaPct": -0.286,
+        "sharpe": 0.11,
+        "maxDrawdownPct": 29.45
+      },
+      {
+        "name": "top3-h3-equal",
+        "days": 485,
+        "avgNetPct": -0.044,
+        "alphaPct": -0.082,
+        "sharpe": -0.26,
+        "maxDrawdownPct": 26.85
+      },
+      {
+        "name": "top3-h3-volTarget",
+        "days": 485,
+        "avgNetPct": -0.052,
+        "alphaPct": -0.085,
+        "sharpe": -0.32,
+        "maxDrawdownPct": 29.44
+      },
+      {
+        "name": "top3-h5-equal",
+        "days": 291,
+        "avgNetPct": 0.106,
+        "alphaPct": -0.05,
+        "sharpe": 0.32,
+        "maxDrawdownPct": 26.39
+      },
+      {
+        "name": "top3-h5-volTarget",
+        "days": 291,
+        "avgNetPct": 0.071,
+        "alphaPct": -0.057,
+        "sharpe": 0.21,
+        "maxDrawdownPct": 23.43
+      },
+      {
+        "name": "top3-h10-equal",
+        "days": 146,
+        "avgNetPct": 0.149,
+        "alphaPct": -0.252,
+        "sharpe": 0.21,
+        "maxDrawdownPct": 24.52
+      },
+      {
+        "name": "top3-h10-volTarget",
+        "days": 146,
+        "avgNetPct": 0.166,
+        "alphaPct": -0.257,
+        "sharpe": 0.24,
+        "maxDrawdownPct": 22.25
+      }
+    ],
+    "commonSamples": 49
+  }
+}

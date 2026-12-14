@@ -108,8 +108,13 @@ SUMMARY=$(node -e '
   }));
 ' 2>/dev/null)
 
-printf '{"at":"%s","crossExit":%d,"metaExit":%d,"eventKrExit":%d,"eventMagExit":%d,"eventUsExit":%d,"elapsedMs":%d,"summary":%s}\n' \
-  "$(date -Iseconds)" "$CS_CODE" "$MF_CODE" "$EV_KR_CODE" "$EV_MAG_CODE" "$EV_US_CODE" "$((ELAPSED * 1000))" "${SUMMARY:-{\}}" >> "$LOGDIR/validation.jsonl"
+# 수급 피처 A/B — 표본이 늘 때마다 다시 판정한다(주문 없음, 학습/검증만).
+FLOW_EXIT=0
+timeout 600 node scripts/flow-ab.mjs --login-id "${ML_LOGIN_ID:-}" --login-pw "${ML_LOGIN_PW:-}" \
+  --out "$APP/flow-ab.json" >> "$LOGDIR/flow-ab.log" 2>&1 || FLOW_EXIT=$?
+
+printf '{"at":"%s","crossExit":%d,"metaExit":%d,"eventKrExit":%d,"eventMagExit":%d,"eventUsExit":%d,"flowAbExit":%d,"elapsedMs":%d,"summary":%s}\n' \
+  "$(date -Iseconds)" "$CS_CODE" "$MF_CODE" "$EV_KR_CODE" "$EV_MAG_CODE" "$EV_US_CODE" "$FLOW_EXIT" "$((ELAPSED * 1000))" "${SUMMARY:-{\}}" >> "$LOGDIR/validation.jsonl"
 
 if [ -f "$LOGDIR/validation.jsonl" ]; then
   tail -n 2000 "$LOGDIR/validation.jsonl" > "$LOGDIR/validation.jsonl.tmp" && mv "$LOGDIR/validation.jsonl.tmp" "$LOGDIR/validation.jsonl"
