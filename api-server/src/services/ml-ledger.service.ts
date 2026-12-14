@@ -43,6 +43,8 @@ export interface LedgerEntry {
    * 기록은 지우지 않는다. 태그별 성과를 나중에 비교하기 위해서다.
    */
   disclosure?: { type: string; report: string | null; eventDate: string; barDistance: number } | null;
+  /** 공시 회피로 '신규 진입 금지' 판정을 받은 후보인가(기록은 계속한다). */
+  entryBlocked?: boolean;
 }
 
 export const DEFAULT_STOP_PCT = 2;
@@ -72,6 +74,7 @@ export interface OpenInput {
   horizonBars?: number;
   now?: string;
   disclosure?: { type: string; report: string | null; eventDate: string; barDistance: number } | null;
+  entryBlocked?: boolean;
 }
 
 /**
@@ -107,6 +110,7 @@ export function buildEntry(input: OpenInput, candles: readonly Candle[]): Ledger
     recordedAt: input.now ?? new Date().toISOString(),
     settledAt: null,
     disclosure: input.disclosure ?? null,
+    entryBlocked: input.entryBlocked === true,
   };
   if (!next) return base;
   return {
@@ -172,6 +176,7 @@ export interface LedgerSummary {
   open: number;
   pending: number;
   closed: number;
+  blocked: number;
   markets: Record<string, {
     entries: number;
     closed: number;
@@ -264,6 +269,7 @@ export function summarizeLedger(entries: readonly LedgerEntry[], now = new Date(
     open: ordered.filter((entry) => entry.status === 'OPEN').length,
     pending: ordered.filter((entry) => entry.status === 'PENDING_ENTRY').length,
     closed: closedTotal,
+    blocked: ordered.filter((entry) => entry.entryBlocked === true).length,
     markets,
     disclosure: {
       tagged: tagged.length,

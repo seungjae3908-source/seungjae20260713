@@ -157,6 +157,7 @@ export function createMlCandidatesHandler(candidatesDir?: string): RequestHandle
         lane,
         generatedAt: null,
         candidates: [],
+        avoided: [],
         ranked: [],
         note: '아직 후보 산출 기록이 없습니다. ML 재학습·채점이 실행되면 여기에 쌓입니다.',
       });

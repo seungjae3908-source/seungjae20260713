@@ -1384,17 +1384,31 @@ async function mlCandidateLine(): Promise<string> {
   const signal = new AbortController().signal;
   const results = await Promise.all(lanes.map(async (lane) => {
     const body = await readJson(`/api/research/ml/candidates?lane=${lane}`, signal, 6000) as
-      | { candidates?: Array<Record<string, unknown>>; note?: unknown }
+      | { candidates?: Array<Record<string, unknown>>; avoided?: Array<Record<string, unknown>>; note?: unknown }
       | null;
-    return { lane, rows: Array.isArray(body?.candidates) ? body.candidates : [], note: body?.note };
+    return {
+      lane,
+      rows: Array.isArray(body?.candidates) ? body.candidates : [],
+      blockedRows: Array.isArray(body?.avoided) ? body.avoided : [],
+      note: body?.note,
+    };
   }));
   const hits = results.flatMap(({ lane, rows }) => rows.slice(0, 2).map((row) => {
     const probability = num(row.probability);
     const direction = textOf(row.direction) === 'short' ? '숏' : '롱';
     return `${lane} ${textOf(row.symbol) ?? '—'} ${direction} ${probability == null ? '' : probability.toFixed(3)}`;
   }));
+  const blocked = results.flatMap(({ lane, blockedRows }) => blockedRows.slice(0, 1).map((row) => {
+    const type = textOf(row.disclosureType) ?? 'OTHER';
+    return `${lane} ${textOf(row.symbol) ?? '—'} ${type}`;
+  }));
+  const blockedText = blocked.length ? ` · 공시회피로 진입차단: ${blocked.join(', ')}` : '';
   const missing = results.filter(({ rows }) => rows.length === 0).map(({ lane }) => lane);
-  if (!hits.length) return '4시장 임계값 통과 0건 (억지 추천 안 함 · 주문 지시 아님)';
+  if (!hits.length) {
+    return blocked.length
+      ? `4시장 임계값 통과분 전부 공시 회피(신규 진입 금지)${blockedText} (주문 지시 아님)`
+      : '4시장 임계값 통과 0건 (억지 추천 안 함 · 주문 지시 아님)';
+  }
   const suffix = missing.length ? ` · 후보 0건: ${missing.join('·')}` : '';
   return `${hits.join(' / ')} (관측용 · 주문 지시 아님)${suffix}`;
 }
@@ -1523,7 +1537,7 @@ async function mlEventStudyLine(): Promise<string> {
 async function mlLedgerLine(): Promise<string> {
   const body = await readJson('/api/research/ml/ledger', new AbortController().signal, 6000) as
     | {
-      totalEntries?: unknown; open?: unknown; closed?: unknown;
+      totalEntries?: unknown; open?: unknown; closed?: unknown; blocked?: unknown;
       markets?: Record<string, Record<string, unknown>>;
       gate?: Record<string, unknown>;
       disclosure?: Record<string, unknown> | null;
@@ -1573,7 +1587,9 @@ async function mlLedgerLine(): Promise<string> {
         : ` / 공시회피 태그 ${tagged}건 (결산 대기)`;
     }
   }
-  return `누적 ${total}건 · 결산 ${closed} · 진행 ${open} · ${perMarket} / ${performance}${gateText}${disclosureText}`;
+  const blockedCount = num(body.blocked) ?? 0;
+  const blockedText = blockedCount > 0 ? ` · 공시회피 진입차단 ${blockedCount}건` : '';
+  return `누적 ${total}건 · 결산 ${closed} · 진행 ${open} · ${perMarket} / ${performance}${gateText}${disclosureText}${blockedText}`;
 }
 
 function StatusDot({ tone }: { tone: Tone }) {

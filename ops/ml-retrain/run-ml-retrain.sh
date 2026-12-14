@@ -109,8 +109,9 @@ done
 
 # 학습 직후 '오늘의 관측 후보'를 다시 계산한다(주문 아님).
 for LANE in US KR SPOT FUTURES; do
-  timeout 180 node scripts/ml-score.mjs --lane "$LANE" --models-dir data/ml/models --out-dir /opt/stock-app/data/ml \
-    --candles-dir data/ml/candles \
+  # 채점 시간: 27종목 콜드 상태 실측 149초(피처 캐시 적용 후). 여유를 두고 300초.
+  timeout 300 node scripts/ml-score.mjs --lane "$LANE" --models-dir data/ml/models --out-dir /opt/stock-app/data/ml \
+    --candles-dir data/ml/candles --events-dir /opt/stock-app/data/events \
     --login-id "${ML_LOGIN_ID:-}" --login-pw "${ML_LOGIN_PW:-}" > "$LOGDIR/score-$LANE.json" 2>&1
   SIZE=$(stat -c %s "$LOGDIR/score-$LANE.json" 2>/dev/null || echo 0)
   printf '{"at":"%s","lane":"%s","scoreBytes":%d}\n' "$(date -Iseconds)" "$LANE" "$SIZE" >> "$LOGDIR/score.jsonl"

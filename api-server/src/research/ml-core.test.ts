@@ -14,6 +14,7 @@ import { evaluateMlGate, appendMlRecord, readMlRecords, buildRecord, latestRecor
 import { trainModel } from './ml-pipeline';
 import { applyTemperature, fitTemperature, calibrationHoldout, describeCalibration } from './ml-calibration';
 import { evaluateDisclosureAvoidance, eventBarDistance, AVOID_TYPES } from './disclosure-avoidance';
+import { checkEntryAllowed, isDisclosureMarket } from './disclosure-entry-guard';
 
 /**
  * 합성 봉 생성기 — 테스트 전용이다.
@@ -781,4 +782,41 @@ test('이벤트 스터디: 공시 파일이 최신순이어도 중첩 제거가 
   const result = runEventStudy([{ symbol: 'X', candles, events }], { horizons: [1], costRoundTripBps: 6, minSamples: 30, dedupe: true });
   const bucket = result.buckets.find((item) => item.type === 'EARNINGS');
   assert.equal(bucket?.horizons[0].samples, ascending.length);
+});
+
+test('진입 게이트: 공시 직후 신호는 신규 진입을 차단한다', () => {
+  const candles: Candle[] = Array.from({ length: 12 }, (_, index) => ({
+    ts: new Date(Date.UTC(2026, 3, 1) + index * 86_400_000).toISOString(),
+    open: 100, high: 101, low: 99, close: 100, volume: 1000,
+  }));
+  const events = [{ date: '2026-04-02', type: 'EARNINGS' }];
+  const result = checkEntryAllowed({
+    market: 'KR', symbol: '005930', candles, signalBarTs: candles[2].ts, events,
+  });
+  assert.equal(result.allowed, false);
+  assert.equal(result.reason, 'DISCLOSURE_AVOID:EARNINGS');
+  assert.equal(result.flag?.barDistance, 1);
+});
+
+test('진입 게이트: 공시가 없으면 통과한다(막기만 하는 게이트)', () => {
+  const candles: Candle[] = Array.from({ length: 12 }, (_, index) => ({
+    ts: new Date(Date.UTC(2026, 3, 1) + index * 86_400_000).toISOString(),
+    open: 100, high: 101, low: 99, close: 100, volume: 1000,
+  }));
+  const result = checkEntryAllowed({ market: 'US', symbol: 'AAPL', candles, signalBarTs: candles[5].ts, events: [] });
+  assert.equal(result.allowed, true);
+  assert.equal(result.reason, null);
+});
+
+test('진입 게이트: 코인은 공시 대상이 아니고, 봉이 없으면 판정 불가로 차단한다', () => {
+  assert.equal(isDisclosureMarket('SPOT'), false);
+  const coin = checkEntryAllowed({
+    market: 'SPOT', symbol: 'KRW-BTC', candles: [], signalBarTs: '2026-04-01T00:00:00.000Z', events: [],
+  });
+  assert.equal(coin.allowed, true);
+  const noBars = checkEntryAllowed({
+    market: 'KR', symbol: '005930', candles: [], signalBarTs: '2026-04-01T00:00:00.000Z', events: [],
+  });
+  assert.equal(noBars.allowed, false);
+  assert.equal(noBars.reason, 'CANDLES_UNAVAILABLE');
 });

@@ -24,6 +24,19 @@ type Market = 'KR' | 'US' | 'SPOT' | 'FUTURES';
 interface CandidateFile {
   generatedAt?: string;
   lane?: string;
+  avoided?: Array<{
+    market?: string;
+    symbol?: string;
+    timeframe?: string;
+    direction?: 'long' | 'short';
+    probability?: number;
+    threshold?: number;
+    barAt?: string;
+    verdict?: string;
+    pooledAuc?: number | null;
+    disclosureType?: string | null;
+    blockReason?: string | null;
+  }>;
   candidates?: Array<{
     market?: string;
     symbol?: string;
@@ -34,6 +47,8 @@ interface CandidateFile {
     barAt?: string;
     verdict?: string;
     pooledAuc?: number | null;
+    disclosureType?: string | null;
+    blockReason?: string | null;
   }>;
   note?: string;
 }
@@ -218,8 +233,11 @@ async function main(): Promise<void> {
       candidates = {};
     }
     const rows = Array.isArray(candidates.candidates) ? candidates.candidates : [];
+    // 공시 회피로 차단된 후보도 기록한다(진입은 막되, 규칙이 옳았는지는 계속 측정).
+    const avoidedRows = Array.isArray(candidates.avoided) ? candidates.avoided : [];
     let opened = 0;
-    for (const row of rows) {
+    for (const row of [...rows, ...avoidedRows]) {
+      const blockedRow = !rows.includes(row);
       const symbol = String(row.symbol ?? '').trim();
       const barAt = String(row.barAt ?? '').trim();
       if (!symbol || !barAt) continue;
@@ -238,9 +256,12 @@ async function main(): Promise<void> {
         eventCache.set(eventKey, events);
       }
       // 공시 직후 1봉 안쪽이면 '회피 태그'를 붙인다. 기록은 그대로 남긴다(나중에 비교하기 위해).
-      const disclosure = (lane === 'KR' || lane === 'US')
+      const evaluated = (lane === 'KR' || lane === 'US')
         ? evaluateDisclosureAvoidance(events, candles, barAt)
         : null;
+      const disclosure = evaluated ?? (blockedRow && row.disclosureType
+        ? { type: String(row.disclosureType), report: row.blockReason ?? null, eventDate: '', barDistance: 0 }
+        : null);
       const entry = buildEntry({
         market: lane,
         symbol,
@@ -254,6 +275,7 @@ async function main(): Promise<void> {
         costBps,
         now,
         disclosure,
+        entryBlocked: blockedRow,
       }, candles);
       if (!entry) continue;
       newEntries.push(entry);

@@ -257,11 +257,62 @@ export function labelTripleBarrier(
   return out;
 }
 
+/**
+ * 종목 단위 지표 캐시 — featureAt 이 행마다 전체 지표를 다시 계산하던 문제를 고친다.
+ *
+ * 실측(2026-12-14): 2,999봉에서 buildFeatureMatrix 1회 = 19,089ms.
+ *  ml-score 가 27종목을 채점하면 8분을 넘겨 180초 타임아웃에 걸리고,
+ *  후보 파일이 갱신되지 않은 채 낡은 값이 남았다(자동화가 조용히 멈추는 형태).
+ *  지표는 봉 배열마다 한 번만 계산하면 충분하다(같은 배열 참조를 키로 쓴 WeakMap).
+ *
+ * 주의: 봉 배열은 불변이어야 한다(학습·채점 경로는 모두 새 배열을 만든다).
+ */
+type IndicatorCache = {
+  closes: number[];
+  volumes: number[];
+  sma20: Array<number | null>;
+  sma60: Array<number | null>;
+  rsi14: Array<number | null>;
+  atr14: Array<number | null>;
+  atr5: Array<number | null>;
+  atr20: Array<number | null>;
+  ema12: number[];
+  ema26: number[];
+  macdHist: number[];
+};
+const indicatorCache = new WeakMap<readonly Candle[], IndicatorCache>();
+
+function indicatorsFor(candles: readonly Candle[]): IndicatorCache {
+  const cached = indicatorCache.get(candles);
+  if (cached) return cached;
+  const closes = candles.map((c) => c.close);
+  const volumes = candles.map((c) => c.volume);
+  const ema12 = ema(closes, 12);
+  const ema26 = ema(closes, 26);
+  const macd = ema12.map((value, index) => value - ema26[index]);
+  const signal = ema(macd, 9);
+  const value: IndicatorCache = {
+    closes,
+    volumes,
+    sma20: sma(closes, 20),
+    sma60: sma(closes, 60),
+    rsi14: rsiSeries(closes, 14),
+    atr14: atrSeries(candles, 14),
+    atr5: atrSeries(candles, 5),
+    atr20: atrSeries(candles, 20),
+    ema12,
+    ema26,
+    macdHist: macd.map((item, index) => item - signal[index]),
+  };
+  indicatorCache.set(candles, value);
+  return value;
+}
+
 /** i번째 봉까지의 피처. 이력이 부족하거나 값이 비정상이면 null. */
 export function featureAt(candles: readonly Candle[], i: number): number[] | null {
   if (i < DEFAULT_FEATURE_OPTIONS.lookback) return null;
-  const closes = candles.map((c) => c.close);
-  const volumes = candles.map((c) => c.volume);
+  const indicators = indicatorsFor(candles);
+  const { closes, volumes } = indicators;
   const c = candles[i];
   if (!finite(c.close) || c.close <= 0) return null;
 
@@ -275,20 +326,15 @@ export function featureAt(candles: readonly Candle[], i: number): number[] | nul
   }
   if (rets.length < 10) return null;
 
-  const sma20 = sma(closes, 20)[i];
-  const sma60 = sma(closes, 60)[i];
-  const sma20Prev = sma(closes, 20)[i - 5];
-  const rsiSeriesValues = rsiSeries(closes, 14);
-  const rsi = rsiSeriesValues[i];
-  const rsiPrev = rsiSeriesValues[i - 5];
-  const atr = atrSeries(candles, 14)[i];
-  const atr5 = atrSeries(candles, 5)[i];
-  const atr20 = atrSeries(candles, 20)[i];
-  const ema12 = ema(closes, 12);
-  const ema26 = ema(closes, 26);
-  const macd = ema12.map((v, idx) => v - ema26[idx]);
-  const signal = ema(macd, 9);
-  const macdHist = macd[i] - signal[i];
+  const sma20 = indicators.sma20[i];
+  const sma60 = indicators.sma60[i];
+  const sma20Prev = indicators.sma20[i - 5];
+  const rsi = indicators.rsi14[i];
+  const rsiPrev = indicators.rsi14[i - 5];
+  const atr = indicators.atr14[i];
+  const atr5 = indicators.atr5[i];
+  const atr20 = indicators.atr20[i];
+  const macdHist = indicators.macdHist[i];
 
   const volWindow = volumes.slice(Math.max(0, i - 19), i + 1);
   const volMean = volWindow.reduce((a, b) => a + b, 0) / volWindow.length;
