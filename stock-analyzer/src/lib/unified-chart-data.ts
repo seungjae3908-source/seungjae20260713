@@ -126,14 +126,14 @@ export function buildUnifiedChartUrls(input: {
 
   if (input.market === 'UPBIT') {
     const unit = upbitUnit(input.timeframe);
-    const params = new URLSearchParams({ symbol, count: '200' });
+    const params = new URLSearchParams({ symbol, count: '600' });
     if (unit == null) params.set('tf', '1D');
     else params.set('unit', String(unit));
     return [`/api/crypto/spot/candles?${params.toString()}`];
   }
 
   return [
-    `/api/crypto/futures/candles?symbol=${encodedSymbol}&granularity=${encodedFrame}&limit=300`,
+    `/api/crypto/futures/candles?symbol=${encodedSymbol}&granularity=${encodedFrame}&limit=600`,
   ];
 }
 
@@ -296,17 +296,24 @@ export async function fetchUnifiedChartData(input: {
   signal?: AbortSignal;
   timeoutMs?: number;
   fetcher?: UnifiedChartFetch;
+  /**
+   * true(기본)면 첫 경로가 늦을 때 대체 경로를 함께 보낸다.
+   * 보조 시간봉 분석처럼 응답 하나가 늦어도 화면이 멈추지 않는 곳은 false 로
+   * 요청을 한 경로만 보내 공급자 부하와 중복 응답을 줄인다.
+   */
+  hedge?: boolean;
 }): Promise<UnifiedChartData> {
   const symbol = normalizeUnifiedSymbol(input.market, input.symbol);
   if (!symbol) {
     throw new UnifiedChartDataError('유효한 종목 심볼을 입력하세요.', 'client', 400, false);
   }
 
-  const urls = buildUnifiedChartUrls({
+  const primaryUrls = buildUnifiedChartUrls({
     market: input.market,
     symbol,
     timeframe: input.timeframe,
   });
+  const urls = input.hedge === false ? primaryUrls.slice(0, 1) : primaryUrls;
   const fetcher = input.fetcher ?? configuredUnifiedChartFetch ?? globalThis.fetch.bind(globalThis);
   const totalTimeoutMs = input.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const linked = createLinkedSignal(input.signal, totalTimeoutMs);

@@ -182,15 +182,39 @@ router.get('/crypto/spot/orderbook', async (req, res) => {
 router.get('/crypto/spot/candles', async (req, res) => {
   const symbol = safeSymbol(req.query.symbol || 'BTC');
   const unit = Math.max(1, Math.min(240, Number(req.query.unit ?? 15) || 15));
-  const count = Math.max(1, Math.min(200, Number(req.query.count ?? 120) || 120));
+  // 업비트는 1회 200개까지만 준다. 더 긴 과거 봉은 to(기준 시각)로 이어 받아 합친다.
+  const count = Math.max(1, Math.min(600, Number(req.query.count ?? 120) || 120));
   // tf=1D|1W|1M 이면 업비트 일/주/월봉, 없으면 기존 분봉 동작 유지.
   const tf = String(req.query.tf ?? '').toUpperCase();
   const tfPath = tf === '1D' ? 'days' : tf === '1W' ? 'weeks' : tf === '1M' ? 'months' : null;
-  const url = tfPath
-    ? `${UPBIT_BASE}/v1/candles/${tfPath}?market=${encodeURIComponent(`KRW-${symbol}`)}&count=${count}`
-    : `${UPBIT_BASE}/v1/candles/minutes/${unit}?market=${encodeURIComponent(`KRW-${symbol}`)}&count=${count}`;
+  const baseUrl = tfPath
+    ? `${UPBIT_BASE}/v1/candles/${tfPath}?market=${encodeURIComponent(`KRW-${symbol}`)}`
+    : `${UPBIT_BASE}/v1/candles/minutes/${unit}?market=${encodeURIComponent(`KRW-${symbol}`)}`;
   try {
-    const rows = await fetchNonEmptyPublicCandleRows(() => fetchJson<any[]>(url));
+    const collected: any[][] = [];
+    let remaining = count;
+    let to: string | null = null;
+    while (remaining > 0) {
+      const take = Math.min(200, remaining);
+      const pageUrl: string = `${baseUrl}&count=${take}${to ? `&to=${encodeURIComponent(to)}` : ''}`;
+      const page: any[] = await fetchNonEmptyPublicCandleRows(() => fetchJson<any[]>(pageUrl));
+      collected.push(page);
+      remaining -= page.length;
+      if (page.length < take) break;
+      const oldest: Record<string, unknown> | undefined = page[page.length - 1] as Record<string, unknown> | undefined;
+      const stamp: string = String(oldest?.candle_date_time_utc ?? '');
+      if (!stamp || stamp === to) break;
+      to = stamp;
+    }
+    // 페이지 경계에서 같은 봉이 겹칠 수 있어 시각 기준으로 중복을 제거한다.
+    const seen = new Set<string>();
+    const merged = collected.flat().filter((row) => {
+      const key = String(row?.candle_date_time_utc ?? row?.candle_date_time_kst ?? '');
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    const rows = merged.slice(0, count);
     const candles = rows.reverse().map((row) => ({ time: absoluteUpbitCandleTime(row), open: finite(row.opening_price), high: finite(row.high_price), low: finite(row.low_price), close: finite(row.trade_price), volume: finite(row.candle_acc_trade_volume), tradingValue: finite(row.candle_acc_trade_price) }));
     const dataState = summarizeMarketDataOutcome({ provider: 'upbit', candles, requestedCount: count, timeframe: tfPath ? tf : `${unit}m` });
     return res.json({ ok: true, provider: 'upbit', fetchedAt: new Date().toISOString(), exchange: 'UPBIT', market: `KRW-${symbol}`, unit: tfPath ? tf : `${unit}m`, candles, count: candles.length, updatedAt: new Date().toISOString(), dataState });

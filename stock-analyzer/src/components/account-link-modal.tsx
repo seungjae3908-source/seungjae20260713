@@ -80,7 +80,7 @@ function fmtInt(value: number | null | undefined) {
 function fmtPrice(value: number | null | undefined) {
   if (value == null || !Number.isFinite(Number(value))) return '미확인';
   const number = Number(value);
-  if (Math.abs(number) >= 1) return Math.trunc(number).toLocaleString('ko-KR');
+  if (Math.abs(number) >= 1) return number.toLocaleString('ko-KR', { maximumFractionDigits: 2 });
   return number.toLocaleString('ko-KR', { maximumFractionDigits: 4 });
 }
 
@@ -472,7 +472,7 @@ export function AccountLinkModalHost() {
                               </span>
                             </div>
                             <div className="mt-0.5 flex min-w-0 items-center justify-between gap-2 text-[10px] font-semibold tabular-nums text-muted-foreground">
-                              <span className="min-w-0 truncate">평단 {fmtPrice(row.averageEntryPrice)}</span>
+                              <span className="min-w-0 truncate">평단 {typeof row.averageEntryPrice === 'number' && row.averageEntryPrice > 0 ? fmtPrice(row.averageEntryPrice) : '미확인'}</span>
                               <span className="min-w-0 truncate text-right">현재 {fmtPrice(row.currentPrice)}</span>
                             </div>
                           </li>

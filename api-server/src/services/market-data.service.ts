@@ -13,8 +13,8 @@ import type { Candle, CompanyProfile, Quote, Timeframe } from '../sample/types';
 export type { SearchResult, QuoteRow };
 
 const FALLBACK_PROFILE_DESCRIPTION = '기업 정보를 확인 중입니다.';
-const APP_KR_INTERACTIVE_CANDLE_LIMIT = 300;
-export const APP_KR_INTRADAY_DEADLINE_MS = 2_000;
+const APP_KR_INTERACTIVE_CANDLE_LIMIT = 600;
+export const APP_KR_INTRADAY_DEADLINE_MS = 2_500;
 const APP_KR_INTERACTIVE_YAHOO_HEDGE_DELAY_MS = 100;
 const KR_TOSS_SUCCESS_TAIL_MS = 10_000;
 const MAX_PROVIDER_CLOCK_SKEW_MS = 5 * 60 * 1000;
@@ -106,8 +106,8 @@ export function resolveKrInteractiveMaxPages(timeframe: Timeframe): number {
   if (tf === '1m' || tf === '3m') return 6;
   if (tf === '5m' || tf === '15m' || tf === '30m') return 8;
   if (tf === '60m' || tf === '1H') return 10;
-  if (tf === '4H') return 12;
-  if (tf === '1D') return 4;
+  if (tf === '4H') return 10;
+  if (tf === '1D') return 6;
 
   return 8;
 }

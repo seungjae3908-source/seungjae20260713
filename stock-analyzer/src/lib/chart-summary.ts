@@ -35,8 +35,12 @@ export type ChartBoardSummary = {
   closedCandles: number;
 };
 
+/** RSI14(15봉)·MACD(26봉)·SMA20(20봉)을 계산할 수 있는 최소 완료 봉 수. */
+export const MIN_BOARD_CANDLES = 30;
+
 export function summarizeChartForBoard(candles: NormalizedChartCandle[]): ChartBoardSummary | null {
-  if (candles.length < 2) return null;
+  // 봉이 모자라면 지표를 0이나 중립으로 지어내지 않고 판정을 만들지 않는다.
+  if (candles.length < MIN_BOARD_CANDLES) return null;
   const latest = candles[candles.length - 1];
   const previous = candles[candles.length - 2];
   if (!latest || !previous || !(previous.close > 0)) return null;

@@ -149,6 +149,7 @@ export function PriceChart({
   dark = false,
   timeZone = 'Asia/Seoul',
   pricePrecision,
+  visibleBars = 150,
 }: {
   candles: Candle[];
   indicators?: IndicatorSeries;
@@ -175,6 +176,11 @@ export function PriceChart({
   timeZone?: string;
   /** 가격축 소수 자릿수. 원화는 0(230000.00 → 230,000), 달러·코인은 통화 단위에 맞춘다. */
   pricePrecision?: number;
+  /**
+   * 처음 보여줄 봉 수. 모든 봉을 화면 폭에 욱여넣으면 봉 폭이 1px 아래로 줄어
+   * 캔들이 잘려 보인다. 최근 N봉만 보여주고 과거는 끌어서 본다(0 이하면 전체 맞춤).
+   */
+  visibleBars?: number;
 }) {  const ref = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ChartSeriesRefs | null>(null);
@@ -383,7 +389,15 @@ export function PriceChart({
     prevCountRef.current = candles.length;
     if (resetKeyRef.current !== key || firstData) {
       resetKeyRef.current = key;
-      chart.timeScale().fitContent();
+      if (visibleBars > 0 && candles.length > visibleBars) {
+        // 최근 N봉만 보이게 한다. 왼쪽 끝에 여유 1칸을 둬 마지막 봉이 붙지 않게 한다.
+        chart.timeScale().setVisibleLogicalRange({
+          from: candles.length - visibleBars,
+          to: candles.length + 1,
+        });
+      } else {
+        chart.timeScale().fitContent();
+      }
     }
   }, [candles, visibleMas, bollinger, showVolume, resetKey]);
 

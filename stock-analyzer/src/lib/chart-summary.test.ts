@@ -27,6 +27,12 @@ test('캔들이 2개 미만이면 분석을 만들지 않는다', () => {
   assert.equal(summarizeChartForBoard(candles(1)), null);
 });
 
+test('지표를 계산할 봉이 모자라면(30봉 미만) 판정을 만들지 않는다', () => {
+  assert.equal(summarizeChartForBoard(candles(10)), null);
+  assert.equal(summarizeChartForBoard(candles(29)), null);
+  assert.ok(summarizeChartForBoard(candles(30)) != null);
+});
+
 test('직전 봉 종가가 0 이면 등락률을 만들지 않는다', () => {
   const rows = candles(30);
   rows[rows.length - 2].close = 0;

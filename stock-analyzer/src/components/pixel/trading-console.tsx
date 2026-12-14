@@ -652,7 +652,7 @@ export function TradingConsole({
   // --- 타임프레임별 분석(분봉·시간봉·일봉을 각각 따로 계산) -------------------
   const mtf5m = useQuery({
     queryKey: ['floor-mtf', market, currentSymbol.symbol, '5m'],
-    queryFn: async ({ signal }) => { await staggerDelay('5m'); return fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '5m', signal, timeoutMs: 12_000 }); },
+    queryFn: async ({ signal }) => { await staggerDelay('5m'); return fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '5m', signal, timeoutMs: 12_000, hedge: false }); },
     enabled: variant === 'office' && Boolean(currentSymbol.symbol) && timeframe !== '5m',
     staleTime: 60_000,
     refetchInterval: 60_000,
@@ -661,7 +661,7 @@ export function TradingConsole({
   });
   const mtf1m = useQuery({
     queryKey: ['floor-mtf', market, currentSymbol.symbol, '1m'],
-    queryFn: async ({ signal }) => { await staggerDelay('1m'); return fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '1m', signal, timeoutMs: 12_000 }); },
+    queryFn: async ({ signal }) => { await staggerDelay('1m'); return fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '1m', signal, timeoutMs: 12_000, hedge: false }); },
     enabled: variant === 'office' && Boolean(currentSymbol.symbol) && timeframe !== '1m',
     staleTime: 30_000,
     // 다른 시간봉도 1분 주기로 맞춘다(대표 지시: 분봉·시간봉·일봉 모두 1분마다 갱신).
@@ -671,7 +671,7 @@ export function TradingConsole({
   });
   const mtf15m = useQuery({
     queryKey: ['floor-mtf', market, currentSymbol.symbol, '15m'],
-    queryFn: async ({ signal }) => { await staggerDelay('15m'); return fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '15m', signal, timeoutMs: 12_000 }); },
+    queryFn: async ({ signal }) => { await staggerDelay('15m'); return fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '15m', signal, timeoutMs: 12_000, hedge: false }); },
     enabled: variant === 'office' && Boolean(currentSymbol.symbol) && timeframe !== '15m',
     staleTime: 60_000,
     refetchInterval: 60_000,
@@ -680,7 +680,7 @@ export function TradingConsole({
   });
   const mtf4h = useQuery({
     queryKey: ['floor-mtf', market, currentSymbol.symbol, '4H'],
-    queryFn: async ({ signal }) => { await staggerDelay('4H'); return fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '4H', signal, timeoutMs: 12_000 }); },
+    queryFn: async ({ signal }) => { await staggerDelay('4H'); return fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '4H', signal, timeoutMs: 12_000, hedge: false }); },
     enabled: variant === 'office' && Boolean(currentSymbol.symbol) && timeframe !== '4H',
     staleTime: 60_000,
     refetchInterval: 60_000,
@@ -689,7 +689,7 @@ export function TradingConsole({
   });
   const mtf1h = useQuery({
     queryKey: ['floor-mtf', market, currentSymbol.symbol, '1H'],
-    queryFn: async ({ signal }) => { await staggerDelay('1H'); return fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '1H', signal, timeoutMs: 12_000 }); },
+    queryFn: async ({ signal }) => { await staggerDelay('1H'); return fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '1H', signal, timeoutMs: 12_000, hedge: false }); },
     enabled: variant === 'office' && Boolean(currentSymbol.symbol) && timeframe !== '1H',
     staleTime: 60_000,
     refetchInterval: 60_000,
@@ -698,7 +698,7 @@ export function TradingConsole({
   });
   const mtf1d = useQuery({
     queryKey: ['floor-mtf', market, currentSymbol.symbol, '1D'],
-    queryFn: async ({ signal }) => { await staggerDelay('1D'); return fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '1D', signal, timeoutMs: 12_000 }); },
+    queryFn: async ({ signal }) => { await staggerDelay('1D'); return fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '1D', signal, timeoutMs: 12_000, hedge: false }); },
     enabled: variant === 'office' && Boolean(currentSymbol.symbol) && timeframe !== '1D',
     staleTime: 60_000,
     refetchInterval: 60_000,
