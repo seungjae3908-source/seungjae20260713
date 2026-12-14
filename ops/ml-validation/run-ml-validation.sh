@@ -21,7 +21,12 @@ fi
 
 cd "$ROOT/api-server" || exit 1
 
-US_UNIVERSE="US:AAPL,US:MSFT,US:NVDA,US:TSLA,US:META,US:GOOGL"
+# 유니버스는 학습 유니버스와 동일한 30종목을 쓴다.
+#  6종목 표본에서 나온 알파(+0.240%)는 30종목에서 사라졌다(소표본 착시).
+#  검증은 항상 넓은 유니버스로 해야 한다.
+US_UNIVERSE="US:AAPL,US:MSFT,US:NVDA,US:TSLA,US:META,US:GOOGL,US:AMZN,US:NFLX,US:AVGO,US:INTC,US:QCOM,US:MU,US:ORCL,US:CRM,US:ADBE,US:PYPL,US:SHOP,US:UBER,US:PLTR,US:COIN,US:JPM,US:BAC,US:XOM,US:CVX,US:WMT,US:COST,US:DIS,US:NKE,US:BA,US:AMD"
+US_EVENT_SYMBOLS="${US_UNIVERSE//US:/}"
+KR_EVENT_SYMBOLS="005930,000660,035420,005380,051910,207940,005490,012330,006400,068270,035720,105560,000270,012450,034020,373220,015760,055550,086790,017670,030200,003550,011200,010130,009150,011070,003670,096770,000100,259960"
 START=$(date +%s)
 
 timeout 900 node scripts/cross-section.mjs \
@@ -49,6 +54,24 @@ timeout 900 node scripts/meta-filter.mjs \
   --out "$APP/meta-filter-US-1D.json" > "$LOGDIR/meta-filter.json" 2>&1
 MF_CODE=$?
 
+# 공시 이벤트 검증 — 유형별 초과수익(대조군 대비, 중첩 제거).
+#  여기서 나오는 음의 초과수익은 '회피'(신규 매수 금지) 근거이며 매수 신호가 아니다.
+timeout 900 node scripts/event-study.mjs \
+  --market KR --symbols "$KR_EVENT_SYMBOLS" --timeframe 1D \
+  --events-dir /opt/stock-app/data/events --horizons 1,5,20 --dedupe 1 \
+  --cost-key kr-stock-1d \
+  --login-id "${ML_LOGIN_ID:-}" --login-pw "${ML_LOGIN_PW:-}" \
+  --out "$APP/event-study-KR-dedup.json" > "$LOGDIR/event-study-kr.json" 2>&1
+EV_KR_CODE=$?
+
+timeout 900 node scripts/event-study.mjs \
+  --market US --symbols "$US_EVENT_SYMBOLS" --timeframe 1D \
+  --events-dir /opt/stock-app/data/events --horizons 1,5,20 --dedupe 1 \
+  --cost-key us-stock-1d \
+  --login-id "${ML_LOGIN_ID:-}" --login-pw "${ML_LOGIN_PW:-}" \
+  --out "$APP/event-study-US.json" > "$LOGDIR/event-study-us.json" 2>&1
+EV_US_CODE=$?
+
 ELAPSED=$(( $(date +%s) - START ))
 SUMMARY=$(node -e '
   const fs = require("node:fs");
@@ -63,14 +86,19 @@ SUMMARY=$(node -e '
   process.stdout.write(JSON.stringify({
     crossSection: pick("/opt/stock-app/data/ml/cross-section-US-1D-top1.json", ["days", "avgNetPct", "benchmarkAvgPct", "alphaPct", "sharpe", "maxDrawdownPct", "verdict"]),
     metaFilter: pick("/opt/stock-app/data/ml/meta-filter-US-1D.json", ["signals", "basePrecision", "metaPrecision", "metaTrades", "verdict"]),
+    eventStudyKR: pick("/opt/stock-app/data/ml/event-study-KR-dedup.json", ["symbolsIncluded", "events", "matched", "dedupe"]),
+    eventStudyUS: pick("/opt/stock-app/data/ml/event-study-US.json", ["symbolsIncluded", "events", "matched", "dedupe"]),
   }));
 ' 2>/dev/null)
 
-printf '{"at":"%s","crossExit":%d,"metaExit":%d,"elapsedMs":%d,"summary":%s}\n' \
-  "$(date -Iseconds)" "$CS_CODE" "$MF_CODE" "$((ELAPSED * 1000))" "${SUMMARY:-{\}}" >> "$LOGDIR/validation.jsonl"
+printf '{"at":"%s","crossExit":%d,"metaExit":%d,"eventKrExit":%d,"eventUsExit":%d,"elapsedMs":%d,"summary":%s}\n' \
+  "$(date -Iseconds)" "$CS_CODE" "$MF_CODE" "$EV_KR_CODE" "$EV_US_CODE" "$((ELAPSED * 1000))" "${SUMMARY:-{\}}" >> "$LOGDIR/validation.jsonl"
 
 if [ -f "$LOGDIR/validation.jsonl" ]; then
   tail -n 2000 "$LOGDIR/validation.jsonl" > "$LOGDIR/validation.jsonl.tmp" && mv "$LOGDIR/validation.jsonl.tmp" "$LOGDIR/validation.jsonl"
 fi
 
-exit $(( CS_CODE != 0 ? CS_CODE : MF_CODE ))
+# 이벤트 검증 실패는 검증 전체 실패가 아니다(파일이 남아 있으면 화면은 이전 값을 읽는다).
+WORST=$CS_CODE
+[ "$MF_CODE" -ne 0 ] && WORST=$MF_CODE
+exit $WORST

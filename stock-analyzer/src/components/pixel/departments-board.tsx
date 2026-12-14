@@ -1361,6 +1361,7 @@ function volumeMultiple(rows: Array<Record<string, unknown>>): number | null {
         { label: '관측 원장(4시장)', value: await mlLedgerLine() },
         { label: '횡단면·메타 검증', value: await mlValidationLine() },
         { label: '과최적화 위험(PBO)', value: await mlPboLine() },
+        { label: '공시 이벤트 검증', value: await mlEventStudyLine() },
         { label: '수익 증명', value: `0건 — 관측 ${num(body.observationOnly) ?? 0} · 비용초과 ${num(body.costDominated) ?? 0} · 엣지없음 ${num(body.noEdge) ?? 0} (백테스트는 승격 근거가 아닙니다)` },
         { label: 'OOS 백테스트', value: backtestLine },
         { label: '확률 보정', value: calibrationLine },
@@ -1452,6 +1453,61 @@ async function mlPboLine(): Promise<string> {
   const median = num(pbo.medianOosRank);
   if (value == null) return `${verdict} — 계산 불가(변형·표본 부족)`;
   return `PBO ${(value * 100).toFixed(0)}% · ${verdict} · 변형 ${variants ?? 0}개 · 공통표본 ${samples ?? 0}개 · 중위 OOS순위 ${median == null ? '—' : median.toFixed(2)}`;
+}
+
+/**
+ * 공시 이벤트 한 줄 — 유형별 초과수익(대조군 대비, 중첩 제거).
+ * 여기서 나오는 신호는 전부 '회피'(사지 말 것)다. 매수 신호로 쓰지 않는다.
+ */
+async function mlEventStudyLine(): Promise<string> {
+  const body = await readJson('/api/research/ml/event-study', new AbortController().signal, 6000) as
+    | { buckets?: Array<Record<string, unknown>>; dedupe?: unknown; market?: unknown; note?: unknown }
+    | null;
+  if (!body) return '확인 불가(응답 없음)';
+  const buckets = Array.isArray(body.buckets) ? body.buckets : [];
+  if (!buckets.length) return '기록 없음 (6시간 검증이 실행되면 쌓입니다)';
+  const TYPE_LABEL: Record<string, string> = {
+    CAPITAL_RAISE: '유상증자·CB',
+    EARNINGS: '실적공시',
+    BUYBACK: '자사주',
+    OWNERSHIP: '지분공시',
+    MATERIAL: '주요사항',
+    LEGAL: '소송·제재',
+    OTHER: '기타',
+  };
+  type Row = { type: string; horizon: number; samples: number; excess: number; t: number };
+  const rows: Row[] = [];
+  for (const bucket of buckets) {
+    const type = textOf(bucket.type) ?? 'OTHER';
+    const horizons = Array.isArray(bucket.horizons) ? bucket.horizons : [];
+    for (const entry of horizons) {
+      const record = entry as Record<string, unknown>;
+      const excess = num(record.excessNetPct);
+      const t = num(record.excessTStat);
+      const samples = num(record.samples);
+      const horizon = num(record.horizon);
+      if (excess == null || t == null || horizon == null) continue;
+      if ((samples ?? 0) < 30) continue;
+      rows.push({ type, horizon, samples: samples ?? 0, excess, t });
+    }
+  }
+  if (!rows.length) return '표본 30건 이상 유형 없음 (판정 보류)';
+  // 유의한 회피 신호: 초과수익이 음수이고 |t|>=2
+  const avoid = rows.filter((row) => row.excess < 0 && Math.abs(row.t) >= 2)
+    .sort((a, b) => a.excess - b.excess)
+    .slice(0, 2);
+  const positive = rows.filter((row) => row.excess > 0 && Math.abs(row.t) >= 2)
+    .sort((a, b) => b.excess - a.excess)
+    .slice(0, 1);
+  const fmt = (row: Row) => `${TYPE_LABEL[row.type] ?? row.type} h${row.horizon} ${row.excess > 0 ? '+' : ''}${row.excess.toFixed(2)}% (t=${row.t.toFixed(2)}, ${row.samples}건)`;
+  const parts: string[] = [];
+  if (avoid.length) parts.push(`회피 ${avoid.map(fmt).join(' · ')}`);
+  if (positive.length) parts.push(`매수후보 ${positive.map(fmt).join(' · ')}`);
+  const dedupe = body.dedupe === true ? '중첩제거' : '중첩미제거';
+  const market = textOf(body.market) ?? 'KR';
+  if (!parts.length) return `${market} ${dedupe} · 유의한 초과수익 없음 (공시만으로 매매 근거 없음)`;
+  parts.push('회피는 신규매수 금지용 · 매수 신호 아님');
+  return `${market} ${dedupe} · ${parts.join(' · ')}`;
 }
 
 /** 관측 원장 한 줄 — 10분 틱이 남긴 실제 기록만 읽는다. 결산 전에는 승률을 —로 둔다. */
