@@ -1891,7 +1891,7 @@ function ChartAnalysisPanel({
 
             {/* 타임프레임별 분석 — 실제로 계산된 봉이 있는 시간봉만 보여준다(없는 칸은 만들지 않는다). */}
             {multiTimeframe.some((row) => row.summary != null) ? (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 6, marginTop: 8 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 6, marginTop: 8 }}>
               {multiTimeframe.filter((row) => row.summary != null).map((row) => (
                 // 칸 안을 반으로 나눈다 — 왼쪽은 봉·추세/신호, 오른쪽은 RSI·완료봉. 모든 칸이 같은 폭·같은 정렬을 쓴다.
                 <div key={row.key} data-testid={`mtf-cell-${row.key}`} style={{ minWidth: 0, padding: '7px 8px', border: `1px solid ${PIXEL.line}`, background: PIXEL.bg }}>

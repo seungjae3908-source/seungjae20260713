@@ -68,3 +68,25 @@ test('저장 성공은 공통 "저장되었습니다." + [확인] 팝업으로 �
   assert.match(dialog, />\s*확인\s*</);
   assert.match(read('stock-analyzer/src/components/auto-trade-modal.tsx'), /<SaveConfirmDialog/);
 });
+
+test('팝업 표면은 불투명하고 헤더 제목은 가운데 정렬이다', () => {
+  const settings = read('stock-analyzer/src/lib/settings.tsx');
+  assert.match(settings, /--card-alpha', '1'/, '팝업·카드 표면이 반투명이면 뒤 차트가 비친다');
+  const header = read('stock-analyzer/src/components/ui/modal-header.tsx');
+  assert.match(header, /grid-cols-\[44px_minmax\(0,1fr\)_44px\]/);
+  assert.match(header, /text-center/);
+  for (const file of ['stock-analyzer/src/components/auto-trade-modal.tsx', 'stock-analyzer/src/components/account-link-modal.tsx']) {
+    assert.match(read(file), /data-testid="[^"]*-modal"[\s\S]{0,200}bg-card|rounded-\[22px\] border border-card-border bg-card/);
+    assert.equal(read(file).includes('rounded-[22px] border border-card-border bg-background'), false, `${file} 팝업이 투명 배경이다`);
+  }
+});
+
+test('첫 로딩 빈 화면·MTF 그리드 틀어짐·말풍선 단어 잘림 방지', () => {
+  const dataState = read('stock-analyzer/src/components/data-state.tsx');
+  assert.match(dataState, /화면을 불러오는 중입니다\./);
+  assert.equal(dataState.includes("bg-muted/40"), false);
+  const console = read('stock-analyzer/src/components/pixel/trading-console.tsx');
+  assert.match(console, /repeat\(auto-fit, minmax\(160px, 1fr\)\)/);
+  const office = read('stock-analyzer/src/components/pixel/research-office.tsx');
+  assert.match(office, /wordBreak: 'keep-all'/);
+});

@@ -29,24 +29,22 @@ export function ModalHeader({
   backTestId, closeTestId,
 }: ModalHeaderProps) {
   return (
-    <header className="flex shrink-0 items-center justify-between gap-2 border-b border-card-border bg-card px-3 py-2.5">
-      <div className="flex min-w-0 items-center gap-2">
-        <button
-          type="button"
-          onClick={onBack}
-          aria-label={backLabel}
-          data-testid={backTestId}
-          className={MODAL_HEADER_BUTTON_CLASS}
-        >
-          <ArrowLeft className="h-5 w-5" aria-hidden />
-        </button>
-        <div className="min-w-0 text-center sm:text-left">
-          <p className="text-[10px] font-extrabold tracking-[0.22em] text-muted-foreground">{eyebrow}</p>
-          <h2 className="truncate text-lg font-black tracking-tight text-foreground">{title}</h2>
-          {subtitle ? (
-            <p className="mt-0.5 truncate text-[11px] font-semibold text-muted-foreground">{subtitle}</p>
-          ) : null}
-        </div>
+    <header className="grid shrink-0 grid-cols-[44px_minmax(0,1fr)_44px] items-center gap-2 border-b border-card-border bg-card px-3 py-2.5">
+      <button
+        type="button"
+        onClick={onBack}
+        aria-label={backLabel}
+        data-testid={backTestId}
+        className={MODAL_HEADER_BUTTON_CLASS}
+      >
+        <ArrowLeft className="h-5 w-5" aria-hidden />
+      </button>
+      <div className="min-w-0 text-center">
+        <p className="text-[10px] font-extrabold tracking-[0.22em] text-muted-foreground">{eyebrow}</p>
+        <h2 className="truncate text-lg font-black tracking-tight text-foreground">{title}</h2>
+        {subtitle ? (
+          <p className="mt-0.5 truncate text-[11px] font-semibold text-muted-foreground">{subtitle}</p>
+        ) : null}
       </div>
       <button
         type="button"

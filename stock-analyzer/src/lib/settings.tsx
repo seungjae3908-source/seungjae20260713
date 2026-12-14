@@ -95,9 +95,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     root.classList.toggle('dark', settings.theme === 'dark');
     root.style.colorScheme = settings.theme;
     root.style.fontSize = `${Math.round(16 * settings.fontScale)}px`;
-    // Cards float translucently over the app's dark gradient backdrop.
+    // 라이트 테마: 앱 배경은 그라데이션을 유지하되, 카드·팝업 표면은 불투명하게 둔다.
+    // (이전 0.72 반투명은 팝업 뒤 차트가 비쳐 글씨가 읽히지 않았다.)
     root.style.setProperty('--bg-alpha', '0');
-    root.style.setProperty('--card-alpha', '0.72');
+    root.style.setProperty('--card-alpha', '1');
   }, [settings.theme, settings.fontScale]);
 
   useEffect(() => {

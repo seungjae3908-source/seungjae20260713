@@ -312,7 +312,7 @@ export function AccountLinkModalHost() {
 
   return (
     <div
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/45 p-3 backdrop-blur-[2px] sm:p-6"
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-3 backdrop-blur-[2px] sm:p-6"
       role="presentation"
       onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}
       data-testid="account-link-overlay"
@@ -321,7 +321,7 @@ export function AccountLinkModalHost() {
         role="dialog"
         aria-modal="true"
         aria-label="계좌연동"
-        className="flex max-h-[90vh] w-full max-w-[420px] min-w-0 flex-col overflow-hidden rounded-[22px] border border-card-border bg-background shadow-[0_28px_80px_-18px_rgba(15,23,42,0.35)]"
+        className="flex max-h-[90vh] w-full max-w-[420px] min-w-0 flex-col overflow-hidden rounded-[22px] border border-card-border bg-card shadow-[0_28px_80px_-18px_rgba(15,23,42,0.35)]"
         data-testid="account-link-modal"
       >
         <ModalHeader

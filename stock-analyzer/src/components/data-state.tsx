@@ -16,7 +16,7 @@ export function LoadingState({ label = '불러오는 중...' }: { label?: string
 // Lightweight skeleton primitive — a subtle pulsing block used to reserve
 // layout while data loads, so the user never sees a blank screen.
 export function Skeleton({ className }: { className?: string }) {
-  return <div className={cn('animate-pulse rounded-md bg-muted/40', className)} />;
+  return <div className={cn('animate-pulse rounded-md bg-muted-foreground/15', className)} />;
 }
 
 // A generic list of card-shaped skeletons for movers / alerts / undervalued.
@@ -49,7 +49,10 @@ export function PageFallback() {
       aria-label="화면을 불러오는 중"
       className="flex-1 p-4 sm:p-6"
     >
-      <span className="sr-only">화면을 불러오는 중입니다.</span>
+      <p className="mb-4 flex items-center justify-center gap-2 text-sm text-muted-foreground">
+        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+        <span>화면을 불러오는 중입니다.</span>
+      </p>
       <div aria-hidden="true" className="mx-auto w-full max-w-7xl space-y-4">
         <Skeleton className="h-8 w-48" />
         <Skeleton className="h-4 w-2/3" />

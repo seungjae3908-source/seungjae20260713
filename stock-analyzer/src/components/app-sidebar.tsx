@@ -104,18 +104,22 @@ export function AppSidebar() {
       {sections.map((section) => {
         const menuId = `sidebar-${section.id}-menu`;
         const menuLabel = `${section.label} 메뉴`;
+        // 그룹명과 항목명이 같은 단일 메뉴는 제목을 두 번 쓰지 않는다(중복 라벨 제거).
+        const showSectionLabel = !(section.items.length === 1 && section.items[0]?.label === section.label);
         return (
           <div key={section.id} className="flex flex-col gap-0.5">
-            <button
-              type="button"
-              id={`sidebar-${section.id}-trigger`}
-              aria-controls={menuId}
-              aria-expanded="true"
-              onClick={() => focusMenuItem(menuId, 0)}
-              className="px-2.5 pb-1 pt-3 text-left text-[11px] font-semibold text-muted-foreground/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
-            >
-              {section.label}
-            </button>
+            {showSectionLabel ? (
+              <button
+                type="button"
+                id={`sidebar-${section.id}-trigger`}
+                aria-controls={menuId}
+                aria-expanded="true"
+                onClick={() => focusMenuItem(menuId, 0)}
+                className="px-2.5 pb-1 pt-3 text-left text-[11px] font-semibold text-muted-foreground/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+              >
+                {section.label}
+              </button>
+            ) : null}
             <div
               id={menuId}
               role="menu"

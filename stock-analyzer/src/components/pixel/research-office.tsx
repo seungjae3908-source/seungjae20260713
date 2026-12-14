@@ -236,6 +236,7 @@ export function ResearchOffice({
                   fontSize: 9.5,
                   lineHeight: 1.4,
                   textAlign: 'center',
+                  wordBreak: 'keep-all',
                   padding: '2px 6px',
                   color: PIXEL.text,
                   border: `1px solid ${state ? toneColour(state.tone) : LAB.glassEdge}`,
