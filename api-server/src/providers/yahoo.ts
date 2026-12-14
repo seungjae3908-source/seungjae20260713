@@ -673,12 +673,89 @@ async function fetchYahooQuoteSession(force = false) {
   return yahooQuoteSession;
 }
 
+type YahooBatchItem = { ticker: string; symbol: string; querySymbol: string; name: string };
+
+async function requestYahooQuoteChunk(
+  session: { cookie: string; crumb: string },
+  chunk: YahooBatchItem[],
+  quotes: Map<string, Partial<Quote>>,
+): Promise<void> {
+  const userAgent =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36';
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const url =
+        `https://query1.finance.yahoo.com/v7/finance/quote?symbols=${encodeURIComponent(chunk.map((item) => item.querySymbol).join(','))}`
+        + `&crumb=${encodeURIComponent(session.crumb)}`;
+      const response = await fetch(url, {
+        signal: AbortSignal.timeout(YAHOO_QUOTE_BATCH_TIMEOUT_MS),
+        headers: { accept: 'application/json,text/plain,*/*', 'user-agent': userAgent, cookie: session.cookie },
+      });
+
+      if (response.status === 401 && attempt === 0) {
+        yahooQuoteSession = null;
+        const refreshed = await fetchYahooQuoteSession(true);
+        session.cookie = refreshed.cookie;
+        session.crumb = refreshed.crumb;
+        continue;
+      }
+      if (!response.ok) throw new Error(`YAHOO_QUOTE_BATCH_HTTP_${response.status}`);
+
+      const data = await response.json() as any;
+      const results: any[] = Array.isArray(data?.quoteResponse?.result) ? data.quoteResponse.result : [];
+      const byQuerySymbol = new Map(chunk.map((item) => [item.querySymbol, item]));
+
+      for (const row of results) {
+        const matched = byQuerySymbol.get(cleanTicker(row?.symbol));
+        if (!matched || quotes.has(matched.ticker)) continue;
+        const price = safeNumber(row?.regularMarketPrice);
+        if (!(price > 0)) continue;
+        const previousClose = safeNumber(row?.regularMarketPreviousClose) || price;
+        const changeAmount = row?.regularMarketChange != null
+          ? safeNumber(row.regularMarketChange)
+          : price - previousClose;
+        const changePercent = row?.regularMarketChangePercent != null
+          ? safeNumber(row.regularMarketChangePercent)
+          : (previousClose ? (changeAmount / previousClose) * 100 : 0);
+        const volume = safeNumber(row?.regularMarketVolume);
+        const marketTime = safeNumber(row?.regularMarketTime);
+
+        quotes.set(matched.ticker, {
+          ticker: matched.ticker,
+          symbol: matched.symbol,
+          name: matched.name,
+          price,
+          currentPrice: price,
+          regularMarketPrice: price,
+          close: price,
+          previousClose,
+          prevClose: previousClose,
+          change: changeAmount,
+          changeAmount,
+          changePercent,
+          regularMarketChangePercent: changePercent,
+          volume,
+          tradingValue: price * volume,
+          open: safeNumber(row?.regularMarketOpen),
+          high: safeNumber(row?.regularMarketDayHigh),
+          low: safeNumber(row?.regularMarketDayLow),
+          updatedAt: marketTime > 0 ? new Date(marketTime * 1000).toISOString() : new Date().toISOString(),
+        } as Partial<Quote>);
+      }
+      return;
+    } catch {
+      if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 150));
+    }
+  }
+}
+
 export async function getQuotesBatch(
   entries: ReadonlyArray<CatalogEntry | string>,
 ): Promise<Map<string, Partial<Quote>>> {
   const quotes = new Map<string, Partial<Quote>>();
   const seen = new Set<string>();
-  const items: Array<{ ticker: string; symbol: string; name: string }> = [];
+  const items: YahooBatchItem[] = [];
 
   for (const entry of entries) {
     const ticker = getTickerFromEntry(entry);
@@ -691,88 +768,37 @@ export async function getQuotesBatch(
     }
     if (!symbol || seen.has(symbol)) continue;
     seen.add(symbol);
-    items.push({ ticker, symbol, name: getNameFromEntry(entry, ticker) });
+    items.push({ ticker, symbol, querySymbol: symbol, name: getNameFromEntry(entry, ticker) });
   }
 
   if (!items.length) return quotes;
 
-  const userAgent =
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36';
   let session: { cookie: string; crumb: string } | null = null;
-
   try {
     session = await fetchYahooQuoteSession();
   } catch {
     return quotes;
   }
 
-  for (let offset = 0; offset < items.length; offset += YAHOO_QUOTE_BATCH_CHUNK_SIZE) {
-    const chunk = items.slice(offset, offset + YAHOO_QUOTE_BATCH_CHUNK_SIZE);
-
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      try {
-        const url =
-          `https://query1.finance.yahoo.com/v7/finance/quote?symbols=${encodeURIComponent(chunk.map((item) => item.symbol).join(','))}`
-          + `&crumb=${encodeURIComponent(session.crumb)}`;
-        const response = await fetch(url, {
-          signal: AbortSignal.timeout(YAHOO_QUOTE_BATCH_TIMEOUT_MS),
-          headers: { accept: 'application/json,text/plain,*/*', 'user-agent': userAgent, cookie: session.cookie },
-        });
-
-        if (response.status === 401 && attempt === 0) {
-          yahooQuoteSession = null;
-          session = await fetchYahooQuoteSession(true);
-          continue;
-        }
-        if (!response.ok) throw new Error(`YAHOO_QUOTE_BATCH_HTTP_${response.status}`);
-
-        const data = await response.json() as any;
-        const results: any[] = Array.isArray(data?.quoteResponse?.result) ? data.quoteResponse.result : [];
-        const bySymbol = new Map(chunk.map((item) => [item.symbol, item]));
-
-        for (const row of results) {
-          const matched = bySymbol.get(cleanTicker(row?.symbol));
-          if (!matched) continue;
-          const price = safeNumber(row?.regularMarketPrice);
-          if (!(price > 0)) continue;
-          const previousClose = safeNumber(row?.regularMarketPreviousClose) || price;
-          const changeAmount = row?.regularMarketChange != null
-            ? safeNumber(row.regularMarketChange)
-            : price - previousClose;
-          const changePercent = row?.regularMarketChangePercent != null
-            ? safeNumber(row.regularMarketChangePercent)
-            : (previousClose ? (changeAmount / previousClose) * 100 : 0);
-          const volume = safeNumber(row?.regularMarketVolume);
-          const marketTime = safeNumber(row?.regularMarketTime);
-
-          quotes.set(matched.ticker, {
-            ticker: matched.ticker,
-            symbol: matched.symbol,
-            name: matched.name,
-            price,
-            currentPrice: price,
-            regularMarketPrice: price,
-            close: price,
-            previousClose,
-            prevClose: previousClose,
-            change: changeAmount,
-            changeAmount,
-            changePercent,
-            regularMarketChangePercent: changePercent,
-            volume,
-            tradingValue: price * volume,
-            open: safeNumber(row?.regularMarketOpen),
-            high: safeNumber(row?.regularMarketDayHigh),
-            low: safeNumber(row?.regularMarketDayLow),
-            updatedAt: marketTime > 0 ? new Date(marketTime * 1000).toISOString() : new Date().toISOString(),
-          } as Partial<Quote>);
-        }
-        break;
-      } catch {
-        if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 150));
-      }
+  const runChunks = async (list: YahooBatchItem[]) => {
+    for (let offset = 0; offset < list.length; offset += YAHOO_QUOTE_BATCH_CHUNK_SIZE) {
+      await requestYahooQuoteChunk(session!, list.slice(offset, offset + YAHOO_QUOTE_BATCH_CHUNK_SIZE), quotes);
     }
-  }
+  };
+
+  await runChunks(items);
+
+  // 미국 우선주는 Yahoo 가 'ABR-D' 대신 'ABR-PD' 표기를 쓴다. 원 표기로 빠진
+  // 종목만 '-P<letter>' 로 한 번 더 조회한다(BRK-B 같은 클래스주는 첫 조회에서 이미 채워짐).
+  const retryItems = items
+    .filter((item) => !quotes.has(item.ticker))
+    .map((item) => {
+      const match = /^(.+)-([A-Z])$/.exec(item.symbol);
+      return match ? { ...item, querySymbol: `${match[1]}-P${match[2]}` } : null;
+    })
+    .filter((item): item is YahooBatchItem => item !== null && item.querySymbol !== item.symbol);
+
+  if (retryItems.length) await runChunks(retryItems);
 
   return quotes;
 }
