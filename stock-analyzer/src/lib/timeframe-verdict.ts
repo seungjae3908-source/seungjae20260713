@@ -10,12 +10,13 @@
 import type { ChartBoardSummary } from './chart-summary';
 import type { ChartDataStatus } from './chart-display';
 
-export type TimeframeKey = '1m' | '5m' | '15m' | '1H' | '4H' | '1D';
+export type TimeframeKey = '1m' | '5m' | '15m' | '30m' | '1H' | '4H' | '1D';
 
 export const TIMEFRAME_WEIGHTS: Record<TimeframeKey, number> = {
   '1m': 1,
   '5m': 2,
   '15m': 3,
+  '30m': 3.5,
   '1H': 4,
   '4H': 5,
   '1D': 6,
@@ -113,6 +114,7 @@ export const TIMEFRAME_VERDICT_LABELS: Record<TimeframeKey, string> = {
   '1m': '1분봉',
   '5m': '5분봉',
   '15m': '15분봉',
+  '30m': '30분봉',
   '1H': '1시간봉',
   '4H': '4시간봉',
   '1D': '일봉',

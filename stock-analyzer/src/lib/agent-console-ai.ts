@@ -9,6 +9,7 @@
 import { authorizedFetch } from './auth-fetch.ts';
 import type { ChartBoardSummary } from './chart-summary.ts';
 import type { AnalysisMarket } from './analysis-selection';
+import { directionSignalLabel, type TradeDirection } from './chart-direction.ts';
 
 export type AgentExplanation = {
   lines: string[];
@@ -59,6 +60,7 @@ export function explanationSignature(input: {
   lastCandleTime: number | null;
   summary: ChartBoardSummary;
   refreshBucket?: number;
+  direction?: TradeDirection;
 }): string {
   return [
     input.market,
@@ -69,6 +71,7 @@ export function explanationSignature(input: {
     input.summary.trend,
     input.summary.rsi14 == null ? 'na' : input.summary.rsi14.toFixed(0),
     input.refreshBucket ?? 'na',
+    ...(input.direction === 'short' ? ['short'] : []),
   ].join('|');
 }
 
@@ -80,13 +83,16 @@ export function buildExplanationMessage(input: {
   timeframeLabel: string;
   summary: ChartBoardSummary;
   dataStatusLabel: string;
+  direction?: TradeDirection;
 }): string {
   const { summary } = input;
+  const short = input.direction === 'short';
   return [
     '[에이전트 콘솔 해설 요청]',
     `종목: ${input.displayName} (${input.symbol}) · 시장: ${input.market} · 시간봉: ${input.timeframeLabel}`,
+    short ? '관점: 숏 전용(가격 하락이 유리한 근거와 리스크 중심으로 해설)' : '관점: 롱 전용(가격 상승이 유리한 근거와 리스크 중심으로 해설)',
     `현재가: ${moneyText(summary.latestClose)} · 직전 봉 대비: ${summary.changePercent == null ? '—' : `${summary.changePercent.toFixed(2)}%`}`,
-    `추세: ${summary.trend} · 신호: ${summary.signal} · 완료 봉: ${summary.closedCandles}`,
+    `추세: ${summary.trend} · 신호: ${summary.signal}${short ? ` (숏 관점 ${directionSignalLabel(summary.signal, 'short')})` : ''}`,
     `RSI14: ${summary.rsi14 == null ? '—' : summary.rsi14.toFixed(1)} · MACD hist: ${summary.macdHistogram == null ? '—' : summary.macdHistogram.toFixed(2)} · 거래량(20): ${ratioText(summary.volumeRatio20)}`,
     `지지: ${moneyText(summary.support)} · 저항: ${moneyText(summary.resistance)} · 무효화: ${moneyText(summary.invalidationReference)}`,
     `데이터 상태: ${input.dataStatusLabel}`,
@@ -106,11 +112,19 @@ export function splitExplanationAnswer(answer: string): string[] {
 }
 
 /** 규칙 요약에서 만드는 고정 추세 줄 — AI 문장이 규칙 판정과 어긋나지 않게 항상 이 줄을 쓴다. */
-export function deterministicTrendLine(summary: ChartBoardSummary, timeframeLabel: string): string {
+export function deterministicTrendLine(
+  summary: ChartBoardSummary,
+  timeframeLabel: string,
+  direction: TradeDirection = 'long',
+): string {
   const rsi = summary.rsi14 == null ? '—' : summary.rsi14.toFixed(1);
   const macd = summary.macdHistogram == null
     ? '—'
     : `${summary.macdHistogram >= 0 ? '+' : ''}${summary.macdHistogram.toFixed(2)}`;
+  if (direction === 'short') {
+    const len = summary.trend === '중립' ? '중립' : summary.trend === '하락' ? '하락(숏 순풍)' : '상승(숏 역풍)';
+    return `숏 관점: ${timeframeLabel} ${len} 추세 · 숏 신호 ${directionSignalLabel(summary.signal, 'short')} · RSI ${rsi} · MACD ${macd}`;
+  }
   return `추세: ${timeframeLabel} ${summary.trend} 추세 · 신호 ${SIGNAL_LABEL[summary.signal]} · RSI ${rsi} · MACD ${macd}`;
 }
 
@@ -129,8 +143,9 @@ export function reconcileExplanationLines(
   lines: string[],
   summary: ChartBoardSummary,
   timeframeLabel: string,
+  direction: TradeDirection = 'long',
 ): string[] {
-  const trendLine = deterministicTrendLine(summary, timeframeLabel);
+  const trendLine = deterministicTrendLine(summary, timeframeLabel, direction);
   const kept = lines
     .filter((line) => !/^추세\s*[:：]/.test(line))
     .filter((line) => !contradictsSummaryTrend(line, summary.trend))
@@ -149,6 +164,7 @@ export async function fetchAgentExplanation(input: {
   lastCandleTime: number | null;
   /** 1분 갱신 구간 — 캐시 키에도 포함해 같은 분 안에서만 캐시를 재사용한다. */
   refreshBucket?: number;
+  direction?: TradeDirection;
   signal: AbortSignal;
 }): Promise<{ ok: true; value: AgentExplanation } | { ok: false; failure: AgentExplanationFailure }> {
   const key = explanationSignature(input);
@@ -201,7 +217,7 @@ export async function fetchAgentExplanation(input: {
     if (lines.length === 0) {
       return { ok: false, failure: { code: 'AI_CONSOLE_EMPTY', message: 'AI 해설이 비어 있습니다' } };
     }
-    const reconciled = reconcileExplanationLines(lines, input.summary, input.timeframeLabel);
+    const reconciled = reconcileExplanationLines(lines, input.summary, input.timeframeLabel, input.direction);
     const value: AgentExplanation = {
       lines: reconciled,
       provider: payload.provider ?? null,

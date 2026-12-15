@@ -73,7 +73,7 @@ export function configureUnifiedChartFetch(fetcher: UnifiedChartFetch | null): v
 
 // 휴대폰에서 차트 4개 캔버스를 다시 그리는 동안 응답 처리가 밀려도
 // '요청 시간 초과'가 뜨지 않도록 여유를 둔다(서버 캐시로 실제 응답은 더 빠르다).
-const DEFAULT_TIMEOUT_MS = 16_000;
+const DEFAULT_TIMEOUT_MS = 25_000;
 const US_PRIMARY_STOCK_ENDPOINT_TIMEOUT_MS = 3_500;
 const KR_PRIMARY_STOCK_ENDPOINT_TIMEOUT_MS = 3_500;
 const STOCK_ALTERNATE_HEDGE_DELAY_MS = 1_000;

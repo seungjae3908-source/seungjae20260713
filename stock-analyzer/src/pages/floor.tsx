@@ -10,7 +10,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/lib/auth';
 import { useLocation } from 'wouter';
 import { PixelTabs } from '@/components/pixel/ui';
-import { TradingConsole } from '@/components/pixel/trading-console';
+import { TradingConsole, prefetchFloorCharts } from '@/components/pixel/trading-console';
+import { useQueryClient } from '@tanstack/react-query';
 import { AgentBoard } from '@/components/pixel/agent-board';
 import { LoginGate } from '@/components/pixel/login-gate';
 import { authorizedFetch } from '@/lib/auth-fetch';
@@ -138,6 +139,13 @@ function stampText(date: Date): string {
 export default function FloorPage({ forceTab }: { forceTab?: Tab } = {}) {
   const [location, navigate] = useLocation();
   const auth = useAuth();
+  const queryClient = useQueryClient();
+  // 첫 화면이 뜬 뒤 백그라운드로 차트를 미리 받아 탭 전환·첫 차트 표시를 빠르게 한다.
+  useEffect(() => {
+    if (!auth.session) return;
+    const timer = window.setTimeout(() => { prefetchFloorCharts(queryClient); }, 900);
+    return () => window.clearTimeout(timer);
+  }, [auth.session, queryClient]);
   const now = useClock();
   const memberName = auth.displayName?.trim() || '회원';
   // 연구소가 첫 화면이다. 트레이딩은 /trading 으로 들어간다.

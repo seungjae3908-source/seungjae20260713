@@ -10,7 +10,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, type QueryClient } from '@tanstack/react-query';
 import type { TradeAutomationStatus } from '@/components/trade-automation-settings';
 import { AUTO_RUN_STATE_LABELS, resolveAutoRun } from '@/components/auto-trading-run-control';
 import { MacdChart, ObvChart, PriceChart, RsiChart, type PriceLineSpec } from '@/components/charts';
@@ -44,6 +44,17 @@ import { explanationRefreshBucket, explanationSignature, fetchAgentExplanation }
 import { bollingerSeries, computeChartIndicators } from '@/lib/chart-indicator-engine';
 import { computeSupportResistance } from '@/lib/chart-support-resistance';
 import { buildExpertReads, type ExpertRead } from '@/lib/chart-expert-read';
+import {
+  directionBiasLabel,
+  directionSignalLabel,
+  directionSignalTone,
+  directionTrendNote,
+  directionTrendTone,
+  directionVerdictChip,
+  directionVerdictLabel,
+  directionVerdictTone,
+  type TradeDirection,
+} from '@/lib/chart-direction';
 import { marketSessionState, type MarketSession } from '@/lib/market-session';
 import {
   deriveUnifiedSearchOutcome,
@@ -198,7 +209,29 @@ const POLICY_MARKETS: readonly { key: MarketKey; label: string }[] = [
   { key: 'crypto_futures', label: '코인선물' },
 ];
 
-const CHART_TIMEFRAMES: readonly UnifiedChartTimeframe[] = ['1m', '5m', '15m', '1H', '4H', '1D'];
+const CHART_TIMEFRAMES: readonly UnifiedChartTimeframe[] = ['1m', '5m', '15m', '30m', '1H', '4H', '1D'];
+
+// 시간봉·보조지표 두 줄이 같은 칸 위치로 정렬되도록 같은 격자 스타일을 쓴다.
+const CHART_CONTROL_GRID_STYLE = {
+  display: 'grid',
+  gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+  gap: 5,
+  maxWidth: 420,
+  width: '100%',
+  margin: '0 auto',
+  padding: '5px 8px',
+} as const;
+const CHART_CONTROL_BUTTON_STYLE = {
+  minHeight: 26,
+  width: '100%',
+  padding: '0 4px',
+  textAlign: 'center' as const,
+  fontFamily: PIXEL_SANS,
+  fontSize: 11,
+  cursor: 'pointer' as const,
+  overflow: 'hidden' as const,
+  whiteSpace: 'nowrap' as const,
+};
 
 const TIMEFRAME_LABELS: Record<UnifiedChartTimeframe, string> = {
   '1m': '1분',
@@ -304,28 +337,54 @@ type FloorHolding = {
   ownership?: string;
 };
 const FLOOR_HOLDING_PROVIDERS = ['upbit', 'bitget', 'kiwoom', 'toss'] as const;
-function holdingAnalysisMarket(row: FloorHolding): AnalysisMarket {
+type SymbolRowLike = { market: string; symbol: string };
+function holdingAnalysisMarket(row: SymbolRowLike): AnalysisMarket {
   if (row.market === 'UPBIT' || row.market === 'BITGET' || row.market === 'US') return row.market;
   return 'KR';
 }
-function holdingLaneId(row: FloorHolding): LaneId {
-  if (row.market === 'UPBIT') return 'SPOT';
-  if (row.market === 'BITGET') return 'FUTURES';
-  if (row.market === 'US') return 'US';
+function holdingLaneId(row: SymbolRowLike): LaneId {
+  const market = row.market.toUpperCase();
+  if (market === 'UPBIT' || market === 'CRYPTO_SPOT' || market === 'SPOT') return 'SPOT';
+  if (market === 'BITGET' || market === 'CRYPTO_FUTURES' || market === 'FUTURES') return 'FUTURES';
+  if (market === 'US' || market === 'US_STOCK') return 'US';
   return 'KR';
 }
 // 컴포넌트 안의 symbolKey 는 아래에서 선언되므로 여기서는 모듈 함수를 따로 쓴다(TDZ 방지).
 function holdingSymbolKey(value: string): string {
   return value.trim().toUpperCase().replace(/^KRW-/, '').replace(/[^A-Z0-9]/g, '');
 }
-function holdingLaneSymbol(row: FloorHolding): string {
+function holdingLaneSymbol(row: SymbolRowLike): string {
   const raw = row.symbol.trim().toUpperCase();
-  if (row.market === 'UPBIT') return raw.includes('-') ? raw : `KRW-${raw}`;
-  if (row.market === 'BITGET') {
+  const lane = holdingLaneId(row);
+  if (lane === 'SPOT') return raw.includes('-') ? raw : `KRW-${raw}`;
+  if (lane === 'FUTURES') {
     const compact = raw.replace(/[-_/]/g, '');
     return /(USDT|USDC)$/u.test(compact) ? compact : `${compact}USDT`;
   }
   return raw;
+}
+
+/**
+ * 탭을 열기 전에 저장된 선택(4시장 각 1종목×현재 시간봉)의 차트를 미리 받아 둔다.
+ * 연구실에 머무는 동안 백그라운드로 받아, 트레이딩·분석실을 누르면 바로 차트가 뜬다.
+ * 실패는 조용히 무시한다(화면에서 다시 요청).
+ */
+export function prefetchFloorCharts(queryClient: QueryClient): void {
+  if (typeof window === 'undefined') return;
+  const restored = loadFloorSelection();
+  const symbols = restored?.symbols ?? defaultSymbols();
+  const timeframe = restored?.timeframe ?? '1H';
+  const lanes: LaneId[] = ['KR', 'US', 'SPOT', 'FUTURES'];
+  for (const laneId of lanes) {
+    const lane = laneById(laneId);
+    const symbol = symbols[laneId]?.symbol;
+    if (!symbol) continue;
+    void queryClient.prefetchQuery({
+      queryKey: ['unified-chart-data', lane.market, symbol, timeframe],
+      queryFn: ({ signal }) => fetchUnifiedChartData({ market: lane.market, symbol, timeframe, signal }),
+      staleTime: 5_000,
+    });
+  }
 }
 
 export function TradingConsole({
@@ -355,6 +414,8 @@ export function TradingConsole({
   })();
   const [laneId, setLaneId] = useState<LaneId>(initialSelection.laneId);
   const [timeframe, setTimeframe] = useState<UnifiedChartTimeframe>(() => restoredSelection?.timeframe ?? '1H');
+  // 코인 선물 전용 롱/숏 분석 모드. 다른 시장에서는 항상 롱(기본) 관점으로 본다.
+  const [direction, setDirection] = useState<TradeDirection>('long');
   const [symbols, setSymbols] = useState<Record<LaneId, { symbol: string; name: string }>>(initialSelection.symbols);
   const [symbolInput, setSymbolInput] = useState(() => initialSelection.symbols[initialSelection.laneId].symbol);
   const [symbolError, setSymbolError] = useState('');
@@ -363,6 +424,8 @@ export function TradingConsole({
   const lane = laneById(laneId);
   const market = lane.market;
   const currentSymbol = symbols[laneId];
+  const directionEditable = laneId === 'FUTURES';
+  const effectiveDirection: TradeDirection = directionEditable ? direction : 'long';
 
   // 전체 차트 — 예전 화면으로 이동하지 않고, 이 팝업 안에서 차트만 크게 띄운다.
   const [chartExpanded, setChartExpanded] = useState(false);
@@ -417,8 +480,10 @@ export function TradingConsole({
     refetchInterval: timeframe === '1D' ? 30_000 : 6_000,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
-    // 서버 재기동·일시적 연결 끊김 한 번으로 차트가 사라지지 않게 한 번 더 시도한다.
-    retry: 1,
+    // 서버 재기동·일시적 연결 끊김·느린 모바일 회선에서도 차트가 사라지지 않게
+    // 자동으로 몇 번 더 시도한다(오류 문구를 띄우기 전에 스스로 회복).
+    retry: 3,
+    retryDelay: (attempt: number) => Math.min(1200 * (attempt + 1), 4000),
   });
 
   const searchQuery = useQuery({
@@ -474,6 +539,36 @@ export function TradingConsole({
     refetchOnWindowFocus: true,
     retry: 1,
   });
+
+  // 트레이딩 탭 전용: 자동매매에 등록된 종목(승인 대기 계획 + 자동 보유)만 보여준다.
+  const approvalQueueQuery = useQuery({
+    queryKey: ['floor-approval-queue'],
+    enabled: variant !== 'office',
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
+    retry: 1,
+    queryFn: async () => {
+      const response = await authorizedFetch('/api/trade-automation/approval-queue', { cache: 'no-store' });
+      if (!response.ok) return { items: [] as Array<{ market?: string; symbol?: string; state?: string }> };
+      const body = await response.json() as { items?: Array<{ market?: string; symbol?: string; state?: string }> };
+      return { items: Array.isArray(body.items) ? body.items : [] };
+    },
+  });
+  const tradingRuleSymbols = useMemo(() => {
+    const map = new Map<string, { market: string; symbol: string }>();
+    for (const item of activePositionsQuery.data?.items ?? []) {
+      if (!item.symbol || !item.market) continue;
+      map.set(`${holdingLaneId({ market: item.market, symbol: item.symbol })}:${holdingSymbolKey(holdingLaneSymbol({ market: item.market, symbol: item.symbol }))}`, { market: item.market, symbol: item.symbol });
+    }
+    for (const item of approvalQueueQuery.data?.items ?? []) {
+      if (!item.symbol || !item.market) continue;
+      const state = String(item.state ?? '').toUpperCase();
+      if (['EXPIRED', 'INVALIDATED', 'CANCELED', 'CANCELLED', 'REJECTED', 'COMPLETED'].includes(state)) continue;
+      map.set(`${holdingLaneId({ market: item.market, symbol: item.symbol })}:${holdingSymbolKey(holdingLaneSymbol({ market: item.market, symbol: item.symbol }))}`, { market: item.market, symbol: item.symbol });
+    }
+    return [...map.values()];
+  }, [activePositionsQuery.data, approvalQueueQuery.data]);
 
   // 분석실 전용: 계좌에 연결된 내 보유종목 전체(평단가 포함, 읽기 전용).
   // 공급자 4곳을 각각 읽어 실패한 곳은 조용히 건너뛴다(다른 곳 보유는 그대로 표시).
@@ -660,6 +755,13 @@ export function TradingConsole({
   );
   // 정확도 규칙: 지표·판정은 완료 봉까지만 계산한다(진행 봉 repaint 제거).
   const analysisCandles = useMemo(() => closedCandleList(candles), [candles]);
+  // 차트가 아직 한 장도 없는데 요청이 실패하면 오류 문구 대신 3초마다 스스로 다시 받는다.
+  // (느린 모바일 회선에서 '시간 초과' 문구가 화면에 남지 않게)
+  useEffect(() => {
+    if (!(chartQuery.isError && candles.length < 2)) return;
+    const timer = window.setInterval(() => { void chartQuery.refetch(); }, 3_000);
+    return () => window.clearInterval(timer);
+  }, [chartQuery.isError, candles.length]);
   // 지표는 완료봉 기준으로 한 번만 계산해 요약과 실시간분석이 함께 쓴다.
   const expertIndicators = useMemo(
     () => (analysisCandles.length > 0 ? computeChartIndicators(analysisCandles) : null),
@@ -680,9 +782,6 @@ export function TradingConsole({
     : null;
   const chartLoading = chartQuery.isLoading;
   const dataStatus = chartDataStatus(chartQuery.data, chartQuery.isError, Date.now(), { loading: chartLoading });
-  const chartErrorMessage = chartQuery.error instanceof Error
-    ? chartQuery.error.message
-    : '차트 데이터를 불러오지 못했습니다.';
   const latestTime = latestCandleSourceTimeMs(chartQuery.data);
   // 정규화된 epoch 를 우선 쓴다. 공급자 원문("20261214183700")은 Date 가 해석하지 못해
   // 화면에 '최근 봉 --:--' 로 남았다.
@@ -738,8 +837,9 @@ export function TradingConsole({
       atr14: latestPoint?.atr14 ?? null,
       market,
       timeframeLabel: TIMEFRAME_LABELS[timeframe],
+      direction: effectiveDirection,
     });
-  }, [summary, expertIndicators, market, timeframe]);
+  }, [summary, expertIndicators, market, timeframe, effectiveDirection]);
 
   // --- 타임프레임별 분석(분봉·시간봉·일봉을 각각 따로 계산) -------------------
   // 메인 차트 응답(성공/실패)이 끝난 뒤에만 보조 시간봉을 조회해 첫 차트를 우선한다.
@@ -758,7 +858,7 @@ export function TradingConsole({
     staleTime: 25_000,
     refetchInterval: 30_000,
     refetchOnWindowFocus: true,
-    retry: 0,
+    retry: 1,
   });
   const mtf1m = useQuery({
     queryKey: ['floor-mtf', market, currentSymbol.symbol, '1m'],
@@ -768,7 +868,7 @@ export function TradingConsole({
     // 다른 시간봉도 메인 차트와 같은 흐름으로 갱신한다(서버 캐시를 쓰므로 공급자 호출은 늘지 않는다).
     refetchInterval: 30_000,
     refetchOnWindowFocus: true,
-    retry: 0,
+    retry: 1,
   });
   const mtf15m = useQuery({
     queryKey: ['floor-mtf', market, currentSymbol.symbol, '15m'],
@@ -777,7 +877,16 @@ export function TradingConsole({
     staleTime: 25_000,
     refetchInterval: 30_000,
     refetchOnWindowFocus: true,
-    retry: 0,
+    retry: 1,
+  });
+  const mtf30m = useQuery({
+    queryKey: ['floor-mtf', market, currentSymbol.symbol, '30m'],
+    queryFn: async ({ signal }) => { await staggerDelay('30m'); return serializeMtfFetch(() => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '30m', signal, timeoutMs: 12_000, hedge: false })); },
+    enabled: mtfEnabledFor('30m'),
+    staleTime: 25_000,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
+    retry: 1,
   });
   const mtf4h = useQuery({
     queryKey: ['floor-mtf', market, currentSymbol.symbol, '4H'],
@@ -786,7 +895,7 @@ export function TradingConsole({
     staleTime: 25_000,
     refetchInterval: 30_000,
     refetchOnWindowFocus: true,
-    retry: 0,
+    retry: 1,
   });
   const mtf1h = useQuery({
     queryKey: ['floor-mtf', market, currentSymbol.symbol, '1H'],
@@ -795,7 +904,7 @@ export function TradingConsole({
     staleTime: 25_000,
     refetchInterval: 30_000,
     refetchOnWindowFocus: true,
-    retry: 0,
+    retry: 1,
   });
   const mtf1d = useQuery({
     queryKey: ['floor-mtf', market, currentSymbol.symbol, '1D'],
@@ -804,7 +913,7 @@ export function TradingConsole({
     staleTime: 25_000,
     refetchInterval: 30_000,
     refetchOnWindowFocus: true,
-    retry: 0,
+    retry: 1,
   });
 
   const multiTimeframe = useMemo<TimeframeRow[]>(() => {
@@ -826,21 +935,23 @@ export function TradingConsole({
       pick('1m', '1분봉', mtf1m.data, mtf1m.isError),
       pick('5m', '5분봉', mtf5m.data, mtf5m.isError),
       pick('15m', '15분봉', mtf15m.data, mtf15m.isError),
+      pick('30m', '30분봉', mtf30m.data, mtf30m.isError),
       pick('1H', '1시간봉', mtf1h.data, mtf1h.isError),
       pick('4H', '4시간봉', mtf4h.data, mtf4h.isError),
       pick('1D', '일봉', mtf1d.data, mtf1d.isError),
     ];
-  }, [timeframe, summary, dataStatus, mtf1m.data, mtf1m.isError, mtf5m.data, mtf5m.isError, mtf15m.data, mtf15m.isError, mtf1h.data, mtf1h.isError, mtf4h.data, mtf4h.isError, mtf1d.data, mtf1d.isError]);
+  }, [timeframe, summary, dataStatus, mtf1m.data, mtf1m.isError, mtf5m.data, mtf5m.isError, mtf15m.data, mtf15m.isError, mtf30m.data, mtf30m.isError, mtf1h.data, mtf1h.isError, mtf4h.data, mtf4h.isError, mtf1d.data, mtf1d.isError]);
 
   // --- 차트 지표 토글 -------------------------------------------------------
-  const [showMas, setShowMas] = useState(true);
-  const [showBollinger, setShowBollinger] = useState(true);
-  const [showVolume, setShowVolume] = useState(true);
-  // 차트를 보는 동안에는 보조지표가 켜져 있는 상태가 기본이다(사용자가 끌 수 있음).
-  const [showRsi, setShowRsi] = useState(true);
-  const [showMacd, setShowMacd] = useState(true);
-  const [showObv, setShowObv] = useState(true);
-  const [showSupportResistance, setShowSupportResistance] = useState(true);
+  // 보조지표는 기본이 꺼짐이다(대표 지시). 누른 것만 계산·표시한다.
+  // 꺼져 있으면 지표 계산과 아래 패널 캔버스가 아예 생기지 않아 첫 로딩도 빨라진다.
+  const [showMas, setShowMas] = useState(false);
+  const [showBollinger, setShowBollinger] = useState(false);
+  const [showVolume, setShowVolume] = useState(false);
+  const [showRsi, setShowRsi] = useState(false);
+  const [showMacd, setShowMacd] = useState(false);
+  const [showObv, setShowObv] = useState(false);
+  const [showSupportResistance, setShowSupportResistance] = useState(false);
   // 볼린저·RSI·MACD·OBV 는 같은 캔들 지표 계산 결과를 공유한다(요청한 보조지표가
   // 하나라도 켜져 있을 때만 계산 — 꺼져 있으면 계산 비용 없음).
   const indicatorResult = useMemo(
@@ -914,7 +1025,7 @@ export function TradingConsole({
     feedIdRef.current += 1;
     return feedIdRef.current;
   };
-  const feedContextKey = `${market}|${currentSymbol.symbol}|${timeframe}`;
+  const feedContextKey = `${market}|${currentSymbol.symbol}|${timeframe}|${effectiveDirection}`;
   const previousFeedKeyRef = useRef('');
   const previousSummaryRef = useRef<ChartBoardSummary | null>(null);
   const previousStatusRef = useRef<ChartDataStatus | null>(null);
@@ -934,11 +1045,18 @@ export function TradingConsole({
       // (비트코인을 눌렀는데 삼성전자 줄이 그대로 남던 문제)
       setFeedLines([]);
       setAiState({ status: 'idle', provider: null, model: null, message: null });
-      push([contextLine({
-        displayName: currentSymbol.name,
-        symbol: currentSymbol.symbol,
-        timeframeLabel: TIMEFRAME_LABELS[timeframe],
-      })]);
+      push([effectiveDirection === 'short'
+        ? {
+            dept: 'market' as const,
+            kind: '점검' as const,
+            text: `숏 전용 분석 모드 · ${currentSymbol.name} ${currentSymbol.symbol} · ${TIMEFRAME_LABELS[timeframe]}`,
+            tone: 'idle' as const,
+          }
+        : contextLine({
+            displayName: currentSymbol.name,
+            symbol: currentSymbol.symbol,
+            timeframeLabel: TIMEFRAME_LABELS[timeframe],
+          })]);
     }
 
     if (previousStatusRef.current !== feedDataStatus) {
@@ -952,7 +1070,7 @@ export function TradingConsole({
       return;
     }
 
-    push(chartDiffLines(previousSummaryRef.current, summary));
+    push(chartDiffLines(previousSummaryRef.current, summary, effectiveDirection));
     previousSummaryRef.current = summary;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [feedContextKey, summary, feedDataStatus, currentSymbol.name, currentSymbol.symbol, timeframe]);
@@ -1007,6 +1125,7 @@ export function TradingConsole({
         lastCandleTime: latest?.time ?? latestTime,
         summary,
         refreshBucket: aiRefreshBucket,
+        direction: effectiveDirection,
       })
     : null;
 
@@ -1024,6 +1143,7 @@ export function TradingConsole({
       dataStatusLabel: DATA_STATUS_TEXT[dataStatus],
       lastCandleTime: latest?.time ?? latestTime,
       refreshBucket: aiRefreshBucket,
+      direction: effectiveDirection,
       signal: controller.signal,
     }).then((result) => {
       if (controller.signal.aborted) return;
@@ -1325,7 +1445,9 @@ export function TradingConsole({
               )}
             </div>
           ) : null}
-          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+          {/* 시간봉 버튼과 보조지표 버튼을 같은 4열 격자로 맞춰 위아래 칸이 정렬되게 한다.
+              공급자 이름은 표시하지 않는다(대표 지시). */}
+          <div data-testid="chart-timeframe-controls" style={CHART_CONTROL_GRID_STYLE}>
             {CHART_TIMEFRAMES.map((item) => {
               const selected = item === timeframe;
               return (
@@ -1336,26 +1458,19 @@ export function TradingConsole({
                   data-testid={`tf-tab-${item}`}
                   onClick={() => setTimeframe(item)}
                   style={{
-                    minHeight: 26,
-                    padding: '0 8px',
+                    ...CHART_CONTROL_BUTTON_STYLE,
                     border: `1px solid ${selected ? PIXEL.gold : PIXEL.line}`,
                     background: selected ? PIXEL.panelAlt : PIXEL.bg,
                     color: selected ? PIXEL.gold : PIXEL.textMuted,
-                    fontFamily: PIXEL_SANS,
-                    fontSize: 11,
-                    cursor: 'pointer',
                   }}
                 >
                   {TIMEFRAME_LABELS[item]}
                 </button>
               );
             })}
-            <span style={{ marginLeft: 'auto', alignSelf: 'center', fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
-              {chartQuery.data?.provider ?? '공급자 확인 중'}
-            </span>
           </div>
-          {/* 보조지표 토글 — 시간봉 버튼과 분리해 차트 바로 위 별도 줄에 가운데 정렬한다. */}
-          <div data-testid="chart-indicator-controls" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 5, maxWidth: 420, margin: '0 auto', padding: '5px 8px', borderTop: `1px solid ${PIXEL.line}` }}>
+          {/* 보조지표 토글 — 같은 4열 격자로 시간봉 버튼 아래에 정렬한다. */}
+          <div data-testid="chart-indicator-controls" style={{ ...CHART_CONTROL_GRID_STYLE, borderTop: `1px solid ${PIXEL.line}` }}>
             {([
               { id: 'ma', label: 'MA', on: showMas, toggle: () => setShowMas((value) => !value) },
               { id: 'bollinger', label: '볼린저', on: showBollinger, toggle: () => setShowBollinger((value) => !value) },
@@ -1372,16 +1487,10 @@ export function TradingConsole({
                 onClick={item.toggle}
                 data-testid={`chart-indicator-${item.id}`}
                 style={{
-                  minHeight: 26,
-                  padding: '0 7px',
-                  flex: '0 0 auto',
-                  textAlign: 'center',
+                  ...CHART_CONTROL_BUTTON_STYLE,
                   border: `1px solid ${item.on ? PIXEL.blue : PIXEL.line}`,
                   background: item.on ? 'rgba(77,157,255,0.10)' : PIXEL.bg,
                   color: item.on ? PIXEL.blue : PIXEL.textMuted,
-                  fontFamily: PIXEL_SANS,
-                  fontSize: 11,
-                  cursor: 'pointer',
                 }}
               >
                 {item.label}
@@ -1440,9 +1549,9 @@ export function TradingConsole({
             <ChartNotice text="차트 불러오는 중" tone="idle" />
           ) : chartQuery.isError && candles.length < 2 ? (
             <ChartNotice
-              text={chartErrorMessage}
-              tone="error"
-              action={<PixelButton onClick={() => void chartQuery.refetch()}>다시 시도</PixelButton>}
+              text="차트를 다시 불러오는 중입니다."
+              tone="idle"
+              action={<PixelButton onClick={() => void chartQuery.refetch()}>지금 다시 시도</PixelButton>}
             />
           ) : candles.length === 0 ? (
             <ChartNotice text="표시할 캔들이 없습니다. 심볼과 시간봉을 확인하세요." tone="idle" />
@@ -1454,10 +1563,10 @@ export function TradingConsole({
                 <div
                   role="alert"
                   data-testid="chart-refresh-error"
-                  style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '6px 8px', borderBottom: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt, fontFamily: PIXEL_SANS, fontSize: 11, color: PIXEL.red }}
+                  style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '6px 8px', borderBottom: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt, fontFamily: PIXEL_SANS, fontSize: 11, color: PIXEL.textMuted }}
                 >
-                  <span>최신 차트 갱신 실패 · 마지막 정상 봉 기준으로 표시 중 ({chartErrorMessage})</span>
-                  <PixelButton onClick={() => void chartQuery.refetch()}>다시 시도</PixelButton>
+                  <span>새 차트를 받는 중입니다 · 마지막 정상 봉 기준 표시 중</span>
+                  <PixelButton onClick={() => void chartQuery.refetch()}>지금 다시 시도</PixelButton>
                 </div>
               ) : null}
               <PriceChart
@@ -1527,6 +1636,48 @@ export function TradingConsole({
             >
               {notice}
             </p>
+          ) : null}
+          {/* 트레이딩 탭 = 자동매매에 등록된 종목만. (분석실의 '내 보유종목'과 분리) */}
+          {variant === 'trading' ? (
+            <div
+              data-testid="trading-rule-symbols"
+              style={{
+                display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 6,
+                padding: '6px 8px', border: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt,
+                fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted, textAlign: 'center',
+              }}
+            >
+              <span style={{ fontWeight: 700, color: PIXEL.gold }}>자동매매 등록 종목</span>
+              {tradingRuleSymbols.length === 0 ? (
+                <span>등록된 종목 없음</span>
+              ) : tradingRuleSymbols.map((row) => {
+                const rowLane = holdingLaneId(row);
+                const rowSymbol = holdingLaneSymbol(row);
+                const active = rowLane === laneId && holdingSymbolKey(rowSymbol) === holdingSymbolKey(currentSymbol.symbol);
+                return (
+                  <button
+                    key={`${rowLane}:${rowSymbol}`}
+                    type="button"
+                    data-testid="trading-rule-symbol"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setLaneId(rowLane);
+                      setSymbols((prev) => ({ ...prev, [rowLane]: { symbol: rowSymbol, name: rowSymbol } }));
+                      setSymbolInput(rowSymbol);
+                    }}
+                    style={{
+                      minHeight: 26, padding: '2px 8px', cursor: 'pointer',
+                      border: `1px solid ${active ? PIXEL.gold : PIXEL.line}`,
+                      background: active ? PIXEL.bg : 'transparent',
+                      color: active ? PIXEL.gold : PIXEL.text,
+                      fontFamily: PIXEL_MONO, fontSize: 10.5, textAlign: 'center',
+                    }}
+                  >
+                    {rowSymbol}
+                  </button>
+                );
+              })}
+            </div>
           ) : null}
           <TradingDashboard
             running={laneRunning}
@@ -1619,6 +1770,9 @@ export function TradingConsole({
             lastUpdatedLabel={lastUpdatedLabel}
             liveQuote={liveQuote}
             holding={currentHolding}
+            direction={effectiveDirection}
+            showDirectionToggle={directionEditable}
+            onDirectionChange={setDirection}
           />
           <ChartAnalysisPanel
             summary={summary}
@@ -1636,6 +1790,7 @@ export function TradingConsole({
             livePrice={liveQuote?.price ?? null}
             expertReads={expertReads}
             multiTimeframe={multiTimeframe}
+            direction={effectiveDirection}
           />
         </>
       ) : null}
@@ -1723,10 +1878,10 @@ export function TradingConsole({
                 {chartQuery.isError && candles.length >= 2 ? (
                   <div
                     role="alert"
-                    style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '4px 8px', borderBottom: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt, fontFamily: PIXEL_SANS, fontSize: 11, color: PIXEL.red }}
+                    style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '4px 8px', borderBottom: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt, fontFamily: PIXEL_SANS, fontSize: 11, color: PIXEL.textMuted }}
                   >
-                    <span>최신 차트 갱신 실패 · 마지막 정상 봉 기준으로 표시 중 ({chartErrorMessage})</span>
-                    <PixelButton onClick={() => void chartQuery.refetch()}>다시 시도</PixelButton>
+                    <span>새 차트를 받는 중입니다 · 마지막 정상 봉 기준 표시 중</span>
+                    <PixelButton onClick={() => void chartQuery.refetch()}>지금 다시 시도</PixelButton>
                   </div>
                 ) : null}
                 {candles.length === 0 ? (
@@ -1870,6 +2025,9 @@ function LiveAgentConsole({
   lastUpdatedLabel,
   liveQuote,
   holding,
+  direction = 'long',
+  showDirectionToggle = false,
+  onDirectionChange,
 }: {
   market: AnalysisMarket;
   lines: AgentFeedLine[];
@@ -1881,6 +2039,9 @@ function LiveAgentConsole({
   lastUpdatedLabel: string;
   liveQuote: { price: number | null; changePercent: number | null; updatedAt: string | null; ageLabel: string | null } | null;
   holding?: FloorHolding | null;
+  direction?: TradeDirection;
+  showDirectionToggle?: boolean;
+  onDirectionChange?: (next: TradeDirection) => void;
 }) {
   // AI 해설 상태는 사실만 표시한다(모델/공급자 미확인 시 '—', 추정 금지).
   const aiStatusLabel = ai.status === 'loading'
@@ -1896,34 +2057,12 @@ function LiveAgentConsole({
   const staleBecauseClosed = session.open === false && (dataStatus === 'stale' || dataStatus === 'delayed');
   const statusText = staleBecauseClosed ? `장 마감 · ${DATA_STATUS_TEXT[dataStatus]}` : DATA_STATUS_TEXT[dataStatus];
 
-  const verdict = dataStatus === 'unavailable'
-    ? '분석 보류'
-    : dataStatus === 'insufficient'
-      ? '판정 대기'
-      : staleBecauseClosed
-        ? '장 마감'
-        : dataStatus === 'stale'
-          ? '데이터 지연'
-          : summary == null
-            ? '판정 대기'
-            : summary.signal === 'HOLD'
-              ? '유지 판정'
-              : summary.signal === 'EXIT'
-                ? '이탈 판정'
-                : summary.signal === 'WATCH'
-                  ? '관찰 중'
-                  : '판정 대기';
-  const verdictTone: 'ok' | 'warn' | 'error' | 'idle' = dataStatus === 'unavailable'
-    ? 'error'
-    : staleBecauseClosed
-      ? 'idle'
-      : dataStatus === 'stale' || dataStatus === 'insufficient'
-        ? 'warn'
-        : summary?.signal === 'HOLD'
-          ? 'ok'
-          : summary?.signal === 'EXIT'
-            ? 'error'
-            : 'idle';
+  // 판정 칩 — 롱/숏 모드에 따라 같은 신호를 방향 관점으로 표현한다.
+  const verdictChip = directionVerdictChip(summary, dataStatus, staleBecauseClosed, direction);
+  const verdict = verdictChip.label;
+  const verdictTone: 'ok' | 'warn' | 'error' | 'idle' = verdictChip.tone;
+  const directionColor = (tone: 'ok' | 'warn' | 'error' | 'idle') =>
+    (tone === 'ok' ? PIXEL.green : tone === 'error' ? PIXEL.red : tone === 'warn' ? PIXEL.gold : PIXEL.text);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -1936,20 +2075,55 @@ function LiveAgentConsole({
     <div data-testid="agent-console" style={{ minWidth: 0 }}>
       <PixelPanel
         title="종합분석"
-        right={<PixelChip tone={verdictTone}>{verdict}</PixelChip>}
+        right={(
+          <span style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+            {showDirectionToggle ? (
+              <span data-testid="agent-direction-toggle" role="group" aria-label="선물 방향 분석 모드" style={{ display: 'flex', gap: 4 }}>
+                {(['long', 'short'] as const).map((value) => {
+                  const active = direction === value;
+                  const tone = value === 'long' ? PIXEL.green : PIXEL.red;
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      data-testid={`agent-direction-${value}`}
+                      aria-pressed={active}
+                      onClick={() => onDirectionChange?.(value)}
+                      style={{
+                        minHeight: 22,
+                        padding: '0 7px',
+                        cursor: 'pointer',
+                        border: `1px solid ${active ? tone : PIXEL.line}`,
+                        background: active ? PIXEL.panelAlt : 'transparent',
+                        color: active ? tone : PIXEL.textMuted,
+                        fontFamily: PIXEL_SANS,
+                        fontSize: 10.5,
+                        fontWeight: active ? 700 : 400,
+                      }}
+                    >
+                      {value === 'long' ? '롱모드' : '숏모드'}
+                    </button>
+                  );
+                })}
+              </span>
+            ) : null}
+            <PixelChip tone={verdictTone}>{verdict}</PixelChip>
+          </span>
+        )}
         bodyStyle={{ padding: 0 }}
       >
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', justifyContent: 'center', padding: '5px 8px', borderBottom: `1px solid ${PIXEL.line}`, fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted, textAlign: 'center' }}>
-          <span style={{ color: PIXEL.text }}>{contextLabel}</span>
+          <span style={{ color: PIXEL.text }}>{direction === 'short' ? `숏 전용 · ${contextLabel}` : contextLabel}</span>
           {summary ? (
             <span>
               현재 추세{' '}
-              <span style={{ color: summary.trend === '상승' ? PIXEL.green : summary.trend === '하락' ? PIXEL.red : PIXEL.text, fontWeight: 700 }}>
+              <span style={{ color: directionColor(directionTrendTone(summary.trend, direction)), fontWeight: 700 }}>
                 {summary.trend}
               </span>
-              {' · '}신호{' '}
-              <span style={{ color: summary.signal === 'HOLD' ? PIXEL.green : summary.signal === 'EXIT' ? PIXEL.red : PIXEL.gold, fontWeight: 700 }}>
-                {SIGNAL_TEXT[summary.signal]}
+              {direction === 'short' ? <span style={{ color: PIXEL.textMuted }}>({directionTrendNote(summary.trend, 'short')})</span> : null}
+              {' · '}{direction === 'short' ? '숏 신호' : '신호'}{' '}
+              <span style={{ color: directionColor(directionSignalTone(summary.signal, direction)), fontWeight: 700 }}>
+                {direction === 'short' ? directionSignalLabel(summary.signal, direction) : SIGNAL_TEXT[summary.signal]}
               </span>
             </span>
           ) : null}
@@ -2034,6 +2208,7 @@ function ChartAnalysisPanel({
   livePrice,
   expertReads,
   multiTimeframe,
+  direction = 'long',
 }: {
   summary: ChartBoardSummary | null;
   market: AnalysisMarket;
@@ -2050,7 +2225,10 @@ function ChartAnalysisPanel({
   livePrice: number | null;
   expertReads: ExpertRead[];
   multiTimeframe: TimeframeRow[];
+  direction?: TradeDirection;
 }) {
+  const directionColor = (tone: 'ok' | 'warn' | 'error' | 'idle') =>
+    (tone === 'ok' ? PIXEL.green : tone === 'error' ? PIXEL.red : tone === 'warn' ? PIXEL.gold : PIXEL.text);
   const changeTone = summary == null || summary.changePercent == null
     ? PIXEL.textMuted
     : summary.changePercent >= 0 ? PIXEL.green : PIXEL.red;
@@ -2081,9 +2259,15 @@ function ChartAnalysisPanel({
   return (
     <div data-testid="office-chart-analysis" style={{ minWidth: 0 }}>
       <PixelPanel
-        title={`실시간분석 · ${laneLabel}`}
+        title={direction === 'short' ? `실시간분석(숏 전용) · ${laneLabel}` : `실시간분석 · ${laneLabel}`}
         right={summary
-          ? <PixelChip tone={SIGNAL_TONE[summary.signal]}>{`신호 ${SIGNAL_LABEL[summary.signal]}`}</PixelChip>
+          ? (
+            <PixelChip tone={direction === 'short' ? directionSignalTone(summary.signal, 'short') : SIGNAL_TONE[summary.signal]}>
+              {direction === 'short'
+                ? `숏 신호 ${directionSignalLabel(summary.signal, 'short')}`
+                : `신호 ${SIGNAL_LABEL[summary.signal]}`}
+            </PixelChip>
+          )
           : <PixelChip tone="idle">분석 없음</PixelChip>}
       >
         {!summary ? (
@@ -2111,16 +2295,25 @@ function ChartAnalysisPanel({
               <Tile
                 label="추세"
                 value={summary.trend}
-                note="파동·이동평균 기준"
-                tone={summary.trend === '상승' ? PIXEL.green : summary.trend === '하락' ? PIXEL.red : undefined}
+                note={direction === 'short' ? `숏 관점 ${directionTrendNote(summary.trend, 'short')}` : '파동·이동평균 기준'}
+                tone={direction === 'short'
+                  ? directionColor(directionTrendTone(summary.trend, 'short'))
+                  : summary.trend === '상승' ? PIXEL.green : summary.trend === '하락' ? PIXEL.red : undefined}
               />
               <Tile
-                label="방향"
-                value={summary.bias === 'bullish' ? '상승 우위' : summary.bias === 'bearish' ? '하락 우위' : '중립'}
-                note="추세에서 파생"
-                tone={summary.bias === 'bullish' ? PIXEL.green : summary.bias === 'bearish' ? PIXEL.red : undefined}
+                label={direction === 'short' ? '숏 방향' : '방향'}
+                value={directionBiasLabel(summary.trend, direction).label}
+                note={direction === 'short' ? '숏 포지션 관점' : '추세에서 파생'}
+                tone={direction === 'short'
+                  ? directionColor(directionBiasLabel(summary.trend, 'short').tone)
+                  : summary.bias === 'bullish' ? PIXEL.green : summary.bias === 'bearish' ? PIXEL.red : undefined}
               />
-              <Tile label="신호" value={SIGNAL_LABEL[summary.signal]} note={`${summary.signal} · 규칙 기반`} />
+              <Tile
+                label={direction === 'short' ? '숏 신호' : '신호'}
+                value={direction === 'short' ? directionSignalLabel(summary.signal, 'short') : SIGNAL_LABEL[summary.signal]}
+                note={direction === 'short' ? `${summary.signal} · 숏 관점` : `${summary.signal} · 규칙 기반`}
+                tone={direction === 'short' ? directionColor(directionSignalTone(summary.signal, 'short')) : undefined}
+              />
               {/* 완료 봉 칸은 뺐다 — 그 자리에 현재가를 둔다(대표 지시). */}
               <Tile label="현재가" value={formatChartPrice(livePrice ?? summary.latestClose, market)} note={TIMEFRAME_LABELS[timeframe]} />
               <Tile label="지지 참고" value={formatChartPrice(summary.support, market)} note="최근 저점 기준" />
@@ -2135,9 +2328,11 @@ function ChartAnalysisPanel({
 
             {/* 전 시간봉 종합판정 — 1분·5분·15분·1시간·4시간·일봉을 합쳐 하나로 판정한다. */}
             <div data-testid="chart-timeframe-verdict" style={{ marginTop: 8, padding: '8px 10px', border: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontFamily: PIXEL_MONO, fontSize: 10.5 }}>
-              <span style={{ fontSize: 9.5, letterSpacing: '0.04em', color: PIXEL.textMuted }}>다중 시간봉 종합 <span style={{ color: PIXEL.gold }}>1분~일봉</span></span>
-              <span data-testid="chart-verdict-value" style={{ fontSize: 13, fontWeight: 700, color: timeframeVerdict.tone === 'ok' ? PIXEL.green : timeframeVerdict.tone === 'error' ? PIXEL.red : timeframeVerdict.tone === 'warn' ? PIXEL.gold : PIXEL.textMuted }}>
-                {timeframeVerdict.verdict}
+              <span style={{ fontSize: 9.5, letterSpacing: '0.04em', color: PIXEL.textMuted }}>{direction === 'short' ? '숏 관점 다중 시간봉 종합 ' : '다중 시간봉 종합 '}<span style={{ color: PIXEL.gold }}>1분~일봉</span></span>
+              <span data-testid="chart-verdict-value" style={{ fontSize: 13, fontWeight: 700, color: direction === 'short'
+                ? directionColor(directionVerdictTone(timeframeVerdict.verdict, 'short'))
+                : timeframeVerdict.tone === 'ok' ? PIXEL.green : timeframeVerdict.tone === 'error' ? PIXEL.red : timeframeVerdict.tone === 'warn' ? PIXEL.gold : PIXEL.textMuted }}>
+                {directionVerdictLabel(timeframeVerdict.verdict, direction)}
               </span>
               <span style={{ color: PIXEL.textMuted }}>가중점수 {timeframeVerdict.score >= 0 ? '+' : ''}{timeframeVerdict.score.toFixed(2)}</span>
               <span style={{ color: PIXEL.textMuted }}>상승 <span style={{ color: PIXEL.green }}>{timeframeVerdict.bullish}</span> · 하락 <span style={{ color: PIXEL.red }}>{timeframeVerdict.bearish}</span> · 중립 {timeframeVerdict.neutral}</span>
@@ -2148,7 +2343,7 @@ function ChartAnalysisPanel({
             {/* 지금 선택한 봉 기준 분석 — 탭을 누르면 이 블록과 아래 상세 값이 그 봉 기준으로 바뀐다. */}
             <div data-testid="chart-current-timeframe" style={{ marginTop: 6, fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted, textAlign: 'center' }}>
               지금 보는 봉: <span style={{ color: PIXEL.gold }}>{TIMEFRAME_LABELS[timeframe]}</span>
-              {summary ? <span> · 현재 봉 판정: <span style={{ color: PIXEL.text }}>{summary.trend} · 신호 {SIGNAL_LABEL[summary.signal]}</span></span> : null}
+              {summary ? <span> · {direction === 'short' ? '숏 ' : ''}현재 봉 판정: <span style={{ color: PIXEL.text }}>{summary.trend}{direction === 'short' ? `(${directionTrendNote(summary.trend, 'short')})` : ''} · {direction === 'short' ? `숏 신호 ${directionSignalLabel(summary.signal, 'short')}` : `신호 ${SIGNAL_LABEL[summary.signal]}`}</span></span> : null}
             </div>
 
             {/* 타임프레임별 분석 — 실제로 계산된 봉이 있는 시간봉만 보여준다(없는 칸은 만들지 않는다). */}
@@ -2171,9 +2366,14 @@ function ChartAnalysisPanel({
             </div>
             ) : null}
 
-            {/* 종목 분석 — 값이 있는 항목만 계산값 그대로 인용한다(추측·추임새 없음). */}
+            {/* 종목 분석(상세분석) — 값이 있는 항목만 계산값 그대로 인용한다(추측·추임새 없음). */}
             {expertReads.length > 0 ? (
-              <ul style={{ listStyle: 'none', margin: '8px 0 0', padding: 0, border: `1px solid ${PIXEL.line}`, background: PIXEL.bg }}>
+              <p data-testid="chart-detail-analysis-title" style={{ margin: '10px 0 0', textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 10.5, fontWeight: 700, color: direction === 'short' ? PIXEL.red : PIXEL.gold }}>
+                {direction === 'short' ? '상세분석 · 숏 전용' : '상세분석'}
+              </p>
+            ) : null}
+            {expertReads.length > 0 ? (
+              <ul style={{ listStyle: 'none', margin: '4px 0 0', padding: 0, border: `1px solid ${PIXEL.line}`, background: PIXEL.bg }}>
                 {expertReads.map((read) => (
                   <li key={read.key} style={{ padding: '6px 8px', borderBottom: `1px solid ${PIXEL.line}`, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 10.5, lineHeight: 1.65 }}>
                     {/* 제목(라벨)은 위, 값·설명은 아래 — 중앙 정렬. */}

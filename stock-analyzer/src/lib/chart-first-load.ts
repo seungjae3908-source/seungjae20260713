@@ -11,6 +11,7 @@ export const MTF_STAGGER_MS: Record<string, number> = {
   '1m': 150,
   '5m': 300,
   '15m': 450,
+  '30m': 525,
   '1H': 600,
   '4H': 750,
   '1D': 900,

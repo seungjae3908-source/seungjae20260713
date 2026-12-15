@@ -9,6 +9,12 @@
 import type { ChartBoardSignal, ChartBoardSummary } from './chart-summary.ts';
 import type { ChartDataStatus } from './chart-display.ts';
 import type { RoomId } from './pixel-floor.ts';
+import {
+  directionSignalLabel,
+  directionSignalTone,
+  directionTrendNote,
+  type TradeDirection,
+} from './chart-direction.ts';
 
 export type AgentFeedKind = '분석' | '점검';
 export type AgentFeedTone = 'ok' | 'warn' | 'error' | 'idle';
@@ -114,14 +120,25 @@ function numberText(value: number, digits = 2): string {
 export function chartDiffLines(
   previous: ChartBoardSummary | null,
   next: ChartBoardSummary | null,
+  direction: TradeDirection = 'long',
 ): AgentFeedDraft[] {
   if (!next) return [];
+  const short = direction === 'short';
+  const sigText = (signal: ChartBoardSummary['signal']) => (short ? directionSignalLabel(signal, 'short') : SIGNAL_TEXT[signal]);
+  const sigTone = (signal: ChartBoardSummary['signal']) => (short ? directionSignalTone(signal, 'short') : SIGNAL_TONE[signal]);
+  const trendTone = (trend: ChartBoardSummary['trend']): AgentFeedTone => {
+    if (trend === '중립') return 'idle';
+    if (!short) return trend === '상승' ? 'ok' : 'error';
+    return trend === '하락' ? 'ok' : 'error';
+  };
   if (!previous) {
     return [{
       dept: 'market',
       kind: '분석',
-      text: `분석 시작 · 추세 ${next.trend} · 신호 ${SIGNAL_TEXT[next.signal]} · RSI ${next.rsi14 == null ? '—' : next.rsi14.toFixed(1)}`,
-      tone: SIGNAL_TONE[next.signal],
+      text: short
+        ? `숏 분석 시작 · 추세 ${next.trend}(${directionTrendNote(next.trend, 'short')}) · 숏 신호 ${sigText(next.signal)} · RSI ${next.rsi14 == null ? '—' : next.rsi14.toFixed(1)}`
+        : `분석 시작 · 추세 ${next.trend} · 신호 ${sigText(next.signal)} · RSI ${next.rsi14 == null ? '—' : next.rsi14.toFixed(1)}`,
+      tone: sigTone(next.signal),
     }];
   }
 
@@ -131,15 +148,19 @@ export function chartDiffLines(
     drafts.push({
       dept: 'market',
       kind: '분석',
-      text: `신호 ${SIGNAL_TEXT[previous.signal]} → ${SIGNAL_TEXT[next.signal]} (추세 ${next.trend})`,
-      tone: SIGNAL_TONE[next.signal],
+      text: short
+        ? `숏 신호 ${sigText(previous.signal)} → ${sigText(next.signal)} (추세 ${next.trend})`
+        : `신호 ${SIGNAL_TEXT[previous.signal]} → ${SIGNAL_TEXT[next.signal]} (추세 ${next.trend})`,
+      tone: sigTone(next.signal),
     });
   } else if (previous.trend !== next.trend) {
     drafts.push({
       dept: 'market',
       kind: '분석',
-      text: `추세 ${previous.trend} → ${next.trend} · 신호 ${SIGNAL_TEXT[next.signal]}`,
-      tone: next.trend === '상승' ? 'ok' : next.trend === '하락' ? 'error' : 'idle',
+      text: short
+        ? `추세 ${previous.trend} → ${next.trend} · 숏 신호 ${sigText(next.signal)}`
+        : `추세 ${previous.trend} → ${next.trend} · 신호 ${SIGNAL_TEXT[next.signal]}`,
+      tone: trendTone(next.trend),
     });
   }
 
@@ -147,15 +168,19 @@ export function chartDiffLines(
     drafts.push({
       dept: 'market',
       kind: '분석',
-      text: `저항 ${numberText(next.resistance)} 돌파 · 종가 ${numberText(next.latestClose)}`,
-      tone: 'ok',
+      text: short
+        ? `저항 ${numberText(next.resistance)} 돌파(숏 관점 불리) · 종가 ${numberText(next.latestClose)}`
+        : `저항 ${numberText(next.resistance)} 돌파 · 종가 ${numberText(next.latestClose)}`,
+      tone: short ? 'warn' : 'ok',
     });
   } else if (previous.latestClose >= previous.support && next.latestClose < next.support) {
     drafts.push({
       dept: 'market',
       kind: '분석',
-      text: `지지 ${numberText(next.support)} 이탈 · 종가 ${numberText(next.latestClose)}`,
-      tone: 'error',
+      text: short
+        ? `지지 ${numberText(next.support)} 이탈(숏 관점 유리) · 종가 ${numberText(next.latestClose)}`
+        : `지지 ${numberText(next.support)} 이탈 · 종가 ${numberText(next.latestClose)}`,
+      tone: short ? 'ok' : 'error',
     });
   }
 
@@ -200,7 +225,7 @@ export function chartDiffLines(
     drafts.push({
       dept: 'market',
       kind: '점검',
-      text: `봉 마감 반영 · 완료 봉 ${next.closedCandles}개 · 직전 봉 대비 ${percentText(next.changePercent)}`,
+      text: `봉 마감 반영 · 직전 봉 대비 ${percentText(next.changePercent)}`,
       tone: 'idle',
     });
   }
