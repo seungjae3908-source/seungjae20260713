@@ -53,6 +53,93 @@ function lineData(candles: Candle[], series: (number | null)[]): LineData[] {
   return out;
 }
 
+// 세로(가격축) 이동·확대는 막고 가로(시간축) 이동·확대만 허용한다.
+// 손가락 세로 드래그는 차트가 먹지 않고 페이지로 넘긴다(touchAction: pan-y).
+const HORIZONTAL_ONLY_SCROLL = {
+  mouseWheel: false,
+  pressedMouseMove: true,
+  horzTouchDrag: true,
+  vertTouchDrag: false,
+} as const;
+
+function horizontalOnlyInteraction() {
+  return {
+    handleScroll: { ...HORIZONTAL_ONLY_SCROLL },
+    handleScale: {
+      mouseWheel: false,
+      pinch: false,
+      axisPressedMouseMove: { time: true, price: false },
+      axisDoubleClickReset: { time: true, price: false },
+    },
+  };
+}
+
+const clampBarSpacing = (value: number) => Math.min(80, Math.max(1.2, value));
+
+/** 휠·두 손가락 핀치 = 시간축만 확대/축소. 세로 스크롤은 브라우저에 맡긴다. */
+function attachHorizontalZoom(chart: IChartApi, el: HTMLElement): () => void {
+  el.style.touchAction = 'pan-y';
+  const onWheel = (event: WheelEvent) => {
+    event.preventDefault();
+    const scale = chart.timeScale();
+    const current = scale.options().barSpacing;
+    const step = event.deltaY < 0 ? 1.12 : 1 / 1.12;
+    scale.applyOptions({ barSpacing: clampBarSpacing(current * step) });
+  };
+  el.addEventListener('wheel', onWheel, { passive: false });
+
+  let pinchStartDistance = 0;
+  let pinchStartSpacing = 0;
+  const touchDistance = (touches: TouchList) => {
+    const a = touches[0];
+    const b = touches[1];
+    if (!a || !b) return 0;
+    return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+  };
+  const onTouchStart = (event: TouchEvent) => {
+    if (event.touches.length !== 2) return;
+    pinchStartDistance = touchDistance(event.touches);
+    pinchStartSpacing = chart.timeScale().options().barSpacing;
+  };
+  const onTouchMove = (event: TouchEvent) => {
+    if (event.touches.length !== 2 || pinchStartDistance <= 0) return;
+    event.preventDefault();
+    const ratio = touchDistance(event.touches) / pinchStartDistance;
+    chart.timeScale().applyOptions({ barSpacing: clampBarSpacing(pinchStartSpacing * ratio) });
+  };
+  const onTouchEnd = () => { pinchStartDistance = 0; pinchStartSpacing = 0; };
+  el.addEventListener('touchstart', onTouchStart, { passive: true });
+  el.addEventListener('touchmove', onTouchMove, { passive: false });
+  el.addEventListener('touchend', onTouchEnd, { passive: true });
+  el.addEventListener('touchcancel', onTouchEnd, { passive: true });
+
+  return () => {
+    el.removeEventListener('wheel', onWheel);
+    el.removeEventListener('touchstart', onTouchStart);
+    el.removeEventListener('touchmove', onTouchMove);
+    el.removeEventListener('touchend', onTouchEnd);
+    el.removeEventListener('touchcancel', onTouchEnd);
+  };
+}
+
+// 보조지표 가격축 최소 폭 — RSI·MACD·OBV 가 같은 폭이라 세로로 가지런히 맞는다.
+const INDICATOR_AXIS_MIN_WIDTH = 58;
+
+/**
+ * OBV 눈금 표기 — 값이 수십억 단위라 그대로 쓰면 축 칸을 넘친다.
+ * 소수 둘째 자리까지 + 단위(K/M/B/T)로 줄여 '00.00' 형태로 읽히게 한다.
+ */
+export function formatObvAxisValue(value: number): string {
+  if (!Number.isFinite(value)) return '0.00';
+  const abs = Math.abs(value);
+  const sign = value < 0 ? '-' : '';
+  if (abs >= 1e12) return `${sign}${(abs / 1e12).toFixed(2)}T`;
+  if (abs >= 1e9) return `${sign}${(abs / 1e9).toFixed(2)}B`;
+  if (abs >= 1e6) return `${sign}${(abs / 1e6).toFixed(2)}M`;
+  if (abs >= 1e3) return `${sign}${(abs / 1e3).toFixed(2)}K`;
+  return `${sign}${abs.toFixed(2)}`;
+}
+
 // Simple moving average computed directly from the real candle close series.
 // When there are fewer bars than `period`, the leading positions are null so
 // the line simply starts later (no fabricated points — requirement #12).
@@ -214,61 +301,10 @@ export function PriceChart({
       width: el.clientWidth,
       height,
       rightPriceScale: { borderColor: dark ? 'rgba(148,163,184,0.22)' : GRID, autoScale: true },
-      handleScroll: {
-        mouseWheel: false,
-        pressedMouseMove: true,
-        horzTouchDrag: true,
-        vertTouchDrag: false,
-      },
-      handleScale: {
-        mouseWheel: false,
-        pinch: false,
-        axisPressedMouseMove: { time: true, price: false },
-        axisDoubleClickReset: { time: true, price: false },
-      },
+      ...horizontalOnlyInteraction(),
     });
     chartRef.current = chart;
-    // 세로 스크롤은 브라우저에 맡기고, 가로 제스처는 차트가 받는다.
-    el.style.touchAction = 'pan-y';
-
-    const clampSpacing = (value: number) => Math.min(80, Math.max(1.2, value));
-
-    // 휠 = 옆으로만 확대/축소 (위아래 이동 없음). 브라우저 스크롤도 막는다.
-    const onWheel = (event: WheelEvent) => {
-      if (!chartRef.current) return;
-      event.preventDefault();
-      const scale = chartRef.current.timeScale();
-      const current = scale.options().barSpacing;
-      const step = event.deltaY < 0 ? 1.12 : 1 / 1.12;
-      scale.applyOptions({ barSpacing: clampSpacing(current * step) });
-    };
-    el.addEventListener('wheel', onWheel, { passive: false });
-
-    // 두 손가락 핀치 = 시간축만 확대/축소(세로 배율은 그대로).
-    let pinchStartDistance = 0;
-    let pinchStartSpacing = 0;
-    const touchDistance = (touches: TouchList) => {
-      const a = touches[0];
-      const b = touches[1];
-      if (!a || !b) return 0;
-      return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
-    };
-    const onTouchStart = (event: TouchEvent) => {
-      if (event.touches.length !== 2 || !chartRef.current) return;
-      pinchStartDistance = touchDistance(event.touches);
-      pinchStartSpacing = chartRef.current.timeScale().options().barSpacing;
-    };
-    const onTouchMove = (event: TouchEvent) => {
-      if (event.touches.length !== 2 || !chartRef.current || pinchStartDistance <= 0) return;
-      event.preventDefault();
-      const ratio = touchDistance(event.touches) / pinchStartDistance;
-      chartRef.current.timeScale().applyOptions({ barSpacing: clampSpacing(pinchStartSpacing * ratio) });
-    };
-    const onTouchEnd = () => { pinchStartDistance = 0; pinchStartSpacing = 0; };
-    el.addEventListener('touchstart', onTouchStart, { passive: true });
-    el.addEventListener('touchmove', onTouchMove, { passive: false });
-    el.addEventListener('touchend', onTouchEnd, { passive: true });
-    el.addEventListener('touchcancel', onTouchEnd, { passive: true });
+    const detachHorizontalZoom = attachHorizontalZoom(chart, el);
 
     const candleSeries = chart.addCandlestickSeries({
       upColor: UP,
@@ -277,6 +313,10 @@ export function PriceChart({
       borderDownColor: DOWN,
       wickUpColor: UP,
       wickDownColor: DOWN,
+      // 현재가 선은 우리가 만든 '현재가' 선(주황) 하나만 쓴다.
+      // 기본 last value 선(파랑)까지 함께 그려지면 두 줄이 겹쳐 보인다.
+      priceLineVisible: false,
+      lastValueVisible: false,
     });
     const volSeries = chart.addHistogramSeries({ priceScaleId: 'vol', priceFormat: { type: 'volume' } });
     volSeries.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
@@ -295,11 +335,7 @@ export function PriceChart({
     seriesRef.current = { candle: candleSeries, volume: volSeries, mas, bands };
 
     return () => {
-      el.removeEventListener('wheel', onWheel);
-      el.removeEventListener('touchstart', onTouchStart);
-      el.removeEventListener('touchmove', onTouchMove);
-      el.removeEventListener('touchend', onTouchEnd);
-      el.removeEventListener('touchcancel', onTouchEnd);
+      detachHorizontalZoom();
       chart.remove();
       chartRef.current = null;
       seriesRef.current = null;
@@ -466,7 +502,7 @@ export function PriceChart({
 export function RsiChart({
   candles,
   rsi,
-  height = 110,
+  height = 64,
   resetKey,
 }: {
   candles: Candle[];
@@ -476,42 +512,85 @@ export function RsiChart({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
+  const seriesRef = useRef<ReturnType<IChartApi['addLineSeries']> | null>(null);
+  const levelRef = useRef<Array<ReturnType<IChartApi['addLineSeries']>>>([]);
+  const resetKeyRef = useRef<string | null>(null);
+  const prevCountRef = useRef(0);
   useResize(ref, chartRef);
 
   useEffect(() => {
     chartRef.current?.applyOptions({ height });
   }, [height]);
 
+  // 차트는 마운트 시 한 번만 만들고, 데이터가 갱신돼도 확대 위치를 유지한다.
   useEffect(() => {
     const el = ref.current;
-    if (!el || candles.length === 0) return;
+    if (!el) return;
     const chart = createChart(el, {
       ...baseOptions,
+      ...horizontalOnlyInteraction(),
       width: el.clientWidth,
       height,
-      rightPriceScale: { borderColor: GRID, scaleMargins: { top: 0.1, bottom: 0.1 } },
+      rightPriceScale: { borderColor: GRID, scaleMargins: { top: 0.1, bottom: 0.1 }, minimumWidth: INDICATOR_AXIS_MIN_WIDTH },
     });
     chartRef.current = chart;
-    const s = chart.addLineSeries({ color: '#3b82f6', lineWidth: 1, priceLineVisible: false });
-    s.setData(lineData(candles, rsi));
-    for (const level of [70, 30]) {
-      const g = chart.addLineSeries({ color: GRID, lineWidth: 1, lineStyle: LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false });
+    const detach = attachHorizontalZoom(chart, el);
+    seriesRef.current = chart.addLineSeries({
+      color: '#3b82f6',
+      lineWidth: 1,
+      priceLineVisible: false,
+      priceFormat: { type: 'price', precision: 2, minMove: 0.01 },
+    });
+    levelRef.current = [70, 30].map((level) => {
+      const g = chart.addLineSeries({
+        color: GRID,
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+        priceLineVisible: false,
+        lastValueVisible: false,
+        priceFormat: { type: 'price', precision: 2, minMove: 0.01 },
+      });
       g.setData(candles.map((c) => ({ time: c.time as Time, value: level })));
-    }
-    chart.timeScale().fitContent();
+      return g;
+    });
     return () => {
+      detach();
       chart.remove();
       chartRef.current = null;
+      seriesRef.current = null;
+      levelRef.current = [];
+      resetKeyRef.current = null;
+      prevCountRef.current = 0;
     };
-  }, [candles, rsi, height, resetKey]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  return <div ref={ref} className="w-full" data-testid="rsi-chart" />;
+  useEffect(() => {
+    const series = seriesRef.current;
+    const chart = chartRef.current;
+    if (!series || !chart) return;
+    series.setData(lineData(candles, rsi));
+    levelRef.current.forEach((line, index) => {
+      const level = index === 0 ? 70 : 30;
+      line.setData(candles.map((c) => ({ time: c.time as Time, value: level })));
+    });
+    // 종목·시간봉이 바뀌었거나 처음 데이터가 들어온 경우에만 전체 구간으로 맞춘다.
+    const key = resetKey ?? '';
+    const firstData = prevCountRef.current === 0 && candles.length > 0;
+    prevCountRef.current = candles.length;
+    if (resetKeyRef.current !== key || firstData) {
+      resetKeyRef.current = key;
+      chart.timeScale().fitContent();
+    }
+  }, [candles, rsi, resetKey]);
+
+  return <div ref={ref} className="w-full" data-testid="rsi-chart" style={{ height }} />;
 }
 
 export function ObvChart({
   candles,
   obv,
-  height = 110,
+  height = 64,
   resetKey,
 }: {
   candles: Candle[];
@@ -521,6 +600,9 @@ export function ObvChart({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
+  const seriesRef = useRef<ReturnType<IChartApi['addLineSeries']> | null>(null);
+  const resetKeyRef = useRef<string | null>(null);
+  const prevCountRef = useRef(0);
   useResize(ref, chartRef);
 
   useEffect(() => {
@@ -529,31 +611,56 @@ export function ObvChart({
 
   useEffect(() => {
     const el = ref.current;
-    if (!el || candles.length === 0) return;
+    if (!el) return;
     const chart = createChart(el, {
       ...baseOptions,
+      ...horizontalOnlyInteraction(),
       width: el.clientWidth,
       height,
-      rightPriceScale: { borderColor: GRID, scaleMargins: { top: 0.12, bottom: 0.12 } },
+      rightPriceScale: { borderColor: GRID, scaleMargins: { top: 0.12, bottom: 0.12 }, minimumWidth: INDICATOR_AXIS_MIN_WIDTH },
       timeScale: { borderColor: GRID, timeVisible: true, secondsVisible: false },
     });
     chartRef.current = chart;
-    const series = chart.addLineSeries({ color: '#8b5cf6', lineWidth: 1, priceLineVisible: false });
-    series.setData(lineData(candles, obv));
-    chart.timeScale().fitContent();
+    const detach = attachHorizontalZoom(chart, el);
+    // OBV 는 값이 커서 기본 표기면 축 칸이 잘린다 — 소수 2자리 + K/M/B 단위로 줄여 표시한다.
+    seriesRef.current = chart.addLineSeries({
+      color: '#8b5cf6',
+      lineWidth: 1,
+      priceLineVisible: false,
+      priceFormat: { type: 'custom', formatter: formatObvAxisValue, minMove: 0.01 },
+    });
     return () => {
+      detach();
       chart.remove();
       chartRef.current = null;
+      seriesRef.current = null;
+      resetKeyRef.current = null;
+      prevCountRef.current = 0;
     };
-  }, [candles, obv, height, resetKey]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  return <div ref={ref} className="w-full" data-testid="obv-chart" />;
+  useEffect(() => {
+    const series = seriesRef.current;
+    const chart = chartRef.current;
+    if (!series || !chart) return;
+    series.setData(lineData(candles, obv));
+    const key = resetKey ?? '';
+    const firstData = prevCountRef.current === 0 && candles.length > 0;
+    prevCountRef.current = candles.length;
+    if (resetKeyRef.current !== key || firstData) {
+      resetKeyRef.current = key;
+      chart.timeScale().fitContent();
+    }
+  }, [candles, obv, resetKey]);
+
+  return <div ref={ref} className="w-full" data-testid="obv-chart" style={{ height }} />;
 }
 
 export function MacdChart({
   candles,
   macd,
-  height = 110,
+  height = 64,
   resetKey,
 }: {
   candles: Candle[];
@@ -563,6 +670,11 @@ export function MacdChart({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
+  const histRef = useRef<ReturnType<IChartApi['addHistogramSeries']> | null>(null);
+  const macdRef = useRef<ReturnType<IChartApi['addLineSeries']> | null>(null);
+  const signalRef = useRef<ReturnType<IChartApi['addLineSeries']> | null>(null);
+  const resetKeyRef = useRef<string | null>(null);
+  const prevCountRef = useRef(0);
   useResize(ref, chartRef);
 
   useEffect(() => {
@@ -571,11 +683,39 @@ export function MacdChart({
 
   useEffect(() => {
     const el = ref.current;
-    if (!el || candles.length === 0) return;
-    const chart = createChart(el, { ...baseOptions, width: el.clientWidth, height });
+    if (!el) return;
+    const chart = createChart(el, {
+      ...baseOptions,
+      ...horizontalOnlyInteraction(),
+      width: el.clientWidth,
+      height,
+      rightPriceScale: { borderColor: GRID, scaleMargins: { top: 0.1, bottom: 0.1 }, minimumWidth: INDICATOR_AXIS_MIN_WIDTH },
+    });
     chartRef.current = chart;
+    const detach = attachHorizontalZoom(chart, el);
+    const priceFormat = { type: 'price' as const, precision: 2, minMove: 0.01 };
+    histRef.current = chart.addHistogramSeries({ priceLineVisible: false, priceFormat });
+    macdRef.current = chart.addLineSeries({ color: '#3b82f6', lineWidth: 1, priceLineVisible: false, lastValueVisible: false, priceFormat });
+    signalRef.current = chart.addLineSeries({ color: '#f59e0b', lineWidth: 1, priceLineVisible: false, lastValueVisible: false, priceFormat });
+    return () => {
+      detach();
+      chart.remove();
+      chartRef.current = null;
+      histRef.current = null;
+      macdRef.current = null;
+      signalRef.current = null;
+      resetKeyRef.current = null;
+      prevCountRef.current = 0;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-    const hist = chart.addHistogramSeries({ priceLineVisible: false });
+  useEffect(() => {
+    const hist = histRef.current;
+    const macdLine = macdRef.current;
+    const signalLine = signalRef.current;
+    const chart = chartRef.current;
+    if (!hist || !macdLine || !signalLine || !chart) return;
     const histData: HistogramData[] = [];
     for (let i = 0; i < candles.length; i++) {
       const v = macd.hist[i];
@@ -584,18 +724,16 @@ export function MacdChart({
         histData.push({ time: candles[i].time as Time, value: v, color: v >= 0 ? 'rgba(240,68,82,0.45)' : 'rgba(52,133,250,0.45)' });
     }
     hist.setData(histData);
-
-    const macdLine = chart.addLineSeries({ color: '#3b82f6', lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
     macdLine.setData(lineData(candles, macd.macd));
-    const signalLine = chart.addLineSeries({ color: '#f59e0b', lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
     signalLine.setData(lineData(candles, macd.signal));
+    const key = resetKey ?? '';
+    const firstData = prevCountRef.current === 0 && candles.length > 0;
+    prevCountRef.current = candles.length;
+    if (resetKeyRef.current !== key || firstData) {
+      resetKeyRef.current = key;
+      chart.timeScale().fitContent();
+    }
+  }, [candles, macd, resetKey]);
 
-    chart.timeScale().fitContent();
-    return () => {
-      chart.remove();
-      chartRef.current = null;
-    };
-  }, [candles, macd, height, resetKey]);
-
-  return <div ref={ref} className="w-full" data-testid="macd-chart" />;
+  return <div ref={ref} className="w-full" data-testid="macd-chart" style={{ height }} />;
 }

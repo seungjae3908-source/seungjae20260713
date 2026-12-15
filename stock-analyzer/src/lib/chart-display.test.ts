@@ -4,7 +4,9 @@ import {
   chartDataStatus,
   chartDataStatusLabel,
   chartPricePrecision,
+  formatAssetLabel,
   formatChartPercent,
+  marketDisclaimer,
   type ChartDataStatus,
 } from './chart-display.ts';
 import type { UnifiedChartData } from './unified-chart-data.ts';
@@ -88,5 +90,36 @@ describe('chart-display: chartPricePrecision', () => {
     assert.equal(chartPricePrecision('UPBIT', 0.5485), 4);
     assert.equal(chartPricePrecision('UPBIT', 0.036549), 6);
     assert.equal(chartPricePrecision('UPBIT', 0.00000123), 8);
+  });
+});
+
+describe('chart-display: formatAssetLabel', () => {
+  it('코인은 표시명과 심볼이 같은 자산이면 심볼 하나만 쓴다', () => {
+    assert.equal(formatAssetLabel('FIGHT', 'FIGHTUSDT'), 'FIGHTUSDT');
+    assert.equal(formatAssetLabel('XRP', 'KRW-XRP'), 'KRW-XRP');
+    assert.equal(formatAssetLabel('BTC', 'BTCUSDT'), 'BTCUSDT');
+  });
+
+  it('주식은 회사명과 종목코드를 함께 남긴다', () => {
+    assert.equal(formatAssetLabel('삼성전자', '005930'), '삼성전자 · 005930');
+    assert.equal(formatAssetLabel('Apple', 'AAPL'), 'Apple · AAPL');
+  });
+
+  it('이름이 없으면 심볼, 심볼이 없으면 이름을 쓴다', () => {
+    assert.equal(formatAssetLabel('', 'XRP'), 'XRP');
+    assert.equal(formatAssetLabel('삼성전자', ''), '삼성전자');
+  });
+});
+
+describe('chart-display: marketDisclaimer', () => {
+  it('4시장 모두 공통 원칙 문구를 포함하고 시장별 특성을 덧붙인다', () => {
+    for (const market of ['KR', 'US', 'UPBIT', 'BITGET'] as const) {
+      const text = marketDisclaimer(market);
+      assert.match(text, /수익을 보장하지 않고 주문 지시가 아닙니다/);
+    }
+    assert.match(marketDisclaimer('KR'), /국내주식/);
+    assert.match(marketDisclaimer('US'), /미국주식/);
+    assert.match(marketDisclaimer('UPBIT'), /코인 현물/);
+    assert.match(marketDisclaimer('BITGET'), /코인 선물/);
   });
 });

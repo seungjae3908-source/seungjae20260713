@@ -9,6 +9,7 @@
 import { authorizedFetch } from './auth-fetch.ts';
 import type { ChartBoardSummary } from './chart-summary.ts';
 import type { AnalysisMarket } from './analysis-selection';
+import { formatAssetLabel } from './chart-display.ts';
 import { directionSignalLabel, type TradeDirection } from './chart-direction.ts';
 
 export type AgentExplanation = {
@@ -89,7 +90,7 @@ export function buildExplanationMessage(input: {
   const short = input.direction === 'short';
   return [
     '[에이전트 콘솔 해설 요청]',
-    `종목: ${input.displayName} (${input.symbol}) · 시장: ${input.market} · 시간봉: ${input.timeframeLabel}`,
+    `종목: ${formatAssetLabel(input.displayName, input.symbol)} · 시장: ${input.market} · 시간봉: ${input.timeframeLabel}`,
     short ? '관점: 숏 전용(가격 하락이 유리한 근거와 리스크 중심으로 해설)' : '관점: 롱 전용(가격 상승이 유리한 근거와 리스크 중심으로 해설)',
     `현재가: ${moneyText(summary.latestClose)} · 직전 봉 대비: ${summary.changePercent == null ? '—' : `${summary.changePercent.toFixed(2)}%`}`,
     `추세: ${summary.trend} · 신호: ${summary.signal}${short ? ` (숏 관점 ${directionSignalLabel(summary.signal, 'short')})` : ''}`,

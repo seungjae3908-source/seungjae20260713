@@ -43,6 +43,42 @@ export function formatChartPercent(value: number | null | undefined): string {
   return `${value > 0 ? '+' : ''}${value.toFixed(2)}%`;
 }
 
+/**
+ * 종목 표기 — 코인은 '표시명(XRP)'과 '심볼(KRW-XRP)'이 같은 자산을 두 번 쓰게 되므로
+ * 중복이면 심볼 하나만 적는다(예: FIGHT · FIGHTUSDT → FIGHTUSDT).
+ * 주식은 회사명과 종목코드가 서로 다른 정보라 둘 다 남긴다.
+ */
+export function formatAssetLabel(name: string | null | undefined, symbol: string | null | undefined): string {
+  const sym = (symbol ?? '').trim();
+  const nm = (name ?? '').trim();
+  if (!sym) return nm || '-';
+  if (!nm) return sym;
+  const upperName = nm.toUpperCase();
+  const upperSym = sym.toUpperCase();
+  const base = upperSym.replace(/^(KRW-|USD-)/, '').replace(/(USDT|USDC|USD|KRW)$/, '');
+  if (upperName === upperSym || upperName === base) return sym;
+  return `${nm} · ${sym}`;
+}
+
+/**
+ * 4시장 공통 유의문구 — 같은 '참고 의견·주문 지시 아님' 원칙 위에 시장별 특성만 덧붙인다.
+ * 시장마다 문구가 달라 보이지 않도록 종합분석·실시간분석이 이 함수 하나를 쓴다.
+ */
+export function marketDisclaimer(market: AnalysisMarket): string {
+  const common = '규칙 기반 참고 의견입니다. 수익을 보장하지 않고 주문 지시가 아닙니다.';
+  const trading = ' 자동매매는 승격된 전략만 주문합니다.';
+  if (market === 'KR') {
+    return `${common} 국내주식은 정규장 체결가·종가 기준이고, 지지·저항은 최근 캔들 기준입니다.${trading}`;
+  }
+  if (market === 'US') {
+    return `${common} 미국주식은 현지 정규장 기준이며 환율·시간외 변동은 반영되지 않습니다.${trading}`;
+  }
+  if (market === 'BITGET') {
+    return `${common} 코인 선물은 레버리지·청산 위험이 있고, 표시 가격은 비트겟 공개 시세 기준입니다.${trading}`;
+  }
+  return `${common} 코인 현물은 24시간 거래와 거래소별 시세 차이가 있습니다.${trading}`;
+}
+
 export function latestCandleSourceTimeMs(data: UnifiedChartData | undefined): number | null {
   const latest = data?.normalization.candles.at(-1);
   if (!latest || !Number.isSafeInteger(latest.time) || latest.time <= 0) return null;

@@ -7,7 +7,7 @@
  * - 데이터가 지연/오류면 분석 대신 점검 줄('데이터 지연 · 분석 보류')만 남긴다.
  */
 import type { ChartBoardSignal, ChartBoardSummary } from './chart-summary.ts';
-import type { ChartDataStatus } from './chart-display.ts';
+import { formatAssetLabel, type ChartDataStatus } from './chart-display.ts';
 import type { RoomId } from './pixel-floor.ts';
 import {
   directionSignalLabel,
@@ -78,7 +78,7 @@ export function contextLine(context: AgentFeedContext): AgentFeedDraft {
   return {
     dept: 'market',
     kind: '점검',
-    text: `기준 변경 · ${context.displayName} ${context.symbol} · ${context.timeframeLabel}`,
+    text: `기준 변경 · ${formatAssetLabel(context.displayName, context.symbol)} · ${context.timeframeLabel}`,
     tone: 'idle',
   };
 }

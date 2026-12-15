@@ -6,6 +6,7 @@ import { fetchNonEmptyPublicCandleRows } from '../lib/public-candle-retry';
 import { absoluteUpbitCandleTime } from '../lib/upbit-candle-time';
 import { providerFailureOutcome, summarizeMarketDataOutcome } from '../services/market-data-outcome.service';
 import cryptoAutoRouter from './crypto-auto';
+import { getCryptoCommunityUpdates } from '../services/crypto-news.service';
 
 const router: IRouter = Router();
 const UPBIT_BASE = 'https://api.upbit.com';
@@ -590,6 +591,26 @@ router.get('/crypto/futures/positions', requireMember, async (_req, res) => {
     const notConfigured = error instanceof Error && error.message === 'BITGET_PRIVATE_KEYS_NOT_CONFIGURED';
     console.error('bitget positions error:', error instanceof Error ? error.message : error);
     return res.status(notConfigured ? 503 : 502).json({ exchange: 'BITGET', configured: !notConfigured, positions: [], error: notConfigured ? 'BITGET_PRIVATE_KEYS_NOT_CONFIGURED' : 'BITGET_POSITIONS_UNAVAILABLE', message: notConfigured ? '비트겟 API Key·Secret·Passphrase 설정이 필요합니다.' : '비트겟 선물 포지션 조회에 실패했습니다.' });
+  }
+});
+
+// 코인 관련 소식 — 공시 제공처가 없는 코인용(뉴스 검색 + 공개 소셜 피드).
+// 응답 항목은 모두 원문 링크·발행시각이 있는 실제 자료만 돌려준다.
+router.get('/crypto/:symbol/news', async (req, res) => {
+  const rawSymbol = String(req.params.symbol ?? '').trim();
+  if (!rawSymbol) {
+    return res.status(400).json({ ok: false, error: 'CRYPTO_SYMBOL_REQUIRED', items: [] });
+  }
+  try {
+    const result = await getCryptoCommunityUpdates(rawSymbol);
+    return res.json(result);
+  } catch (error) {
+    return res.status(503).json({
+      ok: false,
+      error: 'CRYPTO_NEWS_UNAVAILABLE',
+      message: error instanceof Error ? error.message : 'unknown',
+      items: [],
+    });
   }
 });
 

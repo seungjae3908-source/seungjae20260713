@@ -20,7 +20,7 @@ import {
   type TradeDirection,
 } from './chart-direction.ts';
 import type { TimeframeRow, TimeframeVerdict } from './timeframe-verdict.ts';
-import { formatChartPrice, formatChartPercent } from './chart-display.ts';
+import { formatChartPrice, formatChartPercent, marketDisclaimer } from './chart-display.ts';
 import type { FinancialEvidence, FlowEvidence } from './market-evidence.ts';
 
 export type OpinionTone = 'ok' | 'warn' | 'error' | 'idle';
@@ -61,7 +61,6 @@ export type ComprehensiveOpinion = {
   disclaimer: string;
 };
 
-const DISCLAIMER = '규칙 기반 참고 의견입니다. 수익을 보장하지 않고 주문 지시가 아닙니다. 자동매매는 승격된 전략만 주문합니다.';
 
 function finite(value: number | null | undefined): value is number {
   return value != null && Number.isFinite(value);
@@ -85,6 +84,8 @@ export function buildComprehensiveOpinion(input: {
   const direction: TradeDirection = input.direction === 'short' ? 'short' : 'long';
   const short = direction === 'short';
   const { market, timeframeLabel, summary, rows, verdict } = input;
+  // 유의문구는 4시장 각각의 특성에 맞춘 공통 문구 하나를 쓴다.
+  const disclaimer = marketDisclaimer(market);
   const priceText = (value: number | null | undefined) => (finite(value) ? formatChartPrice(value, market) : '—');
 
   const insufficient = (headline: string): ComprehensiveOpinion => ({
@@ -94,7 +95,7 @@ export function buildComprehensiveOpinion(input: {
     headline,
     lines: [],
     holdingLines: [],
-    disclaimer: DISCLAIMER,
+    disclaimer,
   });
 
   if (!summary) return insufficient('현재 봉 지표를 계산하지 못해 종합 판단을 보류합니다.');
@@ -321,10 +322,15 @@ export function buildComprehensiveOpinion(input: {
   const disclosureCount = input.evidence?.disclosureCount;
   if (newsCount != null || disclosureCount != null) {
     const caution = input.evidence?.cautionKeywords ?? [];
+    // 공시 제공처가 없는 코인은 공시 0건이라고 쓰지 않고 뉴스·소셜 소식만 따로 적는다.
+    const coinOnly = disclosureCount == null;
+    const valueParts: string[] = [];
+    if (disclosureCount != null) valueParts.push(`공시 ${disclosureCount}건`);
+    if (newsCount != null) valueParts.push(`${coinOnly ? '뉴스·소셜' : '뉴스'} ${newsCount}건`);
     lines.push({
       key: 'newsDisclosure',
-      label: '최근 3일 뉴스·공시',
-      value: `공시 ${disclosureCount ?? 0}건 · 뉴스 ${newsCount ?? 0}건`,
+      label: coinOnly ? '최근 3일 코인 소식' : '최근 3일 뉴스·공시',
+      value: valueParts.join(' · ') || '0건',
       read: caution.length
         ? `제목에 ${caution.map((keyword) => `'${keyword}'`).join(', ')}가 포함된 항목이 있습니다. 세부 내용은 아래 원문에서 확인하세요.`
         : '제목 기준 개수만 표시하며 뉴스·공시 방향 점수에는 넣지 않습니다.',
@@ -410,6 +416,6 @@ export function buildComprehensiveOpinion(input: {
     headline,
     lines,
     holdingLines,
-    disclaimer: DISCLAIMER,
+    disclaimer,
   };
 }
