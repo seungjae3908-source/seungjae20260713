@@ -23,6 +23,13 @@ import type { TimeframeRow, TimeframeVerdict } from './timeframe-verdict.ts';
 import { formatChartPrice, formatChartPercent, marketDisclaimer } from './chart-display.ts';
 import type { FinancialEvidence, FlowEvidence } from './market-evidence.ts';
 
+/** MACD 값이 작은 코인에서도 0.00 으로 뭉개지지 않게 크기에 맞춰 자릿수를 정한다. */
+export function macdReadText(value: number): string {
+  const abs = Math.abs(value);
+  const digits = abs >= 1 ? 2 : abs >= 0.01 ? 4 : abs >= 0.001 ? 4 : abs >= 0.0001 ? 5 : 6;
+  return `${value > 0 ? '+' : ''}${value.toFixed(digits)}`;
+}
+
 export type OpinionTone = 'ok' | 'warn' | 'error' | 'idle';
 
 export type OpinionLine = {
@@ -255,7 +262,7 @@ export function buildComprehensiveOpinion(input: {
 
   const currentReadParts: string[] = [];
   if (rsi != null) currentReadParts.push(`RSI ${rsi.toFixed(1)}`);
-  if (macd != null) currentReadParts.push(`MACD hist ${macd.toFixed(2)}`);
+  if (macd != null) currentReadParts.push(`MACD hist ${macdReadText(macd)}`);
   if (volumeRatio != null) currentReadParts.push(`거래량 ${volumeRatio.toFixed(2)}배`);
   if (summary.changePercent != null) currentReadParts.push(`직전 봉 대비 ${formatChartPercent(summary.changePercent)}`);
   lines.push({

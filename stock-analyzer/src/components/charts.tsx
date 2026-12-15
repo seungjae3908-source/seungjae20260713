@@ -295,12 +295,12 @@ export function PriceChart({
       ...(dark ? {
         layout: { background: { type: ColorType.Solid, color: '#0b1018' }, textColor: 'rgba(203,213,225,0.72)', fontSize: 11, attributionLogo: false },
         grid: { vertLines: { color: 'rgba(148,163,184,0.10)' }, horzLines: { color: 'rgba(148,163,184,0.10)' } },
-        rightPriceScale: { borderColor: 'rgba(148,163,184,0.22)', autoScale: true },
+        rightPriceScale: { borderColor: 'rgba(148,163,184,0.22)', autoScale: true, scaleMargins: { top: 0.1, bottom: 0.2 } },
         timeScale: { borderColor: 'rgba(148,163,184,0.22)', timeVisible: true, secondsVisible: false },
       } : {}),
       width: el.clientWidth,
       height,
-      rightPriceScale: { borderColor: dark ? 'rgba(148,163,184,0.22)' : GRID, autoScale: true },
+      rightPriceScale: { borderColor: dark ? 'rgba(148,163,184,0.22)' : GRID, autoScale: true, scaleMargins: { top: 0.1, bottom: 0.2 } },
       ...horizontalOnlyInteraction(),
     });
     chartRef.current = chart;
@@ -716,6 +716,18 @@ export function MacdChart({
     const signalLine = signalRef.current;
     const chart = chartRef.current;
     if (!hist || !macdLine || !signalLine || !chart) return;
+    // 값 크기에 맞춰 축 자릿수를 정한다(코인처럼 MACD가 0.001 단위면 2자리는 전부 0.00으로 보인다).
+    let maxAbs = 0;
+    for (let i = 0; i < candles.length; i++) {
+      for (const series of [macd.hist[i], macd.macd[i], macd.signal[i]]) {
+        if (series != null && Number.isFinite(series)) maxAbs = Math.max(maxAbs, Math.abs(series));
+      }
+    }
+    const precision = maxAbs >= 1 ? 2 : maxAbs >= 0.01 ? 3 : maxAbs >= 0.001 ? 4 : maxAbs >= 0.0001 ? 5 : 6;
+    const dynamicFormat = { type: 'price' as const, precision, minMove: Number((10 ** -precision).toFixed(precision)) };
+    hist.applyOptions({ priceFormat: dynamicFormat });
+    macdLine.applyOptions({ priceFormat: dynamicFormat });
+    signalLine.applyOptions({ priceFormat: dynamicFormat });
     const histData: HistogramData[] = [];
     for (let i = 0; i < candles.length; i++) {
       const v = macd.hist[i];

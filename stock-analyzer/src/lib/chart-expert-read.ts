@@ -12,6 +12,13 @@ import { formatChartPrice, formatChartPercent } from './chart-display.ts';
 import type { AnalysisMarket } from './analysis-selection.ts';
 import type { TradeDirection } from './chart-direction.ts';
 
+/** MACD 값이 작은 코인에서도 0.00 으로 뭉개지지 않게 크기에 맞춰 자릿수를 정한다. */
+function macdValueText(value: number): string {
+  const abs = Math.abs(value);
+  const digits = abs >= 1 ? 2 : abs >= 0.001 ? 4 : abs >= 0.0001 ? 5 : 6;
+  return `${value > 0 ? '+' : ''}${value.toFixed(digits)}`;
+}
+
 export type ExpertTone = 'ok' | 'warn' | 'error' | 'idle';
 
 export type ExpertRead = {
@@ -131,12 +138,12 @@ export function buildExpertReads(input: {
     const baseRead = !finite(macdPrev)
       ? `히스토그램이 ${macd >= 0 ? '양수' : '음수'}입니다. 직전 값이 없어 방향 전환 여부는 다음 봉에서 확인됩니다.`
       : macd >= 0 && macdPrev < 0
-        ? `히스토그램이 음수에서 양수로 전환됐습니다(${macdPrev.toFixed(2)} → ${macd.toFixed(2)}). 하락 모멘텀이 꺾이는 첫 신호입니다.`
+        ? `히스토그램이 음수에서 양수로 전환됐습니다(${macdValueText(macdPrev)} → ${macdValueText(macd)}). 하락 모멘텀이 꺾이는 첫 신호입니다.`
         : macd < 0 && macdPrev >= 0
-          ? `히스토그램이 양수에서 음수로 전환됐습니다(${macdPrev.toFixed(2)} → ${macd.toFixed(2)}). 상승 모멘텀이 식는 신호입니다.`
+          ? `히스토그램이 양수에서 음수로 전환됐습니다(${macdValueText(macdPrev)} → ${macdValueText(macd)}). 상승 모멘텀이 식는 신호입니다.`
           : macd > macdPrev
-            ? `히스토그램이 커지는 중입니다(${macdPrev.toFixed(2)} → ${macd.toFixed(2)}). 현재 방향의 힘이 유지되고 있습니다.`
-            : `히스토그램이 줄어드는 중입니다(${macdPrev.toFixed(2)} → ${macd.toFixed(2)}). 추세 지속력이 약해지고 있습니다.`;
+            ? `히스토그램이 커지는 중입니다(${macdValueText(macdPrev)} → ${macdValueText(macd)}). 현재 방향의 힘이 유지되고 있습니다.`
+            : `히스토그램이 줄어드는 중입니다(${macdValueText(macdPrev)} → ${macdValueText(macd)}). 추세 지속력이 약해지고 있습니다.`;
     // 종합분석 추세와 상세 MACD 문장이 서로 반대로 읽히지 않게 관계를 명시한다.
     const sameDirection = (summary.trend === '상승' && macd >= 0)
       || (summary.trend === '하락' && macd < 0);
@@ -152,7 +159,7 @@ export function buildExpertReads(input: {
     reads.push({
       key: 'macd',
       label: 'MACD 모멘텀',
-      value: macd.toFixed(2),
+      value: macdValueText(macd),
       read,
       tone: short
         ? (macd < 0 ? 'ok' : 'error')

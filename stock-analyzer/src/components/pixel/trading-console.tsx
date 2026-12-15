@@ -303,7 +303,15 @@ function volumeText(value: number | null | undefined): string {
 /** 지표 값 표시 — 모르는 값은 0 이 아니라 '—' 로 쓴다. */
 function signedText(value: number | null | undefined, digits = 4): string {
   if (value == null || !Number.isFinite(value)) return '—';
-  const text = Math.abs(value) < 1 ? value.toFixed(digits) : value.toFixed(2);
+  let text: string;
+  if (Math.abs(value) < 1) {
+    // 값이 0으로 반올림돼 '0.0000'으로 보이지 않게, 실제 값이 드러날 때까지 자릿수를 늘린다.
+    let d = Math.max(2, digits);
+    while (d < 8 && Number(value.toFixed(d)) === 0) d += 1;
+    text = value.toFixed(d);
+  } else {
+    text = value.toFixed(2);
+  }
   return value > 0 ? `+${text}` : text;
 }
 
@@ -1729,7 +1737,7 @@ export function TradingConsole({
                 priceLines={chartLinesWithLevels}
                 timeZone={chartMarketTimeZone(market)}
                 pricePrecision={chartPricePrecision(market, latest?.close ?? null)}
-                visibleBars={0}
+                visibleBars={120}
               />
               {showRsi && rsiSeries ? <RsiChart candles={candles} rsi={rsiSeries} height={64} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} /> : null}
               {showMacd && macdSeries ? <MacdChart candles={candles} macd={macdSeries} height={64} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} /> : null}
@@ -1868,6 +1876,7 @@ export function TradingConsole({
             expertReads={expertReads}
             multiTimeframe={multiTimeframe}
             direction={effectiveDirection}
+            onSelectTimeframe={setTimeframe}
           />
         </>
       ) : null}
@@ -2005,7 +2014,7 @@ export function TradingConsole({
                     priceLines={chartLinesWithLevels}
                     timeZone={chartMarketTimeZone(market)}
                     pricePrecision={chartPricePrecision(market, latest?.close ?? null)}
-                    visibleBars={0}
+                    visibleBars={120}
                   />
                 )}
                 {candles.length > 0 && showRsi && rsiSeries ? <RsiChart candles={candles} rsi={rsiSeries} height={64} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} /> : null}
@@ -2340,9 +2349,9 @@ function LiveAgentConsole({
             ) : null}
           </span>
         )}
-        bodyStyle={{ padding: 0 }}
+        bodyStyle={{ padding: '10px 10px 0' }}
       >
-        <div data-testid="agent-status-box" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', justifyContent: 'center', margin: '10px 10px 0', padding: '6px 8px', border: `1px solid ${PIXEL.line}`, background: PIXEL.bg, fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted, textAlign: 'center' }}>
+        <div data-testid="agent-status-box" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', justifyContent: 'center', margin: 0, padding: '8px 10px', border: `1px solid ${PIXEL.line}`, background: PIXEL.bg, fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted, textAlign: 'center' }}>
           <span style={{ color: PIXEL.text }}>{direction === 'short' ? `숏 전용 · ${contextLabel}` : contextLabel}</span>
           {summary ? (
             <span>
@@ -2383,7 +2392,7 @@ function LiveAgentConsole({
         </div>
 
         {/* 종합분석 본문 — 다중 시간봉·현재 봉·지지/저항·재무·수급·소식·내 평단을 한 칸에 합쳐 판단한다. */}
-        <div data-testid="comprehensive-opinion" style={{ padding: '8px 10px', borderBottom: `1px solid ${PIXEL.line}`, background: PIXEL.bg, fontFamily: PIXEL_MONO, fontSize: 10.5, lineHeight: 1.65, color: PIXEL.text }}>
+        <div data-testid="comprehensive-opinion" style={{ padding: '8px 10px', marginTop: 8, border: `1px solid ${PIXEL.line}`, background: PIXEL.bg, fontFamily: PIXEL_MONO, fontSize: 10.5, lineHeight: 1.65, color: PIXEL.text }}>
           <p
             data-testid="comprehensive-opinion-headline"
             style={{
@@ -2399,7 +2408,7 @@ function LiveAgentConsole({
             ))}
           </p>
           {(opinion.lines.length > 0 || opinion.holdingLines.length > 0) ? (
-            <ul data-testid="comprehensive-opinion-lines" style={{ listStyle: 'none', margin: '8px 0 0', padding: 0, border: `1px solid ${PIXEL.line}`, background: PIXEL.bg }}>
+            <ul data-testid="comprehensive-opinion-lines" style={{ listStyle: 'none', margin: '6px 0 0', padding: 0 }}>
               {opinion.lines.filter((line) => line.key !== 'timeframe').map((line) => {
                 const clickable = line.key === 'newsDisclosure';
                 const body = (
@@ -2414,7 +2423,7 @@ function LiveAgentConsole({
                   </>
                 );
                 return (
-                  <li key={line.key} data-testid={`opinion-line-${line.key}`} style={{ padding: '5px 8px', borderBottom: `1px solid ${PIXEL.line}`, textAlign: 'center' }}>
+                  <li key={line.key} data-testid={`opinion-line-${line.key}`} style={{ padding: '6px 4px', borderTop: `1px solid ${PIXEL.line}`, textAlign: 'center' }}>
                     {clickable ? (
                       <button
                         type="button"
@@ -2429,7 +2438,7 @@ function LiveAgentConsole({
                 );
               })}
               {opinion.holdingLines.map((line) => (
-                <li key={`holding-${line.key}`} data-testid={`opinion-holding-${line.key}`} style={{ padding: '5px 8px', borderBottom: `1px solid ${PIXEL.line}`, textAlign: 'center' }}>
+                <li key={`holding-${line.key}`} data-testid={`opinion-holding-${line.key}`} style={{ padding: '6px 4px', borderTop: `1px solid ${PIXEL.line}`, textAlign: 'center' }}>
                   <p style={{ margin: 0, fontSize: 9.5, letterSpacing: '0.04em', color: PIXEL.gold, fontWeight: 700 }}>{line.label}</p>
                   <p style={{ margin: '1px 0 0', wordBreak: 'break-word' }}>
                     <span style={{ color: directionColor(line.tone), fontWeight: 700, marginRight: 6, fontVariantNumeric: 'tabular-nums' }}>{line.value}</span>
@@ -2507,6 +2516,7 @@ function ChartAnalysisPanel({
   expertReads,
   multiTimeframe,
   direction = 'long',
+  onSelectTimeframe,
 }: {
   summary: ChartBoardSummary | null;
   market: AnalysisMarket;
@@ -2524,6 +2534,7 @@ function ChartAnalysisPanel({
   expertReads: ExpertRead[];
   multiTimeframe: TimeframeRow[];
   direction?: TradeDirection;
+  onSelectTimeframe: (timeframe: UnifiedChartTimeframe) => void;
 }) {
   const directionColor = (tone: 'ok' | 'warn' | 'error' | 'idle') =>
     (tone === 'ok' ? PIXEL.green : tone === 'error' ? PIXEL.red : tone === 'warn' ? PIXEL.gold : PIXEL.text);
@@ -2610,7 +2621,19 @@ function ChartAnalysisPanel({
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 6, marginTop: 8 }}>
               {multiTimeframe.filter((row) => row.summary != null).map((row) => (
                 // 칸 안을 반으로 나눈다 — 왼쪽은 봉·추세/신호, 오른쪽은 RSI·완료봉. 모든 칸이 같은 폭·같은 정렬을 쓴다.
-                <div key={row.key} data-testid={`mtf-cell-${row.key}`} style={{ minWidth: 0, padding: '7px 8px', border: `1px solid ${PIXEL.line}`, background: PIXEL.bg }}>
+                <button
+                  key={row.key}
+                  type="button"
+                  data-testid={`mtf-cell-${row.key}`}
+                  aria-pressed={row.key === timeframe}
+                  onClick={() => onSelectTimeframe(row.key as UnifiedChartTimeframe)}
+                  style={{
+                    minWidth: 0, width: '100%', padding: '7px 8px', cursor: 'pointer', textAlign: 'center',
+                    border: `1px solid ${row.key === timeframe ? PIXEL.gold : PIXEL.line}`,
+                    background: row.key === timeframe ? PIXEL.panelAlt : PIXEL.bg,
+                    color: 'inherit', font: 'inherit',
+                  }}
+                >
                   <p style={{ margin: 0, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 9.5, color: PIXEL.textMuted }}>{row.label}</p>
                   <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', alignItems: 'center', marginTop: 2 }}>
                     <p style={{ margin: 0, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 12, fontWeight: 700, color: row.summary!.trend === '상승' ? PIXEL.green : row.summary!.trend === '하락' ? PIXEL.red : PIXEL.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -2620,7 +2643,7 @@ function ChartAnalysisPanel({
                       {'RSI ' + (row.summary!.rsi14 == null ? '—' : row.summary!.rsi14.toFixed(1)) + ' · ' + formatChartPrice(row.summary!.latestClose, market)}
                     </p>
                   </div>
-                </div>
+                </button>
               ))}
             </div>
             ) : null}
