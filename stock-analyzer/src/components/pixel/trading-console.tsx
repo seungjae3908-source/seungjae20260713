@@ -727,7 +727,7 @@ export function TradingConsole({
         const response = await authorizedFetch(`/api/crypto/spot/tickers?markets=${encodeURIComponent(upbitMarket)}`, { cache: 'no-store', signal });
         if (!response.ok) return null;
         const body = await response.json() as { tickers?: Array<Record<string, unknown>> };
-        const row = (body.tickers ?? [])[0];
+        const row = (body.tickers ?? []).find((item) => String(item.market ?? '').toUpperCase() === upbitMarket.toUpperCase()) ?? null;
         if (!row) return null;
         const price = typeof row.price === 'number' ? row.price : null;
         const changePercent = typeof row.changePercent === 'number' ? row.changePercent : null;
@@ -738,7 +738,8 @@ export function TradingConsole({
         const response = await authorizedFetch(`/api/crypto/futures/tickers?symbol=${encodeURIComponent(symbol)}`, { cache: 'no-store', signal });
         if (!response.ok) return null;
         const body = await response.json() as { tickers?: Array<Record<string, unknown>> };
-        const row = (body.tickers ?? [])[0];
+        // 응답에 다른 심볼이 섞여 오면(비트겟 과거 오류: FIGHTUSDT → BTCUSDT) 현재 종목만 쓴다.
+        const row = (body.tickers ?? []).find((item) => String(item.symbol ?? '').toUpperCase() === symbol) ?? null;
         if (!row) return null;
         const price = typeof row.price === 'number' ? row.price : null;
         const changePercent = typeof row.changePercent === 'number'
@@ -1892,8 +1893,8 @@ export function TradingConsole({
             externalEvidence={{
               financials: financialEvidence,
               flow: flowEvidence,
-              newsCount: recentEvidence.newsTotal,
-              disclosureCount: recentEvidence.disclosureTotal,
+              newsCount: market === 'KR' || market === 'US' ? recentEvidence.newsTotal : null,
+              disclosureCount: market === 'KR' || market === 'US' ? recentEvidence.disclosureTotal : null,
               cautionKeywords: recentEvidence.cautionKeywords,
             }}
             newsEvidence={{

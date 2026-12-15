@@ -429,10 +429,19 @@ router.get('/crypto/futures/tickers', async (req, res) => {
   let requested = safeSymbol(req.query.symbol);
   if (requested && !/(USDT|USDC)$/.test(requested)) requested = `${requested}USDT`;
   try {
-    const loaded = await marketLastGood.load(`crypto:futures:tickers:${requested || 'ALL'}`, 5_000, () => fetchJson<any>(`${BITGET_BASE}/api/v2/mix/market/tickers?productType=${BITGET_PRODUCT_TYPE}${requested ? `&symbol=${encodeURIComponent(requested)}` : ''}`));
+    // 주의: 비트겟 /market/tickers 는 symbol 필터를 무시하고 다른 종목(BTCUSDT)을 돌려준다.
+    // (실측: ?symbol=FIGHTUSDT → BTCUSDT 44,250 응답 → 화면 현재가가 100만 배 틀림)
+    // 단일 종목은 /market/ticker 를 쓰고, 응답 심볼이 요청과 다르면 그 값을 쓰지 않는다.
+    const tickerUrl = requested
+      ? `${BITGET_BASE}/api/v2/mix/market/ticker?productType=${BITGET_PRODUCT_TYPE}&symbol=${encodeURIComponent(requested)}`
+      : `${BITGET_BASE}/api/v2/mix/market/tickers?productType=${BITGET_PRODUCT_TYPE}`;
+    const loaded = await marketLastGood.load(`crypto:futures:tickers:v2:${requested || 'ALL'}`, 5_000, () => fetchJson<any>(tickerUrl));
     const payload = loaded.value;
     if (String(payload?.code ?? '') !== '00000' || !Array.isArray(payload?.data)) throw new Error(`BITGET_${String(payload?.code ?? 'INVALID')}`);
-    const tickers = payload.data.map((item: any) => {
+    const rawRows = requested
+      ? payload.data.filter((item: any) => String(item?.symbol ?? '').toUpperCase() === requested)
+      : payload.data;
+    const tickers = rawRows.map((item: any) => {
       const changeRate24h = finite(item.change24h);
       const changePercent24h =
         changeRate24h == null ? null : changeRate24h * 100;
@@ -459,6 +468,7 @@ router.get('/crypto/futures/tickers', async (req, res) => {
         timestamp: finite(item.ts),
       };
     });
+    if (requested && tickers.length === 0) throw new Error(`BITGET_SYMBOL_NOT_FOUND:${requested}`);
     const now = new Date().toISOString();
     return res.json({
       ok: true,

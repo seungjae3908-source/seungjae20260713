@@ -112,8 +112,12 @@ export function buildComprehensiveOpinion(input: {
   const priceTextValue = priceText(livePrice);
   const distToSupport = support > 0 ? ((livePrice - support) / livePrice) * 100 : null;
   const distToResistance = resistance > 0 ? ((resistance - livePrice) / livePrice) * 100 : null;
+  // 현재가 대비 지지/저항 위치(부호 포함): 지지는 보통 음수, 저항은 양수.
+  const supportVsPrice = support > 0 ? ((support - livePrice) / livePrice) * 100 : null;
+  const resistanceVsPrice = resistance > 0 ? ((resistance - livePrice) / livePrice) * 100 : null;
   const rangeSpan = resistance - support;
   const positionInRange = rangeSpan > 0 ? ((livePrice - support) / rangeSpan) * 100 : null;
+  const positionOutOfRange = positionInRange != null && (positionInRange > 100 || positionInRange < 0);
 
   const verdictText = directionVerdictLabel(verdict.verdict, direction);
   const scoreText = `${verdict.score >= 0 ? '+' : ''}${verdict.score.toFixed(2)}`;
@@ -170,15 +174,15 @@ export function buildComprehensiveOpinion(input: {
       actionLabel = short ? '숏 비중 축소·청산 검토' : '비중 축소·손절 검토';
       actionTone = 'error';
       headline = hasAvg
-        ? `평단 ${avgText} 대비 ${pnlText} · 종합 ${verdictText}(가중 ${scoreText})로 ${short ? '숏에 불리' : '하락 우위'}입니다. 종가가 ${stopName} ${stopText} ${short ? '위' : '아래'}로 마감하면 손실 확대를 막기 위해 ${short ? '숏 청산' : '비중 축소·손절'} 검토가 필요한 자리입니다.`
-        : `종합 ${verdictText}(가중 ${scoreText})로 ${short ? '숏에 불리' : '하락 우위'}입니다. 종가가 ${stopName} ${stopText} ${short ? '위' : '아래'}로 마감하면 ${short ? '숏 청산' : '비중 축소·손절'} 검토가 필요한 자리입니다. (평단 미확인으로 손익은 계산하지 않습니다)`;
+        ? `평단 ${avgText} 대비 ${pnlText} · 1분~일봉 종합 ${verdictText}(가중 ${scoreText})입니다. 종가가 ${stopName} ${stopText} ${short ? '위' : '아래'}로 마감하면 손실 확대를 막기 위해 ${short ? '숏 청산' : '비중 축소·손절'} 검토가 필요한 자리입니다.`
+        : `1분~일봉 종합 ${verdictText}(가중 ${scoreText})입니다. 종가가 ${stopName} ${stopText} ${short ? '위' : '아래'}로 마감하면 ${short ? '숏 청산' : '비중 축소·손절'} 검토가 필요한 자리입니다. (평단 미확인으로 손익은 계산하지 않습니다)`;
     } else {
       action = 'wait';
       actionLabel = short ? '신규 숏 보류' : '신규 매수 보류';
       actionTone = 'error';
       headline = short
-        ? `종합 ${verdictText}(가중 ${scoreText})로 숏에 불리한 구간입니다. ${stopName} ${stopText} 위로 되돌아서기 전에는 신규 숏 진입을 보류하고, 종가가 다시 ${stopName} 아래로 마감하는지 기다리는 편이 안전합니다.`
-        : `종합 ${verdictText}(가중 ${scoreText})로 하락 우위입니다. ${stopName} ${stopText}가 무너진 흐름이라 신규 매수는 보류하고, 종가가 ${targetName} ${targetText} 위로 회복될 때까지 기다리는 편이 안전합니다.`;
+        ? `1분~일봉 종합 ${verdictText}(가중 ${scoreText})입니다. 저항 ${resistanceText} 위로 되돌아서기 전에는 신규 숏 진입을 보류하고, 종가가 다시 저항 ${resistanceText} 아래로 마감하는지 기다리는 편이 안전합니다.`
+        : `1분~일봉 종합 ${verdictText}(가중 ${scoreText})입니다. 지지 ${supportText} 아래로 내려간 흐름이라 신규 매수는 보류하고, 종가가 저항 ${resistanceText} 위로 회복될 때까지 기다리는 편이 안전합니다.`;
     }
   } else if (favorable) {
     if (isHolding) {
@@ -186,29 +190,29 @@ export function buildComprehensiveOpinion(input: {
         action = 'hold';
         actionLabel = short ? '숏 보유 유지' : '보유 유지';
         actionTone = 'ok';
-        headline = `종합 ${verdictText}(가중 ${scoreText}) · 현재 ${timeframeLabel} ${summary.trend}(${directionTrendNote(summary.trend, direction)})입니다. 평단 미확인으로 손익·추가매수 기준은 계산하지 않고, ${stopName} ${stopText} ${short ? '위' : '아래'} 종가 이탈을 ${short ? '청산' : '손절'} 기준으로 봅니다.`;
+        headline = `1분~일봉 종합 ${verdictText}(가중 ${scoreText}) · 현재 ${timeframeLabel} ${summary.trend}(${directionTrendNote(summary.trend, direction)})입니다. 평단 미확인으로 손익·추가매수 기준은 계산하지 않고, ${stopName} ${stopText} ${short ? '위' : '아래'} 종가 이탈을 ${short ? '청산' : '손절'} 기준으로 봅니다.`;
       } else if (positionPnl != null && positionPnl < 0) {
         action = 'buy';
         actionLabel = short ? '숏 유지 · 추가 숏 검토' : '보유 · 추가매수 검토';
         actionTone = 'ok';
         headline = short
-          ? `평단 ${avgText} 대비 ${pnlText} 구간이고 종합 ${verdictText}(가중 ${scoreText})로 숏에 유리합니다. ${stopName} ${stopText} 아래에서 반등이 꺾이면 분할 추가 숏 검토 구간이고, 종가가 ${stopName} 위로 마감하면 숏 청산 검토입니다.`
-          : `평단 ${avgText} 대비 ${pnlText} 구간이고 종합 ${verdictText}(가중 ${scoreText})입니다. ${stopName} ${stopText} 위에서 반등이 확인되면 평단을 낮추는 분할 추가매수 검토 구간이고, 종가가 ${stopName} ${stopText} 아래로 마감하면 손절·비중 축소 검토입니다.`;
+          ? `평단 ${avgText} 대비 ${pnlText} 구간이고 1분~일봉 종합 ${verdictText}(가중 ${scoreText})입니다. 저항 ${resistanceText} 아래에서 반등이 꺾이면 분할 추가 숏 검토 구간이고, 종가가 저항 ${resistanceText} 위로 마감하면 숏 청산 검토입니다.`
+          : `평단 ${avgText} 대비 ${pnlText} 구간이고 1분~일봉 종합 ${verdictText}(가중 ${scoreText})입니다. 지지 ${supportText} 위에서 반등이 확인되면 평단을 낮추는 분할 추가매수 검토 구간이고, 종가가 지지 ${supportText} 아래로 마감하면 손절·비중 축소 검토입니다.`;
       } else {
         action = 'hold';
         actionLabel = short ? '숏 보유 유지' : '보유 유지';
         actionTone = 'ok';
         headline = short
-          ? `평단 ${avgText} 대비 ${pnlText} 이익 구간 · 종합 ${verdictText}(가중 ${scoreText})입니다. 하락 추세가 유지되는 동안 숏 보유 유지, ${targetName} ${targetText} 부근에서 일부 청산을 검토합니다.`
-          : `평단 ${avgText} 대비 ${pnlText} 이익 구간 · 종합 ${verdictText}(가중 ${scoreText})입니다. 추세가 유지되는 동안 보유 유지, ${targetName} ${targetText} 돌파 실패 시 일부 차익 실현을 검토합니다.`;
+          ? `평단 ${avgText} 대비 ${pnlText} 이익 구간 · 1분~일봉 종합 ${verdictText}(가중 ${scoreText})입니다. 하락 추세가 유지되는 동안 숏 보유 유지, 지지 ${supportText} 부근에서 일부 청산을 검토합니다.`
+          : `평단 ${avgText} 대비 ${pnlText} 이익 구간 · 1분~일봉 종합 ${verdictText}(가중 ${scoreText})입니다. 추세가 유지되는 동안 보유 유지, 저항 ${resistanceText} 돌파 실패 시 일부 차익 실현을 검토합니다.`;
       }
     } else if (overheated) {
       action = 'wait';
       actionLabel = short ? '반등 대기' : '눌림 대기';
       actionTone = 'warn';
       headline = short
-        ? `종합 ${verdictText}(가중 ${scoreText})이지만 RSI ${rsi!.toFixed(1)}로 과매도 구간입니다. ${stopName} ${stopText} 부근까지 반등이 나오면 분할 숏 진입 검토, 지금 추격 숏은 피하는 구간입니다.`
-        : `종합 ${verdictText}(가중 ${scoreText})이지만 RSI ${rsi!.toFixed(1)}로 과열 구간입니다. ${stopName} ${stopText} 부근까지 눌림이 오면 분할 매수 검토, 지금 추격 매수는 피하는 구간입니다.`;
+        ? `1분~일봉 종합 ${verdictText}(가중 ${scoreText}) · RSI ${rsi!.toFixed(1)}로 과매도 구간입니다. 저항 ${resistanceText} 부근까지 반등이 나오면 분할 숏 진입 검토, 지금 추격 숏은 피하는 구간입니다.`
+        : `1분~일봉 종합 ${verdictText}(가중 ${scoreText}) · RSI ${rsi!.toFixed(1)}로 과열 구간입니다. 지지 ${supportText} 부근까지 눌림이 오면 분할 매수 검토, 지금 추격 매수는 피하는 구간입니다.`;
     } else {
       action = 'buy';
       actionLabel = short
@@ -216,7 +220,7 @@ export function buildComprehensiveOpinion(input: {
         : (strong ? '분할 매수 검토' : '소액 분할 매수 검토');
       actionTone = 'ok';
       const targetCaution = nearTarget
-        ? (short ? ` ${targetName} ${targetText}가 가까워 추가 하락 확인 전 추격은 주의.` : ` ${targetName} ${targetText}가 가까워 돌파 확인 전 추격은 주의.`)
+        ? (short ? ` 지지 ${supportText} 부근이라 추가 하락 확인 전 추격은 주의.` : ` 저항 ${resistanceText} 부근이라 돌파 확인 전 추격은 주의.`)
         : '';
       headline = short
         ? `1분~일봉 종합 ${verdictText}(가중 ${scoreText}) · 현재 ${timeframeLabel} ${summary.trend} · 숏 신호 ${signalText}. ${stopName} ${stopText} 아래에서 분할 숏 진입 검토가 가능한 구간이고, 종가가 ${stopName} ${stopText} 위로 마감하면 무효화(손절 기준)입니다.${targetCaution}`
@@ -228,9 +232,9 @@ export function buildComprehensiveOpinion(input: {
     actionTone = 'warn';
     headline = isHolding
       ? (hasAvg
-        ? `평단 ${avgText} 대비 ${pnlText} · 종합 ${verdictText}(혼조)입니다. 추가매수는 ${stopName} ${stopText} 확인 전까지 보류하고, ${targetName} ${targetText} 돌파 또는 ${stopName} ${stopText} 이탈 중 먼저 오는 신호를 따릅니다.`
-        : `종합 ${verdictText}(혼조)입니다. 평단 미확인으로 손익은 계산하지 않고, ${stopName} ${stopText} ~ ${targetName} ${targetText} 사이에서 방향 확인 전까지 보유 유지·관망이 우선입니다.`)
-      : `시간봉 방향이 엇갈려 종합 ${verdictText}(가중 ${scoreText})입니다. ${supportText} ~ ${resistanceText} 사이에서 돌파 또는 이탈이 확인되기 전까지 신규 진입은 관망이 우선입니다.`;
+        ? `평단 ${avgText} 대비 ${pnlText} · 1분~일봉 종합 ${verdictText}(가중 ${scoreText})입니다. ${short ? '추가 숏은' : '추가매수는'} ${stopName} ${stopText} 확인 전까지 보류하고, ${targetName} ${targetText} 돌파 또는 ${stopName} ${stopText} 이탈 중 먼저 오는 신호를 따릅니다.`
+        : `1분~일봉 종합 ${verdictText}(가중 ${scoreText})입니다. 평단 미확인으로 손익은 계산하지 않고, ${stopName} ${stopText} ~ ${targetName} ${targetText} 사이에서 방향 확인 전까지 보유 유지·관망이 우선입니다.`)
+      : `시간봉 방향이 엇갈려 1분~일봉 종합 ${verdictText}(가중 ${scoreText})입니다. ${supportText} ~ ${resistanceText} 사이에서 돌파 또는 이탈이 확인되기 전까지 신규 진입은 관망이 우선입니다.`;
   }
 
   // --- 근거 줄 ----------------------------------------------------------
@@ -263,17 +267,23 @@ export function buildComprehensiveOpinion(input: {
 
   const rangeRead = positionInRange == null
     ? `현재가 ${priceTextValue}`
-    : positionInRange >= 80
-      ? `범위 상단 ${positionInRange.toFixed(0)}%. ${short ? `${targetName} ${targetText} 바로 위라 추가 하락이 나오면 청산 기준이 명확한 자리입니다.` : `${targetName} ${targetText} 바로 아래라 돌파 시 추세 연장, 막히면 되돌림이 나오는 자리입니다.`}`
-      : positionInRange <= 20
-        ? `범위 하단 ${positionInRange.toFixed(0)}%. ${short ? `${stopName} ${stopText} 바로 아래라 반등이 나오면 숏 손절 기준이 명확한 자리입니다.` : `${stopName} ${stopText} 바로 위라 이탈하면 손절 기준이 명확한 자리입니다.`}`
-        : `범위 중간 ${positionInRange.toFixed(0)}%. ${supportText} ~ ${resistanceText} 사이입니다.`;
+    : positionOutOfRange
+      ? `현재가가 지지~저항 범위 밖에 있습니다(저항 ${resistanceText} / 지지 ${supportText} 기준). 시세와 봉 기준이 다른지 확인이 필요합니다.`
+      : positionInRange >= 80
+        ? `범위 상단 ${positionInRange.toFixed(0)}%. ${short ? `지지 ${supportText} 바로 위라 추가 하락이 나오면 청산 기준이 명확한 자리입니다.` : `저항 ${resistanceText} 바로 아래라 돌파 시 추세 연장, 막히면 되돌림이 나오는 자리입니다.`}`
+        : positionInRange <= 20
+          ? `범위 하단 ${positionInRange.toFixed(0)}%. ${short ? `저항 ${resistanceText} 바로 아래라 반등이 나오면 숏 손절 기준이 명확한 자리입니다.` : `지지 ${supportText} 바로 위라 이탈하면 손절 기준이 명확한 자리입니다.`}`
+          : `범위 중간 ${positionInRange.toFixed(0)}%. ${supportText} ~ ${resistanceText} 사이입니다.`;
   lines.push({
     key: 'range',
     label: '지지~저항 위치',
-    value: positionInRange == null ? priceTextValue : `${positionInRange.toFixed(0)}%`,
-    read: `현재가 ${priceTextValue} · 지지 ${supportText}${distToSupport != null ? ` (${pctText(distToSupport)})` : ''} · 저항 ${resistanceText}${distToResistance != null ? ` (${pctText(distToResistance)})` : ''}. ${rangeRead}`,
-    tone: 'idle',
+    value: positionInRange == null
+      ? priceTextValue
+      : positionOutOfRange
+        ? (positionInRange! > 100 ? '저항 위' : '지지 아래')
+        : `${positionInRange.toFixed(0)}%`,
+    read: `현재가 ${priceTextValue} · 지지 ${supportText}${supportVsPrice != null ? ` (${pctText(supportVsPrice)})` : ''} · 저항 ${resistanceText}${resistanceVsPrice != null ? ` (${pctText(resistanceVsPrice)})` : ''}. ${rangeRead}`,
+    tone: positionOutOfRange ? 'warn' : 'idle',
   });
 
   const financials = input.evidence?.financials ?? null;

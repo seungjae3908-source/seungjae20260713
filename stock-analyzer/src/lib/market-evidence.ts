@@ -280,7 +280,7 @@ export function extractKrFlow(payload: unknown): FlowEvidence | null {
   const date = textOf(latest.date) ?? null;
   return {
     label: '투자자 수급(최근)',
-    value: `외국인 ${signedCount(foreign)} · 기관 ${signedCount(institution)}`,
+    value: `외국인 순매매 ${signedCount(foreign)} · 기관 순매매 ${signedCount(institution)}`,
     read: `${date ? `${date} 기준 · ` : ''}네이버 금융 공개 표의 순매매 값입니다. 방향 점수에는 넣지 않고 참고로만 표시합니다.`,
     tone: 'idle',
   };
