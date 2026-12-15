@@ -229,11 +229,6 @@ const EMPTY_MARKETS: Record<MarketKey, boolean> = {
 
 const SIGNAL_LABEL: Record<ChartBoardSignal, string> = { WATCH: '관찰', HOLD: '유지', EXIT: '이탈' };
 const SIGNAL_TONE: Record<ChartBoardSignal, 'ok' | 'warn' | 'idle'> = { WATCH: 'idle', HOLD: 'ok', EXIT: 'warn' };
-const PATTERN_STATUS_LABEL: Record<'candidate' | 'confirmed' | 'invalidated', string> = {
-  candidate: '형성 중',
-  confirmed: '확인됨',
-  invalidated: '무효',
-};
 function exchangesForMarkets(
   marketEnabled: Record<MarketKey, boolean>,
   broker: { domestic_stock: 'kiwoom' | 'toss'; us_stock: 'kiwoom' },
@@ -292,6 +287,41 @@ export function quoteAgeLabel(stampMs: number | null, intradayAlways: boolean, m
   }
   if (ageMin < 60) return intradayAlways || ageMin >= 5 ? `시세 ${ageMin}분 전` : null;
   return `시세 ${ageHours}시간 전`;
+}
+
+/**
+ * 분석실 '내 보유종목' — 계좌에 연결된 실제 보유(읽기 전용)만 보여준다.
+ * 값이 없으면 만들지 않고 그 칸을 비운다(평단가 미확인은 미확인으로 표시).
+ */
+type FloorHolding = {
+  id?: string;
+  provider?: string;
+  market: string;
+  symbol: string;
+  displayName?: string;
+  quantity: number | null;
+  averageEntryPrice: number | null;
+  ownership?: string;
+};
+const FLOOR_HOLDING_PROVIDERS = ['upbit', 'bitget', 'kiwoom', 'toss'] as const;
+function holdingAnalysisMarket(row: FloorHolding): AnalysisMarket {
+  if (row.market === 'UPBIT' || row.market === 'BITGET' || row.market === 'US') return row.market;
+  return 'KR';
+}
+function holdingLaneId(row: FloorHolding): LaneId {
+  if (row.market === 'UPBIT') return 'SPOT';
+  if (row.market === 'BITGET') return 'FUTURES';
+  if (row.market === 'US') return 'US';
+  return 'KR';
+}
+function holdingLaneSymbol(row: FloorHolding): string {
+  const raw = row.symbol.trim().toUpperCase();
+  if (row.market === 'UPBIT') return raw.includes('-') ? raw : `KRW-${raw}`;
+  if (row.market === 'BITGET') {
+    const compact = raw.replace(/[-_/]/g, '');
+    return /(USDT|USDC)$/u.test(compact) ? compact : `${compact}USDT`;
+  }
+  return raw;
 }
 
 export function TradingConsole({
@@ -376,10 +406,11 @@ export function TradingConsole({
     queryKey: ['unified-chart-data', market, currentSymbol.symbol, timeframe],
     queryFn: ({ signal }) => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe, signal }),
     enabled: Boolean(currentSymbol.symbol),
-    staleTime: 15_000,
-    // 갱신 주기: 분·시간봉 15초, 일봉 60초. 모든 봉이 "1분마다 갱신" 요구보다 빠르거나 같다.
+    staleTime: 5_000,
+    // 갱신 주기: 분·시간봉 6초, 일봉 30초. 서버 쪽 캔들 캐시(코인 8초 TTL + 90초 SWR,
+    // 주식 디스크 캐시 2분)를 그대로 쓰므로 공급자 호출은 늘지 않는다.
     // 화면의 '갱신' 표시는 실제 응답 시각(dataUpdatedAt)을 그대로 쓴다(최신인 척하지 않는다).
-    refetchInterval: timeframe === '1D' ? 60_000 : 15_000,
+    refetchInterval: timeframe === '1D' ? 30_000 : 6_000,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
     // 서버 재기동·일시적 연결 끊김 한 번으로 차트가 사라지지 않게 한 번 더 시도한다.
@@ -440,16 +471,40 @@ export function TradingConsole({
     retry: 1,
   });
 
+  // 분석실 전용: 계좌에 연결된 내 보유종목 전체(평단가 포함, 읽기 전용).
+  // 공급자 4곳을 각각 읽어 실패한 곳은 조용히 건너뛴다(다른 곳 보유는 그대로 표시).
+  const holdingsQuery = useQuery({
+    queryKey: ['floor-live-holdings'],
+    enabled: variant === 'office',
+    staleTime: 60_000,
+    refetchInterval: 120_000,
+    refetchOnWindowFocus: true,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const results = await Promise.allSettled(FLOOR_HOLDING_PROVIDERS.map(async (provider) => {
+        const response = await authorizedFetch(`/api/trade-automation/holdings?accountMode=live&origin=automatic&provider=${provider}`, { cache: 'no-store', signal });
+        if (!response.ok) throw new Error('HOLDINGS_UNAVAILABLE');
+        const body = await response.json() as { items?: FloorHolding[] };
+        return Array.isArray(body.items) ? body.items : [];
+      }));
+      return results.flatMap((result) => (result.status === 'fulfilled' ? result.value : []));
+    },
+  });
+  const floorHoldings = variant === 'office' ? (holdingsQuery.data ?? []) : [];
+  const currentHolding = floorHoldings.find((row) => holdingLaneId(row) === laneId
+    && symbolKey(holdingLaneSymbol(row)) === symbolKey(currentSymbol.symbol)) ?? null;
+
   /**
-   * 실시간 현재가 — 봉 마감과 무관하게 10초마다 새로 받는다(4시장 모두).
+   * 실시간 현재가 — 봉 마감과 무관하게 5초마다 새로 받는다(4시장 모두).
    * 차트(봉)는 확정봉 기준이라 늦을 수 있어, '지금 얼마인지'는 시세 API로 따로 보여준다.
    * 값이 오래됐으면(장 마감·공급자 지연) 나이를 그대로 적는다(최신인 척하지 않는다).
    */
   const quoteQuery = useQuery({
     queryKey: ['floor-live-quote', market, currentSymbol.symbol],
     enabled: Boolean(currentSymbol.symbol),
-    staleTime: 5_000,
-    refetchInterval: 10_000,
+    staleTime: 4_000,
+    // 현재가 갱신 5초 — 종목 1개 시세만 읽어 공급자 호출 부담이 작다.
+    refetchInterval: 5_000,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
     retry: 1,
@@ -686,8 +741,8 @@ export function TradingConsole({
     queryKey: ['floor-mtf', market, currentSymbol.symbol, '5m'],
     queryFn: async ({ signal }) => { await staggerDelay('5m'); return serializeMtfFetch(() => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '5m', signal, timeoutMs: 12_000, hedge: false })); },
     enabled: mtfEnabledFor('5m'),
-    staleTime: 60_000,
-    refetchInterval: 60_000,
+    staleTime: 25_000,
+    refetchInterval: 30_000,
     refetchOnWindowFocus: true,
     retry: 0,
   });
@@ -695,9 +750,9 @@ export function TradingConsole({
     queryKey: ['floor-mtf', market, currentSymbol.symbol, '1m'],
     queryFn: async ({ signal }) => { await staggerDelay('1m'); return serializeMtfFetch(() => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '1m', signal, timeoutMs: 12_000, hedge: false })); },
     enabled: mtfEnabledFor('1m'),
-    staleTime: 30_000,
-    // 다른 시간봉도 1분 주기로 맞춘다(대표 지시: 분봉·시간봉·일봉 모두 1분마다 갱신).
-    refetchInterval: 60_000,
+    staleTime: 25_000,
+    // 다른 시간봉도 메인 차트와 같은 흐름으로 갱신한다(서버 캐시를 쓰므로 공급자 호출은 늘지 않는다).
+    refetchInterval: 30_000,
     refetchOnWindowFocus: true,
     retry: 0,
   });
@@ -705,8 +760,8 @@ export function TradingConsole({
     queryKey: ['floor-mtf', market, currentSymbol.symbol, '15m'],
     queryFn: async ({ signal }) => { await staggerDelay('15m'); return serializeMtfFetch(() => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '15m', signal, timeoutMs: 12_000, hedge: false })); },
     enabled: mtfEnabledFor('15m'),
-    staleTime: 60_000,
-    refetchInterval: 60_000,
+    staleTime: 25_000,
+    refetchInterval: 30_000,
     refetchOnWindowFocus: true,
     retry: 0,
   });
@@ -714,8 +769,8 @@ export function TradingConsole({
     queryKey: ['floor-mtf', market, currentSymbol.symbol, '4H'],
     queryFn: async ({ signal }) => { await staggerDelay('4H'); return serializeMtfFetch(() => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '4H', signal, timeoutMs: 12_000, hedge: false })); },
     enabled: mtfEnabledFor('4H'),
-    staleTime: 60_000,
-    refetchInterval: 60_000,
+    staleTime: 25_000,
+    refetchInterval: 30_000,
     refetchOnWindowFocus: true,
     retry: 0,
   });
@@ -723,8 +778,8 @@ export function TradingConsole({
     queryKey: ['floor-mtf', market, currentSymbol.symbol, '1H'],
     queryFn: async ({ signal }) => { await staggerDelay('1H'); return serializeMtfFetch(() => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '1H', signal, timeoutMs: 12_000, hedge: false })); },
     enabled: mtfEnabledFor('1H'),
-    staleTime: 60_000,
-    refetchInterval: 60_000,
+    staleTime: 25_000,
+    refetchInterval: 30_000,
     refetchOnWindowFocus: true,
     retry: 0,
   });
@@ -732,8 +787,8 @@ export function TradingConsole({
     queryKey: ['floor-mtf', market, currentSymbol.symbol, '1D'],
     queryFn: async ({ signal }) => { await staggerDelay('1D'); return serializeMtfFetch(() => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '1D', signal, timeoutMs: 12_000, hedge: false })); },
     enabled: mtfEnabledFor('1D'),
-    staleTime: 60_000,
-    refetchInterval: 60_000,
+    staleTime: 25_000,
+    refetchInterval: 30_000,
     refetchOnWindowFocus: true,
     retry: 0,
   });
@@ -801,9 +856,10 @@ export function TradingConsole({
     [indicatorResult],
   );
   // 지지선·저항선 — 실제 스윙 피벗에서 계산하고, 캔들이 갱신될 때마다 다시 계산한다.
+  // 가장 가까운 지지 1개·저항 1개만 그린다(대표 지시: 선이 겹쳐 차트가 지저분해지지 않게).
   const supportResistance = useMemo(
     () => (showSupportResistance && candles.length >= 10
-      ? computeSupportResistance(candles)
+      ? computeSupportResistance(candles, { maxLevels: 1 })
       : { supports: [], resistances: [], tolerance: null }),
     [candles, showSupportResistance],
   );
@@ -1410,13 +1466,14 @@ export function TradingConsole({
 
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 8, padding: '6px 8px', borderTop: `1px solid ${PIXEL.line}`, fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted, textAlign: 'center' }}>
           <span style={{ color: PIXEL.text }}>{currentSymbol.name} · {currentSymbol.symbol}</span>
-          <span>{formatChartPrice(latest?.close, market)}</span>
           {liveQuote?.price != null ? (
             <span>
-              현재가 <span style={{ color: PIXEL.text }}>{formatChartPrice(liveQuote.price, market)}</span>
+              현재가 <span style={{ color: PIXEL.text, fontVariantNumeric: 'tabular-nums' }}>{formatChartPrice(liveQuote.price, market)}</span>
               {liveQuote.ageLabel ? <span style={{ color: PIXEL.gold }}> · {liveQuote.ageLabel}</span> : null}
             </span>
-          ) : null}
+          ) : (
+            <span>최근 봉 종가 <span style={{ color: PIXEL.text, fontVariantNumeric: 'tabular-nums' }}>{formatChartPrice(latest?.close, market)}</span></span>
+          )}
           <span style={{ color: changePercent == null ? PIXEL.textMuted : changePercent >= 0 ? PIXEL.green : PIXEL.red }}>
             직전 봉 대비 {formatChartPercent(changePercent)}
           </span>
@@ -1490,6 +1547,52 @@ export function TradingConsole({
       {/* 연구소 탭: 종합분석 → 실시간분석 (전광판·캐릭터 평면도 제거) */}
       {variant === 'office' ? (
         <>
+          {/* 분석실 = 내 보유종목 전체(평단가 포함). 트레이딩 탭에는 넣지 않는다. */}
+          {floorHoldings.length > 0 ? (
+            <div
+              data-testid="office-my-holdings"
+              style={{
+                display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 6,
+                padding: '6px 8px', border: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt,
+                fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted, textAlign: 'center',
+              }}
+            >
+              <span style={{ fontWeight: 700, color: PIXEL.gold }}>내 보유종목</span>
+              {floorHoldings.map((row) => {
+                const rowLane = holdingLaneId(row);
+                const rowSymbol = holdingLaneSymbol(row);
+                const active = rowLane === laneId && symbolKey(rowSymbol) === symbolKey(currentSymbol.symbol);
+                const rowMarket = holdingAnalysisMarket(row);
+                return (
+                  <button
+                    key={`${row.provider ?? ''}:${row.market}:${row.symbol}`}
+                    type="button"
+                    data-testid="office-holding-chip"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setLaneId(rowLane);
+                      setSymbols((prev) => ({ ...prev, [rowLane]: { symbol: rowSymbol, name: row.displayName?.trim() || rowSymbol } }));
+                      setSymbolInput(rowSymbol);
+                    }}
+                    style={{
+                      minHeight: 26, padding: '2px 8px', cursor: 'pointer',
+                      border: `1px solid ${active ? PIXEL.gold : PIXEL.line}`,
+                      background: active ? PIXEL.bg : 'transparent',
+                      color: active ? PIXEL.gold : PIXEL.text,
+                      fontFamily: PIXEL_MONO, fontSize: 10.5, textAlign: 'center',
+                    }}
+                  >
+                    <span>{row.displayName?.trim() || row.symbol}</span>
+                    {' · '}
+                    <span style={{ color: PIXEL.text, fontVariantNumeric: 'tabular-nums' }}>
+                      평단 {row.averageEntryPrice == null ? '미확인' : formatChartPrice(row.averageEntryPrice, rowMarket)}
+                    </span>
+                    {row.quantity != null ? <span> · {row.quantity}</span> : null}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
           <LivePicksStrip market={market} />
           <LiveAgentConsole
             market={market}
@@ -1501,6 +1604,7 @@ export function TradingConsole({
             session={session}
             lastUpdatedLabel={lastUpdatedLabel}
             liveQuote={liveQuote}
+            holding={currentHolding}
           />
           <ChartAnalysisPanel
             summary={summary}
@@ -1515,6 +1619,7 @@ export function TradingConsole({
             volumeRatioMissing={latestVolumeMissing}
             session={session}
             lastUpdatedLabel={lastUpdatedLabel}
+            livePrice={liveQuote?.price ?? null}
             expertReads={expertReads}
             multiTimeframe={multiTimeframe}
           />
@@ -1669,8 +1774,8 @@ function LivePicksStrip({ market }: { market: AnalysisMarket }) {
   const lane = market === 'KR' ? 'KR' : market === 'US' ? 'US' : market === 'UPBIT' ? 'SPOT' : 'FUTURES';
   const picksQuery = useQuery({
     queryKey: ['floor-live-picks', lane],
-    staleTime: 60_000,
-    refetchInterval: 60_000,
+    staleTime: 25_000,
+    refetchInterval: 30_000,
     refetchOnWindowFocus: true,
     retry: 1,
     queryFn: async ({ signal }): Promise<{ picks: Array<Record<string, unknown>>; dataStatus: string; note: string | null } | null> => {
@@ -1750,6 +1855,7 @@ function LiveAgentConsole({
   session,
   lastUpdatedLabel,
   liveQuote,
+  holding,
 }: {
   market: AnalysisMarket;
   lines: AgentFeedLine[];
@@ -1760,6 +1866,7 @@ function LiveAgentConsole({
   session: MarketSession;
   lastUpdatedLabel: string;
   liveQuote: { price: number | null; changePercent: number | null; updatedAt: string | null; ageLabel: string | null } | null;
+  holding?: FloorHolding | null;
 }) {
   // AI 해설 상태는 사실만 표시한다(모델/공급자 미확인 시 '—', 추정 금지).
   const aiStatusLabel = ai.status === 'loading'
@@ -1833,19 +1940,27 @@ function LiveAgentConsole({
             </span>
           ) : null}
           <span>{session.open === false ? `${session.label} · 마지막 봉 기준` : statusText}</span>
-          <span>갱신 <span style={{ color: PIXEL.text }}>{lastUpdatedLabel}</span></span>
+          <span>갱신 <span style={{ color: PIXEL.text, fontVariantNumeric: 'tabular-nums' }}>{lastUpdatedLabel}</span></span>
+          <span>직전봉 <span style={{ color: summary?.changePercent == null ? PIXEL.text : (summary.changePercent >= 0 ? PIXEL.green : PIXEL.red), fontVariantNumeric: 'tabular-nums' }}>{summary ? formatChartPercent(summary.changePercent) : '—'}</span></span>
+          <span>RSI14 <span style={{ color: PIXEL.text, fontVariantNumeric: 'tabular-nums' }}>{summary?.rsi14 == null ? '—' : summary.rsi14.toFixed(1)}</span></span>
+          {/* 완료봉 표시는 뺐고 그 자리에 현재가를 둔다(대표 지시). */}
           <span>
             현재가{' '}
-            <span style={{ color: PIXEL.text }}>
+            <span style={{ color: PIXEL.text, fontVariantNumeric: 'tabular-nums' }}>
               {liveQuote?.price != null
                 ? formatChartPrice(liveQuote.price, market)
                 : summary ? formatChartPrice(summary.latestClose, market) : '—'}
             </span>
             {liveQuote?.ageLabel ? <span style={{ color: PIXEL.gold }}> · {liveQuote.ageLabel}</span> : null}
           </span>
-          <span>직전봉 <span style={{ color: summary?.changePercent == null ? PIXEL.text : (summary.changePercent >= 0 ? PIXEL.green : PIXEL.red) }}>{summary ? formatChartPercent(summary.changePercent) : '—'}</span></span>
-          <span>RSI14 <span style={{ color: PIXEL.text }}>{summary?.rsi14 == null ? '—' : summary.rsi14.toFixed(1)}</span></span>
-          <span>완료봉 <span style={{ color: PIXEL.text }}>{summary ? `${summary.closedCandles}개` : '—'}</span></span>
+          {/* 내 보유 중이면 계좌의 실제 평단가를 그대로 보여준다(값이 없으면 표시하지 않는다). */}
+          {holding && holding.averageEntryPrice != null ? (
+            <span>
+              내 평단{' '}
+              <span style={{ color: PIXEL.text, fontVariantNumeric: 'tabular-nums' }}>{formatChartPrice(holding.averageEntryPrice, market)}</span>
+              {holding.quantity != null ? <span> · 수량 {holding.quantity}</span> : null}
+            </span>
+          ) : null}
           <PixelChip tone={aiStatusTone}>{aiStatusLabel}</PixelChip>
         </div>
 
@@ -1902,6 +2017,7 @@ function ChartAnalysisPanel({
   volumeRatioMissing,
   session,
   lastUpdatedLabel,
+  livePrice,
   expertReads,
   multiTimeframe,
 }: {
@@ -1917,6 +2033,7 @@ function ChartAnalysisPanel({
   volumeRatioMissing: boolean;
   session: MarketSession;
   lastUpdatedLabel: string;
+  livePrice: number | null;
   expertReads: ExpertRead[];
   multiTimeframe: TimeframeRow[];
 }) {
@@ -1967,8 +2084,9 @@ function ChartAnalysisPanel({
           <>
             <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'baseline', gap: 8, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted }}>
               <span style={{ color: PIXEL.text }}>{displayName} · {symbol}</span>
-              <span>{formatChartPrice(summary.latestClose, market)}</span>
-              <span style={{ color: changeTone }}>직전 봉 대비 {formatChartPercent(summary.changePercent)}</span>
+              {/* 현재가 — 실시간 시세가 있으면 그 값을 쓰고, 없을 때만 마지막 봉 종가를 쓴다. */}
+              <span style={{ fontVariantNumeric: 'tabular-nums' }}>현재가 {formatChartPrice(livePrice ?? summary.latestClose, market)}</span>
+              <span style={{ color: changeTone, fontVariantNumeric: 'tabular-nums' }}>직전 봉 대비 {formatChartPercent(summary.changePercent)}</span>
               <span>{TIMEFRAME_LABELS[timeframe]}</span>
               {/* 데이터 부족·정상 문구는 쓰지 않는다 — 실제 값이 있는 항목만 보여준다. */}
               {staleBecauseClosed || (dataStatus !== 'ok' && dataStatus !== 'insufficient') ? <span>{statusLabelText}</span> : null}
@@ -1989,7 +2107,8 @@ function ChartAnalysisPanel({
                 tone={summary.bias === 'bullish' ? PIXEL.green : summary.bias === 'bearish' ? PIXEL.red : undefined}
               />
               <Tile label="신호" value={SIGNAL_LABEL[summary.signal]} note={`${summary.signal} · 규칙 기반`} />
-              <Tile label="완료 봉" value={`${summary.closedCandles}개`} note={TIMEFRAME_LABELS[timeframe]} />
+              {/* 완료 봉 칸은 뺐다 — 그 자리에 현재가를 둔다(대표 지시). */}
+              <Tile label="현재가" value={formatChartPrice(livePrice ?? summary.latestClose, market)} note={TIMEFRAME_LABELS[timeframe]} />
               <Tile label="지지 참고" value={formatChartPrice(summary.support, market)} note="최근 저점 기준" />
               <Tile label="저항 참고" value={formatChartPrice(summary.resistance, market)} note="최근 고점 기준" />
             </div>
@@ -1998,7 +2117,6 @@ function ChartAnalysisPanel({
               {summary.rsi14 != null ? <span>RSI14 <span style={{ color: PIXEL.text }}>{summary.rsi14.toFixed(1)}</span></span> : null}
               {summary.macdHistogram != null ? <span>MACD hist <span style={{ color: summary.macdHistogram >= 0 ? PIXEL.green : PIXEL.red }}>{signedText(summary.macdHistogram)}</span></span> : null}
               {!volumeRatioMissing && summary.volumeRatio20 != null ? <span>거래량(20) <span style={{ color: PIXEL.text }}>{ratioText(summary.volumeRatio20)}</span></span> : null}
-              {summary.pattern ? <span>패턴 <span style={{ color: PIXEL.text }}>{summary.pattern.label + ' · ' + PATTERN_STATUS_LABEL[summary.pattern.status] + ' · ' + (summary.pattern.bias === 'bullish' ? '상승' : '하락')}</span></span> : null}
             </div>
 
             {/* 전 시간봉 종합판정 — 1분·5분·15분·1시간·4시간·일봉을 합쳐 하나로 판정한다. */}
@@ -2030,8 +2148,8 @@ function ChartAnalysisPanel({
                     <p style={{ margin: 0, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 12, fontWeight: 700, color: row.summary!.trend === '상승' ? PIXEL.green : row.summary!.trend === '하락' ? PIXEL.red : PIXEL.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {row.summary!.trend + ' · ' + SIGNAL_LABEL[row.summary!.signal]}
                     </p>
-                    <p style={{ margin: 0, paddingLeft: 6, borderLeft: `1px solid ${PIXEL.line}`, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 9, color: PIXEL.textMuted }}>
-                      {'RSI ' + (row.summary!.rsi14 == null ? '—' : row.summary!.rsi14.toFixed(1)) + ' · 완료 ' + row.summary!.closedCandles + '봉'}
+                    <p style={{ margin: 0, paddingLeft: 6, borderLeft: `1px solid ${PIXEL.line}`, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 9, color: PIXEL.textMuted, fontVariantNumeric: 'tabular-nums', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {'RSI ' + (row.summary!.rsi14 == null ? '—' : row.summary!.rsi14.toFixed(1)) + ' · ' + formatChartPrice(row.summary!.latestClose, market)}
                     </p>
                   </div>
                 </div>
@@ -2081,7 +2199,7 @@ function Tile({
   return (
     <div style={{ minWidth: 0, padding: '7px 8px', border: `1px solid ${PIXEL.line}`, background: PIXEL.bg, textAlign: 'center' }}>
       <p style={{ margin: 0, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 9.5, letterSpacing: '0.04em', color: PIXEL.textMuted }}>{label}</p>
-      <p style={{ margin: '2px 0 0', textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 13, fontWeight: 700, color: tone ?? PIXEL.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+      <p style={{ margin: '2px 0 0', textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 13, fontWeight: 700, color: tone ?? PIXEL.text, fontVariantNumeric: 'tabular-nums', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
         {value}
       </p>
       <p style={{ margin: '1px 0 0', textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 9, color: PIXEL.textMuted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{note}</p>

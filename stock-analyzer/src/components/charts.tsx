@@ -10,6 +10,7 @@ import {
   type LineData,
   type CandlestickData,
   type HistogramData,
+  type AutoscaleInfo,
 } from 'lightweight-charts';
 import type { Candle, IndicatorSeries } from '@/lib/api';
 
@@ -430,8 +431,9 @@ export function PriceChart({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [priceLineSignature]);
 
-  // 손절/목표가가 캔들 범위 밖이면 선이 화면에 보이지 않는다.
-  // 기준선까지 포함해 가격축을 잡는다(값은 서버가 준 그대로, 새로 만들지 않는다).
+  // 손절/목표가·지지/저항선이 캔들 범위 밖이면 선이 화면에 보이지 않는다.
+  // 기준선까지 포함해 가격축을 잡되, "화면에 보이는 봉 범위(original)"를 기준으로 한다.
+  // (전체 캔들 기준으로 고정하면 확대/축소해도 세로 배율이 그대로라 캔들이 납작해진다)
   useEffect(() => {
     const series = seriesRef.current;
     if (!series) return;
@@ -440,16 +442,21 @@ export function PriceChart({
       series.candle.applyOptions({ autoscaleInfoProvider: undefined });
       return;
     }
-    const lows = candles.map((candle) => candle.low).filter((value) => Number.isFinite(value));
-    const highs = candles.map((candle) => candle.high).filter((value) => Number.isFinite(value));
-    if (lows.length === 0 || highs.length === 0) return;
-    const minValue = Math.min(...lows, ...valid);
-    const maxValue = Math.max(...highs, ...valid);
-    const padding = (maxValue - minValue) * 0.04 || maxValue * 0.01;
     series.candle.applyOptions({
-      autoscaleInfoProvider: () => ({
-        priceRange: { minValue: minValue - padding, maxValue: maxValue + padding },
-      }),
+      autoscaleInfoProvider: (original: () => AutoscaleInfo | null): AutoscaleInfo | null => {
+        const base = original();
+        if (!base || !base.priceRange) return base;
+        const { minValue, maxValue } = base.priceRange;
+        if (!Number.isFinite(minValue) || !Number.isFinite(maxValue)) return base;
+        const span = maxValue - minValue || Math.abs(maxValue) * 0.01 || 1;
+        // 보이는 봉 범위와 가까운 기준선만 포함한다(먼 선 하나 때문에 캔들이 줄어들지 않게).
+        const near = valid.filter((price) => price >= minValue - span * 0.5 && price <= maxValue + span * 0.5);
+        if (near.length === 0) return base;
+        const lo = Math.min(minValue, ...near);
+        const hi = Math.max(maxValue, ...near);
+        const padding = (hi - lo) * 0.04 || hi * 0.01;
+        return { ...base, priceRange: { minValue: lo - padding, maxValue: hi + padding } };
+      },
     });
   }, [priceLineSignature, candles]);
 
