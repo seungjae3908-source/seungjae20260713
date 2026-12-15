@@ -23,6 +23,11 @@ interface Entry<T> {
 
 const store = new Map<string, Entry<unknown>>();
 const inFlight = new Map<string, Promise<unknown>>();
+const inFlightStartedAt = new Map<string, number>();
+// 한 번 멈춘 로더(닫힌 keep-alive 소켓·응답 없는 업스트림)가 같은 키의 모든 요청을
+// 영구히 붙잡지 않도록 공유 대기 상한을 둔다. 이 시간이 지난 in-flight 는 버리고
+// 새 로더를 시작한다(실측: /api/quotes 국내 시세가 이 상태로 25초+ 멈춤).
+export const IN_FLIGHT_STALE_MS = 12_000;
 
 const PERSIST_TABLE = 'market_cache';
 const PERSIST_MIN_TTL_MS = 5 * 60 * 1000;
@@ -130,7 +135,14 @@ export async function cached<T>(
 
   const pending = inFlight.get(key) as Promise<T> | undefined;
   if (pending) {
-    return pending;
+    const startedAt = inFlightStartedAt.get(key) ?? 0;
+    if (Date.now() - startedAt <= IN_FLIGHT_STALE_MS) {
+      return pending;
+    }
+    // 오래 멈춘 공유 프라미스는 무효화한다. 기존 프라미스의 finally 는
+    // inFlight.get(key) === 자기 자신일 때만 정리하므로 새 항목을 지우지 않는다.
+    inFlight.delete(key);
+    inFlightStartedAt.delete(key);
   }
 
   // SWR: 만료됐더라도 쓸 만한 값이 있으면 즉시 반환하고, 갱신은 백그라운드로 넘긴다.
@@ -150,8 +162,12 @@ export async function cached<T>(
       return value;
     })();
     inFlight.set(key, refresh);
+    inFlightStartedAt.set(key, Date.now());
     void refresh.catch(() => undefined).finally(() => {
-      if (inFlight.get(key) === refresh) inFlight.delete(key);
+      if (inFlight.get(key) === refresh) {
+        inFlight.delete(key);
+        inFlightStartedAt.delete(key);
+      }
     });
     return stale;
   }
@@ -175,11 +191,13 @@ export async function cached<T>(
   })();
 
   inFlight.set(key, request);
+  inFlightStartedAt.set(key, Date.now());
   try {
     return await request;
   } finally {
     if (inFlight.get(key) === request) {
       inFlight.delete(key);
+      inFlightStartedAt.delete(key);
     }
   }
 }

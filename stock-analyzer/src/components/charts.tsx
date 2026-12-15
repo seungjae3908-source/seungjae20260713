@@ -21,7 +21,8 @@ const GRID = 'rgba(24,32,46,0.07)';
 const TEXT = 'rgba(24,32,46,0.62)';
 
 const baseOptions = {
-  layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: TEXT, fontSize: 11 },
+  // TradingView 로고가 모바일 차트 왼쪽 아래에서 검은 글씨로 잘려 보이던 문제 제거.
+  layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: TEXT, fontSize: 11, attributionLogo: false },
   grid: { vertLines: { color: GRID }, horzLines: { color: GRID } },
   crosshair: { mode: CrosshairMode.Normal },
   rightPriceScale: { borderColor: GRID },
@@ -204,7 +205,7 @@ export function PriceChart({
     const chart = createChart(el, {
       ...baseOptions,
       ...(dark ? {
-        layout: { background: { type: ColorType.Solid, color: '#0b1018' }, textColor: 'rgba(203,213,225,0.72)', fontSize: 11 },
+        layout: { background: { type: ColorType.Solid, color: '#0b1018' }, textColor: 'rgba(203,213,225,0.72)', fontSize: 11, attributionLogo: false },
         grid: { vertLines: { color: 'rgba(148,163,184,0.10)' }, horzLines: { color: 'rgba(148,163,184,0.10)' } },
         rightPriceScale: { borderColor: 'rgba(148,163,184,0.22)', autoScale: true },
         timeScale: { borderColor: 'rgba(148,163,184,0.22)', timeVisible: true, secondsVisible: false },

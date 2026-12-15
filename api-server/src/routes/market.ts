@@ -240,13 +240,26 @@ router.get('/quotes', async (req, res) => {
   const raw =
     req.query.tickers ?? req.query.symbols ?? req.query.symbol ?? req.query.ticker ?? '';
   const tickers = uniqueTickers(String(raw).split(','));
-  const quotes = await MarketDataService.getQuotes(tickers);
-  return res.json({
-    quotes: uniqueRows(quotes),
-    requested: tickers.length,
-    available: quotes.length,
-    updatedAt: new Date().toISOString(),
-  });
+  try {
+    const quotes = await MarketDataService.getQuotes(tickers);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({
+      quotes: uniqueRows(quotes),
+      requested: tickers.length,
+      available: quotes.length,
+      updatedAt: new Date().toISOString(),
+    });
+  } catch (error) {
+    console.error('market quotes error:', error);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(502).json({
+      quotes: [],
+      requested: tickers.length,
+      available: 0,
+      error: 'QUOTE_PROVIDER_ERROR',
+      updatedAt: new Date().toISOString(),
+    });
+  }
 });
 
 router.get('/market/movers', async (req, res) => {

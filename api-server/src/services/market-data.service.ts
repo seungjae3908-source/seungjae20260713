@@ -176,6 +176,19 @@ export function normalizeQuoteEvidenceTimestamp(
   return new Date(timestampMs).toISOString();
 }
 
+// 시세 응답이 공급자 소켓 고착으로 무한 대기하지 않도록 서비스 경계에서도 상한을 건다.
+// 캐시의 오래된 in-flight 폐기(IN_FLIGHT_STALE_MS)와 함께 이중 방어다.
+export const QUOTE_RESPONSE_DEADLINE_MS = 8_000;
+function withQuoteDeadline<T>(promise: Promise<T>, ms = QUOTE_RESPONSE_DEADLINE_MS): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error('QUOTE_RESPONSE_DEADLINE_EXCEEDED')), ms);
+  });
+  return Promise.race([promise, deadline]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
 function requireQuoteEvidenceTimestamp(quote: Quote): Quote {
   const updatedAt = normalizeQuoteEvidenceTimestamp((quote as { updatedAt?: unknown }).updatedAt);
   if (!updatedAt) {
@@ -490,13 +503,13 @@ export function clearKrInteractiveCandleCacheForTest(): void {
 export class MarketDataService extends BaseMarketDataService {
   static async getQuote(ticker: string): Promise<Quote> {
     try {
-      const quote = await super.getQuote(ticker);
+      const quote = await withQuoteDeadline(super.getQuote(ticker));
       return requireQuoteEvidenceTimestamp(quote);
     } catch (primaryError) {
       if (!isTossConfigured()) throw primaryError;
       try {
         const entry = await super.getCatalogEntry(ticker);
-        const quote = await getTossQuote(entry) as unknown as Quote;
+        const quote = await withQuoteDeadline(getTossQuote(entry)) as unknown as Quote;
         return requireQuoteEvidenceTimestamp(quote);
       } catch {
         throw primaryError;

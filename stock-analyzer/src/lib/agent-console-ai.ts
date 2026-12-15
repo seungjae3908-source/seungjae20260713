@@ -22,8 +22,15 @@ export type AgentExplanationFailure = {
   message: string;
 };
 
-const CACHE_TTL_MS = 10 * 60_000;
-const MIN_REQUEST_INTERVAL_MS = 3 * 60_000;
+const CACHE_TTL_MS = 60_000;
+const MIN_REQUEST_INTERVAL_MS = 45_000;
+const MAX_CACHE_ENTRIES = 60;
+
+const SIGNAL_LABEL: Record<ChartBoardSummary['signal'], string> = {
+  WATCH: '관찰',
+  HOLD: '유지',
+  EXIT: '이탈',
+};
 
 const cache = new Map<string, { at: number; value: AgentExplanation }>();
 const lastRequestAt = new Map<string, number>();
@@ -37,15 +44,12 @@ function ratioText(value: number | null): string {
 }
 
 /**
- * 해설 갱신 구간 — 봉이 아직 안 닫혀 서명이 그대로여도 해설이 묵지 않게 시간 구간을 서명에 넣는다.
- * 무료 쿼터(분당 한도)를 지키려고 짧은 봉은 3분, 시간봉은 10분, 일봉은 30분마다 새로 묻는다.
- * 값(종가·지표)은 항상 서버 요약에서 오고, 구간은 "언제 다시 물을지"만 정한다.
+ * 해설 갱신 구간 — 대표 지시("차트·분석 내용을 1분마다 최신 업데이트")에 맞춰
+ * 모든 시간봉에서 1분 단위로 새로 묻는다. 값(종가·지표)은 항상 서버 요약에서 오고,
+ * 구간은 "언제 다시 물을지"만 정한다.
  */
-export function explanationRefreshBucket(timeframe: string, nowMs = Date.now()): number {
-  const short = timeframe === '1m' || timeframe === '5m' || timeframe === '15m';
-  const mid = timeframe === '1H' || timeframe === '4H';
-  const windowMs = short ? 3 * 60_000 : mid ? 10 * 60_000 : 30 * 60_000;
-  return Math.floor(nowMs / windowMs);
+export function explanationRefreshBucket(_timeframe: string, nowMs = Date.now()): number {
+  return Math.floor(nowMs / 60_000);
 }
 
 export function explanationSignature(input: {
@@ -99,6 +103,39 @@ export function splitExplanationAnswer(answer: string): string[] {
     .filter((line) => line.length > 0)
     .slice(0, 3)
     .map((line) => (line.length > 90 ? `${line.slice(0, 88)}…` : line));
+}
+
+/** 규칙 요약에서 만드는 고정 추세 줄 — AI 문장이 규칙 판정과 어긋나지 않게 항상 이 줄을 쓴다. */
+export function deterministicTrendLine(summary: ChartBoardSummary, timeframeLabel: string): string {
+  const rsi = summary.rsi14 == null ? '—' : summary.rsi14.toFixed(1);
+  const macd = summary.macdHistogram == null
+    ? '—'
+    : `${summary.macdHistogram >= 0 ? '+' : ''}${summary.macdHistogram.toFixed(2)}`;
+  return `추세: ${timeframeLabel} ${summary.trend} 추세 · 신호 ${SIGNAL_LABEL[summary.signal]} · RSI ${rsi} · MACD ${macd}`;
+}
+
+function contradictsSummaryTrend(line: string, trend: ChartBoardSummary['trend']): boolean {
+  if (/^반대\s*의견\s*[:：]/.test(line)) return false;
+  if (trend === '상승') return /(하락|약세)\s*(추세|구조|세|전환|반전)/.test(line);
+  if (trend === '하락') return /(상승|강세)\s*(추세|구조|세|전환|반전)/.test(line);
+  return false;
+}
+
+/**
+ * AI 문장 정합성 보정 — 종합분석과 실시간분석이 같은 규칙 요약을 말하도록
+ * 추세 줄은 규칙 값으로 고정하고, 규칙 추세와 반대 방향을 단정하는 AI 줄은 버린다.
+ */
+export function reconcileExplanationLines(
+  lines: string[],
+  summary: ChartBoardSummary,
+  timeframeLabel: string,
+): string[] {
+  const trendLine = deterministicTrendLine(summary, timeframeLabel);
+  const kept = lines
+    .filter((line) => !/^추세\s*[:：]/.test(line))
+    .filter((line) => !contradictsSummaryTrend(line, summary.trend))
+    .slice(0, 2);
+  return [trendLine, ...kept].slice(0, 3);
 }
 
 export async function fetchAgentExplanation(input: {
@@ -162,12 +199,17 @@ export async function fetchAgentExplanation(input: {
     if (lines.length === 0) {
       return { ok: false, failure: { code: 'AI_CONSOLE_EMPTY', message: 'AI 해설이 비어 있습니다' } };
     }
+    const reconciled = reconcileExplanationLines(lines, input.summary, input.timeframeLabel);
     const value: AgentExplanation = {
-      lines,
+      lines: reconciled,
       provider: payload.provider ?? null,
       model: payload.model ?? null,
       cached: false,
     };
+    if (cache.size >= MAX_CACHE_ENTRIES) {
+      const oldest = [...cache.entries()].sort((a, b) => a[1].at - b[1].at).slice(0, 20);
+      for (const [oldKey] of oldest) cache.delete(oldKey);
+    }
     cache.set(key, { at: Date.now(), value });
     return { ok: true, value };
   } catch (cause) {

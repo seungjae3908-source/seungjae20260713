@@ -105,21 +105,32 @@ export function buildExpertReads(input: {
   const macd = macdHistogram;
   const macdPrev = macdHistogramPrev;
   if (finite(macd)) {
-  reads.push({
-    key: 'macd',
-    label: 'MACD 모멘텀',
-    value: macd.toFixed(2),
-    read: !finite(macdPrev)
-        ? `히스토그램이 ${macd >= 0 ? '양수' : '음수'}입니다. 직전 값이 없어 방향 전환 여부는 다음 봉에서 확인됩니다.`
-        : macd >= 0 && macdPrev < 0
-          ? `히스토그램이 음수에서 양수로 전환됐습니다(${macdPrev.toFixed(2)} → ${macd.toFixed(2)}). 하락 모멘텀이 꺾이는 첫 신호입니다.`
-          : macd < 0 && macdPrev >= 0
-            ? `히스토그램이 양수에서 음수로 전환됐습니다(${macdPrev.toFixed(2)} → ${macd.toFixed(2)}). 상승 모멘텀이 식는 신호입니다.`
-            : macd > macdPrev
-              ? `히스토그램이 커지는 중입니다(${macdPrev.toFixed(2)} → ${macd.toFixed(2)}). 현재 방향의 힘이 유지되고 있습니다.`
-              : `히스토그램이 줄어드는 중입니다(${macdPrev.toFixed(2)} → ${macd.toFixed(2)}). 추세 지속력이 약해지고 있습니다.`,
-    tone: macd >= 0 ? 'ok' : 'error',
-  });
+    const baseRead = !finite(macdPrev)
+      ? `히스토그램이 ${macd >= 0 ? '양수' : '음수'}입니다. 직전 값이 없어 방향 전환 여부는 다음 봉에서 확인됩니다.`
+      : macd >= 0 && macdPrev < 0
+        ? `히스토그램이 음수에서 양수로 전환됐습니다(${macdPrev.toFixed(2)} → ${macd.toFixed(2)}). 하락 모멘텀이 꺾이는 첫 신호입니다.`
+        : macd < 0 && macdPrev >= 0
+          ? `히스토그램이 양수에서 음수로 전환됐습니다(${macdPrev.toFixed(2)} → ${macd.toFixed(2)}). 상승 모멘텀이 식는 신호입니다.`
+          : macd > macdPrev
+            ? `히스토그램이 커지는 중입니다(${macdPrev.toFixed(2)} → ${macd.toFixed(2)}). 현재 방향의 힘이 유지되고 있습니다.`
+            : `히스토그램이 줄어드는 중입니다(${macdPrev.toFixed(2)} → ${macd.toFixed(2)}). 추세 지속력이 약해지고 있습니다.`;
+    // 종합분석 추세와 상세 MACD 문장이 서로 반대로 읽히지 않게 관계를 명시한다.
+    const sameDirection = (summary.trend === '상승' && macd >= 0)
+      || (summary.trend === '하락' && macd < 0);
+    const oppositeDirection = (summary.trend === '상승' && macd < 0)
+      || (summary.trend === '하락' && macd >= 0);
+    const read = sameDirection
+      ? `${baseRead} 현재 추세(${summary.trend})와 같은 방향입니다.`
+      : oppositeDirection
+        ? `${baseRead} 현재 추세(${summary.trend})와 반대 부호라 추세 전환 여부는 확인이 필요합니다.`
+        : baseRead;
+    reads.push({
+      key: 'macd',
+      label: 'MACD 모멘텀',
+      value: macd.toFixed(2),
+      read,
+      tone: sameDirection ? 'ok' : oppositeDirection ? 'warn' : macd >= 0 ? 'ok' : 'error',
+    });
   }
 
   // 5) 거래량 강도 -------------------------------------------------------

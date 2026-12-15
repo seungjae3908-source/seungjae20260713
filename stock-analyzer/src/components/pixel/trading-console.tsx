@@ -319,6 +319,8 @@ export function TradingConsole({
   // 전체 차트 — 예전 화면으로 이동하지 않고, 이 팝업 안에서 차트만 크게 띄운다.
   const [chartExpanded, setChartExpanded] = useState(false);
   const [viewportHeight, setViewportHeight] = useState(0);
+  // 한 화면에 보여줄 봉 수. 0이면 불러온 전체 기간을 맞춤 표시한다.
+  const [chartVisibleBars, setChartVisibleBars] = useState(300);
 
   useEffect(() => {
     if (!chartExpanded) return;
@@ -368,7 +370,7 @@ export function TradingConsole({
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
     // 서버 재기동·일시적 연결 끊김 한 번으로 차트가 사라지지 않게 한 번 더 시도한다.
-    retry: 2,
+    retry: 1,
   });
 
   const searchQuery = useQuery({
@@ -832,7 +834,8 @@ export function TradingConsole({
   minuteSnapshotRef.current = {
     ready: variant === 'office' && summary != null && analysisAllowed(feedDataStatus),
     timeframeLabel: TIMEFRAME_LABELS[timeframe],
-    latestClose: summary?.latestClose ?? 0,
+    // 1분 스냅샷 가격은 실시간 시세가 있으면 그 값을 쓴다(차트 완료봉 가격은 최대 1봉 늦다).
+    latestClose: liveQuote?.price ?? latest?.close ?? summary?.latestClose ?? 0,
     changePercent: summary?.changePercent ?? null,
     sma20: expertIndicators?.latest?.sma20 ?? null,
     rsi14: summary?.rsi14 ?? null,
@@ -1229,6 +1232,38 @@ export function TradingConsole({
                 {item.label}
               </button>
             ))}
+            <span aria-hidden="true" style={{ width: 1, alignSelf: 'stretch', margin: '2px 2px', background: PIXEL.line }} />
+            <span data-testid="chart-range-controls" style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+              {([
+                { label: '150봉', value: 150 },
+                { label: '300봉', value: 300 },
+                { label: '600봉', value: 600 },
+                { label: '전체', value: 0 },
+              ] as const).map((item) => {
+                const selected = chartVisibleBars === item.value;
+                return (
+                  <button
+                    key={item.value}
+                    type="button"
+                    aria-pressed={selected}
+                    data-testid={`chart-range-${item.value}`}
+                    onClick={() => setChartVisibleBars(item.value)}
+                    style={{
+                      minHeight: 26,
+                      padding: '0 8px',
+                      border: `1px solid ${selected ? PIXEL.gold : PIXEL.line}`,
+                      background: selected ? PIXEL.panelAlt : PIXEL.bg,
+                      color: selected ? PIXEL.gold : PIXEL.textMuted,
+                      fontFamily: PIXEL_SANS,
+                      fontSize: 11,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </span>
             <span style={{ marginLeft: 'auto', alignSelf: 'center', fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
               {chartQuery.data?.provider ?? '공급자 확인 중'}
             </span>
@@ -1310,10 +1345,11 @@ export function TradingConsole({
                 visibleMas={showMas ? undefined : []}
                 bollinger={showBollinger ? bollinger : undefined}
                 showVolume={showVolume}
-                resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`}
+                resetKey={`${market}:${currentSymbol.symbol}:${timeframe}:${chartVisibleBars}`}
                 priceLines={chartPriceLines}
                 timeZone={chartMarketTimeZone(market)}
                 pricePrecision={chartPricePrecision(market, latest?.close ?? null)}
+                visibleBars={chartVisibleBars}
               />
             </>
           )}
@@ -1332,6 +1368,12 @@ export function TradingConsole({
             직전 봉 대비 {formatChartPercent(changePercent)}
           </span>
           <span>{sourceTimeLabel}</span>
+          <span>전체 {candles.length}봉</span>
+          {candles.length > (chartVisibleBars > 0 ? chartVisibleBars : candles.length) ? (
+            <span style={{ color: PIXEL.gold }}>
+              과거 {candles.length - chartVisibleBars}봉은 차트를 좌우로 끌거나 [전체]를 눌러 보기
+            </span>
+          ) : null}
           <button
             type="button"
             aria-expanded={chartExpanded}
@@ -1529,10 +1571,11 @@ export function TradingConsole({
                     bollinger={showBollinger ? bollinger : undefined}
                     showVolume={showVolume}
                     height={Math.max(260, (viewportHeight || 720) - 112)}
-                    resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`}
+                    resetKey={`${market}:${currentSymbol.symbol}:${timeframe}:${chartVisibleBars}`}
                     priceLines={chartPriceLines}
                     timeZone={chartMarketTimeZone(market)}
                     pricePrecision={chartPricePrecision(market, latest?.close ?? null)}
+                    visibleBars={chartVisibleBars}
                   />
                 )}
               </div>
@@ -1576,7 +1619,7 @@ function LivePicksStrip({ market }: { market: AnalysisMarket }) {
   const picksQuery = useQuery({
     queryKey: ['floor-live-picks', lane],
     staleTime: 60_000,
-    refetchInterval: 120_000,
+    refetchInterval: 60_000,
     refetchOnWindowFocus: true,
     retry: 1,
     queryFn: async ({ signal }): Promise<{ picks: Array<Record<string, unknown>>; dataStatus: string; note: string | null } | null> => {
@@ -1587,17 +1630,23 @@ function LivePicksStrip({ market }: { market: AnalysisMarket }) {
     },
   });
   const picks = picksQuery.data?.picks ?? [];
+  const picksSettled = !picksQuery.isLoading;
+  const picksFailed = picksQuery.isError || (picksSettled && picksQuery.data == null);
+  const picksChipLabel = !picksSettled ? '확인 중' : picksFailed ? '응답 없음' : `${picks.length}건`;
+  const picksChipTone: 'ok' | 'idle' | 'warn' = !picksSettled ? 'idle' : picksFailed ? 'warn' : picks.length ? 'ok' : 'idle';
   return (
     <PixelPanel
       title="매수 근거 상위"
-      right={<PixelChip tone={picks.length ? 'ok' : 'idle'}>{picks.length ? `${picks.length}건` : '확인 중'}</PixelChip>}
+      right={<PixelChip tone={picksChipTone}>{picksChipLabel}</PixelChip>}
       bodyStyle={{ padding: 0 }}
     >
       <div data-testid="office-picks" style={{ padding: '6px 10px', fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted }}>
         {picksQuery.isLoading ? (
           <span>불러오는 중…</span>
+        ) : picksFailed ? (
+          <span>후보 자료를 받지 못했습니다. 1분 후 자동으로 다시 조회합니다.</span>
         ) : picks.length === 0 ? (
-          <span>{picksQuery.data?.note ?? '후보 확인 불가(공급자 응답 없음)'}</span>
+          <span>{picksQuery.data?.note ?? '기준을 넘는 후보가 없습니다.'}</span>
         ) : (
           <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 4 }}>
             {picks.map((pick, index) => {
@@ -1720,6 +1769,18 @@ function LiveAgentConsole({
       >
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', justifyContent: 'center', padding: '5px 8px', borderBottom: `1px solid ${PIXEL.line}`, fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted, textAlign: 'center' }}>
           <span style={{ color: PIXEL.text }}>{contextLabel}</span>
+          {summary ? (
+            <span>
+              현재 추세{' '}
+              <span style={{ color: summary.trend === '상승' ? PIXEL.green : summary.trend === '하락' ? PIXEL.red : PIXEL.text, fontWeight: 700 }}>
+                {summary.trend}
+              </span>
+              {' · '}신호{' '}
+              <span style={{ color: summary.signal === 'HOLD' ? PIXEL.green : summary.signal === 'EXIT' ? PIXEL.red : PIXEL.gold, fontWeight: 700 }}>
+                {SIGNAL_TEXT[summary.signal]}
+              </span>
+            </span>
+          ) : null}
           <span>{session.open === false ? `${session.label} · 마지막 봉 기준` : statusText}</span>
           <span>갱신 <span style={{ color: PIXEL.text }}>{lastUpdatedLabel}</span></span>
           <span>
