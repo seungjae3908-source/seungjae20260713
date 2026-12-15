@@ -83,6 +83,18 @@ function staggerDelay(timeframe: string): Promise<void> {
   return delay > 0 ? new Promise((resolve) => { window.setTimeout(resolve, delay); }) : Promise.resolve();
 }
 
+// 보조 시간봉 요청을 한 번에 하나씩 순서대로 보낸다.
+// 실측(12/15): 6개 시간봉이 60초마다 동시에 출발하면 키움 페이지 요청이 겹쳐
+// 15m 같은 시간봉이 2.2초 예산을 넘겨 Yahoo 로 떨어졌다. 키움(정규장+시간외)과
+// Yahoo(정규장만)는 봉 집합이 달라 지표·신호가 새로고침마다 뒤집힌다.
+// 메인 차트는 이 큐와 무관하게 즉시 갱신되고, 보조 격자는 하나씩 채워진다.
+let mtfFetchQueue: Promise<unknown> = Promise.resolve();
+function serializeMtfFetch<T>(task: () => Promise<T>): Promise<T> {
+  const run = mtfFetchQueue.then(task, task);
+  mtfFetchQueue = run.then(() => undefined, () => undefined);
+  return run;
+}
+
 type Lane = MarketLane & { symbol: string; name: string };
 
 const LANES: readonly Lane[] = MARKET_LANES.map((lane) => ({
@@ -671,7 +683,7 @@ export function TradingConsole({
   });
   const mtf5m = useQuery({
     queryKey: ['floor-mtf', market, currentSymbol.symbol, '5m'],
-    queryFn: async ({ signal }) => { await staggerDelay('5m'); return fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '5m', signal, timeoutMs: 12_000, hedge: false }); },
+    queryFn: async ({ signal }) => { await staggerDelay('5m'); return serializeMtfFetch(() => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '5m', signal, timeoutMs: 12_000, hedge: false })); },
     enabled: mtfEnabledFor('5m'),
     staleTime: 60_000,
     refetchInterval: 60_000,
@@ -680,7 +692,7 @@ export function TradingConsole({
   });
   const mtf1m = useQuery({
     queryKey: ['floor-mtf', market, currentSymbol.symbol, '1m'],
-    queryFn: async ({ signal }) => { await staggerDelay('1m'); return fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '1m', signal, timeoutMs: 12_000, hedge: false }); },
+    queryFn: async ({ signal }) => { await staggerDelay('1m'); return serializeMtfFetch(() => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '1m', signal, timeoutMs: 12_000, hedge: false })); },
     enabled: mtfEnabledFor('1m'),
     staleTime: 30_000,
     // 다른 시간봉도 1분 주기로 맞춘다(대표 지시: 분봉·시간봉·일봉 모두 1분마다 갱신).
@@ -690,7 +702,7 @@ export function TradingConsole({
   });
   const mtf15m = useQuery({
     queryKey: ['floor-mtf', market, currentSymbol.symbol, '15m'],
-    queryFn: async ({ signal }) => { await staggerDelay('15m'); return fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '15m', signal, timeoutMs: 12_000, hedge: false }); },
+    queryFn: async ({ signal }) => { await staggerDelay('15m'); return serializeMtfFetch(() => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '15m', signal, timeoutMs: 12_000, hedge: false })); },
     enabled: mtfEnabledFor('15m'),
     staleTime: 60_000,
     refetchInterval: 60_000,
@@ -699,7 +711,7 @@ export function TradingConsole({
   });
   const mtf4h = useQuery({
     queryKey: ['floor-mtf', market, currentSymbol.symbol, '4H'],
-    queryFn: async ({ signal }) => { await staggerDelay('4H'); return fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '4H', signal, timeoutMs: 12_000, hedge: false }); },
+    queryFn: async ({ signal }) => { await staggerDelay('4H'); return serializeMtfFetch(() => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '4H', signal, timeoutMs: 12_000, hedge: false })); },
     enabled: mtfEnabledFor('4H'),
     staleTime: 60_000,
     refetchInterval: 60_000,
@@ -708,7 +720,7 @@ export function TradingConsole({
   });
   const mtf1h = useQuery({
     queryKey: ['floor-mtf', market, currentSymbol.symbol, '1H'],
-    queryFn: async ({ signal }) => { await staggerDelay('1H'); return fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '1H', signal, timeoutMs: 12_000, hedge: false }); },
+    queryFn: async ({ signal }) => { await staggerDelay('1H'); return serializeMtfFetch(() => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '1H', signal, timeoutMs: 12_000, hedge: false })); },
     enabled: mtfEnabledFor('1H'),
     staleTime: 60_000,
     refetchInterval: 60_000,
@@ -717,7 +729,7 @@ export function TradingConsole({
   });
   const mtf1d = useQuery({
     queryKey: ['floor-mtf', market, currentSymbol.symbol, '1D'],
-    queryFn: async ({ signal }) => { await staggerDelay('1D'); return fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '1D', signal, timeoutMs: 12_000, hedge: false }); },
+    queryFn: async ({ signal }) => { await staggerDelay('1D'); return serializeMtfFetch(() => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '1D', signal, timeoutMs: 12_000, hedge: false })); },
     enabled: mtfEnabledFor('1D'),
     staleTime: 60_000,
     refetchInterval: 60_000,
