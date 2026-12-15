@@ -12,6 +12,49 @@ const UPBIT_BASE = 'https://api.upbit.com';
 const BITGET_BASE = 'https://api.bitget.com';
 const BITGET_PRODUCT_TYPE = 'USDT-FUTURES';
 
+const CRYPTO_CANDLE_SWR_MS = 90_000;
+
+/**
+ * 캔들 응답 짧은 캐시(프로덕션 전용).
+ * 업비트(1500봉 = 8페이지 병합)·비트겟(2페이지)을 매 요청마다 다시 받으면 차트가
+ * 1초 이상 기다린다. 프로덕션에서는 짧게 캐시하고, 만료 뒤에는 마지막 정상값을
+ * 즉시 돌려주며 백그라운드에서 새 값을 받는다(staleWhileRevalidate).
+ * 단위 테스트(NODE_ENV 미설정)는 캐시를 쓰지 않아 공급자 호출 계약을 유지한다.
+ */
+class EmptyCandlePayloadError<T> extends Error {
+  constructor(readonly payload: T) {
+    super('EMPTY_CANDLE_PAYLOAD');
+  }
+}
+
+async function loadCryptoCandleResponse<T extends { candles: unknown[] }>(
+  key: string,
+  ttlMs: number,
+  load: () => Promise<T>,
+): Promise<{ payload: T; stale: boolean; cachedAt: string | null }> {
+  if (process.env.NODE_ENV !== 'production') {
+    return { payload: await load(), stale: false, cachedAt: null };
+  }
+  // 빈 캔들 응답은 캐시하지 않는다(캐시하면 이후 모든 요청이 빈 차트를 재사용한다).
+  // 마지막 정상값이 있으면 marketLastGood 이 그 값을 stale 로 돌려준다.
+  const guardedLoad = async (): Promise<T> => {
+    const payload = await load();
+    if (payload.candles.length === 0) throw new EmptyCandlePayloadError(payload);
+    return payload;
+  };
+  try {
+    const loaded = await marketLastGood.load(key, ttlMs, guardedLoad, {
+      staleWhileRevalidateMs: CRYPTO_CANDLE_SWR_MS,
+    });
+    return { payload: loaded.value, stale: loaded.stale, cachedAt: loaded.cachedAt };
+  } catch (error) {
+    if (error instanceof EmptyCandlePayloadError) {
+      return { payload: error.payload as T, stale: false, cachedAt: null };
+    }
+    throw error;
+  }
+}
+
 function base64Url(value: string | Buffer) {
   return Buffer.from(value).toString('base64').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
 }
@@ -118,6 +161,120 @@ async function fetchUpbitCandlePage(url: string): Promise<any[]> {
     }
   }
   throw lastError instanceof Error ? lastError : new Error('UPBIT_CANDLE_PAGE_FAILED');
+}
+
+export async function loadUpbitSpotCandlePayload(input: {
+  marketCode: string;
+  unit: number;
+  tfPath: string | null;
+  timeframeLabel: string;
+  baseUrl: string;
+  count: number;
+}): Promise<{ payload: Record<string, unknown>; stale: boolean; cachedAt: string | null }> {
+  const { marketCode, unit, tfPath, timeframeLabel, baseUrl, count } = input;
+  const cacheKey = `crypto:spot:candles:${marketCode}:${timeframeLabel}:${count}`;
+  return loadCryptoCandleResponse(cacheKey, tfPath ? 30_000 : 8_000, async () => {
+      const collected: any[][] = [];
+      let remaining = count;
+      let to: string | null = null;
+      while (remaining > 0) {
+        const take = Math.min(200, remaining);
+        const pageUrl: string = `${baseUrl}&count=${take}${to ? `&to=${encodeURIComponent(to)}` : ''}`;
+        const page: any[] = await fetchUpbitCandlePage(pageUrl);
+        collected.push(page);
+        remaining -= page.length;
+        if (page.length < take) break;
+        const oldest: Record<string, unknown> | undefined = page[page.length - 1] as Record<string, unknown> | undefined;
+        const stamp: string = String(oldest?.candle_date_time_utc ?? '');
+        if (!stamp || stamp === to) break;
+        to = stamp;
+      }
+      // 페이지 경계에서 같은 봉이 겹칠 수 있어 시각 기준으로 중복을 제거한다.
+      const seen = new Set<string>();
+      const merged = collected.flat().filter((row) => {
+        const key = String(row?.candle_date_time_utc ?? row?.candle_date_time_kst ?? '');
+        if (!key || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+      const rows = merged.slice(0, count);
+      const candles = rows.reverse().map((row) => ({ time: absoluteUpbitCandleTime(row), open: finite(row.opening_price), high: finite(row.high_price), low: finite(row.low_price), close: finite(row.trade_price), volume: finite(row.candle_acc_trade_volume), tradingValue: finite(row.candle_acc_trade_price) }));
+      const dataState = summarizeMarketDataOutcome({ provider: 'upbit', candles, requestedCount: count, timeframe: timeframeLabel });
+      return { ok: true, provider: 'upbit', fetchedAt: new Date().toISOString(), exchange: 'UPBIT', market: marketCode, unit: timeframeLabel, candles, count: candles.length, updatedAt: new Date().toISOString(), dataState };
+  });
+}
+
+export async function loadBitgetFuturesCandlePayload(input: {
+  symbol: string;
+  granularity: string;
+  limit: number;
+}): Promise<{ payload: Record<string, unknown>; stale: boolean; cachedAt: string | null }> {
+  const { symbol, granularity, limit } = input;
+  const cacheKey = `crypto:futures:candles:${symbol}:${granularity}:${limit}`;
+  return loadCryptoCandleResponse(cacheKey, granularity === '1D' || granularity === '1W' ? 30_000 : 8_000, async () => {
+      // 비트겟은 1회 최대 1000봉이다. 더 긴 과거 봉이 필요하면 endTime 으로
+      // 이어 받아 하나의 배열로 합친다(중복 시각 제거, 오래된 순 유지).
+      const collected: any[][] = [];
+      let endTime: number | null = null;
+      let fetched = 0;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const remaining = limit - fetched;
+        if (remaining <= 0) break;
+        const pageLimit = Math.min(1000, remaining);
+        const pageUrl = `${BITGET_BASE}/api/v2/mix/market/candles?symbol=${encodeURIComponent(symbol)}&productType=${BITGET_PRODUCT_TYPE}&granularity=${encodeURIComponent(granularity)}&limit=${pageLimit}${endTime != null ? `&endTime=${endTime}` : ''}`;
+        const payload = await fetchJson<any>(pageUrl);
+        if (String(payload?.code ?? '') !== '00000' || !Array.isArray(payload?.data)) throw new Error(`BITGET_${String(payload?.code ?? 'INVALID')}`);
+        const pageRows = payload.data as any[][];
+        if (pageRows.length === 0) break;
+        collected.push(pageRows);
+        fetched += pageRows.length;
+        if (pageRows.length < pageLimit) break;
+        const oldest = Number(pageRows[0]?.[0]);
+        if (!Number.isFinite(oldest)) break;
+        endTime = oldest - 1;
+      }
+      // Bitget public mix candles are returned oldest → newest (verified live
+      // 2026-12-05, limit=200 ascending). Do not assume newest-first: normalize
+      // the order explicitly so this endpoint stays oldest → newest like the
+      // Upbit spot endpoint and every candle consumer can rely on one contract.
+      const seenTimes = new Set<number>();
+      const candles = collected.flat()
+        .map((row: any[]) => ({
+          time: finite(row[0]),
+          open: finite(row[1]),
+          high: finite(row[2]),
+          low: finite(row[3]),
+          close: finite(row[4]),
+          volume: finite(row[5]),
+          quoteVolume: finite(row[6]),
+        }))
+        // 시각이 없거나 숫자가 아닌 행은 차트에 배치할 수 없다. 그대로 내보내면
+        // time=null 캔들이 최신 봉처럼 노출되므로 응답에서 제외한다.
+        .filter((candle: { time: number | null }) => {
+          if (candle.time == null) return false;
+          if (seenTimes.has(candle.time)) return false;
+          seenTimes.add(candle.time);
+          return true;
+        })
+        .sort((left: { time: number | null }, right: { time: number | null }) => (left.time ?? 0) - (right.time ?? 0))
+        .slice(-limit);
+      const now = new Date().toISOString();
+      const dataState = summarizeMarketDataOutcome({ provider: 'bitget', candles, requestedCount: limit, timeframe: granularity });
+      return {
+        ok: true,
+        provider: 'bitget',
+        fetchedAt: now,
+        exchange: 'BITGET',
+        symbol,
+        productType: BITGET_PRODUCT_TYPE,
+        granularity,
+        timeframe: granularity,
+        candles,
+        count: candles.length,
+        updatedAt: now,
+        dataState,
+      };
+  });
 }
 
 router.use('/crypto', (_req, res, next) => {
@@ -233,34 +390,10 @@ router.get('/crypto/spot/candles', async (req, res) => {
   const baseUrl = tfPath
     ? `${UPBIT_BASE}/v1/candles/${tfPath}?market=${encodeURIComponent(marketCode)}`
     : `${UPBIT_BASE}/v1/candles/minutes/${unit}?market=${encodeURIComponent(marketCode)}`;
+  const timeframeLabel = tfPath ? tf : `${unit}m`;
   try {
-    const collected: any[][] = [];
-    let remaining = count;
-    let to: string | null = null;
-    while (remaining > 0) {
-      const take = Math.min(200, remaining);
-      const pageUrl: string = `${baseUrl}&count=${take}${to ? `&to=${encodeURIComponent(to)}` : ''}`;
-      const page: any[] = await fetchUpbitCandlePage(pageUrl);
-      collected.push(page);
-      remaining -= page.length;
-      if (page.length < take) break;
-      const oldest: Record<string, unknown> | undefined = page[page.length - 1] as Record<string, unknown> | undefined;
-      const stamp: string = String(oldest?.candle_date_time_utc ?? '');
-      if (!stamp || stamp === to) break;
-      to = stamp;
-    }
-    // 페이지 경계에서 같은 봉이 겹칠 수 있어 시각 기준으로 중복을 제거한다.
-    const seen = new Set<string>();
-    const merged = collected.flat().filter((row) => {
-      const key = String(row?.candle_date_time_utc ?? row?.candle_date_time_kst ?? '');
-      if (!key || seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-    const rows = merged.slice(0, count);
-    const candles = rows.reverse().map((row) => ({ time: absoluteUpbitCandleTime(row), open: finite(row.opening_price), high: finite(row.high_price), low: finite(row.low_price), close: finite(row.trade_price), volume: finite(row.candle_acc_trade_volume), tradingValue: finite(row.candle_acc_trade_price) }));
-    const dataState = summarizeMarketDataOutcome({ provider: 'upbit', candles, requestedCount: count, timeframe: tfPath ? tf : `${unit}m` });
-    return res.json({ ok: true, provider: 'upbit', fetchedAt: new Date().toISOString(), exchange: 'UPBIT', market: marketCode, unit: tfPath ? tf : `${unit}m`, candles, count: candles.length, updatedAt: new Date().toISOString(), dataState });
+    const loaded = await loadUpbitSpotCandlePayload({ marketCode, unit, tfPath, timeframeLabel, baseUrl, count });
+    return res.json({ ...loaded.payload, stale: loaded.stale, cachedAt: loaded.cachedAt });
   } catch (error) {
     console.error(`upbit candles error (market=${marketCode} unit=${tfPath ? tf : unit} count=${count}):`, error instanceof Error ? error.message : error);
     // 재시도 후에도 0건이면 '조회 실패'가 아니라 '프로바이더가 0건을 응답'한 상태다.
@@ -283,6 +416,8 @@ router.get('/crypto/spot/candles', async (req, res) => {
     });
   }
 });
+
+
 
 router.get('/crypto/futures/tickers', async (req, res) => {
   let requested = safeSymbol(req.query.symbol);
@@ -347,69 +482,8 @@ router.get('/crypto/futures/candles', async (req, res) => {
   const granularity = allowed.has(rawGranularity) ? rawGranularity : '15m';
   const limit = Math.max(1, Math.min(1500, Number(req.query.limit ?? 200) || 200));
   try {
-    // 비트겟은 1회 최대 1000봉이다. 더 긴 과거 봉이 필요하면 endTime 으로
-    // 이어 받아 하나의 배열로 합친다(중복 시각 제거, 오래된 순 유지).
-    const collected: any[][] = [];
-    let endTime: number | null = null;
-    let fetched = 0;
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      const remaining = limit - fetched;
-      if (remaining <= 0) break;
-      const pageLimit = Math.min(1000, remaining);
-      const pageUrl = `${BITGET_BASE}/api/v2/mix/market/candles?symbol=${encodeURIComponent(symbol)}&productType=${BITGET_PRODUCT_TYPE}&granularity=${encodeURIComponent(granularity)}&limit=${pageLimit}${endTime != null ? `&endTime=${endTime}` : ''}`;
-      const payload = await fetchJson<any>(pageUrl);
-      if (String(payload?.code ?? '') !== '00000' || !Array.isArray(payload?.data)) throw new Error(`BITGET_${String(payload?.code ?? 'INVALID')}`);
-      const pageRows = payload.data as any[][];
-      if (pageRows.length === 0) break;
-      collected.push(pageRows);
-      fetched += pageRows.length;
-      if (pageRows.length < pageLimit) break;
-      const oldest = Number(pageRows[0]?.[0]);
-      if (!Number.isFinite(oldest)) break;
-      endTime = oldest - 1;
-    }
-    if (collected.length === 0) throw new Error('BITGET_EMPTY');
-    // Bitget public mix candles are returned oldest → newest (verified live
-    // 2026-12-05, limit=200 ascending). Do not assume newest-first: normalize
-    // the order explicitly so this endpoint stays oldest → newest like the
-    // Upbit spot endpoint and every candle consumer can rely on one contract.
-    const seenTimes = new Set<number>();
-    const candles = collected.flat()
-      .map((row: any[]) => ({
-        time: finite(row[0]),
-        open: finite(row[1]),
-        high: finite(row[2]),
-        low: finite(row[3]),
-        close: finite(row[4]),
-        volume: finite(row[5]),
-        quoteVolume: finite(row[6]),
-      }))
-      // 시각이 없거나 숫자가 아닌 행은 차트에 배치할 수 없다. 그대로 내보내면
-      // time=null 캔들이 최신 봉처럼 노출되므로 응답에서 제외한다.
-      .filter((candle: { time: number | null }) => {
-        if (candle.time == null) return false;
-        if (seenTimes.has(candle.time)) return false;
-        seenTimes.add(candle.time);
-        return true;
-      })
-      .sort((left: { time: number | null }, right: { time: number | null }) => (left.time ?? 0) - (right.time ?? 0))
-      .slice(-limit);
-    const now = new Date().toISOString();
-    const dataState = summarizeMarketDataOutcome({ provider: 'bitget', candles, requestedCount: limit, timeframe: granularity });
-    return res.json({
-      ok: true,
-      provider: 'bitget',
-      fetchedAt: now,
-      exchange: 'BITGET',
-      symbol,
-      productType: BITGET_PRODUCT_TYPE,
-      granularity,
-      timeframe: granularity,
-      candles,
-      count: candles.length,
-      updatedAt: now,
-      dataState,
-    });
+    const loaded = await loadBitgetFuturesCandlePayload({ symbol, granularity, limit });
+    return res.json({ ...loaded.payload, stale: loaded.stale, cachedAt: loaded.cachedAt });
   } catch (error) {
     console.error(`bitget candles error (symbol=${symbol} granularity=${granularity} limit=${limit}):`, error instanceof Error ? error.message : error);
     return res.status(502).json({

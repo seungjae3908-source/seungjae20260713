@@ -400,12 +400,16 @@ async function readRepoFile(repositoryRelativePath: string, testFileRelativePath
 
 test('계약: 선물 캔들 라우트는 reverse 가 아니라 시간 오름차순 정렬을 보장한다', async () => {
   const route = await readRepoFile('api-server/src/routes/crypto.ts', '../../../api-server/src/routes/crypto.ts');
-  const start = route.indexOf("router.get('/crypto/futures/candles'");
-  const end = route.indexOf("router.get('/crypto/spot/accounts'", start);
-  const block = route.slice(start, end);
-  assert.ok(start > 0 && end > start);
-  assert.equal(/\.reverse\(\)/u.test(block), false, '공급자 정렬 가정으로 reverse 하면 안 된다');
-  assert.match(block, /\.sort\(\(left/u, '시간 오름차순 정렬이 필요하다');
+  // 정렬은 라우트가 호출하는 선물 캔들 로더에서 수행한다(같은 파일).
+  // 라우트 본문과 로더 블록을 합쳐 검사해 구현 분리로 계약 검사가 헐거워지지 않게 한다.
+  const loaderStart = route.indexOf('export async function loadBitgetFuturesCandlePayload');
+  const routeStart = route.indexOf("router.get('/crypto/futures/candles'", loaderStart);
+  const routeEnd = route.indexOf("router.get('/crypto/spot/accounts'", routeStart);
+  assert.ok(loaderStart > 0 && routeStart > loaderStart && routeEnd > routeStart);
+  const loaderBlock = route.slice(loaderStart, routeStart);
+  const routeBlock = route.slice(routeStart, routeEnd);
+  assert.equal(/\.reverse\(\)/u.test(loaderBlock + routeBlock), false, '공급자 정렬 가정으로 reverse 하면 안 된다');
+  assert.match(loaderBlock, /\.sort\(\(left/u, '시간 오름차순 정렬이 필요하다');
 
   const page = await readRepoFile('stock-analyzer/src/pages/stock-info.tsx', '../pages/stock-info.tsx');
   assert.match(page, /latestCandleByTime\(candles\)/u);

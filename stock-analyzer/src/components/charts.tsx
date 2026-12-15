@@ -456,10 +456,24 @@ export function PriceChart({
   return <div ref={ref} className="w-full" style={{ height }} />;
 }
 
-export function RsiChart({ candles, rsi }: { candles: Candle[]; rsi: (number | null)[] }) {
+export function RsiChart({
+  candles,
+  rsi,
+  height = 110,
+  resetKey,
+}: {
+  candles: Candle[];
+  rsi: (number | null)[];
+  height?: number;
+  resetKey?: string;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   useResize(ref, chartRef);
+
+  useEffect(() => {
+    chartRef.current?.applyOptions({ height });
+  }, [height]);
 
   useEffect(() => {
     const el = ref.current;
@@ -467,14 +481,14 @@ export function RsiChart({ candles, rsi }: { candles: Candle[]; rsi: (number | n
     const chart = createChart(el, {
       ...baseOptions,
       width: el.clientWidth,
-      height: 120,
-      rightPriceScale: { borderColor: GRID },
+      height,
+      rightPriceScale: { borderColor: GRID, scaleMargins: { top: 0.1, bottom: 0.1 } },
     });
     chartRef.current = chart;
     const s = chart.addLineSeries({ color: '#3b82f6', lineWidth: 1, priceLineVisible: false });
     s.setData(lineData(candles, rsi));
     for (const level of [70, 30]) {
-      const g = chart.addLineSeries({ color: 'rgba(255,255,255,0.15)', lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
+      const g = chart.addLineSeries({ color: GRID, lineWidth: 1, lineStyle: LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false });
       g.setData(candles.map((c) => ({ time: c.time as Time, value: level })));
     }
     chart.timeScale().fitContent();
@@ -482,26 +496,34 @@ export function RsiChart({ candles, rsi }: { candles: Candle[]; rsi: (number | n
       chart.remove();
       chartRef.current = null;
     };
-  }, [candles, rsi]);
+  }, [candles, rsi, height, resetKey]);
 
-  return <div ref={ref} className="w-full" />;
+  return <div ref={ref} className="w-full" data-testid="rsi-chart" />;
 }
 
 export function MacdChart({
   candles,
   macd,
+  height = 110,
+  resetKey,
 }: {
   candles: Candle[];
   macd: { macd: (number | null)[]; signal: (number | null)[]; hist: (number | null)[] };
+  height?: number;
+  resetKey?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   useResize(ref, chartRef);
 
   useEffect(() => {
+    chartRef.current?.applyOptions({ height });
+  }, [height]);
+
+  useEffect(() => {
     const el = ref.current;
     if (!el || candles.length === 0) return;
-    const chart = createChart(el, { ...baseOptions, width: el.clientWidth, height: 120 });
+    const chart = createChart(el, { ...baseOptions, width: el.clientWidth, height });
     chartRef.current = chart;
 
     const hist = chart.addHistogramSeries({ priceLineVisible: false });
@@ -509,7 +531,8 @@ export function MacdChart({
     for (let i = 0; i < candles.length; i++) {
       const v = macd.hist[i];
       if (v !== null && v !== undefined)
-        histData.push({ time: candles[i].time as Time, value: v, color: v >= 0 ? 'rgba(34,197,94,0.5)' : 'rgba(239,68,68,0.5)' });
+        // 한국 관례: 상승(양수)=빨강, 하락(음수)=파랑.
+        histData.push({ time: candles[i].time as Time, value: v, color: v >= 0 ? 'rgba(240,68,82,0.45)' : 'rgba(52,133,250,0.45)' });
     }
     hist.setData(histData);
 
@@ -523,7 +546,7 @@ export function MacdChart({
       chart.remove();
       chartRef.current = null;
     };
-  }, [candles, macd]);
+  }, [candles, macd, height, resetKey]);
 
-  return <div ref={ref} className="w-full" />;
+  return <div ref={ref} className="w-full" data-testid="macd-chart" />;
 }

@@ -1,0 +1,123 @@
+/**
+ * 차트 캔들 캐시 예열 — 첫 화면 차트가 공급자를 기다리지 않도록 기본 종목·시간봉을
+ * 백그라운드에서 미리 받아 둔다.
+ *
+ * 대상(트레이딩 탭 기본 종목):
+ * - 국내주식 005930, 미국주식 AAPL (서버 캔들 캐시 경로 그대로 사용)
+ * - 업비트 현물 KRW-BTC, 비트겟 선물 BTCUSDT (라우트와 같은 캐시 로더 사용)
+ * 시간봉은 화면이 쓰는 1m/5m/15m/1H/4H/1D 6개.
+ *
+ * 규칙:
+ * - 공개 시세 읽기만 한다(주문·계좌·자격증명 없음).
+ * - 실패하면 조용히 넘어간다(값을 지어내지 않는다).
+ * - 한 번에 하나씩, 간격을 두고 요청해 공급자 버스트 한도를 건드리지 않는다.
+ * - NODE_ENV=test 또는 CHART_WARMUP_ENABLED=false 면 시작하지 않는다.
+ */
+import { MarketDataService } from './market-data.service';
+import {
+  loadBitgetFuturesCandlePayload,
+  loadUpbitSpotCandlePayload,
+} from '../routes/crypto';
+
+const FIRST_WARMUP_DELAY_MS = 25_000;
+const WARMUP_INTERVAL_MS = 75_000;
+const STEP_DELAY_MS = 350;
+const CANDLE_COUNT = 1500;
+const TIMEFRAMES = ['1m', '5m', '15m', '1H', '4H', '1D'] as const;
+const STOCK_TARGETS = ['005930', 'AAPL'] as const;
+const UPBIT_BASE = 'https://api.upbit.com';
+const UPBIT_MARKET = 'KRW-BTC';
+const BITGET_SYMBOL = 'BTCUSDT';
+
+let started = false;
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function upbitUnit(timeframe: (typeof TIMEFRAMES)[number]): number {
+  if (timeframe === '1H') return 60;
+  if (timeframe === '4H') return 240;
+  if (timeframe === '1D') return 240;
+  return Number(timeframe.replace('m', ''));
+}
+
+async function warmStockCandles(): Promise<void> {
+  for (const ticker of STOCK_TARGETS) {
+    for (const timeframe of TIMEFRAMES) {
+      try {
+        await MarketDataService.getCandlesMeta(ticker, timeframe as never);
+      } catch {
+        // 예열 실패는 조용히 넘긴다(실제 요청 시 다시 받는다).
+      }
+      await wait(STEP_DELAY_MS);
+    }
+  }
+}
+
+async function warmUpbitSpotCandles(): Promise<void> {
+  for (const timeframe of TIMEFRAMES) {
+    const unit = upbitUnit(timeframe);
+    const tfPath = timeframe === '1D' ? 'days' : null;
+    const timeframeLabel = tfPath ? timeframe : `${unit}m`;
+    const baseUrl = tfPath
+      ? `${UPBIT_BASE}/v1/candles/${tfPath}?market=${encodeURIComponent(UPBIT_MARKET)}`
+      : `${UPBIT_BASE}/v1/candles/minutes/${unit}?market=${encodeURIComponent(UPBIT_MARKET)}`;
+    try {
+      await loadUpbitSpotCandlePayload({
+        marketCode: UPBIT_MARKET,
+        unit,
+        tfPath,
+        timeframeLabel,
+        baseUrl,
+        count: CANDLE_COUNT,
+      });
+    } catch {
+      // 예열 실패는 조용히 넘긴다.
+    }
+    await wait(STEP_DELAY_MS);
+  }
+}
+
+async function warmBitgetFuturesCandles(): Promise<void> {
+  for (const granularity of TIMEFRAMES) {
+    try {
+      await loadBitgetFuturesCandlePayload({
+        symbol: BITGET_SYMBOL,
+        granularity,
+        limit: CANDLE_COUNT,
+      });
+    } catch {
+      // 예열 실패는 조용히 넘긴다.
+    }
+    await wait(STEP_DELAY_MS);
+  }
+}
+
+async function warmOnce(): Promise<void> {
+  await warmStockCandles();
+  await warmUpbitSpotCandles();
+  await warmBitgetFuturesCandles();
+}
+
+export function startChartWarmup(): void {
+  if (started) return;
+  if (process.env.NODE_ENV === 'test') return;
+  if (process.env.CHART_WARMUP_ENABLED === 'false') return;
+  started = true;
+
+  let running = false;
+  const run = () => {
+    if (running) return;
+    running = true;
+    void warmOnce()
+      .catch(() => undefined)
+      .finally(() => { running = false; });
+  };
+
+  const first = setTimeout(run, FIRST_WARMUP_DELAY_MS);
+  first.unref?.();
+  const timer = setInterval(run, WARMUP_INTERVAL_MS);
+  timer.unref?.();
+  console.log('[chart-warmup] started', { firstDelayMs: FIRST_WARMUP_DELAY_MS, intervalMs: WARMUP_INTERVAL_MS });
+}

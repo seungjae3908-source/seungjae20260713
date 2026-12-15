@@ -13,7 +13,7 @@ import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import type { TradeAutomationStatus } from '@/components/trade-automation-settings';
 import { AUTO_RUN_STATE_LABELS, resolveAutoRun } from '@/components/auto-trading-run-control';
-import { PriceChart, type PriceLineSpec } from '@/components/charts';
+import { MacdChart, PriceChart, RsiChart, type PriceLineSpec } from '@/components/charts';
 import { TradingDashboard } from '@/components/pixel/trading-dashboard';
 import { PixelButton, PixelChip, PixelPanel, PixelTabs } from '@/components/pixel/ui';
 import { authorizedFetch } from '@/lib/auth-fetch';
@@ -333,8 +333,6 @@ export function TradingConsole({
   const [chartExpanded, setChartExpanded] = useState(false);
   const [viewportHeight, setViewportHeight] = useState(0);
   // 한 화면에 보여줄 봉 수. 0이면 불러온 전체 기간을 맞춤 표시한다.
-  // 기본은 전체 봉 표시 — 과거 봉이 일정 구간에서 잘려 보이지 않게 한다. 필요하면 150/300/600 선택.
-  const [chartVisibleBars, setChartVisibleBars] = useState(0);
 
   useEffect(() => {
     if (!chartExpanded) return;
@@ -768,12 +766,30 @@ export function TradingConsole({
   const [showMas, setShowMas] = useState(true);
   const [showBollinger, setShowBollinger] = useState(true);
   const [showVolume, setShowVolume] = useState(true);
+  const [showRsi, setShowRsi] = useState(false);
+  const [showMacd, setShowMacd] = useState(false);
+  // 볼린저·RSI·MACD 는 같은 캔들 지표 계산 결과를 공유한다(요청한 보조지표가
+  // 하나라도 켜져 있을 때만 계산 — 꺼져 있으면 계산 비용 없음).
   const indicatorResult = useMemo(
-    () => (showBollinger && candles.length > 0 ? computeChartIndicators(candles) : null),
-    [candles, showBollinger],
+    () => ((showBollinger || showRsi || showMacd) && candles.length > 0 ? computeChartIndicators(candles) : null),
+    [candles, showBollinger, showRsi, showMacd],
   );
   const bollinger = useMemo(
     () => (indicatorResult ? bollingerSeries(indicatorResult) : undefined),
+    [indicatorResult],
+  );
+  const rsiSeries = useMemo(
+    () => (indicatorResult ? indicatorResult.points.map((point) => point.rsi14) : null),
+    [indicatorResult],
+  );
+  const macdSeries = useMemo(
+    () => (indicatorResult
+      ? {
+        macd: indicatorResult.points.map((point) => point.macd),
+        signal: indicatorResult.points.map((point) => point.macdSignal),
+        hist: indicatorResult.points.map((point) => point.macdHistogram),
+      }
+      : null),
     [indicatorResult],
   );
 
@@ -1227,11 +1243,18 @@ export function TradingConsole({
                 </button>
               );
             })}
-            <span aria-hidden="true" style={{ width: 1, alignSelf: 'stretch', margin: '2px 2px', background: PIXEL.line }} />
+            <span style={{ marginLeft: 'auto', alignSelf: 'center', fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
+              {chartQuery.data?.provider ?? '공급자 확인 중'}
+            </span>
+          </div>
+          {/* 보조지표 토글 — 시간봉 버튼과 분리해 차트 바로 위 별도 줄에 가운데 정렬한다. */}
+          <div data-testid="chart-indicator-controls" style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', maxWidth: 420, margin: '0 auto', gap: 6, padding: '5px 8px', borderTop: `1px solid ${PIXEL.line}` }}>
             {([
               { id: 'ma', label: 'MA', on: showMas, toggle: () => setShowMas((value) => !value) },
               { id: 'bollinger', label: '볼린저', on: showBollinger, toggle: () => setShowBollinger((value) => !value) },
               { id: 'volume', label: '거래량', on: showVolume, toggle: () => setShowVolume((value) => !value) },
+              { id: 'rsi', label: 'RSI', on: showRsi, toggle: () => setShowRsi((value) => !value) },
+              { id: 'macd', label: 'MACD', on: showMacd, toggle: () => setShowMacd((value) => !value) },
             ] as const).map((item) => (
               <button
                 key={item.id}
@@ -1242,6 +1265,7 @@ export function TradingConsole({
                 style={{
                   minHeight: 26,
                   padding: '0 8px',
+                  textAlign: 'center',
                   border: `1px solid ${item.on ? PIXEL.blue : PIXEL.line}`,
                   background: item.on ? 'rgba(77,157,255,0.10)' : PIXEL.bg,
                   color: item.on ? PIXEL.blue : PIXEL.textMuted,
@@ -1253,41 +1277,6 @@ export function TradingConsole({
                 {item.label}
               </button>
             ))}
-            <span aria-hidden="true" style={{ width: 1, alignSelf: 'stretch', margin: '2px 2px', background: PIXEL.line }} />
-            <span data-testid="chart-range-controls" style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-              {([
-                { label: '150봉', value: 150 },
-                { label: '300봉', value: 300 },
-                { label: '600봉', value: 600 },
-                { label: '전체', value: 0 },
-              ] as const).map((item) => {
-                const selected = chartVisibleBars === item.value;
-                return (
-                  <button
-                    key={item.value}
-                    type="button"
-                    aria-pressed={selected}
-                    data-testid={`chart-range-${item.value}`}
-                    onClick={() => setChartVisibleBars(item.value)}
-                    style={{
-                      minHeight: 26,
-                      padding: '0 8px',
-                      border: `1px solid ${selected ? PIXEL.gold : PIXEL.line}`,
-                      background: selected ? PIXEL.panelAlt : PIXEL.bg,
-                      color: selected ? PIXEL.gold : PIXEL.textMuted,
-                      fontFamily: PIXEL_SANS,
-                      fontSize: 11,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {item.label}
-                  </button>
-                );
-              })}
-            </span>
-            <span style={{ marginLeft: 'auto', alignSelf: 'center', fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
-              {chartQuery.data?.provider ?? '공급자 확인 중'}
-            </span>
           </div>
         </div>
 
@@ -1366,12 +1355,14 @@ export function TradingConsole({
                 visibleMas={showMas ? undefined : []}
                 bollinger={showBollinger ? bollinger : undefined}
                 showVolume={showVolume}
-                resetKey={`${market}:${currentSymbol.symbol}:${timeframe}:${chartVisibleBars}`}
+                resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`}
                 priceLines={chartPriceLines}
                 timeZone={chartMarketTimeZone(market)}
                 pricePrecision={chartPricePrecision(market, latest?.close ?? null)}
-                visibleBars={chartVisibleBars}
+                visibleBars={0}
               />
+              {showRsi && rsiSeries ? <RsiChart candles={candles} rsi={rsiSeries} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} /> : null}
+              {showMacd && macdSeries ? <MacdChart candles={candles} macd={macdSeries} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} /> : null}
             </>
           )}
         </div>
@@ -1390,11 +1381,6 @@ export function TradingConsole({
           </span>
           <span>{sourceTimeLabel}</span>
           <span>전체 {candles.length}봉</span>
-          {candles.length > (chartVisibleBars > 0 ? chartVisibleBars : candles.length) ? (
-            <span style={{ color: PIXEL.gold }}>
-              과거 {candles.length - chartVisibleBars}봉은 차트를 좌우로 끌거나 [전체]를 눌러 보기
-            </span>
-          ) : null}
           <button
             type="button"
             aria-expanded={chartExpanded}
@@ -1591,14 +1577,16 @@ export function TradingConsole({
                     visibleMas={showMas ? undefined : []}
                     bollinger={showBollinger ? bollinger : undefined}
                     showVolume={showVolume}
-                    height={Math.max(260, (viewportHeight || 720) - 112)}
-                    resetKey={`${market}:${currentSymbol.symbol}:${timeframe}:${chartVisibleBars}`}
+                    height={Math.max(200, (viewportHeight || 720) - 112 - (showRsi ? 122 : 0) - (showMacd ? 122 : 0))}
+                    resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`}
                     priceLines={chartPriceLines}
                     timeZone={chartMarketTimeZone(market)}
                     pricePrecision={chartPricePrecision(market, latest?.close ?? null)}
-                    visibleBars={chartVisibleBars}
+                    visibleBars={0}
                   />
                 )}
+                {candles.length > 0 && showRsi && rsiSeries ? <RsiChart candles={candles} rsi={rsiSeries} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} /> : null}
+                {candles.length > 0 && showMacd && macdSeries ? <MacdChart candles={candles} macd={macdSeries} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} /> : null}
               </div>
               <footer
                 style={{

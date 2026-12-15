@@ -12,6 +12,7 @@ import {
 import { startPriceAlertMonitor } from './services/notification.service';
 import { startTradeRecoveryWorker, readTradeRecoveryRuntimeHealth } from './services/trade-recovery-worker.service';
 import { startMarketBoardWarmup } from './services/market-board-warmup.service';
+import { startChartWarmup } from './services/chart-warmup.service';
 import { startMarketPicksTelegram } from './services/market-picks-telegram.service';
 import { startCryptoAutoPilot } from './services/crypto-auto-pilot.service';
 import {
@@ -339,6 +340,8 @@ app.listen(
       startTradeRecoveryWorker();
       // /lab 현황판 목록을 미리 계산해 두어 첫 화면이 3~17초 기다리지 않게 한다(공개 시세 읽기만).
       startMarketBoardWarmup();
+      // 트레이딩 탭 기본 종목·시간봉 캔들을 미리 받아 첫 차트가 기다리지 않게 한다(공개 시세 읽기만).
+      startChartWarmup();
 startMarketPicksTelegram();
       startMemberAutoTradingBackgroundWorker();
       // 대표님 무장(arm)이 살아있는 동안 5분마다 닫힌 캔들 신호로 코인 자동 진입.
