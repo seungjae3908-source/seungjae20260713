@@ -147,6 +147,8 @@ export async function fetchAgentExplanation(input: {
   summary: ChartBoardSummary;
   dataStatusLabel: string;
   lastCandleTime: number | null;
+  /** 1분 갱신 구간 — 캐시 키에도 포함해 같은 분 안에서만 캐시를 재사용한다. */
+  refreshBucket?: number;
   signal: AbortSignal;
 }): Promise<{ ok: true; value: AgentExplanation } | { ok: false; failure: AgentExplanationFailure }> {
   const key = explanationSignature(input);

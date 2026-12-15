@@ -58,9 +58,13 @@ export const DATA_STATUS_TONE: Record<ChartDataStatus, AgentFeedTone> = {
   loading: 'idle',
 };
 
-/** 데이터 상태가 정상일 때만 분석 줄을 만든다. */
+/**
+ * 분석 줄을 만들 수 있는 상태.
+ * stale(오래된 데이터)은 마지막 완료봉 기준 분석을 계속 하되 상태 줄로 정직하게
+ * 남긴다. 휴장·공급자 지연 때 분석이 통째로 멈춰 화면이 굳는 것을 막는다.
+ */
 export function analysisAllowed(status: ChartDataStatus): boolean {
-  return status === 'ok' || status === 'delayed';
+  return status === 'ok' || status === 'delayed' || status === 'stale';
 }
 
 /** 기준(종목·시간봉)이 바뀌었을 때의 첫 줄. */

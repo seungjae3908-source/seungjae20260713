@@ -860,6 +860,8 @@ export function TradingConsole({
   }, [variant, feedContextKey]);
 
   // LLM 해설 — 이벤트(서명 변화)에서만 한 콜. 실패하면 규칙 기반 줄로 대체한다.
+  // 봉이 그대로여도 1분 구간마다 다시 묻는다(AI 해설도 1분마다 최신 업데이트).
+  const aiRefreshBucket = variant === 'office' && summary ? explanationRefreshBucket(timeframe) : undefined;
   const aiSignature = variant === 'office' && summary && analysisAllowed(feedDataStatus)
     ? explanationSignature({
         market,
@@ -867,8 +869,7 @@ export function TradingConsole({
         timeframe,
         lastCandleTime: latest?.time ?? latestTime,
         summary,
-        // 봉이 그대로여도 3분/10분/30분 구간마다 다시 묻는다(AI 해설도 갱신).
-        refreshBucket: explanationRefreshBucket(timeframe),
+        refreshBucket: aiRefreshBucket,
       })
     : null;
 
@@ -885,6 +886,7 @@ export function TradingConsole({
       summary,
       dataStatusLabel: DATA_STATUS_TEXT[dataStatus],
       lastCandleTime: latest?.time ?? latestTime,
+      refreshBucket: aiRefreshBucket,
       signal: controller.signal,
     }).then((result) => {
       if (controller.signal.aborted) return;
@@ -902,7 +904,12 @@ export function TradingConsole({
           text,
           tone: 'idle',
         }));
-        setFeedLines((current) => appendFeedLines(current, drafts, now, nextFeedId));
+        setFeedLines((current) => {
+          // 같은 해설 블록이 캐시 재사용 등으로 연달아 중복 출력되지 않게 최근 줄과 비교한다.
+          const recent = new Set(current.slice(-4).map((line) => line.text));
+          const fresh = drafts.filter((draft) => !recent.has(draft.text));
+          return appendFeedLines(current, fresh, now, nextFeedId);
+        });
         return;
       }
       // AI 해설이 실패해도 화면에는 오류 문구를 남기지 않는다.

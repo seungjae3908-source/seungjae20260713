@@ -348,7 +348,12 @@ async function getBoundedKrInteractiveCandlesMeta(
     await new Promise((resolve) => setTimeout(resolve, APP_KR_INTERACTIVE_YAHOO_HEDGE_DELAY_MS));
     if (controller.signal.aborted) throw interactiveAbortError();
 
-    const candles = await getYahooCandles(String(ticker).trim(), String(timeframe), { ...options, signal: controller.signal });
+    const rawCandles = await getYahooCandles(String(ticker).trim(), String(timeframe), { ...options, signal: controller.signal });
+    // 경쟁에서 Yahoo 가 이기면 1H 2899봉처럼 제한보다 긴 이력을 그대로 돌려줘
+    // 키움(600봉)과 응답 봉 수가 번갈아 바뀌고 차트 창이 튀었다. 두 공급자를
+    // 같은 상한으로 맞춰 화면 이력을 일정하게 유지한다.
+    const limit = krInteractiveCandleLimit(timeframe);
+    const candles = rawCandles.length > limit ? rawCandles.slice(-limit) : rawCandles;
     if (candles.length < minimumUsefulCandles(timeframe)) {
       throw new Error('YAHOO_INSUFFICIENT_CANDLES');
     }
