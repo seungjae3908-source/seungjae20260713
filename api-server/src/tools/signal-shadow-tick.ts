@@ -520,10 +520,12 @@ async function actionCollect(apiBase: string, token: string | null): Promise<Rec
     { lane: 'US', url: odd
       ? `${apiBase}/api/market/scan?market=US&strategy=swing&timeframe=1H&indicators=volume,trend&batchSize=10&cursor=${stockCursor}`
       : `${apiBase}/api/market/scan?market=US&strategy=scalping&timeframe=15m&indicators=volume,trend&batchSize=10&cursor=${stockCursor}` },
-    { lane: 'SPOT', url: `${apiBase}/api/scanner/crypto/spot?strategy=scalping&timeframe=15m&condition=trend&batchSize=30` },
-    { lane: 'SPOT', url: odd
-      ? `${apiBase}/api/scanner/crypto/spot?strategy=scalping&timeframe=5m&condition=trend&batchSize=20`
-      : `${apiBase}/api/scanner/crypto/spot?strategy=swing&timeframe=1H&condition=trend&batchSize=20` },
+    // 업비트는 묶음을 크게 두 번 보내면 CAPACITY_EXHAUSTED 가 나므로 회당 1회, 슬롯마다 시간봉을 돌린다.
+    { lane: 'SPOT', url: slot % 3 === 0
+      ? `${apiBase}/api/scanner/crypto/spot?strategy=scalping&timeframe=15m&condition=trend&batchSize=25`
+      : slot % 3 === 1
+        ? `${apiBase}/api/scanner/crypto/spot?strategy=scalping&timeframe=5m&condition=trend&batchSize=15`
+        : `${apiBase}/api/scanner/crypto/spot?strategy=swing&timeframe=1H&condition=trend&batchSize=20` },
     { lane: 'FUTURES', url: `${apiBase}/api/scanner/crypto/futures?strategy=swing&timeframe=1H&condition=trend&batchSize=30` },
     { lane: 'FUTURES', url: `${apiBase}/api/scanner/crypto/futures?strategy=scalping&timeframe=15m&condition=trend&batchSize=20` },
   ];

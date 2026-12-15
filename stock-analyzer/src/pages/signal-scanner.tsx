@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { displayCount } from '@/lib/display-count';
 import { useLocation } from 'wouter';
+import { PixelTabs } from '@/components/pixel/ui';
 import { useAssetMode } from '@/lib/asset-mode';
 import { useAuth } from '@/lib/auth';
 import { ScannerApprovalComposer } from '@/components/scanner-approval-composer';
@@ -897,25 +898,12 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
   return (
     <main className={`pixel-scanner-scope h-full min-h-0 overflow-y-auto overscroll-contain bg-background ${embedded ? '' : 'pb-24'}`}>
       <div className="mx-auto w-full space-y-3">
-        <header className="rounded-3xl border border-card-border bg-card p-4 shadow-sm">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold text-primary">공개 시장데이터 전용 · 자동 전략 Profile</p>
-              <h1 className="mt-1 text-xl font-black">AI 신호검색기</h1>
-            </div>
-            <button type="button" onClick={() => setRefreshToken((value) => value + 1)} className="min-h-11 shrink-0 rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground">
-              새로고침
-            </button>
-          </div>
-        </header>
-
-        <section aria-label="검색 시장" className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-          {VIEWS.map((item) => (
-            <button key={item.value} type="button" aria-pressed={view === item.value} onClick={() => { setCursor(0); setFuturesDirectionFilter('ALL'); setView(item.value); }}
-              className={`min-h-14 rounded-2xl border px-3 py-2 text-left ${view === item.value ? 'border-primary bg-primary/10' : 'border-card-border bg-card'}`}>
-              <span className="block break-keep text-sm font-black">{item.label}</span>
-            </button>
-          ))}
+        <section aria-label="검색 시장" data-testid="scanner-market-selector">
+          <PixelTabs<string>
+            value={view}
+            onChange={(next) => { setCursor(0); setFuturesDirectionFilter('ALL'); setView(next as ScannerView); }}
+            tabs={VIEWS.map((item) => ({ id: item.value, label: item.label }))}
+          />
         </section>
 
         <section aria-label="검색 전략" className="grid grid-cols-3 gap-2">

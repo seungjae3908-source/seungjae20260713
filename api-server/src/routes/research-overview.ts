@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { readFile } from 'node:fs/promises';
+import { readFile, open } from 'node:fs/promises';
 import { Router, type RequestHandler } from 'express';
 import { sanitizeResearchCenterOverview } from '../services/research-center-readonly-contract.service';
 import { readMlRecords, latestRecord, type MlModelRecord } from '../research/ml-registry';
@@ -222,7 +222,24 @@ export function createCommitteeLatestHandler(dataDir?: string): RequestHandler {
     res.setHeader('Cache-Control', 'no-store, max-age=0');
     const dir = dataDir ?? process.env.SIGNAL_LEARNING_DIR?.trim() ?? '/opt/stock-app/data/ml/signal-shadow';
     try {
-      const text = await readFile(path.join(dir, 'committee.jsonl'), 'utf8');
+      // 파일이 커져도 마지막 512KB만 읽어 응답이 느려지지 않게 한다.
+      const file = path.join(dir, 'committee.jsonl');
+      let text: string;
+      try {
+        const handle = await open(file, 'r');
+        try {
+          const stat = await handle.stat();
+          const length = Math.min(524_288, stat.size);
+          const buffer = Buffer.alloc(length);
+          await handle.read(buffer, 0, length, stat.size - length);
+          text = buffer.toString('utf8');
+          if (stat.size > length) text = text.slice(text.indexOf('\n') + 1);
+        } finally {
+          await handle.close();
+        }
+      } catch {
+        text = await readFile(file, 'utf8');
+      }
       const lines = text.split('\n').filter(Boolean).slice(-40).reverse();
       const entries: unknown[] = [];
       for (const line of lines) {
