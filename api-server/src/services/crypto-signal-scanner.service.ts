@@ -1170,7 +1170,7 @@ export function createCryptoSignalScannerService(
         message: hasUntrusted
           ? 'Data Quality Gate가 신뢰할 수 없는 코인 데이터를 강한 신호에서 제외했습니다.'
           : partial
-            ? `공개 공급자 일부 지연으로 ${work.fulfilledCount}/${batch.length}종목의 확인된 결과를 표시합니다.`
+            ? `일부 종목은 시장데이터를 받지 못해 ${work.fulfilledCount}/${batch.length}종목의 확인된 결과만 표시합니다.`
             : lifecycle.cards.length
               ? `${work.fulfilledCount}종목 ${strategyMode === 'scalping' ? '단타' : '스윙'} 공개 데이터 분석을 완료했습니다.`
               : '현재 묶음에서 선택 조건을 충족한 결과가 없습니다.',

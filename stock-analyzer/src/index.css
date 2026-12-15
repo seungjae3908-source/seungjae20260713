@@ -841,3 +841,30 @@ pre, code, kbd, samp { text-align: left; }
 [data-testid="pixel-floor-page"] * {
   text-align: center;
 }
+
+/* 신호검색기 탭을 다른 탭(연구실·분석실·트레이딩)의 픽셀 테마와 맞춘다: 각진 모서리, 금색 강조, 회청 패널. */
+.pixel-scanner-scope {
+  font-family: 'Pretendard Variable', Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  color: #18202e;
+}
+.pixel-scanner-scope [class*="rounded"] { border-radius: 0 !important; }
+.pixel-scanner-scope [class*="shadow"] { box-shadow: 0 2px 0 0 #b6c2d4 !important; }
+.pixel-scanner-scope .bg-background { background-color: #dfe6f0 !important; }
+.pixel-scanner-scope .bg-card { background-color: #f6f8fc !important; }
+.pixel-scanner-scope .bg-primary { background-color: #a8781a !important; color: #ffffff !important; }
+.pixel-scanner-scope .text-primary { color: #7d5a13 !important; }
+.pixel-scanner-scope .text-primary-foreground { color: #ffffff !important; }
+.pixel-scanner-scope [class*="border-primary"] { border-color: #a8781a !important; }
+.pixel-scanner-scope [class*="bg-primary/"] { background-color: rgba(168, 120, 26, 0.10) !important; }
+.pixel-scanner-scope [class*="border-card-border"] { border-color: #b6c2d4 !important; }
+.pixel-scanner-scope .text-muted-foreground { color: #55637d !important; }
+.pixel-scanner-scope [class*="bg-amber-500"] { background-color: #f7efdc !important; }
+.pixel-scanner-scope [class*="border-amber-500"] { border-color: #a8781a !important; }
+.pixel-scanner-scope [class*="bg-destructive"] { background-color: #f7e6e5 !important; }
+.pixel-scanner-scope [class*="border-destructive"] { border-color: #cf3a34 !important; }
+.pixel-scanner-scope select {
+  border-radius: 0 !important;
+  border: 1px solid #b6c2d4 !important;
+  background: #f2f5fa !important;
+  color: #18202e !important;
+}

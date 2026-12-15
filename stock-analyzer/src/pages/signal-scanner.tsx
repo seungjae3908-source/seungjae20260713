@@ -218,16 +218,20 @@ function compareScannerCards(left: ScannerSignalCard, right: ScannerSignalCard):
   return left.symbol.localeCompare(right.symbol);
 }
 
+const DATA_STATE_TEXT: Record<string, string> = {
+  complete: '정상', partial: '일부 종목 미확인', stale: '갱신 필요', untrusted: '신뢰 불가',
+};
+
 const OUTCOME_COPY: Record<ScannerOutcomeCode, { title: string; description: string }> = {
-  CANDIDATES_AVAILABLE: { title: 'CANDIDATES_AVAILABLE', description: '검증 후보를 표시했습니다.' },
-  VALID_ZERO_SIGNAL: { title: 'VALID_ZERO_SIGNAL', description: '공급자 데이터와 분석은 정상이며 현재 조건에 맞는 신호만 없습니다.' },
-  UNIVERSE_EMPTY: { title: 'UNIVERSE_EMPTY', description: '선택 시장의 스캔 대상 유니버스가 비어 있습니다.' },
-  PROVIDER_FAILURE: { title: 'PROVIDER_FAILURE', description: '시장데이터 공급 실패이며 정상적인 신호 0건이 아닙니다.' },
-  SYMBOL_MAPPING_FAILURE: { title: 'SYMBOL_MAPPING_FAILURE', description: '공급자 심볼을 표준 자산 코드로 연결하지 못했습니다.' },
-  REQUEST_TIMEOUT: { title: 'REQUEST_TIMEOUT', description: '요청 제한시간 안에 검증을 완료하지 못했습니다.' },
-  DATA_QUALITY_REJECT: { title: 'DATA_QUALITY_REJECT', description: '응답은 받았지만 데이터 품질 기준을 통과하지 못했습니다.' },
-  FILTER_TOO_STRICT: { title: 'FILTER_TOO_STRICT', description: '데이터는 정상이지만 현재 Risk·전략 필터가 모든 후보를 제외했습니다.' },
-  FRONTEND_RENDER_FAILURE: { title: 'FRONTEND_RENDER_FAILURE', description: 'API 후보가 있으나 화면에서 안전하게 표시할 수 없습니다.' },
+  CANDIDATES_AVAILABLE: { title: '검증 후보 표시', description: '검증 후보를 표시했습니다.' },
+  VALID_ZERO_SIGNAL: { title: '현재 조건에 맞는 신호 없음', description: '공급자 데이터와 분석은 정상이며 현재 조건에 맞는 신호만 없습니다.' },
+  UNIVERSE_EMPTY: { title: '스캔 대상 없음', description: '선택 시장의 스캔 대상 종목이 비어 있습니다.' },
+  PROVIDER_FAILURE: { title: '시장데이터 미확인', description: '시장데이터를 확인하지 못한 종목이 있습니다. 정상적인 신호 0건이 아닙니다.' },
+  SYMBOL_MAPPING_FAILURE: { title: '종목 연결 실패', description: '공급자 심볼을 표준 자산 코드로 연결하지 못했습니다.' },
+  REQUEST_TIMEOUT: { title: '일부 종목 분석 보류', description: '제한 시간 안에 검증을 마치지 못한 종목이 있어 확인된 후보만 표시합니다.' },
+  DATA_QUALITY_REJECT: { title: '데이터 품질 기준 미통과', description: '응답은 받았지만 데이터 품질 기준을 통과하지 못했습니다.' },
+  FILTER_TOO_STRICT: { title: '전략 필터로 후보 제외', description: '데이터는 정상이지만 현재 Risk·전략 필터가 모든 후보를 제외했습니다.' },
+  FRONTEND_RENDER_FAILURE: { title: '화면 표시 보류', description: 'API 후보가 있으나 화면에서 안전하게 표시할 수 없습니다.' },
 };
 
 function formatObservedAt(value: string | null | undefined): string {
@@ -891,8 +895,8 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
   };
 
   return (
-    <main className={`h-full min-h-0 overflow-y-auto overscroll-contain bg-background ${embedded ? '' : 'pb-24'}`}>
-      <div className="mx-auto w-full max-w-6xl space-y-4 p-3 sm:p-5">
+    <main className={`pixel-scanner-scope h-full min-h-0 overflow-y-auto overscroll-contain bg-background ${embedded ? '' : 'pb-24'}`}>
+      <div className="mx-auto w-full space-y-3">
         <header className="rounded-3xl border border-card-border bg-card p-4 shadow-sm">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
@@ -975,7 +979,7 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
             <section data-testid={status === 'partial' ? 'scanner-partial' : undefined} className={`rounded-3xl border p-4 ${status === 'partial' ? 'border-amber-500/40 bg-amber-500/10' : 'border-card-border bg-card'}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div><p className="text-sm font-black">{data.message}</p><p className="mt-1 text-xs text-muted-foreground">{strategyLabel(strategy)} · {data.timeframe} · {new Date(data.generatedAt).toLocaleString('ko-KR')}</p></div>
-                <div className="flex flex-wrap justify-end gap-1"><span className="rounded-full border border-card-border px-3 py-1 text-xs font-bold">{data.dataState}</span>{outcome ? <span data-testid="scanner-outcome" className="rounded-full border border-card-border px-3 py-1 text-[10px] font-black">{outcome}</span> : null}</div>
+                <div className="flex flex-wrap justify-end gap-1"><span className="rounded-full border border-card-border px-3 py-1 text-xs font-bold">{DATA_STATE_TEXT[data.dataState] ?? data.dataState}</span>{outcome ? <span data-testid="scanner-outcome" className="rounded-full border border-card-border px-3 py-1 text-[10px] font-black">{OUTCOME_COPY[outcome]?.title ?? outcome}</span> : null}</div>
               </div>
               <div className="mt-3 grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
                 <div className="rounded-xl bg-background p-2"><p className="text-[10px] text-muted-foreground">스캔</p><p className="text-sm font-black">{data.execution.requestedCount}</p></div>

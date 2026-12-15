@@ -363,7 +363,7 @@ export const StockSignalScannerService = {
     const baseMessage = universe.stale
       ? `종목 마스터 제공기관이 지연되어 ${universe.source} 목록으로 ${completedCount}/${universe.entries.length}종목을 분석했습니다.`
       : partial
-        ? `일부 공급자 지연으로 ${completedCount}/${universe.entries.length}종목 중 확인 가능한 후보만 표시합니다.`
+        ? `일부 종목은 시장데이터를 확인하지 못해 ${completedCount}/${universe.entries.length}종목 중 확인 가능한 후보만 표시합니다.`
         : raw.dataSuccessCount === 0 && raw.insufficientDataCount > 0
           ? `현재 묶음에서 공급자 응답은 받았지만 ${raw.insufficientDataCount}종목의 분석 데이터가 부족합니다.`
           : intelligenceCards.length === 0

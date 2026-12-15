@@ -509,16 +509,34 @@ async function actionCollect(apiBase: string, token: string | null): Promise<Rec
   const at = new Date().toISOString();
   if (!token) return { at, action: 'collect', error: 'NO_TOKEN', lanes: {} };
   const slot = Math.floor(Date.now() / 1_800_000); // 30분 슬롯
+  // 공급자 호출을 과하게 몰면 레이트리밋(provider_error)이 나므로 회당 6회로 제한하고
+  // 슬롯마다 시간봉·커서를 번갈아 돌린다. (5m 는 결산 지평 2시간으로 라벨이 빨리 쌓임)
   const stockCursor = (slot % 4) * 10;
+  const odd = slot % 2 === 1;
   const targets: Array<{ lane: SignalLane; url: string }> = [
-    { lane: 'KR', url: `${apiBase}/api/market/scan?market=KR&strategy=scalping&timeframe=15m&indicators=volume,trend&batchSize=10&cursor=${stockCursor}` },
-    { lane: 'US', url: `${apiBase}/api/market/scan?market=US&strategy=scalping&timeframe=15m&indicators=volume,trend&batchSize=10&cursor=${stockCursor}` },
+    { lane: 'KR', url: odd
+      ? `${apiBase}/api/market/scan?market=KR&strategy=swing&timeframe=1H&indicators=volume,trend&batchSize=10&cursor=${stockCursor}`
+      : `${apiBase}/api/market/scan?market=KR&strategy=scalping&timeframe=15m&indicators=volume,trend&batchSize=10&cursor=${stockCursor}` },
+    { lane: 'US', url: odd
+      ? `${apiBase}/api/market/scan?market=US&strategy=swing&timeframe=1H&indicators=volume,trend&batchSize=10&cursor=${stockCursor}`
+      : `${apiBase}/api/market/scan?market=US&strategy=scalping&timeframe=15m&indicators=volume,trend&batchSize=10&cursor=${stockCursor}` },
     { lane: 'SPOT', url: `${apiBase}/api/scanner/crypto/spot?strategy=scalping&timeframe=15m&condition=trend&batchSize=30` },
+    { lane: 'SPOT', url: odd
+      ? `${apiBase}/api/scanner/crypto/spot?strategy=scalping&timeframe=5m&condition=trend&batchSize=20`
+      : `${apiBase}/api/scanner/crypto/spot?strategy=swing&timeframe=1H&condition=trend&batchSize=20` },
     { lane: 'FUTURES', url: `${apiBase}/api/scanner/crypto/futures?strategy=swing&timeframe=1H&condition=trend&batchSize=30` },
+    { lane: 'FUTURES', url: `${apiBase}/api/scanner/crypto/futures?strategy=scalping&timeframe=15m&condition=trend&batchSize=20` },
   ];
-  const lanes: Record<string, unknown> = {};
+  const lanes: Record<string, {
+    ok: boolean; calls: number; cards: number; alerts: number;
+    completed: number | null; dataSuccess: number | null; providerErrors: number | null;
+    error?: string; elapsedMs: number;
+  }> = {};
   for (const target of targets) {
     const started = Date.now();
+    const lane = lanes[target.lane] ?? { ok: true, calls: 0, cards: 0, alerts: 0, completed: null, dataSuccess: null, providerErrors: null, elapsedMs: 0 };
+    lanes[target.lane] = lane;
+    lane.calls += 1;
     try {
       const response = await fetch(target.url, {
         headers: { Authorization: `Bearer ${token}` },
@@ -529,25 +547,21 @@ async function actionCollect(apiBase: string, token: string | null): Promise<Rec
         cards?: unknown[]; alerts?: unknown[];
         execution?: { completedCount?: number; dataSuccessCount?: number; providerErrorCount?: number };
       } | null;
-      lanes[target.lane] = {
-        ok: response.ok && body?.ok !== false,
-        status: response.status,
-        cards: Array.isArray(body?.cards) ? body.cards.length : 0,
-        alerts: Array.isArray(body?.alerts) ? body.alerts.length : 0,
-        completed: body?.execution?.completedCount ?? null,
-        dataSuccess: body?.execution?.dataSuccessCount ?? null,
-        providerErrors: body?.execution?.providerErrorCount ?? null,
-        error: body?.error ?? (response.ok ? undefined : 'HTTP_ERROR'),
-        elapsedMs: Date.now() - started,
-      };
+      const callOk = response.ok && body?.ok !== false;
+      if (!callOk) lane.ok = false;
+      lane.cards += Array.isArray(body?.cards) ? body.cards.length : 0;
+      lane.alerts += Array.isArray(body?.alerts) ? body.alerts.length : 0;
+      lane.completed = (lane.completed ?? 0) + (body?.execution?.completedCount ?? 0);
+      lane.dataSuccess = (lane.dataSuccess ?? 0) + (body?.execution?.dataSuccessCount ?? 0);
+      lane.providerErrors = (lane.providerErrors ?? 0) + (body?.execution?.providerErrorCount ?? 0);
+      const error = body?.error ?? (response.ok ? undefined : `HTTP_${response.status}`);
+      if (error && !lane.error) lane.error = error;
     } catch (error) {
-      lanes[target.lane] = {
-        ok: false,
-        status: 0,
-        error: error instanceof Error ? error.message.slice(0, 120) : 'FETCH_FAILED',
-        elapsedMs: Date.now() - started,
-      };
+      lane.ok = false;
+      if (!lane.error) lane.error = error instanceof Error ? error.message.slice(0, 120) : 'FETCH_FAILED';
     }
+    lane.elapsedMs += Date.now() - started;
+    await new Promise((resolve) => setTimeout(resolve, 3_000)); // 동시성 제한(회원당 2) · 공급자 레이트리밋 회피
   }
   return { at, action: 'collect', cursorSlot: slot % 4, lanes, note: '4시장 스캐너 조회로 그림자 후보를 수집합니다. 주문 없음.' };
 }
