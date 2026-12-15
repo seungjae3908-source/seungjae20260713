@@ -146,6 +146,25 @@ export interface ScannerSignalCard {
   };
   backtestQuality?: ScannerBacktestQualitySummary;
   candidateRanking?: ScannerCandidateRankingSummary;
+  signalQuality?: ScannerSignalQualitySummary;
+}
+
+export interface ScannerSignalQualitySummary {
+  pass: boolean;
+  action: 'ACTIONABLE' | 'WATCH';
+  reasons: string[];
+  htfScore: number;
+  htfUsed: string[];
+  htfNote: string;
+  costBps: number;
+  costComponents: string[];
+  minTargetPct: number;
+  targetPct: number | null;
+  costMultiple: number | null;
+  qualityScore: number;
+  mlProbability: number | null;
+  mlFilterActive: boolean;
+  evaluatedAt: string;
 }
 
 export interface ScannerAlertCandidate {

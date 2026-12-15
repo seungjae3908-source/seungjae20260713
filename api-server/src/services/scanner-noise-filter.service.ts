@@ -1,0 +1,234 @@
+/**
+ * 스캐너 노이즈 필터 서비스 — 카드에 규칙 필터(+학습 필터)를 적용하고 그림자 후보를 기록한다.
+ *
+ * 경계:
+ *  - 주문 없음. 실거래 플래그를 건드리지 않는다.
+ *  - 통과하지 못한 카드는 삭제하지 않고 '관찰(B)'로 내린다(근거는 남긴다).
+ *  - 학습 필터 파일이 없거나 깨졌으면 규칙 필터만 적용한다(오류로 스캔을 멈추지 않는다).
+ *  - 기록 실패가 스캔 결과를 막지 않는다(그림자 기록은 best-effort, 오류는 조용히 무시).
+ */
+import { appendFile, mkdir, readFile } from 'node:fs/promises';
+import path from 'node:path';
+import {
+  evaluateSignalNoise,
+  type LearnedFilterBundle,
+  type NoiseFilterResult,
+  type QualityCandle,
+  type SignalLane,
+} from '../research/signal-quality';
+import type {
+  ScannerSignalCard,
+  ScannerSignalDirection,
+  ScannerSignalQualitySummary as SignalQualitySummary,
+} from './scanner-signal.types';
+
+function learningDir(): string {
+  return process.env.SIGNAL_LEARNING_DIR?.trim() || '/opt/stock-app/data/ml/signal-shadow';
+}
+
+const filterCache = new Map<string, { at: number; bundle: LearnedFilterBundle | null }>();
+const FILTER_TTL_MS = 60_000;
+
+export async function loadLearnedSignalFilter(lane: SignalLane, nowMs = Date.now()): Promise<LearnedFilterBundle | null> {
+  const dir = learningDir();
+  const key = `${dir}:${lane}`;
+  const cached = filterCache.get(key);
+  if (cached && nowMs - cached.at < FILTER_TTL_MS) return cached.bundle;
+  let bundle: LearnedFilterBundle | null = null;
+  try {
+    const raw = await readFile(path.join(dir, `active-filter-${lane}.json`), 'utf8');
+    const parsed = JSON.parse(raw) as Partial<LearnedFilterBundle> & { status?: string };
+    const valid = parsed
+      && parsed.status !== 'INACTIVE'
+      && parsed.market === lane
+      && typeof parsed.version === 'number'
+      && typeof parsed.threshold === 'number'
+      && parsed.threshold > 0 && parsed.threshold < 1
+      && parsed.model
+      && Array.isArray(parsed.model.weights)
+      && Array.isArray(parsed.model.mean)
+      && Array.isArray(parsed.model.std)
+      && (!parsed.expiresAt || Date.parse(parsed.expiresAt) > nowMs);
+    if (valid) bundle = parsed as LearnedFilterBundle;
+  } catch {
+    bundle = null;
+  }
+  filterCache.set(key, { at: nowMs, bundle });
+  return bundle;
+}
+
+export function clearLearnedSignalFilterCache(): void {
+  filterCache.clear();
+}
+
+// 그림자 기록 — 같은 후보를 10분 안에 다시 쓰지 않는다(요청마다 중복 기록 방지).
+const recentShadowKeys = new Map<string, number>();
+const SHADOW_DEDUPE_MS = 10 * 60_000;
+let shadowWriteChain: Promise<void> = Promise.resolve();
+
+export function __resetShadowRecorderForTest(): void {
+  recentShadowKeys.clear();
+}
+
+function shadowRecord(input: {
+  lane: SignalLane;
+  symbol: string;
+  timeframe: string;
+  direction: ScannerSignalDirection;
+  barAt: string;
+  price: number;
+  signalId: string;
+  result: NoiseFilterResult;
+  mlFilterActive: boolean;
+}): void {
+  if (process.env.SIGNAL_SHADOW_RECORD === '0') return;
+  const id = `${input.lane}:${input.symbol}:${input.timeframe}:${input.direction}:${input.barAt}`;
+  const key = `${id}:${input.result.pass ? 'P' : 'W'}`;
+  const now = Date.now();
+  const seen = recentShadowKeys.get(key);
+  if (seen != null && now - seen < SHADOW_DEDUPE_MS) return;
+  recentShadowKeys.set(key, now);
+  if (recentShadowKeys.size > 5000) {
+    for (const [k, at] of recentShadowKeys) {
+      if (now - at > SHADOW_DEDUPE_MS) recentShadowKeys.delete(k);
+    }
+  }
+  const record = {
+    id,
+    at: new Date(now).toISOString(),
+    lane: input.lane,
+    symbol: input.symbol,
+    timeframe: input.timeframe,
+    direction: input.direction,
+    signalId: input.signalId,
+    barAt: input.barAt,
+    price: input.price,
+    pass: input.result.pass,
+    reasons: input.result.reasons,
+    qualityScore: input.result.qualityScore,
+    htfScore: input.result.htf.score,
+    htfUsed: input.result.htf.used,
+    targetPct: input.result.targetPct,
+    minTargetPct: input.result.minTargetPct,
+    costBps: input.result.cost.totalBps,
+    costMultiple: input.result.costMultiple,
+    features: input.result.features,
+    featureNames: input.result.featureNames,
+    mlProbability: input.result.mlProbability,
+    mlFilterActive: input.mlFilterActive,
+    note: '관측 기록입니다. 주문 지시가 아닙니다.',
+  };
+  const file = path.join(learningDir(), 'candidates.jsonl');
+  shadowWriteChain = shadowWriteChain
+    .then(async () => {
+      await mkdir(learningDir(), { recursive: true });
+      await appendFile(file, `${JSON.stringify(record)}\n`, 'utf8');
+    })
+    .catch(() => undefined);
+}
+
+function directionOf(card: ScannerSignalCard): ScannerSignalDirection {
+  if (card.direction === 'LONG' || card.direction === 'SHORT') return card.direction;
+  if (card.action === 'BUY' || card.action === 'LONG') return 'LONG';
+  if (card.action === 'SELL' || card.action === 'SHORT') return 'SHORT';
+  return 'NEUTRAL';
+}
+
+function targetPctFrom(card: ScannerSignalCard, price: number, direction: ScannerSignalDirection): number | null {
+  const target = card.pricePlan?.targets?.find((value) => Number.isFinite(value) && value > 0) ?? null;
+  if (target == null || !(price > 0) || direction === 'NEUTRAL') return null;
+  const pct = direction === 'LONG' ? ((target - price) / price) * 100 : ((price - target) / price) * 100;
+  return Number.isFinite(pct) && pct > 0 ? Math.round(pct * 1000) / 1000 : null;
+}
+
+function stopPctFrom(card: ScannerSignalCard, price: number, direction: ScannerSignalDirection): number | null {
+  const stop = card.pricePlan?.stopLoss ?? null;
+  if (stop == null || !(stop > 0) || !(price > 0) || direction === 'NEUTRAL') return null;
+  const pct = direction === 'LONG' ? ((price - stop) / price) * 100 : ((stop - price) / price) * 100;
+  return Number.isFinite(pct) && pct > 0 ? Math.round(pct * 1000) / 1000 : null;
+}
+
+export function applyNoiseFilterToCard(input: {
+  card: ScannerSignalCard;
+  lane: SignalLane;
+  timeframe: string;
+  candles: readonly QualityCandle[];
+  contextCandles: readonly QualityCandle[];
+  nowMs: number;
+  learnedFilter?: LearnedFilterBundle | null;
+}): ScannerSignalCard {
+  const { card, lane, timeframe, candles, contextCandles, nowMs } = input;
+  const direction = directionOf(card);
+  const price = Number.isFinite(card.price) && card.price > 0 ? card.price : (candles.at(-1)?.close ?? 0);
+  let result: NoiseFilterResult;
+  try {
+    result = evaluateSignalNoise({
+      market: lane,
+      timeframe,
+      direction,
+      nowMs,
+      candles,
+      contextCandles: contextCandles.length ? contextCandles : candles,
+      price,
+      targetPct: targetPctFrom(card, price, direction),
+      stopPct: stopPctFrom(card, price, direction),
+      tradingValue: card.tradingValue ?? card.liquidity ?? null,
+      spreadPercent: card.spreadPercent ?? null,
+      learnedFilter: input.learnedFilter ?? null,
+    });
+  } catch {
+    return card;
+  }
+  const barAt = typeof card.observedAt === 'string' && card.observedAt
+    ? card.observedAt
+    : new Date(nowMs).toISOString();
+  shadowRecord({
+    lane, symbol: card.symbol, timeframe,
+    direction, barAt, price, signalId: card.signalId,
+    result, mlFilterActive: Boolean(input.learnedFilter),
+  });
+
+  const summary: SignalQualitySummary = {
+    pass: result.pass,
+    action: result.action,
+    reasons: result.reasons,
+    htfScore: result.htf.score,
+    htfUsed: result.htf.used,
+    htfNote: result.htf.note,
+    costBps: result.cost.totalBps,
+    costComponents: result.cost.components,
+    minTargetPct: result.minTargetPct,
+    targetPct: result.targetPct,
+    costMultiple: result.costMultiple,
+    qualityScore: result.qualityScore,
+    mlProbability: result.mlProbability,
+    mlFilterActive: Boolean(input.learnedFilter),
+    evaluatedAt: new Date(nowMs).toISOString(),
+  };
+  if (result.pass) {
+    return { ...card, signalQuality: summary };
+  }
+  const reasons = result.reasons.slice(0, 6);
+  const evidence = [
+    ...card.evidence,
+    {
+      key: 'signal-noise-filter',
+      label: '신호 노이즈 필터',
+      status: 'not_matched' as const,
+      source: 'signal-noise-filter-v1',
+      observedAt: card.observedAt,
+      reasons,
+    },
+  ];
+  const downgrade = card.signalGrade === 'S' || card.signalGrade === 'A';
+  return {
+    ...card,
+    strongSignalEligible: false,
+    signalState: downgrade ? 'CANDIDATE' : card.signalState,
+    signalGrade: downgrade ? 'B' : card.signalGrade,
+    warnings: [...new Set([...card.warnings, ...reasons.map((reason) => `NOISE_FILTER: ${reason}`)])],
+    evidence,
+    notMatched: [...new Set([...card.notMatched, '신호 노이즈 필터'])],
+    signalQuality: summary,
+  };
+}

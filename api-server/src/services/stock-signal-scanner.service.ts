@@ -22,6 +22,7 @@ import {
 import type { ScannerBacktestQualitySummary, ScannerResponse, ScannerSignalCard } from './scanner-signal.types';
 import { ScannerUniverseService } from './scanner-universe.service';
 import { scannerTimestampMs } from './scanner-data-quality.service';
+import { applyNoiseFilterToCard, loadLearnedSignalFilter } from './scanner-noise-filter.service';
 
 export interface StockSignalScanRequest {
   memberId: string;
@@ -292,6 +293,7 @@ export const StockSignalScannerService = {
       throw error;
     }
     const selected = selectedConditions(request.indicators);
+    const learnedNoiseFilter = await loadLearnedSignalFilter(request.market === 'KR' ? 'KR' : 'US').catch(() => null);
     const broadCandidates = raw.cards.map((card) => {
       const entry = entryByTicker.get(card.ticker);
       if (!entry) return null;
@@ -313,7 +315,16 @@ export const StockSignalScannerService = {
         candles,
         strategyMode,
       });
-      return applyUniverseStaleness(marketCandidate, universe.stale);
+      const stalenessApplied = applyUniverseStaleness(marketCandidate, universe.stale);
+      return applyNoiseFilterToCard({
+        card: stalenessApplied,
+        lane: request.market,
+        timeframe: primaryTimeframe,
+        candles,
+        contextCandles: contextByTicker.get(card.ticker) ?? candles,
+        nowMs: Date.now(),
+        learnedFilter: learnedNoiseFilter,
+      });
     }).filter((card): card is ScannerSignalCard => card != null)
       .filter((card) => request.filters.maximumRiskScore == null || (card.riskScore != null && card.riskScore <= request.filters.maximumRiskScore));
 

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { runBoundedWorkPool } from '../lib/bounded-work-pool';
 import { applyScannerSignalLifecycle } from './scanner-signal-lifecycle.service';
+import { applyNoiseFilterToCard, loadLearnedSignalFilter } from './scanner-noise-filter.service';
 import { applyScannerQuantHardening } from './scanner-quant-hardening.service';
 import {
   scannerContextTimeframe,
@@ -1030,6 +1031,7 @@ export function createCryptoSignalScannerService(
           spreadPrefetch.clear();
         }
       }
+      const learnedNoiseFilter = await loadLearnedSignalFilter(request.market === 'spot' ? 'SPOT' : 'FUTURES').catch(() => null);
       const work = await runBoundedWorkPool(
         batch,
         async (ticker, _index, signal) => {
@@ -1049,7 +1051,7 @@ export function createCryptoSignalScannerService(
             providers.now(),
           );
           if (!candidate) return null;
-          return applyScannerQuantHardening({
+          const hardened = applyScannerQuantHardening({
             card: candidate,
             timeframe: request.timeframe,
             candles,
@@ -1058,6 +1060,15 @@ export function createCryptoSignalScannerService(
             strategyMode,
             allowShort: request.market === 'futures',
             now: providers.now(),
+          });
+          return applyNoiseFilterToCard({
+            card: hardened,
+            lane: request.market === 'spot' ? 'SPOT' : 'FUTURES',
+            timeframe: request.timeframe,
+            candles,
+            contextCandles: contextCandles?.length ? contextCandles : candles,
+            nowMs: providers.now(),
+            learnedFilter: learnedNoiseFilter,
           });
         },
         {

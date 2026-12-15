@@ -110,6 +110,36 @@ export function aggregateTimeframeVerdict(rows: TimeframeRow[]): TimeframeVerdic
 }
 
 /** 봉 라벨 → 시간봉 키 (감사·디버그용) */
+/**
+ * 방향 판정은 1시간·4시간·일봉이 정한다(분봉 투표 제외).
+ * 분봉은 진입 시점만 정하며, 상위 추세가 없으면 방향을 지어내지 않는다.
+ */
+export const DIRECTION_TIMEFRAMES: readonly TimeframeKey[] = ['1H', '4H', '1D'];
+
+export function higherTimeframeVerdict(rows: TimeframeRow[]): TimeframeVerdict {
+  const directional = rows.filter((row) => DIRECTION_TIMEFRAMES.includes(row.key));
+  const usable = directional.filter((row) => row.summary != null);
+  if (!usable.length) {
+    return {
+      verdict: '판정 불가',
+      score: 0,
+      used: 0,
+      total: directional.length,
+      bullish: 0,
+      bearish: 0,
+      neutral: 0,
+      agreementPercent: 0,
+      tone: 'idle',
+      note: '1시간·4시간·일봉 추세가 없어 방향 판정을 보류합니다(분봉 투표 제외).',
+    };
+  }
+  const result = aggregateTimeframeVerdict(directional);
+  return {
+    ...result,
+    note: `${result.note} · 방향은 1H·4H·1D만 사용(분봉 투표 제외)`,
+  };
+}
+
 export const TIMEFRAME_VERDICT_LABELS: Record<TimeframeKey, string> = {
   '1m': '1분봉',
   '5m': '5분봉',

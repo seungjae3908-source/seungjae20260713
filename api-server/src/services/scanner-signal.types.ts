@@ -188,6 +188,26 @@ export interface ScannerSignalCard {
   aiValidation?: ScannerAiValidationSummary;
   backtestQuality?: ScannerBacktestQualitySummary;
   candidateRanking?: ScannerCandidateRankingSummary;
+  /** 신호 노이즈 필터(방향=1H·4H·1D 정렬, 진입=완료봉, 비용×3 목표폭) 결과. 관측용. */
+  signalQuality?: ScannerSignalQualitySummary;
+}
+
+export interface ScannerSignalQualitySummary {
+  pass: boolean;
+  action: 'ACTIONABLE' | 'WATCH';
+  reasons: string[];
+  htfScore: number;
+  htfUsed: string[];
+  htfNote: string;
+  costBps: number;
+  costComponents: string[];
+  minTargetPct: number;
+  targetPct: number | null;
+  costMultiple: number | null;
+  qualityScore: number;
+  mlProbability: number | null;
+  mlFilterActive: boolean;
+  evaluatedAt: string;
 }
 
 export interface ScannerDiscoveryCard {

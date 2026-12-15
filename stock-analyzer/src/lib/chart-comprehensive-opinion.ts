@@ -19,7 +19,7 @@ import {
   directionVerdictTone,
   type TradeDirection,
 } from './chart-direction.ts';
-import type { TimeframeRow, TimeframeVerdict } from './timeframe-verdict.ts';
+import { higherTimeframeVerdict, type TimeframeRow, type TimeframeVerdict } from './timeframe-verdict.ts';
 import { formatChartPrice, formatChartPercent, marketDisclaimer } from './chart-display.ts';
 import type { FinancialEvidence, FlowEvidence } from './market-evidence.ts';
 
@@ -29,6 +29,9 @@ export function macdReadText(value: number): string {
   const digits = abs >= 1 ? 2 : abs >= 0.01 ? 4 : abs >= 0.001 ? 4 : abs >= 0.0001 ? 5 : 6;
   return `${value > 0 ? '+' : ''}${value.toFixed(digits)}`;
 }
+
+/** 방향 투표·신규 진입에서 제외하는 노이즈 분봉. 진입은 5분·15분 완료봉을 쓴다. */
+const timeoutFrameKeys = new Set(['1m', '3m']);
 
 export type OpinionTone = 'ok' | 'warn' | 'error' | 'idle';
 
@@ -79,6 +82,7 @@ function pctText(value: number, digits = 2): string {
 
 export function buildComprehensiveOpinion(input: {
   market: AnalysisMarket;
+  timeframe?: string;
   timeframeLabel: string;
   summary: ChartBoardSummary | null;
   rows: TimeframeRow[];
@@ -133,11 +137,25 @@ export function buildComprehensiveOpinion(input: {
   const macd = finite(summary.macdHistogram) ? summary.macdHistogram : null;
   const volumeRatio = finite(summary.volumeRatio20) && summary.volumeRatio20 > 0 ? summary.volumeRatio20 : null;
 
+  // 노이즈 필터 — 방향은 1H·4H·1D 추세가 정하고, 분봉은 진입 시점만 본다.
+  const htfVerdict = higherTimeframeVerdict(rows);
+  const noiseTimeframe = timeoutFrameKeys.has(input.timeframe ?? '')
+    || /^[13]분/.test(input.timeframeLabel);
+  const directionVerdict = verdict;
+  // 비용 하한 — 왕복비용(수수료+세금+스프레드+슬리피지+펀딩+FX)의 3배 미만 목표 여지는 거래하지 않는다.
+  const roundTripCostBps: Record<string, number> = { KR: 33, US: 7, SPOT: 20, FUTURES: 12 };
+  const costBps = roundTripCostBps[input.market] ?? 33;
+  const minTargetPct = (costBps / 100) * 3;
+  const targetWidthPct = short
+    ? (support > 0 ? ((livePrice - support) / livePrice) * 100 : null)
+    : (resistance > 0 ? ((resistance - livePrice) / livePrice) * 100 : null);
+  const costFloorBlocked = targetWidthPct == null || targetWidthPct < minTargetPct;
   // 방향 관점의 호재/악재 판정 (숏이면 하락 우위가 호재)
   const favorableScore = short ? -verdict.score : verdict.score;
-  const favorable = favorableScore >= 0.25;
+  const htfFavorable = htfVerdict.used > 0 && (short ? -htfVerdict.score : htfVerdict.score) >= 0.25;
+  const favorable = !costFloorBlocked && !noiseTimeframe && favorableScore >= 0.25 && htfFavorable;
   const unfavorable = favorableScore <= -0.25;
-  const strong = Math.abs(verdict.score) >= 0.45 && verdict.agreementPercent >= 60;
+  const strong = Math.abs(verdict.score) >= 0.45 && verdict.agreementPercent >= 60 && htfFavorable;
   // 진입이 위험한 과열 구간: 롱은 RSI≥70, 숏은 RSI≤30(반등 위험)
   const overheated = rsi != null && (short ? rsi <= 30 : rsi >= 70);
   const nearTarget = short
@@ -258,6 +276,23 @@ export function buildComprehensiveOpinion(input: {
     value: `${verdictText} ${scoreText}`,
     read: `${timeframeDetail} (사용 ${verdict.used}/${verdict.total}봉 · 상승 ${verdict.bullish} / 하락 ${verdict.bearish} / 중립 ${verdict.neutral})`,
     tone: directionVerdictTone(verdict.verdict, direction),
+  });
+
+  // 노이즈 필터 — 방향=1H·4H·1D 정렬, 진입=완료봉(5분·15분), 목표여지≥왕복비용×3.
+  const htfScoreText = `${htfVerdict.score >= 0 ? '+' : ''}${htfVerdict.score.toFixed(2)}`;
+  const noiseReasons: string[] = [];
+  if (htfVerdict.used === 0) noiseReasons.push('1H·4H·1D 추세 없음 — 방향 보류');
+  else if (!htfFavorable) noiseReasons.push(`1H·4H·1D ${higherTimeframeVerdict(rows).verdict}(${htfScoreText}) — 진입 방향과 불일치`);
+  if (noiseTimeframe) noiseReasons.push(`${timeframeLabel}은(는) 노이즈 시간봉 — 진입은 5분·15분 완료봉`);
+  if (costFloorBlocked) noiseReasons.push(`목표 여지 ${targetWidthPct == null ? '미확인' : `${targetWidthPct.toFixed(2)}%`} < 왕복비용×3(${minTargetPct.toFixed(2)}%, ${costBps}bp)`);
+  lines.push({
+    key: 'noise',
+    label: '신호 노이즈 필터',
+    value: noiseReasons.length ? '관찰' : '통과',
+    read: noiseReasons.length
+      ? `${noiseReasons.join(' · ')}. 규칙 통과 전에는 신규 진입 검토를 하지 않습니다.`
+      : `방향 1H·4H·1D 정렬(${htfScoreText}) · 목표 여지 ${targetWidthPct == null ? '—' : `${targetWidthPct.toFixed(2)}%`} ≥ 왕복비용×3(${minTargetPct.toFixed(2)}%). 관측용 참고입니다.`,
+    tone: noiseReasons.length ? 'warn' : 'ok',
   });
 
   const currentReadParts: string[] = [];

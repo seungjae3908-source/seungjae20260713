@@ -2308,6 +2308,7 @@ function LiveAgentConsole({
   // 종합 소견 — 다중 시간봉 + 차트 + 재무·수급·공시·뉴스 + 내 평단을 합친 규칙 판정.
   const opinion = useMemo(() => buildComprehensiveOpinion({
     market,
+    timeframe,
     timeframeLabel,
     summary,
     rows,
@@ -2316,7 +2317,7 @@ function LiveAgentConsole({
     holding,
     evidence: externalEvidence,
     direction,
-  }), [market, timeframeLabel, summary, rows, currentPrice, holding, externalEvidence, direction]);
+  }), [market, timeframe, timeframeLabel, summary, rows, currentPrice, holding, externalEvidence, direction]);
 
   const [evidenceOpen, setEvidenceOpen] = useState(false);
   const closeEvidence = () => setEvidenceOpen(false);
