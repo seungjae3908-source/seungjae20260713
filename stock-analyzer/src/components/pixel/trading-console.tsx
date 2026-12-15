@@ -579,6 +579,30 @@ export function TradingConsole({
     return [...map.values()];
   }, [activePositionsQuery.data, approvalQueueQuery.data]);
 
+  // 트레이딩 탭: 자동매매가 실제로 진입(보유·승인 대기)한 종목의 차트를 자동으로 띄운다.
+  // 사용자가 직접 다른 종목을 고른 뒤에는 다시 덮어쓰지 않고, 새 진입 종목이 생기면 그때 맞춘다.
+  const tradingAutoKeyRef = useRef('');
+  useEffect(() => {
+    if (variant !== 'trading' || tradingRuleSymbols.length === 0) return;
+    const key = tradingRuleSymbols
+      .map((row) => `${holdingLaneId(row)}:${holdingSymbolKey(holdingLaneSymbol(row))}`)
+      .join('|');
+    const isCurrent = tradingRuleSymbols.some((row) => holdingLaneId(row) === laneId
+      && holdingSymbolKey(holdingLaneSymbol(row)) === holdingSymbolKey(currentSymbol.symbol));
+    if (isCurrent) {
+      tradingAutoKeyRef.current = key;
+      return;
+    }
+    if (tradingAutoKeyRef.current === key) return;
+    tradingAutoKeyRef.current = key;
+    const first = tradingRuleSymbols[0];
+    const nextLane = holdingLaneId(first);
+    const nextSymbol = holdingLaneSymbol(first);
+    setLaneId(nextLane);
+    setSymbols((prev) => ({ ...prev, [nextLane]: { symbol: nextSymbol, name: nextSymbol } }));
+    setSymbolInput(nextSymbol);
+  }, [variant, tradingRuleSymbols, laneId, currentSymbol.symbol]);
+
   // 분석실 전용: 계좌에 연결된 내 보유종목 전체(평단가 포함, 읽기 전용).
   // 공급자 4곳을 각각 따로 읽는다 — 느린 공급자(비트겟·키움 등)를 기다리느라 빠른 곳
   // 보유까지 늦게 뜨지 않도록, 응답이 오는 공급자부터 바로 칩이 나타난다.
@@ -1060,7 +1084,7 @@ export function TradingConsole({
   // 꺼져 있으면 지표 계산과 아래 패널 캔버스가 아예 생기지 않아 첫 로딩도 빨라진다.
   const [showMas, setShowMas] = useState(false);
   const [showBollinger, setShowBollinger] = useState(false);
-  const [showVolume, setShowVolume] = useState(false);
+  const [showVolume, setShowVolume] = useState(true);
   const [showRsi, setShowRsi] = useState(false);
   const [showMacd, setShowMacd] = useState(false);
   const [showObv, setShowObv] = useState(false);
@@ -1671,7 +1695,7 @@ export function TradingConsole({
           </div>
         ) : null}
 
-        <div style={{ minHeight: 220, padding: 4, background: '#ffffff' }}>          {chartQuery.isLoading && candles.length === 0 ? (
+        <div style={{ minHeight: 180, padding: 4, background: '#ffffff' }}>          {chartQuery.isLoading && candles.length === 0 ? (
             <ChartNotice text="차트 불러오는 중" tone="idle" />
           ) : chartQuery.isError && candles.length < 2 ? (
             <ChartNotice
@@ -1700,7 +1724,7 @@ export function TradingConsole({
                 visibleMas={showMas ? undefined : []}
                 bollinger={showBollinger ? bollinger : undefined}
                 showVolume={showVolume}
-                height={220}
+                height={180}
                 resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`}
                 priceLines={chartLinesWithLevels}
                 timeZone={chartMarketTimeZone(market)}
@@ -1761,48 +1785,6 @@ export function TradingConsole({
             >
               {notice}
             </p>
-          ) : null}
-          {/* 트레이딩 탭 = 자동매매에 등록된 종목만. (분석실의 '내 보유종목'과 분리) */}
-          {variant === 'trading' ? (
-            <div
-              data-testid="trading-rule-symbols"
-              style={{
-                display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 6,
-                padding: '6px 8px', border: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt,
-                fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted, textAlign: 'center',
-              }}
-            >
-              <span style={{ fontWeight: 700, color: PIXEL.gold }}>자동매매 등록 종목</span>
-              {tradingRuleSymbols.length === 0 ? (
-                <span>등록된 종목 없음</span>
-              ) : tradingRuleSymbols.map((row) => {
-                const rowLane = holdingLaneId(row);
-                const rowSymbol = holdingLaneSymbol(row);
-                const active = rowLane === laneId && holdingSymbolKey(rowSymbol) === holdingSymbolKey(currentSymbol.symbol);
-                return (
-                  <button
-                    key={`${rowLane}:${rowSymbol}`}
-                    type="button"
-                    data-testid="trading-rule-symbol"
-                    aria-pressed={active}
-                    onClick={() => {
-                      setLaneId(rowLane);
-                      setSymbols((prev) => ({ ...prev, [rowLane]: { symbol: rowSymbol, name: rowSymbol } }));
-                      setSymbolInput(rowSymbol);
-                    }}
-                    style={{
-                      minHeight: 26, padding: '2px 8px', cursor: 'pointer',
-                      border: `1px solid ${active ? PIXEL.gold : PIXEL.line}`,
-                      background: active ? PIXEL.bg : 'transparent',
-                      color: active ? PIXEL.gold : PIXEL.text,
-                      fontFamily: PIXEL_MONO, fontSize: 10.5, textAlign: 'center',
-                    }}
-                  >
-                    {rowSymbol}
-                  </button>
-                );
-              })}
-            </div>
           ) : null}
           <TradingDashboard
             running={laneRunning}
@@ -1868,11 +1850,6 @@ export function TradingConsole({
               news: recentEvidence.news,
               disclosures: recentEvidence.disclosures,
             }}
-            opinionUpdatedLabel={
-              Math.max(chartQuery.dataUpdatedAt, quoteQuery.dataUpdatedAt) > 0
-                ? clockText(new Date(Math.max(chartQuery.dataUpdatedAt, quoteQuery.dataUpdatedAt)).toISOString())
-                : lastUpdatedLabel
-            }
           />
           <ChartAnalysisPanel
             summary={summary}
@@ -1974,6 +1951,37 @@ export function TradingConsole({
                   닫기
                 </button>
               </header>
+              <div
+                data-testid="full-chart-indicator-controls"
+                style={{ flexShrink: 0, display: 'flex', flexWrap: 'wrap', gap: 4, justifyContent: 'center', padding: '6px 8px', borderBottom: `1px solid ${PIXEL.line}`, background: PIXEL.shell }}
+              >
+                {([
+                  { id: 'ma', label: 'MA', on: showMas, toggle: () => setShowMas((value) => !value) },
+                  { id: 'bollinger', label: '볼린저', on: showBollinger, toggle: () => setShowBollinger((value) => !value) },
+                  { id: 'volume', label: '거래량', on: showVolume, toggle: () => setShowVolume((value) => !value) },
+                  { id: 'rsi', label: 'RSI', on: showRsi, toggle: () => setShowRsi((value) => !value) },
+                  { id: 'macd', label: 'MACD', on: showMacd, toggle: () => setShowMacd((value) => !value) },
+                  { id: 'obv', label: 'OBV', on: showObv, toggle: () => setShowObv((value) => !value) },
+                  { id: 'support-resistance', label: '지지/저항', on: showSupportResistance, toggle: () => setShowSupportResistance((value) => !value) },
+                ] as const).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-pressed={item.on}
+                    data-testid={`full-chart-indicator-${item.id}`}
+                    onClick={item.toggle}
+                    style={{
+                      minHeight: 26, padding: '0 8px',
+                      border: `1px solid ${item.on ? PIXEL.blue : PIXEL.line}`,
+                      background: item.on ? 'rgba(77,157,255,0.10)' : PIXEL.bg,
+                      color: item.on ? PIXEL.blue : PIXEL.textMuted,
+                      fontFamily: PIXEL_SANS, fontSize: 11, cursor: 'pointer',
+                    }}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
               <div style={{ flex: 1, minHeight: 0, padding: 6, display: 'flex', flexDirection: 'column', background: '#ffffff' }}>
                 {chartQuery.isError && candles.length >= 2 ? (
                   <div
@@ -2222,7 +2230,6 @@ function LiveAgentConsole({
   currentPrice,
   externalEvidence,
   newsEvidence,
-  opinionUpdatedLabel,
 }: {
   market: AnalysisMarket;
   lines: AgentFeedLine[];
@@ -2254,7 +2261,6 @@ function LiveAgentConsole({
     news: EvidenceBundle['news'];
     disclosures: EvidenceBundle['disclosures'];
   };
-  opinionUpdatedLabel: string;
 }) {
   // AI 해설 상태는 사실만 표시한다(모델/공급자 미확인 시 '—', 추정 금지).
   const aiStatusLabel = ai.status === 'loading'
@@ -2378,14 +2384,10 @@ function LiveAgentConsole({
 
         {/* 종합분석 본문 — 다중 시간봉·현재 봉·지지/저항·재무·수급·소식·내 평단을 한 칸에 합쳐 판단한다. */}
         <div data-testid="comprehensive-opinion" style={{ padding: '8px 10px', borderBottom: `1px solid ${PIXEL.line}`, background: PIXEL.bg, fontFamily: PIXEL_MONO, fontSize: 10.5, lineHeight: 1.65, color: PIXEL.text }}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 6, textAlign: 'center' }}>
-            <PixelChip tone={opinion.actionTone}>{opinion.actionLabel}</PixelChip>
-            <span style={{ color: PIXEL.textMuted }}>갱신 <span style={{ color: PIXEL.text, fontVariantNumeric: 'tabular-nums' }}>{opinionUpdatedLabel}</span></span>
-          </div>
           <p
             data-testid="comprehensive-opinion-headline"
             style={{
-              margin: '6px 0 0',
+              margin: '2px 0 0',
               textAlign: 'center',
               fontWeight: 700,
               color: directionColor(opinion.actionTone),
@@ -2397,7 +2399,7 @@ function LiveAgentConsole({
             ))}
           </p>
           {(opinion.lines.length > 0 || opinion.holdingLines.length > 0) ? (
-            <ul data-testid="comprehensive-opinion-lines" style={{ listStyle: 'none', margin: '6px 0 0', padding: 0, border: `1px solid ${PIXEL.line}`, background: PIXEL.bg }}>
+            <ul data-testid="comprehensive-opinion-lines" style={{ listStyle: 'none', margin: '8px 0 0', padding: 0, border: `1px solid ${PIXEL.line}`, background: PIXEL.bg }}>
               {opinion.lines.filter((line) => line.key !== 'timeframe').map((line) => {
                 const clickable = line.key === 'newsDisclosure';
                 const body = (
@@ -2623,14 +2625,9 @@ function ChartAnalysisPanel({
             </div>
             ) : null}
 
-            {/* 종목 분석(상세분석) — 값이 있는 항목만 계산값 그대로 인용한다(추측·추임새 없음). */}
+            {/* 종목 분석 — 값이 있는 항목만 계산값 그대로 인용한다(추측·추임새 없음). */}
             {expertReads.length > 0 ? (
-              <p data-testid="chart-detail-analysis-title" style={{ margin: '10px 0 0', textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 10.5, fontWeight: 700, color: direction === 'short' ? PIXEL.red : PIXEL.gold }}>
-                {direction === 'short' ? '상세분석 · 숏 전용' : '상세분석'}
-              </p>
-            ) : null}
-            {expertReads.length > 0 ? (
-              <ul style={{ listStyle: 'none', margin: '4px 0 0', padding: 0, border: `1px solid ${PIXEL.line}`, background: PIXEL.bg }}>
+              <ul data-testid="chart-detail-analysis" style={{ listStyle: 'none', margin: '8px 0 0', padding: 0, border: `1px solid ${PIXEL.line}`, background: PIXEL.bg }}>
                 {expertReads.map((read) => (
                   <li key={read.key} style={{ padding: '6px 8px', borderBottom: `1px solid ${PIXEL.line}`, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 10.5, lineHeight: 1.65 }}>
                     {/* 제목(라벨)은 위, 값·설명은 아래 — 중앙 정렬. */}
