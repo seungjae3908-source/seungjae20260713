@@ -96,7 +96,12 @@ export function defaultUnifiedSymbol(market: AnalysisMarket): {
 export function normalizeUnifiedSymbol(market: AnalysisMarket, value: unknown): string {
   let normalized = String(value ?? '').trim().toUpperCase();
   if (market === 'UPBIT') normalized = normalized.replace(/^KRW[-_:]?/, '');
-  if (market === 'BITGET') normalized = normalized.replace(/[-_/]/g, '');
+  if (market === 'BITGET') {
+    normalized = normalized.replace(/[-_/]/g, '');
+    // 비트겟 USDT 선물은 BTC 처럼 접미사 없는 심볼을 거부한다(HTTP 400 → 빈 차트).
+    // 사용자가 BTC 를 입력/저장해도 차트가 비지 않도록 USDT 쌍으로 맞춘다.
+    if (normalized && !/(USDT|USDC)$/.test(normalized)) normalized = `${normalized}USDT`;
+  }
   if (market === 'KR') return normalized.replace(/\D/g, '').slice(0, 6);
   return normalized.replace(/[^A-Z0-9.-]/g, '').slice(0, 30);
 }
@@ -126,14 +131,14 @@ export function buildUnifiedChartUrls(input: {
 
   if (input.market === 'UPBIT') {
     const unit = upbitUnit(input.timeframe);
-    const params = new URLSearchParams({ symbol, count: '600' });
+    const params = new URLSearchParams({ symbol, count: '1500' });
     if (unit == null) params.set('tf', '1D');
     else params.set('unit', String(unit));
     return [`/api/crypto/spot/candles?${params.toString()}`];
   }
 
   return [
-    `/api/crypto/futures/candles?symbol=${encodedSymbol}&granularity=${encodedFrame}&limit=600`,
+    `/api/crypto/futures/candles?symbol=${encodedSymbol}&granularity=${encodedFrame}&limit=1500`,
   ];
 }
 

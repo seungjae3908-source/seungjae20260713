@@ -275,21 +275,22 @@ function ratioText(value: number | null | undefined): string {
  * 코인(24시간 거래)은 초 단위까지, 주식은 장 마감 뒤 오래된 값이 흔하므로 분 단위로 적는다.
  * 5초 이내면 아무것도 쓰지 않는다(정상 실시간).
  */
-export function quoteAgeLabel(stampMs: number | null, intradayAlways: boolean): string | null {
+export function quoteAgeLabel(stampMs: number | null, intradayAlways: boolean, marketClosed = false): string | null {
   if (stampMs == null || !Number.isFinite(stampMs)) return null;
   const ageSec = Math.max(0, Math.floor((Date.now() - stampMs) / 1000));
   if (ageSec < 5) return null;
-  if (ageSec < 60) return intradayAlways ? `지연 ${ageSec}초` : null;
+  // '지연'은 고장으로 읽힌다. 시세가 실제로 언제 기준인지 나이만 정직하게 적는다.
+  if (ageSec < 60) return intradayAlways ? `시세 ${ageSec}초 전` : null;
   const ageMin = Math.floor(ageSec / 60);
-  if (ageMin < 60) return ageMin >= 5 || intradayAlways ? `지연 ${ageMin}분` : null;
   const ageHours = Math.floor(ageMin / 60);
-  // 주식은 장 마감(주말 포함) 뒤 값이 오래된 게 정상이다. '지연 50시간'은 고장으로 읽히므로
-  // 6시간이 넘으면 마감 표기로 바꾼다(코인은 24시간이라 그대로 지연을 적는다).
-  if (!intradayAlways && ageHours >= 6) {
+  // 주식은 장 마감(주말 포함) 뒤 값이 오래된 게 정상이다. 장 마감 중이면 종가 기준으로 적는다.
+  if (!intradayAlways && (marketClosed || ageHours >= 6)) {
     const ageDays = Math.floor(ageHours / 24);
-    return ageDays >= 1 ? `장 마감 · 종가 (${ageDays}일 전)` : '장 마감 · 종가';
+    if (ageHours < 1) return '장 마감 · 종가';
+    return ageDays >= 1 ? `장 마감 · 종가 (${ageDays}일 전)` : `장 마감 · 종가 (${ageHours}시간 전)`;
   }
-  return `지연 ${ageHours}시간`;
+  if (ageMin < 60) return intradayAlways || ageMin >= 5 ? `시세 ${ageMin}분 전` : null;
+  return `시세 ${ageHours}시간 전`;
 }
 
 export function TradingConsole({
@@ -332,7 +333,8 @@ export function TradingConsole({
   const [chartExpanded, setChartExpanded] = useState(false);
   const [viewportHeight, setViewportHeight] = useState(0);
   // 한 화면에 보여줄 봉 수. 0이면 불러온 전체 기간을 맞춤 표시한다.
-  const [chartVisibleBars, setChartVisibleBars] = useState(300);
+  // 기본은 전체 봉 표시 — 과거 봉이 일정 구간에서 잘려 보이지 않게 한다. 필요하면 150/300/600 선택.
+  const [chartVisibleBars, setChartVisibleBars] = useState(0);
 
   useEffect(() => {
     if (!chartExpanded) return;
@@ -492,7 +494,7 @@ export function TradingConsole({
       const changePercent = typeof row.changePercent === 'number' ? row.changePercent : null;
       const updatedAt = typeof row.updatedAt === 'string' ? row.updatedAt : null;
       const stamp = updatedAt ? new Date(updatedAt).getTime() : null;
-      return { price, changePercent, updatedAt, ageLabel: quoteAgeLabel(Number.isFinite(stamp) ? stamp : null, false) };
+      return { price, changePercent, updatedAt, ageLabel: quoteAgeLabel(Number.isFinite(stamp) ? stamp : null, false, marketSessionState(market).open === false) };
     },
   });
   const liveQuote = quoteQuery.data ?? null;
@@ -1895,6 +1897,23 @@ function ChartAnalysisPanel({
   const staleBecauseClosed = session.open === false && (dataStatus === 'stale' || dataStatus === 'delayed');
   // 전 시간봉 종합판정 — 1·5·15분·1·4시간·일봉을 합쳐 하나로 판정한다.
   const timeframeVerdict = useMemo(() => aggregateTimeframeVerdict(multiTimeframe), [multiTimeframe]);
+  // 현재 보는 봉의 추세와 다중 시간봉 가중 종합이 다르면 그 이유를 같은 줄에 적는다.
+  // (화면에 '상승 추세'와 '하락 우위'만 나란히 보이면 모순처럼 읽힌다.)
+  const verdictScopeNote = useMemo(() => {
+    const currentSummary = multiTimeframe.find((row) => row.key === timeframe)?.summary ?? null;
+    const base = timeframeVerdict.note;
+    if (!currentSummary || timeframeVerdict.verdict === '판정 불가') return `1분~일봉 가중 종합 · ${base}`;
+    const currentDir = currentSummary.trend === '상승'
+      ? '상승 우위'
+      : currentSummary.trend === '하락' ? '하락 우위' : '중립';
+    if (timeframeVerdict.verdict === '혼조' || timeframeVerdict.verdict === currentDir) {
+      return `1분~일봉 가중 종합 · 현재 ${TIMEFRAME_LABELS[timeframe]} 봉(${currentDir})과 방향이 같습니다 · ${base}`;
+    }
+    const others = multiTimeframe
+      .filter((row) => row.key !== timeframe && row.label != null && row.summary != null && row.summary.trend !== '중립')
+      .map((row) => `${row.label} ${row.summary!.trend}`);
+    return `현재 보는 ${TIMEFRAME_LABELS[timeframe]} 봉은 ${currentSummary.trend}이지만 ${others.length ? others.join(' · ') + ' 등 ' : ''}다른 시간봉까지 긴 봉 가중으로 합치면 ${timeframeVerdict.verdict}입니다 · ${base}`;
+  }, [timeframeVerdict, multiTimeframe, timeframe]);
   const statusLabelText = staleBecauseClosed
     ? '장 마감 기준'
     : chartDataStatusLabel(dataStatus);
@@ -1954,19 +1973,20 @@ function ChartAnalysisPanel({
 
             {/* 전 시간봉 종합판정 — 1분·5분·15분·1시간·4시간·일봉을 합쳐 하나로 판정한다. */}
             <div data-testid="chart-timeframe-verdict" style={{ marginTop: 8, padding: '8px 10px', border: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontFamily: PIXEL_MONO, fontSize: 10.5 }}>
-              <span style={{ fontSize: 9.5, letterSpacing: '0.04em', color: PIXEL.textMuted }}>종합판정</span>
+              <span style={{ fontSize: 9.5, letterSpacing: '0.04em', color: PIXEL.textMuted }}>다중 시간봉 종합 <span style={{ color: PIXEL.gold }}>1분~일봉</span></span>
               <span data-testid="chart-verdict-value" style={{ fontSize: 13, fontWeight: 700, color: timeframeVerdict.tone === 'ok' ? PIXEL.green : timeframeVerdict.tone === 'error' ? PIXEL.red : timeframeVerdict.tone === 'warn' ? PIXEL.gold : PIXEL.textMuted }}>
                 {timeframeVerdict.verdict}
               </span>
               <span style={{ color: PIXEL.textMuted }}>가중점수 {timeframeVerdict.score >= 0 ? '+' : ''}{timeframeVerdict.score.toFixed(2)}</span>
               <span style={{ color: PIXEL.textMuted }}>상승 <span style={{ color: PIXEL.green }}>{timeframeVerdict.bullish}</span> · 하락 <span style={{ color: PIXEL.red }}>{timeframeVerdict.bearish}</span> · 중립 {timeframeVerdict.neutral}</span>
               <span style={{ color: PIXEL.textMuted }}>계산 {timeframeVerdict.used}/{timeframeVerdict.total}봉</span>
-              <span data-testid="chart-verdict-note" style={{ flexBasis: '100%', color: PIXEL.textMuted, fontSize: 9.5 }}>{timeframeVerdict.note}</span>
+              <span data-testid="chart-verdict-note" style={{ flexBasis: '100%', color: PIXEL.textMuted, fontSize: 9.5 }}>{verdictScopeNote}</span>
             </div>
 
             {/* 지금 선택한 봉 기준 분석 — 탭을 누르면 이 블록과 아래 상세 값이 그 봉 기준으로 바뀐다. */}
             <div data-testid="chart-current-timeframe" style={{ marginTop: 6, fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted, textAlign: 'center' }}>
               지금 보는 봉: <span style={{ color: PIXEL.gold }}>{TIMEFRAME_LABELS[timeframe]}</span>
+              {summary ? <span> · 현재 봉 판정: <span style={{ color: PIXEL.text }}>{summary.trend} · 신호 {SIGNAL_LABEL[summary.signal]}</span></span> : null}
             </div>
 
             {/* 타임프레임별 분석 — 실제로 계산된 봉이 있는 시간봉만 보여준다(없는 칸은 만들지 않는다). */}

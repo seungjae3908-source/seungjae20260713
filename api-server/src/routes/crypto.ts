@@ -226,7 +226,7 @@ router.get('/crypto/spot/candles', async (req, res) => {
   const marketCode = `KRW-${symbol}`;
   const unit = Math.max(1, Math.min(240, Number(req.query.unit ?? 15) || 15));
   // 업비트는 1회 200개까지만 준다. 더 긴 과거 봉은 to(기준 시각)로 이어 받아 합친다.
-  const count = Math.max(1, Math.min(600, Number(req.query.count ?? 120) || 120));
+  const count = Math.max(1, Math.min(1500, Number(req.query.count ?? 120) || 120));
   // tf=1D|1W|1M 이면 업비트 일/주/월봉, 없으면 기존 분봉 동작 유지.
   const tf = String(req.query.tf ?? '').toUpperCase();
   const tfPath = tf === '1D' ? 'days' : tf === '1W' ? 'weeks' : tf === '1M' ? 'months' : null;
@@ -285,7 +285,8 @@ router.get('/crypto/spot/candles', async (req, res) => {
 });
 
 router.get('/crypto/futures/tickers', async (req, res) => {
-  const requested = safeSymbol(req.query.symbol);
+  let requested = safeSymbol(req.query.symbol);
+  if (requested && !/(USDT|USDC)$/.test(requested)) requested = `${requested}USDT`;
   try {
     const loaded = await marketLastGood.load(`crypto:futures:tickers:${requested || 'ALL'}`, 15_000, () => fetchJson<any>(`${BITGET_BASE}/api/v2/mix/market/tickers?productType=${BITGET_PRODUCT_TYPE}${requested ? `&symbol=${encodeURIComponent(requested)}` : ''}`));
     const payload = loaded.value;
@@ -338,19 +339,42 @@ router.get('/crypto/futures/tickers', async (req, res) => {
 
 router.get('/crypto/futures/candles', async (req, res) => {
   // BTC-USDT·BTC_USDT 같은 표기가 와도 비트겟 심볼(BTCUSDT)로 정규화한다.
-  const symbol = safeSymbol(req.query.symbol || 'BTCUSDT').replace(/[-_/]/g, '') || 'BTCUSDT';
+  // BTC 처럼 USDT 접미사가 없으면 비트겟이 HTTP 400 으로 거부해 차트가 빈다.
+  let symbol = safeSymbol(req.query.symbol || 'BTCUSDT').replace(/[-_/]/g, '') || 'BTCUSDT';
+  if (!/(USDT|USDC)$/.test(symbol)) symbol = `${symbol}USDT`;
   const allowed = new Set(['1m', '3m', '5m', '15m', '30m', '1H', '4H', '6H', '12H', '1D', '1W']);
   const rawGranularity = String(req.query.granularity ?? '15m');
   const granularity = allowed.has(rawGranularity) ? rawGranularity : '15m';
-  const limit = Math.max(1, Math.min(1000, Number(req.query.limit ?? 200) || 200));
+  const limit = Math.max(1, Math.min(1500, Number(req.query.limit ?? 200) || 200));
   try {
-    const payload = await fetchJson<any>(`${BITGET_BASE}/api/v2/mix/market/candles?symbol=${encodeURIComponent(symbol)}&productType=${BITGET_PRODUCT_TYPE}&granularity=${encodeURIComponent(granularity)}&limit=${limit}`);
-    if (String(payload?.code ?? '') !== '00000' || !Array.isArray(payload?.data)) throw new Error(`BITGET_${String(payload?.code ?? 'INVALID')}`);
+    // 비트겟은 1회 최대 1000봉이다. 더 긴 과거 봉이 필요하면 endTime 으로
+    // 이어 받아 하나의 배열로 합친다(중복 시각 제거, 오래된 순 유지).
+    const collected: any[][] = [];
+    let endTime: number | null = null;
+    let fetched = 0;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const remaining = limit - fetched;
+      if (remaining <= 0) break;
+      const pageLimit = Math.min(1000, remaining);
+      const pageUrl = `${BITGET_BASE}/api/v2/mix/market/candles?symbol=${encodeURIComponent(symbol)}&productType=${BITGET_PRODUCT_TYPE}&granularity=${encodeURIComponent(granularity)}&limit=${pageLimit}${endTime != null ? `&endTime=${endTime}` : ''}`;
+      const payload = await fetchJson<any>(pageUrl);
+      if (String(payload?.code ?? '') !== '00000' || !Array.isArray(payload?.data)) throw new Error(`BITGET_${String(payload?.code ?? 'INVALID')}`);
+      const pageRows = payload.data as any[][];
+      if (pageRows.length === 0) break;
+      collected.push(pageRows);
+      fetched += pageRows.length;
+      if (pageRows.length < pageLimit) break;
+      const oldest = Number(pageRows[0]?.[0]);
+      if (!Number.isFinite(oldest)) break;
+      endTime = oldest - 1;
+    }
+    if (collected.length === 0) throw new Error('BITGET_EMPTY');
     // Bitget public mix candles are returned oldest → newest (verified live
     // 2026-12-05, limit=200 ascending). Do not assume newest-first: normalize
     // the order explicitly so this endpoint stays oldest → newest like the
     // Upbit spot endpoint and every candle consumer can rely on one contract.
-    const candles = payload.data
+    const seenTimes = new Set<number>();
+    const candles = collected.flat()
       .map((row: any[]) => ({
         time: finite(row[0]),
         open: finite(row[1]),
@@ -362,8 +386,14 @@ router.get('/crypto/futures/candles', async (req, res) => {
       }))
       // 시각이 없거나 숫자가 아닌 행은 차트에 배치할 수 없다. 그대로 내보내면
       // time=null 캔들이 최신 봉처럼 노출되므로 응답에서 제외한다.
-      .filter((candle: { time: number | null }) => candle.time != null)
-      .sort((left: { time: number | null }, right: { time: number | null }) => (left.time ?? 0) - (right.time ?? 0));
+      .filter((candle: { time: number | null }) => {
+        if (candle.time == null) return false;
+        if (seenTimes.has(candle.time)) return false;
+        seenTimes.add(candle.time);
+        return true;
+      })
+      .sort((left: { time: number | null }, right: { time: number | null }) => (left.time ?? 0) - (right.time ?? 0))
+      .slice(-limit);
     const now = new Date().toISOString();
     const dataState = summarizeMarketDataOutcome({ provider: 'bitget', candles, requestedCount: limit, timeframe: granularity });
     return res.json({

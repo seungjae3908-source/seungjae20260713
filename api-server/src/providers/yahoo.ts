@@ -498,9 +498,11 @@ export function yahooChartParams(tf?: string): { range: string; interval: string
     case '1m':
       return { range: '7d', interval: '1m' };
     case '5m':
-      return { range: '1mo', interval: '5m' };
+      // Yahoo 5분봉은 최근 60일까지 허용(실측 4,646봉). 1개월(1,525봉)에서
+      // 과거 봉이 잘려 보이던 문제를 줄인다.
+      return { range: '60d', interval: '5m' };
     case '15m':
-      return { range: '1mo', interval: '15m' };
+      return { range: '60d', interval: '15m' };
     case '30m':
       return { range: '1mo', interval: '30m' };
     case '60m':

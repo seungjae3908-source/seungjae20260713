@@ -149,15 +149,15 @@ test('multi-market request builder maps every required market and timeframe', ()
   );
   assert.deepEqual(
     buildUnifiedChartUrls({ market: 'UPBIT', symbol: 'KRW-BTC', timeframe: '1H' }),
-    ['/api/crypto/spot/candles?symbol=BTC&count=600&unit=60'],
+    ['/api/crypto/spot/candles?symbol=BTC&count=1500&unit=60'],
   );
   assert.deepEqual(
     buildUnifiedChartUrls({ market: 'UPBIT', symbol: 'BTC', timeframe: '1D' }),
-    ['/api/crypto/spot/candles?symbol=BTC&count=600&tf=1D'],
+    ['/api/crypto/spot/candles?symbol=BTC&count=1500&tf=1D'],
   );
   assert.deepEqual(
     buildUnifiedChartUrls({ market: 'BITGET', symbol: 'btc-usdt', timeframe: '15m' }),
-    ['/api/crypto/futures/candles?symbol=BTCUSDT&granularity=15m&limit=600'],
+    ['/api/crypto/futures/candles?symbol=BTCUSDT&granularity=15m&limit=1500'],
   );
 });
 
@@ -166,6 +166,8 @@ test('symbols are normalized without silently replacing an invalid market symbol
   assert.equal(normalizeUnifiedSymbol('US', 'brk.b'), 'BRK.B');
   assert.equal(normalizeUnifiedSymbol('UPBIT', 'KRW-BTC'), 'BTC');
   assert.equal(normalizeUnifiedSymbol('BITGET', 'btc/usdt'), 'BTCUSDT');
+  // 비트겟 선물은 USDT 쌍이어야 차트가 빈다(BTC → BTCUSDT).
+  assert.equal(normalizeUnifiedSymbol('BITGET', 'btc'), 'BTCUSDT');
   assert.equal(normalizeUnifiedSymbol('KR', 'INVALID'), '');
 });
 
