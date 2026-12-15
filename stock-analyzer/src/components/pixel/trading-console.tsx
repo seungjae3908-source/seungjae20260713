@@ -70,7 +70,7 @@ import {
   type UnifiedAssetSuggestion,
 } from '@/lib/unified-asset-search';
 import { PIXEL, PIXEL_MONO, PIXEL_SANS, clockText, wonText, type FloorLine } from '@/lib/pixel-floor';
-import { useAnalysisSelection, type AnalysisMarket } from '@/lib/analysis-selection';
+import { readStoredSelection, type AnalysisMarket, type AnalysisSelection } from '@/lib/analysis-selection';
 import {
   MARKET_LANES,
   laneKeyOfTradingMarket,
@@ -2312,11 +2312,22 @@ function LiveAgentConsole({
     (tone === 'ok' ? PIXEL.green : tone === 'error' ? PIXEL.red : tone === 'warn' ? PIXEL.gold : PIXEL.text);
 
   // 신호검색기에서 고른 종목과 같은 시장·심볼이면 13인 연구위원회 합의를 함께 표시한다(자연 연결).
-  const { selection } = useAnalysisSelection();
-  const selectionCommittee = selection?.committee
-    && selection.market === market
-    && selection.ticker.replace(/^KRW-/u, '').toUpperCase() === symbol.replace(/^KRW-/u, '').toUpperCase()
-    ? selection.committee
+  // 이 화면은 AnalysisSelectionProvider 바깥에서 렌더될 수 있어 저장소 값 + 갱신 이벤트로 읽는다.
+  const [storedSelection, setStoredSelection] = useState<AnalysisSelection | null>(() => readStoredSelection());
+  useEffect(() => {
+    const update = () => setStoredSelection(readStoredSelection());
+    update();
+    window.addEventListener('storage', update);
+    window.addEventListener('sa-analysis-selection-updated', update);
+    return () => {
+      window.removeEventListener('storage', update);
+      window.removeEventListener('sa-analysis-selection-updated', update);
+    };
+  }, []);
+  const selectionCommittee = storedSelection?.committee
+    && storedSelection.market === market
+    && storedSelection.ticker.replace(/^KRW-/u, '').toUpperCase() === symbol.replace(/^KRW-/u, '').toUpperCase()
+    ? storedSelection.committee
     : null;
 
   // 종합 소견 — 다중 시간봉 + 차트 + 재무·수급·공시·뉴스 + 내 평단을 합친 규칙 판정.

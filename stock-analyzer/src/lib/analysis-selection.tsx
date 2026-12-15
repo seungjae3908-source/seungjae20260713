@@ -31,10 +31,12 @@ export function AnalysisSelectionProvider({ children }: { children: ReactNode })
     if (!normalized) return;
     setSelection(normalized);
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+    window.dispatchEvent(new Event('sa-analysis-selection-updated'));
   }, []);
   const clear = useCallback(() => {
     setSelection(null);
     window.localStorage.removeItem(STORAGE_KEY);
+    window.dispatchEvent(new Event('sa-analysis-selection-updated'));
   }, []);
   const value = useMemo(() => ({ selection, select, clear }), [selection, select, clear]);
   return <AnalysisSelectionContext.Provider value={value}>{children}</AnalysisSelectionContext.Provider>;
