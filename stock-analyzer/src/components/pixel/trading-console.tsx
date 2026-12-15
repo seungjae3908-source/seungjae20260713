@@ -314,6 +314,10 @@ function holdingLaneId(row: FloorHolding): LaneId {
   if (row.market === 'US') return 'US';
   return 'KR';
 }
+// 컴포넌트 안의 symbolKey 는 아래에서 선언되므로 여기서는 모듈 함수를 따로 쓴다(TDZ 방지).
+function holdingSymbolKey(value: string): string {
+  return value.trim().toUpperCase().replace(/^KRW-/, '').replace(/[^A-Z0-9]/g, '');
+}
 function holdingLaneSymbol(row: FloorHolding): string {
   const raw = row.symbol.trim().toUpperCase();
   if (row.market === 'UPBIT') return raw.includes('-') ? raw : `KRW-${raw}`;
@@ -502,7 +506,7 @@ export function TradingConsole({
   });
   const floorHoldings = variant === 'office' ? (holdingsQuery.data ?? []) : [];
   const currentHolding = floorHoldings.find((row) => holdingLaneId(row) === laneId
-    && symbolKey(holdingLaneSymbol(row)) === symbolKey(currentSymbol.symbol)) ?? null;
+    && holdingSymbolKey(holdingLaneSymbol(row)) === holdingSymbolKey(currentSymbol.symbol)) ?? null;
 
   /**
    * 실시간 현재가 — 봉 마감과 무관하게 5초마다 새로 받는다(4시장 모두).
@@ -1571,7 +1575,7 @@ export function TradingConsole({
               {floorHoldings.map((row) => {
                 const rowLane = holdingLaneId(row);
                 const rowSymbol = holdingLaneSymbol(row);
-                const active = rowLane === laneId && symbolKey(rowSymbol) === symbolKey(currentSymbol.symbol);
+                const active = rowLane === laneId && holdingSymbolKey(rowSymbol) === holdingSymbolKey(currentSymbol.symbol);
                 const rowMarket = holdingAnalysisMarket(row);
                 return (
                   <button
