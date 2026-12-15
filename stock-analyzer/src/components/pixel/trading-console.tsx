@@ -13,7 +13,7 @@ import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import type { TradeAutomationStatus } from '@/components/trade-automation-settings';
 import { AUTO_RUN_STATE_LABELS, resolveAutoRun } from '@/components/auto-trading-run-control';
-import { MacdChart, PriceChart, RsiChart, type PriceLineSpec } from '@/components/charts';
+import { MacdChart, ObvChart, PriceChart, RsiChart, type PriceLineSpec } from '@/components/charts';
 import { TradingDashboard } from '@/components/pixel/trading-dashboard';
 import { PixelButton, PixelChip, PixelPanel, PixelTabs } from '@/components/pixel/ui';
 import { authorizedFetch } from '@/lib/auth-fetch';
@@ -42,6 +42,7 @@ import {
 } from '@/lib/agent-console-feed';
 import { explanationRefreshBucket, explanationSignature, fetchAgentExplanation } from '@/lib/agent-console-ai';
 import { bollingerSeries, computeChartIndicators } from '@/lib/chart-indicator-engine';
+import { computeSupportResistance } from '@/lib/chart-support-resistance';
 import { buildExpertReads, type ExpertRead } from '@/lib/chart-expert-read';
 import { marketSessionState, type MarketSession } from '@/lib/market-session';
 import {
@@ -766,13 +767,16 @@ export function TradingConsole({
   const [showMas, setShowMas] = useState(true);
   const [showBollinger, setShowBollinger] = useState(true);
   const [showVolume, setShowVolume] = useState(true);
-  const [showRsi, setShowRsi] = useState(false);
-  const [showMacd, setShowMacd] = useState(false);
-  // 볼린저·RSI·MACD 는 같은 캔들 지표 계산 결과를 공유한다(요청한 보조지표가
+  // 차트를 보는 동안에는 보조지표가 켜져 있는 상태가 기본이다(사용자가 끌 수 있음).
+  const [showRsi, setShowRsi] = useState(true);
+  const [showMacd, setShowMacd] = useState(true);
+  const [showObv, setShowObv] = useState(true);
+  const [showSupportResistance, setShowSupportResistance] = useState(true);
+  // 볼린저·RSI·MACD·OBV 는 같은 캔들 지표 계산 결과를 공유한다(요청한 보조지표가
   // 하나라도 켜져 있을 때만 계산 — 꺼져 있으면 계산 비용 없음).
   const indicatorResult = useMemo(
-    () => ((showBollinger || showRsi || showMacd) && candles.length > 0 ? computeChartIndicators(candles) : null),
-    [candles, showBollinger, showRsi, showMacd],
+    () => ((showBollinger || showRsi || showMacd || showObv) && candles.length > 0 ? computeChartIndicators(candles) : null),
+    [candles, showBollinger, showRsi, showMacd, showObv],
   );
   const bollinger = useMemo(
     () => (indicatorResult ? bollingerSeries(indicatorResult) : undefined),
@@ -792,6 +796,39 @@ export function TradingConsole({
       : null),
     [indicatorResult],
   );
+  const obvSeries = useMemo(
+    () => (indicatorResult ? indicatorResult.points.map((point) => point.obv) : null),
+    [indicatorResult],
+  );
+  // 지지선·저항선 — 실제 스윙 피벗에서 계산하고, 캔들이 갱신될 때마다 다시 계산한다.
+  const supportResistance = useMemo(
+    () => (showSupportResistance && candles.length >= 10
+      ? computeSupportResistance(candles)
+      : { supports: [], resistances: [], tolerance: null }),
+    [candles, showSupportResistance],
+  );
+  const chartLinesWithLevels = useMemo<PriceLineSpec[]>(() => {
+    const lines: PriceLineSpec[] = [...chartPriceLines];
+    supportResistance.resistances.forEach((level, index) => {
+      if (!Number.isFinite(level.price) || level.price <= 0) return;
+      lines.push({
+        price: level.price,
+        color: '#ef4444',
+        title: supportResistance.resistances.length > 1 ? `저항${index + 1}` : '저항',
+        style: 'dashed',
+      });
+    });
+    supportResistance.supports.forEach((level, index) => {
+      if (!Number.isFinite(level.price) || level.price <= 0) return;
+      lines.push({
+        price: level.price,
+        color: '#3b82f6',
+        title: supportResistance.supports.length > 1 ? `지지${index + 1}` : '지지',
+        style: 'dotted',
+      });
+    });
+    return lines;
+  }, [chartPriceLines, supportResistance]);
 
   // --- 에이전트 콘솔 피드 ---------------------------------------------------
   const [feedLines, setFeedLines] = useState<AgentFeedLine[]>([]);
@@ -1248,13 +1285,15 @@ export function TradingConsole({
             </span>
           </div>
           {/* 보조지표 토글 — 시간봉 버튼과 분리해 차트 바로 위 별도 줄에 가운데 정렬한다. */}
-          <div data-testid="chart-indicator-controls" style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', maxWidth: 420, margin: '0 auto', gap: 6, padding: '5px 8px', borderTop: `1px solid ${PIXEL.line}` }}>
+          <div data-testid="chart-indicator-controls" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 5, maxWidth: 420, margin: '0 auto', padding: '5px 8px', borderTop: `1px solid ${PIXEL.line}` }}>
             {([
               { id: 'ma', label: 'MA', on: showMas, toggle: () => setShowMas((value) => !value) },
               { id: 'bollinger', label: '볼린저', on: showBollinger, toggle: () => setShowBollinger((value) => !value) },
               { id: 'volume', label: '거래량', on: showVolume, toggle: () => setShowVolume((value) => !value) },
               { id: 'rsi', label: 'RSI', on: showRsi, toggle: () => setShowRsi((value) => !value) },
               { id: 'macd', label: 'MACD', on: showMacd, toggle: () => setShowMacd((value) => !value) },
+              { id: 'obv', label: 'OBV', on: showObv, toggle: () => setShowObv((value) => !value) },
+              { id: 'support-resistance', label: '지지/저항', on: showSupportResistance, toggle: () => setShowSupportResistance((value) => !value) },
             ] as const).map((item) => (
               <button
                 key={item.id}
@@ -1264,7 +1303,8 @@ export function TradingConsole({
                 data-testid={`chart-indicator-${item.id}`}
                 style={{
                   minHeight: 26,
-                  padding: '0 8px',
+                  padding: '0 7px',
+                  flex: '0 0 auto',
                   textAlign: 'center',
                   border: `1px solid ${item.on ? PIXEL.blue : PIXEL.line}`,
                   background: item.on ? 'rgba(77,157,255,0.10)' : PIXEL.bg,
@@ -1356,13 +1396,14 @@ export function TradingConsole({
                 bollinger={showBollinger ? bollinger : undefined}
                 showVolume={showVolume}
                 resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`}
-                priceLines={chartPriceLines}
+                priceLines={chartLinesWithLevels}
                 timeZone={chartMarketTimeZone(market)}
                 pricePrecision={chartPricePrecision(market, latest?.close ?? null)}
                 visibleBars={0}
               />
-              {showRsi && rsiSeries ? <RsiChart candles={candles} rsi={rsiSeries} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} /> : null}
-              {showMacd && macdSeries ? <MacdChart candles={candles} macd={macdSeries} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} /> : null}
+              {showRsi && rsiSeries ? <RsiChart candles={candles} rsi={rsiSeries} height={96} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} /> : null}
+              {showMacd && macdSeries ? <MacdChart candles={candles} macd={macdSeries} height={96} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} /> : null}
+              {showObv && obvSeries ? <ObvChart candles={candles} obv={obvSeries} height={96} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} /> : null}
             </>
           )}
         </div>
@@ -1577,16 +1618,17 @@ export function TradingConsole({
                     visibleMas={showMas ? undefined : []}
                     bollinger={showBollinger ? bollinger : undefined}
                     showVolume={showVolume}
-                    height={Math.max(200, (viewportHeight || 720) - 112 - (showRsi ? 122 : 0) - (showMacd ? 122 : 0))}
+                    height={Math.max(200, (viewportHeight || 720) - 112 - (showRsi ? 108 : 0) - (showMacd ? 108 : 0) - (showObv ? 108 : 0))}
                     resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`}
-                    priceLines={chartPriceLines}
+                    priceLines={chartLinesWithLevels}
                     timeZone={chartMarketTimeZone(market)}
                     pricePrecision={chartPricePrecision(market, latest?.close ?? null)}
                     visibleBars={0}
                   />
                 )}
-                {candles.length > 0 && showRsi && rsiSeries ? <RsiChart candles={candles} rsi={rsiSeries} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} /> : null}
-                {candles.length > 0 && showMacd && macdSeries ? <MacdChart candles={candles} macd={macdSeries} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} /> : null}
+                {candles.length > 0 && showRsi && rsiSeries ? <RsiChart candles={candles} rsi={rsiSeries} height={96} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} /> : null}
+                {candles.length > 0 && showMacd && macdSeries ? <MacdChart candles={candles} macd={macdSeries} height={96} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} /> : null}
+                {candles.length > 0 && showObv && obvSeries ? <ObvChart candles={candles} obv={obvSeries} height={96} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} /> : null}
               </div>
               <footer
                 style={{

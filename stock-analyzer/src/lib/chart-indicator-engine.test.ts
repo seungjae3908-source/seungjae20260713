@@ -203,3 +203,17 @@ test('intraday VWAP resets at the UTC day and daily VWAP uses a rolling 20-bar w
   assert.equal(dailySeries[18], null, 'rolling 20-bar VWAP needs 20 bars');
   assert.ok(Math.abs((dailySeries[24] ?? 0) - (100 + (5 + 24) / 2)) < 1e-9);
 });
+
+test('OBV accumulates volume by close direction starting from 0', () => {
+  const rows = candles(30);
+  const result = computeChartIndicators(rows);
+  let expected = 0;
+  const reference = [0];
+  for (let index = 1; index < rows.length; index += 1) {
+    if (rows[index].close > rows[index - 1].close) expected += rows[index].volume;
+    else if (rows[index].close < rows[index - 1].close) expected -= rows[index].volume;
+    reference.push(expected);
+  }
+  assert.equal(result.points.length, rows.length);
+  result.points.forEach((point, index) => assert.equal(point.obv, reference[index]));
+});

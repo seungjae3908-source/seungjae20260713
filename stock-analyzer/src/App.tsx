@@ -122,6 +122,35 @@ function RootRouter() {
   );
 }
 
+/**
+ * 회원 권한 확인이 잠깐 지연될 때 보여주는 화면.
+ * 계정 페이지(로그인·비밀번호·계좌/거래키 연결)로 넘어가 버리지 않고, 현재 화면 위에서
+ * 다시 확인만 할 수 있게 한다. 실패 원인을 지어내지 않고 서버가 준 안내만 그대로 보여준다.
+ */
+function AuthBootstrapRetryScreen() {
+  const auth = useAuth();
+  if (auth.loading) return <PageFallback />;
+  return (
+    <main
+      data-testid="auth-bootstrap-retry"
+      className="flex h-full min-h-0 items-center justify-center overflow-y-auto bg-background p-5"
+    >
+      <section className="w-full max-w-sm rounded-3xl border border-card-border bg-card p-6 text-center shadow-sm">
+        <h1 className="text-lg font-black text-foreground">계정 상태를 다시 확인하고 있습니다.</h1>
+        <p className="mt-2 break-words text-sm leading-6 text-muted-foreground">{auth.bootstrapError ?? '잠시 후 다시 시도해 주세요.'}</p>
+        <button
+          type="button"
+          onClick={() => auth.retryBootstrap()}
+          data-testid="auth-bootstrap-retry-button"
+          className="mt-4 min-h-11 w-full rounded-2xl bg-primary px-4 py-3 text-sm font-extrabold text-primary-foreground"
+        >
+          다시 확인
+        </button>
+      </section>
+    </main>
+  );
+}
+
 function AuthenticatedApp() {
   const auth = useAuth();
   useEffect(() => {
@@ -132,7 +161,10 @@ function AuthenticatedApp() {
     return () => window.clearTimeout(timer);
   }, [auth.isApproved]);
   if (auth.loading) return <PageFallback />;
-  if (auth.bootstrapError) return <Suspense fallback={<PageFallback />}><AccountPage /></Suspense>;
+  // 권한 확인 지연/실패는 계정 화면으로 보내지 않고 이 자리에서 재시도한다.
+  if (auth.configured && auth.user && (auth.bootstrapError || !auth.profile)) {
+    return <AuthBootstrapRetryScreen />;
+  }
   if (!auth.configured || !auth.isApproved) return <Suspense fallback={<PageFallback />}><AccountPage /></Suspense>;
   return <><AutoBackupSync /><ApprovedRouter /></>;
 }

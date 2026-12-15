@@ -24,6 +24,8 @@ export type ChartIndicatorSnapshot = {
   bollinger20: ChartBollingerValue;
   vwap: ChartIndicatorValue;
   volumeRatio20: ChartIndicatorValue;
+  /** 누적 거래량 추세(OBV). 첫 봉 0에서 시작해 종가 방향대로 거래량을 더하거나 뺀다. */
+  obv: ChartIndicatorValue;
 };
 
 export type ChartIndicatorPoint = ChartIndicatorSnapshot;
@@ -286,6 +288,9 @@ export function computeChartIndicators(candles: NormalizedChartCandle[]): ChartI
   const atr14 = new AtrAccumulator(14);
   const vwapAccumulator = new VwapAccumulator(chartVwapMode(candles));
   const points: ChartIndicatorPoint[] = [];
+  // OBV(On-Balance Volume): 전일 종가 대비 오르면 +거래량, 내리면 -거래량.
+  let obvValue = 0;
+  let previousClose: number | null = null;
 
   for (const candle of candles) {
     const averagePreviousVolume = previousVolumes20.mean(false);
@@ -304,6 +309,12 @@ export function computeChartIndicators(candles: NormalizedChartCandle[]): ChartI
     const histogram = macd != null && signal != null ? macd - signal : null;
 
     const vwap = vwapAccumulator.push(candle);
+
+    if (previousClose != null) {
+      if (candle.close > previousClose) obvValue += candle.volume;
+      else if (candle.close < previousClose) obvValue -= candle.volume;
+    }
+    previousClose = candle.close;
 
     const middle = bollinger20.mean();
     const deviation = bollinger20.standardDeviation();
@@ -327,6 +338,7 @@ export function computeChartIndicators(candles: NormalizedChartCandle[]): ChartI
       bollinger20: band,
       vwap,
       volumeRatio20,
+      obv: obvValue,
     });
 
     previousVolumes20.push(candle.volume);

@@ -501,6 +501,48 @@ export function RsiChart({
   return <div ref={ref} className="w-full" data-testid="rsi-chart" />;
 }
 
+export function ObvChart({
+  candles,
+  obv,
+  height = 110,
+  resetKey,
+}: {
+  candles: Candle[];
+  obv: (number | null)[];
+  height?: number;
+  resetKey?: string;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const chartRef = useRef<IChartApi | null>(null);
+  useResize(ref, chartRef);
+
+  useEffect(() => {
+    chartRef.current?.applyOptions({ height });
+  }, [height]);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || candles.length === 0) return;
+    const chart = createChart(el, {
+      ...baseOptions,
+      width: el.clientWidth,
+      height,
+      rightPriceScale: { borderColor: GRID, scaleMargins: { top: 0.12, bottom: 0.12 } },
+      timeScale: { borderColor: GRID, timeVisible: true, secondsVisible: false },
+    });
+    chartRef.current = chart;
+    const series = chart.addLineSeries({ color: '#8b5cf6', lineWidth: 1, priceLineVisible: false });
+    series.setData(lineData(candles, obv));
+    chart.timeScale().fitContent();
+    return () => {
+      chart.remove();
+      chartRef.current = null;
+    };
+  }, [candles, obv, height, resetKey]);
+
+  return <div ref={ref} className="w-full" data-testid="obv-chart" />;
+}
+
 export function MacdChart({
   candles,
   macd,
