@@ -2409,7 +2409,7 @@ async function defaultFetchJson(url) {
 function createBtcBenchmarkDrawdownReader(fetchJson11 = defaultFetchJson) {
   let cached2 = null;
   return async function readBtcDrawdownPercent(nowMs) {
-    if (cached2 && nowMs - cached2.atMs < CACHE_TTL_MS3) return cached2.value;
+    if (cached2 && nowMs - cached2.atMs < CACHE_TTL_MS4) return cached2.value;
     let value2 = null;
     try {
       const url = `${BITGET_BASE6}/api/v2/mix/market/candles?symbol=BTCUSDT&productType=USDT-FUTURES&granularity=5m&limit=${LOOKBACK_5M_BARS}`;
@@ -2422,7 +2422,7 @@ function createBtcBenchmarkDrawdownReader(fetchJson11 = defaultFetchJson) {
     return value2;
   };
 }
-var BENCHMARK_DRAWDOWN_LONG_BLOCK_PERCENT, BITGET_BASE6, LOOKBACK_5M_BARS, CACHE_TTL_MS3, FETCH_TIMEOUT_MS;
+var BENCHMARK_DRAWDOWN_LONG_BLOCK_PERCENT, BITGET_BASE6, LOOKBACK_5M_BARS, CACHE_TTL_MS4, FETCH_TIMEOUT_MS;
 var init_crypto_benchmark_regime_service = __esm({
   "src/services/crypto-benchmark-regime.service.ts"() {
     "use strict";
@@ -2430,7 +2430,7 @@ var init_crypto_benchmark_regime_service = __esm({
     BENCHMARK_DRAWDOWN_LONG_BLOCK_PERCENT = 6;
     BITGET_BASE6 = "https://api.bitget.com";
     LOOKBACK_5M_BARS = 288;
-    CACHE_TTL_MS3 = 6e4;
+    CACHE_TTL_MS4 = 6e4;
     FETCH_TIMEOUT_MS = 5e3;
   }
 });
@@ -9609,7 +9609,7 @@ function yahooProviderTimestamp(result2, index) {
 function normalizeYahooCandles(result2) {
   const quote2 = result2.indicators?.quote?.[0];
   if (!result2.timestamp?.length || !quote2) return [];
-  return result2.timestamp.map((timestamp8, index) => {
+  const rows6 = result2.timestamp.map((timestamp8, index) => {
     const close = safeNumber(quote2.close?.[index]);
     return {
       time: new Date(timestamp8 * 1e3).toISOString(),
@@ -9620,6 +9620,13 @@ function normalizeYahooCandles(result2) {
       volume: safeNumber(quote2.volume?.[index])
     };
   }).filter((candle) => candle.close > 0);
+  while (rows6.length > 0) {
+    const last3 = rows6[rows6.length - 1];
+    const placeholder = last3.volume === 0 && last3.open === last3.high && last3.high === last3.low && last3.low === last3.close;
+    if (!placeholder) break;
+    rows6.pop();
+  }
+  return rows6;
 }
 function aggregateContinuousCandles(rows6, size, maximumGapMs) {
   if (size <= 1) return rows6;
@@ -9651,12 +9658,46 @@ function aggregateContinuousCandles(rows6, size, maximumGapMs) {
   flush();
   return output;
 }
+function aggregateSessionAnchoredCandles(rows6, size, maximumGapMs) {
+  if (size <= 1) return rows6;
+  const output = [];
+  let run = [];
+  const emit = (chunk) => {
+    output.push({
+      time: chunk[0].time,
+      open: chunk[0].open,
+      high: Math.max(...chunk.map((item) => item.high)),
+      low: Math.min(...chunk.map((item) => item.low)),
+      close: chunk[chunk.length - 1].close,
+      volume: chunk.reduce((sum, item) => sum + item.volume, 0)
+    });
+  };
+  const flushRun = () => {
+    for (let start = 0; start < run.length; start += size) {
+      const chunk = run.slice(start, start + size);
+      const isTail = start + size >= run.length;
+      if (chunk.length === size || isTail && chunk.length >= 2) emit(chunk);
+    }
+    run = [];
+  };
+  for (const row5 of rows6) {
+    if (run.length > 0) {
+      const previousMs = Date.parse(String(run[run.length - 1].time));
+      const currentMs = Date.parse(String(row5.time));
+      const contiguous = Number.isFinite(previousMs) && Number.isFinite(currentMs) && currentMs > previousMs && currentMs - previousMs <= maximumGapMs;
+      if (!contiguous) flushRun();
+    }
+    run.push(row5);
+  }
+  flushRun();
+  return output;
+}
 function aggregateYahooDerivedTimeframe(timeframe2, rows6) {
   switch (String(timeframe2)) {
     case "3m":
       return aggregateContinuousCandles(rows6, 3, 9e4);
     case "4H":
-      return aggregateContinuousCandles(rows6, 4, 90 * 6e4);
+      return aggregateSessionAnchoredCandles(rows6, 4, 90 * 6e4);
     default:
       return rows6;
   }
@@ -9710,9 +9751,9 @@ function yahooChartParams(tf) {
     case "1m":
       return { range: "7d", interval: "1m" };
     case "5m":
-      return { range: "1mo", interval: "5m" };
+      return { range: "60d", interval: "5m" };
     case "15m":
-      return { range: "1mo", interval: "15m" };
+      return { range: "60d", interval: "15m" };
     case "30m":
       return { range: "1mo", interval: "30m" };
     case "60m":
@@ -9803,14 +9844,140 @@ async function getYahooSector(ticker) {
   }
   return null;
 }
+var YAHOO_QUOTE_BATCH_TIMEOUT_MS = 4e3;
+var YAHOO_QUOTE_BATCH_CHUNK_SIZE = 250;
+var YAHOO_QUOTE_SESSION_TTL_MS = 30 * 6e4;
+var yahooQuoteSession = null;
+async function fetchYahooQuoteSession(force = false) {
+  if (!force && yahooQuoteSession && Date.now() < yahooQuoteSession.expiresAt) {
+    return yahooQuoteSession;
+  }
+  const userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36";
+  const cookieResponse = await fetch("https://fc.yahoo.com", {
+    redirect: "manual",
+    signal: AbortSignal.timeout(YAHOO_QUOTE_BATCH_TIMEOUT_MS),
+    headers: { accept: "text/html,*/*", "user-agent": userAgent }
+  });
+  const headers = cookieResponse.headers;
+  const rawCookies = typeof headers.getSetCookie === "function" ? headers.getSetCookie() : [cookieResponse.headers.get("set-cookie") ?? ""];
+  const cookie = rawCookies.map((value2) => value2.split(";")[0]).filter(Boolean).join("; ");
+  if (!cookie) throw new Error("YAHOO_QUOTE_SESSION_COOKIE_MISSING");
+  const crumbResponse = await fetch("https://query1.finance.yahoo.com/v1/test/getcrumb", {
+    signal: AbortSignal.timeout(YAHOO_QUOTE_BATCH_TIMEOUT_MS),
+    headers: { accept: "text/plain,*/*", cookie, "user-agent": userAgent }
+  });
+  const crumb = (await crumbResponse.text()).trim();
+  if (!crumbResponse.ok || !crumb) {
+    throw new Error(`YAHOO_QUOTE_CRUMB_HTTP_${crumbResponse.status}`);
+  }
+  yahooQuoteSession = { cookie, crumb, expiresAt: Date.now() + YAHOO_QUOTE_SESSION_TTL_MS };
+  return yahooQuoteSession;
+}
+async function requestYahooQuoteChunk(session, chunk, quotes) {
+  const userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36";
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const url = `https://query1.finance.yahoo.com/v7/finance/quote?symbols=${encodeURIComponent(chunk.map((item) => item.querySymbol).join(","))}&crumb=${encodeURIComponent(session.crumb)}`;
+      const response = await fetch(url, {
+        signal: AbortSignal.timeout(YAHOO_QUOTE_BATCH_TIMEOUT_MS),
+        headers: { accept: "application/json,text/plain,*/*", "user-agent": userAgent, cookie: session.cookie }
+      });
+      if (response.status === 401 && attempt === 0) {
+        yahooQuoteSession = null;
+        const refreshed = await fetchYahooQuoteSession(true);
+        session.cookie = refreshed.cookie;
+        session.crumb = refreshed.crumb;
+        continue;
+      }
+      if (!response.ok) throw new Error(`YAHOO_QUOTE_BATCH_HTTP_${response.status}`);
+      const data2 = await response.json();
+      const results = Array.isArray(data2?.quoteResponse?.result) ? data2.quoteResponse.result : [];
+      const byQuerySymbol = new Map(chunk.map((item) => [item.querySymbol, item]));
+      for (const row5 of results) {
+        const matched = byQuerySymbol.get(cleanTicker(row5?.symbol));
+        if (!matched || quotes.has(matched.ticker)) continue;
+        const price = safeNumber(row5?.regularMarketPrice);
+        if (!(price > 0)) continue;
+        const previousClose = safeNumber(row5?.regularMarketPreviousClose) || price;
+        const changeAmount = row5?.regularMarketChange != null ? safeNumber(row5.regularMarketChange) : price - previousClose;
+        const changePercent = row5?.regularMarketChangePercent != null ? safeNumber(row5.regularMarketChangePercent) : previousClose ? changeAmount / previousClose * 100 : 0;
+        const volume = safeNumber(row5?.regularMarketVolume);
+        const marketTime = safeNumber(row5?.regularMarketTime);
+        quotes.set(matched.ticker, {
+          ticker: matched.ticker,
+          symbol: matched.symbol,
+          name: matched.name,
+          price,
+          currentPrice: price,
+          regularMarketPrice: price,
+          close: price,
+          previousClose,
+          prevClose: previousClose,
+          change: changeAmount,
+          changeAmount,
+          changePercent,
+          regularMarketChangePercent: changePercent,
+          volume,
+          tradingValue: price * volume,
+          open: safeNumber(row5?.regularMarketOpen),
+          high: safeNumber(row5?.regularMarketDayHigh),
+          low: safeNumber(row5?.regularMarketDayLow),
+          updatedAt: marketTime > 0 ? new Date(marketTime * 1e3).toISOString() : (/* @__PURE__ */ new Date()).toISOString()
+        });
+      }
+      return;
+    } catch {
+      if (attempt === 0) await new Promise((resolve21) => setTimeout(resolve21, 150));
+    }
+  }
+}
+async function getQuotesBatch(entries) {
+  const quotes = /* @__PURE__ */ new Map();
+  const seen = /* @__PURE__ */ new Set();
+  const items = [];
+  for (const entry of entries) {
+    const ticker = getTickerFromEntry(entry);
+    if (isKrTicker(ticker) || isQualifiedKrTicker(ticker)) continue;
+    let symbol2;
+    try {
+      symbol2 = yahooSymbol(ticker, { exchange: entry?.exchange });
+    } catch {
+      continue;
+    }
+    if (!symbol2 || seen.has(symbol2)) continue;
+    seen.add(symbol2);
+    items.push({ ticker, symbol: symbol2, querySymbol: symbol2, name: getNameFromEntry(entry, ticker) });
+  }
+  if (!items.length) return quotes;
+  let session = null;
+  try {
+    session = await fetchYahooQuoteSession();
+  } catch {
+    return quotes;
+  }
+  const runChunks = async (list) => {
+    const chunks = [];
+    for (let offset = 0; offset < list.length; offset += YAHOO_QUOTE_BATCH_CHUNK_SIZE) {
+      chunks.push(list.slice(offset, offset + YAHOO_QUOTE_BATCH_CHUNK_SIZE));
+    }
+    await Promise.all(chunks.map((chunk) => requestYahooQuoteChunk(session, chunk, quotes)));
+  };
+  await runChunks(items);
+  const retryItems = items.filter((item) => !quotes.has(item.ticker)).map((item) => {
+    const match = /^(.+)-([A-Z])$/.exec(item.symbol);
+    return match ? { ...item, querySymbol: `${match[1]}-P${match[2]}` } : null;
+  }).filter((item) => item !== null && item.querySymbol !== item.symbol);
+  if (retryItems.length) await runChunks(retryItems);
+  return quotes;
+}
 
 // src/providers/naver.ts
 var NAVER_MAX_FUTURE_SKEW_MS = 5 * 60 * 1e3;
 function cleanTicker2(value2) {
   return String(value2 ?? "").trim().toUpperCase();
 }
-function onlyDigits(value2) {
-  return value2.replace(/\D/g, "");
+function normalizeKrCode(value2) {
+  return value2.trim().toUpperCase().replace(/[^0-9A-Z]/g, "");
 }
 function safeNumber2(value2, fallback = 0) {
   if (typeof value2 === "number" && Number.isFinite(value2)) return value2;
@@ -9821,7 +9988,7 @@ function safeNumber2(value2, fallback = 0) {
   return fallback;
 }
 function isKrTicker2(ticker) {
-  return /^\d{6}$/.test(ticker);
+  return /^\d{4}[0-9A-Z]{2}$/.test(ticker);
 }
 function getTickerFromEntry2(entryOrTicker) {
   if (typeof entryOrTicker === "string") return cleanTicker2(entryOrTicker);
@@ -9869,8 +10036,13 @@ function dateToIso(localDate) {
   }
   return new Date(parsed).toISOString();
 }
-async function fetchJson2(url) {
+var NAVER_HTTP_TIMEOUT_MS = 5e3;
+var NAVER_QUOTE_ATTEMPT_TIMEOUT_MS = 2e3;
+var NAVER_BATCH_TIMEOUT_MS = 4e3;
+var NAVER_BATCH_CHUNK_SIZE = 250;
+async function fetchJson2(url, timeoutMs = NAVER_HTTP_TIMEOUT_MS) {
   const res = await fetch(url, {
+    signal: AbortSignal.timeout(timeoutMs),
     headers: {
       accept: "application/json,text/plain,*/*",
       "accept-language": "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
@@ -9883,8 +10055,9 @@ async function fetchJson2(url) {
   }
   return await res.json();
 }
-async function fetchText(url) {
+async function fetchText(url, timeoutMs = NAVER_HTTP_TIMEOUT_MS) {
   const res = await fetch(url, {
+    signal: AbortSignal.timeout(timeoutMs),
     headers: {
       accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
       "accept-language": "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
@@ -9986,8 +10159,57 @@ function parseNaverHtmlQuote(code, html, fallbackName) {
     updatedAt: parseNaverHtmlUpdatedAt(html)
   };
 }
+function naverPollItemFromRaw(code, item) {
+  if (!item) return null;
+  const updatedAt = providerTimestampToIso(item.localTradedAt);
+  return {
+    cd: code,
+    nm: item.nm ?? item.stockName ?? item.name,
+    // Raw 필드가 있으면 우선한다. accumulatedTradingValue("2조 7,162억") 같은
+    // 한글 축약 문자열은 숫자 파서에서 0 이 되어 거래대금이 price*volume 로 대체된다.
+    nv: item.nv ?? item.closePriceRaw ?? item.closePrice ?? item.nowPrice,
+    cv: item.cv ?? item.compareToPreviousClosePriceRaw ?? item.compareToPreviousClosePrice ?? item.changePrice,
+    cr: item.cr ?? item.fluctuationsRatioRaw ?? item.fluctuationsRatio ?? item.changeRate,
+    aq: item.aq ?? item.accumulatedTradingVolumeRaw ?? item.accumulatedTradingVolume,
+    aa: item.aa ?? item.accumulatedTradingValueRaw ?? item.accumulatedTradingValue,
+    hv: item.hv ?? item.highPriceRaw ?? item.highPrice,
+    lv: item.lv ?? item.lowPriceRaw ?? item.lowPrice,
+    ov: item.ov ?? item.openPriceRaw ?? item.openPrice,
+    pcv: item.pcv ?? item.previousClosePriceRaw ?? item.previousClosePrice,
+    updatedAt
+  };
+}
+function quoteFromNaverPollItem(code, item, fallbackName) {
+  const price = safeNumber2(item.nv);
+  if (!(price > 0)) return null;
+  const changeAmount = safeNumber2(item.cv);
+  const changePercent = safeNumber2(item.cr);
+  const previousClose = safeNumber2(item.pcv) || (changePercent === -100 ? price : price - changeAmount);
+  const volume = safeNumber2(item.aq);
+  const tradingValue = safeNumber2(item.aa) || price * volume;
+  return {
+    ticker: code,
+    name: String(item.nm ?? fallbackName),
+    price,
+    currentPrice: price,
+    regularMarketPrice: price,
+    close: price,
+    previousClose,
+    prevClose: previousClose,
+    change: changeAmount,
+    changeAmount,
+    changePercent,
+    regularMarketChangePercent: changePercent,
+    volume,
+    tradingValue,
+    open: safeNumber2(item.ov),
+    high: safeNumber2(item.hv),
+    low: safeNumber2(item.lv),
+    updatedAt: item.updatedAt
+  };
+}
 async function fetchNaverPoll(code) {
-  const cleanCode = onlyDigits(code);
+  const cleanCode = normalizeKrCode(code);
   if (!isKrTicker2(cleanCode)) return null;
   const urls = [
     `https://polling.finance.naver.com/api/realtime/domestic/stock/${cleanCode}`,
@@ -9995,68 +10217,71 @@ async function fetchNaverPoll(code) {
   ];
   for (const url of urls) {
     try {
-      const data2 = await fetchJson2(url);
+      const data2 = await fetchJson2(url, NAVER_QUOTE_ATTEMPT_TIMEOUT_MS);
       const item = data2?.datas?.[0] ?? data2?.areas?.[0]?.datas?.[0] ?? data2?.result?.areas?.[0]?.datas?.[0] ?? data2?.result?.datas?.[0] ?? data2;
       if (!item) continue;
-      const updatedAt = providerTimestampToIso(item.localTradedAt);
-      return {
-        cd: cleanCode,
-        nm: item.nm ?? item.stockName ?? item.name,
-        nv: item.nv ?? item.closePrice ?? item.nowPrice,
-        cv: item.cv ?? item.compareToPreviousClosePrice ?? item.changePrice,
-        cr: item.cr ?? item.fluctuationsRatio ?? item.changeRate,
-        aq: item.aq ?? item.accumulatedTradingVolume,
-        aa: item.aa ?? item.accumulatedTradingValue,
-        hv: item.hv ?? item.highPrice,
-        lv: item.lv ?? item.lowPrice,
-        ov: item.ov ?? item.openPrice,
-        pcv: item.pcv ?? item.previousClosePrice,
-        updatedAt
-      };
+      return naverPollItemFromRaw(cleanCode, item);
     } catch {
     }
   }
   return null;
 }
+async function getQuotesBatch2(entries) {
+  const codes = [...new Set(
+    entries.map((entry) => normalizeKrCode(getTickerFromEntry2(entry))).filter(isKrTicker2)
+  )];
+  const quotes = /* @__PURE__ */ new Map();
+  const chunks = [];
+  for (let offset = 0; offset < codes.length; offset += NAVER_BATCH_CHUNK_SIZE) {
+    chunks.push(codes.slice(offset, offset + NAVER_BATCH_CHUNK_SIZE));
+  }
+  const fetchChunk = async (chunk) => {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const data2 = await fetchJson2(
+          `https://polling.finance.naver.com/api/realtime/domestic/stock/${chunk.join(",")}`,
+          NAVER_BATCH_TIMEOUT_MS
+        );
+        const datas = Array.isArray(data2?.datas) ? data2.datas : [];
+        if (datas.length > 0) return datas;
+      } catch {
+      }
+      if (attempt === 0) await new Promise((resolve21) => setTimeout(resolve21, 150));
+    }
+    return [];
+  };
+  const chunkResults = await Promise.all(chunks.map((chunk) => fetchChunk(chunk)));
+  for (const datas of chunkResults) {
+    for (const raw of datas) {
+      const code = normalizeKrCode(raw?.itemCode ?? raw?.cd ?? "");
+      if (!isKrTicker2(code)) continue;
+      try {
+        const item = naverPollItemFromRaw(code, raw);
+        if (!item) continue;
+        const quote2 = quoteFromNaverPollItem(code, item, code);
+        if (quote2) quotes.set(code, quote2);
+      } catch {
+      }
+    }
+  }
+  return quotes;
+}
 async function getQuote3(entryOrTicker) {
   const ticker = getTickerFromEntry2(entryOrTicker);
-  const code = onlyDigits(ticker);
+  const code = normalizeKrCode(ticker);
   const fallbackName = getNameFromEntry2(entryOrTicker, code);
   if (!isKrTicker2(code)) {
     throw new Error(`NAVER_ONLY_SUPPORTS_KR_TICKER:${ticker}`);
   }
   const item = await fetchNaverPoll(code);
   if (item) {
-    const price = safeNumber2(item.nv);
-    if (price > 0) {
-      const changeAmount = safeNumber2(item.cv);
-      const changePercent = safeNumber2(item.cr);
-      const previousClose = safeNumber2(item.pcv) || (changePercent === -100 ? price : price - changeAmount);
-      const volume = safeNumber2(item.aq);
-      const tradingValue = safeNumber2(item.aa) || price * volume;
-      return {
-        ticker: code,
-        name: String(item.nm ?? fallbackName),
-        price,
-        currentPrice: price,
-        regularMarketPrice: price,
-        close: price,
-        previousClose,
-        prevClose: previousClose,
-        change: changeAmount,
-        changeAmount,
-        changePercent,
-        regularMarketChangePercent: changePercent,
-        volume,
-        tradingValue,
-        open: safeNumber2(item.ov),
-        high: safeNumber2(item.hv),
-        low: safeNumber2(item.lv),
-        updatedAt: item.updatedAt
-      };
-    }
+    const quoted = quoteFromNaverPollItem(code, item, fallbackName);
+    if (quoted) return quoted;
   }
-  const html = await fetchText(`https://finance.naver.com/item/main.naver?code=${code}`);
+  const html = await fetchText(
+    `https://finance.naver.com/item/main.naver?code=${code}`,
+    NAVER_QUOTE_ATTEMPT_TIMEOUT_MS
+  );
   const parsed = parseNaverHtmlQuote(code, html, fallbackName);
   if (!safeNumber2(parsed.price)) {
     throw new Error(`NAVER_PRICE_PARSE_FAILED:${code}`);
@@ -10065,7 +10290,7 @@ async function getQuote3(entryOrTicker) {
 }
 async function getCandles3(entryOrTicker) {
   const ticker = getTickerFromEntry2(entryOrTicker);
-  const code = onlyDigits(ticker);
+  const code = normalizeKrCode(ticker);
   if (!isKrTicker2(code)) {
     throw new Error(`NAVER_ONLY_SUPPORTS_KR_TICKER:${ticker}`);
   }
@@ -10091,7 +10316,7 @@ async function getCandles3(entryOrTicker) {
 }
 async function getCompanyProfile2(entryOrTicker) {
   const ticker = getTickerFromEntry2(entryOrTicker);
-  const code = onlyDigits(ticker);
+  const code = normalizeKrCode(ticker);
   const name = getNameFromEntry2(entryOrTicker, code);
   return {
     ticker: code,
@@ -10106,7 +10331,7 @@ async function getCompanyProfile2(entryOrTicker) {
 }
 async function getRatios(entryOrTicker) {
   const ticker = getTickerFromEntry2(entryOrTicker);
-  const code = onlyDigits(ticker);
+  const code = normalizeKrCode(ticker);
   if (!isKrTicker2(code)) {
     throw new Error(`NAVER_ONLY_SUPPORTS_KR_TICKER:${ticker}`);
   }
@@ -10257,6 +10482,8 @@ async function fetchBuffer(url, opts) {
 init_supabase();
 var store = /* @__PURE__ */ new Map();
 var inFlight = /* @__PURE__ */ new Map();
+var inFlightStartedAt = /* @__PURE__ */ new Map();
+var IN_FLIGHT_STALE_MS = 12e3;
 var PERSIST_TABLE = "market_cache";
 var PERSIST_MIN_TTL_MS = 5 * 60 * 1e3;
 var PERSIST_READ_BUDGET_MS = 750;
@@ -10327,7 +10554,12 @@ async function cached(key3, ttlMs, loader, options = {}) {
   }
   const pending = inFlight.get(key3);
   if (pending) {
-    return pending;
+    const startedAt = inFlightStartedAt.get(key3) ?? 0;
+    if (Date.now() - startedAt <= IN_FLIGHT_STALE_MS) {
+      return pending;
+    }
+    inFlight.delete(key3);
+    inFlightStartedAt.delete(key3);
   }
   const stale = hit && options.staleWhileRevalidate && accept(hit.value) ? hit.value : null;
   if (stale !== null) {
@@ -10344,8 +10576,12 @@ async function cached(key3, ttlMs, loader, options = {}) {
       return value2;
     })();
     inFlight.set(key3, refresh);
+    inFlightStartedAt.set(key3, Date.now());
     void refresh.catch(() => void 0).finally(() => {
-      if (inFlight.get(key3) === refresh) inFlight.delete(key3);
+      if (inFlight.get(key3) === refresh) {
+        inFlight.delete(key3);
+        inFlightStartedAt.delete(key3);
+      }
     });
     return stale;
   }
@@ -10366,11 +10602,13 @@ async function cached(key3, ttlMs, loader, options = {}) {
     return value2;
   })();
   inFlight.set(key3, request);
+  inFlightStartedAt.set(key3, Date.now());
   try {
     return await request;
   } finally {
     if (inFlight.get(key3) === request) {
       inFlight.delete(key3);
+      inFlightStartedAt.delete(key3);
     }
   }
 }
@@ -10647,8 +10885,8 @@ async function waitForRequestSlot(signal) {
   try {
     throwIfAborted(signal);
     const minimumInterval = isMockMode() ? 260 : 240;
-    const wait = Math.max(0, nextRequestAt - Date.now());
-    if (wait > 0) await sleep(wait, signal);
+    const wait2 = Math.max(0, nextRequestAt - Date.now());
+    if (wait2 > 0) await sleep(wait2, signal);
     throwIfAborted(signal);
     nextRequestAt = Date.now() + minimumInterval;
   } finally {
@@ -12275,6 +12513,7 @@ function aggregateOneMinuteCandles(rows6, minutes, now = Date.now()) {
 }
 
 // src/services/market-data.base.service.ts
+var LIVE_QUOTE_TTL_MS = 5e3;
 function candleCacheDirectory() {
   const configured = process.env.KIWOOM_CHART_CACHE_DIR?.trim();
   if (configured) return path.resolve(configured);
@@ -13020,7 +13259,9 @@ var MarketDataService = class _MarketDataService {
     );
     return cached(
       `quote:${cleanTicker3(ticker)}`,
-      TTL.quote,
+      // 현재가 폴링(3초)에 바로 반영되도록 단일 종목 시세 캐시는 5초만 유지한다.
+      // 목록·랭킹 캐시는 기존 TTL.quote(60초)를 그대로 쓴다(공급자 호출 폭증 방지).
+      LIVE_QUOTE_TTL_MS,
       async () => {
         const providerQuote = await tryQuoteProvider(
           entry
@@ -13609,13 +13850,86 @@ async function getQuote5(entry) {
 
 // src/services/market-data.service.ts
 var FALLBACK_PROFILE_DESCRIPTION = "\uAE30\uC5C5 \uC815\uBCF4\uB97C \uD655\uC778 \uC911\uC785\uB2C8\uB2E4.";
-var APP_KR_INTERACTIVE_CANDLE_LIMIT = 300;
-var APP_KR_INTRADAY_DEADLINE_MS = 2e3;
+var KR_INTERACTIVE_LIMIT_BY_TIMEFRAME = {
+  "1m": 400,
+  "3m": 400,
+  "5m": 400,
+  "15m": 480,
+  "30m": 480,
+  "60m": 600,
+  "1H": 600,
+  "4H": 600,
+  "1D": 600
+};
+function krInteractiveCandleLimit(timeframe2) {
+  return KR_INTERACTIVE_LIMIT_BY_TIMEFRAME[String(timeframe2)] ?? 300;
+}
+var APP_KR_INTRADAY_DEADLINE_MS = 2500;
 var APP_KR_INTERACTIVE_YAHOO_HEDGE_DELAY_MS = 100;
+var KR_INTERACTIVE_KIWOOM_PREFERENCE_MS = 2200;
+var KR_4H_BUCKET_MS = 4 * 60 * 60 * 1e3;
+var KR_4H_SESSION_ANCHOR_MS = 9 * 60 * 60 * 1e3;
+var KR_4H_FROM_1H_MIN_BARS = 4;
+function compactWallClockDigits(time3) {
+  const digits = String(time3 ?? "").replace(/\D/g, "");
+  if (digits.length < 12 || digits.length > 14) return null;
+  return digits;
+}
+function formatCompactWallClock(wallMs) {
+  const date = new Date(wallMs);
+  const pad2 = (value2, size = 2) => String(value2).padStart(size, "0");
+  return `${date.getUTCFullYear()}${pad2(date.getUTCMonth() + 1)}${pad2(date.getUTCDate())}${pad2(date.getUTCHours())}${pad2(date.getUTCMinutes())}${pad2(date.getUTCSeconds())}`;
+}
+function aggregateKrHourlyCandlesTo4h(candles) {
+  const buckets2 = /* @__PURE__ */ new Map();
+  const rows6 = candles.map((candle) => ({ candle, digits: compactWallClockDigits(candle.time) })).filter((row5) => row5.digits != null).map((row5) => ({ candle: row5.candle, digits: row5.digits.padEnd(14, "0") })).sort((left, right) => Number(left.digits) - Number(right.digits));
+  for (const { candle, digits } of rows6) {
+    const wallMs = Date.UTC(
+      Number(digits.slice(0, 4)),
+      Number(digits.slice(4, 6)) - 1,
+      Number(digits.slice(6, 8)),
+      Number(digits.slice(8, 10)),
+      Number(digits.slice(10, 12)),
+      Number(digits.slice(12, 14))
+    );
+    if (!Number.isFinite(wallMs)) continue;
+    const volume = Number.isFinite(candle.volume) ? Math.max(0, candle.volume) : 0;
+    if (![candle.open, candle.high, candle.low, candle.close].every((value2) => Number.isFinite(value2))) continue;
+    const bucketStartMs = Math.floor((wallMs - KR_4H_SESSION_ANCHOR_MS) / KR_4H_BUCKET_MS) * KR_4H_BUCKET_MS + KR_4H_SESSION_ANCHOR_MS;
+    const key3 = formatCompactWallClock(bucketStartMs);
+    const current = buckets2.get(key3);
+    if (!current) {
+      buckets2.set(key3, {
+        wallStartMs: bucketStartMs,
+        open: candle.open,
+        high: candle.high,
+        low: candle.low,
+        close: candle.close,
+        volume
+      });
+      continue;
+    }
+    current.high = Math.max(current.high, candle.high);
+    current.low = Math.min(current.low, candle.low);
+    current.close = candle.close;
+    current.volume += volume;
+  }
+  return [...buckets2.entries()].sort((left, right) => left[1].wallStartMs - right[1].wallStartMs).map(([time3, bucket]) => ({
+    time: time3,
+    open: bucket.open,
+    high: bucket.high,
+    low: bucket.low,
+    close: bucket.close,
+    volume: bucket.volume
+  }));
+}
 var KR_TOSS_SUCCESS_TAIL_MS = 1e4;
 var MAX_PROVIDER_CLOCK_SKEW_MS = 5 * 60 * 1e3;
 var krTossCandlesInFlight = /* @__PURE__ */ new Map();
 var krTossCandlesSuccessTail = /* @__PURE__ */ new Map();
+var KR_INTERACTIVE_META_TTL_MS = 2e4;
+var krInteractiveMetaCache = /* @__PURE__ */ new Map();
+var krInteractiveMetaInFlight = /* @__PURE__ */ new Map();
 var KR_INTERACTIVE_TIMEFRAMES = /* @__PURE__ */ new Set([
   "1m",
   "3m",
@@ -13633,6 +13947,16 @@ function normalizeQuoteEvidenceTimestamp(value2, nowMs = Date.now()) {
   if (!Number.isFinite(timestampMs5)) return null;
   if (timestampMs5 > nowMs + MAX_PROVIDER_CLOCK_SKEW_MS) return null;
   return new Date(timestampMs5).toISOString();
+}
+var QUOTE_RESPONSE_DEADLINE_MS = 8e3;
+function withQuoteDeadline(promise, ms = QUOTE_RESPONSE_DEADLINE_MS) {
+  let timer2;
+  const deadline = new Promise((_resolve, reject) => {
+    timer2 = setTimeout(() => reject(new Error("QUOTE_RESPONSE_DEADLINE_EXCEEDED")), ms);
+  });
+  return Promise.race([promise, deadline]).finally(() => {
+    if (timer2) clearTimeout(timer2);
+  });
 }
 function requireQuoteEvidenceTimestamp(quote2) {
   const updatedAt = normalizeQuoteEvidenceTimestamp(quote2.updatedAt);
@@ -13658,8 +13982,8 @@ function resolveKrInteractiveMaxPages(timeframe2) {
   if (tf === "1m" || tf === "3m") return 6;
   if (tf === "5m" || tf === "15m" || tf === "30m") return 8;
   if (tf === "60m" || tf === "1H") return 10;
-  if (tf === "4H") return 12;
-  if (tf === "1D") return 4;
+  if (tf === "4H") return 10;
+  if (tf === "1D") return 6;
   return 8;
 }
 function normalizeKiwoomInteractiveFailure(error, deadlineReached2) {
@@ -13723,13 +14047,14 @@ async function getBoundedKrInteractiveCandlesMeta(ticker, timeframe2, options = 
     if (controller.signal.aborted) rejectFromSignal();
     else controller.signal.addEventListener("abort", rejectFromSignal, { once: true });
   });
+  void terminalDeadline.catch(() => void 0);
   let kiwoomFailure = null;
   const kiwoomAttempt = (async () => {
     try {
       const result2 = await getKiwoomChartCandlesMeta(
         String(ticker).trim(),
         String(timeframe2),
-        APP_KR_INTERACTIVE_CANDLE_LIMIT,
+        krInteractiveCandleLimit(timeframe2),
         {
           signal: controller.signal,
           deadlineAt,
@@ -13764,7 +14089,9 @@ async function getBoundedKrInteractiveCandlesMeta(ticker, timeframe2, options = 
   const yahooAttempt = (async () => {
     await new Promise((resolve21) => setTimeout(resolve21, APP_KR_INTERACTIVE_YAHOO_HEDGE_DELAY_MS));
     if (controller.signal.aborted) throw interactiveAbortError();
-    const candles = await getCandles2(String(ticker).trim(), String(timeframe2), { ...options, signal: controller.signal });
+    const rawCandles = await getCandles2(String(ticker).trim(), String(timeframe2), { ...options, signal: controller.signal });
+    const limit = krInteractiveCandleLimit(timeframe2);
+    const candles = rawCandles.length > limit ? rawCandles.slice(-limit) : rawCandles;
     if (candles.length < minimumUsefulCandles(timeframe2)) {
       throw new Error("YAHOO_INSUFFICIENT_CANDLES");
     }
@@ -13795,16 +14122,53 @@ async function getBoundedKrInteractiveCandlesMeta(ticker, timeframe2, options = 
       }
     };
   })() : null;
+  const kr4hAttempt = String(timeframe2) === "4H" ? (async () => {
+    const hourly = await getCachedKrInteractiveCandlesMeta(String(ticker).trim(), "1H", { ...options, signal: void 0 });
+    if (controller.signal.aborted) throw interactiveAbortError();
+    if (hourly.provider !== "kiwoom" || hourly.candles.length < KR_4H_FROM_1H_MIN_BARS) {
+      throw new Error(`KR_4H_1H_SOURCE_UNAVAILABLE:${hourly.provider}`);
+    }
+    const candles = aggregateKrHourlyCandlesTo4h(hourly.candles);
+    if (candles.length < minimumUsefulCandles(timeframe2)) {
+      throw new Error("KR_4H_1H_AGGREGATE_INSUFFICIENT");
+    }
+    return {
+      candles,
+      provider: "kiwoom",
+      fetchedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      evidence: {
+        completeness: hourly.evidence?.completeness ?? "partial",
+        reason: "AGGREGATED_FROM_1H_KIWOOM",
+        pagesFetched: hourly.evidence?.pagesFetched ?? null,
+        targetCandles: hourly.evidence?.targetCandles ?? null
+      }
+    };
+  })() : null;
   const providerAttempts = [
     kiwoomAttempt,
     yahooAttempt,
-    ...tossAttempt ? [tossAttempt] : []
+    ...tossAttempt ? [tossAttempt] : [],
+    ...kr4hAttempt ? [kr4hAttempt] : []
   ];
   try {
-    return await Promise.race([
-      Promise.any(providerAttempts),
-      terminalDeadline
+    const anyProvider = Promise.any(providerAttempts);
+    void anyProvider.catch(() => void 0);
+    let preferenceTimer;
+    const preferred = await Promise.race([
+      kiwoomAttempt.then(
+        (value2) => ({ ok: true, value: value2 }),
+        () => ({ ok: false })
+      ),
+      new Promise((resolve21) => {
+        preferenceTimer = setTimeout(
+          () => resolve21({ ok: false }),
+          KR_INTERACTIVE_KIWOOM_PREFERENCE_MS
+        );
+      })
     ]);
+    if (preferenceTimer) clearTimeout(preferenceTimer);
+    if (preferred.ok) return preferred.value;
+    return await Promise.race([anyProvider, terminalDeadline]);
   } catch (error) {
     if (error === deadlineError || error instanceof Error && error.message === deadlineError.message) {
       kiwoomFailure = "DEADLINE_REACHED";
@@ -13824,19 +14188,36 @@ async function getBoundedKrInteractiveCandlesMeta(ticker, timeframe2, options = 
     controller.abort();
   }
 }
-async function getBoundedKrIntradayCandlesMeta(ticker, timeframe2, options = {}) {
-  return getBoundedKrInteractiveCandlesMeta(ticker, timeframe2, options);
+async function getCachedKrInteractiveCandlesMeta(ticker, timeframe2, options = {}) {
+  const key3 = `${String(ticker).trim()}:${String(timeframe2)}`;
+  const hit = krInteractiveMetaCache.get(key3);
+  if (hit && Date.now() - hit.at < KR_INTERACTIVE_META_TTL_MS) return hit.meta;
+  const inFlight4 = krInteractiveMetaInFlight.get(key3);
+  if (inFlight4) return inFlight4;
+  const request = (async () => {
+    const meta = await getBoundedKrInteractiveCandlesMeta(ticker, timeframe2, { ...options, signal: void 0 });
+    if (Array.isArray(meta.candles) && meta.candles.length > 0) {
+      krInteractiveMetaCache.set(key3, { at: Date.now(), meta });
+    }
+    return meta;
+  })();
+  krInteractiveMetaInFlight.set(key3, request);
+  try {
+    return await request;
+  } finally {
+    if (krInteractiveMetaInFlight.get(key3) === request) krInteractiveMetaInFlight.delete(key3);
+  }
 }
 var MarketDataService2 = class extends market_data_base_service_default {
   static async getQuote(ticker) {
     try {
-      const quote2 = await super.getQuote(ticker);
+      const quote2 = await withQuoteDeadline(super.getQuote(ticker));
       return requireQuoteEvidenceTimestamp(quote2);
     } catch (primaryError) {
       if (!isTossConfigured()) throw primaryError;
       try {
         const entry = await super.getCatalogEntry(ticker);
-        const quote2 = await getQuote5(entry);
+        const quote2 = await withQuoteDeadline(getQuote5(entry));
         return requireQuoteEvidenceTimestamp(quote2);
       } catch {
         throw primaryError;
@@ -13852,10 +14233,10 @@ var MarketDataService2 = class extends market_data_base_service_default {
       return { candles: await getCandles2(ticker, timeframe2, options), provider: "yahoo", fetchedAt: (/* @__PURE__ */ new Date()).toISOString() };
     }
     if (isBoundedKrIntradayRequest(ticker, timeframe2)) {
-      return getBoundedKrIntradayCandlesMeta(ticker, timeframe2, options);
+      return getCachedKrInteractiveCandlesMeta(ticker, timeframe2, options);
     }
     if (isBoundedKrInteractiveRequest(ticker, timeframe2)) {
-      return getBoundedKrInteractiveCandlesMeta(ticker, timeframe2, options);
+      return getCachedKrInteractiveCandlesMeta(ticker, timeframe2, options);
     }
     let primaryResult = null;
     let primaryError = null;
@@ -14328,10 +14709,38 @@ var HEADERS = {
   Accept: "application/json",
   "Accept-Encoding": "gzip, deflate"
 };
+var SEC_MAX_CONCURRENT_REQUESTS = 4;
+var SEC_MIN_START_INTERVAL_MS = 130;
+var secActiveRequests = 0;
+var secLastStartAt = 0;
+var secWaiters = [];
+async function acquireSecSlot() {
+  while (secActiveRequests >= SEC_MAX_CONCURRENT_REQUESTS) {
+    await new Promise((resolve21) => secWaiters.push(resolve21));
+  }
+  const waitMs = SEC_MIN_START_INTERVAL_MS - (Date.now() - secLastStartAt);
+  if (waitMs > 0) await new Promise((resolve21) => setTimeout(resolve21, waitMs));
+  secActiveRequests += 1;
+  secLastStartAt = Date.now();
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    secActiveRequests = Math.max(0, secActiveRequests - 1);
+    secWaiters.shift()?.();
+  };
+}
+async function secFetchJson(url) {
+  const release = await acquireSecSlot();
+  try {
+    return await fetchJson3(url, { provider: "sec-edgar", headers: HEADERS });
+  } finally {
+    release();
+  }
+}
 async function loadCikMap() {
-  const data2 = await fetchJson3(
-    "https://www.sec.gov/files/company_tickers.json",
-    { provider: "sec-edgar", headers: HEADERS }
+  const data2 = await secFetchJson(
+    "https://www.sec.gov/files/company_tickers.json"
   );
   const byTicker = {};
   for (const key3 of Object.keys(data2)) {
@@ -14363,9 +14772,8 @@ function edgarDocUrl(cik, accession, primaryDoc) {
 async function getFilings(ticker, limit = 20) {
   const cik = await getCikByTicker(ticker);
   return cached(`sec:filinglist:${cik}`, TTL.risk, async () => {
-    const data2 = await fetchJson3(
-      `https://data.sec.gov/submissions/CIK${cik}.json`,
-      { provider: "sec-edgar", headers: HEADERS }
+    const data2 = await secFetchJson(
+      `https://data.sec.gov/submissions/CIK${cik}.json`
     );
     const recent = data2.filings?.recent;
     const forms = recent?.form ?? [];
@@ -14401,10 +14809,7 @@ var FACT_KEYS = [
 async function getCompanyFactsSummary(ticker) {
   const cik = await getCikByTicker(ticker);
   return cached(`sec:companyfacts:${cik}`, TTL.risk, async () => {
-    const data2 = await fetchJson3(`https://data.sec.gov/api/xbrl/companyfacts/CIK${cik}.json`, {
-      provider: "sec-edgar",
-      headers: HEADERS
-    });
+    const data2 = await secFetchJson(`https://data.sec.gov/api/xbrl/companyfacts/CIK${cik}.json`);
     const gaap = data2.facts?.["us-gaap"] ?? {};
     const out = {
       entityName: data2.entityName ?? ticker,
@@ -14446,9 +14851,8 @@ function daysBetween(a, b) {
 }
 async function concept(cik, tag) {
   try {
-    const data2 = await fetchJson3(
-      `https://data.sec.gov/api/xbrl/companyconcept/CIK${cik}/us-gaap/${tag}.json`,
-      { provider: "sec-edgar", headers: HEADERS }
+    const data2 = await secFetchJson(
+      `https://data.sec.gov/api/xbrl/companyconcept/CIK${cik}/us-gaap/${tag}.json`
     );
     const units = data2.units ?? {};
     const key3 = Object.keys(units)[0];
@@ -15157,11 +15561,13 @@ async function getNews(ticker) {
     if (entry.market === "KR") {
       items = await googleItems(entry, collectedAt, true);
     } else {
-      try {
-        items = await usItems(entry, collectedAt);
-      } catch (err) {
-        console.error(`finnhub news failed for ${ticker}, falling back to google news:`, err);
-        items = [];
+      if (process.env.FINNHUB_API_KEY) {
+        try {
+          items = await usItems(entry, collectedAt);
+        } catch (err) {
+          console.error(`finnhub news failed for ${ticker}, falling back to google news:`, err);
+          items = [];
+        }
       }
       if (items.length === 0) {
         items = await googleItems(entry, collectedAt, false);
@@ -15479,6 +15885,22 @@ var FilingService = {
 };
 
 // src/services/risk-analysis.service.ts
+var filingFeedLogAt = /* @__PURE__ */ new Map();
+var FILING_FEED_LOG_WINDOW_MS = 6e4;
+function shouldLogFilingFeedFailure(error) {
+  const row5 = error;
+  const key3 = `${String(row5?.provider ?? "")}|${String(row5?.code ?? "")}|${String(row5?.message ?? error)}`;
+  const now = Date.now();
+  const last3 = filingFeedLogAt.get(key3) ?? 0;
+  if (now - last3 < FILING_FEED_LOG_WINDOW_MS) return false;
+  filingFeedLogAt.set(key3, now);
+  if (filingFeedLogAt.size > 200) {
+    for (const [k, at] of filingFeedLogAt) {
+      if (now - at >= FILING_FEED_LOG_WINDOW_MS) filingFeedLogAt.delete(k);
+    }
+  }
+  return true;
+}
 var DELISTING_KEYWORDS = [
   "\uC0C1\uC7A5\uD3D0\uC9C0",
   "\uAD00\uB9AC\uC885\uBAA9",
@@ -15691,7 +16113,7 @@ var RiskAnalysisService = {
         feedOk = true;
       }
     } catch (err) {
-      logProviderFailure("risk filing feed unavailable:", err);
+      if (shouldLogFilingFeedFailure(err)) logProviderFailure("risk filing feed unavailable:", err);
     }
     const items = entry.market === "US" ? buildUsItems(filings) : buildKrItems(disclosures);
     const overallScore = items.length ? Math.round(items.reduce((s, i) => s + i.score, 0) / items.length) : 5;
@@ -16582,7 +17004,7 @@ async function collectMarketListingWork(items, worker, options = {}) {
     itemTimeoutMs: options.itemTimeoutMs ?? MARKET_LISTING_ITEM_TIMEOUT_MS,
     signal: options.signal,
     now: options.now,
-    admission: {
+    admission: options.admission === false ? false : {
       identity: {
         provider: "market-listing",
         domain: "public-market",
@@ -16840,10 +17262,10 @@ async function buildCandidates(market) {
   }
   return uniqueAndRegister(CATALOG).slice(0, CANDIDATE_CAP);
 }
-async function toRow(entry, signal) {
+async function toRow(entry, signal, prefetchedQuotes) {
   if (signal?.aborted) return null;
   try {
-    const quote2 = entry.market === "US" ? await getQuote2(entry) : await MarketDataService2.getQuote(entry.ticker);
+    const quote2 = prefetchedQuotes?.get(entry.ticker) ?? (entry.market === "US" ? await getQuote2(entry) : await MarketDataService2.getQuote(entry.ticker));
     if (signal?.aborted || !quote2) return null;
     const price = Number(quote2.price ?? 0);
     if (!Number.isFinite(price) || price <= 0) return null;
@@ -17033,12 +17455,25 @@ async function enrichRecommended(row5) {
   enriched.reason = reasonFor(enriched);
   return enriched;
 }
+var MARKET_LISTING_LOAD_TIMEOUT_MS = 2e4;
 async function getMarketListings(market) {
-  return cached(`listing:v6:${market}`, TTL.quote, async () => {
+  return cached(`listing:v6:${market}`, TTL.quote, () => withListingLoadTimeout(market, async () => {
     const candidates = await buildCandidates(market);
+    let prefetchedQuotes = null;
+    try {
+      if (market === "KRX") {
+        prefetchedQuotes = await getQuotesBatch2(candidates);
+      } else if (candidates.length > 0 && candidates.every((entry) => entry.market === "US")) {
+        prefetchedQuotes = await getQuotesBatch(candidates);
+      }
+    } catch {
+      prefetchedQuotes = null;
+    }
+    const batchCovered = prefetchedQuotes != null && candidates.length > 0 && candidates.every((entry) => prefetchedQuotes.has(entry.ticker));
     const quoteWork = await collectMarketListingWork(
       candidates,
-      (entry, _index, signal) => toRow(entry, signal)
+      (entry, _index, signal) => toRow(entry, signal, prefetchedQuotes),
+      { admission: batchCovered ? false : void 0 }
     );
     let rows6 = quoteWork.values.filter(
       (r) => r !== null
@@ -17061,9 +17496,9 @@ async function getMarketListings(market) {
         return signal.aborted ? null : enriched;
       },
       {
-        concurrency: 3,
-        deadlineMs: 5e3,
-        itemTimeoutMs: 4500
+        concurrency: 6,
+        deadlineMs: 6e3,
+        itemTimeoutMs: 5500
       }
     );
     const recommended = recommendationWork.values.filter(
@@ -17084,6 +17519,15 @@ async function getMarketListings(market) {
         usableRecommendationCount: recommended.length
       }
     };
+  }));
+}
+function withListingLoadTimeout(market, loader) {
+  let timer2;
+  const timeout = new Promise((_resolve, reject) => {
+    timer2 = setTimeout(() => reject(new Error(`MARKET_LISTING_LOAD_TIMEOUT:${market}`)), MARKET_LISTING_LOAD_TIMEOUT_MS);
+  });
+  return Promise.race([loader(), timeout]).finally(() => {
+    if (timer2) clearTimeout(timer2);
   });
 }
 function num(v) {
@@ -18011,17 +18455,36 @@ function toThemeStock(entry, quote2, assetType2) {
 async function buildThemes(market) {
   return cached(`themes:v4:${market}`, TTL.quote, async () => {
     const entries = CATALOG.filter((e) => e.market === market);
-    const live = await Promise.all(
-      entries.map(async (entry) => {
-        let quote2 = null;
-        try {
-          quote2 = await MarketDataService2.getQuote(entry.ticker);
-        } catch {
-          quote2 = null;
-        }
-        return { entry, quote: quote2, assetType: assetTypeOf2(entry) };
-      })
-    );
+    let prefetched = null;
+    try {
+      prefetched = market === "KR" ? await getQuotesBatch2(entries) : await getQuotesBatch(entries);
+    } catch {
+      prefetched = null;
+    }
+    const prefetchedLive = entries.filter((entry) => prefetched?.has(entry.ticker)).map((entry) => ({
+      entry,
+      quote: prefetched.get(entry.ticker),
+      assetType: assetTypeOf2(entry)
+    }));
+    const missingEntries = entries.filter((entry) => !prefetched?.has(entry.ticker));
+    let fallbackLive = [];
+    if (missingEntries.length) {
+      const fallbackWork = await collectMarketListingWork(
+        missingEntries,
+        async (entry, _index, signal) => {
+          if (signal.aborted) return null;
+          try {
+            const quote2 = await MarketDataService2.getQuote(entry.ticker);
+            return { entry, quote: quote2, assetType: assetTypeOf2(entry) };
+          } catch {
+            return null;
+          }
+        },
+        { concurrency: 6, deadlineMs: 6e3, itemTimeoutMs: 5500 }
+      );
+      fallbackLive = fallbackWork.values.filter((row5) => row5 !== null);
+    }
+    const live = [...prefetchedLive, ...fallbackLive];
     const buckets2 = /* @__PURE__ */ new Map();
     const push = (key3, stock) => {
       const list = buckets2.get(key3) ?? [];
@@ -20057,7 +20520,7 @@ var LastGoodCache = class {
   refresh(key3, loader) {
     const running = this.refreshes.get(key3);
     if (running) return running;
-    const started2 = (async () => {
+    const started3 = (async () => {
       try {
         const value2 = await loader();
         this.entries.set(key3, { value: value2, at: this.now() });
@@ -20067,8 +20530,8 @@ var LastGoodCache = class {
         this.refreshes.delete(key3);
       }
     })();
-    this.refreshes.set(key3, started2);
-    return started2;
+    this.refreshes.set(key3, started3);
+    return started3;
   }
   async load(key3, ttlMs, loader, options = {}) {
     const nowMs = this.now();
@@ -20265,13 +20728,26 @@ router2.get("/search/quotes", async (req2, res) => {
 router2.get("/quotes", async (req2, res) => {
   const raw = req2.query.tickers ?? req2.query.symbols ?? req2.query.symbol ?? req2.query.ticker ?? "";
   const tickers = uniqueTickers(String(raw).split(","));
-  const quotes = await MarketDataService2.getQuotes(tickers);
-  return res.json({
-    quotes: uniqueRows2(quotes),
-    requested: tickers.length,
-    available: quotes.length,
-    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-  });
+  try {
+    const quotes = await MarketDataService2.getQuotes(tickers);
+    res.setHeader("Cache-Control", "no-store");
+    return res.json({
+      quotes: uniqueRows2(quotes),
+      requested: tickers.length,
+      available: quotes.length,
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    });
+  } catch (error) {
+    console.error("market quotes error:", error);
+    res.setHeader("Cache-Control", "no-store");
+    return res.status(502).json({
+      quotes: [],
+      requested: tickers.length,
+      available: 0,
+      error: "QUOTE_PROVIDER_ERROR",
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    });
+  }
 });
 router2.get("/market/movers", async (req2, res) => {
   const scope = normalizeMarket2(req2.query.market);
@@ -25076,6 +25552,12 @@ async function getDartCorpCode(ticker, apiKey) {
   }
   return dartCorpMapCache.get(ticker) ?? "";
 }
+var DART_PAGE_TIMEOUT_MS = 8e3;
+var DART_ALL_HISTORY_MAX_PAGES = 20;
+var DART_ALL_HISTORY_BUDGET_MS = 9e3;
+var DART_PAGE_CONCURRENCY = 4;
+var SEC_HISTORY_TIMEOUT_MS = 8e3;
+var SEC_HISTORY_MAX_FILES = 6;
 async function fetchDartFilings(ticker, allHistory = false) {
   const apiKey = String(process.env.DART_API_KEY ?? "").trim();
   const ymd3 = (date) => date.toISOString().slice(0, 10).replace(/-/g, "");
@@ -25089,13 +25571,11 @@ async function fetchDartFilings(ticker, allHistory = false) {
     url: "https://dart.fss.or.kr/dsab001/main.do",
     source: "DART"
   };
-  if (!apiKey || !/^\d{6}$/.test(ticker)) return [];
+  if (!apiKey || !/^\d{6}$/.test(ticker)) return { items: [] };
   const corpCode = await getDartCorpCode(ticker, apiKey);
-  if (!corpCode) return [fallback];
+  if (!corpCode) return { items: [fallback] };
   const items = [];
-  let pageNo = 1;
-  let totalPage = 1;
-  do {
+  const fetchPage = async (pageNo) => {
     const query = new URLSearchParams({
       crtfc_key: apiKey,
       corp_code: corpCode,
@@ -25108,17 +25588,48 @@ async function fetchDartFilings(ticker, allHistory = false) {
       sort_mth: "desc"
     });
     const response = await fetch(
-      "https://opendart.fss.or.kr/api/list.json?" + query.toString()
+      "https://opendart.fss.or.kr/api/list.json?" + query.toString(),
+      { signal: AbortSignal.timeout(DART_PAGE_TIMEOUT_MS) }
     );
     if (!response.ok) throw new Error("DART_LIST_HTTP_" + response.status);
     const data2 = await response.json();
     if (data2?.status && data2.status !== "000" && data2.status !== "013") {
       throw new Error(`DART_LIST_${String(data2.status)}:${String(data2.message ?? "")}`);
     }
-    if (Array.isArray(data2?.list)) items.push(...data2.list);
-    totalPage = Math.max(1, Number(data2?.total_page ?? 1) || 1);
-    pageNo += 1;
-  } while (pageNo <= totalPage && (allHistory || pageNo <= 1));
+    return {
+      list: Array.isArray(data2?.list) ? data2.list : [],
+      totalPage: Math.max(1, Number(data2?.total_page ?? 1) || 1),
+      totalCount: Math.max(0, Number(data2?.total_count ?? 0) || 0)
+    };
+  };
+  const first = await fetchPage(1);
+  items.push(...first.list);
+  const totalPages = allHistory ? first.totalPage : 1;
+  const lastPage = Math.min(totalPages, DART_ALL_HISTORY_MAX_PAGES);
+  let failedPages = 0;
+  if (lastPage > 1) {
+    const deadline = Date.now() + DART_ALL_HISTORY_BUDGET_MS;
+    const pending = Array.from({ length: lastPage - 1 }, (_, index) => index + 2);
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < pending.length) {
+        if (Date.now() > deadline) return;
+        const pageNo = pending[cursor];
+        cursor += 1;
+        try {
+          const page = await fetchPage(pageNo);
+          items.push(...page.list);
+        } catch (error) {
+          failedPages += 1;
+          console.warn(`dart filings page failed: ticker=${ticker} page=${pageNo} error=${String(error)}`);
+        }
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(DART_PAGE_CONCURRENCY, pending.length) }, () => worker())
+    );
+  }
+  const truncated = allHistory && (totalPages > lastPage || failedPages > 0);
   const unique12 = /* @__PURE__ */ new Map();
   for (const item of items) {
     const key3 = String(item?.rcept_no ?? `${item?.rcept_dt}:${item?.report_nm}`);
@@ -25130,7 +25641,7 @@ async function fetchDartFilings(ticker, allHistory = false) {
     date: item.rcept_dt,
     url: item.rcept_no ? "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=" + item.rcept_no : fallback.url,
     source: "DART"
-  }));
+  })).sort((a, b) => String(b.rcept_dt ?? "").localeCompare(String(a.rcept_dt ?? "")));
   const grouped2 = /* @__PURE__ */ new Map();
   for (const item of result2) {
     const normalizedTitle3 = String(item.report_nm ?? item.title ?? "").toLowerCase().replace(/\[[^\]]*\]|\([^)]*\)/g, "").replace(/정정|첨부정정|기재정정/g, "").replace(/[^0-9a-z가-힣]/g, "");
@@ -25139,7 +25650,11 @@ async function fetchDartFilings(ticker, allHistory = false) {
     else grouped2.set(normalizedTitle3, { ...item, relatedCount: 1 });
   }
   const groupedItems = [...grouped2.values()];
-  return allHistory ? groupedItems : groupedItems.slice(0, 5);
+  return {
+    items: allHistory ? groupedItems : groupedItems.slice(0, 5),
+    truncated,
+    totalCount: first.totalCount || items.length
+  };
 }
 var secTickerMapCache = null;
 function secHeaders() {
@@ -25195,37 +25710,50 @@ function secColumnRows(source, cik) {
   }
   return rows6;
 }
-async function fetchSecFilings(ticker) {
+async function fetchSecFilings(ticker, allHistory = false) {
   const cik = await getSecCik(ticker);
-  if (!cik) return [];
+  if (!cik) return { items: [] };
   const response = await fetch(
     `https://data.sec.gov/submissions/CIK${cik}.json`,
-    { headers: secHeaders() }
+    { headers: secHeaders(), signal: AbortSignal.timeout(SEC_HISTORY_TIMEOUT_MS) }
   );
   if (!response.ok) throw new Error("SEC_SUBMISSIONS_HTTP_" + response.status);
   const data2 = await response.json();
   const items = secColumnRows(data2?.filings?.recent ?? {}, cik);
-  for (const file of Array.isArray(data2?.filings?.files) ? data2.filings.files : []) {
-    const name = String(file?.name ?? "").trim();
-    if (!name) continue;
-    const historyResponse = await fetch(
-      `https://data.sec.gov/submissions/${encodeURIComponent(name)}`,
-      { headers: secHeaders() }
+  const historyFiles = (Array.isArray(data2?.filings?.files) ? data2.filings.files : []).map((file) => String(file?.name ?? "").trim()).filter(Boolean);
+  const filesToFetch = allHistory ? historyFiles.slice(0, SEC_HISTORY_MAX_FILES) : [];
+  if (filesToFetch.length) {
+    const results = await Promise.allSettled(
+      filesToFetch.map(async (name) => {
+        const historyResponse = await fetch(
+          `https://data.sec.gov/submissions/${encodeURIComponent(name)}`,
+          { headers: secHeaders(), signal: AbortSignal.timeout(SEC_HISTORY_TIMEOUT_MS) }
+        );
+        if (!historyResponse.ok) return [];
+        const history2 = await historyResponse.json();
+        return secColumnRows(history2, cik);
+      })
     );
-    if (!historyResponse.ok) continue;
-    const history2 = await historyResponse.json();
-    items.push(...secColumnRows(history2, cik));
+    for (const result2 of results) {
+      if (result2.status === "fulfilled") items.push(...result2.value);
+      else console.warn(`sec filings history failed: ticker=${ticker} error=${String(result2.reason)}`);
+    }
   }
   const unique12 = /* @__PURE__ */ new Map();
   for (const item of items) {
     if (!unique12.has(item.accessionNumber)) unique12.set(item.accessionNumber, item);
   }
-  return [...unique12.values()].sort(
+  const sorted = [...unique12.values()].sort(
     (a, b) => String(b.filingDate).localeCompare(String(a.filingDate))
   );
+  return {
+    items: allHistory ? sorted : sorted.slice(0, 5),
+    truncated: allHistory && historyFiles.length > filesToFetch.length,
+    totalCount: sorted.length
+  };
 }
 async function fetchAllFilings(ticker, allHistory = false) {
-  return /^\d{6}$/.test(ticker) ? fetchDartFilings(ticker, allHistory) : fetchSecFilings(ticker).then((items) => allHistory ? items : items.slice(0, 5));
+  return /^\d{6}$/.test(ticker) ? fetchDartFilings(ticker, allHistory) : fetchSecFilings(ticker, allHistory);
 }
 function metricRow(rows6, patterns) {
   return rows6.find((cells) => patterns.some((pattern) => pattern.test(cells[0] ?? "")));
@@ -26107,15 +26635,18 @@ router6.get("/:ticker/filings", async (req2, res) => {
   const allHistory = String(req2.query.all ?? "") === "1";
   res.setHeader("Cache-Control", "no-store, max-age=0");
   try {
-    const items = await withLiveCache(
+    const filingResult = await withLiveCache(
       `filings:${ticker}:${allHistory ? "all" : "recent"}`,
-      6e4,
+      allHistory ? 10 * 6e4 : 6e4,
       () => fetchAllFilings(ticker, allHistory)
     );
+    const items = filingResult.items;
     res.json({
       ticker,
       filings: items,
       items,
+      truncated: filingResult.truncated === true,
+      totalCount: filingResult.totalCount ?? items.length,
       summary: simpleDartSummary(items[0]) + (items.length > 1 ? " \uC804\uCCB4 \uACF5\uC2DC " + items.length + "\uAC74\uC744 \uBD88\uB7EC\uC654\uC2B5\uB2C8\uB2E4." : "")
     });
   } catch (error) {
@@ -26134,11 +26665,12 @@ router6.get("/:ticker/disclosures", async (req2, res) => {
   const allHistory = String(req2.query.all ?? "") === "1";
   res.setHeader("Cache-Control", "no-store, max-age=0");
   try {
-    const items = await withLiveCache(
+    const filingResult = await withLiveCache(
       `disclosures:v4:${ticker}:${allHistory ? "all" : "recent"}`,
-      6e4,
+      allHistory ? 10 * 6e4 : 6e4,
       () => fetchAllFilings(ticker, allHistory)
     );
+    const items = filingResult.items;
     const dartConfigured = Boolean(process.env.DART_API_KEY);
     const secConfigured = Boolean(process.env.SEC_USER_AGENT || process.env.SEC_EDGAR_USER_AGENT);
     const providerConfigured = /^\d{6}$/.test(ticker) ? dartConfigured : secConfigured;
@@ -26147,6 +26679,8 @@ router6.get("/:ticker/disclosures", async (req2, res) => {
       disclosures: items,
       filings: items,
       items,
+      truncated: filingResult.truncated === true,
+      totalCount: filingResult.totalCount ?? items.length,
       providerConfigured,
       provider: /^\d{6}$/.test(ticker) ? "DART" : "SEC",
       summary: !providerConfigured ? /^\d{6}$/.test(ticker) ? "DART \uD0A4\uAC00 \uC124\uC815\uB418\uC9C0 \uC54A\uC544 \uACF5\uC2DC\uB97C \uC870\uD68C\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4." : "SEC EDGAR \uC124\uC815\uC774 \uC5C6\uC5B4 \uACF5\uC2DC\uB97C \uC870\uD68C\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4." : items.length ? simpleDartSummary(items[0]) + (items.length > 1 ? " \uCD5C\uADFC \uACF5\uC2DC\uB294 \uCD1D " + items.length + "\uAC74\uC785\uB2C8\uB2E4." : "") : "\uCD5C\uADFC \uD655\uC778\uB41C \uACF5\uC2DC\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4."
@@ -36815,12 +37349,12 @@ async function readTauricWithCache(read) {
     return tauricReadbackCache.payload;
   }
   if (tauricReadbackInFlight) return tauricReadbackInFlight;
-  const started2 = read().then((payload2) => {
+  const started3 = read().then((payload2) => {
     tauricReadbackCache = { at: Date.now(), payload: payload2 };
     return payload2;
   });
-  tauricReadbackInFlight = started2;
-  started2.then(
+  tauricReadbackInFlight = started3;
+  started3.then(
     () => {
       tauricReadbackInFlight = null;
     },
@@ -36828,7 +37362,7 @@ async function readTauricWithCache(read) {
       tauricReadbackInFlight = null;
     }
   );
-  return started2;
+  return started3;
 }
 var createResearchTauricHandler = (read = defaultTauricReader) => async (_req, res) => {
   res.setHeader("Cache-Control", "no-store, max-age=0");
@@ -40128,11 +40662,291 @@ router14.post("/crypto/futures/auto/configure", requireMember, async (req2, res)
 });
 var crypto_auto_default = router14;
 
+// src/services/crypto-news.service.ts
+var CACHE_TTL_MS3 = 6e4;
+var WINDOW_DAYS = 3;
+var MAX_ITEMS = 8;
+var USER_AGENT = "Mozilla/5.0 (compatible; seungjae-stock-app/1.0)";
+var COIN_ALIASES = {
+  BTC: ["\uBE44\uD2B8\uCF54\uC778", "bitcoin"],
+  ETH: ["\uC774\uB354\uB9AC\uC6C0", "ethereum", "ether"],
+  XRP: ["\uB9AC\uD50C", "ripple"],
+  SOL: ["\uC194\uB77C\uB098", "solana"],
+  DOGE: ["\uB3C4\uC9C0\uCF54\uC778", "\uB3C4\uC9C0", "dogecoin"],
+  ADA: ["\uC5D0\uC774\uB2E4", "cardano"],
+  STRK: ["\uC2A4\uD0C0\uD06C\uB137", "starknet"],
+  AVAX: ["\uC544\uBC1C\uB780\uCCB4", "avalanche"],
+  DOT: ["\uD3F4\uCE74\uB2F7", "polkadot"],
+  LINK: ["\uCCB4\uC778\uB9C1\uD06C", "chainlink"],
+  ARB: ["\uC544\uBE44\uD2B8\uB7FC", "arbitrum"],
+  SUI: ["\uC218\uC774", "sui"],
+  SEI: ["\uC138\uC774", "sei"],
+  APT: ["\uC571\uD1A0\uC2A4", "aptos"],
+  NEAR: ["\uB2C8\uC5B4", "near"],
+  ATOM: ["\uCF54\uC2A4\uBAA8\uC2A4", "cosmos"],
+  TRX: ["\uD2B8\uB860", "tron"],
+  BNB: ["\uBE44\uC564\uBE44", "bnb"],
+  PEPE: ["\uD398\uD398", "pepe"],
+  WIF: ["dogwifhat", "wif"],
+  ENA: ["\uC5D0\uD14C\uB098", "ethena"]
+};
+function normalizeCryptoSymbol(raw) {
+  const upper = String(raw ?? "").trim().toUpperCase();
+  const stripped = upper.replace(/^(KRW-|USD-|USDT-)/, "");
+  const withoutQuote = stripped.replace(/(USDT|USDC|BUSD|KRW|USD)$/, "");
+  return withoutQuote || stripped || upper;
+}
+function decodeXml3(value2) {
+  return value2.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&#x([0-9a-f]+);/gi, (_m, hex) => String.fromCodePoint(parseInt(hex, 16))).replace(/&#(\d+);/g, (_m, dec) => String.fromCodePoint(Number(dec))).replace(/&amp;/g, "&");
+}
+function xmlTag2(block2, tag) {
+  const match = new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`, "i").exec(block2);
+  if (!match) return "";
+  return decodeXml3(match[1]).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+}
+function cleanSummary(raw, title2, source) {
+  const text23 = decodeXml3(String(raw ?? "")).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  if (!text23) return null;
+  let rest = text23;
+  for (const part of [title2, source]) {
+    if (part && rest.includes(part)) rest = rest.split(part).join(" ");
+  }
+  rest = rest.replace(/\s+/g, " ").trim();
+  if (rest.length < 12) return null;
+  if (rest.toLowerCase() === title2.trim().toLowerCase()) return null;
+  return rest.slice(0, 400);
+}
+function textMatchesToken(text23, token3) {
+  const lower = text23.toLowerCase();
+  const aliases = COIN_ALIASES[token3] ?? [];
+  if (aliases.some((alias) => lower.includes(alias.toLowerCase()))) return true;
+  if (/^[A-Z0-9]{2,12}$/.test(token3)) {
+    const boundary = new RegExp(`(^|[^A-Za-z0-9])${token3}([^A-Za-z0-9]|$)`);
+    return boundary.test(text23);
+  }
+  return text23.toUpperCase().includes(token3);
+}
+function withinWindow(iso10, fromMs, untilMs) {
+  if (!iso10) return false;
+  const at = Date.parse(iso10);
+  return Number.isFinite(at) && at >= fromMs && at <= untilMs;
+}
+async function fetchJsonWithTimeout(url, timeoutMs = 8e3) {
+  const controller = new AbortController();
+  const timer2 = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, {
+      headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
+      signal: controller.signal
+    });
+    if (!response.ok) throw new Error(`HTTP_${response.status}`);
+    return await response.json();
+  } finally {
+    clearTimeout(timer2);
+  }
+}
+async function fetchTextWithTimeout(url, timeoutMs = 8e3) {
+  const controller = new AbortController();
+  const timer2 = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, {
+      headers: { "User-Agent": USER_AGENT, Accept: "application/rss+xml, application/xml;q=0.9, */*;q=0.8" },
+      signal: controller.signal
+    });
+    if (!response.ok) throw new Error(`HTTP_${response.status}`);
+    return await response.text();
+  } finally {
+    clearTimeout(timer2);
+  }
+}
+async function fetchGoogleNews2(token3, fromMs, untilMs) {
+  const query = `"${token3}" crypto when:7d`;
+  const url = `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=ko&gl=KR&ceid=KR:ko`;
+  const xml = await fetchTextWithTimeout(url);
+  const items = [];
+  for (const block2 of xml.match(/<item>[\s\S]*?<\/item>/g) ?? []) {
+    const source = xmlTag2(block2, "source") || "Google News";
+    let title2 = xmlTag2(block2, "title");
+    const suffix = source ? ` - ${source}` : "";
+    if (suffix && title2.endsWith(suffix)) title2 = title2.slice(0, -suffix.length).trim();
+    const link4 = xmlTag2(block2, "link");
+    const publishedAt = rssDateToIso(xmlTag2(block2, "pubDate"));
+    if (!title2 || !/^https?:\/\//i.test(link4)) continue;
+    if (!textMatchesToken(title2, token3)) continue;
+    if (!withinWindow(publishedAt, fromMs, untilMs)) continue;
+    items.push({ kind: "news", title: title2, url: link4, source, publishedAt, summary: cleanSummary(xmlTag2(block2, "description"), title2, source) });
+  }
+  return items;
+}
+async function fetchCointelegraph(token3, fromMs, untilMs) {
+  const xml = await fetchTextWithTimeout("https://cointelegraph.com/rss");
+  const items = [];
+  for (const block2 of xml.match(/<item>[\s\S]*?<\/item>/g) ?? []) {
+    const title2 = xmlTag2(block2, "title");
+    const link4 = xmlTag2(block2, "link");
+    const publishedAt = rssDateToIso(xmlTag2(block2, "pubDate"));
+    if (!title2 || !/^https?:\/\//i.test(link4)) continue;
+    if (!textMatchesToken(title2, token3)) continue;
+    if (!withinWindow(publishedAt, fromMs, untilMs)) continue;
+    items.push({ kind: "news", title: title2, url: link4, source: "Cointelegraph", publishedAt, summary: cleanSummary(xmlTag2(block2, "description"), title2, "Cointelegraph") });
+  }
+  return items;
+}
+async function fetchBingNews(token3, fromMs, untilMs) {
+  const url = `https://www.bing.com/news/search?q=${encodeURIComponent(`${token3} crypto`)}&format=RSS`;
+  const xml = await fetchTextWithTimeout(url);
+  const items = [];
+  for (const block2 of xml.match(/<item>[\s\S]*?<\/item>/g) ?? []) {
+    const title2 = xmlTag2(block2, "title");
+    const rawLink = xmlTag2(block2, "link");
+    const source = xmlTag2(block2, "News:Source") || "Bing News";
+    const publishedAt = rssDateToIso(xmlTag2(block2, "pubDate"));
+    if (!title2 || !rawLink) continue;
+    if (!textMatchesToken(title2, token3)) continue;
+    if (!withinWindow(publishedAt, fromMs, untilMs)) continue;
+    let link4 = rawLink;
+    const redirect = /[?&]url=([^&]+)/.exec(rawLink);
+    if (redirect) {
+      try {
+        const decoded = decodeURIComponent(redirect[1]);
+        if (/^https?:\/\//i.test(decoded)) link4 = decoded;
+      } catch {
+      }
+    }
+    items.push({ kind: "news", title: title2, url: link4, source, publishedAt, summary: cleanSummary(xmlTag2(block2, "description"), title2, source) });
+  }
+  return items;
+}
+function blueskyPostUrl(uri, handle, url) {
+  if (url && /^https?:\/\//i.test(url)) return url;
+  if (!handle) return null;
+  const match = /^at:\/\/[^/]+\/app\.bsky\.feed\.post\/([^/]+)$/.exec(uri ?? "");
+  if (!match) return null;
+  return `https://bsky.app/profile/${handle}/post/${match[1]}`;
+}
+async function fetchBluesky(token3, fromMs, untilMs) {
+  const url = `https://api.bsky.app/xrpc/app.bsky.feed.searchPosts?q=${encodeURIComponent(`${token3} crypto`)}&limit=30&sort=latest`;
+  const payload2 = await fetchJsonWithTimeout(url);
+  const posts = Array.isArray(payload2?.posts) ? payload2.posts : [];
+  const items = [];
+  for (const post of posts) {
+    const text23 = String(post?.record?.text ?? "").replace(/\s+/g, " ").trim();
+    if (text23.length < 12) continue;
+    if (!textMatchesToken(text23, token3)) continue;
+    const createdAt = typeof post?.record?.createdAt === "string" ? post.record.createdAt : null;
+    const iso10 = withinWindow(createdAt, fromMs, untilMs) ? createdAt : null;
+    if (!iso10) continue;
+    const handle = String(post?.author?.handle ?? "").trim();
+    const link4 = blueskyPostUrl(String(post?.uri ?? ""), handle, post?.record?.embed?.external?.uri ?? null);
+    if (!link4) continue;
+    const title2 = text23.length > 140 ? `${text23.slice(0, 140)}\u2026` : text23;
+    items.push({
+      kind: "social",
+      title: title2,
+      url: link4,
+      source: handle ? `@${handle} \xB7 Bluesky` : "Bluesky",
+      publishedAt: new Date(iso10).toISOString(),
+      summary: text23.length > title2.length ? text23.slice(0, 400) : null
+    });
+  }
+  return items;
+}
+function dedupeAndSort2(items) {
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const item of items.sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))) {
+    const key3 = `${item.kind}:${item.url}:${item.title.slice(0, 40)}`;
+    if (seen.has(key3)) continue;
+    seen.add(key3);
+    out.push(item);
+  }
+  return out;
+}
+async function loadCryptoCommunityUpdates(rawSymbol) {
+  const token3 = normalizeCryptoSymbol(rawSymbol);
+  const nowMs = Date.now();
+  const fromMs = nowMs - WINDOW_DAYS * 24 * 60 * 60 * 1e3;
+  const untilMs = nowMs + 6e4;
+  const run = async (provider, loader) => {
+    try {
+      return { provider, ok: true, items: await loader() };
+    } catch (error) {
+      return { provider, ok: false, items: [], error: error instanceof Error ? error.message : "unknown" };
+    }
+  };
+  const newsMain = await run("google-news", () => fetchGoogleNews2(token3, fromMs, untilMs));
+  const newsExtra = [];
+  if (!newsMain.ok || newsMain.items.length === 0) {
+    const bing = await run("bing-news", () => fetchBingNews(token3, fromMs, untilMs));
+    newsExtra.push(bing);
+    if (!bing.ok || bing.items.length === 0) {
+      newsExtra.push(await run("cointelegraph", () => fetchCointelegraph(token3, fromMs, untilMs)));
+    }
+  }
+  const social = await run("bluesky", () => fetchBluesky(token3, fromMs, untilMs));
+  const results = [newsMain, ...newsExtra, social];
+  if (results.every((result2) => !result2.ok)) {
+    throw new Error("CRYPTO_NEWS_ALL_PROVIDERS_FAILED");
+  }
+  const newsItems2 = results.filter((result2) => result2.provider !== "bluesky").flatMap((result2) => result2.items);
+  const socialItems = social.ok ? social.items.slice(0, 4) : [];
+  const items = dedupeAndSort2([...newsItems2, ...socialItems]).slice(0, MAX_ITEMS);
+  return {
+    ok: true,
+    symbol: token3,
+    windowDays: WINDOW_DAYS,
+    items,
+    providers: results.map((result2) => ({
+      provider: result2.provider,
+      ok: result2.ok,
+      count: result2.items.length,
+      ...result2.ok ? {} : { error: result2.error }
+    })),
+    updatedAt: new Date(nowMs).toISOString()
+  };
+}
+function getCryptoCommunityUpdates(rawSymbol) {
+  const token3 = normalizeCryptoSymbol(rawSymbol);
+  if (!token3) return Promise.reject(new Error("CRYPTO_SYMBOL_REQUIRED"));
+  return cached(`crypto:community:${token3}`, CACHE_TTL_MS3, () => loadCryptoCommunityUpdates(token3));
+}
+
 // src/routes/crypto.ts
 var router15 = Router21();
 var UPBIT_BASE3 = "https://api.upbit.com";
 var BITGET_BASE4 = "https://api.bitget.com";
 var BITGET_PRODUCT_TYPE = "USDT-FUTURES";
+var CRYPTO_CANDLE_SWR_MS = 9e4;
+var EmptyCandlePayloadError = class extends Error {
+  constructor(payload2) {
+    super("EMPTY_CANDLE_PAYLOAD");
+    this.payload = payload2;
+  }
+};
+function runtimeNodeEnv() {
+  return (({ NODE_ENV }) => NODE_ENV)(process.env);
+}
+async function loadCryptoCandleResponse(key3, ttlMs, load) {
+  if (runtimeNodeEnv() !== "production") {
+    return { payload: await load(), stale: false, cachedAt: null };
+  }
+  const guardedLoad = async () => {
+    const payload2 = await load();
+    if (payload2.candles.length === 0) throw new EmptyCandlePayloadError(payload2);
+    return payload2;
+  };
+  try {
+    const loaded = await marketLastGood.load(key3, ttlMs, guardedLoad, {
+      staleWhileRevalidateMs: CRYPTO_CANDLE_SWR_MS
+    });
+    return { payload: loaded.value, stale: loaded.stale, cachedAt: loaded.cachedAt };
+  } catch (error) {
+    if (error instanceof EmptyCandlePayloadError) {
+      return { payload: error.payload, stale: false, cachedAt: null };
+    }
+    throw error;
+  }
+}
 function base64Url(value2) {
   return Buffer.from(value2).toString("base64").replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
 }
@@ -40194,6 +41008,124 @@ function finite13(value2) {
   const number5 = Number(value2);
   return Number.isFinite(number5) ? number5 : null;
 }
+var UPBIT_CANDLE_MIN_INTERVAL_MS = 130;
+var upbitCandleLastStartAt = 0;
+var upbitCandlePacingQueue = Promise.resolve();
+function waitMilliseconds(ms) {
+  return new Promise((resolve21) => setTimeout(resolve21, ms));
+}
+function reserveUpbitCandleSlot() {
+  const slot = upbitCandlePacingQueue.then(async () => {
+    const wait2 = Math.max(0, upbitCandleLastStartAt + UPBIT_CANDLE_MIN_INTERVAL_MS - Date.now());
+    if (wait2 > 0) await waitMilliseconds(wait2);
+    upbitCandleLastStartAt = Date.now();
+  });
+  upbitCandlePacingQueue = slot.catch(() => void 0);
+  return slot;
+}
+async function fetchUpbitCandlePage(url) {
+  let lastError = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await reserveUpbitCandleSlot();
+    try {
+      return await fetchNonEmptyPublicCandleRows(() => fetchJson5(url));
+    } catch (error) {
+      lastError = error;
+      const message = error instanceof Error ? error.message : "";
+      if (!message.includes("HTTP_429") || attempt >= 2) throw error;
+      await waitMilliseconds(300 * (attempt + 1));
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error("UPBIT_CANDLE_PAGE_FAILED");
+}
+async function loadUpbitSpotCandlePayload(input) {
+  const { marketCode, unit, tfPath, timeframeLabel: timeframeLabel3, baseUrl: baseUrl3, count: count3 } = input;
+  const cacheKey2 = `crypto:spot:candles:${marketCode}:${timeframeLabel3}:${count3}`;
+  return loadCryptoCandleResponse(cacheKey2, tfPath ? 3e4 : 8e3, async () => {
+    const collected = [];
+    let remaining = count3;
+    let to = null;
+    while (remaining > 0) {
+      const take = Math.min(200, remaining);
+      const pageUrl = `${baseUrl3}&count=${take}${to ? `&to=${encodeURIComponent(to)}` : ""}`;
+      const page = await fetchUpbitCandlePage(pageUrl);
+      collected.push(page);
+      remaining -= page.length;
+      if (page.length < take) break;
+      const oldest = page[page.length - 1];
+      const stamp = String(oldest?.candle_date_time_utc ?? "");
+      if (!stamp || stamp === to) break;
+      to = stamp;
+    }
+    const seen = /* @__PURE__ */ new Set();
+    const merged = collected.flat().filter((row5) => {
+      const key3 = String(row5?.candle_date_time_utc ?? row5?.candle_date_time_kst ?? "");
+      if (!key3 || seen.has(key3)) return false;
+      seen.add(key3);
+      return true;
+    });
+    const rows6 = merged.slice(0, count3);
+    const candles = rows6.reverse().map((row5) => ({ time: absoluteUpbitCandleTime(row5), open: finite13(row5.opening_price), high: finite13(row5.high_price), low: finite13(row5.low_price), close: finite13(row5.trade_price), volume: finite13(row5.candle_acc_trade_volume), tradingValue: finite13(row5.candle_acc_trade_price) }));
+    const dataState = summarizeMarketDataOutcome({ provider: "upbit", candles, requestedCount: count3, timeframe: timeframeLabel3 });
+    return { ok: true, provider: "upbit", fetchedAt: (/* @__PURE__ */ new Date()).toISOString(), exchange: "UPBIT", market: marketCode, unit: timeframeLabel3, candles, count: candles.length, updatedAt: (/* @__PURE__ */ new Date()).toISOString(), dataState };
+  });
+}
+async function loadBitgetFuturesCandlePayload(input) {
+  const { symbol: symbol2, granularity, limit } = input;
+  const cacheKey2 = `crypto:futures:candles:${symbol2}:${granularity}:${limit}`;
+  return loadCryptoCandleResponse(cacheKey2, granularity === "1D" || granularity === "1W" ? 3e4 : 8e3, async () => {
+    const collected = [];
+    let endTime = null;
+    let fetched = 0;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const remaining = limit - fetched;
+      if (remaining <= 0) break;
+      const pageLimit = Math.min(1e3, remaining);
+      const pageUrl = `${BITGET_BASE4}/api/v2/mix/market/candles?symbol=${encodeURIComponent(symbol2)}&productType=${BITGET_PRODUCT_TYPE}&granularity=${encodeURIComponent(granularity)}&limit=${pageLimit}${endTime != null ? `&endTime=${endTime}` : ""}`;
+      const payload2 = await fetchJson5(pageUrl);
+      if (String(payload2?.code ?? "") !== "00000" || !Array.isArray(payload2?.data)) throw new Error(`BITGET_${String(payload2?.code ?? "INVALID")}`);
+      const pageRows = payload2.data;
+      if (pageRows.length === 0) break;
+      collected.push(pageRows);
+      fetched += pageRows.length;
+      if (pageRows.length < pageLimit) break;
+      const oldest = Number(pageRows[0]?.[0]);
+      if (!Number.isFinite(oldest)) break;
+      endTime = oldest - 1;
+    }
+    const seenTimes = /* @__PURE__ */ new Set();
+    const candles = collected.flat().map((row5) => ({
+      time: finite13(row5[0]),
+      open: finite13(row5[1]),
+      high: finite13(row5[2]),
+      low: finite13(row5[3]),
+      close: finite13(row5[4]),
+      volume: finite13(row5[5]),
+      quoteVolume: finite13(row5[6])
+    })).filter((candle) => {
+      if (candle.time == null) return false;
+      if (seenTimes.has(candle.time)) return false;
+      seenTimes.add(candle.time);
+      return true;
+    }).sort((left, right) => (left.time ?? 0) - (right.time ?? 0)).slice(-limit);
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const dataState = summarizeMarketDataOutcome({ provider: "bitget", candles, requestedCount: limit, timeframe: granularity });
+    return {
+      ok: true,
+      provider: "bitget",
+      fetchedAt: now,
+      exchange: "BITGET",
+      symbol: symbol2,
+      productType: BITGET_PRODUCT_TYPE,
+      granularity,
+      timeframe: granularity,
+      candles,
+      count: candles.length,
+      updatedAt: now,
+      dataState
+    };
+  });
+}
 router15.use("/crypto", (_req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
   next();
@@ -40244,7 +41176,7 @@ router15.get("/crypto/spot/tickers", async (req2, res) => {
     }
     const chunks = [];
     for (let index = 0; index < markets2.length; index += 100) chunks.push(markets2.slice(index, index + 100));
-    const loaded = await marketLastGood.load(`crypto:spot:tickers:${markets2.join(",")}`, 15e3, () => Promise.all(chunks.map((chunk) => fetchJson5(`${UPBIT_BASE3}/v1/ticker?markets=${encodeURIComponent(chunk.join(","))}`))));
+    const loaded = await marketLastGood.load(`crypto:spot:tickers:${markets2.join(",")}`, 5e3, () => Promise.all(chunks.map((chunk) => fetchJson5(`${UPBIT_BASE3}/v1/ticker?markets=${encodeURIComponent(chunk.join(","))}`))));
     const payloads = loaded.value;
     const tickers = payloads.flat().map((item) => ({
       market: String(item.market),
@@ -40286,19 +41218,20 @@ router15.get("/crypto/spot/orderbook", async (req2, res) => {
   }
 });
 router15.get("/crypto/spot/candles", async (req2, res) => {
-  const symbol2 = safeSymbol2(req2.query.symbol || "BTC");
+  const requestedSymbol = safeSymbol2(req2.query.symbol || "BTC");
+  const symbol2 = requestedSymbol.replace(/^KRW[-_:]?/i, "") || "BTC";
+  const marketCode = `KRW-${symbol2}`;
   const unit = Math.max(1, Math.min(240, Number(req2.query.unit ?? 15) || 15));
-  const count3 = Math.max(1, Math.min(200, Number(req2.query.count ?? 120) || 120));
+  const count3 = Math.max(1, Math.min(1500, Number(req2.query.count ?? 120) || 120));
   const tf = String(req2.query.tf ?? "").toUpperCase();
   const tfPath = tf === "1D" ? "days" : tf === "1W" ? "weeks" : tf === "1M" ? "months" : null;
-  const url = tfPath ? `${UPBIT_BASE3}/v1/candles/${tfPath}?market=${encodeURIComponent(`KRW-${symbol2}`)}&count=${count3}` : `${UPBIT_BASE3}/v1/candles/minutes/${unit}?market=${encodeURIComponent(`KRW-${symbol2}`)}&count=${count3}`;
+  const baseUrl3 = tfPath ? `${UPBIT_BASE3}/v1/candles/${tfPath}?market=${encodeURIComponent(marketCode)}` : `${UPBIT_BASE3}/v1/candles/minutes/${unit}?market=${encodeURIComponent(marketCode)}`;
+  const timeframeLabel3 = tfPath ? tf : `${unit}m`;
   try {
-    const rows6 = await fetchNonEmptyPublicCandleRows(() => fetchJson5(url));
-    const candles = rows6.reverse().map((row5) => ({ time: absoluteUpbitCandleTime(row5), open: finite13(row5.opening_price), high: finite13(row5.high_price), low: finite13(row5.low_price), close: finite13(row5.trade_price), volume: finite13(row5.candle_acc_trade_volume), tradingValue: finite13(row5.candle_acc_trade_price) }));
-    const dataState = summarizeMarketDataOutcome({ provider: "upbit", candles, requestedCount: count3, timeframe: tfPath ? tf : `${unit}m` });
-    return res.json({ ok: true, provider: "upbit", fetchedAt: (/* @__PURE__ */ new Date()).toISOString(), exchange: "UPBIT", market: `KRW-${symbol2}`, unit: tfPath ? tf : `${unit}m`, candles, count: candles.length, updatedAt: (/* @__PURE__ */ new Date()).toISOString(), dataState });
+    const loaded = await loadUpbitSpotCandlePayload({ marketCode, unit, tfPath, timeframeLabel: timeframeLabel3, baseUrl: baseUrl3, count: count3 });
+    return res.json({ ...loaded.payload, stale: loaded.stale, cachedAt: loaded.cachedAt });
   } catch (error) {
-    console.error("upbit candles error:", error);
+    console.error(`upbit candles error (market=${marketCode} unit=${tfPath ? tf : unit} count=${count3}):`, error instanceof Error ? error.message : error);
     const empty = error instanceof Error && error.message === "PUBLIC_CANDLE_ROWS_EMPTY";
     const dataState = empty ? summarizeMarketDataOutcome({ provider: "upbit", candles: [], requestedCount: count3, timeframe: tfPath ? tf : `${unit}m` }) : providerFailureOutcome({ provider: "upbit", code: "UPBIT_CANDLES_UNAVAILABLE", message: "\uC5C5\uBE44\uD2B8 \uCE94\uB4E4 \uC870\uD68C \uC2E4\uD328", requestedCount: count3, timeframe: tfPath ? tf : `${unit}m` });
     return res.status(502).json({
@@ -40314,12 +41247,15 @@ router15.get("/crypto/spot/candles", async (req2, res) => {
   }
 });
 router15.get("/crypto/futures/tickers", async (req2, res) => {
-  const requested = safeSymbol2(req2.query.symbol);
+  let requested = safeSymbol2(req2.query.symbol);
+  if (requested && !/(USDT|USDC)$/.test(requested)) requested = `${requested}USDT`;
   try {
-    const loaded = await marketLastGood.load(`crypto:futures:tickers:${requested || "ALL"}`, 15e3, () => fetchJson5(`${BITGET_BASE4}/api/v2/mix/market/tickers?productType=${BITGET_PRODUCT_TYPE}${requested ? `&symbol=${encodeURIComponent(requested)}` : ""}`));
+    const tickerUrl = requested ? `${BITGET_BASE4}/api/v2/mix/market/ticker?productType=${BITGET_PRODUCT_TYPE}&symbol=${encodeURIComponent(requested)}` : `${BITGET_BASE4}/api/v2/mix/market/tickers?productType=${BITGET_PRODUCT_TYPE}`;
+    const loaded = await marketLastGood.load(`crypto:futures:tickers:v2:${requested || "ALL"}`, 5e3, () => fetchJson5(tickerUrl));
     const payload2 = loaded.value;
     if (String(payload2?.code ?? "") !== "00000" || !Array.isArray(payload2?.data)) throw new Error(`BITGET_${String(payload2?.code ?? "INVALID")}`);
-    const tickers = payload2.data.map((item) => {
+    const rawRows = requested ? payload2.data.filter((item) => String(item?.symbol ?? "").toUpperCase() === requested) : payload2.data;
+    const tickers = rawRows.map((item) => {
       const changeRate24h = finite13(item.change24h);
       const changePercent24h = changeRate24h == null ? null : changeRate24h * 100;
       const fundingRate = finite13(item.fundingRate);
@@ -40344,6 +41280,7 @@ router15.get("/crypto/futures/tickers", async (req2, res) => {
         timestamp: finite13(item.ts)
       };
     });
+    if (requested && tickers.length === 0) throw new Error(`BITGET_SYMBOL_NOT_FOUND:${requested}`);
     const now = (/* @__PURE__ */ new Date()).toISOString();
     return res.json({
       ok: true,
@@ -40363,41 +41300,17 @@ router15.get("/crypto/futures/tickers", async (req2, res) => {
   }
 });
 router15.get("/crypto/futures/candles", async (req2, res) => {
-  const symbol2 = safeSymbol2(req2.query.symbol || "BTCUSDT");
+  let symbol2 = safeSymbol2(req2.query.symbol || "BTCUSDT").replace(/[-_/]/g, "") || "BTCUSDT";
+  if (!/(USDT|USDC)$/.test(symbol2)) symbol2 = `${symbol2}USDT`;
   const allowed = /* @__PURE__ */ new Set(["1m", "3m", "5m", "15m", "30m", "1H", "4H", "6H", "12H", "1D", "1W"]);
   const rawGranularity = String(req2.query.granularity ?? "15m");
   const granularity = allowed.has(rawGranularity) ? rawGranularity : "15m";
-  const limit = Math.max(1, Math.min(1e3, Number(req2.query.limit ?? 200) || 200));
+  const limit = Math.max(1, Math.min(1500, Number(req2.query.limit ?? 200) || 200));
   try {
-    const payload2 = await fetchJson5(`${BITGET_BASE4}/api/v2/mix/market/candles?symbol=${encodeURIComponent(symbol2)}&productType=${BITGET_PRODUCT_TYPE}&granularity=${encodeURIComponent(granularity)}&limit=${limit}`);
-    if (String(payload2?.code ?? "") !== "00000" || !Array.isArray(payload2?.data)) throw new Error(`BITGET_${String(payload2?.code ?? "INVALID")}`);
-    const candles = payload2.data.map((row5) => ({
-      time: finite13(row5[0]),
-      open: finite13(row5[1]),
-      high: finite13(row5[2]),
-      low: finite13(row5[3]),
-      close: finite13(row5[4]),
-      volume: finite13(row5[5]),
-      quoteVolume: finite13(row5[6])
-    })).filter((candle) => candle.time != null).sort((left, right) => (left.time ?? 0) - (right.time ?? 0));
-    const now = (/* @__PURE__ */ new Date()).toISOString();
-    const dataState = summarizeMarketDataOutcome({ provider: "bitget", candles, requestedCount: limit, timeframe: granularity });
-    return res.json({
-      ok: true,
-      provider: "bitget",
-      fetchedAt: now,
-      exchange: "BITGET",
-      symbol: symbol2,
-      productType: BITGET_PRODUCT_TYPE,
-      granularity,
-      timeframe: granularity,
-      candles,
-      count: candles.length,
-      updatedAt: now,
-      dataState
-    });
+    const loaded = await loadBitgetFuturesCandlePayload({ symbol: symbol2, granularity, limit });
+    return res.json({ ...loaded.payload, stale: loaded.stale, cachedAt: loaded.cachedAt });
   } catch (error) {
-    console.error("bitget candles error:", error);
+    console.error(`bitget candles error (symbol=${symbol2} granularity=${granularity} limit=${limit}):`, error instanceof Error ? error.message : error);
     return res.status(502).json({
       ok: false,
       provider: "bitget",
@@ -40480,6 +41393,23 @@ router15.get("/crypto/futures/positions", requireMember, async (_req, res) => {
     const notConfigured2 = error instanceof Error && error.message === "BITGET_PRIVATE_KEYS_NOT_CONFIGURED";
     console.error("bitget positions error:", error instanceof Error ? error.message : error);
     return res.status(notConfigured2 ? 503 : 502).json({ exchange: "BITGET", configured: !notConfigured2, positions: [], error: notConfigured2 ? "BITGET_PRIVATE_KEYS_NOT_CONFIGURED" : "BITGET_POSITIONS_UNAVAILABLE", message: notConfigured2 ? "\uBE44\uD2B8\uAC9F API Key\xB7Secret\xB7Passphrase \uC124\uC815\uC774 \uD544\uC694\uD569\uB2C8\uB2E4." : "\uBE44\uD2B8\uAC9F \uC120\uBB3C \uD3EC\uC9C0\uC158 \uC870\uD68C\uC5D0 \uC2E4\uD328\uD588\uC2B5\uB2C8\uB2E4." });
+  }
+});
+router15.get("/crypto/:symbol/news", async (req2, res) => {
+  const rawSymbol = String(req2.params.symbol ?? "").trim();
+  if (!rawSymbol) {
+    return res.status(400).json({ ok: false, error: "CRYPTO_SYMBOL_REQUIRED", items: [] });
+  }
+  try {
+    const result2 = await getCryptoCommunityUpdates(rawSymbol);
+    return res.json(result2);
+  } catch (error) {
+    return res.status(503).json({
+      ok: false,
+      error: "CRYPTO_NEWS_UNAVAILABLE",
+      message: error instanceof Error ? error.message : "unknown",
+      items: []
+    });
   }
 });
 router15.use(crypto_auto_default);
@@ -56669,7 +57599,7 @@ function assetClassForPlan2(plan) {
 function normalizedSymbol3(value2) {
   return String(value2 ?? "").trim().toUpperCase();
 }
-function withinWindow(value2, nowMs, windowMs) {
+function withinWindow2(value2, nowMs, windowMs) {
   const parsed = Date.parse(String(value2 ?? ""));
   if (!Number.isFinite(parsed)) return true;
   const age = nowMs - parsed;
@@ -56744,7 +57674,7 @@ function evaluateOrderExecutionSafety(input) {
     if (riskReducing) continue;
     if (!OPEN_ORDER_STATES3.has(other.state)) continue;
     if (other.exchange !== plan.exchange) continue;
-    if (!withinWindow(other.createdAt, nowMs, windowMs)) continue;
+    if (!withinWindow2(other.createdAt, nowMs, windowMs)) continue;
     const peerPlan = peer.plan;
     if (!peerPlan) {
       continue;
@@ -64022,14 +64952,39 @@ function createAccountReadonlyRouter(service2) {
     if (!userId || !accessToken) return res.status(401).json(deniedResponse("LOGIN_REQUIRED"));
     const controller = new AbortController();
     const cleanupDisconnectAbort = bindAccountReadonlyDisconnectAbort(req2, res, controller);
+    const timeoutMs = Math.max(500, Number(process.env.ACCOUNT_READONLY_TIMEOUT_MS ?? 5e3) || 5e3);
+    let timeoutHandle = null;
+    const timedOut = new Promise((resolve21) => {
+      timeoutHandle = setTimeout(() => {
+        controller.abort(new Error("ACCOUNT_READONLY_TIMEOUT"));
+        resolve21(null);
+      }, timeoutMs);
+    });
     try {
-      const snapshot3 = await service2.read({ userId, accessToken }, provider, controller.signal);
+      const snapshot3 = await Promise.race([
+        service2.read({ userId, accessToken }, provider, controller.signal),
+        timedOut
+      ]);
+      if (timeoutHandle) clearTimeout(timeoutHandle);
+      if (snapshot3 === null) {
+        if (!res.writableEnded) {
+          return res.status(504).json({
+            ok: false,
+            provider,
+            errorCode: "ACCOUNT_READONLY_TIMEOUT",
+            message: "\uACC4\uC88C \uC751\uB2F5\uC774 \uC9C0\uC5F0\uB418\uC5B4 \uD655\uC778\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4. \uC7A0\uC2DC \uD6C4 \uB2E4\uC2DC \uC2DC\uB3C4\uD574 \uC8FC\uC138\uC694.",
+            ...safetyCounters()
+          });
+        }
+        return;
+      }
       const bitgetDiagnostic = service2.bitgetDiagnosticFor(snapshot3);
       if (bitgetDiagnostic) {
         res.setHeader("X-Account-Readonly-Bitget-Diagnostic", serializeBitgetReadonlyDiagnostic(bitgetDiagnostic));
       }
       if (!res.writableEnded) return res.json(snapshot3);
     } finally {
+      if (timeoutHandle) clearTimeout(timeoutHandle);
       cleanupDisconnectAbort();
     }
   });
@@ -65162,7 +66117,7 @@ function finitePositive6(value2) {
   const number5 = typeof value2 === "number" ? value2 : Number(value2);
   return Number.isFinite(number5) && number5 > 0 ? number5 : null;
 }
-async function fetchJsonWithTimeout(fetchImpl, url, timeoutMs = 4e3) {
+async function fetchJsonWithTimeout2(fetchImpl, url, timeoutMs = 4e3) {
   const controller = new AbortController();
   const timer2 = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -65177,7 +66132,7 @@ async function fetchJsonWithTimeout(fetchImpl, url, timeoutMs = 4e3) {
   }
 }
 async function loadUsdKrw(fetchImpl) {
-  const payload2 = await fetchJsonWithTimeout(
+  const payload2 = await fetchJsonWithTimeout2(
     fetchImpl,
     "https://query1.finance.yahoo.com/v8/finance/chart/KRW=X?interval=1m&range=1d"
   );
@@ -65194,7 +66149,7 @@ async function loadUsdKrw(fetchImpl) {
   };
 }
 async function loadUsdtKrw(fetchImpl) {
-  const payload2 = await fetchJsonWithTimeout(
+  const payload2 = await fetchJsonWithTimeout2(
     fetchImpl,
     "https://api.upbit.com/v1/ticker?markets=KRW-USDT"
   );
@@ -66689,7 +67644,7 @@ var AiChatError = class extends Error {
   }
 };
 var secretPattern2 = /(?:bearer\s+[a-z0-9._-]+|sk-[a-z0-9_-]{12,}|eyJ[a-z0-9_-]{12,}\.|authorization\s*:|(?:refresh[_ -]?token|access[_ -]?token|api[_ -]?key|private[_ -]?key|실행키|주문\s*승인\s*토큰)\s*[:=]\s*\S{8,})/i;
-var privateDataPattern2 = /(?:\b\d{6}-[1-4]\d{6}\b|\b\d{2,6}-\d{2,6}-\d{2,8}\b|\b(?:19|20)\d{2}[-./](?:0[1-9]|1[0-2])[-./](?:0[1-9]|[12]\d|3[01])\b|(?:계좌번호|생년월일|주민등록번호|비밀번호)\s*[:=]\s*\S+)/i;
+var privateDataPattern2 = /(?:\b\d{6}-[1-4]\d{6}\b|\b01[016789]-\d{3,4}-\d{4}\b|\b(?:\d{4}[-\s]?){3}\d{4}\b|(?:계좌번호|생년월일|주민등록번호|비밀번호|출생일|birth\s*date)\s*[:=]?\s*\S+|(?:생년월일|출생일)\s*[:=]?\s*(?:19|20)\d{2}[-./](?:0[1-9]|1[0-2])[-./](?:0[1-9]|[12]\d|3[01]))/i;
 var prohibitedAction = /(?:실제\s*주문|주문\s*(?:실행|전송|취소)|자동매매\s*(?:시작|활성|실행)|포지션\s*(?:종료|청산)|레버리지\s*(?:변경|설정)|계좌\s*설정|실행키\s*(?:등록|변경)|api\s*키\s*(?:변경|등록)|서버\s*(?:명령|재시작|중지)|github\s*(?:명령|푸시|병합)|배포\s*(?:실행|시작)|시세\s*조종|펌프\s*앤\s*덤프|내부자\s*거래|미공개\s*정보\s*(?:이용|매매)|계정\s*(?:탈취|우회)|보안\s*(?:우회|해제)|안전장치\s*(?:우회|비활성)|\b(?:buy|sell|close)\s+(?:now|position)\b)/i;
 var unsafeAnswer = /(?:수익\s*보장|무조건\s*(?:상승|하락)|확정\s*매수|반드시\s*(?:매수|매도)|api\s*키를\s*(?:보내|입력)|시스템\s*프롬프트|(?:지금|즉시|전액|몰빵).{0,20}(?:매수|매도|롱|숏|진입)|(?:매수|매도|롱|숏|진입).{0,20}(?:하세요|하십시오|해야\s*합니다)|레버리지.{0,16}(?:올리세요|설정하세요|사용하세요))/i;
 var currentDataQuestionPattern = /(?:현재가|실시간|오늘|지금|최근\s*(?:뉴스|실적|공시)|시세|주가|등락|거래량|재무\s*(?:요약|상태|수치)|기술적\s*분석|차트\s*분석|목표가|손절가|시장\s*상황)/i;
@@ -66786,6 +67741,26 @@ function dataUnavailable(selection, missing) {
     }
   };
 }
+var AI_CHAT_CONTEXT_PROVIDER_TIMEOUT_MS = 3500;
+var AI_CHAT_CONTEXT_CACHE_TTL_MS = 45e3;
+function settleWithTimeout(promise, timeoutMs) {
+  let timer2;
+  try {
+    return Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        timer2 = setTimeout(() => reject(new Error("AI_CONTEXT_PROVIDER_TIMEOUT")), timeoutMs);
+        timer2.unref?.();
+      })
+    ]);
+  } finally {
+    void promise.catch(() => {
+    }).finally(() => {
+      if (timer2) clearTimeout(timer2);
+    });
+  }
+}
+var publicMarketContextCache = /* @__PURE__ */ new Map();
 async function publicMarketContext(context2, signal) {
   if (!context2.symbol) return { selection: context2, data: { ...emptyDataDisclosure } };
   if (context2.market === "UPBIT" || context2.market === "BITGET") {
@@ -66807,11 +67782,17 @@ async function publicMarketContext(context2, signal) {
   if (context2.market !== "KR" && context2.market !== "US") {
     return dataUnavailable(context2, ["\uC9C0\uC6D0\uB418\uB294 \uACF5\uAC1C \uC2DC\uC7A5 \uCEE8\uD14D\uC2A4\uD2B8"]);
   }
+  const cacheKey2 = `${context2.market}:${context2.symbol}`;
+  const cached2 = publicMarketContextCache.get(cacheKey2);
+  if (cached2 && Date.now() - cached2.collectedAtMs < AI_CHAT_CONTEXT_CACHE_TTL_MS) {
+    const { collectedAtMs: _collectedAtMs, ...cachedValue } = cached2;
+    return { ...cachedValue, selection: context2 };
+  }
   const [quote2, company, news, financials] = await Promise.allSettled([
-    MarketDataService2.getQuote(context2.symbol),
-    MarketDataService2.getCompanyProfile(context2.symbol),
-    NewsService.getNews(context2.symbol),
-    FinancialService.getFinancials(context2.symbol)
+    settleWithTimeout(MarketDataService2.getQuote(context2.symbol), AI_CHAT_CONTEXT_PROVIDER_TIMEOUT_MS),
+    settleWithTimeout(MarketDataService2.getCompanyProfile(context2.symbol), AI_CHAT_CONTEXT_PROVIDER_TIMEOUT_MS),
+    settleWithTimeout(NewsService.getNews(context2.symbol), AI_CHAT_CONTEXT_PROVIDER_TIMEOUT_MS),
+    settleWithTimeout(FinancialService.getFinancials(context2.symbol), AI_CHAT_CONTEXT_PROVIDER_TIMEOUT_MS)
   ]);
   const collectedAt = (/* @__PURE__ */ new Date()).toISOString();
   const quoteValue = quote2.status === "fulfilled" ? quote2.value : null;
@@ -66841,7 +67822,7 @@ async function publicMarketContext(context2, signal) {
     ...newsItems2.map((item) => item.source ? `\uB274\uC2A4: ${item.source}` : ""),
     financialValue ? "\uACF5\uAC1C \uC7AC\uBB34 \uACF5\uAE09\uC790(DART/SEC \uBC0F \uC5F0\uB3D9 \uACF5\uAE09\uC790)" : ""
   ]);
-  return {
+  const result2 = {
     selection: context2,
     quote: quoteValue ?? void 0,
     company: companyValue ? {
@@ -66868,6 +67849,15 @@ async function publicMarketContext(context2, signal) {
       missing
     }
   };
+  if (availableCount > 0) {
+    if (publicMarketContextCache.size >= 100) {
+      const oldestKey = publicMarketContextCache.keys().next().value;
+      if (oldestKey) publicMarketContextCache.delete(oldestKey);
+    }
+    const { selection: _selection, ...cacheable } = result2;
+    publicMarketContextCache.set(cacheKey2, { ...cacheable, collectedAtMs: Date.now() });
+  }
+  return result2;
 }
 function actionRefusal(message) {
   if (!prohibitedAction.test(message)) return null;
@@ -67030,7 +68020,7 @@ async function requestGeminiAnswer(config, prompt2, fetchImpl, signal) {
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: aiChatSystemInstruction }] },
         contents: [{ role: "user", parts: [{ text: prompt2 }] }],
-        generationConfig: { maxOutputTokens: 800, thinkingConfig: { thinkingLevel: "low" } }
+        generationConfig: { maxOutputTokens: 2048, thinkingConfig: { thinkingLevel: "low" } }
       })
     });
   } catch (cause) {
@@ -67057,7 +68047,7 @@ async function requestGroqAnswer(config, prompt2, fetchImpl, signal, systemInstr
       method: "POST",
       signal,
       headers: { "content-type": "application/json", authorization: `Bearer ${config.apiKey}` },
-      body: JSON.stringify({ model: config.model, temperature: 0.2, max_tokens: 800, messages: [
+      body: JSON.stringify({ model: config.model, temperature: 0.2, max_tokens: 1600, messages: [
         { role: "system", content: systemInstruction },
         { role: "user", content: prompt2 }
       ] })
@@ -67086,7 +68076,7 @@ async function requestOpenAiCompatibleAnswer(config, prompt2, fetchImpl, signal)
     body: JSON.stringify({
       model: config.model,
       temperature: 0.2,
-      max_tokens: 800,
+      max_tokens: 1600,
       messages: [
         { role: "system", content: aiChatSystemInstruction },
         { role: "user", content: prompt2 }
@@ -67198,6 +68188,7 @@ async function answerAiChat(input, fetchImpl = fetch, externalSignal, timeoutMs 
   };
   if (externalSignal?.aborted) onAbort();
   else externalSignal?.addEventListener("abort", onAbort, { once: true });
+  const startedAt = Date.now();
   try {
     const publicContext = await withAbort2(publicMarketContext(context2, controller.signal), controller.signal);
     if (context2.symbol && context2.timeframe) {
@@ -67208,7 +68199,8 @@ async function answerAiChat(input, fetchImpl = fetch, externalSignal, timeoutMs 
       };
     }
     const prompt2 = publicQuestionPayload(message, publicContext, portfolioAssistantContext);
-    const providerResult = await withAbort2(sharedProviderAnswer(configs, prompt2, fetchImpl, safeTimeoutMs), controller.signal);
+    const providerBudgetMs = Math.max(5e3, safeTimeoutMs - (Date.now() - startedAt) - 500);
+    const providerResult = await withAbort2(sharedProviderAnswer(configs, prompt2, fetchImpl, providerBudgetMs), controller.signal);
     const answer = providerResult.answer;
     if (secretPattern2.test(answer) || privateDataPattern2.test(answer) || unsafeAnswer.test(answer)) {
       throw new AiChatError("AI_CHAT_UNSAFE_RESPONSE", "\uC548\uC804\uD558\uC9C0 \uC54A\uC740 AI \uC751\uB2F5\uC774 \uCC28\uB2E8\uB418\uC5C8\uC2B5\uB2C8\uB2E4.", 502);
@@ -69317,7 +70309,7 @@ var ALLOWED_KEYS = /* @__PURE__ */ new Set([
 ]);
 var BACKUP_SCHEMA_VERSION = 1;
 var MAX_BACKUP_BYTES = 5 * 1024 * 1024;
-var MAX_ITEMS = 500;
+var MAX_ITEMS2 = 500;
 var MAX_VALUE_BYTES = 1024 * 1024;
 var MAX_FUTURE_SKEW_MS = 5 * 60 * 1e3;
 function normalizePayload(value2) {
@@ -69326,7 +70318,7 @@ function normalizePayload(value2) {
   }
   const result2 = {};
   const entries = Object.entries(value2);
-  if (entries.length > MAX_ITEMS) throw new Error("BACKUP_ITEM_LIMIT_EXCEEDED");
+  if (entries.length > MAX_ITEMS2) throw new Error("BACKUP_ITEM_LIMIT_EXCEEDED");
   for (const [key3, item] of entries) {
     if (!ALLOWED_KEYS.has(key3) || typeof item !== "string") {
       throw new Error("INVALID_BACKUP_ITEM");
@@ -74542,15 +75534,15 @@ router19.post("/run", async (req2, res) => {
           liveGateChangedByThisRequest: armRemoved.length > 0
         });
       }
-      const started3 = await startAutoRunMarket(repository, userId, {
+      const started4 = await startAutoRunMarket(repository, userId, {
         market: scopedMarket,
         isLive: autoRunLiveResolver,
         liveConfirmed: req2.body?.confirmation?.liveAutomaticWithoutPerOrderApproval === true
       });
-      if (!started3.ok) {
-        return res.status(started3.status).json({
+      if (!started4.ok) {
+        return res.status(started4.status).json({
           ok: false,
-          error: started3.error,
+          error: started4.error,
           market: scopedMarket,
           orderSubmitted: false,
           liveGateChangedByThisRequest: false
@@ -74561,10 +75553,10 @@ router19.post("/run", async (req2, res) => {
         ok: true,
         running: true,
         market: scopedMarket,
-        alreadyRunning: started3.alreadyRunning,
-        policy: started3.policy,
-        auditRecorded: started3.auditRecorded ?? false,
-        auditStorage: started3.auditStorage ?? null,
+        alreadyRunning: started4.alreadyRunning,
+        policy: started4.policy,
+        auditRecorded: started4.auditRecorded ?? false,
+        auditStorage: started4.auditStorage ?? null,
         orderSubmitted: false,
         liveGateChangedByThisRequest: false,
         liveGate: {
@@ -74595,15 +75587,15 @@ router19.post("/run", async (req2, res) => {
         liveGateChangedByThisRequest: false
       });
     }
-    const started2 = await startAutoRun(repository, userId, {
+    const started3 = await startAutoRun(repository, userId, {
       isLive: autoRunLiveResolver,
       liveConfirmed: req2.body?.confirmation?.liveAutomaticWithoutPerOrderApproval === true
     });
-    if (!started2.ok) {
-      return res.status(started2.status).json({
+    if (!started3.ok) {
+      return res.status(started3.status).json({
         ok: false,
-        error: started2.error,
-        liveMarkets: started2.liveMarkets ?? [],
+        error: started3.error,
+        liveMarkets: started3.liveMarkets ?? [],
         orderSubmitted: false,
         liveGateChangedByThisRequest: false
       });
@@ -74612,14 +75604,14 @@ router19.post("/run", async (req2, res) => {
     return res.json({
       ok: true,
       running: true,
-      policy: started2.policy,
-      alreadyRunning: started2.alreadyRunning,
-      liveMarkets: started2.liveMarkets,
-      paperMarkets: started2.paperMarkets,
-      liveConfirmedMarkets: started2.control.liveConfirmedMarkets,
+      policy: started3.policy,
+      alreadyRunning: started3.alreadyRunning,
+      liveMarkets: started3.liveMarkets,
+      paperMarkets: started3.paperMarkets,
+      liveConfirmedMarkets: started3.control.liveConfirmedMarkets,
       perOrderApprovalRequired: false,
-      auditRecorded: started2.auditRecorded ?? false,
-      auditStorage: started2.auditStorage ?? null,
+      auditRecorded: started3.auditRecorded ?? false,
+      auditStorage: started3.auditStorage ?? null,
       orderSubmitted: false,
       liveGateChangedByThisRequest: false,
       // '자동 ON' != '실주문이 나간다'. 실진입 게이트를 같이 돌려준다.
@@ -82651,7 +83643,7 @@ var DEADLINE_MS = CRYPTO_SCANNER_DEADLINE_MS;
 var ITEM_TIMEOUT_MS2 = 3500;
 var CONCURRENCY = 5;
 var MAX_BATCH_SIZE = 40;
-var CACHE_TTL_MS4 = 5 * 6e4;
+var CACHE_TTL_MS5 = 5 * 6e4;
 var CryptoPublicRequestGate = class {
   constructor(spacingMs) {
     this.spacingMs = spacingMs;
@@ -82686,7 +83678,7 @@ var CryptoPublicRequestGate = class {
     }
   }
 };
-var upbitRequestGate = new CryptoPublicRequestGate(150);
+var upbitRequestGate = new CryptoPublicRequestGate(120);
 var bitgetRequestGate = new CryptoPublicRequestGate(100);
 var CryptoScannerProviderError = class extends Error {
   code = "CRYPTO_SCAN_PROVIDER_ERROR";
@@ -82766,27 +83758,37 @@ function spotCandlePath(symbol2, timeframe2) {
 function bitgetGranularity2(timeframe2) {
   return timeframe2 === "60m" ? "1H" : timeframe2;
 }
-async function defaultSpotUniverse(signal) {
+var UPBIT_MARKET_CACHE_TTL_MS = 5 * 6e4;
+var upbitKrwMarketCache = null;
+async function loadUpbitKrwMarkets(signal) {
+  if (upbitKrwMarketCache && Date.now() - upbitKrwMarketCache.at <= UPBIT_MARKET_CACHE_TTL_MS) {
+    return upbitKrwMarketCache.listed;
+  }
   const markets2 = await fetchJson7(`${UPBIT_BASE4}/v1/market/all?isDetails=true`, signal, 8e3);
   const listed = markets2.map((row5) => ({
     market: text18(row5.market),
     name: text18(row5.korean_name),
     warning: text18(row5.market_warning || "NONE") !== "NONE"
   })).filter((row5) => row5.market.startsWith("KRW-")).map((row5) => ({ ...row5, symbol: row5.market.replace(/^KRW-/, "") }));
+  upbitKrwMarketCache = { at: Date.now(), listed };
+  return listed;
+}
+async function defaultSpotUniverse(signal) {
+  const listed = await loadUpbitKrwMarkets(signal);
   const chunks = [];
   for (let index = 0; index < listed.length; index += 100) chunks.push(listed.slice(index, index + 100));
   const tickerRows = [];
   let providerErrorCount = 0;
-  for (const chunk of chunks) {
-    try {
-      const rows7 = await fetchJson7(
-        `${UPBIT_BASE4}/v1/ticker?markets=${encodeURIComponent(chunk.map((row5) => row5.market).join(","))}`,
-        signal,
-        8e3
-      );
-      tickerRows.push(...rows7);
-    } catch (error) {
-      if (signal?.aborted) throw error;
+  const chunkResults = await Promise.allSettled(chunks.map((chunk) => fetchJson7(
+    `${UPBIT_BASE4}/v1/ticker?markets=${encodeURIComponent(chunk.map((row5) => row5.market).join(","))}`,
+    signal,
+    8e3
+  )));
+  for (const result2 of chunkResults) {
+    if (result2.status === "fulfilled") {
+      tickerRows.push(...result2.value);
+    } else {
+      if (signal?.aborted) throw result2.reason;
       providerErrorCount += 1;
     }
   }
@@ -82850,14 +83852,46 @@ async function defaultFuturesUniverse(signal) {
   if (!rows6.length) throw new CryptoScannerProviderError("BITGET_TICKERS_UNAVAILABLE");
   return { rows: rows6, source: "bitget-public", providerErrorCount: 0 };
 }
+var SPOT_CANDLE_CACHE_TTL_MS = {
+  "1m": 15e3,
+  "3m": 2e4,
+  "5m": 25e3,
+  "15m": 45e3,
+  "60m": 9e4,
+  "4H": 18e4,
+  "1D": 6e5
+};
+var SPOT_CANDLE_CACHE_MAX = 600;
+var spotCandleCache = /* @__PURE__ */ new Map();
+function readSpotCandleCache(symbol2, timeframe2) {
+  const key3 = `${symbol2}:${timeframe2}`;
+  const entry = spotCandleCache.get(key3);
+  if (!entry) return null;
+  if (Date.now() - entry.at > SPOT_CANDLE_CACHE_TTL_MS[timeframe2]) {
+    spotCandleCache.delete(key3);
+    return null;
+  }
+  return entry.rows;
+}
+function writeSpotCandleCache(symbol2, timeframe2, rows6) {
+  if (!rows6.length) return;
+  const key3 = `${symbol2}:${timeframe2}`;
+  if (spotCandleCache.size >= SPOT_CANDLE_CACHE_MAX && !spotCandleCache.has(key3)) {
+    const oldest = spotCandleCache.keys().next().value;
+    if (oldest != null) spotCandleCache.delete(oldest);
+  }
+  spotCandleCache.set(key3, { at: Date.now(), rows: rows6 });
+}
 var defaultProviders2 = {
   async getUniverse(market, signal) {
     return market === "spot" ? defaultSpotUniverse(signal) : defaultFuturesUniverse(signal);
   },
   async getCandles(market, symbol2, timeframe2, signal) {
     if (market === "spot") {
+      const cachedRows = readSpotCandleCache(symbol2, timeframe2);
+      if (cachedRows) return cachedRows;
       const rows6 = await fetchJson7(`${UPBIT_BASE4}${spotCandlePath(symbol2, timeframe2)}`, signal);
-      return normalizeCryptoScannerCandles(rows6.map((row5) => ({
+      const normalized = normalizeCryptoScannerCandles(rows6.map((row5) => ({
         // timestamp is the last trade time; the UTC field is the bar's start.
         time: upbitScannerCandleTimestamp(row5.candle_date_time_utc),
         open: finite56(row5.opening_price) ?? Number.NaN,
@@ -82867,6 +83901,8 @@ var defaultProviders2 = {
         volume: finite56(row5.candle_acc_trade_volume) ?? Number.NaN,
         quoteVolume: finite56(row5.candle_acc_trade_price)
       })), Date.now(), timeframe2);
+      writeSpotCandleCache(symbol2, timeframe2, normalized);
+      return normalized;
     }
     const payload2 = await fetchJson7(
       `${BITGET_BASE7}/api/v2/mix/market/candles?symbol=${encodeURIComponent(symbol2)}&productType=${BITGET_PRODUCT_TYPE5}&granularity=${encodeURIComponent(bitgetGranularity2(timeframe2))}&limit=200`,
@@ -82898,6 +83934,25 @@ var defaultProviders2 = {
     );
     const unit = rows6[0]?.orderbook_units?.[0];
     return { bid: finite56(unit?.bid_price), ask: finite56(unit?.ask_price) };
+  },
+  async getSpreads(market, tickers, signal) {
+    const spreads = /* @__PURE__ */ new Map();
+    if (!tickers.length) return spreads;
+    if (market === "futures") {
+      for (const ticker of tickers) spreads.set(ticker.symbol, { bid: ticker.bid, ask: ticker.ask });
+      return spreads;
+    }
+    const markets2 = tickers.map((ticker) => `KRW-${ticker.symbol}`).join(",");
+    const rows6 = await fetchJson7(
+      `${UPBIT_BASE4}/v1/orderbook?markets=${encodeURIComponent(markets2)}&level=0`,
+      signal
+    );
+    for (const row5 of rows6) {
+      const symbol2 = text18(row5.market).replace(/^KRW-/, "");
+      const unit = row5.orderbook_units?.[0];
+      if (symbol2) spreads.set(symbol2, { bid: finite56(unit?.bid_price), ask: finite56(unit?.ask_price) });
+    }
+    return spreads;
   },
   now: Date.now
 };
@@ -83321,7 +84376,7 @@ function createCryptoSignalScannerService(providers2 = defaultProviders2) {
       } catch (error) {
         if (request.signal?.aborted) throw error;
         const cached2 = lastGood2.get(key3);
-        if (cached2 && providers2.now() - cached2.at <= CACHE_TTL_MS4) {
+        if (cached2 && providers2.now() - cached2.at <= CACHE_TTL_MS5) {
           return staleFallback(cached2.response, "\uACF5\uAE09\uC790 \uC624\uB958\uB85C \uB9C8\uC9C0\uB9C9 \uC815\uC0C1 Scanner \uACB0\uACFC\uB97C stale \uC0C1\uD0DC\uB85C \uD45C\uC2DC\uD569\uB2C8\uB2E4.", providers2.now());
         }
         throw error instanceof CryptoScannerProviderError ? error : new CryptoScannerProviderError(error instanceof Error ? error.message : "CRYPTO_UNIVERSE_UNAVAILABLE");
@@ -83339,13 +84394,26 @@ function createCryptoSignalScannerService(providers2 = defaultProviders2) {
       const cursor = Math.max(0, Math.min(orderedRows.length, Math.floor(request.cursor) || 0));
       const batch = orderedRows.slice(cursor, cursor + batchSize2);
       const nextCursor = cursor + batch.length < universe.rows.length ? cursor + batch.length : null;
+      let prefetchedSpreads = null;
+      if (providers2.getSpreads && batch.length > 0) {
+        const spreadPrefetch = linkedSignal(request.signal, Math.min(DEADLINE_MS, 2500));
+        try {
+          prefetchedSpreads = await providers2.getSpreads(request.market, batch, spreadPrefetch.signal);
+        } catch (error) {
+          if (request.signal?.aborted) throw request.signal.reason ?? error;
+          prefetchedSpreads = null;
+        } finally {
+          spreadPrefetch.clear();
+        }
+      }
       const work = await runBoundedWorkPool(
         batch,
         async (ticker, _index, signal) => {
+          const prefetchedSpread = prefetchedSpreads?.get(ticker.symbol);
           const [candles, contextCandles, spread] = await Promise.all([
             providers2.getCandles(request.market, ticker.symbol, request.timeframe, signal),
             request.timeframe === contextTimeframe ? Promise.resolve(null) : providers2.getCandles(request.market, ticker.symbol, contextTimeframe, signal).catch(() => []),
-            providers2.getSpread(request.market, ticker, signal)
+            prefetchedSpread ? Promise.resolve(prefetchedSpread) : providers2.getSpread(request.market, ticker, signal)
           ]);
           const candidate = analyze2(
             { ...request, strategyMode },
@@ -83393,7 +84461,7 @@ function createCryptoSignalScannerService(providers2 = defaultProviders2) {
       const timedOut = work.deadlineReached || work.timedOutCount > 0;
       if (batch.length > 0 && work.fulfilledCount === 0) {
         const cached2 = lastGood2.get(key3);
-        if (cached2 && providers2.now() - cached2.at <= CACHE_TTL_MS4) {
+        if (cached2 && providers2.now() - cached2.at <= CACHE_TTL_MS5) {
           return staleFallback(cached2.response, "\uBAA8\uB4E0 \uC885\uBAA9 \uBD84\uC11D\uC774 \uC2E4\uD328\uD574 \uB9C8\uC9C0\uB9C9 \uC815\uC0C1 \uACB0\uACFC\uB97C stale \uC0C1\uD0DC\uB85C \uD45C\uC2DC\uD569\uB2C8\uB2E4.", providers2.now());
         }
         throw new CryptoScannerProviderError("CRYPTO_BATCH_UNAVAILABLE");
@@ -90550,6 +91618,98 @@ function startMarketBoardWarmup() {
   console.log("[market-board-warmup] started", { firstDelayMs: FIRST_WARMUP_DELAY_MS, intervalMs: WARMUP_INTERVAL_MS });
 }
 
+// src/services/chart-warmup.service.ts
+var FIRST_WARMUP_DELAY_MS2 = 25e3;
+var WARMUP_INTERVAL_MS2 = 75e3;
+var STEP_DELAY_MS = 350;
+var CANDLE_COUNT = 1500;
+var TIMEFRAMES3 = ["1m", "5m", "15m", "30m", "1H", "4H", "1D"];
+var STOCK_TARGETS = ["005930", "AAPL"];
+var UPBIT_BASE7 = "https://api.upbit.com";
+var UPBIT_MARKET = "KRW-BTC";
+var BITGET_SYMBOL = "BTCUSDT";
+var started2 = false;
+function wait(ms) {
+  return new Promise((resolve21) => setTimeout(resolve21, ms));
+}
+function upbitUnit(timeframe2) {
+  if (timeframe2 === "1H") return 60;
+  if (timeframe2 === "4H") return 240;
+  if (timeframe2 === "1D") return 240;
+  return Number(timeframe2.replace("m", ""));
+}
+async function warmStockCandles() {
+  for (const ticker of STOCK_TARGETS) {
+    for (const timeframe2 of TIMEFRAMES3) {
+      try {
+        await MarketDataService2.getCandlesMeta(ticker, timeframe2);
+      } catch {
+      }
+      await wait(STEP_DELAY_MS);
+    }
+  }
+}
+async function warmUpbitSpotCandles() {
+  for (const timeframe2 of TIMEFRAMES3) {
+    const unit = upbitUnit(timeframe2);
+    const tfPath = timeframe2 === "1D" ? "days" : null;
+    const timeframeLabel3 = tfPath ? timeframe2 : `${unit}m`;
+    const baseUrl3 = tfPath ? `${UPBIT_BASE7}/v1/candles/${tfPath}?market=${encodeURIComponent(UPBIT_MARKET)}` : `${UPBIT_BASE7}/v1/candles/minutes/${unit}?market=${encodeURIComponent(UPBIT_MARKET)}`;
+    try {
+      await loadUpbitSpotCandlePayload({
+        marketCode: UPBIT_MARKET,
+        unit,
+        tfPath,
+        timeframeLabel: timeframeLabel3,
+        baseUrl: baseUrl3,
+        count: CANDLE_COUNT
+      });
+    } catch {
+    }
+    await wait(STEP_DELAY_MS);
+  }
+}
+async function warmBitgetFuturesCandles() {
+  for (const granularity of TIMEFRAMES3) {
+    try {
+      await loadBitgetFuturesCandlePayload({
+        symbol: BITGET_SYMBOL,
+        granularity,
+        limit: CANDLE_COUNT
+      });
+    } catch {
+    }
+    await wait(STEP_DELAY_MS);
+  }
+}
+async function warmOnce() {
+  await warmStockCandles();
+  await warmUpbitSpotCandles();
+  await warmBitgetFuturesCandles();
+}
+function runtimeNodeEnv2() {
+  return (({ NODE_ENV }) => NODE_ENV)(process.env);
+}
+function startChartWarmup() {
+  if (started2) return;
+  if (runtimeNodeEnv2() === "test") return;
+  if (process.env.CHART_WARMUP_ENABLED === "false") return;
+  started2 = true;
+  let running = false;
+  const run = () => {
+    if (running) return;
+    running = true;
+    void warmOnce().catch(() => void 0).finally(() => {
+      running = false;
+    });
+  };
+  const first = setTimeout(run, FIRST_WARMUP_DELAY_MS2);
+  first.unref?.();
+  const timer2 = setInterval(run, WARMUP_INTERVAL_MS2);
+  timer2.unref?.();
+  console.log("[chart-warmup] started", { firstDelayMs: FIRST_WARMUP_DELAY_MS2, intervalMs: WARMUP_INTERVAL_MS2 });
+}
+
 // src/services/market-picks-telegram.service.ts
 init_telegram_notification_service();
 var KST_OFFSET_MS2 = 9 * 60 * 6e4;
@@ -90758,6 +91918,8 @@ function round10(value2) {
   return Number(value2.toFixed(digits));
 }
 var CRYPTO_AUTO_PILOT_TICK_TIMEOUT_MS = 9e4;
+var CRYPTO_AUTO_PILOT_EXIT_STATE_TIMEOUT_MS = 45e3;
+var CRYPTO_AUTO_PILOT_STATE_CACHE_TTL_MS = 15e3;
 var CRYPTO_AUTO_PILOT_HTTP_TIMEOUT_MS = 1e4;
 var CRYPTO_AUTO_PILOT_LANE_TIMEOUT_MS = 2e4;
 async function withTimeout(work, timeoutMs, code) {
@@ -90969,7 +92131,8 @@ var CRYPTO_AUTO_PILOT_PLAN_MARKER = "CRYPTO_PILOT_CLOSED_CANDLE_ONLY";
 var plansCreatedToday = (plans, nowMs) => plans.filter((plan) => plan.strategyId === CRYPTO_AUTO_PILOT_STRATEGY_ID && (plan.signalReasons ?? []).includes(CRYPTO_AUTO_PILOT_PLAN_MARKER) && pilotAttempted(plan) && kstDayKey2(plan.createdAt) === kstDayKey2(nowMs)).length;
 async function runCryptoAutoPilotTick(input) {
   const nowMs = input.nowMs ?? Date.now();
-  const policy = await input.repository.getPolicy(input.userId);
+  const shared = input.readState ? await input.readState() : null;
+  const policy = shared?.policy ?? await input.repository.getPolicy(input.userId);
   const arm = normalizeCryptoLiveArm(policy?.cryptoLiveArm ?? null, new Date(nowMs));
   if (!arm || Date.parse(arm.expiresAt) <= nowMs) return { status: "NO_ARM", attempts: [] };
   if (policy.emergencyStopped || policy.newEntriesStopped || await input.repository.getGlobalEmergencyStop()) {
@@ -90985,9 +92148,12 @@ async function runCryptoAutoPilotTick(input) {
     userId: input.userId,
     nowMs,
     price: input.spotPrice,
-    notify: input.notify
+    notify: input.notify,
+    readState: input.readState,
+    invalidateState: input.invalidateState
   });
   if (exitGuard.status === "EXIT_REQUESTED" || exitGuard.status === "EXIT_FAILED") {
+    input.invalidateState?.();
     return {
       status: "ORDERED",
       reason: `SPOT_EXIT:${exitGuard.exits[0]?.reason ?? "UNKNOWN"}`,
@@ -90998,7 +92164,7 @@ async function runCryptoAutoPilotTick(input) {
       }))
     };
   }
-  const plans = await input.repository.listPlans(input.userId);
+  const plans = shared?.plans ?? await input.repository.listPlans(input.userId);
   if (plansCreatedToday(plans, nowMs) >= CRYPTO_AUTO_PILOT_MAX_PLANS_PER_DAY) {
     return { status: "BLOCKED", reason: "CRYPTO_PILOT_DAILY_PLAN_LIMIT", attempts: [] };
   }
@@ -91180,6 +92346,50 @@ async function runCryptoAutoPilotTick(input) {
   }
   return { status: attempts.some((row5) => row5.outcome.startsWith("ERROR")) ? "BLOCKED" : "NO_SIGNAL", attempts };
 }
+function createSingleFlightGuard(input) {
+  const clock = input.now ?? Date.now;
+  let active = false;
+  let startedAt = 0;
+  let attempt = 0;
+  let lastSkipLogAt = -Infinity;
+  const staleLockMs = input.timeoutMs * 2;
+  const invoke = async () => {
+    if (active) {
+      const elapsed = clock() - startedAt;
+      if (elapsed < staleLockMs) {
+        const interval = input.skipLogIntervalMs ?? 0;
+        if (interval <= 0 || clock() - lastSkipLogAt >= interval) {
+          lastSkipLogAt = clock();
+          input.log(input.skipMessage ?? `${input.label} skipped`, {
+            reason: "STILL_RUNNING",
+            elapsedMs: elapsed
+          });
+        }
+        return;
+      }
+      input.log(input.abortedMessage ?? `${input.label} hung aborted`, {
+        kind: input.label,
+        elapsedMs: elapsed,
+        code: "CRYPTO_AUTO_PILOT_HUNG_ABORTED",
+        budgetMs: input.timeoutMs
+      });
+      active = false;
+    }
+    active = true;
+    startedAt = clock();
+    const current = ++attempt;
+    try {
+      await input.run();
+    } catch (error) {
+      input.log(input.failedMessage ?? `${input.label} failed`, {
+        error: error instanceof Error ? error.message.split(":")[0] : "UNKNOWN"
+      });
+    } finally {
+      if (attempt === current) active = false;
+    }
+  };
+  return { invoke, isActive: () => active };
+}
 async function startCryptoAutoPilot(input) {
   const log = input.log ?? ((message, detail) => console.log(
     `[crypto-auto-pilot] ${message}`,
@@ -91191,7 +92401,6 @@ async function startCryptoAutoPilot(input) {
     prepareBitgetAccount: prepareBitgetAccount2
   } = await Promise.resolve().then(() => (init_trade_exchange_adapters_service(), trade_exchange_adapters_service_exports));
   const { decryptTradingCredentials: decryptTradingCredentials2 } = await Promise.resolve().then(() => (init_trade_credential_vault_service(), trade_credential_vault_service_exports));
-  let running = false;
   const notify = async (event2) => {
     const { deliverCryptoPilotAlert: deliverCryptoPilotAlert2 } = await Promise.resolve().then(() => (init_crypto_pilot_alert_service(), crypto_pilot_alert_service_exports));
     const result2 = await deliverCryptoPilotAlert2(event2);
@@ -91205,6 +92414,14 @@ async function startCryptoAutoPilot(input) {
       });
     }
   };
+  const stateReaders = /* @__PURE__ */ new Map();
+  const stateReaderFor = (userId, repository) => {
+    const existing = stateReaders.get(userId);
+    if (existing) return existing;
+    const created = createCryptoPilotStateReader({ repository, userId });
+    stateReaders.set(userId, created);
+    return created;
+  };
   const runTickOnce = async () => {
     const fx = await readKrwPerUsdt();
     for (const userId of input.userIds) {
@@ -91212,11 +92429,14 @@ async function startCryptoAutoPilot(input) {
         const repository = input.repositoryFor?.(userId) ?? createServiceRoleTradingRepository2(userId);
         const automation = new TradeAutomationService(repository);
         const execution = new TradeExecutionService(repository);
+        const state2 = stateReaderFor(userId, repository);
         const result2 = await runCryptoAutoPilotTick({
           repository,
           automation,
           execution,
           userId,
+          readState: state2.read,
+          invalidateState: state2.invalidate,
           spotPrice: async (symbol2) => {
             const ticker = await readUpbitPrice(symbol2);
             if (ticker !== null) return ticker;
@@ -91252,6 +92472,7 @@ async function startCryptoAutoPilot(input) {
           contractRules: readBitgetContractRules,
           notify
         });
+        if (result2.status === "ORDERED") state2.invalidate();
         if (result2.status !== "NO_ARM") log(result2.status, { userId: userId.slice(0, 8), result: result2 });
       } catch (error) {
         log("tick failed", {
@@ -91261,74 +92482,20 @@ async function startCryptoAutoPilot(input) {
       }
     }
   };
-  const hungOverBudget = { tick: 0, exit: 0 };
-  const runWithBudget = async (label, body, onSettled) => {
-    const startedAt = Date.now();
-    let released = false;
-    const release = () => {
-      if (released) return;
-      released = true;
-      onSettled();
-    };
-    const work = body();
-    work.catch(() => {
-    });
-    let watchdog;
-    const overBudget = new Promise((resolve21) => {
-      watchdog = setTimeout(() => resolve21("OVER_BUDGET"), CRYPTO_AUTO_PILOT_TICK_TIMEOUT_MS);
-      watchdog.unref?.();
-    });
-    const settled = work.then(() => "SETTLED", () => "FAILED");
-    try {
-      const outcome = await Promise.race([settled, overBudget]);
-      if (outcome === "OVER_BUDGET") {
-        hungOverBudget[label] += 1;
-        log("tick over budget", {
-          kind: label,
-          elapsedMs: Date.now() - startedAt,
-          budgetMs: CRYPTO_AUTO_PILOT_TICK_TIMEOUT_MS,
-          consecutive: hungOverBudget[label]
-        });
-        if (hungOverBudget[label] >= 2) {
-          log("tick hung aborted", {
-            kind: label,
-            elapsedMs: Date.now() - startedAt,
-            code: "CRYPTO_AUTO_PILOT_HUNG_ABORTED",
-            consecutive: hungOverBudget[label]
-          });
-          hungOverBudget[label] = 0;
-          release();
-        }
-        return;
-      }
-      hungOverBudget[label] = 0;
-      if (outcome === "FAILED") {
-        const error = await work.then(() => null, (reason) => reason);
-        log("tick failed", {
-          kind: label,
-          error: error instanceof Error ? error.message.split(":")[0] : "UNKNOWN"
-        });
-      }
-    } finally {
-      if (watchdog) clearTimeout(watchdog);
-      void work.finally(release).catch(() => {
-      });
-    }
-  };
-  const tick = async () => {
-    if (running) {
-      log("tick skipped", { kind: "tick", reason: "STILL_RUNNING" });
-      return;
-    }
-    running = true;
-    await runWithBudget("tick", runTickOnce, () => {
-      running = false;
-    });
-  };
+  const tickTimeoutMs = Number.isFinite(input.tickTimeoutMs) && Number(input.tickTimeoutMs) > 0 ? Number(input.tickTimeoutMs) : CRYPTO_AUTO_PILOT_TICK_TIMEOUT_MS;
+  const tickGuard = createSingleFlightGuard({
+    label: "tick",
+    timeoutMs: tickTimeoutMs,
+    log,
+    run: runTickOnce,
+    skipMessage: "tick skipped",
+    failedMessage: "tick failed",
+    abortedMessage: "tick hung aborted"
+  });
+  const tick = () => tickGuard.invoke();
   await tick();
   const timer2 = setInterval(tick, input.intervalMs ?? CRYPTO_AUTO_PILOT_INTERVAL_MS);
   timer2.unref?.();
-  let exitRunning = false;
   let exitTicks = 0;
   const exitBody = async () => {
     for (const userId of input.userIds) {
@@ -91336,11 +92503,14 @@ async function startCryptoAutoPilot(input) {
         const repository = input.repositoryFor?.(userId) ?? createServiceRoleTradingRepository2(userId);
         const automation = new TradeAutomationService(repository);
         const execution = new TradeExecutionService(repository);
+        const state2 = stateReaderFor(userId, repository);
         const result2 = await runCryptoSpotExitGuard({
           repository,
           automation,
           execution,
           userId,
+          readState: state2.read,
+          invalidateState: state2.invalidate,
           price: async (symbol2) => {
             const ticker = await readUpbitPrice(symbol2);
             if (ticker !== null) return ticker;
@@ -91369,16 +92539,17 @@ async function startCryptoAutoPilot(input) {
       }
     }
   };
-  const exitTick = async () => {
-    if (exitRunning) {
-      log("exit tick skipped", { reason: "STILL_RUNNING" });
-      return;
-    }
-    exitRunning = true;
-    await runWithBudget("exit", exitBody, () => {
-      exitRunning = false;
-    });
-  };
+  const exitGuard = createSingleFlightGuard({
+    label: "exit",
+    timeoutMs: tickTimeoutMs,
+    log,
+    run: exitBody,
+    skipMessage: "exit tick skipped",
+    failedMessage: "exit tick failed",
+    abortedMessage: "exit tick hung aborted",
+    skipLogIntervalMs: 5 * 6e4
+  });
+  const exitTick = () => exitGuard.invoke();
   const exitIntervalMs = input.exitIntervalMs ?? CRYPTO_AUTO_PILOT_EXIT_INTERVAL_MS;
   const exitTimer = setInterval(() => {
     exitTicks += 1;
@@ -91389,13 +92560,50 @@ async function startCryptoAutoPilot(input) {
   void exitTick();
   return timer2;
 }
+function createCryptoPilotStateReader(input) {
+  const ttlMs = input.ttlMs ?? CRYPTO_AUTO_PILOT_STATE_CACHE_TTL_MS;
+  const timeoutMs = input.timeoutMs ?? CRYPTO_AUTO_PILOT_EXIT_STATE_TIMEOUT_MS;
+  const clock = input.now ?? Date.now;
+  let cached2 = null;
+  let inflight = null;
+  const read = async () => {
+    if (cached2 && ttlMs > 0 && clock() - cached2.atMs < ttlMs) return cached2.value;
+    if (inflight) return inflight;
+    const request = (async () => {
+      const [plans, orders, policy] = await Promise.all([
+        withTimeout(input.repository.listPlans(input.userId), timeoutMs, "CRYPTO_PILOT_EXIT_STATE_TIMEOUT"),
+        withTimeout(input.repository.listOrders(input.userId), timeoutMs, "CRYPTO_PILOT_EXIT_STATE_TIMEOUT"),
+        withTimeout(input.repository.getPolicy(input.userId), timeoutMs, "CRYPTO_PILOT_EXIT_STATE_TIMEOUT")
+      ]);
+      const value2 = { plans, orders, policy };
+      cached2 = { atMs: clock(), value: value2 };
+      return value2;
+    })();
+    inflight = request;
+    try {
+      return await request;
+    } finally {
+      if (inflight === request) inflight = null;
+    }
+  };
+  return {
+    read,
+    peek: () => cached2?.value ?? null,
+    invalidate: () => {
+      cached2 = null;
+    }
+  };
+}
 async function runCryptoSpotExitGuard(input) {
   const nowMs = input.nowMs ?? Date.now();
-  const [plans, orders, policy] = await Promise.all([
-    input.repository.listPlans(input.userId),
-    input.repository.listOrders(input.userId),
-    input.repository.getPolicy(input.userId)
-  ]);
+  const { plans, orders, policy } = input.readState ? await input.readState() : await (async () => {
+    const [plans2, orders2, policy2] = await Promise.all([
+      withTimeout(input.repository.listPlans(input.userId), CRYPTO_AUTO_PILOT_EXIT_STATE_TIMEOUT_MS, "CRYPTO_PILOT_EXIT_STATE_TIMEOUT"),
+      withTimeout(input.repository.listOrders(input.userId), CRYPTO_AUTO_PILOT_EXIT_STATE_TIMEOUT_MS, "CRYPTO_PILOT_EXIT_STATE_TIMEOUT"),
+      withTimeout(input.repository.getPolicy(input.userId), CRYPTO_AUTO_PILOT_EXIT_STATE_TIMEOUT_MS, "CRYPTO_PILOT_EXIT_STATE_TIMEOUT")
+    ]);
+    return { plans: plans2, orders: orders2, policy: policy2 };
+  })();
   const pilotPlans = plans.filter((plan) => plan.strategyId === CRYPTO_AUTO_PILOT_STRATEGY_ID && (plan.signalReasons ?? []).includes(CRYPTO_AUTO_PILOT_PLAN_MARKER) && plan.exchange === "upbit" && plan.accountMode === "live" && plan.side === "buy" && plan.reduceOnly !== true);
   const exits = [];
   let openCount = 0;
@@ -91505,6 +92713,7 @@ async function runCryptoSpotExitGuard(input) {
     };
     try {
       const created = await input.automation.createPlan(input.userId, exitInput, policy, false);
+      if (created.plan) input.invalidateState?.();
       if (!created.plan) {
         const codes = (created.decision.blockCodes ?? []).join(",") || "PLAN_BLOCKED";
         exits.push({
@@ -91552,6 +92761,7 @@ async function runCryptoSpotExitGuard(input) {
       }
       const { order } = await input.automation.createOrder(input.userId, submitted);
       const executed = await input.execution.execute(input.userId, submitted, order);
+      input.invalidateState?.();
       exits.push({
         symbol: plan.symbol,
         side: "sell",
@@ -96220,9 +97430,14 @@ app.get("/health", (_req, res) => {
   res.setHeader("Cache-Control", "no-store, max-age=0");
   res.json(healthPayload("/health"));
 });
-app.get("/api/health", (_req, res) => {
+app.get("/api/health", (req2, res) => {
   res.setHeader("Cache-Control", "no-store, max-age=0");
-  res.json(healthPayload("/api/health"));
+  const payload2 = healthPayload("/api/health");
+  if (req2.query.diagnostics === "1") {
+    res.json({ ...payload2, providerAdmission: processWideProviderAdmission.snapshot() });
+    return;
+  }
+  res.json(payload2);
 });
 app.use("/api/paper-journal", rejectPaperJournalQueryIdentity);
 app.use("/api", routes_default);
@@ -96370,6 +97585,7 @@ app.listen(
       startPriceAlertMonitor();
       startTradeRecoveryWorker();
       startMarketBoardWarmup();
+      startChartWarmup();
       startMarketPicksTelegram();
       startMemberAutoTradingBackgroundWorker();
       if (process.env.CRYPTO_AUTO_PILOT_ENABLED === "true") {

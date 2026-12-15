@@ -91,3 +91,16 @@ test('수급: 비트겟 공개 롱/숏 비중과 국내 수급 응답을 읽는�
   assert.equal(extractKrFlow({ available: false, rows: [] }), null);
   assert.equal(extractFuturesFlow({}), null);
 });
+
+test('요약: 제목을 반복하는 제공처 설명은 버리고, 실제 설명만 남긴다', () => {
+  const bundle = collectRecentMarketEvidence({
+    nowMs: NOW,
+    news: [
+      { title: '오늘 뉴스', url: 'https://example.com/a', publishedAt: '2026-12-15T01:00:00.000Z', summary: '오늘 뉴스 - 예시' },
+      { title: '두 번째 뉴스', url: 'https://example.com/b', publishedAt: '2026-12-15T02:00:00.000Z', description: '회사가 신규 계약을 수주했다고 밝혔습니다.' },
+    ],
+    disclosures: [],
+  });
+  assert.equal(bundle.news.find((item) => item.title === '오늘 뉴스')?.summary, null);
+  assert.match(bundle.news.find((item) => item.title === '두 번째 뉴스')?.summary ?? '', /신규 계약/);
+});

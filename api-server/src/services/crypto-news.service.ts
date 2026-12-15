@@ -20,6 +20,8 @@ export type CryptoCommunityItem = {
   url: string;
   source: string;
   publishedAt: string;
+  /** 제공처 설명/게시물 본문. 제목 반복이거나 없으면 null. */
+  summary: string | null;
 };
 
 type SourceResult = {
@@ -85,6 +87,22 @@ function xmlTag(block: string, tag: string): string {
   return decodeXml(match[1]).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
+function cleanSummary(raw: string, title: string, source: string): string | null {
+  const text = decodeXml(String(raw ?? ''))
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!text) return null;
+  let rest = text;
+  for (const part of [title, source]) {
+    if (part && rest.includes(part)) rest = rest.split(part).join(' ');
+  }
+  rest = rest.replace(/\s+/g, ' ').trim();
+  if (rest.length < 12) return null;
+  if (rest.toLowerCase() === title.trim().toLowerCase()) return null;
+  return rest.slice(0, 400);
+}
+
 function textMatchesToken(text: string, token: string): boolean {
   const lower = text.toLowerCase();
   const aliases = COIN_ALIASES[token] ?? [];
@@ -148,7 +166,7 @@ async function fetchGoogleNews(token: string, fromMs: number, untilMs: number): 
     if (!title || !/^https?:\/\//i.test(link)) continue;
     if (!textMatchesToken(title, token)) continue;
     if (!withinWindow(publishedAt, fromMs, untilMs)) continue;
-    items.push({ kind: 'news', title, url: link, source, publishedAt });
+    items.push({ kind: 'news', title, url: link, source, publishedAt, summary: cleanSummary(xmlTag(block, 'description'), title, source) });
   }
   return items;
 }
@@ -163,7 +181,7 @@ async function fetchCointelegraph(token: string, fromMs: number, untilMs: number
     if (!title || !/^https?:\/\//i.test(link)) continue;
     if (!textMatchesToken(title, token)) continue;
     if (!withinWindow(publishedAt, fromMs, untilMs)) continue;
-    items.push({ kind: 'news', title, url: link, source: 'Cointelegraph', publishedAt });
+    items.push({ kind: 'news', title, url: link, source: 'Cointelegraph', publishedAt, summary: cleanSummary(xmlTag(block, 'description'), title, 'Cointelegraph') });
   }
   return items;
 }
@@ -189,7 +207,7 @@ async function fetchBingNews(token: string, fromMs: number, untilMs: number): Pr
         if (/^https?:\/\//i.test(decoded)) link = decoded;
       } catch { /* 원문 링크를 못 꺼내면 원래 링크를 쓴다 */ }
     }
-    items.push({ kind: 'news', title, url: link, source, publishedAt });
+    items.push({ kind: 'news', title, url: link, source, publishedAt, summary: cleanSummary(xmlTag(block, 'description'), title, source) });
   }
   return items;
 }
@@ -224,6 +242,7 @@ async function fetchBluesky(token: string, fromMs: number, untilMs: number): Pro
       url: link,
       source: handle ? `@${handle} · Bluesky` : 'Bluesky',
       publishedAt: new Date(iso).toISOString(),
+      summary: text.length > title.length ? text.slice(0, 400) : null,
     });
   }
   return items;

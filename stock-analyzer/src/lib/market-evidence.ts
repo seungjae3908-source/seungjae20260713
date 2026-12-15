@@ -17,6 +17,8 @@ export type EvidenceItem = {
   source: string | null;
   atMs: number;
   dateLabel: string;
+  /** 제공처가 함께 준 짧은 설명. 제목을 그대로 반복하거나 없으면 null. */
+  summary: string | null;
 };
 
 export type EvidenceBundle = {
@@ -119,6 +121,23 @@ function urlOf(value: unknown): string | null {
   return /^https?:\/\//i.test(trimmed) ? trimmed : null;
 }
 
+/**
+ * 제공처 요약 — 제목을 그대로 반복하는 값(Google News RSS description 등)은 버린다.
+ * 남는 설명이 없으면 null 을 돌려주고, 화면은 원문 링크만 안내한다(요약을 지어내지 않는다).
+ */
+function summaryOf(row: Record<string, unknown>, title: string): string | null {
+  const raw = textOf(row.summary) ?? textOf(row.description) ?? textOf(row.abstract) ?? textOf(row.snippet);
+  if (!raw) return null;
+  const cleaned = raw.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return null;
+  const compact = (value: string) => value.replace(/\s+/g, ' ').trim().toLowerCase();
+  const titleKey = compact(title);
+  const cleanedKey = compact(cleaned);
+  if (cleanedKey === titleKey || cleanedKey.includes(titleKey)) return null;
+  if (titleKey.includes(cleanedKey)) return null;
+  return cleaned;
+}
+
 function asRows(value: unknown): Array<Record<string, unknown>> {
   return Array.isArray(value) ? value.filter((row): row is Record<string, unknown> => Boolean(row) && typeof row === 'object') : [];
 }
@@ -163,7 +182,7 @@ export function collectRecentMarketEvidence(input: {
       const dedupeKey = `${url ?? ''}|${title}`;
       if (seen.has(dedupeKey)) continue;
       seen.add(dedupeKey);
-      items.push({ kind, title, url, source, atMs, dateLabel: kstShortLabel(atMs) });
+      items.push({ kind, title, url, source, atMs, dateLabel: kstShortLabel(atMs), summary: summaryOf(row, title) });
     }
     items.sort((left, right) => right.atMs - left.atMs);
     return items;

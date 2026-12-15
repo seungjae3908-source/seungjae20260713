@@ -25,7 +25,6 @@ import {
   formatChartPercent,
   formatChartPrice,
   latestCandleSourceTimeMs,
-  marketDisclaimer,
   type ChartDataStatus,
 } from '@/lib/chart-display';
 import { summarizeChartForBoard, type ChartBoardSignal, type ChartBoardSummary } from '@/lib/chart-summary';
@@ -52,8 +51,6 @@ import {
   directionSignalTone,
   directionTrendNote,
   directionTrendTone,
-  directionVerdictLabel,
-  directionVerdictTone,
   type TradeDirection,
 } from '@/lib/chart-direction';
 import { buildComprehensiveOpinion } from '@/lib/chart-comprehensive-opinion';
@@ -2033,6 +2030,174 @@ export function TradingConsole({
  */
 const CONSOLE_SPEAKER = 'AI';
 
+/**
+ * 문장 끝(마침표·물음표·느낌표) 뒤에서 줄을 나눈다.
+ * 부가설명이 한 줄로 이어지면 읽기 어려워 4시장 모두 같은 규칙으로 줄바꿈한다.
+ */
+function sentenceLines(text: string): string[] {
+  const source = String(text ?? '').trim();
+  if (!source) return [''];
+  const lines: string[] = [];
+  let start = 0;
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index];
+    if (char !== '.' && char !== '!' && char !== '?') continue;
+    const next = source[index + 1] ?? '';
+    if (next !== '' && !/\s/.test(next)) continue; // 소수점(0.041)은 자르지 않는다
+    const piece = source.slice(start, index + 1).trim();
+    if (piece) lines.push(piece);
+    start = index + 1;
+  }
+  const tail = source.slice(start).trim();
+  if (tail) lines.push(tail);
+  return lines.length > 0 ? lines : [source];
+}
+
+/** 값 옆에 첫 문장을 붙이고, 마침표 뒤 문장은 새 줄로 표시한다. */
+function ReadText({ text }: { text: string }) {
+  const lines = sentenceLines(text);
+  return (
+    <>
+      {lines.map((line, index) => (
+        <span key={index} style={{ display: index === 0 ? 'inline' : 'block', marginTop: index === 0 ? 0 : 2 }}>
+          {line}
+        </span>
+      ))}
+    </>
+  );
+}
+
+/** 공시·뉴스 목록을 화면 중앙 팝업으로 보여준다. 항목을 누르면 요약, 원문 보기로 이동. */
+function EvidenceModal({
+  market,
+  open,
+  onClose,
+  loading,
+  failed,
+  disclosures,
+  news,
+}: {
+  market: AnalysisMarket;
+  open: boolean;
+  onClose: () => void;
+  loading: boolean;
+  failed: boolean;
+  disclosures: EvidenceBundle['disclosures'];
+  news: EvidenceBundle['news'];
+}) {
+  const [selected, setSelected] = useState<string | null>(null);
+  useEffect(() => { if (open) setSelected(null); }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+  if (!open || typeof document === 'undefined') return null;
+  const isCoin = market === 'UPBIT' || market === 'BITGET';
+  const rows = [
+    ...disclosures.map((item, index) => ({ key: `d:${item.atMs}:${index}`, item, kindLabel: '공시' })),
+    ...news.map((item, index) => ({ key: `n:${item.atMs}:${index}`, item, kindLabel: isCoin ? '뉴스·소셜' : '뉴스' })),
+  ];
+  return createPortal(
+    <div
+      role="presentation"
+      data-testid="evidence-modal-overlay"
+      onClick={onClose}
+      style={{
+        position: 'fixed', inset: 0, zIndex: 95, background: 'rgba(4,6,10,0.72)',
+        display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 12,
+      }}
+    >
+      <div
+        data-testid="evidence-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="관련 소식"
+        onClick={(event) => event.stopPropagation()}
+        style={{
+          width: '100%', maxWidth: 420, maxHeight: '78vh', overflowY: 'auto',
+          border: `1px solid ${PIXEL.line}`, background: PIXEL.panel, color: PIXEL.text,
+          fontFamily: PIXEL_MONO, fontSize: 10.5,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '7px 10px', borderBottom: `1px solid ${PIXEL.line}`, background: PIXEL.shell }}>
+          <strong style={{ fontSize: 11, color: PIXEL.gold }}>
+            {isCoin ? '관련 뉴스 · 공개 소셜' : '관련공시 · 관련뉴스'} · 최신 3일
+          </strong>
+          <button
+            type="button"
+            data-testid="evidence-modal-close"
+            onClick={onClose}
+            style={{
+              minHeight: 24, padding: '0 8px', cursor: 'pointer',
+              border: `1px solid ${PIXEL.line}`, background: PIXEL.bg, color: PIXEL.text,
+              fontFamily: PIXEL_SANS, fontSize: 10.5,
+            }}
+          >
+            닫기
+          </button>
+        </div>
+        <div style={{ padding: 8, display: 'grid', gap: 6 }}>
+          {rows.length === 0 ? (
+            <p data-testid="evidence-modal-empty" style={{ margin: 0, padding: '8px 4px', textAlign: 'center', color: PIXEL.textMuted }}>
+              {loading
+                ? '최근 3일 관련 소식을 불러오는 중입니다.'
+                : failed
+                  ? '최근 3일 관련 소식을 불러오지 못했습니다.'
+                  : isCoin
+                    ? '최근 3일 이내 관련 뉴스·소셜 소식이 없습니다.'
+                    : '최근 3일 이내 관련 공시·뉴스가 없습니다.'}
+            </p>
+          ) : rows.map(({ key, item, kindLabel }) => {
+            const active = selected === key;
+            return (
+              <div key={key} style={{ border: `1px solid ${PIXEL.line}`, background: PIXEL.bg }}>
+                <button
+                  type="button"
+                  data-testid="evidence-modal-item"
+                  aria-expanded={active}
+                  onClick={() => setSelected(active ? null : key)}
+                  style={{
+                    width: '100%', textAlign: 'left', padding: '6px 8px', cursor: 'pointer',
+                    border: 'none', background: 'transparent', color: PIXEL.text,
+                    fontFamily: PIXEL_MONO, fontSize: 10.5, lineHeight: 1.55, wordBreak: 'break-word',
+                  }}
+                >
+                  <span style={{ color: PIXEL.gold, marginRight: 6 }}>{kindLabel}</span>
+                  {item.title}
+                  <span style={{ color: PIXEL.textMuted }}> · {item.dateLabel} · {item.source}</span>
+                </button>
+                {active ? (
+                  <div data-testid="evidence-modal-summary" style={{ padding: '6px 8px', borderTop: `1px solid ${PIXEL.line}`, color: PIXEL.textMuted, lineHeight: 1.6 }}>
+                    <p style={{ margin: 0, color: PIXEL.text }}>
+                      {item.summary
+                        ? <ReadText text={item.summary} />
+                        : '제공처가 별도 요약을 주지 않아 제목·출처만 표시합니다. 세부 내용은 원문에서 확인하세요.'}
+                    </p>
+                    {item.url ? (
+                      <a
+                        data-testid="evidence-modal-link"
+                        href={item.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ display: 'inline-block', marginTop: 6, color: PIXEL.gold, textDecoration: 'underline' }}
+                      >
+                        원문 보기 →
+                      </a>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 function LiveAgentConsole({
   market,
   lines,
@@ -2116,6 +2281,9 @@ function LiveAgentConsole({
     direction,
   }), [market, timeframeLabel, summary, rows, currentPrice, holding, externalEvidence, direction]);
 
+  const [evidenceOpen, setEvidenceOpen] = useState(false);
+  const closeEvidence = () => setEvidenceOpen(false);
+
   const scrollRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const node = scrollRef.current;
@@ -2163,7 +2331,7 @@ function LiveAgentConsole({
         )}
         bodyStyle={{ padding: 0 }}
       >
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', justifyContent: 'center', padding: '5px 8px', borderBottom: `1px solid ${PIXEL.line}`, fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted, textAlign: 'center' }}>
+        <div data-testid="agent-status-box" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', justifyContent: 'center', margin: '10px 10px 0', padding: '6px 8px', border: `1px solid ${PIXEL.line}`, background: PIXEL.bg, fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted, textAlign: 'center' }}>
           <span style={{ color: PIXEL.text }}>{direction === 'short' ? `숏 전용 · ${contextLabel}` : contextLabel}</span>
           {summary ? (
             <span>
@@ -2219,113 +2387,51 @@ function LiveAgentConsole({
               wordBreak: 'break-word',
             }}
           >
-            {opinion.headline}
+            {sentenceLines(opinion.headline).map((line, index) => (
+              <span key={index} style={{ display: 'block' }}>{line}</span>
+            ))}
           </p>
           {(opinion.lines.length > 0 || opinion.holdingLines.length > 0) ? (
-            <ul data-testid="comprehensive-opinion-lines" style={{ listStyle: 'none', margin: '6px 0 0', padding: 0, border: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt }}>
-              {opinion.lines.map((line) => (
-                <li key={line.key} data-testid={`opinion-line-${line.key}`} style={{ padding: '5px 8px', borderBottom: `1px solid ${PIXEL.line}`, textAlign: 'center' }}>
-                  <p style={{ margin: 0, fontSize: 9.5, letterSpacing: '0.04em', color: PIXEL.textMuted }}>{line.label}</p>
-                  <p style={{ margin: '1px 0 0', wordBreak: 'break-word' }}>
-                    <span style={{ color: directionColor(line.tone), fontWeight: 700, marginRight: 6, fontVariantNumeric: 'tabular-nums' }}>{line.value}</span>
-                    <span style={{ color: PIXEL.textMuted }}>{line.read}</span>
-                  </p>
-                </li>
-              ))}
+            <ul data-testid="comprehensive-opinion-lines" style={{ listStyle: 'none', margin: '6px 0 0', padding: 0, border: `1px solid ${PIXEL.line}`, background: PIXEL.bg }}>
+              {opinion.lines.map((line) => {
+                const clickable = line.key === 'newsDisclosure';
+                const body = (
+                  <>
+                    <p style={{ margin: 0, fontSize: 9.5, letterSpacing: '0.04em', color: clickable ? PIXEL.gold : PIXEL.textMuted }}>
+                      {line.label}{clickable ? ' · 눌러서 보기' : ''}
+                    </p>
+                    <p style={{ margin: '1px 0 0', wordBreak: 'break-word' }}>
+                      <span style={{ color: directionColor(line.tone), fontWeight: 700, marginRight: 6, fontVariantNumeric: 'tabular-nums' }}>{line.value}</span>
+                      <span style={{ color: PIXEL.textMuted }}><ReadText text={line.read} /></span>
+                    </p>
+                  </>
+                );
+                return (
+                  <li key={line.key} data-testid={`opinion-line-${line.key}`} style={{ padding: '5px 8px', borderBottom: `1px solid ${PIXEL.line}`, textAlign: 'center' }}>
+                    {clickable ? (
+                      <button
+                        type="button"
+                        data-testid="opinion-evidence-open"
+                        onClick={() => setEvidenceOpen(true)}
+                        style={{ width: '100%', display: 'block', padding: 0, border: 'none', background: 'transparent', color: 'inherit', font: 'inherit', cursor: 'pointer' }}
+                      >
+                        {body}
+                      </button>
+                    ) : body}
+                  </li>
+                );
+              })}
               {opinion.holdingLines.map((line) => (
-                <li key={`holding-${line.key}`} data-testid={`opinion-holding-${line.key}`} style={{ padding: '5px 8px', borderBottom: `1px solid ${PIXEL.line}`, textAlign: 'center', background: PIXEL.bg }}>
+                <li key={`holding-${line.key}`} data-testid={`opinion-holding-${line.key}`} style={{ padding: '5px 8px', borderBottom: `1px solid ${PIXEL.line}`, textAlign: 'center' }}>
                   <p style={{ margin: 0, fontSize: 9.5, letterSpacing: '0.04em', color: PIXEL.gold, fontWeight: 700 }}>{line.label}</p>
                   <p style={{ margin: '1px 0 0', wordBreak: 'break-word' }}>
                     <span style={{ color: directionColor(line.tone), fontWeight: 700, marginRight: 6, fontVariantNumeric: 'tabular-nums' }}>{line.value}</span>
-                    <span style={{ color: PIXEL.textMuted }}>{line.read}</span>
+                    <span style={{ color: PIXEL.textMuted }}><ReadText text={line.read} /></span>
                   </p>
                 </li>
               ))}
             </ul>
           ) : null}
-          <p style={{ margin: '6px 0 0', textAlign: 'center', fontSize: 9, lineHeight: 1.5, color: PIXEL.textMuted }}>{opinion.disclaimer}</p>
-        </div>
-
-        {/* 관련공시·관련뉴스 — 최신 3일 이내만, 누르면 원본 페이지(새 창) */}
-        <div data-testid="recent-evidence" style={{ padding: '6px 10px', borderBottom: `1px solid ${PIXEL.line}`, fontFamily: PIXEL_MONO, fontSize: 10, lineHeight: 1.55, color: PIXEL.textMuted }}>
-          <p style={{ margin: 0, textAlign: 'center', fontSize: 9.5, letterSpacing: '0.04em', color: PIXEL.gold, fontWeight: 700 }}>
-            {market === 'UPBIT' || market === 'BITGET' ? '관련뉴스 · 공개 소셜' : '관련공시 · 관련뉴스'}{' '}
-            <span style={{ fontWeight: 400, color: PIXEL.textMuted }}>
-              {market === 'UPBIT' || market === 'BITGET' ? '· 최신 3일 · Google News + Bluesky' : '· 최신 3일'}
-            </span>
-          </p>
-          {!newsEvidence.supported ? (
-            <p style={{ margin: '4px 0 0', textAlign: 'center', color: PIXEL.textMuted }}>
-              {market === 'UPBIT' || market === 'BITGET'
-                ? '최근 3일 이내 관련 뉴스·소셜 소식이 없습니다.'
-                : '이 시장은 공시·뉴스 제공처가 연결되어 있지 않습니다.'}
-            </p>
-          ) : newsEvidence.news.length === 0 && newsEvidence.disclosures.length === 0 ? (
-            <p style={{ margin: '4px 0 0', textAlign: 'center', color: PIXEL.textMuted }}>
-              {newsEvidence.loading
-                ? '최근 3일 관련 소식을 불러오는 중입니다.'
-                : newsEvidence.failed
-                  ? '최근 3일 관련 소식을 불러오지 못했습니다.'
-                  : market === 'UPBIT' || market === 'BITGET'
-                    ? '최근 3일 이내 관련 뉴스·소셜 소식이 없습니다.'
-                    : '최근 3일 이내 관련 공시·뉴스가 없습니다.'}
-            </p>
-          ) : (
-            <div style={{ display: 'grid', gap: 4, marginTop: 4 }}>
-              {newsEvidence.disclosures.length > 0 ? (
-                <div data-testid="recent-disclosures">
-                  <p style={{ margin: 0, fontSize: 9.5, color: PIXEL.textMuted }}>공시 {newsEvidence.disclosures.length}건</p>
-                  <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-                    {newsEvidence.disclosures.map((item, index) => (
-                      <li key={`${item.atMs}-${index}`} style={{ padding: '2px 0' }}>
-                        {item.url ? (
-                          <a
-                            data-testid="recent-disclosure-item"
-                            href={item.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            style={{ color: PIXEL.text, textDecoration: 'underline', wordBreak: 'break-word' }}
-                          >
-                            {item.title}
-                          </a>
-                        ) : (
-                          <span data-testid="recent-disclosure-item" style={{ color: PIXEL.text }}>{item.title}</span>
-                        )}
-                        <span> · {item.dateLabel} · {item.source}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-              {newsEvidence.news.length > 0 ? (
-                <div data-testid="recent-news">
-                  <p style={{ margin: 0, fontSize: 9.5, color: PIXEL.textMuted }}>
-                    {market === 'UPBIT' || market === 'BITGET' ? '뉴스·소셜' : '뉴스'} {newsEvidence.news.length}건
-                  </p>
-                  <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-                    {newsEvidence.news.map((item, index) => (
-                      <li key={`${item.atMs}-${index}`} style={{ padding: '2px 0' }}>
-                        {item.url ? (
-                          <a
-                            data-testid="recent-news-item"
-                            href={item.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            style={{ color: PIXEL.text, textDecoration: 'underline', wordBreak: 'break-word' }}
-                          >
-                            {item.title}
-                          </a>
-                        ) : (
-                          <span data-testid="recent-news-item" style={{ color: PIXEL.text }}>{item.title}</span>
-                        )}
-                        <span> · {item.dateLabel} · {item.source}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-            </div>
-          )}
         </div>
 
         <div ref={scrollRef} style={{ maxHeight: 240, overflowY: 'auto' }}>
@@ -2364,6 +2470,15 @@ function LiveAgentConsole({
           )}
         </div>
       </PixelPanel>
+      <EvidenceModal
+        market={market}
+        open={evidenceOpen}
+        onClose={closeEvidence}
+        loading={newsEvidence.loading}
+        failed={newsEvidence.failed}
+        disclosures={newsEvidence.disclosures}
+        news={newsEvidence.news}
+      />
     </div>
   );
 }
@@ -2410,32 +2525,13 @@ function ChartAnalysisPanel({
     : summary.changePercent >= 0 ? PIXEL.green : PIXEL.red;
   // 장 마감 때문에 봉이 오래된 경우를 '오래된 데이터'로 오해하지 않게 구분한다.
   const staleBecauseClosed = session.open === false && (dataStatus === 'stale' || dataStatus === 'delayed');
-  // 전 시간봉 종합판정 — 1·5·15분·1·4시간·일봉을 합쳐 하나로 판정한다.
-  const timeframeVerdict = useMemo(() => aggregateTimeframeVerdict(multiTimeframe), [multiTimeframe]);
-  // 현재 보는 봉의 추세와 다중 시간봉 가중 종합이 다르면 그 이유를 같은 줄에 적는다.
-  // (화면에 '상승 추세'와 '하락 우위'만 나란히 보이면 모순처럼 읽힌다.)
-  const verdictScopeNote = useMemo(() => {
-    const currentSummary = multiTimeframe.find((row) => row.key === timeframe)?.summary ?? null;
-    const base = timeframeVerdict.note;
-    if (!currentSummary || timeframeVerdict.verdict === '판정 불가') return `1분~일봉 가중 종합 · ${base}`;
-    const currentDir = currentSummary.trend === '상승'
-      ? '상승 우위'
-      : currentSummary.trend === '하락' ? '하락 우위' : '중립';
-    if (timeframeVerdict.verdict === '혼조' || timeframeVerdict.verdict === currentDir) {
-      return `1분~일봉 가중 종합 · 현재 ${TIMEFRAME_LABELS[timeframe]} 봉(${currentDir})과 방향이 같습니다 · ${base}`;
-    }
-    const others = multiTimeframe
-      .filter((row) => row.key !== timeframe && row.label != null && row.summary != null && row.summary.trend !== '중립')
-      .map((row) => `${row.label} ${row.summary!.trend}`);
-    return `현재 보는 ${TIMEFRAME_LABELS[timeframe]} 봉은 ${currentSummary.trend}이지만 ${others.length ? others.join(' · ') + ' 등 ' : ''}다른 시간봉까지 긴 봉 가중으로 합치면 ${timeframeVerdict.verdict}입니다 · ${base}`;
-  }, [timeframeVerdict, multiTimeframe, timeframe]);
   const statusLabelText = staleBecauseClosed
     ? '장 마감 기준'
     : chartDataStatusLabel(dataStatus);
   return (
     <div data-testid="office-chart-analysis" style={{ minWidth: 0 }}>
       <PixelPanel
-        title={direction === 'short' ? `실시간분석(숏 전용) · ${laneLabel}` : `실시간분석 · ${laneLabel}`}
+        title={direction === 'short' ? `실시간분석(숏 전용) · ${laneLabel}(${TIMEFRAME_LABELS[timeframe]})` : `실시간분석 · ${laneLabel}(${TIMEFRAME_LABELS[timeframe]})`}
         right={summary
           ? (
             <PixelChip tone={direction === 'short' ? directionSignalTone(summary.signal, 'short') : SIGNAL_TONE[summary.signal]}>
@@ -2456,7 +2552,7 @@ function ChartAnalysisPanel({
           </p>
         ) : (
           <>
-            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'baseline', gap: 8, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted }}>
+            <div data-testid="analysis-status-box" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'baseline', gap: 8, padding: '6px 8px', border: `1px solid ${PIXEL.line}`, background: PIXEL.bg, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted }}>
               <span style={{ color: PIXEL.text }}>{formatAssetLabel(displayName, symbol)}</span>
               {/* 현재가 — 실시간 시세가 있으면 그 값을 쓰고, 없을 때만 마지막 봉 종가를 쓴다. */}
               <span style={{ fontVariantNumeric: 'tabular-nums' }}>현재가 {formatChartPrice(livePrice ?? summary.latestClose, market)}</span>
@@ -2502,26 +2598,6 @@ function ChartAnalysisPanel({
               {!volumeRatioMissing && summary.volumeRatio20 != null ? <span>거래량(20) <span style={{ color: PIXEL.text }}>{ratioText(summary.volumeRatio20)}</span></span> : null}
             </div>
 
-            {/* 전 시간봉 종합판정 — 1분·5분·15분·1시간·4시간·일봉을 합쳐 하나로 판정한다. */}
-            <div data-testid="chart-timeframe-verdict" style={{ marginTop: 8, padding: '8px 10px', border: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontFamily: PIXEL_MONO, fontSize: 10.5 }}>
-              <span style={{ fontSize: 9.5, letterSpacing: '0.04em', color: PIXEL.textMuted }}>{direction === 'short' ? '숏 관점 다중 시간봉 종합 ' : '다중 시간봉 종합 '}<span style={{ color: PIXEL.gold }}>1분~일봉</span></span>
-              <span data-testid="chart-verdict-value" style={{ fontSize: 13, fontWeight: 700, color: direction === 'short'
-                ? directionColor(directionVerdictTone(timeframeVerdict.verdict, 'short'))
-                : timeframeVerdict.tone === 'ok' ? PIXEL.green : timeframeVerdict.tone === 'error' ? PIXEL.red : timeframeVerdict.tone === 'warn' ? PIXEL.gold : PIXEL.textMuted }}>
-                {directionVerdictLabel(timeframeVerdict.verdict, direction)}
-              </span>
-              <span style={{ color: PIXEL.textMuted }}>가중점수 {timeframeVerdict.score >= 0 ? '+' : ''}{timeframeVerdict.score.toFixed(2)}</span>
-              <span style={{ color: PIXEL.textMuted }}>상승 <span style={{ color: PIXEL.green }}>{timeframeVerdict.bullish}</span> · 하락 <span style={{ color: PIXEL.red }}>{timeframeVerdict.bearish}</span> · 중립 {timeframeVerdict.neutral}</span>
-              <span style={{ color: PIXEL.textMuted }}>계산 {timeframeVerdict.used}/{timeframeVerdict.total}봉</span>
-              <span data-testid="chart-verdict-note" style={{ flexBasis: '100%', color: PIXEL.textMuted, fontSize: 9.5 }}>{verdictScopeNote}</span>
-            </div>
-
-            {/* 지금 선택한 봉 기준 분석 — 탭을 누르면 이 블록과 아래 상세 값이 그 봉 기준으로 바뀐다. */}
-            <div data-testid="chart-current-timeframe" style={{ marginTop: 6, fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted, textAlign: 'center' }}>
-              지금 보는 봉: <span style={{ color: PIXEL.gold }}>{TIMEFRAME_LABELS[timeframe]}</span>
-              {summary ? <span> · {direction === 'short' ? '숏 ' : ''}현재 봉 판정: <span style={{ color: PIXEL.text }}>{summary.trend}{direction === 'short' ? `(${directionTrendNote(summary.trend, 'short')})` : ''} · {direction === 'short' ? `숏 신호 ${directionSignalLabel(summary.signal, 'short')}` : `신호 ${SIGNAL_LABEL[summary.signal]}`}</span></span> : null}
-            </div>
-
             {/* 타임프레임별 분석 — 실제로 계산된 봉이 있는 시간봉만 보여준다(없는 칸은 만들지 않는다). */}
             {multiTimeframe.some((row) => row.summary != null) ? (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 6, marginTop: 8 }}>
@@ -2556,18 +2632,13 @@ function ChartAnalysisPanel({
                     <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 9.5, letterSpacing: '0.04em', color: PIXEL.textMuted }}>{read.label}</p>
                     <p style={{ margin: '2px 0 0', minWidth: 0, wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
                       <span style={{ color: read.tone === 'ok' ? PIXEL.green : read.tone === 'error' ? PIXEL.red : read.tone === 'warn' ? PIXEL.gold : PIXEL.text, fontWeight: 700, marginRight: 8 }}>{read.value}</span>
-                      <span style={{ color: PIXEL.textMuted }}>{read.read}</span>
+                      <span style={{ color: PIXEL.textMuted }}><ReadText text={read.read} /></span>
                     </p>
                   </li>
                 ))}
               </ul>
             ) : null}
 
-            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', marginTop: 8, textAlign: 'center' }}>
-              <span style={{ fontFamily: PIXEL_MONO, fontSize: 9.5, lineHeight: 1.6, color: PIXEL.textMuted }}>
-                {marketDisclaimer(market)} 지지·저항은 최근 캔들 기준이고, 수익성(적중률)은 관측 원장으로 검증 중입니다.
-              </span>
-            </div>
           </>
         )}
       </PixelPanel>
