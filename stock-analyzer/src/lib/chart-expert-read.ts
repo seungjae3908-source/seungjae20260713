@@ -185,22 +185,7 @@ export function buildExpertReads(input: {
   });
   }
 
-  // 8) 패턴 --------------------------------------------------------------
-  reads.push({
-    key: 'pattern',
-    label: '가격 패턴',
-    value: summary.pattern ? `${summary.pattern.label} (${summary.pattern.status === 'confirmed' ? '확인' : summary.pattern.status === 'invalidated' ? '무효' : '형성 중'})` : '없음',
-    read: summary.pattern
-      ? summary.pattern.status === 'confirmed'
-        ? `${summary.pattern.label} 패턴이 확인됐고 방향은 ${summary.pattern.bias === 'bullish' ? '상승' : '하락'}입니다. 무효화 기준은 ${price(summary.invalidationReference)}입니다.`
-        : summary.pattern.status === 'invalidated'
-          ? `${summary.pattern.label} 패턴이 무효가 됐습니다. 이 패턴 근거로는 진입하지 않습니다.`
-          : `${summary.pattern.label} 패턴이 형성 중입니다. 완성 전이므로 확정 전 진입은 리스크가 큽니다.`
-      : '최근 캔들에서 이름 붙일 만한 패턴이 잡히지 않았습니다. 지표와 가격 레벨로만 판단합니다.',
-    tone: summary.pattern?.status === 'confirmed' ? (summary.pattern.bias === 'bullish' ? 'ok' : 'error') : 'idle',
-  });
-
-  // 9) 변동성(ATR) -------------------------------------------------------
+  // 8) 변동성(ATR) -------------------------------------------------------
   const atrPercent = finite(atr14) && summary.latestClose > 0 ? (atr14 / summary.latestClose) * 100 : null;
   if (finite(atrPercent)) {
   reads.push({
@@ -216,14 +201,6 @@ export function buildExpertReads(input: {
   });
   }
 
-  // 10) 봉 흐름 — 값이 있으면 항상 남긴다 --------------------------------
-  reads.push({
-    key: 'bars',
-    label: '봉 흐름',
-    value: `완료 ${summary.closedCandles}봉 · 직전 봉 대비 ${formatChartPercent(summary.changePercent)}`,
-    read: `현재 ${timeframeLabel} 봉 기준으로 계산했습니다. 완료 봉 ${summary.closedCandles}개를 지표 기간(RSI14·거래량20)에 맞춰 씁니다.`,
-    tone: summary.changePercent == null ? 'idle' : summary.changePercent >= 0 ? 'ok' : 'error',
-  });
-
+  // 완료봉·차트패턴 항목은 뺐다(대표 지시). 분석 문장 안에서 기준 봉은 timeframeLabel 로만 적는다.
   return reads;
 }
