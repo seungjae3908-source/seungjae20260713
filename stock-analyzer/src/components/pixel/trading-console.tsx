@@ -588,19 +588,25 @@ export function TradingConsole({
     staleTime: 60_000,
     refetchInterval: 120_000,
     refetchOnWindowFocus: true,
-    retry: false,
+    retry: 1,
     // 화면이 다시 그려질 때 요청이 중간에 끊겨 일부 공급자 보유가 빠지는 일이 있어
-    // 신호로 끊지 않고, 실패한 공급자는 한 번 더 시도한다.
+    // 신호로 끊지 않고, 공급자 응답이 느릴 때(최대 20초+)를 견디도록 여유 시간을 두고
+    // 실패한 공급자는 두 번 더 시도한다.
     queryFn: async () => {
       const loadProvider = async (provider: string): Promise<FloorHolding[]> => {
-        for (let attempt = 0; attempt < 2; attempt += 1) {
+        for (let attempt = 0; attempt < 3; attempt += 1) {
           try {
-            const response = await authorizedFetch(`/api/trade-automation/holdings?accountMode=live&origin=automatic&provider=${provider}`, { cache: 'no-store' });
+            const response = await authorizedFetch(
+              `/api/trade-automation/holdings?accountMode=live&origin=automatic&provider=${provider}`,
+              { cache: 'no-store' },
+              { timeoutMs: 25_000 },
+            );
             if (!response.ok) throw new Error('HOLDINGS_UNAVAILABLE');
             const body = await response.json() as { items?: FloorHolding[] };
             return Array.isArray(body.items) ? body.items : [];
           } catch (error) {
-            if (attempt === 1) throw error;
+            if (attempt === 2) throw error;
+            await new Promise((resolve) => window.setTimeout(resolve, 600 * (attempt + 1)));
           }
         }
         return [];
