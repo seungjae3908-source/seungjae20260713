@@ -8,6 +8,7 @@
  */
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { AnalysisSelectionProvider } from '@/lib/analysis-selection';
+import { AssetModeProvider } from '@/lib/asset-mode';
 import { useAuth } from '@/lib/auth';
 import { useLocation } from 'wouter';
 import { PixelTabs } from '@/components/pixel/ui';
@@ -297,11 +298,13 @@ export default function FloorPage({ forceTab }: { forceTab?: Tab } = {}) {
             baseConsoleLines={lines}
           />
         ) : tab === 'scanner' ? (
-          <AnalysisSelectionProvider>
-            <Suspense fallback={<div style={{ padding: 16, fontFamily: PIXEL_MONO, fontSize: 12, color: PIXEL.textMuted }}>신호검색기 불러오는 중…</div>}>
-              <SignalScannerPage embedded />
-            </Suspense>
-          </AnalysisSelectionProvider>
+          <AssetModeProvider>
+            <AnalysisSelectionProvider>
+              <Suspense fallback={<div style={{ padding: 16, fontFamily: PIXEL_MONO, fontSize: 12, color: PIXEL.textMuted }}>신호검색기 불러오는 중…</div>}>
+                <SignalScannerPage embedded />
+              </Suspense>
+            </AnalysisSelectionProvider>
+          </AssetModeProvider>
         ) : (
           <TradingConsole
             onOpenAutoTrading={() => navigate(APP_ROUTES.autoTrading)}
