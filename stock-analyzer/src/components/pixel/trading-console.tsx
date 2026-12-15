@@ -598,7 +598,9 @@ export function TradingConsole({
             const response = await authorizedFetch(
               `/api/trade-automation/holdings?accountMode=live&origin=automatic&provider=${provider}`,
               { cache: 'no-store' },
-              { timeoutMs: 25_000 },
+              // 한 번 시도가 오래 걸리면(공급자 정체) 10초에 끊고 바로 다시 시도한다.
+              // 25초를 기다린 뒤 재시도하면 칩 표시가 30초 가까이 늦어진다(실측).
+              { timeoutMs: 10_000 },
             );
             if (!response.ok) throw new Error('HOLDINGS_UNAVAILABLE');
             const body = await response.json() as { items?: FloorHolding[] };

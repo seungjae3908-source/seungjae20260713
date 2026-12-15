@@ -390,12 +390,15 @@ export function buildComprehensiveOpinion(input: {
       const targetVsAvg = hasAvg && holdingAvg != null
         ? (short ? -((targetLevel - holdingAvg) / holdingAvg) * 100 : ((targetLevel - holdingAvg) / holdingAvg) * 100)
         : null;
+      const targetReached = targetDistancePercent != null && targetDistancePercent < 0;
       holdingLines.push({
         key: 'target',
         label: short ? '숏 목표(익절) 참고' : '목표(익절) 참고',
         value: `${targetName} ${targetText}`,
-        read: `${targetDistancePercent != null ? `현재가에서 ${pctText(targetDistancePercent)} 구간. ` : ''}${targetVsAvg != null ? `그 가격의 평단 대비 손익은 ${pctText(targetVsAvg)}입니다. ` : ''}도달하면 일부 ${short ? '청산' : '차익 실현'}을 검토합니다.`,
-        tone: 'idle',
+        read: `${targetReached
+          ? `현재가가 이미 ${targetName} ${targetText} ${short ? '아래' : '위'}에 있어 목표 구간에 들어왔습니다. `
+          : targetDistancePercent != null ? `현재가에서 ${pctText(targetDistancePercent)} 구간. ` : ''}${targetVsAvg != null ? `그 가격의 평단 대비 손익은 ${pctText(targetVsAvg)}입니다. ` : ''}도달하면 일부 ${short ? '청산' : '차익 실현'}을 검토합니다.`,
+        tone: targetReached ? 'warn' : 'idle',
       });
     }
   }
