@@ -100,9 +100,14 @@ async function warmOnce(): Promise<void> {
   await warmBitgetFuturesCandles();
 }
 
+function runtimeNodeEnv(): string | undefined {
+  // build.mjs 가 `process.env.NODE_ENV` 를 빌드 시점 값으로 치환하므로 구조 분해로 읽는다.
+  return (({ NODE_ENV }) => NODE_ENV)(process.env);
+}
+
 export function startChartWarmup(): void {
   if (started) return;
-  if (process.env.NODE_ENV === 'test') return;
+  if (runtimeNodeEnv() === 'test') return;
   if (process.env.CHART_WARMUP_ENABLED === 'false') return;
   started = true;
 

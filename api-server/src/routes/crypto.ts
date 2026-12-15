@@ -27,12 +27,18 @@ class EmptyCandlePayloadError<T> extends Error {
   }
 }
 
+function runtimeNodeEnv(): string | undefined {
+  // build.mjs 가 `process.env.NODE_ENV` 를 빌드 시점 값으로 치환한다.
+  // 실행 중 실제 값(프로덕션/테스트)을 보려면 구조 분해로 읽는다.
+  return (({ NODE_ENV }) => NODE_ENV)(process.env);
+}
+
 async function loadCryptoCandleResponse<T extends { candles: unknown[] }>(
   key: string,
   ttlMs: number,
   load: () => Promise<T>,
 ): Promise<{ payload: T; stale: boolean; cachedAt: string | null }> {
-  if (process.env.NODE_ENV !== 'production') {
+  if (runtimeNodeEnv() !== 'production') {
     return { payload: await load(), stale: false, cachedAt: null };
   }
   // 빈 캔들 응답은 캐시하지 않는다(캐시하면 이후 모든 요청이 빈 차트를 재사용한다).
