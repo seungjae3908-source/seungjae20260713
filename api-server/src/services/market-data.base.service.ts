@@ -21,6 +21,9 @@ import { getKrUniverse } from '../providers/krx';
 import { providerStatus } from '../lib/config';
 import { getKiwoomChartCandles } from '../kiwoom-chart';
 import { cached, TTL } from '../lib/cache';
+
+/** 단일 종목 시세 캐시 TTL — 화면 현재가 갱신(3초)에 맞춘 짧은 캐시. */
+const LIVE_QUOTE_TTL_MS = 5_000;
 import { aggregateOneMinuteCandles } from '../lib/intraday-candle-aggregation';
 import type {
   Candle,
@@ -1098,7 +1101,9 @@ export class MarketDataService {
     return cached(
       `quote:${cleanTicker(ticker)}`,
 
-      TTL.quote,
+      // 현재가 폴링(3초)에 바로 반영되도록 단일 종목 시세 캐시는 5초만 유지한다.
+      // 목록·랭킹 캐시는 기존 TTL.quote(60초)를 그대로 쓴다(공급자 호출 폭증 방지).
+      LIVE_QUOTE_TTL_MS,
 
       async () => {
         const providerQuote =

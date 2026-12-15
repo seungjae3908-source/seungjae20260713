@@ -55,6 +55,16 @@ import {
   directionVerdictTone,
   type TradeDirection,
 } from '@/lib/chart-direction';
+import { buildComprehensiveOpinion } from '@/lib/chart-comprehensive-opinion';
+import {
+  collectRecentMarketEvidence,
+  extractFinancialEvidence,
+  extractFuturesFlow,
+  extractKrFlow,
+  type EvidenceBundle,
+  type FinancialEvidence,
+  type FlowEvidence,
+} from '@/lib/market-evidence';
 import { marketSessionState, type MarketSession } from '@/lib/market-session';
 import {
   deriveUnifiedSearchOutcome,
@@ -473,11 +483,11 @@ export function TradingConsole({
     queryKey: ['unified-chart-data', market, currentSymbol.symbol, timeframe],
     queryFn: ({ signal }) => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe, signal }),
     enabled: Boolean(currentSymbol.symbol),
-    staleTime: 5_000,
-    // 갱신 주기: 분·시간봉 6초, 일봉 30초. 서버 쪽 캔들 캐시(코인 8초 TTL + 90초 SWR,
+    staleTime: 3_000,
+    // 갱신 주기: 분·시간봉 4초, 일봉 30초. 서버 쪽 캔들 캐시(코인 8초 TTL + 90초 SWR,
     // 주식 디스크 캐시 2분)를 그대로 쓰므로 공급자 호출은 늘지 않는다.
     // 화면의 '갱신' 표시는 실제 응답 시각(dataUpdatedAt)을 그대로 쓴다(최신인 척하지 않는다).
-    refetchInterval: timeframe === '1D' ? 30_000 : 6_000,
+    refetchInterval: timeframe === '1D' ? 30_000 : 4_000,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
     // 서버 재기동·일시적 연결 끊김·느린 모바일 회선에서도 차트가 사라지지 않게
@@ -603,6 +613,97 @@ export function TradingConsole({
   const currentHolding = floorHoldings.find((row) => holdingLaneId(row) === laneId
     && holdingSymbolKey(holdingLaneSymbol(row)) === holdingSymbolKey(currentSymbol.symbol)) ?? null;
 
+  // 분석실 전용: 종합분석에 붙일 공시·뉴스(최신 3일)·재무·수급 자료.
+  // 주식(KR/US)만 공시·뉴스·재무 제공처가 있고, 코인선물은 공개 롱/숏 수급만 있다.
+  const stockTicker = (market === 'KR' || market === 'US')
+    ? currentSymbol.symbol.replace(/^KRW-/, '').trim().toUpperCase()
+    : '';
+  const stockEvidenceEnabled = variant === 'office' && stockTicker.length > 0;
+  const stockNewsQuery = useQuery({
+    queryKey: ['floor-stock-news', market, stockTicker],
+    enabled: stockEvidenceEnabled,
+    staleTime: 60_000,
+    refetchInterval: 90_000,
+    refetchOnWindowFocus: true,
+    retry: 1,
+    queryFn: async (): Promise<unknown> => {
+      const response = await authorizedFetch(`/api/stocks/${encodeURIComponent(stockTicker)}/news`, { cache: 'no-store' });
+      if (!response.ok) throw new Error('STOCK_NEWS_UNAVAILABLE');
+      return await response.json();
+    },
+  });
+  const stockDisclosuresQuery = useQuery({
+    queryKey: ['floor-stock-disclosures', market, stockTicker],
+    enabled: stockEvidenceEnabled,
+    staleTime: 120_000,
+    refetchInterval: 120_000,
+    refetchOnWindowFocus: true,
+    retry: 1,
+    queryFn: async (): Promise<unknown> => {
+      const response = await authorizedFetch(`/api/stocks/${encodeURIComponent(stockTicker)}/disclosures`, { cache: 'no-store' });
+      if (!response.ok) throw new Error('STOCK_DISCLOSURES_UNAVAILABLE');
+      return await response.json();
+    },
+  });
+  const stockFinancialsQuery = useQuery({
+    queryKey: ['floor-stock-financials', market, stockTicker],
+    enabled: stockEvidenceEnabled,
+    staleTime: 10 * 60_000,
+    refetchInterval: 10 * 60_000,
+    refetchOnWindowFocus: false,
+    retry: 1,
+    queryFn: async (): Promise<unknown> => {
+      const response = await authorizedFetch(`/api/stocks/${encodeURIComponent(stockTicker)}/financials`, { cache: 'no-store' });
+      if (!response.ok) throw new Error('STOCK_FINANCIALS_UNAVAILABLE');
+      return await response.json();
+    },
+  });
+  const krFlowQuery = useQuery({
+    queryKey: ['floor-kr-flow', stockTicker],
+    enabled: variant === 'office' && market === 'KR' && stockTicker.length > 0,
+    staleTime: 5 * 60_000,
+    refetchInterval: 5 * 60_000,
+    refetchOnWindowFocus: false,
+    retry: 0,
+    queryFn: async (): Promise<unknown> => {
+      const response = await authorizedFetch(`/api/stocks/${encodeURIComponent(stockTicker)}/market-flow`, { cache: 'no-store' });
+      if (!response.ok) throw new Error('KR_FLOW_UNAVAILABLE');
+      return await response.json();
+    },
+  });
+  const futuresFlowQuery = useQuery({
+    queryKey: ['floor-futures-flow', currentSymbol.symbol],
+    enabled: variant === 'office' && market === 'BITGET' && currentSymbol.symbol.length > 0,
+    staleTime: 60_000,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
+    retry: 1,
+    queryFn: async (): Promise<unknown> => {
+      const response = await authorizedFetch(`/api/crypto/futures/${encodeURIComponent(currentSymbol.symbol)}/flow`, { cache: 'no-store' });
+      if (!response.ok) throw new Error('FUTURES_FLOW_UNAVAILABLE');
+      return await response.json();
+    },
+  });
+  const recentEvidence = useMemo<EvidenceBundle>(() => {
+    const newsPayload = stockNewsQuery.data as { items?: unknown; news?: unknown } | undefined;
+    const disclosurePayload = stockDisclosuresQuery.data as { items?: unknown; disclosures?: unknown } | undefined;
+    return collectRecentMarketEvidence({
+      news: newsPayload?.items ?? newsPayload?.news,
+      disclosures: disclosurePayload?.items ?? disclosurePayload?.disclosures,
+      nowMs: Date.now(),
+      market: market === 'US' ? 'US' : 'KR',
+    });
+  }, [stockNewsQuery.data, stockDisclosuresQuery.data, market]);
+  const financialEvidence = useMemo<FinancialEvidence | null>(
+    () => (stockEvidenceEnabled ? extractFinancialEvidence(stockFinancialsQuery.data, Date.now()) : null),
+    [stockEvidenceEnabled, stockFinancialsQuery.data],
+  );
+  const flowEvidence = useMemo<FlowEvidence | null>(() => {
+    if (market === 'BITGET') return extractFuturesFlow(futuresFlowQuery.data);
+    if (market === 'KR') return extractKrFlow(krFlowQuery.data);
+    return null;
+  }, [market, futuresFlowQuery.data, krFlowQuery.data]);
+
   /**
    * 실시간 현재가 — 봉 마감과 무관하게 5초마다 새로 받는다(4시장 모두).
    * 차트(봉)는 확정봉 기준이라 늦을 수 있어, '지금 얼마인지'는 시세 API로 따로 보여준다.
@@ -611,9 +712,9 @@ export function TradingConsole({
   const quoteQuery = useQuery({
     queryKey: ['floor-live-quote', market, currentSymbol.symbol],
     enabled: Boolean(currentSymbol.symbol),
-    staleTime: 4_000,
-    // 현재가 갱신 5초 — 종목 1개 시세만 읽어 공급자 호출 부담이 작다.
-    refetchInterval: 5_000,
+    staleTime: 2_500,
+    // 현재가 갱신 3초 — 종목 1개 시세만 읽고 서버 캐시도 짧게 두어 '바로바로' 보이게 한다.
+    refetchInterval: 3_000,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
     retry: 1,
@@ -989,7 +1090,20 @@ export function TradingConsole({
     [candles, showSupportResistance],
   );
   const chartLinesWithLevels = useMemo<PriceLineSpec[]>(() => {
-    const lines: PriceLineSpec[] = [...chartPriceLines];
+    const lines: PriceLineSpec[] = [];
+    // 현재가 실선 — 차트 위에서 지금 가격 위치를 바로 볼 수 있게(대표 지시).
+    const currentPriceForLine = liveQuote?.price
+      ?? chartQuery.data?.normalization.candles.at(-1)?.close
+      ?? null;
+    if (typeof currentPriceForLine === 'number' && Number.isFinite(currentPriceForLine) && currentPriceForLine > 0) {
+      lines.push({ price: currentPriceForLine, color: '#f59e0b', title: '현재가', style: 'solid' });
+    }
+    // 내 보유 평단가 — 지지/저항선처럼 차트에 선으로 표시한다(값이 없으면 그리지 않는다).
+    const holdingAvgPrice = currentHolding?.averageEntryPrice;
+    if (typeof holdingAvgPrice === 'number' && Number.isFinite(holdingAvgPrice) && holdingAvgPrice > 0) {
+      lines.push({ price: holdingAvgPrice, color: '#a855f7', title: '내 평단', style: 'solid' });
+    }
+    lines.push(...chartPriceLines);
     supportResistance.resistances.forEach((level, index) => {
       if (!Number.isFinite(level.price) || level.price <= 0) return;
       lines.push({
@@ -1009,7 +1123,7 @@ export function TradingConsole({
       });
     });
     return lines;
-  }, [chartPriceLines, supportResistance]);
+  }, [chartPriceLines, supportResistance, liveQuote?.price, chartQuery.data, currentHolding?.averageEntryPrice]);
 
   // --- 에이전트 콘솔 피드 ---------------------------------------------------
   const [feedLines, setFeedLines] = useState<AgentFeedLine[]>([]);
@@ -1758,7 +1872,6 @@ export function TradingConsole({
               })}
             </div>
           ) : null}
-          <LivePicksStrip market={market} />
           <LiveAgentConsole
             market={market}
             lines={feedLines}
@@ -1773,6 +1886,24 @@ export function TradingConsole({
             direction={effectiveDirection}
             showDirectionToggle={directionEditable}
             onDirectionChange={setDirection}
+            timeframeLabel={TIMEFRAME_LABELS[timeframe]}
+            rows={multiTimeframe}
+            currentPrice={liveQuote?.price ?? latest?.close ?? summary?.latestClose ?? null}
+            externalEvidence={{
+              financials: financialEvidence,
+              flow: flowEvidence,
+              newsCount: recentEvidence.newsTotal,
+              disclosureCount: recentEvidence.disclosureTotal,
+              cautionKeywords: recentEvidence.cautionKeywords,
+            }}
+            newsEvidence={{
+              supported: market === 'KR' || market === 'US',
+              loading: stockNewsQuery.isLoading || stockDisclosuresQuery.isLoading,
+              failed: stockNewsQuery.isError || stockDisclosuresQuery.isError,
+              news: recentEvidence.news,
+              disclosures: recentEvidence.disclosures,
+            }}
+            opinionUpdatedLabel={lastUpdatedLabel}
           />
           <ChartAnalysisPanel
             summary={summary}
@@ -1935,85 +2066,6 @@ export function TradingConsole({
  */
 const CONSOLE_SPEAKER = 'AI';
 
-/**
- * 분석실 매수 근거 상위 — /lab·텔레그램과 같은 서버 계산(/api/research/picks)을 쓴다.
- * 값을 지어내지 않는다: 응답이 없으면 '후보 확인 불가'만 적는다. 클릭하면 차트로 이동한다.
- */
-function LivePicksStrip({ market }: { market: AnalysisMarket }) {
-  const lane = market === 'KR' ? 'KR' : market === 'US' ? 'US' : market === 'UPBIT' ? 'SPOT' : 'FUTURES';
-  const picksQuery = useQuery({
-    queryKey: ['floor-live-picks', lane],
-    staleTime: 25_000,
-    refetchInterval: 30_000,
-    refetchOnWindowFocus: true,
-    retry: 1,
-    queryFn: async ({ signal }): Promise<{ picks: Array<Record<string, unknown>>; dataStatus: string; note: string | null } | null> => {
-      const response = await authorizedFetch(`/api/research/picks?lane=${lane}&limit=3`, { cache: 'no-store', signal });
-      if (!response.ok) return null;
-      const body = await response.json() as { picks?: Array<Record<string, unknown>>; dataStatus?: string; note?: string | null };
-      return { picks: Array.isArray(body.picks) ? body.picks : [], dataStatus: body.dataStatus ?? 'unavailable', note: body.note ?? null };
-    },
-  });
-  const picks = picksQuery.data?.picks ?? [];
-  const picksSettled = !picksQuery.isLoading;
-  const picksFailed = picksQuery.isError || (picksSettled && picksQuery.data == null);
-  const picksChipLabel = !picksSettled ? '확인 중' : picksFailed ? '응답 없음' : `${picks.length}건`;
-  const picksChipTone: 'ok' | 'idle' | 'warn' = !picksSettled ? 'idle' : picksFailed ? 'warn' : picks.length ? 'ok' : 'idle';
-  return (
-    <PixelPanel
-      title="매수 근거 상위"
-      right={<PixelChip tone={picksChipTone}>{picksChipLabel}</PixelChip>}
-      bodyStyle={{ padding: 0 }}
-    >
-      <div data-testid="office-picks" style={{ padding: '6px 10px', fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted }}>
-        {picksQuery.isLoading ? (
-          <span>불러오는 중…</span>
-        ) : picksFailed ? (
-          <span>후보 자료를 받지 못했습니다. 1분 후 자동으로 다시 조회합니다.</span>
-        ) : picks.length === 0 ? (
-          <span>{picksQuery.data?.note ?? '기준을 넘는 후보가 없습니다.'}</span>
-        ) : (
-          <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 4 }}>
-            {picks.map((pick, index) => {
-              const ticker = String(pick.ticker ?? '');
-              const direction = String(pick.direction ?? 'LONG');
-              const change = typeof pick.changePercent === 'number' ? pick.changePercent : null;
-              const score = typeof pick.score === 'number' ? pick.score : null;
-              const reasons = Array.isArray(pick.reasons) ? pick.reasons.map(String) : [];
-              const risk = Array.isArray(pick.risks) && pick.risks.length ? String(pick.risks[0]) : null;
-              return (
-                <li key={`${ticker}-${direction}-${index}`}>
-                  <button
-                    type="button"
-                    data-testid={`office-pick-${index}`}
-                    onClick={() => {
-                      const target = lane === 'SPOT' && !ticker.startsWith('KRW-') ? `KRW-${ticker}` : ticker;
-                      const targetMarket = lane === 'KR' ? 'domestic' : lane === 'US' ? 'us' : lane === 'SPOT' ? 'spot' : 'futures';
-                      window.location.assign(`/trading?symbol=${encodeURIComponent(target)}&market=${targetMarket}`);
-                    }}
-                    style={{ width: '100%', textAlign: 'left', background: 'transparent', border: 'none', padding: '2px 0', cursor: 'pointer', color: PIXEL.text, fontFamily: PIXEL_MONO, fontSize: 10.5 }}
-                  >
-                    <span style={{ color: direction === 'SHORT' ? PIXEL.red : PIXEL.green }}>{direction === 'SHORT' ? '숏' : '롱'}</span>{' '}
-                    <span>{String(pick.name ?? ticker)}</span>{' '}
-                    <span style={{ color: change == null ? PIXEL.textMuted : change >= 0 ? PIXEL.green : PIXEL.red }}>
-                      {change == null ? '—' : `${change >= 0 ? '+' : ''}${change.toFixed(2)}%`}
-                    </span>{' '}
-                    <span style={{ color: PIXEL.gold }}>근거 {score == null ? '—' : score.toFixed(1)}</span>
-                    <div style={{ color: PIXEL.textMuted, fontSize: 10 }}>{reasons.slice(0, 2).join(' · ')}{risk ? ` · 위험: ${risk}` : ''}</div>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        <div style={{ marginTop: 4, fontSize: 10, color: PIXEL.textMuted }}>
-          주문 지시가 아닙니다. 자동매매는 승격된 전략만 주문합니다.
-        </div>
-      </div>
-    </PixelPanel>
-  );
-}
-
 function LiveAgentConsole({
   market,
   lines,
@@ -2028,6 +2080,12 @@ function LiveAgentConsole({
   direction = 'long',
   showDirectionToggle = false,
   onDirectionChange,
+  timeframeLabel,
+  rows,
+  currentPrice,
+  externalEvidence,
+  newsEvidence,
+  opinionUpdatedLabel,
 }: {
   market: AnalysisMarket;
   lines: AgentFeedLine[];
@@ -2042,6 +2100,24 @@ function LiveAgentConsole({
   direction?: TradeDirection;
   showDirectionToggle?: boolean;
   onDirectionChange?: (next: TradeDirection) => void;
+  timeframeLabel: string;
+  rows: TimeframeRow[];
+  currentPrice: number | null;
+  externalEvidence: {
+    financials: FinancialEvidence | null;
+    flow: FlowEvidence | null;
+    newsCount: number | null;
+    disclosureCount: number | null;
+    cautionKeywords: string[];
+  };
+  newsEvidence: {
+    supported: boolean;
+    loading: boolean;
+    failed: boolean;
+    news: EvidenceBundle['news'];
+    disclosures: EvidenceBundle['disclosures'];
+  };
+  opinionUpdatedLabel: string;
 }) {
   // AI 해설 상태는 사실만 표시한다(모델/공급자 미확인 시 '—', 추정 금지).
   const aiStatusLabel = ai.status === 'loading'
@@ -2063,6 +2139,19 @@ function LiveAgentConsole({
   const verdictTone: 'ok' | 'warn' | 'error' | 'idle' = verdictChip.tone;
   const directionColor = (tone: 'ok' | 'warn' | 'error' | 'idle') =>
     (tone === 'ok' ? PIXEL.green : tone === 'error' ? PIXEL.red : tone === 'warn' ? PIXEL.gold : PIXEL.text);
+
+  // 종합 소견 — 다중 시간봉 + 차트 + 재무·수급·공시·뉴스 + 내 평단을 합친 규칙 판정.
+  const opinion = useMemo(() => buildComprehensiveOpinion({
+    market,
+    timeframeLabel,
+    summary,
+    rows,
+    verdict: aggregateTimeframeVerdict(rows),
+    currentPrice,
+    holding,
+    evidence: externalEvidence,
+    direction,
+  }), [market, timeframeLabel, summary, rows, currentPrice, holding, externalEvidence, direction]);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -2150,6 +2239,130 @@ function LiveAgentConsole({
             </span>
           ) : null}
           <PixelChip tone={aiStatusTone}>{aiStatusLabel}</PixelChip>
+        </div>
+
+        {/* 종합 소견 — 사도 되는지 / 보유해도 되는지 / 팔아야 하는지 규칙 판단 */}
+        <div data-testid="comprehensive-opinion" style={{ padding: '8px 10px', borderBottom: `1px solid ${PIXEL.line}`, background: PIXEL.bg, fontFamily: PIXEL_MONO, fontSize: 10.5, lineHeight: 1.65, color: PIXEL.text }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 6, textAlign: 'center' }}>
+            <span style={{ fontSize: 9.5, letterSpacing: '0.04em', color: PIXEL.gold, fontWeight: 700 }}>종합 소견</span>
+            <PixelChip tone={opinion.actionTone}>{opinion.actionLabel}</PixelChip>
+            <span style={{ color: PIXEL.textMuted }}>갱신 <span style={{ color: PIXEL.text, fontVariantNumeric: 'tabular-nums' }}>{opinionUpdatedLabel}</span></span>
+          </div>
+          <p
+            data-testid="comprehensive-opinion-headline"
+            style={{
+              margin: '6px 0 0',
+              textAlign: 'center',
+              fontWeight: 700,
+              color: directionColor(opinion.actionTone),
+              wordBreak: 'break-word',
+            }}
+          >
+            {opinion.headline}
+          </p>
+          {opinion.lines.length > 0 ? (
+            <ul style={{ listStyle: 'none', margin: '6px 0 0', padding: 0, border: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt }}>
+              {opinion.lines.map((line) => (
+                <li key={line.key} data-testid={`opinion-line-${line.key}`} style={{ padding: '5px 8px', borderBottom: `1px solid ${PIXEL.line}`, textAlign: 'center' }}>
+                  <p style={{ margin: 0, fontSize: 9.5, letterSpacing: '0.04em', color: PIXEL.textMuted }}>{line.label}</p>
+                  <p style={{ margin: '1px 0 0', wordBreak: 'break-word' }}>
+                    <span style={{ color: directionColor(line.tone), fontWeight: 700, marginRight: 6, fontVariantNumeric: 'tabular-nums' }}>{line.value}</span>
+                    <span style={{ color: PIXEL.textMuted }}>{line.read}</span>
+                  </p>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {opinion.holdingLines.length > 0 ? (
+            <div data-testid="comprehensive-opinion-holding" style={{ marginTop: 6, padding: '5px 8px', border: `1px solid ${PIXEL.goldDim}`, background: PIXEL.panelAlt }}>
+              <p style={{ margin: 0, textAlign: 'center', fontSize: 9.5, letterSpacing: '0.04em', color: PIXEL.gold, fontWeight: 700 }}>내 보유 평단 기준</p>
+              <ul style={{ listStyle: 'none', margin: '2px 0 0', padding: 0 }}>
+                {opinion.holdingLines.map((line) => (
+                  <li key={line.key} data-testid={`opinion-holding-${line.key}`} style={{ padding: '4px 0', borderTop: `1px solid ${PIXEL.line}`, textAlign: 'center' }}>
+                    <p style={{ margin: 0, fontSize: 9.5, letterSpacing: '0.04em', color: PIXEL.textMuted }}>{line.label}</p>
+                    <p style={{ margin: '1px 0 0', wordBreak: 'break-word' }}>
+                      <span style={{ color: directionColor(line.tone), fontWeight: 700, marginRight: 6, fontVariantNumeric: 'tabular-nums' }}>{line.value}</span>
+                      <span style={{ color: PIXEL.textMuted }}>{line.read}</span>
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          <p style={{ margin: '6px 0 0', textAlign: 'center', fontSize: 9, lineHeight: 1.5, color: PIXEL.textMuted }}>{opinion.disclaimer}</p>
+        </div>
+
+        {/* 관련공시·관련뉴스 — 최신 3일 이내만, 누르면 원본 페이지(새 창) */}
+        <div data-testid="recent-evidence" style={{ padding: '6px 10px', borderBottom: `1px solid ${PIXEL.line}`, fontFamily: PIXEL_MONO, fontSize: 10, lineHeight: 1.55, color: PIXEL.textMuted }}>
+          <p style={{ margin: 0, textAlign: 'center', fontSize: 9.5, letterSpacing: '0.04em', color: PIXEL.gold, fontWeight: 700 }}>
+            관련공시 · 관련뉴스 <span style={{ fontWeight: 400, color: PIXEL.textMuted }}>· 최신 3일</span>
+          </p>
+          {!newsEvidence.supported ? (
+            <p style={{ margin: '4px 0 0', textAlign: 'center', color: PIXEL.textMuted }}>
+              코인 시장은 공시·뉴스 제공처가 연결되어 있지 않습니다.
+            </p>
+          ) : newsEvidence.news.length === 0 && newsEvidence.disclosures.length === 0 ? (
+            <p style={{ margin: '4px 0 0', textAlign: 'center', color: PIXEL.textMuted }}>
+              {newsEvidence.loading
+                ? '최근 3일 공시·뉴스를 불러오는 중입니다.'
+                : newsEvidence.failed
+                  ? '최근 3일 공시·뉴스를 불러오지 못했습니다.'
+                  : '최근 3일 이내 관련 공시·뉴스가 없습니다.'}
+            </p>
+          ) : (
+            <div style={{ display: 'grid', gap: 4, marginTop: 4 }}>
+              {newsEvidence.disclosures.length > 0 ? (
+                <div data-testid="recent-disclosures">
+                  <p style={{ margin: 0, fontSize: 9.5, color: PIXEL.textMuted }}>공시 {newsEvidence.disclosures.length}건</p>
+                  <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+                    {newsEvidence.disclosures.map((item, index) => (
+                      <li key={`${item.atMs}-${index}`} style={{ padding: '2px 0' }}>
+                        {item.url ? (
+                          <a
+                            data-testid="recent-disclosure-item"
+                            href={item.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ color: PIXEL.text, textDecoration: 'underline', wordBreak: 'break-word' }}
+                          >
+                            {item.title}
+                          </a>
+                        ) : (
+                          <span data-testid="recent-disclosure-item" style={{ color: PIXEL.text }}>{item.title}</span>
+                        )}
+                        <span> · {item.dateLabel} · {item.source}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              {newsEvidence.news.length > 0 ? (
+                <div data-testid="recent-news">
+                  <p style={{ margin: 0, fontSize: 9.5, color: PIXEL.textMuted }}>뉴스 {newsEvidence.news.length}건</p>
+                  <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+                    {newsEvidence.news.map((item, index) => (
+                      <li key={`${item.atMs}-${index}`} style={{ padding: '2px 0' }}>
+                        {item.url ? (
+                          <a
+                            data-testid="recent-news-item"
+                            href={item.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ color: PIXEL.text, textDecoration: 'underline', wordBreak: 'break-word' }}
+                          >
+                            {item.title}
+                          </a>
+                        ) : (
+                          <span data-testid="recent-news-item" style={{ color: PIXEL.text }}>{item.title}</span>
+                        )}
+                        <span> · {item.dateLabel} · {item.source}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
+          )}
         </div>
 
         <div ref={scrollRef} style={{ maxHeight: 240, overflowY: 'auto' }}>

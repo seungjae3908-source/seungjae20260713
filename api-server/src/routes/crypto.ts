@@ -339,7 +339,7 @@ router.get('/crypto/spot/tickers', async (req, res) => {
     }
     const chunks: string[][] = [];
     for (let index = 0; index < markets.length; index += 100) chunks.push(markets.slice(index, index + 100));
-    const loaded = await marketLastGood.load(`crypto:spot:tickers:${markets.join(',')}`, 15_000, () => Promise.all(chunks.map((chunk) => fetchJson<any[]>(`${UPBIT_BASE}/v1/ticker?markets=${encodeURIComponent(chunk.join(','))}`))));
+    const loaded = await marketLastGood.load(`crypto:spot:tickers:${markets.join(',')}`, 5_000, () => Promise.all(chunks.map((chunk) => fetchJson<any[]>(`${UPBIT_BASE}/v1/ticker?markets=${encodeURIComponent(chunk.join(','))}`))));
     const payloads = loaded.value;
     const tickers = payloads.flat().map((item) => ({
       market: String(item.market),
@@ -429,7 +429,7 @@ router.get('/crypto/futures/tickers', async (req, res) => {
   let requested = safeSymbol(req.query.symbol);
   if (requested && !/(USDT|USDC)$/.test(requested)) requested = `${requested}USDT`;
   try {
-    const loaded = await marketLastGood.load(`crypto:futures:tickers:${requested || 'ALL'}`, 15_000, () => fetchJson<any>(`${BITGET_BASE}/api/v2/mix/market/tickers?productType=${BITGET_PRODUCT_TYPE}${requested ? `&symbol=${encodeURIComponent(requested)}` : ''}`));
+    const loaded = await marketLastGood.load(`crypto:futures:tickers:${requested || 'ALL'}`, 5_000, () => fetchJson<any>(`${BITGET_BASE}/api/v2/mix/market/tickers?productType=${BITGET_PRODUCT_TYPE}${requested ? `&symbol=${encodeURIComponent(requested)}` : ''}`));
     const payload = loaded.value;
     if (String(payload?.code ?? '') !== '00000' || !Array.isArray(payload?.data)) throw new Error(`BITGET_${String(payload?.code ?? 'INVALID')}`);
     const tickers = payload.data.map((item: any) => {
