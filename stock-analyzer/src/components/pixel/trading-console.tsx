@@ -1739,9 +1739,9 @@ export function TradingConsole({
                 pricePrecision={chartPricePrecision(market, latest?.close ?? null)}
                 visibleBars={120}
               />
-              {showRsi && rsiSeries ? <RsiChart candles={candles} rsi={rsiSeries} height={64} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} /> : null}
-              {showMacd && macdSeries ? <MacdChart candles={candles} macd={macdSeries} height={64} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} /> : null}
-              {showObv && obvSeries ? <ObvChart candles={candles} obv={obvSeries} height={64} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} /> : null}
+              {showRsi && rsiSeries ? <RsiChart candles={candles} rsi={rsiSeries} height={64} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} visibleBars={120} /> : null}
+              {showMacd && macdSeries ? <MacdChart candles={candles} macd={macdSeries} height={64} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} visibleBars={120} /> : null}
+              {showObv && obvSeries ? <ObvChart candles={candles} obv={obvSeries} height={64} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} visibleBars={120} /> : null}
             </>
           )}
         </div>
@@ -2017,9 +2017,9 @@ export function TradingConsole({
                     visibleBars={120}
                   />
                 )}
-                {candles.length > 0 && showRsi && rsiSeries ? <RsiChart candles={candles} rsi={rsiSeries} height={64} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} /> : null}
-                {candles.length > 0 && showMacd && macdSeries ? <MacdChart candles={candles} macd={macdSeries} height={64} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} /> : null}
-                {candles.length > 0 && showObv && obvSeries ? <ObvChart candles={candles} obv={obvSeries} height={64} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} /> : null}
+                {candles.length > 0 && showRsi && rsiSeries ? <RsiChart candles={candles} rsi={rsiSeries} height={64} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} visibleBars={120} /> : null}
+                {candles.length > 0 && showMacd && macdSeries ? <MacdChart candles={candles} macd={macdSeries} height={64} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} visibleBars={120} /> : null}
+                {candles.length > 0 && showObv && obvSeries ? <ObvChart candles={candles} obv={obvSeries} height={64} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} visibleBars={120} /> : null}
               </div>
               <footer
                 style={{

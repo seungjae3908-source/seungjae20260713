@@ -11,6 +11,7 @@ import {
   type CandlestickData,
   type HistogramData,
   type AutoscaleInfo,
+  type LogicalRange,
 } from 'lightweight-charts';
 import type { Candle, IndicatorSeries } from '@/lib/api';
 
@@ -227,6 +228,48 @@ function marketDay(time: Time, timeZone: string): string {
   return timeZoneParts(timeZone, { month: '2-digit', day: '2-digit' }).format(date).replace(/\s/g, '');
 }
 
+/** 메인·보조지표 차트가 같은 종목·시간봉이면 같은 가로 범위를 보도록 맞춘다. */
+const CHART_RANGE_EVENT = 'floor-chart-range';
+function useChartRangeSync(
+  chartRef: { current: IChartApi | null },
+  resetKey: string | undefined,
+) {
+  const applyingRef = useRef(false);
+  const keyRef = useRef(resetKey);
+  keyRef.current = resetKey;
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<{ key?: string; from?: number; to?: number }>).detail;
+      const chart = chartRef.current;
+      if (!chart || !detail || !keyRef.current || detail.key !== keyRef.current) return;
+      if (typeof detail.from !== 'number' || typeof detail.to !== 'number') return;
+      applyingRef.current = true;
+      try { chart.timeScale().setVisibleLogicalRange({ from: detail.from, to: detail.to }); } catch { /* 무시 */ }
+      window.requestAnimationFrame(() => { applyingRef.current = false; });
+    };
+    window.addEventListener(CHART_RANGE_EVENT, handler);
+    return () => window.removeEventListener(CHART_RANGE_EVENT, handler);
+  }, [chartRef]);
+  return (chart: IChartApi | null) => {
+    if (!chart) return () => {};
+    const listener = (range: LogicalRange | null) => {
+      if (!range || applyingRef.current || !keyRef.current) return;
+      window.dispatchEvent(new CustomEvent(CHART_RANGE_EVENT, { detail: { key: keyRef.current, from: range.from, to: range.to } }));
+    };
+    chart.timeScale().subscribeVisibleLogicalRangeChange(listener);
+    return () => { try { chart.timeScale().unsubscribeVisibleLogicalRangeChange(listener); } catch { /* 이미 제거 */ } };
+  };
+}
+
+/** 처음 보여줄 봉 수(visibleBars)를 적용한다. 없으면 전체 맞춤. */
+function applyInitialVisibleRange(chart: IChartApi, count: number, visibleBars?: number): void {
+  if (visibleBars && visibleBars > 0 && count > visibleBars) {
+    chart.timeScale().setVisibleLogicalRange({ from: count - visibleBars, to: count + 1 });
+  } else {
+    chart.timeScale().fitContent();
+  }
+}
+
 export function PriceChart({
   candles,
   visibleMas,
@@ -276,6 +319,7 @@ export function PriceChart({
   const resetKeyRef = useRef<string | null>(null);
   const prevCountRef = useRef(0);
   const priceLineRefs = useRef<IPriceLine[]>([]);
+  const bindRangeSync = useChartRangeSync(chartRef, resetKey);
   useResize(ref, chartRef);
 
   // 높이 변경(전체 화면 전환)은 차트를 다시 만들지 않고 옵션만 바꾼다.
@@ -305,6 +349,7 @@ export function PriceChart({
     });
     chartRef.current = chart;
     const detachHorizontalZoom = attachHorizontalZoom(chart, el);
+    const unbindRangeSync = bindRangeSync(chart);
 
     const candleSeries = chart.addCandlestickSeries({
       upColor: UP,
@@ -335,6 +380,7 @@ export function PriceChart({
     seriesRef.current = { candle: candleSeries, volume: volSeries, mas, bands };
 
     return () => {
+      unbindRangeSync();
       detachHorizontalZoom();
       chart.remove();
       chartRef.current = null;
@@ -427,16 +473,9 @@ export function PriceChart({
     prevCountRef.current = candles.length;
     if (resetKeyRef.current !== key || firstData) {
       resetKeyRef.current = key;
-      if (visibleBars > 0 && candles.length > visibleBars) {
-        // 최근 N봉만 보이게 한다. 왼쪽 끝에 여유 1칸을 둬 마지막 봉이 붙지 않게 한다.
-        chart.timeScale().setVisibleLogicalRange({
-          from: candles.length - visibleBars,
-          to: candles.length + 1,
-        });
-      } else {
-        chart.timeScale().fitContent();
-      }
+      applyInitialVisibleRange(chart, candles.length, visibleBars);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [candles, visibleMas, bollinger, showVolume, resetKey]);
 
   // 손절가·목표가 기준선. 값이 바뀔 때만 기존 선을 지우고 다시 그린다.
@@ -504,11 +543,13 @@ export function RsiChart({
   rsi,
   height = 64,
   resetKey,
+  visibleBars,
 }: {
   candles: Candle[];
   rsi: (number | null)[];
   height?: number;
   resetKey?: string;
+  visibleBars?: number;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -516,6 +557,7 @@ export function RsiChart({
   const levelRef = useRef<Array<ReturnType<IChartApi['addLineSeries']>>>([]);
   const resetKeyRef = useRef<string | null>(null);
   const prevCountRef = useRef(0);
+  const bindRangeSync = useChartRangeSync(chartRef, resetKey);
   useResize(ref, chartRef);
 
   useEffect(() => {
@@ -535,6 +577,7 @@ export function RsiChart({
     });
     chartRef.current = chart;
     const detach = attachHorizontalZoom(chart, el);
+    const unbindRangeSync = bindRangeSync(chart);
     seriesRef.current = chart.addLineSeries({
       color: '#3b82f6',
       lineWidth: 1,
@@ -554,6 +597,7 @@ export function RsiChart({
       return g;
     });
     return () => {
+      unbindRangeSync();
       detach();
       chart.remove();
       chartRef.current = null;
@@ -580,8 +624,9 @@ export function RsiChart({
     prevCountRef.current = candles.length;
     if (resetKeyRef.current !== key || firstData) {
       resetKeyRef.current = key;
-      chart.timeScale().fitContent();
+      applyInitialVisibleRange(chart, candles.length, visibleBars);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [candles, rsi, resetKey]);
 
   return <div ref={ref} className="w-full" data-testid="rsi-chart" style={{ height }} />;
@@ -592,17 +637,20 @@ export function ObvChart({
   obv,
   height = 64,
   resetKey,
+  visibleBars,
 }: {
   candles: Candle[];
   obv: (number | null)[];
   height?: number;
   resetKey?: string;
+  visibleBars?: number;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ReturnType<IChartApi['addLineSeries']> | null>(null);
   const resetKeyRef = useRef<string | null>(null);
   const prevCountRef = useRef(0);
+  const bindRangeSync = useChartRangeSync(chartRef, resetKey);
   useResize(ref, chartRef);
 
   useEffect(() => {
@@ -622,6 +670,7 @@ export function ObvChart({
     });
     chartRef.current = chart;
     const detach = attachHorizontalZoom(chart, el);
+    const unbindRangeSync = bindRangeSync(chart);
     // OBV 는 값이 커서 기본 표기면 축 칸이 잘린다 — 소수 2자리 + K/M/B 단위로 줄여 표시한다.
     seriesRef.current = chart.addLineSeries({
       color: '#8b5cf6',
@@ -630,6 +679,7 @@ export function ObvChart({
       priceFormat: { type: 'custom', formatter: formatObvAxisValue, minMove: 0.01 },
     });
     return () => {
+      unbindRangeSync();
       detach();
       chart.remove();
       chartRef.current = null;
@@ -650,8 +700,9 @@ export function ObvChart({
     prevCountRef.current = candles.length;
     if (resetKeyRef.current !== key || firstData) {
       resetKeyRef.current = key;
-      chart.timeScale().fitContent();
+      applyInitialVisibleRange(chart, candles.length, visibleBars);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [candles, obv, resetKey]);
 
   return <div ref={ref} className="w-full" data-testid="obv-chart" style={{ height }} />;
@@ -662,11 +713,13 @@ export function MacdChart({
   macd,
   height = 64,
   resetKey,
+  visibleBars,
 }: {
   candles: Candle[];
   macd: { macd: (number | null)[]; signal: (number | null)[]; hist: (number | null)[] };
   height?: number;
   resetKey?: string;
+  visibleBars?: number;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -675,6 +728,7 @@ export function MacdChart({
   const signalRef = useRef<ReturnType<IChartApi['addLineSeries']> | null>(null);
   const resetKeyRef = useRef<string | null>(null);
   const prevCountRef = useRef(0);
+  const bindRangeSync = useChartRangeSync(chartRef, resetKey);
   useResize(ref, chartRef);
 
   useEffect(() => {
@@ -693,11 +747,13 @@ export function MacdChart({
     });
     chartRef.current = chart;
     const detach = attachHorizontalZoom(chart, el);
+    const unbindRangeSync = bindRangeSync(chart);
     const priceFormat = { type: 'price' as const, precision: 2, minMove: 0.01 };
     histRef.current = chart.addHistogramSeries({ priceLineVisible: false, priceFormat });
     macdRef.current = chart.addLineSeries({ color: '#3b82f6', lineWidth: 1, priceLineVisible: false, lastValueVisible: false, priceFormat });
     signalRef.current = chart.addLineSeries({ color: '#f59e0b', lineWidth: 1, priceLineVisible: false, lastValueVisible: false, priceFormat });
     return () => {
+      unbindRangeSync();
       detach();
       chart.remove();
       chartRef.current = null;
@@ -723,7 +779,8 @@ export function MacdChart({
         if (series != null && Number.isFinite(series)) maxAbs = Math.max(maxAbs, Math.abs(series));
       }
     }
-    const precision = maxAbs >= 1 ? 2 : maxAbs >= 0.01 ? 3 : maxAbs >= 0.001 ? 4 : maxAbs >= 0.0001 ? 5 : 6;
+    // 0.015 같은 값도 4자리(-0.0004)까지 보이도록 유효 자릿수 기준으로 정한다.
+    const precision = maxAbs <= 0 ? 2 : Math.max(2, Math.min(8, 2 - Math.floor(Math.log10(maxAbs))));
     const dynamicFormat = { type: 'price' as const, precision, minMove: Number((10 ** -precision).toFixed(precision)) };
     hist.applyOptions({ priceFormat: dynamicFormat });
     macdLine.applyOptions({ priceFormat: dynamicFormat });
@@ -743,8 +800,9 @@ export function MacdChart({
     prevCountRef.current = candles.length;
     if (resetKeyRef.current !== key || firstData) {
       resetKeyRef.current = key;
-      chart.timeScale().fitContent();
+      applyInitialVisibleRange(chart, candles.length, visibleBars);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [candles, macd, resetKey]);
 
   return <div ref={ref} className="w-full" data-testid="macd-chart" style={{ height }} />;
