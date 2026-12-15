@@ -98,3 +98,15 @@ test('목표 폭이 비용×3 미만이면 통과 카드도 관찰로 내린다'
   assert.equal(result.signalQuality?.pass, false);
   assert.ok(result.signalQuality?.reasons.some((reason) => reason.includes('COST_FLOOR')));
 });
+
+test('적용된 카드에는 13인 연구위원회 결과가 함께 붙는다', () => {
+  const nowMs = Date.parse('2026-12-15T13:00:00Z');
+  const entry = candles(120, 300_000, nowMs, 0.06);
+  const context = candles(300, 900_000, nowMs, 0.06);
+  const result = applyNoiseFilterToCard({
+    card: card(), lane: 'SPOT', timeframe: '5m', candles: entry, contextCandles: context, nowMs,
+  });
+  assert.equal(result.agentCommittee?.agentsTotal, 13);
+  assert.equal(result.agentCommittee?.opinions.length, 13);
+  assert.ok(result.agentCommittee?.chairNote.length);
+});

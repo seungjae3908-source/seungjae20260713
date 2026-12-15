@@ -147,6 +147,43 @@ export interface ScannerSignalCard {
   backtestQuality?: ScannerBacktestQualitySummary;
   candidateRanking?: ScannerCandidateRankingSummary;
   signalQuality?: ScannerSignalQualitySummary;
+  agentCommittee?: AgentCommitteeResult;
+}
+
+export interface AgentCommitteeOpinion {
+  agentId: string;
+  name: string;
+  stance: 'SUPPORT' | 'OPPOSE' | 'NEUTRAL';
+  confidence: number;
+  weight: number;
+  claim: string;
+  hardVeto?: boolean;
+}
+
+export interface AgentCommitteeRebuttal {
+  from: string;
+  fromName: string;
+  to: string;
+  toName: string;
+  accepted: boolean;
+  text: string;
+}
+
+export interface AgentCommitteeResult {
+  version: string;
+  evaluatedAt: string;
+  direction: string;
+  agentsTotal: number;
+  support: number;
+  oppose: number;
+  neutral: number;
+  consensusScore: number;
+  decision: 'CONSENSUS_SUPPORT' | 'CONTESTED' | 'DISSENT' | 'BLOCK';
+  chairNote: string;
+  hardVetoReasons: string[];
+  opinions: AgentCommitteeOpinion[];
+  rebuttals: AgentCommitteeRebuttal[];
+  note: string;
 }
 
 export interface ScannerSignalQualitySummary {

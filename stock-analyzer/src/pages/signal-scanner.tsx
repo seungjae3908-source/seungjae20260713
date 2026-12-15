@@ -142,6 +142,32 @@ function evidenceGradeLabel(card: ScannerSignalCard): string {
   return '미확인';
 }
 
+const COMMITTEE_DECISION_TEXT: Record<NonNullable<ScannerSignalCard['agentCommittee']>['decision'], string> = {
+  CONSENSUS_SUPPORT: '합의 지지',
+  CONTESTED: '의견 대립',
+  DISSENT: '반대 우세',
+  BLOCK: '차단',
+};
+
+function committeeDecisionClass(decision: NonNullable<ScannerSignalCard['agentCommittee']>['decision']): string {
+  if (decision === 'CONSENSUS_SUPPORT') return 'border-positive/40 bg-positive/10 text-positive';
+  if (decision === 'BLOCK') return 'border-destructive/40 bg-destructive/10 text-destructive';
+  return 'border-warning/40 bg-warning/10 text-warning';
+}
+
+function committeeScoreText(score: number): string {
+  if (!Number.isFinite(score)) return '—';
+  return `${score >= 0 ? '+' : ''}${(score * 100).toFixed(0)}%`;
+}
+
+function stanceText(stance: 'SUPPORT' | 'OPPOSE' | 'NEUTRAL'): string {
+  return stance === 'SUPPORT' ? '찬성' : stance === 'OPPOSE' ? '반대' : '중립';
+}
+
+function stanceClass(stance: 'SUPPORT' | 'OPPOSE' | 'NEUTRAL'): string {
+  return stance === 'SUPPORT' ? 'text-positive' : stance === 'OPPOSE' ? 'text-destructive' : 'text-muted-foreground';
+}
+
 function alertTitle(alert: ScannerAlertCandidate): string {
   const futures = alert.assetClass === 'coin_futures';
   let label: string;
@@ -388,6 +414,55 @@ function SignalDetailPanel({
     </section>
   );
 
+  const committee = card.agentCommittee;
+  const committeePanel = committee ? (
+    <section data-testid="scanner-committee-panel" aria-label="13인 연구위원회" className="rounded-2xl border border-card-border bg-background p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="text-xs font-black">13인 연구위원회</h3>
+          <p className="mt-1 text-[10px] leading-4 text-muted-foreground">13개 에이전트가 근거로 의견을 내고 서로 반박한 결과입니다. 규칙·비용 게이트를 뒤집지 않으며 주문 지시가 아닙니다.</p>
+        </div>
+        <span data-testid="scanner-committee-decision" className={`rounded-full border px-2 py-1 text-[10px] font-black ${committeeDecisionClass(committee.decision)}`}>
+          {COMMITTEE_DECISION_TEXT[committee.decision]} · 합의 {committeeScoreText(committee.consensusScore)}
+        </span>
+      </div>
+      <p data-testid="scanner-committee-chair" className="mt-2 break-keep rounded-xl border border-primary/20 bg-primary/5 px-3 py-2 text-[11px] leading-5">{committee.chairNote}</p>
+      <div className="mt-2 grid grid-cols-4 gap-1 text-center">
+        <div className="rounded-lg bg-card p-1.5"><p className="text-[9px] text-muted-foreground">찬성</p><p className="text-xs font-black text-positive">{committee.support}</p></div>
+        <div className="rounded-lg bg-card p-1.5"><p className="text-[9px] text-muted-foreground">반대</p><p className="text-xs font-black text-destructive">{committee.oppose}</p></div>
+        <div className="rounded-lg bg-card p-1.5"><p className="text-[9px] text-muted-foreground">중립</p><p className="text-xs font-black">{committee.neutral}</p></div>
+        <div className="rounded-lg bg-card p-1.5"><p className="text-[9px] text-muted-foreground">합의</p><p className="text-xs font-black">{committeeScoreText(committee.consensusScore)}</p></div>
+      </div>
+      <div className="mt-2">
+        <p className="text-[10px] font-black text-muted-foreground">에이전트 의견 {committee.opinions.length}건</p>
+        <ul className="mt-1 space-y-1">
+          {committee.opinions.map((item) => (
+            <li key={item.agentId} data-testid={`scanner-committee-opinion-${item.agentId}`} className="rounded-lg border border-card-border bg-card px-2 py-1.5 text-[10px] leading-4">
+              <span className={`font-black ${stanceClass(item.stance)}`}>{stanceText(item.stance)}</span>
+              <span className="font-bold"> · {item.name}</span>
+              <span className="text-muted-foreground"> (신뢰 {Math.round(item.confidence * 100)}%)</span>
+              <p className="mt-0.5 break-keep text-muted-foreground">{item.claim}</p>
+            </li>
+          ))}
+        </ul>
+      </div>
+      {committee.rebuttals.length > 0 && (
+        <div className="mt-2">
+          <p className="text-[10px] font-black text-muted-foreground">상호 반박 {committee.rebuttals.length}건</p>
+          <ul className="mt-1 space-y-1">
+            {committee.rebuttals.map((item, index) => (
+              <li key={`${item.from}-${item.to}-${index}`} className="rounded-lg bg-card px-2 py-1.5 text-[10px] leading-4">
+                <span className={item.accepted ? 'font-black text-warning' : 'font-black text-muted-foreground'}>{item.accepted ? '반박 수용' : '반박 기각'}</span>
+                <span className="font-bold"> · {item.fromName} → {item.toName}</span>
+                <p className="mt-0.5 break-keep text-muted-foreground">{item.text}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  ) : null;
+
   const summaryContent = (
     <div data-testid="scanner-mobile-summary" className="space-y-3">
       <section aria-label="이 신호인 이유" className="rounded-2xl border border-primary/25 bg-primary/5 p-3">
@@ -402,6 +477,7 @@ function SignalDetailPanel({
       </section>
 
       {qualityPanel}
+      {committeePanel}
 
       <section className="rounded-2xl border border-card-border p-3" data-testid="scanner-price-plan">
         <div className="flex items-center justify-between gap-2"><h3 className="text-xs font-black">진입 · 손절 · 목표</h3><span className="rounded-full border border-card-border px-2 py-1 text-[9px] font-black">서버 계획</span></div>
@@ -550,6 +626,7 @@ function SignalDetailPanel({
       ) : (
         <>
           {qualityPanel}
+          {committeePanel}
           {evidenceContent}
           <section className="mt-3 rounded-2xl border border-card-border p-3" data-testid="scanner-price-plan">
             <div className="flex items-center justify-between gap-2"><h3 className="text-xs font-black">진입 · 손절 · 목표</h3><span className="rounded-full border border-card-border px-2 py-1 text-[9px] font-black">서버 계획</span></div>
@@ -774,6 +851,14 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
       pricePlan: card.pricePlan,
       matchedSignals: card.matched,
       reasons: card.evidence.filter((item) => item.status === 'matched').flatMap((item) => item.reasons).slice(0, 20),
+      committee: card.agentCommittee ? {
+        decision: card.agentCommittee.decision,
+        consensusScore: card.agentCommittee.consensusScore,
+        support: card.agentCommittee.support,
+        oppose: card.agentCommittee.oppose,
+        neutral: card.agentCommittee.neutral,
+        chairNote: card.agentCommittee.chairNote,
+      } : undefined,
       selectedAt: new Date().toISOString(),
   });
 
@@ -969,6 +1054,11 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
                           <div className="mt-1 flex min-w-0 flex-wrap gap-1">
                             <span data-testid="scanner-card-direction" className={`rounded-full border px-2 py-0.5 text-[10px] font-black ${actionBadgeClass(card)}`}>{actionLabel(card)}</span>
                             <span className="rounded-full border border-card-border px-2 py-0.5 text-[10px] font-black">등급 {evidenceGradeLabel(card)}</span>
+                            {card.agentCommittee ? (
+                              <span data-testid="scanner-card-committee" className={`rounded-full border px-2 py-0.5 text-[10px] font-black ${committeeDecisionClass(card.agentCommittee.decision)}`}>
+                                위원회 {COMMITTEE_DECISION_TEXT[card.agentCommittee.decision]} {committeeScoreText(card.agentCommittee.consensusScore)}
+                              </span>
+                            ) : null}
                             <span className="rounded-full border border-card-border px-2 py-0.5 text-[10px] font-black">{remainingValidityLabel(card.expiresAt)}</span>
                           </div>
                         </button>

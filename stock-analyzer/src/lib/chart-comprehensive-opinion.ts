@@ -56,6 +56,14 @@ export type ExternalEvidenceInput = {
   newsCount?: number | null;
   disclosureCount?: number | null;
   cautionKeywords?: string[];
+  committee?: {
+    decision: 'CONSENSUS_SUPPORT' | 'CONTESTED' | 'DISSENT' | 'BLOCK';
+    consensusScore: number;
+    support: number;
+    oppose: number;
+    neutral: number;
+    chairNote: string;
+  } | null;
 } | null;
 
 export type ComprehensiveOpinion = {
@@ -294,6 +302,24 @@ export function buildComprehensiveOpinion(input: {
       : `방향 1H·4H·1D 정렬(${htfScoreText}) · 목표 여지 ${targetWidthPct == null ? '—' : `${targetWidthPct.toFixed(2)}%`} ≥ 왕복비용×3(${minTargetPct.toFixed(2)}%). 관측용 참고입니다.`,
     tone: noiseReasons.length ? 'warn' : 'ok',
   });
+
+  // 13인 연구위원회 — 스캐너가 이 종목을 고를 때 위원회 합의가 있으면 함께 표시한다.
+  const committee = input.evidence?.committee ?? null;
+  if (committee) {
+    const decisionLabel: Record<typeof committee.decision, string> = {
+      CONSENSUS_SUPPORT: '합의 지지',
+      CONTESTED: '의견 대립 · 보류',
+      DISSENT: '반대 우세',
+      BLOCK: '차단',
+    };
+    lines.push({
+      key: 'committee',
+      label: '13인 연구위원회',
+      value: decisionLabel[committee.decision],
+      read: `찬성 ${committee.support} · 반대 ${committee.oppose} · 중립 ${committee.neutral} · 합의 ${(committee.consensusScore * 100).toFixed(0)}%.${committee.chairNote ? ` ${committee.chairNote}` : ''} 규칙 기반 의견이며 주문 지시가 아닙니다.`,
+      tone: committee.decision === 'CONSENSUS_SUPPORT' ? 'ok' : committee.decision === 'BLOCK' ? 'error' : 'warn',
+    });
+  }
 
   const currentReadParts: string[] = [];
   if (rsi != null) currentReadParts.push(`RSI ${rsi.toFixed(1)}`);

@@ -10,6 +10,15 @@ export type AnalysisPricePlan = {
   riskReward: number | null;
 };
 
+export type AnalysisCommitteeSummary = {
+  decision: 'CONSENSUS_SUPPORT' | 'CONTESTED' | 'DISSENT' | 'BLOCK';
+  consensusScore: number;
+  support: number;
+  oppose: number;
+  neutral: number;
+  chairNote: string;
+};
+
 export type AnalysisSelection = {
   assetType: AnalysisAssetType;
   market: AnalysisMarket;
@@ -27,6 +36,8 @@ export type AnalysisSelection = {
   pricePlan?: AnalysisPricePlan;
   matchedSignals?: string[];
   reasons?: string[];
+  /** 스캐너 13인 연구위원회 합의 요약(있을 때만). */
+  committee?: AnalysisCommitteeSummary;
   selectedAt: string;
 };
 
@@ -100,6 +111,20 @@ export function normalizeAnalysisSelection(value: unknown): AnalysisSelection | 
   const action = ['BUY', 'SELL', 'LONG', 'SHORT', 'NO_TRADE', 'UNKNOWN', 'NONE'].includes(String(row.action))
     ? row.action as AnalysisTradeAction
     : undefined;
+  const committeeRaw = row.committee && typeof row.committee === 'object' && !Array.isArray(row.committee)
+    ? row.committee as Record<string, unknown>
+    : null;
+  const committeeDecision = ['CONSENSUS_SUPPORT', 'CONTESTED', 'DISSENT', 'BLOCK'].includes(String(committeeRaw?.decision))
+    ? committeeRaw!.decision as AnalysisCommitteeSummary['decision']
+    : null;
+  const committee = committeeRaw && committeeDecision ? {
+    decision: committeeDecision,
+    consensusScore: finite(committeeRaw.consensusScore) ?? 0,
+    support: finite(committeeRaw.support) ?? 0,
+    oppose: finite(committeeRaw.oppose) ?? 0,
+    neutral: finite(committeeRaw.neutral) ?? 0,
+    chairNote: cleanString(committeeRaw.chairNote, 200),
+  } : undefined;
   return {
     assetType,
     market,
@@ -117,6 +142,7 @@ export function normalizeAnalysisSelection(value: unknown): AnalysisSelection | 
     pricePlan: normalizePricePlan(row.pricePlan),
     matchedSignals: textList(row.matchedSignals),
     reasons: textList(row.reasons),
+    ...(committee ? { committee } : {}),
     selectedAt,
   };
 }

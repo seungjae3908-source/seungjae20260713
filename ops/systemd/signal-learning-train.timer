@@ -2,7 +2,7 @@
 Description=Daily signal shadow meta-filter training gate (23:40 UTC = 08:40 KST)
 
 [Timer]
-OnCalendar=*-*-* 23:40:00
+OnCalendar=*-*-* 00/3:40:00
 RandomizedDelaySec=300
 AccuracySec=60s
 Persistent=true

@@ -9,6 +9,7 @@
  */
 import { appendFile, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { evaluateAgentCommittee, type AgentCommitteeResult } from '../research/agent-committee';
 import {
   evaluateSignalNoise,
   type LearnedFilterBundle,
@@ -80,6 +81,7 @@ function shadowRecord(input: {
   signalId: string;
   result: NoiseFilterResult;
   mlFilterActive: boolean;
+  committee: AgentCommitteeResult | null;
 }): void {
   if (process.env.SIGNAL_SHADOW_RECORD === '0') return;
   const id = `${input.lane}:${input.symbol}:${input.timeframe}:${input.direction}:${input.barAt}`;
@@ -117,6 +119,11 @@ function shadowRecord(input: {
     featureNames: input.result.featureNames,
     mlProbability: input.result.mlProbability,
     mlFilterActive: input.mlFilterActive,
+    committeeDecision: input.committee?.decision ?? null,
+    committeeScore: input.committee?.consensusScore ?? null,
+    committeeSupport: input.committee?.support ?? null,
+    committeeOppose: input.committee?.oppose ?? null,
+    committeeNeutral: input.committee?.neutral ?? null,
     note: '관측 기록입니다. 주문 지시가 아닙니다.',
   };
   const file = path.join(learningDir(), 'candidates.jsonl');
@@ -183,16 +190,72 @@ export function applyNoiseFilterToCard(input: {
   const barAt = typeof card.observedAt === 'string' && card.observedAt
     ? card.observedAt
     : new Date(nowMs).toISOString();
+
+  // 13인 연구위원회 — 실제 카드 값만으로 의견 제출·상호 반박·합의 판정을 수행한다.
+  let committee: AgentCommitteeResult | null = null;
+  try {
+    committee = evaluateAgentCommittee({
+      lane,
+      timeframe,
+      direction,
+      pass: result.pass,
+      reasons: result.reasons,
+      htfScore: result.htf.score,
+      htfUsed: result.htf.used,
+      costBps: result.cost.totalBps,
+      minTargetPct: result.minTargetPct,
+      targetPct: result.targetPct,
+      costMultiple: result.costMultiple,
+      qualityScore: result.qualityScore,
+      mlProbability: result.mlProbability,
+      mlFilterActive: Boolean(input.learnedFilter),
+      metrics: result.metrics,
+      score: Number.isFinite(card.score) ? card.score : null,
+      confidence: Number.isFinite(card.confidence) ? card.confidence : null,
+      riskScore: card.riskScore ?? null,
+      dataState: card.dataState,
+      dataQualityState: card.dataQuality?.state ?? null,
+      dataQualityScore: card.dataQuality?.score ?? null,
+      dataQualityIssues: (card.dataQuality?.issues ?? []).map((issue) => issue.message || issue.code),
+      quantScore: card.quantScore ? {
+        technical: card.quantScore.technical ?? 0,
+        trend: card.quantScore.trend ?? 0,
+        momentum: card.quantScore.momentum ?? 0,
+        volume: card.quantScore.volume ?? 0,
+        liquidity: card.quantScore.liquidity ?? 0,
+        volatility: card.quantScore.volatility ?? 0,
+        marketRegime: card.quantScore.marketRegime ?? 0,
+        risk: card.quantScore.risk ?? 0,
+      } : null,
+      pricePlan: card.pricePlan ? {
+        riskReward: card.pricePlan.riskReward ?? null,
+        targetCount: card.pricePlan.targets?.length ?? 0,
+        hasStop: Boolean(card.pricePlan.stopLoss && card.pricePlan.stopLoss > 0),
+      } : null,
+      evidence: card.evidence.map((item) => ({
+        key: item.key, label: item.label, status: item.status, reasons: item.reasons,
+      })),
+      warnings: card.warnings,
+      backtestStatus: card.backtestQuality?.status ?? null,
+      nowMs,
+    });
+  } catch {
+    committee = null;
+  }
+  const committeeBlocked = result.pass && committee != null && committee.decision !== 'CONSENSUS_SUPPORT';
+  const effectivePass = result.pass && !committeeBlocked;
+  const committeeReason = committeeBlocked && committee ? `COMMITTEE: ${committee.chairNote}` : null;
+
   shadowRecord({
     lane, symbol: card.symbol, timeframe,
     direction, barAt, price, signalId: card.signalId,
-    result, mlFilterActive: Boolean(input.learnedFilter),
+    result, mlFilterActive: Boolean(input.learnedFilter), committee,
   });
 
   const summary: SignalQualitySummary = {
-    pass: result.pass,
-    action: result.action,
-    reasons: result.reasons,
+    pass: effectivePass,
+    action: effectivePass ? 'ACTIONABLE' : 'WATCH',
+    reasons: committeeReason ? [...result.reasons, committeeReason] : result.reasons,
     htfScore: result.htf.score,
     htfUsed: result.htf.used,
     htfNote: result.htf.note,
@@ -206,10 +269,10 @@ export function applyNoiseFilterToCard(input: {
     mlFilterActive: Boolean(input.learnedFilter),
     evaluatedAt: new Date(nowMs).toISOString(),
   };
-  if (result.pass) {
-    return { ...card, signalQuality: summary };
+  if (effectivePass) {
+    return { ...card, signalQuality: summary, ...(committee ? { agentCommittee: committee } : {}) };
   }
-  const reasons = result.reasons.slice(0, 6);
+  const reasons = (committeeBlocked && committeeReason ? [committeeReason] : result.reasons).slice(0, 6);
   const evidence = [
     ...card.evidence,
     {
@@ -227,9 +290,13 @@ export function applyNoiseFilterToCard(input: {
     strongSignalEligible: false,
     signalState: downgrade ? 'CANDIDATE' : card.signalState,
     signalGrade: downgrade ? 'B' : card.signalGrade,
-    warnings: [...new Set([...card.warnings, ...reasons.map((reason) => `NOISE_FILTER: ${reason}`)])],
+    warnings: [...new Set([
+      ...card.warnings,
+      ...reasons.map((reason) => `${committeeBlocked && reason.startsWith('COMMITTEE:') ? 'COMMITTEE' : 'NOISE_FILTER'}: ${reason.replace(/^COMMITTEE:\s*/u, '')}`),
+    ])],
     evidence,
     notMatched: [...new Set([...card.notMatched, '신호 노이즈 필터'])],
     signalQuality: summary,
+    ...(committee ? { agentCommittee: committee } : {}),
   };
 }

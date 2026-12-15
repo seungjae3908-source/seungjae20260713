@@ -1,3 +1,4 @@
+import type { AgentCommitteeResult } from '../research/agent-committee';
 export type ScannerAssetClass = 'stock' | 'coin_spot' | 'coin_futures';
 export type ScannerSignalDirection = 'LONG' | 'SHORT' | 'NEUTRAL';
 export type ScannerTradeAction = 'BUY' | 'SELL' | 'LONG' | 'SHORT' | 'NONE';
@@ -190,6 +191,8 @@ export interface ScannerSignalCard {
   candidateRanking?: ScannerCandidateRankingSummary;
   /** 신호 노이즈 필터(방향=1H·4H·1D 정렬, 진입=완료봉, 비용×3 목표폭) 결과. 관측용. */
   signalQuality?: ScannerSignalQualitySummary;
+  /** 13인 연구위원회(의견 제출 → 상호 반박 → 합의 판정). 관측용. */
+  agentCommittee?: AgentCommitteeResult;
 }
 
 export interface ScannerSignalQualitySummary {

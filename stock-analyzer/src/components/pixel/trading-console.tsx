@@ -70,7 +70,7 @@ import {
   type UnifiedAssetSuggestion,
 } from '@/lib/unified-asset-search';
 import { PIXEL, PIXEL_MONO, PIXEL_SANS, clockText, wonText, type FloorLine } from '@/lib/pixel-floor';
-import type { AnalysisMarket } from '@/lib/analysis-selection';
+import { useAnalysisSelection, type AnalysisMarket } from '@/lib/analysis-selection';
 import {
   MARKET_LANES,
   laneKeyOfTradingMarket,
@@ -1843,6 +1843,7 @@ export function TradingConsole({
         <>
           <LiveAgentConsole
             market={market}
+            symbol={currentSymbol.symbol}
             lines={feedLines}
             contextLabel={`${formatAssetLabel(currentSymbol.name, currentSymbol.symbol)} · ${TIMEFRAME_LABELS[timeframe]}`}
             ai={aiState}
@@ -2240,6 +2241,7 @@ function EvidenceModal({
 
 function LiveAgentConsole({
   market,
+  symbol,
   lines,
   contextLabel,
   ai,
@@ -2260,6 +2262,7 @@ function LiveAgentConsole({
   newsEvidence,
 }: {
   market: AnalysisMarket;
+  symbol: string;
   lines: AgentFeedLine[];
   contextLabel: string;
   ai: { status: 'idle' | 'loading' | 'ok' | 'error'; provider: string | null; model: string | null; message: string | null };
@@ -2308,6 +2311,14 @@ function LiveAgentConsole({
   const directionColor = (tone: 'ok' | 'warn' | 'error' | 'idle') =>
     (tone === 'ok' ? PIXEL.green : tone === 'error' ? PIXEL.red : tone === 'warn' ? PIXEL.gold : PIXEL.text);
 
+  // 신호검색기에서 고른 종목과 같은 시장·심볼이면 13인 연구위원회 합의를 함께 표시한다(자연 연결).
+  const { selection } = useAnalysisSelection();
+  const selectionCommittee = selection?.committee
+    && selection.market === market
+    && selection.ticker.replace(/^KRW-/u, '').toUpperCase() === symbol.replace(/^KRW-/u, '').toUpperCase()
+    ? selection.committee
+    : null;
+
   // 종합 소견 — 다중 시간봉 + 차트 + 재무·수급·공시·뉴스 + 내 평단을 합친 규칙 판정.
   const opinion = useMemo(() => buildComprehensiveOpinion({
     market,
@@ -2318,9 +2329,9 @@ function LiveAgentConsole({
     verdict: aggregateTimeframeVerdict(rows),
     currentPrice,
     holding,
-    evidence: externalEvidence,
+    evidence: { ...externalEvidence, committee: selectionCommittee },
     direction,
-  }), [market, timeframe, timeframeLabel, summary, rows, currentPrice, holding, externalEvidence, direction]);
+  }), [market, timeframe, timeframeLabel, summary, rows, currentPrice, holding, externalEvidence, selectionCommittee, direction]);
 
   const [evidenceOpen, setEvidenceOpen] = useState(false);
   const closeEvidence = () => setEvidenceOpen(false);

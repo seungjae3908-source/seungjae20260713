@@ -94,3 +94,14 @@
 - 결산 장벽은 신호 시점 ATR 피처로 고정한다: 손절 `max(0.2%, ATR×1.25)`, 목표 `max(계획목표, 비용×3, ATR×2.5, 손절×2)`. 비용 하한만 쓰면 15분봉에서 손절이 먼저 맞아 라벨이 전멸하므로 변동성 스케일로 결산한다(미래 참조 없음: ATR은 기록된 피처).
 - 장벽 종류는 라벨의 `barrier: 'ATR' | 'COST'`로 남긴다.
 - systemd: `signal-learning.timer`(15분 결산), `signal-learning-collect.timer`(30분 수집), `signal-learning-train.timer`(매일 23:40 UTC 재학습·게이트·롤백).
+
+## 13인 연구위원회 (agent committee)
+- 구현: `api-server/src/research/agent-committee.ts` (순수·결정론적, LLM 호출 없음·비용 없음).
+- 13개 에이전트: 시황·거시 / 국내주식 / 해외주식 / 코인현물 / 코인선물 / 차트분석 / 뉴스 / 공시 / 이벤트 감시 / 머신러닝 / 전략 / 리스크·자금관리 / 데이터 품질. AI 연구 에이전트는 의장 역할(집계·판정).
+- 라운드1: 각 에이전트가 카드·노이즈 필터의 실제 값만으로 찬성/반대/중립 의견과 신뢰도 제출(값 없으면 중립, 지어내지 않음).
+- 라운드2: 찬성 상위 2 vs 반대 상위 2가 서로 반박. 하드 게이트(데이터 품질·데이터 상태·위험 80+) 반박은 기각/우선, 수용된 반박은 상대 신뢰도 -0.2.
+- 판정: CONSENSUS_SUPPORT(합의 ≥ +25% & 찬성 ≥ 3) / CONTESTED / DISSENT / BLOCK. 규칙·비용 필터 미통과나 하드 게이트가 있으면 BLOCK이며 위원회가 게이트를 뒤집지 못한다.
+- 스캐너 카드: `agentCommittee` 필드(의견 13건·반박·합의점수) → 신호검색기 카드 배지·상세 패널 표시. 노이즈 필터를 통과했더라도 합의 지지가 아니면 관찰(B)로 강등.
+- 분석실 연결: 신호검색기에서 종목을 선택하면 `AnalysisSelection.committee`로 전달되어 종합분석 줄에 '13인 연구위원회'가 표시된다.
+- 그림자 기록: candidates.jsonl에 committeeDecision/Score/Support/Oppose/Neutral 저장.
+- 재학습 주기: signal-learning-train.timer 3시간마다(00:40/03:40/… KST, 게이트 미통과 시 기존 동작 유지·롤백).
