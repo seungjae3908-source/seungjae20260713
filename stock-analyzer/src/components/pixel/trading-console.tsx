@@ -184,7 +184,7 @@ function loadFloorSelection(): FloorSelection | null {
  * 연구실 추천 팝업의 [차트 가기]는 /trading?symbol=...&market=... 로 들어온다.
  * URL 이 있으면 저장된 마지막 선택보다 우선한다(대표가 방금 누른 종목이 열려야 한다).
  */
-function loadSelectionFromUrl(): { laneId: LaneId; symbol: string } | null {
+function loadSelectionFromUrl(): { laneId: LaneId; symbol: string; timeframe?: UnifiedChartTimeframe } | null {
   if (typeof window === 'undefined') return null;
   try {
     const params = new URLSearchParams(window.location.search);
@@ -192,10 +192,14 @@ function loadSelectionFromUrl(): { laneId: LaneId; symbol: string } | null {
     if (!symbol) return null;
     const market = (params.get('market') ?? '').trim().toLowerCase();
     const laneId: LaneId = market === 'us' || market === 'us_stock' ? 'US'
-      : market === 'spot' || market === 'crypto_spot' ? 'SPOT'
-        : market === 'futures' || market === 'crypto_futures' ? 'FUTURES'
+      : market === 'spot' || market === 'crypto_spot' || market === 'upbit' ? 'SPOT'
+        : market === 'futures' || market === 'crypto_futures' || market === 'bitget' ? 'FUTURES'
           : 'KR';
-    return { laneId, symbol };
+    const rawTimeframe = (params.get('timeframe') ?? '').trim();
+    const timeframe = (CHART_TIMEFRAMES as readonly string[]).includes(rawTimeframe)
+      ? rawTimeframe as UnifiedChartTimeframe
+      : undefined;
+    return { laneId, symbol, timeframe };
   } catch {
     return null;
   }
@@ -419,7 +423,7 @@ export function TradingConsole({
   baseConsoleLines?: FloorLine[];
 }) {
   // URL(?symbol=&market=) > 마지막으로 보던 선택 > 기본값 순으로 되살린다.
-  const [urlSelection] = useState<{ laneId: LaneId; symbol: string } | null>(() => loadSelectionFromUrl());
+  const [urlSelection] = useState<{ laneId: LaneId; symbol: string; timeframe?: UnifiedChartTimeframe } | null>(() => loadSelectionFromUrl());
   const [restoredSelection] = useState<FloorSelection | null>(() => loadFloorSelection());
   const initialSelection = ((): FloorSelection => {
     const base: FloorSelection = restoredSelection ?? { laneId: 'KR', timeframe: '1H' as UnifiedChartTimeframe, symbols: defaultSymbols() };
@@ -431,7 +435,7 @@ export function TradingConsole({
     };
   })();
   const [laneId, setLaneId] = useState<LaneId>(initialSelection.laneId);
-  const [timeframe, setTimeframe] = useState<UnifiedChartTimeframe>(() => restoredSelection?.timeframe ?? '1H');
+  const [timeframe, setTimeframe] = useState<UnifiedChartTimeframe>(() => urlSelection?.timeframe ?? restoredSelection?.timeframe ?? '1H');
   // 코인 선물 전용 롱/숏 분석 모드. 다른 시장에서는 항상 롱(기본) 관점으로 본다.
   const [direction, setDirection] = useState<TradeDirection>('long');
   const [symbols, setSymbols] = useState<Record<LaneId, { symbol: string; name: string }>>(initialSelection.symbols);

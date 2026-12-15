@@ -19,6 +19,7 @@ type MemberState = {
   requestCount: number;
   activeCount: number;
   activeKeys: Set<string>;
+  activeSince: Map<string, number>;
   lastSeenAt: number;
 };
 
@@ -27,6 +28,8 @@ export type ScannerRequestGuardOptions = {
   maxRequestsPerWindow?: number;
   maxConcurrentPerMember?: number;
   stateTtlMs?: number;
+  /** 활성 요청이 이 시간을 넘기면 응답이 끝나지 않았어도 잠금을 자동 해제한다(교착 방지). */
+  maxLeaseMs?: number;
   now?: () => number;
 };
 
@@ -40,6 +43,7 @@ export class ScannerRequestGuard {
   private readonly maxRequestsPerWindow: number;
   private readonly maxConcurrentPerMember: number;
   private readonly stateTtlMs: number;
+  private readonly maxLeaseMs: number;
   private readonly now: () => number;
 
   constructor(options: ScannerRequestGuardOptions = {}) {
@@ -47,6 +51,7 @@ export class ScannerRequestGuard {
     this.maxRequestsPerWindow = options.maxRequestsPerWindow ?? 12;
     this.maxConcurrentPerMember = options.maxConcurrentPerMember ?? 2;
     this.stateTtlMs = options.stateTtlMs ?? 10 * 60_000;
+    this.maxLeaseMs = options.maxLeaseMs ?? 3 * 60_000;
     this.now = options.now ?? Date.now;
   }
 
@@ -66,6 +71,7 @@ export class ScannerRequestGuard {
         requestCount: 0,
         activeCount: 0,
         activeKeys: new Set<string>(),
+        activeSince: new Map<string, number>(),
         lastSeenAt: now,
       };
       this.states.set(normalizedMemberId, state);
@@ -76,6 +82,7 @@ export class ScannerRequestGuard {
       state.requestCount = 0;
     }
     state.lastSeenAt = now;
+    this.pruneActive(state, now);
 
     const retryAfterSeconds = Math.max(
       1,
@@ -98,6 +105,7 @@ export class ScannerRequestGuard {
     state.requestCount += 1;
     state.activeCount += 1;
     state.activeKeys.add(normalizedKey);
+    state.activeSince.set(normalizedKey, now);
     let released = false;
     return {
       release: () => {
@@ -106,7 +114,8 @@ export class ScannerRequestGuard {
         const current = this.states.get(normalizedMemberId);
         if (!current) return;
         current.activeKeys.delete(normalizedKey);
-        current.activeCount = Math.max(0, current.activeCount - 1);
+        current.activeSince.delete(normalizedKey);
+        current.activeCount = current.activeKeys.size;
         current.lastSeenAt = this.now();
       },
     };
@@ -118,9 +127,26 @@ export class ScannerRequestGuard {
 
   private prune(now: number): void {
     for (const [memberId, state] of this.states) {
+      this.pruneActive(state, now);
       if (state.activeCount === 0 && now - state.lastSeenAt > this.stateTtlMs) {
         this.states.delete(memberId);
       }
+    }
+  }
+
+  /** 응답이 비정상 종료돼 release()가 빠진 요청도 maxLeaseMs가 지나면 잠금에서 내린다. */
+  private pruneActive(state: MemberState, now: number): void {
+    if (state.activeCount === 0 && state.activeSince.size === 0) return;
+    let changed = false;
+    for (const [key, startedAt] of state.activeSince) {
+      if (now - startedAt > this.maxLeaseMs) {
+        state.activeSince.delete(key);
+        state.activeKeys.delete(key);
+        changed = true;
+      }
+    }
+    if (changed || state.activeCount !== state.activeKeys.size) {
+      state.activeCount = state.activeKeys.size;
     }
   }
 }
