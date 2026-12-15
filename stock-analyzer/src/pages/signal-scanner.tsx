@@ -682,7 +682,9 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
   const [cursor, setCursor] = useState(0);
   const [refreshToken, setRefreshToken] = useState(0);
   // 기본은 S등급만. S등급 후보가 없으면 사용자가 A·B등급까지 볼 수 있다.
-  const [gradeOnly, setGradeOnly] = useState(true);
+  // 기본은 전체 등급 표시. 13인 연구위원회 합의·차단 의견을 카드에서 바로 볼 수 있게 한다.
+  // (B등급 이하는 알림이 가지 않는다. 강신호만 보려면 'S등급만 보기' 버튼 사용.)
+  const [gradeOnly, setGradeOnly] = useState(false);
   const [status, setStatus] = useState<RequestStatus>('loading');
   const [data, setData] = useState<ScannerResponse | null>(null);
   const [selectedSignalId, setSelectedSignalId] = useState<string | null>(null);
