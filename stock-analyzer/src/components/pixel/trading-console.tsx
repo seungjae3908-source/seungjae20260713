@@ -217,7 +217,7 @@ const POLICY_MARKETS: readonly { key: MarketKey; label: string }[] = [
   { key: 'crypto_futures', label: '코인선물' },
 ];
 
-const CHART_TIMEFRAMES: readonly UnifiedChartTimeframe[] = ['1m', '5m', '15m', '30m', '1H', '4H', '1D'];
+const CHART_TIMEFRAMES: readonly UnifiedChartTimeframe[] = ['1m', '5m', '15m', '30m', '1H', '4H', '1D', '1M'];
 
 // 시간봉·보조지표 두 줄이 같은 칸 위치로 정렬되도록 같은 격자 스타일을 쓴다.
 const CHART_CONTROL_GRID_STYLE = {
@@ -250,6 +250,7 @@ const TIMEFRAME_LABELS: Record<UnifiedChartTimeframe, string> = {
   '1H': '1시간',
   '4H': '4시간',
   '1D': '일봉',
+  '1M': '월봉',
 };
 
 function timeframeTitleLabel(timeframe: UnifiedChartTimeframe): string {
@@ -494,7 +495,7 @@ export function TradingConsole({
     // 갱신 주기: 분·시간봉 4초, 일봉 30초. 서버 쪽 캔들 캐시(코인 8초 TTL + 90초 SWR,
     // 주식 디스크 캐시 2분)를 그대로 쓰므로 공급자 호출은 늘지 않는다.
     // 화면의 '갱신' 표시는 실제 응답 시각(dataUpdatedAt)을 그대로 쓴다(최신인 척하지 않는다).
-    refetchInterval: timeframe === '1D' ? 30_000 : 4_000,
+    refetchInterval: timeframe === '1D' || timeframe === '1M' ? 30_000 : 4_000,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
     // 서버 재기동·일시적 연결 끊김·느린 모바일 회선에서도 차트가 사라지지 않게
@@ -1097,6 +1098,7 @@ export function TradingConsole({
   const [showMacd, setShowMacd] = useState(false);
   const [showObv, setShowObv] = useState(false);
   const [showSupportResistance, setShowSupportResistance] = useState(false);
+  const [showTpSp, setShowTpSp] = useState(true);
   // 볼린저·RSI·MACD·OBV 는 같은 캔들 지표 계산 결과를 공유한다(요청한 보조지표가
   // 하나라도 켜져 있을 때만 계산 — 꺼져 있으면 계산 비용 없음).
   const indicatorResult = useMemo(
@@ -1147,7 +1149,7 @@ export function TradingConsole({
     if (typeof holdingAvgPrice === 'number' && Number.isFinite(holdingAvgPrice) && holdingAvgPrice > 0) {
       lines.push({ price: holdingAvgPrice, color: '#a855f7', title: '내 평단', style: 'solid' });
     }
-    lines.push(...chartPriceLines);
+    if (showTpSp) lines.push(...chartPriceLines);
     supportResistance.resistances.forEach((level, index) => {
       if (!Number.isFinite(level.price) || level.price <= 0) return;
       lines.push({
@@ -1167,7 +1169,7 @@ export function TradingConsole({
       });
     });
     return lines;
-  }, [chartPriceLines, supportResistance, liveQuote?.price, chartQuery.data, currentHolding?.averageEntryPrice]);
+  }, [chartPriceLines, supportResistance, liveQuote?.price, chartQuery.data, currentHolding?.averageEntryPrice, showTpSp]);
 
   // --- 에이전트 콘솔 피드 ---------------------------------------------------
   const [feedLines, setFeedLines] = useState<AgentFeedLine[]>([]);
@@ -1637,6 +1639,7 @@ export function TradingConsole({
               { id: 'macd', label: 'MACD', on: showMacd, toggle: () => setShowMacd((value) => !value) },
               { id: 'obv', label: 'OBV', on: showObv, toggle: () => setShowObv((value) => !value) },
               { id: 'support-resistance', label: '지지/저항', on: showSupportResistance, toggle: () => setShowSupportResistance((value) => !value) },
+              { id: 'tp-sp', label: 'TP/SP', on: showTpSp, toggle: () => setShowTpSp((value) => !value) },
             ] as const).map((item) => (
               <button
                 key={item.id}
@@ -1759,6 +1762,17 @@ export function TradingConsole({
           <span style={{ color: changePercent == null ? PIXEL.textMuted : changePercent >= 0 ? PIXEL.green : PIXEL.red }}>
             직전 봉 대비 {formatChartPercent(changePercent)}
           </span>
+          {(() => {
+            const avg = currentHolding?.averageEntryPrice ?? null;
+            const cur = liveQuote?.price ?? latest?.close ?? null;
+            if (avg == null || avg <= 0 || cur == null) return null;
+            const pct = ((cur - avg) / avg) * 100;
+            return (
+              <span style={{ color: pct >= 0 ? PIXEL.green : PIXEL.red }}>
+                내 평단 대비 {formatChartPercent(pct)}
+              </span>
+            );
+          })()}
           <button
             type="button"
             aria-expanded={chartExpanded}
@@ -1877,6 +1891,8 @@ export function TradingConsole({
             multiTimeframe={multiTimeframe}
             direction={effectiveDirection}
             onSelectTimeframe={setTimeframe}
+            holdingAvgPrice={currentHolding?.averageEntryPrice ?? null}
+            holdingQuantity={currentHolding?.quantity ?? null}
           />
         </>
       ) : null}
@@ -1972,6 +1988,7 @@ export function TradingConsole({
                   { id: 'macd', label: 'MACD', on: showMacd, toggle: () => setShowMacd((value) => !value) },
                   { id: 'obv', label: 'OBV', on: showObv, toggle: () => setShowObv((value) => !value) },
                   { id: 'support-resistance', label: '지지/저항', on: showSupportResistance, toggle: () => setShowSupportResistance((value) => !value) },
+                  { id: 'tp-sp', label: 'TP/SP', on: showTpSp, toggle: () => setShowTpSp((value) => !value) },
                 ] as const).map((item) => (
                   <button
                     key={item.id}
@@ -2381,18 +2398,26 @@ function LiveAgentConsole({
             {liveQuote?.ageLabel ? <span style={{ color: PIXEL.gold }}> · {liveQuote.ageLabel}</span> : null}
           </span>
           {/* 내 보유 중이면 계좌의 실제 평단가를 그대로 보여준다(값이 없으면 표시하지 않는다). */}
-          {holding && holding.averageEntryPrice != null ? (
-            <span>
-              내 평단{' '}
-              <span style={{ color: PIXEL.text, fontVariantNumeric: 'tabular-nums' }}>{formatChartPrice(holding.averageEntryPrice, market)}</span>
-              {holding.quantity != null ? <span> · 수량 {holding.quantity}</span> : null}
-            </span>
-          ) : null}
+          {holding && holding.averageEntryPrice != null ? (() => {
+            const avg = holding.averageEntryPrice!;
+            const cur = currentPrice ?? summary?.latestClose ?? null;
+            const pct = avg > 0 && cur != null ? ((cur - avg) / avg) * 100 : null;
+            return (
+              <span>
+                내 평단{' '}
+                <span style={{ color: PIXEL.text, fontVariantNumeric: 'tabular-nums' }}>{formatChartPrice(avg, market)}</span>
+                {pct != null ? (
+                  <span style={{ color: pct >= 0 ? PIXEL.green : PIXEL.red }}> ({formatChartPercent(pct)})</span>
+                ) : null}
+                {holding.quantity != null ? <span> · 수량 {holding.quantity}</span> : null}
+              </span>
+            );
+          })() : null}
           <PixelChip tone={aiStatusTone}>{aiStatusLabel}</PixelChip>
         </div>
 
         {/* 종합분석 본문 — 다중 시간봉·현재 봉·지지/저항·재무·수급·소식·내 평단을 한 칸에 합쳐 판단한다. */}
-        <div data-testid="comprehensive-opinion" style={{ padding: '8px 10px', marginTop: 8, border: `1px solid ${PIXEL.line}`, background: PIXEL.bg, fontFamily: PIXEL_MONO, fontSize: 10.5, lineHeight: 1.65, color: PIXEL.text }}>
+        <div data-testid="comprehensive-opinion" style={{ padding: '8px 10px', marginTop: -1, border: `1px solid ${PIXEL.line}`, borderTop: 'none', background: PIXEL.bg, fontFamily: PIXEL_MONO, fontSize: 10.5, lineHeight: 1.65, color: PIXEL.text }}>
           <p
             data-testid="comprehensive-opinion-headline"
             style={{
@@ -2517,6 +2542,8 @@ function ChartAnalysisPanel({
   multiTimeframe,
   direction = 'long',
   onSelectTimeframe,
+  holdingAvgPrice = null,
+  holdingQuantity = null,
 }: {
   summary: ChartBoardSummary | null;
   market: AnalysisMarket;
@@ -2535,7 +2562,12 @@ function ChartAnalysisPanel({
   multiTimeframe: TimeframeRow[];
   direction?: TradeDirection;
   onSelectTimeframe: (timeframe: UnifiedChartTimeframe) => void;
+  holdingAvgPrice?: number | null;
+  holdingQuantity?: number | null;
 }) {
+  const holdingPnlPercent = holdingAvgPrice != null && holdingAvgPrice > 0 && (livePrice ?? summary?.latestClose) != null
+    ? (((livePrice ?? summary!.latestClose) - holdingAvgPrice) / holdingAvgPrice) * 100
+    : null;
   const directionColor = (tone: 'ok' | 'warn' | 'error' | 'idle') =>
     (tone === 'ok' ? PIXEL.green : tone === 'error' ? PIXEL.red : tone === 'warn' ? PIXEL.gold : PIXEL.text);
   const changeTone = summary == null || summary.changePercent == null
@@ -2574,11 +2606,24 @@ function ChartAnalysisPanel({
               <span style={{ color: PIXEL.text }}>{formatAssetLabel(displayName, symbol)}</span>
               {/* 현재가 — 실시간 시세가 있으면 그 값을 쓰고, 없을 때만 마지막 봉 종가를 쓴다. */}
               <span style={{ fontVariantNumeric: 'tabular-nums' }}>현재가 {formatChartPrice(livePrice ?? summary.latestClose, market)}</span>
-              <span style={{ color: changeTone, fontVariantNumeric: 'tabular-nums' }}>직전 봉 대비 {formatChartPercent(summary.changePercent)}</span>
               <span>{TIMEFRAME_LABELS[timeframe]}</span>
               {/* 데이터 부족·정상 문구는 쓰지 않는다 — 실제 값이 있는 항목만 보여준다. */}
               {staleBecauseClosed || (dataStatus !== 'ok' && dataStatus !== 'insufficient') ? <span>{statusLabelText}</span> : null}
               <span>갱신 <span style={{ color: PIXEL.text }}>{lastUpdatedLabel}</span></span>
+              {holdingAvgPrice != null ? (
+                <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+                  내 평단 <span style={{ color: PIXEL.text }}>{formatChartPrice(holdingAvgPrice, market)}</span>
+                  {holdingPnlPercent != null ? (
+                    <span style={{ color: holdingPnlPercent >= 0 ? PIXEL.green : PIXEL.red }}>
+                      {' '}({formatChartPercent(holdingPnlPercent)})
+                    </span>
+                  ) : null}
+                  {holdingQuantity != null ? <span> · 수량 {holdingQuantity}</span> : null}
+                </span>
+              ) : null}
+              <span style={{ flexBasis: '100%', color: changeTone, fontVariantNumeric: 'tabular-nums' }}>
+                직전 봉 대비 {formatChartPercent(summary.changePercent)}
+              </span>
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 6, marginTop: 8 }}>

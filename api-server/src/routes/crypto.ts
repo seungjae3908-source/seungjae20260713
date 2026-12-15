@@ -218,7 +218,7 @@ export async function loadBitgetFuturesCandlePayload(input: {
 }): Promise<{ payload: Record<string, unknown>; stale: boolean; cachedAt: string | null }> {
   const { symbol, granularity, limit } = input;
   const cacheKey = `crypto:futures:candles:${symbol}:${granularity}:${limit}`;
-  return loadCryptoCandleResponse(cacheKey, granularity === '1D' || granularity === '1W' ? 30_000 : 8_000, async () => {
+  return loadCryptoCandleResponse(cacheKey, granularity === '1D' || granularity === '1W' || granularity === '1M' ? 30_000 : 8_000, async () => {
       // 비트겟은 1회 최대 1000봉이다. 더 긴 과거 봉이 필요하면 endTime 으로
       // 이어 받아 하나의 배열로 합친다(중복 시각 제거, 오래된 순 유지).
       const collected: any[][] = [];
@@ -494,7 +494,7 @@ router.get('/crypto/futures/candles', async (req, res) => {
   // BTC 처럼 USDT 접미사가 없으면 비트겟이 HTTP 400 으로 거부해 차트가 빈다.
   let symbol = safeSymbol(req.query.symbol || 'BTCUSDT').replace(/[-_/]/g, '') || 'BTCUSDT';
   if (!/(USDT|USDC)$/.test(symbol)) symbol = `${symbol}USDT`;
-  const allowed = new Set(['1m', '3m', '5m', '15m', '30m', '1H', '4H', '6H', '12H', '1D', '1W']);
+  const allowed = new Set(['1m', '3m', '5m', '15m', '30m', '1H', '4H', '6H', '12H', '1D', '1W', '1M']);
   const rawGranularity = String(req.query.granularity ?? '15m');
   const granularity = allowed.has(rawGranularity) ? rawGranularity : '15m';
   const limit = Math.max(1, Math.min(1500, Number(req.query.limit ?? 200) || 200));

@@ -8,7 +8,8 @@ export type UnifiedChartTimeframe =
   | '30m'
   | '1H'
   | '4H'
-  | '1D';
+  | '1D'
+  | '1M';
 
 export const UNIFIED_CHART_TIMEFRAMES: Array<{
   key: UnifiedChartTimeframe;
@@ -22,6 +23,7 @@ export const UNIFIED_CHART_TIMEFRAMES: Array<{
   { key: '1H', label: '1시간' },
   { key: '4H', label: '4시간' },
   { key: '1D', label: '일봉' },
+  { key: '1M', label: '월봉' },
 ];
 
 export function unifiedMarketLabel(market: AnalysisMarket): string {

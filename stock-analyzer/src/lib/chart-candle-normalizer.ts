@@ -7,6 +7,7 @@ export type ChartCandleTimeframe =
   | '1H'
   | '4H'
   | '1D'
+  | '1M'
   | '5D'
   | '20D';
 
@@ -51,6 +52,7 @@ export function chartTimeframeSeconds(timeframe: ChartCandleTimeframe): number {
     '1H': 3_600,
     '4H': 14_400,
     '1D': 86_400,
+    '1M': 2_592_000,
     '5D': 432_000,
     '20D': 1_728_000,
   };

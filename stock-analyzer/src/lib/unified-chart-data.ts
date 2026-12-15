@@ -132,10 +132,14 @@ export function buildUnifiedChartUrls(input: {
   }
 
   if (input.market === 'UPBIT') {
-    const unit = upbitUnit(input.timeframe);
     const params = new URLSearchParams({ symbol, count: '1500' });
-    if (unit == null) params.set('tf', '1D');
-    else params.set('unit', String(unit));
+    if (input.timeframe === '1M') {
+      params.set('tf', '1M');
+    } else {
+      const unit = upbitUnit(input.timeframe);
+      if (unit == null) params.set('tf', '1D');
+      else params.set('unit', String(unit));
+    }
     return [`/api/crypto/spot/candles?${params.toString()}`];
   }
 
@@ -554,12 +558,14 @@ export function unifiedChartDataStatus(
     '1H': 3_600,
     '4H': 14_400,
     '1D': 86_400,
+    '1M': 2_592_000,
   };
   const interval = seconds[data.timeframe] * 1_000;
-  const delayedAfter = data.timeframe === '1D'
+  const longFrame = data.timeframe === '1D' || data.timeframe === '1M';
+  const delayedAfter = longFrame
     ? interval * 2
     : Math.max(interval * 2, 10 * 60_000);
-  const staleAfter = data.timeframe === '1D'
+  const staleAfter = longFrame
     ? interval * 5
     : Math.max(interval * 3, 30 * 60_000);
   const age = now - timestamp;
