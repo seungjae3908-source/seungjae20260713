@@ -1855,6 +1855,7 @@ export function TradingConsole({
             direction={effectiveDirection}
             showDirectionToggle={directionEditable}
             onDirectionChange={setDirection}
+            timeframe={timeframe}
             timeframeLabel={TIMEFRAME_LABELS[timeframe]}
             rows={multiTimeframe}
             currentPrice={liveQuote?.price ?? latest?.close ?? summary?.latestClose ?? null}
@@ -2251,6 +2252,7 @@ function LiveAgentConsole({
   direction = 'long',
   showDirectionToggle = false,
   onDirectionChange,
+  timeframe,
   timeframeLabel,
   rows,
   currentPrice,
@@ -2270,6 +2272,7 @@ function LiveAgentConsole({
   direction?: TradeDirection;
   showDirectionToggle?: boolean;
   onDirectionChange?: (next: TradeDirection) => void;
+  timeframe: UnifiedChartTimeframe;
   timeframeLabel: string;
   rows: TimeframeRow[];
   currentPrice: number | null;
