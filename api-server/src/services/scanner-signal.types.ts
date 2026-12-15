@@ -277,6 +277,9 @@ export interface ScannerAlertCandidate {
   evidence: string[];
   orderSubmitted: false;
   exchangeRequestSent: false;
+  /** 알림 하드 가드: B/C/D 등급 또는 노이즈 필터 탈락은 알림(텔레그램·인앱·팔로업) 금지. */
+  signalGrade?: ScannerSignalGrade;
+  signalQualityPass?: boolean;
 }
 
 export interface ScannerExecutionSummary {

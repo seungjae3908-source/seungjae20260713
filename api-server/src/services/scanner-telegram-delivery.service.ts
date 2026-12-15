@@ -30,6 +30,18 @@ import {
   type TelegramSignalFreshness,
 } from './telegram-signal-freshness.service';
 
+/**
+ * 알림 자격 하드 가드(전달 계층).
+ * B/C/D 등급 · 노이즈 필터 탈락은 텔레그램·인앱·보유자 팬아웃 모두 금지.
+ */
+export function scannerAlertNotificationEligible(
+  alert: Pick<ScannerAlertCandidate, 'signalGrade' | 'signalQualityPass'>,
+): boolean {
+  if (alert.signalGrade != null && alert.signalGrade !== 'S' && alert.signalGrade !== 'A') return false;
+  if (alert.signalQualityPass === false) return false;
+  return true;
+}
+
 export type ScannerTelegramSender = (
   input: TelegramAlertInput,
 ) => Promise<TelegramAlertResult>;
@@ -121,6 +133,7 @@ export function scannerInAppNotificationInput(
 ): Parameters<typeof deliverMemberNotification>[0] | null {
   const memberId = context.memberId?.trim();
   if (!memberId) return null;
+  if (!scannerAlertNotificationEligible(alert)) return null;
   if (alert.assetClass === 'stock' && alert.direction !== 'LONG') return null;
   if (alert.assetClass === 'coin_spot' && alert.direction !== 'LONG') return null;
   if (alert.assetClass === 'coin_futures' && alert.direction !== 'LONG' && alert.direction !== 'SHORT') return null;
@@ -198,6 +211,7 @@ export function scannerTelegramInput(
   alert: ScannerAlertCandidate,
   resolveRoomChatId: ScannerTelegramRoomResolver = scannerTelegramRoomChatId,
 ): TelegramAlertInput | null {
+  if (!scannerAlertNotificationEligible(alert)) return null;
   if (alert.state !== 'APPROVAL_PENDING' && alert.state !== 'READY_FOR_APPROVAL') return null;
 
   const room = scannerTelegramRoomFor(alert);
@@ -369,6 +383,14 @@ export async function deliverScannerTelegramAlerts(
   memberHoldingProducer: ScannerMemberHoldingProducer = fanoutMemberHoldingScannerAlert,
   memberNotificationDeliverer: ScannerMemberNotificationDeliverer = deliverMemberNotification,
 ): Promise<void> {
+  const eligibleAlerts = alerts.filter((alert) => scannerAlertNotificationEligible(alert));
+  if (eligibleAlerts.length !== alerts.length) {
+    logger.info(
+      { received: alerts.length, eligible: eligibleAlerts.length, blocked: alerts.length - eligibleAlerts.length },
+      'scanner alerts blocked by grade/quality guard (B/C/D never notified)',
+    );
+  }
+  alerts = eligibleAlerts;
   if (alerts.length === 0) return;
 
   // 실운영 게이트: 명시적 활성화가 없으면 텔레그램 시도 없이 in-app 만 실행.

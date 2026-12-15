@@ -257,6 +257,8 @@ export function createCryptoSignalScanRouter(dependencies: CryptoSignalScanRoute
                 stopLoss: card.pricePlan.stopLoss,
                 targets: card.pricePlan.targets,
                 evidence: card.matched,
+                signalGrade: card.signalGrade,
+                signalQualityPass: card.signalQuality ? card.signalQuality.pass : undefined,
               }
               : alert;
           }),

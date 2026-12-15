@@ -9,7 +9,7 @@ import { buildContext, type ScanFilters } from './signal.service';
 import { rankScannerCandidates } from './scanner-candidate-ranking.service';
 import { buildScannerDiscoveryView } from './scanner-discovery-view.service';
 import { applyStockSignalPolicy } from './scanner-signal-policy.service';
-import { applyScannerSignalLifecycle } from './scanner-signal-lifecycle.service';
+import { applyScannerSignalLifecycle, scannerCardAlertEligible } from './scanner-signal-lifecycle.service';
 import { applyScannerQuantHardening } from './scanner-quant-hardening.service';
 import { applyScannerMarketProfile } from './scanner-market-profile-overlay.service';
 import { enrichStockScannerCardsWithNewsDisclosureIntelligence } from './scanner-news-disclosure-intelligence.service';
@@ -381,7 +381,18 @@ export const StockSignalScannerService = {
       timeframe: primaryTimeframe,
       cards: intelligenceCards,
       discovery,
-      alerts: lifecycle.alerts,
+      alerts: lifecycle.alerts
+        .filter((alert) => scannerCardAlertEligible({
+          strongSignalEligible: true,
+          signalGrade: alert.signalGrade,
+          signalQuality: alert.signalQualityPass === false ? { pass: false } : undefined,
+        }))
+        .map((alert) => {
+          const card = lifecycle.cards.find((item) => item.signalId === alert.signalId);
+          return card
+            ? { ...alert, signalGrade: card.signalGrade, signalQualityPass: card.signalQuality ? card.signalQuality.pass : undefined }
+            : alert;
+        }),
       failures: raw.failures ?? [],
       execution: {
         requestedCount: universe.entries.length,

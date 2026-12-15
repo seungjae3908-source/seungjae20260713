@@ -1,0 +1,10 @@
+[Unit]
+Description=Signal shadow learning candidate collection (4 markets, read-only GET scans)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /root/seungjae20260713/ops/signal-learning/run-signal-learning.sh collect
+TimeoutStartSec=420
+Nice=15

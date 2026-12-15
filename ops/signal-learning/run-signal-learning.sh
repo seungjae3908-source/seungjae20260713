@@ -42,6 +42,11 @@ SUMMARY=$(node -e '
       const verdicts = {};
       for (const [k, v] of Object.entries(lanes)) verdicts[k] = { verdict: v.verdict, labels: v.labels, active: v.active };
       process.stdout.write(JSON.stringify({ verdicts }));
+    } else if (body.collect) {
+      const lanes = body.collect.lanes || {};
+      const summary = {};
+      for (const [k, v] of Object.entries(lanes)) summary[k] = { ok: v.ok, cards: v.cards, alerts: v.alerts, error: v.error };
+      process.stdout.write(JSON.stringify({ collect: summary }));
     } else process.stdout.write(JSON.stringify(body).slice(0, 400));
   } catch {
     process.stdout.write(JSON.stringify({ parse: "FAILED" }));

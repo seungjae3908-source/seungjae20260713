@@ -110,6 +110,7 @@ function shadowRecord(input: {
     htfUsed: input.result.htf.used,
     targetPct: input.result.targetPct,
     minTargetPct: input.result.minTargetPct,
+    atrPct: input.result.metrics.atrPct,
     costBps: input.result.cost.totalBps,
     costMultiple: input.result.costMultiple,
     features: input.result.features,

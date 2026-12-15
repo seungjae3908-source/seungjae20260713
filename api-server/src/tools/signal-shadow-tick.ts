@@ -40,6 +40,7 @@ type ShadowRecord = {
   htfScore: number;
   targetPct: number | null;
   minTargetPct: number;
+  atrPct?: number | null;
   costBps: number;
   features: number[];
   featureNames: string[];
@@ -63,6 +64,7 @@ type ShadowLabel = {
   stopPct: number;
   barsHeld: number | null;
   label: 0 | 1 | null;
+  barrier?: 'ATR' | 'COST';
   resolvedAt: string;
   note: string;
 };
@@ -225,10 +227,30 @@ async function actionResolve(dir: string, apiBase: string, token: string | null)
       }
     }
     if (!candles.length) continue;
-    const targetPct = record.targetPct != null && record.targetPct > 0 ? record.targetPct : record.minTargetPct;
+    // 장벽은 변동성(ATR) 기반으로 잡는다. 비용 하한(목표=왕복비용×3, 손절=목표/2)만 쓰면
+    // 15분봉처럼 변동성이 큰 시장에서 손절이 몇 봉 안에 먼저 맞아 라벨이 전멸한다.
+    // ATR 은 신호 시점 피처(features[atrPct])로 고정되어 미래 참조가 없다.
+    const atrFromRecord = Number(record.atrPct);
+    const atrFeatureIndex = NOISE_FEATURE_NAMES.indexOf('atrPct');
+    const atrRaw = Number.isFinite(atrFromRecord) && atrFromRecord > 0
+      ? atrFromRecord
+      : Array.isArray(record.features) ? Number(record.features[atrFeatureIndex]) : Number.NaN;
+    const atrPct = Number.isFinite(atrRaw) && atrRaw > 0 ? atrRaw : 0;
+    const planTarget = record.targetPct != null && record.targetPct > 0 ? record.targetPct : 0;
+    const costTarget = record.minTargetPct > 0 ? record.minTargetPct : 0;
+    let targetPct: number;
+    let stopPct: number;
+    let barrier: 'ATR' | 'COST';
+    if (atrPct > 0) {
+      barrier = 'ATR';
+      stopPct = Math.max(0.2, Math.round(atrPct * 1.25 * 1000) / 1000);
+      targetPct = Math.max(planTarget, costTarget, Math.round(atrPct * 2.5 * 1000) / 1000, stopPct * 2);
+    } else {
+      barrier = 'COST';
+      targetPct = Math.max(planTarget, costTarget);
+      stopPct = Math.max(0.2, targetPct / 2);
+    }
     if (!(targetPct > 0)) continue;
-    // 손절은 목표의 절반(평가 기준 2:1 손익비). 기록에 없으면 이 기준으로 결산한다.
-    const stopPct = Math.max(0.2, targetPct / 2);
     const settled = settleShadowTrade({
       candles,
       signalBarTs: record.barAt,
@@ -248,6 +270,7 @@ async function actionResolve(dir: string, apiBase: string, token: string | null)
       grossPct: settled.grossPct, netPct, costBps: record.costBps, targetPct, stopPct,
       barsHeld: settled.barsHeld,
       label: netPct == null ? null : netPct > 0 ? 1 : 0,
+      barrier,
       resolvedAt: new Date(nowMs).toISOString(),
       note: '다음 봉 시가 진입 · 전 비용(수수료+세금+스프레드+슬리피지+펀딩+FX) 차감 · 관측용',
     });
@@ -477,6 +500,58 @@ async function actionTrain(dir: string): Promise<Record<string, unknown>> {
   return report;
 }
 
+/**
+ * 4시장 스캐너를 주기적으로 호출해 사용자 트래픽 없이도 그림자 후보 표본을 쌓는다.
+ * 스캐너 응답 자체가 노이즈 필터를 태우므로 candidates.jsonl 기록은 서버 프로세스가 한다.
+ * 주문/실거래 플래그 변경 없음. 조회(GET)만 수행한다.
+ */
+async function actionCollect(apiBase: string, token: string | null): Promise<Record<string, unknown>> {
+  const at = new Date().toISOString();
+  if (!token) return { at, action: 'collect', error: 'NO_TOKEN', lanes: {} };
+  const slot = Math.floor(Date.now() / 1_800_000); // 30분 슬롯
+  const stockCursor = (slot % 4) * 10;
+  const targets: Array<{ lane: SignalLane; url: string }> = [
+    { lane: 'KR', url: `${apiBase}/api/market/scan?market=KR&strategy=scalping&timeframe=15m&indicators=volume,trend&batchSize=10&cursor=${stockCursor}` },
+    { lane: 'US', url: `${apiBase}/api/market/scan?market=US&strategy=scalping&timeframe=15m&indicators=volume,trend&batchSize=10&cursor=${stockCursor}` },
+    { lane: 'SPOT', url: `${apiBase}/api/scanner/crypto/spot?strategy=scalping&timeframe=15m&condition=trend&batchSize=30` },
+    { lane: 'FUTURES', url: `${apiBase}/api/scanner/crypto/futures?strategy=swing&timeframe=1H&condition=trend&batchSize=30` },
+  ];
+  const lanes: Record<string, unknown> = {};
+  for (const target of targets) {
+    const started = Date.now();
+    try {
+      const response = await fetch(target.url, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(45_000),
+      });
+      const body = await response.json().catch(() => null) as {
+        ok?: boolean; error?: string; message?: string;
+        cards?: unknown[]; alerts?: unknown[];
+        execution?: { completedCount?: number; dataSuccessCount?: number; providerErrorCount?: number };
+      } | null;
+      lanes[target.lane] = {
+        ok: response.ok && body?.ok !== false,
+        status: response.status,
+        cards: Array.isArray(body?.cards) ? body.cards.length : 0,
+        alerts: Array.isArray(body?.alerts) ? body.alerts.length : 0,
+        completed: body?.execution?.completedCount ?? null,
+        dataSuccess: body?.execution?.dataSuccessCount ?? null,
+        providerErrors: body?.execution?.providerErrorCount ?? null,
+        error: body?.error ?? (response.ok ? undefined : 'HTTP_ERROR'),
+        elapsedMs: Date.now() - started,
+      };
+    } catch (error) {
+      lanes[target.lane] = {
+        ok: false,
+        status: 0,
+        error: error instanceof Error ? error.message.slice(0, 120) : 'FETCH_FAILED',
+        elapsedMs: Date.now() - started,
+      };
+    }
+  }
+  return { at, action: 'collect', cursorSlot: slot % 4, lanes, note: '4시장 스캐너 조회로 그림자 후보를 수집합니다. 주문 없음.' };
+}
+
 async function actionStatus(dir: string): Promise<Record<string, unknown>> {
   const records = await readJsonl<ShadowRecord>(path.join(dir, 'candidates.jsonl'));
   const labels = await readJsonl<ShadowLabel>(path.join(dir, 'labels.jsonl'));
@@ -508,6 +583,9 @@ async function main(): Promise<void> {
     if (action === 'resolve') {
       const token = await resolveToken();
       outputs.resolve = await actionResolve(dir, apiBase, token);
+    } else if (action === 'collect') {
+      const token = await resolveToken();
+      outputs.collect = await actionCollect(apiBase, token);
     } else if (action === 'train') {
       outputs.train = await actionTrain(dir);
     } else if (action === 'rollback') {

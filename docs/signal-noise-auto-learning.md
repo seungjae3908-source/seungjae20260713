@@ -83,3 +83,14 @@
 - 지금은 표본이 거의 없어 게이트는 대부분 `INSUFFICIENT`/`FAIL`로 나온다. 이는 정상이며, 필터는 데이터가 쌓일 때만 활성화된다.
 - 백테스트·그림자 결과는 미래 수익을 보장하지 않는다. 실거래 전환은 별도 사람 승인 절차를 유지한다.
 - 비용표 승인 해시가 바뀌면 비용 가정을 다시 확인해야 한다.
+
+## B등급 알림 차단 (하드 가드)
+- 라이프사이클(`scannerCardAlertEligible`), 전달(`scannerAlertNotificationEligible`), 팔로업(`buildTelegramSignalFollowups`/`lifecycleOrderEnabled`) 3중 가드.
+- `signalGrade`가 B/C/D이거나 `signalQuality.pass === false`인 카드·알림은 텔레그램·인앱·보유자 팬아웃·팔로업 어느 경로로도 발송하지 않는다. S/A만 알림 대상.
+- 단위테스트: `scanner-b-grade-alert-guard.test.ts`.
+
+## 표본 수집(collect)과 결산 장벽
+- `--action collect`: 4시장 스캐너 API를 30분마다 GET 호출해 사용자 트래픽 없이도 그림자 후보를 축적한다(주문 없음, 로그인 계정은 `/etc/ml-retrain.env`). KR/US는 cursor를 4슬롯 회전.
+- 결산 장벽은 신호 시점 ATR 피처로 고정한다: 손절 `max(0.2%, ATR×1.25)`, 목표 `max(계획목표, 비용×3, ATR×2.5, 손절×2)`. 비용 하한만 쓰면 15분봉에서 손절이 먼저 맞아 라벨이 전멸하므로 변동성 스케일로 결산한다(미래 참조 없음: ATR은 기록된 피처).
+- 장벽 종류는 라벨의 `barrier: 'ATR' | 'COST'`로 남긴다.
+- systemd: `signal-learning.timer`(15분 결산), `signal-learning-collect.timer`(30분 수집), `signal-learning-train.timer`(매일 23:40 UTC 재학습·게이트·롤백).
