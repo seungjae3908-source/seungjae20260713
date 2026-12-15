@@ -122,6 +122,69 @@ function futuresPublicContext(card: ScannerSignalCard): { fundingRate: number | 
   };
 }
 
+function avgTrueRange(candles: readonly Candle[], period = 14): number | null {
+  if (candles.length < 2) return null;
+  const start = Math.max(1, candles.length - period);
+  let sum = 0;
+  let count = 0;
+  for (let index = start; index < candles.length; index += 1) {
+    const current = candles[index];
+    const previous = candles[index - 1];
+    if (!current || !previous || !Number.isFinite(current.high) || !Number.isFinite(current.low) || !Number.isFinite(previous.close)) continue;
+    sum += Math.max(current.high - current.low, Math.abs(current.high - previous.close), Math.abs(current.low - previous.close));
+    count += 1;
+  }
+  return count > 0 ? sum / count : null;
+}
+
+/**
+ * Quant 방향이 기존 후보와 달라 기존 가격계획을 폐기했을 때, 실제 캔들로 새 방향의
+ * 진입·손절·목표를 다시 계산한다. (값이 없으면 null → 기존처럼 목표 미확인 처리)
+ */
+export function rebuildScannerPricePlan(
+  candles: readonly Candle[],
+  price: number,
+  direction: ScannerSignalCard['direction'],
+): ScannerPricePlan | null {
+  if (direction !== 'LONG' && direction !== 'SHORT') return null;
+  if (!(price > 0) || candles.length < 20) return null;
+  const recent = candles.slice(-20);
+  const support = Math.min(...recent.map((row) => row.low));
+  const resistance = Math.max(...recent.map((row) => row.high));
+  const atr = avgTrueRange(candles);
+  if (support <= 0 || resistance <= 0 || atr == null || !(atr > 0)) return null;
+  const digits = price >= 1_000 ? 2 : price >= 1 ? 4 : 8;
+  const scale = 10 ** digits;
+  const round = (value: number) => Math.round(Math.max(0, value) * scale) / scale;
+  if (direction === 'LONG') {
+    const stop = Math.min(support - atr * 0.1, price - Math.max(atr * 1.25, price * 0.008));
+    const risk = price - stop;
+    if (!(risk > 0)) return null;
+    const target1 = Math.max(resistance, price + risk * 1.5);
+    const target2 = price + risk * 2.2;
+    return {
+      entryZone: { from: round(Math.max(support, price - atr * 0.35)), to: round(price) },
+      invalidation: round(stop),
+      stopLoss: round(stop),
+      targets: [round(target1), round(target2)],
+      riskReward: Math.round(((target1 - price) / risk) * 100) / 100,
+    };
+  }
+  const stop = Math.max(resistance + atr * 0.1, price + Math.max(atr * 1.25, price * 0.008));
+  const risk = stop - price;
+  if (!(risk > 0)) return null;
+  const target1 = Math.min(support, price - risk * 1.5);
+  const target2 = Math.max(price * 0.01, price - risk * 2.2);
+  if (!(target1 > 0) || !(target1 < price)) return null;
+  return {
+    entryZone: { from: round(price), to: round(Math.min(resistance, price + atr * 0.35)) },
+    invalidation: round(stop),
+    stopLoss: round(stop),
+    targets: [round(target1), round(target2)],
+    riskReward: Math.round(((price - target1) / risk) * 100) / 100,
+  };
+}
+
 export function applyScannerQuantHardening(input: ScannerQuantHardeningInput): ScannerSignalCard {
   const strategyMode = input.strategyMode ?? scannerStrategyForTimeframe(input.timeframe);
   const qualityCandles = recentQualityCandles(input.candles, strategyMode);
@@ -180,7 +243,17 @@ export function applyScannerQuantHardening(input: ScannerQuantHardeningInput): S
   const dataCompleteness = completenessFromMarketData(input.card, qualityCandles.length, quality.score);
   const directionChanged = quant.direction !== input.card.direction;
   const dataTrustedForPlan = !contextRestricted && quality.state !== 'DATA_UNTRUSTED' && quality.strongSignalAllowed;
-  const pricePlan = directionChanged || !dataTrustedForPlan ? EMPTY_PRICE_PLAN : input.card.pricePlan;
+  const planPrice = Number.isFinite(input.card.price) && input.card.price > 0
+    ? input.card.price
+    : (qualityCandles.at(-1)?.close ?? 0);
+  const rebuiltPlan = directionChanged && dataTrustedForPlan
+    ? rebuildScannerPricePlan(qualityCandles, planPrice, quant.direction)
+    : null;
+  const pricePlan = !dataTrustedForPlan
+    ? EMPTY_PRICE_PLAN
+    : directionChanged
+      ? (rebuiltPlan ?? EMPTY_PRICE_PLAN)
+      : input.card.pricePlan;
   const planEligible = dataTrustedForPlan
     && !directionChanged
     && pricePlan.riskReward != null
@@ -208,7 +281,9 @@ export function applyScannerQuantHardening(input: ScannerQuantHardeningInput): S
     ...(contextInsufficient ? ['CONTEXT_TIMEFRAME_HISTORY_INSUFFICIENT'] : []),
     ...(contextQuality?.issues.length ? ['CONTEXT_TIMEFRAME_EVIDENCE_REJECTED'] : []),
     ...(directionChanged
-      ? ['Quant 방향이 기존 후보 방향과 달라 기존 진입·손절·목표 가격을 폐기했습니다.']
+      ? [rebuiltPlan
+        ? 'Quant 방향이 기존 후보와 달라 새 방향 기준으로 진입·손절·목표를 다시 계산했습니다.'
+        : 'Quant 방향이 기존 후보 방향과 달라 기존 진입·손절·목표 가격을 폐기했습니다.']
       : []),
     ...(quality.state === 'DATA_UNTRUSTED'
       ? ['DATA_UNTRUSTED: 승인·실행 호환 가격정보를 폐기했습니다.']
