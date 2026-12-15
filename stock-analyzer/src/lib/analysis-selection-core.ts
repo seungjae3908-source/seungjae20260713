@@ -169,6 +169,9 @@ export function selectionFromSearch(search: string): AnalysisSelection | null {
     action: params.get('action'),
     searchRunId: params.get('searchRunId'),
     signalId: params.get('signalId'),
+    committee: (() => {
+      try { return JSON.parse(params.get('committee') ?? 'null'); } catch { return undefined; }
+    })(),
     selectedAt: new Date().toISOString(),
   });
 }
@@ -185,5 +188,6 @@ export function selectionQuery(selection: AnalysisSelection): string {
   if (selection.searchRunId) params.set('searchRunId', selection.searchRunId);
   if (selection.signalId) params.set('signalId', selection.signalId);
   if (selection.action) params.set('action', selection.action);
+  if (selection.committee) params.set('committee', JSON.stringify(selection.committee));
   return params.toString();
 }

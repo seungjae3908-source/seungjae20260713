@@ -246,6 +246,34 @@ function useDesktopChartLayout(): boolean {
   return desktop;
 }
 
+function SelectionCommittee({ selection }: { selection: AnalysisSelection }) {
+  const committee = selection.committee;
+  if (!committee) return null;
+  const labels: Record<typeof committee.decision, string> = {
+    CONSENSUS_SUPPORT: '합의 지지',
+    CONTESTED: '의견 대립',
+    DISSENT: '반대 우세',
+    BLOCK: '차단',
+  };
+  const tone = committee.decision === 'CONSENSUS_SUPPORT'
+    ? 'border-positive/40 bg-positive/10 text-positive'
+    : committee.decision === 'BLOCK'
+      ? 'border-destructive/40 bg-destructive/10 text-destructive'
+      : 'border-warning/40 bg-warning/10 text-warning';
+  return (
+    <section data-testid="ai-chart-committee" className="rounded-2xl border border-card-border bg-background p-3 text-xs">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-[10px] font-black text-muted-foreground">13인 연구위원회 · 신호검색기 합의</p>
+        <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-black ${tone}`}>
+          {labels[committee.decision]} · {(committee.consensusScore * 100).toFixed(0)}%
+        </span>
+      </div>
+      <p className="mt-1 text-[10px] font-bold text-muted-foreground">찬성 {committee.support} · 반대 {committee.oppose} · 중립 {committee.neutral}</p>
+      {committee.chairNote ? <p className="mt-1 break-keep text-[11px] leading-5">{committee.chairNote}</p> : null}
+    </section>
+  );
+}
+
 function MobileSummary({ selection, analysis }: { selection: AnalysisSelection; analysis: ChartAnalysis | null }) {
   const plan = selection.pricePlan;
   const confidence = analysis?.confidence ?? selection.confidence;
@@ -308,6 +336,8 @@ function MobileSummary({ selection, analysis }: { selection: AnalysisSelection; 
         <p className="mt-1 line-clamp-2 break-keep text-xs font-bold leading-5">{reason}</p>
       </div>
 
+      <SelectionCommittee selection={selection} />
+
       <p className="text-center text-[10px] font-bold text-muted-foreground">읽기 전용 · 주문 실행 없음</p>
     </section>
   );
@@ -337,6 +367,9 @@ function ContextCard({ selection, analysis }: { selection: AnalysisSelection; an
           <p className="text-[10px] text-muted-foreground">근거 강도</p>
           <strong>{formatAiChartScore(analysis?.confidence ?? selection.confidence)}</strong>
         </div>
+      </div>
+      <div className="mt-3">
+        <SelectionCommittee selection={selection} />
       </div>
     </section>
   );
