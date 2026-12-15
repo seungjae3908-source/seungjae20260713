@@ -10,7 +10,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { useQuery, type QueryClient } from '@tanstack/react-query';
+import { useQueries, useQuery, type QueryClient } from '@tanstack/react-query';
 import type { TradeAutomationStatus } from '@/components/trade-automation-settings';
 import { AUTO_RUN_STATE_LABELS, resolveAutoRun } from '@/components/auto-trading-run-control';
 import { MacdChart, ObvChart, PriceChart, RsiChart, type PriceLineSpec } from '@/components/charts';
@@ -581,19 +581,18 @@ export function TradingConsole({
   }, [activePositionsQuery.data, approvalQueueQuery.data]);
 
   // 분석실 전용: 계좌에 연결된 내 보유종목 전체(평단가 포함, 읽기 전용).
-  // 공급자 4곳을 각각 읽어 실패한 곳은 조용히 건너뛴다(다른 곳 보유는 그대로 표시).
-  const holdingsQuery = useQuery({
-    queryKey: ['floor-live-holdings'],
-    enabled: variant === 'office',
-    staleTime: 60_000,
-    refetchInterval: 120_000,
-    refetchOnWindowFocus: true,
-    retry: 1,
-    // 화면이 다시 그려질 때 요청이 중간에 끊겨 일부 공급자 보유가 빠지는 일이 있어
-    // 신호로 끊지 않고, 공급자 응답이 느릴 때(최대 20초+)를 견디도록 여유 시간을 두고
-    // 실패한 공급자는 두 번 더 시도한다.
-    queryFn: async () => {
-      const loadProvider = async (provider: string): Promise<FloorHolding[]> => {
+  // 공급자 4곳을 각각 따로 읽는다 — 느린 공급자(비트겟·키움 등)를 기다리느라 빠른 곳
+  // 보유까지 늦게 뜨지 않도록, 응답이 오는 공급자부터 바로 칩이 나타난다.
+  // 실패한 곳은 조용히 건너뛰고 다른 곳 보유는 그대로 표시한다.
+  const holdingsProviderQueries = useQueries({
+    queries: FLOOR_HOLDING_PROVIDERS.map((provider) => ({
+      queryKey: ['floor-live-holdings', provider] as const,
+      enabled: variant === 'office',
+      staleTime: 60_000,
+      refetchInterval: 120_000,
+      refetchOnWindowFocus: true,
+      retry: 1,
+      queryFn: async (): Promise<FloorHolding[]> => {
         for (let attempt = 0; attempt < 3; attempt += 1) {
           try {
             const response = await authorizedFetch(
@@ -610,12 +609,12 @@ export function TradingConsole({
           }
         }
         return [];
-      };
-      const results = await Promise.allSettled(FLOOR_HOLDING_PROVIDERS.map((provider) => loadProvider(provider)));
-      return results.flatMap((result) => (result.status === 'fulfilled' ? result.value : []));
-    },
+      },
+    })),
   });
-  const floorHoldings = variant === 'office' ? (holdingsQuery.data ?? []) : [];
+  const floorHoldings = variant === 'office'
+    ? holdingsProviderQueries.flatMap((result) => result.data ?? [])
+    : [];
   const currentHolding = floorHoldings.find((row) => holdingLaneId(row) === laneId
     && holdingSymbolKey(holdingLaneSymbol(row)) === holdingSymbolKey(currentSymbol.symbol)) ?? null;
 

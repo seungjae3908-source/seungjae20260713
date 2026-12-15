@@ -268,7 +268,9 @@ export function buildComprehensiveOpinion(input: {
   const rangeRead = positionInRange == null
     ? `현재가 ${priceTextValue}`
     : positionOutOfRange
-      ? `현재가가 지지~저항 범위 밖에 있습니다(저항 ${resistanceText} / 지지 ${supportText} 기준). 시세와 봉 기준이 다른지 확인이 필요합니다.`
+      ? positionInRange! > 100
+        ? `현재가가 봉 기준 저항 ${resistanceText} 위에 있습니다. 봉 마감까지 유지되면 돌파로 볼 수 있고, 다시 저항 아래로 들어오면 되돌림입니다.`
+        : `현재가가 봉 기준 지지 ${supportText} 아래에 있습니다. 봉 마감까지 회복하지 못하면 이탈로 봅니다.`
       : positionInRange >= 80
         ? `범위 상단 ${positionInRange.toFixed(0)}%. ${short ? `지지 ${supportText} 바로 위라 추가 하락이 나오면 청산 기준이 명확한 자리입니다.` : `저항 ${resistanceText} 바로 아래라 돌파 시 추세 연장, 막히면 되돌림이 나오는 자리입니다.`}`
         : positionInRange <= 20
