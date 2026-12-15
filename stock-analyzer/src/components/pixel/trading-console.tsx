@@ -480,13 +480,23 @@ export function TradingConsole({
     refetchInterval: 120_000,
     refetchOnWindowFocus: true,
     retry: false,
-    queryFn: async ({ signal }) => {
-      const results = await Promise.allSettled(FLOOR_HOLDING_PROVIDERS.map(async (provider) => {
-        const response = await authorizedFetch(`/api/trade-automation/holdings?accountMode=live&origin=automatic&provider=${provider}`, { cache: 'no-store', signal });
-        if (!response.ok) throw new Error('HOLDINGS_UNAVAILABLE');
-        const body = await response.json() as { items?: FloorHolding[] };
-        return Array.isArray(body.items) ? body.items : [];
-      }));
+    // 화면이 다시 그려질 때 요청이 중간에 끊겨 일부 공급자 보유가 빠지는 일이 있어
+    // 신호로 끊지 않고, 실패한 공급자는 한 번 더 시도한다.
+    queryFn: async () => {
+      const loadProvider = async (provider: string): Promise<FloorHolding[]> => {
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          try {
+            const response = await authorizedFetch(`/api/trade-automation/holdings?accountMode=live&origin=automatic&provider=${provider}`, { cache: 'no-store' });
+            if (!response.ok) throw new Error('HOLDINGS_UNAVAILABLE');
+            const body = await response.json() as { items?: FloorHolding[] };
+            return Array.isArray(body.items) ? body.items : [];
+          } catch (error) {
+            if (attempt === 1) throw error;
+          }
+        }
+        return [];
+      };
+      const results = await Promise.allSettled(FLOOR_HOLDING_PROVIDERS.map((provider) => loadProvider(provider)));
       return results.flatMap((result) => (result.status === 'fulfilled' ? result.value : []));
     },
   });
@@ -1587,7 +1597,7 @@ export function TradingConsole({
                     <span style={{ color: PIXEL.text, fontVariantNumeric: 'tabular-nums' }}>
                       평단 {row.averageEntryPrice == null ? '미확인' : formatChartPrice(row.averageEntryPrice, rowMarket)}
                     </span>
-                    {row.quantity != null ? <span> · {row.quantity}</span> : null}
+                    {row.quantity != null ? <span> · {row.quantity.toLocaleString('ko-KR', { maximumFractionDigits: 8 })}</span> : null}
                   </button>
                 );
               })}
