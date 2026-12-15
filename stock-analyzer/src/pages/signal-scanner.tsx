@@ -872,13 +872,12 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
   const openInAiChart = (card: ScannerSignalCard) => {
     const selection = selectionFor(card);
     analysisSelection.select(selection);
-    if (!embedded) {
-      const params = new URLSearchParams(selectionQuery(selection));
-      params.set('signalId', card.signalId);
-      const chartStrategyMode = card.strategyMode ?? strategy;
-      params.set('strategyMode', toAiChartStrategyMode(chartStrategyMode));
-      navigate(`/ai-chart?${params.toString()}`);
-    }
+    const params = new URLSearchParams(selectionQuery(selection));
+    params.set('signalId', card.signalId);
+    const chartStrategyMode = card.strategyMode ?? strategy;
+    params.set('strategyMode', toAiChartStrategyMode(chartStrategyMode));
+    // 신호검색기(탭) → 분석실 이동. 예전 /ai-chart 경로는 /office 로 넘어가므로 분석실을 직접 연다.
+    navigate(`/office?${params.toString()}`);
   };
 
   const openOrderPreparation = (card: ScannerSignalCard) => {

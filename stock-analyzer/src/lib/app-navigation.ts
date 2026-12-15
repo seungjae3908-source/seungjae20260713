@@ -18,7 +18,7 @@ export const APP_ROUTES = {
   stockDetailPrefix: '/trading?symbol=',
   stockInfo: '/trading',
   stockAnalysis: '/trading',
-  scanner: '/trading',
+  scanner: '/scanner',
   telegramOrder: '/trading',
   aiChart: '/trading',
   autoTrading: '/trading',

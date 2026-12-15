@@ -74,6 +74,7 @@ export function __resetShadowRecorderForTest(): void {
 function shadowRecord(input: {
   lane: SignalLane;
   symbol: string;
+  name: string;
   timeframe: string;
   direction: ScannerSignalDirection;
   barAt: string;
@@ -127,10 +128,25 @@ function shadowRecord(input: {
     note: '관측 기록입니다. 주문 지시가 아닙니다.',
   };
   const file = path.join(learningDir(), 'candidates.jsonl');
+  const committeeFile = path.join(learningDir(), 'committee.jsonl');
+  const committeeLine = input.committee ? JSON.stringify({
+    id,
+    at: record.at,
+    lane: input.lane,
+    symbol: input.symbol,
+    name: input.name,
+    timeframe: input.timeframe,
+    direction: input.direction,
+    price: input.price,
+    pass: input.result.pass,
+    signalId: input.signalId,
+    committee: input.committee,
+  }) : null;
   shadowWriteChain = shadowWriteChain
     .then(async () => {
       await mkdir(learningDir(), { recursive: true });
       await appendFile(file, `${JSON.stringify(record)}\n`, 'utf8');
+      if (committeeLine) await appendFile(committeeFile, `${committeeLine}\n`, 'utf8');
     })
     .catch(() => undefined);
 }
@@ -247,7 +263,7 @@ export function applyNoiseFilterToCard(input: {
   const committeeReason = committeeBlocked && committee ? `COMMITTEE: ${committee.chairNote}` : null;
 
   shadowRecord({
-    lane, symbol: card.symbol, timeframe,
+    lane, symbol: card.symbol, name: card.name, timeframe,
     direction, barAt, price, signalId: card.signalId,
     result, mlFilterActive: Boolean(input.learnedFilter), committee,
   });

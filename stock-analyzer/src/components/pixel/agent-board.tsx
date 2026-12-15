@@ -10,12 +10,140 @@
  * - 이 화면은 주문을 내지 않는다.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { authorizedFetch } from '@/lib/auth-fetch';
 import { DEPARTMENTS, PIXEL, PIXEL_MONO, PIXEL_SANS, toneColour, type RoomId } from '@/lib/pixel-floor';
 import { SPRITE_ACCENT, type SpriteKey } from './sprites';
 import { loadDept, clearDeptCache, type DeptPick, type DeptState } from './departments-board';
 import { ResearchOffice } from './research-office';
 
 const REFRESH_MS = 45_000;
+
+type CommitteeEntry = {
+  id?: string;
+  at?: string;
+  lane?: string;
+  symbol?: string;
+  name?: string;
+  timeframe?: string;
+  direction?: string;
+  price?: number | null;
+  pass?: boolean;
+  committee?: {
+    decision?: 'CONSENSUS_SUPPORT' | 'CONTESTED' | 'DISSENT' | 'BLOCK';
+    consensusScore?: number;
+    support?: number;
+    oppose?: number;
+    neutral?: number;
+    chairNote?: string;
+    opinions?: Array<{ agentId?: string; name?: string; stance?: string; confidence?: number; claim?: string }>;
+    rebuttals?: Array<{ fromName?: string; toName?: string; accepted?: boolean; text?: string }>;
+  };
+};
+
+const COMMITTEE_DECISION_COPY: Record<string, string> = {
+  CONSENSUS_SUPPORT: '합의 지지',
+  CONTESTED: '의견 대립 · 보류',
+  DISSENT: '반대 우세 · 보류',
+  BLOCK: '차단',
+};
+
+function CommitteeDebatePanel() {
+  const [entries, setEntries] = useState<CommitteeEntry[]>([]);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let stopped = false;
+    const load = async () => {
+      try {
+        const response = await authorizedFetch('/api/research/committee/latest', { headers: { accept: 'application/json' } });
+        if (!response.ok) throw new Error('HTTP');
+        const body = await response.json() as { entries?: CommitteeEntry[] };
+        if (stopped) return;
+        setEntries(Array.isArray(body.entries) ? body.entries : []);
+        setFailed(false);
+      } catch {
+        if (!stopped) setFailed(true);
+      }
+    };
+    void load();
+    const timer = window.setInterval(() => { void load(); }, 45_000);
+    return () => { stopped = true; window.clearInterval(timer); };
+  }, []);
+
+  const latest = entries[0] ?? null;
+  const committee = latest?.committee ?? null;
+
+  return (
+    <section
+      data-testid="agent-committee-panel"
+      style={{ border: `1px solid ${PIXEL.line}`, background: PIXEL.panel, boxShadow: `0 2px 0 0 ${PIXEL.lineSoft}`, minWidth: 0 }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '8px 12px', borderBottom: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt }}>
+        <span aria-hidden style={{ width: 8, height: 8, background: PIXEL.gold, flexShrink: 0 }} />
+        <span style={{ fontFamily: PIXEL_SANS, fontSize: 13.5, color: PIXEL.text }}>13인 연구위원회 토론</span>
+        <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
+          의견 제출 → 상호 반박 → 합의 판정 · 최신 스캐너 후보 기준
+        </span>
+      </div>
+      <div style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {!latest || !committee ? (
+          <p style={{ margin: 0, fontSize: 11, color: PIXEL.textMuted, lineHeight: 1.5 }}>
+            {failed ? '위원회 기록을 불러오지 못했습니다. 잠시 후 다시 시도합니다.' : '아직 위원회 기록이 없습니다. 스캔이 실행되면 13개 에이전트 의견이 이곳에 쌓입니다.'}
+          </p>
+        ) : (
+          <>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span style={{ fontFamily: PIXEL_SANS, fontSize: 12.5, fontWeight: 700, color: PIXEL.text }}>
+                {latest.name && latest.name !== latest.symbol ? `${latest.name} · ${latest.symbol}` : latest.symbol}
+              </span>
+              <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
+                {latest.lane} · {latest.timeframe} · {latest.direction}
+              </span>
+              <span
+                style={{
+                  marginLeft: 'auto', fontFamily: PIXEL_MONO, fontSize: 10, padding: '2px 7px',
+                  border: `1px solid ${committee.decision === 'CONSENSUS_SUPPORT' ? PIXEL.green : committee.decision === 'BLOCK' ? PIXEL.red : PIXEL.gold}`,
+                  color: committee.decision === 'CONSENSUS_SUPPORT' ? PIXEL.green : committee.decision === 'BLOCK' ? PIXEL.red : PIXEL.gold,
+                }}
+              >
+                {COMMITTEE_DECISION_COPY[committee.decision ?? ''] ?? '미확인'} · 합의 {Math.round((committee.consensusScore ?? 0) * 100)}%
+              </span>
+            </div>
+            <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.text }}>
+              찬성 {committee.support ?? 0} · 반대 {committee.oppose ?? 0} · 중립 {committee.neutral ?? 0} — {committee.chairNote ?? ''}
+            </p>
+            <div data-testid="agent-committee-opinions" style={{ display: 'grid', gap: 4 }}>
+              {(committee.opinions ?? []).map((item) => {
+                const tone = item.stance === 'SUPPORT' ? PIXEL.green : item.stance === 'OPPOSE' ? PIXEL.red : PIXEL.textMuted;
+                return (
+                  <div key={item.agentId} style={{ display: 'flex', gap: 6, flexWrap: 'wrap', fontFamily: PIXEL_MONO, fontSize: 10, lineHeight: 1.5, color: PIXEL.text }}>
+                    <span style={{ color: tone, minWidth: 30 }}>{item.stance === 'SUPPORT' ? '찬성' : item.stance === 'OPPOSE' ? '반대' : '중립'}</span>
+                    <span style={{ color: PIXEL.text, minWidth: 110 }}>{item.name}</span>
+                    <span style={{ color: PIXEL.textMuted, flex: 1, minWidth: 160 }}>{item.claim}</span>
+                  </div>
+                );
+              })}
+            </div>
+            {(committee.rebuttals ?? []).length ? (
+              <div data-testid="agent-committee-rebuttals" style={{ display: 'grid', gap: 3 }}>
+                <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>상호 반박</p>
+                {(committee.rebuttals ?? []).map((item, index) => (
+                  <p key={`${item.fromName}-${item.toName}-${index}`} style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10, lineHeight: 1.5, color: PIXEL.textMuted }}>
+                    <span style={{ color: item.accepted ? PIXEL.gold : PIXEL.textMuted }}>{item.accepted ? '수용' : '기각'}</span>
+                    {' · '}{item.fromName} → {item.toName}: {item.text}
+                  </p>
+                ))}
+              </div>
+            ) : null}
+            <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 9.5, color: PIXEL.textMuted }}>
+              규칙 기반 의견이며 주문 지시·수익 보장이 아닙니다. 최근 기록 {entries.length}건.
+            </p>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
 
 export function AgentBoard() {
   const [selected, setSelected] = useState<RoomId>('market');
@@ -171,6 +299,8 @@ export function AgentBoard() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
       <ResearchOffice live={live} selected={selected} onSelect={setSelected} />
+
+      <CommitteeDebatePanel />
 
       {failedCount ? (
         <div

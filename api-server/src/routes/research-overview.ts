@@ -213,6 +213,39 @@ export function createMlValidationHandler(fileName: string, dataDir?: string): R
 }
 
 const router = Router();
+/**
+ * 13인 연구위원회 최신 토론 — 스캐너 노이즈 필터가 기록한 committee.jsonl의 마지막 항목만 읽는다.
+ * 실제 스캔 결과(의견 13건·반박·합의)만 반환하며 주문·수익 예측이 아니다.
+ */
+export function createCommitteeLatestHandler(dataDir?: string): RequestHandler {
+  return async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, max-age=0');
+    const dir = dataDir ?? process.env.SIGNAL_LEARNING_DIR?.trim() ?? '/opt/stock-app/data/ml/signal-shadow';
+    try {
+      const text = await readFile(path.join(dir, 'committee.jsonl'), 'utf8');
+      const lines = text.split('\n').filter(Boolean).slice(-40).reverse();
+      const entries: unknown[] = [];
+      for (const line of lines) {
+        try {
+          const parsed = JSON.parse(line) as Record<string, unknown>;
+          entries.push(parsed);
+          if (entries.length >= 12) break;
+        } catch { /* 깨진 줄은 건너뛴다 */ }
+      }
+      return void res.json({
+        ok: true,
+        count: entries.length,
+        entries,
+        note: '13인 규칙 기반 연구위원회가 스캐너 후보에 대해 남긴 최신 의견·반박입니다. 주문 지시·수익 보장 아님.',
+        updatedAt: new Date().toISOString(),
+      });
+    } catch {
+      return void res.json({ ok: true, count: 0, entries: [], note: '아직 위원회 기록이 없습니다.', updatedAt: new Date().toISOString() });
+    }
+  };
+}
+
+router.get('/committee/latest', createCommitteeLatestHandler());
 router.get('/overview', createResearchOverviewHandler());
 router.get('/ml/models', createMlModelsHandler());
 router.get('/picks', createMarketPicksHandler);

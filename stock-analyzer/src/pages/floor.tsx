@@ -6,7 +6,8 @@
  *
  * 정직 규칙: 서버 상태를 못 읽으면 0 이나 '정상'이 아니라 '확인 불가'로 쓴다.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { AnalysisSelectionProvider } from '@/lib/analysis-selection';
 import { useAuth } from '@/lib/auth';
 import { useLocation } from 'wouter';
 import { PixelTabs } from '@/components/pixel/ui';
@@ -19,7 +20,10 @@ import { PIXEL, PIXEL_MONO, PIXEL_SANS, clockText, wonText, type FloorLine } fro
 import { APP_ROUTES } from '@/lib/app-navigation';
 import { openSettingsModal } from '@/lib/settings-modal';
 
-type Tab = 'office' | 'lab' | 'trading' | 'settings';
+type Tab = 'office' | 'lab' | 'trading' | 'scanner' | 'settings';
+
+/** 신호검색기 — 4시장 스캐너 + 13인 연구위원회 합의 표시. 사용자가 탭을 열 때만 내려받는다. */
+const SignalScannerPage = lazy(() => import('@/pages/signal-scanner'));
 
 type ResearchStatus =
   | { kind: 'ok'; question: string; runAt: string | null; status: string }
@@ -150,11 +154,12 @@ export default function FloorPage({ forceTab }: { forceTab?: Tab } = {}) {
   const memberName = auth.displayName?.trim() || '회원';
   // 연구소가 첫 화면이다. 트레이딩은 /trading 으로 들어간다.
   // 첫 화면은 연구실(가장 왼쪽 탭)이다. /office · /trading 으로 오면 그 탭을 연다.
-  const tab: Tab = forceTab ?? (location.startsWith('/trading') ? 'trading' : location.startsWith('/office') ? 'office' : 'lab');
+  const tab: Tab = forceTab ?? (location.startsWith('/trading') ? 'trading' : location.startsWith('/office') ? 'office' : location.startsWith('/scanner') ? 'scanner' : 'lab');
   // 환경설정 탭은 페이지 이동 없이 설정 팝업(자동매매·계좌연동·텔레그램)을 연다.
   const changeTab = useCallback((next: Tab) => {
     if (next === 'settings') { openSettingsModal('menu'); return; }
     if (next === 'lab') { navigate('/lab'); return; }
+    if (next === 'scanner') { navigate('/scanner'); return; }
     navigate(next === 'office' ? '/office' : '/trading');
   }, [navigate]);
   const [research, setResearch] = useState<ResearchStatus>({ kind: 'unknown', text: '불러오는 중' });
@@ -269,6 +274,7 @@ export default function FloorPage({ forceTab }: { forceTab?: Tab } = {}) {
             tabs={[
               { id: 'lab', label: '연구실' },
               { id: 'office', label: '분석실' },
+              { id: 'scanner', label: '신호검색기' },
               { id: 'trading', label: '트레이딩' },
               ...(auth.session ? [{ id: 'settings' as const, label: '환경설정' }] : []),
             ]}
@@ -290,6 +296,12 @@ export default function FloorPage({ forceTab }: { forceTab?: Tab } = {}) {
             onOpenAutoTrading={() => navigate(APP_ROUTES.autoTrading)}
             baseConsoleLines={lines}
           />
+        ) : tab === 'scanner' ? (
+          <AnalysisSelectionProvider>
+            <Suspense fallback={<div style={{ padding: 16, fontFamily: PIXEL_MONO, fontSize: 12, color: PIXEL.textMuted }}>신호검색기 불러오는 중…</div>}>
+              <SignalScannerPage embedded />
+            </Suspense>
+          </AnalysisSelectionProvider>
         ) : (
           <TradingConsole
             onOpenAutoTrading={() => navigate(APP_ROUTES.autoTrading)}
