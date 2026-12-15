@@ -227,11 +227,13 @@ export async function loadBitgetFuturesCandlePayload(input: {
       const endpoints = granularity === '1M' ? ['candles', 'history-candles'] : ['candles'];
       let fetched = 0;
       for (const endpoint of endpoints) {
+        // history-candles 는 1회 최대 200개만 허용한다(초과 시 40053).
+        const endpointMax = endpoint === 'history-candles' ? 200 : 1000;
         let endTime: number | null = null;
         for (let attempt = 0; attempt < 3; attempt += 1) {
           const remaining = limit - fetched;
           if (remaining <= 0) break;
-          const pageLimit = Math.min(1000, remaining);
+          const pageLimit = Math.min(endpointMax, remaining);
           const pageUrl = `${BITGET_BASE}/api/v2/mix/market/${endpoint}?symbol=${encodeURIComponent(symbol)}&productType=${BITGET_PRODUCT_TYPE}&granularity=${encodeURIComponent(granularity)}&limit=${pageLimit}${endTime != null ? `&endTime=${endTime}` : ''}`;
           const payload = await fetchJson<any>(pageUrl);
           if (String(payload?.code ?? '') !== '00000' || !Array.isArray(payload?.data)) throw new Error(`BITGET_${String(payload?.code ?? 'INVALID')}`);
