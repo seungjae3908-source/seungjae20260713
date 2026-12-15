@@ -89,6 +89,7 @@ function xmlTag(block: string, tag: string): string {
 
 function cleanSummary(raw: string, title: string, source: string): string | null {
   const text = decodeXml(String(raw ?? ''))
+    .replace(/&nbsp;/gi, ' ')
     .replace(/<[^>]+>/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();

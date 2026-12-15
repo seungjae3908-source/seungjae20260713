@@ -252,6 +252,11 @@ const TIMEFRAME_LABELS: Record<UnifiedChartTimeframe, string> = {
   '1D': '일봉',
 };
 
+function timeframeTitleLabel(timeframe: UnifiedChartTimeframe): string {
+  const label = TIMEFRAME_LABELS[timeframe];
+  return label.endsWith('봉') ? label : `${label}봉`;
+}
+
 const STATUS_TONE: Record<ChartDataStatus, 'ok' | 'warn' | 'error' | 'idle'> = {
   ok: 'ok',
   delayed: 'warn',
@@ -2123,7 +2128,7 @@ function EvidenceModal({
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '7px 10px', borderBottom: `1px solid ${PIXEL.line}`, background: PIXEL.shell }}>
           <strong style={{ fontSize: 11, color: PIXEL.gold }}>
-            {isCoin ? '관련 뉴스 · 공개 소셜' : '관련공시 · 관련뉴스'} · 최신 3일
+            {isCoin ? '최근 3일 코인 소식' : '최근 3일 뉴스 · 공시'}
           </strong>
           <button
             type="button"
@@ -2393,7 +2398,7 @@ function LiveAgentConsole({
           </p>
           {(opinion.lines.length > 0 || opinion.holdingLines.length > 0) ? (
             <ul data-testid="comprehensive-opinion-lines" style={{ listStyle: 'none', margin: '6px 0 0', padding: 0, border: `1px solid ${PIXEL.line}`, background: PIXEL.bg }}>
-              {opinion.lines.map((line) => {
+              {opinion.lines.filter((line) => line.key !== 'timeframe').map((line) => {
                 const clickable = line.key === 'newsDisclosure';
                 const body = (
                   <>
@@ -2531,7 +2536,7 @@ function ChartAnalysisPanel({
   return (
     <div data-testid="office-chart-analysis" style={{ minWidth: 0 }}>
       <PixelPanel
-        title={direction === 'short' ? `실시간분석(숏 전용) · ${laneLabel}(${TIMEFRAME_LABELS[timeframe]})` : `실시간분석 · ${laneLabel}(${TIMEFRAME_LABELS[timeframe]})`}
+        title={direction === 'short' ? `실시간분석(숏 전용) · ${laneLabel}(${timeframeTitleLabel(timeframe)})` : `실시간분석 · ${laneLabel}(${timeframeTitleLabel(timeframe)})`}
         right={summary
           ? (
             <PixelChip tone={direction === 'short' ? directionSignalTone(summary.signal, 'short') : SIGNAL_TONE[summary.signal]}>

@@ -128,7 +128,7 @@ function urlOf(value: unknown): string | null {
 function summaryOf(row: Record<string, unknown>, title: string): string | null {
   const raw = textOf(row.summary) ?? textOf(row.description) ?? textOf(row.abstract) ?? textOf(row.snippet);
   if (!raw) return null;
-  const cleaned = raw.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  const cleaned = raw.replace(/&nbsp;/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
   if (!cleaned) return null;
   const compact = (value: string) => value.replace(/\s+/g, ' ').trim().toLowerCase();
   const titleKey = compact(title);
