@@ -244,8 +244,9 @@ function normalizeTimeframe(value: unknown) {
 
 	const compact = raw.replace(/\s+/g, "");
 	const lower = compact.toLowerCase();
-	if (TIMEFRAME_ALIASES[lower]) return TIMEFRAME_ALIASES[lower];
+	// 대문자 M(월봉)이 소문자 m(1분봉)으로 오인되지 않게 정확한 표기를 먼저 본다.
 	if (TIMEFRAME_ALIASES[compact]) return TIMEFRAME_ALIASES[compact];
+	if (TIMEFRAME_ALIASES[lower]) return TIMEFRAME_ALIASES[lower];
 	return "1D";
 }
 
