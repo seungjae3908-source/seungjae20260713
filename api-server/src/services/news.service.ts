@@ -216,11 +216,14 @@ async function getNews(ticker: string): Promise<NewsData | null> {
     if (entry.market === 'KR') {
       items = await googleItems(entry, collectedAt, true);
     } else {
-      try {
-        items = await usItems(entry, collectedAt);
-      } catch (err) {
-        console.error(`finnhub news failed for ${ticker}, falling back to google news:`, err);
-        items = [];
+      // 키가 없으면 finnhub 호출 자체를 건너뛴다(매 종목마다 NOT_CONFIGURED 오류 로그 소음 방지).
+      if (process.env.FINNHUB_API_KEY) {
+        try {
+          items = await usItems(entry, collectedAt);
+        } catch (err) {
+          console.error(`finnhub news failed for ${ticker}, falling back to google news:`, err);
+          items = [];
+        }
       }
       if (items.length === 0) {
         items = await googleItems(entry, collectedAt, false);
