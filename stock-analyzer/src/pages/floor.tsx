@@ -178,6 +178,9 @@ export default function FloorPage({ forceTab }: { forceTab?: Tab } = {}) {
 
   // 정직 규칙: 서버 응답을 하나라도 실제로 받아야 '온라인'이라고 쓴다.
   const liveOk = research.kind === 'ok' || auto.kind === 'ok' || risk.kind === 'ok' || orders.kind === 'ok';
+  // 첫 상태 요청 4개가 모두 응답 대기 중이면 실패가 아니라 '연결 중'으로 표시한다.
+  // (대기 중인 1~4초 사이에 '확인 불가'가 잠깐 보이던 문제)
+  const statusLoading = [research, auto, risk, orders].some((item) => item.kind === 'unknown' && item.text === '불러오는 중');
 
   const lines: FloorLine[] = [];
   lines.push(research.kind === 'ok'
@@ -225,7 +228,7 @@ export default function FloorPage({ forceTab }: { forceTab?: Tab } = {}) {
             <span style={{ display: 'flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap' }}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: liveOk ? PIXEL.green : PIXEL.textMuted }}>
                 <span className={liveOk ? 'px-blink' : undefined} aria-hidden="true" style={{ width: 6, height: 6, background: liveOk ? PIXEL.green : PIXEL.textMuted, display: 'inline-block' }} />
-                {liveOk ? '온라인' : '확인 불가'}
+                {liveOk ? '온라인' : statusLoading ? '연결 중' : '확인 불가'}
               </span>
               {auth.session ? (
                 <button
