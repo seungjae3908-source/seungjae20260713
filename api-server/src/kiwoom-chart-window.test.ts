@@ -480,7 +480,8 @@ test('interactive fallback classification keeps deadline/abort/upstream timeout 
   // 국내 4H 는 1H 캐시를 4시간 묶음으로 합쳐 응답한다(원천이 키움 60분봉이 아니면 시도하지 않는다).
   assert.match(source, /const kr4hAttempt:[\s\S]*getCachedKrInteractiveCandlesMeta\(String\(ticker\)\.trim\(\), '1H'/);
   assert.match(source, /hourly\.provider !== 'kiwoom' \|\| hourly\.candles\.length < KR_4H_FROM_1H_MIN_BARS/);
-  assert.match(source, /Promise\.race\(\[\s*Promise\.any\(providerAttempts\),\s*terminalDeadline,\s*\]\)/);
+  assert.match(source, /const anyProvider = Promise\.any\(providerAttempts\);/);
+  assert.match(source, /Promise\.race\(\[anyProvider, terminalDeadline\]\)/);
   assert.match(source, /String\(timeframe\) === '1m'[\s\S]*String\(timeframe\) === '1D'/);
   assert.match(source, /getTossCandles\(entry, timeframe, 200\)/);
 });

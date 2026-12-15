@@ -31,6 +31,11 @@ function krInteractiveCandleLimit(timeframe: Timeframe): number {
 }
 export const APP_KR_INTRADAY_DEADLINE_MS = 2_500;
 const APP_KR_INTERACTIVE_YAHOO_HEDGE_DELAY_MS = 100;
+// 키움(정규장+시간외 봉)과 Yahoo(정규장만)가 매번 속도로 경쟁해 이기면
+// 같은 종목이라도 새로고침마다 캔들 집합과 지표·신호가 바뀐다(실측: MACD
+// +139 ↔ -194, 신호 관찰 ↔ 이탈). 키움이 이 시간 안에 성공하면 키움을
+// 우선 채택하고, 늦거나 실패할 때만 이미 함께 출발한 Yahoo 대체를 쓴다.
+export const KR_INTERACTIVE_KIWOOM_PREFERENCE_MS = 1_200;
 /*
  * 국내 4H = 09:00 KST 기준 4시간 묶음(09:00·13:00·17:00...).
  * 키움에 4H 를 직접 요청하면 60분봉을 4배(2,400행) 받아야 해 2.5초 예산을 자주 넘기고
@@ -302,6 +307,9 @@ async function getBoundedKrInteractiveCandlesMeta(
     if (controller.signal.aborted) rejectFromSignal();
     else controller.signal.addEventListener('abort', rejectFromSignal, { once: true });
   });
+  // 조기 반환(키움 우선 채택) 후 finally 의 abort() 가 이 promise 를 거부로 만들지만
+  // 아무도 기다리지 않아 unhandledRejection 이 된다. 항상 처리된 것으로 표시한다.
+  void terminalDeadline.catch(() => undefined);
   let kiwoomFailure: string | null = null;
 
   const kiwoomAttempt = (async (): Promise<MarketDataCandlesMeta> => {
@@ -435,10 +443,25 @@ async function getBoundedKrInteractiveCandlesMeta(
   ];
 
   try {
-    return await Promise.race([
-      Promise.any(providerAttempts),
-      terminalDeadline,
+    const anyProvider = Promise.any(providerAttempts);
+    // 키움 우선 결과를 채택하면 anyProvider 는 버려지므로 거부도 함께 처리한다.
+    void anyProvider.catch(() => undefined);
+    let preferenceTimer: ReturnType<typeof setTimeout> | undefined;
+    const preferred = await Promise.race([
+      kiwoomAttempt.then(
+        (value) => ({ ok: true as const, value }),
+        () => ({ ok: false as const }),
+      ),
+      new Promise<{ ok: false }>((resolve) => {
+        preferenceTimer = setTimeout(
+          () => resolve({ ok: false }),
+          KR_INTERACTIVE_KIWOOM_PREFERENCE_MS,
+        );
+      }),
     ]);
+    if (preferenceTimer) clearTimeout(preferenceTimer);
+    if (preferred.ok) return preferred.value;
+    return await Promise.race([anyProvider, terminalDeadline]);
   } catch (error) {
     if (error === deadlineError || (error instanceof Error && error.message === deadlineError.message)) {
       kiwoomFailure = 'DEADLINE_REACHED';
