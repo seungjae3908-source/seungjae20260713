@@ -222,23 +222,28 @@ export async function loadBitgetFuturesCandlePayload(input: {
       // 비트겟은 1회 최대 1000봉이다. 더 긴 과거 봉이 필요하면 endTime 으로
       // 이어 받아 하나의 배열로 합친다(중복 시각 제거, 오래된 순 유지).
       const collected: any[][] = [];
-      let endTime: number | null = null;
+      // 월봉(1M)은 최신 캔들 엔드포인트가 최근 4개월만 주므로, 과거 월봉을 주는
+      // history-candles 를 함께 읽어 합친다(실측: candles 4개 + history-candles 88개).
+      const endpoints = granularity === '1M' ? ['candles', 'history-candles'] : ['candles'];
       let fetched = 0;
-      for (let attempt = 0; attempt < 3; attempt += 1) {
-        const remaining = limit - fetched;
-        if (remaining <= 0) break;
-        const pageLimit = Math.min(1000, remaining);
-        const pageUrl = `${BITGET_BASE}/api/v2/mix/market/candles?symbol=${encodeURIComponent(symbol)}&productType=${BITGET_PRODUCT_TYPE}&granularity=${encodeURIComponent(granularity)}&limit=${pageLimit}${endTime != null ? `&endTime=${endTime}` : ''}`;
-        const payload = await fetchJson<any>(pageUrl);
-        if (String(payload?.code ?? '') !== '00000' || !Array.isArray(payload?.data)) throw new Error(`BITGET_${String(payload?.code ?? 'INVALID')}`);
-        const pageRows = payload.data as any[][];
-        if (pageRows.length === 0) break;
-        collected.push(pageRows);
-        fetched += pageRows.length;
-        if (pageRows.length < pageLimit) break;
-        const oldest = Number(pageRows[0]?.[0]);
-        if (!Number.isFinite(oldest)) break;
-        endTime = oldest - 1;
+      for (const endpoint of endpoints) {
+        let endTime: number | null = null;
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          const remaining = limit - fetched;
+          if (remaining <= 0) break;
+          const pageLimit = Math.min(1000, remaining);
+          const pageUrl = `${BITGET_BASE}/api/v2/mix/market/${endpoint}?symbol=${encodeURIComponent(symbol)}&productType=${BITGET_PRODUCT_TYPE}&granularity=${encodeURIComponent(granularity)}&limit=${pageLimit}${endTime != null ? `&endTime=${endTime}` : ''}`;
+          const payload = await fetchJson<any>(pageUrl);
+          if (String(payload?.code ?? '') !== '00000' || !Array.isArray(payload?.data)) throw new Error(`BITGET_${String(payload?.code ?? 'INVALID')}`);
+          const pageRows = payload.data as any[][];
+          if (pageRows.length === 0) break;
+          collected.push(pageRows);
+          fetched += pageRows.length;
+          if (pageRows.length < pageLimit) break;
+          const oldest = Number(pageRows[0]?.[0]);
+          if (!Number.isFinite(oldest)) break;
+          endTime = oldest - 1;
+        }
       }
       // Bitget public mix candles are returned oldest → newest (verified live
       // 2026-12-05, limit=200 ascending). Do not assume newest-first: normalize

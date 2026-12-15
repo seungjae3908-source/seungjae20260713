@@ -25471,8 +25471,8 @@ function normalizeTimeframe2(value2) {
   if (!raw) return "1D";
   const compact = raw.replace(/\s+/g, "");
   const lower = compact.toLowerCase();
-  if (TIMEFRAME_ALIASES[lower]) return TIMEFRAME_ALIASES[lower];
   if (TIMEFRAME_ALIASES[compact]) return TIMEFRAME_ALIASES[compact];
+  if (TIMEFRAME_ALIASES[lower]) return TIMEFRAME_ALIASES[lower];
   return "1D";
 }
 function decodeXml2(value2) {
@@ -40705,7 +40705,7 @@ function xmlTag2(block2, tag) {
   return decodeXml3(match[1]).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 }
 function cleanSummary(raw, title2, source) {
-  const text23 = decodeXml3(String(raw ?? "")).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  const text23 = decodeXml3(String(raw ?? "")).replace(/&nbsp;/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
   if (!text23) return null;
   let rest = text23;
   for (const part of [title2, source]) {
@@ -41073,7 +41073,7 @@ async function loadUpbitSpotCandlePayload(input) {
 async function loadBitgetFuturesCandlePayload(input) {
   const { symbol: symbol2, granularity, limit } = input;
   const cacheKey2 = `crypto:futures:candles:${symbol2}:${granularity}:${limit}`;
-  return loadCryptoCandleResponse(cacheKey2, granularity === "1D" || granularity === "1W" ? 3e4 : 8e3, async () => {
+  return loadCryptoCandleResponse(cacheKey2, granularity === "1D" || granularity === "1W" || granularity === "1M" ? 3e4 : 8e3, async () => {
     const collected = [];
     let endTime = null;
     let fetched = 0;
@@ -41302,7 +41302,7 @@ router15.get("/crypto/futures/tickers", async (req2, res) => {
 router15.get("/crypto/futures/candles", async (req2, res) => {
   let symbol2 = safeSymbol2(req2.query.symbol || "BTCUSDT").replace(/[-_/]/g, "") || "BTCUSDT";
   if (!/(USDT|USDC)$/.test(symbol2)) symbol2 = `${symbol2}USDT`;
-  const allowed = /* @__PURE__ */ new Set(["1m", "3m", "5m", "15m", "30m", "1H", "4H", "6H", "12H", "1D", "1W"]);
+  const allowed = /* @__PURE__ */ new Set(["1m", "3m", "5m", "15m", "30m", "1H", "4H", "6H", "12H", "1D", "1W", "1M"]);
   const rawGranularity = String(req2.query.granularity ?? "15m");
   const granularity = allowed.has(rawGranularity) ? rawGranularity : "15m";
   const limit = Math.max(1, Math.min(1500, Number(req2.query.limit ?? 200) || 200));
