@@ -156,6 +156,7 @@ const krTossCandlesSuccessTail = new Map<string, { candles: Candle[]; expiresAt:
 const KR_INTERACTIVE_META_TTL_MS = 20_000;
 const krInteractiveMetaCache = new Map<string, { at: number; meta: MarketDataCandlesMeta }>();
 const krInteractiveMetaInFlight = new Map<string, Promise<MarketDataCandlesMeta>>();
+const scannerYahooInflight = new Map<string, Promise<MarketDataCandlesMeta>>();
 const KR_INTERACTIVE_TIMEFRAMES = new Set([
   '1m',
   '3m',
@@ -645,9 +646,22 @@ export class MarketDataService extends BaseMarketDataService {
       if (local) {
         return { candles: local, provider: 'local-closed-bar-cache', fetchedAt: new Date().toISOString() };
       }
-      const candles = await getYahooCandles(ticker, timeframe, options);
-      await writeCandleDiskCache(ticker, String(timeframe), candles, 'yahoo');
-      return { candles, provider: 'yahoo', fetchedAt: new Date().toISOString() };
+      // 미국 4H 스윙은 원천(4H→60m 합산)과 상위 맥락(60m)이 같은 60m 캔들을 두 번 요청한다.
+      // 같은 종목·시간봉 진행 중 요청을 공유해 Yahoo 호출을 절반으로 줄인다.
+      const key = `${String(ticker).trim()}:${String(timeframe)}`;
+      const pending = scannerYahooInflight.get(key);
+      if (pending) return pending;
+      const request = (async (): Promise<MarketDataCandlesMeta> => {
+        const candles = await getYahooCandles(ticker, timeframe, { ...options, signal: undefined });
+        await writeCandleDiskCache(ticker, String(timeframe), candles, 'yahoo');
+        return { candles, provider: 'yahoo', fetchedAt: new Date().toISOString() };
+      })();
+      scannerYahooInflight.set(key, request);
+      try {
+        return await request;
+      } finally {
+        if (scannerYahooInflight.get(key) === request) scannerYahooInflight.delete(key);
+      }
     }
     /*
      * App-facing KR interactive charts must terminate inside the browser's
