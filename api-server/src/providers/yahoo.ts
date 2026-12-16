@@ -40,7 +40,10 @@ export interface YahooIndexQuote {
 // public chart attempt below that budget, including the delayed hedge. The
 // deadline also terminates non-cooperative transports; abort alone is not enough.
 const YAHOO_CHART_BUDGET_MS = 2_800;
-const YAHOO_HEDGE_DELAY_MS = 180;
+// 정상 응답은 0.3~0.6초면 온다. 180ms 로 너무 일찍 두 번째 호스트에 보내면 모든 호출이
+// 2배가 되어 동시 상한을 잡아먹고, 오히려 큐 대기로 예산(2.8초)을 넘겼다.
+// 느린 응답·장애 때만 대체 호스트를 붙인다.
+const YAHOO_HEDGE_DELAY_MS = 900;
 
 export interface YahooChartRequestOptions {
   signal?: AbortSignal;
