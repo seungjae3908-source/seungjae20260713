@@ -642,16 +642,16 @@ export class MarketDataService extends BaseMarketDataService {
     options: YahooChartRequestOptions = {},
   ): Promise<MarketDataCandlesMeta> {
     if (options.purpose === 'scanner' && !/^\d{6}$/u.test(ticker)) {
-      const local = await readClosedBarCandles(ticker, String(timeframe));
-      if (local) {
-        return { candles: local, provider: 'local-closed-bar-cache', fetchedAt: new Date().toISOString() };
-      }
       // 미국 4H 스윙은 원천(4H→60m 합산)과 상위 맥락(60m)이 같은 60m 캔들을 두 번 요청한다.
-      // 같은 종목·시간봉 진행 중 요청을 공유해 Yahoo 호출을 절반으로 줄인다.
+      // 디스크 캐시 확인까지 포함해 같은 종목·시간봉 진행 중 요청을 공유한다(레이스 방지).
       const key = `${String(ticker).trim()}:${String(timeframe)}`;
       const pending = scannerYahooInflight.get(key);
       if (pending) return pending;
       const request = (async (): Promise<MarketDataCandlesMeta> => {
+        const local = await readClosedBarCandles(ticker, String(timeframe));
+        if (local) {
+          return { candles: local, provider: 'local-closed-bar-cache', fetchedAt: new Date().toISOString() };
+        }
         const candles = await getYahooCandles(ticker, timeframe, { ...options, signal: undefined });
         await writeCandleDiskCache(ticker, String(timeframe), candles, 'yahoo');
         return { candles, provider: 'yahoo', fetchedAt: new Date().toISOString() };
