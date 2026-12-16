@@ -227,8 +227,11 @@ async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   const leaseId = await acquireYahooSlot(url, signal);
   // 슬롯을 잡은 뒤에는 반드시 유한 시간 안에 fetch 를 끝낸다. 호출자가 signal 을 주지 않거나
   // 소켓이 응답 없이 멈추면 finally 에 도달하지 못해 Yahoo 동시 슬롯이 영구 누수됐다.
+  const debugTag = process.env.YAHOO_GATE_DEBUG === '1';
+  if (debugTag) console.warn('[yahoo-gate] acquire', { leaseId, url: url.slice(60, 110) });
   const hardTimeoutController = new AbortController();
   const hardTimeout = setTimeout(() => {
+    if (debugTag) console.warn('[yahoo-gate] hard-timeout-fired', { leaseId });
     hardTimeoutController.abort(new Error('YAHOO_FETCH_TIMEOUT'));
   }, YAHOO_CHART_BUDGET_MS);
   hardTimeout.unref?.();
@@ -254,6 +257,7 @@ async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
     return (await res.json()) as T;
   } finally {
     clearTimeout(hardTimeout);
+    if (process.env.YAHOO_GATE_DEBUG === '1') console.warn('[yahoo-gate] finally-release', { leaseId });
     releaseYahooSlot(leaseId);
   }
 }
