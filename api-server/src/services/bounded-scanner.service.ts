@@ -10,6 +10,7 @@ import {
   type SignalContext,
 } from '../sample/accumulation';
 import { MarketDataService } from './market-data.service';
+import { candleTimestampMs } from '../research/signal-quality';
 import {
   buildContext,
   computeLiveAiScore,
@@ -402,9 +403,7 @@ function candleDataState(candles: CandleList, timeframe: ScannerTimeframe): Scan
   if (!candles.length) return 'unavailable';
   if (candles.length < 20) return 'insufficient';
   const rawTime = candles.at(-1)?.time;
-  const latest = typeof rawTime === 'number'
-    ? (rawTime > 10_000_000_000 ? rawTime : rawTime * 1_000)
-    : Date.parse(String(rawTime ?? ''));
+  const latest = candleTimestampMs(rawTime) ?? Number.NaN;
   if (!Number.isFinite(latest)) return 'delayed';
   const staleAfter = timeframe === '1D'
     ? 5 * 24 * 60 * 60_000

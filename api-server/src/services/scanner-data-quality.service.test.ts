@@ -158,3 +158,25 @@ test('Kiwoom compact timestamp parses and stock session gaps are not treated as 
   assert.equal(codes(result).has('MISSING_CANDLE'), false);
   assert.equal(result.lastTimestamp, '2026-08-08T00:05:00.000Z');
 });
+
+test('정규장 마감(15:30) 이후 시간외 구간의 간격은 누락 캔들로 세지 않는다', () => {
+  const rows: ScannerQualityCandle[] = [];
+  for (let minute = 9 * 60; minute <= 15 * 60 + 30; minute += 15) {
+    rows.push({ time: `20260807${String(Math.floor(minute / 60)).padStart(2, '0')}${String(minute % 60).padStart(2, '0')}00`, open: 100, high: 101, low: 99, close: 100, volume: 1000 });
+  }
+  // 15:30 → 16:00 (시간외 단가 경매 구간)
+  rows.push({ time: '20260807160000', open: 100, high: 101, low: 99, close: 100, volume: 500 });
+  const result = evaluateScannerDataQuality({
+    symbol: '373220', timeframe: '15m', candles: rows,
+    now: Date.parse('2026-08-07T07:10:00.000Z'), sessionAware: true, sessionTimeZone: 'Asia/Seoul',
+  });
+  assert.equal(codes(result).has('MISSING_CANDLE'), false);
+
+  // 정규장 안(10:00 → 10:30)의 15분 누락은 그대로 누락으로 잡는다
+  const inSession = rows.filter((row) => row.time !== '20260807101500');
+  const withGap = evaluateScannerDataQuality({
+    symbol: '373220', timeframe: '15m', candles: inSession,
+    now: Date.parse('2026-08-07T07:10:00.000Z'), sessionAware: true, sessionTimeZone: 'Asia/Seoul',
+  });
+  assert.equal(codes(withGap).has('MISSING_CANDLE'), true);
+});

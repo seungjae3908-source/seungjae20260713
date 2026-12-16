@@ -1,3 +1,4 @@
+import { candleTimestampMs } from '../research/signal-quality';
 import { providerStatus } from '../lib/config';
 import { isTossConfigured } from '../providers/toss';
 import type { Candle, Quote, Timeframe } from '../sample/types';
@@ -23,8 +24,7 @@ function timestampMs(value: Candle['time'] | string | number | null | undefined)
     return Number.isFinite(normalized) ? normalized : null;
   }
   if (!value) return null;
-  const parsed = Date.parse(String(value));
-  return Number.isFinite(parsed) ? parsed : null;
+  return candleTimestampMs(value);
 }
 
 function candleFreshness(timeframe: Timeframe, candles: Candle[]): ScannerProviderHealth['freshness'] {

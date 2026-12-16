@@ -127,6 +127,33 @@ function median(values: number[]): number | null {
     : sorted[middle];
 }
 
+// 국내·미국 정규장 연속 매매 시간. 장 마감 후 시간외 단가 경매(예: 15:30→16:00)처럼
+// 정규장 밖 구간의 간격은 누락 캔들이 아니라 시장 구조상 정상 공백이다.
+const CONTINUOUS_SESSION_MINUTES: Record<string, { open: number; close: number }> = {
+  'Asia/Seoul': { open: 9 * 60, close: 15 * 60 + 30 },
+  'America/New_York': { open: 9 * 60 + 30, close: 16 * 60 },
+};
+
+function zonedClock(at: number, timeZone: string): { date: string; minute: number } {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date(at));
+  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
+  return {
+    date: `${get('year')}-${get('month')}-${get('day')}`,
+    minute: Number(get('hour')) * 60 + Number(get('minute')),
+  };
+}
+
+function isOutsideContinuousSession(previousAt: number, currentAt: number, timeZone: string): boolean {
+  const session = CONTINUOUS_SESSION_MINUTES[timeZone];
+  if (!session) return false;
+  const prev = zonedClock(previousAt, timeZone);
+  const cur = zonedClock(currentAt, timeZone);
+  if (prev.date !== cur.date) return false;
+  return prev.minute >= session.close || prev.minute < session.open || cur.minute <= session.open;
+}
+
 function shouldInspectGap(
   gap: number,
   expectedIntervalMs: number,
@@ -139,6 +166,7 @@ function shouldInspectGap(
   if (gap <= expectedIntervalMs * 1.8) return false;
   if (!sessionAware) return true;
   if (timeframe === '1D' || timeframe === '1W') return false;
+  if (isOutsideContinuousSession(previousAt, currentAt, sessionTimeZone)) return false;
   // Overnight/weekend/holiday closures are expected in stock markets. Six
   // hours is safely above an ordinary in-session interruption while below a
   // normal overnight gap in the markets currently supported here.

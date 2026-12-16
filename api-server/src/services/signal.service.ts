@@ -1,3 +1,4 @@
+import { candleTimestampMs } from '../research/signal-quality';
 import { cached, TTL } from '../lib/cache';
 import { getCatalogEntry, CATALOG, type CatalogEntry } from '../data/catalog';
 import { classifyAssetType, type AssetType } from '../data/asset-type';
@@ -440,9 +441,7 @@ function candleDataState(candles: Awaited<ReturnType<typeof MarketDataService.ge
   if (!candles.length) return 'unavailable';
   if (candles.length < 20) return 'insufficient';
   const rawTime = candles.at(-1)?.time;
-  const latest = typeof rawTime === 'number'
-    ? (rawTime > 10_000_000_000 ? rawTime : rawTime * 1_000)
-    : Date.parse(String(rawTime ?? ''));
+  const latest = candleTimestampMs(rawTime) ?? Number.NaN;
   if (!Number.isFinite(latest)) return 'delayed';
   const staleAfter = timeframe === '1D'
     ? 5 * 24 * 60 * 60_000
