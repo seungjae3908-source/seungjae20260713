@@ -7,6 +7,6 @@ export function markScanActivity(nowMs = Date.now()): void {
   lastScanRequestAt = nowMs;
 }
 
-export function isScanActivityHot(windowMs = 12_000, nowMs = Date.now()): boolean {
+export function isScanActivityHot(windowMs = 8_000, nowMs = Date.now()): boolean {
   return lastScanRequestAt > 0 && nowMs - lastScanRequestAt < windowMs;
 }

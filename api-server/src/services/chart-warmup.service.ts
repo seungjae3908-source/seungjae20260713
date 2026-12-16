@@ -53,11 +53,22 @@ function yahooGateBusyForWarmup(): boolean {
   return gate.waiting > 0 || gate.active >= 4;
 }
 
+// 스캔이 진행 중이면 양보하되, 이번 주기를 통째로 버리지 않고 스캔이 끝난 직후
+// (최대 20초) 이어서 예열한다. 연속 스캔 사이에도 상위 종목 60m·15m 캐시가 비지 않게 한다.
+async function waitForScanIdle(maxWaitMs = 20_000): Promise<boolean> {
+  const deadline = Date.now() + maxWaitMs;
+  while (Date.now() < deadline) {
+    if (!yahooGateBusyForWarmup()) return true;
+    await wait(800);
+  }
+  return false;
+}
+
 async function warmStockCandles(): Promise<void> {
   for (const ticker of STOCK_TARGETS) {
-    if (isScanActivityHot()) continue;
+    if (!(await waitForScanIdle())) return;
     for (const timeframe of TIMEFRAMES) {
-      if (isScanActivityHot()) break;
+      if (!(await waitForScanIdle())) return;
       if (ticker === 'AAPL' && yahooGateBusyForWarmup()) break;
       try {
         await MarketDataService.getCandlesMeta(ticker, timeframe as never);
@@ -114,7 +125,7 @@ async function warmBitgetFuturesCandles(): Promise<void> {
  * 미리 받아 완료봉 캐시에 채운다(주문·자격증명 없음, 실패는 조용히 넘어감).
  */
 async function warmScannerUniverse(): Promise<void> {
-  if (isScanActivityHot()) return;
+  if (!(await waitForScanIdle())) return;
   // 유니버스를 먼저 둘 다 데워 둔다. 첫 사용자 스캔이 유니버스 로드(미국 약 6초)를
   // 뒤늦게 떠안으면 스캔 예산이 줄어 종목이 대거 누락됐다.
   const batches = new Map<'KR' | 'US', Array<{ ticker: string }>>();
@@ -137,9 +148,9 @@ async function warmScannerUniverse(): Promise<void> {
     { market: 'KR', timeframe: '15m' },
   ];
   for (const target of targets) {
-    if (yahooGateBusyForWarmup()) continue;
+    if (!(await waitForScanIdle())) return;
     for (const entry of batches.get(target.market) ?? []) {
-      if (yahooGateBusyForWarmup()) break;
+      if (!(await waitForScanIdle())) return;
       try {
         await MarketDataService.getScanCandles(entry.ticker, target.timeframe as never);
       } catch {
