@@ -212,7 +212,6 @@ function pricePlan(
   const currentAtr = atr(candles);
   const tick = stockPriceTick(price, market, assetType, observedAt);
   if (!(price > 0) || currentAtr == null || !(currentAtr > 0) || candles.length < 20 || direction === 'NEUTRAL' || tick == null) {
-    if (market === 'US') console.warn('[us-plan-debug] early', { price, currentAtr, len: candles.length, direction, tick, observedAt, assetType });
     return {
       plan: emptyPricePlan(),
       volatilityPercent: currentAtr != null && price > 0 ? round(currentAtr / price * 100) : null,
@@ -237,7 +236,6 @@ function pricePlan(
     const targetPrice1 = format(target1);
     const targetPrice2 = format(target2);
     if ([entryFrom, entryTo, stopPrice, targetPrice1, targetPrice2].some((value) => value == null)) {
-      if (market === 'US') console.warn('[us-plan-debug] format-null', { price, tick, entryFrom, entryTo, stopPrice, targetPrice1, targetPrice2 });
       return { plan: emptyPricePlan(), volatilityPercent: round(currentAtr / price * 100) };
     }
     return {
