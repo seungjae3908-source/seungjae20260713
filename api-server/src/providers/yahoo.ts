@@ -701,7 +701,7 @@ export async function getCandles(
     if (sourceTimeframe === '60m' || sourceTimeframe === '1H') params.range = '2mo';
     if (sourceTimeframe === '30m') params.range = '30d';
     if (sourceTimeframe === '15m') params.range = '15d';
-    if (sourceTimeframe === '5m') params.range = '15d';
+    if (sourceTimeframe === '5m') params.range = '10d';
     if (sourceTimeframe === '1m') params.range = '5d';
   }
   const result = await fetchYahooChart(symbol, params, options.signal);
