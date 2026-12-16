@@ -1,3 +1,4 @@
+import { markScanActivity } from './scan-activity';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -1034,6 +1035,7 @@ export function createCryptoSignalScannerService(
       lastGood.clear();
     },
     async scan(request) {
+      markScanActivity();
       const startedAt = providers.now();
       const strategyMode = request.strategyMode ?? scannerStrategyForTimeframe(request.timeframe);
       const contextTimeframe = scannerContextTimeframe(strategyMode) as CryptoTimeframe;

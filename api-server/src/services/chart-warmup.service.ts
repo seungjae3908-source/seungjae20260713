@@ -16,6 +16,7 @@
 import { MarketDataService } from './market-data.service';
 import { ScannerUniverseService } from './scanner-universe.service';
 import { yahooGateSnapshot } from '../providers/yahoo';
+import { isScanActivityHot } from './scan-activity';
 import {
   loadBitgetFuturesCandlePayload,
   loadUpbitSpotCandlePayload,
@@ -47,14 +48,16 @@ function upbitUnit(timeframe: (typeof TIMEFRAMES)[number]): number {
 // 사용자 스캔이 Yahoo 게이트를 쓰고 있으면 백그라운드 예열은 양보한다.
 // 예열은 다음 주기(75초)에 다시 시도하면 되지만, 스캔은 4초 아이템 예산 안에 끝나야 한다.
 function yahooGateBusyForWarmup(): boolean {
+  if (isScanActivityHot()) return true;
   const gate = yahooGateSnapshot();
   return gate.waiting > 0 || gate.active >= 4;
 }
 
 async function warmStockCandles(): Promise<void> {
   for (const ticker of STOCK_TARGETS) {
-    if (ticker === 'AAPL' && yahooGateBusyForWarmup()) continue;
+    if (isScanActivityHot()) continue;
     for (const timeframe of TIMEFRAMES) {
+      if (isScanActivityHot()) break;
       if (ticker === 'AAPL' && yahooGateBusyForWarmup()) break;
       try {
         await MarketDataService.getCandlesMeta(ticker, timeframe as never);
@@ -111,6 +114,7 @@ async function warmBitgetFuturesCandles(): Promise<void> {
  * 미리 받아 완료봉 캐시에 채운다(주문·자격증명 없음, 실패는 조용히 넘어감).
  */
 async function warmScannerUniverse(): Promise<void> {
+  if (isScanActivityHot()) return;
   // 유니버스를 먼저 둘 다 데워 둔다. 첫 사용자 스캔이 유니버스 로드(미국 약 6초)를
   // 뒤늦게 떠안으면 스캔 예산이 줄어 종목이 대거 누락됐다.
   const batches = new Map<'KR' | 'US', Array<{ ticker: string }>>();
@@ -132,9 +136,9 @@ async function warmScannerUniverse(): Promise<void> {
     { market: 'US', timeframe: '15m' },
   ];
   for (const target of targets) {
-    if (target.market === 'US' && yahooGateBusyForWarmup()) continue;
+    if (yahooGateBusyForWarmup()) continue;
     for (const entry of batches.get(target.market) ?? []) {
-      if (target.market === 'US' && yahooGateBusyForWarmup()) break;
+      if (yahooGateBusyForWarmup()) break;
       try {
         await MarketDataService.getScanCandles(entry.ticker, target.timeframe as never);
       } catch {

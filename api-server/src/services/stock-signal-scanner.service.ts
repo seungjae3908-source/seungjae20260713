@@ -1,3 +1,4 @@
+import { markScanActivity } from './scan-activity';
 import { randomUUID } from 'node:crypto';
 import type { Candle, Timeframe } from '../sample/types';
 import {
@@ -240,6 +241,7 @@ export function stockScannerIntelligenceBudgetMs(elapsedMs: number): number {
 
 export const StockSignalScannerService = {
   async scan(request: StockSignalScanRequest): Promise<ScannerResponse> {
+    markScanActivity();
     const startedAt = Date.now();
     const providerHealth = new ScannerProviderHealthTracker();
     const primaryTimeframe = String(request.filters.timeframe ?? '1D') === '1H' ? '60m' : String(request.filters.timeframe ?? '1D');
