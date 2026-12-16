@@ -405,8 +405,16 @@ export function applyStockSignalPolicy(input: StockSignalPolicyInput): ScannerSi
   if (universeEntry.listingStatus !== 'LISTED') warnings.push('상장 상태 미확인');
   if (technicalPlan.plan.riskReward == null) warnings.push('시장 가격 단위 또는 변동성 데이터 부족');
 
+  // 거래대금은 일간 누적 기준이어야 한다. 마지막 봉 거래량 × 가격을 쓰면
+  // 5m·15m·1H 봉에서 일간 거래대금의 일부만 잡혀 대형주도 LIQUIDITY_LOW로 오거절된다.
+  // 시세 응답의 거래량(quote.volume)으로 계산된 card.liquidity(일간)를 우선하고,
+  // 없을 때만 마지막 봉 거래량으로 대체한다.
   const volume = candles.at(-1)?.volume ?? null;
-  const tradingValue = volume != null && Number.isFinite(volume) ? volume * card.price : card.liquidity;
+  const barTradingValue = volume != null && Number.isFinite(volume) ? volume * card.price : null;
+  const dailyTradingValue = typeof card.liquidity === 'number' && Number.isFinite(card.liquidity) && card.liquidity > 0
+    ? card.liquidity
+    : null;
+  const tradingValue = dailyTradingValue ?? barTradingValue;
   const sources = new Set<string>(['market-quote', 'market-candles']);
   for (const item of evidence) {
     if (item.status !== 'unverified') sources.add(item.source);

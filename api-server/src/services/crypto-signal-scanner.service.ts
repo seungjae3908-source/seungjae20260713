@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { runBoundedWorkPool } from '../lib/bounded-work-pool';
+import { closedBarCacheFresh } from '../lib/closed-bar-cache';
 import { applyScannerSignalLifecycle } from './scanner-signal-lifecycle.service';
 import { applyNoiseFilterToCard, loadLearnedSignalFilter } from './scanner-noise-filter.service';
 import { applyScannerQuantHardening } from './scanner-quant-hardening.service';
@@ -423,20 +424,21 @@ const SPOT_CANDLE_CACHE_TTL_MS: Record<CryptoTimeframe, number> = {
 const SPOT_CANDLE_CACHE_MAX = 600;
 const spotCandleCache = new Map<string, { at: number; rows: CryptoCandle[] }>();
 
-function readSpotCandleCache(symbol: string, timeframe: CryptoTimeframe): CryptoCandle[] | null {
-  const key = `${symbol}:${timeframe}`;
+// 스캐너는 완료된 봉만 사용하므로, 캐시가 마지막 봉 마감 이후에 저장됐다면
+// 다음 봉 마감 전까지는 거래소를 다시 부르지 않고 로컬 캔들을 재사용한다(현물·선물 공통).
+function readSpotCandleCache(key: string, timeframe: CryptoTimeframe): CryptoCandle[] | null {
   const entry = spotCandleCache.get(key);
   if (!entry) return null;
-  if (Date.now() - entry.at > SPOT_CANDLE_CACHE_TTL_MS[timeframe]) {
+  const ttlExpired = Date.now() - entry.at > SPOT_CANDLE_CACHE_TTL_MS[timeframe];
+  if (ttlExpired && !closedBarCacheFresh(entry.at, timeframe)) {
     spotCandleCache.delete(key);
     return null;
   }
   return entry.rows;
 }
 
-function writeSpotCandleCache(symbol: string, timeframe: CryptoTimeframe, rows: CryptoCandle[]): void {
+function writeSpotCandleCache(key: string, timeframe: CryptoTimeframe, rows: CryptoCandle[]): void {
   if (!rows.length) return;
-  const key = `${symbol}:${timeframe}`;
   if (spotCandleCache.size >= SPOT_CANDLE_CACHE_MAX && !spotCandleCache.has(key)) {
     const oldest = spotCandleCache.keys().next().value;
     if (oldest != null) spotCandleCache.delete(oldest);
@@ -450,7 +452,8 @@ const defaultProviders: CryptoScannerProviders = {
   },
   async getCandles(market, symbol, timeframe, signal) {
     if (market === 'spot') {
-      const cachedRows = readSpotCandleCache(symbol, timeframe);
+      const cacheKey = `spot:${symbol}:${timeframe}`;
+      const cachedRows = readSpotCandleCache(cacheKey, timeframe);
       if (cachedRows) return cachedRows;
       const rows = await fetchJson<UpbitCandleRow[]>(`${UPBIT_BASE}${spotCandlePath(symbol, timeframe)}`, signal);
       const normalized = normalizeCryptoScannerCandles(rows.map((row) => ({
@@ -463,9 +466,12 @@ const defaultProviders: CryptoScannerProviders = {
         volume: finite(row.candle_acc_trade_volume) ?? Number.NaN,
         quoteVolume: finite(row.candle_acc_trade_price),
       })), Date.now(), timeframe);
-      writeSpotCandleCache(symbol, timeframe, normalized);
+      writeSpotCandleCache(`spot:${symbol}:${timeframe}`, timeframe, normalized);
       return normalized;
     }
+    const futuresKey = `futures:${symbol}:${timeframe}`;
+    const cachedFutures = readSpotCandleCache(futuresKey, timeframe);
+    if (cachedFutures) return cachedFutures;
     const payload = await fetchJson<BitgetEnvelope<unknown[]>>(
       `${BITGET_BASE}/api/v2/mix/market/candles?symbol=${encodeURIComponent(symbol)}&productType=${BITGET_PRODUCT_TYPE}&granularity=${encodeURIComponent(bitgetGranularity(timeframe))}&limit=200`,
       signal,
@@ -486,7 +492,9 @@ const defaultProviders: CryptoScannerProviders = {
         quoteVolume: finite(raw[6]),
       });
     }
-    return normalizeCryptoScannerCandles(candles, Date.now(), timeframe);
+    const normalizedFutures = normalizeCryptoScannerCandles(candles, Date.now(), timeframe);
+    writeSpotCandleCache(futuresKey, timeframe, normalizedFutures);
+    return normalizedFutures;
   },
   async getSpread(market, ticker, signal) {
     if (market === 'futures') return { bid: ticker.bid, ask: ticker.ask };
