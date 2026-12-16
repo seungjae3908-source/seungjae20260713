@@ -114,49 +114,90 @@ function yahooSymbol(ticker: string, options: YahooChartRequestOptions = {}) {
 // 12요청)이 2파로 끝나 2.8초 차트 예산 안에 들어온다. 4로 묶으면 대기가 길어져 오히려
 // QUOTE_UNAVAILABLE 가 늘었다.
 const YAHOO_MAX_CONCURRENT = 8;
-let yahooActiveRequests = 0;
+// 슬롯은 임대(lease)로 관리한다. fetch 가 abort 신호에도 정리되지 않는 경우가 있어
+// (실측: active 8 고정·servedTotal 정지) 임대 만료 시간이 지난 슬롯은 강제 회수한다.
+const YAHOO_SLOT_LEASE_MAX_MS = 8_000;
+let yahooLeaseSeq = 0;
 let yahooServedTotal = 0;
 let yahooQueueTimeoutTotal = 0;
 let yahooQueueWaitMsTotal = 0;
+let yahooReclaimedTotal = 0;
+const yahooActiveLeases = new Map<number, { url: string; at: number }>();
 const yahooWaiters: Array<{ run: () => void; queuedAt: number }> = [];
 
-/** 운영 진단용: Yahoo 동시 요청 게이트 상태. 값이 새면 active·waiting 이 계속 0이 아니게 된다. */
+/** 운영 진단용: Yahoo 동시 요청 게이트 상태. 값이 새면 active·oldestActiveAgeMs 가 계속 커진다. */
 export function yahooGateSnapshot(): {
-  active: number; waiting: number; max: number; servedTotal: number; queueTimeouts: number; avgQueueWaitMs: number;
+  active: number; waiting: number; max: number; servedTotal: number; queueTimeouts: number;
+  avgQueueWaitMs: number; reclaimed: number; oldestActiveAgeMs: number; oldestActiveUrl: string | null;
 } {
+  const now = Date.now();
+  let oldest: { url: string; at: number } | null = null;
+  for (const lease of yahooActiveLeases.values()) {
+    if (!oldest || lease.at < oldest.at) oldest = lease;
+  }
   return {
-    active: yahooActiveRequests,
+    active: yahooActiveLeases.size,
     waiting: yahooWaiters.length,
     max: YAHOO_MAX_CONCURRENT,
     servedTotal: yahooServedTotal,
     queueTimeouts: yahooQueueTimeoutTotal,
     avgQueueWaitMs: yahooServedTotal > 0 ? Math.round(yahooQueueWaitMsTotal / yahooServedTotal) : 0,
+    reclaimed: yahooReclaimedTotal,
+    oldestActiveAgeMs: oldest ? now - oldest.at : 0,
+    oldestActiveUrl: oldest ? oldest.url.slice(0, 90) : null,
   };
 }
 
-function releaseYahooSlot(): void {
-  yahooActiveRequests = Math.max(0, yahooActiveRequests - 1);
-  yahooServedTotal += 1;
+function grantYahooLease(url: string): number {
+  const leaseId = ++yahooLeaseSeq;
+  yahooActiveLeases.set(leaseId, { url, at: Date.now() });
+  return leaseId;
+}
+
+function serveNextYahooWaiter(): void {
+  if (yahooActiveLeases.size >= YAHOO_MAX_CONCURRENT) return;
   const next = yahooWaiters.shift();
-  if (next) {
+  if (!next) return;
+  yahooQueueWaitMsTotal += Math.max(0, Date.now() - next.queuedAt);
+  next.run();
+}
+
+function releaseYahooSlot(leaseId: number): void {
+  if (!yahooActiveLeases.delete(leaseId)) return;
+  yahooServedTotal += 1;
+  serveNextYahooWaiter();
+}
+
+function reclaimExpiredYahooLeases(): void {
+  const cutoff = Date.now() - YAHOO_SLOT_LEASE_MAX_MS;
+  for (const [leaseId, lease] of yahooActiveLeases) {
+    if (lease.at <= cutoff) {
+      yahooActiveLeases.delete(leaseId);
+      yahooReclaimedTotal += 1;
+      yahooServedTotal += 1;
+    }
+  }
+  while (yahooWaiters.length > 0 && yahooActiveLeases.size < YAHOO_MAX_CONCURRENT) {
+    const next = yahooWaiters.shift();
+    if (!next) break;
     yahooQueueWaitMsTotal += Math.max(0, Date.now() - next.queuedAt);
     next.run();
   }
 }
+const yahooLeaseWatchdog = setInterval(reclaimExpiredYahooLeases, 3_000);
+yahooLeaseWatchdog.unref?.();
 
-async function acquireYahooSlot(signal?: AbortSignal): Promise<void> {
+async function acquireYahooSlot(url: string, signal?: AbortSignal): Promise<number> {
   if (signal?.aborted) throw signal.reason ?? new Error('YAHOO_CHART_ABORTED');
-  if (yahooActiveRequests < YAHOO_MAX_CONCURRENT && yahooWaiters.length === 0) {
-    yahooActiveRequests += 1;
-    return;
+  if (yahooActiveLeases.size < YAHOO_MAX_CONCURRENT && yahooWaiters.length === 0) {
+    return grantYahooLease(url);
   }
-  await new Promise<void>((resolve, reject) => {
+  return await new Promise<number>((resolve, reject) => {
     const waiter = {
       queuedAt: Date.now(),
       run: () => {
         cleanup();
-        yahooActiveRequests += 1;
-        resolve();
+        resolve(grantYahooLease(url));
       },
     };
     const onAbort = () => {
@@ -182,10 +223,9 @@ async function acquireYahooSlot(signal?: AbortSignal): Promise<void> {
 }
 
 async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
-  await acquireYahooSlot(signal);
+  const leaseId = await acquireYahooSlot(url, signal);
   // 슬롯을 잡은 뒤에는 반드시 유한 시간 안에 fetch 를 끝낸다. 호출자가 signal 을 주지 않거나
-  // 소켓이 응답 없이 멈추면 finally 에 도달하지 못해 Yahoo 동시 슬롯이 영구 누수됐다(실측:
-  // active 8 고정·servedTotal 정지 → 모든 US 스캔이 큐 대기만 하다 실패).
+  // 소켓이 응답 없이 멈추면 finally 에 도달하지 못해 Yahoo 동시 슬롯이 영구 누수됐다.
   const hardTimeoutController = new AbortController();
   const hardTimeout = setTimeout(() => {
     hardTimeoutController.abort(new Error('YAHOO_FETCH_TIMEOUT'));
@@ -213,7 +253,7 @@ async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
     return (await res.json()) as T;
   } finally {
     clearTimeout(hardTimeout);
-    releaseYahooSlot();
+    releaseYahooSlot(leaseId);
   }
 }
 
