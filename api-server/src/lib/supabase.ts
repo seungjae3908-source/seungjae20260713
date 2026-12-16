@@ -35,11 +35,22 @@ export async function supabaseBoundedFetch(
 		if (callerSignal?.aborted) throw callerSignal.reason ?? new DOMException('Aborted', 'AbortError');
 		const attemptSignal = AbortSignal.timeout(attemptTimeoutMs);
 		const signal = callerSignal ? AbortSignal.any([callerSignal, attemptSignal]) : attemptSignal;
+		const attempt = Promise.resolve().then(() => fetchImpl(input, { ...init, signal }));
+		// 실제 fetch 프로미스는 abort 신호를 받아도 정리되지 않는 사례가 있어(실측:
+		// Yahoo 게이트와 같은 패턴) 상한 시각에 반드시 깨어나도록 race 가드를 둔다.
+		// 이렇게 해야 읽기 하나가 45초 상한까지 매달려 자동매매 상태 읽기를 막지 않는다.
+		attempt.catch(() => undefined);
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const guard = new Promise<never>((_resolve, reject) => {
+			timer = setTimeout(() => reject(new Error('SUPABASE_READ_TIMEOUT')), attemptTimeoutMs);
+		});
 		try {
-			return await fetchImpl(input, { ...init, signal });
+			return await Promise.race([attempt, guard]);
 		} catch (error) {
 			if (callerSignal?.aborted) throw error;
 			lastError = error;
+		} finally {
+			if (timer) clearTimeout(timer);
 		}
 	}
 	throw lastError;
