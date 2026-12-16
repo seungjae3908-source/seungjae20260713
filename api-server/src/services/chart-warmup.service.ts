@@ -101,9 +101,12 @@ async function warmBitgetFuturesCandles(): Promise<void> {
  * 미리 받아 완료봉 캐시에 채운다(주문·자격증명 없음, 실패는 조용히 넘어감).
  */
 async function warmScannerUniverse(): Promise<void> {
-  const targets: Array<{ market: 'KR' | 'US'; timeframe: '4H' | '15m' }> = [
+  // 스윙 화면은 4H 원천 + 60m 상위 맥락을 함께 읽고, 단타는 15m 하나만 읽는다.
+  const targets: Array<{ market: 'KR' | 'US'; timeframe: '4H' | '60m' | '15m' }> = [
     { market: 'KR', timeframe: '4H' },
+    { market: 'KR', timeframe: '60m' },
     { market: 'US', timeframe: '4H' },
+    { market: 'US', timeframe: '60m' },
     { market: 'KR', timeframe: '15m' },
     { market: 'US', timeframe: '15m' },
   ];
