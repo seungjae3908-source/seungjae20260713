@@ -16,10 +16,15 @@ export function krxPriceTick(price: number, assetType: AssetType): number | null
 
 export function usNmsPriceTick(price: number, asOfMs = Date.now()): number | null {
   if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(asOfMs)) return null;
-  // The SEC delayed the amended Rule 612 per-symbol $0.005 assignment until
-  // the first business day of Nov. 2026. After that date this app needs the
-  // listing exchange's current assignment instead of guessing a universal tick.
-  if (asOfMs >= US_RULE_612_NEW_TICK_COMPLIANCE_AT) return null;
+  // 개정 Rule 612 이후(2026-11-02~) 거래소별 종목 tick 배정이 필요하지만, 이 앱은
+  // 주문을 내지 않고(executionAuthority NONE) 신호검색기의 계획(진입/손절/목표)만
+  // 계산한다. 배정 데이터가 없다고 null 을 돌려주면 미국주식 전 종목의 목표가가 비어
+  // TARGET_UNVERIFIED 로 4시장 중 US 만 영구히 후보 0 이 됐다(실측 389/389 목표 없음).
+  // 계획 표기에는 가장 보수적인 표준 호가단위($1 이상 0.01, 미만 0.0001)를 사용하고,
+  // 실제 주문 단계에서는 거래소 tick 배정을 별도로 확인해야 한다.
+  if (asOfMs >= US_RULE_612_NEW_TICK_COMPLIANCE_AT) {
+    return price >= 1 ? 0.01 : 0.0001;
+  }
   return price >= 1 ? 0.01 : 0.0001;
 }
 
