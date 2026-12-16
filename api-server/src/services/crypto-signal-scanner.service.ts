@@ -29,8 +29,8 @@ const BITGET_PRODUCT_TYPE = 'USDT-FUTURES';
 // aborting first. It previously equalled the browser timeout.
 export const CRYPTO_SCANNER_DEADLINE_MS = 9_000;
 const DEADLINE_MS = CRYPTO_SCANNER_DEADLINE_MS;
-const ITEM_TIMEOUT_MS = 4_500;
-const CONCURRENCY = 6;
+const ITEM_TIMEOUT_MS = 6_000;
+const CONCURRENCY = 5;
 const MAX_BATCH_SIZE = 40;
 const CACHE_TTL_MS = 5 * 60_000;
 // Process-wide start-rate guard for this Scanner's public provider traffic.
