@@ -27836,6 +27836,7 @@ var init_provider_admission_control = __esm({
       providerCapacity;
       timeoutThreshold;
       cooldownMs;
+      maxOutstandingAgeMs;
       now;
       providers = /* @__PURE__ */ new Map();
       outstanding = /* @__PURE__ */ new Map();
@@ -27869,6 +27870,7 @@ var init_provider_admission_control = __esm({
           "cooldownMs",
           PROVIDER_ADMISSION_CONFIG_LIMITS.cooldownMs
         );
+        this.maxOutstandingAgeMs = Math.max(1e4, options.maxOutstandingAgeMs ?? 12e4);
         this.now = options.now ?? Date.now;
         if (this.providerCapacity >= this.globalCapacity) {
           throw new Error("providerCapacity must be lower than globalCapacity to preserve provider isolation");
@@ -27883,6 +27885,7 @@ var init_provider_admission_control = __esm({
         }
         const identity = normalizedIdentity(identityInput);
         const now = this.now();
+        this.evictStaleOutstanding(now);
         const state = this.providerState(identity);
         const operation = this.operationState(state, identity.operationClass);
         let halfOpenProbe = false;
@@ -28072,6 +28075,25 @@ var init_provider_admission_control = __esm({
         };
         state.operations.set(operationClass, operation);
         return operation;
+      }
+      /**
+       * task 가 영영 settle 되지 않으면 physicalOutstanding 이 회수되지 않아 공급자 용량이 잠긴다.
+       * 오래된 미응답 기록을 timed_out 으로 정리해 새 요청이 들어갈 자리를 되찾는다.
+       */
+      evictStaleOutstanding(now) {
+        for (const record3 of [...this.outstanding.values()]) {
+          if (record3.physicalSettled || now - record3.admittedAt <= this.maxOutstandingAgeMs) continue;
+          if (record3.logicalStatus === "active") {
+            record3.logicalStatus = "timed_out";
+            this.admittedActive = Math.max(0, this.admittedActive - 1);
+            record3.state.admittedActive = Math.max(0, record3.state.admittedActive - 1);
+            record3.operation.admittedActive = Math.max(0, record3.operation.admittedActive - 1);
+            this.timedOutOutstanding += 1;
+            record3.state.timedOutOutstanding += 1;
+            record3.operation.timedOutOutstanding += 1;
+          }
+          this.settlePhysical(record3);
+        }
       }
       circuitOpen(state, operation, retryAfterMs) {
         this.circuitOpenTotal += 1;
@@ -29004,16 +29026,51 @@ async function secFetchJson(url) {
     release();
   }
 }
-async function loadCikMap() {
-  const data = await secFetchJson(
-    "https://www.sec.gov/files/company_tickers.json"
-  );
+function parseTickerMap(data) {
   const byTicker = {};
   for (const key of Object.keys(data)) {
     const entry = data[key];
+    if (!entry || !entry.ticker || entry.cik_str == null) continue;
     byTicker[entry.ticker.toUpperCase()] = String(entry.cik_str).padStart(10, "0");
   }
   return byTicker;
+}
+function parseTickerMapExchange(data) {
+  const fields = (data.fields ?? []).map((f) => String(f).toLowerCase());
+  const cikIdx = fields.indexOf("cik");
+  const tickerIdx = fields.indexOf("ticker");
+  const byTicker = {};
+  for (const row of data.data ?? []) {
+    const cik = row[cikIdx >= 0 ? cikIdx : 0];
+    const ticker = row[tickerIdx >= 0 ? tickerIdx : 2];
+    if (cik == null || !ticker) continue;
+    byTicker[String(ticker).toUpperCase()] = String(cik).padStart(10, "0");
+  }
+  return byTicker;
+}
+async function loadCikMap() {
+  let lastError = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, attempt * 500));
+    try {
+      const data = await secFetchJson(SEC_TICKER_MAP_URL);
+      const map = parseTickerMap(data);
+      if (Object.keys(map).length > 0) return map;
+      lastError = new ProviderError("UNAVAILABLE", "sec-edgar", "empty ticker map");
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  try {
+    const exchange = await secFetchJson(
+      SEC_TICKER_MAP_EXCHANGE_URL
+    );
+    const map = parseTickerMapExchange(exchange);
+    if (Object.keys(map).length > 0) return map;
+  } catch (err) {
+    lastError = lastError ?? err;
+  }
+  throw lastError ?? new ProviderError("UNAVAILABLE", "sec-edgar", "empty ticker map");
 }
 async function getCikByTicker(ticker) {
   const map = await cached("sec:tickermap", TTL.mapping, loadCikMap, {
@@ -29187,7 +29244,7 @@ async function getFinancials(ticker) {
     };
   });
 }
-var HEADERS, SEC_MAX_CONCURRENT_REQUESTS, SEC_MIN_START_INTERVAL_MS, secActiveRequests, secLastStartAt, secWaiters, CAPITAL_TAGS, REVENUE_TAGS;
+var HEADERS, SEC_MAX_CONCURRENT_REQUESTS, SEC_MIN_START_INTERVAL_MS, secActiveRequests, secLastStartAt, secWaiters, SEC_TICKER_MAP_URL, SEC_TICKER_MAP_EXCHANGE_URL, CAPITAL_TAGS, REVENUE_TAGS;
 var init_sec_edgar = __esm({
   "src/providers/sec-edgar.ts"() {
     "use strict";
@@ -29205,6 +29262,8 @@ var init_sec_edgar = __esm({
     secActiveRequests = 0;
     secLastStartAt = 0;
     secWaiters = [];
+    SEC_TICKER_MAP_URL = "https://www.sec.gov/files/company_tickers.json";
+    SEC_TICKER_MAP_EXCHANGE_URL = "https://www.sec.gov/files/company_tickers_exchange.json";
     CAPITAL_TAGS = [
       "CommonStockValue",
       "CommonStocksIncludingAdditionalPaidInCapital"
@@ -33084,20 +33143,117 @@ function yahooSymbol(ticker, options = {}) {
   if (/^[A-Z0-9]+\.[A-Z0-9]+$/u.test(clean)) return clean.replace(/\./gu, "-");
   return clean;
 }
-async function fetchJson2(url, signal) {
-  const res = await fetch(url, {
-    redirect: "follow",
-    signal,
-    headers: {
-      accept: "application/json,text/plain,*/*",
-      "accept-language": "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
-      "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36"
+function grantYahooLease(url) {
+  const leaseId = ++yahooLeaseSeq;
+  yahooActiveLeases.set(leaseId, { url, at: Date.now() });
+  return leaseId;
+}
+function serveNextYahooWaiter() {
+  if (yahooActiveLeases.size >= YAHOO_MAX_CONCURRENT) return;
+  const next = yahooWaiters.shift();
+  if (!next) return;
+  yahooQueueWaitMsTotal += Math.max(0, Date.now() - next.queuedAt);
+  next.run();
+}
+function releaseYahooSlot(leaseId) {
+  if (!yahooActiveLeases.delete(leaseId)) return;
+  yahooServedTotal += 1;
+  serveNextYahooWaiter();
+}
+function reclaimExpiredYahooLeases() {
+  const cutoff = Date.now() - YAHOO_SLOT_LEASE_MAX_MS;
+  for (const [leaseId, lease] of yahooActiveLeases) {
+    if (lease.at <= cutoff) {
+      yahooActiveLeases.delete(leaseId);
+      yahooReclaimedTotal += 1;
+      yahooServedTotal += 1;
     }
-  });
-  if (!res.ok) {
-    throw new Error(`YAHOO_CHART_HTTP_${res.status}`);
   }
-  return await res.json();
+  while (yahooWaiters.length > 0 && yahooActiveLeases.size < YAHOO_MAX_CONCURRENT) {
+    const next = yahooWaiters.shift();
+    if (!next) break;
+    yahooQueueWaitMsTotal += Math.max(0, Date.now() - next.queuedAt);
+    next.run();
+  }
+}
+async function acquireYahooSlot(url, signal) {
+  if (signal?.aborted) throw signal.reason ?? new Error("YAHOO_CHART_ABORTED");
+  if (yahooActiveLeases.size < YAHOO_MAX_CONCURRENT && yahooWaiters.length === 0) {
+    return grantYahooLease(url);
+  }
+  return await new Promise((resolve, reject) => {
+    const waiter = {
+      queuedAt: Date.now(),
+      run: () => {
+        cleanup();
+        resolve(grantYahooLease(url));
+      }
+    };
+    const onAbort = () => {
+      cleanup();
+      reject(signal?.reason ?? new Error("YAHOO_CHART_ABORTED"));
+    };
+    const cleanup = () => {
+      const index = yahooWaiters.indexOf(waiter);
+      if (index >= 0) yahooWaiters.splice(index, 1);
+      signal?.removeEventListener("abort", onAbort);
+      clearTimeout(timeout);
+    };
+    const timeout = setTimeout(() => {
+      cleanup();
+      yahooQueueTimeoutTotal += 1;
+      reject(new Error("YAHOO_QUEUE_TIMEOUT"));
+    }, YAHOO_CHART_BUDGET_MS);
+    timeout.unref?.();
+    signal?.addEventListener("abort", onAbort, { once: true });
+    yahooWaiters.push(waiter);
+  });
+}
+async function fetchJson2(url, signal) {
+  const leaseId = await acquireYahooSlot(url, signal);
+  const hardTimeoutController = new AbortController();
+  const combinedSignal = signal ? AbortSignal.any([signal, hardTimeoutController.signal]) : hardTimeoutController.signal;
+  const attempt = (async () => {
+    const res = await fetch(url, {
+      redirect: "follow",
+      signal: combinedSignal,
+      headers: {
+        accept: "application/json,text/plain,*/*",
+        "accept-language": "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
+        "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36"
+      }
+    });
+    if (!res.ok) {
+      throw new Error(`YAHOO_CHART_HTTP_${res.status}`);
+    }
+    return await res.json();
+  })();
+  attempt.catch(() => void 0);
+  let timer;
+  let onAbort;
+  try {
+    const guard = new Promise((_resolve, reject) => {
+      timer = setTimeout(() => {
+        const error = new Error("YAHOO_FETCH_TIMEOUT");
+        hardTimeoutController.abort(error);
+        reject(error);
+      }, YAHOO_CHART_BUDGET_MS);
+      timer.unref?.();
+      if (signal) {
+        onAbort = () => {
+          hardTimeoutController.abort(signal.reason);
+          reject(signal.reason ?? new Error("YAHOO_CHART_ABORTED"));
+        };
+        if (signal.aborted) onAbort();
+        else signal.addEventListener("abort", onAbort, { once: true });
+      }
+    });
+    return await Promise.race([attempt, guard]);
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (signal && onAbort) signal.removeEventListener("abort", onAbort);
+    releaseYahooSlot(leaseId);
+  }
 }
 async function validChart(url, signal) {
   const data = await fetchJson2(url, signal);
@@ -33380,7 +33536,11 @@ async function getCandles(entryOrTicker, timeframe, options = {}) {
   const params = yahooChartParams(sourceTimeframe);
   if (options.purpose === "scanner") {
     if (sourceTimeframe === "1D") params.range = "1y";
-    if (sourceTimeframe === "60m" || sourceTimeframe === "1H") params.range = "6mo";
+    if (sourceTimeframe === "60m" || sourceTimeframe === "1H") params.range = "2mo";
+    if (sourceTimeframe === "30m") params.range = "30d";
+    if (sourceTimeframe === "15m") params.range = "15d";
+    if (sourceTimeframe === "5m") params.range = "10d";
+    if (sourceTimeframe === "1m") params.range = "5d";
   }
   const result = await fetchYahooChart(symbol, params, options.signal);
   const rows = normalizeYahooCandles(result);
@@ -33566,12 +33726,23 @@ async function getQuotesBatch(entries) {
   if (retryItems.length) await runChunks(retryItems);
   return quotes;
 }
-var YAHOO_CHART_BUDGET_MS, YAHOO_HEDGE_DELAY_MS, YAHOO_QUOTE_BATCH_TIMEOUT_MS, YAHOO_QUOTE_BATCH_CHUNK_SIZE, YAHOO_QUOTE_SESSION_TTL_MS, yahooQuoteSession;
+var YAHOO_CHART_BUDGET_MS, YAHOO_HEDGE_DELAY_MS, YAHOO_MAX_CONCURRENT, YAHOO_SLOT_LEASE_MAX_MS, yahooLeaseSeq, yahooServedTotal, yahooQueueTimeoutTotal, yahooQueueWaitMsTotal, yahooReclaimedTotal, yahooActiveLeases, yahooWaiters, yahooLeaseWatchdog, YAHOO_QUOTE_BATCH_TIMEOUT_MS, YAHOO_QUOTE_BATCH_CHUNK_SIZE, YAHOO_QUOTE_SESSION_TTL_MS, yahooQuoteSession;
 var init_yahoo = __esm({
   "src/providers/yahoo.ts"() {
     "use strict";
     YAHOO_CHART_BUDGET_MS = 2800;
-    YAHOO_HEDGE_DELAY_MS = 180;
+    YAHOO_HEDGE_DELAY_MS = 900;
+    YAHOO_MAX_CONCURRENT = 8;
+    YAHOO_SLOT_LEASE_MAX_MS = 3500;
+    yahooLeaseSeq = 0;
+    yahooServedTotal = 0;
+    yahooQueueTimeoutTotal = 0;
+    yahooQueueWaitMsTotal = 0;
+    yahooReclaimedTotal = 0;
+    yahooActiveLeases = /* @__PURE__ */ new Map();
+    yahooWaiters = [];
+    yahooLeaseWatchdog = setInterval(reclaimExpiredYahooLeases, 1e3);
+    yahooLeaseWatchdog.unref?.();
     YAHOO_QUOTE_BATCH_TIMEOUT_MS = 4e3;
     YAHOO_QUOTE_BATCH_CHUNK_SIZE = 250;
     YAHOO_QUOTE_SESSION_TTL_MS = 30 * 6e4;
@@ -35513,6 +35684,31 @@ var init_intraday_candle_aggregation = __esm({
   }
 });
 
+// src/lib/closed-bar-cache.ts
+function closedBarCacheFresh(savedAtMs, timeframe, nowMs = Date.now()) {
+  const bucket = CLOSED_BAR_BUCKET_MS[String(timeframe)];
+  if (!bucket || !Number.isFinite(savedAtMs) || savedAtMs <= 0) return false;
+  const lastClose = Math.floor(nowMs / bucket) * bucket;
+  return savedAtMs >= lastClose + 1e3;
+}
+var CLOSED_BAR_BUCKET_MS;
+var init_closed_bar_cache = __esm({
+  "src/lib/closed-bar-cache.ts"() {
+    "use strict";
+    CLOSED_BAR_BUCKET_MS = {
+      "1m": 6e4,
+      "3m": 18e4,
+      "5m": 3e5,
+      "15m": 9e5,
+      "30m": 18e5,
+      "60m": 36e5,
+      "1H": 36e5,
+      "4H": 144e5,
+      "1D": 864e5
+    };
+  }
+});
+
 // src/services/market-data.base.service.ts
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path2 from "node:path";
@@ -35530,6 +35726,11 @@ function candleCachePath(ticker, timeframe) {
 }
 function candleCacheTtl(timeframe) {
   return /m|H/.test(timeframe) ? 2 * 60 * 1e3 : 12 * 60 * 60 * 1e3;
+}
+async function readClosedBarCandles(ticker, timeframe, nowMs = Date.now()) {
+  const disk = await readCandleDiskCache(ticker, timeframe);
+  if (!disk?.candles.length) return null;
+  return closedBarCacheFresh(disk.savedAt, timeframe, nowMs) ? disk.candles : null;
 }
 function oneMinuteDerivationSize(timeframe) {
   const size = {
@@ -35957,6 +36158,8 @@ var init_market_data_base_service = __esm({
     init_kiwoom_chart();
     init_cache();
     init_intraday_candle_aggregation();
+    init_closed_bar_cache();
+    init_closed_bar_cache();
     LIVE_QUOTE_TTL_MS = 5e3;
     EXTRA_ALIASES = {
       \uC0BC\uC131\uC804\uC790: {
@@ -36880,6 +37083,10 @@ var init_toss = __esm({
 function krInteractiveCandleLimit(timeframe) {
   return KR_INTERACTIVE_LIMIT_BY_TIMEFRAME[String(timeframe)] ?? 300;
 }
+function krScannerCandleLimit(timeframe, options) {
+  if (options.purpose !== "scanner") return krInteractiveCandleLimit(timeframe);
+  return KR_SCANNER_LIMIT_BY_TIMEFRAME[String(timeframe)] ?? krInteractiveCandleLimit(timeframe);
+}
 function compactWallClockDigits(time) {
   const digits = String(time ?? "").replace(/\D/g, "");
   if (digits.length < 12 || digits.length > 14) return null;
@@ -37040,12 +37247,48 @@ async function getBoundedKrInteractiveCandlesMeta(ticker, timeframe, options = {
   });
   void terminalDeadline.catch(() => void 0);
   let kiwoomFailure = null;
+  const scannerAggregated4h = String(timeframe) === "4H" && options.purpose === "scanner";
   const kiwoomAttempt = (async () => {
+    if (scannerAggregated4h) {
+      try {
+        const hourly = await getCachedKrInteractiveCandlesMeta(
+          String(ticker).trim(),
+          "1H",
+          { ...options, signal: void 0 }
+        );
+        if (controller.signal.aborted) throw interactiveAbortError();
+        if (hourly.provider !== "kiwoom" || hourly.candles.length < KR_4H_FROM_1H_MIN_BARS) {
+          kiwoomFailure = `KR_4H_1H_SOURCE_UNAVAILABLE:${hourly.provider}`;
+          throw new Error(kiwoomFailure);
+        }
+        const candles = aggregateKrHourlyCandlesTo4h(hourly.candles);
+        if (candles.length < minimumUsefulCandles(timeframe)) {
+          kiwoomFailure = "KR_4H_1H_AGGREGATE_INSUFFICIENT";
+          throw new Error(kiwoomFailure);
+        }
+        return {
+          candles,
+          provider: "kiwoom",
+          fetchedAt: (/* @__PURE__ */ new Date()).toISOString(),
+          evidence: {
+            completeness: hourly.evidence?.completeness ?? "partial",
+            reason: "AGGREGATED_FROM_1H_KIWOOM",
+            pagesFetched: hourly.evidence?.pagesFetched ?? null,
+            targetCandles: hourly.evidence?.targetCandles ?? null
+          }
+        };
+      } catch (error) {
+        if (!kiwoomFailure) {
+          kiwoomFailure = normalizeKiwoomInteractiveFailure(error, Date.now() >= deadlineAt);
+        }
+        throw error;
+      }
+    }
     try {
       const result = await getKiwoomChartCandlesMeta(
         String(ticker).trim(),
         String(timeframe),
-        krInteractiveCandleLimit(timeframe),
+        krScannerCandleLimit(timeframe, options),
         {
           signal: controller.signal,
           deadlineAt,
@@ -37081,7 +37324,7 @@ async function getBoundedKrInteractiveCandlesMeta(ticker, timeframe, options = {
     await new Promise((resolve) => setTimeout(resolve, APP_KR_INTERACTIVE_YAHOO_HEDGE_DELAY_MS));
     if (controller.signal.aborted) throw interactiveAbortError();
     const rawCandles = await getCandles(String(ticker).trim(), String(timeframe), { ...options, signal: controller.signal });
-    const limit = krInteractiveCandleLimit(timeframe);
+    const limit = krScannerCandleLimit(timeframe, options);
     const candles = rawCandles.length > limit ? rawCandles.slice(-limit) : rawCandles;
     if (candles.length < minimumUsefulCandles(timeframe)) {
       throw new Error("YAHOO_INSUFFICIENT_CANDLES");
@@ -37182,7 +37425,8 @@ async function getBoundedKrInteractiveCandlesMeta(ticker, timeframe, options = {
 async function getCachedKrInteractiveCandlesMeta(ticker, timeframe, options = {}) {
   const key = `${String(ticker).trim()}:${String(timeframe)}`;
   const hit = krInteractiveMetaCache.get(key);
-  if (hit && Date.now() - hit.at < KR_INTERACTIVE_META_TTL_MS) return hit.meta;
+  const reusableByClosedBar = options.purpose === "scanner" && hit != null && hit.meta.candles.length > 0 && closedBarCacheFresh(hit.at, String(timeframe));
+  if (hit && (Date.now() - hit.at < KR_INTERACTIVE_META_TTL_MS || reusableByClosedBar)) return hit.meta;
   const inFlight4 = krInteractiveMetaInFlight.get(key);
   if (inFlight4) return inFlight4;
   const request = (async () => {
@@ -37199,7 +37443,7 @@ async function getCachedKrInteractiveCandlesMeta(ticker, timeframe, options = {}
     if (krInteractiveMetaInFlight.get(key) === request) krInteractiveMetaInFlight.delete(key);
   }
 }
-var FALLBACK_PROFILE_DESCRIPTION, KR_INTERACTIVE_LIMIT_BY_TIMEFRAME, APP_KR_INTRADAY_DEADLINE_MS, APP_KR_INTERACTIVE_YAHOO_HEDGE_DELAY_MS, KR_INTERACTIVE_KIWOOM_PREFERENCE_MS, KR_4H_BUCKET_MS, KR_4H_SESSION_ANCHOR_MS, KR_4H_FROM_1H_MIN_BARS, KR_TOSS_SUCCESS_TAIL_MS, MAX_PROVIDER_CLOCK_SKEW_MS, krTossCandlesInFlight, krTossCandlesSuccessTail, KR_INTERACTIVE_META_TTL_MS, krInteractiveMetaCache, krInteractiveMetaInFlight, KR_INTERACTIVE_TIMEFRAMES, QUOTE_RESPONSE_DEADLINE_MS, MarketDataService2, market_data_service_default;
+var FALLBACK_PROFILE_DESCRIPTION, KR_INTERACTIVE_LIMIT_BY_TIMEFRAME, KR_SCANNER_LIMIT_BY_TIMEFRAME, APP_KR_INTRADAY_DEADLINE_MS, APP_KR_INTERACTIVE_YAHOO_HEDGE_DELAY_MS, KR_INTERACTIVE_KIWOOM_PREFERENCE_MS, KR_4H_BUCKET_MS, KR_4H_SESSION_ANCHOR_MS, KR_4H_FROM_1H_MIN_BARS, KR_TOSS_SUCCESS_TAIL_MS, MAX_PROVIDER_CLOCK_SKEW_MS, krTossCandlesInFlight, krTossCandlesSuccessTail, KR_INTERACTIVE_META_TTL_MS, krInteractiveMetaCache, krInteractiveMetaInFlight, scannerYahooInflight, KR_INTERACTIVE_TIMEFRAMES, QUOTE_RESPONSE_DEADLINE_MS, MarketDataService2, market_data_service_default;
 var init_market_data_service = __esm({
   "src/services/market-data.service.ts"() {
     "use strict";
@@ -37219,6 +37463,14 @@ var init_market_data_service = __esm({
       "4H": 600,
       "1D": 600
     };
+    KR_SCANNER_LIMIT_BY_TIMEFRAME = {
+      "5m": 360,
+      "15m": 240,
+      "30m": 240,
+      "60m": 200,
+      "1H": 200,
+      "4H": 120
+    };
     APP_KR_INTRADAY_DEADLINE_MS = 2500;
     APP_KR_INTERACTIVE_YAHOO_HEDGE_DELAY_MS = 100;
     KR_INTERACTIVE_KIWOOM_PREFERENCE_MS = 2200;
@@ -37232,6 +37484,7 @@ var init_market_data_service = __esm({
     KR_INTERACTIVE_META_TTL_MS = 2e4;
     krInteractiveMetaCache = /* @__PURE__ */ new Map();
     krInteractiveMetaInFlight = /* @__PURE__ */ new Map();
+    scannerYahooInflight = /* @__PURE__ */ new Map();
     KR_INTERACTIVE_TIMEFRAMES = /* @__PURE__ */ new Set([
       "1m",
       "3m",
@@ -37260,13 +37513,51 @@ var init_market_data_service = __esm({
           }
         }
       }
+      /**
+       * 스캐너 전용 캔들 조회: 완료봉 기준으로 다음 봉 마감 전까지 로컬 캐시를 재사용한다.
+       * 같은 봉 구간 안에서 반복 스캔할 때 공급자를 다시 호출하지 않아 지연·레이트리밋 오류를 줄인다.
+       * 캐시가 없거나 마지막 완료봉을 포함하지 못했으면 기존 공급자 경로로 조회한다(값을 지어내지 않음).
+       */
+      static async getScanCandles(ticker, timeframe = "1D") {
+        const tfText = String(timeframe);
+        if (isBoundedKrInteractiveRequest(ticker, timeframe)) {
+          const key = `${String(ticker).trim()}:${tfText}`;
+          const hit = krInteractiveMetaCache.get(key);
+          if (hit && hit.meta.candles.length > 0 && (Date.now() - hit.at < KR_INTERACTIVE_META_TTL_MS || closedBarCacheFresh(hit.at, tfText))) {
+            return hit.meta.candles;
+          }
+          const meta2 = await getCachedKrInteractiveCandlesMeta(ticker, timeframe, { purpose: "scanner" });
+          return meta2.candles;
+        }
+        const local = await readClosedBarCandles(ticker, tfText);
+        if (local && local.length > 0) return local;
+        const meta = await this.getCandlesMeta(ticker, timeframe, { purpose: "scanner" });
+        return meta.candles;
+      }
       static async getCandles(ticker, timeframe = "1D") {
         const result = await this.getCandlesMeta(ticker, timeframe);
         return result.candles;
       }
       static async getCandlesMeta(ticker, timeframe = "1D", options = {}) {
         if (options.purpose === "scanner" && !/^\d{6}$/u.test(ticker)) {
-          return { candles: await getCandles(ticker, timeframe, options), provider: "yahoo", fetchedAt: (/* @__PURE__ */ new Date()).toISOString() };
+          const key = `${String(ticker).trim()}:${String(timeframe)}`;
+          const pending = scannerYahooInflight.get(key);
+          if (pending) return pending;
+          const request = (async () => {
+            const local = await readClosedBarCandles(ticker, String(timeframe));
+            if (local) {
+              return { candles: local, provider: "local-closed-bar-cache", fetchedAt: (/* @__PURE__ */ new Date()).toISOString() };
+            }
+            const candles = await getCandles(ticker, timeframe, { ...options, signal: void 0 });
+            await writeCandleDiskCache(ticker, String(timeframe), candles, "yahoo");
+            return { candles, provider: "yahoo", fetchedAt: (/* @__PURE__ */ new Date()).toISOString() };
+          })();
+          scannerYahooInflight.set(key, request);
+          try {
+            return await request;
+          } finally {
+            if (scannerYahooInflight.get(key) === request) scannerYahooInflight.delete(key);
+          }
         }
         if (isBoundedKrIntradayRequest(ticker, timeframe)) {
           return getCachedKrInteractiveCandlesMeta(ticker, timeframe, options);
