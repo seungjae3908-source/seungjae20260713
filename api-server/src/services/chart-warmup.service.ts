@@ -15,6 +15,7 @@
  */
 import { MarketDataService } from './market-data.service';
 import { ScannerUniverseService } from './scanner-universe.service';
+import { yahooGateSnapshot } from '../providers/yahoo';
 import {
   loadBitgetFuturesCandlePayload,
   loadUpbitSpotCandlePayload,
@@ -43,9 +44,18 @@ function upbitUnit(timeframe: (typeof TIMEFRAMES)[number]): number {
   return Number(timeframe.replace('m', ''));
 }
 
+// 사용자 스캔이 Yahoo 게이트를 쓰고 있으면 백그라운드 예열은 양보한다.
+// 예열은 다음 주기(75초)에 다시 시도하면 되지만, 스캔은 4초 아이템 예산 안에 끝나야 한다.
+function yahooGateBusyForWarmup(): boolean {
+  const gate = yahooGateSnapshot();
+  return gate.waiting > 0 || gate.active >= 4;
+}
+
 async function warmStockCandles(): Promise<void> {
   for (const ticker of STOCK_TARGETS) {
+    if (ticker === 'AAPL' && yahooGateBusyForWarmup()) continue;
     for (const timeframe of TIMEFRAMES) {
+      if (ticker === 'AAPL' && yahooGateBusyForWarmup()) break;
       try {
         await MarketDataService.getCandlesMeta(ticker, timeframe as never);
       } catch {
@@ -122,7 +132,9 @@ async function warmScannerUniverse(): Promise<void> {
     { market: 'US', timeframe: '15m' },
   ];
   for (const target of targets) {
+    if (target.market === 'US' && yahooGateBusyForWarmup()) continue;
     for (const entry of batches.get(target.market) ?? []) {
+      if (target.market === 'US' && yahooGateBusyForWarmup()) break;
       try {
         await MarketDataService.getScanCandles(entry.ticker, target.timeframe as never);
       } catch {
