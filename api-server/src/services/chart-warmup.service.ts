@@ -14,6 +14,7 @@
  * - NODE_ENV=test 또는 CHART_WARMUP_ENABLED=false 면 시작하지 않는다.
  */
 import { MarketDataService } from './market-data.service';
+import { ScannerUniverseService } from './scanner-universe.service';
 import {
   loadBitgetFuturesCandlePayload,
   loadUpbitSpotCandlePayload,
@@ -94,10 +95,40 @@ async function warmBitgetFuturesCandles(): Promise<void> {
   }
 }
 
+/**
+ * 신호검색기 첫 화면(각 시장 커서 0, 스윙 4H·단타 15m)이 공급자 한도로 일부만
+ * 확인하던 문제를 줄인다. 화면이 쓰는 것과 같은 getScanCandles 경로로 상위 10종목을
+ * 미리 받아 완료봉 캐시에 채운다(주문·자격증명 없음, 실패는 조용히 넘어감).
+ */
+async function warmScannerUniverse(): Promise<void> {
+  const targets: Array<{ market: 'KR' | 'US'; timeframe: '4H' | '15m' }> = [
+    { market: 'KR', timeframe: '4H' },
+    { market: 'US', timeframe: '4H' },
+    { market: 'KR', timeframe: '15m' },
+    { market: 'US', timeframe: '15m' },
+  ];
+  for (const target of targets) {
+    try {
+      const batch = await ScannerUniverseService.batch(target.market, 0, 10);
+      for (const entry of batch.entries.slice(0, 10)) {
+        try {
+          await MarketDataService.getScanCandles(entry.ticker, target.timeframe as never);
+        } catch {
+          // 개별 종목 실패는 조용히 넘긴다.
+        }
+        await wait(STEP_DELAY_MS);
+      }
+    } catch {
+      // 유니버스 조회 실패는 조용히 넘긴다.
+    }
+  }
+}
+
 async function warmOnce(): Promise<void> {
   await warmStockCandles();
   await warmUpbitSpotCandles();
   await warmBitgetFuturesCandles();
+  await warmScannerUniverse();
 }
 
 function runtimeNodeEnv(): string | undefined {

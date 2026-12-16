@@ -625,7 +625,9 @@ export class MarketDataService extends BaseMarketDataService {
     }
     const local = await readClosedBarCandles(ticker, tfText);
     if (local && local.length > 0) return local;
-    return this.getCandles(ticker, timeframe);
+    // 스캐너 purpose 를 넘겨야 Yahoo 결과를 완료봉 디스크 캐시에 저장하고 다음 조회에서 재사용한다.
+    const meta = await this.getCandlesMeta(ticker, timeframe, { purpose: 'scanner' });
+    return meta.candles;
   }
 
   static async getCandles(ticker: string, timeframe: Timeframe = '1D'): Promise<Candle[]> {
