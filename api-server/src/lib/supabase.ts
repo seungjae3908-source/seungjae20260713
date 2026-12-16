@@ -35,25 +35,48 @@ export async function supabaseBoundedFetch(
 		if (callerSignal?.aborted) throw callerSignal.reason ?? new DOMException('Aborted', 'AbortError');
 		const attemptSignal = AbortSignal.timeout(attemptTimeoutMs);
 		const signal = callerSignal ? AbortSignal.any([callerSignal, attemptSignal]) : attemptSignal;
+		const attemptStartedAt = Date.now();
+		// 실제 fetch 프로미스와 본문 읽기(res.text)는 abort 신호를 받아도 정리되지 않는
+		// 사례가 있어(실측: Yahoo 게이트와 같은 패턴, 자동매매 상태 읽기가 45초 상한까지
+		// 매달림) 시도 시작 기준 남은 예산으로 반드시 깨어나도록 race 가드를 둔다.
 		const attempt = Promise.resolve().then(() => fetchImpl(input, { ...init, signal }));
-		// 실제 fetch 프로미스는 abort 신호를 받아도 정리되지 않는 사례가 있어(실측:
-		// Yahoo 게이트와 같은 패턴) 상한 시각에 반드시 깨어나도록 race 가드를 둔다.
-		// 이렇게 해야 읽기 하나가 45초 상한까지 매달려 자동매매 상태 읽기를 막지 않는다.
 		attempt.catch(() => undefined);
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		const guard = new Promise<never>((_resolve, reject) => {
-			timer = setTimeout(() => reject(new Error('SUPABASE_READ_TIMEOUT')), attemptTimeoutMs);
-		});
 		try {
-			return await Promise.race([attempt, guard]);
+			const res = await raceReadDeadline(attempt, attemptStartedAt, attemptTimeoutMs);
+			const contentType = res.headers.get('content-type') ?? '';
+			const noBody = res.status === 204 || res.status === 205 || res.status === 304 || method === 'HEAD';
+			// PostgREST/JSON·텍스트 응답은 본문까지 예산 안에 읽어 새 Response 로 돌려준다.
+			// 그래야 헤더만 오고 본문에서 멈추는 소켓도 같은 예산으로 재시도할 수 있다.
+			if (noBody || !/json|text|xml|javascript/iu.test(contentType)) return res;
+			const bodyPromise = res.text();
+			bodyPromise.catch(() => undefined);
+			const body = await raceReadDeadline(bodyPromise, attemptStartedAt, attemptTimeoutMs);
+			const headers = new Headers(res.headers);
+			headers.delete('content-encoding');
+			headers.delete('content-length');
+			headers.delete('transfer-encoding');
+			return new Response(body, { status: res.status, statusText: res.statusText, headers });
 		} catch (error) {
 			if (callerSignal?.aborted) throw error;
 			lastError = error;
-		} finally {
-			if (timer) clearTimeout(timer);
 		}
 	}
 	throw lastError;
+}
+
+function raceReadDeadline<T>(
+	promise: Promise<T>,
+	startedAt: number,
+	timeoutMs: number,
+): Promise<T> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const guard = new Promise<never>((_resolve, reject) => {
+		const remaining = Math.max(1, startedAt + timeoutMs - Date.now());
+		timer = setTimeout(() => reject(new Error('SUPABASE_READ_TIMEOUT')), remaining);
+	});
+	return Promise.race([promise, guard]).finally(() => {
+		if (timer) clearTimeout(timer);
+	});
 }
 
 function serverKey(): string | undefined {
