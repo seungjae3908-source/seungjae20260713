@@ -1,4 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { runBoundedWorkPool } from '../lib/bounded-work-pool';
 import { closedBarCacheFresh } from '../lib/closed-bar-cache';
 import { applyScannerSignalLifecycle } from './scanner-signal-lifecycle.service';
@@ -446,6 +448,37 @@ function writeSpotCandleCache(key: string, timeframe: CryptoTimeframe, rows: Cry
   spotCandleCache.set(key, { at: Date.now(), rows });
 }
 
+// 코인 캔들 완료봉 캐시를 디스크에도 남겨 서버 재시작 뒤에도 같은 봉 구간에서는
+// 거래소를 다시 부르지 않는다(현물·선물 공통). 손상·만료 파일은 없는 것으로 본다.
+function cryptoCandleCacheDir(): string {
+  const configured = process.env.CRYPTO_CANDLE_CACHE_DIR?.trim();
+  return configured ? path.resolve(configured) : path.resolve(process.cwd(), 'data', 'crypto-candle-cache');
+}
+
+function cryptoCandleCacheFile(key: string): string {
+  return path.join(cryptoCandleCacheDir(), `${key.replace(/[^0-9A-Za-z_-]/gu, '_')}.json`);
+}
+
+async function readCryptoCandleDiskCache(key: string, timeframe: CryptoTimeframe): Promise<CryptoCandle[] | null> {
+  try {
+    const parsed = JSON.parse(await readFile(cryptoCandleCacheFile(key), 'utf8')) as { savedAt?: number; rows?: CryptoCandle[] };
+    const savedAt = Number(parsed.savedAt ?? 0);
+    if (!Array.isArray(parsed.rows) || parsed.rows.length < 2) return null;
+    if (!closedBarCacheFresh(savedAt, timeframe)) return null;
+    return parsed.rows;
+  } catch {
+    return null;
+  }
+}
+
+async function writeCryptoCandleDiskCache(key: string, timeframe: CryptoTimeframe, rows: CryptoCandle[]): Promise<void> {
+  if (rows.length < 2) return;
+  try {
+    await mkdir(cryptoCandleCacheDir(), { recursive: true });
+    await writeFile(cryptoCandleCacheFile(key), JSON.stringify({ savedAt: Date.now(), key, timeframe, rows }), 'utf8');
+  } catch { /* 디스크 캐시는 보조 수단이다. 실패해도 조회는 계속한다. */ }
+}
+
 const defaultProviders: CryptoScannerProviders = {
   async getUniverse(market, signal) {
     return market === 'spot' ? defaultSpotUniverse(signal) : defaultFuturesUniverse(signal);
@@ -455,6 +488,11 @@ const defaultProviders: CryptoScannerProviders = {
       const cacheKey = `spot:${symbol}:${timeframe}`;
       const cachedRows = readSpotCandleCache(cacheKey, timeframe);
       if (cachedRows) return cachedRows;
+      const diskRows = await readCryptoCandleDiskCache(cacheKey, timeframe);
+      if (diskRows) {
+        writeSpotCandleCache(cacheKey, timeframe, diskRows);
+        return diskRows;
+      }
       const rows = await fetchJson<UpbitCandleRow[]>(`${UPBIT_BASE}${spotCandlePath(symbol, timeframe)}`, signal);
       const normalized = normalizeCryptoScannerCandles(rows.map((row) => ({
         // timestamp is the last trade time; the UTC field is the bar's start.
@@ -467,11 +505,17 @@ const defaultProviders: CryptoScannerProviders = {
         quoteVolume: finite(row.candle_acc_trade_price),
       })), Date.now(), timeframe);
       writeSpotCandleCache(`spot:${symbol}:${timeframe}`, timeframe, normalized);
+      void writeCryptoCandleDiskCache(`spot:${symbol}:${timeframe}`, timeframe, normalized);
       return normalized;
     }
     const futuresKey = `futures:${symbol}:${timeframe}`;
     const cachedFutures = readSpotCandleCache(futuresKey, timeframe);
     if (cachedFutures) return cachedFutures;
+    const diskFutures = await readCryptoCandleDiskCache(futuresKey, timeframe);
+    if (diskFutures) {
+      writeSpotCandleCache(futuresKey, timeframe, diskFutures);
+      return diskFutures;
+    }
     const payload = await fetchJson<BitgetEnvelope<unknown[]>>(
       `${BITGET_BASE}/api/v2/mix/market/candles?symbol=${encodeURIComponent(symbol)}&productType=${BITGET_PRODUCT_TYPE}&granularity=${encodeURIComponent(bitgetGranularity(timeframe))}&limit=200`,
       signal,
@@ -494,6 +538,7 @@ const defaultProviders: CryptoScannerProviders = {
     }
     const normalizedFutures = normalizeCryptoScannerCandles(candles, Date.now(), timeframe);
     writeSpotCandleCache(futuresKey, timeframe, normalizedFutures);
+    void writeCryptoCandleDiskCache(futuresKey, timeframe, normalizedFutures);
     return normalizedFutures;
   },
   async getSpread(market, ticker, signal) {

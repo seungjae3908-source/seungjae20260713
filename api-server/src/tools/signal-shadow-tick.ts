@@ -20,6 +20,7 @@ import path from 'node:path';
 import { trainLogistic, predictProbability, modelHash, type LogisticModel } from '../research/ml-model';
 import { computePbo } from '../research/pbo';
 import { computeRegimeDiagnostics, negativeRegimes } from '../research/regime-diagnostics';
+import { sendTelegramMessage } from '../services/ml-ledger-telegram.service';
 import {
   NOISE_FEATURE_NAMES, aucScore, candleTimestampMs, closedQualityCandles, deflatedSharpeProbability,
   maxDrawdownFromReturns, settleShadowTrade, shadowHorizonBars, type QualityCandle, type SignalDirection, type SignalLane,
@@ -368,6 +369,51 @@ async function rollbackLane(dir: string, lane: SignalLane, reason: string): Prom
   }
 }
 
+/**
+ * 활성화된 학습 필터의 사후 모니터링. 활성화 이후 결산된 라벨이 100건 이상 쌓였는데
+ * 평균 순손익이 음수이거나 PF<1 이면 자동으로 비활성화한다(성적 악화 시 자동 강등).
+ * 다시 켜는 일은 없다 — 재활성화는 다음 학습 게이트(PASS)가 결정한다.
+ */
+async function monitorActiveFilters(
+  dir: string,
+  labels: readonly ShadowLabel[],
+): Promise<Record<string, unknown>> {
+  const results: Record<string, unknown> = {};
+  for (const lane of LANES) {
+    const active = await readJson<{ status?: string; version?: number; trainedAt?: string } | null>(await activePath(dir, lane), null);
+    if (!active || active.status !== 'ACTIVE' || !active.trainedAt) continue;
+    const since = Date.parse(active.trainedAt);
+    const after = labels.filter((label) => label.lane === lane && label.label != null
+      && Number.isFinite(label.netPct) && label.resolvedAt && Date.parse(label.resolvedAt) > since);
+    if (after.length < 100) {
+      results[lane] = { monitored: after.length, demoted: false, reason: 'MONITOR_SAMPLE_PENDING' };
+      continue;
+    }
+    const nets = after.map((label) => Number(label.netPct));
+    const avg = nets.reduce((a, b) => a + b, 0) / nets.length;
+    const gains = nets.filter((v) => v > 0).reduce((a, b) => a + b, 0);
+    const losses = Math.abs(nets.filter((v) => v <= 0).reduce((a, b) => a + b, 0));
+    const profitFactor = losses > 0 ? gains / losses : gains > 0 ? 99 : 0;
+    if (avg < 0 || profitFactor < 1) {
+      const activeFile = await activePath(dir, lane);
+      const historyDir = path.join(dir, 'history');
+      await mkdir(historyDir, { recursive: true });
+      try {
+        await rename(activeFile, path.join(historyDir, `auto-demoted-${lane}-v${active.version ?? 1}-${Date.now()}.json`));
+      } catch { /* 이미 없으면 무시 */ }
+      await appendFile(path.join(dir, 'demotions.jsonl'), `${JSON.stringify({
+        at: new Date().toISOString(), lane, version: active.version ?? null,
+        samples: after.length, avgNetPct: Math.round(avg * 1000) / 1000, profitFactor: Math.round(profitFactor * 100) / 100,
+        reason: 'AFTER_ACTIVATION_PERFORMANCE_DEGRADED',
+      })}\n`, 'utf8');
+      results[lane] = { monitored: after.length, demoted: true, avgNetPct: Math.round(avg * 1000) / 1000, profitFactor: Math.round(profitFactor * 100) / 100 };
+    } else {
+      results[lane] = { monitored: after.length, demoted: false, avgNetPct: Math.round(avg * 1000) / 1000, profitFactor: Math.round(profitFactor * 100) / 100 };
+    }
+  }
+  return results;
+}
+
 async function actionTrain(dir: string): Promise<Record<string, unknown>> {
   const records = await readJsonl<ShadowRecord>(path.join(dir, 'candidates.jsonl'));
   const labels = await readJsonl<ShadowLabel>(path.join(dir, 'labels.jsonl'));
@@ -507,6 +553,7 @@ async function actionTrain(dir: string): Promise<Record<string, unknown>> {
   }
 
   report.lanes = laneReports;
+  report.activeFilterMonitor = await monitorActiveFilters(dir, labels);
   await mkdir(dir, { recursive: true });
   await writeFile(path.join(dir, 'model-report.json'), JSON.stringify(report, null, 2), 'utf8');
   return report;
@@ -580,6 +627,183 @@ async function actionCollect(apiBase: string, token: string | null): Promise<Rec
   return { at, action: 'collect', cursorSlot: slot % 4, lanes, note: '4시장 스캐너 조회로 그림자 후보를 수집합니다. 주문 없음.' };
 }
 
+const PIPELINE_STATUS_FILE = 'pipeline-status.json';
+const ACTION_MAX_AGE_MS: Record<string, number> = {
+  collect: 50 * 60_000,
+  resolve: 25 * 60_000,
+  train: 4.5 * 60 * 60_000,
+};
+// 운영 알림은 '거래 신호'가 아님을 문구에 명시한다(B등급 이하 알림 금지 규칙과 별개).
+const OPS_ALERT_PREFIX = '[운영 알림 · 거래 신호 아님]';
+
+type PipelineActionStamp = { at: string; ok?: boolean; summary?: unknown };
+
+function summarizeOutput(action: string, output: Record<string, unknown>): unknown {
+  if (action === 'collect') {
+    return { lanes: (output.lanes as Record<string, unknown>) ?? {}, error: output.error ?? null };
+  }
+  if (action === 'resolve') {
+    return {
+      resolvedNow: output.resolvedNow ?? null,
+      pending: output.pending ?? null,
+      byLane: output.byLane ?? {},
+      failures: Array.isArray(output.failures) ? output.failures.length : 0,
+    };
+  }
+  if (action === 'train') {
+    const lanes = (output.lanes as Record<string, { verdict?: string; labels?: number; reasons?: string[]; active?: boolean }>) ?? {};
+    const verdicts: Record<string, unknown> = {};
+    for (const [lane, value] of Object.entries(lanes)) {
+      verdicts[lane] = { verdict: value?.verdict ?? null, labels: value?.labels ?? null, active: value?.active ?? false, reasons: (value?.reasons ?? []).slice(0, 4) };
+    }
+    return { verdicts };
+  }
+  return null;
+}
+
+async function buildDiagnostics(dir: string): Promise<Record<string, unknown>> {
+  const records = await readJsonl<ShadowRecord>(path.join(dir, 'candidates.jsonl'));
+  const labels = await readJsonl<ShadowLabel>(path.join(dir, 'labels.jsonl'));
+  const labelCounts: Record<string, number> = {};
+  const recentLabels: Record<string, number> = {};
+  for (const lane of LANES) labelCounts[lane] = 0;
+  const dayAgo = Date.now() - 86_400_000;
+  for (const label of labels) {
+    if (!LANES.includes(label.lane) || label.label == null) continue;
+    labelCounts[label.lane] = (labelCounts[label.lane] ?? 0) + 1;
+    if (label.resolvedAt && Date.parse(label.resolvedAt) >= dayAgo) {
+      recentLabels[label.lane] = (recentLabels[label.lane] ?? 0) + 1;
+    }
+  }
+  const candidates: Record<string, { total: number; pass: number; last24h: number }> = {};
+  for (const lane of LANES) candidates[lane] = { total: 0, pass: 0, last24h: 0 };
+  const reasonCounts = new Map<string, number>();
+  const window = records.slice(-3000);
+  for (const record of window) {
+    if (!LANES.includes(record.lane)) continue;
+    candidates[record.lane].total += 1;
+    if (record.pass === true) {
+      candidates[record.lane].pass += 1;
+      continue;
+    }
+    if (record.at && Date.parse(record.at) >= dayAgo) candidates[record.lane].last24h += 0;
+    for (const reason of record.reasons ?? []) {
+      const code = String(reason).split(':')[0].trim();
+      if (code) reasonCounts.set(code, (reasonCounts.get(code) ?? 0) + 1);
+    }
+  }
+  const rejectReasons = [...reasonCounts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 12)
+    .map(([code, count]) => ({ code, count }));
+  const activeFilters: Record<string, unknown> = {};
+  for (const lane of LANES) {
+    const active = await readJson<{ status?: string; version?: number; threshold?: number; trainedAt?: string; expiresAt?: string } | null>(await activePath(dir, lane), null);
+    activeFilters[lane] = active && active.status === 'ACTIVE'
+      ? { status: active.status, version: active.version ?? null, threshold: active.threshold ?? null, trainedAt: active.trainedAt ?? null, expiresAt: active.expiresAt ?? null }
+      : { status: 'NONE' };
+  }
+  return { labels: labelCounts, labelsLast24h: recentLabels, candidates, rejectReasons, activeFilters };
+}
+
+async function updatePipelineStatus(dir: string, action: string, output: Record<string, unknown>): Promise<void> {
+  const file = path.join(dir, PIPELINE_STATUS_FILE);
+  const existing = await readJson<Record<string, unknown>>(file, {});
+  const actions = { ...((existing.actions as Record<string, PipelineActionStamp>) ?? {}) };
+  const at = typeof output.at === 'string' ? output.at : new Date().toISOString();
+  actions[action] = { at, ok: !output.error, summary: summarizeOutput(action, output) };
+  const diagnostics = await buildDiagnostics(dir);
+  const status = {
+    updatedAt: new Date().toISOString(),
+    actions,
+    ...diagnostics,
+    note: '4시장 자동 검증 파이프라인 상태입니다. 주문 지시가 아닙니다.',
+  };
+  await mkdir(dir, { recursive: true });
+  await writeFile(file, JSON.stringify(status, null, 2), 'utf8');
+}
+
+export function stalePipelineActions(nowMs: number, actions: Record<string, PipelineActionStamp>): string[] {
+  const stale: string[] = [];
+  for (const [action, maxAge] of Object.entries(ACTION_MAX_AGE_MS)) {
+    const at = actions[action]?.at ? Date.parse(actions[action].at!) : Number.NaN;
+    if (!Number.isFinite(at) || nowMs - at > maxAge) stale.push(action);
+  }
+  return stale;
+}
+
+async function configIntegrity(dir: string): Promise<string | null> {
+  const costsPath = path.resolve(process.cwd(), '..', 'market-prediction-lab', 'docs', 'research-loop', 'costs.json');
+  let hash: string;
+  try {
+    hash = createHash('sha256').update(await readFile(costsPath, 'utf8')).digest('hex');
+  } catch {
+    return null;
+  }
+  const manifestPath = path.join(dir, 'config-manifest.json');
+  const manifest = await readJson<{ costsSha256?: string } | null>(manifestPath, null);
+  if (!manifest) {
+    await mkdir(dir, { recursive: true });
+    await writeFile(manifestPath, JSON.stringify({ costsSha256: hash, recordedAt: new Date().toISOString() }, null, 2), 'utf8');
+    return null;
+  }
+  if (manifest.costsSha256 && manifest.costsSha256 !== hash) {
+    return `비용표 해시가 기준(${manifest.costsSha256.slice(0, 12)})과 다릅니다(현재 ${hash.slice(0, 12)}). 승인 기록 확인 필요.`;
+  }
+  return null;
+}
+
+async function sendOpsAlert(dir: string, text: string, key: string): Promise<{ sent: boolean; error?: string | null }> {
+  const statePath = path.join(dir, 'ops-alert-state.json');
+  const state = await readJson<Record<string, string>>(statePath, {});
+  const last = state[key] ? Date.parse(state[key]) : 0;
+  if (Number.isFinite(last) && Date.now() - last < 6 * 60 * 60_000) return { sent: false, error: 'THROTTLED' };
+  const sent = await sendTelegramMessage({ text });
+  if (sent.ok) {
+    state[key] = new Date().toISOString();
+    await writeFile(statePath, JSON.stringify(state, null, 2), 'utf8');
+  }
+  return { sent: sent.ok, error: sent.error };
+}
+
+async function actionReport(dir: string): Promise<Record<string, unknown>> {
+  const status = await readJson<Record<string, any>>(path.join(dir, PIPELINE_STATUS_FILE), {});
+  const actions = (status.actions ?? {}) as Record<string, PipelineActionStamp>;
+  const labels = (status.labels ?? {}) as Record<string, number>;
+  const candidates = (status.candidates ?? {}) as Record<string, { total: number; pass: number }>;
+  const activeFilters = (status.activeFilters ?? {}) as Record<string, { status?: string; version?: number }>;
+  const rejectReasons = (status.rejectReasons ?? []) as Array<{ code: string; count: number }>;
+  const stale = stalePipelineActions(Date.now(), actions);
+  const integrity = await configIntegrity(dir);
+  const kst = (iso?: string) => iso ? new Date(Date.parse(iso) + 9 * 3600_000).toISOString().slice(5, 16).replace('T', ' ') : '기록 없음';
+  const labelLine = LANES.map((lane) => `${lane} ${labels[lane] ?? 0}`).join(' · ');
+  const passLine = LANES.map((lane) => `${lane} 통과 ${candidates[lane]?.pass ?? 0}/${candidates[lane]?.total ?? 0}`).join(' · ');
+  const activeLine = LANES.map((lane) => `${lane} ${activeFilters[lane]?.status === 'ACTIVE' ? `활성 v${activeFilters[lane]?.version ?? 1}` : '없음'}`).join(' · ');
+  const trainLanes = ((actions.train?.summary as { verdicts?: Record<string, { verdict?: string; reasons?: string[] }> } | undefined)?.verdicts) ?? {};
+  const trainLine = LANES.map((lane) => {
+    const value = trainLanes[lane];
+    return `${lane} ${value?.verdict ?? '미실행'}${value?.reasons?.[0] ? `(${String(value.reasons[0]).split(':')[0]})` : ''}`;
+  }).join(' · ');
+  const rejectLine = rejectReasons.slice(0, 6).map((row) => `${row.code} ${row.count}`).join(', ') || '없음';
+  const lines = [
+    `${OPS_ALERT_PREFIX} 일일 검증 리포트`,
+    `라벨: ${labelLine}`,
+    `후보 통과: ${passLine}`,
+    `활성 필터: ${activeLine}`,
+    `최근 학습: ${trainLine}`,
+    `상위 거절 사유: ${rejectLine}`,
+    `자동 점검: 수집 ${kst(actions.collect?.at)} · 결산 ${kst(actions.resolve?.at)} · 학습 ${kst(actions.train?.at)} (KST)`,
+    stale.length ? `지연 항목: ${stale.join(', ')}` : '지연 항목: 없음',
+    integrity ? `설정 경고: ${integrity}` : null,
+    '합격 0건이면 아직 3중 검증을 통과한 신호가 없다는 뜻이며, 기준은 낮추지 않습니다.',
+  ].filter(Boolean) as string[];
+  const text = lines.join('\n');
+  await mkdir(dir, { recursive: true });
+  await writeFile(path.join(dir, 'ops-report-latest.txt'), `${text}\n`, 'utf8');
+  const sent = await sendTelegramMessage({ text });
+  return { at: new Date().toISOString(), action: 'report', text, stale, integrity, notify: { sent: sent.ok, error: sent.error } };
+}
+
 async function actionStatus(dir: string): Promise<Record<string, unknown>> {
   const records = await readJsonl<ShadowRecord>(path.join(dir, 'candidates.jsonl'));
   const labels = await readJsonl<ShadowLabel>(path.join(dir, 'labels.jsonl'));
@@ -621,9 +845,31 @@ async function main(): Promise<void> {
       outputs.rollback = { lane, ...(await rollbackLane(dir, lane, 'manual')) };
     } else if (action === 'status') {
       outputs.status = await actionStatus(dir);
+    } else if (action === 'report') {
+      outputs.report = await actionReport(dir);
     } else {
       outputs[action] = { error: `UNKNOWN_ACTION:${action}` };
     }
+    if (['collect', 'resolve', 'train'].includes(action) && outputs[action]) {
+      await updatePipelineStatus(dir, action, outputs[action] as Record<string, unknown>).catch(() => undefined);
+    }
+  }
+  // 결산 틱에서 자동화 파이프라인 지연을 점검해 필요할 때만 운영 알림을 보낸다.
+  if (actions.includes('resolve')) {
+    try {
+      const status = await readJson<Record<string, any>>(path.join(dir, PIPELINE_STATUS_FILE), {});
+      const actionsMap = (status.actions ?? {}) as Record<string, PipelineActionStamp>;
+      if (Object.keys(actionsMap).length > 0) {
+        const stale = stalePipelineActions(Date.now(), actionsMap);
+        if (stale.length > 0) {
+          outputs.pipelineAlert = await sendOpsAlert(
+            dir,
+            `${OPS_ALERT_PREFIX} 자동 검증 파이프라인 지연: ${stale.join(', ')} — 마지막 시각을 확인해 주세요.`,
+            `stale:${stale.join(',')}`,
+          );
+        }
+      }
+    } catch { /* 상태 파일이 없으면 첫 실행으로 보고 넘어간다 */ }
   }
   console.log(JSON.stringify(outputs, null, 2));
 }

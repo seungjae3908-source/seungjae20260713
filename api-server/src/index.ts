@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import path from 'node:path';
 import fs from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import apiRouter from './routes';
 import { rejectPaperJournalQueryIdentity } from './middleware/paper-journal-query-identity';
@@ -60,6 +61,55 @@ const bindHost = resolveApiBindHost();
 
 const deployMarkerPath = process.env.DEPLOY_MARKER_PATH?.trim()
   || path.resolve(__dirname, '../../.deploy/current-sha');
+
+const LEARNING_STATUS_PATH = process.env.SIGNAL_LEARNING_STATUS_PATH?.trim()
+  || path.resolve(process.cwd(), 'data', 'ml', 'signal-shadow', 'pipeline-status.json');
+const LEARNING_ACTION_MAX_AGE_MS: Record<string, number> = {
+  collect: 50 * 60_000,
+  resolve: 25 * 60_000,
+  train: 4.5 * 60 * 60_000,
+};
+
+/**
+ * 4시장 자동 검증 파이프라인 심장박동. 수집·결산·학습 틱이 예상 주기 안에
+ * 갱신됐는지, 라벨이 얼마나 쌓였는지, 활성 필터가 몇 개인지 읽기만 한다.
+ */
+async function readLearningPipeline(): Promise<Record<string, unknown>> {
+  try {
+    const raw = await readFile(LEARNING_STATUS_PATH, 'utf8');
+    const status = JSON.parse(raw) as {
+      updatedAt?: string;
+      actions?: Record<string, { at?: string; ok?: boolean }>;
+      labels?: Record<string, number>;
+      labelsLast24h?: Record<string, number>;
+      candidates?: Record<string, unknown>;
+      rejectReasons?: unknown[];
+      activeFilters?: Record<string, unknown>;
+      note?: string;
+    };
+    const actions = status.actions ?? {};
+    const stale: string[] = [];
+    for (const [action, maxAge] of Object.entries(LEARNING_ACTION_MAX_AGE_MS)) {
+      const at = actions[action]?.at ? Date.parse(actions[action].at as string) : Number.NaN;
+      if (!Number.isFinite(at) || Date.now() - at > maxAge) stale.push(action);
+    }
+    return {
+      available: true,
+      healthy: stale.length === 0,
+      updatedAt: status.updatedAt ?? null,
+      stale,
+      actions,
+      labels: status.labels ?? {},
+      labelsLast24h: status.labelsLast24h ?? {},
+      candidates: status.candidates ?? {},
+      rejectReasons: status.rejectReasons ?? [],
+      activeFilters: status.activeFilters ?? {},
+      note: status.note ?? null,
+    };
+  } catch {
+    return { available: false, healthy: false, stale: ['collect', 'resolve', 'train'], note: '파이프라인 상태 파일이 아직 없습니다.' };
+  }
+}
 
 function healthPayload(route: '/health' | '/api/health') {
   const identity = readRuntimeDeploymentIdentity(process.env.DEPLOY_SHA, deployMarkerPath);
@@ -153,9 +203,9 @@ app.get('/health', (_req, res) => {
   res.json(healthPayload('/health'));
 });
 
-app.get('/api/health', (req, res) => {
+app.get('/api/health', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store, max-age=0');
-  const payload = healthPayload('/api/health');
+  const payload = { ...healthPayload('/api/health'), learningPipeline: await readLearningPipeline() };
   if (req.query.diagnostics === '1') {
     res.json({ ...payload, providerAdmission: processWideProviderAdmission.snapshot() });
     return;
