@@ -118,7 +118,21 @@ function dedupe(entries: ScannerUniverseEntry[]): ScannerUniverseEntry[] {
     const key = `${entry.market}:${ticker}`;
     if (!rows.has(key)) rows.set(key, { ...entry, ticker });
   }
-  return [...rows.values()].sort((left, right) => left.ticker.localeCompare(right.ticker));
+  // 티커 오름차순은 000020·000040 같은 초저유동성 종목만 앞에 노출되어
+  // 커서 0~40 구간이 유동성 필터에서 전멸했다(KR 후보 0·라벨 0의 원인).
+  // 큐레이션 카탈로그(대형·대표 종목)를 먼저, 나머지는 티커순으로 둔다.
+  const catalogRank = new Map<string, number>();
+  CATALOG.forEach((entry, index) => {
+    const key = `${entry.market}:${entry.ticker.toUpperCase()}`;
+    if (!catalogRank.has(key)) catalogRank.set(key, index);
+  });
+  const rankOf = (entry: ScannerUniverseEntry) =>
+    catalogRank.get(`${entry.market}:${entry.ticker.toUpperCase()}`) ?? Number.POSITIVE_INFINITY;
+  return [...rows.values()].sort((left, right) => {
+    const rankDiff = rankOf(left) - rankOf(right);
+    if (rankDiff !== 0 && Number.isFinite(rankDiff)) return rankDiff;
+    return left.ticker.localeCompare(right.ticker);
+  });
 }
 
 export function requiresPublicOnlyKrUniverse(
