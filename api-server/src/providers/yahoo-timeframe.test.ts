@@ -74,8 +74,8 @@ function candle(time: string, open: number, high: number, low: number, close: nu
 
 test('Yahoo intraday requests preserve the requested supported interval', () => {
   assert.deepEqual(yahooChartParams('1m'), { range: '7d', interval: '1m' });
-  assert.deepEqual(yahooChartParams('5m'), { range: '1mo', interval: '5m' });
-  assert.deepEqual(yahooChartParams('15m'), { range: '1mo', interval: '15m' });
+  assert.deepEqual(yahooChartParams('5m'), { range: '60d', interval: '5m' });
+  assert.deepEqual(yahooChartParams('15m'), { range: '60d', interval: '15m' });
   assert.deepEqual(yahooChartParams('30m'), { range: '1mo', interval: '30m' });
   assert.deepEqual(yahooChartParams('1H'), { range: '2y', interval: '60m' });
 });

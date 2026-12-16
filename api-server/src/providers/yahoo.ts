@@ -104,23 +104,76 @@ function yahooSymbol(ticker: string, options: YahooChartRequestOptions = {}) {
   return clean;
 }
 
-async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
-  const res = await fetch(url, {
-    redirect: 'follow',
-    signal,
-    headers: {
-      accept: 'application/json,text/plain,*/*',
-      'accept-language': 'ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7',
-      'user-agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36',
-    },
-  });
+// Yahoo 공개 차트 API 는 같은 IP 에서 동시에 몰리면 일부 요청을 429/빈 응답으로 거절한다.
+// 스캐너는 6종목 × (원천 캔들 + 맥락 캔들 + 시세)를 한꺼번에 보내므로, 동시 HTTP 수를
+// 제한해 순서대로 보낸다. 대기 중 호출자 signal 이 끊기면 큐에서 즉시 빠진다.
+const YAHOO_MAX_CONCURRENT = 4;
+let yahooActiveRequests = 0;
+const yahooWaiters: Array<{ run: () => void }> = [];
 
-  if (!res.ok) {
-    throw new Error(`YAHOO_CHART_HTTP_${res.status}`);
+function releaseYahooSlot(): void {
+  yahooActiveRequests = Math.max(0, yahooActiveRequests - 1);
+  const next = yahooWaiters.shift();
+  if (next) next.run();
+}
+
+async function acquireYahooSlot(signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) throw signal.reason ?? new Error('YAHOO_CHART_ABORTED');
+  if (yahooActiveRequests < YAHOO_MAX_CONCURRENT) {
+    yahooActiveRequests += 1;
+    return;
   }
+  await new Promise<void>((resolve, reject) => {
+    const waiter = {
+      run: () => {
+        cleanup();
+        yahooActiveRequests += 1;
+        resolve();
+      },
+    };
+    const onAbort = () => {
+      cleanup();
+      reject(signal?.reason ?? new Error('YAHOO_CHART_ABORTED'));
+    };
+    const cleanup = () => {
+      const index = yahooWaiters.indexOf(waiter);
+      if (index >= 0) yahooWaiters.splice(index, 1);
+      signal?.removeEventListener('abort', onAbort);
+      clearTimeout(timeout);
+    };
+    // 신호가 없는 호출자는 큐에서 영원히 기다리지 않도록 호출자 예산과 같은 상한을 둔다.
+    const timeout = setTimeout(() => {
+      cleanup();
+      reject(new Error('YAHOO_QUEUE_TIMEOUT'));
+    }, YAHOO_CHART_BUDGET_MS);
+    timeout.unref?.();
+    signal?.addEventListener('abort', onAbort, { once: true });
+    yahooWaiters.push(waiter);
+  });
+}
 
-  return (await res.json()) as T;
+async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+  await acquireYahooSlot(signal);
+  try {
+    const res = await fetch(url, {
+      redirect: 'follow',
+      signal,
+      headers: {
+        accept: 'application/json,text/plain,*/*',
+        'accept-language': 'ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7',
+        'user-agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36',
+      },
+    });
+
+    if (!res.ok) {
+      throw new Error(`YAHOO_CHART_HTTP_${res.status}`);
+    }
+
+    return (await res.json()) as T;
+  } finally {
+    releaseYahooSlot();
+  }
 }
 
 async function validChart(url: string, signal: AbortSignal): Promise<YahooChartResult> {
