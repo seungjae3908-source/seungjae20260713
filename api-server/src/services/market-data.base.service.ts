@@ -168,7 +168,7 @@ async function readCandleDiskCache(
   }
 }
 
-async function writeCandleDiskCache(
+export async function writeCandleDiskCache(
   ticker: string,
   timeframe: string,
   candles: Candle[],

@@ -1,4 +1,4 @@
-import BaseMarketDataService, { closedBarCacheFresh, readClosedBarCandles } from './market-data.base.service';
+import BaseMarketDataService, { closedBarCacheFresh, readClosedBarCandles, writeCandleDiskCache } from './market-data.base.service';
 import type { SearchResult, QuoteRow } from './market-data.base.service';
 import {
   getCandles as getTossCandles,
@@ -507,7 +507,9 @@ async function getCachedKrInteractiveCandlesMeta(
 ): Promise<MarketDataCandlesMeta> {
   const key = `${String(ticker).trim()}:${String(timeframe)}`;
   const hit = krInteractiveMetaCache.get(key);
-  if (hit && Date.now() - hit.at < KR_INTERACTIVE_META_TTL_MS) return hit.meta;
+  const reusableByClosedBar = options.purpose === 'scanner'
+    && hit != null && hit.meta.candles.length > 0 && closedBarCacheFresh(hit.at, String(timeframe));
+  if (hit && (Date.now() - hit.at < KR_INTERACTIVE_META_TTL_MS || reusableByClosedBar)) return hit.meta;
   const inFlight = krInteractiveMetaInFlight.get(key);
   if (inFlight) return inFlight;
 
@@ -582,7 +584,13 @@ export class MarketDataService extends BaseMarketDataService {
     options: YahooChartRequestOptions = {},
   ): Promise<MarketDataCandlesMeta> {
     if (options.purpose === 'scanner' && !/^\d{6}$/u.test(ticker)) {
-      return { candles: await getYahooCandles(ticker, timeframe, options), provider: 'yahoo', fetchedAt: new Date().toISOString() };
+      const local = await readClosedBarCandles(ticker, String(timeframe));
+      if (local) {
+        return { candles: local, provider: 'local-closed-bar-cache', fetchedAt: new Date().toISOString() };
+      }
+      const candles = await getYahooCandles(ticker, timeframe, options);
+      await writeCandleDiskCache(ticker, String(timeframe), candles, 'yahoo');
+      return { candles, provider: 'yahoo', fetchedAt: new Date().toISOString() };
     }
     /*
      * App-facing KR interactive charts must terminate inside the browser's
