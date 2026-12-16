@@ -58,12 +58,6 @@ const FUTURES_DIRECTION_FILTERS: ReadonlyArray<{ value: FuturesDirectionFilter; 
   { value: 'SHORT', label: '숏' },
 ];
 
-const EMBEDDED_TIMEFRAMES: Readonly<Record<UnifiedScannerStrategyMode, readonly SignalScannerRequest['timeframe'][]>> = Object.freeze({
-  scalping: ['1m', '3m', '5m'],
-  swing: ['60m', '4H'],
-  position: ['1D'],
-});
-
 function viewMarket(view: ScannerView): FrontendScannerMarket {
   return VIEWS.find((item) => item.value === view)?.market ?? 'KR_STOCK';
 }
@@ -196,11 +190,6 @@ function strategyLabel(strategy: UnifiedScannerStrategyMode): string {
   return SCANNER_STRATEGY_OPTIONS.find((item) => item.value === strategy)?.label ?? strategy;
 }
 
-function defaultEmbeddedTimeframe(strategy: UnifiedScannerStrategyMode): SignalScannerRequest['timeframe'] {
-  if (strategy === 'scalping') return '5m';
-  if (strategy === 'swing') return '4H';
-  return '1D';
-}
 
 function canonicalRank(card: ScannerSignalCard): number | null {
   const rank = card.candidateRanking?.rank;
@@ -682,14 +671,12 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
   const initialStrategy: UnifiedScannerStrategyMode = initialView === 'KR' || initialView === 'US' ? 'swing' : 'scalping';
   const [view, setView] = useState<ScannerView>(initialView);
   const [strategy, setStrategy] = useState<UnifiedScannerStrategyMode>(initialStrategy);
-  const [embeddedTimeframe, setEmbeddedTimeframe] = useState<SignalScannerRequest['timeframe']>(() => defaultEmbeddedTimeframe(initialStrategy));
   const [futuresDirectionFilter, setFuturesDirectionFilter] = useState<FuturesDirectionFilter>('ALL');
   const [cursor, setCursor] = useState(0);
   const [refreshToken, setRefreshToken] = useState(0);
   // 기본은 S등급만. S등급 후보가 없으면 사용자가 A·B등급까지 볼 수 있다.
   // 기본은 전체 등급 표시. 13인 연구위원회 합의·차단 의견을 카드에서 바로 볼 수 있게 한다.
   // (B등급 이하는 알림이 가지 않는다. 강신호만 보려면 'S등급만 보기' 버튼 사용.)
-  const [gradeOnly, setGradeOnly] = useState(false);
   const [status, setStatus] = useState<RequestStatus>('loading');
   const [data, setData] = useState<ScannerResponse | null>(null);
   const [selectedSignalId, setSelectedSignalId] = useState<string | null>(null);
@@ -704,9 +691,9 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
 
   const market = viewMarket(view);
   const profile = useMemo(() => getScannerUiProfile(market, strategy), [market, strategy]);
-  const effectiveTimeframe = embedded ? embeddedTimeframe : profile.timeframe;
+  const effectiveTimeframe = profile.timeframe;
   const stockView = view === 'KR' || view === 'US';
-  const batchSize = stockView ? 100 : 24;
+  const batchSize = stockView ? 10 : 24;
   const profileRequest = useMemo<SignalScannerRequest>(() => ({
     cacheOwner: auth.user?.id ?? 'anonymous',
     assetClass: stockView ? 'stock' : view === 'SPOT' ? 'coin_spot' : 'coin_futures',
@@ -722,10 +709,7 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
     minimumScore: 55,
     maximumRiskScore: 70,
   }), [auth.user?.id, batchSize, cursor, profile.conditions, profile.timeframe, stockView, strategy, view]);
-  const request = useMemo<SignalScannerRequest>(
-    () => embedded ? { ...profileRequest, timeframe: embeddedTimeframe } : profileRequest,
-    [embedded, embeddedTimeframe, profileRequest],
-  );
+  const request = profileRequest;
   const requestKey = useMemo(() => JSON.stringify(request), [request]);
 
   const normalizedCards = useMemo(() => {
@@ -737,11 +721,6 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
     }
     return Array.from(map.values()).sort(compareScannerCards);
   }, [data?.cards]);
-  const futuresDirectionCounts = useMemo(() => ({
-    ALL: normalizedCards.length,
-    LONG: normalizedCards.filter((card) => card.action === 'LONG').length,
-    SHORT: normalizedCards.filter((card) => card.action === 'SHORT').length,
-  }), [normalizedCards]);
   const visibleCards = useMemo(
     () => view !== 'FUTURES' || futuresDirectionFilter === 'ALL'
       ? normalizedCards
@@ -789,7 +768,7 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
     latestSequence.current = sequence;
     if (displayedRequestKey.current !== requestKey) setStatus('loading');
     setErrorMessage('');
-    void fetchSignalScanner(request, controller.signal, { gradeOnly })
+    void fetchSignalScanner(request, controller.signal, { gradeOnly: false })
       .then((result) => {
         if (controller.signal.aborted || latestSequence.current !== sequence) return;
         if (lastGeneratedAt.current && new Date(result.generatedAt) < new Date(lastGeneratedAt.current)) return;
@@ -819,7 +798,7 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
         setStatus('error');
       });
     return () => controller.abort();
-  }, [request, requestKey, refreshToken, gradeOnly]);
+  }, [request, requestKey, refreshToken]);
 
   useEffect(() => {
     const refreshWhenVisible = () => {
@@ -838,7 +817,8 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
   const selectStrategy = (next: UnifiedScannerStrategyMode) => {
     setCursor(0);
     setStrategy(next);
-    if (embedded) setEmbeddedTimeframe(defaultEmbeddedTimeframe(next));
+    // 같은 전략을 다시 눌러도 최신 결과를 다시 검색한다.
+    setRefreshToken((value) => value + 1);
   };
 
   const selectionFor = (card: ScannerSignalCard): AnalysisSelection => ({
@@ -906,55 +886,13 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
           />
         </section>
 
-        <section aria-label="검색 전략" className="grid grid-cols-3 gap-2">
+        <section aria-label="검색 전략" data-testid="scanner-strategy-selector" className="grid grid-cols-3 gap-2">
           {SCANNER_STRATEGY_OPTIONS.map((item) => (
-            <button key={item.value} type="button" aria-label={embedded ? `${item.label} Engine` : undefined} aria-pressed={strategy === item.value} onClick={() => selectStrategy(item.value)}
-              className={`min-h-16 rounded-2xl border px-3 py-3 text-left ${strategy === item.value ? 'border-primary bg-primary/10' : 'border-card-border bg-card'}`}>
+            <button key={item.value} type="button" data-testid={`scanner-strategy-${item.value}`} aria-pressed={strategy === item.value} onClick={() => selectStrategy(item.value)}
+              className={`min-h-12 w-full rounded-none border px-2 py-2 text-center ${strategy === item.value ? 'border-primary bg-primary/10' : 'border-card-border bg-card'}`}>
               <span className="block break-keep text-sm font-black">{item.label}</span>
             </button>
           ))}
-        </section>
-
-        <section aria-label="자동 전략 안내" className="rounded-3xl border border-card-border bg-card p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="text-sm font-black">{strategyLabel(strategy)} · 자동 Profile</p>
-            </div>
-            <span className="rounded-full border border-card-border px-3 py-1 text-[11px] font-bold">{profile.profileVersion}</span>
-          </div>
-          <p data-testid="scanner-market-signal-guide" className="mt-2 rounded-xl border border-primary/20 bg-primary/5 px-3 py-2 text-xs font-black text-primary">
-            {view === 'FUTURES' ? '코인 선물 · ↑ 롱 신호 / ↓ 숏 신호' : `${view === 'KR' ? '국내주식' : view === 'US' ? '미국주식' : '코인 현물'} · ↗ 매수 신호`}
-          </p>
-          {view === 'FUTURES' ? (
-            <div data-testid="scanner-futures-direction-filter" role="tablist" aria-label="코인 선물 방향" className="mt-2 grid grid-cols-3 gap-2 rounded-2xl bg-background p-1">
-              {FUTURES_DIRECTION_FILTERS.map((item) => (
-                <button
-                  key={item.value}
-                  type="button"
-                  role="tab"
-                  aria-selected={futuresDirectionFilter === item.value}
-                  onClick={() => setFuturesDirectionFilter(item.value)}
-                  className={`min-h-11 rounded-xl px-3 text-xs font-black ${futuresDirectionFilter === item.value ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground'}`}
-                >
-                  {item.label} {futuresDirectionCounts[item.value]}
-                </button>
-              ))}
-            </div>
-          ) : null}
-          {null}
-          {embedded && (
-            <label className="mt-3 block space-y-1 text-xs font-bold">
-              시간봉
-              <select
-                aria-label="시간봉"
-                value={embeddedTimeframe}
-                onChange={(event) => { setCursor(0); setEmbeddedTimeframe(event.target.value as SignalScannerRequest['timeframe']); }}
-                className="min-h-11 w-full rounded-xl border border-card-border bg-background px-3 text-sm"
-              >
-                {EMBEDDED_TIMEFRAMES[strategy].map((item) => <option key={item} value={item}>{item}</option>)}
-              </select>
-            </label>
-          )}
         </section>
 
         {status === 'loading' && <section aria-live="polite" className="rounded-3xl border border-card-border bg-card p-8 text-center"><p className="font-bold">시장데이터를 분석하고 있습니다.</p></section>}
@@ -964,29 +902,10 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
 
         {data && status !== 'loading' && status !== 'error' && (
           <>
-            <section data-testid={status === 'partial' ? 'scanner-partial' : undefined} className={`rounded-3xl border p-4 ${status === 'partial' ? 'border-amber-500/40 bg-amber-500/10' : 'border-card-border bg-card'}`}>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div><p className="text-sm font-black">{data.message}</p><p className="mt-1 text-xs text-muted-foreground">{strategyLabel(strategy)} · {data.timeframe} · {new Date(data.generatedAt).toLocaleString('ko-KR')}</p></div>
-                <div className="flex flex-wrap justify-end gap-1"><span className="rounded-full border border-card-border px-3 py-1 text-xs font-bold">{DATA_STATE_TEXT[data.dataState] ?? data.dataState}</span>{outcome ? <span data-testid="scanner-outcome" className="rounded-full border border-card-border px-3 py-1 text-[10px] font-black">{OUTCOME_COPY[outcome]?.title ?? outcome}</span> : null}</div>
-              </div>
-              <div className="mt-3 grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
-                <div className="rounded-xl bg-background p-2"><p className="text-[10px] text-muted-foreground">스캔</p><p className="text-sm font-black">{data.execution.requestedCount}</p></div>
-                <div className="rounded-xl bg-background p-2"><p className="text-[10px] text-muted-foreground">분석 완료</p><p className="text-sm font-black">{data.execution.dataSuccessCount ?? data.execution.completedCount}</p></div>
-                <div className="rounded-xl bg-background p-2"><p className="text-[10px] text-muted-foreground">표시</p><p className="text-sm font-black">{data.execution.finalDisplayedCount ?? normalizedCards.length}</p></div>
-                <div className="rounded-xl bg-background p-2"><p className="text-[10px] text-muted-foreground">Provider 오류</p><p className="text-sm font-black">{data.execution.providerErrorCount}</p></div>
-              </div>
+            <section data-testid={status === 'partial' ? 'scanner-partial' : undefined} className="rounded-none border border-card-border bg-card px-4 py-3">
+              <p className="text-sm font-black">{data.message}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{strategyLabel(strategy)} · {effectiveTimeframe} · {new Date(data.generatedAt).toLocaleString('ko-KR')}</p>
             </section>
-
-            {data.failures.length > 0 && (
-              <section className="rounded-3xl border border-amber-500/30 bg-card p-4">
-                <h2 className="text-sm font-black">분석하지 못한 종목 {data.failures.length}개</h2>
-                <div className="mt-2 space-y-1">
-                  {data.failures.map((failure) => (
-                    <p key={`${failure.symbol}:${failure.reason}`} className="text-xs text-muted-foreground">{failure.symbol} · {failure.reason}</p>
-                  ))}
-                </div>
-              </section>
-            )}
 
             {data.alerts.length > 0 && (
               <section aria-label="승인 대기 알림" className="rounded-3xl border border-primary/40 bg-primary/10 p-4">
@@ -1001,34 +920,9 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
             )}
 
             {normalizedCards.length === 0 ? (
-              <section data-testid="scanner-zero-outcome" className="rounded-3xl border border-card-border bg-card p-6 text-center">
-                <p className="text-sm font-black">{outcome ? OUTCOME_COPY[outcome].title : 'VALID_ZERO_SIGNAL'}</p>
+              <section data-testid="scanner-zero-outcome" className="rounded-none border border-card-border bg-card p-6 text-center">
+                <p className="text-sm font-black">{outcome ? OUTCOME_COPY[outcome].title : '현재 조건에 맞는 신호 없음'}</p>
                 <p className="mt-2 break-keep text-xs leading-5 text-muted-foreground">{outcome ? OUTCOME_COPY[outcome].description : '현재 조건에서 표시할 검증 후보가 없습니다.'}</p>
-                {gradeOnly ? (
-                  <button
-                    type="button"
-                    data-testid="scanner-show-all-grades"
-                    onClick={() => setGradeOnly(false)}
-                    className="mt-3 min-h-11 rounded-xl border border-primary/40 bg-primary/10 px-4 text-xs font-black text-primary"
-                  >
-                    S등급 외 후보도 보기(A·B등급)
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    data-testid="scanner-show-s-grade-only"
-                    onClick={() => setGradeOnly(true)}
-                    className="mt-3 min-h-11 rounded-xl border border-card-border bg-background px-4 text-xs font-black"
-                  >
-                    S등급만 보기
-                  </button>
-                )}
-                <div className="mt-3 grid grid-cols-2 gap-2 text-[10px] sm:grid-cols-4">
-                  <span className="rounded-xl bg-background p-2">유니버스 {data.universe.totalCount}</span>
-                  <span className="rounded-xl bg-background p-2">완료 {data.execution.completedCount}</span>
-                  <span className="rounded-xl bg-background p-2">품질제외 {displayCount(data.execution.insufficientDataCount)}</span>
-                  <span className="rounded-xl bg-background p-2">필터제외 {displayCount(data.execution.filteredByStrategyCount)}</span>
-                </div>
               </section>
             ) : visibleCards.length === 0 ? (
               <section data-testid="scanner-direction-empty" className="rounded-3xl border border-card-border bg-card p-6 text-center">
