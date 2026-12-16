@@ -116,7 +116,7 @@ function yahooSymbol(ticker: string, options: YahooChartRequestOptions = {}) {
 const YAHOO_MAX_CONCURRENT = 8;
 // 슬롯은 임대(lease)로 관리한다. fetch 가 abort 신호에도 정리되지 않는 경우가 있어
 // (실측: active 8 고정·servedTotal 정지) 임대 만료 시간이 지난 슬롯은 강제 회수한다.
-const YAHOO_SLOT_LEASE_MAX_MS = 8_000;
+const YAHOO_SLOT_LEASE_MAX_MS = 5_000;
 let yahooLeaseSeq = 0;
 let yahooServedTotal = 0;
 let yahooQueueTimeoutTotal = 0;
@@ -175,6 +175,7 @@ function reclaimExpiredYahooLeases(): void {
       yahooActiveLeases.delete(leaseId);
       yahooReclaimedTotal += 1;
       yahooServedTotal += 1;
+      console.warn('[yahoo-gate] reclaimed expired lease', { ageMs: Date.now() - lease.at, url: lease.url.slice(0, 100) });
     }
   }
   while (yahooWaiters.length > 0 && yahooActiveLeases.size < YAHOO_MAX_CONCURRENT) {
@@ -184,7 +185,7 @@ function reclaimExpiredYahooLeases(): void {
     next.run();
   }
 }
-const yahooLeaseWatchdog = setInterval(reclaimExpiredYahooLeases, 3_000);
+const yahooLeaseWatchdog = setInterval(reclaimExpiredYahooLeases, 2_000);
 yahooLeaseWatchdog.unref?.();
 
 async function acquireYahooSlot(url: string, signal?: AbortSignal): Promise<number> {
