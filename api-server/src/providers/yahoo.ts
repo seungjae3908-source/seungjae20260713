@@ -107,7 +107,10 @@ function yahooSymbol(ticker: string, options: YahooChartRequestOptions = {}) {
 // Yahoo 공개 차트 API 는 같은 IP 에서 동시에 몰리면 일부 요청을 429/빈 응답으로 거절한다.
 // 스캐너는 6종목 × (원천 캔들 + 맥락 캔들 + 시세)를 한꺼번에 보내므로, 동시 HTTP 수를
 // 제한해 순서대로 보낸다. 대기 중 호출자 signal 이 끊기면 큐에서 즉시 빠진다.
-const YAHOO_MAX_CONCURRENT = 4;
+// 실측: 10종목 동시 시세 845ms·10종목 동시 15m 캔들 450ms. 8이면 스캔 6종목(캔들+시세
+// 12요청)이 2파로 끝나 2.8초 차트 예산 안에 들어온다. 4로 묶으면 대기가 길어져 오히려
+// QUOTE_UNAVAILABLE 가 늘었다.
+const YAHOO_MAX_CONCURRENT = 8;
 let yahooActiveRequests = 0;
 const yahooWaiters: Array<{ run: () => void }> = [];
 
