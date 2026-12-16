@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { displayCount } from '@/lib/display-count';
+import { SIGNAL_VERDICT_CLASS, SIGNAL_VERDICT_LABEL, signalVerdict } from '@/lib/signal-verdict';
 import { useLocation } from 'wouter';
 import { PixelTabs } from '@/components/pixel/ui';
 import { useAssetMode } from '@/lib/asset-mode';
@@ -129,14 +130,6 @@ function actionBadgeClass(card: ScannerSignalCard): string {
   return 'border-card-border bg-background text-muted-foreground';
 }
 
-function evidenceGradeLabel(card: ScannerSignalCard): string {
-  if (card.signalGrade === 'S') return 'S';
-  if (card.signalGrade === 'A') return 'A';
-  if (card.signalGrade === 'B') return 'WATCH';
-  if (card.signalGrade === 'C' || card.signalGrade === 'D') return 'REJECT';
-  return '미확인';
-}
-
 const COMMITTEE_DECISION_TEXT: Record<NonNullable<ScannerSignalCard['agentCommittee']>['decision'], string> = {
   CONSENSUS_SUPPORT: '합의 지지',
   CONTESTED: '의견 대립',
@@ -259,6 +252,7 @@ function SignalDetailPanel({
 }) {
   const auth = useAuth();
   const reviewIdentity = JSON.stringify([auth.user?.id, card.signalId, card.aiReviewEvidenceKey]);
+  const verdict = signalVerdict(card);
   const [aiReview, setAiReview] = useState<{ identity: string; value: ScannerAiEvidenceReview } | null>(null);
   const [aiReviewState, setAiReviewState] = useState<{ identity: string; state: 'loading' | 'error' } | null>(null);
   const reviewController = useRef<AbortController | null>(null);
@@ -583,7 +577,7 @@ function SignalDetailPanel({
           <div className="mt-2 flex flex-wrap gap-1">
             <span data-testid="scanner-direction-badge" className={`rounded-full border px-2 py-1 text-[10px] font-black ${actionBadgeClass(card)}`}>{actionLabel(card)}</span>
             <span data-testid="scanner-signal-state" className="rounded-full border border-primary/30 px-2 py-1 text-[10px] font-black">상태 {card.signalState || '미확인'}</span>
-            <span data-testid="scanner-evidence-grade" className="rounded-full border border-card-border px-2 py-1 text-[10px] font-black">등급 {evidenceGradeLabel(card)}</span>
+            <span data-testid="scanner-verdict" title={verdict.reason} className={`rounded-full border px-2 py-1 text-[10px] font-black ${SIGNAL_VERDICT_CLASS[verdict.verdict]}`}>판정 {SIGNAL_VERDICT_LABEL[verdict.verdict]}</span>
             <span data-testid="scanner-ttl-badge" className="rounded-full border border-card-border px-2 py-1 text-[10px] font-black">{remainingValidityLabel(card.expiresAt)}</span>
           </div>
         </div>
@@ -932,7 +926,9 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
             ) : (
               <section className={embedded ? 'space-y-3' : 'grid gap-4 lg:grid-cols-[minmax(0,0.9fr)_minmax(420px,1.1fr)]'}>
                 <div data-testid="scanner-master-list" className="min-w-0 space-y-2">
-                  {visibleCards.map((card) => (
+                  {visibleCards.map((card) => {
+                    const verdict = signalVerdict(card);
+                    return (
                     <article key={card.signalId} data-testid="scanner-signal-card" data-rank={canonicalRank(card) ?? undefined} className={`min-w-0 rounded-2xl border bg-card p-3 ${selectedSignalId === card.signalId ? 'border-primary ring-1 ring-primary/20' : 'border-card-border'}`}>
                       <div className="flex items-start justify-between gap-3">
                         <button type="button" aria-label={card.assetClass === 'coin_futures' ? `${displaySignalTitle(card)} · ${marketDisplayLabel(card)}` : `${card.name} ${card.symbol} · ${card.market} · ${card.assetType}`} onClick={() => selectSignal(card)} className="min-h-11 min-w-0 flex-1 text-left">
@@ -940,7 +936,7 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
                           <p className="truncate text-xs text-muted-foreground">{cardMetaLabel(card)}</p>
                           <div className="mt-1 flex min-w-0 flex-wrap gap-1">
                             <span data-testid="scanner-card-direction" className={`rounded-full border px-2 py-0.5 text-[10px] font-black ${actionBadgeClass(card)}`}>{actionLabel(card)}</span>
-                            <span className="rounded-full border border-card-border px-2 py-0.5 text-[10px] font-black">등급 {evidenceGradeLabel(card)}</span>
+                            <span data-testid="scanner-card-verdict" title={verdict.reason} className={`rounded-full border px-2 py-0.5 text-[10px] font-black ${SIGNAL_VERDICT_CLASS[verdict.verdict]}`}>{SIGNAL_VERDICT_LABEL[verdict.verdict]}</span>
                             {card.agentCommittee ? (
                               <span data-testid="scanner-card-committee" className={`rounded-full border px-2 py-0.5 text-[10px] font-black ${committeeDecisionClass(card.agentCommittee.decision)}`}>
                                 위원회 {COMMITTEE_DECISION_TEXT[card.agentCommittee.decision]} {committeeScoreText(card.agentCommittee.consensusScore)}
@@ -957,7 +953,8 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
                         <button type="button" aria-label={`${card.name} 주문 준비`} onClick={() => openOrderPreparation(card)} className="min-h-11 rounded-xl border border-primary/40 px-2 text-xs font-black">주문 준비</button>
                       </div>
                     </article>
-                  ))}
+                    );
+                  })}
                   {embedded && selectedCard ? (
                     <div className="hidden pt-2 lg:block">
                       <SignalDetailPanel card={selectedCard} selection={selectionFor(selectedCard)} showOrderPreparation={showOrderPreparation} onOpenAsset={() => navigate(signalScannerDetailPath(selectedCard))} onAiChart={() => openInAiChart(selectedCard)} onOrderPreparation={() => openOrderPreparation(selectedCard)} />
