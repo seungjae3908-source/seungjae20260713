@@ -20,7 +20,7 @@ import {
   loadUpbitSpotCandlePayload,
 } from '../routes/crypto';
 
-const FIRST_WARMUP_DELAY_MS = 25_000;
+const FIRST_WARMUP_DELAY_MS = 8_000;
 const WARMUP_INTERVAL_MS = 75_000;
 const STEP_DELAY_MS = 350;
 const CANDLE_COUNT = 1500;
@@ -101,6 +101,17 @@ async function warmBitgetFuturesCandles(): Promise<void> {
  * 미리 받아 완료봉 캐시에 채운다(주문·자격증명 없음, 실패는 조용히 넘어감).
  */
 async function warmScannerUniverse(): Promise<void> {
+  // 유니버스를 먼저 둘 다 데워 둔다. 첫 사용자 스캔이 유니버스 로드(미국 약 6초)를
+  // 뒤늦게 떠안으면 스캔 예산이 줄어 종목이 대거 누락됐다.
+  const batches = new Map<'KR' | 'US', Array<{ ticker: string }>>();
+  for (const market of ['KR', 'US'] as const) {
+    try {
+      const batch = await ScannerUniverseService.batch(market, 0, 10);
+      batches.set(market, batch.entries.slice(0, 10));
+    } catch {
+      // 유니버스 조회 실패는 조용히 넘긴다.
+    }
+  }
   // 스윙 화면은 4H 원천 + 60m 상위 맥락을 함께 읽고, 단타는 15m 하나만 읽는다.
   const targets: Array<{ market: 'KR' | 'US'; timeframe: '4H' | '60m' | '15m' }> = [
     { market: 'KR', timeframe: '4H' },
@@ -111,18 +122,13 @@ async function warmScannerUniverse(): Promise<void> {
     { market: 'US', timeframe: '15m' },
   ];
   for (const target of targets) {
-    try {
-      const batch = await ScannerUniverseService.batch(target.market, 0, 10);
-      for (const entry of batch.entries.slice(0, 10)) {
-        try {
-          await MarketDataService.getScanCandles(entry.ticker, target.timeframe as never);
-        } catch {
-          // 개별 종목 실패는 조용히 넘긴다.
-        }
-        await wait(STEP_DELAY_MS);
+    for (const entry of batches.get(target.market) ?? []) {
+      try {
+        await MarketDataService.getScanCandles(entry.ticker, target.timeframe as never);
+      } catch {
+        // 개별 종목 실패는 조용히 넘긴다.
       }
-    } catch {
-      // 유니버스 조회 실패는 조용히 넘긴다.
+      await wait(STEP_DELAY_MS);
     }
   }
 }
