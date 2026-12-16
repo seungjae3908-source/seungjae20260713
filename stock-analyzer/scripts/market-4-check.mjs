@@ -126,7 +126,7 @@ async function main() {
     } catch (error) {
       results.push({ market: check.market, label: check.label, ok: false, error: String(error).slice(0, 120) });
     }
-    await sleep(7000);
+    await sleep(13000);
   }
   const summary = {
     at: new Date().toISOString(),

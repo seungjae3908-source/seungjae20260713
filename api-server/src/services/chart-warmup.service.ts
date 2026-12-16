@@ -127,13 +127,14 @@ async function warmScannerUniverse(): Promise<void> {
     }
   }
   // 스윙 화면은 4H 원천 + 60m 상위 맥락을 함께 읽고, 단타는 15m 하나만 읽는다.
+  // US 4H 는 Yahoo 가 직접 지원하지 않아 스캔이 60m 를 받아 합산한다. 예열도 60m 만
+  // 채우면 4H 스캔이 캐시를 그대로 쓴다(4H 직접 예열은 매번 UNSUPPORTED 로 실패했다).
   const targets: Array<{ market: 'KR' | 'US'; timeframe: '4H' | '60m' | '15m' }> = [
     { market: 'KR', timeframe: '4H' },
     { market: 'KR', timeframe: '60m' },
-    { market: 'US', timeframe: '4H' },
     { market: 'US', timeframe: '60m' },
-    { market: 'KR', timeframe: '15m' },
     { market: 'US', timeframe: '15m' },
+    { market: 'KR', timeframe: '15m' },
   ];
   for (const target of targets) {
     if (yahooGateBusyForWarmup()) continue;
