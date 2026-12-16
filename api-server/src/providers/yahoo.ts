@@ -592,8 +592,15 @@ export async function getCandles(
   // Scanning current signals does not need ten years of daily or two years of
   // hourly history per symbol. Long-history chart/research callers are unchanged.
   if (options.purpose === 'scanner') {
+    // 스캐너는 지표·상위 시간봉(4H) 재구성에 필요한 만큼만 받는다. 60일치 15m(4,600봉)나
+    // 6개월치 60m(4,300봉)을 6종목 동시에 받으면 한 건이 4초 예산을 넘겨 휴장 시간대
+    // 미국주식 스캔이 통째로 비워졌다.
     if (sourceTimeframe === '1D') params.range = '1y';
-    if (sourceTimeframe === '60m' || sourceTimeframe === '1H') params.range = '6mo';
+    if (sourceTimeframe === '60m' || sourceTimeframe === '1H') params.range = '2mo';
+    if (sourceTimeframe === '30m') params.range = '30d';
+    if (sourceTimeframe === '15m') params.range = '15d';
+    if (sourceTimeframe === '5m') params.range = '15d';
+    if (sourceTimeframe === '1m') params.range = '5d';
   }
   const result = await fetchYahooChart(symbol, params, options.signal);
   const rows = normalizeYahooCandles(result);

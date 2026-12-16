@@ -13,7 +13,7 @@ test('scanner bounds history without changing long-history chart requests', asyn
   await getCandles('AAPL', '1D', { purpose: 'scanner' });
   await getCandles('AAPL', '60m', { purpose: 'scanner' });
   await getCandles('AAPL', '1D');
-  assert.deepEqual(reads.map(url => url.searchParams.get('range')), ['1y', '6mo', '10y']);
+  assert.deepEqual(reads.map(url => url.searchParams.get('range')), ['1y', '2mo', '10y']);
 });
 
 test('a fast successful chart does not start a redundant late hedge', async t => {
