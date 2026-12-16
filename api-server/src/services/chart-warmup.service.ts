@@ -128,10 +128,11 @@ async function warmScannerUniverse(): Promise<void> {
 }
 
 async function warmOnce(): Promise<void> {
+  // 신호검색기 첫 화면이 가장 무겁다(유니버스 로드 + 상위 10종목 캔들). 먼저 채운다.
+  await warmScannerUniverse();
   await warmStockCandles();
   await warmUpbitSpotCandles();
   await warmBitgetFuturesCandles();
-  await warmScannerUniverse();
 }
 
 function runtimeNodeEnv(): string | undefined {

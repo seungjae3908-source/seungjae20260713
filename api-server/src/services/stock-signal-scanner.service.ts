@@ -275,7 +275,9 @@ export const StockSignalScannerService = {
       signal: request.signal,
       deadlineMs: stockScannerScanDeadlineMs(Date.now() - startedAt),
       itemTimeoutMs: 4_000,
-      concurrency: 6,
+      // US 는 캔들·시세를 모두 Yahoo 에서 받아 종목당 2요청이다. 6이면 12요청이 동시에 몰려
+      // Yahoo 동시 상한(8)을 넘겨 뒤 요청이 예산을 넘겼다. 4로 두면 세 파로 나뉘어 안에 끝난다.
+      concurrency: request.market === 'US' ? 4 : 6,
       limit: universe.entries.length || 1,
     };
     let raw: Awaited<ReturnType<ReturnType<typeof createBoundedScannerService>['scan']>>;
