@@ -10500,7 +10500,7 @@ function getDartKey() {
   if (!key3) throw new ProviderError("NOT_CONFIGURED", "dart");
   return key3;
 }
-var SEC_USER_AGENT = process.env["SEC_USER_AGENT"] ?? "stock-analyzer support@example.com";
+var SEC_USER_AGENT = (process.env["SEC_USER_AGENT"] ?? "").trim() || "stock-analyzer support@example.com";
 function providerStatus() {
   return {
     finnhub: Boolean(process.env["FINNHUB_API_KEY"]),

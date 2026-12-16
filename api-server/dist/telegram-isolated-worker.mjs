@@ -28447,7 +28447,7 @@ var init_config = __esm({
   "src/lib/config.ts"() {
     "use strict";
     init_errors();
-    SEC_USER_AGENT = process.env["SEC_USER_AGENT"] ?? "stock-analyzer support@example.com";
+    SEC_USER_AGENT = (process.env["SEC_USER_AGENT"] ?? "").trim() || "stock-analyzer support@example.com";
   }
 });
 
