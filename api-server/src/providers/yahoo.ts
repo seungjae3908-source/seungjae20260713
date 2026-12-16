@@ -183,10 +183,21 @@ async function acquireYahooSlot(signal?: AbortSignal): Promise<void> {
 
 async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   await acquireYahooSlot(signal);
+  // 슬롯을 잡은 뒤에는 반드시 유한 시간 안에 fetch 를 끝낸다. 호출자가 signal 을 주지 않거나
+  // 소켓이 응답 없이 멈추면 finally 에 도달하지 못해 Yahoo 동시 슬롯이 영구 누수됐다(실측:
+  // active 8 고정·servedTotal 정지 → 모든 US 스캔이 큐 대기만 하다 실패).
+  const hardTimeoutController = new AbortController();
+  const hardTimeout = setTimeout(() => {
+    hardTimeoutController.abort(new Error('YAHOO_FETCH_TIMEOUT'));
+  }, YAHOO_CHART_BUDGET_MS);
+  hardTimeout.unref?.();
+  const combinedSignal = signal
+    ? AbortSignal.any([signal, hardTimeoutController.signal])
+    : hardTimeoutController.signal;
   try {
     const res = await fetch(url, {
       redirect: 'follow',
-      signal,
+      signal: combinedSignal,
       headers: {
         accept: 'application/json,text/plain,*/*',
         'accept-language': 'ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7',
@@ -201,6 +212,7 @@ async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
 
     return (await res.json()) as T;
   } finally {
+    clearTimeout(hardTimeout);
     releaseYahooSlot();
   }
 }
