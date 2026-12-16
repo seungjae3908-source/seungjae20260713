@@ -1820,7 +1820,7 @@ router.get("/:ticker/financials", async (req, res) => {
 			items: [],
 			ratios: {},
 			code: "FINANCIAL_PROVIDER_DELAY",
-			summary: "재무 데이터 제공기관의 응답이 지연되고 있습니다.",
+			summary: "재무 데이터를 지금 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.",
 		});
 	}
 });

@@ -52,6 +52,24 @@ async function loadCorpMapFromDisk(): Promise<{
   return null;
 }
 
+// corpCode.xml 의 각 <list> 블록을 독립적으로 파싱한다.
+// 과거 정규식은 전체 XML 에서 <list>…<corp_code>…<stock_code>…</list> 를 한 번에
+// 찾아, 비상장(빈 stock_code) 항목 이후부터 corp_code 와 stock_code 가 서로 다른
+// 회사로 어긋났다(실측: 000660→현대차 corp_code, 005380→다른 회사). 블록을 먼저
+// 잘라야 빈 항목이 다음 회사와 짝지어지지 않는다.
+export function parseCorpCodeXml(xml: string): Map<string, string> {
+  const byStock = new Map<string, string>();
+  const blockRe = /<list>([\s\S]*?)<\/list>/g;
+  let block: RegExpExecArray | null;
+  while ((block = blockRe.exec(xml)) !== null) {
+    const body = block[1] ?? '';
+    const corp = /<corp_code>\s*(\d+)\s*<\/corp_code>/.exec(body)?.[1];
+    const stock = /<stock_code>\s*(\d{6})\s*<\/stock_code>/.exec(body)?.[1];
+    if (corp && stock) byStock.set(stock, corp);
+  }
+  return byStock;
+}
+
 async function downloadCorpMap(): Promise<Map<string, string>> {
   const key = getDartKey();
   const buf = await fetchBuffer(`${BASE}/corpCode.xml?crtfc_key=${key}`, {
@@ -67,12 +85,7 @@ async function downloadCorpMap(): Promise<Map<string, string>> {
   } catch {
     throw new ProviderError('UPSTREAM_ERROR', 'dart', 'corpCode parse failed');
   }
-  const byStock = new Map<string, string>();
-  const re = /<list>[\s\S]*?<corp_code>(\d+)<\/corp_code>[\s\S]*?<stock_code>\s*(\d{6})\s*<\/stock_code>[\s\S]*?<\/list>/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(xml)) !== null) {
-    byStock.set(m[2], m[1]);
-  }
+  const byStock = parseCorpCodeXml(xml);
   if (byStock.size === 0) {
     throw new ProviderError('UPSTREAM_ERROR', 'dart', 'empty corp map');
   }
