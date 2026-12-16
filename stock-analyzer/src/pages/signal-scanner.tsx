@@ -976,7 +976,7 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
 
             <section className="flex items-center justify-between gap-2">
               <button type="button" disabled={cursor === 0} onClick={() => setCursor((value) => Math.max(0, value - batchSize))} className="min-h-11 rounded-xl border border-card-border px-4 text-sm font-bold disabled:opacity-40">이전</button>
-              <span className="text-xs text-muted-foreground">{cursor + 1}번째부터 · 자동 Profile</span>
+              <span className="text-xs text-muted-foreground">{cursor + 1}번째부터</span>
               <button type="button" disabled={data.universe.nextCursor == null} onClick={() => setCursor(data.universe.nextCursor ?? cursor)} className="min-h-11 rounded-xl border border-card-border px-4 text-sm font-bold disabled:opacity-40">다음</button>
             </section>
           </>
