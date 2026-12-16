@@ -1,4 +1,4 @@
-import BaseMarketDataService from './market-data.base.service';
+import BaseMarketDataService, { closedBarCacheFresh, readClosedBarCandles } from './market-data.base.service';
 import type { SearchResult, QuoteRow } from './market-data.base.service';
 import {
   getCandles as getTossCandles,
@@ -547,6 +547,28 @@ export class MarketDataService extends BaseMarketDataService {
         throw primaryError;
       }
     }
+  }
+
+  /**
+   * 스캐너 전용 캔들 조회: 완료봉 기준으로 다음 봉 마감 전까지 로컬 캐시를 재사용한다.
+   * 같은 봉 구간 안에서 반복 스캔할 때 공급자를 다시 호출하지 않아 지연·레이트리밋 오류를 줄인다.
+   * 캐시가 없거나 마지막 완료봉을 포함하지 못했으면 기존 공급자 경로로 조회한다(값을 지어내지 않음).
+   */
+  static async getScanCandles(ticker: string, timeframe: Timeframe = '1D'): Promise<Candle[]> {
+    const tfText = String(timeframe);
+    if (isBoundedKrInteractiveRequest(ticker, timeframe)) {
+      const key = `${String(ticker).trim()}:${tfText}`;
+      const hit = krInteractiveMetaCache.get(key);
+      if (hit && hit.meta.candles.length > 0
+        && (Date.now() - hit.at < KR_INTERACTIVE_META_TTL_MS || closedBarCacheFresh(hit.at, tfText))) {
+        return hit.meta.candles;
+      }
+      const meta = await getCachedKrInteractiveCandlesMeta(ticker, timeframe);
+      return meta.candles;
+    }
+    const local = await readClosedBarCandles(ticker, tfText);
+    if (local && local.length > 0) return local;
+    return this.getCandles(ticker, timeframe);
   }
 
   static async getCandles(ticker: string, timeframe: Timeframe = '1D'): Promise<Candle[]> {

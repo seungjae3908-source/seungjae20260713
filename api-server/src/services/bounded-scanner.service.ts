@@ -205,7 +205,7 @@ export class ScanRequestAbortedError extends Error {
 
 const defaultDependencies: BoundedScannerDependencies = {
   catalog: CATALOG,
-  getCandles: (ticker, timeframe) => MarketDataService.getCandles(ticker, timeframe),
+  getCandles: (ticker, timeframe) => MarketDataService.getScanCandles(ticker, timeframe),
   getQuote: (ticker) => MarketDataService.getQuote(ticker),
   getContext: (entry) => buildContext(entry),
   now: Date.now,

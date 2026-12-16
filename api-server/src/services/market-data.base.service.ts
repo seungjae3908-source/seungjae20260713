@@ -125,6 +125,20 @@ function candleCacheTtl(timeframe: string): number {
     : 12 * 60 * 60 * 1000;
 }
 
+export { closedBarCacheFresh } from '../lib/closed-bar-cache';
+
+import { closedBarCacheFresh } from '../lib/closed-bar-cache';
+
+export async function readClosedBarCandles(
+  ticker: string,
+  timeframe: string,
+  nowMs: number = Date.now(),
+): Promise<Candle[] | null> {
+  const disk = await readCandleDiskCache(ticker, timeframe);
+  if (!disk?.candles.length) return null;
+  return closedBarCacheFresh(disk.savedAt, timeframe, nowMs) ? disk.candles : null;
+}
+
 function oneMinuteDerivationSize(timeframe: string): number | null {
   const size = ({
     '3m': 3,
