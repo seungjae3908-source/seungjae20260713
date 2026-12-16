@@ -19,6 +19,7 @@ import { appendFile, mkdir, readFile, rename, writeFile, copyFile } from 'node:f
 import path from 'node:path';
 import { trainLogistic, predictProbability, modelHash, type LogisticModel } from '../research/ml-model';
 import { computePbo } from '../research/pbo';
+import { computeRegimeDiagnostics, negativeRegimes } from '../research/regime-diagnostics';
 import {
   NOISE_FEATURE_NAMES, aucScore, closedQualityCandles, deflatedSharpeProbability,
   maxDrawdownFromReturns, settleShadowTrade, shadowHorizonBars, type QualityCandle, type SignalDirection, type SignalLane,
@@ -388,7 +389,14 @@ async function actionTrain(dir: string): Promise<Record<string, unknown>> {
     }
     rows.sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
     const labeledCount = rows.length;
-    const base = { lane, labels: labeledCount };
+    const regimeDiagnostics = computeRegimeDiagnostics(rows);
+    const blockedRegimes = negativeRegimes(regimeDiagnostics);
+    const base = {
+      lane,
+      labels: labeledCount,
+      regimeDiagnostics,
+      regimeNote: '국면별 진단입니다. 표본 30건 이상에서 평균 순손익 음수·PF<1인 국면은 학습 필터를 통과할 수 없습니다.',
+    };
     if (labeledCount < GATES.minLabels) {
       laneReports[lane] = {
         ...base, verdict: 'INSUFFICIENT',
@@ -449,6 +457,10 @@ async function actionTrain(dir: string): Promise<Record<string, unknown>> {
       reasons.push(`PBO_INSUFFICIENT: ${pbo.reasons[0] ?? '표본 부족'}`);
     } else if (pbo.pbo > GATES.maxPbo) {
       reasons.push(`PBO_HIGH: ${pbo.pbo.toFixed(3)} > ${GATES.maxPbo} (${pbo.verdict})`);
+    }
+
+    for (const diag of blockedRegimes) {
+      reasons.push(`REGIME_NEGATIVE: ${diag.regime} 거래 ${diag.trades}건 평균 ${diag.avgNetPct}% · PF ${diag.profitFactor} < 1`);
     }
 
     const verdict = reasons.length === 0 ? 'PASS' : 'FAIL';
