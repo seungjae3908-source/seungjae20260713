@@ -331,8 +331,47 @@ async function getBoundedKrInteractiveCandlesMeta(
   // 아무도 기다리지 않아 unhandledRejection 이 된다. 항상 처리된 것으로 표시한다.
   void terminalDeadline.catch(() => undefined);
   let kiwoomFailure: string | null = null;
+  // 스캐너 4H 는 60분봉 캐시 합산이 정답이다(위 주석). 키움 4H 직접 요청(60분봉 2,400행)을
+  // 동시에 쏘면 같은 종목 1H 캐시 요청까지 키움 큐에 밀려 4초 아이템 예산을 넘겼다.
+  // 스캐너 purpose 에서는 1H 합산 경로를 키움 우선 결과로 사용한다.
+  const scannerAggregated4h = String(timeframe) === '4H' && options.purpose === 'scanner';
 
   const kiwoomAttempt = (async (): Promise<MarketDataCandlesMeta> => {
+    if (scannerAggregated4h) {
+      try {
+        const hourly = await getCachedKrInteractiveCandlesMeta(
+          String(ticker).trim(),
+          '1H' as Timeframe,
+          { ...options, signal: undefined },
+        );
+        if (controller.signal.aborted) throw interactiveAbortError();
+        if (hourly.provider !== 'kiwoom' || hourly.candles.length < KR_4H_FROM_1H_MIN_BARS) {
+          kiwoomFailure = `KR_4H_1H_SOURCE_UNAVAILABLE:${hourly.provider}`;
+          throw new Error(kiwoomFailure);
+        }
+        const candles = aggregateKrHourlyCandlesTo4h(hourly.candles as Candle[]);
+        if (candles.length < minimumUsefulCandles(timeframe)) {
+          kiwoomFailure = 'KR_4H_1H_AGGREGATE_INSUFFICIENT';
+          throw new Error(kiwoomFailure);
+        }
+        return {
+          candles,
+          provider: 'kiwoom',
+          fetchedAt: new Date().toISOString(),
+          evidence: {
+            completeness: hourly.evidence?.completeness ?? 'partial',
+            reason: 'AGGREGATED_FROM_1H_KIWOOM',
+            pagesFetched: hourly.evidence?.pagesFetched ?? null,
+            targetCandles: hourly.evidence?.targetCandles ?? null,
+          },
+        };
+      } catch (error) {
+        if (!kiwoomFailure) {
+          kiwoomFailure = normalizeKiwoomInteractiveFailure(error, Date.now() >= deadlineAt);
+        }
+        throw error;
+      }
+    }
     try {
       const result = await getKiwoomChartCandlesMeta(
         String(ticker).trim(),
@@ -581,7 +620,7 @@ export class MarketDataService extends BaseMarketDataService {
         && (Date.now() - hit.at < KR_INTERACTIVE_META_TTL_MS || closedBarCacheFresh(hit.at, tfText))) {
         return hit.meta.candles;
       }
-      const meta = await getCachedKrInteractiveCandlesMeta(ticker, timeframe);
+      const meta = await getCachedKrInteractiveCandlesMeta(ticker, timeframe, { purpose: 'scanner' });
       return meta.candles;
     }
     const local = await readClosedBarCandles(ticker, tfText);

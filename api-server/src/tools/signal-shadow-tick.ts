@@ -682,11 +682,11 @@ async function buildDiagnostics(dir: string): Promise<Record<string, unknown>> {
   for (const record of window) {
     if (!LANES.includes(record.lane)) continue;
     candidates[record.lane].total += 1;
+    if (record.at && Date.parse(record.at) >= dayAgo) candidates[record.lane].last24h += 1;
     if (record.pass === true) {
       candidates[record.lane].pass += 1;
       continue;
     }
-    if (record.at && Date.parse(record.at) >= dayAgo) candidates[record.lane].last24h += 0;
     for (const reason of record.reasons ?? []) {
       const code = String(reason).split(':')[0].trim();
       if (code) reasonCounts.set(code, (reasonCounts.get(code) ?? 0) + 1);

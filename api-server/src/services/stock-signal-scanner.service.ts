@@ -360,8 +360,15 @@ export const StockSignalScannerService = {
     const dataState = universe.stale ? 'stale' as const : hasUntrusted ? 'untrusted' as const : partial ? 'partial' as const : 'complete' as const;
     const completedCount = raw.completedCount;
     const actionableCount = ranking.diagnostics.sGradeCount + ranking.diagnostics.aGradeCount;
+    const staleOnly = partial
+      && raw.providerErrorCount + universe.providerErrorCount === 0
+      && raw.timeoutCount === 0
+      && raw.insufficientDataCount === 0
+      && raw.staleCount > 0;
     const baseMessage = universe.stale
-      ? `종목 마스터 제공기관이 지연되어 ${universe.source} 목록으로 ${completedCount}/${universe.entries.length}종목을 분석했습니다.`
+      ? `종목 마스터 최신 목록 대신 ${universe.source} 목록으로 ${completedCount}/${universe.entries.length}종목을 분석했습니다.`
+      : staleOnly
+        ? `정규장이 끝나 최신 봉이 없어 마지막 완료봉 기준으로 ${completedCount}/${universe.entries.length}종목을 분석했습니다.`
       : partial
         ? `일부 종목은 시장데이터를 확인하지 못해 ${completedCount}/${universe.entries.length}종목 중 확인 가능한 후보만 표시합니다.`
         : raw.dataSuccessCount === 0 && raw.insufficientDataCount > 0
