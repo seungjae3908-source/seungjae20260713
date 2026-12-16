@@ -29,6 +29,22 @@ const KR_INTERACTIVE_LIMIT_BY_TIMEFRAME: Record<string, number> = {
 function krInteractiveCandleLimit(timeframe: Timeframe): number {
   return KR_INTERACTIVE_LIMIT_BY_TIMEFRAME[String(timeframe)] ?? 300;
 }
+
+// 스캐너는 지표·상위 시간봉(1H/4H) 재구성에 필요한 만큼만 받으면 된다.
+// 480봉(8페이지)을 2.5초 예산 안에 받으려다 실패하던 KR 15m 4/10 누락을 줄인다.
+// 상위 4H 버킷 6개를 만들려면 5m는 24시간(288봉) 이상이 필요해 360봉을 쓴다.
+const KR_SCANNER_LIMIT_BY_TIMEFRAME: Record<string, number> = {
+  '5m': 360,
+  '15m': 240,
+  '30m': 240,
+  '60m': 200,
+  '1H': 200,
+  '4H': 120,
+};
+function krScannerCandleLimit(timeframe: Timeframe, options: YahooChartRequestOptions): number {
+  if (options.purpose !== 'scanner') return krInteractiveCandleLimit(timeframe);
+  return KR_SCANNER_LIMIT_BY_TIMEFRAME[String(timeframe)] ?? krInteractiveCandleLimit(timeframe);
+}
 export const APP_KR_INTRADAY_DEADLINE_MS = 2_500;
 const APP_KR_INTERACTIVE_YAHOO_HEDGE_DELAY_MS = 100;
 // 키움(정규장+시간외 봉)과 Yahoo(정규장만)가 매번 속도로 경쟁해 이기면
@@ -321,7 +337,7 @@ async function getBoundedKrInteractiveCandlesMeta(
       const result = await getKiwoomChartCandlesMeta(
         String(ticker).trim(),
         String(timeframe),
-        krInteractiveCandleLimit(timeframe),
+        krScannerCandleLimit(timeframe, options),
         {
           signal: controller.signal,
           deadlineAt,
@@ -364,7 +380,7 @@ async function getBoundedKrInteractiveCandlesMeta(
     // 경쟁에서 Yahoo 가 이기면 1H 2899봉처럼 제한보다 긴 이력을 그대로 돌려줘
     // 키움(600봉)과 응답 봉 수가 번갈아 바뀌고 차트 창이 튀었다. 두 공급자를
     // 같은 상한으로 맞춰 화면 이력을 일정하게 유지한다.
-    const limit = krInteractiveCandleLimit(timeframe);
+    const limit = krScannerCandleLimit(timeframe, options);
     const candles = rawCandles.length > limit ? rawCandles.slice(-limit) : rawCandles;
     if (candles.length < minimumUsefulCandles(timeframe)) {
       throw new Error('YAHOO_INSUFFICIENT_CANDLES');
