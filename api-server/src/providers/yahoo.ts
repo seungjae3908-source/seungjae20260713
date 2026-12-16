@@ -224,17 +224,14 @@ async function acquireYahooSlot(url: string, signal?: AbortSignal): Promise<numb
 
 async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   const leaseId = await acquireYahooSlot(url, signal);
-  // 슬롯을 잡은 뒤에는 반드시 유한 시간 안에 fetch 를 끝낸다. 호출자가 signal 을 주지 않거나
-  // 소켓이 응답 없이 멈추면 finally 에 도달하지 못해 Yahoo 동시 슬롯이 영구 누수됐다.
+  // 슬롯을 잡은 뒤에는 반드시 유한 시간 안에 반환한다. Node fetch 는 abort 신호를 받아도
+  // 큰 응답 본문 파싱 중 드물게 promise 가 정리되지 않는 사례가 있었다(실측: hard-timeout
+  // 이후 finally 미도달). 그래서 abort 와 별개로 Promise.race 로 시간을 끊고 슬롯을 반납한다.
   const hardTimeoutController = new AbortController();
-  const hardTimeout = setTimeout(() => {
-    hardTimeoutController.abort(new Error('YAHOO_FETCH_TIMEOUT'));
-  }, YAHOO_CHART_BUDGET_MS);
-  hardTimeout.unref?.();
   const combinedSignal = signal
     ? AbortSignal.any([signal, hardTimeoutController.signal])
     : hardTimeoutController.signal;
-  try {
+  const attempt = (async () => {
     const res = await fetch(url, {
       redirect: 'follow',
       signal: combinedSignal,
@@ -251,8 +248,32 @@ async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
     }
 
     return (await res.json()) as T;
+  })();
+  // race 를 먼저 떠난 attempt 의 늦은 거절이 unhandledRejection 이 되지 않게 한다.
+  attempt.catch(() => undefined);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
+  try {
+    const guard = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        const error = new Error('YAHOO_FETCH_TIMEOUT');
+        hardTimeoutController.abort(error);
+        reject(error);
+      }, YAHOO_CHART_BUDGET_MS);
+      timer.unref?.();
+      if (signal) {
+        onAbort = () => {
+          hardTimeoutController.abort(signal.reason);
+          reject(signal.reason ?? new Error('YAHOO_CHART_ABORTED'));
+        };
+        if (signal.aborted) onAbort();
+        else signal.addEventListener('abort', onAbort, { once: true });
+      }
+    });
+    return await Promise.race([attempt, guard]);
   } finally {
-    clearTimeout(hardTimeout);
+    if (timer) clearTimeout(timer);
+    if (signal && onAbort) signal.removeEventListener('abort', onAbort);
     releaseYahooSlot(leaseId);
   }
 }
