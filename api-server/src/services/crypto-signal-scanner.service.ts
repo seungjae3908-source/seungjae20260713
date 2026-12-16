@@ -30,7 +30,7 @@ const BITGET_PRODUCT_TYPE = 'USDT-FUTURES';
 export const CRYPTO_SCANNER_DEADLINE_MS = 9_000;
 const DEADLINE_MS = CRYPTO_SCANNER_DEADLINE_MS;
 const ITEM_TIMEOUT_MS = 6_000;
-const CONCURRENCY = 5;
+const CONCURRENCY = 6;
 const MAX_BATCH_SIZE = 40;
 const CACHE_TTL_MS = 5 * 60_000;
 // Process-wide start-rate guard for this Scanner's public provider traffic.
@@ -325,7 +325,17 @@ async function loadUpbitKrwMarkets(signal?: AbortSignal) {
   return listed;
 }
 
+// 현물 유니버스 티커(전 종목 시세·거래대금)는 스캔마다 250여 종목을 다시 받아
+// 수 초를 쓰고 Upbit 호출 예산도 소모한다. 마지막 완료봉 스캔이 반복될 때(예:
+// 4시장 자동 점검 13초 간격) 같은 순위·거래대금을 재사용하도록 짧게 캐시한다.
+// 부분 실패(providerErrorCount>0) 결과는 캐시하지 않는다.
+const SPOT_UNIVERSE_CACHE_TTL_MS = 15_000;
+let spotUniverseCache: { at: number; universe: CryptoUniverse } | null = null;
+
 async function defaultSpotUniverse(signal?: AbortSignal): Promise<CryptoUniverse> {
+  if (spotUniverseCache && Date.now() - spotUniverseCache.at <= SPOT_UNIVERSE_CACHE_TTL_MS) {
+    return spotUniverseCache.universe;
+  }
   const listed = await loadUpbitKrwMarkets(signal);
   const chunks: Array<typeof listed> = [];
   for (let index = 0; index < listed.length; index += 100) chunks.push(listed.slice(index, index + 100));
@@ -371,7 +381,11 @@ async function defaultSpotUniverse(signal?: AbortSignal): Promise<CryptoUniverse
     .filter((row): row is CryptoTicker => row != null)
     .sort((left, right) => right.tradingValue - left.tradingValue || left.symbol.localeCompare(right.symbol));
   if (!rows.length) throw new CryptoScannerProviderError('UPBIT_TICKERS_UNAVAILABLE');
-  return { rows, source: 'upbit-public', providerErrorCount };
+  const universe: CryptoUniverse = { rows, source: 'upbit-public', providerErrorCount };
+  if (providerErrorCount === 0) {
+    spotUniverseCache = { at: Date.now(), universe };
+  }
+  return universe;
 }
 
 async function defaultFuturesUniverse(signal?: AbortSignal): Promise<CryptoUniverse> {
@@ -1087,6 +1101,10 @@ export function createCryptoSignalScannerService(
         }
       }
       const learnedNoiseFilter = await loadLearnedSignalFilter(request.market === 'spot' ? 'SPOT' : 'FUTURES').catch(() => null);
+      // 유니버스·호가 프리페치에 쓴 시간도 전체 9초 예산에 포함한다. 그렇지 않으면
+      // 브라우저 12초 타임아웃 직전까지 응답이 밀릴 수 있다(실측 11.9초).
+      const prePoolElapsedMs = Math.max(0, providers.now() - startedAt);
+      const workDeadlineMs = Math.max(1_000, DEADLINE_MS - prePoolElapsedMs);
       const work = await runBoundedWorkPool(
         batch,
         async (ticker, _index, signal) => {
@@ -1128,7 +1146,7 @@ export function createCryptoSignalScannerService(
         },
         {
           concurrency: CONCURRENCY,
-          deadlineMs: DEADLINE_MS,
+          deadlineMs: workDeadlineMs,
           itemTimeoutMs: ITEM_TIMEOUT_MS,
           signal: request.signal,
           now: providers.now,
