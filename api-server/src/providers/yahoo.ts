@@ -115,22 +115,44 @@ function yahooSymbol(ticker: string, options: YahooChartRequestOptions = {}) {
 // QUOTE_UNAVAILABLE 가 늘었다.
 const YAHOO_MAX_CONCURRENT = 8;
 let yahooActiveRequests = 0;
-const yahooWaiters: Array<{ run: () => void }> = [];
+let yahooServedTotal = 0;
+let yahooQueueTimeoutTotal = 0;
+let yahooQueueWaitMsTotal = 0;
+const yahooWaiters: Array<{ run: () => void; queuedAt: number }> = [];
+
+/** 운영 진단용: Yahoo 동시 요청 게이트 상태. 값이 새면 active·waiting 이 계속 0이 아니게 된다. */
+export function yahooGateSnapshot(): {
+  active: number; waiting: number; max: number; servedTotal: number; queueTimeouts: number; avgQueueWaitMs: number;
+} {
+  return {
+    active: yahooActiveRequests,
+    waiting: yahooWaiters.length,
+    max: YAHOO_MAX_CONCURRENT,
+    servedTotal: yahooServedTotal,
+    queueTimeouts: yahooQueueTimeoutTotal,
+    avgQueueWaitMs: yahooServedTotal > 0 ? Math.round(yahooQueueWaitMsTotal / yahooServedTotal) : 0,
+  };
+}
 
 function releaseYahooSlot(): void {
   yahooActiveRequests = Math.max(0, yahooActiveRequests - 1);
+  yahooServedTotal += 1;
   const next = yahooWaiters.shift();
-  if (next) next.run();
+  if (next) {
+    yahooQueueWaitMsTotal += Math.max(0, Date.now() - next.queuedAt);
+    next.run();
+  }
 }
 
 async function acquireYahooSlot(signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) throw signal.reason ?? new Error('YAHOO_CHART_ABORTED');
-  if (yahooActiveRequests < YAHOO_MAX_CONCURRENT) {
+  if (yahooActiveRequests < YAHOO_MAX_CONCURRENT && yahooWaiters.length === 0) {
     yahooActiveRequests += 1;
     return;
   }
   await new Promise<void>((resolve, reject) => {
     const waiter = {
+      queuedAt: Date.now(),
       run: () => {
         cleanup();
         yahooActiveRequests += 1;
@@ -150,6 +172,7 @@ async function acquireYahooSlot(signal?: AbortSignal): Promise<void> {
     // 신호가 없는 호출자는 큐에서 영원히 기다리지 않도록 호출자 예산과 같은 상한을 둔다.
     const timeout = setTimeout(() => {
       cleanup();
+      yahooQueueTimeoutTotal += 1;
       reject(new Error('YAHOO_QUEUE_TIMEOUT'));
     }, YAHOO_CHART_BUDGET_MS);
     timeout.unref?.();

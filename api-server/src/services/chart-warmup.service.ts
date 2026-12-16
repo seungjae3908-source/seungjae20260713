@@ -141,6 +141,8 @@ async function warmOnce(): Promise<void> {
   await warmBitgetFuturesCandles();
 }
 
+let lastWarmDoneAt = 0;
+
 function runtimeNodeEnv(): string | undefined {
   // build.mjs 가 `process.env.NODE_ENV` 를 빌드 시점 값으로 치환하므로 구조 분해로 읽는다.
   return (({ NODE_ENV }) => NODE_ENV)(process.env);
@@ -156,9 +158,17 @@ export function startChartWarmup(): void {
   const run = () => {
     if (running) return;
     running = true;
+    const startedAt = Date.now();
     void warmOnce()
       .catch(() => undefined)
-      .finally(() => { running = false; });
+      .finally(() => {
+        running = false;
+        lastWarmDoneAt = Date.now();
+        // 75초 간격보다 오래 걸리면 백그라운드 Yahoo 호출이 끊이지 않아 스캔 예산을 잡아먹는다.
+        if (lastWarmDoneAt - startedAt > WARMUP_INTERVAL_MS) {
+          console.warn('[chart-warmup] slow-cycle', { ms: lastWarmDoneAt - startedAt });
+        }
+      });
   };
 
   const first = setTimeout(run, FIRST_WARMUP_DELAY_MS);

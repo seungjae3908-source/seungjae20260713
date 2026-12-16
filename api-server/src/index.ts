@@ -39,6 +39,7 @@ import {
 } from './lib/api-bind-host';
 import { readRuntimeDeploymentIdentity } from './lib/deployment-identity';
 import { processWideProviderAdmission } from './lib/provider-admission-control';
+import { yahooGateSnapshot } from './providers/yahoo';
 import {
   FRONTEND_REVALIDATE_CACHE_CONTROL,
   setFrontendStaticCacheHeaders,
@@ -207,7 +208,11 @@ app.get('/api/health', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store, max-age=0');
   const payload = { ...healthPayload('/api/health'), learningPipeline: await readLearningPipeline() };
   if (req.query.diagnostics === '1') {
-    res.json({ ...payload, providerAdmission: processWideProviderAdmission.snapshot() });
+    res.json({
+      ...payload,
+      providerAdmission: processWideProviderAdmission.snapshot(),
+      yahooGate: yahooGateSnapshot(),
+    });
     return;
   }
   res.json(payload);
