@@ -129,8 +129,9 @@ function dedupe(entries: ScannerUniverseEntry[]): ScannerUniverseEntry[] {
   const rankOf = (entry: ScannerUniverseEntry) =>
     catalogRank.get(`${entry.market}:${entry.ticker.toUpperCase()}`) ?? Number.POSITIVE_INFINITY;
   return [...rows.values()].sort((left, right) => {
-    const rankDiff = rankOf(left) - rankOf(right);
-    if (rankDiff !== 0 && Number.isFinite(rankDiff)) return rankDiff;
+    const leftRank = rankOf(left);
+    const rightRank = rankOf(right);
+    if (leftRank !== rightRank) return leftRank < rightRank ? -1 : 1;
     return left.ticker.localeCompare(right.ticker);
   });
 }
