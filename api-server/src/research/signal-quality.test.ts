@@ -169,3 +169,13 @@ test('지평: 5분봉 2시간, 15분봉 4시간, 1시간봉 6시간', () => {
   assert.equal(shadowHorizonBars('15m'), 16);
   assert.equal(shadowHorizonBars('1H'), 6);
 });
+
+test('키움 압축 시각(20261201094500, KST)을 완료봉 판정에 사용할 수 있다', async () => {
+  const { candleTimestampMs } = await import('./signal-quality');
+  const ms = candleTimestampMs('20261201094500');
+  assert.equal(new Date(ms!).toISOString(), '2026-12-01T00:45:00.000Z');
+  assert.equal(candleTimestampMs('20261201'), Date.parse('2026-12-01T00:00:00+09:00'));
+  const candles = [{ ts: '20261201094500', open: 1, high: 1, low: 1, close: 1, volume: 1 }];
+  const now = Date.parse('2026-12-01T01:00:00Z');
+  assert.equal(closedQualityCandles(candles, '15m', now).length, 1);
+});

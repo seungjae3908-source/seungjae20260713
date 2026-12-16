@@ -110,14 +110,28 @@ export function shadowHorizonBars(timeframe: string): number {
   return Math.max(1, Math.min(48, bars));
 }
 
-function candleTsMs(candle: QualityCandle): number | null {
-  const raw = candle.ts ?? candle.time ?? null;
-  if (typeof raw === 'number') return raw < 1e12 ? raw * 1000 : raw;
-  if (typeof raw === 'string') {
-    const ms = Date.parse(raw);
+// 키움 등 국내 공급자는 시각을 "20261201094500"(KST) 같은 압축 문자열로 준다.
+// Date.parse 로는 NaN 이 되어 완료봉 판정·상위 시간봉 추세가 통째로 0이 됐다.
+export function candleTimestampMs(value: unknown): number | null {
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value) || value <= 0) return null;
+    return value < 1e12 ? value * 1000 : value;
+  }
+  if (typeof value !== 'string') return null;
+  const text = value.trim();
+  if (/^(?:\d{8}|\d{14})$/.test(text)) {
+    const hour = text.length === 14 ? text.slice(8, 10) : '00';
+    const minute = text.length === 14 ? text.slice(10, 12) : '00';
+    const second = text.length === 14 ? text.slice(12, 14) : '00';
+    const ms = Date.parse(`${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6, 8)}T${hour}:${minute}:${second}+09:00`);
     return Number.isFinite(ms) ? ms : null;
   }
-  return null;
+  const ms = Date.parse(text);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function candleTsMs(candle: QualityCandle): number | null {
+  return candleTimestampMs(candle.ts ?? candle.time ?? null);
 }
 
 /** 진행 중(미확정) 봉을 버린다. 결산·판정은 완료봉만 본다. */

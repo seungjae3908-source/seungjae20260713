@@ -21,7 +21,7 @@ import { trainLogistic, predictProbability, modelHash, type LogisticModel } from
 import { computePbo } from '../research/pbo';
 import { computeRegimeDiagnostics, negativeRegimes } from '../research/regime-diagnostics';
 import {
-  NOISE_FEATURE_NAMES, aucScore, closedQualityCandles, deflatedSharpeProbability,
+  NOISE_FEATURE_NAMES, aucScore, candleTimestampMs, closedQualityCandles, deflatedSharpeProbability,
   maxDrawdownFromReturns, settleShadowTrade, shadowHorizonBars, type QualityCandle, type SignalDirection, type SignalLane,
 } from '../research/signal-quality';
 
@@ -122,7 +122,7 @@ function normalizeCandles(payload: unknown): QualityCandle[] {
   for (const raw of rows) {
     const row = raw as Record<string, unknown>;
     const stamp = row.time ?? row.ts ?? row.candleTime ?? row.openTime ?? row.timestamp;
-    const ms = typeof stamp === 'number' ? (stamp < 1e12 ? stamp * 1000 : stamp) : typeof stamp === 'string' ? Date.parse(stamp) : Number.NaN;
+    const ms = candleTimestampMs(stamp) ?? Number.NaN;
     const open = Number(row.open); const high = Number(row.high);
     const low = Number(row.low); const close = Number(row.close);
     const volume = Number(row.volume ?? row.baseVolume ?? 0);
