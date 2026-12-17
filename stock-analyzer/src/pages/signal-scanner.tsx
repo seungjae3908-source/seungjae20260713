@@ -63,6 +63,41 @@ function viewMarket(view: ScannerView): FrontendScannerMarket {
   return VIEWS.find((item) => item.value === view)?.market ?? 'KR_STOCK';
 }
 
+// 409(동일 조건 분석 진행 중)·429(동시성/분당 한도)·502(공급자 불안정)는 사용자 실패가 아니라
+// 잠시 기다리면 풀리는 상태다. 캐시가 없는 첫 조회에서도 '검색 실패'로 보이지 않게 자동 재시도한다.
+function scannerRetryable(error: SignalScannerRequestError): boolean {
+  return error.status === 409 || error.status === 429 || error.status === 502;
+}
+
+function scannerRetryLimit(error: SignalScannerRequestError): number {
+  if (error.status === 409) return 8;
+  return 2;
+}
+
+function scannerRetryDelayMs(error: SignalScannerRequestError, attempt: number): number {
+  if (error.status === 409) return 1200 + attempt * 400;
+  const hint = error.retryAfterSeconds ?? (error.status === 429 ? 3 : 2);
+  return Math.min(25_000, Math.max(1, hint) * 1_000);
+}
+
+function sleepAbortable(ms: number, signal: AbortSignal): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve(false);
+      return;
+    }
+    const onAbort = () => {
+      window.clearTimeout(timer);
+      resolve(false);
+    };
+    const timer = window.setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve(true);
+    }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 function requestErrorMessage(error: unknown): string {
   if (error instanceof SignalScannerRequestError) {
     if (error.status === 401) return '로그인이 만료됐습니다. 다시 로그인한 뒤 재시도해 주세요.';
@@ -692,6 +727,7 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
   const [errorMessage, setErrorMessage] = useState('');
   const latestSequence = useRef(0);
   const lastGeneratedAt = useRef<string | null>(null);
+  const lastRefreshAt = useRef(0);
   const displayedRequestKey = useRef<string | null>(null);
 
   const market = viewMarket(view);
@@ -786,46 +822,74 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
     latestSequence.current = sequence;
     if (displayedRequestKey.current !== requestKey) setStatus('loading');
     setErrorMessage('');
-    void fetchSignalScanner(request, controller.signal, { gradeOnly: false })
-      .then((result) => {
-        if (controller.signal.aborted || latestSequence.current !== sequence) return;
-        if (lastGeneratedAt.current && new Date(result.generatedAt) < new Date(lastGeneratedAt.current)) return;
-        lastGeneratedAt.current = result.generatedAt;
-        displayedRequestKey.current = requestKey;
-        resultCacheRemember(requestKey, result);
-        setData(result);
-        setErrorMessage(result.refreshIssue?.message ?? '');
-        setStatus(
-          result.execution.partial || result.dataState === 'partial' || result.dataState === 'stale' || result.dataState === 'untrusted'
-            ? 'partial'
-            : result.cards.length === 0 ? 'empty' : 'success',
-        );
-      })
-      .catch((error: unknown) => {
-        if (latestSequence.current !== sequence) return;
-        if (controller.signal.aborted) {
-          if (displayedRequestKey.current !== requestKey) setStatus('cancelled');
+    lastRefreshAt.current = Date.now();
+    const applyResult = (result: Awaited<ReturnType<typeof fetchSignalScanner>>) => {
+      if (controller.signal.aborted || latestSequence.current !== sequence) return;
+      if (lastGeneratedAt.current && new Date(result.generatedAt) < new Date(lastGeneratedAt.current)) return;
+      lastGeneratedAt.current = result.generatedAt;
+      displayedRequestKey.current = requestKey;
+      resultCacheRemember(requestKey, result);
+      setData(result);
+      setErrorMessage(result.refreshIssue?.message ?? '');
+      setStatus(
+        result.execution.partial || result.dataState === 'partial' || result.dataState === 'stale' || result.dataState === 'untrusted'
+          ? 'partial'
+          : result.cards.length === 0 ? 'empty' : 'success',
+      );
+    };
+    const applyFailure = (error: unknown) => {
+      if (latestSequence.current !== sequence) return;
+      if (controller.signal.aborted) {
+        if (displayedRequestKey.current !== requestKey) setStatus('cancelled');
+        return;
+      }
+      const message = requestErrorMessage(error);
+      setErrorMessage(message);
+      if (dataRef.current && displayedRequestKey.current === requestKey) {
+        setStatus('partial');
+        return;
+      }
+      setStatus('error');
+    };
+    const run = async () => {
+      let attempt = 0;
+      for (;;) {
+        try {
+          const result = await fetchSignalScanner(request, controller.signal, { gradeOnly: false });
+          applyResult(result);
+          return;
+        } catch (error: unknown) {
+          if (latestSequence.current !== sequence) return;
+          if (controller.signal.aborted) {
+            applyFailure(error);
+            return;
+          }
+          if (error instanceof SignalScannerRequestError && scannerRetryable(error) && attempt < scannerRetryLimit(error)) {
+            const delay = scannerRetryDelayMs(error, attempt);
+            attempt += 1;
+            const waited = await sleepAbortable(delay, controller.signal);
+            if (!waited || latestSequence.current !== sequence) return;
+            continue;
+          }
+          applyFailure(error);
           return;
         }
-        const message = requestErrorMessage(error);
-        setErrorMessage(message);
-        if (dataRef.current && displayedRequestKey.current === requestKey) {
-          setStatus('partial');
-          return;
-        }
-        setStatus('error');
-      });
+      }
+    };
+    void run();
     return () => controller.abort();
   }, [request, requestKey, refreshToken]);
 
   useEffect(() => {
     const refreshWhenVisible = () => {
-      if (document.visibilityState === 'visible') setRefreshToken((value) => value + 1);
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - lastRefreshAt.current < 15_000) return;
+      setRefreshToken((value) => value + 1);
     };
     document.addEventListener('visibilitychange', refreshWhenVisible);
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') setRefreshToken((value) => value + 1);
-    }, 30_000);
+    }, 60_000);
     return () => {
       document.removeEventListener('visibilitychange', refreshWhenVisible);
       window.clearInterval(timer);
