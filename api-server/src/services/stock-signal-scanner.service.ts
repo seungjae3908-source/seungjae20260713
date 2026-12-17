@@ -214,7 +214,7 @@ function boundedCompatibilityTimeframe(timeframe: string): Timeframe {
  * before it could return partial results and every slow scan would surface as
  * a bare timeout.
  */
-export const STOCK_SCANNER_ROUTE_BUDGET_MS = 8_000;
+export const STOCK_SCANNER_ROUTE_BUDGET_MS = 10_000;
 /** Ranking, lifecycle and JSON serialisation after the scan and enrichment. */
 export const STOCK_SCANNER_POSTPROCESS_RESERVE_MS = 300;
 /** Upper bound for news/disclosure enrichment after the scan. */
