@@ -14,6 +14,7 @@ import { getUsUniverse } from '../providers/us-universe';
 import { getKrUniverse } from '../providers/krx';
 import * as yahoo from '../providers/yahoo';
 import * as naver from '../providers/naver';
+import * as cnbc from '../providers/cnbc';
 import { computeScores } from '../sample/scores';
 import { scoreToRating } from '../sample/rating';
 import { cached, TTL } from '../lib/cache';
@@ -59,6 +60,42 @@ const SUMMARY_DEFS: {
   { key: 'oil', label: '유가(WTI)', symbol: 'CL=F', unit: 'usd' },
 ];
 
+/**
+ * 지수 대체 공급자. Yahoo 가 429 로 막히면(실측 2026-12-18) 국내 지수는 네이버 polling,
+ * 미국 지수는 CNBC 시세로 받는다. 둘 다 없으면 기존처럼 ok:false 를 돌려준다(값을 지어내지 않음).
+ */
+// 대체 공급자 하나가 지연돼도 지수 요약 전체가 멈추지 않도록 항목별 상한을 둔다.
+const FALLBACK_INDEX_TIMEOUT_MS = 3_500;
+
+async function fallbackIndexQuote(
+  def: (typeof SUMMARY_DEFS)[number],
+): Promise<{ price: number; changePercent: number; spark: number[] } | null> {
+  const work = (async () => {
+    if (def.key === 'kospi' || def.key === 'kosdaq') {
+      const q = await naver.getIndexQuote(def.key.toUpperCase());
+      if (q.price > 0) return { price: q.price, changePercent: q.changePercent, spark: [] };
+    }
+    if (['nasdaq', 'dow', 'sp500', 'russell'].includes(def.key)) {
+      const q = await cnbc.getIndexQuote(def.symbol);
+      if (q.price > 0) return { price: q.price, changePercent: q.changePercent, spark: [] };
+    }
+    return null;
+  })();
+  work.catch(() => undefined);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const guard = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), FALLBACK_INDEX_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([work, guard]);
+  } catch {
+    // 대체 공급자도 실패하면 다음 단계(ok:false)로 간다.
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function getMarketSummary(): Promise<SummaryItem[]> {
   return Promise.all(
     SUMMARY_DEFS.map(async (d) => {
@@ -74,6 +111,18 @@ async function getMarketSummary(): Promise<SummaryItem[]> {
           ok: true,
         };
       } catch {
+        const fallback = await fallbackIndexQuote(d);
+        if (fallback) {
+          return {
+            key: d.key,
+            label: d.label,
+            price: fallback.price,
+            changePercent: fallback.changePercent,
+            spark: fallback.spark,
+            unit: d.unit,
+            ok: true,
+          };
+        }
         return {
           key: d.key,
           label: d.label,

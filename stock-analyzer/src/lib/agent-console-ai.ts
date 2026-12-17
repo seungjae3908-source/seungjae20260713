@@ -77,6 +77,14 @@ export function explanationSignature(input: {
 }
 
 /** 모델에 보내는 메시지 — 사실(숫자)만 넣고 해설만 요청한다. */
+/** /api/ai/chat 서버가 허용하는 시간봉(ai-chat.service.ts cleanContext와 동일). */
+const AI_CHAT_CONTEXT_TIMEFRAMES = new Set(['1m', '3m', '5m', '15m', '30m', '60m', '1H', '4H', '1D']);
+
+/** 서버 허용 시간봉만 전달하고, 월봉(1M)·주봉(1W)·전체(ALL) 등은 보내지 않는다. */
+export function aiChatContextTimeframe(timeframe: string): string | undefined {
+  return AI_CHAT_CONTEXT_TIMEFRAMES.has(timeframe) ? timeframe : undefined;
+}
+
 export function buildExplanationMessage(input: {
   market: AnalysisMarket;
   symbol: string;
@@ -179,6 +187,9 @@ export async function fetchAgentExplanation(input: {
   lastRequestAt.set(key, Date.now());
 
   try {
+    // 서버(/api/ai/chat)는 1m~1D만 받는다. 월봉(1M)·주봉(1W) 등 차트 전용 시간봉을
+    // 그대로 보내면 400(AI_CHAT_INVALID_CONTEXT)이 나므로, 시간봉만 비워 보낸다.
+    const contextTimeframe = aiChatContextTimeframe(input.timeframe);
     const response = await authorizedFetch('/api/ai/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -189,7 +200,7 @@ export async function fetchAgentExplanation(input: {
           symbol: input.symbol,
           displayName: input.displayName,
           ticker: input.symbol,
-          timeframe: input.timeframe,
+          ...(contextTimeframe ? { timeframe: contextTimeframe } : {}),
         },
       }),
       signal: input.signal,

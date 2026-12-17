@@ -117,6 +117,53 @@ const YAHOO_MAX_CONCURRENT = 8;
 // 슬롯은 임대(lease)로 관리한다. fetch 가 abort 신호에도 정리되지 않는 경우가 있어
 // (실측: active 8 고정·servedTotal 정지) 임대 만료 시간이 지난 슬롯은 강제 회수한다.
 const YAHOO_SLOT_LEASE_MAX_MS = 3_500;
+// 429 회로차단: Yahoo 가 IP 단위로 거절하기 시작하면(실측 2026-12-18 전 지수·시세 429)
+// 요청을 계속 보내도 대기만 길어지고 큐가 막힌다. 429 를 보면 잠시 Yahoo 를 건너뛰어
+// 호출자가 CNBC·네이버 등 대체 공급자로 즉시 넘어가게 한다. 성공하면 즉시 해제한다.
+const YAHOO_COOLDOWN_BASE_MS = Math.max(0, Number(process.env.YAHOO_COOLDOWN_BASE_MS || 20_000));
+const YAHOO_COOLDOWN_MAX_MS = Math.max(
+  YAHOO_COOLDOWN_BASE_MS,
+  Number(process.env.YAHOO_COOLDOWN_MAX_MS || 300_000),
+);
+let yahooCooldownUntil = 0;
+let yahooCooldownStep = 0;
+let yahooRateLimitTotal = 0;
+
+function yahooInCooldown(now = Date.now()): boolean {
+  return now < yahooCooldownUntil;
+}
+
+function noteYahooRateLimit(now = Date.now()): void {
+  yahooCooldownStep = Math.min(yahooCooldownStep + 1, 5);
+  const waitMs = Math.min(
+    YAHOO_COOLDOWN_MAX_MS,
+    YAHOO_COOLDOWN_BASE_MS * 2 ** (yahooCooldownStep - 1),
+  );
+  yahooCooldownUntil = Math.max(yahooCooldownUntil, now + waitMs);
+  yahooRateLimitTotal += 1;
+}
+
+function noteYahooSuccess(): void {
+  yahooCooldownStep = 0;
+  yahooCooldownUntil = 0;
+}
+
+/** 운영 진단용: 429 회로차단 상태. */
+export function yahooCooldownSnapshot(): {
+  active: boolean;
+  remainingMs: number;
+  step: number;
+  rateLimitTotal: number;
+} {
+  const now = Date.now();
+  return {
+    active: yahooInCooldown(now),
+    remainingMs: Math.max(0, yahooCooldownUntil - now),
+    step: yahooCooldownStep,
+    rateLimitTotal: yahooRateLimitTotal,
+  };
+}
+
 let yahooLeaseSeq = 0;
 let yahooServedTotal = 0;
 let yahooQueueTimeoutTotal = 0;
@@ -223,6 +270,9 @@ async function acquireYahooSlot(url: string, signal?: AbortSignal): Promise<numb
 }
 
 async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+  if (yahooInCooldown()) {
+    throw new Error('YAHOO_RATE_LIMIT_COOLDOWN');
+  }
   const leaseId = await acquireYahooSlot(url, signal);
   // 슬롯을 잡은 뒤에는 반드시 유한 시간 안에 반환한다. Node fetch 는 abort 신호를 받아도
   // 큰 응답 본문 파싱 중 드물게 promise 가 정리되지 않는 사례가 있었다(실측: hard-timeout
@@ -243,11 +293,18 @@ async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
       },
     });
 
+    if (res.status === 429) {
+      noteYahooRateLimit();
+      throw new Error('YAHOO_CHART_HTTP_429');
+    }
+
     if (!res.ok) {
       throw new Error(`YAHOO_CHART_HTTP_${res.status}`);
     }
 
-    return (await res.json()) as T;
+    const parsed = (await res.json()) as T;
+    noteYahooSuccess();
+    return parsed;
   })();
   // race 를 먼저 떠난 attempt 의 늦은 거절이 unhandledRejection 이 되지 않게 한다.
   attempt.catch(() => undefined);

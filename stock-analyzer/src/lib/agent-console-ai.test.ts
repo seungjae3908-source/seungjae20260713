@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  aiChatContextTimeframe,
   deterministicTrendLine,
   explanationRefreshBucket,
   reconcileExplanationLines,
@@ -25,6 +26,14 @@ function summary(trend: ChartBoardSummary['trend'], signal: ChartBoardSummary['s
     closedCandles: 600,
   };
 }
+
+test('aiChatContextTimeframe: 서버가 받는 시간봉만 보내고 월봉·전체는 비운다', () => {
+  assert.equal(aiChatContextTimeframe('1H'), '1H');
+  assert.equal(aiChatContextTimeframe('1D'), '1D');
+  assert.equal(aiChatContextTimeframe('1M'), undefined);
+  assert.equal(aiChatContextTimeframe('1W'), undefined);
+  assert.equal(aiChatContextTimeframe('ALL'), undefined);
+});
 
 test('explanationRefreshBucket: 모든 시간봉이 1분마다 새 구간을 만든다', () => {
   const base = 1_800_000_000_000;

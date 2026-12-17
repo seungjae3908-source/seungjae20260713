@@ -131,42 +131,66 @@ export const NAVER_QUOTE_ATTEMPT_TIMEOUT_MS = 2_000;
 export const NAVER_BATCH_TIMEOUT_MS = 4_000;
 export const NAVER_BATCH_CHUNK_SIZE = 250;
 
-async function fetchJson<T>(url: string, timeoutMs = NAVER_HTTP_TIMEOUT_MS): Promise<T> {
-  const res = await fetch(url, {
-    signal: AbortSignal.timeout(timeoutMs),
-    headers: {
-      accept: 'application/json,text/plain,*/*',
-      'accept-language': 'ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7',
-      'user-agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36',
-      referer: 'https://finance.naver.com/',
-    },
+// AbortSignal.timeout()은 abort 이후에도 fetch/본문 읽기 프로미스가 정리되지 않는
+// 사례가 있어(실측 12/18: Naver 지수 폴백이 끝나지 않아 /api/market/home 이 영구 대기),
+// Yahoo·Supabase 와 같이 Promise.race 기반 하드 상한을 둔다.
+async function runBoundedFetch<T>(
+  url: string,
+  timeoutMs: number,
+  headers: Record<string, string>,
+  read: (res: Response) => Promise<T>,
+): Promise<T> {
+  const controller = new AbortController();
+  const attempt = (async () => {
+    const res = await fetch(url, { signal: controller.signal, headers });
+    return await read(res);
+  })();
+  attempt.catch(() => undefined);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const guard = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      const error = new Error('NAVER_FETCH_TIMEOUT');
+      controller.abort(error);
+      reject(error);
+    }, timeoutMs);
   });
-
-  if (!res.ok) {
-    throw new Error(`NAVER_HTTP_${res.status}`);
+  try {
+    return await Promise.race([attempt, guard]);
+  } finally {
+    if (timer) clearTimeout(timer);
   }
+}
 
-  return (await res.json()) as T;
+const NAVER_JSON_HEADERS = {
+  accept: 'application/json,text/plain,*/*',
+  'accept-language': 'ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7',
+  'user-agent':
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36',
+  referer: 'https://finance.naver.com/',
+};
+
+async function fetchJson<T>(url: string, timeoutMs = NAVER_HTTP_TIMEOUT_MS): Promise<T> {
+  return await runBoundedFetch<T>(url, timeoutMs, NAVER_JSON_HEADERS, async (res) => {
+    if (!res.ok) {
+      throw new Error(`NAVER_HTTP_${res.status}`);
+    }
+    return (await res.json()) as T;
+  });
 }
 
 async function fetchText(url: string, timeoutMs = NAVER_HTTP_TIMEOUT_MS): Promise<string> {
-  const res = await fetch(url, {
-    signal: AbortSignal.timeout(timeoutMs),
-    headers: {
-      accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      'accept-language': 'ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7',
-      'user-agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36',
-      referer: 'https://finance.naver.com/',
-    },
+  return await runBoundedFetch<string>(url, timeoutMs, {
+    accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'accept-language': 'ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7',
+    'user-agent':
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36',
+    referer: 'https://finance.naver.com/',
+  }, async (res) => {
+    if (!res.ok) {
+      throw new Error(`NAVER_HTML_HTTP_${res.status}`);
+    }
+    return await res.text();
   });
-
-  if (!res.ok) {
-    throw new Error(`NAVER_HTML_HTTP_${res.status}`);
-  }
-
-  return await res.text();
 }
 
 function stripHtml(value: string) {
@@ -563,4 +587,80 @@ export async function getRatios(
   }
 
   return { eps, per, pbr, bps };
+}
+/**
+ * 국내 지수(코스피·코스닥) 현재값. Yahoo 지수 차트가 429로 거절될 때의 대체 공급자다.
+ * polling API 는 장 마감 후에도 그날 종가와 등락률을 그대로 준다(CLOSE 상태).
+ */
+export type NaverIndexQuote = {
+  name: string;
+  price: number;
+  changeAmount: number;
+  changePercent: number;
+  updatedAt: string;
+  marketStatus: string;
+};
+
+export async function getIndexQuote(indexCode: string): Promise<NaverIndexQuote> {
+  const code = String(indexCode ?? '').trim().toUpperCase();
+  if (code !== 'KOSPI' && code !== 'KOSDAQ') {
+    throw new Error(`NAVER_INDEX_UNSUPPORTED:${code}`);
+  }
+  const data = await fetchJson<any>(
+    `https://polling.finance.naver.com/api/realtime/domestic/index/${code}`,
+    NAVER_QUOTE_ATTEMPT_TIMEOUT_MS,
+  );
+  const item = data?.datas?.[0];
+  if (!item) throw new Error(`NAVER_INDEX_EMPTY:${code}`);
+  const price = safeNumber(item.closePrice);
+  if (!(price > 0)) throw new Error(`NAVER_INDEX_NO_PRICE:${code}`);
+  return {
+    name: String(item.stockName ?? code),
+    price,
+    changeAmount: safeNumber(item.compareToPreviousClosePrice),
+    changePercent: safeNumber(item.fluctuationsRatio),
+    updatedAt: String(item.localTradedAt ?? new Date().toISOString()),
+    marketStatus: String(item.marketStatus ?? ''),
+  };
+}
+
+/**
+ * 국내주식 분봉(1분 원천) → 요청 시간봉으로 합산. 키움 차트와 Yahoo 가 모두 실패할 때의 3차 폴백.
+ * 분봉 API 는 최근 며칠(최대 약 1개월)만 제공하므로 지표용으로는 짧다. 값이 없으면 던진다.
+ */
+export async function getIntradayCandles(
+  entryOrTicker: CatalogEntry | string,
+  timeframe: string,
+): Promise<Candle[]> {
+  const ticker = getTickerFromEntry(entryOrTicker);
+  const code = normalizeKrCode(ticker);
+  if (!isKrTicker(code)) throw new Error(`NAVER_ONLY_SUPPORTS_KR_TICKER:${ticker}`);
+  const minutes = ({ '1m': 1, '3m': 3, '5m': 5, '15m': 15, '30m': 30, '60m': 60, '1H': 60 } as Record<string, number>)[String(timeframe ?? '')];
+  if (!minutes) throw new Error(`NAVER_INTRADAY_UNSUPPORTED_TIMEFRAME:${timeframe}`);
+  const now = new Date();
+  const fmt = (d: Date) =>
+    `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`;
+  const start = new Date(now.getTime() - 6 * 24 * 3600_000);
+  const url = `https://api.stock.naver.com/chart/domestic/item/${code}/minute?startTime=${fmt(start)}&endTime=${fmt(now)}`;
+  const data = await fetchJson<any>(url);
+  const rows: any[] = Array.isArray(data) ? data : data?.data ?? [];
+  const minuteCandles: Candle[] = rows
+    .map((row) => {
+      const raw = String(row.localDateTime ?? '');
+      if (!/^\d{14}$/.test(raw)) return null;
+      const iso = `${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}T${raw.slice(8, 10)}:${raw.slice(10, 12)}:00+09:00`;
+      return {
+        time: new Date(iso).toISOString(),
+        open: safeNumber(row.openPrice),
+        high: safeNumber(row.highPrice),
+        low: safeNumber(row.lowPrice),
+        close: safeNumber(row.currentPrice),
+        volume: safeNumber(row.accumulatedTradingVolume),
+      } as Candle;
+    })
+    .filter((row): row is Candle => row !== null && row.close > 0)
+    .sort((a, b) => String(a.time).localeCompare(String(b.time)));
+  if (!minuteCandles.length) throw new Error(`NAVER_INTRADAY_EMPTY:${code}`);
+  const { aggregateMinuteCandles } = await import('./cnbc');
+  return aggregateMinuteCandles(minuteCandles, minutes);
 }

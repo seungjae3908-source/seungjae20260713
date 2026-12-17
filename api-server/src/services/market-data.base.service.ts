@@ -16,6 +16,7 @@ import { computeScores } from '../sample/scores';
 import { scoreToRating } from '../sample/rating';
 import * as yahoo from '../providers/yahoo';
 import * as naver from '../providers/naver';
+import * as cnbc from '../providers/cnbc';
 import * as finnhub from '../providers/finnhub';
 import { getKrUniverse } from '../providers/krx';
 import { providerStatus } from '../lib/config';
@@ -803,6 +804,8 @@ async function tryQuoteProvider(
     attempts.push(() => yahoo.getQuote(entry));
   } else {
     attempts.push(() => yahoo.getQuote(entry));
+    // Yahoo 429 회로차단 중에도 미국주식 시세가 비지 않도록 CNBC 2차 공급자를 붙인다.
+    attempts.push(() => cnbc.getQuote(entry));
     if (providers.finnhub) attempts.push(() => finnhub.getQuote(entry));
   }
 
@@ -874,10 +877,16 @@ async function tryCandlesProvider(
   const attempts: Array<{ name: string; run: () => Promise<unknown> }> =
     marketValue === 'KR'
       ? [
-		  ...(!intraday ? [{ name: 'naver', run: () => naver.getCandles(entry) }] : []),
+		  ...(!intraday
+            ? [{ name: 'naver', run: () => naver.getCandles(entry) }]
+            : [{ name: 'naver-intraday', run: () => naver.getIntradayCandles(entry, timeframeText) }]),
           { name: 'yahoo', run: () => yahoo.getCandles(entry, String(timeframe)) },
         ]
-      : [{ name: 'yahoo', run: () => yahoo.getCandles(entry, String(timeframe)) }];
+      : [
+          { name: 'yahoo', run: () => yahoo.getCandles(entry, String(timeframe)) },
+          // Yahoo 429 회로차단 중 미국주식 캔들 폴백(1분봉 5거래일 → 시간봉 합산, 6개월 일봉).
+          { name: 'cnbc', run: () => cnbc.getCandles(entry, timeframeText) },
+        ];
 
   for (const attempt of attempts) {
     try {

@@ -478,7 +478,11 @@ export function AgentBoard() {
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', borderTop: `1px solid ${PIXEL.lineSoft}`, paddingTop: 8 }}>
             <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
-              {state?.asOf ? `기준 ${state.asOf}` : '기준 시각 확인 불가'}
+              {state?.asOf
+                ? `기준 ${state.asOf}`
+                : refreshedAt
+                  ? `${new Date(refreshedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })} 조회 기준`
+                  : '조회 중'}
               {refreshedAt ? ` · ${new Date(refreshedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })} 조회` : ''}
             </span>
             <button
@@ -553,7 +557,7 @@ export function AgentBoard() {
             </div>
 
             <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 9.5, color: PIXEL.textMuted, lineHeight: 1.5 }}>
-              데이터 {pickDetail.pick.asOf ?? '기준 시각 확인 불가'} · 이 추천은 주문 지시가 아닙니다. 자동매매는 승격된 전략만 주문합니다.
+              데이터 {pickDetail.pick.asOf ?? (refreshedAt ? `${new Date(refreshedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })} 조회 기준` : '최근 조회 기준')} · 이 추천은 주문 지시가 아닙니다. 자동매매는 승격된 전략만 주문합니다.
             </p>
 
             <div style={{ display: 'flex', gap: 8 }}>
