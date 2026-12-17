@@ -411,6 +411,15 @@ async function fetchNaverPoll(code: string): Promise<NaverPollItem | null> {
   return null;
 }
 
+// 배치로 받은 시세를 짧게 재사용한다(스캐너가 10종목 시세를 1회 배치로 받은 뒤
+// 종목별 getQuote 가 같은 값을 다시 요청하지 않도록). 신선도 표기는 응답의 시각을 그대로 쓴다.
+const NAVER_QUOTE_CACHE_TTL_MS = 10_000;
+const naverQuoteCache = new Map<string, { at: number; quote: Partial<Quote> }>();
+
+export function clearNaverQuoteCacheForTest(): void {
+  naverQuoteCache.clear();
+}
+
 // 다종목 배치 시세. 실패한 청크는 비워 두고 호출자가 개별 조회로 폴백한다.
 export async function getQuotesBatch(
   entries: ReadonlyArray<CatalogEntry | string>,
@@ -457,7 +466,10 @@ export async function getQuotesBatch(
         const item = naverPollItemFromRaw(code, raw);
         if (!item) continue;
         const quote = quoteFromNaverPollItem(code, item, code);
-        if (quote) quotes.set(code, quote);
+        if (quote) {
+          quotes.set(code, quote);
+          naverQuoteCache.set(code, { at: Date.now(), quote });
+        }
       } catch {
         // 항목 시각/필드 오류는 그 종목만 개별 조회로 넘긴다.
       }
@@ -477,6 +489,9 @@ export async function getQuote(
   if (!isKrTicker(code)) {
     throw new Error(`NAVER_ONLY_SUPPORTS_KR_TICKER:${ticker}`);
   }
+
+  const cached = naverQuoteCache.get(code);
+  if (cached && Date.now() - cached.at < NAVER_QUOTE_CACHE_TTL_MS) return cached.quote;
 
   const item = await fetchNaverPoll(code);
 

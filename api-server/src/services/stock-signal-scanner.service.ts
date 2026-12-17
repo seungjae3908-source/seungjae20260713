@@ -22,6 +22,7 @@ import {
 } from './scanner-quant-strategy.service';
 import type { ScannerBacktestQualitySummary, ScannerResponse, ScannerSignalCard } from './scanner-signal.types';
 import { ScannerUniverseService } from './scanner-universe.service';
+import { getQuotesBatch as getNaverQuotesBatch } from '../providers/naver';
 import { scannerTimestampMs } from './scanner-data-quality.service';
 import { applyNoiseFilterToCard, loadLearnedSignalFilter } from './scanner-noise-filter.service';
 
@@ -249,6 +250,19 @@ export const StockSignalScannerService = {
     const contextTimeframe = scannerContextTimeframe(strategyMode);
     const publicCoreOnly = String(request.memberId ?? '').toLowerCase().includes('signal-intelligence');
     const universe = await ScannerUniverseService.batch(request.market, request.cursor, request.batchSize, request.signal);
+    // 국내주식 시세는 네이버 배치 API 1회로 먼저 채운다(종목별 호출 10회 → 1회).
+    // 실패/지연(2.5초)은 조용히 넘기고 기존 종목별 체인으로 폴백한다.
+    if (request.market === 'KR' && universe.entries.length > 0) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          getNaverQuotesBatch(universe.entries).catch(() => undefined),
+          new Promise<void>((resolve) => { timer = setTimeout(resolve, 2_500); }),
+        ]);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
     const candlesByTicker = new Map<string, Candle[]>();
     const contextByTicker = new Map<string, Candle[]>();
     const entryByTicker = new Map(universe.entries.map((entry) => [entry.ticker, entry]));
