@@ -572,21 +572,23 @@ async function actionCollect(apiBase: string, token: string | null): Promise<Rec
   // 슬롯마다 시간봉·커서를 번갈아 돌린다. (5m 는 결산 지평 2시간으로 라벨이 빨리 쌓임)
   const stockCursor = (slot % 4) * 10;
   const odd = slot % 2 === 1;
+  // 화면 전략 Profile(단타 5m · 스윙 4H)과 같은 시간봉·조건으로 수집한다.
+  // 과거에는 15m/1H 를 섞어 모았는데, 그 데이터로 학습한 필터가 화면의 5m/4H
+  // 카드에 적용되어 입력 분포가 어긋났다. 학습과 적용의 시간봉을 일치시킨다.
   const targets: Array<{ lane: SignalLane; url: string }> = [
     { lane: 'KR', url: odd
-      ? `${apiBase}/api/market/scan?market=KR&strategy=swing&timeframe=1H&indicators=volume,trend&batchSize=10&cursor=${stockCursor}`
-      : `${apiBase}/api/market/scan?market=KR&strategy=scalping&timeframe=15m&indicators=volume,trend&batchSize=10&cursor=${stockCursor}` },
+      ? `${apiBase}/api/market/scan?market=KR&strategy=swing&timeframe=4H&indicators=volume,trend&batchSize=10&cursor=${stockCursor}`
+      : `${apiBase}/api/market/scan?market=KR&strategy=scalping&timeframe=5m&indicators=volume,trend&batchSize=10&cursor=${stockCursor}` },
     { lane: 'US', url: odd
-      ? `${apiBase}/api/market/scan?market=US&strategy=swing&timeframe=1H&indicators=volume,trend&batchSize=10&cursor=${stockCursor}`
-      : `${apiBase}/api/market/scan?market=US&strategy=scalping&timeframe=15m&indicators=volume,trend&batchSize=10&cursor=${stockCursor}` },
-    // 업비트는 묶음을 크게 두 번 보내면 CAPACITY_EXHAUSTED 가 나므로 회당 1회, 슬롯마다 시간봉을 돌린다.
-    { lane: 'SPOT', url: slot % 3 === 0
-      ? `${apiBase}/api/scanner/crypto/spot?strategy=scalping&timeframe=15m&condition=trend&batchSize=25`
-      : slot % 3 === 1
-        ? `${apiBase}/api/scanner/crypto/spot?strategy=scalping&timeframe=5m&condition=trend&batchSize=15`
-        : `${apiBase}/api/scanner/crypto/spot?strategy=swing&timeframe=1H&condition=trend&batchSize=20` },
-    { lane: 'FUTURES', url: `${apiBase}/api/scanner/crypto/futures?strategy=swing&timeframe=1H&condition=trend&batchSize=30` },
-    { lane: 'FUTURES', url: `${apiBase}/api/scanner/crypto/futures?strategy=scalping&timeframe=15m&condition=trend&batchSize=20` },
+      ? `${apiBase}/api/market/scan?market=US&strategy=swing&timeframe=4H&indicators=volume,trend&batchSize=10&cursor=${stockCursor}`
+      : `${apiBase}/api/market/scan?market=US&strategy=scalping&timeframe=5m&indicators=volume,trend&batchSize=10&cursor=${stockCursor}` },
+    // 업비트는 묶음을 크게 두 번 보내면 CAPACITY_EXHAUSTED 가 나므로 회당 1회, 슬롯마다 단타/스윙을 돌린다.
+    { lane: 'SPOT', url: odd
+      ? `${apiBase}/api/scanner/crypto/spot?strategy=swing&timeframe=4H&condition=trend&batchSize=25`
+      : `${apiBase}/api/scanner/crypto/spot?strategy=scalping&timeframe=5m&condition=williams&batchSize=25` },
+    { lane: 'FUTURES', url: odd
+      ? `${apiBase}/api/scanner/crypto/futures?strategy=swing&timeframe=4H&condition=trend&batchSize=30`
+      : `${apiBase}/api/scanner/crypto/futures?strategy=scalping&timeframe=5m&condition=williams&batchSize=20` },
   ];
   const lanes: Record<string, {
     ok: boolean; calls: number; cards: number; alerts: number;
