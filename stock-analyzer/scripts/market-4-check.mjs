@@ -134,7 +134,7 @@ async function main() {
     let row = await probeOnce(check, token);
     // HTTP 200 부분 타임아웃(공급자 순간 지연)은 5초 뒤 한 번만 다시 확인한다.
     // 재시도도 실패하면 실제 장애로 간주해 그대로 실패 처리한다.
-    if (!row.ok && row.httpStatus === 200 && !row.error && ((row.timeoutCount ?? 0) > 0 || row.unstable)) {
+    if (!row.ok && (row.httpStatus === 502 || (!row.error && row.httpStatus === 200 && ((row.timeoutCount ?? 0) > 0 || (row.providerError ?? 0) > 0 || row.unstable)))) {
       const first = { completed: row.completed, timeoutCount: row.timeoutCount, elapsedMs: row.elapsedMs };
       await sleep(5000);
       const retry = await probeOnce(check, token);
