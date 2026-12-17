@@ -29,8 +29,13 @@ const BITGET_PRODUCT_TYPE = 'USDT-FUTURES';
 // aborting first. It previously equalled the browser timeout.
 export const CRYPTO_SCANNER_DEADLINE_MS = 9_000;
 const DEADLINE_MS = CRYPTO_SCANNER_DEADLINE_MS;
-const ITEM_TIMEOUT_MS = 6_000;
-const CONCURRENCY = 6;
+// 5분·15분 봉 경계가 겹치면 25종목 × (5m+15m) = 50요청이 Upbit 게이트
+// (120ms 간격)를 통과해야 한다. 게이트 최소 소요만 6초라 늦게 시작한 종목이
+// 6초 아이템 타임아웃에 먼저 잘렸다(실측: 11:00 경계 16/25, 6건 timeout).
+// 게이트가 정한 시작 시각을 기다릴 수 있도록 8초로 두고, 동시성은 승인 용량(8)
+// 안에서 8로 올려 웨이브 간 대기 누적을 줄인다. 전체 9초 데드라인은 그대로다.
+const ITEM_TIMEOUT_MS = 8_000;
+const CONCURRENCY = 8;
 const MAX_BATCH_SIZE = 40;
 const CACHE_TTL_MS = 5 * 60_000;
 // Process-wide start-rate guard for this Scanner's public provider traffic.
