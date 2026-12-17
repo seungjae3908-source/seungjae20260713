@@ -6,10 +6,38 @@ interface FetchOpts {
   timeoutMs?: number;
 }
 
+/**
+ * 429 를 한 번 받은 공급자는 짧게 쉰다(cooldown).
+ * 같은 공급자(예: google-news)에 반복 호출을 쏘아 429 를 증폭시키지 않도록,
+ * 쿨다운 중에는 실제 요청을 보내지 않고 즉시 RATE_LIMITED 로 실패한다.
+ */
+const PROVIDER_RATE_LIMIT_COOLDOWN_MS = 60_000;
+const providerCooldownUntil = new Map<string, number>();
+
+function providerRateLimitErrorOrNull(provider: string): ProviderError | null {
+  const until = providerCooldownUntil.get(provider);
+  if (until === undefined) return null;
+  if (Date.now() >= until) {
+    providerCooldownUntil.delete(provider);
+    return null;
+  }
+  return new ProviderError('RATE_LIMITED', provider);
+}
+
+function noteProviderRateLimited(provider: string): void {
+  providerCooldownUntil.set(provider, Date.now() + PROVIDER_RATE_LIMIT_COOLDOWN_MS);
+}
+
+export function __resetProviderCooldownForTest(): void {
+  providerCooldownUntil.clear();
+}
+
 export async function fetchJson<T = unknown>(
   url: string,
   opts: FetchOpts,
 ): Promise<T> {
+  const cooling = providerRateLimitErrorOrNull(opts.provider);
+  if (cooling) throw cooling;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), opts.timeoutMs ?? 10000);
   try {
@@ -18,6 +46,7 @@ export async function fetchJson<T = unknown>(
       signal: controller.signal,
     });
     if (res.status === 429) {
+      noteProviderRateLimited(opts.provider);
       throw new ProviderError('RATE_LIMITED', opts.provider);
     }
     if (!res.ok) {
@@ -47,6 +76,8 @@ export async function fetchText(
   url: string,
   opts: FetchOpts,
 ): Promise<string> {
+  const cooling = providerRateLimitErrorOrNull(opts.provider);
+  if (cooling) throw cooling;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), opts.timeoutMs ?? 10000);
   try {
@@ -55,6 +86,7 @@ export async function fetchText(
       signal: controller.signal,
     });
     if (res.status === 429) {
+      noteProviderRateLimited(opts.provider);
       throw new ProviderError('RATE_LIMITED', opts.provider);
     }
     if (!res.ok) {

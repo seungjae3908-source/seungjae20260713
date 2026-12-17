@@ -10,7 +10,7 @@
 import { warmMarketBoardCache } from '../routes/market';
 
 const FIRST_WARMUP_DELAY_MS = 20_000;
-const WARMUP_INTERVAL_MS = 75_000;
+const WARMUP_INTERVAL_MS = 150_000;
 const SCOPES = ['KR', 'US'] as const;
 
 let started = false;

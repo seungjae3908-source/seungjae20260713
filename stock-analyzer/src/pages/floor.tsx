@@ -145,13 +145,6 @@ export default function FloorPage({ forceTab }: { forceTab?: Tab } = {}) {
   const [location, navigate] = useLocation();
   const auth = useAuth();
   const queryClient = useQueryClient();
-  // 첫 화면이 뜬 뒤 백그라운드로 차트를 미리 받아 탭 전환·첫 차트 표시를 빠르게 한다.
-  useEffect(() => {
-    if (!auth.session) return;
-    const timer = window.setTimeout(() => { prefetchFloorCharts(queryClient); }, 900);
-    return () => window.clearTimeout(timer);
-  }, [auth.session, queryClient]);
-  const now = useClock();
   const memberName = auth.displayName?.trim() || '회원';
   // 연구소가 첫 화면이다. 트레이딩은 /trading 으로 들어간다.
   // 첫 화면은 연구실(가장 왼쪽 탭)이다. /office · /trading 으로 오면 그 탭을 연다.
@@ -163,6 +156,14 @@ export default function FloorPage({ forceTab }: { forceTab?: Tab } = {}) {
     if (next === 'scanner') { navigate('/scanner'); return; }
     navigate(next === 'office' ? '/office' : '/trading');
   }, [navigate]);
+  // 차트를 보는 탭(트레이딩·분석실)에서만 백그라운드로 차트를 미리 받는다.
+  // 연구실·신호검색기는 차트를 쓰지 않으므로 불필요한 4시장 차트 요청을 보내지 않는다.
+  const chartsVisible = tab === 'trading' || tab === 'office';
+  useEffect(() => {
+    if (!auth.session || !chartsVisible) return;
+    const timer = window.setTimeout(() => { prefetchFloorCharts(queryClient); }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [auth.session, chartsVisible, queryClient]);
   const [research, setResearch] = useState<ResearchStatus>({ kind: 'unknown', text: '불러오는 중' });
   const [auto, setAuto] = useState<AutoStatus>({ kind: 'unknown', text: '불러오는 중' });
   const [risk, setRisk] = useState<RiskStatus>({ kind: 'unknown', text: '불러오는 중' });

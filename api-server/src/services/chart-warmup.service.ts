@@ -23,7 +23,7 @@ import {
 } from '../routes/crypto';
 
 const FIRST_WARMUP_DELAY_MS = 8_000;
-const WARMUP_INTERVAL_MS = 75_000;
+const WARMUP_INTERVAL_MS = 180_000;
 const STEP_DELAY_MS = 350;
 const CANDLE_COUNT = 1500;
 const TIMEFRAMES = ['1m', '5m', '15m', '30m', '1H', '4H', '1D'] as const;
