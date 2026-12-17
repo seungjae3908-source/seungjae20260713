@@ -7,6 +7,7 @@
  *  - 학습 필터 파일이 없거나 깨졌으면 규칙 필터만 적용한다(오류로 스캔을 멈추지 않는다).
  *  - 기록 실패가 스캔 결과를 막지 않는다(그림자 기록은 best-effort, 오류는 조용히 무시).
  */
+import { closeSync, existsSync, openSync, readSync, statSync } from 'node:fs';
 import { appendFile, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { evaluateAgentCommittee, type AgentCommitteeResult } from '../research/agent-committee';
@@ -68,10 +69,60 @@ export function clearLearnedSignalFilterCache(): void {
 //  겹치는 거래가 학습·검증 분할을 오염시켰다.)
 const recentShadowKeys = new Map<string, number>();
 const SHADOW_DEDUPE_MAX_MS = 8 * 3_600_000;
+const SHADOW_DEDUPE_SEED_MAX_BYTES = 4 * 1024 * 1024;
+let shadowDedupeSeeded = false;
 let shadowWriteChain: Promise<void> = Promise.resolve();
 
 export function __resetShadowRecorderForTest(): void {
   recentShadowKeys.clear();
+  shadowDedupeSeeded = false;
+}
+
+// 재기동(배포)으로 메모리 중복맵이 비어도 이미 디스크에 기록된 최근 후보를 시드로 복구한다.
+// 디스크의 기존 기록을 근거로만 복구하며, 값을 새로 만들지 않는다.
+function seedRecentShadowKeysFromDisk(nowMs: number): void {
+  if (shadowDedupeSeeded) return;
+  shadowDedupeSeeded = true;
+  try {
+    const file = path.join(learningDir(), 'candidates.jsonl');
+    if (!existsSync(file)) return;
+    const size = statSync(file).size;
+    if (size <= 0) return;
+    const start = Math.max(0, size - SHADOW_DEDUPE_SEED_MAX_BYTES);
+    const length = size - start;
+    const buffer = Buffer.alloc(length);
+    const fd = openSync(file, 'r');
+    try {
+      readSync(fd, buffer, 0, length, start);
+    } finally {
+      closeSync(fd);
+    }
+    const lines = buffer.toString('utf8').split('\n');
+    if (start > 0) lines.shift();
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      let record: { at?: unknown; lane?: unknown; symbol?: unknown; timeframe?: unknown; direction?: unknown; pass?: unknown };
+      try {
+        record = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      const at = Date.parse(String(record?.at ?? ''));
+      if (!Number.isFinite(at) || nowMs - at >= SHADOW_DEDUPE_MAX_MS) continue;
+      if (typeof record.lane !== 'string' || typeof record.symbol !== 'string' || typeof record.timeframe !== 'string' || typeof record.direction !== 'string') continue;
+      const key = episodeKey({
+        lane: record.lane,
+        symbol: record.symbol,
+        timeframe: record.timeframe,
+        direction: record.direction,
+        pass: Boolean(record.pass),
+      });
+      const prev = recentShadowKeys.get(key);
+      if (prev == null || at > prev) recentShadowKeys.set(key, at);
+    }
+  } catch {
+    // 시드 실패는 그림자 기록을 막지 않는다.
+  }
 }
 
 function shadowRecord(input: {
@@ -92,6 +143,7 @@ function shadowRecord(input: {
   const key = episodeKey({ ...input, pass: input.result.pass });
   const windowMs = episodeWindowMs(input.timeframe);
   const now = Date.now();
+  seedRecentShadowKeysFromDisk(now);
   const seen = recentShadowKeys.get(key);
   if (seen != null && now - seen < windowMs) return;
   recentShadowKeys.set(key, now);

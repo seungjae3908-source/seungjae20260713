@@ -110,3 +110,37 @@ test('적용된 카드에는 13인 연구위원회 결과가 함께 붙는다', 
   assert.equal(result.agentCommittee?.opinions.length, 13);
   assert.ok(result.agentCommittee?.chairNote.length);
 });
+
+test('재기동으로 메모리 중복맵이 비어도 디스크에 최근 기록된 같은 에피소드는 다시 쓰지 않는다', async () => {
+  const { mkdtemp, readFile, rm, writeFile } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const path = await import('node:path');
+  const { __resetShadowRecorderForTest } = await import('./scanner-noise-filter.service');
+  const dir = await mkdtemp(path.join(tmpdir(), 'shadow-seed-'));
+  const prev = process.env.SIGNAL_LEARNING_DIR;
+  process.env.SIGNAL_LEARNING_DIR = dir;
+  try {
+    const nowIso = new Date().toISOString();
+    const seeded = {
+      id: 'SPOT:KRW-BTC:5m:LONG:seed', at: nowIso, lane: 'SPOT', symbol: 'KRW-BTC', timeframe: '5m',
+      direction: 'LONG', pass: true,
+    };
+    await writeFile(path.join(dir, 'candidates.jsonl'), `${JSON.stringify(seeded)}\n`, 'utf8');
+    __resetShadowRecorderForTest();
+    const nowMs = Date.parse('2026-12-15T13:00:00Z');
+    const entry = candles(120, 300_000, nowMs, 0.06);
+    const context = candles(300, 900_000, nowMs, 0.06);
+    const result = applyNoiseFilterToCard({
+      card: card(), lane: 'SPOT', timeframe: '5m', candles: entry, contextCandles: context, nowMs,
+    });
+    assert.equal(result.signalQuality?.pass, true);
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    const lines = (await readFile(path.join(dir, 'candidates.jsonl'), 'utf8')).trim().split('\n');
+    assert.equal(lines.length, 1, '시드된 최근 에피소드는 중복 기록되지 않아야 한다');
+  } finally {
+    if (prev == null) delete process.env.SIGNAL_LEARNING_DIR;
+    else process.env.SIGNAL_LEARNING_DIR = prev;
+    __resetShadowRecorderForTest();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
