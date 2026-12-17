@@ -10,6 +10,7 @@
 import { appendFile, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { evaluateAgentCommittee, type AgentCommitteeResult } from '../research/agent-committee';
+import { episodeKey, episodeWindowMs } from '../research/episode-dedupe';
 import {
   evaluateSignalNoise,
   type LearnedFilterBundle,
@@ -62,9 +63,11 @@ export function clearLearnedSignalFilterCache(): void {
   filterCache.clear();
 }
 
-// 그림자 기록 — 같은 후보를 10분 안에 다시 쓰지 않는다(요청마다 중복 기록 방지).
+// 그림자 기록 — 같은 종목·시간봉·방향 신호는 결산 지평 안에 한 번만 쓴다.
+// (과거에는 관측 시각이 달라 30분마다 같은 진행 중 신호가 새 행으로 쌓였고,
+//  겹치는 거래가 학습·검증 분할을 오염시켰다.)
 const recentShadowKeys = new Map<string, number>();
-const SHADOW_DEDUPE_MS = 10 * 60_000;
+const SHADOW_DEDUPE_MAX_MS = 8 * 3_600_000;
 let shadowWriteChain: Promise<void> = Promise.resolve();
 
 export function __resetShadowRecorderForTest(): void {
@@ -86,14 +89,15 @@ function shadowRecord(input: {
 }): void {
   if (process.env.SIGNAL_SHADOW_RECORD === '0') return;
   const id = `${input.lane}:${input.symbol}:${input.timeframe}:${input.direction}:${input.barAt}`;
-  const key = `${id}:${input.result.pass ? 'P' : 'W'}`;
+  const key = episodeKey({ ...input, pass: input.result.pass });
+  const windowMs = episodeWindowMs(input.timeframe);
   const now = Date.now();
   const seen = recentShadowKeys.get(key);
-  if (seen != null && now - seen < SHADOW_DEDUPE_MS) return;
+  if (seen != null && now - seen < windowMs) return;
   recentShadowKeys.set(key, now);
   if (recentShadowKeys.size > 5000) {
     for (const [k, at] of recentShadowKeys) {
-      if (now - at > SHADOW_DEDUPE_MS) recentShadowKeys.delete(k);
+      if (now - at > SHADOW_DEDUPE_MAX_MS) recentShadowKeys.delete(k);
     }
   }
   const record = {

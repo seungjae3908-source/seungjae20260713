@@ -20,6 +20,7 @@ import path from 'node:path';
 import { trainLogistic, predictProbability, modelHash, type LogisticModel } from '../research/ml-model';
 import { computePbo } from '../research/pbo';
 import { computeRegimeDiagnostics, negativeRegimes } from '../research/regime-diagnostics';
+import { episodeKey, episodeWindowMs, selectIndependentEpisodes } from '../research/episode-dedupe';
 import { sendTelegramMessage } from '../services/ml-ledger-telegram.service';
 import {
   NOISE_FEATURE_NAMES, aucScore, candleTimestampMs, closedQualityCandles, deflatedSharpeProbability,
@@ -192,11 +193,23 @@ async function actionResolve(dir: string, apiBase: string, token: string | null)
     if (!recordById.has(record.id)) recordById.set(record.id, record);
   }
   const nowMs = Date.now();
-  const pending = [...recordById.values()].filter((record) => (
-    !labeledIds.has(record.id)
-    && (record.direction === 'LONG' || record.direction === 'SHORT')
-    && Number.isFinite(Date.parse(record.barAt))
-  ));
+  const pending = [...recordById.values()]
+    .filter((record) => (
+      !labeledIds.has(record.id)
+      && (record.direction === 'LONG' || record.direction === 'SHORT')
+      && Number.isFinite(Date.parse(record.barAt))
+    ))
+    .sort((left, right) => Date.parse(left.barAt) - Date.parse(right.barAt));
+  // 같은 종목·시간봉·방향의 신호가 결산 지평 안에 반복 기록된 경우 한 번만 결산한다.
+  // 겹치는 거래를 각각 라벨링하면 표본이 부풀고 학습/검증 분할이 오염된다.
+  const episodeLast = new Map<string, number>();
+  for (const label of labels) {
+    const at = Date.parse(label.barAt);
+    if (!Number.isFinite(at)) continue;
+    const key = episodeKey({ lane: label.lane, symbol: label.symbol, timeframe: normalizeTimeframe(label.timeframe), direction: label.direction });
+    const prev = episodeLast.get(key);
+    if (prev == null || at > prev) episodeLast.set(key, at);
+  }
   const candleCache = new Map<string, QualityCandle[]>();
   const newLabels: ShadowLabel[] = [];
   let pendingCount = 0;
@@ -207,6 +220,11 @@ async function actionResolve(dir: string, apiBase: string, token: string | null)
     if (ageMs > 7 * 86_400_000) continue; // 오래된 미결 후보는 제외(봉 조회 낭비 방지)
     const api = LANE_API[record.lane];
     const tf = normalizeTimeframe(record.timeframe);
+    const episode = episodeKey({ lane: record.lane, symbol: record.symbol, timeframe: tf, direction: record.direction });
+    const recordAt = Date.parse(record.barAt);
+    const lastEpisodeAt = episodeLast.get(episode);
+    if (lastEpisodeAt != null && Math.abs(recordAt - lastEpisodeAt) < episodeWindowMs(tf)) continue;
+    episodeLast.set(episode, recordAt);
     const key = `${api}:${record.symbol}:${tf}`;
     let candles = candleCache.get(key);
     if (!candles) {
@@ -425,21 +443,35 @@ async function actionTrain(dir: string): Promise<Record<string, unknown>> {
   const laneReports: Record<string, unknown> = {};
 
   for (const lane of LANES) {
-    const rows: TrainingRow[] = [];
+    const candidateRows: Array<TrainingRow & { episode: string; windowMs: number }> = [];
     for (const label of labels) {
       if (label.lane !== lane || label.label == null || !Number.isFinite(label.netPct)) continue;
       const record = recordById.get(label.id);
       if (!record || !Array.isArray(record.features) || record.features.length !== NOISE_FEATURE_NAMES.length) continue;
       if (!record.features.every((value) => Number.isFinite(value))) continue;
-      rows.push({ ts: record.barAt, x: record.features, y: label.label, netPct: Number(label.netPct) });
+      const tf = normalizeTimeframe(label.timeframe);
+      candidateRows.push({
+        ts: record.barAt, x: record.features, y: label.label, netPct: Number(label.netPct),
+        episode: episodeKey({ lane, symbol: record.symbol ?? label.symbol, timeframe: tf, direction: label.direction }),
+        windowMs: episodeWindowMs(tf),
+      });
     }
-    rows.sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
+    candidateRows.sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
+    // 같은 신호가 결산 지평 안에 여러 번 기록된 겹침 표본을 제거한다(분할 누수 방지).
+    const deduped = selectIndependentEpisodes(candidateRows, {
+      keyOf: (row) => row.episode,
+      atMsOf: (row) => Date.parse(row.ts),
+      windowMsOf: (row) => row.windowMs,
+    });
+    const rows: TrainingRow[] = deduped.selected.map(({ ts, x, y, netPct }) => ({ ts, x, y, netPct }));
     const labeledCount = rows.length;
     const regimeDiagnostics = computeRegimeDiagnostics(rows);
     const blockedRegimes = negativeRegimes(regimeDiagnostics);
     const base = {
       lane,
       labels: labeledCount,
+      rawLabels: candidateRows.length,
+      skippedOverlappingLabels: deduped.skipped,
       regimeDiagnostics,
       regimeNote: '국면별 진단입니다. 표본 30건 이상에서 평균 순손익 음수·PF<1인 국면은 학습 필터를 통과할 수 없습니다.',
     };
