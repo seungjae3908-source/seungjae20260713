@@ -1,0 +1,13 @@
+{
+ "generatedAt": "2026-12-18T01:10:00+09:00",
+ "sources": {
+  "crypto": "/tmp/quant-mfe-crypto.json",
+  "stock": "/tmp/quant-mfe-stock.json"
+ },
+ "signals": {
+  "FUTURES": 363,
+  "SPOT": 374,
+  "KR": 213,
+  "US": 121
+ }
+}
