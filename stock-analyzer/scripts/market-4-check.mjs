@@ -92,42 +92,55 @@ const CHECKS = [
   { market: 'FUTURES', label: '코인선물 단타 5m', url: '/api/scanner/crypto/futures?strategy=scalping&timeframe=5m&condition=williams&batchSize=20', minCompleted: 16 },
 ];
 
+async function probeOnce(check, token) {
+  const startedAt = Date.now();
+  try {
+    const res = await fetch(`${API_BASE}${check.url}`, {
+      headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
+      signal: AbortSignal.timeout(25000),
+    });
+    const json = await res.json().catch(() => ({}));
+    const ex = json.execution || {};
+    const completed = ex.completedCount ?? null;
+    const unstable = typeof json.message === 'string' && json.message.includes('불안정');
+    const ok = res.ok && !json.error && !unstable && (completed == null ? false : completed >= check.minCompleted);
+    return {
+      market: check.market,
+      label: check.label,
+      httpStatus: res.status,
+      ok,
+      cards: Array.isArray(json.cards) ? json.cards.length : null,
+      completed,
+      requested: ex.requestedCount ?? null,
+      dataSuccess: ex.dataSuccessCount ?? null,
+      providerError: ex.providerErrorCount ?? null,
+      timeoutCount: ex.timeoutCount ?? null,
+      elapsedMs: ex.elapsedMs ?? null,
+      unstable,
+      error: json.error ?? null,
+      message: typeof json.message === 'string' ? json.message.slice(0, 90) : null,
+      elapsedWallMs: Date.now() - startedAt,
+    };
+  } catch (error) {
+    return { market: check.market, label: check.label, ok: false, error: String(error).slice(0, 120) };
+  }
+}
+
 async function main() {
   mkdirSync(REPORT_DIR, { recursive: true });
   const token = await loginToken();
   const results = [];
   for (const check of CHECKS) {
-    const startedAt = Date.now();
-    try {
-      const res = await fetch(`${API_BASE}${check.url}`, {
-        headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
-        signal: AbortSignal.timeout(25000),
-      });
-      const json = await res.json().catch(() => ({}));
-      const ex = json.execution || {};
-      const completed = ex.completedCount ?? null;
-      const unstable = typeof json.message === 'string' && json.message.includes('불안정');
-      const ok = res.ok && !json.error && !unstable && (completed == null ? false : completed >= check.minCompleted);
-      results.push({
-        market: check.market,
-        label: check.label,
-        httpStatus: res.status,
-        ok,
-        cards: Array.isArray(json.cards) ? json.cards.length : null,
-        completed,
-        requested: ex.requestedCount ?? null,
-        dataSuccess: ex.dataSuccessCount ?? null,
-        providerError: ex.providerErrorCount ?? null,
-        timeoutCount: ex.timeoutCount ?? null,
-        elapsedMs: ex.elapsedMs ?? null,
-        unstable,
-        error: json.error ?? null,
-        message: typeof json.message === 'string' ? json.message.slice(0, 90) : null,
-        elapsedWallMs: Date.now() - startedAt,
-      });
-    } catch (error) {
-      results.push({ market: check.market, label: check.label, ok: false, error: String(error).slice(0, 120) });
+    let row = await probeOnce(check, token);
+    // HTTP 200 부분 타임아웃(공급자 순간 지연)은 5초 뒤 한 번만 다시 확인한다.
+    // 재시도도 실패하면 실제 장애로 간주해 그대로 실패 처리한다.
+    if (!row.ok && row.httpStatus === 200 && !row.error && ((row.timeoutCount ?? 0) > 0 || row.unstable)) {
+      const first = { completed: row.completed, timeoutCount: row.timeoutCount, elapsedMs: row.elapsedMs };
+      await sleep(5000);
+      const retry = await probeOnce(check, token);
+      row = { ...retry, retried: true, firstAttempt: first };
     }
+    results.push(row);
     await sleep(13000);
   }
   const summary = {
