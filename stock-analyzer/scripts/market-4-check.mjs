@@ -80,14 +80,16 @@ async function sendOpsAlert(text) {
   }
 }
 
+// 화면 전략 Profile 과 같은 조건으로 4시장 × 2전략을 점검한다(스윙 4H, 단타 5m).
 const CHECKS = [
   { market: 'KR', label: '국내주식 스윙 4H', url: '/api/market/scan?market=KR&strategy=swing&timeframe=4H&batchSize=10&cursor=0', minCompleted: 9 },
-  { market: 'KR', label: '국내주식 단타 15m', url: '/api/market/scan?market=KR&strategy=scalping&timeframe=15m&batchSize=10&cursor=0', minCompleted: 9 },
+  { market: 'KR', label: '국내주식 단타 5m', url: '/api/market/scan?market=KR&strategy=scalping&timeframe=5m&batchSize=10&cursor=0', minCompleted: 9 },
   { market: 'US', label: '미국주식 스윙 4H', url: '/api/market/scan?market=US&strategy=swing&timeframe=4H&batchSize=10&cursor=0', minCompleted: 9 },
-  { market: 'US', label: '미국주식 단타 15m', url: '/api/market/scan?market=US&strategy=scalping&timeframe=15m&batchSize=10&cursor=0', minCompleted: 9 },
+  { market: 'US', label: '미국주식 단타 5m', url: '/api/market/scan?market=US&strategy=scalping&timeframe=5m&batchSize=10&cursor=0', minCompleted: 9 },
   { market: 'SPOT', label: '코인현물 스윙 4H', url: '/api/scanner/crypto/spot?strategy=swing&timeframe=4H&condition=trend&batchSize=25', minCompleted: 20 },
-  { market: 'SPOT', label: '코인현물 단타 15m', url: '/api/scanner/crypto/spot?strategy=scalping&timeframe=15m&condition=trend&batchSize=25', minCompleted: 20 },
-  { market: 'FUTURES', label: '코인선물 스윙 1H', url: '/api/scanner/crypto/futures?strategy=swing&timeframe=1H&condition=trend&batchSize=30', minCompleted: 24 },
+  { market: 'SPOT', label: '코인현물 단타 5m', url: '/api/scanner/crypto/spot?strategy=scalping&timeframe=5m&condition=williams&batchSize=25', minCompleted: 20 },
+  { market: 'FUTURES', label: '코인선물 스윙 4H', url: '/api/scanner/crypto/futures?strategy=swing&timeframe=4H&condition=trend&batchSize=30', minCompleted: 24 },
+  { market: 'FUTURES', label: '코인선물 단타 5m', url: '/api/scanner/crypto/futures?strategy=scalping&timeframe=5m&condition=williams&batchSize=20', minCompleted: 16 },
 ];
 
 async function main() {

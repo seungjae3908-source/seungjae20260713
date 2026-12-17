@@ -1,4 +1,4 @@
-import BaseMarketDataService, { closedBarCacheFresh, readClosedBarCandles, writeCandleDiskCache } from './market-data.base.service';
+import BaseMarketDataService, { closedBarCacheFreshForMarket, readClosedBarCandles, writeCandleDiskCache } from './market-data.base.service';
 import type { SearchResult, QuoteRow } from './market-data.base.service';
 import {
   getCandles as getTossCandles,
@@ -564,7 +564,7 @@ async function getCachedKrInteractiveCandlesMeta(
   const key = `${String(ticker).trim()}:${String(timeframe)}`;
   const hit = krInteractiveMetaCache.get(key);
   const reusableByClosedBar = options.purpose === 'scanner'
-    && hit != null && hit.meta.candles.length > 0 && closedBarCacheFresh(hit.at, String(timeframe));
+    && hit != null && hit.meta.candles.length > 0 && closedBarCacheFreshForMarket(hit.at, String(timeframe), 'KR');
   if (hit && (Date.now() - hit.at < KR_INTERACTIVE_META_TTL_MS || reusableByClosedBar)) return hit.meta;
   const inFlight = krInteractiveMetaInFlight.get(key);
   if (inFlight) return inFlight;
@@ -618,13 +618,15 @@ export class MarketDataService extends BaseMarketDataService {
       const key = `${String(ticker).trim()}:${tfText}`;
       const hit = krInteractiveMetaCache.get(key);
       if (hit && hit.meta.candles.length > 0
-        && (Date.now() - hit.at < KR_INTERACTIVE_META_TTL_MS || closedBarCacheFresh(hit.at, tfText))) {
+        && (Date.now() - hit.at < KR_INTERACTIVE_META_TTL_MS
+          || closedBarCacheFreshForMarket(hit.at, tfText, 'KR'))) {
         return hit.meta.candles;
       }
       const meta = await getCachedKrInteractiveCandlesMeta(ticker, timeframe, { purpose: 'scanner' });
       return meta.candles;
     }
-    const local = await readClosedBarCandles(ticker, tfText);
+    const stockMarket = /^\d{6}$/u.test(String(ticker).trim()) ? 'KR' as const : 'US' as const;
+    const local = await readClosedBarCandles(ticker, tfText, Date.now(), stockMarket);
     if (local && local.length > 0) return local;
     // 스캐너 purpose 를 넘겨야 Yahoo 결과를 완료봉 디스크 캐시에 저장하고 다음 조회에서 재사용한다.
     const meta = await this.getCandlesMeta(ticker, timeframe, { purpose: 'scanner' });
@@ -648,7 +650,7 @@ export class MarketDataService extends BaseMarketDataService {
       const pending = scannerYahooInflight.get(key);
       if (pending) return pending;
       const request = (async (): Promise<MarketDataCandlesMeta> => {
-        const local = await readClosedBarCandles(ticker, String(timeframe));
+        const local = await readClosedBarCandles(ticker, String(timeframe), Date.now(), 'US');
         if (local) {
           return { candles: local, provider: 'local-closed-bar-cache', fetchedAt: new Date().toISOString() };
         }
