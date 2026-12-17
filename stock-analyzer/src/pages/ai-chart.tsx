@@ -190,7 +190,7 @@ function contextualActionLabel(selection: AnalysisSelection, analysis: ChartAnal
 function strategyModeLabel(mode: AiChartStrategyMode): string {
   if (mode === 'SCALPING') return '단타';
   if (mode === 'SWING') return '스윙';
-  return '중장기';
+  return '일봉';
 }
 
 function sameSelection(left: AnalysisSelection, right: AnalysisSelection): boolean {

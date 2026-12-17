@@ -24,20 +24,17 @@ export type SignalVerdictCard = Pick<
 export function signalVerdict(card: SignalVerdictCard): { verdict: SignalVerdict; reason: string } {
   const quality = card.signalQuality;
   const committee = card.agentCommittee;
-  if (card.signalGrade === 'C' || card.signalGrade === 'D') {
-    return { verdict: 'FAIL', reason: '신호 등급 기준에 미달해 제외된 후보입니다.' };
-  }
   if (quality && quality.pass === false) {
     return { verdict: 'FAIL', reason: '규칙·비용 필터를 통과하지 못했습니다.' };
   }
   if (committee && (committee.decision === 'BLOCK' || committee.decision === 'DISSENT')) {
     return { verdict: 'FAIL', reason: '13인 연구위원회가 반대·차단했습니다.' };
   }
+  // 등급(S/A)은 판정에 쓰지 않는다. 규칙·비용, 13인 위원회, 활성 ML 필터 3중 검증만 본다.
   if (
     quality?.pass === true
     && committee?.decision === 'CONSENSUS_SUPPORT'
     && quality.mlFilterActive === true
-    && (card.signalGrade === 'S' || card.signalGrade === 'A')
   ) {
     return { verdict: 'PASS', reason: '규칙·머신러닝·위원회 검증을 모두 통과했습니다.' };
   }

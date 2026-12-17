@@ -65,5 +65,4 @@ export function toAiChartStrategyMode(strategyMode: UnifiedScannerStrategyMode):
 export const SCANNER_STRATEGY_OPTIONS: readonly { value: UnifiedScannerStrategyMode; label: string; description: string }[] = Object.freeze([
   { value: 'scalping', label: '단타', description: '짧은 구간의 모멘텀·돌파·되돌림을 자동 조합합니다.' },
   { value: 'swing', label: '스윙', description: '수 시간~수일 추세를 다중 시간봉으로 확인합니다.' },
-  { value: 'position', label: '중장기', description: '수일~수주 구조·추세·시장 국면을 중심으로 평가합니다.' },
 ]);

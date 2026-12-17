@@ -66,7 +66,7 @@ function viewMarket(view: ScannerView): FrontendScannerMarket {
 function requestErrorMessage(error: unknown): string {
   if (error instanceof SignalScannerRequestError) {
     if (error.status === 401) return '로그인이 만료됐습니다. 다시 로그인한 뒤 재시도해 주세요.';
-    if (error.status === 403) return '현재 회원 등급으로 이 시장의 AI 검색기를 사용할 수 없습니다.';
+    if (error.status === 403) return '현재 회원 권한으로 이 시장의 AI 검색기를 사용할 수 없습니다.';
     if (error.status === 409) return '동일 조건 분석이 이미 진행 중입니다. 기존 결과를 유지하며 완료를 기다립니다.';
     if (error.status === 429) {
       const retry = error.retryAfterSeconds == null ? '' : ` ${error.retryAfterSeconds}초 후`;
@@ -654,6 +654,17 @@ function SignalDetailPanel({
   );
 }
 
+// 시장·전략 전환 시 마지막 결과를 즉시 보여주고 뒤에서 갱신한다(체감 로딩 개선).
+const SCANNER_RESULT_CACHE_MAX = 16;
+const scannerResultCache = new Map<string, ScannerResponse>();
+function resultCacheRemember(key: string, result: ScannerResponse) {
+  if (!scannerResultCache.has(key) && scannerResultCache.size >= SCANNER_RESULT_CACHE_MAX) {
+    const oldest = scannerResultCache.keys().next().value;
+    if (oldest != null) scannerResultCache.delete(oldest);
+  }
+  scannerResultCache.set(key, result);
+}
+
 export default function SignalScannerPage({ embedded = false }: { embedded?: boolean }) {
   const [, navigate] = useLocation();
   const assetMode = useAssetMode();
@@ -739,10 +750,23 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
   }, [view]);
 
   useEffect(() => {
-    lastGeneratedAt.current = null;
-    dataRef.current = null;
-    displayedRequestKey.current = null;
-    setData(null);
+    const cached = scannerResultCache.get(requestKey) ?? null;
+    lastGeneratedAt.current = cached?.generatedAt ?? null;
+    if (cached) {
+      dataRef.current = cached;
+      displayedRequestKey.current = requestKey;
+      setData(cached);
+      setStatus(
+        cached.execution.partial || cached.dataState === 'partial' || cached.dataState === 'stale' || cached.dataState === 'untrusted'
+          ? 'partial'
+          : cached.cards.length === 0 ? 'empty' : 'success',
+      );
+    } else {
+      dataRef.current = null;
+      displayedRequestKey.current = null;
+      setData(null);
+      setStatus('loading');
+    }
     setSelectedSignalId(null);
     setDetailOpen(false);
     setShowOrderPreparation(false);
@@ -768,6 +792,7 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
         if (lastGeneratedAt.current && new Date(result.generatedAt) < new Date(lastGeneratedAt.current)) return;
         lastGeneratedAt.current = result.generatedAt;
         displayedRequestKey.current = requestKey;
+        resultCacheRemember(requestKey, result);
         setData(result);
         setErrorMessage(result.refreshIssue?.message ?? '');
         setStatus(
@@ -784,8 +809,7 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
         }
         const message = requestErrorMessage(error);
         setErrorMessage(message);
-        if (error instanceof SignalScannerRequestError && [409, 429, 502].includes(error.status)
-          && dataRef.current && displayedRequestKey.current === requestKey) {
+        if (dataRef.current && displayedRequestKey.current === requestKey) {
           setStatus('partial');
           return;
         }
@@ -880,7 +904,7 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
           />
         </section>
 
-        <section aria-label="검색 전략" data-testid="scanner-strategy-selector" className="grid grid-cols-3 gap-2">
+        <section aria-label="검색 전략" data-testid="scanner-strategy-selector" className="grid grid-cols-2 gap-2">
           {SCANNER_STRATEGY_OPTIONS.map((item) => (
             <button key={item.value} type="button" data-testid={`scanner-strategy-${item.value}`} aria-pressed={strategy === item.value} onClick={() => selectStrategy(item.value)}
               className={`min-h-12 w-full rounded-none border px-2 py-2 text-center ${strategy === item.value ? 'border-primary bg-primary/10' : 'border-card-border bg-card'}`}>
