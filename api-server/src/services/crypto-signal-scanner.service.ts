@@ -27,13 +27,14 @@ const BITGET_PRODUCT_TYPE = 'USDT-FUTURES';
 // (stock-analyzer/src/lib/auth-bootstrap.ts APP_API_REQUEST_TIMEOUT_MS) so the
 // universe fetch + scan can still return partial results instead of the client
 // aborting first. It previously equalled the browser timeout.
-export const CRYPTO_SCANNER_DEADLINE_MS = 9_000;
+export const CRYPTO_SCANNER_DEADLINE_MS = 10_000;
 const DEADLINE_MS = CRYPTO_SCANNER_DEADLINE_MS;
 // 5분·15분 봉 경계가 겹치면 25종목 × (5m+15m) = 50요청이 Upbit 게이트
 // (120ms 간격)를 통과해야 한다. 게이트 최소 소요만 6초라 늦게 시작한 종목이
 // 6초 아이템 타임아웃에 먼저 잘렸다(실측: 11:00 경계 16/25, 6건 timeout).
 // 게이트가 정한 시작 시각을 기다릴 수 있도록 8초로 두고, 동시성은 승인 용량(8)
-// 안에서 8로 올려 웨이브 간 대기 누적을 줄인다. 전체 9초 데드라인은 그대로다.
+// 안에서 8로 올려 웨이브 간 대기 누적을 줄인다. 25종목×2요청 게이트 최소 6초 +
+// 경계 직후 늦게 시작한 웨이브를 살리기 위해 전체 데드라인을 10초로 둔다(브라우저 12초).
 const ITEM_TIMEOUT_MS = 8_000;
 const CONCURRENCY = 8;
 const MAX_BATCH_SIZE = 40;
