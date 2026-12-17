@@ -21,6 +21,7 @@ import { trainLogistic, predictProbability, modelHash, type LogisticModel } from
 import { computePbo } from '../research/pbo';
 import { computeRegimeDiagnostics, negativeRegimes } from '../research/regime-diagnostics';
 import { episodeKey, episodeWindowMs, selectIndependentEpisodes } from '../research/episode-dedupe';
+import { parseTrainTimeframes, trainTimeframeEligible } from '../research/train-timeframe';
 import { sendTelegramMessage } from '../services/ml-ledger-telegram.service';
 import {
   NOISE_FEATURE_NAMES, aucScore, candleTimestampMs, closedQualityCandles, deflatedSharpeProbability,
@@ -85,6 +86,13 @@ const GATES = {
   maxPbo: 0.5,
   minDsr: 0.95,
 };
+
+// 학습 입력 시간봉은 화면·스캐너가 실제로 쓰는 시간봉(단타 5m · 스윙 4H)과 일치시킨다.
+// 과거 수집분(15m/1H 등)을 섞으면 입력 분포가 다른 표본이 학습을 지배해 손실 방향 필터가
+// 만들어지고, 정작 화면의 5m/4H 카드에는 맞지 않는 필터가 적용된다.
+// (실측: labels.jsonl에 15m/1H가 다수 남아 FUTURES 15m LONG 승률 12.3% 등이 학습을 덮었다)
+// env SIGNAL_LEARNING_TRAIN_TIMEFRAMES 로 조정 가능(빈 값이면 제한 없음).
+const TRAIN_TIMEFRAMES = parseTrainTimeframes(process.env.SIGNAL_LEARNING_TRAIN_TIMEFRAMES);
 
 function readArg(name: string, fallback: string): string {
   const prefix = `--${name}=`;
@@ -444,12 +452,17 @@ async function actionTrain(dir: string): Promise<Record<string, unknown>> {
 
   for (const lane of LANES) {
     const candidateRows: Array<TrainingRow & { episode: string; windowMs: number }> = [];
+    const skippedTimeframeLabels: Record<string, number> = {};
     for (const label of labels) {
       if (label.lane !== lane || label.label == null || !Number.isFinite(label.netPct)) continue;
       const record = recordById.get(label.id);
       if (!record || !Array.isArray(record.features) || record.features.length !== NOISE_FEATURE_NAMES.length) continue;
       if (!record.features.every((value) => Number.isFinite(value))) continue;
       const tf = normalizeTimeframe(label.timeframe);
+      if (!trainTimeframeEligible(tf, TRAIN_TIMEFRAMES)) {
+        skippedTimeframeLabels[tf] = (skippedTimeframeLabels[tf] ?? 0) + 1;
+        continue;
+      }
       candidateRows.push({
         ts: record.barAt, x: record.features, y: label.label, netPct: Number(label.netPct),
         episode: episodeKey({ lane, symbol: record.symbol ?? label.symbol, timeframe: tf, direction: label.direction }),
@@ -472,6 +485,8 @@ async function actionTrain(dir: string): Promise<Record<string, unknown>> {
       labels: labeledCount,
       rawLabels: candidateRows.length,
       skippedOverlappingLabels: deduped.skipped,
+      trainTimeframes: [...TRAIN_TIMEFRAMES],
+      skippedTimeframeLabels,
       regimeDiagnostics,
       regimeNote: '국면별 진단입니다. 표본 30건 이상에서 평균 순손익 음수·PF<1인 국면은 학습 필터를 통과할 수 없습니다.',
     };
@@ -699,12 +714,20 @@ async function buildDiagnostics(dir: string): Promise<Record<string, unknown>> {
   const records = await readJsonl<ShadowRecord>(path.join(dir, 'candidates.jsonl'));
   const labels = await readJsonl<ShadowLabel>(path.join(dir, 'labels.jsonl'));
   const labelCounts: Record<string, number> = {};
+  const trainEligibleLabels: Record<string, number> = {};
+  const skippedLegacyLabels: Record<string, number> = {};
   const recentLabels: Record<string, number> = {};
-  for (const lane of LANES) labelCounts[lane] = 0;
+  for (const lane of LANES) { labelCounts[lane] = 0; trainEligibleLabels[lane] = 0; }
   const dayAgo = Date.now() - 86_400_000;
   for (const label of labels) {
     if (!LANES.includes(label.lane) || label.label == null) continue;
     labelCounts[label.lane] = (labelCounts[label.lane] ?? 0) + 1;
+    const tf = normalizeTimeframe(label.timeframe);
+    if (trainTimeframeEligible(tf, TRAIN_TIMEFRAMES)) {
+      trainEligibleLabels[label.lane] = (trainEligibleLabels[label.lane] ?? 0) + 1;
+    } else {
+      skippedLegacyLabels[tf] = (skippedLegacyLabels[tf] ?? 0) + 1;
+    }
     if (label.resolvedAt && Date.parse(label.resolvedAt) >= dayAgo) {
       recentLabels[label.lane] = (recentLabels[label.lane] ?? 0) + 1;
     }
@@ -737,7 +760,10 @@ async function buildDiagnostics(dir: string): Promise<Record<string, unknown>> {
       ? { status: active.status, version: active.version ?? null, threshold: active.threshold ?? null, trainedAt: active.trainedAt ?? null, expiresAt: active.expiresAt ?? null }
       : { status: 'NONE' };
   }
-  return { labels: labelCounts, labelsLast24h: recentLabels, candidates, rejectReasons, activeFilters };
+  return {
+    labels: labelCounts, trainEligibleLabels, trainTimeframes: [...TRAIN_TIMEFRAMES], skippedLegacyLabels,
+    labelsLast24h: recentLabels, candidates, rejectReasons, activeFilters,
+  };
 }
 
 async function updatePipelineStatus(dir: string, action: string, output: Record<string, unknown>): Promise<void> {
