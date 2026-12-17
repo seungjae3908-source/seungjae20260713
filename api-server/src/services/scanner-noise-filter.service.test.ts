@@ -118,7 +118,9 @@ test('재기동으로 메모리 중복맵이 비어도 디스크에 최근 기�
   const { __resetShadowRecorderForTest } = await import('./scanner-noise-filter.service');
   const dir = await mkdtemp(path.join(tmpdir(), 'shadow-seed-'));
   const prev = process.env.SIGNAL_LEARNING_DIR;
+  const prevRecord = process.env.SIGNAL_SHADOW_RECORD;
   process.env.SIGNAL_LEARNING_DIR = dir;
+  process.env.SIGNAL_SHADOW_RECORD = '1';
   try {
     const nowIso = new Date().toISOString();
     const seeded = {
@@ -140,6 +142,8 @@ test('재기동으로 메모리 중복맵이 비어도 디스크에 최근 기�
   } finally {
     if (prev == null) delete process.env.SIGNAL_LEARNING_DIR;
     else process.env.SIGNAL_LEARNING_DIR = prev;
+    if (prevRecord == null) delete process.env.SIGNAL_SHADOW_RECORD;
+    else process.env.SIGNAL_SHADOW_RECORD = prevRecord;
     __resetShadowRecorderForTest();
     await rm(dir, { recursive: true, force: true });
   }
