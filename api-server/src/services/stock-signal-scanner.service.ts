@@ -276,10 +276,12 @@ export const StockSignalScannerService = {
     const execution: ScanExecutionOptions = {
       signal: request.signal,
       deadlineMs: stockScannerScanDeadlineMs(Date.now() - startedAt),
-      itemTimeoutMs: 4_000,
-      // US 는 캔들·시세를 모두 Yahoo 에서 받아 종목당 2요청이다. 6이면 12요청이 동시에 몰려
-      // Yahoo 동시 상한(8)을 넘겨 뒤 요청이 예산을 넘겼다. 4로 두면 세 파로 나뉘어 안에 끝난다.
-      concurrency: request.market === 'US' ? 4 : 6,
+      // 완료봉 캐시가 장중에도 같은 봉 구간을 재사용하므로 US 스캔의 주 병목은
+      // 종목별 시세(Yahoo) 대기다. 4동시성이면 10종목이 3웨이브가 되어 시세 대기가
+      // 누적됐고(실측 11:21 US 4H 4/10), 웨이브당 4초 아이템 타임아웃에 걸렸다.
+      // 6동시성으로 2웨이브에 끝내고 아이템 예산을 6초로 둔다(라우트 8초 예산 안).
+      itemTimeoutMs: 6_000,
+      concurrency: 6,
       limit: universe.entries.length || 1,
     };
     let raw: Awaited<ReturnType<ReturnType<typeof createBoundedScannerService>['scan']>>;
