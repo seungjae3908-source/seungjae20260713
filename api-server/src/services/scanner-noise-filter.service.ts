@@ -139,9 +139,12 @@ function shadowRecord(input: {
   committee: AgentCommitteeResult | null;
 }): void {
   if (process.env.SIGNAL_SHADOW_RECORD === '0') return;
-  // 테스트 러너가 운영 학습 파일(/opt/stock-app/data/ml/signal-shadow)에
+  // 테스트 러너/테스트 번들이 운영 학습 파일(/opt/stock-app/data/ml/signal-shadow)에
   // 합성 후보를 쓰지 않도록 막는다. 테스트가 일부러 기록을 검증할 때만 SIGNAL_SHADOW_RECORD=1 로 연다.
-  if (process.env.NODE_TEST_CONTEXT && process.env.SIGNAL_SHADOW_RECORD !== '1') return;
+  const testProcess = Boolean(process.env.NODE_TEST_CONTEXT)
+    || process.env.NODE_ENV === 'test'
+    || /(?:^|\/)(?:\.tmp-[^/]*|.*\.test\.[cm]?[jt]s)$/u.test(process.argv[1] ?? '');
+  if (testProcess && process.env.SIGNAL_SHADOW_RECORD !== '1') return;
   const id = `${input.lane}:${input.symbol}:${input.timeframe}:${input.direction}:${input.barAt}`;
   const key = episodeKey({ ...input, pass: input.result.pass });
   const windowMs = episodeWindowMs(input.timeframe);
