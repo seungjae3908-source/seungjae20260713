@@ -46,6 +46,7 @@ import {
   PIPELINE_MAX_RUNS_PER_DAY,
   type AgentContext,
   type AgentPipelineRun,
+  type PipelineResult,
 } from './futures-web-grid-agent-pipeline';
 import { getCryptoCommunityUpdates } from './crypto-news.service';
 import { sendWebGridPaperTradeTelegram } from './futures-web-grid-telegram.service';
@@ -56,12 +57,14 @@ import {
   readEngineState,
   readPositions,
   readRiskTables,
+  readSessionState,
   readSpiderGridState,
   readTrades,
   webGridDataDir,
   writeEngineState,
   writePositions,
   writeRiskTables,
+  writeSessionState,
   writeSpiderGridState,
   type SpiderGridStateRow,
   type WebGridEngineState,
@@ -679,8 +682,12 @@ export type WebGridStatus = {
   /** 최근 AI 파이프라인 판정(에이전트 브리핑 포함) — 카드 UI용 */
   pipeline: AgentPipelineRun | null;
   pipelineRunsToday: number;
+  /** 자동매매 정지 시각 — 이 시각 이후 기록만 현재 세션으로 집계/표시한다. */
+  sessionResetAt: string | null;
   modes: Record<WebGridMode, {
     summary: WebGridModeSummary & { equityUsdt: number; usedMarginUsdt: number; marginRatioPercent: number | null; unrealizedPnlUsdt: number };
+    /** 현재 세션(정지 이후 재시작 기준) 실적 — 정지 후 다시 시작하면 0부터 새로 쌓인다. */
+    session: { resetAt: string | null; realizedPnlUsdt: number; tradesCount: number; wins: number; losses: number };
     positions: {
       id: string; symbol: string; side: WebGridSide; leverage: number; averageEntryPrice: number;
       quantity: number; marginUsdt: number; slots: number; maxSlots: number;
@@ -699,6 +706,8 @@ export function readWebGridStatus(input: { price?: number | null; config?: WebGr
   const price = finite(input.price) ? input.price : null;
   const allRuns = readPipelineRuns(dir);
   const pipeline = allRuns.length > 0 ? allRuns[allRuns.length - 1] : null;
+  const sessionResetAt = readSessionState(dir).resetAt;
+  const resetMs = sessionResetAt ? Date.parse(sessionResetAt) : Number.NaN;
   const modes = {} as WebGridStatus['modes'];
   for (const mode of ['paper', 'live'] as const) {
     const positions = readPositions(mode, dir);
@@ -706,7 +715,20 @@ export function readWebGridStatus(input: { price?: number | null; config?: WebGr
     const risk = riskFor(riskTables, mode, nowMs, config.capitalUsdt);
     const trades = readTrades(mode, dir);
     const summary = summarizePositions(positions, price ?? 0, risk, trades, nowMs);
+    const sessionTrades = trades.filter((trade) => {
+      if (trade.action !== 'close') return false;
+      const atMs = Date.parse(trade.at);
+      return Number.isFinite(atMs) && (!Number.isFinite(resetMs) || atMs >= resetMs);
+    });
+    const sessionRealized = sessionTrades.reduce((sum, trade) => sum + (trade.pnlUsdt ?? 0), 0);
     modes[mode] = {
+      session: {
+        resetAt: sessionResetAt,
+        realizedPnlUsdt: Math.round(sessionRealized * 100) / 100,
+        tradesCount: sessionTrades.length,
+        wins: sessionTrades.filter((trade) => (trade.pnlUsdt ?? 0) > 0).length,
+        losses: sessionTrades.filter((trade) => (trade.pnlUsdt ?? 0) < 0).length,
+      },
       summary: {
         equityUsdt: summary.equityUsdt,
         usedMarginUsdt: summary.usedMarginUsdt,
@@ -767,6 +789,7 @@ export function readWebGridStatus(input: { price?: number | null; config?: WebGr
     lastTick: input.lastTick ?? null,
     pipeline: pipeline ?? null,
     pipelineRunsToday: runsToday(allRuns, nowMs),
+    sessionResetAt,
     modes,
   };
 }
@@ -809,6 +832,54 @@ export function indicatorsFromCandles(candles: WebGridCandle[]) {
   };
 }
 
+/**
+ * 정밀 분석(수동 1회) — 트레이딩 탭에서 고른 종목으로 13명 에이전트 파이프라인을 즉시 실행한다.
+ * 실패해도 예외를 던지지 않고 { ok:false, error } 를 돌려준다(지어낸 판정 금지).
+ */
+export async function runWebGridAnalysisOnDemand(input: {
+  symbol?: string | null;
+  nowMs?: number;
+  dir?: string;
+} = {}): Promise<{ ok: true; run: PipelineResult['run']; result: PipelineResult } | { ok: false; error: string }> {
+  const dir = input.dir ?? webGridDataDir();
+  const rawSymbol = (input.symbol ?? '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const config = webGridConfigWithStoredCapital(process.env, dir);
+  const symbol = rawSymbol || config.symbol;
+  if (!/^[A-Z0-9]{3,20}$/.test(symbol)) return { ok: false, error: 'SYMBOL_INVALID' };
+  const market = await readBitgetWebGridMarket(symbol).catch(() => null);
+  if (!market) return { ok: false, error: 'MARKET_UNAVAILABLE' };
+  const nowMs = input.nowMs ?? Date.now();
+  const indicators = indicatorsFromCandles(market.candles);
+  let news: AgentContext['news'] = [];
+  try {
+    const community = await Promise.race([
+      getCryptoCommunityUpdates(symbol),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 8_000)),
+    ]);
+    news = (community?.items ?? []).slice(0, 5).map((item) => ({ title: item.title, source: item.source ?? 'unknown', publishedAt: item.publishedAt ?? '' }));
+  } catch { news = []; }
+  const rule = webGridRuleSignal(market.candles);
+  const runs = readPipelineRuns(dir);
+  const ctx: AgentContext = {
+    symbol,
+    price: market.price,
+    atrPct: market.atrPct,
+    change24hPct: market.change24hPct,
+    indicators,
+    fundamentals: null,
+    news,
+    sentiment: { fearGreedIndex: null, label: null },
+    pastReview: buildPastReview(runs, symbol, market.price),
+    ruleFallback: rule ? { side: rule.side, reason: rule.reason } : null,
+  };
+  try {
+    const result = await runAgentPipeline({ ctx, callAi: createDefaultPipelineAiCaller(), nowMs, existingRuns: runs });
+    return { ok: true, run: result.run, result };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message.slice(0, 120) : 'PIPELINE_FAILED' };
+  }
+}
+
 let runtimeState: { lastTick: WebGridTickResult | null; lastPrice: number | null } = { lastTick: null, lastPrice: null };
 let workerTimer: NodeJS.Timeout | null = null;
 
@@ -817,6 +888,8 @@ export function setFuturesWebGridPaused(paused: boolean, input: { dir?: string; 
   const dir = input.dir ?? webGridDataDir();
   const nowMs = input.nowMs ?? Date.now();
   const current = readEngineState(dir);
+  // 정지 시점을 세션 리셋 기준으로 기록한다(재시작 후 대시보드·차트 마커는 이 시각 이후만 표시).
+  if (paused) writeSessionState({ resetAt: new Date(nowMs).toISOString() }, dir);
   const next: WebGridEngineState = paused
     ? {
         paused: true,
@@ -842,6 +915,8 @@ export async function emergencyStopFuturesWebGrid(input: {
   const nowMs = input.nowMs ?? Date.now();
   const config = input.config ?? webGridConfigWithStoredCapital(process.env, dir);
   const at = new Date(nowMs).toISOString();
+  // 긴급정지도 세션 종료로 기록한다(해제·재시작 후 대시보드·마커 리셋).
+  writeSessionState({ resetAt: at }, dir);
   const readMarket = input.readMarket ?? ((symbol: string) => readBitgetWebGridMarket(symbol));
   const { executor } = input.liveExecutor !== undefined
     ? { executor: input.liveExecutor }

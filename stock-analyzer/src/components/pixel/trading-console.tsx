@@ -13,7 +13,7 @@ import { createPortal } from 'react-dom';
 import { useQueries, useQuery, type QueryClient } from '@tanstack/react-query';
 import type { TradeAutomationStatus } from '@/components/trade-automation-settings';
 import { AUTO_RUN_STATE_LABELS, resolveAutoRun } from '@/components/auto-trading-run-control';
-import { MacdChart, ObvChart, PriceChart, RsiChart, type PriceLineSpec } from '@/components/charts';
+import { MacdChart, ObvChart, PriceChart, RsiChart, type PriceLineSpec, type PriceMarkerSpec } from '@/components/charts';
 import { TradingDashboard } from '@/components/pixel/trading-dashboard';
 import { PixelButton, PixelChip, PixelPanel, PixelTabs } from '@/components/pixel/ui';
 import { authorizedFetch } from '@/lib/auth-fetch';
@@ -98,6 +98,23 @@ type Exchange = 'bitget' | 'upbit' | 'kiwoom' | 'toss';
  * 빈 차트(provider: none)가 됐다. 게다가 메인 차트보다 먼저 쏘면 첫 화면이 늦어진다.
  * 메인 차트 응답이 끝난 뒤에만 보조 시간봉을 짧은 간격으로 시작한다.
  */
+/** 거미줄 엔진·수동 주문 체결 1행(차트 마커·수동 패널 공용). */
+type GridTradeRow = {
+  id: string;
+  at: string;
+  mode: 'paper' | 'live' | 'manual';
+  symbol: string;
+  side: 'long' | 'short';
+  action: 'open' | 'add' | 'close';
+  price: number;
+  quantity: number;
+  marginUsdt?: number;
+  leverage: number;
+  slot?: number;
+  reason: string | null;
+  pnlUsdt: number | null;
+};
+
 function staggerDelay(timeframe: string): Promise<void> {
   const delay = mtfStaggerDelayMs(timeframe);
   return delay > 0 ? new Promise((resolve) => { window.setTimeout(resolve, delay); }) : Promise.resolve();
@@ -970,6 +987,103 @@ export function TradingConsole({
     () => chartQuery.data?.normalization.candles ?? [],
     [chartQuery.data],
   );
+
+  // 코인선물: 거미줄 엔진·수동 주문 체결을 차트 마커로 표시한다(정지 후 재시작 시 서버가 리셋).
+  const gridTradesQuery = useQuery({
+    queryKey: ['floor-grid-trades', currentSymbol.symbol],
+    enabled: laneId === 'FUTURES',
+    staleTime: 3_000,
+    refetchInterval: 6_000,
+    refetchOnWindowFocus: true,
+    retry: 1,
+    queryFn: async () => {
+      const response = await authorizedFetch('/api/grid-auto-trade/trades?limit=100', { cache: 'no-store' });
+      if (!response.ok) throw new Error('거미줄 체결을 불러오지 못했습니다.');
+      return await response.json() as {
+        ok?: boolean;
+        symbol?: string;
+        sessionResetAt?: string | null;
+        trades?: { paper?: GridTradeRow[]; live?: GridTradeRow[]; manual?: GridTradeRow[] };
+        manualPositions?: Array<{ id: string; mode: 'paper' | 'live'; symbol: string; side: 'long' | 'short'; entryPrice: number; quantity: number }>;
+      };
+    },
+  });
+  // 코인선물 차트를 엔진 종목(ETHUSDT 등)에 맞춘다 — 처음 한 번만 바꾸고 사용자가 고른 종목은 유지.
+  const engineSymbolAlignedRef = useRef(false);
+  useEffect(() => {
+    if (variant !== 'trading' || laneId !== 'FUTURES' || engineSymbolAlignedRef.current) return;
+    const engineSymbol = gridTradesQuery.data?.symbol;
+    if (!engineSymbol) return;
+    engineSymbolAlignedRef.current = true;
+    if (symbols.FUTURES.symbol.toUpperCase() !== engineSymbol.toUpperCase()) {
+      setSymbols((prev) => ({ ...prev, FUTURES: { symbol: engineSymbol, name: engineSymbol } }));
+      setSymbolInput(engineSymbol);
+    }
+  }, [variant, laneId, gridTradesQuery.data?.symbol, symbols.FUTURES.symbol]);
+
+  const chartMarkers = useMemo<PriceMarkerSpec[]>(() => {
+    if (laneId !== 'FUTURES' || candles.length === 0) return [];
+    const wanted = currentSymbol.symbol.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const rows = [
+      ...(gridTradesQuery.data?.trades?.paper ?? []),
+      ...(gridTradesQuery.data?.trades?.live ?? []),
+      ...(gridTradesQuery.data?.trades?.manual ?? []),
+    ]
+      .filter((row) => String(row.symbol ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '') === wanted)
+      .slice()
+      .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+      .slice(-80);
+    if (rows.length === 0) return [];
+    const times = candles.map((candle) => Number(candle.time));
+    const firstTime = times[0]!;
+    const lastTime = times[times.length - 1]!;
+    const alignToCandle = (seconds: number): number | null => {
+      if (!Number.isFinite(seconds)) return null;
+      if (seconds < firstTime) return null;
+      if (seconds >= lastTime) return lastTime;
+      let lo = 0;
+      let hi = times.length - 1;
+      while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2);
+        if (times[mid]! <= seconds) lo = mid; else hi = mid - 1;
+      }
+      return times[lo]!;
+    };
+    const markers: PriceMarkerSpec[] = [];
+    for (const row of rows) {
+      const bucket = alignToCandle(Math.floor(Date.parse(row.at) / 1_000));
+      if (bucket == null) continue;
+      const label = row.mode === 'manual' ? '수동 ' : '';
+      if (row.action === 'close') {
+        const pnl = row.pnlUsdt;
+        const win = pnl == null ? null : pnl >= 0;
+        markers.push({
+          time: bucket,
+          position: row.side === 'long' ? 'aboveBar' : 'belowBar',
+          color: win === null ? '#64748b' : win ? '#16a34a' : '#dc2626',
+          shape: 'circle',
+          text: `${label}청산${pnl == null ? '' : ` ${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)}`}`,
+        });
+      } else if (row.action === 'open') {
+        markers.push({
+          time: bucket,
+          position: row.side === 'long' ? 'belowBar' : 'aboveBar',
+          color: row.side === 'long' ? '#16a34a' : '#dc2626',
+          shape: row.side === 'long' ? 'arrowUp' : 'arrowDown',
+          text: `${label}${row.side === 'long' ? '매수' : '매도'}${row.leverage ? ` ${row.leverage}x` : ''}`,
+        });
+      } else {
+        markers.push({
+          time: bucket,
+          position: row.side === 'long' ? 'belowBar' : 'aboveBar',
+          color: '#f59e0b',
+          shape: 'circle',
+          text: `${label}추가`,
+        });
+      }
+    }
+    return markers;
+  }, [laneId, currentSymbol.symbol, candles, gridTradesQuery.data]);
   // 정확도 규칙: 지표·판정은 완료 봉까지만 계산한다(진행 봉 repaint 제거).
   const analysisCandles = useMemo(() => closedCandleList(candles), [candles]);
   // 차트가 아직 한 장도 없는데 요청이 실패하면 오류 문구 대신 3초마다 스스로 다시 받는다.
@@ -1791,6 +1905,7 @@ export function TradingConsole({
                 height={180}
                 resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`}
                 priceLines={chartLinesWithLevels}
+                markers={chartMarkers}
                 timeZone={chartMarketTimeZone(market)}
                 pricePrecision={chartPricePrecision(market, latest?.close ?? null)}
                 visibleBars={120}
@@ -1877,7 +1992,18 @@ export function TradingConsole({
               {notice}
             </p>
           ) : null}
-          {laneId === 'FUTURES' ? <FuturesGridPositions /> : null}
+          {laneId === 'FUTURES' ? (
+            <>
+              <ManualOrderPanel
+                symbol={currentSymbol.symbol}
+                onOrdered={() => { void gridTradesQuery.refetch(); }}
+              />
+              <FuturesGridPositions
+                symbol={currentSymbol.symbol}
+                onAnalyzed={() => { void gridTradesQuery.refetch(); }}
+              />
+            </>
+          ) : null}
           <TradingDashboard
             running={laneRunning}
             runBusy={runBusy}
@@ -2102,6 +2228,7 @@ export function TradingConsole({
                     height={Math.max(200, (viewportHeight || 720) - 112 - (showRsi ? 70 : 0) - (showMacd ? 70 : 0) - (showObv ? 70 : 0))}
                     resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`}
                     priceLines={chartLinesWithLevels}
+                    markers={chartMarkers}
                     timeZone={chartMarketTimeZone(market)}
                     pricePrecision={chartPricePrecision(market, latest?.close ?? null)}
                     visibleBars={120}
@@ -2950,6 +3077,8 @@ type GridModeView = {
     consecutiveLosses?: number;
     cooldownUntil?: string | null;
   };
+  /** 정지 후 재시작 기준 세션 실적 — 재시작하면 0부터 새로 쌓인다. */
+  session?: { resetAt: string | null; realizedPnlUsdt: number; tradesCount: number; wins: number; losses: number };
   positions: {
     id: string;
     symbol: string;
@@ -2989,11 +3118,195 @@ type GridStatusView = {
     maxHoldMinutes: number;
     requiredMarginUsdt: number;
   };
-  pipeline?: { final_decision: string; confidence: number | null; status: string; rationale: string; completed_at: string } | null;
+  pipeline?: GridPipelineView | null;
+  sessionResetAt?: string | null;
   modes?: { paper: GridModeView; live: GridModeView };
 };
 
-function FuturesGridPositions() {
+type AgentOpinionJson = Record<string, unknown> | null;
+type GridPipelineView = {
+  id?: string;
+  symbol?: string;
+  final_decision: string;
+  confidence: number | null;
+  status: string;
+  rationale: string;
+  completed_at: string;
+  source?: string;
+  entry_price?: number | null;
+  stop_loss?: number | null;
+  take_profit?: number | null;
+  taro_json?: AgentOpinionJson;
+  diana_json?: AgentOpinionJson;
+  nova_json?: AgentOpinionJson;
+  vibe_json?: AgentOpinionJson;
+  bull_json?: AgentOpinionJson;
+  bear_json?: AgentOpinionJson;
+  bull2_json?: AgentOpinionJson;
+  ace_json?: AgentOpinionJson;
+  risky_json?: AgentOpinionJson;
+  safe_json?: AgentOpinionJson;
+  neutral_json?: AgentOpinionJson;
+  pm_json?: AgentOpinionJson;
+};
+
+const AGENT_ROSTER: Array<{ key: keyof GridPipelineView; name: string; role: string }> = [
+  { key: 'taro_json', name: 'TARO', role: '기술적 분석' },
+  { key: 'diana_json', name: 'DIANA', role: '기본적 분석' },
+  { key: 'nova_json', name: 'NOVA', role: '뉴스' },
+  { key: 'vibe_json', name: 'VIBE', role: '센티먼트' },
+  { key: 'bull_json', name: 'BULL', role: '매수 논거' },
+  { key: 'bear_json', name: 'BEAR', role: '매도 반박' },
+  { key: 'bull2_json', name: 'BULL 재반박', role: '재반박' },
+  { key: 'ace_json', name: 'ACE', role: '수석 트레이더 판정' },
+  { key: 'risky_json', name: 'RISKY', role: '공격 리스크' },
+  { key: 'safe_json', name: 'SAFE', role: '보수 리스크' },
+  { key: 'neutral_json', name: 'NEUTRAL', role: '중립 리스크' },
+  { key: 'pm_json', name: 'PM', role: '최종 승인' },
+];
+
+function agentSummaryText(value: AgentOpinionJson): string {
+  if (!value || typeof value !== 'object') return '응답 없음';
+  const pick = (key: string) => {
+    const raw = (value as Record<string, unknown>)[key];
+    return typeof raw === 'string' ? raw : typeof raw === 'number' ? String(raw) : null;
+  };
+  return pick('interpretation') ?? pick('argument') ?? pick('rationale') ?? pick('observation') ?? pick('claim') ?? pick('decision') ?? pick('bias') ?? JSON.stringify(value).slice(0, 120);
+}
+
+function agentBiasTone(value: AgentOpinionJson): string {
+  const bias = String((value as Record<string, unknown> | null)?.bias ?? (value as Record<string, unknown> | null)?.decision ?? '').toUpperCase();
+  if (bias.includes('BULL') || bias === 'BUY' || bias === 'APPROVE') return PIXEL.green;
+  if (bias.includes('BEAR') || bias === 'SELL' || bias === 'REJECT') return PIXEL.red;
+  return PIXEL.gold;
+}
+
+/** 트레이딩 탭 수동 주문 — 롱 매수 / 숏 매도 / 청산(코인선물, 1회 2만원 이하, 10배 고정). */
+function ManualOrderPanel({ symbol, onOrdered }: { symbol: string; onOrdered: () => void }) {
+  const [mode, setMode] = useState<'paper' | 'live'>('paper');
+  const [amountKrw, setAmountKrw] = useState('20000');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState('');
+  const [openPositions, setOpenPositions] = useState<Array<{ id: string; mode: 'paper' | 'live'; symbol: string; side: 'long' | 'short'; entryPrice: number; quantity: number }>>([]);
+
+  const statusQuery = useQuery({
+    queryKey: ['futures-web-grid', 'manual-status'],
+    queryFn: async () => {
+      const response = await authorizedFetch('/api/grid-auto-trade/status', { cache: 'no-store' });
+      const payload = await response.json().catch(() => null) as GridStatusView | null;
+      if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? 'STATUS_FAILED');
+      return payload;
+    },
+    staleTime: 4_000,
+    refetchInterval: 8_000,
+    retry: 1,
+  });
+  const liveEnabled = statusQuery.data?.live?.enabled === true;
+  const liveReason = statusQuery.data?.live?.blockReason ?? null;
+
+  const loadManualPositions = async () => {
+    try {
+      const response = await authorizedFetch('/api/grid-auto-trade/trades?limit=10', { cache: 'no-store' });
+      if (!response.ok) return;
+      const payload = await response.json() as { manualPositions?: typeof openPositions };
+      setOpenPositions(Array.isArray(payload.manualPositions) ? payload.manualPositions : []);
+    } catch { /* 표시만 생략 */ }
+  };
+  useEffect(() => {
+    void loadManualPositions();
+  }, []);
+  useEffect(() => {
+    if (mode === 'live' && !liveEnabled) setMode('paper');
+  }, [mode, liveEnabled]);
+
+  async function submit(side: 'long' | 'short', action: 'open' | 'close', modeOverride?: 'paper' | 'live') {
+    if (busy) return;
+    const targetMode = modeOverride ?? mode;
+    setBusy(`${action}:${side}`);
+    setNotice('');
+    try {
+      const response = await authorizedFetch('/api/grid-auto-trade/manual-order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ symbol, side, action, mode: targetMode, amountKrw: Number(amountKrw) || 20000 }),
+      });
+      const payload = await response.json().catch(() => null) as { ok?: boolean; error?: string; trade?: GridTradeRow } | null;
+      if (!response.ok || !payload?.ok) {
+        setNotice(`주문 실패: ${payload?.error ?? `HTTP ${response.status}`}`);
+        return;
+      }
+      const trade = payload.trade;
+      const verb = action === 'close'
+        ? `청산${trade?.pnlUsdt != null ? ` · 손익 ${trade.pnlUsdt >= 0 ? '+' : ''}${trade.pnlUsdt.toFixed(2)} USDT` : ''}`
+        : side === 'long' ? '롱 매수' : '숏 매도';
+      setNotice(`${targetMode === 'live' ? '실거래' : '모의'} ${side === 'long' ? '롱' : '숏'} ${verb} 체결${trade?.price ? ` @ ${trade.price}` : ''}`);
+      await loadManualPositions();
+      onOrdered();
+      void statusQuery.refetch();
+    } catch {
+      setNotice('주문 요청을 보내지 못했습니다.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const buttonStyle = (color: string, disabled = false) => ({
+    padding: '6px 12px', minWidth: 84, cursor: disabled ? 'not-allowed' : 'pointer', borderRadius: 6,
+    fontFamily: PIXEL_SANS, fontSize: 11.5, fontWeight: 800, color: disabled ? PIXEL.textMuted : color,
+    border: `1px solid ${disabled ? PIXEL.line : color}`, background: 'transparent', opacity: disabled ? 0.55 : 1,
+  });
+  const openHere = openPositions.filter((row) => row.symbol.toUpperCase().replace(/[^A-Z0-9]/g, '') === symbol.toUpperCase().replace(/[^A-Z0-9]/g, ''));
+
+  return (
+    <section data-testid="manual-order-panel" style={{ marginTop: 8, border: `1px solid ${PIXEL.line}`, background: PIXEL.shell, padding: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <strong style={{ fontFamily: PIXEL_SANS, fontSize: 12, fontWeight: 800, color: PIXEL.text }}>수동 주문 · {symbol}</strong>
+        <span style={{ fontFamily: PIXEL_MONO, fontSize: 9.5, color: PIXEL.textMuted }}>10배 고정 · 1회 2만원 이하 · 체결 시 차트에 자동 표시</span>
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, flexWrap: 'wrap' }}>
+        <button type="button" data-testid="manual-mode-paper" onClick={() => setMode('paper')} style={{ ...buttonStyle(PIXEL.gold), border: `1px solid ${mode === 'paper' ? PIXEL.gold : PIXEL.line}`, background: mode === 'paper' ? PIXEL.panelAlt : 'transparent' }}>모의</button>
+        <button type="button" data-testid="manual-mode-live" disabled={!liveEnabled} title={liveEnabled ? '' : (liveReason ?? '실거래 차단')} onClick={() => setMode('live')} style={{ ...buttonStyle(PIXEL.green, !liveEnabled), border: `1px solid ${mode === 'live' ? PIXEL.green : PIXEL.line}`, background: mode === 'live' ? PIXEL.panelAlt : 'transparent' }}>실거래{liveEnabled ? '' : ' 차단'}</button>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
+          금액(원)
+          <input
+            data-testid="manual-amount"
+            type="number"
+            min={5000}
+            max={20000}
+            step={1000}
+            value={amountKrw}
+            onChange={(event) => setAmountKrw(event.target.value)}
+            style={{ width: 84, padding: '4px 6px', border: `1px solid ${PIXEL.line}`, background: PIXEL.bg, color: PIXEL.text, fontFamily: PIXEL_MONO, fontSize: 10.5 }}
+          />
+        </label>
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <button type="button" data-testid="manual-buy-long" disabled={busy !== null} onClick={() => void submit('long', 'open')} style={buttonStyle(PIXEL.green)}>{busy === 'open:long' ? '전송 중…' : '롱 매수'}</button>
+        <button type="button" data-testid="manual-sell-short" disabled={busy !== null} onClick={() => void submit('short', 'open')} style={buttonStyle(PIXEL.red)}>{busy === 'open:short' ? '전송 중…' : '숏 매도'}</button>
+      </div>
+      {openHere.length > 0 ? (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <span style={{ fontFamily: PIXEL_MONO, fontSize: 9.5, color: PIXEL.textMuted }}>수동 보유 {openHere.length}건</span>
+          {openHere.map((row) => (
+            <button
+              key={row.id}
+              type="button"
+              data-testid={`manual-close-${row.mode}-${row.side}`}
+              disabled={busy !== null}
+              onClick={() => { setMode(row.mode); void submit(row.side, 'close', row.mode); }}
+              style={buttonStyle(row.side === 'long' ? PIXEL.green : PIXEL.red)}
+            >
+              {row.mode === 'live' ? '실' : '모'} {row.side === 'long' ? '롱' : '숏'} 청산 @ {row.entryPrice}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {notice ? <p data-testid="manual-order-notice" role="status" style={{ margin: 0, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.text }}>{notice}</p> : null}
+    </section>
+  );
+}
+
+function FuturesGridPositions({ symbol, onAnalyzed }: { symbol: string; onAnalyzed?: () => void }) {
   const gridQuery = useQuery({
     queryKey: ['futures-web-grid', 'status'],
     queryFn: async () => {
@@ -3008,6 +3321,35 @@ function FuturesGridPositions() {
     refetchInterval: 5_000,
     retry: false,
   });
+  const [analysisBusy, setAnalysisBusy] = useState(false);
+  const [analysisNotice, setAnalysisNotice] = useState('');
+  const [analysisRun, setAnalysisRun] = useState<GridPipelineView | null>(null);
+
+  async function runPreciseAnalysis() {
+    if (analysisBusy) return;
+    setAnalysisBusy(true);
+    setAnalysisNotice('');
+    try {
+      const response = await authorizedFetch('/api/grid-auto-trade/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ symbol: symbol || gridQuery.data?.config?.symbol || 'ETHUSDT' }),
+      });
+      const payload = await response.json().catch(() => null) as { ok?: boolean; error?: string; run?: GridPipelineView } | null;
+      if (!response.ok || !payload?.ok || !payload.run) {
+        setAnalysisNotice(`정밀 분석 실패: ${payload?.error ?? `HTTP ${response.status}`}`);
+        return;
+      }
+      setAnalysisRun(payload.run);
+      setAnalysisNotice(`정밀 분석 완료 · ${payload.run.final_decision}${payload.run.confidence != null ? ` ${payload.run.confidence}%` : ''} (${payload.run.status})`);
+      onAnalyzed?.();
+      void gridQuery.refetch();
+    } catch {
+      setAnalysisNotice('정밀 분석 요청을 보내지 못했습니다.');
+    } finally {
+      setAnalysisBusy(false);
+    }
+  }
   const status = gridQuery.data ?? null;
   const fmtUsdt = (value: number | null | undefined) => value == null || !Number.isFinite(value) ? '—' : `${value >= 0 ? '' : '-'}${Math.abs(value).toFixed(2)} USDT`;
   const fmtPct = (value: number | null | undefined) => value == null || !Number.isFinite(value) ? '—' : `${value >= 0 ? '+' : ''}${value.toFixed(2)}%`;
@@ -3039,7 +3381,10 @@ function FuturesGridPositions() {
       ? (status?.live?.enabled ? PIXEL.green : PIXEL.gold)
       : (paused ? PIXEL.gold : PIXEL.green);
     const unrealizedTone = (summary?.unrealizedPnlUsdt ?? 0) > 0 ? PIXEL.green : (summary?.unrealizedPnlUsdt ?? 0) < 0 ? PIXEL.red : PIXEL.text;
-    const realizedTone = (summary?.realizedPnlTodayUsdt ?? 0) > 0 ? PIXEL.green : (summary?.realizedPnlTodayUsdt ?? 0) < 0 ? PIXEL.red : PIXEL.text;
+    const session = view?.session;
+    const realizedValue = session ? session.realizedPnlUsdt : summary?.realizedPnlTodayUsdt;
+    const tradesValue = session ? session.tradesCount : summary?.tradesToday;
+    const realizedTone = (realizedValue ?? 0) > 0 ? PIXEL.green : (realizedValue ?? 0) < 0 ? PIXEL.red : PIXEL.text;
     return (
       <div data-testid={`grid-positions-${mode}`} style={{ minWidth: 0, border: `1px solid ${PIXEL.line}`, background: PIXEL.bg, padding: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, justifyContent: 'center', flexWrap: 'wrap', textAlign: 'center' }}>
@@ -3054,8 +3399,8 @@ function FuturesGridPositions() {
             <StatCell label="사용 증거금" value={fmtUsdt(summary.usedMarginUsdt)} />
             <StatCell label="증거금 비율" value={summary.marginRatioPercent == null ? '—' : `${fmtNum(summary.marginRatioPercent)}%`} />
             <StatCell label="미실현 손익" value={fmtUsdt(summary.unrealizedPnlUsdt)} tone={unrealizedTone} />
-            <StatCell label="오늘 실현 손익" value={fmtUsdt(summary.realizedPnlTodayUsdt)} tone={realizedTone} />
-            <StatCell label="오늘 거래" value={`${summary.tradesToday}건`} />
+            <StatCell label="세션 실현 손익" value={fmtUsdt(realizedValue)} tone={realizedTone} />
+            <StatCell label="세션 거래" value={`${tradesValue ?? 0}건`} />
           </div>
         ) : null}
         {summary && (summary.consecutiveLosses != null && summary.consecutiveLosses > 0) ? (
@@ -3086,6 +3431,7 @@ function FuturesGridPositions() {
   };
 
   const pipeline = status?.pipeline ?? null;
+  const activeRun = analysisRun ?? pipeline;
   return (
     <section data-testid="grid-positions-panel" style={{ minWidth: 0, border: `1px solid ${PIXEL.line}`, background: PIXEL.shell, padding: 8, display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, textAlign: 'center' }}>
@@ -3096,6 +3442,11 @@ function FuturesGridPositions() {
           {status?.engine?.paused ? ' · 일시정지' : status ? ' · 작동 중' : ''}
           {status?.at ? ` · 갱신 ${clock(status.at)}` : ''}
         </span>
+        {status?.sessionResetAt ? (
+          <span style={{ fontFamily: PIXEL_MONO, fontSize: 9, color: PIXEL.textMuted }}>
+            세션 리셋 {clock(status.sessionResetAt)} — 정지 후 다시 시작하면 실적·차트 마커가 초기화됩니다
+          </span>
+        ) : null}
         {pipeline ? (
           <span style={{ fontFamily: PIXEL_MONO, fontSize: 9.5, color: PIXEL.textMuted }}>
             AI 판정 {pipeline.final_decision}
@@ -3112,6 +3463,55 @@ function FuturesGridPositions() {
           {renderSide('paper')}
         </div>
       )}
+
+      {/* 13명 AI 에이전트 — 저앱(PIXEL TRADING FLOOR)처럼 임의 종목 정밀 분석과 에이전트별 의견을 보여준다. */}
+      <div data-testid="agent13-panel" style={{ border: `1px solid ${PIXEL.line}`, background: PIXEL.bg, padding: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <strong style={{ fontFamily: PIXEL_SANS, fontSize: 11.5, fontWeight: 800, color: PIXEL.text }}>13인 AI 에이전트 정밀 분석</strong>
+          <span style={{ fontFamily: PIXEL_MONO, fontSize: 9.5, color: PIXEL.textMuted }}>
+            {activeRun?.symbol ?? symbol} · TARO·DIANA·NOVA·VIBE → BULL·BEAR → ACE → RISKY·SAFE·NEUTRAL → PM
+          </span>
+          <PixelButton data-testid="agent13-analyze" disabled={analysisBusy} onClick={() => void runPreciseAnalysis()}>
+            {analysisBusy ? '분석 중…' : '정밀 분석'}
+          </PixelButton>
+        </div>
+        {analysisNotice ? (
+          <p data-testid="agent13-notice" role="status" style={{ margin: 0, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.text }}>{analysisNotice}</p>
+        ) : null}
+        {activeRun ? (
+          <>
+            <p style={{ margin: 0, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.text }}>
+              최종 판정 <strong style={{ color: activeRun.final_decision === 'BUY' ? PIXEL.green : activeRun.final_decision === 'SELL' ? PIXEL.red : PIXEL.gold }}>{activeRun.final_decision}</strong>
+              {activeRun.confidence != null ? ` · 확신도 ${activeRun.confidence}%` : ''}
+              {activeRun.status ? ` · ${activeRun.status}` : ''}
+              {activeRun.entry_price != null ? ` · 진입 ${fmtNum(activeRun.entry_price)}` : ''}
+              {activeRun.stop_loss != null ? ` · 손절 ${fmtNum(activeRun.stop_loss)}` : ''}
+              {activeRun.take_profit != null ? ` · 목표 ${fmtNum(activeRun.take_profit)}` : ''}
+            </p>
+            {activeRun.rationale ? (
+              <p style={{ margin: 0, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 9.5, color: PIXEL.textMuted, lineHeight: 1.6 }}>{activeRun.rationale}</p>
+            ) : null}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 4 }}>
+              {AGENT_ROSTER.map((agent) => {
+                const value = activeRun[agent.key] as AgentOpinionJson;
+                return (
+                  <div key={agent.key} data-testid={`agent13-${String(agent.key)}`} style={{ border: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt, padding: '5px 7px', fontFamily: PIXEL_MONO, fontSize: 9.5, lineHeight: 1.55 }}>
+                    <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
+                      <strong style={{ color: agentBiasTone(value) }}>{agent.name}</strong>
+                      <span style={{ color: PIXEL.textMuted }}>{agent.role}</span>
+                    </div>
+                    <p style={{ margin: '2px 0 0', color: PIXEL.text, wordBreak: 'keep-all' }}>{value ? agentSummaryText(value) : '아직 의견 없음'}</p>
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        ) : (
+          <p style={{ margin: 0, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
+            아직 판정 기록이 없습니다. ‘정밀 분석’을 누르면 13명 에이전트가 이 종목을 분석합니다.
+          </p>
+        )}
+      </div>
     </section>
   );
 }

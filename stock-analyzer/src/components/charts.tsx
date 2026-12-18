@@ -12,6 +12,7 @@ import {
   type HistogramData,
   type AutoscaleInfo,
   type LogicalRange,
+  type SeriesMarker,
 } from 'lightweight-charts';
 import type { Candle, IndicatorSeries } from '@/lib/api';
 
@@ -180,6 +181,15 @@ export type PriceLineSpec = {
   style?: 'solid' | 'dashed' | 'dotted';
 };
 
+/** 매매 마커 — 진입/추가/청산 시점을 캔들 위에 표시한다(실제 체결 기록만). */
+export type PriceMarkerSpec = {
+  time: number;
+  position: 'aboveBar' | 'belowBar';
+  color: string;
+  shape: 'arrowUp' | 'arrowDown' | 'circle';
+  text?: string;
+};
+
 /**
  * 캔들 차트.
  *
@@ -278,6 +288,7 @@ export function PriceChart({
   height = 300,
   resetKey,
   priceLines,
+  markers,
   dark = false,
   timeZone = 'Asia/Seoul',
   pricePrecision,
@@ -299,6 +310,8 @@ export function PriceChart({
   resetKey?: string;
   /** 손절가·목표가 등 회원 포지션 기준선. 서버가 준 값만 그린다. */
   priceLines?: readonly PriceLineSpec[];
+  /** 매매 체결 마커(진입·추가·청산). 서버가 준 실제 체결만 그린다. */
+  markers?: readonly PriceMarkerSpec[];
   /** true면 다크 테마(기본은 화이트 테마). */
   dark?: boolean;
   /**
@@ -321,6 +334,9 @@ export function PriceChart({
   const priceLineRefs = useRef<IPriceLine[]>([]);
   const bindRangeSync = useChartRangeSync(chartRef, resetKey);
   useResize(ref, chartRef);
+  const markerSignature = (markers ?? [])
+    .map((m) => `${m.time}:${m.position}:${m.color}:${m.shape}:${m.text ?? ''}`)
+    .join('|');
 
   // 높이 변경(전체 화면 전환)은 차트를 다시 만들지 않고 옵션만 바꾼다.
   useEffect(() => {
@@ -466,6 +482,19 @@ export function PriceChart({
       band.series.setData(points.map((p): LineData => ({ time: p.time as Time, value: p.value })));
     });
 
+    // 마커는 setData 뒤에도 최신 목록으로 다시 붙인다(시리즈 교체·데이터 갱신 대비).
+    if (markers && markers.length > 0) {
+      try {
+        series.candle.setMarkers(markers
+          .filter((m) => Number.isFinite(m.time))
+          .map((m): SeriesMarker<Time> => ({
+            time: m.time as Time, position: m.position, color: m.color, shape: m.shape, text: m.text ?? '',
+          })));
+      } catch { /* 차트가 이미 교체됨 */ }
+    } else {
+      try { series.candle.setMarkers([]); } catch { /* 차트가 이미 교체됨 */ }
+    }
+
     // 종목·시간봉이 바뀌었거나 처음 데이터가 들어온 경우에만 전체 구간으로 맞춘다.
     // (갱신될 때마다 맞추면 사용자가 옮겨둔 위치가 계속 초기화된다)
     const key = resetKey ?? '';
@@ -476,7 +505,24 @@ export function PriceChart({
       applyInitialVisibleRange(chart, candles.length, visibleBars);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [candles, visibleMas, bollinger, showVolume, resetKey]);
+  }, [candles, visibleMas, bollinger, showVolume, resetKey, markerSignature]);
+
+  // 매매 마커 — 차트 시리즈에 체결 시점 표시를 반영한다(setMarkers 는 덮어쓰기).
+  useEffect(() => {
+    const series = seriesRef.current;
+    if (!series) return;
+    const list: SeriesMarker<Time>[] = (markers ?? [])
+      .filter((m) => Number.isFinite(m.time))
+      .map((m) => ({
+        time: m.time as Time,
+        position: m.position,
+        color: m.color,
+        shape: m.shape,
+        text: m.text ?? '',
+      }));
+    try { series.candle.setMarkers(list); } catch { /* 차트가 이미 교체됨 */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [markerSignature]);
 
   // 손절가·목표가 기준선. 값이 바뀔 때만 기존 선을 지우고 다시 그린다.
   const priceLineSignature = (priceLines ?? [])

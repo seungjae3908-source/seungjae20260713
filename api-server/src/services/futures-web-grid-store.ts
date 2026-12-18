@@ -17,7 +17,10 @@ export type WebGridTableName =
   | 'risk_state'
   | 'spider_grid_state'
   | 'engine_state'
-  | 'engine_config';
+  | 'engine_config'
+  | 'session_state'
+  | 'manual_trades'
+  | 'manual_positions';
 
 /**
  * 환경설정의 코인선물 투입자본(원)을 환율로 환산해 엔진 운용자본(USDT)으로 연결한 값.
@@ -179,4 +182,76 @@ export function readEngineConfig(dir = webGridDataDir()): WebGridEngineConfig {
 
 export function writeEngineConfig(config: WebGridEngineConfig, dir = webGridDataDir()): void {
   writeWebGridTable('engine_config', config, dir);
+}
+
+/**
+ * 세션 리셋 시각 — 자동매매를 정지하면 그 시각을 기록한다.
+ * 다시 시작하면 대시보드 지표와 차트 마커는 이 시각 이후 기록만 보여준다(리셋).
+ */
+export type WebGridSessionState = { resetAt: string | null };
+
+export function readSessionState(dir = webGridDataDir()): WebGridSessionState {
+  const row = readWebGridTable<WebGridSessionState | null>('session_state', null, dir);
+  return { resetAt: row && typeof row.resetAt === 'string' ? row.resetAt : null };
+}
+
+export function writeSessionState(state: WebGridSessionState, dir = webGridDataDir()): void {
+  writeWebGridTable('session_state', state, dir);
+}
+
+/**
+ * 트레이딩 탭 수동 주문(롱 매수·숏 매도·청산) 기록.
+ * 거미줄 엔진 원장과 분리해 저장한다(수동 주문이 엔진 리스크 계산을 바꾸지 않는다).
+ */
+export type WebGridManualTrade = {
+  id: string;
+  at: string;
+  mode: 'paper' | 'live';
+  symbol: string;
+  side: 'long' | 'short';
+  action: 'open' | 'close';
+  price: number;
+  quantity: number;
+  marginUsdt: number;
+  leverage: number;
+  reason: string;
+  pnlUsdt: number | null;
+};
+
+export type WebGridManualPosition = {
+  id: string;
+  mode: 'paper' | 'live';
+  symbol: string;
+  side: 'long' | 'short';
+  entryPrice: number;
+  quantity: number;
+  marginUsdt: number;
+  leverage: number;
+  openedAt: string;
+  status: 'open' | 'closed';
+  closedAt?: string | null;
+  closePrice?: number | null;
+  pnlUsdt?: number | null;
+};
+
+export function readManualTrades(dir = webGridDataDir()): WebGridManualTrade[] {
+  const rows = readWebGridTable<WebGridManualTrade[]>('manual_trades', [], dir);
+  return Array.isArray(rows) ? rows : [];
+}
+
+export function appendManualTrade(trade: WebGridManualTrade, dir = webGridDataDir()): void {
+  const rows = readManualTrades(dir);
+  rows.push(trade);
+  writeWebGridTable('manual_trades', rows.slice(-MAX_HISTORY * 4), dir);
+}
+
+export function readManualPositions(dir = webGridDataDir()): WebGridManualPosition[] {
+  const rows = readWebGridTable<WebGridManualPosition[]>('manual_positions', [], dir);
+  return Array.isArray(rows) ? rows : [];
+}
+
+export function writeManualPositions(rows: WebGridManualPosition[], dir = webGridDataDir()): void {
+  const open = rows.filter((row) => row.status === 'open');
+  const closed = rows.filter((row) => row.status !== 'open').slice(-MAX_HISTORY);
+  writeWebGridTable('manual_positions', [...closed, ...open], dir);
 }
