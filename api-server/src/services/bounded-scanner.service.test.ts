@@ -20,6 +20,7 @@ import {
   ScanProviderUnavailableError,
   ScanRequestAbortedError,
   createBoundedScannerService,
+  normalizeScannerSelection,
   type BoundedScannerDependencies,
 } from './bounded-scanner.service';
 
@@ -648,4 +649,17 @@ test('outage fallback never retains previously LISTED symbols as currently verif
   assert.equal(evidence.stale, true);
   assert.equal(evidence.source, 'last-good-cache');
   assert.equal(evidence.providerErrorCount, 1);
+});
+
+test('UI profile condition aliases map to real scanner keys instead of being dropped', () => {
+  assert.ok(normalizeScannerSelection(['ma_breakout', 'volume_spike', 'ai_score']).includes('ai_high'));
+  assert.deepEqual(normalizeScannerSelection(['ma_breakout', 'volume_spike', 'ai_score']), ['ma_breakout', 'volume_spike', 'ai_high']);
+  assert.deepEqual(
+    normalizeScannerSelection(['volume_spike', 'transaction_value', 'ma_breakout', 'rsi', 'macd']),
+    ['volume_spike', 'trading_value_up', 'ma_breakout', 'rsi_recovery', 'rsi_overheat', 'macd_turn'],
+  );
+  assert.deepEqual(
+    normalizeScannerSelection(['trend_alignment', 'volume_spike', 'breakout', 'pullback']),
+    ['ma_breakout', 'ma60_breakout', 'volume_spike', 'box_upper_breakout', 'resistance_breakout', 'pullback'],
+  );
 });

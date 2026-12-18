@@ -350,15 +350,36 @@ async function loadOptionalContext(
   }
 }
 
-function normalizeSelected(selected: string[]): ScanKey[] {
+/**
+ * UI 프로필이 보내는 조건 문자열을 서버 내부 조건 키로 연결한다.
+ * (예: KR/US 스윙 프로필의 ai_score, scalping 프로필의 transaction_value·rsi·macd)
+ * 이 매핑이 없으면 해당 조건은 normalizeSelected 에서 조용히 버려지고,
+ * 남은 조건이 하나도 안 맞는 종목은 전부 탈락해 "후보 0건"이 됐다.
+ */
+export const SCANNER_SELECTION_ALIASES: Record<string, ScanKey[]> = {
+  ai_score: ['ai_high'],
+  transaction_value: ['trading_value_up'],
+  trading_value: ['trading_value_up'],
+  rsi: ['rsi_recovery', 'rsi_overheat'],
+  macd: ['macd_turn'],
+  trend_alignment: ['ma_breakout', 'ma60_breakout'],
+  breakout: ['box_upper_breakout', 'resistance_breakout', 'ma_breakout'],
+};
+
+export function normalizeScannerSelection(selected: string[]): ScanKey[] {
   const keys: ScanKey[] = [];
   for (const item of selected) {
     const trimmed = item.trim();
     const direct = (Object.keys(SCAN_LABELS) as ScanKey[]).find((key) => key === trimmed);
     if (direct) keys.push(direct);
+    else if (SCANNER_SELECTION_ALIASES[trimmed]) keys.push(...SCANNER_SELECTION_ALIASES[trimmed]);
     else if (LABEL_TO_KEYS[trimmed]) keys.push(...LABEL_TO_KEYS[trimmed]);
   }
   return Array.from(new Set(keys));
+}
+
+function normalizeSelected(selected: string[]): ScanKey[] {
+  return normalizeScannerSelection(selected);
 }
 
 function marketFilter(market: string): (entry: CatalogEntry) => boolean {
