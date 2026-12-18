@@ -7,7 +7,7 @@ import {
   type ScanExecutionOptions,
 } from './bounded-scanner.service';
 import { buildContext, type ScanFilters } from './signal.service';
-import { assignContiguousScannerRanks, rankScannerCandidates } from './scanner-candidate-ranking.service';
+import { finalizeScannerCandidateOrder, rankScannerCandidates } from './scanner-candidate-ranking.service';
 import { buildScannerDiscoveryView } from './scanner-discovery-view.service';
 import { applyStockSignalPolicy } from './scanner-signal-policy.service';
 import { applyScannerSignalLifecycle, scannerCardAlertEligible } from './scanner-signal-lifecycle.service';
@@ -361,7 +361,7 @@ export const StockSignalScannerService = {
       : card);
     const lifecycle = applyScannerSignalLifecycle(request.memberId, rankedCards);
     const intelligenceBudgetMs = stockScannerIntelligenceBudgetMs(Date.now() - startedAt);
-    const intelligenceCards = assignContiguousScannerRanks(await enrichStockScannerCardsWithNewsDisclosureIntelligence(lifecycle.cards, {
+    const intelligenceCards = finalizeScannerCandidateOrder(await enrichStockScannerCardsWithNewsDisclosureIntelligence(lifecycle.cards, {
       market: request.market,
       enabled: !publicCoreOnly,
       ...(publicCoreOnly ? { disabledReason: 'PUBLIC_CORE_RECURSION_GUARD' } : {}),

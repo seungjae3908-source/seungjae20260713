@@ -159,6 +159,23 @@ export function assignContiguousScannerRanks<T extends ScannerSignalCard>(cards:
   ));
 }
 
+/**
+ * 후보를 랭킹 기준(등급 → 랭킹점수 → 신호점수 → 신뢰도 → 심볼)으로 다시 정렬하고
+ * 1..N 연속 순번을 부여한다.
+ * 중간 단계(시장 인텔리전스 등)가 카드를 신호점수로 재정렬해 랭킹 순번과 화면 순서가
+ * 어긋나던 문제를 막기 위해 최종 응답 직전에 한 번 더 적용한다.
+ */
+export function finalizeScannerCandidateOrder<T extends ScannerSignalCard>(cards: T[]): T[] {
+  const sorted = [...cards].sort((left, right) => (
+    GRADE_ORDER[right.signalGrade ?? 'B'] - GRADE_ORDER[left.signalGrade ?? 'B']
+    || (right.candidateRanking?.score ?? -1) - (left.candidateRanking?.score ?? -1)
+    || right.score - left.score
+    || right.confidence - left.confidence
+    || left.symbol.localeCompare(right.symbol)
+  ));
+  return assignContiguousScannerRanks(sorted);
+}
+
 export function rankScannerCandidates(input: ScannerCandidateRankingInput): ScannerCandidateRankingResult {
   const limit = Math.max(1, Math.min(10, input.limit ?? 10));
   const weights = input.weights ?? DEFAULT_SCANNER_RANKING_WEIGHTS;

@@ -3,6 +3,7 @@ import './forward-recommendation-observer-runtime.service.test';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  finalizeScannerCandidateOrder,
   passesMinimumBacktestQuality,
   rankScannerCandidates,
 } from './scanner-candidate-ranking.service';
@@ -218,4 +219,16 @@ test('without backtests ranking score stays on a 0-100 scale and follows live si
     const score = item.candidateRanking?.score ?? 0;
     assert.ok(score > 40 && score <= 100, `ranking score must be on 0-100 scale, got ${score}`);
   }
+});
+
+test('final order keeps ranking score order and contiguous ranks even if an enricher re-sorted by card score', () => {
+  const ranked = rankScannerCandidates({
+    cards: [card('LOW', 60), card('HIGH', 88), card('MID', 75)],
+    market: 'KR',
+    strategy: 'swing',
+  }).cards;
+  const shuffled = [...ranked].reverse().map((item) => ({ ...item, score: item.symbol === 'LOW' ? 99 : item.score }));
+  const out = finalizeScannerCandidateOrder(shuffled);
+  assert.deepEqual(out.map((item) => item.symbol), ['HIGH', 'MID', 'LOW']);
+  assert.deepEqual(out.map((item) => item.candidateRanking?.rank), [1, 2, 3]);
 });

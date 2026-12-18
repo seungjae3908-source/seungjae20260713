@@ -14,7 +14,7 @@ import {
   CryptoPricePrecisionService,
   type CryptoPricePrecisionService as CryptoPricePrecisionServiceContract,
 } from '../services/scanner-crypto-price-precision.service';
-import { assignContiguousScannerRanks, rankScannerCandidates } from '../services/scanner-candidate-ranking.service';
+import { finalizeScannerCandidateOrder, rankScannerCandidates } from '../services/scanner-candidate-ranking.service';
 import { buildScannerDiscoveryView } from '../services/scanner-discovery-view.service';
 import {
   scannerStrategyForTimeframe,
@@ -215,7 +215,7 @@ export function createCryptoSignalScanRouter(dependencies: CryptoSignalScanRoute
         signal: controller.signal,
       });
       if (controller.signal.aborted || res.writableEnded) return;
-      const rankedCards = assignContiguousScannerRanks(enrichedCards);
+      const rankedCards = finalizeScannerCandidateOrder(enrichedCards);
       const discovery = buildScannerDiscoveryView(result.cards, {
         tradeReviewCount: rankedCards.length,
         limit: 100,
