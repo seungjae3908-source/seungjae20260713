@@ -892,6 +892,8 @@ export function startFuturesWebGridWorker(): { stop(): void } | null {
   const config = webGridConfigFromEnv();
   const { executor, reason } = liveExecutorFromEnv();
   let running = false;
+  let pipelineRunning = false;
+  let aiManageRunning = false;
   const tick = async () => {
     if (running) return;
     running = true;
@@ -901,49 +903,60 @@ export function startFuturesWebGridWorker(): { stop(): void } | null {
       const nowMs = Date.now();
       if (market) runtimeState.lastPrice = market.price;
       const halted = readEngineState().paused;
-      // AI >= 13명 파이프라인: 5분마다, 포지션이 없고 일일 상한(20회) 미만일 때 1회 실행. 일시정지 중엔 호출하지 않는다.
-      if (!halted && market && nowMs - lastPipelineAtMs >= 5 * 60_000) {
+      // AI >= 13명 파이프라인: 5분마다, 포지션이 없고 일일 상한(20회) 미만일 때 백그라운드로 1회 실행.
+      // (틱을 막지 않는다 — AI 호출이 느려도 30초 매매 루프는 계속 돈다.)
+      if (!halted && market && nowMs - lastPipelineAtMs >= 5 * 60_000 && !pipelineRunning) {
         const runs = readPipelineRuns();
         const anyOpen = (['paper', 'live'] as const).some((mode) => readPositions(mode).some((row) => row.status === 'open'));
         if (!anyOpen && runsToday(runs, nowMs) < PIPELINE_MAX_RUNS_PER_DAY) {
           lastPipelineAtMs = nowMs;
-          try {
-            const indicators = indicatorsFromCandles(market.candles);
-            let news: AgentContext['news'] = [];
+          pipelineRunning = true;
+          const startedMarket = market;
+          void (async () => {
             try {
-              const community = await getCryptoCommunityUpdates(config.symbol);
-              news = (community.items ?? []).slice(0, 5).map((item) => ({ title: item.title, source: item.source ?? 'unknown', publishedAt: item.publishedAt ?? '' }));
-            } catch { news = []; }
-            const rule = webGridRuleSignal(market.candles);
-            const ctx: AgentContext = {
-              symbol: config.symbol,
-              price: market.price,
-              atrPct: market.atrPct,
-              change24hPct: market.change24hPct,
-              indicators,
-              fundamentals: null,
-              news,
-              sentiment: { fearGreedIndex: null, label: null },
-              pastReview: buildPastReview(runs, config.symbol, market.price),
-              ruleFallback: rule ? { side: rule.side, reason: rule.reason } : null,
-            };
-            const pipeline = await runAgentPipeline({ ctx, callAi: createDefaultPipelineAiCaller(), nowMs, existingRuns: runs });
-            const run = pipeline.run;
-            console.log('[futures-web-grid] pipeline', JSON.stringify({ id: run.id, status: run.status, decision: run.final_decision, confidence: run.confidence, orderSide: pipeline.orderSide, reject: pipeline.rejectReason, aiResponses: pipeline.aiResponses, aiFailures: pipeline.aiFailures }));
-            if (pipeline.orderSide && run.status === 'signal' && pipelineSignalFresh(run, nowMs)) {
-              activePipelineSignal = {
-                side: pipeline.orderSide, atMs: nowMs, signalId: run.id,
-                source: run.source === 'rule_fallback' ? 'pipeline:rule_fallback' : 'pipeline:ai13',
-                decision: run.final_decision, confidence: run.confidence, pipelineStatus: run.status,
+              const indicators = indicatorsFromCandles(startedMarket.candles);
+              let news: AgentContext['news'] = [];
+              try {
+                const community = await Promise.race([
+                  getCryptoCommunityUpdates(config.symbol),
+                  new Promise<null>((resolve) => setTimeout(() => resolve(null), 8_000)),
+                ]);
+                news = (community?.items ?? []).slice(0, 5).map((item) => ({ title: item.title, source: item.source ?? 'unknown', publishedAt: item.publishedAt ?? '' }));
+              } catch { news = []; }
+              const rule = webGridRuleSignal(startedMarket.candles);
+              const ctx: AgentContext = {
+                symbol: config.symbol,
+                price: startedMarket.price,
+                atrPct: startedMarket.atrPct,
+                change24hPct: startedMarket.change24hPct,
+                indicators,
+                fundamentals: null,
+                news,
+                sentiment: { fearGreedIndex: null, label: null },
+                pastReview: buildPastReview(runs, config.symbol, startedMarket.price),
+                ruleFallback: rule ? { side: rule.side, reason: rule.reason } : null,
               };
+              const pipeline = await runAgentPipeline({ ctx, callAi: createDefaultPipelineAiCaller(), nowMs, existingRuns: runs });
+              const run = pipeline.run;
+              const doneMs = Date.now();
+              console.log('[futures-web-grid] pipeline', JSON.stringify({ id: run.id, status: run.status, decision: run.final_decision, confidence: run.confidence, orderSide: pipeline.orderSide, reject: pipeline.rejectReason, aiResponses: pipeline.aiResponses, aiFailures: pipeline.aiFailures }));
+              if (pipeline.orderSide && run.status === 'signal' && pipelineSignalFresh(run, doneMs)) {
+                activePipelineSignal = {
+                  side: pipeline.orderSide, atMs: doneMs, signalId: run.id,
+                  source: 'pipeline:ai13',
+                  decision: run.final_decision, confidence: run.confidence, pipelineStatus: run.status,
+                };
+              }
+            } catch (error) {
+              console.error('[futures-web-grid] pipeline failed', error instanceof Error ? error.message : 'UNKNOWN');
+            } finally {
+              pipelineRunning = false;
             }
-          } catch (error) {
-            console.error('[futures-web-grid] pipeline failed', error instanceof Error ? error.message : 'UNKNOWN');
-          }
+          })();
         }
       }
-      // 보유 포지션 관리 AI 판단 — 5분마다 1회 단일 호출(추가칸·조기청산). 호출 실패 시 추가칸 없음·하드 손절/익절만.
-      if (!halted && market) {
+      // 보유 포지션 관리 AI 판단 — 5분마다 백그라운드 단일 호출(추가칸·조기청산). 실패 시 추가칸 없음·하드 손절/익절만.
+      if (!halted && market && !aiManageRunning) {
         const openPositions = [
           ...readPositions('paper').filter((row) => row.status === 'open'),
           ...readPositions('live').filter((row) => row.status === 'open'),
@@ -951,33 +964,40 @@ export function startFuturesWebGridWorker(): { stop(): void } | null {
         const target = openPositions[0];
         if (target && nowMs - lastAiManageAtMs >= 5 * 60_000) {
           lastAiManageAtMs = nowMs;
-          try {
-            const indicators = indicatorsFromCandles(market.candles);
-            const decision = await decideWebGridPositionWithAi({
-              symbol: config.symbol,
-              position: {
-                side: target.side, averageEntryPrice: target.averageEntryPrice, price: market.price,
-                pnlPercent: positionMarginPnlPercent(target, market.price) ?? 0,
-                leverage: target.leverage, slots: target.entries.length, maxSlots: config.maxSlots,
-                ageMinutes: Math.max(0, Math.round((nowMs - Date.parse(target.openedAt)) / 60_000)),
-              },
-              atrPct: market.atrPct, change24hPct: market.change24hPct,
-              indicators: {
-                ema20: indicators.ema20, ema60: indicators.ema60, rsi14: indicators.rsi14,
-                macdHistogram: indicators.macdHistogram, trend: indicators.trend,
-              },
-              recentCandles: market.candles.slice(-8).map((candle) => ({ close: candle.close })),
-              nowMs,
-            });
-            if (decision) {
-              activeAiManage = decision;
-              console.log('[futures-web-grid] ai-manage', JSON.stringify({ side: decision.side, action: decision.action, confidence: decision.confidence, source: decision.source, reason: decision.reason }));
-            } else {
-              console.warn('[futures-web-grid] ai-manage failed — 추가칸 보류');
+          aiManageRunning = true;
+          const startedMarket = market;
+          const startedAtMs = nowMs;
+          void (async () => {
+            try {
+              const indicators = indicatorsFromCandles(startedMarket.candles);
+              const decision = await decideWebGridPositionWithAi({
+                symbol: config.symbol,
+                position: {
+                  side: target.side, averageEntryPrice: target.averageEntryPrice, price: startedMarket.price,
+                  pnlPercent: positionMarginPnlPercent(target, startedMarket.price) ?? 0,
+                  leverage: target.leverage, slots: target.entries.length, maxSlots: config.maxSlots,
+                  ageMinutes: Math.max(0, Math.round((startedAtMs - Date.parse(target.openedAt)) / 60_000)),
+                },
+                atrPct: startedMarket.atrPct, change24hPct: startedMarket.change24hPct,
+                indicators: {
+                  ema20: indicators.ema20, ema60: indicators.ema60, rsi14: indicators.rsi14,
+                  macdHistogram: indicators.macdHistogram, trend: indicators.trend,
+                },
+                recentCandles: startedMarket.candles.slice(-8).map((candle) => ({ close: candle.close })),
+                nowMs: Date.now(),
+              });
+              if (decision) {
+                activeAiManage = decision;
+                console.log('[futures-web-grid] ai-manage', JSON.stringify({ side: decision.side, action: decision.action, confidence: decision.confidence, source: decision.source, reason: decision.reason }));
+              } else {
+                console.warn('[futures-web-grid] ai-manage failed — 추가칸 보류');
+              }
+            } catch (error) {
+              console.warn('[futures-web-grid] ai-manage error', error instanceof Error ? error.message : 'UNKNOWN');
+            } finally {
+              aiManageRunning = false;
             }
-          } catch (error) {
-            console.warn('[futures-web-grid] ai-manage error', error instanceof Error ? error.message : 'UNKNOWN');
-          }
+          })();
         }
       }
       const pipelineSignal = activePipelineSignal && nowMs - activePipelineSignal.atMs <= 5 * 60_000 ? activePipelineSignal : null;
