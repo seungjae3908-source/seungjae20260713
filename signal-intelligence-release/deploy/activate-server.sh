@@ -209,7 +209,10 @@ EOF
 
   ln -sfn "$RELEASE_DIR" "$CURRENT_LINK"
   privileged systemctl daemon-reload
-  privileged systemctl enable --now "$SERVICE_NAME"
+  privileged systemctl enable "$SERVICE_NAME"
+  # 이미 실행 중인 서비스는 enable --now 만으로 재시작되지 않아 새 SHA/심볼릭 링크를
+  # 읽지 않는다. 배포 시 항상 재시작해 health 의 serviceSha·snapshot 일치를 보장한다.
+  privileged systemctl restart "$SERVICE_NAME"
   privileged systemctl enable --now "$CYCLE_TIMER"
   sleep 1
   privileged systemctl is-active --quiet "$SERVICE_NAME" || fail "SERVICE_NOT_ACTIVE"
