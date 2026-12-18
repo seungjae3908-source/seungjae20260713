@@ -617,7 +617,8 @@ async function actionCollect(apiBase: string, token: string | null): Promise<Rec
   const slot = Math.floor(Date.now() / 1_800_000); // 30분 슬롯
   // 공급자 호출을 과하게 몰면 레이트리밋(provider_error)이 나므로 회당 6회로 제한하고
   // 슬롯마다 시간봉·커서를 번갈아 돌린다. (5m 는 결산 지평 2시간으로 라벨이 빨리 쌓임)
-  const stockCursor = (slot % 4) * 10;
+  // 커서를 10묶음(0~90)으로 돌려 상위 100종목까지 표본을 넓힌다(기존 4묶음=40종목).
+  const stockCursor = (slot % 10) * 10;
   const odd = slot % 2 === 1;
   // 화면 전략 Profile(단타 5m · 스윙 4H)과 같은 시간봉·조건으로 수집한다.
   // 과거에는 15m/1H 를 섞어 모았는데, 그 데이터로 학습한 필터가 화면의 5m/4H
@@ -848,12 +849,23 @@ async function actionReport(dir: string): Promise<Record<string, unknown>> {
     return `${lane} ${value?.verdict ?? '미실행'}${value?.reasons?.[0] ? `(${String(value.reasons[0]).split(':')[0]})` : ''}`;
   }).join(' · ');
   const rejectLine = rejectReasons.slice(0, 6).map((row) => `${row.code} ${row.count}`).join(', ') || '없음';
+  // 라벨의 시간봉별 실제 손익 — 게이트 미통과가 표본 부족인지 기대값 마이너스인지 구분한다.
+  const labelRows = await readJsonl<ShadowLabel>(path.join(dir, 'labels.jsonl'));
+  const profitLine = LANES.map((lane) => {
+    const rows = labelRows.filter((row) => row.lane === lane && row.label != null && Number.isFinite(row.netPct)
+      && trainTimeframeEligible(normalizeTimeframe(row.timeframe), TRAIN_TIMEFRAMES));
+    if (!rows.length) return `${lane} 표본 없음`;
+    const avg = rows.reduce((sum, row) => sum + Number(row.netPct), 0) / rows.length;
+    const winRate = Math.round(rows.filter((row) => Number(row.netPct) > 0).length / rows.length * 100);
+    return `${lane} ${rows.length}건 평균 ${avg >= 0 ? '+' : ''}${avg.toFixed(2)}% 승률 ${winRate}%`;
+  }).join(' · ');
   const lines = [
     `${OPS_ALERT_PREFIX} 일일 검증 리포트`,
     `라벨: ${labelLine}`,
     `후보 통과: ${passLine}`,
     `활성 필터: ${activeLine}`,
     `최근 학습: ${trainLine}`,
+    `라벨 손익(5m·4H): ${profitLine}`,
     `상위 거절 사유: ${rejectLine}`,
     `자동 점검: 수집 ${kst(actions.collect?.at)} · 결산 ${kst(actions.resolve?.at)} · 학습 ${kst(actions.train?.at)} (KST)`,
     stale.length ? `지연 항목: ${stale.join(', ')}` : '지연 항목: 없음',
