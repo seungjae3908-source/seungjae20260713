@@ -3139,11 +3139,10 @@ function FuturesGridPanel({ embedded = false }: { embedded?: boolean } = {}) {
 
   if (embedded) {
     return (
-      <div data-testid="futures-grid-panel" data-embedded="true" style={{ minWidth: 0, border: `1px solid ${PIXEL.line}`, background: PIXEL.bg }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 8px', borderBottom: `1px solid ${PIXEL.line}`, background: PIXEL.shell, fontFamily: PIXEL_MONO, fontSize: 11, letterSpacing: '0.06em', color: PIXEL.gold }}>
-          <span aria-hidden="true" style={{ color: PIXEL.goldDim }}>◆</span>
-          <span>코인선물 거미줄</span>
-          <span style={{ marginLeft: 'auto', fontFamily: PIXEL_MONO, fontSize: 10, letterSpacing: 0, color: PIXEL.textMuted }}>{rightLabel}</span>
+      <div data-testid="futures-grid-panel" data-embedded="true" style={{ minWidth: 0, borderTop: `1px solid ${PIXEL.line}`, paddingTop: 6 }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, padding: '0 8px', fontFamily: PIXEL_MONO, fontSize: 10, letterSpacing: '0.04em', color: PIXEL.textMuted }}>
+          <span style={{ color: PIXEL.gold }}>거미줄 엔진</span>
+          <span style={{ marginLeft: 'auto', letterSpacing: 0 }}>{rightLabel}</span>
         </div>
         {body}
       </div>
