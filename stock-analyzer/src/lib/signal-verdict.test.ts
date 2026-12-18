@@ -23,3 +23,23 @@ test('3중 검증을 모두 통과하면 등급과 무관하게 합격이다', (
   const noCommittee = signalVerdict({ ...base, signalGrade: 'A', signalQuality: { pass: true, mlFilterActive: true } as never, agentCommittee: { decision: 'CONTESTED' } as never });
   assert.equal(noCommittee.verdict, 'UNVERIFIED');
 });
+test('불합격 사유 코드를 한국어 짧은 표현으로 요약한다', () => {
+  const r = signalVerdict({
+    ...base,
+    signalQuality: {
+      pass: false,
+      mlFilterActive: false,
+      reasons: ['VOLUME_WEAK: 거래량 0.39배 < 1.2배.', 'LIQUIDITY_LOW: 거래대금 부족', 'TARGET_UNVERIFIED: 목표가 없음'],
+    } as never,
+  });
+  assert.equal(r.verdict, 'FAIL');
+  assert.ok(r.headline.includes('거래량 약함'));
+  assert.ok(r.headline.includes('유동성 부족'));
+  assert.ok(r.reason.includes('규칙·비용 필터 미통과'));
+});
+test('위원회 차단과 규칙 미통과를 구분해 표기한다', () => {
+  const r = signalVerdict({ ...base, signalQuality: { pass: true, mlFilterActive: false } as never, agentCommittee: { decision: 'BLOCK' } as never });
+  assert.equal(r.headline, '위원회 차단');
+  const ml = signalVerdict({ ...base, signalQuality: { pass: true, mlFilterActive: false } as never, agentCommittee: { decision: 'CONSENSUS_SUPPORT' } as never });
+  assert.equal(ml.headline, 'ML 필터 학습 전');
+});

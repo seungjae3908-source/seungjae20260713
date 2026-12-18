@@ -623,12 +623,15 @@ async function actionCollect(apiBase: string, token: string | null): Promise<Rec
   // 과거에는 15m/1H 를 섞어 모았는데, 그 데이터로 학습한 필터가 화면의 5m/4H
   // 카드에 적용되어 입력 분포가 어긋났다. 학습과 적용의 시간봉을 일치시킨다.
   const targets: Array<{ lane: SignalLane; url: string }> = [
+    // 조건 문자열은 화면 프로필(getScannerUiProfile)과 동일하게 보낸다.
+    // 과거에는 서버에 없는 volume,trend 를 보내 기본 조건으로 대체돼, 화면 카드와
+    // 다른 분포로 학습 표본이 쌓였다.
     { lane: 'KR', url: odd
-      ? `${apiBase}/api/market/scan?market=KR&strategy=swing&timeframe=4H&indicators=volume,trend&batchSize=10&cursor=${stockCursor}`
-      : `${apiBase}/api/market/scan?market=KR&strategy=scalping&timeframe=5m&indicators=volume,trend&batchSize=10&cursor=${stockCursor}` },
+      ? `${apiBase}/api/market/scan?market=KR&strategy=swing&timeframe=4H&indicators=ma_breakout,volume_spike,ai_score&batchSize=10&cursor=${stockCursor}`
+      : `${apiBase}/api/market/scan?market=KR&strategy=scalping&timeframe=5m&indicators=volume_spike,transaction_value,ma_breakout,rsi,macd&batchSize=10&cursor=${stockCursor}` },
     { lane: 'US', url: odd
-      ? `${apiBase}/api/market/scan?market=US&strategy=swing&timeframe=4H&indicators=volume,trend&batchSize=10&cursor=${stockCursor}`
-      : `${apiBase}/api/market/scan?market=US&strategy=scalping&timeframe=5m&indicators=volume,trend&batchSize=10&cursor=${stockCursor}` },
+      ? `${apiBase}/api/market/scan?market=US&strategy=swing&timeframe=4H&indicators=ma_breakout,volume_spike,ai_score&batchSize=10&cursor=${stockCursor}`
+      : `${apiBase}/api/market/scan?market=US&strategy=scalping&timeframe=5m&indicators=volume_spike,transaction_value,ma_breakout,rsi,macd&batchSize=10&cursor=${stockCursor}` },
     // 업비트는 묶음을 크게 두 번 보내면 CAPACITY_EXHAUSTED 가 나므로 회당 1회, 슬롯마다 단타/스윙을 돌린다.
     { lane: 'SPOT', url: odd
       ? `${apiBase}/api/scanner/crypto/spot?strategy=swing&timeframe=4H&condition=trend&batchSize=25`

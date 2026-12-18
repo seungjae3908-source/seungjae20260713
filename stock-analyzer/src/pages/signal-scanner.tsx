@@ -615,6 +615,9 @@ function SignalDetailPanel({
             <span data-testid="scanner-verdict" title={verdict.reason} className={`rounded-full border px-2 py-1 text-[10px] font-black ${SIGNAL_VERDICT_CLASS[verdict.verdict]}`}>판정 {SIGNAL_VERDICT_LABEL[verdict.verdict]}</span>
             <span data-testid="scanner-ttl-badge" className="rounded-full border border-card-border px-2 py-1 text-[10px] font-black">{remainingValidityLabel(card.expiresAt)}</span>
           </div>
+          <p data-testid="scanner-verdict-reason" className={`mt-2 break-keep text-[11px] leading-4 ${verdict.verdict === 'FAIL' ? 'text-destructive' : 'text-muted-foreground'}`}>
+            {verdict.reason}
+          </p>
         </div>
         {onClose ? <button type="button" onClick={onClose} aria-label="Signal Detail 닫기" className="min-h-11 shrink-0 rounded-xl border border-card-border bg-background px-3 text-xs font-black">닫기</button> : null}
       </div>
@@ -1038,6 +1041,9 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
                             ) : null}
                             <span className="rounded-full border border-card-border px-2 py-0.5 text-[10px] font-black">{remainingValidityLabel(card.expiresAt)}</span>
                           </div>
+                          <p data-testid="scanner-card-verdict-reason" title={verdict.reason} className="mt-1 truncate text-[10px] text-muted-foreground">
+                            {verdict.verdict === 'PASS' ? verdict.reason : verdict.headline}
+                          </p>
                         </button>
                         <div className="shrink-0 text-right"><p className="text-sm font-black">{formatNumber(card.price, card.currency === 'KRW' ? 0 : 6)}</p><p className="text-xs text-muted-foreground">신호점수 {formatNumber(card.score, 1)} · 위험 {formatNumber(card.riskScore, 1)}</p></div>
                       </div>
