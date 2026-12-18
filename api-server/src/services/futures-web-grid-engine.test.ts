@@ -35,15 +35,16 @@ function openLong(overrides: Partial<Parameters<typeof openGridPosition>[0]> = {
   return opened.position;
 }
 
-test('기본 설정(10배 최적): 1회 필요증거금 33.33 USDT와 4칸 분할 증거금', () => {
+test('기본 설정(10배 최적): 1회 필요증거금 25 USDT와 4칸 분할 증거금', () => {
   assert.equal(DEFAULT_WEB_GRID_CONFIG.leverageMin, 10);
   assert.equal(DEFAULT_WEB_GRID_CONFIG.leverageMax, 10);
   assert.equal(DEFAULT_WEB_GRID_CONFIG.tpMarginPct, 40);
   assert.equal(DEFAULT_WEB_GRID_CONFIG.slMarginPct, 12);
   assert.equal(DEFAULT_WEB_GRID_CONFIG.maxSlots, 4);
   assert.equal(DEFAULT_WEB_GRID_CONFIG.entryAtrMinPct, 0.5);
+  assert.equal(DEFAULT_WEB_GRID_CONFIG.riskPerTradePct, 3);
   const margin = requiredMarginForTrade(DEFAULT_WEB_GRID_CONFIG);
-  assert.ok(Math.abs(margin - 33.33333333) < 1e-6, `margin=${margin}`);
+  assert.ok(Math.abs(margin - 25) < 1e-6, `margin=${margin}`);
   const slots = slotMargins(DEFAULT_WEB_GRID_CONFIG);
   assert.equal(slots.length, 4);
   assert.ok(Math.abs(slots[0] - margin * 0.5) < 1e-6);

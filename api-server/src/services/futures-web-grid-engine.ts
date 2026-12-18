@@ -4,7 +4,7 @@
  * 2026-12-18 백테스트(ETHUSDT 5m 90일, 10배 고정) 결과 반영:
  *  - 10배 고정(leverageMin=leverageMax=10), 변동성(ATR%) 0.5% 미만이면 신규 진입 보류
  *  - 익절 증거금 +40% / 손절 -12% / 최대 보유 1440분(24시간)
- *  - 4칸 분할(1차 50% + 추가 3칸 각 16.67%, 60분 간격), 1회 리스크 4%, 일 손실한도 10%
+ *  - 4칸 분할(1차 50% + 추가 3칸 각 16.67%, 60분 간격), 1회 리스크 3%(1차 진입 시 실질 1.5%), 일 손실한도 10%
  *  - 3연패 시 60분 쿨다운
  *
  * 원칙:
@@ -85,7 +85,7 @@ export const DEFAULT_WEB_GRID_CONFIG: WebGridConfig = {
   tpMarginPct: 40,
   slMarginPct: 12,
   maxHoldMinutes: 1440,
-  riskPerTradePct: 4,
+  riskPerTradePct: 3,
   dailyLossLimitPct: 10,
   consecutiveLossCooldown: 3,
   cooldownMinutes: 60,
@@ -99,7 +99,7 @@ export const DEFAULT_WEB_GRID_CONFIG: WebGridConfig = {
 };
 
 export const WEB_GRID_WARNINGS = Object.freeze([
-  '1회 리스크 4% — 10연패 시 약 -34%',
+  '1회 리스크 3% — 10연패 시 약 -26%',
   '10배 레버리지 — 가격 1.2% 역행 시 손절',
 ]);
 
@@ -112,7 +112,7 @@ function round(value: number, digits = 8): number {
   return Math.round(value * factor) / factor;
 }
 
-/** 1회 거래에 필요한 총 증거금 = (자본 × 리스크%) ÷ 손절%. 백테스트: 100×4%÷12% = 33.33 USDT */
+/** 1회 거래에 필요한 총 증거금 = (자본 × 리스크%) ÷ 손절%. 백테스트: 100×3%÷12% = 25 USDT */
 export function requiredMarginForTrade(config: WebGridConfig): number {
   if (config.capitalUsdt <= 0 || config.slMarginPct <= 0 || config.riskPerTradePct <= 0) return 0;
   return (config.capitalUsdt * config.riskPerTradePct) / 100 / (config.slMarginPct / 100);
