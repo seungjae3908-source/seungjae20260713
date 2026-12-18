@@ -31,6 +31,7 @@ import {
   parseScannerGradeQuery,
 } from '../services/scanner-access-control.service';
 import { withScannerCanonicalActions } from '../services/scanner-market-action.service';
+import { finalizeScannerCandidateOrder } from '../services/scanner-candidate-ranking.service';
 import { deliverScannerTelegramAlerts } from '../services/scanner-telegram-delivery.service';
 import { deliverScannerTelegramFollowups } from '../services/telegram-signal-followup.service';
 import {
@@ -378,8 +379,10 @@ export function createBoundedMarketScanRouter(
       const result = await Promise.race([scanPromise, routeDeadline]);
       if (controller.signal.aborted || res.writableEnded) return;
       const canonicalResult = withScannerCanonicalActions(result);
+      const tierFiltered = filterScannerResponseForTier(canonicalResult, membershipLevel, requestedGrade ?? undefined);
+      // 방향/등급 필터로 카드가 빠진 뒤에는 순번이 1·2·5 처럼 비므로 최종 노출 순서대로 다시 매긴다.
       const visibleResult = aiReviewer.capture(req.member!.id,
-        withScannerOutcome(filterScannerResponseForTier(canonicalResult, membershipLevel, requestedGrade ?? undefined)));
+        withScannerOutcome({ ...tierFiltered, cards: finalizeScannerCandidateOrder(tierFiltered.cards) }));
       productPaperSourceRegistry.captureScanner(req.member!.id, visibleResult, String(process.env.DEPLOY_SHA ?? '').trim().toLowerCase());
       void deliverScannerTelegramAlerts(
         visibleResult.alerts,

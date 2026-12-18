@@ -346,10 +346,19 @@ export const StockSignalScannerService = {
         learnedFilter: learnedNoiseFilter,
       });
     }).filter((card): card is ScannerSignalCard => card != null)
-      .filter((card) => request.filters.maximumRiskScore == null || (card.riskScore != null && card.riskScore <= request.filters.maximumRiskScore));
+      // 리스크 데이터를 제공하지 않는 시장(US 등)은 riskScore 가 null 로 온다.
+      // 그 경우를 "위험 초과"로 간주해 버리면 최대 리스크 필터가 US 후보를 전부 지웠다.
+      // 값이 확인된 경우에만 상한을 적용하고, 미확인은 카드에 그대로 남긴다.
+      .filter((card) => request.filters.maximumRiskScore == null
+        || card.riskScore == null
+        || card.riskScore <= request.filters.maximumRiskScore);
 
+    // 주식 추천 방향은 LONG 뿐이다(withScannerCanonicalActions 와 동일 규칙).
+    // NEUTRAL/SHORT 를 랭킹에 넣으면 top10 자리를 차지한 뒤 응답 단계에서 빠져
+    // 후보 수·순번이 실제 표시 카드와 어긋난다.
+    const rankableCandidates = broadCandidates.filter((card) => card.direction === 'LONG');
     const ranking = rankScannerCandidates({
-      cards: broadCandidates,
+      cards: rankableCandidates,
       market: request.market,
       strategy: strategyMode,
       backtests: request.backtests,

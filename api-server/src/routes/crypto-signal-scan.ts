@@ -289,8 +289,9 @@ export function createCryptoSignalScanRouter(dependencies: CryptoSignalScanRoute
         message: `${baseMessage} · 검색 후보 ${discovery.candidateCount}개 · 매매 검토 ${rankedCards.length}개`,
       };
       const canonicalResult = withScannerCanonicalActions(rankedResult);
+      const tierFiltered = filterScannerResponseForTier(canonicalResult, membershipLevel, requestedGrade ?? undefined);
       const visibleResult = (dependencies.aiReviewer ?? scannerAiEvidenceReviewer).capture(req.member!.id,
-        withScannerOutcome(filterScannerResponseForTier(canonicalResult, membershipLevel, requestedGrade ?? undefined)));
+        withScannerOutcome({ ...tierFiltered, cards: finalizeScannerCandidateOrder(tierFiltered.cards) }));
       productPaperSourceRegistry.captureScanner(req.member!.id, visibleResult, String(process.env.DEPLOY_SHA ?? '').trim().toLowerCase());
       void deliverScannerTelegramAlerts(
         visibleResult.alerts,
