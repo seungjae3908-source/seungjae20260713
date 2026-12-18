@@ -175,7 +175,10 @@ export function AutoTradeModalHost() {
   useEffect(() => {
     if (!modal.open || !status?.policy) return;
     const total = status.policy.totalCapitalKrw;
-    if (typeof total === 'number' && Number.isFinite(total)) setTotalInput(String(total));
+    // 불러오는 동안 사용자가 이미 입력한 값은 덮어쓰지 않는다.
+    if (typeof total === 'number' && Number.isFinite(total)) {
+      setTotalInput((current) => (current.trim() === '' ? String(total) : current));
+    }
   }, [modal.open, status]);
 
   useEffect(() => {
