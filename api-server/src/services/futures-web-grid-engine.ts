@@ -1,5 +1,11 @@
 /**
- * 코인선물 자동매매 엔진 — 거미줄 6칸 분할 진입 · 변동성 연동 배율(30~50배) · 증거금 기준 익절/손절.
+ * 코인선물 자동매매 엔진 — 거미줄 4칸 분할 진입 · 10배 고정 · 증거금 기준 익절/손절.
+ *
+ * 2026-12-18 백테스트(ETHUSDT 5m 90일, 10배 고정) 결과 반영:
+ *  - 10배 고정(leverageMin=leverageMax=10), 변동성(ATR%) 0.5% 미만이면 신규 진입 보류
+ *  - 익절 증거금 +40% / 손절 -12% / 최대 보유 1440분(24시간)
+ *  - 4칸 분할(1차 50% + 추가 3칸 각 16.67%, 60분 간격), 1회 리스크 4%, 일 손실한도 10%
+ *  - 3연패 시 60분 쿨다운
  *
  * 원칙:
  *  - 코인선물 전용이다. 주식·현물 로직은 건드리지 않는다.
@@ -25,9 +31,11 @@ export type WebGridConfig = {
   addSlotFraction: number;
   /** 추가 칸 최소 간격(분) */
   addIntervalMinutes: number;
-  /** 변동성 연동 배율 하한/상한 */
+  /** 배율 하한/상한 — 10배 고정이면 둘 다 10 */
   leverageMin: number;
   leverageMax: number;
+  /** 진입 최소 변동성(ATR/종가 %). 0이면 필터 미사용. 미달이면 신규 진입 보류 */
+  entryAtrMinPct: number;
   /** ATR/종가(%)가 이 이하면 최대 배율 */
   atrPctLow: number;
   /** ATR/종가(%)가 이 이상이면 최소 배율 */
@@ -65,19 +73,20 @@ export const DEFAULT_WEB_GRID_CONFIG: WebGridConfig = {
   symbol: 'BTCUSDT',
   capitalUsdt: 100,
   maxPositions: 2,
-  maxSlots: 6,
-  firstSlotFraction: 0.6,
-  addSlotFraction: 0.08,
-  addIntervalMinutes: 5,
-  leverageMin: 30,
-  leverageMax: 50,
+  maxSlots: 4,
+  firstSlotFraction: 0.5,
+  addSlotFraction: 0.1667,
+  addIntervalMinutes: 60,
+  leverageMin: 10,
+  leverageMax: 10,
+  entryAtrMinPct: 0.5,
   atrPctLow: 0.3,
   atrPctHigh: 1.2,
-  tpMarginPct: 10,
-  slMarginPct: 13,
-  maxHoldMinutes: 360,
-  riskPerTradePct: 5,
-  dailyLossLimitPct: 15,
+  tpMarginPct: 40,
+  slMarginPct: 12,
+  maxHoldMinutes: 1440,
+  riskPerTradePct: 4,
+  dailyLossLimitPct: 10,
   consecutiveLossCooldown: 3,
   cooldownMinutes: 60,
   crash24hPct: -5,
@@ -90,8 +99,8 @@ export const DEFAULT_WEB_GRID_CONFIG: WebGridConfig = {
 };
 
 export const WEB_GRID_WARNINGS = Object.freeze([
-  '1회 리스크 5% — 10연패 시 -40%',
-  '50배 레버리지 — 가격 0.26% 역행 시 손절',
+  '1회 리스크 4% — 10연패 시 약 -34%',
+  '10배 레버리지 — 가격 1.2% 역행 시 손절',
 ]);
 
 function finite(value: unknown): value is number {
@@ -103,13 +112,13 @@ function round(value: number, digits = 8): number {
   return Math.round(value * factor) / factor;
 }
 
-/** 1회 거래에 필요한 총 증거금 = (자본 × 리스크%) ÷ 손절% */
+/** 1회 거래에 필요한 총 증거금 = (자본 × 리스크%) ÷ 손절%. 백테스트: 100×4%÷12% = 33.33 USDT */
 export function requiredMarginForTrade(config: WebGridConfig): number {
   if (config.capitalUsdt <= 0 || config.slMarginPct <= 0 || config.riskPerTradePct <= 0) return 0;
   return (config.capitalUsdt * config.riskPerTradePct) / 100 / (config.slMarginPct / 100);
 }
 
-/** 칸별 증거금 — [1차(60%), 추가 5칸(각 8%)] */
+/** 칸별 증거금 — 기본 [1차(50%), 추가 3칸(각 16.67%)] */
 export function slotMargins(config: WebGridConfig): number[] {
   const total = requiredMarginForTrade(config);
   const slots: number[] = [];
@@ -119,8 +128,8 @@ export function slotMargins(config: WebGridConfig): number[] {
 }
 
 /**
- * 변동성(ATR/종가 %) → 자동 배율 30~50배.
- * 고변동성 → 낮은 배율, 저변동성 → 높은 배율. ATR을 모르면 null(지어내지 않는다).
+ * 변동성(ATR/종가 %) → 배율. 기본 설정은 10배 고정(leverageMin=leverageMax=10).
+ * 구간 설정이 다르면 고변동성 → 낮은 배율, 저변동성 → 높은 배율. ATR을 모르면 null(지어내지 않는다).
  */
 export function leverageForVolatility(atrPct: number | null | undefined, config: WebGridConfig = DEFAULT_WEB_GRID_CONFIG): number | null {
   if (!finite(atrPct) || atrPct <= 0) return null;
@@ -323,7 +332,7 @@ export function exitPrices(position: Pick<GridPosition, 'side' | 'leverage' | 'a
 
 export type ExitReason = 'take_profit' | 'stop_loss' | 'time_exit';
 
-/** 청산 판정: 증거금 +10% 익절 / -13% 손절 / 6시간 시간청산 */
+/** 청산 판정: 증거금 +40% 익절 / -12% 손절 / 24시간 시간청산(기본 설정 기준) */
 export function evaluateExit(input: {
   position: GridPosition;
   price: number;
@@ -437,7 +446,7 @@ export function evaluateEntryRisk(input: EntryRiskInput): { allowed: boolean; re
   return { allowed: reasons.length === 0, reasons, freeMarginAfterUsdt: freeAfter };
 }
 
-/** 거래 결과를 리스크 상태에 반영: 연속손실 3회 → 1시간 쿨다운 */
+/** 거래 결과를 리스크 상태에 반영: 연속손실 3회 → 60분 쿨다운 */
 export function registerTradeOutcome(input: {
   risk: WebGridRiskState;
   pnlUsdt: number;

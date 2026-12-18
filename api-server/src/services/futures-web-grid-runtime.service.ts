@@ -283,7 +283,7 @@ export function createBitgetWebGridExecutor(input: {
       return { ok: false, error: `LEVERAGE_LIMIT:${maxLeverage}` };
     }
     if (order.action !== 'close') {
-      // 실주문 전에 거래소 계좌의 레버리지를 주문 배율로 맞춘다(30~50배가 실제 적용되도록).
+      // 실주문 전에 거래소 계좌의 레버리지를 주문 배율로 맞춘다(엔진 기본 10배 고정, 최대 50배 허용).
       const levPath = '/api/v2/mix/account/set-leverage';
       const levBody = JSON.stringify({
         symbol: order.symbol,
@@ -550,8 +550,16 @@ export async function runFuturesWebGridTick(input: {
       ? { side: pipelineFresh.side, reason: `${pipelineFresh.source} (${pipelineFresh.decision} ${pipelineFresh.confidence ?? '—'}%)`, signalAtMs: pipelineFresh.atMs, signalId: pipelineFresh.signalId }
       : null;
     const leverage = leverageForVolatility(market.atrPct, config);
+    // 백테스트 근거: 저변동성(ATR% < 0.5) 구간은 비용 대비 기대값이 음수 → 신규 진입 보류.
+    const entryAtrOk = !(config.entryAtrMinPct > 0)
+      || (market.atrPct != null && Number.isFinite(market.atrPct) && market.atrPct >= config.entryAtrMinPct);
     if (entriesHalted) {
       if (mode === 'paper') actions.push(`paper:entries_halted:${engineState.emergencyStoppedAt ? 'EMERGENCY_STOP' : 'PAUSED'}`);
+    } else if (signal && leverage != null && !entryAtrOk) {
+      if (mode === 'paper') {
+        const atrLabel = market.atrPct == null ? 'NA' : market.atrPct.toFixed(2);
+        actions.push(`paper:entry_blocked:ATR_BELOW_MIN:${atrLabel}<${config.entryAtrMinPct}`);
+      }
     } else if (signal && leverage != null && openCount < config.maxPositions) {
       const symbolOpen = positions.some((row) => row.symbol === config.symbol && row.status === 'open');
       if (!symbolOpen) {
