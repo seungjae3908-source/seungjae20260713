@@ -90,6 +90,19 @@ test('futures live rejects non-Bitget, crossed margin, and leverage outside 2x-1
   assert.ok(leverage.blockCodes.includes('FUTURES_LIVE_LEVERAGE_NOT_ALLOWED'));
 });
 
+test('정책 변경: 상한 50배 설정이면 50배 허용, 51배는 거부', () => {
+  const env50 = environment({ FUTURES_LIVE_MAX_LEVERAGE: '50' });
+  const ok = futuresLivePlanCapabilityDecision(plan({ leverage: 50 }), 'ORDER_CREATE', env50);
+  assert.equal(ok.allowed, true);
+  assert.equal(ok.maxLeverage, 50);
+  const tooHigh = futuresLivePlanCapabilityDecision(plan({ leverage: 51 }), 'ORDER_CREATE', env50);
+  assert.equal(tooHigh.allowed, false);
+  assert.ok(tooHigh.blockCodes.includes('FUTURES_LIVE_LEVERAGE_NOT_ALLOWED'));
+  const invalidEnv = futuresLivePlanCapabilityDecision(plan({ leverage: 5 }), 'ORDER_CREATE', environment({ FUTURES_LIVE_MAX_LEVERAGE: '51' }));
+  assert.equal(invalidEnv.allowed, false);
+  assert.ok(invalidEnv.blockCodes.includes('FUTURES_LIVE_MAX_LEVERAGE_INVALID'));
+});
+
 test('futures live remains fail-closed when any runtime gate is off', () => {
   for (const key of [
     'LIVE_TRADING',

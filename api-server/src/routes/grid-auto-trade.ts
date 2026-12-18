@@ -6,6 +6,7 @@ import {
   setFuturesWebGridPaused,
 } from '../services/futures-web-grid-runtime.service';
 import { readEngineState, readTrades } from '../services/futures-web-grid-store';
+import { sendWebGridPaperTradeTelegram } from '../services/futures-web-grid-telegram.service';
 
 /**
  * 코인선물 거미줄 자동매매 API — 상태 조회 · 최근 체결 · 일시정지/재개 · 긴급정지.
@@ -80,6 +81,9 @@ router.post('/emergency-stop', async (req, res) => {
     const result = await emergencyStopFuturesWebGrid({
       reason: typeof req.body?.reason === 'string' ? req.body.reason.slice(0, 160) : 'MANUAL_EMERGENCY_STOP',
     });
+    if (result.events.some((event) => event.mode === 'paper')) {
+      await sendWebGridPaperTradeTelegram(result.events).catch(() => null);
+    }
     return res.json(result);
   } catch (error) {
     return fail(res, error);

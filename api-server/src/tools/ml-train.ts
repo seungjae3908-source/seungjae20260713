@@ -14,6 +14,7 @@ import { sweepThresholds, costApprovalState, quantileThresholds } from '../resea
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import type { Candle } from '../research/ml-split';
+import { parseCandleTimestamp } from '../research/candle-timestamp';
 
 type Market = 'KR' | 'US' | 'UPBIT' | 'BITGET';
 
@@ -75,15 +76,15 @@ function normalizeCandles(payload: unknown): Candle[] {
   for (const raw of rows) {
     const row = raw as Record<string, unknown>;
     const stamp = row.time ?? row.ts ?? row.candleTime ?? row.openTime ?? row.timestamp;
-    const ts = typeof stamp === 'number'
-      ? new Date(stamp < 1e12 ? stamp * 1000 : stamp).toISOString()
-      : typeof stamp === 'string' ? new Date(stamp).toISOString() : null;
+    // 키움 60분봉은 'YYYYMMDDHHmmss'(KST 벽시계) 문자열을 준다. 예전에는 new Date().toISOString() 이
+    // RangeError("Invalid time value") 로 학습 전체를 실패시켰다(KR 1H 전 종목).
+    const ts = parseCandleTimestamp(stamp);
     const open = Number(row.open);
     const high = Number(row.high);
     const low = Number(row.low);
     const close = Number(row.close);
     const volume = Number(row.volume ?? row.baseVolume ?? 0);
-    if (!ts || Number.isNaN(new Date(ts).getTime())) continue;
+    if (!ts) continue;
     if (![open, high, low, close].every((value) => Number.isFinite(value) && value > 0)) continue;
     out.push({ ts, open, high, low, close, volume: Number.isFinite(volume) ? volume : 0 });
   }

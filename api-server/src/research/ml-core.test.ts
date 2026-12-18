@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import type { Candle } from './ml-split';
+import { parseCandleTimestamp } from './candle-timestamp';
 import { FEATURE_NAMES, buildFeatureMatrix, labeledRows, featureAt, labelForwardDrop, labelTripleBarrier } from './ml-features';
 import { evaluateThreshold } from './ml-backtest';
 import { trainLogistic, predictProbability, modelHash, featureImportance } from './ml-model';
@@ -999,4 +1000,16 @@ test('모의 체결: 계좌 요약은 결정적이고 손익·드로다운을 �
   assert.equal(first.summary.winRate, 0.667);
   // 비중은 0.2 하한으로 잘린다(주문 크기 0 이 되지 않게)
   assert.equal(first.trades[2].sizeWeight, 0.2);
+});
+
+test('캔들 시간: 키움 60분봉 압축 문자열(KST)과 잘못된 값을 처리한다', () => {
+  // 키움 60분봉 'YYYYMMDDHHmmss' 는 KST 벽시계 → UTC ISO(09:00 KST = 00:00 UTC)
+  assert.equal(parseCandleTimestamp('20261218090000'), '2026-12-18T00:00:00.000Z');
+  assert.equal(parseCandleTimestamp('202612181030'), '2026-12-18T01:30:00.000Z');
+  assert.equal(parseCandleTimestamp('2026-12-18T00:00:00.000Z'), '2026-12-18T00:00:00.000Z');
+  assert.equal(parseCandleTimestamp(1797552000), '2026-12-18T00:00:00.000Z');
+  // 예전에는 new Date(...).toISOString() 이 RangeError("Invalid time value") 로 학습을 실패시켰다.
+  assert.equal(parseCandleTimestamp('not-a-date'), null);
+  assert.equal(parseCandleTimestamp(''), null);
+  assert.equal(parseCandleTimestamp(null), null);
 });

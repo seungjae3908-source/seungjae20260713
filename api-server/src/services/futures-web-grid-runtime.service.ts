@@ -48,6 +48,7 @@ import {
   type AgentPipelineRun,
 } from './futures-web-grid-agent-pipeline';
 import { getCryptoCommunityUpdates } from './crypto-news.service';
+import { sendWebGridPaperTradeTelegram } from './futures-web-grid-telegram.service';
 import {
   appendTrade,
   readEngineState,
@@ -94,9 +95,24 @@ export type WebGridLiveOrder = {
 
 export type WebGridLiveExecutor = (order: WebGridLiveOrder) => Promise<{ ok: boolean; orderId?: string | null; error?: string | null }>;
 
+export type WebGridTickEvent = {
+  mode: WebGridMode;
+  action: 'open' | 'add' | 'close';
+  symbol: string;
+  side: WebGridSide;
+  price: number;
+  quantity: number;
+  marginUsdt: number;
+  leverage: number;
+  slot: number;
+  reason: string | null;
+  pnlUsdt: number | null;
+};
+
 export type WebGridTickResult = {
   at: string;
   status: 'OK' | 'NO_PRICE';
+  events: WebGridTickEvent[];
   signal: { side: WebGridSide; source: string; ageMinutes: number } | null;
   pipeline: { id: string; decision: string; confidence: number | null; status: string; source: string } | null;
   leverage: number | null;
@@ -242,10 +258,33 @@ export function createBitgetWebGridExecutor(input: {
   maxLeverage?: number;
 }): WebGridLiveExecutor {
   const fetchImpl = input.fetchImpl ?? fetch;
-  const maxLeverage = input.maxLeverage && input.maxLeverage > 0 ? input.maxLeverage : 10;
+  const maxLeverage = input.maxLeverage && input.maxLeverage > 0 ? input.maxLeverage : 50;
   return async (order) => {
     if (!Number.isFinite(order.leverage) || order.leverage > maxLeverage) {
       return { ok: false, error: `LEVERAGE_LIMIT:${maxLeverage}` };
+    }
+    if (order.action !== 'close') {
+      // 실주문 전에 거래소 계좌의 레버리지를 주문 배율로 맞춘다(30~50배가 실제 적용되도록).
+      const levPath = '/api/v2/mix/account/set-leverage';
+      const levBody = JSON.stringify({
+        symbol: order.symbol,
+        productType: 'USDT-FUTURES',
+        marginCoin: 'USDT',
+        leverage: String(order.leverage),
+      });
+      try {
+        const levResponse = await fetchImpl(`${BITGET_BASE}${levPath}`, {
+          method: 'POST',
+          headers: bitgetSignedHeaders(input.apiKey, input.apiSecret, input.passphrase, 'POST', levPath, levBody),
+          body: levBody,
+        });
+        const levPayload = await levResponse.json() as { code?: string; msg?: string };
+        if (levPayload.code !== '00000') {
+          return { ok: false, error: `SET_LEVERAGE_FAILED:${levPayload.code ?? 'UNKNOWN'}:${levPayload.msg ?? ''}`.slice(0, 160) };
+        }
+      } catch (error) {
+        return { ok: false, error: `SET_LEVERAGE_FAILED:${error instanceof Error ? error.message.slice(0, 120) : 'NETWORK_ERROR'}` };
+      }
     }
     const requestPath = '/api/v2/mix/order/place-order';
     const tradeSide = order.side === 'long'
@@ -289,8 +328,9 @@ export function liveExecutorFromEnv(env: NodeJS.ProcessEnv = process.env): { exe
   const apiSecret = (env.BITGET_API_SECRET ?? env.BITGET_SECRET_KEY)?.trim();
   const passphrase = (env.BITGET_API_PASSPHRASE ?? env.BITGET_PASSPHRASE)?.trim();
   if (!apiKey || !apiSecret || !passphrase) return { executor: null, reason: 'BITGET_CREDENTIALS_NOT_CONFIGURED' };
+  // 대표 정책(2026-12-18): 거미줄 엔진 레버리지 최대 50배 허용.
   const parsedMax = Number(env.FUTURES_LIVE_MAX_LEVERAGE);
-  const maxLeverage = Number.isFinite(parsedMax) && parsedMax > 0 ? Math.min(parsedMax, 10) : 10;
+  const maxLeverage = Number.isFinite(parsedMax) && parsedMax > 0 ? Math.min(parsedMax, 50) : 50;
   return { executor: createBitgetWebGridExecutor({ apiKey, apiSecret, passphrase, maxLeverage }), reason: null };
 }
 
@@ -343,6 +383,7 @@ export async function runFuturesWebGridTick(input: {
   const market = await readMarket(config.symbol).catch(() => null);
   const at = new Date(nowMs).toISOString();
   const actions: string[] = [];
+  const events: WebGridTickEvent[] = [];
   // 일시정지·긴급정지 상태면 신규 진입·추가 칸을 막는다(기존 포지션 청산은 계속).
   const engineState = readEngineState(dir);
   const entriesHalted = engineState.paused;
@@ -377,6 +418,7 @@ export async function runFuturesWebGridTick(input: {
     return {
       at,
       status: 'NO_PRICE',
+      events,
       signal: null,
       pipeline: null,
       leverage: null,
@@ -426,6 +468,11 @@ export async function runFuturesWebGridTick(input: {
       };
       tradesByMode[mode].push(trade);
       appendTrade(trade, dir);
+      events.push({
+        mode, action: 'close', symbol: position.symbol, side: position.side, price,
+        quantity: position.quantity, marginUsdt: position.marginUsdt, leverage: position.leverage,
+        slot: position.entries.length, reason: verdict.reason, pnlUsdt: pnl,
+      });
       actions.push(`${mode}:close:${verdict.reason}:${pnl == null ? '—' : `${pnl.toFixed(2)}USDT`}`);
     }
 
@@ -454,6 +501,11 @@ export async function runFuturesWebGridTick(input: {
       };
       tradesByMode[mode].push(trade);
       appendTrade(trade, dir);
+      events.push({
+        mode, action: 'add', symbol: position.symbol, side: position.side, price,
+        quantity: add.quantity, marginUsdt: add.marginUsdt, leverage: position.leverage,
+        slot: updated.entries.length, reason: 'SPIDER_GRID_ADD', pnlUsdt: null,
+      });
       if (mode === 'paper') executedModes.add(mode);
       actions.push(`${mode}:add:${updated.entries.length}/${config.maxSlots}@${price}`);
     }
@@ -512,6 +564,11 @@ export async function runFuturesWebGridTick(input: {
               };
               tradesByMode[mode].push(trade);
               appendTrade(trade, dir);
+              events.push({
+                mode, action: 'open', symbol: config.symbol, side: signal.side, price,
+                quantity: opened.position.quantity, marginUsdt: opened.position.marginUsdt,
+                leverage, slot: 1, reason: signal.reason, pnlUsdt: null,
+              });
               actions.push(`${mode}:open:${signal.side}@${price} x${leverage}`);
             }
           } else if (opened.reason) {
@@ -560,6 +617,7 @@ export async function runFuturesWebGridTick(input: {
   return {
     at,
     status: 'OK',
+    events,
     signal: finalPipelineFresh
       ? { side: finalPipelineFresh.side, source: finalPipelineFresh.source, ageMinutes: Math.max(0, Math.round((nowMs - finalPipelineFresh.atMs) / 60_000)) }
       : finalRule ? { side: finalRule.side, source: 'rule:EMA20/60+RSI14', ageMinutes: 0 } : null,
@@ -742,7 +800,7 @@ export async function emergencyStopFuturesWebGrid(input: {
   config?: WebGridConfig;
   readMarket?: WebGridMarketProvider;
   liveExecutor?: WebGridLiveExecutor | null;
-} = {}): Promise<{ ok: boolean; reason: string | null; closed: { paper: number; live: number }; failedLive: string[]; state: WebGridEngineState }> {
+} = {}): Promise<{ ok: boolean; reason: string | null; closed: { paper: number; live: number }; failedLive: string[]; state: WebGridEngineState; events: WebGridTickEvent[] }> {
   const dir = input.dir ?? webGridDataDir();
   const nowMs = input.nowMs ?? Date.now();
   const config = input.config ?? webGridConfigFromEnv();
@@ -755,6 +813,7 @@ export async function emergencyStopFuturesWebGrid(input: {
   const price = market && finite(market.price) && market.price > 0 ? market.price : null;
   const closed = { paper: 0, live: 0 };
   const failedLive: string[] = [];
+  const events: WebGridTickEvent[] = [];
   if (price != null) {
     const riskTables = readRiskTables(dir) ?? {
       paper: emptyRiskState(nowMs, config.capitalUsdt, kstDayKey(nowMs)),
@@ -784,6 +843,11 @@ export async function emergencyStopFuturesWebGrid(input: {
           action: 'close', price, quantity: position.quantity, marginUsdt: position.marginUsdt,
           leverage: position.leverage, slot: position.entries.length, reason: 'EMERGENCY_STOP', pnlUsdt: pnl,
         }, dir);
+        events.push({
+          mode, action: 'close', symbol: position.symbol, side: position.side, price,
+          quantity: position.quantity, marginUsdt: position.marginUsdt, leverage: position.leverage,
+          slot: position.entries.length, reason: 'EMERGENCY_STOP', pnlUsdt: pnl,
+        });
         closed[mode] += 1;
       }
       writePositions(mode, positions, dir);
@@ -799,6 +863,7 @@ export async function emergencyStopFuturesWebGrid(input: {
     closed,
     failedLive,
     state: nextState,
+    events,
   };
 }
 let lastPipelineAtMs = 0;
@@ -873,6 +938,16 @@ export function startFuturesWebGridWorker(): { stop(): void } | null {
       runtimeState.lastTick = result;
       if (result.actions.length > 0) {
         console.log('[futures-web-grid]', JSON.stringify({ at: result.at, actions: result.actions, leverage: result.leverage }));
+      }
+      // 모의 진입·청산 결과를 지정 텔레그램 방으로 보낸다(실패해도 매매 루프는 계속).
+      if (result.events.some((event) => event.mode === 'paper')) {
+        try {
+          const notified = await sendWebGridPaperTradeTelegram(result.events, { atIso: result.at });
+          if (notified.sent > 0) console.log('[futures-web-grid] telegram sent', JSON.stringify({ sent: notified.sent, failed: notified.failed }));
+          if (!notified.ok) console.warn('[futures-web-grid] telegram notify failed', notified.error);
+        } catch (error) {
+          console.warn('[futures-web-grid] telegram notify error', error instanceof Error ? error.message : 'UNKNOWN');
+        }
       }
     } catch (error) {
       console.error('[futures-web-grid] tick failed', error instanceof Error ? error.message : 'UNKNOWN');

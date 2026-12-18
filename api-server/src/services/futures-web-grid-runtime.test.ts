@@ -14,6 +14,8 @@ import {
 } from './futures-web-grid-runtime.service';
 import { readPositions, readTrades, writePositions, writeEngineState } from './futures-web-grid-store';
 import { DEFAULT_WEB_GRID_CONFIG, openGridPosition } from './futures-web-grid-engine';
+import { formatWebGridPaperTradeMessage, resolveWebGridTelegramChatId, sendWebGridPaperTradeTelegram } from './futures-web-grid-telegram.service';
+import type { WebGridTickEvent } from './futures-web-grid-runtime.service';
 
 const NOW = Date.parse('2026-12-18T05:00:00.000Z');
 
@@ -74,6 +76,29 @@ test('실거래 실행기는 레버리지 상한을 넘는 주문을 보내지 �
   assert.equal(called, 0);
 });
 
+test('정책 변경: 실거래 50배 허용, 51배 거부·주문 전 레버리지 설정 호출', async () => {
+  const calls: Array<{ url: string; body: string }> = [];
+  const executor = createBitgetWebGridExecutor({
+    apiKey: 'a', apiSecret: 'b', passphrase: 'c', maxLeverage: 50,
+    fetchImpl: (async (url: string, init?: RequestInit) => {
+      calls.push({ url: String(url), body: String(init?.body ?? '') });
+      if (String(url).includes('set-leverage')) return new Response(JSON.stringify({ code: '00000' }), { status: 200 });
+      return new Response(JSON.stringify({ code: '00000', data: { orderId: 'ord-1' } }), { status: 200 });
+    }) as typeof fetch,
+  });
+  const tooHigh = await executor({ symbol: 'BTCUSDT', side: 'long', action: 'open', quantity: 1, leverage: 51, reduceOnly: false });
+  assert.equal(tooHigh.ok, false);
+  assert.ok(String(tooHigh.error).startsWith('LEVERAGE_LIMIT'));
+  assert.equal(calls.length, 0);
+
+  const ok = await executor({ symbol: 'BTCUSDT', side: 'long', action: 'open', quantity: 1, leverage: 50, reduceOnly: false });
+  assert.equal(ok.ok, true);
+  assert.equal(calls.length, 2);
+  assert.ok(calls[0].url.includes('set-leverage'));
+  assert.ok(calls[0].body.includes('"leverage":"50"'));
+  assert.ok(calls[1].url.includes('place-order'));
+});
+
 test('틱: AI 신호로 모의 포지션만 열고 실거래 표는 건드리지 않는다', async () => {
   await withTempDir(async (dir) => {
     const result = await runFuturesWebGridTick({
@@ -91,6 +116,10 @@ test('틱: AI 신호로 모의 포지션만 열고 실거래 표는 건드리지
     assert.equal(paper.length, 1);
     assert.equal(paper[0].status, 'open');
     assert.equal(paper[0].leverage, 40);
+    assert.equal(result.events.length, 1);
+    assert.equal(result.events[0].mode, 'paper');
+    assert.equal(result.events[0].action, 'open');
+    assert.equal(result.events[0].side, 'long');
     // 실행기가 없으면 실거래 표는 건드리지 않는다(가상 진입 금지).
     assert.equal(live.length, 0);
     assert.ok(result.live.liveEnabled === false);
@@ -139,6 +168,38 @@ test('긴급정지: 엔진이 연 모의 포지션을 청산하고 진입을 막
     assert.equal(readPositions('paper', dir).filter((row) => row.status === 'open').length, 0);
     assert.ok(after.actions.some((action) => action.includes('EMERGENCY_STOP')));
   });
+});
+
+test('모의매매 텔레그램: 지정 방(-1004426070567)으로 진입 결과를 보낸다', async () => {
+  assert.equal(resolveWebGridTelegramChatId({}), '-1004426070567');
+  const event: WebGridTickEvent = {
+    mode: 'paper', action: 'open', symbol: 'BTCUSDT', side: 'short', price: 44765.7,
+    quantity: 0.00258, marginUsdt: 23.08, leverage: 50, slot: 1,
+    reason: 'pipeline:ai13 (SELL 70%)', pnlUsdt: null,
+  };
+  const text = formatWebGridPaperTradeMessage(event, '2026-12-18T06:00:00.000Z');
+  assert.ok(text.includes('모의매매'));
+  assert.ok(text.includes('실주문 없음'));
+  assert.ok(text.includes('BTCUSDT'));
+  assert.ok(text.includes('50배'));
+  const sentBodies: Array<Record<string, unknown>> = [];
+  const result = await sendWebGridPaperTradeTelegram([event], {
+    env: { TELEGRAM_BOT_TOKEN: 'test-token' },
+    atIso: '2026-12-18T06:00:00.000Z',
+    fetchImpl: (async (_url: string, init?: RequestInit) => {
+      sentBodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+      return new Response(JSON.stringify({ ok: true, result: { message_id: 1 } }), { status: 200 });
+    }) as typeof fetch,
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.sent, 1);
+  assert.equal(sentBodies.length, 1);
+  assert.equal(sentBodies[0].chat_id, '-1004426070567');
+  assert.ok(String(sentBodies[0].text).includes('모의매매'));
+
+  const liveOnly = await sendWebGridPaperTradeTelegram([{ ...event, mode: 'live' }], { env: { TELEGRAM_BOT_TOKEN: 'test-token' } });
+  assert.equal(liveOnly.sent, 0);
+  assert.equal(liveOnly.skipped, 'NO_EVENTS');
 });
 
 test('상태 조회: 일시정지·모의/실거래 요약을 정직하게 반환', async () => {
