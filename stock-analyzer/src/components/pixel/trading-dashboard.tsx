@@ -67,6 +67,8 @@ export type TradingDashboardProps = {
   marketKey: 'domestic_stock' | 'us_stock' | 'crypto_spot' | 'crypto_futures';
   /** 작동/작동중 버튼 — 매매일지 칸 안(페이지 이동 버튼 아래)에 들어간다. */
   runControlSlot?: React.ReactNode;
+  /** 코인선물 거미줄 엔진 현황 — 같은 대시보드 안에 합쳐 카드가 2개로 보이지 않게 한다. */
+  gridSlot?: React.ReactNode;
 };
 
 const num = (value: number | null | undefined, digits = 0) =>
@@ -105,7 +107,7 @@ function Metric({ label, value, note, tone }: { label: string; value: string; no
 }
 
 export function TradingDashboard(props: TradingDashboardProps) {
-  const { statusLoading, capitalKrw, marketLabel, onOpenSettings, blocked, onResumed, marketKey, runControlSlot } = props;
+  const { statusLoading, capitalKrw, marketLabel, onOpenSettings, blocked, onResumed, marketKey, runControlSlot, gridSlot } = props;
   const [page, setPage] = useState(1);
   // 회차(작동~종료) 선택: null 이면 현재/최근 회차.
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -178,6 +180,9 @@ export function TradingDashboard(props: TradingDashboardProps) {
       {stats?.sampleNote ? (
         <p style={{ margin: '6px 0 0', fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted, lineHeight: 1.6 }}>{stats.sampleNote}</p>
       ) : null}
+
+      {/* 코인선물 거미줄 엔진 — 별도 카드가 아니라 이 대시보드 안 섹션으로 합친다. */}
+      {gridSlot ? <div data-testid="tdash-grid-section" style={{ marginTop: 10 }}>{gridSlot}</div> : null}
 
       {/* 2) 보유 포지션 — 이 시장에서 자동매매가 실제로 산 것만, 시장당 1칸 */}
       <div style={{ marginTop: 10 }} data-testid="tdash-positions-block">

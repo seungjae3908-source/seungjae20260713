@@ -1901,9 +1901,9 @@ export function TradingConsole({
             capitalSharePercent={policy?.maxAssetPercent ?? null}
             policyLeverage={policy?.bitgetLeverage ?? null}
             marketKey={lane.policyKey}
+            gridSlot={laneId === 'FUTURES' ? <FuturesGridPanel embedded /> : undefined}
           />
           {/* 자동매매 제어는 화면 맨 아래 한 곳, 버튼 1개로 통일했다. */}
-          {laneId === 'FUTURES' ? <FuturesGridPanel /> : null}
         </>
       ) : null}
 
@@ -2984,7 +2984,7 @@ type GridStatusView = {
   modes?: { paper: GridModeView; live: GridModeView };
 };
 
-function FuturesGridPanel() {
+function FuturesGridPanel({ embedded = false }: { embedded?: boolean } = {}) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const gridQuery = useQuery({
@@ -3085,60 +3085,77 @@ function FuturesGridPanel() {
     );
   };
 
+  const rightLabel = status?.config
+    ? `${status.config.symbol} · 6칸 분할 · 변동성 배율 ${status.config.leverageMin}~${status.config.leverageMax}배`
+    : '상태 확인 중';
+  const body = gridQuery.isLoading && !status ? (
+    <p style={{ margin: 0, padding: 10, fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted }}>거미줄 상태 불러오는 중</p>
+  ) : gridQuery.isError && !status ? (
+    <div style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.red }}>거미줄 상태를 확인할 수 없습니다 · {gridQuery.error instanceof Error ? gridQuery.error.message : '오류'}</p>
+      <div><PixelButton onClick={() => void gridQuery.refetch()}>다시 시도</PixelButton></div>
+    </div>
+  ) : status ? (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 8 }}>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+        <PixelChip tone={status.engine?.paused ? 'warn' : 'ok'}>{status.engine?.paused ? (status.engine.emergencyStoppedAt ? '긴급정지' : '일시정지') : '작동 중'}</PixelChip>
+        {status.pipeline ? (
+          <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
+            AI 13명 판정 {status.pipeline.final_decision} · 확신도 {status.pipeline.confidence == null ? '—' : `${status.pipeline.confidence}%`} · {status.pipeline.status}
+          </span>
+        ) : (
+          <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>AI 13명 판정 기록 없음</span>
+        )}
+      </div>
+      {status.config ? (
+        <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 9.5, lineHeight: 1.7, color: PIXEL.textMuted }}>
+          1회 필요증거금 {status.config.requiredMarginUsdt.toFixed(2)} USDT · 익절 +{status.config.tpMarginPct}% / 손절 -{status.config.slMarginPct}% (증거금 기준) · 최대 보유 {status.config.maxHoldMinutes}분
+        </p>
+      ) : null}
+      {Array.isArray(status.warnings) && status.warnings.length > 0 ? (
+        <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 9.5, lineHeight: 1.7, color: PIXEL.gold }}>주의 · {status.warnings.join(' / ')}</p>
+      ) : null}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 8 }}>
+        {renderMode('paper')}
+        {renderMode('live')}
+      </div>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        {status.engine?.paused ? (
+          <PixelButton tone="gold" disabled={busy} onClick={() => void submit('resume')}>다시 작동</PixelButton>
+        ) : (
+          <PixelButton disabled={busy} onClick={() => void submit('pause')}>일시정지</PixelButton>
+        )}
+        <PixelButton tone="gold" disabled={busy} onClick={() => void submit('emergency-stop')}>긴급정지</PixelButton>
+        <PixelButton disabled={busy} onClick={() => void gridQuery.refetch()}>새로고침</PixelButton>
+      </div>
+      {notice ? <p role="status" style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.gold }}>{notice}</p> : null}
+      <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 9.5, lineHeight: 1.6, color: PIXEL.textMuted }}>
+        참고용 자동화이며 수익을 보장하지 않습니다. 청산가는 추정치로 실제 거래소 값과 다를 수 있습니다. 상태 시각 {status.at ? new Date(status.at).toLocaleTimeString('ko-KR') : '—'}
+      </p>
+    </div>
+  ) : (
+    <p style={{ margin: 0, padding: 10, fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted }}>표시할 상태가 없습니다.</p>
+  );
+
+  if (embedded) {
+    return (
+      <div data-testid="futures-grid-panel" data-embedded="true" style={{ minWidth: 0, border: `1px solid ${PIXEL.line}`, background: PIXEL.bg }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 8px', borderBottom: `1px solid ${PIXEL.line}`, background: PIXEL.shell, fontFamily: PIXEL_MONO, fontSize: 11, letterSpacing: '0.06em', color: PIXEL.gold }}>
+          <span aria-hidden="true" style={{ color: PIXEL.goldDim }}>◆</span>
+          <span>코인선물 거미줄</span>
+          <span style={{ marginLeft: 'auto', fontFamily: PIXEL_MONO, fontSize: 10, letterSpacing: 0, color: PIXEL.textMuted }}>{rightLabel}</span>
+        </div>
+        {body}
+      </div>
+    );
+  }
   return (
     <div data-testid="futures-grid-panel" style={{ minWidth: 0 }}>
       <PixelPanel
         title="코인선물 거미줄 자동매매"
-        right={<span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>{status?.config ? `${status.config.symbol} · 6칸 분할 · 변동성 배율 ${status.config.leverageMin}~${status.config.leverageMax}배` : '상태 확인 중'}</span>}
+        right={<span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>{rightLabel}</span>}
       >
-        {gridQuery.isLoading && !status ? (
-          <p style={{ margin: 0, padding: 10, fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted }}>거미줄 상태 불러오는 중</p>
-        ) : gridQuery.isError && !status ? (
-          <div style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.red }}>거미줄 상태를 확인할 수 없습니다 · {gridQuery.error instanceof Error ? gridQuery.error.message : '오류'}</p>
-            <div><PixelButton onClick={() => void gridQuery.refetch()}>다시 시도</PixelButton></div>
-          </div>
-        ) : status ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 8 }}>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-              <PixelChip tone={status.engine?.paused ? 'warn' : 'ok'}>{status.engine?.paused ? (status.engine.emergencyStoppedAt ? '긴급정지' : '일시정지') : '작동 중'}</PixelChip>
-              {status.pipeline ? (
-                <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
-                  AI 13명 판정 {status.pipeline.final_decision} · 확신도 {status.pipeline.confidence == null ? '—' : `${status.pipeline.confidence}%`} · {status.pipeline.status}
-                </span>
-              ) : (
-                <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>AI 13명 판정 기록 없음</span>
-              )}
-            </div>
-            {status.config ? (
-              <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 9.5, lineHeight: 1.7, color: PIXEL.textMuted }}>
-                1회 필요증거금 {status.config.requiredMarginUsdt.toFixed(2)} USDT · 익절 +{status.config.tpMarginPct}% / 손절 -{status.config.slMarginPct}% (증거금 기준) · 최대 보유 {status.config.maxHoldMinutes}분
-              </p>
-            ) : null}
-            {Array.isArray(status.warnings) && status.warnings.length > 0 ? (
-              <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 9.5, lineHeight: 1.7, color: PIXEL.gold }}>주의 · {status.warnings.join(' / ')}</p>
-            ) : null}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 8 }}>
-              {renderMode('paper')}
-              {renderMode('live')}
-            </div>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              {status.engine?.paused ? (
-                <PixelButton tone="gold" disabled={busy} onClick={() => void submit('resume')}>다시 작동</PixelButton>
-              ) : (
-                <PixelButton disabled={busy} onClick={() => void submit('pause')}>일시정지</PixelButton>
-              )}
-              <PixelButton tone="gold" disabled={busy} onClick={() => void submit('emergency-stop')}>긴급정지</PixelButton>
-              <PixelButton disabled={busy} onClick={() => void gridQuery.refetch()}>새로고침</PixelButton>
-            </div>
-            {notice ? <p role="status" style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.gold }}>{notice}</p> : null}
-            <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 9.5, lineHeight: 1.6, color: PIXEL.textMuted }}>
-              참고용 자동화이며 수익을 보장하지 않습니다. 청산가는 추정치로 실제 거래소 값과 다를 수 있습니다. 상태 시각 {status.at ? new Date(status.at).toLocaleTimeString('ko-KR') : '—'}
-            </p>
-          </div>
-        ) : (
-          <p style={{ margin: 0, padding: 10, fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted }}>표시할 상태가 없습니다.</p>
-        )}
+        {body}
       </PixelPanel>
     </div>
   );
