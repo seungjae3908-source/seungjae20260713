@@ -14,7 +14,7 @@ import {
   CryptoPricePrecisionService,
   type CryptoPricePrecisionService as CryptoPricePrecisionServiceContract,
 } from '../services/scanner-crypto-price-precision.service';
-import { rankScannerCandidates } from '../services/scanner-candidate-ranking.service';
+import { assignContiguousScannerRanks, rankScannerCandidates } from '../services/scanner-candidate-ranking.service';
 import { buildScannerDiscoveryView } from '../services/scanner-discovery-view.service';
 import {
   scannerStrategyForTimeframe,
@@ -177,8 +177,15 @@ export function createCryptoSignalScanRouter(dependencies: CryptoSignalScanRoute
       const result = await precision.align(market, scanned, controller.signal);
       if (controller.signal.aborted || res.writableEnded) return;
 
+      // 방향 필터(NEUTRAL 제외)를 랭킹 전에 적용한다. 랭킹 top10 안에 NEUTRAL 이 섞이면
+      // 뒤에서 걸러져 화면에 3개만 남고 순번도 1·5·10 처럼 비연속으로 보이던 문제를 막는다.
+      const directionEligibleCards = result.cards.filter((card) => (
+        market === 'spot'
+          ? card.direction === 'LONG'
+          : card.direction === 'LONG' || card.direction === 'SHORT'
+      ));
       const ranking = rankScannerCandidates({
-        cards: result.cards,
+        cards: directionEligibleCards,
         market: result.market,
         strategy: strategyMode,
         softMinimumScore,
@@ -201,13 +208,14 @@ export function createCryptoSignalScanRouter(dependencies: CryptoSignalScanRoute
         dependencies.marketIntelligence,
       );
       if (controller.signal.aborted || res.writableEnded) return;
-      const rankedCards = await enrichCryptoScannerCardsWithPublicEventContext(intelligenceCards, {
+      const enrichedCards = await enrichCryptoScannerCardsWithPublicEventContext(intelligenceCards, {
         market,
         maxCandidates: 2,
         budgetMs: 800,
         signal: controller.signal,
       });
       if (controller.signal.aborted || res.writableEnded) return;
+      const rankedCards = assignContiguousScannerRanks(enrichedCards);
       const discovery = buildScannerDiscoveryView(result.cards, {
         tradeReviewCount: rankedCards.length,
         limit: 100,

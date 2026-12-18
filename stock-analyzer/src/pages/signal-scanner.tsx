@@ -762,12 +762,18 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
     }
     return Array.from(map.values()).sort(compareScannerCards);
   }, [data?.cards]);
-  const visibleCards = useMemo(
-    () => view !== 'FUTURES' || futuresDirectionFilter === 'ALL'
+  // 화면에 실제로 보이는 순서 그대로 1..N 연속 순번을 매긴다.
+  // 방향 필터 등으로 일부 카드가 빠져도 "1위, 5위, 10위"처럼 비연속 순번이 보이지 않게 한다.
+  const visibleCards = useMemo(() => {
+    const filtered = view !== 'FUTURES' || futuresDirectionFilter === 'ALL'
       ? normalizedCards
-      : normalizedCards.filter((card) => card.action === futuresDirectionFilter),
-    [futuresDirectionFilter, normalizedCards, view],
-  );
+      : normalizedCards.filter((card) => card.action === futuresDirectionFilter);
+    return filtered.map((card, index) => (
+      card.candidateRanking
+        ? { ...card, candidateRanking: { ...card.candidateRanking, rank: index + 1 } }
+        : card
+    ));
+  }, [futuresDirectionFilter, normalizedCards, view]);
   const selectedCard = useMemo(
     () => visibleCards.find((card) => card.signalId === selectedSignalId) ?? null,
     [visibleCards, selectedSignalId],

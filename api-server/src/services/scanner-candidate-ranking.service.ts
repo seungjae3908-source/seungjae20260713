@@ -146,6 +146,19 @@ function watchReasons(card: ScannerSignalCard, backtest: ScannerBacktestQualityS
   return [...new Set(reasons)].slice(0, 5);
 }
 
+/**
+ * 최종 화면에 노출되는 순서 그대로 1..N 연속 순번을 다시 부여한다.
+ * 방향 필터·오버레이 등으로 일부 후보가 빠진 뒤에도 "1위, 5위, 10위"처럼
+ * 비연속 순번이 표시되지 않게 한다(정렬 순서 자체는 유지).
+ */
+export function assignContiguousScannerRanks<T extends ScannerSignalCard>(cards: T[]): T[] {
+  return cards.map((card, index) => (
+    card.candidateRanking
+      ? { ...card, candidateRanking: { ...card.candidateRanking, rank: index + 1 } }
+      : card
+  ));
+}
+
 export function rankScannerCandidates(input: ScannerCandidateRankingInput): ScannerCandidateRankingResult {
   const limit = Math.max(1, Math.min(10, input.limit ?? 10));
   const weights = input.weights ?? DEFAULT_SCANNER_RANKING_WEIGHTS;
@@ -180,11 +193,14 @@ export function rankScannerCandidates(input: ScannerCandidateRankingInput): Scan
       ? Math.min(25, (softMinimumScore - card.score) * 0.5)
       : 0;
     const liveSignalScore = clamp(card.score - belowPreferencePenalty);
-    const rankingScore = round(
-      (backtestScore ?? 0) * (100 - weights.liveSignal) / 100
-      + liveSignalScore * weights.liveSignal / 100
-      + relativeScore * 0.05,
-    );
+    // 백테스트가 없을 때 기존 식은 (0)*0.95 + liveSignal*0.05 + relative*0.05 로
+    // 0~10점 척도로 축소되어 신호점수 차이가 0.05배로 뭉개지고, 상대 백분위(유니버스가
+    // 매 스캔 바뀌면 함께 흔들림)가 순위를 좌우해 60초마다 등번이 요동쳤다.
+    // 백테스트 유무와 무관하게 0~100 척도를 유지하고, 없을 때는 신호점수를 주축(80%)으로
+    // 상대점수는 보조(20%)로만 반영해 재스캔 간 순서가 안정적으로 유지되게 한다.
+    const rankingScore = backtestScore != null
+      ? round(backtestScore * (100 - weights.liveSignal) / 100 + liveSignalScore * weights.liveSignal / 100)
+      : round(clamp(liveSignalScore * 0.8 + relativeScore * 0.2));
     const signalGrade = gradeCandidate(card, backtest);
     const completion = Math.round(clamp((card.matched.length / Math.max(1, card.matched.length + card.notMatched.length + card.unverified.length)) * 100));
     const ranking: ScannerCandidateRankingSummary = {

@@ -8649,7 +8649,7 @@ __export(crypto_pilot_alert_service_exports, {
   deliverCryptoPilotAlert: () => deliverCryptoPilotAlert,
   renderCryptoPilotAlert: () => renderCryptoPilotAlert
 });
-function formatNumber4(value2, digits = 8) {
+function formatNumber3(value2, digits = 8) {
   if (value2 == null || !Number.isFinite(value2)) return null;
   return Number(value2).toLocaleString("en-US", { maximumFractionDigits: digits });
 }
@@ -8684,14 +8684,14 @@ function typeFor(event2) {
 }
 function renderCryptoPilotAlert(event2) {
   const lines = [];
-  lines.push(`${LANE_LABEL2[event2.lane]} \xB7 ${String(event2.symbol ?? "").toUpperCase() || "UNKNOWN"}`);
+  lines.push(`${LANE_LABEL[event2.lane]} \xB7 ${String(event2.symbol ?? "").toUpperCase() || "UNKNOWN"}`);
   const direction = event2.action === "ENTRY" ? event2.side ? `\uC9C4\uC785 ${SIDE_LABEL[event2.side]}` : "\uC9C4\uC785" : `\uCCAD\uC0B0(${ACTION_LABEL.EXIT})`;
   lines.push(direction);
-  const quantity3 = formatNumber4(event2.quantity);
+  const quantity3 = formatNumber3(event2.quantity);
   if (quantity3) lines.push(`\uC218\uB7C9 ${quantity3}`);
-  const price = formatNumber4(event2.price, 4);
+  const price = formatNumber3(event2.price, 4);
   if (price) lines.push(`\uAC00\uACA9 ${price}`);
-  const amount = formatNumber4(event2.amountKrw, 0);
+  const amount = formatNumber3(event2.amountKrw, 0);
   if (amount) lines.push(`\uAE08\uC561 ${amount}\uC6D0`);
   if (event2.kind === "FAILED") lines.push(`\uC0AC\uC720 ${event2.reason?.trim() || "UNRECORDED"}`);
   else if (event2.reason?.trim()) lines.push(`\uAE30\uC900 ${event2.reason.trim()}`);
@@ -8728,11 +8728,11 @@ async function deliverCryptoPilotAlert(event2, dependencies = {}) {
     return { ok: false, skipped: "DELIVERY_FAILED", errorCode: error instanceof Error ? error.message : "UNKNOWN" };
   }
 }
-var LANE_LABEL2, ACTION_LABEL, SIDE_LABEL;
+var LANE_LABEL, ACTION_LABEL, SIDE_LABEL;
 var init_crypto_pilot_alert_service = __esm({
   "src/services/crypto-pilot-alert.service.ts"() {
     "use strict";
-    LANE_LABEL2 = {
+    LANE_LABEL = {
       spot: "\uCF54\uC778 \uD604\uBB3C",
       futures: "\uCF54\uC778 \uC120\uBB3C"
     };
@@ -78861,19 +78861,20 @@ var DEFAULT_WEB_GRID_CONFIG = {
   symbol: "BTCUSDT",
   capitalUsdt: 100,
   maxPositions: 2,
-  maxSlots: 6,
-  firstSlotFraction: 0.6,
-  addSlotFraction: 0.08,
-  addIntervalMinutes: 5,
-  leverageMin: 30,
-  leverageMax: 50,
+  maxSlots: 4,
+  firstSlotFraction: 0.5,
+  addSlotFraction: 0.1667,
+  addIntervalMinutes: 60,
+  leverageMin: 10,
+  leverageMax: 10,
+  entryAtrMinPct: 0.5,
   atrPctLow: 0.3,
   atrPctHigh: 1.2,
-  tpMarginPct: 10,
-  slMarginPct: 13,
-  maxHoldMinutes: 360,
-  riskPerTradePct: 5,
-  dailyLossLimitPct: 15,
+  tpMarginPct: 40,
+  slMarginPct: 12,
+  maxHoldMinutes: 1440,
+  riskPerTradePct: 2,
+  dailyLossLimitPct: 6,
   consecutiveLossCooldown: 3,
   cooldownMinutes: 60,
   crash24hPct: -5,
@@ -78885,8 +78886,8 @@ var DEFAULT_WEB_GRID_CONFIG = {
   maintenanceMarginRate: 5e-3
 };
 var WEB_GRID_WARNINGS = Object.freeze([
-  "1\uD68C \uB9AC\uC2A4\uD06C 5% \u2014 10\uC5F0\uD328 \uC2DC -40%",
-  "50\uBC30 \uB808\uBC84\uB9AC\uC9C0 \u2014 \uAC00\uACA9 0.26% \uC5ED\uD589 \uC2DC \uC190\uC808"
+  "1\uD68C \uB9AC\uC2A4\uD06C 2% \u2014 10\uC5F0\uD328 \uC2DC \uC57D -18%",
+  "10\uBC30 \uB808\uBC84\uB9AC\uC9C0 \u2014 \uAC00\uACA9 1.2% \uC5ED\uD589 \uC2DC \uC190\uC808"
 ]);
 function finite49(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
@@ -79208,6 +79209,48 @@ function readEngineState(dir = webGridDataDir()) {
 function writeEngineState(state2, dir = webGridDataDir()) {
   writeWebGridTable("engine_state", state2, dir);
 }
+function readEngineConfig(dir = webGridDataDir()) {
+  const row5 = readWebGridTable("engine_config", null, dir);
+  if (!row5 || typeof row5 !== "object") {
+    return { capitalKrw: null, capitalUsdt: null, fxRate: null, fxSource: null, updatedAt: null };
+  }
+  const finite63 = (value2) => typeof value2 === "number" && Number.isFinite(value2) && value2 > 0 ? value2 : null;
+  return {
+    capitalKrw: finite63(row5.capitalKrw),
+    capitalUsdt: finite63(row5.capitalUsdt),
+    fxRate: finite63(row5.fxRate),
+    fxSource: typeof row5.fxSource === "string" ? row5.fxSource : null,
+    updatedAt: typeof row5.updatedAt === "string" ? row5.updatedAt : null
+  };
+}
+function writeEngineConfig(config, dir = webGridDataDir()) {
+  writeWebGridTable("engine_config", config, dir);
+}
+function readSessionState(dir = webGridDataDir()) {
+  const row5 = readWebGridTable("session_state", null, dir);
+  return { resetAt: row5 && typeof row5.resetAt === "string" ? row5.resetAt : null };
+}
+function writeSessionState(state2, dir = webGridDataDir()) {
+  writeWebGridTable("session_state", state2, dir);
+}
+function readManualTrades(dir = webGridDataDir()) {
+  const rows6 = readWebGridTable("manual_trades", [], dir);
+  return Array.isArray(rows6) ? rows6 : [];
+}
+function appendManualTrade(trade, dir = webGridDataDir()) {
+  const rows6 = readManualTrades(dir);
+  rows6.push(trade);
+  writeWebGridTable("manual_trades", rows6.slice(-MAX_HISTORY * 4), dir);
+}
+function readManualPositions(dir = webGridDataDir()) {
+  const rows6 = readWebGridTable("manual_positions", [], dir);
+  return Array.isArray(rows6) ? rows6 : [];
+}
+function writeManualPositions(rows6, dir = webGridDataDir()) {
+  const open17 = rows6.filter((row5) => row5.status === "open");
+  const closed = rows6.filter((row5) => row5.status !== "open").slice(-MAX_HISTORY);
+  writeWebGridTable("manual_positions", [...closed, ...open17], dir);
+}
 
 // src/services/futures-web-grid-agent-pipeline.ts
 var PIPELINE_MODEL_TIMEOUT_MS = 1e4;
@@ -79243,7 +79286,7 @@ function createDefaultPipelineAiCaller(env = process.env, fetchImpl = fetch) {
   const groqKey = env.GROQ_API_KEY?.trim() ?? "";
   const groqModel = env.GROQ_MODEL?.trim() || "qwen/qwen3.8-27b";
   const openRouterKey = env.OPENROUTER_API_KEY?.trim() ?? "";
-  const openRouterModel = env.OPENROUTER_MODEL?.trim() || "nvidia/nemotron-3.5-super-vl:free";
+  const openRouterModel = env.OPENROUTER_MODEL?.trim() || "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free";
   return async ({ system, user, timeoutMs }) => {
     const attempt = async (url, headers, body) => {
       const controller = new AbortController();
@@ -79281,6 +79324,17 @@ function createDefaultPipelineAiCaller(env = process.env, fetchImpl = fetch) {
       timedOut: false,
       rateLimited: false
     };
+    if (groqKey) {
+      const res = await attempt("https://api.groq.com/openai/v1/chat/completions", { authorization: `Bearer ${groqKey}` }, {
+        model: groqModel,
+        temperature: 0.2,
+        max_tokens: 600,
+        response_format: { type: "json_object" },
+        messages: [{ role: "system", content: system }, { role: "user", content: user }]
+      });
+      if (res.ok) return { ok: true, text: res.text, provider: `groq:${groqModel}` };
+      last3 = res;
+    }
     if (openRouterKey) {
       const res = await attempt("https://openrouter.ai/api/v1/chat/completions", { authorization: `Bearer ${openRouterKey}` }, {
         model: openRouterModel,
@@ -79296,21 +79350,10 @@ function createDefaultPipelineAiCaller(env = process.env, fetchImpl = fetch) {
       const first = await attempt(url, { "x-goog-api-key": geminiKey }, {
         systemInstruction: { parts: [{ text: system }] },
         contents: [{ role: "user", parts: [{ text: user }] }],
-        generationConfig: { maxOutputTokens: 800, temperature: 0.2, responseMimeType: "application/json" }
+        generationConfig: { maxOutputTokens: 600, temperature: 0.2, responseMimeType: "application/json" }
       });
       if (first.ok) return { ok: true, text: first.text, provider: `gemini:${geminiModel}` };
       last3 = first;
-    }
-    if (groqKey) {
-      const res = await attempt("https://api.groq.com/openai/v1/chat/completions", { authorization: `Bearer ${groqKey}` }, {
-        model: groqModel,
-        temperature: 0.2,
-        max_tokens: 800,
-        response_format: { type: "json_object" },
-        messages: [{ role: "system", content: system }, { role: "user", content: user }]
-      });
-      if (res.ok) return { ok: true, text: res.text, provider: `groq:${groqModel}` };
-      last3 = res;
     }
     return last3;
   };
@@ -79725,26 +79768,7 @@ async function callWebGridAi(input) {
   const maxTokens = 400;
   const errors = [];
   const openRouterKey = env.OPENROUTER_API_KEY?.trim() ?? "";
-  const openRouterModel = env.OPENROUTER_MODEL?.trim() || "nvidia/nemotron-3.5-super-vl:free";
-  if (openRouterKey) {
-    const res = await attemptFetch(
-      fetchImpl,
-      "https://openrouter.ai/api/v1/chat/completions",
-      { authorization: `Bearer ${openRouterKey}` },
-      {
-        model: openRouterModel,
-        temperature: 0.2,
-        max_tokens: maxTokens,
-        messages: [{ role: "system", content: input.system }, { role: "user", content: input.user }]
-      },
-      timeoutMs
-    );
-    if (res.ok) {
-      const text23 = extractText("openrouter", res.json);
-      if (text23.trim()) return { ok: true, text: text23, provider: `openrouter:${openRouterModel}` };
-      errors.push("openrouter:EMPTY");
-    } else errors.push(`openrouter:${res.error}`);
-  }
+  const openRouterModel = env.OPENROUTER_MODEL?.trim() || "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free";
   const groqKey = env.GROQ_API_KEY?.trim() ?? "";
   const groqModel = env.GROQ_MODEL?.trim() || "qwen/qwen3.8-27b";
   if (groqKey) {
@@ -79766,6 +79790,25 @@ async function callWebGridAi(input) {
       if (text23.trim()) return { ok: true, text: text23, provider: `groq:${groqModel}` };
       errors.push("groq:EMPTY");
     } else errors.push(`groq:${res.error}`);
+  }
+  if (openRouterKey) {
+    const res = await attemptFetch(
+      fetchImpl,
+      "https://openrouter.ai/api/v1/chat/completions",
+      { authorization: `Bearer ${openRouterKey}` },
+      {
+        model: openRouterModel,
+        temperature: 0.2,
+        max_tokens: maxTokens,
+        messages: [{ role: "system", content: input.system }, { role: "user", content: input.user }]
+      },
+      timeoutMs
+    );
+    if (res.ok) {
+      const text23 = extractText("openrouter", res.json);
+      if (text23.trim()) return { ok: true, text: text23, provider: `openrouter:${openRouterModel}` };
+      errors.push("openrouter:EMPTY");
+    } else errors.push(`openrouter:${res.error}`);
   }
   const geminiKey = env.GEMINI_API_KEY?.trim() ?? "";
   const geminiModel = env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
@@ -79846,6 +79889,14 @@ function webGridConfigFromEnv(env = process.env) {
     capitalUsdt: num2("FUTURES_WEB_GRID_CAPITAL_USDT", DEFAULT_WEB_GRID_CONFIG.capitalUsdt),
     maxPositions: Math.max(1, Math.round(num2("FUTURES_WEB_GRID_MAX_POSITIONS", DEFAULT_WEB_GRID_CONFIG.maxPositions)))
   };
+}
+function webGridConfigWithStoredCapital(env = process.env, dir = webGridDataDir()) {
+  const base3 = webGridConfigFromEnv(env);
+  const stored = readEngineConfig(dir);
+  if (stored.capitalUsdt != null && Number.isFinite(stored.capitalUsdt) && stored.capitalUsdt > 0) {
+    return { ...base3, capitalUsdt: stored.capitalUsdt };
+  }
+  return base3;
 }
 function webGridRuleSignal(candles) {
   const closed = candles.slice(0, -1).slice(-120);
@@ -80030,8 +80081,8 @@ function summarizePositions(positions, price, risk, trades, nowMs) {
 }
 async function runFuturesWebGridTick(input) {
   const nowMs = input.nowMs ?? Date.now();
-  const config = input.config ?? webGridConfigFromEnv();
   const dir = input.dataDir ?? webGridDataDir();
+  const config = input.config ?? webGridConfigWithStoredCapital(process.env, dir);
   const readMarket = input.readMarket ?? ((symbol2) => readBitgetWebGridMarket(symbol2));
   const market = await readMarket(config.symbol).catch(() => null);
   const at = new Date(nowMs).toISOString();
@@ -80206,8 +80257,14 @@ async function runFuturesWebGridTick(input) {
     const pipelineFresh = input.pipelineSignal && input.pipelineSignal.pipelineStatus === "signal" && input.pipelineSignal.source !== "pipeline:rule_fallback" && nowMs - input.pipelineSignal.atMs <= 5 * 6e4 ? input.pipelineSignal : null;
     const signal = pipelineFresh ? { side: pipelineFresh.side, reason: `${pipelineFresh.source} (${pipelineFresh.decision} ${pipelineFresh.confidence ?? "\u2014"}%)`, signalAtMs: pipelineFresh.atMs, signalId: pipelineFresh.signalId } : null;
     const leverage = leverageForVolatility(market.atrPct, config);
+    const entryAtrOk = !(config.entryAtrMinPct > 0) || market.atrPct != null && Number.isFinite(market.atrPct) && market.atrPct >= config.entryAtrMinPct;
     if (entriesHalted) {
       if (mode === "paper") actions.push(`paper:entries_halted:${engineState.emergencyStoppedAt ? "EMERGENCY_STOP" : "PAUSED"}`);
+    } else if (signal && leverage != null && !entryAtrOk) {
+      if (mode === "paper") {
+        const atrLabel = market.atrPct == null ? "NA" : market.atrPct.toFixed(2);
+        actions.push(`paper:entry_blocked:ATR_BELOW_MIN:${atrLabel}<${config.entryAtrMinPct}`);
+      }
     } else if (signal && leverage != null && openCount < config.maxPositions) {
       const symbolOpen = positions.some((row5) => row5.symbol === config.symbol && row5.status === "open");
       if (!symbolOpen) {
@@ -80344,13 +80401,15 @@ async function runFuturesWebGridTick(input) {
   };
 }
 function readWebGridStatus(input = {}) {
-  const config = input.config ?? webGridConfigFromEnv();
   const dir = input.dataDir ?? webGridDataDir();
+  const config = input.config ?? webGridConfigWithStoredCapital(process.env, dir);
   const nowMs = input.nowMs ?? Date.now();
   const riskTables = readRiskTables(dir);
   const price = finite51(input.price) ? input.price : null;
   const allRuns = readPipelineRuns(dir);
   const pipeline = allRuns.length > 0 ? allRuns[allRuns.length - 1] : null;
+  const sessionResetAt = readSessionState(dir).resetAt;
+  const resetMs = sessionResetAt ? Date.parse(sessionResetAt) : Number.NaN;
   const modes = {};
   for (const mode of ["paper", "live"]) {
     const positions = readPositions(mode, dir);
@@ -80358,7 +80417,20 @@ function readWebGridStatus(input = {}) {
     const risk = riskFor(riskTables, mode, nowMs, config.capitalUsdt);
     const trades = readTrades(mode, dir);
     const summary2 = summarizePositions(positions, price ?? 0, risk, trades, nowMs);
+    const sessionTrades = trades.filter((trade) => {
+      if (trade.action !== "close") return false;
+      const atMs = Date.parse(trade.at);
+      return Number.isFinite(atMs) && (!Number.isFinite(resetMs) || atMs >= resetMs);
+    });
+    const sessionRealized = sessionTrades.reduce((sum, trade) => sum + (trade.pnlUsdt ?? 0), 0);
     modes[mode] = {
+      session: {
+        resetAt: sessionResetAt,
+        realizedPnlUsdt: Math.round(sessionRealized * 100) / 100,
+        tradesCount: sessionTrades.length,
+        wins: sessionTrades.filter((trade) => (trade.pnlUsdt ?? 0) > 0).length,
+        losses: sessionTrades.filter((trade) => (trade.pnlUsdt ?? 0) < 0).length
+      },
       summary: {
         equityUsdt: summary2.equityUsdt,
         usedMarginUsdt: summary2.usedMarginUsdt,
@@ -80419,6 +80491,7 @@ function readWebGridStatus(input = {}) {
     lastTick: input.lastTick ?? null,
     pipeline: pipeline ?? null,
     pipelineRunsToday: runsToday(allRuns, nowMs),
+    sessionResetAt,
     modes
   };
 }
@@ -80460,12 +80533,54 @@ function indicatorsFromCandles(candles) {
     low52w: low24h
   };
 }
+async function runWebGridAnalysisOnDemand(input = {}) {
+  const dir = input.dir ?? webGridDataDir();
+  const rawSymbol = (input.symbol ?? "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const config = webGridConfigWithStoredCapital(process.env, dir);
+  const symbol2 = rawSymbol || config.symbol;
+  if (!/^[A-Z0-9]{3,20}$/.test(symbol2)) return { ok: false, error: "SYMBOL_INVALID" };
+  const market = await readBitgetWebGridMarket(symbol2).catch(() => null);
+  if (!market) return { ok: false, error: "MARKET_UNAVAILABLE" };
+  const nowMs = input.nowMs ?? Date.now();
+  const indicators = indicatorsFromCandles(market.candles);
+  let news = [];
+  try {
+    const community = await Promise.race([
+      getCryptoCommunityUpdates(symbol2),
+      new Promise((resolve21) => setTimeout(() => resolve21(null), 8e3))
+    ]);
+    news = (community?.items ?? []).slice(0, 5).map((item) => ({ title: item.title, source: item.source ?? "unknown", publishedAt: item.publishedAt ?? "" }));
+  } catch {
+    news = [];
+  }
+  const rule = webGridRuleSignal(market.candles);
+  const runs = readPipelineRuns(dir);
+  const ctx = {
+    symbol: symbol2,
+    price: market.price,
+    atrPct: market.atrPct,
+    change24hPct: market.change24hPct,
+    indicators,
+    fundamentals: null,
+    news,
+    sentiment: { fearGreedIndex: null, label: null },
+    pastReview: buildPastReview(runs, symbol2, market.price),
+    ruleFallback: rule ? { side: rule.side, reason: rule.reason } : null
+  };
+  try {
+    const result2 = await runAgentPipeline({ ctx, callAi: createDefaultPipelineAiCaller(), nowMs, existingRuns: runs });
+    return { ok: true, run: result2.run, result: result2 };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message.slice(0, 120) : "PIPELINE_FAILED" };
+  }
+}
 var runtimeState = { lastTick: null, lastPrice: null };
 var workerTimer = null;
 function setFuturesWebGridPaused(paused, input = {}) {
   const dir = input.dir ?? webGridDataDir();
   const nowMs = input.nowMs ?? Date.now();
   const current = readEngineState(dir);
+  if (paused) writeSessionState({ resetAt: new Date(nowMs).toISOString() }, dir);
   const next = paused ? {
     paused: true,
     pausedAt: current.pausedAt ?? new Date(nowMs).toISOString(),
@@ -80478,8 +80593,9 @@ function setFuturesWebGridPaused(paused, input = {}) {
 async function emergencyStopFuturesWebGrid(input = {}) {
   const dir = input.dir ?? webGridDataDir();
   const nowMs = input.nowMs ?? Date.now();
-  const config = input.config ?? webGridConfigFromEnv();
+  const config = input.config ?? webGridConfigWithStoredCapital(process.env, dir);
   const at = new Date(nowMs).toISOString();
+  writeSessionState({ resetAt: at }, dir);
   const readMarket = input.readMarket ?? ((symbol2) => readBitgetWebGridMarket(symbol2));
   const { executor } = input.liveExecutor !== void 0 ? { executor: input.liveExecutor } : liveExecutorFromEnv();
   const market = await readMarket(config.symbol).catch(() => null);
@@ -80580,65 +80696,78 @@ function startFuturesWebGridWorker() {
     if (workerTimer) clearInterval(workerTimer);
     workerTimer = null;
   } };
-  const config = webGridConfigFromEnv();
+  const startupConfig = webGridConfigWithStoredCapital();
   const { executor, reason } = liveExecutorFromEnv();
   let running = false;
+  let pipelineRunning = false;
+  let aiManageRunning = false;
   const tick = async () => {
     if (running) return;
     running = true;
     try {
+      const config = webGridConfigWithStoredCapital();
       const { executor: liveExecutor, reason: liveBlockReason } = liveExecutorFromEnv();
       const market = await readBitgetWebGridMarket(config.symbol).catch(() => null);
       const nowMs = Date.now();
       if (market) runtimeState.lastPrice = market.price;
       const halted = readEngineState().paused;
-      if (!halted && market && nowMs - lastPipelineAtMs >= 5 * 6e4) {
+      if (!halted && market && nowMs - lastPipelineAtMs >= 5 * 6e4 && !pipelineRunning) {
         const runs = readPipelineRuns();
         const anyOpen = ["paper", "live"].some((mode) => readPositions(mode).some((row5) => row5.status === "open"));
         if (!anyOpen && runsToday(runs, nowMs) < PIPELINE_MAX_RUNS_PER_DAY) {
           lastPipelineAtMs = nowMs;
-          try {
-            const indicators = indicatorsFromCandles(market.candles);
-            let news = [];
+          pipelineRunning = true;
+          const startedMarket = market;
+          void (async () => {
             try {
-              const community = await getCryptoCommunityUpdates(config.symbol);
-              news = (community.items ?? []).slice(0, 5).map((item) => ({ title: item.title, source: item.source ?? "unknown", publishedAt: item.publishedAt ?? "" }));
-            } catch {
-              news = [];
-            }
-            const rule = webGridRuleSignal(market.candles);
-            const ctx = {
-              symbol: config.symbol,
-              price: market.price,
-              atrPct: market.atrPct,
-              change24hPct: market.change24hPct,
-              indicators,
-              fundamentals: null,
-              news,
-              sentiment: { fearGreedIndex: null, label: null },
-              pastReview: buildPastReview(runs, config.symbol, market.price),
-              ruleFallback: rule ? { side: rule.side, reason: rule.reason } : null
-            };
-            const pipeline = await runAgentPipeline({ ctx, callAi: createDefaultPipelineAiCaller(), nowMs, existingRuns: runs });
-            const run = pipeline.run;
-            console.log("[futures-web-grid] pipeline", JSON.stringify({ id: run.id, status: run.status, decision: run.final_decision, confidence: run.confidence, orderSide: pipeline.orderSide, reject: pipeline.rejectReason, aiResponses: pipeline.aiResponses, aiFailures: pipeline.aiFailures }));
-            if (pipeline.orderSide && run.status === "signal" && pipelineSignalFresh(run, nowMs)) {
-              activePipelineSignal = {
-                side: pipeline.orderSide,
-                atMs: nowMs,
-                signalId: run.id,
-                source: run.source === "rule_fallback" ? "pipeline:rule_fallback" : "pipeline:ai13",
-                decision: run.final_decision,
-                confidence: run.confidence,
-                pipelineStatus: run.status
+              const indicators = indicatorsFromCandles(startedMarket.candles);
+              let news = [];
+              try {
+                const community = await Promise.race([
+                  getCryptoCommunityUpdates(config.symbol),
+                  new Promise((resolve21) => setTimeout(() => resolve21(null), 8e3))
+                ]);
+                news = (community?.items ?? []).slice(0, 5).map((item) => ({ title: item.title, source: item.source ?? "unknown", publishedAt: item.publishedAt ?? "" }));
+              } catch {
+                news = [];
+              }
+              const rule = webGridRuleSignal(startedMarket.candles);
+              const ctx = {
+                symbol: config.symbol,
+                price: startedMarket.price,
+                atrPct: startedMarket.atrPct,
+                change24hPct: startedMarket.change24hPct,
+                indicators,
+                fundamentals: null,
+                news,
+                sentiment: { fearGreedIndex: null, label: null },
+                pastReview: buildPastReview(runs, config.symbol, startedMarket.price),
+                ruleFallback: rule ? { side: rule.side, reason: rule.reason } : null
               };
+              const pipeline = await runAgentPipeline({ ctx, callAi: createDefaultPipelineAiCaller(), nowMs, existingRuns: runs });
+              const run = pipeline.run;
+              const doneMs = Date.now();
+              console.log("[futures-web-grid] pipeline", JSON.stringify({ id: run.id, status: run.status, decision: run.final_decision, confidence: run.confidence, orderSide: pipeline.orderSide, reject: pipeline.rejectReason, aiResponses: pipeline.aiResponses, aiFailures: pipeline.aiFailures }));
+              if (pipeline.orderSide && run.status === "signal" && pipelineSignalFresh(run, doneMs)) {
+                activePipelineSignal = {
+                  side: pipeline.orderSide,
+                  atMs: doneMs,
+                  signalId: run.id,
+                  source: "pipeline:ai13",
+                  decision: run.final_decision,
+                  confidence: run.confidence,
+                  pipelineStatus: run.status
+                };
+              }
+            } catch (error) {
+              console.error("[futures-web-grid] pipeline failed", error instanceof Error ? error.message : "UNKNOWN");
+            } finally {
+              pipelineRunning = false;
             }
-          } catch (error) {
-            console.error("[futures-web-grid] pipeline failed", error instanceof Error ? error.message : "UNKNOWN");
-          }
+          })();
         }
       }
-      if (!halted && market) {
+      if (!halted && market && !aiManageRunning) {
         const openPositions = [
           ...readPositions("paper").filter((row5) => row5.status === "open"),
           ...readPositions("live").filter((row5) => row5.status === "open")
@@ -80646,41 +80775,48 @@ function startFuturesWebGridWorker() {
         const target = openPositions[0];
         if (target && nowMs - lastAiManageAtMs >= 5 * 6e4) {
           lastAiManageAtMs = nowMs;
-          try {
-            const indicators = indicatorsFromCandles(market.candles);
-            const decision = await decideWebGridPositionWithAi({
-              symbol: config.symbol,
-              position: {
-                side: target.side,
-                averageEntryPrice: target.averageEntryPrice,
-                price: market.price,
-                pnlPercent: positionMarginPnlPercent(target, market.price) ?? 0,
-                leverage: target.leverage,
-                slots: target.entries.length,
-                maxSlots: config.maxSlots,
-                ageMinutes: Math.max(0, Math.round((nowMs - Date.parse(target.openedAt)) / 6e4))
-              },
-              atrPct: market.atrPct,
-              change24hPct: market.change24hPct,
-              indicators: {
-                ema20: indicators.ema20,
-                ema60: indicators.ema60,
-                rsi14: indicators.rsi14,
-                macdHistogram: indicators.macdHistogram,
-                trend: indicators.trend
-              },
-              recentCandles: market.candles.slice(-8).map((candle) => ({ close: candle.close })),
-              nowMs
-            });
-            if (decision) {
-              activeAiManage = decision;
-              console.log("[futures-web-grid] ai-manage", JSON.stringify({ side: decision.side, action: decision.action, confidence: decision.confidence, source: decision.source, reason: decision.reason }));
-            } else {
-              console.warn("[futures-web-grid] ai-manage failed \u2014 \uCD94\uAC00\uCE78 \uBCF4\uB958");
+          aiManageRunning = true;
+          const startedMarket = market;
+          const startedAtMs = nowMs;
+          void (async () => {
+            try {
+              const indicators = indicatorsFromCandles(startedMarket.candles);
+              const decision = await decideWebGridPositionWithAi({
+                symbol: config.symbol,
+                position: {
+                  side: target.side,
+                  averageEntryPrice: target.averageEntryPrice,
+                  price: startedMarket.price,
+                  pnlPercent: positionMarginPnlPercent(target, startedMarket.price) ?? 0,
+                  leverage: target.leverage,
+                  slots: target.entries.length,
+                  maxSlots: config.maxSlots,
+                  ageMinutes: Math.max(0, Math.round((startedAtMs - Date.parse(target.openedAt)) / 6e4))
+                },
+                atrPct: startedMarket.atrPct,
+                change24hPct: startedMarket.change24hPct,
+                indicators: {
+                  ema20: indicators.ema20,
+                  ema60: indicators.ema60,
+                  rsi14: indicators.rsi14,
+                  macdHistogram: indicators.macdHistogram,
+                  trend: indicators.trend
+                },
+                recentCandles: startedMarket.candles.slice(-8).map((candle) => ({ close: candle.close })),
+                nowMs: Date.now()
+              });
+              if (decision) {
+                activeAiManage = decision;
+                console.log("[futures-web-grid] ai-manage", JSON.stringify({ side: decision.side, action: decision.action, confidence: decision.confidence, source: decision.source, reason: decision.reason }));
+              } else {
+                console.warn("[futures-web-grid] ai-manage failed \u2014 \uCD94\uAC00\uCE78 \uBCF4\uB958");
+              }
+            } catch (error) {
+              console.warn("[futures-web-grid] ai-manage error", error instanceof Error ? error.message : "UNKNOWN");
+            } finally {
+              aiManageRunning = false;
             }
-          } catch (error) {
-            console.warn("[futures-web-grid] ai-manage error", error instanceof Error ? error.message : "UNKNOWN");
-          }
+          })();
         }
       }
       const pipelineSignal = activePipelineSignal && nowMs - activePipelineSignal.atMs <= 5 * 6e4 ? activePipelineSignal : null;
@@ -80716,14 +80852,993 @@ function startFuturesWebGridWorker() {
   workerTimer = setInterval(() => {
     void tick();
   }, 3e4);
-  console.log("[futures-web-grid] worker started", JSON.stringify({ symbol: config.symbol, capitalUsdt: config.capitalUsdt, live: executor ? "configured" : reason }));
+  console.log("[futures-web-grid] worker started", JSON.stringify({ symbol: startupConfig.symbol, capitalUsdt: startupConfig.capitalUsdt, live: executor ? "configured" : reason }));
   return { stop: () => {
     if (workerTimer) clearInterval(workerTimer);
     workerTimer = null;
   } };
 }
 
+// src/services/crypto-auto-pilot.service.ts
+init_crypto_live_arm_service();
+var CRYPTO_AUTO_PILOT_INTERVAL_MS = 5 * 6e4;
+var CRYPTO_AUTO_PILOT_EXIT_INTERVAL_MS = 3e4;
+var CRYPTO_AUTO_PILOT_SYMBOL_COOLDOWN_MS = 4 * 60 * 6e4;
+var CRYPTO_AUTO_PILOT_MAX_PLANS_PER_DAY = 2;
+var EXIT_RETRY_INTERVAL_MS = 5 * 6e4;
+var UPBIT_MINIMUM_ORDER_KRW = 5e3;
+var CRYPTO_AUTO_PILOT_ORDER_KRW = 1e4;
+var CRYPTO_AUTO_PILOT_STRATEGY_ID = "crypto_pilot_closed_5m_trend_breakout";
+var DEFAULT_CRYPTO_PILOT_UNIVERSE = [
+  { exchange: "upbit", symbol: "KRW-BTC" },
+  { exchange: "upbit", symbol: "KRW-ETH" },
+  { exchange: "bitget", symbol: "BTCUSDT" },
+  { exchange: "bitget", symbol: "ETHUSDT" }
+];
+var finite52 = (value2) => {
+  const number5 = typeof value2 === "number" ? value2 : Number(value2);
+  return Number.isFinite(number5) ? number5 : null;
+};
+function ema3(values, period) {
+  if (values.length === 0) return [];
+  const k = 2 / (period + 1);
+  const out = [values[0]];
+  for (let index = 1; index < values.length; index += 1) {
+    out.push(values[index] * k + out[index - 1] * (1 - k));
+  }
+  return out;
+}
+function averageTrueRange(candles, period = 14) {
+  if (candles.length < period + 1) return null;
+  let sum = 0;
+  for (let index = candles.length - period; index < candles.length; index += 1) {
+    const current = candles[index];
+    const previous = candles[index - 1];
+    sum += Math.max(
+      current.high - current.low,
+      Math.abs(current.high - previous.close),
+      Math.abs(current.low - previous.close)
+    );
+  }
+  return sum / period;
+}
+function cryptoPilotSignal(candles, futures) {
+  if (candles.length < 60) return null;
+  const closes = candles.map((candle) => candle.close);
+  const fast = ema3(closes, 20);
+  const slow = ema3(closes, 50);
+  const last3 = candles[candles.length - 1];
+  const fastNow = fast[fast.length - 1];
+  const slowNow = slow[slow.length - 1];
+  const prior = candles.slice(-21, -1);
+  const priorHigh = Math.max(...prior.map((candle) => candle.high));
+  const priorLow = Math.min(...prior.map((candle) => candle.low));
+  const volumeAverage = prior.reduce((sum, candle) => sum + candle.volume, 0) / prior.length;
+  const atr6 = averageTrueRange(candles);
+  if (!Number.isFinite(atr6) || atr6 === null || atr6 <= 0) return null;
+  const volumeConfirmed = last3.volume >= volumeAverage * 1.2;
+  if (fastNow > slowNow && last3.close > priorHigh && volumeConfirmed) {
+    const stopPrice = round7(last3.close - 2 * atr6);
+    if (stopPrice <= 0) return null;
+    return {
+      side: futures ? "long" : "buy",
+      entry: last3.close,
+      stopPrice,
+      targetPrices: [round7(last3.close + 4 * atr6)],
+      reasons: ["CRYPTO_PILOT_TREND_BREAKOUT_LONG", `ATR14=${atr6.toFixed(6)}`]
+    };
+  }
+  if (futures && fastNow < slowNow && last3.close < priorLow && volumeConfirmed) {
+    const stopPrice = round7(last3.close + 2 * atr6);
+    return {
+      side: "short",
+      entry: last3.close,
+      stopPrice,
+      targetPrices: [round7(last3.close - 4 * atr6)],
+      reasons: ["CRYPTO_PILOT_TREND_BREAKDOWN_SHORT", `ATR14=${atr6.toFixed(6)}`]
+    };
+  }
+  return null;
+}
+function round7(value2) {
+  const digits = value2 >= 100 ? 2 : value2 >= 1 ? 4 : 8;
+  return Number(value2.toFixed(digits));
+}
+var CRYPTO_AUTO_PILOT_TICK_TIMEOUT_MS = 9e4;
+var CRYPTO_AUTO_PILOT_EXIT_STATE_TIMEOUT_MS = 45e3;
+var CRYPTO_AUTO_PILOT_STATE_CACHE_TTL_MS = 15e3;
+var CRYPTO_AUTO_PILOT_HTTP_TIMEOUT_MS = 1e4;
+var CRYPTO_AUTO_PILOT_LANE_TIMEOUT_MS = 2e4;
+async function withTimeout(work, timeoutMs, code) {
+  let timer2;
+  try {
+    return await Promise.race([
+      work,
+      new Promise((_, reject) => {
+        timer2 = setTimeout(() => reject(new Error(code)), timeoutMs);
+        timer2.unref?.();
+      })
+    ]);
+  } finally {
+    if (timer2) clearTimeout(timer2);
+  }
+}
+async function publicJson(url) {
+  const response = await fetch(url, {
+    headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(CRYPTO_AUTO_PILOT_HTTP_TIMEOUT_MS)
+  });
+  if (!response.ok) throw new Error(`CRYPTO_PILOT_PUBLIC_HTTP_${response.status}`);
+  return response.json();
+}
+async function readUpbitPrice(symbol2) {
+  try {
+    const rows6 = await publicJson(
+      `https://api.upbit.com/v1/ticker?markets=${encodeURIComponent(symbol2)}`
+    );
+    const row5 = Array.isArray(rows6) ? rows6[0] : null;
+    const price = finite52(row5?.trade_price);
+    return price !== null && price > 0 ? price : null;
+  } catch {
+    return null;
+  }
+}
+async function readUpbitCandles(symbol2) {
+  const rows6 = await publicJson(
+    `https://api.upbit.com/v1/candles/minutes/5?market=${encodeURIComponent(symbol2)}&count=200`
+  );
+  if (!Array.isArray(rows6)) throw new Error("CRYPTO_PILOT_CANDLES_INVALID");
+  return rows6.map((row5) => {
+    const candle = row5;
+    return {
+      openTimeMs: Date.parse(String(candle.candle_date_time_utc)) || 0,
+      open: Number(candle.opening_price),
+      high: Number(candle.high_price),
+      low: Number(candle.low_price),
+      close: Number(candle.trade_price),
+      volume: Number(candle.candle_acc_trade_volume)
+    };
+  }).filter((candle) => Number.isFinite(candle.close) && candle.close > 0).sort((a, b) => a.openTimeMs - b.openTimeMs);
+}
+async function readBitgetCandles(symbol2) {
+  const payload2 = await publicJson(
+    `https://api.bitget.com/api/v2/mix/market/candles?symbol=${encodeURIComponent(symbol2)}&productType=USDT-FUTURES&granularity=5m&limit=200`
+  );
+  const rows6 = Array.isArray(payload2.data) ? payload2.data : [];
+  return rows6.map((row5) => {
+    const candle = row5;
+    return {
+      openTimeMs: Number(candle[0]),
+      open: Number(candle[1]),
+      high: Number(candle[2]),
+      low: Number(candle[3]),
+      close: Number(candle[4]),
+      volume: Number(candle[5])
+    };
+  }).filter((candle) => Number.isFinite(candle.close) && candle.close > 0).sort((a, b) => a.openTimeMs - b.openTimeMs);
+}
+var CONTRACT_RULES_TTL_MS2 = 60 * 6e4;
+var contractRulesCache = /* @__PURE__ */ new Map();
+async function readBitgetContractRules(symbol2) {
+  const key3 = symbol2.toUpperCase();
+  const hit = contractRulesCache.get(key3);
+  if (hit && hit.expiresAt > Date.now()) return hit.rules;
+  try {
+    const payload2 = await publicJson(
+      `https://api.bitget.com/api/v2/mix/market/contracts?symbol=${encodeURIComponent(key3)}&productType=USDT-FUTURES`
+    );
+    const row5 = Array.isArray(payload2.data) ? payload2.data[0] : null;
+    const quantityStep = finite52(row5?.sizeMultiplier);
+    const minimumQuantity = finite52(row5?.minTradeNum);
+    const minimumNotionalUsdt = finite52(row5?.minTradeUSDT);
+    if (quantityStep === null || quantityStep <= 0 || minimumQuantity === null || minimumQuantity <= 0) return null;
+    const pricePlace = finite52(row5?.pricePlace) ?? 0;
+    const priceEndStep = finite52(row5?.priceEndStep) ?? 1;
+    const priceStep = priceEndStep > 0 ? priceEndStep * 10 ** -pricePlace : 0;
+    const rules2 = {
+      symbol: key3,
+      quantityStep,
+      minimumQuantity,
+      minimumNotionalUsdt: minimumNotionalUsdt !== null && minimumNotionalUsdt > 0 ? minimumNotionalUsdt : 0,
+      priceStep: Number.isFinite(priceStep) && priceStep > 0 ? priceStep : 0
+    };
+    contractRulesCache.set(key3, { rules: rules2, expiresAt: Date.now() + CONTRACT_RULES_TTL_MS2 });
+    return rules2;
+  } catch {
+    return null;
+  }
+}
+function cryptoPilotBitgetQuantity(input) {
+  const { entry, orderKrw, krwPerUsdt, rules: rules2 } = input;
+  if (!rules2 || !Number.isFinite(entry) || entry <= 0) return null;
+  if (!Number.isFinite(orderKrw) || orderKrw <= 0) return null;
+  if (krwPerUsdt === null || !Number.isFinite(krwPerUsdt) || krwPerUsdt <= 0) return null;
+  const notionalUsdt = orderKrw / krwPerUsdt;
+  if (notionalUsdt < rules2.minimumNotionalUsdt) return null;
+  const raw = notionalUsdt / entry;
+  const steps = Math.floor(raw / rules2.quantityStep + 1e-9);
+  const quantity3 = steps * rules2.quantityStep;
+  if (!Number.isFinite(quantity3) || quantity3 < rules2.minimumQuantity) return null;
+  return Number(quantity3.toFixed(10));
+}
+function snapProtectionPrices(input) {
+  const { entry, step, long } = input;
+  if (!(step > 0) || !(entry > 0)) return null;
+  const snap = (value2) => Number((Math.round(value2 / step) * step).toFixed(10));
+  let stop = snap(input.stop);
+  let target = snap(input.target);
+  if (long) {
+    if (!(stop < entry)) stop = snap(entry - step);
+    if (!(target > entry)) target = snap(entry + step);
+    if (!(stop > 0) || !(stop < entry) || !(target > entry)) return null;
+  } else {
+    if (!(stop > entry)) stop = snap(entry + step);
+    if (!(target < entry)) target = snap(entry - step);
+    if (!(stop > entry) || !(target > 0) || !(target < entry)) return null;
+  }
+  return { stopPrice: stop, targetPrices: [target] };
+}
+async function signedRequest(request, baseUrl3) {
+  const query = request.query ? request.query.replace(/^\?/u, "") : "";
+  const response = await fetch(`${baseUrl3}${request.path}${query ? `?${query}` : ""}`, {
+    method: request.method,
+    headers: request.headers,
+    body: request.body,
+    redirect: "error",
+    // 공개 요청과 달리 사설 요청에는 타임아웃이 없었다. 한 연결이 멈추면 tick 이
+    // 90초 워치독까지 매달려 그 사이 모든 신호 평가가 밀린다.
+    signal: AbortSignal.timeout(CRYPTO_AUTO_PILOT_HTTP_TIMEOUT_MS)
+  });
+  if (!response.ok) throw new Error(`CRYPTO_PILOT_PRIVATE_HTTP_${response.status}`);
+  return response.json();
+}
+async function readCryptoPilotBalances(exchange, credentials, adapters, fxKrwPerUsdt) {
+  try {
+    if (exchange === "upbit") {
+      const rows6 = await signedRequest(adapters.upbitAccounts(credentials), "https://api.upbit.com");
+      if (!Array.isArray(rows6)) return null;
+      const krw = rows6.map((row5) => row5).find((row5) => String(row5.currency).toUpperCase() === "KRW");
+      const available3 = finite52(krw?.balance);
+      if (available3 === null) return null;
+      return { availableKrw: available3, accountValueKrw: available3 };
+    }
+    const payload2 = await signedRequest(adapters.bitgetAccount(credentials), "https://api.bitget.com");
+    const data2 = payload2.data ?? {};
+    const availableUsdt = finite52(data2.available ?? data2.crossedMaxAvailable ?? data2.accountEquity);
+    const equityUsdt = finite52(data2.accountEquity ?? data2.usdtEquity ?? data2.available);
+    if (availableUsdt === null || equityUsdt === null) return null;
+    return { availableKrw: availableUsdt * fxKrwPerUsdt, accountValueKrw: equityUsdt * fxKrwPerUsdt };
+  } catch {
+    return null;
+  }
+}
+var krwPerUsdtCache = null;
+var KRW_PER_USDT_FRESH_MS = 10 * 6e4;
+var KRW_PER_USDT_MAX_STALE_MS = 30 * 6e4;
+async function readKrwPerUsdt() {
+  const now = Date.now();
+  if (krwPerUsdtCache && now - krwPerUsdtCache.atMs < KRW_PER_USDT_FRESH_MS) {
+    return krwPerUsdtCache.rate;
+  }
+  try {
+    const rows6 = await publicJson("https://api.upbit.com/v1/ticker?markets=KRW-USDT");
+    const row5 = Array.isArray(rows6) ? rows6[0] : null;
+    const price = finite52(row5?.trade_price);
+    if (price !== null && price > 0) {
+      krwPerUsdtCache = { rate: price, atMs: now };
+      return price;
+    }
+  } catch {
+  }
+  if (krwPerUsdtCache && now - krwPerUsdtCache.atMs <= KRW_PER_USDT_MAX_STALE_MS) {
+    return krwPerUsdtCache.rate;
+  }
+  return null;
+}
+var recentPlanForSymbol = (plans, symbol2, nowMs) => plans.some((plan) => plan.symbol.toUpperCase() === symbol2.toUpperCase() && pilotAttempted(plan) && nowMs - Date.parse(plan.createdAt) < CRYPTO_AUTO_PILOT_SYMBOL_COOLDOWN_MS);
+var pilotAttempted = (plan) => plan.state !== "APPROVAL_PENDING" && plan.state !== "EXPIRED";
+var kstDayKey3 = (value2) => {
+  const ms = typeof value2 === "number" ? value2 : Date.parse(value2);
+  return new Date(ms + 9 * 60 * 6e4).toISOString().slice(0, 10);
+};
+async function fireCryptoPilotAlert(notify, event2) {
+  if (!notify) return;
+  try {
+    await notify(event2);
+  } catch {
+  }
+}
+function cryptoPilotAlertKindForOrderState(state2) {
+  const normalized = String(state2 ?? "").toUpperCase();
+  if (normalized === "FILLED") return "DONE";
+  if (normalized === "SUBMITTED" || normalized === "ACCEPTED" || normalized === "PARTIALLY_FILLED" || normalized === "CANCEL_REQUESTED") return "ACCEPTED";
+  return "FAILED";
+}
+var CRYPTO_AUTO_PILOT_PLAN_MARKER = "CRYPTO_PILOT_CLOSED_CANDLE_ONLY";
+var plansCreatedToday = (plans, nowMs) => plans.filter((plan) => plan.strategyId === CRYPTO_AUTO_PILOT_STRATEGY_ID && (plan.signalReasons ?? []).includes(CRYPTO_AUTO_PILOT_PLAN_MARKER) && pilotAttempted(plan) && kstDayKey3(plan.createdAt) === kstDayKey3(nowMs)).length;
+async function runCryptoAutoPilotTick(input) {
+  const nowMs = input.nowMs ?? Date.now();
+  const shared = input.readState ? await input.readState() : null;
+  const policy = shared?.policy ?? await input.repository.getPolicy(input.userId);
+  const arm = normalizeCryptoLiveArm(policy?.cryptoLiveArm ?? null, new Date(nowMs));
+  if (!arm || Date.parse(arm.expiresAt) <= nowMs) return { status: "NO_ARM", attempts: [] };
+  if (policy.emergencyStopped || policy.newEntriesStopped || await input.repository.getGlobalEmergencyStop()) {
+    return { status: "STOPPED", reason: "EMERGENCY_OR_NEW_ENTRIES_STOPPED", attempts: [] };
+  }
+  if (policy.mode !== "automatic" || policy.automaticEnabled !== true) {
+    return { status: "STOPPED", reason: "AUTO_RUN_OFF", attempts: [] };
+  }
+  const exitGuard = await runCryptoSpotExitGuard({
+    repository: input.repository,
+    automation: input.automation,
+    execution: input.execution,
+    userId: input.userId,
+    nowMs,
+    price: input.spotPrice,
+    notify: input.notify,
+    readState: input.readState,
+    invalidateState: input.invalidateState
+  });
+  if (exitGuard.status === "EXIT_REQUESTED" || exitGuard.status === "EXIT_FAILED") {
+    input.invalidateState?.();
+    return {
+      status: "ORDERED",
+      reason: `SPOT_EXIT:${exitGuard.exits[0]?.reason ?? "UNKNOWN"}`,
+      attempts: exitGuard.exits.map((row5) => ({
+        lane: `upbit:${row5.symbol}`,
+        outcome: row5.outcome,
+        planId: row5.planId
+      }))
+    };
+  }
+  const plans = shared?.plans ?? await input.repository.listPlans(input.userId);
+  if (plansCreatedToday(plans, nowMs) >= CRYPTO_AUTO_PILOT_MAX_PLANS_PER_DAY) {
+    return { status: "BLOCKED", reason: "CRYPTO_PILOT_DAILY_PLAN_LIMIT", attempts: [] };
+  }
+  const attempts = [];
+  const readCandles = input.candles ?? (async (lane) => lane.exchange === "upbit" ? readUpbitCandles(lane.symbol) : readBitgetCandles(lane.symbol));
+  for (const lane of input.universe ?? DEFAULT_CRYPTO_PILOT_UNIVERSE) {
+    const label = `${lane.exchange}:${lane.symbol}`;
+    if (recentPlanForSymbol(plans, lane.symbol, nowMs)) {
+      attempts.push({ lane: label, outcome: "SKIPPED_COOLDOWN" });
+      continue;
+    }
+    let signal = null;
+    try {
+      signal = cryptoPilotSignal(await readCandles(lane), lane.exchange === "bitget");
+    } catch (error) {
+      attempts.push({ lane: label, outcome: `CANDLE_ERROR:${error instanceof Error ? error.message.split(":")[0] : "UNKNOWN"}` });
+      continue;
+    }
+    if (!signal) {
+      attempts.push({ lane: label, outcome: "NO_SIGNAL" });
+      continue;
+    }
+    if (!input.balances) {
+      attempts.push({ lane: label, outcome: "BALANCE_PROVIDER_MISSING" });
+      continue;
+    }
+    const balances = await input.balances(lane, lane.symbol);
+    if (!balances) {
+      attempts.push({ lane: label, outcome: "BALANCE_UNAVAILABLE" });
+      continue;
+    }
+    const orderKrw = Math.min(CRYPTO_AUTO_PILOT_ORDER_KRW, arm.maximumOrderKrw);
+    let quantity3;
+    let protection = {
+      stopPrice: signal.stopPrice,
+      targetPrices: signal.targetPrices
+    };
+    if (lane.exchange === "upbit") {
+      quantity3 = Number((orderKrw / signal.entry).toFixed(8));
+    } else {
+      const rules2 = input.contractRules ? await input.contractRules(lane.symbol) : null;
+      const sized = cryptoPilotBitgetQuantity({
+        entry: signal.entry,
+        orderKrw,
+        krwPerUsdt: input.krwPerUsdt ?? null,
+        rules: rules2
+      });
+      if (sized === null) {
+        attempts.push({ lane: label, outcome: "SIZED_BELOW_MINIMUM" });
+        continue;
+      }
+      quantity3 = sized;
+      const snapped = snapProtectionPrices({
+        entry: signal.entry,
+        stop: signal.stopPrice,
+        target: signal.targetPrices.at(-1) ?? signal.entry,
+        step: rules2?.priceStep ?? 0,
+        long: signal.side !== "short"
+      });
+      if (!snapped) {
+        attempts.push({ lane: label, outcome: "PROTECTION_PRICE_STEP_UNAVAILABLE" });
+        continue;
+      }
+      protection = snapped;
+    }
+    const planInput = {
+      exchange: lane.exchange,
+      accountMode: "live",
+      market: lane.exchange === "upbit" ? "KRW" : "USDT-FUTURES",
+      strategyId: CRYPTO_AUTO_PILOT_STRATEGY_ID,
+      signalId: `crypto-pilot-${lane.exchange}-${Date.now()}`,
+      symbol: lane.symbol,
+      side: signal.side,
+      orderType: "market",
+      quantity: lane.exchange === "upbit" ? Number(quantity3.toFixed(8)) : quantity3,
+      quoteAmount: lane.exchange === "upbit" ? orderKrw : null,
+      estimatedKrw: orderKrw,
+      // 진입가를 남겨야 보호주문(손절<진입<익절) 방향 검증과 화면 표시가 실제값을 쓴다.
+      entryPrice: signal.entry,
+      limitPrice: null,
+      stopPrice: protection.stopPrice,
+      targetPrices: protection.targetPrices,
+      splitRatios: [1],
+      leverage: lane.exchange === "bitget" ? 3 : null,
+      marginMode: lane.exchange === "bitget" ? "isolated" : null,
+      reduceOnly: false,
+      executionMode: "automatic",
+      estimatedSlippagePercent: 0.05,
+      averageSpreadPercent: 0.1,
+      signalReasons: [...signal.reasons, "CRYPTO_PILOT_CLOSED_CANDLE_ONLY"],
+      marketSnapshot: {
+        observedAt: new Date(nowMs).toISOString(),
+        currentPrice: signal.entry,
+        dataDelayMs: 3e3,
+        oneMinuteMovePercent: 0,
+        spreadPercent: 0.1,
+        orderbookGapPercent: 0.1,
+        halted: false,
+        availableBalance: balances.availableKrw,
+        accountValueKrw: balances.accountValueKrw,
+        dailyPnlPercent: 0,
+        assetExposurePercent: 0,
+        openPositionCount: 0,
+        dailyOrderCount: 0,
+        consecutiveLosses: 0,
+        signalState: "entry_ready"
+      }
+    };
+    try {
+      const created = await input.automation.createPlan(input.userId, planInput, policy, false);
+      if (!created.plan) {
+        attempts.push({ lane: label, outcome: "PLAN_BLOCKED", blockCodes: created.decision.blockCodes });
+        await fireCryptoPilotAlert(input.notify, {
+          kind: "FAILED",
+          lane: lane.exchange === "upbit" ? "spot" : "futures",
+          action: "ENTRY",
+          symbol: lane.symbol,
+          side: signal.side === "short" ? "short" : "long",
+          price: signal.entry,
+          quantity: quantity3,
+          amountKrw: orderKrw,
+          reason: (created.decision.blockCodes ?? []).join(",") || "PLAN_BLOCKED",
+          atMs: nowMs
+        });
+        continue;
+      }
+      const plan = created.duplicate || created.plan.state !== "APPROVAL_PENDING" ? created.plan : await input.automation.beginAutomaticPlan(input.userId, created.plan.id);
+      if (plan.state !== "SUBMITTED") {
+        attempts.push({ lane: label, outcome: `PLAN_STATE_${plan.state}`, planId: plan.id });
+        await fireCryptoPilotAlert(input.notify, {
+          kind: "FAILED",
+          lane: lane.exchange === "upbit" ? "spot" : "futures",
+          action: "ENTRY",
+          symbol: lane.symbol,
+          side: signal.side === "short" ? "short" : "long",
+          price: signal.entry,
+          quantity: quantity3,
+          amountKrw: orderKrw,
+          reason: `PLAN_STATE_${plan.state}`,
+          planId: plan.id,
+          atMs: nowMs
+        });
+        continue;
+      }
+      const { order } = await input.automation.createOrder(input.userId, plan);
+      const executed = await input.execution.execute(input.userId, plan, order);
+      attempts.push({ lane: label, outcome: `EXECUTED_${executed.state}`, planId: plan.id });
+      await fireCryptoPilotAlert(input.notify, {
+        kind: cryptoPilotAlertKindForOrderState(executed.state),
+        lane: lane.exchange === "upbit" ? "spot" : "futures",
+        action: "ENTRY",
+        symbol: lane.symbol,
+        side: signal.side === "short" ? "short" : "long",
+        price: signal.entry,
+        quantity: quantity3,
+        amountKrw: orderKrw,
+        // 실패/결과불명 알림에는 원인 1줄이 반드시 들어간다.
+        reason: executed.state === "FILLED" ? null : executed.lastErrorCode ?? `ORDER_STATE_${executed.state}`,
+        planId: plan.id,
+        atMs: nowMs
+      });
+      return { status: "ORDERED", attempts };
+    } catch (error) {
+      const code = error instanceof Error ? error.message.split(":")[0] : "UNKNOWN";
+      attempts.push({ lane: label, outcome: `ERROR:${code}` });
+      await fireCryptoPilotAlert(input.notify, {
+        kind: "FAILED",
+        lane: lane.exchange === "upbit" ? "spot" : "futures",
+        action: "ENTRY",
+        symbol: lane.symbol,
+        side: signal.side === "short" ? "short" : "long",
+        price: signal.entry,
+        quantity: quantity3,
+        amountKrw: orderKrw,
+        reason: code,
+        atMs: nowMs
+      });
+    }
+  }
+  return { status: attempts.some((row5) => row5.outcome.startsWith("ERROR")) ? "BLOCKED" : "NO_SIGNAL", attempts };
+}
+function createSingleFlightGuard(input) {
+  const clock = input.now ?? Date.now;
+  let active = false;
+  let startedAt = 0;
+  let attempt = 0;
+  let lastSkipLogAt = -Infinity;
+  const staleLockMs = input.timeoutMs * 2;
+  const invoke = async () => {
+    if (active) {
+      const elapsed = clock() - startedAt;
+      if (elapsed < staleLockMs) {
+        const interval = input.skipLogIntervalMs ?? 0;
+        if (interval <= 0 || clock() - lastSkipLogAt >= interval) {
+          lastSkipLogAt = clock();
+          input.log(input.skipMessage ?? `${input.label} skipped`, {
+            reason: "STILL_RUNNING",
+            elapsedMs: elapsed
+          });
+        }
+        return;
+      }
+      input.log(input.abortedMessage ?? `${input.label} hung aborted`, {
+        kind: input.label,
+        elapsedMs: elapsed,
+        code: "CRYPTO_AUTO_PILOT_HUNG_ABORTED",
+        budgetMs: input.timeoutMs
+      });
+      active = false;
+    }
+    active = true;
+    startedAt = clock();
+    const current = ++attempt;
+    try {
+      await input.run();
+    } catch (error) {
+      input.log(input.failedMessage ?? `${input.label} failed`, {
+        error: error instanceof Error ? error.message.split(":")[0] : "UNKNOWN"
+      });
+    } finally {
+      if (attempt === current) active = false;
+    }
+  };
+  return { invoke, isActive: () => active };
+}
+async function startCryptoAutoPilot(input) {
+  const log = input.log ?? ((message, detail) => console.log(
+    `[crypto-auto-pilot] ${message}`,
+    detail ? JSON.stringify(detail) : ""
+  ));
+  const { createServiceRoleTradingRepository: createServiceRoleTradingRepository2 } = await Promise.resolve().then(() => (init_trade_automation_repository(), trade_automation_repository_exports));
+  const {
+    prepareUpbitAccounts: prepareUpbitAccounts2,
+    prepareBitgetAccount: prepareBitgetAccount2
+  } = await Promise.resolve().then(() => (init_trade_exchange_adapters_service(), trade_exchange_adapters_service_exports));
+  const { decryptTradingCredentials: decryptTradingCredentials2 } = await Promise.resolve().then(() => (init_trade_credential_vault_service(), trade_credential_vault_service_exports));
+  const notify = async (event2) => {
+    const { deliverCryptoPilotAlert: deliverCryptoPilotAlert2 } = await Promise.resolve().then(() => (init_crypto_pilot_alert_service(), crypto_pilot_alert_service_exports));
+    const result2 = await deliverCryptoPilotAlert2(event2);
+    if (!result2.ok) {
+      log("ALERT_NOT_SENT", {
+        kind: event2.kind,
+        lane: event2.lane,
+        symbol: event2.symbol,
+        skipped: result2.skipped ?? null,
+        errorCode: result2.errorCode ?? null
+      });
+    }
+  };
+  const stateReaders = /* @__PURE__ */ new Map();
+  const stateReaderFor = (userId, repository) => {
+    const existing = stateReaders.get(userId);
+    if (existing) return existing;
+    const created = createCryptoPilotStateReader({ repository, userId });
+    stateReaders.set(userId, created);
+    return created;
+  };
+  const runTickOnce = async () => {
+    const fx = await readKrwPerUsdt();
+    for (const userId of input.userIds) {
+      try {
+        const repository = input.repositoryFor?.(userId) ?? createServiceRoleTradingRepository2(userId);
+        const automation = new TradeAutomationService(repository);
+        const execution = new TradeExecutionService(repository);
+        const state2 = stateReaderFor(userId, repository);
+        const result2 = await runCryptoAutoPilotTick({
+          repository,
+          automation,
+          execution,
+          userId,
+          readState: state2.read,
+          invalidateState: state2.invalidate,
+          spotPrice: async (symbol2) => {
+            const ticker = await readUpbitPrice(symbol2);
+            if (ticker !== null) return ticker;
+            try {
+              const candles = await readUpbitCandles(symbol2);
+              return candles.at(-1)?.close ?? null;
+            } catch {
+              return null;
+            }
+          },
+          // 레인 단위 상한: 공급자 지연이 누적돼 tick 전체가 타임아웃되는 것을 막는다.
+          candles: async (lane) => withTimeout(
+            lane.exchange === "upbit" ? readUpbitCandles(lane.symbol) : readBitgetCandles(lane.symbol),
+            CRYPTO_AUTO_PILOT_LANE_TIMEOUT_MS,
+            "CRYPTO_PILOT_LANE_TIMEOUT"
+          ),
+          balances: async (lane) => {
+            if (lane.exchange === "bitget" && fx === null) return null;
+            const connection = await repository.getConnection(userId, lane.exchange);
+            if (!connection?.encryptedCredentials) return null;
+            const credentials = decryptTradingCredentials2(connection.encryptedCredentials);
+            return readCryptoPilotBalances(
+              lane.exchange,
+              credentials,
+              {
+                upbitAccounts: (value2) => prepareUpbitAccounts2(value2),
+                bitgetAccount: (value2) => prepareBitgetAccount2(value2)
+              },
+              fx ?? 1
+            );
+          },
+          krwPerUsdt: fx,
+          contractRules: readBitgetContractRules,
+          notify
+        });
+        if (result2.status === "ORDERED") state2.invalidate();
+        if (result2.status !== "NO_ARM") log(result2.status, { userId: userId.slice(0, 8), result: result2 });
+      } catch (error) {
+        log("tick failed", {
+          userId: userId.slice(0, 8),
+          error: error instanceof Error ? error.message.split(":")[0] : "UNKNOWN"
+        });
+      }
+    }
+  };
+  const tickTimeoutMs = Number.isFinite(input.tickTimeoutMs) && Number(input.tickTimeoutMs) > 0 ? Number(input.tickTimeoutMs) : CRYPTO_AUTO_PILOT_TICK_TIMEOUT_MS;
+  const tickGuard = createSingleFlightGuard({
+    label: "tick",
+    timeoutMs: tickTimeoutMs,
+    log,
+    run: runTickOnce,
+    skipMessage: "tick skipped",
+    failedMessage: "tick failed",
+    abortedMessage: "tick hung aborted"
+  });
+  const tick = () => tickGuard.invoke();
+  await tick();
+  const timer2 = setInterval(tick, input.intervalMs ?? CRYPTO_AUTO_PILOT_INTERVAL_MS);
+  timer2.unref?.();
+  let exitTicks = 0;
+  const exitBody = async () => {
+    for (const userId of input.userIds) {
+      try {
+        const repository = input.repositoryFor?.(userId) ?? createServiceRoleTradingRepository2(userId);
+        const automation = new TradeAutomationService(repository);
+        const execution = new TradeExecutionService(repository);
+        const state2 = stateReaderFor(userId, repository);
+        const result2 = await runCryptoSpotExitGuard({
+          repository,
+          automation,
+          execution,
+          userId,
+          readState: state2.read,
+          invalidateState: state2.invalidate,
+          price: async (symbol2) => {
+            const ticker = await readUpbitPrice(symbol2);
+            if (ticker !== null) return ticker;
+            try {
+              const candles = await readUpbitCandles(symbol2);
+              return candles.at(-1)?.close ?? null;
+            } catch {
+              return null;
+            }
+          },
+          notify
+        });
+        if (result2.status === "EXIT_REQUESTED" || result2.status === "EXIT_FAILED") {
+          log(result2.status === "EXIT_FAILED" ? "SPOT_EXIT_FAILED" : "SPOT_EXIT_REQUESTED", {
+            userId: userId.slice(0, 8),
+            exits: result2.exits
+          });
+        } else if (exitTicks % 20 === 0) {
+          log("SPOT_EXIT_WATCH", { userId: userId.slice(0, 8), status: result2.status, ticks: exitTicks });
+        }
+      } catch (error) {
+        log("exit tick failed", {
+          userId: userId.slice(0, 8),
+          error: error instanceof Error ? error.message.split(":")[0] : "UNKNOWN"
+        });
+      }
+    }
+  };
+  const exitGuard = createSingleFlightGuard({
+    label: "exit",
+    timeoutMs: tickTimeoutMs,
+    log,
+    run: exitBody,
+    skipMessage: "exit tick skipped",
+    failedMessage: "exit tick failed",
+    abortedMessage: "exit tick hung aborted",
+    skipLogIntervalMs: 5 * 6e4
+  });
+  const exitTick = () => exitGuard.invoke();
+  const exitIntervalMs = input.exitIntervalMs ?? CRYPTO_AUTO_PILOT_EXIT_INTERVAL_MS;
+  const exitTimer = setInterval(() => {
+    exitTicks += 1;
+    void exitTick();
+  }, exitIntervalMs);
+  exitTimer.unref?.();
+  log("spot exit guard started", { intervalMs: exitIntervalMs });
+  void exitTick();
+  return timer2;
+}
+function createCryptoPilotStateReader(input) {
+  const ttlMs = input.ttlMs ?? CRYPTO_AUTO_PILOT_STATE_CACHE_TTL_MS;
+  const timeoutMs = input.timeoutMs ?? CRYPTO_AUTO_PILOT_EXIT_STATE_TIMEOUT_MS;
+  const clock = input.now ?? Date.now;
+  let cached2 = null;
+  let inflight = null;
+  const read = async () => {
+    if (cached2 && ttlMs > 0 && clock() - cached2.atMs < ttlMs) return cached2.value;
+    if (inflight) return inflight;
+    const request = (async () => {
+      const [plans, orders, policy] = await Promise.all([
+        withTimeout(input.repository.listPlans(input.userId), timeoutMs, "CRYPTO_PILOT_EXIT_STATE_TIMEOUT"),
+        withTimeout(input.repository.listOrders(input.userId), timeoutMs, "CRYPTO_PILOT_EXIT_STATE_TIMEOUT"),
+        withTimeout(input.repository.getPolicy(input.userId), timeoutMs, "CRYPTO_PILOT_EXIT_STATE_TIMEOUT")
+      ]);
+      const value2 = { plans, orders, policy };
+      cached2 = { atMs: clock(), value: value2 };
+      return value2;
+    })();
+    inflight = request;
+    try {
+      return await request;
+    } finally {
+      if (inflight === request) inflight = null;
+    }
+  };
+  return {
+    read,
+    peek: () => cached2?.value ?? null,
+    invalidate: () => {
+      cached2 = null;
+    }
+  };
+}
+async function runCryptoSpotExitGuard(input) {
+  const nowMs = input.nowMs ?? Date.now();
+  const { plans, orders, policy } = input.readState ? await input.readState() : await (async () => {
+    const [plans2, orders2, policy2] = await Promise.all([
+      withTimeout(input.repository.listPlans(input.userId), CRYPTO_AUTO_PILOT_EXIT_STATE_TIMEOUT_MS, "CRYPTO_PILOT_EXIT_STATE_TIMEOUT"),
+      withTimeout(input.repository.listOrders(input.userId), CRYPTO_AUTO_PILOT_EXIT_STATE_TIMEOUT_MS, "CRYPTO_PILOT_EXIT_STATE_TIMEOUT"),
+      withTimeout(input.repository.getPolicy(input.userId), CRYPTO_AUTO_PILOT_EXIT_STATE_TIMEOUT_MS, "CRYPTO_PILOT_EXIT_STATE_TIMEOUT")
+    ]);
+    return { plans: plans2, orders: orders2, policy: policy2 };
+  })();
+  const pilotPlans = plans.filter((plan) => plan.strategyId === CRYPTO_AUTO_PILOT_STRATEGY_ID && (plan.signalReasons ?? []).includes(CRYPTO_AUTO_PILOT_PLAN_MARKER) && plan.exchange === "upbit" && plan.accountMode === "live" && plan.side === "buy" && plan.reduceOnly !== true);
+  const exits = [];
+  let openCount = 0;
+  const lastPriceBySymbol = /* @__PURE__ */ new Map();
+  if (input.price) {
+    const symbols = [...new Set(pilotPlans.map((plan) => plan.symbol))];
+    await Promise.all(symbols.map(async (symbol2) => {
+      try {
+        lastPriceBySymbol.set(symbol2, await withTimeout(
+          Promise.resolve(input.price(symbol2)),
+          CRYPTO_AUTO_PILOT_LANE_TIMEOUT_MS,
+          "CRYPTO_PILOT_EXIT_PRICE_TIMEOUT"
+        ));
+      } catch {
+        lastPriceBySymbol.set(symbol2, null);
+      }
+    }));
+  }
+  for (const plan of pilotPlans) {
+    const entry = orders.find((order) => order.planId === plan.id && order.state === "FILLED" && order.filledQuantity > 0);
+    if (!entry) continue;
+    const exitPlanExists = (candidate) => candidate.strategyId === CRYPTO_AUTO_PILOT_STRATEGY_ID && candidate.reduceOnly === true && candidate.symbol.toUpperCase() === plan.symbol.toUpperCase() && Date.parse(candidate.createdAt) > Date.parse(entry.createdAt);
+    const lastExitPlan = plans.filter(exitPlanExists).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
+    if (lastExitPlan) {
+      const exitCompleted = orders.some((order) => order.planId === lastExitPlan.id && order.state !== "REJECTED");
+      const retryDue = nowMs - Date.parse(lastExitPlan.createdAt) >= EXIT_RETRY_INTERVAL_MS;
+      if (exitCompleted || !retryDue) continue;
+    }
+    openCount += 1;
+    const last3 = lastPriceBySymbol.get(plan.symbol) ?? null;
+    if (last3 === null || !Number.isFinite(last3) || last3 <= 0) {
+      exits.push({
+        symbol: plan.symbol,
+        side: "sell",
+        reason: "PRICE_UNAVAILABLE",
+        quantity: entry.filledQuantity,
+        outcome: "SKIPPED"
+      });
+      continue;
+    }
+    const exitNotionalKrw = entry.filledQuantity * last3;
+    if (exitNotionalKrw < UPBIT_MINIMUM_ORDER_KRW) {
+      exits.push({
+        symbol: plan.symbol,
+        side: "sell",
+        reason: "BELOW_EXCHANGE_MINIMUM",
+        quantity: entry.filledQuantity,
+        outcome: "SKIPPED"
+      });
+      continue;
+    }
+    const stop = Number(plan.stopPrice);
+    const target = Number(plan.targetPrices.at(-1));
+    const reason = Number.isFinite(stop) && last3 <= stop ? "CRYPTO_PILOT_STOP_LOSS" : Number.isFinite(target) && target > 0 && last3 >= target ? "CRYPTO_PILOT_TAKE_PROFIT" : null;
+    if (!reason) {
+      exits.push({
+        symbol: plan.symbol,
+        side: "sell",
+        reason: "WITHIN_RANGE",
+        quantity: entry.filledQuantity,
+        outcome: "HELD"
+      });
+      continue;
+    }
+    const exitInput = {
+      exchange: "upbit",
+      accountMode: "live",
+      market: "KRW",
+      strategyId: CRYPTO_AUTO_PILOT_STRATEGY_ID,
+      signalId: `crypto-pilot-exit-${plan.symbol}-${Date.now()}`,
+      symbol: plan.symbol,
+      side: "sell",
+      orderType: "market",
+      quantity: entry.filledQuantity,
+      quoteAmount: null,
+      estimatedKrw: Math.max(1, Math.round(entry.filledQuantity * last3)),
+      stopPrice: last3,
+      targetPrices: [],
+      splitRatios: [1],
+      leverage: null,
+      marginMode: null,
+      reduceOnly: true,
+      executionMode: "automatic",
+      estimatedSlippagePercent: 0.05,
+      averageSpreadPercent: 0.1,
+      // 자동 청산은 "어느 진입 포지션을 줄이는가"를 계보로 증명해야 한다
+      // (execution.beginSubmissionIntent → assertAutomaticLivePositionIsolation).
+      // 이 사유가 없으면 매도가 BACKGROUND_LIVE_CANONICAL_EXIT_OWNERSHIP_REQUIRED 로
+      // 거부되어 현물 자동청산이 영원히 실행되지 않는다.
+      signalReasons: [reason, "CRYPTO_PILOT_SPOT_EXIT_GUARD", `AUTO_EXIT_ENTRY_PLAN:${plan.id}`],
+      marketSnapshot: {
+        observedAt: new Date(nowMs).toISOString(),
+        dataDelayMs: 3e3,
+        oneMinuteMovePercent: 0,
+        spreadPercent: 0.1,
+        orderbookGapPercent: 0.1,
+        halted: false,
+        availableBalance: 0,
+        accountValueKrw: 0,
+        dailyPnlPercent: 0,
+        assetExposurePercent: 0,
+        openPositionCount: 0,
+        dailyOrderCount: 0,
+        consecutiveLosses: 0,
+        signalState: "entry_ready"
+      }
+    };
+    try {
+      const created = await input.automation.createPlan(input.userId, exitInput, policy, false);
+      if (created.plan) input.invalidateState?.();
+      if (!created.plan) {
+        const codes = (created.decision.blockCodes ?? []).join(",") || "PLAN_BLOCKED";
+        exits.push({
+          symbol: plan.symbol,
+          side: "sell",
+          reason,
+          quantity: entry.filledQuantity,
+          outcome: `PLAN_BLOCKED:${codes}`
+        });
+        await fireCryptoPilotAlert(input.notify, {
+          kind: "FAILED",
+          lane: "spot",
+          action: "EXIT",
+          symbol: plan.symbol,
+          price: last3,
+          quantity: entry.filledQuantity,
+          reason: `${reason}:${codes}`,
+          planId: plan.id,
+          atMs: nowMs
+        });
+        continue;
+      }
+      const submitted = created.plan.state === "APPROVAL_PENDING" ? await input.automation.beginAutomaticPlan(input.userId, created.plan.id) : created.plan;
+      if (submitted.state !== "SUBMITTED") {
+        exits.push({
+          symbol: plan.symbol,
+          side: "sell",
+          reason,
+          quantity: entry.filledQuantity,
+          outcome: `PLAN_STATE_${submitted.state}`,
+          planId: submitted.id
+        });
+        await fireCryptoPilotAlert(input.notify, {
+          kind: "FAILED",
+          lane: "spot",
+          action: "EXIT",
+          symbol: plan.symbol,
+          price: last3,
+          quantity: entry.filledQuantity,
+          reason: `${reason}:PLAN_STATE_${submitted.state}`,
+          planId: submitted.id,
+          atMs: nowMs
+        });
+        continue;
+      }
+      const { order } = await input.automation.createOrder(input.userId, submitted);
+      const executed = await input.execution.execute(input.userId, submitted, order);
+      input.invalidateState?.();
+      exits.push({
+        symbol: plan.symbol,
+        side: "sell",
+        reason,
+        quantity: entry.filledQuantity,
+        outcome: `EXECUTED_${executed.state}`,
+        planId: submitted.id
+      });
+      await fireCryptoPilotAlert(input.notify, {
+        kind: cryptoPilotAlertKindForOrderState(executed.state),
+        lane: "spot",
+        action: "EXIT",
+        symbol: plan.symbol,
+        price: last3,
+        quantity: entry.filledQuantity,
+        reason: executed.state === "FILLED" ? reason : `${reason}:${executed.lastErrorCode ?? `ORDER_STATE_${executed.state}`}`,
+        planId: submitted.id,
+        atMs: nowMs
+      });
+      return { status: "EXIT_REQUESTED", exits };
+    } catch (error) {
+      const code = error instanceof Error ? error.message.split(":")[0] : "UNKNOWN";
+      exits.push({
+        symbol: plan.symbol,
+        side: "sell",
+        reason,
+        quantity: entry.filledQuantity,
+        outcome: `ERROR:${code}`
+      });
+      await fireCryptoPilotAlert(input.notify, {
+        kind: "FAILED",
+        lane: "spot",
+        action: "EXIT",
+        symbol: plan.symbol,
+        price: last3,
+        quantity: entry.filledQuantity,
+        reason: `${reason}:${code}`,
+        planId: plan.id,
+        atMs: nowMs
+      });
+      return { status: "EXIT_FAILED", exits };
+    }
+  }
+  if (openCount === 0) return { status: "NO_OPEN_POSITION", exits };
+  return { status: exits.some((row5) => row5.outcome === "HELD") ? "HELD" : "NO_OPEN_POSITION", exits };
+}
+
 // src/routes/grid-auto-trade.ts
+var GRID_CAPITAL_MIN_KRW = 5e3;
+var GRID_CAPITAL_MAX_KRW = 1e10;
 var router20 = Router30();
 function fail14(res, error) {
   return res.status(500).json({
@@ -80751,22 +81866,204 @@ router20.get("/trades", (req2, res) => {
     const requested = Number(req2.query.limit);
     const limit = Number.isFinite(requested) ? Math.min(100, Math.max(1, Math.round(requested))) : 30;
     const status2 = readWebGridStatus({ lastTick: readWebGridRuntimeState().lastTick });
+    const resetAt = readSessionState().resetAt;
+    const resetMs = resetAt ? Date.parse(resetAt) : Number.NaN;
+    const inSession = (at) => {
+      if (!Number.isFinite(resetMs)) return true;
+      const ms = Date.parse(at);
+      return Number.isFinite(ms) && ms >= resetMs;
+    };
     return res.json({
       ok: true,
       at: status2.at,
       engine: readEngineState(),
+      symbol: status2.config.symbol,
+      sessionResetAt: resetAt,
       trades: {
-        paper: readRecent("paper", limit),
-        live: readRecent("live", limit)
-      }
+        paper: readRecent("paper", limit, inSession),
+        live: readRecent("live", limit, inSession),
+        manual: readManualTrades().filter((trade) => inSession(trade.at)).slice(-limit).reverse()
+      },
+      manualPositions: readManualPositions().filter((row5) => row5.status === "open")
     });
   } catch (error) {
     return fail14(res, error);
   }
 });
-function readRecent(mode, limit) {
-  return readTrades(mode).slice(-limit).reverse();
+function readRecent(mode, limit, filter) {
+  const rows6 = readTrades(mode).filter((trade) => !filter || filter(trade.at));
+  return rows6.slice(-limit).reverse();
 }
+router20.post("/manual-order", async (req2, res) => {
+  res.setHeader("Cache-Control", "no-store, max-age=0");
+  try {
+    const body = req2.body ?? {};
+    const rawSymbol = typeof body.symbol === "string" ? body.symbol.trim().toUpperCase().replace(/[^A-Z0-9]/g, "") : "";
+    const symbol2 = rawSymbol || process.env.FUTURES_WEB_GRID_SYMBOL?.trim().toUpperCase() || "ETHUSDT";
+    if (!/^[A-Z0-9]{3,20}$/.test(symbol2)) return res.status(400).json({ ok: false, error: "SYMBOL_INVALID" });
+    const side2 = body.side === "long" || body.side === "short" ? body.side : null;
+    const action = body.action === "open" || body.action === "close" ? body.action : null;
+    const mode = body.mode === "live" ? "live" : "paper";
+    if (!side2 || !action) return res.status(400).json({ ok: false, error: "ORDER_PARAMS_INVALID" });
+    const leverage = DEFAULT_WEB_GRID_CONFIG.leverageMin;
+    const market = await readBitgetWebGridMarket(symbol2).catch(() => null);
+    if (!market || !Number.isFinite(market.price) || market.price <= 0) {
+      return res.status(502).json({ ok: false, error: "MARKET_UNAVAILABLE" });
+    }
+    const price = market.price;
+    const nowMs = Date.now();
+    const at = new Date(nowMs).toISOString();
+    const positions = readManualPositions();
+    if (action === "open") {
+      const exists2 = positions.some((row5) => row5.status === "open" && row5.mode === mode && row5.symbol === symbol2 && row5.side === side2);
+      if (exists2) return res.status(409).json({ ok: false, error: "MANUAL_POSITION_EXISTS" });
+      const rawKrw = Number(body.amountKrw);
+      const requestedKrw = Number.isFinite(rawKrw) && rawKrw > 0 ? rawKrw : 2e4;
+      const amountKrw = Math.min(2e4, Math.max(5e3, Math.round(requestedKrw)));
+      let fxRate = null;
+      try {
+        fxRate = await readKrwPerUsdt();
+      } catch {
+        fxRate = null;
+      }
+      if (fxRate == null || !Number.isFinite(fxRate) || fxRate <= 0) {
+        return res.status(503).json({ ok: false, error: "FX_UNAVAILABLE" });
+      }
+      const marginUsdt = Math.round(amountKrw / fxRate * 100) / 100;
+      const quantity3 = Math.round(marginUsdt * leverage / price * 1e6) / 1e6;
+      if (!(quantity3 > 0)) return res.status(400).json({ ok: false, error: "QUANTITY_TOO_SMALL" });
+      if (mode === "live") {
+        const { executor, reason } = liveExecutorFromEnv();
+        if (!executor) return res.status(409).json({ ok: false, error: reason ?? "LIVE_NOT_AVAILABLE" });
+        const result2 = await executor({ symbol: symbol2, side: side2, action: "open", quantity: quantity3, leverage, reduceOnly: false });
+        if (!result2.ok) return res.status(502).json({ ok: false, error: result2.error ?? "LIVE_ORDER_FAILED" });
+      }
+      const position2 = {
+        id: `manual-${mode}-${symbol2}-${nowMs}`,
+        mode,
+        symbol: symbol2,
+        side: side2,
+        entryPrice: price,
+        quantity: quantity3,
+        marginUsdt,
+        leverage,
+        openedAt: at,
+        status: "open",
+        closedAt: null,
+        closePrice: null,
+        pnlUsdt: null
+      };
+      const trade2 = {
+        id: `${position2.id}-open`,
+        at,
+        mode,
+        symbol: symbol2,
+        side: side2,
+        action: "open",
+        price,
+        quantity: quantity3,
+        marginUsdt,
+        leverage,
+        reason: mode === "live" ? "MANUAL_LIVE_OPEN" : "MANUAL_PAPER_OPEN",
+        pnlUsdt: null
+      };
+      positions.push(position2);
+      writeManualPositions(positions);
+      appendManualTrade(trade2);
+      return res.json({ ok: true, trade: trade2, position: position2, price });
+    }
+    const index = positions.findIndex((row5) => row5.status === "open" && row5.mode === mode && row5.symbol === symbol2 && row5.side === side2);
+    if (index < 0) return res.status(404).json({ ok: false, error: "MANUAL_POSITION_NOT_FOUND" });
+    const position = positions[index];
+    if (mode === "live") {
+      const { executor, reason } = liveExecutorFromEnv();
+      if (!executor) return res.status(409).json({ ok: false, error: reason ?? "LIVE_NOT_AVAILABLE" });
+      const result2 = await executor({ symbol: symbol2, side: side2, action: "close", quantity: position.quantity, leverage: position.leverage, reduceOnly: true });
+      if (!result2.ok) return res.status(502).json({ ok: false, error: result2.error ?? "LIVE_CLOSE_FAILED" });
+    }
+    const gross = (side2 === "long" ? price - position.entryPrice : position.entryPrice - price) * position.quantity;
+    const feePct = (DEFAULT_WEB_GRID_CONFIG.feeRatePct + DEFAULT_WEB_GRID_CONFIG.slippagePct) / 100;
+    const fees = (position.entryPrice + price) * position.quantity * feePct;
+    const pnlUsdt = Math.round((gross - fees) * 1e8) / 1e8;
+    const closed = {
+      ...position,
+      status: "closed",
+      closedAt: at,
+      closePrice: price,
+      pnlUsdt
+    };
+    positions[index] = closed;
+    const trade = {
+      id: `${position.id}-close-${nowMs}`,
+      at,
+      mode,
+      symbol: symbol2,
+      side: side2,
+      action: "close",
+      price,
+      quantity: position.quantity,
+      marginUsdt: position.marginUsdt,
+      leverage: position.leverage,
+      reason: mode === "live" ? "MANUAL_LIVE_CLOSE" : "MANUAL_PAPER_CLOSE",
+      pnlUsdt
+    };
+    writeManualPositions(positions);
+    appendManualTrade(trade);
+    return res.json({ ok: true, trade, position: closed, price });
+  } catch (error) {
+    return fail14(res, error);
+  }
+});
+var lastAnalyzeAt = 0;
+router20.post("/analyze", async (req2, res) => {
+  res.setHeader("Cache-Control", "no-store, max-age=0");
+  try {
+    const nowMs = Date.now();
+    if (nowMs - lastAnalyzeAt < 4e3) {
+      return res.status(429).json({ ok: false, error: "ANALYZE_TOO_FREQUENT" });
+    }
+    lastAnalyzeAt = nowMs;
+    const symbol2 = typeof req2.body?.symbol === "string" ? req2.body.symbol : null;
+    const outcome = await runWebGridAnalysisOnDemand({ symbol: symbol2, nowMs });
+    if (!outcome.ok) return res.status(502).json({ ok: false, error: outcome.error });
+    return res.json({
+      ok: true,
+      run: outcome.run,
+      orderSide: outcome.result.orderSide,
+      rejectReason: outcome.result.rejectReason
+    });
+  } catch (error) {
+    return fail14(res, error);
+  }
+});
+router20.post("/capital", async (req2, res) => {
+  res.setHeader("Cache-Control", "no-store, max-age=0");
+  try {
+    const raw = req2.body?.capitalKrw;
+    const capitalKrw = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() !== "" ? Number(raw) : Number.NaN;
+    if (!Number.isFinite(capitalKrw) || capitalKrw < GRID_CAPITAL_MIN_KRW || capitalKrw > GRID_CAPITAL_MAX_KRW) {
+      return res.status(400).json({ ok: false, error: "GRID_CAPITAL_INVALID" });
+    }
+    let fxRate = null;
+    try {
+      fxRate = await readKrwPerUsdt();
+    } catch {
+      fxRate = null;
+    }
+    const capitalUsdt = fxRate != null && Number.isFinite(fxRate) && fxRate > 0 ? Math.round(capitalKrw / fxRate * 100) / 100 : null;
+    const config = {
+      capitalKrw: Math.round(capitalKrw),
+      capitalUsdt,
+      fxRate: fxRate != null && Number.isFinite(fxRate) && fxRate > 0 ? fxRate : null,
+      fxSource: fxRate != null && Number.isFinite(fxRate) && fxRate > 0 ? "UPBIT:KRW-USDT" : null,
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    writeEngineConfig(config);
+    return res.json({ ok: true, config, warning: capitalUsdt == null ? "FX_UNAVAILABLE" : null });
+  } catch (error) {
+    return fail14(res, error);
+  }
+});
 router20.post("/pause", (req2, res) => {
   res.setHeader("Cache-Control", "no-store, max-age=0");
   try {
@@ -80809,7 +82106,7 @@ function laneOfMarket(value2) {
   if (raw === "US" || raw.includes("NASDAQ") || raw.includes("NYSE") || raw.includes("US_STOCK")) return "us_stock";
   return null;
 }
-var finite52 = (value2) => typeof value2 === "number" && Number.isFinite(value2) ? value2 : null;
+var finite53 = (value2) => typeof value2 === "number" && Number.isFinite(value2) ? value2 : null;
 var text17 = (value2) => typeof value2 === "string" && value2.trim() !== "" ? value2 : null;
 var timeOf = (value2) => {
   const parsed = typeof value2 === "string" ? Date.parse(value2) : Number.NaN;
@@ -80890,8 +82187,8 @@ async function buildJournalDashboard(memberId2, accessToken, query) {
         market: text17(plan.market),
         symbol: String(plan.symbol ?? "\uC54C \uC218 \uC5C6\uC74C").toUpperCase(),
         side: text17(plan.side),
-        quantity: finite52(order.filledQuantity) ? order.filledQuantity : null,
-        price: finite52(order.averageFillPrice) ? order.averageFillPrice : null,
+        quantity: finite53(order.filledQuantity) ? order.filledQuantity : null,
+        price: finite53(order.averageFillPrice) ? order.averageFillPrice : null,
         // 실거래 손익은 청산 체결과 비용표가 있어야 계산한다. 없으면 0 이 아니라 null(—).
         pnlKrw: null,
         pnlPercent: null,
@@ -80904,8 +82201,8 @@ async function buildJournalDashboard(memberId2, accessToken, query) {
     const pnlKnown = liveTrades.filter((trade) => trade.pnlKrw != null);
     const sumOf = (rows6) => rows6.reduce((sum, trade) => sum + (trade.pnlKrw ?? 0), 0);
     const totalPnl = pnlKnown.length ? sumOf(pnlKnown) : null;
-    const marketCapital = laneFilter ? finite52(policy?.maxAssetClassKrw?.[laneFilter]) : null;
-    const startCapitalKrw = marketCapital ?? finite52(policy?.totalCapitalKrw);
+    const marketCapital = laneFilter ? finite53(policy?.maxAssetClassKrw?.[laneFilter]) : null;
+    const startCapitalKrw = marketCapital ?? finite53(policy?.totalCapitalKrw);
     const runningSinceMs = windowStart;
     const runningMs = runningSinceMs == null ? null : Math.max(0, (windowEnd ?? Date.now()) - runningSinceMs);
     let positions = [];
@@ -81798,18 +83095,18 @@ var GRADE_ORDER = { S: 5, A: 4, B: 3, C: 2, D: 1 };
 function clamp7(value2, min = 0, max = 100) {
   return Math.min(max, Math.max(min, value2));
 }
-function round7(value2, digits = 2) {
+function round8(value2, digits = 2) {
   const factor2 = 10 ** digits;
   return Math.round(value2 * factor2) / factor2;
 }
-function finite53(value2) {
+function finite54(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
 function percentile(values, value2) {
-  if (!finite53(value2) || !values.length) return 0;
+  if (!finite54(value2) || !values.length) return 0;
   const ordered = [...values].sort((left, right) => left - right);
   const belowOrEqual = ordered.filter((item) => item <= value2).length;
-  return round7(belowOrEqual / ordered.length * 100);
+  return round8(belowOrEqual / ordered.length * 100);
 }
 function scannerCandidateHardFilterReasons(card) {
   const reasons = [];
@@ -81818,9 +83115,9 @@ function scannerCandidateHardFilterReasons(card) {
   if (["stale", "insufficient", "unavailable", "untrusted"].includes(card.dataState)) reasons.push(`\uB370\uC774\uD130 \uC0C1\uD0DC ${card.dataState}`);
   if (card.dataQuality?.state === "DATA_UNTRUSTED") reasons.push("Data Quality Gate \uCC28\uB2E8");
   if (card.dataQuality?.issues.some((issue) => issue.severity === "blocking")) reasons.push("\uCC28\uB2E8\uD615 \uB370\uC774\uD130 \uD488\uC9C8 \uC774\uC288");
-  if (finite53(card.spreadPercent) && card.spreadPercent > (card.assetClass === "stock" ? 1 : 0.8)) reasons.push("\uACFC\uB3C4\uD55C spread");
-  if (finite53(card.tradingValue) && card.tradingValue <= 0) reasons.push("\uAC70\uB798\uB300\uAE08 \uBD80\uC871");
-  if (finite53(card.volume) && card.volume < 0) reasons.push("\uBE44\uC815\uC0C1 \uAC70\uB798\uB7C9");
+  if (finite54(card.spreadPercent) && card.spreadPercent > (card.assetClass === "stock" ? 1 : 0.8)) reasons.push("\uACFC\uB3C4\uD55C spread");
+  if (finite54(card.tradingValue) && card.tradingValue <= 0) reasons.push("\uAC70\uB798\uB300\uAE08 \uBD80\uC871");
+  if (finite54(card.volume) && card.volume < 0) reasons.push("\uBE44\uC815\uC0C1 \uAC70\uB798\uB7C9");
   return [...new Set(reasons)];
 }
 function metricScore(backtest, weights) {
@@ -81831,14 +83128,14 @@ function metricScore(backtest, weights) {
   const regime = clamp7(backtest.regimeScore ?? 0);
   const stability = clamp7(backtest.oosStabilityScore ?? 0);
   const sample = clamp7((backtest.tradeCount ?? 0) / Math.max(1, backtest.minimumTradeCount ?? 40) * 100);
-  return round7(
+  return round8(
     winRate * weights.oosWalkForwardWinRate / 100 + expectancy * weights.expectancy / 100 + pf * weights.profitFactor / 100 + drawdown * weights.drawdown / 100 + regime * weights.regime / 100 + stability * weights.oosStability / 100 + sample * weights.sampleConfidence / 100
   );
 }
 function passesMinimumBacktestQuality(summary2) {
   if (summary2.status !== "verified") return false;
   const minTrades = summary2.minimumTradeCount ?? 40;
-  return (summary2.tradeCount ?? 0) >= minTrades && finite53(summary2.expectancyPercent) && summary2.expectancyPercent > 0 && finite53(summary2.profitFactor) && summary2.profitFactor >= 1.05 && finite53(summary2.maxDrawdownPercent) && Math.abs(summary2.maxDrawdownPercent) <= 25 && finite53(summary2.netReturnPercent) && summary2.netReturnPercent > 0 && summary2.costsIncluded === true && summary2.slippageIncluded === true && summary2.lookaheadGuarded === true && summary2.survivorshipGuarded === true && summary2.oos === true && summary2.walkForward === true;
+  return (summary2.tradeCount ?? 0) >= minTrades && finite54(summary2.expectancyPercent) && summary2.expectancyPercent > 0 && finite54(summary2.profitFactor) && summary2.profitFactor >= 1.05 && finite54(summary2.maxDrawdownPercent) && Math.abs(summary2.maxDrawdownPercent) <= 25 && finite54(summary2.netReturnPercent) && summary2.netReturnPercent > 0 && summary2.costsIncluded === true && summary2.slippageIncluded === true && summary2.lookaheadGuarded === true && summary2.survivorshipGuarded === true && summary2.oos === true && summary2.walkForward === true;
 }
 function gradeCandidate(card, backtest) {
   if (!backtest || !passesMinimumBacktestQuality(backtest)) return "B";
@@ -81859,15 +83156,18 @@ function watchReasons(card, backtest) {
   if (card.pricePlan.entryZone == null) reasons.push("\uC9C4\uC785 \uD6C4\uBCF4\uAC00 \uD615\uC131 \uD544\uC694");
   return [...new Set(reasons)].slice(0, 5);
 }
+function assignContiguousScannerRanks(cards) {
+  return cards.map((card, index) => card.candidateRanking ? { ...card, candidateRanking: { ...card.candidateRanking, rank: index + 1 } } : card);
+}
 function rankScannerCandidates(input) {
   const limit = Math.max(1, Math.min(10, input.limit ?? 10));
   const weights = input.weights ?? DEFAULT_SCANNER_RANKING_WEIGHTS;
-  const softMinimumScore = finite53(input.softMinimumScore) ? clamp7(input.softMinimumScore) : null;
-  const tradingValues = input.cards.map((card) => card.tradingValue).filter(finite53);
-  const momentumValues = input.cards.map((card) => card.quantScore?.momentum).filter(finite53);
-  const trendValues = input.cards.map((card) => card.quantScore?.trend).filter(finite53);
-  const volumeValues = input.cards.map((card) => card.quantScore?.volume).filter(finite53);
-  const volatilityValues = input.cards.map((card) => card.quantScore?.volatility).filter(finite53);
+  const softMinimumScore = finite54(input.softMinimumScore) ? clamp7(input.softMinimumScore) : null;
+  const tradingValues = input.cards.map((card) => card.tradingValue).filter(finite54);
+  const momentumValues = input.cards.map((card) => card.quantScore?.momentum).filter(finite54);
+  const trendValues = input.cards.map((card) => card.quantScore?.trend).filter(finite54);
+  const volumeValues = input.cards.map((card) => card.quantScore?.volume).filter(finite54);
+  const volatilityValues = input.cards.map((card) => card.quantScore?.volatility).filter(finite54);
   let hardFilterRejectedCount = 0;
   let backtestMissingCount = 0;
   const ranked = input.cards.flatMap((card) => {
@@ -81886,13 +83186,11 @@ function rankScannerCandidates(input) {
       volumePercentile: percentile(volumeValues, card.quantScore?.volume),
       volatilityPercentile: percentile(volatilityValues, card.quantScore?.volatility)
     };
-    const relativeScore = round7(Object.values(relative6).reduce((sum, value2) => sum + value2, 0) / 5);
+    const relativeScore = round8(Object.values(relative6).reduce((sum, value2) => sum + value2, 0) / 5);
     const backtestScore = backtest?.status === "verified" ? metricScore(backtest, weights) : null;
     const belowPreferencePenalty = softMinimumScore != null && card.score < softMinimumScore ? Math.min(25, (softMinimumScore - card.score) * 0.5) : 0;
     const liveSignalScore = clamp7(card.score - belowPreferencePenalty);
-    const rankingScore = round7(
-      (backtestScore ?? 0) * (100 - weights.liveSignal) / 100 + liveSignalScore * weights.liveSignal / 100 + relativeScore * 0.05
-    );
+    const rankingScore = backtestScore != null ? round8(backtestScore * (100 - weights.liveSignal) / 100 + liveSignalScore * weights.liveSignal / 100) : round8(clamp7(liveSignalScore * 0.8 + relativeScore * 0.2));
     const signalGrade = gradeCandidate(card, backtest);
     const completion = Math.round(clamp7(card.matched.length / Math.max(1, card.matched.length + card.notMatched.length + card.unverified.length) * 100));
     const ranking = {
@@ -81930,7 +83228,7 @@ function rankScannerCandidates(input) {
 // src/services/scanner-discovery-view.service.ts
 var DEFAULT_DISCOVERY_LIMIT = 40;
 var MAX_DISCOVERY_LIMIT = 100;
-function finite54(value2) {
+function finite55(value2) {
   return typeof value2 === "number" && Number.isFinite(value2) ? value2 : Number.NEGATIVE_INFINITY;
 }
 function directionAllowed2(card) {
@@ -81977,7 +83275,7 @@ function discoveryCard(card) {
 }
 function buildScannerDiscoveryView(cards, options) {
   const limit = Math.max(1, Math.min(MAX_DISCOVERY_LIMIT, Math.floor(options.limit ?? DEFAULT_DISCOVERY_LIMIT)));
-  const eligible = cards.filter(directionAllowed2).filter((card) => scannerCandidateHardFilterReasons(card).length === 0).sort((left, right) => right.score - left.score || right.confidence - left.confidence || finite54(right.tradingValue) - finite54(left.tradingValue) || left.symbol.localeCompare(right.symbol));
+  const eligible = cards.filter(directionAllowed2).filter((card) => scannerCandidateHardFilterReasons(card).length === 0).sort((left, right) => right.score - left.score || right.confidence - left.confidence || finite55(right.tradingValue) - finite55(left.tradingValue) || left.symbol.localeCompare(right.symbol));
   const selected2 = eligible.slice(0, limit).map(discoveryCard);
   return Object.freeze({
     status: eligible.length > 0 ? "DISCOVERY_CANDIDATES" : "VALID_ZERO_DISCOVERY",
@@ -82054,7 +83352,7 @@ var STATUS_COMPLETENESS = {
 function clamp8(value2, min = 0, max = 100) {
   return Math.min(max, Math.max(min, value2));
 }
-function round8(value2, digits = 2) {
+function round9(value2, digits = 2) {
   const factor2 = 10 ** digits;
   return Math.round(value2 * factor2) / factor2;
 }
@@ -82176,7 +83474,7 @@ function pricePlan(price, candles, direction, market, assetType2, observedAt2) {
   if (!(price > 0) || currentAtr == null || !(currentAtr > 0) || candles.length < 20 || direction === "NEUTRAL" || tick == null) {
     return {
       plan: emptyPricePlan(),
-      volatilityPercent: currentAtr != null && price > 0 ? round8(currentAtr / price * 100) : null
+      volatilityPercent: currentAtr != null && price > 0 ? round9(currentAtr / price * 100) : null
     };
   }
   const recent = candles.slice(-20);
@@ -82187,7 +83485,7 @@ function pricePlan(price, candles, direction, market, assetType2, observedAt2) {
     const stop2 = Math.min(support - currentAtr * 0.1, price - Math.max(currentAtr * 1.25, price * 0.01));
     const risk2 = price - stop2;
     if (!(risk2 > 0)) {
-      return { plan: emptyPricePlan(), volatilityPercent: round8(currentAtr / price * 100) };
+      return { plan: emptyPricePlan(), volatilityPercent: round9(currentAtr / price * 100) };
     }
     const target12 = Math.max(resistance, price + risk2 * 1.5);
     const target22 = price + risk2 * 2.2;
@@ -82197,7 +83495,7 @@ function pricePlan(price, candles, direction, market, assetType2, observedAt2) {
     const targetPrice12 = format(target12);
     const targetPrice22 = format(target22);
     if ([entryFrom2, entryTo2, stopPrice2, targetPrice12, targetPrice22].some((value2) => value2 == null)) {
-      return { plan: emptyPricePlan(), volatilityPercent: round8(currentAtr / price * 100) };
+      return { plan: emptyPricePlan(), volatilityPercent: round9(currentAtr / price * 100) };
     }
     return {
       plan: {
@@ -82205,15 +83503,15 @@ function pricePlan(price, candles, direction, market, assetType2, observedAt2) {
         invalidation: stopPrice2,
         stopLoss: stopPrice2,
         targets: [targetPrice12, targetPrice22],
-        riskReward: round8((target12 - price) / risk2)
+        riskReward: round9((target12 - price) / risk2)
       },
-      volatilityPercent: round8(currentAtr / price * 100)
+      volatilityPercent: round9(currentAtr / price * 100)
     };
   }
   const stop = Math.max(resistance + currentAtr * 0.1, price + Math.max(currentAtr * 1.25, price * 0.01));
   const risk = stop - price;
   if (!(risk > 0)) {
-    return { plan: emptyPricePlan(), volatilityPercent: round8(currentAtr / price * 100) };
+    return { plan: emptyPricePlan(), volatilityPercent: round9(currentAtr / price * 100) };
   }
   const target1 = Math.min(support, price - risk * 1.5);
   const target2 = Math.max(0, price - risk * 2.2);
@@ -82223,7 +83521,7 @@ function pricePlan(price, candles, direction, market, assetType2, observedAt2) {
   const targetPrice1 = format(target1);
   const targetPrice2 = format(target2);
   if ([entryFrom, entryTo, stopPrice, targetPrice1, targetPrice2].some((value2) => value2 == null)) {
-    return { plan: emptyPricePlan(), volatilityPercent: round8(currentAtr / price * 100) };
+    return { plan: emptyPricePlan(), volatilityPercent: round9(currentAtr / price * 100) };
   }
   return {
     plan: {
@@ -82231,9 +83529,9 @@ function pricePlan(price, candles, direction, market, assetType2, observedAt2) {
       invalidation: stopPrice,
       stopLoss: stopPrice,
       targets: [targetPrice1, targetPrice2],
-      riskReward: round8((price - target1) / risk)
+      riskReward: round9((price - target1) / risk)
     },
-    volatilityPercent: round8(currentAtr / price * 100)
+    volatilityPercent: round9(currentAtr / price * 100)
   };
 }
 function expiry(timeframe2, observedAt2) {
@@ -82349,7 +83647,7 @@ function applyStockSignalPolicy(input) {
 
 // src/services/scanner-market-profile-overlay.service.ts
 var PROFILE_KEY = "market-profile-v1";
-function finite55(value2) {
+function finite56(value2) {
   const parsed = Number(value2);
   return Number.isFinite(parsed) ? parsed : null;
 }
@@ -82479,8 +83777,8 @@ function cryptoEvaluation(input, futures) {
   const directionPass = futures ? card.direction !== "NEUTRAL" : card.direction === "LONG";
   const trendPass = quant != null && (card.direction === "SHORT" ? quant.trend < 50 : quant.trend > 50);
   const momentumPass = quant != null && (card.direction === "SHORT" ? quant.momentum < 50 : quant.momentum > 50);
-  const funding = finite55(input.fundingRate);
-  const openInterest = finite55(input.openInterest);
+  const funding = finite56(input.fundingRate);
+  const openInterest = finite56(input.openInterest);
   const derivativesVerified = !futures || funding != null && openInterest != null && openInterest > 0;
   const crowdedFunding = futures && funding != null && (card.direction === "LONG" && funding > 8e-4 || card.direction === "SHORT" && funding < -8e-4 || Math.abs(funding) > 15e-4);
   const confirmations = [spreadPass, liquidityPass, volatilityPass, riskPass, volumePass, directionPass, trendPass, momentumPass].filter(Boolean).length;
@@ -84193,7 +85491,7 @@ function clamp10(value2, max = 0.95) {
   if (!Number.isFinite(value2)) return 0.3;
   return Math.round(Math.min(max, Math.max(0.05, value2)) * 100) / 100;
 }
-function round9(value2, digits = 2) {
+function round10(value2, digits = 2) {
   const factor2 = 10 ** digits;
   return Math.round(value2 * factor2) / factor2;
 }
@@ -84218,14 +85516,14 @@ function laneDesk(agentId, targetLane, input) {
       agentId,
       "SUPPORT",
       0.55 + Math.min(0.3, (input.costMultiple - 3) * 0.05),
-      `\uBAA9\uD45C\uD3ED ${round9(input.targetPct, 2)}% \u2265 \uC655\uBCF5\uBE44\uC6A9\xD73(${round9(input.minTargetPct, 2)}%, ${input.costBps}bp)${tradeValueText}`
+      `\uBAA9\uD45C\uD3ED ${round10(input.targetPct, 2)}% \u2265 \uC655\uBCF5\uBE44\uC6A9\xD73(${round10(input.minTargetPct, 2)}%, ${input.costBps}bp)${tradeValueText}`
     );
   }
   return opinion(
     agentId,
     "OPPOSE",
     0.8,
-    `\uBAA9\uD45C\uD3ED ${round9(input.targetPct, 2)}%\uAC00 \uC655\uBCF5\uBE44\uC6A9\xD73(${round9(input.minTargetPct, 2)}%, ${input.costBps}bp)\uC5D0 \uBABB \uBBF8\uCE69\uB2C8\uB2E4.`
+    `\uBAA9\uD45C\uD3ED ${round10(input.targetPct, 2)}%\uAC00 \uC655\uBCF5\uBE44\uC6A9\xD73(${round10(input.minTargetPct, 2)}%, ${input.costBps}bp)\uC5D0 \uBABB \uBBF8\uCE69\uB2C8\uB2E4.`
   );
 }
 function findEvidence(input, matchers) {
@@ -84261,17 +85559,17 @@ function evaluateAgentCommittee(input) {
       "market",
       "SUPPORT",
       0.5 + Math.min(0.4, signedHtf * 0.4),
-      `\uC0C1\uC704 ${input.htfUsed.join("\xB7")} \uC815\uB82C \uD1B5\uACFC(\uBC29\uD5A5 \uAE30\uC900 ${signedHtf >= 0 ? "+" : ""}${round9(signedHtf, 2)}).`
+      `\uC0C1\uC704 ${input.htfUsed.join("\xB7")} \uC815\uB82C \uD1B5\uACFC(\uBC29\uD5A5 \uAE30\uC900 ${signedHtf >= 0 ? "+" : ""}${round10(signedHtf, 2)}).`
     ));
   } else if (signedHtf <= -0.25) {
     opinions.push(opinion(
       "market",
       "OPPOSE",
       0.5 + Math.min(0.4, Math.abs(signedHtf) * 0.4),
-      `\uC0C1\uC704 ${input.htfUsed.join("\xB7")} \uCD94\uC138\uAC00 \uC9C4\uC785 \uBC29\uD5A5\uACFC \uC5ED\uD589\uD569\uB2C8\uB2E4(${round9(signedHtf, 2)}).`
+      `\uC0C1\uC704 ${input.htfUsed.join("\xB7")} \uCD94\uC138\uAC00 \uC9C4\uC785 \uBC29\uD5A5\uACFC \uC5ED\uD589\uD569\uB2C8\uB2E4(${round10(signedHtf, 2)}).`
     ));
   } else {
-    opinions.push(opinion("market", "NEUTRAL", 0.4, `\uC0C1\uC704 \uC2DC\uAC04\uBD09 \uCD94\uC138 \uD63C\uC870(${round9(signedHtf, 2)}).`));
+    opinions.push(opinion("market", "NEUTRAL", 0.4, `\uC0C1\uC704 \uC2DC\uAC04\uBD09 \uCD94\uC138 \uD63C\uC870(${round10(signedHtf, 2)}).`));
   }
   opinions.push(laneDesk("kr", "KR", input));
   opinions.push(laneDesk("us", "US", input));
@@ -84282,7 +85580,7 @@ function evaluateAgentCommittee(input) {
       "futures",
       "OPPOSE",
       0.6,
-      `\uC120\uBB3C \uB808\uBC84\uB9AC\uC9C0 \uAD6C\uAC04\uC5D0\uC11C ATR ${round9(input.metrics.atrPct, 2)}%\uB294 \uBCC0\uB3D9\uC131 \uACFC\uB2E4\uC785\uB2C8\uB2E4.`
+      `\uC120\uBB3C \uB808\uBC84\uB9AC\uC9C0 \uAD6C\uAC04\uC5D0\uC11C ATR ${round10(input.metrics.atrPct, 2)}%\uB294 \uBCC0\uB3D9\uC131 \uACFC\uB2E4\uC785\uB2C8\uB2E4.`
     ));
   } else {
     opinions.push(futuresDesk);
@@ -84295,21 +85593,21 @@ function evaluateAgentCommittee(input) {
         "chart",
         "SUPPORT",
         0.5 + Math.min(0.35, avg2 / 200),
-        `Quant \uCD94\uC138 ${round9(quant.trend, 0)} \xB7 \uAE30\uC220 ${round9(quant.technical, 0)} \xB7 \uBAA8\uBA58\uD140 ${round9(quant.momentum, 0)}.`
+        `Quant \uCD94\uC138 ${round10(quant.trend, 0)} \xB7 \uAE30\uC220 ${round10(quant.technical, 0)} \xB7 \uBAA8\uBA58\uD140 ${round10(quant.momentum, 0)}.`
       ));
     } else if (quant.trend < 25 && quant.technical < 45) {
       opinions.push(opinion(
         "chart",
         "OPPOSE",
         0.7,
-        `Quant \uCD94\uC138 ${round9(quant.trend, 0)} \xB7 \uAE30\uC220 ${round9(quant.technical, 0)}\uB85C \uCC28\uD2B8 \uADFC\uAC70\uAC00 \uC57D\uD569\uB2C8\uB2E4.`
+        `Quant \uCD94\uC138 ${round10(quant.trend, 0)} \xB7 \uAE30\uC220 ${round10(quant.technical, 0)}\uB85C \uCC28\uD2B8 \uADFC\uAC70\uAC00 \uC57D\uD569\uB2C8\uB2E4.`
       ));
     } else {
       opinions.push(opinion(
         "chart",
         "NEUTRAL",
         0.45,
-        `Quant \uC9C0\uD45C \uD63C\uC870(\uCD94\uC138 ${round9(quant.trend, 0)} \xB7 \uAE30\uC220 ${round9(quant.technical, 0)} \xB7 \uBAA8\uBA58\uD140 ${round9(quant.momentum, 0)}).`
+        `Quant \uC9C0\uD45C \uD63C\uC870(\uCD94\uC138 ${round10(quant.trend, 0)} \xB7 \uAE30\uC220 ${round10(quant.technical, 0)} \xB7 \uBAA8\uBA58\uD140 ${round10(quant.momentum, 0)}).`
       ));
     }
   } else {
@@ -84388,7 +85686,7 @@ function evaluateAgentCommittee(input) {
       "strategy",
       "SUPPORT",
       0.55 + Math.min(0.3, (input.qualityScore - 60) / 100),
-      `\uADDC\uCE59 \uD544\uD130 \uD1B5\uACFC(\uD488\uC9C8 ${input.qualityScore}, \uC2E0\uD638\uC810\uC218 ${round9(input.score ?? 0, 1)}).`
+      `\uADDC\uCE59 \uD544\uD130 \uD1B5\uACFC(\uD488\uC9C8 ${input.qualityScore}, \uC2E0\uD638\uC810\uC218 ${round10(input.score ?? 0, 1)}).`
     ));
   } else {
     opinions.push(opinion("strategy", "NEUTRAL", 0.45, `\uADDC\uCE59\uC740 \uD1B5\uACFC\uD588\uC9C0\uB9CC \uD488\uC9C8/\uC810\uC218\uAC00 \uC911\uAC04(${input.qualityScore}).`));
@@ -84439,7 +85737,7 @@ function evaluateAgentCommittee(input) {
       return { accepted: true, text: `\uC704\uD5D8 \uC810\uC218 ${input.riskScore} \xB7 \uBE44\uC6A9 \uBC30\uC218 ${input.costMultiple}\uBC30\uB85C \uC704\uD5D8 \uBC18\uB300 \uB17C\uAC70\uAC00 \uC57D\uD569\uB2C8\uB2E4.` };
     }
     if (to.agentId === "chart" && signedHtf >= 0.5 && (input.quantScore?.technical ?? 0) >= 40) {
-      return { accepted: true, text: `\uC0C1\uC704 \uCD94\uC138 \uC815\uB82C(${round9(signedHtf, 2)})\uACFC \uAE30\uC220 \uC810\uC218\uAC00 \uB2E8\uAE30 \uD63C\uC870\uB97C \uC0C1\uC1C4\uD569\uB2C8\uB2E4.` };
+      return { accepted: true, text: `\uC0C1\uC704 \uCD94\uC138 \uC815\uB82C(${round10(signedHtf, 2)})\uACFC \uAE30\uC220 \uC810\uC218\uAC00 \uB2E8\uAE30 \uD63C\uC870\uB97C \uC0C1\uC1C4\uD569\uB2C8\uB2E4.` };
     }
     if (to.agentId === "event" && !to.hardVeto && input.pass) {
       return { accepted: true, text: "\uAE34\uAE09 \uC774\uBCA4\uD2B8 \uD0A4\uC6CC\uB4DC \uC5C6\uC774 \uADDC\uCE59\uC744 \uD1B5\uACFC\uD588\uC2B5\uB2C8\uB2E4." };
@@ -84456,7 +85754,7 @@ function evaluateAgentCommittee(input) {
   const opposeRebuttal = (from, to) => {
     if (from.hardVeto) return { accepted: true, text: `\uD558\uB4DC \uAC8C\uC774\uD2B8(${from.claim})\uAC00 \uC6B0\uC120\uD569\uB2C8\uB2E4.` };
     if (from.agentId === "market" && signedHtf <= -0.5) {
-      return { accepted: true, text: `\uC0C1\uC704 \uCD94\uC138 \uC5ED\uD589(${round9(signedHtf, 2)})\uC774 \uC6B0\uC120\uD569\uB2C8\uB2E4.` };
+      return { accepted: true, text: `\uC0C1\uC704 \uCD94\uC138 \uC5ED\uD589(${round10(signedHtf, 2)})\uC774 \uC6B0\uC120\uD569\uB2C8\uB2E4.` };
     }
     if (from.agentId === "ml" && input.mlFilterActive && (input.mlProbability ?? 1) < 0.45) {
       return { accepted: true, text: `\uD559\uC2B5 \uD544\uD130 \uD655\uB960 ${Math.round((input.mlProbability ?? 0) * 100)}%\uAC00 \uB0AE\uC2B5\uB2C8\uB2E4.` };
@@ -84534,7 +85832,7 @@ function evaluateAgentCommittee(input) {
     }
   }
   const active = supportWeight + opposeWeight;
-  const consensusScore = active > 0 ? round9((supportWeight - opposeWeight) / active, 3) : 0;
+  const consensusScore = active > 0 ? round10((supportWeight - opposeWeight) / active, 3) : 0;
   let decision;
   let chairNote;
   if (input.direction === "NEUTRAL") {
@@ -85217,14 +86515,14 @@ var StockSignalScannerService = {
     const rankedCards = ranking.cards.map((card) => card.signalGrade === "B" ? { ...card, strongSignalEligible: false, signalState: "CANDIDATE" } : card);
     const lifecycle = applyScannerSignalLifecycle(request.memberId, rankedCards);
     const intelligenceBudgetMs = stockScannerIntelligenceBudgetMs(Date.now() - startedAt);
-    const intelligenceCards = await enrichStockScannerCardsWithNewsDisclosureIntelligence(lifecycle.cards, {
+    const intelligenceCards = assignContiguousScannerRanks(await enrichStockScannerCardsWithNewsDisclosureIntelligence(lifecycle.cards, {
       market: request.market,
       enabled: !publicCoreOnly,
       ...publicCoreOnly ? { disabledReason: "PUBLIC_CORE_RECURSION_GUARD" } : {},
       maxCandidates: 2,
       budgetMs: intelligenceBudgetMs,
       signal: request.signal
-    });
+    }));
     const visibleTradeReviewCount = intelligenceCards.filter((card) => card.direction === "LONG").length;
     const discovery = buildScannerDiscoveryView(broadCandidates, {
       tradeReviewCount: visibleTradeReviewCount,
@@ -85951,18 +87249,18 @@ function cleanList(values, maxItems, maxLength) {
   if (!Array.isArray(values)) return [];
   return values.map((value2) => cleanText5(value2, maxLength)).filter(Boolean).slice(0, maxItems);
 }
-function finite56(value2) {
+function finite57(value2) {
   return typeof value2 === "number" && Number.isFinite(value2) ? value2 : null;
 }
 function boundedPercent(value2) {
-  const number5 = finite56(value2);
+  const number5 = finite57(value2);
   return number5 != null && number5 >= 0 && number5 <= 100 ? number5 : null;
 }
 function validTimestamp2(value2) {
   const text23 = cleanText5(value2, 40);
   return text23 && Number.isFinite(Date.parse(text23)) ? text23 : null;
 }
-function formatNumber3(value2) {
+function formatNumber4(value2) {
   if (value2 == null) return "N/A";
   return value2.toLocaleString("ko-KR", { maximumFractionDigits: 8 });
 }
@@ -85998,7 +87296,7 @@ function riskLevelLabel(value2) {
 }
 function priorityFor(input) {
   const riskLevel2 = normalizedRiskLevel(input.risk?.level);
-  const change = finite56(input.changePercent);
+  const change = finite57(input.changePercent);
   const absoluteChange = change == null ? 0 : Math.abs(change);
   if (riskLevel2 === "CRITICAL" || absoluteChange >= 8) return "CRITICAL";
   if (riskLevel2 === "HIGH" || absoluteChange >= 3 || (input.news?.length ?? 0) > 0 || (input.warnings?.length ?? 0) > 0) {
@@ -86015,7 +87313,7 @@ function priceList(values) {
   if (!Array.isArray(values)) return "N/A";
   const valid = values.filter((value2) => Number.isFinite(value2)).slice(0, 3);
   if (!valid.length) return "N/A";
-  return valid.map((value2, index) => `${index + 1}\uCC28 ${formatNumber3(value2)}`).join(" \xB7 ");
+  return valid.map((value2, index) => `${index + 1}\uCC28 ${formatNumber4(value2)}`).join(" \xB7 ");
 }
 function normalizedImpact(value2) {
   return typeof value2 === "string" && MEMBER_HOLDING_NEWS_IMPACTS.includes(value2) ? value2 : null;
@@ -86086,14 +87384,14 @@ function performanceStateLabel(value2) {
 function validatedPerformance(input) {
   const requestedState = performanceState(input?.state);
   const source = cleanText5(input?.source, 120) || null;
-  const sampleSizeValue = finite56(input?.sampleSize);
+  const sampleSizeValue = finite57(input?.sampleSize);
   const sampleSize = sampleSizeValue != null && Number.isInteger(sampleSizeValue) && sampleSizeValue >= 1 ? sampleSizeValue : null;
   const ready = requestedState === "READY" && source != null && sampleSize != null;
   return {
     state: ready ? "READY" : requestedState === "INSUFFICIENT_SAMPLE" ? "INSUFFICIENT_SAMPLE" : "NOT_EVIDENCED",
     sampleSize: ready ? sampleSize : null,
     winRatePercent: ready ? boundedPercent(input?.winRatePercent) : null,
-    averageReturnPercent: ready ? finite56(input?.averageReturnPercent) : null,
+    averageReturnPercent: ready ? finite57(input?.averageReturnPercent) : null,
     maxDrawdownPercent: ready ? boundedPercent(input?.maxDrawdownPercent) : null,
     source: ready ? source : null,
     observedAt: ready ? validTimestamp2(input?.observedAt) : null
@@ -86125,9 +87423,9 @@ function buildMemberHoldingTelegramDispatch(input) {
   const eventId = cleanText5(input.eventId, 160);
   const symbol2 = cleanText5(input.symbol, 64).toUpperCase();
   const name = cleanText5(input.name, 100);
-  const currentPrice2 = finite56(input.currentPrice);
-  const averageEntryPrice = finite56(input.averageEntryPrice);
-  const changePercent = finite56(input.changePercent);
+  const currentPrice2 = finite57(input.currentPrice);
+  const averageEntryPrice = finite57(input.averageEntryPrice);
+  const changePercent = finite57(input.changePercent);
   const positionReturn = positionReturnPercent(currentPrice2, averageEntryPrice);
   const aiSummary = cleanText5(input.ai?.summary, 900) || cleanText5(input.aiAnalysis, 900);
   const aiReasons = cleanList(input.ai?.reasons, 6, 160);
@@ -86142,7 +87440,7 @@ function buildMemberHoldingTelegramDispatch(input) {
   const analysisProfileLabel = cleanText5(input.analysisProfileLabel, 80);
   const detailUrl = normalizeTelegramHttpUrl(input.detailUrl);
   const tradePlan = input.tradePlan ?? null;
-  const stopLoss = finite56(tradePlan?.stopLoss);
+  const stopLoss = finite57(tradePlan?.stopLoss);
   const entryRationale = cleanText5(tradePlan?.entryRationale, 240);
   const targetRationale = cleanText5(tradePlan?.targetRationale, 240);
   const stopRationale = cleanText5(tradePlan?.stopRationale, 240);
@@ -86152,7 +87450,7 @@ function buildMemberHoldingTelegramDispatch(input) {
   const lines = [
     headerFor(input.assetClass, input.market),
     `${name ? `${name} \xB7 ` : ""}${symbol2}`,
-    `\uD604\uC7AC ${formatNumber3(currentPrice2)} \xB7 \uD3C9\uB2E8 ${formatNumber3(averageEntryPrice)} \xB7 \uC190\uC775 ${formatPercent(positionReturn)}`
+    `\uD604\uC7AC ${formatNumber4(currentPrice2)} \xB7 \uD3C9\uB2E8 ${formatNumber4(averageEntryPrice)} \xB7 \uC190\uC775 ${formatPercent(positionReturn)}`
   ];
   if (changePercent != null) lines.push(`\uC624\uB298 \uB4F1\uB77D ${formatPercent(changePercent)}`);
   if (analysisProfileLabel) lines.push(`\uBD84\uC11D \uAE30\uC900: ${analysisProfileLabel}`);
@@ -86173,7 +87471,7 @@ function buildMemberHoldingTelegramDispatch(input) {
     if (entryRationale) lines.push(`\uC9C4\uC785 \uADFC\uAC70: ${entryRationale}`);
     if (targetPrices.length) lines.push(`\uBAA9\uD45C\uAC00: ${priceList(targetPrices)}`);
     if (targetRationale) lines.push(`\uBAA9\uD45C\uAC00 \uADFC\uAC70: ${targetRationale}`);
-    if (stopLoss != null) lines.push(`\uC190\uC808/\uBB34\uD6A8: ${formatNumber3(stopLoss)}`);
+    if (stopLoss != null) lines.push(`\uC190\uC808/\uBB34\uD6A8: ${formatNumber4(stopLoss)}`);
     if (stopRationale) lines.push(`\uC190\uC808 \uADFC\uAC70: ${stopRationale}`);
   }
   if (riskLevel2 || riskReasons.length) {
@@ -86680,7 +87978,7 @@ function createTelegramSignalFollowupRepository() {
 init_telegram_notification_service();
 var announced = /* @__PURE__ */ new Map();
 var LEDGER_TTL_MS = 7 * 24 * 60 * 6e4;
-function finite57(value2) {
+function finite58(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
 function cloneState2(state2) {
@@ -86806,8 +88104,8 @@ function buildTelegramSignalFollowups(cards, now = Date.now()) {
       "READY_FOR_APPROVAL",
       "WEAKENED"
     ].includes(card.signalState);
-    if (!entryAlreadyExpired && finite57(card.price)) {
-      const targets = card.pricePlan.targets.filter((target) => finite57(target) && target > 0);
+    if (!entryAlreadyExpired && finite58(card.price)) {
+      const targets = card.pricePlan.targets.filter((target) => finite58(target) && target > 0);
       targets.forEach((target, index) => {
         if (state2.reachedTargets.has(index)) return;
         if (!crossedTarget(card.direction, card.price, state2.lastPrice, target)) return;
@@ -86822,7 +88120,7 @@ function buildTelegramSignalFollowups(cards, now = Date.now()) {
         });
       });
       const stop = card.pricePlan.stopLoss;
-      if (!state2.stopReached && finite57(stop) && stop > 0 && crossedStop(card.direction, card.price, state2.lastPrice, stop)) {
+      if (!state2.stopReached && finite58(stop) && stop > 0 && crossedStop(card.direction, card.price, state2.lastPrice, stop)) {
         state2.stopReached = true;
         updates.push({
           kind: "STOP_THRESHOLD_REACHED",
@@ -86887,7 +88185,7 @@ function editedSignalMessage(card, state2, updates, now) {
   const targetLine = card.pricePlan.targets.slice(0, 3).map((target, index) => `TP${index + 1} ${escapeTelegramHtml(target)} ${reachedTargets.has(index) ? "\u2705" : "\xB7"}`).join(" \xB7 ") || "TP N/A";
   const entry = card.pricePlan.entryZone ? `${escapeTelegramHtml(card.pricePlan.entryZone.from)}~${escapeTelegramHtml(card.pricePlan.entryZone.to)}` : "N/A";
   const stop = card.pricePlan.stopLoss == null ? "N/A" : escapeTelegramHtml(card.pricePlan.stopLoss);
-  const price = finite57(card.price) ? escapeTelegramHtml(card.price) : "N/A";
+  const price = finite58(card.price) ? escapeTelegramHtml(card.price) : "N/A";
   const dynamic = [
     "",
     "<b>\uD604\uC7AC \uC0C1\uD0DC</b>",
@@ -86920,7 +88218,7 @@ function lifecycleOrderEnabled(card, state2, now) {
   const originalExpiry = Date.parse(state2.expiresAt);
   if (!Number.isFinite(expiresAt) || !Number.isFinite(originalExpiry) || expiresAt <= now || originalExpiry <= now) return false;
   const zone = card.pricePlan.entryZone;
-  if (!zone || !finite57(card.price)) return false;
+  if (!zone || !finite58(card.price)) return false;
   return card.price >= Math.min(zone.from, zone.to) && card.price <= Math.max(zone.from, zone.to);
 }
 function lifecycleTimeframe(state2) {
@@ -87584,7 +88882,7 @@ function requireScannerSession(req2, res, next) {
   }
   return requireAuthenticated(req2, res, next);
 }
-function finite58(value2, minimum2, maximum2) {
+function finite59(value2, minimum2, maximum2) {
   const parsed = Number(value2);
   return Number.isFinite(parsed) ? Math.min(maximum2, Math.max(minimum2, parsed)) : void 0;
 }
@@ -87808,7 +89106,7 @@ function createBoundedMarketScanRouter(dependencies = {}) {
     let lease = null;
     let deadlineTimer;
     let routeDeadlineExceeded = false;
-    const cursor = finite58(req2.query.cursor, 0, 1e6) ?? 0;
+    const cursor = finite59(req2.query.cursor, 0, 1e6) ?? 0;
     const scanStartedAt = Date.now();
     try {
       lease = guard.acquire(req2.member.id, requestKey(req2));
@@ -87818,17 +89116,17 @@ function createBoundedMarketScanRouter(dependencies = {}) {
         indicators,
         strategyMode,
         filters: {
-          volumeThreshold: finite58(req2.query.volumeThreshold, 1, 1e3),
-          tradingValueThreshold: finite58(req2.query.tradingValueThreshold, 1, 1e3),
-          marketCapThreshold: finite58(req2.query.marketCapThreshold, 1, Number.MAX_SAFE_INTEGER),
-          minimumScore: finite58(req2.query.minimumScore, 0, 100),
-          maximumRiskScore: finite58(req2.query.maximumRiskScore, 0, 100),
-          volumeLookbackDays: finite58(req2.query.volumeLookbackDays, 1, 60),
-          tradingValueLookbackDays: finite58(req2.query.tradingValueLookbackDays, 1, 60),
+          volumeThreshold: finite59(req2.query.volumeThreshold, 1, 1e3),
+          tradingValueThreshold: finite59(req2.query.tradingValueThreshold, 1, 1e3),
+          marketCapThreshold: finite59(req2.query.marketCapThreshold, 1, Number.MAX_SAFE_INTEGER),
+          minimumScore: finite59(req2.query.minimumScore, 0, 100),
+          maximumRiskScore: finite59(req2.query.maximumRiskScore, 0, 100),
+          volumeLookbackDays: finite59(req2.query.volumeLookbackDays, 1, 60),
+          tradingValueLookbackDays: finite59(req2.query.tradingValueLookbackDays, 1, 60),
           timeframe: timeframe2
         },
         cursor,
-        batchSize: finite58(req2.query.batchSize, 10, 200) ?? 120,
+        batchSize: finite59(req2.query.batchSize, 10, 200) ?? 120,
         signal: controller.signal
       });
       const routeDeadline = new Promise((_resolve, reject) => {
@@ -87959,11 +89257,11 @@ var CryptoScannerProviderError = class extends Error {
 function clamp11(value2, min = 0, max = 100) {
   return Math.min(max, Math.max(min, value2));
 }
-function round10(value2, digits = 2) {
+function round11(value2, digits = 2) {
   const factor2 = 10 ** digits;
   return Math.round(value2 * factor2) / factor2;
 }
-function finite59(value2) {
+function finite60(value2) {
   const parsed = Number(value2);
   return Number.isFinite(parsed) ? parsed : null;
 }
@@ -88070,20 +89368,20 @@ async function defaultSpotUniverse(signal) {
   const rows6 = tickerRows.map((row5) => {
     const market = text18(row5.market);
     const meta = names2.get(market);
-    const price = finite59(row5.trade_price);
+    const price = finite60(row5.trade_price);
     if (!meta || price == null || price <= 0) return null;
     return {
       symbol: meta.symbol,
       name: meta.name || meta.symbol,
       price,
-      changePercent: (finite59(row5.signed_change_rate) ?? 0) * 100,
-      volume: finite59(row5.acc_trade_volume_24h) ?? 0,
-      tradingValue: finite59(row5.acc_trade_price_24h) ?? 0,
+      changePercent: (finite60(row5.signed_change_rate) ?? 0) * 100,
+      volume: finite60(row5.acc_trade_volume_24h) ?? 0,
+      tradingValue: finite60(row5.acc_trade_price_24h) ?? 0,
       bid: null,
       ask: null,
       fundingRate: null,
       openInterest: null,
-      timestamp: finite59(row5.timestamp),
+      timestamp: finite60(row5.timestamp),
       warning: meta.warning
     };
   }).filter((row5) => row5 != null).sort((left, right) => right.tradingValue - left.tradingValue || left.symbol.localeCompare(right.symbol));
@@ -88106,20 +89404,20 @@ async function defaultFuturesUniverse(signal) {
   const newest = /* @__PURE__ */ new Map();
   for (const row5 of payload2.data) {
     const symbol2 = text18(row5.symbol).toUpperCase();
-    const price = finite59(row5.markPrice ?? row5.lastPr);
+    const price = finite60(row5.markPrice ?? row5.lastPr);
     if (!symbol2 || price == null || price <= 0) continue;
-    const timestamp8 = finite59(row5.ts);
+    const timestamp8 = finite60(row5.ts);
     const item = {
       symbol: symbol2,
       name: symbol2,
       price,
-      changePercent: (finite59(row5.change24h) ?? 0) * 100,
-      volume: finite59(row5.baseVolume) ?? 0,
-      tradingValue: finite59(row5.usdtVolume) ?? 0,
-      bid: finite59(row5.bidPr),
-      ask: finite59(row5.askPr),
-      fundingRate: finite59(row5.fundingRate),
-      openInterest: finite59(row5.holdingAmount),
+      changePercent: (finite60(row5.change24h) ?? 0) * 100,
+      volume: finite60(row5.baseVolume) ?? 0,
+      tradingValue: finite60(row5.usdtVolume) ?? 0,
+      bid: finite60(row5.bidPr),
+      ask: finite60(row5.askPr),
+      fundingRate: finite60(row5.fundingRate),
+      openInterest: finite60(row5.holdingAmount),
       timestamp: timestamp8,
       warning: false
     };
@@ -88203,12 +89501,12 @@ var defaultProviders2 = {
       const normalized = normalizeCryptoScannerCandles(rows6.map((row5) => ({
         // timestamp is the last trade time; the UTC field is the bar's start.
         time: upbitScannerCandleTimestamp(row5.candle_date_time_utc),
-        open: finite59(row5.opening_price) ?? Number.NaN,
-        high: finite59(row5.high_price) ?? Number.NaN,
-        low: finite59(row5.low_price) ?? Number.NaN,
-        close: finite59(row5.trade_price) ?? Number.NaN,
-        volume: finite59(row5.candle_acc_trade_volume) ?? Number.NaN,
-        quoteVolume: finite59(row5.candle_acc_trade_price)
+        open: finite60(row5.opening_price) ?? Number.NaN,
+        high: finite60(row5.high_price) ?? Number.NaN,
+        low: finite60(row5.low_price) ?? Number.NaN,
+        close: finite60(row5.trade_price) ?? Number.NaN,
+        volume: finite60(row5.candle_acc_trade_volume) ?? Number.NaN,
+        quoteVolume: finite60(row5.candle_acc_trade_price)
       })), Date.now(), timeframe2);
       writeSpotCandleCache(`spot:${symbol2}:${timeframe2}`, timeframe2, normalized);
       void writeCryptoCandleDiskCache(`spot:${symbol2}:${timeframe2}`, timeframe2, normalized);
@@ -88233,13 +89531,13 @@ var defaultProviders2 = {
     for (const raw of payload2.data) {
       if (!Array.isArray(raw)) continue;
       candles.push({
-        time: finite59(raw[0]) ?? Number.NaN,
-        open: finite59(raw[1]) ?? Number.NaN,
-        high: finite59(raw[2]) ?? Number.NaN,
-        low: finite59(raw[3]) ?? Number.NaN,
-        close: finite59(raw[4]) ?? Number.NaN,
-        volume: finite59(raw[5]) ?? Number.NaN,
-        quoteVolume: finite59(raw[6])
+        time: finite60(raw[0]) ?? Number.NaN,
+        open: finite60(raw[1]) ?? Number.NaN,
+        high: finite60(raw[2]) ?? Number.NaN,
+        low: finite60(raw[3]) ?? Number.NaN,
+        close: finite60(raw[4]) ?? Number.NaN,
+        volume: finite60(raw[5]) ?? Number.NaN,
+        quoteVolume: finite60(raw[6])
       });
     }
     const normalizedFutures = normalizeCryptoScannerCandles(candles, Date.now(), timeframe2);
@@ -88254,7 +89552,7 @@ var defaultProviders2 = {
       signal
     );
     const unit = rows6[0]?.orderbook_units?.[0];
-    return { bid: finite59(unit?.bid_price), ask: finite59(unit?.ask_price) };
+    return { bid: finite60(unit?.bid_price), ask: finite60(unit?.ask_price) };
   },
   async getSpreads(market, tickers, signal) {
     const spreads = /* @__PURE__ */ new Map();
@@ -88271,7 +89569,7 @@ var defaultProviders2 = {
     for (const row5 of rows6) {
       const symbol2 = text18(row5.market).replace(/^KRW-/, "");
       const unit = row5.orderbook_units?.[0];
-      if (symbol2) spreads.set(symbol2, { bid: finite59(unit?.bid_price), ask: finite59(unit?.ask_price) });
+      if (symbol2) spreads.set(symbol2, { bid: finite60(unit?.bid_price), ask: finite60(unit?.ask_price) });
     }
     return spreads;
   },
@@ -88325,14 +89623,14 @@ function pricePlan3(ticker, candles, direction, market) {
   const currentAtr = atr5(candles);
   const empty = {
     pricePlan: { entryZone: null, invalidation: null, stopLoss: null, targets: [], riskReward: null },
-    volatilityPercent: currentAtr != null && ticker.price > 0 ? round10(currentAtr / ticker.price * 100) : null
+    volatilityPercent: currentAtr != null && ticker.price > 0 ? round11(currentAtr / ticker.price * 100) : null
   };
   if (currentAtr == null || currentAtr <= 0 || candles.length < 20 || direction === "NEUTRAL") return empty;
   const recent = candles.slice(-20);
   const support = Math.min(...recent.map((row5) => row5.low));
   const resistance = Math.max(...recent.map((row5) => row5.high));
   const digits = market === "spot" ? ticker.price >= 1e3 ? 0 : ticker.price >= 1 ? 4 : 8 : ticker.price >= 1 ? 4 : 8;
-  const format = (value2) => round10(Math.max(0, value2), digits);
+  const format = (value2) => round11(Math.max(0, value2), digits);
   if (direction === "LONG") {
     const stop2 = Math.min(support - currentAtr * 0.1, ticker.price - Math.max(currentAtr * 1.25, ticker.price * 8e-3));
     const risk2 = ticker.price - stop2;
@@ -88344,9 +89642,9 @@ function pricePlan3(ticker, candles, direction, market) {
         invalidation: format(stop2),
         stopLoss: format(stop2),
         targets: [format(target12), format(ticker.price + risk2 * 2.2)],
-        riskReward: round10((target12 - ticker.price) / risk2)
+        riskReward: round11((target12 - ticker.price) / risk2)
       },
-      volatilityPercent: round10(currentAtr / ticker.price * 100)
+      volatilityPercent: round11(currentAtr / ticker.price * 100)
     };
   }
   const stop = Math.max(resistance + currentAtr * 0.1, ticker.price + Math.max(currentAtr * 1.25, ticker.price * 8e-3));
@@ -88359,9 +89657,9 @@ function pricePlan3(ticker, candles, direction, market) {
       invalidation: format(stop),
       stopLoss: format(stop),
       targets: [format(target1), format(Math.max(0, ticker.price - risk * 2.2))],
-      riskReward: round10((ticker.price - target1) / risk)
+      riskReward: round11((ticker.price - target1) / risk)
     },
-    volatilityPercent: round10(currentAtr / ticker.price * 100)
+    volatilityPercent: round11(currentAtr / ticker.price * 100)
   };
 }
 function signalId3(request, ticker, direction) {
@@ -88547,7 +89845,7 @@ function analyze2(request, ticker, candles, spread, now) {
       status: ticker.tradingValue > 0 ? "matched" : "unverified",
       source: request.market === "spot" ? "upbit-public-ticker" : "bitget-public-ticker",
       observedAt: observedAt2,
-      reasons: [ticker.tradingValue > 0 ? `24\uC2DC\uAC04 \uAC70\uB798\uB300\uAE08 ${round10(ticker.tradingValue, 2)}` : "\uAC70\uB798\uB300\uAE08 \uB370\uC774\uD130\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4."]
+      reasons: [ticker.tradingValue > 0 ? `24\uC2DC\uAC04 \uAC70\uB798\uB300\uAE08 ${round11(ticker.tradingValue, 2)}` : "\uAC70\uB798\uB300\uAE08 \uB370\uC774\uD130\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4."]
     },
     {
       key: "spread",
@@ -88575,7 +89873,7 @@ function analyze2(request, ticker, candles, spread, now) {
       observedAt: observedAt2,
       reasons: [
         ticker.fundingRate == null ? "\uD380\uB529\uBE44 \uBBF8\uD655\uC778" : `\uD380\uB529\uBE44 ${(ticker.fundingRate * 100).toFixed(4)}%`,
-        ticker.openInterest == null ? "\uBBF8\uACB0\uC81C\uC57D\uC815 \uBBF8\uD655\uC778" : `\uBBF8\uACB0\uC81C\uC57D\uC815 ${round10(ticker.openInterest, 2)}`
+        ticker.openInterest == null ? "\uBBF8\uACB0\uC81C\uC57D\uC815 \uBBF8\uD655\uC778" : `\uBBF8\uACB0\uC81C\uC57D\uC815 ${round11(ticker.openInterest, 2)}`
       ]
     });
   }
@@ -88610,7 +89908,7 @@ function analyze2(request, ticker, candles, spread, now) {
     liquidity: ticker.tradingValue,
     volume: ticker.volume,
     tradingValue: ticker.tradingValue,
-    spreadPercent: spreadPercent2 == null ? null : round10(spreadPercent2, 4),
+    spreadPercent: spreadPercent2 == null ? null : round11(spreadPercent2, 4),
     volatilityPercent: technicalPlan.volatilityPercent,
     matched: evidence3.filter((item) => item.status === "matched").map((item) => item.label),
     notMatched: evidence3.filter((item) => item.status === "not_matched").map((item) => item.label),
@@ -88858,7 +90156,7 @@ var PRECISION_CACHE_TTL_MS = 5 * 6e4;
 function emptyPricePlan2() {
   return { entryZone: null, invalidation: null, stopLoss: null, targets: [], riskReward: null };
 }
-function finite60(value2) {
+function finite61(value2) {
   const parsed = Number(value2);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
@@ -88997,7 +90295,7 @@ function createCryptoPricePrecisionService(fetcher = fetch) {
         );
         for (const row5 of rows6) {
           const market = text19(row5.market).toUpperCase();
-          const tick = finite60(row5.tick_size);
+          const tick = finite61(row5.tick_size);
           if (market.startsWith("KRW-") && tick != null) cacheTick("spot", market.replace(/^KRW-/, ""), tick);
         }
       })();
@@ -89103,14 +90401,14 @@ var ATR_STOP_MULTIPLIER = 2;
 var DAILY_LIMIT = 32;
 var FETCH_TIMEOUT_MS2 = 2500;
 var OVERLAY_CONCURRENCY = 3;
-function finite61(value2) {
+function finite62(value2) {
   const parsed = Number(value2);
   return Number.isFinite(parsed) ? parsed : null;
 }
 function text20(value2) {
   return typeof value2 === "string" ? value2.trim() : "";
 }
-function round11(value2, digits = 8) {
+function round12(value2, digits = 8) {
   const factor2 = 10 ** digits;
   return Math.round(value2 * factor2) / factor2;
 }
@@ -89231,14 +90529,14 @@ function evaluateCryptoWilliamsDailyCandles(input) {
     strategyId: STRATEGY_ID,
     status: direction ? "ENTRY" : "NO_ENTRY",
     direction,
-    previousHigh: round11(previous.high),
-    previousLow: round11(previous.low),
-    sessionOpen: round11(current.open),
-    movingAverage: round11(movingAverage),
-    atr: round11(atr6),
-    longTarget: round11(longTarget),
-    shortTarget: input.market === "futures" ? round11(shortTarget) : null,
-    stopPrice: stopPrice == null ? null : round11(stopPrice),
+    previousHigh: round12(previous.high),
+    previousLow: round12(previous.low),
+    sessionOpen: round12(current.open),
+    movingAverage: round12(movingAverage),
+    atr: round12(atr6),
+    longTarget: round12(longTarget),
+    shortTarget: input.market === "futures" ? round12(shortTarget) : null,
+    stopPrice: stopPrice == null ? null : round12(stopPrice),
     latestTimestamp: current.time,
     reasons
   };
@@ -89267,11 +90565,11 @@ async function fetchDailyCandles(market, symbol2, signal) {
       signal
     );
     return normalizeDailyCandles(rows7.map((row5) => ({
-      time: finite61(row5.timestamp) ?? Date.parse(text20(row5.candle_date_time_utc)),
-      open: finite61(row5.opening_price) ?? Number.NaN,
-      high: finite61(row5.high_price) ?? Number.NaN,
-      low: finite61(row5.low_price) ?? Number.NaN,
-      close: finite61(row5.trade_price) ?? Number.NaN
+      time: finite62(row5.timestamp) ?? Date.parse(text20(row5.candle_date_time_utc)),
+      open: finite62(row5.opening_price) ?? Number.NaN,
+      high: finite62(row5.high_price) ?? Number.NaN,
+      low: finite62(row5.low_price) ?? Number.NaN,
+      close: finite62(row5.trade_price) ?? Number.NaN
     })));
   }
   const payload2 = await fetchJson10(
@@ -89283,11 +90581,11 @@ async function fetchDailyCandles(market, symbol2, signal) {
   for (const raw of payload2.data) {
     if (!Array.isArray(raw)) continue;
     rows6.push({
-      time: finite61(raw[0]) ?? Number.NaN,
-      open: finite61(raw[1]) ?? Number.NaN,
-      high: finite61(raw[2]) ?? Number.NaN,
-      low: finite61(raw[3]) ?? Number.NaN,
-      close: finite61(raw[4]) ?? Number.NaN
+      time: finite62(raw[0]) ?? Number.NaN,
+      open: finite62(raw[1]) ?? Number.NaN,
+      high: finite62(raw[2]) ?? Number.NaN,
+      low: finite62(raw[3]) ?? Number.NaN,
+      close: finite62(raw[4]) ?? Number.NaN
     });
   }
   return normalizeDailyCandles(rows6);
@@ -89297,7 +90595,7 @@ function recomputeRiskReward2(card, stopPrice) {
   if (firstTarget == null) return null;
   const risk = card.direction === "LONG" ? card.price - stopPrice : stopPrice - card.price;
   const reward = card.direction === "LONG" ? firstTarget - card.price : card.price - firstTarget;
-  return risk > 0 && reward > 0 ? round11(reward / risk, 2) : null;
+  return risk > 0 && reward > 0 ? round12(reward / risk, 2) : null;
 }
 function overlayCard(card, evaluation, market) {
   const directionAligned = evaluation.status === "ENTRY" && evaluation.direction === card.direction;
@@ -89806,8 +91104,9 @@ function createCryptoSignalScanRouter(dependencies = {}) {
       if (controller.signal.aborted || res.writableEnded) return;
       const result2 = await precision.align(market, scanned, controller.signal);
       if (controller.signal.aborted || res.writableEnded) return;
+      const directionEligibleCards = result2.cards.filter((card) => market === "spot" ? card.direction === "LONG" : card.direction === "LONG" || card.direction === "SHORT");
       const ranking = rankScannerCandidates({
-        cards: result2.cards,
+        cards: directionEligibleCards,
         market: result2.market,
         strategy: strategyMode,
         softMinimumScore,
@@ -89822,13 +91121,14 @@ function createCryptoSignalScanRouter(dependencies = {}) {
         dependencies.marketIntelligence
       );
       if (controller.signal.aborted || res.writableEnded) return;
-      const rankedCards = await enrichCryptoScannerCardsWithPublicEventContext(intelligenceCards, {
+      const enrichedCards = await enrichCryptoScannerCardsWithPublicEventContext(intelligenceCards, {
         market,
         maxCandidates: 2,
         budgetMs: 800,
         signal: controller.signal
       });
       if (controller.signal.aborted || res.writableEnded) return;
+      const rankedCards = assignContiguousScannerRanks(enrichedCards);
       const discovery = buildScannerDiscoveryView(result2.cards, {
         tradeReviewCount: rankedCards.length,
         limit: 100
@@ -96117,7 +97417,7 @@ function resolveLaneChatId(lane, environment = process.env) {
   }
   return null;
 }
-var LANE_LABEL = {
+var LANE_LABEL2 = {
   KR: "\uAD6D\uB0B4\uC8FC\uC2DD",
   US: "\uD574\uC678\uC8FC\uC2DD",
   SPOT: "\uCF54\uC778\uD604\uBB3C",
@@ -96153,7 +97453,7 @@ function dueLanes(nowMs) {
   return due;
 }
 function buildDigest(lane, picks) {
-  const header = `[${LANE_LABEL[lane]}] \uB9E4\uC218 \uADFC\uAC70 \uC0C1\uC704 \u2014 \uC8FC\uBB38 \uC9C0\uC2DC \uC544\uB2D8`;
+  const header = `[${LANE_LABEL2[lane]}] \uB9E4\uC218 \uADFC\uAC70 \uC0C1\uC704 \u2014 \uC8FC\uBB38 \uC9C0\uC2DC \uC544\uB2D8`;
   if (!picks.picks.length) {
     return `${header}
 \uD6C4\uBCF4 \uC5C6\uC74C (${picks.note ?? "\uB370\uC774\uD130 \uC5C6\uC74C"})`;
@@ -96186,7 +97486,7 @@ async function sendLaneDigest(lane, options = {}) {
   const { date, hour } = kstParts(nowMs);
   const input = {
     type: "intelligence_report",
-    title: `[${LANE_LABEL[lane]}] \uB9E4\uC218 \uADFC\uAC70 \uC0C1\uC704`,
+    title: `[${LANE_LABEL2[lane]}] \uB9E4\uC218 \uADFC\uAC70 \uC0C1\uC704`,
     market: lane,
     details: buildDigest(lane, picks),
     dedupeKey: options.dedupeKey ?? `market-picks:${lane}:${date}:${hour}`,
@@ -96221,983 +97521,6 @@ function startMarketPicksTelegram() {
   timer = setInterval(tick, 6e4);
   timer.unref?.();
   tick();
-}
-
-// src/services/crypto-auto-pilot.service.ts
-init_crypto_live_arm_service();
-var CRYPTO_AUTO_PILOT_INTERVAL_MS = 5 * 6e4;
-var CRYPTO_AUTO_PILOT_EXIT_INTERVAL_MS = 3e4;
-var CRYPTO_AUTO_PILOT_SYMBOL_COOLDOWN_MS = 4 * 60 * 6e4;
-var CRYPTO_AUTO_PILOT_MAX_PLANS_PER_DAY = 2;
-var EXIT_RETRY_INTERVAL_MS = 5 * 6e4;
-var UPBIT_MINIMUM_ORDER_KRW = 5e3;
-var CRYPTO_AUTO_PILOT_ORDER_KRW = 1e4;
-var CRYPTO_AUTO_PILOT_STRATEGY_ID = "crypto_pilot_closed_5m_trend_breakout";
-var DEFAULT_CRYPTO_PILOT_UNIVERSE = [
-  { exchange: "upbit", symbol: "KRW-BTC" },
-  { exchange: "upbit", symbol: "KRW-ETH" },
-  { exchange: "bitget", symbol: "BTCUSDT" },
-  { exchange: "bitget", symbol: "ETHUSDT" }
-];
-var finite62 = (value2) => {
-  const number5 = typeof value2 === "number" ? value2 : Number(value2);
-  return Number.isFinite(number5) ? number5 : null;
-};
-function ema3(values, period) {
-  if (values.length === 0) return [];
-  const k = 2 / (period + 1);
-  const out = [values[0]];
-  for (let index = 1; index < values.length; index += 1) {
-    out.push(values[index] * k + out[index - 1] * (1 - k));
-  }
-  return out;
-}
-function averageTrueRange(candles, period = 14) {
-  if (candles.length < period + 1) return null;
-  let sum = 0;
-  for (let index = candles.length - period; index < candles.length; index += 1) {
-    const current = candles[index];
-    const previous = candles[index - 1];
-    sum += Math.max(
-      current.high - current.low,
-      Math.abs(current.high - previous.close),
-      Math.abs(current.low - previous.close)
-    );
-  }
-  return sum / period;
-}
-function cryptoPilotSignal(candles, futures) {
-  if (candles.length < 60) return null;
-  const closes = candles.map((candle) => candle.close);
-  const fast = ema3(closes, 20);
-  const slow = ema3(closes, 50);
-  const last3 = candles[candles.length - 1];
-  const fastNow = fast[fast.length - 1];
-  const slowNow = slow[slow.length - 1];
-  const prior = candles.slice(-21, -1);
-  const priorHigh = Math.max(...prior.map((candle) => candle.high));
-  const priorLow = Math.min(...prior.map((candle) => candle.low));
-  const volumeAverage = prior.reduce((sum, candle) => sum + candle.volume, 0) / prior.length;
-  const atr6 = averageTrueRange(candles);
-  if (!Number.isFinite(atr6) || atr6 === null || atr6 <= 0) return null;
-  const volumeConfirmed = last3.volume >= volumeAverage * 1.2;
-  if (fastNow > slowNow && last3.close > priorHigh && volumeConfirmed) {
-    const stopPrice = round12(last3.close - 2 * atr6);
-    if (stopPrice <= 0) return null;
-    return {
-      side: futures ? "long" : "buy",
-      entry: last3.close,
-      stopPrice,
-      targetPrices: [round12(last3.close + 4 * atr6)],
-      reasons: ["CRYPTO_PILOT_TREND_BREAKOUT_LONG", `ATR14=${atr6.toFixed(6)}`]
-    };
-  }
-  if (futures && fastNow < slowNow && last3.close < priorLow && volumeConfirmed) {
-    const stopPrice = round12(last3.close + 2 * atr6);
-    return {
-      side: "short",
-      entry: last3.close,
-      stopPrice,
-      targetPrices: [round12(last3.close - 4 * atr6)],
-      reasons: ["CRYPTO_PILOT_TREND_BREAKDOWN_SHORT", `ATR14=${atr6.toFixed(6)}`]
-    };
-  }
-  return null;
-}
-function round12(value2) {
-  const digits = value2 >= 100 ? 2 : value2 >= 1 ? 4 : 8;
-  return Number(value2.toFixed(digits));
-}
-var CRYPTO_AUTO_PILOT_TICK_TIMEOUT_MS = 9e4;
-var CRYPTO_AUTO_PILOT_EXIT_STATE_TIMEOUT_MS = 45e3;
-var CRYPTO_AUTO_PILOT_STATE_CACHE_TTL_MS = 15e3;
-var CRYPTO_AUTO_PILOT_HTTP_TIMEOUT_MS = 1e4;
-var CRYPTO_AUTO_PILOT_LANE_TIMEOUT_MS = 2e4;
-async function withTimeout(work, timeoutMs, code) {
-  let timer2;
-  try {
-    return await Promise.race([
-      work,
-      new Promise((_, reject) => {
-        timer2 = setTimeout(() => reject(new Error(code)), timeoutMs);
-        timer2.unref?.();
-      })
-    ]);
-  } finally {
-    if (timer2) clearTimeout(timer2);
-  }
-}
-async function publicJson(url) {
-  const response = await fetch(url, {
-    headers: { Accept: "application/json" },
-    signal: AbortSignal.timeout(CRYPTO_AUTO_PILOT_HTTP_TIMEOUT_MS)
-  });
-  if (!response.ok) throw new Error(`CRYPTO_PILOT_PUBLIC_HTTP_${response.status}`);
-  return response.json();
-}
-async function readUpbitPrice(symbol2) {
-  try {
-    const rows6 = await publicJson(
-      `https://api.upbit.com/v1/ticker?markets=${encodeURIComponent(symbol2)}`
-    );
-    const row5 = Array.isArray(rows6) ? rows6[0] : null;
-    const price = finite62(row5?.trade_price);
-    return price !== null && price > 0 ? price : null;
-  } catch {
-    return null;
-  }
-}
-async function readUpbitCandles(symbol2) {
-  const rows6 = await publicJson(
-    `https://api.upbit.com/v1/candles/minutes/5?market=${encodeURIComponent(symbol2)}&count=200`
-  );
-  if (!Array.isArray(rows6)) throw new Error("CRYPTO_PILOT_CANDLES_INVALID");
-  return rows6.map((row5) => {
-    const candle = row5;
-    return {
-      openTimeMs: Date.parse(String(candle.candle_date_time_utc)) || 0,
-      open: Number(candle.opening_price),
-      high: Number(candle.high_price),
-      low: Number(candle.low_price),
-      close: Number(candle.trade_price),
-      volume: Number(candle.candle_acc_trade_volume)
-    };
-  }).filter((candle) => Number.isFinite(candle.close) && candle.close > 0).sort((a, b) => a.openTimeMs - b.openTimeMs);
-}
-async function readBitgetCandles(symbol2) {
-  const payload2 = await publicJson(
-    `https://api.bitget.com/api/v2/mix/market/candles?symbol=${encodeURIComponent(symbol2)}&productType=USDT-FUTURES&granularity=5m&limit=200`
-  );
-  const rows6 = Array.isArray(payload2.data) ? payload2.data : [];
-  return rows6.map((row5) => {
-    const candle = row5;
-    return {
-      openTimeMs: Number(candle[0]),
-      open: Number(candle[1]),
-      high: Number(candle[2]),
-      low: Number(candle[3]),
-      close: Number(candle[4]),
-      volume: Number(candle[5])
-    };
-  }).filter((candle) => Number.isFinite(candle.close) && candle.close > 0).sort((a, b) => a.openTimeMs - b.openTimeMs);
-}
-var CONTRACT_RULES_TTL_MS2 = 60 * 6e4;
-var contractRulesCache = /* @__PURE__ */ new Map();
-async function readBitgetContractRules(symbol2) {
-  const key3 = symbol2.toUpperCase();
-  const hit = contractRulesCache.get(key3);
-  if (hit && hit.expiresAt > Date.now()) return hit.rules;
-  try {
-    const payload2 = await publicJson(
-      `https://api.bitget.com/api/v2/mix/market/contracts?symbol=${encodeURIComponent(key3)}&productType=USDT-FUTURES`
-    );
-    const row5 = Array.isArray(payload2.data) ? payload2.data[0] : null;
-    const quantityStep = finite62(row5?.sizeMultiplier);
-    const minimumQuantity = finite62(row5?.minTradeNum);
-    const minimumNotionalUsdt = finite62(row5?.minTradeUSDT);
-    if (quantityStep === null || quantityStep <= 0 || minimumQuantity === null || minimumQuantity <= 0) return null;
-    const pricePlace = finite62(row5?.pricePlace) ?? 0;
-    const priceEndStep = finite62(row5?.priceEndStep) ?? 1;
-    const priceStep = priceEndStep > 0 ? priceEndStep * 10 ** -pricePlace : 0;
-    const rules2 = {
-      symbol: key3,
-      quantityStep,
-      minimumQuantity,
-      minimumNotionalUsdt: minimumNotionalUsdt !== null && minimumNotionalUsdt > 0 ? minimumNotionalUsdt : 0,
-      priceStep: Number.isFinite(priceStep) && priceStep > 0 ? priceStep : 0
-    };
-    contractRulesCache.set(key3, { rules: rules2, expiresAt: Date.now() + CONTRACT_RULES_TTL_MS2 });
-    return rules2;
-  } catch {
-    return null;
-  }
-}
-function cryptoPilotBitgetQuantity(input) {
-  const { entry, orderKrw, krwPerUsdt, rules: rules2 } = input;
-  if (!rules2 || !Number.isFinite(entry) || entry <= 0) return null;
-  if (!Number.isFinite(orderKrw) || orderKrw <= 0) return null;
-  if (krwPerUsdt === null || !Number.isFinite(krwPerUsdt) || krwPerUsdt <= 0) return null;
-  const notionalUsdt = orderKrw / krwPerUsdt;
-  if (notionalUsdt < rules2.minimumNotionalUsdt) return null;
-  const raw = notionalUsdt / entry;
-  const steps = Math.floor(raw / rules2.quantityStep + 1e-9);
-  const quantity3 = steps * rules2.quantityStep;
-  if (!Number.isFinite(quantity3) || quantity3 < rules2.minimumQuantity) return null;
-  return Number(quantity3.toFixed(10));
-}
-function snapProtectionPrices(input) {
-  const { entry, step, long } = input;
-  if (!(step > 0) || !(entry > 0)) return null;
-  const snap = (value2) => Number((Math.round(value2 / step) * step).toFixed(10));
-  let stop = snap(input.stop);
-  let target = snap(input.target);
-  if (long) {
-    if (!(stop < entry)) stop = snap(entry - step);
-    if (!(target > entry)) target = snap(entry + step);
-    if (!(stop > 0) || !(stop < entry) || !(target > entry)) return null;
-  } else {
-    if (!(stop > entry)) stop = snap(entry + step);
-    if (!(target < entry)) target = snap(entry - step);
-    if (!(stop > entry) || !(target > 0) || !(target < entry)) return null;
-  }
-  return { stopPrice: stop, targetPrices: [target] };
-}
-async function signedRequest(request, baseUrl3) {
-  const query = request.query ? request.query.replace(/^\?/u, "") : "";
-  const response = await fetch(`${baseUrl3}${request.path}${query ? `?${query}` : ""}`, {
-    method: request.method,
-    headers: request.headers,
-    body: request.body,
-    redirect: "error",
-    // 공개 요청과 달리 사설 요청에는 타임아웃이 없었다. 한 연결이 멈추면 tick 이
-    // 90초 워치독까지 매달려 그 사이 모든 신호 평가가 밀린다.
-    signal: AbortSignal.timeout(CRYPTO_AUTO_PILOT_HTTP_TIMEOUT_MS)
-  });
-  if (!response.ok) throw new Error(`CRYPTO_PILOT_PRIVATE_HTTP_${response.status}`);
-  return response.json();
-}
-async function readCryptoPilotBalances(exchange, credentials, adapters, fxKrwPerUsdt) {
-  try {
-    if (exchange === "upbit") {
-      const rows6 = await signedRequest(adapters.upbitAccounts(credentials), "https://api.upbit.com");
-      if (!Array.isArray(rows6)) return null;
-      const krw = rows6.map((row5) => row5).find((row5) => String(row5.currency).toUpperCase() === "KRW");
-      const available3 = finite62(krw?.balance);
-      if (available3 === null) return null;
-      return { availableKrw: available3, accountValueKrw: available3 };
-    }
-    const payload2 = await signedRequest(adapters.bitgetAccount(credentials), "https://api.bitget.com");
-    const data2 = payload2.data ?? {};
-    const availableUsdt = finite62(data2.available ?? data2.crossedMaxAvailable ?? data2.accountEquity);
-    const equityUsdt = finite62(data2.accountEquity ?? data2.usdtEquity ?? data2.available);
-    if (availableUsdt === null || equityUsdt === null) return null;
-    return { availableKrw: availableUsdt * fxKrwPerUsdt, accountValueKrw: equityUsdt * fxKrwPerUsdt };
-  } catch {
-    return null;
-  }
-}
-var krwPerUsdtCache = null;
-var KRW_PER_USDT_FRESH_MS = 10 * 6e4;
-var KRW_PER_USDT_MAX_STALE_MS = 30 * 6e4;
-async function readKrwPerUsdt() {
-  const now = Date.now();
-  if (krwPerUsdtCache && now - krwPerUsdtCache.atMs < KRW_PER_USDT_FRESH_MS) {
-    return krwPerUsdtCache.rate;
-  }
-  try {
-    const rows6 = await publicJson("https://api.upbit.com/v1/ticker?markets=KRW-USDT");
-    const row5 = Array.isArray(rows6) ? rows6[0] : null;
-    const price = finite62(row5?.trade_price);
-    if (price !== null && price > 0) {
-      krwPerUsdtCache = { rate: price, atMs: now };
-      return price;
-    }
-  } catch {
-  }
-  if (krwPerUsdtCache && now - krwPerUsdtCache.atMs <= KRW_PER_USDT_MAX_STALE_MS) {
-    return krwPerUsdtCache.rate;
-  }
-  return null;
-}
-var recentPlanForSymbol = (plans, symbol2, nowMs) => plans.some((plan) => plan.symbol.toUpperCase() === symbol2.toUpperCase() && pilotAttempted(plan) && nowMs - Date.parse(plan.createdAt) < CRYPTO_AUTO_PILOT_SYMBOL_COOLDOWN_MS);
-var pilotAttempted = (plan) => plan.state !== "APPROVAL_PENDING" && plan.state !== "EXPIRED";
-var kstDayKey3 = (value2) => {
-  const ms = typeof value2 === "number" ? value2 : Date.parse(value2);
-  return new Date(ms + 9 * 60 * 6e4).toISOString().slice(0, 10);
-};
-async function fireCryptoPilotAlert(notify, event2) {
-  if (!notify) return;
-  try {
-    await notify(event2);
-  } catch {
-  }
-}
-function cryptoPilotAlertKindForOrderState(state2) {
-  const normalized = String(state2 ?? "").toUpperCase();
-  if (normalized === "FILLED") return "DONE";
-  if (normalized === "SUBMITTED" || normalized === "ACCEPTED" || normalized === "PARTIALLY_FILLED" || normalized === "CANCEL_REQUESTED") return "ACCEPTED";
-  return "FAILED";
-}
-var CRYPTO_AUTO_PILOT_PLAN_MARKER = "CRYPTO_PILOT_CLOSED_CANDLE_ONLY";
-var plansCreatedToday = (plans, nowMs) => plans.filter((plan) => plan.strategyId === CRYPTO_AUTO_PILOT_STRATEGY_ID && (plan.signalReasons ?? []).includes(CRYPTO_AUTO_PILOT_PLAN_MARKER) && pilotAttempted(plan) && kstDayKey3(plan.createdAt) === kstDayKey3(nowMs)).length;
-async function runCryptoAutoPilotTick(input) {
-  const nowMs = input.nowMs ?? Date.now();
-  const shared = input.readState ? await input.readState() : null;
-  const policy = shared?.policy ?? await input.repository.getPolicy(input.userId);
-  const arm = normalizeCryptoLiveArm(policy?.cryptoLiveArm ?? null, new Date(nowMs));
-  if (!arm || Date.parse(arm.expiresAt) <= nowMs) return { status: "NO_ARM", attempts: [] };
-  if (policy.emergencyStopped || policy.newEntriesStopped || await input.repository.getGlobalEmergencyStop()) {
-    return { status: "STOPPED", reason: "EMERGENCY_OR_NEW_ENTRIES_STOPPED", attempts: [] };
-  }
-  if (policy.mode !== "automatic" || policy.automaticEnabled !== true) {
-    return { status: "STOPPED", reason: "AUTO_RUN_OFF", attempts: [] };
-  }
-  const exitGuard = await runCryptoSpotExitGuard({
-    repository: input.repository,
-    automation: input.automation,
-    execution: input.execution,
-    userId: input.userId,
-    nowMs,
-    price: input.spotPrice,
-    notify: input.notify,
-    readState: input.readState,
-    invalidateState: input.invalidateState
-  });
-  if (exitGuard.status === "EXIT_REQUESTED" || exitGuard.status === "EXIT_FAILED") {
-    input.invalidateState?.();
-    return {
-      status: "ORDERED",
-      reason: `SPOT_EXIT:${exitGuard.exits[0]?.reason ?? "UNKNOWN"}`,
-      attempts: exitGuard.exits.map((row5) => ({
-        lane: `upbit:${row5.symbol}`,
-        outcome: row5.outcome,
-        planId: row5.planId
-      }))
-    };
-  }
-  const plans = shared?.plans ?? await input.repository.listPlans(input.userId);
-  if (plansCreatedToday(plans, nowMs) >= CRYPTO_AUTO_PILOT_MAX_PLANS_PER_DAY) {
-    return { status: "BLOCKED", reason: "CRYPTO_PILOT_DAILY_PLAN_LIMIT", attempts: [] };
-  }
-  const attempts = [];
-  const readCandles = input.candles ?? (async (lane) => lane.exchange === "upbit" ? readUpbitCandles(lane.symbol) : readBitgetCandles(lane.symbol));
-  for (const lane of input.universe ?? DEFAULT_CRYPTO_PILOT_UNIVERSE) {
-    const label = `${lane.exchange}:${lane.symbol}`;
-    if (recentPlanForSymbol(plans, lane.symbol, nowMs)) {
-      attempts.push({ lane: label, outcome: "SKIPPED_COOLDOWN" });
-      continue;
-    }
-    let signal = null;
-    try {
-      signal = cryptoPilotSignal(await readCandles(lane), lane.exchange === "bitget");
-    } catch (error) {
-      attempts.push({ lane: label, outcome: `CANDLE_ERROR:${error instanceof Error ? error.message.split(":")[0] : "UNKNOWN"}` });
-      continue;
-    }
-    if (!signal) {
-      attempts.push({ lane: label, outcome: "NO_SIGNAL" });
-      continue;
-    }
-    if (!input.balances) {
-      attempts.push({ lane: label, outcome: "BALANCE_PROVIDER_MISSING" });
-      continue;
-    }
-    const balances = await input.balances(lane, lane.symbol);
-    if (!balances) {
-      attempts.push({ lane: label, outcome: "BALANCE_UNAVAILABLE" });
-      continue;
-    }
-    const orderKrw = Math.min(CRYPTO_AUTO_PILOT_ORDER_KRW, arm.maximumOrderKrw);
-    let quantity3;
-    let protection = {
-      stopPrice: signal.stopPrice,
-      targetPrices: signal.targetPrices
-    };
-    if (lane.exchange === "upbit") {
-      quantity3 = Number((orderKrw / signal.entry).toFixed(8));
-    } else {
-      const rules2 = input.contractRules ? await input.contractRules(lane.symbol) : null;
-      const sized = cryptoPilotBitgetQuantity({
-        entry: signal.entry,
-        orderKrw,
-        krwPerUsdt: input.krwPerUsdt ?? null,
-        rules: rules2
-      });
-      if (sized === null) {
-        attempts.push({ lane: label, outcome: "SIZED_BELOW_MINIMUM" });
-        continue;
-      }
-      quantity3 = sized;
-      const snapped = snapProtectionPrices({
-        entry: signal.entry,
-        stop: signal.stopPrice,
-        target: signal.targetPrices.at(-1) ?? signal.entry,
-        step: rules2?.priceStep ?? 0,
-        long: signal.side !== "short"
-      });
-      if (!snapped) {
-        attempts.push({ lane: label, outcome: "PROTECTION_PRICE_STEP_UNAVAILABLE" });
-        continue;
-      }
-      protection = snapped;
-    }
-    const planInput = {
-      exchange: lane.exchange,
-      accountMode: "live",
-      market: lane.exchange === "upbit" ? "KRW" : "USDT-FUTURES",
-      strategyId: CRYPTO_AUTO_PILOT_STRATEGY_ID,
-      signalId: `crypto-pilot-${lane.exchange}-${Date.now()}`,
-      symbol: lane.symbol,
-      side: signal.side,
-      orderType: "market",
-      quantity: lane.exchange === "upbit" ? Number(quantity3.toFixed(8)) : quantity3,
-      quoteAmount: lane.exchange === "upbit" ? orderKrw : null,
-      estimatedKrw: orderKrw,
-      // 진입가를 남겨야 보호주문(손절<진입<익절) 방향 검증과 화면 표시가 실제값을 쓴다.
-      entryPrice: signal.entry,
-      limitPrice: null,
-      stopPrice: protection.stopPrice,
-      targetPrices: protection.targetPrices,
-      splitRatios: [1],
-      leverage: lane.exchange === "bitget" ? 3 : null,
-      marginMode: lane.exchange === "bitget" ? "isolated" : null,
-      reduceOnly: false,
-      executionMode: "automatic",
-      estimatedSlippagePercent: 0.05,
-      averageSpreadPercent: 0.1,
-      signalReasons: [...signal.reasons, "CRYPTO_PILOT_CLOSED_CANDLE_ONLY"],
-      marketSnapshot: {
-        observedAt: new Date(nowMs).toISOString(),
-        currentPrice: signal.entry,
-        dataDelayMs: 3e3,
-        oneMinuteMovePercent: 0,
-        spreadPercent: 0.1,
-        orderbookGapPercent: 0.1,
-        halted: false,
-        availableBalance: balances.availableKrw,
-        accountValueKrw: balances.accountValueKrw,
-        dailyPnlPercent: 0,
-        assetExposurePercent: 0,
-        openPositionCount: 0,
-        dailyOrderCount: 0,
-        consecutiveLosses: 0,
-        signalState: "entry_ready"
-      }
-    };
-    try {
-      const created = await input.automation.createPlan(input.userId, planInput, policy, false);
-      if (!created.plan) {
-        attempts.push({ lane: label, outcome: "PLAN_BLOCKED", blockCodes: created.decision.blockCodes });
-        await fireCryptoPilotAlert(input.notify, {
-          kind: "FAILED",
-          lane: lane.exchange === "upbit" ? "spot" : "futures",
-          action: "ENTRY",
-          symbol: lane.symbol,
-          side: signal.side === "short" ? "short" : "long",
-          price: signal.entry,
-          quantity: quantity3,
-          amountKrw: orderKrw,
-          reason: (created.decision.blockCodes ?? []).join(",") || "PLAN_BLOCKED",
-          atMs: nowMs
-        });
-        continue;
-      }
-      const plan = created.duplicate || created.plan.state !== "APPROVAL_PENDING" ? created.plan : await input.automation.beginAutomaticPlan(input.userId, created.plan.id);
-      if (plan.state !== "SUBMITTED") {
-        attempts.push({ lane: label, outcome: `PLAN_STATE_${plan.state}`, planId: plan.id });
-        await fireCryptoPilotAlert(input.notify, {
-          kind: "FAILED",
-          lane: lane.exchange === "upbit" ? "spot" : "futures",
-          action: "ENTRY",
-          symbol: lane.symbol,
-          side: signal.side === "short" ? "short" : "long",
-          price: signal.entry,
-          quantity: quantity3,
-          amountKrw: orderKrw,
-          reason: `PLAN_STATE_${plan.state}`,
-          planId: plan.id,
-          atMs: nowMs
-        });
-        continue;
-      }
-      const { order } = await input.automation.createOrder(input.userId, plan);
-      const executed = await input.execution.execute(input.userId, plan, order);
-      attempts.push({ lane: label, outcome: `EXECUTED_${executed.state}`, planId: plan.id });
-      await fireCryptoPilotAlert(input.notify, {
-        kind: cryptoPilotAlertKindForOrderState(executed.state),
-        lane: lane.exchange === "upbit" ? "spot" : "futures",
-        action: "ENTRY",
-        symbol: lane.symbol,
-        side: signal.side === "short" ? "short" : "long",
-        price: signal.entry,
-        quantity: quantity3,
-        amountKrw: orderKrw,
-        // 실패/결과불명 알림에는 원인 1줄이 반드시 들어간다.
-        reason: executed.state === "FILLED" ? null : executed.lastErrorCode ?? `ORDER_STATE_${executed.state}`,
-        planId: plan.id,
-        atMs: nowMs
-      });
-      return { status: "ORDERED", attempts };
-    } catch (error) {
-      const code = error instanceof Error ? error.message.split(":")[0] : "UNKNOWN";
-      attempts.push({ lane: label, outcome: `ERROR:${code}` });
-      await fireCryptoPilotAlert(input.notify, {
-        kind: "FAILED",
-        lane: lane.exchange === "upbit" ? "spot" : "futures",
-        action: "ENTRY",
-        symbol: lane.symbol,
-        side: signal.side === "short" ? "short" : "long",
-        price: signal.entry,
-        quantity: quantity3,
-        amountKrw: orderKrw,
-        reason: code,
-        atMs: nowMs
-      });
-    }
-  }
-  return { status: attempts.some((row5) => row5.outcome.startsWith("ERROR")) ? "BLOCKED" : "NO_SIGNAL", attempts };
-}
-function createSingleFlightGuard(input) {
-  const clock = input.now ?? Date.now;
-  let active = false;
-  let startedAt = 0;
-  let attempt = 0;
-  let lastSkipLogAt = -Infinity;
-  const staleLockMs = input.timeoutMs * 2;
-  const invoke = async () => {
-    if (active) {
-      const elapsed = clock() - startedAt;
-      if (elapsed < staleLockMs) {
-        const interval = input.skipLogIntervalMs ?? 0;
-        if (interval <= 0 || clock() - lastSkipLogAt >= interval) {
-          lastSkipLogAt = clock();
-          input.log(input.skipMessage ?? `${input.label} skipped`, {
-            reason: "STILL_RUNNING",
-            elapsedMs: elapsed
-          });
-        }
-        return;
-      }
-      input.log(input.abortedMessage ?? `${input.label} hung aborted`, {
-        kind: input.label,
-        elapsedMs: elapsed,
-        code: "CRYPTO_AUTO_PILOT_HUNG_ABORTED",
-        budgetMs: input.timeoutMs
-      });
-      active = false;
-    }
-    active = true;
-    startedAt = clock();
-    const current = ++attempt;
-    try {
-      await input.run();
-    } catch (error) {
-      input.log(input.failedMessage ?? `${input.label} failed`, {
-        error: error instanceof Error ? error.message.split(":")[0] : "UNKNOWN"
-      });
-    } finally {
-      if (attempt === current) active = false;
-    }
-  };
-  return { invoke, isActive: () => active };
-}
-async function startCryptoAutoPilot(input) {
-  const log = input.log ?? ((message, detail) => console.log(
-    `[crypto-auto-pilot] ${message}`,
-    detail ? JSON.stringify(detail) : ""
-  ));
-  const { createServiceRoleTradingRepository: createServiceRoleTradingRepository2 } = await Promise.resolve().then(() => (init_trade_automation_repository(), trade_automation_repository_exports));
-  const {
-    prepareUpbitAccounts: prepareUpbitAccounts2,
-    prepareBitgetAccount: prepareBitgetAccount2
-  } = await Promise.resolve().then(() => (init_trade_exchange_adapters_service(), trade_exchange_adapters_service_exports));
-  const { decryptTradingCredentials: decryptTradingCredentials2 } = await Promise.resolve().then(() => (init_trade_credential_vault_service(), trade_credential_vault_service_exports));
-  const notify = async (event2) => {
-    const { deliverCryptoPilotAlert: deliverCryptoPilotAlert2 } = await Promise.resolve().then(() => (init_crypto_pilot_alert_service(), crypto_pilot_alert_service_exports));
-    const result2 = await deliverCryptoPilotAlert2(event2);
-    if (!result2.ok) {
-      log("ALERT_NOT_SENT", {
-        kind: event2.kind,
-        lane: event2.lane,
-        symbol: event2.symbol,
-        skipped: result2.skipped ?? null,
-        errorCode: result2.errorCode ?? null
-      });
-    }
-  };
-  const stateReaders = /* @__PURE__ */ new Map();
-  const stateReaderFor = (userId, repository) => {
-    const existing = stateReaders.get(userId);
-    if (existing) return existing;
-    const created = createCryptoPilotStateReader({ repository, userId });
-    stateReaders.set(userId, created);
-    return created;
-  };
-  const runTickOnce = async () => {
-    const fx = await readKrwPerUsdt();
-    for (const userId of input.userIds) {
-      try {
-        const repository = input.repositoryFor?.(userId) ?? createServiceRoleTradingRepository2(userId);
-        const automation = new TradeAutomationService(repository);
-        const execution = new TradeExecutionService(repository);
-        const state2 = stateReaderFor(userId, repository);
-        const result2 = await runCryptoAutoPilotTick({
-          repository,
-          automation,
-          execution,
-          userId,
-          readState: state2.read,
-          invalidateState: state2.invalidate,
-          spotPrice: async (symbol2) => {
-            const ticker = await readUpbitPrice(symbol2);
-            if (ticker !== null) return ticker;
-            try {
-              const candles = await readUpbitCandles(symbol2);
-              return candles.at(-1)?.close ?? null;
-            } catch {
-              return null;
-            }
-          },
-          // 레인 단위 상한: 공급자 지연이 누적돼 tick 전체가 타임아웃되는 것을 막는다.
-          candles: async (lane) => withTimeout(
-            lane.exchange === "upbit" ? readUpbitCandles(lane.symbol) : readBitgetCandles(lane.symbol),
-            CRYPTO_AUTO_PILOT_LANE_TIMEOUT_MS,
-            "CRYPTO_PILOT_LANE_TIMEOUT"
-          ),
-          balances: async (lane) => {
-            if (lane.exchange === "bitget" && fx === null) return null;
-            const connection = await repository.getConnection(userId, lane.exchange);
-            if (!connection?.encryptedCredentials) return null;
-            const credentials = decryptTradingCredentials2(connection.encryptedCredentials);
-            return readCryptoPilotBalances(
-              lane.exchange,
-              credentials,
-              {
-                upbitAccounts: (value2) => prepareUpbitAccounts2(value2),
-                bitgetAccount: (value2) => prepareBitgetAccount2(value2)
-              },
-              fx ?? 1
-            );
-          },
-          krwPerUsdt: fx,
-          contractRules: readBitgetContractRules,
-          notify
-        });
-        if (result2.status === "ORDERED") state2.invalidate();
-        if (result2.status !== "NO_ARM") log(result2.status, { userId: userId.slice(0, 8), result: result2 });
-      } catch (error) {
-        log("tick failed", {
-          userId: userId.slice(0, 8),
-          error: error instanceof Error ? error.message.split(":")[0] : "UNKNOWN"
-        });
-      }
-    }
-  };
-  const tickTimeoutMs = Number.isFinite(input.tickTimeoutMs) && Number(input.tickTimeoutMs) > 0 ? Number(input.tickTimeoutMs) : CRYPTO_AUTO_PILOT_TICK_TIMEOUT_MS;
-  const tickGuard = createSingleFlightGuard({
-    label: "tick",
-    timeoutMs: tickTimeoutMs,
-    log,
-    run: runTickOnce,
-    skipMessage: "tick skipped",
-    failedMessage: "tick failed",
-    abortedMessage: "tick hung aborted"
-  });
-  const tick = () => tickGuard.invoke();
-  await tick();
-  const timer2 = setInterval(tick, input.intervalMs ?? CRYPTO_AUTO_PILOT_INTERVAL_MS);
-  timer2.unref?.();
-  let exitTicks = 0;
-  const exitBody = async () => {
-    for (const userId of input.userIds) {
-      try {
-        const repository = input.repositoryFor?.(userId) ?? createServiceRoleTradingRepository2(userId);
-        const automation = new TradeAutomationService(repository);
-        const execution = new TradeExecutionService(repository);
-        const state2 = stateReaderFor(userId, repository);
-        const result2 = await runCryptoSpotExitGuard({
-          repository,
-          automation,
-          execution,
-          userId,
-          readState: state2.read,
-          invalidateState: state2.invalidate,
-          price: async (symbol2) => {
-            const ticker = await readUpbitPrice(symbol2);
-            if (ticker !== null) return ticker;
-            try {
-              const candles = await readUpbitCandles(symbol2);
-              return candles.at(-1)?.close ?? null;
-            } catch {
-              return null;
-            }
-          },
-          notify
-        });
-        if (result2.status === "EXIT_REQUESTED" || result2.status === "EXIT_FAILED") {
-          log(result2.status === "EXIT_FAILED" ? "SPOT_EXIT_FAILED" : "SPOT_EXIT_REQUESTED", {
-            userId: userId.slice(0, 8),
-            exits: result2.exits
-          });
-        } else if (exitTicks % 20 === 0) {
-          log("SPOT_EXIT_WATCH", { userId: userId.slice(0, 8), status: result2.status, ticks: exitTicks });
-        }
-      } catch (error) {
-        log("exit tick failed", {
-          userId: userId.slice(0, 8),
-          error: error instanceof Error ? error.message.split(":")[0] : "UNKNOWN"
-        });
-      }
-    }
-  };
-  const exitGuard = createSingleFlightGuard({
-    label: "exit",
-    timeoutMs: tickTimeoutMs,
-    log,
-    run: exitBody,
-    skipMessage: "exit tick skipped",
-    failedMessage: "exit tick failed",
-    abortedMessage: "exit tick hung aborted",
-    skipLogIntervalMs: 5 * 6e4
-  });
-  const exitTick = () => exitGuard.invoke();
-  const exitIntervalMs = input.exitIntervalMs ?? CRYPTO_AUTO_PILOT_EXIT_INTERVAL_MS;
-  const exitTimer = setInterval(() => {
-    exitTicks += 1;
-    void exitTick();
-  }, exitIntervalMs);
-  exitTimer.unref?.();
-  log("spot exit guard started", { intervalMs: exitIntervalMs });
-  void exitTick();
-  return timer2;
-}
-function createCryptoPilotStateReader(input) {
-  const ttlMs = input.ttlMs ?? CRYPTO_AUTO_PILOT_STATE_CACHE_TTL_MS;
-  const timeoutMs = input.timeoutMs ?? CRYPTO_AUTO_PILOT_EXIT_STATE_TIMEOUT_MS;
-  const clock = input.now ?? Date.now;
-  let cached2 = null;
-  let inflight = null;
-  const read = async () => {
-    if (cached2 && ttlMs > 0 && clock() - cached2.atMs < ttlMs) return cached2.value;
-    if (inflight) return inflight;
-    const request = (async () => {
-      const [plans, orders, policy] = await Promise.all([
-        withTimeout(input.repository.listPlans(input.userId), timeoutMs, "CRYPTO_PILOT_EXIT_STATE_TIMEOUT"),
-        withTimeout(input.repository.listOrders(input.userId), timeoutMs, "CRYPTO_PILOT_EXIT_STATE_TIMEOUT"),
-        withTimeout(input.repository.getPolicy(input.userId), timeoutMs, "CRYPTO_PILOT_EXIT_STATE_TIMEOUT")
-      ]);
-      const value2 = { plans, orders, policy };
-      cached2 = { atMs: clock(), value: value2 };
-      return value2;
-    })();
-    inflight = request;
-    try {
-      return await request;
-    } finally {
-      if (inflight === request) inflight = null;
-    }
-  };
-  return {
-    read,
-    peek: () => cached2?.value ?? null,
-    invalidate: () => {
-      cached2 = null;
-    }
-  };
-}
-async function runCryptoSpotExitGuard(input) {
-  const nowMs = input.nowMs ?? Date.now();
-  const { plans, orders, policy } = input.readState ? await input.readState() : await (async () => {
-    const [plans2, orders2, policy2] = await Promise.all([
-      withTimeout(input.repository.listPlans(input.userId), CRYPTO_AUTO_PILOT_EXIT_STATE_TIMEOUT_MS, "CRYPTO_PILOT_EXIT_STATE_TIMEOUT"),
-      withTimeout(input.repository.listOrders(input.userId), CRYPTO_AUTO_PILOT_EXIT_STATE_TIMEOUT_MS, "CRYPTO_PILOT_EXIT_STATE_TIMEOUT"),
-      withTimeout(input.repository.getPolicy(input.userId), CRYPTO_AUTO_PILOT_EXIT_STATE_TIMEOUT_MS, "CRYPTO_PILOT_EXIT_STATE_TIMEOUT")
-    ]);
-    return { plans: plans2, orders: orders2, policy: policy2 };
-  })();
-  const pilotPlans = plans.filter((plan) => plan.strategyId === CRYPTO_AUTO_PILOT_STRATEGY_ID && (plan.signalReasons ?? []).includes(CRYPTO_AUTO_PILOT_PLAN_MARKER) && plan.exchange === "upbit" && plan.accountMode === "live" && plan.side === "buy" && plan.reduceOnly !== true);
-  const exits = [];
-  let openCount = 0;
-  const lastPriceBySymbol = /* @__PURE__ */ new Map();
-  if (input.price) {
-    const symbols = [...new Set(pilotPlans.map((plan) => plan.symbol))];
-    await Promise.all(symbols.map(async (symbol2) => {
-      try {
-        lastPriceBySymbol.set(symbol2, await withTimeout(
-          Promise.resolve(input.price(symbol2)),
-          CRYPTO_AUTO_PILOT_LANE_TIMEOUT_MS,
-          "CRYPTO_PILOT_EXIT_PRICE_TIMEOUT"
-        ));
-      } catch {
-        lastPriceBySymbol.set(symbol2, null);
-      }
-    }));
-  }
-  for (const plan of pilotPlans) {
-    const entry = orders.find((order) => order.planId === plan.id && order.state === "FILLED" && order.filledQuantity > 0);
-    if (!entry) continue;
-    const exitPlanExists = (candidate) => candidate.strategyId === CRYPTO_AUTO_PILOT_STRATEGY_ID && candidate.reduceOnly === true && candidate.symbol.toUpperCase() === plan.symbol.toUpperCase() && Date.parse(candidate.createdAt) > Date.parse(entry.createdAt);
-    const lastExitPlan = plans.filter(exitPlanExists).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
-    if (lastExitPlan) {
-      const exitCompleted = orders.some((order) => order.planId === lastExitPlan.id && order.state !== "REJECTED");
-      const retryDue = nowMs - Date.parse(lastExitPlan.createdAt) >= EXIT_RETRY_INTERVAL_MS;
-      if (exitCompleted || !retryDue) continue;
-    }
-    openCount += 1;
-    const last3 = lastPriceBySymbol.get(plan.symbol) ?? null;
-    if (last3 === null || !Number.isFinite(last3) || last3 <= 0) {
-      exits.push({
-        symbol: plan.symbol,
-        side: "sell",
-        reason: "PRICE_UNAVAILABLE",
-        quantity: entry.filledQuantity,
-        outcome: "SKIPPED"
-      });
-      continue;
-    }
-    const exitNotionalKrw = entry.filledQuantity * last3;
-    if (exitNotionalKrw < UPBIT_MINIMUM_ORDER_KRW) {
-      exits.push({
-        symbol: plan.symbol,
-        side: "sell",
-        reason: "BELOW_EXCHANGE_MINIMUM",
-        quantity: entry.filledQuantity,
-        outcome: "SKIPPED"
-      });
-      continue;
-    }
-    const stop = Number(plan.stopPrice);
-    const target = Number(plan.targetPrices.at(-1));
-    const reason = Number.isFinite(stop) && last3 <= stop ? "CRYPTO_PILOT_STOP_LOSS" : Number.isFinite(target) && target > 0 && last3 >= target ? "CRYPTO_PILOT_TAKE_PROFIT" : null;
-    if (!reason) {
-      exits.push({
-        symbol: plan.symbol,
-        side: "sell",
-        reason: "WITHIN_RANGE",
-        quantity: entry.filledQuantity,
-        outcome: "HELD"
-      });
-      continue;
-    }
-    const exitInput = {
-      exchange: "upbit",
-      accountMode: "live",
-      market: "KRW",
-      strategyId: CRYPTO_AUTO_PILOT_STRATEGY_ID,
-      signalId: `crypto-pilot-exit-${plan.symbol}-${Date.now()}`,
-      symbol: plan.symbol,
-      side: "sell",
-      orderType: "market",
-      quantity: entry.filledQuantity,
-      quoteAmount: null,
-      estimatedKrw: Math.max(1, Math.round(entry.filledQuantity * last3)),
-      stopPrice: last3,
-      targetPrices: [],
-      splitRatios: [1],
-      leverage: null,
-      marginMode: null,
-      reduceOnly: true,
-      executionMode: "automatic",
-      estimatedSlippagePercent: 0.05,
-      averageSpreadPercent: 0.1,
-      // 자동 청산은 "어느 진입 포지션을 줄이는가"를 계보로 증명해야 한다
-      // (execution.beginSubmissionIntent → assertAutomaticLivePositionIsolation).
-      // 이 사유가 없으면 매도가 BACKGROUND_LIVE_CANONICAL_EXIT_OWNERSHIP_REQUIRED 로
-      // 거부되어 현물 자동청산이 영원히 실행되지 않는다.
-      signalReasons: [reason, "CRYPTO_PILOT_SPOT_EXIT_GUARD", `AUTO_EXIT_ENTRY_PLAN:${plan.id}`],
-      marketSnapshot: {
-        observedAt: new Date(nowMs).toISOString(),
-        dataDelayMs: 3e3,
-        oneMinuteMovePercent: 0,
-        spreadPercent: 0.1,
-        orderbookGapPercent: 0.1,
-        halted: false,
-        availableBalance: 0,
-        accountValueKrw: 0,
-        dailyPnlPercent: 0,
-        assetExposurePercent: 0,
-        openPositionCount: 0,
-        dailyOrderCount: 0,
-        consecutiveLosses: 0,
-        signalState: "entry_ready"
-      }
-    };
-    try {
-      const created = await input.automation.createPlan(input.userId, exitInput, policy, false);
-      if (created.plan) input.invalidateState?.();
-      if (!created.plan) {
-        const codes = (created.decision.blockCodes ?? []).join(",") || "PLAN_BLOCKED";
-        exits.push({
-          symbol: plan.symbol,
-          side: "sell",
-          reason,
-          quantity: entry.filledQuantity,
-          outcome: `PLAN_BLOCKED:${codes}`
-        });
-        await fireCryptoPilotAlert(input.notify, {
-          kind: "FAILED",
-          lane: "spot",
-          action: "EXIT",
-          symbol: plan.symbol,
-          price: last3,
-          quantity: entry.filledQuantity,
-          reason: `${reason}:${codes}`,
-          planId: plan.id,
-          atMs: nowMs
-        });
-        continue;
-      }
-      const submitted = created.plan.state === "APPROVAL_PENDING" ? await input.automation.beginAutomaticPlan(input.userId, created.plan.id) : created.plan;
-      if (submitted.state !== "SUBMITTED") {
-        exits.push({
-          symbol: plan.symbol,
-          side: "sell",
-          reason,
-          quantity: entry.filledQuantity,
-          outcome: `PLAN_STATE_${submitted.state}`,
-          planId: submitted.id
-        });
-        await fireCryptoPilotAlert(input.notify, {
-          kind: "FAILED",
-          lane: "spot",
-          action: "EXIT",
-          symbol: plan.symbol,
-          price: last3,
-          quantity: entry.filledQuantity,
-          reason: `${reason}:PLAN_STATE_${submitted.state}`,
-          planId: submitted.id,
-          atMs: nowMs
-        });
-        continue;
-      }
-      const { order } = await input.automation.createOrder(input.userId, submitted);
-      const executed = await input.execution.execute(input.userId, submitted, order);
-      input.invalidateState?.();
-      exits.push({
-        symbol: plan.symbol,
-        side: "sell",
-        reason,
-        quantity: entry.filledQuantity,
-        outcome: `EXECUTED_${executed.state}`,
-        planId: submitted.id
-      });
-      await fireCryptoPilotAlert(input.notify, {
-        kind: cryptoPilotAlertKindForOrderState(executed.state),
-        lane: "spot",
-        action: "EXIT",
-        symbol: plan.symbol,
-        price: last3,
-        quantity: entry.filledQuantity,
-        reason: executed.state === "FILLED" ? reason : `${reason}:${executed.lastErrorCode ?? `ORDER_STATE_${executed.state}`}`,
-        planId: submitted.id,
-        atMs: nowMs
-      });
-      return { status: "EXIT_REQUESTED", exits };
-    } catch (error) {
-      const code = error instanceof Error ? error.message.split(":")[0] : "UNKNOWN";
-      exits.push({
-        symbol: plan.symbol,
-        side: "sell",
-        reason,
-        quantity: entry.filledQuantity,
-        outcome: `ERROR:${code}`
-      });
-      await fireCryptoPilotAlert(input.notify, {
-        kind: "FAILED",
-        lane: "spot",
-        action: "EXIT",
-        symbol: plan.symbol,
-        price: last3,
-        quantity: entry.filledQuantity,
-        reason: `${reason}:${code}`,
-        planId: plan.id,
-        atMs: nowMs
-      });
-      return { status: "EXIT_FAILED", exits };
-    }
-  }
-  if (openCount === 0) return { status: "NO_OPEN_POSITION", exits };
-  return { status: exits.some((row5) => row5.outcome === "HELD") ? "HELD" : "NO_OPEN_POSITION", exits };
 }
 
 // src/services/telegram-intelligence-worker.service.ts

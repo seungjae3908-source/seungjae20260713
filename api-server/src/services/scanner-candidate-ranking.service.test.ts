@@ -205,3 +205,17 @@ test('discovery accepts futures shorts but rejects stock shorts neutral and stal
   assert.deepEqual(discovery.cards.map((item) => item.symbol), ['FUTURES_SHORT']);
   assert.equal(discovery.cards[0].direction, 'SHORT');
 });
+
+test('without backtests ranking score stays on a 0-100 scale and follows live signal score', () => {
+  const result = rankScannerCandidates({
+    cards: [card('LOW', 60), card('HIGH', 88), card('MID', 75)],
+    market: 'KR',
+    strategy: 'swing',
+  });
+  assert.deepEqual(result.cards.map((item) => item.symbol), ['HIGH', 'MID', 'LOW']);
+  assert.deepEqual(result.cards.map((item) => item.candidateRanking?.rank), [1, 2, 3]);
+  for (const item of result.cards) {
+    const score = item.candidateRanking?.score ?? 0;
+    assert.ok(score > 40 && score <= 100, `ranking score must be on 0-100 scale, got ${score}`);
+  }
+});
