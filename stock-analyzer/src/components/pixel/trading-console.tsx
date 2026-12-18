@@ -2947,6 +2947,8 @@ type GridModeView = {
     tradesToday: number;
     marginRatioPercent: number | null;
     unrealizedPnlUsdt: number;
+    consecutiveLosses?: number;
+    cooldownUntil?: string | null;
   };
   positions: {
     id: string;
@@ -2973,6 +2975,7 @@ type GridStatusView = {
   message?: string;
   at?: string;
   warnings?: string[];
+  lastPrice?: number | null;
   live?: { enabled: boolean; blockReason: string | null };
   engine?: { paused: boolean; pausedAt: string | null; emergencyStoppedAt: string | null; emergencyReason: string | null };
   config?: {
@@ -3001,25 +3004,65 @@ function FuturesGridPositions() {
       }
       return payload;
     },
-    refetchInterval: 15_000,
+    // 실시간 현황 — 5초마다 자동 갱신한다.
+    refetchInterval: 5_000,
     retry: false,
   });
   const status = gridQuery.data ?? null;
   const fmtUsdt = (value: number | null | undefined) => value == null || !Number.isFinite(value) ? '—' : `${value >= 0 ? '' : '-'}${Math.abs(value).toFixed(2)} USDT`;
   const fmtPct = (value: number | null | undefined) => value == null || !Number.isFinite(value) ? '—' : `${value >= 0 ? '+' : ''}${value.toFixed(2)}%`;
+  const fmtNum = (value: number | null | undefined, digits = 2) => value == null || !Number.isFinite(value) ? '—' : value.toLocaleString('ko-KR', { maximumFractionDigits: digits, minimumFractionDigits: digits });
+  const clock = (iso: string | null | undefined) => {
+    if (!iso) return '—';
+    const ms = Date.parse(iso);
+    if (!Number.isFinite(ms)) return '—';
+    return new Date(ms).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  };
+
+  const StatCell = ({ label, value, tone }: { label: string; value: string; tone?: string }) => (
+    <div style={{ border: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt, padding: '4px 5px', textAlign: 'center', minWidth: 0 }}>
+      <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 8.5, letterSpacing: '0.03em', color: PIXEL.textMuted, whiteSpace: 'nowrap' }}>{label}</p>
+      <p style={{ margin: '1px 0 0', fontFamily: PIXEL_MONO, fontSize: 10.5, fontWeight: 700, color: tone ?? PIXEL.text, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{value}</p>
+    </div>
+  );
 
   const renderSide = (mode: 'live' | 'paper') => {
     const view = status?.modes?.[mode];
+    const summary = view?.summary;
     const label = mode === 'live' ? '실거래' : '모의매매';
     const positions = view?.positions ?? [];
+    const paused = Boolean(status?.engine?.paused);
+    const statusLabel = mode === 'live'
+      ? (status?.live?.enabled ? '실거래 ON' : `실거래 차단 · ${status?.live?.blockReason ?? '사유 없음'}`)
+      : (status ? (paused ? '일시정지' : '실시간 작동 중') : '조회 중');
+    const statusTone = mode === 'live'
+      ? (status?.live?.enabled ? PIXEL.green : PIXEL.gold)
+      : (paused ? PIXEL.gold : PIXEL.green);
+    const unrealizedTone = (summary?.unrealizedPnlUsdt ?? 0) > 0 ? PIXEL.green : (summary?.unrealizedPnlUsdt ?? 0) < 0 ? PIXEL.red : PIXEL.text;
+    const realizedTone = (summary?.realizedPnlTodayUsdt ?? 0) > 0 ? PIXEL.green : (summary?.realizedPnlTodayUsdt ?? 0) < 0 ? PIXEL.red : PIXEL.text;
     return (
       <div data-testid={`grid-positions-${mode}`} style={{ minWidth: 0, border: `1px solid ${PIXEL.line}`, background: PIXEL.bg, padding: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, justifyContent: 'center', flexWrap: 'wrap', textAlign: 'center' }}>
-          <strong style={{ fontFamily: PIXEL_MONO, fontSize: 11, color: PIXEL.gold }}>{label}</strong>
-          <span style={{ fontFamily: PIXEL_MONO, fontSize: 9.5, color: PIXEL.textMuted }}>
-            {mode === 'live' && status?.live && !status.live.enabled ? `차단 · ${status.live.blockReason ?? '사유 없음'}` : `${positions.length}개`}
+          <strong style={{ fontFamily: PIXEL_MONO, fontSize: 11, color: PIXEL.gold }}>{label} 실시간 현황</strong>
+          <span data-testid={`grid-status-${mode}`} style={{ fontFamily: PIXEL_MONO, fontSize: 9.5, color: statusTone }}>
+            {statusLabel}
           </span>
         </div>
+        {summary ? (
+          <div data-testid={`grid-summary-${mode}`} style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 4 }}>
+            <StatCell label="운용자산" value={fmtUsdt(summary.equityUsdt)} />
+            <StatCell label="사용 증거금" value={fmtUsdt(summary.usedMarginUsdt)} />
+            <StatCell label="증거금 비율" value={summary.marginRatioPercent == null ? '—' : `${fmtNum(summary.marginRatioPercent)}%`} />
+            <StatCell label="미실현 손익" value={fmtUsdt(summary.unrealizedPnlUsdt)} tone={unrealizedTone} />
+            <StatCell label="오늘 실현 손익" value={fmtUsdt(summary.realizedPnlTodayUsdt)} tone={realizedTone} />
+            <StatCell label="오늘 거래" value={`${summary.tradesToday}건`} />
+          </div>
+        ) : null}
+        {summary && (summary.consecutiveLosses != null && summary.consecutiveLosses > 0) ? (
+          <p style={{ margin: 0, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 9.5, color: PIXEL.gold }}>
+            연속 손실 {summary.consecutiveLosses}회{summary.cooldownUntil ? ` · 쿨다운 ${clock(summary.cooldownUntil)}까지` : ''}
+          </p>
+        ) : null}
         {positions.length === 0 ? (
           <p data-testid={`grid-positions-${mode}-empty`} style={{ margin: 0, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
             보유 포지션 없음
@@ -3042,17 +3085,27 @@ function FuturesGridPositions() {
     );
   };
 
+  const pipeline = status?.pipeline ?? null;
   return (
     <section data-testid="grid-positions-panel" style={{ minWidth: 0, border: `1px solid ${PIXEL.line}`, background: PIXEL.shell, padding: 8, display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, textAlign: 'center' }}>
-        <span style={{ fontFamily: PIXEL_SANS, fontSize: 12, fontWeight: 800, color: PIXEL.text }}>보유포지션</span>
+        <span style={{ fontFamily: PIXEL_SANS, fontSize: 12, fontWeight: 800, color: PIXEL.text }}>보유포지션 · 실시간 현황</span>
         <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
           {status?.config ? `${status.config.symbol} · AI 판단 기반` : '조회 중'}
-          {status?.engine?.paused ? ' · 정지' : status ? ' · 작동 중' : ''}
+          {status?.lastPrice != null ? ` · 현재가 ${fmtNum(status.lastPrice)}` : ''}
+          {status?.engine?.paused ? ' · 일시정지' : status ? ' · 작동 중' : ''}
+          {status?.at ? ` · 갱신 ${clock(status.at)}` : ''}
         </span>
+        {pipeline ? (
+          <span style={{ fontFamily: PIXEL_MONO, fontSize: 9.5, color: PIXEL.textMuted }}>
+            AI 판정 {pipeline.final_decision}
+            {pipeline.confidence != null ? ` · 확신도 ${pipeline.confidence}%` : ''}
+            {pipeline.completed_at ? ` · ${clock(pipeline.completed_at)}` : ''}
+          </span>
+        ) : null}
       </div>
       {gridQuery.isError && !status ? (
-        <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.red }}>보유 포지션을 불러오지 못했습니다.</p>
+        <p style={{ margin: 0, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.red }}>실시간 현황을 불러오지 못했습니다.</p>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 8 }}>
           {renderSide('live')}
