@@ -35,16 +35,17 @@ function openLong(overrides: Partial<Parameters<typeof openGridPosition>[0]> = {
   return opened.position;
 }
 
-test('기본 설정(10배 최적): 1회 필요증거금 25 USDT와 4칸 분할 증거금', () => {
+test('기본 설정(10배 최적·안전): 1회 필요증거금 16.67 USDT와 4칸 분할 증거금', () => {
   assert.equal(DEFAULT_WEB_GRID_CONFIG.leverageMin, 10);
   assert.equal(DEFAULT_WEB_GRID_CONFIG.leverageMax, 10);
   assert.equal(DEFAULT_WEB_GRID_CONFIG.tpMarginPct, 40);
   assert.equal(DEFAULT_WEB_GRID_CONFIG.slMarginPct, 12);
   assert.equal(DEFAULT_WEB_GRID_CONFIG.maxSlots, 4);
   assert.equal(DEFAULT_WEB_GRID_CONFIG.entryAtrMinPct, 0.5);
-  assert.equal(DEFAULT_WEB_GRID_CONFIG.riskPerTradePct, 3);
+  assert.equal(DEFAULT_WEB_GRID_CONFIG.riskPerTradePct, 2);
+  assert.equal(DEFAULT_WEB_GRID_CONFIG.dailyLossLimitPct, 6);
   const margin = requiredMarginForTrade(DEFAULT_WEB_GRID_CONFIG);
-  assert.ok(Math.abs(margin - 25) < 1e-6, `margin=${margin}`);
+  assert.ok(Math.abs(margin - 16.66666667) < 1e-6, `margin=${margin}`);
   const slots = slotMargins(DEFAULT_WEB_GRID_CONFIG);
   assert.equal(slots.length, 4);
   assert.ok(Math.abs(slots[0] - margin * 0.5) < 1e-6);
@@ -141,7 +142,7 @@ test('진입 리스크 게이트: 정상 통과와 차단 사유', () => {
   assert.ok(evaluateEntryRisk({ ...base, openPositions: 2 }).reasons.includes('MAX_POSITIONS'));
   assert.ok(evaluateEntryRisk({ ...base, btcChange24hPct: -6 }).reasons.includes('CRASH_LONG_BLOCK'));
   assert.equal(evaluateEntryRisk({ ...base, side: 'short', btcChange24hPct: -6 }).allowed, true);
-  assert.ok(evaluateEntryRisk({ ...base, risk: { ...base.risk, realizedPnlTodayUsdt: -11 } }).reasons.includes('DAILY_LOSS_LIMIT'));
+  assert.ok(evaluateEntryRisk({ ...base, risk: { ...base.risk, realizedPnlTodayUsdt: -7 } }).reasons.includes('DAILY_LOSS_LIMIT'));
   assert.ok(evaluateEntryRisk({ ...base, risk: { ...base.risk, cooldownUntil: new Date(NOW + 60_000).toISOString() } }).reasons.includes('COOLDOWN_ACTIVE'));
 });
 
