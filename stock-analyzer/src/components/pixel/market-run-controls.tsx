@@ -221,7 +221,13 @@ export function MarketRunControls({
         blockedReason = '긴급정지 상태입니다. 설정에서 재개 준비를 먼저 해주세요.';
       } else lines.push('긴급정지: 없음');
       if (!laneLive) lines.push('실거래: 꺼짐(모의 자동매매)');
-      else if (!conn?.configured) { lines.push(`연결(${laneInfo?.exchange ?? '-'}): 미설정`); blockedReason ??= '거래소 연결이 없습니다. 설정에서 API 키를 연결해 주세요.'; }
+      else if (market === 'crypto_futures') {
+        // 코인선물은 서버 승인 스위치가 닫혀 있으면 실주문이 나가지 않는다(모의만 기록).
+        // 설정 화면 연결 등록이 없어도 [작동]으로 모의 자동매매는 시작할 수 있게 한다.
+        if (!conn?.configured) lines.push('연결(bitget): 설정 화면 미등록 · 실거래는 서버 승인 스위치로 차단');
+        else if (!verifiedFresh) lines.push('연결검증(bitget): 만료 · 실거래는 서버 승인 스위치로 차단');
+        else lines.push(`연결검증(bitget): 정상 ${new Date(verifiedMs).toLocaleDateString('ko-KR')}`);
+      } else if (!conn?.configured) { lines.push(`연결(${laneInfo?.exchange ?? '-'}): 미설정`); blockedReason ??= '거래소 연결이 없습니다. 설정에서 API 키를 연결해 주세요.'; }
       else if (!verifiedFresh) { lines.push(`연결검증(${laneInfo?.exchange ?? '-'}): 만료`); blockedReason ??= '거래소 연결 재검증이 필요합니다(30일 경과).'; }
       else lines.push(`연결검증(${laneInfo?.exchange ?? '-'}): 정상 ${new Date(verifiedMs).toLocaleDateString('ko-KR')}`);
       if (market === 'crypto_futures') {
