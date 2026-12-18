@@ -426,12 +426,16 @@ function candleDataState(candles: CandleList, timeframe: ScannerTimeframe): Scan
   const rawTime = candles.at(-1)?.time;
   const latest = candleTimestampMs(rawTime) ?? Number.NaN;
   if (!Number.isFinite(latest)) return 'delayed';
+  // 4H·60m 은 정규장 마감 후 다음 장 시작까지(주식 기준 최대 약 18시간, 주말 제외)
+  // 마지막 완료봉이 자연히 오래된다. 기존 12h/3h 기준은 장 마감 직후·개장 전 스캔에서
+  // 완료봉을 stale 로 판정해 하드필터가 US 후보를 전부 거절했다(실측: US 4H swing 0건).
+  // 장외 공백을 허용하되 거래일 기준으로 낡은 데이터는 계속 걸러지도록 24h/20h 로 둔다.
   const staleAfter = timeframe === '1D'
     ? 5 * 24 * 60 * 60_000
     : timeframe === '4H'
-      ? 12 * 60 * 60_000
+      ? 24 * 60 * 60_000
       : timeframe === '60m'
-        ? 3 * 60 * 60_000
+        ? 20 * 60 * 60_000
         : timeframe === '15m'
           ? 45 * 60_000
           : 20 * 60_000;
