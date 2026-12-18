@@ -7,7 +7,6 @@ allowBuilds:
 packages:
   - 'api-server'
   - 'stock-analyzer'
-  - 'mockup-sandbox'
   - 'packages/*'
 
 catalog:

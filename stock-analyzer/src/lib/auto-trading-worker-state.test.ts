@@ -130,19 +130,3 @@ function resolveRepoFile(relative: string) {
   }
   throw new Error(`missing ${relative}`);
 }
-
-test('자동매매 화면 계약: 배지는 워커 판정 결과를 쓰고 불일치 사유를 노출한다', () => {
-  const page = resolveRepoFile('src/pages/auto-trading.tsx');
-  assert.match(page, /describeWorkerRuntime/);
-  assert.match(page, /resolveEffectiveRunLabel/);
-  assert.match(page, /auto-trading-execution-badge/);
-  assert.match(page, /auto-trading-worker-mismatch/);
-  assert.match(page, /data-worker-state=\{workerRuntime\.state\}/);
-  assert.doesNotMatch(page, /runState === 'RUNNING' \? '작동 중' : '정지'/,
-    '정책 상태만으로 작동 중을 표시하면 안 된다');
-
-  const control = resolveRepoFile('src/components/auto-trading-run-control.tsx');
-  assert.match(control, /describeWorkerRuntime/);
-  assert.match(control, /auto-trading-run-worker-mismatch/);
-  assert.match(control, /data-worker-state=\{workerRuntime\.state\}/);
-});

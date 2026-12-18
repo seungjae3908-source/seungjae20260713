@@ -35,7 +35,7 @@ describe('3화면 전용 계약', () => {
 
   it('경로 상수는 세 화면으로 접혀 있다', () => {
     assert.ok(/journal:\s*'\/trading'/u.test(nav), '매매일지는 트레이딩 화면으로 접혀야 한다');
-    assert.ok(/scanner:\s*'\/trading'/u.test(nav), '검색기는 트레이딩 화면으로 접혀야 한다');
+    assert.ok(/scanner:\s*'\/scanner'/u.test(nav), '검색기는 신호검색기 화면(/scanner)으로 열려야 한다');
     assert.ok(/backtests:\s*'\/lab'/u.test(nav), '과거검증은 연구실 화면으로 접혀야 한다');
     assert.ok(/aiChat:\s*'\/lab'/u.test(nav), 'AI 정보는 연구실 화면으로 접혀야 한다');
   });

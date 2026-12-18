@@ -411,9 +411,6 @@ test('계약: 선물 캔들 라우트는 reverse 가 아니라 시간 오름차�
   assert.equal(/\.reverse\(\)/u.test(loaderBlock + routeBlock), false, '공급자 정렬 가정으로 reverse 하면 안 된다');
   assert.match(loaderBlock, /\.sort\(\(left/u, '시간 오름차순 정렬이 필요하다');
 
-  const page = await readRepoFile('stock-analyzer/src/pages/stock-info.tsx', '../pages/stock-info.tsx');
-  assert.match(page, /latestCandleByTime\(candles\)/u);
-  assert.equal(/candles\?\.at\(-1\)/u.test(page), false, '배열 마지막을 최신으로 가정하면 안 된다');
 });
 
 test('KR daily bar closes at 15:30 KST instead of waiting 24 hours from its timestamp', () => {

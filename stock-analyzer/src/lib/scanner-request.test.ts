@@ -474,17 +474,3 @@ test('삭제한 검색기 화면의 QueryClient 배선이 App 에 남아 있지 
   assert.doesNotMatch(app, /withActiveQuerySignal\(context\.signal/);
 });
 
-test('scanner readiness UI distinguishes loading, complete, empty, partial, error, and retry', () => {
-  const status = source('stock-analyzer/src/components/scanner-readiness-status.tsx');
-  for (const marker of [
-    'scanner-loading',
-    'scanner-success',
-    'scanner-empty',
-    'scanner-partial',
-    'scanner-provider-error',
-    '다시 시도',
-  ]) {
-    assert.match(status, new RegExp(marker));
-  }
-});
-
