@@ -1,0 +1,10 @@
+[Unit]
+Description=Crypto social/news snapshot collector (Bluesky + news RSS, read-only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /root/seungjae20260713/ops/crypto-social/run-crypto-social.sh
+TimeoutStartSec=240
+Nice=15

@@ -7,6 +7,14 @@
 #  - 레지스트리는 append-only. 20MB 를 넘으면 월 단위 파일로 옮겨 보관한다(삭제하지 않는다).
 set -uo pipefail
 
+# 중복 실행 방지 + 우선순위 낮춤(스캔·웹 응답에 부하를 넘기지 않는다).
+LOCK_FILE=/tmp/ml-retrain.lock
+exec 9>"$LOCK_FILE"
+if ! flock -n 9; then
+  echo "이전 재학습이 아직 진행 중 — 이번 슬롯은 건너뜁니다."
+  exit 0
+fi
+
 ROOT=/root/seungjae20260713
 APP=/opt/stock-app/data/ml
 OUT="$APP/ml-models.jsonl"
@@ -76,7 +84,7 @@ for offset in $(seq 0 $((PER_SLOT - 1))); do
     UPBIT) DIRECTIONS="long" ;;
     *) DIRECTIONS="long" ;;
   esac
-  timeout 420 node scripts/ml-train.mjs \
+  timeout 420 nice -n 10 node scripts/ml-train.mjs \
     --symbols "${MARKET}:${SYMBOL}" \
     --timeframes "$TF" \
     --login-id "${ML_LOGIN_ID:-}" \
@@ -113,7 +121,7 @@ done
 # 학습 직후 '오늘의 관측 후보'를 다시 계산한다(주문 아님).
 for LANE in US KR SPOT FUTURES; do
   # 채점 시간: 27종목 콜드 상태 실측 149초(피처 캐시 적용 후). 여유를 두고 300초.
-  timeout 900 node scripts/ml-score.mjs --lane "$LANE" --models-dir data/ml/models --out-dir /opt/stock-app/data/ml \
+  timeout 900 nice -n 10 node scripts/ml-score.mjs --lane "$LANE" --models-dir data/ml/models --out-dir /opt/stock-app/data/ml \
     --candles-dir data/ml/candles --events-dir /opt/stock-app/data/events \
     --login-id "${ML_LOGIN_ID:-}" --login-pw "${ML_LOGIN_PW:-}" > "$LOGDIR/score-$LANE.json" 2>&1
   SIZE=$(stat -c %s "$LOGDIR/score-$LANE.json" 2>/dev/null || echo 0)

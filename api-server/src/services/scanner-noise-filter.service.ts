@@ -7,10 +7,11 @@
  *  - 학습 필터 파일이 없거나 깨졌으면 규칙 필터만 적용한다(오류로 스캔을 멈추지 않는다).
  *  - 기록 실패가 스캔 결과를 막지 않는다(그림자 기록은 best-effort, 오류는 조용히 무시).
  */
-import { closeSync, existsSync, openSync, readSync, statSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { appendFile, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { evaluateAgentCommittee, type AgentCommitteeResult } from '../research/agent-committee';
+import { normalizeSocialSymbol } from '../research/crypto-social-features';
 import { episodeKey, episodeWindowMs } from '../research/episode-dedupe';
 import {
   evaluateSignalNoise,
@@ -125,6 +126,36 @@ function seedRecentShadowKeysFromDisk(nowMs: number): void {
   }
 }
 
+// 코인 소셜·뉴스 스냅샷(시간별 수집기)에서 학습용 맥락만 읽는다. 없거나 깨졌으면 null(0 채움 금지).
+const socialCache: { at: number; symbols: Record<string, unknown> | null } = { at: 0, symbols: null };
+const SOCIAL_TTL_MS = 5 * 60_000;
+
+function cryptoSocialContextFor(lane: SignalLane, symbol: string): Record<string, unknown> | null {
+  if (lane !== 'SPOT' && lane !== 'FUTURES') return null;
+  const now = Date.now();
+  if (now - socialCache.at > SOCIAL_TTL_MS) {
+    socialCache.at = now;
+    try {
+      const raw = readFileSync(path.join(process.env.CRYPTO_SOCIAL_DIR?.trim() || '/opt/stock-app/data/ml/social', 'latest.json'), 'utf8');
+      const parsed = JSON.parse(raw) as { symbols?: Record<string, unknown> };
+      socialCache.symbols = parsed && typeof parsed === 'object' && parsed.symbols ? parsed.symbols : null;
+    } catch {
+      socialCache.symbols = null;
+    }
+  }
+  const entry = socialCache.symbols?.[normalizeSocialSymbol(symbol)] as any;
+  if (!entry || !entry.features) return null;
+  return {
+    at: entry.at ?? null,
+    tier: entry.features.tier ?? 'TIER_5_UNVERIFIED',
+    usage: 'context-only-learning',
+    newsCount: entry.features.newsCount ?? null,
+    socialCount: entry.features.socialCount ?? null,
+    toneScore: entry.features.toneScore ?? null,
+    socialToneScore: entry.features.socialToneScore ?? null,
+  };
+}
+
 function shadowRecord(input: {
   lane: SignalLane;
   symbol: string;
@@ -158,6 +189,7 @@ function shadowRecord(input: {
       if (now - at > SHADOW_DEDUPE_MAX_MS) recentShadowKeys.delete(k);
     }
   }
+  const socialContext = cryptoSocialContextFor(input.lane, input.symbol);
   const record = {
     id,
     at: new Date(now).toISOString(),
@@ -187,6 +219,7 @@ function shadowRecord(input: {
     committeeSupport: input.committee?.support ?? null,
     committeeOppose: input.committee?.oppose ?? null,
     committeeNeutral: input.committee?.neutral ?? null,
+    ...(socialContext ? { social: socialContext } : {}),
     note: '관측 기록입니다. 주문 지시가 아닙니다.',
   };
   const file = path.join(learningDir(), 'candidates.jsonl');

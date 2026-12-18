@@ -459,6 +459,8 @@ groups.unit = [
   // 체결→잔고→손익 원장 일관성 + 엔진 상태기계 (라운드96: 삭제된 파사드/테스트 복원)
   path.join(root, 'src/services/paper-trading-ledger-consistency.test.ts'),
   path.join(root, 'src/services/paper-trading-engine.service.test.ts'),
+  // 코인 소셜·뉴스 특징(공시 없는 코인 대체 자료, 관측 전용)
+  path.join(root, 'src/research/crypto-social-features.test.ts'),
 ];
 const allowedModes = ['all', 'unit', 'phase2', 'risk', 'phase4', 'phase5', 'phase6', 'phase7', 'phase8', 'phase9', 'phase12', 'search', 'smoke', 'telegram', 'ungroupedSafe', 'candlesContract'];
 if (!allowedModes.includes(mode)) throw new Error(`Unknown test mode: ${mode}`);
