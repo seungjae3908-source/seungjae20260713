@@ -47,6 +47,8 @@ export function CenteredPageHeader({
       type="button"
       aria-label="환경설정 열기"
       data-testid="header-settings-link"
+      onPointerEnter={() => { void import('@/components/settings-modal'); }}
+      onFocus={() => { void import('@/components/settings-modal'); }}
       onClick={() => openSettingsModal('menu')}
       className="flex h-11 w-11 items-center justify-center rounded-lg text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >

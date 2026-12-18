@@ -42,6 +42,51 @@ export const RECOMMENDED_MARKET_RATIO: Record<RecommendedMarketKey, number> = {
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const roundThousand = (value: number) => Math.max(1000, Math.round(value / 1000) * 1000);
 
+/** 시장별 투입자본 상한 — 서버 enforceMemberTradingPolicy 의 MEMBER_ASSET_CLASS_CAP_KRW 와 같다. */
+export const MARKET_CAPITAL_MAX_KRW = 1_000_000;
+export const MARKET_CAPITAL_MIN_KRW = 5_000;
+
+export const RECOMMENDED_MARKET_KEYS: readonly RecommendedMarketKey[] = [
+  'domestic_stock',
+  'us_stock',
+  'crypto_spot',
+  'crypto_futures',
+];
+
+/**
+ * 시장 하나에 '총금액'을 입력하면 그 시장 투입자본을 그대로 쓰고,
+ * 나머지 시장 투입자본은 저장값을 유지하며, 총자본은 4시장 합계로 다시 계산한다.
+ * (서버는 시장 투입자본을 min(총자본, 100만원) 안에서 저장하므로 총자본을 합계로 두어야
+ *  입력한 금액이 잘리지 않는다.)
+ * 한도(1회 주문·손실·보유종목·배율)는 그 총자본 기준 추천값으로 자동 설정한다.
+ */
+export function buildMarketCapitalPlan(input: {
+  currentClassLimits?: Record<string, unknown> | null;
+  capitalKey: RecommendedMarketKey;
+  capitalKrw: number;
+  maxLeverage: number;
+}): RecommendedAutoTrade {
+  const entered = clamp(Math.round(input.capitalKrw), MARKET_CAPITAL_MIN_KRW, MARKET_CAPITAL_MAX_KRW);
+  const current = input.currentClassLimits ?? {};
+  const kept = (key: RecommendedMarketKey) => {
+    const value = Number(current[key]);
+    return Number.isFinite(value) && value >= MARKET_CAPITAL_MIN_KRW
+      ? clamp(Math.round(value), MARKET_CAPITAL_MIN_KRW, MARKET_CAPITAL_MAX_KRW)
+      : MARKET_CAPITAL_MIN_KRW;
+  };
+  const maxAssetClassKrw: Record<RecommendedMarketKey, number> = {
+    domestic_stock: kept('domestic_stock'),
+    us_stock: kept('us_stock'),
+    crypto_spot: kept('crypto_spot'),
+    crypto_futures: kept('crypto_futures'),
+  };
+  maxAssetClassKrw[input.capitalKey] = entered;
+  const sum = RECOMMENDED_MARKET_KEYS.reduce((total, key) => total + maxAssetClassKrw[key], 0);
+  const totalCapitalKrw = clamp(sum, 10_000, 10_000_000_000);
+  const rec = recommendAutoTradeLimits(totalCapitalKrw, input.maxLeverage);
+  return { ...rec, totalCapitalKrw, maxAssetClassKrw };
+}
+
 export function recommendAutoTradeLimits(totalCapitalKrw: number, maxLeverage: number): RecommendedAutoTrade {
   const total = clamp(Math.round(Number.isFinite(totalCapitalKrw) ? totalCapitalKrw : 10_000), 10_000, 10_000_000_000);
   const marketMin = Math.min(5_000, total);

@@ -161,6 +161,17 @@ function AuthenticatedApp() {
     const timer = window.setTimeout(() => { void import('@/pages/account'); }, 4_000);
     return () => window.clearTimeout(timer);
   }, [auth.isApproved]);
+  useEffect(() => {
+    if (!auth.isApproved) return;
+    // 환경설정 버튼 반응 개선: 팝업 청크를 화면이 자리 잡은 뒤 미리 받아 둔다.
+    // (처음 누를 때 청크를 내려받느라 늦게 뜨던 문제. 서로 겹치지 않게 시차를 둔다.)
+    const timers = [
+      window.setTimeout(() => { void import('@/components/settings-modal'); }, 1_200),
+      window.setTimeout(() => { void import('@/components/auto-trade-modal'); }, 2_200),
+      window.setTimeout(() => { void import('@/components/account-link-modal'); }, 3_200),
+    ];
+    return () => timers.forEach((timerId) => window.clearTimeout(timerId));
+  }, [auth.isApproved]);
   if (auth.loading) return <PageFallback />;
   // 권한 확인 지연/실패는 계정 화면으로 보내지 않고 이 자리에서 재시도한다.
   if (auth.configured && auth.user && (auth.bootstrapError || !auth.profile)) {

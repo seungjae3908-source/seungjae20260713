@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildMarketCapitalPlan,
   RECOMMENDED_STRATEGIES,
   recommendAutoTradeLimits,
 } from './auto-trade-recommendation.ts';
@@ -47,4 +48,47 @@ test('레버리지 추천은 허용 최대값을 넘지 않는다', () => {
   assert.equal(recommendAutoTradeLimits(1_000_000, 3).bitgetLeverage, 3);
   assert.equal(recommendAutoTradeLimits(1_000_000, 50).bitgetLeverage, 5);
   assert.equal(recommendAutoTradeLimits(1_000_000, 1).bitgetLeverage, 1);
+});
+
+test('시장 총금액 입력 → 그 시장 투입자본은 그대로, 총자본은 4시장 합계로 재계산', () => {
+  const plan = buildMarketCapitalPlan({
+    currentClassLimits: { domestic_stock: 400_000, us_stock: 300_000, crypto_spot: 150_000, crypto_futures: 150_000 },
+    capitalKey: 'domestic_stock',
+    capitalKrw: 1_000_000,
+    maxLeverage: 10,
+  });
+  assert.equal(plan.maxAssetClassKrw.domestic_stock, 1_000_000);
+  assert.deepEqual(plan.maxAssetClassKrw, {
+    domestic_stock: 1_000_000,
+    us_stock: 300_000,
+    crypto_spot: 150_000,
+    crypto_futures: 150_000,
+  });
+  assert.equal(plan.totalCapitalKrw, 1_600_000);
+  assert.equal(plan.maxOrderKrw, 160_000);
+  assert.equal(plan.bitgetLeverage, 5);
+});
+
+test('시장 총금액은 최소 5,000원·최대 100만원으로 맞춰지고 나머지 시장은 유지', () => {
+  const plan = buildMarketCapitalPlan({
+    currentClassLimits: { domestic_stock: 400_000, us_stock: 300_000, crypto_spot: 150_000, crypto_futures: 150_000 },
+    capitalKey: 'crypto_futures',
+    capitalKrw: 5_000_000,
+    maxLeverage: 10,
+  });
+  assert.equal(plan.maxAssetClassKrw.crypto_futures, 1_000_000);
+  assert.equal(plan.maxAssetClassKrw.domestic_stock, 400_000);
+  assert.equal(plan.totalCapitalKrw, 1_850_000);
+});
+
+test('저장값이 비어 있어도 나머지 시장은 최소 5,000원으로 채워 합계가 총자본이 된다', () => {
+  const plan = buildMarketCapitalPlan({
+    currentClassLimits: null,
+    capitalKey: 'crypto_spot',
+    capitalKrw: 100_000,
+    maxLeverage: 5,
+  });
+  assert.equal(plan.maxAssetClassKrw.crypto_spot, 100_000);
+  assert.equal(plan.maxAssetClassKrw.domestic_stock, 5_000);
+  assert.equal(plan.totalCapitalKrw, 115_000);
 });
