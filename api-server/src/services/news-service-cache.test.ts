@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { __resetNewsCacheForTest, getNews } from './news.service';
+import { __resetProviderCooldownForTest } from '../lib/http';
 
 test('같은 종목 뉴스 반복·동시 요청은 캐시와 단일 비행으로 묶여 외부 호출이 한 번만 나간다', async () => {
   const originalFetch = globalThis.fetch;
@@ -27,5 +28,25 @@ test('같은 종목 뉴스 반복·동시 요청은 캐시와 단일 비행으�
   } finally {
     globalThis.fetch = originalFetch;
     __resetNewsCacheForTest();
+  }
+});
+
+test('공급자 429 실패 직후 같은 종목은 재시도 억제로 외부 호출이 한 번만 나간다', async () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls += 1;
+    return new Response('rate limited', { status: 429 });
+  }) as typeof fetch;
+  try {
+    __resetNewsCacheForTest();
+    __resetProviderCooldownForTest();
+    await assert.rejects(() => getNews('000660'));
+    await assert.rejects(() => getNews('000660'));
+    assert.equal(calls, 1, '실패한 종목은 재시도 억제 기간 동안 다시 호출하지 않아야 한다');
+  } finally {
+    globalThis.fetch = originalFetch;
+    __resetNewsCacheForTest();
+    __resetProviderCooldownForTest();
   }
 });

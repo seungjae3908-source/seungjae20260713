@@ -12,7 +12,15 @@ interface FetchOpts {
  * 쿨다운 중에는 실제 요청을 보내지 않고 즉시 RATE_LIMITED 로 실패한다.
  */
 const PROVIDER_RATE_LIMIT_COOLDOWN_MS = 60_000;
+// Google News RSS 는 한 번 429 를 받으면 분 단위로 막히므로 더 길게 쉰다.
+const PROVIDER_RATE_LIMIT_COOLDOWN_OVERRIDES_MS: Record<string, number> = {
+  'google-news': 10 * 60_000,
+};
 const providerCooldownUntil = new Map<string, number>();
+
+function providerCooldownMs(provider: string): number {
+  return PROVIDER_RATE_LIMIT_COOLDOWN_OVERRIDES_MS[provider] ?? PROVIDER_RATE_LIMIT_COOLDOWN_MS;
+}
 
 function providerRateLimitErrorOrNull(provider: string): ProviderError | null {
   const until = providerCooldownUntil.get(provider);
@@ -25,7 +33,7 @@ function providerRateLimitErrorOrNull(provider: string): ProviderError | null {
 }
 
 function noteProviderRateLimited(provider: string): void {
-  providerCooldownUntil.set(provider, Date.now() + PROVIDER_RATE_LIMIT_COOLDOWN_MS);
+  providerCooldownUntil.set(provider, Date.now() + providerCooldownMs(provider));
 }
 
 export function __resetProviderCooldownForTest(): void {
