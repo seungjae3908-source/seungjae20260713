@@ -9,12 +9,13 @@ import {
   useAutoTradeModal,
   type AutoTradeMarket,
 } from '@/lib/auto-trade-modal';
+import { recommendAutoTradeLimits, type RecommendedMarketKey } from '@/lib/auto-trade-recommendation';
 
 type MarketDef = {
   id: AutoTradeMarket;
   title: string;
   subtitle: string;
-  capitalKey: string;
+  capitalKey: RecommendedMarketKey;
   icon: typeof Activity;
   /** 레버리지 입력은 코인선물에서만 허용한다. */
   leverage: boolean;
@@ -42,6 +43,7 @@ type Policy = {
   maxConsecutiveLosses?: number;
   bitgetLeverage?: number;
   maxAssetClassKrw?: Record<string, number>;
+  enabledStrategies?: string[];
 };
 
 type Status = { policy?: Policy; maximumBitgetLeverage?: number };
@@ -123,6 +125,8 @@ export function AutoTradeModalHost() {
   const [savedNotice, setSavedNotice] = useState(false);
   // 저장이 '즉시정지'로 막혔을 때만 해제 버튼을 보여준다(사용자가 스스로 빠져나올 수 있게).
   const [needsResume, setNeedsResume] = useState(false);
+  /** 총금액 단일 입력 — 여기만 넣으면 4시장 투입자본·한도가 추천값으로 채워지고 저장된다. */
+  const [totalInput, setTotalInput] = useState('');
 
   const load = useCallback(async () => {
     setBusy('load');
@@ -163,20 +167,55 @@ export function AutoTradeModalHost() {
   useEffect(() => {
     if (!modal.open) return;
     setDraft(EMPTY_DRAFT);
+    setTotalInput('');
     setMessage(null);
     void load();
   }, [modal.open, load]);
+
+  useEffect(() => {
+    if (!modal.open || !status?.policy) return;
+    const total = status.policy.totalCapitalKrw;
+    if (typeof total === 'number' && Number.isFinite(total)) setTotalInput(String(total));
+  }, [modal.open, status]);
 
   useEffect(() => {
     if (!market) return;
     setDraft(draftFrom(status?.policy, market));
   }, [market, status]);
 
+  /** 코인선물 엔진 운용자본을 환경설정의 코인선물 투입자본(원→USDT 환산)과 연결한다. */
+  const syncGridCapital = useCallback(async (futuresKrw: number | undefined): Promise<string> => {
+    if (typeof futuresKrw !== 'number' || !Number.isFinite(futuresKrw) || futuresKrw <= 0) return '';
+    try {
+      const response = await authorizedFetch('/api/grid-auto-trade/capital', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ capitalKrw: Math.round(futuresKrw) }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as { ok?: boolean; warning?: string | null; config?: { capitalUsdt?: number | null } };
+      if (!response.ok || payload.ok === false) return ' 코인선물 엔진 자본 연동은 실패했습니다(설정은 저장됨).';
+      if (payload.warning === 'FX_UNAVAILABLE' || payload.config?.capitalUsdt == null) {
+        return ' 코인선물 엔진 자본 연동은 환율 조회 실패로 보류됐습니다.';
+      }
+      return ` 코인선물 엔진 운용자본 ${Number(payload.config.capitalUsdt).toFixed(2)} USDT 연동 완료.`;
+    } catch {
+      return ' 코인선물 엔진 자본 연동은 실패했습니다(설정은 저장됨).';
+    }
+  }, []);
+
   const maxLeverage = useMemo(() => {
     if (typeof status?.maximumBitgetLeverage === 'number') return status.maximumBitgetLeverage;
     const current = status?.policy?.bitgetLeverage;
     return typeof current === 'number' && current > 1 ? current : 3;
   }, [status]);
+
+  /** 총금액 입력에 따른 4시장 추천 미리보기(범위 밖이면 null → '—' 표시, 0 으로 지어내지 않음). */
+  const recommendation = useMemo(() => {
+    const digits = totalInput.trim().replace(/[,\s]/g, '');
+    const total = /^\d+$/.test(digits) ? Number(digits) : Number.NaN;
+    if (!Number.isFinite(total) || total < 10_000 || total > 10_000_000_000) return null;
+    return recommendAutoTradeLimits(total, maxLeverage);
+  }, [totalInput, maxLeverage]);
 
   const save = useCallback(async () => {
     if (!market || !status?.policy) {
@@ -255,6 +294,9 @@ export function AutoTradeModalHost() {
       }
       setNeedsResume(false);
       setStatus(payload);
+      const gridNote = market.capitalKey === 'crypto_futures'
+        ? await syncGridCapital(Number(payload.policy?.maxAssetClassKrw?.crypto_futures))
+        : '';
       // 서버가 값을 조정했다면 조용히 넘기지 않고 화면에 그대로 알린다.
       const appliedCapital = payload.policy?.maxAssetClassKrw?.[market.capitalKey];
       const requestedCapital = rawCapital ? Number(rawCapital) : null;
@@ -268,14 +310,91 @@ export function AutoTradeModalHost() {
         && numbers.maxOrderKrw > payload.policy.totalCapitalKrw * 0.2
         ? ' 1회 주문 한도가 자본의 20%를 넘습니다. 손절 한 번에 하루 한도를 넘길 수 있어 10% 이하를 권장합니다.'
         : '';
-      setMessage({ kind: 'ok', text: `${market.title} 설정을 저장했습니다.${clampNote}${capitalNote}` });
+      setMessage({ kind: 'ok', text: `${market.title} 설정을 저장했습니다.${clampNote}${capitalNote}${gridNote}` });
       setSavedNotice(true);
     } catch {
       setMessage({ kind: 'error', text: '저장 요청이 실패했습니다.' });
     } finally {
       setBusy(null);
     }
-  }, [market, status, draft, maxLeverage]);
+  }, [market, status, draft, maxLeverage, syncGridCapital]);
+
+  /**
+   * 총금액 하나만 입력 → 4시장 투입자본과 한도를 추천값으로 채워 한 번에 저장.
+   * 자동매매 ON/OFF와 실거래 스위치는 서버가 그대로 보존한다.
+   */
+  const saveRecommended = useCallback(async () => {
+    const policy = status?.policy;
+    if (!policy) {
+      setMessage({ kind: 'error', text: '설정을 불러온 뒤 저장할 수 있습니다.' });
+      return;
+    }
+    const digits = totalInput.trim().replace(/[,\s]/g, '');
+    if (!/^\d+$/.test(digits)) {
+      setMessage({ kind: 'error', text: '총금액은 숫자만 입력할 수 있습니다.' });
+      return;
+    }
+    const total = Number(digits);
+    if (!Number.isFinite(total) || total < 10_000 || total > 10_000_000_000) {
+      setMessage({ kind: 'error', text: '총금액은 10,000원 ~ 10,000,000,000원 범위로 입력해 주세요.' });
+      return;
+    }
+    const rec = recommendAutoTradeLimits(total, maxLeverage);
+    const leverage = Math.max(1, Math.min(rec.bitgetLeverage, maxLeverage));
+    setBusy('save');
+    setMessage(null);
+    try {
+      const response = await authorizedFetch('/api/trade-automation/policy', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...policy,
+          totalCapitalKrw: rec.totalCapitalKrw,
+          maxOrderKrw: rec.maxOrderKrw,
+          dailyLossLimitPercent: rec.dailyLossLimitPercent,
+          maxAssetPercent: rec.maxAssetPercent,
+          maxOpenPositions: rec.maxOpenPositions,
+          maxDailyOrders: rec.maxDailyOrders,
+          maxConsecutiveLosses: rec.maxConsecutiveLosses,
+          bitgetLeverage: leverage,
+          enabledStrategies: Array.isArray(policy.enabledStrategies) && policy.enabledStrategies.length > 0
+            ? policy.enabledStrategies
+            : rec.enabledStrategies,
+          maxAssetClassKrw: { ...(policy.maxAssetClassKrw ?? {}), ...rec.maxAssetClassKrw },
+          confirmation: { acknowledged: true },
+        }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as Status & { error?: string };
+      if (!response.ok || !payload.policy) {
+        const code = payload.error ?? String(response.status);
+        const hint = code === 'MEMBER_TRADING_RESUME_REQUIRED'
+          ? '즉시정지가 걸려 있어 저장할 수 없습니다. 자동매매 화면에서 [즉시정지 해제] 후 다시 저장해 주세요.'
+          : code === 'AUTOMATIC_TRADING_CONFIRMATION_REQUIRED'
+            ? '실거래 시장을 켜려면 확인이 필요합니다. 잠시 후 다시 저장해 주세요.'
+            : code === 'BITGET_LEVERAGE_ROLE_LIMIT'
+              ? '레버리지가 이 계정의 허용 범위를 넘었습니다. 값을 낮춰 주세요.'
+              : `저장하지 못했습니다 (${code})`;
+        setNeedsResume(code === 'MEMBER_TRADING_RESUME_REQUIRED');
+        setMessage({ kind: 'error', text: hint });
+        return;
+      }
+      setNeedsResume(false);
+      setStatus(payload);
+      const savedTotal = Number(payload.policy.totalCapitalKrw ?? rec.totalCapitalKrw);
+      setTotalInput(String(savedTotal));
+      const gridNote = await syncGridCapital(Number(payload.policy.maxAssetClassKrw?.crypto_futures));
+      setMessage({
+        kind: 'ok',
+        text: '총금액에 맞춰 4시장 투입자본과 한도를 추천값으로 저장했습니다. 자동매매 ON/OFF·실거래 스위치는 바뀌지 않았습니다.'
+          + `${gridNote} 이제 매매일지 칸의 [작동] 버튼만 누르면 됩니다.`,
+      });
+      setSavedNotice(true);
+    } catch {
+      setMessage({ kind: 'error', text: '저장 요청이 실패했습니다.' });
+    } finally {
+      setBusy(null);
+    }
+  }, [status, totalInput, maxLeverage, syncGridCapital]);
 
   /** 즉시정지 해제 → 방금 입력값으로 다시 저장. */
   const resumeAndRetry = useCallback(async () => {
@@ -334,8 +453,61 @@ export function AutoTradeModalHost() {
         <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-4 py-3">
           {!market ? (
             <>
+              {/* 총금액 단일 입력 — 여기만 넣고 저장하면 4시장 투입자본·한도가 추천값으로 설정된다. */}
+              <div className="rounded-2xl border border-amber-400/40 bg-amber-400/5 p-3" data-testid="auto-trade-total-card">
+                <p className="text-center text-[12px] font-black text-foreground">총금액</p>
+                <span className="mt-1 flex items-center gap-1 rounded-xl border border-card-border bg-background px-2 focus-within:border-amber-400/60">
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={totalInput}
+                    placeholder="예: 1000000"
+                    onChange={(event) => { setTotalInput(event.currentTarget.value); setMessage(null); }}
+                    data-testid="auto-trade-total-input"
+                    className="h-11 min-w-0 flex-1 bg-transparent text-center text-base font-black tabular-nums text-foreground outline-none placeholder:text-muted-foreground/50"
+                  />
+                  <span className="shrink-0 text-[11px] font-extrabold text-muted-foreground">원</span>
+                </span>
+                <div className="mt-2 grid grid-cols-2 gap-1.5">
+                  {MARKETS.map((row) => (
+                    <div
+                      key={row.id}
+                      data-testid={`auto-trade-recommended-${row.id}`}
+                      className="rounded-xl border border-card-border bg-card px-2 py-1.5 text-center"
+                    >
+                      <p className="text-[10px] font-extrabold text-muted-foreground">{row.title} 투입자본</p>
+                      <p className="text-[12px] font-black tabular-nums text-foreground">
+                        {recommendation ? `${recommendation.maxAssetClassKrw[row.capitalKey].toLocaleString('ko-KR')}원` : '—'}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+                <p className="mt-1.5 text-center text-[10px] leading-4 text-muted-foreground">
+                  총금액만 넣고 [추천값으로 저장]을 누르면 4시장 투입자본·한도가 한 번에 설정됩니다.
+                  {recommendation ? ` 1회 주문한도 ${recommendation.maxOrderKrw.toLocaleString('ko-KR')}원 · 일일 손실 ${recommendation.dailyLossLimitPercent}% · 종목 최대비중 ${recommendation.maxAssetPercent}% · 동시 보유 ${recommendation.maxOpenPositions}종목 · 코인선물 ${Math.min(recommendation.bitgetLeverage, maxLeverage)}배` : ''}
+                </p>
+                <button
+                  type="button"
+                  disabled={busy === 'save' || !status?.policy || recommendation == null}
+                  onClick={() => void saveRecommended()}
+                  data-testid="auto-trade-recommend-save"
+                  className="mt-2 flex min-h-10 w-full items-center justify-center rounded-xl bg-amber-400 text-xs font-extrabold text-black disabled:opacity-40"
+                >
+                  {busy === 'save' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : '추천값으로 저장'}
+                </button>
+              </div>
+              {message ? (
+                <p
+                  className={`rounded-xl p-2 text-center text-[11px] font-bold ${message.kind === 'ok' ? 'bg-emerald-500/10 text-emerald-500' : 'bg-destructive/10 text-destructive'}`}
+                  data-testid="auto-trade-message"
+                >
+                  {message.text}
+                </p>
+              ) : null}
               <p className="text-center text-[11px] font-bold text-muted-foreground">
-                설정할 시장을 선택하세요. 시장마다 투입자본이 따로 저장됩니다.
+                시장별 세부 값 직접 고치기 (선택). 시장마다 투입자본이 따로 저장됩니다.
               </p>
               <div className="space-y-2">
                 {MARKETS.map((row) => {
@@ -374,7 +546,7 @@ export function AutoTradeModalHost() {
           ) : (
             <>
               <div className="rounded-2xl border border-card-border bg-secondary/60 p-2.5">
-                <p className="text-[10px] font-extrabold text-amber-400/80">{market.title} 전용 · 시장별 저장</p>
+                <p className="text-center text-[10px] font-extrabold text-amber-400/80">{market.title} 전용 · 시장별 저장</p>
                 <div className="mt-1.5">
                   <Row
                     label={`${market.title} 투입자본`}
@@ -401,7 +573,7 @@ export function AutoTradeModalHost() {
               </div>
 
               <div className="rounded-2xl border border-card-border bg-secondary/60 p-2.5">
-                <p className="text-[10px] font-extrabold text-muted-foreground">전 시장 공통</p>
+                <p className="text-center text-[10px] font-extrabold text-muted-foreground">전 시장 공통</p>
                 <div className="mt-1.5 grid grid-cols-1 gap-1.5">
                   <Row label="1회 주문한도 (자본의 10% 자동)" value={draft.maxOrderKrw} suffix="원"
                     onChange={(next) => { setDraft((c) => ({ ...c, maxOrderKrw: next })); setMessage(null); }} testId="auto-trade-max-order" />
@@ -420,7 +592,7 @@ export function AutoTradeModalHost() {
 
               {market.leverage ? (
                 <div className="rounded-2xl border border-amber-400/25 bg-amber-400/5 p-2.5" data-testid="auto-trade-leverage-box">
-                  <p className="text-[10px] font-extrabold text-amber-300">코인선물 전용</p>
+                  <p className="text-center text-[10px] font-extrabold text-amber-300">코인선물 전용</p>
                   <div className="mt-1.5">
                     <Row label="코인 선물 배율" hint={`최대 ${maxLeverage}배`} value={draft.bitgetLeverage} suffix="배"
                       onChange={(next) => { setDraft((c) => ({ ...c, bitgetLeverage: next })); setMessage(null); }} testId="auto-trade-leverage" />
