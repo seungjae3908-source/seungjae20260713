@@ -16,17 +16,24 @@ export async function readCompleteTradingHistory<T>(input: {
   page(afterId: string | null, pageSize: number): Promise<Row[]>;
   project(value: unknown): T;
 }): Promise<T[]> {
-  const before = await input.snapshot();
+  // 스냅샷과 첫 페이지는 서로 독립이므로 동시에 요청해 왕복 1회를 줄인다.
+  // 첫 순회가 유효하지 않으면 기존 계약대로 재순회 없이 즉시 거부한다.
+  const [before, firstPage] = await Promise.all([
+    input.snapshot(),
+    input.page(null, 500),
+  ]);
   const maximumRows = 100_000;
   if (!Number.isSafeInteger(before.count) || before.count < 0 || before.count > maximumRows) {
     throw new Error('TRADE_HISTORY_BOUND_EXCEEDED');
   }
-  const traverse = async () => {
+  const traverse = async (prefetched?: Row[]) => {
     const rows: Row[] = [];
     const seen = new Set<string>();
     let cursor: string | null = null;
+    let pending: Row[] | undefined = prefetched;
     for (;;) {
-      const page = await input.page(cursor, 500);
+      const page: Row[] = pending ?? await input.page(cursor, 500);
+      pending = undefined;
       if (!Array.isArray(page) || page.length > 500) throw new Error('TRADE_HISTORY_CURSOR_INVALID');
       for (const row of page) {
         if (!row || typeof row.id !== 'string' || !row.id || seen.has(row.id)
@@ -42,7 +49,7 @@ export async function readCompleteTradingHistory<T>(input: {
     }
     return rows;
   };
-  const rows = await traverse();
+  const rows = await traverse(firstPage);
   // A count/max-time watermark alone can miss a backdated payload transition.
   // Recheck the bounded traversal and reject any content drift; no blind retry.
   const confirmation = await traverse();

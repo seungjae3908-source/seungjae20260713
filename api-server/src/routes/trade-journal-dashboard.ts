@@ -127,18 +127,21 @@ function laneSessionsFromAudits(audits: readonly any[], lane: LaneKey | null): L
   return sessions.reverse();
 }
 
-router.get('/journal-dashboard', async (req: any, res: any) => {
-  res.setHeader('Cache-Control', 'no-store, max-age=0');
-  try {
-    const memberId = req.member?.id as string | undefined;
-    const accessToken = req.accessToken as string | undefined;
-    if (!memberId || !accessToken) return res.status(401).json({ ok: false, error: 'LOGIN_REQUIRED' });
+// 화면은 12초마다 같은 대시보드를 다시 조회한다. 서버 계산은 Supabase 순차 왕복이
+// 필요하므로 짧은 TTL 캐시 + 동시요청 단일비행으로 반복 비용을 줄인다(쓰기 없음).
+const JOURNAL_DASHBOARD_CACHE_TTL_MS = 10_000;
+const JOURNAL_DASHBOARD_CACHE_MAX = 64;
+const journalDashboardCache = new Map<string, { at: number; body: unknown }>();
+const journalDashboardInflight = new Map<string, Promise<unknown>>();
 
-    const requestedLane = String(req.query.market ?? '').trim();
+async function buildJournalDashboard(memberId: string, accessToken: string, query: any): Promise<unknown> {
+  try {
+
+    const requestedLane = String(query?.market ?? '').trim();
     const laneFilter = (LANE_KEYS as readonly string[]).includes(requestedLane) ? requestedLane as LaneKey : null;
-    const page = Math.max(1, Number.parseInt(String(req.query.page ?? '1'), 10) || 1);
+    const page = Math.max(1, Number.parseInt(String(query?.page ?? '1'), 10) || 1);
     const pageSize = Math.min(PAGE_SIZE_MAX, Math.max(1,
-      Number.parseInt(String(req.query.pageSize ?? String(PAGE_SIZE_DEFAULT)), 10) || PAGE_SIZE_DEFAULT));
+      Number.parseInt(String(query?.pageSize ?? String(PAGE_SIZE_DEFAULT)), 10) || PAGE_SIZE_DEFAULT));
 
     const repository = createSupabaseTradingRepository(accessToken, memberId);
     const [policy, plans, orders, control, audits] = await Promise.all([
@@ -151,7 +154,7 @@ router.get('/journal-dashboard', async (req: any, res: any) => {
 
     // 1) 회차 경계(작동~종료). 종료 후에도 그 회차 내역은 남고, 전체 목록에서 조회한다.
     const sessions = laneSessionsFromAudits(audits as any[], laneFilter);
-    const requestedSession = String(req.query.session ?? '').trim();
+    const requestedSession = String(query?.session ?? '').trim();
     const selected = sessions.find((row) => row.id === requestedSession) ?? sessions[0] ?? null;
     const windowStart = selected ? Date.parse(selected.startedAt) : null;
     const windowEnd = selected?.endedAt ? Date.parse(selected.endedAt) : null;
@@ -242,7 +245,7 @@ router.get('/journal-dashboard', async (req: any, res: any) => {
     const pageTrades = liveTrades.slice((page - 1) * pageSize, page * pageSize);
     const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
 
-    return res.json({
+    return {
       ok: true,
       generatedAt: new Date().toISOString(),
       page,
@@ -280,9 +283,45 @@ router.get('/journal-dashboard', async (req: any, res: any) => {
       orderSubmitted: false,
       cancelRequests: 0,
       privateTradingRequestSent: false,
-    });
+    };
   } catch (error) {
     const code = error instanceof Error ? error.message.split(':')[0]! : 'JOURNAL_DASHBOARD_FAILED';
+    throw Object.assign(new Error(code), { journalDashboardCode: code });
+  }
+}
+
+router.get('/journal-dashboard', async (req: any, res: any) => {
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  const memberId = req.member?.id as string | undefined;
+  const accessToken = req.accessToken as string | undefined;
+  if (!memberId || !accessToken) return res.status(401).json({ ok: false, error: 'LOGIN_REQUIRED' });
+
+  const query = req.query ?? {};
+  const key = [memberId, query.market ?? '', query.page ?? '', query.pageSize ?? '', query.session ?? ''].join('|');
+  const cached = journalDashboardCache.get(key);
+  if (cached && Date.now() - cached.at < JOURNAL_DASHBOARD_CACHE_TTL_MS) {
+    return res.json(cached.body);
+  }
+  let task = journalDashboardInflight.get(key);
+  if (!task) {
+    task = buildJournalDashboard(memberId, accessToken, query)
+      .then((body) => {
+        if (journalDashboardCache.size >= JOURNAL_DASHBOARD_CACHE_MAX && !journalDashboardCache.has(key)) {
+          const oldest = journalDashboardCache.keys().next().value;
+          if (oldest != null) journalDashboardCache.delete(oldest);
+        }
+        journalDashboardCache.set(key, { at: Date.now(), body });
+        return body;
+      })
+      .finally(() => { journalDashboardInflight.delete(key); });
+    journalDashboardInflight.set(key, task);
+  }
+  try {
+    const body = await task;
+    return res.json(body);
+  } catch (error) {
+    const code = (error as { journalDashboardCode?: string })?.journalDashboardCode
+      ?? (error instanceof Error ? error.message.split(':')[0]! : 'JOURNAL_DASHBOARD_FAILED');
     return res.status(500).json({ ok: false, error: code });
   }
 });
