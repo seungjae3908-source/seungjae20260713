@@ -14,7 +14,6 @@ import { startPriceAlertMonitor } from './services/notification.service';
 import { startTradeRecoveryWorker, readTradeRecoveryRuntimeHealth } from './services/trade-recovery-worker.service';
 import { startMarketBoardWarmup } from './services/market-board-warmup.service';
 import { startChartWarmup } from './services/chart-warmup.service';
-import { startMarketPicksTelegram } from './services/market-picks-telegram.service';
 import { startCryptoAutoPilot } from './services/crypto-auto-pilot.service';
 import { startFuturesWebGridWorker } from './services/futures-web-grid-runtime.service';
 import {
@@ -398,7 +397,7 @@ app.listen(
       startMarketBoardWarmup();
       // 트레이딩 탭 기본 종목·시간봉 캔들을 미리 받아 첫 차트가 기다리지 않게 한다(공개 시세 읽기만).
       startChartWarmup();
-startMarketPicksTelegram();
+      // '매수 근거 상위' 다이제스트는 중지 — 텔레그램에는 종목추천(신호)만 보낸다.
       startMemberAutoTradingBackgroundWorker();
       // 코인선물 거미줄 엔진: 모의는 항상, 실거래는 FUTURES_WEB_GRID_LIVE=true + 선물 실주문 스위치가 모두 켜졌을 때만.
       startFuturesWebGridWorker();
