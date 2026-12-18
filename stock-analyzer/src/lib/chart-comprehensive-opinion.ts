@@ -48,6 +48,10 @@ export type OpinionAction = 'buy' | 'hold' | 'reduce' | 'wait' | 'insufficient';
 export type HoldingInput = {
   averageEntryPrice?: number | null;
   quantity?: number | null;
+  /** 보유의 실제 포지션 방향(계좌 기준). 없으면 분석 모드 방향을 쓴다. */
+  side?: 'long' | 'short' | string | null;
+  /** 실제 적용 레버리지(양수, 1보다 클 때만 곱한다). 미확인은 적용하지 않는다. */
+  leverage?: number | null;
 } | null;
 
 export type ExternalEvidenceInput = {
@@ -190,8 +194,21 @@ export function buildComprehensiveOpinion(input: {
   const isHolding = input.holding != null;
   const hasAvg = holdingAvg != null;
   const priceVsAvg = hasAvg ? ((livePrice - holdingAvg!) / holdingAvg!) * 100 : null;
-  // 포지션 손익: 숏은 가격 하락이 이익
-  const positionPnl = priceVsAvg == null ? null : (short ? -priceVsAvg : priceVsAvg);
+  // 보유의 실제 방향(계좌 side)이 있으면 그 방향을 우선한다 — 화면·화면 사이에 롱/숏이 갈리지 않게.
+  const holdingSideRaw = String(input.holding?.side ?? '').trim().toLowerCase();
+  const positionShort = holdingSideRaw === 'short' || holdingSideRaw === 'sell' || holdingSideRaw === 'sell_short'
+    ? true
+    : holdingSideRaw === 'long' || holdingSideRaw === 'buy' || holdingSideRaw === 'buy_long'
+      ? false
+      : short;
+  // 레버리지는 확인된 양수(>1)일 때만 곱한다. 미확인은 원금 기준으로 계산한다.
+  const holdingLeverageRaw = input.holding?.leverage;
+  const holdingLeverage = finite(holdingLeverageRaw as number) && (holdingLeverageRaw as number) > 1
+    ? (holdingLeverageRaw as number)
+    : null;
+  const pnlMultiplier = holdingLeverage ?? 1;
+  // 포지션 손익: 숏은 가격 하락이 이익, 레버리지가 확인되면 등락률에 곱한다.
+  const positionPnl = priceVsAvg == null ? null : (positionShort ? -priceVsAvg : priceVsAvg) * pnlMultiplier;
 
   // --- 결론(action) 결정 ------------------------------------------------
   let action: OpinionAction;
@@ -413,8 +430,8 @@ export function buildComprehensiveOpinion(input: {
       holdingLines.push({
         key: 'avg',
         label: '내 평단',
-        value: `${avgText} · 현재가 대비 ${pnlText}`,
-        read: `${positionPnl >= 0 ? '평가이익' : '평가손실'} 구간${holdingQuantity != null ? ` · 보유 수량 ${holdingQuantity.toLocaleString('ko-KR', { maximumFractionDigits: 8 })}` : ''}${short ? ' (숏 포지션 기준: 가격 하락이 이익)' : ''}`,
+        value: `${positionShort ? '숏 평단' : '롱 평단'} ${avgText} · 현재가 대비 ${pnlText}${holdingLeverage != null ? ` (×${holdingLeverage})` : ''}`,
+        read: `${positionPnl >= 0 ? '평가이익' : '평가손실'} 구간${holdingQuantity != null ? ` · 보유 수량 ${holdingQuantity.toLocaleString('ko-KR', { maximumFractionDigits: 8 })}` : ''}${holdingLeverage != null ? ` · 레버리지 ×${holdingLeverage} 반영` : ''}${positionShort ? ' (숏 포지션 기준: 가격 하락이 이익)' : ''}`,
         tone: positionPnl >= 0 ? 'ok' : 'error',
       });
     } else {
@@ -444,9 +461,9 @@ export function buildComprehensiveOpinion(input: {
     if (stopLevel > 0) {
       const hasTriggerPnl = hasAvg && holdingAvg != null;
       const triggerPnlPercent = hasTriggerPnl
-        ? (short
+        ? ((positionShort
           ? -((stopLevel - holdingAvg) / holdingAvg) * 100
-          : ((stopLevel - holdingAvg) / holdingAvg) * 100)
+          : ((stopLevel - holdingAvg) / holdingAvg) * 100)) * pnlMultiplier
         : null;
       holdingLines.push({
         key: 'stop',
@@ -462,7 +479,7 @@ export function buildComprehensiveOpinion(input: {
         ? (distToSupport != null ? -distToSupport : null)
         : distToResistance;
       const targetVsAvg = hasAvg && holdingAvg != null
-        ? (short ? -((targetLevel - holdingAvg) / holdingAvg) * 100 : ((targetLevel - holdingAvg) / holdingAvg) * 100)
+        ? (positionShort ? -((targetLevel - holdingAvg) / holdingAvg) * 100 : ((targetLevel - holdingAvg) / holdingAvg) * 100) * pnlMultiplier
         : null;
       const targetReached = targetDistancePercent != null && targetDistancePercent < 0;
       holdingLines.push({

@@ -28,7 +28,7 @@ import {
   type ChartDataStatus,
 } from '@/lib/chart-display';
 import { summarizeChartForBoard, type ChartBoardSignal, type ChartBoardSummary } from '@/lib/chart-summary';
-import { aggregateTimeframeVerdict, type TimeframeKey, type TimeframeRow } from '@/lib/timeframe-verdict';
+import { aggregateTimeframeVerdict, higherTimeframeVerdict, type TimeframeKey, type TimeframeRow } from '@/lib/timeframe-verdict';
 import {
   DATA_STATUS_TEXT,
   SIGNAL_TEXT,
@@ -361,7 +361,55 @@ type FloorHolding = {
   quantity: number | null;
   averageEntryPrice: number | null;
   ownership?: string;
+  /** 포지션 방향(계좌 실보유 기준). 없으면 분석 모드 방향을 쓴다. */
+  side?: string | null;
+  /** 실제 적용 레버리지(양수). 미확인은 null — 0이나 1로 지어내지 않는다. */
+  leverage?: number | null;
+  marginMode?: string | null;
 };
+
+type HoldingSide = 'long' | 'short';
+
+/** 보유의 실제 포지션 방향. 계좌 side가 있으면 최우선, 없으면 분석 모드 방향(선물만)을 쓴다. */
+function holdingSideOf(holding: FloorHolding | null | undefined, fallback: HoldingSide): HoldingSide {
+  const raw = String(holding?.side ?? '').trim().toLowerCase();
+  if (raw === 'short' || raw === 'sell' || raw === 'sell_short' || raw === 'short_position') return 'short';
+  if (raw === 'long' || raw === 'buy' || raw === 'buy_long' || raw === 'long_position') return 'long';
+  return fallback;
+}
+
+/** 보유 레버리지(양수만 인정). 값이 없으면 null을 돌려주고 적용하지 않는다. */
+function holdingLeverageOf(holding: FloorHolding | null | undefined): number | null {
+  const raw = holding?.leverage as unknown;
+  const value = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN;
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+/**
+ * 평단 대비 등락률 — 숏은 가격 하락이 이익, 롱은 가격 상승이 이익.
+ * 레버리지가 확인되면(>1) 등락률에 곱해 표시하고, 미확인은 원금 기준(×1)으로 계산한다.
+ */
+function holdingReturnPercent(args: {
+  side: HoldingSide;
+  averageEntryPrice: number | null | undefined;
+  price: number | null | undefined;
+  leverage: number | null;
+}): { rawPercent: number | null; leveragedPercent: number | null; leverageApplied: boolean } {
+  const avg = args.averageEntryPrice;
+  const price = args.price;
+  if (avg == null || !Number.isFinite(avg) || avg <= 0 || price == null || !Number.isFinite(price) || price <= 0) {
+    return { rawPercent: null, leveragedPercent: null, leverageApplied: false };
+  }
+  const rawPercent = args.side === 'short'
+    ? ((avg - price) / avg) * 100
+    : ((price - avg) / avg) * 100;
+  const leverageApplied = args.leverage != null && args.leverage > 1;
+  return {
+    rawPercent,
+    leveragedPercent: rawPercent * (leverageApplied ? args.leverage! : 1),
+    leverageApplied,
+  };
+}
 const FLOOR_HOLDING_PROVIDERS = ['upbit', 'bitget', 'kiwoom', 'toss'] as const;
 type SymbolRowLike = { market: string; symbol: string };
 function holdingLaneId(row: SymbolRowLike): LaneId {
@@ -1151,7 +1199,8 @@ export function TradingConsole({
     // 내 보유 평단가 — 지지/저항선처럼 차트에 선으로 표시한다(값이 없으면 그리지 않는다).
     const holdingAvgPrice = currentHolding?.averageEntryPrice;
     if (typeof holdingAvgPrice === 'number' && Number.isFinite(holdingAvgPrice) && holdingAvgPrice > 0) {
-      lines.push({ price: holdingAvgPrice, color: '#a855f7', title: '내 평단', style: 'solid' });
+      const holdingSide = holdingSideOf(currentHolding, effectiveDirection === 'short' ? 'short' : 'long');
+      lines.push({ price: holdingAvgPrice, color: '#a855f7', title: holdingSide === 'short' ? '숏 평단' : '롱 평단', style: 'solid' });
     }
     if (showTpSp) lines.push(...chartPriceLines);
     supportResistance.resistances.forEach((level, index) => {
@@ -1173,7 +1222,7 @@ export function TradingConsole({
       });
     });
     return lines;
-  }, [chartPriceLines, supportResistance, liveQuote?.price, chartQuery.data, currentHolding?.averageEntryPrice, showTpSp]);
+  }, [chartPriceLines, supportResistance, liveQuote?.price, chartQuery.data, currentHolding?.averageEntryPrice, currentHolding?.side, effectiveDirection, showTpSp]);
 
   // --- 에이전트 콘솔 피드 ---------------------------------------------------
   const [feedLines, setFeedLines] = useState<AgentFeedLine[]>([]);
@@ -1770,10 +1819,16 @@ export function TradingConsole({
             const avg = currentHolding?.averageEntryPrice ?? null;
             const cur = liveQuote?.price ?? latest?.close ?? null;
             if (avg == null || avg <= 0 || cur == null) return null;
-            const pct = ((cur - avg) / avg) * 100;
+            // 보유의 실제 방향(숏/롱)을 최우선으로 쓰고, 없으면 분석 모드 방향을 쓴다.
+            const side = holdingSideOf(currentHolding, effectiveDirection === 'short' ? 'short' : 'long');
+            const leverage = holdingLeverageOf(currentHolding);
+            const result = holdingReturnPercent({ side, averageEntryPrice: avg, price: cur, leverage });
+            const pct = result.leveragedPercent;
+            if (pct == null) return null;
             return (
               <span style={{ color: pct >= 0 ? PIXEL.green : PIXEL.red }}>
-                내 평단 대비 {formatChartPercent(pct)}
+                {side === 'short' ? '숏 평단' : '롱 평단'} 대비 {formatChartPercent(pct)}
+                {result.leverageApplied ? <span style={{ color: PIXEL.gold }}> ×{leverage}</span> : null}
               </span>
             );
           })()}
@@ -1848,7 +1903,6 @@ export function TradingConsole({
           <LiveAgentConsole
             market={market}
             symbol={currentSymbol.symbol}
-            lines={feedLines}
             contextLabel={`${formatAssetLabel(currentSymbol.name, currentSymbol.symbol)} · ${TIMEFRAME_LABELS[timeframe]}`}
             ai={aiState}
             summary={summary}
@@ -1899,6 +1953,13 @@ export function TradingConsole({
             onSelectTimeframe={setTimeframe}
             holdingAvgPrice={currentHolding?.averageEntryPrice ?? null}
             holdingQuantity={currentHolding?.quantity ?? null}
+            holdingSide={holdingSideOf(currentHolding, effectiveDirection === 'short' ? 'short' : 'long')}
+            holdingLeverage={holdingLeverageOf(currentHolding)}
+          />
+          {/* AI 생중계 — 종합분석 안에서 빼내 차트·종합분석·실시간분석 아래 별도 패널로 옮겼다(대표 지시). */}
+          <LiveFeedPanel
+            lines={feedLines}
+            contextLabel={`${formatAssetLabel(currentSymbol.name, currentSymbol.symbol)} · ${TIMEFRAME_LABELS[timeframe]}`}
           />
         </>
       ) : null}
@@ -2243,10 +2304,70 @@ function EvidenceModal({
   );
 }
 
+/** AI 생중계 — 차트 갱신·해설·1분 스냅샷이 시간순으로 쌓이는 기록 패널(주문 지시 아님). */
+function LiveFeedPanel({
+  lines,
+  contextLabel,
+}: {
+  lines: AgentFeedLine[];
+  contextLabel: string;
+}) {
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const node = scrollRef.current;
+    if (!node) return;
+    node.scrollTop = node.scrollHeight;
+  }, [lines.length]);
+  return (
+    <div data-testid="ai-live-feed" style={{ minWidth: 0 }}>
+      <PixelPanel
+        title="AI 생중계"
+        right={<span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>{contextLabel}</span>}
+        bodyStyle={{ padding: '4px 0 0' }}
+      >
+        <div ref={scrollRef} style={{ maxHeight: 240, overflowY: 'auto' }}>
+          {lines.length === 0 ? (
+            <p style={{ margin: 0, padding: '10px 12px', fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted, textAlign: 'center' }}>
+              아직 기록이 없습니다. 차트가 갱신되면 여기에 쌓입니다.
+            </p>
+          ) : (
+            <ul style={{ listStyle: 'none', margin: 0, padding: '4px 0' }}>
+              {lines.map((line) => (
+                <li
+                  key={line.id}
+                  style={{
+                    display: 'flex',
+                    gap: 8,
+                    alignItems: 'baseline',
+                    justifyContent: 'center',
+                    padding: '4px 10px',
+                    fontFamily: PIXEL_MONO,
+                    fontSize: 10.5,
+                    lineHeight: 1.7,
+                    textAlign: 'center',
+                    color: line.tone === 'ok' ? PIXEL.green : line.tone === 'warn' ? PIXEL.gold : line.tone === 'error' ? PIXEL.red : PIXEL.text,
+                  }}
+                >
+                  <span style={{ minWidth: 0, wordBreak: 'break-word' }}>
+                    <span style={{ color: PIXEL.textMuted }}>{CONSOLE_SPEAKER} · </span>
+                    {line.text}
+                  </span>
+                  <span style={{ color: PIXEL.textMuted, flexShrink: 0, fontSize: 9.5 }}>
+                    {line.at == null ? '상태' : clockText(new Date(line.at).toISOString())}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </PixelPanel>
+    </div>
+  );
+}
+
 function LiveAgentConsole({
   market,
   symbol,
-  lines,
   contextLabel,
   ai,
   summary,
@@ -2267,7 +2388,6 @@ function LiveAgentConsole({
 }: {
   market: AnalysisMarket;
   symbol: string;
-  lines: AgentFeedLine[];
   contextLabel: string;
   ai: { status: 'idle' | 'loading' | 'ok' | 'error'; provider: string | null; model: string | null; message: string | null };
   summary: ChartBoardSummary | null;
@@ -2334,6 +2454,18 @@ function LiveAgentConsole({
     ? storedSelection.committee
     : null;
 
+  // 보유의 실제 방향(숏/롱)과 레버리지를 소견 계산에도 그대로 넘긴다 — 화면마다 롱/숏이 갈리지 않게.
+  const holdingSide: HoldingSide = holdingSideOf(holding, direction === 'short' ? 'short' : 'long');
+  const holdingLeverage = holdingLeverageOf(holding);
+  const opinionHolding = useMemo(() => (holding
+    ? {
+        averageEntryPrice: holding.averageEntryPrice,
+        quantity: holding.quantity,
+        side: holdingSide,
+        leverage: holdingLeverage,
+      }
+    : null), [holding, holdingSide, holdingLeverage]);
+
   // 종합 소견 — 다중 시간봉 + 차트 + 재무·수급·공시·뉴스 + 내 평단을 합친 규칙 판정.
   const opinion = useMemo(() => buildComprehensiveOpinion({
     market,
@@ -2343,20 +2475,17 @@ function LiveAgentConsole({
     rows,
     verdict: aggregateTimeframeVerdict(rows),
     currentPrice,
-    holding,
+    holding: opinionHolding,
     evidence: { ...externalEvidence, committee: selectionCommittee },
     direction,
-  }), [market, timeframe, timeframeLabel, summary, rows, currentPrice, holding, externalEvidence, selectionCommittee, direction]);
+  }), [market, timeframe, timeframeLabel, summary, rows, currentPrice, opinionHolding, externalEvidence, selectionCommittee, direction]);
+
+  // 판단 기준 — 방향은 분봉을 뺀 1H·4H·1D 확정봉 추세가 정한다(깜빡임 방지).
+  const htfVerdict = useMemo(() => higherTimeframeVerdict(rows), [rows]);
+  const htfScoreText = `${htfVerdict.score >= 0 ? '+' : ''}${htfVerdict.score.toFixed(2)}`;
 
   const [evidenceOpen, setEvidenceOpen] = useState(false);
   const closeEvidence = () => setEvidenceOpen(false);
-
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    const node = scrollRef.current;
-    if (!node) return;
-    node.scrollTop = node.scrollHeight;
-  }, [lines.length]);
 
   return (
     <div data-testid="agent-console" style={{ minWidth: 0 }}>
@@ -2431,19 +2560,37 @@ function LiveAgentConsole({
           {holding && holding.averageEntryPrice != null ? (() => {
             const avg = holding.averageEntryPrice!;
             const cur = currentPrice ?? summary?.latestClose ?? null;
-            const pct = avg > 0 && cur != null ? ((cur - avg) / avg) * 100 : null;
+            const result = holdingReturnPercent({ side: holdingSide, averageEntryPrice: avg, price: cur, leverage: holdingLeverage });
+            const pct = result.leveragedPercent;
             return (
               <span>
-                내 평단{' '}
+                {holdingSide === 'short' ? '숏 평단' : '롱 평단'}{' '}
                 <span style={{ color: PIXEL.text, fontVariantNumeric: 'tabular-nums' }}>{formatChartPrice(avg, market)}</span>
                 {pct != null ? (
                   <span style={{ color: pct >= 0 ? PIXEL.green : PIXEL.red }}> ({formatChartPercent(pct)})</span>
                 ) : null}
+                {result.leverageApplied ? <span style={{ color: PIXEL.gold }}> ×{holdingLeverage}</span> : null}
                 {holding.quantity != null ? <span> · 수량 {holding.quantity}</span> : null}
               </span>
             );
           })() : null}
           <PixelChip tone={aiStatusTone}>{aiStatusLabel}</PixelChip>
+        </div>
+
+        {/* 판단 기준 한 줄 — 추세가 계속 뒤집혀 보일 때 무엇을 따라야 하는지 고정해 보여준다. */}
+        <div
+          data-testid="decision-basis"
+          style={{ marginTop: -1, padding: '6px 10px', border: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 10, lineHeight: 1.55, color: PIXEL.textMuted }}
+        >
+          판단 기준은 <span style={{ color: PIXEL.text }}>1H·4H·1D 확정봉 종가</span> 추세입니다(분봉·진행봉 제외).
+          {' '}현재 상위 추세{' '}
+          <span style={{ color: htfVerdict.verdict === '상승 우위' ? PIXEL.green : htfVerdict.verdict === '하락 우위' ? PIXEL.red : PIXEL.gold, fontWeight: 700 }}>
+            {htfVerdict.verdict}
+          </span>
+          <span> ({htfScoreText}{htfVerdict.used > 0 ? ` · 합의 ${htfVerdict.agreementPercent}%` : ''})</span>
+          {htfVerdict.verdict === '혼조' || htfVerdict.verdict === '판정 불가'
+            ? <span> — 상위 추세가 엇갈리면 방향을 따라가지 않고 관망합니다.</span>
+            : <span> — 현재 봉({timeframeLabel})이 반대로 보여도 상위 추세가 바뀌기 전까지는 이 방향을 기준으로 봅니다.</span>}
         </div>
 
         {/* 종합분석 본문 — 다중 시간봉·현재 봉·지지/저항·재무·수급·소식·내 평단을 한 칸에 합쳐 판단한다. */}
@@ -2505,41 +2652,7 @@ function LiveAgentConsole({
           ) : null}
         </div>
 
-        <div ref={scrollRef} style={{ maxHeight: 240, overflowY: 'auto' }}>
-          {lines.length === 0 ? (
-            <p style={{ margin: 0, padding: '10px 12px', fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted, textAlign: 'center' }}>
-              아직 기록이 없습니다. 차트가 갱신되면 여기에 쌓입니다.
-            </p>
-          ) : (
-            <ul style={{ listStyle: 'none', margin: 0, padding: '4px 0' }}>
-              {lines.map((line) => (
-                <li
-                  key={line.id}
-                  style={{
-                    display: 'flex',
-                    gap: 8,
-                    alignItems: 'baseline',
-                    justifyContent: 'center',
-                    padding: '4px 10px',
-                    fontFamily: PIXEL_MONO,
-                    fontSize: 10.5,
-                    lineHeight: 1.7,
-                    textAlign: 'center',
-                    color: line.tone === 'ok' ? PIXEL.green : line.tone === 'warn' ? PIXEL.gold : line.tone === 'error' ? PIXEL.red : PIXEL.text,
-                  }}
-                >
-                  <span style={{ minWidth: 0, wordBreak: 'break-word' }}>
-                    <span style={{ color: PIXEL.textMuted }}>{CONSOLE_SPEAKER} · </span>
-                    {line.text}
-                  </span>
-                  <span style={{ color: PIXEL.textMuted, flexShrink: 0, fontSize: 9.5 }}>
-                    {line.at == null ? '상태' : clockText(new Date(line.at).toISOString())}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+        <div style={{ height: 10 }} />
       </PixelPanel>
       <EvidenceModal
         market={market}
@@ -2574,6 +2687,8 @@ function ChartAnalysisPanel({
   onSelectTimeframe,
   holdingAvgPrice = null,
   holdingQuantity = null,
+  holdingSide = null,
+  holdingLeverage = null,
 }: {
   summary: ChartBoardSummary | null;
   market: AnalysisMarket;
@@ -2594,10 +2709,21 @@ function ChartAnalysisPanel({
   onSelectTimeframe: (timeframe: UnifiedChartTimeframe) => void;
   holdingAvgPrice?: number | null;
   holdingQuantity?: number | null;
+  /** 보유의 실제 포지션 방향(계좌 기준). 없으면 분석 모드 방향을 쓴다. */
+  holdingSide?: HoldingSide | null;
+  /** 보유의 실제 레버리지(양수). 미확인은 null — 적용하지 않는다. */
+  holdingLeverage?: number | null;
 }) {
-  const holdingPnlPercent = holdingAvgPrice != null && holdingAvgPrice > 0 && (livePrice ?? summary?.latestClose) != null
-    ? (((livePrice ?? summary!.latestClose) - holdingAvgPrice) / holdingAvgPrice) * 100
-    : null;
+  // 평단 손익은 보유의 실제 방향(숏/롱)을 최우선으로 쓰고 레버리지를 곱해 등락률로 보여준다.
+  const effectiveHoldingSide: HoldingSide = holdingSide ?? (direction === 'short' ? 'short' : 'long');
+  const holdingReturn = holdingReturnPercent({
+    side: effectiveHoldingSide,
+    averageEntryPrice: holdingAvgPrice,
+    price: livePrice ?? summary?.latestClose ?? null,
+    leverage: holdingLeverage,
+  });
+  const holdingPnlPercent = holdingReturn.leveragedPercent;
+  const holdingLeverageApplied = holdingReturn.leverageApplied;
   const directionColor = (tone: 'ok' | 'warn' | 'error' | 'idle') =>
     (tone === 'ok' ? PIXEL.green : tone === 'error' ? PIXEL.red : tone === 'warn' ? PIXEL.gold : PIXEL.text);
   const changeTone = summary == null || summary.changePercent == null
@@ -2642,12 +2768,13 @@ function ChartAnalysisPanel({
               <span>갱신 <span style={{ color: PIXEL.text }}>{lastUpdatedLabel}</span></span>
               {holdingAvgPrice != null ? (
                 <span style={{ fontVariantNumeric: 'tabular-nums' }}>
-                  내 평단 <span style={{ color: PIXEL.text }}>{formatChartPrice(holdingAvgPrice, market)}</span>
+                  {effectiveHoldingSide === 'short' ? '숏 평단' : '롱 평단'} <span style={{ color: PIXEL.text }}>{formatChartPrice(holdingAvgPrice, market)}</span>
                   {holdingPnlPercent != null ? (
                     <span style={{ color: holdingPnlPercent >= 0 ? PIXEL.green : PIXEL.red }}>
                       {' '}({formatChartPercent(holdingPnlPercent)})
                     </span>
                   ) : null}
+                  {holdingLeverageApplied ? <span style={{ color: PIXEL.gold }}> ×{holdingLeverage}</span> : null}
                   {holdingQuantity != null ? <span> · 수량 {holdingQuantity}</span> : null}
                 </span>
               ) : null}

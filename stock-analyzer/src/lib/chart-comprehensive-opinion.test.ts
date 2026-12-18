@@ -179,3 +179,54 @@ test('데이터가 부족하면 판단 보류', () => {
   assert.equal(opinion.action, 'insufficient');
   assert.equal(opinion.actionLabel, '판단 보류');
 });
+
+test('보유 side가 short이고 레버리지가 있으면 숏 평단·레버리지 반영 손익을 쓴다', () => {
+  const rows = makeRows('상승');
+  const opinion = opinionFor({
+    market: 'FUTURES',
+    summary: makeSummary({ latestClose: 100 }),
+    rows,
+    currentPrice: 90,
+    direction: 'long',
+    holding: { averageEntryPrice: 100, quantity: 1, side: 'short', leverage: 10 },
+  });
+  const avg = opinion.holdingLines.find((line) => line.key === 'avg');
+  assert.ok(avg);
+  assert.match(avg!.value, /숏 평단/);
+  assert.match(avg!.value, /\+100\.00%/);
+  assert.match(avg!.value, /×10/);
+  assert.match(avg!.read, /레버리지 ×10 반영/);
+});
+
+test('보유 side가 long이면 분석 모드가 short여도 롱 평단 기준으로 계산한다', () => {
+  const rows = makeRows('하락');
+  const opinion = opinionFor({
+    market: 'FUTURES',
+    summary: makeSummary({ latestClose: 110, trend: '하락', bias: 'bearish', signal: 'EXIT' }),
+    rows,
+    currentPrice: 110,
+    direction: 'short',
+    holding: { averageEntryPrice: 100, quantity: 2, side: 'long', leverage: 2 },
+  });
+  const avg = opinion.holdingLines.find((line) => line.key === 'avg');
+  assert.ok(avg);
+  assert.match(avg!.value, /롱 평단/);
+  assert.match(avg!.value, /\+20\.00%/);
+});
+
+test('레버리지·side가 없으면 기존처럼 모드 방향·원금 기준으로 계산한다', () => {
+  const rows = makeRows('하락');
+  const opinion = opinionFor({
+    market: 'FUTURES',
+    summary: makeSummary({ latestClose: 90, trend: '하락', bias: 'bearish', signal: 'EXIT' }),
+    rows,
+    currentPrice: 90,
+    direction: 'short',
+    holding: { averageEntryPrice: 100, quantity: 1 },
+  });
+  const avg = opinion.holdingLines.find((line) => line.key === 'avg');
+  assert.ok(avg);
+  assert.match(avg!.value, /숏 평단/);
+  assert.match(avg!.value, /\+10\.00%/);
+  assert.doesNotMatch(avg!.value, /×/);
+});
