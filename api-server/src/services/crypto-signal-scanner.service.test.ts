@@ -205,6 +205,20 @@ test('Upbit spot scanner uses public data and never emits SHORT or order flags',
   assert.ok(result.cards.every((card) => card.warnings.includes('현물 Scanner에는 숏·레버리지를 적용하지 않습니다.')));
 });
 
+test('illiquid gapped candles are excluded as insufficient data without blocking response dataState', async () => {
+  const service = createCryptoSignalScannerService(providers({
+    getUniverse: async () => universe([ticker('BTC'), ticker('THIN')]),
+    getCandles: async (_market, symbol) => symbol === 'THIN'
+      ? candles(30).map((row, index) => ({ ...row, time: Date.now() - 60_000 - (29 - index) * 45 * 60_000 }))
+      : candles(),
+  }));
+  const result = await service.scan(request('spot'));
+  assert.equal(result.dataState, 'complete');
+  assert.equal(result.cards.some((card) => card.symbol === 'THIN'), false);
+  assert.equal(result.execution.insufficientDataCount, 1);
+  assert.ok(result.cards.some((card) => card.symbol === 'BTC'));
+});
+
 test('Forward observer Spot caps public batch at five symbols without relaxing timeouts or admission', async () => {
   let candleCalls = 0;
   let spreadCalls = 0;

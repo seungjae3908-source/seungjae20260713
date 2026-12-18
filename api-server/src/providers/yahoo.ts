@@ -382,13 +382,29 @@ async function hedgedYahooChart(urls: [string, string], signal?: AbortSignal): P
   }
 }
 
+function alternateYahooChartSymbol(symbol: string): string | null {
+  const clean = cleanTicker(symbol);
+  // 나스닥 디렉토리의 우선주 표기(ABR-D)는 Yahoo 에서 ABR-PD 로 제공된다.
+  // BRK-B 같은 클래스 주식은 그대로 존재하므로 직접 기호를 먼저 시도하고
+  // not-found 결과일 때만 이 대체 기호를 사용한다.
+  const preferred = /^([A-Z0-9]+)-([A-Z])$/u.exec(clean);
+  if (preferred) return `${preferred[1]}-P${preferred[2]}`;
+  // 한국 ETF 등 일부 상품은 거래소 접미사(.KS/.KQ)가 다르게 조회될 수 있다.
+  const kr = /^(\d{6})\.(KS|KQ)$/u.exec(clean);
+  if (kr) return `${kr[1]}.${kr[2] === 'KS' ? 'KQ' : 'KS'}`;
+  return null;
+}
+
+function isYahooSymbolNotFound(message: string | null): boolean {
+  if (!message) return false;
+  return /YAHOO_CHART_HTTP_404|YAHOO_CHART_EMPTY_RESULT|YAHOO_HEDGED_PAIR_FAILED:.*(?:404|EMPTY_RESULT)/u.test(message);
+}
+
 async function fetchYahooChart(
   symbol: string,
   params?: { range: string; interval: string },
   signal?: AbortSignal,
 ): Promise<YahooChartResult> {
-  const encoded = encodeURIComponent(symbol);
-
   // A single 1mo/1d request is sufficient for quote/previous-close fields and
   // avoids spending a second full network budget on a 5d fallback. Explicit
   // candle requests still use their requested timeframe/range.
@@ -400,21 +416,33 @@ async function fetchYahooChart(
       ]
     : ['range=1mo&interval=1d'];
 
+  const alternate = alternateYahooChartSymbol(symbol);
+  const candidates = alternate && alternate !== symbol ? [symbol, alternate] : [symbol];
   const errors: string[] = [];
-  for (const q of query) {
-    try {
-      return await hedgedYahooChart([
-        `https://query1.finance.yahoo.com/v8/finance/chart/${encoded}?${q}`,
-        `https://query2.finance.yahoo.com/v8/finance/chart/${encoded}?${q}`,
-      ], signal).then(result => {
-        if (result.meta?.symbol && cleanTicker(result.meta.symbol) !== cleanTicker(symbol)) {
-          throw new Error('YAHOO_PROVIDER_SYMBOL_MISMATCH');
-        }
-        return result;
-      });
-    } catch (error) {
-      errors.push(error instanceof Error ? error.message : String(error));
+  let lastMessage: string | null = null;
+  for (const candidate of candidates) {
+    const encoded = encodeURIComponent(candidate);
+    let candidateFailed = false;
+    for (const q of query) {
+      try {
+        return await hedgedYahooChart([
+          `https://query1.finance.yahoo.com/v8/finance/chart/${encoded}?${q}`,
+          `https://query2.finance.yahoo.com/v8/finance/chart/${encoded}?${q}`,
+        ], signal).then(result => {
+          if (result.meta?.symbol && cleanTicker(result.meta.symbol) !== cleanTicker(candidate)) {
+            throw new Error('YAHOO_PROVIDER_SYMBOL_MISMATCH');
+          }
+          return result;
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        errors.push(message);
+        lastMessage = message;
+        candidateFailed = true;
+      }
     }
+    // 시간초과·429 같은 일시 오류로 대체 기호를 추가 소비하지 않는다.
+    if (!candidateFailed || !isYahooSymbolNotFound(lastMessage)) break;
   }
 
   throw new Error(`YAHOO_PROVIDER_MARKER_20260711_FAILED:${symbol}:${errors.join('|')}`);

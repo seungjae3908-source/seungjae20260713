@@ -59,16 +59,30 @@ test('KR scanner treats an unconfigured Kiwoom provider as public-only and exclu
       ticker: '0000Z0', name: '공개 공급자 미지원 상품', market: 'KR', currency: 'KRW', assetType: 'ETF',
       exchange: 'ETF·ETN', listingStatus: 'LISTED', source: 'krx-symbol-master',
     },
+    {
+      ticker: '069500', name: 'KODEX 200', market: 'KR', currency: 'KRW', assetType: 'ETF',
+      exchange: 'ETF·ETN', listingStatus: 'LISTED', source: 'krx-symbol-master',
+    },
+    {
+      ticker: '059180', name: '코넥스 종목', market: 'KR', currency: 'KRW', assetType: 'STOCK',
+      exchange: '코넥스', listingStatus: 'LISTED', source: 'krx-symbol-master',
+    },
   ];
 
   const filtered = excludeUnsupportedKrPublicProviderSymbols(entries);
-  assert.deepEqual(filtered.entries.map((entry) => entry.ticker), ['005930']);
+  assert.deepEqual(filtered.entries.map((entry) => entry.ticker), ['005930', '069500']);
   assert.deepEqual(filtered.exclusions, [{
     ticker: '0000Z0',
     name: '공개 공급자 미지원 상품',
     exchange: 'ETF·ETN',
     assetType: 'ETF',
     reason: 'PUBLIC_PROVIDER_UNSUPPORTED_ALPHANUMERIC_KRX_SYMBOL',
+  }, {
+    ticker: '059180',
+    name: '코넥스 종목',
+    exchange: '코넥스',
+    assetType: 'STOCK',
+    reason: 'PUBLIC_PROVIDER_UNSUPPORTED_KONEX_EXCHANGE',
   }]);
 });
 

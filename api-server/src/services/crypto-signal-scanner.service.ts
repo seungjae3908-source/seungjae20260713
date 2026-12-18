@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { runBoundedWorkPool } from '../lib/bounded-work-pool';
+import { processWideProviderAdmission } from '../lib/provider-admission-control';
 import { closedBarCacheFresh } from '../lib/closed-bar-cache';
 import { applyScannerSignalLifecycle } from './scanner-signal-lifecycle.service';
 import { applyNoiseFilterToCard, loadLearnedSignalFilter } from './scanner-noise-filter.service';
@@ -37,6 +38,13 @@ const DEADLINE_MS = CRYPTO_SCANNER_DEADLINE_MS;
 // 경계 직후 늦게 시작한 웨이브를 살리기 위해 전체 데드라인을 10초로 둔다(브라우저 12초).
 const ITEM_TIMEOUT_MS = 8_000;
 const CONCURRENCY = 8;
+// 동시성은 프로세스 전역 공급자 승인 용량(기본 6, env 로 조정)을 넘을 수 없다.
+// 넘으면 초과 워커가 작업 시작 즉시 CAPACITY_EXHAUSTED 로 거부되어 배치의
+// 절반 가까운 종목이 provider_error 로 기록된다(실측: 선물 10종목 중 4건).
+function cryptoScanConcurrency(): number {
+  const capacity = Number(processWideProviderAdmission.snapshot().configuredProviderCapacity);
+  return Number.isSafeInteger(capacity) && capacity > 0 ? Math.min(CONCURRENCY, capacity) : CONCURRENCY;
+}
 const MAX_BATCH_SIZE = 40;
 const CACHE_TTL_MS = 5 * 60_000;
 // Process-wide start-rate guard for this Scanner's public provider traffic.
@@ -1151,7 +1159,7 @@ export function createCryptoSignalScannerService(
           });
         },
         {
-          concurrency: CONCURRENCY,
+          concurrency: cryptoScanConcurrency(),
           deadlineMs: workDeadlineMs,
           itemTimeoutMs: ITEM_TIMEOUT_MS,
           signal: request.signal,
@@ -1182,7 +1190,7 @@ export function createCryptoSignalScannerService(
               ? outcome.reason.message.slice(0, 180)
               : '유효한 캔들·시세를 만들지 못했습니다.',
         }));
-      const cards = work.outcomes
+      const evaluatedCards = work.outcomes
         .filter((outcome): outcome is typeof outcome & { value: ScannerSignalCard } => (
           outcome.status === 'fulfilled' && outcome.value != null
         ))
@@ -1195,6 +1203,13 @@ export function createCryptoSignalScannerService(
           || right.dataCompleteness - left.dataCompleteness
           || (right.tradingValue ?? -1) - (left.tradingValue ?? -1)
           || left.symbol.localeCompare(right.symbol));
+      // 데이터 품질 게이트가 차단한 카드(예: 공개 거래소 피드의 저유동성 시간봉 공백)는
+      // 어떤 신호·랭킹에도 쓸 수 없다. 응답 카드 목록에서 제외하고 분석 데이터 부족으로
+      // 집계해 근거를 남긴다. 안전 규칙(strongSignalAllowed=false)은 그대로 유지된다.
+      const qualityExcludedCount = evaluatedCards
+        .filter((card) => card.dataQuality?.state === 'DATA_UNTRUSTED').length;
+      const cards = evaluatedCards
+        .filter((card) => card.dataQuality?.state !== 'DATA_UNTRUSTED');
       const lifecycle = applyScannerSignalLifecycle(request.memberId, cards, providers.now());
       const partial = work.deadlineReached
         || work.startedCount < batch.length
@@ -1224,6 +1239,7 @@ export function createCryptoSignalScannerService(
           startedCount: work.startedCount,
           completedCount: work.fulfilledCount,
           excludedCount: Math.max(0, work.fulfilledCount - lifecycle.cards.length),
+          insufficientDataCount: qualityExcludedCount,
           providerErrorCount: work.rejectedCount + universe.providerErrorCount,
           timeoutCount: work.timedOutCount,
           partial,

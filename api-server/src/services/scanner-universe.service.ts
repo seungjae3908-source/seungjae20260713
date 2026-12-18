@@ -21,12 +21,16 @@ export interface ScannerUniverseEntry extends CatalogEntry {
   source: ScannerUniverseSource;
 }
 
+export type ScannerUniverseExplainedExclusionReason =
+  | 'PUBLIC_PROVIDER_UNSUPPORTED_ALPHANUMERIC_KRX_SYMBOL'
+  | 'PUBLIC_PROVIDER_UNSUPPORTED_KONEX_EXCHANGE';
+
 export interface ScannerUniverseExplainedExclusion {
   ticker: string;
   name: string;
   exchange: string | null;
   assetType: AssetType;
-  reason: 'PUBLIC_PROVIDER_UNSUPPORTED_ALPHANUMERIC_KRX_SYMBOL';
+  reason: ScannerUniverseExplainedExclusionReason;
 }
 
 export interface ScannerUniverseResult {
@@ -151,14 +155,21 @@ export function excludeUnsupportedKrPublicProviderSymbols(
     const ticker = String(entry.ticker ?? '').trim().toUpperCase();
     // Yahoo supports the traditional numeric KRX short-code form via .KS/.KQ,
     // but not the newer alphanumeric KRX short codes.
-    const unsupported = !/^\d{6}$/u.test(ticker);
-    if (!unsupported) return true;
+    let reason: ScannerUniverseExplainedExclusionReason | null = null;
+    if (!/^\d{6}$/u.test(ticker)) {
+      reason = 'PUBLIC_PROVIDER_UNSUPPORTED_ALPHANUMERIC_KRX_SYMBOL';
+    } else if (/^코넥스$/u.test(String(entry.exchange ?? '').trim())) {
+      // KONEX 종목은 공개 Yahoo 차트에 다수 누락되어(실측 102종목 중 8종목 조회 불가,
+      // .KS/.KQ 모두 없음) 페이지 실패로 커서를 막는다. 공개 제공자 미지원으로 설명 제외한다.
+      reason = 'PUBLIC_PROVIDER_UNSUPPORTED_KONEX_EXCHANGE';
+    }
+    if (!reason) return true;
     exclusions.push({
       ticker,
       name: String(entry.name ?? ticker),
       exchange: entry.exchange,
       assetType: entry.assetType,
-      reason: 'PUBLIC_PROVIDER_UNSUPPORTED_ALPHANUMERIC_KRX_SYMBOL',
+      reason,
     });
     return false;
   });
@@ -180,10 +191,13 @@ function publicOnlyCapability(
   const { entries: supported, exclusions } = excludeUnsupportedKrPublicProviderSymbols(entries);
 
   if (exclusions.length > 0) {
-    const tickers = exclusions.slice(0, 20).map((row) => row.ticker).join(',');
-    console.warn(
-      `[SIGNAL_INTELLIGENCE_EXPLAINED_EXCLUSION] reason=PUBLIC_PROVIDER_UNSUPPORTED_ALPHANUMERIC_KRX_SYMBOL count=${exclusions.length} tickers=${tickers}`,
-    );
+    for (const reason of new Set(exclusions.map((row) => row.reason))) {
+      const rows = exclusions.filter((row) => row.reason === reason);
+      const tickers = rows.slice(0, 20).map((row) => row.ticker).join(',');
+      console.warn(
+        `[SIGNAL_INTELLIGENCE_EXPLAINED_EXCLUSION] reason=${reason} count=${rows.length} tickers=${tickers}`,
+      );
+    }
   }
   return { entries: supported, rawTotalCount, exclusions };
 }
@@ -295,7 +309,10 @@ export const ScannerUniverseService = {
         explainedExcludedCount: capability.exclusions.length,
         explainedExclusions: capability.exclusions.map(row => ({ ...row })),
         source: cached.source,
-        partial: capability.exclusions.length > 0,
+        // 설명된 제외(비숫자 KRX 코드·KONEX)는 검증된 로스터에서 결정론적으로 빠진
+        // 항목이다. 응답 전체를 partial 로 만들면 공개 스캐너의 12레인 검증이
+        // 영구히 막히므로 partial 로 표시하지 않는다.
+        partial: false,
         stale: false,
         providerErrorCount: 0,
         loadedAt: new Date(cached.at).toISOString(),
@@ -309,8 +326,9 @@ export const ScannerUniverseService = {
       const live = capability.entries;
       if (live.length > 0) {
         const source = classifyScannerUniverseSource(market, live);
-        const evidence = capability.exclusions.length > 0 && !source.partial
-          ? { ...source, partial: true } : source;
+        // 결정론적 설명 제외는 로스터의 신뢰도를 낮추지 않는다(위 설명 참고).
+        // 원본 공급자가 부분/미검증이면 그 판정은 그대로 유지된다.
+        const evidence = source;
         // A previously source-backed roster is retained as an explicitly
         // stale, unverified fallback when the current provider returns only
         // a subset or a curated list. No stale entry remains LISTED.

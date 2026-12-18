@@ -8,8 +8,11 @@ export async function withPublicStockProvider({ marketData, yahoo, entries, mark
     if (!clean) throw new Error('PUBLIC_STOCK_SYMBOL_EMPTY');
     if (market === 'KR_STOCK' && /^\d{6}$/u.test(clean)) {
       const exchange = String(entryByTicker.get(clean)?.exchange ?? '').toUpperCase();
-      if (!/^(?:KOSPI|KOSDAQ|코스피|코스닥|유가증권)$/u.test(exchange)) throw new Error('PUBLIC_KR_EXCHANGE_MAPPING_UNAVAILABLE');
-      return `${clean}.${/KOSDAQ|코스닥/u.test(exchange) ? 'KQ' : 'KS'}`;
+      if (/^(?:KOSDAQ|코스닥)$/u.test(exchange)) return `${clean}.KQ`;
+      // ETF·ETN 상품은 대부분 코스피(.KS)에 상장되어 있고, Yahoo 가 없으면
+      // yahoo.ts 의 .KS/.KQ 대체 기호 조회가 코스닥 상장분을 찾는다.
+      if (/^(?:KOSPI|코스피|유가증권|ETF·ETN|ETF|ETN)$/u.test(exchange)) return `${clean}.KS`;
+      throw new Error('PUBLIC_KR_EXCHANGE_MAPPING_UNAVAILABLE');
     }
     return market === 'US_STOCK' && /^[A-Z0-9]+\.[A-Z0-9]+$/u.test(clean) ? clean.replace(/\./gu, '-') : clean;
   };

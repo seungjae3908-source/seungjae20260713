@@ -178,3 +178,31 @@ test('Yahoo drops a trailing placeholder bar (flat OHLC, zero volume)', async t 
   assert.equal(rows.length, 2);
   assert.equal(rows.at(-1)?.time, new Date(1_700_003_600 * 1_000).toISOString());
 });
+
+test('preferred share dash ticker falls back to Yahoo -P symbol only on not-found', async t => {
+  const symbols: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
+    const symbol = decodeURIComponent(new URL(String(input)).pathname.split('/').at(-1)!);
+    symbols.push(symbol);
+    if (symbol === 'ABR-D') return new Response('not found', { status: 404 });
+    return publicChart(symbol);
+  });
+  const rows = await getCandles('ABR-D', '1D', { purpose: 'scanner' });
+  assert.ok(rows.length > 0);
+  assert.ok(symbols.includes('ABR-D'));
+  assert.ok(symbols.includes('ABR-PD'));
+});
+
+test('Korean ETF suffix mismatch retries the other exchange suffix after not-found', async t => {
+  const symbols: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
+    const symbol = decodeURIComponent(new URL(String(input)).pathname.split('/').at(-1)!);
+    symbols.push(symbol);
+    if (symbol === '102110.KQ') return new Response('not found', { status: 404 });
+    return publicChart(symbol);
+  });
+  const rows = await getCandles('102110.KQ', '1D', { purpose: 'scanner' });
+  assert.ok(rows.length > 0);
+  assert.ok(symbols.includes('102110.KQ'));
+  assert.ok(symbols.includes('102110.KS'));
+});

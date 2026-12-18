@@ -385,7 +385,13 @@ export const StockSignalScannerService = {
     });
     const partial = raw.partial || universe.partial;
     const timedOut = raw.timedOut;
-    const hasUntrusted = broadCandidates.some((card) => card.dataQuality?.state === 'DATA_UNTRUSTED');
+    // 데이터 품질 게이트가 차단한 종목(예: 공개 거래소 피드의 저유동성 시간봉 공백)은
+    // 이미 랭킹 hard filter 와 discovery 에서 제외되어 응답 카드로 게시되지 않는다.
+    // 응답 dataState 는 실제 게시되는 카드 기준으로 판정하고, 차단 종목은 분석 데이터
+    // 부족으로 집계해 근거를 남긴다. 안전 규칙(strongSignalAllowed=false)은 그대로다.
+    const qualityExcludedCount = broadCandidates.filter((card) => card.dataQuality?.state === 'DATA_UNTRUSTED').length;
+    const insufficientDataCount = raw.insufficientDataCount + qualityExcludedCount;
+    const hasUntrusted = intelligenceCards.some((card) => card.dataQuality?.state === 'DATA_UNTRUSTED');
     const dataState = universe.stale ? 'stale' as const : hasUntrusted ? 'untrusted' as const : partial ? 'partial' as const : 'complete' as const;
     const completedCount = raw.completedCount;
     const actionableCount = ranking.diagnostics.sGradeCount + ranking.diagnostics.aGradeCount;
@@ -393,7 +399,7 @@ export const StockSignalScannerService = {
     // 조회 실패·데이터 부족으로 종목이 빠졌을 때만 쓴다(정상 10/10 인데 누락처럼 보이던 문제).
     const incomplete = raw.providerErrorCount + universe.providerErrorCount > 0
       || raw.timeoutCount > 0
-      || raw.insufficientDataCount > 0
+      || insufficientDataCount > 0
       || completedCount < universe.entries.length;
     const staleOnly = !universe.stale && !incomplete && raw.staleCount > 0;
     const baseMessage = universe.stale
@@ -402,8 +408,8 @@ export const StockSignalScannerService = {
         ? `마지막 완료봉 기준으로 ${completedCount}/${universe.entries.length}종목을 분석했습니다.`
       : incomplete && partial
         ? `일부 종목은 시장데이터를 확인하지 못해 ${completedCount}/${universe.entries.length}종목 중 확인 가능한 후보만 표시합니다.`
-        : raw.dataSuccessCount === 0 && raw.insufficientDataCount > 0
-          ? `현재 묶음에서 공급자 응답은 받았지만 ${raw.insufficientDataCount}종목의 분석 데이터가 부족합니다.`
+        : raw.dataSuccessCount - qualityExcludedCount <= 0 && insufficientDataCount > 0
+          ? `현재 묶음에서 공급자 응답은 받았지만 ${insufficientDataCount}종목의 분석 데이터가 부족합니다.`
           : intelligenceCards.length === 0
             ? `현재 묶음 ${completedCount}종목에서 Hard Risk Filter를 통과한 후보가 없습니다.`
             : actionableCount === 0
@@ -438,7 +444,7 @@ export const StockSignalScannerService = {
         completedCount,
         providerAcceptedCount: raw.providerAcceptedCount,
         dataSuccessCount: raw.dataSuccessCount,
-        insufficientDataCount: raw.insufficientDataCount,
+        insufficientDataCount,
         filteredByStrategyCount: raw.filteredByStrategyCount,
         staleCount: raw.staleCount,
         excludedCount: Math.max(0, completedCount - lifecycle.cards.length),
