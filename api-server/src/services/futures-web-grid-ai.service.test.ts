@@ -10,18 +10,18 @@ test('AI 관리 판단 JSON 검증: 잘못된 side/action/confidence는 null', (
   assert.equal(parseWebGridAiDecision('not json'), null);
 });
 
-test('제공자 체인: OpenRouter 실패 시 Groq 폴백', async () => {
+test('제공자 체인: Groq 실패 시 OpenRouter 폴백', async () => {
   const calls: string[] = [];
   const fetchImpl = (async (url: string) => {
     calls.push(url);
-    if (url.includes('openrouter')) return new Response(JSON.stringify({ error: 'x' }), { status: 429 });
+    if (url.includes('groq')) return new Response(JSON.stringify({ error: 'x' }), { status: 429 });
     return new Response(JSON.stringify({ choices: [{ message: { content: '{"side":"long","action":"HOLD","confidence":70,"reason":"ok"}' } }] }), { status: 200 });
   }) as unknown as typeof fetch;
   const res = await callWebGridAi({ system: 's', user: 'u', env: { OPENROUTER_API_KEY: 'or', GROQ_API_KEY: 'g' }, fetchImpl });
   assert.equal(res.ok, true);
-  if (res.ok) assert.ok(res.provider.startsWith('groq:'));
-  assert.ok(calls.some((u) => u.includes('openrouter')));
+  if (res.ok) assert.ok(res.provider.startsWith('openrouter:'));
   assert.ok(calls.some((u) => u.includes('groq')));
+  assert.ok(calls.some((u) => u.includes('openrouter')));
 });
 
 test('보유 포지션 AI 판단: 응답 파싱 후 atMs/source 기록', async () => {

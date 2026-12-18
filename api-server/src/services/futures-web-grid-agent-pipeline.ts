@@ -115,7 +115,7 @@ export function createDefaultPipelineAiCaller(env: NodeJS.ProcessEnv = process.e
   const groqKey = env.GROQ_API_KEY?.trim() ?? '';
   const groqModel = env.GROQ_MODEL?.trim() || 'qwen/qwen3.8-27b';
   const openRouterKey = env.OPENROUTER_API_KEY?.trim() ?? '';
-  const openRouterModel = env.OPENROUTER_MODEL?.trim() || 'nvidia/nemotron-3.5-super-vl:free';
+  const openRouterModel = env.OPENROUTER_MODEL?.trim() || 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free';
   return async ({ system, user, timeoutMs }) => {
     const attempt = async (url: string, headers: Record<string, string>, body: unknown): Promise<{ ok: true; text: string } | { ok: false; error: string; timedOut: boolean; rateLimited: boolean }> => {
       const controller = new AbortController();
@@ -147,6 +147,15 @@ export function createDefaultPipelineAiCaller(env: NodeJS.ProcessEnv = process.e
     let last: { ok: false; error: string; timedOut: boolean; rateLimited: boolean } = {
       ok: false, error: 'AI_KEYS_NOT_CONFIGURED', timedOut: false, rateLimited: false,
     };
+    if (groqKey) {
+      const res = await attempt('https://api.groq.com/openai/v1/chat/completions', { authorization: `Bearer ${groqKey}` }, {
+        model: groqModel, temperature: 0.2, max_tokens: 600,
+        response_format: { type: 'json_object' },
+        messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
+      });
+      if (res.ok) return { ok: true, text: res.text, provider: `groq:${groqModel}` };
+      last = res;
+    }
     if (openRouterKey) {
       const res = await attempt('https://openrouter.ai/api/v1/chat/completions', { authorization: `Bearer ${openRouterKey}` }, {
         model: openRouterModel, temperature: 0.2, max_tokens: 800,
@@ -160,19 +169,10 @@ export function createDefaultPipelineAiCaller(env: NodeJS.ProcessEnv = process.e
       const first = await attempt(url, { 'x-goog-api-key': geminiKey }, {
         systemInstruction: { parts: [{ text: system }] },
         contents: [{ role: 'user', parts: [{ text: user }] }],
-        generationConfig: { maxOutputTokens: 800, temperature: 0.2, responseMimeType: 'application/json' },
+        generationConfig: { maxOutputTokens: 600, temperature: 0.2, responseMimeType: 'application/json' },
       });
       if (first.ok) return { ok: true, text: first.text, provider: `gemini:${geminiModel}` };
       last = first;
-    }
-    if (groqKey) {
-      const res = await attempt('https://api.groq.com/openai/v1/chat/completions', { authorization: `Bearer ${groqKey}` }, {
-        model: groqModel, temperature: 0.2, max_tokens: 800,
-        response_format: { type: 'json_object' },
-        messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
-      });
-      if (res.ok) return { ok: true, text: res.text, provider: `groq:${groqModel}` };
-      last = res;
     }
     return last;
   };

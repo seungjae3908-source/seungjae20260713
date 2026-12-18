@@ -94,21 +94,7 @@ export async function callWebGridAi(input: {
   const errors: string[] = [];
 
   const openRouterKey = env.OPENROUTER_API_KEY?.trim() ?? '';
-  const openRouterModel = env.OPENROUTER_MODEL?.trim() || 'nvidia/nemotron-3.5-super-vl:free';
-  if (openRouterKey) {
-    const res = await attemptFetch(fetchImpl, 'https://openrouter.ai/api/v1/chat/completions',
-      { authorization: `Bearer ${openRouterKey}` },
-      {
-        model: openRouterModel, temperature: 0.2, max_tokens: maxTokens,
-        messages: [{ role: 'system', content: input.system }, { role: 'user', content: input.user }],
-      }, timeoutMs);
-    if (res.ok) {
-      const text = extractText('openrouter', res.json);
-      if (text.trim()) return { ok: true, text, provider: `openrouter:${openRouterModel}` };
-      errors.push('openrouter:EMPTY');
-    } else errors.push(`openrouter:${res.error}`);
-  }
-
+  const openRouterModel = env.OPENROUTER_MODEL?.trim() || 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free';
   const groqKey = env.GROQ_API_KEY?.trim() ?? '';
   const groqModel = env.GROQ_MODEL?.trim() || 'qwen/qwen3.8-27b';
   if (groqKey) {
@@ -124,6 +110,20 @@ export async function callWebGridAi(input: {
       if (text.trim()) return { ok: true, text, provider: `groq:${groqModel}` };
       errors.push('groq:EMPTY');
     } else errors.push(`groq:${res.error}`);
+  }
+
+  if (openRouterKey) {
+    const res = await attemptFetch(fetchImpl, 'https://openrouter.ai/api/v1/chat/completions',
+      { authorization: `Bearer ${openRouterKey}` },
+      {
+        model: openRouterModel, temperature: 0.2, max_tokens: maxTokens,
+        messages: [{ role: 'system', content: input.system }, { role: 'user', content: input.user }],
+      }, timeoutMs);
+    if (res.ok) {
+      const text = extractText('openrouter', res.json);
+      if (text.trim()) return { ok: true, text, provider: `openrouter:${openRouterModel}` };
+      errors.push('openrouter:EMPTY');
+    } else errors.push(`openrouter:${res.error}`);
   }
 
   const geminiKey = env.GEMINI_API_KEY?.trim() ?? '';
