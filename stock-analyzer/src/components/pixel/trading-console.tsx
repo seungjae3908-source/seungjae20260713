@@ -1877,6 +1877,7 @@ export function TradingConsole({
               {notice}
             </p>
           ) : null}
+          {laneId === 'FUTURES' ? <FuturesGridPositions /> : null}
           <TradingDashboard
             running={laneRunning}
             runBusy={runBusy}
@@ -1901,7 +1902,7 @@ export function TradingConsole({
             capitalSharePercent={policy?.maxAssetPercent ?? null}
             policyLeverage={policy?.bitgetLeverage ?? null}
             marketKey={lane.policyKey}
-            gridSlot={laneId === 'FUTURES' ? <FuturesGridPanel embedded /> : undefined}
+            hidePositionsBlock={laneId === 'FUTURES'}
           />
           {/* 자동매매 제어는 화면 맨 아래 한 곳, 버튼 1개로 통일했다. */}
         </>
@@ -2984,16 +2985,14 @@ type GridStatusView = {
   modes?: { paper: GridModeView; live: GridModeView };
 };
 
-function FuturesGridPanel({ embedded = false }: { embedded?: boolean } = {}) {
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState('');
+function FuturesGridPositions() {
   const gridQuery = useQuery({
     queryKey: ['futures-web-grid', 'status'],
     queryFn: async () => {
       const response = await authorizedFetch('/api/grid-auto-trade/status');
       const payload = await response.json().catch(() => null) as GridStatusView | null;
       if (!response.ok || !payload?.ok) {
-        throw new Error(payload?.message ?? payload?.error ?? '거미줄 상태를 불러오지 못했습니다.');
+        throw new Error(payload?.message ?? payload?.error ?? '보유 포지션을 불러오지 못했습니다.');
       }
       return payload;
     },
@@ -3001,162 +3000,61 @@ function FuturesGridPanel({ embedded = false }: { embedded?: boolean } = {}) {
     retry: false,
   });
   const status = gridQuery.data ?? null;
-
-  async function submit(action: 'pause' | 'resume' | 'emergency-stop') {
-    if (busy) return;
-    if (action === 'emergency-stop') {
-      const ok = typeof window !== 'undefined' && window.confirm('거미줄 엔진이 연 코인선물 포지션을 즉시 청산하고 신규 진입을 막습니다. 진행할까요?');
-      if (!ok) return;
-    }
-    setBusy(true);
-    setNotice('');
-    try {
-      const response = await authorizedFetch(
-        action === 'emergency-stop' ? '/api/grid-auto-trade/emergency-stop' : '/api/grid-auto-trade/pause',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(action === 'emergency-stop' ? { reason: 'MANUAL_EMERGENCY_STOP' } : { paused: action === 'pause' }),
-        },
-      );
-      const payload = await response.json().catch(() => null) as { ok?: boolean; message?: string; error?: string; reason?: string | null } | null;
-      if (!response.ok || payload?.ok === false) {
-        throw new Error(payload?.message ?? payload?.error ?? payload?.reason ?? '거미줄 제어 요청을 처리하지 못했습니다.');
-      }
-      setNotice(action === 'emergency-stop' ? '긴급정지 완료 — 신규 진입을 막았습니다.' : action === 'pause' ? '일시정지했습니다.' : '다시 작동합니다.');
-      await gridQuery.refetch();
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : '거미줄 제어 요청을 처리하지 못했습니다.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
   const fmtUsdt = (value: number | null | undefined) => value == null || !Number.isFinite(value) ? '—' : `${value >= 0 ? '' : '-'}${Math.abs(value).toFixed(2)} USDT`;
   const fmtPct = (value: number | null | undefined) => value == null || !Number.isFinite(value) ? '—' : `${value >= 0 ? '+' : ''}${value.toFixed(2)}%`;
 
-  const renderMode = (mode: 'paper' | 'live') => {
+  const renderSide = (mode: 'live' | 'paper') => {
     const view = status?.modes?.[mode];
-    const label = mode === 'paper' ? '모의' : '실거래';
-    const blocked = mode === 'live' && !status?.live?.enabled;
+    const label = mode === 'live' ? '실거래' : '모의매매';
+    const positions = view?.positions ?? [];
     return (
-      <div style={{ minWidth: 0, padding: 8, border: `1px solid ${PIXEL.line}`, background: PIXEL.bg, display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+      <div data-testid={`grid-positions-${mode}`} style={{ minWidth: 0, border: `1px solid ${PIXEL.line}`, background: PIXEL.bg, padding: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
           <strong style={{ fontFamily: PIXEL_MONO, fontSize: 11, color: PIXEL.gold }}>{label}</strong>
-          {mode === 'live' && status?.live ? (
-            <span style={{ fontFamily: PIXEL_MONO, fontSize: 9.5, color: status.live.enabled ? PIXEL.green : PIXEL.textMuted }}>
-              {status.live.enabled ? '주문기 연결됨' : `차단 · ${status.live.blockReason ?? '사유 없음'}`}
-            </span>
-          ) : null}
+          <span style={{ fontFamily: PIXEL_MONO, fontSize: 9.5, color: PIXEL.textMuted }}>
+            {mode === 'live' && status?.live && !status.live.enabled ? `차단 · ${status.live.blockReason ?? '사유 없음'}` : `${positions.length}개`}
+          </span>
         </div>
-        {view ? (
-          <>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(96px, 1fr))', gap: 6 }}>
-              <Tile label="평가 자본" value={fmtUsdt(view.summary.equityUsdt)} note={`시작 ${status?.config ? status.config.capitalUsdt : '—'} USDT`} />
-              <Tile label="사용 증거금" value={fmtUsdt(view.summary.usedMarginUsdt)} note={`비율 ${view.summary.marginRatioPercent == null ? '—' : `${view.summary.marginRatioPercent.toFixed(1)}%`}`} />
-              <Tile label="미실현 손익" value={fmtUsdt(view.summary.unrealizedPnlUsdt)} note={`오늘 실현 ${fmtUsdt(view.summary.realizedPnlTodayUsdt)}`} tone={view.summary.unrealizedPnlUsdt >= 0 ? PIXEL.green : PIXEL.red} />
-              <Tile label="포지션" value={`${view.summary.openPositions}개`} note={`오늘 체결 ${view.summary.tradesToday}건`} />
+        {positions.length === 0 ? (
+          <p data-testid={`grid-positions-${mode}-empty`} style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
+            보유 포지션 없음
+          </p>
+        ) : positions.map((position) => (
+          <div key={position.id} data-testid={`grid-position-${mode}-${position.symbol}`} style={{ padding: '6px 8px', border: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt, fontFamily: PIXEL_MONO, fontSize: 10, lineHeight: 1.7, color: PIXEL.text }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <strong>{position.symbol}</strong>
+              <span style={{ color: position.side === 'long' ? PIXEL.green : PIXEL.red }}>{position.side === 'long' ? '롱' : '숏'} ×{position.leverage}</span>
+              <span>칸 {position.slots}/{position.maxSlots}</span>
+              <span>평단 {position.averageEntryPrice}</span>
+              <span style={{ color: (position.pnlPercent ?? 0) >= 0 ? PIXEL.green : PIXEL.red }}>{fmtPct(position.pnlPercent)} · {fmtUsdt(position.pnlUsdt)}</span>
             </div>
-            {view.positions.length === 0 ? (
-              <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>열린 포지션 없음</p>
-            ) : (
-              view.positions.map((position) => (
-                <div key={position.id} style={{ padding: '6px 8px', border: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt, fontFamily: PIXEL_MONO, fontSize: 10, lineHeight: 1.7, color: PIXEL.text }}>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <span style={{ color: position.side === 'long' ? PIXEL.green : PIXEL.red }}>{position.side === 'long' ? '롱' : '숏'} ×{position.leverage}</span>
-                    <span>칸 {position.slots}/{position.maxSlots}</span>
-                    <span>평단 {position.averageEntryPrice}</span>
-                    <span style={{ color: (position.pnlPercent ?? 0) >= 0 ? PIXEL.green : PIXEL.red }}>{fmtPct(position.pnlPercent)} · {fmtUsdt(position.pnlUsdt)}</span>
-                  </div>
-                  <div style={{ color: PIXEL.textMuted }}>
-                    익절 {position.takeProfitPrice == null ? '—' : position.takeProfitPrice} · 손절 {position.stopLossPrice == null ? '—' : position.stopLossPrice} · 청산가(추정) {position.liquidationPrice == null ? '—' : position.liquidationPrice.toFixed(2)} · 남은 시간 {position.minutesToTimeStop == null ? '—' : `${position.minutesToTimeStop}분`}
-                  </div>
-                </div>
-              ))
-            )}
-          </>
-        ) : (
-          <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>모드 상태 없음</p>
-        )}
-        {blocked ? (
-          <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 9.5, color: PIXEL.gold }}>실거래는 명시 승인 스위치가 모두 켜져야 열립니다. 현재는 모의만 기록합니다.</p>
-        ) : null}
+            <div style={{ color: PIXEL.textMuted }}>
+              익절 {position.takeProfitPrice == null ? '—' : position.takeProfitPrice} · 손절 {position.stopLossPrice == null ? '—' : position.stopLossPrice} · 남은 시간 {position.minutesToTimeStop == null ? '—' : `${position.minutesToTimeStop}분`}
+            </div>
+          </div>
+        ))}
       </div>
     );
   };
 
-  const rightLabel = status?.config
-    ? `${status.config.symbol} · 6칸 분할 · 변동성 배율 ${status.config.leverageMin}~${status.config.leverageMax}배`
-    : '상태 확인 중';
-  const body = gridQuery.isLoading && !status ? (
-    <p style={{ margin: 0, padding: 10, fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted }}>거미줄 상태 불러오는 중</p>
-  ) : gridQuery.isError && !status ? (
-    <div style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
-      <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.red }}>거미줄 상태를 확인할 수 없습니다 · {gridQuery.error instanceof Error ? gridQuery.error.message : '오류'}</p>
-      <div><PixelButton onClick={() => void gridQuery.refetch()}>다시 시도</PixelButton></div>
-    </div>
-  ) : status ? (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 8 }}>
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-        <PixelChip tone={status.engine?.paused ? 'warn' : 'ok'}>{status.engine?.paused ? (status.engine.emergencyStoppedAt ? '긴급정지' : '일시정지') : '작동 중'}</PixelChip>
-        {status.pipeline ? (
-          <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
-            AI 13명 판정 {status.pipeline.final_decision} · 확신도 {status.pipeline.confidence == null ? '—' : `${status.pipeline.confidence}%`} · {status.pipeline.status}
-          </span>
-        ) : (
-          <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>AI 13명 판정 기록 없음</span>
-        )}
-      </div>
-      {status.config ? (
-        <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 9.5, lineHeight: 1.7, color: PIXEL.textMuted }}>
-          1회 필요증거금 {status.config.requiredMarginUsdt.toFixed(2)} USDT · 익절 +{status.config.tpMarginPct}% / 손절 -{status.config.slMarginPct}% (증거금 기준) · 최대 보유 {status.config.maxHoldMinutes}분
-        </p>
-      ) : null}
-      {Array.isArray(status.warnings) && status.warnings.length > 0 ? (
-        <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 9.5, lineHeight: 1.7, color: PIXEL.gold }}>주의 · {status.warnings.join(' / ')}</p>
-      ) : null}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 8 }}>
-        {renderMode('paper')}
-        {renderMode('live')}
-      </div>
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-        {status.engine?.paused ? (
-          <PixelButton tone="gold" disabled={busy} onClick={() => void submit('resume')}>다시 작동</PixelButton>
-        ) : (
-          <PixelButton disabled={busy} onClick={() => void submit('pause')}>일시정지</PixelButton>
-        )}
-        <PixelButton tone="gold" disabled={busy} onClick={() => void submit('emergency-stop')}>긴급정지</PixelButton>
-        <PixelButton disabled={busy} onClick={() => void gridQuery.refetch()}>새로고침</PixelButton>
-      </div>
-      {notice ? <p role="status" style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.gold }}>{notice}</p> : null}
-      <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 9.5, lineHeight: 1.6, color: PIXEL.textMuted }}>
-        참고용 자동화이며 수익을 보장하지 않습니다. 청산가는 추정치로 실제 거래소 값과 다를 수 있습니다. 상태 시각 {status.at ? new Date(status.at).toLocaleTimeString('ko-KR') : '—'}
-      </p>
-    </div>
-  ) : (
-    <p style={{ margin: 0, padding: 10, fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted }}>표시할 상태가 없습니다.</p>
-  );
-
-  if (embedded) {
-    return (
-      <div data-testid="futures-grid-panel" data-embedded="true" style={{ minWidth: 0, borderTop: `1px solid ${PIXEL.line}`, paddingTop: 6 }}>
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, padding: '0 8px', fontFamily: PIXEL_MONO, fontSize: 10, letterSpacing: '0.04em', color: PIXEL.textMuted }}>
-          <span style={{ color: PIXEL.gold }}>거미줄 엔진</span>
-          <span style={{ marginLeft: 'auto', letterSpacing: 0 }}>{rightLabel}</span>
-        </div>
-        {body}
-      </div>
-    );
-  }
   return (
-    <div data-testid="futures-grid-panel" style={{ minWidth: 0 }}>
-      <PixelPanel
-        title="코인선물 거미줄 자동매매"
-        right={<span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>{rightLabel}</span>}
-      >
-        {body}
-      </PixelPanel>
-    </div>
+    <section data-testid="grid-positions-panel" style={{ minWidth: 0, border: `1px solid ${PIXEL.line}`, background: PIXEL.shell, padding: 8, display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+        <span style={{ fontFamily: PIXEL_SANS, fontSize: 12, fontWeight: 800, color: PIXEL.text }}>보유포지션 <span style={{ color: PIXEL.gold }}>AI 거미줄</span></span>
+        <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
+          {status?.config ? `${status.config.symbol} · AI 판단 기반` : '조회 중'}
+          {status?.engine?.paused ? ' · 정지' : status ? ' · 작동 중' : ''}
+        </span>
+      </div>
+      {gridQuery.isError && !status ? (
+        <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.red }}>보유 포지션을 불러오지 못했습니다.</p>
+      ) : (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 8 }}>
+          {renderSide('live')}
+          {renderSide('paper')}
+        </div>
+      )}
+    </section>
   );
 }
 

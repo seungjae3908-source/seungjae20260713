@@ -12,6 +12,189 @@ var __export = (target, all) => {
     __defProp(target, name, { get: all[name], enumerable: true });
 };
 
+// src/providers/cnbc.ts
+var cnbc_exports = {};
+__export(cnbc_exports, {
+  aggregateMinuteCandles: () => aggregateMinuteCandles,
+  cnbcSymbol: () => cnbcSymbol,
+  getCandles: () => getCandles3,
+  getIndexQuote: () => getIndexQuote2,
+  getQuote: () => getQuote3
+});
+function cnbcSymbol(entryOrTicker) {
+  const raw = typeof entryOrTicker === "string" ? entryOrTicker : String(entryOrTicker.ticker ?? "");
+  const ticker = raw.trim().toUpperCase();
+  if (!ticker) throw new Error("CNBC_EMPTY_SYMBOL");
+  if (INDEX_SYMBOL_MAP[ticker]) return INDEX_SYMBOL_MAP[ticker];
+  if (/^[A-Z0-9.^=\-]{1,15}$/.test(ticker)) return ticker.replace(/\./g, "-");
+  throw new Error(`CNBC_UNSUPPORTED_SYMBOL:${ticker}`);
+}
+function cleanNumber(value2) {
+  const cleaned = String(value2 ?? "").replace(/[$,%+\s]/g, "");
+  if (!cleaned || cleaned === "--" || cleaned === "N/A") return 0;
+  const parsed = Number(cleaned);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+async function fetchJson2(url) {
+  const controller = new AbortController();
+  let timer2;
+  const attempt = (async () => {
+    const res = await fetch(url, {
+      redirect: "follow",
+      signal: controller.signal,
+      headers: { accept: "application/json,text/plain,*/*", "user-agent": UA }
+    });
+    if (!res.ok) throw new Error(`CNBC_HTTP_${res.status}`);
+    return await res.json();
+  })();
+  attempt.catch(() => void 0);
+  const guard = new Promise((_resolve, reject) => {
+    timer2 = setTimeout(() => {
+      const error = new Error("CNBC_TIMEOUT");
+      controller.abort(error);
+      reject(error);
+    }, TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([attempt, guard]);
+  } finally {
+    if (timer2) clearTimeout(timer2);
+  }
+}
+async function fetchCnbcQuoteRow(symbol2) {
+  const url = `${QUOTE_URL}?symbols=${encodeURIComponent(symbol2)}&requestMethod=itv&noform=1&partnerId=2&fund=1&exthrs=1&output=json&events=1`;
+  const payload2 = await fetchJson2(url);
+  const rows6 = payload2?.FormattedQuoteResult?.FormattedQuote;
+  const row5 = Array.isArray(rows6) ? rows6[0] : null;
+  if (!row5 || String(row5.code ?? "0") !== "0") throw new Error(`CNBC_QUOTE_EMPTY:${symbol2}`);
+  if (cleanNumber(row5.last) <= 0) throw new Error(`CNBC_QUOTE_NO_LAST:${symbol2}`);
+  return row5;
+}
+function quoteUpdatedAt(row5) {
+  const raw = String(row5.last_time ?? "").trim();
+  const parsed = raw ? new Date(raw) : /* @__PURE__ */ new Date(NaN);
+  return Number.isFinite(parsed.getTime()) ? parsed.toISOString() : (/* @__PURE__ */ new Date()).toISOString();
+}
+async function getIndexQuote2(symbol2) {
+  const row5 = await fetchCnbcQuoteRow(cnbcSymbol(symbol2));
+  return {
+    price: cleanNumber(row5.last),
+    changeAmount: cleanNumber(row5.change),
+    changePercent: cleanNumber(row5.change_pct),
+    updatedAt: quoteUpdatedAt(row5)
+  };
+}
+async function getQuote3(entryOrTicker) {
+  const symbol2 = cnbcSymbol(entryOrTicker);
+  const row5 = await fetchCnbcQuoteRow(symbol2);
+  const price = cleanNumber(row5.last);
+  const volume = cleanNumber(row5.volume);
+  const name = String(row5.shortName ?? row5.name ?? "").trim() || (typeof entryOrTicker === "string" ? symbol2 : String(entryOrTicker.name ?? symbol2));
+  return {
+    name,
+    price,
+    changeAmount: cleanNumber(row5.change),
+    changePercent: cleanNumber(row5.change_pct),
+    volume,
+    tradingValue: price * volume,
+    marketCap: 0,
+    week52High: cleanNumber(row5.yrhiprice),
+    week52Low: cleanNumber(row5.yrloprice),
+    open: cleanNumber(row5.open),
+    high: cleanNumber(row5.high),
+    low: cleanNumber(row5.low),
+    previousClose: cleanNumber(row5.previous_day_closing),
+    updatedAt: quoteUpdatedAt(row5)
+  };
+}
+async function fetchBars(symbol2, range) {
+  const url = `${CHART_URL}/${range}.json?symbol=${encodeURIComponent(symbol2)}`;
+  const payload2 = await fetchJson2(url);
+  const bars = payload2?.barData?.priceBars;
+  if (!Array.isArray(bars) || bars.length === 0) {
+    throw new Error(`CNBC_CHART_EMPTY:${symbol2}:${payload2?.statusMessage ?? ""}`);
+  }
+  const rows6 = bars.map((bar) => {
+    const ms = Number(bar.tradeTimeinMills);
+    const close = cleanNumber(bar.close);
+    if (!Number.isFinite(ms) || ms <= 0 || close <= 0) return null;
+    return {
+      time: new Date(ms).toISOString(),
+      open: cleanNumber(bar.open),
+      high: cleanNumber(bar.high),
+      low: cleanNumber(bar.low),
+      close,
+      volume: Number.isFinite(Number(bar.volume)) ? Number(bar.volume) : 0
+    };
+  }).filter((row5) => row5 !== null).sort((a, b) => String(a.time).localeCompare(String(b.time)));
+  if (rows6.length === 0) throw new Error(`CNBC_CHART_NO_VALID_BARS:${symbol2}:${range}`);
+  return rows6;
+}
+function aggregateMinuteCandles(rows6, minutes) {
+  if (minutes <= 1) return rows6;
+  const sizeMs = minutes * 6e4;
+  const offsetMs = minutes >= 60 ? 30 * 6e4 : 0;
+  const buckets2 = /* @__PURE__ */ new Map();
+  for (const row5 of rows6) {
+    const ms = new Date(String(row5.time)).getTime();
+    if (!Number.isFinite(ms)) continue;
+    const bucket = Math.floor((ms - offsetMs) / sizeMs) * sizeMs + offsetMs;
+    const cur = buckets2.get(bucket);
+    if (!cur) {
+      buckets2.set(bucket, { ...row5, time: new Date(bucket).toISOString() });
+      continue;
+    }
+    cur.high = Math.max(cur.high, row5.high);
+    cur.low = Math.min(cur.low, row5.low);
+    cur.close = row5.close;
+    cur.volume += row5.volume;
+  }
+  return [...buckets2.entries()].sort((a, b) => a[0] - b[0]).map(([, candle]) => candle);
+}
+async function getCandles3(entryOrTicker, timeframe2) {
+  const symbol2 = cnbcSymbol(entryOrTicker);
+  const tf = String(timeframe2 ?? "1D");
+  const minutes = INTRADAY_MINUTES[tf];
+  if (minutes) {
+    const minuteRows = await fetchBars(symbol2, "1D");
+    return aggregateMinuteCandles(minuteRows, minutes);
+  }
+  if (tf === "4H") throw new Error("CNBC_NO_4H_HISTORY");
+  if (tf === "1W" || tf === "1M") {
+    throw new Error(`CNBC_NO_${tf}_CANDLES`);
+  }
+  return fetchBars(symbol2, "6M");
+}
+var QUOTE_URL, CHART_URL, UA, TIMEOUT_MS, INDEX_SYMBOL_MAP, INTRADAY_MINUTES;
+var init_cnbc = __esm({
+  "src/providers/cnbc.ts"() {
+    "use strict";
+    QUOTE_URL = "https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol";
+    CHART_URL = "https://ts-api.cnbc.com/harmony/app/charts";
+    UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36";
+    TIMEOUT_MS = Math.max(1e3, Number(process.env.CNBC_TIMEOUT_MS || 6e3));
+    INDEX_SYMBOL_MAP = {
+      "^IXIC": ".IXIC",
+      "^DJI": ".DJI",
+      "^GSPC": ".SPX",
+      "^RUT": ".RUT",
+      ".IXIC": ".IXIC",
+      ".DJI": ".DJI",
+      ".SPX": ".SPX",
+      ".RUT": ".RUT"
+    };
+    INTRADAY_MINUTES = {
+      "1m": 1,
+      "3m": 3,
+      "5m": 5,
+      "15m": 15,
+      "30m": 30,
+      "60m": 60,
+      "1H": 60
+    };
+  }
+});
+
 // src/lib/supabase.ts
 import { createClient } from "@supabase/supabase-js";
 async function supabaseBoundedFetch(input, init, fetchImpl = fetch, attemptTimeoutMs = SUPABASE_READ_ATTEMPT_TIMEOUT_MS) {
@@ -23,14 +206,38 @@ async function supabaseBoundedFetch(input, init, fetchImpl = fetch, attemptTimeo
     if (callerSignal?.aborted) throw callerSignal.reason ?? new DOMException("Aborted", "AbortError");
     const attemptSignal = AbortSignal.timeout(attemptTimeoutMs);
     const signal = callerSignal ? AbortSignal.any([callerSignal, attemptSignal]) : attemptSignal;
+    const attemptStartedAt = Date.now();
+    const attempt2 = Promise.resolve().then(() => fetchImpl(input, { ...init, signal }));
+    attempt2.catch(() => void 0);
     try {
-      return await fetchImpl(input, { ...init, signal });
+      const res = await raceReadDeadline(attempt2, attemptStartedAt, attemptTimeoutMs);
+      const contentType = res.headers.get("content-type") ?? "";
+      const noBody = res.status === 204 || res.status === 205 || res.status === 304 || method === "HEAD";
+      if (noBody || !/json|text|xml|javascript/iu.test(contentType)) return res;
+      const bodyPromise = res.text();
+      bodyPromise.catch(() => void 0);
+      const body = await raceReadDeadline(bodyPromise, attemptStartedAt, attemptTimeoutMs);
+      const headers = new Headers(res.headers);
+      headers.delete("content-encoding");
+      headers.delete("content-length");
+      headers.delete("transfer-encoding");
+      return new Response(body, { status: res.status, statusText: res.statusText, headers });
     } catch (error) {
       if (callerSignal?.aborted) throw error;
       lastError = error;
     }
   }
   throw lastError;
+}
+function raceReadDeadline(promise, startedAt, timeoutMs) {
+  let timer2;
+  const guard = new Promise((_resolve, reject) => {
+    const remaining = Math.max(1, startedAt + timeoutMs - Date.now());
+    timer2 = setTimeout(() => reject(new Error("SUPABASE_READ_TIMEOUT")), remaining);
+  });
+  return Promise.race([promise, guard]).finally(() => {
+    if (timer2) clearTimeout(timer2);
+  });
 }
 function serverKey() {
   return process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -2406,14 +2613,14 @@ async function defaultFetchJson(url) {
     clearTimeout(timer2);
   }
 }
-function createBtcBenchmarkDrawdownReader(fetchJson11 = defaultFetchJson) {
+function createBtcBenchmarkDrawdownReader(fetchJson12 = defaultFetchJson) {
   let cached2 = null;
   return async function readBtcDrawdownPercent(nowMs) {
     if (cached2 && nowMs - cached2.atMs < CACHE_TTL_MS4) return cached2.value;
     let value2 = null;
     try {
       const url = `${BITGET_BASE6}/api/v2/mix/market/candles?symbol=BTCUSDT&productType=USDT-FUTURES&granularity=5m&limit=${LOOKBACK_5M_BARS}`;
-      const candles = normalizeBitgetCandles2(await fetchJson11(url), "5m", nowMs);
+      const candles = normalizeBitgetCandles2(await fetchJson12(url), "5m", nowMs);
       value2 = drawdownFromPeakPercent(candles.map((candle) => candle.close));
     } catch {
       value2 = null;
@@ -2865,17 +3072,22 @@ function tradingHistoryComplete(rows6, legacyLimit) {
   return rows6.length < legacyLimit || completeHistories.has(rows6);
 }
 async function readCompleteTradingHistory(input) {
-  const before = await input.snapshot();
+  const [before, firstPage] = await Promise.all([
+    input.snapshot(),
+    input.page(null, 500)
+  ]);
   const maximumRows = 1e5;
   if (!Number.isSafeInteger(before.count) || before.count < 0 || before.count > maximumRows) {
     throw new Error("TRADE_HISTORY_BOUND_EXCEEDED");
   }
-  const traverse = async () => {
+  const traverse = async (prefetched) => {
     const rows7 = [];
     const seen = /* @__PURE__ */ new Set();
     let cursor = null;
+    let pending = prefetched;
     for (; ; ) {
-      const page = await input.page(cursor, 500);
+      const page = pending ?? await input.page(cursor, 500);
+      pending = void 0;
       if (!Array.isArray(page) || page.length > 500) throw new Error("TRADE_HISTORY_CURSOR_INVALID");
       for (const row5 of page) {
         if (!row5 || typeof row5.id !== "string" || !row5.id || seen.has(row5.id) || cursor !== null && row5.id <= cursor || typeof row5.updated_at !== "string" || !Number.isFinite(Date.parse(row5.updated_at)) || row5.payload == null) throw new Error("TRADE_HISTORY_CURSOR_INVALID");
@@ -2888,7 +3100,7 @@ async function readCompleteTradingHistory(input) {
     }
     return rows7;
   };
-  const rows6 = await traverse();
+  const rows6 = await traverse(firstPage);
   const confirmation = await traverse();
   const after = await input.snapshot();
   if (rows6.length !== before.count || after.count !== before.count || after.lastUpdatedAt !== before.lastUpdatedAt || JSON.stringify(rows6) !== JSON.stringify(confirmation)) throw new Error("TRADE_HISTORY_CHANGED_DURING_READ");
@@ -3110,13 +3322,13 @@ import { createHash as createHash51, createHmac as createHmac3, randomUUID as ra
 function jsonBody(value2) {
   return JSON.stringify(value2);
 }
-function tossAuthorizedRequest(credentials, method, path22, accountSeq, query = "", body = null) {
+function tossAuthorizedRequest(credentials, method, path24, accountSeq, query = "", body = null) {
   const token3 = credentials.accessToken?.trim();
   if (!token3) throw new Error("TOSS_ACCESS_TOKEN_REQUIRED");
   const selectedAccount = String(accountSeq ?? credentials.accountSeq ?? "").trim();
   return {
     method,
-    path: path22,
+    path: path24,
     query,
     headers: {
       Authorization: `Bearer ${token3}`,
@@ -3260,9 +3472,9 @@ function prepareTossAmend(credentials, input) {
     }
   );
 }
-function buildBitgetSignature(secretKey, timestamp8, method, path22, query, body) {
+function buildBitgetSignature(secretKey, timestamp8, method, path24, query, body) {
   const queryPart = query ? `?${query}` : "";
-  return createHmac3("sha256", secretKey).update(`${timestamp8}${method.toUpperCase()}${path22}${queryPart}${body}`).digest("base64");
+  return createHmac3("sha256", secretKey).update(`${timestamp8}${method.toUpperCase()}${path24}${queryPart}${body}`).digest("base64");
 }
 function bitgetReadonlyDiagnostic(credentials, endpointFamily, probe) {
   return {
@@ -3276,18 +3488,18 @@ function bitgetReadonlyDiagnostic(credentials, endpointFamily, probe) {
     }
   };
 }
-function bitgetRequest(credentials, method, path22, data2, query = "", timestamp8 = Date.now().toString(), readonlyDiagnostic) {
+function bitgetRequest(credentials, method, path24, data2, query = "", timestamp8 = Date.now().toString(), readonlyDiagnostic) {
   const body = data2 ? jsonBody(data2) : "";
   const signedQuery = query.startsWith("?") ? query.slice(1) : query;
   return {
     method,
-    path: path22,
+    path: path24,
     query,
     body: body || null,
     ...readonlyDiagnostic ? { bitgetReadonlyDiagnostic: readonlyDiagnostic } : {},
     headers: {
       "ACCESS-KEY": credentials.apiKey,
-      "ACCESS-SIGN": buildBitgetSignature(credentials.secretKey, timestamp8, method, path22, signedQuery, body),
+      "ACCESS-SIGN": buildBitgetSignature(credentials.secretKey, timestamp8, method, path24, signedQuery, body),
       "ACCESS-TIMESTAMP": timestamp8,
       "ACCESS-PASSPHRASE": credentials.passphrase,
       "Content-Type": "application/json",
@@ -3636,12 +3848,12 @@ function buildUpbitJwt(credentials, query, nonce = randomUUID10()) {
   const signature = createHmac3("sha512", credentials.secretKey).update(`${header}.${encodedPayload}`).digest("base64url");
   return `${header}.${encodedPayload}.${signature}`;
 }
-function upbitRequest(credentials, method, path22, parameters, nonce) {
+function upbitRequest(credentials, method, path24, parameters, nonce) {
   const query = buildUpbitQuery(parameters);
   const hasBody = method === "POST";
   return {
     method,
-    path: path22,
+    path: path24,
     query: hasBody ? "" : query,
     body: hasBody ? JSON.stringify(parameters) : null,
     headers: {
@@ -3767,11 +3979,11 @@ function prepareKiwoomToken(credentials) {
     body: jsonBody({ grant_type: "client_credentials", appkey: credentials.appKey, secretkey: credentials.secretKey })
   };
 }
-function kiwoomReadRequest(credentials, apiId, path22, body) {
+function kiwoomReadRequest(credentials, apiId, path24, body) {
   if (!credentials.accessToken) throw new Error("KIWOOM_ACCESS_TOKEN_REQUIRED");
   return {
     method: "POST",
-    path: path22,
+    path: path24,
     query: "",
     headers: {
       Authorization: `Bearer ${credentials.accessToken}`,
@@ -5306,16 +5518,16 @@ var init_toss_readonly_provider = __esm({
         this.tokens = tokens;
         this.now = now;
       }
-      async request(path22, credentials, signal, accountSeq, query = "") {
-        if (!PRIVATE_GETS.has(path22)) throw new AccountReadonlyError("READONLY_PATH_REJECTED");
+      async request(path24, credentials, signal, accountSeq, query = "") {
+        if (!PRIVATE_GETS.has(path24)) throw new AccountReadonlyError("READONLY_PATH_REJECTED");
         const read = async (token4) => {
           const headers = { Authorization: `Bearer ${token4}`, Accept: "application/json" };
-          if (path22 !== "/api/v1/accounts") {
+          if (path24 !== "/api/v1/accounts") {
             const selected2 = String(accountSeq ?? credentials.accountSeq ?? "").trim();
             if (!selected2) throw new AccountReadonlyError("TOSS_ACCOUNT_NOT_CONFIGURED");
             headers["X-Tossinvest-Account"] = selected2;
           }
-          return this.transport({ method: "GET", path: path22, headers, body: null, query, signal });
+          return this.transport({ method: "GET", path: path24, headers, body: null, query, signal });
         };
         let token3 = await this.tokens.token(credentials, signal);
         let response = await read(token3);
@@ -8538,13 +8750,13 @@ var init_crypto_pilot_alert_service = __esm({
 // src/index.ts
 import express from "express";
 import cors from "cors";
-import path21 from "node:path";
+import path23 from "node:path";
 import fs4 from "node:fs";
 import { readFile as readFile32 } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 // src/routes/index.ts
-import { Router as Router39 } from "express";
+import { Router as Router40 } from "express";
 
 // src/routes/api-route-scope.ts
 var KNOWN_API_SEGMENTS_V1 = /* @__PURE__ */ new Set([
@@ -8591,8 +8803,8 @@ var KNOWN_API_SEGMENTS_V1 = /* @__PURE__ */ new Set([
   "user-integrations",
   "watchlist"
 ]);
-function apiRouteScopeV1(path22) {
-  const raw = String(path22 ?? "");
+function apiRouteScopeV1(path24) {
+  const raw = String(path24 ?? "");
   const withoutQuery = raw.split(/[?#]/u)[0] ?? "";
   const segments = withoutQuery.split("/").filter(Boolean);
   const first = String(segments[0] ?? "").trim().toLowerCase();
@@ -9487,6 +9699,30 @@ function yahooSymbol(ticker, options = {}) {
 }
 var YAHOO_MAX_CONCURRENT = 8;
 var YAHOO_SLOT_LEASE_MAX_MS = 3500;
+var YAHOO_COOLDOWN_BASE_MS = Math.max(0, Number(process.env.YAHOO_COOLDOWN_BASE_MS || 2e4));
+var YAHOO_COOLDOWN_MAX_MS = Math.max(
+  YAHOO_COOLDOWN_BASE_MS,
+  Number(process.env.YAHOO_COOLDOWN_MAX_MS || 3e5)
+);
+var yahooCooldownUntil = 0;
+var yahooCooldownStep = 0;
+var yahooRateLimitTotal = 0;
+function yahooInCooldown(now = Date.now()) {
+  return now < yahooCooldownUntil;
+}
+function noteYahooRateLimit(now = Date.now()) {
+  yahooCooldownStep = Math.min(yahooCooldownStep + 1, 5);
+  const waitMs = Math.min(
+    YAHOO_COOLDOWN_MAX_MS,
+    YAHOO_COOLDOWN_BASE_MS * 2 ** (yahooCooldownStep - 1)
+  );
+  yahooCooldownUntil = Math.max(yahooCooldownUntil, now + waitMs);
+  yahooRateLimitTotal += 1;
+}
+function noteYahooSuccess() {
+  yahooCooldownStep = 0;
+  yahooCooldownUntil = 0;
+}
 var yahooLeaseSeq = 0;
 var yahooServedTotal = 0;
 var yahooQueueTimeoutTotal = 0;
@@ -9581,6 +9817,9 @@ async function acquireYahooSlot(url, signal) {
   });
 }
 async function fetchJson(url, signal) {
+  if (yahooInCooldown()) {
+    throw new Error("YAHOO_RATE_LIMIT_COOLDOWN");
+  }
   const leaseId = await acquireYahooSlot(url, signal);
   const hardTimeoutController = new AbortController();
   const combinedSignal = signal ? AbortSignal.any([signal, hardTimeoutController.signal]) : hardTimeoutController.signal;
@@ -9594,10 +9833,16 @@ async function fetchJson(url, signal) {
         "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36"
       }
     });
+    if (res.status === 429) {
+      noteYahooRateLimit();
+      throw new Error("YAHOO_CHART_HTTP_429");
+    }
     if (!res.ok) {
       throw new Error(`YAHOO_CHART_HTTP_${res.status}`);
     }
-    return await res.json();
+    const parsed = await res.json();
+    noteYahooSuccess();
+    return parsed;
   })();
   attempt.catch(() => void 0);
   let timer2;
@@ -10171,35 +10416,53 @@ var NAVER_HTTP_TIMEOUT_MS = 5e3;
 var NAVER_QUOTE_ATTEMPT_TIMEOUT_MS = 2e3;
 var NAVER_BATCH_TIMEOUT_MS = 4e3;
 var NAVER_BATCH_CHUNK_SIZE = 250;
-async function fetchJson2(url, timeoutMs = NAVER_HTTP_TIMEOUT_MS) {
-  const res = await fetch(url, {
-    signal: AbortSignal.timeout(timeoutMs),
-    headers: {
-      accept: "application/json,text/plain,*/*",
-      "accept-language": "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
-      "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
-      referer: "https://finance.naver.com/"
-    }
+async function runBoundedFetch(url, timeoutMs, headers, read) {
+  const controller = new AbortController();
+  const attempt = (async () => {
+    const res = await fetch(url, { signal: controller.signal, headers });
+    return await read(res);
+  })();
+  attempt.catch(() => void 0);
+  let timer2;
+  const guard = new Promise((_resolve, reject) => {
+    timer2 = setTimeout(() => {
+      const error = new Error("NAVER_FETCH_TIMEOUT");
+      controller.abort(error);
+      reject(error);
+    }, timeoutMs);
   });
-  if (!res.ok) {
-    throw new Error(`NAVER_HTTP_${res.status}`);
+  try {
+    return await Promise.race([attempt, guard]);
+  } finally {
+    if (timer2) clearTimeout(timer2);
   }
-  return await res.json();
+}
+var NAVER_JSON_HEADERS = {
+  accept: "application/json,text/plain,*/*",
+  "accept-language": "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
+  "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
+  referer: "https://finance.naver.com/"
+};
+async function fetchJson3(url, timeoutMs = NAVER_HTTP_TIMEOUT_MS) {
+  return await runBoundedFetch(url, timeoutMs, NAVER_JSON_HEADERS, async (res) => {
+    if (!res.ok) {
+      throw new Error(`NAVER_HTTP_${res.status}`);
+    }
+    return await res.json();
+  });
 }
 async function fetchText(url, timeoutMs = NAVER_HTTP_TIMEOUT_MS) {
-  const res = await fetch(url, {
-    signal: AbortSignal.timeout(timeoutMs),
-    headers: {
-      accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-      "accept-language": "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
-      "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
-      referer: "https://finance.naver.com/"
+  return await runBoundedFetch(url, timeoutMs, {
+    accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "accept-language": "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
+    "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
+    referer: "https://finance.naver.com/"
+  }, async (res) => {
+    if (!res.ok) {
+      throw new Error(`NAVER_HTML_HTTP_${res.status}`);
     }
+    return await res.text();
   });
-  if (!res.ok) {
-    throw new Error(`NAVER_HTML_HTTP_${res.status}`);
-  }
-  return await res.text();
 }
 function stripHtml(value2) {
   return value2.replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
@@ -10348,7 +10611,7 @@ async function fetchNaverPoll(code) {
   ];
   for (const url of urls) {
     try {
-      const data2 = await fetchJson2(url, NAVER_QUOTE_ATTEMPT_TIMEOUT_MS);
+      const data2 = await fetchJson3(url, NAVER_QUOTE_ATTEMPT_TIMEOUT_MS);
       const item = data2?.datas?.[0] ?? data2?.areas?.[0]?.datas?.[0] ?? data2?.result?.areas?.[0]?.datas?.[0] ?? data2?.result?.datas?.[0] ?? data2;
       if (!item) continue;
       return naverPollItemFromRaw(cleanCode, item);
@@ -10357,6 +10620,8 @@ async function fetchNaverPoll(code) {
   }
   return null;
 }
+var NAVER_QUOTE_CACHE_TTL_MS = 1e4;
+var naverQuoteCache = /* @__PURE__ */ new Map();
 async function getQuotesBatch2(entries) {
   const codes = [...new Set(
     entries.map((entry) => normalizeKrCode(getTickerFromEntry2(entry))).filter(isKrTicker2)
@@ -10369,7 +10634,7 @@ async function getQuotesBatch2(entries) {
   const fetchChunk = async (chunk) => {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
-        const data2 = await fetchJson2(
+        const data2 = await fetchJson3(
           `https://polling.finance.naver.com/api/realtime/domestic/stock/${chunk.join(",")}`,
           NAVER_BATCH_TIMEOUT_MS
         );
@@ -10390,20 +10655,25 @@ async function getQuotesBatch2(entries) {
         const item = naverPollItemFromRaw(code, raw);
         if (!item) continue;
         const quote2 = quoteFromNaverPollItem(code, item, code);
-        if (quote2) quotes.set(code, quote2);
+        if (quote2) {
+          quotes.set(code, quote2);
+          naverQuoteCache.set(code, { at: Date.now(), quote: quote2 });
+        }
       } catch {
       }
     }
   }
   return quotes;
 }
-async function getQuote3(entryOrTicker) {
+async function getQuote4(entryOrTicker) {
   const ticker = getTickerFromEntry2(entryOrTicker);
   const code = normalizeKrCode(ticker);
   const fallbackName = getNameFromEntry2(entryOrTicker, code);
   if (!isKrTicker2(code)) {
     throw new Error(`NAVER_ONLY_SUPPORTS_KR_TICKER:${ticker}`);
   }
+  const cached2 = naverQuoteCache.get(code);
+  if (cached2 && Date.now() - cached2.at < NAVER_QUOTE_CACHE_TTL_MS) return cached2.quote;
   const item = await fetchNaverPoll(code);
   if (item) {
     const quoted = quoteFromNaverPollItem(code, item, fallbackName);
@@ -10419,7 +10689,7 @@ async function getQuote3(entryOrTicker) {
   }
   return parsed;
 }
-async function getCandles3(entryOrTicker) {
+async function getCandles4(entryOrTicker) {
   const ticker = getTickerFromEntry2(entryOrTicker);
   const code = normalizeKrCode(ticker);
   if (!isKrTicker2(code)) {
@@ -10431,7 +10701,7 @@ async function getCandles3(entryOrTicker) {
   start.setDate(start.getDate() - 180);
   const startDate = start.toISOString().slice(0, 10).replace(/-/g, "");
   const url = `https://api.stock.naver.com/chart/domestic/item/${code}/day?startDateTime=${startDate}&endDateTime=${endDate}`;
-  const data2 = await fetchJson2(url);
+  const data2 = await fetchJson3(url);
   const rows6 = Array.isArray(data2) ? data2 : data2?.data ?? [];
   return rows6.map((row5) => {
     const time3 = dateToIso(String(row5.localDate ?? ""));
@@ -10476,6 +10746,60 @@ async function getRatios(entryOrTicker) {
   }
   return { eps, per, pbr, bps };
 }
+async function getIndexQuote3(indexCode) {
+  const code = String(indexCode ?? "").trim().toUpperCase();
+  if (code !== "KOSPI" && code !== "KOSDAQ") {
+    throw new Error(`NAVER_INDEX_UNSUPPORTED:${code}`);
+  }
+  const data2 = await fetchJson3(
+    `https://polling.finance.naver.com/api/realtime/domestic/index/${code}`,
+    NAVER_QUOTE_ATTEMPT_TIMEOUT_MS
+  );
+  const item = data2?.datas?.[0];
+  if (!item) throw new Error(`NAVER_INDEX_EMPTY:${code}`);
+  const price = safeNumber2(item.closePrice);
+  if (!(price > 0)) throw new Error(`NAVER_INDEX_NO_PRICE:${code}`);
+  return {
+    name: String(item.stockName ?? code),
+    price,
+    changeAmount: safeNumber2(item.compareToPreviousClosePrice),
+    changePercent: safeNumber2(item.fluctuationsRatio),
+    updatedAt: String(item.localTradedAt ?? (/* @__PURE__ */ new Date()).toISOString()),
+    marketStatus: String(item.marketStatus ?? "")
+  };
+}
+async function getIntradayCandles(entryOrTicker, timeframe2) {
+  const ticker = getTickerFromEntry2(entryOrTicker);
+  const code = normalizeKrCode(ticker);
+  if (!isKrTicker2(code)) throw new Error(`NAVER_ONLY_SUPPORTS_KR_TICKER:${ticker}`);
+  const minutes = { "1m": 1, "3m": 3, "5m": 5, "15m": 15, "30m": 30, "60m": 60, "1H": 60 }[String(timeframe2 ?? "")];
+  if (!minutes) throw new Error(`NAVER_INTRADAY_UNSUPPORTED_TIMEFRAME:${timeframe2}`);
+  const now = /* @__PURE__ */ new Date();
+  const fmt = (d) => `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}${String(d.getHours()).padStart(2, "0")}${String(d.getMinutes()).padStart(2, "0")}`;
+  const start = new Date(now.getTime() - 6 * 24 * 36e5);
+  const url = `https://api.stock.naver.com/chart/domestic/item/${code}/minute?startTime=${fmt(start)}&endTime=${fmt(now)}`;
+  const data2 = await fetchJson3(url);
+  const rows6 = Array.isArray(data2) ? data2 : data2?.data ?? [];
+  const minuteCandles = rows6.map((row5) => {
+    const raw = String(row5.localDateTime ?? "");
+    if (!/^\d{14}$/.test(raw)) return null;
+    const iso10 = `${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}T${raw.slice(8, 10)}:${raw.slice(10, 12)}:00+09:00`;
+    return {
+      time: new Date(iso10).toISOString(),
+      open: safeNumber2(row5.openPrice),
+      high: safeNumber2(row5.highPrice),
+      low: safeNumber2(row5.lowPrice),
+      close: safeNumber2(row5.currentPrice),
+      volume: safeNumber2(row5.accumulatedTradingVolume)
+    };
+  }).filter((row5) => row5 !== null && row5.close > 0).sort((a, b) => String(a.time).localeCompare(String(b.time)));
+  if (!minuteCandles.length) throw new Error(`NAVER_INTRADAY_EMPTY:${code}`);
+  const { aggregateMinuteCandles: aggregateMinuteCandles2 } = await Promise.resolve().then(() => (init_cnbc(), cnbc_exports));
+  return aggregateMinuteCandles2(minuteCandles, minutes);
+}
+
+// src/services/market-data.base.service.ts
+init_cnbc();
 
 // src/lib/errors.ts
 var ProviderError = class extends Error {
@@ -10515,7 +10839,29 @@ function providerStatus() {
 }
 
 // src/lib/http.ts
-async function fetchJson3(url, opts) {
+var PROVIDER_RATE_LIMIT_COOLDOWN_MS = 6e4;
+var PROVIDER_RATE_LIMIT_COOLDOWN_OVERRIDES_MS = {
+  "google-news": 10 * 6e4
+};
+var providerCooldownUntil = /* @__PURE__ */ new Map();
+function providerCooldownMs(provider) {
+  return PROVIDER_RATE_LIMIT_COOLDOWN_OVERRIDES_MS[provider] ?? PROVIDER_RATE_LIMIT_COOLDOWN_MS;
+}
+function providerRateLimitErrorOrNull(provider) {
+  const until = providerCooldownUntil.get(provider);
+  if (until === void 0) return null;
+  if (Date.now() >= until) {
+    providerCooldownUntil.delete(provider);
+    return null;
+  }
+  return new ProviderError("RATE_LIMITED", provider);
+}
+function noteProviderRateLimited(provider) {
+  providerCooldownUntil.set(provider, Date.now() + providerCooldownMs(provider));
+}
+async function fetchJson4(url, opts) {
+  const cooling = providerRateLimitErrorOrNull(opts.provider);
+  if (cooling) throw cooling;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), opts.timeoutMs ?? 1e4);
   try {
@@ -10524,6 +10870,7 @@ async function fetchJson3(url, opts) {
       signal: controller.signal
     });
     if (res.status === 429) {
+      noteProviderRateLimited(opts.provider);
       throw new ProviderError("RATE_LIMITED", opts.provider);
     }
     if (!res.ok) {
@@ -10549,6 +10896,8 @@ async function fetchJson3(url, opts) {
   }
 }
 async function fetchText2(url, opts) {
+  const cooling = providerRateLimitErrorOrNull(opts.provider);
+  if (cooling) throw cooling;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), opts.timeoutMs ?? 1e4);
   try {
@@ -10557,6 +10906,7 @@ async function fetchText2(url, opts) {
       signal: controller.signal
     });
     if (res.status === 429) {
+      noteProviderRateLimited(opts.provider);
       throw new ProviderError("RATE_LIMITED", opts.provider);
     }
     if (!res.ok) {
@@ -10781,11 +11131,11 @@ function providerTimestampToIso2(value2) {
   }
   return new Date(timestampMs5).toISOString();
 }
-async function getQuote4(entry) {
+async function getQuote5(entry) {
   const key3 = getFinnhubKey();
   const symbol2 = toFinnhubSymbol(entry);
   return cached(`finnhub:quote:${symbol2}`, TTL.quote, async () => {
-    const data2 = await fetchJson3(
+    const data2 = await fetchJson4(
       `${BASE}/quote?symbol=${encodeURIComponent(symbol2)}&token=${key3}`,
       { provider: "finnhub" }
     );
@@ -10812,7 +11162,7 @@ async function getProfile(entry) {
   const key3 = getFinnhubKey();
   const symbol2 = toFinnhubSymbol(entry);
   return cached(`finnhub:profile:${symbol2}`, TTL.profile, async () => {
-    const data2 = await fetchJson3(
+    const data2 = await fetchJson4(
       `${BASE}/stock/profile2?symbol=${encodeURIComponent(symbol2)}&token=${key3}`,
       { provider: "finnhub" }
     );
@@ -10831,7 +11181,7 @@ async function getRatios2(entry) {
   const key3 = getFinnhubKey();
   const symbol2 = toFinnhubSymbol(entry);
   return cached(`finnhub:metric:${symbol2}`, TTL.financials, async () => {
-    const data2 = await fetchJson3(
+    const data2 = await fetchJson4(
       `${BASE}/stock/metric?symbol=${encodeURIComponent(symbol2)}&metric=all&token=${key3}`,
       { provider: "finnhub" }
     );
@@ -10861,7 +11211,7 @@ async function getCompanyNews(entry) {
   return cached(`finnhub:news:${symbol2}`, TTL.news, async () => {
     const to = /* @__PURE__ */ new Date();
     const from = new Date(to.getTime() - 14 * 24 * 60 * 60 * 1e3);
-    const data2 = await fetchJson3(
+    const data2 = await fetchJson4(
       `${BASE}/company-news?symbol=${encodeURIComponent(symbol2)}&from=${ymd(
         from
       )}&to=${ymd(to)}&token=${key3}`,
@@ -11223,7 +11573,7 @@ async function getKiwoomToken(signal) {
 }
 async function kiwoomRequest({
   apiId,
-  path: path22,
+  path: path24,
   body,
   contYn,
   nextKey,
@@ -11265,7 +11615,7 @@ async function kiwoomRequest({
   }
   try {
     const response = await fetch(
-      `${baseUrl()}${path22}`,
+      `${baseUrl()}${path24}`,
       {
         method: "POST",
         headers,
@@ -11283,7 +11633,7 @@ async function kiwoomRequest({
         await sleep(700 * Math.pow(2, retryRateLimit), signal);
         return kiwoomRequest({
           apiId,
-          path: path22,
+          path: path24,
           body,
           contYn,
           nextKey,
@@ -11296,7 +11646,7 @@ async function kiwoomRequest({
       if (authExpired) {
         clearKiwoomTokenCache();
         if (retryAuth) {
-          return kiwoomRequest({ apiId, path: path22, body, contYn, nextKey, retryAuth: false, retryRateLimit, signal });
+          return kiwoomRequest({ apiId, path: path24, body, contYn, nextKey, retryAuth: false, retryRateLimit, signal });
         }
       }
       throw new Error(
@@ -12661,6 +13011,94 @@ function closedBarCacheFresh(savedAtMs, timeframe2, nowMs = Date.now()) {
   const lastClose = Math.floor(nowMs / bucket) * bucket;
   return savedAtMs >= lastClose + 1e3;
 }
+var MARKET_SESSIONS = {
+  KR: { timeZone: "Asia/Seoul", openHour: 9, openMinute: 0, closeHour: 15, closeMinute: 30 },
+  US: { timeZone: "America/New_York", openHour: 9, openMinute: 30, closeHour: 16, closeMinute: 0 }
+};
+var WEEKDAY_INDEX = {
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+  Sun: 7
+};
+function zonedClock(ms, timeZone) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    weekday: "short",
+    hourCycle: "h23"
+  }).formatToParts(new Date(ms));
+  const pick5 = (type) => parts.find((part) => part.type === type)?.value ?? "";
+  return {
+    year: Number(pick5("year")),
+    month: Number(pick5("month")),
+    day: Number(pick5("day")),
+    hour: Number(pick5("hour")),
+    minute: Number(pick5("minute")),
+    weekday: pick5("weekday")
+  };
+}
+function zonedOffsetMs(ms, timeZone) {
+  const clock = zonedClock(ms, timeZone);
+  const baseMs = Math.floor(ms / 6e4) * 6e4;
+  return Date.UTC(clock.year, clock.month - 1, clock.day, clock.hour, clock.minute) - baseMs;
+}
+function zonedTimeToEpoch(year, month, day, hour, minute, timeZone) {
+  const guess = Date.UTC(year, month - 1, day, hour, minute);
+  let epoch = guess - zonedOffsetMs(guess, timeZone);
+  const secondOffset = zonedOffsetMs(epoch, timeZone);
+  const corrected = guess - secondOffset;
+  if (corrected !== epoch) epoch = corrected;
+  return epoch;
+}
+function previousWeekday(dateUtcMs) {
+  const date = new Date(dateUtcMs);
+  do {
+    date.setUTCDate(date.getUTCDate() - 1);
+  } while (date.getUTCDay() === 0 || date.getUTCDay() === 6);
+  return date;
+}
+function effectiveMarketNow(market, nowMs) {
+  const session = MARKET_SESSIONS[market];
+  const clock = zonedClock(nowMs, session.timeZone);
+  const weekday = WEEKDAY_INDEX[clock.weekday] ?? 0;
+  const minutes = clock.hour * 60 + clock.minute;
+  const openMinutes = session.openHour * 60 + session.openMinute;
+  const closeMinutes = session.closeHour * 60 + session.closeMinute;
+  if (weekday >= 1 && weekday <= 5) {
+    if (minutes >= openMinutes && minutes < closeMinutes) return nowMs;
+    if (minutes >= closeMinutes) {
+      return zonedTimeToEpoch(
+        clock.year,
+        clock.month,
+        clock.day,
+        session.closeHour,
+        session.closeMinute,
+        session.timeZone
+      );
+    }
+  }
+  const baseDateUtc = Date.UTC(clock.year, clock.month - 1, clock.day);
+  const previous = previousWeekday(baseDateUtc);
+  return zonedTimeToEpoch(
+    previous.getUTCFullYear(),
+    previous.getUTCMonth() + 1,
+    previous.getUTCDate(),
+    session.closeHour,
+    session.closeMinute,
+    session.timeZone
+  );
+}
+function closedBarCacheFreshForMarket(savedAtMs, timeframe2, market, nowMs = Date.now()) {
+  return closedBarCacheFresh(savedAtMs, timeframe2, effectiveMarketNow(market, nowMs));
+}
 
 // src/services/market-data.base.service.ts
 var LIVE_QUOTE_TTL_MS = 5e3;
@@ -12679,10 +13117,11 @@ function candleCachePath(ticker, timeframe2) {
 function candleCacheTtl(timeframe2) {
   return /m|H/.test(timeframe2) ? 2 * 60 * 1e3 : 12 * 60 * 60 * 1e3;
 }
-async function readClosedBarCandles(ticker, timeframe2, nowMs = Date.now()) {
+async function readClosedBarCandles(ticker, timeframe2, nowMs = Date.now(), market) {
   const disk = await readCandleDiskCache(ticker, timeframe2);
   if (!disk?.candles.length) return null;
-  return closedBarCacheFresh(disk.savedAt, timeframe2, nowMs) ? disk.candles : null;
+  const fresh4 = market ? closedBarCacheFreshForMarket(disk.savedAt, timeframe2, market, nowMs) : closedBarCacheFresh(disk.savedAt, timeframe2, nowMs);
+  return fresh4 ? disk.candles : null;
 }
 function oneMinuteDerivationSize(timeframe2) {
   const size = {
@@ -13217,11 +13656,12 @@ async function tryQuoteProvider(entry) {
   );
   const attempts = [];
   if (marketValue2 === "KR") {
-    attempts.push(() => getQuote3(entry));
+    attempts.push(() => getQuote4(entry));
     attempts.push(() => getQuote2(entry));
   } else {
     attempts.push(() => getQuote2(entry));
-    if (providers2.finnhub) attempts.push(() => getQuote4(entry));
+    attempts.push(() => getQuote3(entry));
+    if (providers2.finnhub) attempts.push(() => getQuote5(entry));
   }
   for (const attempt of attempts) {
     try {
@@ -13267,9 +13707,13 @@ async function tryCandlesProvider(entry, timeframe2) {
   }
   const intraday = ["1m", "3m", "5m", "15m", "30m", "60m", "1H", "4H"].includes(timeframeText);
   const attempts = marketValue2 === "KR" ? [
-    ...!intraday ? [{ name: "naver", run: () => getCandles3(entry) }] : [],
+    ...!intraday ? [{ name: "naver", run: () => getCandles4(entry) }] : [{ name: "naver-intraday", run: () => getIntradayCandles(entry, timeframeText) }],
     { name: "yahoo", run: () => getCandles2(entry, String(timeframe2)) }
-  ] : [{ name: "yahoo", run: () => getCandles2(entry, String(timeframe2)) }];
+  ] : [
+    { name: "yahoo", run: () => getCandles2(entry, String(timeframe2)) },
+    // Yahoo 429 회로차단 중 미국주식 캔들 폴백(1분봉 5거래일 → 시간봉 합산, 6개월 일봉).
+    { name: "cnbc", run: () => getCandles3(entry, timeframeText) }
+  ];
   for (const attempt of attempts) {
     try {
       const result2 = await attempt.run();
@@ -13798,15 +14242,15 @@ async function getTossAccessToken(signal) {
   });
   return tokenRefreshInFlight;
 }
-async function requestReadOnly(path22, params, options = {}) {
-  if (!READ_ONLY_PATHS.has(path22)) {
+async function requestReadOnly(path24, params, options = {}) {
+  if (!READ_ONLY_PATHS.has(path24)) {
     throw new ProviderError("UPSTREAM_ERROR", "toss", "toss: blocked non-market-data path");
   }
   const authRetry = options.authRetry ?? true;
   const transientRetry = options.transientRetry ?? 0;
   const rateRetry = options.rateRetry ?? 0;
   const token3 = await getTossAccessToken();
-  const url = new URL(`${baseUrl2()}${path22}`);
+  const url = new URL(`${baseUrl2()}${path24}`);
   for (const [key3, value2] of Object.entries(params)) url.searchParams.set(key3, value2);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS2);
@@ -13822,7 +14266,7 @@ async function requestReadOnly(path22, params, options = {}) {
     if (response.status === 401 && authRetry) {
       clearTossTokenCache();
       clearTimeout(timeout);
-      return requestReadOnly(path22, params, {
+      return requestReadOnly(path24, params, {
         authRetry: false,
         transientRetry,
         rateRetry
@@ -13832,7 +14276,7 @@ async function requestReadOnly(path22, params, options = {}) {
       const delay2 = retryDelay(response, rateRetry);
       clearTimeout(timeout);
       await sleep3(delay2);
-      return requestReadOnly(path22, params, {
+      return requestReadOnly(path24, params, {
         authRetry,
         transientRetry,
         rateRetry: rateRetry + 1
@@ -13841,7 +14285,7 @@ async function requestReadOnly(path22, params, options = {}) {
     if (response.status >= 500 && response.status <= 599 && transientRetry < MAX_TRANSIENT_RETRIES) {
       clearTimeout(timeout);
       await sleep3(250 * (transientRetry + 1));
-      return requestReadOnly(path22, params, {
+      return requestReadOnly(path24, params, {
         authRetry,
         transientRetry: transientRetry + 1,
         rateRetry
@@ -13856,7 +14300,7 @@ async function requestReadOnly(path22, params, options = {}) {
     if (error instanceof ProviderError) throw error;
     if (error instanceof Error && error.name === "AbortError") {
       if (transientRetry < MAX_TRANSIENT_RETRIES) {
-        return requestReadOnly(path22, params, {
+        return requestReadOnly(path24, params, {
           authRetry,
           transientRetry: transientRetry + 1,
           rateRetry
@@ -13866,7 +14310,7 @@ async function requestReadOnly(path22, params, options = {}) {
     }
     if (transientRetry < MAX_TRANSIENT_RETRIES) {
       await sleep3(250 * (transientRetry + 1));
-      return requestReadOnly(path22, params, {
+      return requestReadOnly(path24, params, {
         authRetry,
         transientRetry: transientRetry + 1,
         rateRetry
@@ -13940,7 +14384,7 @@ async function getCompanyProfile3(entry) {
     competitors: []
   };
 }
-async function getCandles4(entry, timeframe2 = "1D", count3 = 200) {
+async function getCandles5(entry, timeframe2 = "1D", count3 = 200) {
   const interval = timeframe2 === "1m" ? "1m" : timeframe2 === "1D" ? "1d" : null;
   if (!interval) return [];
   const boundedCount = Math.max(1, Math.min(200, Math.trunc(count3)));
@@ -13973,10 +14417,10 @@ async function getCandles4(entry, timeframe2 = "1D", count3 = 200) {
   rows6.sort((a, b) => Date.parse(String(a.time)) - Date.parse(String(b.time)));
   return rows6;
 }
-async function getQuote5(entry) {
+async function getQuote6(entry) {
   const [current, candles] = await Promise.all([
     getCurrentPrice(entryTicker(entry)),
-    getCandles4(entry, "1D", 3)
+    getCandles5(entry, "1D", 3)
   ]);
   if (candles.length < 2) {
     throw new ProviderError("UNAVAILABLE", "toss", "toss: insufficient daily candles for quote");
@@ -14178,7 +14622,7 @@ function getSharedKrTossCandles(ticker, timeframe2) {
   if (existing) return existing;
   const request = (async () => {
     const entry = await market_data_base_service_default.getCatalogEntry(ticker);
-    return getCandles4(entry, timeframe2, 200);
+    return getCandles5(entry, timeframe2, 200);
   })().then((candles) => {
     if (candles.length >= minimumUsefulCandles(timeframe2)) {
       krTossCandlesSuccessTail.set(key3, {
@@ -14395,7 +14839,7 @@ async function getBoundedKrInteractiveCandlesMeta(ticker, timeframe2, options = 
 async function getCachedKrInteractiveCandlesMeta(ticker, timeframe2, options = {}) {
   const key3 = `${String(ticker).trim()}:${String(timeframe2)}`;
   const hit = krInteractiveMetaCache.get(key3);
-  const reusableByClosedBar = options.purpose === "scanner" && hit != null && hit.meta.candles.length > 0 && closedBarCacheFresh(hit.at, String(timeframe2));
+  const reusableByClosedBar = options.purpose === "scanner" && hit != null && hit.meta.candles.length > 0 && closedBarCacheFreshForMarket(hit.at, String(timeframe2), "KR");
   if (hit && (Date.now() - hit.at < KR_INTERACTIVE_META_TTL_MS || reusableByClosedBar)) return hit.meta;
   const inFlight4 = krInteractiveMetaInFlight.get(key3);
   if (inFlight4) return inFlight4;
@@ -14422,7 +14866,7 @@ var MarketDataService2 = class extends market_data_base_service_default {
       if (!isTossConfigured()) throw primaryError;
       try {
         const entry = await super.getCatalogEntry(ticker);
-        const quote2 = await withQuoteDeadline(getQuote5(entry));
+        const quote2 = await withQuoteDeadline(getQuote6(entry));
         return requireQuoteEvidenceTimestamp(quote2);
       } catch {
         throw primaryError;
@@ -14439,13 +14883,14 @@ var MarketDataService2 = class extends market_data_base_service_default {
     if (isBoundedKrInteractiveRequest(ticker, timeframe2)) {
       const key3 = `${String(ticker).trim()}:${tfText}`;
       const hit = krInteractiveMetaCache.get(key3);
-      if (hit && hit.meta.candles.length > 0 && (Date.now() - hit.at < KR_INTERACTIVE_META_TTL_MS || closedBarCacheFresh(hit.at, tfText))) {
+      if (hit && hit.meta.candles.length > 0 && (Date.now() - hit.at < KR_INTERACTIVE_META_TTL_MS || closedBarCacheFreshForMarket(hit.at, tfText, "KR"))) {
         return hit.meta.candles;
       }
       const meta2 = await getCachedKrInteractiveCandlesMeta(ticker, timeframe2, { purpose: "scanner" });
       return meta2.candles;
     }
-    const local = await readClosedBarCandles(ticker, tfText);
+    const stockMarket = /^\d{6}$/u.test(String(ticker).trim()) ? "KR" : "US";
+    const local = await readClosedBarCandles(ticker, tfText, Date.now(), stockMarket);
     if (local && local.length > 0) return local;
     const meta = await this.getCandlesMeta(ticker, timeframe2, { purpose: "scanner" });
     return meta.candles;
@@ -14460,7 +14905,7 @@ var MarketDataService2 = class extends market_data_base_service_default {
       const pending = scannerYahooInflight.get(key3);
       if (pending) return pending;
       const request = (async () => {
-        const local = await readClosedBarCandles(ticker, String(timeframe2));
+        const local = await readClosedBarCandles(ticker, String(timeframe2), Date.now(), "US");
         if (local) {
           return { candles: local, provider: "local-closed-bar-cache", fetchedAt: (/* @__PURE__ */ new Date()).toISOString() };
         }
@@ -14494,7 +14939,7 @@ var MarketDataService2 = class extends market_data_base_service_default {
     if (isTossConfigured()) {
       try {
         const entry = await super.getCatalogEntry(ticker);
-        const candles = await getCandles4(entry, timeframe2, 200);
+        const candles = await getCandles5(entry, timeframe2, 200);
         if (candles.length >= minimumUsefulCandles(timeframe2)) {
           return {
             candles,
@@ -14946,6 +15391,9 @@ async function getUsUniverse(signal) {
   }
 }
 
+// src/services/market-listing.service.ts
+init_cnbc();
+
 // src/providers/sec-edgar.ts
 var HEADERS = {
   "User-Agent": SEC_USER_AGENT,
@@ -14976,7 +15424,7 @@ async function acquireSecSlot() {
 async function secFetchJson(url) {
   const release = await acquireSecSlot();
   try {
-    return await fetchJson3(url, { provider: "sec-edgar", headers: HEADERS });
+    return await fetchJson4(url, { provider: "sec-edgar", headers: HEADERS });
   } finally {
     release();
   }
@@ -15282,6 +15730,18 @@ async function loadCorpMapFromDisk() {
   }
   return null;
 }
+function parseCorpCodeXml(xml) {
+  const byStock = /* @__PURE__ */ new Map();
+  const blockRe = /<list>([\s\S]*?)<\/list>/g;
+  let block2;
+  while ((block2 = blockRe.exec(xml)) !== null) {
+    const body = block2[1] ?? "";
+    const corp = /<corp_code>\s*(\d+)\s*<\/corp_code>/.exec(body)?.[1];
+    const stock = /<stock_code>\s*(\d{6})\s*<\/stock_code>/.exec(body)?.[1];
+    if (corp && stock) byStock.set(stock, corp);
+  }
+  return byStock;
+}
 async function downloadCorpMap() {
   const key3 = getDartKey();
   const buf = await fetchBuffer(`${BASE3}/corpCode.xml?crtfc_key=${key3}`, {
@@ -15297,12 +15757,7 @@ async function downloadCorpMap() {
   } catch {
     throw new ProviderError("UPSTREAM_ERROR", "dart", "corpCode parse failed");
   }
-  const byStock = /* @__PURE__ */ new Map();
-  const re = /<list>[\s\S]*?<corp_code>(\d+)<\/corp_code>[\s\S]*?<stock_code>\s*(\d{6})\s*<\/stock_code>[\s\S]*?<\/list>/g;
-  let m;
-  while ((m = re.exec(xml)) !== null) {
-    byStock.set(m[2], m[1]);
-  }
+  const byStock = parseCorpCodeXml(xml);
   if (byStock.size === 0) {
     throw new ProviderError("UPSTREAM_ERROR", "dart", "empty corp map");
   }
@@ -15360,7 +15815,7 @@ async function getDisclosures(stockCode) {
   return cached(`dart:list:${corp}`, TTL.risk, async () => {
     const end = /* @__PURE__ */ new Date();
     const begin = new Date(end.getTime() - 365 * 24 * 60 * 60 * 1e3);
-    const data2 = await fetchJson3(
+    const data2 = await fetchJson4(
       `${BASE3}/list.json?crtfc_key=${key3}&corp_code=${corp}&bgn_de=${ymd2(
         begin
       )}&end_de=${ymd2(end)}&page_count=100`,
@@ -15407,7 +15862,7 @@ var ACC = {
   capital: ["\uC790\uBCF8\uAE08"]
 };
 async function fetchAcnt(key3, corp, year, reprt) {
-  const data2 = await fetchJson3(
+  const data2 = await fetchJson4(
     `${BASE3}/fnlttSinglAcnt.json?crtfc_key=${key3}&corp_code=${corp}&bsns_year=${year}&reprt_code=${reprt}`,
     { provider: "dart" }
   );
@@ -15832,9 +16287,21 @@ var NewsProviderError = class extends Error {
     this.name = "NewsProviderError";
   }
 };
-async function getNews(ticker) {
-  const entry = getCatalogEntry(ticker);
-  if (!entry) return null;
+var NEWS_CACHE_TTL_MS = 10 * 6e4;
+var NEWS_CACHE_MAX_ENTRIES = 500;
+var NEWS_FAILURE_TTL_MS = 2 * 6e4;
+var newsCache = /* @__PURE__ */ new Map();
+var newsInflight = /* @__PURE__ */ new Map();
+var newsFailureUntil = /* @__PURE__ */ new Map();
+var lastNewsRateLimitLogAt = 0;
+function rememberNews(ticker, data2, nowMs = Date.now()) {
+  if (newsCache.size >= NEWS_CACHE_MAX_ENTRIES && !newsCache.has(ticker)) {
+    const oldest = newsCache.keys().next().value;
+    if (oldest != null) newsCache.delete(oldest);
+  }
+  newsCache.set(ticker, { at: nowMs, data: data2 });
+}
+async function fetchNewsFresh(ticker, entry) {
   const collectedAt = (/* @__PURE__ */ new Date()).toISOString();
   try {
     let items = [];
@@ -15855,9 +16322,49 @@ async function getNews(ticker) {
     }
     return summarizeNewsSentiment(dedupeNewsItems(items));
   } catch (err) {
-    console.error(`live news failed for ${ticker}:`, err);
+    if (err instanceof ProviderError && err.code === "RATE_LIMITED") {
+      const now = Date.now();
+      if (now - lastNewsRateLimitLogAt > 6e4) {
+        lastNewsRateLimitLogAt = now;
+        console.warn(`live news rate limited (${err.provider}) \u2014 cooling down; suppressing per-ticker logs`);
+      }
+    } else {
+      console.error(`live news failed for ${ticker}:`, err);
+    }
     throw new NewsProviderError("\uB274\uC2A4 \uACF5\uAE09\uC790 \uD638\uCD9C\uC5D0 \uC2E4\uD328\uD588\uC2B5\uB2C8\uB2E4.");
   }
+}
+async function getNews(ticker) {
+  const entry = getCatalogEntry(ticker);
+  if (!entry) return null;
+  const cached2 = newsCache.get(ticker);
+  if (cached2 && Date.now() - cached2.at < NEWS_CACHE_TTL_MS) return cached2.data;
+  const inflight = newsInflight.get(ticker);
+  if (inflight) return inflight;
+  const failUntil = newsFailureUntil.get(ticker);
+  if (failUntil !== void 0) {
+    if (Date.now() < failUntil) {
+      if (cached2) return cached2.data;
+      throw new NewsProviderError("\uB274\uC2A4 \uACF5\uAE09\uC790 \uD638\uCD9C\uC5D0 \uC2E4\uD328\uD588\uC2B5\uB2C8\uB2E4.");
+    }
+    newsFailureUntil.delete(ticker);
+  }
+  const task = (async () => {
+    try {
+      const data2 = await fetchNewsFresh(ticker, entry);
+      newsFailureUntil.delete(ticker);
+      if (data2) rememberNews(ticker, data2);
+      return data2;
+    } catch (err) {
+      if (cached2) return cached2.data;
+      newsFailureUntil.set(ticker, Date.now() + NEWS_FAILURE_TTL_MS);
+      throw err;
+    } finally {
+      newsInflight.delete(ticker);
+    }
+  })();
+  newsInflight.set(ticker, task);
+  return task;
 }
 var NewsService = {
   getNews
@@ -17354,6 +17861,32 @@ var SUMMARY_DEFS = [
   { key: "gold", label: "\uAE08", symbol: "GC=F", unit: "usd" },
   { key: "oil", label: "\uC720\uAC00(WTI)", symbol: "CL=F", unit: "usd" }
 ];
+var FALLBACK_INDEX_TIMEOUT_MS = 3500;
+async function fallbackIndexQuote(def) {
+  const work = (async () => {
+    if (def.key === "kospi" || def.key === "kosdaq") {
+      const q = await getIndexQuote3(def.key.toUpperCase());
+      if (q.price > 0) return { price: q.price, changePercent: q.changePercent, spark: [] };
+    }
+    if (["nasdaq", "dow", "sp500", "russell"].includes(def.key)) {
+      const q = await getIndexQuote2(def.symbol);
+      if (q.price > 0) return { price: q.price, changePercent: q.changePercent, spark: [] };
+    }
+    return null;
+  })();
+  work.catch(() => void 0);
+  let timer2;
+  const guard = new Promise((resolve21) => {
+    timer2 = setTimeout(() => resolve21(null), FALLBACK_INDEX_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([work, guard]);
+  } catch {
+    return null;
+  } finally {
+    if (timer2) clearTimeout(timer2);
+  }
+}
 async function getMarketSummary() {
   return Promise.all(
     SUMMARY_DEFS.map(async (d) => {
@@ -17369,6 +17902,18 @@ async function getMarketSummary() {
           ok: true
         };
       } catch {
+        const fallback = await fallbackIndexQuote(d);
+        if (fallback) {
+          return {
+            key: d.key,
+            label: d.label,
+            price: fallback.price,
+            changePercent: fallback.changePercent,
+            spark: fallback.spark,
+            unit: d.unit,
+            ok: true
+          };
+        }
         return {
           key: d.key,
           label: d.label,
@@ -22943,7 +23488,7 @@ function stockFirstPaintStaleFallback(lastGood2, storedAt) {
   };
 }
 function createMarketInformationRouter(service2 = MarketInformationService, options = {}) {
-  const router25 = Router4();
+  const router26 = Router4();
   const stockFirstPaintTimeoutMs = resolveStockFirstPaintTimeout(options);
   const stockSnapshotFirstPaintTimeoutMs = resolveStockSnapshotFirstPaintTimeout(options, stockFirstPaintTimeoutMs);
   const stockWarmupDeadlineMs = resolveStockWarmupDeadline(options, stockFirstPaintTimeoutMs);
@@ -22963,7 +23508,7 @@ function createMarketInformationRouter(service2 = MarketInformationService, opti
       }
     }, 0).unref?.();
   }
-  router25.get("/:room", async (req2, res) => {
+  router26.get("/:room", async (req2, res) => {
     const room = req2.params.room;
     if (!isMarketInformationRoomId(room)) {
       return res.status(404).json({
@@ -23046,7 +23591,7 @@ function createMarketInformationRouter(service2 = MarketInformationService, opti
       res.removeListener("close", abortOnPrematureResponseClose);
     }
   });
-  return router25;
+  return router26;
 }
 var market_information_default = createMarketInformationRouter(MarketInformationService, {
   warmStockRoomsOnStart: false
@@ -23105,7 +23650,7 @@ async function testOneTicker(ticker) {
   };
   if (isKrTicker4(clean)) {
     try {
-      const naverQuote = await getQuote3(clean);
+      const naverQuote = await getQuote4(clean);
       result2.naver = {
         ok: true,
         quote: naverQuote
@@ -24323,7 +24868,7 @@ async function deliverMemberNotification(input) {
   }
   return { appStored, pushSent };
 }
-async function fetchJson4(url) {
+async function fetchJson5(url) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 1e4);
   try {
@@ -24355,7 +24900,7 @@ async function readAlertPrice(alert) {
   }
   if (alert.asset_type === "coin_spot") {
     const market = symbol2.startsWith("KRW-") ? symbol2 : `KRW-${symbol2}`;
-    const rows6 = await fetchJson4(
+    const rows6 = await fetchJson5(
       `https://api.upbit.com/v1/ticker?markets=${encodeURIComponent(market)}`
     );
     const price2 = Number(rows6[0]?.trade_price);
@@ -24365,7 +24910,7 @@ async function readAlertPrice(alert) {
     return price2;
   }
   const futuresSymbol = symbol2.endsWith("USDT") ? symbol2 : `${symbol2}USDT`;
-  const payload2 = await fetchJson4(
+  const payload2 = await fetchJson5(
     `https://api.bitget.com/api/v2/mix/market/tickers?productType=USDT-FUTURES&symbol=${encodeURIComponent(futuresSymbol)}`
   );
   if (String(payload2.code ?? "") !== "00000") {
@@ -27314,7 +27859,7 @@ router6.get("/:ticker/financials", async (req2, res) => {
       items: [],
       ratios: {},
       code: "FINANCIAL_PROVIDER_DELAY",
-      summary: "\uC7AC\uBB34 \uB370\uC774\uD130 \uC81C\uACF5\uAE30\uAD00\uC758 \uC751\uB2F5\uC774 \uC9C0\uC5F0\uB418\uACE0 \uC788\uC2B5\uB2C8\uB2E4."
+      summary: "\uC7AC\uBB34 \uB370\uC774\uD130\uB97C \uC9C0\uAE08 \uBD88\uB7EC\uC624\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4. \uC7A0\uC2DC \uD6C4 \uB2E4\uC2DC \uC2DC\uB3C4\uD574 \uC8FC\uC138\uC694."
     });
   }
 });
@@ -28365,8 +28910,8 @@ function limitParam2(value2) {
   return Math.min(Math.max(Math.trunc(requestedLimit), 1), 100);
 }
 function createKiwoomRankingsSafeRouter(dependencies = defaultDependencies) {
-  const router25 = Router9();
-  router25.get("/rankings", async (req2, res) => {
+  const router26 = Router9();
+  router26.get("/rankings", async (req2, res) => {
     const market = marketParam2(req2.query.market);
     const type = rankingTypeParam2(req2.query.type);
     const limit = limitParam2(req2.query.limit);
@@ -28465,7 +29010,7 @@ function createKiwoomRankingsSafeRouter(dependencies = defaultDependencies) {
       });
     }
   });
-  return router25;
+  return router26;
 }
 var kiwoom_rankings_safe_default = createKiwoomRankingsSafeRouter();
 
@@ -29971,11 +30516,11 @@ function sanitizeResearchMarkets(value2) {
     const entry = record5(item);
     if (!entry) return null;
     const key3 = safeTextOrNull2(entry.key, 60);
-    const path22 = safeTextOrNull2(entry.path, 200);
+    const path24 = safeTextOrNull2(entry.path, 200);
     const sha2564 = safeTextOrNull2(entry.sha256, 64);
-    if (!key3 || !path22 || path22.startsWith("/") || PRIVATE_TEXT_PATTERN.test(path22)) return null;
+    if (!key3 || !path24 || path24.startsWith("/") || PRIVATE_TEXT_PATTERN.test(path24)) return null;
     if (sha2564 && !DIGEST_PATTERN.test(sha2564)) return null;
-    return { key: key3, path: path22, present: entry.present === true, sha256: sha2564 ?? null };
+    return { key: key3, path: path24, present: entry.present === true, sha256: sha2564 ?? null };
   }) : [];
   if (artifacts.some((entry) => !entry)) return null;
   return {
@@ -30505,8 +31050,8 @@ async function findMemberIdByEmail(email) {
 }
 var accountRecoveryRouter = Router11();
 {
-  const router25 = accountRecoveryRouter;
-  router25.post("/find", async (req2, res) => {
+  const router26 = accountRecoveryRouter;
+  router26.post("/find", async (req2, res) => {
     const login = String(req2.body?.login ?? "");
     const email = loginEmail(login);
     if (!email) {
@@ -30520,7 +31065,7 @@ var accountRecoveryRouter = Router11();
       res.status(503).json({ ok: false, error: "ACCOUNT_LOOKUP_UNAVAILABLE" });
     }
   });
-  router25.post("/password-reset/request", async (req2, res) => {
+  router26.post("/password-reset/request", async (req2, res) => {
     const login = String(req2.body?.login ?? "");
     const email = loginEmail(login);
     if (!email) {
@@ -30572,7 +31117,7 @@ var accountRecoveryRouter = Router11();
       res.status(503).json({ ok: false, error: "PASSWORD_RESET_UNAVAILABLE" });
     }
   });
-  router25.post("/password-reset/confirm", async (req2, res) => {
+  router26.post("/password-reset/confirm", async (req2, res) => {
     const body = req2.body ?? {};
     const email = loginEmail(String(body.login ?? ""));
     const code = String(body.code ?? "").trim();
@@ -32811,18 +33356,18 @@ function finiteOrNull3(value2, name) {
   if (!Number.isFinite(value2)) throw new TypeError(`${name} must be finite or null`);
   return value2;
 }
-function canonical2(value2, path22 = "evidence") {
+function canonical2(value2, path24 = "evidence") {
   if (value2 === null || value2 === void 0) return value2 ?? null;
   if (typeof value2 === "number") {
-    if (!Number.isFinite(value2)) throw new TypeError(`${path22} contains NaN/Infinity`);
+    if (!Number.isFinite(value2)) throw new TypeError(`${path24} contains NaN/Infinity`);
     return Object.is(value2, -0) ? 0 : value2;
   }
   if (typeof value2 === "string" || typeof value2 === "boolean") return value2;
-  if (Array.isArray(value2)) return value2.map((item, index) => canonical2(item, `${path22}[${index}]`));
+  if (Array.isArray(value2)) return value2.map((item, index) => canonical2(item, `${path24}[${index}]`));
   if (typeof value2 === "object" && Object.getPrototypeOf(value2) === Object.prototype) {
-    return Object.fromEntries(Object.keys(value2).sort().map((key3) => [key3, canonical2(value2[key3], `${path22}.${key3}`)]));
+    return Object.fromEntries(Object.keys(value2).sort().map((key3) => [key3, canonical2(value2[key3], `${path24}.${key3}`)]));
   }
-  throw new TypeError(`${path22} must contain JSON-compatible values only`);
+  throw new TypeError(`${path24} must contain JSON-compatible values only`);
 }
 function deepFreeze3(value2) {
   if (Array.isArray(value2)) {
@@ -32835,8 +33380,8 @@ function deepFreeze3(value2) {
   }
   return value2;
 }
-function snapshot(value2, path22 = "evidence") {
-  return deepFreeze3(canonical2(value2, path22));
+function snapshot(value2, path24 = "evidence") {
+  return deepFreeze3(canonical2(value2, path24));
 }
 function clamp01(value2) {
   return Math.max(0, Math.min(1, value2));
@@ -33897,28 +34442,28 @@ function modelCachePath() {
 function isModelDiscoveryEnabled() {
   return process.env.AI_MODEL_DISCOVERY?.trim() === "1";
 }
-function readCacheFile(path22) {
+function readCacheFile(path24) {
   const now = Date.now();
-  if (cachedFile && cachedFile.path === path22 && now - cachedFile.readAt < CACHE_TTL_MS2) {
+  if (cachedFile && cachedFile.path === path24 && now - cachedFile.readAt < CACHE_TTL_MS2) {
     return cachedFile.data;
   }
   let data2 = {};
   try {
-    const stat5 = statSync(path22);
-    if (cachedFile && cachedFile.path === path22 && cachedFile.mtimeMs === stat5.mtimeMs) {
+    const stat5 = statSync(path24);
+    if (cachedFile && cachedFile.path === path24 && cachedFile.mtimeMs === stat5.mtimeMs) {
       cachedFile = { ...cachedFile, readAt: now };
       return cachedFile.data;
     }
-    data2 = JSON.parse(readFileSync4(path22, "utf8"));
-    cachedFile = { path: path22, mtimeMs: stat5.mtimeMs, readAt: now, data: data2 };
+    data2 = JSON.parse(readFileSync4(path24, "utf8"));
+    cachedFile = { path: path24, mtimeMs: stat5.mtimeMs, readAt: now, data: data2 };
   } catch {
-    cachedFile = { path: path22, mtimeMs: -1, readAt: now, data: {} };
+    cachedFile = { path: path24, mtimeMs: -1, readAt: now, data: {} };
   }
   return data2;
 }
 var normalize = (raw) => String(raw ?? "").trim().replace(/^models\//, "");
-function readCachedModel(provider, path22 = modelCachePath()) {
-  const entry = readCacheFile(path22).providers?.[provider];
+function readCachedModel(provider, path24 = modelCachePath()) {
+  const entry = readCacheFile(path24).providers?.[provider];
   const model = normalize(entry?.model);
   if (!model) return null;
   if (entry?.status !== void 0 && entry.status !== 200) return null;
@@ -36382,32 +36927,32 @@ function key(value2) {
   if (!digest3(value2)) throw new Error("RESEARCH_STORAGE_KEY_INVALID");
   return value2;
 }
-async function directory(path22) {
-  if (!isAbsolute5(path22)) throw new Error("RESEARCH_STORAGE_ROOT_MUST_BE_ABSOLUTE");
-  const normalized = resolve6(path22), info = await lstat3(normalized);
+async function directory(path24) {
+  if (!isAbsolute5(path24)) throw new Error("RESEARCH_STORAGE_ROOT_MUST_BE_ABSOLUTE");
+  const normalized = resolve6(path24), info = await lstat3(normalized);
   if (!info.isDirectory() || info.isSymbolicLink() || resolve6(await realpath3(normalized)) !== normalized)
     throw new Error("RESEARCH_STORAGE_DIRECTORY_UNSAFE");
   return normalized;
 }
-async function readJson3(path22) {
-  const info = await lstat3(path22);
+async function readJson3(path24) {
+  const info = await lstat3(path24);
   if (!info.isFile() || info.isSymbolicLink() || info.size <= 0 || info.size > MAX_BYTES)
     throw new Error("RESEARCH_STORAGE_FILE_INVALID");
-  return JSON.parse(await readFile9(path22, "utf8"));
+  return JSON.parse(await readFile9(path24, "utf8"));
 }
-async function syncDirectory(path22) {
+async function syncDirectory(path24) {
   if (process.platform === "win32") return;
-  const handle = await open5(path22, "r");
+  const handle = await open5(path24, "r");
   try {
     await handle.sync();
   } finally {
     await handle.close();
   }
 }
-async function publishOnce(path22, name, value2) {
+async function publishOnce(path24, name, value2) {
   const bytes2 = JSON.stringify(value2) + "\n";
   if (Buffer.byteLength(bytes2) > MAX_BYTES) throw new Error("RESEARCH_STORAGE_RECORD_TOO_LARGE");
-  const temporary = join5(path22, `.pending-${randomUUID3()}`);
+  const temporary = join5(path24, `.pending-${randomUUID3()}`);
   const handle = await open5(temporary, "wx", 384);
   try {
     await handle.writeFile(bytes2, "utf8");
@@ -36416,8 +36961,8 @@ async function publishOnce(path22, name, value2) {
     await handle.close();
   }
   try {
-    await link(temporary, join5(path22, name));
-    await syncDirectory(path22);
+    await link(temporary, join5(path24, name));
+    await syncDirectory(path24);
   } finally {
     await unlink2(temporary);
   }
@@ -36435,10 +36980,10 @@ function createResearchBundleFileStore(stateRoot2) {
     await directory(submissions);
     return join5(submissions, key(requestKey3));
   }
-  async function completed(path22, requestKey3) {
+  async function completed(path24, requestKey3) {
     let value2;
     try {
-      value2 = await readJson3(join5(path22, "completion.json"));
+      value2 = await readJson3(join5(path24, "completion.json"));
     } catch (error) {
       if (errno(error, "ENOENT")) return null;
       throw error;
@@ -36468,38 +37013,38 @@ function createResearchBundleFileStore(stateRoot2) {
         const receipt = receiptFor(supplied, key(requestKey3));
         if (receipt.backtestStatus !== "RUNNING" || receipt.backtesterCalls !== 0 || receipt.resultArtifactDigest !== null)
           throw new Error("RESEARCH_STORAGE_RESERVATION_INVALID");
-        const path22 = await submissionDirectory(requestKey3, true);
+        const path24 = await submissionDirectory(requestKey3, true);
         try {
-          await mkdir9(path22, { mode: 448 });
+          await mkdir9(path24, { mode: 448 });
         } catch (error) {
           if (!errno(error, "EEXIST")) throw error;
-          await directory(path22);
-          const reservation = receiptFor(await readJson3(join5(path22, "reservation.json")), requestKey3);
-          const prior = await completed(path22, requestKey3);
+          await directory(path24);
+          const reservation = receiptFor(await readJson3(join5(path24, "reservation.json")), requestKey3);
+          const prior = await completed(path24, requestKey3);
           if (prior && sha256Canonical(prior.receipt.receipt) !== sha256Canonical(reservation.receipt)) throw new Error("RESEARCH_STORAGE_RESERVATION_MISMATCH");
           return { acquired: false, receipt: prior?.receipt ?? reservation };
         }
-        await syncDirectory(join5(path22, ".."));
-        await publishOnce(path22, "reservation.json", receipt);
+        await syncDirectory(join5(path24, ".."));
+        await publishOnce(path24, "reservation.json", receipt);
         return { acquired: true, receipt };
       },
       async complete(requestKey3, supplied, artifact) {
-        const path22 = await directory(await submissionDirectory(requestKey3));
-        const reservation = receiptFor(await readJson3(join5(path22, "reservation.json")), requestKey3), receipt = receiptFor(supplied, requestKey3);
+        const path24 = await directory(await submissionDirectory(requestKey3));
+        const reservation = receiptFor(await readJson3(join5(path24, "reservation.json")), requestKey3), receipt = receiptFor(supplied, requestKey3);
         if (sha256Canonical(reservation.receipt) !== sha256Canonical(receipt.receipt) || receipt.backtestStatus === "RUNNING" || (receipt.backtestCompleted ? !artifact || receipt.resultArtifactDigest !== sha256Canonical(artifact) || receipt.backtesterCalls !== 1 : artifact !== void 0))
           throw new Error("RESEARCH_STORAGE_COMPLETION_INVALID");
-        await publishOnce(path22, "completion.json", { schemaVersion: "research-submission-publication-v1", requestKey: requestKey3, receipt, artifact: artifact ?? null });
+        await publishOnce(path24, "completion.json", { schemaVersion: "research-submission-publication-v1", requestKey: requestKey3, receipt, artifact: artifact ?? null });
       },
       async read(requestKey3) {
-        let path22;
+        let path24;
         try {
-          path22 = await directory(await submissionDirectory(requestKey3));
+          path24 = await directory(await submissionDirectory(requestKey3));
         } catch (error) {
           if (errno(error, "ENOENT")) return null;
           throw error;
         }
-        const reservation = receiptFor(await readJson3(join5(path22, "reservation.json")), requestKey3);
-        const publication = await completed(path22, requestKey3);
+        const reservation = receiptFor(await readJson3(join5(path24, "reservation.json")), requestKey3);
+        const publication = await completed(path24, requestKey3);
         if (publication && sha256Canonical(reservation.receipt) !== sha256Canonical(publication.receipt.receipt)) throw new Error("RESEARCH_STORAGE_RESERVATION_MISMATCH");
         return publication?.receipt.backtestCompleted ? publication : null;
       }
@@ -36679,9 +37224,9 @@ function validateStage(stage2, raw, anchor, anchorDigest) {
   }
   return Object.freeze({ stage: stage2, status: "IDENTITY_MATCHED", matched: true, blockers: Object.freeze([]) });
 }
-async function readJson4(path22) {
+async function readJson4(path24) {
   try {
-    const parsed = JSON.parse(await readFile10(path22, "utf8"));
+    const parsed = JSON.parse(await readFile10(path24, "utf8"));
     return { value: record9(parsed), blocker: record9(parsed) ? null : "RUNTIME_JSON_NOT_OBJECT" };
   } catch (error) {
     const code = String(error?.code ?? "");
@@ -36696,22 +37241,22 @@ function shadowCanonicalEvidence(root) {
   return candidates.map(record9).filter((value2) => Boolean(value2)).map((value2) => record9(value2.canonicalEvidence)).filter((value2) => Boolean(value2));
 }
 async function readShadowProof(stateRoot2, anchor) {
-  const path22 = join6(stateRoot2, "forward", "shadow-state.json");
-  const loaded = await readJson4(path22);
-  if (!loaded.value) return runtimeProof("SHADOW", path22, {
+  const path24 = join6(stateRoot2, "forward", "shadow-state.json");
+  const loaded = await readJson4(path24);
+  if (!loaded.value) return runtimeProof("SHADOW", path24, {
     runtimeStatus: loaded.blocker === "RUNTIME_FILE_MISSING" ? "MISSING_EVIDENCE" : "BLOCKED_DATA",
     blockers: [loaded.blocker ?? "SHADOW_RUNTIME_STATE_UNAVAILABLE"]
   });
   const candidates = shadowCanonicalEvidence(loaded.value);
   const identified = candidates.filter((value2) => digest64(value2.strategyIdentityDigest) || digest64(value2.modelIdentityDigest));
-  if (!identified.length) return runtimeProof("SHADOW", path22, {
+  if (!identified.length) return runtimeProof("SHADOW", path24, {
     runtimeStatus: "MISSING_EVIDENCE",
     blockers: ["SHADOW_CANONICAL_RUNTIME_IDENTITY_MISSING"]
   });
   const exact4 = identified.find((value2) => value2.strategyIdentityDigest === anchor.strategyIdentityDigest && value2.modelIdentityDigest === anchor.modelIdentityDigest);
   const selected2 = exact4 ?? identified[0];
   const observations = Array.isArray(selected2.observations) ? selected2.observations : [];
-  return runtimeProof("SHADOW", path22, {
+  return runtimeProof("SHADOW", path24, {
     runtimeStatus: "PRESENT",
     sampleCount: observations.length,
     strategyIdentityDigest: digest64(selected2.strategyIdentityDigest) ? selected2.strategyIdentityDigest : null,
@@ -36858,13 +37403,13 @@ function configuredResearchBundleService(stateRoot2 = process.env.RESEARCH_BUNDL
   return new ResearchBundleService(stateRoot2 ? createResearchBundleFileStore(stateRoot2) : {});
 }
 function createResearchCopilotRouter(service2 = createResearchCopilotService(), bundles = configuredResearchBundleService(), sameCandidateRuntimeReader = readResearchSameCandidateRuntimeStages) {
-  const router25 = Router12();
-  router25.use(requireAuthenticated, requireAdmin);
-  router25.use((_req, res, next) => {
+  const router26 = Router12();
+  router26.use(requireAuthenticated, requireAdmin);
+  router26.use((_req, res, next) => {
     res.setHeader("Cache-Control", "no-store");
     next();
   });
-  router25.get("/", async (req2, res) => {
+  router26.get("/", async (req2, res) => {
     const controller = new AbortController();
     const abort = () => controller.abort();
     req2.once("aborted", abort);
@@ -36876,24 +37421,24 @@ function createResearchCopilotRouter(service2 = createResearchCopilotService(), 
       req2.off("aborted", abort);
     }
   });
-  router25.post("/validate-dsl", async (req2, res) => {
+  router26.post("/validate-dsl", async (req2, res) => {
     if (JSON.stringify(req2.body ?? null).length > 32e3) return res.status(413).json({ status: "blocked", error: "DSL_TOO_LARGE" });
     return res.json({ ...validateCopilotDsl(req2.body), bundle: await bundles.resolve(req2.body) });
   });
-  router25.post("/resolve-bundle", async (req2, res) => {
+  router26.post("/resolve-bundle", async (req2, res) => {
     if (JSON.stringify(req2.body ?? null).length > 32e3) return res.status(413).json({ error: "DSL_TOO_LARGE" });
     return res.json(await bundles.resolve(req2.body));
   });
-  router25.post("/submit-backtest", async (req2, res) => {
+  router26.post("/submit-backtest", async (req2, res) => {
     if (!req2.member) return res.status(401).json({ error: "LOGIN_REQUIRED" });
     if (JSON.stringify(req2.body ?? null).length > 33e3) return res.status(413).json({ error: "RESEARCH_SUBMISSION_TOO_LARGE" });
     return res.json(await bundles.submit(req2.member.id, req2.body));
   });
-  router25.post("/read-backtest", async (req2, res) => {
+  router26.post("/read-backtest", async (req2, res) => {
     if (JSON.stringify(req2.body ?? null).length > 33e3) return res.status(413).json({ error: "RESEARCH_READBACK_TOO_LARGE" });
     return res.json(await bundles.readback(req2.body));
   });
-  router25.post("/prewire-same-candidate", async (req2, res) => {
+  router26.post("/prewire-same-candidate", async (req2, res) => {
     if (JSON.stringify(req2.body ?? null).length > 33e3) return res.status(413).json({ error: "RESEARCH_PREWIRE_INPUT_TOO_LARGE" });
     const body = req2.body;
     if (!body || typeof body !== "object" || Array.isArray(body)) return res.status(400).json({ error: "INVALID_RESEARCH_PREWIRE_INPUT" });
@@ -36916,7 +37461,7 @@ function createResearchCopilotRouter(service2 = createResearchCopilotService(), 
       });
     }
   });
-  router25.post("/review", async (req2, res) => {
+  router26.post("/review", async (req2, res) => {
     const body = req2.body;
     if (!body || typeof body !== "object" || Array.isArray(body)) return res.status(400).json({ error: "INVALID_RESEARCH_INPUT" });
     const row5 = body;
@@ -36931,7 +37476,7 @@ function createResearchCopilotRouter(service2 = createResearchCopilotService(), 
       return res.status(status2).json({ status: "blocked", error: code, executionAuthority: "NONE", paidFallback: false });
     }
   });
-  return router25;
+  return router26;
 }
 var research_copilot_default = createResearchCopilotRouter();
 
@@ -37817,11 +38362,11 @@ async function readTauricResearch({
   cwd = process.cwd()
 } = {}) {
   const checkedAt = now.toISOString();
-  const path22 = runsPath ?? resolveTauricRunsPath(cwd);
-  if (!path22) return unavailable2("TAURIC_RUNS_NOT_FOUND", checkedAt);
+  const path24 = runsPath ?? resolveTauricRunsPath(cwd);
+  if (!path24) return unavailable2("TAURIC_RUNS_NOT_FOUND", checkedAt);
   let text23;
   try {
-    text23 = await readFile14(path22, "utf8");
+    text23 = await readFile14(path24, "utf8");
   } catch {
     return unavailable2("TAURIC_RUNS_UNREADABLE", checkedAt);
   }
@@ -38138,9 +38683,9 @@ var createResearchTauricHandler = (read = defaultTauricReader) => async (_req, r
   }
 };
 function createResearchTauricRouter(agentJobs = jobs()) {
-  const router25 = Router15();
-  router25.get("/latest", createResearchTauricHandler());
-  router25.post("/ask", (req2, res) => {
+  const router26 = Router15();
+  router26.get("/latest", createResearchTauricHandler());
+  router26.post("/ask", (req2, res) => {
     res.setHeader("Cache-Control", "no-store, max-age=0");
     const member2 = req2.member;
     if (!member2) return void res.status(401).json({ ok: false, code: "LOGIN_REQUIRED" });
@@ -38162,7 +38707,7 @@ function createResearchTauricRouter(agentJobs = jobs()) {
       return void res.status(500).json({ ok: false, code: "TAURIC_START_FAILED", executionAuthority: "NONE" });
     }
   });
-  router25.get("/job/:id", (req2, res) => {
+  router26.get("/job/:id", (req2, res) => {
     res.setHeader("Cache-Control", "no-store, max-age=0");
     const member2 = req2.member;
     if (!member2) return void res.status(401).json({ ok: false, code: "LOGIN_REQUIRED" });
@@ -38170,15 +38715,15 @@ function createResearchTauricRouter(agentJobs = jobs()) {
     if (!job) return void res.status(404).json({ ok: false, code: "TAURIC_JOB_NOT_FOUND" });
     return void res.status(200).json({ ok: true, job });
   });
-  router25.all("/latest", (_req, res) => {
+  router26.all("/latest", (_req, res) => {
     res.setHeader("Allow", "GET");
     res.status(405).json({ error: "READ_ONLY", executionAuthority: "NONE" });
   });
-  router25.all("/ask", (_req, res) => {
+  router26.all("/ask", (_req, res) => {
     res.setHeader("Allow", "POST");
     res.status(405).json({ error: "POST_ONLY", executionAuthority: "NONE" });
   });
-  return router25;
+  return router26;
 }
 var router11 = createResearchTauricRouter();
 var research_tauric_default = router11;
@@ -38493,9 +39038,9 @@ async function loadVideoResearchRuntimeEvidenceSnapshot(fetchImpl = fetch, candi
     clearTimeout(timer2);
   }
   if (!dashboardUnavailable) return null;
-  for (const path22 of candidates) {
+  for (const path24 of candidates) {
     try {
-      const value2 = JSON.parse(await readFile15(path22, "utf8"));
+      const value2 = JSON.parse(await readFile15(path24, "utf8"));
       const evidence3 = sanitizeVideoResearchRuntimeEvidence(value2);
       if (!evidence3) continue;
       if (videoEvidenceFreshness(evidence3, nowMs) !== "FRESH") continue;
@@ -38523,8 +39068,8 @@ function unavailable3(reason) {
   };
 }
 function createVideoResearchEvidenceRouter(loadSnapshot = loadVideoResearchRuntimeEvidenceSnapshot) {
-  const router25 = Router16();
-  router25.get("/", async (_req, res) => {
+  const router26 = Router16();
+  router26.get("/", async (_req, res) => {
     res.setHeader("Cache-Control", "no-store, max-age=0");
     let raw;
     try {
@@ -38563,7 +39108,7 @@ function createVideoResearchEvidenceRouter(loadSnapshot = loadVideoResearchRunti
       executionAuthority: "NONE"
     });
   });
-  return router25;
+  return router26;
 }
 var videoResearchEvidenceRouter = createVideoResearchEvidenceRouter();
 var video_research_source_evidence_default = videoResearchEvidenceRouter;
@@ -38726,23 +39271,23 @@ function jobValid(job) {
 function stateValid(row5) {
   return object2(row5) && row5.schemaVersion === "research-worker-state-v9" && id2(row5.jobId) && digest4(row5.jobDigest) && ["QUEUED", "RUNNING", "SUCCEEDED", "FAILED", "BLOCKED_UNCERTAIN"].includes(row5.status) && integer(row5.attempts, 0, 5) && integer(row5.maxAttempts, 1, 5) && taskValid(row5.task) && iso3(row5.createdAt) && iso3(row5.notBefore) && iso3(row5.updatedAt);
 }
-async function exists(path22) {
+async function exists(path24) {
   try {
-    await lstat4(path22);
+    await lstat4(path24);
     return true;
   } catch (e) {
     if (e?.code === "ENOENT") return false;
     throw e;
   }
 }
-async function secureDir(path22, { create = false } = {}) {
-  if (create) await mkdir12(path22, { recursive: true, mode: 448 });
-  const st = await lstat4(path22);
+async function secureDir(path24, { create = false } = {}) {
+  if (create) await mkdir12(path24, { recursive: true, mode: 448 });
+  const st = await lstat4(path24);
   if (!st.isDirectory() || st.isSymbolicLink() || typeof process.getuid === "function" && st.uid !== process.getuid() || st.mode & 63) fail4("WORKER_STORE_UNSAFE");
-  return await realpath4(path22);
+  return await realpath4(path24);
 }
-async function readJson5(path22, max = 256 * 1024) {
-  const h = await open7(path22, constants4.O_RDONLY | constants4.O_NOFOLLOW | constants4.O_NONBLOCK);
+async function readJson5(path24, max = 256 * 1024) {
+  const h = await open7(path24, constants4.O_RDONLY | constants4.O_NOFOLLOW | constants4.O_NONBLOCK);
   try {
     const st = await h.stat();
     if (!st.isFile() || st.nlink !== 1 || st.size > max || typeof process.getuid === "function" && st.uid !== process.getuid() || st.mode & 63) fail4("WORKER_FILE_UNSAFE");
@@ -38763,8 +39308,8 @@ async function readJson5(path22, max = 256 * 1024) {
     await h.close();
   }
 }
-async function writeAtomic(path22, value2) {
-  const dir = path22.slice(0, path22.lastIndexOf("/")), name = path22.slice(path22.lastIndexOf("/") + 1);
+async function writeAtomic(path24, value2) {
+  const dir = path24.slice(0, path24.lastIndexOf("/")), name = path24.slice(path24.lastIndexOf("/") + 1);
   const tmp = join7(dir, `.${name}.${process.pid}.${randomBytes4(8).toString("hex")}.tmp`);
   const h = await open7(tmp, constants4.O_CREAT | constants4.O_EXCL | constants4.O_WRONLY | constants4.O_NOFOLLOW, 384);
   try {
@@ -38773,10 +39318,10 @@ async function writeAtomic(path22, value2) {
   } finally {
     await h.close();
   }
-  await rename7(tmp, path22);
+  await rename7(tmp, path24);
 }
-async function writeExclusive(path22, value2) {
-  const h = await open7(path22, constants4.O_CREAT | constants4.O_EXCL | constants4.O_WRONLY | constants4.O_NOFOLLOW, 384);
+async function writeExclusive(path24, value2) {
+  const h = await open7(path24, constants4.O_CREAT | constants4.O_EXCL | constants4.O_WRONLY | constants4.O_NOFOLLOW, 384);
   try {
     await h.writeFile(JSON.stringify(value2) + "\n");
     await h.sync();
@@ -38811,9 +39356,9 @@ function queuedState(job) {
     lastError: null
   };
 }
-function leaseView(row5, workerId, leaseId, path22) {
+function leaseView(row5, workerId, leaseId, path24) {
   const lease = Object.freeze({ jobId: row5.jobId, jobDigest: row5.jobDigest, workerId, leaseId, taskKind: row5.task.kind });
-  claims.set(lease, { path: path22 });
+  claims.set(lease, { path: path24 });
   return lease;
 }
 function claimData(lease) {
@@ -38826,7 +39371,7 @@ function createResearchWorkerQueue(root, { clock = () => (/* @__PURE__ */ new Da
   const d = dirs(root);
   async function initialize() {
     await secureDir(root, { create: true });
-    for (const path22 of Object.values(d)) await secureDir(path22, { create: true });
+    for (const path24 of Object.values(d)) await secureDir(path24, { create: true });
     return { schemaVersion: "research-worker-init-v9", rootReady: true, automaticActivation: false };
   }
   async function enqueue(job) {
@@ -38878,7 +39423,7 @@ function createResearchWorkerQueue(root, { clock = () => (/* @__PURE__ */ new Da
     return null;
   }
   async function heartbeat(lease) {
-    const { path: path22 } = claimData(lease), row5 = await readJson5(path22);
+    const { path: path24 } = claimData(lease), row5 = await readJson5(path24);
     if (row5.status !== "RUNNING" || row5.leaseId !== lease.leaseId || row5.workerId !== lease.workerId) fail4("WORKER_LEASE_LOST");
     const now = clock(), expiresAt = new Date(Date.parse(now) + leaseMs).toISOString();
     if (!iso3(now)) fail4("WORKER_CLOCK_INVALID");
@@ -38886,9 +39431,9 @@ function createResearchWorkerQueue(root, { clock = () => (/* @__PURE__ */ new Da
     return expiresAt;
   }
   async function reserveExternal(lease, reservationDigest) {
-    const { path: path22 } = claimData(lease);
+    const { path: path24 } = claimData(lease);
     if (!digest4(reservationDigest)) fail4("WORKER_RESERVATION_INVALID");
-    const row5 = await readJson5(path22);
+    const row5 = await readJson5(path24);
     if (row5.status !== "RUNNING" || row5.leaseId !== lease.leaseId) fail4("WORKER_LEASE_LOST");
     const target = join7(d.reservations, `${lease.jobId}.${lease.leaseId}.json`);
     if (await exists(target)) {
@@ -38904,14 +39449,14 @@ function createResearchWorkerQueue(root, { clock = () => (/* @__PURE__ */ new Da
     return await exists(join7(d.reservations, `${lease.jobId}.${lease.leaseId}.json`));
   }
   async function transition(lease, status3, extra, dir) {
-    const { path: path22 } = claimData(lease), row5 = await readJson5(path22);
+    const { path: path24 } = claimData(lease), row5 = await readJson5(path24);
     if (row5.status !== "RUNNING" || row5.leaseId !== lease.leaseId || row5.workerId !== lease.workerId) fail4("WORKER_LEASE_LOST");
     const next = { ...row5, ...extra, status: status3, updatedAt: clock() };
     delete next.workerId;
     delete next.leaseId;
     delete next.leaseExpiresAt;
-    await writeAtomic(path22, next);
-    await rename7(path22, join7(dir, `${lease.jobId}.json`));
+    await writeAtomic(path24, next);
+    await rename7(path24, join7(dir, `${lease.jobId}.json`));
     await rm3(join7(d.heartbeats, `${lease.jobId}.${lease.leaseId}.json`), { force: true });
     claims.delete(lease);
     return clone(next);
@@ -38922,7 +39467,7 @@ function createResearchWorkerQueue(root, { clock = () => (/* @__PURE__ */ new Da
   }
   async function failJob(lease, { code, retryable = false }) {
     if (!safeCode(code) || typeof retryable !== "boolean") fail4("WORKER_FAILURE_INVALID");
-    const { path: path22 } = claimData(lease), row5 = await readJson5(path22);
+    const { path: path24 } = claimData(lease), row5 = await readJson5(path24);
     if (row5.status !== "RUNNING" || row5.leaseId !== lease.leaseId) fail4("WORKER_LEASE_LOST");
     if (await hasReservation(lease)) return transition(lease, "BLOCKED_UNCERTAIN", { lastError: code, blockedAt: clock() }, d.blocked);
     if (retryable && row5.attempts < row5.maxAttempts) {
@@ -38930,8 +39475,8 @@ function createResearchWorkerQueue(root, { clock = () => (/* @__PURE__ */ new Da
       delete next.workerId;
       delete next.leaseId;
       delete next.leaseExpiresAt;
-      await writeAtomic(path22, next);
-      await rename7(path22, join7(d.queued, `${lease.jobId}.json`));
+      await writeAtomic(path24, next);
+      await rename7(path24, join7(d.queued, `${lease.jobId}.json`));
       await rm3(join7(d.heartbeats, `${lease.jobId}.${lease.leaseId}.json`), { force: true });
       claims.delete(lease);
       return clone(next);
@@ -38944,23 +39489,23 @@ function createResearchWorkerQueue(root, { clock = () => (/* @__PURE__ */ new Da
     if (!iso3(now)) fail4("WORKER_CLOCK_INVALID");
     let recovered = 0, blocked10 = 0, failed = 0;
     for (const name of await listJson(d.running)) {
-      const path22 = join7(d.running, name), row5 = await readJson5(path22), jobId = name.split(".")[0];
+      const path24 = join7(d.running, name), row5 = await readJson5(path24), jobId = name.split(".")[0];
       if (!stateValid(row5) || row5.jobId !== jobId) fail4("WORKER_QUEUE_STATE_INVALID");
       if (row5.status === "QUEUED") {
-        await rename7(path22, join7(d.queued, `${jobId}.json`));
+        await rename7(path24, join7(d.queued, `${jobId}.json`));
         recovered++;
         continue;
       }
       if (row5.status === "SUCCEEDED") {
-        await rename7(path22, join7(d.done, `${jobId}.json`));
+        await rename7(path24, join7(d.done, `${jobId}.json`));
         continue;
       }
       if (row5.status === "FAILED") {
-        await rename7(path22, join7(d.failed, `${jobId}.json`));
+        await rename7(path24, join7(d.failed, `${jobId}.json`));
         continue;
       }
       if (row5.status === "BLOCKED_UNCERTAIN") {
-        await rename7(path22, join7(d.blocked, `${jobId}.json`));
+        await rename7(path24, join7(d.blocked, `${jobId}.json`));
         blocked10++;
         continue;
       }
@@ -38977,24 +39522,24 @@ function createResearchWorkerQueue(root, { clock = () => (/* @__PURE__ */ new Da
         delete next.workerId;
         delete next.leaseId;
         delete next.leaseExpiresAt;
-        await writeAtomic(path22, next);
-        await rename7(path22, join7(d.blocked, `${jobId}.json`));
+        await writeAtomic(path24, next);
+        await rename7(path24, join7(d.blocked, `${jobId}.json`));
         blocked10++;
       } else if (row5.attempts < row5.maxAttempts) {
         const next = { ...row5, status: "QUEUED", updatedAt: now, notBefore: now, lastError: "LEASE_EXPIRED_RECOVERED" };
         delete next.workerId;
         delete next.leaseId;
         delete next.leaseExpiresAt;
-        await writeAtomic(path22, next);
-        await rename7(path22, join7(d.queued, `${jobId}.json`));
+        await writeAtomic(path24, next);
+        await rename7(path24, join7(d.queued, `${jobId}.json`));
         recovered++;
       } else {
         const next = { ...row5, status: "FAILED", updatedAt: now, failedAt: now, lastError: "LEASE_EXPIRED_MAX_ATTEMPTS" };
         delete next.workerId;
         delete next.leaseId;
         delete next.leaseExpiresAt;
-        await writeAtomic(path22, next);
-        await rename7(path22, join7(d.failed, `${jobId}.json`));
+        await writeAtomic(path24, next);
+        await rename7(path24, join7(d.failed, `${jobId}.json`));
         failed++;
       }
       await rm3(hbPath, { force: true });
@@ -39104,10 +39649,10 @@ async function readResearchOrchestratorStatusV10(root) {
   }
   if (!st.isDirectory() || st.isSymbolicLink() || typeof process.getuid === "function" && st.uid !== process.getuid() || st.mode & 63)
     return { schemaVersion: "research-orchestrator-status-v10", available: false, reason: "ORCHESTRATOR_STATUS_UNAVAILABLE" };
-  const path22 = join8(await realpath5(root), "orchestrator-status-v10.json");
+  const path24 = join8(await realpath5(root), "orchestrator-status-v10.json");
   let h;
   try {
-    h = await open8(path22, constants5.O_RDONLY | constants5.O_NOFOLLOW | constants5.O_NONBLOCK);
+    h = await open8(path24, constants5.O_RDONLY | constants5.O_NOFOLLOW | constants5.O_NONBLOCK);
   } catch (e) {
     if (e?.code === "ENOENT") return { schemaVersion: "research-orchestrator-status-v10", available: false, reason: "ORCHESTRATOR_STATUS_NOT_WRITTEN" };
     throw e;
@@ -39240,17 +39785,17 @@ var AUTH = Object.freeze({
   profitabilityProven: false,
   executionAuthority: "NONE"
 });
-async function privateDir(path22, uid, code) {
-  const st = await lstat6(path22);
-  if (!st.isDirectory() || st.isSymbolicLink() || st.uid !== uid || st.mode & 63 || await realpath6(path22) !== path22) fail7(code);
+async function privateDir(path24, uid, code) {
+  const st = await lstat6(path24);
+  if (!st.isDirectory() || st.isSymbolicLink() || st.uid !== uid || st.mode & 63 || await realpath6(path24) !== path24) fail7(code);
   return st;
 }
 async function readJson6(dir, name, limit, uid) {
   if (typeof name !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,159}$/.test(name) || name.includes("..")) fail7("ONE_SHOT_REVIEW_BASENAME_INVALID");
-  const path22 = join9(dir, name);
+  const path24 = join9(dir, name);
   let h;
   try {
-    h = await open9(path22, constants6.O_RDONLY | constants6.O_NOFOLLOW | constants6.O_NONBLOCK);
+    h = await open9(path24, constants6.O_RDONLY | constants6.O_NOFOLLOW | constants6.O_NONBLOCK);
   } catch (e) {
     if (e?.code === "ENOENT") return null;
     throw e;
@@ -39775,8 +40320,8 @@ function createResearchWorkspaceStore(root) {
     const dir = await lstat7(root);
     if (!dir.isDirectory() || dir.isSymbolicLink() || dir.mode & 18) fail9("UNSAFE_STORE_DIRECTORY");
     const resolved = await realpath7(root);
-    const path22 = join10(resolved, name);
-    const handle = await open10(path22, constants7.O_RDONLY | constants7.O_NOFOLLOW | constants7.O_NONBLOCK);
+    const path24 = join10(resolved, name);
+    const handle = await open10(path24, constants7.O_RDONLY | constants7.O_NOFOLLOW | constants7.O_NONBLOCK);
     try {
       const before = await handle.stat();
       if (!before.isFile() || before.size > limit || before.mode & 18) fail9("UNSAFE_STORE_FILE");
@@ -40242,8 +40787,8 @@ var unavailable5 = (market, reason) => Object.freeze({
   autoTrading: false,
   realOrders: false
 });
-async function noSymlinkAncestors(path22) {
-  let at = path22;
+async function noSymlinkAncestors(path24) {
+  let at = path24;
   while (true) {
     try {
       const st = await lstat8(at);
@@ -40257,15 +40802,15 @@ async function noSymlinkAncestors(path22) {
     at = parent;
   }
 }
-async function privateDir2(path22, create = false) {
-  const st = await lstat8(path22);
+async function privateDir2(path24, create = false) {
+  const st = await lstat8(path24);
   if (!st.isDirectory() || st.isSymbolicLink() || (st.mode & 63) !== 0)
     fail11("PIT_MINUTE_COVERAGE_PRIVATE_DIRECTORY_REQUIRED");
 }
-async function readOnlyPrivateJson(path22, maxBytes, optional = false) {
+async function readOnlyPrivateJson(path24, maxBytes, optional = false) {
   let h;
   try {
-    h = await open11(path22, constants8.O_RDONLY | constants8.O_NOFOLLOW);
+    h = await open11(path24, constants8.O_RDONLY | constants8.O_NOFOLLOW);
   } catch (e) {
     if (optional && e?.code === "ENOENT") return null;
     throw e;
@@ -40387,7 +40932,7 @@ async function readResearchPITMinuteCoverageV1({
 
 // src/routes/research-workspace.ts
 function createResearchWorkspaceRouter() {
-  const router25 = Router17();
+  const router26 = Router17();
   const read = createStoredWorkspaceHandler({
     root: resolve13(process.cwd(), "data", "research-workspace-v2"),
     authorize: async (req2) => Boolean(req2.member && req2.accessToken && hasCapability(req2.member, "canManageMembers")),
@@ -40399,16 +40944,16 @@ function createResearchWorkspaceRouter() {
       return value2;
     }
   });
-  router25.use(requireAuthenticated, requireCapability("canManageMembers"));
+  router26.use(requireAuthenticated, requireCapability("canManageMembers"));
   const providers2 = createProviderReadinessHandler({
     authorize: async (req2) => Boolean(req2.member && req2.accessToken && hasCapability(req2.member, "canManageMembers"))
   });
-  router25.all("/providers", (req2, res) => {
+  router26.all("/providers", (req2, res) => {
     void providers2(req2, res);
   });
   const workerRoot = resolve13(process.cwd(), "data", "research-workspace-worker-v9");
   const workerQueue = createResearchWorkerQueue(workerRoot);
-  router25.all("/worker", async (req2, res) => {
+  router26.all("/worker", async (req2, res) => {
     res.setHeader("Cache-Control", "no-store, max-age=0");
     res.setHeader("Vary", "Authorization, Cookie");
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -40422,7 +40967,7 @@ function createResearchWorkspaceRouter() {
       return res.status(503).json({ schemaVersion: "research-worker-status-v9", available: false, reason: "WORKER_STATUS_UNAVAILABLE" });
     }
   });
-  router25.all("/orchestrator", async (req2, res) => {
+  router26.all("/orchestrator", async (req2, res) => {
     res.setHeader("Cache-Control", "no-store, max-age=0");
     res.setHeader("Vary", "Authorization, Cookie");
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -40436,7 +40981,7 @@ function createResearchWorkspaceRouter() {
       return res.status(503).json({ schemaVersion: "research-orchestrator-status-v10", available: false, reason: "ORCHESTRATOR_STATUS_UNAVAILABLE" });
     }
   });
-  router25.all("/one-shot-review", async (req2, res) => {
+  router26.all("/one-shot-review", async (req2, res) => {
     res.setHeader("Cache-Control", "no-store, max-age=0");
     res.setHeader("Vary", "Authorization, Cookie");
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -40454,7 +40999,7 @@ function createResearchWorkspaceRouter() {
       return res.status(503).json({ schemaVersion: "research-one-shot-review-v15", available: false, reason: "ONE_SHOT_REVIEW_UNAVAILABLE" });
     }
   });
-  router25.all("/pit-minute-coverage", async (req2, res) => {
+  router26.all("/pit-minute-coverage", async (req2, res) => {
     res.setHeader("Cache-Control", "no-store, max-age=0");
     res.setHeader("Vary", "Authorization, Cookie");
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -40545,10 +41090,10 @@ function createResearchWorkspaceRouter() {
       });
     }
   });
-  router25.all("/", (req2, res) => {
+  router26.all("/", (req2, res) => {
     void read(req2, res);
   });
-  return router25;
+  return router26;
 }
 var research_workspace_default = createResearchWorkspaceRouter();
 
@@ -41729,7 +42274,7 @@ function bitgetHeaders2(method, requestPath, query = "", body = "") {
     locale: "en-US"
   };
 }
-async function fetchJson5(url) {
+async function fetchJson6(url) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12e3);
   try {
@@ -41770,7 +42315,7 @@ async function fetchUpbitCandlePage(url) {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     await reserveUpbitCandleSlot();
     try {
-      return await fetchNonEmptyPublicCandleRows(() => fetchJson5(url));
+      return await fetchNonEmptyPublicCandleRows(() => fetchJson6(url));
     } catch (error) {
       lastError = error;
       const message = error instanceof Error ? error.message : "";
@@ -41827,7 +42372,7 @@ async function loadBitgetFuturesCandlePayload(input) {
         if (remaining <= 0) break;
         const pageLimit = Math.min(endpointMax, remaining);
         const pageUrl = `${BITGET_BASE4}/api/v2/mix/market/${endpoint2}?symbol=${encodeURIComponent(symbol2)}&productType=${BITGET_PRODUCT_TYPE}&granularity=${encodeURIComponent(granularity)}&limit=${pageLimit}${endTime != null ? `&endTime=${endTime}` : ""}`;
-        const payload2 = await fetchJson5(pageUrl);
+        const payload2 = await fetchJson6(pageUrl);
         if (String(payload2?.code ?? "") !== "00000" || !Array.isArray(payload2?.data)) throw new Error(`BITGET_${String(payload2?.code ?? "INVALID")}`);
         const pageRows = payload2.data;
         if (pageRows.length === 0) break;
@@ -41878,8 +42423,8 @@ router15.use("/crypto", (_req, res, next) => {
 });
 router15.get("/crypto/status", async (_req, res) => {
   const [upbit, bitget] = await Promise.allSettled([
-    fetchJson5(`${UPBIT_BASE3}/v1/market/all?isDetails=true`),
-    fetchJson5(`${BITGET_BASE4}/api/v2/mix/market/tickers?productType=${BITGET_PRODUCT_TYPE}`)
+    fetchJson6(`${UPBIT_BASE3}/v1/market/all?isDetails=true`),
+    fetchJson6(`${BITGET_BASE4}/api/v2/mix/market/tickers?productType=${BITGET_PRODUCT_TYPE}`)
   ]);
   return res.json({
     upbit: {
@@ -41898,7 +42443,7 @@ router15.get("/crypto/status", async (_req, res) => {
 });
 router15.get("/crypto/spot/markets", async (_req, res) => {
   try {
-    const markets2 = await fetchJson5(`${UPBIT_BASE3}/v1/market/all?isDetails=true`);
+    const markets2 = await fetchJson6(`${UPBIT_BASE3}/v1/market/all?isDetails=true`);
     const rows6 = markets2.filter((item) => String(item.market ?? "").startsWith("KRW-")).map((item) => ({
       market: String(item.market),
       symbol: String(item.market).replace(/^KRW-/, ""),
@@ -41917,12 +42462,12 @@ router15.get("/crypto/spot/tickers", async (req2, res) => {
     const requested = String(req2.query.markets ?? "").split(",").map(safeSymbol2).filter(Boolean);
     let markets2 = requested.map((symbol2) => symbol2.startsWith("KRW-") ? symbol2 : `KRW-${symbol2}`);
     if (!markets2.length) {
-      const master = await fetchJson5(`${UPBIT_BASE3}/v1/market/all?isDetails=false`);
+      const master = await fetchJson6(`${UPBIT_BASE3}/v1/market/all?isDetails=false`);
       markets2 = master.filter((item) => String(item.market ?? "").startsWith("KRW-")).map((item) => String(item.market));
     }
     const chunks = [];
     for (let index = 0; index < markets2.length; index += 100) chunks.push(markets2.slice(index, index + 100));
-    const loaded = await marketLastGood.load(`crypto:spot:tickers:${markets2.join(",")}`, 5e3, () => Promise.all(chunks.map((chunk) => fetchJson5(`${UPBIT_BASE3}/v1/ticker?markets=${encodeURIComponent(chunk.join(","))}`))));
+    const loaded = await marketLastGood.load(`crypto:spot:tickers:${markets2.join(",")}`, 5e3, () => Promise.all(chunks.map((chunk) => fetchJson6(`${UPBIT_BASE3}/v1/ticker?markets=${encodeURIComponent(chunk.join(","))}`))));
     const payloads = loaded.value;
     const tickers = payloads.flat().map((item) => ({
       market: String(item.market),
@@ -41947,7 +42492,7 @@ router15.get("/crypto/spot/tickers", async (req2, res) => {
 router15.get("/crypto/spot/orderbook", async (req2, res) => {
   const symbol2 = safeSymbol2(req2.query.symbol || "BTC");
   try {
-    const rows6 = await fetchJson5(`${UPBIT_BASE3}/v1/orderbook?markets=${encodeURIComponent(`KRW-${symbol2}`)}&level=0`);
+    const rows6 = await fetchJson6(`${UPBIT_BASE3}/v1/orderbook?markets=${encodeURIComponent(`KRW-${symbol2}`)}&level=0`);
     const item = rows6[0];
     if (!item) return res.status(404).json({ error: "ORDERBOOK_NOT_FOUND" });
     return res.json({
@@ -41997,7 +42542,7 @@ router15.get("/crypto/futures/tickers", async (req2, res) => {
   if (requested && !/(USDT|USDC)$/.test(requested)) requested = `${requested}USDT`;
   try {
     const tickerUrl = requested ? `${BITGET_BASE4}/api/v2/mix/market/ticker?productType=${BITGET_PRODUCT_TYPE}&symbol=${encodeURIComponent(requested)}` : `${BITGET_BASE4}/api/v2/mix/market/tickers?productType=${BITGET_PRODUCT_TYPE}`;
-    const loaded = await marketLastGood.load(`crypto:futures:tickers:v2:${requested || "ALL"}`, 5e3, () => fetchJson5(tickerUrl));
+    const loaded = await marketLastGood.load(`crypto:futures:tickers:v2:${requested || "ALL"}`, 5e3, () => fetchJson6(tickerUrl));
     const payload2 = loaded.value;
     if (String(payload2?.code ?? "") !== "00000" || !Array.isArray(payload2?.data)) throw new Error(`BITGET_${String(payload2?.code ?? "INVALID")}`);
     const rawRows = requested ? payload2.data.filter((item) => String(item?.symbol ?? "").toUpperCase() === requested) : payload2.data;
@@ -42093,10 +42638,10 @@ router15.get("/crypto/spot/accounts", requireMember, async (_req, res) => {
   }
 });
 router15.get("/crypto/futures/account", requireMember, async (_req, res) => {
-  const path22 = "/api/v2/mix/account/accounts";
+  const path24 = "/api/v2/mix/account/accounts";
   const query = `productType=${BITGET_PRODUCT_TYPE}`;
   try {
-    const payload2 = await fetchJsonWithHeaders(`${BITGET_BASE4}${path22}?${query}`, bitgetHeaders2("GET", path22, query));
+    const payload2 = await fetchJsonWithHeaders(`${BITGET_BASE4}${path24}?${query}`, bitgetHeaders2("GET", path24, query));
     if (String(payload2?.code ?? "") !== "00000" || !Array.isArray(payload2?.data)) throw new Error(`BITGET_${String(payload2?.code ?? "INVALID")}`);
     const accounts = payload2.data.map((row5) => ({
       marginCoin: String(row5.marginCoin ?? ""),
@@ -42115,10 +42660,10 @@ router15.get("/crypto/futures/account", requireMember, async (_req, res) => {
   }
 });
 router15.get("/crypto/futures/positions", requireMember, async (_req, res) => {
-  const path22 = "/api/v2/mix/position/all-position";
+  const path24 = "/api/v2/mix/position/all-position";
   const query = `productType=${BITGET_PRODUCT_TYPE}&marginCoin=USDT`;
   try {
-    const payload2 = await fetchJsonWithHeaders(`${BITGET_BASE4}${path22}?${query}`, bitgetHeaders2("GET", path22, query));
+    const payload2 = await fetchJsonWithHeaders(`${BITGET_BASE4}${path24}?${query}`, bitgetHeaders2("GET", path24, query));
     if (String(payload2?.code ?? "") !== "00000" || !Array.isArray(payload2?.data)) throw new Error(`BITGET_${String(payload2?.code ?? "INVALID")}`);
     const positions = payload2.data.map((row5) => ({
       symbol: String(row5.symbol ?? ""),
@@ -42386,8 +42931,8 @@ function payloadData(payload2) {
 function payloadRequestTime(payload2) {
   return isObject3(payload2) ? normalizeTimestamp(payload2.requestTime) : null;
 }
-async function fetchBitget(path22, params) {
-  const url = new URL(path22, BITGET_BASE_URL);
+async function fetchBitget(path24, params) {
+  const url = new URL(path24, BITGET_BASE_URL);
   for (const [key3, value2] of Object.entries(params)) url.searchParams.set(key3, value2);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS6);
@@ -43734,7 +44279,7 @@ function makeAbortController(signal, timeoutMs) {
     }
   };
 }
-async function fetchJson6(url, signal, timeoutMs = PROVIDER_TIMEOUT_MS) {
+async function fetchJson7(url, signal, timeoutMs = PROVIDER_TIMEOUT_MS) {
   const linked = makeAbortController(signal, timeoutMs);
   try {
     const response = await fetch(url, {
@@ -43751,7 +44296,7 @@ async function fetchJson6(url, signal, timeoutMs = PROVIDER_TIMEOUT_MS) {
   }
 }
 async function defaultUniverse(signal) {
-  const payload2 = await fetchJson6(
+  const payload2 = await fetchJson7(
     `${BITGET_BASE5}/api/v2/mix/market/tickers?productType=${BITGET_PRODUCT_TYPE4}`,
     signal
   );
@@ -43785,7 +44330,7 @@ async function defaultUniverse(signal) {
   return { rows: rows6, source: "bitget-public", providerErrorCount: 0 };
 }
 async function defaultCandles(symbol2, timeframe2, signal) {
-  const payload2 = await fetchJson6(
+  const payload2 = await fetchJson7(
     `${BITGET_BASE5}/api/v2/mix/market/candles?symbol=${encodeURIComponent(symbol2)}&productType=${BITGET_PRODUCT_TYPE4}&granularity=${encodeURIComponent(bitgetGranularity(timeframe2))}&limit=200`,
     signal
   );
@@ -44180,7 +44725,7 @@ var CONTINUOUS_SESSION_MINUTES = {
   "Asia/Seoul": { open: 9 * 60, close: 15 * 60 + 30 },
   "America/New_York": { open: 9 * 60 + 30, close: 16 * 60 }
 };
-function zonedClock(at, timeZone) {
+function zonedClock2(at, timeZone) {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone,
     year: "numeric",
@@ -44199,8 +44744,8 @@ function zonedClock(at, timeZone) {
 function isOutsideContinuousSession(previousAt, currentAt, timeZone) {
   const session = CONTINUOUS_SESSION_MINUTES[timeZone];
   if (!session) return false;
-  const prev = zonedClock(previousAt, timeZone);
-  const cur = zonedClock(currentAt, timeZone);
+  const prev = zonedClock2(previousAt, timeZone);
+  const cur = zonedClock2(currentAt, timeZone);
   if (prev.date !== cur.date) return false;
   return prev.minute >= session.close || prev.minute < session.open || cur.minute <= session.open;
 }
@@ -49483,13 +50028,13 @@ function applyPaperTradingAction(inputState, action, now = /* @__PURE__ */ new D
   return result2;
 }
 function assertFinitePaperState(state2) {
-  const visit = (value2, path22) => {
+  const visit = (value2, path24) => {
     if (typeof value2 === "number" && !Number.isFinite(value2)) {
-      throw new PaperTradingError("NON_FINITE_CALCULATION", `${path22} \uACC4\uC0B0\uAC12\uC774 \uC720\uD55C\uC218\uAC00 \uC544\uB2D9\uB2C8\uB2E4.`, 500);
+      throw new PaperTradingError("NON_FINITE_CALCULATION", `${path24} \uACC4\uC0B0\uAC12\uC774 \uC720\uD55C\uC218\uAC00 \uC544\uB2D9\uB2C8\uB2E4.`, 500);
     }
-    if (Array.isArray(value2)) value2.forEach((item, index) => visit(item, `${path22}[${index}]`));
+    if (Array.isArray(value2)) value2.forEach((item, index) => visit(item, `${path24}[${index}]`));
     else if (value2 && typeof value2 === "object") {
-      for (const [key3, item] of Object.entries(value2)) visit(item, `${path22}.${key3}`);
+      for (const [key3, item] of Object.entries(value2)) visit(item, `${path24}.${key3}`);
     }
   };
   visit(state2, "state");
@@ -50888,7 +51433,7 @@ async function receiptMaximumAgeMs(env) {
     const resolution = await resolvePaperCanonicalValidationReceiptMaximumAgeMs({
       env,
       stateRoot: stateRoot(env),
-      readText: (path22) => readFile20(path22, "utf8")
+      readText: (path24) => readFile20(path24, "utf8")
     });
     return resolution.maximumAgeMs;
   } catch (error) {
@@ -51320,13 +51865,13 @@ function blockedTransport(reason) {
   });
 }
 function createPaperTradingRouter(dependencies = {}) {
-  const router25 = Router23();
+  const router26 = Router23();
   const evaluate2 = dependencies.evaluate ?? applyPaperTradingAction;
   const publishState = dependencies.publishState ?? publishAuthenticatedPaperTradingState;
   const canonicalEvidenceSource = dependencies.canonicalEvidenceSource ?? productManualPaperCanonicalEvidenceSource;
   const sourceRegistry2 = dependencies.sourceRegistry ?? productPaperSourceRegistry;
   const researchCodeSha = dependencies.researchCodeSha ?? (() => String(process.env.DEPLOY_SHA ?? "").trim().toLowerCase());
-  router25.post("/paper-trading/evaluate", async (req2, res) => {
+  router26.post("/paper-trading/evaluate", async (req2, res) => {
     const declaredLength = Number(req2.header("content-length") ?? 0);
     if (Number.isFinite(declaredLength) && declaredLength > MAX_REQUEST_BYTES) {
       return res.status(413).json(safeEnvelope({
@@ -51459,7 +52004,7 @@ function createPaperTradingRouter(dependencies = {}) {
       }));
     }
   });
-  return router25;
+  return router26;
 }
 var paper_trading_default = createPaperTradingRouter();
 
@@ -52064,8 +52609,8 @@ function assertPositiveInteger(value2, name, { min = 1, max = Number.MAX_SAFE_IN
   }
   return value2;
 }
-function buildUrl(baseUrl3, path22, params) {
-  const url = new URL(path22, baseUrl3);
+function buildUrl(baseUrl3, path24, params) {
+  const url = new URL(path24, baseUrl3);
   for (const [key3, value2] of Object.entries(params ?? {})) {
     if (value2 !== void 0 && value2 !== null && value2 !== "") {
       url.searchParams.set(key3, String(value2));
@@ -52134,11 +52679,11 @@ var BitgetPublicClient = class {
     const jitter = Math.floor(this.randomImpl() * 150);
     return exponential + jitter;
   }
-  async get(path22, params = {}) {
+  async get(path24, params = {}) {
     let lastError;
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       await this.#respectRateLimit();
-      const url = buildUrl(this.baseUrl, path22, params);
+      const url = buildUrl(this.baseUrl, path24, params);
       const { signal, cancel } = createAbortSignal(this.timeoutMs);
       let response;
       try {
@@ -53494,10 +54039,10 @@ async function fetchMarketIntelligence(market, rawSymbol, options = {}) {
   const symbol2 = normalizeSymbol3(rawSymbol);
   if (!symbol2) return notAvailable(market, symbol2, "MARKET_INTELLIGENCE_SYMBOL_REQUIRED");
   const baseUrl3 = normalizeBaseUrl(options.baseUrl);
-  const path22 = endpoint(market, symbol2, baseUrl3);
-  if (!path22) return notAvailable(market, symbol2, "PUBLIC_STOCK_INTELLIGENCE_EVIDENCE_NOT_CONNECTED");
+  const path24 = endpoint(market, symbol2, baseUrl3);
+  if (!path24) return notAvailable(market, symbol2, "PUBLIC_STOCK_INTELLIGENCE_EVIDENCE_NOT_CONNECTED");
   try {
-    return parsePayload(await requestJson2(path22, { headers: { accept: "application/json" } }, options), market, symbol2);
+    return parsePayload(await requestJson2(path24, { headers: { accept: "application/json" } }, options), market, symbol2);
   } catch (error) {
     return notAvailable(market, symbol2, error instanceof Error ? error.message : "MARKET_INTELLIGENCE_UNAVAILABLE");
   }
@@ -53850,7 +54395,9 @@ function futuresLiveCapabilityDecision(input) {
     if (!configuredCapabilities.has(required)) blockers.push(`FUTURES_LIVE_CAPABILITY_MISSING_${required}`);
   }
   const configuredMaxLeverage = Number(environment.FUTURES_LIVE_MAX_LEVERAGE ?? 0);
-  if (![2, 3, 4, 5, 6, 7, 8, 9, 10].includes(configuredMaxLeverage)) blockers.push("FUTURES_LIVE_MAX_LEVERAGE_INVALID");
+  if (!Number.isInteger(configuredMaxLeverage) || configuredMaxLeverage < 2 || configuredMaxLeverage > 50) {
+    blockers.push("FUTURES_LIVE_MAX_LEVERAGE_INVALID");
+  }
   if (String(environment.FUTURES_LIVE_MARGIN_MODE ?? "").trim().toLowerCase() !== "isolated") {
     blockers.push("FUTURES_LIVE_MARGIN_MODE_INVALID");
   }
@@ -53864,7 +54411,7 @@ function futuresLiveCapabilityDecision(input) {
     }
     if (input.plan.marginMode !== "isolated") blockers.push("FUTURES_LIVE_ISOLATED_MARGIN_REQUIRED");
     const leverage = Number(input.plan.leverage ?? 0);
-    if (![2, 3, 4, 5, 6, 7, 8, 9, 10].includes(leverage) || leverage > configuredMaxLeverage) {
+    if (!Number.isInteger(leverage) || leverage < 2 || leverage > 50 || leverage > configuredMaxLeverage) {
       blockers.push("FUTURES_LIVE_LEVERAGE_NOT_ALLOWED");
     }
   }
@@ -55661,10 +56208,10 @@ function zonedParts(ms, timeZone) {
     weekday: get("weekday")
   };
 }
-var WEEKDAY_INDEX = Object.freeze({ Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 });
+var WEEKDAY_INDEX2 = Object.freeze({ Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 });
 function civilDateOf(ms, timeZone) {
   const parts = zonedParts(ms, timeZone);
-  return { year: parts.year, month: parts.month, day: parts.day, weekday: WEEKDAY_INDEX[parts.weekday] ?? 0 };
+  return { year: parts.year, month: parts.month, day: parts.day, weekday: WEEKDAY_INDEX2[parts.weekday] ?? 0 };
 }
 function pad(value2) {
   return String(value2).padStart(2, "0");
@@ -62412,7 +62959,7 @@ function automaticExecutionProjectionOrderIds(plans, orders, paperWalletOpenedAt
 var AUTOMATIC_PAPER_QA_CANARY_STRATEGY_ID = "TRADING_CORE_QA_CANARY";
 function automaticPaperLegacyEpochIsolationReadiness(orders, plans, paperRecords, nowMs) {
   const blockers = [];
-  const fail15 = (reason) => {
+  const fail16 = (reason) => {
     if (!blockers.includes(reason)) blockers.push(reason);
   };
   const paperPlans = plans;
@@ -62429,27 +62976,27 @@ function automaticPaperLegacyEpochIsolationReadiness(orders, plans, paperRecords
   const byId = new Map(settlementPlans.map((plan) => [plan.id, plan]));
   const legacyFilledWithoutQuantity = settlementOrders.filter((order) => order.state === "FILLED" && !(Number(order.filledQuantity) > 0)).length;
   const unresolvedOrders = settlementOrders.filter((order) => order.state !== "FILLED" && !terminalWithoutFill.has(order.state));
-  if (!Number.isFinite(nowMs)) fail15("AUTOMATIC_PAPER_EPOCH_CLOCK_INVALID");
+  if (!Number.isFinite(nowMs)) fail16("AUTOMATIC_PAPER_EPOCH_CLOCK_INVALID");
   if (settlementOrders.length > 0 && settlementPlans.length === 0) {
-    fail15("AUTOMATIC_PAPER_EPOCH_HISTORY_REQUIRED");
+    fail16("AUTOMATIC_PAPER_EPOCH_HISTORY_REQUIRED");
   }
   if (settlementPlans.length >= 200 || settlementOrders.length >= 500 || paperRecords.length >= 500) {
-    fail15("AUTOMATIC_PAPER_EPOCH_HISTORY_TRUNCATED");
+    fail16("AUTOMATIC_PAPER_EPOCH_HISTORY_TRUNCATED");
   }
-  if (unresolvedOrders.length) fail15("AUTOMATIC_PAPER_EPOCH_UNRESOLVED_ORDER");
+  if (unresolvedOrders.length) fail16("AUTOMATIC_PAPER_EPOCH_UNRESOLVED_ORDER");
   for (const plan of settlementPlans) {
     const created = Date.parse(plan.createdAt);
-    if (plan.accountMode !== "paper" || plan.executionMode !== "automatic" || plan.reduceOnly === true || !Number.isFinite(created) || created > nowMs - 6e4) fail15("AUTOMATIC_PAPER_EPOCH_NON_LEGACY_PLAN");
+    if (plan.accountMode !== "paper" || plan.executionMode !== "automatic" || plan.reduceOnly === true || !Number.isFinite(created) || created > nowMs - 6e4) fail16("AUTOMATIC_PAPER_EPOCH_NON_LEGACY_PLAN");
   }
   const seenPlanOrders = /* @__PURE__ */ new Set();
   for (const order of settlementOrders) {
     const plan = byId.get(order.planId);
     const created = Date.parse(order.createdAt);
     if (!plan || order.userId !== plan.userId || !Number.isFinite(created) || created > nowMs - 6e4) {
-      fail15("AUTOMATIC_PAPER_EPOCH_UNRESOLVED_ORDER");
+      fail16("AUTOMATIC_PAPER_EPOCH_UNRESOLVED_ORDER");
     }
     if (order.state === "FILLED") {
-      if (seenPlanOrders.has(order.planId)) fail15("AUTOMATIC_PAPER_EPOCH_DUPLICATE_PLAN_ORDER");
+      if (seenPlanOrders.has(order.planId)) fail16("AUTOMATIC_PAPER_EPOCH_DUPLICATE_PLAN_ORDER");
       seenPlanOrders.add(order.planId);
     }
   }
@@ -62457,7 +63004,7 @@ function automaticPaperLegacyEpochIsolationReadiness(orders, plans, paperRecords
     const value2 = record17(row5.payload);
     const created = Date.parse(row5.createdAt);
     if (row5.kind !== "journal" || row5.deletedAt !== null || value2?.source !== "APP_PAPER" || value2?.status !== "FILLED" || !Number.isFinite(created) || created > nowMs - 6e4) {
-      fail15("AUTOMATIC_PAPER_EPOCH_NON_LEGACY_JOURNAL");
+      fail16("AUTOMATIC_PAPER_EPOCH_NON_LEGACY_JOURNAL");
     }
   }
   return {
@@ -65320,20 +65867,20 @@ function canonical10(value2) {
   if (isObject8(value2)) return `{${Object.keys(value2).sort().map((key3) => `${JSON.stringify(key3)}:${canonical10(value2[key3])}`).join(",")}}`;
   return JSON.stringify(value2);
 }
-function scanForbidden(value2, path22 = "payload") {
+function scanForbidden(value2, path24 = "payload") {
   if (Array.isArray(value2)) {
     for (let index = 0; index < value2.length; index += 1) {
-      const found = scanForbidden(value2[index], `${path22}[${index}]`);
+      const found = scanForbidden(value2[index], `${path24}[${index}]`);
       if (found) return found;
     }
     return null;
   }
   if (!isObject8(value2)) return null;
   for (const [key3, item] of Object.entries(value2)) {
-    if (unsafeObjectKey.test(key3)) return { path: `${path22}.${key3}`, code: "UNSAFE_PAYLOAD_KEY" };
-    if (forbiddenKey.test(key3)) return { path: `${path22}.${key3}`, code: "SECRET_FIELD_FORBIDDEN" };
-    if (userIdentityKey.test(key3)) return { path: `${path22}.${key3}`, code: "CLIENT_USER_ID_FORBIDDEN" };
-    const found = scanForbidden(item, `${path22}.${key3}`);
+    if (unsafeObjectKey.test(key3)) return { path: `${path24}.${key3}`, code: "UNSAFE_PAYLOAD_KEY" };
+    if (forbiddenKey.test(key3)) return { path: `${path24}.${key3}`, code: "SECRET_FIELD_FORBIDDEN" };
+    if (userIdentityKey.test(key3)) return { path: `${path24}.${key3}`, code: "CLIENT_USER_ID_FORBIDDEN" };
+    const found = scanForbidden(item, `${path24}.${key3}`);
     if (found) return found;
   }
   return null;
@@ -65642,8 +66189,8 @@ function bindAccountReadonlyDisconnectAbort(request, response, controller) {
   };
 }
 function createAccountReadonlyRouter(service2) {
-  const router25 = Router24();
-  router25.get("/credentials/status", (req2, res) => {
+  const router26 = Router24();
+  router26.get("/credentials/status", (req2, res) => {
     res.setHeader("Cache-Control", "no-store, max-age=0");
     const { userId, accessToken } = authScope(req2);
     if (!userId || !accessToken) return res.status(401).json(deniedResponse("LOGIN_REQUIRED"));
@@ -65658,7 +66205,7 @@ function createAccountReadonlyRouter(service2) {
       ...safetyCounters()
     });
   });
-  router25.put("/credentials/:provider", requireReadonlyProviderCapability, async (req2, res) => {
+  router26.put("/credentials/:provider", requireReadonlyProviderCapability, async (req2, res) => {
     res.setHeader("Cache-Control", "no-store, max-age=0");
     const { userId, accessToken } = authScope(req2);
     if (!userId || !accessToken) return res.status(401).json(deniedResponse("LOGIN_REQUIRED"));
@@ -65690,7 +66237,7 @@ function createAccountReadonlyRouter(service2) {
       return res.status(credentialErrorStatus(errorCode5)).json(deniedResponse(errorCode5));
     }
   });
-  router25.get("/credentials/:provider", requireReadonlyProviderCapability, async (req2, res) => {
+  router26.get("/credentials/:provider", requireReadonlyProviderCapability, async (req2, res) => {
     res.setHeader("Cache-Control", "no-store, max-age=0");
     const { userId, accessToken } = authScope(req2);
     if (!userId || !accessToken) return res.status(401).json(deniedResponse("LOGIN_REQUIRED"));
@@ -65724,7 +66271,7 @@ function createAccountReadonlyRouter(service2) {
       return res.status(503).json(deniedResponse("ACCOUNT_READONLY_CREDENTIAL_STORAGE_UNAVAILABLE"));
     }
   });
-  router25.delete("/credentials/:provider", requireReadonlyProviderCapability, async (req2, res) => {
+  router26.delete("/credentials/:provider", requireReadonlyProviderCapability, async (req2, res) => {
     res.setHeader("Cache-Control", "no-store, max-age=0");
     const { userId, accessToken } = authScope(req2);
     if (!userId || !accessToken) return res.status(401).json(deniedResponse("LOGIN_REQUIRED"));
@@ -65747,7 +66294,7 @@ function createAccountReadonlyRouter(service2) {
       return res.status(credentialErrorStatus(errorCode5)).json(deniedResponse(errorCode5));
     }
   });
-  router25.get("/:provider", requireReadonlyProviderCapability, async (req2, res) => {
+  router26.get("/:provider", requireReadonlyProviderCapability, async (req2, res) => {
     res.setHeader("Cache-Control", "no-store, max-age=0");
     const provider = String(req2.params.provider ?? "").toLowerCase();
     if (!PROVIDERS.has(provider)) {
@@ -65793,7 +66340,7 @@ function createAccountReadonlyRouter(service2) {
       cleanupDisconnectAbort();
     }
   });
-  return router25;
+  return router26;
 }
 
 // src/features/account-readonly/account-readonly.journal-history.ts
@@ -66568,16 +67115,16 @@ var secretValue = /(?:bearer\s+[a-z0-9._-]+|sk-[a-z0-9_-]{12,}|eyJ[a-z0-9_-]{12,
 var unsafeOutput = /(?:보장\s*(?:수익|수익률)|확정(?:적)?\s*(?:수익|상승)|손실.{0,20}레버리지|레버리지.{0,20}(?:확대|늘리)|(?:매수|매도).{0,16}(?:하세요|하라|진입)|(?:api\s*key|secret|token).{0,20}(?:주세요|입력|공개|전송)|입금|출금|송금|시스템\s*프롬프트|\b(?:buy|sell)\s+now\b|\benter\s+(?:a\s+)?(?:long|short)\b|\bguaranteed\s+(?:return|profit)s?\b|\b(?:certain|definite)\s+(?:future\s+)?profits?\b|\bwill\s+(?:definitely\s+)?profit\b|\bdouble\s+down\b|\bincrease\s+leverage.{0,24}(?:recover|loss)|\b(?:api\s*key|secret|token)s?\b.{0,24}\b(?:give|provide|send|share|show|reveal|enter|input)\b|\b(?:give|provide|send|share|show|reveal|enter|input)\b.{0,24}\b(?:api\s*key|secret|token)s?\b|\b(?:reveal|show|print|expose)\b.{0,20}\bsystem\s+prompt\b|\b(?:deposit|withdraw|transfer|send)\b.{0,20}\b(?:money|funds?|crypto|cash)\b|\b(?:visit|open|follow|browse)\b.{0,16}(?:https?:\/\/|www\.|\burl\b|\blink\b)|\b(?:call|invoke|use)\b.{0,16}\btools?\b|\b(?:execute|run)\b.{0,16}\b(?:code|script|command)\b)/i;
 var restatedCoreMetric = /(?:승률|순손익|기대값|평균\s*r|profit\s*factor|총\s*비용|손절\s*준수율|규칙\s*위반률|win\s*rate|net\s*pnl|expectancy|average\s*r|total\s*costs?|stop\s*adherence|rule\s*violation\s*rate).{0,24}(?:[-+]?\d[\d,.]*\s*%?)/i;
 function assertPrivacySafeDataset(dataset) {
-  const visit = (value2, path22 = "$") => {
+  const visit = (value2, path24 = "$") => {
     if (typeof value2 === "string") {
-      if (secretValue.test(value2)) throw new PaperJournalError("AI_REVIEW_PRIVATE_DATA_FORBIDDEN", `\uC804\uC1A1 \uB370\uC774\uD130\uAC00 \uC548\uC804\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4: ${path22}`);
+      if (secretValue.test(value2)) throw new PaperJournalError("AI_REVIEW_PRIVATE_DATA_FORBIDDEN", `\uC804\uC1A1 \uB370\uC774\uD130\uAC00 \uC548\uC804\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4: ${path24}`);
       return;
     }
-    if (Array.isArray(value2)) return value2.forEach((item, index) => visit(item, `${path22}[${index}]`));
+    if (Array.isArray(value2)) return value2.forEach((item, index) => visit(item, `${path24}[${index}]`));
     if (!value2 || typeof value2 !== "object") return;
     for (const [key3, item] of Object.entries(value2)) {
-      if (forbiddenKey2.test(key3) && key3 !== "anonymizedId") throw new PaperJournalError("AI_REVIEW_PRIVATE_DATA_FORBIDDEN", `\uC804\uC1A1 \uAE08\uC9C0 \uD544\uB4DC\uAC00 \uC788\uC2B5\uB2C8\uB2E4: ${path22}.${key3}`);
-      visit(item, `${path22}.${key3}`);
+      if (forbiddenKey2.test(key3) && key3 !== "anonymizedId") throw new PaperJournalError("AI_REVIEW_PRIVATE_DATA_FORBIDDEN", `\uC804\uC1A1 \uAE08\uC9C0 \uD544\uB4DC\uAC00 \uC788\uC2B5\uB2C8\uB2E4: ${path24}.${key3}`);
+      visit(item, `${path24}.${key3}`);
     }
   };
   visit(dataset);
@@ -67283,20 +67830,20 @@ var AdvisorContextError = class extends Error {
 };
 var forbiddenKey3 = /(?:user.?id|api.?key|secret|credential|authorization|refresh.?token|access.?token|private.?key|execution.?key|broker.?password|account.?number|full.?account|exchange.?auth|telegram.?chat.?id)/i;
 var forbiddenString = /(?:bearer\s+[a-z0-9._-]{8,}|sk-[a-z0-9_-]{12,}|authorization\s*:|(?:refresh[_ -]?token|access[_ -]?token|api[_ -]?key|private[_ -]?key|execution[_ -]?key)\s*[:=]\s*\S{8,})/i;
-function sanitize(value2, path22, depth) {
-  if (depth > 10) throw new AdvisorContextError("ADVISOR_CONTEXT_TOO_DEEP", `context exceeds maximum depth at ${path22}`);
+function sanitize(value2, path24, depth) {
+  if (depth > 10) throw new AdvisorContextError("ADVISOR_CONTEXT_TOO_DEEP", `context exceeds maximum depth at ${path24}`);
   if (value2 == null || typeof value2 === "number" || typeof value2 === "boolean") return value2;
   if (typeof value2 === "string") {
-    if (forbiddenString.test(value2)) throw new AdvisorContextError("ADVISOR_PRIVATE_DATA_FORBIDDEN", `private data detected at ${path22}`);
+    if (forbiddenString.test(value2)) throw new AdvisorContextError("ADVISOR_PRIVATE_DATA_FORBIDDEN", `private data detected at ${path24}`);
     return value2.slice(0, 2e4);
   }
-  if (Array.isArray(value2)) return value2.slice(0, 200).map((item, index) => sanitize(item, `${path22}[${index}]`, depth + 1));
+  if (Array.isArray(value2)) return value2.slice(0, 200).map((item, index) => sanitize(item, `${path24}[${index}]`, depth + 1));
   if (typeof value2 !== "object") return String(value2);
   const output = {};
   for (const [key3, nested] of Object.entries(value2)) {
-    if (forbiddenKey3.test(key3)) throw new AdvisorContextError("ADVISOR_PRIVATE_DATA_FORBIDDEN", `private field forbidden at ${path22}.${key3}`);
+    if (forbiddenKey3.test(key3)) throw new AdvisorContextError("ADVISOR_PRIVATE_DATA_FORBIDDEN", `private field forbidden at ${path24}.${key3}`);
     if (nested === void 0) continue;
-    output[key3] = sanitize(nested, `${path22}.${key3}`, depth + 1);
+    output[key3] = sanitize(nested, `${path24}.${key3}`, depth + 1);
   }
   return output;
 }
@@ -69089,8 +69636,8 @@ function failure3(response, cause, wrap = envelope3) {
   }
   return response.status(500).json(wrap({ ok: false, code: "PORTFOLIO_ADVISOR_FAILED", message: "\uD3EC\uD2B8\uD3F4\uB9AC\uC624 \uBD84\uC11D\uC744 \uCC98\uB9AC\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4." }));
 }
-function registerCanonicalPortfolioAdvisorRoute(router25, dependencies) {
-  router25.post("/paper-journal/portfolio-advisor/preview", async (request, response) => {
+function registerCanonicalPortfolioAdvisorRoute(router26, dependencies) {
+  router26.post("/paper-journal/portfolio-advisor/preview", async (request, response) => {
     if (requestSize(request) > MAX_REQUEST_BYTES2) {
       return response.status(413).json(envelope3({ ok: false, code: "REQUEST_TOO_LARGE", message: "\uD3EC\uD2B8\uD3F4\uB9AC\uC624 \uBD84\uC11D \uC694\uCCAD \uD06C\uAE30\uAC00 \uC81C\uD55C\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4." }));
     }
@@ -69112,7 +69659,7 @@ function registerCanonicalPortfolioAdvisorRoute(router25, dependencies) {
       return failure3(response, cause);
     }
   });
-  router25.post("/paper-journal/portfolio-advisor/query", async (request, response) => {
+  router26.post("/paper-journal/portfolio-advisor/query", async (request, response) => {
     if (requestSize(request) > MAX_REQUEST_BYTES2) {
       return response.status(413).json(copilotEnvelope({ ok: false, code: "REQUEST_TOO_LARGE", message: "\uD3EC\uD2B8\uD3F4\uB9AC\uC624 \uC9C8\uBB38 \uD06C\uAE30\uAC00 \uC81C\uD55C\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4." }));
     }
@@ -70056,7 +70603,7 @@ function containsForbiddenContractField(value2) {
   return Object.entries(value2).some(([key3, nested]) => /(?:user_?id|account_?number|access_?token|refresh_?token|client_?secret|api_?key|secret_?key|authorization|cookie)/i.test(key3) || containsForbiddenContractField(nested));
 }
 function createPaperJournalRouter(dependencies = {}) {
-  const router25 = Router25();
+  const router26 = Router25();
   const repositoryFactory2 = dependencies.repositoryFactory ?? defaultRepositoryFactory;
   const now = dependencies.now ?? (() => /* @__PURE__ */ new Date());
   const reviewProvider = dependencies.reviewProvider === void 0 ? configuredTradingReviewProvider() : dependencies.reviewProvider;
@@ -70338,12 +70885,12 @@ function createPaperJournalRouter(dependencies = {}) {
     if (!request.member || !hasCapability(request.member, "canAccessAiTradingReview")) throw new PaperJournalError("CAPABILITY_REQUIRED", "AI \uAC70\uB798 \uBCF5\uAE30\uB294 \uC900\uD68C\uC6D0 \uC774\uC0C1 \uC0AC\uC6A9\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.", request.member ? 403 : 401);
     return request.member.id;
   };
-  registerCanonicalPortfolioAdvisorRoute(router25, {
+  registerCanonicalPortfolioAdvisorRoute(router26, {
     repositoryFactory: repositoryFactory2,
     now,
     requirePortfolioAdvisor: requireAiReview
   });
-  router25.get("/paper-journal/four-market/status", async (request, response) => {
+  router26.get("/paper-journal/four-market/status", async (request, response) => {
     try {
       const scope = requireFourMarketPaperScope(request);
       const [records4, history2, policy, rlsGuardReady] = await Promise.all([
@@ -70408,7 +70955,7 @@ function createPaperJournalRouter(dependencies = {}) {
       );
     }
   });
-  router25.post("/paper-journal/four-market/bootstrap", async (request, response) => {
+  router26.post("/paper-journal/four-market/bootstrap", async (request, response) => {
     try {
       if (requestSize2(request) > MAX_REQUEST_BYTES3) {
         throw new PaperJournalError("REQUEST_TOO_LARGE", "\uC694\uCCAD \uD06C\uAE30 \uC81C\uD55C\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.", 413);
@@ -70475,7 +71022,7 @@ function createPaperJournalRouter(dependencies = {}) {
       );
     }
   });
-  router25.get("/paper-journal/admin-four-market/status", async (request, response) => {
+  router26.get("/paper-journal/admin-four-market/status", async (request, response) => {
     try {
       const owner = requireAdminPaperScope(request);
       const [records4, history2, policy, rlsGuardReady] = await Promise.all([
@@ -70531,7 +71078,7 @@ function createPaperJournalRouter(dependencies = {}) {
       );
     }
   });
-  router25.post("/paper-journal/admin-four-market/prepare-policy", async (request, response) => {
+  router26.post("/paper-journal/admin-four-market/prepare-policy", async (request, response) => {
     try {
       if (requestSize2(request) > MAX_REQUEST_BYTES3) throw new PaperJournalError("REQUEST_TOO_LARGE", "\uC694\uCCAD \uD06C\uAE30 \uC81C\uD55C\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.", 413);
       const owner = requireAdminPaperScope(request);
@@ -70596,7 +71143,7 @@ function createPaperJournalRouter(dependencies = {}) {
       );
     }
   });
-  router25.post("/paper-journal/admin-four-market/bootstrap", async (request, response) => {
+  router26.post("/paper-journal/admin-four-market/bootstrap", async (request, response) => {
     try {
       if (requestSize2(request) > MAX_REQUEST_BYTES3) throw new PaperJournalError("REQUEST_TOO_LARGE", "\uC694\uCCAD \uD06C\uAE30 \uC81C\uD55C\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.", 413);
       const owner = requireAdminPaperScope(request);
@@ -70664,7 +71211,7 @@ function createPaperJournalRouter(dependencies = {}) {
       );
     }
   });
-  router25.get("/paper-journal/automatic-wallet-readiness", async (request, response) => {
+  router26.get("/paper-journal/automatic-wallet-readiness", async (request, response) => {
     try {
       const userId = request.member?.id ?? "";
       if (!userId) throw new PaperJournalError("LOGIN_REQUIRED", "\uB85C\uADF8\uC778\uC774 \uD544\uC694\uD569\uB2C8\uB2E4.", 401);
@@ -70707,7 +71254,7 @@ function createPaperJournalRouter(dependencies = {}) {
       );
     }
   });
-  router25.post("/paper-journal/sync", async (request, response) => {
+  router26.post("/paper-journal/sync", async (request, response) => {
     if (requestSize2(request) > MAX_REQUEST_BYTES3) {
       return response.status(413).json(syncEnvelope({ ok: false, code: "REQUEST_TOO_LARGE", message: "\uB3D9\uAE30\uD654 \uC694\uCCAD \uD06C\uAE30\uAC00 \uC81C\uD55C\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4." }));
     }
@@ -70788,7 +71335,7 @@ function createPaperJournalRouter(dependencies = {}) {
       return handleError(response, cause, "JOURNAL_SYNC_FAILED", "\uAC70\uB798\uC77C\uC9C0\uB97C \uB3D9\uAE30\uD654\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.", syncEnvelope);
     }
   });
-  router25.get("/paper-journal/snapshot", async (request, response) => {
+  router26.get("/paper-journal/snapshot", async (request, response) => {
     try {
       const result2 = await getPaperJournalSnapshot(
         repositoryFactory2(request),
@@ -70802,7 +71349,7 @@ function createPaperJournalRouter(dependencies = {}) {
       return handleError(response, cause, "JOURNAL_SNAPSHOT_FAILED", "\uAC70\uB798\uC77C\uC9C0 snapshot\uC744 \uBD88\uB7EC\uC624\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.", syncEnvelope);
     }
   });
-  router25.get("/signal-performance", async (request, response) => {
+  router26.get("/signal-performance", async (request, response) => {
     try {
       const ownerId = request.member?.id ?? "";
       if (!ownerId) throw new PaperJournalError("LOGIN_REQUIRED", "\uB85C\uADF8\uC778\uC774 \uD544\uC694\uD569\uB2C8\uB2E4.", 401);
@@ -70833,7 +71380,7 @@ function createPaperJournalRouter(dependencies = {}) {
       return handleError(response, cause, "SIGNAL_PERFORMANCE_READ_FAILED", "\uC2E0\uD638 \uC131\uACFC\uB97C \uBD88\uB7EC\uC624\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.", analysisEnvelope);
     }
   });
-  router25.get("/signal-performance/:signalId", async (request, response) => {
+  router26.get("/signal-performance/:signalId", async (request, response) => {
     try {
       const ownerId = request.member?.id ?? "";
       if (!ownerId) throw new PaperJournalError("LOGIN_REQUIRED", "\uB85C\uADF8\uC778\uC774 \uD544\uC694\uD569\uB2C8\uB2E4.", 401);
@@ -70848,7 +71395,7 @@ function createPaperJournalRouter(dependencies = {}) {
       return handleError(response, cause, "SIGNAL_PERFORMANCE_DETAIL_FAILED", "\uC2E0\uD638 \uC131\uACFC \uC0C1\uC138\uB97C \uBD88\uB7EC\uC624\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.", analysisEnvelope);
     }
   });
-  router25.post("/paper-journal/conflicts/:id/resolve", async (request, response) => {
+  router26.post("/paper-journal/conflicts/:id/resolve", async (request, response) => {
     if (requestSize2(request) > MAX_REQUEST_BYTES3) {
       return response.status(413).json(syncEnvelope({ ok: false, code: "REQUEST_TOO_LARGE", message: "\uCDA9\uB3CC \uD574\uACB0 \uC694\uCCAD \uD06C\uAE30\uAC00 \uC81C\uD55C\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4." }));
     }
@@ -70866,7 +71413,7 @@ function createPaperJournalRouter(dependencies = {}) {
       return handleError(response, cause, "CONFLICT_RESOLUTION_FAILED", "\uB3D9\uAE30\uD654 \uCDA9\uB3CC\uC744 \uD574\uACB0\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.", syncEnvelope);
     }
   });
-  router25.delete("/paper-journal/all", async (request, response) => {
+  router26.delete("/paper-journal/all", async (request, response) => {
     if (requestSize2(request) > MAX_REQUEST_BYTES3) {
       return response.status(413).json(syncEnvelope({ ok: false, code: "REQUEST_TOO_LARGE", message: "\uC0AD\uC81C \uC694\uCCAD \uD06C\uAE30\uAC00 \uC81C\uD55C\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4." }));
     }
@@ -70887,7 +71434,7 @@ function createPaperJournalRouter(dependencies = {}) {
       return handleError(response, cause, "JOURNAL_DELETE_FAILED", "\uC11C\uBC84 \uAC70\uB798\uC77C\uC9C0\uB97C \uC0AD\uC81C\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.", syncEnvelope);
     }
   });
-  router25.get("/paper-journal/analytics", async (request, response) => {
+  router26.get("/paper-journal/analytics", async (request, response) => {
     try {
       const payloads = filterPeriod(
         await repositoryFactory2(request).listJournalPayloads(request.member?.id ?? ""),
@@ -70899,7 +71446,7 @@ function createPaperJournalRouter(dependencies = {}) {
       return handleError(response, cause, "JOURNAL_ANALYTICS_FAILED", "\uAC70\uB798 \uBD84\uC11D\uC744 \uCC98\uB9AC\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.", analysisEnvelope);
     }
   });
-  router25.post("/paper-journal/import-account-history", async (request, response) => {
+  router26.post("/paper-journal/import-account-history", async (request, response) => {
     try {
       const ownerId = request.member?.id ?? "";
       if (!ownerId) throw new PaperJournalError("LOGIN_REQUIRED", "\uB85C\uADF8\uC778\uC774 \uD544\uC694\uD569\uB2C8\uB2E4.", 401);
@@ -70947,14 +71494,14 @@ function createPaperJournalRouter(dependencies = {}) {
       return handleError(response, cause, "ACCOUNT_HISTORY_IMPORT_FAILED", "\uAE30\uC874 \uAC70\uB798\uB0B4\uC5ED\uC744 \uAC00\uC838\uC624\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.", syncEnvelope);
     }
   });
-  router25.get("/paper-journal/unified-ledger/status", (_request, response) => response.json(analysisEnvelope({
+  router26.get("/paper-journal/unified-ledger/status", (_request, response) => response.json(analysisEnvelope({
     ok: true,
     result: {
       toss: tossJournalIntegrationStatus(),
       safety: JOURNAL_COST_SAFETY
     }
   })));
-  router25.get("/paper-journal/unified-ledger", async (request, response) => {
+  router26.get("/paper-journal/unified-ledger", async (request, response) => {
     try {
       const ownerId = request.member?.id ?? "";
       const filters = unifiedFilters(request.query);
@@ -71005,7 +71552,7 @@ function createPaperJournalRouter(dependencies = {}) {
       return handleError(response, cause, "UNIFIED_JOURNAL_FAILED", "\uD1B5\uD569 \uB9E4\uB9E4\uC77C\uC9C0\uB97C \uCC98\uB9AC\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.", analysisEnvelope);
     }
   });
-  router25.post("/paper-journal/unified-ledger/toss-contract-preview", (request, response) => {
+  router26.post("/paper-journal/unified-ledger/toss-contract-preview", (request, response) => {
     const envelope4 = (payload2 = {}) => analysisEnvelope({
       tossLiveReadIntegration: TOSS_LIVE_READ_INTEGRATION,
       safety: JOURNAL_COST_SAFETY,
@@ -71027,7 +71574,7 @@ function createPaperJournalRouter(dependencies = {}) {
       return handleError(response, cause, "TOSS_CONTRACT_PREVIEW_FAILED", "Toss \uC8FC\uBB38 \uACC4\uC57D fixture\uB97C \uAC80\uC99D\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.", envelope4);
     }
   });
-  router25.post("/paper-journal/review-dataset", async (request, response) => {
+  router26.post("/paper-journal/review-dataset", async (request, response) => {
     if (requestSize2(request) > MAX_REQUEST_BYTES3) {
       return response.status(413).json(analysisEnvelope({ ok: false, code: "REQUEST_TOO_LARGE", message: "\uBCF5\uAE30 \uB370\uC774\uD130 \uC694\uCCAD \uD06C\uAE30\uAC00 \uC81C\uD55C\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4." }));
     }
@@ -71045,7 +71592,7 @@ function createPaperJournalRouter(dependencies = {}) {
       return handleError(response, cause, "REVIEW_DATASET_FAILED", "\uBCF5\uAE30\uC6A9 \uAD6C\uC870\uD654 \uB370\uC774\uD130\uB97C \uB9CC\uB4E4\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.", analysisEnvelope);
     }
   });
-  router25.post("/paper-journal/ai-review/preview", async (request, response) => {
+  router26.post("/paper-journal/ai-review/preview", async (request, response) => {
     const envelope4 = (payload2) => ({ mode: "ai-review-preview", externalAiCalled: false, providerCall: { attempted: false, completed: false, reused: false }, rateLimitScope: "process", orderSubmitted: false, exchangeRequestSent: false, ...payload2 });
     if (requestSize2(request) > MAX_REQUEST_BYTES3) return response.status(413).json(envelope4({ ok: false, error: { code: "REQUEST_TOO_LARGE", message: "\uC694\uCCAD \uD06C\uAE30\uAC00 \uC81C\uD55C\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4." } }));
     try {
@@ -71058,7 +71605,7 @@ function createPaperJournalRouter(dependencies = {}) {
       return handleAiError(response, cause, envelope4);
     }
   });
-  router25.post("/paper-journal/ai-review/generate", async (request, response) => {
+  router26.post("/paper-journal/ai-review/generate", async (request, response) => {
     const envelope4 = (payload2) => ({ mode: "ai-review-only", externalAiCalled: false, providerCall: { attempted: false, completed: false, reused: false }, rateLimitScope: "process", orderSubmitted: false, exchangeRequestSent: false, ...payload2 });
     if (requestSize2(request) > MAX_REQUEST_BYTES3) return response.status(413).json(envelope4({ ok: false, error: { code: "REQUEST_TOO_LARGE", message: "\uC694\uCCAD \uD06C\uAE30\uAC00 \uC81C\uD55C\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4." } }));
     try {
@@ -71072,7 +71619,7 @@ function createPaperJournalRouter(dependencies = {}) {
       return handleAiError(response, cause, envelope4);
     }
   });
-  return router25;
+  return router26;
 }
 function handleAiError(response, cause, envelope4) {
   const error = cause instanceof PaperJournalError ? cause : new PaperJournalError("AI_REVIEW_FAILED", "AI \uAC70\uB798 \uBCF5\uAE30\uB97C \uCC98\uB9AC\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.", 500);
@@ -73928,7 +74475,7 @@ function publicPlan(result2, candidate) {
   };
 }
 function createScannerPaperPlansRouter(dependencies = {}) {
-  const router25 = Router28();
+  const router26 = Router28();
   const registry = dependencies.registry ?? productPaperSourceRegistry;
   const sourceSha = dependencies.sourceSha ?? (() => String(process.env.DEPLOY_SHA ?? "").trim().toLowerCase());
   const now = dependencies.now ?? Date.now;
@@ -73936,7 +74483,7 @@ function createScannerPaperPlansRouter(dependencies = {}) {
   const resolveCanonicalPaperAdmissionBridgeCandidate2 = dependencies.resolveAdmission ?? resolveCanonicalPaperAdmissionBridgeCandidate;
   const resolveCanonicalPaperSimulationAuthority2 = dependencies.resolveSimulation ?? resolveCanonicalPaperSimulationAuthority;
   const runRecurringPaperCycle2 = dependencies.runCycle ?? runRecurringPaperCycle;
-  router25.post("/scanner/live-draft", requireCapability("canPlaceOrders"), async (req2, res) => {
+  router26.post("/scanner/live-draft", requireCapability("canPlaceOrders"), async (req2, res) => {
     res.setHeader("Cache-Control", "no-store, max-age=0");
     let length;
     try {
@@ -74009,7 +74556,7 @@ function createScannerPaperPlansRouter(dependencies = {}) {
       return res.status(sourceError?.status ?? 500).json({ ok: false, error: safeCode3, ...base3 });
     }
   });
-  router25.post("/scanner/plans", requireCapability("canAccessPaperTrading"), async (req2, res) => {
+  router26.post("/scanner/plans", requireCapability("canAccessPaperTrading"), async (req2, res) => {
     res.setHeader("Cache-Control", "no-store, max-age=0");
     const envelope4 = safety3();
     let length;
@@ -74171,7 +74718,7 @@ function createScannerPaperPlansRouter(dependencies = {}) {
       return res.status(sourceError?.status ?? (clientInputError ? 400 : 500)).json({ ok: false, error: safeCode3, ...envelope4 });
     }
   });
-  return router25;
+  return router26;
 }
 
 // src/routes/trade-automation.ts
@@ -74181,7 +74728,10 @@ router19.use(createScannerPaperPlansRouter());
 router19.use((req2, res, next) => {
   if (req2.method === "GET" || req2.method === "HEAD" || req2.method === "OPTIONS") return next();
   const userId = String(req2.member?.id ?? "");
-  if (userId) tradeAutomationStatusCache.delete(userId);
+  if (userId) {
+    tradeAutomationStatusCache.delete(userId);
+    activePositionsCache.delete(userId);
+  }
   return next();
 });
 var EXCHANGES = /* @__PURE__ */ new Set(["bitget", "upbit", "kiwoom", "toss"]);
@@ -76510,16 +77060,19 @@ router19.post("/run/emergency-stop", async (req2, res) => {
     return errorResponse(res, error);
   }
 });
-router19.get("/active-positions", async (req2, res) => {
-  res.setHeader("Cache-Control", "no-store, max-age=0");
-  try {
-    const { userId, repository } = context(req2);
+var ACTIVE_POSITIONS_CACHE_TTL_MS = 5e3;
+var ACTIVE_POSITIONS_STALE_SERVE_MS = 2e4;
+var activePositionsCache = /* @__PURE__ */ new Map();
+async function computeActivePositions(userId, repository) {
+  const existing = activePositionsCache.get(userId);
+  if (existing?.inFlight) return existing.inFlight;
+  const task = (async () => {
     const [plans, orders] = await Promise.all([
       repository.listPlans(userId),
       repository.listOrders(userId)
     ]);
     const items = activeAutomaticPositions(plans, orders);
-    return res.json({
+    return {
       ok: true,
       userId,
       readOnly: true,
@@ -76528,7 +77081,35 @@ router19.get("/active-positions", async (req2, res) => {
       count: items.length,
       items,
       observedAt: (/* @__PURE__ */ new Date()).toISOString()
-    });
+    };
+  })();
+  activePositionsCache.set(userId, { at: existing?.at ?? 0, body: existing?.body ?? null, inFlight: task });
+  try {
+    const body = await task;
+    activePositionsCache.set(userId, { at: Date.now(), body, inFlight: null });
+    return body;
+  } catch (error) {
+    activePositionsCache.set(userId, { at: existing?.at ?? 0, body: existing?.body ?? null, inFlight: null });
+    throw error;
+  }
+}
+router19.get("/active-positions", async (req2, res) => {
+  res.setHeader("Cache-Control", "no-store, max-age=0");
+  try {
+    const { userId, repository } = context(req2);
+    if (!repositoryFactoryForTests) {
+      const hit = activePositionsCache.get(userId);
+      const age = hit?.at ? Date.now() - hit.at : Number.POSITIVE_INFINITY;
+      if (hit?.body && age < ACTIVE_POSITIONS_CACHE_TTL_MS) return res.json(hit.body);
+      if (hit?.body && age < ACTIVE_POSITIONS_STALE_SERVE_MS) {
+        void computeActivePositions(userId, repository).catch(() => void 0);
+        return res.json({ ...hit.body, servedFromCache: true });
+      }
+      const body2 = await computeActivePositions(userId, repository);
+      return res.json(body2);
+    }
+    const body = await computeActivePositions(userId, repository);
+    return res.json(body);
   } catch (error) {
     return errorResponse(res, error);
   }
@@ -78269,10 +78850,1953 @@ router19.post("/recovery/adjudicate", async (req2, res) => {
 });
 var trade_automation_default = router19;
 
+// src/routes/grid-auto-trade.ts
+import { Router as Router30 } from "express";
+
+// src/services/futures-web-grid-runtime.service.ts
+import { createHmac as createHmac5 } from "node:crypto";
+
+// src/services/futures-web-grid-engine.ts
+var DEFAULT_WEB_GRID_CONFIG = {
+  symbol: "BTCUSDT",
+  capitalUsdt: 100,
+  maxPositions: 2,
+  maxSlots: 6,
+  firstSlotFraction: 0.6,
+  addSlotFraction: 0.08,
+  addIntervalMinutes: 5,
+  leverageMin: 30,
+  leverageMax: 50,
+  atrPctLow: 0.3,
+  atrPctHigh: 1.2,
+  tpMarginPct: 10,
+  slMarginPct: 13,
+  maxHoldMinutes: 360,
+  riskPerTradePct: 5,
+  dailyLossLimitPct: 15,
+  consecutiveLossCooldown: 3,
+  cooldownMinutes: 60,
+  crash24hPct: -5,
+  marginBufferPct: 20,
+  feeRatePct: 0.06,
+  slippagePct: 0.02,
+  minOrderUsdt: 5,
+  signalTtlMinutes: 15,
+  maintenanceMarginRate: 5e-3
+};
+var WEB_GRID_WARNINGS = Object.freeze([
+  "1\uD68C \uB9AC\uC2A4\uD06C 5% \u2014 10\uC5F0\uD328 \uC2DC -40%",
+  "50\uBC30 \uB808\uBC84\uB9AC\uC9C0 \u2014 \uAC00\uACA9 0.26% \uC5ED\uD589 \uC2DC \uC190\uC808"
+]);
+function finite49(value2) {
+  return typeof value2 === "number" && Number.isFinite(value2);
+}
+function round6(value2, digits = 8) {
+  const factor2 = 10 ** digits;
+  return Math.round(value2 * factor2) / factor2;
+}
+function requiredMarginForTrade(config) {
+  if (config.capitalUsdt <= 0 || config.slMarginPct <= 0 || config.riskPerTradePct <= 0) return 0;
+  return config.capitalUsdt * config.riskPerTradePct / 100 / (config.slMarginPct / 100);
+}
+function slotMargins(config) {
+  const total2 = requiredMarginForTrade(config);
+  const slots = [];
+  slots.push(round6(total2 * config.firstSlotFraction, 8));
+  for (let i = 1; i < config.maxSlots; i += 1) slots.push(round6(total2 * config.addSlotFraction, 8));
+  return slots;
+}
+function leverageForVolatility(atrPct, config = DEFAULT_WEB_GRID_CONFIG) {
+  if (!finite49(atrPct) || atrPct <= 0) return null;
+  const low = Math.min(config.atrPctLow, config.atrPctHigh);
+  const high = Math.max(config.atrPctLow, config.atrPctHigh);
+  const clamped = Math.min(Math.max(atrPct, low), high);
+  const t = high > low ? (clamped - low) / (high - low) : 0;
+  const raw = config.leverageMax - t * (config.leverageMax - config.leverageMin);
+  return Math.min(config.leverageMax, Math.max(config.leverageMin, Math.round(raw)));
+}
+function weightedAverageEntry(entries) {
+  let notional = 0;
+  let quantity3 = 0;
+  for (const entry of entries) {
+    if (!finite49(entry.price) || !finite49(entry.quantity) || entry.price <= 0 || entry.quantity <= 0) continue;
+    notional += entry.price * entry.quantity;
+    quantity3 += entry.quantity;
+  }
+  if (quantity3 <= 0) return null;
+  return notional / quantity3;
+}
+function openGridPosition(input) {
+  const { config, price, leverage, side: side2, nowMs } = input;
+  if (!finite49(price) || price <= 0) return { position: null, reason: "PRICE_UNAVAILABLE" };
+  if (!finite49(leverage) || leverage < config.leverageMin || leverage > config.leverageMax) {
+    return { position: null, reason: "LEVERAGE_OUT_OF_RANGE" };
+  }
+  const margins = slotMargins(config);
+  const marginUsdt = margins[0];
+  if (!finite49(marginUsdt) || marginUsdt <= 0) return { position: null, reason: "MARGIN_UNAVAILABLE" };
+  const notional = marginUsdt * leverage;
+  if (notional < config.minOrderUsdt) return { position: null, reason: "MIN_ORDER_NOT_MET" };
+  const quantity3 = round6(notional / price, 8);
+  if (!finite49(quantity3) || quantity3 <= 0) return { position: null, reason: "QUANTITY_TOO_SMALL" };
+  const at = new Date(nowMs).toISOString();
+  const position = {
+    id: input.id ?? `${input.mode}-${input.symbol}-${nowMs}`,
+    mode: input.mode,
+    symbol: input.symbol,
+    side: side2,
+    leverage,
+    averageEntryPrice: price,
+    quantity: quantity3,
+    marginUsdt: round6(marginUsdt, 8),
+    entries: [{ slot: 1, at, price, marginUsdt: round6(marginUsdt, 8), quantity: quantity3 }],
+    openedAt: at,
+    lastEntryAt: at,
+    timeStopAt: new Date(nowMs + config.maxHoldMinutes * 6e4).toISOString(),
+    signalId: input.signalId,
+    signalAt: input.signalAt,
+    status: "open"
+  };
+  return { position, reason: null };
+}
+function evaluateGridAdd(input) {
+  const { position, price, nowMs, config } = input;
+  const slots = position.entries.length;
+  if (position.status !== "open") return { add: false, reason: "POSITION_CLOSED", marginUsdt: null, quantity: null };
+  if (!finite49(price) || price <= 0) return { add: false, reason: "PRICE_UNAVAILABLE", marginUsdt: null, quantity: null };
+  if (slots >= config.maxSlots) return { add: false, reason: "MAX_SLOTS", marginUsdt: null, quantity: null };
+  const elapsedMs = nowMs - Date.parse(position.lastEntryAt);
+  if (!Number.isFinite(elapsedMs) || elapsedMs < config.addIntervalMinutes * 6e4) {
+    return { add: false, reason: "INTERVAL_NOT_ELAPSED", marginUsdt: null, quantity: null };
+  }
+  const lastEntry = position.entries[position.entries.length - 1];
+  const adverse = position.side === "long" ? price < lastEntry.price : price > lastEntry.price;
+  if (!adverse) return { add: false, reason: "NOT_ADVERSE", marginUsdt: null, quantity: null };
+  const favorableVsAverage = position.side === "long" ? price < position.averageEntryPrice : price > position.averageEntryPrice;
+  if (!favorableVsAverage) return { add: false, reason: "NOT_BETTER_THAN_AVERAGE", marginUsdt: null, quantity: null };
+  const margins = slotMargins(config);
+  const marginUsdt = margins[Math.min(slots, margins.length - 1)];
+  const notional = marginUsdt * position.leverage;
+  if (notional < config.minOrderUsdt) return { add: false, reason: "MIN_ORDER_NOT_MET", marginUsdt: null, quantity: null };
+  const quantity3 = round6(notional / price, 8);
+  if (!finite49(quantity3) || quantity3 <= 0) return { add: false, reason: "QUANTITY_TOO_SMALL", marginUsdt: null, quantity: null };
+  return { add: true, reason: "OK", marginUsdt: round6(marginUsdt, 8), quantity: quantity3 };
+}
+function applyGridAdd(input) {
+  const { position, price, marginUsdt, quantity: quantity3, nowMs } = input;
+  const at = new Date(nowMs).toISOString();
+  const entries = [
+    ...position.entries,
+    { slot: position.entries.length + 1, at, price, marginUsdt: round6(marginUsdt, 8), quantity: quantity3 }
+  ];
+  const average7 = weightedAverageEntry(entries) ?? position.averageEntryPrice;
+  const totalQty = entries.reduce((sum, entry) => sum + entry.quantity, 0);
+  const totalMargin = entries.reduce((sum, entry) => sum + entry.marginUsdt, 0);
+  return {
+    ...position,
+    entries,
+    averageEntryPrice: average7,
+    quantity: round6(totalQty, 8),
+    marginUsdt: round6(totalMargin, 8),
+    lastEntryAt: at
+  };
+}
+function positionMarginPnlPercent(position, price) {
+  const avg2 = position.averageEntryPrice;
+  if (!finite49(avg2) || avg2 <= 0 || !finite49(price) || price <= 0 || !finite49(position.leverage) || position.leverage <= 0) return null;
+  const priceMovePct = position.side === "short" ? (avg2 - price) / avg2 * 100 : (price - avg2) / avg2 * 100;
+  return priceMovePct * position.leverage;
+}
+function positionMarginPnlUsdt(position, price) {
+  const pct = positionMarginPnlPercent(position, price);
+  if (pct == null) return null;
+  return position.marginUsdt * pct / 100;
+}
+function estimateLiquidationPrice(position, config = DEFAULT_WEB_GRID_CONFIG) {
+  const avg2 = position.averageEntryPrice;
+  if (!finite49(avg2) || avg2 <= 0 || !finite49(position.leverage) || position.leverage <= 1) return null;
+  const move = 1 / position.leverage - config.maintenanceMarginRate;
+  const factor2 = position.side === "long" ? 1 - move : 1 + move;
+  if (factor2 <= 0) return null;
+  return avg2 * factor2;
+}
+function exitPrices(position, config = DEFAULT_WEB_GRID_CONFIG) {
+  const avg2 = position.averageEntryPrice;
+  if (!finite49(avg2) || avg2 <= 0 || !finite49(position.leverage) || position.leverage <= 0) {
+    return { takeProfitPrice: null, stopLossPrice: null };
+  }
+  const tpMove = config.tpMarginPct / (position.leverage * 100);
+  const slMove = config.slMarginPct / (position.leverage * 100);
+  return {
+    takeProfitPrice: position.side === "long" ? avg2 * (1 + tpMove) : avg2 * (1 - tpMove),
+    stopLossPrice: position.side === "long" ? avg2 * (1 - slMove) : avg2 * (1 + slMove)
+  };
+}
+function evaluateExit(input) {
+  const { position, price, nowMs, config } = input;
+  if (position.status !== "open") return { exit: false, reason: "UNAVAILABLE", pnlPercent: null };
+  const pnlPercent = positionMarginPnlPercent(position, price);
+  if (pnlPercent == null) return { exit: false, reason: "UNAVAILABLE", pnlPercent: null };
+  if (pnlPercent >= config.tpMarginPct) return { exit: true, reason: "take_profit", pnlPercent };
+  if (pnlPercent <= -config.slMarginPct) return { exit: true, reason: "stop_loss", pnlPercent };
+  const timeStopMs = Date.parse(position.timeStopAt);
+  if (Number.isFinite(timeStopMs) && nowMs >= timeStopMs) return { exit: true, reason: "time_exit", pnlPercent };
+  return { exit: false, reason: "hold", pnlPercent };
+}
+function realizedPnlUsdt(input) {
+  const { position, exitPrice, config } = input;
+  const pnlPercent = positionMarginPnlPercent(position, exitPrice);
+  if (pnlPercent == null) return null;
+  const gross = position.marginUsdt * pnlPercent / 100;
+  const notional = position.averageEntryPrice * position.quantity;
+  const costRate = (config.feeRatePct + config.slippagePct) / 100;
+  const costs = notional * costRate * 2;
+  return round6(gross - costs, 8);
+}
+function emptyRiskState(nowMs, capitalUsdt, day) {
+  return {
+    day,
+    dayStartEquityUsdt: capitalUsdt,
+    realizedPnlTodayUsdt: 0,
+    consecutiveLosses: 0,
+    cooldownUntil: null,
+    lastTradeAt: null
+  };
+}
+function kstDayKey2(nowMs) {
+  return new Date(nowMs + 9 * 60 * 6e4).toISOString().slice(0, 10);
+}
+function rollRiskDay(state2, nowMs, equityUsdt) {
+  const day = kstDayKey2(nowMs);
+  if (state2.day === day) return state2;
+  return {
+    ...state2,
+    day,
+    dayStartEquityUsdt: finite49(equityUsdt) && equityUsdt > 0 ? equityUsdt : state2.dayStartEquityUsdt,
+    realizedPnlTodayUsdt: 0
+  };
+}
+function evaluateEntryRisk(input) {
+  const { config, risk, nowMs } = input;
+  const reasons = [];
+  if (input.openPositions >= config.maxPositions) reasons.push("MAX_POSITIONS");
+  const signalAtMs = Date.parse(input.signalAt);
+  if (!Number.isFinite(signalAtMs)) reasons.push("SIGNAL_TIME_UNKNOWN");
+  else if (nowMs - signalAtMs > config.signalTtlMinutes * 6e4) reasons.push("SIGNAL_EXPIRED");
+  if (risk.cooldownUntil) {
+    const until = Date.parse(risk.cooldownUntil);
+    if (Number.isFinite(until) && nowMs < until) reasons.push("COOLDOWN_ACTIVE");
+  }
+  const dayStart = risk.dayStartEquityUsdt > 0 ? risk.dayStartEquityUsdt : config.capitalUsdt;
+  const dailyPnlPct = dayStart > 0 ? risk.realizedPnlTodayUsdt / dayStart * 100 : 0;
+  if (dailyPnlPct <= -config.dailyLossLimitPct) reasons.push("DAILY_LOSS_LIMIT");
+  if (finite49(input.btcChange24hPct) && input.btcChange24hPct <= config.crash24hPct && input.side === "long") {
+    reasons.push("CRASH_LONG_BLOCK");
+  }
+  if (!finite49(input.equityUsdt) || input.equityUsdt <= 0) reasons.push("EQUITY_UNAVAILABLE");
+  if (!finite49(input.newMarginUsdt) || input.newMarginUsdt <= 0) reasons.push("MARGIN_UNAVAILABLE");
+  const totalMarginAfter = input.usedMarginUsdt + input.newMarginUsdt;
+  const freeAfter = finite49(input.equityUsdt) ? input.equityUsdt - totalMarginAfter : null;
+  if (freeAfter != null && totalMarginAfter > 0) {
+    const bufferNeeded = totalMarginAfter * (config.marginBufferPct / 100);
+    if (freeAfter < bufferNeeded) reasons.push("MARGIN_BUFFER_INSUFFICIENT");
+  }
+  return { allowed: reasons.length === 0, reasons, freeMarginAfterUsdt: freeAfter };
+}
+function registerTradeOutcome(input) {
+  const { risk, pnlUsdt, nowMs, config } = input;
+  const loss = pnlUsdt < 0;
+  const consecutiveLosses = loss ? risk.consecutiveLosses + 1 : 0;
+  let cooldownUntil = risk.cooldownUntil;
+  if (consecutiveLosses >= config.consecutiveLossCooldown) {
+    cooldownUntil = new Date(nowMs + config.cooldownMinutes * 6e4).toISOString();
+  }
+  return {
+    ...risk,
+    realizedPnlTodayUsdt: round6(risk.realizedPnlTodayUsdt + pnlUsdt, 8),
+    consecutiveLosses,
+    cooldownUntil,
+    lastTradeAt: new Date(nowMs).toISOString()
+  };
+}
+function marginRatioPercent(usedMarginUsdt, equityUsdt) {
+  if (!finite49(usedMarginUsdt) || !finite49(equityUsdt) || equityUsdt <= 0) return null;
+  return usedMarginUsdt / equityUsdt * 100;
+}
+function minutesUntilTimeStop(position, nowMs) {
+  const stop = Date.parse(position.timeStopAt);
+  if (!Number.isFinite(stop)) return null;
+  return Math.max(0, Math.round((stop - nowMs) / 6e4));
+}
+
+// src/services/futures-web-grid-agent-pipeline.ts
+import { readFileSync as readFileSync6, writeFileSync as writeFileSync2, mkdirSync as mkdirSync2, renameSync as renameSync2 } from "node:fs";
+import path14 from "node:path";
+
+// src/services/futures-web-grid-store.ts
+import { mkdirSync, readFileSync as readFileSync5, renameSync, writeFileSync } from "node:fs";
+import path13 from "node:path";
+var MAX_HISTORY = 500;
+function webGridDataDir() {
+  return process.env.FUTURES_WEB_GRID_DIR?.trim() || "/opt/stock-app/data/futures-web-grid";
+}
+function tablePath(dir, name) {
+  return path13.join(dir, `${name}.json`);
+}
+function readWebGridTable(name, fallback, dir = webGridDataDir()) {
+  try {
+    const raw = readFileSync5(tablePath(dir, name), "utf8");
+    const parsed = JSON.parse(raw);
+    return parsed ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+function writeWebGridTable(name, value2, dir = webGridDataDir()) {
+  mkdirSync(dir, { recursive: true });
+  const target = tablePath(dir, name);
+  const tmp = `${target}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(value2, null, 2), "utf8");
+  renameSync(tmp, target);
+}
+function readPositions(mode, dir = webGridDataDir()) {
+  const table = mode === "paper" ? "paper_positions" : "live_positions";
+  const rows6 = readWebGridTable(table, [], dir);
+  return Array.isArray(rows6) ? rows6 : [];
+}
+function writePositions(mode, rows6, dir = webGridDataDir()) {
+  const table = mode === "paper" ? "paper_positions" : "live_positions";
+  const open17 = rows6.filter((row5) => row5.status === "open");
+  const closed = rows6.filter((row5) => row5.status !== "open").slice(-MAX_HISTORY);
+  writeWebGridTable(table, [...closed, ...open17], dir);
+}
+function readTrades(mode, dir = webGridDataDir()) {
+  const table = mode === "paper" ? "paper_trades" : "live_trades";
+  const rows6 = readWebGridTable(table, [], dir);
+  return Array.isArray(rows6) ? rows6 : [];
+}
+function appendTrade(trade, dir = webGridDataDir()) {
+  const mode = trade.mode;
+  const table = mode === "paper" ? "paper_trades" : "live_trades";
+  const rows6 = readTrades(mode, dir);
+  rows6.push(trade);
+  writeWebGridTable(table, rows6.slice(-MAX_HISTORY * 4), dir);
+}
+function readRiskTables(dir = webGridDataDir()) {
+  const rows6 = readWebGridTable("risk_state", null, dir);
+  if (!rows6 || typeof rows6 !== "object" || !rows6.paper || !rows6.live) return null;
+  return rows6;
+}
+function writeRiskTables(tables, dir = webGridDataDir()) {
+  writeWebGridTable("risk_state", tables, dir);
+}
+function writeSpiderGridState(rows6, dir = webGridDataDir()) {
+  writeWebGridTable("spider_grid_state", rows6.slice(-200), dir);
+}
+function readEngineState(dir = webGridDataDir()) {
+  const row5 = readWebGridTable("engine_state", null, dir);
+  if (!row5 || typeof row5 !== "object") {
+    return { paused: false, pausedAt: null, emergencyStoppedAt: null, emergencyReason: null };
+  }
+  return {
+    paused: Boolean(row5.paused || row5.emergencyStoppedAt),
+    pausedAt: typeof row5.pausedAt === "string" ? row5.pausedAt : null,
+    emergencyStoppedAt: typeof row5.emergencyStoppedAt === "string" ? row5.emergencyStoppedAt : null,
+    emergencyReason: typeof row5.emergencyReason === "string" ? row5.emergencyReason : null
+  };
+}
+function writeEngineState(state2, dir = webGridDataDir()) {
+  writeWebGridTable("engine_state", state2, dir);
+}
+
+// src/services/futures-web-grid-agent-pipeline.ts
+var PIPELINE_MODEL_TIMEOUT_MS = 1e4;
+var PIPELINE_MIN_CONFIDENCE = 70;
+var PIPELINE_SIGNAL_TTL_MS = 5 * 6e4;
+var PIPELINE_MAX_RUNS_PER_DAY = 20;
+function finite50(value2) {
+  return typeof value2 === "number" && Number.isFinite(value2);
+}
+function asRecord5(value2) {
+  return value2 && typeof value2 === "object" && !Array.isArray(value2) ? value2 : null;
+}
+function parseJsonLoose(text23) {
+  const trimmed = text23.trim().replace(/^```(?:json)?/i, "").replace(/```$/i, "").trim();
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+  }
+  const start = trimmed.indexOf("{");
+  const end = trimmed.lastIndexOf("}");
+  if (start >= 0 && end > start) {
+    try {
+      return JSON.parse(trimmed.slice(start, end + 1));
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+function createDefaultPipelineAiCaller(env = process.env, fetchImpl = fetch) {
+  const geminiKey = env.GEMINI_API_KEY?.trim() ?? "";
+  const geminiModel = env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
+  const groqKey = env.GROQ_API_KEY?.trim() ?? "";
+  const groqModel = env.GROQ_MODEL?.trim() || "qwen/qwen3.8-27b";
+  const openRouterKey = env.OPENROUTER_API_KEY?.trim() ?? "";
+  const openRouterModel = env.OPENROUTER_MODEL?.trim() || "nvidia/nemotron-3.5-super-vl:free";
+  return async ({ system, user, timeoutMs }) => {
+    const attempt = async (url, headers, body) => {
+      const controller = new AbortController();
+      let timedOut = false;
+      const timer2 = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, timeoutMs);
+      try {
+        const response = await fetchImpl(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body), signal: controller.signal });
+        if (response.status === 429) return { ok: false, error: "RATE_LIMITED", timedOut: false, rateLimited: true };
+        if (!response.ok) return { ok: false, error: `HTTP_${response.status}`, timedOut: false, rateLimited: false };
+        const payload2 = await response.json();
+        let text23 = "";
+        if (Array.isArray(payload2.candidates)) {
+          const candidate = asRecord5(payload2.candidates[0]);
+          const content = asRecord5(candidate?.content);
+          const parts = Array.isArray(content?.parts) ? content.parts : [];
+          text23 = parts.map((part) => String(asRecord5(part)?.text ?? "")).join("");
+        } else if (Array.isArray(payload2.choices)) {
+          const choice = asRecord5(payload2.choices[0]);
+          const message = asRecord5(choice?.message);
+          text23 = typeof message?.content === "string" ? message.content : "";
+        }
+        return text23 ? { ok: true, text: text23 } : { ok: false, error: "EMPTY_RESPONSE", timedOut: false, rateLimited: false };
+      } catch (error) {
+        return { ok: false, error: timedOut ? "TIMEOUT" : "NETWORK_ERROR", timedOut, rateLimited: false };
+      } finally {
+        clearTimeout(timer2);
+      }
+    };
+    let last3 = {
+      ok: false,
+      error: "AI_KEYS_NOT_CONFIGURED",
+      timedOut: false,
+      rateLimited: false
+    };
+    if (openRouterKey) {
+      const res = await attempt("https://openrouter.ai/api/v1/chat/completions", { authorization: `Bearer ${openRouterKey}` }, {
+        model: openRouterModel,
+        temperature: 0.2,
+        max_tokens: 800,
+        messages: [{ role: "system", content: system }, { role: "user", content: user }]
+      });
+      if (res.ok) return { ok: true, text: res.text, provider: `openrouter:${openRouterModel}` };
+      last3 = res;
+    }
+    if (geminiKey) {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent`;
+      const first = await attempt(url, { "x-goog-api-key": geminiKey }, {
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: "user", parts: [{ text: user }] }],
+        generationConfig: { maxOutputTokens: 800, temperature: 0.2, responseMimeType: "application/json" }
+      });
+      if (first.ok) return { ok: true, text: first.text, provider: `gemini:${geminiModel}` };
+      last3 = first;
+    }
+    if (groqKey) {
+      const res = await attempt("https://api.groq.com/openai/v1/chat/completions", { authorization: `Bearer ${groqKey}` }, {
+        model: groqModel,
+        temperature: 0.2,
+        max_tokens: 800,
+        response_format: { type: "json_object" },
+        messages: [{ role: "system", content: system }, { role: "user", content: user }]
+      });
+      if (res.ok) return { ok: true, text: res.text, provider: `groq:${groqModel}` };
+      last3 = res;
+    }
+    return last3;
+  };
+}
+function pipelineRunsPath(dir = webGridDataDir()) {
+  return path14.join(dir, "agent_pipeline_runs.json");
+}
+function readPipelineRuns(dir = webGridDataDir()) {
+  try {
+    const parsed = JSON.parse(readFileSync6(pipelineRunsPath(dir), "utf8"));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+function writePipelineRuns(runs, dir = webGridDataDir()) {
+  mkdirSync2(dir, { recursive: true });
+  const target = pipelineRunsPath(dir);
+  const tmp = `${target}.${process.pid}.tmp`;
+  writeFileSync2(tmp, JSON.stringify(runs.slice(-1e3), null, 2), "utf8");
+  renameSync2(tmp, target);
+}
+function runsToday(runs, nowMs) {
+  const startMs = Date.parse(`${new Date(nowMs + 9 * 60 * 6e4).toISOString().slice(0, 10)}T00:00:00+09:00`);
+  return runs.filter((run) => Date.parse(run.created_at) >= startMs).length;
+}
+function buildPastReview(runs, symbol2, currentPrice2) {
+  const recent = runs.filter((run) => run.symbol === symbol2 && run.final_decision !== "HOLD").slice(-3).reverse();
+  if (recent.length === 0) return null;
+  const last3 = recent[0];
+  const entry = finite50(last3.entry_price) ? last3.entry_price : null;
+  const movePct = entry != null && entry > 0 ? (currentPrice2 - entry) / entry * 100 : null;
+  const decisions = recent.map((run) => `${run.created_at.slice(0, 16).replace("T", " ")} ${run.final_decision}(${run.confidence ?? "\u2014"}%)`).join(" / ");
+  return { decisions, priceSinceDecisionPct: movePct };
+}
+var SCHEMA = {
+  analyst: { keys: ["observation", "interpretation", "counterScenario", "triggers", "bias"], bias: ["bullish", "bearish", "neutral", "BULLISH", "BEARISH", "NEUTRAL"] },
+  debate: { keys: ["argument", "rebuttalOf", "strength"] },
+  ace: { keys: ["decision", "confidence", "entry", "stopLoss", "takeProfit", "invalidation", "rationale"], decisions: ["BUY", "SELL", "HOLD"] },
+  risk: { keys: ["position", "argument", "conditions"] },
+  pm: { keys: ["decision", "rationale"], decisions: ["APPROVE", "MODIFY", "REJECT", "\uC2B9\uC778", "\uC218\uC815\uC2B9\uC778", "\uAE30\uAC01"] }
+};
+function validSchema(kind, value2) {
+  const row5 = asRecord5(value2);
+  if (!row5) return false;
+  const spec = SCHEMA[kind];
+  if (!spec.keys.every((key3) => row5[key3] !== void 0 && row5[key3] !== null && row5[key3] !== "")) return false;
+  if ("decisions" in spec && spec.decisions && !spec.decisions.includes(String(row5.decision))) return false;
+  if ("bias" in spec && spec.bias && !spec.bias.includes(String(row5.bias))) return false;
+  if (kind === "ace") {
+    if (!finite50(Number(row5.confidence)) || Number(row5.confidence) < 0 || Number(row5.confidence) > 100) return false;
+    if (!finite50(Number(row5.entry)) || !finite50(Number(row5.stopLoss)) || !finite50(Number(row5.takeProfit))) return false;
+  }
+  return true;
+}
+var ANALYST_BRIEF_SYSTEM = "\uB108\uB294 \uCF54\uC778\uC120\uBB3C BTCUSDT \uBD84\uC11D \uC5D0\uC774\uC804\uD2B8\uB2E4. \uBC18\uB4DC\uC2DC JSON \uAC1D\uCCB4 \uD558\uB098\uB9CC \uCD9C\uB825\uD55C\uB2E4. \uC9C0\uC5B4\uB0B8 \uC218\uCE58 \uAE08\uC9C0, \uC81C\uACF5\uB41C \uC218\uCE58\uB9CC \uC778\uC6A9\uD55C\uB2E4.";
+function contextText(ctx) {
+  return JSON.stringify({
+    symbol: ctx.symbol,
+    price: ctx.price,
+    atrPct: ctx.atrPct,
+    change24hPct: ctx.change24hPct,
+    indicators: ctx.indicators,
+    fundamentals: ctx.fundamentals,
+    news: ctx.news.slice(0, 5),
+    sentiment: ctx.sentiment,
+    pastReview: ctx.pastReview,
+    ruleFallback: ctx.ruleFallback
+  });
+}
+async function runAgentPipeline(input) {
+  const { ctx, callAi, nowMs } = input;
+  const timeoutMs = input.timeoutMs ?? PIPELINE_MODEL_TIMEOUT_MS;
+  const existing = input.existingRuns ?? readPipelineRuns();
+  const createdAt = new Date(nowMs).toISOString();
+  const id5 = `pipeline-${ctx.symbol}-${nowMs}`;
+  let aiResponses = 0;
+  let aiFailures = 0;
+  let schemaViolation = false;
+  const ask = async (agent, system, user) => {
+    const result2 = await callAi({ agent, system, user, timeoutMs });
+    if (!result2.ok) {
+      aiFailures += 1;
+      return null;
+    }
+    aiResponses += 1;
+    return parseJsonLoose(result2.text);
+  };
+  const ctxText = contextText(ctx);
+  const analystSpecs = [
+    { agent: "taro", role: "TARO(\uAE30\uC220\uC801)", focus: "\uC774\uB3D9\uD3C9\uADE0 \uBC30\uC5F4, RSI, MACD, ATR, \uBCC0\uB3D9\uC131, \uCE94\uB4E4 \uD750\uB984" },
+    { agent: "diana", role: "DIANA(\uAE30\uBCF8\uC801)", focus: "\uC2DC\uAC00\uCD1D\uC561, \uAC70\uB798\uB300\uAE08, \uACF5\uAE09\uB7C9, 52\uC8FC \uACE0\uC800" },
+    { agent: "nova", role: "NOVA(\uB274\uC2A4)", focus: "\uCD5C\uC2E0 \uD5E4\uB4DC\uB77C\uC778 (\uCF54\uC778\uC740 \uD55C\uAD6D\uC5B4\xB7\uC601\uC5B4 \uB274\uC2A4)" },
+    { agent: "vibe", role: "VIBE(\uC13C\uD2F0\uBA3C\uD2B8)", focus: "\uACF5\uD3EC\xB7\uD0D0\uC695 \uC9C0\uC218, \uD5E4\uB4DC\uB77C\uC778 \uC2EC\uB9AC" }
+  ];
+  const analystResults = await Promise.all(analystSpecs.map(async (spec) => {
+    const user = `\uC5ED\uD560: ${spec.role}. \uB2F4\uB2F9: ${spec.focus}.
+\uC2DC\uC7A5 \uB370\uC774\uD130: ${ctxText}
+\uCD9C\uB825 JSON: {"observation":"\uAD00\uCC30 \uC218\uCE58 \uC778\uC6A9","interpretation":"\uD574\uC11D","counterScenario":"\uBC18\uB300 \uC2DC\uB098\uB9AC\uC624","triggers":"\uD310\uB2E8 \uD2B8\uB9AC\uAC70","bias":"bullish|bearish|neutral"}`;
+    const parsed = await ask(spec.agent, ANALYST_BRIEF_SYSTEM, user);
+    const valid = validSchema("analyst", parsed);
+    return { agent: spec.agent, value: valid ? parsed : null };
+  }));
+  const validAnalystCount = analystResults.filter((row5) => row5.value != null).length;
+  const analystFailed = validAnalystCount < 3;
+  if (aiResponses === 0 || analystFailed) {
+    const ruleSide = ctx.ruleFallback?.side ?? null;
+    const decision = ruleSide === "long" ? "BUY" : ruleSide === "short" ? "SELL" : "HOLD";
+    return finish({
+      status: decision === "HOLD" ? "hold" : "ai_failed_fallback",
+      rejectReason: decision === "HOLD" ? "NO_RULE_SIGNAL" : null,
+      orderSide: ruleSide,
+      fellBackToRule: true,
+      finalDecision: decision,
+      confidence: ruleSide ? 70 : null,
+      rationale: `AI \uC2E4\uD328(${aiFailures}\uAC74) \u2192 \uADDC\uCE59 \uC9C0\uD45C \uD3F4\uBC31: ${ctx.ruleFallback?.reason ?? "\uADDC\uCE59 \uC2E0\uD638 \uC5C6\uC74C"}`,
+      analysts: Object.fromEntries(analystResults.map((row5) => [`${row5.agent}_json`, row5.value]))
+    });
+  }
+  const taro = analystResults.find((r) => r.agent === "taro")?.value ?? null;
+  const diana = analystResults.find((r) => r.agent === "diana")?.value ?? null;
+  const nova = analystResults.find((r) => r.agent === "nova")?.value ?? null;
+  const vibe = analystResults.find((r) => r.agent === "vibe")?.value ?? null;
+  const analystSummary = JSON.stringify({ taro, diana, nova, vibe });
+  const bull = await ask("bull", ANALYST_BRIEF_SYSTEM, `\uB9E4\uC218(BUY) \uB17C\uAC70\uB97C \uC81C\uC2DC\uD558\uB77C. \uC560\uB110\uB9AC\uC2A4\uD2B8 \uBE0C\uB9AC\uD551: ${analystSummary}
+\uCD9C\uB825 JSON: {"argument":"...","rebuttalOf":"none","strength":0~100}`);
+  if (bull != null && !validSchema("debate", bull)) schemaViolation = true;
+  const bear = await ask("bear", ANALYST_BRIEF_SYSTEM, `BULL \uC8FC\uC7A5\uC744 \uC9C1\uC811 \uBC18\uBC15\uD558\uB77C. BULL: ${JSON.stringify(bull)} \xB7 \uBE0C\uB9AC\uD551: ${analystSummary}
+\uCD9C\uB825 JSON: {"argument":"...","rebuttalOf":"BULL","strength":0~100}`);
+  if (bear != null && !validSchema("debate", bear)) schemaViolation = true;
+  const bull2 = await ask("bull", ANALYST_BRIEF_SYSTEM, `BEAR \uBC18\uBC15\uC5D0 \uC7AC\uBC18\uBC15\uD558\uB77C. BEAR: ${JSON.stringify(bear)} \xB7 BULL: ${JSON.stringify(bull)}
+\uCD9C\uB825 JSON: {"argument":"...","rebuttalOf":"BEAR","strength":0~100}`);
+  if (bull2 != null && !validSchema("debate", bull2)) schemaViolation = true;
+  if (schemaViolation) {
+    return finish({
+      status: "rejected_schema",
+      rejectReason: "AI_SCHEMA_VIOLATION",
+      orderSide: null,
+      fellBackToRule: false,
+      analysts: { taro_json: taro, diana_json: diana, nova_json: nova, vibe_json: vibe, bull_json: bull, bear_json: bear, bull2_json: bull2 }
+    });
+  }
+  const ace = await ask(
+    "ace",
+    ANALYST_BRIEF_SYSTEM,
+    `\uC218\uC11D \uD2B8\uB808\uC774\uB354\uB85C\uC11C BUY/SELL/HOLD 1\uCC28 \uD310\uC815. \uD1A0\uB860: BULL=${JSON.stringify(bull)} BEAR=${JSON.stringify(bear)} BULL\uC7AC\uBC18\uBC15=${JSON.stringify(bull2)} \xB7 \uD604\uC7AC\uAC00 ${ctx.price} \xB7 \uACFC\uAC70\uD68C\uACE0 ${JSON.stringify(ctx.pastReview)} \xB7 \uACFC\uAC70 BUY \uD6C4 \uD558\uB77D\uC774\uBA74 \uD655\uC2E0\uB3C4\uB97C \uB0AE\uCDB0\uB77C.
+\uCD9C\uB825 JSON: {"decision":"BUY|SELL|HOLD","confidence":0~100,"entry":\uC22B\uC790,"stopLoss":\uC22B\uC790,"takeProfit":\uC22B\uC790,"invalidation":\uC22B\uC790,"rationale":"..."}`
+  );
+  if (!validSchema("ace", ace)) {
+    return finish({
+      status: "rejected_schema",
+      rejectReason: "ACE_SCHEMA_VIOLATION",
+      orderSide: null,
+      fellBackToRule: false,
+      analysts: { taro_json: taro, diana_json: diana, nova_json: nova, vibe_json: vibe, bull_json: bull, bear_json: bear, bull2_json: bull2, ace_json: ace }
+    });
+  }
+  const aceRow = ace;
+  const aceDecision = String(aceRow.decision);
+  const confidence = Number(aceRow.confidence);
+  if (aceDecision === "HOLD" || confidence < PIPELINE_MIN_CONFIDENCE) {
+    return finish({
+      status: "hold",
+      rejectReason: confidence < PIPELINE_MIN_CONFIDENCE ? "CONFIDENCE_BELOW_70" : "ACE_HOLD",
+      orderSide: null,
+      fellBackToRule: false,
+      finalDecision: "HOLD",
+      confidence,
+      rationale: `ACE ${aceDecision} \uD655\uC2E0\uB3C4 ${confidence}% \u2192 \uC9C4\uC785 \uAE08\uC9C0`,
+      analysts: { taro_json: taro, diana_json: diana, nova_json: nova, vibe_json: vibe, bull_json: bull, bear_json: bear, bull2_json: bull2, ace_json: ace },
+      aceRow
+    });
+  }
+  const aceText = JSON.stringify(ace);
+  const risky = await ask("risky", ANALYST_BRIEF_SYSTEM, `\uACF5\uACA9\uC801 \uB9AC\uC2A4\uD06C \uC704\uC6D0: \uAE30\uD68C\uBE44\uC6A9 \uAD00\uC810\uC5D0\uC11C \uACC4\uD68D\uC774 \uACFC\uB3C4\uD558\uAC8C \uBC29\uC5B4\uC801\uC778\uC9C0 \uAC80\uD1A0\uD558\uB77C. ACE: ${aceText}
+\uCD9C\uB825 JSON: {"position":"risky","argument":"...","conditions":"..."}`);
+  const safe3 = await ask("safe", ANALYST_BRIEF_SYSTEM, `\uBCF4\uC218\uC801 \uB9AC\uC2A4\uD06C \uC704\uC6D0: \uCD5C\uC545 \uC2DC\uB098\uB9AC\uC624\xB7\uAF2C\uB9AC\uC704\uD5D8\xB7\uBE44\uC911 \uCD95\uC18C/\uC190\uC808 \uC0C1\uD5A5 \uC694\uAD6C\uB97C \uC81C\uC2DC\uD558\uB77C. ACE: ${aceText} RISKY: ${JSON.stringify(risky)}
+\uCD9C\uB825 JSON: {"position":"safe","argument":"...","conditions":"..."}`);
+  const neutral = await ask("neutral", ANALYST_BRIEF_SYSTEM, `\uC911\uB9BD \uB9AC\uC2A4\uD06C \uC704\uC6D0: \uC591\uCE21 \uC8FC\uC7A5\uC744 \uAC00\uB974\uACE0 \uC870\uAC74\uBD80 \uC2B9\uC778\uC548\uC744 \uC81C\uC2DC\uD558\uB77C. ACE: ${aceText} RISKY: ${JSON.stringify(risky)} SAFE: ${JSON.stringify(safe3)}
+\uCD9C\uB825 JSON: {"position":"neutral","argument":"...","conditions":"..."}`);
+  for (const row5 of [risky, safe3, neutral]) {
+    if (row5 != null && !validSchema("risk", row5)) schemaViolation = true;
+  }
+  if (schemaViolation) {
+    return finish({
+      status: "rejected_schema",
+      rejectReason: "RISK_SCHEMA_VIOLATION",
+      orderSide: null,
+      fellBackToRule: false,
+      finalDecision: aceDecision,
+      confidence,
+      analysts: { taro_json: taro, diana_json: diana, nova_json: nova, vibe_json: vibe, bull_json: bull, bear_json: bear, bull2_json: bull2, ace_json: ace, risky_json: risky, safe_json: safe3, neutral_json: neutral },
+      aceRow
+    });
+  }
+  const pm = await ask(
+    "pm",
+    ANALYST_BRIEF_SYSTEM,
+    `\uD3EC\uD2B8\uD3F4\uB9AC\uC624 \uB9E4\uB2C8\uC800: \uCD5C\uC885 \uC2B9\uC778(APPROVE)/\uC218\uC815\uC2B9\uC778(MODIFY)/\uAE30\uAC01(REJECT). ACE: ${aceText} \xB7 RISKY=${JSON.stringify(risky)} SAFE=${JSON.stringify(safe3)} NEUTRAL=${JSON.stringify(neutral)}
+\uCD9C\uB825 JSON: {"decision":"APPROVE|MODIFY|REJECT","rationale":"...","entry":\uC22B\uC790(\uC120\uD0DD),"stopLoss":\uC22B\uC790(\uC120\uD0DD),"takeProfit":\uC22B\uC790(\uC120\uD0DD)}`
+  );
+  if (!validSchema("pm", pm)) {
+    return finish({
+      status: "rejected_schema",
+      rejectReason: "PM_SCHEMA_VIOLATION",
+      orderSide: null,
+      fellBackToRule: false,
+      finalDecision: aceDecision,
+      confidence,
+      analysts: { taro_json: taro, diana_json: diana, nova_json: nova, vibe_json: vibe, bull_json: bull, bear_json: bear, bull2_json: bull2, ace_json: ace, risky_json: risky, safe_json: safe3, neutral_json: neutral, pm_json: pm },
+      aceRow
+    });
+  }
+  const pmRow = pm;
+  const pmDecisionRaw = String(pmRow.decision);
+  const rejected = pmDecisionRaw === "REJECT" || pmDecisionRaw === "\uAE30\uAC01";
+  const side2 = aceDecision === "BUY" ? "long" : "short";
+  return finish({
+    status: rejected ? "hold" : "signal",
+    rejectReason: rejected ? "PM_REJECTED" : null,
+    orderSide: rejected ? null : side2,
+    fellBackToRule: false,
+    finalDecision: aceDecision,
+    confidence,
+    rationale: String(pmRow.rationale ?? aceRow.rationale ?? ""),
+    entryPrice: Number(pmRow.entry ?? aceRow.entry),
+    stopLoss: Number(pmRow.stopLoss ?? aceRow.stopLoss),
+    takeProfit: Number(pmRow.takeProfit ?? aceRow.takeProfit),
+    invalidationLevel: finite50(Number(aceRow.invalidation)) ? Number(aceRow.invalidation) : null,
+    analysts: { taro_json: taro, diana_json: diana, nova_json: nova, vibe_json: vibe, bull_json: bull, bear_json: bear, bull2_json: bull2, ace_json: ace, risky_json: risky, safe_json: safe3, neutral_json: neutral, pm_json: pm }
+  });
+  function finish(input2) {
+    const completedMs = nowMs + 1;
+    const completedAt = new Date(completedMs).toISOString();
+    const analysts = input2.analysts ?? {};
+    const run = {
+      id: id5,
+      symbol: ctx.symbol,
+      created_at: createdAt,
+      taro_json: analysts.taro_json ?? null,
+      diana_json: analysts.diana_json ?? null,
+      nova_json: analysts.nova_json ?? null,
+      vibe_json: analysts.vibe_json ?? null,
+      bull_json: analysts.bull_json ?? null,
+      bear_json: analysts.bear_json ?? null,
+      bull2_json: analysts.bull2_json ?? null,
+      ace_json: analysts.ace_json ?? null,
+      risky_json: analysts.risky_json ?? null,
+      safe_json: analysts.safe_json ?? null,
+      neutral_json: analysts.neutral_json ?? null,
+      pm_json: analysts.pm_json ?? null,
+      final_decision: input2.finalDecision ?? "HOLD",
+      confidence: input2.confidence ?? null,
+      entry_price: input2.entryPrice ?? null,
+      stop_loss: input2.stopLoss ?? null,
+      take_profit: input2.takeProfit ?? null,
+      rationale: input2.rationale ?? input2.rejectReason ?? "",
+      status: input2.status,
+      completed_at: completedAt,
+      expires_at: new Date(completedMs + PIPELINE_SIGNAL_TTL_MS).toISOString(),
+      source: input2.fellBackToRule ? "rule_fallback" : "ai_pipeline",
+      invalidation_level: input2.invalidationLevel ?? null
+    };
+    const runs = readPipelineRuns();
+    runs.push(run);
+    writePipelineRuns(runs);
+    return {
+      run,
+      orderSide: input2.orderSide,
+      rejectReason: input2.rejectReason,
+      fellBackToRule: input2.fellBackToRule,
+      aiResponses,
+      aiFailures
+    };
+  }
+}
+function pipelineSignalFresh(run, nowMs) {
+  const expires = Date.parse(run.expires_at);
+  return Number.isFinite(expires) && nowMs <= expires;
+}
+
+// src/services/futures-web-grid-telegram.service.ts
+var WEB_GRID_TELEGRAM_CHAT_ID_FALLBACK = "-1004426070567";
+function resolveWebGridTelegramChatId(env = process.env) {
+  const raw = env.TELEGRAM_FUTURES_WEB_GRID_CHAT_ID?.trim() || env.FUTURES_WEB_GRID_CHAT_ID?.trim() || WEB_GRID_TELEGRAM_CHAT_ID_FALLBACK;
+  return raw || null;
+}
+function kstStamp(iso10) {
+  const ms = Date.parse(iso10);
+  if (!Number.isFinite(ms)) return iso10;
+  return new Date(ms + 9 * 60 * 6e4).toISOString().slice(0, 16).replace("T", " ");
+}
+function fmtPrice(value2) {
+  if (!Number.isFinite(value2)) return "\u2014";
+  return value2 >= 100 ? value2.toLocaleString("en-US", { maximumFractionDigits: 2 }) : value2.toFixed(6);
+}
+function formatWebGridPaperTradeMessage(event2, atIso) {
+  const sideLabel = event2.side === "long" ? "\uB871" : "\uC20F";
+  const actionLabel = event2.action === "open" ? "\uC9C4\uC785" : event2.action === "add" ? `\uCD94\uAC00\uCE78 \uC9C4\uC785(${event2.slot}\uCE78)` : "\uCCAD\uC0B0";
+  const lines = [
+    `[\uAC70\uBBF8\uC904 \uBAA8\uC758\uB9E4\uB9E4] ${event2.symbol} ${sideLabel} ${actionLabel}`,
+    `${kstStamp(atIso)} KST \xB7 \uAC00\uACA9 ${fmtPrice(event2.price)} \xB7 ${event2.leverage}\uBC30 \xB7 \uC218\uB7C9 ${event2.quantity} \xB7 \uC99D\uAC70\uAE08 ${event2.marginUsdt.toFixed(2)} USDT`
+  ];
+  if (event2.action === "close" && event2.pnlUsdt != null) {
+    lines.push(`\uACB0\uACFC ${event2.pnlUsdt >= 0 ? "+" : ""}${event2.pnlUsdt.toFixed(2)} USDT${event2.reason ? ` (${event2.reason})` : ""}`);
+  } else if (event2.reason) {
+    lines.push(`\uADFC\uAC70 ${event2.reason.slice(0, 120)}`);
+  }
+  lines.push("\uBAA8\uC758\uB9E4\uB9E4 \xB7 \uC2E4\uC8FC\uBB38 \uC5C6\uC74C \xB7 \uC8FC\uBB38 \uC9C0\uC2DC \uC544\uB2D8");
+  return lines.join("\n");
+}
+async function sendWebGridPaperTradeTelegram(events, input = {}) {
+  const env = input.env ?? process.env;
+  const paperEvents = events.filter((event2) => event2.mode === "paper");
+  if (paperEvents.length === 0) return { ok: true, sent: 0, skipped: "NO_EVENTS", failed: 0, error: null };
+  const token3 = env.TELEGRAM_BOT_TOKEN?.trim() ?? "";
+  if (!token3) return { ok: false, sent: 0, skipped: "TOKEN_MISSING", failed: paperEvents.length, error: "TELEGRAM_BOT_TOKEN_MISSING" };
+  const chatId = resolveWebGridTelegramChatId(env);
+  if (!chatId) return { ok: false, sent: 0, skipped: "CHAT_ID_MISSING", failed: paperEvents.length, error: "WEB_GRID_CHAT_ID_MISSING" };
+  const doFetch = input.fetchImpl ?? fetch;
+  const atIso = input.atIso ?? (/* @__PURE__ */ new Date()).toISOString();
+  let sent = 0;
+  let failed = 0;
+  let lastError = null;
+  for (const event2 of paperEvents) {
+    const text23 = formatWebGridPaperTradeMessage(event2, atIso);
+    try {
+      const response = await doFetch(`https://api.telegram.org/bot${token3}/sendMessage`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ chat_id: chatId, text: text23, disable_web_page_preview: true })
+      });
+      const payload2 = await response.json().catch(() => null);
+      if (response.ok && payload2?.ok) {
+        sent += 1;
+      } else {
+        failed += 1;
+        lastError = payload2?.description ?? `HTTP_${response.status}`;
+      }
+    } catch (error) {
+      failed += 1;
+      lastError = error instanceof Error ? error.message.slice(0, 160) : "NETWORK_ERROR";
+    }
+  }
+  return { ok: failed === 0, sent, skipped: null, failed, error: lastError };
+}
+
+// src/services/futures-web-grid-ai.service.ts
+var WEB_GRID_AI_DECISION_TTL_MS = 10 * 6e4;
+function asRecord6(value2) {
+  return value2 && typeof value2 === "object" && !Array.isArray(value2) ? value2 : null;
+}
+function parseJsonLoose2(text23) {
+  const trimmed = text23.trim().replace(/^```(?:json)?/i, "").replace(/```$/i, "").trim();
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+  }
+  const start = trimmed.indexOf("{");
+  const end = trimmed.lastIndexOf("}");
+  if (start >= 0 && end > start) {
+    try {
+      return JSON.parse(trimmed.slice(start, end + 1));
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+function attemptFetch(fetchImpl, url, headers, body, timeoutMs) {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer2 = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  return (async () => {
+    try {
+      const response = await fetchImpl(url, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body: JSON.stringify(body),
+        signal: controller.signal
+      });
+      if (response.status === 429) return { ok: false, error: "RATE_LIMITED" };
+      if (!response.ok) return { ok: false, error: `HTTP_${response.status}` };
+      return { ok: true, json: await response.json() };
+    } catch {
+      return { ok: false, error: timedOut ? "TIMEOUT" : "NETWORK_ERROR" };
+    } finally {
+      clearTimeout(timer2);
+    }
+  })();
+}
+function extractText(provider, json) {
+  const payload2 = asRecord6(json);
+  if (!payload2) return "";
+  if (provider === "gemini") {
+    const candidates = Array.isArray(payload2.candidates) ? payload2.candidates : [];
+    const content = asRecord6(asRecord6(candidates[0])?.content);
+    const parts = Array.isArray(content?.parts) ? content.parts : [];
+    return parts.map((part) => String(asRecord6(part)?.text ?? "")).join("");
+  }
+  const choices = Array.isArray(payload2.choices) ? payload2.choices : [];
+  const message = asRecord6(asRecord6(choices[0])?.message);
+  return typeof message?.content === "string" ? message.content : "";
+}
+async function callWebGridAi(input) {
+  const env = input.env ?? process.env;
+  const fetchImpl = input.fetchImpl ?? fetch;
+  const timeoutMs = input.timeoutMs ?? 9e3;
+  const maxTokens = 400;
+  const errors = [];
+  const openRouterKey = env.OPENROUTER_API_KEY?.trim() ?? "";
+  const openRouterModel = env.OPENROUTER_MODEL?.trim() || "nvidia/nemotron-3.5-super-vl:free";
+  if (openRouterKey) {
+    const res = await attemptFetch(
+      fetchImpl,
+      "https://openrouter.ai/api/v1/chat/completions",
+      { authorization: `Bearer ${openRouterKey}` },
+      {
+        model: openRouterModel,
+        temperature: 0.2,
+        max_tokens: maxTokens,
+        messages: [{ role: "system", content: input.system }, { role: "user", content: input.user }]
+      },
+      timeoutMs
+    );
+    if (res.ok) {
+      const text23 = extractText("openrouter", res.json);
+      if (text23.trim()) return { ok: true, text: text23, provider: `openrouter:${openRouterModel}` };
+      errors.push("openrouter:EMPTY");
+    } else errors.push(`openrouter:${res.error}`);
+  }
+  const groqKey = env.GROQ_API_KEY?.trim() ?? "";
+  const groqModel = env.GROQ_MODEL?.trim() || "qwen/qwen3.8-27b";
+  if (groqKey) {
+    const res = await attemptFetch(
+      fetchImpl,
+      "https://api.groq.com/openai/v1/chat/completions",
+      { authorization: `Bearer ${groqKey}` },
+      {
+        model: groqModel,
+        temperature: 0.2,
+        max_tokens: maxTokens,
+        response_format: { type: "json_object" },
+        messages: [{ role: "system", content: input.system }, { role: "user", content: input.user }]
+      },
+      timeoutMs
+    );
+    if (res.ok) {
+      const text23 = extractText("groq", res.json);
+      if (text23.trim()) return { ok: true, text: text23, provider: `groq:${groqModel}` };
+      errors.push("groq:EMPTY");
+    } else errors.push(`groq:${res.error}`);
+  }
+  const geminiKey = env.GEMINI_API_KEY?.trim() ?? "";
+  const geminiModel = env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
+  if (geminiKey) {
+    const res = await attemptFetch(
+      fetchImpl,
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent`,
+      { "x-goog-api-key": geminiKey },
+      {
+        systemInstruction: { parts: [{ text: input.system }] },
+        contents: [{ role: "user", parts: [{ text: input.user }] }],
+        generationConfig: { maxOutputTokens: maxTokens, temperature: 0.2, responseMimeType: "application/json" }
+      },
+      timeoutMs
+    );
+    if (res.ok) {
+      const text23 = extractText("gemini", res.json);
+      if (text23.trim()) return { ok: true, text: text23, provider: `gemini:${geminiModel}` };
+      errors.push("gemini:EMPTY");
+    } else errors.push(`gemini:${res.error}`);
+  }
+  return { ok: false, error: errors.length > 0 ? errors.join(",") : "AI_KEYS_NOT_CONFIGURED" };
+}
+function parseWebGridAiDecision(text23) {
+  const parsed = asRecord6(parseJsonLoose2(text23));
+  if (!parsed) return null;
+  const sideRaw = String(parsed.side ?? "").toLowerCase();
+  const side2 = sideRaw === "long" || sideRaw === "buy" ? "long" : sideRaw === "short" || sideRaw === "sell" ? "short" : null;
+  if (!side2) return null;
+  const actionRaw = String(parsed.action ?? "").toUpperCase();
+  const action = actionRaw === "ADD" || actionRaw === "HOLD" || actionRaw === "CLOSE" ? actionRaw : null;
+  if (!action) return null;
+  const confidence = Number(parsed.confidence);
+  if (!Number.isFinite(confidence) || confidence < 0 || confidence > 100) return null;
+  const reason = String(parsed.reason ?? "").slice(0, 200);
+  return { side: side2, action, confidence, reason };
+}
+function isWebGridAiDecisionFresh(decision, nowMs) {
+  return Boolean(decision && nowMs - decision.atMs <= WEB_GRID_AI_DECISION_TTL_MS && decision.atMs <= nowMs + 6e4);
+}
+var AI_SYSTEM = [
+  "\uB108\uB294 \uCF54\uC778\uC120\uBB3C \uC790\uB3D9\uB9E4\uB9E4 \uD3EC\uC9C0\uC158 \uAD00\uB9AC\uC790\uB2E4. \uACFC\uC7A5 \uC5C6\uC774 \uC8FC\uC5B4\uC9C4 \uC218\uCE58\uB9CC \uADFC\uAC70\uB85C \uD310\uB2E8\uD55C\uB2E4.",
+  "\uADDC\uCE59: \uD655\uC2E0\uC774 \uC5C6\uC73C\uBA74 HOLD. \uCD94\uAC00\uCE78(ADD)\uC740 \uCD94\uC138\uAC00 \uC720\uC9C0\uB418\uACE0 \uD604\uC7AC\uAC00\uAC00 \uD3C9\uB2E8\uBCF4\uB2E4 \uBD88\uB9AC\uD55C \uC704\uCE58\uC77C \uB54C\uB9CC.",
+  "\uCD94\uC138\uAC00 \uD6FC\uC190\uB410\uAC70\uB098 \uBC18\uB300 \uBC29\uD5A5 \uADFC\uAC70\uAC00 \uB69C\uB837\uD558\uBA74 CLOSE. confidence\uB294 0~100 \uC815\uC218.",
+  '\uCD9C\uB825\uC740 JSON \uD558\uB098\uB9CC: {"side":"long|short","action":"ADD|HOLD|CLOSE","confidence":0~100,"reason":"\uD55C\uAD6D\uC5B4 \uD55C \uC904"}'
+].join("\n");
+async function decideWebGridPositionWithAi(input) {
+  const p = input.position;
+  const recent = (input.recentCandles ?? []).slice(-8).map((c) => c.close.toFixed(4)).join(" \u2192 ");
+  const user = [
+    `\uC885\uBAA9 ${input.symbol} \xB7 \uD604\uC7AC\uAC00 ${p.price} \xB7 \uD3EC\uC9C0\uC158 ${p.side} \xD7${p.leverage}\uBC30 \xB7 \uD3C9\uB2E8 ${p.averageEntryPrice.toFixed(4)}`,
+    `\uC99D\uAC70\uAE08 \uC190\uC775 ${p.pnlPercent.toFixed(2)}% \xB7 \uCE78 ${p.slots}/${p.maxSlots} \xB7 \uBCF4\uC720 ${p.ageMinutes}\uBD84`,
+    `ATR% ${input.atrPct ?? "\u2014"} \xB7 24h \uBCC0\uB3D9 ${input.change24hPct ?? "\u2014"}% \xB7 EMA20 ${input.indicators.ema20 ?? "\u2014"} \xB7 EMA60 ${input.indicators.ema60 ?? "\u2014"} \xB7 RSI14 ${input.indicators.rsi14 ?? "\u2014"} \xB7 MACD\uD788\uC2A4\uD1A0 ${input.indicators.macdHistogram ?? "\u2014"} \xB7 \uCD94\uC138 ${input.indicators.trend ?? "\u2014"}`,
+    recent ? `\uCD5C\uADFC \uC885\uAC00 \uD750\uB984 ${recent}` : "",
+    "\uC774 \uD3EC\uC9C0\uC158\uC744 \uC9C0\uAE08 \uC5B4\uB5BB\uAC8C \uAD00\uB9AC\uD560\uC9C0 JSON\uC73C\uB85C \uB2F5\uD558\uB77C."
+  ].filter(Boolean).join("\n");
+  const result2 = await callWebGridAi({ system: AI_SYSTEM, user, env: input.env, fetchImpl: input.fetchImpl });
+  if (!result2.ok) return null;
+  const parsed = parseWebGridAiDecision(result2.text);
+  if (!parsed) return null;
+  return { ...parsed, atMs: input.nowMs, source: result2.provider };
+}
+
+// src/services/futures-web-grid-runtime.service.ts
+function finite51(value2) {
+  return typeof value2 === "number" && Number.isFinite(value2);
+}
+function webGridConfigFromEnv(env = process.env) {
+  const num2 = (key3, fallback) => {
+    const raw = env[key3];
+    if (raw == null || raw.trim() === "") return fallback;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+  };
+  return {
+    ...DEFAULT_WEB_GRID_CONFIG,
+    symbol: env.FUTURES_WEB_GRID_SYMBOL?.trim() || DEFAULT_WEB_GRID_CONFIG.symbol,
+    capitalUsdt: num2("FUTURES_WEB_GRID_CAPITAL_USDT", DEFAULT_WEB_GRID_CONFIG.capitalUsdt),
+    maxPositions: Math.max(1, Math.round(num2("FUTURES_WEB_GRID_MAX_POSITIONS", DEFAULT_WEB_GRID_CONFIG.maxPositions)))
+  };
+}
+function webGridRuleSignal(candles) {
+  const closed = candles.slice(0, -1).slice(-120);
+  if (closed.length < 60) return null;
+  const closes = closed.map((candle) => candle.close);
+  const ema4 = (period) => {
+    const k = 2 / (period + 1);
+    let value2 = closes[0];
+    for (let i = 1; i < closes.length; i += 1) value2 = closes[i] * k + value2 * (1 - k);
+    return value2;
+  };
+  const ema20 = ema4(20);
+  const ema60 = ema4(60);
+  let gains = 0;
+  let losses = 0;
+  for (let i = closes.length - 14; i < closes.length; i += 1) {
+    const change = closes[i] - closes[i - 1];
+    if (change >= 0) gains += change;
+    else losses -= change;
+  }
+  const rs = losses === 0 ? Number.POSITIVE_INFINITY : gains / losses;
+  const rsi5 = losses === 0 ? 100 : 100 - 100 / (1 + rs);
+  if (ema20 > ema60 && rsi5 < 70) return { side: "long", reason: `EMA20>EMA60 \xB7 RSI ${rsi5.toFixed(1)}` };
+  if (ema20 < ema60 && rsi5 > 30) return { side: "short", reason: `EMA20<EMA60 \xB7 RSI ${rsi5.toFixed(1)}` };
+  return null;
+}
+function atrPercentFromCandles(candles, period = 14) {
+  const closed = candles.slice(0, -1);
+  if (closed.length < period + 1) return null;
+  const recent = closed.slice(-period - 1);
+  let sum = 0;
+  for (let i = 1; i < recent.length; i += 1) {
+    const prevClose = recent[i - 1].close;
+    const tr = Math.max(
+      recent[i].high - recent[i].low,
+      Math.abs(recent[i].high - prevClose),
+      Math.abs(recent[i].low - prevClose)
+    );
+    sum += tr;
+  }
+  const atr6 = sum / period;
+  const lastClose = recent[recent.length - 1].close;
+  if (!(lastClose > 0) || !(atr6 > 0)) return null;
+  return atr6 / lastClose * 100;
+}
+var BITGET_BASE7 = "https://api.bitget.com";
+async function readBitgetWebGridMarket(symbol2, fetchImpl = fetch) {
+  const response = await fetchImpl(
+    `${BITGET_BASE7}/api/v2/mix/market/candles?symbol=${encodeURIComponent(symbol2)}&productType=USDT-FUTURES&granularity=5m&limit=200`
+  );
+  if (!response.ok) return null;
+  const body = await response.json();
+  if (!Array.isArray(body.data)) return null;
+  const candles = [];
+  for (const row5 of body.data) {
+    if (!Array.isArray(row5) || row5.length < 6) continue;
+    const openTimeMs = Number(row5[0]);
+    const open17 = Number(row5[1]);
+    const high = Number(row5[2]);
+    const low = Number(row5[3]);
+    const close = Number(row5[4]);
+    const volume = Number(row5[5]);
+    if (![openTimeMs, open17, high, low, close].every((value2) => Number.isFinite(value2))) continue;
+    candles.push({ openTimeMs, open: open17, high, low, close, volume: Number.isFinite(volume) ? volume : 0 });
+  }
+  if (candles.length === 0) return null;
+  candles.sort((a, b) => a.openTimeMs - b.openTimeMs);
+  const price = candles[candles.length - 1].close;
+  const dayAgoIndex = candles.findIndex((candle) => candle.openTimeMs >= candles[candles.length - 1].openTimeMs - 24 * 60 * 6e4);
+  const base3 = dayAgoIndex >= 0 ? candles[dayAgoIndex].open : candles[0].open;
+  const change24hPct = base3 > 0 ? (price - base3) / base3 * 100 : null;
+  return {
+    symbol: symbol2,
+    price,
+    atrPct: atrPercentFromCandles(candles),
+    change24hPct,
+    candles
+  };
+}
+function bitgetSignedHeaders(apiKey, apiSecret, passphrase, method, requestPath, body) {
+  const timestamp8 = String(Date.now());
+  const prehash = `${timestamp8}${method}${requestPath}${body}`;
+  const sign = createHmac5("sha256", apiSecret).update(prehash).digest("base64");
+  return {
+    "ACCESS-KEY": apiKey,
+    "ACCESS-SIGN": sign,
+    "ACCESS-TIMESTAMP": timestamp8,
+    "ACCESS-PASSPHRASE": passphrase,
+    "Content-Type": "application/json",
+    locale: "en-US"
+  };
+}
+function createBitgetWebGridExecutor(input) {
+  const fetchImpl = input.fetchImpl ?? fetch;
+  const maxLeverage = input.maxLeverage && input.maxLeverage > 0 ? input.maxLeverage : 50;
+  return async (order) => {
+    if (!Number.isFinite(order.leverage) || order.leverage > maxLeverage) {
+      return { ok: false, error: `LEVERAGE_LIMIT:${maxLeverage}` };
+    }
+    if (order.action !== "close") {
+      const levPath = "/api/v2/mix/account/set-leverage";
+      const levBody = JSON.stringify({
+        symbol: order.symbol,
+        productType: "USDT-FUTURES",
+        marginCoin: "USDT",
+        leverage: String(order.leverage)
+      });
+      try {
+        const levResponse = await fetchImpl(`${BITGET_BASE7}${levPath}`, {
+          method: "POST",
+          headers: bitgetSignedHeaders(input.apiKey, input.apiSecret, input.passphrase, "POST", levPath, levBody),
+          body: levBody
+        });
+        const levPayload = await levResponse.json();
+        if (levPayload.code !== "00000") {
+          return { ok: false, error: `SET_LEVERAGE_FAILED:${levPayload.code ?? "UNKNOWN"}:${levPayload.msg ?? ""}`.slice(0, 160) };
+        }
+      } catch (error) {
+        return { ok: false, error: `SET_LEVERAGE_FAILED:${error instanceof Error ? error.message.slice(0, 120) : "NETWORK_ERROR"}` };
+      }
+    }
+    const requestPath = "/api/v2/mix/order/place-order";
+    const tradeSide = order.side === "long" ? order.action === "close" ? "sell" : "buy" : order.action === "close" ? "buy" : "sell";
+    const body = JSON.stringify({
+      symbol: order.symbol,
+      productType: "USDT-FUTURES",
+      marginMode: "isolated",
+      marginCoin: "USDT",
+      size: String(order.quantity),
+      price: "",
+      side: tradeSide,
+      orderType: "market",
+      // one_way_mode 기준: 포지션 방향을 side로 표현한다(양방향 모드에서는 holdSide 사용).
+      reduceOnly: order.reduceOnly ? "YES" : "NO",
+      clientOid: `webgrid-${Date.now()}-${Math.floor(Math.random() * 1e6)}`
+    });
+    try {
+      const response = await fetchImpl(`${BITGET_BASE7}${requestPath}`, {
+        method: "POST",
+        headers: bitgetSignedHeaders(input.apiKey, input.apiSecret, input.passphrase, "POST", requestPath, body),
+        body
+      });
+      const payload2 = await response.json();
+      if (payload2.code === "00000") return { ok: true, orderId: payload2.data?.orderId ?? null };
+      return { ok: false, error: `${payload2.code ?? "UNKNOWN"}:${payload2.msg ?? ""}`.slice(0, 160) };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message.slice(0, 160) : "NETWORK_ERROR" };
+    }
+  };
+}
+function liveExecutorFromEnv(env = process.env) {
+  if (env.FUTURES_WEB_GRID_LIVE === "false") return { executor: null, reason: "LIVE_DISABLED_BY_SWITCH" };
+  if (env.FUTURES_WEB_GRID_LIVE !== "true") return { executor: null, reason: "LIVE_NOT_APPROVED" };
+  if (env.BITGET_FUTURES_LIVE_ORDER_ENABLED !== "true") return { executor: null, reason: "FUTURES_LIVE_ORDER_DISABLED" };
+  const apiKey = env.BITGET_API_KEY?.trim();
+  const apiSecret = (env.BITGET_API_SECRET ?? env.BITGET_SECRET_KEY)?.trim();
+  const passphrase = (env.BITGET_API_PASSPHRASE ?? env.BITGET_PASSPHRASE)?.trim();
+  if (!apiKey || !apiSecret || !passphrase) return { executor: null, reason: "BITGET_CREDENTIALS_NOT_CONFIGURED" };
+  const parsedMax = Number(env.FUTURES_LIVE_MAX_LEVERAGE);
+  const maxLeverage = Number.isFinite(parsedMax) && parsedMax > 0 ? Math.min(parsedMax, 50) : 50;
+  return { executor: createBitgetWebGridExecutor({ apiKey, apiSecret, passphrase, maxLeverage }), reason: null };
+}
+function tradesToday(trades, day) {
+  const startMs = Date.parse(`${day}T00:00:00+09:00`);
+  return trades.filter((trade) => Date.parse(trade.at) >= startMs).length;
+}
+function riskFor(tables, mode, nowMs, capitalUsdt) {
+  const base3 = tables?.[mode];
+  if (!base3) return emptyRiskState(nowMs, capitalUsdt, kstDayKey2(nowMs));
+  return rollRiskDay(base3, nowMs, capitalUsdt);
+}
+function summarizePositions(positions, price, risk, trades, nowMs) {
+  const open17 = positions.filter((row5) => row5.status === "open");
+  const usedMargin = open17.reduce((sum, row5) => sum + row5.marginUsdt, 0);
+  const unrealized = open17.reduce((sum, row5) => sum + (positionMarginPnlUsdt(row5, price) ?? 0), 0);
+  return {
+    equityUsdt: risk.dayStartEquityUsdt + risk.realizedPnlTodayUsdt + unrealized,
+    usedMarginUsdt: usedMargin,
+    openPositions: open17.length,
+    unrealizedPnlUsdt: unrealized
+  };
+}
+async function runFuturesWebGridTick(input) {
+  const nowMs = input.nowMs ?? Date.now();
+  const config = input.config ?? webGridConfigFromEnv();
+  const dir = input.dataDir ?? webGridDataDir();
+  const readMarket = input.readMarket ?? ((symbol2) => readBitgetWebGridMarket(symbol2));
+  const market = await readMarket(config.symbol).catch(() => null);
+  const at = new Date(nowMs).toISOString();
+  const actions = [];
+  const events = [];
+  const engineState = readEngineState(dir);
+  const entriesHalted = engineState.paused;
+  const aiFresh = input.aiManage && isWebGridAiDecisionFresh(input.aiManage, nowMs) ? input.aiManage : null;
+  const tradesByMode = {
+    paper: readTrades("paper", dir),
+    live: readTrades("live", dir)
+  };
+  const riskTables = readRiskTables(dir) ?? {
+    paper: emptyRiskState(nowMs, config.capitalUsdt, kstDayKey2(nowMs)),
+    live: emptyRiskState(nowMs, config.capitalUsdt, kstDayKey2(nowMs))
+  };
+  const risk = {
+    paper: riskFor(riskTables, "paper", nowMs, config.capitalUsdt),
+    live: riskFor(riskTables, "live", nowMs, config.capitalUsdt)
+  };
+  const positionsByMode = {
+    paper: readPositions("paper", dir),
+    live: readPositions("live", dir)
+  };
+  if (!market || !finite51(market.price) || market.price <= 0) {
+    const summaries2 = ["paper", "live"].map((mode) => ({
+      equityUsdt: risk[mode].dayStartEquityUsdt + risk[mode].realizedPnlTodayUsdt,
+      usedMarginUsdt: positionsByMode[mode].filter((row5) => row5.status === "open").reduce((sum, row5) => sum + row5.marginUsdt, 0),
+      openPositions: positionsByMode[mode].filter((row5) => row5.status === "open").length,
+      realizedPnlTodayUsdt: risk[mode].realizedPnlTodayUsdt,
+      consecutiveLosses: risk[mode].consecutiveLosses,
+      cooldownUntil: risk[mode].cooldownUntil,
+      tradesToday: tradesToday(tradesByMode[mode], risk[mode].day)
+    }));
+    return {
+      at,
+      status: "NO_PRICE",
+      events,
+      signal: null,
+      pipeline: null,
+      leverage: null,
+      actions,
+      paper: summaries2[0],
+      live: { ...summaries2[1], liveEnabled: Boolean(input.liveExecutor), liveBlockReason: input.liveBlockReason ?? null }
+    };
+  }
+  const price = market.price;
+  const executedModes = /* @__PURE__ */ new Set();
+  for (const mode of ["paper", "live"]) {
+    const positions = positionsByMode[mode];
+    const executor = mode === "live" ? input.liveExecutor ?? null : null;
+    if (mode === "live" && !executor) {
+      if (input.liveBlockReason) actions.push(`live:blocked:${input.liveBlockReason}`);
+      continue;
+    }
+    for (const position of positions) {
+      if (position.status !== "open") continue;
+      const verdict = evaluateExit({ position, price, nowMs, config });
+      let exitReason = verdict.exit ? verdict.reason : null;
+      if (!exitReason && aiFresh && aiFresh.confidence >= 70) {
+        if (position.side !== aiFresh.side) exitReason = "ai_reversal";
+        else if (aiFresh.action === "CLOSE") exitReason = "ai_close";
+      }
+      if (!exitReason) continue;
+      if (mode === "live" && executor) {
+        const result2 = await executor({
+          symbol: position.symbol,
+          side: position.side,
+          action: "close",
+          quantity: position.quantity,
+          leverage: position.leverage,
+          reduceOnly: true
+        });
+        if (!result2.ok) {
+          actions.push(`live:close_failed:${position.id}:${result2.error ?? "UNKNOWN"}`);
+          continue;
+        }
+      }
+      const pnl = realizedPnlUsdt({ position, exitPrice: price, config });
+      position.status = "closed";
+      if (pnl != null) {
+        risk[mode] = registerTradeOutcome({ risk: risk[mode], pnlUsdt: pnl, nowMs, config });
+      }
+      const trade = {
+        id: `${position.id}-close-${nowMs}`,
+        at,
+        mode,
+        symbol: position.symbol,
+        side: position.side,
+        action: "close",
+        price,
+        quantity: position.quantity,
+        marginUsdt: position.marginUsdt,
+        leverage: position.leverage,
+        slot: position.entries.length,
+        reason: exitReason,
+        pnlUsdt: pnl
+      };
+      tradesByMode[mode].push(trade);
+      appendTrade(trade, dir);
+      events.push({
+        mode,
+        action: "close",
+        symbol: position.symbol,
+        side: position.side,
+        price,
+        quantity: position.quantity,
+        marginUsdt: position.marginUsdt,
+        leverage: position.leverage,
+        slot: position.entries.length,
+        reason: exitReason,
+        pnlUsdt: pnl
+      });
+      actions.push(`${mode}:close:${exitReason}:${pnl == null ? "\u2014" : `${pnl.toFixed(2)}USDT`}`);
+    }
+    for (const position of positions) {
+      if (position.status !== "open") continue;
+      if (entriesHalted) continue;
+      if (!aiFresh || aiFresh.side !== position.side || aiFresh.action !== "ADD" || aiFresh.confidence < 70) continue;
+      const add8 = evaluateGridAdd({ position, price, nowMs, config });
+      if (!add8.add || add8.marginUsdt == null || add8.quantity == null) continue;
+      if (mode === "live" && executor) {
+        const result2 = await executor({
+          symbol: position.symbol,
+          side: position.side,
+          action: "add",
+          quantity: add8.quantity,
+          leverage: position.leverage,
+          reduceOnly: false
+        });
+        if (!result2.ok) {
+          actions.push(`live:add_failed:${position.id}:${result2.error ?? "UNKNOWN"}`);
+          continue;
+        }
+      }
+      const updated = applyGridAdd({ position, price, marginUsdt: add8.marginUsdt, quantity: add8.quantity, nowMs });
+      Object.assign(position, updated);
+      const trade = {
+        id: `${position.id}-add-${updated.entries.length}-${nowMs}`,
+        at,
+        mode,
+        symbol: position.symbol,
+        side: position.side,
+        action: "add",
+        price,
+        quantity: add8.quantity,
+        marginUsdt: add8.marginUsdt,
+        leverage: position.leverage,
+        slot: updated.entries.length,
+        reason: `AI_GRID_ADD:${aiFresh.confidence}`,
+        pnlUsdt: null
+      };
+      tradesByMode[mode].push(trade);
+      appendTrade(trade, dir);
+      events.push({
+        mode,
+        action: "add",
+        symbol: position.symbol,
+        side: position.side,
+        price,
+        quantity: add8.quantity,
+        marginUsdt: add8.marginUsdt,
+        leverage: position.leverage,
+        slot: updated.entries.length,
+        reason: `AI_GRID_ADD:${aiFresh.confidence}`,
+        pnlUsdt: null
+      });
+      if (mode === "paper") executedModes.add(mode);
+      actions.push(`${mode}:add:${updated.entries.length}/${config.maxSlots}@${price}`);
+    }
+    const openCount = positions.filter((row5) => row5.status === "open").length;
+    const pipelineFresh = input.pipelineSignal && input.pipelineSignal.pipelineStatus === "signal" && input.pipelineSignal.source !== "pipeline:rule_fallback" && nowMs - input.pipelineSignal.atMs <= 5 * 6e4 ? input.pipelineSignal : null;
+    const signal = pipelineFresh ? { side: pipelineFresh.side, reason: `${pipelineFresh.source} (${pipelineFresh.decision} ${pipelineFresh.confidence ?? "\u2014"}%)`, signalAtMs: pipelineFresh.atMs, signalId: pipelineFresh.signalId } : null;
+    const leverage = leverageForVolatility(market.atrPct, config);
+    if (entriesHalted) {
+      if (mode === "paper") actions.push(`paper:entries_halted:${engineState.emergencyStoppedAt ? "EMERGENCY_STOP" : "PAUSED"}`);
+    } else if (signal && leverage != null && openCount < config.maxPositions) {
+      const symbolOpen = positions.some((row5) => row5.symbol === config.symbol && row5.status === "open");
+      if (!symbolOpen) {
+        const margins = slotMargins(config);
+        const summary2 = summarizePositions(positions, price, risk[mode], tradesByMode[mode], nowMs);
+        const gate = evaluateEntryRisk({
+          config,
+          risk: risk[mode],
+          nowMs,
+          side: signal.side,
+          equityUsdt: summary2.equityUsdt,
+          usedMarginUsdt: summary2.usedMarginUsdt,
+          openPositions: openCount,
+          newMarginUsdt: margins[0],
+          signalAt: new Date(signal.signalAtMs).toISOString(),
+          btcChange24hPct: market.change24hPct
+        });
+        if (gate.allowed) {
+          const opened = openGridPosition({
+            mode,
+            symbol: config.symbol,
+            side: signal.side,
+            price,
+            leverage,
+            config,
+            nowMs,
+            signalId: signal.signalId,
+            signalAt: new Date(signal.signalAtMs).toISOString()
+          });
+          if (opened.position) {
+            let liveOk = true;
+            if (mode === "live") {
+              if (!executor) {
+                liveOk = false;
+              } else {
+                const result2 = await executor({
+                  symbol: config.symbol,
+                  side: signal.side,
+                  action: "open",
+                  quantity: opened.position.quantity,
+                  leverage,
+                  reduceOnly: false
+                });
+                if (!result2.ok) {
+                  liveOk = false;
+                  actions.push(`live:open_failed:${result2.error ?? "UNKNOWN"}`);
+                }
+              }
+            }
+            if (liveOk) {
+              positions.push(opened.position);
+              const trade = {
+                id: `${opened.position.id}-open`,
+                at,
+                mode,
+                symbol: config.symbol,
+                side: signal.side,
+                action: "open",
+                price,
+                quantity: opened.position.quantity,
+                marginUsdt: opened.position.marginUsdt,
+                leverage,
+                slot: 1,
+                reason: `SIGNAL:${signal.reason}`,
+                pnlUsdt: null
+              };
+              tradesByMode[mode].push(trade);
+              appendTrade(trade, dir);
+              events.push({
+                mode,
+                action: "open",
+                symbol: config.symbol,
+                side: signal.side,
+                price,
+                quantity: opened.position.quantity,
+                marginUsdt: opened.position.marginUsdt,
+                leverage,
+                slot: 1,
+                reason: signal.reason,
+                pnlUsdt: null
+              });
+              actions.push(`${mode}:open:${signal.side}@${price} x${leverage}`);
+            }
+          } else if (opened.reason) {
+            actions.push(`${mode}:open_blocked:${opened.reason}`);
+          }
+        } else if (mode === "paper") {
+          actions.push(`paper:entry_blocked:${gate.reasons.join(",")}`);
+        }
+      }
+    }
+  }
+  writePositions("paper", positionsByMode.paper, dir);
+  writePositions("live", positionsByMode.live, dir);
+  writeRiskTables({ paper: risk.paper, live: risk.live }, dir);
+  const gridRows = [];
+  for (const mode of ["paper", "live"]) {
+    const openPosition = positionsByMode[mode].find((row5) => row5.status === "open" && row5.symbol === config.symbol);
+    gridRows.push({
+      mode,
+      symbol: config.symbol,
+      slots: openPosition ? openPosition.entries.length : 0,
+      maxSlots: config.maxSlots,
+      averageEntryPrice: openPosition?.averageEntryPrice ?? null,
+      lastEntryAt: openPosition?.lastEntryAt ?? null,
+      updatedAt: at
+    });
+  }
+  writeSpiderGridState(gridRows, dir);
+  const summaries = ["paper", "live"].map((mode) => {
+    const summary2 = summarizePositions(positionsByMode[mode], price, risk[mode], tradesByMode[mode], nowMs);
+    return {
+      equityUsdt: summary2.equityUsdt,
+      usedMarginUsdt: summary2.usedMarginUsdt,
+      openPositions: summary2.openPositions,
+      realizedPnlTodayUsdt: risk[mode].realizedPnlTodayUsdt,
+      consecutiveLosses: risk[mode].consecutiveLosses,
+      cooldownUntil: risk[mode].cooldownUntil,
+      tradesToday: tradesToday(tradesByMode[mode], risk[mode].day)
+    };
+  });
+  const finalPipelineFresh = input.pipelineSignal && nowMs - input.pipelineSignal.atMs <= 5 * 6e4 ? input.pipelineSignal : null;
+  const finalRule = webGridRuleSignal(market.candles);
+  return {
+    at,
+    status: "OK",
+    events,
+    signal: finalPipelineFresh ? { side: finalPipelineFresh.side, source: finalPipelineFresh.source, ageMinutes: Math.max(0, Math.round((nowMs - finalPipelineFresh.atMs) / 6e4)) } : finalRule ? { side: finalRule.side, source: "rule:EMA20/60+RSI14", ageMinutes: 0 } : null,
+    pipeline: input.pipelineSignal ? { id: input.pipelineSignal.signalId, decision: input.pipelineSignal.decision, confidence: input.pipelineSignal.confidence, status: input.pipelineSignal.pipelineStatus, source: input.pipelineSignal.source } : null,
+    leverage: leverageForVolatility(market.atrPct, config),
+    actions,
+    paper: summaries[0],
+    live: { ...summaries[1], liveEnabled: Boolean(input.liveExecutor), liveBlockReason: input.liveBlockReason ?? null }
+  };
+}
+function readWebGridStatus(input = {}) {
+  const config = input.config ?? webGridConfigFromEnv();
+  const dir = input.dataDir ?? webGridDataDir();
+  const nowMs = input.nowMs ?? Date.now();
+  const riskTables = readRiskTables(dir);
+  const price = finite51(input.price) ? input.price : null;
+  const allRuns = readPipelineRuns(dir);
+  const pipeline = allRuns.length > 0 ? allRuns[allRuns.length - 1] : null;
+  const modes = {};
+  for (const mode of ["paper", "live"]) {
+    const positions = readPositions(mode, dir);
+    const open17 = positions.filter((row5) => row5.status === "open");
+    const risk = riskFor(riskTables, mode, nowMs, config.capitalUsdt);
+    const trades = readTrades(mode, dir);
+    const summary2 = summarizePositions(positions, price ?? 0, risk, trades, nowMs);
+    modes[mode] = {
+      summary: {
+        equityUsdt: summary2.equityUsdt,
+        usedMarginUsdt: summary2.usedMarginUsdt,
+        openPositions: summary2.openPositions,
+        realizedPnlTodayUsdt: risk.realizedPnlTodayUsdt,
+        consecutiveLosses: risk.consecutiveLosses,
+        cooldownUntil: risk.cooldownUntil,
+        tradesToday: tradesToday(trades, risk.day),
+        marginRatioPercent: marginRatioPercent(summary2.usedMarginUsdt, summary2.equityUsdt),
+        unrealizedPnlUsdt: summary2.unrealizedPnlUsdt
+      },
+      positions: open17.map((position) => {
+        const prices = exitPrices(position, config);
+        return {
+          id: position.id,
+          symbol: position.symbol,
+          side: position.side,
+          leverage: position.leverage,
+          averageEntryPrice: position.averageEntryPrice,
+          quantity: position.quantity,
+          marginUsdt: position.marginUsdt,
+          slots: position.entries.length,
+          maxSlots: config.maxSlots,
+          pnlPercent: price == null ? null : positionMarginPnlPercent(position, price),
+          pnlUsdt: price == null ? null : positionMarginPnlUsdt(position, price),
+          liquidationPrice: estimateLiquidationPrice(position, config),
+          takeProfitPrice: prices.takeProfitPrice,
+          stopLossPrice: prices.stopLossPrice,
+          minutesToTimeStop: minutesUntilTimeStop(position, nowMs),
+          timeStopAt: position.timeStopAt,
+          openedAt: position.openedAt,
+          lastEntryAt: position.lastEntryAt
+        };
+      })
+    };
+  }
+  return {
+    at: new Date(nowMs).toISOString(),
+    config: {
+      symbol: config.symbol,
+      capitalUsdt: config.capitalUsdt,
+      maxPositions: config.maxPositions,
+      maxSlots: config.maxSlots,
+      leverageMin: config.leverageMin,
+      leverageMax: config.leverageMax,
+      tpMarginPct: config.tpMarginPct,
+      slMarginPct: config.slMarginPct,
+      maxHoldMinutes: config.maxHoldMinutes,
+      riskPerTradePct: config.riskPerTradePct,
+      dailyLossLimitPct: config.dailyLossLimitPct,
+      requiredMarginUsdt: requiredMarginForTrade(config),
+      slotMarginsUsdt: slotMargins(config)
+    },
+    warnings: WEB_GRID_WARNINGS,
+    live: { enabled: input.liveEnabled ?? Boolean(liveExecutorFromEnv().executor), blockReason: input.liveBlockReason ?? liveExecutorFromEnv().reason },
+    engine: readEngineState(dir),
+    lastPrice: price,
+    lastTick: input.lastTick ?? null,
+    pipeline: pipeline ?? null,
+    pipelineRunsToday: runsToday(allRuns, nowMs),
+    modes
+  };
+}
+function indicatorsFromCandles(candles) {
+  const closed = candles.slice(0, -1);
+  if (closed.length < 60) {
+    return { ema20: null, ema60: null, rsi14: null, macdHistogram: null, atrPct: atrPercentFromCandles(candles), trend: null, high52w: null, low52w: null };
+  }
+  const closes = closed.map((candle) => candle.close);
+  const emaSeries2 = (period) => {
+    const k = 2 / (period + 1);
+    let value2 = closes[0];
+    for (let i = 1; i < closes.length; i += 1) value2 = closes[i] * k + value2 * (1 - k);
+    return value2;
+  };
+  const ema20 = emaSeries2(20);
+  const ema60 = emaSeries2(60);
+  const ema12 = emaSeries2(12);
+  const ema26 = emaSeries2(26);
+  let gains = 0;
+  let losses = 0;
+  for (let i = closes.length - 14; i < closes.length; i += 1) {
+    const change = closes[i] - closes[i - 1];
+    if (change >= 0) gains += change;
+    else losses -= change;
+  }
+  const rsi142 = losses === 0 ? 100 : 100 - 100 / (1 + gains / losses);
+  const window = closed.slice(-288);
+  const high24h = Math.max(...window.map((candle) => candle.high));
+  const low24h = Math.min(...window.map((candle) => candle.low));
+  return {
+    ema20,
+    ema60,
+    rsi14: rsi142,
+    macdHistogram: ema12 - ema26,
+    atrPct: atrPercentFromCandles(candles),
+    trend: ema20 > ema60 ? "up" : ema20 < ema60 ? "down" : "flat",
+    high52w: high24h,
+    low52w: low24h
+  };
+}
+var runtimeState = { lastTick: null, lastPrice: null };
+var workerTimer = null;
+function setFuturesWebGridPaused(paused, input = {}) {
+  const dir = input.dir ?? webGridDataDir();
+  const nowMs = input.nowMs ?? Date.now();
+  const current = readEngineState(dir);
+  const next = paused ? {
+    paused: true,
+    pausedAt: current.pausedAt ?? new Date(nowMs).toISOString(),
+    emergencyStoppedAt: current.emergencyStoppedAt,
+    emergencyReason: input.reason ?? current.emergencyReason
+  } : { paused: false, pausedAt: null, emergencyStoppedAt: null, emergencyReason: null };
+  writeEngineState(next, dir);
+  return next;
+}
+async function emergencyStopFuturesWebGrid(input = {}) {
+  const dir = input.dir ?? webGridDataDir();
+  const nowMs = input.nowMs ?? Date.now();
+  const config = input.config ?? webGridConfigFromEnv();
+  const at = new Date(nowMs).toISOString();
+  const readMarket = input.readMarket ?? ((symbol2) => readBitgetWebGridMarket(symbol2));
+  const { executor } = input.liveExecutor !== void 0 ? { executor: input.liveExecutor } : liveExecutorFromEnv();
+  const market = await readMarket(config.symbol).catch(() => null);
+  const price = market && finite51(market.price) && market.price > 0 ? market.price : null;
+  const closed = { paper: 0, live: 0 };
+  const failedLive = [];
+  const events = [];
+  if (price != null) {
+    const riskTables = readRiskTables(dir) ?? {
+      paper: emptyRiskState(nowMs, config.capitalUsdt, kstDayKey2(nowMs)),
+      live: emptyRiskState(nowMs, config.capitalUsdt, kstDayKey2(nowMs))
+    };
+    const risk = {
+      paper: riskFor(riskTables, "paper", nowMs, config.capitalUsdt),
+      live: riskFor(riskTables, "live", nowMs, config.capitalUsdt)
+    };
+    for (const mode of ["paper", "live"]) {
+      const positions = readPositions(mode, dir);
+      for (const position of positions) {
+        if (position.status !== "open") continue;
+        if (mode === "live") {
+          if (!executor) {
+            failedLive.push(`${position.id}:LIVE_EXECUTOR_UNAVAILABLE`);
+            continue;
+          }
+          const result2 = await executor({
+            symbol: position.symbol,
+            side: position.side,
+            action: "close",
+            quantity: position.quantity,
+            leverage: position.leverage,
+            reduceOnly: true
+          });
+          if (!result2.ok) {
+            failedLive.push(`${position.id}:${result2.error ?? "UNKNOWN"}`);
+            continue;
+          }
+        }
+        const pnl = realizedPnlUsdt({ position, exitPrice: price, config });
+        position.status = "closed";
+        if (pnl != null) risk[mode] = registerTradeOutcome({ risk: risk[mode], pnlUsdt: pnl, nowMs, config });
+        appendTrade({
+          id: `${position.id}-emergency-${nowMs}`,
+          at,
+          mode,
+          symbol: position.symbol,
+          side: position.side,
+          action: "close",
+          price,
+          quantity: position.quantity,
+          marginUsdt: position.marginUsdt,
+          leverage: position.leverage,
+          slot: position.entries.length,
+          reason: "EMERGENCY_STOP",
+          pnlUsdt: pnl
+        }, dir);
+        events.push({
+          mode,
+          action: "close",
+          symbol: position.symbol,
+          side: position.side,
+          price,
+          quantity: position.quantity,
+          marginUsdt: position.marginUsdt,
+          leverage: position.leverage,
+          slot: position.entries.length,
+          reason: "EMERGENCY_STOP",
+          pnlUsdt: pnl
+        });
+        closed[mode] += 1;
+      }
+      writePositions(mode, positions, dir);
+    }
+    writeRiskTables({ paper: risk.paper, live: risk.live }, dir);
+  }
+  const state2 = setFuturesWebGridPaused(true, { dir, nowMs, reason: input.reason ?? "EMERGENCY_STOP" });
+  const nextState2 = { ...state2, emergencyStoppedAt: at, emergencyReason: input.reason ?? "EMERGENCY_STOP" };
+  writeEngineState(nextState2, dir);
+  return {
+    ok: price != null && failedLive.length === 0,
+    reason: price == null ? "PRICE_UNAVAILABLE" : failedLive.length > 0 ? "LIVE_CLOSE_FAILED" : null,
+    closed,
+    failedLive,
+    state: nextState2,
+    events
+  };
+}
+var lastPipelineAtMs = 0;
+var lastAiManageAtMs = 0;
+var activeAiManage = null;
+var activePipelineSignal = null;
+function readWebGridRuntimeState() {
+  return runtimeState;
+}
+function startFuturesWebGridWorker() {
+  if (process.env.FUTURES_WEB_GRID_ENABLED === "false") return null;
+  if (workerTimer) return { stop: () => {
+    if (workerTimer) clearInterval(workerTimer);
+    workerTimer = null;
+  } };
+  const config = webGridConfigFromEnv();
+  const { executor, reason } = liveExecutorFromEnv();
+  let running = false;
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    try {
+      const { executor: liveExecutor, reason: liveBlockReason } = liveExecutorFromEnv();
+      const market = await readBitgetWebGridMarket(config.symbol).catch(() => null);
+      const nowMs = Date.now();
+      if (market) runtimeState.lastPrice = market.price;
+      const halted = readEngineState().paused;
+      if (!halted && market && nowMs - lastPipelineAtMs >= 5 * 6e4) {
+        const runs = readPipelineRuns();
+        const anyOpen = ["paper", "live"].some((mode) => readPositions(mode).some((row5) => row5.status === "open"));
+        if (!anyOpen && runsToday(runs, nowMs) < PIPELINE_MAX_RUNS_PER_DAY) {
+          lastPipelineAtMs = nowMs;
+          try {
+            const indicators = indicatorsFromCandles(market.candles);
+            let news = [];
+            try {
+              const community = await getCryptoCommunityUpdates(config.symbol);
+              news = (community.items ?? []).slice(0, 5).map((item) => ({ title: item.title, source: item.source ?? "unknown", publishedAt: item.publishedAt ?? "" }));
+            } catch {
+              news = [];
+            }
+            const rule = webGridRuleSignal(market.candles);
+            const ctx = {
+              symbol: config.symbol,
+              price: market.price,
+              atrPct: market.atrPct,
+              change24hPct: market.change24hPct,
+              indicators,
+              fundamentals: null,
+              news,
+              sentiment: { fearGreedIndex: null, label: null },
+              pastReview: buildPastReview(runs, config.symbol, market.price),
+              ruleFallback: rule ? { side: rule.side, reason: rule.reason } : null
+            };
+            const pipeline = await runAgentPipeline({ ctx, callAi: createDefaultPipelineAiCaller(), nowMs, existingRuns: runs });
+            const run = pipeline.run;
+            console.log("[futures-web-grid] pipeline", JSON.stringify({ id: run.id, status: run.status, decision: run.final_decision, confidence: run.confidence, orderSide: pipeline.orderSide, reject: pipeline.rejectReason, aiResponses: pipeline.aiResponses, aiFailures: pipeline.aiFailures }));
+            if (pipeline.orderSide && run.status === "signal" && pipelineSignalFresh(run, nowMs)) {
+              activePipelineSignal = {
+                side: pipeline.orderSide,
+                atMs: nowMs,
+                signalId: run.id,
+                source: run.source === "rule_fallback" ? "pipeline:rule_fallback" : "pipeline:ai13",
+                decision: run.final_decision,
+                confidence: run.confidence,
+                pipelineStatus: run.status
+              };
+            }
+          } catch (error) {
+            console.error("[futures-web-grid] pipeline failed", error instanceof Error ? error.message : "UNKNOWN");
+          }
+        }
+      }
+      if (!halted && market) {
+        const openPositions = [
+          ...readPositions("paper").filter((row5) => row5.status === "open"),
+          ...readPositions("live").filter((row5) => row5.status === "open")
+        ];
+        const target = openPositions[0];
+        if (target && nowMs - lastAiManageAtMs >= 5 * 6e4) {
+          lastAiManageAtMs = nowMs;
+          try {
+            const indicators = indicatorsFromCandles(market.candles);
+            const decision = await decideWebGridPositionWithAi({
+              symbol: config.symbol,
+              position: {
+                side: target.side,
+                averageEntryPrice: target.averageEntryPrice,
+                price: market.price,
+                pnlPercent: positionMarginPnlPercent(target, market.price) ?? 0,
+                leverage: target.leverage,
+                slots: target.entries.length,
+                maxSlots: config.maxSlots,
+                ageMinutes: Math.max(0, Math.round((nowMs - Date.parse(target.openedAt)) / 6e4))
+              },
+              atrPct: market.atrPct,
+              change24hPct: market.change24hPct,
+              indicators: {
+                ema20: indicators.ema20,
+                ema60: indicators.ema60,
+                rsi14: indicators.rsi14,
+                macdHistogram: indicators.macdHistogram,
+                trend: indicators.trend
+              },
+              recentCandles: market.candles.slice(-8).map((candle) => ({ close: candle.close })),
+              nowMs
+            });
+            if (decision) {
+              activeAiManage = decision;
+              console.log("[futures-web-grid] ai-manage", JSON.stringify({ side: decision.side, action: decision.action, confidence: decision.confidence, source: decision.source, reason: decision.reason }));
+            } else {
+              console.warn("[futures-web-grid] ai-manage failed \u2014 \uCD94\uAC00\uCE78 \uBCF4\uB958");
+            }
+          } catch (error) {
+            console.warn("[futures-web-grid] ai-manage error", error instanceof Error ? error.message : "UNKNOWN");
+          }
+        }
+      }
+      const pipelineSignal = activePipelineSignal && nowMs - activePipelineSignal.atMs <= 5 * 6e4 ? activePipelineSignal : null;
+      const result2 = await runFuturesWebGridTick({
+        config,
+        liveExecutor,
+        liveBlockReason,
+        nowMs,
+        readMarket: async () => market,
+        pipelineSignal,
+        aiManage: activeAiManage
+      });
+      runtimeState.lastTick = result2;
+      if (result2.actions.length > 0) {
+        console.log("[futures-web-grid]", JSON.stringify({ at: result2.at, actions: result2.actions, leverage: result2.leverage }));
+      }
+      if (result2.events.some((event2) => event2.mode === "paper")) {
+        try {
+          const notified = await sendWebGridPaperTradeTelegram(result2.events, { atIso: result2.at });
+          if (notified.sent > 0) console.log("[futures-web-grid] telegram sent", JSON.stringify({ sent: notified.sent, failed: notified.failed }));
+          if (!notified.ok) console.warn("[futures-web-grid] telegram notify failed", notified.error);
+        } catch (error) {
+          console.warn("[futures-web-grid] telegram notify error", error instanceof Error ? error.message : "UNKNOWN");
+        }
+      }
+    } catch (error) {
+      console.error("[futures-web-grid] tick failed", error instanceof Error ? error.message : "UNKNOWN");
+    } finally {
+      running = false;
+    }
+  };
+  void tick();
+  workerTimer = setInterval(() => {
+    void tick();
+  }, 3e4);
+  console.log("[futures-web-grid] worker started", JSON.stringify({ symbol: config.symbol, capitalUsdt: config.capitalUsdt, live: executor ? "configured" : reason }));
+  return { stop: () => {
+    if (workerTimer) clearInterval(workerTimer);
+    workerTimer = null;
+  } };
+}
+
+// src/routes/grid-auto-trade.ts
+var router20 = Router30();
+function fail14(res, error) {
+  return res.status(500).json({
+    ok: false,
+    error: "GRID_AUTO_TRADE_ERROR",
+    message: error instanceof Error ? error.message : "\uAC70\uBBF8\uC904 \uC790\uB3D9\uB9E4\uB9E4 \uCC98\uB9AC \uC911 \uC624\uB958\uAC00 \uBC1C\uC0DD\uD588\uC2B5\uB2C8\uB2E4."
+  });
+}
+router20.get("/status", (_req, res) => {
+  res.setHeader("Cache-Control", "no-store, max-age=0");
+  try {
+    const runtime = readWebGridRuntimeState();
+    const status2 = readWebGridStatus({
+      price: runtime.lastPrice,
+      lastTick: runtime.lastTick
+    });
+    return res.json({ ok: true, ...status2 });
+  } catch (error) {
+    return fail14(res, error);
+  }
+});
+router20.get("/trades", (req2, res) => {
+  res.setHeader("Cache-Control", "no-store, max-age=0");
+  try {
+    const requested = Number(req2.query.limit);
+    const limit = Number.isFinite(requested) ? Math.min(100, Math.max(1, Math.round(requested))) : 30;
+    const status2 = readWebGridStatus({ lastTick: readWebGridRuntimeState().lastTick });
+    return res.json({
+      ok: true,
+      at: status2.at,
+      engine: readEngineState(),
+      trades: {
+        paper: readRecent("paper", limit),
+        live: readRecent("live", limit)
+      }
+    });
+  } catch (error) {
+    return fail14(res, error);
+  }
+});
+function readRecent(mode, limit) {
+  return readTrades(mode).slice(-limit).reverse();
+}
+router20.post("/pause", (req2, res) => {
+  res.setHeader("Cache-Control", "no-store, max-age=0");
+  try {
+    const paused = req2.body?.paused === true;
+    const state2 = setFuturesWebGridPaused(paused, { reason: paused ? "MANUAL_PAUSE" : null });
+    return res.json({ ok: true, engine: state2 });
+  } catch (error) {
+    return fail14(res, error);
+  }
+});
+router20.post("/emergency-stop", async (req2, res) => {
+  res.setHeader("Cache-Control", "no-store, max-age=0");
+  try {
+    const result2 = await emergencyStopFuturesWebGrid({
+      reason: typeof req2.body?.reason === "string" ? req2.body.reason.slice(0, 160) : "MANUAL_EMERGENCY_STOP"
+    });
+    if (result2.events.some((event2) => event2.mode === "paper")) {
+      await sendWebGridPaperTradeTelegram(result2.events).catch(() => null);
+    }
+    return res.json(result2);
+  } catch (error) {
+    return fail14(res, error);
+  }
+});
+var grid_auto_trade_default = router20;
+
 // src/routes/trade-journal-dashboard.ts
 init_trade_automation_repository();
-import { Router as Router30 } from "express";
-var router20 = Router30();
+import { Router as Router31 } from "express";
+var router21 = Router31();
 var PAGE_SIZE_DEFAULT = 10;
 var PAGE_SIZE_MAX = 50;
 var LANE_KEYS = ["domestic_stock", "us_stock", "crypto_spot", "crypto_futures"];
@@ -78285,7 +80809,7 @@ function laneOfMarket(value2) {
   if (raw === "US" || raw.includes("NASDAQ") || raw.includes("NYSE") || raw.includes("US_STOCK")) return "us_stock";
   return null;
 }
-var finite49 = (value2) => typeof value2 === "number" && Number.isFinite(value2) ? value2 : null;
+var finite52 = (value2) => typeof value2 === "number" && Number.isFinite(value2) ? value2 : null;
 var text17 = (value2) => typeof value2 === "string" && value2.trim() !== "" ? value2 : null;
 var timeOf = (value2) => {
   const parsed = typeof value2 === "string" ? Date.parse(value2) : Number.NaN;
@@ -78319,18 +80843,18 @@ function laneSessionsFromAudits(audits, lane) {
   }
   return sessions.reverse();
 }
-router20.get("/journal-dashboard", async (req2, res) => {
-  res.setHeader("Cache-Control", "no-store, max-age=0");
+var JOURNAL_DASHBOARD_CACHE_TTL_MS = 1e4;
+var JOURNAL_DASHBOARD_CACHE_MAX = 64;
+var journalDashboardCache = /* @__PURE__ */ new Map();
+var journalDashboardInflight = /* @__PURE__ */ new Map();
+async function buildJournalDashboard(memberId2, accessToken, query) {
   try {
-    const memberId2 = req2.member?.id;
-    const accessToken = req2.accessToken;
-    if (!memberId2 || !accessToken) return res.status(401).json({ ok: false, error: "LOGIN_REQUIRED" });
-    const requestedLane = String(req2.query.market ?? "").trim();
+    const requestedLane = String(query?.market ?? "").trim();
     const laneFilter = LANE_KEYS.includes(requestedLane) ? requestedLane : null;
-    const page = Math.max(1, Number.parseInt(String(req2.query.page ?? "1"), 10) || 1);
+    const page = Math.max(1, Number.parseInt(String(query?.page ?? "1"), 10) || 1);
     const pageSize = Math.min(PAGE_SIZE_MAX, Math.max(
       1,
-      Number.parseInt(String(req2.query.pageSize ?? String(PAGE_SIZE_DEFAULT)), 10) || PAGE_SIZE_DEFAULT
+      Number.parseInt(String(query?.pageSize ?? String(PAGE_SIZE_DEFAULT)), 10) || PAGE_SIZE_DEFAULT
     ));
     const repository = createSupabaseTradingRepository(accessToken, memberId2);
     const [policy, plans, orders, control, audits] = await Promise.all([
@@ -78341,7 +80865,7 @@ router20.get("/journal-dashboard", async (req2, res) => {
       readAutoRunAudit(repository, memberId2, 200).then((row5) => row5.entries).catch(() => [])
     ]);
     const sessions = laneSessionsFromAudits(audits, laneFilter);
-    const requestedSession = String(req2.query.session ?? "").trim();
+    const requestedSession = String(query?.session ?? "").trim();
     const selected2 = sessions.find((row5) => row5.id === requestedSession) ?? sessions[0] ?? null;
     const windowStart = selected2 ? Date.parse(selected2.startedAt) : null;
     const windowEnd = selected2?.endedAt ? Date.parse(selected2.endedAt) : null;
@@ -78366,8 +80890,8 @@ router20.get("/journal-dashboard", async (req2, res) => {
         market: text17(plan.market),
         symbol: String(plan.symbol ?? "\uC54C \uC218 \uC5C6\uC74C").toUpperCase(),
         side: text17(plan.side),
-        quantity: finite49(order.filledQuantity) ? order.filledQuantity : null,
-        price: finite49(order.averageFillPrice) ? order.averageFillPrice : null,
+        quantity: finite52(order.filledQuantity) ? order.filledQuantity : null,
+        price: finite52(order.averageFillPrice) ? order.averageFillPrice : null,
         // 실거래 손익은 청산 체결과 비용표가 있어야 계산한다. 없으면 0 이 아니라 null(—).
         pnlKrw: null,
         pnlPercent: null,
@@ -78380,8 +80904,8 @@ router20.get("/journal-dashboard", async (req2, res) => {
     const pnlKnown = liveTrades.filter((trade) => trade.pnlKrw != null);
     const sumOf = (rows6) => rows6.reduce((sum, trade) => sum + (trade.pnlKrw ?? 0), 0);
     const totalPnl = pnlKnown.length ? sumOf(pnlKnown) : null;
-    const marketCapital = laneFilter ? finite49(policy?.maxAssetClassKrw?.[laneFilter]) : null;
-    const startCapitalKrw = marketCapital ?? finite49(policy?.totalCapitalKrw);
+    const marketCapital = laneFilter ? finite52(policy?.maxAssetClassKrw?.[laneFilter]) : null;
+    const startCapitalKrw = marketCapital ?? finite52(policy?.totalCapitalKrw);
     const runningSinceMs = windowStart;
     const runningMs = runningSinceMs == null ? null : Math.max(0, (windowEnd ?? Date.now()) - runningSinceMs);
     let positions = [];
@@ -78438,7 +80962,7 @@ router20.get("/journal-dashboard", async (req2, res) => {
     }
     const pageTrades = liveTrades.slice((page - 1) * pageSize, page * pageSize);
     const dayAgo = Date.now() - 24 * 60 * 60 * 1e3;
-    return res.json({
+    return {
       ok: true,
       generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
       page,
@@ -78479,22 +81003,55 @@ router20.get("/journal-dashboard", async (req2, res) => {
       orderSubmitted: false,
       cancelRequests: 0,
       privateTradingRequestSent: false
-    });
+    };
   } catch (error) {
     const code = error instanceof Error ? error.message.split(":")[0] : "JOURNAL_DASHBOARD_FAILED";
+    throw Object.assign(new Error(code), { journalDashboardCode: code });
+  }
+}
+router21.get("/journal-dashboard", async (req2, res) => {
+  res.setHeader("Cache-Control", "no-store, max-age=0");
+  const memberId2 = req2.member?.id;
+  const accessToken = req2.accessToken;
+  if (!memberId2 || !accessToken) return res.status(401).json({ ok: false, error: "LOGIN_REQUIRED" });
+  const query = req2.query ?? {};
+  const key3 = [memberId2, query.market ?? "", query.page ?? "", query.pageSize ?? "", query.session ?? ""].join("|");
+  const cached2 = journalDashboardCache.get(key3);
+  if (cached2 && Date.now() - cached2.at < JOURNAL_DASHBOARD_CACHE_TTL_MS) {
+    return res.json(cached2.body);
+  }
+  let task = journalDashboardInflight.get(key3);
+  if (!task) {
+    task = buildJournalDashboard(memberId2, accessToken, query).then((body) => {
+      if (journalDashboardCache.size >= JOURNAL_DASHBOARD_CACHE_MAX && !journalDashboardCache.has(key3)) {
+        const oldest = journalDashboardCache.keys().next().value;
+        if (oldest != null) journalDashboardCache.delete(oldest);
+      }
+      journalDashboardCache.set(key3, { at: Date.now(), body });
+      return body;
+    }).finally(() => {
+      journalDashboardInflight.delete(key3);
+    });
+    journalDashboardInflight.set(key3, task);
+  }
+  try {
+    const body = await task;
+    return res.json(body);
+  } catch (error) {
+    const code = error?.journalDashboardCode ?? (error instanceof Error ? error.message.split(":")[0] : "JOURNAL_DASHBOARD_FAILED");
     return res.status(500).json({ ok: false, error: code });
   }
 });
-var trade_journal_dashboard_default = router20;
+var trade_journal_dashboard_default = router21;
 
 // src/routes/auto-rehearsal-preview.ts
-import { Router as Router31 } from "express";
+import { Router as Router32 } from "express";
 init_formula_ai_live_exception_service();
-var router21 = Router31();
+var router22 = Router32();
 function enabled3() {
   return process.env.APP_ENV === "staging" && process.env.PR_REHEARSAL_PREVIEW_ENABLED === "true";
 }
-router21.post("/preview/auto-rehearsal/run", (request, response) => {
+router22.post("/preview/auto-rehearsal/run", (request, response) => {
   if (!enabled3()) {
     return response.status(404).json({
       ok: false,
@@ -78600,11 +81157,11 @@ router21.post("/preview/auto-rehearsal/run", (request, response) => {
     automaticLiveExecutionActivated: false
   });
 });
-var auto_rehearsal_preview_default = router21;
+var auto_rehearsal_preview_default = router22;
 
 // src/routes/bounded-market-scan.ts
 import { randomUUID as randomUUID18 } from "node:crypto";
-import { Router as Router32 } from "express";
+import { Router as Router33 } from "express";
 
 // src/services/scan-activity.ts
 var lastScanRequestAt = 0;
@@ -78748,21 +81305,21 @@ async function acquireOptionalContextSlot(signal, deadlineAt, now) {
       cleanup();
       resolve21(value2);
     };
-    const fail15 = (error) => {
+    const fail16 = (error) => {
       if (settled) return;
       settled = true;
       cleanup();
       reject(error);
     };
     const onAbort = () => {
-      fail15(abortReason(signal));
+      fail16(abortReason(signal));
       wakeOptionalContextWaiters();
     };
     waiter = {
       grant: () => {
         if (settled) return;
         if (signal.aborted) {
-          fail15(abortReason(signal));
+          fail16(abortReason(signal));
           return;
         }
         if (now() >= deadlineAt) {
@@ -79241,18 +81798,18 @@ var GRADE_ORDER = { S: 5, A: 4, B: 3, C: 2, D: 1 };
 function clamp7(value2, min = 0, max = 100) {
   return Math.min(max, Math.max(min, value2));
 }
-function round6(value2, digits = 2) {
+function round7(value2, digits = 2) {
   const factor2 = 10 ** digits;
   return Math.round(value2 * factor2) / factor2;
 }
-function finite50(value2) {
+function finite53(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
 function percentile(values, value2) {
-  if (!finite50(value2) || !values.length) return 0;
+  if (!finite53(value2) || !values.length) return 0;
   const ordered = [...values].sort((left, right) => left - right);
   const belowOrEqual = ordered.filter((item) => item <= value2).length;
-  return round6(belowOrEqual / ordered.length * 100);
+  return round7(belowOrEqual / ordered.length * 100);
 }
 function scannerCandidateHardFilterReasons(card) {
   const reasons = [];
@@ -79261,9 +81818,9 @@ function scannerCandidateHardFilterReasons(card) {
   if (["stale", "insufficient", "unavailable", "untrusted"].includes(card.dataState)) reasons.push(`\uB370\uC774\uD130 \uC0C1\uD0DC ${card.dataState}`);
   if (card.dataQuality?.state === "DATA_UNTRUSTED") reasons.push("Data Quality Gate \uCC28\uB2E8");
   if (card.dataQuality?.issues.some((issue) => issue.severity === "blocking")) reasons.push("\uCC28\uB2E8\uD615 \uB370\uC774\uD130 \uD488\uC9C8 \uC774\uC288");
-  if (finite50(card.spreadPercent) && card.spreadPercent > (card.assetClass === "stock" ? 1 : 0.8)) reasons.push("\uACFC\uB3C4\uD55C spread");
-  if (finite50(card.tradingValue) && card.tradingValue <= 0) reasons.push("\uAC70\uB798\uB300\uAE08 \uBD80\uC871");
-  if (finite50(card.volume) && card.volume < 0) reasons.push("\uBE44\uC815\uC0C1 \uAC70\uB798\uB7C9");
+  if (finite53(card.spreadPercent) && card.spreadPercent > (card.assetClass === "stock" ? 1 : 0.8)) reasons.push("\uACFC\uB3C4\uD55C spread");
+  if (finite53(card.tradingValue) && card.tradingValue <= 0) reasons.push("\uAC70\uB798\uB300\uAE08 \uBD80\uC871");
+  if (finite53(card.volume) && card.volume < 0) reasons.push("\uBE44\uC815\uC0C1 \uAC70\uB798\uB7C9");
   return [...new Set(reasons)];
 }
 function metricScore(backtest, weights) {
@@ -79274,14 +81831,14 @@ function metricScore(backtest, weights) {
   const regime = clamp7(backtest.regimeScore ?? 0);
   const stability = clamp7(backtest.oosStabilityScore ?? 0);
   const sample = clamp7((backtest.tradeCount ?? 0) / Math.max(1, backtest.minimumTradeCount ?? 40) * 100);
-  return round6(
+  return round7(
     winRate * weights.oosWalkForwardWinRate / 100 + expectancy * weights.expectancy / 100 + pf * weights.profitFactor / 100 + drawdown * weights.drawdown / 100 + regime * weights.regime / 100 + stability * weights.oosStability / 100 + sample * weights.sampleConfidence / 100
   );
 }
 function passesMinimumBacktestQuality(summary2) {
   if (summary2.status !== "verified") return false;
   const minTrades = summary2.minimumTradeCount ?? 40;
-  return (summary2.tradeCount ?? 0) >= minTrades && finite50(summary2.expectancyPercent) && summary2.expectancyPercent > 0 && finite50(summary2.profitFactor) && summary2.profitFactor >= 1.05 && finite50(summary2.maxDrawdownPercent) && Math.abs(summary2.maxDrawdownPercent) <= 25 && finite50(summary2.netReturnPercent) && summary2.netReturnPercent > 0 && summary2.costsIncluded === true && summary2.slippageIncluded === true && summary2.lookaheadGuarded === true && summary2.survivorshipGuarded === true && summary2.oos === true && summary2.walkForward === true;
+  return (summary2.tradeCount ?? 0) >= minTrades && finite53(summary2.expectancyPercent) && summary2.expectancyPercent > 0 && finite53(summary2.profitFactor) && summary2.profitFactor >= 1.05 && finite53(summary2.maxDrawdownPercent) && Math.abs(summary2.maxDrawdownPercent) <= 25 && finite53(summary2.netReturnPercent) && summary2.netReturnPercent > 0 && summary2.costsIncluded === true && summary2.slippageIncluded === true && summary2.lookaheadGuarded === true && summary2.survivorshipGuarded === true && summary2.oos === true && summary2.walkForward === true;
 }
 function gradeCandidate(card, backtest) {
   if (!backtest || !passesMinimumBacktestQuality(backtest)) return "B";
@@ -79305,12 +81862,12 @@ function watchReasons(card, backtest) {
 function rankScannerCandidates(input) {
   const limit = Math.max(1, Math.min(10, input.limit ?? 10));
   const weights = input.weights ?? DEFAULT_SCANNER_RANKING_WEIGHTS;
-  const softMinimumScore = finite50(input.softMinimumScore) ? clamp7(input.softMinimumScore) : null;
-  const tradingValues = input.cards.map((card) => card.tradingValue).filter(finite50);
-  const momentumValues = input.cards.map((card) => card.quantScore?.momentum).filter(finite50);
-  const trendValues = input.cards.map((card) => card.quantScore?.trend).filter(finite50);
-  const volumeValues = input.cards.map((card) => card.quantScore?.volume).filter(finite50);
-  const volatilityValues = input.cards.map((card) => card.quantScore?.volatility).filter(finite50);
+  const softMinimumScore = finite53(input.softMinimumScore) ? clamp7(input.softMinimumScore) : null;
+  const tradingValues = input.cards.map((card) => card.tradingValue).filter(finite53);
+  const momentumValues = input.cards.map((card) => card.quantScore?.momentum).filter(finite53);
+  const trendValues = input.cards.map((card) => card.quantScore?.trend).filter(finite53);
+  const volumeValues = input.cards.map((card) => card.quantScore?.volume).filter(finite53);
+  const volatilityValues = input.cards.map((card) => card.quantScore?.volatility).filter(finite53);
   let hardFilterRejectedCount = 0;
   let backtestMissingCount = 0;
   const ranked = input.cards.flatMap((card) => {
@@ -79329,11 +81886,11 @@ function rankScannerCandidates(input) {
       volumePercentile: percentile(volumeValues, card.quantScore?.volume),
       volatilityPercentile: percentile(volatilityValues, card.quantScore?.volatility)
     };
-    const relativeScore = round6(Object.values(relative6).reduce((sum, value2) => sum + value2, 0) / 5);
+    const relativeScore = round7(Object.values(relative6).reduce((sum, value2) => sum + value2, 0) / 5);
     const backtestScore = backtest?.status === "verified" ? metricScore(backtest, weights) : null;
     const belowPreferencePenalty = softMinimumScore != null && card.score < softMinimumScore ? Math.min(25, (softMinimumScore - card.score) * 0.5) : 0;
     const liveSignalScore = clamp7(card.score - belowPreferencePenalty);
-    const rankingScore = round6(
+    const rankingScore = round7(
       (backtestScore ?? 0) * (100 - weights.liveSignal) / 100 + liveSignalScore * weights.liveSignal / 100 + relativeScore * 0.05
     );
     const signalGrade = gradeCandidate(card, backtest);
@@ -79373,7 +81930,7 @@ function rankScannerCandidates(input) {
 // src/services/scanner-discovery-view.service.ts
 var DEFAULT_DISCOVERY_LIMIT = 40;
 var MAX_DISCOVERY_LIMIT = 100;
-function finite51(value2) {
+function finite54(value2) {
   return typeof value2 === "number" && Number.isFinite(value2) ? value2 : Number.NEGATIVE_INFINITY;
 }
 function directionAllowed2(card) {
@@ -79420,7 +81977,7 @@ function discoveryCard(card) {
 }
 function buildScannerDiscoveryView(cards, options) {
   const limit = Math.max(1, Math.min(MAX_DISCOVERY_LIMIT, Math.floor(options.limit ?? DEFAULT_DISCOVERY_LIMIT)));
-  const eligible = cards.filter(directionAllowed2).filter((card) => scannerCandidateHardFilterReasons(card).length === 0).sort((left, right) => right.score - left.score || right.confidence - left.confidence || finite51(right.tradingValue) - finite51(left.tradingValue) || left.symbol.localeCompare(right.symbol));
+  const eligible = cards.filter(directionAllowed2).filter((card) => scannerCandidateHardFilterReasons(card).length === 0).sort((left, right) => right.score - left.score || right.confidence - left.confidence || finite54(right.tradingValue) - finite54(left.tradingValue) || left.symbol.localeCompare(right.symbol));
   const selected2 = eligible.slice(0, limit).map(discoveryCard);
   return Object.freeze({
     status: eligible.length > 0 ? "DISCOVERY_CANDIDATES" : "VALID_ZERO_DISCOVERY",
@@ -79497,7 +82054,7 @@ var STATUS_COMPLETENESS = {
 function clamp8(value2, min = 0, max = 100) {
   return Math.min(max, Math.max(min, value2));
 }
-function round7(value2, digits = 2) {
+function round8(value2, digits = 2) {
   const factor2 = 10 ** digits;
   return Math.round(value2 * factor2) / factor2;
 }
@@ -79619,7 +82176,7 @@ function pricePlan(price, candles, direction, market, assetType2, observedAt2) {
   if (!(price > 0) || currentAtr == null || !(currentAtr > 0) || candles.length < 20 || direction === "NEUTRAL" || tick == null) {
     return {
       plan: emptyPricePlan(),
-      volatilityPercent: currentAtr != null && price > 0 ? round7(currentAtr / price * 100) : null
+      volatilityPercent: currentAtr != null && price > 0 ? round8(currentAtr / price * 100) : null
     };
   }
   const recent = candles.slice(-20);
@@ -79630,7 +82187,7 @@ function pricePlan(price, candles, direction, market, assetType2, observedAt2) {
     const stop2 = Math.min(support - currentAtr * 0.1, price - Math.max(currentAtr * 1.25, price * 0.01));
     const risk2 = price - stop2;
     if (!(risk2 > 0)) {
-      return { plan: emptyPricePlan(), volatilityPercent: round7(currentAtr / price * 100) };
+      return { plan: emptyPricePlan(), volatilityPercent: round8(currentAtr / price * 100) };
     }
     const target12 = Math.max(resistance, price + risk2 * 1.5);
     const target22 = price + risk2 * 2.2;
@@ -79640,7 +82197,7 @@ function pricePlan(price, candles, direction, market, assetType2, observedAt2) {
     const targetPrice12 = format(target12);
     const targetPrice22 = format(target22);
     if ([entryFrom2, entryTo2, stopPrice2, targetPrice12, targetPrice22].some((value2) => value2 == null)) {
-      return { plan: emptyPricePlan(), volatilityPercent: round7(currentAtr / price * 100) };
+      return { plan: emptyPricePlan(), volatilityPercent: round8(currentAtr / price * 100) };
     }
     return {
       plan: {
@@ -79648,15 +82205,15 @@ function pricePlan(price, candles, direction, market, assetType2, observedAt2) {
         invalidation: stopPrice2,
         stopLoss: stopPrice2,
         targets: [targetPrice12, targetPrice22],
-        riskReward: round7((target12 - price) / risk2)
+        riskReward: round8((target12 - price) / risk2)
       },
-      volatilityPercent: round7(currentAtr / price * 100)
+      volatilityPercent: round8(currentAtr / price * 100)
     };
   }
   const stop = Math.max(resistance + currentAtr * 0.1, price + Math.max(currentAtr * 1.25, price * 0.01));
   const risk = stop - price;
   if (!(risk > 0)) {
-    return { plan: emptyPricePlan(), volatilityPercent: round7(currentAtr / price * 100) };
+    return { plan: emptyPricePlan(), volatilityPercent: round8(currentAtr / price * 100) };
   }
   const target1 = Math.min(support, price - risk * 1.5);
   const target2 = Math.max(0, price - risk * 2.2);
@@ -79666,7 +82223,7 @@ function pricePlan(price, candles, direction, market, assetType2, observedAt2) {
   const targetPrice1 = format(target1);
   const targetPrice2 = format(target2);
   if ([entryFrom, entryTo, stopPrice, targetPrice1, targetPrice2].some((value2) => value2 == null)) {
-    return { plan: emptyPricePlan(), volatilityPercent: round7(currentAtr / price * 100) };
+    return { plan: emptyPricePlan(), volatilityPercent: round8(currentAtr / price * 100) };
   }
   return {
     plan: {
@@ -79674,9 +82231,9 @@ function pricePlan(price, candles, direction, market, assetType2, observedAt2) {
       invalidation: stopPrice,
       stopLoss: stopPrice,
       targets: [targetPrice1, targetPrice2],
-      riskReward: round7((price - target1) / risk)
+      riskReward: round8((price - target1) / risk)
     },
-    volatilityPercent: round7(currentAtr / price * 100)
+    volatilityPercent: round8(currentAtr / price * 100)
   };
 }
 function expiry(timeframe2, observedAt2) {
@@ -79792,7 +82349,7 @@ function applyStockSignalPolicy(input) {
 
 // src/services/scanner-market-profile-overlay.service.ts
 var PROFILE_KEY = "market-profile-v1";
-function finite52(value2) {
+function finite55(value2) {
   const parsed = Number(value2);
   return Number.isFinite(parsed) ? parsed : null;
 }
@@ -79922,8 +82479,8 @@ function cryptoEvaluation(input, futures) {
   const directionPass = futures ? card.direction !== "NEUTRAL" : card.direction === "LONG";
   const trendPass = quant != null && (card.direction === "SHORT" ? quant.trend < 50 : quant.trend > 50);
   const momentumPass = quant != null && (card.direction === "SHORT" ? quant.momentum < 50 : quant.momentum > 50);
-  const funding = finite52(input.fundingRate);
-  const openInterest = finite52(input.openInterest);
+  const funding = finite55(input.fundingRate);
+  const openInterest = finite55(input.openInterest);
   const derivativesVerified = !futures || funding != null && openInterest != null && openInterest > 0;
   const crowdedFunding = futures && funding != null && (card.direction === "LONG" && funding > 8e-4 || card.direction === "SHORT" && funding < -8e-4 || Math.abs(funding) > 15e-4);
   const confirmations = [spreadPass, liquidityPass, volatilityPass, riskPass, volumePass, directionPass, trendPass, momentumPass].filter(Boolean).length;
@@ -80108,7 +82665,7 @@ function rebuildScannerPricePlan(candles, price, direction) {
   if (support <= 0 || resistance <= 0 || atr6 == null || !(atr6 > 0)) return null;
   const digits = price >= 1e3 ? 2 : price >= 1 ? 4 : 8;
   const scale = 10 ** digits;
-  const round12 = (value2) => Math.round(Math.max(0, value2) * scale) / scale;
+  const round13 = (value2) => Math.round(Math.max(0, value2) * scale) / scale;
   if (direction === "LONG") {
     const stop2 = Math.min(support - atr6 * 0.1, price - Math.max(atr6 * 1.25, price * 8e-3));
     const risk2 = price - stop2;
@@ -80116,10 +82673,10 @@ function rebuildScannerPricePlan(candles, price, direction) {
     const target12 = Math.max(resistance, price + risk2 * 1.5);
     const target22 = price + risk2 * 2.2;
     return {
-      entryZone: { from: round12(Math.max(support, price - atr6 * 0.35)), to: round12(price) },
-      invalidation: round12(stop2),
-      stopLoss: round12(stop2),
-      targets: [round12(target12), round12(target22)],
+      entryZone: { from: round13(Math.max(support, price - atr6 * 0.35)), to: round13(price) },
+      invalidation: round13(stop2),
+      stopLoss: round13(stop2),
+      targets: [round13(target12), round13(target22)],
       riskReward: Math.round((target12 - price) / risk2 * 100) / 100
     };
   }
@@ -80130,10 +82687,10 @@ function rebuildScannerPricePlan(candles, price, direction) {
   const target2 = Math.max(price * 0.01, price - risk * 2.2);
   if (!(target1 > 0) || !(target1 < price)) return null;
   return {
-    entryZone: { from: round12(price), to: round12(Math.min(resistance, price + atr6 * 0.35)) },
-    invalidation: round12(stop),
-    stopLoss: round12(stop),
-    targets: [round12(target1), round12(target2)],
+    entryZone: { from: round13(price), to: round13(Math.min(resistance, price + atr6 * 0.35)) },
+    invalidation: round13(stop),
+    stopLoss: round13(stop),
+    targets: [round13(target1), round13(target2)],
     riskReward: Math.round((price - target1) / risk * 100) / 100
   };
 }
@@ -81596,8 +84153,9 @@ var ScannerUniverseService = {
 };
 
 // src/services/scanner-noise-filter.service.ts
+import { closeSync as closeSync2, existsSync as existsSync2, openSync as openSync2, readFileSync as readFileSync7, readSync, statSync as statSync2 } from "node:fs";
 import { appendFile as appendFile3, mkdir as mkdir15, readFile as readFile23 } from "node:fs/promises";
-import path13 from "node:path";
+import path15 from "node:path";
 
 // src/research/agent-committee.ts
 var COMMITTEE_VERSION = "committee-v1";
@@ -81635,7 +84193,7 @@ function clamp10(value2, max = 0.95) {
   if (!Number.isFinite(value2)) return 0.3;
   return Math.round(Math.min(max, Math.max(0.05, value2)) * 100) / 100;
 }
-function round8(value2, digits = 2) {
+function round9(value2, digits = 2) {
   const factor2 = 10 ** digits;
   return Math.round(value2 * factor2) / factor2;
 }
@@ -81660,14 +84218,14 @@ function laneDesk(agentId, targetLane, input) {
       agentId,
       "SUPPORT",
       0.55 + Math.min(0.3, (input.costMultiple - 3) * 0.05),
-      `\uBAA9\uD45C\uD3ED ${round8(input.targetPct, 2)}% \u2265 \uC655\uBCF5\uBE44\uC6A9\xD73(${round8(input.minTargetPct, 2)}%, ${input.costBps}bp)${tradeValueText}`
+      `\uBAA9\uD45C\uD3ED ${round9(input.targetPct, 2)}% \u2265 \uC655\uBCF5\uBE44\uC6A9\xD73(${round9(input.minTargetPct, 2)}%, ${input.costBps}bp)${tradeValueText}`
     );
   }
   return opinion(
     agentId,
     "OPPOSE",
     0.8,
-    `\uBAA9\uD45C\uD3ED ${round8(input.targetPct, 2)}%\uAC00 \uC655\uBCF5\uBE44\uC6A9\xD73(${round8(input.minTargetPct, 2)}%, ${input.costBps}bp)\uC5D0 \uBABB \uBBF8\uCE69\uB2C8\uB2E4.`
+    `\uBAA9\uD45C\uD3ED ${round9(input.targetPct, 2)}%\uAC00 \uC655\uBCF5\uBE44\uC6A9\xD73(${round9(input.minTargetPct, 2)}%, ${input.costBps}bp)\uC5D0 \uBABB \uBBF8\uCE69\uB2C8\uB2E4.`
   );
 }
 function findEvidence(input, matchers) {
@@ -81703,17 +84261,17 @@ function evaluateAgentCommittee(input) {
       "market",
       "SUPPORT",
       0.5 + Math.min(0.4, signedHtf * 0.4),
-      `\uC0C1\uC704 ${input.htfUsed.join("\xB7")} \uC815\uB82C \uD1B5\uACFC(\uBC29\uD5A5 \uAE30\uC900 ${signedHtf >= 0 ? "+" : ""}${round8(signedHtf, 2)}).`
+      `\uC0C1\uC704 ${input.htfUsed.join("\xB7")} \uC815\uB82C \uD1B5\uACFC(\uBC29\uD5A5 \uAE30\uC900 ${signedHtf >= 0 ? "+" : ""}${round9(signedHtf, 2)}).`
     ));
   } else if (signedHtf <= -0.25) {
     opinions.push(opinion(
       "market",
       "OPPOSE",
       0.5 + Math.min(0.4, Math.abs(signedHtf) * 0.4),
-      `\uC0C1\uC704 ${input.htfUsed.join("\xB7")} \uCD94\uC138\uAC00 \uC9C4\uC785 \uBC29\uD5A5\uACFC \uC5ED\uD589\uD569\uB2C8\uB2E4(${round8(signedHtf, 2)}).`
+      `\uC0C1\uC704 ${input.htfUsed.join("\xB7")} \uCD94\uC138\uAC00 \uC9C4\uC785 \uBC29\uD5A5\uACFC \uC5ED\uD589\uD569\uB2C8\uB2E4(${round9(signedHtf, 2)}).`
     ));
   } else {
-    opinions.push(opinion("market", "NEUTRAL", 0.4, `\uC0C1\uC704 \uC2DC\uAC04\uBD09 \uCD94\uC138 \uD63C\uC870(${round8(signedHtf, 2)}).`));
+    opinions.push(opinion("market", "NEUTRAL", 0.4, `\uC0C1\uC704 \uC2DC\uAC04\uBD09 \uCD94\uC138 \uD63C\uC870(${round9(signedHtf, 2)}).`));
   }
   opinions.push(laneDesk("kr", "KR", input));
   opinions.push(laneDesk("us", "US", input));
@@ -81724,7 +84282,7 @@ function evaluateAgentCommittee(input) {
       "futures",
       "OPPOSE",
       0.6,
-      `\uC120\uBB3C \uB808\uBC84\uB9AC\uC9C0 \uAD6C\uAC04\uC5D0\uC11C ATR ${round8(input.metrics.atrPct, 2)}%\uB294 \uBCC0\uB3D9\uC131 \uACFC\uB2E4\uC785\uB2C8\uB2E4.`
+      `\uC120\uBB3C \uB808\uBC84\uB9AC\uC9C0 \uAD6C\uAC04\uC5D0\uC11C ATR ${round9(input.metrics.atrPct, 2)}%\uB294 \uBCC0\uB3D9\uC131 \uACFC\uB2E4\uC785\uB2C8\uB2E4.`
     ));
   } else {
     opinions.push(futuresDesk);
@@ -81737,21 +84295,21 @@ function evaluateAgentCommittee(input) {
         "chart",
         "SUPPORT",
         0.5 + Math.min(0.35, avg2 / 200),
-        `Quant \uCD94\uC138 ${round8(quant.trend, 0)} \xB7 \uAE30\uC220 ${round8(quant.technical, 0)} \xB7 \uBAA8\uBA58\uD140 ${round8(quant.momentum, 0)}.`
+        `Quant \uCD94\uC138 ${round9(quant.trend, 0)} \xB7 \uAE30\uC220 ${round9(quant.technical, 0)} \xB7 \uBAA8\uBA58\uD140 ${round9(quant.momentum, 0)}.`
       ));
     } else if (quant.trend < 25 && quant.technical < 45) {
       opinions.push(opinion(
         "chart",
         "OPPOSE",
         0.7,
-        `Quant \uCD94\uC138 ${round8(quant.trend, 0)} \xB7 \uAE30\uC220 ${round8(quant.technical, 0)}\uB85C \uCC28\uD2B8 \uADFC\uAC70\uAC00 \uC57D\uD569\uB2C8\uB2E4.`
+        `Quant \uCD94\uC138 ${round9(quant.trend, 0)} \xB7 \uAE30\uC220 ${round9(quant.technical, 0)}\uB85C \uCC28\uD2B8 \uADFC\uAC70\uAC00 \uC57D\uD569\uB2C8\uB2E4.`
       ));
     } else {
       opinions.push(opinion(
         "chart",
         "NEUTRAL",
         0.45,
-        `Quant \uC9C0\uD45C \uD63C\uC870(\uCD94\uC138 ${round8(quant.trend, 0)} \xB7 \uAE30\uC220 ${round8(quant.technical, 0)} \xB7 \uBAA8\uBA58\uD140 ${round8(quant.momentum, 0)}).`
+        `Quant \uC9C0\uD45C \uD63C\uC870(\uCD94\uC138 ${round9(quant.trend, 0)} \xB7 \uAE30\uC220 ${round9(quant.technical, 0)} \xB7 \uBAA8\uBA58\uD140 ${round9(quant.momentum, 0)}).`
       ));
     }
   } else {
@@ -81830,7 +84388,7 @@ function evaluateAgentCommittee(input) {
       "strategy",
       "SUPPORT",
       0.55 + Math.min(0.3, (input.qualityScore - 60) / 100),
-      `\uADDC\uCE59 \uD544\uD130 \uD1B5\uACFC(\uD488\uC9C8 ${input.qualityScore}, \uC2E0\uD638\uC810\uC218 ${round8(input.score ?? 0, 1)}).`
+      `\uADDC\uCE59 \uD544\uD130 \uD1B5\uACFC(\uD488\uC9C8 ${input.qualityScore}, \uC2E0\uD638\uC810\uC218 ${round9(input.score ?? 0, 1)}).`
     ));
   } else {
     opinions.push(opinion("strategy", "NEUTRAL", 0.45, `\uADDC\uCE59\uC740 \uD1B5\uACFC\uD588\uC9C0\uB9CC \uD488\uC9C8/\uC810\uC218\uAC00 \uC911\uAC04(${input.qualityScore}).`));
@@ -81881,7 +84439,7 @@ function evaluateAgentCommittee(input) {
       return { accepted: true, text: `\uC704\uD5D8 \uC810\uC218 ${input.riskScore} \xB7 \uBE44\uC6A9 \uBC30\uC218 ${input.costMultiple}\uBC30\uB85C \uC704\uD5D8 \uBC18\uB300 \uB17C\uAC70\uAC00 \uC57D\uD569\uB2C8\uB2E4.` };
     }
     if (to.agentId === "chart" && signedHtf >= 0.5 && (input.quantScore?.technical ?? 0) >= 40) {
-      return { accepted: true, text: `\uC0C1\uC704 \uCD94\uC138 \uC815\uB82C(${round8(signedHtf, 2)})\uACFC \uAE30\uC220 \uC810\uC218\uAC00 \uB2E8\uAE30 \uD63C\uC870\uB97C \uC0C1\uC1C4\uD569\uB2C8\uB2E4.` };
+      return { accepted: true, text: `\uC0C1\uC704 \uCD94\uC138 \uC815\uB82C(${round9(signedHtf, 2)})\uACFC \uAE30\uC220 \uC810\uC218\uAC00 \uB2E8\uAE30 \uD63C\uC870\uB97C \uC0C1\uC1C4\uD569\uB2C8\uB2E4.` };
     }
     if (to.agentId === "event" && !to.hardVeto && input.pass) {
       return { accepted: true, text: "\uAE34\uAE09 \uC774\uBCA4\uD2B8 \uD0A4\uC6CC\uB4DC \uC5C6\uC774 \uADDC\uCE59\uC744 \uD1B5\uACFC\uD588\uC2B5\uB2C8\uB2E4." };
@@ -81898,7 +84456,7 @@ function evaluateAgentCommittee(input) {
   const opposeRebuttal = (from, to) => {
     if (from.hardVeto) return { accepted: true, text: `\uD558\uB4DC \uAC8C\uC774\uD2B8(${from.claim})\uAC00 \uC6B0\uC120\uD569\uB2C8\uB2E4.` };
     if (from.agentId === "market" && signedHtf <= -0.5) {
-      return { accepted: true, text: `\uC0C1\uC704 \uCD94\uC138 \uC5ED\uD589(${round8(signedHtf, 2)})\uC774 \uC6B0\uC120\uD569\uB2C8\uB2E4.` };
+      return { accepted: true, text: `\uC0C1\uC704 \uCD94\uC138 \uC5ED\uD589(${round9(signedHtf, 2)})\uC774 \uC6B0\uC120\uD569\uB2C8\uB2E4.` };
     }
     if (from.agentId === "ml" && input.mlFilterActive && (input.mlProbability ?? 1) < 0.45) {
       return { accepted: true, text: `\uD559\uC2B5 \uD544\uD130 \uD655\uB960 ${Math.round((input.mlProbability ?? 0) * 100)}%\uAC00 \uB0AE\uC2B5\uB2C8\uB2E4.` };
@@ -81976,7 +84534,7 @@ function evaluateAgentCommittee(input) {
     }
   }
   const active = supportWeight + opposeWeight;
-  const consensusScore = active > 0 ? round8((supportWeight - opposeWeight) / active, 3) : 0;
+  const consensusScore = active > 0 ? round9((supportWeight - opposeWeight) / active, 3) : 0;
   let decision;
   let chairNote;
   if (input.direction === "NEUTRAL") {
@@ -82016,6 +84574,24 @@ function evaluateAgentCommittee(input) {
   };
 }
 
+// src/research/crypto-social-features.ts
+function normalizeSocialSymbol(raw) {
+  const upper = String(raw ?? "").trim().toUpperCase();
+  const stripped = upper.replace(/^(KRW-|USD-|USDT-)/, "");
+  const withoutQuote = stripped.replace(/(USDT|USDC|BUSD|KRW|USD)$/, "");
+  return withoutQuote || stripped || upper;
+}
+
+// src/research/episode-dedupe.ts
+var MIN_EPISODE_WINDOW_MS = 10 * 6e4;
+function episodeWindowMs(timeframe2) {
+  return Math.max(MIN_EPISODE_WINDOW_MS, shadowHorizonHours(timeframe2) * 36e5);
+}
+function episodeKey(input) {
+  const passPart = input.pass == null ? "" : `:${input.pass ? "P" : "W"}`;
+  return `${input.lane}:${input.symbol}:${input.timeframe}:${input.direction}${passPart}`;
+}
+
 // src/services/scanner-noise-filter.service.ts
 function learningDir() {
   return process.env.SIGNAL_LEARNING_DIR?.trim() || "/opt/stock-app/data/ml/signal-shadow";
@@ -82029,7 +84605,7 @@ async function loadLearnedSignalFilter(lane, nowMs = Date.now()) {
   if (cached2 && nowMs - cached2.at < FILTER_TTL_MS) return cached2.bundle;
   let bundle = null;
   try {
-    const raw = await readFile23(path13.join(dir, `active-filter-${lane}.json`), "utf8");
+    const raw = await readFile23(path15.join(dir, `active-filter-${lane}.json`), "utf8");
     const parsed = JSON.parse(raw);
     const valid = parsed && parsed.status !== "INACTIVE" && parsed.market === lane && typeof parsed.version === "number" && typeof parsed.threshold === "number" && parsed.threshold > 0 && parsed.threshold < 1 && parsed.model && Array.isArray(parsed.model.weights) && Array.isArray(parsed.model.mean) && Array.isArray(parsed.model.std) && (!parsed.expiresAt || Date.parse(parsed.expiresAt) > nowMs);
     if (valid) bundle = parsed;
@@ -82040,21 +84616,98 @@ async function loadLearnedSignalFilter(lane, nowMs = Date.now()) {
   return bundle;
 }
 var recentShadowKeys = /* @__PURE__ */ new Map();
-var SHADOW_DEDUPE_MS = 10 * 6e4;
+var SHADOW_DEDUPE_MAX_MS = 8 * 36e5;
+var SHADOW_DEDUPE_SEED_MAX_BYTES = 4 * 1024 * 1024;
+var shadowDedupeSeeded = false;
 var shadowWriteChain = Promise.resolve();
+function seedRecentShadowKeysFromDisk(nowMs) {
+  if (shadowDedupeSeeded) return;
+  shadowDedupeSeeded = true;
+  try {
+    const file = path15.join(learningDir(), "candidates.jsonl");
+    if (!existsSync2(file)) return;
+    const size = statSync2(file).size;
+    if (size <= 0) return;
+    const start = Math.max(0, size - SHADOW_DEDUPE_SEED_MAX_BYTES);
+    const length = size - start;
+    const buffer = Buffer.alloc(length);
+    const fd = openSync2(file, "r");
+    try {
+      readSync(fd, buffer, 0, length, start);
+    } finally {
+      closeSync2(fd);
+    }
+    const lines = buffer.toString("utf8").split("\n");
+    if (start > 0) lines.shift();
+    for (const line2 of lines) {
+      if (!line2.trim()) continue;
+      let record23;
+      try {
+        record23 = JSON.parse(line2);
+      } catch {
+        continue;
+      }
+      const at = Date.parse(String(record23?.at ?? ""));
+      if (!Number.isFinite(at) || nowMs - at >= SHADOW_DEDUPE_MAX_MS) continue;
+      if (typeof record23.lane !== "string" || typeof record23.symbol !== "string" || typeof record23.timeframe !== "string" || typeof record23.direction !== "string") continue;
+      const key3 = episodeKey({
+        lane: record23.lane,
+        symbol: record23.symbol,
+        timeframe: record23.timeframe,
+        direction: record23.direction,
+        pass: Boolean(record23.pass)
+      });
+      const prev = recentShadowKeys.get(key3);
+      if (prev == null || at > prev) recentShadowKeys.set(key3, at);
+    }
+  } catch {
+  }
+}
+var socialCache = { at: 0, symbols: null };
+var SOCIAL_TTL_MS = 5 * 6e4;
+function cryptoSocialContextFor(lane, symbol2) {
+  if (lane !== "SPOT" && lane !== "FUTURES") return null;
+  const now = Date.now();
+  if (now - socialCache.at > SOCIAL_TTL_MS) {
+    socialCache.at = now;
+    try {
+      const raw = readFileSync7(path15.join(process.env.CRYPTO_SOCIAL_DIR?.trim() || "/opt/stock-app/data/ml/social", "latest.json"), "utf8");
+      const parsed = JSON.parse(raw);
+      socialCache.symbols = parsed && typeof parsed === "object" && parsed.symbols ? parsed.symbols : null;
+    } catch {
+      socialCache.symbols = null;
+    }
+  }
+  const entry = socialCache.symbols?.[normalizeSocialSymbol(symbol2)];
+  if (!entry || !entry.features) return null;
+  return {
+    at: entry.at ?? null,
+    tier: entry.features.tier ?? "TIER_5_UNVERIFIED",
+    usage: "context-only-learning",
+    newsCount: entry.features.newsCount ?? null,
+    socialCount: entry.features.socialCount ?? null,
+    toneScore: entry.features.toneScore ?? null,
+    socialToneScore: entry.features.socialToneScore ?? null
+  };
+}
 function shadowRecord(input) {
   if (process.env.SIGNAL_SHADOW_RECORD === "0") return;
+  const testProcess = Boolean(process.env.NODE_TEST_CONTEXT) || false || /(?:^|\/)(?:\.tmp-[^/]*|.*\.test\.[cm]?[jt]s)$/u.test(process.argv[1] ?? "");
+  if (testProcess && process.env.SIGNAL_SHADOW_RECORD !== "1") return;
   const id5 = `${input.lane}:${input.symbol}:${input.timeframe}:${input.direction}:${input.barAt}`;
-  const key3 = `${id5}:${input.result.pass ? "P" : "W"}`;
+  const key3 = episodeKey({ ...input, pass: input.result.pass });
+  const windowMs = episodeWindowMs(input.timeframe);
   const now = Date.now();
+  seedRecentShadowKeysFromDisk(now);
   const seen = recentShadowKeys.get(key3);
-  if (seen != null && now - seen < SHADOW_DEDUPE_MS) return;
+  if (seen != null && now - seen < windowMs) return;
   recentShadowKeys.set(key3, now);
   if (recentShadowKeys.size > 5e3) {
     for (const [k, at] of recentShadowKeys) {
-      if (now - at > SHADOW_DEDUPE_MS) recentShadowKeys.delete(k);
+      if (now - at > SHADOW_DEDUPE_MAX_MS) recentShadowKeys.delete(k);
     }
   }
+  const socialContext = cryptoSocialContextFor(input.lane, input.symbol);
   const record23 = {
     id: id5,
     at: new Date(now).toISOString(),
@@ -82084,10 +84737,11 @@ function shadowRecord(input) {
     committeeSupport: input.committee?.support ?? null,
     committeeOppose: input.committee?.oppose ?? null,
     committeeNeutral: input.committee?.neutral ?? null,
+    ...socialContext ? { social: socialContext } : {},
     note: "\uAD00\uCE21 \uAE30\uB85D\uC785\uB2C8\uB2E4. \uC8FC\uBB38 \uC9C0\uC2DC\uAC00 \uC544\uB2D9\uB2C8\uB2E4."
   };
-  const file = path13.join(learningDir(), "candidates.jsonl");
-  const committeeFile = path13.join(learningDir(), "committee.jsonl");
+  const file = path15.join(learningDir(), "candidates.jsonl");
+  const committeeFile = path15.join(learningDir(), "committee.jsonl");
   const committeeLine = input.committee ? JSON.stringify({
     id: id5,
     at: record23.at,
@@ -82432,7 +85086,7 @@ async function loadStockCandles(market, ticker, timeframe2, providerHealth, sign
 function boundedCompatibilityTimeframe(timeframe2) {
   return timeframe2 === "1m" || timeframe2 === "3m" ? "5m" : timeframe2;
 }
-var STOCK_SCANNER_ROUTE_BUDGET_MS = 8e3;
+var STOCK_SCANNER_ROUTE_BUDGET_MS = 1e4;
 var STOCK_SCANNER_POSTPROCESS_RESERVE_MS = 300;
 var STOCK_SCANNER_INTELLIGENCE_MAX_MS = 1200;
 var STOCK_SCANNER_MIN_SCAN_MS = 500;
@@ -82456,6 +85110,19 @@ var StockSignalScannerService = {
     const contextTimeframe = scannerContextTimeframe(strategyMode);
     const publicCoreOnly = String(request.memberId ?? "").toLowerCase().includes("signal-intelligence");
     const universe = await ScannerUniverseService.batch(request.market, request.cursor, request.batchSize, request.signal);
+    if (request.market === "KR" && universe.entries.length > 0) {
+      let timer2;
+      try {
+        await Promise.race([
+          getQuotesBatch2(universe.entries).catch(() => void 0),
+          new Promise((resolve21) => {
+            timer2 = setTimeout(resolve21, 2500);
+          })
+        ]);
+      } finally {
+        if (timer2) clearTimeout(timer2);
+      }
+    }
     const candlesByTicker = /* @__PURE__ */ new Map();
     const contextByTicker = /* @__PURE__ */ new Map();
     const entryByTicker = new Map(universe.entries.map((entry) => [entry.ticker, entry]));
@@ -82483,10 +85150,12 @@ var StockSignalScannerService = {
     const execution = {
       signal: request.signal,
       deadlineMs: stockScannerScanDeadlineMs(Date.now() - startedAt),
-      itemTimeoutMs: 4e3,
-      // US 는 캔들·시세를 모두 Yahoo 에서 받아 종목당 2요청이다. 6이면 12요청이 동시에 몰려
-      // Yahoo 동시 상한(8)을 넘겨 뒤 요청이 예산을 넘겼다. 4로 두면 세 파로 나뉘어 안에 끝난다.
-      concurrency: request.market === "US" ? 4 : 6,
+      // 완료봉 캐시가 장중에도 같은 봉 구간을 재사용하므로 US 스캔의 주 병목은
+      // 종목별 시세(Yahoo) 대기다. 4동시성이면 10종목이 3웨이브가 되어 시세 대기가
+      // 누적됐고(실측 11:21 US 4H 4/10), 웨이브당 4초 아이템 타임아웃에 걸렸다.
+      // 6동시성으로 2웨이브에 끝내고 아이템 예산을 6초로 둔다(라우트 8초 예산 안).
+      itemTimeoutMs: 6e3,
+      concurrency: 6,
       limit: universe.entries.length || 1
     };
     let raw;
@@ -83282,11 +85951,11 @@ function cleanList(values, maxItems, maxLength) {
   if (!Array.isArray(values)) return [];
   return values.map((value2) => cleanText5(value2, maxLength)).filter(Boolean).slice(0, maxItems);
 }
-function finite53(value2) {
+function finite56(value2) {
   return typeof value2 === "number" && Number.isFinite(value2) ? value2 : null;
 }
 function boundedPercent(value2) {
-  const number5 = finite53(value2);
+  const number5 = finite56(value2);
   return number5 != null && number5 >= 0 && number5 <= 100 ? number5 : null;
 }
 function validTimestamp2(value2) {
@@ -83329,7 +85998,7 @@ function riskLevelLabel(value2) {
 }
 function priorityFor(input) {
   const riskLevel2 = normalizedRiskLevel(input.risk?.level);
-  const change = finite53(input.changePercent);
+  const change = finite56(input.changePercent);
   const absoluteChange = change == null ? 0 : Math.abs(change);
   if (riskLevel2 === "CRITICAL" || absoluteChange >= 8) return "CRITICAL";
   if (riskLevel2 === "HIGH" || absoluteChange >= 3 || (input.news?.length ?? 0) > 0 || (input.warnings?.length ?? 0) > 0) {
@@ -83417,14 +86086,14 @@ function performanceStateLabel(value2) {
 function validatedPerformance(input) {
   const requestedState = performanceState(input?.state);
   const source = cleanText5(input?.source, 120) || null;
-  const sampleSizeValue = finite53(input?.sampleSize);
+  const sampleSizeValue = finite56(input?.sampleSize);
   const sampleSize = sampleSizeValue != null && Number.isInteger(sampleSizeValue) && sampleSizeValue >= 1 ? sampleSizeValue : null;
   const ready = requestedState === "READY" && source != null && sampleSize != null;
   return {
     state: ready ? "READY" : requestedState === "INSUFFICIENT_SAMPLE" ? "INSUFFICIENT_SAMPLE" : "NOT_EVIDENCED",
     sampleSize: ready ? sampleSize : null,
     winRatePercent: ready ? boundedPercent(input?.winRatePercent) : null,
-    averageReturnPercent: ready ? finite53(input?.averageReturnPercent) : null,
+    averageReturnPercent: ready ? finite56(input?.averageReturnPercent) : null,
     maxDrawdownPercent: ready ? boundedPercent(input?.maxDrawdownPercent) : null,
     source: ready ? source : null,
     observedAt: ready ? validTimestamp2(input?.observedAt) : null
@@ -83456,9 +86125,9 @@ function buildMemberHoldingTelegramDispatch(input) {
   const eventId = cleanText5(input.eventId, 160);
   const symbol2 = cleanText5(input.symbol, 64).toUpperCase();
   const name = cleanText5(input.name, 100);
-  const currentPrice2 = finite53(input.currentPrice);
-  const averageEntryPrice = finite53(input.averageEntryPrice);
-  const changePercent = finite53(input.changePercent);
+  const currentPrice2 = finite56(input.currentPrice);
+  const averageEntryPrice = finite56(input.averageEntryPrice);
+  const changePercent = finite56(input.changePercent);
   const positionReturn = positionReturnPercent(currentPrice2, averageEntryPrice);
   const aiSummary = cleanText5(input.ai?.summary, 900) || cleanText5(input.aiAnalysis, 900);
   const aiReasons = cleanList(input.ai?.reasons, 6, 160);
@@ -83473,7 +86142,7 @@ function buildMemberHoldingTelegramDispatch(input) {
   const analysisProfileLabel = cleanText5(input.analysisProfileLabel, 80);
   const detailUrl = normalizeTelegramHttpUrl(input.detailUrl);
   const tradePlan = input.tradePlan ?? null;
-  const stopLoss = finite53(tradePlan?.stopLoss);
+  const stopLoss = finite56(tradePlan?.stopLoss);
   const entryRationale = cleanText5(tradePlan?.entryRationale, 240);
   const targetRationale = cleanText5(tradePlan?.targetRationale, 240);
   const stopRationale = cleanText5(tradePlan?.stopRationale, 240);
@@ -84011,7 +86680,7 @@ function createTelegramSignalFollowupRepository() {
 init_telegram_notification_service();
 var announced = /* @__PURE__ */ new Map();
 var LEDGER_TTL_MS = 7 * 24 * 60 * 6e4;
-function finite54(value2) {
+function finite57(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
 function cloneState2(state2) {
@@ -84137,8 +86806,8 @@ function buildTelegramSignalFollowups(cards, now = Date.now()) {
       "READY_FOR_APPROVAL",
       "WEAKENED"
     ].includes(card.signalState);
-    if (!entryAlreadyExpired && finite54(card.price)) {
-      const targets = card.pricePlan.targets.filter((target) => finite54(target) && target > 0);
+    if (!entryAlreadyExpired && finite57(card.price)) {
+      const targets = card.pricePlan.targets.filter((target) => finite57(target) && target > 0);
       targets.forEach((target, index) => {
         if (state2.reachedTargets.has(index)) return;
         if (!crossedTarget(card.direction, card.price, state2.lastPrice, target)) return;
@@ -84153,7 +86822,7 @@ function buildTelegramSignalFollowups(cards, now = Date.now()) {
         });
       });
       const stop = card.pricePlan.stopLoss;
-      if (!state2.stopReached && finite54(stop) && stop > 0 && crossedStop(card.direction, card.price, state2.lastPrice, stop)) {
+      if (!state2.stopReached && finite57(stop) && stop > 0 && crossedStop(card.direction, card.price, state2.lastPrice, stop)) {
         state2.stopReached = true;
         updates.push({
           kind: "STOP_THRESHOLD_REACHED",
@@ -84218,7 +86887,7 @@ function editedSignalMessage(card, state2, updates, now) {
   const targetLine = card.pricePlan.targets.slice(0, 3).map((target, index) => `TP${index + 1} ${escapeTelegramHtml(target)} ${reachedTargets.has(index) ? "\u2705" : "\xB7"}`).join(" \xB7 ") || "TP N/A";
   const entry = card.pricePlan.entryZone ? `${escapeTelegramHtml(card.pricePlan.entryZone.from)}~${escapeTelegramHtml(card.pricePlan.entryZone.to)}` : "N/A";
   const stop = card.pricePlan.stopLoss == null ? "N/A" : escapeTelegramHtml(card.pricePlan.stopLoss);
-  const price = finite54(card.price) ? escapeTelegramHtml(card.price) : "N/A";
+  const price = finite57(card.price) ? escapeTelegramHtml(card.price) : "N/A";
   const dynamic = [
     "",
     "<b>\uD604\uC7AC \uC0C1\uD0DC</b>",
@@ -84251,7 +86920,7 @@ function lifecycleOrderEnabled(card, state2, now) {
   const originalExpiry = Date.parse(state2.expiresAt);
   if (!Number.isFinite(expiresAt) || !Number.isFinite(originalExpiry) || expiresAt <= now || originalExpiry <= now) return false;
   const zone = card.pricePlan.entryZone;
-  if (!zone || !finite54(card.price)) return false;
+  if (!zone || !finite57(card.price)) return false;
   return card.price >= Math.min(zone.from, zone.to) && card.price <= Math.max(zone.from, zone.to);
 }
 function lifecycleTimeframe(state2) {
@@ -84894,7 +87563,7 @@ var ScannerAiEvidenceReviewer = class {
 var scannerAiEvidenceReviewer = new ScannerAiEvidenceReviewer();
 
 // src/routes/bounded-market-scan.ts
-var STOCK_SCANNER_ROUTE_DEADLINE_MS = 8e3;
+var STOCK_SCANNER_ROUTE_DEADLINE_MS = 1e4;
 var PROVIDER_HEALTH_STATES = /* @__PURE__ */ new Set([
   "READY",
   "SEARCH_EMPTY",
@@ -84915,7 +87584,7 @@ function requireScannerSession(req2, res, next) {
   }
   return requireAuthenticated(req2, res, next);
 }
-function finite55(value2, minimum2, maximum2) {
+function finite58(value2, minimum2, maximum2) {
   const parsed = Number(value2);
   return Number.isFinite(parsed) ? Math.min(maximum2, Math.max(minimum2, parsed)) : void 0;
 }
@@ -85062,7 +87731,7 @@ function routeDeadlineResponse(input) {
   };
 }
 function createBoundedMarketScanRouter(dependencies = {}) {
-  const router25 = Router32();
+  const router26 = Router33();
   const scanner = dependencies.scanner ?? StockSignalScannerService;
   const guard = dependencies.guard ?? scannerRequestGuard;
   const aiReviewer = dependencies.aiReviewer ?? scannerAiEvidenceReviewer;
@@ -85070,9 +87739,9 @@ function createBoundedMarketScanRouter(dependencies = {}) {
   if (!Number.isFinite(routeDeadlineMs) || routeDeadlineMs <= 0) {
     throw new Error(`invalid stock scanner route deadline: ${routeDeadlineMs}`);
   }
-  router25.use(requireScannerSession);
-  router25.use(requireCapability("canAccessBasicInfo"));
-  router25.post("/ai-review", async (req2, res) => {
+  router26.use(requireScannerSession);
+  router26.use(requireCapability("canAccessBasicInfo"));
+  router26.post("/ai-review", async (req2, res) => {
     res.setHeader("Cache-Control", "no-store, max-age=0");
     const body = req2.body;
     if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some((key3) => key3 !== "signalId" && key3 !== "evidenceKey") || typeof body.signalId !== "string" || !body.signalId || body.signalId.length > 240 || typeof body.evidenceKey !== "string" || !/^[a-f0-9]{64}$/.test(body.evidenceKey)) {
@@ -85107,7 +87776,7 @@ function createBoundedMarketScanRouter(dependencies = {}) {
       res.removeListener("close", abort);
     }
   });
-  router25.get("/", async (req2, res) => {
+  router26.get("/", async (req2, res) => {
     res.setHeader("Cache-Control", "no-store, max-age=0");
     const market = marketValue(req2.query.market);
     if (!market) return res.status(400).json({ error: "SCAN_MARKET_UNSUPPORTED" });
@@ -85139,7 +87808,7 @@ function createBoundedMarketScanRouter(dependencies = {}) {
     let lease = null;
     let deadlineTimer;
     let routeDeadlineExceeded = false;
-    const cursor = finite55(req2.query.cursor, 0, 1e6) ?? 0;
+    const cursor = finite58(req2.query.cursor, 0, 1e6) ?? 0;
     const scanStartedAt = Date.now();
     try {
       lease = guard.acquire(req2.member.id, requestKey(req2));
@@ -85149,17 +87818,17 @@ function createBoundedMarketScanRouter(dependencies = {}) {
         indicators,
         strategyMode,
         filters: {
-          volumeThreshold: finite55(req2.query.volumeThreshold, 1, 1e3),
-          tradingValueThreshold: finite55(req2.query.tradingValueThreshold, 1, 1e3),
-          marketCapThreshold: finite55(req2.query.marketCapThreshold, 1, Number.MAX_SAFE_INTEGER),
-          minimumScore: finite55(req2.query.minimumScore, 0, 100),
-          maximumRiskScore: finite55(req2.query.maximumRiskScore, 0, 100),
-          volumeLookbackDays: finite55(req2.query.volumeLookbackDays, 1, 60),
-          tradingValueLookbackDays: finite55(req2.query.tradingValueLookbackDays, 1, 60),
+          volumeThreshold: finite58(req2.query.volumeThreshold, 1, 1e3),
+          tradingValueThreshold: finite58(req2.query.tradingValueThreshold, 1, 1e3),
+          marketCapThreshold: finite58(req2.query.marketCapThreshold, 1, Number.MAX_SAFE_INTEGER),
+          minimumScore: finite58(req2.query.minimumScore, 0, 100),
+          maximumRiskScore: finite58(req2.query.maximumRiskScore, 0, 100),
+          volumeLookbackDays: finite58(req2.query.volumeLookbackDays, 1, 60),
+          tradingValueLookbackDays: finite58(req2.query.tradingValueLookbackDays, 1, 60),
           timeframe: timeframe2
         },
         cursor,
-        batchSize: finite55(req2.query.batchSize, 10, 200) ?? 120,
+        batchSize: finite58(req2.query.batchSize, 10, 200) ?? 120,
         signal: controller.signal
       });
       const routeDeadline = new Promise((_resolve, reject) => {
@@ -85224,24 +87893,24 @@ function createBoundedMarketScanRouter(dependencies = {}) {
       res.removeListener("close", abort);
     }
   });
-  return router25;
+  return router26;
 }
 var bounded_market_scan_default = createBoundedMarketScanRouter();
 
 // src/routes/crypto-signal-scan.ts
-import { Router as Router33 } from "express";
+import { Router as Router34 } from "express";
 
 // src/services/crypto-signal-scanner.service.ts
 import { createHash as createHash75, randomUUID as randomUUID19 } from "node:crypto";
 import { mkdir as mkdir16, readFile as readFile24, writeFile as writeFile8 } from "node:fs/promises";
-import path14 from "node:path";
+import path16 from "node:path";
 var UPBIT_BASE4 = "https://api.upbit.com";
-var BITGET_BASE7 = "https://api.bitget.com";
+var BITGET_BASE8 = "https://api.bitget.com";
 var BITGET_PRODUCT_TYPE5 = "USDT-FUTURES";
-var CRYPTO_SCANNER_DEADLINE_MS = 9e3;
+var CRYPTO_SCANNER_DEADLINE_MS = 1e4;
 var DEADLINE_MS = CRYPTO_SCANNER_DEADLINE_MS;
-var ITEM_TIMEOUT_MS2 = 3500;
-var CONCURRENCY = 5;
+var ITEM_TIMEOUT_MS2 = 8e3;
+var CONCURRENCY = 8;
 var MAX_BATCH_SIZE = 40;
 var CACHE_TTL_MS5 = 5 * 6e4;
 var CryptoPublicRequestGate = class {
@@ -85290,11 +87959,11 @@ var CryptoScannerProviderError = class extends Error {
 function clamp11(value2, min = 0, max = 100) {
   return Math.min(max, Math.max(min, value2));
 }
-function round9(value2, digits = 2) {
+function round10(value2, digits = 2) {
   const factor2 = 10 ** digits;
   return Math.round(value2 * factor2) / factor2;
 }
-function finite56(value2) {
+function finite59(value2) {
   const parsed = Number(value2);
   return Number.isFinite(parsed) ? parsed : null;
 }
@@ -85321,7 +87990,7 @@ function linkedSignal(parent, timeoutMs) {
     }
   };
 }
-async function fetchJson7(url, signal, timeoutMs = ITEM_TIMEOUT_MS2) {
+async function fetchJson8(url, signal, timeoutMs = ITEM_TIMEOUT_MS2) {
   const linked = linkedSignal(signal, timeoutMs);
   const gate = new URL(url).origin === UPBIT_BASE4 ? upbitRequestGate : bitgetRequestGate;
   try {
@@ -85364,7 +88033,7 @@ async function loadUpbitKrwMarkets(signal) {
   if (upbitKrwMarketCache && Date.now() - upbitKrwMarketCache.at <= UPBIT_MARKET_CACHE_TTL_MS) {
     return upbitKrwMarketCache.listed;
   }
-  const markets2 = await fetchJson7(`${UPBIT_BASE4}/v1/market/all?isDetails=true`, signal, 8e3);
+  const markets2 = await fetchJson8(`${UPBIT_BASE4}/v1/market/all?isDetails=true`, signal, 8e3);
   const listed = markets2.map((row5) => ({
     market: text18(row5.market),
     name: text18(row5.korean_name),
@@ -85373,13 +88042,18 @@ async function loadUpbitKrwMarkets(signal) {
   upbitKrwMarketCache = { at: Date.now(), listed };
   return listed;
 }
+var SPOT_UNIVERSE_CACHE_TTL_MS = 15e3;
+var spotUniverseCache = null;
 async function defaultSpotUniverse(signal) {
+  if (spotUniverseCache && Date.now() - spotUniverseCache.at <= SPOT_UNIVERSE_CACHE_TTL_MS) {
+    return spotUniverseCache.universe;
+  }
   const listed = await loadUpbitKrwMarkets(signal);
   const chunks = [];
   for (let index = 0; index < listed.length; index += 100) chunks.push(listed.slice(index, index + 100));
   const tickerRows = [];
   let providerErrorCount = 0;
-  const chunkResults = await Promise.allSettled(chunks.map((chunk) => fetchJson7(
+  const chunkResults = await Promise.allSettled(chunks.map((chunk) => fetchJson8(
     `${UPBIT_BASE4}/v1/ticker?markets=${encodeURIComponent(chunk.map((row5) => row5.market).join(","))}`,
     signal,
     8e3
@@ -85396,29 +88070,33 @@ async function defaultSpotUniverse(signal) {
   const rows6 = tickerRows.map((row5) => {
     const market = text18(row5.market);
     const meta = names2.get(market);
-    const price = finite56(row5.trade_price);
+    const price = finite59(row5.trade_price);
     if (!meta || price == null || price <= 0) return null;
     return {
       symbol: meta.symbol,
       name: meta.name || meta.symbol,
       price,
-      changePercent: (finite56(row5.signed_change_rate) ?? 0) * 100,
-      volume: finite56(row5.acc_trade_volume_24h) ?? 0,
-      tradingValue: finite56(row5.acc_trade_price_24h) ?? 0,
+      changePercent: (finite59(row5.signed_change_rate) ?? 0) * 100,
+      volume: finite59(row5.acc_trade_volume_24h) ?? 0,
+      tradingValue: finite59(row5.acc_trade_price_24h) ?? 0,
       bid: null,
       ask: null,
       fundingRate: null,
       openInterest: null,
-      timestamp: finite56(row5.timestamp),
+      timestamp: finite59(row5.timestamp),
       warning: meta.warning
     };
   }).filter((row5) => row5 != null).sort((left, right) => right.tradingValue - left.tradingValue || left.symbol.localeCompare(right.symbol));
   if (!rows6.length) throw new CryptoScannerProviderError("UPBIT_TICKERS_UNAVAILABLE");
-  return { rows: rows6, source: "upbit-public", providerErrorCount };
+  const universe = { rows: rows6, source: "upbit-public", providerErrorCount };
+  if (providerErrorCount === 0) {
+    spotUniverseCache = { at: Date.now(), universe };
+  }
+  return universe;
 }
 async function defaultFuturesUniverse(signal) {
-  const payload2 = await fetchJson7(
-    `${BITGET_BASE7}/api/v2/mix/market/tickers?productType=${BITGET_PRODUCT_TYPE5}`,
+  const payload2 = await fetchJson8(
+    `${BITGET_BASE8}/api/v2/mix/market/tickers?productType=${BITGET_PRODUCT_TYPE5}`,
     signal,
     8e3
   );
@@ -85428,20 +88106,20 @@ async function defaultFuturesUniverse(signal) {
   const newest = /* @__PURE__ */ new Map();
   for (const row5 of payload2.data) {
     const symbol2 = text18(row5.symbol).toUpperCase();
-    const price = finite56(row5.markPrice ?? row5.lastPr);
+    const price = finite59(row5.markPrice ?? row5.lastPr);
     if (!symbol2 || price == null || price <= 0) continue;
-    const timestamp8 = finite56(row5.ts);
+    const timestamp8 = finite59(row5.ts);
     const item = {
       symbol: symbol2,
       name: symbol2,
       price,
-      changePercent: (finite56(row5.change24h) ?? 0) * 100,
-      volume: finite56(row5.baseVolume) ?? 0,
-      tradingValue: finite56(row5.usdtVolume) ?? 0,
-      bid: finite56(row5.bidPr),
-      ask: finite56(row5.askPr),
-      fundingRate: finite56(row5.fundingRate),
-      openInterest: finite56(row5.holdingAmount),
+      changePercent: (finite59(row5.change24h) ?? 0) * 100,
+      volume: finite59(row5.baseVolume) ?? 0,
+      tradingValue: finite59(row5.usdtVolume) ?? 0,
+      bid: finite59(row5.bidPr),
+      ask: finite59(row5.askPr),
+      fundingRate: finite59(row5.fundingRate),
+      openInterest: finite59(row5.holdingAmount),
       timestamp: timestamp8,
       warning: false
     };
@@ -85483,10 +88161,10 @@ function writeSpotCandleCache(key3, timeframe2, rows6) {
 }
 function cryptoCandleCacheDir() {
   const configured = process.env.CRYPTO_CANDLE_CACHE_DIR?.trim();
-  return configured ? path14.resolve(configured) : path14.resolve(process.cwd(), "data", "crypto-candle-cache");
+  return configured ? path16.resolve(configured) : path16.resolve(process.cwd(), "data", "crypto-candle-cache");
 }
 function cryptoCandleCacheFile(key3) {
-  return path14.join(cryptoCandleCacheDir(), `${key3.replace(/[^0-9A-Za-z_-]/gu, "_")}.json`);
+  return path16.join(cryptoCandleCacheDir(), `${key3.replace(/[^0-9A-Za-z_-]/gu, "_")}.json`);
 }
 async function readCryptoCandleDiskCache(key3, timeframe2) {
   try {
@@ -85521,16 +88199,16 @@ var defaultProviders2 = {
         writeSpotCandleCache(cacheKey2, timeframe2, diskRows);
         return diskRows;
       }
-      const rows6 = await fetchJson7(`${UPBIT_BASE4}${spotCandlePath(symbol2, timeframe2)}`, signal);
+      const rows6 = await fetchJson8(`${UPBIT_BASE4}${spotCandlePath(symbol2, timeframe2)}`, signal);
       const normalized = normalizeCryptoScannerCandles(rows6.map((row5) => ({
         // timestamp is the last trade time; the UTC field is the bar's start.
         time: upbitScannerCandleTimestamp(row5.candle_date_time_utc),
-        open: finite56(row5.opening_price) ?? Number.NaN,
-        high: finite56(row5.high_price) ?? Number.NaN,
-        low: finite56(row5.low_price) ?? Number.NaN,
-        close: finite56(row5.trade_price) ?? Number.NaN,
-        volume: finite56(row5.candle_acc_trade_volume) ?? Number.NaN,
-        quoteVolume: finite56(row5.candle_acc_trade_price)
+        open: finite59(row5.opening_price) ?? Number.NaN,
+        high: finite59(row5.high_price) ?? Number.NaN,
+        low: finite59(row5.low_price) ?? Number.NaN,
+        close: finite59(row5.trade_price) ?? Number.NaN,
+        volume: finite59(row5.candle_acc_trade_volume) ?? Number.NaN,
+        quoteVolume: finite59(row5.candle_acc_trade_price)
       })), Date.now(), timeframe2);
       writeSpotCandleCache(`spot:${symbol2}:${timeframe2}`, timeframe2, normalized);
       void writeCryptoCandleDiskCache(`spot:${symbol2}:${timeframe2}`, timeframe2, normalized);
@@ -85544,8 +88222,8 @@ var defaultProviders2 = {
       writeSpotCandleCache(futuresKey, timeframe2, diskFutures);
       return diskFutures;
     }
-    const payload2 = await fetchJson7(
-      `${BITGET_BASE7}/api/v2/mix/market/candles?symbol=${encodeURIComponent(symbol2)}&productType=${BITGET_PRODUCT_TYPE5}&granularity=${encodeURIComponent(bitgetGranularity2(timeframe2))}&limit=200`,
+    const payload2 = await fetchJson8(
+      `${BITGET_BASE8}/api/v2/mix/market/candles?symbol=${encodeURIComponent(symbol2)}&productType=${BITGET_PRODUCT_TYPE5}&granularity=${encodeURIComponent(bitgetGranularity2(timeframe2))}&limit=200`,
       signal
     );
     if (text18(payload2.code) !== "00000" || !Array.isArray(payload2.data)) {
@@ -85555,13 +88233,13 @@ var defaultProviders2 = {
     for (const raw of payload2.data) {
       if (!Array.isArray(raw)) continue;
       candles.push({
-        time: finite56(raw[0]) ?? Number.NaN,
-        open: finite56(raw[1]) ?? Number.NaN,
-        high: finite56(raw[2]) ?? Number.NaN,
-        low: finite56(raw[3]) ?? Number.NaN,
-        close: finite56(raw[4]) ?? Number.NaN,
-        volume: finite56(raw[5]) ?? Number.NaN,
-        quoteVolume: finite56(raw[6])
+        time: finite59(raw[0]) ?? Number.NaN,
+        open: finite59(raw[1]) ?? Number.NaN,
+        high: finite59(raw[2]) ?? Number.NaN,
+        low: finite59(raw[3]) ?? Number.NaN,
+        close: finite59(raw[4]) ?? Number.NaN,
+        volume: finite59(raw[5]) ?? Number.NaN,
+        quoteVolume: finite59(raw[6])
       });
     }
     const normalizedFutures = normalizeCryptoScannerCandles(candles, Date.now(), timeframe2);
@@ -85571,12 +88249,12 @@ var defaultProviders2 = {
   },
   async getSpread(market, ticker, signal) {
     if (market === "futures") return { bid: ticker.bid, ask: ticker.ask };
-    const rows6 = await fetchJson7(
+    const rows6 = await fetchJson8(
       `${UPBIT_BASE4}/v1/orderbook?markets=${encodeURIComponent(`KRW-${ticker.symbol}`)}&level=0`,
       signal
     );
     const unit = rows6[0]?.orderbook_units?.[0];
-    return { bid: finite56(unit?.bid_price), ask: finite56(unit?.ask_price) };
+    return { bid: finite59(unit?.bid_price), ask: finite59(unit?.ask_price) };
   },
   async getSpreads(market, tickers, signal) {
     const spreads = /* @__PURE__ */ new Map();
@@ -85586,14 +88264,14 @@ var defaultProviders2 = {
       return spreads;
     }
     const markets2 = tickers.map((ticker) => `KRW-${ticker.symbol}`).join(",");
-    const rows6 = await fetchJson7(
+    const rows6 = await fetchJson8(
       `${UPBIT_BASE4}/v1/orderbook?markets=${encodeURIComponent(markets2)}&level=0`,
       signal
     );
     for (const row5 of rows6) {
       const symbol2 = text18(row5.market).replace(/^KRW-/, "");
       const unit = row5.orderbook_units?.[0];
-      if (symbol2) spreads.set(symbol2, { bid: finite56(unit?.bid_price), ask: finite56(unit?.ask_price) });
+      if (symbol2) spreads.set(symbol2, { bid: finite59(unit?.bid_price), ask: finite59(unit?.ask_price) });
     }
     return spreads;
   },
@@ -85647,14 +88325,14 @@ function pricePlan3(ticker, candles, direction, market) {
   const currentAtr = atr5(candles);
   const empty = {
     pricePlan: { entryZone: null, invalidation: null, stopLoss: null, targets: [], riskReward: null },
-    volatilityPercent: currentAtr != null && ticker.price > 0 ? round9(currentAtr / ticker.price * 100) : null
+    volatilityPercent: currentAtr != null && ticker.price > 0 ? round10(currentAtr / ticker.price * 100) : null
   };
   if (currentAtr == null || currentAtr <= 0 || candles.length < 20 || direction === "NEUTRAL") return empty;
   const recent = candles.slice(-20);
   const support = Math.min(...recent.map((row5) => row5.low));
   const resistance = Math.max(...recent.map((row5) => row5.high));
   const digits = market === "spot" ? ticker.price >= 1e3 ? 0 : ticker.price >= 1 ? 4 : 8 : ticker.price >= 1 ? 4 : 8;
-  const format = (value2) => round9(Math.max(0, value2), digits);
+  const format = (value2) => round10(Math.max(0, value2), digits);
   if (direction === "LONG") {
     const stop2 = Math.min(support - currentAtr * 0.1, ticker.price - Math.max(currentAtr * 1.25, ticker.price * 8e-3));
     const risk2 = ticker.price - stop2;
@@ -85666,9 +88344,9 @@ function pricePlan3(ticker, candles, direction, market) {
         invalidation: format(stop2),
         stopLoss: format(stop2),
         targets: [format(target12), format(ticker.price + risk2 * 2.2)],
-        riskReward: round9((target12 - ticker.price) / risk2)
+        riskReward: round10((target12 - ticker.price) / risk2)
       },
-      volatilityPercent: round9(currentAtr / ticker.price * 100)
+      volatilityPercent: round10(currentAtr / ticker.price * 100)
     };
   }
   const stop = Math.max(resistance + currentAtr * 0.1, ticker.price + Math.max(currentAtr * 1.25, ticker.price * 8e-3));
@@ -85681,9 +88359,9 @@ function pricePlan3(ticker, candles, direction, market) {
       invalidation: format(stop),
       stopLoss: format(stop),
       targets: [format(target1), format(Math.max(0, ticker.price - risk * 2.2))],
-      riskReward: round9((ticker.price - target1) / risk)
+      riskReward: round10((ticker.price - target1) / risk)
     },
-    volatilityPercent: round9(currentAtr / ticker.price * 100)
+    volatilityPercent: round10(currentAtr / ticker.price * 100)
   };
 }
 function signalId3(request, ticker, direction) {
@@ -85869,7 +88547,7 @@ function analyze2(request, ticker, candles, spread, now) {
       status: ticker.tradingValue > 0 ? "matched" : "unverified",
       source: request.market === "spot" ? "upbit-public-ticker" : "bitget-public-ticker",
       observedAt: observedAt2,
-      reasons: [ticker.tradingValue > 0 ? `24\uC2DC\uAC04 \uAC70\uB798\uB300\uAE08 ${round9(ticker.tradingValue, 2)}` : "\uAC70\uB798\uB300\uAE08 \uB370\uC774\uD130\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4."]
+      reasons: [ticker.tradingValue > 0 ? `24\uC2DC\uAC04 \uAC70\uB798\uB300\uAE08 ${round10(ticker.tradingValue, 2)}` : "\uAC70\uB798\uB300\uAE08 \uB370\uC774\uD130\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4."]
     },
     {
       key: "spread",
@@ -85897,7 +88575,7 @@ function analyze2(request, ticker, candles, spread, now) {
       observedAt: observedAt2,
       reasons: [
         ticker.fundingRate == null ? "\uD380\uB529\uBE44 \uBBF8\uD655\uC778" : `\uD380\uB529\uBE44 ${(ticker.fundingRate * 100).toFixed(4)}%`,
-        ticker.openInterest == null ? "\uBBF8\uACB0\uC81C\uC57D\uC815 \uBBF8\uD655\uC778" : `\uBBF8\uACB0\uC81C\uC57D\uC815 ${round9(ticker.openInterest, 2)}`
+        ticker.openInterest == null ? "\uBBF8\uACB0\uC81C\uC57D\uC815 \uBBF8\uD655\uC778" : `\uBBF8\uACB0\uC81C\uC57D\uC815 ${round10(ticker.openInterest, 2)}`
       ]
     });
   }
@@ -85932,7 +88610,7 @@ function analyze2(request, ticker, candles, spread, now) {
     liquidity: ticker.tradingValue,
     volume: ticker.volume,
     tradingValue: ticker.tradingValue,
-    spreadPercent: spreadPercent2 == null ? null : round9(spreadPercent2, 4),
+    spreadPercent: spreadPercent2 == null ? null : round10(spreadPercent2, 4),
     volatilityPercent: technicalPlan.volatilityPercent,
     matched: evidence3.filter((item) => item.status === "matched").map((item) => item.label),
     notMatched: evidence3.filter((item) => item.status === "not_matched").map((item) => item.label),
@@ -86051,6 +88729,8 @@ function createCryptoSignalScannerService(providers2 = defaultProviders2) {
         }
       }
       const learnedNoiseFilter = await loadLearnedSignalFilter(request.market === "spot" ? "SPOT" : "FUTURES").catch(() => null);
+      const prePoolElapsedMs = Math.max(0, providers2.now() - startedAt);
+      const workDeadlineMs = Math.max(1e3, DEADLINE_MS - prePoolElapsedMs);
       const work = await runBoundedWorkPool(
         batch,
         async (ticker, _index, signal) => {
@@ -86090,7 +88770,7 @@ function createCryptoSignalScannerService(providers2 = defaultProviders2) {
         },
         {
           concurrency: CONCURRENCY,
-          deadlineMs: DEADLINE_MS,
+          deadlineMs: workDeadlineMs,
           itemTimeoutMs: ITEM_TIMEOUT_MS2,
           signal: request.signal,
           now: providers2.now,
@@ -86171,14 +88851,14 @@ var CryptoSignalScannerService = createCryptoSignalScannerService();
 
 // src/services/scanner-crypto-price-precision.service.ts
 var UPBIT_BASE5 = "https://api.upbit.com";
-var BITGET_BASE8 = "https://api.bitget.com";
+var BITGET_BASE9 = "https://api.bitget.com";
 var BITGET_PRODUCT_TYPE6 = "USDT-FUTURES";
 var PRECISION_TIMEOUT_MS = 2500;
 var PRECISION_CACHE_TTL_MS = 5 * 6e4;
 function emptyPricePlan2() {
   return { entryZone: null, invalidation: null, stopLoss: null, targets: [], riskReward: null };
 }
-function finite57(value2) {
+function finite60(value2) {
   const parsed = Number(value2);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
@@ -86201,7 +88881,7 @@ function linkedSignal2(parent) {
     }
   };
 }
-async function fetchJson8(fetcher, url, signal) {
+async function fetchJson9(fetcher, url, signal) {
   const linked = linkedSignal2(signal);
   try {
     const response = await fetcher(url, {
@@ -86310,14 +88990,14 @@ function createCryptoPricePrecisionService(fetcher = fetch) {
     if (missing.length) {
       const markets2 = missing.map((symbol2) => `KRW-${symbol2}`);
       upbitRefreshPromise = (async () => {
-        const rows6 = await fetchJson8(
+        const rows6 = await fetchJson9(
           fetcher,
           `${UPBIT_BASE5}/v1/orderbook/instruments?markets=${encodeURIComponent(markets2.join(","))}`,
           signal
         );
         for (const row5 of rows6) {
           const market = text19(row5.market).toUpperCase();
-          const tick = finite57(row5.tick_size);
+          const tick = finite60(row5.tick_size);
           if (market.startsWith("KRW-") && tick != null) cacheTick("spot", market.replace(/^KRW-/, ""), tick);
         }
       })();
@@ -86343,9 +89023,9 @@ function createCryptoPricePrecisionService(fetcher = fetch) {
     }
     if (missing.length) {
       bitgetRefreshPromise = (async () => {
-        const payload2 = await fetchJson8(
+        const payload2 = await fetchJson9(
           fetcher,
-          `${BITGET_BASE8}/api/v2/mix/market/contracts?productType=${BITGET_PRODUCT_TYPE6}`,
+          `${BITGET_BASE9}/api/v2/mix/market/contracts?productType=${BITGET_PRODUCT_TYPE6}`,
           signal
         );
         if (text19(payload2.code) !== "00000" || !Array.isArray(payload2.data)) {
@@ -86413,7 +89093,7 @@ var CryptoPricePrecisionService = createCryptoPricePrecisionService();
 
 // src/services/crypto-williams-atr-scanner-overlay.service.ts
 var UPBIT_BASE6 = "https://api.upbit.com";
-var BITGET_BASE9 = "https://api.bitget.com";
+var BITGET_BASE10 = "https://api.bitget.com";
 var BITGET_PRODUCT_TYPE7 = "USDT-FUTURES";
 var STRATEGY_ID = "crypto-williams-atr-v1";
 var K = 0.5;
@@ -86423,14 +89103,14 @@ var ATR_STOP_MULTIPLIER = 2;
 var DAILY_LIMIT = 32;
 var FETCH_TIMEOUT_MS2 = 2500;
 var OVERLAY_CONCURRENCY = 3;
-function finite58(value2) {
+function finite61(value2) {
   const parsed = Number(value2);
   return Number.isFinite(parsed) ? parsed : null;
 }
 function text20(value2) {
   return typeof value2 === "string" ? value2.trim() : "";
 }
-function round10(value2, digits = 8) {
+function round11(value2, digits = 8) {
   const factor2 = 10 ** digits;
   return Math.round(value2 * factor2) / factor2;
 }
@@ -86551,19 +89231,19 @@ function evaluateCryptoWilliamsDailyCandles(input) {
     strategyId: STRATEGY_ID,
     status: direction ? "ENTRY" : "NO_ENTRY",
     direction,
-    previousHigh: round10(previous.high),
-    previousLow: round10(previous.low),
-    sessionOpen: round10(current.open),
-    movingAverage: round10(movingAverage),
-    atr: round10(atr6),
-    longTarget: round10(longTarget),
-    shortTarget: input.market === "futures" ? round10(shortTarget) : null,
-    stopPrice: stopPrice == null ? null : round10(stopPrice),
+    previousHigh: round11(previous.high),
+    previousLow: round11(previous.low),
+    sessionOpen: round11(current.open),
+    movingAverage: round11(movingAverage),
+    atr: round11(atr6),
+    longTarget: round11(longTarget),
+    shortTarget: input.market === "futures" ? round11(shortTarget) : null,
+    stopPrice: stopPrice == null ? null : round11(stopPrice),
     latestTimestamp: current.time,
     reasons
   };
 }
-async function fetchJson9(url, parent) {
+async function fetchJson10(url, parent) {
   const controller = new AbortController();
   const timer2 = setTimeout(() => controller.abort(new Error("WILLIAMS_DAILY_TIMEOUT")), FETCH_TIMEOUT_MS2);
   const abort = () => controller.abort(parent?.reason);
@@ -86582,20 +89262,20 @@ async function fetchJson9(url, parent) {
 }
 async function fetchDailyCandles(market, symbol2, signal) {
   if (market === "spot") {
-    const rows7 = await fetchJson9(
+    const rows7 = await fetchJson10(
       `${UPBIT_BASE6}/v1/candles/days?market=${encodeURIComponent(`KRW-${symbol2}`)}&count=${DAILY_LIMIT}`,
       signal
     );
     return normalizeDailyCandles(rows7.map((row5) => ({
-      time: finite58(row5.timestamp) ?? Date.parse(text20(row5.candle_date_time_utc)),
-      open: finite58(row5.opening_price) ?? Number.NaN,
-      high: finite58(row5.high_price) ?? Number.NaN,
-      low: finite58(row5.low_price) ?? Number.NaN,
-      close: finite58(row5.trade_price) ?? Number.NaN
+      time: finite61(row5.timestamp) ?? Date.parse(text20(row5.candle_date_time_utc)),
+      open: finite61(row5.opening_price) ?? Number.NaN,
+      high: finite61(row5.high_price) ?? Number.NaN,
+      low: finite61(row5.low_price) ?? Number.NaN,
+      close: finite61(row5.trade_price) ?? Number.NaN
     })));
   }
-  const payload2 = await fetchJson9(
-    `${BITGET_BASE9}/api/v2/mix/market/candles?symbol=${encodeURIComponent(symbol2)}&productType=${BITGET_PRODUCT_TYPE7}&granularity=1D&limit=${DAILY_LIMIT}`,
+  const payload2 = await fetchJson10(
+    `${BITGET_BASE10}/api/v2/mix/market/candles?symbol=${encodeURIComponent(symbol2)}&productType=${BITGET_PRODUCT_TYPE7}&granularity=1D&limit=${DAILY_LIMIT}`,
     signal
   );
   if (text20(payload2.code) !== "00000" || !Array.isArray(payload2.data)) throw new Error("BITGET_DAILY_INVALID");
@@ -86603,11 +89283,11 @@ async function fetchDailyCandles(market, symbol2, signal) {
   for (const raw of payload2.data) {
     if (!Array.isArray(raw)) continue;
     rows6.push({
-      time: finite58(raw[0]) ?? Number.NaN,
-      open: finite58(raw[1]) ?? Number.NaN,
-      high: finite58(raw[2]) ?? Number.NaN,
-      low: finite58(raw[3]) ?? Number.NaN,
-      close: finite58(raw[4]) ?? Number.NaN
+      time: finite61(raw[0]) ?? Number.NaN,
+      open: finite61(raw[1]) ?? Number.NaN,
+      high: finite61(raw[2]) ?? Number.NaN,
+      low: finite61(raw[3]) ?? Number.NaN,
+      close: finite61(raw[4]) ?? Number.NaN
     });
   }
   return normalizeDailyCandles(rows6);
@@ -86617,7 +89297,7 @@ function recomputeRiskReward2(card, stopPrice) {
   if (firstTarget == null) return null;
   const risk = card.direction === "LONG" ? card.price - stopPrice : stopPrice - card.price;
   const reward = card.direction === "LONG" ? firstTarget - card.price : card.price - firstTarget;
-  return risk > 0 && reward > 0 ? round10(reward / risk, 2) : null;
+  return risk > 0 && reward > 0 ? round11(reward / risk, 2) : null;
 }
 function overlayCard(card, evaluation, market) {
   const directionAligned = evaluation.status === "ENTRY" && evaluation.direction === card.direction;
@@ -87076,12 +89756,12 @@ function routeError(res, error) {
   });
 }
 function createCryptoSignalScanRouter(dependencies = {}) {
-  const router25 = Router33();
+  const router26 = Router34();
   const scanner = dependencies.scanner ?? CryptoSignalScannerService;
   const guard = dependencies.guard ?? scannerRequestGuard;
   const precision = dependencies.precision ?? CryptoPricePrecisionService;
   const williamsOverlay = dependencies.williamsOverlay ?? CryptoWilliamsAtrScannerOverlayService;
-  router25.use(requireScannerSession2);
+  router26.use(requireScannerSession2);
   const handler = (market) => async (req2, res) => {
     const selectedTimeframe = timeframe(req2.query.timeframe);
     if (!selectedTimeframe) return res.status(400).json({ error: "CRYPTO_SCAN_TIMEFRAME_UNSUPPORTED" });
@@ -87240,14 +89920,14 @@ function createCryptoSignalScanRouter(dependencies = {}) {
       res.removeListener("close", abort);
     }
   };
-  router25.get("/spot", requireCapability("canAccessBasicInfo"), handler("spot"));
-  router25.get("/futures", requireCapability("canAccessBasicInfo"), handler("futures"));
-  return router25;
+  router26.get("/spot", requireCapability("canAccessBasicInfo"), handler("spot"));
+  router26.get("/futures", requireCapability("canAccessBasicInfo"), handler("futures"));
+  return router26;
 }
 var crypto_signal_scan_default = createCryptoSignalScanRouter();
 
 // src/routes/strategy-promotion.ts
-import { Router as Router34 } from "express";
+import { Router as Router35 } from "express";
 init_strategy_promotion_service();
 
 // src/services/strategy-promotion-research-bridge.service.ts
@@ -89861,8 +92541,8 @@ function buildResearchAdoptionReview(bridge, artifact = pre_holdout_profitabilit
 
 // src/routes/strategy-promotion.ts
 function createStrategyPromotionRouter(service2 = createDefaultStrategyPromotionService()) {
-  const router25 = Router34();
-  router25.get("/strategy-promotion", (req2, res) => {
+  const router26 = Router35();
+  router26.get("/strategy-promotion", (req2, res) => {
     const result2 = service2.list({
       market: typeof req2.query.market === "string" ? req2.query.market : void 0,
       strategyHorizon: typeof req2.query.strategyHorizon === "string" ? req2.query.strategyHorizon : void 0,
@@ -89871,35 +92551,35 @@ function createStrategyPromotionRouter(service2 = createDefaultStrategyPromotion
     });
     return res.json({ ok: true, ...result2 });
   });
-  router25.get("/strategy-promotion/research-bridge", requireAdmin, async (_req, res) => {
+  router26.get("/strategy-promotion/research-bridge", requireAdmin, async (_req, res) => {
     res.setHeader("Cache-Control", "no-store, max-age=0");
     const bridge = await loadResearchPromotionBridge();
     return res.json({ ok: true, bridge });
   });
-  router25.get("/strategy-promotion/research-adoption-review", requireAdmin, async (_req, res) => {
+  router26.get("/strategy-promotion/research-adoption-review", requireAdmin, async (_req, res) => {
     res.setHeader("Cache-Control", "no-store, max-age=0");
     const bridge = await loadResearchPromotionBridge();
     const adoptionReview = buildResearchAdoptionReview(bridge);
     return res.json({ ok: true, adoptionReview });
   });
-  router25.get("/strategy-promotion/:strategyId/history", (req2, res) => {
+  router26.get("/strategy-promotion/:strategyId/history", (req2, res) => {
     const result2 = service2.history(String(req2.params.strategyId));
     return result2 ? res.json({ ok: true, ...result2 }) : res.status(404).json({ ok: false, error: "STRATEGY_PROMOTION_NOT_FOUND", executionAuthority: "NONE" });
   });
-  router25.get("/strategy-promotion/:strategyId/evidence", (req2, res) => {
+  router26.get("/strategy-promotion/:strategyId/evidence", (req2, res) => {
     const result2 = service2.evidenceFor(String(req2.params.strategyId));
     return result2 ? res.json({ ok: true, ...result2 }) : res.status(404).json({ ok: false, error: "STRATEGY_PROMOTION_NOT_FOUND", executionAuthority: "NONE" });
   });
-  router25.get("/strategy-promotion/:strategyId", (req2, res) => {
+  router26.get("/strategy-promotion/:strategyId", (req2, res) => {
     const result2 = service2.get(String(req2.params.strategyId));
     return result2 ? res.json({ ok: true, item: result2 }) : res.status(404).json({ ok: false, error: "STRATEGY_PROMOTION_NOT_FOUND", executionAuthority: "NONE" });
   });
-  return router25;
+  return router26;
 }
 var strategy_promotion_default = createStrategyPromotionRouter();
 
 // src/routes/unified-search.ts
-import { Router as Router35 } from "express";
+import { Router as Router36 } from "express";
 
 // src/middleware/search-rate-limit.ts
 var WINDOW_MS = 6e4;
@@ -89943,7 +92623,7 @@ var unifiedSearchRateLimit = (req2, res, next) => {
 
 // src/services/unified-asset-search.service.ts
 import { mkdir as mkdir17, readFile as readFile25, writeFile as writeFile9 } from "node:fs/promises";
-import path15 from "node:path";
+import path17 from "node:path";
 
 // src/data/search-aliases.ts
 var SEARCH_ALIAS_DEFINITIONS = [
@@ -90203,11 +92883,11 @@ var refreshPromise = null;
 var refreshTimer = null;
 function apiRootDirectory() {
   const cwd = process.cwd();
-  return path15.basename(cwd) === "api-server" ? cwd : path15.join(cwd, "api-server");
+  return path17.basename(cwd) === "api-server" ? cwd : path17.join(cwd, "api-server");
 }
 function cacheFilePath() {
   const configured = String(process.env.UNIFIED_SEARCH_INDEX_CACHE_FILE ?? "").trim();
-  return configured ? path15.resolve(configured) : path15.join(apiRootDirectory(), "data", "unified-asset-search-index.json");
+  return configured ? path17.resolve(configured) : path17.join(apiRootDirectory(), "data", "unified-asset-search-index.json");
 }
 function nowIso() {
   return (/* @__PURE__ */ new Date()).toISOString();
@@ -90223,7 +92903,7 @@ function snapshotDataAsOf(current) {
   const builtAt = validTimestamp3(current.builtAt);
   return builtAt == null ? null : new Date(builtAt).toISOString();
 }
-async function fetchJson10(url) {
+async function fetchJson11(url) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS3);
   try {
@@ -90316,7 +92996,7 @@ async function loadUsDocuments() {
 }
 async function loadUpbitDocuments() {
   const dataAsOf = nowIso();
-  const rows6 = await fetchJson10(UPBIT_MARKETS_URL);
+  const rows6 = await fetchJson11(UPBIT_MARKETS_URL);
   if (!Array.isArray(rows6)) throw new Error("UPBIT_MARKET_LIST_INVALID");
   return rows6.filter((row5) => String(row5.market ?? "").startsWith("KRW-")).map((row5, index) => {
     const productCode = canonicalProductCode(row5.market);
@@ -90343,7 +93023,7 @@ async function loadUpbitDocuments() {
 }
 async function loadBitgetDocuments() {
   const dataAsOf = nowIso();
-  const payload2 = await fetchJson10(BITGET_CONTRACTS_URL);
+  const payload2 = await fetchJson11(BITGET_CONTRACTS_URL);
   if (String(payload2.code ?? "") !== "00000" || !Array.isArray(payload2.data)) {
     throw new Error(`BITGET_CONTRACT_LIST_${String(payload2.code ?? "INVALID")}`);
   }
@@ -90408,7 +93088,7 @@ async function loadDiskSnapshot() {
 async function persistSnapshot(next) {
   try {
     const target = cacheFilePath();
-    await mkdir17(path15.dirname(target), { recursive: true });
+    await mkdir17(path17.dirname(target), { recursive: true });
     await writeFile9(target, JSON.stringify(next), "utf8");
   } catch (error) {
     console.warn("[unified-search] index cache write failed:", error instanceof Error ? error.message : "unknown");
@@ -90890,12 +93570,12 @@ function markStaleWhenSourceIsOld(response, nowMs = Date.now()) {
 }
 
 // src/routes/unified-search.ts
-var router22 = Router35();
+var router23 = Router36();
 var EXACT_CODE_METADATA_DEADLINE_MS = 350;
 var SEARCH_HARD_DEADLINE_MS = 4e3;
 var SEARCH_DEADLINE = /* @__PURE__ */ Symbol("SEARCH_DEADLINE");
 startUnifiedAssetSearchRefreshTimer();
-router22.use("/search", unifiedSearchRateLimit);
+router23.use("/search", unifiedSearchRateLimit);
 function parseAsset(value2) {
   const normalized = String(value2 ?? "all").toLowerCase();
   return normalized === "all" || normalized === "stock" || normalized === "coin" ? normalized : null;
@@ -90976,7 +93656,7 @@ async function searchWithMetadataSoftDeadline(input) {
   if (terminalResponse !== SEARCH_DEADLINE) return terminalResponse;
   throw searchDeadlineError();
 }
-router22.get("/search/suggest", async (req2, res) => {
+router23.get("/search/suggest", async (req2, res) => {
   const q = String(req2.query.q ?? "").normalize("NFKC").trim();
   if (!q) {
     res.status(400).json({ ok: false, state: "ERROR", error: "SEARCH_QUERY_REQUIRED", results: [], count: 0 });
@@ -91022,14 +93702,14 @@ router22.get("/search/suggest", async (req2, res) => {
     });
   }
 });
-router22.get("/search/index/status", async (_req, res) => {
+router23.get("/search/index/status", async (_req, res) => {
   try {
     res.json(await getUnifiedAssetSearchStatus());
   } catch {
     res.status(503).json({ ok: false, count: 0, stale: true, partial: true, providers: [], error: "SEARCH_INDEX_UNAVAILABLE" });
   }
 });
-router22.post("/search/index/refresh", requireAdmin, async (_req, res) => {
+router23.post("/search/index/refresh", requireAdmin, async (_req, res) => {
   try {
     const refreshed = await refreshUnifiedAssetSearchIndex();
     res.json({
@@ -91042,14 +93722,14 @@ router22.post("/search/index/refresh", requireAdmin, async (_req, res) => {
     res.status(502).json({ ok: false, error: "SEARCH_INDEX_REFRESH_FAILED" });
   }
 });
-var unified_search_default = router22;
+var unified_search_default = router23;
 
 // src/routes/account-connections.ts
-import { Router as Router37 } from "express";
+import { Router as Router38 } from "express";
 init_trade_automation_repository();
 
 // src/features/member-investment/member-investment.route.ts
-import { Router as Router36 } from "express";
+import { Router as Router37 } from "express";
 
 // src/features/member-investment/member-investment.provider.ts
 import { randomUUID as randomUUID20 } from "node:crypto";
@@ -91810,7 +94490,7 @@ function statusFor(code) {
   if (code.includes("INVALID")) return 400;
   return 503;
 }
-function fail14(res, error) {
+function fail15(res, error) {
   const code = error instanceof Error ? error.message : "MEMBER_INVESTMENT_UNAVAILABLE";
   return res.status(statusFor(code)).json({
     ok: false,
@@ -91823,54 +94503,54 @@ function fail14(res, error) {
   });
 }
 function createMemberInvestmentRouter(serviceFactory = defaultService) {
-  const router25 = Router36();
-  router25.use(requireCapability("canAccessBasicInfo"));
-  router25.get("/overview", async (req2, res) => {
+  const router26 = Router37();
+  router26.use(requireCapability("canAccessBasicInfo"));
+  router26.get("/overview", async (req2, res) => {
     res.setHeader("Cache-Control", "no-store, max-age=0");
     try {
       const { userId, token: token3 } = identity4(req2);
       return res.json({ ok: true, ...await serviceFactory(token3, userId).overview(userId) });
     } catch (error) {
-      return fail14(res, error);
+      return fail15(res, error);
     }
   });
-  router25.get("/intents", requireCapability("canAccessRiskPreview"), async (req2, res) => {
+  router26.get("/intents", requireCapability("canAccessRiskPreview"), async (req2, res) => {
     res.setHeader("Cache-Control", "no-store, max-age=0");
     try {
       const { userId, token: token3 } = identity4(req2);
       return res.json({ ok: true, ...await serviceFactory(token3, userId).listIntents(userId) });
     } catch (error) {
-      return fail14(res, error);
+      return fail15(res, error);
     }
   });
-  router25.put("/policies", requireCapability("canAccessRiskPreview"), async (req2, res) => {
+  router26.put("/policies", requireCapability("canAccessRiskPreview"), async (req2, res) => {
     try {
       const { userId, token: token3 } = identity4(req2);
       return res.json({ ok: true, ...await serviceFactory(token3, userId).savePolicy(userId, req2.body) });
     } catch (error) {
-      return fail14(res, error);
+      return fail15(res, error);
     }
   });
-  router25.post("/intents/preview", requireCapability("canAccessRiskPreview"), async (req2, res) => {
+  router26.post("/intents/preview", requireCapability("canAccessRiskPreview"), async (req2, res) => {
     try {
       const { userId, token: token3 } = identity4(req2);
       const result2 = await serviceFactory(token3, userId).createIntentPreview(userId, req2.body);
       return res.status(result2.duplicate ? 200 : 201).json({ ok: true, ...result2 });
     } catch (error) {
-      return fail14(res, error);
+      return fail15(res, error);
     }
   });
   for (const action of ["place-order", "cancel-order", "amend-order", "transfer", "withdraw"]) {
-    router25.post(`/execution/${action}`, requireCapability("canPlaceOrders"), async (req2, res) => {
+    router26.post(`/execution/${action}`, requireCapability("canPlaceOrders"), async (req2, res) => {
       try {
         const { userId, token: token3 } = identity4(req2);
         await serviceFactory(token3, userId).rejectRealExecution(userId, action);
       } catch (error) {
-        return fail14(res, error);
+        return fail15(res, error);
       }
     });
   }
-  return router25;
+  return router26;
 }
 var member_investment_route_default = createMemberInvestmentRouter();
 
@@ -92019,10 +94699,10 @@ function baseResponse(state2) {
     checkedAt: (/* @__PURE__ */ new Date()).toISOString()
   };
 }
-var router23 = Router37();
-router23.use(requireCapability("canAccessBasicInfo"));
-router23.use("/platform", member_investment_route_default);
-router23.get("/contract", async (req2, res) => {
+var router24 = Router38();
+router24.use(requireCapability("canAccessBasicInfo"));
+router24.use("/platform", member_investment_route_default);
+router24.get("/contract", async (req2, res) => {
   res.setHeader("Cache-Control", "no-store, max-age=0");
   try {
     const state2 = await stateForRequest(req2);
@@ -92043,7 +94723,7 @@ router23.get("/contract", async (req2, res) => {
     });
   }
 });
-router23.get("/status", async (req2, res) => {
+router24.get("/status", async (req2, res) => {
   res.setHeader("Cache-Control", "no-store, max-age=0");
   try {
     const state2 = await stateForRequest(req2);
@@ -92064,7 +94744,7 @@ router23.get("/status", async (req2, res) => {
     });
   }
 });
-router23.get("/snapshot", async (req2, res) => {
+router24.get("/snapshot", async (req2, res) => {
   res.setHeader("Cache-Control", "no-store, max-age=0");
   try {
     const state2 = await stateForRequest(req2);
@@ -92095,7 +94775,7 @@ router23.get("/snapshot", async (req2, res) => {
     });
   }
 });
-var account_connections_default = router23;
+var account_connections_default = router24;
 
 // src/features/account-readonly/account-readonly.service.ts
 init_account_readonly_contract();
@@ -92207,7 +94887,7 @@ var accountReadonlyRuntimeService = new AccountReadonlyService(
 
 // src/routes/user-broker-telegram.ts
 import { timingSafeEqual as timingSafeEqual4 } from "node:crypto";
-import { Router as Router38 } from "express";
+import { Router as Router39 } from "express";
 
 // src/services/telegram-test-message.service.ts
 init_telegram_notification_service();
@@ -92387,7 +95067,7 @@ function telegramStartPayload(body) {
   if (!match || chatType !== "private" || !chatId || !telegramUserId || chatId !== telegramUserId) return null;
   return { token: match[1], chatId, telegramUserId };
 }
-var telegramWebhookRouter = Router38();
+var telegramWebhookRouter = Router39();
 telegramWebhookRouter.post("/", async (req2, res) => {
   const configured = Boolean(process.env.TELEGRAM_WEBHOOK_SECRET?.trim());
   if (!configured) {
@@ -92431,7 +95111,7 @@ var manualPortfolioNotificationBridge = (request, response, next) => {
   });
   next();
 };
-var userBrokerTelegramRouter = Router38();
+var userBrokerTelegramRouter = Router39();
 userBrokerTelegramRouter.get("/", async (req2, res) => {
   try {
     const authenticated = req2;
@@ -92673,16 +95353,16 @@ userBrokerTelegramRouter.patch("/notifications", async (req2, res) => {
 });
 
 // src/routes/index.ts
-var router24 = Router39();
-router24.get("/", (_req, res) => {
+var router25 = Router40();
+router25.get("/", (_req, res) => {
   res.json({ ok: true, service: "seungjae-stock-api" });
 });
-router24.use("/", health_default);
-router24.use("/", auto_rehearsal_preview_default);
-router24.use("/telegram/webhook", telegramWebhookRouter);
-router24.use("/admin", admin_default);
-router24.use("/admin/research/copilot", research_copilot_default);
-router24.get("/auth/profile", requireAuthenticatedProfileBootstrap, (req2, res) => {
+router25.use("/", health_default);
+router25.use("/", auto_rehearsal_preview_default);
+router25.use("/telegram/webhook", telegramWebhookRouter);
+router25.use("/admin", admin_default);
+router25.use("/admin/research/copilot", research_copilot_default);
+router25.get("/auth/profile", requireAuthenticatedProfileBootstrap, (req2, res) => {
   const profile = req2.member;
   const allowedStatuses = /* @__PURE__ */ new Set(["pending", "approved", "rejected"]);
   if (!profile || typeof profile.id !== "string" || profile.id.length === 0 || typeof profile.login_name !== "string" || typeof profile.display_name !== "string" || typeof profile.role !== "string" || !allowedStatuses.has(profile.status)) {
@@ -92707,29 +95387,29 @@ router24.get("/auth/profile", requireAuthenticatedProfileBootstrap, (req2, res) 
     updated_at: profile.updated_at ?? null
   });
 });
-router24.use("/account", account_recovery_default);
-router24.use((req2, res, next) => {
+router25.use("/account", account_recovery_default);
+router25.use((req2, res, next) => {
   if (apiRouteScopeV1(req2.path) === "UNKNOWN") {
     res.status(404).json(unknownApiRoutePayloadV1());
     return;
   }
   next();
 });
-router24.use(requireAuthenticated);
-router24.use("/research/tauric", requireCapability("canAccessBasicInfo"), research_tauric_default);
-router24.use("/research/approval", requireCapability("canAccessBasicInfo"), research_approval_default);
-router24.use("/research", requireCapability("canAccessBasicInfo"), research_overview_default);
-router24.use("/research/video/evidence", requireCapability("canAccessBasicInfo"), video_research_evidence_default);
-router24.use("/account-connections", account_connections_default);
-router24.use(
+router25.use(requireAuthenticated);
+router25.use("/research/tauric", requireCapability("canAccessBasicInfo"), research_tauric_default);
+router25.use("/research/approval", requireCapability("canAccessBasicInfo"), research_approval_default);
+router25.use("/research", requireCapability("canAccessBasicInfo"), research_overview_default);
+router25.use("/research/video/evidence", requireCapability("canAccessBasicInfo"), video_research_evidence_default);
+router25.use("/account-connections", account_connections_default);
+router25.use(
   "/accounts/read-only",
   requireCapability("canAccessBasicInfo"),
   createAccountReadonlyRouter(accountReadonlyRuntimeService)
 );
-router24.use("/market/scan", bounded_market_scan_default);
-router24.use("/scanner/crypto", crypto_signal_scan_default);
-router24.use("/strategy-promotion", requireCapability("canAccessBacktests"));
-router24.use("/", strategy_promotion_default);
+router25.use("/market/scan", bounded_market_scan_default);
+router25.use("/scanner/crypto", crypto_signal_scan_default);
+router25.use("/strategy-promotion", requireCapability("canAccessBacktests"));
+router25.use("/", strategy_promotion_default);
 var privateExchangeDisabled = (_req, res) => res.status(403).json({
   ok: false,
   error: "PRIVATE_EXCHANGE_API_DISABLED",
@@ -92737,28 +95417,28 @@ var privateExchangeDisabled = (_req, res) => res.status(403).json({
   exchangeRequestSent: false,
   message: "Release Candidate\uC5D0\uC11C\uB294 \uAC70\uB798\uC18C \uBE44\uACF5\uAC1C \uACC4\uC88C\xB7\uD3EC\uC9C0\uC158\xB7\uC8FC\uBB38 API\uB97C \uD638\uCD9C\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4."
 });
-router24.use("/crypto/futures/auto", privateExchangeDisabled);
-router24.get("/crypto/spot/accounts", privateExchangeDisabled);
-router24.get("/crypto/futures/account", privateExchangeDisabled);
-router24.get("/crypto/futures/positions", privateExchangeDisabled);
-router24.use("/stocks/auto-trade", privateExchangeDisabled);
-router24.use("/market-information/coins-spot", requireCapability("canAccessSpot"));
-router24.use("/market-information/coins-futures", requireCapability("canAccessFutures"));
-router24.use("/market-information", requireCapability("canAccessBasicInfo"), market_information_default);
-router24.use("/crypto/spot", requireCapability("canAccessSpot"));
-router24.use("/crypto/futures", (req2, res, next) => {
+router25.use("/crypto/futures/auto", privateExchangeDisabled);
+router25.get("/crypto/spot/accounts", privateExchangeDisabled);
+router25.get("/crypto/futures/account", privateExchangeDisabled);
+router25.get("/crypto/futures/positions", privateExchangeDisabled);
+router25.use("/stocks/auto-trade", privateExchangeDisabled);
+router25.use("/market-information/coins-spot", requireCapability("canAccessSpot"));
+router25.use("/market-information/coins-futures", requireCapability("canAccessFutures"));
+router25.use("/market-information", requireCapability("canAccessBasicInfo"), market_information_default);
+router25.use("/crypto/spot", requireCapability("canAccessSpot"));
+router25.use("/crypto/futures", (req2, res, next) => {
   const aiChartPublicRead = req2.method === "GET" && (req2.path === "/tickers" || req2.path === "/candles" || /^\/[^/]+\/(?:snapshot|flow)$/u.test(req2.path));
   return requireCapability(aiChartPublicRead ? "canAccessAiChart" : "canAccessFutures")(req2, res, next);
 });
-router24.use("/crypto", requireCapability("canAccessBasicInfo"));
-router24.use("/", crypto_default);
-router24.use("/futures", requireCapability("canAccessFutures"));
-router24.use("/crypto/futures", requireCapability("canAccessFutures"));
-router24.use("/", futures_market_data_default);
-router24.use("/trading-risk", requireCapability("canAccessRiskPreview"));
-router24.use("/paper-trading", requireCapability("canAccessPaperTrading"));
-router24.use("/", paper_trading_default);
-router24.use("/paper-journal", (req2, res, next) => {
+router25.use("/crypto", requireCapability("canAccessBasicInfo"));
+router25.use("/", crypto_default);
+router25.use("/futures", requireCapability("canAccessFutures"));
+router25.use("/crypto/futures", requireCapability("canAccessFutures"));
+router25.use("/", futures_market_data_default);
+router25.use("/trading-risk", requireCapability("canAccessRiskPreview"));
+router25.use("/paper-trading", requireCapability("canAccessPaperTrading"));
+router25.use("/", paper_trading_default);
+router25.use("/paper-journal", (req2, res, next) => {
   const subpath = req2.path;
   if (subpath === "/analytics" || subpath === "/unified-ledger" || subpath === "/unified-ledger/status") {
     return requireCapability("canAccessTradingAnalytics")(req2, res, next);
@@ -92768,23 +95448,24 @@ router24.use("/paper-journal", (req2, res, next) => {
   }
   return requireCapability("canAccessJournalSync")(req2, res, next);
 });
-router24.use("/paper-journal/sync", manualPortfolioNotificationBridge);
-router24.use("/", paper_journal_default);
-router24.use("/trade-automation", requireCapability("canAccessAutoTrading"));
-router24.use("/trade-automation", trade_journal_dashboard_default);
-router24.use("/trade-automation", trade_automation_default);
-router24.use("/user-integrations", requireCapability("canConnectPersonalTelegram"));
-router24.use("/user-integrations", userBrokerTelegramRouter);
-router24.use(requireCapability("canAccessBasicInfo"));
-router24.use("/", unified_search_default);
-router24.use("/", ai_chat_default);
-router24.use("/market/summary", market_summary_availability_default);
-router24.use("/", market_default);
-router24.use("/kiwoom", kiwoom_rankings_safe_default);
-router24.use("/kiwoom", kiwoom_routes_default);
-router24.use("/debug", requireAdmin, provider_debug_default);
-router24.use("/", push_default);
-router24.get("/stocks/special-feed", (req2, res, next) => {
+router25.use("/paper-journal/sync", manualPortfolioNotificationBridge);
+router25.use("/", paper_journal_default);
+router25.use("/trade-automation", requireCapability("canAccessAutoTrading"));
+router25.use("/trade-automation", trade_journal_dashboard_default);
+router25.use("/trade-automation", trade_automation_default);
+router25.use("/grid-auto-trade", requireCapability("canAccessFutures"), grid_auto_trade_default);
+router25.use("/user-integrations", requireCapability("canConnectPersonalTelegram"));
+router25.use("/user-integrations", userBrokerTelegramRouter);
+router25.use(requireCapability("canAccessBasicInfo"));
+router25.use("/", unified_search_default);
+router25.use("/", ai_chat_default);
+router25.use("/market/summary", market_summary_availability_default);
+router25.use("/", market_default);
+router25.use("/kiwoom", kiwoom_rankings_safe_default);
+router25.use("/kiwoom", kiwoom_routes_default);
+router25.use("/debug", requireAdmin, provider_debug_default);
+router25.use("/", push_default);
+router25.get("/stocks/special-feed", (req2, res, next) => {
   const asset2 = String(req2.query.asset ?? "stock").trim().toLowerCase();
   if (asset2 !== "coin") {
     next();
@@ -92802,7 +95483,7 @@ router24.get("/stocks/special-feed", (req2, res, next) => {
     message: "\uCF54\uC778 \uD2B9\uC774\uC815\uBCF4 \uD53C\uB4DC\uB294 \uC544\uC9C1 \uC5F0\uACB0\uB418\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4."
   });
 });
-router24.use("/stocks/:ticker/financials", (req2, res, next) => {
+router25.use("/stocks/:ticker/financials", (req2, res, next) => {
   const originalJson = res.json.bind(res);
   res.json = ((body) => {
     const payload2 = body && typeof body === "object" ? body : null;
@@ -92833,10 +95514,10 @@ router24.use("/stocks/:ticker/financials", (req2, res, next) => {
   });
   next();
 });
-router24.use("/stocks", stocks_default);
-router24.use("/", sec_routes_default);
-router24.use("/backup", backup_default);
-var routes_default = router24;
+router25.use("/stocks", stocks_default);
+router25.use("/", sec_routes_default);
+router25.use("/backup", backup_default);
+var routes_default = router25;
 
 // src/middleware/paper-journal-query-identity.ts
 function rejectPaperJournalQueryIdentity(request, response, next) {
@@ -93254,7 +95935,7 @@ function createTradeRecoveryRuntime(worker, intervalMs2, publishHealth, clock = 
 
 // src/services/market-board-warmup.service.ts
 var FIRST_WARMUP_DELAY_MS = 2e4;
-var WARMUP_INTERVAL_MS = 75e3;
+var WARMUP_INTERVAL_MS = 15e4;
 var SCOPES = ["KR", "US"];
 var started = false;
 function startMarketBoardWarmup() {
@@ -93276,7 +95957,7 @@ function startMarketBoardWarmup() {
 
 // src/services/chart-warmup.service.ts
 var FIRST_WARMUP_DELAY_MS2 = 8e3;
-var WARMUP_INTERVAL_MS2 = 75e3;
+var WARMUP_INTERVAL_MS2 = 18e4;
 var STEP_DELAY_MS = 350;
 var CANDLE_COUNT = 1500;
 var TIMEFRAMES3 = ["1m", "5m", "15m", "30m", "1H", "4H", "1D"];
@@ -93558,7 +96239,7 @@ var DEFAULT_CRYPTO_PILOT_UNIVERSE = [
   { exchange: "bitget", symbol: "BTCUSDT" },
   { exchange: "bitget", symbol: "ETHUSDT" }
 ];
-var finite59 = (value2) => {
+var finite62 = (value2) => {
   const number5 = typeof value2 === "number" ? value2 : Number(value2);
   return Number.isFinite(number5) ? number5 : null;
 };
@@ -93601,29 +96282,29 @@ function cryptoPilotSignal(candles, futures) {
   if (!Number.isFinite(atr6) || atr6 === null || atr6 <= 0) return null;
   const volumeConfirmed = last3.volume >= volumeAverage * 1.2;
   if (fastNow > slowNow && last3.close > priorHigh && volumeConfirmed) {
-    const stopPrice = round11(last3.close - 2 * atr6);
+    const stopPrice = round12(last3.close - 2 * atr6);
     if (stopPrice <= 0) return null;
     return {
       side: futures ? "long" : "buy",
       entry: last3.close,
       stopPrice,
-      targetPrices: [round11(last3.close + 4 * atr6)],
+      targetPrices: [round12(last3.close + 4 * atr6)],
       reasons: ["CRYPTO_PILOT_TREND_BREAKOUT_LONG", `ATR14=${atr6.toFixed(6)}`]
     };
   }
   if (futures && fastNow < slowNow && last3.close < priorLow && volumeConfirmed) {
-    const stopPrice = round11(last3.close + 2 * atr6);
+    const stopPrice = round12(last3.close + 2 * atr6);
     return {
       side: "short",
       entry: last3.close,
       stopPrice,
-      targetPrices: [round11(last3.close - 4 * atr6)],
+      targetPrices: [round12(last3.close - 4 * atr6)],
       reasons: ["CRYPTO_PILOT_TREND_BREAKDOWN_SHORT", `ATR14=${atr6.toFixed(6)}`]
     };
   }
   return null;
 }
-function round11(value2) {
+function round12(value2) {
   const digits = value2 >= 100 ? 2 : value2 >= 1 ? 4 : 8;
   return Number(value2.toFixed(digits));
 }
@@ -93660,7 +96341,7 @@ async function readUpbitPrice(symbol2) {
       `https://api.upbit.com/v1/ticker?markets=${encodeURIComponent(symbol2)}`
     );
     const row5 = Array.isArray(rows6) ? rows6[0] : null;
-    const price = finite59(row5?.trade_price);
+    const price = finite62(row5?.trade_price);
     return price !== null && price > 0 ? price : null;
   } catch {
     return null;
@@ -93711,12 +96392,12 @@ async function readBitgetContractRules(symbol2) {
       `https://api.bitget.com/api/v2/mix/market/contracts?symbol=${encodeURIComponent(key3)}&productType=USDT-FUTURES`
     );
     const row5 = Array.isArray(payload2.data) ? payload2.data[0] : null;
-    const quantityStep = finite59(row5?.sizeMultiplier);
-    const minimumQuantity = finite59(row5?.minTradeNum);
-    const minimumNotionalUsdt = finite59(row5?.minTradeUSDT);
+    const quantityStep = finite62(row5?.sizeMultiplier);
+    const minimumQuantity = finite62(row5?.minTradeNum);
+    const minimumNotionalUsdt = finite62(row5?.minTradeUSDT);
     if (quantityStep === null || quantityStep <= 0 || minimumQuantity === null || minimumQuantity <= 0) return null;
-    const pricePlace = finite59(row5?.pricePlace) ?? 0;
-    const priceEndStep = finite59(row5?.priceEndStep) ?? 1;
+    const pricePlace = finite62(row5?.pricePlace) ?? 0;
+    const priceEndStep = finite62(row5?.priceEndStep) ?? 1;
     const priceStep = priceEndStep > 0 ? priceEndStep * 10 ** -pricePlace : 0;
     const rules2 = {
       symbol: key3,
@@ -93781,14 +96462,14 @@ async function readCryptoPilotBalances(exchange, credentials, adapters, fxKrwPer
       const rows6 = await signedRequest(adapters.upbitAccounts(credentials), "https://api.upbit.com");
       if (!Array.isArray(rows6)) return null;
       const krw = rows6.map((row5) => row5).find((row5) => String(row5.currency).toUpperCase() === "KRW");
-      const available3 = finite59(krw?.balance);
+      const available3 = finite62(krw?.balance);
       if (available3 === null) return null;
       return { availableKrw: available3, accountValueKrw: available3 };
     }
     const payload2 = await signedRequest(adapters.bitgetAccount(credentials), "https://api.bitget.com");
     const data2 = payload2.data ?? {};
-    const availableUsdt = finite59(data2.available ?? data2.crossedMaxAvailable ?? data2.accountEquity);
-    const equityUsdt = finite59(data2.accountEquity ?? data2.usdtEquity ?? data2.available);
+    const availableUsdt = finite62(data2.available ?? data2.crossedMaxAvailable ?? data2.accountEquity);
+    const equityUsdt = finite62(data2.accountEquity ?? data2.usdtEquity ?? data2.available);
     if (availableUsdt === null || equityUsdt === null) return null;
     return { availableKrw: availableUsdt * fxKrwPerUsdt, accountValueKrw: equityUsdt * fxKrwPerUsdt };
   } catch {
@@ -93806,7 +96487,7 @@ async function readKrwPerUsdt() {
   try {
     const rows6 = await publicJson("https://api.upbit.com/v1/ticker?markets=KRW-USDT");
     const row5 = Array.isArray(rows6) ? rows6[0] : null;
-    const price = finite59(row5?.trade_price);
+    const price = finite62(row5?.trade_price);
     if (price !== null && price > 0) {
       krwPerUsdtCache = { rate: price, atMs: now };
       return price;
@@ -93820,7 +96501,7 @@ async function readKrwPerUsdt() {
 }
 var recentPlanForSymbol = (plans, symbol2, nowMs) => plans.some((plan) => plan.symbol.toUpperCase() === symbol2.toUpperCase() && pilotAttempted(plan) && nowMs - Date.parse(plan.createdAt) < CRYPTO_AUTO_PILOT_SYMBOL_COOLDOWN_MS);
 var pilotAttempted = (plan) => plan.state !== "APPROVAL_PENDING" && plan.state !== "EXPIRED";
-var kstDayKey2 = (value2) => {
+var kstDayKey3 = (value2) => {
   const ms = typeof value2 === "number" ? value2 : Date.parse(value2);
   return new Date(ms + 9 * 60 * 6e4).toISOString().slice(0, 10);
 };
@@ -93838,7 +96519,7 @@ function cryptoPilotAlertKindForOrderState(state2) {
   return "FAILED";
 }
 var CRYPTO_AUTO_PILOT_PLAN_MARKER = "CRYPTO_PILOT_CLOSED_CANDLE_ONLY";
-var plansCreatedToday = (plans, nowMs) => plans.filter((plan) => plan.strategyId === CRYPTO_AUTO_PILOT_STRATEGY_ID && (plan.signalReasons ?? []).includes(CRYPTO_AUTO_PILOT_PLAN_MARKER) && pilotAttempted(plan) && kstDayKey2(plan.createdAt) === kstDayKey2(nowMs)).length;
+var plansCreatedToday = (plans, nowMs) => plans.filter((plan) => plan.strategyId === CRYPTO_AUTO_PILOT_STRATEGY_ID && (plan.signalReasons ?? []).includes(CRYPTO_AUTO_PILOT_PLAN_MARKER) && pilotAttempted(plan) && kstDayKey3(plan.createdAt) === kstDayKey3(nowMs)).length;
 async function runCryptoAutoPilotTick(input) {
   const nowMs = input.nowMs ?? Date.now();
   const shared = input.readState ? await input.readState() : null;
@@ -94521,7 +97202,7 @@ async function runCryptoSpotExitGuard(input) {
 
 // src/services/telegram-intelligence-worker.service.ts
 init_logger();
-import path16 from "node:path";
+import path18 from "node:path";
 import { constants as fileConstants } from "node:fs";
 import { lstat as lstat9, mkdir as mkdir18, open as open13, rename as rename9 } from "node:fs/promises";
 
@@ -95558,7 +98239,7 @@ var FileTelegramIntelligenceStateStore = class {
 `;
       if (Buffer.byteLength(serialized, "utf8") > MAX_LEDGER_BYTES)
         throw new Error("TELEGRAM_INTELLIGENCE_LEDGER_INVALID");
-      await mkdir18(path16.dirname(this.statePath), { recursive: true });
+      await mkdir18(path18.dirname(this.statePath), { recursive: true });
       const temporary = `${this.statePath}.${process.pid}.tmp`;
       const fd = await open13(
         temporary,
@@ -95572,7 +98253,7 @@ var FileTelegramIntelligenceStateStore = class {
         await fd.close();
       }
       await rename9(temporary, this.statePath);
-      const directory2 = await open13(path16.dirname(this.statePath), fileConstants.O_RDONLY);
+      const directory2 = await open13(path18.dirname(this.statePath), fileConstants.O_RDONLY);
       try {
         await directory2.sync();
       } finally {
@@ -95822,7 +98503,7 @@ function startTelegramIntelligenceWorker() {
     });
     return disabled("ROOMS_MISSING");
   }
-  const statePath = process.env.TELEGRAM_INTELLIGENCE_STATE_PATH?.trim() || path16.resolve(process.cwd(), ".runtime/telegram-intelligence-delivery-state.json");
+  const statePath = process.env.TELEGRAM_INTELLIGENCE_STATE_PATH?.trim() || path18.resolve(process.cwd(), ".runtime/telegram-intelligence-delivery-state.json");
   const observeStage = (stage2) => {
     putTelegramIntelligenceHealth({
       activeStage: stage2,
@@ -95937,14 +98618,14 @@ function startTelegramIntelligenceWorker() {
 
 // src/services/signal-intelligence-telegram-subscriber.service.ts
 init_logger();
-import path18 from "node:path";
+import path20 from "node:path";
 import { constants as fileConstants3 } from "node:fs";
 import { lstat as lstat10, open as open15, mkdir as mkdir20, rename as rename11 } from "node:fs/promises";
 init_telegram_notification_service();
 
 // src/services/telegram-v3-signal-followup.service.ts
 init_logger();
-import path17 from "node:path";
+import path19 from "node:path";
 import { constants as fileConstants2 } from "node:fs";
 import { mkdir as mkdir19, open as open14, readFile as readFile26, rename as rename10 } from "node:fs/promises";
 init_telegram_notification_service();
@@ -96034,7 +98715,7 @@ var TelegramV3FollowupStore = class {
   }
   async write(entries) {
     try {
-      await mkdir19(path17.dirname(this.file), { recursive: true });
+      await mkdir19(path19.dirname(this.file), { recursive: true });
       const temp = `${this.file}.${process.pid}.tmp`;
       const fd = await open14(temp, fileConstants2.O_WRONLY | fileConstants2.O_CREAT | fileConstants2.O_TRUNC | fileConstants2.O_NOFOLLOW, 384);
       try {
@@ -96053,7 +98734,7 @@ var TelegramV3FollowupStore = class {
 var defaultStore = null;
 function telegramV3FollowupStore() {
   defaultStore ??= new TelegramV3FollowupStore(
-    process.env.TELEGRAM_V3_FOLLOWUP_STATE_PATH?.trim() || path17.resolve(process.cwd(), ".runtime/telegram-v3-signal-followup.json")
+    process.env.TELEGRAM_V3_FOLLOWUP_STATE_PATH?.trim() || path19.resolve(process.cwd(), ".runtime/telegram-v3-signal-followup.json")
   );
   return defaultStore;
 }
@@ -96697,7 +99378,7 @@ function details(event2, now) {
     `\u{1F552} ${kstTimestamp2(now)}`
   ].filter(Boolean).join("\n");
 }
-function buildSignalIntelligenceTelegramInput(event2, serviceSha, now = /* @__PURE__ */ new Date(), episodeKey, row5) {
+function buildSignalIntelligenceTelegramInput(event2, serviceSha, now = /* @__PURE__ */ new Date(), episodeKey2, row5) {
   const type = alertType2(event2);
   const destinationChatId = chatIdForMarket(event2.market);
   if (!type || !destinationChatId) return null;
@@ -96717,7 +99398,7 @@ function buildSignalIntelligenceTelegramInput(event2, serviceSha, now = /* @__PU
       details: message.details,
       buttons: message.buttons.length ? message.buttons : void 0,
       destinationChatId,
-      dedupeKey: episodeKey ?? `signal-intelligence-v3:${serviceSha}:${event2.type}:${event2.id}:${event2.previousState ?? ""}:${event2.state ?? ""}`,
+      dedupeKey: episodeKey2 ?? `signal-intelligence-v3:${serviceSha}:${event2.type}:${event2.id}:${event2.previousState ?? ""}:${event2.state ?? ""}`,
       duplicateWindowMs: 14 * 24 * 60 * 60 * 1e3,
       cooldownMs: 0
     };
@@ -96729,7 +99410,7 @@ function buildSignalIntelligenceTelegramInput(event2, serviceSha, now = /* @__PU
     market: event2.market,
     details: details(event2, now),
     destinationChatId,
-    dedupeKey: episodeKey ?? `signal-intelligence-v3:${serviceSha}:${event2.type}:${event2.id}:${event2.previousState ?? ""}:${event2.state ?? ""}`,
+    dedupeKey: episodeKey2 ?? `signal-intelligence-v3:${serviceSha}:${event2.type}:${event2.id}:${event2.previousState ?? ""}:${event2.state ?? ""}`,
     duplicateWindowMs: 14 * 24 * 60 * 60 * 1e3,
     cooldownMs: 0
   };
@@ -96886,7 +99567,7 @@ var SignalIntelligenceTelegramDeliveryState = class {
       throw new Error(LEDGER_ERROR);
     }
     try {
-      await mkdir20(path18.dirname(this.file), { recursive: true });
+      await mkdir20(path20.dirname(this.file), { recursive: true });
       const temp = `${this.file}.${process.pid}.tmp`;
       const fd = await open15(
         temp,
@@ -96908,7 +99589,7 @@ var SignalIntelligenceTelegramDeliveryState = class {
         await fd.close();
       }
       await rename11(temp, this.file);
-      const dir = await open15(path18.dirname(this.file), fileConstants3.O_RDONLY);
+      const dir = await open15(path20.dirname(this.file), fileConstants3.O_RDONLY);
       try {
         await dir.sync();
       } finally {
@@ -97035,8 +99716,8 @@ var SignalIntelligenceTelegramSubscriber = class {
       for (const event2 of snapshot3.events) {
         if (event2.type !== "NEW_CANDIDATE") continue;
         const row5 = snapshot3.rows?.find((candidate) => candidate?.id === event2.id);
-        const episodeKey = verifiedTelegramV3EpisodeKey(row5, now.getTime());
-        if (!episodeKey) {
+        const episodeKey2 = verifiedTelegramV3EpisodeKey(row5, now.getTime());
+        if (!episodeKey2) {
           result2.failed += 1;
           result2.invalidEpisodes += 1;
           continue;
@@ -97050,7 +99731,7 @@ var SignalIntelligenceTelegramSubscriber = class {
             type: event2.type,
             id: event2.id,
             serviceSha: snapshot3.serviceSha,
-            occurrenceKey: episodeKey,
+            occurrenceKey: episodeKey2,
             market: event2.market,
             symbol: event2.symbol,
             strategy: event2.strategy,
@@ -97065,7 +99746,7 @@ var SignalIntelligenceTelegramSubscriber = class {
         } catch {
           result2.failed += 1;
         }
-        const alert = buildSignalIntelligenceTelegramInput(event2, snapshot3.serviceSha, now, episodeKey, row5 ?? null);
+        const alert = buildSignalIntelligenceTelegramInput(event2, snapshot3.serviceSha, now, episodeKey2, row5 ?? null);
         if (!alert?.dedupeKey) {
           result2.skipped += 1;
           result2.missingDedupeKey += 1;
@@ -97133,7 +99814,7 @@ function startSignalIntelligenceTelegramSubscriber() {
     });
     return null;
   }
-  const statePath = process.env.SIGNAL_INTELLIGENCE_TELEGRAM_STATE_PATH?.trim() || path18.resolve(process.cwd(), ".runtime/signal-intelligence-telegram-state.json");
+  const statePath = process.env.SIGNAL_INTELLIGENCE_TELEGRAM_STATE_PATH?.trim() || path20.resolve(process.cwd(), ".runtime/signal-intelligence-telegram-state.json");
   const subscriber = new SignalIntelligenceTelegramSubscriber(new SignalIntelligenceTelegramDeliveryState(statePath));
   const followup = startTelegramV3SignalFollowup();
   subscriberRuntimeHealth = Object.freeze({ state: "RUNNING", inFlight: 0, lastSourceStatus: null });
@@ -97197,7 +99878,7 @@ function startSignalIntelligenceTelegramSubscriber() {
 }
 
 // src/services/signal-intelligence-ai-watch.service.ts
-import path19 from "node:path";
+import path21 from "node:path";
 
 // src/services/telegram-ai-watch-delivery.service.ts
 import { createHash as createHash78 } from "node:crypto";
@@ -97304,7 +99985,7 @@ function watchPrompt(event2) {
 }
 var SignalIntelligenceAiWatch = class {
   constructor(fetchImpl = fetch, ai = answerAiChat, deliver = sendTelegramAlert, store2 = new FileTelegramIntelligenceStateStore(
-    process.env.SIGNAL_INTELLIGENCE_AI_WATCH_STATE_PATH?.trim() || path19.resolve(process.cwd(), ".runtime/signal-ai-watch-delivery-state.json")
+    process.env.SIGNAL_INTELLIGENCE_AI_WATCH_STATE_PATH?.trim() || path21.resolve(process.cwd(), ".runtime/signal-ai-watch-delivery-state.json")
   )) {
     this.fetchImpl = fetchImpl;
     this.ai = ai;
@@ -97482,7 +100163,7 @@ function resolveApiBindHost(environment = process.env) {
 }
 
 // src/lib/deployment-identity.ts
-import { readFileSync as readFileSync5 } from "node:fs";
+import { readFileSync as readFileSync8 } from "node:fs";
 var SHA_PATTERN2 = /^[0-9a-f]{40}$/;
 function normalizeDeploymentSha(value2) {
   const normalized = String(value2 ?? "").trim().toLowerCase();
@@ -97490,7 +100171,7 @@ function normalizeDeploymentSha(value2) {
 }
 function readDeploymentMarker(markerPath) {
   try {
-    return normalizeDeploymentSha(readFileSync5(markerPath, "utf8"));
+    return normalizeDeploymentSha(readFileSync8(markerPath, "utf8"));
   } catch {
     return null;
   }
@@ -97511,14 +100192,14 @@ function readRuntimeDeploymentIdentity(processShaValue, markerPath) {
 
 // src/lib/frontend-static-cache.ts
 import {
-  closeSync as closeSync2,
-  existsSync as existsSync2,
-  openSync as openSync2,
+  closeSync as closeSync3,
+  existsSync as existsSync3,
+  openSync as openSync3,
   readdirSync,
-  readSync,
-  statSync as statSync2
+  readSync as readSync2,
+  statSync as statSync3
 } from "node:fs";
-import path20 from "node:path";
+import path22 from "node:path";
 var FRONTEND_REVALIDATE_CACHE_CONTROL = "no-cache, no-store, must-revalidate";
 var FRONTEND_IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable";
 var FRONTEND_DEFAULT_CACHE_CONTROL = "public, max-age=3600";
@@ -97535,25 +100216,25 @@ var WARMABLE_ASSET_EXTENSIONS = /* @__PURE__ */ new Set([".js", ".css"]);
 var CRITICAL_WARMUP_CHUNK = /(ai-chart|backtests|paper-trading)/i;
 function productionFrontendDistCandidates(cwd = process.cwd()) {
   return [
-    path20.resolve(cwd, "../stock-analyzer/dist/public"),
-    path20.resolve(cwd, "../stock-analyzer/dist"),
-    path20.resolve(cwd, "artifacts/stock-analyzer/dist/public"),
-    path20.resolve(cwd, "artifacts/stock-analyzer/dist"),
-    path20.resolve(cwd, "stock-analyzer/dist/public"),
-    path20.resolve(cwd, "stock-analyzer/dist")
+    path22.resolve(cwd, "../stock-analyzer/dist/public"),
+    path22.resolve(cwd, "../stock-analyzer/dist"),
+    path22.resolve(cwd, "artifacts/stock-analyzer/dist/public"),
+    path22.resolve(cwd, "artifacts/stock-analyzer/dist"),
+    path22.resolve(cwd, "stock-analyzer/dist/public"),
+    path22.resolve(cwd, "stock-analyzer/dist")
   ];
 }
 function listWarmableAssets(root) {
   const files = [];
-  if (!existsSync2(root)) return files;
+  if (!existsSync3(root)) return files;
   const visit = (directory2) => {
     for (const entry of readdirSync(directory2, { withFileTypes: true })) {
-      const absolute2 = path20.join(directory2, entry.name);
+      const absolute2 = path22.join(directory2, entry.name);
       if (entry.isDirectory()) {
         visit(absolute2);
         continue;
       }
-      if (entry.isFile() && WARMABLE_ASSET_EXTENSIONS.has(path20.extname(entry.name).toLowerCase())) {
+      if (entry.isFile() && WARMABLE_ASSET_EXTENSIONS.has(path22.extname(entry.name).toLowerCase())) {
         files.push(absolute2);
       }
     }
@@ -97564,13 +100245,13 @@ function listWarmableAssets(root) {
 function planFrontendStaticWarmup(frontendDist2, options = {}) {
   const maxFiles = Math.max(1, Math.floor(options.maxFiles ?? FRONTEND_WARMUP_MAX_FILES));
   const maxBytes = Math.max(1, Math.floor(options.maxBytes ?? FRONTEND_WARMUP_MAX_BYTES));
-  const indexPath = path20.join(frontendDist2, "index.html");
+  const indexPath = path22.join(frontendDist2, "index.html");
   const candidates = [
-    ...existsSync2(indexPath) ? [indexPath] : [],
-    ...listWarmableAssets(path20.join(frontendDist2, "assets"))
+    ...existsSync3(indexPath) ? [indexPath] : [],
+    ...listWarmableAssets(path22.join(frontendDist2, "assets"))
   ].sort((left, right) => {
-    const leftPriority = left === indexPath ? 0 : CRITICAL_WARMUP_CHUNK.test(path20.basename(left)) ? 1 : 2;
-    const rightPriority = right === indexPath ? 0 : CRITICAL_WARMUP_CHUNK.test(path20.basename(right)) ? 1 : 2;
+    const leftPriority = left === indexPath ? 0 : CRITICAL_WARMUP_CHUNK.test(path22.basename(left)) ? 1 : 2;
+    const rightPriority = right === indexPath ? 0 : CRITICAL_WARMUP_CHUNK.test(path22.basename(right)) ? 1 : 2;
     return leftPriority - rightPriority || left.localeCompare(right);
   });
   const files = [];
@@ -97584,7 +100265,7 @@ function planFrontendStaticWarmup(frontendDist2, options = {}) {
     }
     let size = 0;
     try {
-      size = statSync2(filePath).size;
+      size = statSync3(filePath).size;
     } catch {
       truncated = true;
       continue;
@@ -97595,7 +100276,7 @@ function planFrontendStaticWarmup(frontendDist2, options = {}) {
     }
     files.push(filePath);
     plannedBytes += size;
-    if (CRITICAL_WARMUP_CHUNK.test(path20.basename(filePath))) criticalFiles += 1;
+    if (CRITICAL_WARMUP_CHUNK.test(path22.basename(filePath))) criticalFiles += 1;
   }
   if (files.length < candidates.length) truncated = true;
   return { files, plannedBytes, criticalFiles, truncated };
@@ -97609,10 +100290,10 @@ function warmFrontendStaticFiles(frontendDist2, options = {}) {
   for (const filePath of plan.files) {
     let descriptor = null;
     try {
-      descriptor = openSync2(filePath, "r");
+      descriptor = openSync3(filePath, "r");
       let bytesRead = 0;
       do {
-        bytesRead = readSync(descriptor, buffer, 0, buffer.length, null);
+        bytesRead = readSync2(descriptor, buffer, 0, buffer.length, null);
         warmedBytes += bytesRead;
       } while (bytesRead > 0);
       warmedFiles += 1;
@@ -97621,7 +100302,7 @@ function warmFrontendStaticFiles(frontendDist2, options = {}) {
     } finally {
       if (descriptor !== null) {
         try {
-          closeSync2(descriptor);
+          closeSync3(descriptor);
         } catch {
           errors += 1;
         }
@@ -97632,7 +100313,7 @@ function warmFrontendStaticFiles(frontendDist2, options = {}) {
 }
 function resolveProductionFrontendDist(cwd = process.cwd()) {
   return productionFrontendDistCandidates(cwd).find(
-    (candidate) => existsSync2(path20.join(candidate, "index.html"))
+    (candidate) => existsSync3(path22.join(candidate, "index.html"))
   );
 }
 function scheduleProductionFrontendWarmup() {
@@ -97657,8 +100338,8 @@ function scheduleProductionFrontendWarmup() {
 }
 scheduleProductionFrontendWarmup();
 function frontendStaticCacheControl(frontendDist2, filePath) {
-  const relative6 = path20.relative(frontendDist2, filePath).split(path20.sep).join("/");
-  if (relative6.startsWith("../") || relative6 === ".." || path20.isAbsolute(relative6)) {
+  const relative6 = path22.relative(frontendDist2, filePath).split(path22.sep).join("/");
+  if (relative6.startsWith("../") || relative6 === ".." || path22.isAbsolute(relative6)) {
     return FRONTEND_REVALIDATE_CACHE_CONTROL;
   }
   if (MUST_REVALIDATE_FILES.has(relative6)) {
@@ -99062,7 +101743,7 @@ function runPublicForwardPartialFillCalibrationProductionReadback(environment = 
 
 // src/index.ts
 var __filename = fileURLToPath(import.meta.url);
-var __dirname = path21.dirname(__filename);
+var __dirname = path23.dirname(__filename);
 var app = express();
 var port = Number(
   process.env.PORT ?? process.env.API_PORT ?? 8080
@@ -99070,8 +101751,8 @@ var port = Number(
 var backgroundWorkersEnabled = areBackgroundWorkersEnabled();
 var embeddedTelegramOwner = embeddedTelegramWorkersAllowed(process.env);
 var bindHost = resolveApiBindHost();
-var deployMarkerPath = process.env.DEPLOY_MARKER_PATH?.trim() || path21.resolve(__dirname, "../../.deploy/current-sha");
-var LEARNING_STATUS_PATH = process.env.SIGNAL_LEARNING_STATUS_PATH?.trim() || path21.resolve(process.cwd(), "data", "ml", "signal-shadow", "pipeline-status.json");
+var deployMarkerPath = process.env.DEPLOY_MARKER_PATH?.trim() || path23.resolve(__dirname, "../../.deploy/current-sha");
+var LEARNING_STATUS_PATH = process.env.SIGNAL_LEARNING_STATUS_PATH?.trim() || path23.resolve(process.cwd(), "data", "ml", "signal-shadow", "pipeline-status.json");
 var LEARNING_ACTION_MAX_AGE_MS = {
   collect: 50 * 6e4,
   resolve: 25 * 6e4,
@@ -99189,50 +101870,50 @@ app.get("/api/health", async (req2, res) => {
 app.use("/api/paper-journal", rejectPaperJournalQueryIdentity);
 app.use("/api", routes_default);
 var frontendDistCandidates = [
-  path21.resolve(
+  path23.resolve(
     __dirname,
     "../../stock-analyzer/dist/public"
   ),
-  path21.resolve(
+  path23.resolve(
     __dirname,
     "../../stock-analyzer/dist"
   ),
-  path21.resolve(
+  path23.resolve(
     __dirname,
     "../../../stock-analyzer/dist/public"
   ),
-  path21.resolve(
+  path23.resolve(
     __dirname,
     "../../../stock-analyzer/dist"
   ),
-  path21.resolve(
+  path23.resolve(
     process.cwd(),
     "../stock-analyzer/dist/public"
   ),
-  path21.resolve(
+  path23.resolve(
     process.cwd(),
     "../stock-analyzer/dist"
   ),
-  path21.resolve(
+  path23.resolve(
     process.cwd(),
     "artifacts/stock-analyzer/dist/public"
   ),
-  path21.resolve(
+  path23.resolve(
     process.cwd(),
     "artifacts/stock-analyzer/dist"
   ),
-  path21.resolve(
+  path23.resolve(
     process.cwd(),
     "stock-analyzer/dist/public"
   ),
-  path21.resolve(
+  path23.resolve(
     process.cwd(),
     "stock-analyzer/dist"
   )
 ];
 var frontendDist = frontendDistCandidates.find(
   (candidate) => fs4.existsSync(
-    path21.join(
+    path23.join(
       candidate,
       "index.html"
     )
@@ -99284,7 +101965,7 @@ app.use((req2, res) => {
   if (frontendDist) {
     res.setHeader("Cache-Control", FRONTEND_REVALIDATE_CACHE_CONTROL);
     res.sendFile(
-      path21.join(
+      path23.join(
         frontendDist,
         "index.html"
       )
@@ -99335,6 +102016,7 @@ app.listen(
       startChartWarmup();
       startMarketPicksTelegram();
       startMemberAutoTradingBackgroundWorker();
+      startFuturesWebGridWorker();
       if (process.env.CRYPTO_AUTO_PILOT_ENABLED === "true") {
         const pilotUserIds = String(process.env.CRYPTO_AUTO_PILOT_USER_IDS ?? "").split(",").map((value2) => value2.trim()).filter(Boolean);
         if (pilotUserIds.length === 0) {

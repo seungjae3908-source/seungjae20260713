@@ -21306,14 +21306,38 @@ async function supabaseBoundedFetch(input, init, fetchImpl = fetch, attemptTimeo
     if (callerSignal?.aborted) throw callerSignal.reason ?? new DOMException("Aborted", "AbortError");
     const attemptSignal = AbortSignal.timeout(attemptTimeoutMs);
     const signal = callerSignal ? AbortSignal.any([callerSignal, attemptSignal]) : attemptSignal;
+    const attemptStartedAt = Date.now();
+    const attempt2 = Promise.resolve().then(() => fetchImpl(input, { ...init, signal }));
+    attempt2.catch(() => void 0);
     try {
-      return await fetchImpl(input, { ...init, signal });
+      const res = await raceReadDeadline(attempt2, attemptStartedAt, attemptTimeoutMs);
+      const contentType = res.headers.get("content-type") ?? "";
+      const noBody = res.status === 204 || res.status === 205 || res.status === 304 || method === "HEAD";
+      if (noBody || !/json|text|xml|javascript/iu.test(contentType)) return res;
+      const bodyPromise = res.text();
+      bodyPromise.catch(() => void 0);
+      const body = await raceReadDeadline(bodyPromise, attemptStartedAt, attemptTimeoutMs);
+      const headers = new Headers(res.headers);
+      headers.delete("content-encoding");
+      headers.delete("content-length");
+      headers.delete("transfer-encoding");
+      return new Response(body, { status: res.status, statusText: res.statusText, headers });
     } catch (error) {
       if (callerSignal?.aborted) throw error;
       lastError = error;
     }
   }
   throw lastError;
+}
+function raceReadDeadline(promise, startedAt, timeoutMs) {
+  let timer;
+  const guard = new Promise((_resolve, reject) => {
+    const remaining = Math.max(1, startedAt + timeoutMs - Date.now());
+    timer = setTimeout(() => reject(new Error("SUPABASE_READ_TIMEOUT")), remaining);
+  });
+  return Promise.race([promise, guard]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
 }
 function serverKey() {
   return process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -28742,7 +28766,24 @@ var init_catalog = __esm({
 });
 
 // src/lib/http.ts
+function providerCooldownMs(provider) {
+  return PROVIDER_RATE_LIMIT_COOLDOWN_OVERRIDES_MS[provider] ?? PROVIDER_RATE_LIMIT_COOLDOWN_MS;
+}
+function providerRateLimitErrorOrNull(provider) {
+  const until = providerCooldownUntil.get(provider);
+  if (until === void 0) return null;
+  if (Date.now() >= until) {
+    providerCooldownUntil.delete(provider);
+    return null;
+  }
+  return new ProviderError("RATE_LIMITED", provider);
+}
+function noteProviderRateLimited(provider) {
+  providerCooldownUntil.set(provider, Date.now() + providerCooldownMs(provider));
+}
 async function fetchJson(url, opts) {
+  const cooling = providerRateLimitErrorOrNull(opts.provider);
+  if (cooling) throw cooling;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), opts.timeoutMs ?? 1e4);
   try {
@@ -28751,6 +28792,7 @@ async function fetchJson(url, opts) {
       signal: controller.signal
     });
     if (res.status === 429) {
+      noteProviderRateLimited(opts.provider);
       throw new ProviderError("RATE_LIMITED", opts.provider);
     }
     if (!res.ok) {
@@ -28776,6 +28818,8 @@ async function fetchJson(url, opts) {
   }
 }
 async function fetchText(url, opts) {
+  const cooling = providerRateLimitErrorOrNull(opts.provider);
+  if (cooling) throw cooling;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), opts.timeoutMs ?? 1e4);
   try {
@@ -28784,6 +28828,7 @@ async function fetchText(url, opts) {
       signal: controller.signal
     });
     if (res.status === 429) {
+      noteProviderRateLimited(opts.provider);
       throw new ProviderError("RATE_LIMITED", opts.provider);
     }
     if (!res.ok) {
@@ -28835,10 +28880,16 @@ async function fetchBuffer(url, opts) {
     clearTimeout(timeout);
   }
 }
+var PROVIDER_RATE_LIMIT_COOLDOWN_MS, PROVIDER_RATE_LIMIT_COOLDOWN_OVERRIDES_MS, providerCooldownUntil;
 var init_http = __esm({
   "src/lib/http.ts"() {
     "use strict";
     init_errors();
+    PROVIDER_RATE_LIMIT_COOLDOWN_MS = 6e4;
+    PROVIDER_RATE_LIMIT_COOLDOWN_OVERRIDES_MS = {
+      "google-news": 10 * 6e4
+    };
+    providerCooldownUntil = /* @__PURE__ */ new Map();
   }
 });
 
@@ -31995,6 +32046,18 @@ async function loadCorpMapFromDisk() {
   }
   return null;
 }
+function parseCorpCodeXml(xml) {
+  const byStock = /* @__PURE__ */ new Map();
+  const blockRe = /<list>([\s\S]*?)<\/list>/g;
+  let block;
+  while ((block = blockRe.exec(xml)) !== null) {
+    const body = block[1] ?? "";
+    const corp = /<corp_code>\s*(\d+)\s*<\/corp_code>/.exec(body)?.[1];
+    const stock = /<stock_code>\s*(\d{6})\s*<\/stock_code>/.exec(body)?.[1];
+    if (corp && stock) byStock.set(stock, corp);
+  }
+  return byStock;
+}
 async function downloadCorpMap() {
   const key = getDartKey();
   const buf = await fetchBuffer(`${BASE}/corpCode.xml?crtfc_key=${key}`, {
@@ -32010,12 +32073,7 @@ async function downloadCorpMap() {
   } catch {
     throw new ProviderError("UPSTREAM_ERROR", "dart", "corpCode parse failed");
   }
-  const byStock = /* @__PURE__ */ new Map();
-  const re = /<list>[\s\S]*?<corp_code>(\d+)<\/corp_code>[\s\S]*?<stock_code>\s*(\d{6})\s*<\/stock_code>[\s\S]*?<\/list>/g;
-  let m;
-  while ((m = re.exec(xml)) !== null) {
-    byStock.set(m[2], m[1]);
-  }
+  const byStock = parseCorpCodeXml(xml);
   if (byStock.size === 0) {
     throw new ProviderError("UPSTREAM_ERROR", "dart", "empty corp map");
   }
@@ -33143,6 +33201,22 @@ function yahooSymbol(ticker, options = {}) {
   if (/^[A-Z0-9]+\.[A-Z0-9]+$/u.test(clean)) return clean.replace(/\./gu, "-");
   return clean;
 }
+function yahooInCooldown(now = Date.now()) {
+  return now < yahooCooldownUntil;
+}
+function noteYahooRateLimit(now = Date.now()) {
+  yahooCooldownStep = Math.min(yahooCooldownStep + 1, 5);
+  const waitMs = Math.min(
+    YAHOO_COOLDOWN_MAX_MS,
+    YAHOO_COOLDOWN_BASE_MS * 2 ** (yahooCooldownStep - 1)
+  );
+  yahooCooldownUntil = Math.max(yahooCooldownUntil, now + waitMs);
+  yahooRateLimitTotal += 1;
+}
+function noteYahooSuccess() {
+  yahooCooldownStep = 0;
+  yahooCooldownUntil = 0;
+}
 function grantYahooLease(url) {
   const leaseId = ++yahooLeaseSeq;
   yahooActiveLeases.set(leaseId, { url, at: Date.now() });
@@ -33210,6 +33284,9 @@ async function acquireYahooSlot(url, signal) {
   });
 }
 async function fetchJson2(url, signal) {
+  if (yahooInCooldown()) {
+    throw new Error("YAHOO_RATE_LIMIT_COOLDOWN");
+  }
   const leaseId = await acquireYahooSlot(url, signal);
   const hardTimeoutController = new AbortController();
   const combinedSignal = signal ? AbortSignal.any([signal, hardTimeoutController.signal]) : hardTimeoutController.signal;
@@ -33223,10 +33300,16 @@ async function fetchJson2(url, signal) {
         "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36"
       }
     });
+    if (res.status === 429) {
+      noteYahooRateLimit();
+      throw new Error("YAHOO_CHART_HTTP_429");
+    }
     if (!res.ok) {
       throw new Error(`YAHOO_CHART_HTTP_${res.status}`);
     }
-    return await res.json();
+    const parsed = await res.json();
+    noteYahooSuccess();
+    return parsed;
   })();
   attempt.catch(() => void 0);
   let timer;
@@ -33726,7 +33809,7 @@ async function getQuotesBatch(entries) {
   if (retryItems.length) await runChunks(retryItems);
   return quotes;
 }
-var YAHOO_CHART_BUDGET_MS, YAHOO_HEDGE_DELAY_MS, YAHOO_MAX_CONCURRENT, YAHOO_SLOT_LEASE_MAX_MS, yahooLeaseSeq, yahooServedTotal, yahooQueueTimeoutTotal, yahooQueueWaitMsTotal, yahooReclaimedTotal, yahooActiveLeases, yahooWaiters, yahooLeaseWatchdog, YAHOO_QUOTE_BATCH_TIMEOUT_MS, YAHOO_QUOTE_BATCH_CHUNK_SIZE, YAHOO_QUOTE_SESSION_TTL_MS, yahooQuoteSession;
+var YAHOO_CHART_BUDGET_MS, YAHOO_HEDGE_DELAY_MS, YAHOO_MAX_CONCURRENT, YAHOO_SLOT_LEASE_MAX_MS, YAHOO_COOLDOWN_BASE_MS, YAHOO_COOLDOWN_MAX_MS, yahooCooldownUntil, yahooCooldownStep, yahooRateLimitTotal, yahooLeaseSeq, yahooServedTotal, yahooQueueTimeoutTotal, yahooQueueWaitMsTotal, yahooReclaimedTotal, yahooActiveLeases, yahooWaiters, yahooLeaseWatchdog, YAHOO_QUOTE_BATCH_TIMEOUT_MS, YAHOO_QUOTE_BATCH_CHUNK_SIZE, YAHOO_QUOTE_SESSION_TTL_MS, yahooQuoteSession;
 var init_yahoo = __esm({
   "src/providers/yahoo.ts"() {
     "use strict";
@@ -33734,6 +33817,14 @@ var init_yahoo = __esm({
     YAHOO_HEDGE_DELAY_MS = 900;
     YAHOO_MAX_CONCURRENT = 8;
     YAHOO_SLOT_LEASE_MAX_MS = 3500;
+    YAHOO_COOLDOWN_BASE_MS = Math.max(0, Number(process.env.YAHOO_COOLDOWN_BASE_MS || 2e4));
+    YAHOO_COOLDOWN_MAX_MS = Math.max(
+      YAHOO_COOLDOWN_BASE_MS,
+      Number(process.env.YAHOO_COOLDOWN_MAX_MS || 3e5)
+    );
+    yahooCooldownUntil = 0;
+    yahooCooldownStep = 0;
+    yahooRateLimitTotal = 0;
     yahooLeaseSeq = 0;
     yahooServedTotal = 0;
     yahooQueueTimeoutTotal = 0;
@@ -33747,6 +33838,189 @@ var init_yahoo = __esm({
     YAHOO_QUOTE_BATCH_CHUNK_SIZE = 250;
     YAHOO_QUOTE_SESSION_TTL_MS = 30 * 6e4;
     yahooQuoteSession = null;
+  }
+});
+
+// src/providers/cnbc.ts
+var cnbc_exports = {};
+__export(cnbc_exports, {
+  aggregateMinuteCandles: () => aggregateMinuteCandles,
+  cnbcSymbol: () => cnbcSymbol,
+  getCandles: () => getCandles2,
+  getIndexQuote: () => getIndexQuote2,
+  getQuote: () => getQuote2
+});
+function cnbcSymbol(entryOrTicker) {
+  const raw = typeof entryOrTicker === "string" ? entryOrTicker : String(entryOrTicker.ticker ?? "");
+  const ticker = raw.trim().toUpperCase();
+  if (!ticker) throw new Error("CNBC_EMPTY_SYMBOL");
+  if (INDEX_SYMBOL_MAP[ticker]) return INDEX_SYMBOL_MAP[ticker];
+  if (/^[A-Z0-9.^=\-]{1,15}$/.test(ticker)) return ticker.replace(/\./g, "-");
+  throw new Error(`CNBC_UNSUPPORTED_SYMBOL:${ticker}`);
+}
+function cleanNumber(value) {
+  const cleaned = String(value ?? "").replace(/[$,%+\s]/g, "");
+  if (!cleaned || cleaned === "--" || cleaned === "N/A") return 0;
+  const parsed = Number(cleaned);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+async function fetchJson3(url) {
+  const controller = new AbortController();
+  let timer;
+  const attempt = (async () => {
+    const res = await fetch(url, {
+      redirect: "follow",
+      signal: controller.signal,
+      headers: { accept: "application/json,text/plain,*/*", "user-agent": UA }
+    });
+    if (!res.ok) throw new Error(`CNBC_HTTP_${res.status}`);
+    return await res.json();
+  })();
+  attempt.catch(() => void 0);
+  const guard = new Promise((_resolve, reject) => {
+    timer = setTimeout(() => {
+      const error = new Error("CNBC_TIMEOUT");
+      controller.abort(error);
+      reject(error);
+    }, TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([attempt, guard]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+async function fetchCnbcQuoteRow(symbol) {
+  const url = `${QUOTE_URL}?symbols=${encodeURIComponent(symbol)}&requestMethod=itv&noform=1&partnerId=2&fund=1&exthrs=1&output=json&events=1`;
+  const payload = await fetchJson3(url);
+  const rows = payload?.FormattedQuoteResult?.FormattedQuote;
+  const row = Array.isArray(rows) ? rows[0] : null;
+  if (!row || String(row.code ?? "0") !== "0") throw new Error(`CNBC_QUOTE_EMPTY:${symbol}`);
+  if (cleanNumber(row.last) <= 0) throw new Error(`CNBC_QUOTE_NO_LAST:${symbol}`);
+  return row;
+}
+function quoteUpdatedAt(row) {
+  const raw = String(row.last_time ?? "").trim();
+  const parsed = raw ? new Date(raw) : /* @__PURE__ */ new Date(NaN);
+  return Number.isFinite(parsed.getTime()) ? parsed.toISOString() : (/* @__PURE__ */ new Date()).toISOString();
+}
+async function getIndexQuote2(symbol) {
+  const row = await fetchCnbcQuoteRow(cnbcSymbol(symbol));
+  return {
+    price: cleanNumber(row.last),
+    changeAmount: cleanNumber(row.change),
+    changePercent: cleanNumber(row.change_pct),
+    updatedAt: quoteUpdatedAt(row)
+  };
+}
+async function getQuote2(entryOrTicker) {
+  const symbol = cnbcSymbol(entryOrTicker);
+  const row = await fetchCnbcQuoteRow(symbol);
+  const price = cleanNumber(row.last);
+  const volume = cleanNumber(row.volume);
+  const name = String(row.shortName ?? row.name ?? "").trim() || (typeof entryOrTicker === "string" ? symbol : String(entryOrTicker.name ?? symbol));
+  return {
+    name,
+    price,
+    changeAmount: cleanNumber(row.change),
+    changePercent: cleanNumber(row.change_pct),
+    volume,
+    tradingValue: price * volume,
+    marketCap: 0,
+    week52High: cleanNumber(row.yrhiprice),
+    week52Low: cleanNumber(row.yrloprice),
+    open: cleanNumber(row.open),
+    high: cleanNumber(row.high),
+    low: cleanNumber(row.low),
+    previousClose: cleanNumber(row.previous_day_closing),
+    updatedAt: quoteUpdatedAt(row)
+  };
+}
+async function fetchBars(symbol, range) {
+  const url = `${CHART_URL}/${range}.json?symbol=${encodeURIComponent(symbol)}`;
+  const payload = await fetchJson3(url);
+  const bars = payload?.barData?.priceBars;
+  if (!Array.isArray(bars) || bars.length === 0) {
+    throw new Error(`CNBC_CHART_EMPTY:${symbol}:${payload?.statusMessage ?? ""}`);
+  }
+  const rows = bars.map((bar) => {
+    const ms = Number(bar.tradeTimeinMills);
+    const close = cleanNumber(bar.close);
+    if (!Number.isFinite(ms) || ms <= 0 || close <= 0) return null;
+    return {
+      time: new Date(ms).toISOString(),
+      open: cleanNumber(bar.open),
+      high: cleanNumber(bar.high),
+      low: cleanNumber(bar.low),
+      close,
+      volume: Number.isFinite(Number(bar.volume)) ? Number(bar.volume) : 0
+    };
+  }).filter((row) => row !== null).sort((a, b) => String(a.time).localeCompare(String(b.time)));
+  if (rows.length === 0) throw new Error(`CNBC_CHART_NO_VALID_BARS:${symbol}:${range}`);
+  return rows;
+}
+function aggregateMinuteCandles(rows, minutes) {
+  if (minutes <= 1) return rows;
+  const sizeMs = minutes * 6e4;
+  const offsetMs = minutes >= 60 ? 30 * 6e4 : 0;
+  const buckets = /* @__PURE__ */ new Map();
+  for (const row of rows) {
+    const ms = new Date(String(row.time)).getTime();
+    if (!Number.isFinite(ms)) continue;
+    const bucket = Math.floor((ms - offsetMs) / sizeMs) * sizeMs + offsetMs;
+    const cur = buckets.get(bucket);
+    if (!cur) {
+      buckets.set(bucket, { ...row, time: new Date(bucket).toISOString() });
+      continue;
+    }
+    cur.high = Math.max(cur.high, row.high);
+    cur.low = Math.min(cur.low, row.low);
+    cur.close = row.close;
+    cur.volume += row.volume;
+  }
+  return [...buckets.entries()].sort((a, b) => a[0] - b[0]).map(([, candle]) => candle);
+}
+async function getCandles2(entryOrTicker, timeframe) {
+  const symbol = cnbcSymbol(entryOrTicker);
+  const tf = String(timeframe ?? "1D");
+  const minutes = INTRADAY_MINUTES[tf];
+  if (minutes) {
+    const minuteRows = await fetchBars(symbol, "1D");
+    return aggregateMinuteCandles(minuteRows, minutes);
+  }
+  if (tf === "4H") throw new Error("CNBC_NO_4H_HISTORY");
+  if (tf === "1W" || tf === "1M") {
+    throw new Error(`CNBC_NO_${tf}_CANDLES`);
+  }
+  return fetchBars(symbol, "6M");
+}
+var QUOTE_URL, CHART_URL, UA, TIMEOUT_MS, INDEX_SYMBOL_MAP, INTRADAY_MINUTES;
+var init_cnbc = __esm({
+  "src/providers/cnbc.ts"() {
+    "use strict";
+    QUOTE_URL = "https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol";
+    CHART_URL = "https://ts-api.cnbc.com/harmony/app/charts";
+    UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36";
+    TIMEOUT_MS = Math.max(1e3, Number(process.env.CNBC_TIMEOUT_MS || 6e3));
+    INDEX_SYMBOL_MAP = {
+      "^IXIC": ".IXIC",
+      "^DJI": ".DJI",
+      "^GSPC": ".SPX",
+      "^RUT": ".RUT",
+      ".IXIC": ".IXIC",
+      ".DJI": ".DJI",
+      ".SPX": ".SPX",
+      ".RUT": ".RUT"
+    };
+    INTRADAY_MINUTES = {
+      "1m": 1,
+      "3m": 3,
+      "5m": 5,
+      "15m": 15,
+      "30m": 30,
+      "60m": 60,
+      "1H": 60
+    };
   }
 });
 
@@ -33814,35 +34088,47 @@ function dateToIso(localDate) {
   }
   return new Date(parsed).toISOString();
 }
-async function fetchJson3(url, timeoutMs = NAVER_HTTP_TIMEOUT_MS) {
-  const res = await fetch(url, {
-    signal: AbortSignal.timeout(timeoutMs),
-    headers: {
-      accept: "application/json,text/plain,*/*",
-      "accept-language": "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
-      "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
-      referer: "https://finance.naver.com/"
-    }
+async function runBoundedFetch(url, timeoutMs, headers, read) {
+  const controller = new AbortController();
+  const attempt = (async () => {
+    const res = await fetch(url, { signal: controller.signal, headers });
+    return await read(res);
+  })();
+  attempt.catch(() => void 0);
+  let timer;
+  const guard = new Promise((_resolve, reject) => {
+    timer = setTimeout(() => {
+      const error = new Error("NAVER_FETCH_TIMEOUT");
+      controller.abort(error);
+      reject(error);
+    }, timeoutMs);
   });
-  if (!res.ok) {
-    throw new Error(`NAVER_HTTP_${res.status}`);
+  try {
+    return await Promise.race([attempt, guard]);
+  } finally {
+    if (timer) clearTimeout(timer);
   }
-  return await res.json();
+}
+async function fetchJson4(url, timeoutMs = NAVER_HTTP_TIMEOUT_MS) {
+  return await runBoundedFetch(url, timeoutMs, NAVER_JSON_HEADERS, async (res) => {
+    if (!res.ok) {
+      throw new Error(`NAVER_HTTP_${res.status}`);
+    }
+    return await res.json();
+  });
 }
 async function fetchText2(url, timeoutMs = NAVER_HTTP_TIMEOUT_MS) {
-  const res = await fetch(url, {
-    signal: AbortSignal.timeout(timeoutMs),
-    headers: {
-      accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-      "accept-language": "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
-      "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
-      referer: "https://finance.naver.com/"
+  return await runBoundedFetch(url, timeoutMs, {
+    accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "accept-language": "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
+    "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
+    referer: "https://finance.naver.com/"
+  }, async (res) => {
+    if (!res.ok) {
+      throw new Error(`NAVER_HTML_HTTP_${res.status}`);
     }
+    return await res.text();
   });
-  if (!res.ok) {
-    throw new Error(`NAVER_HTML_HTTP_${res.status}`);
-  }
-  return await res.text();
 }
 function stripHtml(value) {
   return value.replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
@@ -33991,7 +34277,7 @@ async function fetchNaverPoll(code) {
   ];
   for (const url of urls) {
     try {
-      const data = await fetchJson3(url, NAVER_QUOTE_ATTEMPT_TIMEOUT_MS);
+      const data = await fetchJson4(url, NAVER_QUOTE_ATTEMPT_TIMEOUT_MS);
       const item = data?.datas?.[0] ?? data?.areas?.[0]?.datas?.[0] ?? data?.result?.areas?.[0]?.datas?.[0] ?? data?.result?.datas?.[0] ?? data;
       if (!item) continue;
       return naverPollItemFromRaw(cleanCode, item);
@@ -34012,7 +34298,7 @@ async function getQuotesBatch2(entries) {
   const fetchChunk = async (chunk) => {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
-        const data = await fetchJson3(
+        const data = await fetchJson4(
           `https://polling.finance.naver.com/api/realtime/domestic/stock/${chunk.join(",")}`,
           NAVER_BATCH_TIMEOUT_MS
         );
@@ -34033,20 +34319,25 @@ async function getQuotesBatch2(entries) {
         const item = naverPollItemFromRaw(code, raw);
         if (!item) continue;
         const quote = quoteFromNaverPollItem(code, item, code);
-        if (quote) quotes.set(code, quote);
+        if (quote) {
+          quotes.set(code, quote);
+          naverQuoteCache.set(code, { at: Date.now(), quote });
+        }
       } catch {
       }
     }
   }
   return quotes;
 }
-async function getQuote2(entryOrTicker) {
+async function getQuote3(entryOrTicker) {
   const ticker = getTickerFromEntry2(entryOrTicker);
   const code = normalizeKrCode(ticker);
   const fallbackName = getNameFromEntry2(entryOrTicker, code);
   if (!isKrTicker2(code)) {
     throw new Error(`NAVER_ONLY_SUPPORTS_KR_TICKER:${ticker}`);
   }
+  const cached2 = naverQuoteCache.get(code);
+  if (cached2 && Date.now() - cached2.at < NAVER_QUOTE_CACHE_TTL_MS) return cached2.quote;
   const item = await fetchNaverPoll(code);
   if (item) {
     const quoted = quoteFromNaverPollItem(code, item, fallbackName);
@@ -34062,7 +34353,7 @@ async function getQuote2(entryOrTicker) {
   }
   return parsed;
 }
-async function getCandles2(entryOrTicker) {
+async function getCandles3(entryOrTicker) {
   const ticker = getTickerFromEntry2(entryOrTicker);
   const code = normalizeKrCode(ticker);
   if (!isKrTicker2(code)) {
@@ -34074,7 +34365,7 @@ async function getCandles2(entryOrTicker) {
   start.setDate(start.getDate() - 180);
   const startDate = start.toISOString().slice(0, 10).replace(/-/g, "");
   const url = `https://api.stock.naver.com/chart/domestic/item/${code}/day?startDateTime=${startDate}&endDateTime=${endDate}`;
-  const data = await fetchJson3(url);
+  const data = await fetchJson4(url);
   const rows = Array.isArray(data) ? data : data?.data ?? [];
   return rows.map((row) => {
     const time = dateToIso(String(row.localDate ?? ""));
@@ -34119,7 +34410,58 @@ async function getRatios(entryOrTicker) {
   }
   return { eps, per, pbr, bps };
 }
-var NAVER_MAX_FUTURE_SKEW_MS, NAVER_HTTP_TIMEOUT_MS, NAVER_QUOTE_ATTEMPT_TIMEOUT_MS, NAVER_BATCH_TIMEOUT_MS, NAVER_BATCH_CHUNK_SIZE;
+async function getIndexQuote3(indexCode) {
+  const code = String(indexCode ?? "").trim().toUpperCase();
+  if (code !== "KOSPI" && code !== "KOSDAQ") {
+    throw new Error(`NAVER_INDEX_UNSUPPORTED:${code}`);
+  }
+  const data = await fetchJson4(
+    `https://polling.finance.naver.com/api/realtime/domestic/index/${code}`,
+    NAVER_QUOTE_ATTEMPT_TIMEOUT_MS
+  );
+  const item = data?.datas?.[0];
+  if (!item) throw new Error(`NAVER_INDEX_EMPTY:${code}`);
+  const price = safeNumber2(item.closePrice);
+  if (!(price > 0)) throw new Error(`NAVER_INDEX_NO_PRICE:${code}`);
+  return {
+    name: String(item.stockName ?? code),
+    price,
+    changeAmount: safeNumber2(item.compareToPreviousClosePrice),
+    changePercent: safeNumber2(item.fluctuationsRatio),
+    updatedAt: String(item.localTradedAt ?? (/* @__PURE__ */ new Date()).toISOString()),
+    marketStatus: String(item.marketStatus ?? "")
+  };
+}
+async function getIntradayCandles(entryOrTicker, timeframe) {
+  const ticker = getTickerFromEntry2(entryOrTicker);
+  const code = normalizeKrCode(ticker);
+  if (!isKrTicker2(code)) throw new Error(`NAVER_ONLY_SUPPORTS_KR_TICKER:${ticker}`);
+  const minutes = { "1m": 1, "3m": 3, "5m": 5, "15m": 15, "30m": 30, "60m": 60, "1H": 60 }[String(timeframe ?? "")];
+  if (!minutes) throw new Error(`NAVER_INTRADAY_UNSUPPORTED_TIMEFRAME:${timeframe}`);
+  const now = /* @__PURE__ */ new Date();
+  const fmt = (d) => `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}${String(d.getHours()).padStart(2, "0")}${String(d.getMinutes()).padStart(2, "0")}`;
+  const start = new Date(now.getTime() - 6 * 24 * 36e5);
+  const url = `https://api.stock.naver.com/chart/domestic/item/${code}/minute?startTime=${fmt(start)}&endTime=${fmt(now)}`;
+  const data = await fetchJson4(url);
+  const rows = Array.isArray(data) ? data : data?.data ?? [];
+  const minuteCandles = rows.map((row) => {
+    const raw = String(row.localDateTime ?? "");
+    if (!/^\d{14}$/.test(raw)) return null;
+    const iso = `${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}T${raw.slice(8, 10)}:${raw.slice(10, 12)}:00+09:00`;
+    return {
+      time: new Date(iso).toISOString(),
+      open: safeNumber2(row.openPrice),
+      high: safeNumber2(row.highPrice),
+      low: safeNumber2(row.lowPrice),
+      close: safeNumber2(row.currentPrice),
+      volume: safeNumber2(row.accumulatedTradingVolume)
+    };
+  }).filter((row) => row !== null && row.close > 0).sort((a, b) => String(a.time).localeCompare(String(b.time)));
+  if (!minuteCandles.length) throw new Error(`NAVER_INTRADAY_EMPTY:${code}`);
+  const { aggregateMinuteCandles: aggregateMinuteCandles2 } = await Promise.resolve().then(() => (init_cnbc(), cnbc_exports));
+  return aggregateMinuteCandles2(minuteCandles, minutes);
+}
+var NAVER_MAX_FUTURE_SKEW_MS, NAVER_HTTP_TIMEOUT_MS, NAVER_QUOTE_ATTEMPT_TIMEOUT_MS, NAVER_BATCH_TIMEOUT_MS, NAVER_BATCH_CHUNK_SIZE, NAVER_JSON_HEADERS, NAVER_QUOTE_CACHE_TTL_MS, naverQuoteCache;
 var init_naver = __esm({
   "src/providers/naver.ts"() {
     "use strict";
@@ -34128,6 +34470,14 @@ var init_naver = __esm({
     NAVER_QUOTE_ATTEMPT_TIMEOUT_MS = 2e3;
     NAVER_BATCH_TIMEOUT_MS = 4e3;
     NAVER_BATCH_CHUNK_SIZE = 250;
+    NAVER_JSON_HEADERS = {
+      accept: "application/json,text/plain,*/*",
+      "accept-language": "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
+      "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
+      referer: "https://finance.naver.com/"
+    };
+    NAVER_QUOTE_CACHE_TTL_MS = 1e4;
+    naverQuoteCache = /* @__PURE__ */ new Map();
   }
 });
 
@@ -34265,7 +34615,7 @@ function intradaySeries(entry, tf) {
   const start = last * (1 - rangeFloat(rng, -0.01, 0.01));
   return walk(rng, start, times, vol, 0);
 }
-function getCandles3(ticker, tf) {
+function getCandles4(ticker, tf) {
   const entry = getCatalogEntry(ticker);
   if (!entry) return [];
   if (tf === "1D") return dailySeries(entry).slice(-260);
@@ -34273,7 +34623,7 @@ function getCandles3(ticker, tf) {
   if (tf === "1M") return aggregate(dailySeries(entry), (d) => d.slice(0, 7)).slice(-60);
   return intradaySeries(entry, tf);
 }
-function getQuote3(ticker) {
+function getQuote4(ticker) {
   const entry = getCatalogEntry(ticker);
   if (!entry) return null;
   const daily = dailySeries(entry);
@@ -34499,7 +34849,7 @@ function r0(n) {
 function getFinancials3(ticker) {
   const entry = getCatalogEntry(ticker);
   if (!entry) return null;
-  const quote = getQuote3(ticker);
+  const quote = getQuote4(ticker);
   if (!quote) return null;
   const q = qualityScore(entry.ticker);
   const rng = seeded(entry.ticker, "fin");
@@ -34607,7 +34957,7 @@ var init_financials = __esm({
 
 // src/sample/scores.ts
 function computeScores(ticker) {
-  const candles = getCandles3(ticker, "1D");
+  const candles = getCandles4(ticker, "1D");
   const ind = computeIndicators(candles);
   const signals = detectSignals(candles, ind);
   const technical = technicalScore(candles, ind, signals);
@@ -34661,7 +35011,7 @@ function providerTimestampToIso2(value) {
   }
   return new Date(timestampMs2).toISOString();
 }
-async function getQuote4(entry) {
+async function getQuote5(entry) {
   const key = getFinnhubKey();
   const symbol = toFinnhubSymbol(entry);
   return cached(`finnhub:quote:${symbol}`, TTL.quote, async () => {
@@ -35691,7 +36041,82 @@ function closedBarCacheFresh(savedAtMs, timeframe, nowMs = Date.now()) {
   const lastClose = Math.floor(nowMs / bucket) * bucket;
   return savedAtMs >= lastClose + 1e3;
 }
-var CLOSED_BAR_BUCKET_MS;
+function zonedClock(ms, timeZone) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    weekday: "short",
+    hourCycle: "h23"
+  }).formatToParts(new Date(ms));
+  const pick3 = (type) => parts.find((part) => part.type === type)?.value ?? "";
+  return {
+    year: Number(pick3("year")),
+    month: Number(pick3("month")),
+    day: Number(pick3("day")),
+    hour: Number(pick3("hour")),
+    minute: Number(pick3("minute")),
+    weekday: pick3("weekday")
+  };
+}
+function zonedOffsetMs(ms, timeZone) {
+  const clock = zonedClock(ms, timeZone);
+  const baseMs = Math.floor(ms / 6e4) * 6e4;
+  return Date.UTC(clock.year, clock.month - 1, clock.day, clock.hour, clock.minute) - baseMs;
+}
+function zonedTimeToEpoch(year, month, day, hour, minute, timeZone) {
+  const guess = Date.UTC(year, month - 1, day, hour, minute);
+  let epoch = guess - zonedOffsetMs(guess, timeZone);
+  const secondOffset = zonedOffsetMs(epoch, timeZone);
+  const corrected = guess - secondOffset;
+  if (corrected !== epoch) epoch = corrected;
+  return epoch;
+}
+function previousWeekday(dateUtcMs) {
+  const date = new Date(dateUtcMs);
+  do {
+    date.setUTCDate(date.getUTCDate() - 1);
+  } while (date.getUTCDay() === 0 || date.getUTCDay() === 6);
+  return date;
+}
+function effectiveMarketNow(market, nowMs) {
+  const session = MARKET_SESSIONS[market];
+  const clock = zonedClock(nowMs, session.timeZone);
+  const weekday = WEEKDAY_INDEX[clock.weekday] ?? 0;
+  const minutes = clock.hour * 60 + clock.minute;
+  const openMinutes = session.openHour * 60 + session.openMinute;
+  const closeMinutes = session.closeHour * 60 + session.closeMinute;
+  if (weekday >= 1 && weekday <= 5) {
+    if (minutes >= openMinutes && minutes < closeMinutes) return nowMs;
+    if (minutes >= closeMinutes) {
+      return zonedTimeToEpoch(
+        clock.year,
+        clock.month,
+        clock.day,
+        session.closeHour,
+        session.closeMinute,
+        session.timeZone
+      );
+    }
+  }
+  const baseDateUtc = Date.UTC(clock.year, clock.month - 1, clock.day);
+  const previous = previousWeekday(baseDateUtc);
+  return zonedTimeToEpoch(
+    previous.getUTCFullYear(),
+    previous.getUTCMonth() + 1,
+    previous.getUTCDate(),
+    session.closeHour,
+    session.closeMinute,
+    session.timeZone
+  );
+}
+function closedBarCacheFreshForMarket(savedAtMs, timeframe, market, nowMs = Date.now()) {
+  return closedBarCacheFresh(savedAtMs, timeframe, effectiveMarketNow(market, nowMs));
+}
+var CLOSED_BAR_BUCKET_MS, MARKET_SESSIONS, WEEKDAY_INDEX;
 var init_closed_bar_cache = __esm({
   "src/lib/closed-bar-cache.ts"() {
     "use strict";
@@ -35705,6 +36130,19 @@ var init_closed_bar_cache = __esm({
       "1H": 36e5,
       "4H": 144e5,
       "1D": 864e5
+    };
+    MARKET_SESSIONS = {
+      KR: { timeZone: "Asia/Seoul", openHour: 9, openMinute: 0, closeHour: 15, closeMinute: 30 },
+      US: { timeZone: "America/New_York", openHour: 9, openMinute: 30, closeHour: 16, closeMinute: 0 }
+    };
+    WEEKDAY_INDEX = {
+      Mon: 1,
+      Tue: 2,
+      Wed: 3,
+      Thu: 4,
+      Fri: 5,
+      Sat: 6,
+      Sun: 7
     };
   }
 });
@@ -35727,10 +36165,11 @@ function candleCachePath(ticker, timeframe) {
 function candleCacheTtl(timeframe) {
   return /m|H/.test(timeframe) ? 2 * 60 * 1e3 : 12 * 60 * 60 * 1e3;
 }
-async function readClosedBarCandles(ticker, timeframe, nowMs = Date.now()) {
+async function readClosedBarCandles(ticker, timeframe, nowMs = Date.now(), market) {
   const disk = await readCandleDiskCache(ticker, timeframe);
   if (!disk?.candles.length) return null;
-  return closedBarCacheFresh(disk.savedAt, timeframe, nowMs) ? disk.candles : null;
+  const fresh = market ? closedBarCacheFreshForMarket(disk.savedAt, timeframe, market, nowMs) : closedBarCacheFresh(disk.savedAt, timeframe, nowMs);
+  return fresh ? disk.candles : null;
 }
 function oneMinuteDerivationSize(timeframe) {
   const size = {
@@ -36012,11 +36451,12 @@ async function tryQuoteProvider(entry) {
   );
   const attempts = [];
   if (marketValue === "KR") {
-    attempts.push(() => getQuote2(entry));
+    attempts.push(() => getQuote3(entry));
     attempts.push(() => getQuote(entry));
   } else {
     attempts.push(() => getQuote(entry));
-    if (providers.finnhub) attempts.push(() => getQuote4(entry));
+    attempts.push(() => getQuote2(entry));
+    if (providers.finnhub) attempts.push(() => getQuote5(entry));
   }
   for (const attempt of attempts) {
     try {
@@ -36062,9 +36502,13 @@ async function tryCandlesProvider(entry, timeframe) {
   }
   const intraday = ["1m", "3m", "5m", "15m", "30m", "60m", "1H", "4H"].includes(timeframeText);
   const attempts = marketValue === "KR" ? [
-    ...!intraday ? [{ name: "naver", run: () => getCandles2(entry) }] : [],
+    ...!intraday ? [{ name: "naver", run: () => getCandles3(entry) }] : [{ name: "naver-intraday", run: () => getIntradayCandles(entry, timeframeText) }],
     { name: "yahoo", run: () => getCandles(entry, String(timeframe)) }
-  ] : [{ name: "yahoo", run: () => getCandles(entry, String(timeframe)) }];
+  ] : [
+    { name: "yahoo", run: () => getCandles(entry, String(timeframe)) },
+    // Yahoo 429 회로차단 중 미국주식 캔들 폴백(1분봉 5거래일 → 시간봉 합산, 6개월 일봉).
+    { name: "cnbc", run: () => getCandles2(entry, timeframeText) }
+  ];
   for (const attempt of attempts) {
     try {
       const result = await attempt.run();
@@ -36152,6 +36596,7 @@ var init_market_data_base_service = __esm({
     init_rating();
     init_yahoo();
     init_naver();
+    init_cnbc();
     init_finnhub();
     init_krx();
     init_config();
@@ -36995,7 +37440,7 @@ async function getCompanyProfile3(entry) {
     competitors: []
   };
 }
-async function getCandles4(entry, timeframe = "1D", count = 200) {
+async function getCandles5(entry, timeframe = "1D", count = 200) {
   const interval = timeframe === "1m" ? "1m" : timeframe === "1D" ? "1d" : null;
   if (!interval) return [];
   const boundedCount = Math.max(1, Math.min(200, Math.trunc(count)));
@@ -37028,10 +37473,10 @@ async function getCandles4(entry, timeframe = "1D", count = 200) {
   rows.sort((a, b) => Date.parse(String(a.time)) - Date.parse(String(b.time)));
   return rows;
 }
-async function getQuote5(entry) {
+async function getQuote6(entry) {
   const [current, candles] = await Promise.all([
     getCurrentPrice(entryTicker(entry)),
-    getCandles4(entry, "1D", 3)
+    getCandles5(entry, "1D", 3)
   ]);
   if (candles.length < 2) {
     throw new ProviderError("UNAVAILABLE", "toss", "toss: insufficient daily candles for quote");
@@ -37208,7 +37653,7 @@ function getSharedKrTossCandles(ticker, timeframe) {
   if (existing) return existing;
   const request = (async () => {
     const entry = await market_data_base_service_default.getCatalogEntry(ticker);
-    return getCandles4(entry, timeframe, 200);
+    return getCandles5(entry, timeframe, 200);
   })().then((candles) => {
     if (candles.length >= minimumUsefulCandles(timeframe)) {
       krTossCandlesSuccessTail.set(key, {
@@ -37425,7 +37870,7 @@ async function getBoundedKrInteractiveCandlesMeta(ticker, timeframe, options = {
 async function getCachedKrInteractiveCandlesMeta(ticker, timeframe, options = {}) {
   const key = `${String(ticker).trim()}:${String(timeframe)}`;
   const hit = krInteractiveMetaCache.get(key);
-  const reusableByClosedBar = options.purpose === "scanner" && hit != null && hit.meta.candles.length > 0 && closedBarCacheFresh(hit.at, String(timeframe));
+  const reusableByClosedBar = options.purpose === "scanner" && hit != null && hit.meta.candles.length > 0 && closedBarCacheFreshForMarket(hit.at, String(timeframe), "KR");
   if (hit && (Date.now() - hit.at < KR_INTERACTIVE_META_TTL_MS || reusableByClosedBar)) return hit.meta;
   const inFlight4 = krInteractiveMetaInFlight.get(key);
   if (inFlight4) return inFlight4;
@@ -37506,7 +37951,7 @@ var init_market_data_service = __esm({
           if (!isTossConfigured()) throw primaryError;
           try {
             const entry = await super.getCatalogEntry(ticker);
-            const quote = await withQuoteDeadline(getQuote5(entry));
+            const quote = await withQuoteDeadline(getQuote6(entry));
             return requireQuoteEvidenceTimestamp(quote);
           } catch {
             throw primaryError;
@@ -37523,13 +37968,14 @@ var init_market_data_service = __esm({
         if (isBoundedKrInteractiveRequest(ticker, timeframe)) {
           const key = `${String(ticker).trim()}:${tfText}`;
           const hit = krInteractiveMetaCache.get(key);
-          if (hit && hit.meta.candles.length > 0 && (Date.now() - hit.at < KR_INTERACTIVE_META_TTL_MS || closedBarCacheFresh(hit.at, tfText))) {
+          if (hit && hit.meta.candles.length > 0 && (Date.now() - hit.at < KR_INTERACTIVE_META_TTL_MS || closedBarCacheFreshForMarket(hit.at, tfText, "KR"))) {
             return hit.meta.candles;
           }
           const meta2 = await getCachedKrInteractiveCandlesMeta(ticker, timeframe, { purpose: "scanner" });
           return meta2.candles;
         }
-        const local = await readClosedBarCandles(ticker, tfText);
+        const stockMarket = /^\d{6}$/u.test(String(ticker).trim()) ? "KR" : "US";
+        const local = await readClosedBarCandles(ticker, tfText, Date.now(), stockMarket);
         if (local && local.length > 0) return local;
         const meta = await this.getCandlesMeta(ticker, timeframe, { purpose: "scanner" });
         return meta.candles;
@@ -37544,7 +37990,7 @@ var init_market_data_service = __esm({
           const pending = scannerYahooInflight.get(key);
           if (pending) return pending;
           const request = (async () => {
-            const local = await readClosedBarCandles(ticker, String(timeframe));
+            const local = await readClosedBarCandles(ticker, String(timeframe), Date.now(), "US");
             if (local) {
               return { candles: local, provider: "local-closed-bar-cache", fetchedAt: (/* @__PURE__ */ new Date()).toISOString() };
             }
@@ -37578,7 +38024,7 @@ var init_market_data_service = __esm({
         if (isTossConfigured()) {
           try {
             const entry = await super.getCatalogEntry(ticker);
-            const candles = await getCandles4(entry, timeframe, 200);
+            const candles = await getCandles5(entry, timeframe, 200);
             if (candles.length >= minimumUsefulCandles(timeframe)) {
               return {
                 candles,
@@ -37950,9 +38396,14 @@ async function googleItems(entry, collectedAt, kr) {
   }
   return items;
 }
-async function getNews(ticker) {
-  const entry = getCatalogEntry(ticker);
-  if (!entry) return null;
+function rememberNews(ticker, data, nowMs = Date.now()) {
+  if (newsCache.size >= NEWS_CACHE_MAX_ENTRIES && !newsCache.has(ticker)) {
+    const oldest = newsCache.keys().next().value;
+    if (oldest != null) newsCache.delete(oldest);
+  }
+  newsCache.set(ticker, { at: nowMs, data });
+}
+async function fetchNewsFresh(ticker, entry) {
   const collectedAt = (/* @__PURE__ */ new Date()).toISOString();
   try {
     let items = [];
@@ -37973,17 +38424,58 @@ async function getNews(ticker) {
     }
     return summarizeNewsSentiment(dedupeNewsItems(items));
   } catch (err) {
-    console.error(`live news failed for ${ticker}:`, err);
+    if (err instanceof ProviderError && err.code === "RATE_LIMITED") {
+      const now = Date.now();
+      if (now - lastNewsRateLimitLogAt > 6e4) {
+        lastNewsRateLimitLogAt = now;
+        console.warn(`live news rate limited (${err.provider}) \u2014 cooling down; suppressing per-ticker logs`);
+      }
+    } else {
+      console.error(`live news failed for ${ticker}:`, err);
+    }
     throw new NewsProviderError("\uB274\uC2A4 \uACF5\uAE09\uC790 \uD638\uCD9C\uC5D0 \uC2E4\uD328\uD588\uC2B5\uB2C8\uB2E4.");
   }
 }
-var NewsProviderError, NewsService;
+async function getNews(ticker) {
+  const entry = getCatalogEntry(ticker);
+  if (!entry) return null;
+  const cached2 = newsCache.get(ticker);
+  if (cached2 && Date.now() - cached2.at < NEWS_CACHE_TTL_MS) return cached2.data;
+  const inflight = newsInflight.get(ticker);
+  if (inflight) return inflight;
+  const failUntil = newsFailureUntil.get(ticker);
+  if (failUntil !== void 0) {
+    if (Date.now() < failUntil) {
+      if (cached2) return cached2.data;
+      throw new NewsProviderError("\uB274\uC2A4 \uACF5\uAE09\uC790 \uD638\uCD9C\uC5D0 \uC2E4\uD328\uD588\uC2B5\uB2C8\uB2E4.");
+    }
+    newsFailureUntil.delete(ticker);
+  }
+  const task = (async () => {
+    try {
+      const data = await fetchNewsFresh(ticker, entry);
+      newsFailureUntil.delete(ticker);
+      if (data) rememberNews(ticker, data);
+      return data;
+    } catch (err) {
+      if (cached2) return cached2.data;
+      newsFailureUntil.set(ticker, Date.now() + NEWS_FAILURE_TTL_MS);
+      throw err;
+    } finally {
+      newsInflight.delete(ticker);
+    }
+  })();
+  newsInflight.set(ticker, task);
+  return task;
+}
+var NewsProviderError, NEWS_CACHE_TTL_MS, NEWS_CACHE_MAX_ENTRIES, NEWS_FAILURE_TTL_MS, newsCache, newsInflight, newsFailureUntil, lastNewsRateLimitLogAt, NewsService;
 var init_news_service = __esm({
   "src/services/news.service.ts"() {
     "use strict";
     init_catalog();
     init_finnhub();
     init_http();
+    init_errors();
     init_news_sentiment();
     NewsProviderError = class extends Error {
       constructor(message) {
@@ -37991,6 +38483,13 @@ var init_news_service = __esm({
         this.name = "NewsProviderError";
       }
     };
+    NEWS_CACHE_TTL_MS = 10 * 6e4;
+    NEWS_CACHE_MAX_ENTRIES = 500;
+    NEWS_FAILURE_TTL_MS = 2 * 6e4;
+    newsCache = /* @__PURE__ */ new Map();
+    newsInflight = /* @__PURE__ */ new Map();
+    newsFailureUntil = /* @__PURE__ */ new Map();
+    lastNewsRateLimitLogAt = 0;
     NewsService = {
       getNews
     };
@@ -38529,6 +39028,31 @@ var init_market_listing_work_pool = __esm({
 });
 
 // src/services/market-listing.service.ts
+async function fallbackIndexQuote(def) {
+  const work = (async () => {
+    if (def.key === "kospi" || def.key === "kosdaq") {
+      const q = await getIndexQuote3(def.key.toUpperCase());
+      if (q.price > 0) return { price: q.price, changePercent: q.changePercent, spark: [] };
+    }
+    if (["nasdaq", "dow", "sp500", "russell"].includes(def.key)) {
+      const q = await getIndexQuote2(def.symbol);
+      if (q.price > 0) return { price: q.price, changePercent: q.changePercent, spark: [] };
+    }
+    return null;
+  })();
+  work.catch(() => void 0);
+  let timer;
+  const guard = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(null), FALLBACK_INDEX_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([work, guard]);
+  } catch {
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 async function getMarketSummary() {
   return Promise.all(
     SUMMARY_DEFS.map(async (d) => {
@@ -38544,6 +39068,18 @@ async function getMarketSummary() {
           ok: true
         };
       } catch {
+        const fallback = await fallbackIndexQuote(d);
+        if (fallback) {
+          return {
+            key: d.key,
+            label: d.label,
+            price: fallback.price,
+            changePercent: fallback.changePercent,
+            spark: fallback.spark,
+            unit: d.unit,
+            ok: true
+          };
+        }
         return {
           key: d.key,
           label: d.label,
@@ -39219,7 +39755,7 @@ async function getBriefing() {
     };
   }, { staleWhileRevalidate: true });
 }
-var SUMMARY_DEFS, MAX, CANDIDATE_CAP, RATING_LABEL, US_ETF_TICKERS, KR_ETF_BRANDS, isEtf, isEtnAsset, isStock, MARKET_LISTING_LOAD_TIMEOUT_MS, UNDERVALUED_CAP, MarketListingService;
+var SUMMARY_DEFS, FALLBACK_INDEX_TIMEOUT_MS, MAX, CANDIDATE_CAP, RATING_LABEL, US_ETF_TICKERS, KR_ETF_BRANDS, isEtf, isEtnAsset, isStock, MARKET_LISTING_LOAD_TIMEOUT_MS, UNDERVALUED_CAP, MarketListingService;
 var init_market_listing_service = __esm({
   "src/services/market-listing.service.ts"() {
     "use strict";
@@ -39229,6 +39765,7 @@ var init_market_listing_service = __esm({
     init_krx();
     init_yahoo();
     init_naver();
+    init_cnbc();
     init_scores();
     init_rating();
     init_cache();
@@ -39251,6 +39788,7 @@ var init_market_listing_service = __esm({
       { key: "gold", label: "\uAE08", symbol: "GC=F", unit: "usd" },
       { key: "oil", label: "\uC720\uAC00(WTI)", symbol: "CL=F", unit: "usd" }
     ];
+    FALLBACK_INDEX_TIMEOUT_MS = 3500;
     MAX = 30;
     CANDIDATE_CAP = 250;
     RATING_LABEL = {
@@ -42313,7 +42851,7 @@ var init_futures_market_data_service = __esm({
 });
 
 // src/services/market-trading-calendar.ts
-var KR_HOLIDAY_SOURCE, US_RULE_SOURCE, KRX_HOLIDAYS, US_HOLIDAY_OVERRIDES, SPECS, WEEKDAY_INDEX;
+var KR_HOLIDAY_SOURCE, US_RULE_SOURCE, KRX_HOLIDAYS, US_HOLIDAY_OVERRIDES, SPECS, WEEKDAY_INDEX2;
 var init_market_trading_calendar = __esm({
   "src/services/market-trading-calendar.ts"() {
     "use strict";
@@ -42393,7 +42931,7 @@ var init_market_trading_calendar = __esm({
         confidence: "RULE"
       }
     });
-    WEEKDAY_INDEX = Object.freeze({ Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 });
+    WEEKDAY_INDEX2 = Object.freeze({ Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 });
   }
 });
 

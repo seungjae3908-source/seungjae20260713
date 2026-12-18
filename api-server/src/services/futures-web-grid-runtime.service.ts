@@ -49,6 +49,7 @@ import {
 } from './futures-web-grid-agent-pipeline';
 import { getCryptoCommunityUpdates } from './crypto-news.service';
 import { sendWebGridPaperTradeTelegram } from './futures-web-grid-telegram.service';
+import { decideWebGridPositionWithAi, isWebGridAiDecisionFresh, type WebGridAiDecision } from './futures-web-grid-ai.service';
 import {
   appendTrade,
   readEngineState,
@@ -375,6 +376,8 @@ export async function runFuturesWebGridTick(input: {
   dataDir?: string;
   /** AI 파이프라인이 완료한 신호(완료 후 5분 이내에만 사용). 없으면 규칙 신호로 폴백. */
   pipelineSignal?: { side: WebGridSide; atMs: number; signalId: string; source: string; decision: string; confidence: number | null; pipelineStatus: string } | null;
+  /** 보유 포지션 관리 AI 판단(TTL 10분): 추가칸은 action=ADD일 때만, 청산은 CLOSE/방향 반전일 때. */
+  aiManage?: WebGridAiDecision | null;
 }): Promise<WebGridTickResult> {
   const nowMs = input.nowMs ?? Date.now();
   const config = input.config ?? webGridConfigFromEnv();
@@ -387,6 +390,7 @@ export async function runFuturesWebGridTick(input: {
   // 일시정지·긴급정지 상태면 신규 진입·추가 칸을 막는다(기존 포지션 청산은 계속).
   const engineState = readEngineState(dir);
   const entriesHalted = engineState.paused;
+  const aiFresh = input.aiManage && isWebGridAiDecisionFresh(input.aiManage, nowMs) ? input.aiManage : null;
 
   const tradesByMode: Record<WebGridMode, WebGridTrade[]> = {
     paper: readTrades('paper', dir),
@@ -444,7 +448,13 @@ export async function runFuturesWebGridTick(input: {
     for (const position of positions) {
       if (position.status !== 'open') continue;
       const verdict = evaluateExit({ position, price, nowMs, config });
-      if (!verdict.exit) continue;
+      // 하드 손절·익절·시간청산이 우선. 그 외에는 AI가 CLOSE 또는 반대 방향(확신도 70+)을 내면 조기 청산.
+      let exitReason: string | null = verdict.exit ? verdict.reason : null;
+      if (!exitReason && aiFresh && aiFresh.confidence >= 70) {
+        if (position.side !== aiFresh.side) exitReason = 'ai_reversal';
+        else if (aiFresh.action === 'CLOSE') exitReason = 'ai_close';
+      }
+      if (!exitReason) continue;
       if (mode === 'live' && executor) {
         const result = await executor({
           symbol: position.symbol, side: position.side, action: 'close',
@@ -463,7 +473,7 @@ export async function runFuturesWebGridTick(input: {
       const trade: WebGridTrade = {
         id: `${position.id}-close-${nowMs}`, at, mode, symbol: position.symbol, side: position.side,
         action: 'close', price, quantity: position.quantity, marginUsdt: position.marginUsdt,
-        leverage: position.leverage, slot: position.entries.length, reason: verdict.reason,
+        leverage: position.leverage, slot: position.entries.length, reason: exitReason,
         pnlUsdt: pnl,
       };
       tradesByMode[mode].push(trade);
@@ -471,15 +481,16 @@ export async function runFuturesWebGridTick(input: {
       events.push({
         mode, action: 'close', symbol: position.symbol, side: position.side, price,
         quantity: position.quantity, marginUsdt: position.marginUsdt, leverage: position.leverage,
-        slot: position.entries.length, reason: verdict.reason, pnlUsdt: pnl,
+        slot: position.entries.length, reason: exitReason, pnlUsdt: pnl,
       });
-      actions.push(`${mode}:close:${verdict.reason}:${pnl == null ? '—' : `${pnl.toFixed(2)}USDT`}`);
+      actions.push(`${mode}:close:${exitReason}:${pnl == null ? '—' : `${pnl.toFixed(2)}USDT`}`);
     }
 
-    // 2) 거미줄 추가 칸
+    // 2) AI 확인 추가 칸 — 추가칸은 AI가 같은 방향 ADD(확신도 70+)를 냈을 때만.
     for (const position of positions) {
       if (position.status !== 'open') continue;
       if (entriesHalted) continue;
+      if (!aiFresh || aiFresh.side !== position.side || aiFresh.action !== 'ADD' || aiFresh.confidence < 70) continue;
       const add = evaluateGridAdd({ position, price, nowMs, config });
       if (!add.add || add.marginUsdt == null || add.quantity == null) continue;
       if (mode === 'live' && executor) {
@@ -497,14 +508,14 @@ export async function runFuturesWebGridTick(input: {
       const trade: WebGridTrade = {
         id: `${position.id}-add-${updated.entries.length}-${nowMs}`, at, mode, symbol: position.symbol,
         side: position.side, action: 'add', price, quantity: add.quantity, marginUsdt: add.marginUsdt,
-        leverage: position.leverage, slot: updated.entries.length, reason: 'SPIDER_GRID_ADD', pnlUsdt: null,
+        leverage: position.leverage, slot: updated.entries.length, reason: `AI_GRID_ADD:${aiFresh.confidence}`, pnlUsdt: null,
       };
       tradesByMode[mode].push(trade);
       appendTrade(trade, dir);
       events.push({
         mode, action: 'add', symbol: position.symbol, side: position.side, price,
         quantity: add.quantity, marginUsdt: add.marginUsdt, leverage: position.leverage,
-        slot: updated.entries.length, reason: 'SPIDER_GRID_ADD', pnlUsdt: null,
+        slot: updated.entries.length, reason: `AI_GRID_ADD:${aiFresh.confidence}`, pnlUsdt: null,
       });
       if (mode === 'paper') executedModes.add(mode);
       actions.push(`${mode}:add:${updated.entries.length}/${config.maxSlots}@${price}`);
@@ -512,14 +523,14 @@ export async function runFuturesWebGridTick(input: {
 
     // 3) 신규 진입 — AI 파이프라인 신호(TTL 5분) 우선, 없으면 규칙 신호 폴백 + ATR 배율
     const openCount = positions.filter((row) => row.status === 'open').length;
-    const pipelineFresh = input.pipelineSignal && nowMs - input.pipelineSignal.atMs <= 5 * 60_000
+    // 신규 진입은 AI 파이프라인 신호만 사용한다(규칙 지표 단독 진입 금지).
+    const pipelineFresh = input.pipelineSignal && input.pipelineSignal.pipelineStatus === 'signal'
+      && input.pipelineSignal.source !== 'pipeline:rule_fallback'
+      && nowMs - input.pipelineSignal.atMs <= 5 * 60_000
       ? input.pipelineSignal : null;
-    const ruleSignal = webGridRuleSignal(market.candles);
     const signal = pipelineFresh
       ? { side: pipelineFresh.side, reason: `${pipelineFresh.source} (${pipelineFresh.decision} ${pipelineFresh.confidence ?? '—'}%)`, signalAtMs: pipelineFresh.atMs, signalId: pipelineFresh.signalId }
-      : ruleSignal
-        ? { side: ruleSignal.side, reason: `rule:${ruleSignal.reason}`, signalAtMs: nowMs, signalId: `webgrid-rule-${config.symbol}-${nowMs}` }
-        : null;
+      : null;
     const leverage = leverageForVolatility(market.atrPct, config);
     if (entriesHalted) {
       if (mode === 'paper') actions.push(`paper:entries_halted:${engineState.emergencyStoppedAt ? 'EMERGENCY_STOP' : 'PAUSED'}`);
@@ -867,6 +878,8 @@ export async function emergencyStopFuturesWebGrid(input: {
   };
 }
 let lastPipelineAtMs = 0;
+let lastAiManageAtMs = 0;
+let activeAiManage: WebGridAiDecision | null = null;
 let activePipelineSignal: { side: WebGridSide; atMs: number; signalId: string; source: string; decision: string; confidence: number | null; pipelineStatus: string } | null = null;
 
 export function readWebGridRuntimeState() {
@@ -891,8 +904,8 @@ export function startFuturesWebGridWorker(): { stop(): void } | null {
       // AI >= 13명 파이프라인: 5분마다, 포지션이 없고 일일 상한(20회) 미만일 때 1회 실행. 일시정지 중엔 호출하지 않는다.
       if (!halted && market && nowMs - lastPipelineAtMs >= 5 * 60_000) {
         const runs = readPipelineRuns();
-        const paperOpen = readPositions('paper').some((row) => row.status === 'open' && row.symbol === config.symbol);
-        if (!paperOpen && runsToday(runs, nowMs) < PIPELINE_MAX_RUNS_PER_DAY) {
+        const anyOpen = (['paper', 'live'] as const).some((mode) => readPositions(mode).some((row) => row.status === 'open'));
+        if (!anyOpen && runsToday(runs, nowMs) < PIPELINE_MAX_RUNS_PER_DAY) {
           lastPipelineAtMs = nowMs;
           try {
             const indicators = indicatorsFromCandles(market.candles);
@@ -917,7 +930,7 @@ export function startFuturesWebGridWorker(): { stop(): void } | null {
             const pipeline = await runAgentPipeline({ ctx, callAi: createDefaultPipelineAiCaller(), nowMs, existingRuns: runs });
             const run = pipeline.run;
             console.log('[futures-web-grid] pipeline', JSON.stringify({ id: run.id, status: run.status, decision: run.final_decision, confidence: run.confidence, orderSide: pipeline.orderSide, reject: pipeline.rejectReason, aiResponses: pipeline.aiResponses, aiFailures: pipeline.aiFailures }));
-            if (pipeline.orderSide && (run.status === 'signal' || run.status === 'ai_failed_fallback') && pipelineSignalFresh(run, nowMs)) {
+            if (pipeline.orderSide && run.status === 'signal' && pipelineSignalFresh(run, nowMs)) {
               activePipelineSignal = {
                 side: pipeline.orderSide, atMs: nowMs, signalId: run.id,
                 source: run.source === 'rule_fallback' ? 'pipeline:rule_fallback' : 'pipeline:ai13',
@@ -929,11 +942,50 @@ export function startFuturesWebGridWorker(): { stop(): void } | null {
           }
         }
       }
+      // 보유 포지션 관리 AI 판단 — 5분마다 1회 단일 호출(추가칸·조기청산). 호출 실패 시 추가칸 없음·하드 손절/익절만.
+      if (!halted && market) {
+        const openPositions = [
+          ...readPositions('paper').filter((row) => row.status === 'open'),
+          ...readPositions('live').filter((row) => row.status === 'open'),
+        ];
+        const target = openPositions[0];
+        if (target && nowMs - lastAiManageAtMs >= 5 * 60_000) {
+          lastAiManageAtMs = nowMs;
+          try {
+            const indicators = indicatorsFromCandles(market.candles);
+            const decision = await decideWebGridPositionWithAi({
+              symbol: config.symbol,
+              position: {
+                side: target.side, averageEntryPrice: target.averageEntryPrice, price: market.price,
+                pnlPercent: positionMarginPnlPercent(target, market.price) ?? 0,
+                leverage: target.leverage, slots: target.entries.length, maxSlots: config.maxSlots,
+                ageMinutes: Math.max(0, Math.round((nowMs - Date.parse(target.openedAt)) / 60_000)),
+              },
+              atrPct: market.atrPct, change24hPct: market.change24hPct,
+              indicators: {
+                ema20: indicators.ema20, ema60: indicators.ema60, rsi14: indicators.rsi14,
+                macdHistogram: indicators.macdHistogram, trend: indicators.trend,
+              },
+              recentCandles: market.candles.slice(-8).map((candle) => ({ close: candle.close })),
+              nowMs,
+            });
+            if (decision) {
+              activeAiManage = decision;
+              console.log('[futures-web-grid] ai-manage', JSON.stringify({ side: decision.side, action: decision.action, confidence: decision.confidence, source: decision.source, reason: decision.reason }));
+            } else {
+              console.warn('[futures-web-grid] ai-manage failed — 추가칸 보류');
+            }
+          } catch (error) {
+            console.warn('[futures-web-grid] ai-manage error', error instanceof Error ? error.message : 'UNKNOWN');
+          }
+        }
+      }
       const pipelineSignal = activePipelineSignal && nowMs - activePipelineSignal.atMs <= 5 * 60_000 ? activePipelineSignal : null;
       const result = await runFuturesWebGridTick({
         config, liveExecutor, liveBlockReason, nowMs,
         readMarket: async () => market,
         pipelineSignal,
+        aiManage: activeAiManage,
       });
       runtimeState.lastTick = result;
       if (result.actions.length > 0) {

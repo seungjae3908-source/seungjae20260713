@@ -213,3 +213,44 @@ test('상태 조회: 일시정지·모의/실거래 요약을 정직하게 반�
     assert.equal(status.modes.live.summary.openPositions, 0);
   });
 });
+
+test('AI 기반: AI ADD 승인 없이는 추가칸을 넣지 않고, ADD 승인일 때만 추가한다', async () => {
+  await withTempDir(async (dir) => {
+    await runFuturesWebGridTick({ nowMs: NOW, config: { ...DEFAULT_WEB_GRID_CONFIG, symbol: 'BTCUSDT' }, readMarket: async () => market(100), dataDir: dir, pipelineSignal: signal });
+    const later = NOW + 6 * 60_000;
+    // AI 판단 없음 → 추가칸 금지
+    const noAi = await runFuturesWebGridTick({ nowMs: later, config: { ...DEFAULT_WEB_GRID_CONFIG, symbol: 'BTCUSDT' }, readMarket: async () => market(99.9), dataDir: dir });
+    assert.ok(!noAi.actions.some((a) => a.includes(':add:')));
+    assert.equal(readPositions('paper', dir)[0].entries.length, 1);
+    // HOLD → 추가칸 금지
+    const hold = await runFuturesWebGridTick({ nowMs: later, config: { ...DEFAULT_WEB_GRID_CONFIG, symbol: 'BTCUSDT' }, readMarket: async () => market(99.9), dataDir: dir,
+      aiManage: { side: 'long', action: 'HOLD', confidence: 90, reason: '대기', atMs: later, source: 'test' } });
+    assert.ok(!hold.actions.some((a) => a.includes(':add:')));
+    // ADD 확신도 80 → 추가칸
+    const add = await runFuturesWebGridTick({ nowMs: later, config: { ...DEFAULT_WEB_GRID_CONFIG, symbol: 'BTCUSDT' }, readMarket: async () => market(99.9), dataDir: dir,
+      aiManage: { side: 'long', action: 'ADD', confidence: 80, reason: '추세 유지', atMs: later, source: 'test' } });
+    assert.ok(add.actions.some((a) => a.includes(':add:2/6')));
+    assert.equal(readPositions('paper', dir)[0].entries.length, 2);
+    assert.ok(readTrades('paper', dir).some((t) => t.action === 'add' && String(t.reason).startsWith('AI_GRID_ADD')));
+  });
+});
+
+test('AI 기반: AI CLOSE(확신도 70+) 또는 반대 방향이면 조기 청산한다', async () => {
+  await withTempDir(async (dir) => {
+    await runFuturesWebGridTick({ nowMs: NOW, config: { ...DEFAULT_WEB_GRID_CONFIG, symbol: 'BTCUSDT' }, readMarket: async () => market(100), dataDir: dir, pipelineSignal: signal });
+    const later = NOW + 60_000;
+    const res = await runFuturesWebGridTick({ nowMs: later, config: { ...DEFAULT_WEB_GRID_CONFIG, symbol: 'BTCUSDT' }, readMarket: async () => market(100), dataDir: dir,
+      aiManage: { side: 'long', action: 'CLOSE', confidence: 82, reason: '추세 훼손', atMs: later, source: 'test' } });
+    assert.ok(res.actions.some((a) => a.includes('close:ai_close')));
+    assert.equal(readPositions('paper', dir)[0].status, 'closed');
+    assert.ok(readTrades('paper', dir).some((t) => t.action === 'close' && t.reason === 'ai_close'));
+  });
+});
+
+test('AI 기반: 규칙 지표만으로는 신규 진입하지 않는다(AI 신호 필수)', async () => {
+  await withTempDir(async (dir) => {
+    const res = await runFuturesWebGridTick({ nowMs: NOW, config: { ...DEFAULT_WEB_GRID_CONFIG, symbol: 'BTCUSDT' }, readMarket: async () => market(100), dataDir: dir });
+    assert.equal(readPositions('paper', dir).length, 0);
+    assert.ok(!res.actions.some((a) => a.includes(':open:')));
+  });
+});

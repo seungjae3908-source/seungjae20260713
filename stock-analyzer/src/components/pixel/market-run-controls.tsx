@@ -235,6 +235,22 @@ export function MarketRunControls({
     }
   }
 
+  /** 코인선물: 기존 작동/정지 버튼이 거미줄 엔진의 신규 진입도 함께 멈추고 다시 연다. */
+  async function setGridEnginePaused(paused: boolean): Promise<boolean> {
+    if (market !== 'crypto_futures') return true;
+    try {
+      const response = await authorizedFetch('/api/grid-auto-trade/pause', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paused }),
+      });
+      const payload = await response.json().catch(() => null) as { ok?: boolean } | null;
+      return response.ok && payload?.ok !== false;
+    } catch {
+      return false;
+    }
+  }
+
   async function startAuto() {
     const pre = await preflight();
     if (pre && !pre.ok) {
@@ -259,6 +275,7 @@ export function MarketRunControls({
         maximumOrderKrw: 20000,
       });
     }
+    const gridResumed = await setGridEnginePaused(false);
     setLocalRunning(true);
     const pipeline = started.signalPipeline;
     const pipelineLine = pipeline
@@ -279,6 +296,7 @@ export function MarketRunControls({
         + (pre?.lane === 'paper' ? ' (지금은 모의 자동매매 — 실주문은 나가지 않습니다)' : ''),
       detail: (pre ? pre.lines.join(' · ') + ' · ' : '')
         + '적격 신호를 자동으로 처리합니다. 작동중 버튼을 누르면 보유 포지션은 유지하고 자동 미체결만 취소합니다.'
+        + (market === 'crypto_futures' ? (gridResumed ? ' · AI 거미줄 작동 재개' : ' · AI 거미줄 재개 실패') : '')
         + gateLine + pipelineLine,
     });
     onChanged();
@@ -292,6 +310,7 @@ export function MarketRunControls({
   async function stopAuto() {
     const stopped = await call('/api/trade-automation/run', { running: false, market });
     if (!stopped) return;
+    const gridPaused = await setGridEnginePaused(true);
     setLocalRunning(false);
     const canceled = stopped.entryOrdersCanceled ?? 0;
     const pending = stopped.entryOrderCancelsPending ?? 0;
@@ -304,7 +323,8 @@ export function MarketRunControls({
       detail: `보유 포지션 유지 · 자동 미체결 취소 ${canceled}건`
         + (pending ? ` · 확인 중 ${pending}건` : '')
         + (failures ? ` · 실패 ${failures}건` : '')
-        + (manualKept ? ` · 직접 낸 주문 ${manualKept}건은 유지` : ''),
+        + (manualKept ? ` · 직접 낸 주문 ${manualKept}건은 유지` : '')
+        + (market === 'crypto_futures' ? (gridPaused ? ' · AI 거미줄 신규 진입 중지' : ' · AI 거미줄 정지 실패') : ''),
     });
     onChanged();
   }

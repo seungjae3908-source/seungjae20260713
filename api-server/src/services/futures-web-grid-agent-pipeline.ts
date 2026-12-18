@@ -114,6 +114,8 @@ export function createDefaultPipelineAiCaller(env: NodeJS.ProcessEnv = process.e
   const geminiModel = env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
   const groqKey = env.GROQ_API_KEY?.trim() ?? '';
   const groqModel = env.GROQ_MODEL?.trim() || 'qwen/qwen3.8-27b';
+  const openRouterKey = env.OPENROUTER_API_KEY?.trim() ?? '';
+  const openRouterModel = env.OPENROUTER_MODEL?.trim() || 'nvidia/nemotron-3.5-super-vl:free';
   return async ({ system, user, timeoutMs }) => {
     const attempt = async (url: string, headers: Record<string, string>, body: unknown): Promise<{ ok: true; text: string } | { ok: false; error: string; timedOut: boolean; rateLimited: boolean }> => {
       const controller = new AbortController();
@@ -142,6 +144,17 @@ export function createDefaultPipelineAiCaller(env: NodeJS.ProcessEnv = process.e
         clearTimeout(timer);
       }
     };
+    let last: { ok: false; error: string; timedOut: boolean; rateLimited: boolean } = {
+      ok: false, error: 'AI_KEYS_NOT_CONFIGURED', timedOut: false, rateLimited: false,
+    };
+    if (openRouterKey) {
+      const res = await attempt('https://openrouter.ai/api/v1/chat/completions', { authorization: `Bearer ${openRouterKey}` }, {
+        model: openRouterModel, temperature: 0.2, max_tokens: 800,
+        messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
+      });
+      if (res.ok) return { ok: true, text: res.text, provider: `openrouter:${openRouterModel}` };
+      last = res;
+    }
     if (geminiKey) {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent`;
       const first = await attempt(url, { 'x-goog-api-key': geminiKey }, {
@@ -150,16 +163,18 @@ export function createDefaultPipelineAiCaller(env: NodeJS.ProcessEnv = process.e
         generationConfig: { maxOutputTokens: 800, temperature: 0.2, responseMimeType: 'application/json' },
       });
       if (first.ok) return { ok: true, text: first.text, provider: `gemini:${geminiModel}` };
-      if (!groqKey) return { ok: false, error: first.error, timedOut: first.timedOut, rateLimited: first.rateLimited };
+      last = first;
     }
-    if (!groqKey) return { ok: false, error: 'AI_KEYS_NOT_CONFIGURED', timedOut: false, rateLimited: false };
-    const second = await attempt('https://api.groq.com/openai/v1/chat/completions', { authorization: `Bearer ${groqKey}` }, {
-      model: groqModel, temperature: 0.2, max_tokens: 800,
-      response_format: { type: 'json_object' },
-      messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
-    });
-    if (second.ok) return { ok: true, text: second.text, provider: `groq:${groqModel}` };
-    return second;
+    if (groqKey) {
+      const res = await attempt('https://api.groq.com/openai/v1/chat/completions', { authorization: `Bearer ${groqKey}` }, {
+        model: groqModel, temperature: 0.2, max_tokens: 800,
+        response_format: { type: 'json_object' },
+        messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
+      });
+      if (res.ok) return { ok: true, text: res.text, provider: `groq:${groqModel}` };
+      last = res;
+    }
+    return last;
   };
 }
 
@@ -258,16 +273,12 @@ export async function runAgentPipeline(input: {
   const id = `pipeline-${ctx.symbol}-${nowMs}`;
   let aiResponses = 0;
   let aiFailures = 0;
-  let transportFailed = false;
   let schemaViolation = false;
 
   const ask = async (agent: PipelineAgentName, system: string, user: string): Promise<Record<string, unknown> | null> => {
     const result = await callAi({ agent, system, user, timeoutMs });
     if (!result.ok) {
       aiFailures += 1;
-      if (result.timedOut || result.error === 'NETWORK_ERROR' || result.error === 'RATE_LIMITED' || result.error.startsWith('HTTP_') || result.error === 'AI_KEYS_NOT_CONFIGURED') {
-        transportFailed = true;
-      }
       return null;
     }
     aiResponses += 1;
@@ -288,16 +299,14 @@ export async function runAgentPipeline(input: {
       '출력 JSON: {"observation":"관찰 수치 인용","interpretation":"해석","counterScenario":"반대 시나리오","triggers":"판단 트리거","bias":"bullish|bearish|neutral"}';
     const parsed = await ask(spec.agent, ANALYST_BRIEF_SYSTEM, user);
     const valid = validSchema('analyst', parsed);
-    if (parsed != null && !valid) schemaViolation = true;
     return { agent: spec.agent, value: valid ? parsed : null };
   }));
 
-  const analystFailed = analystResults.some((row) => row.value == null);
-  if (transportFailed || aiResponses === 0 || analystFailed) {
-    // AI 실패·타임아웃 → 규칙 지표 폴백(정지 금지). 스키마 위반만 있으면(응답은 왔는데 형식 위반) 신호 거부.
-    if (schemaViolation) {
-      return finish({ status: 'rejected_schema', rejectReason: 'AI_SCHEMA_VIOLATION', orderSide: null, fellBackToRule: false });
-    }
+  const validAnalystCount = analystResults.filter((row) => row.value != null).length;
+  // 4명 중 1명이 실패/스키마 위반이어도 나머지 3명으로 진행한다(과거: 1명만 실패해도 전체를 버림).
+  const analystFailed = validAnalystCount < 3;
+  if (aiResponses === 0 || analystFailed) {
+    // AI 전체 실패 → 규칙 지표 폴백(정지 금지).
     const ruleSide = ctx.ruleFallback?.side ?? null;
     const decision = ruleSide === 'long' ? 'BUY' : ruleSide === 'short' ? 'SELL' : 'HOLD';
     return finish({
