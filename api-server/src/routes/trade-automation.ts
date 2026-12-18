@@ -124,7 +124,10 @@ router.use(createScannerPaperPlansRouter());
 router.use((req, res, next) => {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
   const userId = String((req as AuthenticatedRequest).member?.id ?? '');
-  if (userId) tradeAutomationStatusCache.delete(userId);
+  if (userId) {
+    tradeAutomationStatusCache.delete(userId);
+    activePositionsCache.delete(userId);
+  }
   return next();
 });
 const EXCHANGES = new Set<TradingExchange>(['bitget', 'upbit', 'kiwoom', 'toss']);
@@ -2849,19 +2852,62 @@ router.post('/run/emergency-stop', async (req: AuthenticatedRequest, res) => {
  * 차트 개인화: 로그인 회원이 자동매매로 현재 보유 중인 종목/손절가/목표가.
  * 읽기 전용이며 주문·취소를 만들지 않는다.
  */
-router.get('/active-positions', async (req: AuthenticatedRequest, res) => {
-  res.setHeader('Cache-Control', 'no-store, max-age=0');
-  try {
-    const { userId, repository } = context(req);
+// 자동 보유 현황은 화면이 12초마다 다시 읽는다. 읽기 전용이므로 짧게 캐시하고
+// 만료된 스냅샷은 즉시 응답한 뒤 뒤에서 새로 계산한다(쓰기 요청 시 미들웨어가 즉시 무효화).
+const ACTIVE_POSITIONS_CACHE_TTL_MS = 5_000;
+const ACTIVE_POSITIONS_STALE_SERVE_MS = 20_000;
+type ActivePositionsBody = {
+  ok: true; userId: string; readOnly: true; orderRequests: 0; cancelRequests: 0;
+  count: number; items: ReturnType<typeof activeAutomaticPositions>; observedAt: string;
+};
+const activePositionsCache = new Map<string, {
+  at: number;
+  body: ActivePositionsBody | null;
+  inFlight: Promise<ActivePositionsBody> | null;
+}>();
+
+async function computeActivePositions(userId: string, repository: TradingRepository): Promise<ActivePositionsBody> {
+  const existing = activePositionsCache.get(userId);
+  if (existing?.inFlight) return existing.inFlight;
+  const task = (async (): Promise<ActivePositionsBody> => {
     const [plans, orders] = await Promise.all([
       repository.listPlans(userId), repository.listOrders(userId),
     ]);
     const items = activeAutomaticPositions(plans, orders);
-    return res.json({
+    return {
       ok: true, userId, readOnly: true, orderRequests: 0, cancelRequests: 0,
       count: items.length, items,
       observedAt: new Date().toISOString(),
-    });
+    };
+  })();
+  activePositionsCache.set(userId, { at: existing?.at ?? 0, body: existing?.body ?? null, inFlight: task });
+  try {
+    const body = await task;
+    activePositionsCache.set(userId, { at: Date.now(), body, inFlight: null });
+    return body;
+  } catch (error) {
+    activePositionsCache.set(userId, { at: existing?.at ?? 0, body: existing?.body ?? null, inFlight: null });
+    throw error;
+  }
+}
+
+router.get('/active-positions', async (req: AuthenticatedRequest, res) => {
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  try {
+    const { userId, repository } = context(req);
+    if (!repositoryFactoryForTests) {
+      const hit = activePositionsCache.get(userId);
+      const age = hit?.at ? Date.now() - hit.at : Number.POSITIVE_INFINITY;
+      if (hit?.body && age < ACTIVE_POSITIONS_CACHE_TTL_MS) return res.json(hit.body);
+      if (hit?.body && age < ACTIVE_POSITIONS_STALE_SERVE_MS) {
+        void computeActivePositions(userId, repository).catch(() => undefined);
+        return res.json({ ...hit.body, servedFromCache: true });
+      }
+      const body = await computeActivePositions(userId, repository);
+      return res.json(body);
+    }
+    const body = await computeActivePositions(userId, repository);
+    return res.json(body);
   } catch (error) { return errorResponse(res, error); }
 });
 
