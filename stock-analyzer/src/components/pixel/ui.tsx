@@ -34,7 +34,8 @@ export function PixelPanel({
       {title ? (
         <header
           style={{
-            display: 'flex',
+            display: 'grid',
+            gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)',
             alignItems: 'center',
             gap: 8,
             padding: '5px 8px',
@@ -46,9 +47,11 @@ export function PixelPanel({
             color: PIXEL.gold,
           }}
         >
-          <span aria-hidden="true" style={{ color: PIXEL.goldDim }}>◆</span>
-          <span style={{ flex: 1, minWidth: 0, textAlign: 'center', textTransform: 'uppercase' }}>{title}</span>
-          {right ? <span style={{ marginLeft: 'auto', display: 'flex', gap: 6, color: PIXEL.textMuted }}>{right}</span> : null}
+          <span aria-hidden="true" style={{ color: PIXEL.goldDim, justifySelf: 'start' }}>◆</span>
+          <span style={{ minWidth: 0, textAlign: 'center', textTransform: 'uppercase' }}>{title}</span>
+          {right ? (
+            <span style={{ justifySelf: 'end', display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 6, color: PIXEL.textMuted }}>{right}</span>
+          ) : <span aria-hidden="true" />}
         </header>
       ) : null}
       <div style={{ padding: 10, minWidth: 0, ...bodyStyle }}>{children}</div>

@@ -98,8 +98,8 @@ function duration(ms: number | null) {
 function Metric({ label, value, note, tone }: { label: string; value: string; note?: string; tone?: string }) {
   return (
     <div data-testid={`tdash-metric-${label}`} style={{
-      display: 'flex', flexDirection: 'column', gap: 2, padding: '7px 9px',
-      border: `1px solid ${PIXEL.line}`, background: PIXEL.bg, minWidth: 0,
+      display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, padding: '7px 9px',
+      border: `1px solid ${PIXEL.line}`, background: PIXEL.bg, minWidth: 0, textAlign: 'center',
     }}>
       <span style={{ fontFamily: PIXEL_SANS, fontSize: 10.5, color: PIXEL.textMuted, whiteSpace: 'nowrap' }}>{label}</span>
       <span style={{ fontFamily: PIXEL_MONO, fontSize: 14, fontWeight: 700, color: tone ?? PIXEL.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{value}</span>
@@ -188,7 +188,7 @@ export function TradingDashboard(props: TradingDashboardProps) {
 
       {/* 2) 보유 포지션 — 이 시장에서 자동매매가 실제로 산 것만, 시장당 1칸 */}
       {hidePositionsBlock ? null : <div style={{ marginTop: 10 }} data-testid="tdash-positions-block">
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 4 }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 4, textAlign: 'center' }}>
           <span style={{ fontFamily: PIXEL_SANS, fontSize: 12, fontWeight: 700, color: PIXEL.text }}>보유포지션 <span style={{ color: PIXEL.gold }}>자동</span></span>
           <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
             {data?.positions?.blocker ? '체결 대조 준비 중' : `${data?.positions?.items?.length ?? 0}종목 · ${marketLabel} · 실계좌 자동매수만`}
@@ -199,7 +199,7 @@ export function TradingDashboard(props: TradingDashboardProps) {
             style={{ border: `1px solid ${PIXEL.line}`, borderLeft: `3px solid ${PIXEL.green}`, background: PIXEL.shell, borderRadius: 8, padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: 6 }}
             data-testid="tdash-positions"
           >
-            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'center', flexWrap: 'wrap', gap: 8, textAlign: 'center' }}>
               <span style={{ fontFamily: PIXEL_SANS, fontSize: 12.5, fontWeight: 800, color: PIXEL.text }}>{marketLabel} 자동 보유 {data.positions.items.length}종목</span>
               <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>읽기 전용</span>
             </div>
@@ -381,7 +381,7 @@ export function TradingDashboard(props: TradingDashboardProps) {
 const SCROLL = { overflowX: 'auto' as const, border: `1px solid ${PIXEL.line}` };
 const TABLE = { width: '100%', borderCollapse: 'collapse' as const, fontFamily: PIXEL_MONO, fontSize: 10.5 };
 const TH = {
-  padding: '5px 6px', textAlign: 'left' as const, whiteSpace: 'nowrap' as const,
+  padding: '5px 6px', textAlign: 'center' as const, whiteSpace: 'nowrap' as const,
   color: PIXEL.textMuted, background: PIXEL.panelAlt, borderBottom: `1px solid ${PIXEL.line}`, fontWeight: 600,
 };
 const TD = {

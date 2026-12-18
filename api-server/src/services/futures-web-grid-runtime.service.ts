@@ -52,6 +52,7 @@ import { sendWebGridPaperTradeTelegram } from './futures-web-grid-telegram.servi
 import { decideWebGridPositionWithAi, isWebGridAiDecisionFresh, type WebGridAiDecision } from './futures-web-grid-ai.service';
 import {
   appendTrade,
+  readEngineConfig,
   readEngineState,
   readPositions,
   readRiskTables,
@@ -149,6 +150,23 @@ export function webGridConfigFromEnv(env: NodeJS.ProcessEnv = process.env): WebG
     capitalUsdt: num('FUTURES_WEB_GRID_CAPITAL_USDT', DEFAULT_WEB_GRID_CONFIG.capitalUsdt),
     maxPositions: Math.max(1, Math.round(num('FUTURES_WEB_GRID_MAX_POSITIONS', DEFAULT_WEB_GRID_CONFIG.maxPositions))),
   };
+}
+
+/**
+ * 엔진 운용자본: 환경변수 기본값 대신 환경설정에서 입력한 코인선물 투입자본을
+ * 환율로 환산해 저장한 engine_config.capitalUsdt 가 있으면 그 값을 쓴다.
+ * 저장값이 없거나 환율을 못 읽어 비어 있으면 env 기본값으로 조용히 폴백한다(0 으로 지어내지 않음).
+ */
+export function webGridConfigWithStoredCapital(
+  env: NodeJS.ProcessEnv = process.env,
+  dir: string = webGridDataDir(),
+): WebGridConfig {
+  const base = webGridConfigFromEnv(env);
+  const stored = readEngineConfig(dir);
+  if (stored.capitalUsdt != null && Number.isFinite(stored.capitalUsdt) && stored.capitalUsdt > 0) {
+    return { ...base, capitalUsdt: stored.capitalUsdt };
+  }
+  return base;
 }
 
 /** 규칙 신호: 5분 완료봉 EMA20/EMA60 정렬 + RSI14 과열 제외. AI 판정이 없어도 규칙만으로 진행한다. */
@@ -380,8 +398,8 @@ export async function runFuturesWebGridTick(input: {
   aiManage?: WebGridAiDecision | null;
 }): Promise<WebGridTickResult> {
   const nowMs = input.nowMs ?? Date.now();
-  const config = input.config ?? webGridConfigFromEnv();
   const dir = input.dataDir ?? webGridDataDir();
+  const config = input.config ?? webGridConfigWithStoredCapital(process.env, dir);
   const readMarket = input.readMarket ?? ((symbol: string) => readBitgetWebGridMarket(symbol));
   const market = await readMarket(config.symbol).catch(() => null);
   const at = new Date(nowMs).toISOString();
@@ -666,8 +684,8 @@ export type WebGridStatus = {
 };
 
 export function readWebGridStatus(input: { price?: number | null; config?: WebGridConfig; lastTick?: WebGridTickResult | null; nowMs?: number; dataDir?: string; liveBlockReason?: string | null; liveEnabled?: boolean } = {}): WebGridStatus {
-  const config = input.config ?? webGridConfigFromEnv();
   const dir = input.dataDir ?? webGridDataDir();
+  const config = input.config ?? webGridConfigWithStoredCapital(process.env, dir);
   const nowMs = input.nowMs ?? Date.now();
   const riskTables = readRiskTables(dir);
   const price = finite(input.price) ? input.price : null;
@@ -814,7 +832,7 @@ export async function emergencyStopFuturesWebGrid(input: {
 } = {}): Promise<{ ok: boolean; reason: string | null; closed: { paper: number; live: number }; failedLive: string[]; state: WebGridEngineState; events: WebGridTickEvent[] }> {
   const dir = input.dir ?? webGridDataDir();
   const nowMs = input.nowMs ?? Date.now();
-  const config = input.config ?? webGridConfigFromEnv();
+  const config = input.config ?? webGridConfigWithStoredCapital(process.env, dir);
   const at = new Date(nowMs).toISOString();
   const readMarket = input.readMarket ?? ((symbol: string) => readBitgetWebGridMarket(symbol));
   const { executor } = input.liveExecutor !== undefined
@@ -889,7 +907,7 @@ export function readWebGridRuntimeState() {
 export function startFuturesWebGridWorker(): { stop(): void } | null {
   if (process.env.FUTURES_WEB_GRID_ENABLED === 'false') return null;
   if (workerTimer) return { stop: () => { if (workerTimer) clearInterval(workerTimer); workerTimer = null; } };
-  const config = webGridConfigFromEnv();
+  const startupConfig = webGridConfigWithStoredCapital();
   const { executor, reason } = liveExecutorFromEnv();
   let running = false;
   let pipelineRunning = false;
@@ -898,6 +916,8 @@ export function startFuturesWebGridWorker(): { stop(): void } | null {
     if (running) return;
     running = true;
     try {
+      // 환경설정 금액 연동(engine_config)을 매 틱 다시 읽어 재시작 없이 반영한다.
+      const config = webGridConfigWithStoredCapital();
       const { executor: liveExecutor, reason: liveBlockReason } = liveExecutorFromEnv();
       const market = await readBitgetWebGridMarket(config.symbol).catch(() => null);
       const nowMs = Date.now();
@@ -1029,6 +1049,6 @@ export function startFuturesWebGridWorker(): { stop(): void } | null {
   };
   void tick();
   workerTimer = setInterval(() => { void tick(); }, 30_000);
-  console.log('[futures-web-grid] worker started', JSON.stringify({ symbol: config.symbol, capitalUsdt: config.capitalUsdt, live: executor ? 'configured' : reason }));
+  console.log('[futures-web-grid] worker started', JSON.stringify({ symbol: startupConfig.symbol, capitalUsdt: startupConfig.capitalUsdt, live: executor ? 'configured' : reason }));
   return { stop: () => { if (workerTimer) clearInterval(workerTimer); workerTimer = null; } };
 }

@@ -5,8 +5,12 @@ import {
   readWebGridStatus,
   setFuturesWebGridPaused,
 } from '../services/futures-web-grid-runtime.service';
-import { readEngineState, readTrades } from '../services/futures-web-grid-store';
+import { readEngineState, readTrades, writeEngineConfig } from '../services/futures-web-grid-store';
 import { sendWebGridPaperTradeTelegram } from '../services/futures-web-grid-telegram.service';
+import { readKrwPerUsdt } from '../services/crypto-auto-pilot.service';
+
+const GRID_CAPITAL_MIN_KRW = 5_000;
+const GRID_CAPITAL_MAX_KRW = 10_000_000_000;
 
 /**
  * 코인선물 거미줄 자동매매 API — 상태 조회 · 최근 체결 · 일시정지/재개 · 긴급정지.
@@ -63,6 +67,38 @@ router.get('/trades', (req, res) => {
 function readRecent(mode: 'paper' | 'live', limit: number) {
   return readTrades(mode).slice(-limit).reverse();
 }
+
+/**
+ * 환경설정의 코인선물 투입자본(원)을 엔진 운용자본(USDT)으로 연결한다.
+ * 환율(UPBIT:KRW-USDT)을 못 읽으면 USDT 를 지어내지 않고 capitalUsdt=null 로 저장해
+ * 엔진은 환경변수 기본값으로 폴백한다(응답에 warning=Fx_UNAVAILABLE).
+ */
+router.post('/capital', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  try {
+    const raw = (req.body as { capitalKrw?: unknown } | undefined)?.capitalKrw;
+    const capitalKrw = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : Number.NaN;
+    if (!Number.isFinite(capitalKrw) || capitalKrw < GRID_CAPITAL_MIN_KRW || capitalKrw > GRID_CAPITAL_MAX_KRW) {
+      return res.status(400).json({ ok: false, error: 'GRID_CAPITAL_INVALID' });
+    }
+    let fxRate: number | null = null;
+    try { fxRate = await readKrwPerUsdt(); } catch { fxRate = null; }
+    const capitalUsdt = fxRate != null && Number.isFinite(fxRate) && fxRate > 0
+      ? Math.round((capitalKrw / fxRate) * 100) / 100
+      : null;
+    const config = {
+      capitalKrw: Math.round(capitalKrw),
+      capitalUsdt,
+      fxRate: fxRate != null && Number.isFinite(fxRate) && fxRate > 0 ? fxRate : null,
+      fxSource: fxRate != null && Number.isFinite(fxRate) && fxRate > 0 ? 'UPBIT:KRW-USDT' : null,
+      updatedAt: new Date().toISOString(),
+    };
+    writeEngineConfig(config);
+    return res.json({ ok: true, config, warning: capitalUsdt == null ? 'FX_UNAVAILABLE' : null });
+  } catch (error) {
+    return fail(res, error);
+  }
+});
 
 router.post('/pause', (req, res) => {
   res.setHeader('Cache-Control', 'no-store, max-age=0');

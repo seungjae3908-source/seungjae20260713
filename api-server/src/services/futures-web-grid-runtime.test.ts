@@ -10,9 +10,10 @@ import {
   readWebGridStatus,
   runFuturesWebGridTick,
   setFuturesWebGridPaused,
+  webGridConfigWithStoredCapital,
   type WebGridMarketSnapshot,
 } from './futures-web-grid-runtime.service';
-import { readPositions, readTrades, writePositions, writeEngineState } from './futures-web-grid-store';
+import { readPositions, readTrades, writePositions, writeEngineConfig, writeEngineState } from './futures-web-grid-store';
 import { DEFAULT_WEB_GRID_CONFIG, openGridPosition } from './futures-web-grid-engine';
 import { formatWebGridPaperTradeMessage, resolveWebGridTelegramChatId, sendWebGridPaperTradeTelegram } from './futures-web-grid-telegram.service';
 import type { WebGridTickEvent } from './futures-web-grid-runtime.service';
@@ -252,5 +253,22 @@ test('AI 기반: 규칙 지표만으로는 신규 진입하지 않는다(AI 신�
     const res = await runFuturesWebGridTick({ nowMs: NOW, config: { ...DEFAULT_WEB_GRID_CONFIG, symbol: 'BTCUSDT' }, readMarket: async () => market(100), dataDir: dir });
     assert.equal(readPositions('paper', dir).length, 0);
     assert.ok(!res.actions.some((a) => a.includes(':open:')));
+  });
+});
+
+
+test('환경설정 금액 연동: engine_config.capitalUsdt 가 있으면 엔진 운용자본을 덮어쓴다', async () => {
+  await withTempDir(async (dir) => {
+    writeEngineConfig({
+      capitalKrw: 150_000, capitalUsdt: 105, fxRate: 1428.5, fxSource: 'UPBIT:KRW-USDT',
+      updatedAt: new Date(NOW).toISOString(),
+    }, dir);
+    const config = webGridConfigWithStoredCapital({ FUTURES_WEB_GRID_CAPITAL_USDT: '100' } as NodeJS.ProcessEnv, dir);
+    assert.equal(config.capitalUsdt, 105);
+    assert.equal(readWebGridStatus({ dataDir: dir, nowMs: NOW, price: 100 }).config.capitalUsdt, 105);
+    // 환율을 못 읽어 capitalUsdt 가 비면 env 기본값으로 폴백한다(0 으로 지어내지 않음).
+    writeEngineConfig({ capitalKrw: 150_000, capitalUsdt: null, fxRate: null, fxSource: null, updatedAt: new Date(NOW).toISOString() }, dir);
+    const fallback = webGridConfigWithStoredCapital({ FUTURES_WEB_GRID_CAPITAL_USDT: '100' } as NodeJS.ProcessEnv, dir);
+    assert.equal(fallback.capitalUsdt, 100);
   });
 });

@@ -224,9 +224,14 @@ export function MarketRunControls({
       else if (!conn?.configured) { lines.push(`연결(${laneInfo?.exchange ?? '-'}): 미설정`); blockedReason ??= '거래소 연결이 없습니다. 설정에서 API 키를 연결해 주세요.'; }
       else if (!verifiedFresh) { lines.push(`연결검증(${laneInfo?.exchange ?? '-'}): 만료`); blockedReason ??= '거래소 연결 재검증이 필요합니다(30일 경과).'; }
       else lines.push(`연결검증(${laneInfo?.exchange ?? '-'}): 정상 ${new Date(verifiedMs).toLocaleDateString('ko-KR')}`);
-      const strategies = policy.enabledStrategies ?? [];
-      if (strategies.length === 0) { lines.push('전략: 미설정'); blockedReason ??= '자동매매 전략이 설정되지 않았습니다.'; }
-      else lines.push(`전략: ${strategies.length}개`);
+      if (market === 'crypto_futures') {
+        // 코인선물은 AI 신호 엔진이 진입을 판단한다(전략 목록이 비어도 작동해야 한다).
+        lines.push('엔진: AI 신호 자동매매');
+      } else {
+        const strategies = policy.enabledStrategies ?? [];
+        if (strategies.length === 0) { lines.push('전략: 미설정'); blockedReason ??= '자동매매 전략이 설정되지 않았습니다.'; }
+        else lines.push(`전략: ${strategies.length}개`);
+      }
       return { ok: blockedReason === null, lane: laneLive ? 'live' : 'paper', lines, blockedReason };
     } catch {
       // 점검을 못 했으면 '통과'가 아니라 '작동 불가'로 처리한다(무점검 시작 금지).
@@ -296,7 +301,7 @@ export function MarketRunControls({
         + (pre?.lane === 'paper' ? ' (지금은 모의 자동매매 — 실주문은 나가지 않습니다)' : ''),
       detail: (pre ? pre.lines.join(' · ') + ' · ' : '')
         + '적격 신호를 자동으로 처리합니다. 작동중 버튼을 누르면 보유 포지션은 유지하고 자동 미체결만 취소합니다.'
-        + (market === 'crypto_futures' ? (gridResumed ? ' · AI 거미줄 작동 재개' : ' · AI 거미줄 재개 실패') : '')
+        + (market === 'crypto_futures' ? (gridResumed ? ' · 선물 자동매매 재개' : ' · 선물 자동매매 재개 실패') : '')
         + gateLine + pipelineLine,
     });
     onChanged();
@@ -324,7 +329,7 @@ export function MarketRunControls({
         + (pending ? ` · 확인 중 ${pending}건` : '')
         + (failures ? ` · 실패 ${failures}건` : '')
         + (manualKept ? ` · 직접 낸 주문 ${manualKept}건은 유지` : '')
-        + (market === 'crypto_futures' ? (gridPaused ? ' · AI 거미줄 신규 진입 중지' : ' · AI 거미줄 정지 실패') : ''),
+        + (market === 'crypto_futures' ? (gridPaused ? ' · 선물 신규 진입 중지' : ' · 선물 자동매매 정지 실패') : ''),
     });
     onChanged();
   }

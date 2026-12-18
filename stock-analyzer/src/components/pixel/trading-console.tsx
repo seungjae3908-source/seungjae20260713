@@ -2331,8 +2331,10 @@ function LiveFeedPanel({
       <div
         style={{
           display: 'flex',
+          flexDirection: 'column',
           alignItems: 'center',
-          gap: 8,
+          justifyContent: 'center',
+          gap: 2,
           padding: '5px 8px',
           borderBottom: `1px solid ${PIXEL.line}`,
           background: PIXEL.shell,
@@ -2340,11 +2342,14 @@ function LiveFeedPanel({
           fontSize: 11,
           letterSpacing: '0.06em',
           color: PIXEL.gold,
+          textAlign: 'center',
         }}
       >
-        <span aria-hidden="true" style={{ color: PIXEL.goldDim }}>◆</span>
-        <span>AI 생중계</span>
-        <span style={{ marginLeft: 'auto', fontFamily: PIXEL_MONO, fontSize: 10, letterSpacing: 0, color: PIXEL.textMuted }}>{contextLabel}</span>
+        <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+          <span aria-hidden="true" style={{ color: PIXEL.goldDim }}>◆</span>
+          <span>AI 생중계</span>
+        </span>
+        <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, letterSpacing: 0, color: PIXEL.textMuted, textAlign: 'center' }}>{contextLabel}</span>
       </div>
       <div ref={scrollRef} style={{ maxHeight: embedded ? 180 : 240, overflowY: 'auto' }}>
         {lines.length === 0 ? (
@@ -3009,26 +3014,26 @@ function FuturesGridPositions() {
     const positions = view?.positions ?? [];
     return (
       <div data-testid={`grid-positions-${mode}`} style={{ minWidth: 0, border: `1px solid ${PIXEL.line}`, background: PIXEL.bg, padding: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, justifyContent: 'center', flexWrap: 'wrap', textAlign: 'center' }}>
           <strong style={{ fontFamily: PIXEL_MONO, fontSize: 11, color: PIXEL.gold }}>{label}</strong>
           <span style={{ fontFamily: PIXEL_MONO, fontSize: 9.5, color: PIXEL.textMuted }}>
             {mode === 'live' && status?.live && !status.live.enabled ? `차단 · ${status.live.blockReason ?? '사유 없음'}` : `${positions.length}개`}
           </span>
         </div>
         {positions.length === 0 ? (
-          <p data-testid={`grid-positions-${mode}-empty`} style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
+          <p data-testid={`grid-positions-${mode}-empty`} style={{ margin: 0, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
             보유 포지션 없음
           </p>
         ) : positions.map((position) => (
-          <div key={position.id} data-testid={`grid-position-${mode}-${position.symbol}`} style={{ padding: '6px 8px', border: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt, fontFamily: PIXEL_MONO, fontSize: 10, lineHeight: 1.7, color: PIXEL.text }}>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <div key={position.id} data-testid={`grid-position-${mode}-${position.symbol}`} style={{ padding: '6px 8px', border: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt, fontFamily: PIXEL_MONO, fontSize: 10, lineHeight: 1.7, color: PIXEL.text, textAlign: 'center' }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center' }}>
               <strong>{position.symbol}</strong>
               <span style={{ color: position.side === 'long' ? PIXEL.green : PIXEL.red }}>{position.side === 'long' ? '롱' : '숏'} ×{position.leverage}</span>
               <span>칸 {position.slots}/{position.maxSlots}</span>
               <span>평단 {position.averageEntryPrice}</span>
               <span style={{ color: (position.pnlPercent ?? 0) >= 0 ? PIXEL.green : PIXEL.red }}>{fmtPct(position.pnlPercent)} · {fmtUsdt(position.pnlUsdt)}</span>
             </div>
-            <div style={{ color: PIXEL.textMuted }}>
+            <div style={{ color: PIXEL.textMuted, textAlign: 'center' }}>
               익절 {position.takeProfitPrice == null ? '—' : position.takeProfitPrice} · 손절 {position.stopLossPrice == null ? '—' : position.stopLossPrice} · 남은 시간 {position.minutesToTimeStop == null ? '—' : `${position.minutesToTimeStop}분`}
             </div>
           </div>
@@ -3039,8 +3044,8 @@ function FuturesGridPositions() {
 
   return (
     <section data-testid="grid-positions-panel" style={{ minWidth: 0, border: `1px solid ${PIXEL.line}`, background: PIXEL.shell, padding: 8, display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-        <span style={{ fontFamily: PIXEL_SANS, fontSize: 12, fontWeight: 800, color: PIXEL.text }}>보유포지션 <span style={{ color: PIXEL.gold }}>AI 거미줄</span></span>
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, textAlign: 'center' }}>
+        <span style={{ fontFamily: PIXEL_SANS, fontSize: 12, fontWeight: 800, color: PIXEL.text }}>보유포지션</span>
         <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
           {status?.config ? `${status.config.symbol} · AI 판단 기반` : '조회 중'}
           {status?.engine?.paused ? ' · 정지' : status ? ' · 작동 중' : ''}

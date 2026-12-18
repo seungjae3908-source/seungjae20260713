@@ -16,7 +16,20 @@ export type WebGridTableName =
   | 'live_trades'
   | 'risk_state'
   | 'spider_grid_state'
-  | 'engine_state';
+  | 'engine_state'
+  | 'engine_config';
+
+/**
+ * 환경설정의 코인선물 투입자본(원)을 환율로 환산해 엔진 운용자본(USDT)으로 연결한 값.
+ * 환율을 못 읽으면 capitalUsdt 는 null 로 두고 지어내지 않는다.
+ */
+export type WebGridEngineConfig = {
+  capitalKrw: number | null;
+  capitalUsdt: number | null;
+  fxRate: number | null;
+  fxSource: string | null;
+  updatedAt: string | null;
+};
 
 export type WebGridEngineState = {
   /** true면 신규 진입·추가 칸 정지(기존 포지션 익절/손절/시간청산은 계속 동작) */
@@ -147,4 +160,23 @@ export function readEngineState(dir = webGridDataDir()): WebGridEngineState {
 
 export function writeEngineState(state: WebGridEngineState, dir = webGridDataDir()): void {
   writeWebGridTable('engine_state', state, dir);
+}
+
+export function readEngineConfig(dir = webGridDataDir()): WebGridEngineConfig {
+  const row = readWebGridTable<WebGridEngineConfig | null>('engine_config', null, dir);
+  if (!row || typeof row !== 'object') {
+    return { capitalKrw: null, capitalUsdt: null, fxRate: null, fxSource: null, updatedAt: null };
+  }
+  const finite = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+  return {
+    capitalKrw: finite(row.capitalKrw),
+    capitalUsdt: finite(row.capitalUsdt),
+    fxRate: finite(row.fxRate),
+    fxSource: typeof row.fxSource === 'string' ? row.fxSource : null,
+    updatedAt: typeof row.updatedAt === 'string' ? row.updatedAt : null,
+  };
+}
+
+export function writeEngineConfig(config: WebGridEngineConfig, dir = webGridDataDir()): void {
+  writeWebGridTable('engine_config', config, dir);
 }

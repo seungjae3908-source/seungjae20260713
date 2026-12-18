@@ -20,6 +20,7 @@ import { useAuth } from '@/lib/auth';
 import { closeSettingsModal, isSettingsHref, setSettingsModalTab, useSettingsModal, type SettingsModalTab } from '@/lib/settings-modal';
 import { openAccountLinkModal } from '@/lib/account-link-modal';
 import { openAutoTradeModal } from '@/lib/auto-trade-modal';
+import { recommendAutoTradeLimits } from '@/lib/auto-trade-recommendation';
 import {
   BROKER_LABELS,
   MARKET_LABELS,
@@ -80,6 +81,8 @@ type AutomationPolicy = {
   bitgetLeverage?: number;
   /** 시장별 투입자본 — 서버가 시장(자산군) 단위로 저장하는 실제 값이다. */
   maxAssetClassKrw?: Record<string, number>;
+  /** 허용 전략 목록(비어 있으면 작동 사전 점검에서 막힌다). */
+  enabledStrategies?: string[];
 };
 
 type AutomationStatus = {
@@ -329,9 +332,18 @@ async function readJson<T>(response: Response): Promise<T & { error?: string }> 
   return (payload ?? {}) as T & { error?: string };
 }
 
-/** 코인선물 배율은 시장 전용 항목이라 나머지 공통 항목과 분리해 보여준다. */
-const SHARED_LIMIT_FIELDS = LIMIT_FIELDS.filter((field) => field.key !== 'bitgetLeverage');
+/** 코인선물 배율은 시장 전용 항목이라 나머지 공통 항목과 분리해 보여준다.
+ *  총 투입자본은 위쪽 '총금액' 단일 입력칸으로만 받는다(4시장 공통). */
+const SHARED_LIMIT_FIELDS = LIMIT_FIELDS.filter((field) => field.key !== 'bitgetLeverage' && field.key !== 'totalCapitalKrw');
 const FUTURES_LIMIT_FIELDS = LIMIT_FIELDS.filter((field) => field.key === 'bitgetLeverage');
+
+/** 금액 초안(문자열)을 화면용 원 표기로 바꾼다. 비었거나 숫자가 아니면 '—'. */
+function wonPreview(raw: string): string {
+  const digits = (raw ?? '').trim().replace(/[,\s]/g, '');
+  if (!/^\d+$/.test(digits)) return '—';
+  const value = Number(digits);
+  return Number.isFinite(value) ? `${value.toLocaleString('ko-KR')}원` : '—';
+}
 
 /** 숫자 입력 한 칸 — 빈 칸은 '확인 불가'로 두고 0 으로 채우지 않는다. */
 function LimitFieldRow({
@@ -490,6 +502,7 @@ export function SettingsModalHost() {
 
   useEffect(() => {
     setAutoMarketPicked(false);
+    setLimitMessage(null);
   }, [modal.open, modal.tab]);
 
   useEffect(() => {
@@ -500,10 +513,10 @@ export function SettingsModalHost() {
   }, [modal.open, modal.tab, loadTelegram, loadConnections, loadAutomationStatus]);
 
   // 서버 저장값을 불러오면 입력 초안을 그 값으로 채운다(빈 칸은 빈 칸으로 두고 0 으로 지어내지 않는다).
+  // 서버 저장값을 불러오면 입력 초안만 그 값으로 맞춘다. 저장 직후 안내 문구는 유지한다.
   useEffect(() => {
     setLimitDraft(limitDraftFrom(automation?.policy));
     setMarketCapitalDraft(marketCapitalDraftFrom(automation?.policy));
-    setLimitMessage(null);
   }, [automation]);
 
   const maxLeverage = useMemo(() => {
@@ -511,6 +524,38 @@ export function SettingsModalHost() {
     const current = Number(automation?.policy?.bitgetLeverage);
     return Number.isFinite(current) && current > 0 ? Math.max(3, current) : 3;
   }, [automation]);
+
+  /**
+   * 총금액 하나만 입력하면 4시장 투입자본과 한도 추천값을 한 번에 채운다.
+   * 범위(10,000 ~ 10,000,000,000원) 밖이거나 숫자가 아니면 총금액 칸만 갱신하고 나머지는 건드리지 않는다.
+   */
+  const applyRecommendedFromTotal = useCallback((raw: string) => {
+    const digits = raw.trim().replace(/[,\s]/g, '');
+    const total = /^\d+$/.test(digits) ? Number(digits) : Number.NaN;
+    if (!Number.isFinite(total) || total < 10_000 || total > 10_000_000_000) {
+      setLimitDraft((current) => (current ? { ...current, totalCapitalKrw: raw } : current));
+      setLimitMessage(null);
+      return;
+    }
+    const rec = recommendAutoTradeLimits(total, maxLeverage);
+    setLimitDraft({
+      totalCapitalKrw: String(rec.totalCapitalKrw),
+      maxOrderKrw: String(rec.maxOrderKrw),
+      dailyLossLimitPercent: String(rec.dailyLossLimitPercent),
+      maxAssetPercent: String(rec.maxAssetPercent),
+      maxOpenPositions: String(rec.maxOpenPositions),
+      maxDailyOrders: String(rec.maxDailyOrders),
+      maxConsecutiveLosses: String(rec.maxConsecutiveLosses),
+      bitgetLeverage: String(rec.bitgetLeverage),
+    });
+    setMarketCapitalDraft({
+      KR_STOCK: String(rec.maxAssetClassKrw.domestic_stock),
+      US_STOCK: String(rec.maxAssetClassKrw.us_stock),
+      CRYPTO_SPOT: String(rec.maxAssetClassKrw.crypto_spot),
+      CRYPTO_FUTURES: String(rec.maxAssetClassKrw.crypto_futures),
+    });
+    setLimitMessage({ kind: 'ok', text: '총금액에 맞춰 4시장 투입자본과 한도를 추천값으로 채웠습니다. 그대로 저장하면 됩니다.' });
+  }, [maxLeverage]);
 
   /** 자동매매 입력값 저장 — 한도 값만 갱신하고 ON/OFF·실거래 스위치는 서버가 그대로 보존한다. */
   const saveLimits = useCallback(async () => {
@@ -533,6 +578,11 @@ export function SettingsModalHost() {
     setLimitBusy(true);
     setLimitMessage(null);
     try {
+      // 허용 전략이 비어 있으면 4시장 기본 전략을 추천값으로 채운다(작동 버튼 사전 점검이 막히지 않게).
+      const recommended = recommendAutoTradeLimits(parsed.value.totalCapitalKrw, maxLeverage);
+      const enabledStrategies = Array.isArray(policy.enabledStrategies) && policy.enabledStrategies.length > 0
+        ? policy.enabledStrategies
+        : recommended.enabledStrategies;
       const response = await authorizedFetch('/api/trade-automation/policy', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -540,6 +590,7 @@ export function SettingsModalHost() {
         body: JSON.stringify({
           ...policy,
           ...parsed.value,
+          enabledStrategies,
           // 시장별 투입자본 — 서버가 시장(자산군) 단위로 실제 저장하는 값.
           maxAssetClassKrw: { ...(policy.maxAssetClassKrw ?? {}), ...parsedCapital.value },
           confirmation: { acknowledged: true },
@@ -553,7 +604,29 @@ export function SettingsModalHost() {
       setLimitDraft(limitDraftFrom(payload.policy));
       setMarketCapitalDraft(marketCapitalDraftFrom(payload.policy));
       setAutomation((current) => (current ? { ...current, policy: payload.policy } : current));
-      setLimitMessage({ kind: 'ok', text: '저장했습니다. 자동매매 ON/OFF와 실거래 스위치는 바뀌지 않았습니다.' });
+      // 코인선물 엔진 운용자본을 환경설정의 코인선물 투입자본(원→USDT 환산)과 연결한다.
+      let gridNote = '';
+      const futuresKrw = Number(payload.policy.maxAssetClassKrw?.crypto_futures);
+      if (Number.isFinite(futuresKrw) && futuresKrw > 0) {
+        try {
+          const gridRes = await authorizedFetch('/api/grid-auto-trade/capital', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ capitalKrw: Math.round(futuresKrw) }),
+          });
+          const gridPayload = await readJson<{ ok?: boolean; warning?: string | null; config?: { capitalUsdt?: number | null } }>(gridRes);
+          if (!gridRes.ok || gridPayload.ok === false) {
+            gridNote = ' 코인선물 엔진 자본 연동은 실패했습니다(설정은 저장됨).';
+          } else if (gridPayload.warning === 'FX_UNAVAILABLE' || gridPayload.config?.capitalUsdt == null) {
+            gridNote = ' 코인선물 엔진 자본 연동은 환율 조회 실패로 보류됐습니다.';
+          } else {
+            gridNote = ` 코인선물 엔진 운용자본 ${Number(gridPayload.config?.capitalUsdt).toFixed(2)} USDT 연동 완료.`;
+          }
+        } catch {
+          gridNote = ' 코인선물 엔진 자본 연동은 실패했습니다(설정은 저장됨).';
+        }
+      }
+      setLimitMessage({ kind: 'ok', text: `저장했습니다. 자동매매 ON/OFF와 실거래 스위치는 바뀌지 않았습니다.${gridNote}` });
     } catch (caught) {
       setLimitMessage({
         kind: 'error',
@@ -1498,115 +1571,134 @@ export function SettingsModalHost() {
             <div className="space-y-3">
               {/* 자동매매 입력값 — 4시장 각각. 시장 투입자본은 시장별 저장, 나머지는 전 시장 공통. */}
               <section className="rounded-2xl border border-card-border bg-card p-3" data-testid="settings-automation-limits">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="flex items-center gap-2 text-sm font-black text-foreground">
+                <div className="flex flex-col items-center gap-1.5 text-center">
+                  <h3 className="flex items-center justify-center gap-2 text-center text-sm font-black text-foreground">
                     <AlertTriangle className="h-4 w-4" aria-hidden />
                     자동매매 입력값
                   </h3>
-                  <span className="shrink-0 rounded-full border border-amber-500/40 px-2.5 py-1 text-[10px] font-extrabold text-amber-500">
+                  <span className="shrink-0 rounded-full border border-amber-500/40 px-2.5 py-1 text-center text-[10px] font-extrabold text-amber-500">
                     저장해도 실거래 스위치 안 켜짐
                   </span>
                 </div>
-                <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
-                  금액 · 위험 · 규모 값만 서버에 저장합니다. 자동매매 ON/OFF와 실거래 스위치는 이 팝업에서 바뀌지 않습니다.
+                <p className="mt-1 text-center text-[11px] leading-4 text-muted-foreground">
+                  총금액만 입력하면 4시장 투입자본과 한도가 추천값으로 자동 설정됩니다.
+                  금액 · 위험 · 규모 값만 서버에 저장하며 자동매매 ON/OFF와 실거래 스위치는 이 팝업에서 바뀌지 않습니다.
                 </p>
 
-                {!autoMarketPicked ? (
-                  <>
-                    <p className="mt-2 text-center text-[11px] font-bold text-muted-foreground">
-                      설정할 시장을 선택하세요. 시장마다 투입자본이 따로 저장됩니다.
-                    </p>
-                    <div className="mt-2 grid grid-cols-2 gap-2" role="group" aria-label="자동매매 시장 선택">
-                      {marketSwitches.map((market) => (
-                        <button
-                          key={market.id}
-                          type="button"
-                          onClick={() => {
-                            setAutoMarket(market.id);
-                            setAutoMarketPicked(true);
-                            setLimitMessage(null);
-                          }}
-                          data-testid={`settings-auto-market-${market.id}`}
-                          className="flex min-h-[64px] flex-col items-start justify-center gap-0.5 rounded-2xl border border-card-border bg-secondary px-3 py-2 text-left transition-colors hover:border-primary"
-                        >
-                          <span className="text-[13px] font-black text-foreground">{market.label}</span>
-                          <span className="text-[10px] font-bold text-muted-foreground">
-                            투입자본 · 위험 · 규모{market.id === 'CRYPTO_FUTURES' ? ' · 레버리지' : ''}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => { setAutoMarketPicked(false); setLimitMessage(null); }}
-                    data-testid="settings-auto-market-back"
-                    className="mt-2 inline-flex min-h-8 items-center gap-1 rounded-full border border-card-border bg-secondary px-3 text-[11px] font-extrabold text-muted-foreground"
-                  >
-                    ← 시장 다시 선택
-                    <span className="ml-1 text-foreground">{autoMarketLabel}</span>
-                  </button>
-                )}
-
-                {!autoMarketPicked ? null : !signedIn ? (
-                  <p className="mt-2 rounded-xl bg-secondary/50 p-2 text-[11px] font-bold text-muted-foreground">
+                {!signedIn ? (
+                  <p className="mt-2 rounded-xl bg-secondary/50 p-2 text-center text-[11px] font-bold text-muted-foreground">
                     로그인하면 저장된 한도를 불러와 수정할 수 있습니다.
                   </p>
                 ) : !limitDraft ? (
-                  <p className="mt-2 rounded-xl bg-secondary/50 p-2 text-[11px] font-bold text-muted-foreground">
+                  <p className="mt-2 rounded-xl bg-secondary/50 p-2 text-center text-[11px] font-bold text-muted-foreground">
                     확인 불가 — 한도를 불러오지 못했습니다. 0원으로 표시하지 않습니다.
                   </p>
                 ) : (
                   <>
-                    <p className="mt-3 text-[10px] font-extrabold text-primary">
-                      {autoMarketLabel} 전용 · 시장별로 따로 저장됩니다
-                    </p>
-                    <label className="mt-1 block" data-testid="settings-market-capital-row">
-                      <span className="flex items-baseline justify-between gap-1">
-                        <span className="text-[11px] font-bold text-foreground">{autoMarketLabel} 투입자본</span>
-                        <span className="text-[9px] font-extrabold text-muted-foreground/70">금액 · 시장별</span>
-                      </span>
-                      <span className="mt-0.5 flex items-center gap-1 rounded-xl border border-card-border bg-background px-2 focus-within:border-primary">
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          autoComplete="off"
-                          spellCheck={false}
-                          value={marketCapitalDraft[autoMarket]}
-                          placeholder="확인 불가"
-                          onChange={(event) => {
-                            const value = event.currentTarget.value;
-                            setMarketCapitalDraft((current) => ({ ...current, [autoMarket]: value }));
-                            setLimitMessage(null);
-                          }}
-                          data-testid="settings-market-capital-input"
-                          className="h-9 min-w-0 flex-1 bg-transparent text-sm font-extrabold tabular-nums outline-none placeholder:text-muted-foreground/50"
-                        />
-                        <span className="shrink-0 text-[10px] font-extrabold text-muted-foreground">원</span>
-                      </span>
-                    </label>
-
-                    {null}
-                    <div className="mt-1 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                      {SHARED_LIMIT_FIELDS.map((field) => (
-                        <LimitFieldRow
-                          key={field.key}
-                          field={field}
-                          value={limitDraft[field.key]}
-                          onChange={(key, next) => {
-                            setLimitDraft((current) => (current ? { ...current, [key]: next } : current));
-                            setLimitMessage(null);
-                          }}
-                        />
-                      ))}
+                    {/* 총금액 단일 입력 — 여기만 입력하면 4시장 투입자본·한도가 추천값으로 채워진다. */}
+                    <div className="mt-3 rounded-2xl border border-primary/40 bg-secondary p-3" data-testid="settings-total-capital-card">
+                      <label className="block">
+                        <span className="block text-center text-[11px] font-extrabold text-foreground">총금액</span>
+                        <span className="mt-1 flex items-center gap-1 rounded-xl border border-card-border bg-background px-2 focus-within:border-primary">
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            autoComplete="off"
+                            spellCheck={false}
+                            value={limitDraft.totalCapitalKrw}
+                            placeholder="예: 1000000"
+                            onChange={(event) => applyRecommendedFromTotal(event.currentTarget.value)}
+                            data-testid="settings-total-capital-input"
+                            className="h-11 min-w-0 flex-1 bg-transparent text-center text-base font-black tabular-nums outline-none placeholder:text-muted-foreground/50"
+                          />
+                          <span className="shrink-0 text-[11px] font-extrabold text-muted-foreground">원</span>
+                        </span>
+                      </label>
+                      <div className="mt-2 grid grid-cols-2 gap-1.5">
+                        {marketSwitches.map((market) => (
+                          <div
+                            key={market.id}
+                            data-testid={`settings-recommended-market-${market.id}`}
+                            className="rounded-xl border border-card-border bg-background px-2 py-1.5 text-center"
+                          >
+                            <p className="text-[10px] font-extrabold text-muted-foreground">{market.label} 투입자본</p>
+                            <p className="text-[12px] font-black tabular-nums text-foreground">{wonPreview(marketCapitalDraft[market.id])}</p>
+                          </div>
+                        ))}
+                      </div>
+                      <p className="mt-2 text-center text-[10px] leading-4 text-muted-foreground">
+                        추천값: 1회 주문한도 {wonPreview(limitDraft.maxOrderKrw)} · 일일 손실 {limitDraft.dailyLossLimitPercent || '—'}% ·
+                        종목 최대비중 {limitDraft.maxAssetPercent || '—'}% · 동시 보유 {limitDraft.maxOpenPositions || '—'}종목 ·
+                        연속 손실 {limitDraft.maxConsecutiveLosses || '—'}회 · 코인선물 {limitDraft.bitgetLeverage || '—'}배
+                      </p>
                     </div>
 
-                    {autoMarket === 'CRYPTO_FUTURES' ? (
+                    {/* 시장별 세부 수정(선택) */}
+                    {!autoMarketPicked ? (
                       <>
-                        <p className="mt-3 text-[10px] font-extrabold text-muted-foreground">코인 선물 전용</p>
+                        <p className="mt-3 text-center text-[10px] font-extrabold text-muted-foreground">세부 값 직접 고치기 (선택)</p>
+                        <div className="mt-1 grid grid-cols-2 gap-2" role="group" aria-label="자동매매 시장 선택">
+                          {marketSwitches.map((market) => (
+                            <button
+                              key={market.id}
+                              type="button"
+                              onClick={() => {
+                                setAutoMarket(market.id);
+                                setAutoMarketPicked(true);
+                                setLimitMessage(null);
+                              }}
+                              data-testid={`settings-auto-market-${market.id}`}
+                              className="flex min-h-[56px] flex-col items-center justify-center gap-0.5 rounded-2xl border border-card-border bg-secondary px-3 py-2 text-center transition-colors hover:border-primary"
+                            >
+                              <span className="text-[13px] font-black text-foreground">{market.label}</span>
+                              <span className="text-[10px] font-bold text-muted-foreground">
+                                투입자본 · 위험 · 규모{market.id === 'CRYPTO_FUTURES' ? ' · 레버리지' : ''}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => { setAutoMarketPicked(false); setLimitMessage(null); }}
+                          data-testid="settings-auto-market-back"
+                          className="mt-3 flex min-h-8 w-full items-center justify-center gap-1 rounded-full border border-card-border bg-secondary px-3 text-center text-[11px] font-extrabold text-muted-foreground"
+                        >
+                          ← 시장 다시 선택
+                          <span className="ml-1 text-foreground">{autoMarketLabel}</span>
+                        </button>
+                        <p className="mt-2 text-center text-[10px] font-extrabold text-primary">
+                          {autoMarketLabel} 전용 · 시장별로 따로 저장됩니다
+                        </p>
+                        <label className="mt-1 block" data-testid="settings-market-capital-row">
+                          <span className="flex items-baseline justify-between gap-1">
+                            <span className="text-[11px] font-bold text-foreground">{autoMarketLabel} 투입자본</span>
+                            <span className="text-[9px] font-extrabold text-muted-foreground/70">금액 · 시장별</span>
+                          </span>
+                          <span className="mt-0.5 flex items-center gap-1 rounded-xl border border-card-border bg-background px-2 focus-within:border-primary">
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              autoComplete="off"
+                              spellCheck={false}
+                              value={marketCapitalDraft[autoMarket]}
+                              placeholder="확인 불가"
+                              onChange={(event) => {
+                                const value = event.currentTarget.value;
+                                setMarketCapitalDraft((current) => ({ ...current, [autoMarket]: value }));
+                                setLimitMessage(null);
+                              }}
+                              data-testid="settings-market-capital-input"
+                              className="h-9 min-w-0 flex-1 bg-transparent text-sm font-extrabold tabular-nums outline-none placeholder:text-muted-foreground/50"
+                            />
+                            <span className="shrink-0 text-[10px] font-extrabold text-muted-foreground">원</span>
+                          </span>
+                        </label>
+
                         <div className="mt-1 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                          {FUTURES_LIMIT_FIELDS.map((field) => (
+                          {SHARED_LIMIT_FIELDS.map((field) => (
                             <LimitFieldRow
                               key={field.key}
                               field={field}
@@ -1618,12 +1710,31 @@ export function SettingsModalHost() {
                             />
                           ))}
                         </div>
+
+                        {autoMarket === 'CRYPTO_FUTURES' ? (
+                          <>
+                            <p className="mt-3 text-center text-[10px] font-extrabold text-muted-foreground">코인 선물 전용</p>
+                            <div className="mt-1 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                              {FUTURES_LIMIT_FIELDS.map((field) => (
+                                <LimitFieldRow
+                                  key={field.key}
+                                  field={field}
+                                  value={limitDraft[field.key]}
+                                  onChange={(key, next) => {
+                                    setLimitDraft((current) => (current ? { ...current, [key]: next } : current));
+                                    setLimitMessage(null);
+                                  }}
+                                />
+                              ))}
+                            </div>
+                          </>
+                        ) : null}
                       </>
-                    ) : null}
+                    )}
 
                     {limitMessage ? (
                       <p
-                        className={`mt-2 rounded-xl p-2 text-[11px] font-bold ${
+                        className={`mt-2 rounded-xl p-2 text-center text-[11px] font-bold ${
                           limitMessage.kind === 'ok'
                             ? 'bg-emerald-500/10 text-emerald-500'
                             : 'bg-destructive/10 text-destructive'
@@ -1659,9 +1770,9 @@ export function SettingsModalHost() {
                       </button>
                     </div>
 
-                    <p className="mt-2 text-[10px] leading-4 text-muted-foreground">
+                    <p className="mt-2 text-center text-[10px] leading-4 text-muted-foreground">
                       허용 범위를 벗어난 값은 저장되지 않습니다. 손실한도 · 연속손실 차단은 안전장치라서 하한 아래로 내려가지 않고,
-                      시장 투입자본도 현재 값보다 크게는 저장되지 않습니다.
+                      시장 투입자본도 현재 값보다 크게는 저장되지 않습니다. 저장 후 매매일지 칸의 [작동] 버튼만 누르면 됩니다.
                     </p>
                   </>
                 )}
