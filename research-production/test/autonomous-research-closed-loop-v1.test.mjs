@@ -604,6 +604,12 @@ test('coordinator treats a deferred closed loop as a wait (exit 75), never succe
   assert.match(source, /process\.exitCode = failed \? 1 : unavailable \? 75 : 0/u);
 });
 
+test('coordinator refreshes the deterministic closed loop even when free AI is paused', async () => {
+  const source = await readFile(new URL('../bin/autonomous-research-coordinator-v2.mjs', import.meta.url), 'utf8');
+  assert.match(source, /runAutonomousResearchClosedLoopV1/u);
+  assert.match(source, /RESEARCH_CLOSED_LOOP_HEARTBEAT_MINUTES/u);
+});
+
 test('durable: an identity that succeeded in an earlier release is blocked but stays a success; same-family new identities still run', async (t) => {
   const root = await tempRoot(t);
   await stageAutonomousResearchDossierV1({ stateRoot: root, dossier: dossier(SHA_A) });

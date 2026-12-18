@@ -1,7 +1,9 @@
 #!/usr/bin/env node
-import { resolve } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 
 import { runAutonomousResearchCycleV2, writeCoordinatorOutcomeV2 } from '../src/autonomous-research-cycle-v2.mjs';
+import { runAutonomousResearchClosedLoopV1 } from '../src/autonomous-research-closed-loop-v1.mjs';
 import { runCombinationSearchLaneV1 } from '../src/combination-search-lane-v1.mjs';
 import { buildCombinationSignalEvidenceV1, writeCombinationSignalEvidenceV1 } from '../src/combination-signal-evidence-v1.mjs';
 import { runExitStrategyComparisonV1 } from '../src/exit-strategy-comparison-v1.mjs';
@@ -88,6 +90,31 @@ if (aiDecision.run) {
     await writeFreeAiQuotaGateV1(stateRoot, gate);
   } catch (error) {
     gateError = safeError(error);
+  }
+}
+
+// Deterministic closed-loop heartbeat. The strategy verification loop processes
+// the backtest/paper queue and refreshes latest/autonomous-research-closed-loop.json,
+// none of which calls a paid or free AI provider. Free AI discovery may pause for
+// a day on quota; the closed loop must still run so its summary does not go stale
+// and the ops watchdog stays healthy.
+let closedLoopRefresh = null;
+let closedLoopRefreshError = null;
+{
+  const heartbeatMinutes = Number(process.env.RESEARCH_CLOSED_LOOP_HEARTBEAT_MINUTES ?? 30);
+  const maxAgeMs = (Number.isFinite(heartbeatMinutes) && heartbeatMinutes >= 10 ? heartbeatMinutes : 30) * 60_000;
+  let ageMs = Infinity;
+  try {
+    const summary = JSON.parse(await readFile(join(stateRoot, 'latest', 'autonomous-research-closed-loop.json'), 'utf8'));
+    const observedAtMs = Date.parse(summary?.observedAt ?? '');
+    ageMs = Number.isFinite(observedAtMs) ? Date.now() - observedAtMs : Infinity;
+  } catch { ageMs = Infinity; }
+  if (!(ageMs >= 0 && ageMs < maxAgeMs)) {
+    try {
+      const refreshed = await runAutonomousResearchClosedLoopV1({ stateRoot, researchCodeSha, maximumStrategiesPerCycle });
+      closedLoopRefresh = { status: refreshed?.status ?? 'RAN', deferred: refreshed?.deferred === true,
+        observedAt: refreshed?.observedAt ?? null, ageBeforeMs: Number.isFinite(ageMs) ? ageMs : null };
+    } catch (error) { closedLoopRefreshError = safeError(error); }
   }
 }
 
@@ -223,6 +250,7 @@ const result = Object.freeze({
     : { log: universe.log, frozen: universe.frozenSources },
   paperDiscovery: papers == null ? { error: papersError } : { status: papers.status, added: papers.added ?? 0, pendingApproval: papers.pendingApproval ?? null },
   gridDca: gridDca == null ? { error: gridDcaError } : { status: gridDca.status ?? 'RAN' },
+  closedLoopRefresh: closedLoopRefresh ?? (closedLoopRefreshError ? { error: closedLoopRefreshError } : null),
   opsWatchdog: watchdog == null ? { error: watchdogError } : { healthy: watchdog.healthy, problems: watchdog.problems, alertChannel: watchdog.alertChannel, delivery: watchdog.delivery },
   resultsDigest: digest == null ? { error: digestError, enabled: enabled('RESEARCH_RESULTS_DIGEST_ENABLED') } : { kind: digest.kind, newMilestones: digest.newMilestones, delivery: digest.delivery },
   liveTrading: false,
