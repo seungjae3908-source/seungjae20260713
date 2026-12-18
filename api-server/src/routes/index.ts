@@ -24,6 +24,7 @@ import paperJournalRouter from './paper-journal';
 import backupRouter from './backup';
 import aiChatRouter from './ai-chat';
 import tradeAutomationRouter from './trade-automation';
+import gridAutoTradeRouter from './grid-auto-trade';
 import tradeJournalDashboardRouter from './trade-journal-dashboard';
 import autoRehearsalPreviewRouter from './auto-rehearsal-preview';
 import boundedMarketScanRouter from './bounded-market-scan';
@@ -228,6 +229,8 @@ router.use('/', paperJournalRouter);
 router.use('/trade-automation', requireCapability('canAccessAutoTrading'));
 router.use('/trade-automation', tradeJournalDashboardRouter);
 router.use('/trade-automation', tradeAutomationRouter);
+// 코인선물 거미줄 자동매매(모의·실거래 공용 상태/제어). 선물 권한 회원만 접근한다.
+router.use('/grid-auto-trade', requireCapability('canAccessFutures'), gridAutoTradeRouter);
 router.use('/user-integrations', requireCapability('canConnectPersonalTelegram'));
 router.use('/user-integrations', userBrokerTelegramRouter);
 

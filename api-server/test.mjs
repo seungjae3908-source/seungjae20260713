@@ -461,6 +461,9 @@ groups.unit = [
   path.join(root, 'src/services/paper-trading-engine.service.test.ts'),
   // 코인 소셜·뉴스 특징(공시 없는 코인 대체 자료, 관측 전용)
   path.join(root, 'src/research/crypto-social-features.test.ts'),
+  // 코인선물 거미줄 엔진: 순수 계산·위험 게이트·런타임(모의/실거래 차단/일시정지/긴급정지)
+  path.join(root, 'src/services/futures-web-grid-engine.test.ts'),
+  path.join(root, 'src/services/futures-web-grid-runtime.test.ts'),
 ];
 const allowedModes = ['all', 'unit', 'phase2', 'risk', 'phase4', 'phase5', 'phase6', 'phase7', 'phase8', 'phase9', 'phase12', 'search', 'smoke', 'telegram', 'ungroupedSafe', 'candlesContract'];
 if (!allowedModes.includes(mode)) throw new Error(`Unknown test mode: ${mode}`);

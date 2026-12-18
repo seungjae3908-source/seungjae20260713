@@ -1,0 +1,150 @@
+/**
+ * 코인선물 거미줄 엔진 저장소 — 파일 기반 테이블.
+ *
+ * 테이블(각각 JSON 파일): paper_positions / live_positions / paper_trades / live_trades /
+ * risk_state / spider_grid_state. 이 서버에는 별도 SQL DB가 없어 기존 학습 산출물과 같은
+ * `/opt/stock-app/data` 아래 JSON으로 원자적(tmp → rename) 저장한다.
+ */
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import type { GridPosition, WebGridRiskState } from './futures-web-grid-engine';
+
+export type WebGridTableName =
+  | 'paper_positions'
+  | 'live_positions'
+  | 'paper_trades'
+  | 'live_trades'
+  | 'risk_state'
+  | 'spider_grid_state'
+  | 'engine_state';
+
+export type WebGridEngineState = {
+  /** true면 신규 진입·추가 칸 정지(기존 포지션 익절/손절/시간청산은 계속 동작) */
+  paused: boolean;
+  pausedAt: string | null;
+  /** 긴급정지 시각 — 해제(pause=false) 전까지 진입 금지 */
+  emergencyStoppedAt: string | null;
+  emergencyReason: string | null;
+};
+
+export type WebGridTrade = {
+  id: string;
+  at: string;
+  mode: 'paper' | 'live';
+  symbol: string;
+  side: 'long' | 'short';
+  action: 'open' | 'add' | 'close';
+  price: number;
+  quantity: number;
+  marginUsdt: number;
+  leverage: number;
+  slot: number;
+  reason: string | null;
+  pnlUsdt: number | null;
+};
+
+export type SpiderGridStateRow = {
+  mode: 'paper' | 'live';
+  symbol: string;
+  slots: number;
+  maxSlots: number;
+  averageEntryPrice: number | null;
+  lastEntryAt: string | null;
+  updatedAt: string;
+};
+
+export type WebGridRiskTables = {
+  paper: WebGridRiskState;
+  live: WebGridRiskState;
+};
+
+const MAX_HISTORY = 500;
+
+export function webGridDataDir(): string {
+  return process.env.FUTURES_WEB_GRID_DIR?.trim() || '/opt/stock-app/data/futures-web-grid';
+}
+
+function tablePath(dir: string, name: WebGridTableName): string {
+  return path.join(dir, `${name}.json`);
+}
+
+export function readWebGridTable<T>(name: WebGridTableName, fallback: T, dir = webGridDataDir()): T {
+  try {
+    const raw = readFileSync(tablePath(dir, name), 'utf8');
+    const parsed = JSON.parse(raw) as T;
+    return parsed ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function writeWebGridTable<T>(name: WebGridTableName, value: T, dir = webGridDataDir()): void {
+  mkdirSync(dir, { recursive: true });
+  const target = tablePath(dir, name);
+  const tmp = `${target}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(value, null, 2), 'utf8');
+  renameSync(tmp, target);
+}
+
+export function readPositions(mode: 'paper' | 'live', dir = webGridDataDir()): GridPosition[] {
+  const table: WebGridTableName = mode === 'paper' ? 'paper_positions' : 'live_positions';
+  const rows = readWebGridTable<GridPosition[]>(table, [], dir);
+  return Array.isArray(rows) ? rows : [];
+}
+
+export function writePositions(mode: 'paper' | 'live', rows: GridPosition[], dir = webGridDataDir()): void {
+  const table: WebGridTableName = mode === 'paper' ? 'paper_positions' : 'live_positions';
+  const open = rows.filter((row) => row.status === 'open');
+  const closed = rows.filter((row) => row.status !== 'open').slice(-MAX_HISTORY);
+  writeWebGridTable(table, [...closed, ...open], dir);
+}
+
+export function readTrades(mode: 'paper' | 'live', dir = webGridDataDir()): WebGridTrade[] {
+  const table: WebGridTableName = mode === 'paper' ? 'paper_trades' : 'live_trades';
+  const rows = readWebGridTable<WebGridTrade[]>(table, [], dir);
+  return Array.isArray(rows) ? rows : [];
+}
+
+export function appendTrade(trade: WebGridTrade, dir = webGridDataDir()): void {
+  const mode = trade.mode;
+  const table: WebGridTableName = mode === 'paper' ? 'paper_trades' : 'live_trades';
+  const rows = readTrades(mode, dir);
+  rows.push(trade);
+  writeWebGridTable(table, rows.slice(-MAX_HISTORY * 4), dir);
+}
+
+export function readRiskTables(dir = webGridDataDir()): WebGridRiskTables | null {
+  const rows = readWebGridTable<WebGridRiskTables | null>('risk_state', null, dir);
+  if (!rows || typeof rows !== 'object' || !rows.paper || !rows.live) return null;
+  return rows;
+}
+
+export function writeRiskTables(tables: WebGridRiskTables, dir = webGridDataDir()): void {
+  writeWebGridTable('risk_state', tables, dir);
+}
+
+export function readSpiderGridState(dir = webGridDataDir()): SpiderGridStateRow[] {
+  const rows = readWebGridTable<SpiderGridStateRow[]>('spider_grid_state', [], dir);
+  return Array.isArray(rows) ? rows : [];
+}
+
+export function writeSpiderGridState(rows: SpiderGridStateRow[], dir = webGridDataDir()): void {
+  writeWebGridTable('spider_grid_state', rows.slice(-200), dir);
+}
+
+export function readEngineState(dir = webGridDataDir()): WebGridEngineState {
+  const row = readWebGridTable<WebGridEngineState | null>('engine_state', null, dir);
+  if (!row || typeof row !== 'object') {
+    return { paused: false, pausedAt: null, emergencyStoppedAt: null, emergencyReason: null };
+  }
+  return {
+    paused: Boolean(row.paused || row.emergencyStoppedAt),
+    pausedAt: typeof row.pausedAt === 'string' ? row.pausedAt : null,
+    emergencyStoppedAt: typeof row.emergencyStoppedAt === 'string' ? row.emergencyStoppedAt : null,
+    emergencyReason: typeof row.emergencyReason === 'string' ? row.emergencyReason : null,
+  };
+}
+
+export function writeEngineState(state: WebGridEngineState, dir = webGridDataDir()): void {
+  writeWebGridTable('engine_state', state, dir);
+}

@@ -16,6 +16,7 @@ import { startMarketBoardWarmup } from './services/market-board-warmup.service';
 import { startChartWarmup } from './services/chart-warmup.service';
 import { startMarketPicksTelegram } from './services/market-picks-telegram.service';
 import { startCryptoAutoPilot } from './services/crypto-auto-pilot.service';
+import { startFuturesWebGridWorker } from './services/futures-web-grid-runtime.service';
 import {
   readMemberAutoTradingBackgroundRuntimeHealth,
   startMemberAutoTradingBackgroundWorker,
@@ -399,6 +400,8 @@ app.listen(
       startChartWarmup();
 startMarketPicksTelegram();
       startMemberAutoTradingBackgroundWorker();
+      // 코인선물 거미줄 엔진: 모의는 항상, 실거래는 FUTURES_WEB_GRID_LIVE=true + 선물 실주문 스위치가 모두 켜졌을 때만.
+      startFuturesWebGridWorker();
       // 대표님 무장(arm)이 살아있는 동안 5분마다 닫힌 캔들 신호로 코인 자동 진입.
       // 무장이 없으면 tick 은 아무 것도 하지 않는다.
       if (process.env.CRYPTO_AUTO_PILOT_ENABLED === 'true') {
