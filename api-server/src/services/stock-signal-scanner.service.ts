@@ -303,6 +303,9 @@ export const StockSignalScannerService = {
     const execution: ScanExecutionOptions = {
       signal: request.signal,
       deadlineMs: stockScannerScanDeadlineMs(Date.now() - startedAt, scanBudgetMs),
+      // bounded-scanner 기본 상한(12초)은 브라우저 라우트 기준이다. 백그라운드
+      // 공개 사이클이 scanBudgetMs(최대 60초)를 요청하면 그 예산까지 허용한다.
+      deadlineCapMs: scanBudgetMs,
       // 완료봉 캐시가 장중에도 같은 봉 구간을 재사용하므로 US 스캔의 주 병목은
       // 종목별 시세(Yahoo) 대기다. 4동시성이면 10종목이 3웨이브가 되어 시세 대기가
       // 누적됐고(실측 11:21 US 4H 4/10), 웨이브당 4초 아이템 타임아웃에 걸렸다.

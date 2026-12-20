@@ -663,3 +663,18 @@ test('UI profile condition aliases map to real scanner keys instead of being dro
     ['ma_breakout', 'ma60_breakout', 'volume_spike', 'box_upper_breakout', 'resistance_breakout', 'pullback'],
   );
 });
+
+test('deadlineCapMs는 백그라운드가 명시한 예산만 허용하고 기본 12초 상한은 유지한다', async () => {
+  const service = createBoundedScannerService(deps([item(1)], { now: () => 1_000 }));
+  const background = await service.scan('KR', ['PER 낮음'], {}, {
+    deadlineMs: 30_000,
+    deadlineCapMs: 45_000,
+    itemTimeoutMs: 9_000,
+  });
+  assert.equal(background.deadlineMs, 30_000);
+  assert.equal(background.itemTimeoutMs, 9_000);
+  const route = await service.scan('KR', ['PER 낮음'], {}, { deadlineMs: 30_000 });
+  assert.equal(route.deadlineMs, 12_000);
+  const overCap = await service.scan('KR', ['PER 낮음'], {}, { deadlineMs: 90_000, deadlineCapMs: 90_000 });
+  assert.equal(overCap.deadlineMs, 60_000);
+});

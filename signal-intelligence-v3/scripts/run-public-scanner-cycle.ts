@@ -485,10 +485,20 @@ async function main() {
   for (const lane of lanes) {
     const cursor = Number.isInteger(state.cursors?.[lane.id]) ? state.cursors[lane.id] : 0;
     try {
-      const response = lane.market === 'KR_STOCK' || lane.market === 'US_STOCK'
+      let response = lane.market === 'KR_STOCK' || lane.market === 'US_STOCK'
         ? await scanStock(lane, cursor, scannerQualityState.artifact)
         : await scanCrypto(lane, cursor, scannerQualityState.artifact);
-      const decision = publicCyclePageDecision(response, lane.market, cursor, state.rosterIds?.[lane.id] ?? null);
+      let decision = publicCyclePageDecision(response, lane.market, cursor, state.rosterIds?.[lane.id] ?? null);
+      // 일시적인 공급자 오류(429·개별 요청 타임아웃) 한 건이 페이지 전체를
+      // SEARCH_FAILURE로 만들고 스냅샷을 STALE로 떨어뜨린다. 커서는 실패 시
+      // 전진하지 않으므로, 같은 페이지를 잠시 뒤 한 번만 다시 확인해 회복한다.
+      if (decision.status === 'SEARCH_FAILURE') {
+        await sleep(1_500);
+        response = lane.market === 'KR_STOCK' || lane.market === 'US_STOCK'
+          ? await scanStock(lane, cursor, scannerQualityState.artifact)
+          : await scanCrypto(lane, cursor, scannerQualityState.artifact);
+        decision = publicCyclePageDecision(response, lane.market, cursor, state.rosterIds?.[lane.id] ?? null);
+      }
       const rosterId = response.universe.rosterId ?? null;
       if (['VERIFIED_BATCH', 'BLOCKED_RESEARCH_ROTATION_ONLY', 'ROSTER_CHANGED_RESTART', 'ROSTER_SHRUNK_RESTART'].includes(decision.reason)) {
         state.rosterIds[lane.id] = rosterId;

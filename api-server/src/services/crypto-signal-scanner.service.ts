@@ -58,6 +58,10 @@ export class CryptoPublicRequestGate {
     this.blockedUntil = Math.max(this.blockedUntil, performance.now() + Math.max(0, milliseconds));
   }
 
+  blockedRemainingMs(): number {
+    return Math.max(0, Math.round(this.blockedUntil - performance.now()));
+  }
+
   async run<T>(signal: AbortSignal, operation: (startedAt: number) => T | Promise<T>): Promise<T> {
     for (;;) {
       if (signal.aborted) throw signal.reason ?? new Error('CRYPTO_PROVIDER_ABORTED');

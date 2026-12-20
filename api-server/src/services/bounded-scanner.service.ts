@@ -20,6 +20,9 @@ import {
 
 export const SCAN_EXECUTION_LIMITS = Object.freeze({
   deadlineMs: 12_000,
+  // 브라우저 라우트는 12초 상한을 유지하지만, 백그라운드 공개 사이클처럼
+  // 호출자가 deadlineCapMs로 명시한 경우에만 최대 60초까지 허용한다.
+  maxDeadlineMs: 60_000,
   itemTimeoutMs: 4_000,
   concurrency: 6,
   marketContextTimeoutMs: 800,
@@ -128,6 +131,7 @@ type Quote = Awaited<ReturnType<typeof MarketDataService.getQuote>>;
 export interface ScanExecutionOptions {
   signal?: AbortSignal;
   deadlineMs?: number;
+  deadlineCapMs?: number;
   itemTimeoutMs?: number;
   concurrency?: number;
   limit?: number;
@@ -667,7 +671,10 @@ export function createBoundedScannerService(dependencies: BoundedScannerDependen
       execution: ScanExecutionOptions = {},
     ): Promise<BoundedScanResult> {
       const startedAt = dependencies.now();
-      const deadlineMs = positiveBound(execution.deadlineMs, SCAN_EXECUTION_LIMITS.deadlineMs, SCAN_EXECUTION_LIMITS.deadlineMs);
+      const deadlineCapMs = Number.isInteger(execution.deadlineCapMs) && Number(execution.deadlineCapMs) > SCAN_EXECUTION_LIMITS.deadlineMs
+        ? Math.min(SCAN_EXECUTION_LIMITS.maxDeadlineMs, Number(execution.deadlineCapMs))
+        : SCAN_EXECUTION_LIMITS.deadlineMs;
+      const deadlineMs = positiveBound(execution.deadlineMs, SCAN_EXECUTION_LIMITS.deadlineMs, deadlineCapMs);
       const itemTimeoutMs = positiveBound(execution.itemTimeoutMs, SCAN_EXECUTION_LIMITS.itemTimeoutMs, deadlineMs);
       const concurrency = positiveBound(execution.concurrency, SCAN_EXECUTION_LIMITS.concurrency, 16);
       const limit = positiveBound(execution.limit, SCAN_POOL_LIMIT, SCAN_POOL_LIMIT);
