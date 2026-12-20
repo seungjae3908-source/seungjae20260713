@@ -56,7 +56,10 @@ function parseYoutubeDuration(value) {
   if (typeof value !== 'string') return null;
   const match = /^P(?:([0-9]+)D)?(?:T(?:([0-9]+)H)?(?:([0-9]+)M)?(?:([0-9]+)S)?)?$/u.exec(value);
   if (!match) return null;
-  return ((Number(match[1] ?? 0) * 24 + Number(match[2] ?? 0)) * 60 + Number(match[3] ?? 0)) * 60 + Number(match[4] ?? 0);
+  const seconds = ((Number(match[1] ?? 0) * 24 + Number(match[2] ?? 0)) * 60 + Number(match[3] ?? 0)) * 60 + Number(match[4] ?? 0);
+  // 생방송·예정 영상(P0D)은 길이 0으로 온다. 0을 그대로 넘기면
+  // VIDEO_DURATION_INVALID 로 조회 전체가 BLOCKED 되므로 '길이 미상'(null)으로 둔다.
+  return seconds > 0 ? seconds : null;
 }
 
 async function responseJson(response) {
@@ -146,6 +149,9 @@ export function createYoutubeDiscoveryClientV2({ apiKey = null, fetchImpl = glob
           const videoId = searchItem?.id?.videoId;
           const detail = byId.get(videoId);
           if (!videoId || !detail?.snippet) continue;
+          // 진행 중·예약 생방송은 전략 연구 대상이 아니고 길이도 없다.
+          const liveBroadcast = detail?.snippet?.liveBroadcastContent ?? 'none';
+          if (liveBroadcast != null && liveBroadcast !== 'none') continue;
           const snippet = detail.snippet;
           const captionsKnownPresent = detail?.contentDetails?.caption === 'true';
           const source = createResearchVideoSourceV1({
