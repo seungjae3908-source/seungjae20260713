@@ -198,7 +198,9 @@ function buildPricePlan(
   );
   const risk = stop - input.price;
   if (!(risk > 0)) return empty;
-  const target1 = Math.min(support, input.price - risk * 1.5);
+  // 0 목표가는 가격 단위 정렬(snap) 실패로 페이지를 BLOCKED_DATA 로 떨어뜨린다.
+  const targetFloor = input.price * 0.01;
+  const target1 = Math.max(targetFloor, Math.min(support, input.price - risk * 1.5));
   return {
     entryZone: {
       from: format(input.price),
@@ -206,7 +208,7 @@ function buildPricePlan(
     },
     invalidation: format(stop),
     stopLoss: format(stop),
-    targets: [format(target1), format(Math.max(0, input.price - risk * 2.2))],
+    targets: [format(target1), format(Math.max(targetFloor, input.price - risk * 2.2))],
     riskReward: round((input.price - target1) / risk),
   };
 }

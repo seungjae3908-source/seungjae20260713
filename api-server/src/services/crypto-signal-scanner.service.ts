@@ -730,13 +730,16 @@ function pricePlan(
   const stop = Math.max(resistance + currentAtr * 0.1, ticker.price + Math.max(currentAtr * 1.25, ticker.price * 0.008));
   const risk = stop - ticker.price;
   if (!(risk > 0)) return empty;
-  const target1 = Math.min(support, ticker.price - risk * 1.5);
+  // SHORT 목표가가 0 이하로 내려가면 0 가격 목표가 남아 가격 단위 정렬이
+  // 실패하고 페이지 전체가 BLOCKED_DATA 가 된다. 목표가는 최소 현재가의 1% 위에 둔다.
+  const targetFloor = ticker.price * 0.01;
+  const target1 = Math.max(targetFloor, Math.min(support, ticker.price - risk * 1.5));
   return {
     pricePlan: {
       entryZone: { from: format(ticker.price), to: format(Math.min(resistance, ticker.price + currentAtr * 0.35)) },
       invalidation: format(stop),
       stopLoss: format(stop),
-      targets: [format(target1), format(Math.max(0, ticker.price - risk * 2.2))],
+      targets: [format(target1), format(Math.max(targetFloor, ticker.price - risk * 2.2))],
       riskReward: round((ticker.price - target1) / risk),
     },
     volatilityPercent: round(currentAtr / ticker.price * 100),
