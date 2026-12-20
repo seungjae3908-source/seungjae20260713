@@ -258,26 +258,52 @@ function linkedSignal(parent: AbortSignal | undefined, timeoutMs: number): { sig
   };
 }
 
+// 업비트는 같은 IP 의 다른 프로세스(자동매매 5m/1H 조회·시그널 워커)와 초당 한도를
+// 공유한다. 429 를 받으면 즉시 실패로 끝내는 대신 게이트 백오프가 끝난 뒤 아이템
+// 예산(8초) 안에서 제한적으로 재시도해, 단발 429 로 종목이 통째로 timeout 되는 일을 줄인다.
+const CRYPTO_RATE_LIMIT_MAX_RETRIES = 2;
+
 async function fetchJson<T>(url: string, signal?: AbortSignal, timeoutMs = ITEM_TIMEOUT_MS): Promise<T> {
   const linked = linkedSignal(signal, timeoutMs);
   const gate = new URL(url).origin === UPBIT_BASE ? upbitRequestGate : bitgetRequestGate;
   try {
-    const response = await gate.run(linked.signal, () => fetch(url, {
-      headers: { Accept: 'application/json', 'User-Agent': 'seungjae-signal-scanner/1.0' },
-      signal: linked.signal,
-    }));
-    if (response.status === 429) {
-      const rawRetry = response.headers.get('Retry-After');
-      const retry = rawRetry == null ? Number.NaN : Number(rawRetry);
-      gate.backoff(Number.isFinite(retry) && retry >= 0 ? retry * 1000 : 2000);
+    for (let attempt = 0; ; attempt += 1) {
+      const queuedAt = performance.now();
+      const response = await gate.run(linked.signal, () => {
+        const waitMs = Math.round(performance.now() - queuedAt);
+        if (waitMs > 600) {
+          console.log('[crypto-gate] wait', JSON.stringify({
+            host: new URL(url).host, path: new URL(url).pathname,
+            waitMs, blockedRemainingMs: gate.blockedRemainingMs(),
+          }));
+        }
+        return fetch(url, {
+          headers: { Accept: 'application/json', 'User-Agent': 'seungjae-signal-scanner/1.0' },
+          signal: linked.signal,
+        });
+      });
+      if (response.status === 429) {
+        const rawRetry = response.headers.get('Retry-After');
+        const retry = rawRetry == null ? Number.NaN : Number(rawRetry);
+        const backoffMs = Number.isFinite(retry) && retry >= 0 ? Math.min(retry * 1000, 3_000) : 2_000;
+        const willRetry = attempt < CRYPTO_RATE_LIMIT_MAX_RETRIES && !linked.signal.aborted;
+        console.log('[crypto-gate] 429', JSON.stringify({
+          host: new URL(url).host, path: new URL(url).pathname, backoffMs,
+          attempt: attempt + 1, retry: willRetry,
+        }));
+        gate.backoff(backoffMs);
+        if (willRetry) {
+          await response.body?.cancel().catch(() => undefined);
+          continue;
+        }
+      }
+      if (!response.ok) throw new Error(`HTTP_${response.status}`);
+      return await response.json() as T;
     }
-    if (!response.ok) throw new Error(`HTTP_${response.status}`);
-    return await response.json() as T;
   } finally {
     linked.clear();
   }
 }
-
 export function normalizeCryptoScannerCandles(rows: CryptoCandle[], now: number, timeframe: CryptoTimeframe): CryptoCandle[] {
   const interval = timeframe === '1D' ? 86_400_000 : timeframe === '4H' ? 14_400_000
     : timeframe === '60m' ? 3_600_000 : Number.parseInt(timeframe, 10) * 60_000;

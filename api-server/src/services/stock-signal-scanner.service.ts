@@ -37,6 +37,11 @@ export interface StockSignalScanRequest {
   /** Exact, digest-verified research quality keyed by scanner symbol. */
   backtests?: Readonly<Record<string, ScannerBacktestQualitySummary | undefined>>;
   signal?: AbortSignal;
+  /**
+   * 백그라운드 공개 스캐너(신호 인텔리전스 사이클) 전용 스캔 예산.
+   * 브라우저 라우트는 지정하지 않아 기존 10초 라우트 예산을 그대로 쓴다.
+   */
+  scanBudgetMs?: number;
 }
 
 type UsTradingSession = {
@@ -224,8 +229,8 @@ export const STOCK_SCANNER_INTELLIGENCE_MAX_MS = 1_200;
 const STOCK_SCANNER_MIN_SCAN_MS = 500;
 
 /** Remaining scan deadline after universe lookup, always strictly inside the route budget. */
-export function stockScannerScanDeadlineMs(elapsedMs: number): number {
-  const remaining = STOCK_SCANNER_ROUTE_BUDGET_MS
+export function stockScannerScanDeadlineMs(elapsedMs: number, budgetMs: number = STOCK_SCANNER_ROUTE_BUDGET_MS): number {
+  const remaining = budgetMs
     - STOCK_SCANNER_POSTPROCESS_RESERVE_MS
     - STOCK_SCANNER_INTELLIGENCE_MAX_MS
     - Math.max(0, elapsedMs);
@@ -233,11 +238,18 @@ export function stockScannerScanDeadlineMs(elapsedMs: number): number {
 }
 
 /** Enrichment budget for whatever time is left before the post-processing reserve. */
-export function stockScannerIntelligenceBudgetMs(elapsedMs: number): number {
+export function stockScannerIntelligenceBudgetMs(elapsedMs: number, budgetMs: number = STOCK_SCANNER_ROUTE_BUDGET_MS): number {
   return Math.max(0, Math.min(
     STOCK_SCANNER_INTELLIGENCE_MAX_MS,
-    STOCK_SCANNER_ROUTE_BUDGET_MS - STOCK_SCANNER_POSTPROCESS_RESERVE_MS - Math.max(0, elapsedMs),
+    budgetMs - STOCK_SCANNER_POSTPROCESS_RESERVE_MS - Math.max(0, elapsedMs),
   ));
+}
+
+/** 공개 스캐너 사이클은 브라우저가 아니므로 더 긴 예산을 요청할 수 있다(상한 60초). */
+export function stockScannerRequestBudgetMs(request: Pick<StockSignalScanRequest, 'scanBudgetMs'>): number {
+  const requested = Number(request.scanBudgetMs);
+  if (!Number.isFinite(requested) || requested <= STOCK_SCANNER_ROUTE_BUDGET_MS) return STOCK_SCANNER_ROUTE_BUDGET_MS;
+  return Math.min(60_000, Math.max(STOCK_SCANNER_ROUTE_BUDGET_MS, requested));
 }
 
 export const StockSignalScannerService = {
@@ -287,14 +299,15 @@ export const StockSignalScannerService = {
       getContext: (entry) => publicCoreOnly ? Promise.resolve({}) : buildContext(entry),
       now: Date.now,
     });
+    const scanBudgetMs = stockScannerRequestBudgetMs(request);
     const execution: ScanExecutionOptions = {
       signal: request.signal,
-      deadlineMs: stockScannerScanDeadlineMs(Date.now() - startedAt),
+      deadlineMs: stockScannerScanDeadlineMs(Date.now() - startedAt, scanBudgetMs),
       // 완료봉 캐시가 장중에도 같은 봉 구간을 재사용하므로 US 스캔의 주 병목은
       // 종목별 시세(Yahoo) 대기다. 4동시성이면 10종목이 3웨이브가 되어 시세 대기가
       // 누적됐고(실측 11:21 US 4H 4/10), 웨이브당 4초 아이템 타임아웃에 걸렸다.
       // 6동시성으로 2웨이브에 끝내고 아이템 예산을 6초로 둔다(라우트 8초 예산 안).
-      itemTimeoutMs: 6_000,
+      itemTimeoutMs: scanBudgetMs > STOCK_SCANNER_ROUTE_BUDGET_MS ? 9_000 : 6_000,
       concurrency: 6,
       limit: universe.entries.length || 1,
     };
@@ -369,7 +382,7 @@ export const StockSignalScannerService = {
       ? { ...card, strongSignalEligible: false, signalState: 'CANDIDATE' as const }
       : card);
     const lifecycle = applyScannerSignalLifecycle(request.memberId, rankedCards);
-    const intelligenceBudgetMs = stockScannerIntelligenceBudgetMs(Date.now() - startedAt);
+    const intelligenceBudgetMs = stockScannerIntelligenceBudgetMs(Date.now() - startedAt, scanBudgetMs);
     const intelligenceCards = finalizeScannerCandidateOrder(await enrichStockScannerCardsWithNewsDisclosureIntelligence(lifecycle.cards, {
       market: request.market,
       enabled: !publicCoreOnly,
