@@ -4297,14 +4297,16 @@ function pricePlan(ticker, candles, direction, market) {
     const risk2 = ticker.price - stop2;
     if (!(risk2 > 0)) return empty;
     const target12 = Math.max(resistance, ticker.price + risk2 * 1.5);
+    const longPlan = {
+      entryZone: { from: format(Math.max(support, ticker.price - currentAtr * 0.35)), to: format(ticker.price) },
+      invalidation: format(stop2),
+      stopLoss: format(stop2),
+      targets: [format(target12), format(ticker.price + risk2 * 2.2)],
+      riskReward: round((target12 - ticker.price) / risk2)
+    };
+    if (!(longPlan.entryZone.from > 0 && longPlan.entryZone.to > 0 && longPlan.invalidation > 0 && longPlan.stopLoss > 0 && longPlan.targets.every((value) => value > 0 && value > ticker.price))) return empty;
     return {
-      pricePlan: {
-        entryZone: { from: format(Math.max(support, ticker.price - currentAtr * 0.35)), to: format(ticker.price) },
-        invalidation: format(stop2),
-        stopLoss: format(stop2),
-        targets: [format(target12), format(ticker.price + risk2 * 2.2)],
-        riskReward: round((target12 - ticker.price) / risk2)
-      },
+      pricePlan: longPlan,
       volatilityPercent: round(currentAtr / ticker.price * 100)
     };
   }
@@ -4312,14 +4314,16 @@ function pricePlan(ticker, candles, direction, market) {
   const risk = stop - ticker.price;
   if (!(risk > 0)) return empty;
   const target1 = Math.min(support, ticker.price - risk * 1.5);
+  const shortPlan = {
+    entryZone: { from: format(ticker.price), to: format(Math.min(resistance, ticker.price + currentAtr * 0.35)) },
+    invalidation: format(stop),
+    stopLoss: format(stop),
+    targets: [format(target1), format(Math.max(0, ticker.price - risk * 2.2))],
+    riskReward: round((ticker.price - target1) / risk)
+  };
+  if (!(shortPlan.entryZone.from > 0 && shortPlan.entryZone.to > 0 && shortPlan.invalidation > 0 && shortPlan.stopLoss > 0 && shortPlan.targets.every((value) => value > 0 && value < ticker.price))) return empty;
   return {
-    pricePlan: {
-      entryZone: { from: format(ticker.price), to: format(Math.min(resistance, ticker.price + currentAtr * 0.35)) },
-      invalidation: format(stop),
-      stopLoss: format(stop),
-      targets: [format(target1), format(Math.max(0, ticker.price - risk * 2.2))],
-      riskReward: round((ticker.price - target1) / risk)
-    },
+    pricePlan: shortPlan,
     volatilityPercent: round(currentAtr / ticker.price * 100)
   };
 }
@@ -4723,7 +4727,9 @@ function createCryptoSignalScannerService(providers = defaultProviders) {
         message: outcome.status === "timed_out" ? `종목별 ${ITEM_TIMEOUT_MS}ms timeout` : outcome.reason instanceof Error ? outcome.reason.message.slice(0, 180) : "유효한 캔들·시세를 만들지 못했습니다."
       }));
       const cards = work.outcomes.filter((outcome) => outcome.status === "fulfilled" && outcome.value != null).map((outcome) => outcome.value).filter((card) => request.minimumScore == null || card.score >= request.minimumScore).filter((card) => request.maximumRiskScore == null || card.riskScore != null && card.riskScore <= request.maximumRiskScore).sort((left, right) => right.score - left.score || right.confidence - left.confidence || right.dataCompleteness - left.dataCompleteness || (right.tradingValue ?? -1) - (left.tradingValue ?? -1) || left.symbol.localeCompare(right.symbol));
-      const lifecycle = applyScannerSignalLifecycle(request.memberId, cards, providers.now());
+      const qualityExcludedCount = cards.filter((card) => card.dataQuality?.state === "DATA_UNTRUSTED").length;
+      const publishableCards = cards.filter((card) => card.dataQuality?.state !== "DATA_UNTRUSTED");
+      const lifecycle = applyScannerSignalLifecycle(request.memberId, publishableCards, providers.now());
       const partial = work.deadlineReached || work.startedCount < batch.length || work.rejectedCount > 0 || work.timedOutCount > 0 || universe.providerErrorCount > 0;
       const timedOut = work.deadlineReached || work.timedOutCount > 0;
       if (batch.length > 0 && work.fulfilledCount === 0) {
@@ -4748,6 +4754,7 @@ function createCryptoSignalScannerService(providers = defaultProviders) {
           startedCount: work.startedCount,
           completedCount: work.fulfilledCount,
           excludedCount: Math.max(0, work.fulfilledCount - lifecycle.cards.length),
+          insufficientDataCount: qualityExcludedCount,
           providerErrorCount: work.rejectedCount + universe.providerErrorCount,
           timeoutCount: work.timedOutCount,
           partial,
