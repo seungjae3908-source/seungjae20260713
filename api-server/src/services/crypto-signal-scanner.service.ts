@@ -24,7 +24,12 @@ const BITGET_PRODUCT_TYPE = 'USDT-FUTURES';
 // aborting first. It previously equalled the browser timeout.
 export const CRYPTO_SCANNER_DEADLINE_MS = 9_000;
 const DEADLINE_MS = CRYPTO_SCANNER_DEADLINE_MS;
-const ITEM_TIMEOUT_MS = 3_500;
+// 아이템 타임아웃은 업비트 요청 게이트 대기열(150ms 간격 × 15요청 ≈ 2.1초)을 포함한다.
+// 3.5초였을 때 SPOT_SWING_4H 후미 요청이 네트워크 전에 만료되어 5종목 중 3종목이
+// timeout → 페이지 전체 SEARCH_FAILURE 가 반복됐다(2026-12-22 07:21 실측).
+const ITEM_TIMEOUT_MS = 6_000;
+// 개별 네트워크 요청 예산은 게이트 대기 시간을 제외하고 실제 요청 시작부터 센다.
+const REQUEST_TIMEOUT_MS = 3_500;
 const CONCURRENCY = 5;
 const MAX_BATCH_SIZE = 40;
 const CACHE_TTL_MS = 5 * 60_000;
@@ -212,42 +217,37 @@ function average(values: number[]): number | null {
   return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
 }
 
-function linkedSignal(parent: AbortSignal | undefined, timeoutMs: number): { signal: AbortSignal; clear(): void } {
-  const controller = new AbortController();
-  const timer = setTimeout(
-    () => controller.abort(new Error('CRYPTO_PROVIDER_TIMEOUT')),
-    timeoutMs,
-  );
-  const abort = () => controller.abort(parent?.reason);
-  if (parent?.aborted) abort();
-  else parent?.addEventListener('abort', abort, { once: true });
-  return {
-    signal: controller.signal,
-    clear() {
-      clearTimeout(timer);
-      parent?.removeEventListener('abort', abort);
-    },
-  };
-}
-
-async function fetchJson<T>(url: string, signal?: AbortSignal, timeoutMs = ITEM_TIMEOUT_MS): Promise<T> {
-  const linked = linkedSignal(signal, timeoutMs);
+async function fetchJson<T>(url: string, signal?: AbortSignal, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
   const gate = new URL(url).origin === UPBIT_BASE ? upbitRequestGate : bitgetRequestGate;
-  try {
-    const response = await gate.run(linked.signal, () => fetch(url, {
-      headers: { Accept: 'application/json', 'User-Agent': 'seungjae-signal-scanner/1.0' },
-      signal: linked.signal,
-    }));
-    if (response.status === 429) {
-      const rawRetry = response.headers.get('Retry-After');
-      const retry = rawRetry == null ? Number.NaN : Number(rawRetry);
-      gate.backoff(Number.isFinite(retry) && retry >= 0 ? retry * 1000 : 2000);
+  const gateSignal = signal ?? new AbortController().signal;
+  // 게이트 대기 시간은 요청 타임아웃에 포함하지 않는다. 실제 요청이 시작된 뒤에만
+  // timeoutMs 를 세고, 대기 중에는 부모 아이템 signal(ITEM_TIMEOUT_MS)만 적용한다.
+  return gate.run(gateSignal, async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(
+      () => controller.abort(new Error('CRYPTO_PROVIDER_TIMEOUT')),
+      timeoutMs,
+    );
+    const onAbort = () => controller.abort(signal?.reason ?? new Error('CRYPTO_PROVIDER_ABORTED'));
+    if (signal?.aborted) onAbort();
+    else signal?.addEventListener('abort', onAbort, { once: true });
+    try {
+      const response = await fetch(url, {
+        headers: { Accept: 'application/json', 'User-Agent': 'seungjae-signal-scanner/1.0' },
+        signal: controller.signal,
+      });
+      if (response.status === 429) {
+        const rawRetry = response.headers.get('Retry-After');
+        const retry = rawRetry == null ? Number.NaN : Number(rawRetry);
+        gate.backoff(Number.isFinite(retry) && retry >= 0 ? retry * 1000 : 2000);
+      }
+      if (!response.ok) throw new Error(`HTTP_${response.status}`);
+      return await response.json() as T;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
     }
-    if (!response.ok) throw new Error(`HTTP_${response.status}`);
-    return await response.json() as T;
-  } finally {
-    linked.clear();
-  }
+  });
 }
 
 export function normalizeCryptoScannerCandles(rows: CryptoCandle[], now: number, timeframe: CryptoTimeframe): CryptoCandle[] {
