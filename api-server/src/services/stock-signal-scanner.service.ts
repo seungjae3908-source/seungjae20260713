@@ -284,8 +284,9 @@ export const StockSignalScannerService = {
       signal: request.signal,
       deadlineMs: stockScannerScanDeadlineMs(Date.now() - startedAt, scanBudgetMs),
       // 20종목 버스트에서 Yahoo 가 429/지연을 겪으면 4초 아이템 타임아웃에
-      // 종목이 잘려 페이지 전체가 SEARCH_FAILURE 가 된다. 긴 예산에서는 9초로 둔다.
-      itemTimeoutMs: scanBudgetMs > STOCK_SCANNER_ROUTE_BUDGET_MS ? 12_000 : 4_000,
+      // 종목이 잘려 페이지 전체가 SEARCH_FAILURE 가 된다. 긴 예산에서는 15초로 둔다.
+      // (스캐너 차트 예산은 네트워크 시작 후 6초 + 예산 초과 재시도 1회 = 최대 12초)
+      itemTimeoutMs: scanBudgetMs > STOCK_SCANNER_ROUTE_BUDGET_MS ? 15_000 : 4_000,
       concurrency: 3, // Yahoo 전역 페이싱(동시 2·간격 250ms)과 함께 대기열을 6건 이하로 유지
       limit: universe.entries.length || 1,
     };
