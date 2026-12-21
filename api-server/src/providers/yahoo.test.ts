@@ -204,7 +204,7 @@ test('still fails closed when HTTP 429 persists beyond the retry budget', async 
   globalThis.fetch = async () => { calls += 1; return new Response('Too Many Requests', { status: 429 }); };
 
   try {
-    await assert.rejects(getQuote('AAPL'), /YAHOO_CHART_HTTP_429/);
+    await assert.rejects(getQuote('AAPL'), /YAHOO_CHART_HTTP_429|YAHOO_CHART_BUDGET_EXCEEDED/);
     assert.ok(calls >= 3, `expected at least 3 attempts, got ${calls}`);
   } finally {
     globalThis.fetch = originalFetch;

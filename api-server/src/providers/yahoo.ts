@@ -108,8 +108,13 @@ function yahooSymbol(ticker: string, options: YahooChartRequestOptions = {}) {
   return clean;
 }
 
-const YAHOO_RATE_LIMIT_RETRIES = 2;
-const YAHOO_RATE_LIMIT_BACKOFF_MS = 350;
+const YAHOO_RATE_LIMIT_RETRIES = 3;
+// 2026-12-21 18:20/18:25 KST 공개 사이클에서 KR_SWING_60M(6건)·US_SWING_60M(7건)이
+// 짧은 350/700ms 재시도로도 429를 피하지 못해 페이지 전체가 SEARCH_FAILURE가 됐다.
+// 개별 chart 조회 예산(YAHOO_CHART_BUDGET_MS=2800ms) 안에서 429를 3회까지 재시도한다
+// (200+500+1000=1.7초, Retry-After는 최대 1.5초까지만 존중). 지속 429는 예산 초과로 실패한다.
+const YAHOO_RATE_LIMIT_BACKOFF_MS: readonly number[] = [200, 500, 1000];
+const YAHOO_RATE_LIMIT_AFTER_MAX_MS = 1500;
 
 function waitMs(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -141,7 +146,11 @@ async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
     });
 
     if (res.status === 429 && attempt < YAHOO_RATE_LIMIT_RETRIES) {
-      await waitMs(YAHOO_RATE_LIMIT_BACKOFF_MS * (attempt + 1), signal);
+      const retryAfterSec = Number(res.headers?.get?.('retry-after'));
+      const retryAfterMs = Number.isFinite(retryAfterSec) && retryAfterSec >= 0
+        ? Math.min(retryAfterSec * 1000, YAHOO_RATE_LIMIT_AFTER_MAX_MS) : 0;
+      const backoff = YAHOO_RATE_LIMIT_BACKOFF_MS[Math.min(attempt, YAHOO_RATE_LIMIT_BACKOFF_MS.length - 1)];
+      await waitMs(Math.max(retryAfterMs, backoff), signal);
       continue;
     }
     if (!res.ok) {
