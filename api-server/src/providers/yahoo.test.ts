@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { getCandles, getIndexQuote, getQuote } from './yahoo';
+import { getCandles, getIndexQuote, getQuote, resetYahooRequestGateForTests } from './yahoo';
 
 const originalFetch = globalThis.fetch;
 const originalNow = Date.now;
@@ -53,6 +53,7 @@ function chartResult(options: {
 test.afterEach(() => {
   globalThis.fetch = originalFetch;
   Date.now = originalNow;
+  resetYahooRequestGateForTests();
 });
 
 test('preserves Yahoo regularMarketTime instead of request wall clock', async () => {
@@ -204,12 +205,39 @@ test('still fails closed when HTTP 429 persists beyond the retry budget', async 
   globalThis.fetch = async () => { calls += 1; return new Response('Too Many Requests', { status: 429 }); };
 
   try {
-    await assert.rejects(getQuote('AAPL'), /YAHOO_CHART_HTTP_429|YAHOO_CHART_BUDGET_EXCEEDED/);
+    await assert.rejects(getQuote('AAPL'), /YAHOO_CHART_HTTP_429|YAHOO_CHART_BUDGET_EXCEEDED|YAHOO_RATE_LIMIT_COOLDOWN/);
     assert.ok(calls >= 3, `expected at least 3 attempts, got ${calls}`);
   } finally {
     globalThis.fetch = originalFetch;
     Date.now = originalNow;
   }
+});
+
+test('opens the 429 breaker and sends no requests while cooling down', async () => {
+  Date.now = () => Date.parse('2026-09-10T10:00:00.000Z');
+  let calls = 0;
+  globalThis.fetch = async () => { calls += 1; return new Response('Too Many Requests', { status: 429 }); };
+
+  await assert.rejects(getQuote('AAPL'), /YAHOO_CHART_HTTP_429|YAHOO_RATE_LIMIT_COOLDOWN/);
+  const afterFirst = calls;
+  assert.ok(afterFirst >= 4, `expected breaker to open after retries, got ${afterFirst} calls`);
+  await assert.rejects(getQuote('AAPL'), /YAHOO_RATE_LIMIT_COOLDOWN/);
+  assert.equal(calls, afterFirst, 'cooldown must not send further Yahoo requests');
+});
+
+test('reuses scanner chart responses within the cache TTL across lanes', async () => {
+  Date.now = () => Date.parse('2026-09-10T10:00:00.000Z');
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return response(chartResult({ regularMarketTime: Math.floor(Date.parse('2026-09-10T09:59:00.000Z') / 1000) }));
+  };
+
+  await getQuote('AAPL', { purpose: 'scanner' });
+  await getQuote('AAPL', { purpose: 'scanner' });
+  assert.equal(calls, 1, 'second scanner quote must come from cache');
+  await getQuote('AAPL');
+  assert.equal(calls, 2, 'non-scanner callers stay uncached');
 });
 
 test('maps KR ETF·ETN product market to Yahoo .KS in scanner mode (069500·102110 고착)', async () => {
