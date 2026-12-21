@@ -8,7 +8,10 @@ export async function withPublicStockProvider({ marketData, yahoo, entries, mark
     if (!clean) throw new Error('PUBLIC_STOCK_SYMBOL_EMPTY');
     if (market === 'KR_STOCK' && /^\d{6}$/u.test(clean)) {
       const exchange = String(entryByTicker.get(clean)?.exchange ?? '').toUpperCase();
-      if (!/^(?:KOSPI|KOSDAQ|코스피|코스닥|유가증권)$/u.test(exchange)) throw new Error('PUBLIC_KR_EXCHANGE_MAPPING_UNAVAILABLE');
+      // KRX 파인더의 ETF·ETN 상품은 exchange가 'ETF·ETN'(유가증권시장 상장)이라 Yahoo .KS로 조회한다.
+      // 이 라벨을 거부하면 ETF 종목 2개가 매 사이클 실패해 KR 3레인 커서가 고착된다(069500·102110 실측).
+      const krEtfProduct = /^(?:ETF|ETF[·.]ETN|ETN)$/u.test(exchange);
+      if (!krEtfProduct && !/^(?:KOSPI|KOSDAQ|코스피|코스닥|유가증권)$/u.test(exchange)) throw new Error('PUBLIC_KR_EXCHANGE_MAPPING_UNAVAILABLE');
       return `${clean}.${/KOSDAQ|코스닥/u.test(exchange) ? 'KQ' : 'KS'}`;
     }
     return market === 'US_STOCK' && /^[A-Z0-9]+\.[A-Z0-9]+$/u.test(clean) ? clean.replace(/\./gu, '-') : clean;

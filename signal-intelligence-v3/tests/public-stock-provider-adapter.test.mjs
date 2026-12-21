@@ -48,3 +48,14 @@ test('actual KRX 유가증권 label maps to KOSPI without accepting arbitrary ex
   await assert.rejects(withPublicStockProvider(deps, () => deps.marketData.getCandlesMeta('247540', '1D')), /EXCHANGE_MAPPING_UNAVAILABLE/);
   assert.equal(deps.calls.length, 0);
 });
+
+
+test('KRX ETF·ETN product label maps to KOSPI .KS like the yahoo provider (069500·102110 고착)', async () => {
+  const deps = dependencies(); deps.entries[0].exchange = 'ETF·ETN';
+  await withPublicStockProvider(deps, async () => {
+    await deps.marketData.getCandlesMeta('247540', '15m');
+    await deps.marketData.getQuote('247540');
+  });
+  assert.equal(deps.calls.length, 2);
+  assert.ok(deps.calls.every(call => call[0] === '247540.KS'));
+});
