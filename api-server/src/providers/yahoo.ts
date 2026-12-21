@@ -40,6 +40,9 @@ export interface YahooIndexQuote {
 // public chart attempt below that budget, including the delayed hedge. The
 // deadline also terminates non-cooperative transports; abort alone is not enough.
 const YAHOO_CHART_BUDGET_MS = 2_800;
+// 공개 스캐너는 페이지 예산 45초·아이템 타임아웃 9초를 쓰므로 전역 게이트 대기까지
+// 포함해 6초까지 허용한다(브라우저 경로는 기존 2.8초 유지).
+const YAHOO_SCANNER_CHART_BUDGET_MS = 6_000;
 // 정상 응답은 0.3~0.6초면 온다. 180ms 면 query2 까지 거의 모든 요청에서 중복 발송되어
 // Yahoo 요청량이 2배가 되고 엣지 429(IP 차단)를 유발한다(2026-12-21 실측). 느린 응답·장애 때만 대체 호스트를 붙인다.
 const YAHOO_HEDGE_DELAY_MS = 900;
@@ -129,7 +132,7 @@ function envInt(name: string, fallback: number, minimum = 0): number {
   return Math.max(minimum, Math.trunc(value));
 }
 const YAHOO_MAX_CONCURRENT = envInt('YAHOO_MAX_CONCURRENT', 2, 1);
-const YAHOO_MIN_REQUEST_INTERVAL_MS = envInt('YAHOO_MIN_REQUEST_INTERVAL_MS', 250, 0);
+const YAHOO_MIN_REQUEST_INTERVAL_MS = envInt('YAHOO_MIN_REQUEST_INTERVAL_MS', 300, 0);
 const YAHOO_429_BREAKER_COUNT = envInt('YAHOO_429_BREAKER_COUNT', 4, 1);
 const YAHOO_429_BREAKER_WINDOW_MS = envInt('YAHOO_429_BREAKER_WINDOW_MS', 10_000, 1_000);
 const YAHOO_429_COOLDOWN_MS = envInt('YAHOO_429_COOLDOWN_MS', 30_000, 0);
@@ -170,8 +173,7 @@ function noteYahoo429(): void {
 }
 
 function pumpYahooWaiters(): void {
-  if (yahooIntervalBlocked) return;
-  while (yahooWaiters.length > 0 && yahooActiveRequests < YAHOO_MAX_CONCURRENT) {
+  while (!yahooIntervalBlocked && yahooWaiters.length > 0 && yahooActiveRequests < YAHOO_MAX_CONCURRENT) {
     if (yahooCooldownActive()) {
       // 쿨다운 중에는 대기자 전부를 즉시 실패시켜 Yahoo 로 추가 요청을 보내지 않는다.
       for (const pending of yahooWaiters.splice(0)) {
@@ -249,7 +251,11 @@ function waitMs(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+async function fetchJson<T>(
+  url: string,
+  signal?: AbortSignal,
+  onNetworkStart?: () => void,
+): Promise<T> {
   // Yahoo는 순간적인 레이트리밋(HTTP 429)을 자주 돌려준다. 한 종목이 429를 맞으면
   // 20종목 페이지 전체가 SEARCH_FAILURE가 되어 공개 사이클이 15분간 멈춘다(2026-12-21 KR 069500·102110 실측).
   // 429만 짧게(350ms·700ms) 재시도하고, 그 밖의 상태는 기존처럼 즉시 실패시킨다.
@@ -258,6 +264,9 @@ async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
     await acquireYahooRequestSlot(signal);
     let retryAfterHeaderMs = 0;
     try {
+      // hedge 타이머는 게이트 대기 시간이 아니라 실제 네트워크 시작 시점부터 센다.
+      // 대기 시간을 포함하면 정상 요청에서도 query2 가 항상 발사되어 대기열이 폭주한다.
+      if (attempt === 0) onNetworkStart?.();
       const res = await fetch(url, {
         redirect: 'follow',
         signal,
@@ -288,14 +297,22 @@ async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   }
 }
 
-async function validChart(url: string, signal: AbortSignal): Promise<YahooChartResult> {
-  const data = await fetchJson<any>(url, signal);
+async function validChart(
+  url: string,
+  signal: AbortSignal,
+  onNetworkStart?: () => void,
+): Promise<YahooChartResult> {
+  const data = await fetchJson<any>(url, signal, onNetworkStart);
   const result = data?.chart?.result?.[0];
   if (!result?.indicators?.quote?.[0]) throw new Error(`YAHOO_CHART_EMPTY_RESULT:${url}`);
   return result as YahooChartResult;
 }
 
-async function hedgedYahooChart(urls: [string, string], signal?: AbortSignal): Promise<YahooChartResult> {
+async function hedgedYahooChart(
+  urls: [string, string],
+  signal?: AbortSignal,
+  budgetMs: number = YAHOO_CHART_BUDGET_MS,
+): Promise<YahooChartResult> {
   if (signal?.aborted) throw signal.reason ?? new Error('YAHOO_CHART_ABORTED');
   const controllers = [new AbortController(), new AbortController()];
   let finished = false;
@@ -308,14 +325,22 @@ async function hedgedYahooChart(urls: [string, string], signal?: AbortSignal): P
   };
   const onAbort = () => abort(signal?.reason ?? new Error('YAHOO_CHART_ABORTED'));
   signal?.addEventListener('abort', onAbort, { once: true });
-  const timer = setTimeout(() => abort(new Error('YAHOO_CHART_BUDGET_EXCEEDED')), YAHOO_CHART_BUDGET_MS);
-  const first = validChart(urls[0], controllers[0].signal);
+  const timer = setTimeout(() => abort(new Error('YAHOO_CHART_BUDGET_EXCEEDED')), budgetMs);
+  let signalStart: (outcome: 'started' | 'failed') => void = () => {};
+  const startEvent = new Promise<'started' | 'failed'>((resolve) => { signalStart = resolve; });
+  const first = validChart(urls[0], controllers[0].signal, () => signalStart('started'));
   const second = new Promise<YahooChartResult>((resolve, reject) => {
-    hedgeTimer = setTimeout(() => {
+    startEvent.then((outcome) => {
       if (finished || signal?.aborted) return;
-      validChart(urls[1], controllers[1].signal).then(resolve, reject);
-    }, YAHOO_HEDGE_DELAY_MS);
+      // 첫 요청이 네트워크에 나가기도 전에 실패(예: 429 쿨다운)하면 대체 호스트도 보내지 않는다.
+      if (outcome === 'failed') { reject(new Error('YAHOO_HEDGE_SKIPPED')); return; }
+      hedgeTimer = setTimeout(() => {
+        if (finished || signal?.aborted) return;
+        validChart(urls[1], controllers[1].signal).then(resolve, reject);
+      }, YAHOO_HEDGE_DELAY_MS);
+    });
   });
+  first.then(() => undefined, () => signalStart('failed'));
 
   try {
     return await Promise.race([Promise.any([first, second]), deadline]);
@@ -370,7 +395,7 @@ async function fetchYahooChart(
       const result = await hedgedYahooChart([
         `https://query1.finance.yahoo.com/v8/finance/chart/${encoded}?${q}`,
         `https://query2.finance.yahoo.com/v8/finance/chart/${encoded}?${q}`,
-      ], signal).then(result => {
+      ], signal, purpose === 'scanner' ? YAHOO_SCANNER_CHART_BUDGET_MS : YAHOO_CHART_BUDGET_MS).then(result => {
         if (result.meta?.symbol && cleanTicker(result.meta.symbol) !== cleanTicker(symbol)) {
           throw new Error('YAHOO_PROVIDER_SYMBOL_MISMATCH');
         }

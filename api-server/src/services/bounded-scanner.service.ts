@@ -19,6 +19,9 @@ import {
 
 export const SCAN_EXECUTION_LIMITS = Object.freeze({
   deadlineMs: 12_000,
+  // 공개 스캐너 사이클은 브라우저 12초 제한이 없어 45초 예산을 요청한다.
+  // 기본값(12초)은 유지하되 명시적으로 요청한 예산은 60초까지 허용한다.
+  deadlineMsMax: 60_000,
   itemTimeoutMs: 4_000,
   concurrency: 6,
   marketContextTimeoutMs: 800,
@@ -670,7 +673,7 @@ export function createBoundedScannerService(dependencies: BoundedScannerDependen
       execution: ScanExecutionOptions = {},
     ): Promise<BoundedScanResult> {
       const startedAt = dependencies.now();
-      const deadlineMs = positiveBound(execution.deadlineMs, SCAN_EXECUTION_LIMITS.deadlineMs, SCAN_EXECUTION_LIMITS.deadlineMs);
+      const deadlineMs = positiveBound(execution.deadlineMs, SCAN_EXECUTION_LIMITS.deadlineMs, SCAN_EXECUTION_LIMITS.deadlineMsMax);
       const itemTimeoutMs = positiveBound(execution.itemTimeoutMs, SCAN_EXECUTION_LIMITS.itemTimeoutMs, deadlineMs);
       const concurrency = positiveBound(execution.concurrency, SCAN_EXECUTION_LIMITS.concurrency, 16);
       const limit = positiveBound(execution.limit, SCAN_POOL_LIMIT, SCAN_POOL_LIMIT);

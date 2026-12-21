@@ -24,7 +24,8 @@ export async function withPublicStockProvider({ marketData, yahoo, entries, mark
   marketData.getQuote = async (ticker, options = {}) => {
     const clean = String(ticker).toUpperCase();
     const entry = entryByTicker.get(clean);
-    const quote = await yahoo.getQuote(providerSymbol(clean), options);
+    // purpose:'scanner' 로 공개 스캐너의 60초 응답 캐시를 시세에도 적용한다(레인 간 중복 요청 제거).
+    const quote = await yahoo.getQuote(providerSymbol(clean), { ...options, purpose: 'scanner' });
     return { ...quote, ticker: clean, symbol: clean, name: entry?.name ?? quote.name ?? clean };
   };
   try { return await operation(); }
