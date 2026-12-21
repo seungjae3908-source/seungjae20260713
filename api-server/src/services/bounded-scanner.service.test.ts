@@ -620,3 +620,19 @@ test('outage fallback never retains previously LISTED symbols as currently verif
   assert.equal(evidence.source, 'last-good-cache');
   assert.equal(evidence.providerErrorCount, 1);
 });
+
+test('공급자 무데이터 종목(NO_CLOSE)은 provider_error 가 아니라 데이터 부족으로 처리한다(페이지 고착 방지)', async () => {
+  const service = createBoundedScannerService(deps([item(1), item(2)], {
+    getCandles: async (ticker) => (ticker === 'T002' ? [] : candleRows()),
+    getQuote: async (ticker) => {
+      if (ticker === 'T002') throw new Error('YAHOO_PROVIDER_MARKER_20260711_NO_CLOSE:T002.KQ');
+      return quoteRow();
+    },
+  }));
+  const result = await service.scan('KR', ['PER 낮음'], {}, { deadlineMs: 500, itemTimeoutMs: 200, concurrency: 2 });
+  assert.equal(result.completedCount, 2);
+  assert.equal(result.providerErrorCount, 0);
+  assert.equal(result.failures?.length ?? 0, 0);
+  assert.equal(result.partial, false);
+  assert.ok(result.insufficientDataCount >= 1);
+});
