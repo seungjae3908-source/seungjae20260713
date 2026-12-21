@@ -15,6 +15,9 @@ type YahooChartResult = {
     currency?: string;
     regularMarketPrice?: number;
     regularMarketTime?: number;
+    regularMarketVolume?: number;
+    regularMarketDayHigh?: number;
+    regularMarketDayLow?: number;
     previousClose?: number;
     regularMarketPreviousClose?: number;
     /** Close before the requested range starts (about a month ago for 1mo). Never a daily previous close. */
@@ -152,6 +155,7 @@ const yahooWaiters: YahooWaiter[] = [];
 const yahooRecent429: number[] = [];
 let yahooCooldownUntil = 0;
 const yahooScannerChartCache = new Map<string, { result: YahooChartResult; expiresAt: number }>();
+const yahooScannerChartInFlight = new Map<string, Promise<YahooChartResult>>();
 
 function cleanupYahooWaiter(waiter: YahooWaiter): void {
   if (waiter.signal && waiter.onAbort) waiter.signal.removeEventListener('abort', waiter.onAbort);
@@ -159,6 +163,12 @@ function cleanupYahooWaiter(waiter: YahooWaiter): void {
 
 function yahooCooldownActive(): boolean {
   return Date.now() < yahooCooldownUntil;
+}
+
+function yahooRecentlyRateLimited(withinMs = 5_000): boolean {
+  if (yahooCooldownActive()) return true;
+  const now = Date.now();
+  return yahooRecent429.some((at) => now - at <= withinMs);
 }
 
 function noteYahoo429(): void {
@@ -202,7 +212,7 @@ function pumpYahooWaiters(): void {
   }
 }
 
-function acquireYahooRequestSlot(signal?: AbortSignal): Promise<void> {
+function acquireYahooRequestSlot(signal?: AbortSignal, priority = false): Promise<void> {
   if (signal?.aborted) return Promise.reject(signal.reason ?? new Error('YAHOO_CHART_ABORTED'));
   if (yahooCooldownActive()) return Promise.reject(new Error('YAHOO_RATE_LIMIT_COOLDOWN'));
   return new Promise<void>((resolve, reject) => {
@@ -215,7 +225,10 @@ function acquireYahooRequestSlot(signal?: AbortSignal): Promise<void> {
       };
       signal.addEventListener('abort', waiter.onAbort, { once: true });
     }
-    yahooWaiters.push(waiter);
+    // 429 재시도는 대기열 맨 앞으로 보낸다(재시도가 뒤에 줄 서면 아이템 예산 10초를 넘겨
+    // ADC-A 처럼 한 종목만 YAHOO_CHART_BUDGET_EXCEEDED 로 페이지 전체를 실패시켰다).
+    if (priority) yahooWaiters.unshift(waiter);
+    else yahooWaiters.push(waiter);
     pumpYahooWaiters();
   });
 }
@@ -237,6 +250,7 @@ export function resetYahooRequestGateForTests(): void {
   yahooRecent429.length = 0;
   yahooCooldownUntil = 0;
   yahooScannerChartCache.clear();
+  yahooScannerChartInFlight.clear();
 }
 
 function waitMs(ms: number, signal?: AbortSignal): Promise<void> {
@@ -261,7 +275,7 @@ async function fetchJson<T>(
   // 429만 짧게(350ms·700ms) 재시도하고, 그 밖의 상태는 기존처럼 즉시 실패시킨다.
   for (let attempt = 0; ; attempt += 1) {
     if (signal?.aborted) throw signal.reason ?? new Error('YAHOO_CHART_ABORTED');
-    await acquireYahooRequestSlot(signal);
+    await acquireYahooRequestSlot(signal, attempt > 0);
     let retryAfterHeaderMs = 0;
     try {
       // hedge 타이머는 게이트 대기 시간이 아니라 실제 네트워크 시작 시점부터 센다.
@@ -336,6 +350,8 @@ async function hedgedYahooChart(
       if (outcome === 'failed') { reject(new Error('YAHOO_HEDGE_SKIPPED')); return; }
       hedgeTimer = setTimeout(() => {
         if (finished || signal?.aborted) return;
+        // 방금 429 를 받았다면 대체 호스트 요청을 보내지 않는다(429 중 트래픽 2배 증폭 방지).
+        if (yahooRecentlyRateLimited()) { reject(new Error('YAHOO_HEDGE_SKIPPED')); return; }
         validChart(urls[1], controllers[1].signal).then(resolve, reject);
       }, YAHOO_HEDGE_DELAY_MS);
     });
@@ -392,15 +408,27 @@ async function fetchYahooChart(
       if (cached) yahooScannerChartCache.delete(cacheKey);
     }
     try {
-      const result = await hedgedYahooChart([
-        `https://query1.finance.yahoo.com/v8/finance/chart/${encoded}?${q}`,
-        `https://query2.finance.yahoo.com/v8/finance/chart/${encoded}?${q}`,
-      ], signal, purpose === 'scanner' ? YAHOO_SCANNER_CHART_BUDGET_MS : YAHOO_CHART_BUDGET_MS).then(result => {
-        if (result.meta?.symbol && cleanTicker(result.meta.symbol) !== cleanTicker(symbol)) {
-          throw new Error('YAHOO_PROVIDER_SYMBOL_MISMATCH');
+      // 같은 scanner 차트 요청(예: 15m 캔들과 그 meta 를 쓰는 시세)이 동시에 오면 in-flight 로 합친다.
+      let pending = cacheable ? yahooScannerChartInFlight.get(cacheKey) : undefined;
+      if (!pending) {
+        pending = hedgedYahooChart([
+          `https://query1.finance.yahoo.com/v8/finance/chart/${encoded}?${q}`,
+          `https://query2.finance.yahoo.com/v8/finance/chart/${encoded}?${q}`,
+        ], signal, purpose === 'scanner' ? YAHOO_SCANNER_CHART_BUDGET_MS : YAHOO_CHART_BUDGET_MS).then(result => {
+          if (result.meta?.symbol && cleanTicker(result.meta.symbol) !== cleanTicker(symbol)) {
+            throw new Error('YAHOO_PROVIDER_SYMBOL_MISMATCH');
+          }
+          return result;
+        });
+        if (cacheable) {
+          yahooScannerChartInFlight.set(cacheKey, pending);
+          const settle = () => {
+            if (yahooScannerChartInFlight.get(cacheKey) === pending) yahooScannerChartInFlight.delete(cacheKey);
+          };
+          pending.then(settle, settle);
         }
-        return result;
-      });
+      }
+      const result = await pending;
       if (cacheable) {
         if (yahooScannerChartCache.size >= 500) {
           const now = Date.now();
@@ -571,12 +599,88 @@ export function aggregateYahooDerivedTimeframe(timeframe: string, rows: Candle[]
   }
 }
 
+// 공개 스캐너 전용: 15m 차트 응답의 meta 만으로 시세를 만든다.
+// 15m 캔들 요청과 URL 이 같아 in-flight/캐시로 합쳐지므로 종목당 시세 요청 1건이 사라진다.
+function yahooIntradayScannerQuote(
+  result: YahooChartResult,
+  ticker: string,
+  symbol: string,
+  entryOrTicker: CatalogEntry | string,
+): Partial<Quote> | null {
+  const meta = result.meta;
+  const quote = result.indicators?.quote?.[0];
+  const closes = quote?.close ?? [];
+  const index = lastValidIndex(closes);
+  if (index < 0) return null;
+  const price = safeNumber(meta?.regularMarketPrice) || safeNumber(closes[index]);
+  const previousClose = safeNumber(meta?.regularMarketPreviousClose) || safeNumber(meta?.previousClose);
+  if (!price || !previousClose) return null;
+
+  const timestamps = result.timestamp ?? [];
+  const marketTime = safeNumber(meta?.regularMarketTime);
+  const gmtOffset = safeNumber(meta?.gmtoffset);
+  const marketDay = marketTime > 0 ? exchangeDayKey(marketTime, gmtOffset) : null;
+  const dayBars: Array<{ open: number; high: number; low: number; volume: number }> = [];
+  for (let i = 0; i < timestamps.length && i < closes.length; i += 1) {
+    if (!(safeNumber(closes[i]) > 0)) continue;
+    const ts = safeNumber(timestamps[i]);
+    if (marketDay && exchangeDayKey(ts, gmtOffset) !== marketDay) continue;
+    dayBars.push({
+      open: safeNumber(quote?.open?.[i]),
+      high: safeNumber(quote?.high?.[i]),
+      low: safeNumber(quote?.low?.[i]),
+      volume: safeNumber(quote?.volume?.[i]),
+    });
+  }
+  const dayHighs = dayBars.map((bar) => bar.high).filter((value) => value > 0);
+  const dayLows = dayBars.map((bar) => bar.low).filter((value) => value > 0);
+  const open = dayBars.length ? dayBars[0].open : safeNumber(quote?.open?.[index]);
+  const high = safeNumber(meta?.regularMarketDayHigh)
+    || (dayHighs.length ? Math.max(...dayHighs) : safeNumber(quote?.high?.[index]));
+  const low = safeNumber(meta?.regularMarketDayLow)
+    || (dayLows.length ? Math.min(...dayLows) : safeNumber(quote?.low?.[index]));
+  const volume = safeNumber(meta?.regularMarketVolume)
+    || dayBars.reduce((sum, bar) => sum + bar.volume, 0)
+    || safeNumber(quote?.volume?.[index]);
+  const changeAmount = price - previousClose;
+  const changePercent = previousClose ? (changeAmount / previousClose) * 100 : 0;
+
+  return {
+    ticker,
+    symbol,
+    name: getNameFromEntry(entryOrTicker, ticker),
+    price,
+    currentPrice: price,
+    regularMarketPrice: price,
+    close: price,
+    previousClose,
+    prevClose: previousClose,
+    change: changeAmount,
+    changeAmount,
+    changePercent,
+    regularMarketChangePercent: changePercent,
+    volume,
+    tradingValue: price * volume,
+    open,
+    high,
+    low,
+    updatedAt: yahooProviderTimestamp(result, index),
+  } as Partial<Quote>;
+}
+
 export async function getQuote(
   entryOrTicker: CatalogEntry | string,
   options: YahooChartRequestOptions = {},
 ): Promise<Partial<Quote>> {
   const ticker = getTickerFromEntry(entryOrTicker);
   const symbol = yahooSymbol(ticker, options);
+  if (options.purpose === 'scanner') {
+    // 공개 스캐너 시세는 15m 캔들과 같은 차트를 공유한다(사이클당 시세 요청 약 40건 절감,
+    // 429 노출 감소). 15m meta 에 전일 종가가 없으면 기존 일봉 시세 경로로 폴백한다.
+    const intraday = await fetchYahooChart(symbol, yahooChartParams('15m'), options.signal, 'scanner');
+    const derived = yahooIntradayScannerQuote(intraday, ticker, symbol, entryOrTicker);
+    if (derived) return derived;
+  }
   const result = await fetchYahooChart(symbol, undefined, options.signal, options.purpose);
   const quote = result.indicators?.quote?.[0];
 

@@ -240,6 +240,59 @@ test('reuses scanner chart responses within the cache TTL across lanes', async (
   assert.equal(calls, 2, 'non-scanner callers stay uncached');
 });
 
+test('scanner quote shares the in-flight 15m chart request with candles and derives change from meta', async () => {
+  Date.now = () => Date.parse('2026-09-10T10:00:00.000Z');
+  const urls: string[] = [];
+  globalThis.fetch = async (input: RequestInfo | URL) => {
+    urls.push(String(input));
+    return response({
+      chart: { result: [{
+        meta: {
+          currency: 'USD', symbol: 'AAPL',
+          regularMarketPrice: 337.76,
+          previousClose: 328.73,
+          regularMarketVolume: 146212118,
+          regularMarketTime: Math.floor(Date.parse('2026-09-10T09:59:00.000Z') / 1000),
+          gmtoffset: -18000,
+        },
+        timestamp: [Math.floor(Date.parse('2026-09-10T09:30:00.000Z') / 1000)],
+        indicators: { quote: [{ open: [330.1], high: [338.6], low: [326.33], close: [337.76], volume: [1200000] }] },
+      }] },
+    });
+  };
+  const [candles, quote] = await Promise.all([
+    getCandles('AAPL', '15m', { purpose: 'scanner' }),
+    getQuote('AAPL', { purpose: 'scanner' }) as Promise<{ price: number; previousClose: number; changePercent: number; volume: number }>,
+  ]);
+  assert.equal(candles.length, 1);
+  assert.equal(urls.length, 1, '15m candles and scanner quote share one network request');
+  assert.ok(urls[0].includes('interval=15m'));
+  assert.equal(quote.price, 337.76);
+  assert.equal(quote.previousClose, 328.73);
+  assert.ok(Math.abs(quote.changePercent - 2.7469) < 0.01);
+  assert.equal(quote.volume, 146212118);
+});
+
+test('scanner quote falls back to the daily quote chart when 15m meta lacks previous close', async () => {
+  Date.now = () => Date.parse('2026-09-10T10:00:00.000Z');
+  const urls: string[] = [];
+  globalThis.fetch = async (input: RequestInfo | URL) => {
+    urls.push(String(input));
+    if (String(input).includes('interval=15m')) {
+      return response({ chart: { result: [{
+        meta: { currency: 'USD', symbol: 'AAPL', regularMarketPrice: 337.76, regularMarketTime: Math.floor(Date.parse('2026-09-10T09:59:00.000Z') / 1000) },
+        timestamp: [Math.floor(Date.parse('2026-09-10T09:30:00.000Z') / 1000)],
+        indicators: { quote: [{ open: [330], high: [338], low: [326], close: [337.76], volume: [1000] }] },
+      }] } });
+    }
+    return response(chartResult({ regularMarketTime: Math.floor(Date.parse('2026-09-10T09:59:00.000Z') / 1000) }));
+  };
+  const quote = await getQuote('AAPL', { purpose: 'scanner' }) as { price?: number; previousClose?: number };
+  assert.equal(urls.length, 2, 'falls back to the 1mo/1d quote chart');
+  assert.ok(urls[1].includes('interval=1d'));
+  assert.equal(quote.previousClose, 249);
+});
+
 test('maps KR ETF·ETN product market to Yahoo .KS in scanner mode (069500·102110 고착)', async () => {
   Date.now = () => Date.parse('2026-09-10T10:00:00.000Z');
   const urls: string[] = [];
