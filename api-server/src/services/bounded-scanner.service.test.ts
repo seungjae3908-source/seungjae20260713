@@ -636,3 +636,18 @@ test('공급자 무데이터 종목(NO_CLOSE)은 provider_error 가 아니라 �
   assert.equal(result.partial, false);
   assert.ok(result.insufficientDataCount >= 1);
 });
+
+test('공급자 404 확정 응답(YAHOO_CHART_HTTP_404)도 provider_error 가 아니라 데이터 부족으로 처리한다(우선주 ABR-D 실측)', async () => {
+  const service = createBoundedScannerService(deps([item(1), item(2)], {
+    getCandles: async (ticker) => (ticker === 'T002' ? [] : candleRows()),
+    getQuote: async (ticker) => {
+      if (ticker === 'T002') throw new Error('YAHOO_PROVIDER_MARKER_20260711_FAILED:T002:YAHOO_HEDGED_PAIR_FAILED:YAHOO_CHART_HTTP_404|YAHOO_CHART_HTTP_404');
+      return quoteRow();
+    },
+  }));
+  const result = await service.scan('KR', ['PER 낮음'], {}, { deadlineMs: 500, itemTimeoutMs: 200, concurrency: 2 });
+  assert.equal(result.completedCount, 2);
+  assert.equal(result.providerErrorCount, 0);
+  assert.equal(result.failures?.length ?? 0, 0);
+  assert.equal(result.partial, false);
+});
