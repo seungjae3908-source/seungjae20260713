@@ -178,3 +178,36 @@ test('falls back to meta.previousClose only when the series has no prior bar', a
   const index = await getIndexQuote('^KS11');
   assert.equal(index.changeAmount, 50);
 });
+
+test('retries HTTP 429 briefly so one rate-limited symbol does not fail the whole scanner page', async () => {
+  Date.now = () => Date.parse('2026-09-10T10:00:00.000Z');
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    if (calls <= 2) return new Response('Too Many Requests', { status: 429 });
+    return response(chartResult({ regularMarketTime: Math.floor(Date.parse('2026-09-10T09:59:00.000Z') / 1000) }));
+  };
+
+  try {
+    const quote = await getQuote('AAPL');
+    assert.equal(calls, 3);
+    assert.equal(updatedAtOf(quote), '2026-09-10T09:59:00.000Z');
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+  }
+});
+
+test('still fails closed when HTTP 429 persists beyond the retry budget', async () => {
+  Date.now = () => Date.parse('2026-09-10T10:00:00.000Z');
+  let calls = 0;
+  globalThis.fetch = async () => { calls += 1; return new Response('Too Many Requests', { status: 429 }); };
+
+  try {
+    await assert.rejects(getQuote('AAPL'), /YAHOO_CHART_HTTP_429/);
+    assert.ok(calls >= 3, `expected at least 3 attempts, got ${calls}`);
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+  }
+});

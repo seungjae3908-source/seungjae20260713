@@ -104,23 +104,48 @@ function yahooSymbol(ticker: string, options: YahooChartRequestOptions = {}) {
   return clean;
 }
 
-async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
-  const res = await fetch(url, {
-    redirect: 'follow',
-    signal,
-    headers: {
-      accept: 'application/json,text/plain,*/*',
-      'accept-language': 'ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7',
-      'user-agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36',
-    },
+const YAHOO_RATE_LIMIT_RETRIES = 2;
+const YAHOO_RATE_LIMIT_BACKOFF_MS = 350;
+
+function waitMs(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(signal.reason ?? new Error('YAHOO_CHART_ABORTED')); return; }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => { clearTimeout(timer); reject(signal?.reason ?? new Error('YAHOO_CHART_ABORTED')); };
+    signal?.addEventListener('abort', onAbort, { once: true });
   });
+}
 
-  if (!res.ok) {
-    throw new Error(`YAHOO_CHART_HTTP_${res.status}`);
+async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+  // Yahoo는 순간적인 레이트리밋(HTTP 429)을 자주 돌려준다. 한 종목이 429를 맞으면
+  // 20종목 페이지 전체가 SEARCH_FAILURE가 되어 공개 사이클이 15분간 멈춘다(2026-12-21 KR 069500·102110 실측).
+  // 429만 짧게(350ms·700ms) 재시도하고, 그 밖의 상태는 기존처럼 즉시 실패시킨다.
+  for (let attempt = 0; ; attempt += 1) {
+    if (signal?.aborted) throw signal.reason ?? new Error('YAHOO_CHART_ABORTED');
+    const res = await fetch(url, {
+      redirect: 'follow',
+      signal,
+      headers: {
+        accept: 'application/json,text/plain,*/*',
+        'accept-language': 'ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7',
+        'user-agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36',
+      },
+    });
+
+    if (res.status === 429 && attempt < YAHOO_RATE_LIMIT_RETRIES) {
+      await waitMs(YAHOO_RATE_LIMIT_BACKOFF_MS * (attempt + 1), signal);
+      continue;
+    }
+    if (!res.ok) {
+      throw new Error(`YAHOO_CHART_HTTP_${res.status}`);
+    }
+
+    return (await res.json()) as T;
   }
-
-  return (await res.json()) as T;
 }
 
 async function validChart(url: string, signal: AbortSignal): Promise<YahooChartResult> {
