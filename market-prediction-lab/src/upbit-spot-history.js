@@ -26,6 +26,22 @@ function parseRow(row) {
   return Object.freeze({ timestamp: Math.floor(timestamp), open, high, low, close, volume, quoteVolume: quoteVolume != null && quoteVolume >= 0 ? quoteVolume : null });
 }
 function sleep(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
+const UPBIT_RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
+const UPBIT_RETRY_MAX_ATTEMPTS = 4;
+const UPBIT_RETRY_BASE_BACKOFF_MS = 750;
+const UPBIT_RETRY_MAX_WAIT_MS = 60_000;
+
+function parseRetryAfterMs(response) {
+  try {
+    const header = response?.headers?.get?.("retry-after");
+    if (!header) return null;
+    const seconds = Number(header);
+    if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1_000, UPBIT_RETRY_MAX_WAIT_MS);
+    const at = Date.parse(header);
+    if (Number.isFinite(at)) return Math.min(Math.max(0, at - Date.now()), UPBIT_RETRY_MAX_WAIT_MS);
+  } catch { /* 헤더 없음/해석 불가 */ }
+  return null;
+}
 
 export async function collectUpbitSpotHistory(raw = {}) {
   const market = marketCode(raw.symbol);
@@ -37,6 +53,11 @@ export async function collectUpbitSpotHistory(raw = {}) {
   const fetchImpl = raw.fetchImpl ?? fetch;
   const minIntervalMs = Number(raw.minIntervalMs ?? 120);
   const maxPages = Number(raw.maxPages ?? 40);
+  const retryMaxAttempts = Number.isInteger(raw.retryMaxAttempts) && raw.retryMaxAttempts >= 1
+    ? Math.min(raw.retryMaxAttempts, 6) : UPBIT_RETRY_MAX_ATTEMPTS;
+  const retryBaseBackoffMs = Number.isFinite(Number(raw.retryBaseBackoffMs))
+    ? Math.max(0, Number(raw.retryBaseBackoffMs)) : UPBIT_RETRY_BASE_BACKOFF_MS;
+  const sleepImpl = typeof raw.sleepImpl === "function" ? raw.sleepImpl : sleep;
   if (!Number.isFinite(startTime) || !Number.isFinite(endTime) || startTime <= 0 || endTime <= startTime) throw new PredictionInputError("invalid Upbit history range", { startTime, endTime });
   if (typeof fetchImpl !== "function") throw new TypeError("fetchImpl must be a function");
   if (!Number.isInteger(maxPages) || maxPages < 1 || maxPages > 100) throw new PredictionInputError("maxPages must be 1..100");
@@ -44,13 +65,38 @@ export async function collectUpbitSpotHistory(raw = {}) {
   while (cursor > startTime && pages < maxPages) {
     const to = new Date(cursor).toISOString();
     const url = `${BASE_URL}/v1/candles/minutes/${timeframeConfig.unit}?market=${encodeURIComponent(market)}&to=${encodeURIComponent(to)}&count=${PAGE_SIZE}`;
-    const response = await fetchImpl(url, { signal: raw.signal, headers: { accept: "application/json", "user-agent": "seungjae-prediction-lab/1.0" } });
-    if (!response.ok) throw Object.assign(new Error(`UPBIT_HISTORY_HTTP_${response.status}`), { status: response.status });
+    let response = null;
+    let networkError = null;
+    // 2026-12-21 fast-historical 실패(UPBIT_HISTORY_HTTP_429): 429/408/5xx 는 Retry-After·지수 백오프로
+    // 제한적으로 재시도한다. 재시도 소진 시 기존과 동일한 상태 코드 오류로 실패한다.
+    for (let attempt = 1; attempt <= retryMaxAttempts; attempt += 1) {
+      networkError = null;
+      try {
+        response = await fetchImpl(url, { signal: raw.signal, headers: { accept: "application/json", "user-agent": "seungjae-prediction-lab/1.0" } });
+      } catch (error) {
+        if (raw.signal?.aborted) throw error;
+        response = null;
+        networkError = error;
+      }
+      if (response?.ok) break;
+      const retryable = response == null || UPBIT_RETRYABLE_STATUS.has(response.status);
+      if (!retryable || attempt >= retryMaxAttempts) break;
+      const retryAfterMs = parseRetryAfterMs(response);
+      const waitMs = retryAfterMs != null ? retryAfterMs : retryBaseBackoffMs * attempt;
+      if (waitMs > 0) await sleepImpl(waitMs);
+    }
+    if (!response) throw networkError ?? new Error("UPBIT_HISTORY_NETWORK_ERROR");
+    if (!response.ok) {
+      const error = Object.assign(new Error(`UPBIT_HISTORY_HTTP_${response.status}`), { status: response.status });
+      const retryAfterMs = parseRetryAfterMs(response);
+      if (retryAfterMs != null) error.retryAfterMs = retryAfterMs;
+      throw error;
+    }
     const rows = await response.json(); if (!Array.isArray(rows)) throw new Error("UPBIT_HISTORY_INVALID_RESPONSE"); if (!rows.length) break;
     let oldest = Number.POSITIVE_INFINITY;
     for (const rawRow of rows) { const candle = parseRow(rawRow); if (!candle) continue; oldest = Math.min(oldest, candle.timestamp); if (candle.timestamp >= startTime && candle.timestamp < endTime) byTimestamp.set(candle.timestamp, candle); }
     pages += 1; if (!Number.isFinite(oldest) || oldest <= startTime) break;
-    const nextCursor = oldest - 1; if (nextCursor >= cursor) break; cursor = nextCursor; if (minIntervalMs > 0) await sleep(minIntervalMs);
+    const nextCursor = oldest - 1; if (nextCursor >= cursor) break; cursor = nextCursor; if (minIntervalMs > 0) await sleepImpl(minIntervalMs);
   }
   const candles = [...byTimestamp.values()].sort((left, right) => left.timestamp - right.timestamp);
   if (candles.length < 120) throw new Error(`UPBIT_HISTORY_INSUFFICIENT_${candles.length}`);
