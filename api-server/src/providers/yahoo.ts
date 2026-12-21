@@ -42,7 +42,7 @@ export interface YahooIndexQuote {
 const YAHOO_CHART_BUDGET_MS = 2_800;
 // 공개 스캐너는 페이지 예산 45초·아이템 타임아웃 9초를 쓰므로 전역 게이트 대기까지
 // 포함해 6초까지 허용한다(브라우저 경로는 기존 2.8초 유지).
-const YAHOO_SCANNER_CHART_BUDGET_MS = 6_000;
+const YAHOO_SCANNER_CHART_BUDGET_MS = 10_000;
 // 정상 응답은 0.3~0.6초면 온다. 180ms 면 query2 까지 거의 모든 요청에서 중복 발송되어
 // Yahoo 요청량이 2배가 되고 엣지 429(IP 차단)를 유발한다(2026-12-21 실측). 느린 응답·장애 때만 대체 호스트를 붙인다.
 const YAHOO_HEDGE_DELAY_MS = 900;
