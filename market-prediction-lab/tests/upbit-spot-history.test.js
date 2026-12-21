@@ -101,3 +101,76 @@ test("collector rejects unsupported timeframe instead of silently rewriting it",
     /unsupported Upbit history timeframe/,
   );
 });
+
+test("collector retries 429 with Retry-After then succeeds (fast-historical 2026-12-21 회귀 방지)", async () => {
+  const endTime = Date.UTC(2026, 7, 12, 0, 0);
+  const all = Array.from({ length: 130 }, (_, index) => row(endTime - (index + 1) * 4 * 60 * 60 * 1000, 100 + index));
+  let attempts = 0;
+  const delays = [];
+  const result = await collectUpbitSpotHistory({
+    symbol: "BTC", startTime: endTime - 130 * 4 * 60 * 60 * 1000, endTime, minIntervalMs: 0,
+    sleepImpl: async (ms) => { delays.push(ms); },
+    fetchImpl: async () => {
+      attempts += 1;
+      if (attempts === 1) return { ok: false, status: 429, headers: { get: (name) => (name === "retry-after" ? "2" : null) }, async json() { return []; } };
+      return response(all);
+    },
+  });
+  assert.equal(attempts, 2);
+  assert.deepEqual(delays, [2000]);
+  assert.ok(result.candleCount >= 120);
+});
+
+test("collector retries non-retryable status only up to exhaustion and rejects with status", async () => {
+  let attempts = 0;
+  const delays = [];
+  await assert.rejects(
+    collectUpbitSpotHistory({
+      symbol: "ETH", startTime: Date.UTC(2026, 0, 1), endTime: Date.UTC(2026, 7, 1), minIntervalMs: 0,
+      retryMaxAttempts: 3, retryBaseBackoffMs: 100,
+      sleepImpl: async (ms) => { delays.push(ms); },
+      fetchImpl: async () => {
+        attempts += 1;
+        return { ok: false, status: 503, headers: { get: () => null }, async json() { return []; } };
+      },
+    }),
+    /UPBIT_HISTORY_HTTP_503/,
+  );
+  assert.equal(attempts, 3);
+  assert.deepEqual(delays, [100, 200]);
+});
+
+test("collector does not retry a non-retryable 4xx response", async () => {
+  let attempts = 0;
+  await assert.rejects(
+    collectUpbitSpotHistory({
+      symbol: "ETH", startTime: Date.UTC(2026, 0, 1), endTime: Date.UTC(2026, 7, 1), minIntervalMs: 0,
+      sleepImpl: async () => { throw new Error("should not sleep"); },
+      fetchImpl: async () => {
+        attempts += 1;
+        return { ok: false, status: 400, headers: { get: () => null }, async json() { return []; } };
+      },
+    }),
+    /UPBIT_HISTORY_HTTP_400/,
+  );
+  assert.equal(attempts, 1);
+});
+
+test("collector retries a transient network error", async () => {
+  const endTime = Date.UTC(2026, 7, 12, 0, 0);
+  const all = Array.from({ length: 130 }, (_, index) => row(endTime - (index + 1) * 4 * 60 * 60 * 1000, 100 + index));
+  let attempts = 0;
+  const delays = [];
+  const result = await collectUpbitSpotHistory({
+    symbol: "BTC", startTime: endTime - 130 * 4 * 60 * 60 * 1000, endTime, minIntervalMs: 0,
+    retryBaseBackoffMs: 50, sleepImpl: async (ms) => { delays.push(ms); },
+    fetchImpl: async () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("ETIMEDOUT");
+      return response(all);
+    },
+  });
+  assert.equal(attempts, 2);
+  assert.deepEqual(delays, [50]);
+  assert.ok(result.candleCount >= 120);
+});
