@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { aggregateYahooDerivedTimeframe, yahooChartParams, getCandles, getQuote } from './yahoo';
+import { aggregateYahooDerivedTimeframe, yahooChartParams, getCandles, getQuote, resetYahooRequestGateForTests } from './yahoo';
 
 function publicChart(symbol = 'AAPL') {
   return new Response(JSON.stringify({ chart: { result: [{ meta: { symbol, regularMarketTime: 1_700_000_000 }, timestamp: [1_700_000_000],
@@ -61,11 +61,20 @@ test('hard public deadline settles even if both transports ignore abort', async 
   t.mock.method(globalThis, 'fetch', (_input: unknown, init?: RequestInit) => { signals.push(init!.signal as AbortSignal); return new Promise(() => {}); });
   const pending = getCandles('AAPL', '1D');
   const rejection = assert.rejects(pending, /YAHOO_CHART_BUDGET_EXCEEDED/);
-  t.mock.timers.tick(180);
-  t.mock.timers.tick(2_620);
+  // 전역 페이싱 게이트를 통과해 fetch 가 실제로 시작되도록 마이크로태스크를 먼저 흘린다.
+  await Promise.resolve();
+  await Promise.resolve();
+  t.mock.timers.tick(900);
+  await Promise.resolve();
+  await Promise.resolve();
+  t.mock.timers.tick(1_900);
   await rejection;
   assert.equal(signals.length, 2);
   assert.ok(signals.every(signal => signal.aborted));
+});
+
+test.afterEach(() => {
+  resetYahooRequestGateForTests();
 });
 
 function candle(time: string, open: number, high: number, low: number, close: number, volume: number) {
