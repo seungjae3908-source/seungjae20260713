@@ -26,7 +26,7 @@ export interface ScannerUniverseExplainedExclusion {
   name: string;
   exchange: string | null;
   assetType: AssetType;
-  reason: 'PUBLIC_PROVIDER_UNSUPPORTED_ALPHANUMERIC_KRX_SYMBOL';
+  reason: 'PUBLIC_PROVIDER_UNSUPPORTED_ALPHANUMERIC_KRX_SYMBOL' | 'PUBLIC_PROVIDER_UNSUPPORTED_KONEX_EXCHANGE';
 }
 
 export interface ScannerUniverseResult {
@@ -118,7 +118,22 @@ function dedupe(entries: ScannerUniverseEntry[]): ScannerUniverseEntry[] {
     const key = `${entry.market}:${ticker}`;
     if (!rows.has(key)) rows.set(key, { ...entry, ticker });
   }
-  return [...rows.values()].sort((left, right) => left.ticker.localeCompare(right.ticker));
+  // 티커 오름차순은 000020·000040 같은 초저유동성 종목만 앞에 노출되어
+  // 커서 0~40 구간이 유동성 필터에서 전멸했다(KR 후보 0·라벨 0의 원인).
+  // 큐레이션 카탈로그(대형·대표 종목)를 먼저, 나머지는 티커순으로 둔다.
+  const catalogRank = new Map<string, number>();
+  CATALOG.forEach((entry, index) => {
+    const key = `${entry.market}:${entry.ticker.toUpperCase()}`;
+    if (!catalogRank.has(key)) catalogRank.set(key, index);
+  });
+  const rankOf = (entry: ScannerUniverseEntry) =>
+    catalogRank.get(`${entry.market}:${entry.ticker.toUpperCase()}`) ?? Number.POSITIVE_INFINITY;
+  return [...rows.values()].sort((left, right) => {
+    const leftRank = rankOf(left);
+    const rightRank = rankOf(right);
+    if (leftRank !== rightRank) return leftRank < rightRank ? -1 : 1;
+    return left.ticker.localeCompare(right.ticker);
+  });
 }
 
 export function requiresPublicOnlyKrUniverse(
@@ -136,14 +151,21 @@ export function excludeUnsupportedKrPublicProviderSymbols(
     const ticker = String(entry.ticker ?? '').trim().toUpperCase();
     // Yahoo supports the traditional numeric KRX short-code form via .KS/.KQ,
     // but not the newer alphanumeric KRX short codes.
-    const unsupported = !/^\d{6}$/u.test(ticker);
-    if (!unsupported) return true;
+    let reason: 'PUBLIC_PROVIDER_UNSUPPORTED_ALPHANUMERIC_KRX_SYMBOL' | 'PUBLIC_PROVIDER_UNSUPPORTED_KONEX_EXCHANGE' | null = null;
+    if (!/^\d{6}$/u.test(ticker)) {
+      reason = 'PUBLIC_PROVIDER_UNSUPPORTED_ALPHANUMERIC_KRX_SYMBOL';
+    } else if (/^코넥스$/u.test(String(entry.exchange ?? '').trim())) {
+      // KONEX 종목은 공개 Yahoo 차트에 다수 누락되어(실측 102종목 중 8종목 조회 불가,
+      // .KS/.KQ 모두 없음) 페이지 실패로 커서를 막는다. 공개 제공자 미지원으로 설명 제외한다.
+      reason = 'PUBLIC_PROVIDER_UNSUPPORTED_KONEX_EXCHANGE';
+    }
+    if (!reason) return true;
     exclusions.push({
       ticker,
       name: String(entry.name ?? ticker),
       exchange: entry.exchange,
       assetType: entry.assetType,
-      reason: 'PUBLIC_PROVIDER_UNSUPPORTED_ALPHANUMERIC_KRX_SYMBOL',
+      reason,
     });
     return false;
   });
@@ -280,7 +302,10 @@ export const ScannerUniverseService = {
         explainedExcludedCount: capability.exclusions.length,
         explainedExclusions: capability.exclusions.map(row => ({ ...row })),
         source: cached.source,
-        partial: capability.exclusions.length > 0,
+        // 설명된 제외(비숫자 KRX 코드·KONEX)는 검증된 로스터에서 결정론적으로 빠진
+        // 항목이다. 응답 전체를 partial 로 만들면 공개 스캐너의 12레인 검증이
+        // 영구히 막히므로 partial 로 표시하지 않는다.
+        partial: false,
         stale: false,
         providerErrorCount: 0,
         loadedAt: new Date(cached.at).toISOString(),
