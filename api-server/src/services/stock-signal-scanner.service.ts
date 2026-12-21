@@ -345,7 +345,11 @@ export const StockSignalScannerService = {
     });
     const partial = raw.partial || universe.partial;
     const timedOut = raw.timedOut;
-    const hasUntrusted = broadCandidates.some((card) => card.dataQuality?.state === 'DATA_UNTRUSTED');
+    // 데이터 품질 게이트가 차단한 종목은 이미 랭킹 hard filter 와 discovery 에서
+    // 제외되어 응답 카드로 게시되지 않는다. 응답 dataState 는 게시되는 카드 기준으로
+    // 판정하고, 차단 종목은 분석 데이터 부족으로 집계해 근거를 남긴다.
+    const qualityExcludedCount = broadCandidates.filter((card) => card.dataQuality?.state === 'DATA_UNTRUSTED').length;
+    const hasUntrusted = intelligenceCards.some((card) => card.dataQuality?.state === 'DATA_UNTRUSTED');
     const dataState = universe.stale ? 'stale' as const : hasUntrusted ? 'untrusted' as const : partial ? 'partial' as const : 'complete' as const;
     const completedCount = raw.completedCount;
     const actionableCount = ranking.diagnostics.sGradeCount + ranking.diagnostics.aGradeCount;
@@ -378,7 +382,7 @@ export const StockSignalScannerService = {
         completedCount,
         providerAcceptedCount: raw.providerAcceptedCount,
         dataSuccessCount: raw.dataSuccessCount,
-        insufficientDataCount: raw.insufficientDataCount,
+        insufficientDataCount: raw.insufficientDataCount + qualityExcludedCount,
         filteredByStrategyCount: raw.filteredByStrategyCount,
         staleCount: raw.staleCount,
         excludedCount: Math.max(0, completedCount - lifecycle.cards.length),
