@@ -334,6 +334,10 @@ async function scanStock(lane, cursor, scannerQuality) {
       batchSize: lane.batchSize,
       strategyMode: lane.strategyMode,
       backtests: qualitySelection.backtests,
+      // 백그라운드 공개 사이클은 브라우저 12초 제한이 없다. 주식 페이지(20종목)는
+      // Yahoo 캔들+시세 대기가 10초를 넘겨 종목이 timeout 되고 페이지 전체가
+      // SEARCH_FAILURE 가 되던 문제를 막기 위해 45초 예산을 쓴다.
+      scanBudgetMs: 45_000,
     });
     return withScannerCanonicalActions({
       ...scanned,

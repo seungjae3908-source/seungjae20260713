@@ -34,6 +34,8 @@ export interface StockSignalScanRequest {
   /** Exact, digest-verified research quality keyed by scanner symbol. */
   backtests?: Readonly<Record<string, ScannerBacktestQualitySummary | undefined>>;
   signal?: AbortSignal;
+  /** 공개 스캐너 사이클 등 브라우저가 아닌 호출자의 전체 예산(ms). 상한 60초. */
+  scanBudgetMs?: number;
 }
 
 type UsTradingSession = {
@@ -221,8 +223,8 @@ export const STOCK_SCANNER_INTELLIGENCE_MAX_MS = 1_200;
 const STOCK_SCANNER_MIN_SCAN_MS = 500;
 
 /** Remaining scan deadline after universe lookup, always strictly inside the route budget. */
-export function stockScannerScanDeadlineMs(elapsedMs: number): number {
-  const remaining = STOCK_SCANNER_ROUTE_BUDGET_MS
+export function stockScannerScanDeadlineMs(elapsedMs: number, budgetMs: number = STOCK_SCANNER_ROUTE_BUDGET_MS): number {
+  const remaining = budgetMs
     - STOCK_SCANNER_POSTPROCESS_RESERVE_MS
     - STOCK_SCANNER_INTELLIGENCE_MAX_MS
     - Math.max(0, elapsedMs);
@@ -230,16 +232,24 @@ export function stockScannerScanDeadlineMs(elapsedMs: number): number {
 }
 
 /** Enrichment budget for whatever time is left before the post-processing reserve. */
-export function stockScannerIntelligenceBudgetMs(elapsedMs: number): number {
+export function stockScannerIntelligenceBudgetMs(elapsedMs: number, budgetMs: number = STOCK_SCANNER_ROUTE_BUDGET_MS): number {
   return Math.max(0, Math.min(
     STOCK_SCANNER_INTELLIGENCE_MAX_MS,
-    STOCK_SCANNER_ROUTE_BUDGET_MS - STOCK_SCANNER_POSTPROCESS_RESERVE_MS - Math.max(0, elapsedMs),
+    budgetMs - STOCK_SCANNER_POSTPROCESS_RESERVE_MS - Math.max(0, elapsedMs),
   ));
+}
+
+/** 공개 스캐너 사이클은 브라우저가 아니므로 더 긴 예산을 요청할 수 있다(상한 60초). */
+export function stockScannerRequestBudgetMs(request: Pick<StockSignalScanRequest, 'scanBudgetMs'>): number {
+  const requested = Number(request.scanBudgetMs);
+  if (!Number.isFinite(requested) || requested <= STOCK_SCANNER_ROUTE_BUDGET_MS) return STOCK_SCANNER_ROUTE_BUDGET_MS;
+  return Math.min(60_000, Math.max(STOCK_SCANNER_ROUTE_BUDGET_MS, requested));
 }
 
 export const StockSignalScannerService = {
   async scan(request: StockSignalScanRequest): Promise<ScannerResponse> {
     const startedAt = Date.now();
+    const scanBudgetMs = stockScannerRequestBudgetMs(request);
     const providerHealth = new ScannerProviderHealthTracker();
     const primaryTimeframe = String(request.filters.timeframe ?? '1D') === '1H' ? '60m' : String(request.filters.timeframe ?? '1D');
     const strategyMode = request.strategyMode ?? scannerStrategyForTimeframe(primaryTimeframe);
@@ -272,8 +282,10 @@ export const StockSignalScannerService = {
     });
     const execution: ScanExecutionOptions = {
       signal: request.signal,
-      deadlineMs: stockScannerScanDeadlineMs(Date.now() - startedAt),
-      itemTimeoutMs: 4_000,
+      deadlineMs: stockScannerScanDeadlineMs(Date.now() - startedAt, scanBudgetMs),
+      // 20종목 버스트에서 Yahoo 가 429/지연을 겪으면 4초 아이템 타임아웃에
+      // 종목이 잘려 페이지 전체가 SEARCH_FAILURE 가 된다. 긴 예산에서는 9초로 둔다.
+      itemTimeoutMs: scanBudgetMs > STOCK_SCANNER_ROUTE_BUDGET_MS ? 9_000 : 4_000,
       concurrency: 6,
       limit: universe.entries.length || 1,
     };
@@ -329,7 +341,7 @@ export const StockSignalScannerService = {
       ? { ...card, strongSignalEligible: false, signalState: 'CANDIDATE' as const }
       : card);
     const lifecycle = applyScannerSignalLifecycle(request.memberId, rankedCards);
-    const intelligenceBudgetMs = stockScannerIntelligenceBudgetMs(Date.now() - startedAt);
+    const intelligenceBudgetMs = stockScannerIntelligenceBudgetMs(Date.now() - startedAt, scanBudgetMs);
     const intelligenceCards = await enrichStockScannerCardsWithNewsDisclosureIntelligence(lifecycle.cards, {
       market: request.market,
       enabled: !publicCoreOnly,

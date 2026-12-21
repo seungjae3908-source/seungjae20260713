@@ -319,8 +319,10 @@ export const ScannerUniverseService = {
       const live = capability.entries;
       if (live.length > 0) {
         const source = classifyScannerUniverseSource(market, live);
-        const evidence = capability.exclusions.length > 0 && !source.partial
-          ? { ...source, partial: true } : source;
+        // 설명된 제외(비숫자 KRX 코드·KONEX)는 로스터 결손(minor subset/curated)이
+        // 아니라 공개 제공자 미지원으로 결정론적으로 빠진 항목이다. 이를 partial 로
+        // 올리면 공개 스캐너의 12레인 검증이 영구히 막히므로 source 판정을 그대로 쓴다.
+        const evidence = source;
         // A previously source-backed roster is retained as an explicitly
         // stale, unverified fallback when the current provider returns only
         // a subset or a curated list. No stale entry remains LISTED.
