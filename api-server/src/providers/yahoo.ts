@@ -43,9 +43,14 @@ export interface YahooIndexQuote {
 // public chart attempt below that budget, including the delayed hedge. The
 // deadline also terminates non-cooperative transports; abort alone is not enough.
 const YAHOO_CHART_BUDGET_MS = 2_800;
-// 공개 스캐너는 페이지 예산 45초·아이템 타임아웃 9초를 쓰므로 전역 게이트 대기까지
-// 포함해 6초까지 허용한다(브라우저 경로는 기존 2.8초 유지).
-const YAHOO_SCANNER_CHART_BUDGET_MS = 10_000;
+// 공개 스캐너는 페이지 예산 45초·아이템 타임아웃 15초를 쓴다. 전역 게이트에서 대기한
+// 시간은 아래에서 예산에 포함하지 않고, 실제 네트워크 요청이 시작된 뒤 6초를 허용한다.
+// (대기 시간을 포함하면 페이지 후미 종목이 404/정상 응답 전에 YAHOO_CHART_BUDGET_EXCEEDED 로
+// 실패해 US_MID_LONG_1D 페이지 전체가 SEARCH_FAILURE 가 된다 — 2026-12-22 AEG·ARR-C·BST·BW-A 실측)
+// 예산 초과는 일시적 연결 지연일 수 있으므로 공개 스캐너에 한해 한 번 더 시도한다.
+const YAHOO_SCANNER_CHART_BUDGET_MS = 6_000;
+const YAHOO_SCANNER_CHART_ATTEMPTS = 2;
+const YAHOO_SCANNER_RETRY_DELAY_MS = 150;
 // 정상 응답은 0.3~0.6초면 온다. 180ms 면 query2 까지 거의 모든 요청에서 중복 발송되어
 // Yahoo 요청량이 2배가 되고 엣지 429(IP 차단)를 유발한다(2026-12-21 실측). 느린 응답·장애 때만 대체 호스트를 붙인다.
 const YAHOO_HEDGE_DELAY_MS = 900;
@@ -206,7 +211,6 @@ function pumpYahooWaiters(): void {
         yahooIntervalBlocked = false;
         pumpYahooWaiters();
       }, YAHOO_MIN_REQUEST_INTERVAL_MS);
-      yahooIntervalTimer.unref?.();
     }
     waiter.resolve();
   }
@@ -326,10 +330,12 @@ async function hedgedYahooChart(
   urls: [string, string],
   signal?: AbortSignal,
   budgetMs: number = YAHOO_CHART_BUDGET_MS,
+  options: { budgetStartsOnNetwork?: boolean } = {},
 ): Promise<YahooChartResult> {
   if (signal?.aborted) throw signal.reason ?? new Error('YAHOO_CHART_ABORTED');
   const controllers = [new AbortController(), new AbortController()];
   let finished = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   let hedgeTimer: ReturnType<typeof setTimeout> | undefined;
   let rejectDeadline: (reason: unknown) => void = () => {};
   const deadline = new Promise<never>((_resolve, reject) => { rejectDeadline = reject; });
@@ -339,10 +345,14 @@ async function hedgedYahooChart(
   };
   const onAbort = () => abort(signal?.reason ?? new Error('YAHOO_CHART_ABORTED'));
   signal?.addEventListener('abort', onAbort, { once: true });
-  const timer = setTimeout(() => abort(new Error('YAHOO_CHART_BUDGET_EXCEEDED')), budgetMs);
+  const startBudget = () => {
+    if (timer || finished) return;
+    timer = setTimeout(() => abort(new Error('YAHOO_CHART_BUDGET_EXCEEDED')), budgetMs);
+  };
+  if (!options.budgetStartsOnNetwork) startBudget();
   let signalStart: (outcome: 'started' | 'failed') => void = () => {};
   const startEvent = new Promise<'started' | 'failed'>((resolve) => { signalStart = resolve; });
-  const first = validChart(urls[0], controllers[0].signal, () => signalStart('started'));
+  const first = validChart(urls[0], controllers[0].signal, () => { startBudget(); signalStart('started'); });
   const second = new Promise<YahooChartResult>((resolve, reject) => {
     startEvent.then((outcome) => {
       if (finished || signal?.aborted) return;
@@ -396,6 +406,7 @@ async function fetchYahooChart(
     : ['range=1mo&interval=1d'];
   const cacheable = purpose === 'scanner' && YAHOO_SCANNER_CACHE_TTL_MS > 0;
 
+  const scanner = purpose === 'scanner';
   const errors: string[] = [];
   for (const q of query) {
     const cacheKey = `${symbol}|${q}`;
@@ -411,10 +422,29 @@ async function fetchYahooChart(
       // 같은 scanner 차트 요청(예: 15m 캔들과 그 meta 를 쓰는 시세)이 동시에 오면 in-flight 로 합친다.
       let pending = cacheable ? yahooScannerChartInFlight.get(cacheKey) : undefined;
       if (!pending) {
-        pending = hedgedYahooChart([
+        const urls: [string, string] = [
           `https://query1.finance.yahoo.com/v8/finance/chart/${encoded}?${q}`,
           `https://query2.finance.yahoo.com/v8/finance/chart/${encoded}?${q}`,
-        ], signal, purpose === 'scanner' ? YAHOO_SCANNER_CHART_BUDGET_MS : YAHOO_CHART_BUDGET_MS).then(result => {
+        ];
+        const budgetMs = scanner ? YAHOO_SCANNER_CHART_BUDGET_MS : YAHOO_CHART_BUDGET_MS;
+        const attempts = scanner ? YAHOO_SCANNER_CHART_ATTEMPTS : 1;
+        pending = (async () => {
+          let lastError: unknown;
+          for (let attempt = 0; attempt < attempts; attempt += 1) {
+            try {
+              return await hedgedYahooChart(urls, signal, budgetMs, { budgetStartsOnNetwork: scanner });
+            } catch (error) {
+              lastError = error;
+              const message = error instanceof Error ? error.message : String(error);
+              const retryable = attempt + 1 < attempts
+                && !signal?.aborted
+                && message.includes('YAHOO_CHART_BUDGET_EXCEEDED');
+              if (!retryable) throw error;
+              await waitMs(YAHOO_SCANNER_RETRY_DELAY_MS, signal);
+            }
+          }
+          throw lastError;
+        })().then(result => {
           if (result.meta?.symbol && cleanTicker(result.meta.symbol) !== cleanTicker(symbol)) {
             throw new Error('YAHOO_PROVIDER_SYMBOL_MISMATCH');
           }

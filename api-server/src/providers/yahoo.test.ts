@@ -293,6 +293,40 @@ test('scanner quote falls back to the daily quote chart when 15m meta lacks prev
   assert.equal(quote.previousClose, 249);
 });
 
+test('scanner chart retries once when both hedged hosts exceed the network budget', async () => {
+  Date.now = () => Date.parse('2026-09-10T10:00:00.000Z');
+  let calls = 0;
+  globalThis.fetch = async (_input: RequestInfo | URL, init?: RequestInit) => {
+    calls += 1;
+    if (calls <= 2) {
+      return await new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal;
+        const fail = () => reject(signal?.reason ?? new Error('ABORTED'));
+        if (signal?.aborted) { fail(); return; }
+        signal?.addEventListener('abort', fail, { once: true });
+      });
+    }
+    return response({
+      chart: { result: [{
+        meta: {
+          currency: 'USD', symbol: 'AAPL',
+          regularMarketPrice: 337.76,
+          previousClose: 328.73,
+          regularMarketVolume: 146212118,
+          regularMarketTime: Math.floor(Date.parse('2026-09-10T09:59:00.000Z') / 1000),
+          gmtoffset: -18000,
+        },
+        timestamp: [Math.floor(Date.parse('2026-09-10T09:30:00.000Z') / 1000)],
+        indicators: { quote: [{ open: [330.1], high: [338.6], low: [326.33], close: [337.76], volume: [1200000] }] },
+      }] },
+    });
+  };
+  const quote = await getQuote('AAPL', { purpose: 'scanner' }) as { price?: number; previousClose?: number };
+  assert.ok(calls >= 3, `expected a second attempt after the budget expired, got ${calls} calls`);
+  assert.equal(quote.price, 337.76);
+  assert.equal(quote.previousClose, 328.73);
+});
+
 test('maps KR ETF·ETN product market to Yahoo .KS in scanner mode (069500·102110 고착)', async () => {
   Date.now = () => Date.parse('2026-09-10T10:00:00.000Z');
   const urls: string[] = [];
