@@ -94,7 +94,11 @@ function yahooSymbol(ticker: string, options: YahooChartRequestOptions = {}) {
   if (isKrTicker(clean)) {
     const exchange = String(options.exchange ?? '').toUpperCase();
     if (/KOSDAQ|코스닥/u.test(exchange)) return `${clean}.KQ`;
-    if (options.purpose === 'scanner' && !/^(?:KOSPI|코스피|유가증권)$/u.test(exchange)) {
+    // KRX 파인더의 ETF·ETN 상품은 exchange가 'ETF·ETN'으로 온다(유가증권시장 상장).
+    // 2026-12-21 공개 사이클에서 069500(KODEX 200)·102110(TIGER 200)이 매핑 거부로
+    // KR 3레인 전체가 cursor 80에 고착됐다. ETF·ETN도 .KS로 조회한다.
+    const krEtfProduct = /^(?:ETF|ETF[·.]ETN|ETN)$/u.test(exchange);
+    if (options.purpose === 'scanner' && !krEtfProduct && !/^(?:KOSPI|코스피|유가증권)$/u.test(exchange)) {
       throw new Error('YAHOO_PROVIDER_KR_EXCHANGE_MAPPING_UNAVAILABLE');
     }
     return `${clean}.KS`;
