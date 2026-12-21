@@ -518,14 +518,21 @@ function pricePlan(
     const risk = ticker.price - stop;
     if (!(risk > 0)) return empty;
     const target1 = Math.max(resistance, ticker.price + risk * 1.5);
+    const longPlan = {
+      entryZone: { from: format(Math.max(support, ticker.price - currentAtr * 0.35)), to: format(ticker.price) },
+      invalidation: format(stop),
+      stopLoss: format(stop),
+      targets: [format(target1), format(ticker.price + risk * 2.2)],
+      riskReward: round((target1 - ticker.price) / risk),
+    };
+    // 초저가 코인(예: 0.0004 USDT)은 ATR 이 가격을 넘어 손절·목표가가 0 으로 잘린다.
+    // 0 목표가 계획은 가격 정밀도 정렬에서 실패해 페이지 전체를 partial 로 만들므로
+    // 계획 자체를 비운다(카드는 가격계획 없이 게시).
+    if (!(longPlan.entryZone.from > 0 && longPlan.entryZone.to > 0
+      && longPlan.invalidation > 0 && longPlan.stopLoss > 0
+      && longPlan.targets.every((value) => value > 0 && value > ticker.price))) return empty;
     return {
-      pricePlan: {
-        entryZone: { from: format(Math.max(support, ticker.price - currentAtr * 0.35)), to: format(ticker.price) },
-        invalidation: format(stop),
-        stopLoss: format(stop),
-        targets: [format(target1), format(ticker.price + risk * 2.2)],
-        riskReward: round((target1 - ticker.price) / risk),
-      },
+      pricePlan: longPlan,
       volatilityPercent: round(currentAtr / ticker.price * 100),
     };
   }
@@ -533,14 +540,19 @@ function pricePlan(
   const risk = stop - ticker.price;
   if (!(risk > 0)) return empty;
   const target1 = Math.min(support, ticker.price - risk * 1.5);
+  const shortPlan = {
+    entryZone: { from: format(ticker.price), to: format(Math.min(resistance, ticker.price + currentAtr * 0.35)) },
+    invalidation: format(stop),
+    stopLoss: format(stop),
+    targets: [format(target1), format(Math.max(0, ticker.price - risk * 2.2))],
+    riskReward: round((ticker.price - target1) / risk),
+  };
+  // 목표가가 0/음수로 잘리거나 현재가 이상이면 계획을 비운다(위 LONG 과 같은 이유).
+  if (!(shortPlan.entryZone.from > 0 && shortPlan.entryZone.to > 0
+    && shortPlan.invalidation > 0 && shortPlan.stopLoss > 0
+    && shortPlan.targets.every((value) => value > 0 && value < ticker.price))) return empty;
   return {
-    pricePlan: {
-      entryZone: { from: format(ticker.price), to: format(Math.min(resistance, ticker.price + currentAtr * 0.35)) },
-      invalidation: format(stop),
-      stopLoss: format(stop),
-      targets: [format(target1), format(Math.max(0, ticker.price - risk * 2.2))],
-      riskReward: round((ticker.price - target1) / risk),
-    },
+    pricePlan: shortPlan,
     volatilityPercent: round(currentAtr / ticker.price * 100),
   };
 }

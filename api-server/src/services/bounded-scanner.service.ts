@@ -200,7 +200,10 @@ class ScanProviderWorkError extends Error {
 // 업체 장애(provider_error)가 아니라 데이터 부족(invalid/insufficient)으로 분류한다.
 // 그렇게 하지 않으면 KR 로스터의 무데이터 종목 1개가 페이지를 partial 로 만들어
 // 공개 스캐너 커서가 그 지점에 영구 고착된다(2026-12-21 043220 실측).
-const SYMBOL_NO_DATA_ERROR_PATTERN = /YAHOO_PROVIDER_MARKER_20260711_(?:NO_CLOSE|NO_VALID_PRICE|ZERO_PRICE):/u;
+// 404(YAHOO_CHART_HTTP_404)는 해당 심볼이 Yahoo 에 없다는 확정 응답이다(예: 우선주
+// ABR-D·ABR-E·ABR-F 는 Yahoo 심볼이 따로 있어 404 가 온다). 429/5xx 는 여기 해당하지
+// 않으므로 공급자 장애 판정(provider_error)은 그대로 유지된다.
+const SYMBOL_NO_DATA_ERROR_PATTERN = /(?:YAHOO_PROVIDER_MARKER_20260711_(?:NO_CLOSE|NO_VALID_PRICE|ZERO_PRICE):|YAHOO_CHART_HTTP_404)/u;
 function isSymbolNoDataError(error: unknown): boolean {
   const original = error instanceof ScanProviderWorkError ? error.originalError : error;
   const message = original instanceof Error ? original.message : String(original ?? '');
