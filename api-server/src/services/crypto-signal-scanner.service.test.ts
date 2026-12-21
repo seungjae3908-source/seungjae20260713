@@ -292,6 +292,28 @@ test('one slow crypto symbol is reported as timeout and partial instead of disap
   assert.ok(result.cards.some((card) => card.symbol === 'BTC'));
 });
 
+test('failed crypto symbols log upstream failure codes for SEARCH_FAILURE triage', async () => {
+  const service = createCryptoSignalScannerService(providers({
+    getCandles: async (_market, symbol) => {
+      if (symbol === 'ETH') throw new Error('HTTP_503');
+      return candles();
+    },
+  }));
+  const lines: string[] = [];
+  const originalWarn = console.warn;
+  console.warn = (...args: unknown[]) => { lines.push(args.map(String).join(' ')); };
+  try {
+    const result = await service.scan(request('futures'));
+    assert.equal(result.failures.length, 1);
+    assert.equal(result.failures[0].reason, 'provider_error');
+  } finally {
+    console.warn = originalWarn;
+  }
+  const line = lines.find((entry) => entry.includes('[SCANNER_FAILURES]'));
+  assert.ok(line, 'SCANNER_FAILURES 로그가 남아야 한다');
+  assert.match(line, /market=futures timeframe=15m failed=1\/2 ETH:HTTP_503/u);
+});
+
 test('provider outage returns last-good result as stale without READY alert', async () => {
   let failUniverse = false;
   const service = createCryptoSignalScannerService(providers({

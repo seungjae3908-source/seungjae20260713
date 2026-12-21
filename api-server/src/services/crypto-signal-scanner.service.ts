@@ -33,6 +33,16 @@ const REQUEST_TIMEOUT_MS = 3_500;
 const CONCURRENCY = 5;
 const MAX_BATCH_SIZE = 40;
 const CACHE_TTL_MS = 5 * 60_000;
+// 서버 로그에는 업스트림 오류 "코드"만 남겨 타임아웃/HTTP/거래소 코드/무데이터를
+// 구분할 수 있게 한다(2026-12-22 08:16 FUTURES_SWING_60M 단발 SEARCH_FAILURE 원인 추적).
+const CRYPTO_FAILURE_CODE_TOKENS = /\b(?:CRYPTO_[A-Z0-9_]+|UPBIT_[A-Z0-9_]+|BITGET_[A-Z0-9_]+|HTTP_[0-9]{3}|PROVIDER_[A-Z0-9_]+|SCAN_[A-Z0-9_]+|ECONN[A-Z0-9_]*|ETIMEDOUT|ABORT_ERR)\b/gu;
+export function safeCryptoScanFailureCode(failure: Pick<ScannerFailure, 'reason' | 'message'>): string {
+  if (failure.reason === 'timeout') return 'timeout';
+  const tokens = failure.message.match(CRYPTO_FAILURE_CODE_TOKENS);
+  if (tokens?.length) return [...new Set(tokens)].slice(0, 3).join('|');
+  if (/abort/iu.test(failure.message)) return 'ABORTED';
+  return failure.reason === 'invalid_data' ? 'INVALID_DATA' : 'UNKNOWN';
+}
 // Process-wide start-rate guard for this Scanner's public provider traffic.
 // It cannot certify an exchange-wide IP budget shared with other processes.
 export class CryptoPublicRequestGate {
@@ -1003,6 +1013,11 @@ export function createCryptoSignalScannerService(
               ? outcome.reason.message.slice(0, 180)
               : '유효한 캔들·시세를 만들지 못했습니다.',
         }));
+      if (failures.length > 0) {
+        const codes = failures.slice(0, 8)
+          .map((failure) => `${failure.symbol}:${safeCryptoScanFailureCode(failure)}`);
+        console.warn(`[SCANNER_FAILURES] market=${request.market} timeframe=${request.timeframe} failed=${failures.length}/${batch.length} ${codes.join(',')}`);
+      }
       const cards = work.outcomes
         .filter((outcome): outcome is typeof outcome & { value: ScannerSignalCard } => (
           outcome.status === 'fulfilled' && outcome.value != null
