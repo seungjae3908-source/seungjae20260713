@@ -3983,10 +3983,19 @@ var BITGET_BASE = "https://api.bitget.com";
 var BITGET_PRODUCT_TYPE = "USDT-FUTURES";
 var CRYPTO_SCANNER_DEADLINE_MS = 9e3;
 var DEADLINE_MS = CRYPTO_SCANNER_DEADLINE_MS;
-var ITEM_TIMEOUT_MS = 3500;
+var ITEM_TIMEOUT_MS = 6e3;
+var REQUEST_TIMEOUT_MS = 3500;
 var CONCURRENCY = 5;
 var MAX_BATCH_SIZE = 40;
 var CACHE_TTL_MS = 5 * 6e4;
+var CRYPTO_FAILURE_CODE_TOKENS = /\b(?:CRYPTO_[A-Z0-9_]+|UPBIT_[A-Z0-9_]+|BITGET_[A-Z0-9_]+|HTTP_[0-9]{3}|PROVIDER_[A-Z0-9_]+|SCAN_[A-Z0-9_]+|ECONN[A-Z0-9_]*|ETIMEDOUT|ABORT_ERR)\b/gu;
+function safeCryptoScanFailureCode(failure) {
+  if (failure.reason === "timeout") return "timeout";
+  const tokens = failure.message.match(CRYPTO_FAILURE_CODE_TOKENS);
+  if (tokens?.length) return [...new Set(tokens)].slice(0, 3).join("|");
+  if (/abort/iu.test(failure.message)) return "ABORTED";
+  return failure.reason === "invalid_data" ? "INVALID_DATA" : "UNKNOWN";
+}
 var CryptoPublicRequestGate = class {
   constructor(spacingMs) {
     this.spacingMs = spacingMs;
@@ -4047,41 +4056,35 @@ function text(value) {
 function average2(values) {
   return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
 }
-function linkedSignal(parent, timeoutMs) {
-  const controller = new AbortController();
-  const timer = setTimeout(
-    () => controller.abort(new Error("CRYPTO_PROVIDER_TIMEOUT")),
-    timeoutMs
-  );
-  const abort = () => controller.abort(parent?.reason);
-  if (parent?.aborted) abort();
-  else parent?.addEventListener("abort", abort, { once: true });
-  return {
-    signal: controller.signal,
-    clear() {
-      clearTimeout(timer);
-      parent?.removeEventListener("abort", abort);
-    }
-  };
-}
-async function fetchJson(url, signal, timeoutMs = ITEM_TIMEOUT_MS) {
-  const linked = linkedSignal(signal, timeoutMs);
+async function fetchJson(url, signal, timeoutMs = REQUEST_TIMEOUT_MS) {
   const gate = new URL(url).origin === UPBIT_BASE ? upbitRequestGate : bitgetRequestGate;
-  try {
-    const response = await gate.run(linked.signal, () => fetch(url, {
-      headers: { Accept: "application/json", "User-Agent": "seungjae-signal-scanner/1.0" },
-      signal: linked.signal
-    }));
-    if (response.status === 429) {
-      const rawRetry = response.headers.get("Retry-After");
-      const retry = rawRetry == null ? Number.NaN : Number(rawRetry);
-      gate.backoff(Number.isFinite(retry) && retry >= 0 ? retry * 1e3 : 2e3);
+  const gateSignal = signal ?? new AbortController().signal;
+  return gate.run(gateSignal, async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(
+      () => controller.abort(new Error("CRYPTO_PROVIDER_TIMEOUT")),
+      timeoutMs
+    );
+    const onAbort = () => controller.abort(signal?.reason ?? new Error("CRYPTO_PROVIDER_ABORTED"));
+    if (signal?.aborted) onAbort();
+    else signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      const response = await fetch(url, {
+        headers: { Accept: "application/json", "User-Agent": "seungjae-signal-scanner/1.0" },
+        signal: controller.signal
+      });
+      if (response.status === 429) {
+        const rawRetry = response.headers.get("Retry-After");
+        const retry = rawRetry == null ? Number.NaN : Number(rawRetry);
+        gate.backoff(Number.isFinite(retry) && retry >= 0 ? retry * 1e3 : 2e3);
+      }
+      if (!response.ok) throw new Error(`HTTP_${response.status}`);
+      return await response.json();
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
     }
-    if (!response.ok) throw new Error(`HTTP_${response.status}`);
-    return await response.json();
-  } finally {
-    linked.clear();
-  }
+  });
 }
 function normalizeCryptoScannerCandles(rows, now, timeframe) {
   const interval = timeframe === "1D" ? 864e5 : timeframe === "4H" ? 144e5 : timeframe === "60m" ? 36e5 : Number.parseInt(timeframe, 10) * 6e4;
@@ -4726,6 +4729,10 @@ function createCryptoSignalScannerService(providers = defaultProviders) {
         reason: outcome.status === "timed_out" ? "timeout" : outcome.status === "rejected" ? "provider_error" : "invalid_data",
         message: outcome.status === "timed_out" ? `종목별 ${ITEM_TIMEOUT_MS}ms timeout` : outcome.reason instanceof Error ? outcome.reason.message.slice(0, 180) : "유효한 캔들·시세를 만들지 못했습니다."
       }));
+      if (failures.length > 0) {
+        const codes = failures.slice(0, 8).map((failure) => `${failure.symbol}:${safeCryptoScanFailureCode(failure)}`);
+        console.warn(`[SCANNER_FAILURES] market=${request.market} timeframe=${request.timeframe} failed=${failures.length}/${batch.length} ${codes.join(",")}`);
+      }
       const cards = work.outcomes.filter((outcome) => outcome.status === "fulfilled" && outcome.value != null).map((outcome) => outcome.value).filter((card) => request.minimumScore == null || card.score >= request.minimumScore).filter((card) => request.maximumRiskScore == null || card.riskScore != null && card.riskScore <= request.maximumRiskScore).sort((left, right) => right.score - left.score || right.confidence - left.confidence || right.dataCompleteness - left.dataCompleteness || (right.tradingValue ?? -1) - (left.tradingValue ?? -1) || left.symbol.localeCompare(right.symbol));
       const qualityExcludedCount = cards.filter((card) => card.dataQuality?.state === "DATA_UNTRUSTED").length;
       const publishableCards = cards.filter((card) => card.dataQuality?.state !== "DATA_UNTRUSTED");
@@ -4823,7 +4830,7 @@ function finite9(value) {
 function text2(value) {
   return typeof value === "string" ? value.trim() : "";
 }
-function linkedSignal2(parent) {
+function linkedSignal(parent) {
   const controller = new AbortController();
   const timeout = setTimeout(
     () => controller.abort(new Error("CRYPTO_PRECISION_TIMEOUT")),
@@ -4840,7 +4847,7 @@ function linkedSignal2(parent) {
   };
 }
 async function fetchJson2(fetcher, url, signal) {
-  const linked = linkedSignal2(signal);
+  const linked = linkedSignal(signal);
   try {
     const response = await fetcher(url, {
       method: "GET",
