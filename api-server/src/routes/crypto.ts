@@ -191,7 +191,14 @@ router.get('/crypto/spot/candles', async (req, res) => {
     const candles = rows.reverse().map((row) => ({ time: absoluteUpbitCandleTime(row), open: finite(row.opening_price), high: finite(row.high_price), low: finite(row.low_price), close: finite(row.trade_price), volume: finite(row.candle_acc_trade_volume), tradingValue: finite(row.candle_acc_trade_price) }));
     return res.json({ ok: true, provider: 'upbit', fetchedAt: new Date().toISOString(), exchange: 'UPBIT', market: `KRW-${symbol}`, unit: tfPath ? tf : `${unit}m`, candles, count: candles.length, updatedAt: new Date().toISOString() });
   } catch (error) {
-    console.error('upbit candles error:', error);
+    // HTTP_404는 상장폐지·미지원 마켓 조회라 서버 오류가 아니다. error.log 소음을 줄이려고 warn으로 낮춘다
+    // (응답 상태 코드와 본문 계약은 그대로 유지).
+    const message = error instanceof Error ? error.message : String(error ?? '');
+    if (/(?:^|\b)HTTP_404\b/u.test(message)) {
+      console.warn(`upbit candles 404 (market=KRW-${symbol} unit=${tfPath ? tf : unit}): 미상장/상폐 마켓`);
+    } else {
+      console.error('upbit candles error:', error);
+    }
     return res.status(502).json({ ok: false, provider: 'upbit', exchange: 'UPBIT', candles: [], count: 0, error: 'UPBIT_CANDLES_UNAVAILABLE', message: '업비트 캔들 조회 실패 — 결과 0건이 아니라 조회 오류입니다.' });
   }
 });
