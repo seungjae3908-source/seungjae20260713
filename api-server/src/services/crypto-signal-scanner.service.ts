@@ -1004,7 +1004,14 @@ export function createCryptoSignalScannerService(
           || right.dataCompleteness - left.dataCompleteness
           || (right.tradingValue ?? -1) - (left.tradingValue ?? -1)
           || left.symbol.localeCompare(right.symbol));
-      const lifecycle = applyScannerSignalLifecycle(request.memberId, cards, providers.now());
+      // 데이터 품질 게이트가 차단한 카드(예: 공개 거래소 피드의 저유동성 시간봉 공백)는
+      // 어떤 신호·랭킹에도 쓸 수 없다. 응답 카드 목록에서 제외하고 분석 데이터 부족으로
+      // 집계해 근거를 남긴다. 안전 규칙(strongSignalAllowed=false)은 그대로 유지된다.
+      const qualityExcludedCount = cards
+        .filter((card) => card.dataQuality?.state === 'DATA_UNTRUSTED').length;
+      const publishableCards = cards
+        .filter((card) => card.dataQuality?.state !== 'DATA_UNTRUSTED');
+      const lifecycle = applyScannerSignalLifecycle(request.memberId, publishableCards, providers.now());
       const partial = work.deadlineReached
         || work.startedCount < batch.length
         || work.rejectedCount > 0
@@ -1033,6 +1040,7 @@ export function createCryptoSignalScannerService(
           startedCount: work.startedCount,
           completedCount: work.fulfilledCount,
           excludedCount: Math.max(0, work.fulfilledCount - lifecycle.cards.length),
+          insufficientDataCount: qualityExcludedCount,
           providerErrorCount: work.rejectedCount + universe.providerErrorCount,
           timeoutCount: work.timedOutCount,
           partial,
