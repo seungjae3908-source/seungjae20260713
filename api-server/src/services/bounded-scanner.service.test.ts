@@ -21,6 +21,7 @@ import {
   ScanRequestAbortedError,
   createBoundedScannerService,
   type BoundedScannerDependencies,
+  safeScanFailureCode,
 } from './bounded-scanner.service';
 
 const item = (index: number): CatalogEntry => ({
@@ -650,4 +651,18 @@ test('공급자 404 확정 응답(YAHOO_CHART_HTTP_404)도 provider_error 가 �
   assert.equal(result.providerErrorCount, 0);
   assert.equal(result.failures?.length ?? 0, 0);
   assert.equal(result.partial, false);
+});
+
+
+test('safeScanFailureCode는 서버 로그용 업스트림 오류 코드만 추출한다(URL·본문 제외)', () => {
+  assert.equal(
+    safeScanFailureCode(new Error('YAHOO_CHART_HTTP_429 https://query1.finance.yahoo.com/v8/finance/chart/AAPL?crumb=SECRET')),
+    'YAHOO_CHART_HTTP_429',
+  );
+  assert.equal(
+    safeScanFailureCode(new Error('YAHOO_PROVIDER_MARKER_20260711_FAILED:AAPL:YAHOO_HEDGED_PAIR_FAILED:YAHOO_CHART_BUDGET_EXCEEDED')),
+    'YAHOO_PROVIDER_MARKER_20260711_FAILED|YAHOO_HEDGED_PAIR_FAILED|YAHOO_CHART_BUDGET_EXCEEDED',
+  );
+  assert.equal(safeScanFailureCode(new Error('boom')), 'Error');
+  assert.equal(safeScanFailureCode(null), 'UNKNOWN');
 });

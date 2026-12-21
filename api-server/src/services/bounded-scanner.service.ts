@@ -196,6 +196,21 @@ class ScanProviderWorkError extends Error {
   }
 }
 
+// 공개 진단(failures.message)은 URL·본문·키를 노출하지 않도록 일반화하지만,
+// 서버 로그에는 업스트림 오류 "코드"만 남겨 429/타임아웃/무데이터를 구분할 수 있게 한다.
+// (2026-12-21 18:41·18:50 KST US_MID_LONG_1D SEARCH_FAILURE 원인 추적용)
+export function safeScanFailureCode(error: unknown): string {
+  const original = error instanceof ScanProviderWorkError ? error.originalError : error;
+  const message = original instanceof Error ? original.message : String(original ?? '');
+  const tokens = message.match(
+    /\b(?:YAHOO_[A-Z0-9_]+|HTTP_[0-9]{3}|PROVIDER_[A-Z0-9_]+|UPBIT_[A-Z0-9_]+|DART_[A-Z0-9_]+|SCAN_[A-Z0-9_]+|ECONN[A-Z0-9_]*|ETIMEDOUT|ABORT_ERR)\b/gu,
+  );
+  if (tokens?.length) return [...new Set(tokens)].slice(0, 3).join('|');
+  if (original instanceof Error && original.name === 'AbortError') return 'ABORTED';
+  if (original instanceof Error && /^[A-Za-z]{1,24}$/u.test(original.name)) return original.name;
+  return 'UNKNOWN';
+}
+
 // 공급자가 해당 종목의 시세 자체를 제공하지 않는 경우(상장폐지·거래정지·심볼 불일치 등)는
 // 업체 장애(provider_error)가 아니라 데이터 부족(invalid/insufficient)으로 분류한다.
 // 그렇게 하지 않으면 KR 로스터의 무데이터 종목 1개가 페이지를 partial 로 만들어
@@ -845,6 +860,13 @@ export function createBoundedScannerService(dependencies: BoundedScannerDependen
           // Public diagnostics must not expose raw upstream URLs, keys or bodies.
           message: outcome.status === 'timed_out' ? '시장데이터 조회 시간이 초과되었습니다.' : '시장데이터를 확인하지 못했습니다.',
         }));
+      if (failures.length > 0) {
+        const codes = work.outcomes
+          .filter(outcome => outcome.status !== 'fulfilled')
+          .slice(0, 6)
+          .map(outcome => `${String(pool[outcome.index]?.ticker ?? '')}:${outcome.status === 'timed_out' ? 'timeout' : safeScanFailureCode(outcome.reason)}`);
+        console.warn(`[SCANNER_FAILURES] market=${market} failed=${failures.length}/${pool.length} ${codes.join(',')}`);
+      }
       const providerFailureCount = providerErrorCount + timeoutCount;
       const unreliable = pool.length > 0 && providerFailureCount > 0 && (
         completedCount === 0
