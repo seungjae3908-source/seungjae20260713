@@ -6,7 +6,7 @@ import test from 'node:test';
 
 import { runAutonomousResearchClosedLoopV1 } from '../src/autonomous-research-closed-loop-v1.mjs';
 import { runAutonomousResearchCycleV2 } from '../src/autonomous-research-cycle-v2.mjs';
-import { DEFAULT_VERIFIED_SOURCE_CATALOG_V2, DISCOVERY_FIXED_TEXT_V2, RESEARCH_LANES_V2, isNonStrategySourcePathV2, isSourceSpecificReasonV2, pinKnownRepositoryBranchV2, rotateCatalogWindowV2, runAutonomousResearchDiscoveryV2 } from '../src/autonomous-research-discovery-v2.mjs';
+import { DEFAULT_VERIFIED_SOURCE_CATALOG_V2, DISCOVERY_FIXED_TEXT_V2, RESEARCH_LANES_V2, isNonStrategySourcePathV2, isSelectionGuardReasonV2, isSourceSpecificReasonV2, pinKnownRepositoryBranchV2, rotateCatalogWindowV2, runAutonomousResearchDiscoveryV2 } from '../src/autonomous-research-discovery-v2.mjs';
 import { readdir as readdirForLanes } from 'node:fs/promises';
 import { parseResearchFreeAiReviewForResearchOnlyV1 } from '../src/research-ai-review-worker.mjs';
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
@@ -698,8 +698,21 @@ test('while verified sources remain, discovery lists them and refuses anything e
     stateRoot: root2, researchCodeSha: SHA, env: env(), now: () => AT,
     invoke: async ({ policy }) => ({ provider: policy.provider, model: policy.model, answer: invented }),
     fetchImpl: async (url) => { fetches += 1; return sourceFetch()(url); }, datasetLoader });
-  assert.equal(refused.reason, 'AI_DISCOVERY_SOURCE_NOT_IN_VERIFIED_CATALOG');
+  // The invented path is refused before any fetch; the in-run retry asks once
+  // more and the remembered refusal comes back as PREVIOUSLY_REJECTED instead
+  // of the 6h semantic lock.
+  assert.equal(refused.reason, 'AI_DISCOVERY_SOURCE_PREVIOUSLY_REJECTED');
+  assert.equal(refused.retryAfterAt, Date.parse(AT) + 15 * 60_000);
   assert.equal(fetches, 0);
+});
+
+test('selection guard reasons retry soon instead of the six-hour semantic lock', () => {
+  for (const reason of ['AI_DISCOVERY_SOURCE_PREVIOUSLY_REJECTED', 'AI_DISCOVERY_SOURCE_ALREADY_STAGED', 'AI_DISCOVERY_SOURCE_NOT_IN_VERIFIED_CATALOG']) {
+    assert.equal(isSelectionGuardReasonV2(reason), true, reason);
+  }
+  for (const reason of ['FREE_AI_RATE_LIMITED', 'PUBLIC_SOURCE_HTTP_404', 'AI_DISCOVERY_SOURCE_NOT_STRATEGY', 'AI_DISCOVERY_OUTPUT_FAMILY_PLACEHOLDER', '']) {
+    assert.equal(isSelectionGuardReasonV2(reason), false, reason);
+  }
 });
 
 test('the default verified catalog holds real strategy files, not reports', () => {
@@ -1086,6 +1099,23 @@ test('a legacy FETCH_FAILED record with a 6h wait no longer blocks discovery pas
   const early = await runAutonomousResearchDiscoveryV2({ ...options, now: () => new Date(Date.parse(AT) + 10 * 60_000).toISOString() });
   assert.equal(early.status, 'DEFERRED_RETRY');
   assert.equal(ai.count(), 0, 'no duplicate call inside the backoff window');
+  const later = await runAutonomousResearchDiscoveryV2({ ...options, now: () => new Date(Date.parse(AT) + 16 * 60_000).toISOString() });
+  assert.equal(later.status, 'DOSSIER_STAGED', JSON.stringify(later));
+});
+
+test('a legacy PREVIOUSLY_REJECTED record with a 6h wait no longer blocks discovery past the transient window', async (t) => {
+  const root = await fixture(t);
+  const directive = JSON.parse(await readFile(join(root, 'latest', 'autonomous-research-next-directive.json'), 'utf8'));
+  await writeFile(join(root, 'latest', 'autonomous-research-discovery-v2.json'), JSON.stringify({
+    status: 'AI_DISCOVERY_UNAVAILABLE', reason: 'AI_DISCOVERY_SOURCE_PREVIOUSLY_REJECTED', directiveDigest: directive.directiveDigest,
+    observedAt: AT, retryAfterAt: Date.parse(AT) + 6 * 3_600_000, researchCodeSha: SHA,
+    candidate: { repository: 'https://github.com/example/public-strategies', branch: 'main', sourcePath: 'strategies/Old.py', licensePath: 'LICENSE' },
+  }), { mode: 0o600 });
+  const ai = provider('PARTICIPATION_BREAKOUT');
+  const options = { verifiedSourceCatalog: [], stateRoot: root, researchCodeSha: SHA, env: ENV, invoke: ai.invoke, fetchImpl: sourceFetch(), datasetLoader };
+  const early = await runAutonomousResearchDiscoveryV2({ ...options, now: () => new Date(Date.parse(AT) + 10 * 60_000).toISOString() });
+  assert.equal(early.status, 'DEFERRED_RETRY');
+  assert.equal(ai.count(), 0, 'no duplicate call inside the short backoff window');
   const later = await runAutonomousResearchDiscoveryV2({ ...options, now: () => new Date(Date.parse(AT) + 16 * 60_000).toISOString() });
   assert.equal(later.status, 'DOSSIER_STAGED', JSON.stringify(later));
 });
