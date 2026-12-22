@@ -406,14 +406,31 @@ function parseRuleExtraction(answer, sourceText, lane = RESEARCH_LANES_V2[0]) {
 }
 
 function discoveryPrompt(directive, priorSourceIds = [], failedSources = [], catalog = [], options = {}) {
+  const verifiedOnly = catalog.length > 0;
+  const retry = options?.rejectedRetry === true && verifiedOnly;
+  const catalogLines = catalog.map((entry) => `- REPOSITORY=${entry.repository} | BRANCH=${entry.branch} | SOURCE_PATH=${entry.sourcePath} | LICENSE_PATH=${entry.licensePath}`);
+  // Whenever a verified catalog window exists the prompt offers ONLY that list.
+  // The long alreadyAttemptedSources/rejectedSources lists (40+ old URLs, some
+  // from repositories that have since moved) made the free model echo a stale
+  // rejected path instead of copying a verified line, producing PUBLIC_SOURCE_HTTP_404.
+  const catalogBlock = verifiedOnly
+    ? (retry
+      ? ['RETRY: the previous pick in this run was rejected (already used or previously rejected).',
+        'Use ONLY the verified source list below. Do not use memory or any other repository.',
+        'VERIFIED SOURCE LIST (pick exactly one line and copy REPOSITORY, BRANCH, SOURCE_PATH, LICENSE_PATH character for character):',
+        ...catalogLines]
+      : ['You MUST choose exactly one of these verified sources and copy its REPOSITORY, BRANCH, SOURCE_PATH and LICENSE_PATH exactly:', ...catalogLines])
+    : ['Only name a repository, branch and file path you are certain exist.'];
   return [
     'ROLE: AUTONOMOUS_PUBLIC_STRATEGY_SOURCE_DISCOVERY_V2',
     `directiveDigest=${directive.directiveDigest}`,
     `failedFamilies=${directive.failedFamilies.join(',') || 'NONE'}`,
     `failureCodes=${directive.failureCodes.join(',') || 'NONE'}`,
     `blockedStrategyIdentities=${directive.blockedStrategyIdentityDigests.join(',') || 'NONE'}`,
-    `alreadyAttemptedSources=${priorSourceIds.slice(-PROMPT_PRIOR_SOURCE_LIMIT).join(',') || 'NONE'}`,
-    `rejectedSources=${failedSources.join(',') || 'NONE'}`,
+    ...(verifiedOnly ? catalogBlock : [
+      `alreadyAttemptedSources=${priorSourceIds.slice(-PROMPT_PRIOR_SOURCE_LIMIT).join(',') || 'NONE'}`,
+      `rejectedSources=${failedSources.join(',') || 'NONE'}`,
+    ]),
     'Select one genuinely different, publicly readable strategy source from a GitHub repository with an explicit OSI license.',
     'SOURCE_PATH must be a single strategy file that itself implements concrete entry and exit trading logic. Never choose performance reports, tearsheets, statistics, plotting, tests, configuration, utilities or framework plumbing. Never choose a rejectedSources entry.',
     'Do not repeat basic standalone RSI, SMA, or MACD. Prefer order-flow proxies, breakout plus participation, regime, volatility, or multi-condition momentum.',
@@ -424,13 +441,7 @@ function discoveryPrompt(directive, priorSourceIds = [], failedSources = [], cat
     BREVITY_RULE,
     'Return exactly this JSON and nothing else. Copy every sentence verbatim; replace only the <...> placeholders:',
     answerTemplate(DISCOVERY_FIXED_TEXT_V2.planSummary, ['REPOSITORY=<https://github.com/owner/repo>', 'BRANCH=<branch>', 'SOURCE_PATH=<path>', 'LICENSE_PATH=<path>']),
-    ...(options?.rejectedRetry === true && catalog.length
-      ? ['RETRY: the previous pick in this run was rejected (already used or previously rejected). Do not reuse any rejectedSources entry. You must copy one of the verified sources listed below, character for character.']
-      : []),
-    ...(catalog.length
-      ? ['You MUST choose exactly one of these verified sources and copy its REPOSITORY, BRANCH, SOURCE_PATH and LICENSE_PATH exactly:',
-        ...catalog.map((entry) => `- REPOSITORY=${entry.repository} | BRANCH=${entry.branch} | SOURCE_PATH=${entry.sourcePath} | LICENSE_PATH=${entry.licensePath}`)]
-      : ['Only name a repository, branch and file path you are certain exist.']),
+    ...(verifiedOnly ? [] : catalogBlock),
   ].join('\n');
 }
 
