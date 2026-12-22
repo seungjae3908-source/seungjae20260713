@@ -717,11 +717,17 @@ test('selection guard reasons retry soon instead of the six-hour semantic lock',
 
 test('the default verified catalog holds real strategy files, not reports', () => {
   assert.ok(DEFAULT_VERIFIED_SOURCE_CATALOG_V2.length >= 2);
+  const allowedRepositories = new Set(['https://github.com/freqtrade/freqtrade-strategies',
+    'https://github.com/paulcpk/freqtrade-strategies-that-work',
+    'https://github.com/davidzr/freqtrade-strategies',
+    'https://github.com/bustillo/freqtrade-strategies']);
   for (const entry of DEFAULT_VERIFIED_SOURCE_CATALOG_V2) {
-    assert.equal(entry.repository, 'https://github.com/freqtrade/freqtrade-strategies');
+    assert.equal(allowedRepositories.has(entry.repository), true, entry.repository);
     assert.equal(entry.branch, 'main');
+    assert.equal(entry.licensePath, 'LICENSE');
     assert.equal(isNonStrategySourcePathV2(entry.sourcePath), false, entry.sourcePath);
   }
+  assert.ok(DEFAULT_VERIFIED_SOURCE_CATALOG_V2.some((entry) => entry.repository !== 'https://github.com/freqtrade/freqtrade-strategies'))
   assert.equal(new Set(DEFAULT_VERIFIED_SOURCE_CATALOG_V2.map((entry) => entry.sourcePath)).size, DEFAULT_VERIFIED_SOURCE_CATALOG_V2.length);
 });
 

@@ -137,7 +137,7 @@ export function rotateCatalogWindowV2(catalog, attempts, size = 5) {
 // invent a repository, branch or path (PUBLIC_SOURCE_HTTP_404). Once all are
 // tried, open discovery resumes under the same safety checks.
 const FREQTRADE_STRATEGIES = 'https://github.com/freqtrade/freqtrade-strategies';
-export const DEFAULT_VERIFIED_SOURCE_CATALOG_V2 = Object.freeze([
+const FREQTRADE_STRATEGY_SOURCE_PATHS_V2 = [
   'user_data/strategies/Strategy001.py',
   'user_data/strategies/Strategy002.py',
   'user_data/strategies/Strategy003.py',
@@ -182,7 +182,28 @@ export const DEFAULT_VERIFIED_SOURCE_CATALOG_V2 = Object.freeze([
   'user_data/strategies/futures/FSupertrendStrategy.py',
   'user_data/strategies/futures/TrendFollowingStrategy.py',
   'user_data/strategies/futures/VolatilitySystem.py',
-].map((sourcePath) => Object.freeze({ repository: FREQTRADE_STRATEGIES, branch: 'main', licensePath: 'LICENSE', sourcePath })));
+];
+
+// Expanded 2026-12-22: 유튜브 전략 통과율이 낮아 GitHub 공개 전략 비중을 늘린다.
+// 각 파일·LICENSE 는 raw.githubusercontent.com 에서 200 을 확인했고, 저장소 라이선스는
+// MIT(paulcpk) / GPL-3.0(davidzr, bustillo) 이다. freqtrade 전략 형식이라 기존 추출기와 같다.
+const FREQTRADE_STRATEGIES_THAT_WORK = 'https://github.com/paulcpk/freqtrade-strategies-that-work';
+const DAVIDZR_FREQTRADE_STRATEGIES = 'https://github.com/davidzr/freqtrade-strategies';
+const BUSTILLO_FREQTRADE_STRATEGIES = 'https://github.com/bustillo/freqtrade-strategies';
+const ADDITIONAL_VERIFIED_STRATEGY_SOURCES_V2 = Object.freeze([
+  ...['DoubleEMACrossoverWithTrend.py', 'EMAPriceCrossoverWithThreshold.py', 'MACDCrossoverWithTrend.py',
+    'RSIDirectionalWithTrend.py', 'RSIDirectionalWithTrendSlow.py']
+    .map((sourcePath) => ({ repository: FREQTRADE_STRATEGIES_THAT_WORK, branch: 'main', licensePath: 'LICENSE', sourcePath })),
+  ...['strategies/ActionZone/ActionZone.py', 'strategies/AlligatorStrat/AlligatorStrat.py', 'strategies/Apollo11/Apollo11.py',
+    'strategies/BBMod1/BBMod1.py', 'strategies/BBRSI/BBRSI.py']
+    .map((sourcePath) => ({ repository: DAVIDZR_FREQTRADE_STRATEGIES, branch: 'main', licensePath: 'LICENSE', sourcePath })),
+  ...['ZaratustraDCA/ZaratustraDCA5.py', 'ZaratustraDCA/ZaratustraDCA2_06.py']
+    .map((sourcePath) => ({ repository: BUSTILLO_FREQTRADE_STRATEGIES, branch: 'main', licensePath: 'LICENSE', sourcePath })),
+].map((entry) => Object.freeze(entry)));
+export const DEFAULT_VERIFIED_SOURCE_CATALOG_V2 = Object.freeze([
+  ...FREQTRADE_STRATEGY_SOURCE_PATHS_V2.map((sourcePath) => Object.freeze({ repository: FREQTRADE_STRATEGIES, branch: 'main', licensePath: 'LICENSE', sourcePath })),
+  ...ADDITIONAL_VERIFIED_STRATEGY_SOURCES_V2,
+]);
 
 const SAFETY = Object.freeze({
   researchOnly: true,
