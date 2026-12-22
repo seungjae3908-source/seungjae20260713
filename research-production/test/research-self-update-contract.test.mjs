@@ -250,3 +250,33 @@ test('ai_activation_deferred: 종료코드 75 와 증거 미생성만 대기로 
   assert.equal(check('other.log', 'AI_RESEARCH_ONE_SHOT_FAILED:research-production-ai-review.service:result=exit-code:status=1\n'), false);
   assert.equal(check('empty.log', ''), false);
 });
+
+
+test('무료 AI 한도로 격리 검증이 멈추면 실패 페널티 없이 DEFERRED_AI_QUOTA 로 다음 시간에 재시도한다', async () => {
+  const { mkdtempSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  assert.match(script, /write_status DEFERRED_AI_QUOTA "\$main_sha" "\$current_sha"/);
+  assert.match(script, /write_status DEFERRED_AI_QUOTA "\$sha" "\$sha"/);
+  assert.doesNotMatch(readFileSync(new URL('../src/ops-watchdog-v1.mjs', import.meta.url), 'utf8'),
+    /SELF_UPDATE_FAILURE_STATUSES = Object\.freeze\(\[[^\]]*DEFERRED_AI_QUOTA/);
+  for (const path of ['../src/research-results-digest-v1.mjs', '../bin/research-center-report-ko.mjs']) {
+    assert.match(readFileSync(new URL(path, import.meta.url), 'utf8'), /DEFERRED_AI_QUOTA: '/);
+  }
+  const fn = script.slice(script.indexOf('ai_quota_deferred() {'), script.indexOf('restore_ai_for_current() {'));
+  assert.match(fn, /ai_quota_deferred\(\) \{/);
+  const dir = mkdtempSync(join(tmpdir(), 'self-update-quota-'));
+  const check = (name, content) => {
+    const file = join(dir, name);
+    writeFileSync(file, content);
+    try {
+      execFileSync('bash', ['-c', `${fn}\nai_quota_deferred "$1"`, 'x', file], { encoding: 'utf8' });
+      return true;
+    } catch { return false; }
+  };
+  assert.equal(check('cycle.log', 'Error: ISOLATED_TRANSITION_NATURAL_CYCLE_NOT_PROVEN:FREE_AI_RATE_LIMITED\n'), true);
+  assert.equal(check('review.log', 'Error: ISOLATED_TRANSITION_AI_REVIEW_NOT_PROVEN:FREE_AI_PROVIDER_UNAVAILABLE\n'), true);
+  assert.equal(check('wait.log', 'WAITING_FOR_FREE_AI\n'), true);
+  assert.equal(check('other.log', 'Error: ISOLATED_TRANSITION_NATURAL_CYCLE_NOT_PROVEN:AI_DISCOVERY_TAG_REQUIRED:TIMEFRAME\n'), false);
+  assert.equal(check('empty.log', ''), false);
+});
