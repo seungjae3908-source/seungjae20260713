@@ -197,6 +197,21 @@ ai_runtime_detail() {
 
 ai_runtime_healthy() { ai_schedules_enabled && ai_runtime_bound_to_current; }
 
+# 연구 AI 레인이 잠시 대기/부분 상태인 것은 릴리스 실패가 아니다.
+# - one-shot 코디네이터가 exit 75(WAITING_OR_PARTIAL_AI): 무료 AI 쿼터 간격이나
+#   소스 백오프 때문에 AI 단계를 미룬 정상 대기 상태.
+# - exit 0 이지만 이번 주기에 AI 리뷰가 아직 돌지 않아 새 증거가 없는 경우
+#   (NOT_READY / STALE).
+# activate-ai-research.sh 는 두 경우 모두 이전 스냅샷으로 되돌려 fail-closed 를
+# 지키므로, 여기서는 6시간 실패 페널티 없이 다음 시간에 다시 시도한다.
+ai_activation_deferred() {
+  local log="$1"
+  [[ -f "$log" ]] || return 1
+  grep -Eq 'AI_RESEARCH_ONE_SHOT_RESULT:research-production-ai-review\.service:result=exit-code:status=75' "$log" && return 0
+  grep -Eq 'AI_RESEARCH_ONE_SHOT_(NOT_READY:(NO_NEW_EVIDENCE|WAITING_FOR_FREE_AI|PARTIAL_AI_UNAVAILABLE)|STALE)' "$log" && return 0
+  return 1
+}
+
 # Self-heal: a release cutover leaves AI schedules off until AI activation
 # succeeds. If they are off for the running release, validate it in isolation
 # and turn them back on without any release change.
@@ -219,13 +234,23 @@ restore_ai_for_current() {
   for attempt in $(seq 1 "$VALIDATION_ATTEMPTS"); do
     wait_for_idle_oneshots || continue
     if env TARGET_SHA="$sha" RESEARCH_AI_ISOLATED_CYCLES=2 REPOSITORY_URL="$REPOSITORY_URL" \
-        bash "$work_dir/activate-ai-research.sh" validate-isolated > "$work_dir/validate.log" 2>&1 \
-      && env TARGET_SHA="$sha" bash "$work_dir/activate-ai-research.sh" activate > "$work_dir/ai.log" 2>&1; then
-      write_status AI_RESTORED "$sha" "$sha" "AI schedules re-enabled for the running release"
-      rm -rf -- "$work_dir"
-      return 0
+        bash "$work_dir/activate-ai-research.sh" validate-isolated > "$work_dir/validate.log" 2>&1; then
+      local ai_rc=0
+      env TARGET_SHA="$sha" bash "$work_dir/activate-ai-research.sh" activate > "$work_dir/ai.log" 2>&1 || ai_rc=$?
+      if (( ai_rc == 0 )); then
+        write_status AI_RESTORED "$sha" "$sha" "AI schedules re-enabled for the running release"
+        rm -rf -- "$work_dir"
+        return 0
+      fi
+      if ai_activation_deferred "$work_dir/ai.log"; then
+        rm -rf -- "$work_dir"
+        write_status DEFERRED_AI_ACTIVATION "$sha" "$sha" "AI review lane waiting/partial; previous snapshot kept; retry next hour"
+        return 0
+      fi
+      reason="$(validation_reason "$work_dir/ai.log")"
+    else
+      reason="$(validation_reason "$work_dir/validate.log")"
     fi
-    reason="$(validation_reason "$work_dir/validate.log")"
     sleep 60
   done
   rm -rf -- "$work_dir"
@@ -339,7 +364,14 @@ if ! env TARGET_SHA="$main_sha" REPOSITORY_URL="$REPOSITORY_URL" PAPER_FORWARD_R
   exit 1
 fi
 
-if ! env TARGET_SHA="$main_sha" bash "$work/activate-ai-research.sh" activate > "$work/ai.log" 2>&1; then
+ai_rc=0
+env TARGET_SHA="$main_sha" bash "$work/activate-ai-research.sh" activate > "$work/ai.log" 2>&1 || ai_rc=$?
+if (( ai_rc != 0 )); then
+  if ai_activation_deferred "$work/ai.log"; then
+    # 대기/부분 상태는 실패가 아니다: 이전 스냅샷은 그대로 두고 다음 시간에 다시 시도한다.
+    write_status DEFERRED_AI_ACTIVATION "$main_sha" "$main_sha" "AI review lane waiting/partial; AI schedules on previous snapshot; retry next hour"
+    exit 0
+  fi
   record_failure "$main_sha" ai-activation
   tail -20 "$work/ai.log" >&2 || true
   write_status AI_ACTIVATION_FAILED "$main_sha" "$main_sha" "AI schedules rolled back to the previous runtime snapshot"
