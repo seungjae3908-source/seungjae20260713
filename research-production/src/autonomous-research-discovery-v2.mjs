@@ -405,7 +405,7 @@ function parseRuleExtraction(answer, sourceText, lane = RESEARCH_LANES_V2[0]) {
   });
 }
 
-function discoveryPrompt(directive, priorSourceIds = [], failedSources = [], catalog = []) {
+function discoveryPrompt(directive, priorSourceIds = [], failedSources = [], catalog = [], options = {}) {
   return [
     'ROLE: AUTONOMOUS_PUBLIC_STRATEGY_SOURCE_DISCOVERY_V2',
     `directiveDigest=${directive.directiveDigest}`,
@@ -424,6 +424,9 @@ function discoveryPrompt(directive, priorSourceIds = [], failedSources = [], cat
     BREVITY_RULE,
     'Return exactly this JSON and nothing else. Copy every sentence verbatim; replace only the <...> placeholders:',
     answerTemplate(DISCOVERY_FIXED_TEXT_V2.planSummary, ['REPOSITORY=<https://github.com/owner/repo>', 'BRANCH=<branch>', 'SOURCE_PATH=<path>', 'LICENSE_PATH=<path>']),
+    ...(options?.rejectedRetry === true && catalog.length
+      ? ['RETRY: the previous pick in this run was rejected (already used or previously rejected). Do not reuse any rejectedSources entry. You must copy one of the verified sources listed below, character for character.']
+      : []),
     ...(catalog.length
       ? ['You MUST choose exactly one of these verified sources and copy its REPOSITORY, BRANCH, SOURCE_PATH and LICENSE_PATH exactly:',
         ...catalog.map((entry) => `- REPOSITORY=${entry.repository} | BRANCH=${entry.branch} | SOURCE_PATH=${entry.sourcePath} | LICENSE_PATH=${entry.licensePath}`)]
@@ -837,6 +840,17 @@ export function isSourceSpecificReasonV2(reason) {
   return /(?:PUBLIC_SOURCE_HTTP_|NON_STRATEGY|FORBIDDEN_AI_AUTHORITY|LOCATOR|DUPLICATE_TAG)/u.test(String(reason ?? ''));
 }
 
+// The model picked a source that was already used, already rejected, or is not
+// in the verified catalog. That is a selection miss, not a verdict on the
+// source or the directive: retry another pick inside the same run and only
+// wait the short transient window (15m) instead of the 6h semantic backoff.
+// Before 2026-12-22 these reasons fell into the 6h semantic bucket, so one
+// off-catalog pick (VolumeWeightedBreakoutStrategy.py at 00:54Z) blocked all
+// research AI discovery for six hours.
+export function isSelectionGuardReasonV2(reason) {
+  return /^AI_DISCOVERY_SOURCE_(?:PREVIOUSLY_REJECTED|ALREADY_STAGED|NOT_IN_VERIFIED_CATALOG)$/u.test(String(reason ?? ''));
+}
+
 // Sources that already failed for a non-transient reason (wrong file type,
 // unsafe wording, missing locator...) are never proposed or accepted again.
 // A commit-feed 404 recorded under a branch the catalog does not use says
@@ -871,7 +885,7 @@ async function priorFailedSources(root, catalog = []) {
     let row = null;
     try { row = await readJsonOptional(join(directory, name)); } catch { row = null; }
     if (row?.status !== 'AI_DISCOVERY_UNAVAILABLE' || isTransientReason(row?.reason) || isBranchMistake404(row, catalogBranches)
-      || ['AI_DISCOVERY_SOURCE_PREVIOUSLY_REJECTED', 'AI_DISCOVERY_SOURCE_ALREADY_STAGED'].includes(row?.reason)) continue;
+      || isSelectionGuardReasonV2(row?.reason)) continue;
     const repository = String(row?.candidate?.repository ?? '').replace(/\/$/u, '');
     const sourcePath = String(row?.candidate?.sourcePath ?? '');
     if (SAFE_REPOSITORY.test(repository) && SAFE_PATH.test(sourcePath)) failed.add(`${repository}:${sourcePath}`);
@@ -931,7 +945,7 @@ async function priorGithubSourceIds(root) {
 const PROMPT_PRIOR_SOURCE_LIMIT = 60;
 
 function retryAfterForReason(reason, observedAt, retryPolicy = discoveryRetryPolicyV2({})) {
-  const short = isTransientReason(reason) || isSourceSpecificReasonV2(reason);
+  const short = isTransientReason(reason) || isSourceSpecificReasonV2(reason) || isSelectionGuardReasonV2(reason);
   return Date.parse(observedAt) + (short ? retryPolicy.transientMs : retryPolicy.semanticMs);
 }
 
@@ -1002,7 +1016,7 @@ export async function runAutonomousResearchDiscoveryV2({
   // (e.g. FETCH_FAILED before network errors were classified).
   const retryPolicy = discoveryRetryPolicyV2(env);
   const retryDelaysMs = Array.isArray(providerRetryDelaysMs) ? providerRetryDelaysMs : retryPolicy.providerRetryDelaysMs;
-  const priorRetryAt = isSourceSpecificReasonV2(prior?.reason) || isTransientReason(prior?.reason)
+  const priorRetryAt = isSourceSpecificReasonV2(prior?.reason) || isTransientReason(prior?.reason) || isSelectionGuardReasonV2(prior?.reason)
     ? Math.min(Number(prior?.retryAfterAt) || 0, Date.parse(prior?.observedAt ?? '') + retryPolicy.transientMs)
     : Number(prior?.retryAfterAt);
   if (prior?.directiveDigest === directive.directiveDigest && priorRetryAt > Date.parse(observedAt)) {
@@ -1029,11 +1043,12 @@ export async function runAutonomousResearchDiscoveryV2({
     }
   };
   const fetches = { attempted: 0, succeeded: 0, failed: 0 };
-  const catalog = untriedCatalog(Array.isArray(verifiedSourceCatalog) ? verifiedSourceCatalog : [], priorSourceIds, failedSources);
+  let catalog = untriedCatalog(Array.isArray(verifiedSourceCatalog) ? verifiedSourceCatalog : [], priorSourceIds, failedSources);
   let candidate = null;
   try {
     calls.attempted += 1;
-    const planned = await invokeWithRetry({ policy, prompt: discoveryPrompt(directive, priorSourceIds, failedSources, rotateCatalogWindowV2(catalog, (await discoveryAttemptCount(root)) + Math.floor(Date.parse(observedAt) / 600_000))), fetchImpl, timeoutMs: REQUEST_TIMEOUT_MS });
+    const windowOffset = (await discoveryAttemptCount(root)) + Math.floor(Date.parse(observedAt) / 600_000) + (sourceAttempt - 1);
+    const planned = await invokeWithRetry({ policy, prompt: discoveryPrompt(directive, priorSourceIds, failedSources, rotateCatalogWindowV2(catalog, windowOffset), { rejectedRetry: sourceAttempt > 1 }), fetchImpl, timeoutMs: REQUEST_TIMEOUT_MS });
     calls.succeeded += 1;
     if (planned?.provider !== policy.provider || planned?.model !== policy.model) throw new Error('AI_DISCOVERY_PROVIDER_IDENTITY_MISMATCH');
     const plan = pinKnownRepositoryBranchV2(parseSourcePlan(planned.answer), Array.isArray(verifiedSourceCatalog) ? verifiedSourceCatalog : []);
@@ -1146,15 +1161,18 @@ export async function runAutonomousResearchDiscoveryV2({
     // Selection/duplicate guards are not evidence that the public source itself is bad.
     // Temporarily suppress that pick for this run and ask the model for another catalog entry;
     // do not persist these guard outcomes as a permanent source blacklist.
-    const selectionOnlyReason = reason === 'AI_DISCOVERY_SOURCE_ALREADY_STAGED';
+    const selectionOnlyReason = isSelectionGuardReasonV2(reason);
     if (sourceAttempt < retryPolicy.sourceAttempts && selectionOnlyReason && calls.failed === 0 && sourceKey) {
       failedSources = Object.freeze([...new Set([...failedSources, sourceKey])].sort().slice(-40));
+      // The rejected pick must not stay in the offered window for the retry.
+      catalog = untriedCatalog(Array.isArray(verifiedSourceCatalog) ? verifiedSourceCatalog : [], priorSourceIds, failedSources);
       continue;
     }
     if (sourceAttempt < retryPolicy.sourceAttempts && isSourceSpecificReasonV2(reason) && calls.failed === 0 && sourceKey) {
       // Only this source failed and the provider answered; remember it and ask
       // for a different one now. The failed record above stays on disk.
       failedSources = Object.freeze([...new Set([...failedSources, sourceKey])].sort().slice(-40));
+      catalog = untriedCatalog(Array.isArray(verifiedSourceCatalog) ? verifiedSourceCatalog : [], priorSourceIds, failedSources);
       continue;
     }
     return result;
