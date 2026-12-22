@@ -212,6 +212,15 @@ ai_activation_deferred() {
   return 1
 }
 
+# 무료 AI(Gemini/Groq) 일일 한도 소진으로 격리 검증의 AI 단계가 실패한 것은
+# 릴리스 결함이 아니다. 6시간 실패 페널티와 실패 알림 없이 다음 시간에 다시 시도한다.
+ai_quota_deferred() {
+  local log="$1"
+  [[ -f "$log" ]] || return 1
+  grep -Eq 'ISOLATED_TRANSITION_(NATURAL_CYCLE|AI_REVIEW)_NOT_PROVEN:[A-Z0-9_:]*(FREE_AI_RATE_LIMITED|FREE_AI_PROVIDER_UNAVAILABLE|FREE_AI_TIMEOUT)|WAITING_FOR_FREE_AI|RESOURCE_EXHAUSTED' "$log" && return 0
+  return 1
+}
+
 # Self-heal: a release cutover leaves AI schedules off until AI activation
 # succeeds. If they are off for the running release, validate it in isolation
 # and turn them back on without any release change.
@@ -249,6 +258,11 @@ restore_ai_for_current() {
       fi
       reason="$(validation_reason "$work_dir/ai.log")"
     else
+      if ai_quota_deferred "$work_dir/validate.log"; then
+        rm -rf -- "$work_dir"
+        write_status DEFERRED_AI_QUOTA "$sha" "$sha" "free AI quota limited; retry next hour; previous snapshot kept"
+        return 0
+      fi
       reason="$(validation_reason "$work_dir/validate.log")"
     fi
     sleep 60
@@ -336,6 +350,10 @@ for attempt in $(seq 1 "$VALIDATION_ATTEMPTS"); do
     break
   fi
   reason="$(validation_reason "$work/validate-$attempt.log")"
+  if ai_quota_deferred "$work/validate-$attempt.log"; then
+    write_status DEFERRED_AI_QUOTA "$main_sha" "$current_sha" "free AI quota limited; retry next hour; running release unchanged"
+    exit 0
+  fi
   echo "SELF_UPDATE_VALIDATION_ATTEMPT_FAILED:$attempt:${reason:-unknown}" >&2
   sleep 60
 done

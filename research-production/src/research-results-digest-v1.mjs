@@ -49,6 +49,7 @@ const SELF_UPDATE_KO = Object.freeze({
   AI_ACTIVATION_FAILED: 'AI 일정 전환 실패', WAITING_AFTER_FAILURE: '최근 실패, 나중에 재시도',
   DEFERRED_MANUAL_ACTIVATION: '수동 활성화 중이라 미룸', DEFERRED_RESEARCH_BUSY: '연구 작업 중이라 다음 시간에 재시도',
   DEFERRED_AI_ACTIVATION: 'AI 레인 대기 중이라 다음 시간에 재시도',
+  DEFERRED_AI_QUOTA: '무료 AI 한도 대기 중이라 다음 시간에 재시도',
   RESTORING_AI: 'AI 일정 복구 중', AI_RESTORED: 'AI 일정 복구 완료',
   AI_RESTORE_FAILED: 'AI 일정 복구 실패', MAIN_UNREADABLE: 'main 확인 실패', NO_CURRENT_RELEASE: '현재 버전 없음',
 });
