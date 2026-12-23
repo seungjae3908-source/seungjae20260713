@@ -1120,3 +1120,49 @@ test('regression: attempted-source history is complete, not the lexicographicall
   assert.ok(prior.includes(ids[0]), 'the alphabetically first source is still known');
 });
 }
+
+test('무료 모델이 이미 거절된 소스를 반복 제안하면 미시도 카탈로그 소스로 대체해 그 틱을 살린다', async (t) => {
+  // 2026-12-23 운영 재현: Gemini flash-lite 가 거절된 VolumeWeightedBreakout 소스를
+  // 24회 연속 제안해 AI_DISCOVERY_SOURCE_PREVIOUSLY_REJECTED 로 틱이 전부 실패,
+  // discovery 가 멈추고 closed-loop(전략 검증 루프)가 9시간 갱신되지 않았다.
+  const root = await fixture(t);
+  await runAutonomousResearchClosedLoopV1({ stateRoot: root, researchCodeSha: SHA, now: () => AT });
+  const repository = 'https://github.com/example/public-strategies';
+  const rejectedPath = 'strategies/Rejected.py';
+  const freshPath = 'strategies/ParticipationBreakout.py';
+  await mkdir(join(root, 'autonomous-research', 'discovery'), { recursive: true });
+  await writeFile(join(root, 'autonomous-research', 'discovery', 'prior-rejected.json'), JSON.stringify({
+    contract: 'autonomous-research-discovery/v2',
+    status: 'AI_DISCOVERY_UNAVAILABLE',
+    reason: 'ENTRY_LOCATOR_NOT_FOUND_IN_SOURCE',
+    observedAt: '2026-12-22T10:00:00.000Z',
+    candidate: { repository, branch: 'main', sourcePath: rejectedPath, licensePath: 'LICENSE' },
+    actualSourceFetches: { attempted: 3, succeeded: 1, failed: 0 },
+  }));
+  // 2026-12-23 운영처럼 같은 거절 소스를 두 번 더 반복 제안한 기록.
+  for (const name of ['repeat-1.rejected.json', 'repeat-2.rejected.json']) {
+    await writeFile(join(root, 'autonomous-research', 'discovery', name), JSON.stringify({
+      contract: 'autonomous-research-discovery/v2',
+      status: 'AI_DISCOVERY_UNAVAILABLE',
+      reason: 'AI_DISCOVERY_SOURCE_PREVIOUSLY_REJECTED',
+      observedAt: '2026-12-22T11:00:00.000Z',
+      candidate: { repository, branch: 'main', sourcePath: rejectedPath, licensePath: 'LICENSE' },
+      actualSourceFetches: { attempted: 0, succeeded: 0, failed: 0 },
+    }));
+  }
+  const rejectedPlan = aiAnswer({ summary: '거절된 소스 반복 제안',
+    findings: [`REPOSITORY=${repository}`, 'BRANCH=main'],
+    requiredEvidence: [`SOURCE_PATH=${rejectedPath}`, 'LICENSE_PATH=LICENSE'] });
+  let calls = 0;
+  const result = await runAutonomousResearchDiscoveryV2({
+    verifiedSourceCatalog: [
+      { repository, branch: 'main', licensePath: 'LICENSE', sourcePath: rejectedPath },
+      { repository, branch: 'main', licensePath: 'LICENSE', sourcePath: freshPath },
+    ],
+    stateRoot: root, researchCodeSha: SHA, env: { ...env(), RESEARCH_AI_DISCOVERY_SOURCE_ATTEMPTS: '1' }, now: () => AT,
+    invoke: async ({ policy }) => ({ provider: policy.provider, model: policy.model, answer: ++calls === 1 ? rejectedPlan : extractionAnswer }),
+    fetchImpl: sourceFetch(), datasetLoader, researchLanes: [RESEARCH_LANES_V2[0]],
+  });
+  assert.equal(result.status, 'DOSSIER_STAGED', JSON.stringify(result));
+  assert.equal(result.candidate.sourcePath, freshPath);
+});

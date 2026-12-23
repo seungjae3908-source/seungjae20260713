@@ -879,6 +879,27 @@ async function priorFailedSources(root, catalog = []) {
   return Object.freeze([...failed].sort().slice(-40));
 }
 
+// 같은 거절 소스를 무료 모델이 계속 반복 제안하는 경우를 센다(2026-12-23 운영:
+// 거절된 저장소를 24회 연속 제안해 그 틱이 전부 PREVIOUSLY_REJECTED로 실패했다).
+async function priorRejectionCounts(root) {
+  const directory = join(root, 'autonomous-research', 'discovery');
+  let names = [];
+  try { names = (await readdir(directory)).filter((name) => /^[A-Za-z0-9_.-]{1,200}\.json$/u.test(name)).sort().slice(-MAX_FAILED_SOURCE_FILES); }
+  catch (error) { if (error?.code !== 'ENOENT') throw error; }
+  const counts = new Map();
+  for (const name of names) {
+    let row = null;
+    try { row = await readJsonOptional(join(directory, name)); } catch { row = null; }
+    if (row?.status !== 'AI_DISCOVERY_UNAVAILABLE' || row?.reason !== 'AI_DISCOVERY_SOURCE_PREVIOUSLY_REJECTED') continue;
+    const repository = String(row?.candidate?.repository ?? '').replace(/\/$/u, '');
+    const sourcePath = String(row?.candidate?.sourcePath ?? '');
+    if (!SAFE_REPOSITORY.test(repository) || !SAFE_PATH.test(sourcePath)) continue;
+    const key = `${repository}:${sourcePath}`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return counts;
+}
+
 // The free model names the branch itself when the verified catalog window is
 // exhausted, and on 2026-10-19/20 it answered BRANCH=master for a repository
 // whose branch is main, so the commit feed returned PUBLIC_SOURCE_HTTP_404.
@@ -1012,6 +1033,7 @@ export async function runAutonomousResearchDiscoveryV2({
 
   const priorSourceIds = await priorGithubSourceIds(root);
   let failedSources = await priorFailedSources(root, Array.isArray(verifiedSourceCatalog) ? verifiedSourceCatalog : []);
+  const rejectionCounts = await priorRejectionCounts(root);
   const lane = await selectResearchLane(root, activeLanes(researchLanes, env));
   for (let sourceAttempt = 1; ; sourceAttempt += 1) {
   const calls = { attempted: 0, succeeded: 0, failed: 0, retried: 0 };
@@ -1036,7 +1058,27 @@ export async function runAutonomousResearchDiscoveryV2({
     const planned = await invokeWithRetry({ policy, prompt: discoveryPrompt(directive, priorSourceIds, failedSources, rotateCatalogWindowV2(catalog, (await discoveryAttemptCount(root)) + Math.floor(Date.parse(observedAt) / 600_000))), fetchImpl, timeoutMs: REQUEST_TIMEOUT_MS });
     calls.succeeded += 1;
     if (planned?.provider !== policy.provider || planned?.model !== policy.model) throw new Error('AI_DISCOVERY_PROVIDER_IDENTITY_MISMATCH');
-    const plan = pinKnownRepositoryBranchV2(parseSourcePlan(planned.answer), Array.isArray(verifiedSourceCatalog) ? verifiedSourceCatalog : []);
+    let plan = pinKnownRepositoryBranchV2(parseSourcePlan(planned.answer), Array.isArray(verifiedSourceCatalog) ? verifiedSourceCatalog : []);
+    // 무료 모델이 이미 거절된 소스를 두 번 이상 다시 골랐다면(3번째 제안) 같은 거절을
+    // 반복하지 않고, 검증된 카탈로그에 남은 미시도 소스를 결정적으로 이어서 시도한다.
+    // 카탈로그가 비어 있거나 처음 거절된 경우는 기존처럼 fail-closed 로 거절한다.
+    if (failedSources.includes(`${plan.repository}:${plan.sourcePath}`)
+      && catalog.length > 0 && (rejectionCounts.get(`${plan.repository}:${plan.sourcePath}`) ?? 0) >= 2) {
+      const fallback = catalog[(sourceAttempt - 1) % catalog.length];
+      const match = SAFE_REPOSITORY.exec(String(fallback.repository ?? ''));
+      plan = Object.freeze({
+        repository: String(fallback.repository).replace(/\/$/u, ''),
+        owner: match ? match[1] : '',
+        repo: match ? match[2] : '',
+        branch: fallback.branch,
+        sourcePath: fallback.sourcePath,
+        licensePath: fallback.licensePath,
+        proposedStrategyId: `CatalogFallback${sourceAttempt}`,
+        proposal: 'verified catalog fallback after repeated rejected model pick',
+        intendedRegime: null,
+        independenceRationale: null,
+      });
+    }
     candidate = { repository: plan.repository, branch: plan.branch, sourcePath: plan.sourcePath, licensePath: plan.licensePath,
       strategyId: plan.proposedStrategyId, family: null, templateId: null, sourceRevision: null, sourceSha256: null,
       researchLane: lane.id, ...(plan.branchCorrectedFrom ? { branchCorrectedFrom: plan.branchCorrectedFrom } : {}) };
