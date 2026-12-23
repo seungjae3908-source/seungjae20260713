@@ -11005,6 +11005,8 @@ var BITGET_BASE_URL2 = "https://api.bitget.com";
 var FUTURES_LANE = FORWARD_OBSERVER_LANES.find((lane) => lane.market === "CRYPTO_FUTURES");
 var NATURAL_CYCLE_MAX_SIZING_ITERATIONS = 8;
 var NATURAL_CYCLE_EVIDENCE_MAXIMUM_AGE_MS = 3e4;
+var NATURAL_CYCLE_EXECUTION_OBSERVATION_ATTEMPTS = 3;
+var NATURAL_CYCLE_EXECUTION_OBSERVATION_RETRY_DELAY_MS = 400;
 function exactSha8(value) {
   return typeof value === "string" && /^[0-9a-f]{40}$/u.test(value);
 }
@@ -11615,7 +11617,7 @@ function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
             observedAtMs: nowMs,
             maximumAgeMs: NATURAL_CYCLE_EVIDENCE_MAXIMUM_AGE_MS
           });
-          const latencyCollection = await collectAuthoritativePaperLatencyCostEvidence({
+          const collectLatencyEvidence = () => collectAuthoritativePaperLatencyCostEvidence({
             market: "CRYPTO_FUTURES",
             symbol,
             researchCodeSha: normalizedSha,
@@ -11640,6 +11642,33 @@ function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
             maximumRequestDurationMs: NATURAL_CYCLE_EVIDENCE_MAXIMUM_AGE_MS,
             maximumPostObservationAttempts: 3
           });
+          let latencyCollection = null;
+          let latencyError = null;
+          for (let attempt = 0; attempt < NATURAL_CYCLE_EXECUTION_OBSERVATION_ATTEMPTS; attempt += 1) {
+            try {
+              latencyCollection = await collectLatencyEvidence();
+              latencyError = null;
+              if (latencyCollection?.requestResult != null) break;
+            } catch (error) {
+              latencyError = error;
+              latencyCollection = null;
+            }
+            const exhausted = attempt === NATURAL_CYCLE_EXECUTION_OBSERVATION_ATTEMPTS - 1;
+            traceNatural(exhausted ? "EXECUTION_OBSERVATION_RETRY_EXHAUSTED" : "EXECUTION_OBSERVATION_RETRY", {
+              iteration,
+              attempt,
+              probeQuantity,
+              latencyStatus: latencyCollection?.latency?.status ?? null,
+              message: latencyError instanceof Error ? latencyError.message.slice(0, 200) : latencyError == null ? null : String(latencyError).slice(0, 200)
+            });
+            if (exhausted) break;
+            await new Promise((resolve) => setTimeout(resolve, NATURAL_CYCLE_EXECUTION_OBSERVATION_RETRY_DELAY_MS));
+          }
+          if (latencyError != null) throw latencyError;
+          if (latencyCollection == null) {
+            traceNatural("EXECUTION_INPUT_MISSING", { iteration, probeQuantity });
+            return partial;
+          }
           nowMs = dependencies.now();
           const executionInput = latencyCollection.requestResult;
           if (!executionInput) {

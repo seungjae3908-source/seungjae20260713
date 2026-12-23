@@ -68,6 +68,9 @@ const BITGET_BASE_URL = 'https://api.bitget.com';
 const FUTURES_LANE = FORWARD_OBSERVER_LANES.find((lane) => lane.market === 'CRYPTO_FUTURES');
 const NATURAL_CYCLE_MAX_SIZING_ITERATIONS = 8;
 const NATURAL_CYCLE_EVIDENCE_MAXIMUM_AGE_MS = 30_000;
+/** 일시적 공개 L2 깊이 부족(체결 관측 실패)에 대한 유한 재시도 횟수. */
+const NATURAL_CYCLE_EXECUTION_OBSERVATION_ATTEMPTS = 3;
+const NATURAL_CYCLE_EXECUTION_OBSERVATION_RETRY_DELAY_MS = 400;
 
 type EvidenceContext = Readonly<{
   card: unknown;
@@ -942,7 +945,7 @@ export function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
             observedAtMs: nowMs,
             maximumAgeMs: NATURAL_CYCLE_EVIDENCE_MAXIMUM_AGE_MS,
           });
-          const latencyCollection = await collectAuthoritativePaperLatencyCostEvidence({
+          const collectLatencyEvidence = () => collectAuthoritativePaperLatencyCostEvidence({
             market: 'CRYPTO_FUTURES',
             symbol,
             researchCodeSha: normalizedSha,
@@ -967,6 +970,39 @@ export function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
             maximumRequestDurationMs: NATURAL_CYCLE_EVIDENCE_MAXIMUM_AGE_MS,
             maximumPostObservationAttempts: 3,
           });
+          // 공개 L2 호가가 순간적으로 얇으면 같은 수량의 체결 관측이
+          // AUTHORITATIVE_EXECUTION_OBSERVATION_DATA_UNAVAILABLE로 실패해 카드
+          // 전체가 증거 결측이 된다(실측 2026-12-24: 같은 종목이 다음 시도에서
+          // 정상 완료). 수량·정책은 그대로 두고 요청-브래킷 계측만 유한 재시도한다.
+          let latencyCollection: Awaited<ReturnType<typeof collectLatencyEvidence>> | null = null;
+          let latencyError: unknown = null;
+          for (let attempt = 0; attempt < NATURAL_CYCLE_EXECUTION_OBSERVATION_ATTEMPTS; attempt += 1) {
+            try {
+              latencyCollection = await collectLatencyEvidence();
+              latencyError = null;
+              if (latencyCollection?.requestResult != null) break;
+            } catch (error) {
+              latencyError = error;
+              latencyCollection = null;
+            }
+            const exhausted = attempt === NATURAL_CYCLE_EXECUTION_OBSERVATION_ATTEMPTS - 1;
+            traceNatural(exhausted ? 'EXECUTION_OBSERVATION_RETRY_EXHAUSTED' : 'EXECUTION_OBSERVATION_RETRY', {
+              iteration,
+              attempt,
+              probeQuantity,
+              latencyStatus: latencyCollection?.latency?.status ?? null,
+              message: latencyError instanceof Error
+                ? latencyError.message.slice(0, 200)
+                : (latencyError == null ? null : String(latencyError).slice(0, 200)),
+            });
+            if (exhausted) break;
+            await new Promise((resolve) => setTimeout(resolve, NATURAL_CYCLE_EXECUTION_OBSERVATION_RETRY_DELAY_MS));
+          }
+          if (latencyError != null) throw latencyError;
+          if (latencyCollection == null) {
+            traceNatural('EXECUTION_INPUT_MISSING', { iteration, probeQuantity });
+            return partial;
+          }
           nowMs = dependencies.now();
           const executionInput = latencyCollection.requestResult;
           if (!executionInput) {
