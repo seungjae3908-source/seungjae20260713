@@ -34,27 +34,30 @@ export function PixelPanel({
       {title ? (
         <header
           style={{
-            display: 'grid',
-            gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)',
+            position: 'relative',
+            display: 'flex',
             alignItems: 'center',
+            justifyContent: 'space-between',
             gap: 8,
-            padding: '5px 8px',
+            padding: '3px 6px',
             borderBottom: `1px solid ${PIXEL.line}`,
-            background: PIXEL.shell,
+            background: PIXEL.panel,
             fontFamily: PIXEL_MONO,
-            fontSize: 11,
+            fontSize: 12,
             letterSpacing: '0.06em',
             color: PIXEL.gold,
+            minWidth: 0,
           }}
         >
-          <span aria-hidden="true" style={{ color: PIXEL.goldDim, justifySelf: 'start' }}>◆</span>
-          <span style={{ minWidth: 0, textAlign: 'center', textTransform: 'uppercase' }}>{title}</span>
+          <span aria-hidden="true" style={{ color: PIXEL.goldDim, flexShrink: 0 }}>◆</span>
+          {/* 제목은 헤더 정중앙(절대 배치), 우측 날짜/칩은 오른쪽 끝 고정 — 서로 겹치지 않는다. */}
+          <span style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', maxWidth: '58%', textAlign: 'center', textTransform: 'uppercase', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</span>
           {right ? (
-            <span style={{ justifySelf: 'end', display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 6, color: PIXEL.textMuted }}>{right}</span>
-          ) : <span aria-hidden="true" />}
+            <span style={{ marginLeft: 'auto', flexShrink: 0, display: 'flex', flexWrap: 'nowrap', justifyContent: 'flex-end', gap: 6, color: PIXEL.textMuted, whiteSpace: 'nowrap', minWidth: 0 }}>{right}</span>
+          ) : null}
         </header>
       ) : null}
-      <div style={{ padding: 10, minWidth: 0, ...bodyStyle }}>{children}</div>
+      <div style={{ padding: 2, minWidth: 0, ...bodyStyle }}>{children}</div>
     </section>
   );
 }
@@ -77,6 +80,7 @@ export function PixelButton({
   disabled = false,
   full = false,
   title,
+  'data-testid': dataTestId,
 }: {
   children: ReactNode;
   onClick?: () => void;
@@ -85,6 +89,7 @@ export function PixelButton({
   disabled?: boolean;
   full?: boolean;
   title?: string;
+  'data-testid'?: string;
 }) {
   const colour = TONE_COLOUR[tone];
   return (
@@ -93,11 +98,12 @@ export function PixelButton({
       onClick={onClick}
       disabled={disabled}
       title={title}
+      data-testid={dataTestId}
       style={{
         fontFamily: PIXEL_SANS,
-        fontSize: 13,
+        fontSize: 12,
         lineHeight: 1.2,
-        padding: '8px 14px',
+        padding: '5px 10px',
         width: full ? '100%' : undefined,
         border: `1px solid ${colour.line}`,
         background: colour.bg,
@@ -150,7 +156,6 @@ export function PixelTabs<T extends string>({
   tabs,
   value,
   onChange,
-  size = 'md',
 }: {
   tabs: ReadonlyArray<{ id: T; label: string; badge?: string | null }>;
   value: T;
@@ -171,13 +176,15 @@ export function PixelTabs<T extends string>({
             style={{
               flex: 1,
               minWidth: 0,
-              padding: size === 'lg' ? '12px 6px' : '8px 6px',
+              // 모든 탭(상단 메뉴·4시장 선택)의 칸 크기와 글씨 크기를 같게 통일한다.
+              padding: '6px 6px',
+              minHeight: 32,
               fontFamily: PIXEL_SANS,
-              fontSize: size === 'lg' ? 15 : 13,
-              border: `1px solid ${selected ? PIXEL.gold : PIXEL.line}`,
-              borderBottomColor: selected ? PIXEL.panel : PIXEL.line,
-              marginBottom: selected ? -1 : 0,
-              background: selected ? PIXEL.panel : PIXEL.shell,
+              fontSize: 13,
+              fontWeight: selected ? 800 : 500,
+              // 모든 탭 칸의 배경·테두리 색을 같게 통일한다(선택은 글자색 금색으로만 표시).
+              border: `1px solid ${PIXEL.line}`,
+              background: PIXEL.panel,
               color: selected ? PIXEL.gold : PIXEL.textMuted,
               cursor: 'pointer',
               display: 'flex',

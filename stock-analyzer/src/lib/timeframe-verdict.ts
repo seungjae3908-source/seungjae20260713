@@ -10,7 +10,7 @@
 import type { ChartBoardSummary } from './chart-summary';
 import type { ChartDataStatus } from './chart-display';
 
-export type TimeframeKey = '1m' | '5m' | '15m' | '30m' | '1H' | '4H' | '1D';
+export type TimeframeKey = '1m' | '5m' | '15m' | '30m' | '1H' | '4H' | '1D' | '1W' | '1M';
 
 export const TIMEFRAME_WEIGHTS: Record<TimeframeKey, number> = {
   '1m': 1,
@@ -20,6 +20,8 @@ export const TIMEFRAME_WEIGHTS: Record<TimeframeKey, number> = {
   '1H': 4,
   '4H': 5,
   '1D': 6,
+  '1W': 7,
+  '1M': 8,
 };
 
 export type TimeframeRow = {
@@ -44,11 +46,65 @@ export type TimeframeVerdict = {
   agreementPercent: number;
   tone: 'ok' | 'warn' | 'error' | 'idle';
   note: string;
+  /** 차트 학습 캘리브레이션이 적용된 경우 그 근거 문구(적용 없으면 없음). */
+  calibrationNote?: string | null;
 };
 
+/** 차트 학습 캘리브레이션(서버 /api/grid-auto-trade/learning 의 chartCalibration) — 표시·판정 가중 보정용. */
+export type ChartCalibrationFactor = { value: string; weight: number; action?: string; reason?: string | null };
+export type ChartCalibrationPayload = {
+  dimensions?: Array<{ dimension: string; entries?: ChartCalibrationFactor[] }>;
+} | null | undefined;
+
+/**
+ * 차트 학습 보정 — 1D 추세·RSI 구간이 학습에서 부진(PENALIZE, 가중<1) 또는 우수(BOOST, 가중>1)로
+ * 판정된 요인과 일치하면 종합 판정 점수에 그 가중치를 곱한다. 적용한 보정은 note 에 남긴다.
+ * 캘리브레이션이 없거나 일치하는 보정 요인이 없으면 원래 판정을 그대로 돌려준다.
+ */
+export function applyChartVerdictCalibration(
+  rows: TimeframeRow[],
+  verdict: TimeframeVerdict,
+  calibration: ChartCalibrationPayload,
+): TimeframeVerdict {
+  if (!calibration?.dimensions?.length || verdict.used === 0) return verdict;
+  const daily = rows.find((row) => row.key === '1D')?.summary ?? null;
+  if (!daily) return verdict;
+  const context: Record<string, string | null> = {
+    trend: daily.trend === '상승' ? 'up' : daily.trend === '하락' ? 'down' : null,
+    rsiZone: typeof daily.rsi14 === 'number' && Number.isFinite(daily.rsi14)
+      ? (daily.rsi14 >= 70 ? 'overbought' : daily.rsi14 <= 30 ? 'oversold' : 'neutral')
+      : null,
+  };
+  let weight = 1;
+  const applied: string[] = [];
+  for (const dimension of calibration.dimensions) {
+    const value = context[dimension.dimension];
+    if (!value) continue;
+    const factor = dimension.entries?.find((entry) => entry.value === value);
+    if (!factor || typeof factor.weight !== 'number' || !Number.isFinite(factor.weight) || factor.weight === 1) continue;
+    weight *= factor.weight;
+    applied.push(`${dimension.dimension} ${value} 가중 ${factor.weight}`);
+  }
+  if (!applied.length || weight === 1) return verdict;
+  const score = Math.max(-1, Math.min(1, Math.round(verdict.score * weight * 10000) / 10000));
+  const verdictLabel: TimeframeVerdict['verdict'] = score >= 0.25 ? '상승 우위' : score <= -0.25 ? '하락 우위' : '혼조';
+  const tone: TimeframeVerdict['tone'] = verdictLabel === '상승 우위' ? 'ok' : verdictLabel === '하락 우위' ? 'error' : 'warn';
+  const calibrationNote = `차트 학습 보정 ×${Math.round(weight * 100) / 100}(${applied.join(', ')})`;
+  return {
+    ...verdict,
+    score,
+    verdict: verdictLabel,
+    tone,
+    note: `${verdict.note} · ${calibrationNote}`,
+    calibrationNote,
+  };
+}
+
 export function aggregateTimeframeVerdict(rows: TimeframeRow[]): TimeframeVerdict {
-  const usable = rows.filter((row) => row.summary != null);
-  const total = rows.length;
+  // 종합 판정 범위는 1분~일봉이다. 월봉(1M)은 장기 참고 지표로 화면에만 보여주고 판정 가중에는 넣지 않는다.
+  const base = rows.filter((row) => row.key !== '1M');
+  const usable = base.filter((row) => row.summary != null);
+  const total = base.length;
   if (usable.length === 0) {
     return {
       verdict: '판정 불가',
@@ -81,8 +137,10 @@ export function aggregateTimeframeVerdict(rows: TimeframeRow[]): TimeframeVerdic
   }
   const score = weightSum > 0 ? weighted / weightSum : 0;
   const directional = bullish + bearish;
+  // 합의도는 방향이 있는 봉(상승+하락)만 분모로 쓴다. 중립 봉을 분모에 넣으면
+  // 3개 상승·1개 하락·3개 중립(방향 합의 75%)이 43%로 과소 평가됐다.
   const agreementPercent = directional > 0
-    ? Math.round((Math.max(bullish, bearish) / usable.length) * 100)
+    ? Math.round((Math.max(bullish, bearish) / directional) * 100)
     : 0;
 
   let verdict: TimeframeVerdict['verdict'];
@@ -148,4 +206,6 @@ export const TIMEFRAME_VERDICT_LABELS: Record<TimeframeKey, string> = {
   '1H': '1시간봉',
   '4H': '4시간봉',
   '1D': '일봉',
+  '1W': '주봉',
+  '1M': '월봉',
 };

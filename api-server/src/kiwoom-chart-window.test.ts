@@ -155,10 +155,10 @@ test('KR interactive page budgets are deterministic by interval', () => {
 });
 
 test('KR interactive provider deadline remains below the browser primary endpoint budget', () => {
-  // 브라우저의 국내 주식 1차 엔드포인트 예산은 3.5초(UNIFIED_CHART KR_PRIMARY_STOCK_ENDPOINT_TIMEOUT_MS)다.
-  // 서버 데드라인은 2.5초로 그보다 짧아야 빈 응답 대신 대체 경로 결과가 화면에 도달한다.
+  // 브라우저의 국내 주식 1차 엔드포인트 예산은 6.5초(UNIFIED_CHART KR_PRIMARY_STOCK_ENDPOINT_TIMEOUT_MS)다.
+  // 서버 데드라인은 그보다 짧아야 빈 응답 대신 대체 경로 결과가 화면에 도달한다.
   assert.ok(APP_KR_INTRADAY_DEADLINE_MS > 0);
-  assert.ok(APP_KR_INTRADAY_DEADLINE_MS < 3_500);
+  assert.ok(APP_KR_INTRADAY_DEADLINE_MS < 6_500);
 });
 
 test('caller abort reaches Kiwoom token acquisition before credentials or network work', async () => {
@@ -428,7 +428,7 @@ test('KR 1D whole provider hedge terminates at the existing interactive deadline
     }
     if (url.endsWith('/api/dostk/chart')) {
       chartCalls += 1;
-      return jsonResponse({ return_code: 0, rows: chartRows(1) });
+      return neverSettles;
     }
     if (/query[12]\.finance\.yahoo\.com\/v8\/finance\/chart\/005930\.KS/.test(url)) {
       yahooCalls += 1;
@@ -448,6 +448,7 @@ test('KR 1D whole provider hedge terminates at the existing interactive deadline
     assert.equal(result.candles.length, 0);
     assert.equal(result.fallbackFrom?.provider, 'kiwoom');
     assert.equal(result.fallbackFrom?.reason, 'DEADLINE_REACHED');
+    assert.ok(elapsedMs >= APP_KR_INTRADAY_DEADLINE_MS - 750);
     assert.ok(elapsedMs < APP_KR_INTRADAY_DEADLINE_MS + 750);
   });
 

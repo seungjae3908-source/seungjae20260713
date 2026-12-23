@@ -43,6 +43,7 @@ type ShadowRecord = {
   qualityScore: number;
   htfScore: number;
   targetPct: number | null;
+  stopPct?: number | null;
   minTargetPct: number;
   atrPct?: number | null;
   costBps: number;
@@ -265,18 +266,25 @@ async function actionResolve(dir: string, apiBase: string, token: string | null)
       : Array.isArray(record.features) ? Number(record.features[atrFeatureIndex]) : Number.NaN;
     const atrPct = Number.isFinite(atrRaw) && atrRaw > 0 ? atrRaw : 0;
     const planTarget = record.targetPct != null && record.targetPct > 0 ? record.targetPct : 0;
+    const planStop = record.stopPct != null && Number.isFinite(record.stopPct) && record.stopPct > 0 ? record.stopPct : 0;
     const costTarget = record.minTargetPct > 0 ? record.minTargetPct : 0;
     let targetPct: number;
     let stopPct: number;
     let barrier: 'ATR' | 'COST';
     if (atrPct > 0) {
       barrier = 'ATR';
-      stopPct = Math.max(0.2, Math.round(atrPct * 1.25 * 1000) / 1000);
-      targetPct = Math.max(planTarget, costTarget, Math.round(atrPct * 2.5 * 1000) / 1000, stopPct * 2);
+      // 카드에 표시된 손절(planStop)과 ATR 하한 중 넓은 쪽을 쓴다. 라벨이 카드보다
+      // 좁은 손절(ATR×1.25만)로 평가하면 1~2봉 노이즈에 손절 라벨이 대량 생성돼
+      // 표시된 계획과 통계가 어긋난다.
+      stopPct = Math.max(0.2, Math.round(Math.max(atrPct * 1.25, planStop) * 1000) / 1000);
+      const desired = Math.max(planTarget, costTarget, Math.round(atrPct * 2.5 * 1000) / 1000, stopPct * 2);
+      // 목표는 손절의 최대 3배(3R)로 제한한다. 카드 목표가 비정상적으로 크면(일봉 30% 등)
+      // 시험 지평 안에 닿지 못해 전부 TIMEOUT 으로 왜곡된다.
+      targetPct = Math.min(desired, Math.round(stopPct * 3 * 1000) / 1000);
     } else {
       barrier = 'COST';
       targetPct = Math.max(planTarget, costTarget);
-      stopPct = Math.max(0.2, targetPct / 2);
+      stopPct = Math.max(0.2, planStop, targetPct / 2);
     }
     if (!(targetPct > 0)) continue;
     const settled = settleShadowTrade({
@@ -681,9 +689,11 @@ async function actionCollect(apiBase: string, token: string | null): Promise<Rec
 }
 
 const PIPELINE_STATUS_FILE = 'pipeline-status.json';
+// 주기(collect 30분·resolve 15분)의 3배를 넘으면 지연으로 본다. 2배 미만이면
+// 재부팅·고부하로 한 번 늦어진 것도 잦은 오탐이 된다(2026-12-21 collect 오탐).
 const ACTION_MAX_AGE_MS: Record<string, number> = {
-  collect: 50 * 60_000,
-  resolve: 25 * 60_000,
+  collect: 90 * 60_000,
+  resolve: 45 * 60_000,
   train: 4.5 * 60 * 60_000,
 };
 // 운영 알림은 '거래 신호'가 아님을 문구에 명시한다(B등급 이하 알림 금지 규칙과 별개).

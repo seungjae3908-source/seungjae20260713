@@ -13,6 +13,7 @@ import {
   type MemberAutoTradingPaperHandoffEntry,
 } from '../../../market-prediction-lab/src/member-auto-trading-paper-handoff-v1.js';
 import { selectSignalAdmittedHandoffEntries } from '../../../signal-intelligence-v3/src/auto-trading-handoff-bridge.mjs';
+import { evaluateFourMarketRuleEntryGate } from './four-market-ai-pipeline-gate.service';
 import { getSupabase, hasSupabaseServerKey } from '../lib/supabase';
 import {
   createServiceRoleTradingRepository,
@@ -24,6 +25,7 @@ import { exitSessionDecision } from './member-auto-trading-exit-session.service'
 import { liveConnectionVerificationFresh } from './live-connection-verification.service';
 import { canonicalAiReviewEvidenceValid } from './member-auto-trading-ai-review-evidence.service';
 import { TradeAutomationService } from './trade-automation.service';
+import { shadowHorizonHours } from '../research/signal-quality';
 import { TradeExecutionService, protectedAutomaticPaperCostPolicyV1 } from './trade-execution.service';
 import {
   createServiceRolePaperJournalRepository,
@@ -87,6 +89,7 @@ import {
 import { buildUnifiedTradeJournal } from './unified-trade-journal.service';
 import {
   automaticExitDecision,
+  withPolicyExitLevels,
   buildAutomaticExitPlanInput
 } from './member-auto-trading-exit-plan.service';
 import {
@@ -141,7 +144,9 @@ export function currentLiveMemberAccessMatchesBatch(
 }
 // A READY handoff without entries otherwise has no per-entry freshness clock.
 // Keep a bounded publisher heartbeat even during quiet market periods.
-const MAX_READY_HANDOFF_AGE_MS = 30 * 60_000;
+// 연구 Paper-forward 사이클(1시간) + 발행 지연 여유. 다음 사이클이 갱신하기
+// 전까지 이전 READY 핸드오프를 유지한다.
+const MAX_READY_HANDOFF_AGE_MS = 75 * 60_000;
 // Only a completely fresh Paper automatic ledger may receive a new baseline
 // virtual wallet. Historical FILLED automatic entries need reconciliation,
 // never a silent 500k reset. The status endpoint is read-only.
@@ -423,6 +428,13 @@ export interface MemberAutoTradingBackgroundSource {
   /** Recheck V2 database protections every tick. Missing RPC means FAIL-CLOSED. */
   adminPaperDatabaseGuardReady?(): Promise<boolean>;
   fourMarketPaperDatabaseGuardReady?(): Promise<boolean>;
+  /** Deterministic entry rule gate override (tests inject; production uses the rule gate). */
+  fourMarketEntryRuleGate?(input: {
+    market: 'KR_STOCK' | 'US_STOCK' | 'CRYPTO_SPOT' | 'CRYPTO_FUTURES';
+    symbol: string;
+    direction: 'LONG' | 'SHORT';
+    nowMs?: number;
+  }): Promise<{ allowed: boolean; reason: string }>;
   revalidateLiveAllFourReadiness?(userId: string): Promise<boolean>;
   /** Same proof as the all-four check, limited to the server market scope. */
   revalidateLiveScopedReadiness?(userId: string, scope: readonly AutomaticLiveMarket[]): Promise<boolean>;
@@ -1732,6 +1744,11 @@ function buildPlanInput(
     marginMode,
     reduceOnly: false,
     invalidateAction: 'hold',
+    // 보유 시간 청산: 신호 시간봉 지평과 동일(5m 2h·15m 4h·60m 6h·4H 24h·1D 120h).
+    maxHoldingHours: (() => {
+      const tf = String(entry.identity.timeframe ?? '');
+      return tf ? shadowHorizonHours(tf) : null;
+    })(),
     signalReasons: [
       ...automaticTradingStoredEntryReasons(entry),
       accountMode === 'live' ? 'CANONICAL_LIVE_AUTO_CANDIDATE' : 'CANONICAL_PAPER_HANDOFF',
@@ -2088,14 +2105,22 @@ async function processAutomaticExit(input: {
   }
   const mark = await input.source.readMarketMark(market, input.position.plan.symbol);
   const sizing = automaticEntryExitSizing(input.position.plan);
+  // 환경설정에서 바꾼 익절·손절 값을 기존 보유 포지션에도 반영한다(4시장 공통).
+  const planForExit = withPolicyExitLevels(
+    input.position.plan,
+    input.position.order.averageFillPrice,
+    input.member.policy,
+  );
+  const sizingForExit = automaticEntryExitSizing(planForExit);
   const decide = (currentPrice: number) => automaticExitDecision({
-    plan: input.position.plan,
+    plan: planForExit,
     currentPrice,
     entryFilledQuantity: input.position.order.filledQuantity,
     remainingQuantity: input.position.remainingQuantity,
     completedTargetIndexes: input.position.completedTargetIndexes,
     entryAveragePrice: input.position.order.averageFillPrice,
-    ...sizing,
+    nowMs: input.now.getTime(),
+    ...sizingForExit,
   });
   const initialDecision = decide(mark.price);
   if (!initialDecision) return { status: 'HOLD' as const, privateRequests: 0, orderCreated: false };
@@ -2107,7 +2132,7 @@ async function processAutomaticExit(input: {
   }
 
   let exitInput = buildAutomaticExitPlanInput({
-    entryPlan: input.position.plan,
+    entryPlan: planForExit,
     entryOrder: input.position.order,
     mark,
     fx,
@@ -2738,6 +2763,25 @@ export class MemberAutoTradingBackgroundWorker {
             // 방금 손절/청산이 난 종목만 이번 틱에서 제외한다.
             result.skipped += 1;
             result.exitIsolatedEntries += 1;
+            continue;
+          }
+          // 4시장 공통: 결정적 규칙 게이트(EMA/RSI)가 진입 방향을 확인한 경우에만 진입한다(2026-12-23 AI 제거).
+          try {
+            const rawGateDirection = String(entry.identity.direction);
+            const gateDirection = rawGateDirection === 'SHORT' || rawGateDirection === 'SELL' ? 'SHORT' : 'LONG';
+            const gateFn = this.source.fourMarketEntryRuleGate ?? evaluateFourMarketRuleEntryGate;
+            const gate = await gateFn({
+              market: entry.identity.market,
+              symbol: entry.identity.symbol,
+              direction: gateDirection,
+              nowMs,
+            });
+            if (!gate.allowed) {
+              result.skipped += 1;
+              continue;
+            }
+          } catch {
+            result.skipped += 1;
             continue;
           }
           result.evaluated += 1;

@@ -64,7 +64,7 @@ export function AppSidebar() {
 
   useEffect(() => {
     if (!presentation?.title) return;
-    document.title = `${presentation.title} · Stock AI`;
+    document.title = `${presentation.title} · Trading AI`;
   }, [presentation?.title]);
 
   const sections = SIDEBAR_NAVIGATION
@@ -95,11 +95,11 @@ export function AppSidebar() {
       ) : null}
       <Link
         href="/"
-        aria-label="STOCK AI 홈"
+        aria-label="TRADING AI 홈"
         className="mb-3 flex min-h-10 items-center gap-2.5 rounded-lg px-2 text-[15px] font-bold tracking-[0.02em] text-foreground"
       >
         <span aria-hidden="true" className="block h-7 w-7 rounded-lg bg-brand" />
-        STOCK AI
+        TRADING AI
       </Link>
       {sections.map((section) => {
         const menuId = `sidebar-${section.id}-menu`;

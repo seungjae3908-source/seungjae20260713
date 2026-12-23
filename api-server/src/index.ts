@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import path from 'node:path';
+import { getDefaultAutoSelectFamilyAttemptTimeout, setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 import fs from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -11,11 +12,21 @@ import {
   startUserTelegramDeliveryWorker,
 } from './features/user-broker-telegram/user-broker-telegram.worker';
 import { startPriceAlertMonitor } from './services/notification.service';
+import { startEventLoopLagMonitor } from './lib/event-loop-lag-monitor';
 import { startTradeRecoveryWorker, readTradeRecoveryRuntimeHealth } from './services/trade-recovery-worker.service';
 import { startMarketBoardWarmup } from './services/market-board-warmup.service';
 import { startChartWarmup } from './services/chart-warmup.service';
 import { startCryptoAutoPilot } from './services/crypto-auto-pilot.service';
 import { startFuturesWebGridWorker } from './services/futures-web-grid-runtime.service';
+import { startCryptoLiveArmRenewer } from './services/crypto-live-arm-renew.service';
+
+// Node fetch(undici) 의 happy-eyeballs 자동선택은 기본 250ms 안에 IPv6 시도를 끝내지
+// 못하면 연결을 포기한다. 이 서버에서는 api.telegram.org IPv6 시도가 멈춰 체결 알림이
+// 'fetch failed'(ETIMEDOUT) 로 유실됐다(2026-12-22 확인 — 2500ms 또는 비활성화 시 정상).
+// 프로세스 시작 시 한 번 올려 두어 실행 환경(NODE_OPTIONS)과 무관하게 적용한다.
+if (getDefaultAutoSelectFamilyAttemptTimeout() < 2500) {
+  setDefaultAutoSelectFamilyAttemptTimeout(2500);
+}
 import {
   readMemberAutoTradingBackgroundRuntimeHealth,
   startMemberAutoTradingBackgroundWorker,
@@ -66,8 +77,8 @@ const deployMarkerPath = process.env.DEPLOY_MARKER_PATH?.trim()
 const LEARNING_STATUS_PATH = process.env.SIGNAL_LEARNING_STATUS_PATH?.trim()
   || path.resolve(process.cwd(), 'data', 'ml', 'signal-shadow', 'pipeline-status.json');
 const LEARNING_ACTION_MAX_AGE_MS: Record<string, number> = {
-  collect: 50 * 60_000,
-  resolve: 25 * 60_000,
+  collect: 90 * 60_000,
+  resolve: 45 * 60_000,
   train: 4.5 * 60 * 60_000,
 };
 
@@ -371,6 +382,7 @@ app.listen(
     console.log(
       '[api-server] Kiwoom routes enabled at /api/kiwoom',
     );
+    startEventLoopLagMonitor();
 
     void runPublicForwardPartialFillCalibrationProductionReadback().then((result) => {
       const report = {
@@ -401,6 +413,8 @@ app.listen(
       startMemberAutoTradingBackgroundWorker();
       // 코인선물 거미줄 엔진: 모의는 항상, 실거래는 FUTURES_WEB_GRID_LIVE=true + 선물 실주문 스위치가 모두 켜졌을 때만.
       startFuturesWebGridWorker();
+      // 24/7 자동매매: autoRenew 코인 실거래 무장을 만료 전에 서버가 직접 연장한다(브라우저 닫아도 유지).
+      startCryptoLiveArmRenewer();
       // 대표님 무장(arm)이 살아있는 동안 5분마다 닫힌 캔들 신호로 코인 자동 진입.
       // 무장이 없으면 tick 은 아무 것도 하지 않는다.
       if (process.env.CRYPTO_AUTO_PILOT_ENABLED === 'true') {

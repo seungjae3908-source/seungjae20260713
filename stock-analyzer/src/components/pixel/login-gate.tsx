@@ -20,6 +20,8 @@ const ERROR_TEXT: Record<string, string> = {
   RESET_CODE_EXPIRED: '인증번호가 만료되었습니다. 다시 받아 주세요.',
   PASSWORD_TOO_SHORT: '새 비밀번호는 8자 이상이어야 합니다.',
   TELEGRAM_ROOM_REQUIRED: '이 계정에 등록된 텔레그램 방이 없어 인증번호를 보낼 수 없습니다. 대표에게 문의해 주세요.',
+  RESET_CHANNEL_UNAVAILABLE: '이 계정에 등록된 이메일이나 텔레그램이 없어 인증번호를 보낼 수 없습니다.',
+  RESET_EMAIL_SEND_FAILED: '이메일 발송에 실패했습니다. 잠시 후 다시 시도해 주세요.',
   PASSWORD_RESET_STORAGE_UNAVAILABLE: '지금은 재설정을 처리할 수 없습니다. 잠시 후 다시 시도해 주세요.',
   PASSWORD_UPDATE_FAILED: '비밀번호를 바꾸지 못했습니다. 잠시 후 다시 시도해 주세요.',
   ACCOUNT_LOOKUP_UNAVAILABLE: '계정 확인이 지금은 불가능합니다. 잠시 후 다시 시도해 주세요.',
@@ -101,7 +103,7 @@ export function LoginGate() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ login: login.trim() }),
       });
-      const payload = (await response.json().catch(() => ({}))) as { ok?: boolean; sent?: boolean; channels?: number; error?: string };
+      const payload = (await response.json().catch(() => ({}))) as { ok?: boolean; sent?: boolean; channels?: number; channel?: string; error?: string };
       if (!response.ok) {
         setNote({ kind: 'error', text: errorText(payload.error) });
         return;
@@ -109,8 +111,10 @@ export function LoginGate() {
       setNote({
         kind: 'ok',
         text: payload.sent
-          ? `등록된 텔레그램 방 ${payload.channels ?? 0}곳으로 인증번호를 보냈습니다. 10분 안에 입력해 주세요.`
-          : '보낼 수 있는 텔레그램 방이 없습니다. 대표에게 문의해 주세요.',
+          ? (payload.channel === 'email'
+            ? '등록하신 이메일로 인증번호를 보냈습니다. 10분 안에 입력해 주세요.'
+            : `등록된 텔레그램 방 ${payload.channels ?? 0}곳으로 인증번호를 보냈습니다. 10분 안에 입력해 주세요.`)
+          : '인증번호를 보낼 수 있는 이메일이나 텔레그램이 없습니다.',
       });
     } catch {
       setNote({ kind: 'error', text: '인증번호 요청이 실패했습니다.' });
@@ -202,7 +206,7 @@ export function LoginGate() {
                 data-testid="login-gate-send-code"
                 style={{ flex: 1, minHeight: 34, background: PIXEL.panelAlt, color: PIXEL.text, border: `1px solid ${PIXEL.line}`, fontFamily: PIXEL_SANS, fontSize: 11.5, cursor: 'pointer' }}
               >
-                텔레그램으로 인증번호 받기
+                등록한 이메일로 인증번호 받기
               </button>
             </div>
             <label style={{ display: 'block' }}>

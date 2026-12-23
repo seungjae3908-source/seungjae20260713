@@ -1,0 +1,99 @@
+{
+  "schemaVersion": "public-forward-liquidity-natural-cohort-v4",
+  "contractVersion": "public-forward-liquidity-natural-cohort-contract-v4",
+  "kind": "NATURAL_FORWARD_SAMPLE_TEMPORAL_COHORT",
+  "cohortId": "PUBLIC_FORWARD_LIQUIDITY_NATURAL_10M_COHORT_V4_20261222",
+  "authority": {
+    "approvalStatus": "OWNER_DELEGATED_2026_12_23",
+    "owner": "seungjae3908-source",
+    "decisionIdentity": "OWNER_RECOMMENDATION_1_ACCEPT_EXISTING_FORWARD_NATURAL_SAMPLE_AS_V4_OFFICIAL_INPUT",
+    "recordedAtMs": 1798027200000,
+    "recordedAtUtc": "2026-12-23T12:00:00.000Z",
+    "humanApprovalRequired": true,
+    "predecessorV3CohortEndExclusiveMs": 1793949420000,
+    "predecessorV3ReplayForbidden": true,
+    "note": "기존 v3 1시간 슬롯 코호트(2026-09-24~2026-11-06)는 종료되어 재사용할 수 없다. 대표 위임(추천안 1)에 따라 10분 주기 전방 자연샘플 수집기가 실제로 수집한 FORWARD_NATURAL_SAMPLE 관측만 v4 공인 입력으로 인정한다. 합성/재생/백필/수동 크레딧은 전부 0이다."
+  },
+  "policyCore": {
+    "market": "CRYPTO_FUTURES",
+    "symbol": "BTCUSDT",
+    "sampleClass": "FORWARD_NATURAL_SAMPLE",
+    "storeContract": "research-production-state-root/forward-liquidity-calibration-v1",
+    "sourceCollectorPath": "market-intelligence-sidecar/scripts/run-public-forward-liquidity-calibration.mjs",
+    "sourceDatasetRelativePath": "forward/liquidity-calibration-v1/forward_natural_sample/343ec026cee00a0320a73603090cb7c803d57547/dataset.json",
+    "sourceCollectorCodeSha": "343ec026cee00a0320a73603090cb7c803d57547",
+    "slotCadenceMs": 600000,
+    "cohortStartInclusiveMs": 1797980400000,
+    "cohortEndExclusiveMs": 1798034400000,
+    "splits": {
+      "mode": "CONTIGUOUS_CALENDAR_10M_SLOTS",
+      "TRAIN": {
+        "startIndexInclusive": 0,
+        "endIndexInclusive": 35,
+        "expectedSlotN": 36
+      },
+      "VALIDATION": {
+        "startIndexInclusive": 36,
+        "endIndexInclusive": 53,
+        "expectedSlotN": 18
+      },
+      "OOS": {
+        "startIndexInclusive": 54,
+        "endIndexInclusive": 89,
+        "expectedSlotN": 36
+      }
+    },
+    "outcomePolicy": {
+      "outcomeHorizonIdentity": "NATURAL_FORWARD_SAMPLE_POST_EVENT_DRIFT_V4_1000MS",
+      "outcomeHorizonMs": 1000,
+      "referenceTimestampField": "eventTimestampMs",
+      "targetTimestampFormula": "eventTimestampMs + outcomeHorizonMs",
+      "outcomeSelectionPolicy": "FIRST_PUBLIC_POST_EVENT_DRIFT_AT_OR_AFTER_HORIZON",
+      "outcomeField": "subsequentPublicPriceDrift",
+      "uniqueEarliestCandidateRequired": true,
+      "genuinePublicForwardOnly": true,
+      "causalMarketImpactClaimAllowed": false,
+      "outcomeExecutionCostEligible": false
+    },
+    "calibrationPolicy": {
+      "estimatorIdentity": "NATURAL_FORWARD_SAMPLE_MEDIAN_RESIDUAL_DRIFT_V4",
+      "methodologyVersion": "natural-forward-residual-liquidity-impact-v4",
+      "methodologyIdentity": "natural-forward-residual-liquidity-impact-methodology-v4",
+      "parameterSchemaIdentity": "natural-forward-residual-impact-parameter-schema-v4",
+      "impactFormula": "MAX_ZERO_SIDE_SIGNED_POST_EVENT_MID_DRIFT_BPS_MINUS_SIDE_SIGNED_VISIBLE_BOOK_WALK_BPS",
+      "spreadExcludedByMidReference": true,
+      "visibleBookWalkSubtracted": true,
+      "partialFillExcluded": true,
+      "oosToleranceRelative": 0.5,
+      "oosToleranceAbsoluteBps": 0.5,
+      "minimumOosSampleN": 20,
+      "unit": "PERCENT_AND_BPS_PERCENT_TIMES_100"
+    },
+    "partialFillPolicy": {
+      "estimatorIdentity": "NATURAL_FORWARD_SAMPLE_FULL_VISIBLE_FILL_AUDIT_V4",
+      "methodologyVersion": "natural-forward-partial-fill-audit-v4",
+      "minimumOosSampleN": 20,
+      "measuredZeroRequirement": "EVERY_PUBLIC_FORWARD_OBSERVATION_FILLED_WITHIN_VISIBLE_DEPTH",
+      "zeroEvidenceReason": "ALL_PUBLIC_FORWARD_NATURAL_OBSERVATIONS_FULLY_FILLED_WITHIN_VISIBLE_DEPTH_V4"
+    },
+    "scopes": {
+      "quantityNotionalBucketIdentity": "natural-notional-usdt-v4",
+      "volatilityRegimeIdentity": "natural-volatility-regime-v4",
+      "liquidityRegimeIdentity": "natural-liquidity-regime-v4"
+    },
+    "credits": {
+      "prospectiveNaturalCredit": 1,
+      "historicalBackfillCredit": 0,
+      "replayCredit": 0,
+      "syntheticCredit": 0,
+      "manualCredit": 0
+    },
+    "authorityBoundary": {
+      "executionAuthority": "NONE",
+      "privateApiAllowed": false,
+      "liveTrading": false,
+      "orderSubmissionAllowed": false,
+      "fullCostReady": false
+    }
+  }
+}

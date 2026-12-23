@@ -6,6 +6,7 @@
  *  - 학습 때 쓴 임계값(그 모델 OOS 확률의 95분위)을 넘는 종목만 후보로 남긴다.
  *  - 모델이 없거나 캔들이 부족하면 0건으로 두고 사유를 적는다(억지 후보 금지).
  */
+import { candleTimeMs } from '../research/candle-time-parse';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -92,9 +93,7 @@ function normalizeCandles(payload: unknown): Candle[] {
   for (const raw of rows) {
     const row = raw as Record<string, unknown>;
     const stamp = row.time ?? row.ts ?? row.candleTime ?? row.openTime ?? row.timestamp;
-    const ms = typeof stamp === 'number'
-      ? (stamp < 1e12 ? stamp * 1000 : stamp)
-      : typeof stamp === 'string' ? Date.parse(stamp) : Number.NaN;
+    const ms = candleTimeMs(stamp);
     const open = Number(row.open); const high = Number(row.high);
     const low = Number(row.low); const close = Number(row.close);
     const volume = Number(row.volume ?? row.baseVolume ?? 0);

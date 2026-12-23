@@ -16,6 +16,34 @@
 
 export type WebGridSide = 'long' | 'short';
 export type WebGridMode = 'paper' | 'live';
+/**
+ * 그리드 유형 — AI가 확인한 추세에 따라 선택한다.
+ *  - up(상승형): 상승추세 확인 → 롱 그리드(하락 시 분할 매수)
+ *  - sideways(횡보형): 박스권 확인 → 현재가 위치 기준 방향 그리드
+ *  - down(하락형): 하락추세 확인 → 숏 그리드(반등 시 분할 매도)
+ */
+export type WebGridType = 'up' | 'sideways' | 'down';
+
+export function normalizeGridType(value: unknown): WebGridType | null {
+  if (typeof value !== 'string') return null;
+  const raw = value.trim().toLowerCase();
+  if (raw === 'up' || raw === 'bull' || raw === 'bullish' || raw === 'uptrend' || raw === '상승형' || raw === '상승') return 'up';
+  if (raw === 'down' || raw === 'bear' || raw === 'bearish' || raw === 'downtrend' || raw === '하락형' || raw === '하락') return 'down';
+  if (raw === 'sideways' || raw === 'side' || raw === 'range' || raw === 'flat' || raw === '횡보형' || raw === '횡보') return 'sideways';
+  return null;
+}
+
+export const WEB_GRID_TYPE_LABEL: Record<WebGridType, string> = {
+  up: '상승형',
+  sideways: '횡보형',
+  down: '하락형',
+};
+
+/** 그리드 유형과 방향 일치 검증 — 상승형은 롱, 하락형은 숏만 허용한다. */
+export function gridTypeAllowsSide(gridType: WebGridType | null | undefined, side: WebGridSide): boolean {
+  if (!gridType || gridType === 'sideways') return true;
+  return gridType === 'up' ? side === 'long' : side === 'short';
+}
 
 export type WebGridConfig = {
   symbol: string;
@@ -31,6 +59,8 @@ export type WebGridConfig = {
   addSlotFraction: number;
   /** 추가 칸 최소 간격(분) */
   addIntervalMinutes: number;
+  /** 추가 칸 최소 역방향 변동(직전 체결가 대비 %) — 0 이면 미사용(기존 동작) */
+  minAddStepPct?: number;
   /** 배율 하한/상한 — 10배 고정이면 둘 다 10 */
   leverageMin: number;
   leverageMax: number;
@@ -44,6 +74,10 @@ export type WebGridConfig = {
   tpMarginPct: number;
   /** 증거금 기준 손절(-%) */
   slMarginPct: number;
+  /** 트레일링 스톱 활성화 기준(증거금 수익률 %). 이만큼 이익이 나면 고점 추적을 시작한다. 0 이하면 비활성. */
+  trailArmMarginPct: number;
+  /** 트레일링 스톱 되돌림 한도(증거금 %). 고점에서 이만큼 되돌리면 청산한다. */
+  trailGapMarginPct: number;
   /** 최대 보유 시간(분) */
   maxHoldMinutes: number;
   /** 1회 리스크 = 총자본 × % */
@@ -67,28 +101,42 @@ export type WebGridConfig = {
   signalTtlMinutes: number;
   /** 청산가 추정용 유지증거금률 */
   maintenanceMarginRate: number;
+  /** 거래소 주문 수량 단위(예: ETHUSDT 0.01). 기본 1e-8 */
+  quantityStep?: number;
+  /** 거래소 최소 주문 수량(예: ETHUSDT 0.01). 기본 0 */
+  minQuantity?: number;
 };
 
 export const DEFAULT_WEB_GRID_CONFIG: WebGridConfig = {
   symbol: 'BTCUSDT',
-  capitalUsdt: 100,
+  capitalUsdt: 600,
   maxPositions: 2,
   maxSlots: 4,
   firstSlotFraction: 0.5,
   addSlotFraction: 0.1667,
   addIntervalMinutes: 60,
-  leverageMin: 10,
-  leverageMax: 10,
-  entryAtrMinPct: 0.5,
+  minAddStepPct: 0,
+  // 레버리지는 환경설정 입력값을 따른다(기본 5배 · 10배 고정 정책 제거).
+  leverageMin: 5,
+  leverageMax: 5,
+  // 10배 고정 시절 백테스트 필터(0.5%) 제거 — 5배·설정 배율에서는 AI 추세 확인 신호로 진입한다.
+  entryAtrMinPct: 0,
   atrPctLow: 0.3,
   atrPctHigh: 1.2,
-  tpMarginPct: 40,
-  slMarginPct: 12,
+  // A안: 익절 증거금 +20%(5배 기준 가격 +4%) / 손절 -8%(가격 -1.6%), 손익비 2.5:1
+  tpMarginPct: 20,
+  slMarginPct: 8,
+  // 2026-12-20 실측: 이긴 거래는 2~6시간 추세 보유(+5~17% 증거금), AI 조기청산 패배는 +1~2.5% 증거금까지
+  // 갔다가 되돌림. 고정 익절 대신 고점 추적(1.2% 증거금 도달 시 활성, 고점 대비 1.0% 되돌림 청산)으로 바꾼다.
+  trailArmMarginPct: 1.2,
+  trailGapMarginPct: 1.0,
   maxHoldMinutes: 1440,
   riskPerTradePct: 2,
   dailyLossLimitPct: 6,
   consecutiveLossCooldown: 3,
-  cooldownMinutes: 60,
+  // 24/7 자동매매(대표 지시 2026-12-19): 연속 손실 뒤에도 오래 멈추지 않도록 쿨다운을 10분으로 줄인다.
+  // 일일 손실 한도(dailyLossLimitPct)와 거래소 보호주문은 그대로 유지한다.
+  cooldownMinutes: 10,
   crash24hPct: -5,
   marginBufferPct: 20,
   feeRatePct: 0.06,
@@ -96,11 +144,13 @@ export const DEFAULT_WEB_GRID_CONFIG: WebGridConfig = {
   minOrderUsdt: 5,
   signalTtlMinutes: 15,
   maintenanceMarginRate: 0.005,
+  quantityStep: 0.00000001,
+  minQuantity: 0,
 };
 
 export const WEB_GRID_WARNINGS = Object.freeze([
   '1회 리스크 2% — 10연패 시 약 -18%',
-  '10배 레버리지 — 가격 1.2% 역행 시 손절',
+  '레버리지·운용금액은 환경설정 입력값을 따릅니다',
 ]);
 
 function finite(value: unknown): value is number {
@@ -112,7 +162,18 @@ function round(value: number, digits = 8): number {
   return Math.round(value * factor) / factor;
 }
 
-/** 1회 거래에 필요한 총 증거금 = (자본 × 리스크%) ÷ 손절%. 백테스트: 100×2%÷12% = 16.67 USDT */
+/** 수량을 거래소 주문 단위(step)에 맞춰 내림 정렬한다. 최소 수량 미달이면 null. */
+export function alignGridQuantity(rawQuantity: number, config: Pick<WebGridConfig, 'quantityStep' | 'minQuantity'> = {}): number | null {
+  if (!finite(rawQuantity) || rawQuantity <= 0) return null;
+  const step = finite(config.quantityStep) && config.quantityStep > 0 ? config.quantityStep : 0.00000001;
+  const digits = Math.min(8, Math.max(0, Math.round(-Math.log10(step))));
+  const aligned = round(Math.floor(rawQuantity / step + 1e-9) * step, digits);
+  const minQuantity = finite(config.minQuantity) && config.minQuantity > 0 ? config.minQuantity : 0;
+  if (!finite(aligned) || aligned <= 0 || aligned < minQuantity - 1e-12) return null;
+  return aligned;
+}
+
+/** 1회 거래에 필요한 총 증거금 = (자본 × 리스크%) ÷ 손절%. 예: 600×2%÷8% = 150 USDT */
 export function requiredMarginForTrade(config: WebGridConfig): number {
   if (config.capitalUsdt <= 0 || config.slMarginPct <= 0 || config.riskPerTradePct <= 0) return 0;
   return (config.capitalUsdt * config.riskPerTradePct) / 100 / (config.slMarginPct / 100);
@@ -122,7 +183,11 @@ export function requiredMarginForTrade(config: WebGridConfig): number {
 export function slotMargins(config: WebGridConfig): number[] {
   const total = requiredMarginForTrade(config);
   const slots: number[] = [];
-  slots.push(round(total * config.firstSlotFraction, 8));
+  // 1칸 운용(maxSlots<=1, 물타기 OFF)에서는 추가칸이 없으므로 첫 칸에 필요증거금 전액을 배정한다.
+  // 기존에는 0.5 를 배정해 설정금액의 절반만 운용되고 나머지 절반이 영구히 놀았다
+  // (설정금액을 늘려도 체감 운용 규모가 그만큼 커지지 않던 원인).
+  const firstFraction = config.maxSlots <= 1 ? 1 : config.firstSlotFraction;
+  slots.push(round(total * firstFraction, 8));
   for (let i = 1; i < config.maxSlots; i += 1) slots.push(round(total * config.addSlotFraction, 8));
   return slots;
 }
@@ -149,11 +214,22 @@ export type GridEntry = {
   quantity: number;
 };
 
+export type WebGridLane = 'grid' | 'swing1h';
+
 export type GridPosition = {
   id: string;
   mode: WebGridMode;
   symbol: string;
   side: WebGridSide;
+  /** AI가 확인한 그리드 유형(상승형/횡보형/하락형). 기존 저장 행에는 없을 수 있다. */
+  gridType?: WebGridType | null;
+  /** 진입 레인 — 'grid'(5m 거미줄) | 'swing1h'(1H 스윙). 기존 저장 행에는 없을 수 있다(null=grid). */
+  lane?: WebGridLane | null;
+  /** 트레일링 스톱 비활성 — 고정 절대 TP/SL 을 쓰는 포지션(스윙·검증 숏)에 설정한다. */
+  trailingDisabled?: boolean | null;
+  /** 레인별 절대 익절/손절 가격(1H 스윙은 ATR 기반). 있으면 tpMarginPct/slMarginPct 보다 우선한다. */
+  takeProfitPrice?: number | null;
+  stopLossPrice?: number | null;
   leverage: number;
   averageEntryPrice: number;
   quantity: number;
@@ -195,25 +271,39 @@ export function openGridPosition(input: {
   signalId: string;
   signalAt: string;
   id?: string;
+  gridType?: WebGridType | null;
+  lane?: WebGridLane | null;
+  takeProfitPrice?: number | null;
+  stopLossPrice?: number | null;
+  /** 트레일링 스톱 비활성(고정 절대 TP/SL 사용) */
+  trailingDisabled?: boolean | null;
 }): { position: GridPosition | null; reason: string | null } {
   const { config, price, leverage, side, nowMs } = input;
   if (!finite(price) || price <= 0) return { position: null, reason: 'PRICE_UNAVAILABLE' };
   if (!finite(leverage) || leverage < config.leverageMin || leverage > config.leverageMax) {
     return { position: null, reason: 'LEVERAGE_OUT_OF_RANGE' };
   }
+  if (!gridTypeAllowsSide(input.gridType, side)) {
+    return { position: null, reason: 'GRID_TYPE_SIDE_MISMATCH' };
+  }
   const margins = slotMargins(config);
   const marginUsdt = margins[0];
   if (!finite(marginUsdt) || marginUsdt <= 0) return { position: null, reason: 'MARGIN_UNAVAILABLE' };
   const notional = marginUsdt * leverage;
   if (notional < config.minOrderUsdt) return { position: null, reason: 'MIN_ORDER_NOT_MET' };
-  const quantity = round(notional / price, 8);
-  if (!finite(quantity) || quantity <= 0) return { position: null, reason: 'QUANTITY_TOO_SMALL' };
+  const quantity = alignGridQuantity(notional / price, config);
+  if (quantity == null) return { position: null, reason: 'QUANTITY_TOO_SMALL' };
   const at = new Date(nowMs).toISOString();
   const position: GridPosition = {
     id: input.id ?? `${input.mode}-${input.symbol}-${nowMs}`,
     mode: input.mode,
     symbol: input.symbol,
     side,
+    gridType: input.gridType ?? null,
+    lane: input.lane ?? null,
+    trailingDisabled: input.trailingDisabled === true ? true : null,
+    takeProfitPrice: finite(input.takeProfitPrice) && (input.takeProfitPrice as number) > 0 ? input.takeProfitPrice as number : null,
+    stopLossPrice: finite(input.stopLossPrice) && (input.stopLossPrice as number) > 0 ? input.stopLossPrice as number : null,
     leverage,
     averageEntryPrice: price,
     quantity,
@@ -251,16 +341,33 @@ export function evaluateGridAdd(input: {
   const lastEntry = position.entries[position.entries.length - 1];
   const adverse = position.side === 'long' ? price < lastEntry.price : price > lastEntry.price;
   if (!adverse) return { add: false, reason: 'NOT_ADVERSE', marginUsdt: null, quantity: null };
+  // 최소 역방향 변동(직전 체결가 대비 %) — 잔변동마다 추가칸이 붙는 것을 막는다(설정 시에만).
+  const minStepPct = finite(config.minAddStepPct) && (config.minAddStepPct as number) > 0 ? config.minAddStepPct as number : 0;
+  if (minStepPct > 0) {
+    const adverseMovePct = position.side === 'long'
+      ? ((lastEntry.price - price) / lastEntry.price) * 100
+      : ((price - lastEntry.price) / lastEntry.price) * 100;
+    if (adverseMovePct < minStepPct - 1e-9) {
+      return { add: false, reason: `STEP_BELOW_${minStepPct}PCT`, marginUsdt: null, quantity: null };
+    }
+  }
   const favorableVsAverage = position.side === 'long'
     ? price < position.averageEntryPrice
     : price > position.averageEntryPrice;
   if (!favorableVsAverage) return { add: false, reason: 'NOT_BETTER_THAN_AVERAGE', marginUsdt: null, quantity: null };
+  // 손절가 0.5% 이내로 근접하면 추가칸(물타기) 금지 — 좁은 손절에서 연속 손실 방지.
+  const stopLoss = exitPrices(position, config).stopLossPrice;
+  if (stopLoss != null && stopLoss > 0) {
+    const guard = stopLoss * 0.005;
+    const nearStop = position.side === 'long' ? price <= stopLoss + guard : price >= stopLoss - guard;
+    if (nearStop) return { add: false, reason: 'NEAR_STOP_LOSS', marginUsdt: null, quantity: null };
+  }
   const margins = slotMargins(config);
   const marginUsdt = margins[Math.min(slots, margins.length - 1)];
   const notional = marginUsdt * position.leverage;
   if (notional < config.minOrderUsdt) return { add: false, reason: 'MIN_ORDER_NOT_MET', marginUsdt: null, quantity: null };
-  const quantity = round(notional / price, 8);
-  if (!finite(quantity) || quantity <= 0) return { add: false, reason: 'QUANTITY_TOO_SMALL', marginUsdt: null, quantity: null };
+  const quantity = alignGridQuantity(notional / price, config);
+  if (quantity == null) return { add: false, reason: 'QUANTITY_TOO_SMALL', marginUsdt: null, quantity: null };
   return { add: true, reason: 'OK', marginUsdt: round(marginUsdt, 8), quantity };
 }
 
@@ -316,21 +423,82 @@ export function estimateLiquidationPrice(position: Pick<GridPosition, 'side' | '
   return avg * factor;
 }
 
-/** 익절/손절 가격(증거금 기준 %) */
-export function exitPrices(position: Pick<GridPosition, 'side' | 'leverage' | 'averageEntryPrice'>, config: WebGridConfig = DEFAULT_WEB_GRID_CONFIG): { takeProfitPrice: number | null; stopLossPrice: number | null } {
+/** 익절/손절 가격 — 포지션에 절대가격(1H 스윙 ATR 기준)이 있으면 그 가격을 우선 사용한다. */
+export function exitPrices(position: Pick<GridPosition, 'side' | 'leverage' | 'averageEntryPrice' | 'takeProfitPrice' | 'stopLossPrice'>, config: WebGridConfig = DEFAULT_WEB_GRID_CONFIG): { takeProfitPrice: number | null; stopLossPrice: number | null } {
   const avg = position.averageEntryPrice;
   if (!finite(avg) || avg <= 0 || !finite(position.leverage) || position.leverage <= 0) {
     return { takeProfitPrice: null, stopLossPrice: null };
   }
   const tpMove = config.tpMarginPct / (position.leverage * 100);
   const slMove = config.slMarginPct / (position.leverage * 100);
+  const computedTp = position.side === 'long' ? avg * (1 + tpMove) : avg * (1 - tpMove);
+  const computedSl = position.side === 'long' ? avg * (1 - slMove) : avg * (1 + slMove);
+  const absTp = finite(position.takeProfitPrice) && (position.takeProfitPrice as number) > 0 ? position.takeProfitPrice as number : null;
+  const absSl = finite(position.stopLossPrice) && (position.stopLossPrice as number) > 0 ? position.stopLossPrice as number : null;
   return {
-    takeProfitPrice: position.side === 'long' ? avg * (1 + tpMove) : avg * (1 - tpMove),
-    stopLossPrice: position.side === 'long' ? avg * (1 - slMove) : avg * (1 + slMove),
+    takeProfitPrice: absTp ?? computedTp,
+    stopLossPrice: absSl ?? computedSl,
   };
 }
 
-export type ExitReason = 'take_profit' | 'stop_loss' | 'time_exit';
+export type ExitReason = 'take_profit' | 'stop_loss' | 'trailing_stop' | 'time_exit';
+
+export type WebGridTrailingStopLevel = { armed: boolean; stopPrice: number | null };
+
+/**
+ * 트레일링 스톱 수준 계산.
+ * - 유리한 방향 가격 극단(favorableExtreme)이 활성 기준(증거금 %)을 넘으면 armed.
+ * - 손절선은 (고점 - 되돌림 한도)와 (왕복 비용을 덮는 본전가) 중 더 유리한 쪽으로 올린다.
+ */
+export function trailingStopLevel(input: {
+  position: Pick<GridPosition, 'side' | 'leverage' | 'averageEntryPrice'>;
+  favorableExtreme: number | null | undefined;
+  config: WebGridConfig;
+}): WebGridTrailingStopLevel {
+  const { position, favorableExtreme, config } = input;
+  const avg = position.averageEntryPrice;
+  const armPct = finite(config.trailArmMarginPct) ? config.trailArmMarginPct : 0;
+  const gapPct = finite(config.trailGapMarginPct) ? config.trailGapMarginPct : 0;
+  if (armPct <= 0 || gapPct <= 0) return { armed: false, stopPrice: null };
+  if (!finite(avg) || avg <= 0 || !finite(position.leverage) || position.leverage <= 0) return { armed: false, stopPrice: null };
+  if (!finite(favorableExtreme) || (favorableExtreme as number) <= 0) return { armed: false, stopPrice: null };
+  const extreme = favorableExtreme as number;
+  const favorableMovePct = position.side === 'long'
+    ? ((extreme - avg) / avg) * 100
+    : ((avg - extreme) / avg) * 100;
+  const favorableMarginPct = favorableMovePct * position.leverage;
+  if (favorableMarginPct < armPct) return { armed: false, stopPrice: null };
+  const gapPricePct = gapPct / position.leverage;
+  const costPricePct = ((finite(config.feeRatePct) ? config.feeRatePct : 0) + (finite(config.slippagePct) ? config.slippagePct : 0)) * 2;
+  const breakeven = position.side === 'long' ? avg * (1 + costPricePct / 100) : avg * (1 - costPricePct / 100);
+  const trail = position.side === 'long' ? extreme * (1 - gapPricePct / 100) : extreme * (1 + gapPricePct / 100);
+  const stopPrice = position.side === 'long' ? Math.max(breakeven, trail) : Math.min(breakeven, trail);
+  return { armed: true, stopPrice };
+}
+
+/**
+ * 거래소 보호 예약주문 가격.
+ * - 트레일링 활성 시 고정 익절 주문은 걸지 않는다(고점 추적을 막지 않도록).
+ * - 유리한 가격 극단(favorableExtreme)을 알면 트레일링이 활성된 뒤의 손절선을 거래소 손절주문 가격으로 쓴다.
+ *   (기존에는 거래소 손절이 진입가 -2% 원위치에 남아, 30초 틱 사이 급락 시 트레일링 대신 큰 손실로 체결됐다.)
+ */
+export function protectionOrderPrices(
+  position: Pick<GridPosition, 'side' | 'leverage' | 'averageEntryPrice' | 'takeProfitPrice' | 'stopLossPrice'> & { trailingDisabled?: boolean | null },
+  config: WebGridConfig = DEFAULT_WEB_GRID_CONFIG,
+  favorableExtreme: number | null | undefined = null,
+): { takeProfitPrice: number | null; stopLossPrice: number | null } {
+  const prices = exitPrices(position, config);
+  const trailingOn = position.trailingDisabled !== true
+    && finite(config.trailArmMarginPct) && config.trailArmMarginPct > 0
+    && finite(config.trailGapMarginPct) && config.trailGapMarginPct > 0;
+  const trailing = trailingOn
+    ? trailingStopLevel({ position, favorableExtreme, config })
+    : { armed: false, stopPrice: null };
+  const stopLossPrice = trailing.armed && finite(trailing.stopPrice) && (trailing.stopPrice as number) > 0
+    ? trailing.stopPrice
+    : prices.stopLossPrice;
+  return { takeProfitPrice: trailingOn ? null : prices.takeProfitPrice, stopLossPrice };
+}
 
 /** 청산 판정: 증거금 +40% 익절 / -12% 손절 / 24시간 시간청산(기본 설정 기준) */
 export function evaluateExit(input: {
@@ -338,13 +506,37 @@ export function evaluateExit(input: {
   price: number;
   nowMs: number;
   config: WebGridConfig;
+  /** 보유 중 유리한 방향 가격 극단(롱=max, 숏=min) — 트레일링 스톱 판정에 쓴다. */
+  favorableExtreme?: number | null;
 }): { exit: boolean; reason: ExitReason | 'hold' | 'UNAVAILABLE'; pnlPercent: number | null } {
   const { position, price, nowMs, config } = input;
   if (position.status !== 'open') return { exit: false, reason: 'UNAVAILABLE', pnlPercent: null };
   const pnlPercent = positionMarginPnlPercent(position, price);
   if (pnlPercent == null) return { exit: false, reason: 'UNAVAILABLE', pnlPercent: null };
-  if (pnlPercent >= config.tpMarginPct) return { exit: true, reason: 'take_profit', pnlPercent };
-  if (pnlPercent <= -config.slMarginPct) return { exit: true, reason: 'stop_loss', pnlPercent };
+  // 1H 스윙 레인·검증 숏(trailingDisabled)은 고정 장벽만 사용한다 — 호출측 config와 무관하게 추적손절 비활성.
+  const trailing = position.lane === 'swing1h' || position.trailingDisabled === true
+    ? { armed: false, stopPrice: null }
+    : trailingStopLevel({ position, favorableExtreme: input.favorableExtreme, config });
+  // 절대가격(1H 스윙 ATR 기준)이 있으면 가격 기준으로 판정한다. 없으면 기존 증거금% 판정.
+  const absTake = finite(position.takeProfitPrice) && (position.takeProfitPrice as number) > 0 ? position.takeProfitPrice as number : null;
+  const absStop = finite(position.stopLossPrice) && (position.stopLossPrice as number) > 0 ? position.stopLossPrice as number : null;
+  if (trailing.armed && trailing.stopPrice != null) {
+    // 활성화된 뒤에는 고정 익절 대신 고점 추적 손절선을 쓴다(추세를 끝까지 따라간다).
+    const hit = position.side === 'long' ? price <= trailing.stopPrice : price >= trailing.stopPrice;
+    if (hit) return { exit: true, reason: 'trailing_stop', pnlPercent };
+  } else if (absTake != null) {
+    const hit = position.side === 'long' ? price >= absTake : price <= absTake;
+    if (hit) return { exit: true, reason: 'take_profit', pnlPercent };
+  } else if (pnlPercent >= config.tpMarginPct) {
+    // 트레일링 비활성·미활성 상태에서는 기존 고정 익절을 유지한다.
+    return { exit: true, reason: 'take_profit', pnlPercent };
+  }
+  if (absStop != null) {
+    const hit = position.side === 'long' ? price <= absStop : price >= absStop;
+    if (hit) return { exit: true, reason: 'stop_loss', pnlPercent };
+  } else if (pnlPercent <= -config.slMarginPct) {
+    return { exit: true, reason: 'stop_loss', pnlPercent };
+  }
   const timeStopMs = Date.parse(position.timeStopAt);
   if (Number.isFinite(timeStopMs) && nowMs >= timeStopMs) return { exit: true, reason: 'time_exit', pnlPercent };
   return { exit: false, reason: 'hold', pnlPercent };
@@ -415,6 +607,12 @@ export type EntryRiskInput = {
   newMarginUsdt: number;
   signalAt: string;
   btcChange24hPct: number | null;
+  /**
+   * 손실 기반 차단(쿨다운·일일 손실한도·급락 롱 차단·증거금 버퍼)을 건너뛴다.
+   * paper 전용(대표 지시 2026-12-20): 모의매매는 손실차단 없이 24시간 계속 돌려 학습 표본을 쌓는다.
+   * live 는 항상 false 로 호출해 기존 안전장치를 유지한다.
+   */
+  ignoreLossGuards?: boolean;
 };
 
 /** 신규 진입 전 리스크 점검. 통과하지 못하면 사유를 돌려준다(주문 거부). */
@@ -425,21 +623,22 @@ export function evaluateEntryRisk(input: EntryRiskInput): { allowed: boolean; re
   const signalAtMs = Date.parse(input.signalAt);
   if (!Number.isFinite(signalAtMs)) reasons.push('SIGNAL_TIME_UNKNOWN');
   else if (nowMs - signalAtMs > config.signalTtlMinutes * 60_000) reasons.push('SIGNAL_EXPIRED');
-  if (risk.cooldownUntil) {
+  const skipLossGuards = input.ignoreLossGuards === true;
+  if (!skipLossGuards && risk.cooldownUntil) {
     const until = Date.parse(risk.cooldownUntil);
     if (Number.isFinite(until) && nowMs < until) reasons.push('COOLDOWN_ACTIVE');
   }
   const dayStart = risk.dayStartEquityUsdt > 0 ? risk.dayStartEquityUsdt : config.capitalUsdt;
   const dailyPnlPct = dayStart > 0 ? (risk.realizedPnlTodayUsdt / dayStart) * 100 : 0;
-  if (dailyPnlPct <= -config.dailyLossLimitPct) reasons.push('DAILY_LOSS_LIMIT');
-  if (finite(input.btcChange24hPct) && input.btcChange24hPct <= config.crash24hPct && input.side === 'long') {
+  if (!skipLossGuards && dailyPnlPct <= -config.dailyLossLimitPct) reasons.push('DAILY_LOSS_LIMIT');
+  if (!skipLossGuards && finite(input.btcChange24hPct) && input.btcChange24hPct <= config.crash24hPct && input.side === 'long') {
     reasons.push('CRASH_LONG_BLOCK');
   }
   if (!finite(input.equityUsdt) || input.equityUsdt <= 0) reasons.push('EQUITY_UNAVAILABLE');
   if (!finite(input.newMarginUsdt) || input.newMarginUsdt <= 0) reasons.push('MARGIN_UNAVAILABLE');
   const totalMarginAfter = input.usedMarginUsdt + input.newMarginUsdt;
   const freeAfter = finite(input.equityUsdt) ? input.equityUsdt - totalMarginAfter : null;
-  if (freeAfter != null && totalMarginAfter > 0) {
+  if (!skipLossGuards && freeAfter != null && totalMarginAfter > 0) {
     const bufferNeeded = totalMarginAfter * (config.marginBufferPct / 100);
     if (freeAfter < bufferNeeded) reasons.push('MARGIN_BUFFER_INSUFFICIENT');
   }
@@ -455,8 +654,12 @@ export function registerTradeOutcome(input: {
 }): WebGridRiskState {
   const { risk, pnlUsdt, nowMs, config } = input;
   const loss = pnlUsdt < 0;
-  const consecutiveLosses = loss ? risk.consecutiveLosses + 1 : 0;
-  let cooldownUntil = risk.cooldownUntil;
+  // 쿨다운이 이미 끝났으면 연패 카운트를 새로 시작한다(끝난 뒤 첫 거래에서 또 바로 쿨다운이 걸리는 것을 막는다).
+  const cooldownMs = risk.cooldownUntil ? Date.parse(risk.cooldownUntil) : Number.NaN;
+  const cooldownExpired = risk.cooldownUntil != null && (!Number.isFinite(cooldownMs) || nowMs >= cooldownMs);
+  const baseLosses = cooldownExpired ? 0 : risk.consecutiveLosses;
+  const consecutiveLosses = loss ? baseLosses + 1 : 0;
+  let cooldownUntil = cooldownExpired ? null : risk.cooldownUntil;
   if (consecutiveLosses >= config.consecutiveLossCooldown) {
     cooldownUntil = new Date(nowMs + config.cooldownMinutes * 60_000).toISOString();
   }

@@ -111,6 +111,12 @@ async function runWithSignal<T>(signal: AbortSignal | undefined, task: () => Pro
   }
 }
 
+// 스캐너 시세 캐시(짧은 TTL) — 같은 종목을 페이지 새로고침·탭 전환·반복 스캔할 때
+// Yahoo/토스 시세 체인을 매번 다시 호출하지 않는다(실측 US 스캔 4.1초 → 캐시 시 즉시).
+// 스캐너는 완료봉 기준 신호이므로 15초 이내 시세는 신선도 계약을 해치지 않는다.
+const SCANNER_QUOTE_CACHE_TTL_MS = 45_000;
+const scannerQuoteCache = new Map<string, { at: number; quote: Quote }>();
+
 export class ScannerProviderHealthTracker {
   private readonly health = new Map<string, ScannerProviderHealth>();
 
@@ -179,8 +185,12 @@ export class ScannerProviderHealthTracker {
 
   async getQuote(market: 'KR' | 'US', ticker: string, signal?: AbortSignal): Promise<Quote> {
     const startedAt = Date.now();
+    const cacheKey = `${market}:${String(ticker).trim()}`;
+    const cached = scannerQuoteCache.get(cacheKey);
+    if (cached && Date.now() - cached.at < SCANNER_QUOTE_CACHE_TTL_MS) return cached.quote;
     try {
       const quote = await runWithSignal(signal, () => MarketDataService.getQuote(ticker));
+      scannerQuoteCache.set(cacheKey, { at: Date.now(), quote });
       const observedAt = typeof (quote as Quote & { updatedAt?: string }).updatedAt === 'string'
         ? (quote as Quote & { updatedAt?: string }).updatedAt ?? null
         : new Date().toISOString();

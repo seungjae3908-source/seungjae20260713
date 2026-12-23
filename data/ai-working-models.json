@@ -1,19 +1,18 @@
 {
   "schemaVersion": 3,
-  "updatedAt": "2026-12-01T12:15:27.518Z",
+  "updatedAt": "2026-12-17T16:52:52.888Z",
   "providers": {
     "gemini": {
       "model": "gemini-3.5-flash-lite",
-      "verifiedAt": "2026-12-01T12:15:27.517Z",
+      "verifiedAt": "2026-12-17T16:52:51.745Z",
       "status": 200,
-      "reason": null,
-      "latencyMs": 1101
+      "latencyMs": 1489
     },
     "groq": {
-      "model": "openai/gpt-oss-20b",
-      "verifiedAt": "2026-12-01T12:04:10.362Z",
+      "model": "qwen/qwen3.8-27b",
+      "verifiedAt": "2026-12-17T16:52:52.748Z",
       "status": 200,
-      "latencyMs": 541
+      "latencyMs": 202
     }
   },
   "registry": {
@@ -29,16 +28,16 @@
           ],
           "contextWindow": 1048576,
           "priority": 4,
-          "lastSuccessAt": "2026-12-01T12:15:27.517Z",
+          "lastSuccessAt": "2026-12-17T16:52:51.745Z",
           "lastFailureAt": null,
           "lastFailureType": null,
           "lastFailureStatus": null,
-          "lastLatencyMs": 1101,
+          "lastLatencyMs": 1489,
           "rateLimitUntil": null,
           "excluded": false,
           "excludeReason": null,
-          "lastVerifiedAt": "2026-12-01T12:15:27.517Z",
-          "source": "live-verified"
+          "lastVerifiedAt": "2026-12-17T16:52:51.745Z",
+          "source": "models.list"
         },
         "gemini-2.5-flash": {
           "modelId": "gemini-2.5-flash",
@@ -85,7 +84,7 @@
         "gemini-flash-latest": {
           "modelId": "gemini-flash-latest",
           "provider": "gemini",
-          "accessible": false,
+          "accessible": true,
           "freeStatus": "FREE_LIKELY",
           "features": [
             "generateContent"
@@ -101,7 +100,7 @@
           "excluded": false,
           "excludeReason": null,
           "lastVerifiedAt": "2026-12-01T12:15:02.515Z",
-          "source": "live-verified"
+          "source": "models.list"
         },
         "gemini-flash-lite-latest": {
           "modelId": "gemini-flash-lite-latest",
@@ -122,7 +121,7 @@
           "excluded": false,
           "excludeReason": null,
           "lastVerifiedAt": "2026-12-01T12:15:02.515Z",
-          "source": "live-verified"
+          "source": "models.list"
         },
         "gemini-pro-latest": {
           "modelId": "gemini-pro-latest",
@@ -185,7 +184,7 @@
           "excluded": false,
           "excludeReason": null,
           "lastVerifiedAt": "2026-12-01T12:15:02.515Z",
-          "source": "live-verified"
+          "source": "models.list"
         },
         "gemini-3.1-pro-preview": {
           "modelId": "gemini-3.1-pro-preview",
@@ -248,7 +247,7 @@
           "excluded": false,
           "excludeReason": null,
           "lastVerifiedAt": "2026-12-01T12:15:02.515Z",
-          "source": "live-verified"
+          "source": "models.list"
         },
         "gemini-3.1-flash-lite": {
           "modelId": "gemini-3.1-flash-lite",
@@ -269,7 +268,7 @@
           "excluded": false,
           "excludeReason": null,
           "lastVerifiedAt": "2026-12-01T12:15:02.515Z",
-          "source": "live-verified"
+          "source": "models.list"
         },
         "gemini-3.5-flash": {
           "modelId": "gemini-3.5-flash",
@@ -290,12 +289,12 @@
           "excluded": false,
           "excludeReason": null,
           "lastVerifiedAt": "2026-12-01T12:15:02.515Z",
-          "source": "live-verified"
+          "source": "models.list"
         },
         "gemini-omni-flash-preview": {
           "modelId": "gemini-omni-flash-preview",
           "provider": "gemini",
-          "accessible": false,
+          "accessible": true,
           "freeStatus": "FREE_STATUS_UNKNOWN",
           "features": [
             "generateContent"
@@ -311,12 +310,12 @@
           "excluded": false,
           "excludeReason": null,
           "lastVerifiedAt": "2026-12-01T12:15:02.515Z",
-          "source": "live-verified"
+          "source": "models.list"
         },
         "gemini-omni-1.1-flash": {
           "modelId": "gemini-omni-1.1-flash",
           "provider": "gemini",
-          "accessible": false,
+          "accessible": true,
           "freeStatus": "FREE_STATUS_UNKNOWN",
           "features": [
             "generateContent"
@@ -332,12 +331,12 @@
           "excluded": false,
           "excludeReason": null,
           "lastVerifiedAt": "2026-12-01T12:15:02.515Z",
-          "source": "live-verified"
+          "source": "models.list"
         },
         "gemini-omni-1.2-flash": {
           "modelId": "gemini-omni-1.2-flash",
           "provider": "gemini",
-          "accessible": false,
+          "accessible": true,
           "freeStatus": "FREE_STATUS_UNKNOWN",
           "features": [
             "generateContent"
@@ -353,12 +352,12 @@
           "excluded": false,
           "excludeReason": null,
           "lastVerifiedAt": "2026-12-01T12:15:02.515Z",
-          "source": "live-verified"
+          "source": "models.list"
         },
         "gemini-3.6-flash": {
           "modelId": "gemini-3.6-flash",
           "provider": "gemini",
-          "accessible": false,
+          "accessible": true,
           "freeStatus": "FREE_LIKELY",
           "features": [
             "generateContent"
@@ -374,12 +373,12 @@
           "excluded": false,
           "excludeReason": null,
           "lastVerifiedAt": "2026-12-01T12:15:02.515Z",
-          "source": "live-verified"
+          "source": "models.list"
         },
         "gemini-3.7-flash": {
           "modelId": "gemini-3.7-flash",
           "provider": "gemini",
-          "accessible": false,
+          "accessible": true,
           "freeStatus": "FREE_LIKELY",
           "features": [
             "generateContent"
@@ -395,12 +394,12 @@
           "excluded": false,
           "excludeReason": null,
           "lastVerifiedAt": "2026-12-01T12:15:02.515Z",
-          "source": "live-verified"
+          "source": "models.list"
         },
         "gemini-3.8-flash": {
           "modelId": "gemini-3.8-flash",
           "provider": "gemini",
-          "accessible": false,
+          "accessible": true,
           "freeStatus": "FREE_LIKELY",
           "features": [
             "generateContent"
@@ -416,7 +415,7 @@
           "excluded": false,
           "excludeReason": null,
           "lastVerifiedAt": "2026-12-01T12:15:02.515Z",
-          "source": "live-verified"
+          "source": "models.list"
         },
         "gemini-4-argon": {
           "modelId": "gemini-4-argon",
@@ -506,6 +505,27 @@
     },
     "groq": {
       "models": {
+        "qwen/qwen3.8-27b": {
+          "modelId": "qwen/qwen3.8-27b",
+          "provider": "groq",
+          "accessible": true,
+          "freeStatus": "FREE_CONFIRMED",
+          "features": [
+            "chat"
+          ],
+          "contextWindow": 131072,
+          "priority": 2,
+          "lastSuccessAt": "2026-12-17T16:52:52.748Z",
+          "lastFailureAt": null,
+          "lastFailureType": null,
+          "lastFailureStatus": null,
+          "lastLatencyMs": 202,
+          "rateLimitUntil": null,
+          "excluded": false,
+          "excludeReason": null,
+          "lastVerifiedAt": "2026-12-17T16:52:52.748Z",
+          "source": "models.list"
+        },
         "openai/gpt-oss-20b": {
           "modelId": "openai/gpt-oss-20b",
           "provider": "groq",
@@ -517,15 +537,15 @@
           "contextWindow": 131072,
           "priority": 0,
           "lastSuccessAt": "2026-12-01T12:15:02.515Z",
-          "lastFailureAt": null,
-          "lastFailureType": null,
-          "lastFailureStatus": null,
+          "lastFailureAt": "2026-12-17T16:52:52.541Z",
+          "lastFailureType": "RATE_LIMITED",
+          "lastFailureStatus": 429,
           "lastLatencyMs": 541,
-          "rateLimitUntil": null,
+          "rateLimitUntil": "2026-12-17T17:07:16.541Z",
           "excluded": false,
           "excludeReason": null,
-          "lastVerifiedAt": "2026-12-01T12:15:02.515Z",
-          "source": "live-verified"
+          "lastVerifiedAt": "2026-12-17T16:52:52.541Z",
+          "source": "models.list"
         },
         "allam-2-7b": {
           "modelId": "allam-2-7b",
@@ -546,28 +566,7 @@
           "excluded": false,
           "excludeReason": null,
           "lastVerifiedAt": "2026-12-01T12:15:02.515Z",
-          "source": "live-verified"
-        },
-        "qwen/qwen3.8-27b": {
-          "modelId": "qwen/qwen3.8-27b",
-          "provider": "groq",
-          "accessible": true,
-          "freeStatus": "FREE_CONFIRMED",
-          "features": [
-            "chat"
-          ],
-          "contextWindow": 131072,
-          "priority": 2,
-          "lastSuccessAt": "2026-12-01T12:15:02.515Z",
-          "lastFailureAt": null,
-          "lastFailureType": null,
-          "lastFailureStatus": null,
-          "lastLatencyMs": null,
-          "rateLimitUntil": null,
-          "excluded": false,
-          "excludeReason": null,
-          "lastVerifiedAt": "2026-12-01T12:15:02.515Z",
-          "source": "live-verified"
+          "source": "models.list"
         },
         "openai/gpt-oss-120b": {
           "modelId": "openai/gpt-oss-120b",
@@ -588,7 +587,7 @@
           "excluded": false,
           "excludeReason": null,
           "lastVerifiedAt": "2026-12-01T12:15:02.515Z",
-          "source": "live-verified"
+          "source": "models.list"
         },
         "openai/gpt-oss-safeguard-20b": {
           "modelId": "openai/gpt-oss-safeguard-20b",
@@ -609,19 +608,12 @@
           "excluded": false,
           "excludeReason": null,
           "lastVerifiedAt": "2026-12-01T12:15:02.515Z",
-          "source": "live-verified"
+          "source": "models.list"
         }
       }
     }
   },
   "history": [
-    {
-      "provider": "gemini",
-      "model": "gemini-3.6-flash",
-      "status": 0,
-      "reason": "TIMEOUT_OR_NETWORK",
-      "at": "2026-12-01T11:32:29.677Z"
-    },
     {
       "provider": "gemini",
       "model": "gemini-3.8-flash",
@@ -911,6 +903,25 @@
       "model": "gemini-3.5-flash-lite",
       "status": 200,
       "at": "2026-12-01T12:15:27.517Z"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-17T16:52:51.745Z"
+    },
+    {
+      "provider": "groq",
+      "model": "openai/gpt-oss-20b",
+      "status": 429,
+      "reason": "RATE_LIMITED",
+      "at": "2026-12-17T16:52:52.541Z"
+    },
+    {
+      "provider": "groq",
+      "model": "qwen/qwen3.8-27b",
+      "status": 200,
+      "at": "2026-12-17T16:52:52.748Z"
     }
   ]
 }

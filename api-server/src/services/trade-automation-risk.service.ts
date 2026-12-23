@@ -101,7 +101,7 @@ export function normalizeTradingPolicy(
     || input.pilotStage === 'validated'
     || input.pilotStage === 'formula-ai-exception'
     ? input.pilotStage : 'approval-20';
-  const totalCapitalKrw = clampNumber(input.totalCapitalKrw, 10_000, 10_000_000_000, DEFAULT_TRADING_POLICY.totalCapitalKrw);
+  const totalCapitalKrw = clampNumber(input.totalCapitalKrw, 10_000, 1_000_000_000_000, DEFAULT_TRADING_POLICY.totalCapitalKrw);
   const maxOrderKrw = clampNumber(
     input.maxOrderKrw,
     5_000,
@@ -167,6 +167,8 @@ export function normalizeTradingPolicy(
     // Administrator and member 1x-10x values are stored exact; anything above
     // the role ceiling is reduced before any Paper or Live worker sees it.
     bitgetLeverage: Math.min(leverage, maximumBitgetLeverage) as BitgetLeverage,
+    takeProfitPercent: clampNumber(input.takeProfitPercent, 0.1, 100, DEFAULT_TRADING_POLICY.takeProfitPercent ?? 4),
+    stopLossPercent: clampNumber(input.stopLossPercent, 0.1, 50, DEFAULT_TRADING_POLICY.stopLossPercent ?? 2),
     riskOptimizationEnabled: input.riskOptimizationEnabled !== false,
     pilotStage,
     riskPerTradePercent: {

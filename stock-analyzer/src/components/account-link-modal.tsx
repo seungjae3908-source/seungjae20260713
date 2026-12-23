@@ -4,6 +4,7 @@ import { ModalHeader } from '@/components/ui/modal-header';
 import { SaveConfirmDialog } from '@/components/ui/save-confirm-dialog';
 import { authorizedFetch } from '@/lib/auth-fetch';
 import { useAuth } from '@/lib/auth';
+import { openSettingsModal } from '@/lib/settings-modal';
 import {
   closeAccountLinkModal,
   selectAccountLinkKind,
@@ -321,21 +322,22 @@ export function AccountLinkModalHost() {
         role="dialog"
         aria-modal="true"
         aria-label="계좌연동"
-        className="flex max-h-[90vh] w-full max-w-[420px] min-w-0 flex-col overflow-hidden rounded-[22px] border border-card-border bg-card shadow-[0_28px_80px_-18px_rgba(15,23,42,0.35)]"
+        className="flex max-h-[92dvh] w-full max-w-[420px] min-w-0 flex-col overflow-hidden rounded-[22px] border border-card-border bg-card shadow-[0_28px_80px_-18px_rgba(15,23,42,0.35)]"
         data-testid="account-link-modal"
       >
         <ModalHeader
           eyebrow="ACCOUNTS"
           title={def ? def.title : '계좌연동'}
-          onBack={() => { if (def) { selectAccountLinkKind(null); return; } close(); }}
-          backLabel={def ? '계좌 선택으로 돌아가기' : '뒤로 가기'}
+          // 뒤로가기: 시장 선택 → 목록. 목록에서 뒤로가기 → 계좌연동을 닫고 설정 팝업을 다시 띄운다(대표 지시 2026-12-19).
+          onBack={() => { if (def) { selectAccountLinkKind(null); return; } close(); openSettingsModal('menu'); }}
+          backLabel={def ? '계좌 선택으로 돌아가기' : '설정으로 돌아가기'}
           backTestId="account-link-back"
           onClose={close}
           closeLabel="닫기"
           closeTestId="account-link-close"
         />
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-4 py-3">
           {!def ? (
             <div className="grid gap-2" data-testid="account-link-tiles">
               {ACCOUNTS.map((item) => (

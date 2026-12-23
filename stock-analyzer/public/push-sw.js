@@ -1,6 +1,6 @@
 self.addEventListener('push', (event) => {
   let payload = {
-    title: '지식정보 알림',
+    title: 'Trading AI 알림',
     body: '새로운 알림이 도착했습니다.',
     url: '/',
   };

@@ -10,7 +10,7 @@ import {
   fanoutMemberHoldingScannerAlert,
   type MemberHoldingProducerSummary,
 } from './member-holdings-telegram-producer.service';
-import type { ScannerAlertCandidate } from './scanner-signal.types';
+import type { ScannerAlertCandidate, ScannerSignalCard } from './scanner-signal.types';
 import {
   telegramMarketRoomChatId,
   telegramMarketRoomForLane,
@@ -18,6 +18,7 @@ import {
   type TelegramMarketRoom,
 } from './telegram-market-room.service';
 import { markTelegramSignalAnnounced } from './telegram-signal-followup.service';
+import { evaluateCardCalcVerdict, calcVerdictAlertsAllowed, CALC_VERDICT_THRESHOLDS } from './scanner-calc-verdict';
 import {
   sendTelegramAlert,
   sendTelegramAlertWithReceipt,
@@ -461,4 +462,125 @@ export async function deliverScannerTelegramAlerts(
     }
     await Promise.all([inAppEvaluation, memberEvaluation]);
   }));
+}
+
+/**
+ * 계산식 판정 기반 스캐너 텔레그램 알림(2026-12-22).
+ * 기존 S/A 등급·확정 체인(APPROVAL_PENDING) 알림과 별도로, 계산 점수 65점 이상이면서
+ * 시장이 열려 있는 카드만 최대 MAX_CALC_ALERTS_PER_BATCH건 전송한다.
+ * - 장 마감/저유량 시간대 카드는 보내지 않는다(실시간 매수 알림 오해 방지).
+ * - 전용 방(시장별 CHAT_ID)이 없으면 대표 공용 채팅(TELEGRAM_CHAT_ID)으로 보낸다.
+ * - 같은 봉(observedAt)의 같은 종목·방향은 중복 전송하지 않는다(dedupeKey + 쿨다운).
+ */
+const MAX_CALC_ALERTS_PER_BATCH = 5;
+const CALC_ALERT_DUPLICATE_WINDOW_MS = 45 * 60_000;
+const CALC_ALERT_COOLDOWN_MS = 20 * 60_000;
+
+function calcAlertDestination(card: ScannerSignalCard): string | null {
+  const room = scannerTelegramRoomFor(card);
+  const dedicated = room ? scannerTelegramRoomChatId(room) : null;
+  return dedicated ?? process.env.TELEGRAM_CHAT_ID?.trim() ?? null;
+}
+
+function calcAlertType(card: ScannerSignalCard): TelegramAlertInput['type'] | null {
+  if (card.assetClass === 'stock') return card.direction === 'LONG' ? 'strong_buy' : null;
+  if (card.assetClass === 'coin_spot') return card.direction === 'LONG' ? 'crypto_spot_buy' : null;
+  if (card.assetClass === 'coin_futures') {
+    if (card.direction === 'LONG') return 'crypto_futures_long';
+    if (card.direction === 'SHORT') return 'crypto_futures_short';
+    return null;
+  }
+  return null;
+}
+
+function calcPriceText(value: number | null | undefined, currency: string): string {
+  if (value == null || !Number.isFinite(value) || value <= 0) return '미확인';
+  const digits = currency === 'KRW' || Math.abs(value) >= 1000 ? 0 : Math.abs(value) >= 1 ? 2 : 6;
+  return `${value.toLocaleString('en-US', { maximumFractionDigits: digits })} ${currency}`;
+}
+
+export async function deliverScannerCalcTelegramAlerts(
+  cards: readonly ScannerSignalCard[],
+  context: ScannerTelegramDeliveryContext = {},
+  sender: ScannerTelegramSender = sendTelegramAlert,
+): Promise<{ considered: number; delivered: number; skipped: number }> {
+  const eligible = cards
+    .map((card) => ({ card, calc: evaluateCardCalcVerdict(card) }))
+    .filter(({ card, calc }) => calc.verdict === 'PASS'
+      && calcVerdictAlertsAllowed(calc.codes)
+      && calcAlertType(card) != null
+      && card.dataState !== 'unavailable')
+    .sort((a, b) => b.calc.score - a.calc.score)
+    .slice(0, MAX_CALC_ALERTS_PER_BATCH);
+  if (!eligible.length) return { considered: 0, delivered: 0, skipped: 0 };
+
+  let delivered = 0;
+  let skipped = 0;
+  await Promise.all(eligible.map(async ({ card, calc }) => {
+    const type = calcAlertType(card);
+    const destinationChatId = calcAlertDestination(card);
+    if (!type || !destinationChatId) {
+      skipped += 1;
+      return;
+    }
+    const entry = card.pricePlan?.entryZone;
+    const entryText = entry ? `${calcPriceText(entry.from, card.currency)} ~ ${calcPriceText(entry.to, card.currency)}` : calcPriceText(card.price, card.currency);
+    const targets = (card.pricePlan?.targets ?? []).filter((v) => Number.isFinite(v) && v > 0).slice(0, 2)
+      .map((v) => calcPriceText(v, card.currency)).join(' / ') || '미확인';
+    const sq = card.signalQuality;
+    const modeLabel = sq?.strategyMode === 'scalping' ? '단타'
+      : sq?.strategyMode === 'position' ? '포지션'
+        : sq?.strategyMode === 'swing' ? '스윙'
+          : '전략';
+    const horizonLine = sq?.horizonLabel
+      ? `⏱ ${modeLabel} · ${sq.horizonLabel} 보유`
+      : null;
+    const hs = sq?.horizonStats ?? null;
+    const statsLine = hs && hs.winRatePct != null
+      ? `📈 승률 ${hs.winRatePct.toFixed(0)}%${hs.target1HitPct != null ? ` · 목표(1.5R) 도달 ${hs.target1HitPct.toFixed(0)}%` : ''}${hs.stopPct != null ? ` · 손절 ${hs.stopPct.toFixed(0)}%` : ''}${hs.timeoutPct != null ? ` · 시간종료 ${hs.timeoutPct.toFixed(0)}%` : ''} (n=${hs.sampleN}${hs.verified ? '' : ', 미검증'})`
+      : (sq?.horizonNote ? `📈 확률 미확인 — ${sq.horizonNote}` : null);
+    const exitRuleLine = hs?.exitRule ? `🧷 청산 규칙: ${hs.exitRule}` : null;
+    const details = [
+      `🧮 계산 점수 ${calc.score}점 (합격 기준 ${CALC_VERDICT_THRESHOLDS.pass}점)`,
+      ...(horizonLine ? [horizonLine] : []),
+      ...(statsLine ? [statsLine] : []),
+      ...(exitRuleLine ? [exitRuleLine] : []),
+      `현재가 ${calcPriceText(card.price, card.currency)}`,
+      `진입 ${entryText}`,
+      `손절 ${calcPriceText(card.pricePlan?.stopLoss, card.currency)} · 목표 ${targets}`,
+      '추세 정렬·거래량·변동성·유동성·비용을 계산식으로 확인했습니다. 관측용 참고이며 주문 지시가 아닙니다.',
+    ].join('\n');
+    const displayedName = card.name && card.name !== card.symbol ? `${card.name} (${card.symbol})` : card.symbol;
+    const input: TelegramAlertInput = {
+      type,
+      symbol: displayedName,
+      market: card.market,
+      currentPrice: card.price > 0 ? card.price : undefined,
+      details,
+      dedupeKey: `calc:${card.market}:${card.symbol}:${card.direction}:${card.observedAt || context.generatedAt || ''}`,
+      duplicateWindowMs: CALC_ALERT_DUPLICATE_WINDOW_MS,
+      cooldownMs: CALC_ALERT_COOLDOWN_MS,
+      destinationChatId,
+      linkPreview: false,
+    };
+    try {
+      const result = await sender(input);
+      if (result.ok) {
+        delivered += 1;
+        logger.info(
+          { symbol: card.symbol, market: card.market, score: calc.score, alertType: type },
+          'scanner calc Telegram alert delivered',
+        );
+      } else {
+        skipped += 1;
+      }
+    } catch (error) {
+      skipped += 1;
+      logger.warn(
+        { symbol: card.symbol, errorName: error instanceof Error ? error.name : 'UnknownError' },
+        'scanner calc Telegram alert failed open',
+      );
+    }
+  }));
+  return { considered: eligible.length, delivered, skipped };
 }

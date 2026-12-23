@@ -22,6 +22,7 @@ import {
 
 interface ScanResponseBody {
   ok?: boolean;
+  requestId?: string;
   partial?: boolean;
   elapsedMs?: number;
   dataState?: string;
@@ -430,4 +431,29 @@ test('scanner smoke path sends zero order-capable requests', async () => {
   );
   assert.deepEqual(requestedPaths, ['/api/market/scan']);
   assert.ok(requestedPaths.every((path) => !/(?:account|order|cancel|trade|position|execute|approve|private)/i.test(path)));
+});
+
+test('같은 회원이 같은 조건으로 20초 안에 다시 조회하면 스캔 결과를 재사용한다', async () => {
+  let scannerCalls = 0;
+  await withServer(
+    {
+      scan: async () => {
+        scannerCalls += 1;
+        return completeResult();
+      },
+    },
+    async (baseUrl) => {
+      const url = `${baseUrl}/api/market/scan?market=KR&timeframe=4H&strategy=swing&batchSize=10&minimumScore=55`;
+      const first = await fetch(url);
+      assert.equal(first.status, 200);
+      assert.equal(first.headers.get('x-scanner-cache'), 'MISS');
+      const firstBody = await first.json() as ScanResponseBody;
+      const second = await fetch(url);
+      assert.equal(second.status, 200);
+      assert.equal(second.headers.get('x-scanner-cache'), 'HIT');
+      const secondBody = await second.json() as ScanResponseBody;
+      assert.equal(scannerCalls, 1);
+      assert.equal(secondBody.requestId, firstBody.requestId);
+    },
+  );
 });

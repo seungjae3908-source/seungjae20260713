@@ -97,3 +97,24 @@ export function cryptoLiveArmDecision(
   }
   return { allowed: true, blockCode: null };
 }
+
+/** 만료 12시간 전부터 자동 연장 대상. */
+export const CRYPTO_LIVE_ARM_RENEW_WINDOW_MS = 12 * 60 * 60_000;
+
+/**
+ * autoRenew 무장을 만료 전에 24시간으로 다시 연장한 기록을 돌려준다(대표 지시 2026-12-19: 24/7 자동매매).
+ * autoRenew 가 아니거나, 아직 연장 시점(만료 12시간 전)이 아니면 null.
+ */
+export function renewedAutoRenewArm(arm: unknown, now = new Date()): CryptoLiveArm | null {
+  const normalized = normalizeCryptoLiveArm(arm, now);
+  if (!normalized || normalized.autoRenew !== true) return null;
+  const expiresMs = Date.parse(normalized.expiresAt);
+  if (!Number.isFinite(expiresMs)) return null;
+  if (expiresMs - now.getTime() > CRYPTO_LIVE_ARM_RENEW_WINDOW_MS) return null;
+  const renewedAt = new Date(now.getTime()).toISOString();
+  return normalizeCryptoLiveArm({
+    ...normalized,
+    armedAt: renewedAt,
+    expiresAt: new Date(now.getTime() + CRYPTO_LIVE_ARM_MAX_TTL_MINUTES * 60_000).toISOString(),
+  }, now);
+}

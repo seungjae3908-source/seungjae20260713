@@ -99,7 +99,11 @@ export function dataStatusLine(previous: ChartDataStatus | null, next: ChartData
 
 function percentText(value: number | null): string {
   if (value == null || !Number.isFinite(value)) return '—';
-  return `${value >= 0 ? '+' : ''}${value.toFixed(2)}%`;
+  return `${value >= 0 ? '+' : ''}${Number(value.toFixed(1))}%`;
+}
+
+function rsiText(value: number | null): string {
+  return value == null || !Number.isFinite(value) ? '—' : String(Math.round(value));
 }
 
 function rsiBucket(value: number | null): 'low' | 'mid' | 'high' | null {
@@ -110,7 +114,8 @@ function rsiBucket(value: number | null): 'low' | 'mid' | 'high' | null {
 }
 
 function numberText(value: number, digits = 2): string {
-  return value.toLocaleString('ko-KR', { maximumFractionDigits: digits });
+  const max = Math.abs(value) >= 1000 ? 0 : digits;
+  return value.toLocaleString('ko-KR', { maximumFractionDigits: max });
 }
 
 /**
@@ -136,8 +141,8 @@ export function chartDiffLines(
       dept: 'market',
       kind: '분석',
       text: short
-        ? `숏 분석 시작 · 추세 ${next.trend}(${directionTrendNote(next.trend, 'short')}) · 숏 신호 ${sigText(next.signal)} · RSI ${next.rsi14 == null ? '—' : next.rsi14.toFixed(1)}`
-        : `분석 시작 · 추세 ${next.trend} · 신호 ${sigText(next.signal)} · RSI ${next.rsi14 == null ? '—' : next.rsi14.toFixed(1)}`,
+        ? `숏 분석 시작 · 추세 ${next.trend}(${directionTrendNote(next.trend, 'short')}) · 숏 신호 ${sigText(next.signal)} · RSI ${rsiText(next.rsi14)}`
+        : `분석 시작 · 추세 ${next.trend} · 신호 ${sigText(next.signal)} · RSI ${rsiText(next.rsi14)}`,
       tone: sigTone(next.signal),
     }];
   }
@@ -191,10 +196,10 @@ export function chartDiffLines(
       dept: 'market',
       kind: '분석',
       text: nextRsi === 'low'
-        ? `RSI14 ${next.rsi14.toFixed(1)} · 과매도 구간(30 이하)`
+        ? `RSI14 ${rsiText(next.rsi14)} · 과매도 구간(30 이하)`
         : nextRsi === 'high'
-          ? `RSI14 ${next.rsi14.toFixed(1)} · 과열 구간(70 이상)`
-          : `RSI14 ${next.rsi14.toFixed(1)} · 중립 구간 복귀`,
+          ? `RSI14 ${rsiText(next.rsi14)} · 과열 구간(70 이상)`
+          : `RSI14 ${rsiText(next.rsi14)} · 중립 구간 복귀`,
       tone: nextRsi === 'low' ? 'warn' : nextRsi === 'high' ? 'warn' : 'idle',
     });
   }
@@ -205,7 +210,7 @@ export function chartDiffLines(
     drafts.push({
       dept: 'market',
       kind: '분석',
-      text: `MACD hist ${nextMacd >= 0 ? '양전환' : '음전환'} (${nextMacd.toFixed(2)})`,
+      text: `MACD hist ${nextMacd >= 0 ? '양전환' : '음전환'} (${Math.abs(nextMacd) >= 1 ? Math.round(nextMacd) : Number(nextMacd.toFixed(2))})`,
       tone: nextMacd >= 0 ? 'ok' : 'error',
     });
   }

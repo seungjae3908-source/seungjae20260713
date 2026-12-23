@@ -852,3 +852,31 @@ test('owner state readback and actual persisted side/leverage cannot be replaced
       error => error.code === 'CANONICAL_PAPER_ACTUAL_CONSUMER_IDENTITY_MISMATCH', key);
   }
 });
+
+
+test('split50: first target moves the remaining stop to breakeven', () => {
+  const opened = place();
+  const first = process(opened.state, { open: 102, high: 106, low: 101, close: 105 }, 'tp1-be-a');
+  assert.equal(first.position?.target1Executed, true);
+  assert.equal(first.position?.stopMovedToBreakeven, true);
+  assert.ok(Math.abs((first.position?.stopLossPrice ?? 0) - (first.position?.entryPrice ?? -1)) < 1e-9);
+  const next = process(first.state, { timestamp: NOW.getTime() + 30 * 60_000, open: 101, high: 102, low: 99.5, close: 100 }, 'tp1-be-b');
+  assert.equal(next.position?.status, 'closed');
+  assert.equal(next.fills[0]?.fillReason, 'stop_loss');
+});
+
+test('base exit (single target) does not move stop to breakeven', () => {
+  const opened = place(undefined, { request: { takeProfitPrice2: null, targetClosePercent1: 100, targetClosePercent2: 0 } });
+  const first = process(opened.state, { open: 102, high: 106, low: 101, close: 105 }, 'tp-single');
+  assert.equal(first.position?.status, 'closed');
+  assert.notEqual(first.position?.stopMovedToBreakeven, true);
+});
+
+test('time exit closes the remaining position at the horizon candle close', () => {
+  const opened = place(undefined, { request: { maxHoldingHours: 24, takeProfitPrice1: 120, takeProfitPrice2: 130 } });
+  const result = process(opened.state, {
+    timestamp: NOW.getTime() + 25 * 3_600_000, open: 100, high: 101, low: 99, close: 100.5,
+  }, 'time-exit');
+  assert.equal(result.position?.status, 'closed');
+  assert.equal(result.fills[0]?.fillReason, 'time_exit');
+});

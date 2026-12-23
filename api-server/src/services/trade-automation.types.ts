@@ -152,6 +152,8 @@ export const DEFAULT_TRADING_POLICY = Object.freeze({
   maxDailyOrders: 0,
   maxConsecutiveLosses: 3,
   bitgetLeverage: 2 as BitgetLeverage,
+  takeProfitPercent: 4,
+  stopLossPercent: 2,
   riskOptimizationEnabled: true,
   pilotStage: 'approval-20' as TradingPilotStage,
   riskPerTradePercent: { bitget: 0.1, upbit: 0.2, kiwoom: 0.25, toss: 0.25 },
@@ -198,6 +200,9 @@ export type TradingPolicy = {
   maxDailyOrders: number;
   maxConsecutiveLosses: number;
   bitgetLeverage: BitgetLeverage;
+  /** 익절·손절 가격 변동 % — 환경설정 자동매매에서 입력(4시장 공통). */
+  takeProfitPercent?: number;
+  stopLossPercent?: number;
   riskOptimizationEnabled: boolean;
   pilotStage: TradingPilotStage;
   riskPerTradePercent: Record<TradingExchange, number>;
@@ -325,6 +330,8 @@ export type TradingPlanInput = {
   reduceOnly?: boolean;
   invalidateAction?: 'hold' | 'reduce' | 'close';
   signalReasons: string[];
+  /** 보유 시간 청산(시간). null/없음이면 시간 청산 없음. 백테스트 지평과 동일 값을 쓴다. */
+  maxHoldingHours?: number | null;
   marketSnapshot: TradingMarketSnapshot;
   entryPrice?: number | null;
   entryZoneLow?: number | null;

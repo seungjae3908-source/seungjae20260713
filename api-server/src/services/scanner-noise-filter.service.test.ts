@@ -65,8 +65,10 @@ test('노이즈 필터 통과 카드는 signalQuality(pass)를 달고 등급을 
   const nowMs = Date.parse('2026-12-15T13:00:00Z'); // 22:00 KST — 코인 저유동 시간대 아님
   const entry = candles(120, 300_000, nowMs, 0.06);
   const context = candles(300, 900_000, nowMs, 0.06);
+  // 실증 우위 게이트를 충족하는 조합: 선물 · 5m · 롱 · 상위추세 정렬 · ATR<3%.
   const result = applyNoiseFilterToCard({
-    card: card(), lane: 'SPOT', timeframe: '5m', candles: entry, contextCandles: context, nowMs,
+    card: card({ assetClass: 'coin_futures', market: 'BITGET', exchange: 'BITGET', symbol: 'BTCUSDT', assetType: 'CRYPTO_FUTURES', currency: 'USDT' }),
+    lane: 'FUTURES', timeframe: '5m', candles: entry, contextCandles: context, nowMs,
   });
   assert.equal(result.signalQuality?.pass, true, result.signalQuality?.reasons.join(' | '));
   assert.equal(result.signalGrade, 'A');
@@ -124,7 +126,7 @@ test('재기동으로 메모리 중복맵이 비어도 디스크에 최근 기�
   try {
     const nowIso = new Date().toISOString();
     const seeded = {
-      id: 'SPOT:KRW-BTC:5m:LONG:seed', at: nowIso, lane: 'SPOT', symbol: 'KRW-BTC', timeframe: '5m',
+      id: 'FUTURES:BTCUSDT:5m:LONG:seed', at: nowIso, lane: 'FUTURES', symbol: 'BTCUSDT', timeframe: '5m',
       direction: 'LONG', pass: true,
     };
     await writeFile(path.join(dir, 'candidates.jsonl'), `${JSON.stringify(seeded)}\n`, 'utf8');
@@ -133,9 +135,10 @@ test('재기동으로 메모리 중복맵이 비어도 디스크에 최근 기�
     const entry = candles(120, 300_000, nowMs, 0.06);
     const context = candles(300, 900_000, nowMs, 0.06);
     const result = applyNoiseFilterToCard({
-      card: card(), lane: 'SPOT', timeframe: '5m', candles: entry, contextCandles: context, nowMs,
+      card: card({ assetClass: 'coin_futures', market: 'BITGET', exchange: 'BITGET', symbol: 'BTCUSDT', assetType: 'CRYPTO_FUTURES', currency: 'USDT' }),
+      lane: 'FUTURES', timeframe: '5m', candles: entry, contextCandles: context, nowMs,
     });
-    assert.equal(result.signalQuality?.pass, true);
+    assert.equal(result.signalQuality?.pass, true, result.signalQuality?.reasons.join(' | '));
     await new Promise((resolve) => setTimeout(resolve, 80));
     const lines = (await readFile(path.join(dir, 'candidates.jsonl'), 'utf8')).trim().split('\n');
     assert.equal(lines.length, 1, '시드된 최근 에피소드는 중복 기록되지 않아야 한다');

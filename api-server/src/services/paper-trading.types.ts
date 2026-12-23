@@ -93,6 +93,10 @@ export type PaperOrder = {
   fundingIntervalHours: number;
   targetClosePercent1: number;
   targetClosePercent2: number;
+  /** 1차 목표 분할 익절 후 남은 물량의 손절을 진입가(본전)로 이동할지. */
+  breakevenAfterTarget1?: boolean;
+  /** 보유 시간 청산(시간). null/없음이면 시간 청산 없음. */
+  maxHoldingHours?: number | null;
   strategyName: string;
   dataStatusAtSubmission: RiskDataStatus;
   contractRulesStatusAtSubmission: RiskDataStatus;
@@ -137,6 +141,11 @@ export type PaperPosition = {
   targetClosePercent2: number;
   target1Executed: boolean;
   target2Executed: boolean;
+  /** 1차 목표 후 본전 스톱 예약 여부와 실제 이동 여부. */
+  breakevenAfterTarget1?: boolean;
+  stopMovedToBreakeven?: boolean;
+  /** 보유 시간 청산(시간). */
+  maxHoldingHours?: number | null;
   strategyName: string;
   maximumFavorableExcursion: number;
   maximumAdverseExcursion: number;
@@ -152,6 +161,7 @@ export type PaperFillReason =
   | 'stop_loss'
   | 'take_profit'
   | 'partial_close'
+  | 'time_exit'
   | 'manual_close';
 
 export type PaperFill = {
@@ -293,6 +303,8 @@ export type PaperOrderRequest = {
   takeProfitPrice2?: number | null;
   targetClosePercent1?: number | null;
   targetClosePercent2?: number | null;
+  breakevenAfterTarget1?: boolean | null;
+  maxHoldingHours?: number | null;
   strategyName?: string | null;
   marketRegime?: string | null;
 };

@@ -185,10 +185,14 @@ const MARKET_CAPITAL_KEYS: Record<MarketId, string> = {
   CRYPTO_FUTURES: 'crypto_futures',
 };
 
-/** 시장별 투입자본 4개를 한 번에 검증한다(서버 clamp 범위와 동일: 5,000 ~ 총 투입자본). */
+/**
+ * 시장별 투입자본 4개를 한 번에 검증한다.
+ * 규칙(2026-12-19): 1만원 단위, 회원 총 운영금액 50만원 상한, 관리자는 제한 없음(1만원 단위).
+ */
 function parseMarketCapital(
   draft: MarketCapitalDraft,
   totalCapitalKrw: number,
+  admin = false,
 ): { ok: true; value: Record<string, number> } | { ok: false; error: string } {
   const labels: Record<MarketId, string> = {
     KR_STOCK: '국내주식',
@@ -203,14 +207,18 @@ function parseMarketCapital(
     if (!/^\d+$/.test(raw)) return { ok: false, error: `${labels[market]} 시장 투입자본은 숫자만 입력할 수 있습니다.` };
     const num = Number(raw);
     if (!Number.isFinite(num)) return { ok: false, error: `${labels[market]} 시장 투입자본 값이 올바르지 않습니다.` };
-    if (num < 5_000) return { ok: false, error: `${labels[market]} 시장 투입자본은 5,000원 이상이어야 합니다.` };
+    if (num < 10_000) return { ok: false, error: `${labels[market]} 시장 투입자본은 10,000원 이상이어야 합니다.` };
+    if (num % 10_000 !== 0) return { ok: false, error: `${labels[market]} 시장 투입자본은 1만원 단위로 입력해 주세요.` };
+    if (!admin && num > 500_000) {
+      return { ok: false, error: `${labels[market]} 시장 투입자본은 회원 총 운영금액 상한(500,000원)을 넘을 수 없습니다.` };
+    }
     if (num > totalCapitalKrw) {
       return {
         ok: false,
         error: `${labels[market]} 시장 투입자본은 총 투입자본(${totalCapitalKrw.toLocaleString('ko-KR')}원)을 넘을 수 없습니다.`,
       };
     }
-    value[MARKET_CAPITAL_KEYS[market]] = Math.round(num);
+    value[MARKET_CAPITAL_KEYS[market]] = num;
   }
   return { ok: true, value };
 }
@@ -222,6 +230,7 @@ function parseMarketCapital(
 function parseLimitDraft(
   draft: LimitDraft,
   maxLeverage: number,
+  admin = false,
 ): { ok: true; value: Record<keyof LimitDraft, number> } | { ok: false; error: string } {
   const read = (key: keyof LimitDraft, label: string, min: number, max: number) => {
     const raw = draft[key].trim().replace(/[,\s]/g, '');
@@ -235,7 +244,15 @@ function parseLimitDraft(
     return { value: num };
   };
 
-  const totalCapital = read('totalCapitalKrw', '총 투입자본', 10_000, 10_000_000_000);
+  const totalCap = admin ? 1_000_000_000_000 : 500_000;
+  const totalRaw = draft.totalCapitalKrw.trim().replace(/[,\s]/g, '');
+  if (totalRaw && /^\d+$/.test(totalRaw) && Number(totalRaw) % 10_000 !== 0) {
+    return { ok: false, error: '총 투입자본은 1만원 단위로 입력해 주세요.' };
+  }
+  if (totalRaw && /^\d+$/.test(totalRaw) && !admin && Number(totalRaw) > 500_000) {
+    return { ok: false, error: '회원 총 운영금액은 최대 500,000원까지 저장됩니다. 시장별 투입자본 합계를 줄여 주세요.' };
+  }
+  const totalCapital = read('totalCapitalKrw', '총 투입자본', 10_000, totalCap);
   if ('error' in totalCapital) return { ok: false, error: totalCapital.error! };
 
   const maxOrder = read('maxOrderKrw', '1회 주문한도', 5_000, Math.min(500_000, totalCapital.value!));
@@ -387,6 +404,8 @@ export function SettingsModalHost() {
   const auth = useAuth();
   const userId = auth.user?.id ?? null;
   const signedIn = Boolean(auth.user);
+  // 관리자는 1만원 단위로 제한 없음, 회원은 총 운영금액 50만원 상한.
+  const isAdmin = auth.isAdmin === true;
 
   const [marketSettings, setMarketSettings] = useState<MarketAccountSettings>(() => defaultMarketAccountSettings());
   const [connections, setConnections] = useState<Partial<Record<BrokerId, ConnectionRow>>>({});
@@ -538,13 +557,17 @@ export function SettingsModalHost() {
       const digits = (marketCapitalDraft[id] ?? '').trim().replace(/[,\s]/g, '');
       return sum + (/^\d+$/.test(digits) ? Number(digits) : 0);
     }, 0);
-    const parsedCapital = parseMarketCapital(marketCapitalDraft, Math.max(10_000, draftSum));
+    const parsedCapital = parseMarketCapital(marketCapitalDraft, Math.max(10_000, draftSum), isAdmin);
     if (!parsedCapital.ok) {
       setLimitMessage({ kind: 'error', text: parsedCapital.error });
       return;
     }
     const totalFromMarkets = Math.max(10_000, Object.values(parsedCapital.value).reduce((sum, value) => sum + value, 0));
-    const parsed = parseLimitDraft({ ...limitDraft, totalCapitalKrw: String(totalFromMarkets) }, maxLeverage);
+    if (!isAdmin && totalFromMarkets > 500_000) {
+      setLimitMessage({ kind: 'error', text: `회원 총 운영금액은 최대 500,000원까지 저장됩니다. 시장별 투입자본 합계(현재 ${totalFromMarkets.toLocaleString('ko-KR')}원)를 줄여 주세요.` });
+      return;
+    }
+    const parsed = parseLimitDraft({ ...limitDraft, totalCapitalKrw: String(totalFromMarkets) }, maxLeverage, isAdmin);
     if (!parsed.ok) {
       setLimitMessage({ kind: 'error', text: parsed.error });
       return;
@@ -583,10 +606,14 @@ export function SettingsModalHost() {
       const futuresKrw = Number(payload.policy.maxAssetClassKrw?.crypto_futures);
       if (Number.isFinite(futuresKrw) && futuresKrw > 0) {
         try {
+          const gridLeverage = Number(payload.policy.bitgetLeverage);
           const gridRes = await authorizedFetch('/api/grid-auto-trade/capital', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ capitalKrw: Math.round(futuresKrw) }),
+            body: JSON.stringify({
+              capitalKrw: Math.round(futuresKrw),
+              ...(Number.isFinite(gridLeverage) && gridLeverage > 0 ? { leverage: Math.round(gridLeverage) } : {}),
+            }),
           });
           const gridPayload = await readJson<{ ok?: boolean; warning?: string | null; config?: { capitalUsdt?: number | null } }>(gridRes);
           if (!gridRes.ok || gridPayload.ok === false) {
@@ -594,7 +621,7 @@ export function SettingsModalHost() {
           } else if (gridPayload.warning === 'FX_UNAVAILABLE' || gridPayload.config?.capitalUsdt == null) {
             gridNote = ' 코인선물 엔진 자본 연동은 환율 조회 실패로 보류됐습니다.';
           } else {
-            gridNote = ` 코인선물 엔진 운용자본 ${Number(gridPayload.config?.capitalUsdt).toFixed(2)} USDT 연동 완료.`;
+            gridNote = ` 코인선물 엔진 운용자본 ${Number(gridPayload.config?.capitalUsdt).toFixed(2)} USDT${Number.isFinite(gridLeverage) && gridLeverage > 0 ? ` · ${Math.round(gridLeverage)}배` : ''} 연동 완료.`;
           }
         } catch {
           gridNote = ' 코인선물 엔진 자본 연동은 실패했습니다(설정은 저장됨).';
@@ -609,7 +636,7 @@ export function SettingsModalHost() {
     } finally {
       setLimitBusy(false);
     }
-  }, [signedIn, limitDraft, automation, maxLeverage]);
+  }, [signedIn, limitDraft, automation, maxLeverage, isAdmin]);
   // /settings · /more 로 가는 링크는 페이지 이동 대신 팝업을 연다.
   // (상단 톱니, 사이드바, 모바일 하단 탭 어디서 눌러도 동일하게 팝업)
   useEffect(() => {
@@ -959,7 +986,7 @@ export function SettingsModalHost() {
         role="dialog"
         aria-modal="true"
         aria-label="설정"
-        className="relative flex max-h-[90vh] w-full max-w-[540px] min-w-0 flex-col overflow-hidden rounded-[22px] border border-card-border bg-card shadow-[0_28px_80px_-18px_rgba(0,0,0,0.95)] sm:max-h-[84vh]"
+        className="relative flex max-h-[92dvh] w-full max-w-[540px] min-w-0 flex-col overflow-hidden rounded-[22px] border border-card-border bg-card shadow-[0_28px_80px_-18px_rgba(0,0,0,0.95)]"
         data-testid="settings-modal"
       >
         <ModalHeader
@@ -983,43 +1010,15 @@ export function SettingsModalHost() {
           </div>
         )}
 
-        <div className="min-h-0 flex-1 overflow-y-auto bg-card px-3 pb-6 pt-3 sm:px-4" data-testid="settings-modal-body">
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain bg-card px-3 pb-6 pt-3 sm:px-4" data-testid="settings-modal-body">
           {modal.tab === 'menu' ? (
             <div className="space-y-2.5" data-testid="settings-modal-menu">
 
               {[
-                {
-                  id: 'auto-trading' as const,
-                  icon: Activity,
-                  title: '자동매매',
-                  desc: '실행 규칙·배율·주문한도·보유종목 참고값',
-                  badge: '설정값 · 실거래 스위치 아님',
-                  tone: 'border-card-border text-muted-foreground',
-                },
-                {
-                  id: 'accounts' as const,
-                  icon: Wallet,
-                  title: '계좌연동',
-                  desc: '국내·해외 주식, 코인 현물·선물 키 저장·조회',
-                  badge: representativeCount > 0 ? `대표계좌 ${representativeCount}개 시장` : '대표계좌 없음',
-                  tone: representativeCount > 0 ? 'border-emerald-500/40 text-emerald-500' : 'border-amber-500/40 text-amber-500',
-                },
-                {
-                  id: 'account' as const,
-                  icon: KeyRound,
-                  title: '계정',
-                  desc: '아이디 확인 · 비밀번호 변경',
-                  badge: signedIn ? '로그인됨' : '로그인 필요',
-                  tone: 'border-card-border text-muted-foreground',
-                },
-                {
-                  id: 'telegram' as const,
-                  icon: MessageCircle,
-                  title: '텔레그램',
-                  desc: '알림 연결 저장·테스트·삭제',
-                  badge: !signedIn ? '로그인 필요' : !telegram ? '확인 중' : telegram.connected ? '연결됨' : '연결 안 됨',
-                  tone: telegram?.connected ? 'border-emerald-500/40 text-emerald-500' : 'border-card-border text-muted-foreground',
-                },
+                { id: 'auto-trading' as const, icon: Activity, title: '자동매매' },
+                { id: 'accounts' as const, icon: Wallet, title: '계좌연동' },
+                { id: 'account' as const, icon: KeyRound, title: '계정' },
+                { id: 'telegram' as const, icon: MessageCircle, title: '텔레그램' },
               ].map((item) => {
                 const Icon = item.icon;
                 return (
@@ -1032,60 +1031,23 @@ export function SettingsModalHost() {
                       setSettingsModalTab(item.id);
                     }}
                     data-testid={`settings-menu-${item.id}`}
-                    className="group flex w-full items-center justify-center gap-3 rounded-2xl border border-card-border bg-secondary p-3 text-center transition hover:border-amber-400/45 hover:bg-accent active:scale-[0.99]"
+                    className="group flex w-full items-center gap-3 rounded-2xl border border-card-border bg-secondary p-3 text-left transition hover:border-amber-400/45 hover:bg-accent active:scale-[0.99]"
                   >
                     <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border ${item.id === 'auto-trading' ? 'border-amber-400/30 bg-amber-400/10 text-amber-300' : item.id === 'accounts' ? 'border-sky-400/30 bg-sky-400/10 text-sky-300' : item.id === 'telegram' ? 'border-emerald-400/30 bg-emerald-400/10 text-emerald-300' : 'border-violet-400/30 bg-violet-400/10 text-violet-300'}`}>
                       <Icon className="h-5 w-5" aria-hidden />
                     </span>
-                    <span className="min-w-0 flex-1 text-center">
-                      <span className="flex flex-wrap items-center justify-center gap-1.5">
-                        <span className="text-sm font-black text-foreground">{item.title}</span>
-                        <span className={`rounded-full border px-2 py-0.5 text-[10px] font-extrabold ${item.tone}`}>
-                          {item.badge}
-                        </span>
-                      </span>
-                      <span className="mt-0.5 block truncate text-[11px] font-semibold text-muted-foreground">
-                        {item.desc}
-                      </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-black text-foreground">{item.title}</span>
                     </span>
                     <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/70 transition group-hover:text-amber-300" aria-hidden />
                   </button>
                 );
               })}
-
-              <p className="rounded-2xl border border-card-border bg-card p-3 text-[10px] leading-4 text-muted-foreground">
-                이 팝업은 주문을 만들지 않고 실거래 스위치도 켜지 않습니다. 키를 저장해도 서버 실거래 스위치가 꺼져 있으면
-                주문은 나가지 않습니다.
-              </p>
             </div>
           ) : null}
 
           {modal.tab === 'account' ? (
             <div className="space-y-3">
-              <section className="rounded-2xl border border-card-border bg-card p-3" data-testid="settings-account">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="flex items-center gap-2 text-sm font-black text-foreground">
-                    <KeyRound className="h-4 w-4" aria-hidden />
-                    계정
-                  </h3>
-                  <span className="shrink-0 rounded-full border border-card-border px-2.5 py-1 text-[10px] font-extrabold text-muted-foreground">
-                    {signedIn ? '로그인됨' : '로그인 필요'}
-                  </span>
-                </div>
-                <dl className="mt-2 space-y-1 text-[11px]">
-                  <div className="flex items-center justify-between gap-2">
-                    <dt className="text-muted-foreground">아이디</dt>
-                    <dd className="truncate font-black text-foreground" data-testid="settings-account-id">
-                      {signedIn ? (auth.displayName ?? '확인 불가') : '로그인하면 표시됩니다'}
-                    </dd>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <dt className="text-muted-foreground">권한</dt>
-                    <dd className="truncate font-bold text-foreground">{signedIn ? String(auth.membershipLevel) : '확인 불가'}</dd>
-                  </div>
-                </dl>
-              </section>
-
               <section className="rounded-2xl border border-card-border bg-card p-3" data-testid="settings-account-password">
                 <h3 className="text-sm font-black text-foreground">비밀번호 변경</h3>
                 <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
@@ -1153,7 +1115,7 @@ export function SettingsModalHost() {
           {modal.tab === 'telegram' ? (
             <div className="space-y-3">
               {/* 텔레그램 */}
-              <section className="rounded-2xl border border-card-border bg-card p-3" data-testid="settings-telegram">
+              <section className="min-w-0 break-words rounded-2xl border border-card-border bg-card p-3" data-testid="settings-telegram">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="flex items-center gap-2 text-sm font-black text-foreground">
                     <MessageCircle className="h-4 w-4" aria-hidden />
@@ -1231,7 +1193,7 @@ export function SettingsModalHost() {
               </section>
 
               {/* 다중 방 — 봇 토큰·방 아이디 직접 입력 */}
-              <section className="rounded-2xl border border-card-border bg-card p-3" data-testid="settings-telegram-rooms">
+              <section className="min-w-0 break-words rounded-2xl border border-card-border bg-card p-3" data-testid="settings-telegram-rooms">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="flex items-center gap-2 text-sm font-black text-foreground">
                     <Plus className="h-4 w-4" aria-hidden />
@@ -1709,7 +1671,8 @@ export function SettingsModalHost() {
                     </div>
 
                     <p className="mt-2 text-center text-[10px] leading-4 text-muted-foreground">
-                      입력한 총금액이 그대로 시장 투입자본으로 저장됩니다(시장별 최대 100만원).
+                      입력한 총금액이 그대로 시장 투입자본으로 저장됩니다(1만원 단위).
+                      {isAdmin ? ' 관리자는 1만원 단위로 제한 없이 운용금액을 늘릴 수 있습니다.' : ' 회원은 총 운영금액 50만원까지 저장됩니다.'}
                       총자본은 4시장 합계로 다시 계산되며, 손실한도 · 연속손실 차단은 안전 하한 아래로 내려가지 않습니다.
                       저장 후 매매일지 칸의 [작동] 버튼만 누르면 됩니다.
                     </p>

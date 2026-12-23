@@ -94,7 +94,7 @@ export function BottomNav() {
 
   useEffect(() => {
     if (!presentation?.title) return;
-    document.title = `${presentation.title} · Stock AI`;
+    document.title = `${presentation.title} · Trading AI`;
   }, [presentation?.title]);
 
   useEffect(() => {

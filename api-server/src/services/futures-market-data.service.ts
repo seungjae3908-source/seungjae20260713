@@ -1,3 +1,6 @@
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+
 const BITGET_BASE_URL = 'https://api.bitget.com';
 const BITGET_PRODUCT_TYPE = 'USDT-FUTURES';
 const BITGET_SOURCE = 'bitget';
@@ -7,6 +10,11 @@ const SYMBOLS_TTL_MS = 10 * 60_000;
 const SNAPSHOT_TTL_MS = 5_000;
 const OI_MIN_COMPARE_MS = 60_000;
 const OI_MAX_SAMPLE_AGE_MS = 30 * 60_000;
+// OI 히스토리 그래프 — 2분마다 표본을 모아 3일 보관한다(디스크 영속).
+// 거래소 공개 API(open-interest 1회)만 사용하며 주문·인증과 무관하다.
+const OI_HISTORY_SAMPLE_INTERVAL_MS = 120_000;
+const OI_HISTORY_RETENTION_MS = 3 * 24 * 60 * 60_000;
+const OI_HISTORY_SYMBOLS = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XRPUSDT', 'DOGEUSDT'] as const;
 const MIN_ANALYSIS_CANDLES = 25;
 
 export type DataStatus =
@@ -131,6 +139,142 @@ type JsonObject = Record<string, unknown>;
 const cache = new Map<string, CacheEntry<unknown>>();
 const inFlight = new Map<string, Promise<unknown>>();
 const openInterestSamples = new Map<string, OpenInterestSample[]>();
+
+export type FuturesOpenInterestPoint = {
+  time: number;
+  openInterest: number;
+  price: number | null;
+};
+
+const oiHistory = new Map<string, FuturesOpenInterestPoint[]>();
+const oiHistoryLoaded = new Set<string>();
+let oiHistorySamplerStarted = false;
+let oiHistoryLastPersistAt = new Map<string, number>();
+
+function oiHistoryFile(symbol: string): string {
+  return path.resolve(process.cwd(), 'data', 'oi-history', `${symbol}.json`);
+}
+
+function loadOiHistory(symbol: string): FuturesOpenInterestPoint[] {
+  if (oiHistoryLoaded.has(symbol)) return oiHistory.get(symbol) ?? [];
+  oiHistoryLoaded.add(symbol);
+  let points: FuturesOpenInterestPoint[] = [];
+  try {
+    const parsed = JSON.parse(readFileSync(oiHistoryFile(symbol), 'utf8')) as unknown;
+    if (Array.isArray(parsed)) {
+      points = parsed
+        .map((row) => {
+          const item = row as Record<string, unknown>;
+          const time = toFiniteNumber(item?.time);
+          const value = toFiniteNumber(item?.openInterest ?? item?.value);
+          const price = toFiniteNumber(item?.price);
+          if (time == null || value == null || value <= 0 || time <= 0) return null;
+          return { time: Math.trunc(time), openInterest: value, price } satisfies FuturesOpenInterestPoint;
+        })
+        .filter((row): row is FuturesOpenInterestPoint => row != null)
+        .sort((a, b) => a.time - b.time);
+    }
+  } catch { /* 파일이 아직 없으면 빈 이력에서 시작한다 */ }
+  oiHistory.set(symbol, points);
+  return points;
+}
+
+function persistOiHistory(symbol: string, points: FuturesOpenInterestPoint[], force = false): void {
+  const now = Date.now();
+  const lastPersist = oiHistoryLastPersistAt.get(symbol) ?? 0;
+  if (!force && now - lastPersist < OI_HISTORY_SAMPLE_INTERVAL_MS) return;
+  oiHistoryLastPersistAt.set(symbol, now);
+  try {
+    const file = oiHistoryFile(symbol);
+    mkdirSync(path.dirname(file), { recursive: true });
+    const tmp = `${file}.tmp`;
+    writeFileSync(tmp, JSON.stringify(points), 'utf8');
+    renameSync(tmp, file);
+  } catch { /* 디스크 실패해도 메모리 이력은 유지한다 */ }
+}
+
+export function recordFuturesOpenInterestSample(
+  symbol: string,
+  input: { time?: number; openInterest: number | null; price?: number | null },
+): void {
+  if (input.openInterest == null || !Number.isFinite(input.openInterest) || input.openInterest <= 0) return;
+  const time = input.time ?? Date.now();
+  const points = loadOiHistory(symbol);
+  const last = points.at(-1);
+  if (last && time - last.time < OI_HISTORY_SAMPLE_INTERVAL_MS - 5_000) {
+    // 같은 2분 칸이면 최신 값으로 갱신한다(가격·OI 최신값 유지).
+    last.openInterest = input.openInterest;
+    if (input.price != null && Number.isFinite(input.price)) last.price = input.price;
+  } else {
+    points.push({
+      time,
+      openInterest: input.openInterest,
+      price: input.price != null && Number.isFinite(input.price) ? input.price : null,
+    });
+  }
+  const cutoff = time - OI_HISTORY_RETENTION_MS;
+  const trimmed = points.filter((point) => point.time >= cutoff);
+  oiHistory.set(symbol, trimmed);
+  persistOiHistory(symbol, trimmed);
+}
+
+async function fetchOpenInterestOnly(symbol: string): Promise<number | null> {
+  const payload = await fetchBitget('/api/v2/mix/market/open-interest', {
+    symbol,
+    productType: BITGET_PRODUCT_TYPE,
+  });
+  const data = firstObject(payloadData(payload));
+  const row = firstObject(data?.openInterestList);
+  return toFiniteNumber(row?.size);
+}
+
+/**
+ * 백그라운드 OI 표본 수집 — 2분마다 주요 종목 OI를 1회씩만 읽는다.
+ * 화면을 아무도 안 봐도 OI 그래프 이력이 쌓이게 한다. 실패는 조용히 건너뛴다.
+ */
+export function ensureFuturesOiHistorySampler(): void {
+  if (oiHistorySamplerStarted) return;
+  if (process.env.DISABLE_OI_HISTORY_SAMPLER === 'true') return;
+  oiHistorySamplerStarted = true;
+  const tick = async () => {
+    for (const symbol of OI_HISTORY_SYMBOLS) {
+      try {
+        const openInterest = await fetchOpenInterestOnly(symbol);
+        recordFuturesOpenInterestSample(symbol, { openInterest });
+      } catch { /* 다음 주기에 다시 시도한다 */ }
+    }
+  };
+  const timer = setInterval(() => { void tick(); }, OI_HISTORY_SAMPLE_INTERVAL_MS);
+  timer.unref?.();
+  const first = setTimeout(() => { void tick(); }, 1_500);
+  first.unref?.();
+  // 서버가 켜지면 바로 수집을 시작해, 대표가 화면을 열기 전부터 이력이 쌓이게 한다.
+}
+
+// 모듈 로드 시(서버 기동 시) OI 표본 수집을 시작한다. 실패해도 서버 동작에는 영향 없다.
+ensureFuturesOiHistorySampler();
+
+export async function getFuturesOpenInterestHistory(value: unknown, hoursValue?: unknown) {
+  // 저장된 이력만 읽으므로 거래소 계약 목록 조회(네트워크) 없이 심볼 형식만 검증한다.
+  const symbol = normalizeFuturesSymbol(value);
+  if (!symbol) throw new FuturesMarketDataError(400, 'INVALID_FUTURES_SYMBOL', '지원하지 않는 선물 심볼입니다.');
+  ensureFuturesOiHistorySampler();
+  const parsedHours = toFiniteNumber(hoursValue);
+  const hours = Math.max(1, Math.min(72, Math.trunc(parsedHours ?? 24)));
+  const now = Date.now();
+  const cutoff = now - hours * 3_600_000;
+  const points = loadOiHistory(symbol)
+    .filter((point) => point.time >= cutoff && point.time <= now + 60_000)
+    .map((point) => ({ time: point.time, openInterest: point.openInterest, price: point.price }));
+  return {
+    symbol,
+    hours,
+    intervalMinutes: OI_HISTORY_SAMPLE_INTERVAL_MS / 60_000,
+    points,
+    source: BITGET_SOURCE,
+    updatedAt: new Date(now).toISOString(),
+  };
+}
 
 export const FUTURES_TIMEFRAME_MS: Readonly<Record<string, number>> = Object.freeze({
   '1m': 60_000,
@@ -578,6 +722,8 @@ async function buildSnapshot(symbol: string): Promise<FuturesMarketSnapshot> {
   const bidPrice = toFiniteNumber(ticker?.bidPr);
   const askPrice = toFiniteNumber(ticker?.askPr);
   const openInterest = toFiniteNumber(oiRow?.size ?? ticker?.holdingAmount);
+  // OI 그래프용 시계열 표본(2분 칸)에 기록한다.
+  recordFuturesOpenInterestSample(symbol, { time: now, openInterest, price });
   const previousOi = previousOpenInterest(symbol, openInterest, now);
   const oiChange = calculateOpenInterestChangePercent(openInterest, previousOi);
   const fundingRate = toFiniteNumber(fundingRow?.fundingRate ?? ticker?.fundingRate);
@@ -793,6 +939,7 @@ export async function getFuturesMarketStatus(): Promise<FuturesStatusResponse> {
 
 export async function getFuturesMarketSnapshot(value: unknown): Promise<FuturesMarketSnapshot> {
   const symbol = await assertSupportedSymbol(value);
+  ensureFuturesOiHistorySampler();
   const key = `futures:snapshot:${symbol}`;
   try {
     const loaded = await loadWithCache(key, SNAPSHOT_TTL_MS, () => buildSnapshot(symbol));
@@ -860,4 +1007,7 @@ export function resetFuturesMarketDataStateForTests() {
   cache.clear();
   inFlight.clear();
   openInterestSamples.clear();
+  oiHistory.clear();
+  oiHistoryLoaded.clear();
+  oiHistoryLastPersistAt = new Map();
 }

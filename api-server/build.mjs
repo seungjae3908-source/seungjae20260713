@@ -207,6 +207,31 @@ const require = __createRequire(import.meta.url);
 
 console.log('[api-server] built Paper Canonical remote readiness tool');
 
+await build({
+	entryPoints: [path.resolve(rootDir, 'src/tools/paper-forward-canonical-wiring-run.ts')],
+	outfile: path.resolve(outDir, 'tools/paper-forward-canonical-wiring-run.mjs'),
+	bundle: true,
+	platform: 'node',
+	format: 'esm',
+	target: 'node20',
+	sourcemap: true,
+	minify: false,
+	packages: 'external',
+	external,
+	banner: {
+		js: `
+import { createRequire as __createRequire } from 'node:module';
+const require = __createRequire(import.meta.url);
+`,
+	},
+	define: {
+		'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV ?? 'development'),
+	},
+	logLevel: 'info',
+});
+
+console.log('[api-server] built paper-forward canonical wiring runner');
+
 /* The isolated Telegram entry is built as a dormant artifact.
  * Normal stock-app PM2 never executes it. */
 await build({

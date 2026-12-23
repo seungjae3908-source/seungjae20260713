@@ -1,9 +1,14 @@
 import test from 'node:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import assert from 'node:assert/strict';
 import {
-  cryptoPilotSignal, runCryptoAutoPilotTick, runCryptoSpotExitGuard, CRYPTO_AUTO_PILOT_STRATEGY_ID,
+  cryptoPilotSignal, cryptoPilotSpotSignal, runCryptoAutoPilotTick, runCryptoSpotExitGuard, CRYPTO_AUTO_PILOT_STRATEGY_ID,
   CRYPTO_AUTO_PILOT_PLAN_MARKER, cryptoPilotBitgetQuantity, snapProtectionPrices,
   createSingleFlightGuard, createCryptoPilotStateReader,
+  DEFAULT_CRYPTO_PILOT_UNIVERSE, parseCryptoPilotUniverse, cryptoPilotOrderKrw,
+  recordCryptoPilotExitOutcome, readCryptoPilotRiskState, upbitOrderflowImbalanceFromBook,
 } from './crypto-auto-pilot.service';
 import type { Candle } from './crypto-auto-pilot.service';
 
@@ -156,7 +161,7 @@ test('신호가 나면 계획 생성→자동승인→주문→실행 순서로 
   });
   assert.equal(result.status, 'ORDERED');
   assert.deepEqual(calls, [
-    `createPlan:${CRYPTO_AUTO_PILOT_STRATEGY_ID}:buy:10000`,
+    `createPlan:${CRYPTO_AUTO_PILOT_STRATEGY_ID}:buy:20000`,
     'beginAutomaticPlan', 'createOrder', 'execute',
   ]);
   assert.equal(result.attempts[0]!.outcome, 'EXECUTED_ACCEPTED');
@@ -499,4 +504,194 @@ test('공유 상태 읽기: 실패한 읽기는 캐시하지 않는다', async (
   const value = await reader.read();
   assert.equal(value.plans.length, 0);
   assert.equal(calls, 2);
+});
+
+test('현물 파일럿 유니버스: 기본은 업비트 현물 8종목, env 로 확장/축소한다', () => {
+  assert.equal(DEFAULT_CRYPTO_PILOT_UNIVERSE.length, 8);
+  assert.ok(DEFAULT_CRYPTO_PILOT_UNIVERSE.every((lane) => lane.exchange === 'upbit' && lane.symbol.startsWith('KRW-')));
+  const custom = parseCryptoPilotUniverse({ CRYPTO_AUTO_PILOT_UNIVERSE: 'upbit:KRW-BTC, KRW-SOL, bitget:BTCUSDT, bad, upbit:USDT-X' } as NodeJS.ProcessEnv);
+  assert.deepEqual(custom, [
+    { exchange: 'upbit', symbol: 'KRW-BTC' },
+    { exchange: 'upbit', symbol: 'KRW-SOL' },
+    { exchange: 'bitget', symbol: 'BTCUSDT' },
+  ]);
+  assert.equal(parseCryptoPilotUniverse({ CRYPTO_AUTO_PILOT_UNIVERSE: ',,,' } as NodeJS.ProcessEnv).length, 8);
+});
+
+
+test('현물 주문금액: 고정 1만원 상한 제거 — 무장 최대주문액 그대로, env 로만 낮춤', () => {
+  assert.equal(cryptoPilotOrderKrw({ armMaximumOrderKrw: 20_000, env: {} as NodeJS.ProcessEnv }), 20_000);
+  assert.equal(cryptoPilotOrderKrw({ armMaximumOrderKrw: 15_000, env: {} as NodeJS.ProcessEnv }), 15_000);
+  assert.equal(cryptoPilotOrderKrw({ armMaximumOrderKrw: 20_000, env: { CRYPTO_AUTO_PILOT_ORDER_KRW: '8000' } as NodeJS.ProcessEnv }), 8_000);
+});
+
+test('연속 손절 3회 → 60분 진입대기, 익절 시 초기화', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'pilot-state-'));
+  try {
+    const file = path.join(dir, 'pilot_state.json');
+    const t0 = Date.parse('2026-12-19T01:00:00.000Z');
+    recordCryptoPilotExitOutcome({ reason: 'CRYPTO_PILOT_STOP_LOSS', symbol: 'KRW-SOL', nowMs: t0, file });
+    recordCryptoPilotExitOutcome({ reason: 'CRYPTO_PILOT_STOP_LOSS', symbol: 'KRW-XRP', nowMs: t0 + 1000, file });
+    let state = readCryptoPilotRiskState(file);
+    assert.equal(state.consecutiveLosses, 2);
+    assert.equal(state.cooldownUntil, null);
+    recordCryptoPilotExitOutcome({ reason: 'CRYPTO_PILOT_STOP_LOSS', symbol: 'KRW-DOGE', nowMs: t0 + 2000, file });
+    state = readCryptoPilotRiskState(file);
+    assert.equal(state.consecutiveLosses, 3);
+    assert.equal(state.cooldownUntil, new Date(t0 + 2000 + 60 * 60_000).toISOString());
+    recordCryptoPilotExitOutcome({ reason: 'CRYPTO_PILOT_TAKE_PROFIT', symbol: 'KRW-ETH', nowMs: t0 + 3000, file });
+    state = readCryptoPilotRiskState(file);
+    assert.equal(state.consecutiveLosses, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+function rsiBounce5m(): Candle[] {
+  const out: Candle[] = [];
+  for (let i = 0; i < 60; i += 1) {
+    const close = i < 20 ? 100 : 100 - 0.3 * (i - 19);
+    out.push({ openTimeMs: 1_700_000_000_000 + i * 300_000, open: close, high: close + 0.2, low: close - 0.2, close, volume: 1 });
+  }
+  // 직전 봉까지 하락(RSI<30), 마지막 봉이 직전 봉 고가를 넘고 마감
+  const prev = out[out.length - 1]!;
+  out.push({ openTimeMs: prev.openTimeMs + 300_000, open: prev.close, high: prev.high + 1.2, low: prev.close - 0.1, close: prev.high + 1.0, volume: 2 });
+  return out;
+}
+
+function trend60m(direction: 1 | -1): Candle[] {
+  return Array.from({ length: 70 }, (_, i) => {
+    const close = 100 + direction * i * 0.5;
+    return { openTimeMs: 1_700_000_000_000 + i * 3_600_000, open: close, high: close + 0.3, low: close - 0.3, close, volume: 1 } as Candle;
+  });
+}
+
+test('현물 개선 신호: RSI 과매도 반등 + 종목·BTC 60분 추세 상승이면 buy', () => {
+  const signal = cryptoPilotSpotSignal({ candles5m: rsiBounce5m(), trend60m: trend60m(1), btcTrend60m: trend60m(1) });
+  assert.equal(signal?.side, 'buy');
+  assert.ok(signal!.stopPrice < signal!.entry);
+  assert.ok(signal!.targetPrices[0]! > signal!.entry);
+  assert.ok(signal!.reasons.includes('CRYPTO_PILOT_RSI_BOUNCE_LONG'));
+});
+
+test('현물 개선 신호: 종목 60분 추세 하락이면 신호 없음', () => {
+  assert.equal(cryptoPilotSpotSignal({ candles5m: rsiBounce5m(), trend60m: trend60m(-1), btcTrend60m: trend60m(1) }), null);
+});
+
+test('현물 개선 신호: BTC 60분 추세 하락이면 신호 없음', () => {
+  assert.equal(cryptoPilotSpotSignal({ candles5m: rsiBounce5m(), trend60m: trend60m(1), btcTrend60m: trend60m(-1) }), null);
+});
+
+test('현물 개선 신호: RSI 과매도가 아니면 신호 없음', () => {
+  assert.equal(cryptoPilotSpotSignal({ candles5m: uptrendBreakout(), trend60m: trend60m(1), btcTrend60m: trend60m(1) }), null);
+  assert.equal(cryptoPilotSpotSignal({ candles5m: rsiBounce5m(), trend60m: trend60m(1).slice(0, 30), btcTrend60m: trend60m(1) }), null);
+});
+
+test('현물 틱: 60분 추세가 주입되면 RSI 반등 신호로 진입하고, 조건 미달 봉에서는 60분 캔들을 조회하지 않는다', async () => {
+  const now = Date.now();
+  const makeRepo = () => ({
+    getPolicy: async () => armedPolicy(now),
+    getGlobalEmergencyStop: async () => false,
+    listPlans: async () => [],
+    listOrders: async () => [],
+  } as never);
+  let trendCalls = 0;
+  const calls: string[] = [];
+  const automation = {
+    createPlan: async (_u: string, input: { estimatedKrw: number; side: string }) => {
+      calls.push(`createPlan:${input.side}:${input.estimatedKrw}`);
+      return { plan: { id: 'p1', state: 'APPROVAL_PENDING' }, duplicate: false, decision: { allowed: true, blockCodes: [] } };
+    },
+    beginAutomaticPlan: async () => ({ id: 'p1', state: 'SUBMITTED' }),
+    createOrder: async () => ({ order: { id: 'o1' } }),
+  } as never;
+  const execution = { execute: async () => ({ state: 'ACCEPTED' }) } as never;
+
+  const ordered = await runCryptoAutoPilotTick({
+    repository: makeRepo(), automation, execution, userId: 'u1', nowMs: now,
+    candles: async () => rsiBounce5m(),
+    trendCandles: async () => { trendCalls += 1; return trend60m(1); },
+    btcTrendCandles: async () => trend60m(1),
+    balances: async () => ({ availableKrw: 300_000, accountValueKrw: 300_000 }),
+    universe: [{ exchange: 'upbit', symbol: 'KRW-ETH' }],
+  });
+  assert.equal(ordered.status, 'ORDERED');
+  assert.deepEqual(calls, ['createPlan:buy:20000']);
+  assert.equal(trendCalls, 1);
+
+  trendCalls = 0;
+  const skipped = await runCryptoAutoPilotTick({
+    repository: makeRepo(), automation, execution, userId: 'u1', nowMs: now,
+    candles: async () => uptrendBreakout(),
+    trendCandles: async () => { trendCalls += 1; return trend60m(1); },
+    btcTrendCandles: async () => trend60m(1),
+    balances: async () => ({ availableKrw: 300_000, accountValueKrw: 300_000 }),
+    universe: [{ exchange: 'upbit', symbol: 'KRW-ETH' }],
+  });
+  assert.equal(skipped.status, 'NO_SIGNAL');
+  assert.equal(trendCalls, 0);
+});
+
+
+test('수급(호가 잔량 불균형)은 상위 5호가 잔량 합으로 계산하고 잔량이 없으면 null이다', () => {
+  assert.equal(upbitOrderflowImbalanceFromBook([
+    { bid_size: 30, ask_size: 10 },
+    { bid_size: 30, ask_size: 10 },
+    { bid_size: 30, ask_size: 10 },
+    { bid_size: 30, ask_size: 10 },
+    { bid_size: 30, ask_size: 10 },
+    { bid_size: 0, ask_size: 10_000_000 },
+  ]), 0.5, '상위 5호가만 사용한다');
+  assert.equal(upbitOrderflowImbalanceFromBook([]), null);
+  assert.equal(upbitOrderflowImbalanceFromBook([{ bid_size: 0, ask_size: 0 }]), null);
+  assert.equal(upbitOrderflowImbalanceFromBook([{ bid_size: 'x', ask_size: null }]), null);
+});
+
+test('호가가 뚜렷하게 매도 우세면 파일럿은 진입을 건너뛴다(ORDERFLOW_OPPOSED)', async () => {
+  const now = Date.now();
+  const repository = {
+    getPolicy: async () => armedPolicy(now),
+    getGlobalEmergencyStop: async () => false,
+    listPlans: async () => [],
+    listOrders: async () => [],
+  } as never;
+  let created = 0;
+  const result = await runCryptoAutoPilotTick({
+    repository,
+    automation: { createPlan: async () => { created += 1; throw new Error('SHOULD_NOT_CREATE'); } } as never,
+    execution: {} as never, userId: 'u1', nowMs: now,
+    candles: async () => uptrendBreakout(),
+    balances: async () => ({ availableKrw: 300_000, accountValueKrw: 300_000 }),
+    universe: [{ exchange: 'upbit', symbol: 'KRW-BTC' }],
+    orderflow: async () => -0.6,
+  });
+  assert.match(String(result.attempts[0]?.outcome), /^ORDERFLOW_OPPOSED/);
+  assert.equal(created, 0);
+});
+
+test('호가 불균형이 매수 우세이거나 확인 불가(null)면 기존처럼 진입한다', async () => {
+  const now = Date.now();
+  const repository = {
+    getPolicy: async () => armedPolicy(now),
+    getGlobalEmergencyStop: async () => false,
+    listPlans: async () => [],
+    listOrders: async () => [],
+  } as never;
+  const automation = {
+    createPlan: async () => ({ plan: { id: 'p1', state: 'APPROVAL_PENDING' }, duplicate: false, decision: { allowed: true, blockCodes: [] } }),
+    beginAutomaticPlan: async () => ({ id: 'p1', state: 'SUBMITTED' }),
+    createOrder: async () => ({ order: { id: 'o1' } }),
+  } as never;
+  const execution = { execute: async () => ({ state: 'ACCEPTED' }) } as never;
+  for (const value of [0.3, null]) {
+    const result = await runCryptoAutoPilotTick({
+      repository, automation, execution, userId: 'u1', nowMs: now,
+      candles: async () => uptrendBreakout(),
+      balances: async () => ({ availableKrw: 300_000, accountValueKrw: 300_000 }),
+      universe: [{ exchange: 'upbit', symbol: 'KRW-BTC' }],
+      orderflow: async () => value,
+    });
+    assert.equal(result.status, 'ORDERED', `orderflow=${String(value)} 는 진입 허용`);
+  }
 });

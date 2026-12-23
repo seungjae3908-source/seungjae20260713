@@ -517,6 +517,8 @@ export function createAuthoritativePaperRuntimeForMarket({
     let scanBatchCalls = 0;
     let scannerCandidateCount = 0;
     let producerReadyCount = 0;
+    let blockedCardCount = 0;
+    const blockedCardBlockers = [];
     const trackedScanBatch = async (...args) => {
       const response = await scanBatch(...args);
       if (!isRecord(response) || !Array.isArray(response.cards)) {
@@ -525,6 +527,18 @@ export function createAuthoritativePaperRuntimeForMarket({
       scanBatchCalls += 1;
       scannerCandidateCount += response.cards.length;
       return response;
+    };
+
+    // 대표 결정(2026-12-23): 카드 1장의 증거 결측은 그 카드에 대한 거절이지
+    // 시장 전체 스캔을 중단할 사유가 아니다. 이전에는 첫 배치의 첫 결측 카드에서
+    // throw 로 전체 런타임이 멈춰 유니버스 922종목 중 알파벳 첫 20종목만 매 사이클
+    // 조사되고 나머지 902종목은 구조적으로 평가되지 않았다. 결측 카드는 번들 없이
+    // 넘기고(종이 승인·체결 권한 생성 없음), 시장 전체 결과는 모든 카드가 결측일
+    // 때에만 BLOCKED_DATA 로 반환한다.
+    const recordBlockedCard = (blockers) => {
+      blockedCardCount += 1;
+      const normalized = (Array.isArray(blockers) ? blockers : []).filter(nonEmpty);
+      blockedCardBlockers.push(...(normalized.length > 0 ? normalized : ["P0_C9_AUTHORITATIVE_EVIDENCE_BLOCKED"]));
     };
 
     const paperAdmissionBundleForCard = async (card, selectedMarket) => {
@@ -537,16 +551,18 @@ export function createAuthoritativePaperRuntimeForMarket({
           signal,
         });
       } catch {
-        throw producerBlockError([
+        recordBlockedCard([
           ...sourceDataBlockers,
           "P0_C9_AUTHORITATIVE_EVIDENCE_SOURCE_FAILED",
         ]);
+        return null;
       }
       if (!validProducerResult(produced)) {
-        throw producerBlockError([
+        recordBlockedCard([
           ...sourceDataBlockers,
           ...(Array.isArray(produced?.blockers) ? produced.blockers : []),
         ]);
+        return null;
       }
       producerReadyCount += 1;
       return produced.bundle;
@@ -574,6 +590,24 @@ export function createAuthoritativePaperRuntimeForMarket({
         producerReadyCount,
         measuredAtMs,
       });
+      if (blockedCardCount > 0 && producerReadyCount === 0 && scannerCandidateCount > 0) {
+        const blockers = [...new Set(blockedCardBlockers)].filter(nonEmpty);
+        const blockedStages = runtimeStageMeasurements({
+          completed: false,
+          scanBatchCalls,
+          scannerCandidateCount,
+          producerReadyCount,
+          blocker: blockers[0] ?? "P0_C9_AUTHORITATIVE_EVIDENCE_BLOCKED",
+          measuredAtMs,
+        });
+        return blockedRuntime(
+          market,
+          "AUTHORITATIVE_ADMISSION_EVIDENCE_BLOCKED",
+          blockers.length > 0 ? blockers : ["P0_C9_AUTHORITATIVE_EVIDENCE_BLOCKED"],
+          null,
+          blockedStages,
+        );
+      }
       const firstZero = firstMeasuredZero(stageMeasurements);
       return freeze({
         ...runtime,
@@ -585,11 +619,16 @@ export function createAuthoritativePaperRuntimeForMarket({
         canonicalPaperCandidateCount: stageCount(stageMeasurements, "Identity"),
         entryCount: null,
         settlementCount: null,
+        blockedCardCount,
+        blockedCardBlockers: freeze([...new Set(blockedCardBlockers)].filter(nonEmpty)),
       });
     } catch (error) {
-      const tagged = error?.code === "AUTHORITATIVE_ADMISSION_EVIDENCE_BLOCKED";
+      const tagged = error?.code === "AUTHORITATIVE_ADMISSION_EVIDENCE_BLOCKED"
+        || (blockedCardCount > 0 && producerReadyCount === 0);
       const admissionBlockers = tagged
-        ? error.authoritativeAdmissionBlockers
+        ? (error?.code === "AUTHORITATIVE_ADMISSION_EVIDENCE_BLOCKED"
+          ? error.authoritativeAdmissionBlockers
+          : [...new Set(blockedCardBlockers)].filter(nonEmpty))
         : ["AUTHORITATIVE_PAPER_RUNTIME_FAILED"];
       const measuredAtMs = safeMeasurementTime(now);
       const stageMeasurements = runtimeStageMeasurements({

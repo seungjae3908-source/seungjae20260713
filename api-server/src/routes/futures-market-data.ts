@@ -6,6 +6,7 @@ import {
   getFuturesMarketFlow,
   getFuturesMarketSnapshot,
   getFuturesMarketStatus,
+  getFuturesOpenInterestHistory,
 } from '../services/futures-market-data.service';
 import { getFuturesContractRules } from '../services/futures-contract-rules.service';
 import { providerFailureOutcome, summarizeMarketDataOutcome } from '../services/market-data-outcome.service';
@@ -175,6 +176,15 @@ router.get('/crypto/futures/:symbol/snapshot', async (req, res) => {
   try {
     const data = await getFuturesMarketSnapshot(req.params.symbol);
     return res.json({ ok: true, data });
+  } catch (error) {
+    return sendError(res, error);
+  }
+});
+
+router.get('/crypto/futures/:symbol/oi-history', async (req, res) => {
+  try {
+    const data = await getFuturesOpenInterestHistory(req.params.symbol, req.query.hours);
+    return res.json({ ok: true, publicDataOnly: true, orderCapability: false, data });
   } catch (error) {
     return sendError(res, error);
   }

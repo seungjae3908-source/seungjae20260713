@@ -48,7 +48,9 @@ export class ScannerRequestGuard {
 
   constructor(options: ScannerRequestGuardOptions = {}) {
     this.windowMs = options.windowMs ?? 60_000;
-    this.maxRequestsPerWindow = options.maxRequestsPerWindow ?? 12;
+    // 4시장 × 스윙/단타를 연달아 눌러 보는 정상 탐색(8~12회)에서 429가 뜨지 않도록
+    // 분당 24회로 둔다. 동시 요청 2건 제한과 공급자 요청 게이트가 실제 부하는 막는다.
+    this.maxRequestsPerWindow = options.maxRequestsPerWindow ?? 24;
     this.maxConcurrentPerMember = options.maxConcurrentPerMember ?? 2;
     this.stateTtlMs = options.stateTtlMs ?? 10 * 60_000;
     this.maxLeaseMs = options.maxLeaseMs ?? 3 * 60_000;

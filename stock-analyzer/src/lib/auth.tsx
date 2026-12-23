@@ -18,6 +18,7 @@ import {
   type InitialMemberProfile,
 } from '@/lib/auth-initial-bootstrap';
 import { clearSessionAccessTokenCache } from '@/lib/auth-fetch';
+import { readCachedProfile, writeCachedProfile } from '@/lib/profile-cache';
 import {
   prepareBackupForSessionEnd,
   resumeBackupForSession,
@@ -48,7 +49,7 @@ type AuthContextValue = {
   isApproved: boolean;
   retryBootstrap(): void;
   signIn(loginName: string, password: string): Promise<void>;
-  signUp(loginName: string, password: string): Promise<void>;
+  signUp(loginName: string, password: string, recoveryEmail?: string): Promise<void>;
   changePassword(password: string): Promise<void>;
   signOut(): Promise<void>;
   refreshProfile(): Promise<void>;
@@ -57,6 +58,7 @@ type AuthContextValue = {
 const AuthContext = createContext<AuthContextValue | null>(null);
 const normalizeName = (value: string) => value.trim().normalize('NFKC').toLowerCase();
 const PROFILE_AUTO_REFRESH_MS = 5_000;
+const PROFILE_RECOVERY_MAX_ATTEMPTS = 6;
 
 function validate(loginName: string, password: string) {
   const name = loginName.trim();
@@ -120,10 +122,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const initialBootstrapPendingRef = useRef(false);
   const deferredInitialSessionRef = useRef<Session | null>(null);
   const failedInitialBootstrapUserIdRef = useRef<string | null>(null);
+  const profileRecoveryTimerRef = useRef<number | null>(null);
 
   function applyProfile(next: MemberProfile | null) {
     profileRef.current = next;
-    if (mountedRef.current) setProfile(next);
+    if (next) writeCachedProfile(next);
+    if (mountedRef.current) {
+      setProfile(next);
+      if (next) setBootstrapError(null);
+    }
   }
 
   function applySession(next: Session | null) {
@@ -132,7 +139,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const requestKey = profileRequestKey(next);
     profileRequestsRef.current.setIdentity(next?.user.id ?? null, requestKey);
     userIntegrationsRequestLifecycle.setIdentity(next?.user.id ?? null, requestKey);
-    if (!next) applyProfile(null);
+    if (!next) {
+      applyProfile(null);
+      return;
+    }
+    // 같은 사용자 세션이 확인되면 마지막 검증 프로필을 먼저 적용해, 저장소 응답 지연 중에도
+    // '다시 확인' 화면 대신 화면이 바로 열리게 한다(최신 프로필은 곧바로 다시 읽는다).
+    if (profileRef.current?.id !== next.user.id) {
+      applyProfile(readCachedProfile<MemberProfile>(next.user.id));
+    }
   }
 
   function loadProfile(user: User | null, options: { force?: boolean; maxAgeMs?: number; signal?: AbortSignal } = {}): Promise<void> {
@@ -182,6 +197,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return queued;
   }
 
+  function clearProfileRecovery() {
+    if (profileRecoveryTimerRef.current != null) {
+      window.clearTimeout(profileRecoveryTimerRef.current);
+      profileRecoveryTimerRef.current = null;
+    }
+  }
+
+  function scheduleProfileRecovery(user: User | null, attempt = 0) {
+    if (!user) return;
+    clearProfileRecovery();
+    if (attempt >= PROFILE_RECOVERY_MAX_ATTEMPTS) return;
+    const delayMs = Math.min(15_000, 2_000 * 2 ** attempt);
+    profileRecoveryTimerRef.current = window.setTimeout(() => {
+      profileRecoveryTimerRef.current = null;
+      if (!mountedRef.current || signingOutRef.current) return;
+      if (sessionRef.current?.user.id !== user.id) return;
+      void loadProfileWithDeadline(user, { force: true }).catch(() => {
+        if (mountedRef.current && sessionRef.current?.user.id === user.id) {
+          scheduleProfileRecovery(user, attempt + 1);
+        }
+      });
+    }, delayMs);
+  }
+
   function loadProfileWithDeadline(user: User | null, options: { force?: boolean } = {}) {
     const controller = new AbortController();
     return withFiniteDeadline(
@@ -211,7 +250,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isSessionCurrent: () => sessionRef.current?.user.id === restoredSession.user.id,
       }).catch((cause) => {
         if (mountedRef.current && bootstrapAttemptRef.current === attempt) {
-          setBootstrapError(authBootstrapErrorMessage(cause));
+          if (profileRef.current === null) setBootstrapError(authBootstrapErrorMessage(cause));
+          else scheduleProfileRecovery(restoredSession.user);
         }
       }).finally(() => {
         if (mountedRef.current && bootstrapAttemptRef.current === attempt) setLoading(false);
@@ -242,6 +282,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (!mountedRef.current || bootstrapAttemptRef.current !== attempt) return;
           applySession(result.session);
           applyProfile(result.profile);
+          if (result.profileFromCache && result.session?.user) scheduleProfileRecovery(result.session.user);
         })
         .catch((cause) => {
           resolvedBootstrapUserId = getInitialAuthBootstrapUserId();
@@ -321,7 +362,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setBootstrapError(null);
         applySession(next);
         void loadProfileWithDeadline(next?.user ?? null).catch((cause) => {
-          if (mountedRef.current) setBootstrapError(authBootstrapErrorMessage(cause));
+          if (!mountedRef.current) return;
+          if (profileRef.current === null) setBootstrapError(authBootstrapErrorMessage(cause));
+          else scheduleProfileRecovery(next?.user ?? null);
         }).finally(() => {
           if (mountedRef.current) setLoading(false);
         });
@@ -329,6 +372,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     return () => {
       mountedRef.current = false;
+      clearProfileRecovery();
       bootstrapAttemptRef.current += 1;
       initialBootstrapPendingRef.current = false;
       deferredInitialSessionRef.current = null;
@@ -391,8 +435,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           });
           if (profileRef.current === null) throw new Error('AUTH_PROFILE_NOT_FOUND');
         } catch (cause) {
-          setBootstrapError(authBootstrapErrorMessage(cause));
-          throw new Error('로그인은 완료됐지만 회원 정보를 확인하지 못했습니다. 다시 확인해 주세요.');
+          if (profileRef.current === null) {
+            setBootstrapError(authBootstrapErrorMessage(cause));
+            throw new Error('로그인은 완료됐지만 회원 정보를 확인하지 못했습니다. 다시 확인해 주세요.');
+          }
+          scheduleProfileRecovery(authenticatedSession.user);
         }
       } catch (cause) {
         if (!authenticatedSession) {
@@ -405,12 +452,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setLoading(false);
       }
     },
-    async signUp(loginName, password) {
+    async signUp(loginName, password, recoveryEmail) {
       const name = validate(loginName, password);
       const normalized = normalizeName(name);
+      const mail = String(recoveryEmail ?? '').trim().toLowerCase();
+      if (mail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) throw new Error('이메일 형식을 확인해 주세요.');
       const { data, error } = await getSupabase().auth.signUp({
         email: await internalEmail(normalized), password,
-        options: { data: { display_name: name, login_name: normalized } },
+        options: { data: { display_name: name, login_name: normalized, ...(mail ? { recovery_email: mail } : {}) } },
       });
       if (error || data.user?.identities?.length === 0) throw new Error(authMessage(error ?? new Error('already')));
       if (!data.session) {
@@ -429,6 +478,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const previousRequestKey = profileRequestKey(previousSession);
       const task = (async () => {
         signingOutRef.current = true;
+        clearProfileRecovery();
         setBootstrapError(null);
         setLoading(true);
         try {

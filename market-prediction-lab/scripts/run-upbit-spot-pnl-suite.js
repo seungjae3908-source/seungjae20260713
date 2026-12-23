@@ -19,7 +19,7 @@ try {
   const datasets = [];
   const collection = {};
   for (const symbol of SYMBOLS) {
-    const history = await collectUpbitSpotHistory({ symbol, startTime, endTime, maxPages: 40, minIntervalMs: 120 });
+    const history = await collectUpbitSpotHistory({ symbol, startTime, endTime, maxPages: 40, minIntervalMs: 250, retryMaxAttempts: 4 });
     datasets.push({ symbol, candles: history.candles });
     collection[symbol] = {
       candleCount: history.candleCount,

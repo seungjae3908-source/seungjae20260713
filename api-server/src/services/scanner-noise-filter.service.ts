@@ -13,6 +13,7 @@ import path from 'node:path';
 import { evaluateAgentCommittee, type AgentCommitteeResult } from '../research/agent-committee';
 import { normalizeSocialSymbol } from '../research/crypto-social-features';
 import { episodeKey, episodeWindowMs } from '../research/episode-dedupe';
+import { describeStrategyHorizon } from '../research/strategy-horizon-policy';
 import {
   evaluateSignalNoise,
   type LearnedFilterBundle,
@@ -69,7 +70,9 @@ export function clearLearnedSignalFilterCache(): void {
 // (과거에는 관측 시각이 달라 30분마다 같은 진행 중 신호가 새 행으로 쌓였고,
 //  겹치는 거래가 학습·검증 분할을 오염시켰다.)
 const recentShadowKeys = new Map<string, number>();
-const SHADOW_DEDUPE_MAX_MS = 8 * 3_600_000;
+// 중복 제거 창의 최댓값(4H 지평 24시간에 맞춤). 메모리 정리·디스크 시드 필터가
+// 이보다 짧으면 24시간 지평의 4H 에피소드를 놓쳐 같은 신호가 다시 기록된다.
+const SHADOW_DEDUPE_MAX_MS = 24 * 3_600_000;
 const SHADOW_DEDUPE_SEED_MAX_BYTES = 4 * 1024 * 1024;
 let shadowDedupeSeeded = false;
 let shadowWriteChain: Promise<void> = Promise.resolve();
@@ -168,6 +171,8 @@ function shadowRecord(input: {
   result: NoiseFilterResult;
   mlFilterActive: boolean;
   committee: AgentCommitteeResult | null;
+  orderflowImbalance?: number | null;
+  stopPct?: number | null;
 }): void {
   if (process.env.SIGNAL_SHADOW_RECORD === '0') return;
   // 테스트 러너/테스트 번들이 운영 학습 파일(/opt/stock-app/data/ml/signal-shadow)에
@@ -206,6 +211,7 @@ function shadowRecord(input: {
     htfScore: input.result.htf.score,
     htfUsed: input.result.htf.used,
     targetPct: input.result.targetPct,
+    stopPct: input.stopPct ?? null,
     minTargetPct: input.result.minTargetPct,
     atrPct: input.result.metrics.atrPct,
     costBps: input.result.cost.totalBps,
@@ -214,6 +220,7 @@ function shadowRecord(input: {
     featureNames: input.result.featureNames,
     mlProbability: input.result.mlProbability,
     mlFilterActive: input.mlFilterActive,
+    orderflowImbalance: input.orderflowImbalance ?? null,
     committeeDecision: input.committee?.decision ?? null,
     committeeScore: input.committee?.consensusScore ?? null,
     committeeSupport: input.committee?.support ?? null,
@@ -353,16 +360,28 @@ export function applyNoiseFilterToCard(input: {
   } catch {
     committee = null;
   }
-  const committeeBlocked = result.pass && committee != null && committee.decision !== 'CONSENSUS_SUPPORT';
-  const effectivePass = result.pass && !committeeBlocked;
-  const committeeReason = committeeBlocked && committee ? `COMMITTEE: ${committee.chairNote}` : null;
+  // 2026-12-22 대표 지시: 신호검색기 판정은 AI 위원회가 아니라 계산식으로 한다.
+  // 위원회는 참고 의견으로만 남기고, 판정(pass)·등급·강신호 자격을 바꾸지 않는다.
+  const committeeBlocked = false;
+  const effectivePass = result.pass;
+  const committeeReason = result.pass && committee && committee.decision !== 'CONSENSUS_SUPPORT'
+    ? `COMMITTEE: ${committee.chairNote}`
+    : null;
 
   shadowRecord({
     lane, symbol: card.symbol, name: card.name, timeframe,
     direction, barAt, price, signalId: card.signalId,
     result, mlFilterActive: Boolean(input.learnedFilter), committee,
+    orderflowImbalance: card.orderflowImbalance ?? null,
+    stopPct: stopPctFrom(card, price, direction),
   });
 
+  const horizon = describeStrategyHorizon({
+    lane,
+    timeframe,
+    mode: card.strategyMode ?? null,
+    edgeRule: result.edge.rule,
+  });
   const summary: SignalQualitySummary = {
     pass: effectivePass,
     action: effectivePass ? 'ACTIONABLE' : 'WATCH',
@@ -376,12 +395,29 @@ export function applyNoiseFilterToCard(input: {
     targetPct: result.targetPct,
     costMultiple: result.costMultiple,
     qualityScore: result.qualityScore,
+    volumeRatio: result.metrics.volumeRatio,
+    orderflowImbalance: card.orderflowImbalance ?? null,
     mlProbability: result.mlProbability,
     mlFilterActive: Boolean(input.learnedFilter),
     evaluatedAt: new Date(nowMs).toISOString(),
+    strategyMode: horizon.mode,
+    horizonLabel: horizon.horizonLabel,
+    horizonHours: horizon.horizonHours,
+    horizonNote: horizon.note,
+    horizonStats: horizon.stats ? { ...horizon.stats } : null,
+    edgeRule: result.edge.rule,
+    edgeConfirmed: result.edge.confirmed,
   };
   if (effectivePass) {
-    return { ...card, signalQuality: summary, ...(committee ? { agentCommittee: committee } : {}) };
+    // 대표 권한 위임(2026-12-23): 노이즈 필터 통과는 방향·HTF/검증 우위 규칙
+    // (EDGE_CONFIRMED)·거래량·ATR·유동성·스프레드·비용 대비 목표폭·ML 필터까지
+    // 모든 관문을 통과했다는 뜻이다. 그런데 등급은 별도 Quant 점수 문턱(78/74점)을
+    // 기준으로 B로 남아, 통과한 카드도 포워드 관찰·모의매매 자격(S/A+강신호)에서
+    // 탈락했다. 통과한 카드는 A·강신호 자격으로 승격해 실행 평면이 같은 기준을 쓴다.
+    const promoted = card.signalGrade === 'S' || card.signalGrade === 'A'
+      ? card
+      : { ...card, signalGrade: 'A' as const, strongSignalEligible: true };
+    return { ...promoted, signalQuality: summary, ...(committee ? { agentCommittee: committee } : {}) };
   }
   const reasons = (committeeBlocked && committeeReason ? [committeeReason] : result.reasons).slice(0, 6);
   const evidence = [

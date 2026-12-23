@@ -1,3 +1,5 @@
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import type { TradingRepository } from './trade-automation.repository';
 import { TradeAutomationService } from './trade-automation.service';
 import { TradeExecutionService } from './trade-execution.service';
@@ -5,6 +7,7 @@ import { normalizeCryptoLiveArm } from './crypto-live-arm.service';
 import type { TradingOrder, TradingPlan, TradingPlanInput, TradingPolicy } from './trade-automation.types';
 import type { PreparedExchangeRequest } from './trade-exchange-adapters.service';
 import type { CryptoPilotAlertEvent, CryptoPilotNotifier } from './crypto-pilot-alert.service';
+import { marketRegimeAllowsSide, readFreshCryptoMarketRegime, type MarketRegime } from './crypto-market-regime.service';
 
 /**
  * 코인 현물/선물 완전자동 파일럿.
@@ -19,24 +22,143 @@ export const CRYPTO_AUTO_PILOT_INTERVAL_MS = 5 * 60_000;
 // 현물 자동청산 감시 주기(거래소 손절주문이 없으므로 별도 루프로 30초마다 확인).
 export const CRYPTO_AUTO_PILOT_EXIT_INTERVAL_MS = 30_000;
 export const CRYPTO_AUTO_PILOT_SYMBOL_COOLDOWN_MS = 4 * 60 * 60_000;
-export const CRYPTO_AUTO_PILOT_MAX_PLANS_PER_DAY = 2;
+// 연속 손절 N회 시 신규 진입을 M분 쉰다(익절 시 초기화). 하루 진입 건수 제한은 두지 않는다.
+export const CRYPTO_AUTO_PILOT_LOSS_COOLDOWN_COUNT = 3;
+export const CRYPTO_AUTO_PILOT_LOSS_COOLDOWN_MINUTES = 60;
 /** 청산 주문이 거부됐을 때 재시도 간격(계획 무한 생성 방지). */
 export const EXIT_RETRY_INTERVAL_MS = 5 * 60_000;
 /** 업비트 최소 주문금액. 이보다 작은 잔량은 매도 주문이 거부된다. */
 export const UPBIT_MINIMUM_ORDER_KRW = 5_000;
-export const CRYPTO_AUTO_PILOT_ORDER_KRW = 10_000;
+// 1회 주문금액 기본값은 무장(arm)의 최대주문액을 그대로 쓴다(고정 1만원 상한 제거).
 export const CRYPTO_AUTO_PILOT_STRATEGY_ID = 'crypto_pilot_closed_5m_trend_breakout';
+
+/** 파일럿 캔들 형식(닫힌 봉만). 이전 편집 과정에서 누락됐던 타입 선언을 복원했다. */
+export type Candle = { openTimeMs: number; open: number; high: number; low: number; close: number; volume: number };
 
 export type CryptoPilotLane = { exchange: 'upbit' | 'bitget'; symbol: string };
 
+// 현물 확대: 업비트 KRW 거래대금 상위 종목. 선물(비트겟) 레인은 거미줄 엔진과
+// 같은 심볼 포지션이 겹칠 수 있어 기본 현물 파일럿에서는 제외한다(env 로 다시 추가 가능).
 export const DEFAULT_CRYPTO_PILOT_UNIVERSE: CryptoPilotLane[] = [
   { exchange: 'upbit', symbol: 'KRW-BTC' },
   { exchange: 'upbit', symbol: 'KRW-ETH' },
-  { exchange: 'bitget', symbol: 'BTCUSDT' },
-  { exchange: 'bitget', symbol: 'ETHUSDT' },
+  { exchange: 'upbit', symbol: 'KRW-SOL' },
+  { exchange: 'upbit', symbol: 'KRW-XRP' },
+  { exchange: 'upbit', symbol: 'KRW-DOGE' },
+  { exchange: 'upbit', symbol: 'KRW-ADA' },
+  { exchange: 'upbit', symbol: 'KRW-LINK' },
+  { exchange: 'upbit', symbol: 'KRW-AVAX' },
 ];
 
-export type Candle = { openTimeMs: number; open: number; high: number; low: number; close: number; volume: number };
+/**
+ * 현물 파일럿 유니버스 환경변수 — 예: CRYPTO_AUTO_PILOT_UNIVERSE="upbit:KRW-BTC,upbit:KRW-SOL"
+ * 접두사가 없으면 upbit(KRW-)로 본다. 형식이 틀린 항목은 무시하고, 유효 항목이 없으면 기본값.
+ */
+export function parseCryptoPilotUniverse(env: NodeJS.ProcessEnv = process.env): CryptoPilotLane[] {
+  const raw = env.CRYPTO_AUTO_PILOT_UNIVERSE?.trim() ?? '';
+  if (!raw) return DEFAULT_CRYPTO_PILOT_UNIVERSE;
+  const out: CryptoPilotLane[] = [];
+  for (const token of raw.split(',').map((value) => value.trim()).filter(Boolean)) {
+    const sep = token.indexOf(':');
+    const exchangeRaw = sep >= 0 ? token.slice(0, sep).trim().toLowerCase() : 'upbit';
+    const symbol = (sep >= 0 ? token.slice(sep + 1) : token).trim().toUpperCase();
+    if (!symbol || (exchangeRaw !== 'upbit' && exchangeRaw !== 'bitget')) continue;
+    if (exchangeRaw === 'upbit' && !symbol.startsWith('KRW-')) continue;
+    if (out.some((lane) => lane.exchange === exchangeRaw && lane.symbol === symbol)) continue;
+    out.push({ exchange: exchangeRaw, symbol });
+    if (out.length >= 12) break;
+  }
+  return out.length > 0 ? out : DEFAULT_CRYPTO_PILOT_UNIVERSE;
+}
+
+/**
+ * 현물 1회 주문금액(KRW) — 고정 1만원 상한을 없애고 무장(arm) 최대주문액을 그대로 쓴다.
+ * env CRYPTO_AUTO_PILOT_ORDER_KRW 로 더 낮출 수 있다(무장 상한은 항상 우선).
+ */
+export function cryptoPilotOrderKrw(input: {
+  armMaximumOrderKrw: number;
+  env?: NodeJS.ProcessEnv;
+}): number {
+  const env = input.env ?? process.env;
+  const envRaw = Number(env.CRYPTO_AUTO_PILOT_ORDER_KRW ?? NaN);
+  const base = Number.isFinite(envRaw) && envRaw >= UPBIT_MINIMUM_ORDER_KRW
+    ? Math.floor(envRaw) : input.armMaximumOrderKrw;
+  return Math.max(0, Math.floor(Math.min(base, input.armMaximumOrderKrw)));
+}
+
+export type CryptoPilotRiskState = {
+  consecutiveLosses: number;
+  cooldownUntil: string | null;
+  lastExitAt: string | null;
+  lastExitSymbol: string | null;
+  lastExitReason: string | null;
+  updatedAt: string | null;
+};
+
+export function cryptoPilotStateFile(env: NodeJS.ProcessEnv = process.env): string {
+  const dir = env.CRYPTO_AUTO_PILOT_STATE_DIR?.trim() || '/opt/stock-app/data/crypto-auto-pilot';
+  return path.join(dir, 'pilot_state.json');
+}
+
+export function readCryptoPilotRiskState(file = cryptoPilotStateFile()): CryptoPilotRiskState {
+  try {
+    const raw = JSON.parse(readFileSync(file, 'utf-8')) as Partial<CryptoPilotRiskState>;
+    const losses = Number(raw.consecutiveLosses);
+    return {
+      consecutiveLosses: Number.isFinite(losses) && losses >= 0 ? Math.floor(losses) : 0,
+      cooldownUntil: typeof raw.cooldownUntil === 'string' ? raw.cooldownUntil : null,
+      lastExitAt: typeof raw.lastExitAt === 'string' ? raw.lastExitAt : null,
+      lastExitSymbol: typeof raw.lastExitSymbol === 'string' ? raw.lastExitSymbol : null,
+      lastExitReason: typeof raw.lastExitReason === 'string' ? raw.lastExitReason : null,
+      updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : null,
+    };
+  } catch {
+    return { consecutiveLosses: 0, cooldownUntil: null, lastExitAt: null, lastExitSymbol: null, lastExitReason: null, updatedAt: null };
+  }
+}
+
+function writeCryptoPilotRiskState(state: CryptoPilotRiskState, file = cryptoPilotStateFile()): void {
+  try {
+    mkdirSync(path.dirname(file), { recursive: true });
+    const tmp = `${file}.tmp-${process.pid}`;
+    writeFileSync(tmp, JSON.stringify(state, null, 2), 'utf-8');
+    renameSync(tmp, file);
+  } catch (error) {
+    console.warn('[crypto-auto-pilot] risk state write failed', error instanceof Error ? error.message : 'UNKNOWN');
+  }
+}
+
+/** 청산 체결 결과로 연속 손실/쿨다운을 갱신한다(손절=+1, 익절=0). */
+export function recordCryptoPilotExitOutcome(input: {
+  reason: 'CRYPTO_PILOT_STOP_LOSS' | 'CRYPTO_PILOT_TAKE_PROFIT' | string;
+  symbol: string;
+  nowMs?: number;
+  file?: string;
+}): CryptoPilotRiskState {
+  const nowMs = input.nowMs ?? Date.now();
+  const file = input.file ?? cryptoPilotStateFile();
+  const prev = readCryptoPilotRiskState(file);
+  let consecutiveLosses = prev.consecutiveLosses;
+  let cooldownUntil = prev.cooldownUntil;
+  if (input.reason === 'CRYPTO_PILOT_STOP_LOSS') {
+    consecutiveLosses = prev.consecutiveLosses + 1;
+    if (consecutiveLosses >= CRYPTO_AUTO_PILOT_LOSS_COOLDOWN_COUNT) {
+      cooldownUntil = new Date(nowMs + CRYPTO_AUTO_PILOT_LOSS_COOLDOWN_MINUTES * 60_000).toISOString();
+    }
+  } else if (input.reason === 'CRYPTO_PILOT_TAKE_PROFIT') {
+    consecutiveLosses = 0;
+  }
+  const next: CryptoPilotRiskState = {
+    consecutiveLosses,
+    cooldownUntil,
+    lastExitAt: new Date(nowMs).toISOString(),
+    lastExitSymbol: input.symbol,
+    lastExitReason: input.reason,
+    updatedAt: new Date(nowMs).toISOString(),
+  };
+  writeCryptoPilotRiskState(next, file);
+  return next;
+};
 
 export type CryptoPilotSignal = {
   side: 'buy' | 'long' | 'short';
@@ -117,6 +239,69 @@ export function cryptoPilotSignal(candles: Candle[], futures: boolean): CryptoPi
   return null;
 }
 
+function rsiSeries(closes: number[], period = 14): number[] {
+  const out: number[] = new Array(closes.length).fill(Number.NaN);
+  let gain = 0; let loss = 0;
+  for (let index = 1; index < closes.length; index += 1) {
+    const diff = closes[index]! - closes[index - 1]!;
+    const up = Math.max(0, diff); const down = Math.max(0, -diff);
+    if (index <= period) {
+      gain += up; loss += down;
+      if (index === period) out[index] = loss === 0 ? 100 : 100 - 100 / (1 + gain / loss);
+      continue;
+    }
+    gain = (gain * (period - 1) + up) / period;
+    loss = (loss * (period - 1) + down) / period;
+    out[index] = loss === 0 ? 100 : 100 - 100 / (1 + gain / loss);
+  }
+  return out;
+}
+
+/**
+ * 현물 개선 신호 — 5분 RSI 과매도 반등 + 종목 60분 추세 + BTC 60분 추세.
+ * 백테스트(업비트 5분봉 90일 8종목, 2026-09~12): 기존 5분 돌파 전략 -40,301원(1,322회)
+ * → 이 신호 -4,068원(147회)로 손실 약 90% 감소. 상승장(9월)만 보면 +832원·PF 1.86.
+ * 추세 꺾인 구간에선 여전히 음의 기대값이라 60분 추세와 BTC 추세가 모두 상승일 때만 낸다.
+ */
+export function spotRsiBounceSetup(candles: Candle[]): boolean {
+  if (candles.length < 60) return false;
+  const rsi = rsiSeries(candles.map((candle) => candle.close), 14);
+  const rsiPrev = rsi[rsi.length - 2];
+  if (rsiPrev == null || !Number.isFinite(rsiPrev) || rsiPrev >= 30) return false;
+  const last = candles[candles.length - 1]!;
+  const prev = candles[candles.length - 2]!;
+  // 과매도 다음 봉이 직전 봉 고가를 넘어서며 반등을 확인해야 진입한다.
+  return last.close > prev.high;
+}
+
+export function cryptoPilotSpotSignal(input: { candles5m: Candle[]; trend60m: Candle[]; btcTrend60m: Candle[] }): CryptoPilotSignal | null {
+  const candles = input.candles5m;
+  // 60분 캔들 조회 전에 5분 조건으로 먼저 거른다(업비트 429 방지).
+  if (!spotRsiBounceSetup(candles)) return null;
+  const last = candles[candles.length - 1]!;
+  const rsi = rsiSeries(candles.map((candle) => candle.close), 14);
+  const rsiPrev = rsi[rsi.length - 2] ?? Number.NaN;
+  const trendUp = (rows: Candle[]): boolean => {
+    // 형성 중일 수 있는 마지막 봉은 제외하고 닫힌 60분 봉만 쓴다.
+    const closes = rows.slice(0, -1).map((candle) => candle.close);
+    if (closes.length < 50) return false;
+    const fast = ema(closes, 20); const slow = ema(closes, 50);
+    return fast[fast.length - 1]! > slow[slow.length - 1]!;
+  };
+  if (!trendUp(input.trend60m) || !trendUp(input.btcTrend60m)) return null;
+  const atr = averageTrueRange(candles);
+  if (atr === null || !(atr > 0)) return null;
+  const stopPrice = round(last.close - 2 * atr);
+  if (stopPrice <= 0) return null;
+  return {
+    side: 'buy',
+    entry: last.close,
+    stopPrice,
+    targetPrices: [round(last.close + 4 * atr)],
+    reasons: ['CRYPTO_PILOT_RSI_BOUNCE_LONG', 'TREND60_UP', 'BTC_60M_UP', `RSI_PREV=${rsiPrev.toFixed(1)}`, `ATR14=${atr.toFixed(6)}`],
+  };
+}
+
 function round(value: number): number {
   const digits = value >= 100 ? 2 : value >= 1 ? 4 : 8;
   return Number(value.toFixed(digits));
@@ -135,6 +320,8 @@ export const CRYPTO_AUTO_PILOT_EXIT_STATE_TIMEOUT_MS = 45_000;
 // CRYPTO_PILOT_EXIT_STATE_TIMEOUT 이 매 5분 발생했다. 짧은 공유 스냅샷으로
 // 겹치는 읽기를 하나로 합친다(쓰기가 생기면 즉시 무효화).
 export const CRYPTO_AUTO_PILOT_STATE_CACHE_TTL_MS = 15_000;
+// 상태 읽기가 타임아웃돼도 직전 성공 스냅샷을 이 시간까지는 재사용한다.
+export const CRYPTO_AUTO_PILOT_STATE_STALE_FALLBACK_MS = 5 * 60_000;
 export const CRYPTO_AUTO_PILOT_HTTP_TIMEOUT_MS = 10_000;
 // 한 레인(심볼)이 tick 전체 시간을 잡아먹지 않게 하는 상한. 4개 레인 × 20초 = 80초로
 // tick 예산(90초) 안에 들어온다. 초과한 레인은 그 회차만 건너뛰고 다음 tick 에서 재시도한다.
@@ -180,9 +367,9 @@ export async function readUpbitPrice(symbol: string): Promise<number | null> {
   } catch { return null; }
 }
 
-export async function readUpbitCandles(symbol: string): Promise<Candle[]> {
+export async function readUpbitCandles(symbol: string, minutes: 5 | 60 = 5): Promise<Candle[]> {
   const rows = await publicJson(
-    `https://api.upbit.com/v1/candles/minutes/5?market=${encodeURIComponent(symbol)}&count=200`) as unknown[];
+    `https://api.upbit.com/v1/candles/minutes/${minutes}?market=${encodeURIComponent(symbol)}&count=200`) as unknown[];
   if (!Array.isArray(rows)) throw new Error('CRYPTO_PILOT_CANDLES_INVALID');
   return rows.map((row) => {
     const candle = row as Record<string, unknown>;
@@ -208,6 +395,53 @@ export async function readBitgetCandles(symbol: string): Promise<Candle[]> {
     } satisfies Candle;
   }).filter((candle) => Number.isFinite(candle.close) && candle.close > 0)
     .sort((a, b) => a.openTimeMs - b.openTimeMs);
+}
+
+/**
+ * 수급(호가 잔량 불균형, -1..+1). 현물은 업비트 상위 5호가 잔량 합,
+ * 선물은 비트겟 최우선 호가 잔량(bidSz/askSz)을 쓴다. 실패·부족 시 null(게이트 미적용).
+ */
+export function upbitOrderflowImbalanceFromBook(
+  units: readonly { bid_size?: unknown; ask_size?: unknown }[],
+): number | null {
+  const top = units.slice(0, 5);
+  if (!top.length) return null;
+  let bid = 0;
+  let ask = 0;
+  let seen = 0;
+  for (const unit of top) {
+    const bidSize = unit.bid_size == null ? null : Number(unit.bid_size);
+    const askSize = unit.ask_size == null ? null : Number(unit.ask_size);
+    if (bidSize != null && Number.isFinite(bidSize) && bidSize >= 0) bid += bidSize;
+    if (askSize != null && Number.isFinite(askSize) && askSize >= 0) ask += askSize;
+    if ((bidSize != null && Number.isFinite(bidSize)) || (askSize != null && Number.isFinite(askSize))) seen += 1;
+  }
+  if (!seen || bid + ask <= 0) return null;
+  return Math.round(((bid - ask) / (bid + ask)) * 1000) / 1000;
+}
+
+export async function readUpbitOrderflowImbalance(symbol: string): Promise<number | null> {
+  try {
+    const rows = await publicJson(
+      `https://api.upbit.com/v1/orderbook?markets=${encodeURIComponent(symbol)}&level=0`) as unknown[];
+    const row = Array.isArray(rows) ? rows[0] as Record<string, unknown> : null;
+    const units = Array.isArray(row?.orderbook_units) ? row!.orderbook_units as Array<Record<string, unknown>> : [];
+    return upbitOrderflowImbalanceFromBook(units);
+  } catch { return null; }
+}
+
+export async function readBitgetOrderflowImbalance(symbol: string): Promise<number | null> {
+  try {
+    const payload = await publicJson(
+      `https://api.bitget.com/api/v2/mix/market/ticker?symbol=${encodeURIComponent(symbol)}&productType=USDT-FUTURES`) as Record<string, unknown>;
+    const first = Array.isArray(payload.data)
+      ? payload.data[0] as Record<string, unknown> | undefined
+      : payload.data as Record<string, unknown> | undefined;
+    const bid = Number(first?.bidSz);
+    const ask = Number(first?.askSz);
+    if (!Number.isFinite(bid) || !Number.isFinite(ask) || bid < 0 || ask < 0 || bid + ask <= 0) return null;
+    return Math.round(((bid - ask) / (bid + ask)) * 1000) / 1000;
+  } catch { return null; }
 }
 
 /**
@@ -433,12 +667,6 @@ export const CRYPTO_AUTO_PILOT_PLAN_MARKER = 'CRYPTO_PILOT_CLOSED_CANDLE_ONLY';
 // 파일럿이 스스로 만든 계획만 센다. 대표님이 손으로 만든 계획(오너 검증 주문 등)이
 // 같은 strategyId 를 쓰더라도 일일 한도를 잡아먹지 않게 파일럿 마커까지 확인한다.
 // (실측 2026-12-12: 수동 검증 계획 6건이 한도 2건을 소진해 파일럿이 하루 종일 BLOCKED)
-const plansCreatedToday = (plans: TradingPlan[], nowMs: number) =>
-  plans.filter((plan) => plan.strategyId === CRYPTO_AUTO_PILOT_STRATEGY_ID
-    && (plan.signalReasons ?? []).includes(CRYPTO_AUTO_PILOT_PLAN_MARKER)
-    && pilotAttempted(plan)
-    && kstDayKey(plan.createdAt) === kstDayKey(nowMs)).length;
-
 export async function runCryptoAutoPilotTick(input: {
   repository: TradingRepository;
   automation: TradeAutomationService;
@@ -447,6 +675,10 @@ export async function runCryptoAutoPilotTick(input: {
   nowMs?: number;
   universe?: CryptoPilotLane[];
   candles?: (lane: CryptoPilotLane) => Promise<Candle[]>;
+  /** 종목 60분 추세 캔들(현물 개선 신호용). 주입되면 RSI 반등 전략, 없으면 기존 돌파 신호. */
+  trendCandles?: (lane: CryptoPilotLane) => Promise<Candle[]>;
+  /** BTC 60분 추세 캔들(현물 개선 신호용). */
+  btcTrendCandles?: () => Promise<Candle[]>;
   balances?: (lane: CryptoPilotLane, symbol: string) => Promise<CryptoPilotBalances | null>;
   spotPrice?: (symbol: string) => Promise<number | null>;
   /** KRW/USDT 환율. 비트겟 선물 수량 계산에만 쓰인다(현물은 불필요). */
@@ -458,6 +690,12 @@ export async function runCryptoAutoPilotTick(input: {
   readState?: () => Promise<CryptoPilotTradingState>;
   /** 진입 계획/주문을 만든 뒤 공유 스냅샷을 버리는 콜백. */
   invalidateState?: () => void;
+  /** 연속손실 쿨다운 상태(워커가 파일에서 읽어 주입; 생략 시 쿨다운 미적용). */
+  riskState?: CryptoPilotRiskState | null;
+  /** 시장 전체 레짐(워커가 주입; 생략 시 레짐 게이트 미적용). */
+  marketRegime?: MarketRegime | null;
+  /** 수급(호가 잔량 불균형 -1..+1). 뚜렷한 매도 우세면 진입을 건너뛴다(생략 시 게이트 미적용). */
+  orderflow?: (lane: CryptoPilotLane) => Promise<number | null>;
 }): Promise<CryptoPilotTickResult> {
   const nowMs = input.nowMs ?? Date.now();
   const shared = input.readState ? await input.readState() : null;
@@ -489,12 +727,25 @@ export async function runCryptoAutoPilotTick(input: {
     };
   }
   const plans = shared?.plans ?? await input.repository.listPlans(input.userId);
-  if (plansCreatedToday(plans, nowMs) >= CRYPTO_AUTO_PILOT_MAX_PLANS_PER_DAY) {
-    return { status: 'BLOCKED', reason: 'CRYPTO_PILOT_DAILY_PLAN_LIMIT', attempts: [] };
+  // 연속 손절 쿨다운: 3연패 시 60분 신규 진입 중지(24시간 무중단 운용 중 과열 방지).
+  const riskState = input.riskState ?? null;
+  if (riskState?.cooldownUntil) {
+    const untilMs = Date.parse(riskState.cooldownUntil);
+    if (Number.isFinite(untilMs) && untilMs > nowMs) {
+      return { status: 'BLOCKED', reason: 'CRYPTO_PILOT_CONSECUTIVE_LOSS_COOLDOWN', attempts: [] };
+    }
   }
   const attempts: CryptoPilotTickResult['attempts'] = [];
   const readCandles = input.candles ?? (async (lane: CryptoPilotLane) => lane.exchange === 'upbit'
     ? readUpbitCandles(lane.symbol) : readBitgetCandles(lane.symbol));
+
+  // BTC 60분 추세는 한 tick 에서 한 번만 조회한다(레인마다 부르면 업비트 429).
+  let btcTrendPromise: Promise<Candle[]> | null = null;
+  const loadBtcTrend60m = (): Promise<Candle[]> => {
+    if (!input.btcTrendCandles) return Promise.resolve([]);
+    btcTrendPromise ??= input.btcTrendCandles().catch(() => [] as Candle[]);
+    return btcTrendPromise;
+  };
 
   for (const lane of input.universe ?? DEFAULT_CRYPTO_PILOT_UNIVERSE) {
     const label = `${lane.exchange}:${lane.symbol}`;
@@ -504,17 +755,54 @@ export async function runCryptoAutoPilotTick(input: {
     }
     let signal: CryptoPilotSignal | null = null;
     try {
-      signal = cryptoPilotSignal(await readCandles(lane), lane.exchange === 'bitget');
+      const candles5m = await readCandles(lane);
+      if (lane.exchange === 'upbit' && input.trendCandles && input.btcTrendCandles) {
+        // 개선 신호: 5분 RSI 과매도 반등 조건일 때만 60분 캔들을 조회한다(요청 절약).
+        if (spotRsiBounceSetup(candles5m)) {
+          const btc60m = await loadBtcTrend60m();
+          const trend60m = lane.symbol === 'KRW-BTC'
+            ? btc60m
+            : await input.trendCandles(lane).catch(() => [] as Candle[]);
+          signal = cryptoPilotSpotSignal({ candles5m, trend60m, btcTrend60m: btc60m });
+        }
+      } else {
+        signal = cryptoPilotSignal(candles5m, lane.exchange === 'bitget');
+      }
     } catch (error) {
       attempts.push({ lane: label, outcome: `CANDLE_ERROR:${error instanceof Error ? error.message.split(':')[0] : 'UNKNOWN'}` });
       continue;
     }
     if (!signal) { attempts.push({ lane: label, outcome: 'NO_SIGNAL' }); continue; }
+    if (lane.exchange === 'upbit') {
+      const regimeGate = marketRegimeAllowsSide(input.marketRegime ?? null, 'long');
+      if (!regimeGate.allowed) {
+        attempts.push({ lane: label, outcome: regimeGate.reason ?? 'MARKET_REGIME_BLOCKED' });
+        continue;
+      }
+    }
+    if (input.orderflow) {
+      const imbalance = await input.orderflow(lane).catch(() => null);
+      if (imbalance != null && Number.isFinite(imbalance)) {
+        // 현물은 상위 5호가 잔량 합으로 안정적이어서 -0.5 이하, 선물은 최우선 호가 1단만 보므로
+        // 순간 잔량 공백(±1)이 잦아 더 뚜렷한 -0.95(사실상 한쪽 잔량 소멸)일 때만 막는다.
+        const floor = lane.exchange === 'upbit' ? -0.5 : -0.95;
+        if (imbalance <= floor) {
+          attempts.push({ lane: label, outcome: `ORDERFLOW_OPPOSED:${imbalance.toFixed(2)}` });
+          continue;
+        }
+      }
+    }
     if (!input.balances) { attempts.push({ lane: label, outcome: 'BALANCE_PROVIDER_MISSING' }); continue; }
     const balances = await input.balances(lane, lane.symbol);
     if (!balances) { attempts.push({ lane: label, outcome: 'BALANCE_UNAVAILABLE' }); continue; }
 
-    const orderKrw = Math.min(CRYPTO_AUTO_PILOT_ORDER_KRW, arm.maximumOrderKrw);
+    const orderKrw = lane.exchange === 'upbit'
+      ? cryptoPilotOrderKrw({ armMaximumOrderKrw: arm.maximumOrderKrw })
+      : Math.floor(arm.maximumOrderKrw);
+    if (lane.exchange === 'upbit' && orderKrw < UPBIT_MINIMUM_ORDER_KRW) {
+      attempts.push({ lane: label, outcome: 'ORDER_BELOW_UPBIT_MINIMUM' });
+      continue;
+    }
     let quantity: number;
     // 현물은 보호 가격을 기록만 하고(거래소 손절주문 없음) 선물은 호가 단위로 스냅한다.
     let protection: { stopPrice: number; targetPrices: number[] } = {
@@ -770,6 +1058,12 @@ export async function startCryptoAutoPilot(input: {
           candles: async (lane) => withTimeout(
             lane.exchange === 'upbit' ? readUpbitCandles(lane.symbol) : readBitgetCandles(lane.symbol),
             CRYPTO_AUTO_PILOT_LANE_TIMEOUT_MS, 'CRYPTO_PILOT_LANE_TIMEOUT'),
+          trendCandles: async (lane) => withTimeout(
+            lane.exchange === 'upbit' ? readUpbitCandles(lane.symbol, 60) : readBitgetCandles(lane.symbol),
+            CRYPTO_AUTO_PILOT_LANE_TIMEOUT_MS, 'CRYPTO_PILOT_LANE_TIMEOUT'),
+          btcTrendCandles: async () => withTimeout(
+            readUpbitCandles('KRW-BTC', 60),
+            CRYPTO_AUTO_PILOT_LANE_TIMEOUT_MS, 'CRYPTO_PILOT_LANE_TIMEOUT'),
           balances: async (lane) => {
             // KRW/USDT 환율은 비트겟(USDT 계좌)에만 필요하다. 환율 조회가 실패했다고
             // 업비트 현물 레인까지 BALANCE_UNAVAILABLE 로 막으면, 현물 자동매매가
@@ -784,9 +1078,25 @@ export async function startCryptoAutoPilot(input: {
           },
           krwPerUsdt: fx,
           contractRules: readBitgetContractRules,
+          orderflow: async (lane) => withTimeout(
+            lane.exchange === 'upbit'
+              ? readUpbitOrderflowImbalance(lane.symbol)
+              : readBitgetOrderflowImbalance(lane.symbol),
+            CRYPTO_AUTO_PILOT_LANE_TIMEOUT_MS, 'CRYPTO_PILOT_LANE_TIMEOUT').catch(() => null),
+          universe: parseCryptoPilotUniverse(),
+          riskState: readCryptoPilotRiskState(),
+          marketRegime: readFreshCryptoMarketRegime()?.regime ?? null,
           notify,
         });
         if (result.status === 'ORDERED') state.invalidate();
+        // 현물 청산 체결 결과로 연속 손절/익절을 기록한다(손절 3연패 시 60분 대기).
+        if (result.status === 'ORDERED' && result.reason?.startsWith('SPOT_EXIT:')
+          && result.attempts.some((row) => row.outcome === 'EXECUTED_FILLED')) {
+          recordCryptoPilotExitOutcome({
+            reason: result.reason.slice('SPOT_EXIT:'.length),
+            symbol: result.attempts[0]?.lane.split(':').slice(1).join(':') ?? '',
+          });
+        }
         if (result.status !== 'NO_ARM') log(result.status, { userId: userId.slice(0, 8), result });
         } catch (error) {
           log('tick failed', { userId: userId.slice(0, 8),
@@ -835,6 +1145,11 @@ export async function startCryptoAutoPilot(input: {
           },
           notify,
         });
+        for (const exit of result.exits ?? []) {
+          if (exit.outcome === 'EXECUTED_FILLED') {
+            recordCryptoPilotExitOutcome({ reason: exit.reason, symbol: exit.symbol });
+          }
+        }
         if (result.status === 'EXIT_REQUESTED' || result.status === 'EXIT_FAILED') {
           log(result.status === 'EXIT_FAILED' ? 'SPOT_EXIT_FAILED' : 'SPOT_EXIT_REQUESTED', {
             userId: userId.slice(0, 8), exits: result.exits,
@@ -890,18 +1205,28 @@ export function createCryptoPilotStateReader(input: {
   const clock = input.now ?? Date.now;
   let cached: { atMs: number; value: CryptoPilotTradingState } | null = null;
   let inflight: Promise<CryptoPilotTradingState> | null = null;
+  // 읽기 타임아웃 시 직전 스냅샷을 이 시간까지는 대신 써서 청산 감시 공백을 막는다.
+  // (쓰기가 생기면 invalidate 로 즉시 버려지므로 낡은 계획으로 잘못 청산하지 않는다.)
+  const staleFallbackMs = CRYPTO_AUTO_PILOT_STATE_STALE_FALLBACK_MS;
   const read = async (): Promise<CryptoPilotTradingState> => {
     if (cached && ttlMs > 0 && clock() - cached.atMs < ttlMs) return cached.value;
     if (inflight) return inflight;
     const request = (async () => {
-      const [plans, orders, policy] = await Promise.all([
-        withTimeout(input.repository.listPlans(input.userId), timeoutMs, 'CRYPTO_PILOT_EXIT_STATE_TIMEOUT'),
-        withTimeout(input.repository.listOrders(input.userId), timeoutMs, 'CRYPTO_PILOT_EXIT_STATE_TIMEOUT'),
-        withTimeout(input.repository.getPolicy(input.userId), timeoutMs, 'CRYPTO_PILOT_EXIT_STATE_TIMEOUT'),
-      ]);
-      const value = { plans, orders, policy };
-      cached = { atMs: clock(), value };
-      return value;
+      try {
+        const [plans, orders, policy] = await Promise.all([
+          withTimeout(input.repository.listPlans(input.userId), timeoutMs, 'CRYPTO_PILOT_EXIT_STATE_TIMEOUT'),
+          withTimeout(input.repository.listOrders(input.userId), timeoutMs, 'CRYPTO_PILOT_EXIT_STATE_TIMEOUT'),
+          withTimeout(input.repository.getPolicy(input.userId), timeoutMs, 'CRYPTO_PILOT_EXIT_STATE_TIMEOUT'),
+        ]);
+        const value = { plans, orders, policy };
+        cached = { atMs: clock(), value };
+        return value;
+      } catch (error) {
+        if (cached && staleFallbackMs > 0 && clock() - cached.atMs < staleFallbackMs) {
+          return cached.value;
+        }
+        throw error;
+      }
     })();
     inflight = request;
     try {

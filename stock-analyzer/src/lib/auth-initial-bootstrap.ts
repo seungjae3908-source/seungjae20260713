@@ -5,6 +5,7 @@ import {
   withFiniteDeadline,
 } from './auth-bootstrap.ts';
 import { getSupabase, isSupabaseConfigured } from './supabase.ts';
+import { readCachedProfile } from './profile-cache.ts';
 import { hasCanonicalMemberAccessState } from '../../../packages/member-access/src/index.js';
 
 export type InitialMemberProfile = {
@@ -23,6 +24,7 @@ export type InitialMemberProfile = {
 export type InitialAuthBootstrap = {
   session: Session | null;
   profile: InitialMemberProfile | null;
+  profileFromCache?: boolean;
 };
 
 let initialBootstrap: Promise<InitialAuthBootstrap> | null = null;
@@ -45,27 +47,37 @@ export function primeInitialAuthBootstrap(): Promise<InitialAuthBootstrap> | nul
     if (!session) return { session: null, profile: null };
 
     const controller = new AbortController();
-    const profile = await withFiniteDeadline(
-      (async () => {
-        const query = getSupabase().from('profiles').select('*').eq('id', session.user.id);
-        const { data: profileData, error: profileError } = await query
-          .abortSignal(controller.signal)
-          .maybeSingle();
-        if (profileError) throw profileError;
-        const nextProfile = (profileData as InitialMemberProfile | null) ?? null;
-        if (nextProfile && !hasCanonicalMemberAccessState(nextProfile)) {
-          throw new Error('MEMBER_SCHEMA_NOT_READY');
-        }
-        return nextProfile;
-      })(),
-      AUTH_PROFILE_BOOTSTRAP_TIMEOUT_MS,
-      'AUTH_PROFILE_TIMEOUT',
-      (deadlineError) => controller.abort(deadlineError),
-    );
-    if (profile && profile.id !== session.user.id) {
-      throw new Error('AUTH_PROFILE_IDENTITY_MISMATCH');
+    try {
+      const profile = await withFiniteDeadline(
+        (async () => {
+          const query = getSupabase().from('profiles').select('*').eq('id', session.user.id);
+          const { data: profileData, error: profileError } = await query
+            .abortSignal(controller.signal)
+            .maybeSingle();
+          if (profileError) throw profileError;
+          const nextProfile = (profileData as InitialMemberProfile | null) ?? null;
+          if (nextProfile && !hasCanonicalMemberAccessState(nextProfile)) {
+            throw new Error('MEMBER_SCHEMA_NOT_READY');
+          }
+          return nextProfile;
+        })(),
+        AUTH_PROFILE_BOOTSTRAP_TIMEOUT_MS,
+        'AUTH_PROFILE_TIMEOUT',
+        (deadlineError) => controller.abort(deadlineError),
+      );
+      if (profile && profile.id !== session.user.id) {
+        throw new Error('AUTH_PROFILE_IDENTITY_MISMATCH');
+      }
+      return { session, profile };
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : '';
+      if (message === 'MEMBER_SCHEMA_NOT_READY' || message === 'AUTH_PROFILE_IDENTITY_MISMATCH') throw cause;
+      // 저장소 응답이 느리거나 실패해도 같은 사용자로 세션이 확인됐고 마지막 검증 프로필이 있으면
+      // '다시 확인' 화면 대신 그 스냅샷으로 바로 열고, 최신 프로필은 백그라운드에서 다시 읽는다.
+      const cached = readCachedProfile<InitialMemberProfile>(session.user.id);
+      if (cached) return { session, profile: cached, profileFromCache: true };
+      throw cause;
     }
-    return { session, profile };
   })();
 
   return initialBootstrap;

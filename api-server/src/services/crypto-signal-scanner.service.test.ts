@@ -7,6 +7,8 @@ import {
   createCryptoSignalScannerService,
   CryptoPublicRequestGate,
   normalizeCryptoScannerCandles,
+  orderflowImbalanceFromSizes,
+  upbitOrderbookImbalance,
   upbitScannerCandleTimestamp,
   type CryptoCandle,
   type CryptoScannerProviders,
@@ -397,4 +399,48 @@ test('crypto scanner deadline leaves room under the browser app API timeout', ()
   assert.ok(match, 'browser API timeout constant must exist');
   const browserDeadlineMs = Number(match[1].replaceAll('_', ''));
   assert.ok(browserDeadlineMs - CRYPTO_SCANNER_DEADLINE_MS >= 2_000);
+});
+
+
+test('호가 잔량 불균형은 -1..+1로 정규화하고 잔량이 없으면 null이다', () => {
+  assert.equal(orderflowImbalanceFromSizes(60, 40), 0.2);
+  assert.equal(orderflowImbalanceFromSizes(10, 30), -0.5);
+  assert.equal(orderflowImbalanceFromSizes(0, 0), null);
+  assert.equal(orderflowImbalanceFromSizes(null, 10), null);
+  assert.equal(upbitOrderbookImbalance([
+    { bid_size: 30, ask_size: 10 },
+    { bid_size: 30, ask_size: 10 },
+    { bid_size: 30, ask_size: 10 },
+    { bid_size: 30, ask_size: 10 },
+    { bid_size: 30, ask_size: 10 },
+    { bid_size: 0, ask_size: 10_000 },
+  ]), 0.5, '상위 5호가만 사용한다');
+  assert.equal(upbitOrderbookImbalance([]), null);
+});
+
+test('호가 매수세 우위는 롱 점수를 더하고 매도세 우위는 사유에 남는다', async () => {
+  const scanWith = async (orderflowImbalance: number | null) => {
+    const service = createCryptoSignalScannerService(providers({
+      getSpread: async (_market, row) => ({ bid: row.bid, ask: row.ask, orderflowImbalance }),
+    }));
+    const result = await service.scan(request('spot'));
+    return result.cards.find((card) => card.symbol === 'BTC')!;
+  };
+  const neutral = await scanWith(null);
+  const bidHeavy = await scanWith(0.5);
+  const askHeavy = await scanWith(-0.5);
+  assert.equal(bidHeavy.orderflowImbalance, 0.5);
+  assert.equal(askHeavy.orderflowImbalance, -0.5);
+  assert.equal(neutral.orderflowImbalance, null);
+  const bidCondition = bidHeavy.evidence.find((item) => item.key === 'trend');
+  assert.ok(bidCondition?.reasons.some((line) => line.includes('호가 매수세 우위')), '롱 카드 사유에 매수세 우위가 남아야 한다');
+  const neutralCondition = neutral.evidence.find((item) => item.key === 'trend');
+  assert.ok(!neutralCondition?.reasons.some((line) => line.includes('호가')));
+  assert.ok(bidHeavy.matched.includes('수급·호가 불균형'));
+  assert.ok(askHeavy.unverified.includes('수급·호가 불균형') === false);
+  assert.ok(askHeavy.matched.includes('수급·호가 불균형'), '유의미한 불균형은 matched로 표시한다');
+  const askCondition = askHeavy.evidence.find((item) => item.key === 'trend');
+  assert.ok(!askCondition?.reasons.some((line) => line.includes('호가 매수세')));
+  const askEvidence = askHeavy.evidence.find((item) => item.key === 'orderflow');
+  assert.ok(askEvidence?.reasons.some((line) => line.includes('매도 75%')), askEvidence?.reasons.join(' / '));
 });

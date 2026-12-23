@@ -1,0 +1,8 @@
+[Unit]
+Description=Verify futures-web-grid pipeline resumes after KST midnight
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/node /root/seungjae20260713/ops/futures-web-grid/midnight-resume-check.mjs
+StandardOutput=append:/var/lib/stock-app-watchdog/stdout.log
+StandardError=append:/var/lib/stock-app-watchdog/stderr.log

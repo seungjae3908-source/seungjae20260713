@@ -6,6 +6,8 @@ import {
   AUTHORITATIVE_PAPER_LIQUIDITY_IMPACT_COST_EVIDENCE_SAFETY,
   LIQUIDITY_IMPACT_FIREWALL_SCHEMA,
   LIQUIDITY_IMPACT_FIREWALL_VERSION,
+  NATIVE_NATURAL_COHORT_V4_CALIBRATION_ARTIFACT_VERSION,
+  NATIVE_NATURAL_COHORT_V4_SOURCE_CONTRACT_FAMILY,
   NATIVE_SUCCESSOR_V3_CALIBRATION_ARTIFACT_VERSION,
   NATIVE_SUCCESSOR_V3_SOURCE_CONTRACT_FAMILY,
   computeLiquidityImpactFirewallArtifactDigest,
@@ -428,4 +430,28 @@ test('safety contract permanently forbids fitting, synthetic aggregation, and pr
   assert.equal(AUTHORITATIVE_PAPER_LIQUIDITY_IMPACT_COST_EVIDENCE_SAFETY.netAlphaReady, false);
   assert.equal(AUTHORITATIVE_PAPER_LIQUIDITY_IMPACT_COST_EVIDENCE_SAFETY.profitabilityProven, false);
   assert.equal(AUTHORITATIVE_PAPER_LIQUIDITY_IMPACT_COST_EVIDENCE_SAFETY.executionAuthority, 'NONE');
+});
+
+test('accepts v4 natural cohort calibration family with its own 1000ms horizon', () => {
+  const admission = makeCalibrationAdmission();
+  admission.artifact.sourceContractFamily = NATIVE_NATURAL_COHORT_V4_SOURCE_CONTRACT_FAMILY;
+  admission.artifact.schemaVersion = NATIVE_NATURAL_COHORT_V4_CALIBRATION_ARTIFACT_VERSION;
+  admission.artifact.oosOutcomeHorizonMs = 1000;
+  admission.artifact.artifactDigest = computeNativeV3CalibrationArtifactDigest(admission.artifact);
+  const measurement = makeRuntimeMeasurement(admission);
+  const result = produce(admission, measurement);
+  assert.equal(result.status, 'PRESENT');
+  assert.deepEqual(result.blockers, []);
+});
+
+test('rejects v4 natural cohort calibration with the v3 5000ms horizon', () => {
+  const admission = makeCalibrationAdmission();
+  admission.artifact.sourceContractFamily = NATIVE_NATURAL_COHORT_V4_SOURCE_CONTRACT_FAMILY;
+  admission.artifact.schemaVersion = NATIVE_NATURAL_COHORT_V4_CALIBRATION_ARTIFACT_VERSION;
+  admission.artifact.oosOutcomeHorizonMs = 5000;
+  admission.artifact.artifactDigest = computeNativeV3CalibrationArtifactDigest(admission.artifact);
+  const measurement = makeRuntimeMeasurement(admission);
+  const result = produce(admission, measurement);
+  assert.equal(result.status, 'BLOCKED_DATA');
+  assert.ok(result.blockers.includes('NATIVE_CALIBRATION_OOS_SAFETY_INVALID'));
 });

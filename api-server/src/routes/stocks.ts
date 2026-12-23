@@ -32,11 +32,22 @@ import {
 const router: IRouter = Router();
 
 const liveDataCache = new BoundedTtlCache(300);
-
-const STOCK_CHART_OPTIONAL_SIGNALS_BUDGET_MS = 900;
+// 차트 신호는 선택 항목이다. 같은 종목을 반복 조회할 때(5초 갱신 등) 매번
+// 900ms 예산을 태우지 않도록 성공/실패 결과를 60초 캐시한다.
+const chartSignalsCache = new BoundedTtlCache(200);
+const chartSignalsWarnedAt = new Map<string, number>();
+const STOCK_CHART_OPTIONAL_SIGNALS_BUDGET_MS = 1_200;
+const STOCK_CHART_OPTIONAL_SIGNALS_CACHE_TTL_MS = 60_000;
 const STOCK_CHART_SIGNAL_TIMEOUT = Symbol('STOCK_CHART_SIGNAL_TIMEOUT');
 
-async function getOptionalChartSignals(ticker: string): Promise<unknown[]> {
+function warnChartSignalsBudget(ticker: string): void {
+	const nowMs = Date.now();
+	if (nowMs - (chartSignalsWarnedAt.get(ticker) ?? 0) < 5 * 60_000) return;
+	chartSignalsWarnedAt.set(ticker, nowMs);
+	console.warn(`chart signals budget exceeded: ticker=${ticker}`);
+}
+
+async function loadOptionalChartSignals(ticker: string): Promise<unknown[]> {
 	let timer: ReturnType<typeof setTimeout> | null = null;
 	const timeout = new Promise<typeof STOCK_CHART_SIGNAL_TIMEOUT>((resolve) => {
 		timer = setTimeout(() => resolve(STOCK_CHART_SIGNAL_TIMEOUT), STOCK_CHART_OPTIONAL_SIGNALS_BUDGET_MS);
@@ -47,7 +58,7 @@ async function getOptionalChartSignals(ticker: string): Promise<unknown[]> {
 			timeout,
 		]);
 		if (result === STOCK_CHART_SIGNAL_TIMEOUT) {
-			console.warn(`chart signals budget exceeded: ticker=${ticker}`);
+			warnChartSignalsBudget(ticker);
 			return [];
 		}
 		return result?.signals ?? [];
@@ -57,6 +68,14 @@ async function getOptionalChartSignals(ticker: string): Promise<unknown[]> {
 	} finally {
 		if (timer) clearTimeout(timer);
 	}
+}
+
+async function getOptionalChartSignals(ticker: string): Promise<unknown[]> {
+	return chartSignalsCache.getOrLoad(
+		`chart-signals:${ticker}`,
+		STOCK_CHART_OPTIONAL_SIGNALS_CACHE_TTL_MS,
+		() => loadOptionalChartSignals(ticker),
+	);
 }
 
 async function withLiveCache<T>(
@@ -259,6 +278,9 @@ function decodeXml(value: string) {
 		.replace(/&gt;/g, ">")
 		.replace(/&quot;/g, '"')
 		.replace(/&#39;/g, "'")
+		// RSS 제목이 이중 인코딩(&amp;#183;)된 경우까지 숫자 엔티티를 풀어 준다.
+		.replace(/&#x([0-9a-f]+);/gi, (_m, hex) => String.fromCodePoint(parseInt(hex, 16)))
+		.replace(/&#(\d+);/g, (_m, dec) => String.fromCodePoint(Number(dec)))
 		.trim();
 }
 
@@ -955,11 +977,97 @@ async function fetchGoogleNews(ticker: string, allHistory = false) {
 		(isKorean ? "KR" : "US") +
 		"&ceid=" +
 		(isKorean ? "KR:ko" : "US:en");
-	const response = await fetch(feedUrl, {
-		headers: { "User-Agent": "seungjae-stock-app/1.0" },
-	});
+	// Google News RSS description 은 "제목 - 언론사" 뿐이라 요약이 없다.
+	// Bing News RSS 는 기사 발췌(2~3문장)를 description 에 담으므로 병렬로 읽어 요약을 채운다(실패해도 Google 결과는 그대로).
+	const bingLocale = "&format=RSS&cc=" + (isKorean ? "KR" : "US") + "&setlang=" + (isKorean ? "ko" : "en-US");
+	const bingUrl = "https://www.bing.com/news/search?q=" + encodeURIComponent(query) + bingLocale;
+	const bingSortedUrl = bingUrl + "&qft=sortbydate%3d%221%22";
+
+	// 제목 비교 키 — 언론사 접미사·괄호·기호를 떼고 영숫자/한글만 남긴다.
+	const titleKey = (title: string) => {
+		let value = String(title ?? "").toLowerCase();
+		value = value.replace(/\s+-\s+[^-]{1,40}$/u, " ");
+		value = value.replace(/\[[^\]]*\]|\([^)]*\)/g, " ");
+		return value.replace(/[^0-9a-z가-힣]+/g, "");
+	};
+	// 두 제목 키가 같은 기사인지 — 부분 문자열 포함 또는 2-gram 겹침 비율로 판단한다.
+	const keysSimilar = (a: string, b: string) => {
+		if (!a || !b) return false;
+		if (a === b) return true;
+		if (a.length >= 12 && b.length >= 12 && (a.includes(b) || b.includes(a))) return true;
+		if (a.length < 12 || b.length < 12) return false;
+		const grams = (value: string) => {
+			const set = new Set<string>();
+			for (let i = 0; i < value.length - 1; i += 1) set.add(value.slice(i, i + 2));
+			return set;
+		};
+		const ga = grams(a);
+		const gb = grams(b);
+		let shared = 0;
+		for (const gram of ga) if (gb.has(gram)) shared += 1;
+		return shared / Math.min(ga.size, gb.size) >= 0.62;
+	};
+	// Bing 발췌(description)에서 제목·언론사 반복을 걷어내고 요약만 남긴다.
+	const summaryFrom = (raw: string, title: string, source: string) => {
+		let text = cleanFinanceCell(raw);
+		if (!text) return "";
+		for (const part of [title, source]) {
+			const trimmed = String(part ?? "").trim();
+			if (trimmed && trimmed.length >= 2) text = text.split(trimmed).join(" ");
+		}
+		// 해시태그 나열·빈 괄호 잔여물은 요약에서 걷어낸다.
+		text = text.replace(/#[^\s#]+/g, " ").replace(/[\[(]\s*[\])]/g, " ").replace(/\s+/g, " ").trim();
+		const bare = text.replace(/[^0-9a-z가-힣]+/g, "");
+		if (text.length < 12 || bare.length < 12) return "";
+		if (bare === titleKey(title)) return "";
+		return text.slice(0, 320);
+	};
+	const parseBingFeed = (xml: string) => {
+		const out: Array<any> = [];
+		for (const block of xml.match(/<item>[\s\S]*?<\/item>/g) ?? []) {
+			const title = xmlTag(block, "title").trim();
+			const rawLink = xmlTag(block, "link").trim();
+			if (!title || !rawLink) continue;
+			let link = rawLink;
+			const redirect = /[?&]url=([^&]+)/.exec(rawLink);
+			if (redirect) {
+				try {
+					const decoded = decodeURIComponent(redirect[1]);
+					if (/^https?:\/\//i.test(decoded)) link = decoded;
+				} catch { /* 원문 링크를 못 꺼내면 Bing 링크를 그대로 둔다 */ }
+			}
+			const source = xmlTag(block, "News:Source").trim() || "Bing News";
+			const publishedAt = rssDateToIso(xmlTag(block, "pubDate")) ?? "";
+			const summary = summaryFrom(xmlTag(block, "description"), title, source);
+			out.push({ title, url: link, link, publishedAt, date: publishedAt, source, description: summary, summary, key: titleKey(title) });
+		}
+		return out;
+	};
+	const fetchBingFeed = async (url: string) => {
+		try {
+			const res = await fetch(url, { headers: { "User-Agent": "seungjae-stock-app/1.0" } });
+			if (!res.ok) return [] as Array<any>;
+			return parseBingFeed(await res.text());
+		} catch {
+			return [] as Array<any>;
+		}
+	};
+
+	const [response, bingRelevant, bingSorted] = await Promise.all([
+		fetch(feedUrl, { headers: { "User-Agent": "seungjae-stock-app/1.0" } }),
+		fetchBingFeed(bingUrl),
+		fetchBingFeed(bingSortedUrl),
+	]);
 	if (!response.ok) throw new Error("NEWS_RSS_HTTP_" + response.status);
 	const xml = await response.text();
+
+	// Bing 기사 합치기 (최신순 피드 우선, 같은 기사는 하나만)
+	const bingItems: Array<any> = [];
+	for (const item of [...bingSorted, ...bingRelevant]) {
+		if (!item.summary) continue;
+		if (bingItems.some((existing) => keysSimilar(existing.key, item.key))) continue;
+		bingItems.push(item);
+	}
 
 	const normalized = (title: string, source: string) => {
 		const suffix = source ? " - " + source.toLowerCase() : "";
@@ -970,22 +1078,26 @@ async function fetchGoogleNews(ticker: string, allHistory = false) {
 			.replace(/[^0-9a-z가-힣]+/g, "")
 			.slice(0, 80);
 	};
-	const grouped = new Map<string, any>();
 	const items = (xml.match(/<item>[\s\S]*?<\/item>/g) ?? [])
 		.slice(0, 100)
 		.map((block) => {
 			// RSS pubDate is RFC 822 ("Fri, 17 Oct 2026 03:00:00 GMT"); expose ISO 8601
 			// so the client can format it in KST and sort chronologically.
 			const publishedAt = rssDateToIso(xmlTag(block, "pubDate")) ?? "";
+			const title = xmlTag(block, "title");
+			// Google description 은 "제목 - 언론사"라 요약으로 쓸 수 없다 → Bing 발췌를 붙인다.
+			const key = titleKey(title);
+			const matched = bingItems.find((bing) => keysSimilar(bing.key, key));
+			const summary = matched?.summary ?? "";
 			return {
-			title: xmlTag(block, "title"),
+			title,
 			url: xmlTag(block, "link"),
 			link: xmlTag(block, "link"),
 			publishedAt,
 			date: publishedAt,
 			source: xmlTag(block, "source") || "Google News",
-			description: cleanFinanceCell(xmlTag(block, "description")),
-			summary: cleanFinanceCell(xmlTag(block, "description")),
+			description: summary,
+			summary,
 			};
 		})
 		.filter((item) => {
@@ -994,7 +1106,21 @@ async function fetchGoogleNews(ticker: string, allHistory = false) {
 		})
 		.sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
 
-	for (const item of items) {
+	// Google 에 없는 최근(7일) Bing 기사도 발췌 요약이 있으므로 합친다(중복·무관 기사 제외).
+	const googleKeys = items.map((item) => titleKey(item.title)).filter(Boolean);
+	const companyKey = titleKey(companyName);
+	const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+	const bingOnly = bingItems.filter((item) => {
+		const timestamp = Date.parse(item.publishedAt);
+		if (!item.title || !item.url || !item.summary || !Number.isFinite(timestamp)) return false;
+		if (timestamp < sevenDaysAgo) return false;
+		if (companyKey && !item.key.includes(companyKey)) return false;
+		return !googleKeys.some((key) => keysSimilar(key, item.key));
+	});
+
+	const grouped = new Map<string, any>();
+	const combined = [...items, ...bingOnly].sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
+	for (const item of combined) {
 		const key = normalized(item.title, item.source) || item.url;
 		const existing = grouped.get(key);
 		if (existing) existing.relatedCount = Number(existing.relatedCount ?? 1) + 1;
@@ -1002,8 +1128,26 @@ async function fetchGoogleNews(ticker: string, allHistory = false) {
 	}
 
 	const groupedItems = [...grouped.values()];
-	return allHistory ? groupedItems : groupedItems.slice(0, 5);
+	const result = allHistory ? groupedItems : groupedItems.slice(0, 5);
+
+	// 표시할 상위 기사 중 요약이 없는 것은 제목으로 Bing News 를 한 번 더 찾아 요약을 채운다(같은 기사일 때만).
+	if (!allHistory) {
+		await Promise.all(result.map(async (item: any) => {
+			if (item.summary) return;
+			const cleanTitle = String(item.title ?? "").replace(/\s+-\s+[^-]{1,40}$/u, "").trim();
+			if (cleanTitle.length < 6) return;
+			const found = await fetchBingFeed("https://www.bing.com/news/search?q=" + encodeURIComponent(cleanTitle) + bingLocale);
+			const key = titleKey(item.title);
+			const hit = found.find((bing) => bing.summary && keysSimilar(bing.key, key));
+			if (hit) {
+				item.summary = hit.summary;
+				item.description = hit.summary;
+			}
+		}));
+	}
+	return result;
 }
+
 
 const autoTradeExecuted = new Set<string>();
 interface AutoTradePosition {

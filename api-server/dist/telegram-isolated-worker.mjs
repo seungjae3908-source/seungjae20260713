@@ -472,13 +472,13 @@ function __disposeResources(env) {
   }
   return next();
 }
-function __rewriteRelativeImportExtension(path7, preserveJsx) {
-  if (typeof path7 === "string" && /^\.\.?\//.test(path7)) {
-    return path7.replace(/\.(tsx)$|((?:\.d)?)((?:\.[^./]+?)?)\.([cm]?)ts$/i, function(m, tsx, d, ext, cm) {
+function __rewriteRelativeImportExtension(path8, preserveJsx) {
+  if (typeof path8 === "string" && /^\.\.?\//.test(path8)) {
+    return path8.replace(/\.(tsx)$|((?:\.d)?)((?:\.[^./]+?)?)\.([cm]?)ts$/i, function(m, tsx, d, ext, cm) {
       return tsx ? preserveJsx ? ".jsx" : ".js" : d && (!ext || !cm) ? m : d + ext + "." + cm.toLowerCase() + "js";
     });
   }
-  return path7;
+  return path8;
 }
 var extendStatics, __assign, __createBinding, __setModuleDefault, ownKeys, _SuppressedError, tslib_es6_default;
 var init_tslib_es6 = __esm({
@@ -8975,8 +8975,8 @@ var require_main2 = __commonJS({
 });
 
 // ../node_modules/.pnpm/iceberg-js@0.8.1/node_modules/iceberg-js/dist/index.mjs
-function buildUrl(baseUrl3, path7, query) {
-  const url = new URL(path7, baseUrl3);
+function buildUrl(baseUrl3, path8, query) {
+  const url = new URL(path8, baseUrl3);
   if (query) {
     for (const [key, value] of Object.entries(query)) {
       if (value !== void 0) {
@@ -9006,12 +9006,12 @@ function createFetchClient(options) {
   return {
     async request({
       method,
-      path: path7,
+      path: path8,
       query,
       body,
       headers
     }) {
-      const url = buildUrl(options.baseUrl, path7, query);
+      const url = buildUrl(options.baseUrl, path8, query);
       const authHeaders = await buildAuthHeaders(options.auth);
       const res = await fetchFn(url, {
         method,
@@ -9909,7 +9909,7 @@ var init_dist3 = __esm({
       * @param path The relative file path. Should be of the format `folder/subfolder/filename.png`. The bucket must already exist before attempting to upload.
       * @param fileBody The body of the file to be stored in the bucket.
       */
-      async uploadOrUpdate(method, path7, fileBody, fileOptions) {
+      async uploadOrUpdate(method, path8, fileBody, fileOptions) {
         var _this = this;
         return _this.handleOperation(async () => {
           let body;
@@ -9933,7 +9933,7 @@ var init_dist3 = __esm({
             if ((typeof ReadableStream !== "undefined" && body instanceof ReadableStream || body && typeof body === "object" && "pipe" in body && typeof body.pipe === "function") && !options.duplex) options.duplex = "half";
           }
           if (fileOptions === null || fileOptions === void 0 ? void 0 : fileOptions.headers) for (const [key, value] of Object.entries(fileOptions.headers)) headers = setHeader(headers, key, value);
-          const cleanPath = _this._removeEmptyFolders(path7);
+          const cleanPath = _this._removeEmptyFolders(path8);
           const _path = _this._getFinalPath(cleanPath);
           const data = await (method == "PUT" ? put : post)(_this.fetch, `${_this.url}/object/${_path}`, body, _objectSpread22({ headers }, (options === null || options === void 0 ? void 0 : options.duplex) ? { duplex: options.duplex } : {}));
           return {
@@ -10010,8 +10010,8 @@ var init_dist3 = __esm({
       * - Refer to the [Storage guide](/docs/guides/storage/security/access-control) on how access control works
       * - For React Native, using either `Blob`, `File` or `FormData` does not work as intended. Upload file using `ArrayBuffer` from base64 file data instead, see example below.
       */
-      async upload(path7, fileBody, fileOptions) {
-        return this.uploadOrUpdate("POST", path7, fileBody, fileOptions);
+      async upload(path8, fileBody, fileOptions) {
+        return this.uploadOrUpdate("POST", path8, fileBody, fileOptions);
       }
       /**
       * Upload a file with a token generated from `createSignedUploadUrl`.
@@ -10051,9 +10051,9 @@ var init_dist3 = __esm({
       *   - `objects` table permissions: none
       * - Refer to the [Storage guide](/docs/guides/storage/security/access-control) on how access control works
       */
-      async uploadToSignedUrl(path7, token2, fileBody, fileOptions) {
+      async uploadToSignedUrl(path8, token2, fileBody, fileOptions) {
         var _this3 = this;
-        const cleanPath = _this3._removeEmptyFolders(path7);
+        const cleanPath = _this3._removeEmptyFolders(path8);
         const _path = _this3._getFinalPath(cleanPath);
         const url = new URL(_this3.url + `/object/upload/sign/${_path}`);
         url.searchParams.set("token", token2);
@@ -10122,10 +10122,10 @@ var init_dist3 = __esm({
       *   - `objects` table permissions: `insert`
       * - Refer to the [Storage guide](/docs/guides/storage/security/access-control) on how access control works
       */
-      async createSignedUploadUrl(path7, options) {
+      async createSignedUploadUrl(path8, options) {
         var _this4 = this;
         return _this4.handleOperation(async () => {
-          let _path = _this4._getFinalPath(path7);
+          let _path = _this4._getFinalPath(path8);
           const headers = _objectSpread22({}, _this4.headers);
           if (options === null || options === void 0 ? void 0 : options.upsert) headers["x-upsert"] = "true";
           const data = await post(_this4.fetch, `${_this4.url}/object/upload/sign/${_path}`, {}, { headers });
@@ -10134,7 +10134,7 @@ var init_dist3 = __esm({
           if (!token2) throw new StorageError("No token returned by API");
           return {
             signedUrl: url.toString(),
-            path: path7,
+            path: path8,
             token: token2
           };
         });
@@ -10194,8 +10194,8 @@ var init_dist3 = __esm({
       * - Refer to the [Storage guide](/docs/guides/storage/security/access-control) on how access control works
       * - For React Native, using either `Blob`, `File` or `FormData` does not work as intended. Update file using `ArrayBuffer` from base64 file data instead, see example below.
       */
-      async update(path7, fileBody, fileOptions) {
-        return this.uploadOrUpdate("PUT", path7, fileBody, fileOptions);
+      async update(path8, fileBody, fileOptions) {
+        return this.uploadOrUpdate("PUT", path8, fileBody, fileOptions);
       }
       /**
       * Moves an existing file to a new path in the same bucket.
@@ -10346,10 +10346,10 @@ var init_dist3 = __esm({
       *   - `objects` table permissions: `select`
       * - Refer to the [Storage guide](/docs/guides/storage/security/access-control) on how access control works
       */
-      async createSignedUrl(path7, expiresIn, options) {
+      async createSignedUrl(path8, expiresIn, options) {
         var _this8 = this;
         return _this8.handleOperation(async () => {
-          let _path = _this8._getFinalPath(path7);
+          let _path = _this8._getFinalPath(path8);
           const hasTransform = typeof (options === null || options === void 0 ? void 0 : options.transform) === "object" && options.transform !== null && Object.keys(options.transform).length > 0;
           let data = await post(_this8.fetch, `${_this8.url}/object/sign/${_path}`, _objectSpread22({ expiresIn }, hasTransform ? { transform: options.transform } : {}), { headers: _this8.headers });
           const query = new URLSearchParams();
@@ -10484,13 +10484,13 @@ var init_dist3 = __esm({
       *   - `objects` table permissions: `select`
       * - Refer to the [Storage guide](/docs/guides/storage/security/access-control) on how access control works
       */
-      download(path7, options, parameters) {
+      download(path8, options, parameters) {
         const renderPath = typeof (options === null || options === void 0 ? void 0 : options.transform) === "object" && options.transform !== null && Object.keys(options.transform).length > 0 ? "render/image/authenticated" : "object";
         const query = new URLSearchParams();
         if (options === null || options === void 0 ? void 0 : options.transform) this.applyTransformOptsToQuery(query, options.transform);
         if ((options === null || options === void 0 ? void 0 : options.cacheNonce) != null) query.set("cacheNonce", String(options.cacheNonce));
         const queryString = query.toString();
-        const _path = this._getFinalPath(path7);
+        const _path = this._getFinalPath(path8);
         const downloadFn = () => get(this.fetch, `${this.url}/${renderPath}/${_path}${queryString ? `?${queryString}` : ""}`, {
           headers: this.headers,
           noResolveJson: true
@@ -10521,9 +10521,9 @@ var init_dist3 = __esm({
       * }
       * ```
       */
-      async info(path7) {
+      async info(path8) {
         var _this10 = this;
-        const _path = _this10._getFinalPath(path7);
+        const _path = _this10._getFinalPath(path8);
         return _this10.handleOperation(async () => {
           return recursiveToCamel(await get(_this10.fetch, `${_this10.url}/object/info/${_path}`, { headers: _this10.headers }));
         });
@@ -10544,9 +10544,9 @@ var init_dist3 = __esm({
       *   .exists('folder/avatar1.png')
       * ```
       */
-      async exists(path7) {
+      async exists(path8) {
         var _this11 = this;
-        const _path = _this11._getFinalPath(path7);
+        const _path = _this11._getFinalPath(path8);
         try {
           await head(_this11.fetch, `${_this11.url}/object/${_path}`, { headers: _this11.headers });
           return {
@@ -10625,8 +10625,8 @@ var init_dist3 = __esm({
       *   - `objects` table permissions: none
       * - Refer to the [Storage guide](/docs/guides/storage/security/access-control) on how access control works
       */
-      getPublicUrl(path7, options) {
-        const _path = this._getFinalPath(path7);
+      getPublicUrl(path8, options) {
+        const _path = this._getFinalPath(path8);
         const query = new URLSearchParams();
         if (options === null || options === void 0 ? void 0 : options.download) query.set("download", options.download === true ? "" : options.download);
         if (options === null || options === void 0 ? void 0 : options.transform) this.applyTransformOptsToQuery(query, options.transform);
@@ -10715,10 +10715,10 @@ var init_dist3 = __esm({
       *   .purgeCache('folder/avatar1.png', { transformations: true })
       * ```
       */
-      async purgeCache(path7, options, parameters) {
+      async purgeCache(path8, options, parameters) {
         var _this13 = this;
         return _this13.handleOperation(async () => {
-          const _path = _this13._getFinalPath(path7);
+          const _path = _this13._getFinalPath(path8);
           const query = new URLSearchParams();
           if (options === null || options === void 0 ? void 0 : options.transformations) query.set("transformations", "true");
           const queryString = query.toString();
@@ -10816,13 +10816,13 @@ var init_dist3 = __esm({
       *   - `objects` table permissions: `select`
       * - Refer to the [Storage guide](/docs/guides/storage/security/access-control) on how access control works
       */
-      async list(path7, options, parameters) {
+      async list(path8, options, parameters) {
         var _this14 = this;
         return _this14.handleOperation(async () => {
           const sortBy = (options === null || options === void 0 ? void 0 : options.sortBy) ? _objectSpread22(_objectSpread22({}, DEFAULT_SEARCH_OPTIONS.sortBy), options.sortBy) : DEFAULT_SEARCH_OPTIONS.sortBy;
           const body = _objectSpread22(_objectSpread22(_objectSpread22({}, DEFAULT_SEARCH_OPTIONS), options), {}, {
             sortBy,
-            prefix: path7 || ""
+            prefix: path8 || ""
           });
           return await post(_this14.fetch, `${_this14.url}/object/list/${_this14.bucketId}`, body, { headers: _this14.headers }, parameters);
         });
@@ -10888,11 +10888,11 @@ var init_dist3 = __esm({
         if (typeof Buffer !== "undefined") return Buffer.from(data).toString("base64");
         return btoa(data);
       }
-      _getFinalPath(path7) {
-        return `${this.bucketId}/${path7.replace(/^\/+/, "")}`;
+      _getFinalPath(path8) {
+        return `${this.bucketId}/${path8.replace(/^\/+/, "")}`;
       }
-      _removeEmptyFolders(path7) {
-        return path7.replace(/^\/|\/$/g, "").replace(/\/+/g, "/");
+      _removeEmptyFolders(path8) {
+        return path8.replace(/^\/|\/$/g, "").replace(/\/+/g, "/");
       }
       /** Modifies the `query`, appending values the from `transform` */
       applyTransformOptsToQuery(query, transform) {
@@ -21637,8 +21637,8 @@ var require_req = __commonJS({
       if (req.originalUrl) {
         _req.url = req.originalUrl;
       } else {
-        const path7 = req.path;
-        _req.url = typeof path7 === "string" ? path7 : req.url ? req.url.path || req.url : void 0;
+        const path8 = req.path;
+        _req.url = typeof path8 === "string" ? path8 : req.url ? req.url.path || req.url : void 0;
       }
       if (req.query) {
         _req.query = req.query;
@@ -21803,14 +21803,14 @@ var require_redact = __commonJS({
       }
       return obj;
     }
-    function parsePath(path7) {
+    function parsePath(path8) {
       const parts = [];
       let current = "";
       let inBrackets = false;
       let inQuotes = false;
       let quoteChar = "";
-      for (let i = 0; i < path7.length; i++) {
-        const char = path7[i];
+      for (let i = 0; i < path8.length; i++) {
+        const char = path8[i];
         if (!inBrackets && char === ".") {
           if (current) {
             parts.push(current);
@@ -21941,10 +21941,10 @@ var require_redact = __commonJS({
       return current;
     }
     function redactPaths(obj, paths, censor, remove2 = false) {
-      for (const path7 of paths) {
-        const parts = parsePath(path7);
+      for (const path8 of paths) {
+        const parts = parsePath(path8);
         if (parts.includes("*")) {
-          redactWildcardPath(obj, parts, censor, path7, remove2);
+          redactWildcardPath(obj, parts, censor, path8, remove2);
         } else {
           if (remove2) {
             removeKey(obj, parts);
@@ -22029,8 +22029,8 @@ var require_redact = __commonJS({
           }
         } else {
           if (afterWildcard.includes("*")) {
-            const wrappedCensor = typeof censor === "function" ? (value, path7) => {
-              const fullPath = [...pathArray.slice(0, pathLength), ...path7];
+            const wrappedCensor = typeof censor === "function" ? (value, path8) => {
+              const fullPath = [...pathArray.slice(0, pathLength), ...path8];
               return censor(value, fullPath);
             } : censor;
             redactWildcardPath(current, afterWildcard, wrappedCensor, originalPath, remove2);
@@ -22065,8 +22065,8 @@ var require_redact = __commonJS({
         return null;
       }
       const pathStructure = /* @__PURE__ */ new Map();
-      for (const path7 of pathsToClone) {
-        const parts = parsePath(path7);
+      for (const path8 of pathsToClone) {
+        const parts = parsePath(path8);
         let current = pathStructure;
         for (let i = 0; i < parts.length; i++) {
           const part = parts[i];
@@ -22118,24 +22118,24 @@ var require_redact = __commonJS({
       }
       return cloneSelectively(obj, pathStructure);
     }
-    function validatePath(path7) {
-      if (typeof path7 !== "string") {
+    function validatePath(path8) {
+      if (typeof path8 !== "string") {
         throw new Error("Paths must be (non-empty) strings");
       }
-      if (path7 === "") {
+      if (path8 === "") {
         throw new Error("Invalid redaction path ()");
       }
-      if (path7.includes("..")) {
-        throw new Error(`Invalid redaction path (${path7})`);
+      if (path8.includes("..")) {
+        throw new Error(`Invalid redaction path (${path8})`);
       }
-      if (path7.includes(",")) {
-        throw new Error(`Invalid redaction path (${path7})`);
+      if (path8.includes(",")) {
+        throw new Error(`Invalid redaction path (${path8})`);
       }
       let bracketCount = 0;
       let inQuotes = false;
       let quoteChar = "";
-      for (let i = 0; i < path7.length; i++) {
-        const char = path7[i];
+      for (let i = 0; i < path8.length; i++) {
+        const char = path8[i];
         if ((char === '"' || char === "'") && bracketCount > 0) {
           if (!inQuotes) {
             inQuotes = true;
@@ -22149,20 +22149,20 @@ var require_redact = __commonJS({
         } else if (char === "]" && !inQuotes) {
           bracketCount--;
           if (bracketCount < 0) {
-            throw new Error(`Invalid redaction path (${path7})`);
+            throw new Error(`Invalid redaction path (${path8})`);
           }
         }
       }
       if (bracketCount !== 0) {
-        throw new Error(`Invalid redaction path (${path7})`);
+        throw new Error(`Invalid redaction path (${path8})`);
       }
     }
     function validatePaths(paths) {
       if (!Array.isArray(paths)) {
         throw new TypeError("paths must be an array");
       }
-      for (const path7 of paths) {
-        validatePath(path7);
+      for (const path8 of paths) {
+        validatePath(path8);
       }
     }
     function slowRedact(options = {}) {
@@ -22330,8 +22330,8 @@ var require_redaction = __commonJS({
         if (shape[k] === null) {
           o[k] = (value) => topCensor(value, [k]);
         } else {
-          const wrappedCensor = typeof censor === "function" ? (value, path7) => {
-            return censor(value, [k, ...path7]);
+          const wrappedCensor = typeof censor === "function" ? (value, path8) => {
+            return censor(value, [k, ...path8]);
           } : censor;
           o[k] = Redact({
             paths: shape[k],
@@ -22552,7 +22552,7 @@ var require_sonic_boom = __commonJS({
     var fs2 = __require("fs");
     var EventEmitter = __require("events");
     var inherits = __require("util").inherits;
-    var path7 = __require("path");
+    var path8 = __require("path");
     var sleep6 = require_atomic_sleep();
     var assert = __require("assert");
     var BUSY_WRITE_TIMEOUT = 100;
@@ -22606,7 +22606,7 @@ var require_sonic_boom = __commonJS({
       const mode = sonic.mode;
       if (sonic.sync) {
         try {
-          if (sonic.mkdir) fs2.mkdirSync(path7.dirname(file), { recursive: true });
+          if (sonic.mkdir) fs2.mkdirSync(path8.dirname(file), { recursive: true });
           const fd = fs2.openSync(file, flags, mode);
           fileOpened(null, fd);
         } catch (err) {
@@ -22614,7 +22614,7 @@ var require_sonic_boom = __commonJS({
           throw err;
         }
       } else if (sonic.mkdir) {
-        fs2.mkdir(path7.dirname(file), { recursive: true }, (err) => {
+        fs2.mkdir(path8.dirname(file), { recursive: true }, (err) => {
           if (err) return fileOpened(err);
           fs2.open(file, flags, mode, fileOpened);
         });
@@ -28894,6 +28894,17 @@ var init_http = __esm({
 });
 
 // src/lib/cache.ts
+function persistCircuitOpen() {
+  if (persistSkipUntil === 0) return false;
+  if (Date.now() >= persistSkipUntil) {
+    persistSkipUntil = 0;
+    return false;
+  }
+  return true;
+}
+function openPersistCircuit() {
+  persistSkipUntil = Date.now() + PERSIST_FAILURE_COOLDOWN_MS;
+}
 function warnPersistOnce(action, error) {
   if (persistWarned) return;
   persistWarned = true;
@@ -28923,6 +28934,7 @@ async function withCacheReadBudget(operation, budgetMs = PERSIST_READ_BUDGET_MS)
   }
 }
 async function readPersistent(key) {
+  if (persistCircuitOpen()) return null;
   try {
     const { data, error } = await withCacheReadBudget(
       getSupabase().from(PERSIST_TABLE).select("payload,expires_at").eq("cache_key", key).maybeSingle()
@@ -28933,11 +28945,13 @@ async function readPersistent(key) {
     if (!Number.isFinite(expires) || expires <= Date.now()) return null;
     return { value: data.payload, expires };
   } catch (error) {
+    openPersistCircuit();
     warnPersistOnce("read", error);
     return null;
   }
 }
 function writePersistent(key, value, ttlMs, expires) {
+  if (persistCircuitOpen()) return;
   void getSupabase().from(PERSIST_TABLE).upsert(
     {
       cache_key: key,
@@ -28947,9 +28961,18 @@ function writePersistent(key, value, ttlMs, expires) {
       updated_at: (/* @__PURE__ */ new Date()).toISOString()
     },
     { onConflict: "cache_key" }
-  ).then(({ error }) => {
-    if (error) warnPersistOnce("write", new Error(error.message));
-  });
+  ).then(
+    ({ error }) => {
+      if (error) {
+        openPersistCircuit();
+        warnPersistOnce("write", new Error(error.message));
+      }
+    },
+    (error) => {
+      openPersistCircuit();
+      warnPersistOnce("write", error);
+    }
+  );
 }
 async function cached(key, ttlMs, loader, options = {}) {
   const accept = options.acceptCached ?? (() => true);
@@ -29018,7 +29041,7 @@ async function cached(key, ttlMs, loader, options = {}) {
     }
   }
 }
-var store, inFlight, inFlightStartedAt, IN_FLIGHT_STALE_MS, PERSIST_TABLE, PERSIST_MIN_TTL_MS, PERSIST_READ_BUDGET_MS, persistWarned, TTL;
+var store, inFlight, inFlightStartedAt, IN_FLIGHT_STALE_MS, PERSIST_TABLE, PERSIST_MIN_TTL_MS, PERSIST_READ_BUDGET_MS, persistWarned, PERSIST_FAILURE_COOLDOWN_MS, persistSkipUntil, TTL;
 var init_cache = __esm({
   "src/lib/cache.ts"() {
     "use strict";
@@ -29031,6 +29054,8 @@ var init_cache = __esm({
     PERSIST_MIN_TTL_MS = 5 * 60 * 1e3;
     PERSIST_READ_BUDGET_MS = 750;
     persistWarned = false;
+    PERSIST_FAILURE_COOLDOWN_MS = 6e4;
+    persistSkipUntil = 0;
     TTL = {
       quote: 60 * 1e3,
       // 1 min
@@ -29637,7 +29662,7 @@ var require_utils = __commonJS({
     module.exports = Utils;
     Utils.prototype.makeDir = function(folder) {
       const self2 = this;
-      function mkdirSync(fpath) {
+      function mkdirSync2(fpath) {
         let resolvedPath = fpath.split(self2.sep)[0];
         fpath.split(self2.sep).forEach(function(name) {
           if (!name || name.substr(-1, 1) === ":") return;
@@ -29655,27 +29680,27 @@ var require_utils = __commonJS({
           if (stat && stat.isFile()) throw Errors.FILE_IN_THE_WAY(`"${resolvedPath}"`);
         });
       }
-      mkdirSync(folder);
+      mkdirSync2(folder);
     };
-    Utils.prototype.writeFileTo = function(path7, content, overwrite, attr) {
+    Utils.prototype.writeFileTo = function(path8, content, overwrite, attr) {
       const self2 = this;
-      if (self2.fs.existsSync(path7)) {
+      if (self2.fs.existsSync(path8)) {
         if (!overwrite) return false;
-        var stat = self2.fs.statSync(path7);
+        var stat = self2.fs.statSync(path8);
         if (stat.isDirectory()) {
           return false;
         }
       }
-      var folder = pth.dirname(path7);
+      var folder = pth.dirname(path8);
       if (!self2.fs.existsSync(folder)) {
         self2.makeDir(folder);
       }
       var fd;
       try {
-        fd = self2.fs.openSync(path7, "w", 438);
+        fd = self2.fs.openSync(path8, "w", 438);
       } catch (e) {
-        self2.fs.chmodSync(path7, 438);
-        fd = self2.fs.openSync(path7, "w", 438);
+        self2.fs.chmodSync(path8, 438);
+        fd = self2.fs.openSync(path8, "w", 438);
       }
       if (fd) {
         try {
@@ -29684,31 +29709,31 @@ var require_utils = __commonJS({
           self2.fs.closeSync(fd);
         }
       }
-      self2.fs.chmodSync(path7, attr || 438);
+      self2.fs.chmodSync(path8, attr || 438);
       return true;
     };
-    Utils.prototype.writeFileToAsync = function(path7, content, overwrite, attr, callback) {
+    Utils.prototype.writeFileToAsync = function(path8, content, overwrite, attr, callback) {
       if (typeof attr === "function") {
         callback = attr;
         attr = void 0;
       }
       const self2 = this;
-      self2.fs.exists(path7, function(exist) {
+      self2.fs.exists(path8, function(exist) {
         if (exist && !overwrite) return callback(false);
-        self2.fs.stat(path7, function(err, stat) {
+        self2.fs.stat(path8, function(err, stat) {
           if (exist && stat.isDirectory()) {
             return callback(false);
           }
-          var folder = pth.dirname(path7);
+          var folder = pth.dirname(path8);
           self2.fs.exists(folder, function(exists) {
             if (!exists) self2.makeDir(folder);
-            self2.fs.open(path7, "w", 438, function(err2, fd) {
+            self2.fs.open(path8, "w", 438, function(err2, fd) {
               if (err2) {
-                self2.fs.chmod(path7, 438, function() {
-                  self2.fs.open(path7, "w", 438, function(err3, fd2) {
+                self2.fs.chmod(path8, 438, function() {
+                  self2.fs.open(path8, "w", 438, function(err3, fd2) {
                     self2.fs.write(fd2, content, 0, content.length, 0, function() {
                       self2.fs.close(fd2, function() {
-                        self2.fs.chmod(path7, attr || 438, function() {
+                        self2.fs.chmod(path8, attr || 438, function() {
                           callback(true);
                         });
                       });
@@ -29718,13 +29743,13 @@ var require_utils = __commonJS({
               } else if (fd) {
                 self2.fs.write(fd, content, 0, content.length, 0, function() {
                   self2.fs.close(fd, function() {
-                    self2.fs.chmod(path7, attr || 438, function() {
+                    self2.fs.chmod(path8, attr || 438, function() {
                       callback(true);
                     });
                   });
                 });
               } else {
-                self2.fs.chmod(path7, attr || 438, function() {
+                self2.fs.chmod(path8, attr || 438, function() {
                   callback(true);
                 });
               }
@@ -29733,7 +29758,7 @@ var require_utils = __commonJS({
         });
       });
     };
-    Utils.prototype.findFiles = function(path7) {
+    Utils.prototype.findFiles = function(path8) {
       const self2 = this;
       function findSync(dir, pattern, recursive) {
         if (typeof pattern === "boolean") {
@@ -29742,16 +29767,16 @@ var require_utils = __commonJS({
         }
         let files = [];
         self2.fs.readdirSync(dir).forEach(function(file) {
-          const path8 = pth.join(dir, file);
-          const stat = self2.fs.statSync(path8);
-          if (!pattern || pattern.test(path8)) {
-            files.push(pth.normalize(path8) + (stat.isDirectory() ? self2.sep : ""));
+          const path9 = pth.join(dir, file);
+          const stat = self2.fs.statSync(path9);
+          if (!pattern || pattern.test(path9)) {
+            files.push(pth.normalize(path9) + (stat.isDirectory() ? self2.sep : ""));
           }
-          if (stat.isDirectory() && recursive) files = files.concat(findSync(path8, pattern, recursive));
+          if (stat.isDirectory() && recursive) files = files.concat(findSync(path9, pattern, recursive));
         });
         return files;
       }
-      return findSync(path7, void 0, true);
+      return findSync(path8, void 0, true);
     };
     Utils.prototype.findFilesAsync = function(dir, cb) {
       const self2 = this;
@@ -29806,14 +29831,14 @@ var require_utils = __commonJS({
           return "UNSUPPORTED (" + method + ")";
       }
     };
-    Utils.canonical = function(path7) {
-      if (!path7) return "";
-      const safeSuffix = pth.posix.normalize("/" + path7.split("\\").join("/"));
+    Utils.canonical = function(path8) {
+      if (!path8) return "";
+      const safeSuffix = pth.posix.normalize("/" + path8.split("\\").join("/"));
       return pth.join(".", safeSuffix);
     };
-    Utils.zipnamefix = function(path7) {
-      if (!path7) return "";
-      const safeSuffix = pth.posix.normalize("/" + path7.split("\\").join("/"));
+    Utils.zipnamefix = function(path8) {
+      if (!path8) return "";
+      const safeSuffix = pth.posix.normalize("/" + path8.split("\\").join("/"));
       return pth.posix.join(".", safeSuffix);
     };
     Utils.findLast = function(arr, callback) {
@@ -29830,9 +29855,9 @@ var require_utils = __commonJS({
       prefix = pth.resolve(pth.normalize(prefix));
       var parts = name.split("/");
       for (var i = 0, l = parts.length; i < l; i++) {
-        var path7 = pth.normalize(pth.join(prefix, parts.slice(i, l).join(pth.sep)));
-        if (path7 === prefix || path7.startsWith(prefix + pth.sep)) {
-          return path7;
+        var path8 = pth.normalize(pth.join(prefix, parts.slice(i, l).join(pth.sep)));
+        if (path8 === prefix || path8.startsWith(prefix + pth.sep)) {
+          return path8;
         }
       }
       return pth.normalize(pth.join(prefix, pth.basename(name)));
@@ -29878,8 +29903,8 @@ var require_utils = __commonJS({
 var require_fattr = __commonJS({
   "../node_modules/.pnpm/adm-zip@0.5.18/node_modules/adm-zip/util/fattr.js"(exports, module) {
     var pth = __require("path");
-    module.exports = function(path7, { fs: fs2 }) {
-      var _path = path7 || "", _obj = newAttr(), _stat = null;
+    module.exports = function(path8, { fs: fs2 }) {
+      var _path = path8 || "", _obj = newAttr(), _stat = null;
       function newAttr() {
         return {
           directory: false,
@@ -33385,26 +33410,48 @@ async function hedgedYahooChart(urls, signal) {
     controllers[1].abort();
   }
 }
+function alternateYahooChartSymbol(symbol) {
+  const clean = cleanTicker2(symbol);
+  const preferred = /^([A-Z0-9]+)-([A-Z])$/u.exec(clean);
+  if (preferred) return `${preferred[1]}-P${preferred[2]}`;
+  const kr = /^(\d{6})\.(KS|KQ)$/u.exec(clean);
+  if (kr) return `${kr[1]}.${kr[2] === "KS" ? "KQ" : "KS"}`;
+  return null;
+}
+function isYahooSymbolNotFound(message) {
+  if (!message) return false;
+  return /YAHOO_CHART_HTTP_404|YAHOO_CHART_EMPTY_RESULT|YAHOO_HEDGED_PAIR_FAILED:.*(?:404|EMPTY_RESULT)/u.test(message);
+}
 async function fetchYahooChart(symbol, params, signal) {
-  const encoded = encodeURIComponent(symbol);
   const query = params ? [
     params.range ? `range=${params.range}&interval=${params.interval}` : `period1=0&period2=9999999999&interval=${params.interval}`
   ] : ["range=1mo&interval=1d"];
+  const alternate = alternateYahooChartSymbol(symbol);
+  const candidates = alternate && alternate !== symbol ? [symbol, alternate] : [symbol];
   const errors = [];
-  for (const q of query) {
-    try {
-      return await hedgedYahooChart([
-        `https://query1.finance.yahoo.com/v8/finance/chart/${encoded}?${q}`,
-        `https://query2.finance.yahoo.com/v8/finance/chart/${encoded}?${q}`
-      ], signal).then((result) => {
-        if (result.meta?.symbol && cleanTicker2(result.meta.symbol) !== cleanTicker2(symbol)) {
-          throw new Error("YAHOO_PROVIDER_SYMBOL_MISMATCH");
-        }
-        return result;
-      });
-    } catch (error) {
-      errors.push(error instanceof Error ? error.message : String(error));
+  let lastMessage = null;
+  for (const candidate of candidates) {
+    const encoded = encodeURIComponent(candidate);
+    let candidateFailed = false;
+    for (const q of query) {
+      try {
+        return await hedgedYahooChart([
+          `https://query1.finance.yahoo.com/v8/finance/chart/${encoded}?${q}`,
+          `https://query2.finance.yahoo.com/v8/finance/chart/${encoded}?${q}`
+        ], signal).then((result) => {
+          if (result.meta?.symbol && cleanTicker2(result.meta.symbol) !== cleanTicker2(candidate)) {
+            throw new Error("YAHOO_PROVIDER_SYMBOL_MISMATCH");
+          }
+          return result;
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        errors.push(message);
+        lastMessage = message;
+        candidateFailed = true;
+      }
     }
+    if (!candidateFailed || !isYahooSymbolNotFound(lastMessage)) break;
   }
   throw new Error(`YAHOO_PROVIDER_MARKER_20260711_FAILED:${symbol}:${errors.join("|")}`);
 }
@@ -35306,7 +35353,7 @@ async function getKiwoomToken(signal) {
 }
 async function kiwoomRequest({
   apiId,
-  path: path7,
+  path: path8,
   body,
   contYn,
   nextKey,
@@ -35348,7 +35395,7 @@ async function kiwoomRequest({
   }
   try {
     const response = await fetch(
-      `${baseUrl()}${path7}`,
+      `${baseUrl()}${path8}`,
       {
         method: "POST",
         headers,
@@ -35366,7 +35413,7 @@ async function kiwoomRequest({
         await sleep3(700 * Math.pow(2, retryRateLimit), signal);
         return kiwoomRequest({
           apiId,
-          path: path7,
+          path: path8,
           body,
           contYn,
           nextKey,
@@ -35379,7 +35426,7 @@ async function kiwoomRequest({
       if (authExpired) {
         clearKiwoomTokenCache();
         if (retryAuth) {
-          return kiwoomRequest({ apiId, path: path7, body, contYn, nextKey, retryAuth: false, retryRateLimit, signal });
+          return kiwoomRequest({ apiId, path: path8, body, contYn, nextKey, retryAuth: false, retryRateLimit, signal });
         }
       }
       throw new Error(
@@ -37298,15 +37345,15 @@ async function getTossAccessToken(signal) {
   });
   return tokenRefreshInFlight;
 }
-async function requestReadOnly(path7, params, options = {}) {
-  if (!READ_ONLY_PATHS.has(path7)) {
+async function requestReadOnly(path8, params, options = {}) {
+  if (!READ_ONLY_PATHS.has(path8)) {
     throw new ProviderError("UPSTREAM_ERROR", "toss", "toss: blocked non-market-data path");
   }
   const authRetry = options.authRetry ?? true;
   const transientRetry = options.transientRetry ?? 0;
   const rateRetry = options.rateRetry ?? 0;
   const token2 = await getTossAccessToken();
-  const url = new URL(`${baseUrl2()}${path7}`);
+  const url = new URL(`${baseUrl2()}${path8}`);
   for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS5);
@@ -37322,7 +37369,7 @@ async function requestReadOnly(path7, params, options = {}) {
     if (response.status === 401 && authRetry) {
       clearTossTokenCache();
       clearTimeout(timeout);
-      return requestReadOnly(path7, params, {
+      return requestReadOnly(path8, params, {
         authRetry: false,
         transientRetry,
         rateRetry
@@ -37332,7 +37379,7 @@ async function requestReadOnly(path7, params, options = {}) {
       const delay = retryDelay2(response, rateRetry);
       clearTimeout(timeout);
       await sleep5(delay);
-      return requestReadOnly(path7, params, {
+      return requestReadOnly(path8, params, {
         authRetry,
         transientRetry,
         rateRetry: rateRetry + 1
@@ -37341,7 +37388,7 @@ async function requestReadOnly(path7, params, options = {}) {
     if (response.status >= 500 && response.status <= 599 && transientRetry < MAX_TRANSIENT_RETRIES) {
       clearTimeout(timeout);
       await sleep5(250 * (transientRetry + 1));
-      return requestReadOnly(path7, params, {
+      return requestReadOnly(path8, params, {
         authRetry,
         transientRetry: transientRetry + 1,
         rateRetry
@@ -37356,7 +37403,7 @@ async function requestReadOnly(path7, params, options = {}) {
     if (error instanceof ProviderError) throw error;
     if (error instanceof Error && error.name === "AbortError") {
       if (transientRetry < MAX_TRANSIENT_RETRIES) {
-        return requestReadOnly(path7, params, {
+        return requestReadOnly(path8, params, {
           authRetry,
           transientRetry: transientRetry + 1,
           rateRetry
@@ -37366,7 +37413,7 @@ async function requestReadOnly(path7, params, options = {}) {
     }
     if (transientRetry < MAX_TRANSIENT_RETRIES) {
       await sleep5(250 * (transientRetry + 1));
-      return requestReadOnly(path7, params, {
+      return requestReadOnly(path8, params, {
         authRetry,
         transientRetry: transientRetry + 1,
         rateRetry
@@ -37521,6 +37568,98 @@ var init_toss = __esm({
     ]);
     tokenCache2 = null;
     tokenRefreshInFlight = null;
+  }
+});
+
+// src/services/scanner-data-quality.service.ts
+function compactKoreaTimestamp(value) {
+  if (!/^(?:\d{8}|\d{14})$/.test(value)) return null;
+  const digits = value;
+  const year = digits.slice(0, 4);
+  const month = digits.slice(4, 6);
+  const day = digits.slice(6, 8);
+  const hour = digits.length === 14 ? digits.slice(8, 10) : "00";
+  const minute = digits.length === 14 ? digits.slice(10, 12) : "00";
+  const second = digits.length === 14 ? digits.slice(12, 14) : "00";
+  const parsed = Date.parse(`${year}-${month}-${day}T${hour}:${minute}:${second}+09:00`);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+function scannerTimestampMs(value) {
+  if (typeof value === "number") {
+    const parsed2 = value < 1e10 ? value * 1e3 : value;
+    return Number.isFinite(parsed2) && parsed2 > 0 ? parsed2 : null;
+  }
+  const compact = compactKoreaTimestamp(value);
+  if (compact != null) return compact;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+var TIMEFRAME_MS, SESSION_AWARE_RECENT_STALE_MS, CONTINUOUS_SESSION_MINUTES;
+var init_scanner_data_quality_service = __esm({
+  "src/services/scanner-data-quality.service.ts"() {
+    "use strict";
+    TIMEFRAME_MS = {
+      "1m": 6e4,
+      "3m": 3 * 6e4,
+      "5m": 5 * 6e4,
+      "15m": 15 * 6e4,
+      "30m": 30 * 6e4,
+      "60m": 60 * 6e4,
+      "1H": 60 * 6e4,
+      "4H": 4 * 60 * 6e4,
+      "1D": 24 * 60 * 6e4,
+      "1W": 7 * 24 * 60 * 6e4
+    };
+    SESSION_AWARE_RECENT_STALE_MS = 4 * 24 * 60 * 6e4;
+    CONTINUOUS_SESSION_MINUTES = {
+      "Asia/Seoul": { open: 9 * 60, close: 15 * 60 + 30 },
+      "America/New_York": { open: 9 * 60 + 30, close: 16 * 60 }
+    };
+  }
+});
+
+// src/services/regular-session-candles.ts
+function zonedMinuteOfDay(at, timeZone) {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23"
+    }).formatToParts(new Date(at));
+    const hour = Number(parts.find((part) => part.type === "hour")?.value);
+    const minute = Number(parts.find((part) => part.type === "minute")?.value);
+    if (!Number.isFinite(hour) || !Number.isFinite(minute)) return null;
+    return hour * 60 + minute;
+  } catch {
+    return null;
+  }
+}
+function isRegularSessionCandle(time, timeZone) {
+  const session = REGULAR_SESSION_MINUTES[timeZone];
+  if (!session) return true;
+  const at = scannerTimestampMs(time);
+  if (at == null) return true;
+  const minute = zonedMinuteOfDay(at, timeZone);
+  if (minute == null) return true;
+  return minute >= session.open && minute < session.close;
+}
+function filterRegularSessionCandles(candles, timeZone) {
+  if (!REGULAR_SESSION_MINUTES[timeZone]) return [...candles];
+  return candles.filter((candle) => isRegularSessionCandle(candle.time, timeZone));
+}
+var REGULAR_SESSION_MINUTES;
+var init_regular_session_candles = __esm({
+  "src/services/regular-session-candles.ts"() {
+    "use strict";
+    init_scanner_data_quality_service();
+    REGULAR_SESSION_MINUTES = {
+      "Asia/Seoul": { open: 9 * 60, close: 15 * 60 + 30 },
+      "America/New_York": { open: 9 * 60 + 30, close: 16 * 60 }
+    };
   }
 });
 
@@ -37706,7 +37845,9 @@ async function getBoundedKrInteractiveCandlesMeta(ticker, timeframe, options = {
           kiwoomFailure = `KR_4H_1H_SOURCE_UNAVAILABLE:${hourly.provider}`;
           throw new Error(kiwoomFailure);
         }
-        const candles = aggregateKrHourlyCandlesTo4h(hourly.candles);
+        const candles = aggregateKrHourlyCandlesTo4h(
+          filterRegularSessionCandles(hourly.candles, "Asia/Seoul")
+        );
         if (candles.length < minimumUsefulCandles(timeframe)) {
           kiwoomFailure = "KR_4H_1H_AGGREGATE_INSUFFICIENT";
           throw new Error(kiwoomFailure);
@@ -37849,7 +37990,7 @@ async function getBoundedKrInteractiveCandlesMeta(ticker, timeframe, options = {
     if (preferred.ok) return preferred.value;
     return await Promise.race([anyProvider, terminalDeadline]);
   } catch (error) {
-    if (error === deadlineError || error instanceof Error && error.message === deadlineError.message) {
+    if (error === deadlineError || error instanceof Error && error.message === deadlineError.message || Date.now() >= deadlineAt) {
       kiwoomFailure = "DEADLINE_REACHED";
     }
     return {
@@ -37872,8 +38013,8 @@ async function getCachedKrInteractiveCandlesMeta(ticker, timeframe, options = {}
   const hit = krInteractiveMetaCache.get(key);
   const reusableByClosedBar = options.purpose === "scanner" && hit != null && hit.meta.candles.length > 0 && closedBarCacheFreshForMarket(hit.at, String(timeframe), "KR");
   if (hit && (Date.now() - hit.at < KR_INTERACTIVE_META_TTL_MS || reusableByClosedBar)) return hit.meta;
-  const inFlight4 = krInteractiveMetaInFlight.get(key);
-  if (inFlight4) return inFlight4;
+  const inFlight5 = krInteractiveMetaInFlight.get(key);
+  if (inFlight5) return inFlight5;
   const request = (async () => {
     const meta = await getBoundedKrInteractiveCandlesMeta(ticker, timeframe, { ...options, signal: void 0 });
     if (Array.isArray(meta.candles) && meta.candles.length > 0) {
@@ -37888,7 +38029,7 @@ async function getCachedKrInteractiveCandlesMeta(ticker, timeframe, options = {}
     if (krInteractiveMetaInFlight.get(key) === request) krInteractiveMetaInFlight.delete(key);
   }
 }
-var FALLBACK_PROFILE_DESCRIPTION, KR_INTERACTIVE_LIMIT_BY_TIMEFRAME, KR_SCANNER_LIMIT_BY_TIMEFRAME, APP_KR_INTRADAY_DEADLINE_MS, APP_KR_INTERACTIVE_YAHOO_HEDGE_DELAY_MS, KR_INTERACTIVE_KIWOOM_PREFERENCE_MS, KR_4H_BUCKET_MS, KR_4H_SESSION_ANCHOR_MS, KR_4H_FROM_1H_MIN_BARS, KR_TOSS_SUCCESS_TAIL_MS, MAX_PROVIDER_CLOCK_SKEW_MS, krTossCandlesInFlight, krTossCandlesSuccessTail, KR_INTERACTIVE_META_TTL_MS, krInteractiveMetaCache, krInteractiveMetaInFlight, scannerYahooInflight, KR_INTERACTIVE_TIMEFRAMES, QUOTE_RESPONSE_DEADLINE_MS, MarketDataService2, market_data_service_default;
+var FALLBACK_PROFILE_DESCRIPTION, KR_INTERACTIVE_LIMIT_BY_TIMEFRAME, KR_SCANNER_LIMIT_BY_TIMEFRAME, APP_KR_INTRADAY_DEADLINE_MS, APP_KR_INTERACTIVE_YAHOO_HEDGE_DELAY_MS, KR_INTERACTIVE_KIWOOM_PREFERENCE_MS, KR_4H_BUCKET_MS, KR_4H_SESSION_ANCHOR_MS, KR_4H_FROM_1H_MIN_BARS, KR_TOSS_SUCCESS_TAIL_MS, MAX_PROVIDER_CLOCK_SKEW_MS, krTossCandlesInFlight, krTossCandlesSuccessTail, KR_INTERACTIVE_META_TTL_MS, krInteractiveMetaCache, krInteractiveMetaInFlight, scannerYahooInflight, SCANNER_YAHOO_MEMORY_TTL_MS, scannerYahooMemory, KR_INTERACTIVE_TIMEFRAMES, QUOTE_RESPONSE_DEADLINE_MS, MarketDataService2, market_data_service_default;
 var init_market_data_service = __esm({
   "src/services/market-data.service.ts"() {
     "use strict";
@@ -37896,6 +38037,7 @@ var init_market_data_service = __esm({
     init_toss();
     init_yahoo();
     init_kiwoom_chart();
+    init_regular_session_candles();
     FALLBACK_PROFILE_DESCRIPTION = "\uAE30\uC5C5 \uC815\uBCF4\uB97C \uD655\uC778 \uC911\uC785\uB2C8\uB2E4.";
     KR_INTERACTIVE_LIMIT_BY_TIMEFRAME = {
       "1m": 400,
@@ -37916,9 +38058,9 @@ var init_market_data_service = __esm({
       "1H": 200,
       "4H": 120
     };
-    APP_KR_INTRADAY_DEADLINE_MS = 2500;
-    APP_KR_INTERACTIVE_YAHOO_HEDGE_DELAY_MS = 100;
-    KR_INTERACTIVE_KIWOOM_PREFERENCE_MS = 2200;
+    APP_KR_INTRADAY_DEADLINE_MS = 6e3;
+    APP_KR_INTERACTIVE_YAHOO_HEDGE_DELAY_MS = 250;
+    KR_INTERACTIVE_KIWOOM_PREFERENCE_MS = 3500;
     KR_4H_BUCKET_MS = 4 * 60 * 60 * 1e3;
     KR_4H_SESSION_ANCHOR_MS = 9 * 60 * 60 * 1e3;
     KR_4H_FROM_1H_MIN_BARS = 4;
@@ -37930,6 +38072,8 @@ var init_market_data_service = __esm({
     krInteractiveMetaCache = /* @__PURE__ */ new Map();
     krInteractiveMetaInFlight = /* @__PURE__ */ new Map();
     scannerYahooInflight = /* @__PURE__ */ new Map();
+    SCANNER_YAHOO_MEMORY_TTL_MS = 12e4;
+    scannerYahooMemory = /* @__PURE__ */ new Map();
     KR_INTERACTIVE_TIMEFRAMES = /* @__PURE__ */ new Set([
       "1m",
       "3m",
@@ -37987,16 +38131,22 @@ var init_market_data_service = __esm({
       static async getCandlesMeta(ticker, timeframe = "1D", options = {}) {
         if (options.purpose === "scanner" && !/^\d{6}$/u.test(ticker)) {
           const key = `${String(ticker).trim()}:${String(timeframe)}`;
+          const memHit = scannerYahooMemory.get(key);
+          if (memHit && Date.now() - memHit.at < SCANNER_YAHOO_MEMORY_TTL_MS) return memHit.meta;
           const pending = scannerYahooInflight.get(key);
           if (pending) return pending;
           const request = (async () => {
             const local = await readClosedBarCandles(ticker, String(timeframe), Date.now(), "US");
             if (local) {
-              return { candles: local, provider: "local-closed-bar-cache", fetchedAt: (/* @__PURE__ */ new Date()).toISOString() };
+              const meta2 = { candles: local, provider: "local-closed-bar-cache", fetchedAt: (/* @__PURE__ */ new Date()).toISOString() };
+              scannerYahooMemory.set(key, { at: Date.now(), meta: meta2 });
+              return meta2;
             }
             const candles = await getCandles(ticker, timeframe, { ...options, signal: void 0 });
             await writeCandleDiskCache(ticker, String(timeframe), candles, "yahoo");
-            return { candles, provider: "yahoo", fetchedAt: (/* @__PURE__ */ new Date()).toISOString() };
+            const meta = { candles, provider: "yahoo", fetchedAt: (/* @__PURE__ */ new Date()).toISOString() };
+            scannerYahooMemory.set(key, { at: Date.now(), meta });
+            return meta;
           })();
           scannerYahooInflight.set(key, request);
           try {
@@ -38151,18 +38301,45 @@ async function getLive(entry) {
   };
   return assemble(raw, ratios);
 }
+function sampleFallback(ticker) {
+  const sample = getFinancials3(ticker);
+  return sample ? { ...sample, source: "sample" } : sample;
+}
 async function getFinancials4(ticker) {
   const entry = getCatalogEntry(ticker);
   if (!entry) return null;
-  try {
-    return await getLive(entry);
-  } catch (err) {
-    logProviderFailure(`live financials failed for ${ticker}:`, err);
-    const sample = getFinancials3(ticker);
-    return sample ? { ...sample, source: "sample" } : sample;
+  const now = Date.now();
+  const failed = failureCache.get(ticker);
+  if (failed && failed.until > now) {
+    if (now - failed.loggedAt >= FINANCIAL_FAILURE_LOG_INTERVAL_MS) {
+      failed.loggedAt = now;
+      logProviderFailure(`live financials failed for ${ticker}:`, failed.error);
+    }
+    return sampleFallback(ticker);
   }
+  const pending = inFlight2.get(ticker);
+  if (pending) return pending;
+  const request = (async () => {
+    try {
+      const live = await getLive(entry);
+      failureCache.delete(ticker);
+      return live;
+    } catch (err) {
+      failureCache.set(ticker, {
+        until: Date.now() + FINANCIAL_FAILURE_TTL_MS,
+        error: err,
+        loggedAt: Date.now()
+      });
+      logProviderFailure(`live financials failed for ${ticker}:`, err);
+      return sampleFallback(ticker);
+    } finally {
+      inFlight2.delete(ticker);
+    }
+  })();
+  inFlight2.set(ticker, request);
+  return await request;
 }
-var FinancialService;
+var FINANCIAL_FAILURE_TTL_MS, FINANCIAL_FAILURE_LOG_INTERVAL_MS, failureCache, inFlight2, FinancialService;
 var init_financial_service = __esm({
   "src/services/financial.service.ts"() {
     "use strict";
@@ -38173,6 +38350,10 @@ var init_financial_service = __esm({
     init_finnhub();
     init_naver();
     init_provider_failure_log();
+    FINANCIAL_FAILURE_TTL_MS = 5 * 60 * 1e3;
+    FINANCIAL_FAILURE_LOG_INTERVAL_MS = 10 * 60 * 1e3;
+    failureCache = /* @__PURE__ */ new Map();
+    inFlight2 = /* @__PURE__ */ new Map();
     FinancialService = {
       getFinancials: getFinancials4
     };
@@ -40489,10 +40670,10 @@ async function loadMarketInformationCache(key, ttlMs, staleMs, loader) {
     return value;
   };
   const refreshStaleInBackground = () => {
-    const running = inFlight2.get(key);
+    const running = inFlight3.get(key);
     if (running) return running;
-    const promise = loadAndStore().finally(() => inFlight2.delete(key));
-    inFlight2.set(key, promise);
+    const promise = loadAndStore().finally(() => inFlight3.delete(key));
+    inFlight3.set(key, promise);
     return promise;
   };
   if (existing && existing.staleUntil > now) {
@@ -40506,14 +40687,14 @@ async function loadMarketInformationCache(key, ttlMs, staleMs, loader) {
     throw error;
   }
 }
-var UPBIT_BASE, BITGET_BASE, cache2, inFlight2, MarketInformationError, defaultSleep;
+var UPBIT_BASE, BITGET_BASE, cache2, inFlight3, MarketInformationError, defaultSleep;
 var init_public_market_http = __esm({
   "src/services/public-market-http.ts"() {
     "use strict";
     UPBIT_BASE = "https://api.upbit.com";
     BITGET_BASE = "https://api.bitget.com";
     cache2 = /* @__PURE__ */ new Map();
-    inFlight2 = /* @__PURE__ */ new Map();
+    inFlight3 = /* @__PURE__ */ new Map();
     MarketInformationError = class extends Error {
       constructor(code, statusCode, retryable, message) {
         super(message);
@@ -42064,10 +42245,10 @@ function startTelegramIntelligenceWorker() {
     observeStage
   );
   putTelegramIntelligenceHealth({ enabled: true, state: "RUNNING" });
-  let inFlight4 = false;
+  let inFlight5 = false;
   const tick = async () => {
-    if (inFlight4) return;
-    inFlight4 = true;
+    if (inFlight5) return;
+    inFlight5 = true;
     const observedAt2 = /* @__PURE__ */ new Date();
     putTelegramIntelligenceHealth({
       inFlight: true,
@@ -42123,7 +42304,7 @@ function startTelegramIntelligenceWorker() {
       });
       logger.warn({ code }, "telegram intelligence worker tick failed");
     } finally {
-      inFlight4 = false;
+      inFlight5 = false;
       putTelegramIntelligenceHealth({
         inFlight: false,
         tickStartedAt: null,
@@ -42135,7 +42316,7 @@ function startTelegramIntelligenceWorker() {
   };
   void tick();
   const timer = setInterval(() => {
-    if (!inFlight4) {
+    if (!inFlight5) {
       void tick();
       return;
     }
@@ -42516,6 +42697,97 @@ ${alert.details ?? ""}`
 });
 
 // src/services/futures-market-data.service.ts
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import path4 from "node:path";
+function oiHistoryFile(symbol) {
+  return path4.resolve(process.cwd(), "data", "oi-history", `${symbol}.json`);
+}
+function loadOiHistory(symbol) {
+  if (oiHistoryLoaded.has(symbol)) return oiHistory.get(symbol) ?? [];
+  oiHistoryLoaded.add(symbol);
+  let points = [];
+  try {
+    const parsed = JSON.parse(readFileSync(oiHistoryFile(symbol), "utf8"));
+    if (Array.isArray(parsed)) {
+      points = parsed.map((row) => {
+        const item = row;
+        const time = toFiniteNumber2(item?.time);
+        const value = toFiniteNumber2(item?.openInterest ?? item?.value);
+        const price = toFiniteNumber2(item?.price);
+        if (time == null || value == null || value <= 0 || time <= 0) return null;
+        return { time: Math.trunc(time), openInterest: value, price };
+      }).filter((row) => row != null).sort((a, b) => a.time - b.time);
+    }
+  } catch {
+  }
+  oiHistory.set(symbol, points);
+  return points;
+}
+function persistOiHistory(symbol, points, force = false) {
+  const now = Date.now();
+  const lastPersist = oiHistoryLastPersistAt.get(symbol) ?? 0;
+  if (!force && now - lastPersist < OI_HISTORY_SAMPLE_INTERVAL_MS) return;
+  oiHistoryLastPersistAt.set(symbol, now);
+  try {
+    const file = oiHistoryFile(symbol);
+    mkdirSync(path4.dirname(file), { recursive: true });
+    const tmp = `${file}.tmp`;
+    writeFileSync(tmp, JSON.stringify(points), "utf8");
+    renameSync(tmp, file);
+  } catch {
+  }
+}
+function recordFuturesOpenInterestSample(symbol, input) {
+  if (input.openInterest == null || !Number.isFinite(input.openInterest) || input.openInterest <= 0) return;
+  const time = input.time ?? Date.now();
+  const points = loadOiHistory(symbol);
+  const last = points.at(-1);
+  if (last && time - last.time < OI_HISTORY_SAMPLE_INTERVAL_MS - 5e3) {
+    last.openInterest = input.openInterest;
+    if (input.price != null && Number.isFinite(input.price)) last.price = input.price;
+  } else {
+    points.push({
+      time,
+      openInterest: input.openInterest,
+      price: input.price != null && Number.isFinite(input.price) ? input.price : null
+    });
+  }
+  const cutoff = time - OI_HISTORY_RETENTION_MS;
+  const trimmed = points.filter((point) => point.time >= cutoff);
+  oiHistory.set(symbol, trimmed);
+  persistOiHistory(symbol, trimmed);
+}
+async function fetchOpenInterestOnly(symbol) {
+  const payload = await fetchBitget("/api/v2/mix/market/open-interest", {
+    symbol,
+    productType: BITGET_PRODUCT_TYPE
+  });
+  const data = firstObject(payloadData(payload));
+  const row = firstObject(data?.openInterestList);
+  return toFiniteNumber2(row?.size);
+}
+function ensureFuturesOiHistorySampler() {
+  if (oiHistorySamplerStarted) return;
+  if (process.env.DISABLE_OI_HISTORY_SAMPLER === "true") return;
+  oiHistorySamplerStarted = true;
+  const tick = async () => {
+    for (const symbol of OI_HISTORY_SYMBOLS) {
+      try {
+        const openInterest = await fetchOpenInterestOnly(symbol);
+        recordFuturesOpenInterestSample(symbol, { openInterest });
+      } catch {
+      }
+    }
+  };
+  const timer = setInterval(() => {
+    void tick();
+  }, OI_HISTORY_SAMPLE_INTERVAL_MS);
+  timer.unref?.();
+  const first = setTimeout(() => {
+    void tick();
+  }, 1500);
+  first.unref?.();
+}
 function toFiniteNumber2(value) {
   if (value == null) return null;
   if (typeof value === "string" && value.trim() === "") return null;
@@ -42599,8 +42871,8 @@ function payloadData(payload) {
 function payloadRequestTime(payload) {
   return isObject2(payload) ? normalizeTimestamp(payload.requestTime) : null;
 }
-async function fetchBitget(path7, params) {
-  const url = new URL(path7, BITGET_BASE_URL);
+async function fetchBitget(path8, params) {
+  const url = new URL(path8, BITGET_BASE_URL);
   for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS6);
@@ -42631,10 +42903,10 @@ async function loadWithCache(key, ttlMs, loader) {
   const now = Date.now();
   const existing = cache3.get(key);
   if (existing && existing.expiresAt > now) return { value: existing.value, fallback: false };
-  const running = inFlight3.get(key);
+  const running = inFlight4.get(key);
   if (running) return { value: await running, fallback: false };
   const promise = loader();
-  inFlight3.set(key, promise);
+  inFlight4.set(key, promise);
   try {
     const value = await promise;
     cache3.set(key, { value, expiresAt: Date.now() + ttlMs });
@@ -42643,7 +42915,7 @@ async function loadWithCache(key, ttlMs, loader) {
     if (existing) return { value: existing.value, fallback: true };
     throw error;
   } finally {
-    inFlight3.delete(key);
+    inFlight4.delete(key);
   }
 }
 async function getSupportedSymbols() {
@@ -42731,6 +43003,7 @@ async function buildSnapshot(symbol) {
   const bidPrice = toFiniteNumber2(ticker?.bidPr);
   const askPrice = toFiniteNumber2(ticker?.askPr);
   const openInterest = toFiniteNumber2(oiRow?.size ?? ticker?.holdingAmount);
+  recordFuturesOpenInterestSample(symbol, { time: now, openInterest, price });
   const previousOi = previousOpenInterest(symbol, openInterest, now);
   const oiChange = calculateOpenInterestChangePercent(openInterest, previousOi);
   const fundingRate = toFiniteNumber2(fundingRow?.fundingRate ?? ticker?.fundingRate);
@@ -42792,6 +43065,7 @@ async function buildSnapshot(symbol) {
 }
 async function getFuturesMarketSnapshot(value) {
   const symbol = await assertSupportedSymbol(value);
+  ensureFuturesOiHistorySampler();
   const key = `futures:snapshot:${symbol}`;
   try {
     const loaded = await loadWithCache(key, SNAPSHOT_TTL_MS, () => buildSnapshot(symbol));
@@ -42810,7 +43084,7 @@ async function getFuturesMarketSnapshot(value) {
     throw new FuturesMarketDataError(503, "FUTURES_PROVIDER_DISCONNECTED", "\uC120\uBB3C \uC2DC\uC7A5 \uC2A4\uB0C5\uC0F7\uC744 \uBD88\uB7EC\uC62C \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
   }
 }
-var BITGET_BASE_URL, BITGET_PRODUCT_TYPE, BITGET_SOURCE, REQUEST_TIMEOUT_MS6, SYMBOLS_TTL_MS, SNAPSHOT_TTL_MS, OI_MIN_COMPARE_MS, OI_MAX_SAMPLE_AGE_MS, FuturesMarketDataError, cache3, inFlight3, openInterestSamples, FUTURES_TIMEFRAME_MS, uniqueWarnings;
+var BITGET_BASE_URL, BITGET_PRODUCT_TYPE, BITGET_SOURCE, REQUEST_TIMEOUT_MS6, SYMBOLS_TTL_MS, SNAPSHOT_TTL_MS, OI_MIN_COMPARE_MS, OI_MAX_SAMPLE_AGE_MS, OI_HISTORY_SAMPLE_INTERVAL_MS, OI_HISTORY_RETENTION_MS, OI_HISTORY_SYMBOLS, FuturesMarketDataError, cache3, inFlight4, openInterestSamples, oiHistory, oiHistoryLoaded, oiHistorySamplerStarted, oiHistoryLastPersistAt, FUTURES_TIMEFRAME_MS, uniqueWarnings;
 var init_futures_market_data_service = __esm({
   "src/services/futures-market-data.service.ts"() {
     "use strict";
@@ -42822,6 +43096,9 @@ var init_futures_market_data_service = __esm({
     SNAPSHOT_TTL_MS = 5e3;
     OI_MIN_COMPARE_MS = 6e4;
     OI_MAX_SAMPLE_AGE_MS = 30 * 6e4;
+    OI_HISTORY_SAMPLE_INTERVAL_MS = 12e4;
+    OI_HISTORY_RETENTION_MS = 3 * 24 * 60 * 6e4;
+    OI_HISTORY_SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT"];
     FuturesMarketDataError = class extends Error {
       constructor(statusCode, code, message) {
         super(message);
@@ -42831,8 +43108,13 @@ var init_futures_market_data_service = __esm({
       }
     };
     cache3 = /* @__PURE__ */ new Map();
-    inFlight3 = /* @__PURE__ */ new Map();
+    inFlight4 = /* @__PURE__ */ new Map();
     openInterestSamples = /* @__PURE__ */ new Map();
+    oiHistory = /* @__PURE__ */ new Map();
+    oiHistoryLoaded = /* @__PURE__ */ new Set();
+    oiHistorySamplerStarted = false;
+    oiHistoryLastPersistAt = /* @__PURE__ */ new Map();
+    ensureFuturesOiHistorySampler();
     FUTURES_TIMEFRAME_MS = Object.freeze({
       "1m": 6e4,
       "3m": 3 * 6e4,
@@ -43055,7 +43337,7 @@ var init_member_auto_trading_market_mark_service = __esm({
 });
 
 // src/services/telegram-v3-signal-followup.service.ts
-import path4 from "node:path";
+import path5 from "node:path";
 import { constants as fileConstants2 } from "node:fs";
 import { mkdir as mkdir3, open as open2, readFile as readFile2, rename as rename2 } from "node:fs/promises";
 function barMs(timeframe) {
@@ -43079,7 +43361,7 @@ function validEntry(raw) {
 }
 function telegramV3FollowupStore() {
   defaultStore ??= new TelegramV3FollowupStore(
-    process.env.TELEGRAM_V3_FOLLOWUP_STATE_PATH?.trim() || path4.resolve(process.cwd(), ".runtime/telegram-v3-signal-followup.json")
+    process.env.TELEGRAM_V3_FOLLOWUP_STATE_PATH?.trim() || path5.resolve(process.cwd(), ".runtime/telegram-v3-signal-followup.json")
   );
   return defaultStore;
 }
@@ -43374,7 +43656,7 @@ var init_telegram_v3_signal_followup_service = __esm({
       }
       async write(entries) {
         try {
-          await mkdir3(path4.dirname(this.file), { recursive: true });
+          await mkdir3(path5.dirname(this.file), { recursive: true });
           const temp = `${this.file}.${process.pid}.tmp`;
           const fd = await open2(temp, fileConstants2.O_WRONLY | fileConstants2.O_CREAT | fileConstants2.O_TRUNC | fileConstants2.O_NOFOLLOW, 384);
           try {
@@ -44449,7 +44731,7 @@ __export(signal_intelligence_telegram_subscriber_service_exports, {
   startSignalIntelligenceTelegramSubscriber: () => startSignalIntelligenceTelegramSubscriber,
   telegramBatchAbortReason: () => telegramBatchAbortReason
 });
-import path5 from "node:path";
+import path6 from "node:path";
 import { constants as fileConstants3 } from "node:fs";
 import { lstat as lstat2, open as open3, mkdir as mkdir4, rename as rename3 } from "node:fs/promises";
 function classifyTelegramSubscriberSend(result) {
@@ -44685,7 +44967,7 @@ function startSignalIntelligenceTelegramSubscriber() {
     });
     return null;
   }
-  const statePath = process.env.SIGNAL_INTELLIGENCE_TELEGRAM_STATE_PATH?.trim() || path5.resolve(process.cwd(), ".runtime/signal-intelligence-telegram-state.json");
+  const statePath = process.env.SIGNAL_INTELLIGENCE_TELEGRAM_STATE_PATH?.trim() || path6.resolve(process.cwd(), ".runtime/signal-intelligence-telegram-state.json");
   const subscriber = new SignalIntelligenceTelegramSubscriber(new SignalIntelligenceTelegramDeliveryState(statePath));
   const followup = startTelegramV3SignalFollowup();
   subscriberRuntimeHealth = Object.freeze({ state: "RUNNING", inFlight: 0, lastSourceStatus: null });
@@ -44913,7 +45195,7 @@ var init_signal_intelligence_telegram_subscriber_service = __esm({
           throw new Error(LEDGER_ERROR);
         }
         try {
-          await mkdir4(path5.dirname(this.file), { recursive: true });
+          await mkdir4(path6.dirname(this.file), { recursive: true });
           const temp = `${this.file}.${process.pid}.tmp`;
           const fd = await open3(
             temp,
@@ -44935,7 +45217,7 @@ var init_signal_intelligence_telegram_subscriber_service = __esm({
             await fd.close();
           }
           await rename3(temp, this.file);
-          const dir = await open3(path5.dirname(this.file), fileConstants3.O_RDONLY);
+          const dir = await open3(path6.dirname(this.file), fileConstants3.O_RDONLY);
           try {
             await dir.sync();
           } finally {
@@ -45139,7 +45421,7 @@ var init_signal_intelligence_telegram_subscriber_service = __esm({
 });
 
 // src/services/ai-model-resolver.service.ts
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync as readFileSync2, statSync } from "node:fs";
 function modelCachePath() {
   const raw = process.env.AI_MODEL_CACHE_PATH?.trim();
   return raw && raw.length > 0 ? raw : DEFAULT_CACHE_PATH;
@@ -45147,27 +45429,27 @@ function modelCachePath() {
 function isModelDiscoveryEnabled() {
   return process.env.AI_MODEL_DISCOVERY?.trim() === "1";
 }
-function readCacheFile(path7) {
+function readCacheFile(path8) {
   const now = Date.now();
-  if (cachedFile && cachedFile.path === path7 && now - cachedFile.readAt < CACHE_TTL_MS) {
+  if (cachedFile && cachedFile.path === path8 && now - cachedFile.readAt < CACHE_TTL_MS) {
     return cachedFile.data;
   }
   let data = {};
   try {
-    const stat = statSync(path7);
-    if (cachedFile && cachedFile.path === path7 && cachedFile.mtimeMs === stat.mtimeMs) {
+    const stat = statSync(path8);
+    if (cachedFile && cachedFile.path === path8 && cachedFile.mtimeMs === stat.mtimeMs) {
       cachedFile = { ...cachedFile, readAt: now };
       return cachedFile.data;
     }
-    data = JSON.parse(readFileSync(path7, "utf8"));
-    cachedFile = { path: path7, mtimeMs: stat.mtimeMs, readAt: now, data };
+    data = JSON.parse(readFileSync2(path8, "utf8"));
+    cachedFile = { path: path8, mtimeMs: stat.mtimeMs, readAt: now, data };
   } catch {
-    cachedFile = { path: path7, mtimeMs: -1, readAt: now, data: {} };
+    cachedFile = { path: path8, mtimeMs: -1, readAt: now, data: {} };
   }
   return data;
 }
-function readCachedModel(provider, path7 = modelCachePath()) {
-  const entry = readCacheFile(path7).providers?.[provider];
+function readCachedModel(provider, path8 = modelCachePath()) {
+  const entry = readCacheFile(path8).providers?.[provider];
   const model = normalize(entry?.model);
   if (!model) return null;
   if (entry?.status !== void 0 && entry.status !== 200) return null;
@@ -46002,7 +46284,7 @@ __export(signal_intelligence_ai_watch_service_exports, {
   readSignalIntelligenceAiWatchRuntimeHealth: () => readSignalIntelligenceAiWatchRuntimeHealth,
   startSignalIntelligenceAiWatch: () => startSignalIntelligenceAiWatch
 });
-import path6 from "node:path";
+import path7 from "node:path";
 function boundedInterval4(value) {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? Math.max(6e4, Math.min(9e5, Math.trunc(parsed))) : DEFAULT_INTERVAL_MS4;
@@ -46112,7 +46394,7 @@ var init_signal_intelligence_ai_watch_service = __esm({
     MAX_REVIEWS_PER_TICK = 3;
     SignalIntelligenceAiWatch = class {
       constructor(fetchImpl = fetch, ai = answerAiChat, deliver = sendTelegramAlert, store2 = new FileTelegramIntelligenceStateStore(
-        process.env.SIGNAL_INTELLIGENCE_AI_WATCH_STATE_PATH?.trim() || path6.resolve(process.cwd(), ".runtime/signal-ai-watch-delivery-state.json")
+        process.env.SIGNAL_INTELLIGENCE_AI_WATCH_STATE_PATH?.trim() || path7.resolve(process.cwd(), ".runtime/signal-ai-watch-delivery-state.json")
       )) {
         this.fetchImpl = fetchImpl;
         this.ai = ai;

@@ -232,3 +232,130 @@ test('final order keeps ranking score order and contiguous ranks even if an enri
   assert.deepEqual(out.map((item) => item.symbol), ['HIGH', 'MID', 'LOW']);
   assert.deepEqual(out.map((item) => item.candidateRanking?.rank), [1, 2, 3]);
 });
+
+function round2(value: number): number { return Math.round(value * 100) / 100; }
+
+test('learning score adjustments shift ranking score by confidence bucket and are additive-only', () => {
+  const low = { ...card('LOW', 80), confidence: 72 };
+  const high = { ...card('HIGH', 80), confidence: 90 };
+  const baseline = rankScannerCandidates({ cards: [low, high], market: 'futures', strategy: 'swing' });
+  const adjusted = rankScannerCandidates({
+    cards: [low, high],
+    market: 'futures',
+    strategy: 'swing',
+    learningScoreAdjustments: { '70-74': -10, '85-100': 5 },
+  });
+  const baseLow = baseline.cards.find((item) => item.symbol === 'LOW')?.candidateRanking;
+  const adjLow = adjusted.cards.find((item) => item.symbol === 'LOW')?.candidateRanking;
+  const baseHigh = baseline.cards.find((item) => item.symbol === 'HIGH')?.candidateRanking;
+  const adjHigh = adjusted.cards.find((item) => item.symbol === 'HIGH')?.candidateRanking;
+  assert.ok(baseLow && adjLow && baseHigh && adjHigh);
+  assert.equal(adjLow!.learningAdjustment, -10);
+  assert.equal(adjHigh!.learningAdjustment, 5);
+  assert.equal(round2(adjLow!.score), round2(Math.max(0, baseLow!.score - 10)));
+  assert.equal(round2(adjHigh!.score), round2(Math.min(100, baseHigh!.score + 5)));
+  assert.equal(baseLow!.learningAdjustment, undefined);
+  assert.deepEqual(adjusted.cards.map((item) => item.symbol), ['HIGH', 'LOW']);
+});
+
+function withShadowContext(
+  target: ScannerSignalCard,
+  input: { qualityScore: number; volumeRatio: number | null; observedAt: string },
+): ScannerSignalCard {
+  const base = withQualityScore(target, input.qualityScore);
+  return {
+    ...base,
+    observedAt: input.observedAt,
+    signalQuality: { ...base.signalQuality!, volumeRatio: input.volumeRatio },
+  };
+}
+
+test('shadow context adjustments shift ranking by timeframe/direction, KST session and volume band', () => {
+  const morning = withShadowContext(card('MORNING', 80), {
+    qualityScore: 50, volumeRatio: 1.5, observedAt: '2026-12-20T00:00:00.000Z', // 09:00 KST → 06-12
+  });
+  const afternoon = withShadowContext(card('AFTERNOON', 80), {
+    qualityScore: 50, volumeRatio: 1.5, observedAt: '2026-12-20T06:00:00.000Z', // 15:00 KST → 12-18
+  });
+  const result = rankScannerCandidates({
+    cards: [morning, afternoon],
+    market: 'KR',
+    strategy: 'swing',
+    timeframe: '4H',
+    shadowContextAdjustments: {
+      timeframeDirection: { 'KR:4H:LONG': -6 },
+      session: { 'KR:06-12': -4 },
+      volume: { 'KR:>=1.2': -4 },
+    },
+  });
+  const morningAdj = result.cards.find((item) => item.symbol === 'MORNING')?.candidateRanking?.learningAdjustment;
+  const afternoonAdj = result.cards.find((item) => item.symbol === 'AFTERNOON')?.candidateRanking?.learningAdjustment;
+  assert.equal(morningAdj, -14); // -6 시간봉+방향, -4 시간대, -4 거래량
+  assert.equal(afternoonAdj, -10); // -6 시간봉+방향, -4 거래량 (시간대 보정 없음)
+  assert.deepEqual(result.cards.map((item) => item.symbol), ['AFTERNOON', 'MORNING']);
+});
+
+test('shadow htf adjustment penalizes a signal against the higher-timeframe trend', () => {
+  const aligned = withShadowContext(card('ALIGNED', 80), {
+    qualityScore: 50, volumeRatio: 1.2, observedAt: '2026-12-20T00:00:00.000Z',
+  });
+  const opposed = { ...aligned, symbol: 'OPPOSED', signalQuality: { ...aligned.signalQuality!, htfScore: -0.4 } };
+  const result = rankScannerCandidates({
+    cards: [aligned, opposed],
+    market: 'KR',
+    strategy: 'swing',
+    timeframe: '4H',
+    shadowContextAdjustments: {
+      timeframeDirection: {},
+      session: {},
+      volume: {},
+      htfTimeframe: { 'KR:4H:<0': -6 },
+      htf: {},
+    },
+  });
+  assert.equal(result.cards.find((item) => item.symbol === 'OPPOSED')?.candidateRanking?.learningAdjustment, -6);
+  assert.equal(result.cards.find((item) => item.symbol === 'ALIGNED')?.candidateRanking?.learningAdjustment, undefined);
+});
+
+function withQualityScore(target: ScannerSignalCard, qualityScore: number): ScannerSignalCard {
+  return {
+    ...target,
+    signalQuality: {
+      pass: false,
+      action: 'WATCH',
+      reasons: [],
+      htfScore: 0,
+      htfUsed: [],
+      htfNote: '',
+      costBps: 12,
+      costComponents: [],
+      minTargetPct: 0.36,
+      targetPct: null,
+      costMultiple: null,
+      qualityScore,
+      mlProbability: null,
+      mlFilterActive: false,
+      evaluatedAt: '2026-12-20T08:00:00.000Z',
+    },
+  };
+}
+
+test('shadow quality-score adjustments reorder same-score cards by band and never go negative', () => {
+  const lowQuality = withQualityScore(card('LOWQ', 80), 30);
+  const highQuality = withQualityScore(card('HIGHQ', 80), 70);
+  const baseline = rankScannerCandidates({ cards: [lowQuality, highQuality], market: 'US', strategy: 'swing' });
+  const adjusted = rankScannerCandidates({
+    cards: [lowQuality, highQuality],
+    market: 'US',
+    strategy: 'swing',
+    qualityScoreAdjustments: { '20-39': 6, '60-79': -6 },
+  });
+  const baseLow = baseline.cards.find((item) => item.symbol === 'LOWQ')?.candidateRanking;
+  const adjLow = adjusted.cards.find((item) => item.symbol === 'LOWQ')?.candidateRanking;
+  const adjHigh = adjusted.cards.find((item) => item.symbol === 'HIGHQ')?.candidateRanking;
+  assert.ok(baseLow && adjLow && adjHigh);
+  assert.equal(adjLow!.learningAdjustment, 6);
+  assert.equal(adjHigh!.learningAdjustment, -6);
+  assert.equal(round2(adjLow!.score), round2(Math.min(100, baseLow!.score + 6)));
+  assert.deepEqual(adjusted.cards.map((item) => item.symbol), ['LOWQ', 'HIGHQ']);
+});

@@ -10,9 +10,11 @@ export type SaveConfirmDialogProps = {
   open: boolean;
   onConfirm: () => void;
   detail?: string | null;
+  /** 기본 문구는 "저장되었습니다." — 화면마다 다른 제목이 필요하면 넘긴다. */
+  title?: string;
 };
 
-export function SaveConfirmDialog({ open, onConfirm, detail }: SaveConfirmDialogProps) {
+export function SaveConfirmDialog({ open, onConfirm, detail, title }: SaveConfirmDialogProps) {
   if (!open) return null;
   return (
     <div
@@ -23,14 +25,14 @@ export function SaveConfirmDialog({ open, onConfirm, detail }: SaveConfirmDialog
       <div
         role="alertdialog"
         aria-modal="true"
-        aria-label={SAVE_CONFIRM_TITLE}
+        aria-label={title ?? SAVE_CONFIRM_TITLE}
         data-testid="save-confirm-dialog"
         className="w-full max-w-[300px] overflow-hidden rounded-[22px] border border-card-border bg-card p-5 text-center shadow-[0_28px_80px_-18px_rgba(15,23,42,0.35)]"
       >
         <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600">
           <Check className="h-6 w-6" aria-hidden />
         </span>
-        <p className="mt-3 text-base font-black text-foreground">{SAVE_CONFIRM_TITLE}</p>
+        <p className="mt-3 text-base font-black text-foreground">{title ?? SAVE_CONFIRM_TITLE}</p>
         {detail ? <p className="mt-1 text-[11px] font-semibold text-muted-foreground">{detail}</p> : null}
         <button
           type="button"

@@ -37,6 +37,12 @@ export type FinancialEvidence = {
   revenueYoY: number | null;
   operatingIncomeYoY: number | null;
   netIncomeYoY: number | null;
+  /** 밸류에이션·수익성 지표(제공처가 준 값만, 없으면 null) */
+  per?: number | null;
+  pbr?: number | null;
+  roe?: number | null;
+  debtRatio?: number | null;
+  marketCap?: number | null;
 };
 
 export type FlowEvidence = {
@@ -234,8 +240,10 @@ export function extractFinancialEvidence(payload: unknown, nowMs: number): Finan
   for (const row of annual) {
     const period = textOf(row.period);
     if (!period) continue;
-    const match = /^(\d{4})$/.exec(period);
-    if (!match) continue; // 분기·월 표기는 연간 비교에서 제외한다
+    // 국내(DART)는 '2024', 해외(SEC 10-K)는 '2025-09'처럼 기간 끝 월이 붙는다.
+    // 연간 배열만 받으므로 연도만 읽어 비교한다(예전에는 4자리만 통과시켜 해외 재무가 통째로 빠졌다).
+    const match = /^(\d{4})(?:[.\-/]\d{1,2})?$/.exec(period);
+    if (!match) continue;
     const year = Number(match[1]);
     if (!byYear.has(year)) byYear.set(year, { period, row });
   }
@@ -252,8 +260,23 @@ export function extractFinancialEvidence(payload: unknown, nowMs: number): Finan
   const revenueYoY = yoyPercent(finiteNumber(latest.row.revenue), finiteNumber(previous.row.revenue));
   const operatingIncomeYoY = yoyPercent(finiteNumber(latest.row.operatingIncome), finiteNumber(previous.row.operatingIncome));
   const netIncomeYoY = yoyPercent(finiteNumber(latest.row.netIncome), finiteNumber(previous.row.netIncome));
-  if (revenueYoY == null && operatingIncomeYoY == null && netIncomeYoY == null) return null;
-  return { period: latest.period, revenueYoY, operatingIncomeYoY, netIncomeYoY };
+  const ratiosSource = (
+    nested.ratios && typeof nested.ratios === 'object'
+      ? nested.ratios
+      : root.ratios && typeof root.ratios === 'object'
+        ? root.ratios
+        : {}
+  ) as Record<string, unknown>;
+  const per = finiteNumber(ratiosSource.per) ?? finiteNumber(latest.row.per);
+  const pbr = finiteNumber(ratiosSource.pbr) ?? finiteNumber(latest.row.pbr);
+  const roe = finiteNumber(ratiosSource.roe) ?? finiteNumber(latest.row.roe);
+  const debtRatio = finiteNumber(ratiosSource.debtRatio) ?? finiteNumber(latest.row.debtRatio);
+  const marketCap = finiteNumber(nested.marketCap) ?? finiteNumber(root.marketCap);
+  const hasYoY = revenueYoY != null || operatingIncomeYoY != null || netIncomeYoY != null;
+  const hasRatio = per != null || pbr != null || roe != null || debtRatio != null;
+  if (!hasYoY && !hasRatio) return null;
+  const periodLabel = /^\d{4}$/.test(latest.period) ? latest.period : String(latestYear);
+  return { period: periodLabel, revenueYoY, operatingIncomeYoY, netIncomeYoY, per, pbr, roe, debtRatio, marketCap };
 }
 
 /** 비트겟 공개 롱/숏 비중(/api/crypto/futures/:symbol/flow) */
@@ -271,10 +294,133 @@ export function extractFuturesFlow(payload: unknown): FlowEvidence | null {
   const bias = longPercent != null && shortPercent != null
     ? (longPercent > shortPercent ? '롱 우세' : longPercent < shortPercent ? '숏 우세' : '균형')
     : '방향 미확정';
+  const longLiq = finiteNumber(data.longLiquidationAmount);
+  const shortLiq = finiteNumber(data.shortLiquidationAmount);
+  const liqCount = finiteNumber(data.liquidationCount);
+  const liqNote = liqCount != null && liqCount > 0 && (longLiq != null || shortLiq != null)
+    ? ` 최근 공개 청산 ${Math.round(liqCount)}건(롱 ${compactNumber(longLiq)} / 숏 ${compactNumber(shortLiq)}).`
+    : '';
   return {
-    label: '선물 수급(공개)',
+    label: '선물 롱·숏 비중(공개)',
     value: `롱 ${longText} · 숏 ${shortText}`,
-    read: `비트겟 공개 포지션 비중으로 ${bias}입니다. 방향 점수에는 넣지 않고 참고로만 표시합니다.`,
+    read: `비트겟 공개 포지션 비중으로 ${bias}입니다.${liqNote} 방향 점수에는 넣지 않고 참고로만 표시합니다.`,
+    tone: 'idle',
+  };
+}
+
+function compactNumber(value: number | null): string {
+  if (value == null) return '—';
+  const abs = Math.abs(value);
+  if (abs >= 1e9) return `${(value / 1e9).toFixed(2)}B`;
+  if (abs >= 1e6) return `${(value / 1e6).toFixed(2)}M`;
+  if (abs >= 1e3) return `${(value / 1e3).toFixed(1)}K`;
+  return value.toLocaleString('ko-KR', { maximumFractionDigits: 4 });
+}
+
+/** 비트겟 선물 스냅샷(/api/crypto/futures/:symbol/snapshot) — 미결제약정(OI)·펀딩비·베이시스 */
+export function extractFuturesPosition(payload: unknown): FlowEvidence | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const root = payload as Record<string, unknown>;
+  const data = (root.data && typeof root.data === 'object' ? root.data : root) as Record<string, unknown>;
+  const openInterest = finiteNumber(data.openInterest);
+  const oiChange = finiteNumber(data.openInterestChangePercent);
+  const fundingRate = finiteNumber(data.fundingRate);
+  const basisPercent = finiteNumber(data.basisPercent);
+  const priceChange = finiteNumber(data.change24hPercent);
+  if (openInterest == null && fundingRate == null && basisPercent == null) return null;
+  const parts: string[] = [];
+  if (openInterest != null) {
+    parts.push(`OI ${compactNumber(openInterest)}${oiChange != null ? ` (${oiChange >= 0 ? '+' : ''}${oiChange.toFixed(2)}%)` : ''}`);
+  }
+  if (fundingRate != null) parts.push(`펀딩 ${(fundingRate * 100).toFixed(4)}%`);
+  if (basisPercent != null) parts.push(`베이시스 ${basisPercent >= 0 ? '+' : ''}${basisPercent.toFixed(3)}%`);
+  const readParts: string[] = [];
+  // OI 설명 — 용어를 모르면 숫자만으로는 의미를 알 수 없어 항상 뜻을 먼저 붙인다.
+  if (openInterest != null) {
+    readParts.push('OI(미결제약정)는 청산되지 않고 남아 있는 선물 계약 수로, 늘면 신규 포지션 유입·줄면 청산이 많은 것입니다.');
+  }
+  if (oiChange != null) {
+    if (Math.abs(oiChange) < 0.5) {
+      readParts.push(`OI 변화(${oiChange >= 0 ? '+' : ''}${oiChange.toFixed(2)}%)는 보합 수준이라 포지션 유입·청산이 크지 않습니다.`);
+    } else if (priceChange != null) {
+      const oiUp = oiChange > 0;
+      const priceUp = priceChange > 0;
+      readParts.push(
+        oiUp && priceUp
+          ? `OI가 ${oiChange.toFixed(2)}% 늘고 가격도 ${priceChange.toFixed(2)}% 올라 신규 롱(매수) 포지션 유입으로 해석됩니다.`
+          : oiUp && !priceUp
+            ? `OI가 ${oiChange.toFixed(2)}% 늘었는데 가격은 ${priceChange.toFixed(2)}% 빠져 신규 숏(매도) 포지션 유입으로 해석됩니다.`
+            : !oiUp && priceUp
+              ? `OI가 ${Math.abs(oiChange).toFixed(2)}% 줄고 가격이 ${priceChange.toFixed(2)}% 올라 숏 청산(숏 커버링)에 따른 상승으로 해석됩니다.`
+              : `OI가 ${Math.abs(oiChange).toFixed(2)}% 줄고 가격도 ${priceChange.toFixed(2)}% 빠져 롱 청산(투매)이 나온 것으로 해석됩니다.`,
+      );
+    } else {
+      readParts.push(Math.abs(oiChange) >= 1.5
+        ? `OI가 24시간 전 대비 ${Math.abs(oiChange).toFixed(2)}% ${oiChange > 0 ? '늘어 신규 포지션 유입' : '줄어 포지션 청산'}을 보입니다.`
+        : `OI 변화(${oiChange >= 0 ? '+' : ''}${oiChange.toFixed(2)}%)는 보합 수준입니다.`);
+    }
+  } else {
+    readParts.push('이전 OI 표본이 아직 없어 변화율은 계산되지 않았습니다(수집이 쌓이면 표시됩니다).');
+  }
+  if (fundingRate != null) {
+    readParts.push(fundingRate > 0
+      ? `펀딩이 양수(${(fundingRate * 100).toFixed(4)}%)라 롱이 숏에게 비용을 부담합니다(롱 과열 신호일 수 있음).`
+      : fundingRate < 0
+        ? `펀딩이 음수(${(fundingRate * 100).toFixed(4)}%)라 숏이 롱에게 비용을 부담합니다(숏 과열 신호일 수 있음).`
+        : '펀딩이 0으로 롱·숏 비용이 균형입니다.');
+  }
+  return {
+    label: '선물 OI·펀딩',
+    value: parts.join(' · '),
+    read: `${readParts.join(' ')} 비트겟 공개 스냅샷 기준이며 방향 점수에는 넣지 않고 참고로만 표시합니다.`,
+    tone: 'idle',
+  };
+}
+
+/** 업비트 현물 호가 잔량(/api/crypto/spot/orderbook) — 매수/매도 잔량 비중 */
+export function extractSpotOrderbook(payload: unknown): FlowEvidence | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const root = payload as Record<string, unknown>;
+  const ask = finiteNumber(root.totalAskSize);
+  const bid = finiteNumber(root.totalBidSize);
+  if (ask == null || bid == null || ask + bid <= 0) return null;
+  const bidPercent = (bid / (ask + bid)) * 100;
+  const bias = bidPercent >= 60 ? '매수 우세' : bidPercent <= 40 ? '매도 우세' : '균형';
+  return {
+    label: '현물 호가 수급',
+    value: `매수 ${bidPercent.toFixed(1)}% · 매도 ${(100 - bidPercent).toFixed(1)}%`,
+    read: `업비트 호가 잔량 기준으로 ${bias}입니다. 방향 점수에는 넣지 않고 참고로만 표시합니다.`,
+    tone: 'idle',
+  };
+}
+
+/** 업비트 현물 24시간 거래대금·고저 위치(/api/crypto/spot/tickers) */
+export function extractSpotTrading(payload: unknown): FlowEvidence | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const root = payload as Record<string, unknown>;
+  const rows = asRows(root.tickers);
+  const row = (rows[0] ?? root) as Record<string, unknown>;
+  const tradingValue = finiteNumber(row.tradingValue24h);
+  const high = finiteNumber(row.high24h);
+  const low = finiteNumber(row.low24h);
+  const price = finiteNumber(row.price);
+  if (tradingValue == null && high == null && low == null) return null;
+  const valueText = tradingValue != null ? `${(tradingValue / 1e8).toFixed(1)}억원` : '—';
+  let rangeText = '';
+  let rangeRead = '';
+  if (high != null && low != null && price != null && high > low) {
+    const position = ((price - low) / (high - low)) * 100;
+    rangeText = ` · 24h 위치 ${position.toFixed(0)}%`;
+    rangeRead = position >= 80
+      ? '24시간 고점 부근입니다.'
+      : position <= 20
+        ? '24시간 저점 부근입니다.'
+        : '24시간 범위 중간입니다.';
+  }
+  return {
+    label: '현물 24h 거래대금',
+    value: `${valueText}${rangeText}`,
+    read: `업비트 24시간 누적 거래대금 ${valueText}입니다. ${rangeRead} 방향 점수에는 넣지 않고 참고로만 표시합니다.`,
     tone: 'idle',
   };
 }

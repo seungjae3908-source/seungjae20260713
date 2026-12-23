@@ -1,15 +1,20 @@
 import { Router, type IRouter, type Response } from 'express';
 import {
+  cancelFuturesWebGridPendingOrders,
   emergencyStopFuturesWebGrid,
   liveExecutorFromEnv,
+  readBitgetExchangeSnapshot,
   readBitgetWebGridMarket,
   readWebGridRuntimeState,
   readWebGridStatus,
   runWebGridAnalysisOnDemand,
   setFuturesWebGridPaused,
+  syncFuturesWebGridProtectionOrders,
+  type WebGridExchangeSnapshot,
 } from '../services/futures-web-grid-runtime.service';
 import {
   appendManualTrade,
+  readEngineConfig,
   readEngineState,
   readManualPositions,
   readManualTrades,
@@ -21,11 +26,24 @@ import {
   type WebGridManualTrade,
 } from '../services/futures-web-grid-store';
 import { DEFAULT_WEB_GRID_CONFIG } from '../services/futures-web-grid-engine';
-import { sendWebGridPaperTradeTelegram } from '../services/futures-web-grid-telegram.service';
+import { readWebGridLearningRecords, readWebGridPolicyChanges, summarizeWebGridLearning } from '../services/futures-web-grid-learning.service';
+import { deriveWebGridChartCalibration, readWebGridChartPolicyChanges } from '../services/futures-web-grid-chart-learning.service';
+import { deriveWebGridSignalSearchCalibration, readWebGridSignalSearchPolicyChanges } from '../services/futures-web-grid-signal-search-learning.service';
+import { validateFourMarketWalkForward, type WalkForwardOptions } from '../services/four-market-strategy-validation.service';
+import {
+  collectFourMarketValidationTrades,
+  writeFourMarketValidationReport,
+} from '../services/four-market-strategy-validation-source.service';
+import { webGridDataDir } from '../services/futures-web-grid-store';
+import { notifyWebGridTradesWithBacklog } from '../services/futures-web-grid-telegram.service';
 import { readKrwPerUsdt } from '../services/crypto-auto-pilot.service';
+import { hasCapability } from '../../../packages/member-access/src/index.js';
 
-const GRID_CAPITAL_MIN_KRW = 5_000;
-const GRID_CAPITAL_MAX_KRW = 10_000_000_000;
+const GRID_CAPITAL_MIN_KRW = 10_000;
+const GRID_CAPITAL_STEP_KRW = 10_000;
+// 관리자는 1만원 단위로 제한 없음(사실상 상한 1조), 회원은 총 운영금액 50만원 상한.
+const GRID_CAPITAL_ADMIN_MAX_KRW = 1_000_000_000_000;
+const GRID_CAPITAL_MEMBER_MAX_KRW = 500_000;
 
 /**
  * 코인선물 거미줄 자동매매 API — 상태 조회 · 최근 체결 · 일시정지/재개 · 긴급정지.
@@ -45,15 +63,87 @@ function fail(res: Response, error: unknown) {
   });
 }
 
-router.get('/status', (_req, res) => {
+// 학습 데이터(1단계) 조회 — 축적된 진입·청산 스냅샷 요약과 최근 기록.
+router.get('/learning', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  try {
+    const records = readWebGridLearningRecords();
+    const summary = summarizeWebGridLearning(records);
+    const limit = Math.min(200, Math.max(1, Number(req.query.limit ?? 50) || 50));
+    // 학습 기준 변경 이력(최신순) — 기준이 언제·왜 바뀌었는지 조회용.
+    const policyChanges = readWebGridPolicyChanges().slice(-30).reverse();
+    // 차트 학습(표시·판정 가중/필터 캘리브레이션) — 같은 학습 원장, live 기준·paper shadow.
+    const chartCalibration = deriveWebGridChartCalibration(records);
+    const chartPolicyChanges = readWebGridChartPolicyChanges().slice(-30).reverse();
+    // 신호검색기 학습(후보 랭킹·점수 구간 보정) — 같은 학습 원장, live 기준·paper shadow.
+    const signalSearchCalibration = deriveWebGridSignalSearchCalibration(records);
+    const signalSearchPolicyChanges = readWebGridSignalSearchPolicyChanges().slice(-30).reverse();
+    return res.json({
+      ok: true, summary, policyChanges, chartCalibration, chartPolicyChanges,
+      signalSearchCalibration, signalSearchPolicyChanges, recent: records.slice(-limit).reverse(),
+    });
+  } catch (error) {
+    return fail(res, error);
+  }
+});
+
+/**
+ * 4시장 공통 워크포워드 검증(로드맵 4번) — 시장별 원장에서 비용 반영 순손익만 모아
+ * 시간순 훈련/검증 폴드로 판정한다. 판정 결과는 참고·승격 후보 표시일 뿐 실행 권한이 없다.
+ */
+router.get('/strategy-validation', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  try {
+    const bounded = (value: unknown, min: number, max: number, fallback: number) => {
+      const n = Number(value);
+      return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+    };
+    const options: WalkForwardOptions = {
+      minTrades: Math.round(bounded(req.query.minTrades, 1, 500, 30)),
+      folds: Math.round(bounded(req.query.folds, 1, 10, 3)),
+      trainFraction: bounded(req.query.trainFraction, 0.1, 0.9, 0.4),
+      minWinRatePct: bounded(req.query.minWinRatePct, 0, 100, 50),
+      minPositiveFolds: Math.round(bounded(req.query.minPositiveFolds, 1, 10, 2)),
+    };
+    const collected = collectFourMarketValidationTrades();
+    const result = validateFourMarketWalkForward(collected.trades, options);
+    const report = { ...result, options, sources: collected.sources };
+    let persisted = false;
+    try {
+      writeFourMarketValidationReport({ ...report, persistedAt: new Date().toISOString() }, webGridDataDir());
+      persisted = true;
+    } catch {
+      persisted = false;
+    }
+    return res.json({ ok: true, ...report, persisted });
+  } catch (error) {
+    return fail(res, error);
+  }
+});
+
+/** 거래소 실제 계좌·포지션 스냅샷 캐시(5초) — 상태 폴링(5초)마다 거래소를 때리지 않게 한다. */
+let exchangeSnapshotCache: { at: number; body: WebGridExchangeSnapshot } | null = null;
+async function readExchangeSnapshotCached(): Promise<WebGridExchangeSnapshot> {
+  if (exchangeSnapshotCache && Date.now() - exchangeSnapshotCache.at < 5_000) return exchangeSnapshotCache.body;
+  const body = await readBitgetExchangeSnapshot();
+  exchangeSnapshotCache = { at: Date.now(), body };
+  return body;
+}
+
+router.get('/status', async (_req, res) => {
   res.setHeader('Cache-Control', 'no-store, max-age=0');
   try {
     const runtime = readWebGridRuntimeState();
     const status = readWebGridStatus({
       price: runtime.lastPrice,
+      prices: runtime.prices,
       lastTick: runtime.lastTick,
     });
-    return res.json({ ok: true, ...status });
+    const liveExchange = await readExchangeSnapshotCached().catch((error): WebGridExchangeSnapshot => ({
+      ok: false, at: new Date().toISOString(),
+      error: error instanceof Error ? error.message.slice(0, 120) : 'EXCHANGE_READ_FAILED',
+    }));
+    return res.json({ ok: true, ...status, liveExchange });
   } catch (error) {
     return fail(res, error);
   }
@@ -111,7 +201,10 @@ router.post('/manual-order', async (req, res) => {
     const action = body.action === 'open' || body.action === 'close' ? body.action : null;
     const mode = body.mode === 'live' ? 'live' : 'paper';
     if (!side || !action) return res.status(400).json({ ok: false, error: 'ORDER_PARAMS_INVALID' });
-    const leverage = DEFAULT_WEB_GRID_CONFIG.leverageMin;
+    const stored = readEngineConfig();
+    const leverage = stored.leverage != null && stored.leverage > 0
+      ? Math.min(125, Math.max(1, Math.round(stored.leverage)))
+      : DEFAULT_WEB_GRID_CONFIG.leverageMin;
     const market = await readBitgetWebGridMarket(symbol).catch(() => null);
     if (!market || !Number.isFinite(market.price) || market.price <= 0) {
       return res.status(502).json({ ok: false, error: 'MARKET_UNAVAILABLE' });
@@ -219,36 +312,83 @@ router.post('/analyze', async (req, res) => {
 router.post('/capital', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store, max-age=0');
   try {
-    const raw = (req.body as { capitalKrw?: unknown } | undefined)?.capitalKrw;
-    const capitalKrw = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : Number.NaN;
-    if (!Number.isFinite(capitalKrw) || capitalKrw < GRID_CAPITAL_MIN_KRW || capitalKrw > GRID_CAPITAL_MAX_KRW) {
+    const body = (req.body ?? {}) as { capitalKrw?: unknown; leverage?: unknown; takeProfitPercent?: unknown; stopLossPercent?: unknown };
+    const raw = body.capitalKrw;
+    const rawCapital = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : Number.NaN;
+    const member = (req as { member?: Parameters<typeof hasCapability>[0] }).member;
+    const isAdmin = Boolean(member && hasCapability(member, 'canManageMembers'));
+    const maxCapital = isAdmin ? GRID_CAPITAL_ADMIN_MAX_KRW : GRID_CAPITAL_MEMBER_MAX_KRW;
+    if (!Number.isFinite(rawCapital) || rawCapital < GRID_CAPITAL_MIN_KRW) {
       return res.status(400).json({ ok: false, error: 'GRID_CAPITAL_INVALID' });
+    }
+    // 1만원 단위로 내림 정렬한다(입력값이 1만원 단위가 아니어도 1만원 단위로 저장).
+    const capitalKrw = Math.floor(rawCapital / GRID_CAPITAL_STEP_KRW) * GRID_CAPITAL_STEP_KRW;
+    if (capitalKrw > maxCapital) {
+      return res.status(400).json({
+        ok: false,
+        error: isAdmin ? 'GRID_CAPITAL_INVALID' : 'MEMBER_TOTAL_CAPITAL_CAP_500000',
+        maxCapitalKrw: maxCapital,
+      });
+    }
+    // 레버리지도 환경설정 입력값을 그대로 받는다(1~125배). 없으면 기존 저장값을 유지한다.
+    // 받은 배율(또는 USD 금액)은 0 으로 지어내지 않는다.
+    let leverage: number | null = null;
+    if (body.leverage !== undefined && body.leverage !== null && body.leverage !== '') {
+      const parsedLev = typeof body.leverage === 'number' ? body.leverage : Number(body.leverage);
+      if (!Number.isFinite(parsedLev) || parsedLev < 1 || parsedLev > 125) {
+        return res.status(400).json({ ok: false, error: 'GRID_LEVERAGE_INVALID' });
+      }
+      leverage = Math.round(parsedLev);
+    } else {
+      const existing = readEngineConfig().leverage;
+      leverage = existing != null && existing > 0 ? existing : null;
     }
     let fxRate: number | null = null;
     try { fxRate = await readKrwPerUsdt(); } catch { fxRate = null; }
     const capitalUsdt = fxRate != null && Number.isFinite(fxRate) && fxRate > 0
       ? Math.round((capitalKrw / fxRate) * 100) / 100
       : null;
+    // 익절·손절(가격 변동 %) — 엔진은 증거금 기준 %로 계산하므로 배율을 곱해 저장한다.
+    const pctOf = (value: unknown, max: number): number | null => {
+      if (value === undefined || value === null || value === '') return null;
+      const parsed = typeof value === 'number' ? value : Number(value);
+      if (!Number.isFinite(parsed) || parsed <= 0 || parsed > max) return null;
+      return Math.round(parsed * 100) / 100;
+    };
+    const tpPricePct = pctOf(body.takeProfitPercent, 100);
+    const slPricePct = pctOf(body.stopLossPercent, 50);
+    const existingConfig = readEngineConfig();
+    const tpMarginPct = tpPricePct != null && leverage != null ? Math.round(tpPricePct * leverage * 100) / 100 : existingConfig.tpMarginPct ?? null;
+    const slMarginPct = slPricePct != null && leverage != null ? Math.round(slPricePct * leverage * 100) / 100 : existingConfig.slMarginPct ?? null;
     const config = {
       capitalKrw: Math.round(capitalKrw),
       capitalUsdt,
       fxRate: fxRate != null && Number.isFinite(fxRate) && fxRate > 0 ? fxRate : null,
       fxSource: fxRate != null && Number.isFinite(fxRate) && fxRate > 0 ? 'UPBIT:KRW-USDT' : null,
       updatedAt: new Date().toISOString(),
+      leverage,
+      ...(tpMarginPct != null ? { tpMarginPct } : {}),
+      ...(slMarginPct != null ? { slMarginPct } : {}),
     };
     writeEngineConfig(config);
-    return res.json({ ok: true, config, warning: capitalUsdt == null ? 'FX_UNAVAILABLE' : null });
+    // 익절·손절이 바뀌면 기존 보유 포지션의 거래소 TP/SL 예약주문을 취소·재등록한다.
+    const protection = await syncFuturesWebGridProtectionOrders().catch(() => ({ placed: 0, canceled: 0, errors: ['PROTECTION_SYNC_FAILED'] }));
+    return res.json({ ok: true, config, protection, warning: capitalUsdt == null ? 'FX_UNAVAILABLE' : null });
   } catch (error) {
     return fail(res, error);
   }
 });
 
-router.post('/pause', (req, res) => {
+router.post('/pause', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store, max-age=0');
   try {
     const paused = req.body?.paused === true;
     const state = setFuturesWebGridPaused(paused, { reason: paused ? 'MANUAL_PAUSE' : null });
-    return res.json({ ok: true, engine: state });
+    // 정지 시 이 엔진(clientOid webgrid-)의 미체결 주문을 모두 취소한다. 수동 주문은 유지한다.
+    const cancel = paused
+      ? await cancelFuturesWebGridPendingOrders({ symbol: readWebGridStatus({}).config.symbol }).catch(() => ({ ok: false, canceled: 0, failed: 0, error: 'CANCEL_FAILED' }))
+      : null;
+    return res.json({ ok: true, engine: state, pendingCancel: cancel });
   } catch (error) {
     return fail(res, error);
   }
@@ -260,8 +400,8 @@ router.post('/emergency-stop', async (req, res) => {
     const result = await emergencyStopFuturesWebGrid({
       reason: typeof req.body?.reason === 'string' ? req.body.reason.slice(0, 160) : 'MANUAL_EMERGENCY_STOP',
     });
-    if (result.events.some((event) => event.mode === 'paper')) {
-      await sendWebGridPaperTradeTelegram(result.events).catch(() => null);
+    if (result.events.length > 0) {
+      await notifyWebGridTradesWithBacklog(result.events).catch(() => null);
     }
     return res.json(result);
   } catch (error) {

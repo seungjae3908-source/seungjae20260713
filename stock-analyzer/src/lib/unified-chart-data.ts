@@ -75,7 +75,7 @@ export function configureUnifiedChartFetch(fetcher: UnifiedChartFetch | null): v
 // '요청 시간 초과'가 뜨지 않도록 여유를 둔다(서버 캐시로 실제 응답은 더 빠르다).
 const DEFAULT_TIMEOUT_MS = 25_000;
 const US_PRIMARY_STOCK_ENDPOINT_TIMEOUT_MS = 3_500;
-const KR_PRIMARY_STOCK_ENDPOINT_TIMEOUT_MS = 3_500;
+const KR_PRIMARY_STOCK_ENDPOINT_TIMEOUT_MS = 6_500;
 const STOCK_ALTERNATE_HEDGE_DELAY_MS = 1_000;
 const INSUFFICIENT_CANDLE_RETRY_DELAY_MS = 150;
 
@@ -99,7 +99,10 @@ export function normalizeUnifiedSymbol(market: AnalysisMarket, value: unknown): 
   let normalized = String(value ?? '').trim().toUpperCase();
   if (market === 'UPBIT') normalized = normalized.replace(/^KRW[-_:]?/, '');
   if (market === 'BITGET') {
-    normalized = normalized.replace(/[-_/]/g, '');
+    normalized = normalized.replace(/[-_/]/g, '').replace(/[^A-Z0-9]/g, '');
+    // 저장된 값이 코인 심볼 없이 'USDT'만 남으면 비트겟이 HTTP 400을 돌려줘
+    // 차트가 영원히 '다시 불러오는 중'에 머문다. 이 경우만 기본 심볼로 복구한다.
+    if (normalized === 'USDT' || normalized === 'USDC') normalized = 'BTCUSDT';
     // 비트겟 USDT 선물은 BTC 처럼 접미사 없는 심볼을 거부한다(HTTP 400 → 빈 차트).
     // 사용자가 BTC 를 입력/저장해도 차트가 비지 않도록 USDT 쌍으로 맞춘다.
     if (normalized && !/(USDT|USDC)$/.test(normalized)) normalized = `${normalized}USDT`;
@@ -133,8 +136,8 @@ export function buildUnifiedChartUrls(input: {
 
   if (input.market === 'UPBIT') {
     const params = new URLSearchParams({ symbol, count: '1500' });
-    if (input.timeframe === '1M') {
-      params.set('tf', '1M');
+    if (input.timeframe === '1M' || input.timeframe === '1W') {
+      params.set('tf', input.timeframe);
     } else {
       const unit = upbitUnit(input.timeframe);
       if (unit == null) params.set('tf', '1D');
@@ -558,10 +561,11 @@ export function unifiedChartDataStatus(
     '1H': 3_600,
     '4H': 14_400,
     '1D': 86_400,
+    '1W': 604_800,
     '1M': 2_592_000,
   };
   const interval = seconds[data.timeframe] * 1_000;
-  const longFrame = data.timeframe === '1D' || data.timeframe === '1M';
+  const longFrame = data.timeframe === '1D' || data.timeframe === '1W' || data.timeframe === '1M';
   const delayedAfter = longFrame
     ? interval * 2
     : Math.max(interval * 2, 10 * 60_000);

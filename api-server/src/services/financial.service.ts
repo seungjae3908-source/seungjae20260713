@@ -130,17 +130,59 @@ async function getLive(entry: CatalogEntry): Promise<Financials> {
   return assemble(raw, ratios);
 }
 
+// 실패한 공급자 호출을 매 요청마다 재시도하면 타임아웃 10~20초를 반복 지불하고
+// 로그가 폭주한다(실측: live financials failed timeout 672건). 실패는 짧게 기억해
+// 그동안은 sample 폴백을 바로 돌려주고, 성공 결과는 공급자 캐시가 처리한다.
+export const FINANCIAL_FAILURE_TTL_MS = 5 * 60 * 1000;
+const FINANCIAL_FAILURE_LOG_INTERVAL_MS = 10 * 60 * 1000;
+type FailureRecord = { until: number; error: unknown; loggedAt: number };
+const failureCache = new Map<string, FailureRecord>();
+const inFlight = new Map<string, Promise<Financials | null>>();
+
+export function __resetFinancialFailureCacheForTest(): void {
+  failureCache.clear();
+  inFlight.clear();
+}
+
+function sampleFallback(ticker: string) {
+  const sample = getSampleFinancials(ticker);
+  return sample ? { ...sample, source: 'sample' as const } : sample;
+}
+
 async function getFinancials(ticker: string): Promise<Financials | null> {
   const entry = getCatalogEntry(ticker);
   if (!entry) return null;
-  try {
-    return await getLive(entry);
-  } catch (err) {
-    logProviderFailure(`live financials failed for ${ticker}:`, err);
-    const sample = getSampleFinancials(ticker);
-    // 추천 엔진 등이 실데이터와 구분할 수 있도록 출처를 명시한다.
-    return sample ? { ...sample, source: 'sample' as const } : sample;
+  const now = Date.now();
+  const failed = failureCache.get(ticker);
+  if (failed && failed.until > now) {
+    if (now - failed.loggedAt >= FINANCIAL_FAILURE_LOG_INTERVAL_MS) {
+      failed.loggedAt = now;
+      logProviderFailure(`live financials failed for ${ticker}:`, failed.error);
+    }
+    return sampleFallback(ticker);
   }
+  const pending = inFlight.get(ticker);
+  if (pending) return pending;
+  const request = (async () => {
+    try {
+      const live = await getLive(entry);
+      failureCache.delete(ticker);
+      return live;
+    } catch (err) {
+      failureCache.set(ticker, {
+        until: Date.now() + FINANCIAL_FAILURE_TTL_MS,
+        error: err,
+        loggedAt: Date.now(),
+      });
+      logProviderFailure(`live financials failed for ${ticker}:`, err);
+      // 추천 엔진 등이 실데이터와 구분할 수 있도록 출처를 명시한다.
+      return sampleFallback(ticker);
+    } finally {
+      inFlight.delete(ticker);
+    }
+  })();
+  inFlight.set(ticker, request);
+  return await request;
 }
 
 export const FinancialService = {

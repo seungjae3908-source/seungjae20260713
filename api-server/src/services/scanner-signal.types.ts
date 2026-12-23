@@ -144,6 +144,8 @@ export interface ScannerCandidateRankingSummary {
   watchReasons: string[];
   hardFilterPassed: boolean;
   hardFilterReasons: string[];
+  /** 신호검색기 학습 보정(점수 구간별 ±) — 적용된 경우에만 값이 있다(null/미표기 = 보정 없음). */
+  learningAdjustment?: number | null;
 }
 
 export interface ScannerSignalCard {
@@ -171,6 +173,8 @@ export interface ScannerSignalCard {
   tradingValue: number | null;
   spreadPercent: number | null;
   volatilityPercent: number | null;
+  /** 호가 수급 불균형(-1..+1, 양수=매수 잔량 우세). 관측용. */
+  orderflowImbalance?: number | null;
   matched: string[];
   notMatched: string[];
   unverified: string[];
@@ -208,9 +212,33 @@ export interface ScannerSignalQualitySummary {
   targetPct: number | null;
   costMultiple: number | null;
   qualityScore: number;
+  /** 거래량 평균 대비 배수(노이즈 필터 산출). 없으면 null — 랭킹 컨텍스트 보정에만 쓰인다. */
+  volumeRatio?: number | null;
+  /** 호가 수급 불균형(-1..+1, 양수=매수 잔량 우세). 없으면 null. */
+  orderflowImbalance?: number | null;
   mlProbability: number | null;
   mlFilterActive: boolean;
   evaluatedAt: string;
+  /** 적용된 우위 규칙 식별자(예: FUTURES_HTF). 없으면 null. */
+  edgeRule?: string | null;
+  /** 방향·HTF/검증 우위 규칙을 통과했는지 여부. */
+  edgeConfirmed?: boolean;
+  /** 전략 모드(단타/스윙/포지션)와 보유 지평·확률 요약 — 웹·텔레그램 공용. */
+  strategyMode?: ScannerStrategyMode;
+  horizonLabel?: string;
+  horizonHours?: number | null;
+  horizonNote?: string;
+  horizonStats?: {
+    sampleN: number;
+    winRatePct: number | null;
+    target1HitPct: number | null;
+    stopPct: number | null;
+    timeoutPct: number | null;
+    netPct: number | null;
+    verified: boolean;
+    exitRule?: string;
+    source: string;
+  } | null;
 }
 
 export interface ScannerDiscoveryCard {

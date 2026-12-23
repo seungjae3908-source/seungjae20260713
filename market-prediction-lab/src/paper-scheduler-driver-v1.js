@@ -544,6 +544,18 @@ async function collectLane({
   return { market, error: lastError };
 }
 
+// 3시장 임시 운영(대표 승인 2026-12-23): CRYPTO_FUTURES 레인의 권위적 증거(P0_C9
+// 보완비용 증거)가 장기 보정 대기로 BLOCKED_DATA 인 동안, 이미 READY 인 나머지
+// 레인(KR/US/SPOT)의 모의매매 사이클이 멈추지 않도록 이 레인만 차단 사유 계산과
+// 핸드오프에서 제외한다. 레인 상태 자체는 BLOCKED_DATA 그대로 기록된다(은폐 없음).
+function isTemporarilyExcludedAuthoritativeLane(lane) {
+  if (lane?.market !== "CRYPTO_FUTURES") return false;
+  const evidence = lane?.result;
+  const blocker = String(evidence?.blocker ?? evidence?.paperCandidateSource?.blocker ?? "");
+  return evidence?.status === "BLOCKED_DATA"
+    && blocker.startsWith("P0_C9_AUTHORITATIVE_EVIDENCE_SOURCE_MISSING");
+}
+
 function evidenceBlock(lane, evaluatedAtMs) {
   if (lane.error?.status === 429 || lane.error?.code === "PROVIDER_RATE_LIMITED") {
     return "PROVIDER_RATE_LIMITED";
@@ -889,7 +901,8 @@ export async function runScheduledPaperCycle({
     if (!finiteNumber(evidenceEvaluatedAtMs)) {
       throw new TypeError("clock must return a finite number");
     }
-    const blockers = lanes
+    const blockingLanes = lanes.filter((lane) => !isTemporarilyExcludedAuthoritativeLane(lane));
+    const blockers = blockingLanes
       .map((lane) => {
         const reason = evidenceBlock(lane, evidenceEvaluatedAtMs);
         const entryAdmissionEvidence = reason === "BLOCKED_DATA"
@@ -940,7 +953,7 @@ export async function runScheduledPaperCycle({
     const memberAutoTradingHandoff = buildMemberAutoTradingPaperHandoff({
       cycleId: cycle.cycleId,
       evaluatedAtMs: evidenceEvaluatedAtMs,
-      lanes,
+      lanes: blockingLanes,
     });
 
     await leaseStore.assertOwned({

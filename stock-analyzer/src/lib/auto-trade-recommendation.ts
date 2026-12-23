@@ -19,6 +19,9 @@ export type RecommendedAutoTrade = {
   maxOpenPositions: number;
   maxDailyOrders: number;
   bitgetLeverage: number;
+  /** 익절·손절 가격 변동 % (추천값). */
+  takeProfitPercent: number;
+  stopLossPercent: number;
   maxAssetClassKrw: Record<RecommendedMarketKey, number>;
   enabledStrategies: string[];
 };
@@ -42,9 +45,21 @@ export const RECOMMENDED_MARKET_RATIO: Record<RecommendedMarketKey, number> = {
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const roundThousand = (value: number) => Math.max(1000, Math.round(value / 1000) * 1000);
 
-/** 시장별 투입자본 상한 — 서버 enforceMemberTradingPolicy 의 MEMBER_ASSET_CLASS_CAP_KRW 와 같다. */
-export const MARKET_CAPITAL_MAX_KRW = 1_000_000;
-export const MARKET_CAPITAL_MIN_KRW = 5_000;
+/** 총 운영금액 규칙(2026-12-19 대표 지시) — 회원 50만원 상한, 관리자는 1만원 단위 제한 없음. */
+export const MEMBER_TOTAL_CAPITAL_CAP_KRW = 500_000;
+export const ADMIN_TOTAL_CAPITAL_CAP_KRW = 1_000_000_000_000;
+export const CAPITAL_STEP_KRW = 10_000;
+/** 시장별 투입자본 상한(기본=회원 총 상한). 관리자는 marketCapitalMaxKrw(true) 를 쓴다. */
+export const MARKET_CAPITAL_MAX_KRW = MEMBER_TOTAL_CAPITAL_CAP_KRW;
+export const MARKET_CAPITAL_MIN_KRW = CAPITAL_STEP_KRW;
+export function marketCapitalMaxKrw(admin: boolean): number {
+  return admin ? ADMIN_TOTAL_CAPITAL_CAP_KRW : MEMBER_TOTAL_CAPITAL_CAP_KRW;
+}
+/** 1만원 단위로 내림(최소 1만원) — 서버 roundCapitalStep 과 같은 규칙. */
+export function roundCapitalStepKrw(value: number): number {
+  if (!Number.isFinite(value)) return CAPITAL_STEP_KRW;
+  return Math.max(CAPITAL_STEP_KRW, Math.floor(value / CAPITAL_STEP_KRW) * CAPITAL_STEP_KRW);
+}
 
 export const RECOMMENDED_MARKET_KEYS: readonly RecommendedMarketKey[] = [
   'domestic_stock',
@@ -65,13 +80,16 @@ export function buildMarketCapitalPlan(input: {
   capitalKey: RecommendedMarketKey;
   capitalKrw: number;
   maxLeverage: number;
+  admin?: boolean;
 }): RecommendedAutoTrade {
-  const entered = clamp(Math.round(input.capitalKrw), MARKET_CAPITAL_MIN_KRW, MARKET_CAPITAL_MAX_KRW);
+  const admin = input.admin === true;
+  const maxCapital = marketCapitalMaxKrw(admin);
+  const entered = roundCapitalStepKrw(clamp(Math.round(input.capitalKrw), MARKET_CAPITAL_MIN_KRW, maxCapital));
   const current = input.currentClassLimits ?? {};
   const kept = (key: RecommendedMarketKey) => {
     const value = Number(current[key]);
     return Number.isFinite(value) && value >= MARKET_CAPITAL_MIN_KRW
-      ? clamp(Math.round(value), MARKET_CAPITAL_MIN_KRW, MARKET_CAPITAL_MAX_KRW)
+      ? roundCapitalStepKrw(clamp(Math.round(value), MARKET_CAPITAL_MIN_KRW, maxCapital))
       : MARKET_CAPITAL_MIN_KRW;
   };
   const maxAssetClassKrw: Record<RecommendedMarketKey, number> = {
@@ -82,7 +100,7 @@ export function buildMarketCapitalPlan(input: {
   };
   maxAssetClassKrw[input.capitalKey] = entered;
   const sum = RECOMMENDED_MARKET_KEYS.reduce((total, key) => total + maxAssetClassKrw[key], 0);
-  const totalCapitalKrw = clamp(sum, 10_000, 10_000_000_000);
+  const totalCapitalKrw = roundCapitalStepKrw(clamp(sum, CAPITAL_STEP_KRW, maxCapital));
   const rec = recommendAutoTradeLimits(totalCapitalKrw, input.maxLeverage);
   return { ...rec, totalCapitalKrw, maxAssetClassKrw };
 }
@@ -114,6 +132,8 @@ export function recommendAutoTradeLimits(totalCapitalKrw: number, maxLeverage: n
     maxOpenPositions,
     maxDailyOrders: 0,
     bitgetLeverage,
+    takeProfitPercent: 4,
+    stopLossPercent: 2,
     maxAssetClassKrw,
     enabledStrategies: [...RECOMMENDED_STRATEGIES],
   };

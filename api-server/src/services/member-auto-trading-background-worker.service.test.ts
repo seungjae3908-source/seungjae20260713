@@ -461,6 +461,8 @@ function source(
   } = {},
 ): MemberAutoTradingBackgroundSource {
   return {
+    // 테스트용 결정적 진입 게이트 — 규칙 게이트 자체는 four-market 게이트 테스트가 따로 검증한다.
+    async fourMarketEntryRuleGate() { return { allowed: true, reason: 'TEST_RULE_GATE_CONFIRMED' }; },
     // Explicit fake current-authority reader; never a Production capability.
     async revalidateLiveMemberAccess() { return !options.expired && options.tier !== 'pending'; },
     async readHandoff() {
@@ -2225,7 +2227,7 @@ test('an old empty READY Paper handoff cannot certify current live warmup or aut
   const repository = new InMemoryTradingRepository();
   await repository.savePolicy(USER, policy());
   const base = source(repository, nowMs, { tier: 'admin' });
-  const stale = { ...handoff(nowMs - 31 * 60_000), entries: [], entryCount: 0 };
+  const stale = { ...handoff(nowMs - 76 * 60_000), entries: [], entryCount: 0 };
   const result = await new MemberAutoTradingBackgroundWorker({
     ...base,
     async readHandoff() { return stale as never; },

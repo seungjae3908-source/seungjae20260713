@@ -127,7 +127,7 @@ export async function runHistoricalPipelines({ repoRoot, stateRoot, researchSha,
     const technicalFailureCount = results.filter((r) => r.status === 'failed').length;
     const blockedDataCount = results.filter((r) => r.status === 'blocked_data').length;
     const successCount = results.filter((r) => r.status === 'success').length;
-    const failedCount = technicalFailureCount + blockedDataCount;
+    const failedCount = technicalFailureCount;
     const summary = { schemaVersion: 'research-production-historical-cycle-v2', cycleId, profile: 'fast-historical', researchSha, generatedAt: Date.now(), concurrency: safeConcurrency, taskCount: results.length, plannedStepCount: HISTORICAL_PIPELINES.reduce((sum, p) => sum + p.steps.length, 0), executedStepCount: results.reduce((sum, r) => sum + (r.stepCount ?? 0), 0), successCount, blockedDataCount, technicalFailureCount, failedCount, status: technicalFailureCount > 0 ? 'partial_failure' : blockedDataCount > 0 ? 'blocked_data' : 'complete', results, safety: preflight.safety };
     await atomicJson(join(stateRoot, 'runs', cycleId, 'cycle.json'), summary); await atomicJson(join(stateRoot, 'latest', 'fast-historical.json'), summary); return summary;
   } finally { await rm(lockPath, { force: true }); }

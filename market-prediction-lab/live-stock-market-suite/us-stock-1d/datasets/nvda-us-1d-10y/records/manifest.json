@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "createdAt": 1797027313843,
+  "createdAt": 1797945309946,
   "metadata": {
     "market": "US_STOCK",
     "symbol": "NVDA",
@@ -10,35 +10,35 @@
     "stride": 2
   },
   "splitReport": {
-    "total": 1155,
-    "train": 808,
+    "total": 1153,
+    "train": 807,
     "validation": 171,
-    "test": 172,
+    "test": 171,
     "purgedBetweenTrainValidation": 2,
     "purgedBetweenValidationTest": 2,
-    "trainLastFutureTimestamp": 1709821800000,
-    "validationFirstAnchorTimestamp": 1709908200000,
-    "validationLastFutureTimestamp": 1753450200000,
-    "testFirstAnchorTimestamp": 1753709400000
+    "trainLastFutureTimestamp": 1710768600000,
+    "validationFirstAnchorTimestamp": 1710855000000,
+    "validationLastFutureTimestamp": 1754400600000,
+    "testFirstAnchorTimestamp": 1754487000000
   },
   "outputs": {
     "train": {
       "path": "/root/seungjae20260713/market-prediction-lab/live-stock-market-suite/us-stock-1d/datasets/nvda-us-1d-10y/records/train.jsonl",
-      "count": 808,
-      "sha256": "ae536559d68b50bc515399651a113764a508a963a1a8716cd2caf4772775fdfb",
-      "byteLength": 1188712
+      "count": 807,
+      "sha256": "fade006921014438075d17702ecbdcbc62d21f4b60c610bac18641a766271324",
+      "byteLength": 1187313
     },
     "validation": {
       "path": "/root/seungjae20260713/market-prediction-lab/live-stock-market-suite/us-stock-1d/datasets/nvda-us-1d-10y/records/validation.jsonl",
       "count": 171,
-      "sha256": "05305894f9ba47dbfe3e86fb5481add04978e08fdb06e43d944ed0fee6f7b9b4",
-      "byteLength": 251549
+      "sha256": "05af6366cec3a56ffc2d13666513947d805c92184a1a6407efbddaff2aa70b7d",
+      "byteLength": 251690
     },
     "test": {
       "path": "/root/seungjae20260713/market-prediction-lab/live-stock-market-suite/us-stock-1d/datasets/nvda-us-1d-10y/records/test.jsonl",
-      "count": 172,
-      "sha256": "1fbb59412dc737d23fdcf8d20cf3adb4d592a992e31c29e6720d725babb42e13",
-      "byteLength": 253323
+      "count": 171,
+      "sha256": "f01cd619a3f1c34c841cd600d05be6552864e72e61222e45843eaeb90566cd35",
+      "byteLength": 251750
     }
   }
 }

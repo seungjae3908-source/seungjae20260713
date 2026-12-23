@@ -15,6 +15,7 @@ export default function AccountPage() {
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [email, setEmail] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [newPasswordConfirm, setNewPasswordConfirm] = useState('');
   const [busy, setBusy] = useState(false);
@@ -34,10 +35,11 @@ export default function AccountPage() {
     setBusy(true);
     try {
       if (register) {
-        await auth.signUp(name, password);
+        await auth.signUp(name, password, email);
         setNotice('가입 신청이 완료되었습니다. 관리자 승인 후 이용할 수 있습니다.');
         setPassword('');
         setConfirm('');
+        setEmail('');
       } else {
         await auth.signIn(name, password);
         setNotice('로그인되었습니다.');
@@ -64,6 +66,8 @@ export default function AccountPage() {
     RESET_INPUT_INVALID: '아이디와 6자리 인증번호를 확인해 주세요.',
     PASSWORD_TOO_SHORT: '새 비밀번호는 8자 이상이어야 합니다.',
     TELEGRAM_ROOM_REQUIRED: '인증번호를 보낼 텔레그램 방이 없습니다. 대표에게 문의해 주세요.',
+    RESET_CHANNEL_UNAVAILABLE: '등록된 이메일이나 텔레그램이 없어 인증번호를 보낼 수 없습니다.',
+    RESET_EMAIL_SEND_FAILED: '이메일 발송에 실패했습니다. 잠시 후 다시 시도해 주세요.',
   };
 
   async function findLogin() {
@@ -84,7 +88,7 @@ export default function AccountPage() {
     setRecoveryBusy(true); setRecoveryMsg(null);
     try {
       const { payload } = await postRecovery('/api/account/password-reset/request', { login: recoveryId.trim() });
-      if (payload.ok && payload.sent) setRecoveryMsg({ kind: 'ok', text: '등록된 텔레그램으로 6자리 인증번호를 보냈습니다. 10분 안에 입력해 주세요.' });
+      if (payload.ok && payload.sent) setRecoveryMsg({ kind: 'ok', text: (payload as { channel?: string }).channel === 'email' ? '등록한 이메일로 6자리 인증번호를 보냈습니다. 10분 안에 입력해 주세요.' : '등록된 텔레그램으로 6자리 인증번호를 보냈습니다. 10분 안에 입력해 주세요.' });
       else if (payload.ok) setRecoveryMsg({ kind: 'error', text: '이 아이디로는 인증번호를 보낼 수 없습니다.' });
       else setRecoveryMsg({ kind: 'error', text: RECOVERY_ERROR[payload.error ?? ''] ?? '인증번호 발송에 실패했습니다.' });
     } catch {
@@ -223,6 +227,7 @@ export default function AccountPage() {
         <div className="flex rounded-2xl bg-secondary p-1"><button type="button" aria-label="로그인 탭" aria-pressed={!register} onClick={() => setRegister(false)} className={`min-h-11 flex-1 rounded-xl px-3 text-sm font-semibold ${!register ? 'bg-card shadow' : ''}`}>로그인</button><button type="button" aria-label="회원가입 탭" aria-pressed={register} onClick={() => setRegister(true)} className={`min-h-11 flex-1 rounded-xl px-3 text-sm font-semibold ${register ? 'bg-card shadow' : ''}`}>회원가입</button></div>
         <form onSubmit={submit} className="mt-5 space-y-4">
           <Field label="아이디"><input value={name} onChange={(e) => setName(e.target.value)} minLength={2} maxLength={20} required autoComplete="username" className="input" placeholder="한글·영문·숫자 2~20자" /></Field>
+          {register && <Field label="이메일 (비밀번호 찾기용)"><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" className="input" placeholder="인증번호를 받을 이메일" /></Field>}
           <Field label="비밀번호"><input type="password" value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} maxLength={72} required autoComplete={register ? 'new-password' : 'current-password'} className="input" placeholder="8자 이상" /></Field>
           {register && <Field label="비밀번호 확인"><input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} minLength={8} required className="input" placeholder="비밀번호 다시 입력" /></Field>}
           <button type="submit" disabled={busy} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-primary px-4 py-3.5 text-sm font-semibold text-primary-foreground disabled:opacity-50">{register ? <UserPlus className="h-4 w-4" /> : <LogIn className="h-4 w-4" />}{busy ? '처리 중...' : register ? '가입 신청' : '로그인'}</button>
@@ -261,7 +266,7 @@ export default function AccountPage() {
             ) : (
               <>
                 <button type="button" onClick={() => void requestResetCode()} disabled={recoveryBusy} className="min-h-11 w-full rounded-2xl border border-primary px-3 py-2 text-sm font-semibold text-primary disabled:opacity-40">
-                  {recoveryBusy ? '보내는 중…' : '텔레그램으로 인증번호 받기'}
+                  {recoveryBusy ? '보내는 중…' : '등록한 이메일로 인증번호 받기'}
                 </button>
                 <Field label="인증번호 6자리">
                   <input value={recoveryCode} onChange={(e) => setRecoveryCode(e.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" maxLength={6} className="input" placeholder="000000" />

@@ -9,85 +9,13 @@
   ],
   "timeframe": "1d",
   "source": "yahoo-public-chart",
-  "collectedAt": 1796974807709,
-  "requestedStartTime": 1481614803896,
-  "requestedEndTime": 1796974803896,
-  "firstTimestamp": 1481587200000,
-  "lastTimestamp": 1796947200000,
-  "candleCount": 2443,
+  "collectedAt": 1797979207147,
+  "requestedStartTime": 1482619203388,
+  "requestedEndTime": 1797979203388,
+  "firstTimestamp": 1482710400000,
+  "lastTimestamp": 1797897600000,
+  "candleCount": 2441,
   "candles": [
-    {
-      "timestamp": 1481587200000,
-      "open": 44700,
-      "high": 45700,
-      "low": 44700,
-      "close": 44950,
-      "volume": 1822952
-    },
-    {
-      "timestamp": 1481673600000,
-      "open": 45350,
-      "high": 46100,
-      "low": 45350,
-      "close": 45850,
-      "volume": 2010708
-    },
-    {
-      "timestamp": 1481760000000,
-      "open": 45850,
-      "high": 46050,
-      "low": 45000,
-      "close": 45600,
-      "volume": 1828843
-    },
-    {
-      "timestamp": 1481846400000,
-      "open": 45800,
-      "high": 46450,
-      "low": 45700,
-      "close": 46400,
-      "volume": 2100809
-    },
-    {
-      "timestamp": 1482105600000,
-      "open": 46250,
-      "high": 46300,
-      "low": 45050,
-      "close": 45150,
-      "volume": 1997194
-    },
-    {
-      "timestamp": 1482192000000,
-      "open": 45400,
-      "high": 45550,
-      "low": 44950,
-      "close": 45150,
-      "volume": 1110753
-    },
-    {
-      "timestamp": 1482278400000,
-      "open": 45500,
-      "high": 45750,
-      "low": 45000,
-      "close": 45000,
-      "volume": 1662010
-    },
-    {
-      "timestamp": 1482364800000,
-      "open": 46000,
-      "high": 46650,
-      "low": 45150,
-      "close": 45500,
-      "volume": 4045912
-    },
-    {
-      "timestamp": 1482451200000,
-      "open": 46200,
-      "high": 46400,
-      "low": 45950,
-      "close": 46300,
-      "volume": 2982024
-    },
     {
       "timestamp": 1482710400000,
       "open": 46200,
@@ -19558,7 +19486,63 @@
       "high": 1198000,
       "low": 1163000,
       "close": 1165000,
-      "volume": 3180347
+      "volume": 3025740
+    },
+    {
+      "timestamp": 1797206400000,
+      "open": 1202000,
+      "high": 1223000,
+      "low": 1185000,
+      "close": 1191000,
+      "volume": 2566726
+    },
+    {
+      "timestamp": 1797292800000,
+      "open": 1181000,
+      "high": 1187000,
+      "low": 1115000,
+      "close": 1155000,
+      "volume": 3342893
+    },
+    {
+      "timestamp": 1797379200000,
+      "open": 1110000,
+      "high": 1199000,
+      "low": 1101000,
+      "close": 1176000,
+      "volume": 3627056
+    },
+    {
+      "timestamp": 1797465600000,
+      "open": 1240000,
+      "high": 1244000,
+      "low": 1208000,
+      "close": 1224000,
+      "volume": 2481166
+    },
+    {
+      "timestamp": 1797552000000,
+      "open": 1229000,
+      "high": 1267000,
+      "low": 1194000,
+      "close": 1225000,
+      "volume": 3786235
+    },
+    {
+      "timestamp": 1797811200000,
+      "open": 1236000,
+      "high": 1260000,
+      "low": 1202000,
+      "close": 1247000,
+      "volume": 2674815
+    },
+    {
+      "timestamp": 1797897600000,
+      "open": 1228000,
+      "high": 1242000,
+      "low": 1170000,
+      "close": 1182000,
+      "volume": 1764513
     }
   ],
   "liveOrderAllowed": false,

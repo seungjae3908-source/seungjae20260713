@@ -180,3 +180,44 @@ test('정규장 마감(15:30) 이후 시간외 구간의 간격은 누락 캔들
   });
   assert.equal(codes(withGap).has('MISSING_CANDLE'), true);
 });
+
+test('장 마감으로 인한 최신성 경고만 있으면 강신호는 막되 가격 계획은 허용한다', () => {
+  // 12/22 19:00 KST 마지막 1H 봉, 다음 날 07:20 KST(개장 전) 조회
+  const rows: ScannerQualityCandle[] = [];
+  for (let hour = 9; hour <= 19; hour += 1) {
+    rows.push({ time: `20261222${String(hour).padStart(2, '0')}0000`, open: 100, high: 101, low: 99, close: 100, volume: 1000 });
+  }
+  const result = evaluateScannerDataQuality({
+    symbol: '000270', timeframe: '60m', candles: rows,
+    now: Date.parse('2026-12-23T07:20:00+09:00'), sessionAware: true, sessionTimeZone: 'Asia/Seoul',
+  });
+  assert.ok(codes(result).has('STALE_TIMESTAMP'));
+  assert.equal(result.state, 'DEGRADED');
+  assert.equal(result.strongSignalAllowed, false);
+  assert.equal(result.planAllowed, true);
+
+  // 세션 인식이 꺼진 일반 경로에서는 최신성 경고가 계획도 막아야 한다
+  const strict = evaluateScannerDataQuality({
+    symbol: 'BTC', timeframe: '5m', candles: rows,
+    now: Date.parse('2026-12-23T07:20:00+09:00'),
+  });
+  assert.equal(strict.planAllowed, false);
+
+  // 세션 종료 최신성 경고 + 공급자 한 봉 누락(경고)이 겹쳐도(점수 80) 가격 계획은 유지한다
+  const multiDay: ScannerQualityCandle[] = [];
+  for (const day of ['20261218', '20261221', '20261222']) {
+    for (let hour = 9; hour <= 19; hour += 1) {
+      multiDay.push({ time: `${day}${String(hour).padStart(2, '0')}0000`, open: 100, high: 101, low: 99, close: 100, volume: 1000 });
+    }
+  }
+  const withGap = multiDay.filter((row) => row.time !== '20261222130000');
+  const gapResult = evaluateScannerDataQuality({
+    symbol: '000270', timeframe: '60m', candles: withGap,
+    now: Date.parse('2026-12-23T07:20:00+09:00'), sessionAware: true, sessionTimeZone: 'Asia/Seoul',
+  });
+  assert.ok(codes(gapResult).has('MISSING_CANDLE'));
+  assert.ok(codes(gapResult).has('STALE_TIMESTAMP'));
+  assert.equal(gapResult.score, 80);
+  assert.equal(gapResult.strongSignalAllowed, false);
+  assert.equal(gapResult.planAllowed, true);
+});

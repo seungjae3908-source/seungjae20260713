@@ -8,6 +8,7 @@ import {
 } from '../providers/toss';
 import { getCandles as getYahooCandles, type YahooChartRequestOptions } from '../providers/yahoo';
 import { getKiwoomChartCandlesMeta } from '../kiwoom-chart';
+import { filterRegularSessionCandles } from './regular-session-candles';
 import type { Candle, CompanyProfile, Quote, Timeframe } from '../sample/types';
 
 export type { SearchResult, QuoteRow };
@@ -45,8 +46,10 @@ function krScannerCandleLimit(timeframe: Timeframe, options: YahooChartRequestOp
   if (options.purpose !== 'scanner') return krInteractiveCandleLimit(timeframe);
   return KR_SCANNER_LIMIT_BY_TIMEFRAME[String(timeframe)] ?? krInteractiveCandleLimit(timeframe);
 }
-export const APP_KR_INTRADAY_DEADLINE_MS = 2_500;
-const APP_KR_INTERACTIVE_YAHOO_HEDGE_DELAY_MS = 100;
+// 서버 부하가 높을 때(실측 12/21 load 13) 키움·Yahoo 모두 2.5초 안에 못 끝나
+// 국내 차트가 빈 응답(provider none)으로 떨어졌다. 넉넉히 기다리되 늦으면 Yahoo 대체를 쓴다.
+export const APP_KR_INTRADAY_DEADLINE_MS = 6_000;
+const APP_KR_INTERACTIVE_YAHOO_HEDGE_DELAY_MS = 250;
 // 키움(정규장+시간외 봉)과 Yahoo(정규장만)가 매번 속도로 경쟁해 이기면
 // 같은 종목이라도 새로고침마다 캔들 집합과 지표·신호가 바뀐다(실측: MACD
 // +139 ↔ -194, 신호 관찰 ↔ 이탈). 키움이 이 시간 안에 성공하면 키움을
@@ -55,7 +58,7 @@ const APP_KR_INTERACTIVE_YAHOO_HEDGE_DELAY_MS = 100;
 // 겹쳐 5m·15m 이 1.2초를 넘겨 Yahoo 로 떨어지고, 같은 종목인데도 봉 집합이
 // 바뀌어 RSI/MACD·신호가 새로고침마다 뒤집혔다. 키움이 데드라인 직전까지
 // 완료할 기회를 주고(2.2초), 진짜 실패/초과일 때만 Yahoo 대체를 채택한다.
-export const KR_INTERACTIVE_KIWOOM_PREFERENCE_MS = 2_200;
+export const KR_INTERACTIVE_KIWOOM_PREFERENCE_MS = 3_500;
 /*
  * 국내 4H = 09:00 KST 기준 4시간 묶음(09:00·13:00·17:00...).
  * 키움에 4H 를 직접 요청하면 60분봉을 4배(2,400행) 받아야 해 2.5초 예산을 자주 넘기고
@@ -157,6 +160,10 @@ const KR_INTERACTIVE_META_TTL_MS = 20_000;
 const krInteractiveMetaCache = new Map<string, { at: number; meta: MarketDataCandlesMeta }>();
 const krInteractiveMetaInFlight = new Map<string, Promise<MarketDataCandlesMeta>>();
 const scannerYahooInflight = new Map<string, Promise<MarketDataCandlesMeta>>();
+// 완료봉 디스크 캐시가 봉 경계에서 만료된 직후에도 Yahoo 가 느리면 매 스캔이 수 초를 기다린다.
+// 스캐너는 완료봉만 쓰므로 같은 봉 구간에서는 30초 메모리 캐시를 재사용한다(실측 US 4.1초 단축).
+const SCANNER_YAHOO_MEMORY_TTL_MS = 120_000;
+const scannerYahooMemory = new Map<string, { at: number; meta: MarketDataCandlesMeta }>();
 const KR_INTERACTIVE_TIMEFRAMES = new Set([
   '1m',
   '3m',
@@ -350,7 +357,11 @@ async function getBoundedKrInteractiveCandlesMeta(
           kiwoomFailure = `KR_4H_1H_SOURCE_UNAVAILABLE:${hourly.provider}`;
           throw new Error(kiwoomFailure);
         }
-        const candles = aggregateKrHourlyCandlesTo4h(hourly.candles as Candle[]);
+        // 스캔 계산에는 정규장(09:00~15:30) 60분봉만 합산한다(장외 봉이 마지막
+        // 4H 버킷을 차지해 거래량이 극소로 보이던 문제).
+        const candles = aggregateKrHourlyCandlesTo4h(
+          filterRegularSessionCandles(hourly.candles as Candle[], 'Asia/Seoul'),
+        );
         if (candles.length < minimumUsefulCandles(timeframe)) {
           kiwoomFailure = 'KR_4H_1H_AGGREGATE_INSUFFICIENT';
           throw new Error(kiwoomFailure);
@@ -523,7 +534,12 @@ async function getBoundedKrInteractiveCandlesMeta(
     if (preferred.ok) return preferred.value;
     return await Promise.race([anyProvider, terminalDeadline]);
   } catch (error) {
-    if (error === deadlineError || (error instanceof Error && error.message === deadlineError.message)) {
+    // 데드라인 타이머가 controller를 abort하면 진행 중이던 공급자 요청이
+    // AbortError/AggregateError로 먼저 거부될 수 있다. 이때도 원인은 데드라인
+    // 초과이므로 INSUFFICIENT_CANDLES 같은 직전 실패 사유로 덮지 않는다.
+    if (error === deadlineError
+      || (error instanceof Error && error.message === deadlineError.message)
+      || Date.now() >= deadlineAt) {
       kiwoomFailure = 'DEADLINE_REACHED';
     }
     return {
@@ -647,16 +663,22 @@ export class MarketDataService extends BaseMarketDataService {
       // 미국 4H 스윙은 원천(4H→60m 합산)과 상위 맥락(60m)이 같은 60m 캔들을 두 번 요청한다.
       // 디스크 캐시 확인까지 포함해 같은 종목·시간봉 진행 중 요청을 공유한다(레이스 방지).
       const key = `${String(ticker).trim()}:${String(timeframe)}`;
+      const memHit = scannerYahooMemory.get(key);
+      if (memHit && Date.now() - memHit.at < SCANNER_YAHOO_MEMORY_TTL_MS) return memHit.meta;
       const pending = scannerYahooInflight.get(key);
       if (pending) return pending;
       const request = (async (): Promise<MarketDataCandlesMeta> => {
         const local = await readClosedBarCandles(ticker, String(timeframe), Date.now(), 'US');
         if (local) {
-          return { candles: local, provider: 'local-closed-bar-cache', fetchedAt: new Date().toISOString() };
+          const meta = { candles: local, provider: 'local-closed-bar-cache', fetchedAt: new Date().toISOString() };
+          scannerYahooMemory.set(key, { at: Date.now(), meta });
+          return meta;
         }
         const candles = await getYahooCandles(ticker, timeframe, { ...options, signal: undefined });
         await writeCandleDiskCache(ticker, String(timeframe), candles, 'yahoo');
-        return { candles, provider: 'yahoo', fetchedAt: new Date().toISOString() };
+        const meta = { candles, provider: 'yahoo', fetchedAt: new Date().toISOString() };
+        scannerYahooMemory.set(key, { at: Date.now(), meta });
+        return meta;
       })();
       scannerYahooInflight.set(key, request);
       try {

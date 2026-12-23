@@ -10,8 +10,8 @@ import {
 } from './scanner-canonical-paper-identity.service';
 import { prepareForwardRecommendationObservation } from './forward-recommendation-observer.service';
 import {
-  FORWARD_OBSERVER_DATA_MAX_AGE_MS,
   FORWARD_OBSERVER_LANES,
+  forwardObserverDataMaxAgeMs,
   latestCardEvidenceTimestamp,
 } from './forward-recommendation-observer-runtime.service';
 import {
@@ -252,13 +252,30 @@ function normalizeRankedScannerResponse(
   researchCodeSha: string,
   dependencies: Dependencies,
 ): ScannerResponse {
+  // 이 리서치 런타임에는 백테스트 DB가 없어 rankScannerCandidates의
+  // 백테스트 품질 게이트가 모든 카드를 B등급으로 낮춘다. 그러면 강신호
+  // (S/A)가 영원히 나오지 않아 Paper 증거 완성 단계가 상시 BLOCKED_DATA가
+  // 된다. 스캐너 규칙(Quant)이 이미 계산한 S/A 등급은 보존한다.
+  const scannerGrades = new Map<string, ScannerSignalCard['signalGrade']>();
+  for (const card of response.cards) {
+    if (card.signalId && (card.signalGrade === 'S' || card.signalGrade === 'A')) {
+      scannerGrades.set(card.signalId, card.signalGrade);
+    }
+  }
   const ranking = dependencies.rank({
     cards: response.cards,
     market: response.market,
     strategy: 'swing',
     limit: 10,
   });
-  const directionalCards = ranking.cards.filter((card) => card.direction === 'LONG' || card.direction === 'SHORT');
+  const directionalCards = ranking.cards
+    .filter((card) => card.direction === 'LONG' || card.direction === 'SHORT')
+    .map((card) => {
+      const scannerGrade = card.signalId ? scannerGrades.get(card.signalId) : null;
+      return scannerGrade != null && card.signalGrade !== scannerGrade
+        ? { ...card, signalGrade: scannerGrade }
+        : card;
+    });
   const actioned = dependencies.withCanonicalActions({
     ...response,
     cards: directionalCards,
@@ -414,7 +431,7 @@ export function createAuthoritativePaperEvidenceSourceWiring({
           direction: candidate.signal.direction,
         },
         dataTimestamp,
-        dataMaxAgeMs: FORWARD_OBSERVER_DATA_MAX_AGE_MS,
+        dataMaxAgeMs: forwardObserverDataMaxAgeMs(candidate.signal.timeframe),
         publicDataOnly: true,
       });
       return decision.status === 'OBSERVATION_READY' ? decision.observation?.snapshot ?? null : null;
@@ -680,7 +697,7 @@ export function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
         if (!candidate || !learning) return partial;
         const snapshotValue = await paperStateSnapshot(context);
         if (snapshotValue == null) return partial;
-        const nowMs = dependencies.now();
+        let nowMs = dependencies.now();
         const snapshot = validateImmutablePaperTradingStateSnapshot(snapshotValue, nowMs);
         const state = snapshot.state;
         partial = naturalEmptyResolution({ paperStateSnapshot: snapshot, paperState: state });
@@ -690,6 +707,9 @@ export function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
         const symbol = naturalSymbol(candidate.signal.symbol);
         if (!symbol || naturalSymbol(marketEvidence.symbol) !== symbol) return partial;
         partial = naturalEmptyResolution({ ...partial, publicEvidence: marketEvidence });
+        // 공개증거 조회는 사이클 시작 이후에 완료된다. observedAtMs가 조회
+        // 완료 시각이므로 신선도 기준 시각도 조회 뒤로 맞춘다(미래 관측 거부 방지).
+        nowMs = dependencies.now();
 
         const strategyScope = candidate.signal.strategyIdentity.strategyId;
         const direction = candidate.signal.direction;
@@ -705,8 +725,12 @@ export function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
           now: dependencies.now,
         });
         const policySource = await policyProducer(request);
-        const executionRiskPolicy = naturalExecutionRiskPolicy(policySource, request, nowMs);
+        // 정책 레코드는 판독 시점(Date.now())에 observedAtMs가 찍힌다. 사이클
+        // 시작 시각(nowMs)은 공개증거 조회보다 이전이라 레코드보다 과거가 되어
+        // 구조적으로 '미래 관측'으로 거부됐다. 판독 직후 시각으로 신선도를 본다.
+        const executionRiskPolicy = naturalExecutionRiskPolicy(policySource, request, dependencies.now());
         if (!executionRiskPolicy) return partial;
+        nowMs = dependencies.now();
         const sourceSupplementalCostInput = await sources.supplementalCostInputForCard(context).catch(() => null);
 
         const tierPayload = typeof sources.positionTiersForCard === 'function'
@@ -719,8 +743,9 @@ export function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
         const quantityPrecision = naturalQuantityPrecision(marketEvidence.sizeMultiplier);
         if (!positionTiers || quantityPrecision == null) return partial;
 
+        const dataMaxAgeMs = forwardObserverDataMaxAgeMs(candidate.signal.timeframe);
         const dataObservedAtMs = Date.parse(learning.dataTimestamp);
-        if (!naturalFresh(dataObservedAtMs, FORWARD_OBSERVER_DATA_MAX_AGE_MS, nowMs)
+        if (!naturalFresh(dataObservedAtMs, dataMaxAgeMs, nowMs)
           || !naturalPositive(learning.entryPrice)
           || !naturalPositive(learning.stopLoss)) return partial;
 
@@ -780,6 +805,7 @@ export function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
             maximumRequestDurationMs: NATURAL_CYCLE_EVIDENCE_MAXIMUM_AGE_MS,
             maximumPostObservationAttempts: 3,
           });
+          nowMs = dependencies.now();
           const executionInput = latencyCollection.requestResult;
           if (!executionInput) return partial;
           const executionObservation = buildAuthoritativePaperExecutionObservation(executionInput);
@@ -858,7 +884,7 @@ export function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
               source: 'FORWARD_OBSERVATION_IMMUTABLE_SIGNAL_SNAPSHOT',
               provenance: learning.dataProvenance,
               observedAtMs: dataObservedAtMs,
-              maximumAgeMs: FORWARD_OBSERVER_DATA_MAX_AGE_MS,
+              maximumAgeMs: dataMaxAgeMs,
               status: 'live',
             }),
             costEvidence: Object.freeze({

@@ -23,11 +23,18 @@ import { higherTimeframeVerdict, type TimeframeRow, type TimeframeVerdict } from
 import { formatChartPrice, formatChartPercent, marketDisclaimer } from './chart-display.ts';
 import type { FinancialEvidence, FlowEvidence } from './market-evidence.ts';
 
-/** MACD 값이 작은 코인에서도 0.00 으로 뭉개지지 않게 크기에 맞춰 자릿수를 정한다. */
+/** MACD 값 표시 — 1 이상은 정수로 자르고, 작은 코인 값만 유효숫자를 남긴다. */
 export function macdReadText(value: number): string {
   const abs = Math.abs(value);
-  const digits = abs >= 1 ? 2 : abs >= 0.01 ? 4 : abs >= 0.001 ? 4 : abs >= 0.0001 ? 5 : 6;
+  if (abs >= 1) return `${value > 0 ? '+' : '-'}${Math.round(abs)}`;
+  const digits = abs >= 0.01 ? 2 : abs >= 0.0001 ? 4 : 6;
   return `${value > 0 ? '+' : ''}${value.toFixed(digits)}`;
+}
+
+/** 고시간봉 점수 표시 — 소수 1자리까지만, .0 은 떼어낸다. */
+function scoreLabel(value: number): string {
+  const fixed = Math.abs(value).toFixed(1).replace(/\.0$/u, '');
+  return `${value >= 0 ? '+' : '-'}${fixed}`;
 }
 
 /** 방향 투표·신규 진입에서 제외하는 노이즈 분봉. 진입은 5분·15분 완료봉을 쓴다. */
@@ -56,7 +63,8 @@ export type HoldingInput = {
 
 export type ExternalEvidenceInput = {
   financials?: FinancialEvidence | null;
-  flow?: FlowEvidence | null;
+  /** 시장별 수급 근거 1~2개(선물 OI·펀딩 + 롱숏, 현물 호가 + 거래대금, 국내 투자자 수급 등) */
+  flow?: FlowEvidence | FlowEvidence[] | null;
   newsCount?: number | null;
   disclosureCount?: number | null;
   cautionKeywords?: string[];
@@ -144,7 +152,7 @@ export function buildComprehensiveOpinion(input: {
   const positionOutOfRange = positionInRange != null && (positionInRange > 100 || positionInRange < 0);
 
   const verdictText = directionVerdictLabel(verdict.verdict, direction);
-  const scoreText = `${verdict.score >= 0 ? '+' : ''}${verdict.score.toFixed(2)}`;
+  const scoreText = scoreLabel(verdict.score);
   const rsi = finite(summary.rsi14) ? summary.rsi14 : null;
   const macd = finite(summary.macdHistogram) ? summary.macdHistogram : null;
   const volumeRatio = finite(summary.volumeRatio20) && summary.volumeRatio20 > 0 ? summary.volumeRatio20 : null;
@@ -170,9 +178,11 @@ export function buildComprehensiveOpinion(input: {
   const strong = Math.abs(verdict.score) >= 0.45 && verdict.agreementPercent >= 60 && htfFavorable;
   // 진입이 위험한 과열 구간: 롱은 RSI≥70, 숏은 RSI≤30(반등 위험)
   const overheated = rsi != null && (short ? rsi <= 30 : rsi >= 70);
+  // 목표까지 남은 거리가 0~1.5%일 때만 '근접'으로 본다. 이미 목표를 넘어선 음수 거리를
+  // 근접으로 잘못 읽어 "돌파 확인 전 추격 주의" 문구가 붙지 않게 한다.
   const nearTarget = short
-    ? (distToSupport != null && distToSupport <= 1.5)
-    : (distToResistance != null && distToResistance <= 1.5);
+    ? (distToSupport != null && distToSupport >= 0 && distToSupport <= 1.5)
+    : (distToResistance != null && distToResistance >= 0 && distToResistance <= 1.5);
 
   const signalText = short ? directionSignalLabel(summary.signal, 'short') : directionSignalLabel(summary.signal, 'long');
 
@@ -231,9 +241,17 @@ export function buildComprehensiveOpinion(input: {
       action = 'wait';
       actionLabel = short ? '신규 숏 보류' : '신규 매수 보류';
       actionTone = 'error';
+      // 현재가가 지지/저항 밖에 있는지 실제 값으로 확인해 문장을 만든다.
+      // (하락 우위라고 해서 현재가가 항상 지지 아래에 있는 것은 아니다.)
+      const belowSupport = livePrice < support;
+      const aboveResistance = livePrice > resistance;
       headline = short
-        ? `1분~일봉 종합 ${verdictText}(가중 ${scoreText})입니다. 저항 ${resistanceText} 위로 되돌아서기 전에는 신규 숏 진입을 보류하고, 종가가 다시 저항 ${resistanceText} 아래로 마감하는지 기다리는 편이 안전합니다.`
-        : `1분~일봉 종합 ${verdictText}(가중 ${scoreText})입니다. 지지 ${supportText} 아래로 내려간 흐름이라 신규 매수는 보류하고, 종가가 저항 ${resistanceText} 위로 회복될 때까지 기다리는 편이 안전합니다.`;
+        ? (aboveResistance
+          ? `1분~일봉 종합 ${verdictText}(가중 ${scoreText})입니다. 현재가가 저항 ${resistanceText} 위로 되돌아선 상태라 신규 숏 진입을 보류하고, 종가가 다시 저항 ${resistanceText} 아래로 마감하는지 기다리는 편이 안전합니다.`
+          : `1분~일봉 종합 ${verdictText}(가중 ${scoreText})입니다. 저항 ${resistanceText} 부근까지 반등이 나오거나 종가가 저항 ${resistanceText} 아래로 마감하는지 확인한 뒤 숏 진입을 검토하는 편이 안전합니다.`)
+        : (belowSupport
+          ? `1분~일봉 종합 ${verdictText}(가중 ${scoreText})입니다. 현재가가 지지 ${supportText} 아래에 있어 신규 매수는 보류하고, 종가가 저항 ${resistanceText} 위로 회복될 때까지 기다리는 편이 안전합니다.`
+          : `1분~일봉 종합 ${verdictText}(가중 ${scoreText})입니다. 현재가가 지지 ${supportText} 위에 있지만 하락 우위가 이어져 신규 매수는 보류하고, 지지 ${supportText} 위 반등 확인 또는 저항 ${resistanceText} 위 종가 회복을 기다리는 편이 안전합니다.`);
     }
   } else if (favorable) {
     if (isHolding) {
@@ -262,8 +280,8 @@ export function buildComprehensiveOpinion(input: {
       actionLabel = short ? '반등 대기' : '눌림 대기';
       actionTone = 'warn';
       headline = short
-        ? `1분~일봉 종합 ${verdictText}(가중 ${scoreText}) · RSI ${rsi!.toFixed(1)}로 과매도 구간입니다. 저항 ${resistanceText} 부근까지 반등이 나오면 분할 숏 진입 검토, 지금 추격 숏은 피하는 구간입니다.`
-        : `1분~일봉 종합 ${verdictText}(가중 ${scoreText}) · RSI ${rsi!.toFixed(1)}로 과열 구간입니다. 지지 ${supportText} 부근까지 눌림이 오면 분할 매수 검토, 지금 추격 매수는 피하는 구간입니다.`;
+        ? `1분~일봉 종합 ${verdictText}(가중 ${scoreText}) · RSI ${Math.round(rsi!)}로 과매도 구간입니다. 저항 ${resistanceText} 부근까지 반등이 나오면 분할 숏 진입 검토, 지금 추격 숏은 피하는 구간입니다.`
+        : `1분~일봉 종합 ${verdictText}(가중 ${scoreText}) · RSI ${Math.round(rsi!)}로 과열 구간입니다. 지지 ${supportText} 부근까지 눌림이 오면 분할 매수 검토, 지금 추격 매수는 피하는 구간입니다.`;
     } else {
       action = 'buy';
       actionLabel = short
@@ -299,24 +317,24 @@ export function buildComprehensiveOpinion(input: {
     key: 'timeframe',
     label: '다중 시간봉 종합',
     value: `${verdictText} ${scoreText}`,
-    read: `${timeframeDetail} (사용 ${verdict.used}/${verdict.total}봉 · 상승 ${verdict.bullish} / 하락 ${verdict.bearish} / 중립 ${verdict.neutral})`,
+    read: `${timeframeDetail} (사용 ${verdict.used}/${verdict.total}봉 · 상승 ${verdict.bullish} / 하락 ${verdict.bearish} / 중립 ${verdict.neutral})${verdict.calibrationNote ? ` · ${verdict.calibrationNote}` : ''}`,
     tone: directionVerdictTone(verdict.verdict, direction),
   });
 
   // 노이즈 필터 — 방향=1H·4H·1D 정렬, 진입=완료봉(5분·15분), 목표여지≥왕복비용×3.
-  const htfScoreText = `${htfVerdict.score >= 0 ? '+' : ''}${htfVerdict.score.toFixed(2)}`;
+  const htfScoreText = scoreLabel(htfVerdict.score);
   const noiseReasons: string[] = [];
   if (htfVerdict.used === 0) noiseReasons.push('1H·4H·1D 추세 없음 — 방향 보류');
   else if (!htfFavorable) noiseReasons.push(`1H·4H·1D ${higherTimeframeVerdict(rows).verdict}(${htfScoreText}) — 진입 방향과 불일치`);
   if (noiseTimeframe) noiseReasons.push(`${timeframeLabel}은(는) 노이즈 시간봉 — 진입은 5분·15분 완료봉`);
-  if (costFloorBlocked) noiseReasons.push(`목표 여지 ${targetWidthPct == null ? '미확인' : `${targetWidthPct.toFixed(2)}%`} < 왕복비용×3(${minTargetPct.toFixed(2)}%, ${costBps}bp)`);
+  if (costFloorBlocked) noiseReasons.push(`목표 여지 ${targetWidthPct == null ? '미확인' : `${Number(targetWidthPct.toFixed(1))}%`} < 왕복비용×3(${Number(minTargetPct.toFixed(1))}%, ${costBps}bp)`);
   lines.push({
     key: 'noise',
     label: '신호 노이즈 필터',
     value: noiseReasons.length ? '관찰' : '통과',
     read: noiseReasons.length
       ? `${noiseReasons.join(' · ')}. 규칙 통과 전에는 신규 진입 검토를 하지 않습니다.`
-      : `방향 1H·4H·1D 정렬(${htfScoreText}) · 목표 여지 ${targetWidthPct == null ? '—' : `${targetWidthPct.toFixed(2)}%`} ≥ 왕복비용×3(${minTargetPct.toFixed(2)}%). 관측용 참고입니다.`,
+      : `방향 1H·4H·1D 정렬(${htfScoreText}) · 목표 여지 ${targetWidthPct == null ? '—' : `${Number(targetWidthPct.toFixed(1))}%`} ≥ 왕복비용×3(${Number(minTargetPct.toFixed(1))}%). 관측용 참고입니다.`,
     tone: noiseReasons.length ? 'warn' : 'ok',
   });
 
@@ -339,9 +357,9 @@ export function buildComprehensiveOpinion(input: {
   }
 
   const currentReadParts: string[] = [];
-  if (rsi != null) currentReadParts.push(`RSI ${rsi.toFixed(1)}`);
+  if (rsi != null) currentReadParts.push(`RSI ${Math.round(rsi)}`);
   if (macd != null) currentReadParts.push(`MACD hist ${macdReadText(macd)}`);
-  if (volumeRatio != null) currentReadParts.push(`거래량 ${volumeRatio.toFixed(2)}배`);
+  if (volumeRatio != null) currentReadParts.push(`거래량 ${Number(volumeRatio.toFixed(1))}배`);
   if (summary.changePercent != null) currentReadParts.push(`직전 봉 대비 ${formatChartPercent(summary.changePercent)}`);
   lines.push({
     key: 'current',
@@ -358,10 +376,10 @@ export function buildComprehensiveOpinion(input: {
         ? `현재가가 봉 기준 저항 ${resistanceText} 위에 있습니다. 봉 마감까지 유지되면 돌파로 볼 수 있고, 다시 저항 아래로 들어오면 되돌림입니다.`
         : `현재가가 봉 기준 지지 ${supportText} 아래에 있습니다. 봉 마감까지 회복하지 못하면 이탈로 봅니다.`
       : positionInRange >= 80
-        ? `범위 상단 ${positionInRange.toFixed(0)}%. ${short ? `지지 ${supportText} 바로 위라 추가 하락이 나오면 청산 기준이 명확한 자리입니다.` : `저항 ${resistanceText} 바로 아래라 돌파 시 추세 연장, 막히면 되돌림이 나오는 자리입니다.`}`
+        ? `범위 상단입니다. ${short ? `지지 ${supportText} 바로 위라 추가 하락이 나오면 청산 기준이 명확한 자리입니다.` : `저항 ${resistanceText} 바로 아래라 돌파 시 추세 연장, 막히면 되돌림이 나오는 자리입니다.`}`
         : positionInRange <= 20
-          ? `범위 하단 ${positionInRange.toFixed(0)}%. ${short ? `저항 ${resistanceText} 바로 아래라 반등이 나오면 숏 손절 기준이 명확한 자리입니다.` : `지지 ${supportText} 바로 위라 이탈하면 손절 기준이 명확한 자리입니다.`}`
-          : `범위 중간 ${positionInRange.toFixed(0)}%. ${supportText} ~ ${resistanceText} 사이입니다.`;
+          ? `범위 하단입니다. ${short ? `저항 ${resistanceText} 바로 아래라 반등이 나오면 숏 손절 기준이 명확한 자리입니다.` : `지지 ${supportText} 바로 위라 이탈하면 손절 기준이 명확한 자리입니다.`}`
+          : `범위 중간입니다. ${supportText} ~ ${resistanceText} 사이입니다.`;
   lines.push({
     key: 'range',
     label: '지지~저항 위치',
@@ -370,7 +388,7 @@ export function buildComprehensiveOpinion(input: {
       : positionOutOfRange
         ? (positionInRange! > 100 ? '저항 위' : '지지 아래')
         : `${positionInRange.toFixed(0)}%`,
-    read: `현재가 ${priceTextValue} · 지지 ${supportText}${supportVsPrice != null ? ` (${pctText(supportVsPrice)})` : ''} · 저항 ${resistanceText}${resistanceVsPrice != null ? ` (${pctText(resistanceVsPrice)})` : ''}. ${rangeRead}`,
+    read: `현재가 ${priceTextValue} · 지지 ${supportText}${supportVsPrice != null ? ` (${pctText(supportVsPrice, 1)})` : ''} · 저항 ${resistanceText}${resistanceVsPrice != null ? ` (${pctText(resistanceVsPrice, 1)})` : ''}. ${rangeRead}`,
     tone: positionOutOfRange ? 'warn' : 'idle',
   });
 
@@ -380,28 +398,37 @@ export function buildComprehensiveOpinion(input: {
     if (financials.revenueYoY != null) pieces.push(`매출 ${pctText(financials.revenueYoY, 1)}`);
     if (financials.operatingIncomeYoY != null) pieces.push(`영업이익 ${pctText(financials.operatingIncomeYoY, 1)}`);
     if (financials.netIncomeYoY != null) pieces.push(`순이익 ${pctText(financials.netIncomeYoY, 1)}`);
-    if (pieces.length) {
+    const ratioPieces: string[] = [];
+    if (financials.per != null) ratioPieces.push(`PER ${financials.per.toFixed(1)}배`);
+    if (financials.pbr != null) ratioPieces.push(`PBR ${financials.pbr.toFixed(2)}배`);
+    if (financials.roe != null) ratioPieces.push(`ROE ${financials.roe.toFixed(1)}%`);
+    if (financials.debtRatio != null) ratioPieces.push(`부채비율 ${financials.debtRatio.toFixed(1)}%`);
+    if (pieces.length || ratioPieces.length) {
       const solid = financials.operatingIncomeYoY ?? financials.netIncomeYoY ?? financials.revenueYoY;
       lines.push({
         key: 'financials',
         label: `재무 (${financials.period}년 연간)`,
-        value: financials.revenueYoY != null ? `매출 ${pctText(financials.revenueYoY, 1)}` : pieces[0],
-        read: `${pieces.join(' · ')} (전년 대비, 공시 재무 기준). 방향 점수에는 넣지 않고 실적 추세 참고로만 표시합니다.`,
+        value: financials.revenueYoY != null
+          ? `매출 ${pctText(financials.revenueYoY, 1)}`
+          : pieces[0] ?? ratioPieces[0],
+        read: `${[...pieces, ...ratioPieces].join(' · ') || '재무 지표 없음'} (${pieces.length ? '전년 대비, ' : ''}공시 재무 기준). 방향 점수에는 넣지 않고 실적 추세 참고로만 표시합니다.`,
         tone: solid == null ? 'idle' : solid > 0 ? 'ok' : 'error',
       });
     }
   }
 
-  const flow = input.evidence?.flow ?? null;
-  if (flow) {
+  const flowRaw = input.evidence?.flow ?? null;
+  const flows = Array.isArray(flowRaw) ? flowRaw.filter(Boolean) : flowRaw ? [flowRaw] : [];
+  flows.forEach((flow, index) => {
     lines.push({
-      key: 'flow',
+      // 기존 단일 수급 줄의 키('flow')는 그대로 두고, 두 번째부터만 번호를 붙인다.
+      key: index === 0 ? 'flow' : `flow-${index + 1}`,
       label: flow.label,
       value: flow.value,
       read: flow.read,
       tone: flow.tone,
     });
-  }
+  });
 
   const newsCount = input.evidence?.newsCount;
   const disclosureCount = input.evidence?.disclosureCount;

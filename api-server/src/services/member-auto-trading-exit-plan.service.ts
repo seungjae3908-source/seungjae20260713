@@ -3,7 +3,7 @@ import type { MemberAutoTradingFxQuote } from './member-auto-trading-fx.service'
 import type { MemberAutoTradingMarketMark } from './member-auto-trading-market-mark.service';
 import { exitMarkMaxAgeMs } from './member-auto-trading-exit-session.service';
 
-export type MemberAutoTradingExitReason = 'STOP_LOSS' | 'TAKE_PROFIT' | 'TRAILING_TAKE_PROFIT';
+export type MemberAutoTradingExitReason = 'STOP_LOSS' | 'TAKE_PROFIT' | 'TRAILING_TAKE_PROFIT' | 'TIME_EXIT';
 
 export type MemberAutoTradingExitDecision = Readonly<{
   reason: MemberAutoTradingExitReason;
@@ -48,6 +48,8 @@ export function automaticExitDecision(input: {
   quantityStep?: number | null;
   minimumQuantity?: number | null;
   minimumNotionalQuote?: number | null;
+  /** 시간 청산 판정용 현재 시각(ms). 없으면 시간 청산을 하지 않는다. */
+  nowMs?: number;
 }): MemberAutoTradingExitDecision | null {
   const { plan, currentPrice } = input;
   if (!positive(currentPrice) || plan.reduceOnly
@@ -122,7 +124,49 @@ export function automaticExitDecision(input: {
       };
     }
   }
+  // 시간 청산: 백테스트 지평(예 4H 24시간·1D 5거래일)과 동일하게 보유 시간이 차면 종가로 남은 물량을 닫는다.
+  // 손절·목표가 우선이고, 시간 청산은 남은 잔량에만 적용한다.
+  const maxHoldingHours = Number(plan.maxHoldingHours);
+  const nowMs = input.nowMs;
+  if (positive(maxHoldingHours) && typeof nowMs === 'number' && Number.isFinite(nowMs)) {
+    const startedAtMs = Date.parse(plan.approvedAt ?? plan.createdAt);
+    if (Number.isFinite(startedAtMs) && nowMs - startedAtMs >= maxHoldingHours * 3_600_000) {
+      return {
+        reason: 'TIME_EXIT', quantity: input.remainingQuantity,
+        targetIndex: null, triggerPrice: currentPrice,
+      };
+    }
+  }
   return null;
+}
+
+/**
+ * 환경설정의 익절·손절 값(%)을 기존 보유 포지션에도 적용한다(4시장 공통).
+ * 진입 평단가 기준으로 손절가·목표가를 다시 계산한다 — 값이 없으면 기존 계획을 그대로 쓴다.
+ */
+export function withPolicyExitLevels(
+  plan: TradingPlan,
+  entryAveragePrice: number | null | undefined,
+  policy: { takeProfitPercent?: unknown; stopLossPercent?: unknown } | null | undefined,
+): TradingPlan {
+  // 2026-12-23: 이미 분할 목표(예 1.5R·2.2R)가 있는 계획은 환경설정 % 로 덮어쓰지 않는다.
+  // 덮어쓰면 단일 목표가 되어 백테스트의 분할 익절(50% + 본전 스톱)이 사라진다.
+  const plannedTargets = plan.targetPrices.filter((price) => positive(price));
+  if (plannedTargets.length >= 2) return plan;
+  const tp = Number(policy?.takeProfitPercent);
+  const sl = Number(policy?.stopLossPercent);
+  if (!Number.isFinite(tp) || tp <= 0 || !Number.isFinite(sl) || sl <= 0) return plan;
+  const entry = positive(entryAveragePrice)
+    ? entryAveragePrice
+    : positive(plan.entryPrice) ? plan.entryPrice
+      : positive(plan.limitPrice) ? plan.limitPrice
+        : positive(plan.marketSnapshot.currentPrice) ? plan.marketSnapshot.currentPrice : null;
+  if (!entry) return plan;
+  const long = longExposure(plan);
+  const stopPrice = long ? entry * (1 - sl / 100) : entry * (1 + sl / 100);
+  const targetPrice = long ? entry * (1 + tp / 100) : entry * (1 - tp / 100);
+  if (!positive(stopPrice) || !positive(targetPrice)) return plan;
+  return { ...plan, stopPrice, targetPrices: [targetPrice] };
 }
 
 export function automaticExitReason(

@@ -202,6 +202,21 @@ export interface ScannerSignalQualitySummary {
   mlProbability: number | null;
   mlFilterActive: boolean;
   evaluatedAt: string;
+  strategyMode?: ScannerStrategyMode;
+  horizonLabel?: string;
+  horizonHours?: number | null;
+  horizonNote?: string;
+  horizonStats?: {
+    sampleN: number;
+    winRatePct: number | null;
+    target1HitPct: number | null;
+    stopPct: number | null;
+    timeoutPct: number | null;
+    netPct: number | null;
+    verified: boolean;
+    exitRule?: string;
+    source: string;
+  } | null;
 }
 
 export interface ScannerAlertCandidate {

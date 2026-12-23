@@ -4,7 +4,10 @@ import {
   collectRecentMarketEvidence,
   extractFinancialEvidence,
   extractFuturesFlow,
+  extractFuturesPosition,
   extractKrFlow,
+  extractSpotOrderbook,
+  extractSpotTrading,
   kstShortLabel,
   parseEvidenceStamp,
 } from './market-evidence.ts';
@@ -90,6 +93,61 @@ test('수급: 비트겟 공개 롱/숏 비중과 국내 수급 응답을 읽는�
 
   assert.equal(extractKrFlow({ available: false, rows: [] }), null);
   assert.equal(extractFuturesFlow({}), null);
+});
+
+test('재무: 해외(SEC 10-K) 기간 표기(2025-09)도 연간으로 읽고 밸류에이션을 붙인다', () => {
+  const fin = extractFinancialEvidence({
+    annual: [
+      { period: '2025-09', revenue: 1200, operatingIncome: 300, netIncome: 250 },
+      { period: '2024-09', revenue: 1000, operatingIncome: 240, netIncome: 200 },
+    ],
+    ratios: { per: 28.4, pbr: 12.1, roe: 65.2, debtRatio: 140.5 },
+    marketCap: 3_500_000_000_000,
+  }, NOW);
+  assert.ok(fin);
+  assert.equal(fin?.period, '2025');
+  assert.equal(Math.round(fin!.revenueYoY!), 20);
+  assert.equal(fin!.per, 28.4);
+  assert.equal(fin!.roe, 65.2);
+});
+
+test('수급: 선물 OI·펀딩 스냅샷과 현물 호가·거래대금을 읽는다', () => {
+  const position = extractFuturesPosition({
+    ok: true,
+    data: { openInterest: 185000, openInterestChangePercent: 2.4, change24hPercent: 1.5, fundingRate: 0.00012, basisPercent: 0.18 },
+  });
+  assert.ok(position);
+  assert.match(position!.value, /OI 185\.0K \(\+2\.40%\)/);
+  assert.match(position!.value, /펀딩 0\.0120%/);
+  assert.match(position!.value, /베이시스 \+0\.180%/);
+  // OI 뜻과 4분면 해석(가격 상승 + OI 증가 = 신규 롱 유입)이 설명에 들어간다.
+  assert.match(position!.read, /OI\(미결제약정\)는/);
+  assert.match(position!.read, /신규 롱\(매수\) 포지션 유입/);
+
+  const shortEntry = extractFuturesPosition({
+    data: { openInterest: 100000, openInterestChangePercent: 3.1, change24hPercent: -1.8, fundingRate: -0.0002 },
+  });
+  assert.ok(shortEntry);
+  assert.match(shortEntry!.read, /신규 숏\(매도\) 포지션 유입/);
+
+  const noChange = extractFuturesPosition({ data: { openInterest: 100000, openInterestChangePercent: null } });
+  assert.ok(noChange);
+  assert.match(noChange!.read, /이전 OI 표본이 아직 없어/);
+
+  const book = extractSpotOrderbook({ totalBidSize: 120, totalAskSize: 80 });
+  assert.ok(book);
+  assert.match(book!.value, /매수 60\.0%/);
+
+  const trading = extractSpotTrading({
+    tickers: [{ price: 95, high24h: 100, low24h: 80, tradingValue24h: 123_400_000_000 }],
+  });
+  assert.ok(trading);
+  assert.match(trading!.value, /1234\.0억원/);
+  assert.match(trading!.value, /24h 위치 75%/);
+
+  assert.equal(extractFuturesPosition({}), null);
+  assert.equal(extractSpotOrderbook({}), null);
+  assert.equal(extractSpotTrading({}), null);
 });
 
 test('요약: 제목을 반복하는 제공처 설명은 버리고, 실제 설명만 남긴다', () => {

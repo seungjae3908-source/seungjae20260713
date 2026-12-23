@@ -1,3 +1,4 @@
+import { computeScannerPlanLevels } from './scanner-price-plan-levels';
 import type { Candle } from '../sample/types';
 import {
   evaluateScannerDataQuality,
@@ -156,32 +157,17 @@ export function rebuildScannerPricePlan(
   const digits = price >= 1_000 ? 2 : price >= 1 ? 4 : 8;
   const scale = 10 ** digits;
   const round = (value: number) => Math.round(Math.max(0, value) * scale) / scale;
-  if (direction === 'LONG') {
-    const stop = Math.min(support - atr * 0.1, price - Math.max(atr * 1.25, price * 0.008));
-    const risk = price - stop;
-    if (!(risk > 0)) return null;
-    const target1 = Math.max(resistance, price + risk * 1.5);
-    const target2 = price + risk * 2.2;
-    return {
-      entryZone: { from: round(Math.max(support, price - atr * 0.35)), to: round(price) },
-      invalidation: round(stop),
-      stopLoss: round(stop),
-      targets: [round(target1), round(target2)],
-      riskReward: Math.round(((target1 - price) / risk) * 100) / 100,
-    };
-  }
-  const stop = Math.max(resistance + atr * 0.1, price + Math.max(atr * 1.25, price * 0.008));
-  const risk = stop - price;
-  if (!(risk > 0)) return null;
-  const target1 = Math.min(support, price - risk * 1.5);
-  const target2 = Math.max(price * 0.01, price - risk * 2.2);
-  if (!(target1 > 0) || !(target1 < price)) return null;
+  const levels = computeScannerPlanLevels({ price, atr, direction });
+  if (!levels) return null;
+  const planSide = direction === 'LONG'
+    ? { from: round(Math.max(support, price - atr * 0.35)), to: round(price) }
+    : { from: round(price), to: round(Math.min(resistance, price + atr * 0.35)) };
   return {
-    entryZone: { from: round(price), to: round(Math.min(resistance, price + atr * 0.35)) },
-    invalidation: round(stop),
-    stopLoss: round(stop),
-    targets: [round(target1), round(target2)],
-    riskReward: Math.round(((price - target1) / risk) * 100) / 100,
+    entryZone: planSide,
+    invalidation: round(levels.stopPrice),
+    stopLoss: round(levels.stopPrice),
+    targets: [round(levels.target1), round(levels.target2)],
+    riskReward: Math.round(levels.rewardRisk * 100) / 100,
   };
 }
 
@@ -242,7 +228,13 @@ export function applyScannerQuantHardening(input: ScannerQuantHardeningInput): S
   });
   const dataCompleteness = completenessFromMarketData(input.card, qualityCandles.length, quality.score);
   const directionChanged = quant.direction !== input.card.direction;
-  const dataTrustedForPlan = !contextRestricted && quality.state !== 'DATA_UNTRUSTED' && quality.strongSignalAllowed;
+  // 가격 계획은 마지막 완료봉 기준으로 계산한다. 장 마감으로 인한 최신성 경고만
+  // 있는 경우(planAllowed)에도 계획을 유지하되 강신호 자격은 계속 막는다.
+  const dataTrustedForPlan = !contextMissing
+    && !contextInsufficient
+    && primaryQuality.planAllowed
+    && (contextQuality == null || contextQuality.planAllowed)
+    && quality.state !== 'DATA_UNTRUSTED';
   const planPrice = Number.isFinite(input.card.price) && input.card.price > 0
     ? input.card.price
     : (qualityCandles.at(-1)?.close ?? 0);

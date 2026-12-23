@@ -6,6 +6,7 @@
  *
  * 경계: 학습·검증만 한다. 주문 없음. 표본이 부족하면 판정하지 않는다(SKIP).
  */
+import { candleTimeMs } from '../research/candle-time-parse';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -59,7 +60,7 @@ function normalizeCandles(payload: unknown): Candle[] {
   for (const raw of rows) {
     const row = raw as Record<string, unknown>;
     const stamp = row.time ?? row.ts ?? row.candleTime ?? row.openTime ?? row.timestamp;
-    const ms = typeof stamp === 'number' ? (stamp < 1e12 ? stamp * 1000 : stamp) : typeof stamp === 'string' ? Date.parse(stamp) : Number.NaN;
+    const ms = candleTimeMs(stamp);
     const open = Number(row.open); const high = Number(row.high);
     const low = Number(row.low); const close = Number(row.close);
     if (!Number.isFinite(ms) || ![open, high, low, close].every((v) => Number.isFinite(v) && v > 0)) continue;

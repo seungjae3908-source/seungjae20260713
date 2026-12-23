@@ -14,7 +14,7 @@ import { useLocation } from 'wouter';
 import { PixelTabs } from '@/components/pixel/ui';
 import { TradingConsole, prefetchFloorCharts } from '@/components/pixel/trading-console';
 import { useQueryClient } from '@tanstack/react-query';
-import { AgentBoard } from '@/components/pixel/agent-board';
+import { ResearchLab } from '@/components/pixel/research-lab';
 import { LoginGate } from '@/components/pixel/login-gate';
 import { authorizedFetch } from '@/lib/auth-fetch';
 import { PIXEL, PIXEL_MONO, PIXEL_SANS, clockText, wonText, type FloorLine } from '@/lib/pixel-floor';
@@ -52,16 +52,28 @@ function oneLine(value: string | null | undefined): string | null {
 
 async function readResearch(signal: AbortSignal): Promise<ResearchStatus> {
   try {
-    const response = await authorizedFetch('/api/research/tauric/latest', { signal });
+    // 연구 현황(/api/research/overview)을 읽는다. 예전 tauric 질문 답변에는 시험 질문
+    // ('비트코인을 한 문장으로 설명해줘')이 최신 연구처럼 남아 있었다(2026-12-22 지적).
+    const response = await authorizedFetch('/api/research/overview', { signal });
     if (!response.ok) return { kind: 'unknown', text: UNKNOWN };
     const body = await response.json() as {
-      available?: boolean;
-      reason?: string | null;
-      runs?: Array<{ question?: string; runAt?: string | null; status?: string }>;
+      state?: { latestCycleAt?: number | string | null };
+      research?: { status?: string; failedTasks?: number; blockedDataTasks?: number };
+      factory?: { firstZero?: string | null };
     };
-    const run = body.runs?.[0];
-    if (!body.available || !run?.question) return { kind: 'unknown', text: oneLine(body.reason) ?? '기록 없음' };
-    return { kind: 'ok', question: run.question, runAt: run.runAt ?? null, status: run.status ?? 'UNKNOWN' };
+    const research = body.research;
+    if (!research?.status) return { kind: 'unknown', text: '기록 없음' };
+    const latestCycle = body.state?.latestCycleAt;
+    const runAt = typeof latestCycle === 'number' && Number.isFinite(latestCycle)
+      ? new Date(latestCycle).toISOString()
+      : typeof latestCycle === 'string' ? latestCycle : null;
+    const status = research.status === 'attention'
+      ? '점검 필요'
+      : research.status === 'ok' || research.status === 'healthy' ? '정상' : oneLine(research.status) ?? '상태 미상';
+    const question = body.factory?.firstZero === 'HUMAN_APPROVED_ADAPTIVE_POLICY_MISSING'
+      ? '적응형 정책 대표 승인 대기'
+      : `보류 ${research.blockedDataTasks ?? 0} · 실패 ${research.failedTasks ?? 0}`;
+    return { kind: 'ok', question, runAt, status };
   } catch {
     return { kind: 'unknown', text: UNKNOWN };
   }
@@ -224,7 +236,7 @@ export default function FloorPage({ forceTab }: { forceTab?: Tab } = {}) {
             gridTemplateColumns: '1fr auto 1fr',
             alignItems: 'center',
             gap: 8,
-            padding: '6px 10px 4px',
+            padding: '4px 8px 2px',
             fontFamily: PIXEL_MONO,
             fontSize: 10.5,
             lineHeight: 1.45,
@@ -240,6 +252,7 @@ export default function FloorPage({ forceTab }: { forceTab?: Tab } = {}) {
             {memberName}
           </span>
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 1, minWidth: 0 }}>
+            <FloorClock />
             <span style={{ display: 'flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap' }}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: liveOk ? PIXEL.green : PIXEL.textMuted }}>
                 <span className={liveOk ? 'px-blink' : undefined} aria-hidden="true" style={{ width: 6, height: 6, background: liveOk ? PIXEL.green : PIXEL.textMuted, display: 'inline-block' }} />
@@ -264,11 +277,10 @@ export default function FloorPage({ forceTab }: { forceTab?: Tab } = {}) {
                 </button>
               ) : null}
             </span>
-            <FloorClock />
           </div>
         </div>
         {/* 그 아래 큰 탭 — 연구실 · 트레이딩 · 환경설정 */}
-        <div style={{ padding: '0 6px 6px' }}>
+        <div style={{ padding: '0 2px 2px' }}>
           <PixelTabs<Tab>
             size="lg"
             value={tab}
@@ -284,14 +296,12 @@ export default function FloorPage({ forceTab }: { forceTab?: Tab } = {}) {
         </div>
       </header>
 
-      <div className="pixel-floor-body" style={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', padding: 10, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div className="pixel-floor-body" style={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', padding: '2px 0', display: 'flex', flexDirection: 'column', gap: 2 }}>
         {!auth.session && !auth.loading ? (
           <LoginGate />
         ) : tab === 'lab' ? (
-          // 연구실 = 부서(에이전트) 현황판. 대표 지시(2026-12-13)로 4시장 연결 점검 칸은 삭제했다.
-          <>
-            <AgentBoard />
-          </>
+          // 연구실 = 4개 시장 부서 사무실 + 규칙 에이전트 리포터 보고서(2026-12-22 대표 지시).
+          <ResearchLab />
         ) : tab === 'office' ? (
           <TradingConsole
             variant="office"

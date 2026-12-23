@@ -29,7 +29,7 @@ const baseOptions = {
   grid: { vertLines: { color: GRID }, horzLines: { color: GRID } },
   crosshair: { mode: CrosshairMode.Normal },
   rightPriceScale: { borderColor: GRID },
-  timeScale: { borderColor: GRID, timeVisible: true, secondsVisible: false },
+  timeScale: { borderColor: GRID, timeVisible: true, secondsVisible: false, rightOffset: 0 },
   handleScroll: true,
   handleScale: true,
 };
@@ -38,11 +38,34 @@ function useResize(ref: React.RefObject<HTMLDivElement | null>, chartRef: React.
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => {
-      if (chartRef.current && el) chartRef.current.applyOptions({ width: el.clientWidth });
-    });
+    let frame: number | null = null;
+    const applyWidth = () => {
+      const chart = chartRef.current;
+      const width = el.clientWidth;
+      if (!chart || width <= 0) return;
+      chart.applyOptions({ width });
+      // 폭만 바꾸면 lightweight-charts 는 봉 간격(barSpacing)을 그대로 둬 캔들이 왼쪽에만
+      // 몰리고 오른쪽이 비어 보인다(실측: 창을 넓히거나 첫 렌더 폭이 0일 때). 현재 보이는
+      // 논리 범위를 새 폭에 다시 적용해 봉 간격을 폭에 맞춰 재계산시킨다.
+      if (frame != null) window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(() => {
+        const target = chartRef.current;
+        if (!target) return;
+        const range = target.timeScale().getVisibleLogicalRange();
+        if (range && Number.isFinite(range.from) && Number.isFinite(range.to) && range.to > range.from) {
+          target.timeScale().setVisibleLogicalRange(range);
+        } else {
+          target.timeScale().fitContent();
+        }
+      });
+    };
+    const ro = new ResizeObserver(applyWidth);
     ro.observe(el);
-    return () => ro.disconnect();
+    applyWidth();
+    return () => {
+      ro.disconnect();
+      if (frame != null) window.cancelAnimationFrame(frame);
+    };
   }, [ref, chartRef]);
 }
 
@@ -124,8 +147,28 @@ function attachHorizontalZoom(chart: IChartApi, el: HTMLElement): () => void {
   };
 }
 
-// 보조지표 가격축 최소 폭 — RSI·MACD·OBV 가 같은 폭이라 세로로 가지런히 맞는다.
-const INDICATOR_AXIS_MIN_WIDTH = 58;
+// 가격축 최소 폭 — 메인 차트와 RSI·MACD·OBV 가 모두 같은 폭을 써야
+// 가로(시간) 눈금이 위아래로 정확히 맞는다. (메인은 자동 폭이라 8px 어긋나던 문제 수정)
+// 모바일에서 104px 가격축이 화면 오른쪽 1/4~1/3을 비워 차트가 좁아 보였다(실측 12/21).
+// 숫자 라벨(예: 178800)이 들어갈 만큼만 남긴다.
+const INDICATOR_AXIS_MIN_WIDTH = 68;
+
+/** 메인·보조지표 차트가 같은 시장 시간대로 시간축 라벨을 그리게 한다(KST/ET 등). */
+function applyMarketTimeZone(chart: IChartApi, timeZone: string) {
+  chart.applyOptions({
+    localization: {
+      locale: 'ko-KR',
+      timeFormatter: (time: Time) => marketClock(time, timeZone),
+    },
+    timeScale: {
+      tickMarkFormatter: (time: Time, tickMarkType: number) => (
+        tickMarkType === 3 || tickMarkType === 4
+          ? marketClock(time, timeZone)
+          : marketDay(time, timeZone)
+      ),
+    },
+  });
+}
 
 /**
  * OBV 눈금 표기 — 값이 수십억 단위라 그대로 쓰면 축 칸을 넘친다.
@@ -179,6 +222,8 @@ export type PriceLineSpec = {
   color: string;
   title: string;
   style?: 'solid' | 'dashed' | 'dotted';
+  /** false면 가격축 라벨을 그리지 않는다(가까운 선끼리 라벨 겹침 방지). */
+  axisLabelVisible?: boolean;
 };
 
 /** 매매 마커 — 진입/추가/청산 시점을 캔들 위에 표시한다(실제 체결 기록만). */
@@ -240,27 +285,89 @@ function marketDay(time: Time, timeZone: string): string {
 
 /** 메인·보조지표 차트가 같은 종목·시간봉이면 같은 가로 범위를 보도록 맞춘다. */
 const CHART_RANGE_EVENT = 'floor-chart-range';
+const CHART_RANGE_REQUEST_EVENT = 'floor-chart-range-request';
 function useChartRangeSync(
   chartRef: { current: IChartApi | null },
   resetKey: string | undefined,
+  authority = false,
 ) {
   const applyingRef = useRef(false);
+  const suppressTimerRef = useRef<number | null>(null);
   const keyRef = useRef(resetKey);
   keyRef.current = resetKey;
+  // 프로그램으로 범위를 맞추는 동안에는 이 차트가 다시 범위 이벤트를 쏘지 않게 막는다.
+  // (즉시 해제하면 lightweight-charts 가 다음 프레임에 쏘는 이벤트로 차트끼리 범위를 되돌리며
+  //  시간축이 서로 어긋나던 문제를 막는다)
+  const suppressEmit = () => {
+    applyingRef.current = true;
+    if (suppressTimerRef.current != null) window.clearTimeout(suppressTimerRef.current);
+    suppressTimerRef.current = window.setTimeout(() => {
+      applyingRef.current = false;
+      suppressTimerRef.current = null;
+    }, 200);
+  };
   useEffect(() => {
     const handler = (event: Event) => {
       const detail = (event as CustomEvent<{ key?: string; from?: number; to?: number }>).detail;
       const chart = chartRef.current;
       if (!chart || !detail || !keyRef.current || detail.key !== keyRef.current) return;
       if (typeof detail.from !== 'number' || typeof detail.to !== 'number') return;
-      applyingRef.current = true;
+      suppressEmit();
       try { chart.timeScale().setVisibleLogicalRange({ from: detail.from, to: detail.to }); } catch { /* 무시 */ }
-      window.requestAnimationFrame(() => { applyingRef.current = false; });
+    };
+    // 메인 차트만 범위 요청에 응답한다(새로 켠 보조지표가 메인의 현재 범위를 따라오게).
+    const requestHandler = (event: Event) => {
+      if (!authority) return;
+      const detail = (event as CustomEvent<{ key?: string }>).detail;
+      const chart = chartRef.current;
+      if (!chart || !detail || !keyRef.current || detail.key !== keyRef.current) return;
+      const range = chart.timeScale().getVisibleLogicalRange();
+      if (!range) return;
+      window.dispatchEvent(new CustomEvent(CHART_RANGE_EVENT, {
+        detail: { key: keyRef.current, from: range.from, to: range.to },
+      }));
     };
     window.addEventListener(CHART_RANGE_EVENT, handler);
-    return () => window.removeEventListener(CHART_RANGE_EVENT, handler);
-  }, [chartRef]);
-  return (chart: IChartApi | null) => {
+    window.addEventListener(CHART_RANGE_REQUEST_EVENT, requestHandler);
+    return () => {
+      window.removeEventListener(CHART_RANGE_EVENT, handler);
+      window.removeEventListener(CHART_RANGE_REQUEST_EVENT, requestHandler);
+      if (suppressTimerRef.current != null) window.clearTimeout(suppressTimerRef.current);
+    };
+  }, [chartRef, authority]);
+  const applyInitialRange = (chart: IChartApi, count: number, visibleBars?: number) => {
+    suppressEmit();
+    if (visibleBars && visibleBars > 0 && count > visibleBars) {
+      // 마지막 봉 뒤 여백(+1칸)을 없애고, 좌우에 반 봉씩만 남겨 화면 폭을 꽉 채운다.
+      chart.timeScale().setVisibleLogicalRange({ from: count - visibleBars - 0.5, to: count - 0.5 });
+    } else {
+      chart.timeScale().fitContent();
+    }
+    // 레이아웃 폭이 아직 확정되지 않은 첫 프레임이면 봉 간격이 작게 고정될 수 있어
+    // 다음 프레임에 한 번 더 같은 범위를 적용해 폭에 맞게 다시 계산시킨다.
+    window.requestAnimationFrame(() => {
+      if (!chartRef.current) return;
+      const range = chart.timeScale().getVisibleLogicalRange();
+      if (range) chart.timeScale().setVisibleLogicalRange(range);
+    });
+    if (keyRef.current) {
+      window.setTimeout(() => {
+        if (authority) {
+          // 메인 차트가 초기 범위를 잡으면 보조지표들도 그 범위로 맞춘다.
+          const range = chart.timeScale().getVisibleLogicalRange();
+          if (range) {
+            window.dispatchEvent(new CustomEvent(CHART_RANGE_EVENT, {
+              detail: { key: keyRef.current, from: range.from, to: range.to },
+            }));
+          }
+        } else {
+          // 보조지표가 새로 붙으면 메인 차트에 현재 가로 범위를 요청해 즉시 맞춘다.
+          window.dispatchEvent(new CustomEvent(CHART_RANGE_REQUEST_EVENT, { detail: { key: keyRef.current } }));
+        }
+      }, 0);
+    }
+  };
+  const bind = (chart: IChartApi | null) => {
     if (!chart) return () => {};
     const listener = (range: LogicalRange | null) => {
       if (!range || applyingRef.current || !keyRef.current) return;
@@ -269,15 +376,7 @@ function useChartRangeSync(
     chart.timeScale().subscribeVisibleLogicalRangeChange(listener);
     return () => { try { chart.timeScale().unsubscribeVisibleLogicalRangeChange(listener); } catch { /* 이미 제거 */ } };
   };
-}
-
-/** 처음 보여줄 봉 수(visibleBars)를 적용한다. 없으면 전체 맞춤. */
-function applyInitialVisibleRange(chart: IChartApi, count: number, visibleBars?: number): void {
-  if (visibleBars && visibleBars > 0 && count > visibleBars) {
-    chart.timeScale().setVisibleLogicalRange({ from: count - visibleBars, to: count + 1 });
-  } else {
-    chart.timeScale().fitContent();
-  }
+  return { bind, applyInitialRange };
 }
 
 export function PriceChart({
@@ -293,6 +392,7 @@ export function PriceChart({
   timeZone = 'Asia/Seoul',
   pricePrecision,
   visibleBars = 150,
+  livePrice,
 }: {
   candles: Candle[];
   indicators?: IndicatorSeries;
@@ -326,13 +426,15 @@ export function PriceChart({
    * 캔들이 잘려 보인다. 최근 N봉만 보여주고 과거는 끌어서 본다(0 이하면 전체 맞춤).
    */
   visibleBars?: number;
+  /** 코인 공개 웹소켓 실시간 가격 — 들어오면 마지막 봉의 고가·저가·종가만 갱신한다(닫힌 봉은 건드리지 않는다). */
+  livePrice?: number | null;
 }) {  const ref = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ChartSeriesRefs | null>(null);
   const resetKeyRef = useRef<string | null>(null);
   const prevCountRef = useRef(0);
   const priceLineRefs = useRef<IPriceLine[]>([]);
-  const bindRangeSync = useChartRangeSync(chartRef, resetKey);
+  const rangeSync = useChartRangeSync(chartRef, resetKey, true);
   useResize(ref, chartRef);
   const markerSignature = (markers ?? [])
     .map((m) => `${m.time}:${m.position}:${m.color}:${m.shape}:${m.text ?? ''}`)
@@ -355,17 +457,17 @@ export function PriceChart({
       ...(dark ? {
         layout: { background: { type: ColorType.Solid, color: '#0b1018' }, textColor: 'rgba(203,213,225,0.72)', fontSize: 11, attributionLogo: false },
         grid: { vertLines: { color: 'rgba(148,163,184,0.10)' }, horzLines: { color: 'rgba(148,163,184,0.10)' } },
-        rightPriceScale: { borderColor: 'rgba(148,163,184,0.22)', autoScale: true, scaleMargins: { top: 0.1, bottom: 0.2 } },
+        rightPriceScale: { borderColor: 'rgba(148,163,184,0.22)', autoScale: true, scaleMargins: { top: 0.1, bottom: 0.2 }, minimumWidth: INDICATOR_AXIS_MIN_WIDTH },
         timeScale: { borderColor: 'rgba(148,163,184,0.22)', timeVisible: true, secondsVisible: false },
       } : {}),
       width: el.clientWidth,
       height,
-      rightPriceScale: { borderColor: dark ? 'rgba(148,163,184,0.22)' : GRID, autoScale: true, scaleMargins: { top: 0.1, bottom: 0.2 } },
+      rightPriceScale: { borderColor: dark ? 'rgba(148,163,184,0.22)' : GRID, autoScale: true, scaleMargins: { top: 0.1, bottom: 0.2 }, minimumWidth: INDICATOR_AXIS_MIN_WIDTH },
       ...horizontalOnlyInteraction(),
     });
     chartRef.current = chart;
     const detachHorizontalZoom = attachHorizontalZoom(chart, el);
-    const unbindRangeSync = bindRangeSync(chart);
+    const unbindRangeSync = rangeSync.bind(chart);
 
     const candleSeries = chart.addCandlestickSeries({
       upColor: UP,
@@ -380,7 +482,8 @@ export function PriceChart({
       lastValueVisible: false,
     });
     const volSeries = chart.addHistogramSeries({ priceScaleId: 'vol', priceFormat: { type: 'volume' } });
-    volSeries.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+    // 거래량은 캔들 아래 영역을 넓게 쓰고 색을 진하게 해 한눈에 보이게 한다.
+    volSeries.priceScale().applyOptions({ scaleMargins: { top: 0.75, bottom: 0 } });
 
     const mas: ChartSeriesRefs['mas'] = {};
     for (const { period, color } of MA_CONFIG) {
@@ -412,19 +515,7 @@ export function PriceChart({
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
-    chart.applyOptions({
-      localization: {
-        locale: 'ko-KR',
-        timeFormatter: (time: Time) => marketClock(time, timeZone),
-      },
-      timeScale: {
-        tickMarkFormatter: (time: Time, tickMarkType: number) => (
-          tickMarkType === 3 || tickMarkType === 4
-            ? marketClock(time, timeZone)
-            : marketDay(time, timeZone)
-        ),
-      },
-    });
+    applyMarketTimeZone(chart, timeZone);
   }, [timeZone]);
 
   // 가격축 소수 자릿수 — 원화는 정수, 달러는 2자리, 코인은 통화 단위에 맞춘다.
@@ -439,6 +530,23 @@ export function PriceChart({
       },
     });
   }, [pricePrecision]);
+
+  // 실시간 가격(코인 공개 웹소켓)은 마지막 봉만 갱신한다 — 오늘 봉이 아니면(닫힌 봉이면) 건드리지 않는다.
+  useEffect(() => {
+    const series = seriesRef.current;
+    if (!series || livePrice == null || !Number.isFinite(livePrice) || livePrice <= 0) return;
+    const last = candles[candles.length - 1];
+    if (!last || last.time == null) return;
+    try {
+      series.candle.update({
+        time: last.time as Time,
+        open: last.open,
+        high: Math.max(last.high, livePrice),
+        low: Math.min(last.low, livePrice),
+        close: livePrice,
+      });
+    } catch { /* 차트가 이미 교체됨 */ }
+  }, [livePrice, candles]);
 
   useEffect(() => {
     const series = seriesRef.current;
@@ -459,7 +567,7 @@ export function PriceChart({
       ? candles.map((c): HistogramData => ({
           time: c.time as Time,
           value: c.volume,
-          color: c.close >= c.open ? 'rgba(34,197,94,0.4)' : 'rgba(239,68,68,0.4)',
+          color: c.close >= c.open ? 'rgba(22,163,74,0.8)' : 'rgba(220,38,38,0.8)',
         }))
       : []);
     series.volume.applyOptions({ visible: showVolume });
@@ -502,7 +610,7 @@ export function PriceChart({
     prevCountRef.current = candles.length;
     if (resetKeyRef.current !== key || firstData) {
       resetKeyRef.current = key;
-      applyInitialVisibleRange(chart, candles.length, visibleBars);
+      rangeSync.applyInitialRange(chart, candles.length, visibleBars);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [candles, visibleMas, bollinger, showVolume, resetKey, markerSignature]);
@@ -535,8 +643,25 @@ export function PriceChart({
       try { series.candle.removePriceLine(line); } catch { /* 차트가 이미 교체됨 */ }
     }
     priceLineRefs.current = [];
-    for (const spec of priceLines ?? []) {
+    // 같은 가격의 선은 하나만 그리고, 가격축 라벨이 서로 겹칠 만큼 가까운 선은
+    // 라벨을 숨긴다(선은 그대로 그려진다 → 현재가·평단·손절/목표 라벨 겹침 방지).
+    const tick = pricePrecision != null ? 10 ** -pricePrecision : 0;
+    const drawnPrices: number[] = [];
+    const labelledPrices: number[] = [];
+    // 현재가 선을 먼저 그려 라벨 우선권을 준다 — 평단선과 가까워도 현재가 라벨이 사라지지 않게.
+    const ordered = [...(priceLines ?? [])].sort((a, b) => Number(b.title === '현재가') - Number(a.title === '현재가'));
+    for (const spec of ordered) {
       if (!Number.isFinite(spec.price) || spec.price <= 0) continue;
+      // 같은 가격으로 볼 수 있는 범위는 아주 좁게(사실상 동일 가격)만으로 줄인다.
+      const sameTol = Math.max(tick, spec.price * 0.00002, 1e-9);
+      if (drawnPrices.some((price) => Math.abs(price - spec.price) < sameTol)) continue;
+      drawnPrices.push(spec.price);
+      const isCurrent = spec.title === '현재가';
+      // 라벨 겹침 방지 범위도 0.3%로 좁혀 평단·손절선이 조금 가까워도 라벨이 유지되게 한다.
+      const labelTol = Math.max(tick * 3, spec.price * 0.003, 1e-9);
+      const showLabel = spec.axisLabelVisible !== false
+        && (isCurrent || !labelledPrices.some((price) => Math.abs(price - spec.price) < labelTol));
+      if (showLabel) labelledPrices.push(spec.price);
       const lineStyle = spec.style === 'solid'
         ? LineStyle.Solid
         : spec.style === 'dotted' ? LineStyle.Dotted : LineStyle.Dashed;
@@ -545,8 +670,9 @@ export function PriceChart({
         color: spec.color,
         lineWidth: 1,
         lineStyle,
-        axisLabelVisible: true,
-        title: spec.title,
+        axisLabelVisible: showLabel,
+        // 라벨이 숨겨진 선은 제목도 그리지 않는다(차트 위 글씨 겹침 방지).
+        title: showLabel ? spec.title : '',
       }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -590,12 +716,14 @@ export function RsiChart({
   height = 64,
   resetKey,
   visibleBars,
+  timeZone = 'Asia/Seoul',
 }: {
   candles: Candle[];
   rsi: (number | null)[];
   height?: number;
   resetKey?: string;
   visibleBars?: number;
+  timeZone?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -603,12 +731,17 @@ export function RsiChart({
   const levelRef = useRef<Array<ReturnType<IChartApi['addLineSeries']>>>([]);
   const resetKeyRef = useRef<string | null>(null);
   const prevCountRef = useRef(0);
-  const bindRangeSync = useChartRangeSync(chartRef, resetKey);
+  const rangeSync = useChartRangeSync(chartRef, resetKey, false);
   useResize(ref, chartRef);
 
   useEffect(() => {
     chartRef.current?.applyOptions({ height });
   }, [height]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (chart) applyMarketTimeZone(chart, timeZone);
+  }, [timeZone]);
 
   // 차트는 마운트 시 한 번만 만들고, 데이터가 갱신돼도 확대 위치를 유지한다.
   useEffect(() => {
@@ -622,8 +755,9 @@ export function RsiChart({
       rightPriceScale: { borderColor: GRID, scaleMargins: { top: 0.1, bottom: 0.1 }, minimumWidth: INDICATOR_AXIS_MIN_WIDTH },
     });
     chartRef.current = chart;
+    applyMarketTimeZone(chart, timeZone);
     const detach = attachHorizontalZoom(chart, el);
-    const unbindRangeSync = bindRangeSync(chart);
+    const unbindRangeSync = rangeSync.bind(chart);
     seriesRef.current = chart.addLineSeries({
       color: '#3b82f6',
       lineWidth: 1,
@@ -670,7 +804,7 @@ export function RsiChart({
     prevCountRef.current = candles.length;
     if (resetKeyRef.current !== key || firstData) {
       resetKeyRef.current = key;
-      applyInitialVisibleRange(chart, candles.length, visibleBars);
+      rangeSync.applyInitialRange(chart, candles.length, visibleBars);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [candles, rsi, resetKey]);
@@ -684,24 +818,31 @@ export function ObvChart({
   height = 64,
   resetKey,
   visibleBars,
+  timeZone = 'Asia/Seoul',
 }: {
   candles: Candle[];
   obv: (number | null)[];
   height?: number;
   resetKey?: string;
   visibleBars?: number;
+  timeZone?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ReturnType<IChartApi['addLineSeries']> | null>(null);
   const resetKeyRef = useRef<string | null>(null);
   const prevCountRef = useRef(0);
-  const bindRangeSync = useChartRangeSync(chartRef, resetKey);
+  const rangeSync = useChartRangeSync(chartRef, resetKey, false);
   useResize(ref, chartRef);
 
   useEffect(() => {
     chartRef.current?.applyOptions({ height });
   }, [height]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (chart) applyMarketTimeZone(chart, timeZone);
+  }, [timeZone]);
 
   useEffect(() => {
     const el = ref.current;
@@ -715,8 +856,9 @@ export function ObvChart({
       timeScale: { borderColor: GRID, timeVisible: true, secondsVisible: false },
     });
     chartRef.current = chart;
+    applyMarketTimeZone(chart, timeZone);
     const detach = attachHorizontalZoom(chart, el);
-    const unbindRangeSync = bindRangeSync(chart);
+    const unbindRangeSync = rangeSync.bind(chart);
     // OBV 는 값이 커서 기본 표기면 축 칸이 잘린다 — 소수 2자리 + K/M/B 단위로 줄여 표시한다.
     seriesRef.current = chart.addLineSeries({
       color: '#8b5cf6',
@@ -746,7 +888,7 @@ export function ObvChart({
     prevCountRef.current = candles.length;
     if (resetKeyRef.current !== key || firstData) {
       resetKeyRef.current = key;
-      applyInitialVisibleRange(chart, candles.length, visibleBars);
+      rangeSync.applyInitialRange(chart, candles.length, visibleBars);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [candles, obv, resetKey]);
@@ -760,12 +902,14 @@ export function MacdChart({
   height = 64,
   resetKey,
   visibleBars,
+  timeZone = 'Asia/Seoul',
 }: {
   candles: Candle[];
   macd: { macd: (number | null)[]; signal: (number | null)[]; hist: (number | null)[] };
   height?: number;
   resetKey?: string;
   visibleBars?: number;
+  timeZone?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -774,12 +918,17 @@ export function MacdChart({
   const signalRef = useRef<ReturnType<IChartApi['addLineSeries']> | null>(null);
   const resetKeyRef = useRef<string | null>(null);
   const prevCountRef = useRef(0);
-  const bindRangeSync = useChartRangeSync(chartRef, resetKey);
+  const rangeSync = useChartRangeSync(chartRef, resetKey, false);
   useResize(ref, chartRef);
 
   useEffect(() => {
     chartRef.current?.applyOptions({ height });
   }, [height]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (chart) applyMarketTimeZone(chart, timeZone);
+  }, [timeZone]);
 
   useEffect(() => {
     const el = ref.current;
@@ -789,11 +938,13 @@ export function MacdChart({
       ...horizontalOnlyInteraction(),
       width: el.clientWidth,
       height,
-      rightPriceScale: { borderColor: GRID, scaleMargins: { top: 0.1, bottom: 0.1 }, minimumWidth: INDICATOR_AXIS_MIN_WIDTH },
+      // MACD 는 히스토그램+두 선이 0 위아래로 움직여 위아래 여백이 부족하면 꼭짓점이 잘린다.
+      rightPriceScale: { borderColor: GRID, scaleMargins: { top: 0.22, bottom: 0.22 }, minimumWidth: INDICATOR_AXIS_MIN_WIDTH },
     });
     chartRef.current = chart;
+    applyMarketTimeZone(chart, timeZone);
     const detach = attachHorizontalZoom(chart, el);
-    const unbindRangeSync = bindRangeSync(chart);
+    const unbindRangeSync = rangeSync.bind(chart);
     const priceFormat = { type: 'price' as const, precision: 2, minMove: 0.01 };
     histRef.current = chart.addHistogramSeries({ priceLineVisible: false, priceFormat });
     macdRef.current = chart.addLineSeries({ color: '#3b82f6', lineWidth: 1, priceLineVisible: false, lastValueVisible: false, priceFormat });
@@ -846,10 +997,87 @@ export function MacdChart({
     prevCountRef.current = candles.length;
     if (resetKeyRef.current !== key || firstData) {
       resetKeyRef.current = key;
-      applyInitialVisibleRange(chart, candles.length, visibleBars);
+      rangeSync.applyInitialRange(chart, candles.length, visibleBars);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [candles, macd, resetKey]);
 
   return <div ref={ref} className="w-full" data-testid="macd-chart" style={{ height }} />;
+}
+
+export type OiHistoryPoint = { time: number; openInterest: number; price?: number | null };
+
+/**
+ * 선물 미결제약정(OI) 추이 — 보조지표 패널.
+ * 비트겟 공개 스냅샷에서 2분 간격으로 모은 OI 표본을 선+면으로 그린다.
+ * 값이 2개 미만이면 호출부에서 안내 문구를 보여준다.
+ */
+export function OiChart({
+  points,
+  height = 92,
+  timeZone = 'Asia/Seoul',
+}: {
+  points: OiHistoryPoint[];
+  height?: number;
+  timeZone?: string;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const chartRef = useRef<IChartApi | null>(null);
+  const seriesRef = useRef<ReturnType<IChartApi['addAreaSeries']> | null>(null);
+  useResize(ref, chartRef);
+
+  useEffect(() => {
+    chartRef.current?.applyOptions({ height });
+  }, [height]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (chart) applyMarketTimeZone(chart, timeZone);
+  }, [timeZone]);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const chart = createChart(el, {
+      ...baseOptions,
+      ...horizontalOnlyInteraction(),
+      width: el.clientWidth,
+      height,
+      rightPriceScale: { borderColor: GRID, scaleMargins: { top: 0.12, bottom: 0.12 }, minimumWidth: INDICATOR_AXIS_MIN_WIDTH },
+      timeScale: { borderColor: GRID, timeVisible: true, secondsVisible: false, rightOffset: 0 },
+    });
+    chartRef.current = chart;
+    applyMarketTimeZone(chart, timeZone);
+    const detach = attachHorizontalZoom(chart, el);
+    seriesRef.current = chart.addAreaSeries({
+      lineColor: '#d97706',
+      topColor: 'rgba(217,119,6,0.28)',
+      bottomColor: 'rgba(217,119,6,0.02)',
+      lineWidth: 1,
+      priceLineVisible: false,
+      priceFormat: { type: 'price', precision: 2, minMove: 0.01 },
+    });
+    return () => {
+      detach();
+      chart.remove();
+      chartRef.current = null;
+      seriesRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const series = seriesRef.current;
+    const chart = chartRef.current;
+    if (!series || !chart) return;
+    const sorted = points
+      .filter((point) => Number.isFinite(point.time) && Number.isFinite(point.openInterest) && point.openInterest > 0)
+      .map((point) => ({ time: Math.floor(point.time / 1000) as Time, value: point.openInterest }))
+      .sort((a, b) => (a.time as number) - (b.time as number));
+    const dedup = sorted.filter((point, index) => index === 0 || point.time !== sorted[index - 1].time);
+    series.setData(dedup);
+    if (dedup.length > 0) chart.timeScale().fitContent();
+  }, [points]);
+
+  return <div ref={ref} className="w-full" data-testid="oi-chart" style={{ height }} />;
 }

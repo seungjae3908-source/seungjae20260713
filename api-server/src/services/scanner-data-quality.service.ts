@@ -40,6 +40,13 @@ export interface ScannerDataQualityResult {
   state: ScannerDataQualityState;
   score: number;
   strongSignalAllowed: boolean;
+  /**
+   * 마지막 완료봉 기준으로 진입·손절·목표(가격 계획)를 계산해도 되는지.
+   * 장 마감으로 인한 최신성 경고(STALE_TIMESTAMP, 최근 휴장 세션)만 있는 경우
+   * 강신호 자격은 막되 가격 계획은 허용한다. 그렇지 않으면 국내주식은 장 마감 후
+   * 모든 스캔에서 목표가가 비어 TARGET_UNVERIFIED 로 후보가 사라진다.
+   */
+  planAllowed: boolean;
   issues: ScannerDataQualityIssue[];
   observedCandleCount: number;
   expectedIntervalMs: number | null;
@@ -349,11 +356,24 @@ export function evaluateScannerDataQuality(input: ScannerDataQualityInput): Scan
       ? 'DEGRADED'
       : 'TRUSTED';
   const freshnessRestricted = issues.some((issue) => issue.code === 'STALE_TIMESTAMP' || issue.code === 'MARKET_CLOSED');
+  // 세션 종료로 설명되는 최신성 경고(+ 데이터 공백 경고)만 존재하는지. 이때는 다음 거래 세션이
+  // 아직 열리지 않아 새 봉이 없는 정상 상태이므로 '강신호'만 막고 계획 계산은 허용한다.
+  // 상위 시간봉(60m) 맥락에서 공급자 한 봉 누락(경고, 차단 아님)이 있더라도 세션 종료 경고와
+  // 겹치면 계획이 통째로 비워지던 문제(US 1D TARGET_UNVERIFIED)를 막는다. 점수 80 이상 조건은 유지.
+  const closedSessionStaleOnly = state !== 'DATA_UNTRUSTED'
+    && input.sessionAware === true
+    && issues.some((issue) => issue.code === 'STALE_TIMESTAMP' && issue.severity === 'warning')
+    && issues.every((issue) => issue.severity === 'warning'
+      && (issue.code === 'STALE_TIMESTAMP' || issue.code === 'MISSING_CANDLE'))
+    && lastTimestamp != null
+    && Number.isFinite(Date.parse(lastTimestamp))
+    && now - Date.parse(lastTimestamp) <= SESSION_AWARE_RECENT_STALE_MS;
 
   return {
     state,
     score,
     strongSignalAllowed: state !== 'DATA_UNTRUSTED' && score >= 80 && !freshnessRestricted,
+    planAllowed: state !== 'DATA_UNTRUSTED' && score >= 80 && (!freshnessRestricted || closedSessionStaleOnly),
     issues,
     observedCandleCount: input.candles.length,
     expectedIntervalMs,

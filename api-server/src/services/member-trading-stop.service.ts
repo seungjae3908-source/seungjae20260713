@@ -36,6 +36,10 @@ export type ActiveAutomaticPosition = {
   side: TradingPlan['side'];
   quantity: number;
   entryPrice: number | null;
+  /** 평단가 별칭(차트 평단선·보유 칩 표시용). entryPrice 와 같은 값이다. */
+  averageEntryPrice: number | null;
+  /** 진입 계획 생성 시각 — 보유 칩을 진입 순서대로 정렬하는 데 쓴다. */
+  openedAt: string | null;
   stopPrice: number | null;
   targetPrices: number[];
   leverage: number | null;
@@ -94,6 +98,8 @@ export function activeAutomaticPositions(
       side: plan.side,
       quantity: Number(remaining.toFixed(12)),
       entryPrice: fill.priceQty > 0 ? Number((fill.priceSum / fill.priceQty).toFixed(12)) : null,
+      averageEntryPrice: fill.priceQty > 0 ? Number((fill.priceSum / fill.priceQty).toFixed(12)) : null,
+      openedAt: typeof plan.createdAt === 'string' && plan.createdAt.trim() !== '' ? plan.createdAt : null,
       stopPrice: positive(plan.stopPrice) ? plan.stopPrice : null,
       targetPrices: plan.targetPrices.filter(positive).slice(0, 6),
       leverage: plan.leverage ?? null,

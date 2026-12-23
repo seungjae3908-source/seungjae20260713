@@ -45,6 +45,11 @@ const MARKET_INFORMATION_REQUEST_TIMEOUT_MS = 6_000;
 // still inside that worst case, so keep the scanner transport guard outside it.
 const STOCK_SCANNER_REQUEST_TIMEOUT_MS = 20_000;
 
+// 코인 스캐너 서버 데드라인은 10초지만 호가 프리페치·정밀도 정렬·시장 인텔리전스
+// 후처리까지 합치면 12초를 넘길 수 있다. 브라우저가 먼저 끊어 "로딩 타임아웃"으로
+// 보이지 않도록 서버 예산 밖(25초)에서 기다린다.
+const CRYPTO_SCANNER_REQUEST_TIMEOUT_MS = 25_000;
+
 let pageReadLifecycleController: AbortController | null = null;
 let pageReadLifecycleListenersBound = false;
 
@@ -252,14 +257,19 @@ export async function authorizedFetch(
   const pageReadSignal = method === 'GET' ? pageReadLifecycleSignal() : undefined;
   if (pageReadSignal?.aborted) throw abortReason(pageReadSignal);
 
-  const marketInformationRequest = requestPath(input).startsWith('/api/market-information/');
-  const stockScannerRequest = method === 'GET' && requestPath(input) === '/api/market/scan';
+  const path = requestPath(input);
+  const marketInformationRequest = path.startsWith('/api/market-information/');
+  const stockScannerRequest = method === 'GET' && path === '/api/market/scan';
+  const cryptoScannerRequest = method === 'GET'
+    && (path === '/api/scanner/crypto/spot' || path === '/api/scanner/crypto/futures');
   const timeoutMs = options.timeoutMs === undefined
     ? marketInformationRequest
       ? MARKET_INFORMATION_REQUEST_TIMEOUT_MS
       : stockScannerRequest
         ? STOCK_SCANNER_REQUEST_TIMEOUT_MS
-        : APP_API_REQUEST_TIMEOUT_MS
+        : cryptoScannerRequest
+          ? CRYPTO_SCANNER_REQUEST_TIMEOUT_MS
+          : APP_API_REQUEST_TIMEOUT_MS
     : options.timeoutMs;
   if (timeoutMs !== null && (!Number.isFinite(timeoutMs) || timeoutMs <= 0)) {
     throw new Error(`invalid app API request timeout: ${timeoutMs}`);

@@ -201,6 +201,17 @@ class ScanProviderWorkError extends Error {
   }
 }
 
+// 공급자가 해당 종목의 시세 자체를 제공하지 않는 경우(상장폐지·거래정지·심볼 불일치 등)는
+// 업체 장애(provider_error)가 아니라 데이터 부족(invalid/insufficient)으로 분류한다.
+// 그렇게 하지 않으면 KR 로스터의 무데이터 종목 1개가 페이지를 partial 로 만들어
+// 공개 스캐너 커서가 그 지점에 영구 고착된다(2026-12-21 043220 실측).
+const SYMBOL_NO_DATA_ERROR_PATTERN = /YAHOO_PROVIDER_MARKER_20260711_(?:NO_CLOSE|NO_VALID_PRICE|ZERO_PRICE):/u;
+function isSymbolNoDataError(error: unknown): boolean {
+  const original = error instanceof ScanProviderWorkError ? error.originalError : error;
+  const message = original instanceof Error ? original.message : String(original ?? '');
+  return SYMBOL_NO_DATA_ERROR_PATTERN.test(message);
+}
+
 export class ScanRequestAbortedError extends Error {
   constructor() {
     super('Scanner request aborted');
@@ -764,8 +775,16 @@ export function createBoundedScannerService(dependencies: BoundedScannerDependen
             dependencies.now,
           );
           const [candles, quote, optionalContext] = await Promise.all([
-            providerCall('candles', () => dependencies.getCandles(entry.ticker, timeframe, signal)),
-            providerCall('quote', () => dependencies.getQuote(entry.ticker, signal)),
+            providerCall('candles', () => dependencies.getCandles(entry.ticker, timeframe, signal))
+              .catch((error) => {
+                if (isSymbolNoDataError(error)) return [] as Awaited<ReturnType<BoundedScannerDependencies['getCandles']>>;
+                throw error;
+              }),
+            providerCall('quote', () => dependencies.getQuote(entry.ticker, signal))
+              .catch((error) => {
+                if (isSymbolNoDataError(error)) return null as unknown as Awaited<ReturnType<BoundedScannerDependencies['getQuote']>>;
+                throw error;
+              }),
             optionalContextPromise,
           ]);
           throwIfAborted(signal);

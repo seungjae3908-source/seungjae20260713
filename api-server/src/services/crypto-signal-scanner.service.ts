@@ -1,3 +1,4 @@
+import { computeScannerPlanLevels } from './scanner-price-plan-levels';
 import { markScanActivity } from './scan-activity';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -105,8 +106,48 @@ export interface CryptoTicker {
   ask: number | null;
   fundingRate: number | null;
   openInterest: number | null;
+  /** 호가 최우선 매수/매도 잔량(선물 티커 공개값). 수급 불균형 계산에 쓴다. */
+  bidSize?: number | null;
+  askSize?: number | null;
   timestamp: number | null;
   warning: boolean;
+}
+
+/**
+ * 스프레드와 함께 계산한 호가 수급 불균형(-1..+1, 양수=매수 잔량 우세).
+ * 업비트는 상위 5호가 잔량 합, 비트겟은 티커의 최우선 호가 잔량(bidSz/askSz)을 쓴다.
+ */
+export interface CryptoSpread {
+  bid: number | null;
+  ask: number | null;
+  orderflowImbalance?: number | null;
+}
+
+export function orderflowImbalanceFromSizes(bidSize: number | null | undefined, askSize: number | null | undefined): number | null {
+  if (bidSize == null || askSize == null || !Number.isFinite(bidSize) || !Number.isFinite(askSize)) return null;
+  if (bidSize < 0 || askSize < 0) return null;
+  const total = bidSize + askSize;
+  if (!(total > 0)) return null;
+  return Math.round(((bidSize - askSize) / total) * 1000) / 1000;
+}
+
+/** 업비트 호가 상위 5단계 매수/매도 잔량 합으로 수급 불균형을 계산한다. */
+export function upbitOrderbookImbalance(units: readonly { bid_size?: unknown; ask_size?: unknown }[]): number | null {
+  const top = units.slice(0, 5);
+  if (!top.length) return null;
+  let bid = 0;
+  let ask = 0;
+  let seen = 0;
+  for (const unit of top) {
+    const bidSize = unit.bid_size == null ? null : finite(unit.bid_size);
+    const askSize = unit.ask_size == null ? null : finite(unit.ask_size);
+    if (bidSize == null && askSize == null) continue;
+    bid += bidSize ?? 0;
+    ask += askSize ?? 0;
+    seen += 1;
+  }
+  if (!seen) return null;
+  return orderflowImbalanceFromSizes(bid, ask);
 }
 
 export interface CryptoCandle {
@@ -150,12 +191,12 @@ export interface CryptoScannerProviders {
     market: CryptoMarket,
     ticker: CryptoTicker,
     signal: AbortSignal,
-  ): Promise<{ bid: number | null; ask: number | null }>;
+  ): Promise<CryptoSpread>;
   getSpreads?(
     market: CryptoMarket,
     tickers: CryptoTicker[],
     signal: AbortSignal,
-  ): Promise<Map<string, { bid: number | null; ask: number | null }>>;
+  ): Promise<Map<string, CryptoSpread>>;
   now(): number;
 }
 
@@ -196,6 +237,8 @@ interface UpbitCandleRow {
 interface UpbitOrderbookUnit {
   bid_price?: unknown;
   ask_price?: unknown;
+  bid_size?: unknown;
+  ask_size?: unknown;
 }
 
 interface UpbitOrderbookRow {
@@ -212,6 +255,8 @@ interface BitgetTickerRow {
   usdtVolume?: unknown;
   bidPr?: unknown;
   askPr?: unknown;
+  bidSz?: unknown;
+  askSz?: unknown;
   fundingRate?: unknown;
   holdingAmount?: unknown;
   ts?: unknown;
@@ -297,6 +342,7 @@ async function fetchJson<T>(url: string, signal?: AbortSignal, timeoutMs = ITEM_
         }));
         gate.backoff(backoffMs);
         if (willRetry) {
+          // 응답 본문을 비워 연결을 정리하고, 다음 루프에서 게이트가 백오프만큼 대기한다.
           await response.body?.cancel().catch(() => undefined);
           continue;
         }
@@ -373,7 +419,7 @@ async function loadUpbitKrwMarkets(signal?: AbortSignal) {
 // 수 초를 쓰고 Upbit 호출 예산도 소모한다. 마지막 완료봉 스캔이 반복될 때(예:
 // 4시장 자동 점검 13초 간격) 같은 순위·거래대금을 재사용하도록 짧게 캐시한다.
 // 부분 실패(providerErrorCount>0) 결과는 캐시하지 않는다.
-const SPOT_UNIVERSE_CACHE_TTL_MS = 15_000;
+const SPOT_UNIVERSE_CACHE_TTL_MS = 60_000;
 let spotUniverseCache: { at: number; universe: CryptoUniverse } | null = null;
 
 async function defaultSpotUniverse(signal?: AbortSignal): Promise<CryptoUniverse> {
@@ -432,7 +478,15 @@ async function defaultSpotUniverse(signal?: AbortSignal): Promise<CryptoUniverse
   return universe;
 }
 
+// 선물 유니버스 티커도 스캔마다 다시 받지 않도록 현물과 같은 짧은 캐시를 둔다.
+// 4H 스윙처럼 페이지 전환이 잦은 화면에서 Bitget 티커 호출이 스캔 예산을 잡아먹지 않게 한다.
+const FUTURES_UNIVERSE_CACHE_TTL_MS = 60_000;
+let futuresUniverseCache: { at: number; universe: CryptoUniverse } | null = null;
+
 async function defaultFuturesUniverse(signal?: AbortSignal): Promise<CryptoUniverse> {
+  if (futuresUniverseCache && Date.now() - futuresUniverseCache.at <= FUTURES_UNIVERSE_CACHE_TTL_MS) {
+    return futuresUniverseCache.universe;
+  }
   const payload = await fetchJson<BitgetEnvelope<BitgetTickerRow[]>>(
     `${BITGET_BASE}/api/v2/mix/market/tickers?productType=${BITGET_PRODUCT_TYPE}`,
     signal,
@@ -456,6 +510,8 @@ async function defaultFuturesUniverse(signal?: AbortSignal): Promise<CryptoUnive
       tradingValue: finite(row.usdtVolume) ?? 0,
       bid: finite(row.bidPr),
       ask: finite(row.askPr),
+      bidSize: finite(row.bidSz),
+      askSize: finite(row.askSz),
       fundingRate: finite(row.fundingRate),
       openInterest: finite(row.holdingAmount),
       timestamp,
@@ -467,7 +523,9 @@ async function defaultFuturesUniverse(signal?: AbortSignal): Promise<CryptoUnive
   const rows = [...newest.values()]
     .sort((left, right) => right.tradingValue - left.tradingValue || left.symbol.localeCompare(right.symbol));
   if (!rows.length) throw new CryptoScannerProviderError('BITGET_TICKERS_UNAVAILABLE');
-  return { rows, source: 'bitget-public', providerErrorCount: 0 };
+  const universe: CryptoUniverse = { rows, source: 'bitget-public', providerErrorCount: 0 };
+  futuresUniverseCache = { at: Date.now(), universe };
+  return universe;
 }
 
 // Closed Upbit candles change only when a new bucket closes. A short,
@@ -601,19 +659,36 @@ const defaultProviders: CryptoScannerProviders = {
     return normalizedFutures;
   },
   async getSpread(market, ticker, signal) {
-    if (market === 'futures') return { bid: ticker.bid, ask: ticker.ask };
+    if (market === 'futures') {
+      return {
+        bid: ticker.bid,
+        ask: ticker.ask,
+        orderflowImbalance: orderflowImbalanceFromSizes(ticker.bidSize, ticker.askSize),
+      };
+    }
     const rows = await fetchJson<UpbitOrderbookRow[]>(
       `${UPBIT_BASE}/v1/orderbook?markets=${encodeURIComponent(`KRW-${ticker.symbol}`)}&level=0`,
       signal,
     );
-    const unit = rows[0]?.orderbook_units?.[0];
-    return { bid: finite(unit?.bid_price), ask: finite(unit?.ask_price) };
+    const units = rows[0]?.orderbook_units ?? [];
+    const unit = units[0];
+    return {
+      bid: finite(unit?.bid_price),
+      ask: finite(unit?.ask_price),
+      orderflowImbalance: upbitOrderbookImbalance(units),
+    };
   },
   async getSpreads(market, tickers, signal) {
-    const spreads = new Map<string, { bid: number | null; ask: number | null }>();
+    const spreads = new Map<string, CryptoSpread>();
     if (!tickers.length) return spreads;
     if (market === 'futures') {
-      for (const ticker of tickers) spreads.set(ticker.symbol, { bid: ticker.bid, ask: ticker.ask });
+      for (const ticker of tickers) {
+        spreads.set(ticker.symbol, {
+          bid: ticker.bid,
+          ask: ticker.ask,
+          orderflowImbalance: orderflowImbalanceFromSizes(ticker.bidSize, ticker.askSize),
+        });
+      }
       return spreads;
     }
     const markets = tickers.map((ticker) => `KRW-${ticker.symbol}`).join(',');
@@ -623,8 +698,15 @@ const defaultProviders: CryptoScannerProviders = {
     );
     for (const row of rows) {
       const symbol = text(row.market).replace(/^KRW-/, '');
-      const unit = row.orderbook_units?.[0];
-      if (symbol) spreads.set(symbol, { bid: finite(unit?.bid_price), ask: finite(unit?.ask_price) });
+      const units = row.orderbook_units ?? [];
+      const unit = units[0];
+      if (symbol) {
+        spreads.set(symbol, {
+          bid: finite(unit?.bid_price),
+          ask: finite(unit?.ask_price),
+          orderflowImbalance: upbitOrderbookImbalance(units),
+        });
+      }
     }
     return spreads;
   },
@@ -711,36 +793,28 @@ function pricePlan(
     ? ticker.price >= 1_000 ? 0 : ticker.price >= 1 ? 4 : 8
     : ticker.price >= 1 ? 4 : 8;
   const format = (value: number) => round(Math.max(0, value), digits);
+  // 목표 도달률 개선(2026-12-23): 손절 1.0 ATR(최소 0.8%), 목표1 1.5R·목표2 2.2R 고정.
+  const levels = computeScannerPlanLevels({ price: ticker.price, atr: currentAtr, direction });
+  if (!levels) return empty;
   if (direction === 'LONG') {
-    const stop = Math.min(support - currentAtr * 0.1, ticker.price - Math.max(currentAtr * 1.25, ticker.price * 0.008));
-    const risk = ticker.price - stop;
-    if (!(risk > 0)) return empty;
-    const target1 = Math.max(resistance, ticker.price + risk * 1.5);
     return {
       pricePlan: {
         entryZone: { from: format(Math.max(support, ticker.price - currentAtr * 0.35)), to: format(ticker.price) },
-        invalidation: format(stop),
-        stopLoss: format(stop),
-        targets: [format(target1), format(ticker.price + risk * 2.2)],
-        riskReward: round((target1 - ticker.price) / risk),
+        invalidation: format(levels.stopPrice),
+        stopLoss: format(levels.stopPrice),
+        targets: [format(levels.target1), format(levels.target2)],
+        riskReward: round(levels.rewardRisk),
       },
       volatilityPercent: round(currentAtr / ticker.price * 100),
     };
   }
-  const stop = Math.max(resistance + currentAtr * 0.1, ticker.price + Math.max(currentAtr * 1.25, ticker.price * 0.008));
-  const risk = stop - ticker.price;
-  if (!(risk > 0)) return empty;
-  // SHORT 목표가가 0 이하로 내려가면 0 가격 목표가 남아 가격 단위 정렬이
-  // 실패하고 페이지 전체가 BLOCKED_DATA 가 된다. 목표가는 최소 현재가의 1% 위에 둔다.
-  const targetFloor = ticker.price * 0.01;
-  const target1 = Math.max(targetFloor, Math.min(support, ticker.price - risk * 1.5));
   return {
     pricePlan: {
       entryZone: { from: format(ticker.price), to: format(Math.min(resistance, ticker.price + currentAtr * 0.35)) },
-      invalidation: format(stop),
-      stopLoss: format(stop),
-      targets: [format(target1), format(Math.max(targetFloor, ticker.price - risk * 2.2))],
-      riskReward: round((ticker.price - target1) / risk),
+      invalidation: format(levels.stopPrice),
+      stopLoss: format(levels.stopPrice),
+      targets: [format(levels.target1), format(levels.target2)],
+      riskReward: round(levels.rewardRisk),
     },
     volatilityPercent: round(currentAtr / ticker.price * 100),
   };
@@ -766,7 +840,7 @@ function analyze(
   request: CryptoSignalScanRequest,
   ticker: CryptoTicker,
   candles: CryptoCandle[],
-  spread: { bid: number | null; ask: number | null },
+  spread: CryptoSpread,
   now: number,
 ): ScannerSignalCard | null {
   const closes = candles.map((row) => row.close);
@@ -823,6 +897,22 @@ function analyze(
   if (request.market === 'futures' && ticker.fundingRate != null) {
     if (ticker.fundingRate > 0.0006) { shortScore += 4; shortReasons.push('양(+) 펀딩 과열'); }
     if (ticker.fundingRate < -0.0006) { longScore += 4; longReasons.push('음(-) 펀딩 과열'); }
+  }
+  // 수급(호가 잔량 불균형): 매수 잔량이 두터우면 롱, 매도 잔량이 두터우면 숏 가점. ±0.15 미만은 잡음으로 본다.
+  const orderflow = spread.orderflowImbalance != null && Number.isFinite(spread.orderflowImbalance)
+    ? spread.orderflowImbalance
+    : null;
+  if (orderflow != null) {
+    const buyPct = Math.round(((orderflow + 1) / 2) * 100);
+    if (orderflow >= 0.15) {
+      const points = orderflow >= 0.35 ? 10 : 6;
+      longScore += points;
+      longReasons.push(`호가 매수세 우위 ${buyPct}%(불균형 +${orderflow.toFixed(2)})`);
+    } else if (orderflow <= -0.15) {
+      const points = orderflow <= -0.35 ? 10 : 6;
+      shortScore += points;
+      shortReasons.push(`호가 매도세 우위 ${100 - buyPct}%(불균형 ${orderflow.toFixed(2)})`);
+    }
   }
   longScore = Math.round(clamp(longScore));
   shortScore = Math.round(clamp(shortScore));
@@ -942,6 +1032,16 @@ function analyze(
       reasons: [spreadPercent == null ? '호가 스프레드를 확인하지 못했습니다.' : `스프레드 ${spreadPercent.toFixed(3)}%`],
     },
     {
+      key: 'orderflow',
+      label: '수급·호가 불균형',
+      status: orderflow == null ? 'unverified' : Math.abs(orderflow) >= 0.15 ? 'matched' : 'not_matched',
+      source: request.market === 'spot' ? 'upbit-public-orderbook' : 'bitget-public-ticker',
+      observedAt,
+      reasons: [orderflow == null
+        ? '호가 잔량 불균형을 계산하지 못했습니다.'
+        : `매수 잔량 ${Math.round(((orderflow + 1) / 2) * 100)}% 대 매도 ${100 - Math.round(((orderflow + 1) / 2) * 100)}% (불균형 ${orderflow > 0 ? '+' : ''}${orderflow.toFixed(2)})`],
+    },
+    {
       key: 'risk',
       label: '변동성·추격 위험',
       status: riskScore <= 45 ? 'matched' : 'not_matched',
@@ -1004,6 +1104,7 @@ function analyze(
     volume: ticker.volume,
     tradingValue: ticker.tradingValue,
     spreadPercent: spreadPercent == null ? null : round(spreadPercent, 4),
+    orderflowImbalance: orderflow,
     volatilityPercent: technicalPlan.volatilityPercent,
     matched: evidence.filter((item) => item.status === 'matched').map((item) => item.label),
     notMatched: evidence.filter((item) => item.status === 'not_matched').map((item) => item.label),
@@ -1101,9 +1202,14 @@ export function createCryptoSignalScannerService(
       const strategyMode = request.strategyMode ?? scannerStrategyForTimeframe(request.timeframe);
       const contextTimeframe = scannerContextTimeframe(strategyMode) as CryptoTimeframe;
       const key = cacheKey({ ...request, strategyMode });
+      let universeMs = 0;
+      let spreadMs = 0;
+      let filterMs = 0;
       let universe: CryptoUniverse;
       try {
+        const universeStartedAt = providers.now();
         universe = await providers.getUniverse(request.market, request.signal);
+        universeMs = Math.max(0, providers.now() - universeStartedAt);
       } catch (error) {
         if (request.signal?.aborted) throw error;
         const cached = lastGood.get(key);
@@ -1135,8 +1241,9 @@ export function createCryptoSignalScannerService(
       // One batched orderbook request for the whole page avoids one provider
       // round trip per symbol, which otherwise serializes behind the public
       // request gate and pushes the scan past its deadline.
-      let prefetchedSpreads: Map<string, { bid: number | null; ask: number | null }> | null = null;
+      let prefetchedSpreads: Map<string, CryptoSpread> | null = null;
       if (providers.getSpreads && batch.length > 0) {
+        const spreadStartedAt = providers.now();
         const spreadPrefetch = linkedSignal(request.signal, Math.min(DEADLINE_MS, 2_500));
         try {
           prefetchedSpreads = await providers.getSpreads(request.market, batch, spreadPrefetch.signal);
@@ -1145,9 +1252,12 @@ export function createCryptoSignalScannerService(
           prefetchedSpreads = null;
         } finally {
           spreadPrefetch.clear();
+          spreadMs = Math.max(0, providers.now() - spreadStartedAt);
         }
       }
+      const filterStartedAt = providers.now();
       const learnedNoiseFilter = await loadLearnedSignalFilter(request.market === 'spot' ? 'SPOT' : 'FUTURES').catch(() => null);
+      filterMs = Math.max(0, providers.now() - filterStartedAt);
       // 유니버스·호가 프리페치에 쓴 시간도 전체 9초 예산에 포함한다. 그렇지 않으면
       // 브라우저 12초 타임아웃 직전까지 응답이 밀릴 수 있다(실측 11.9초).
       const prePoolElapsedMs = Math.max(0, providers.now() - startedAt);
@@ -1206,6 +1316,15 @@ export function createCryptoSignalScannerService(
           },
         },
       );
+      const scanElapsedMs = Math.max(0, providers.now() - startedAt);
+      if (scanElapsedMs > 8_000 || work.elapsedMs > 7_000 || work.timedOutCount > 3) {
+        console.log('[crypto-scan] scan-phases', JSON.stringify({
+          market: request.market, timeframe: request.timeframe, batch: batch.length,
+          scanElapsedMs, universeMs, spreadMs, filterMs, poolMs: work.elapsedMs,
+          workDeadlineMs, started: work.startedCount, completed: work.fulfilledCount,
+          rejected: work.rejectedCount, timeout: work.timedOutCount,
+        }));
+      }
       if (request.signal?.aborted || work.aborted) throw request.signal?.reason ?? new Error('CRYPTO_SCAN_ABORTED');
 
       const failures: ScannerFailure[] = work.outcomes
@@ -1255,7 +1374,9 @@ export function createCryptoSignalScannerService(
         if (cached && providers.now() - cached.at <= CACHE_TTL_MS) {
           return staleFallback(cached.response, '모든 종목 분석이 실패해 마지막 정상 결과를 stale 상태로 표시합니다.', providers.now());
         }
-        throw new CryptoScannerProviderError('CRYPTO_BATCH_UNAVAILABLE');
+        // 제한 시간 초과로 한 종목도 못 마친 경우는 502 공급자 장애가 아니라
+        // 분석 보류(REQUEST_TIMEOUT) 응답으로 돌려줘야 화면이 원인을 잘못 안내하지 않는다.
+        if (!timedOut) throw new CryptoScannerProviderError('CRYPTO_BATCH_UNAVAILABLE');
       }
       const hasUntrusted = lifecycle.cards.some((card) => card.dataQuality?.state === 'DATA_UNTRUSTED');
       const response: ScannerResponse = {
@@ -1298,7 +1419,9 @@ export function createCryptoSignalScannerService(
         message: hasUntrusted
           ? 'Data Quality Gate가 신뢰할 수 없는 코인 데이터를 강한 신호에서 제외했습니다.'
           : partial
-            ? `일부 종목은 시장데이터를 받지 못해 ${work.fulfilledCount}/${batch.length}종목의 확인된 결과만 표시합니다.`
+            ? timedOut
+              ? `제한 시간(${Math.round(DEADLINE_MS / 1000)}초) 안에 ${work.fulfilledCount}/${batch.length}종목만 분석을 마쳤습니다${work.timedOutCount > 0 ? ` · ${work.timedOutCount}종목 보류` : ''}. 확인된 후보만 표시합니다.`
+              : `일부 종목은 시장데이터를 받지 못해 ${work.fulfilledCount}/${batch.length}종목의 확인된 결과만 표시합니다.`
             : lifecycle.cards.length
               ? `${work.fulfilledCount}종목 ${strategyMode === 'scalping' ? '단타' : '스윙'} 공개 데이터 분석을 완료했습니다.`
               : '현재 묶음에서 선택 조건을 충족한 결과가 없습니다.',

@@ -8,15 +8,16 @@
  * - 자동매매 설정은 /api/trade-automation/status 의 실제 정책을 읽고 저장한다.
  * - 서버 상태를 못 읽으면 0 이나 '정상'이 아니라 '확인 불가'로 쓴다.
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useQueries, useQuery, type QueryClient } from '@tanstack/react-query';
 import type { TradeAutomationStatus } from '@/components/trade-automation-settings';
 import { AUTO_RUN_STATE_LABELS, resolveAutoRun } from '@/components/auto-trading-run-control';
-import { MacdChart, ObvChart, PriceChart, RsiChart, type PriceLineSpec, type PriceMarkerSpec } from '@/components/charts';
+import { MacdChart, ObvChart, OiChart, PriceChart, RsiChart, type OiHistoryPoint, type PriceLineSpec, type PriceMarkerSpec } from '@/components/charts';
 import { TradingDashboard } from '@/components/pixel/trading-dashboard';
 import { PixelButton, PixelChip, PixelPanel, PixelTabs } from '@/components/pixel/ui';
 import { authorizedFetch } from '@/lib/auth-fetch';
+import { useCryptoLiveQuote, type CryptoLiveMarket } from '@/lib/crypto-live-quote';
 import {
   chartDataStatus,
   chartDataStatusLabel,
@@ -28,7 +29,7 @@ import {
   type ChartDataStatus,
 } from '@/lib/chart-display';
 import { summarizeChartForBoard, type ChartBoardSignal, type ChartBoardSummary } from '@/lib/chart-summary';
-import { aggregateTimeframeVerdict, higherTimeframeVerdict, type TimeframeKey, type TimeframeRow } from '@/lib/timeframe-verdict';
+import { aggregateTimeframeVerdict, applyChartVerdictCalibration, higherTimeframeVerdict, type ChartCalibrationPayload, type TimeframeKey, type TimeframeRow } from '@/lib/timeframe-verdict';
 import {
   DATA_STATUS_TEXT,
   SIGNAL_TEXT,
@@ -58,7 +59,10 @@ import {
   collectRecentMarketEvidence,
   extractFinancialEvidence,
   extractFuturesFlow,
+  extractFuturesPosition,
   extractKrFlow,
+  extractSpotOrderbook,
+  extractSpotTrading,
   type EvidenceBundle,
   type FinancialEvidence,
   type FlowEvidence,
@@ -69,6 +73,7 @@ import {
   fetchUnifiedAssetSuggestions,
   type UnifiedAssetSuggestion,
 } from '@/lib/unified-asset-search';
+import { useAuth } from '@/lib/auth';
 import { PIXEL, PIXEL_MONO, PIXEL_SANS, clockText, wonText, type FloorLine } from '@/lib/pixel-floor';
 import { readStoredSelection, type AnalysisMarket, type AnalysisSelection } from '@/lib/analysis-selection';
 import {
@@ -131,6 +136,14 @@ function serializeMtfFetch<T>(task: () => Promise<T>): Promise<T> {
   mtfFetchQueue = run.then(() => undefined, () => undefined);
   return run;
 }
+// 일봉·월봉은 30초 주기 장기 봉이라 분·시간봉 큐 뒤에 줄 서면 늦게 표시된다(실측 20초).
+// 장기 봉 전용 큐로 분리해 최대 2개 요청만 동시에 나가게 한다(공급자 부하 최소).
+let mtfLongFetchQueue: Promise<unknown> = Promise.resolve();
+function serializeLongMtfFetch<T>(task: () => Promise<T>): Promise<T> {
+  const run = mtfLongFetchQueue.then(task, task);
+  mtfLongFetchQueue = run.then(() => undefined, () => undefined);
+  return run;
+}
 
 type Lane = MarketLane & { symbol: string; name: string };
 
@@ -139,6 +152,12 @@ const LANES: readonly Lane[] = MARKET_LANES.map((lane) => ({
   symbol: lane.defaultSymbol,
   name: lane.defaultName,
 }));
+
+/** 차트 시간봉 길이(초) — 실시간 가격을 지금 만들어지는 마지막 봉에만 반영하는 판단에 쓴다. */
+const CHART_TF_SECONDS: Record<string, number> = {
+  '1m': 60, '3m': 180, '5m': 300, '15m': 900, '30m': 1_800,
+  '1H': 3_600, '4H': 14_400, '1D': 86_400, '1W': 604_800, '1M': 2_592_000,
+};
 
 /** 시장별 기본 종목(삼성전자·Apple·비트코인·BTCUSDT). */
 function defaultSymbols(): Record<LaneId, { symbol: string; name: string }> {
@@ -182,8 +201,25 @@ function loadFloorSelection(): FloorSelection | null {
     const stored = parsed?.symbols ?? {};
     (Object.keys(symbols) as LaneId[]).forEach((id) => {
       const entry = stored[id];
-      const symbol = typeof entry?.symbol === 'string' ? entry.symbol.trim() : '';
+      let symbol = typeof entry?.symbol === 'string' ? entry.symbol.trim() : '';
       if (!symbol) return;
+      if (id === 'FUTURES') {
+        // 잘못 저장된 'USDT'만 남은 심볼은 차트가 영구히 비므로 기본 심볼로 복구한다.
+        const compact = symbol.toUpperCase().replace(/[^A-Z0-9]/g, '');
+        symbol = compact === 'USDT' || compact === 'USDC' || !compact ? symbols[id].symbol : compact;
+        // 선물 칸에는 USDT 마진 심볼만 둔다(다른 시장 심볼이 섞여 저장된 경우 기본값 복구).
+        if (!/^[A-Z0-9]{2,}USDT$/.test(symbol)) symbol = symbols[id].symbol;
+      } else if (id === 'KR') {
+        // 국내주식 칸에는 6자리 종목코드만 둔다(코인 심볼이 섞여 저장돼 코인 차트가 뜨던 문제 방지).
+        const compact = symbol.toUpperCase().replace(/[^A-Z0-9]/g, '');
+        symbol = /^\d{6}$/.test(compact) ? compact : symbols[id].symbol;
+      } else if (id === 'SPOT') {
+        const compact = symbol.toUpperCase().replace(/^KRW-/, '').replace(/[^A-Z0-9]/g, '');
+        symbol = compact && !/USDT$/.test(compact) ? compact : symbols[id].symbol;
+      } else if (id === 'US') {
+        const compact = symbol.toUpperCase().replace(/[^A-Z.]/g, '');
+        symbol = /^[A-Z]{1,5}(\.[A-Z]{1,2})?$/.test(compact) ? compact : symbols[id].symbol;
+      }
       const name = typeof entry?.name === 'string' && entry.name.trim() ? entry.name.trim() : symbols[id].name;
       symbols[id] = { symbol, name };
     });
@@ -216,6 +252,12 @@ function loadSelectionFromUrl(): { laneId: LaneId; symbol: string; timeframe?: U
     const timeframe = (CHART_TIMEFRAMES as readonly string[]).includes(rawTimeframe)
       ? rawTimeframe as UnifiedChartTimeframe
       : undefined;
+    if (laneId === 'FUTURES') {
+      const compact = symbol.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (compact === 'USDT' || compact === 'USDC') {
+        return { laneId, symbol: laneById(laneId).symbol, timeframe };
+      }
+    }
     return { laneId, symbol, timeframe };
   } catch {
     return null;
@@ -240,20 +282,18 @@ const POLICY_MARKETS: readonly { key: MarketKey; label: string }[] = [
 
 const CHART_TIMEFRAMES: readonly UnifiedChartTimeframe[] = ['1m', '5m', '15m', '30m', '1H', '4H', '1D', '1M'];
 
-// 시간봉·보조지표 두 줄이 같은 칸 위치로 정렬되도록 같은 격자 스타일을 쓴다.
-const CHART_CONTROL_GRID_STYLE = {
-  display: 'grid',
-  gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-  gap: 5,
-  maxWidth: 420,
-  width: '100%',
-  margin: '0 auto',
-  padding: '5px 8px',
+// 전체차트 헤더 한 줄에 [닫기/종목] [시간봉] [보조지표]를 나란히 놓는다(차트설정은 팝업).
+const CHART_CONTROL_GROUP_STYLE = {
+  display: 'flex',
+  flexWrap: 'nowrap' as const,
+  alignItems: 'center',
+  gap: 4,
+  flexShrink: 0,
 } as const;
 const CHART_CONTROL_BUTTON_STYLE = {
-  minHeight: 26,
-  width: '100%',
-  padding: '0 4px',
+  minHeight: 24,
+  flexShrink: 0,
+  padding: '0 8px',
   textAlign: 'center' as const,
   fontFamily: PIXEL_SANS,
   fontSize: 11,
@@ -271,6 +311,7 @@ const TIMEFRAME_LABELS: Record<UnifiedChartTimeframe, string> = {
   '1H': '1시간',
   '4H': '4시간',
   '1D': '일봉',
+  '1W': '주봉',
   '1M': '월봉',
 };
 
@@ -322,24 +363,38 @@ function volumeText(value: number | null | undefined): string {
   return value.toLocaleString('ko-KR', { maximumFractionDigits: 2 });
 }
 
-/** 지표 값 표시 — 모르는 값은 0 이 아니라 '—' 로 쓴다. */
-function signedText(value: number | null | undefined, digits = 4): string {
+/** 지표 값 표시 — 모르는 값은 0 이 아니라 '—' 로 쓴다. 소수점은 잘라 정수로 보여준다. */
+function signedText(value: number | null | undefined, digits = 2): string {
   if (value == null || !Number.isFinite(value)) return '—';
+  const abs = Math.abs(value);
   let text: string;
-  if (Math.abs(value) < 1) {
-    // 값이 0으로 반올림돼 '0.0000'으로 보이지 않게, 실제 값이 드러날 때까지 자릿수를 늘린다.
-    let d = Math.max(2, digits);
-    while (d < 8 && Number(value.toFixed(d)) === 0) d += 1;
-    text = value.toFixed(d);
+  if (abs >= 1) {
+    text = String(Math.round(abs));
+  } else if (abs >= 0.01) {
+    text = abs.toFixed(digits).replace(/0+$/u, '').replace(/\.$/u, '');
+  } else if (abs === 0) {
+    text = '0';
   } else {
-    text = value.toFixed(2);
+    // 0.01 미만의 작은 코인 값은 0으로 뭉개지지 않게 유효숫자만 남긴다.
+    text = String(Number(abs.toPrecision(2)));
   }
-  return value > 0 ? `+${text}` : text;
+  return value > 0 ? `+${text}` : value < 0 ? `-${text}` : '0';
+}
+
+/** 보조지표 소수점 정리 — RSI·고시간봉 점수는 정수, 거래량 배수는 소수 1자리. */
+function roundedIndicator(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return '—';
+  return String(Math.round(value));
+}
+
+function scoreText(value: number): string {
+  const fixed = Math.abs(value).toFixed(1).replace(/\.0$/u, '');
+  return `${value >= 0 ? '+' : '-'}${fixed}`;
 }
 
 function ratioText(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) return '—';
-  return `${value.toFixed(2)}배`;
+  return `${Number(value.toFixed(1))}배`;
 }
 
 /**
@@ -430,6 +485,13 @@ function holdingReturnPercent(args: {
 const FLOOR_HOLDING_PROVIDERS = ['upbit', 'bitget', 'kiwoom', 'toss'] as const;
 type SymbolRowLike = { market: string; symbol: string };
 function holdingLaneId(row: SymbolRowLike): LaneId {
+  // 거래 기록의 시장 표기(USDT-FUTURES / KRW / CRYPTO_FUTURES ...)를 4시장으로 정규화한다.
+  // (기존처럼 문자열만 비교하면 USDT-FUTURES 가 KR 로 떨어져 분석실 차트가 잘못된 시장으로 열린다.)
+  const key = laneKeyOfTradingMarket(row.market);
+  if (key === 'crypto_futures') return 'FUTURES';
+  if (key === 'crypto_spot') return 'SPOT';
+  if (key === 'us_stock') return 'US';
+  if (key === 'domestic_stock') return 'KR';
   const market = row.market.toUpperCase();
   if (market === 'UPBIT' || market === 'CRYPTO_SPOT' || market === 'SPOT') return 'SPOT';
   if (market === 'BITGET' || market === 'CRYPTO_FUTURES' || market === 'FUTURES') return 'FUTURES';
@@ -461,17 +523,32 @@ export function prefetchFloorCharts(queryClient: QueryClient): void {
   const restored = loadFloorSelection();
   const symbols = restored?.symbols ?? defaultSymbols();
   const timeframe = restored?.timeframe ?? '1H';
-  const lanes: LaneId[] = ['KR', 'US', 'SPOT', 'FUTURES'];
-  for (const laneId of lanes) {
-    const lane = laneById(laneId);
-    const symbol = symbols[laneId]?.symbol;
-    if (!symbol) continue;
-    void queryClient.prefetchQuery({
-      queryKey: ['unified-chart-data', lane.market, symbol, timeframe],
-      queryFn: ({ signal }) => fetchUnifiedChartData({ market: lane.market, symbol, timeframe, signal }),
-      staleTime: 5_000,
-    });
+  // 대표 지시(2026-12-21): 보는 시장의 차트만 미리 받는다. 4시장을 한꺼번에 받으면
+  // 서버가 바쁠 때 선택한 시장(국내주식) 차트가 늦어지고 코인 차트가 먼저 뜬다.
+  const laneId: LaneId = restored?.laneId ?? 'KR';
+  const lane = laneById(laneId);
+  const symbol = symbols[laneId]?.symbol;
+  if (!symbol) return;
+  void queryClient.prefetchQuery({
+    queryKey: ['unified-chart-data', lane.market, symbol, timeframe],
+    queryFn: ({ signal }) => fetchUnifiedChartData({ market: lane.market, symbol, timeframe, signal }),
+    staleTime: 5_000,
+  });
+}
+
+/** 트레이딩 탭 차트 아래 한 줄 요약 — 계산된 추세·신호·RSI만으로 문장을 만든다(값이 바뀌면 문장도 바뀐다). */
+function tradingBriefLine(timeframeLabel: string, summary: ChartBoardSummary): string {
+  const trendWord = summary.trend === '상승' ? '상승' : summary.trend === '하락' ? '하락' : '횡보';
+  let tail: string;
+  if (summary.trend === '상승') {
+    tail = summary.signal === 'HOLD' ? '추세 유지' : summary.signal === 'WATCH' ? '추세 유지 · 확인 대기' : '추세 흔들림 주의';
+  } else if (summary.trend === '하락') {
+    tail = summary.signal === 'EXIT' ? '추세 지속 · 주의' : summary.signal === 'HOLD' ? '반등 시도' : '반등 확인 필요';
+  } else {
+    tail = summary.signal === 'WATCH' ? '방향성 없음 · 관망' : summary.signal === 'HOLD' ? '박스권 유지' : '약세 전환 주의';
   }
+  const rsi = summary.rsi14 == null ? '' : ` · RSI ${Math.round(summary.rsi14)}`;
+  return `${timeframeLabel} 기준 단기 ${trendWord} ${tail}${rsi}`;
 }
 
 export function TradingConsole({
@@ -499,7 +576,16 @@ export function TradingConsole({
       symbols: { ...base.symbols, [urlSelection.laneId]: { symbol: urlSelection.symbol, name: urlSelection.symbol } },
     };
   })();
+  const auth = useAuth();
+  /** 코인선물 탭은 관리자에게만 보인다(일반 회원은 국내주식·미국주식·코인현물 3칸으로 꽉 채운다). */
+  const visibleLanes = useMemo(
+    () => LANES.filter((item) => auth.isAdmin || item.id !== 'FUTURES'),
+    [auth.isAdmin],
+  );
   const [laneId, setLaneId] = useState<LaneId>(initialSelection.laneId);
+  useEffect(() => {
+    if (!auth.loading && !auth.isAdmin && laneId === 'FUTURES') setLaneId('KR');
+  }, [auth.loading, auth.isAdmin, laneId]);
   const [timeframe, setTimeframe] = useState<UnifiedChartTimeframe>(() => urlSelection?.timeframe ?? restoredSelection?.timeframe ?? '1H');
   // 코인 선물 전용 롱/숏 분석 모드. 다른 시장에서는 항상 롱(기본) 관점으로 본다.
   const [direction, setDirection] = useState<TradeDirection>('long');
@@ -516,6 +602,13 @@ export function TradingConsole({
 
   // 전체 차트 — 예전 화면으로 이동하지 않고, 이 팝업 안에서 차트만 크게 띄운다.
   const [chartExpanded, setChartExpanded] = useState(false);
+  // 차트설정(종목검색·시간봉·보조지표) 팝업 열기/닫기. 차트 영역을 차지하지 않는다.
+  const [chartSettingsOpen, setChartSettingsOpen] = useState(false);
+  // 팝업의 [분석] 버튼 — 정밀분석 실행 결과 한 줄과 강제 AI 해설 갱신 트리거.
+  const [analysisNote, setAnalysisNote] = useState<string | null>(null);
+  const [analysisBusy, setAnalysisBusy] = useState(false);
+  const [analysisNonce, setAnalysisNonce] = useState(0);
+  const forcedAnalysisNonceRef = useRef(0);
   const [viewportHeight, setViewportHeight] = useState(0);
   // 한 화면에 보여줄 봉 수. 0이면 불러온 전체 기간을 맞춤 표시한다.
 
@@ -536,6 +629,21 @@ export function TradingConsole({
       document.body.style.overflow = previousOverflow;
     };
   }, [chartExpanded]);
+
+  // 차트설정 팝업 — ESC·배경 클릭으로 닫고, 열려 있는 동안 배경 스크롤을 잠근다.
+  useEffect(() => {
+    if (!chartSettingsOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { setChartSettingsOpen(false); setSearchOpen(false); }
+    };
+    window.addEventListener('keydown', onKey);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [chartSettingsOpen]);
 
   // 선택이 바뀔 때마다 브라우저에 남긴다 — 시장별 종목이 서로 섞이지 않게.
   useEffect(() => {
@@ -564,7 +672,7 @@ export function TradingConsole({
     // 갱신 주기: 분·시간봉 4초, 일봉 30초. 서버 쪽 캔들 캐시(코인 8초 TTL + 90초 SWR,
     // 주식 디스크 캐시 2분)를 그대로 쓰므로 공급자 호출은 늘지 않는다.
     // 화면의 '갱신' 표시는 실제 응답 시각(dataUpdatedAt)을 그대로 쓴다(최신인 척하지 않는다).
-    refetchInterval: timeframe === '1D' || timeframe === '1M' ? 30_000 : 4_000,
+    refetchInterval: timeframe === '1D' || timeframe === '1W' || timeframe === '1M' ? 60_000 : 8_000,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
     // 서버 재기동·일시적 연결 끊김·느린 모바일 회선에서도 차트가 사라지지 않게
@@ -572,6 +680,23 @@ export function TradingConsole({
     retry: 3,
     retryDelay: (attempt: number) => Math.min(1200 * (attempt + 1), 4000),
   });
+
+  // 차트 학습 보정 — 같은 학습 원장에서 산정한 차트 판정 가중/필터(코인선물 차트에만 적용).
+  const chartCalibrationQuery = useQuery({
+    queryKey: ['floor-chart-learning-calibration'],
+    queryFn: async ({ signal }): Promise<ChartCalibrationPayload> => {
+      const response = await authorizedFetch('/api/grid-auto-trade/learning?limit=1', { cache: 'no-store', signal });
+      if (!response.ok) return null;
+      const data = (await response.json()) as { chartCalibration?: ChartCalibrationPayload } | null;
+      return data?.chartCalibration ?? null;
+    },
+    enabled: market === 'BITGET',
+    staleTime: 5 * 60_000,
+    refetchInterval: 5 * 60_000,
+    refetchIntervalInBackground: false,
+    retry: 1,
+  });
+  const chartCalibration = market === 'BITGET' ? chartCalibrationQuery.data ?? null : null;
 
   const searchQuery = useQuery({
     queryKey: ['floor-market-search', lane.id, searchText],
@@ -596,12 +721,21 @@ export function TradingConsole({
     queryFn: async ({ signal }) => {
       const response = await authorizedFetch('/api/trade-automation/status', { cache: 'no-store', signal });
       if (!response.ok) throw new Error('자동매매 상태를 확인할 수 없습니다.');
-      return await response.json() as TradeAutomationStatus;
+      const payload = await response.json() as (TradeAutomationStatus & { ok?: boolean; status?: string; error?: string });
+      // 서버가 계산 마감 초과(STATUS_DEADLINE_EXCEEDED) 등 껍데기 응답을 돌려주면
+      // '작동중' 버튼이 잠깐 '작동'으로 바뀌었다가 되돌아오던 원인이 된다.
+      // 직전 정상 상태가 있으면 그대로 유지하고(에러로 처리 → react-query가 이전 데이터 보존), 없을 때만 실패로 알린다.
+      if (payload.ok === false || payload.status === 'UNAVAILABLE' || !payload.policy || !payload.autoRun) {
+        throw new Error(payload.error ?? 'AUTOMATION_STATUS_UNAVAILABLE');
+      }
+      return payload as TradeAutomationStatus;
     },
     staleTime: 5_000,
-    refetchInterval: 12_000,
+    refetchInterval: 30_000,
     refetchOnWindowFocus: true,
     retry: 1,
+    // 일시적 실패에도 마지막 정상 상태를 지운다면 버튼이 '작동'으로 보인다 — 화면에는 유지한다.
+    gcTime: 10 * 60_000,
   });
 
   /**
@@ -616,15 +750,30 @@ export function TradingConsole({
       return await response.json() as {
         items?: Array<{
           planId: string; exchange: string; market: string; symbol: string; side: string;
-          quantity: number; entryPrice: number | null; stopPrice: number | null;
+          quantity: number; entryPrice: number | null; averageEntryPrice?: number | null;
+          stopPrice: number | null; openedAt?: string | null;
           targetPrices: number[]; leverage: number | null;
         }>;
       };
     },
     staleTime: 5_000,
-    refetchInterval: 12_000,
+    refetchInterval: 30_000,
     refetchOnWindowFocus: true,
     retry: 1,
+  });
+
+  /**
+   * 거미줄 엔진 상태(거래소 실제 계좌·포지션 포함) — 차트 보유 칩·평단선·자동 전환에 쓴다.
+   * 자식 패널(FuturesGridPositions)과 같은 queryKey 로 캐시를 공유한다.
+   */
+  const gridStatusQuery = useQuery({
+    queryKey: ['futures-web-grid', 'status'],
+    queryFn: fetchGridStatus,
+    staleTime: 3_000,
+    refetchInterval: 12_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
+    retry: false,
   });
 
   // 트레이딩 탭 전용: 자동매매에 등록된 종목(승인 대기 계획 + 자동 보유)만 보여준다.
@@ -656,30 +805,7 @@ export function TradingConsole({
     }
     return [...map.values()];
   }, [activePositionsQuery.data, approvalQueueQuery.data]);
-
-  // 트레이딩 탭: 자동매매가 실제로 진입(보유·승인 대기)한 종목의 차트를 자동으로 띄운다.
-  // 사용자가 직접 다른 종목을 고른 뒤에는 다시 덮어쓰지 않고, 새 진입 종목이 생기면 그때 맞춘다.
-  const tradingAutoKeyRef = useRef('');
-  useEffect(() => {
-    if (variant !== 'trading' || tradingRuleSymbols.length === 0) return;
-    const key = tradingRuleSymbols
-      .map((row) => `${holdingLaneId(row)}:${holdingSymbolKey(holdingLaneSymbol(row))}`)
-      .join('|');
-    const isCurrent = tradingRuleSymbols.some((row) => holdingLaneId(row) === laneId
-      && holdingSymbolKey(holdingLaneSymbol(row)) === holdingSymbolKey(currentSymbol.symbol));
-    if (isCurrent) {
-      tradingAutoKeyRef.current = key;
-      return;
-    }
-    if (tradingAutoKeyRef.current === key) return;
-    tradingAutoKeyRef.current = key;
-    const first = tradingRuleSymbols[0];
-    const nextLane = holdingLaneId(first);
-    const nextSymbol = holdingLaneSymbol(first);
-    setLaneId(nextLane);
-    setSymbols((prev) => ({ ...prev, [nextLane]: { symbol: nextSymbol, name: nextSymbol } }));
-    setSymbolInput(nextSymbol);
-  }, [variant, tradingRuleSymbols, laneId, currentSymbol.symbol]);
+  void tradingRuleSymbols;
 
   // 분석실 전용: 계좌에 연결된 내 보유종목 전체(평단가 포함, 읽기 전용).
   // 공급자 4곳을 각각 따로 읽는다 — 느린 공급자(비트겟·키움 등)를 기다리느라 빠른 곳
@@ -795,6 +921,60 @@ export function TradingConsole({
       return await response.json();
     },
   });
+  // 코인선물: OI·펀딩비·베이시스(스냅샷) — 롱·숏 비중(/flow)과 함께 선물 수급으로 보여준다.
+  const futuresSnapshotQuery = useQuery({
+    queryKey: ['floor-futures-snapshot', currentSymbol.symbol],
+    enabled: variant === 'office' && market === 'BITGET' && currentSymbol.symbol.length > 0,
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
+    retry: 1,
+    queryFn: async (): Promise<unknown> => {
+      const response = await authorizedFetch(`/api/crypto/futures/${encodeURIComponent(currentSymbol.symbol)}/snapshot`, { cache: 'no-store' });
+      if (!response.ok) throw new Error('FUTURES_SNAPSHOT_UNAVAILABLE');
+      return await response.json();
+    },
+  });
+  // 코인선물: OI 추이 그래프용 이력(2분 간격, 서버가 3일 보관).
+  const oiHistoryQuery = useQuery({
+    queryKey: ['floor-futures-oi-history', currentSymbol.symbol],
+    enabled: market === 'BITGET' && currentSymbol.symbol.length > 0,
+    staleTime: 60_000,
+    refetchInterval: 120_000,
+    refetchOnWindowFocus: true,
+    retry: 1,
+    queryFn: async (): Promise<{ data?: { points?: OiHistoryPoint[] } } | null> => {
+      const response = await authorizedFetch(`/api/crypto/futures/${encodeURIComponent(currentSymbol.symbol)}/oi-history?hours=72`, { cache: 'no-store' });
+      if (!response.ok) return null;
+      return await response.json() as { data?: { points?: OiHistoryPoint[] } };
+    },
+  });
+  const oiHistoryPoints = useMemo<OiHistoryPoint[]>(() => {
+    if (market !== 'BITGET') return [];
+    const points = oiHistoryQuery.data?.data?.points;
+    return Array.isArray(points) ? points : [];
+  }, [market, oiHistoryQuery.data]);
+  // 코인현물: 24h 거래대금(티커) + 호가 잔량 비중(오더북) — 현물에 맞는 수급 근거.
+  const spotFlowQuery = useQuery({
+    queryKey: ['floor-spot-flow', currentSymbol.symbol],
+    enabled: variant === 'office' && market === 'UPBIT' && currentSymbol.symbol.length > 0,
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
+    retry: 1,
+    queryFn: async (): Promise<{ tickers: unknown; orderbook: unknown }> => {
+      const symbol = currentSymbol.symbol.trim().toUpperCase();
+      const spotMarket = symbol.startsWith('KRW-') ? symbol : `KRW-${symbol}`;
+      const [tickersResponse, orderbookResponse] = await Promise.all([
+        authorizedFetch(`/api/crypto/spot/tickers?markets=${encodeURIComponent(spotMarket)}`, { cache: 'no-store' }),
+        authorizedFetch(`/api/crypto/spot/orderbook?symbol=${encodeURIComponent(symbol.replace(/^KRW-/, ''))}`, { cache: 'no-store' }),
+      ]);
+      const tickers = tickersResponse.ok ? await tickersResponse.json() : null;
+      const orderbook = orderbookResponse.ok ? await orderbookResponse.json() : null;
+      if (!tickers && !orderbook) throw new Error('SPOT_FLOW_UNAVAILABLE');
+      return { tickers, orderbook };
+    },
+  });
   const cryptoNewsQuery = useQuery({
     queryKey: ['floor-crypto-news', market, currentSymbol.symbol],
     enabled: coinEvidenceEnabled && currentSymbol.symbol.length > 0,
@@ -830,23 +1010,33 @@ export function TradingConsole({
     () => (stockEvidenceEnabled ? extractFinancialEvidence(stockFinancialsQuery.data, Date.now()) : null),
     [stockEvidenceEnabled, stockFinancialsQuery.data],
   );
-  const flowEvidence = useMemo<FlowEvidence | null>(() => {
-    if (market === 'BITGET') return extractFuturesFlow(futuresFlowQuery.data);
-    if (market === 'KR') return extractKrFlow(krFlowQuery.data);
-    return null;
-  }, [market, futuresFlowQuery.data, krFlowQuery.data]);
+  const flowEvidence = useMemo<FlowEvidence[] | null>(() => {
+    let flows: Array<FlowEvidence | null> = [];
+    if (market === 'BITGET') {
+      flows = [extractFuturesPosition(futuresSnapshotQuery.data), extractFuturesFlow(futuresFlowQuery.data)];
+    } else if (market === 'UPBIT') {
+      flows = [
+        extractSpotTrading(spotFlowQuery.data?.tickers),
+        extractSpotOrderbook(spotFlowQuery.data?.orderbook),
+      ];
+    } else if (market === 'KR') {
+      flows = [extractKrFlow(krFlowQuery.data)];
+    }
+    const present = flows.filter((flow): flow is FlowEvidence => flow != null);
+    return present.length ? present : null;
+  }, [market, futuresSnapshotQuery.data, futuresFlowQuery.data, spotFlowQuery.data, krFlowQuery.data]);
 
   /**
-   * 실시간 현재가 — 봉 마감과 무관하게 5초마다 새로 받는다(4시장 모두).
+   * 실시간 현재가 — 봉 마감과 무관하게 3초마다 새로 받는다(4시장 모두).
    * 차트(봉)는 확정봉 기준이라 늦을 수 있어, '지금 얼마인지'는 시세 API로 따로 보여준다.
    * 값이 오래됐으면(장 마감·공급자 지연) 나이를 그대로 적는다(최신인 척하지 않는다).
    */
   const quoteQuery = useQuery({
     queryKey: ['floor-live-quote', market, currentSymbol.symbol],
     enabled: Boolean(currentSymbol.symbol),
-    staleTime: 2_500,
-    // 현재가 갱신 3초 — 종목 1개 시세만 읽고 서버 캐시도 짧게 두어 '바로바로' 보이게 한다.
-    refetchInterval: 3_000,
+    staleTime: 5_000,
+    // 서버 부하를 줄이려 갱신 주기를 8초로 둔다(시세 1종목, 서버 캐시와 함께).
+    refetchInterval: 8_000,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
     retry: 1,
@@ -894,7 +1084,19 @@ export function TradingConsole({
       return { price, changePercent, updatedAt, ageLabel: quoteAgeLabel(Number.isFinite(stamp) ? stamp : null, false, marketSessionState(market).open === false) };
     },
   });
-  const liveQuote = quoteQuery.data ?? null;
+  // 코인현물·선물은 거래소 공개 웹소켓 시세를 함께 받는다 — 가격은 0.25초 단위로 갱신되고,
+  // 웹소켓 값이 없으면(주식·연결 전·끊김) 기존 REST 시세를 그대로 쓴다.
+  const liveMarket: CryptoLiveMarket | null = market === 'UPBIT' ? 'UPBIT' : market === 'BITGET' ? 'BITGET' : null;
+  const liveStream = useCryptoLiveQuote(liveMarket, currentSymbol.symbol);
+  const restQuote = quoteQuery.data ?? null;
+  const liveQuote = liveStream
+    ? {
+      price: liveStream.price,
+      changePercent: liveStream.changePercent ?? restQuote?.changePercent ?? null,
+      updatedAt: new Date(liveStream.at).toISOString(),
+      ageLabel: '실시간',
+    }
+    : restQuote;
 
   const status = statusQuery.data ?? null;
   const policy = status?.policy ?? null;
@@ -906,42 +1108,143 @@ export function TradingConsole({
     && status?.policy?.automaticEnabled === true
     && !(status?.policy?.emergencyStopped || status?.policy?.newEntriesStopped);
 
-  // 차트 상단 개인화: 현재 로그인 회원의 자동 진입 포지션만 사용한다.
+  // 차트 상단 개인화: 현재 로그인 회원의 자동 진입 포지션(거래소 실보유 포함)을 사용한다.
   const activePositions = activePositionsQuery.data?.items ?? [];
   const symbolKey = (value: string) => value.trim().toUpperCase().replace(/^KRW-/, '').replace(/[^A-Z0-9]/g, '');
+  const gridStatus = gridStatusQuery.data ?? null;
+  // 대시보드 상단 '미실현 손익' 칸 — 거미줄 엔진 실거래 요약값(없으면 null → '—', 0으로 지어내지 않는다).
+  const gridUnrealizedUsdt = gridStatus?.modes?.live?.summary?.unrealizedPnlUsdt ?? null;
+  const gridFxRate = gridStatus?.config?.fxRate ?? null;
+  const gridUnrealizedPnl = {
+    usdt: gridUnrealizedUsdt,
+    krw: gridUnrealizedUsdt != null && gridFxRate != null && Number.isFinite(gridFxRate) && gridFxRate > 0
+      ? gridUnrealizedUsdt * gridFxRate : null,
+  };
+  /**
+   * 차트 보유 목록 = 거래소 실제 보유(거미줄 엔진이 연 자동 포지션, 실평단·실레버리지) + 자동매매 계획 보유.
+   * 보유 칩 순서는 진입 시각(openedAt) 오름차순으로 정렬한다.
+   */
+  const chartActivePositions = useMemo(() => {
+    const rows: Array<{
+      planId: string; market: string; symbol: string; side: string; quantity: number | null;
+      entryPrice: number | null; averageEntryPrice: number | null; stopPrice: number | null;
+      targetPrices: number[]; leverage: number | null; openedAt: string | null;
+    }> = [];
+    const gridLocal = gridStatus?.modes?.live?.positions ?? [];
+    const localBySymbol = new Map(gridLocal.map((row) => [row.symbol.toUpperCase(), row]));
+    // 거미줄 로컬 포지션에는 손절·목표가가 저장되지 않으므로, 자동매매 계획(active-positions)의
+    // 손절·목표가를 같은 종목에 합쳐 TP/SP 선이 실제로 그려지게 한다.
+    const planBySymbol = new Map(
+      activePositions
+        .filter((item) => holdingLaneId({ market: item.market, symbol: item.symbol }) === 'FUTURES')
+        .map((item) => [symbolKey(item.symbol), item]),
+    );
+    const exchange = gridStatus?.liveExchange;
+    if (exchange && exchange.ok) {
+      for (const row of exchange.positions) {
+        const sym = row.symbol.toUpperCase();
+        const local = localBySymbol.get(sym);
+        // 엔진이 기록한 자동 보유만 표시한다(수동·외부 포지션 제외).
+        if (!local) continue;
+        const plan = planBySymbol.get(symbolKey(sym));
+        const planTargets = plan?.targetPrices ?? [];
+        rows.push({
+          planId: `grid:${sym}:${row.side}`, market: 'USDT-FUTURES', symbol: sym, side: row.side,
+          quantity: row.quantity, entryPrice: row.averageEntryPrice, averageEntryPrice: row.averageEntryPrice,
+          stopPrice: local.stopLossPrice ?? plan?.stopPrice ?? null,
+          targetPrices: local.takeProfitPrice != null ? [local.takeProfitPrice] : planTargets,
+          leverage: row.leverage, openedAt: row.openedAt ?? local.openedAt ?? null,
+        });
+      }
+    } else {
+      for (const local of gridLocal) {
+        const sym = local.symbol.toUpperCase();
+        const plan = planBySymbol.get(symbolKey(sym));
+        rows.push({
+          planId: `grid:${local.id}`, market: 'USDT-FUTURES', symbol: sym, side: local.side,
+          quantity: local.quantity, entryPrice: local.averageEntryPrice, averageEntryPrice: local.averageEntryPrice,
+          stopPrice: local.stopLossPrice ?? plan?.stopPrice ?? null,
+          targetPrices: local.takeProfitPrice != null ? [local.takeProfitPrice] : (plan?.targetPrices ?? []),
+          leverage: local.leverage, openedAt: local.openedAt ?? null,
+        });
+      }
+    }
+    for (const item of activePositions) {
+      const laneOfItem = holdingLaneId({ market: item.market, symbol: item.symbol });
+      const dup = rows.some((row) => holdingSymbolKey(row.symbol) === holdingSymbolKey(item.symbol)
+        && holdingLaneId({ market: row.market, symbol: row.symbol }) === laneOfItem);
+      if (dup) continue;
+      rows.push({
+        planId: item.planId, market: item.market, symbol: item.symbol, side: item.side,
+        quantity: item.quantity, entryPrice: item.entryPrice,
+        averageEntryPrice: item.averageEntryPrice ?? item.entryPrice,
+        stopPrice: item.stopPrice, targetPrices: item.targetPrices ?? [],
+        leverage: item.leverage, openedAt: item.openedAt ?? null,
+      });
+    }
+    return rows;
+  }, [activePositions, gridStatus]);
   const chartPosition = useMemo(() => {
     const wanted = symbolKey(currentSymbol.symbol);
     if (!wanted) return null;
-    return activePositions.find((item) => symbolKey(item.symbol) === wanted)
-      ?? activePositions.find((item) => {
+    return chartActivePositions.find((item) => symbolKey(item.symbol) === wanted)
+      ?? chartActivePositions.find((item) => {
         const held = symbolKey(item.symbol);
         return held.length >= 3 && wanted.length >= 3 && (held.startsWith(wanted) || wanted.startsWith(held));
       })
       ?? null;
-  }, [activePositions, currentSymbol.symbol]);
-
-  // 자동매매가 지금 진입해 있는 종목만 모은다(이 탭의 시장).
-  const laneAutoPositions = useMemo(
-    () => activePositions.filter((item) => laneKeyOfTradingMarket(item.market) === lane.policyKey),
-    [activePositions, lane.policyKey],
-  );
+  }, [chartActivePositions, currentSymbol.symbol]);
+  /**
+   * 트레이딩 탭 차트 위 보유종목 칩 목록 — 진입 시각(openedAt) 오름차순으로 순서대로 표시한다.
+   * (거미줄 엔진 실보유 + 자동매매 계획 보유, 해당 시장만.)
+   */
+  const chartHeldRows = useMemo(() => {
+    const rows = laneId === 'FUTURES'
+      ? chartActivePositions
+      : activePositions
+        .filter((item) => holdingLaneId({ market: item.market, symbol: item.symbol }) === laneId)
+        .map((item) => ({
+          planId: item.planId, symbol: item.symbol, side: item.side,
+          stopPrice: item.stopPrice ?? null, targetPrices: item.targetPrices ?? [],
+          openedAt: item.openedAt ?? null,
+        }));
+    return [...rows].sort((a, b) => (Date.parse(a.openedAt ?? '') || Number.MAX_SAFE_INTEGER) - (Date.parse(b.openedAt ?? '') || Number.MAX_SAFE_INTEGER));
+  }, [laneId, chartActivePositions, activePositions]);
 
   /**
-   * 차트 자동 전환: 자동매매가 진입한 종목이 있으면 그 차트로 따라간다.
-   * 같은 종목으로는 한 번만 움직이고, 이후 사용자가 직접 고른 종목을 되돌리지 않는다.
+   * 차트 평단 표시용 보유.
+   * 사무실 탭은 계좌 보유(floorHoldings), 트레이딩 탭은 활성 자동 포지션(active-positions)을 쓴다.
+   * 트레이딩 탭에서 평단선이 안 보이던 문제를 여기서 연결한다.
    */
+  const holdingForChart: FloorHolding | null = currentHolding ?? (chartPosition ? {
+    id: chartPosition.planId,
+    market: chartPosition.market,
+    symbol: chartPosition.symbol,
+    quantity: chartPosition.quantity,
+    averageEntryPrice: chartPosition.averageEntryPrice ?? chartPosition.entryPrice,
+    side: chartPosition.side,
+    leverage: chartPosition.leverage,
+  } : null);
+
+
+  /** 거미줄 엔진이 보유 중인 종목(대시보드 카드에서 전달) — 차트 자동 전환 후보에 합친다. */
+  const [gridHeldSymbols, setGridHeldSymbols] = useState<string[]>([]);
+
+  /** 차트 자동 전환 중복 방지용 마지막 자동 포커스 키. */
   const autoFocusRef = useRef<string | null>(null);
-  useEffect(() => {
-    const focus = laneAutoPositions[0];
-    const wanted = focus?.symbol ? symbolKey(focus.symbol) : '';
-    if (!wanted) return;
-    if (symbolKey(currentSymbol.symbol) === wanted) { autoFocusRef.current = `${laneId}:${wanted}`; return; }
-    const key = `${laneId}:${wanted}`;
-    if (autoFocusRef.current === key) return;
-    autoFocusRef.current = key;
-    setSymbols((prev) => ({ ...prev, [laneId]: { symbol: focus!.symbol, name: focus!.symbol } }));
-    setSymbolInput(focus!.symbol);
-  }, [laneAutoPositions, currentSymbol.symbol, laneId]);
+
+  /** 대시보드·보유 카드에서 종목을 누르면 위 차트를 그 종목으로 바로 전환한다. */
+  const focusFuturesSymbol = useCallback((rawSymbol: string) => {
+    const next = rawSymbol.trim().toUpperCase();
+    if (!next) return;
+    autoFocusRef.current = `FUTURES:${symbolKey(next)}`;
+    setSymbols((prev) => ({ ...prev, FUTURES: { symbol: next, name: next } }));
+    setSymbolInput(next);
+  }, []);
+
+  // 대표 지시(2026-12-19): 자동 전환 제거 — 새로고침해도 마지막으로 보던 종목·시장·시간봉이 그대로 열린다.
+  // (보유 카드·목록에서 종목을 직접 누르면 focusFuturesSymbol 로 전환된다.)
+  void gridHeldSymbols;
 
   const chartPriceLines = useMemo<PriceLineSpec[]>(() => {
     if (!chartPosition) return [];
@@ -988,12 +1291,26 @@ export function TradingConsole({
     [chartQuery.data],
   );
 
+  // 실시간 가격은 '지금 만들어지고 있는 마지막 봉'에만 반영한다(닫힌 봉 숫자를 바꾸지 않는다).
+  const liveChartPrice = useMemo(() => {
+    if (!liveStream || (market !== 'UPBIT' && market !== 'BITGET')) return null;
+    const last = candles[candles.length - 1];
+    if (!last || last.time == null) return null;
+    const barSeconds = CHART_TF_SECONDS[timeframe] ?? 0;
+    if (!barSeconds) return null;
+    const lastSec = typeof last.time === 'number' ? last.time : Math.floor(new Date(last.time).getTime() / 1000);
+    if (!Number.isFinite(lastSec)) return null;
+    const nowSec = Date.now() / 1000;
+    if (nowSec < lastSec || nowSec >= lastSec + barSeconds) return null;
+    return liveStream.price;
+  }, [liveStream, candles, timeframe, market]);
+
   // 코인선물: 거미줄 엔진·수동 주문 체결을 차트 마커로 표시한다(정지 후 재시작 시 서버가 리셋).
   const gridTradesQuery = useQuery({
     queryKey: ['floor-grid-trades', currentSymbol.symbol],
     enabled: laneId === 'FUTURES',
-    staleTime: 3_000,
-    refetchInterval: 6_000,
+    staleTime: 5_000,
+    refetchInterval: 15_000,
     refetchOnWindowFocus: true,
     retry: 1,
     queryFn: async () => {
@@ -1008,24 +1325,36 @@ export function TradingConsole({
       };
     },
   });
-  // 코인선물 차트를 엔진 종목(ETHUSDT 등)에 맞춘다 — 처음 한 번만 바꾸고 사용자가 고른 종목은 유지.
-  const engineSymbolAlignedRef = useRef(false);
-  useEffect(() => {
-    if (variant !== 'trading' || laneId !== 'FUTURES' || engineSymbolAlignedRef.current) return;
-    const engineSymbol = gridTradesQuery.data?.symbol;
-    if (!engineSymbol) return;
-    engineSymbolAlignedRef.current = true;
-    if (symbols.FUTURES.symbol.toUpperCase() !== engineSymbol.toUpperCase()) {
-      setSymbols((prev) => ({ ...prev, FUTURES: { symbol: engineSymbol, name: engineSymbol } }));
-      setSymbolInput(engineSymbol);
-    }
-  }, [variant, laneId, gridTradesQuery.data?.symbol, symbols.FUTURES.symbol]);
+  // 실거래 자동매매 체결(진입/청산) 마커 — 자동매매가 실제로 낸 주문만 서버가 돌려준다.
+  const autoLiveTradesQuery = useQuery({
+    queryKey: ['auto-live-chart-trades'],
+    enabled: laneId === 'FUTURES',
+    staleTime: 5_000,
+    refetchInterval: 20_000,
+    refetchOnWindowFocus: true,
+    retry: 1,
+    queryFn: async () => {
+      const response = await authorizedFetch('/api/trade-automation/chart-trades?limit=100', { cache: 'no-store' });
+      if (!response.ok) throw new Error('자동매매 체결을 불러오지 못했습니다.');
+      return await response.json() as {
+        ok?: boolean;
+        trades?: Array<{
+          id: string; at: string; symbol: string; action: 'entry' | 'exit';
+          side: 'long' | 'short' | null; price: number; quantity: number; leverage: number | null;
+        }>;
+      };
+    },
+  });
+  // 대표 지시(2026-12-19): 새로고침해도 마지막으로 보던 차트(종목·시장·시간봉)가 열리게 한다.
+  // 예전에는 엔진의 최근 체결 종목(XRP 등)으로 차트를 덮어써서 사용자가 보던 종목이 사라졌다.
 
   const chartMarkers = useMemo<PriceMarkerSpec[]>(() => {
+    // 분석실에는 자동매매가 산 마커를 표시하지 않는다(대표 지시 2026-12-19). 트레이딩 탭 전용.
+    if (variant !== 'trading') return [];
     if (laneId !== 'FUTURES' || candles.length === 0) return [];
     const wanted = currentSymbol.symbol.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    // 모의 체결(paper)은 실거래 차트에 섞지 않는다(대표 지시 2026-12-19). 모의매매 기록은 모의 영역에서만 본다.
     const rows = [
-      ...(gridTradesQuery.data?.trades?.paper ?? []),
       ...(gridTradesQuery.data?.trades?.live ?? []),
       ...(gridTradesQuery.data?.trades?.manual ?? []),
     ]
@@ -1062,7 +1391,7 @@ export function TradingConsole({
           position: row.side === 'long' ? 'aboveBar' : 'belowBar',
           color: win === null ? '#64748b' : win ? '#16a34a' : '#dc2626',
           shape: 'circle',
-          text: `${label}청산${pnl == null ? '' : ` ${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)}`}`,
+          text: `${label}청산`,
         });
       } else if (row.action === 'open') {
         markers.push({
@@ -1070,7 +1399,7 @@ export function TradingConsole({
           position: row.side === 'long' ? 'belowBar' : 'aboveBar',
           color: row.side === 'long' ? '#16a34a' : '#dc2626',
           shape: row.side === 'long' ? 'arrowUp' : 'arrowDown',
-          text: `${label}${row.side === 'long' ? '매수' : '매도'}${row.leverage ? ` ${row.leverage}x` : ''}`,
+          text: `${label}${row.side === 'long' ? '매수' : '매도'}`,
         });
       } else {
         markers.push({
@@ -1082,8 +1411,65 @@ export function TradingConsole({
         });
       }
     }
-    return markers;
-  }, [laneId, currentSymbol.symbol, candles, gridTradesQuery.data]);
+    // 실거래 자동매매 체결 마커: 매수/매도만 표시하고 금액·평단은 적지 않는다(대표 지시 2026-12-19).
+    const fmtMarkerPrice = (price: number): string => {
+      if (!Number.isFinite(price)) return '';
+      const digits = price >= 1000 ? 2 : price >= 1 ? 4 : 6;
+      return price.toLocaleString('en-US', { maximumFractionDigits: digits });
+    };
+    const autoRows = (autoLiveTradesQuery.data?.trades ?? [])
+      .filter((row) => String(row.symbol ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '') === wanted)
+      .slice()
+      .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+      .slice(-80);
+    for (const row of autoRows) {
+      const bucket = alignToCandle(Math.floor(Date.parse(row.at) / 1_000));
+      if (bucket == null) continue;
+      if (row.action === 'exit') {
+        markers.push({
+          time: bucket,
+          position: 'aboveBar',
+          color: '#64748b',
+          shape: 'circle',
+          text: '청산',
+        });
+      } else {
+        const long = row.side !== 'short';
+        markers.push({
+          time: bucket,
+          position: long ? 'belowBar' : 'aboveBar',
+          color: long ? '#16a34a' : '#dc2626',
+          shape: long ? 'arrowUp' : 'arrowDown',
+          text: long ? '매수' : '매도',
+        });
+      }
+    }
+    // 중복 마커 제거: 같은 봉에서 그리드 체결과 자동매매 체결이 겹치면
+    // 평단·레버리지가 담긴 자동매매 마커만 남긴다.
+    const autoStart = markers.findIndex((m) => (m.text ?? '').startsWith('자동'));
+    const deduped = autoStart > 0
+      ? markers.slice(0, autoStart).filter((g) => !markers.slice(autoStart).some((a) => {
+        if (a.time !== g.time) return false;
+        const autoExit = a.shape === 'circle';
+        const gridExit = (g.text ?? '').includes('청산');
+        if (autoExit !== gridExit) return false;
+        return autoExit ? true : a.shape === g.shape;
+      })).concat(markers.slice(autoStart))
+      : markers;
+    // 같은 시점·같은 위치의 마커는 문구를 합쳐 라벨이 겹치지 않게 한 줄로 만든다.
+    const mergedBySpot = new Map<string, PriceMarkerSpec>();
+    for (const marker of deduped) {
+      const key = `${marker.time}|${marker.position}`;
+      const prev = mergedBySpot.get(key);
+      if (!prev) {
+        mergedBySpot.set(key, { ...marker });
+        continue;
+      }
+      const texts = `${prev.text ?? ''} · ${marker.text ?? ''}`.split(' · ').map((t) => t.trim()).filter(Boolean);
+      mergedBySpot.set(key, { ...prev, text: Array.from(new Set(texts)).join(' · ') });
+    }
+    return [...mergedBySpot.values()].sort((a, b) => a.time - b.time);
+  }, [laneId, currentSymbol.symbol, candles, gridTradesQuery.data, autoLiveTradesQuery.data]);
   // 정확도 규칙: 지표·판정은 완료 봉까지만 계산한다(진행 봉 repaint 제거).
   const analysisCandles = useMemo(() => closedCandleList(candles), [candles]);
   // 차트가 아직 한 장도 없는데 요청이 실패하면 오류 문구 대신 3초마다 스스로 다시 받는다.
@@ -1150,8 +1536,11 @@ export function TradingConsole({
       market,
       timeframeLabel: TIMEFRAME_LABELS[timeframe],
       direction: effectiveDirection,
+      // 각 시장에 맞는 재무·수급을 실시간분석 항목 뒤에 붙인다(코인은 재무 없음 → 수급만).
+      financials: financialEvidence,
+      flows: flowEvidence,
     });
-  }, [summary, expertIndicators, market, timeframe, effectiveDirection]);
+  }, [summary, expertIndicators, market, timeframe, effectiveDirection, financialEvidence, flowEvidence]);
 
   // --- 타임프레임별 분석(분봉·시간봉·일봉을 각각 따로 계산) -------------------
   // 메인 차트 응답(성공/실패)이 끝난 뒤에만 보조 시간봉을 조회해 첫 차트를 우선한다.
@@ -1220,8 +1609,17 @@ export function TradingConsole({
   });
   const mtf1d = useQuery({
     queryKey: ['floor-mtf', market, currentSymbol.symbol, '1D'],
-    queryFn: async ({ signal }) => { await staggerDelay('1D'); return serializeMtfFetch(() => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '1D', signal, timeoutMs: 12_000, hedge: false })); },
+    queryFn: async ({ signal }) => { await staggerDelay('1D'); return serializeLongMtfFetch(() => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '1D', signal, timeoutMs: 12_000, hedge: false })); },
     enabled: mtfEnabledFor('1D'),
+    staleTime: 25_000,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
+    retry: 1,
+  });
+  const mtf1mo = useQuery({
+    queryKey: ['floor-mtf', market, currentSymbol.symbol, '1M'],
+    queryFn: async ({ signal }) => { await staggerDelay('1M'); return serializeLongMtfFetch(() => fetchUnifiedChartData({ market, symbol: currentSymbol.symbol, timeframe: '1M', signal, timeoutMs: 12_000, hedge: false })); },
+    enabled: mtfEnabledFor('1M'),
     staleTime: 25_000,
     refetchInterval: 30_000,
     refetchOnWindowFocus: true,
@@ -1251,8 +1649,9 @@ export function TradingConsole({
       pick('1H', '1시간봉', mtf1h.data, mtf1h.isError),
       pick('4H', '4시간봉', mtf4h.data, mtf4h.isError),
       pick('1D', '일봉', mtf1d.data, mtf1d.isError),
+      pick('1M', '월봉', mtf1mo.data, mtf1mo.isError),
     ];
-  }, [timeframe, summary, dataStatus, mtf1m.data, mtf1m.isError, mtf5m.data, mtf5m.isError, mtf15m.data, mtf15m.isError, mtf30m.data, mtf30m.isError, mtf1h.data, mtf1h.isError, mtf4h.data, mtf4h.isError, mtf1d.data, mtf1d.isError]);
+  }, [timeframe, summary, dataStatus, mtf1m.data, mtf1m.isError, mtf5m.data, mtf5m.isError, mtf15m.data, mtf15m.isError, mtf30m.data, mtf30m.isError, mtf1h.data, mtf1h.isError, mtf4h.data, mtf4h.isError, mtf1mo.data, mtf1mo.isError, mtf1d.data, mtf1d.isError]);
 
   // --- 차트 지표 토글 -------------------------------------------------------
   // 보조지표는 기본이 꺼짐이다(대표 지시). 누른 것만 계산·표시한다.
@@ -1263,6 +1662,8 @@ export function TradingConsole({
   const [showRsi, setShowRsi] = useState(false);
   const [showMacd, setShowMacd] = useState(false);
   const [showObv, setShowObv] = useState(false);
+  // OI(미결제약정) 추이 — 선물 차트에서 기본으로 보여준다(대표 요청 12/21).
+  const [showOi, setShowOi] = useState(true);
   const [showSupportResistance, setShowSupportResistance] = useState(false);
   const [showTpSp, setShowTpSp] = useState(true);
   // 볼린저·RSI·MACD·OBV 는 같은 캔들 지표 계산 결과를 공유한다(요청한 보조지표가
@@ -1303,18 +1704,11 @@ export function TradingConsole({
   );
   const chartLinesWithLevels = useMemo<PriceLineSpec[]>(() => {
     const lines: PriceLineSpec[] = [];
-    // 현재가 실선 — 차트 위에서 지금 가격 위치를 바로 볼 수 있게(대표 지시).
-    const currentPriceForLine = liveQuote?.price
-      ?? chartQuery.data?.normalization.candles.at(-1)?.close
-      ?? null;
-    if (typeof currentPriceForLine === 'number' && Number.isFinite(currentPriceForLine) && currentPriceForLine > 0) {
-      lines.push({ price: currentPriceForLine, color: '#f59e0b', title: '현재가', style: 'solid' });
-    }
     // 내 보유 평단가 — 지지/저항선처럼 차트에 선으로 표시한다(값이 없으면 그리지 않는다).
-    const holdingAvgPrice = currentHolding?.averageEntryPrice;
+    const holdingAvgPrice = holdingForChart?.averageEntryPrice;
     if (typeof holdingAvgPrice === 'number' && Number.isFinite(holdingAvgPrice) && holdingAvgPrice > 0) {
-      const holdingSide = holdingSideOf(currentHolding, effectiveDirection === 'short' ? 'short' : 'long');
-      lines.push({ price: holdingAvgPrice, color: '#a855f7', title: holdingSide === 'short' ? '숏 평단' : '롱 평단', style: 'solid' });
+      const holdingSide = holdingSideOf(holdingForChart, effectiveDirection === 'short' ? 'short' : 'long');
+      lines.push({ price: holdingAvgPrice, color: '#a855f7', title: '평단', style: 'solid' });
     }
     if (showTpSp) lines.push(...chartPriceLines);
     supportResistance.resistances.forEach((level, index) => {
@@ -1335,8 +1729,15 @@ export function TradingConsole({
         style: 'dotted',
       });
     });
+    // 현재가 실선 — 맨 뒤에 두어 평단·손절/목표 라벨이 우선 표시되게 한다.
+    const currentPriceForLine = liveQuote?.price
+      ?? chartQuery.data?.normalization.candles.at(-1)?.close
+      ?? null;
+    if (typeof currentPriceForLine === 'number' && Number.isFinite(currentPriceForLine) && currentPriceForLine > 0) {
+      lines.push({ price: currentPriceForLine, color: '#f59e0b', title: '현재가', style: 'solid' });
+    }
     return lines;
-  }, [chartPriceLines, supportResistance, liveQuote?.price, chartQuery.data, currentHolding?.averageEntryPrice, currentHolding?.side, effectiveDirection, showTpSp]);
+  }, [chartPriceLines, supportResistance, liveQuote?.price, chartQuery.data, holdingForChart?.averageEntryPrice, holdingForChart?.side, effectiveDirection, showTpSp]);
 
   // --- 에이전트 콘솔 피드 ---------------------------------------------------
   const [feedLines, setFeedLines] = useState<AgentFeedLine[]>([]);
@@ -1361,7 +1762,12 @@ export function TradingConsole({
     const now = Date.now();
     const push = (drafts: AgentFeedDraft[]) => {
       if (drafts.length === 0) return;
-      setFeedLines((current) => appendFeedLines(current, drafts, now, nextFeedId));
+      setFeedLines((current) => {
+        // 이미 표시한 문구와 똑같은 줄은 다시 쌓지 않는다(대표 지시: 중복 내용은 갱신 안 함).
+        const seen = new Set(current.map((line) => line.text));
+        const fresh = drafts.filter((draft) => !seen.has(draft.text));
+        return fresh.length > 0 ? appendFeedLines(current, fresh, now, nextFeedId) : current;
+      });
     };
 
     if (previousFeedKeyRef.current !== feedContextKey) {
@@ -1435,7 +1841,10 @@ export function TradingConsole({
         sma20: snapshot.sma20,
         rsi14: snapshot.rsi14,
       });
-      setFeedLines((current) => appendFeedLines(current, [draft], Date.now(), nextFeedId, 60, { skipDedupe: true }));
+      setFeedLines((current) => {
+        if (current.some((line) => line.text === draft.text)) return current;
+        return appendFeedLines(current, [draft], Date.now(), nextFeedId, 60, { skipDedupe: true });
+      });
     }, 60_000);
     return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1445,7 +1854,7 @@ export function TradingConsole({
   // 봉이 그대로여도 1분 구간마다 다시 묻는다(AI 해설도 1분마다 최신 업데이트).
   const aiRefreshBucket = variant === 'office' && summary ? explanationRefreshBucket(timeframe) : undefined;
   const aiSignature = variant === 'office' && summary && analysisAllowed(feedDataStatus)
-    ? explanationSignature({
+    ? `${explanationSignature({
         market,
         symbol: currentSymbol.symbol,
         timeframe,
@@ -1453,12 +1862,14 @@ export function TradingConsole({
         summary,
         refreshBucket: aiRefreshBucket,
         direction: effectiveDirection,
-      })
+      })}|a${analysisNonce}`
     : null;
 
   useEffect(() => {
     if (!aiSignature || !summary) return;
     const controller = new AbortController();
+    const force = forcedAnalysisNonceRef.current === analysisNonce;
+    if (force) forcedAnalysisNonceRef.current = 0;
     setAiState({ status: 'loading', provider: null, model: null, message: null });
     void fetchAgentExplanation({
       market,
@@ -1471,6 +1882,7 @@ export function TradingConsole({
       lastCandleTime: latest?.time ?? latestTime,
       refreshBucket: aiRefreshBucket,
       direction: effectiveDirection,
+      force,
       signal: controller.signal,
     }).then((result) => {
       if (controller.signal.aborted) return;
@@ -1489,10 +1901,10 @@ export function TradingConsole({
           tone: 'idle',
         }));
         setFeedLines((current) => {
-          // 같은 해설 블록이 캐시 재사용 등으로 연달아 중복 출력되지 않게 최근 줄과 비교한다.
-          const recent = new Set(current.slice(-4).map((line) => line.text));
-          const fresh = drafts.filter((draft) => !recent.has(draft.text));
-          return appendFeedLines(current, fresh, now, nextFeedId);
+          // 같은 해설 문구가 캐시 재사용 등으로 중복 출력되지 않게 이미 표시한 줄 전체와 비교한다.
+          const seen = new Set(current.map((line) => line.text));
+          const fresh = drafts.filter((draft) => !seen.has(draft.text));
+          return fresh.length > 0 ? appendFeedLines(current, fresh, now, nextFeedId) : current;
         });
         return;
       }
@@ -1524,6 +1936,49 @@ export function TradingConsole({
         name: normalized === current[laneId].symbol ? current[laneId].name : symbolInput.trim() || normalized,
       },
     }));
+  }
+
+  /**
+   * 정밀분석 — 선택 종목을 적용하고 차트를 다시 읽은 뒤,
+   * 코인선물은 13인 에이전트 파이프라인을 즉시 1회 실행(주문 없음), 전 시장은 AI 해설을 강제 갱신한다.
+   */
+  async function runPreciseAnalysis() {
+    const normalized = normalizeUnifiedSymbol(market, symbolInput);
+    applySymbol();
+    setChartSettingsOpen(false);
+    setSearchOpen(false);
+    if (!normalized) return;
+    setAnalysisBusy(true);
+    setAnalysisNote('정밀분석 중…');
+    forcedAnalysisNonceRef.current = analysisNonce + 1;
+    setAnalysisNonce((value) => value + 1);
+    void chartQuery.refetch();
+    if (laneId === 'FUTURES') {
+      try {
+        const response = await authorizedFetch('/api/grid-auto-trade/analyze', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ symbol: normalized.replace(/[-_/]/g, '') }),
+        }, { timeoutMs: 120_000 });
+        const payload = await response.json().catch(() => null) as {
+          ok?: boolean; error?: string;
+          run?: { final_decision?: string; confidence?: number | null; symbol?: string };
+        } | null;
+        if (!response.ok || !payload?.ok) {
+          setAnalysisNote(`정밀분석 실패 (${payload?.error ?? response.status})`);
+        } else {
+          const decision = payload.run?.final_decision ?? '—';
+          const confidence = typeof payload.run?.confidence === 'number' ? ` · 확신도 ${payload.run.confidence}%` : '';
+          setAnalysisNote(`정밀분석 완료 · ${payload.run?.symbol ?? normalized} ${decision}${confidence}`);
+          void gridStatusQuery.refetch();
+        }
+      } catch {
+        setAnalysisNote('정밀분석 실패 (요청 오류)');
+      }
+    } else {
+      setAnalysisNote('정밀분석 완료 · 최신 차트·지표를 다시 계산했습니다.');
+    }
+    setAnalysisBusy(false);
   }
 
   // 검색 결과 선택: 대표종목 칩 없이, 이 시장 거래소 전체 목록에서 고른 종목으로 차트를 바꾼다.
@@ -1638,242 +2093,373 @@ export function TradingConsole({
   const chartClosedStale = session.open === false && (dataStatus === 'stale' || dataStatus === 'delayed');
   const chartStatusLabel = chartClosedStale ? '장 마감' : chartDataStatusLabel(dataStatus);
   const chartStatusTone = chartClosedStale ? 'idle' : STATUS_TONE[dataStatus];
+  // 차트 상단 우측 버튼(전체차트 · 차트설정) — 분석실/트레이딩 공통.
+  const chartHeaderButtons = (
+    <>
+      <button
+        type="button"
+        aria-expanded={chartExpanded}
+        onClick={() => setChartExpanded(true)}
+        style={{
+          minHeight: 24, padding: '0 8px', flexShrink: 0,
+          border: `1px solid ${PIXEL.goldDim}`, background: PIXEL.panelAlt,
+          color: PIXEL.gold, fontFamily: PIXEL_SANS, fontSize: 10.5, cursor: 'pointer',
+        }}
+      >
+        전체차트
+      </button>
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        aria-expanded={chartSettingsOpen}
+        data-testid="chart-settings-toggle"
+        onClick={() => setChartSettingsOpen(true)}
+        style={{
+          minHeight: 24, padding: '0 8px', flexShrink: 0,
+          border: `1px solid ${chartSettingsOpen ? PIXEL.gold : PIXEL.line}`,
+          background: chartSettingsOpen ? PIXEL.panelAlt : PIXEL.bg,
+          color: chartSettingsOpen ? PIXEL.gold : PIXEL.text,
+          fontFamily: PIXEL_SANS, fontSize: 10.5, cursor: 'pointer',
+        }}
+      >
+        차트설정
+      </button>
+    </>
+  );
   return (
-    <div data-testid="trading-console" style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
+    <div
+      data-testid="trading-console"
+      className={variant === 'office' ? 'office-shell' : undefined}
+      style={variant === 'office'
+        ? { minWidth: 0 }
+        : { display: 'flex', flexDirection: 'column', gap: 0, minWidth: 0 }}
+    >
       {/* 최상단: 4시장 선택 */}
-      <section aria-label="4시장 선택" data-testid="trading-market-selector">
+      <section aria-label="4시장 선택" data-testid="trading-market-selector" className={variant === 'office' ? 'office-market' : undefined}>
         <PixelTabs<LaneId>
           value={laneId}
           onChange={(next) => setLaneId(next)}
-          tabs={LANES.map((item) => ({ id: item.id, label: item.label }))}
+          tabs={visibleLanes.map((item) => ({ id: item.id, label: item.label }))}
         />
       </section>
 
       {/* 차트 */}
       {/* 대표 지시(2026-12-13): 차트 상단의 '◆ 자동매매 작동중 · 시장명 · 실거래/모의' 칩 줄을 없앴다.
           작동 상태는 매매일지 칸의 작동 버튼 하나로만 보여준다(4시장 공통). */}
+      <div className={variant === 'office' ? 'office-chart' : undefined} style={variant === 'office' ? { minWidth: 0, display: 'flex', flexDirection: 'column' } : undefined}>
+        {/* 차트 바로 위 한 줄 요약 — 종목 검색·전환에 맞춰 즉시 갱신된다. */}
+      {variant === 'office' ? (
+        <OfficeHero
+          market={market}
+          symbol={currentSymbol.symbol}
+          displayName={currentSymbol.name}
+          laneLabel={lane.label}
+          timeframe={timeframe}
+          timeframeLabel={TIMEFRAME_LABELS[timeframe]}
+          summary={summary}
+          rows={multiTimeframe}
+          ai={aiState}
+          dataStatus={dataStatus}
+          session={session}
+          lastUpdatedLabel={lastUpdatedLabel}
+          liveQuote={liveQuote}
+          holding={holdingForChart}
+          positionLevels={chartPosition ? { stopPrice: chartPosition.stopPrice, targetPrices: chartPosition.targetPrices } : null}
+          direction={effectiveDirection}
+          currentPrice={liveQuote?.price ?? latest?.close ?? summary?.latestClose ?? null}
+          chartLoading={chartLoading}
+          chartFailed={chartQuery.isError}
+          externalEvidence={{
+            financials: financialEvidence,
+            flow: flowEvidence,
+            newsCount: market === 'KR' || market === 'US' || market === 'UPBIT' || market === 'BITGET' ? recentEvidence.newsTotal : null,
+            disclosureCount: market === 'KR' || market === 'US' ? recentEvidence.disclosureTotal : null,
+            cautionKeywords: recentEvidence.cautionKeywords,
+          }}
+          chartCalibration={chartCalibration}
+        />
+      ) : null}
+
       <PixelPanel
         bodyStyle={{ padding: 0 }}
       >
-        <div style={{ padding: 8, borderBottom: `1px solid ${PIXEL.line}`, display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-            <input
-              aria-label="종목 검색"
-              role="combobox"
-              aria-expanded={searchOpen}
-              aria-controls="floor-symbol-search-results"
-              aria-autocomplete="list"
-              value={symbolInput}
-              onFocus={(event) => { setSearchOpen(true); event.currentTarget.select(); }}
-              onChange={(event) => { setSymbolInput(event.target.value); setSearchOpen(true); }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') applySymbol();
-                if (event.key === 'Escape') { setSearchOpen(false); setSearchText(''); }
-              }}
-              placeholder={`${lane.label} 종목 검색 (예: ${lane.symbol})`}
-              style={{
-                flex: 1,
-                minWidth: 0,
-                height: 32,
-                padding: '0 8px',
-                border: `1px solid ${PIXEL.line}`,
-                background: PIXEL.bg,
-                color: PIXEL.text,
-                fontFamily: PIXEL_MONO,
-                fontSize: 12,
-              }}
-            />
-            <PixelButton tone="gold" onClick={applySymbol}>적용</PixelButton>
-          </div>
-          {symbolError ? <p role="alert" style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.red }}>{symbolError}</p> : null}
-          {searchOpen ? (
-            <div
-              id="floor-symbol-search-results"
-              role="listbox"
-              aria-label={`${lane.label} 검색 결과`}
-              data-testid="trading-symbol-search"
-              style={{ border: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt, maxHeight: 224, overflowY: 'auto' }}
-            >
-              <p style={{ margin: 0, padding: '5px 8px', borderBottom: `1px solid ${PIXEL.line}`, fontFamily: PIXEL_MONO, fontSize: 9.5, lineHeight: 1.6, color: PIXEL.textMuted }}>
-                {lane.label} 거래소 전체 종목에서 검색합니다. 고르면 차트가 그 종목으로 바뀝니다.
-              </p>
-              {searchText.length === 0 ? (
-                <p style={{ margin: 0, padding: '8px', fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted }}>
-                  종목명 또는 심볼을 입력하세요. (예: {lane.defaultName}, {lane.symbol})
-                </p>
-              ) : searchQuery.isError ? (
-                <div style={{ padding: '8px', display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10.5, lineHeight: 1.7, color: PIXEL.red }}>
-                    {searchQuery.error instanceof Error ? searchQuery.error.message : '검색 결과를 불러오지 못했습니다.'}
-                  </p>
-                  <div>
-                    <PixelButton onClick={() => void searchQuery.refetch()}>다시 시도</PixelButton>
-                  </div>
-                </div>
-              ) : searchQuery.isLoading ? (
-                <p style={{ margin: 0, padding: '8px', fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted }}>검색 중</p>
-              ) : searchOutcome === 'RESULTS_AVAILABLE' ? (
-                <>
-                  <p style={{ margin: 0, padding: '4px 8px', fontFamily: PIXEL_MONO, fontSize: 9.5, color: PIXEL.textMuted }}>
-                    {searchResults.length}건{searchStale ? ' · 일부 거래소 목록은 읽지 못했습니다' : ''}
-                  </p>
-                  {searchResults.map((item) => {
-                    const rawSymbol = item.ticker ?? item.symbol ?? item.productCode;
-                    const selected = currentSymbol.symbol === normalizeUnifiedSymbol(market, rawSymbol);
-                    return (
-                      <button
-                        key={`${item.market}:${item.id}`}
-                        type="button"
-                        role="option"
-                        aria-selected={selected}
-                        onMouseDown={(event) => event.preventDefault()}
-                        onClick={() => selectSuggestion(item)}
-                        style={{
-                          width: '100%',
-                          minHeight: 36,
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 8,
-                          padding: '4px 8px',
-                          border: 'none',
-                          borderTop: `1px solid ${PIXEL.line}`,
-                          background: selected ? PIXEL.bg : 'transparent',
-                          color: PIXEL.text,
-                          textAlign: 'left',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <span style={{ flex: 1, minWidth: 0, fontFamily: PIXEL_SANS, fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {item.displayName || item.koreanName || rawSymbol}
-                        </span>
-                        <span style={{ fontFamily: PIXEL_MONO, fontSize: 10.5, color: selected ? PIXEL.gold : PIXEL.textMuted }}>{rawSymbol}</span>
-                        <span style={{ fontFamily: PIXEL_MONO, fontSize: 9, color: PIXEL.textMuted }}>{item.exchange}</span>
-                      </button>
-                    );
-                  })}
-                </>
-              ) : searchOutcome === 'NO_MATCH' ? (
-                <p style={{ margin: 0, padding: '8px', fontFamily: PIXEL_MONO, fontSize: 10.5, lineHeight: 1.7, color: PIXEL.textMuted }}>
-                  {searchEmptyText} 심볼을 직접 입력하고 적용을 눌러도 됩니다.
-                </p>
-              ) : searchOutcome === 'PROVIDER_UNAVAILABLE' ? (
-                <div style={{ padding: '8px', display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10.5, lineHeight: 1.7, color: PIXEL.textMuted }}>
-                    거래소 목록을 일부만 읽었습니다. 결과가 비어 있을 수 있으니 잠시 후 다시 시도하세요.
-                  </p>
-                  <div>
-                    <PixelButton onClick={() => void searchQuery.refetch()}>다시 시도</PixelButton>
-                  </div>
-                </div>
-              ) : (
-                <p style={{ margin: 0, padding: '8px', fontFamily: PIXEL_MONO, fontSize: 10.5, lineHeight: 1.7, color: PIXEL.textMuted }}>
-                  검색 데이터를 읽지 못했습니다. 심볼을 직접 입력해 적용할 수 있습니다.
-                </p>
-              )}
-            </div>
-          ) : null}
-          {/* 시간봉 버튼과 보조지표 버튼을 같은 4열 격자로 맞춰 위아래 칸이 정렬되게 한다.
-              공급자 이름은 표시하지 않는다(대표 지시). */}
-          <div data-testid="chart-timeframe-controls" style={CHART_CONTROL_GRID_STYLE}>
-            {CHART_TIMEFRAMES.map((item) => {
-              const selected = item === timeframe;
-              return (
-                <button
-                  key={item}
-                  type="button"
-                  aria-pressed={selected}
-                  data-testid={`tf-tab-${item}`}
-                  onClick={() => setTimeframe(item)}
+        {/* 차트 바로 위 헤더: 종목(분석실은 검색창) + 전체차트 + 차트설정 */}
+        <div
+          data-testid="chart-header"
+          style={{
+            display: 'flex', alignItems: 'center', gap: 6,
+            padding: '3px 6px', borderBottom: `1px solid ${PIXEL.line}`, background: PIXEL.panel,
+          }}
+        >
+          {variant === 'office' ? (
+            <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
+              <input
+                aria-label="종목 검색"
+                role="combobox"
+                aria-expanded={searchOpen}
+                aria-controls="office-symbol-search-results"
+                aria-autocomplete="list"
+                value={symbolInput}
+                onFocus={(event) => { setSearchOpen(true); event.currentTarget.select(); }}
+                onChange={(event) => { setSymbolInput(event.target.value); setSearchOpen(true); }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') applySymbol();
+                  if (event.key === 'Escape') { event.stopPropagation(); setSearchOpen(false); setSearchText(''); }
+                }}
+                placeholder={`${lane.label} 종목 검색 (예: ${lane.symbol})`}
+                style={{
+                  width: '100%', minWidth: 0, height: 26, padding: '0 8px',
+                  border: `1px solid ${PIXEL.line}`, background: PIXEL.bg, color: PIXEL.text,
+                  fontFamily: PIXEL_MONO, fontSize: 11,
+                }}
+              />
+              {symbolError ? <p role="alert" style={{ margin: '4px 0 0', fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.red }}>{symbolError}</p> : null}
+              {searchOpen ? (
+                <div
+                  id="office-symbol-search-results"
+                  role="listbox"
+                  aria-label={`${lane.label} 검색 결과`}
+                  data-testid="office-symbol-search"
                   style={{
-                    ...CHART_CONTROL_BUTTON_STYLE,
-                    border: `1px solid ${selected ? PIXEL.gold : PIXEL.line}`,
-                    background: selected ? PIXEL.panelAlt : PIXEL.bg,
-                    color: selected ? PIXEL.gold : PIXEL.textMuted,
+                    position: 'absolute', left: 0, right: 0, top: '100%', marginTop: 4, zIndex: 40,
+                    border: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt,
+                    maxHeight: 220, overflowY: 'auto', boxShadow: '0 10px 30px rgba(0,0,0,0.45)',
                   }}
                 >
-                  {TIMEFRAME_LABELS[item]}
-                </button>
-              );
-            })}
-          </div>
-          {/* 보조지표 토글 — 같은 4열 격자로 시간봉 버튼 아래에 정렬한다. */}
-          <div data-testid="chart-indicator-controls" style={{ ...CHART_CONTROL_GRID_STYLE, borderTop: `1px solid ${PIXEL.line}` }}>
-            {([
-              { id: 'ma', label: 'MA', on: showMas, toggle: () => setShowMas((value) => !value) },
-              { id: 'bollinger', label: '볼린저', on: showBollinger, toggle: () => setShowBollinger((value) => !value) },
-              { id: 'volume', label: '거래량', on: showVolume, toggle: () => setShowVolume((value) => !value) },
-              { id: 'rsi', label: 'RSI', on: showRsi, toggle: () => setShowRsi((value) => !value) },
-              { id: 'macd', label: 'MACD', on: showMacd, toggle: () => setShowMacd((value) => !value) },
-              { id: 'obv', label: 'OBV', on: showObv, toggle: () => setShowObv((value) => !value) },
-              { id: 'support-resistance', label: '지지/저항', on: showSupportResistance, toggle: () => setShowSupportResistance((value) => !value) },
-              { id: 'tp-sp', label: 'TP/SP', on: showTpSp, toggle: () => setShowTpSp((value) => !value) },
-            ] as const).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                aria-pressed={item.on}
-                onClick={item.toggle}
-                data-testid={`chart-indicator-${item.id}`}
-                style={{
-                  ...CHART_CONTROL_BUTTON_STYLE,
-                  border: `1px solid ${item.on ? PIXEL.blue : PIXEL.line}`,
-                  background: item.on ? 'rgba(77,157,255,0.10)' : PIXEL.bg,
-                  color: item.on ? PIXEL.blue : PIXEL.textMuted,
-                }}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
+                  {searchText.length === 0 ? (
+                    <p style={{ margin: 0, padding: '8px', fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted }}>
+                      종목명 또는 심볼을 입력하세요. (예: {lane.defaultName}, {lane.symbol})
+                    </p>
+                  ) : searchQuery.isLoading ? (
+                    <p style={{ margin: 0, padding: '8px', fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted }}>검색 중</p>
+                  ) : searchOutcome === 'RESULTS_AVAILABLE' ? (
+                    searchResults.map((item) => {
+                      const rawSymbol = item.ticker ?? item.symbol ?? item.productCode;
+                      const selected = currentSymbol.symbol === normalizeUnifiedSymbol(market, rawSymbol);
+                      return (
+                        <button
+                          key={`${item.market}:${item.id}`}
+                          type="button"
+                          role="option"
+                          aria-selected={selected}
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => selectSuggestion(item)}
+                          style={{
+                            width: '100%', minHeight: 34, display: 'flex', alignItems: 'center', gap: 8,
+                            padding: '4px 8px', border: 'none', borderTop: `1px solid ${PIXEL.line}`,
+                            background: selected ? PIXEL.bg : 'transparent', color: PIXEL.text,
+                            textAlign: 'left', cursor: 'pointer',
+                          }}
+                        >
+                          <span style={{ flex: 1, minWidth: 0, fontFamily: PIXEL_SANS, fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {item.displayName || item.koreanName || rawSymbol}
+                          </span>
+                          <span style={{ fontFamily: PIXEL_MONO, fontSize: 10.5, color: selected ? PIXEL.gold : PIXEL.textMuted }}>{rawSymbol}</span>
+                        </button>
+                      );
+                    })
+                  ) : (
+                    <p style={{ margin: 0, padding: '8px', fontFamily: PIXEL_MONO, fontSize: 10.5, lineHeight: 1.7, color: PIXEL.textMuted }}>
+                      {searchOutcome === 'NO_MATCH' ? searchEmptyText : '검색 결과를 불러오지 못했습니다.'}
+                    </p>
+                  )}
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <span aria-hidden="true" style={{ flex: 1 }} />
+          )}
+          {/* 트레이딩: 전체차트 옆에 현재 종목명(아래 보유종목에서 고른 종목)을 바로 붙여 보여준다. */}
+          {variant !== 'office' ? (
+            <span
+              data-testid="chart-header-symbol"
+              style={{
+                minWidth: 0, textAlign: 'center', fontFamily: PIXEL_SANS, fontSize: 13, fontWeight: 800,
+                color: PIXEL.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+              }}
+            >
+              {currentSymbol.symbol.replace(/^KRW-/, '').replace(/USDT$/i, '')}
+            </span>
+          ) : null}
+          {variant === 'office' ? chartHeaderButtons : (
+            <span style={{ flex: 1, display: 'flex', justifyContent: 'flex-end', gap: 6 }}>{chartHeaderButtons}</span>
+          )}
         </div>
 
-        {activePositions.length > 0 ? (
+        {/* 차트설정 — 인라인으로 내려오지 않고 팝업(모달)에서 종목·시간봉·보조지표를 고른다. */}
+        {chartSettingsOpen && typeof document !== 'undefined'
+          ? createPortal(
+              <div
+                role="presentation"
+                data-testid="chart-settings-overlay"
+                onClick={() => { setChartSettingsOpen(false); setSearchOpen(false); }}
+                style={{
+                  position: 'fixed', inset: 0, zIndex: 95, background: 'rgba(4,6,10,0.72)',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 12,
+                  fontFamily: PIXEL_SANS,
+                }}
+              >
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="차트 설정"
+                  data-testid="chart-settings-panel"
+                  onClick={(event) => event.stopPropagation()}
+                  style={{
+                    width: '100%', maxWidth: 540, maxHeight: '86vh', overflowY: 'auto',
+                    border: `1px solid ${PIXEL.line}`, background: PIXEL.panel, color: PIXEL.text,
+                    boxShadow: '0 16px 48px rgba(0,0,0,0.55)',
+                  }}
+                >
+                  <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '8px 10px', borderBottom: `1px solid ${PIXEL.line}`, background: PIXEL.shell }}>
+                    <strong style={{ fontFamily: PIXEL_SANS, fontSize: 12.5, fontWeight: 800, color: PIXEL.gold }}>
+                      차트 설정 · {lane.label}
+                    </strong>
+                    <button
+                      type="button"
+                      data-testid="chart-settings-close"
+                      onClick={() => { setChartSettingsOpen(false); setSearchOpen(false); }}
+                      style={{
+                        minHeight: 24, padding: '0 9px',
+                        border: `1px solid ${PIXEL.line}`, background: PIXEL.bg, color: PIXEL.text,
+                        fontFamily: PIXEL_SANS, fontSize: 10.5, cursor: 'pointer',
+                      }}
+                    >
+                      닫기
+                    </button>
+                  </header>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '10px 12px 12px' }}>
+                    <section>
+                      <p style={{ margin: '0 0 5px', fontFamily: PIXEL_MONO, fontSize: 9.5, letterSpacing: '0.04em', color: PIXEL.textMuted }}>시간봉</p>
+                      <span
+                        data-testid="chart-timeframe-controls"
+                        style={{ display: 'grid', gridTemplateColumns: 'repeat(8, minmax(0, 1fr))', gap: 4 }}
+                      >
+                        {CHART_TIMEFRAMES.map((item) => {
+                          const selected = item === timeframe;
+                          return (
+                            <button
+                              key={item}
+                              type="button"
+                              aria-pressed={selected}
+                              data-testid={`tf-tab-${item}`}
+                              onClick={() => setTimeframe(item)}
+                              style={{
+                                ...CHART_CONTROL_BUTTON_STYLE,
+                                width: '100%',
+                                minHeight: 30,
+                                padding: 0,
+                                fontSize: 11,
+                                border: `1px solid ${selected ? PIXEL.gold : PIXEL.line}`,
+                                background: selected ? PIXEL.panelAlt : PIXEL.bg,
+                                color: selected ? PIXEL.gold : PIXEL.textMuted,
+                              }}
+                            >
+                              {TIMEFRAME_LABELS[item]}
+                            </button>
+                          );
+                        })}
+                      </span>
+                    </section>
+                    <section>
+                      <p style={{ margin: '0 0 5px', fontFamily: PIXEL_MONO, fontSize: 9.5, letterSpacing: '0.04em', color: PIXEL.textMuted }}>보조지표</p>
+                      <span
+                        data-testid="chart-indicator-controls"
+                        style={{ display: 'grid', gridTemplateColumns: 'repeat(8, minmax(0, 1fr))', gap: 4 }}
+                      >
+                        {([
+                          { id: 'ma', label: 'MA', on: showMas, toggle: () => setShowMas((value) => !value) },
+                          { id: 'bollinger', label: '볼린저', on: showBollinger, toggle: () => setShowBollinger((value) => !value) },
+                          { id: 'volume', label: '거래량', on: showVolume, toggle: () => setShowVolume((value) => !value) },
+                          { id: 'rsi', label: 'RSI', on: showRsi, toggle: () => setShowRsi((value) => !value) },
+                          { id: 'macd', label: 'MACD', on: showMacd, toggle: () => setShowMacd((value) => !value) },
+                          { id: 'obv', label: 'OBV', on: showObv, toggle: () => setShowObv((value) => !value) },
+                          ...(market === 'BITGET' ? [{ id: 'oi', label: 'OI', on: showOi, toggle: () => setShowOi((value) => !value) }] : []),
+                          { id: 'support-resistance', label: '지지/저항', on: showSupportResistance, toggle: () => setShowSupportResistance((value) => !value) },
+                          { id: 'tp-sp', label: 'TP/SP', on: showTpSp, toggle: () => setShowTpSp((value) => !value) },
+                        ] as const).map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            aria-pressed={item.on}
+                            onClick={item.toggle}
+                            data-testid={`chart-indicator-${item.id}`}
+                            style={{
+                              ...CHART_CONTROL_BUTTON_STYLE,
+                              width: '100%',
+                              minHeight: 30,
+                              padding: 0,
+                              fontSize: 10,
+                              border: `1px solid ${item.on ? PIXEL.blue : PIXEL.line}`,
+                              background: item.on ? 'rgba(77,157,255,0.10)' : PIXEL.bg,
+                              color: item.on ? PIXEL.blue : PIXEL.textMuted,
+                            }}
+                          >
+                            {item.label}
+                          </button>
+                        ))}
+                      </span>
+                    </section>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }} data-testid="chart-settings-actions">
+                      <span style={{ flex: 1 }}>
+                        <PixelButton full tone="gold" onClick={() => { applySymbol(); setChartSettingsOpen(false); setSearchOpen(false); }}>
+                          적용
+                        </PixelButton>
+                      </span>
+                      <span style={{ flex: 1 }}>
+                        <PixelButton full onClick={() => { setChartSettingsOpen(false); setSearchOpen(false); }}>
+                          닫기
+                        </PixelButton>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>,
+              document.body,
+            )
+          : null}
+
+        {/* 차트 위 보유종목 목록(진입 시각 순) — 헤더 아래·차트 바로 위에 두고, 종목을 누르면 차트가 그 종목으로 전환된다. */}
+        {variant !== 'office' && chartHeldRows.length > 0 ? (
           <div
             data-testid="chart-active-position"
             style={{
-              display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6,
+              display: 'flex', alignItems: 'center', gap: 6,
               padding: '6px 8px', borderTop: `1px solid ${PIXEL.line}`,
               background: PIXEL.shell, fontFamily: PIXEL_SANS, fontSize: 10.5, color: PIXEL.textMuted,
             }}
           >
-            <span style={{ fontWeight: 800, color: PIXEL.gold }}>자동 진입 보유</span>
-            {activePositions.slice(0, 3).map((item) => {
-              const isCurrent = chartPosition?.planId === item.planId;
-              return (
-                <span
-                  key={item.planId}
-                  data-testid={isCurrent ? 'chart-active-position-current' : 'chart-active-position-other'}
-                  style={{
-                    padding: '2px 6px', borderRadius: 4,
-                    border: `1px solid ${isCurrent ? PIXEL.gold : PIXEL.line}`,
-                    color: isCurrent ? PIXEL.gold : PIXEL.text,
-                  }}
-                >
-                  {item.symbol} · {item.side === 'buy' || item.side === 'long' ? '롱' : '숏'}
-                </span>
-              );
-            })}
-            {activePositions.length > 3 ? <span>외 {activePositions.length - 3}종목</span> : null}
-            {chartPosition ? (
-              <span style={{ marginLeft: 'auto', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                {chartPosition.stopPrice != null ? (
-                  <span style={{ color: '#ef4444' }}>
-                    손절 {formatChartPrice(chartPosition.stopPrice, market)}
-                  </span>
-                ) : null}
-                {chartPosition.targetPrices.length > 0 ? (
-                  <span style={{ color: '#3b82f6' }}>
-                    목표 {chartPosition.targetPrices.map((price) => formatChartPrice(price, market)).join(' / ')}
-                  </span>
-                ) : null}
-              </span>
-            ) : (
-              <span style={{ marginLeft: 'auto' }}>지금 보는 종목은 자동 보유 아님</span>
-            )}
+            {/* 최대 5종목 — 1열 5칸 균등 정렬(좁은 화면에서도 한 줄 유지) */}
+            <div style={{ flex: 1, minWidth: 0, display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 4 }}>
+              {chartHeldRows.slice(0, 5).map((item) => {
+                const isCurrent = symbolKey(item.symbol) === symbolKey(currentSymbol.symbol);
+                const clickable = laneId === 'FUTURES';
+                return (
+                  <button
+                    key={item.planId}
+                    type="button"
+                    data-testid={isCurrent ? 'chart-active-position-current' : 'chart-active-position-other'}
+                    onClick={clickable ? () => focusFuturesSymbol(item.symbol) : undefined}
+                    style={{
+                      padding: '3px 4px', borderRadius: 4, background: isCurrent ? 'rgba(245,197,66,0.08)' : 'transparent',
+                      border: `1px solid ${isCurrent ? PIXEL.gold : PIXEL.line}`,
+                      color: isCurrent ? PIXEL.gold : PIXEL.text,
+                      fontFamily: PIXEL_SANS, fontSize: 10, fontWeight: 700,
+                      textAlign: 'center', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+                      minWidth: 0, width: '100%',
+                      cursor: clickable ? 'pointer' : 'default',
+                    }}
+                  >
+                    {item.symbol.replace(/^KRW-/, '').replace(/USDT$/i, '')} · {item.side === 'buy' || item.side === 'long' ? '롱' : '숏'}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         ) : null}
 
-        <div style={{ minHeight: 180, padding: 4, background: '#ffffff' }}>          {chartQuery.isLoading && candles.length === 0 ? (
+        <div style={{ minHeight: 180, padding: 4, background: '#ffffff' }}>
+          {chartQuery.isLoading && candles.length === 0 ? (
             <ChartNotice text="차트 불러오는 중" tone="idle" />
           ) : chartQuery.isError && candles.length < 2 ? (
             <ChartNotice
@@ -1902,72 +2488,107 @@ export function TradingConsole({
                 visibleMas={showMas ? undefined : []}
                 bollinger={showBollinger ? bollinger : undefined}
                 showVolume={showVolume}
-                height={180}
+                height={variant === 'office' ? 280 : 180}
                 resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`}
                 priceLines={chartLinesWithLevels}
                 markers={chartMarkers}
                 timeZone={chartMarketTimeZone(market)}
                 pricePrecision={chartPricePrecision(market, latest?.close ?? null)}
                 visibleBars={120}
+                livePrice={liveChartPrice}
               />
-              {showRsi && rsiSeries ? <RsiChart candles={candles} rsi={rsiSeries} height={64} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} visibleBars={120} /> : null}
-              {showMacd && macdSeries ? <MacdChart candles={candles} macd={macdSeries} height={64} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} visibleBars={120} /> : null}
-              {showObv && obvSeries ? <ObvChart candles={candles} obv={obvSeries} height={64} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} visibleBars={120} /> : null}
+              {showRsi && rsiSeries ? <RsiChart candles={candles} rsi={rsiSeries} height={92} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} visibleBars={120} timeZone={chartMarketTimeZone(market)} /> : null}
+              {showMacd && macdSeries ? <MacdChart candles={candles} macd={macdSeries} height={92} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} visibleBars={120} timeZone={chartMarketTimeZone(market)} /> : null}
+              {showObv && obvSeries ? <ObvChart candles={candles} obv={obvSeries} height={92} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} visibleBars={120} timeZone={chartMarketTimeZone(market)} /> : null}
             </>
           )}
+          {/* OI는 캔들 로딩·실패와 무관하게 따로 보여준다(선물 차트의 핵심 보조지표). */}
+          {showOi && market === 'BITGET' ? (
+            <div data-testid="oi-chart-panel" style={{ borderTop: `1px solid ${PIXEL.line}` }}>
+              <div style={{ padding: '2px 8px', fontFamily: PIXEL_MONO, fontSize: 9.5, color: PIXEL.textMuted }}>
+                OI 추이 · 선물 미결제약정 (2분 간격{oiHistoryPoints.length >= 2 ? ' · 최근 72시간' : ''})
+              </div>
+              {oiHistoryPoints.length >= 2 ? (
+                <OiChart points={oiHistoryPoints} height={92} timeZone={chartMarketTimeZone(market)} />
+              ) : (
+                <div style={{ padding: '10px 8px', fontFamily: PIXEL_SANS, fontSize: 11, color: PIXEL.textMuted }}>
+                  OI 이력 수집 중입니다(2분마다 자동 수집, 현재 {oiHistoryPoints.length}개 표본). 표본이 2개 이상 쌓이면 그래프가 표시됩니다.
+                </div>
+              )}
+            </div>
+          ) : null}
         </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 8, padding: '6px 8px', borderTop: `1px solid ${PIXEL.line}`, fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted, textAlign: 'center' }}>
-          <span style={{ color: PIXEL.text }}>{formatAssetLabel(currentSymbol.name, currentSymbol.symbol)}</span>
-          {liveQuote?.price != null ? (
-            <span>
-              현재가 <span style={{ color: PIXEL.text, fontVariantNumeric: 'tabular-nums' }}>{formatChartPrice(liveQuote.price, market)}</span>
-              {liveQuote.ageLabel ? <span style={{ color: PIXEL.gold }}> · {liveQuote.ageLabel}</span> : null}
+        <div data-testid="chart-status-row" style={{ display: 'flex', flexDirection: 'column', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 2, padding: '3px 6px', borderTop: `1px solid ${PIXEL.line}`, fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted, textAlign: 'center' }}>
+          {/* 트레이딩 탭: 현재가를 맨 위에 둔다 — 코인은 거래소 공개 웹소켓으로 0.25초 단위 갱신(주식은 8초 폴링). */}
+          {variant === 'trading' ? (
+            <span data-testid="chart-live-price">
+              현재가{' '}
+              <span style={{ color: PIXEL.text, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                {liveQuote?.price != null
+                  ? formatChartPrice(liveQuote.price, market)
+                  : latest?.close != null ? formatChartPrice(latest.close, market) : '—'}
+              </span>
+              {liveQuote?.changePercent != null ? (
+                <span style={{ color: liveQuote.changePercent >= 0 ? PIXEL.green : PIXEL.red, fontVariantNumeric: 'tabular-nums' }}>
+                  {' '}{formatChartPercent(liveQuote.changePercent)}
+                </span>
+              ) : null}
+              {liveQuote?.ageLabel ? <span style={{ color: PIXEL.gold }}> · {liveQuote.ageLabel}</span> : null}
             </span>
-          ) : (
-            <span>최근 봉 종가 <span style={{ color: PIXEL.text, fontVariantNumeric: 'tabular-nums' }}>{formatChartPrice(latest?.close, market)}</span></span>
-          )}
-          <span style={{ color: changePercent == null ? PIXEL.textMuted : changePercent >= 0 ? PIXEL.green : PIXEL.red }}>
-            직전 봉 대비 {formatChartPercent(changePercent)}
-          </span>
+          ) : null}
+          {/* 트레이딩 탭: 상황 요약을 먼저(위), '평단 대비'는 그 아래에 둔다(대표 지시 2026-12-19). */}
+          {variant === 'trading' && summary ? (
+            <span data-testid="chart-brief" style={{ color: PIXEL.text, fontWeight: 700 }}>
+              {tradingBriefLine(TIMEFRAME_LABELS[timeframe], summary)}
+            </span>
+          ) : null}
           {(() => {
-            const avg = currentHolding?.averageEntryPrice ?? null;
+            const avg = holdingForChart?.averageEntryPrice ?? null;
             const cur = liveQuote?.price ?? latest?.close ?? null;
-            if (avg == null || avg <= 0 || cur == null) return null;
+            if (avg == null || avg <= 0 || cur == null) return <span data-testid="chart-vs-avg">평단 대비 —</span>;
             // 보유의 실제 방향(숏/롱)을 최우선으로 쓰고, 없으면 분석 모드 방향을 쓴다.
-            const side = holdingSideOf(currentHolding, effectiveDirection === 'short' ? 'short' : 'long');
-            const leverage = holdingLeverageOf(currentHolding);
+            const side = holdingSideOf(holdingForChart, effectiveDirection === 'short' ? 'short' : 'long');
+            const leverage = holdingLeverageOf(holdingForChart);
             const result = holdingReturnPercent({ side, averageEntryPrice: avg, price: cur, leverage });
             const pct = result.leveragedPercent;
-            if (pct == null) return null;
+            if (pct == null) return <span data-testid="chart-vs-avg">평단 대비 —</span>;
             return (
-              <span style={{ color: pct >= 0 ? PIXEL.green : PIXEL.red }}>
-                {side === 'short' ? '숏 평단' : '롱 평단'} 대비 {formatChartPercent(pct)}
+              <span data-testid="chart-vs-avg" style={{ color: pct >= 0 ? PIXEL.green : PIXEL.red }}>
+                평단 대비 {formatChartPercent(pct)}
                 {result.leverageApplied ? <span style={{ color: PIXEL.gold }}> ×{leverage}</span> : null}
               </span>
             );
           })()}
-          <button
-            type="button"
-            aria-expanded={chartExpanded}
-            onClick={() => setChartExpanded(true)}
-            style={{
-              minHeight: 24,
-              padding: '0 8px',
-              border: `1px solid ${PIXEL.goldDim}`,
-              background: PIXEL.panelAlt,
-              color: PIXEL.gold,
-              fontFamily: PIXEL_SANS,
-              fontSize: 10.5,
-              cursor: 'pointer',
-            }}
-          >
-            전체 차트
-          </button>
         </div>
 
-        {/* AI 생중계 — 차트와 같은 칸 안, 차트 바로 아래에 구분선으로 나눠 넣는다(대표 지시).
-            차트 갱신·해설·1분 스냅샷이 시간순으로 쌓인다. */}
+        {/* 정밀분석 결과 한 줄 — 값이 있을 때만 표시하고 닫을 수 있다. */}
+        {analysisNote ? (
+          <div
+            role="status"
+            data-testid="chart-analysis-note"
+            style={{
+              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+              padding: '3px 6px', borderTop: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt,
+              fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.text,
+            }}
+          >
+            <span>{analysisNote}</span>
+            <button
+              type="button"
+              onClick={() => setAnalysisNote(null)}
+              style={{
+                border: `1px solid ${PIXEL.line}`, background: PIXEL.bg, color: PIXEL.textMuted,
+                fontFamily: PIXEL_SANS, fontSize: 10, padding: '2px 7px', cursor: 'pointer',
+              }}
+            >
+              닫기
+            </button>
+          </div>
+        ) : null}
+
+      </PixelPanel>
+        {/* AI 생중계 — 차트 바로 아래 붙은 접힌 기록 목록. */}
         {variant === 'office' ? (
           <LiveFeedPanel
             embedded
@@ -1975,10 +2596,10 @@ export function TradingConsole({
             contextLabel={`${formatAssetLabel(currentSymbol.name, currentSymbol.symbol)} · ${TIMEFRAME_LABELS[timeframe]}`}
           />
         ) : null}
-      </PixelPanel>
+      </div>
 
       {/* 사무실 탭: 차트 아래에 평면도가 들어온다 */}
-      {variant === 'office' ? middleSlot : null}
+      {variant === 'office' && middleSlot ? <div className="office-slot">{middleSlot}</div> : null}
 
       {/* 대시보드 · 자동매매 간단 설정은 트레이딩 탭 전용 */}
       {variant === 'trading' ? (
@@ -1992,23 +2613,14 @@ export function TradingConsole({
               {notice}
             </p>
           ) : null}
-          {laneId === 'FUTURES' ? (
-            <>
-              <ManualOrderPanel
-                symbol={currentSymbol.symbol}
-                onOrdered={() => { void gridTradesQuery.refetch(); }}
-              />
-              <FuturesGridPositions
-                symbol={currentSymbol.symbol}
-                onAnalyzed={() => { void gridTradesQuery.refetch(); }}
-              />
-            </>
-          ) : null}
           <TradingDashboard
             running={laneRunning}
             runBusy={runBusy}
             statusLoading={statusQuery.isLoading}
-            capitalKrw={policy?.totalCapitalKrw ?? null}
+            capitalKrw={
+              (policy as unknown as { maxAssetClassKrw?: Record<string, number> } | null)?.maxAssetClassKrw?.[lane.policyKey]
+              ?? policy?.totalCapitalKrw ?? null
+            }
             marketLabel={lane.label}
             candles={candles ?? []}
             onToggleRun={() => void toggleRun()}
@@ -2016,9 +2628,20 @@ export function TradingConsole({
             blocked={Boolean(policy?.emergencyStopped || policy?.newEntriesStopped)}
             onResumed={() => { void statusQuery.refetch(); }}
             futures={laneId === 'FUTURES'}
+            gridSlot={laneId === 'FUTURES' ? (
+              <FuturesGridPositions part="summary" />
+            ) : undefined}
+            holdingsSlot={laneId === 'FUTURES' ? (
+              <FuturesGridPositions
+                part="holdings"
+                onSelectSymbol={focusFuturesSymbol}
+                onPositions={setGridHeldSymbols}
+              />
+            ) : undefined}
             runControlSlot={(
               <MarketRunControls
                 running={laneRunning}
+                statusLoading={!status}
                 blocked={Boolean(policy?.emergencyStopped || policy?.newEntriesStopped)}
                 market={lane.policyKey}
                 laneLabel={lane.label}
@@ -2029,17 +2652,22 @@ export function TradingConsole({
             policyLeverage={policy?.bitgetLeverage ?? null}
             marketKey={lane.policyKey}
             hidePositionsBlock={laneId === 'FUTURES'}
+            onSelectSymbol={laneId === 'FUTURES' ? focusFuturesSymbol : undefined}
+            unrealizedPnl={laneId === 'FUTURES' ? gridUnrealizedPnl : undefined}
           />
           {/* 자동매매 제어는 화면 맨 아래 한 곳, 버튼 1개로 통일했다. */}
         </>
       ) : null}
 
-      {/* 연구소 탭: 종합분석 → 실시간분석 (전광판·캐릭터 평면도 제거) */}
+      {/* 분석실: 판단·근거를 한 섹션으로 합친다(PC는 오른쪽 열, 모바일은 차트 아래 연속 스크롤). 생중계는 차트 아래 붙음. */}
       {variant === 'office' ? (
         <>
+          <div className="office-sec-combined">
           <LiveAgentConsole
             market={market}
             symbol={currentSymbol.symbol}
+            displayName={currentSymbol.name}
+            laneLabel={lane.label}
             contextLabel={`${formatAssetLabel(currentSymbol.name, currentSymbol.symbol)} · ${TIMEFRAME_LABELS[timeframe]}`}
             ai={aiState}
             summary={summary}
@@ -2047,7 +2675,8 @@ export function TradingConsole({
             session={session}
             lastUpdatedLabel={lastUpdatedLabel}
             liveQuote={liveQuote}
-            holding={currentHolding}
+            holding={holdingForChart}
+            positionLevels={chartPosition ? { stopPrice: chartPosition.stopPrice, targetPrices: chartPosition.targetPrices } : null}
             direction={effectiveDirection}
             showDirectionToggle={directionEditable}
             onDirectionChange={setDirection}
@@ -2055,6 +2684,12 @@ export function TradingConsole({
             timeframeLabel={TIMEFRAME_LABELS[timeframe]}
             rows={multiTimeframe}
             currentPrice={liveQuote?.price ?? latest?.close ?? summary?.latestClose ?? null}
+            chartLoading={chartLoading}
+            chartFailed={chartQuery.isError}
+            volumeRatioMissing={latestVolumeMissing}
+            livePrice={liveQuote?.price ?? null}
+            expertReads={expertReads}
+            onSelectTimeframe={setTimeframe}
             externalEvidence={{
               financials: financialEvidence,
               flow: flowEvidence,
@@ -2069,30 +2704,9 @@ export function TradingConsole({
               news: recentEvidence.news,
               disclosures: recentEvidence.disclosures,
             }}
+            chartCalibration={chartCalibration}
           />
-          <ChartAnalysisPanel
-            summary={summary}
-            market={market}
-            laneLabel={lane.label}
-            displayName={currentSymbol.name}
-            symbol={currentSymbol.symbol}
-            timeframe={timeframe}
-            dataStatus={dataStatus}
-            chartFailed={chartQuery.isError}
-            chartLoading={chartLoading}
-            volumeRatioMissing={latestVolumeMissing}
-            session={session}
-            lastUpdatedLabel={lastUpdatedLabel}
-            livePrice={liveQuote?.price ?? null}
-            expertReads={expertReads}
-            multiTimeframe={multiTimeframe}
-            direction={effectiveDirection}
-            onSelectTimeframe={setTimeframe}
-            holdingAvgPrice={currentHolding?.averageEntryPrice ?? null}
-            holdingQuantity={currentHolding?.quantity ?? null}
-            holdingSide={holdingSideOf(currentHolding, effectiveDirection === 'short' ? 'short' : 'long')}
-            holdingLeverage={holdingLeverageOf(currentHolding)}
-          />
+          </div>
         </>
       ) : null}
 
@@ -2119,95 +2733,59 @@ export function TradingConsole({
                 style={{
                   flexShrink: 0,
                   display: 'flex',
-                  flexWrap: 'wrap',
+                  flexWrap: 'nowrap',
                   alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 8,
-                  padding: '8px 10px',
+                  gap: 4,
+                  overflowX: 'auto',
+                  padding: '6px 8px',
                   borderBottom: `1px solid ${PIXEL.line}`,
                   background: PIXEL.shell,
-                  textAlign: 'center',
                 }}
               >
-                <strong style={{ fontSize: 14, color: PIXEL.text }}>
-                  {formatAssetLabel(currentSymbol.name, currentSymbol.symbol)}
-                </strong>
-                <span style={{ fontFamily: PIXEL_MONO, fontSize: 11, color: PIXEL.textMuted }}>
-                  {lane.label} · {TIMEFRAME_LABELS[timeframe]} · {formatChartPrice(latest?.close, market)}
-                </span>
-                <span style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'center' }}>
-                  {CHART_TIMEFRAMES.map((item) => (
-                    <button
-                      key={item}
-                      type="button"
-                      aria-pressed={item === timeframe}
-                      onClick={() => setTimeframe(item)}
-                      style={{
-                        minHeight: 24,
-                        padding: '0 8px',
-                        border: `1px solid ${item === timeframe ? PIXEL.gold : PIXEL.line}`,
-                        background: item === timeframe ? PIXEL.panelAlt : PIXEL.bg,
-                        color: item === timeframe ? PIXEL.gold : PIXEL.textMuted,
-                        fontFamily: PIXEL_SANS,
-                        fontSize: 11,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {TIMEFRAME_LABELS[item]}
-                    </button>
-                  ))}
-                </span>
                 <button
                   type="button"
                   onClick={() => setChartExpanded(false)}
                   style={{
-                    minHeight: 26,
-                    marginLeft: 'auto',
-                    padding: '0 10px',
+                    minHeight: 24,
+                    flexShrink: 0,
+                    padding: '0 8px',
                     border: `1px solid ${PIXEL.line}`,
                     background: PIXEL.panel,
                     color: PIXEL.text,
                     fontFamily: PIXEL_SANS,
-                    fontSize: 12,
+                    fontSize: 11,
                     cursor: 'pointer',
+                    whiteSpace: 'nowrap',
                   }}
                 >
                   닫기
                 </button>
+                <strong style={{ flex: 1, minWidth: 0, fontSize: 13, color: PIXEL.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {formatAssetLabel(currentSymbol.name, currentSymbol.symbol)}
+                </strong>
+                <button
+                  type="button"
+                  aria-haspopup="dialog"
+                  aria-expanded={chartSettingsOpen}
+                  data-testid="full-chart-settings-toggle"
+                  onClick={() => setChartSettingsOpen(true)}
+                  style={{
+                    minHeight: 24,
+                    flexShrink: 0,
+                    padding: '0 8px',
+                    border: `1px solid ${PIXEL.line}`,
+                    background: PIXEL.panel,
+                    color: PIXEL.text,
+                    fontFamily: PIXEL_SANS,
+                    fontSize: 11,
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  차트설정
+                </button>
               </header>
-              <div
-                data-testid="full-chart-indicator-controls"
-                style={{ flexShrink: 0, display: 'flex', flexWrap: 'wrap', gap: 4, justifyContent: 'center', padding: '6px 8px', borderBottom: `1px solid ${PIXEL.line}`, background: PIXEL.shell }}
-              >
-                {([
-                  { id: 'ma', label: 'MA', on: showMas, toggle: () => setShowMas((value) => !value) },
-                  { id: 'bollinger', label: '볼린저', on: showBollinger, toggle: () => setShowBollinger((value) => !value) },
-                  { id: 'volume', label: '거래량', on: showVolume, toggle: () => setShowVolume((value) => !value) },
-                  { id: 'rsi', label: 'RSI', on: showRsi, toggle: () => setShowRsi((value) => !value) },
-                  { id: 'macd', label: 'MACD', on: showMacd, toggle: () => setShowMacd((value) => !value) },
-                  { id: 'obv', label: 'OBV', on: showObv, toggle: () => setShowObv((value) => !value) },
-                  { id: 'support-resistance', label: '지지/저항', on: showSupportResistance, toggle: () => setShowSupportResistance((value) => !value) },
-                  { id: 'tp-sp', label: 'TP/SP', on: showTpSp, toggle: () => setShowTpSp((value) => !value) },
-                ] as const).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    aria-pressed={item.on}
-                    data-testid={`full-chart-indicator-${item.id}`}
-                    onClick={item.toggle}
-                    style={{
-                      minHeight: 26, padding: '0 8px',
-                      border: `1px solid ${item.on ? PIXEL.blue : PIXEL.line}`,
-                      background: item.on ? 'rgba(77,157,255,0.10)' : PIXEL.bg,
-                      color: item.on ? PIXEL.blue : PIXEL.textMuted,
-                      fontFamily: PIXEL_SANS, fontSize: 11, cursor: 'pointer',
-                    }}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-              <div style={{ flex: 1, minHeight: 0, padding: 6, display: 'flex', flexDirection: 'column', background: '#ffffff' }}>
+              <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 6, display: 'flex', flexDirection: 'column', background: '#ffffff' }}>
                 {chartQuery.isError && candles.length >= 2 ? (
                   <div
                     role="alert"
@@ -2225,18 +2803,33 @@ export function TradingConsole({
                     visibleMas={showMas ? undefined : []}
                     bollinger={showBollinger ? bollinger : undefined}
                     showVolume={showVolume}
-                    height={Math.max(200, (viewportHeight || 720) - 112 - (showRsi ? 70 : 0) - (showMacd ? 70 : 0) - (showObv ? 70 : 0))}
+                    height={Math.max(200, (viewportHeight || 720) - 112 - (showRsi ? 98 : 0) - (showMacd ? 98 : 0) - (showObv ? 98 : 0) - (showOi && market === 'BITGET' && oiHistoryPoints.length >= 2 ? 118 : 0))}
                     resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`}
                     priceLines={chartLinesWithLevels}
                     markers={chartMarkers}
                     timeZone={chartMarketTimeZone(market)}
                     pricePrecision={chartPricePrecision(market, latest?.close ?? null)}
                     visibleBars={120}
+                    livePrice={liveChartPrice}
                   />
                 )}
-                {candles.length > 0 && showRsi && rsiSeries ? <RsiChart candles={candles} rsi={rsiSeries} height={64} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} visibleBars={120} /> : null}
-                {candles.length > 0 && showMacd && macdSeries ? <MacdChart candles={candles} macd={macdSeries} height={64} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} visibleBars={120} /> : null}
-                {candles.length > 0 && showObv && obvSeries ? <ObvChart candles={candles} obv={obvSeries} height={64} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} visibleBars={120} /> : null}
+                {candles.length > 0 && showRsi && rsiSeries ? <RsiChart candles={candles} rsi={rsiSeries} height={92} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} visibleBars={120} timeZone={chartMarketTimeZone(market)} /> : null}
+                {candles.length > 0 && showMacd && macdSeries ? <MacdChart candles={candles} macd={macdSeries} height={92} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} visibleBars={120} timeZone={chartMarketTimeZone(market)} /> : null}
+                {candles.length > 0 && showObv && obvSeries ? <ObvChart candles={candles} obv={obvSeries} height={92} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} visibleBars={120} timeZone={chartMarketTimeZone(market)} /> : null}
+                {showOi && market === 'BITGET' ? (
+                  <div data-testid="oi-chart-panel-full" style={{ borderTop: `1px solid ${PIXEL.line}`, flexShrink: 0 }}>
+                    <div style={{ padding: '2px 8px', fontFamily: PIXEL_MONO, fontSize: 9.5, color: PIXEL.textMuted }}>
+                      OI 추이 · 선물 미결제약정 (2분 간격{oiHistoryPoints.length >= 2 ? ' · 최근 72시간' : ''})
+                    </div>
+                    {oiHistoryPoints.length >= 2 ? (
+                      <OiChart points={oiHistoryPoints} height={92} timeZone={chartMarketTimeZone(market)} />
+                    ) : (
+                      <div style={{ padding: '10px 8px', fontFamily: PIXEL_SANS, fontSize: 11, color: PIXEL.textMuted }}>
+                        OI 이력 수집 중입니다(2분마다 자동 수집, 현재 {oiHistoryPoints.length}개 표본).
+                      </div>
+                    )}
+                  </div>
+                ) : null}
               </div>
               <footer
                 style={{
@@ -2437,7 +3030,7 @@ function EvidenceModal({
   );
 }
 
-/** AI 생중계 — 차트 갱신·해설·1분 스냅샷이 시간순으로 쌓이는 기록 패널(주문 지시 아님). */
+/** AI 생중계 — 차트 갱신·해설·1분 스냅샷이 시간순으로 쌓이는 기록. 기본은 접힌 목록(주문 지시 아님). */
 function LiveFeedPanel({
   lines,
   contextLabel,
@@ -2451,61 +3044,32 @@ function LiveFeedPanel({
   useEffect(() => {
     const node = scrollRef.current;
     if (!node) return;
-    node.scrollTop = node.scrollHeight;
+    node.scrollTop = 0;
   }, [lines.length]);
   const body = (
-    <>
-      <div
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: 2,
-          padding: '5px 8px',
-          borderBottom: `1px solid ${PIXEL.line}`,
-          background: PIXEL.shell,
-          fontFamily: PIXEL_MONO,
-          fontSize: 11,
-          letterSpacing: '0.06em',
-          color: PIXEL.gold,
-          textAlign: 'center',
-        }}
-      >
-        <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-          <span aria-hidden="true" style={{ color: PIXEL.goldDim }}>◆</span>
-          <span>AI 생중계</span>
-        </span>
-        <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, letterSpacing: 0, color: PIXEL.textMuted, textAlign: 'center' }}>{contextLabel}</span>
+    <div
+      data-testid="ai-live-feed"
+      data-embedded={embedded ? 'true' : undefined}
+      className="office-feed"
+      style={{ minWidth: 0, background: PIXEL.panel }}
+    >
+      <div className="office-feed-head">
+        <span className="office-feed-title">AI 생중계</span>
+        <span className="office-feed-count">기록 {lines.length}건</span>
+        <span className="office-feed-context">{contextLabel}</span>
       </div>
-      <div ref={scrollRef} style={{ maxHeight: embedded ? 180 : 240, overflowY: 'auto' }}>
+      <div ref={scrollRef} className="office-feed-body" style={{ maxHeight: embedded ? 260 : 300, overflowY: 'auto' }}>
         {lines.length === 0 ? (
-          <p style={{ margin: 0, padding: '10px 12px', fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted, textAlign: 'center' }}>
-            아직 기록이 없습니다. 차트가 갱신되면 여기에 쌓입니다.
-          </p>
+          <p className="office-feed-empty">아직 기록이 없습니다. 차트가 갱신되면 여기에 쌓입니다.</p>
         ) : (
-          <ul style={{ listStyle: 'none', margin: 0, padding: '4px 0' }}>
+          <ul className="office-feed-list">
             {lines.map((line) => (
-              <li
-                key={line.id}
-                style={{
-                  display: 'flex',
-                  gap: 8,
-                  alignItems: 'baseline',
-                  justifyContent: 'center',
-                  padding: '4px 10px',
-                  fontFamily: PIXEL_MONO,
-                  fontSize: 10.5,
-                  lineHeight: 1.7,
-                  textAlign: 'center',
-                  color: line.tone === 'ok' ? PIXEL.green : line.tone === 'warn' ? PIXEL.gold : line.tone === 'error' ? PIXEL.red : PIXEL.text,
-                }}
-              >
-                <span style={{ minWidth: 0, wordBreak: 'break-word' }}>
-                  <span style={{ color: PIXEL.textMuted }}>{CONSOLE_SPEAKER} · </span>
+              <li key={line.id} className="office-feed-item">
+                <span className="office-feed-text">
+                  <span className="office-feed-speaker">{CONSOLE_SPEAKER}</span>
                   {line.text}
                 </span>
-                <span style={{ color: PIXEL.textMuted, flexShrink: 0, fontSize: 9.5 }}>
+                <span className="office-feed-time">
                   {line.at == null ? '상태' : clockText(new Date(line.at).toISOString())}
                 </span>
               </li>
@@ -2513,21 +3077,11 @@ function LiveFeedPanel({
           </ul>
         )}
       </div>
-    </>
+    </div>
   );
-  if (embedded) {
-    return (
-      <div
-        data-testid="ai-live-feed"
-        data-embedded="true"
-        style={{ minWidth: 0, borderTop: `2px solid ${PIXEL.line}`, background: PIXEL.panelAlt }}
-      >
-        {body}
-      </div>
-    );
-  }
+  if (embedded) return body;
   return (
-    <div data-testid="ai-live-feed" style={{ minWidth: 0 }}>
+    <div style={{ minWidth: 0 }}>
       <PixelPanel title={null} bodyStyle={{ padding: 0 }}>
         {body}
       </PixelPanel>
@@ -2535,9 +3089,193 @@ function LiveFeedPanel({
   );
 }
 
+function useStoredSelection(): AnalysisSelection | null {
+  const [stored, setStored] = useState<AnalysisSelection | null>(() => readStoredSelection());
+  useEffect(() => {
+    const update = () => setStored(readStoredSelection());
+    update();
+    window.addEventListener('storage', update);
+    window.addEventListener('sa-analysis-selection-updated', update);
+    return () => {
+      window.removeEventListener('storage', update);
+      window.removeEventListener('sa-analysis-selection-updated', update);
+    };
+  }, []);
+  return stored;
+}
+
+/** 같은 시장·심볼이면 신호검색기 위원회 합의를 그대로 쓴다. */
+function committeeForSelection(
+  selection: AnalysisSelection | null,
+  market: AnalysisMarket,
+  symbol: string,
+): AnalysisSelection['committee'] | null {
+  return selection?.committee
+    && selection.market === market
+    && selection.ticker.replace(/^KRW-/u, '').toUpperCase() === symbol.replace(/^KRW-/u, '').toUpperCase()
+    ? selection.committee
+    : null;
+}
+
+function aiStateLabels(ai: { status: 'idle' | 'loading' | 'ok' | 'error'; provider: string | null; model: string | null }) {
+  const label = ai.status === 'loading'
+    ? 'AI 해설 생성 중'
+    : ai.status === 'error'
+      ? 'AI 해설 실패'
+      : ai.status === 'ok'
+        ? `AI ${ai.provider ?? '—'}${ai.model ? `/${ai.model}` : ''}`
+        : 'AI 대기';
+  const tone: 'ok' | 'warn' | 'error' | 'idle' = ai.status === 'ok'
+    ? 'ok' : ai.status === 'error' ? 'error' : ai.status === 'loading' ? 'warn' : 'idle';
+  return { label, tone };
+}
+
+/**
+ * 분석실 결론 카드 — 맨 위 한 장에서 현재가·등락·방향·신호·신뢰도·한 줄 판단을 먼저 읽는다.
+ * 나머지 지표는 아래 한 줄 칩으로 접어 중복을 없앴다.
+ */
+function OfficeHero({
+  market,
+  symbol,
+  displayName,
+  laneLabel,
+  timeframe,
+  timeframeLabel,
+  summary,
+  rows,
+  ai,
+  dataStatus,
+  session,
+  lastUpdatedLabel,
+  liveQuote,
+  holding,
+  positionLevels,
+  direction,
+  currentPrice,
+  chartLoading,
+  chartFailed,
+  externalEvidence,
+  chartCalibration,
+}: {
+  market: AnalysisMarket;
+  symbol: string;
+  displayName: string;
+  laneLabel: string;
+  timeframe: UnifiedChartTimeframe;
+  timeframeLabel: string;
+  summary: ChartBoardSummary | null;
+  rows: TimeframeRow[];
+  ai: { status: 'idle' | 'loading' | 'ok' | 'error'; provider: string | null; model: string | null };
+  dataStatus: ChartDataStatus;
+  session: MarketSession;
+  lastUpdatedLabel: string;
+  liveQuote: { price: number | null; changePercent: number | null; updatedAt: string | null; ageLabel: string | null } | null;
+  holding?: FloorHolding | null;
+  positionLevels?: { stopPrice: number | null; targetPrices: number[] } | null;
+  direction: TradeDirection;
+  currentPrice: number | null;
+  chartLoading: boolean;
+  chartFailed: boolean;
+  externalEvidence: {
+    financials: FinancialEvidence | null;
+    flow: FlowEvidence[] | null;
+    newsCount: number | null;
+    disclosureCount: number | null;
+    cautionKeywords: string[];
+  };
+  chartCalibration?: ChartCalibrationPayload;
+}) {
+  const storedSelection = useStoredSelection();
+  const selectionCommittee = committeeForSelection(storedSelection, market, symbol);
+  const holdingSide: HoldingSide = holdingSideOf(holding, direction === 'short' ? 'short' : 'long');
+  const holdingLeverage = holdingLeverageOf(holding);
+  const opinionHolding = useMemo(() => (holding
+    ? {
+        averageEntryPrice: holding.averageEntryPrice,
+        quantity: holding.quantity,
+        side: holdingSide,
+        leverage: holdingLeverage,
+      }
+    : null), [holding, holdingSide, holdingLeverage]);
+  const calibratedVerdict = useMemo(
+    () => applyChartVerdictCalibration(rows, aggregateTimeframeVerdict(rows), chartCalibration),
+    [rows, chartCalibration],
+  );
+  const opinion = useMemo(() => buildComprehensiveOpinion({
+    market,
+    timeframe,
+    timeframeLabel,
+    summary,
+    rows,
+    verdict: calibratedVerdict,
+    currentPrice,
+    holding: opinionHolding,
+    evidence: { ...externalEvidence, committee: selectionCommittee },
+    direction,
+  }), [market, timeframe, timeframeLabel, summary, rows, calibratedVerdict, currentPrice, opinionHolding, externalEvidence, selectionCommittee, direction]);
+  const htfVerdict = useMemo(() => higherTimeframeVerdict(rows), [rows]);
+  const staleBecauseClosed = session.open === false && (dataStatus === 'stale' || dataStatus === 'delayed');
+  const statusText = staleBecauseClosed ? `장 마감 · ${DATA_STATUS_TEXT[dataStatus]}` : DATA_STATUS_TEXT[dataStatus];
+  const aiInfo = aiStateLabels(ai);
+  const price = liveQuote?.price ?? currentPrice ?? summary?.latestClose ?? null;
+  const changePct = liveQuote?.changePercent ?? summary?.changePercent ?? null;
+  const toneColor = (tone: string) =>
+    tone === 'ok' ? PIXEL.green : tone === 'error' ? PIXEL.red : tone === 'warn' ? PIXEL.gold : PIXEL.textMuted;
+  const trendTone = summary
+    ? (direction === 'short' ? directionTrendTone(summary.trend, 'short') : (summary.trend === '상승' ? 'ok' : summary.trend === '하락' ? 'error' : 'idle'))
+    : 'idle';
+  const signalTone = summary
+    ? (direction === 'short' ? directionSignalTone(summary.signal, 'short') : SIGNAL_TONE[summary.signal])
+    : 'idle';
+  const signalLabel = summary
+    ? (direction === 'short' ? directionSignalLabel(summary.signal, 'short') : SIGNAL_LABEL[summary.signal])
+    : '—';
+  const bias = summary ? directionBiasLabel(summary.trend, direction) : null;
+  const reason = chartLoading
+    ? '차트 데이터를 확인하는 중입니다.'
+    : chartFailed
+      ? '차트 연결 오류로 판단을 만들 수 없습니다.'
+      : '캔들이 2개 미만이라 판단을 만들지 않습니다. 심볼과 시간봉을 확인하세요.';
+  const htfColor = htfVerdict.verdict === '상승 우위' ? PIXEL.green : htfVerdict.verdict === '하락 우위' ? PIXEL.red : PIXEL.gold;
+  const htfText = `${scoreText(htfVerdict.score)}${htfVerdict.used > 0 ? ` · 합의 ${htfVerdict.agreementPercent}%` : ''}`;
+  return (
+    <section data-testid="office-hero" className="office-strip" aria-label="한 줄 요약">
+      <span className="office-strip-symbol">
+        {direction === 'short' ? '숏 ' : ''}{formatAssetLabel(displayName, symbol)}
+      </span>
+      <strong className="office-strip-price">{price != null ? formatChartPrice(price, market) : '가격 확인 불가'}</strong>
+      {changePct != null ? (
+        <span className="office-strip-change" style={{ color: changePct >= 0 ? PIXEL.green : PIXEL.red }}>
+          {formatChartPercent(changePct)}
+        </span>
+      ) : null}
+      {liveQuote?.ageLabel ? <span className="office-strip-live">{liveQuote.ageLabel}</span> : null}
+      <span className="office-strip-sep" aria-hidden="true" />
+      {summary ? (
+        <>
+          <span className="office-strip-tag" style={{ color: toneColor(trendTone) }}>추세 {summary.trend}</span>
+          <span className="office-strip-tag" style={{ color: toneColor(signalTone) }}>신호 {signalLabel}</span>
+          <strong className="office-strip-action" style={{ color: toneColor(opinion.actionTone) }}>{opinion.actionLabel}</strong>
+          <span className="office-strip-headline" title={opinion.headline}>{opinion.headline.replace(/\s*\n\s*/g, ' ')}</span>
+        </>
+      ) : (
+        <>
+          <strong className="office-strip-action" style={{ color: PIXEL.textMuted }}>판단 보류</strong>
+          <span className="office-strip-headline">{reason}</span>
+        </>
+      )}
+      <span className="office-strip-meta">
+        {summary?.rsi14 != null ? `RSI14 ${roundedIndicator(summary.rsi14)} · ` : ''}{timeframeLabel} · 갱신 {lastUpdatedLabel || '확인 중'} · {aiInfo.label}
+      </span>
+    </section>
+  );
+}
+
 function LiveAgentConsole({
   market,
   symbol,
+  displayName,
+  laneLabel,
   contextLabel,
   ai,
   summary,
@@ -2546,6 +3284,7 @@ function LiveAgentConsole({
   lastUpdatedLabel,
   liveQuote,
   holding,
+  positionLevels,
   direction = 'long',
   showDirectionToggle = false,
   onDirectionChange,
@@ -2553,11 +3292,20 @@ function LiveAgentConsole({
   timeframeLabel,
   rows,
   currentPrice,
+  chartLoading,
+  chartFailed,
+  volumeRatioMissing,
+  livePrice,
+  expertReads,
+  onSelectTimeframe,
   externalEvidence,
   newsEvidence,
+  chartCalibration,
 }: {
   market: AnalysisMarket;
   symbol: string;
+  displayName: string;
+  laneLabel: string;
   contextLabel: string;
   ai: { status: 'idle' | 'loading' | 'ok' | 'error'; provider: string | null; model: string | null; message: string | null };
   summary: ChartBoardSummary | null;
@@ -2566,6 +3314,8 @@ function LiveAgentConsole({
   lastUpdatedLabel: string;
   liveQuote: { price: number | null; changePercent: number | null; updatedAt: string | null; ageLabel: string | null } | null;
   holding?: FloorHolding | null;
+  /** 자동매매 손절선·익절선(포지션 계획값). 없으면 표시하지 않는다. */
+  positionLevels?: { stopPrice: number | null; targetPrices: number[] } | null;
   direction?: TradeDirection;
   showDirectionToggle?: boolean;
   onDirectionChange?: (next: TradeDirection) => void;
@@ -2573,9 +3323,15 @@ function LiveAgentConsole({
   timeframeLabel: string;
   rows: TimeframeRow[];
   currentPrice: number | null;
+  chartLoading: boolean;
+  chartFailed: boolean;
+  volumeRatioMissing: boolean;
+  livePrice: number | null;
+  expertReads: ExpertRead[];
+  onSelectTimeframe: (timeframe: UnifiedChartTimeframe) => void;
   externalEvidence: {
     financials: FinancialEvidence | null;
-    flow: FlowEvidence | null;
+    flow: FlowEvidence[] | null;
     newsCount: number | null;
     disclosureCount: number | null;
     cautionKeywords: string[];
@@ -2587,17 +3343,12 @@ function LiveAgentConsole({
     news: EvidenceBundle['news'];
     disclosures: EvidenceBundle['disclosures'];
   };
+  chartCalibration?: ChartCalibrationPayload;
 }) {
   // AI 해설 상태는 사실만 표시한다(모델/공급자 미확인 시 '—', 추정 금지).
-  const aiStatusLabel = ai.status === 'loading'
-    ? 'AI 해설 생성 중'
-    : ai.status === 'error'
-      ? 'AI 해설 실패'
-      : ai.status === 'ok'
-        ? `AI ${ai.provider ?? '—'}${ai.model ? `/${ai.model}` : ''}`
-        : 'AI 대기';
-  const aiStatusTone: 'ok' | 'warn' | 'error' | 'idle' = ai.status === 'ok'
-    ? 'ok' : ai.status === 'error' ? 'error' : ai.status === 'loading' ? 'warn' : 'idle';
+  const aiInfo = aiStateLabels(ai);
+  const aiStatusLabel = aiInfo.label;
+  const aiStatusTone = aiInfo.tone;
   // 장 마감으로 마지막 봉이 오래된 경우는 '지연'이 아니다. 그대로 정직하게 구분한다.
   const staleBecauseClosed = session.open === false && (dataStatus === 'stale' || dataStatus === 'delayed');
   const statusText = staleBecauseClosed ? `장 마감 · ${DATA_STATUS_TEXT[dataStatus]}` : DATA_STATUS_TEXT[dataStatus];
@@ -2606,23 +3357,8 @@ function LiveAgentConsole({
     (tone === 'ok' ? PIXEL.green : tone === 'error' ? PIXEL.red : tone === 'warn' ? PIXEL.gold : PIXEL.text);
 
   // 신호검색기에서 고른 종목과 같은 시장·심볼이면 13인 연구위원회 합의를 함께 표시한다(자연 연결).
-  // 이 화면은 AnalysisSelectionProvider 바깥에서 렌더될 수 있어 저장소 값 + 갱신 이벤트로 읽는다.
-  const [storedSelection, setStoredSelection] = useState<AnalysisSelection | null>(() => readStoredSelection());
-  useEffect(() => {
-    const update = () => setStoredSelection(readStoredSelection());
-    update();
-    window.addEventListener('storage', update);
-    window.addEventListener('sa-analysis-selection-updated', update);
-    return () => {
-      window.removeEventListener('storage', update);
-      window.removeEventListener('sa-analysis-selection-updated', update);
-    };
-  }, []);
-  const selectionCommittee = storedSelection?.committee
-    && storedSelection.market === market
-    && storedSelection.ticker.replace(/^KRW-/u, '').toUpperCase() === symbol.replace(/^KRW-/u, '').toUpperCase()
-    ? storedSelection.committee
-    : null;
+  const storedSelection = useStoredSelection();
+  const selectionCommittee = committeeForSelection(storedSelection, market, symbol);
 
   // 보유의 실제 방향(숏/롱)과 레버리지를 소견 계산에도 그대로 넘긴다 — 화면마다 롱/숏이 갈리지 않게.
   const holdingSide: HoldingSide = holdingSideOf(holding, direction === 'short' ? 'short' : 'long');
@@ -2636,6 +3372,12 @@ function LiveAgentConsole({
       }
     : null), [holding, holdingSide, holdingLeverage]);
 
+  // 종합 판정 — 코인선물 차트는 학습 보정(가중/필터)을 적용한 판정을 쓴다(적용 시 근거 문구 표시).
+  const calibratedVerdict = useMemo(
+    () => applyChartVerdictCalibration(rows, aggregateTimeframeVerdict(rows), chartCalibration),
+    [rows, chartCalibration],
+  );
+
   // 종합 소견 — 다중 시간봉 + 차트 + 재무·수급·공시·뉴스 + 내 평단을 합친 규칙 판정.
   const opinion = useMemo(() => buildComprehensiveOpinion({
     market,
@@ -2643,16 +3385,53 @@ function LiveAgentConsole({
     timeframeLabel,
     summary,
     rows,
-    verdict: aggregateTimeframeVerdict(rows),
+    verdict: calibratedVerdict,
     currentPrice,
     holding: opinionHolding,
     evidence: { ...externalEvidence, committee: selectionCommittee },
     direction,
-  }), [market, timeframe, timeframeLabel, summary, rows, currentPrice, opinionHolding, externalEvidence, selectionCommittee, direction]);
+  }), [market, timeframe, timeframeLabel, summary, rows, calibratedVerdict, currentPrice, opinionHolding, externalEvidence, selectionCommittee, direction]);
 
   // 판단 기준 — 방향은 분봉을 뺀 1H·4H·1D 확정봉 추세가 정한다(깜빡임 방지).
   const htfVerdict = useMemo(() => higherTimeframeVerdict(rows), [rows]);
-  const htfScoreText = `${htfVerdict.score >= 0 ? '+' : ''}${htfVerdict.score.toFixed(2)}`;
+  const htfScoreText = scoreText(htfVerdict.score);
+
+  // 근거 줄 — 핵심 3개(현재 봉·지지/저항·재무/수급)를 먼저, 나머지는 접어서 보여준다.
+  const visibleLines = opinion.lines.filter((line) => line.key !== 'timeframe');
+  const orderedKeys = ['current', 'range', 'financials', 'flow', 'newsDisclosure', 'committee', 'noise'];
+  const orderedLines = [
+    ...orderedKeys.map((key) => visibleLines.find((line) => line.key === key)).filter((line): line is NonNullable<typeof line> => Boolean(line)),
+    ...visibleLines.filter((line) => !orderedKeys.includes(line.key)),
+  ];
+  // 근거 행과 같은 항목은 상세 해설에서 뺀다(중복 제거).
+  const opinionLabels = new Set(visibleLines.map((line) => line.label));
+  const extraExpertReads = expertReads.filter((read) => !opinionLabels.has(read.label) && read.label !== '지지~저항 위치' && read.label !== '신호 노이즈 필터' && read.label !== '다중 시간봉 종합');
+  const renderOpinionLine = (line: (typeof visibleLines)[number]) => {
+    const clickable = line.key === 'newsDisclosure';
+    const content = (
+      <>
+        <p className="office-row-title">{line.label}{clickable ? ' · 보기' : ''}</p>
+        <div className="office-row-body">
+          <span style={{ color: directionColor(line.tone), fontWeight: 700, marginRight: 6, fontFamily: PIXEL_MONO, fontVariantNumeric: 'tabular-nums' }}>{line.value}</span>
+          <span style={{ color: PIXEL.textMuted }}><ReadText text={line.read} /></span>
+        </div>
+      </>
+    );
+    return (
+      <li key={line.key} data-testid={`opinion-line-${line.key}`} className="office-row">
+        {clickable ? (
+          <button
+            type="button"
+            data-testid="opinion-evidence-open"
+            onClick={() => setEvidenceOpen(true)}
+            className="office-row-btn"
+          >
+            {content}
+          </button>
+        ) : content}
+      </li>
+    );
+  };
 
   const [evidenceOpen, setEvidenceOpen] = useState(false);
   const closeEvidence = () => setEvidenceOpen(false);
@@ -2660,6 +3439,7 @@ function LiveAgentConsole({
   return (
     <div data-testid="agent-console" style={{ minWidth: 0 }}>
       <PixelPanel
+        bodyStyle={{ padding: 0 }}
         title="종합분석"
         right={(
           <span style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
@@ -2683,7 +3463,7 @@ function LiveAgentConsole({
                         background: active ? PIXEL.panelAlt : 'transparent',
                         color: active ? tone : PIXEL.textMuted,
                         fontFamily: PIXEL_SANS,
-                        fontSize: 10.5,
+                        fontSize: 12,
                         fontWeight: active ? 700 : 400,
                       }}
                     >
@@ -2695,134 +3475,154 @@ function LiveAgentConsole({
             ) : null}
           </span>
         )}
-        bodyStyle={{ padding: '10px 10px 0' }}
       >
-        <div data-testid="agent-status-box" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', justifyContent: 'center', margin: 0, padding: '8px 10px', border: `1px solid ${PIXEL.line}`, background: PIXEL.bg, fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted, textAlign: 'center' }}>
-          <span style={{ color: PIXEL.text }}>{direction === 'short' ? `숏 전용 · ${contextLabel}` : contextLabel}</span>
-          {summary ? (
-            <span>
-              현재 추세{' '}
-              <span style={{ color: directionColor(directionTrendTone(summary.trend, direction)), fontWeight: 700 }}>
-                {summary.trend}
-              </span>
-              {direction === 'short' ? <span style={{ color: PIXEL.textMuted }}>({directionTrendNote(summary.trend, 'short')})</span> : null}
-              {' · '}{direction === 'short' ? '숏 신호' : '신호'}{' '}
-              <span style={{ color: directionColor(directionSignalTone(summary.signal, direction)), fontWeight: 700 }}>
-                {direction === 'short' ? directionSignalLabel(summary.signal, direction) : SIGNAL_TEXT[summary.signal]}
-              </span>
-            </span>
-          ) : null}
-          <span>{session.open === false ? `${session.label} · 마지막 봉 기준` : statusText}</span>
-          <span>갱신 <span style={{ color: PIXEL.text, fontVariantNumeric: 'tabular-nums' }}>{lastUpdatedLabel}</span></span>
-          <span>직전봉 <span style={{ color: summary?.changePercent == null ? PIXEL.text : (summary.changePercent >= 0 ? PIXEL.green : PIXEL.red), fontVariantNumeric: 'tabular-nums' }}>{summary ? formatChartPercent(summary.changePercent) : '—'}</span></span>
-          <span>RSI14 <span style={{ color: PIXEL.text, fontVariantNumeric: 'tabular-nums' }}>{summary?.rsi14 == null ? '—' : summary.rsi14.toFixed(1)}</span></span>
-          {/* 완료봉 표시는 뺐고 그 자리에 현재가를 둔다(대표 지시). */}
-          <span>
-            현재가{' '}
-            <span style={{ color: PIXEL.text, fontVariantNumeric: 'tabular-nums' }}>
-              {liveQuote?.price != null
-                ? formatChartPrice(liveQuote.price, market)
-                : summary ? formatChartPrice(summary.latestClose, market) : '—'}
-            </span>
-            {liveQuote?.ageLabel ? <span style={{ color: PIXEL.gold }}> · {liveQuote.ageLabel}</span> : null}
-          </span>
-          {/* 내 보유 중이면 계좌의 실제 평단가를 그대로 보여준다(값이 없으면 표시하지 않는다). */}
-          {holding && holding.averageEntryPrice != null ? (() => {
-            const avg = holding.averageEntryPrice!;
-            const cur = currentPrice ?? summary?.latestClose ?? null;
-            const result = holdingReturnPercent({ side: holdingSide, averageEntryPrice: avg, price: cur, leverage: holdingLeverage });
-            const pct = result.leveragedPercent;
+        {/* 시간봉 선택 — 종합분석 헤더 바로 아래 버튼. 누르면 그 차트로 전환한다.
+            (예전 repeat(auto-fit, minmax(160px, 1fr)) 그리드 대신 헤더 아래 균등 버튼 8칸으로 바꿨다.) */}
+        <div className="office-tf-buttons" data-testid="mtf-cell-grid">
+          {rows.map((row) => {
+            const rowSummary = row.summary;
+            const pendingLabel = row.status === 'unavailable' ? '연결 오류' : '확인 중';
             return (
-              <span>
-                {holdingSide === 'short' ? '숏 평단' : '롱 평단'}{' '}
-                <span style={{ color: PIXEL.text, fontVariantNumeric: 'tabular-nums' }}>{formatChartPrice(avg, market)}</span>
-                {pct != null ? (
-                  <span style={{ color: pct >= 0 ? PIXEL.green : PIXEL.red }}> ({formatChartPercent(pct)})</span>
-                ) : null}
-                {result.leverageApplied ? <span style={{ color: PIXEL.gold }}> ×{holdingLeverage}</span> : null}
-                {holding.quantity != null ? <span> · 수량 {holding.quantity}</span> : null}
-              </span>
+              <button
+                key={row.key}
+                type="button"
+                data-testid={`mtf-cell-${row.key}`}
+                aria-pressed={row.key === timeframe}
+                title={`${row.label} 차트로 전환${rowSummary ? ` · RSI ${rowSummary.rsi14 == null ? '값 없음' : roundedIndicator(rowSummary.rsi14)} · ${formatChartPrice(rowSummary.latestClose, market)}` : ''}`}
+                onClick={() => onSelectTimeframe(row.key as UnifiedChartTimeframe)}
+                className="office-mtf-cell"
+              >
+                <span className="office-mtf-label">{row.label}</span>
+                {rowSummary ? (
+                  <span className="office-mtf-trend" style={{ color: rowSummary.trend === '상승' ? PIXEL.green : rowSummary.trend === '하락' ? PIXEL.red : PIXEL.text }}>
+                    {rowSummary.trend} · {SIGNAL_LABEL[rowSummary.signal]}
+                  </span>
+                ) : (
+                  <span className="office-mtf-trend" style={{ color: PIXEL.textMuted }}>{pendingLabel}</span>
+                )}
+              </button>
             );
-          })() : null}
-          <PixelChip tone={aiStatusTone}>{aiStatusLabel}</PixelChip>
+          })}
         </div>
 
-        {/* 판단 기준 한 줄 — 추세가 계속 뒤집혀 보일 때 무엇을 따라야 하는지 고정해 보여준다. */}
+        {/* 판단 기준 — 제목 칸과 내용 칸을 나눈다. */}
+        <div data-testid="decision-basis" className="office-row office-row-standalone">
+          <p className="office-row-title">판단 기준</p>
+          <div className="office-row-body" style={{ fontFamily: PIXEL_SANS, fontSize: 13, lineHeight: 1.6, color: PIXEL.textMuted }}>
+            <p style={{ margin: 0 }}>
+              <b style={{ color: PIXEL.text }}>1H·4H·1D 확정봉</b> · 상위 추세{' '}
+              <b style={{ color: htfVerdict.verdict === '상승 우위' ? PIXEL.green : htfVerdict.verdict === '하락 우위' ? PIXEL.red : PIXEL.gold }}>{htfVerdict.verdict}</b>
+              <span> ({htfScoreText}{htfVerdict.used > 0 ? ` · 합의 ${htfVerdict.agreementPercent}%` : ''})</span>
+            </p>
+            {calibratedVerdict.calibrationNote ? (
+              <p data-testid="chart-calibration-note" style={{ margin: '3px 0 0', color: PIXEL.gold }}>
+                {calibratedVerdict.calibrationNote} — 코인선물 live 학습 표본 기준 판정 보정입니다.
+              </p>
+            ) : null}
+            <p style={{ margin: '3px 0 0' }}>
+              {htfVerdict.verdict === '혼조' || htfVerdict.verdict === '판정 불가'
+                ? '상위 추세가 엇갈리면 방향을 따라가지 않고 관망합니다.'
+                : `현재 봉(${timeframeLabel})이 반대로 보여도 상위 추세가 바뀌기 전까지 이 방향을 기준으로 봅니다.`}
+            </p>
+          </div>
+        </div>
+
+        {/* 종합분석 근거 — 모든 근거 줄을 펼쳐서 보여준다. */}
         <div
-          data-testid="decision-basis"
-          style={{ marginTop: -1, padding: '6px 10px', border: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 10, lineHeight: 1.55, color: PIXEL.textMuted }}
+          data-testid="comprehensive-opinion"
+          style={{ padding: '8px 0 4px', background: PIXEL.panel, fontFamily: PIXEL_SANS, fontSize: 13, lineHeight: 1.6, color: PIXEL.text, textAlign: 'left' }}
         >
-          판단 기준은 <span style={{ color: PIXEL.text }}>1H·4H·1D 확정봉 종가</span> 추세입니다(분봉·진행봉 제외).
-          {' '}현재 상위 추세{' '}
-          <span style={{ color: htfVerdict.verdict === '상승 우위' ? PIXEL.green : htfVerdict.verdict === '하락 우위' ? PIXEL.red : PIXEL.gold, fontWeight: 700 }}>
-            {htfVerdict.verdict}
-          </span>
-          <span> ({htfScoreText}{htfVerdict.used > 0 ? ` · 합의 ${htfVerdict.agreementPercent}%` : ''})</span>
-          {htfVerdict.verdict === '혼조' || htfVerdict.verdict === '판정 불가'
-            ? <span> — 상위 추세가 엇갈리면 방향을 따라가지 않고 관망합니다.</span>
-            : <span> — 현재 봉({timeframeLabel})이 반대로 보여도 상위 추세가 바뀌기 전까지는 이 방향을 기준으로 봅니다.</span>}
-        </div>
-
-        {/* 종합분석 본문 — 다중 시간봉·현재 봉·지지/저항·재무·수급·소식·내 평단을 한 칸에 합쳐 판단한다. */}
-        <div data-testid="comprehensive-opinion" style={{ padding: '8px 10px', marginTop: -1, border: `1px solid ${PIXEL.line}`, borderTop: 'none', background: PIXEL.bg, fontFamily: PIXEL_MONO, fontSize: 10.5, lineHeight: 1.65, color: PIXEL.text }}>
-          <p
-            data-testid="comprehensive-opinion-headline"
-            style={{
-              margin: '2px 0 0',
-              textAlign: 'center',
-              fontWeight: 700,
-              color: directionColor(opinion.actionTone),
-              wordBreak: 'break-word',
-            }}
-          >
-            {sentenceLines(opinion.headline).map((line, index) => (
-              <span key={index} style={{ display: 'block' }}>{line}</span>
-            ))}
-          </p>
-          {(opinion.lines.length > 0 || opinion.holdingLines.length > 0) ? (
-            <ul data-testid="comprehensive-opinion-lines" style={{ listStyle: 'none', margin: '6px 0 0', padding: 0 }}>
-              {opinion.lines.filter((line) => line.key !== 'timeframe').map((line) => {
-                const clickable = line.key === 'newsDisclosure';
-                const body = (
-                  <>
-                    <p style={{ margin: 0, fontSize: 9.5, letterSpacing: '0.04em', color: clickable ? PIXEL.gold : PIXEL.textMuted }}>
-                      {line.label}{clickable ? ' · 눌러서 보기' : ''}
-                    </p>
-                    <p style={{ margin: '1px 0 0', wordBreak: 'break-word' }}>
-                      <span style={{ color: directionColor(line.tone), fontWeight: 700, marginRight: 6, fontVariantNumeric: 'tabular-nums' }}>{line.value}</span>
-                      <span style={{ color: PIXEL.textMuted }}><ReadText text={line.read} /></span>
-                    </p>
-                  </>
-                );
-                return (
-                  <li key={line.key} data-testid={`opinion-line-${line.key}`} style={{ padding: '6px 4px', borderTop: `1px solid ${PIXEL.line}`, textAlign: 'center' }}>
-                    {clickable ? (
-                      <button
-                        type="button"
-                        data-testid="opinion-evidence-open"
-                        onClick={() => setEvidenceOpen(true)}
-                        style={{ width: '100%', display: 'block', padding: 0, border: 'none', background: 'transparent', color: 'inherit', font: 'inherit', cursor: 'pointer' }}
-                      >
-                        {body}
-                      </button>
-                    ) : body}
-                  </li>
-                );
-              })}
-              {opinion.holdingLines.map((line) => (
-                <li key={`holding-${line.key}`} data-testid={`opinion-holding-${line.key}`} style={{ padding: '6px 4px', borderTop: `1px solid ${PIXEL.line}`, textAlign: 'center' }}>
-                  <p style={{ margin: 0, fontSize: 9.5, letterSpacing: '0.04em', color: PIXEL.gold, fontWeight: 700 }}>{line.label}</p>
-                  <p style={{ margin: '1px 0 0', wordBreak: 'break-word' }}>
-                    <span style={{ color: directionColor(line.tone), fontWeight: 700, marginRight: 6, fontVariantNumeric: 'tabular-nums' }}>{line.value}</span>
-                    <span style={{ color: PIXEL.textMuted }}><ReadText text={line.read} /></span>
-                  </p>
-                </li>
-              ))}
+          {orderedLines.length > 0 ? (
+            <ul data-testid="comprehensive-opinion-lines" className="office-row-list">
+              {orderedLines.map((line) => renderOpinionLine(line))}
             </ul>
           ) : null}
+          {opinion.holdingLines.length > 0 ? (
+            <>
+              <p className="office-section-label">보유 대응 기준</p>
+              <ul className="office-row-list">
+                {opinion.holdingLines.map((line) => (
+                  <li key={`holding-${line.key}`} data-testid={`opinion-holding-${line.key}`} className="office-row">
+                    <p className="office-row-title">{line.label}</p>
+                    <div className="office-row-body">
+                      <span style={{ color: directionColor(line.tone), fontWeight: 700, marginRight: 6, fontFamily: PIXEL_MONO, fontVariantNumeric: 'tabular-nums' }}>{line.value}</span>
+                      <span style={{ color: PIXEL.textMuted }}><ReadText text={line.read} /></span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
         </div>
 
-        <div style={{ height: 10 }} />
+        {/* 실시간분석 — 지표 타일·해설 (종합분석에 합침). */}
+        <div data-testid="office-chart-analysis" className="office-analysis-body">
+          {!summary ? (
+            <p style={{ margin: 0, padding: '9px 12px', fontFamily: PIXEL_SANS, fontSize: 13, lineHeight: 1.6, color: PIXEL.textMuted }}>
+              {chartLoading
+                ? '차트 데이터를 확인하는 중입니다.'
+                : chartFailed
+                  ? '차트 연결 오류로 분석을 만들 수 없습니다.'
+                  : '캔들이 2개 미만이라 분석을 만들지 않습니다. 심볼과 시간봉을 확인하세요.'}
+            </p>
+          ) : (
+            <>
+              <p className="office-section-label">실시간분석 지표 · {laneLabel}({timeframeTitleLabel(timeframe)})</p>
+              <div className="office-tile-grid">
+                <Tile
+                  label="추세"
+                  value={summary.trend}
+                  note={direction === 'short' ? `숏 관점 ${directionTrendNote(summary.trend, 'short')}` : '파동·이동평균 기준'}
+                  tone={direction === 'short'
+                    ? directionColor(directionTrendTone(summary.trend, 'short'))
+                    : summary.trend === '상승' ? PIXEL.green : summary.trend === '하락' ? PIXEL.red : undefined}
+                />
+                <Tile
+                  label={direction === 'short' ? '숏 방향' : '방향'}
+                  value={directionBiasLabel(summary.trend, direction).label}
+                  note={direction === 'short' ? '숏 포지션 관점' : '추세에서 파생'}
+                  tone={direction === 'short'
+                    ? directionColor(directionBiasLabel(summary.trend, 'short').tone)
+                    : summary.bias === 'bullish' ? PIXEL.green : summary.bias === 'bearish' ? PIXEL.red : undefined}
+                />
+                <Tile
+                  label={direction === 'short' ? '숏 신호' : '신호'}
+                  value={direction === 'short' ? directionSignalLabel(summary.signal, 'short') : SIGNAL_LABEL[summary.signal]}
+                  note={direction === 'short' ? `${summary.signal} · 숏 관점` : `${summary.signal} · 규칙 기반`}
+                  tone={direction === 'short' ? directionColor(directionSignalTone(summary.signal, 'short')) : undefined}
+                />
+                <Tile label="현재가" value={formatChartPrice(livePrice ?? summary.latestClose, market)} note={TIMEFRAME_LABELS[timeframe]} />
+                <Tile label="지지 참고" value={formatChartPrice(summary.support, market)} note="확정 스윙 피벗 기준" />
+                <Tile label="저항 참고" value={formatChartPrice(summary.resistance, market)} note="확정 스윙 피벗 기준" />
+              </div>
+              <div className="office-metric-row">
+                {summary.rsi14 != null ? <span>RSI14 <b>{roundedIndicator(summary.rsi14)}</b></span> : null}
+                {summary.macdHistogram != null ? <span>MACD <b style={{ color: summary.macdHistogram >= 0 ? PIXEL.green : PIXEL.red }}>{signedText(summary.macdHistogram)}</b></span> : null}
+                {!volumeRatioMissing && summary.volumeRatio20 != null ? <span>거래량(20일) <b>{ratioText(summary.volumeRatio20)}</b></span> : null}
+                <span style={{ color: summary.changePercent == null ? PIXEL.textMuted : summary.changePercent >= 0 ? PIXEL.green : PIXEL.red }}>
+                  직전 봉 대비 <b>{formatChartPercent(summary.changePercent)}</b>
+                </span>
+              </div>
+              {extraExpertReads.length > 0 ? (
+                <div className="office-detail-wrap">
+                  <p className="office-section-label">상세 지표 해설</p>
+                  <ul data-testid="chart-detail-analysis" className="office-row-list">
+                    {extraExpertReads.map((read) => (
+                      <li key={read.key} className="office-row">
+                        <p className="office-row-title">{read.label}</p>
+                        <div className="office-row-body">
+                          <span style={{ color: read.tone === 'ok' ? PIXEL.green : read.tone === 'error' ? PIXEL.red : read.tone === 'warn' ? PIXEL.gold : PIXEL.text, fontWeight: 700, marginRight: 8, fontFamily: PIXEL_MONO, fontVariantNumeric: 'tabular-nums' }}>{read.value}</span>
+                          <span style={{ color: PIXEL.textMuted, display: 'block', marginTop: 2 }}><ReadText text={read.read} /></span>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </>
+          )}
+        </div>
+
       </PixelPanel>
       <EvidenceModal
         market={market}
@@ -2833,212 +3633,6 @@ function LiveAgentConsole({
         disclosures={newsEvidence.disclosures}
         news={newsEvidence.news}
       />
-    </div>
-  );
-}
-
-function ChartAnalysisPanel({
-  summary,
-  market,
-  laneLabel,
-  displayName,
-  symbol,
-  timeframe,
-  dataStatus,
-  chartFailed,
-  chartLoading,
-  volumeRatioMissing,
-  session,
-  lastUpdatedLabel,
-  livePrice,
-  expertReads,
-  multiTimeframe,
-  direction = 'long',
-  onSelectTimeframe,
-  holdingAvgPrice = null,
-  holdingQuantity = null,
-  holdingSide = null,
-  holdingLeverage = null,
-}: {
-  summary: ChartBoardSummary | null;
-  market: AnalysisMarket;
-  laneLabel: string;
-  displayName: string;
-  symbol: string;
-  timeframe: UnifiedChartTimeframe;
-  dataStatus: ChartDataStatus;
-  chartFailed: boolean;
-  chartLoading: boolean;
-  volumeRatioMissing: boolean;
-  session: MarketSession;
-  lastUpdatedLabel: string;
-  livePrice: number | null;
-  expertReads: ExpertRead[];
-  multiTimeframe: TimeframeRow[];
-  direction?: TradeDirection;
-  onSelectTimeframe: (timeframe: UnifiedChartTimeframe) => void;
-  holdingAvgPrice?: number | null;
-  holdingQuantity?: number | null;
-  /** 보유의 실제 포지션 방향(계좌 기준). 없으면 분석 모드 방향을 쓴다. */
-  holdingSide?: HoldingSide | null;
-  /** 보유의 실제 레버리지(양수). 미확인은 null — 적용하지 않는다. */
-  holdingLeverage?: number | null;
-}) {
-  // 평단 손익은 보유의 실제 방향(숏/롱)을 최우선으로 쓰고 레버리지를 곱해 등락률로 보여준다.
-  const effectiveHoldingSide: HoldingSide = holdingSide ?? (direction === 'short' ? 'short' : 'long');
-  const holdingReturn = holdingReturnPercent({
-    side: effectiveHoldingSide,
-    averageEntryPrice: holdingAvgPrice,
-    price: livePrice ?? summary?.latestClose ?? null,
-    leverage: holdingLeverage,
-  });
-  const holdingPnlPercent = holdingReturn.leveragedPercent;
-  const holdingLeverageApplied = holdingReturn.leverageApplied;
-  const directionColor = (tone: 'ok' | 'warn' | 'error' | 'idle') =>
-    (tone === 'ok' ? PIXEL.green : tone === 'error' ? PIXEL.red : tone === 'warn' ? PIXEL.gold : PIXEL.text);
-  const changeTone = summary == null || summary.changePercent == null
-    ? PIXEL.textMuted
-    : summary.changePercent >= 0 ? PIXEL.green : PIXEL.red;
-  // 장 마감 때문에 봉이 오래된 경우를 '오래된 데이터'로 오해하지 않게 구분한다.
-  const staleBecauseClosed = session.open === false && (dataStatus === 'stale' || dataStatus === 'delayed');
-  const statusLabelText = staleBecauseClosed
-    ? '장 마감 기준'
-    : chartDataStatusLabel(dataStatus);
-  return (
-    <div data-testid="office-chart-analysis" style={{ minWidth: 0 }}>
-      <PixelPanel
-        title={direction === 'short' ? `실시간분석(숏 전용) · ${laneLabel}(${timeframeTitleLabel(timeframe)})` : `실시간분석 · ${laneLabel}(${timeframeTitleLabel(timeframe)})`}
-        right={summary
-          ? (
-            <PixelChip tone={direction === 'short' ? directionSignalTone(summary.signal, 'short') : SIGNAL_TONE[summary.signal]}>
-              {direction === 'short'
-                ? `숏 신호 ${directionSignalLabel(summary.signal, 'short')}`
-                : `신호 ${SIGNAL_LABEL[summary.signal]}`}
-            </PixelChip>
-          )
-          : <PixelChip tone="idle">분석 없음</PixelChip>}
-      >
-        {!summary ? (
-          <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10.5, lineHeight: 1.7, color: PIXEL.textMuted }}>
-            {chartLoading
-              ? '차트 데이터를 확인하는 중입니다.'
-              : chartFailed
-                ? '차트 연결 오류로 분석을 만들 수 없습니다.'
-                : '캔들이 2개 미만이라 분석을 만들지 않습니다. 심볼과 시간봉을 확인하세요.'}
-          </p>
-        ) : (
-          <>
-            <div data-testid="analysis-status-box" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'baseline', gap: 8, padding: '6px 8px', border: `1px solid ${PIXEL.line}`, background: PIXEL.bg, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted }}>
-              <span style={{ color: PIXEL.text }}>{formatAssetLabel(displayName, symbol)}</span>
-              {/* 현재가 — 실시간 시세가 있으면 그 값을 쓰고, 없을 때만 마지막 봉 종가를 쓴다. */}
-              <span style={{ fontVariantNumeric: 'tabular-nums' }}>현재가 {formatChartPrice(livePrice ?? summary.latestClose, market)}</span>
-              <span>{TIMEFRAME_LABELS[timeframe]}</span>
-              {/* 데이터 부족·정상 문구는 쓰지 않는다 — 실제 값이 있는 항목만 보여준다. */}
-              {staleBecauseClosed || (dataStatus !== 'ok' && dataStatus !== 'insufficient') ? <span>{statusLabelText}</span> : null}
-              <span>갱신 <span style={{ color: PIXEL.text }}>{lastUpdatedLabel}</span></span>
-              {holdingAvgPrice != null ? (
-                <span style={{ fontVariantNumeric: 'tabular-nums' }}>
-                  {effectiveHoldingSide === 'short' ? '숏 평단' : '롱 평단'} <span style={{ color: PIXEL.text }}>{formatChartPrice(holdingAvgPrice, market)}</span>
-                  {holdingPnlPercent != null ? (
-                    <span style={{ color: holdingPnlPercent >= 0 ? PIXEL.green : PIXEL.red }}>
-                      {' '}({formatChartPercent(holdingPnlPercent)})
-                    </span>
-                  ) : null}
-                  {holdingLeverageApplied ? <span style={{ color: PIXEL.gold }}> ×{holdingLeverage}</span> : null}
-                  {holdingQuantity != null ? <span> · 수량 {holdingQuantity}</span> : null}
-                </span>
-              ) : null}
-              <span style={{ flexBasis: '100%', color: changeTone, fontVariantNumeric: 'tabular-nums' }}>
-                직전 봉 대비 {formatChartPercent(summary.changePercent)}
-              </span>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 6, marginTop: 8 }}>
-              <Tile
-                label="추세"
-                value={summary.trend}
-                note={direction === 'short' ? `숏 관점 ${directionTrendNote(summary.trend, 'short')}` : '파동·이동평균 기준'}
-                tone={direction === 'short'
-                  ? directionColor(directionTrendTone(summary.trend, 'short'))
-                  : summary.trend === '상승' ? PIXEL.green : summary.trend === '하락' ? PIXEL.red : undefined}
-              />
-              <Tile
-                label={direction === 'short' ? '숏 방향' : '방향'}
-                value={directionBiasLabel(summary.trend, direction).label}
-                note={direction === 'short' ? '숏 포지션 관점' : '추세에서 파생'}
-                tone={direction === 'short'
-                  ? directionColor(directionBiasLabel(summary.trend, 'short').tone)
-                  : summary.bias === 'bullish' ? PIXEL.green : summary.bias === 'bearish' ? PIXEL.red : undefined}
-              />
-              <Tile
-                label={direction === 'short' ? '숏 신호' : '신호'}
-                value={direction === 'short' ? directionSignalLabel(summary.signal, 'short') : SIGNAL_LABEL[summary.signal]}
-                note={direction === 'short' ? `${summary.signal} · 숏 관점` : `${summary.signal} · 규칙 기반`}
-                tone={direction === 'short' ? directionColor(directionSignalTone(summary.signal, 'short')) : undefined}
-              />
-              {/* 완료 봉 칸은 뺐다 — 그 자리에 현재가를 둔다(대표 지시). */}
-              <Tile label="현재가" value={formatChartPrice(livePrice ?? summary.latestClose, market)} note={TIMEFRAME_LABELS[timeframe]} />
-              <Tile label="지지 참고" value={formatChartPrice(summary.support, market)} note="최근 저점 기준" />
-              <Tile label="저항 참고" value={formatChartPrice(summary.resistance, market)} note="최근 고점 기준" />
-            </div>
-
-            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 8, marginTop: 8, padding: '6px 8px', border: `1px solid ${PIXEL.line}`, background: PIXEL.bg, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.textMuted }}>
-              {summary.rsi14 != null ? <span>RSI14 <span style={{ color: PIXEL.text }}>{summary.rsi14.toFixed(1)}</span></span> : null}
-              {summary.macdHistogram != null ? <span>MACD hist <span style={{ color: summary.macdHistogram >= 0 ? PIXEL.green : PIXEL.red }}>{signedText(summary.macdHistogram)}</span></span> : null}
-              {!volumeRatioMissing && summary.volumeRatio20 != null ? <span>거래량(20) <span style={{ color: PIXEL.text }}>{ratioText(summary.volumeRatio20)}</span></span> : null}
-            </div>
-
-            {/* 타임프레임별 분석 — 실제로 계산된 봉이 있는 시간봉만 보여준다(없는 칸은 만들지 않는다). */}
-            {multiTimeframe.some((row) => row.summary != null) ? (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 6, marginTop: 8 }}>
-              {multiTimeframe.filter((row) => row.summary != null).map((row) => (
-                // 칸 안을 반으로 나눈다 — 왼쪽은 봉·추세/신호, 오른쪽은 RSI·완료봉. 모든 칸이 같은 폭·같은 정렬을 쓴다.
-                <button
-                  key={row.key}
-                  type="button"
-                  data-testid={`mtf-cell-${row.key}`}
-                  aria-pressed={row.key === timeframe}
-                  onClick={() => onSelectTimeframe(row.key as UnifiedChartTimeframe)}
-                  style={{
-                    minWidth: 0, width: '100%', padding: '7px 8px', cursor: 'pointer', textAlign: 'center',
-                    border: `1px solid ${row.key === timeframe ? PIXEL.gold : PIXEL.line}`,
-                    background: row.key === timeframe ? PIXEL.panelAlt : PIXEL.bg,
-                    color: 'inherit', font: 'inherit',
-                  }}
-                >
-                  <p style={{ margin: 0, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 9.5, color: PIXEL.textMuted }}>{row.label}</p>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', alignItems: 'center', marginTop: 2 }}>
-                    <p style={{ margin: 0, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 12, fontWeight: 700, color: row.summary!.trend === '상승' ? PIXEL.green : row.summary!.trend === '하락' ? PIXEL.red : PIXEL.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {row.summary!.trend + ' · ' + SIGNAL_LABEL[row.summary!.signal]}
-                    </p>
-                    <p style={{ margin: 0, paddingLeft: 6, borderLeft: `1px solid ${PIXEL.line}`, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 9, color: PIXEL.textMuted, fontVariantNumeric: 'tabular-nums', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {'RSI ' + (row.summary!.rsi14 == null ? '—' : row.summary!.rsi14.toFixed(1)) + ' · ' + formatChartPrice(row.summary!.latestClose, market)}
-                    </p>
-                  </div>
-                </button>
-              ))}
-            </div>
-            ) : null}
-
-            {/* 종목 분석 — 값이 있는 항목만 계산값 그대로 인용한다(추측·추임새 없음). */}
-            {expertReads.length > 0 ? (
-              <ul data-testid="chart-detail-analysis" style={{ listStyle: 'none', margin: '8px 0 0', padding: 0, border: `1px solid ${PIXEL.line}`, background: PIXEL.bg }}>
-                {expertReads.map((read) => (
-                  <li key={read.key} style={{ padding: '6px 8px', borderBottom: `1px solid ${PIXEL.line}`, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 10.5, lineHeight: 1.65 }}>
-                    {/* 제목(라벨)은 위, 값·설명은 아래 — 중앙 정렬. */}
-                    <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 9.5, letterSpacing: '0.04em', color: PIXEL.textMuted }}>{read.label}</p>
-                    <p style={{ margin: '2px 0 0', minWidth: 0, wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
-                      <span style={{ color: read.tone === 'ok' ? PIXEL.green : read.tone === 'error' ? PIXEL.red : read.tone === 'warn' ? PIXEL.gold : PIXEL.text, fontWeight: 700, marginRight: 8 }}>{read.value}</span>
-                      <span style={{ color: PIXEL.textMuted }}><ReadText text={read.read} /></span>
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-
-          </>
-        )}
-      </PixelPanel>
     </div>
   );
 }
@@ -3055,12 +3649,12 @@ function Tile({
   tone?: string;
 }) {
   return (
-    <div style={{ minWidth: 0, padding: '7px 8px', border: `1px solid ${PIXEL.line}`, background: PIXEL.bg, textAlign: 'center' }}>
-      <p style={{ margin: 0, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 9.5, letterSpacing: '0.04em', color: PIXEL.textMuted }}>{label}</p>
-      <p style={{ margin: '2px 0 0', textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 13, fontWeight: 700, color: tone ?? PIXEL.text, fontVariantNumeric: 'tabular-nums', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-        {value}
-      </p>
-      <p style={{ margin: '1px 0 0', textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 9, color: PIXEL.textMuted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{note}</p>
+    <div className="office-tile">
+      <p className="office-tile-label">{label}</p>
+      <div className="office-tile-body">
+        <p className="office-tile-value" style={{ color: tone ?? PIXEL.text }}>{value}</p>
+        <p className="office-tile-note">{note}</p>
+      </div>
     </div>
   );
 }
@@ -3083,6 +3677,7 @@ type GridModeView = {
     id: string;
     symbol: string;
     side: 'long' | 'short';
+    gridType?: 'up' | 'sideways' | 'down' | null;
     leverage: number;
     averageEntryPrice: number;
     quantity: number;
@@ -3095,8 +3690,24 @@ type GridModeView = {
     takeProfitPrice: number | null;
     stopLossPrice: number | null;
     minutesToTimeStop: number | null;
+    timeStopAt?: string;
+    openedAt?: string;
+    lastEntryAt?: string;
+    /** 거미줄 칸별 체결 내역 */
+    entries?: { slot: number; at: string; price: number; quantity: number; marginUsdt: number }[];
+    /** 다음 추가칸 최소 시각(마지막 체결 + 간격) */
+    nextAddAt?: string | null;
   }[];
 };
+
+type GridExchangePositionView = {
+  symbol: string; side: 'long' | 'short'; quantity: number; averageEntryPrice: number;
+  leverage: number; marginUsdt: number; unrealizedPnlUsdt: number;
+  liquidationPrice: number | null; openedAt: string | null;
+};
+type GridExchangeSnapshotView =
+  | { ok: true; at: string; equityUsdt: number; availableUsdt: number; unrealizedPnlUsdt: number; positions: GridExchangePositionView[] }
+  | { ok: false; at: string; error: string };
 
 type GridStatusView = {
   ok?: boolean;
@@ -3109,18 +3720,27 @@ type GridStatusView = {
   engine?: { paused: boolean; pausedAt: string | null; emergencyStoppedAt: string | null; emergencyReason: string | null };
   config?: {
     symbol: string;
+    symbols?: string[];
     capitalUsdt: number;
+    capitalKrw?: number | null;
+    fxRate?: number | null;
+    maxPositions?: number;
     maxSlots: number;
     leverageMin: number;
     leverageMax: number;
+    addIntervalMinutes?: number;
+    gridTypes?: string[];
     tpMarginPct: number;
     slMarginPct: number;
     maxHoldMinutes: number;
     requiredMarginUsdt: number;
+    slotMarginsUsdt?: number[];
   };
   pipeline?: GridPipelineView | null;
   sessionResetAt?: string | null;
   modes?: { paper: GridModeView; live: GridModeView };
+  /** 거래소 실계좌 실제값(계좌 자산·가용·보유 포지션) — 대시보드 실값 표시용 */
+  liveExchange?: GridExchangeSnapshotView | null;
 };
 
 type AgentOpinionJson = Record<string, unknown> | null;
@@ -3133,6 +3753,7 @@ type GridPipelineView = {
   rationale: string;
   completed_at: string;
   source?: string;
+  grid_type?: 'up' | 'sideways' | 'down' | null;
   entry_price?: number | null;
   stop_loss?: number | null;
   take_profit?: number | null;
@@ -3150,210 +3771,93 @@ type GridPipelineView = {
   pm_json?: AgentOpinionJson;
 };
 
-const AGENT_ROSTER: Array<{ key: keyof GridPipelineView; name: string; role: string }> = [
-  { key: 'taro_json', name: 'TARO', role: '기술적 분석' },
-  { key: 'diana_json', name: 'DIANA', role: '기본적 분석' },
-  { key: 'nova_json', name: 'NOVA', role: '뉴스' },
-  { key: 'vibe_json', name: 'VIBE', role: '센티먼트' },
-  { key: 'bull_json', name: 'BULL', role: '매수 논거' },
-  { key: 'bear_json', name: 'BEAR', role: '매도 반박' },
-  { key: 'bull2_json', name: 'BULL 재반박', role: '재반박' },
-  { key: 'ace_json', name: 'ACE', role: '수석 트레이더 판정' },
-  { key: 'risky_json', name: 'RISKY', role: '공격 리스크' },
-  { key: 'safe_json', name: 'SAFE', role: '보수 리스크' },
-  { key: 'neutral_json', name: 'NEUTRAL', role: '중립 리스크' },
-  { key: 'pm_json', name: 'PM', role: '최종 승인' },
-];
-
-function agentSummaryText(value: AgentOpinionJson): string {
-  if (!value || typeof value !== 'object') return '응답 없음';
-  const pick = (key: string) => {
-    const raw = (value as Record<string, unknown>)[key];
-    return typeof raw === 'string' ? raw : typeof raw === 'number' ? String(raw) : null;
-  };
-  return pick('interpretation') ?? pick('argument') ?? pick('rationale') ?? pick('observation') ?? pick('claim') ?? pick('decision') ?? pick('bias') ?? JSON.stringify(value).slice(0, 120);
-}
-
-function agentBiasTone(value: AgentOpinionJson): string {
-  const bias = String((value as Record<string, unknown> | null)?.bias ?? (value as Record<string, unknown> | null)?.decision ?? '').toUpperCase();
-  if (bias.includes('BULL') || bias === 'BUY' || bias === 'APPROVE') return PIXEL.green;
-  if (bias.includes('BEAR') || bias === 'SELL' || bias === 'REJECT') return PIXEL.red;
-  return PIXEL.gold;
-}
-
-/** 트레이딩 탭 수동 주문 — 롱 매수 / 숏 매도 / 청산(코인선물, 1회 2만원 이하, 10배 고정). */
-function ManualOrderPanel({ symbol, onOrdered }: { symbol: string; onOrdered: () => void }) {
-  const [mode, setMode] = useState<'paper' | 'live'>('paper');
-  const [amountKrw, setAmountKrw] = useState('20000');
-  const [busy, setBusy] = useState<string | null>(null);
-  const [notice, setNotice] = useState('');
-  const [openPositions, setOpenPositions] = useState<Array<{ id: string; mode: 'paper' | 'live'; symbol: string; side: 'long' | 'short'; entryPrice: number; quantity: number }>>([]);
-
-  const statusQuery = useQuery({
-    queryKey: ['futures-web-grid', 'manual-status'],
-    queryFn: async () => {
-      const response = await authorizedFetch('/api/grid-auto-trade/status', { cache: 'no-store' });
-      const payload = await response.json().catch(() => null) as GridStatusView | null;
-      if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? 'STATUS_FAILED');
-      return payload;
-    },
-    staleTime: 4_000,
-    refetchInterval: 8_000,
-    retry: 1,
-  });
-  const liveEnabled = statusQuery.data?.live?.enabled === true;
-  const liveReason = statusQuery.data?.live?.blockReason ?? null;
-
-  const loadManualPositions = async () => {
-    try {
-      const response = await authorizedFetch('/api/grid-auto-trade/trades?limit=10', { cache: 'no-store' });
-      if (!response.ok) return;
-      const payload = await response.json() as { manualPositions?: typeof openPositions };
-      setOpenPositions(Array.isArray(payload.manualPositions) ? payload.manualPositions : []);
-    } catch { /* 표시만 생략 */ }
-  };
-  useEffect(() => {
-    void loadManualPositions();
-  }, []);
-  useEffect(() => {
-    if (mode === 'live' && !liveEnabled) setMode('paper');
-  }, [mode, liveEnabled]);
-
-  async function submit(side: 'long' | 'short', action: 'open' | 'close', modeOverride?: 'paper' | 'live') {
-    if (busy) return;
-    const targetMode = modeOverride ?? mode;
-    setBusy(`${action}:${side}`);
-    setNotice('');
-    try {
-      const response = await authorizedFetch('/api/grid-auto-trade/manual-order', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ symbol, side, action, mode: targetMode, amountKrw: Number(amountKrw) || 20000 }),
-      });
-      const payload = await response.json().catch(() => null) as { ok?: boolean; error?: string; trade?: GridTradeRow } | null;
-      if (!response.ok || !payload?.ok) {
-        setNotice(`주문 실패: ${payload?.error ?? `HTTP ${response.status}`}`);
-        return;
-      }
-      const trade = payload.trade;
-      const verb = action === 'close'
-        ? `청산${trade?.pnlUsdt != null ? ` · 손익 ${trade.pnlUsdt >= 0 ? '+' : ''}${trade.pnlUsdt.toFixed(2)} USDT` : ''}`
-        : side === 'long' ? '롱 매수' : '숏 매도';
-      setNotice(`${targetMode === 'live' ? '실거래' : '모의'} ${side === 'long' ? '롱' : '숏'} ${verb} 체결${trade?.price ? ` @ ${trade.price}` : ''}`);
-      await loadManualPositions();
-      onOrdered();
-      void statusQuery.refetch();
-    } catch {
-      setNotice('주문 요청을 보내지 못했습니다.');
-    } finally {
-      setBusy(null);
-    }
+async function fetchGridStatus(): Promise<GridStatusView> {
+  const response = await authorizedFetch('/api/grid-auto-trade/status');
+  const payload = await response.json().catch(() => null) as GridStatusView | null;
+  if (!response.ok || !payload?.ok) {
+    throw new Error(payload?.message ?? payload?.error ?? '보유 포지션을 불러오지 못했습니다.');
   }
-
-  const buttonStyle = (color: string, disabled = false) => ({
-    padding: '6px 12px', minWidth: 84, cursor: disabled ? 'not-allowed' : 'pointer', borderRadius: 6,
-    fontFamily: PIXEL_SANS, fontSize: 11.5, fontWeight: 800, color: disabled ? PIXEL.textMuted : color,
-    border: `1px solid ${disabled ? PIXEL.line : color}`, background: 'transparent', opacity: disabled ? 0.55 : 1,
-  });
-  const openHere = openPositions.filter((row) => row.symbol.toUpperCase().replace(/[^A-Z0-9]/g, '') === symbol.toUpperCase().replace(/[^A-Z0-9]/g, ''));
-
-  return (
-    <section data-testid="manual-order-panel" style={{ marginTop: 8, border: `1px solid ${PIXEL.line}`, background: PIXEL.shell, padding: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <strong style={{ fontFamily: PIXEL_SANS, fontSize: 12, fontWeight: 800, color: PIXEL.text }}>수동 주문 · {symbol}</strong>
-        <span style={{ fontFamily: PIXEL_MONO, fontSize: 9.5, color: PIXEL.textMuted }}>10배 고정 · 1회 2만원 이하 · 체결 시 차트에 자동 표시</span>
-      </div>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, flexWrap: 'wrap' }}>
-        <button type="button" data-testid="manual-mode-paper" onClick={() => setMode('paper')} style={{ ...buttonStyle(PIXEL.gold), border: `1px solid ${mode === 'paper' ? PIXEL.gold : PIXEL.line}`, background: mode === 'paper' ? PIXEL.panelAlt : 'transparent' }}>모의</button>
-        <button type="button" data-testid="manual-mode-live" disabled={!liveEnabled} title={liveEnabled ? '' : (liveReason ?? '실거래 차단')} onClick={() => setMode('live')} style={{ ...buttonStyle(PIXEL.green, !liveEnabled), border: `1px solid ${mode === 'live' ? PIXEL.green : PIXEL.line}`, background: mode === 'live' ? PIXEL.panelAlt : 'transparent' }}>실거래{liveEnabled ? '' : ' 차단'}</button>
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
-          금액(원)
-          <input
-            data-testid="manual-amount"
-            type="number"
-            min={5000}
-            max={20000}
-            step={1000}
-            value={amountKrw}
-            onChange={(event) => setAmountKrw(event.target.value)}
-            style={{ width: 84, padding: '4px 6px', border: `1px solid ${PIXEL.line}`, background: PIXEL.bg, color: PIXEL.text, fontFamily: PIXEL_MONO, fontSize: 10.5 }}
-          />
-        </label>
-      </div>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <button type="button" data-testid="manual-buy-long" disabled={busy !== null} onClick={() => void submit('long', 'open')} style={buttonStyle(PIXEL.green)}>{busy === 'open:long' ? '전송 중…' : '롱 매수'}</button>
-        <button type="button" data-testid="manual-sell-short" disabled={busy !== null} onClick={() => void submit('short', 'open')} style={buttonStyle(PIXEL.red)}>{busy === 'open:short' ? '전송 중…' : '숏 매도'}</button>
-      </div>
-      {openHere.length > 0 ? (
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, flexWrap: 'wrap' }}>
-          <span style={{ fontFamily: PIXEL_MONO, fontSize: 9.5, color: PIXEL.textMuted }}>수동 보유 {openHere.length}건</span>
-          {openHere.map((row) => (
-            <button
-              key={row.id}
-              type="button"
-              data-testid={`manual-close-${row.mode}-${row.side}`}
-              disabled={busy !== null}
-              onClick={() => { setMode(row.mode); void submit(row.side, 'close', row.mode); }}
-              style={buttonStyle(row.side === 'long' ? PIXEL.green : PIXEL.red)}
-            >
-              {row.mode === 'live' ? '실' : '모'} {row.side === 'long' ? '롱' : '숏'} 청산 @ {row.entryPrice}
-            </button>
-          ))}
-        </div>
-      ) : null}
-      {notice ? <p data-testid="manual-order-notice" role="status" style={{ margin: 0, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.text }}>{notice}</p> : null}
-    </section>
-  );
+  return payload;
 }
 
-function FuturesGridPositions({ symbol, onAnalyzed }: { symbol: string; onAnalyzed?: () => void }) {
+/**
+ * 실거래 실시간 현황 — 대시보드 안 섹션.
+ * 거래소 실계좌 실제값(자산·가용·미실현·보유 포지션 평단/배율/평가)을 우선 표시하고,
+ * 거래소 조회가 안 되면 로컬 기록으로 폴백한다(라벨로 구분).
+ */
+function FuturesGridPositions({ onSelectSymbol, onPositions, part = 'all' }: { onSelectSymbol?: (symbol: string) => void; onPositions?: (symbols: string[]) => void; part?: 'all' | 'summary' | 'holdings' }) {
   const gridQuery = useQuery({
     queryKey: ['futures-web-grid', 'status'],
-    queryFn: async () => {
-      const response = await authorizedFetch('/api/grid-auto-trade/status');
-      const payload = await response.json().catch(() => null) as GridStatusView | null;
-      if (!response.ok || !payload?.ok) {
-        throw new Error(payload?.message ?? payload?.error ?? '보유 포지션을 불러오지 못했습니다.');
-      }
-      return payload;
-    },
-    // 실시간 현황 — 5초마다 자동 갱신한다.
-    refetchInterval: 5_000,
+    queryFn: fetchGridStatus,
+    // 실시간 현황 — 3초마다 자동 갱신한다(탭이 백그라운드여도 갱신 — 대표 지시 2026-12-19).
+    staleTime: 1_000,
+    refetchInterval: 3_000,
+    refetchIntervalInBackground: true,
     retry: false,
   });
-  const [analysisBusy, setAnalysisBusy] = useState(false);
-  const [analysisNotice, setAnalysisNotice] = useState('');
-  const [analysisRun, setAnalysisRun] = useState<GridPipelineView | null>(null);
-
-  async function runPreciseAnalysis() {
-    if (analysisBusy) return;
-    setAnalysisBusy(true);
-    setAnalysisNotice('');
-    try {
-      const response = await authorizedFetch('/api/grid-auto-trade/analyze', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ symbol: symbol || gridQuery.data?.config?.symbol || 'ETHUSDT' }),
-      });
-      const payload = await response.json().catch(() => null) as { ok?: boolean; error?: string; run?: GridPipelineView } | null;
-      if (!response.ok || !payload?.ok || !payload.run) {
-        setAnalysisNotice(`정밀 분석 실패: ${payload?.error ?? `HTTP ${response.status}`}`);
-        return;
-      }
-      setAnalysisRun(payload.run);
-      setAnalysisNotice(`정밀 분석 완료 · ${payload.run.final_decision}${payload.run.confidence != null ? ` ${payload.run.confidence}%` : ''} (${payload.run.status})`);
-      onAnalyzed?.();
-      void gridQuery.refetch();
-    } catch {
-      setAnalysisNotice('정밀 분석 요청을 보내지 못했습니다.');
-    } finally {
-      setAnalysisBusy(false);
-    }
-  }
   const status = gridQuery.data ?? null;
-  const fmtUsdt = (value: number | null | undefined) => value == null || !Number.isFinite(value) ? '—' : `${value >= 0 ? '' : '-'}${Math.abs(value).toFixed(2)} USDT`;
-  const fmtPct = (value: number | null | undefined) => value == null || !Number.isFinite(value) ? '—' : `${value >= 0 ? '+' : ''}${value.toFixed(2)}%`;
-  const fmtNum = (value: number | null | undefined, digits = 2) => value == null || !Number.isFinite(value) ? '—' : value.toLocaleString('ko-KR', { maximumFractionDigits: digits, minimumFractionDigits: digits });
+  const localPositions = status?.modes?.live?.positions ?? [];
+  const localBySymbol = new Map(localPositions.map((row) => [row.symbol.toUpperCase(), row]));
+  const exchange = status?.liveExchange ?? null;
+  const exchangeSnapshot = exchange && exchange.ok ? exchange : null;
+
+  type LiveRow = {
+    symbol: string; side: 'long' | 'short'; leverage: number; averageEntryPrice: number; quantity: number;
+    marginUsdt: number; unrealizedPnlUsdt: number; pnlPercent: number | null;
+    liquidationPrice: number | null; openedAt: string | null;
+    stopLossPrice: number | null; takeProfitPrice: number | null;
+    minutesToTimeStop: number | null; gridType: string | null;
+    entries: { slot: number; at: string; price: number; quantity: number; marginUsdt: number }[];
+    maxSlots: number; nextAddAt: string | null;
+  };
+  // 거래소 실보유 중 엔진이 연 자동 포지션만(수동·외부 포지션 제외). 로컬 기록에서 손절/목표/그리드 정보를 붙인다.
+  const rows: LiveRow[] = exchangeSnapshot
+    ? exchangeSnapshot.positions
+      .filter((row) => localBySymbol.has(row.symbol.toUpperCase()))
+      .map((row) => {
+        const local = localBySymbol.get(row.symbol.toUpperCase())!;
+        return {
+          symbol: row.symbol, side: row.side, leverage: row.leverage,
+          averageEntryPrice: row.averageEntryPrice, quantity: row.quantity, marginUsdt: row.marginUsdt,
+          unrealizedPnlUsdt: row.unrealizedPnlUsdt,
+          pnlPercent: row.marginUsdt > 0 ? (row.unrealizedPnlUsdt / row.marginUsdt) * 100 : null,
+          liquidationPrice: row.liquidationPrice, openedAt: row.openedAt ?? local.openedAt ?? null,
+          stopLossPrice: local.stopLossPrice ?? null, takeProfitPrice: local.takeProfitPrice ?? null,
+          minutesToTimeStop: local.minutesToTimeStop ?? null, gridType: local.gridType ?? null,
+          entries: local.entries ?? [], maxSlots: local.maxSlots ?? 1, nextAddAt: local.nextAddAt ?? null,
+        };
+      })
+    : localPositions.map((local) => ({
+        symbol: local.symbol, side: local.side, leverage: local.leverage,
+        averageEntryPrice: local.averageEntryPrice, quantity: local.quantity, marginUsdt: local.marginUsdt,
+        unrealizedPnlUsdt: local.pnlUsdt ?? 0, pnlPercent: local.pnlPercent ?? null,
+        liquidationPrice: local.liquidationPrice ?? null, openedAt: local.openedAt ?? null,
+        stopLossPrice: local.stopLossPrice ?? null, takeProfitPrice: local.takeProfitPrice ?? null,
+        minutesToTimeStop: local.minutesToTimeStop ?? null, gridType: local.gridType ?? null,
+        entries: local.entries ?? [], maxSlots: local.maxSlots ?? 1, nextAddAt: local.nextAddAt ?? null,
+      }));
+  rows.sort((a, b) => (Date.parse(a.openedAt ?? '') || Number.MAX_SAFE_INTEGER) - (Date.parse(b.openedAt ?? '') || Number.MAX_SAFE_INTEGER));
+
+  // 상위 차트 자동 전환 후보로 보유 종목을 알린다.
+  const liveSymbolsKey = rows.map((row) => row.symbol).join(',');
+  useEffect(() => {
+    if (!onPositions) return;
+    onPositions(liveSymbolsKey ? liveSymbolsKey.split(',') : []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveSymbolsKey]);
+
+  const fmtSignedUsdt = (value: number | null | undefined) => value == null || !Number.isFinite(value)
+    ? '—' : `${value > 0 ? '+' : value < 0 ? '-' : ''}${Math.abs(value).toFixed(2)} USDT`;
+  const fmtPct = (value: number | null | undefined) => value == null || !Number.isFinite(value)
+    ? '—' : `${value >= 0 ? '+' : ''}${value.toFixed(2)}%`;
+  const fmtNum = (value: number | null | undefined, digits = 2) => value == null || !Number.isFinite(value)
+    ? '—' : value.toLocaleString('ko-KR', { maximumFractionDigits: digits, minimumFractionDigits: digits });
+  /** 가격 표시 — 종목 가격대에 맞춰 소수 자리를 정한다(ADA 0.1341, ETH 1,559.00). */
+  const fmtPrice = (value: number | null | undefined) => {
+    if (value == null || !Number.isFinite(value)) return '—';
+    const digits = value >= 100 ? 2 : value >= 1 ? 4 : 6;
+    return value.toLocaleString('ko-KR', { maximumFractionDigits: digits });
+  };
   const clock = (iso: string | null | undefined) => {
     if (!iso) return '—';
     const ms = Date.parse(iso);
@@ -3361,157 +3865,44 @@ function FuturesGridPositions({ symbol, onAnalyzed }: { symbol: string; onAnalyz
     return new Date(ms).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   };
 
-  const StatCell = ({ label, value, tone }: { label: string; value: string; tone?: string }) => (
-    <div style={{ border: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt, padding: '4px 5px', textAlign: 'center', minWidth: 0 }}>
-      <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 8.5, letterSpacing: '0.03em', color: PIXEL.textMuted, whiteSpace: 'nowrap' }}>{label}</p>
-      <p style={{ margin: '1px 0 0', fontFamily: PIXEL_MONO, fontSize: 10.5, fontWeight: 700, color: tone ?? PIXEL.text, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{value}</p>
-    </div>
-  );
 
-  const renderSide = (mode: 'live' | 'paper') => {
-    const view = status?.modes?.[mode];
-    const summary = view?.summary;
-    const label = mode === 'live' ? '실거래' : '모의매매';
-    const positions = view?.positions ?? [];
-    const paused = Boolean(status?.engine?.paused);
-    const statusLabel = mode === 'live'
-      ? (status?.live?.enabled ? '실거래 ON' : `실거래 차단 · ${status?.live?.blockReason ?? '사유 없음'}`)
-      : (status ? (paused ? '일시정지' : '실시간 작동 중') : '조회 중');
-    const statusTone = mode === 'live'
-      ? (status?.live?.enabled ? PIXEL.green : PIXEL.gold)
-      : (paused ? PIXEL.gold : PIXEL.green);
-    const unrealizedTone = (summary?.unrealizedPnlUsdt ?? 0) > 0 ? PIXEL.green : (summary?.unrealizedPnlUsdt ?? 0) < 0 ? PIXEL.red : PIXEL.text;
-    const session = view?.session;
-    const realizedValue = session ? session.realizedPnlUsdt : summary?.realizedPnlTodayUsdt;
-    const tradesValue = session ? session.tradesCount : summary?.tradesToday;
-    const realizedTone = (realizedValue ?? 0) > 0 ? PIXEL.green : (realizedValue ?? 0) < 0 ? PIXEL.red : PIXEL.text;
-    return (
-      <div data-testid={`grid-positions-${mode}`} style={{ minWidth: 0, border: `1px solid ${PIXEL.line}`, background: PIXEL.bg, padding: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, justifyContent: 'center', flexWrap: 'wrap', textAlign: 'center' }}>
-          <strong style={{ fontFamily: PIXEL_MONO, fontSize: 11, color: PIXEL.gold }}>{label} 실시간 현황</strong>
-          <span data-testid={`grid-status-${mode}`} style={{ fontFamily: PIXEL_MONO, fontSize: 9.5, color: statusTone }}>
-            {statusLabel}
-          </span>
-        </div>
-        {summary ? (
-          <div data-testid={`grid-summary-${mode}`} style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 4 }}>
-            <StatCell label="운용자산" value={fmtUsdt(summary.equityUsdt)} />
-            <StatCell label="사용 증거금" value={fmtUsdt(summary.usedMarginUsdt)} />
-            <StatCell label="증거금 비율" value={summary.marginRatioPercent == null ? '—' : `${fmtNum(summary.marginRatioPercent)}%`} />
-            <StatCell label="미실현 손익" value={fmtUsdt(summary.unrealizedPnlUsdt)} tone={unrealizedTone} />
-            <StatCell label="세션 실현 손익" value={fmtUsdt(realizedValue)} tone={realizedTone} />
-            <StatCell label="세션 거래" value={`${tradesValue ?? 0}건`} />
-          </div>
-        ) : null}
-        {summary && (summary.consecutiveLosses != null && summary.consecutiveLosses > 0) ? (
-          <p style={{ margin: 0, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 9.5, color: PIXEL.gold }}>
-            연속 손실 {summary.consecutiveLosses}회{summary.cooldownUntil ? ` · 쿨다운 ${clock(summary.cooldownUntil)}까지` : ''}
-          </p>
-        ) : null}
-        {positions.length === 0 ? (
-          <p data-testid={`grid-positions-${mode}-empty`} style={{ margin: 0, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
-            보유 포지션 없음
-          </p>
-        ) : positions.map((position) => (
-          <div key={position.id} data-testid={`grid-position-${mode}-${position.symbol}`} style={{ padding: '6px 8px', border: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt, fontFamily: PIXEL_MONO, fontSize: 10, lineHeight: 1.7, color: PIXEL.text, textAlign: 'center' }}>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center' }}>
-              <strong>{position.symbol}</strong>
-              <span style={{ color: position.side === 'long' ? PIXEL.green : PIXEL.red }}>{position.side === 'long' ? '롱' : '숏'} ×{position.leverage}</span>
-              <span>칸 {position.slots}/{position.maxSlots}</span>
-              <span>평단 {position.averageEntryPrice}</span>
-              <span style={{ color: (position.pnlPercent ?? 0) >= 0 ? PIXEL.green : PIXEL.red }}>{fmtPct(position.pnlPercent)} · {fmtUsdt(position.pnlUsdt)}</span>
-            </div>
-            <div style={{ color: PIXEL.textMuted, textAlign: 'center' }}>
-              익절 {position.takeProfitPrice == null ? '—' : position.takeProfitPrice} · 손절 {position.stopLossPrice == null ? '—' : position.stopLossPrice} · 남은 시간 {position.minutesToTimeStop == null ? '—' : `${position.minutesToTimeStop}분`}
-            </div>
-          </div>
-        ))}
-      </div>
-    );
-  };
-
-  const pipeline = status?.pipeline ?? null;
-  const activeRun = analysisRun ?? pipeline;
   return (
-    <section data-testid="grid-positions-panel" style={{ minWidth: 0, border: `1px solid ${PIXEL.line}`, background: PIXEL.shell, padding: 8, display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, textAlign: 'center' }}>
-        <span style={{ fontFamily: PIXEL_SANS, fontSize: 12, fontWeight: 800, color: PIXEL.text }}>보유포지션 · 실시간 현황</span>
-        <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
-          {status?.config ? `${status.config.symbol} · AI 판단 기반` : '조회 중'}
-          {status?.lastPrice != null ? ` · 현재가 ${fmtNum(status.lastPrice)}` : ''}
-          {status?.engine?.paused ? ' · 일시정지' : status ? ' · 작동 중' : ''}
-          {status?.at ? ` · 갱신 ${clock(status.at)}` : ''}
-        </span>
-        {status?.sessionResetAt ? (
-          <span style={{ fontFamily: PIXEL_MONO, fontSize: 9, color: PIXEL.textMuted }}>
-            세션 리셋 {clock(status.sessionResetAt)} — 정지 후 다시 시작하면 실적·차트 마커가 초기화됩니다
-          </span>
-        ) : null}
-        {pipeline ? (
-          <span style={{ fontFamily: PIXEL_MONO, fontSize: 9.5, color: PIXEL.textMuted }}>
-            AI 판정 {pipeline.final_decision}
-            {pipeline.confidence != null ? ` · 확신도 ${pipeline.confidence}%` : ''}
-            {pipeline.completed_at ? ` · ${clock(pipeline.completed_at)}` : ''}
-          </span>
-        ) : null}
-      </div>
-      {gridQuery.isError && !status ? (
+    <section data-testid="grid-positions-panel" style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 0 }}>
+      {/* 대표 지시(2026-12-20): 상단 5칸 요약(운용자산·주문가능금액·사용 증거금·미실현 손익·다음 주문 증거금) 제거.
+          '미실현 손익'은 대시보드 상단 성과 지표 칸에 그대로 유지한다. */}
+      {part === 'summary' ? null : gridQuery.isError && !status ? (
         <p style={{ margin: 0, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.red }}>실시간 현황을 불러오지 못했습니다.</p>
+      ) : rows.length === 0 ? (
+        <p data-testid="grid-positions-live-empty" style={{ margin: 0, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
+          보유 포지션 없음
+        </p>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 8 }}>
-          {renderSide('live')}
-          {renderSide('paper')}
+        <div data-testid="grid-positions-live" style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
+          {/* 보유종목 표 머리: 종목 / 포지션 / 전략 / 수익률 */}
+          <div data-testid="grid-positions-head" style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1.2fr) minmax(0,0.9fr) minmax(0,0.8fr) minmax(0,0.9fr)', gap: 0, padding: '2px 4px', borderBottom: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt, fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted, textAlign: 'center' }}>
+            <span>종목</span><span>포지션</span><span>전략</span><span>수익률</span>
+          </div>
+          {rows.map((row) => {
+            const pnlTone = (row.unrealizedPnlUsdt ?? 0) > 0 ? PIXEL.green : (row.unrealizedPnlUsdt ?? 0) < 0 ? PIXEL.red : PIXEL.text;
+            const strategy = row.gridType === 'up' ? '상승형' : row.gridType === 'down' ? '하락형' : row.gridType === 'sideways' ? '횡보형' : (row.gridType ? row.gridType : '—');
+            return (
+              <button
+                key={`${row.symbol}:${row.side}`}
+                type="button"
+                data-testid={`grid-position-live-${row.symbol}`}
+                onClick={() => onSelectSymbol?.(row.symbol)}
+                title="클릭하면 위 차트가 이 종목으로 전환됩니다"
+                style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1.2fr) minmax(0,0.9fr) minmax(0,0.8fr) minmax(0,0.9fr)', gap: 0, alignItems: 'center', padding: '3px 4px', border: 'none', borderTop: `1px solid ${PIXEL.line}`, background: PIXEL.panel, fontFamily: PIXEL_MONO, fontSize: 11, lineHeight: 1.45, color: PIXEL.text, textAlign: 'center', cursor: onSelectSymbol ? 'pointer' : 'default', width: '100%' }}
+              >
+                <strong style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{row.symbol}</strong>
+                <span style={{ color: row.side === 'long' ? PIXEL.green : PIXEL.red, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{row.side === 'long' ? '롱' : '숏'} ×{row.leverage}</span>
+                <span style={{ color: PIXEL.gold, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{strategy}</span>
+                <span style={{ color: pnlTone, fontWeight: 700, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{row.pnlPercent != null ? fmtPct(row.pnlPercent) : fmtSignedUsdt(row.unrealizedPnlUsdt)}</span>
+              </button>
+            );
+          })}
         </div>
       )}
-
-      {/* 13명 AI 에이전트 — 저앱(PIXEL TRADING FLOOR)처럼 임의 종목 정밀 분석과 에이전트별 의견을 보여준다. */}
-      <div data-testid="agent13-panel" style={{ border: `1px solid ${PIXEL.line}`, background: PIXEL.bg, padding: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <strong style={{ fontFamily: PIXEL_SANS, fontSize: 11.5, fontWeight: 800, color: PIXEL.text }}>13인 AI 에이전트 정밀 분석</strong>
-          <span style={{ fontFamily: PIXEL_MONO, fontSize: 9.5, color: PIXEL.textMuted }}>
-            {activeRun?.symbol ?? symbol} · TARO·DIANA·NOVA·VIBE → BULL·BEAR → ACE → RISKY·SAFE·NEUTRAL → PM
-          </span>
-          <PixelButton data-testid="agent13-analyze" disabled={analysisBusy} onClick={() => void runPreciseAnalysis()}>
-            {analysisBusy ? '분석 중…' : '정밀 분석'}
-          </PixelButton>
-        </div>
-        {analysisNotice ? (
-          <p data-testid="agent13-notice" role="status" style={{ margin: 0, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.text }}>{analysisNotice}</p>
-        ) : null}
-        {activeRun ? (
-          <>
-            <p style={{ margin: 0, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.text }}>
-              최종 판정 <strong style={{ color: activeRun.final_decision === 'BUY' ? PIXEL.green : activeRun.final_decision === 'SELL' ? PIXEL.red : PIXEL.gold }}>{activeRun.final_decision}</strong>
-              {activeRun.confidence != null ? ` · 확신도 ${activeRun.confidence}%` : ''}
-              {activeRun.status ? ` · ${activeRun.status}` : ''}
-              {activeRun.entry_price != null ? ` · 진입 ${fmtNum(activeRun.entry_price)}` : ''}
-              {activeRun.stop_loss != null ? ` · 손절 ${fmtNum(activeRun.stop_loss)}` : ''}
-              {activeRun.take_profit != null ? ` · 목표 ${fmtNum(activeRun.take_profit)}` : ''}
-            </p>
-            {activeRun.rationale ? (
-              <p style={{ margin: 0, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 9.5, color: PIXEL.textMuted, lineHeight: 1.6 }}>{activeRun.rationale}</p>
-            ) : null}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 4 }}>
-              {AGENT_ROSTER.map((agent) => {
-                const value = activeRun[agent.key] as AgentOpinionJson;
-                return (
-                  <div key={agent.key} data-testid={`agent13-${String(agent.key)}`} style={{ border: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt, padding: '5px 7px', fontFamily: PIXEL_MONO, fontSize: 9.5, lineHeight: 1.55 }}>
-                    <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
-                      <strong style={{ color: agentBiasTone(value) }}>{agent.name}</strong>
-                      <span style={{ color: PIXEL.textMuted }}>{agent.role}</span>
-                    </div>
-                    <p style={{ margin: '2px 0 0', color: PIXEL.text, wordBreak: 'keep-all' }}>{value ? agentSummaryText(value) : '아직 의견 없음'}</p>
-                  </div>
-                );
-              })}
-            </div>
-          </>
-        ) : (
-          <p style={{ margin: 0, textAlign: 'center', fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
-            아직 판정 기록이 없습니다. ‘정밀 분석’을 누르면 13명 에이전트가 이 종목을 분석합니다.
-          </p>
-        )}
-      </div>
     </section>
   );
 }

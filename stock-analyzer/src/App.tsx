@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { Redirect, Route, Switch, Router as WouterRouter, useLocation } from 'wouter';
+import { Redirect, Route, Switch, Router as WouterRouter } from 'wouter';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -7,7 +7,6 @@ import { SettingsProvider } from '@/lib/settings';
 import { AuthProvider, useAuth } from '@/lib/auth';
 import { AppBackground } from '@/components/app-background';
 import { OfflineBanner } from '@/components/offline-banner';
-import { AppSidebar, useDesktopShell } from '@/components/app-sidebar';
 import { useSettingsModal } from '@/lib/settings-modal';
 import { useAccountLinkModal } from '@/lib/account-link-modal';
 import { useAutoTradeModal } from '@/lib/auto-trade-modal';
@@ -61,27 +60,16 @@ const queryClient = new QueryClient({
 });
 
 function AppShell({ children }: { children: React.ReactNode }) {
-  const [location] = useLocation();
-  const auth = useAuth();
-  const desktop = useDesktopShell();
-  const path = location.split('?')[0] || '/';
-  const showSidebar = desktop && auth.isApproved && !auth.loading && !path.startsWith('/__');
+  // 대표 지시(2026-12-19): PC 화면에서도 왼쪽 사이드바를 없앤다. 상단 탭(연구실·분석실·신호검색기·트레이딩·환경설정)이
+  // 모든 메뉴를 담당하므로 본문이 화면 전체 폭을 쓴다.
   return (
     <div data-testid="app-shell" className="relative h-[100dvh] w-full overflow-hidden text-foreground">
       <AppBackground />
-      <div
-        data-app-sidebar={showSidebar ? 'true' : undefined}
-        className={`relative z-10 mx-auto flex h-[100dvh] min-h-0 w-full overflow-hidden bg-background ${showSidebar ? 'max-w-screen-xl min-[1200px]:max-w-none' : 'max-w-none'}`}
-      >
-        {showSidebar ? (
-          <div data-testid="desktop-sidebar-slot" className="flex h-full shrink-0">
-            <AppSidebar />
-          </div>
-        ) : null}
+      <div className="relative z-10 mx-auto flex h-[100dvh] min-h-0 w-full max-w-none overflow-hidden bg-background">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           <OfflineBanner />
           <div className="min-h-0 flex-1 overflow-hidden">
-            <DesktopSidebarMountedContext.Provider value={showSidebar}>{children}</DesktopSidebarMountedContext.Provider>
+            <DesktopSidebarMountedContext.Provider value={false}>{children}</DesktopSidebarMountedContext.Provider>
           </div>
         </div>
       </div>

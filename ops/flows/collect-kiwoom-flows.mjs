@@ -12,6 +12,7 @@
  * 실행: node ops/flows/collect-kiwoom-flows.mjs [--symbols 005930,000660] [--out /opt/stock-app/data/ml/flows]
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 const DEFAULT_SYMBOLS = '005930,000660,035420,005380,051910,207940,005490,012330,006400,068270,035720,105560,000270,012450,034020,373220,015760,055550,086790,017670,030200,003550,011200,010130,009150,011070,003670,096770,000100,259960,003490,011170,000810,032640,018880,241560,000120,004020,001040,028260,010140,042660,064350,047050,271560,090430,161390,079550,047810,103140,009830,001570,000080,004990,069960,139480,023530,282330,007070,097950';
@@ -33,8 +34,31 @@ const PROXY_KEY = (process.env.KIWOOM_PROXY_KEY || '').trim();
 const APP_KEY = (process.env.KIWOOM_APP_KEY || '').trim();
 const APP_SECRET = (process.env.KIWOOM_APP_SECRET || '').trim();
 const OUT_DIR = arg('out', '/opt/stock-app/data/ml/flows');
-const SYMBOLS = String(arg('symbols', DEFAULT_SYMBOLS)).split(',').map((s) => s.trim()).filter(Boolean);
+// --symbols 미지정 시 기본 대형주 + 현재 감시목록(kr_watchlist, 직전 스캔 후보)을 합집합으로 수집한다.
+// (감시목록이 바뀌어도 수급 파일이 없어 신호에서 수급을 못 보는 일을 줄인다)
+function readWatchlistCodes(file) {
+  try {
+    const j = JSON.parse(readFileSync(file, 'utf8'));
+    const list = Array.isArray(j) ? j : (j.items || j.candidates || j.symbols || []);
+    return (Array.isArray(list) ? list : [])
+      .map((x) => String(typeof x === 'string' ? x : (x?.code || x?.symbol || '')))
+      .filter((c) => /^\d{6}$/.test(c));
+  } catch {
+    return [];
+  }
+}
+const SYMBOLS_ARG = arg('symbols', null);
+const SYMBOLS = SYMBOLS_ARG
+  ? String(SYMBOLS_ARG).split(',').map((s) => s.trim()).filter(Boolean)
+  : [...new Set([
+      ...DEFAULT_SYMBOLS.split(','),
+      ...readWatchlistCodes('/root/kr_watchlist.json'),
+      ...readWatchlistCodes('/root/kr_stock_scan_latest.json'),
+    ])];
 const DAYS = Number(arg('days', '60'));
+// 최근 N일은 다시 받아 덮어쓴다. 장 시작 전에 수집된 '오늘 행'은 일별 순매매가 0으로 비어 있어
+// 한 번 저장되면 영원히 0으로 남기 때문이다(2026-12-18 실측: 거래량·순매매 0, 누적값만 존재).
+const REFRESH_DAYS = Number(arg('refresh-days', '15'));
 
 if (!PROXY_KEY || !APP_KEY || !APP_SECRET) {
   console.error('KIWOOM_* 환경변수 없음 — 수집 중단(빈 값으로 대체하지 않는다).');
@@ -103,9 +127,19 @@ async function main() {
       const body = await fetchFlows(tk, symbol);
       const rows = Array.isArray(body.stk_orgn_trde_trnsn) ? body.stk_orgn_trde_trnsn : [];
       let added = 0;
+      let refreshed = 0;
+      const todayKst = ymd(new Date());
+      const refreshFrom = ymd(new Date(Date.now() - REFRESH_DAYS * 86_400_000));
       for (const row of rows) {
         const dt = String(row.dt ?? '');
-        if (!/^\d{8}$/.test(dt) || existing.has(dt)) continue;
+        if (!/^\d{8}$/.test(dt)) continue;
+        // 당일 행은 장 마감 전이면 미완성(거래량·순매매 0)일 수 있으므로 저장하지 않는다.
+        if (dt >= todayKst) continue;
+        const volume = toNumber(row.trde_qty);
+        const complete = volume != null && volume > 0;
+        const had = existing.has(dt);
+        if (had && !(complete && dt >= refreshFrom)) continue;
+        if (had && complete) refreshed += 1;
         existing.set(dt, {
           dt,
           close: toNumber(row.close_pric),
@@ -121,11 +155,11 @@ async function main() {
           foreignAvgPrice: toNumber(body.for_prsm_avg_pric),
           collectedAt: new Date().toISOString(),
         });
-        added += 1;
+        if (!had) added += 1;
       }
       const ordered = [...existing.values()].sort((a, b) => (a.dt < b.dt ? -1 : 1));
       await writeFile(file, ordered.map((r) => JSON.stringify(r)).join('\n') + (ordered.length ? '\n' : ''), 'utf8');
-      summary.push({ symbol, fetched: rows.length, added, total: ordered.length });
+      summary.push({ symbol, fetched: rows.length, added, refreshed, total: ordered.length });
     } catch (error) {
       summary.push({ symbol, error: error instanceof Error ? error.message : 'UNKNOWN' });
     }

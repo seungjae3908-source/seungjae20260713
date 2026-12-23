@@ -8,7 +8,14 @@ import {
   requiresPublicOnlyKrUniverse,
   type ScannerUniverseEntry,
 } from './scanner-universe.service';
-import { aggregateUsSessionCandles, completedStockScannerCandles } from './stock-signal-scanner.service';
+import { aggregateUsSessionCandles, completedStockScannerCandles, stockScannerContextTimeframe } from './stock-signal-scanner.service';
+
+test('US 1D 스캔의 상위 시간봉 맥락은 60분봉이다(4H 집계는 하루 1봉뿐이라 EMA60·HTF 재구성 불가)', () => {
+  assert.equal(stockScannerContextTimeframe('US', '1D', 'position'), '60m');
+  assert.equal(stockScannerContextTimeframe('US', '4H', 'swing'), '60m');
+  assert.equal(stockScannerContextTimeframe('US', '15m', 'scalping'), '15m');
+  assert.equal(stockScannerContextTimeframe('KR', '1D', 'position'), '4H');
+});
 
 test('stock scanner uses completed intraday bars and preserves invalid/future facts for explicit quality rejection', () => {
   const now = Date.parse('2026-10-12T15:30:00Z');

@@ -13,6 +13,7 @@
  *    '관찰 후보'를 '진입 검토'로 올리지 않을 뿐이며, 실패 시 관찰로 내리는 방향만 있다.
  */
 import { predictProbability, type LogisticModel } from './ml-model';
+import { computeEdgeIndicators, evaluateSignalEdge, type SignalEdgeResult } from './signal-edge-policy';
 
 export type SignalLane = 'KR' | 'US' | 'SPOT' | 'FUTURES';
 export type SignalDirection = 'LONG' | 'SHORT' | 'NEUTRAL';
@@ -100,7 +101,12 @@ export function shadowHorizonHours(timeframe: string): number {
   if (timeframe === '15m') return 4;
   if (timeframe === '30m') return 4;
   if (timeframe === '60m' || timeframe === '1H') return 6;
-  if (timeframe === '4H') return 8;
+  // 2026-12-23: 4H 보조지표 되돌림 조건(EMA20>EMA60·종가≤EMA20·RSI 40~55)은 24시간 보유에서만
+  // 우위가 확인됐다(8시간 보유 시 H2 -0.005%). 결산·펀딩 지평을 검증 지평과 맞춘다.
+  if (timeframe === '4H') return 24;
+  // 일봉 이하는 24시간(1봉) 지평이면 목표·손절 모두 봉 하나 안에 닿지 않아 라벨이 전멸한다.
+  if (timeframe === '1D') return 120; // 5봉
+  if (timeframe === '1W') return 336; // 2주
   return 24;
 }
 
@@ -267,15 +273,47 @@ export interface LearnedFilterBundle {
   expiresAt?: string | null;
 }
 
-const LIQUIDITY_FLOOR: Record<SignalLane, number> = {
-  KR: 3_000_000_000, US: 20_000_000, SPOT: 1_000_000_000, FUTURES: 5_000_000,
-};
+/**
+ * 시장별 노이즈 필터 임계값 — signal-shadow 결산 라벨(5,616건, 2026-12-20)에서
+ * 거절 사유별 승률·평균 순손익을 비교해 조정했다.
+ *  - 거래량 0.5~1.2배 구간이 1.2배 이상 구간보다 나았고, 1.2배 기준은 좋은 표본을 버렸다.
+ *  - FUTURES/SPOT 저거래대금 구간은 고거래대금 구간보다 승률이 낮지 않았다.
+ *  - FUTURES/KR ATR 4% 이상 구간은 승률이 낮고 순손실이 컸다(US 4H 고변동 구간은 예외라 8% 유지).
+ *  - 목표가 미확인(TARGET_UNVERIFIED)은 KR/US에서만 검증된 목표보다 성과가 낮아 차단한다.
+ */
+export interface NoiseLaneRules {
+  minVolumeRatio: number;
+  minAtrPct: number;
+  maxAtrPct: number;
+  maxSpreadPct: number;
+  liquidityFloor: number;
+  blockUnverifiedTarget: boolean;
+}
+
+export const NOISE_LANE_RULES: Readonly<Record<SignalLane, NoiseLaneRules>> = Object.freeze({
+  KR: {
+    minVolumeRatio: 0.5, minAtrPct: 0.3, maxAtrPct: 4, maxSpreadPct: 0.5,
+    liquidityFloor: 1_000_000_000, blockUnverifiedTarget: true,
+  },
+  US: {
+    minVolumeRatio: 0.5, minAtrPct: 0.3, maxAtrPct: 8, maxSpreadPct: 0.5,
+    liquidityFloor: 20_000_000, blockUnverifiedTarget: true,
+  },
+  SPOT: {
+    minVolumeRatio: 0.5, minAtrPct: 0.1, maxAtrPct: 8, maxSpreadPct: 0.5,
+    liquidityFloor: 100_000_000, blockUnverifiedTarget: false,
+  },
+  FUTURES: {
+    minVolumeRatio: 0.5, minAtrPct: 0.3, maxAtrPct: 4, maxSpreadPct: 0.5,
+    liquidityFloor: 100_000, blockUnverifiedTarget: false,
+  },
+});
 
 export const MIN_TARGET_COST_MULTIPLE = 3;
-export const MIN_VOLUME_RATIO = 1.2;
-export const MIN_ATR_PCT = 0.3;
-export const MAX_ATR_PCT = 8;
-export const MAX_SPREAD_PCT = 0.5;
+export const MIN_VOLUME_RATIO = NOISE_LANE_RULES.SPOT.minVolumeRatio;
+export const MIN_ATR_PCT = NOISE_LANE_RULES.SPOT.minAtrPct;
+export const MAX_ATR_PCT = NOISE_LANE_RULES.SPOT.maxAtrPct;
+export const MAX_SPREAD_PCT = NOISE_LANE_RULES.SPOT.maxSpreadPct;
 
 function kstHour(nowMs: number): number {
   const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', hour: '2-digit', hourCycle: 'h23' })
@@ -354,6 +392,8 @@ export interface NoiseFilterResult {
   features: number[];
   featureNames: readonly string[];
   mlProbability: number | null;
+  /** 실측 결산 표본에서 확인된 우위 조건(레인·시간봉·상위추세·ATR) 충족 여부. */
+  edge: SignalEdgeResult;
   note: string;
 }
 
@@ -437,30 +477,40 @@ export function evaluateSignalNoise(input: NoiseFilterInput): NoiseFilterResult 
     include1D: input.timeframe !== '15m' && input.timeframe !== '5m',
   });
   const htf = evaluateHtfAlignment(trends, input.direction);
-  if (input.direction !== 'NEUTRAL' && !htf.aligned) {
+  const volumeRatio = input.volumeRatio !== undefined ? input.volumeRatio : volumeRatioFromCandles(closed);
+  const atrPct = input.atrPct !== undefined ? input.atrPct : atrPctFromCandles(closed);
+  // 실측 결산 표본에서 확인된 우위(edge) 조건. 충족하지 못하면 '합격'이 아니라 관찰로 내린다.
+  const edge = evaluateSignalEdge({
+    lane: input.market, timeframe: input.timeframe, direction: input.direction, htfScore: htf.score, atrPct, volumeRatio,
+    indicators: (input.market === 'FUTURES' && input.timeframe === '4H') || (input.market === 'US' && input.timeframe === '1D') ? computeEdgeIndicators(closed) : null,
+  });
+  // 4H 고변동 되돌림 규칙은 검증 표본이 '상위추세 정렬 없음·ATR 4% 초과'에서 나왔다
+  // (HTF 정렬을 요구하면 65건만 남고 H1 -2.76%, ATR<=4% 부분집합은 -0.13%).
+  const swingPullbackRule = edge.rule === 'FUTURES_4H_PULLBACK';
+  // US 1D 과매도 반등도 검증 표본이 HTF 비정렬(과매도는 추세가 꺾인 상태)에서 나왔다 — 정렬을 요구하면 3건만 남는다.
+  const edgeConfirmsTrend = swingPullbackRule || edge.rule === 'US_1D_OVERSOLD_BOUNCE';
+  if (input.direction !== 'NEUTRAL' && !htf.aligned && !edgeConfirmsTrend) {
     reasons.push(htf.trends.length < 2
       ? `HTF_UNVERIFIED: ${htf.note}`
       : `HTF_NOT_ALIGNED: ${input.direction === 'LONG' ? '롱' : '숏'} 방향이 1H·4H·1D 추세와 정렬되지 않습니다. ${htf.note}`);
   }
-
-  const volumeRatio = input.volumeRatio !== undefined ? input.volumeRatio : volumeRatioFromCandles(closed);
-  const atrPct = input.atrPct !== undefined ? input.atrPct : atrPctFromCandles(closed);
   const tradingValue = input.tradingValue ?? null;
   const spreadPercent = input.spreadPercent ?? null;
 
+  const rules = NOISE_LANE_RULES[input.market];
   if (volumeRatio == null) reasons.push('VOLUME_UNVERIFIED: 거래량 평균을 계산할 봉이 부족합니다.');
-  else if (volumeRatio < MIN_VOLUME_RATIO) reasons.push(`VOLUME_WEAK: 거래량 ${volumeRatio.toFixed(2)}배 < ${MIN_VOLUME_RATIO}배.`);
+  else if (volumeRatio < rules.minVolumeRatio) reasons.push(`VOLUME_WEAK: 거래량 ${volumeRatio.toFixed(2)}배 < ${rules.minVolumeRatio}배.`);
 
   if (atrPct == null) reasons.push('ATR_UNVERIFIED: 변동성(ATR)을 계산할 봉이 부족합니다.');
-  else if (atrPct < MIN_ATR_PCT) reasons.push(`ATR_TOO_LOW: ATR ${atrPct.toFixed(2)}% < ${MIN_ATR_PCT}% — 변동이 없어 비용을 못 넘습니다.`);
-  else if (atrPct > MAX_ATR_PCT) reasons.push(`ATR_TOO_HIGH: ATR ${atrPct.toFixed(2)}% > ${MAX_ATR_PCT}% — 추격 위험이 큽니다.`);
+  else if (atrPct < rules.minAtrPct) reasons.push(`ATR_TOO_LOW: ATR ${atrPct.toFixed(2)}% < ${rules.minAtrPct}% — 변동이 없어 비용을 못 넘습니다.`);
+  else if (atrPct > rules.maxAtrPct && !swingPullbackRule) reasons.push(`ATR_TOO_HIGH: ATR ${atrPct.toFixed(2)}% > ${rules.maxAtrPct}% — 추격 위험이 큽니다.`);
 
-  const floor = LIQUIDITY_FLOOR[input.market];
+  const floor = rules.liquidityFloor;
   if (tradingValue == null || !(tradingValue > 0)) reasons.push('LIQUIDITY_UNVERIFIED: 거래대금 데이터가 없습니다.');
   else if (tradingValue < floor) reasons.push(`LIQUIDITY_LOW: 거래대금 ${Math.round(tradingValue).toLocaleString('en-US')} < 최소 ${floor.toLocaleString('en-US')}.`);
 
-  if (spreadPercent != null && spreadPercent > MAX_SPREAD_PCT) {
-    reasons.push(`SPREAD_TOO_WIDE: 스프레드 ${spreadPercent.toFixed(2)}% > ${MAX_SPREAD_PCT}%.`);
+  if (spreadPercent != null && spreadPercent > rules.maxSpreadPct) {
+    reasons.push(`SPREAD_TOO_WIDE: 스프레드 ${spreadPercent.toFixed(2)}% > ${rules.maxSpreadPct}%.`);
   }
 
   const session = sessionAllows(input.market, input.nowMs);
@@ -468,18 +518,25 @@ export function evaluateSignalNoise(input: NoiseFilterInput): NoiseFilterResult 
 
   const targetPct = input.targetPct != null && Number.isFinite(input.targetPct) ? input.targetPct : null;
   const costMultiple = targetPct != null ? round(targetPct / (cost.totalBps / 100), 2) : null;
-  if (targetPct == null) reasons.push('TARGET_UNVERIFIED: 목표가가 없어 비용 대비 목표 폭을 확인할 수 없습니다.');
-  else if (targetPct < minTargetPct) {
+  if (targetPct == null) {
+    if (rules.blockUnverifiedTarget) {
+      reasons.push('TARGET_UNVERIFIED: 목표가가 없어 비용 대비 목표 폭을 확인할 수 없습니다.');
+    }
+  } else if (targetPct < minTargetPct) {
     reasons.push(`COST_FLOOR: 목표 폭 ${targetPct.toFixed(2)}% < 최소 ${minTargetPct.toFixed(2)}%(왕복비용 ${cost.totalBps}bp × ${MIN_TARGET_COST_MULTIPLE}).`);
   }
 
+  if (input.direction !== 'NEUTRAL' && !edge.confirmed) reasons.push(edge.note);
+
   // 품질 점수(0~100) — 규칙 통과 여부와 별개로 근거의 충실도를 나타낸다.
   let qualityScore = 0;
-  qualityScore += htf.aligned ? 30 : 0;
+  // 4H 고변동 되돌림 규칙은 검증 표본 자체가 HTF 비정렬·ATR>4% 이므로, 그 두 항목의 점수는
+  // '검증된 지표 규칙 일치'로 대신 인정한다(규칙이 아니면 기존대로 HTF 정렬·ATR 상한만 인정).
+  qualityScore += htf.aligned || edgeConfirmsTrend ? 30 : 0;
   qualityScore += volumeRatio != null ? Math.max(0, Math.min(20, volumeRatio * 12)) : 0;
-  qualityScore += atrPct != null && atrPct >= MIN_ATR_PCT && atrPct <= MAX_ATR_PCT ? 15 : 0;
+  qualityScore += atrPct != null && atrPct >= rules.minAtrPct && (atrPct <= rules.maxAtrPct || swingPullbackRule) ? 15 : 0;
   qualityScore += tradingValue != null && tradingValue >= floor ? 15 : 0;
-  qualityScore += spreadPercent != null && spreadPercent <= MAX_SPREAD_PCT ? 10 : 0;
+  qualityScore += spreadPercent != null && spreadPercent <= rules.maxSpreadPct ? 10 : 0;
   qualityScore += costMultiple != null ? Math.max(0, Math.min(10, costMultiple * 2)) : 0;
   qualityScore = Math.round(Math.max(0, Math.min(100, qualityScore)));
 
@@ -518,6 +575,7 @@ export function evaluateSignalNoise(input: NoiseFilterInput): NoiseFilterResult 
     features,
     featureNames: NOISE_FEATURE_NAMES,
     mlProbability,
+    edge,
     note: pass
       ? `노이즈 필터 통과: ${htf.note} · 거래량 ${volumeRatio?.toFixed(2)}배 · 목표 ${targetPct?.toFixed(2)}%(${costMultiple}×비용 ${cost.totalBps}bp). 관측용이며 주문 지시가 아닙니다.`
       : `노이즈 필터 보류(관찰): ${reasons[0] ?? ''}`,

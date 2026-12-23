@@ -1993,8 +1993,48 @@ function validateImmutablePaperTradingStateSnapshot(value, nowMs = Date.now()) {
   return rebuilt;
 }
 
+// src/services/scanner-price-plan-levels.ts
+var SCANNER_PLAN_STOP_ATR_MULTIPLE = 1.25;
+var SCANNER_PLAN_MIN_STOP_PCT = 8e-3;
+var SCANNER_PLAN_TARGET1_R = 1.5;
+var SCANNER_PLAN_TARGET2_R = 2.2;
+function computeScannerPlanLevels(input) {
+  const { price, atr: atr2, direction } = input;
+  if (!(price > 0) || !(atr2 > 0)) return null;
+  const risk = Math.max(atr2 * SCANNER_PLAN_STOP_ATR_MULTIPLE, price * SCANNER_PLAN_MIN_STOP_PCT);
+  if (!(risk > 0)) return null;
+  if (direction === "LONG") {
+    const stopPrice2 = price - risk;
+    return {
+      stopPrice: stopPrice2,
+      target1: price + risk * SCANNER_PLAN_TARGET1_R,
+      target2: price + risk * SCANNER_PLAN_TARGET2_R,
+      risk,
+      rewardRisk: SCANNER_PLAN_TARGET1_R
+    };
+  }
+  const stopPrice = price + risk;
+  const target1 = price - risk * SCANNER_PLAN_TARGET1_R;
+  if (!(target1 > 0)) return null;
+  return {
+    stopPrice,
+    target1,
+    target2: Math.max(price * 0.01, price - risk * SCANNER_PLAN_TARGET2_R),
+    risk,
+    rewardRisk: SCANNER_PLAN_TARGET1_R
+  };
+}
+
+// src/services/scan-activity.ts
+var lastScanRequestAt = 0;
+function markScanActivity(nowMs = Date.now()) {
+  lastScanRequestAt = nowMs;
+}
+
 // src/services/crypto-signal-scanner.service.ts
 import { createHash as createHash4, randomUUID } from "node:crypto";
+import { mkdir as mkdir2, readFile as readFile2, writeFile } from "node:fs/promises";
+import path2 from "node:path";
 
 // src/lib/provider-admission-control.ts
 var PROVIDER_ADMISSION_CONFIG_LIMITS = Object.freeze({
@@ -2108,6 +2148,7 @@ var ProviderAdmissionControl = class {
   providerCapacity;
   timeoutThreshold;
   cooldownMs;
+  maxOutstandingAgeMs;
   now;
   providers = /* @__PURE__ */ new Map();
   outstanding = /* @__PURE__ */ new Map();
@@ -2141,6 +2182,7 @@ var ProviderAdmissionControl = class {
       "cooldownMs",
       PROVIDER_ADMISSION_CONFIG_LIMITS.cooldownMs
     );
+    this.maxOutstandingAgeMs = Math.max(1e4, options.maxOutstandingAgeMs ?? 12e4);
     this.now = options.now ?? Date.now;
     if (this.providerCapacity >= this.globalCapacity) {
       throw new Error("providerCapacity must be lower than globalCapacity to preserve provider isolation");
@@ -2155,6 +2197,7 @@ var ProviderAdmissionControl = class {
     }
     const identity2 = normalizedIdentity(identityInput);
     const now = this.now();
+    this.evictStaleOutstanding(now);
     const state = this.providerState(identity2);
     const operation = this.operationState(state, identity2.operationClass);
     let halfOpenProbe = false;
@@ -2344,6 +2387,25 @@ var ProviderAdmissionControl = class {
     };
     state.operations.set(operationClass, operation);
     return operation;
+  }
+  /**
+   * task 가 영영 settle 되지 않으면 physicalOutstanding 이 회수되지 않아 공급자 용량이 잠긴다.
+   * 오래된 미응답 기록을 timed_out 으로 정리해 새 요청이 들어갈 자리를 되찾는다.
+   */
+  evictStaleOutstanding(now) {
+    for (const record7 of [...this.outstanding.values()]) {
+      if (record7.physicalSettled || now - record7.admittedAt <= this.maxOutstandingAgeMs) continue;
+      if (record7.logicalStatus === "active") {
+        record7.logicalStatus = "timed_out";
+        this.admittedActive = Math.max(0, this.admittedActive - 1);
+        record7.state.admittedActive = Math.max(0, record7.state.admittedActive - 1);
+        record7.operation.admittedActive = Math.max(0, record7.operation.admittedActive - 1);
+        this.timedOutOutstanding += 1;
+        record7.state.timedOutOutstanding += 1;
+        record7.operation.timedOutOutstanding += 1;
+      }
+      this.settlePhysical(record7);
+    }
   }
   circuitOpen(state, operation, retryAfterMs) {
     this.circuitOpenTotal += 1;
@@ -2634,6 +2696,25 @@ async function runBoundedWorkPool(items, worker, options) {
   };
 }
 
+// src/lib/closed-bar-cache.ts
+var CLOSED_BAR_BUCKET_MS = {
+  "1m": 6e4,
+  "3m": 18e4,
+  "5m": 3e5,
+  "15m": 9e5,
+  "30m": 18e5,
+  "60m": 36e5,
+  "1H": 36e5,
+  "4H": 144e5,
+  "1D": 864e5
+};
+function closedBarCacheFresh(savedAtMs, timeframe, nowMs = Date.now()) {
+  const bucket = CLOSED_BAR_BUCKET_MS[String(timeframe)];
+  if (!bucket || !Number.isFinite(savedAtMs) || savedAtMs <= 0) return false;
+  const lastClose = Math.floor(nowMs / bucket) * bucket;
+  return savedAtMs >= lastClose + 1e3;
+}
+
 // src/services/scanner-signal-lifecycle.service.ts
 import { createHash as createHash3 } from "node:crypto";
 
@@ -2686,10 +2767,39 @@ function median(values) {
   const middle = Math.floor(sorted.length / 2);
   return sorted.length % 2 === 0 ? (sorted[middle - 1] + sorted[middle]) / 2 : sorted[middle];
 }
+var CONTINUOUS_SESSION_MINUTES = {
+  "Asia/Seoul": { open: 9 * 60, close: 15 * 60 + 30 },
+  "America/New_York": { open: 9 * 60 + 30, close: 16 * 60 }
+};
+function zonedClock(at, timeZone) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23"
+  }).formatToParts(new Date(at));
+  const get = (type) => parts.find((part) => part.type === type)?.value ?? "";
+  return {
+    date: `${get("year")}-${get("month")}-${get("day")}`,
+    minute: Number(get("hour")) * 60 + Number(get("minute"))
+  };
+}
+function isOutsideContinuousSession(previousAt, currentAt, timeZone) {
+  const session = CONTINUOUS_SESSION_MINUTES[timeZone];
+  if (!session) return false;
+  const prev = zonedClock(previousAt, timeZone);
+  const cur = zonedClock(currentAt, timeZone);
+  if (prev.date !== cur.date) return false;
+  return prev.minute >= session.close || prev.minute < session.open || cur.minute <= session.open;
+}
 function shouldInspectGap(gap, expectedIntervalMs, timeframe, sessionAware, previousAt, currentAt, sessionTimeZone) {
   if (gap <= expectedIntervalMs * 1.8) return false;
   if (!sessionAware) return true;
   if (timeframe === "1D" || timeframe === "1W") return false;
+  if (isOutsideContinuousSession(previousAt, currentAt, sessionTimeZone)) return false;
   if (gap >= 6 * 60 * 6e4) {
     const dates = new Intl.DateTimeFormat("en-CA", { timeZone: sessionTimeZone });
     if (dates.format(new Date(previousAt)) !== dates.format(new Date(currentAt))) return false;
@@ -2837,10 +2947,12 @@ function evaluateScannerDataQuality(input) {
   const score = Math.round(clamp(100 - warningCount * 10 - blockingCount * 35));
   const state = blockingCount > 0 ? "DATA_UNTRUSTED" : warningCount > 0 ? "DEGRADED" : "TRUSTED";
   const freshnessRestricted = issues.some((issue) => issue.code === "STALE_TIMESTAMP" || issue.code === "MARKET_CLOSED");
+  const closedSessionStaleOnly = state !== "DATA_UNTRUSTED" && input.sessionAware === true && issues.some((issue) => issue.code === "STALE_TIMESTAMP" && issue.severity === "warning") && issues.every((issue) => issue.severity === "warning" && (issue.code === "STALE_TIMESTAMP" || issue.code === "MISSING_CANDLE")) && lastTimestamp != null && Number.isFinite(Date.parse(lastTimestamp)) && now - Date.parse(lastTimestamp) <= SESSION_AWARE_RECENT_STALE_MS;
   return {
     state,
     score,
     strongSignalAllowed: state !== "DATA_UNTRUSTED" && score >= 80 && !freshnessRestricted,
+    planAllowed: state !== "DATA_UNTRUSTED" && score >= 80 && (!freshnessRestricted || closedSessionStaleOnly),
     issues,
     observedCandleCount: input.candles.length,
     expectedIntervalMs,
@@ -2891,12 +3003,18 @@ function normalizedPrevious(previous) {
   if (previous === "WEAKENED") return "INVALIDATED";
   return previous;
 }
+function scannerCardAlertEligible(card) {
+  if (card.strongSignalEligible !== true) return false;
+  if (card.signalQuality && card.signalQuality.pass === false) return false;
+  if (card.signalGrade != null && card.signalGrade !== "S" && card.signalGrade !== "A") return false;
+  return true;
+}
 function nextState(previousState, card, now, freshEvidence) {
   const previous = normalizedPrevious(previousState);
   if (previous && ORDER_OWNED_STATES.has(previous)) return previous;
   if (!Number.isFinite(Date.parse(card.expiresAt)) || Date.parse(card.expiresAt) <= now) return "EXPIRED";
   if (invalid(card)) return "INVALIDATED";
-  if (!card.strongSignalEligible) {
+  if (!scannerCardAlertEligible(card)) {
     return previous && ["CONFIRMED", "ARMED", "ENTRY_ZONE", "APPROVAL_PENDING"].includes(previous) ? "INVALIDATED" : "CANDIDATE";
   }
   if (!freshEvidence) return previous ?? "CANDIDATE";
@@ -2923,7 +3041,9 @@ function alertFrom(card, idempotencyKey) {
     expiresAt: card.expiresAt,
     evidence: card.evidence.filter((item) => item.status === "matched").flatMap((item) => item.reasons).slice(0, 8),
     orderSubmitted: false,
-    exchangeRequestSent: false
+    exchangeRequestSent: false,
+    signalGrade: card.signalGrade,
+    signalQualityPass: card.signalQuality ? card.signalQuality.pass : void 0
   };
 }
 function splitSignalId(signalId2) {
@@ -2973,7 +3093,7 @@ function applyScannerSignalLifecycle(memberId, cards, now = Date.now()) {
     };
     const idempotencyKey = alertKey(signalId2);
     let lastAlertKey = resetCycle ? null : existing?.lastAlertKey ?? null;
-    if (state === "APPROVAL_PENDING" && lastAlertKey !== idempotencyKey) {
+    if (state === "APPROVAL_PENDING" && lastAlertKey !== idempotencyKey && scannerCardAlertEligible(nextCard)) {
       alerts.push(alertFrom(nextCard, idempotencyKey));
       lastAlertKey = idempotencyKey;
     }
@@ -2992,6 +3112,1610 @@ function applyScannerSignalLifecycle(memberId, cards, now = Date.now()) {
     return nextCard;
   });
   return { cards: updated, alerts };
+}
+
+// src/services/scanner-noise-filter.service.ts
+import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
+import { appendFile, mkdir, readFile } from "node:fs/promises";
+import path from "node:path";
+
+// src/research/agent-committee.ts
+var COMMITTEE_VERSION = "committee-v1";
+var AGENT_NAMES = {
+  market: "시황·거시 에이전트",
+  kr: "국내주식 에이전트",
+  us: "해외주식 에이전트",
+  spot: "코인현물 에이전트",
+  futures: "코인선물 에이전트",
+  chart: "차트분석 에이전트",
+  news: "뉴스 에이전트",
+  disclosure: "공시 에이전트",
+  event: "이벤트 감시 에이전트",
+  ml: "머신러닝 에이전트",
+  strategy: "전략 에이전트",
+  risk: "리스크·자금관리 에이전트",
+  quality: "데이터 품질 에이전트"
+};
+var WEIGHTS = {
+  market: 1.2,
+  kr: 0.8,
+  us: 0.8,
+  spot: 0.8,
+  futures: 0.8,
+  chart: 1.1,
+  news: 0.7,
+  disclosure: 0.8,
+  event: 0.75,
+  ml: 1.2,
+  strategy: 1,
+  risk: 1.3,
+  quality: 1.1
+};
+function clamp2(value, max = 0.95) {
+  if (!Number.isFinite(value)) return 0.3;
+  return Math.round(Math.min(max, Math.max(0.05, value)) * 100) / 100;
+}
+function round(value, digits = 2) {
+  const factor = 10 ** digits;
+  return Math.round(value * factor) / factor;
+}
+function opinion(agentId, stance, confidence, claim, hardVeto = false) {
+  return {
+    agentId,
+    name: AGENT_NAMES[agentId],
+    stance,
+    confidence: clamp2(confidence),
+    weight: WEIGHTS[agentId],
+    claim: claim.slice(0, 120),
+    ...hardVeto ? { hardVeto: true } : {}
+  };
+}
+function laneDesk(agentId, targetLane, input) {
+  if (input.lane !== targetLane) return opinion(agentId, "NEUTRAL", 0.1, `${targetLane} 후보가 아니어서 해당 없음.`);
+  if (input.direction === "NEUTRAL") return opinion(agentId, "NEUTRAL", 0.3, "방향 신호가 없어 시장 관점 판단을 보류합니다.");
+  if (input.targetPct == null) return opinion(agentId, "NEUTRAL", 0.3, "목표가가 없어 비용 대비 기대폭을 확인할 수 없습니다.");
+  if (input.costMultiple != null && input.costMultiple >= 3) {
+    const tradeValueText = input.metrics.tradingValue != null ? ` · 거래대금 ${Math.round(input.metrics.tradingValue).toLocaleString("en-US")}` : "";
+    return opinion(
+      agentId,
+      "SUPPORT",
+      0.55 + Math.min(0.3, (input.costMultiple - 3) * 0.05),
+      `목표폭 ${round(input.targetPct, 2)}% ≥ 왕복비용×3(${round(input.minTargetPct, 2)}%, ${input.costBps}bp)${tradeValueText}`
+    );
+  }
+  return opinion(
+    agentId,
+    "OPPOSE",
+    0.8,
+    `목표폭 ${round(input.targetPct, 2)}%가 왕복비용×3(${round(input.minTargetPct, 2)}%, ${input.costBps}bp)에 못 미칩니다.`
+  );
+}
+function findEvidence(input, matchers) {
+  return input.evidence.filter((item) => {
+    const key = `${item.key ?? ""} ${item.label ?? ""}`.toLowerCase();
+    return matchers.some((matcher) => key.includes(matcher));
+  });
+}
+var CRITICAL_KEYWORDS = ["상장폐지", "거래정지", "유상증자", "전환사채", "희석", "감사의견", "계속기업", "횡령", "배임", "delist", "halt", "manipulation"];
+var DISCLOSURE_RISK = ["유상증자", "전환사채", "cb", "bw", "희석", "감사의견", "계속기업", "거래정지", "상장폐지", "소송", "횡령", "배임"];
+function fundingPct(input) {
+  const rows = findEvidence(input, ["funding-open-interest"]);
+  for (const row of rows) {
+    for (const reason of row.reasons ?? []) {
+      const match = String(reason).match(/펀딩비\s*(-?\d+(?:\.\d+)?)\s*%/u);
+      if (match) {
+        const value = Number(match[1]);
+        if (Number.isFinite(value)) return value;
+      }
+    }
+  }
+  return null;
+}
+function evaluateAgentCommittee(input) {
+  const signedHtf = input.direction === "SHORT" ? -input.htfScore : input.direction === "LONG" ? input.htfScore : 0;
+  const opinions = [];
+  if (input.direction === "NEUTRAL") {
+    opinions.push(opinion("market", "NEUTRAL", 0.3, "방향 신호가 없습니다."));
+  } else if (input.htfUsed.length < 2 || !Number.isFinite(input.htfScore)) {
+    opinions.push(opinion("market", "NEUTRAL", 0.2, "상위 시간봉 근거가 2개 미만이라 거시 정렬을 판정하지 않습니다."));
+  } else if (signedHtf >= 0.25) {
+    opinions.push(opinion(
+      "market",
+      "SUPPORT",
+      0.5 + Math.min(0.4, signedHtf * 0.4),
+      `상위 ${input.htfUsed.join("·")} 정렬 통과(방향 기준 ${signedHtf >= 0 ? "+" : ""}${round(signedHtf, 2)}).`
+    ));
+  } else if (signedHtf <= -0.25) {
+    opinions.push(opinion(
+      "market",
+      "OPPOSE",
+      0.5 + Math.min(0.4, Math.abs(signedHtf) * 0.4),
+      `상위 ${input.htfUsed.join("·")} 추세가 진입 방향과 역행합니다(${round(signedHtf, 2)}).`
+    ));
+  } else {
+    opinions.push(opinion("market", "NEUTRAL", 0.4, `상위 시간봉 추세 혼조(${round(signedHtf, 2)}).`));
+  }
+  opinions.push(laneDesk("kr", "KR", input));
+  opinions.push(laneDesk("us", "US", input));
+  opinions.push(laneDesk("spot", "SPOT", input));
+  const futuresDesk = laneDesk("futures", "FUTURES", input);
+  if (futuresDesk.stance === "SUPPORT" && input.metrics.atrPct != null && input.metrics.atrPct > 5) {
+    opinions.push(opinion(
+      "futures",
+      "OPPOSE",
+      0.6,
+      `선물 레버리지 구간에서 ATR ${round(input.metrics.atrPct, 2)}%는 변동성 과다입니다.`
+    ));
+  } else {
+    opinions.push(futuresDesk);
+  }
+  const quant = input.quantScore;
+  if (quant) {
+    const avg = (quant.technical + quant.trend + quant.momentum) / 3;
+    if (quant.trend >= 50 || quant.technical >= 60 && quant.momentum >= 50) {
+      opinions.push(opinion(
+        "chart",
+        "SUPPORT",
+        0.5 + Math.min(0.35, avg / 200),
+        `Quant 추세 ${round(quant.trend, 0)} · 기술 ${round(quant.technical, 0)} · 모멘텀 ${round(quant.momentum, 0)}.`
+      ));
+    } else if (quant.trend < 25 && quant.technical < 45) {
+      opinions.push(opinion(
+        "chart",
+        "OPPOSE",
+        0.7,
+        `Quant 추세 ${round(quant.trend, 0)} · 기술 ${round(quant.technical, 0)}로 차트 근거가 약합니다.`
+      ));
+    } else {
+      opinions.push(opinion(
+        "chart",
+        "NEUTRAL",
+        0.45,
+        `Quant 지표 혼조(추세 ${round(quant.trend, 0)} · 기술 ${round(quant.technical, 0)} · 모멘텀 ${round(quant.momentum, 0)}).`
+      ));
+    }
+  } else {
+    opinions.push(opinion("chart", "NEUTRAL", 0.25, "차트 Quant 점수가 없어 판단을 보류합니다."));
+  }
+  const newsRows = findEvidence(input, ["news", "뉴스"]);
+  if (!newsRows.length) {
+    opinions.push(opinion("news", "NEUTRAL", 0.15, "뉴스 근거가 수집되지 않아 판단하지 않습니다."));
+  } else {
+    const matchedNews = newsRows.filter((row) => row.status === "matched");
+    const riskNews = newsRows.filter((row) => row.status === "not_matched");
+    if (riskNews.length && !matchedNews.length) {
+      opinions.push(opinion("news", "OPPOSE", 0.6, `뉴스 주의 신호: ${String(riskNews[0].reasons?.[0] ?? riskNews[0].key).slice(0, 80)}`));
+    } else if (matchedNews.length) {
+      opinions.push(opinion("news", "SUPPORT", 0.55, `뉴스 근거 확인: ${String(matchedNews[0].reasons?.[0] ?? matchedNews[0].key).slice(0, 80)}`));
+    } else {
+      opinions.push(opinion("news", "NEUTRAL", 0.35, "뉴스 근거 상태를 판정하지 못했습니다."));
+    }
+  }
+  const disclosureRows = findEvidence(input, ["disclos", "공시", "dart", "filing", "sec-"]);
+  if (!disclosureRows.length) {
+    opinions.push(opinion("disclosure", "NEUTRAL", 0.15, "공시 근거가 수집되지 않아 판단하지 않습니다."));
+  } else {
+    const texts = disclosureRows.flatMap((row) => [String(row.key ?? ""), ...(row.reasons ?? []).map(String)]).join(" ").toLowerCase();
+    const risky = DISCLOSURE_RISK.find((keyword) => texts.includes(keyword));
+    if (risky) {
+      opinions.push(opinion("disclosure", "OPPOSE", 0.85, `공시 위험 키워드 감지(${risky}).`));
+    } else if (disclosureRows.some((row) => row.status === "matched")) {
+      opinions.push(opinion("disclosure", "SUPPORT", 0.55, `공시 근거 확인: ${String(disclosureRows[0].reasons?.[0] ?? disclosureRows[0].label ?? "공시").slice(0, 80)}`));
+    } else {
+      opinions.push(opinion("disclosure", "NEUTRAL", 0.35, "공시 근거 상태를 판정하지 못했습니다."));
+    }
+  }
+  const funding = fundingPct(input);
+  const warningText = input.warnings.join(" ").toLowerCase();
+  const critical = CRITICAL_KEYWORDS.find((keyword) => warningText.includes(keyword.toLowerCase()));
+  if (critical) {
+    opinions.push(opinion("event", "OPPOSE", 0.9, `긴급 이벤트 키워드 감지(${critical}).`));
+  } else if (input.lane === "FUTURES" && funding != null && Math.abs(funding) >= 0.05) {
+    opinions.push(opinion("event", "OPPOSE", 0.7, `펀딩비 ${funding}% 극단 구간 — 추격 진입 위험.`));
+  } else if (input.pass) {
+    opinions.push(opinion("event", "SUPPORT", 0.5, "긴급 이벤트·펀딩 극단 신호가 없습니다."));
+  } else {
+    opinions.push(opinion("event", "NEUTRAL", 0.35, "긴급 이벤트 신호는 없습니다(규칙 미통과 사유는 다른 위원 소관)."));
+  }
+  if (input.mlFilterActive && input.mlProbability != null) {
+    const pct = Math.round(input.mlProbability * 100);
+    if (input.mlProbability >= 0.55) {
+      opinions.push(opinion(
+        "ml",
+        "SUPPORT",
+        0.5 + Math.min(0.4, (input.mlProbability - 0.55) * 1.5),
+        `게이트 통과 학습 필터 확률 ${pct}% (기준 55%).`
+      ));
+    } else {
+      opinions.push(opinion(
+        "ml",
+        "OPPOSE",
+        0.55 + Math.min(0.35, (0.55 - input.mlProbability) * 1.2),
+        `게이트 통과 학습 필터 확률 ${pct}% < 기준 55%.`
+      ));
+    }
+  } else {
+    const backtest = input.backtestStatus && input.backtestStatus !== "missing" ? ` · 백테스트 상태 ${input.backtestStatus}` : "";
+    opinions.push(opinion("ml", "NEUTRAL", 0.2, `활성 학습 필터가 없습니다(표본 축적 중)${backtest}.`));
+  }
+  if (!input.pass) {
+    opinions.push(opinion(
+      "strategy",
+      "OPPOSE",
+      0.85,
+      `규칙 필터 미통과: ${String(input.reasons[0] ?? "사유 미확인").slice(0, 90)}`
+    ));
+  } else if (input.qualityScore >= 60 && (input.score ?? 0) >= 55) {
+    opinions.push(opinion(
+      "strategy",
+      "SUPPORT",
+      0.55 + Math.min(0.3, (input.qualityScore - 60) / 100),
+      `규칙 필터 통과(품질 ${input.qualityScore}, 신호점수 ${round(input.score ?? 0, 1)}).`
+    ));
+  } else {
+    opinions.push(opinion("strategy", "NEUTRAL", 0.45, `규칙은 통과했지만 품질/점수가 중간(${input.qualityScore}).`));
+  }
+  if (input.dataState !== "complete") {
+    opinions.push(opinion("risk", "OPPOSE", 0.9, `데이터 상태가 ${input.dataState}라 신규 진입 위험을 통제합니다.`, true));
+  } else if (input.riskScore != null && input.riskScore >= 80) {
+    opinions.push(opinion("risk", "OPPOSE", 0.95, `위험 점수 ${input.riskScore} ≥ 80.`, true));
+  } else if (input.riskScore != null && input.riskScore >= 60) {
+    opinions.push(opinion("risk", "OPPOSE", 0.75, `위험 점수 ${input.riskScore} ≥ 60.`));
+  } else if (input.metrics.spreadPercent != null && input.metrics.spreadPercent > 0.4) {
+    opinions.push(opinion("risk", "OPPOSE", 0.7, `스프레드 ${input.metrics.spreadPercent}% 과다.`));
+  } else if (input.metrics.atrPct != null && input.metrics.atrPct > 6) {
+    opinions.push(opinion("risk", "OPPOSE", 0.65, `ATR ${input.metrics.atrPct}% 변동성 과다.`));
+  } else if (input.pass && (input.riskScore == null || input.riskScore <= 45) && (input.costMultiple ?? 0) >= 3) {
+    opinions.push(opinion(
+      "risk",
+      "SUPPORT",
+      0.7,
+      `위험 점수 ${input.riskScore ?? "미확인"} · 비용 배수 ${input.costMultiple}배로 허용 범위입니다.`
+    ));
+  } else {
+    opinions.push(opinion("risk", "NEUTRAL", 0.4, `위험 점수 ${input.riskScore ?? "미확인"} 중간 구간.`));
+  }
+  if (input.dataState !== "complete" || input.dataQualityState != null && input.dataQualityState !== "TRUSTED") {
+    const detail = input.dataQualityIssues[0] ?? `상태 ${input.dataQualityState ?? "미확인"}/${input.dataState}`;
+    opinions.push(opinion("quality", "OPPOSE", 0.95, `데이터 품질 신뢰 불가: ${String(detail).slice(0, 90)}`, true));
+  } else if (input.dataQualityState == null) {
+    opinions.push(opinion("quality", "NEUTRAL", 0.35, "데이터 품질 상태가 제공되지 않아 확인을 보류합니다."));
+  } else if (input.dataQualityScore != null && input.dataQualityScore < 80) {
+    opinions.push(opinion("quality", "OPPOSE", 0.7, `품질 점수 ${input.dataQualityScore} < 80.`));
+  } else if (input.metrics.spreadPercent != null && input.metrics.spreadPercent > 0.5) {
+    opinions.push(opinion("quality", "OPPOSE", 0.85, `스프레드 ${input.metrics.spreadPercent}% > 0.5%.`, true));
+  } else {
+    const spread = input.metrics.spreadPercent != null ? ` · 스프레드 ${input.metrics.spreadPercent}%` : "";
+    opinions.push(opinion("quality", "SUPPORT", 0.65, `데이터 품질 ${input.dataQualityState}(${input.dataQualityScore ?? "—"})${spread}.`));
+  }
+  const adjustments = /* @__PURE__ */ new Map();
+  const rebuttals = [];
+  const byStrength = (list) => list.slice().sort((a, b) => b.weight * b.confidence - a.weight * a.confidence);
+  const supporters = byStrength(opinions.filter((item) => item.stance === "SUPPORT"));
+  const opposers = byStrength(opinions.filter((item) => item.stance === "OPPOSE"));
+  const supportRebuttal = (from, to) => {
+    if (to.agentId === "strategy" && input.pass) {
+      return { accepted: true, text: "규칙 필터를 통과했는데 미통과로 본 것은 모순입니다." };
+    }
+    if (to.agentId === "risk" && !to.hardVeto && (input.riskScore ?? 99) < 50 && (input.costMultiple ?? 0) >= 3) {
+      return { accepted: true, text: `위험 점수 ${input.riskScore} · 비용 배수 ${input.costMultiple}배로 위험 반대 논거가 약합니다.` };
+    }
+    if (to.agentId === "chart" && signedHtf >= 0.5 && (input.quantScore?.technical ?? 0) >= 40) {
+      return { accepted: true, text: `상위 추세 정렬(${round(signedHtf, 2)})과 기술 점수가 단기 혼조를 상쇄합니다.` };
+    }
+    if (to.agentId === "event" && !to.hardVeto && input.pass) {
+      return { accepted: true, text: "긴급 이벤트 키워드 없이 규칙을 통과했습니다." };
+    }
+    if (to.hardVeto) return { accepted: false, text: "하드 게이트(품질·데이터·위험) 반대는 반박 대상이 아닙니다." };
+    if (to.agentId === "market" && signedHtf <= -0.25) {
+      return { accepted: false, text: "상위 시간봉 역행은 단기 근거로 뒤집을 수 없습니다." };
+    }
+    if (to.agentId === "ml" && input.mlFilterActive) {
+      return { accepted: false, text: "게이트를 통과한 학습 필터 판단은 검증 없이 뒤집지 않습니다." };
+    }
+    return { accepted: false, text: "반박을 뒷받침하는 정량 근거가 부족합니다." };
+  };
+  const opposeRebuttal = (from, to) => {
+    if (from.hardVeto) return { accepted: true, text: `하드 게이트(${from.claim})가 우선합니다.` };
+    if (from.agentId === "market" && signedHtf <= -0.5) {
+      return { accepted: true, text: `상위 추세 역행(${round(signedHtf, 2)})이 우선합니다.` };
+    }
+    if (from.agentId === "ml" && input.mlFilterActive && (input.mlProbability ?? 1) < 0.45) {
+      return { accepted: true, text: `학습 필터 확률 ${Math.round((input.mlProbability ?? 0) * 100)}%가 낮습니다.` };
+    }
+    if (from.agentId === "strategy" && !input.pass) {
+      return { accepted: true, text: "규칙·비용 필터 미통과는 위원회가 뒤집을 수 없습니다." };
+    }
+    if (from.agentId === "risk" && ((input.riskScore ?? 0) >= 60 || (input.metrics.spreadPercent ?? 0) > 0.4)) {
+      return { accepted: true, text: "위험·스프레드 수치가 반대 의견을 뒷받침합니다." };
+    }
+    if (from.agentId === "event" && critical) {
+      return { accepted: true, text: `긴급 이벤트 키워드(${critical})가 확인됩니다.` };
+    }
+    return { accepted: false, text: "반박을 뒷받침하는 정량 근거가 부족합니다." };
+  };
+  for (const supporter of supporters.slice(0, 2)) {
+    for (const opposer of opposers.slice(0, 2)) {
+      const verdict = supportRebuttal(supporter, opposer);
+      rebuttals.push({
+        from: supporter.agentId,
+        fromName: supporter.name,
+        to: opposer.agentId,
+        toName: opposer.name,
+        accepted: verdict.accepted,
+        text: `${verdict.accepted ? "수용" : "기각"} — ${verdict.text}`
+      });
+      if (verdict.accepted) adjustments.set(opposer.agentId, (adjustments.get(opposer.agentId) ?? 0) - 0.2);
+    }
+  }
+  for (const opposer of opposers.slice(0, 2)) {
+    for (const supporter of supporters.slice(0, 2)) {
+      const verdict = opposeRebuttal(opposer, supporter);
+      rebuttals.push({
+        from: opposer.agentId,
+        fromName: opposer.name,
+        to: supporter.agentId,
+        toName: supporter.name,
+        accepted: verdict.accepted,
+        text: `${verdict.accepted ? "수용" : "기각"} — ${verdict.text}`
+      });
+      if (verdict.accepted) adjustments.set(supporter.agentId, (adjustments.get(supporter.agentId) ?? 0) - 0.2);
+    }
+  }
+  if (supporters.length && opposers.length && rebuttals.length === 0) {
+    rebuttals.push({
+      from: supporters[0].agentId,
+      fromName: supporters[0].name,
+      to: opposers[0].agentId,
+      toName: opposers[0].name,
+      accepted: false,
+      text: "기각 — 정량 반박 근거 없음."
+    });
+  }
+  const adjusted = opinions.map((item) => {
+    const delta = adjustments.get(item.agentId) ?? 0;
+    if (!delta) return item;
+    return { ...item, confidence: clamp2(item.confidence + delta) };
+  });
+  let support = 0;
+  let oppose = 0;
+  let neutral = 0;
+  let supportWeight = 0;
+  let opposeWeight = 0;
+  const hardVetoReasons = [];
+  for (const item of adjusted) {
+    if (item.stance === "SUPPORT") {
+      support += 1;
+      supportWeight += item.weight * item.confidence;
+    } else if (item.stance === "OPPOSE") {
+      oppose += 1;
+      opposeWeight += item.weight * item.confidence;
+      if (item.hardVeto && item.confidence >= 0.5) hardVetoReasons.push(item.claim);
+    } else {
+      neutral += 1;
+    }
+  }
+  const active = supportWeight + opposeWeight;
+  const consensusScore = active > 0 ? round((supportWeight - opposeWeight) / active, 3) : 0;
+  let decision2;
+  let chairNote;
+  if (input.direction === "NEUTRAL") {
+    decision2 = "BLOCK";
+    chairNote = "방향 신호가 없어 신규 진입 판단을 보류합니다.";
+  } else if (!input.pass) {
+    decision2 = "BLOCK";
+    chairNote = `규칙·비용 필터 미통과: ${String(input.reasons[0] ?? "사유 미확인").slice(0, 90)}. 위원회는 이 게이트를 뒤집지 않습니다.`;
+  } else if (hardVetoReasons.length) {
+    decision2 = "BLOCK";
+    chairNote = `하드 게이트 반대: ${hardVetoReasons[0]}`;
+  } else if (consensusScore >= 0.25 && support >= 3) {
+    decision2 = "CONSENSUS_SUPPORT";
+    chairNote = `찬성 ${support} · 반대 ${oppose} · 중립 ${neutral}, 합의 ${(consensusScore * 100).toFixed(0)}% — 규칙·비용·상위추세·위험 모두 통과.`;
+  } else if (consensusScore <= -0.25) {
+    decision2 = "DISSENT";
+    chairNote = `반대 우세(${support} 대 ${oppose}), 합의 ${(consensusScore * 100).toFixed(0)}%. 신규 진입을 보류합니다.`;
+  } else {
+    decision2 = "CONTESTED";
+    chairNote = `의견이 갈립니다(찬성 ${support} · 반대 ${oppose} · 중립 ${neutral}, 합의 ${(consensusScore * 100).toFixed(0)}%). 합의 기준(25%) 미달로 보류합니다.`;
+  }
+  return {
+    version: COMMITTEE_VERSION,
+    evaluatedAt: new Date(input.nowMs).toISOString(),
+    direction: input.direction,
+    agentsTotal: opinions.length,
+    support,
+    oppose,
+    neutral,
+    consensusScore,
+    decision: decision2,
+    chairNote,
+    hardVetoReasons,
+    opinions: adjusted,
+    rebuttals,
+    note: "13인 규칙 기반 연구위원회 의견입니다. 주문 지시·수익 보장 아님."
+  };
+}
+
+// src/research/crypto-social-features.ts
+function normalizeSocialSymbol(raw) {
+  const upper = String(raw ?? "").trim().toUpperCase();
+  const stripped = upper.replace(/^(KRW-|USD-|USDT-)/, "");
+  const withoutQuote = stripped.replace(/(USDT|USDC|BUSD|KRW|USD)$/, "");
+  return withoutQuote || stripped || upper;
+}
+
+// src/research/ml-model.ts
+var sigmoid = (z) => 1 / (1 + Math.exp(-Math.max(-30, Math.min(30, z))));
+function predictProbability(model, x) {
+  if (x.length !== model.weights.length) throw new Error("ML_PREDICT_DIM_MISMATCH");
+  let z = model.bias;
+  for (let j = 0; j < x.length; j += 1) {
+    z += model.weights[j] * ((x[j] - model.mean[j]) / model.std[j]);
+  }
+  return sigmoid(z);
+}
+
+// src/research/signal-edge-policy.ts
+function computeEdgeIndicators(closed) {
+  if (!Array.isArray(closed) || closed.length < 60) return null;
+  const closes = closed.map((c) => Number(c.close));
+  if (closes.some((v) => !Number.isFinite(v) || v <= 0)) return null;
+  const ema = (n) => {
+    const a = 2 / (n + 1);
+    let seed = 0;
+    for (let i = 0; i < n; i += 1) seed += closes[i];
+    let value = seed / n;
+    for (let i = n; i < closes.length; i += 1) value = closes[i] * a + value * (1 - a);
+    return value;
+  };
+  let gain = 0;
+  let loss = 0;
+  for (let i = 1; i <= 14; i += 1) {
+    const ch = closes[i] - closes[i - 1];
+    gain += Math.max(ch, 0);
+    loss += Math.max(-ch, 0);
+  }
+  let avgGain = gain / 14;
+  let avgLoss = loss / 14;
+  for (let i = 15; i < closes.length; i += 1) {
+    const ch = closes[i] - closes[i - 1];
+    avgGain = (avgGain * 13 + Math.max(ch, 0)) / 14;
+    avgLoss = (avgLoss * 13 + Math.max(-ch, 0)) / 14;
+  }
+  const rsi14 = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
+  const ema120 = closes.length >= 120 ? ema(120) : Number.NaN;
+  const last = closed[closed.length - 1];
+  const lastClose = closes[closes.length - 1];
+  const hi = Number(last.high);
+  const lo = Number(last.low);
+  const closePos = Number.isFinite(hi) && Number.isFinite(lo) && hi > lo ? Math.max(0, Math.min(1, (lastClose - lo) / (hi - lo))) : Number.NaN;
+  const prevClose = closes.length >= 2 ? closes[closes.length - 2] : Number.NaN;
+  return { close: lastClose, prevClose, ema20: ema(20), ema60: ema(60), ema120, rsi14, closePos };
+}
+var EMPIRICAL_EDGE_POLICY = Object.freeze({
+  provenance: "signal-shadow candidates×labels join 7,430 (2026-12-15..2026-12-22), chronological H1/H2 split",
+  us: Object.freeze({
+    timeframes: Object.freeze(["4H"]),
+    directions: Object.freeze(["LONG"]),
+    minHtfScore: 0.8,
+    maxAtrPct: null,
+    observed: Object.freeze({ n: 33, winRate: 0.879, netPctAll: 1.134, netPctH1: 1.637, netPctH2: 0.847, symbols: 5 })
+  }),
+  // US 1D 보조지표 연구(2026-12-23, Yahoo 공개 1D 5년 × 58종목, 비용 7bp, 5봉=5거래일 보유):
+  // ① 과매도 반등: RSI14<30은 전 표본 n=2,351, 승률 59.0%, +1.171%(t=9.40)이지만 게이트 표본(n=1,857)은
+  //    승률 57.5%, +0.857%, t=7.02, 양수일 54%, LODO +0.677 에 그쳤다. 깊은 과매도(RSI<25)만으로 좁히면
+  //    n=478(54종목·245일), 승률 66.5%, +1.619%, H1 +0.872/H2 +2.366, t=7.10, 양수일 67%, LODO +1.434 로
+  //    전 지표가 개선됐다(진입 타이밍 개선 연구 2026-12-23). 과매도 종목은 HTF 롱 정렬이 원천적으로
+  //    안 되므로(정렬 표본 3건) 이 규칙은 HTF 정렬을 요구하지 않는다.
+  // ② 완전 상승 배열 + 거래량 1.5배(US_1D_BULL_VOLUME): 게이트 표본 n=2,765, 승률 53.5%, +0.553%, t=5.66.
+  //    단 EMA20 대비 4 ATR 이상 과열 추격(고점 매수) 표본 n=58은 -0.443%(t=-0.54)로 손실이었다 →
+  //    이격 <4 ATR 가드로 제외(n=2,707, 승률 53.7%, +0.574%, t=5.85). 같은 기간 US 1D 기준선 +0.226%.
+  us1d: Object.freeze({
+    oversold: Object.freeze({
+      timeframes: Object.freeze(["1D"]),
+      directions: Object.freeze(["LONG"]),
+      maxRsi: 25,
+      horizonHours: 120,
+      observed: Object.freeze({ n: 478, symbols: 54, days: 245, winRate: 0.665, netPctAll: 1.619, netPctH1: 0.872, netPctH2: 2.366, tstat: 7.1, positiveDayShare: 0.67, lodoMin: 1.434 }),
+      rsiUnder30: Object.freeze({ n: 1857, symbols: 58, days: 610, winRate: 0.575, netPctAll: 0.857, netPctH1: 0.736, netPctH2: 0.978, tstat: 7.02, positiveDayShare: 0.54, lodoMin: 0.677 })
+    }),
+    bullVolume: Object.freeze({
+      timeframes: Object.freeze(["1D"]),
+      directions: Object.freeze(["LONG"]),
+      minVolumeRatio: 1.5,
+      maxExtAboveAtr: 4,
+      horizonHours: 120,
+      observed: Object.freeze({ n: 2707, symbols: 58, days: 768, winRate: 0.537, netPctAll: 0.574, netPctH1: 0.507, netPctH2: 0.641, tstat: 5.85, positiveDayShare: 0.56, lodoMin: 0.54 }),
+      overextendedTail: Object.freeze({ n: 58, symbols: 29, netPctAll: -0.443, tstat: -0.54 }),
+      ungated: Object.freeze({ n: 2895, symbols: 58, netPctAll: 0.616, netPctH1: 0.505, netPctH2: 0.727, tstat: 6.08 }),
+      baseline: Object.freeze({ n: 72326, netPctAll: 0.226 })
+    })
+  }),
+  futures: Object.freeze({
+    timeframes: Object.freeze(["5m", "60m", "4H"]),
+    directions: Object.freeze(["LONG"]),
+    minHtfScore: 0.8,
+    maxAtrPct: 3,
+    minVolumeRatio: 1.2,
+    observed: Object.freeze({ n: 81, winRate: 0.42, netPctAll: 0.707, netPctH1: 1.072, netPctH2: 0.228, symbols: 21 })
+  }),
+  // 보조지표 조합 연구(2026-12-23): Bitget 공개 4H 캔들 40종목×1500봉, 229조건×4레인-시간봉=870회 시도 중
+  // 모든 관문(H1/H2 양수·t≥2·양수일≥55%·LODO>0·종목≥8)을 통과한 유일한 조합.
+  // EMA20>EMA60(상승추세) + 종가가 EMA20 아래로 되돌림 + RSI14 40~55, 24시간(6봉) 보유 기준.
+  // 8시간(2봉) 보유 기준으로는 +0.29%(H2 -0.005%)로 우위가 사라지므로 이 조건은 24시간 스윙 지평 전용이다.
+  futuresSwingPullback: Object.freeze({
+    timeframes: Object.freeze(["4H"]),
+    directions: Object.freeze(["LONG"]),
+    rsiMin: 40,
+    rsiMax: 55,
+    minAtrPct: 4,
+    minVolumeRatio: 0.5,
+    minClosePos: 0.3,
+    horizonHours: 24,
+    // 진입 타이밍 가드(2026-12-23): 되돌림봉이 봉 하단 30%에서 마감하면(closePos<0.3, 아직 낙폭 지속)
+    // 표본 n=420 순손익 +2.157%·H1 -0.496%로 반쪽이 음수였다 → 종가 위치 >=0.3(하단에서 반등 마감)만 채택.
+    observed: Object.freeze({ n: 487, symbols: 26, days: 156, winRate: 0.54, netPctAll: 6.151, netPctH1: 8.545, netPctH2: 3.766, tstat: 1.96, positiveDayShare: 0.54, lodoMin: 2.1 }),
+    lowCloseTail: Object.freeze({ n: 420, netPctAll: 2.157, netPctH1: -0.496, netPctH2: 4.81, tstat: 1.39 }),
+    // 가드 이전(검증 게이트만): ATR>4%·거래량≥0.5배·유동성≥10만, 14bp 비용, 24h 보유
+    preGuard: Object.freeze({ n: 907, symbols: 27, days: 182, winRate: 0.531, netPctAll: 4.302, netPctH1: 4.343, netPctH2: 4.261, tstat: 2.34, positiveDayShare: 0.59, lodoMin: 2.128 }),
+    // 참고: 게이트 없이 조건만(ATR 무관) n=6056 +1.48%. 단 ATR<=4% 부분집합은 -0.13%,
+    // HTF 정렬을 요구하면 65건만 남고 H1 -2.76% → 고변동 스윙에서는 HTF 정렬·ATR 상한을 적용하지 않는다.
+    ungated: Object.freeze({ n: 6056, symbols: 40, netPctAll: 1.482, netPctH1: 1.989, netPctH2: 0.974, tstat: 3.32 }),
+    recent200Bars: Object.freeze({ n: 680, netPctAll: 3.417, netPctH1: 3.613, netPctH2: 3.221, tstat: 2.22 })
+  }),
+  // 보조지표 SHORT 연구(2026-12-23, 동일 Bitget 4H 40종목×1500봉):
+  // EMA20<EMA60<EMA120(완전 하락 배열) + 거래량 1.2배 이상. 노이즈 필터의 기존 게이트
+  // (HTF 숏 정렬·ATR<=4%·유동성·스프레드·비용 하한)를 모두 통과한 표본이 기준이다.
+  // 같은 기간 숏 전체 기준선은 +0.646%(하락장) → 조건 초과분 +3.25%p.
+  // 진입 타이밍 가드(2026-12-23): RSI<40·EMA20 아래 1.5 ATR 초과(이미 급락한 저점 추격) 표본은
+  // 물림 위험이 컸다(RSI<30 n=335 승률 44.5%·양수일 36%·H1 +0.078%). 추세 지속 구간(RSI>=40)과
+  // 이격<1.5 ATR만 채택하면 승률 56.3%, H1 +0.207/H2 +1.311, t=3.21, LODO +0.464로 안정성↑
+  // (대가: 급락 지속 꼬리 제외로 평균 순손익 2.95%→0.76%).
+  futuresBearTrendShort: Object.freeze({
+    timeframes: Object.freeze(["4H"]),
+    directions: Object.freeze(["SHORT"]),
+    minVolumeRatio: 1.2,
+    minRsi14: 40,
+    maxExtBelowAtr: 1.5,
+    maxSignalBarReturnPct: 2,
+    horizonHours: 24,
+    // 신호봉 +2% 초과 강반등봉(저점 반등 직후 숏 추격) 제외: 그 꼬리 n=40 승률 42.5%·-0.586%(t=-0.88).
+    observed: Object.freeze({ n: 421, symbols: 35, days: 51, winRate: 0.577, netPctAll: 0.903, netPctH1: 0.358, netPctH2: 1.445, tstat: 3.7, positiveDayShare: 0.57, lodoMin: 0.6 }),
+    reboundBarTail: Object.freeze({ n: 40, symbols: 21, winRate: 0.425, netPctAll: -0.586, netPctH1: -0.234, netPctH2: -0.938, tstat: -0.88, positiveDayShare: 0.47 }),
+    preGuard: Object.freeze({ n: 1383, symbols: 37, days: 57, winRate: 0.49, netPctAll: 2.949, netPctH1: 1.949, netPctH2: 3.948, tstat: 1.91, positiveDayShare: 0.46, lodoMin: 0.244 }),
+    lowRsiTail: Object.freeze({ n: 335, symbols: 34, days: 39, winRate: 0.445, netPctAll: 7.09, netPctH1: 0.078, netPctH2: 14.06, tstat: 1.38, positiveDayShare: 0.36 }),
+    ungated: Object.freeze({ n: 7563, symbols: 40, days: 227, netPctAll: 1.668, netPctH1: 1.247, netPctH2: 2.09, tstat: 3.35 }),
+    baseline: Object.freeze({ n: 56520, netPctAll: 0.646 })
+  }),
+  observed: Object.freeze({
+    KR: Object.freeze({ n: 938, netPctAll: -0.347 }),
+    SPOT: Object.freeze({ n: 1304, netPctAll: -0.407 })
+  })
+});
+function fmt(value, digits = 2) {
+  if (value == null || !Number.isFinite(value)) return "미확인";
+  return value.toFixed(digits);
+}
+function evaluateSignalEdge(input) {
+  const { lane, timeframe, direction, htfScore, atrPct, volumeRatio } = input;
+  if (direction === "NEUTRAL") {
+    return { confirmed: false, code: "EDGE_UNCONFIRMED", note: "EDGE_UNCONFIRMED: 방향 신호가 없어 검증된 우위를 확인할 수 없습니다.", rule: null };
+  }
+  if (lane === "KR") {
+    return {
+      confirmed: false,
+      code: "EDGE_UNCONFIRMED",
+      rule: null,
+      note: "EDGE_UNCONFIRMED: 국내주식은 결산 표본(938건) 평균 순손익 -0.35%로 비용 후 우위가 확인되지 않았습니다 — 관찰 전용."
+    };
+  }
+  if (lane === "SPOT") {
+    return {
+      confirmed: false,
+      code: "EDGE_UNCONFIRMED",
+      rule: null,
+      note: "EDGE_UNCONFIRMED: 코인 현물은 결산 표본(1,304건) 평균 순손익 -0.41%로 비용 후 우위가 확인되지 않았습니다 — 관찰 전용."
+    };
+  }
+  if (lane === "US") {
+    const ind2 = input.indicators ?? null;
+    const us1d = EMPIRICAL_EDGE_POLICY.us1d;
+    if (timeframe === "1D" && direction === "LONG" && ind2 != null && Number.isFinite(ind2.rsi14)) {
+      const atrValue2 = atrPct != null && Number.isFinite(atrPct) && atrPct > 0 && ind2.close > 0 ? atrPct / 100 * ind2.close : Number.NaN;
+      const extAboveAtr = atrValue2 > 0 ? (ind2.close - ind2.ema20) / atrValue2 : Number.NaN;
+      if (ind2.rsi14 < us1d.oversold.maxRsi) {
+        return {
+          confirmed: true,
+          code: "EDGE_CONFIRMED",
+          rule: "US_1D_OVERSOLD_BOUNCE",
+          note: `EDGE_CONFIRMED: 미국주식 1D 롱 깊은 과매도 반등 · RSI ${fmt(ind2.rsi14, 1)}(<25) — 5거래일 보유 검증(n=478, 승률 66.5%, 순손익 +1.62%, H1 +0.87/H2 +2.37, t=7.10, 양수일 67%, LODO +1.43; RSI<30 확대 표본 n=1,857 승률 57.5% +0.86%).`
+        };
+      }
+      const notOverextended = !Number.isFinite(extAboveAtr) || extAboveAtr < us1d.bullVolume.maxExtAboveAtr;
+      const bullVolOk = Number.isFinite(ind2.ema20) && Number.isFinite(ind2.ema60) && Number.isFinite(ind2.ema120) && ind2.ema20 > ind2.ema60 && ind2.ema60 > ind2.ema120 && volumeRatio != null && Number.isFinite(volumeRatio) && volumeRatio >= us1d.bullVolume.minVolumeRatio && notOverextended;
+      if (bullVolOk) {
+        return {
+          confirmed: true,
+          code: "EDGE_CONFIRMED",
+          rule: "US_1D_BULL_VOLUME",
+          note: `EDGE_CONFIRMED: 미국주식 1D 롱 상승 배열(EMA 20>60>120) + 거래량 ${fmt(volumeRatio)}배(≥1.5) · EMA20 이격 ${fmt(extAboveAtr)} ATR(<4) — 5거래일 보유 검증(n=2,707, 승률 53.7%, 순손익 +0.57%, H1 +0.51/H2 +0.64, t=5.85; 과열 >4ATR 꼬리 -0.44% 제외).`
+        };
+      }
+    }
+    const rule2 = EMPIRICAL_EDGE_POLICY.us;
+    const ok2 = rule2.timeframes.includes(timeframe) && rule2.directions.includes(direction) && htfScore != null && Number.isFinite(htfScore) && htfScore >= rule2.minHtfScore;
+    if (ok2) {
+      return { confirmed: true, code: "EDGE_CONFIRMED", rule: "US_4H_HTF", note: `EDGE_CONFIRMED: 미국주식 ${timeframe} ${direction} · 상위추세 ${fmt(htfScore)} (표본 우위 조건 충족).` };
+    }
+    return {
+      confirmed: false,
+      code: "EDGE_UNCONFIRMED",
+      rule: null,
+      note: `EDGE_UNCONFIRMED: 미국주식은 4H·롱·상위추세 정렬(htf≥0.80) 또는 1D 롱(RSI<25 깊은 과매도 / EMA 20>60>120 상승 배열·거래량≥1.5배·EMA20 이격<4 ATR, 5거래일 보유) 조합만 표본에서 비용 후 우위가 확인됐습니다(현재 ${timeframe} ${direction} · htf ${fmt(htfScore)}${ind2 ? ` · EMA20 ${fmt(ind2.ema20, 2)}/EMA60 ${fmt(ind2.ema60, 2)}/EMA120 ${fmt(ind2.ema120, 2)} · RSI ${fmt(ind2.rsi14, 1)}` : ""}).`
+    };
+  }
+  const swing = EMPIRICAL_EDGE_POLICY.futuresSwingPullback;
+  const ind = input.indicators ?? null;
+  const atrValue = ind != null && atrPct != null && Number.isFinite(atrPct) && atrPct > 0 && ind.close > 0 ? atrPct / 100 * ind.close : Number.NaN;
+  const extBelowAtr = ind != null && atrValue > 0 ? (ind.ema20 - ind.close) / atrValue : Number.NaN;
+  const closedOffLow = ind != null && typeof ind.closePos === "number" && Number.isFinite(ind.closePos) && ind.closePos >= swing.minClosePos;
+  const swingOk = swing.timeframes.includes(timeframe) && swing.directions.includes(direction) && ind != null && Number.isFinite(ind.ema20) && Number.isFinite(ind.ema60) && Number.isFinite(ind.rsi14) && ind.ema20 > ind.ema60 && ind.close <= ind.ema20 && ind.rsi14 >= swing.rsiMin && ind.rsi14 <= swing.rsiMax && atrPct != null && Number.isFinite(atrPct) && atrPct > swing.minAtrPct && volumeRatio != null && Number.isFinite(volumeRatio) && volumeRatio >= swing.minVolumeRatio && closedOffLow;
+  if (swingOk && ind != null) {
+    return {
+      confirmed: true,
+      code: "EDGE_CONFIRMED",
+      rule: "FUTURES_4H_PULLBACK",
+      note: `EDGE_CONFIRMED: 선물 4H 롱 고변동 되돌림 · EMA20>EMA60(상승추세) · 종가 EMA20 아래 · RSI ${fmt(ind.rsi14, 1)} (40~55) · ATR ${fmt(atrPct)}%(>4) · 거래량 ${fmt(volumeRatio)}배(≥0.5) · 종가위치 ${fmt(ind.closePos, 2)}(≥0.3) — 24시간 보유 검증(n=487, 승률 54.0%, 순손익 +6.15%, H1 +8.55/H2 +3.77, t=1.96).`
+    };
+  }
+  const bear = EMPIRICAL_EDGE_POLICY.futuresBearTrendShort;
+  const prevCloseValue = ind != null && typeof ind.prevClose === "number" ? ind.prevClose : Number.NaN;
+  const signalBarReturnPct = Number.isFinite(prevCloseValue) && prevCloseValue > 0 ? (ind.close / prevCloseValue - 1) * 100 : Number.NaN;
+  const bearTimingOk = ind != null && Number.isFinite(ind.rsi14) && ind.rsi14 >= bear.minRsi14 && Number.isFinite(extBelowAtr) && extBelowAtr < bear.maxExtBelowAtr && Number.isFinite(signalBarReturnPct) && signalBarReturnPct <= bear.maxSignalBarReturnPct;
+  const bearOk = bear.timeframes.includes(timeframe) && bear.directions.includes(direction) && ind != null && Number.isFinite(ind.ema20) && Number.isFinite(ind.ema60) && Number.isFinite(ind.ema120) && ind.ema20 < ind.ema60 && ind.ema60 < ind.ema120 && volumeRatio != null && Number.isFinite(volumeRatio) && volumeRatio >= bear.minVolumeRatio && bearTimingOk;
+  if (bearOk) {
+    return {
+      confirmed: true,
+      code: "EDGE_CONFIRMED",
+      rule: "FUTURES_4H_BEAR_TREND_SHORT",
+      note: `EDGE_CONFIRMED: 선물 4H 숏 하락 추세 지속 · EMA 20<60<120 완전 역배열 · 거래량 ${fmt(volumeRatio)}배(≥1.2) · RSI ${fmt(ind.rsi14, 1)}(≥40) · EMA20 이격 ${fmt(extBelowAtr)} ATR(<1.5) · 신호봉 수익률 ${fmt(signalBarReturnPct)}%(≤2) — 24시간 보유 검증(n=421, 승률 57.7%, 순손익 +0.90%, H1 +0.36/H2 +1.45, t=3.70; 반등봉 꼬리 n=40 -0.59% 제외, 가드 전 n=1,383 승률 49.0%).`
+    };
+  }
+  const rule = EMPIRICAL_EDGE_POLICY.futures;
+  const ok = rule.timeframes.includes(timeframe) && rule.directions.includes(direction) && htfScore != null && Number.isFinite(htfScore) && htfScore >= rule.minHtfScore && atrPct != null && Number.isFinite(atrPct) && atrPct < rule.maxAtrPct && volumeRatio != null && Number.isFinite(volumeRatio) && volumeRatio >= rule.minVolumeRatio;
+  if (ok) {
+    return { confirmed: true, code: "EDGE_CONFIRMED", rule: "FUTURES_HTF", note: `EDGE_CONFIRMED: 선물 ${timeframe} ${direction} · 상위추세 ${fmt(htfScore)} · ATR ${fmt(atrPct)}% · 거래량 ${fmt(volumeRatio)}배 (표본 우위 조건 충족).` };
+  }
+  return {
+    confirmed: false,
+    code: "EDGE_UNCONFIRMED",
+    rule: null,
+    note: `EDGE_UNCONFIRMED: 선물은 ① 롱·5m/60m/4H·상위추세 정렬(htf≥0.80)·ATR 3% 미만·거래량 1.2배 이상 또는 ② 4H 롱 고변동 되돌림(EMA20>EMA60·종가≤EMA20·RSI 40~55·ATR>4%·거래량≥0.5배·종가위치≥0.3, 24시간 보유) 또는 ③ 4H 숏 하락 추세(EMA 20<60<120·거래량≥1.2배·RSI≥40·EMA20 이격<1.5 ATR·신호봉 수익률≤+2%, 24시간 보유) 조합만 표본에서 비용 후 우위가 확인됐습니다(현재 ${timeframe} ${direction} · htf ${fmt(htfScore)} · ATR ${fmt(atrPct)}% · 거래량 ${fmt(volumeRatio)}배${ind ? ` · EMA20 ${fmt(ind.ema20, 4)}/EMA60 ${fmt(ind.ema60, 4)}/EMA120 ${fmt(ind.ema120, 4)} · RSI ${fmt(ind.rsi14, 1)} · 종가위치 ${fmt(ind.closePos, 2)}` : ""}).`
+  };
+}
+
+// src/research/signal-quality.ts
+function costBreakdownFor(market, hoursHeld = 0) {
+  const hours = Number.isFinite(hoursHeld) && hoursHeld > 0 ? hoursHeld : 0;
+  if (market === "KR") {
+    return {
+      market,
+      tableBps: 33,
+      feeBps: 3,
+      taxBps: 20,
+      spreadBps: 4,
+      slippageBps: 6,
+      fundingBps: 0,
+      fxBps: 0,
+      totalBps: 33,
+      components: ["위탁수수료 3bp", "매도 거래세 20bp", "스프레드 4bp", "슬리피지 6bp"]
+    };
+  }
+  if (market === "US") {
+    return {
+      market,
+      tableBps: 6,
+      feeBps: 0,
+      taxBps: 0,
+      spreadBps: 4,
+      slippageBps: 2,
+      fundingBps: 0,
+      fxBps: 1,
+      totalBps: 7,
+      components: ["위탁수수료 0bp", "스프레드 4bp", "슬리피지 2bp", "FX 환전 1bp"]
+    };
+  }
+  if (market === "SPOT") {
+    return {
+      market,
+      tableBps: 20,
+      feeBps: 10,
+      taxBps: 0,
+      spreadBps: 0,
+      slippageBps: 10,
+      fundingBps: 0,
+      fxBps: 0,
+      totalBps: 20,
+      components: ["거래소 수수료 10bp", "슬리피지 10bp"]
+    };
+  }
+  const extraFunding = hours > 8 ? Math.ceil((hours - 8) / 8) * 1 : 0;
+  return {
+    market,
+    tableBps: 12,
+    feeBps: 9,
+    taxBps: 0,
+    spreadBps: 0,
+    slippageBps: 3,
+    fundingBps: 1 + extraFunding,
+    fxBps: 0,
+    totalBps: 12 + extraFunding,
+    components: [`거래소 수수료 9bp`, "슬리피지 3bp", `펀딩 ${1 + extraFunding}bp`]
+  };
+}
+var BAR_MS = {
+  "1m": 6e4,
+  "3m": 18e4,
+  "5m": 3e5,
+  "15m": 9e5,
+  "30m": 18e5,
+  "60m": 36e5,
+  "1H": 36e5,
+  "4H": 144e5,
+  "1D": 864e5,
+  "1W": 6048e5,
+  "1M": 2592e6
+};
+function timeframeMs(timeframe) {
+  return BAR_MS[timeframe] ?? 864e5;
+}
+function shadowHorizonHours(timeframe) {
+  if (timeframe === "1m") return 1;
+  if (timeframe === "3m") return 2;
+  if (timeframe === "5m") return 2;
+  if (timeframe === "15m") return 4;
+  if (timeframe === "30m") return 4;
+  if (timeframe === "60m" || timeframe === "1H") return 6;
+  if (timeframe === "4H") return 24;
+  if (timeframe === "1D") return 120;
+  if (timeframe === "1W") return 336;
+  return 24;
+}
+function shadowHorizonBars(timeframe) {
+  const hours = shadowHorizonHours(timeframe);
+  const bars = Math.ceil(hours * 36e5 / timeframeMs(timeframe));
+  return Math.max(1, Math.min(48, bars));
+}
+function candleTimestampMs(value) {
+  if (typeof value === "number") {
+    if (!Number.isFinite(value) || value <= 0) return null;
+    return value < 1e12 ? value * 1e3 : value;
+  }
+  if (typeof value !== "string") return null;
+  const text3 = value.trim();
+  if (/^(?:\d{8}|\d{14})$/.test(text3)) {
+    const hour = text3.length === 14 ? text3.slice(8, 10) : "00";
+    const minute = text3.length === 14 ? text3.slice(10, 12) : "00";
+    const second = text3.length === 14 ? text3.slice(12, 14) : "00";
+    const ms2 = Date.parse(`${text3.slice(0, 4)}-${text3.slice(4, 6)}-${text3.slice(6, 8)}T${hour}:${minute}:${second}+09:00`);
+    return Number.isFinite(ms2) ? ms2 : null;
+  }
+  const ms = Date.parse(text3);
+  return Number.isFinite(ms) ? ms : null;
+}
+function candleTsMs(candle) {
+  return candleTimestampMs(candle.ts ?? candle.time ?? null);
+}
+function closedQualityCandles(candles, timeframe, nowMs) {
+  const ms = timeframeMs(timeframe);
+  return candles.filter((candle) => {
+    const ts = candleTsMs(candle);
+    return ts != null && ts + ms <= nowMs;
+  });
+}
+function sma(values, window) {
+  if (values.length < window) return null;
+  let sum = 0;
+  for (let i = values.length - window; i < values.length; i += 1) sum += values[i];
+  return sum / window;
+}
+function resampleHigherTimeframes(candles, nowMs, options = {}) {
+  const withTs = candles.map((candle) => ({ candle, ms: candleTsMs(candle) })).filter((row) => row.ms != null && Number.isFinite(row.candle.close) && row.candle.close > 0).sort((a, b) => a.ms - b.ms);
+  if (!withTs.length) return [];
+  const lowerMs = withTs.length >= 2 ? Math.max(6e4, Math.min(...withTs.slice(1).map((row, i) => row.ms - withTs[i].ms).filter((v) => v > 0))) : 3e5;
+  const targets = [
+    { timeframe: "1H", bucketMs: 36e5 },
+    { timeframe: "4H", bucketMs: 144e5 }
+  ];
+  if (options.include1D !== false) targets.push({ timeframe: "1D", bucketMs: 864e5 });
+  const out = [];
+  for (const target of targets) {
+    if (lowerMs > target.bucketMs) continue;
+    const buckets = /* @__PURE__ */ new Map();
+    for (const row of withTs) {
+      if (row.ms > nowMs) continue;
+      const key = Math.floor(row.ms / target.bucketMs) * target.bucketMs;
+      buckets.set(key, row.candle.close);
+    }
+    const closes = [...buckets.entries()].sort((a, b) => a[0] - b[0]).map(([, close]) => close);
+    if (closes.length < 6) continue;
+    const window = Math.min(20, closes.length);
+    const ma = sma(closes, window);
+    const last = closes[closes.length - 1];
+    if (ma == null || !(ma > 0)) continue;
+    const recent = closes.slice(-Math.min(6, closes.length));
+    const slope = recent.length >= 2 && recent[0] > 0 ? (recent[recent.length - 1] - recent[0]) / recent[0] : 0;
+    const dist = (last - ma) / ma * 100;
+    const distScore = Math.max(-1, Math.min(1, dist / 1.5));
+    const slopeScore = Math.max(-1, Math.min(1, slope / 0.02));
+    const score = Math.round((distScore * 0.6 + slopeScore * 0.4) * 1e3) / 1e3;
+    out.push({
+      timeframe: target.timeframe,
+      bars: closes.length,
+      score,
+      detail: `${target.timeframe} 종가 ${dist >= 0 ? "+" : ""}${dist.toFixed(2)}%(MA${window}) 기울기 ${(slope * 100).toFixed(2)}%`
+    });
+  }
+  return out;
+}
+var HTF_WEIGHT = { "1H": 1, "4H": 1.5, "1D": 2 };
+function evaluateHtfAlignment(trends, direction) {
+  if (direction === "NEUTRAL") {
+    return { score: 0, aligned: false, used: [], trends: [...trends], note: "방향 없음" };
+  }
+  if (trends.length < 2) {
+    return {
+      score: 0,
+      aligned: false,
+      used: trends.map((t) => t.timeframe),
+      trends: [...trends],
+      note: `상위 시간봉 추세를 ${trends.length}개만 계산했습니다(최소 2개: 1H·4H·1D). 판정 보류.`
+    };
+  }
+  let weighted = 0;
+  let weightSum = 0;
+  for (const trend of trends) {
+    const weight = HTF_WEIGHT[trend.timeframe];
+    weighted += trend.score * weight;
+    weightSum += weight;
+  }
+  const score = weightSum > 0 ? Math.round(weighted / weightSum * 1e3) / 1e3 : 0;
+  const signed = direction === "LONG" ? score : -score;
+  return {
+    score,
+    aligned: signed >= 0.25,
+    used: trends.map((t) => t.timeframe),
+    trends: [...trends],
+    note: `${trends.map((t) => `${t.timeframe} ${t.score >= 0 ? "+" : ""}${t.score.toFixed(2)}`).join(" · ")} → ${direction === "LONG" ? "롱" : "숏"} 정렬 ${signed >= 0.25 ? "통과" : "불일치"}(종합 ${score >= 0 ? "+" : ""}${score.toFixed(2)})`
+  };
+}
+var NOISE_FEATURE_NAMES = [
+  "trendScore",
+  "volumeRatio",
+  "atrPct",
+  "spreadPct",
+  "liquidityLog10",
+  "costMultiple",
+  "qualityScore",
+  "hourSin",
+  "hourCos"
+];
+var NOISE_LANE_RULES = Object.freeze({
+  KR: {
+    minVolumeRatio: 0.5,
+    minAtrPct: 0.3,
+    maxAtrPct: 4,
+    maxSpreadPct: 0.5,
+    liquidityFloor: 1e9,
+    blockUnverifiedTarget: true
+  },
+  US: {
+    minVolumeRatio: 0.5,
+    minAtrPct: 0.3,
+    maxAtrPct: 8,
+    maxSpreadPct: 0.5,
+    liquidityFloor: 2e7,
+    blockUnverifiedTarget: true
+  },
+  SPOT: {
+    minVolumeRatio: 0.5,
+    minAtrPct: 0.1,
+    maxAtrPct: 8,
+    maxSpreadPct: 0.5,
+    liquidityFloor: 1e8,
+    blockUnverifiedTarget: false
+  },
+  FUTURES: {
+    minVolumeRatio: 0.5,
+    minAtrPct: 0.3,
+    maxAtrPct: 4,
+    maxSpreadPct: 0.5,
+    liquidityFloor: 1e5,
+    blockUnverifiedTarget: false
+  }
+});
+var MIN_TARGET_COST_MULTIPLE = 3;
+var MIN_VOLUME_RATIO = NOISE_LANE_RULES.SPOT.minVolumeRatio;
+var MIN_ATR_PCT = NOISE_LANE_RULES.SPOT.minAtrPct;
+var MAX_ATR_PCT = NOISE_LANE_RULES.SPOT.maxAtrPct;
+var MAX_SPREAD_PCT = NOISE_LANE_RULES.SPOT.maxSpreadPct;
+function kstHour(nowMs) {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Seoul", hour: "2-digit", hourCycle: "h23" }).formatToParts(new Date(nowMs));
+  const hour = Number(parts.find((part) => part.type === "hour")?.value ?? NaN);
+  return Number.isFinite(hour) ? hour : 0;
+}
+function isWeekdayAndInSession(nowMs, timeZone, openMinute, closeMinute) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23"
+  }).formatToParts(new Date(nowMs));
+  const weekday = parts.find((part) => part.type === "weekday")?.value ?? "";
+  if (weekday === "Sat" || weekday === "Sun") return false;
+  const hour = Number(parts.find((part) => part.type === "hour")?.value ?? NaN);
+  const minute = Number(parts.find((part) => part.type === "minute")?.value ?? NaN);
+  if (!Number.isFinite(hour) || !Number.isFinite(minute)) return false;
+  const total = hour * 60 + minute;
+  return total >= openMinute && total <= closeMinute;
+}
+function sessionAllows(lane, nowMs) {
+  if (lane === "KR") {
+    return isWeekdayAndInSession(nowMs, "Asia/Seoul", 9 * 60, 15 * 60 + 30) ? { open: true, reason: null } : { open: false, reason: "SESSION_CLOSED: 국내주식 정규장(09:00~15:30 KST) 밖입니다." };
+  }
+  if (lane === "US") {
+    return isWeekdayAndInSession(nowMs, "America/New_York", 9 * 60 + 30, 16 * 60) ? { open: true, reason: null } : { open: false, reason: "SESSION_CLOSED: 미국주식 정규장(09:30~16:00 ET) 밖입니다." };
+  }
+  const hour = kstHour(nowMs);
+  if (hour >= 2 && hour < 5) {
+    return { open: false, reason: "LOW_LIQUIDITY_SESSION: 02~05시 KST는 코인 유동성이 얇아 신규 진입을 보류합니다." };
+  }
+  return { open: true, reason: null };
+}
+function round2(value, digits = 4) {
+  const factor = 10 ** digits;
+  return Math.round(value * factor) / factor;
+}
+function mean(values) {
+  if (!values.length) return null;
+  return values.reduce((a, b) => a + b, 0) / values.length;
+}
+function volumeRatioFromCandles(closed) {
+  const latest = closed[closed.length - 1];
+  if (!latest) return null;
+  const prior = closed.slice(-21, -1).map((candle) => candle.volume).filter((v) => Number.isFinite(v) && v >= 0);
+  const avg = mean(prior);
+  if (avg == null || !(avg > 0) || !Number.isFinite(latest.volume)) return null;
+  return latest.volume / avg;
+}
+function atrPctFromCandles(closed) {
+  if (closed.length < 15) return null;
+  const window = closed.slice(-14);
+  let sum = 0;
+  for (let i = 0; i < window.length; i += 1) {
+    const bar = window[i];
+    const previous = closed[closed.length - 14 + i - 1] ?? closed[closed.length - 15];
+    if (!previous || !(bar.close > 0)) return null;
+    const tr = Math.max(bar.high - bar.low, Math.abs(bar.high - previous.close), Math.abs(bar.low - previous.close));
+    if (!Number.isFinite(tr)) return null;
+    sum += tr / bar.close * 100;
+  }
+  return sum / window.length;
+}
+function extractNoiseFeatures(input) {
+  const hour = kstHour(input.nowMs);
+  const theta = hour / 24 * Math.PI * 2;
+  const clamp8 = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  return [
+    clamp8(input.trendScore, -1, 1),
+    clamp8(input.volumeRatio ?? 0, 0, 10),
+    clamp8(input.atrPct ?? 0, 0, 20),
+    clamp8(input.spreadPercent ?? 1, 0, 2),
+    clamp8(input.tradingValue != null && input.tradingValue > 0 ? Math.log10(input.tradingValue) : 0, 0, 15),
+    clamp8(input.costMultiple ?? 0, 0, 20),
+    clamp8(input.qualityScore / 100, 0, 1),
+    Math.sin(theta),
+    Math.cos(theta)
+  ];
+}
+function evaluateSignalNoise(input) {
+  const reasons = [];
+  const closedRaw = closedQualityCandles(input.candles, input.timeframe, input.nowMs);
+  const closed = closedRaw.length ? closedRaw : [...input.candles];
+  const hoursHeld = shadowHorizonHours(input.timeframe);
+  const cost = costBreakdownFor(input.market, hoursHeld);
+  const minTargetPct = round2(cost.totalBps / 100 * MIN_TARGET_COST_MULTIPLE, 4);
+  if (input.direction === "NEUTRAL") reasons.push("NO_DIRECTION: 방향 신호가 없습니다.");
+  if (input.timeframe === "1m" || input.timeframe === "3m") {
+    reasons.push(`NOISE_TIMEFRAME: ${input.timeframe} 분봉은 방향 투표에서 제외합니다(진입은 5m·15m 완료봉).`);
+  }
+  if (!closedRaw.length) reasons.push("BAR_NOT_CLOSED: 완료된 진입봉이 아직 없습니다.");
+  const trends = resampleHigherTimeframes(input.contextCandles, input.nowMs, {
+    include1D: input.timeframe !== "15m" && input.timeframe !== "5m"
+  });
+  const htf = evaluateHtfAlignment(trends, input.direction);
+  const volumeRatio = input.volumeRatio !== void 0 ? input.volumeRatio : volumeRatioFromCandles(closed);
+  const atrPct = input.atrPct !== void 0 ? input.atrPct : atrPctFromCandles(closed);
+  const edge = evaluateSignalEdge({
+    lane: input.market,
+    timeframe: input.timeframe,
+    direction: input.direction,
+    htfScore: htf.score,
+    atrPct,
+    volumeRatio,
+    indicators: input.market === "FUTURES" && input.timeframe === "4H" || input.market === "US" && input.timeframe === "1D" ? computeEdgeIndicators(closed) : null
+  });
+  const swingPullbackRule = edge.rule === "FUTURES_4H_PULLBACK";
+  const edgeConfirmsTrend = swingPullbackRule || edge.rule === "US_1D_OVERSOLD_BOUNCE";
+  if (input.direction !== "NEUTRAL" && !htf.aligned && !edgeConfirmsTrend) {
+    reasons.push(htf.trends.length < 2 ? `HTF_UNVERIFIED: ${htf.note}` : `HTF_NOT_ALIGNED: ${input.direction === "LONG" ? "롱" : "숏"} 방향이 1H·4H·1D 추세와 정렬되지 않습니다. ${htf.note}`);
+  }
+  const tradingValue = input.tradingValue ?? null;
+  const spreadPercent3 = input.spreadPercent ?? null;
+  const rules = NOISE_LANE_RULES[input.market];
+  if (volumeRatio == null) reasons.push("VOLUME_UNVERIFIED: 거래량 평균을 계산할 봉이 부족합니다.");
+  else if (volumeRatio < rules.minVolumeRatio) reasons.push(`VOLUME_WEAK: 거래량 ${volumeRatio.toFixed(2)}배 < ${rules.minVolumeRatio}배.`);
+  if (atrPct == null) reasons.push("ATR_UNVERIFIED: 변동성(ATR)을 계산할 봉이 부족합니다.");
+  else if (atrPct < rules.minAtrPct) reasons.push(`ATR_TOO_LOW: ATR ${atrPct.toFixed(2)}% < ${rules.minAtrPct}% — 변동이 없어 비용을 못 넘습니다.`);
+  else if (atrPct > rules.maxAtrPct && !swingPullbackRule) reasons.push(`ATR_TOO_HIGH: ATR ${atrPct.toFixed(2)}% > ${rules.maxAtrPct}% — 추격 위험이 큽니다.`);
+  const floor = rules.liquidityFloor;
+  if (tradingValue == null || !(tradingValue > 0)) reasons.push("LIQUIDITY_UNVERIFIED: 거래대금 데이터가 없습니다.");
+  else if (tradingValue < floor) reasons.push(`LIQUIDITY_LOW: 거래대금 ${Math.round(tradingValue).toLocaleString("en-US")} < 최소 ${floor.toLocaleString("en-US")}.`);
+  if (spreadPercent3 != null && spreadPercent3 > rules.maxSpreadPct) {
+    reasons.push(`SPREAD_TOO_WIDE: 스프레드 ${spreadPercent3.toFixed(2)}% > ${rules.maxSpreadPct}%.`);
+  }
+  const session = sessionAllows(input.market, input.nowMs);
+  if (!session.open && session.reason) reasons.push(session.reason);
+  const targetPct = input.targetPct != null && Number.isFinite(input.targetPct) ? input.targetPct : null;
+  const costMultiple = targetPct != null ? round2(targetPct / (cost.totalBps / 100), 2) : null;
+  if (targetPct == null) {
+    if (rules.blockUnverifiedTarget) {
+      reasons.push("TARGET_UNVERIFIED: 목표가가 없어 비용 대비 목표 폭을 확인할 수 없습니다.");
+    }
+  } else if (targetPct < minTargetPct) {
+    reasons.push(`COST_FLOOR: 목표 폭 ${targetPct.toFixed(2)}% < 최소 ${minTargetPct.toFixed(2)}%(왕복비용 ${cost.totalBps}bp × ${MIN_TARGET_COST_MULTIPLE}).`);
+  }
+  if (input.direction !== "NEUTRAL" && !edge.confirmed) reasons.push(edge.note);
+  let qualityScore = 0;
+  qualityScore += htf.aligned || edgeConfirmsTrend ? 30 : 0;
+  qualityScore += volumeRatio != null ? Math.max(0, Math.min(20, volumeRatio * 12)) : 0;
+  qualityScore += atrPct != null && atrPct >= rules.minAtrPct && (atrPct <= rules.maxAtrPct || swingPullbackRule) ? 15 : 0;
+  qualityScore += tradingValue != null && tradingValue >= floor ? 15 : 0;
+  qualityScore += spreadPercent3 != null && spreadPercent3 <= rules.maxSpreadPct ? 10 : 0;
+  qualityScore += costMultiple != null ? Math.max(0, Math.min(10, costMultiple * 2)) : 0;
+  qualityScore = Math.round(Math.max(0, Math.min(100, qualityScore)));
+  const features = extractNoiseFeatures({
+    trendScore: htf.score,
+    volumeRatio,
+    atrPct,
+    spreadPercent: spreadPercent3,
+    tradingValue,
+    costMultiple,
+    qualityScore,
+    nowMs: input.nowMs
+  });
+  let mlProbability = null;
+  if (input.learnedFilter && input.direction !== "NEUTRAL") {
+    try {
+      const model = input.learnedFilter.model;
+      if (Array.isArray(model?.weights) && model.weights.length === features.length) {
+        mlProbability = round2(predictProbability(model, features), 4);
+        if (mlProbability < input.learnedFilter.threshold) {
+          reasons.push(`ML_FILTER_REJECT: 학습 필터 확률 ${mlProbability.toFixed(3)} < 기준 ${input.learnedFilter.threshold.toFixed(3)} (v${input.learnedFilter.version}).`);
+        }
+      }
+    } catch {
+      mlProbability = null;
+    }
+  }
+  const pass = reasons.length === 0;
+  return {
+    pass,
+    action: pass ? "ACTIONABLE" : "WATCH",
+    reasons,
+    htf,
+    cost,
+    costMultiple,
+    minTargetPct,
+    targetPct,
+    qualityScore,
+    metrics: { volumeRatio, atrPct, tradingValue, spreadPercent: spreadPercent3, closedBars: closedRaw.length },
+    features,
+    featureNames: NOISE_FEATURE_NAMES,
+    mlProbability,
+    edge,
+    note: pass ? `노이즈 필터 통과: ${htf.note} · 거래량 ${volumeRatio?.toFixed(2)}배 · 목표 ${targetPct?.toFixed(2)}%(${costMultiple}×비용 ${cost.totalBps}bp). 관측용이며 주문 지시가 아닙니다.` : `노이즈 필터 보류(관찰): ${reasons[0] ?? ""}`
+  };
+}
+
+// src/research/episode-dedupe.ts
+var MIN_EPISODE_WINDOW_MS = 10 * 6e4;
+function episodeWindowMs(timeframe) {
+  return Math.max(MIN_EPISODE_WINDOW_MS, shadowHorizonHours(timeframe) * 36e5);
+}
+function episodeKey(input) {
+  const passPart = input.pass == null ? "" : `:${input.pass ? "P" : "W"}`;
+  return `${input.lane}:${input.symbol}:${input.timeframe}:${input.direction}${passPart}`;
+}
+
+// src/research/strategy-horizon-policy.ts
+var MODE_LABEL = Object.freeze({
+  scalping: "단타",
+  swing: "스윙",
+  position: "포지션"
+});
+function horizonModeForTimeframe(timeframe) {
+  if (["1m", "3m", "5m", "15m"].includes(timeframe)) return "scalping";
+  if (timeframe === "1D") return "position";
+  return "swing";
+}
+function timeframeLabel(timeframe) {
+  if (timeframe === "1D") return "일봉";
+  const minutes = timeframe.match(/^(\d+)m$/u);
+  if (minutes) return `${minutes[1]}분봉`;
+  const hours = timeframe.match(/^(\d+)H$/u);
+  if (hours) return `${hours[1]}시간봉`;
+  return timeframe;
+}
+function horizonLabelFor(timeframe) {
+  const hours = shadowHorizonHours(timeframe);
+  const bars = shadowHorizonBars(timeframe);
+  if (timeframe === "1D") return `최대 ${Math.round(hours / 24)}거래일(${hours}시간)`;
+  return `최대 ${hours}시간(${timeframeLabel(timeframe)} ${bars}봉)`;
+}
+var RULE_STATS = Object.freeze({
+  FUTURES_4H_PULLBACK: Object.freeze({
+    sampleN: 696,
+    winRatePct: 48.9,
+    target1HitPct: 21.8,
+    stopPct: 26.6,
+    timeoutPct: 51.6,
+    netPct: 0.58,
+    verified: true,
+    exitRule: "1차 목표(1.5R)에서 50% 익절 후 나머지 손절을 진입가로 이동",
+    source: "선물 4H 되돌림 재계산(손절 1.25 ATR·목표 1.5R·24시간·12bp·분할청산)"
+  }),
+  FUTURES_4H_BEAR_TREND_SHORT: Object.freeze({
+    sampleN: 5169,
+    winRatePct: 47.6,
+    target1HitPct: 25.4,
+    stopPct: 38.3,
+    timeoutPct: 36.3,
+    netPct: 0.19,
+    verified: true,
+    exitRule: "1차 목표(1.5R)에서 50% 익절 후 나머지 손절을 진입가로 이동",
+    source: "선물 4H 하락추세 숏 재계산(손절 1.25 ATR·목표 1.5R·24시간·12bp·분할청산)"
+  }),
+  US_1D_OVERSOLD_BOUNCE: Object.freeze({
+    sampleN: 526,
+    winRatePct: 62.5,
+    target1HitPct: 34,
+    stopPct: 26.2,
+    timeoutPct: 39.7,
+    netPct: 1.53,
+    verified: true,
+    exitRule: "1차 목표(1.5R) 전량 익절 (분할청산은 이 규칙에서 열위)",
+    source: "미국주식 1D 과매도(RSI<25) 재계산(손절 1.25 ATR·목표 1.5R·5거래일·7bp)"
+  }),
+  US_1D_BULL_VOLUME: Object.freeze({
+    sampleN: 2873,
+    winRatePct: 48.1,
+    target1HitPct: 24.4,
+    stopPct: 37,
+    timeoutPct: 38.6,
+    netPct: 0.36,
+    verified: true,
+    exitRule: "1차 목표(1.5R)에서 50% 익절 후 나머지 손절을 진입가로 이동",
+    source: "미국주식 1D 상승배열+거래량 재계산(손절 1.25 ATR·목표 1.5R·5거래일·7bp·분할청산)"
+  }),
+  US_4H_HTF: Object.freeze({
+    sampleN: 33,
+    winRatePct: 87.9,
+    target1HitPct: null,
+    stopPct: null,
+    timeoutPct: null,
+    netPct: 1.13,
+    verified: true,
+    source: "그림자 결산 US 4H 롱·상위추세≥0.8 (n=33·5종목)"
+  }),
+  FUTURES_HTF: Object.freeze({
+    sampleN: 81,
+    winRatePct: 42,
+    target1HitPct: null,
+    stopPct: null,
+    timeoutPct: null,
+    netPct: 0.71,
+    verified: true,
+    source: "그림자 결산 선물 상위추세 정렬 롱 (n=81·21종목)"
+  })
+});
+var SCALPING_SHADOW = Object.freeze({
+  FUTURES: Object.freeze({
+    sampleN: 16,
+    winRatePct: 44,
+    target1HitPct: null,
+    stopPct: null,
+    timeoutPct: null,
+    netPct: -0.27,
+    verified: false,
+    source: "그림자 5분봉 합격 표본 n=16(2026-12-15~23)"
+  })
+});
+function noteFor(input) {
+  const { lane, mode, stats } = input;
+  if (lane === "KR") return "국내주식은 비용 후 우위가 확인된 규칙이 없어 관찰 전용입니다(결산 n=938, 평균 -0.35%).";
+  if (lane === "SPOT") return "코인 현물은 비용 후 우위가 확인된 규칙이 없어 관찰 전용입니다(결산 n=1,304, 평균 -0.41%).";
+  if (stats?.verified) return `검증 규칙 표본 기준입니다(${stats.source}).`;
+  if (mode === "scalping") return "단타는 아직 실증 검증 표본이 부족합니다 — 관찰 전용입니다.";
+  return "이 조합은 실증 검증 표본이 없습니다 — 관찰 전용입니다.";
+}
+function describeStrategyHorizon(input) {
+  const mode = input.mode === "scalping" || input.mode === "swing" || input.mode === "position" ? input.mode : horizonModeForTimeframe(input.timeframe);
+  const rule = input.edgeRule ?? null;
+  let stats = rule ? RULE_STATS[rule] ?? null : null;
+  if (!stats && mode === "scalping") stats = SCALPING_SHADOW[input.lane] ?? null;
+  return {
+    mode,
+    modeLabel: MODE_LABEL[mode],
+    timeframe: input.timeframe,
+    horizonHours: shadowHorizonHours(input.timeframe),
+    horizonBars: shadowHorizonBars(input.timeframe),
+    horizonLabel: horizonLabelFor(input.timeframe),
+    stats,
+    note: noteFor({ lane: input.lane, mode, stats })
+  };
+}
+
+// src/services/scanner-noise-filter.service.ts
+function learningDir() {
+  return process.env.SIGNAL_LEARNING_DIR?.trim() || "/opt/stock-app/data/ml/signal-shadow";
+}
+var filterCache = /* @__PURE__ */ new Map();
+var FILTER_TTL_MS = 6e4;
+async function loadLearnedSignalFilter(lane, nowMs = Date.now()) {
+  const dir = learningDir();
+  const key = `${dir}:${lane}`;
+  const cached = filterCache.get(key);
+  if (cached && nowMs - cached.at < FILTER_TTL_MS) return cached.bundle;
+  let bundle = null;
+  try {
+    const raw = await readFile(path.join(dir, `active-filter-${lane}.json`), "utf8");
+    const parsed = JSON.parse(raw);
+    const valid = parsed && parsed.status !== "INACTIVE" && parsed.market === lane && typeof parsed.version === "number" && typeof parsed.threshold === "number" && parsed.threshold > 0 && parsed.threshold < 1 && parsed.model && Array.isArray(parsed.model.weights) && Array.isArray(parsed.model.mean) && Array.isArray(parsed.model.std) && (!parsed.expiresAt || Date.parse(parsed.expiresAt) > nowMs);
+    if (valid) bundle = parsed;
+  } catch {
+    bundle = null;
+  }
+  filterCache.set(key, { at: nowMs, bundle });
+  return bundle;
+}
+var recentShadowKeys = /* @__PURE__ */ new Map();
+var SHADOW_DEDUPE_MAX_MS = 24 * 36e5;
+var SHADOW_DEDUPE_SEED_MAX_BYTES = 4 * 1024 * 1024;
+var shadowDedupeSeeded = false;
+var shadowWriteChain = Promise.resolve();
+function seedRecentShadowKeysFromDisk(nowMs) {
+  if (shadowDedupeSeeded) return;
+  shadowDedupeSeeded = true;
+  try {
+    const file = path.join(learningDir(), "candidates.jsonl");
+    if (!existsSync(file)) return;
+    const size = statSync(file).size;
+    if (size <= 0) return;
+    const start = Math.max(0, size - SHADOW_DEDUPE_SEED_MAX_BYTES);
+    const length = size - start;
+    const buffer = Buffer.alloc(length);
+    const fd = openSync(file, "r");
+    try {
+      readSync(fd, buffer, 0, length, start);
+    } finally {
+      closeSync(fd);
+    }
+    const lines = buffer.toString("utf8").split("\n");
+    if (start > 0) lines.shift();
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      let record7;
+      try {
+        record7 = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      const at = Date.parse(String(record7?.at ?? ""));
+      if (!Number.isFinite(at) || nowMs - at >= SHADOW_DEDUPE_MAX_MS) continue;
+      if (typeof record7.lane !== "string" || typeof record7.symbol !== "string" || typeof record7.timeframe !== "string" || typeof record7.direction !== "string") continue;
+      const key = episodeKey({
+        lane: record7.lane,
+        symbol: record7.symbol,
+        timeframe: record7.timeframe,
+        direction: record7.direction,
+        pass: Boolean(record7.pass)
+      });
+      const prev = recentShadowKeys.get(key);
+      if (prev == null || at > prev) recentShadowKeys.set(key, at);
+    }
+  } catch {
+  }
+}
+var socialCache = { at: 0, symbols: null };
+var SOCIAL_TTL_MS = 5 * 6e4;
+function cryptoSocialContextFor(lane, symbol) {
+  if (lane !== "SPOT" && lane !== "FUTURES") return null;
+  const now = Date.now();
+  if (now - socialCache.at > SOCIAL_TTL_MS) {
+    socialCache.at = now;
+    try {
+      const raw = readFileSync(path.join(process.env.CRYPTO_SOCIAL_DIR?.trim() || "/opt/stock-app/data/ml/social", "latest.json"), "utf8");
+      const parsed = JSON.parse(raw);
+      socialCache.symbols = parsed && typeof parsed === "object" && parsed.symbols ? parsed.symbols : null;
+    } catch {
+      socialCache.symbols = null;
+    }
+  }
+  const entry = socialCache.symbols?.[normalizeSocialSymbol(symbol)];
+  if (!entry || !entry.features) return null;
+  return {
+    at: entry.at ?? null,
+    tier: entry.features.tier ?? "TIER_5_UNVERIFIED",
+    usage: "context-only-learning",
+    newsCount: entry.features.newsCount ?? null,
+    socialCount: entry.features.socialCount ?? null,
+    toneScore: entry.features.toneScore ?? null,
+    socialToneScore: entry.features.socialToneScore ?? null
+  };
+}
+function shadowRecord(input) {
+  if (process.env.SIGNAL_SHADOW_RECORD === "0") return;
+  const testProcess = Boolean(process.env.NODE_TEST_CONTEXT) || process.env.NODE_ENV === "test" || /(?:^|\/)(?:\.tmp-[^/]*|.*\.test\.[cm]?[jt]s)$/u.test(process.argv[1] ?? "");
+  if (testProcess && process.env.SIGNAL_SHADOW_RECORD !== "1") return;
+  const id = `${input.lane}:${input.symbol}:${input.timeframe}:${input.direction}:${input.barAt}`;
+  const key = episodeKey({ ...input, pass: input.result.pass });
+  const windowMs = episodeWindowMs(input.timeframe);
+  const now = Date.now();
+  seedRecentShadowKeysFromDisk(now);
+  const seen = recentShadowKeys.get(key);
+  if (seen != null && now - seen < windowMs) return;
+  recentShadowKeys.set(key, now);
+  if (recentShadowKeys.size > 5e3) {
+    for (const [k, at] of recentShadowKeys) {
+      if (now - at > SHADOW_DEDUPE_MAX_MS) recentShadowKeys.delete(k);
+    }
+  }
+  const socialContext = cryptoSocialContextFor(input.lane, input.symbol);
+  const record7 = {
+    id,
+    at: new Date(now).toISOString(),
+    lane: input.lane,
+    symbol: input.symbol,
+    timeframe: input.timeframe,
+    direction: input.direction,
+    signalId: input.signalId,
+    barAt: input.barAt,
+    price: input.price,
+    pass: input.result.pass,
+    reasons: input.result.reasons,
+    qualityScore: input.result.qualityScore,
+    htfScore: input.result.htf.score,
+    htfUsed: input.result.htf.used,
+    targetPct: input.result.targetPct,
+    stopPct: input.stopPct ?? null,
+    minTargetPct: input.result.minTargetPct,
+    atrPct: input.result.metrics.atrPct,
+    costBps: input.result.cost.totalBps,
+    costMultiple: input.result.costMultiple,
+    features: input.result.features,
+    featureNames: input.result.featureNames,
+    mlProbability: input.result.mlProbability,
+    mlFilterActive: input.mlFilterActive,
+    orderflowImbalance: input.orderflowImbalance ?? null,
+    committeeDecision: input.committee?.decision ?? null,
+    committeeScore: input.committee?.consensusScore ?? null,
+    committeeSupport: input.committee?.support ?? null,
+    committeeOppose: input.committee?.oppose ?? null,
+    committeeNeutral: input.committee?.neutral ?? null,
+    ...socialContext ? { social: socialContext } : {},
+    note: "관측 기록입니다. 주문 지시가 아닙니다."
+  };
+  const file = path.join(learningDir(), "candidates.jsonl");
+  const committeeFile = path.join(learningDir(), "committee.jsonl");
+  const committeeLine = input.committee ? JSON.stringify({
+    id,
+    at: record7.at,
+    lane: input.lane,
+    symbol: input.symbol,
+    name: input.name,
+    timeframe: input.timeframe,
+    direction: input.direction,
+    price: input.price,
+    pass: input.result.pass,
+    signalId: input.signalId,
+    committee: input.committee
+  }) : null;
+  shadowWriteChain = shadowWriteChain.then(async () => {
+    await mkdir(learningDir(), { recursive: true });
+    await appendFile(file, `${JSON.stringify(record7)}
+`, "utf8");
+    if (committeeLine) await appendFile(committeeFile, `${committeeLine}
+`, "utf8");
+  }).catch(() => void 0);
+}
+function directionOf(card) {
+  if (card.direction === "LONG" || card.direction === "SHORT") return card.direction;
+  if (card.action === "BUY" || card.action === "LONG") return "LONG";
+  if (card.action === "SELL" || card.action === "SHORT") return "SHORT";
+  return "NEUTRAL";
+}
+function targetPctFrom(card, price, direction) {
+  const target = card.pricePlan?.targets?.find((value) => Number.isFinite(value) && value > 0) ?? null;
+  if (target == null || !(price > 0) || direction === "NEUTRAL") return null;
+  const pct = direction === "LONG" ? (target - price) / price * 100 : (price - target) / price * 100;
+  return Number.isFinite(pct) && pct > 0 ? Math.round(pct * 1e3) / 1e3 : null;
+}
+function stopPctFrom(card, price, direction) {
+  const stop = card.pricePlan?.stopLoss ?? null;
+  if (stop == null || !(stop > 0) || !(price > 0) || direction === "NEUTRAL") return null;
+  const pct = direction === "LONG" ? (price - stop) / price * 100 : (stop - price) / price * 100;
+  return Number.isFinite(pct) && pct > 0 ? Math.round(pct * 1e3) / 1e3 : null;
+}
+function applyNoiseFilterToCard(input) {
+  const { card, lane, timeframe, candles, contextCandles, nowMs } = input;
+  const direction = directionOf(card);
+  const price = Number.isFinite(card.price) && card.price > 0 ? card.price : candles.at(-1)?.close ?? 0;
+  let result3;
+  try {
+    result3 = evaluateSignalNoise({
+      market: lane,
+      timeframe,
+      direction,
+      nowMs,
+      candles,
+      contextCandles: contextCandles.length ? contextCandles : candles,
+      price,
+      targetPct: targetPctFrom(card, price, direction),
+      stopPct: stopPctFrom(card, price, direction),
+      tradingValue: card.tradingValue ?? card.liquidity ?? null,
+      spreadPercent: card.spreadPercent ?? null,
+      learnedFilter: input.learnedFilter ?? null
+    });
+  } catch {
+    return card;
+  }
+  const barAt = typeof card.observedAt === "string" && card.observedAt ? card.observedAt : new Date(nowMs).toISOString();
+  let committee = null;
+  try {
+    committee = evaluateAgentCommittee({
+      lane,
+      timeframe,
+      direction,
+      pass: result3.pass,
+      reasons: result3.reasons,
+      htfScore: result3.htf.score,
+      htfUsed: result3.htf.used,
+      costBps: result3.cost.totalBps,
+      minTargetPct: result3.minTargetPct,
+      targetPct: result3.targetPct,
+      costMultiple: result3.costMultiple,
+      qualityScore: result3.qualityScore,
+      mlProbability: result3.mlProbability,
+      mlFilterActive: Boolean(input.learnedFilter),
+      metrics: result3.metrics,
+      score: Number.isFinite(card.score) ? card.score : null,
+      confidence: Number.isFinite(card.confidence) ? card.confidence : null,
+      riskScore: card.riskScore ?? null,
+      dataState: card.dataState,
+      dataQualityState: card.dataQuality?.state ?? null,
+      dataQualityScore: card.dataQuality?.score ?? null,
+      dataQualityIssues: (card.dataQuality?.issues ?? []).map((issue) => issue.message || issue.code),
+      quantScore: card.quantScore ? {
+        technical: card.quantScore.technical ?? 0,
+        trend: card.quantScore.trend ?? 0,
+        momentum: card.quantScore.momentum ?? 0,
+        volume: card.quantScore.volume ?? 0,
+        liquidity: card.quantScore.liquidity ?? 0,
+        volatility: card.quantScore.volatility ?? 0,
+        marketRegime: card.quantScore.marketRegime ?? 0,
+        risk: card.quantScore.risk ?? 0
+      } : null,
+      pricePlan: card.pricePlan ? {
+        riskReward: card.pricePlan.riskReward ?? null,
+        targetCount: card.pricePlan.targets?.length ?? 0,
+        hasStop: Boolean(card.pricePlan.stopLoss && card.pricePlan.stopLoss > 0)
+      } : null,
+      evidence: card.evidence.map((item) => ({
+        key: item.key,
+        label: item.label,
+        status: item.status,
+        reasons: item.reasons
+      })),
+      warnings: card.warnings,
+      backtestStatus: card.backtestQuality?.status ?? null,
+      nowMs
+    });
+  } catch {
+    committee = null;
+  }
+  const committeeBlocked = false;
+  const effectivePass = result3.pass;
+  const committeeReason = result3.pass && committee && committee.decision !== "CONSENSUS_SUPPORT" ? `COMMITTEE: ${committee.chairNote}` : null;
+  shadowRecord({
+    lane,
+    symbol: card.symbol,
+    name: card.name,
+    timeframe,
+    direction,
+    barAt,
+    price,
+    signalId: card.signalId,
+    result: result3,
+    mlFilterActive: Boolean(input.learnedFilter),
+    committee,
+    orderflowImbalance: card.orderflowImbalance ?? null,
+    stopPct: stopPctFrom(card, price, direction)
+  });
+  const horizon = describeStrategyHorizon({
+    lane,
+    timeframe,
+    mode: card.strategyMode ?? null,
+    edgeRule: result3.edge.rule
+  });
+  const summary = {
+    pass: effectivePass,
+    action: effectivePass ? "ACTIONABLE" : "WATCH",
+    reasons: committeeReason ? [...result3.reasons, committeeReason] : result3.reasons,
+    htfScore: result3.htf.score,
+    htfUsed: result3.htf.used,
+    htfNote: result3.htf.note,
+    costBps: result3.cost.totalBps,
+    costComponents: result3.cost.components,
+    minTargetPct: result3.minTargetPct,
+    targetPct: result3.targetPct,
+    costMultiple: result3.costMultiple,
+    qualityScore: result3.qualityScore,
+    volumeRatio: result3.metrics.volumeRatio,
+    orderflowImbalance: card.orderflowImbalance ?? null,
+    mlProbability: result3.mlProbability,
+    mlFilterActive: Boolean(input.learnedFilter),
+    evaluatedAt: new Date(nowMs).toISOString(),
+    strategyMode: horizon.mode,
+    horizonLabel: horizon.horizonLabel,
+    horizonHours: horizon.horizonHours,
+    horizonNote: horizon.note,
+    horizonStats: horizon.stats ? { ...horizon.stats } : null,
+    edgeRule: result3.edge.rule,
+    edgeConfirmed: result3.edge.confirmed
+  };
+  if (effectivePass) {
+    const promoted = card.signalGrade === "S" || card.signalGrade === "A" ? card : { ...card, signalGrade: "A", strongSignalEligible: true };
+    return { ...promoted, signalQuality: summary, ...committee ? { agentCommittee: committee } : {} };
+  }
+  const reasons = (committeeBlocked && committeeReason ? [committeeReason] : result3.reasons).slice(0, 6);
+  const evidence = [
+    ...card.evidence,
+    {
+      key: "signal-noise-filter",
+      label: "신호 노이즈 필터",
+      status: "not_matched",
+      source: "signal-noise-filter-v1",
+      observedAt: card.observedAt,
+      reasons
+    }
+  ];
+  const downgrade = card.signalGrade === "S" || card.signalGrade === "A";
+  return {
+    ...card,
+    strongSignalEligible: false,
+    signalState: downgrade ? "CANDIDATE" : card.signalState,
+    signalGrade: downgrade ? "B" : card.signalGrade,
+    warnings: [.../* @__PURE__ */ new Set([
+      ...card.warnings,
+      ...reasons.map((reason) => `${committeeBlocked && reason.startsWith("COMMITTEE:") ? "COMMITTEE" : "NOISE_FILTER"}: ${reason.replace(/^COMMITTEE:\s*/u, "")}`)
+    ])],
+    evidence,
+    notMatched: [.../* @__PURE__ */ new Set([...card.notMatched, "신호 노이즈 필터"])],
+    signalQuality: summary,
+    ...committee ? { agentCommittee: committee } : {}
+  };
 }
 
 // src/services/scanner-indicator-library.service.ts
@@ -3138,8 +4862,8 @@ function scannerRelativeVolume(candles, lookback = 20) {
   if (candles.length < 2) return null;
   const latest = candles.at(-1);
   const baseline = candles.slice(-(lookback + 1), -1).map((row) => row.volume).filter(Number.isFinite);
-  const mean = average(baseline);
-  return mean != null && mean > 0 ? latest.volume / mean : null;
+  const mean2 = average(baseline);
+  return mean2 != null && mean2 > 0 ? latest.volume / mean2 : null;
 }
 function scannerTradeIntensityProxy(candles, lookback = 20) {
   const latest = candles.at(-1);
@@ -3216,7 +4940,7 @@ function finite7(value) {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
 }
-function clamp2(value, minimum = 0, maximum = 100) {
+function clamp3(value, minimum = 0, maximum = 100) {
   return Math.min(maximum, Math.max(minimum, value));
 }
 function demoteStrongGrade(grade) {
@@ -3412,7 +5136,7 @@ function applyScannerMarketProfile(input) {
   const keepStrong = input.card.strongSignalEligible && evaluation.confirmed && !evaluation.hardBlocked;
   const demote = !evaluation.confirmed || evaluation.hardBlocked || evaluation.unverified;
   const scoreCap = evaluation.hardBlocked ? 64 : demote ? 74 : 100;
-  const score = Math.round(clamp2(Math.min(input.card.score, scoreCap)));
+  const score = Math.round(clamp3(Math.min(input.card.score, scoreCap)));
   const warnings = [
     ...input.card.warnings,
     ...evaluation.warnings,
@@ -3501,7 +5225,7 @@ var DEFAULT_AI_VALIDATION = {
   explanation: null
 };
 var NORMALIZED_FACTOR_MIDPOINT = 50;
-function clamp3(value, min = 0, max = 100) {
+function clamp4(value, min = 0, max = 100) {
   return Math.min(max, Math.max(min, value));
 }
 function scoreRelativeVolume(value) {
@@ -3523,10 +5247,10 @@ function scoreLiquidity(spreadPercent3, tradingValue) {
   else if (spreadPercent3 <= 0.4) score += 4;
   else if (spreadPercent3 <= 0.8) score -= 20;
   else score -= 40;
-  return clamp3(score);
+  return clamp4(score);
 }
 function scoreRisk(riskScore) {
-  return riskScore == null ? 35 : clamp3(100 - riskScore);
+  return riskScore == null ? 35 : clamp4(100 - riskScore);
 }
 function atrPercent(snapshot, price) {
   return snapshot.atr14 != null && price > 0 ? snapshot.atr14 / price * 100 : null;
@@ -3591,12 +5315,12 @@ function scalpingFactors(primary, context, input) {
     else if (primary.rsi14 > 78) momentum -= 25;
     else if (primary.rsi14 < 30) momentum -= 10;
   }
-  if (primary.momentum5 != null) momentum += clamp3(primary.momentum5 * 700, -15, 15);
+  if (primary.momentum5 != null) momentum += clamp4(primary.momentum5 * 700, -15, 15);
   let volume = scoreRelativeVolume(primary.relativeVolume20);
   if (primary.tradeIntensityProxy != null) {
-    momentum += clamp3(primary.tradeIntensityProxy * 10, -12, 12);
-    technical += clamp3(primary.tradeIntensityProxy * 5, -8, 8);
-    volume += clamp3(primary.tradeIntensityProxy * 8, -12, 12);
+    momentum += clamp4(primary.tradeIntensityProxy * 10, -12, 12);
+    technical += clamp4(primary.tradeIntensityProxy * 5, -8, 8);
+    volume += clamp4(primary.tradeIntensityProxy * 8, -12, 12);
   }
   let marketRegime = 50;
   if (contextTrend > 0) marketRegime += 30;
@@ -3605,7 +5329,7 @@ function scalpingFactors(primary, context, input) {
   if (contextWave > 0) marketRegime += 8;
   if (contextWave < 0) marketRegime -= 8;
   if (context.adx14 != null && context.adx14 >= 20) marketRegime += 12;
-  return { technical: clamp3(technical), trend: clamp3(trend), momentum: clamp3(momentum), volume: clamp3(volume), liquidity: scoreLiquidity(input.spreadPercent, input.tradingValue), volatility: scoreScalpingVolatility(primary, input.price), marketRegime: clamp3(marketRegime), risk: scoreRisk(input.riskScore) };
+  return { technical: clamp4(technical), trend: clamp4(trend), momentum: clamp4(momentum), volume: clamp4(volume), liquidity: scoreLiquidity(input.spreadPercent, input.tradingValue), volatility: scoreScalpingVolatility(primary, input.price), marketRegime: clamp4(marketRegime), risk: scoreRisk(input.riskScore) };
 }
 function swingFactors(primary, context, input) {
   const close = primary.close ?? input.price;
@@ -3631,7 +5355,7 @@ function swingFactors(primary, context, input) {
     else if (primary.rsi14 < 32) momentum -= 10;
   }
   let volume = scoreRelativeVolume(primary.relativeVolume20) * 0.65 + 35;
-  if (primary.volumeTrend20 != null) volume += clamp3(primary.volumeTrend20 * 80, -20, 20);
+  if (primary.volumeTrend20 != null) volume += clamp4(primary.volumeTrend20 * 80, -20, 20);
   let marketRegime = 50;
   const contextTrend = trendDirection(context);
   if (contextTrend > 0) marketRegime += 28;
@@ -3640,7 +5364,7 @@ function swingFactors(primary, context, input) {
   if (contextWave > 0) marketRegime += 10;
   if (contextWave < 0) marketRegime -= 10;
   if (context.adx14 != null && context.adx14 >= 20) marketRegime += 15;
-  return { technical: clamp3(technical), trend: clamp3(trend), momentum: clamp3(momentum), volume: clamp3(volume), liquidity: scoreLiquidity(input.spreadPercent, input.tradingValue), volatility: scoreSwingVolatility(primary, input.price), marketRegime: clamp3(marketRegime), risk: scoreRisk(input.riskScore) };
+  return { technical: clamp4(technical), trend: clamp4(trend), momentum: clamp4(momentum), volume: clamp4(volume), liquidity: scoreLiquidity(input.spreadPercent, input.tradingValue), volatility: scoreSwingVolatility(primary, input.price), marketRegime: clamp4(marketRegime), risk: scoreRisk(input.riskScore) };
 }
 function positionFactors(primary, context, input) {
   const base = swingFactors(primary, context, input);
@@ -3650,11 +5374,11 @@ function positionFactors(primary, context, input) {
   let marketRegime = base.marketRegime + (contextTrend > 0 ? 8 : contextTrend < 0 ? -8 : 0);
   return {
     ...base,
-    trend: clamp3(trend),
-    momentum: clamp3(base.momentum * 0.9 + 5),
-    volume: clamp3(base.volume * 0.9 + 5),
+    trend: clamp4(trend),
+    momentum: clamp4(base.momentum * 0.9 + 5),
+    volume: clamp4(base.volume * 0.9 + 5),
     volatility: scorePositionVolatility(primary, input.price),
-    marketRegime: clamp3(marketRegime)
+    marketRegime: clamp4(marketRegime)
   };
 }
 function alignedDirectionalScore(value, direction) {
@@ -3662,7 +5386,7 @@ function alignedDirectionalScore(value, direction) {
 }
 function weightedScore(factors, weights, direction) {
   const directional = /* @__PURE__ */ new Set(["technical", "trend", "momentum", "marketRegime"]);
-  return Math.round(clamp3(Object.keys(weights).reduce((sum, key) => {
+  return Math.round(clamp4(Object.keys(weights).reduce((sum, key) => {
     const value = directional.has(key) ? alignedDirectionalScore(factors[key], direction) : factors[key];
     return sum + value * weights[key] / 100;
   }, 0)));
@@ -3826,6 +5550,42 @@ function futuresPublicContext(card) {
     openInterest
   };
 }
+function avgTrueRange(candles, period = 14) {
+  if (candles.length < 2) return null;
+  const start = Math.max(1, candles.length - period);
+  let sum = 0;
+  let count = 0;
+  for (let index = start; index < candles.length; index += 1) {
+    const current = candles[index];
+    const previous = candles[index - 1];
+    if (!current || !previous || !Number.isFinite(current.high) || !Number.isFinite(current.low) || !Number.isFinite(previous.close)) continue;
+    sum += Math.max(current.high - current.low, Math.abs(current.high - previous.close), Math.abs(current.low - previous.close));
+    count += 1;
+  }
+  return count > 0 ? sum / count : null;
+}
+function rebuildScannerPricePlan(candles, price, direction) {
+  if (direction !== "LONG" && direction !== "SHORT") return null;
+  if (!(price > 0) || candles.length < 20) return null;
+  const recent = candles.slice(-20);
+  const support = Math.min(...recent.map((row) => row.low));
+  const resistance = Math.max(...recent.map((row) => row.high));
+  const atr2 = avgTrueRange(candles);
+  if (support <= 0 || resistance <= 0 || atr2 == null || !(atr2 > 0)) return null;
+  const digits = price >= 1e3 ? 2 : price >= 1 ? 4 : 8;
+  const scale = 10 ** digits;
+  const round5 = (value) => Math.round(Math.max(0, value) * scale) / scale;
+  const levels = computeScannerPlanLevels({ price, atr: atr2, direction });
+  if (!levels) return null;
+  const planSide = direction === "LONG" ? { from: round5(Math.max(support, price - atr2 * 0.35)), to: round5(price) } : { from: round5(price), to: round5(Math.min(resistance, price + atr2 * 0.35)) };
+  return {
+    entryZone: planSide,
+    invalidation: round5(levels.stopPrice),
+    stopLoss: round5(levels.stopPrice),
+    targets: [round5(levels.target1), round5(levels.target2)],
+    riskReward: Math.round(levels.rewardRisk * 100) / 100
+  };
+}
 function applyScannerQuantHardening(input) {
   const strategyMode = input.strategyMode ?? scannerStrategyForTimeframe(input.timeframe);
   const qualityCandles = recentQualityCandles(input.candles, strategyMode);
@@ -3894,8 +5654,10 @@ function applyScannerQuantHardening(input) {
   });
   const dataCompleteness = completenessFromMarketData(input.card, qualityCandles.length, quality.score);
   const directionChanged = quant.direction !== input.card.direction;
-  const dataTrustedForPlan = !contextRestricted && quality.state !== "DATA_UNTRUSTED" && quality.strongSignalAllowed;
-  const pricePlan2 = directionChanged || !dataTrustedForPlan ? EMPTY_PRICE_PLAN : input.card.pricePlan;
+  const dataTrustedForPlan = !contextMissing && !contextInsufficient && primaryQuality.planAllowed && (contextQuality == null || contextQuality.planAllowed) && quality.state !== "DATA_UNTRUSTED";
+  const planPrice = Number.isFinite(input.card.price) && input.card.price > 0 ? input.card.price : qualityCandles.at(-1)?.close ?? 0;
+  const rebuiltPlan = directionChanged && dataTrustedForPlan ? rebuildScannerPricePlan(qualityCandles, planPrice, quant.direction) : null;
+  const pricePlan2 = !dataTrustedForPlan ? EMPTY_PRICE_PLAN : directionChanged ? rebuiltPlan ?? EMPTY_PRICE_PLAN : input.card.pricePlan;
   const planEligible = dataTrustedForPlan && !directionChanged && pricePlan2.riskReward != null && pricePlan2.riskReward >= 1.5;
   const strongSignalEligible = quality.state !== "DATA_UNTRUSTED" && quant.strongSignalEligible && planEligible && input.card.listingStatus === "LISTED" && dataCompleteness >= 75;
   const dataState = quality.state === "DATA_UNTRUSTED" ? "untrusted" : quality.state === "DEGRADED" || contextRestricted ? input.card.dataState === "complete" ? "partial" : input.card.dataState : input.card.dataState;
@@ -3911,7 +5673,7 @@ function applyScannerQuantHardening(input) {
     ...contextMissing ? ["CONTEXT_TIMEFRAME_EVIDENCE_UNAVAILABLE"] : [],
     ...contextInsufficient ? ["CONTEXT_TIMEFRAME_HISTORY_INSUFFICIENT"] : [],
     ...contextQuality?.issues.length ? ["CONTEXT_TIMEFRAME_EVIDENCE_REJECTED"] : [],
-    ...directionChanged ? ["Quant 방향이 기존 후보 방향과 달라 기존 진입·손절·목표 가격을 폐기했습니다."] : [],
+    ...directionChanged ? [rebuiltPlan ? "Quant 방향이 기존 후보와 달라 새 방향 기준으로 진입·손절·목표를 다시 계산했습니다." : "Quant 방향이 기존 후보 방향과 달라 기존 진입·손절·목표 가격을 폐기했습니다."] : [],
     ...quality.state === "DATA_UNTRUSTED" ? ["DATA_UNTRUSTED: 승인·실행 호환 가격정보를 폐기했습니다."] : []
   ];
   const evidence = [
@@ -3981,10 +5743,14 @@ function applyScannerQuantHardening(input) {
 var UPBIT_BASE = "https://api.upbit.com";
 var BITGET_BASE = "https://api.bitget.com";
 var BITGET_PRODUCT_TYPE = "USDT-FUTURES";
-var CRYPTO_SCANNER_DEADLINE_MS = 9e3;
+var CRYPTO_SCANNER_DEADLINE_MS = 1e4;
 var DEADLINE_MS = CRYPTO_SCANNER_DEADLINE_MS;
-var ITEM_TIMEOUT_MS = 3500;
-var CONCURRENCY = 5;
+var ITEM_TIMEOUT_MS = 8e3;
+var CONCURRENCY = 8;
+function cryptoScanConcurrency() {
+  const capacity = Number(processWideProviderAdmission.snapshot().configuredProviderCapacity);
+  return Number.isSafeInteger(capacity) && capacity > 0 ? Math.min(CONCURRENCY, capacity) : CONCURRENCY;
+}
 var MAX_BATCH_SIZE = 40;
 var CACHE_TTL_MS = 5 * 6e4;
 var CryptoPublicRequestGate = class {
@@ -3995,6 +5761,9 @@ var CryptoPublicRequestGate = class {
   blockedUntil = 0;
   backoff(milliseconds) {
     this.blockedUntil = Math.max(this.blockedUntil, performance.now() + Math.max(0, milliseconds));
+  }
+  blockedRemainingMs() {
+    return Math.max(0, Math.round(this.blockedUntil - performance.now()));
   }
   async run(signal, operation) {
     for (; ; ) {
@@ -4021,8 +5790,32 @@ var CryptoPublicRequestGate = class {
     }
   }
 };
-var upbitRequestGate = new CryptoPublicRequestGate(150);
+var upbitRequestGate = new CryptoPublicRequestGate(120);
 var bitgetRequestGate = new CryptoPublicRequestGate(100);
+function orderflowImbalanceFromSizes(bidSize, askSize) {
+  if (bidSize == null || askSize == null || !Number.isFinite(bidSize) || !Number.isFinite(askSize)) return null;
+  if (bidSize < 0 || askSize < 0) return null;
+  const total = bidSize + askSize;
+  if (!(total > 0)) return null;
+  return Math.round((bidSize - askSize) / total * 1e3) / 1e3;
+}
+function upbitOrderbookImbalance(units) {
+  const top = units.slice(0, 5);
+  if (!top.length) return null;
+  let bid = 0;
+  let ask = 0;
+  let seen = 0;
+  for (const unit of top) {
+    const bidSize = unit.bid_size == null ? null : finite8(unit.bid_size);
+    const askSize = unit.ask_size == null ? null : finite8(unit.ask_size);
+    if (bidSize == null && askSize == null) continue;
+    bid += bidSize ?? 0;
+    ask += askSize ?? 0;
+    seen += 1;
+  }
+  if (!seen) return null;
+  return orderflowImbalanceFromSizes(bid, ask);
+}
 var CryptoScannerProviderError = class extends Error {
   code = "CRYPTO_SCAN_PROVIDER_ERROR";
   constructor(message) {
@@ -4030,10 +5823,10 @@ var CryptoScannerProviderError = class extends Error {
     this.name = "CryptoScannerProviderError";
   }
 };
-function clamp4(value, min = 0, max = 100) {
+function clamp5(value, min = 0, max = 100) {
   return Math.min(max, Math.max(min, value));
 }
-function round(value, digits = 2) {
+function round3(value, digits = 2) {
   const factor = 10 ** digits;
   return Math.round(value * factor) / factor;
 }
@@ -4064,21 +5857,49 @@ function linkedSignal(parent, timeoutMs) {
     }
   };
 }
+var CRYPTO_RATE_LIMIT_MAX_RETRIES = 2;
 async function fetchJson(url, signal, timeoutMs = ITEM_TIMEOUT_MS) {
   const linked = linkedSignal(signal, timeoutMs);
   const gate = new URL(url).origin === UPBIT_BASE ? upbitRequestGate : bitgetRequestGate;
   try {
-    const response = await gate.run(linked.signal, () => fetch(url, {
-      headers: { Accept: "application/json", "User-Agent": "seungjae-signal-scanner/1.0" },
-      signal: linked.signal
-    }));
-    if (response.status === 429) {
-      const rawRetry = response.headers.get("Retry-After");
-      const retry = rawRetry == null ? Number.NaN : Number(rawRetry);
-      gate.backoff(Number.isFinite(retry) && retry >= 0 ? retry * 1e3 : 2e3);
+    for (let attempt = 0; ; attempt += 1) {
+      const queuedAt = performance.now();
+      const response = await gate.run(linked.signal, () => {
+        const waitMs = Math.round(performance.now() - queuedAt);
+        if (waitMs > 600) {
+          console.log("[crypto-gate] wait", JSON.stringify({
+            host: new URL(url).host,
+            path: new URL(url).pathname,
+            waitMs,
+            blockedRemainingMs: gate.blockedRemainingMs()
+          }));
+        }
+        return fetch(url, {
+          headers: { Accept: "application/json", "User-Agent": "seungjae-signal-scanner/1.0" },
+          signal: linked.signal
+        });
+      });
+      if (response.status === 429) {
+        const rawRetry = response.headers.get("Retry-After");
+        const retry = rawRetry == null ? Number.NaN : Number(rawRetry);
+        const backoffMs = Number.isFinite(retry) && retry >= 0 ? Math.min(retry * 1e3, 3e3) : 2e3;
+        const willRetry = attempt < CRYPTO_RATE_LIMIT_MAX_RETRIES && !linked.signal.aborted;
+        console.log("[crypto-gate] 429", JSON.stringify({
+          host: new URL(url).host,
+          path: new URL(url).pathname,
+          backoffMs,
+          attempt: attempt + 1,
+          retry: willRetry
+        }));
+        gate.backoff(backoffMs);
+        if (willRetry) {
+          await response.body?.cancel().catch(() => void 0);
+          continue;
+        }
+      }
+      if (!response.ok) throw new Error(`HTTP_${response.status}`);
+      return await response.json();
     }
-    if (!response.ok) throw new Error(`HTTP_${response.status}`);
-    return await response.json();
   } finally {
     linked.clear();
   }
@@ -4101,27 +5922,42 @@ function spotCandlePath(symbol, timeframe) {
 function bitgetGranularity(timeframe) {
   return timeframe === "60m" ? "1H" : timeframe;
 }
-async function defaultSpotUniverse(signal) {
+var UPBIT_MARKET_CACHE_TTL_MS = 5 * 6e4;
+var upbitKrwMarketCache = null;
+async function loadUpbitKrwMarkets(signal) {
+  if (upbitKrwMarketCache && Date.now() - upbitKrwMarketCache.at <= UPBIT_MARKET_CACHE_TTL_MS) {
+    return upbitKrwMarketCache.listed;
+  }
   const markets = await fetchJson(`${UPBIT_BASE}/v1/market/all?isDetails=true`, signal, 8e3);
   const listed = markets.map((row) => ({
     market: text(row.market),
     name: text(row.korean_name),
     warning: text(row.market_warning || "NONE") !== "NONE"
   })).filter((row) => row.market.startsWith("KRW-")).map((row) => ({ ...row, symbol: row.market.replace(/^KRW-/, "") }));
+  upbitKrwMarketCache = { at: Date.now(), listed };
+  return listed;
+}
+var SPOT_UNIVERSE_CACHE_TTL_MS = 6e4;
+var spotUniverseCache = null;
+async function defaultSpotUniverse(signal) {
+  if (spotUniverseCache && Date.now() - spotUniverseCache.at <= SPOT_UNIVERSE_CACHE_TTL_MS) {
+    return spotUniverseCache.universe;
+  }
+  const listed = await loadUpbitKrwMarkets(signal);
   const chunks = [];
   for (let index = 0; index < listed.length; index += 100) chunks.push(listed.slice(index, index + 100));
   const tickerRows = [];
   let providerErrorCount = 0;
-  for (const chunk of chunks) {
-    try {
-      const rows2 = await fetchJson(
-        `${UPBIT_BASE}/v1/ticker?markets=${encodeURIComponent(chunk.map((row) => row.market).join(","))}`,
-        signal,
-        8e3
-      );
-      tickerRows.push(...rows2);
-    } catch (error) {
-      if (signal?.aborted) throw error;
+  const chunkResults = await Promise.allSettled(chunks.map((chunk) => fetchJson(
+    `${UPBIT_BASE}/v1/ticker?markets=${encodeURIComponent(chunk.map((row) => row.market).join(","))}`,
+    signal,
+    8e3
+  )));
+  for (const result3 of chunkResults) {
+    if (result3.status === "fulfilled") {
+      tickerRows.push(...result3.value);
+    } else {
+      if (signal?.aborted) throw result3.reason;
       providerErrorCount += 1;
     }
   }
@@ -4147,9 +5983,18 @@ async function defaultSpotUniverse(signal) {
     };
   }).filter((row) => row != null).sort((left, right) => right.tradingValue - left.tradingValue || left.symbol.localeCompare(right.symbol));
   if (!rows.length) throw new CryptoScannerProviderError("UPBIT_TICKERS_UNAVAILABLE");
-  return { rows, source: "upbit-public", providerErrorCount };
+  const universe = { rows, source: "upbit-public", providerErrorCount };
+  if (providerErrorCount === 0) {
+    spotUniverseCache = { at: Date.now(), universe };
+  }
+  return universe;
 }
+var FUTURES_UNIVERSE_CACHE_TTL_MS = 6e4;
+var futuresUniverseCache = null;
 async function defaultFuturesUniverse(signal) {
+  if (futuresUniverseCache && Date.now() - futuresUniverseCache.at <= FUTURES_UNIVERSE_CACHE_TTL_MS) {
+    return futuresUniverseCache.universe;
+  }
   const payload = await fetchJson(
     `${BITGET_BASE}/api/v2/mix/market/tickers?productType=${BITGET_PRODUCT_TYPE}`,
     signal,
@@ -4173,6 +6018,8 @@ async function defaultFuturesUniverse(signal) {
       tradingValue: finite8(row.usdtVolume) ?? 0,
       bid: finite8(row.bidPr),
       ask: finite8(row.askPr),
+      bidSize: finite8(row.bidSz),
+      askSize: finite8(row.askSz),
       fundingRate: finite8(row.fundingRate),
       openInterest: finite8(row.holdingAmount),
       timestamp: timestamp3,
@@ -4183,7 +6030,64 @@ async function defaultFuturesUniverse(signal) {
   }
   const rows = [...newest.values()].sort((left, right) => right.tradingValue - left.tradingValue || left.symbol.localeCompare(right.symbol));
   if (!rows.length) throw new CryptoScannerProviderError("BITGET_TICKERS_UNAVAILABLE");
-  return { rows, source: "bitget-public", providerErrorCount: 0 };
+  const universe = { rows, source: "bitget-public", providerErrorCount: 0 };
+  futuresUniverseCache = { at: Date.now(), universe };
+  return universe;
+}
+var SPOT_CANDLE_CACHE_TTL_MS = {
+  "1m": 15e3,
+  "3m": 2e4,
+  "5m": 25e3,
+  "15m": 45e3,
+  "60m": 9e4,
+  "4H": 18e4,
+  "1D": 6e5
+};
+var SPOT_CANDLE_CACHE_MAX = 600;
+var spotCandleCache = /* @__PURE__ */ new Map();
+function readSpotCandleCache(key, timeframe) {
+  const entry = spotCandleCache.get(key);
+  if (!entry) return null;
+  const ttlExpired = Date.now() - entry.at > SPOT_CANDLE_CACHE_TTL_MS[timeframe];
+  if (ttlExpired && !closedBarCacheFresh(entry.at, timeframe)) {
+    spotCandleCache.delete(key);
+    return null;
+  }
+  return entry.rows;
+}
+function writeSpotCandleCache(key, timeframe, rows) {
+  if (!rows.length) return;
+  if (spotCandleCache.size >= SPOT_CANDLE_CACHE_MAX && !spotCandleCache.has(key)) {
+    const oldest = spotCandleCache.keys().next().value;
+    if (oldest != null) spotCandleCache.delete(oldest);
+  }
+  spotCandleCache.set(key, { at: Date.now(), rows });
+}
+function cryptoCandleCacheDir() {
+  const configured = process.env.CRYPTO_CANDLE_CACHE_DIR?.trim();
+  return configured ? path2.resolve(configured) : path2.resolve(process.cwd(), "data", "crypto-candle-cache");
+}
+function cryptoCandleCacheFile(key) {
+  return path2.join(cryptoCandleCacheDir(), `${key.replace(/[^0-9A-Za-z_-]/gu, "_")}.json`);
+}
+async function readCryptoCandleDiskCache(key, timeframe) {
+  try {
+    const parsed = JSON.parse(await readFile2(cryptoCandleCacheFile(key), "utf8"));
+    const savedAt = Number(parsed.savedAt ?? 0);
+    if (!Array.isArray(parsed.rows) || parsed.rows.length < 2) return null;
+    if (!closedBarCacheFresh(savedAt, timeframe)) return null;
+    return parsed.rows;
+  } catch {
+    return null;
+  }
+}
+async function writeCryptoCandleDiskCache(key, timeframe, rows) {
+  if (rows.length < 2) return;
+  try {
+    await mkdir2(cryptoCandleCacheDir(), { recursive: true });
+    await writeFile(cryptoCandleCacheFile(key), JSON.stringify({ savedAt: Date.now(), key, timeframe, rows }), "utf8");
+  } catch {
+  }
 }
 var defaultProviders = {
   async getUniverse(market, signal) {
@@ -4191,8 +6095,16 @@ var defaultProviders = {
   },
   async getCandles(market, symbol, timeframe, signal) {
     if (market === "spot") {
+      const cacheKey2 = `spot:${symbol}:${timeframe}`;
+      const cachedRows = readSpotCandleCache(cacheKey2, timeframe);
+      if (cachedRows) return cachedRows;
+      const diskRows = await readCryptoCandleDiskCache(cacheKey2, timeframe);
+      if (diskRows) {
+        writeSpotCandleCache(cacheKey2, timeframe, diskRows);
+        return diskRows;
+      }
       const rows = await fetchJson(`${UPBIT_BASE}${spotCandlePath(symbol, timeframe)}`, signal);
-      return normalizeCryptoScannerCandles(rows.map((row) => ({
+      const normalized = normalizeCryptoScannerCandles(rows.map((row) => ({
         // timestamp is the last trade time; the UTC field is the bar's start.
         time: upbitScannerCandleTimestamp(row.candle_date_time_utc),
         open: finite8(row.opening_price) ?? Number.NaN,
@@ -4202,6 +6114,17 @@ var defaultProviders = {
         volume: finite8(row.candle_acc_trade_volume) ?? Number.NaN,
         quoteVolume: finite8(row.candle_acc_trade_price)
       })), Date.now(), timeframe);
+      writeSpotCandleCache(`spot:${symbol}:${timeframe}`, timeframe, normalized);
+      void writeCryptoCandleDiskCache(`spot:${symbol}:${timeframe}`, timeframe, normalized);
+      return normalized;
+    }
+    const futuresKey = `futures:${symbol}:${timeframe}`;
+    const cachedFutures = readSpotCandleCache(futuresKey, timeframe);
+    if (cachedFutures) return cachedFutures;
+    const diskFutures = await readCryptoCandleDiskCache(futuresKey, timeframe);
+    if (diskFutures) {
+      writeSpotCandleCache(futuresKey, timeframe, diskFutures);
+      return diskFutures;
     }
     const payload = await fetchJson(
       `${BITGET_BASE}/api/v2/mix/market/candles?symbol=${encodeURIComponent(symbol)}&productType=${BITGET_PRODUCT_TYPE}&granularity=${encodeURIComponent(bitgetGranularity(timeframe))}&limit=200`,
@@ -4223,20 +6146,66 @@ var defaultProviders = {
         quoteVolume: finite8(raw[6])
       });
     }
-    return normalizeCryptoScannerCandles(candles, Date.now(), timeframe);
+    const normalizedFutures = normalizeCryptoScannerCandles(candles, Date.now(), timeframe);
+    writeSpotCandleCache(futuresKey, timeframe, normalizedFutures);
+    void writeCryptoCandleDiskCache(futuresKey, timeframe, normalizedFutures);
+    return normalizedFutures;
   },
   async getSpread(market, ticker, signal) {
-    if (market === "futures") return { bid: ticker.bid, ask: ticker.ask };
+    if (market === "futures") {
+      return {
+        bid: ticker.bid,
+        ask: ticker.ask,
+        orderflowImbalance: orderflowImbalanceFromSizes(ticker.bidSize, ticker.askSize)
+      };
+    }
     const rows = await fetchJson(
       `${UPBIT_BASE}/v1/orderbook?markets=${encodeURIComponent(`KRW-${ticker.symbol}`)}&level=0`,
       signal
     );
-    const unit = rows[0]?.orderbook_units?.[0];
-    return { bid: finite8(unit?.bid_price), ask: finite8(unit?.ask_price) };
+    const units = rows[0]?.orderbook_units ?? [];
+    const unit = units[0];
+    return {
+      bid: finite8(unit?.bid_price),
+      ask: finite8(unit?.ask_price),
+      orderflowImbalance: upbitOrderbookImbalance(units)
+    };
+  },
+  async getSpreads(market, tickers, signal) {
+    const spreads = /* @__PURE__ */ new Map();
+    if (!tickers.length) return spreads;
+    if (market === "futures") {
+      for (const ticker of tickers) {
+        spreads.set(ticker.symbol, {
+          bid: ticker.bid,
+          ask: ticker.ask,
+          orderflowImbalance: orderflowImbalanceFromSizes(ticker.bidSize, ticker.askSize)
+        });
+      }
+      return spreads;
+    }
+    const markets = tickers.map((ticker) => `KRW-${ticker.symbol}`).join(",");
+    const rows = await fetchJson(
+      `${UPBIT_BASE}/v1/orderbook?markets=${encodeURIComponent(markets)}&level=0`,
+      signal
+    );
+    for (const row of rows) {
+      const symbol = text(row.market).replace(/^KRW-/, "");
+      const units = row.orderbook_units ?? [];
+      const unit = units[0];
+      if (symbol) {
+        spreads.set(symbol, {
+          bid: finite8(unit?.bid_price),
+          ask: finite8(unit?.ask_price),
+          orderflowImbalance: upbitOrderbookImbalance(units)
+        });
+      }
+    }
+    return spreads;
   },
   now: Date.now
 };
-function sma(values, period) {
+function sma2(values, period) {
   return values.length >= period ? average2(values.slice(-period)) : null;
 }
 function rsi(values, period = 14) {
@@ -4284,43 +6253,37 @@ function pricePlan(ticker, candles, direction, market) {
   const currentAtr = atr(candles);
   const empty = {
     pricePlan: { entryZone: null, invalidation: null, stopLoss: null, targets: [], riskReward: null },
-    volatilityPercent: currentAtr != null && ticker.price > 0 ? round(currentAtr / ticker.price * 100) : null
+    volatilityPercent: currentAtr != null && ticker.price > 0 ? round3(currentAtr / ticker.price * 100) : null
   };
   if (currentAtr == null || currentAtr <= 0 || candles.length < 20 || direction === "NEUTRAL") return empty;
   const recent = candles.slice(-20);
   const support = Math.min(...recent.map((row) => row.low));
   const resistance = Math.max(...recent.map((row) => row.high));
   const digits = market === "spot" ? ticker.price >= 1e3 ? 0 : ticker.price >= 1 ? 4 : 8 : ticker.price >= 1 ? 4 : 8;
-  const format = (value) => round(Math.max(0, value), digits);
+  const format = (value) => round3(Math.max(0, value), digits);
+  const levels = computeScannerPlanLevels({ price: ticker.price, atr: currentAtr, direction });
+  if (!levels) return empty;
   if (direction === "LONG") {
-    const stop2 = Math.min(support - currentAtr * 0.1, ticker.price - Math.max(currentAtr * 1.25, ticker.price * 8e-3));
-    const risk2 = ticker.price - stop2;
-    if (!(risk2 > 0)) return empty;
-    const target12 = Math.max(resistance, ticker.price + risk2 * 1.5);
     return {
       pricePlan: {
         entryZone: { from: format(Math.max(support, ticker.price - currentAtr * 0.35)), to: format(ticker.price) },
-        invalidation: format(stop2),
-        stopLoss: format(stop2),
-        targets: [format(target12), format(ticker.price + risk2 * 2.2)],
-        riskReward: round((target12 - ticker.price) / risk2)
+        invalidation: format(levels.stopPrice),
+        stopLoss: format(levels.stopPrice),
+        targets: [format(levels.target1), format(levels.target2)],
+        riskReward: round3(levels.rewardRisk)
       },
-      volatilityPercent: round(currentAtr / ticker.price * 100)
+      volatilityPercent: round3(currentAtr / ticker.price * 100)
     };
   }
-  const stop = Math.max(resistance + currentAtr * 0.1, ticker.price + Math.max(currentAtr * 1.25, ticker.price * 8e-3));
-  const risk = stop - ticker.price;
-  if (!(risk > 0)) return empty;
-  const target1 = Math.min(support, ticker.price - risk * 1.5);
   return {
     pricePlan: {
       entryZone: { from: format(ticker.price), to: format(Math.min(resistance, ticker.price + currentAtr * 0.35)) },
-      invalidation: format(stop),
-      stopLoss: format(stop),
-      targets: [format(target1), format(Math.max(0, ticker.price - risk * 2.2))],
-      riskReward: round((ticker.price - target1) / risk)
+      invalidation: format(levels.stopPrice),
+      stopLoss: format(levels.stopPrice),
+      targets: [format(levels.target1), format(levels.target2)],
+      riskReward: round3(levels.rewardRisk)
     },
-    volatilityPercent: round(currentAtr / ticker.price * 100)
+    volatilityPercent: round3(currentAtr / ticker.price * 100)
   };
 }
 function signalId(request, ticker, direction) {
@@ -4339,8 +6302,8 @@ function analyze(request, ticker, candles, spread, now) {
   const closes = candles.map((row) => row.close);
   const latest = candles.at(-1);
   if (!latest || closes.length < 5) return null;
-  const ma5 = sma(closes, 5);
-  const ma20 = sma(closes, 20);
+  const ma5 = sma2(closes, 5);
+  const ma20 = sma2(closes, 20);
   const currentRsi = rsi(closes);
   const currentAtr = atr(candles);
   const baselineVolume = average2(candles.slice(-21, -1).map((row) => row.volume));
@@ -4421,8 +6384,21 @@ function analyze(request, ticker, candles, spread, now) {
       longReasons.push("음(-) 펀딩 과열");
     }
   }
-  longScore = Math.round(clamp4(longScore));
-  shortScore = Math.round(clamp4(shortScore));
+  const orderflow = spread.orderflowImbalance != null && Number.isFinite(spread.orderflowImbalance) ? spread.orderflowImbalance : null;
+  if (orderflow != null) {
+    const buyPct = Math.round((orderflow + 1) / 2 * 100);
+    if (orderflow >= 0.15) {
+      const points = orderflow >= 0.35 ? 10 : 6;
+      longScore += points;
+      longReasons.push(`호가 매수세 우위 ${buyPct}%(불균형 +${orderflow.toFixed(2)})`);
+    } else if (orderflow <= -0.15) {
+      const points = orderflow <= -0.35 ? 10 : 6;
+      shortScore += points;
+      shortReasons.push(`호가 매도세 우위 ${100 - buyPct}%(불균형 ${orderflow.toFixed(2)})`);
+    }
+  }
+  longScore = Math.round(clamp5(longScore));
+  shortScore = Math.round(clamp5(shortScore));
   const conditionMatched = request.condition === "volume" ? volumeRatio != null && volumeRatio >= 1.3 : request.condition === "breakout" ? breakout || request.market === "futures" && supportBreak : request.condition === "pullback" ? pullbackLong || request.market === "futures" && pullbackShort : ma5 != null && ma20 != null && ma5 !== ma20;
   let direction = "NEUTRAL";
   if (request.market === "spot") {
@@ -4449,7 +6425,7 @@ function analyze(request, ticker, candles, spread, now) {
     dataCompleteness += ticker.openInterest != null && ticker.openInterest > 0 ? 10 : 0;
     dataCompleteness += conditionMatched ? 10 : 0;
   }
-  dataCompleteness = Math.round(clamp4(dataCompleteness));
+  dataCompleteness = Math.round(clamp5(dataCompleteness));
   let riskScore = 0;
   if (spreadPercent3 == null) riskScore += 20;
   else if (spreadPercent3 > 0.6) riskScore += 35;
@@ -4464,7 +6440,7 @@ function analyze(request, ticker, candles, spread, now) {
   const liquidityFloor = request.market === "spot" ? 1e9 : 5e6;
   if (ticker.tradingValue < liquidityFloor) riskScore += 20;
   if (request.market === "futures" && ticker.fundingRate != null && Math.abs(ticker.fundingRate) > 1e-3) riskScore += 15;
-  riskScore = Math.round(clamp4(riskScore));
+  riskScore = Math.round(clamp5(riskScore));
   const strongest = Math.max(longScore, shortScore);
   let scoreCap = 100;
   if (dataCompleteness < 50) scoreCap = 49;
@@ -4506,7 +6482,7 @@ function analyze(request, ticker, candles, spread, now) {
       status: ticker.tradingValue > 0 ? "matched" : "unverified",
       source: request.market === "spot" ? "upbit-public-ticker" : "bitget-public-ticker",
       observedAt,
-      reasons: [ticker.tradingValue > 0 ? `24시간 거래대금 ${round(ticker.tradingValue, 2)}` : "거래대금 데이터가 없습니다."]
+      reasons: [ticker.tradingValue > 0 ? `24시간 거래대금 ${round3(ticker.tradingValue, 2)}` : "거래대금 데이터가 없습니다."]
     },
     {
       key: "spread",
@@ -4515,6 +6491,14 @@ function analyze(request, ticker, candles, spread, now) {
       source: request.market === "spot" ? "upbit-public-orderbook" : "bitget-public-ticker",
       observedAt,
       reasons: [spreadPercent3 == null ? "호가 스프레드를 확인하지 못했습니다." : `스프레드 ${spreadPercent3.toFixed(3)}%`]
+    },
+    {
+      key: "orderflow",
+      label: "수급·호가 불균형",
+      status: orderflow == null ? "unverified" : Math.abs(orderflow) >= 0.15 ? "matched" : "not_matched",
+      source: request.market === "spot" ? "upbit-public-orderbook" : "bitget-public-ticker",
+      observedAt,
+      reasons: [orderflow == null ? "호가 잔량 불균형을 계산하지 못했습니다." : `매수 잔량 ${Math.round((orderflow + 1) / 2 * 100)}% 대 매도 ${100 - Math.round((orderflow + 1) / 2 * 100)}% (불균형 ${orderflow > 0 ? "+" : ""}${orderflow.toFixed(2)})`]
     },
     {
       key: "risk",
@@ -4534,7 +6518,7 @@ function analyze(request, ticker, candles, spread, now) {
       observedAt,
       reasons: [
         ticker.fundingRate == null ? "펀딩비 미확인" : `펀딩비 ${(ticker.fundingRate * 100).toFixed(4)}%`,
-        ticker.openInterest == null ? "미결제약정 미확인" : `미결제약정 ${round(ticker.openInterest, 2)}`
+        ticker.openInterest == null ? "미결제약정 미확인" : `미결제약정 ${round3(ticker.openInterest, 2)}`
       ]
     });
   }
@@ -4569,7 +6553,8 @@ function analyze(request, ticker, candles, spread, now) {
     liquidity: ticker.tradingValue,
     volume: ticker.volume,
     tradingValue: ticker.tradingValue,
-    spreadPercent: spreadPercent3 == null ? null : round(spreadPercent3, 4),
+    spreadPercent: spreadPercent3 == null ? null : round3(spreadPercent3, 4),
+    orderflowImbalance: orderflow,
     volatilityPercent: technicalPlan.volatilityPercent,
     matched: evidence.filter((item) => item.status === "matched").map((item) => item.label),
     notMatched: evidence.filter((item) => item.status === "not_matched").map((item) => item.label),
@@ -4646,13 +6631,19 @@ function createCryptoSignalScannerService(providers = defaultProviders) {
       lastGood.clear();
     },
     async scan(request) {
+      markScanActivity();
       const startedAt = providers.now();
       const strategyMode = request.strategyMode ?? scannerStrategyForTimeframe(request.timeframe);
       const contextTimeframe = scannerContextTimeframe(strategyMode);
       const key = cacheKey({ ...request, strategyMode });
+      let universeMs = 0;
+      let spreadMs = 0;
+      let filterMs = 0;
       let universe;
       try {
+        const universeStartedAt = providers.now();
         universe = await providers.getUniverse(request.market, request.signal);
+        universeMs = Math.max(0, providers.now() - universeStartedAt);
       } catch (error) {
         if (request.signal?.aborted) throw error;
         const cached = lastGood.get(key);
@@ -4674,13 +6665,33 @@ function createCryptoSignalScannerService(providers = defaultProviders) {
       const cursor = Math.max(0, Math.min(orderedRows.length, Math.floor(request.cursor) || 0));
       const batch = orderedRows.slice(cursor, cursor + batchSize);
       const nextCursor = cursor + batch.length < universe.rows.length ? cursor + batch.length : null;
+      let prefetchedSpreads = null;
+      if (providers.getSpreads && batch.length > 0) {
+        const spreadStartedAt = providers.now();
+        const spreadPrefetch = linkedSignal(request.signal, Math.min(DEADLINE_MS, 2500));
+        try {
+          prefetchedSpreads = await providers.getSpreads(request.market, batch, spreadPrefetch.signal);
+        } catch (error) {
+          if (request.signal?.aborted) throw request.signal.reason ?? error;
+          prefetchedSpreads = null;
+        } finally {
+          spreadPrefetch.clear();
+          spreadMs = Math.max(0, providers.now() - spreadStartedAt);
+        }
+      }
+      const filterStartedAt = providers.now();
+      const learnedNoiseFilter = await loadLearnedSignalFilter(request.market === "spot" ? "SPOT" : "FUTURES").catch(() => null);
+      filterMs = Math.max(0, providers.now() - filterStartedAt);
+      const prePoolElapsedMs = Math.max(0, providers.now() - startedAt);
+      const workDeadlineMs = Math.max(1e3, DEADLINE_MS - prePoolElapsedMs);
       const work = await runBoundedWorkPool(
         batch,
         async (ticker, _index, signal) => {
+          const prefetchedSpread = prefetchedSpreads?.get(ticker.symbol);
           const [candles, contextCandles, spread] = await Promise.all([
             providers.getCandles(request.market, ticker.symbol, request.timeframe, signal),
             request.timeframe === contextTimeframe ? Promise.resolve(null) : providers.getCandles(request.market, ticker.symbol, contextTimeframe, signal).catch(() => []),
-            providers.getSpread(request.market, ticker, signal)
+            prefetchedSpread ? Promise.resolve(prefetchedSpread) : providers.getSpread(request.market, ticker, signal)
           ]);
           const candidate = analyze(
             { ...request, strategyMode },
@@ -4690,7 +6701,7 @@ function createCryptoSignalScannerService(providers = defaultProviders) {
             providers.now()
           );
           if (!candidate) return null;
-          return applyScannerQuantHardening({
+          const hardened = applyScannerQuantHardening({
             card: candidate,
             timeframe: request.timeframe,
             candles,
@@ -4700,10 +6711,19 @@ function createCryptoSignalScannerService(providers = defaultProviders) {
             allowShort: request.market === "futures",
             now: providers.now()
           });
+          return applyNoiseFilterToCard({
+            card: hardened,
+            lane: request.market === "spot" ? "SPOT" : "FUTURES",
+            timeframe: request.timeframe,
+            candles,
+            contextCandles: contextCandles?.length ? contextCandles : candles,
+            nowMs: providers.now(),
+            learnedFilter: learnedNoiseFilter
+          });
         },
         {
-          concurrency: CONCURRENCY,
-          deadlineMs: DEADLINE_MS,
+          concurrency: cryptoScanConcurrency(),
+          deadlineMs: workDeadlineMs,
           itemTimeoutMs: ITEM_TIMEOUT_MS,
           signal: request.signal,
           now: providers.now,
@@ -4716,13 +6736,33 @@ function createCryptoSignalScannerService(providers = defaultProviders) {
           }
         }
       );
+      const scanElapsedMs = Math.max(0, providers.now() - startedAt);
+      if (scanElapsedMs > 8e3 || work.elapsedMs > 7e3 || work.timedOutCount > 3) {
+        console.log("[crypto-scan] scan-phases", JSON.stringify({
+          market: request.market,
+          timeframe: request.timeframe,
+          batch: batch.length,
+          scanElapsedMs,
+          universeMs,
+          spreadMs,
+          filterMs,
+          poolMs: work.elapsedMs,
+          workDeadlineMs,
+          started: work.startedCount,
+          completed: work.fulfilledCount,
+          rejected: work.rejectedCount,
+          timeout: work.timedOutCount
+        }));
+      }
       if (request.signal?.aborted || work.aborted) throw request.signal?.reason ?? new Error("CRYPTO_SCAN_ABORTED");
       const failures = work.outcomes.filter((outcome) => outcome.status !== "fulfilled" || outcome.value == null).map((outcome) => ({
         symbol: batch[outcome.index]?.symbol ?? "UNKNOWN",
         reason: outcome.status === "timed_out" ? "timeout" : outcome.status === "rejected" ? "provider_error" : "invalid_data",
         message: outcome.status === "timed_out" ? `종목별 ${ITEM_TIMEOUT_MS}ms timeout` : outcome.reason instanceof Error ? outcome.reason.message.slice(0, 180) : "유효한 캔들·시세를 만들지 못했습니다."
       }));
-      const cards = work.outcomes.filter((outcome) => outcome.status === "fulfilled" && outcome.value != null).map((outcome) => outcome.value).filter((card) => request.minimumScore == null || card.score >= request.minimumScore).filter((card) => request.maximumRiskScore == null || card.riskScore != null && card.riskScore <= request.maximumRiskScore).sort((left, right) => right.score - left.score || right.confidence - left.confidence || right.dataCompleteness - left.dataCompleteness || (right.tradingValue ?? -1) - (left.tradingValue ?? -1) || left.symbol.localeCompare(right.symbol));
+      const evaluatedCards = work.outcomes.filter((outcome) => outcome.status === "fulfilled" && outcome.value != null).map((outcome) => outcome.value).filter((card) => request.minimumScore == null || card.score >= request.minimumScore).filter((card) => request.maximumRiskScore == null || card.riskScore != null && card.riskScore <= request.maximumRiskScore).sort((left, right) => right.score - left.score || right.confidence - left.confidence || right.dataCompleteness - left.dataCompleteness || (right.tradingValue ?? -1) - (left.tradingValue ?? -1) || left.symbol.localeCompare(right.symbol));
+      const qualityExcludedCount = evaluatedCards.filter((card) => card.dataQuality?.state === "DATA_UNTRUSTED").length;
+      const cards = evaluatedCards.filter((card) => card.dataQuality?.state !== "DATA_UNTRUSTED");
       const lifecycle = applyScannerSignalLifecycle(request.memberId, cards, providers.now());
       const partial = work.deadlineReached || work.startedCount < batch.length || work.rejectedCount > 0 || work.timedOutCount > 0 || universe.providerErrorCount > 0;
       const timedOut = work.deadlineReached || work.timedOutCount > 0;
@@ -4731,7 +6771,7 @@ function createCryptoSignalScannerService(providers = defaultProviders) {
         if (cached && providers.now() - cached.at <= CACHE_TTL_MS) {
           return staleFallback(cached.response, "모든 종목 분석이 실패해 마지막 정상 결과를 stale 상태로 표시합니다.", providers.now());
         }
-        throw new CryptoScannerProviderError("CRYPTO_BATCH_UNAVAILABLE");
+        if (!timedOut) throw new CryptoScannerProviderError("CRYPTO_BATCH_UNAVAILABLE");
       }
       const hasUntrusted = lifecycle.cards.some((card) => card.dataQuality?.state === "DATA_UNTRUSTED");
       const response = {
@@ -4748,6 +6788,7 @@ function createCryptoSignalScannerService(providers = defaultProviders) {
           startedCount: work.startedCount,
           completedCount: work.fulfilledCount,
           excludedCount: Math.max(0, work.fulfilledCount - lifecycle.cards.length),
+          insufficientDataCount: qualityExcludedCount,
           providerErrorCount: work.rejectedCount + universe.providerErrorCount,
           timeoutCount: work.timedOutCount,
           partial,
@@ -4770,7 +6811,7 @@ function createCryptoSignalScannerService(providers = defaultProviders) {
           listingStatusCoverage: "listed-or-unknown"
         },
         dataState: hasUntrusted ? "untrusted" : partial ? "partial" : "complete",
-        message: hasUntrusted ? "Data Quality Gate가 신뢰할 수 없는 코인 데이터를 강한 신호에서 제외했습니다." : partial ? `공개 공급자 일부 지연으로 ${work.fulfilledCount}/${batch.length}종목의 확인된 결과를 표시합니다.` : lifecycle.cards.length ? `${work.fulfilledCount}종목 ${strategyMode === "scalping" ? "단타" : "스윙"} 공개 데이터 분석을 완료했습니다.` : "현재 묶음에서 선택 조건을 충족한 결과가 없습니다.",
+        message: hasUntrusted ? "Data Quality Gate가 신뢰할 수 없는 코인 데이터를 강한 신호에서 제외했습니다." : partial ? timedOut ? `제한 시간(${Math.round(DEADLINE_MS / 1e3)}초) 안에 ${work.fulfilledCount}/${batch.length}종목만 분석을 마쳤습니다${work.timedOutCount > 0 ? ` · ${work.timedOutCount}종목 보류` : ""}. 확인된 후보만 표시합니다.` : `일부 종목은 시장데이터를 받지 못해 ${work.fulfilledCount}/${batch.length}종목의 확인된 결과만 표시합니다.` : lifecycle.cards.length ? `${work.fulfilledCount}종목 ${strategyMode === "scalping" ? "단타" : "스윙"} 공개 데이터 분석을 완료했습니다.` : "현재 묶음에서 선택 조건을 충족한 결과가 없습니다.",
         generatedAt: new Date(providers.now()).toISOString(),
         orderSubmitted: false,
         exchangeRequestSent: false
@@ -5008,11 +7049,24 @@ function createCryptoPricePrecisionService(fetcher = fetch) {
       if (!cardsRequiringPrecision.length) return response;
       let ticks = /* @__PURE__ */ new Map();
       let precisionProviderError = false;
+      const alignStartedAt = Date.now();
+      let alignError = "";
       try {
         ticks = market === "spot" ? await upbitTicks(cardsRequiringPrecision, signal) : await bitgetTicks(cardsRequiringPrecision, signal);
       } catch (error) {
         if (signal?.aborted) throw error;
         precisionProviderError = true;
+        alignError = error instanceof Error ? error.message.slice(0, 80) : "UNKNOWN";
+      }
+      const alignElapsedMs = Date.now() - alignStartedAt;
+      if (alignElapsedMs > 1e3) {
+        console.log("[precision] slow", JSON.stringify({
+          market,
+          alignElapsedMs,
+          cards: cardsRequiringPrecision.length,
+          precisionProviderError,
+          alignError
+        }));
       }
       const source = market === "spot" ? "upbit-public-orderbook-instruments" : "bitget-public-contracts";
       const alignedCards = response.cards.map((card) => cardWithPrecision(
@@ -5042,6 +7096,39 @@ function createCryptoPricePrecisionService(fetcher = fetch) {
 }
 var CryptoPricePrecisionService = createCryptoPricePrecisionService();
 
+// src/services/scanner-shadow-ranking-calibration.service.ts
+var SHADOW_RANKING_CALIBRATION_TTL_MS = 10 * 6e4;
+function scannerShadowQualityBand(score) {
+  if (typeof score !== "number" || !Number.isFinite(score)) return null;
+  if (score < 20) return "0-19";
+  if (score < 40) return "20-39";
+  if (score < 60) return "40-59";
+  if (score < 80) return "60-79";
+  return "80-100";
+}
+function shadowKstSessionBand(ms) {
+  if (typeof ms !== "number" || !Number.isFinite(ms)) return null;
+  const kstMs = ms + 9 * 36e5;
+  const hour = Math.floor((kstMs % 864e5 + 864e5) % 864e5 / 36e5);
+  if (hour < 6) return "00-06";
+  if (hour < 12) return "06-12";
+  if (hour < 18) return "12-18";
+  return "18-24";
+}
+function shadowHtfBand(htfScore) {
+  if (typeof htfScore !== "number" || !Number.isFinite(htfScore)) return null;
+  if (htfScore < 0) return "<0";
+  if (htfScore >= 0.5) return ">=0.5";
+  return "0-0.49";
+}
+function shadowVolumeBand(volumeRatio) {
+  if (typeof volumeRatio !== "number" || !Number.isFinite(volumeRatio)) return null;
+  if (volumeRatio < 0.5) return "<0.5";
+  if (volumeRatio < 0.8) return "0.5-0.8";
+  if (volumeRatio < 1.2) return "0.8-1.2";
+  return ">=1.2";
+}
+
 // src/services/scanner-candidate-ranking.service.ts
 var DEFAULT_SCANNER_RANKING_WEIGHTS = Object.freeze({
   oosWalkForwardWinRate: 25,
@@ -5054,10 +7141,10 @@ var DEFAULT_SCANNER_RANKING_WEIGHTS = Object.freeze({
   liveSignal: 5
 });
 var GRADE_ORDER = { S: 5, A: 4, B: 3, C: 2, D: 1 };
-function clamp5(value, min = 0, max = 100) {
+function clamp6(value, min = 0, max = 100) {
   return Math.min(max, Math.max(min, value));
 }
-function round2(value, digits = 2) {
+function round4(value, digits = 2) {
   const factor = 10 ** digits;
   return Math.round(value * factor) / factor;
 }
@@ -5068,7 +7155,7 @@ function percentile(values, value) {
   if (!finite10(value) || !values.length) return 0;
   const ordered = [...values].sort((left, right) => left - right);
   const belowOrEqual = ordered.filter((item) => item <= value).length;
-  return round2(belowOrEqual / ordered.length * 100);
+  return round4(belowOrEqual / ordered.length * 100);
 }
 function scannerCandidateHardFilterReasons(card) {
   const reasons = [];
@@ -5082,15 +7169,75 @@ function scannerCandidateHardFilterReasons(card) {
   if (finite10(card.volume) && card.volume < 0) reasons.push("비정상 거래량");
   return [...new Set(reasons)];
 }
+function scannerLearningBucketKey(confidence) {
+  if (!finite10(confidence)) return null;
+  if (confidence >= 70 && confidence < 75) return "70-74";
+  if (confidence >= 75 && confidence < 80) return "75-79";
+  if (confidence >= 80 && confidence < 85) return "80-84";
+  if (confidence >= 85 && confidence < 1e3) return "85-100";
+  return null;
+}
+function learningAdjustmentFor(card, adjustments) {
+  if (!adjustments) return 0;
+  const key = scannerLearningBucketKey(card.confidence);
+  if (!key) return 0;
+  const delta = adjustments[key];
+  return finite10(delta) ? delta : 0;
+}
+function qualityAdjustmentFor(card, adjustments) {
+  if (!adjustments) return 0;
+  const band = scannerShadowQualityBand(card.signalQuality?.qualityScore);
+  if (!band) return 0;
+  const delta = adjustments[band];
+  return finite10(delta) ? delta : 0;
+}
+function shadowLaneFor(card) {
+  if (card.assetClass === "coin_spot") return "SPOT";
+  if (card.assetClass === "coin_futures") return "FUTURES";
+  const market = String(card.market ?? "").toUpperCase();
+  return market.includes("US") || market.includes("NASDAQ") || market.includes("NYSE") ? "US" : "KR";
+}
+function contextAdjustmentFor(card, timeframe, adjustments) {
+  if (!adjustments) return 0;
+  const lane = shadowLaneFor(card);
+  let total = 0;
+  if (timeframe && card.direction !== "NEUTRAL") {
+    const delta = adjustments.timeframeDirection?.[`${lane}:${timeframe}:${card.direction}`];
+    if (finite10(delta)) total += delta;
+  }
+  const observedMs = typeof card.observedAt === "string" ? Date.parse(card.observedAt) : Number.NaN;
+  const sessionBand = shadowKstSessionBand(observedMs);
+  if (sessionBand) {
+    const delta = adjustments.session?.[`${lane}:${sessionBand}`];
+    if (finite10(delta)) total += delta;
+  }
+  const volumeBand = shadowVolumeBand(card.signalQuality?.volumeRatio);
+  if (volumeBand) {
+    const delta = adjustments.volume?.[`${lane}:${volumeBand}`];
+    if (finite10(delta)) total += delta;
+  }
+  const htfBand = shadowHtfBand(card.signalQuality?.htfScore);
+  if (htfBand) {
+    let delta;
+    const timeframeKey = timeframe ? `${lane}:${timeframe}:${htfBand}` : null;
+    if (timeframeKey && adjustments.htfTimeframe && Object.prototype.hasOwnProperty.call(adjustments.htfTimeframe, timeframeKey)) {
+      delta = adjustments.htfTimeframe[timeframeKey];
+    } else {
+      delta = adjustments.htf?.[`${lane}:${htfBand}`];
+    }
+    if (finite10(delta)) total += delta;
+  }
+  return total;
+}
 function metricScore(backtest, weights) {
-  const winRate = clamp5(((backtest.oosWinRate ?? 0) + (backtest.walkForwardWinRate ?? backtest.oosWinRate ?? 0)) / 2);
-  const expectancy = clamp5(((backtest.expectancyPercent ?? -2) + 2) / 4 * 100);
-  const pf = clamp5(((backtest.profitFactor ?? 0) - 0.8) / 1.2 * 100);
-  const drawdown = clamp5(100 - Math.abs(backtest.maxDrawdownPercent ?? 100) * 4);
-  const regime = clamp5(backtest.regimeScore ?? 0);
-  const stability = clamp5(backtest.oosStabilityScore ?? 0);
-  const sample = clamp5((backtest.tradeCount ?? 0) / Math.max(1, backtest.minimumTradeCount ?? 40) * 100);
-  return round2(
+  const winRate = clamp6(((backtest.oosWinRate ?? 0) + (backtest.walkForwardWinRate ?? backtest.oosWinRate ?? 0)) / 2);
+  const expectancy = clamp6(((backtest.expectancyPercent ?? -2) + 2) / 4 * 100);
+  const pf = clamp6(((backtest.profitFactor ?? 0) - 0.8) / 1.2 * 100);
+  const drawdown = clamp6(100 - Math.abs(backtest.maxDrawdownPercent ?? 100) * 4);
+  const regime = clamp6(backtest.regimeScore ?? 0);
+  const stability = clamp6(backtest.oosStabilityScore ?? 0);
+  const sample = clamp6((backtest.tradeCount ?? 0) / Math.max(1, backtest.minimumTradeCount ?? 40) * 100);
+  return round4(
     winRate * weights.oosWalkForwardWinRate / 100 + expectancy * weights.expectancy / 100 + pf * weights.profitFactor / 100 + drawdown * weights.drawdown / 100 + regime * weights.regime / 100 + stability * weights.oosStability / 100 + sample * weights.sampleConfidence / 100
   );
 }
@@ -5121,7 +7268,7 @@ function watchReasons(card, backtest) {
 function rankScannerCandidates(input) {
   const limit = Math.max(1, Math.min(10, input.limit ?? 10));
   const weights = input.weights ?? DEFAULT_SCANNER_RANKING_WEIGHTS;
-  const softMinimumScore = finite10(input.softMinimumScore) ? clamp5(input.softMinimumScore) : null;
+  const softMinimumScore = finite10(input.softMinimumScore) ? clamp6(input.softMinimumScore) : null;
   const tradingValues = input.cards.map((card) => card.tradingValue).filter(finite10);
   const momentumValues = input.cards.map((card) => card.quantScore?.momentum).filter(finite10);
   const trendValues = input.cards.map((card) => card.quantScore?.trend).filter(finite10);
@@ -5145,15 +7292,15 @@ function rankScannerCandidates(input) {
       volumePercentile: percentile(volumeValues, card.quantScore?.volume),
       volatilityPercentile: percentile(volatilityValues, card.quantScore?.volatility)
     };
-    const relativeScore = round2(Object.values(relative).reduce((sum, value) => sum + value, 0) / 5);
+    const relativeScore = round4(Object.values(relative).reduce((sum, value) => sum + value, 0) / 5);
     const backtestScore = backtest?.status === "verified" ? metricScore(backtest, weights) : null;
     const belowPreferencePenalty = softMinimumScore != null && card.score < softMinimumScore ? Math.min(25, (softMinimumScore - card.score) * 0.5) : 0;
-    const liveSignalScore = clamp5(card.score - belowPreferencePenalty);
-    const rankingScore = round2(
-      (backtestScore ?? 0) * (100 - weights.liveSignal) / 100 + liveSignalScore * weights.liveSignal / 100 + relativeScore * 0.05
-    );
+    const liveSignalScore = clamp6(card.score - belowPreferencePenalty);
+    const baseRankingScore = backtestScore != null ? round4(backtestScore * (100 - weights.liveSignal) / 100 + liveSignalScore * weights.liveSignal / 100) : round4(clamp6(liveSignalScore * 0.8 + relativeScore * 0.2));
+    const learningAdjustment = learningAdjustmentFor(card, input.learningScoreAdjustments) + qualityAdjustmentFor(card, input.qualityScoreAdjustments) + contextAdjustmentFor(card, input.timeframe, input.shadowContextAdjustments);
+    const rankingScore = clamp6(round4(baseRankingScore + learningAdjustment));
     const signalGrade = gradeCandidate(card, backtest);
-    const completion = Math.round(clamp5(card.matched.length / Math.max(1, card.matched.length + card.notMatched.length + card.unverified.length) * 100));
+    const completion = Math.round(clamp6(card.matched.length / Math.max(1, card.matched.length + card.notMatched.length + card.unverified.length) * 100));
     const ranking = {
       rank: 0,
       score: rankingScore,
@@ -5162,7 +7309,8 @@ function rankScannerCandidates(input) {
       watchCompletionPercent: signalGrade === "B" ? completion : 100,
       watchReasons: signalGrade === "B" ? watchReasons(card, backtest) : [],
       hardFilterPassed: true,
-      hardFilterReasons: []
+      hardFilterReasons: [],
+      ...learningAdjustment !== 0 ? { learningAdjustment } : {}
     };
     return [{ ...card, signalGrade, backtestQuality: backtest ?? { status: "missing" }, candidateRanking: ranking }];
   });
@@ -5914,7 +8062,7 @@ function canonicalMode(card) {
   if (mode !== "scalping" && mode !== "swing" && mode !== "position") return null;
   return Object.freeze({ mode, horizon: scannerModeToHorizon(mode), style: STYLE_BY_MODE[mode] });
 }
-function timeframeMs(timeframe) {
+function timeframeMs2(timeframe) {
   const match = /^(\d+)(m|H|D)$/u.exec(timeframe);
   if (!match) return null;
   const count = Number(match[1]);
@@ -5925,7 +8073,7 @@ function timeframeMs(timeframe) {
 function canonicalHorizonBars(card, timeframe) {
   const timestampMs = Date.parse(card.observedAt);
   const expiresAtMs = Date.parse(card.expiresAt);
-  const barMs = timeframeMs(timeframe);
+  const barMs = timeframeMs2(timeframe);
   if (!Number.isFinite(timestampMs) || !Number.isFinite(expiresAtMs) || !barMs || expiresAtMs <= timestampMs) return null;
   const ttlMs = expiresAtMs - timestampMs;
   if (ttlMs % barMs !== 0) return null;
@@ -6290,6 +8438,25 @@ function prepareForwardRecommendationObservation(input) {
 var FORWARD_OBSERVER_DEFAULT_TIMEFRAME = "60m";
 var FORWARD_OBSERVER_SPOT_TIMEFRAME = "4H";
 var FORWARD_OBSERVER_DATA_MAX_AGE_MS = 90 * 60 * 1e3;
+var FORWARD_OBSERVER_EVIDENCE_GRACE_MS = 15 * 60 * 1e3;
+var FORWARD_OBSERVER_TIMEFRAME_INTERVAL_MS = Object.freeze({
+  "1m": 6e4,
+  "3m": 3 * 6e4,
+  "5m": 5 * 6e4,
+  "15m": 15 * 6e4,
+  "30m": 30 * 6e4,
+  "60m": 60 * 6e4,
+  "1H": 60 * 6e4,
+  "4H": 4 * 60 * 6e4,
+  "1D": 24 * 60 * 6e4,
+  "1W": 7 * 24 * 60 * 6e4
+});
+function forwardObserverDataMaxAgeMs(timeframe) {
+  const key = typeof timeframe === "string" ? timeframe.trim() : "";
+  const interval = Object.prototype.hasOwnProperty.call(FORWARD_OBSERVER_TIMEFRAME_INTERVAL_MS, key) ? FORWARD_OBSERVER_TIMEFRAME_INTERVAL_MS[key] : null;
+  if (interval == null) return FORWARD_OBSERVER_DATA_MAX_AGE_MS;
+  return Math.max(FORWARD_OBSERVER_DATA_MAX_AGE_MS, interval * 2 + FORWARD_OBSERVER_EVIDENCE_GRACE_MS);
+}
 var FORWARD_OBSERVER_LANES = Object.freeze([
   { id: "KR_SWING_60M", market: "KR_STOCK", scannerMarket: "KR", batchSize: 20, timeframe: FORWARD_OBSERVER_DEFAULT_TIMEFRAME },
   { id: "US_SWING_60M", market: "US_STOCK", scannerMarket: "US", batchSize: 20, timeframe: FORWARD_OBSERVER_DEFAULT_TIMEFRAME },
@@ -7663,7 +9830,7 @@ function finite13(value, fallback = null) {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : fallback;
 }
-function clamp6(value, min, max) {
+function clamp7(value, min, max) {
   return Math.min(max, Math.max(min, value));
 }
 function resolvePolicy(policy = {}) {
@@ -7713,7 +9880,7 @@ function walkOrderBook(raw = {}, policyInput = {}) {
     notional += take * level.price;
     levelsConsumed += 1;
   }
-  const coverageRatio = clamp6(filledQty / targetQty, 0, 1);
+  const coverageRatio = clamp7(filledQty / targetQty, 0, 1);
   const vwap = filledQty > 0 ? notional / filledQty : null;
   const rawSlippageBps = vwap == null ? null : side === "BUY" ? (vwap - arrivalPrice) / arrivalPrice * 1e4 : (arrivalPrice - vwap) / arrivalPrice * 1e4;
   const slippageBps = rawSlippageBps == null ? null : Math.max(0, rawSlippageBps);
@@ -8887,13 +11054,22 @@ function defaultDependencies() {
   });
 }
 function normalizeRankedScannerResponse(response, researchCodeSha, dependencies) {
+  const scannerGrades = /* @__PURE__ */ new Map();
+  for (const card of response.cards) {
+    if (card.signalId && (card.signalGrade === "S" || card.signalGrade === "A")) {
+      scannerGrades.set(card.signalId, card.signalGrade);
+    }
+  }
   const ranking = dependencies.rank({
     cards: response.cards,
     market: response.market,
     strategy: "swing",
     limit: 10
   });
-  const directionalCards = ranking.cards.filter((card) => card.direction === "LONG" || card.direction === "SHORT");
+  const directionalCards = ranking.cards.filter((card) => card.direction === "LONG" || card.direction === "SHORT").map((card) => {
+    const scannerGrade = card.signalId ? scannerGrades.get(card.signalId) : null;
+    return scannerGrade != null && card.signalGrade !== scannerGrade ? { ...card, signalGrade: scannerGrade } : card;
+  });
   const actioned = dependencies.withCanonicalActions({
     ...response,
     cards: directionalCards,
@@ -9040,7 +11216,7 @@ function createAuthoritativePaperEvidenceSourceWiring({
           direction: candidate.signal.direction
         },
         dataTimestamp,
-        dataMaxAgeMs: FORWARD_OBSERVER_DATA_MAX_AGE_MS,
+        dataMaxAgeMs: forwardObserverDataMaxAgeMs(candidate.signal.timeframe),
         publicDataOnly: true
       });
       return decision2.status === "OBSERVATION_READY" ? decision2.observation?.snapshot ?? null : null;
@@ -9221,7 +11397,7 @@ function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
         if (!candidate || !learning) return partial;
         const snapshotValue = await paperStateSnapshot(context);
         if (snapshotValue == null) return partial;
-        const nowMs = dependencies.now();
+        let nowMs = dependencies.now();
         const snapshot = validateImmutablePaperTradingStateSnapshot(snapshotValue, nowMs);
         const state = snapshot.state;
         partial = naturalEmptyResolution({ paperStateSnapshot: snapshot, paperState: state });
@@ -9230,6 +11406,7 @@ function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
         const symbol = naturalSymbol(candidate.signal.symbol);
         if (!symbol || naturalSymbol(marketEvidence.symbol) !== symbol) return partial;
         partial = naturalEmptyResolution({ ...partial, publicEvidence: marketEvidence });
+        nowMs = dependencies.now();
         const strategyScope = candidate.signal.strategyIdentity.strategyId;
         const direction = candidate.signal.direction;
         if (direction !== "LONG" && direction !== "SHORT") return partial;
@@ -9244,8 +11421,9 @@ function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
           now: dependencies.now
         });
         const policySource = await policyProducer(request);
-        const executionRiskPolicy = naturalExecutionRiskPolicy(policySource, request, nowMs);
+        const executionRiskPolicy = naturalExecutionRiskPolicy(policySource, request, dependencies.now());
         if (!executionRiskPolicy) return partial;
+        nowMs = dependencies.now();
         const sourceSupplementalCostInput = await sources.supplementalCostInputForCard(context).catch(() => null);
         const tierPayload = typeof sources.positionTiersForCard === "function" ? await sources.positionTiersForCard(context) : await dependencies.fetchPublicJson(naturalPositionTierUrl(symbol), {
           provider: "bitget",
@@ -9254,8 +11432,9 @@ function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
         const positionTiers = naturalPositionTierRows(tierPayload);
         const quantityPrecision = naturalQuantityPrecision(marketEvidence.sizeMultiplier);
         if (!positionTiers || quantityPrecision == null) return partial;
+        const dataMaxAgeMs = forwardObserverDataMaxAgeMs(candidate.signal.timeframe);
         const dataObservedAtMs = Date.parse(learning.dataTimestamp);
-        if (!naturalFresh(dataObservedAtMs, FORWARD_OBSERVER_DATA_MAX_AGE_MS, nowMs) || !naturalPositive(learning.entryPrice) || !naturalPositive(learning.stopLoss)) return partial;
+        if (!naturalFresh(dataObservedAtMs, dataMaxAgeMs, nowMs) || !naturalPositive(learning.entryPrice) || !naturalPositive(learning.stopLoss)) return partial;
         const stablePolicyProducer = async () => policySource;
         const seenQuantities = /* @__PURE__ */ new Set();
         let probeQuantity = marketEvidence.minTradeNum;
@@ -9312,6 +11491,7 @@ function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
             maximumRequestDurationMs: NATURAL_CYCLE_EVIDENCE_MAXIMUM_AGE_MS,
             maximumPostObservationAttempts: 3
           });
+          nowMs = dependencies.now();
           const executionInput = latencyCollection.requestResult;
           if (!executionInput) return partial;
           const executionObservation = buildAuthoritativePaperExecutionObservation(executionInput);
@@ -9382,7 +11562,7 @@ function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
               source: "FORWARD_OBSERVATION_IMMUTABLE_SIGNAL_SNAPSHOT",
               provenance: learning.dataProvenance,
               observedAtMs: dataObservedAtMs,
-              maximumAgeMs: FORWARD_OBSERVER_DATA_MAX_AGE_MS,
+              maximumAgeMs: dataMaxAgeMs,
               status: "live"
             }),
             costEvidence: Object.freeze({

@@ -34,6 +34,29 @@ const PERSIST_MIN_TTL_MS = 5 * 60 * 1000;
 export const PERSIST_READ_BUDGET_MS = 750;
 
 let persistWarned = false;
+// Supabase persistent tier 서킷브레이커: 한 번 읽기가 예산(750ms)을 넘기거나 실패하면
+// 쿨다운 동안 persistent 조회를 건너뛴다. 매 요청마다 750ms 를 버리거나 느린 DB 연결을
+// 반복 호출하지 않고, 쿨다운이 끝나면 자동으로 다시 시도한다(영구 비활성 아님).
+export const PERSIST_FAILURE_COOLDOWN_MS = 60_000;
+let persistSkipUntil = 0;
+
+export function __resetPersistCircuitForTest(): void {
+  persistSkipUntil = 0;
+  persistWarned = false;
+}
+
+function persistCircuitOpen(): boolean {
+  if (persistSkipUntil === 0) return false;
+  if (Date.now() >= persistSkipUntil) {
+    persistSkipUntil = 0;
+    return false;
+  }
+  return true;
+}
+
+function openPersistCircuit(): void {
+  persistSkipUntil = Date.now() + PERSIST_FAILURE_COOLDOWN_MS;
+}
 
 function warnPersistOnce(action: string, error: unknown): void {
   if (persistWarned) return;
@@ -72,6 +95,7 @@ export async function withCacheReadBudget<T>(
 }
 
 async function readPersistent<T>(key: string): Promise<Entry<T> | null> {
+  if (persistCircuitOpen()) return null;
   try {
     const { data, error } = await withCacheReadBudget(
       getSupabase()
@@ -86,12 +110,14 @@ async function readPersistent<T>(key: string): Promise<Entry<T> | null> {
     if (!Number.isFinite(expires) || expires <= Date.now()) return null;
     return { value: data.payload as T, expires };
   } catch (error) {
+    openPersistCircuit();
     warnPersistOnce('read', error);
     return null;
   }
 }
 
 function writePersistent(key: string, value: unknown, ttlMs: number, expires: number): void {
+  if (persistCircuitOpen()) return;
   void getSupabase()
     .from(PERSIST_TABLE)
     .upsert(
@@ -104,9 +130,18 @@ function writePersistent(key: string, value: unknown, ttlMs: number, expires: nu
       },
       { onConflict: 'cache_key' },
     )
-    .then(({ error }) => {
-      if (error) warnPersistOnce('write', new Error(error.message));
-    });
+    .then(
+      ({ error }) => {
+        if (error) {
+          openPersistCircuit();
+          warnPersistOnce('write', new Error(error.message));
+        }
+      },
+      (error: unknown) => {
+        openPersistCircuit();
+        warnPersistOnce('write', error);
+      },
+    );
 }
 
 export interface CachedOptions<T> {

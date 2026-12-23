@@ -137,6 +137,47 @@ async function enforcePortfolioHoldingTruth(
   return portfolioHoldingDataErrorResponse(response, validation.code, validation.rowIndex);
 }
 
+function supabaseTimeoutError(): DOMException {
+  return new DOMException('Supabase request timed out.', 'TimeoutError');
+}
+
+/**
+ * 헤더가 먼저 도착하고 본문이 멈추는 소켓(모바일/중계 구간에서 흔함)까지 같은 마감 안에
+ * 끝낸다. fetch 프로미스가 응답 헤더에서 resolve 되면 바깥 타이머가 해제되므로, 본문을
+ * 마감 시각까지 버퍼링해서 읽어야 15초 프로필 타임아웃 화면이 생기지 않는다.
+ */
+async function bufferResponseWithinDeadline(
+  response: Response,
+  deadlineAt: number,
+  controller: AbortController,
+): Promise<Response> {
+  const noBody = response.status === 204 || response.status === 205 || response.status === 304;
+  if (noBody || !response.body || response.bodyUsed || response.type === 'opaque' || response.type === 'opaqueredirect') {
+    return response;
+  }
+  const remainingMs = Math.max(1, deadlineAt - Date.now());
+  const bodyPromise = response.arrayBuffer();
+  bodyPromise.catch(() => undefined);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const guard = new Promise<never>((_resolve, reject) => {
+    timer = globalThis.setTimeout(() => {
+      const error = supabaseTimeoutError();
+      controller.abort(error);
+      reject(error);
+    }, remainingMs);
+  });
+  try {
+    const buffer = await Promise.race([bodyPromise, guard]);
+    const headers = new Headers(response.headers);
+    headers.delete('content-encoding');
+    headers.delete('content-length');
+    headers.delete('transfer-encoding');
+    return new Response(buffer, { status: response.status, statusText: response.statusText, headers });
+  } finally {
+    if (timer !== undefined) globalThis.clearTimeout(timer);
+  }
+}
+
 async function boundedSupabaseFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
   const parentSignal = init.signal;
   if (parentSignal?.aborted) throw abortReason(parentSignal);
@@ -144,8 +185,9 @@ async function boundedSupabaseFetch(input: RequestInfo | URL, init: RequestInit 
   const controller = new AbortController();
   const onParentAbort = () => controller.abort(parentSignal ? abortReason(parentSignal) : undefined);
   parentSignal?.addEventListener('abort', onParentAbort, { once: true });
+  const deadlineAt = Date.now() + AUTH_SESSION_BOOTSTRAP_TIMEOUT_MS;
   const timer = globalThis.setTimeout(
-    () => controller.abort(new DOMException('Supabase request timed out.', 'TimeoutError')),
+    () => controller.abort(supabaseTimeoutError()),
     AUTH_SESSION_BOOTSTRAP_TIMEOUT_MS,
   );
 
@@ -158,7 +200,8 @@ async function boundedSupabaseFetch(input: RequestInfo | URL, init: RequestInit 
         signal: controller.signal,
       })
       : await fetch(input, { ...init, signal: controller.signal });
-    return await enforcePortfolioHoldingTruth(input, init, response);
+    const buffered = await bufferResponseWithinDeadline(response, deadlineAt, controller);
+    return await enforcePortfolioHoldingTruth(input, init, buffered);
   } finally {
     globalThis.clearTimeout(timer);
     parentSignal?.removeEventListener('abort', onParentAbort);

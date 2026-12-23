@@ -49,3 +49,14 @@ backups/
 # 116MB 오사용 파일(푸시 차단 원인) — 절대 커밋 금지
 $BK
 .gh_token
+
+# 런타임 산출물/로그(저장소 추적 대상 아님) — 2026-12-21 정리
+data/alpha-factory/
+data/crypto-candle-cache/
+data/*-accuracy-eval.json
+ops/events/logs/
+ops/signal-learning/logs/
+ops/market-4-check/
+ops/crypto-social/logs/
+ops/ml-ledger/logs/
+ops/ml-validation/logs/

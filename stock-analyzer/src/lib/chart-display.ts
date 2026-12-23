@@ -100,10 +100,11 @@ export function chartDataStatus(
   const sourceTimeMs = latestCandleSourceTimeMs(data);
   if (sourceTimeMs == null || !Number.isFinite(now) || sourceTimeMs > now) return 'delayed';
   const interval = chartTimeframeSeconds(data.timeframe) * 1_000;
-  const delayedAfter = data.timeframe === '1D'
+  const longFrame = data.timeframe === '1D' || data.timeframe === '1W' || data.timeframe === '1M';
+  const delayedAfter = longFrame
     ? interval * 2
     : Math.max(interval * 2, 10 * 60_000);
-  const staleAfter = data.timeframe === '1D'
+  const staleAfter = longFrame
     ? interval * 5
     : Math.max(interval * 3, 30 * 60_000);
   const age = now - sourceTimeMs;

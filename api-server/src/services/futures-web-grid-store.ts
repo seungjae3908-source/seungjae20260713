@@ -7,7 +7,7 @@
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import type { GridPosition, WebGridRiskState } from './futures-web-grid-engine';
+import type { GridPosition, WebGridRiskState, WebGridType } from './futures-web-grid-engine';
 
 export type WebGridTableName =
   | 'paper_positions'
@@ -20,7 +20,8 @@ export type WebGridTableName =
   | 'engine_config'
   | 'session_state'
   | 'manual_trades'
-  | 'manual_positions';
+  | 'manual_positions'
+  | 'session_history';
 
 /**
  * 환경설정의 코인선물 투입자본(원)을 환율로 환산해 엔진 운용자본(USDT)으로 연결한 값.
@@ -32,6 +33,11 @@ export type WebGridEngineConfig = {
   fxRate: number | null;
   fxSource: string | null;
   updatedAt: string | null;
+  /** 환경설정에서 입력한 코인선물 배율(레버리지). 없으면 env/기본값을 따른다. */
+  leverage?: number | null;
+  /** 환경설정에서 입력한 익절·손절(증거금 기준 %, 배율 반영). 없으면 env/기본값을 따른다. */
+  tpMarginPct?: number | null;
+  slMarginPct?: number | null;
 };
 
 export type WebGridEngineState = {
@@ -57,6 +63,8 @@ export type WebGridTrade = {
   slot: number;
   reason: string | null;
   pnlUsdt: number | null;
+  /** 그리드 유형(상승형 up / 횡보형 sideways / 하락형 down) */
+  gridType?: WebGridType | null;
 };
 
 export type SpiderGridStateRow = {
@@ -168,7 +176,7 @@ export function writeEngineState(state: WebGridEngineState, dir = webGridDataDir
 export function readEngineConfig(dir = webGridDataDir()): WebGridEngineConfig {
   const row = readWebGridTable<WebGridEngineConfig | null>('engine_config', null, dir);
   if (!row || typeof row !== 'object') {
-    return { capitalKrw: null, capitalUsdt: null, fxRate: null, fxSource: null, updatedAt: null };
+    return { capitalKrw: null, capitalUsdt: null, fxRate: null, fxSource: null, updatedAt: null, leverage: null };
   }
   const finite = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
   return {
@@ -177,6 +185,9 @@ export function readEngineConfig(dir = webGridDataDir()): WebGridEngineConfig {
     fxRate: finite(row.fxRate),
     fxSource: typeof row.fxSource === 'string' ? row.fxSource : null,
     updatedAt: typeof row.updatedAt === 'string' ? row.updatedAt : null,
+    leverage: finite(row.leverage),
+    tpMarginPct: finite(row.tpMarginPct),
+    slMarginPct: finite(row.slMarginPct),
   };
 }
 
@@ -197,6 +208,51 @@ export function readSessionState(dir = webGridDataDir()): WebGridSessionState {
 
 export function writeSessionState(state: WebGridSessionState, dir = webGridDataDir()): void {
   writeWebGridTable('session_state', state, dir);
+}
+
+/**
+ * 회차(자동매매 시작~정지) 이력 — 시작·정지 때마다 한 회차씩 남긴다.
+ * 정지 시 session_state.resetAt 으로 이전 내역을 지우던 문제를 없애고,
+ * 매매일지 '전체'에서 회차별 내역을 계속 볼 수 있게 한다(대표 지시 2026-12-19).
+ */
+export type WebGridSessionRound = {
+  id: string;
+  startedAt: string;
+  endedAt: string | null;
+  stopReason: string | null;
+};
+
+export function readSessionHistory(dir = webGridDataDir()): WebGridSessionRound[] {
+  const rows = readWebGridTable<WebGridSessionRound[]>('session_history', [], dir);
+  if (!Array.isArray(rows)) return [];
+  return rows
+    .filter((row) => row && typeof row.startedAt === 'string' && Number.isFinite(Date.parse(row.startedAt)))
+    .sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
+}
+
+export function writeSessionHistory(rows: WebGridSessionRound[], dir = webGridDataDir()): void {
+  writeWebGridTable('session_history', rows, dir);
+}
+
+/** 자동매매 시작 — 열린 회차가 없으면 새 회차를 연다(이미 열려 있으면 그대로 둔다). */
+export function startSessionRound(at: string, dir = webGridDataDir()): WebGridSessionRound[] {
+  const rows = readSessionHistory(dir);
+  const last = rows[rows.length - 1];
+  if (last && last.endedAt == null) return rows;
+  rows.push({ id: `round-${rows.length + 1}-${Date.parse(at) || Date.now()}`, startedAt: at, endedAt: null, stopReason: null });
+  writeSessionHistory(rows, dir);
+  return rows;
+}
+
+/** 자동매매 정지/긴급정지 — 열린 회차가 있으면 그 시각으로 닫는다(없으면 아무것도 하지 않는다). */
+export function endSessionRound(at: string, reason: string | null, dir = webGridDataDir()): WebGridSessionRound[] {
+  const rows = readSessionHistory(dir);
+  const last = rows[rows.length - 1];
+  if (!last || last.endedAt != null) return rows;
+  last.endedAt = at;
+  last.stopReason = reason;
+  writeSessionHistory(rows, dir);
+  return rows;
 }
 
 /**

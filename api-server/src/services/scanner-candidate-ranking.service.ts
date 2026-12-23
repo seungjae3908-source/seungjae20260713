@@ -1,3 +1,10 @@
+import {
+  scannerShadowQualityBand,
+  shadowHtfBand,
+  shadowKstSessionBand,
+  shadowVolumeBand,
+  type ShadowContextAdjustments,
+} from './scanner-shadow-ranking-calibration.service';
 import type {
   ScannerBacktestQualitySummary,
   ScannerCandidateRankingSummary,
@@ -36,6 +43,14 @@ export interface ScannerCandidateRankingInput {
   weights?: ScannerRankingWeights;
   softMinimumScore?: number;
   limit?: number;
+  /** 신호검색기 학습 보정: 신호 점수(확신도) 구간 → 랭킹 점수 가감(예: {'80-84': 5}). */
+  learningScoreAdjustments?: Readonly<Record<string, number>>;
+  /** 그림자 결산 보정: 노이즈 필터 품질점수 구간(0-19/20-39/40-59/60-79/80-100) → 랭킹 점수 가감. */
+  qualityScoreAdjustments?: Readonly<Record<string, number>>;
+  /** 이번 스캔의 진입 시간봉(예: 5m·4H) — 그림자 시간봉+방향 보정 키에 사용한다. */
+  timeframe?: string;
+  /** 그림자 결산 컨텍스트 보정(시간봉+방향, KST 시간대, 거래량 구간). */
+  shadowContextAdjustments?: ShadowContextAdjustments;
 }
 
 export interface ScannerCandidateRankingDiagnostics {
@@ -88,6 +103,88 @@ export function scannerCandidateHardFilterReasons(card: ScannerSignalCard): stri
   if (finite(card.tradingValue) && card.tradingValue <= 0) reasons.push('거래대금 부족');
   if (finite(card.volume) && card.volume < 0) reasons.push('비정상 거래량');
   return [...new Set(reasons)];
+}
+
+/** 학습 캘리브레이션 점수 구간 키(확신도 70~100) — 신호검색기 학습 버킷과 동일 규칙. */
+export function scannerLearningBucketKey(confidence: number | null | undefined): string | null {
+  if (!finite(confidence)) return null;
+  if (confidence >= 70 && confidence < 75) return '70-74';
+  if (confidence >= 75 && confidence < 80) return '75-79';
+  if (confidence >= 80 && confidence < 85) return '80-84';
+  if (confidence >= 85 && confidence < 1000) return '85-100';
+  return null;
+}
+
+function learningAdjustmentFor(
+  card: ScannerSignalCard,
+  adjustments: Readonly<Record<string, number>> | undefined,
+): number {
+  if (!adjustments) return 0;
+  const key = scannerLearningBucketKey(card.confidence);
+  if (!key) return 0;
+  const delta = adjustments[key];
+  return finite(delta) ? delta : 0;
+}
+
+function qualityAdjustmentFor(
+  card: ScannerSignalCard,
+  adjustments: Readonly<Record<string, number>> | undefined,
+): number {
+  if (!adjustments) return 0;
+  const band = scannerShadowQualityBand(card.signalQuality?.qualityScore);
+  if (!band) return 0;
+  const delta = adjustments[band];
+  return finite(delta) ? delta : 0;
+}
+
+/** 카드의 자산군/시장에서 그림자 학습 레인(KR/US/SPOT/FUTURES)을 판별한다. */
+function shadowLaneFor(card: ScannerSignalCard): string {
+  if (card.assetClass === 'coin_spot') return 'SPOT';
+  if (card.assetClass === 'coin_futures') return 'FUTURES';
+  const market = String(card.market ?? '').toUpperCase();
+  return market.includes('US') || market.includes('NASDAQ') || market.includes('NYSE') ? 'US' : 'KR';
+}
+
+/**
+ * 그림자 결산 컨텍스트 보정 합산.
+ * 카드에 관측된 값(시간봉·방향·관측시각·거래량 배수)만 사용하며, 없는 항목은 0이다.
+ */
+function contextAdjustmentFor(
+  card: ScannerSignalCard,
+  timeframe: string | undefined,
+  adjustments: ShadowContextAdjustments | undefined,
+): number {
+  if (!adjustments) return 0;
+  const lane = shadowLaneFor(card);
+  let total = 0;
+  if (timeframe && card.direction !== 'NEUTRAL') {
+    const delta = adjustments.timeframeDirection?.[`${lane}:${timeframe}:${card.direction}`];
+    if (finite(delta)) total += delta;
+  }
+  const observedMs = typeof card.observedAt === 'string' ? Date.parse(card.observedAt) : Number.NaN;
+  const sessionBand = shadowKstSessionBand(observedMs);
+  if (sessionBand) {
+    const delta = adjustments.session?.[`${lane}:${sessionBand}`];
+    if (finite(delta)) total += delta;
+  }
+  const volumeBand = shadowVolumeBand(card.signalQuality?.volumeRatio);
+  if (volumeBand) {
+    const delta = adjustments.volume?.[`${lane}:${volumeBand}`];
+    if (finite(delta)) total += delta;
+  }
+  // 상위 시간봉 정렬(htfScore) 보정: 시간봉별 키를 우선하고 없으면 레인 키를 쓴다(이중 가산 방지).
+  const htfBand = shadowHtfBand(card.signalQuality?.htfScore);
+  if (htfBand) {
+    let delta: number | undefined;
+    const timeframeKey = timeframe ? `${lane}:${timeframe}:${htfBand}` : null;
+    if (timeframeKey && adjustments.htfTimeframe && Object.prototype.hasOwnProperty.call(adjustments.htfTimeframe, timeframeKey)) {
+      delta = adjustments.htfTimeframe[timeframeKey];
+    } else {
+      delta = adjustments.htf?.[`${lane}:${htfBand}`];
+    }
+    if (finite(delta)) total += delta;
+  }
+  return total;
 }
 
 function metricScore(backtest: ScannerBacktestQualitySummary, weights: ScannerRankingWeights): number {
@@ -215,9 +312,15 @@ export function rankScannerCandidates(input: ScannerCandidateRankingInput): Scan
     // 매 스캔 바뀌면 함께 흔들림)가 순위를 좌우해 60초마다 등번이 요동쳤다.
     // 백테스트 유무와 무관하게 0~100 척도를 유지하고, 없을 때는 신호점수를 주축(80%)으로
     // 상대점수는 보조(20%)로만 반영해 재스캔 간 순서가 안정적으로 유지되게 한다.
-    const rankingScore = backtestScore != null
+    const baseRankingScore = backtestScore != null
       ? round(backtestScore * (100 - weights.liveSignal) / 100 + liveSignalScore * weights.liveSignal / 100)
       : round(clamp(liveSignalScore * 0.8 + relativeScore * 0.2));
+    // 신호검색기 학습 보정(확신도 구간별 가감) + 그림자 결산 품질점수·컨텍스트 보정.
+    // 모두 관측 표본에서 산정된 값만 전달되며, 없으면 0(중립)이다.
+    const learningAdjustment = learningAdjustmentFor(card, input.learningScoreAdjustments)
+      + qualityAdjustmentFor(card, input.qualityScoreAdjustments)
+      + contextAdjustmentFor(card, input.timeframe, input.shadowContextAdjustments);
+    const rankingScore = clamp(round(baseRankingScore + learningAdjustment));
     const signalGrade = gradeCandidate(card, backtest);
     const completion = Math.round(clamp((card.matched.length / Math.max(1, card.matched.length + card.notMatched.length + card.unverified.length)) * 100));
     const ranking: ScannerCandidateRankingSummary = {
@@ -229,6 +332,7 @@ export function rankScannerCandidates(input: ScannerCandidateRankingInput): Scan
       watchReasons: signalGrade === 'B' ? watchReasons(card, backtest) : [],
       hardFilterPassed: true,
       hardFilterReasons: [],
+      ...(learningAdjustment !== 0 ? { learningAdjustment } : {}),
     };
     return [{ ...card, signalGrade, backtestQuality: backtest ?? { status: 'missing' }, candidateRanking: ranking }];
   });

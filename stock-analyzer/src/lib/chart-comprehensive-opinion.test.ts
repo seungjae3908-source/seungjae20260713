@@ -134,6 +134,18 @@ test('숏 모드: 하락 우위는 숏에 유리, 평단 응대·청산 기준�
   assert.match(avg.value, /-4\.17%/); // 숏 포지션: 96 → 100 상승은 손실
 });
 
+test('하락 우위라도 현재가가 지지 위면 "지지 아래로 내려간 흐름"이라고 쓰지 않는다', () => {
+  const rows = makeRows('하락');
+  const summary = makeSummary({ trend: '하락', bias: 'bearish', signal: 'EXIT', rsi14: 38, macdHistogram: -0.5 });
+  const above = opinionFor({ summary, rows, currentPrice: 100 });
+  assert.equal(above.action, 'wait');
+  assert.match(above.headline, /지지 95원 위에 있지만/);
+  assert.doesNotMatch(above.headline, /지지 95원 아래/);
+  const below = opinionFor({ summary, rows, currentPrice: 90 });
+  assert.equal(below.action, 'wait');
+  assert.match(below.headline, /지지 95원 아래에 있어/);
+});
+
 test('평단 미확인이면 손익을 계산하지 않고 추가매수·손절을 만들지 않는다', () => {
   const rows = makeRows('상승');
   const opinion = opinionFor({
@@ -165,6 +177,19 @@ test('외부 근거(재무·수급·뉴스/공시)는 값이 있을 때만 근�
   });
   assert.ok(opinion.lines.some((line) => line.key === 'financials'));
   assert.ok(opinion.lines.some((line) => line.key === 'flow'));
+  // 시장별 수급이 2개(선물 OI·펀딩 + 롱숏)면 flow, flow-2 로 따로 표시한다.
+  const multi = opinionFor({
+    summary: makeSummary(),
+    rows,
+    evidence: {
+      flow: [
+        { label: '선물 OI·펀딩', value: 'OI 185.0K · 펀딩 0.0120%', read: '참고', tone: 'idle' },
+        { label: '선물 롱·숏 비중(공개)', value: '롱 71.3% · 숏 28.7%', read: '참고', tone: 'idle' },
+      ],
+    },
+  });
+  assert.ok(multi.lines.some((line) => line.key === 'flow' && line.label === '선물 OI·펀딩'));
+  assert.ok(multi.lines.some((line) => line.key === 'flow-2' && line.label.includes('롱·숏')));
   const newsLine = opinion.lines.find((line) => line.key === 'newsDisclosure')!;
   assert.match(newsLine.read, /유상증자/);
   assert.equal(newsLine.tone, 'warn');

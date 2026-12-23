@@ -111,6 +111,9 @@ function requestErrorMessage(error: unknown): string {
     if (error.code.includes('STRATEGY_TIMEFRAME_MISMATCH')) return '선택한 투자 스타일의 자동 시간봉 구성을 사용할 수 없습니다.';
     return `검색 요청 실패: ${error.code}`;
   }
+  if (error instanceof Error && (error.name === 'TimeoutError' || /timed out/i.test(error.message))) {
+    return '분석 응답이 지연되고 있습니다. 잠시 후 다시 시도하거나 시간봉을 60m·4H로 선택해 주세요.';
+  }
   if (error instanceof Error && error.name === 'AbortError') return '이전 검색 요청을 취소했습니다.';
   return error instanceof Error ? error.message : '검색 요청 중 알 수 없는 오류가 발생했습니다.';
 }
@@ -338,6 +341,12 @@ function SignalDetailPanel({
     if (showOrderPreparation) setMobileTab('risk');
   }, [showOrderPreparation]);
 
+  const planHorizon = card.signalQuality;
+  const horizonModeText = planHorizon?.strategyMode === 'scalping' ? '단타'
+    : planHorizon?.strategyMode === 'swing' ? '스윙'
+      : planHorizon?.strategyMode === 'position' ? '포지션'
+        : card.strategyMode ? strategyLabel(card.strategyMode) : '미확인';
+  const horizonStats = planHorizon?.horizonStats ?? null;
   const qualityPanel = (
     <section data-testid="scanner-signal-quality-panel" aria-label="신호 품질" className="rounded-2xl border border-primary/25 bg-primary/5 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -347,6 +356,31 @@ function SignalDetailPanel({
         </div>
         <span data-testid="scanner-quality-signal-state" className="rounded-full border border-primary/25 px-2 py-1 text-[10px] font-black">{card.signalState || '미확인'}</span>
       </div>
+
+      {planHorizon?.horizonLabel && (
+        <div className="mt-3 rounded-xl border border-card-border bg-background p-2" data-testid="scanner-strategy-horizon">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[10px] font-black">보유 기간 · 확률</p>
+            <span data-testid="scanner-horizon-mode" className="rounded-full border border-primary/25 px-2 py-0.5 text-[10px] font-black">{horizonModeText}</span>
+          </div>
+          <p data-testid="scanner-horizon-label" className="mt-1 text-xs font-black">{planHorizon.horizonLabel} 보유</p>
+          {horizonStats && horizonStats.winRatePct != null ? (
+            <div className="mt-2 grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
+              <div className="rounded-xl bg-background p-2"><p className="text-[10px] text-muted-foreground">승률</p><p data-testid="scanner-horizon-winrate" className="text-xs font-black">{horizonStats.winRatePct.toFixed(0)}%</p></div>
+              <div className="rounded-xl bg-background p-2"><p className="text-[10px] text-muted-foreground">1차 목표 도달</p><p data-testid="scanner-horizon-target-hit" className="text-xs font-black">{horizonStats.target1HitPct == null ? '미확인' : `${horizonStats.target1HitPct.toFixed(0)}%`}</p></div>
+              <div className="rounded-xl bg-background p-2"><p className="text-[10px] text-muted-foreground">손절</p><p className="text-xs font-black">{horizonStats.stopPct == null ? '미확인' : `${horizonStats.stopPct.toFixed(0)}%`}</p></div>
+              <div className="rounded-xl bg-background p-2"><p className="text-[10px] text-muted-foreground">시간종료</p><p className="text-xs font-black">{horizonStats.timeoutPct == null ? '미확인' : `${horizonStats.timeoutPct.toFixed(0)}%`}</p></div>
+            </div>
+          ) : (
+            <p className="mt-1 text-[10px] text-muted-foreground">확률 미확인 — 검증 표본이 없습니다.</p>
+          )}
+          <p className="mt-1 text-[10px] leading-4 text-muted-foreground">
+            {horizonStats ? `표본 ${horizonStats.sampleN}건 · ${horizonStats.verified ? '검증 규칙' : '관찰(미검증)'} · ${horizonStats.source}` : (planHorizon.horizonNote ?? '')}
+          </p>
+          {horizonStats?.exitRule && <p data-testid="scanner-horizon-exit-rule" className="mt-1 text-[10px] leading-4 text-muted-foreground">청산 규칙: {horizonStats.exitRule}</p>}
+          {horizonStats && planHorizon.horizonNote && <p className="mt-1 text-[10px] leading-4 text-muted-foreground">{planHorizon.horizonNote}</p>}
+        </div>
+      )}
 
       <div className="mt-3 grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
         <div className="rounded-xl bg-background p-2"><p className="text-[10px] text-muted-foreground">데이터 품질</p><p data-testid="scanner-quality-data-state" className="text-xs font-black">{signalQuality?.state ?? '미확인'}</p></div>
@@ -371,13 +405,13 @@ function SignalDetailPanel({
 
       <div className="mt-3">
         <p className="text-[10px] font-black text-muted-foreground">후보 랭킹</p>
-        {null}
         <div className="mt-1 grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
           <div className="rounded-xl bg-background p-2"><p className="text-[10px] text-muted-foreground">순위</p><p data-testid="scanner-quality-rank" className="text-xs font-black">{ranking?.rank == null ? '미확인' : `${ranking.rank}위`}</p></div>
           <div className="rounded-xl bg-background p-2"><p className="text-[10px] text-muted-foreground">상대점수</p><p className="text-xs font-black">{formatMetric(ranking?.relativeScore)}</p></div>
           <div className="rounded-xl bg-background p-2"><p className="text-[10px] text-muted-foreground">Watch 완성도</p><p className="text-xs font-black">{formatMetric(ranking?.watchCompletionPercent, '%')}</p></div>
           <div className="rounded-xl bg-background p-2"><p className="text-[10px] text-muted-foreground">랭킹점수</p><p className="text-xs font-black">{formatMetric(ranking?.score)}</p></div>
         </div>
+        <p className="mt-2 text-center text-[10px] leading-4 text-muted-foreground">순위는 신호점수 단독 정렬이 아닌 서버 랭킹 기준입니다.</p>
         <div className="mt-2 grid grid-cols-2 gap-2 text-center sm:grid-cols-5">
           <div className="rounded-xl bg-background p-2"><p className="text-[10px] text-muted-foreground">거래대금 %ile</p><p className="text-xs font-black">{formatMetric(ranking?.relative.tradingValuePercentile, '%')}</p></div>
           <div className="rounded-xl bg-background p-2"><p className="text-[10px] text-muted-foreground">모멘텀 %ile</p><p className="text-xs font-black">{formatMetric(ranking?.relative.momentumPercentile, '%')}</p></div>
@@ -442,8 +476,8 @@ function SignalDetailPanel({
     <section data-testid="scanner-committee-panel" aria-label="13인 연구위원회" className="rounded-2xl border border-card-border bg-background p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="text-xs font-black">13인 연구위원회</h3>
-          <p className="mt-1 text-[10px] leading-4 text-muted-foreground">13개 에이전트가 근거로 의견을 내고 서로 반박한 결과입니다. 규칙·비용 게이트를 뒤집지 않으며 주문 지시가 아닙니다.</p>
+          <h3 className="text-xs font-black">참고 · 13인 연구위원회</h3>
+          <p className="mt-1 text-[10px] leading-4 text-muted-foreground">계산식 판정에는 반영하지 않는 참고 의견입니다. 13개 에이전트가 근거로 의견을 내고 서로 반박한 결과이며 주문 지시가 아닙니다.</p>
         </div>
         <span data-testid="scanner-committee-decision" className={`rounded-full border px-2 py-1 text-[10px] font-black ${committeeDecisionClass(committee.decision)}`}>
           {COMMITTEE_DECISION_TEXT[committee.decision]} · 합의 {committeeScoreText(committee.consensusScore)}
@@ -556,8 +590,14 @@ function SignalDetailPanel({
 
   const chartContent = (
     <section data-testid="scanner-mobile-chart" className="rounded-2xl border border-card-border p-3">
-      <h3 className="text-xs font-black">AI 차트</h3>
-      {null}
+      <h3 className="text-xs font-black">AI 차트 · 핵심 가격대</h3>
+      <p className="mt-1 text-[10px] text-muted-foreground">{displaySignalTitle(card)} · 현재가 {formatNumber(card.price, card.currency === 'KRW' ? 0 : 6)} {card.currency}</p>
+      <div className="mt-2 grid grid-cols-2 gap-2 text-center">
+        <div className="rounded-xl bg-background p-2"><p className="text-[10px] text-muted-foreground">진입 구간</p><p className="text-xs font-black">{card.pricePlan.entryZone ? `${formatNumber(card.pricePlan.entryZone.from)}~${formatNumber(card.pricePlan.entryZone.to)}` : '미확인'}</p></div>
+        <div className="rounded-xl bg-background p-2"><p className="text-[10px] text-muted-foreground">손절</p><p className="text-xs font-black">{formatNumber(card.pricePlan.stopLoss)}</p></div>
+        <div className="rounded-xl bg-background p-2"><p className="text-[10px] text-muted-foreground">목표1</p><p className="text-xs font-black">{formatNumber(card.pricePlan.targets[0])}</p></div>
+        <div className="rounded-xl bg-background p-2"><p className="text-[10px] text-muted-foreground">R:R</p><p className="text-xs font-black">{card.pricePlan.riskReward == null ? '미확인' : card.pricePlan.riskReward.toFixed(2)}</p></div>
+      </div>
       <button type="button" aria-label="AI 차트 분석기에서 보기" onClick={onAiChart} className="mt-3 min-h-11 w-full rounded-xl bg-primary px-3 text-sm font-black text-primary-foreground">AI 차트 전체화면 열기</button>
     </section>
   );
@@ -612,7 +652,7 @@ function SignalDetailPanel({
           <div className="mt-2 flex flex-wrap gap-1">
             <span data-testid="scanner-direction-badge" className={`rounded-full border px-2 py-1 text-[10px] font-black ${actionBadgeClass(card)}`}>{actionLabel(card)}</span>
             <span data-testid="scanner-signal-state" className="rounded-full border border-primary/30 px-2 py-1 text-[10px] font-black">상태 {card.signalState || '미확인'}</span>
-            <span data-testid="scanner-verdict" title={verdict.reason} className={`rounded-full border px-2 py-1 text-[10px] font-black ${SIGNAL_VERDICT_CLASS[verdict.verdict]}`}>판정 {SIGNAL_VERDICT_LABEL[verdict.verdict]}</span>
+            <span data-testid="scanner-verdict" title={verdict.reason} className={`rounded-full border px-2 py-1 text-[10px] font-black ${SIGNAL_VERDICT_CLASS[verdict.verdict]}`}>계산 판정 {SIGNAL_VERDICT_LABEL[verdict.verdict]}{verdict.score != null ? ` · ${verdict.score}점` : ''}</span>
             <span data-testid="scanner-ttl-badge" className="rounded-full border border-card-border px-2 py-1 text-[10px] font-black">{remainingValidityLabel(card.expiresAt)}</span>
           </div>
           <p data-testid="scanner-verdict-reason" className={`mt-2 break-keep text-[11px] leading-4 ${verdict.verdict === 'FAIL' ? 'text-destructive' : 'text-muted-foreground'}`}>
@@ -825,6 +865,16 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
     }
   }, [selectedSignalId, visibleCards]);
 
+  // PC 2단 레이아웃에서는 첫 후보를 자동 선택해 오른쪽 상세가 빈 화면으로 남지 않게 한다.
+  // (선택만 할 뿐 상세 시트/주문 준비를 열지 않는다.)
+  useEffect(() => {
+    if (selectedSignalId) return;
+    if (status !== 'success' && status !== 'partial') return;
+    if (visibleCards.length === 0) return;
+    if (typeof window === 'undefined' || !window.matchMedia('(min-width: 1024px)').matches) return;
+    setSelectedSignalId(visibleCards[0].signalId);
+  }, [selectedSignalId, status, visibleCards]);
+
   useEffect(() => {
     const controller = new AbortController();
     const sequence = latestSequence.current + 1;
@@ -975,6 +1025,15 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
             onChange={(next) => { setCursor(0); setFuturesDirectionFilter('ALL'); setView(next as ScannerView); }}
             tabs={VIEWS.map((item) => ({ id: item.value, label: item.label }))}
           />
+          <p data-testid="scanner-market-signal-guide" className="mt-2 break-keep text-center text-[11px] font-bold text-muted-foreground">
+            {view === 'KR'
+              ? '국내주식 · ↗ 매수 신호'
+              : view === 'US'
+                ? '미국주식 · ↗ 매수 신호'
+                : view === 'SPOT'
+                  ? '코인현물 · 현물 Scanner에는 숏·레버리지를 적용하지 않습니다'
+                  : '코인 선물 · ↑ 롱 신호 / ↓ 숏 신호'}
+          </p>
         </section>
 
         <section aria-label="검색 전략" data-testid="scanner-strategy-selector" className="grid grid-cols-2 gap-2">
@@ -1010,6 +1069,34 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
               </section>
             )}
 
+            {view === 'FUTURES' && normalizedCards.length > 0 && (
+              <div
+                role="tablist"
+                aria-label="코인선물 방향 필터"
+                data-testid="scanner-futures-direction-filter"
+                className="mx-auto flex w-full max-w-md gap-1 rounded-none border border-card-border bg-card p-1"
+              >
+                {FUTURES_DIRECTION_FILTERS.map((item) => {
+                  const count = item.value === 'ALL'
+                    ? normalizedCards.length
+                    : normalizedCards.filter((card) => card.action === item.value).length;
+                  const active = futuresDirectionFilter === item.value;
+                  return (
+                    <button
+                      key={item.value}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setFuturesDirectionFilter(item.value)}
+                      className={`min-h-11 flex-1 rounded-none border px-3 text-xs font-black ${active ? 'border-primary bg-primary/10 text-primary' : 'border-transparent bg-background text-muted-foreground'}`}
+                    >
+                      {item.label} {count}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             {normalizedCards.length === 0 ? (
               <section data-testid="scanner-zero-outcome" className="rounded-none border border-card-border bg-card p-6 text-center">
                 <p className="text-sm font-black">{outcome ? OUTCOME_COPY[outcome].title : '현재 조건에 맞는 신호 없음'}</p>
@@ -1018,11 +1105,10 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
             ) : visibleCards.length === 0 ? (
               <section data-testid="scanner-direction-empty" className="rounded-3xl border border-card-border bg-card p-6 text-center">
                 <p className="text-sm font-black">선택한 방향의 후보가 없습니다.</p>
-                {null}
               </section>
             ) : (
-              <section className={embedded ? 'space-y-3' : 'grid gap-4 lg:grid-cols-[minmax(0,0.9fr)_minmax(420px,1.1fr)]'}>
-                <div data-testid="scanner-master-list" className="min-w-0 space-y-2">
+              <section data-testid="scanner-master-list" className="grid gap-4 lg:grid-cols-[minmax(0,0.9fr)_minmax(420px,1.1fr)]">
+                <div className="min-w-0 space-y-2">
                   {visibleCards.map((card) => {
                     const verdict = signalVerdict(card);
                     return (
@@ -1034,18 +1120,21 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
                           <div className="mt-1 flex min-w-0 flex-wrap gap-1">
                             <span data-testid="scanner-card-direction" className={`rounded-full border px-2 py-0.5 text-[10px] font-black ${actionBadgeClass(card)}`}>{actionLabel(card)}</span>
                             <span data-testid="scanner-card-verdict" title={verdict.reason} className={`rounded-full border px-2 py-0.5 text-[10px] font-black ${SIGNAL_VERDICT_CLASS[verdict.verdict]}`}>{SIGNAL_VERDICT_LABEL[verdict.verdict]}</span>
-                            {card.agentCommittee ? (
-                              <span data-testid="scanner-card-committee" className={`rounded-full border px-2 py-0.5 text-[10px] font-black ${committeeDecisionClass(card.agentCommittee.decision)}`}>
-                                위원회 {COMMITTEE_DECISION_TEXT[card.agentCommittee.decision]} {committeeScoreText(card.agentCommittee.consensusScore)}
-                              </span>
-                            ) : null}
                             <span className="rounded-full border border-card-border px-2 py-0.5 text-[10px] font-black">{remainingValidityLabel(card.expiresAt)}</span>
                           </div>
                           <p data-testid="scanner-card-verdict-reason" title={verdict.reason} className="mt-1 truncate text-[10px] text-muted-foreground">
-                            {verdict.verdict === 'PASS' ? verdict.reason : verdict.headline}
+                            {verdict.headline}
                           </p>
                         </button>
-                        <div className="shrink-0 text-right"><p className="text-sm font-black">{formatNumber(card.price, card.currency === 'KRW' ? 0 : 6)}</p><p className="text-xs text-muted-foreground">신호점수 {formatNumber(card.score, 1)} · 위험 {formatNumber(card.riskScore, 1)}</p></div>
+                        <div className="shrink-0 text-right">
+                          <p className="text-sm font-black">{formatNumber(card.price, card.currency === 'KRW' ? 0 : 6)}</p>
+                          {card.changePercent != null ? (
+                            <p className={`text-xs font-bold ${card.changePercent >= 0 ? 'text-positive' : 'text-destructive'}`}>
+                              {card.changePercent >= 0 ? '+' : ''}{formatNumber(card.changePercent, 2)}%
+                            </p>
+                          ) : null}
+                          <p className="text-xs text-muted-foreground">신호점수 {formatNumber(card.score, 1)} · 위험 {formatNumber(card.riskScore, 1)}</p>
+                        </div>
                       </div>
                       <div className="mt-2 flex min-w-0 flex-wrap gap-1">{card.matched.slice(0, 3).map((item) => <span key={item} className="max-w-full truncate rounded-lg bg-background px-2 py-1 text-[10px]">{item}</span>)}{card.unverified.length ? <span className="rounded-lg bg-warning/10 px-2 py-1 text-[10px] text-warning">미검증 {card.unverified.length}</span> : null}</div>
                       <div className="mt-2 grid grid-cols-2 gap-2">
@@ -1055,19 +1144,12 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
                     </article>
                     );
                   })}
-                  {embedded && selectedCard ? (
-                    <div className="hidden pt-2 lg:block">
-                      <SignalDetailPanel card={selectedCard} selection={selectionFor(selectedCard)} showOrderPreparation={showOrderPreparation} onOpenAsset={() => navigate(signalScannerDetailPath(selectedCard))} onAiChart={() => openInAiChart(selectedCard)} onOrderPreparation={() => openOrderPreparation(selectedCard)} />
-                    </div>
-                  ) : null}
                 </div>
-                {!embedded ? (
-                  <aside data-testid="scanner-desktop-detail" className="hidden min-w-0 lg:block">
-                    <div className="sticky top-3">
-                      {selectedCard ? <SignalDetailPanel card={selectedCard} selection={selectionFor(selectedCard)} showOrderPreparation={showOrderPreparation} onOpenAsset={() => navigate(signalScannerDetailPath(selectedCard))} onAiChart={() => openInAiChart(selectedCard)} onOrderPreparation={() => openOrderPreparation(selectedCard)} /> : <section className="rounded-3xl border border-dashed border-card-border bg-card p-8 text-center"><p className="font-black">신호 상세</p><p className="mt-2 text-xs text-muted-foreground">왼쪽 후보를 선택하면 근거·누락·진입·손절·목표와 안전 액션을 표시합니다.</p></section>}
-                    </div>
-                  </aside>
-                ) : null}
+                <aside data-testid="scanner-desktop-detail" className="hidden min-w-0 lg:block">
+                  <div className="sticky top-3">
+                    {selectedCard ? <SignalDetailPanel card={selectedCard} selection={selectionFor(selectedCard)} showOrderPreparation={showOrderPreparation} onOpenAsset={() => navigate(signalScannerDetailPath(selectedCard))} onAiChart={() => openInAiChart(selectedCard)} onOrderPreparation={() => openOrderPreparation(selectedCard)} /> : <section className="rounded-3xl border border-dashed border-card-border bg-card p-8 text-center"><p className="font-black">신호 상세</p><p className="mt-2 text-xs text-muted-foreground">왼쪽 후보를 선택하면 근거·누락·진입·손절·목표와 안전 액션을 표시합니다.</p></section>}
+                  </div>
+                </aside>
               </section>
             )}
 

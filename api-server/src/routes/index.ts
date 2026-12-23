@@ -22,6 +22,7 @@ import futuresMarketDataRouter from './futures-market-data';
 import paperTradingRouter from './paper-trading';
 import paperJournalRouter from './paper-journal';
 import backupRouter from './backup';
+import backtestsRouter from './backtests';
 import aiChatRouter from './ai-chat';
 import tradeAutomationRouter from './trade-automation';
 import gridAutoTradeRouter from './grid-auto-trade';
@@ -325,5 +326,7 @@ router.use('/stocks/:ticker/financials', (req, res, next) => {
 router.use('/stocks', stocksRouter);
 router.use('/', secRouter);
 router.use('/backup', backupRouter);
+// 백테스터 라우터(계산 전용·주문 없음). 정의만 되고 마운트되지 않아 /api/backtests/run 이 404 였다(2026-12-22).
+router.use('/', backtestsRouter);
 
 export default router;

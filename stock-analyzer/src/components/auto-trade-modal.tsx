@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Activity, Coins, LineChart, Loader2, TrendingUp } from 'lucide-react';
 import { authorizedFetch } from '@/lib/auth-fetch';
+import { openSettingsModal } from '@/lib/settings-modal';
 import { ModalHeader } from '@/components/ui/modal-header';
 import { SaveConfirmDialog } from '@/components/ui/save-confirm-dialog';
 import {
@@ -11,10 +12,13 @@ import {
 } from '@/lib/auto-trade-modal';
 import {
   buildMarketCapitalPlan,
-  MARKET_CAPITAL_MAX_KRW,
+  CAPITAL_STEP_KRW,
+  MEMBER_TOTAL_CAPITAL_CAP_KRW,
   MARKET_CAPITAL_MIN_KRW,
+  marketCapitalMaxKrw,
   type RecommendedMarketKey,
 } from '@/lib/auto-trade-recommendation';
+import { useAuth } from '@/lib/auth';
 
 type MarketDef = {
   id: AutoTradeMarket;
@@ -62,6 +66,8 @@ type Draft = {
   maxOpenPositions: string;
   maxDailyOrders: string;
   bitgetLeverage: string;
+  takeProfitPercent: string;
+  stopLossPercent: string;
 };
 
 const EMPTY_DRAFT: Draft = {
@@ -73,6 +79,8 @@ const EMPTY_DRAFT: Draft = {
   maxOpenPositions: '',
   maxDailyOrders: '',
   bitgetLeverage: '',
+  takeProfitPercent: '',
+  stopLossPercent: '',
 };
 
 const text = (value: number | undefined) => (typeof value === 'number' && Number.isFinite(value) ? String(value) : '');
@@ -91,6 +99,8 @@ function draftFrom(policy: Policy | null | undefined, market: MarketDef): Draft 
     maxOpenPositions: text(policy.maxOpenPositions),
     maxDailyOrders: text(policy.maxDailyOrders),
     bitgetLeverage: text(policy.bitgetLeverage),
+    takeProfitPercent: text(policy.takeProfitPercent ?? 4),
+    stopLossPercent: text(policy.stopLossPercent ?? 2),
   };
 }
 
@@ -131,6 +141,10 @@ function Row({
 
 export function AutoTradeModalHost() {
   const modal = useAutoTradeModal();
+  const auth = useAuth();
+  // 총 운영금액 규칙: 회원은 총 50만원 상한, 관리자는 1만원 단위 제한 없음.
+  const isAdmin = auth.isAdmin === true;
+  const maxCapitalKrw = marketCapitalMaxKrw(isAdmin);
   const market = useMemo(() => MARKETS.find((row) => row.id === modal.market) ?? null, [modal.market]);
   const [status, setStatus] = useState<Status | null>(() => cachedStatus);
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
@@ -195,20 +209,25 @@ export function AutoTradeModalHost() {
   }, [modal.open, market, status]);
 
   /** 코인선물 엔진 운용자본을 환경설정의 코인선물 투입자본(원→USDT 환산)과 연결한다. */
-  const syncGridCapital = useCallback(async (futuresKrw: number | undefined): Promise<string> => {
+  const syncGridCapital = useCallback(async (futuresKrw: number | undefined, leverage?: number, takeProfitPercent?: number, stopLossPercent?: number): Promise<string> => {
     if (typeof futuresKrw !== 'number' || !Number.isFinite(futuresKrw) || futuresKrw <= 0) return '';
     try {
       const response = await authorizedFetch('/api/grid-auto-trade/capital', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ capitalKrw: Math.round(futuresKrw) }),
+        body: JSON.stringify({
+          capitalKrw: Math.round(futuresKrw),
+          ...(typeof leverage === 'number' && Number.isFinite(leverage) && leverage > 0 ? { leverage: Math.round(leverage) } : {}),
+          ...(typeof takeProfitPercent === 'number' && Number.isFinite(takeProfitPercent) && takeProfitPercent > 0 ? { takeProfitPercent } : {}),
+          ...(typeof stopLossPercent === 'number' && Number.isFinite(stopLossPercent) && stopLossPercent > 0 ? { stopLossPercent } : {}),
+        }),
       });
       const payload = (await response.json().catch(() => ({}))) as { ok?: boolean; warning?: string | null; config?: { capitalUsdt?: number | null } };
       if (!response.ok || payload.ok === false) return ' 코인선물 엔진 자본 연동은 실패했습니다(설정은 저장됨).';
       if (payload.warning === 'FX_UNAVAILABLE' || payload.config?.capitalUsdt == null) {
         return ' 코인선물 엔진 자본 연동은 환율 조회 실패로 보류됐습니다.';
       }
-      return ` 코인선물 엔진 운용자본 ${Number(payload.config.capitalUsdt).toFixed(2)} USDT 연동 완료.`;
+      return ` 코인선물 엔진 운용자본 ${Number(payload.config.capitalUsdt).toFixed(2)} USDT${typeof leverage === 'number' && leverage > 0 ? ` · ${Math.round(leverage)}배` : ''} 연동 완료.`;
     } catch {
       return ' 코인선물 엔진 자본 연동은 실패했습니다(설정은 저장됨).';
     }
@@ -224,14 +243,15 @@ export function AutoTradeModalHost() {
   const plan = useMemo(() => {
     if (!market) return null;
     const capital = readDigits(draft.capital);
-    if (capital == null || capital < MARKET_CAPITAL_MIN_KRW || capital > MARKET_CAPITAL_MAX_KRW) return null;
+    if (capital == null || capital < MARKET_CAPITAL_MIN_KRW || capital > maxCapitalKrw) return null;
     return buildMarketCapitalPlan({
       currentClassLimits: status?.policy?.maxAssetClassKrw,
       capitalKey: market.capitalKey,
       capitalKrw: capital,
       maxLeverage,
+      admin: isAdmin,
     });
-  }, [market, draft.capital, status, maxLeverage]);
+  }, [market, draft.capital, status, maxLeverage, maxCapitalKrw, isAdmin]);
 
   /** 총금액을 바꾸면(세부 값을 직접 고친 적이 없을 때) 한도 입력칸도 자동값으로 맞춰 보여준다. */
   const onCapitalChange = useCallback((next: string) => {
@@ -239,7 +259,7 @@ export function AutoTradeModalHost() {
     setDraft((current) => {
       if (detailsDirty || !market) return { ...current, capital: next };
       const capital = readDigits(next);
-      if (capital == null || capital < MARKET_CAPITAL_MIN_KRW || capital > MARKET_CAPITAL_MAX_KRW) {
+      if (capital == null || capital < MARKET_CAPITAL_MIN_KRW || capital > maxCapitalKrw) {
         return { ...current, capital: next };
       }
       const nextPlan = buildMarketCapitalPlan({
@@ -247,6 +267,7 @@ export function AutoTradeModalHost() {
         capitalKey: market.capitalKey,
         capitalKrw: capital,
         maxLeverage,
+        admin: isAdmin,
       });
       return {
         ...current,
@@ -258,9 +279,45 @@ export function AutoTradeModalHost() {
         maxOpenPositions: String(nextPlan.maxOpenPositions),
         maxDailyOrders: String(nextPlan.maxDailyOrders),
         bitgetLeverage: String(nextPlan.bitgetLeverage),
+        takeProfitPercent: String(nextPlan.takeProfitPercent),
+        stopLossPercent: String(nextPlan.stopLossPercent),
       };
     });
-  }, [detailsDirty, market, status, maxLeverage]);
+  }, [detailsDirty, market, status, maxLeverage, maxCapitalKrw, isAdmin]);
+
+  /** 추천 버튼 — 총금액 기준 추천값(한도·배율·익절/손절)을 입력칸에 자동으로 채운다. */
+  const recommend = useCallback(() => {
+    if (!market) return;
+    const savedCapital = Number(status?.policy?.maxAssetClassKrw?.[market.capitalKey]);
+    const entered = readDigits(draft.capital);
+    const baseCapital = entered != null && entered >= MARKET_CAPITAL_MIN_KRW && entered <= maxCapitalKrw
+      ? entered
+      : Number.isFinite(savedCapital) && savedCapital >= MARKET_CAPITAL_MIN_KRW && savedCapital <= maxCapitalKrw
+        ? Math.round(savedCapital)
+        : 100_000;
+    const nextPlan = buildMarketCapitalPlan({
+      currentClassLimits: status?.policy?.maxAssetClassKrw,
+      capitalKey: market.capitalKey,
+      capitalKrw: baseCapital,
+      maxLeverage,
+      admin: isAdmin,
+    });
+    setDraft((current) => ({
+      ...current,
+      capital: String(baseCapital),
+      maxOrderKrw: String(nextPlan.maxOrderKrw),
+      dailyLossLimitPercent: String(nextPlan.dailyLossLimitPercent),
+      maxAssetPercent: String(nextPlan.maxAssetPercent),
+      maxConsecutiveLosses: String(nextPlan.maxConsecutiveLosses),
+      maxOpenPositions: String(nextPlan.maxOpenPositions),
+      maxDailyOrders: String(nextPlan.maxDailyOrders),
+      bitgetLeverage: String(nextPlan.bitgetLeverage),
+      takeProfitPercent: String(nextPlan.takeProfitPercent),
+      stopLossPercent: String(nextPlan.stopLossPercent),
+    }));
+    setDetailsDirty(true);
+    setMessage({ kind: 'ok', text: '추천값을 입력했습니다. 저장을 누르면 적용됩니다.' });
+  }, [market, draft.capital, status, maxCapitalKrw, maxLeverage, isAdmin]);
 
   const save = useCallback(async () => {
     if (!market) return;
@@ -278,8 +335,17 @@ export function AutoTradeModalHost() {
       setMessage({ kind: 'error', text: `총금액은 ${MARKET_CAPITAL_MIN_KRW.toLocaleString('ko-KR')}원 이상 입력해 주세요.` });
       return;
     }
-    if (capital > MARKET_CAPITAL_MAX_KRW) {
-      setMessage({ kind: 'error', text: `시장별 총금액은 최대 ${MARKET_CAPITAL_MAX_KRW.toLocaleString('ko-KR')}원까지 저장됩니다.` });
+    if (capital > maxCapitalKrw) {
+      setMessage({
+        kind: 'error',
+        text: isAdmin
+          ? `총금액은 1원 이상이어야 합니다.`
+          : `회원 총 운영금액은 최대 ${MEMBER_TOTAL_CAPITAL_CAP_KRW.toLocaleString('ko-KR')}원까지 저장됩니다.`,
+      });
+      return;
+    }
+    if (capital % CAPITAL_STEP_KRW !== 0) {
+      setMessage({ kind: 'error', text: `총금액은 ${CAPITAL_STEP_KRW.toLocaleString('ko-KR')}원 단위로 입력해 주세요.` });
       return;
     }
     const nextPlan = buildMarketCapitalPlan({
@@ -287,6 +353,7 @@ export function AutoTradeModalHost() {
       capitalKey: market.capitalKey,
       capitalKrw: capital,
       maxLeverage,
+      admin: isAdmin,
     });
     let numbers: Record<string, number> = {
       maxOrderKrw: nextPlan.maxOrderKrw,
@@ -295,6 +362,8 @@ export function AutoTradeModalHost() {
       maxConsecutiveLosses: nextPlan.maxConsecutiveLosses,
       maxOpenPositions: nextPlan.maxOpenPositions,
       maxDailyOrders: nextPlan.maxDailyOrders,
+      takeProfitPercent: nextPlan.takeProfitPercent,
+      stopLossPercent: nextPlan.stopLossPercent,
     };
     let leverage: number | undefined = market.leverage ? nextPlan.bitgetLeverage : undefined;
     if (detailsDirty) {
@@ -307,6 +376,8 @@ export function AutoTradeModalHost() {
         ['maxConsecutiveLosses', '연속 손실 차단'],
         ['maxOpenPositions', '동시 보유종목'],
         ['maxDailyOrders', '일일 최대 주문'],
+        ['takeProfitPercent', '익절'],
+        ['stopLossPercent', '손절'],
       ];
       for (const [key, label] of entries) {
         const raw = draft[key].trim().replace(/[,\s]/g, '');
@@ -378,7 +449,11 @@ export function AutoTradeModalHost() {
       setDraft(draftFrom(payload.policy, market));
       const appliedCapital = Number(payload.policy?.maxAssetClassKrw?.[market.capitalKey]);
       const savedCapital = Number.isFinite(appliedCapital) && appliedCapital > 0 ? appliedCapital : capital;
-      const gridNote = market.capitalKey === 'crypto_futures' ? await syncGridCapital(savedCapital) : '';
+      const savedLeverageRaw = Number(payload.policy?.bitgetLeverage);
+      const savedLeverage = Number.isFinite(savedLeverageRaw) && savedLeverageRaw > 0 ? savedLeverageRaw : undefined;
+      const gridNote = market.capitalKey === 'crypto_futures'
+        ? await syncGridCapital(savedCapital, savedLeverage, Number(payload.policy?.takeProfitPercent), Number(payload.policy?.stopLossPercent))
+        : '';
       const clampNote = savedCapital !== capital
         ? ` 요청한 ${capital.toLocaleString('ko-KR')}원은 서버 상한 때문에 ${savedCapital.toLocaleString('ko-KR')}원으로 저장되었습니다.`
         : '';
@@ -388,7 +463,7 @@ export function AutoTradeModalHost() {
         : '';
       setMessage({
         kind: 'ok',
-        text: `${market.title} 총금액 ${savedCapital.toLocaleString('ko-KR')}원 저장 — 이 금액으로 자동매매가 운용됩니다.${limitNote}${clampNote}${gridNote}`,
+        text: `${market.title} 총금액 ${savedCapital.toLocaleString('ko-KR')}원 저장.${limitNote}${clampNote}${gridNote}`,
       });
       setSavedNotice(true);
     } catch {
@@ -442,22 +517,23 @@ export function AutoTradeModalHost() {
         role="dialog"
         aria-modal="true"
         aria-label="자동매매 설정"
-        className="flex max-h-[90vh] w-full max-w-[420px] min-w-0 flex-col overflow-hidden rounded-[22px] border border-card-border bg-card shadow-[0_28px_80px_-18px_rgba(15,23,42,0.35)]"
+        className="flex max-h-[92dvh] w-full max-w-[420px] min-w-0 flex-col overflow-hidden rounded-[22px] border border-card-border bg-card shadow-[0_28px_80px_-18px_rgba(15,23,42,0.35)]"
         data-testid="auto-trade-modal"
       >
         <ModalHeader
           eyebrow="AUTO TRADE"
           title={market ? market.title : '자동매매'}
           // 뒤로가기: 시장 선택 → 시장 목록. 목록에서 뒤로가기 → 팝업 닫기.
-          onBack={() => { setMessage(null); if (market) { selectAutoTradeMarket(null); return; } closeAutoTradeModal(); }}
-          backLabel={market ? '시장 선택으로 돌아가기' : '자동매매 설정 닫기'}
+          // 뒤로가기: 시장 선택 → 목록. 목록에서 뒤로가기 → 자동매매를 닫고 설정 팝업을 다시 띄운다(대표 지시 2026-12-19).
+          onBack={() => { setMessage(null); if (market) { selectAutoTradeMarket(null); return; } closeAutoTradeModal(); openSettingsModal('menu'); }}
+          backLabel={market ? '시장 선택으로 돌아가기' : '설정으로 돌아가기'}
           backTestId="auto-trade-back"
           onClose={closeAutoTradeModal}
           closeLabel="자동매매 설정 닫기"
           closeTestId="auto-trade-close"
         />
 
-        <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-4 py-3">
+        <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overflow-x-hidden overscroll-contain px-4 py-3">
           {!market ? (
             <>
               {message ? (
@@ -528,7 +604,7 @@ export function AutoTradeModalHost() {
                       autoComplete="off"
                       spellCheck={false}
                       value={draft.capital}
-                      placeholder="예: 1000000"
+                      placeholder={isAdmin ? '예: 10000000' : '예: 500000'}
                       onChange={(event) => onCapitalChange(event.currentTarget.value)}
                       data-testid="auto-trade-capital-input"
                       className="h-11 min-w-0 flex-1 bg-transparent text-base font-black tabular-nums text-foreground outline-none placeholder:text-muted-foreground/50"
@@ -539,7 +615,8 @@ export function AutoTradeModalHost() {
                 <p className="mt-1.5 text-center text-[10px] leading-4 text-muted-foreground">
                   {plan
                     ? `총자본 ${plan.totalCapitalKrw.toLocaleString('ko-KR')}원 기준 자동 설정 · 1회 주문한도 ${plan.maxOrderKrw.toLocaleString('ko-KR')}원 · 일일 손실 ${plan.dailyLossLimitPercent}% · 종목 최대비중 ${plan.maxAssetPercent}% · 동시 보유 ${plan.maxOpenPositions}종목${market.leverage ? ` · 배율 ${Math.min(plan.bitgetLeverage, maxLeverage)}배` : ''}`
-                    : `${MARKET_CAPITAL_MIN_KRW.toLocaleString('ko-KR')}원 ~ ${MARKET_CAPITAL_MAX_KRW.toLocaleString('ko-KR')}원 사이 금액을 입력하세요.`}
+                    : `${MARKET_CAPITAL_MIN_KRW.toLocaleString('ko-KR')}원 ~ ${maxCapitalKrw.toLocaleString('ko-KR')}원 사이, 1만원 단위로 입력하세요.`}
+                  {isAdmin ? ' 관리자: 1만원 단위로 제한 없음' : ' 회원 총 운영금액은 50만원까지입니다.'}
                 </p>
               </div>
 
@@ -552,32 +629,12 @@ export function AutoTradeModalHost() {
                 </p>
               ) : null}
 
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  disabled={busy === 'save'}
-                  onClick={() => void save()}
-                  data-testid="auto-trade-save"
-                  className="flex min-h-10 items-center justify-center rounded-xl bg-amber-400 text-xs font-extrabold text-black disabled:opacity-40"
-                >
-                  {busy === 'save' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : '저장'}
-                </button>
-                <button
-                  type="button"
-                  disabled={busy === 'save'}
-                  onClick={() => { setDraft(draftFrom(status?.policy, market)); setDetailsDirty(false); setMessage(null); }}
-                  data-testid="auto-trade-reset"
-                  className="min-h-10 rounded-xl border border-card-border bg-card text-xs font-extrabold text-foreground disabled:opacity-40"
-                >
-                  되돌리기
-                </button>
-              </div>
-
-              <details className="rounded-2xl border border-card-border bg-secondary/60 p-2.5" data-testid="auto-trade-details">
-                <summary className="cursor-pointer list-none text-center text-[10px] font-extrabold text-muted-foreground [&::-webkit-details-marker]:hidden">
-                  세부 값 직접 고치기 (선택)
-                </summary>
-                <div className="mt-2 grid grid-cols-1 gap-1.5">
+              <div className="rounded-2xl border border-card-border bg-secondary/60 p-2.5">
+                <div className="grid grid-cols-1 gap-1.5" data-testid="auto-trade-details">
+                  <Row label="익절" value={draft.takeProfitPercent} suffix="%"
+                    onChange={(next) => { setDetailsDirty(true); setDraft((c) => ({ ...c, takeProfitPercent: next })); setMessage(null); }} testId="auto-trade-take-profit" />
+                  <Row label="손절" value={draft.stopLossPercent} suffix="%"
+                    onChange={(next) => { setDetailsDirty(true); setDraft((c) => ({ ...c, stopLossPercent: next })); setMessage(null); }} testId="auto-trade-stop-loss" />
                   <Row label="1회 주문한도" value={draft.maxOrderKrw} suffix="원"
                     onChange={(next) => { setDetailsDirty(true); setDraft((c) => ({ ...c, maxOrderKrw: next })); setMessage(null); }} testId="auto-trade-max-order" />
                   <Row label="일일 손실한도" value={draft.dailyLossLimitPercent} suffix="%"
@@ -595,7 +652,28 @@ export function AutoTradeModalHost() {
                       onChange={(next) => { setDetailsDirty(true); setDraft((c) => ({ ...c, bitgetLeverage: next })); setMessage(null); }} testId="auto-trade-leverage" />
                   ) : null}
                 </div>
-              </details>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  disabled={busy === 'save'}
+                  onClick={recommend}
+                  data-testid="auto-trade-recommend"
+                  className="min-h-10 rounded-xl border border-amber-400/60 bg-amber-400/10 text-xs font-extrabold text-amber-500 disabled:opacity-40"
+                >
+                  추천
+                </button>
+                <button
+                  type="button"
+                  disabled={busy === 'save'}
+                  onClick={() => void save()}
+                  data-testid="auto-trade-save"
+                  className="flex min-h-10 items-center justify-center rounded-xl bg-amber-400 text-xs font-extrabold text-black disabled:opacity-40"
+                >
+                  {busy === 'save' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : '저장'}
+                </button>
+              </div>
 
               {needsResume ? (
                 <button
@@ -612,7 +690,7 @@ export function AutoTradeModalHost() {
           )}
         </div>
       </div>
-      <SaveConfirmDialog open={savedNotice} onConfirm={() => setSavedNotice(false)} />
+      <SaveConfirmDialog open={savedNotice} title="저장완료" onConfirm={() => setSavedNotice(false)} />
     </div>
   );
 }

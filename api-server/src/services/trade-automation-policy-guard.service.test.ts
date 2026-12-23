@@ -11,16 +11,28 @@ function normalized(overrides: Record<string, unknown> = {}) {
   } as never);
 }
 
-test('시장별 투입자본은 100만원 상한을 넘지 못한다', () => {
+test('회원은 총 운영금액 50만원·1만원 단위 상한을 넘지 못하고, 관리자는 1만원 단위로 제한 없이 저장한다', () => {
   const current = normalized({ maxAssetClassKrw: { domestic_stock: 900_000, us_stock: 900_000, crypto_spot: 900_000, crypto_futures: 900_000 } });
   const candidate = normalized({
     totalCapitalKrw: 10_000_000,
     maxAssetClassKrw: { domestic_stock: 5_000_000, us_stock: 5_000_000, crypto_spot: 5_000_000, crypto_futures: 5_000_000 },
   });
-  const enforced = enforceMemberTradingPolicy(candidate, current);
+  const member = enforceMemberTradingPolicy(candidate, current);
+  assert.equal(member.totalCapitalKrw, 500_000);
   for (const key of ['domestic_stock', 'us_stock', 'crypto_spot', 'crypto_futures'] as const) {
-    assert.equal(enforced.maxAssetClassKrw[key], 1_000_000);
+    assert.equal(member.maxAssetClassKrw[key], 500_000);
   }
+  const admin = enforceMemberTradingPolicy(candidate, current, { admin: true });
+  assert.equal(admin.totalCapitalKrw, 10_000_000);
+  for (const key of ['domestic_stock', 'us_stock', 'crypto_spot', 'crypto_futures'] as const) {
+    assert.equal(admin.maxAssetClassKrw[key], 5_000_000);
+  }
+  // 1만원 단위 내림 정렬: 회원은 50만원 상한, 관리자는 입력값을 1만원 단위로 내림.
+  const odd = normalized({ totalCapitalKrw: 555_555 });
+  assert.equal(enforceMemberTradingPolicy(odd, current).totalCapitalKrw, 500_000);
+  assert.equal(enforceMemberTradingPolicy(odd, current, { admin: true }).totalCapitalKrw, 550_000);
+  const oddAdmin = normalized({ totalCapitalKrw: 1_234_567 });
+  assert.equal(enforceMemberTradingPolicy(oddAdmin, current, { admin: true }).totalCapitalKrw, 1_230_000);
 });
 
 test('member policy save never relaxes stricter hidden safety limits', () => {
@@ -50,7 +62,7 @@ test('member policy save never relaxes stricter hidden safety limits', () => {
   assert.equal(enforced.maxInstrumentKrw, 400_000);
   // 시장별 투입자본은 총자본·100만원 상한 안에서 올릴 수 있다(설정값이 저장되도록).
   assert.deepEqual(enforced.maxAssetClassKrw, {
-    domestic_stock: 1_000_000, us_stock: 1_000_000, crypto_spot: 1_000_000, crypto_futures: 1_000_000,
+    domestic_stock: 500_000, us_stock: 500_000, crypto_spot: 500_000, crypto_futures: 500_000,
   });
   assert.equal(enforced.weeklyLossLimitPercent, 4);
   assert.deepEqual(enforced.riskPerTradePercent, current.riskPerTradePercent);

@@ -227,6 +227,15 @@ export class TradeAutomationService {
         warnings: ['RISK_REDUCING_EXIT_MARKET_INTELLIGENCE_ENTRY_GATE_SKIPPED'],
       };
     }
+    // 실행 평면 규칙 전용(2026-12-23): 자동매매는 AI 시장 인텔리전스·13인 판단을 거치지 않는다.
+    // 자동 진입 판정은 규칙(가격계획·실증 우위 게이트·위험 한도)으로만 하고, AI 의견은 연구에만 쓴다.
+    if ((input as { executionMode?: string }).executionMode === 'automatic') {
+      return {
+        allowed: true,
+        blockCode: null,
+        warnings: ['EXECUTION_RULES_ONLY_AI_INTELLIGENCE_GATE_DISABLED'],
+      };
+    }
     // 오너 검증 주문(1회·상한·코인 한정)만 인텔리전스 증거 게이트를 건너뛴다.
     // 증거를 조작하는 대신, 서버 env 로 명시 허용한 동안만 통과하며 그 외 규칙
     // (주문상한·중복·긴급정지·자격증명·capability)은 모두 그대로 적용된다.

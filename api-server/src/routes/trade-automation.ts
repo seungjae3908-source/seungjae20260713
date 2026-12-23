@@ -9,6 +9,7 @@ import { readFile } from 'node:fs/promises';
 import { tripKillSwitchForRiskFailure } from '../services/trade-kill-switch.service';
 import { CRYPTO_LIVE_ARM_HARD_CAP_KRW, CRYPTO_LIVE_ARM_MARKETS, CRYPTO_LIVE_ARM_MAX_TTL_MINUTES, normalizeCryptoLiveArm } from '../services/crypto-live-arm.service';
 import { automaticLiveExecutionEnabled, liveExecutionEnabled, TradeAutomationService } from '../services/trade-automation.service';
+import { syncFuturesWebGridCapitalFromPolicy } from '../services/futures-web-grid-capital-sync.service';
 import { TradeCancelReconciliationService } from '../services/trade-cancel-reconciliation.service';
 import { TradeExecutionService } from '../services/trade-execution.service';
 import { liveTradingHoldings, paperTradingHoldings } from '../services/trading-holdings-readonly.service';
@@ -255,8 +256,14 @@ const autoRunLiveResolver: AutoRunLiveResolver = (assetClass, exchange) => liveB
   && automaticLiveMarketScope().includes(AUTO_RUN_SCOPE_KEY[assetClass]);
 registerAutoRunLiveResolver(autoRunLiveResolver);
 
-async function autoRunStatus(repository: TradingRepository, userId: string, policy: TradingPolicy, globalStopped: boolean) {
-  const [{ control, storageReady }, audit] = await Promise.all([
+async function autoRunStatus(
+  repository: TradingRepository,
+  userId: string,
+  policy: TradingPolicy,
+  globalStopped: boolean,
+  preloaded?: Promise<[{ control: any; storageReady: boolean }, Awaited<ReturnType<typeof readAutoRunAudit>>]>,
+) {
+  const [{ control, storageReady }, audit] = preloaded ? await preloaded : await Promise.all([
     readAutoRunControl(repository, userId),
     readAutoRunAudit(repository, userId, 5),
   ]);
@@ -1536,18 +1543,18 @@ router.get('/policy-limits', async (req: AuthenticatedRequest, res) => {
  * 같은 회원의 동시 요청은 한 번의 계산 결과를 공유하고 5초 동안 재사용한다.
  * 읽기 전용·주문 없음 계약(actualOrderSubmittedByStatusRequest=false)은 그대로다.
  */
-const TRADE_AUTOMATION_STATUS_CACHE_TTL_MS = 5_000;
+const TRADE_AUTOMATION_STATUS_CACHE_TTL_MS = 15_000;
 /**
  * 상태 계산이 이 시간을 넘기면 화면에 '읽지 못했습니다'를 즉시 돌려준다. 계산이 늦는다고
  * 브라우저가 수십 초를 기다리면 대표가 '작동' 버튼에서 아무 반응을 못 본다(실측 12/13 45초).
  * 늦게 끝난 계산 결과는 버린다(이미 답을 보냈다).
  */
-const TRADE_AUTOMATION_STATUS_DEADLINE_MS = 9_000;
+const TRADE_AUTOMATION_STATUS_DEADLINE_MS = 20_000;
 /**
  * 계산이 오래 걸려도 화면을 세우지 않도록, 만료된 스냅샷은 이 시간까지 즉시 재사용한다.
  * 새 계산은 백그라운드에서 돌고, 자동매매 설정·연결을 바꾸는 쓰기 요청이 오면 캐시를 버린다.
  */
-const TRADE_AUTOMATION_STATUS_STALE_SERVE_MS = 30_000;
+const TRADE_AUTOMATION_STATUS_STALE_SERVE_MS = 180_000;
 const TRADE_AUTOMATION_STATUS_TIMEOUT_PAYLOAD: Record<string, unknown> = {
   ok: false,
   status: 'UNAVAILABLE',
@@ -1568,6 +1575,13 @@ const tradeAutomationStatusCache = new Map<string, StatusCacheEntry>();
 async function buildTradeAutomationStatus(req: AuthenticatedRequest, res: any) {
   try {
     const { userId, repository } = context(req);
+    // 작동 상태(control·audit)는 정책이 필요 없으므로 나머지 읽기와 동시에 출발시킨다.
+    // 순서대로 기다리면 Supabase 읽기 왕복이 두 번 붙어 9초 마감을 넘겼다(실측 12/21).
+    const autoRunPreloaded = Promise.all([
+      readAutoRunControl(repository, userId),
+      readAutoRunAudit(repository, userId, 5),
+    ]) as Promise<[{ control: any; storageReady: boolean }, any]>;
+    autoRunPreloaded.catch(() => undefined);
     const [policy, connections, orders, plans, persistentGlobalStop] = await Promise.all([
       repository.getPolicy(userId), repository.getConnections(userId), repository.listOrders(userId),
       repository.listPlans(userId), repository.getGlobalEmergencyStop(),
@@ -1703,7 +1717,7 @@ async function buildTradeAutomationStatus(req: AuthenticatedRequest, res: any) {
       lastOrderByMarket,
       marketActivityByMarket,
       automaticPaperWalletBootstrap: automaticPaperWalletBootstrapReadiness(orders, plans),
-      autoRun: await autoRunStatus(repository, userId, policy, persistentGlobalStop || environmentGlobalStop),
+      autoRun: await autoRunStatus(repository, userId, policy, persistentGlobalStop || environmentGlobalStop, autoRunPreloaded),
       actualOrderSubmittedByStatusRequest: false,
     });
   } catch (error) {
@@ -1789,16 +1803,31 @@ function serveTradeAutomationStatus(req: AuthenticatedRequest, res: any) {
     void computeTradeAutomationStatus(req, userId);
     return res.json({ ...hit.body, servedFromCache: true, statusAgeMs: age });
   }
+  // 계산이 실패·마감 초과해도 직전 정상 상태가 있으면 그걸 돌려준다(작동 버튼이
+  // '상태 확인 불가'로 막히지 않게). 응답에 오래된 스냅샷임을 표시한다.
+  const respond = (body: Record<string, unknown> | null) => {
+    if (body) return res.json(body);
+    const latest = tradeAutomationStatusCache.get(userId);
+    if (latest?.body) {
+      return res.json({
+        ...latest.body,
+        servedFromCache: true,
+        statusAgeMs: latest.at ? Date.now() - latest.at : null,
+        staleAfterTimeout: true,
+      });
+    }
+    return res.json(TRADE_AUTOMATION_STATUS_TIMEOUT_PAYLOAD);
+  };
   const pending = hit?.inFlight ?? null;
   if (pending && !hit?.body) {
     // 첫 계산: 동시에 들어온 요청은 같은 계산을 기다린다. 실패/초과하면 같은 실패 payload 로 답한다.
     return pending
-      .then((body) => res.json(body ?? TRADE_AUTOMATION_STATUS_TIMEOUT_PAYLOAD))
-      .catch(() => res.json(TRADE_AUTOMATION_STATUS_TIMEOUT_PAYLOAD));
+      .then(respond)
+      .catch(() => respond(null));
   }
   return computeTradeAutomationStatus(req, userId)
-    .then((body) => res.json(body ?? TRADE_AUTOMATION_STATUS_TIMEOUT_PAYLOAD))
-    .catch(() => res.json(TRADE_AUTOMATION_STATUS_TIMEOUT_PAYLOAD));
+    .then(respond)
+    .catch(() => respond(null));
 }
 
 router.get('/status', (req: AuthenticatedRequest, res) => serveTradeAutomationStatus(req, res));
@@ -2041,7 +2070,9 @@ router.put('/policy', async (req: AuthenticatedRequest, res) => {
       candidate.exchangeEnabled = { bitget: false, upbit: false, kiwoom: false, toss: false };
       candidate.enabledAssets = { bitget: [], upbit: [], kiwoom: [], toss: [] };
     }
-    const enforced = enforceMemberTradingPolicy(candidate, current);
+    const enforced = enforceMemberTradingPolicy(candidate, current, {
+      admin: Boolean(req.member && hasCapability(req.member, 'canManageMembers')),
+    });
     // 1회/종목당 한도는 대표님이 입력한 총자금에 따라 운영된다(2026-12-13 결정).
     // - 종목당 5%(최소 1만원), 1회 10%(최소 1만원)
     // - 역할 기본 상한(회원 50만원·관리자 100만원)과 절대 상한은 그대로 지킨다.
@@ -2071,6 +2102,9 @@ router.put('/policy', async (req: AuthenticatedRequest, res) => {
       )),
     };
     await repository.savePolicy(userId, policy);
+    // 코인선물 투입자본(설정금액)·배율·익절/손절이 바뀌면 거미줄 엔진 설정을 서버에서 즉시 동기화한다.
+    // (클라이언트가 /api/grid-auto-trade/capital 을 따로 호출하지 않는 저장 경로에서도 반영 보장)
+    await syncFuturesWebGridCapitalFromPolicy(policy).catch(() => null);
     await recordAutoRunPolicyToggle(repository, userId, { before: current, after: policy, isLive: autoRunLiveResolver });
     return res.json({
       ok: true, policy, defaultOff: !policy.automaticEnabled,
@@ -2890,6 +2924,57 @@ async function computeActivePositions(userId: string, repository: TradingReposit
     throw error;
   }
 }
+
+/**
+ * 차트 마커: 로그인 회원의 "실거래 자동매매" 체결만 돌려준다.
+ * - accountMode==='live' && executionMode==='automatic' 인 체결만 포함(모의·수동 제외).
+ * - 진입/청산 구분, 평단(averageFillPrice), 수량, 레버리지를 담는다.
+ * - 읽기 전용이며 주문·취소를 만들지 않는다.
+ */
+router.get('/chart-trades', async (req: AuthenticatedRequest, res) => {
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  try {
+    const { userId, repository } = context(req);
+    const requested = Number.parseInt(String(req.query.limit ?? '100'), 10);
+    const limit = Math.min(200, Math.max(1, Number.isFinite(requested) ? requested : 100));
+    const [plans, orders] = await Promise.all([
+      repository.listPlans(userId).catch(() => []),
+      repository.listOrders(userId).catch(() => []),
+    ]);
+    const planById = new Map((plans as any[]).map((plan) => [plan.id, plan]));
+    const trades: Array<{
+      id: string; at: string; symbol: string; action: 'entry' | 'exit';
+      side: 'long' | 'short' | null; price: number; quantity: number; leverage: number | null;
+    }> = [];
+    for (const order of orders as any[]) {
+      const plan = planById.get(order.planId);
+      if (!plan) continue;
+      if (plan.accountMode !== 'live' || plan.executionMode !== 'automatic') continue;
+      if (!['FILLED', 'PARTIALLY_FILLED', 'CANCELED', 'CANCELLED', 'EXPIRED'].includes(String(order.state))) continue;
+      const filled = Number(order.filledQuantity);
+      const price = Number(order.averageFillPrice);
+      if (!Number.isFinite(filled) || filled <= 1e-12) continue;
+      if (!Number.isFinite(price) || price <= 0) continue;
+      const rawSide = String(plan.side ?? '').toLowerCase();
+      const reduceOnly = plan.reduceOnly === true;
+      trades.push({
+        id: String(order.id),
+        at: String(order.updatedAt ?? order.createdAt ?? new Date().toISOString()),
+        symbol: String(plan.symbol ?? '').toUpperCase(),
+        action: reduceOnly ? 'exit' : 'entry',
+        side: reduceOnly ? null : (rawSide === 'long' || rawSide === 'buy' ? 'long' : 'short'),
+        price,
+        quantity: filled,
+        leverage: Number.isInteger(plan.leverage) ? plan.leverage : null,
+      });
+    }
+    trades.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+    return res.json({
+      ok: true, readOnly: true, orderSubmitted: false, cancelRequests: 0,
+      count: trades.length, trades: trades.slice(-limit),
+    });
+  } catch (error) { return errorResponse(res, error); }
+});
 
 router.get('/active-positions', async (req: AuthenticatedRequest, res) => {
   res.setHeader('Cache-Control', 'no-store, max-age=0');

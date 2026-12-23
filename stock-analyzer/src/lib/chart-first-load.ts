@@ -15,6 +15,8 @@ export const MTF_STAGGER_MS: Record<string, number> = {
   '1H': 600,
   '4H': 750,
   '1D': 900,
+  '1W': 1050,
+  '1M': 1200,
 };
 
 export function mtfStaggerDelayMs(timeframe: string): number {

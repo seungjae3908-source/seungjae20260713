@@ -13,7 +13,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { authorizedFetch } from '@/lib/auth-fetch';
 import { DEPARTMENTS, PIXEL, PIXEL_MONO, PIXEL_SANS, toneColour, type RoomId } from '@/lib/pixel-floor';
 import { SPRITE_ACCENT, type SpriteKey } from './sprites';
-import { loadDept, clearDeptCache, type DeptPick, type DeptState } from './departments-board';
+import { loadDept, clearDeptCache, cleanRuleText, type DeptPick, type DeptState } from './departments-board';
 import { ResearchOffice } from './research-office';
 
 const REFRESH_MS = 45_000;
@@ -47,9 +47,25 @@ const COMMITTEE_DECISION_COPY: Record<string, string> = {
   BLOCK: '차단',
 };
 
-function CommitteeDebatePanel() {
+const COMMITTEE_DECISION_SHORT: Record<string, string> = {
+  CONSENSUS_SUPPORT: '합의 지지',
+  CONTESTED: '대립',
+  DISSENT: '반대 우세',
+  BLOCK: '차단',
+};
+
+function committeeStamp(value: string | undefined): string {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+export function CommitteeDebatePanel() {
   const [entries, setEntries] = useState<CommitteeEntry[]>([]);
   const [failed, setFailed] = useState(false);
+  const [pickedId, setPickedId] = useState<string | null>(null);
 
   useEffect(() => {
     let stopped = false;
@@ -70,34 +86,72 @@ function CommitteeDebatePanel() {
     return () => { stopped = true; window.clearInterval(timer); };
   }, []);
 
-  const latest = entries[0] ?? null;
+  // 최신 스캔은 대개 '차단'된 후보(예: ACTUSDT · 합의 9%)다. 최근 창에 합의 지지 후보가 있으면
+  // 그것을 먼저 보여주고, 다른 후보는 눌러서 볼 수 있게 둔다.
+  const consensus = entries.find((entry) => entry.committee?.decision === 'CONSENSUS_SUPPORT') ?? null;
+  const latest = (pickedId ? entries.find((entry) => entry.id === pickedId) : null) ?? consensus ?? entries[0] ?? null;
   const committee = latest?.committee ?? null;
+  const supportCount = entries.filter((entry) => entry.committee?.decision === 'CONSENSUS_SUPPORT').length;
+  const blockCount = entries.filter((entry) => entry.committee?.decision === 'BLOCK').length;
+  const opinions = (committee?.opinions ?? []).map((item) => ({ ...item, clean: cleanRuleText(item.claim, 140) }));
+  const notApplicable = opinions.filter((item) => item.stance === 'NEUTRAL' && item.clean.includes('해당 없음'));
+  const activeOpinions = opinions.filter((item) => !notApplicable.includes(item));
+  const rebuttals = committee?.rebuttals ?? [];
+  const acceptedCount = rebuttals.filter((item) => item.accepted).length;
+  const chairNote = cleanRuleText(committee?.chairNote, 160);
 
   return (
     <section
       data-testid="agent-committee-panel"
       style={{ border: `1px solid ${PIXEL.line}`, background: PIXEL.panel, boxShadow: `0 2px 0 0 ${PIXEL.lineSoft}`, minWidth: 0 }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '8px 12px', borderBottom: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '3px 6px', borderBottom: `1px solid ${PIXEL.line}`, background: PIXEL.panel }}>
         <span aria-hidden style={{ width: 8, height: 8, background: PIXEL.gold, flexShrink: 0 }} />
         <span style={{ fontFamily: PIXEL_SANS, fontSize: 13.5, color: PIXEL.text }}>13인 연구위원회 토론</span>
         <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
-          의견 제출 → 상호 반박 → 합의 판정 · 최신 스캐너 후보 기준
+          의견 제출 → 상호 반박 → 합의 판정 · 최근 스캔 {entries.length}건
         </span>
       </div>
-      <div style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ padding: '2px 4px', display: 'flex', flexDirection: 'column', gap: 2 }}>
         {!latest || !committee ? (
           <p style={{ margin: 0, fontSize: 11, color: PIXEL.textMuted, lineHeight: 1.5 }}>
             {failed ? '위원회 기록을 불러오지 못했습니다. 잠시 후 다시 시도합니다.' : '아직 위원회 기록이 없습니다. 스캔이 실행되면 13개 에이전트 의견이 이곳에 쌓입니다.'}
           </p>
         ) : (
           <>
+            {entries.length > 1 ? (
+              <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }} data-testid="agent-committee-picker">
+                {entries.slice(0, 8).map((entry) => {
+                  const decision = entry.committee?.decision ?? '';
+                  const activeEntry = entry.id === latest.id;
+                  const colour = decision === 'CONSENSUS_SUPPORT' ? PIXEL.green : decision === 'BLOCK' ? PIXEL.textMuted : PIXEL.gold;
+                  return (
+                    <button
+                      key={entry.id ?? `${entry.symbol}-${entry.at}`}
+                      type="button"
+                      onClick={() => setPickedId(entry.id ?? null)}
+                      style={{
+                        fontFamily: PIXEL_MONO, fontSize: 9.5, lineHeight: 1.5, padding: '1px 6px', cursor: 'pointer',
+                        border: `1px solid ${activeEntry ? colour : PIXEL.lineSoft}`,
+                        background: activeEntry ? PIXEL.panelAlt : 'transparent',
+                        color: activeEntry ? PIXEL.text : PIXEL.textMuted,
+                      }}
+                    >
+                      {entry.symbol} {COMMITTEE_DECISION_SHORT[decision] ?? '미확인'}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <span style={{ fontFamily: PIXEL_SANS, fontSize: 12.5, fontWeight: 700, color: PIXEL.text }}>
                 {latest.name && latest.name !== latest.symbol ? `${latest.name} · ${latest.symbol}` : latest.symbol}
               </span>
               <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
                 {latest.lane} · {latest.timeframe} · {latest.direction}
+              </span>
+              <span style={{ fontFamily: PIXEL_MONO, fontSize: 9.5, color: PIXEL.textMuted }}>
+                {committeeStamp(latest.at)}
               </span>
               <span
                 style={{
@@ -110,33 +164,44 @@ function CommitteeDebatePanel() {
               </span>
             </div>
             <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10.5, color: PIXEL.text }}>
-              찬성 {committee.support ?? 0} · 반대 {committee.oppose ?? 0} · 중립 {committee.neutral ?? 0} — {committee.chairNote ?? ''}
+              찬성 {committee.support ?? 0} · 반대 {committee.oppose ?? 0} · 중립 {committee.neutral ?? 0} — {chairNote}
             </p>
-            <div data-testid="agent-committee-opinions" style={{ display: 'grid', gap: 4 }}>
-              {(committee.opinions ?? []).map((item) => {
+            <div data-testid="agent-committee-opinions" style={{ display: 'grid', gap: 0 }}>
+              {activeOpinions.map((item) => {
                 const tone = item.stance === 'SUPPORT' ? PIXEL.green : item.stance === 'OPPOSE' ? PIXEL.red : PIXEL.textMuted;
                 return (
                   <div key={item.agentId} style={{ display: 'flex', gap: 6, flexWrap: 'wrap', fontFamily: PIXEL_MONO, fontSize: 10, lineHeight: 1.5, color: PIXEL.text }}>
                     <span style={{ color: tone, minWidth: 30 }}>{item.stance === 'SUPPORT' ? '찬성' : item.stance === 'OPPOSE' ? '반대' : '중립'}</span>
                     <span style={{ color: PIXEL.text, minWidth: 110 }}>{item.name}</span>
-                    <span style={{ color: PIXEL.textMuted, flex: 1, minWidth: 160 }}>{item.claim}</span>
+                    <span style={{ color: PIXEL.textMuted, flex: 1, minWidth: 160 }}>{item.clean}</span>
                   </div>
                 );
               })}
+              {notApplicable.length ? (
+                <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 9.5, color: PIXEL.textMuted, lineHeight: 1.5 }}>
+                  해당 없음 — {notApplicable.map((item) => (item.name ?? '').replace(/ 에이전트$/u, '')).join(' · ')} (이 시장 후보가 아님)
+                </p>
+              ) : null}
             </div>
-            {(committee.rebuttals ?? []).length ? (
-              <div data-testid="agent-committee-rebuttals" style={{ display: 'grid', gap: 3 }}>
-                <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>상호 반박</p>
-                {(committee.rebuttals ?? []).map((item, index) => (
-                  <p key={`${item.fromName}-${item.toName}-${index}`} style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10, lineHeight: 1.5, color: PIXEL.textMuted }}>
-                    <span style={{ color: item.accepted ? PIXEL.gold : PIXEL.textMuted }}>{item.accepted ? '수용' : '기각'}</span>
-                    {' · '}{item.fromName} → {item.toName}: {item.text}
-                  </p>
-                ))}
+            {rebuttals.length ? (
+              <div data-testid="agent-committee-rebuttals" style={{ display: 'grid', gap: 2 }}>
+                <details>
+                  <summary style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted, cursor: 'pointer' }}>
+                    상호 반박 {rebuttals.length}건 · 수용 {acceptedCount} · 기각 {rebuttals.length - acceptedCount} (눌러서 펼치기)
+                  </summary>
+                  <div style={{ display: 'grid', gap: 2, marginTop: 2 }}>
+                    {rebuttals.map((item, index) => (
+                      <p key={`${item.fromName}-${item.toName}-${index}`} style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10, lineHeight: 1.5, color: PIXEL.textMuted }}>
+                        <span style={{ color: item.accepted ? PIXEL.gold : PIXEL.textMuted }}>{item.accepted ? '수용' : '기각'}</span>
+                        {' · '}{item.fromName} → {item.toName}: {cleanRuleText(item.text, 160)}
+                      </p>
+                    ))}
+                  </div>
+                </details>
               </div>
             ) : null}
             <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 9.5, color: PIXEL.textMuted }}>
-              규칙 기반 의견이며 주문 지시·수익 보장이 아닙니다. 최근 기록 {entries.length}건.
+              규칙 기반 의견이며 주문 지시·수익 보장이 아닙니다. 최근 판정 {entries.length}건 — 합의 지지 {supportCount} · 차단 {blockCount}.
             </p>
           </>
         )}
@@ -161,45 +226,21 @@ export function AgentBoard() {
     setStates((current) => ({ ...current, [id]: next }));
   }, []);
 
-  // 첫 1회: 선택된 에이전트를 첫 묶음에 넣고 3개씩 나눠 채운다.
-  // - 선택을 먼저 기다리지 않는다(첫 화면이 1개 응답에 막히지 않게).
-  // - 3개씩인 이유: 공급자 경합을 막으면서 2개씩 300ms 간격(기존 13~20초)보다 훨씬 빠르다.
-  // - 같은 경로(시장 요약·거래대금 상위 등)는 readJson 이 동시요청 병합·20초 캐시로 한 번만 부른다.
-  // - 각 칸은 응답이 오는 대로 바로 채운다(묶음 전체를 기다리지 않는다).
+  // 첫 1회: 14개 에이전트를 조금씩 시차를 두고 모두 동시에 조회한다.
+  // 예전에는 3개씩 묶어 '묶음 전체가 끝나야' 다음 묶음을 시작해서, 한 부서의 공급자가 늦으면
+  // 나머지 11개가 그동안 '조회 중'으로 멈춰 있었다(2026-12-22 실측). 이제 각 칸은 자기 응답이 오는 즉시 채워진다.
+  // 같은 경로(시장 요약·거래대금 상위 등)는 readJson 이 동시요청 병합·20초 캐시로 한 번만 부른다.
   useEffect(() => {
     const controller = new AbortController();
     void (async () => {
       const ordered: RoomId[] = [selected, ...DEPARTMENTS.map((dept) => dept.id).filter((id) => id !== selected)];
-      const failed: RoomId[] = [];
-      for (let index = 0; index < ordered.length; index += 3) {
-        if (index > 0) await new Promise((resolve) => { window.setTimeout(resolve, 120); });
+      await Promise.all(ordered.map(async (id, index) => {
+        if (index > 0) await new Promise((resolve) => { window.setTimeout(resolve, Math.min(index, 6) * 150); });
         if (controller.signal.aborted) return;
-        const chunk = ordered.slice(index, index + 3);
-        await Promise.all(chunk.map(async (id) => {
-          const state = await loadDept(id, controller.signal);
-          if (controller.signal.aborted) return;
-          if ((state.status ?? '') === '확인 불가') {
-            failed.push(id);
-            return;
-          }
-          setStates((current) => ({ ...current, [id]: state }));
-        }));
+        const state = await loadDept(id, controller.signal);
         if (controller.signal.aborted) return;
-        if (index === 0) {
-          setLoading(false);
-          setRefreshedAt(new Date().toISOString());
-        }
-      }
-      // 첫 호출은 공급자 캐시가 비어 실패가 잦다. 실패한 것만 한 번 더, 함께 시도한다.
-      if (failed.length && !controller.signal.aborted) {
-        await new Promise((resolve) => { window.setTimeout(resolve, 1_200); });
-        if (controller.signal.aborted) return;
-        await Promise.all(failed.map(async (id) => {
-          const retry = await loadDept(id, controller.signal);
-          if (controller.signal.aborted) return;
-          setStates((current) => ({ ...current, [id]: retry }));
-        }));
-      }
+        setStates((current) => ({ ...current, [id]: state }));
+      }));
       if (controller.signal.aborted) return;
       setLoading(false);
       setBatchDone(true);
@@ -258,15 +299,13 @@ export function AgentBoard() {
   async function reloadAll() {
     const controller = new AbortController();
     clearDeptCache();
-    for (let index = 0; index < DEPARTMENTS.length; index += 3) {
+    await Promise.all(DEPARTMENTS.map(async (item, index) => {
+      if (index > 0) await new Promise((resolve) => { window.setTimeout(resolve, Math.min(index, 6) * 150); });
       if (controller.signal.aborted) return;
-      const chunk = DEPARTMENTS.slice(index, index + 3);
-      await Promise.all(chunk.map(async (item) => {
-        const next = await loadDept(item.id, controller.signal);
-        if (controller.signal.aborted) return;
-        setStates((current) => ({ ...current, [item.id]: next }));
-      }));
-    }
+      const next = await loadDept(item.id, controller.signal);
+      if (controller.signal.aborted) return;
+      setStates((current) => ({ ...current, [item.id]: next }));
+    }));
     if (controller.signal.aborted) return;
     setBatchDone(true);
     setRefreshedAt(new Date().toISOString());
@@ -315,7 +354,7 @@ export function AgentBoard() {
           <button
             type="button"
             onClick={() => void reloadAll()}
-            style={{ marginLeft: 'auto', fontFamily: PIXEL_SANS, fontSize: 11, padding: '3px 10px', border: `1px solid ${PIXEL.gold}`, background: PIXEL.shell, color: PIXEL.text, cursor: 'pointer' }}
+            style={{ marginLeft: 'auto', fontFamily: PIXEL_SANS, fontSize: 12, padding: '4px 10px', border: `1px solid ${PIXEL.gold}`, background: PIXEL.shell, color: PIXEL.text, cursor: 'pointer' }}
           >
             전체 다시 조회
           </button>
@@ -329,7 +368,7 @@ export function AgentBoard() {
         <div
           style={{
             display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap',
-            padding: '8px 12px', borderBottom: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt,
+            padding: '3px 6px', borderBottom: `1px solid ${PIXEL.line}`, background: PIXEL.panel,
           }}
         >
           <span aria-hidden style={{ width: 8, height: 8, background: accent, flexShrink: 0 }} />
@@ -347,7 +386,7 @@ export function AgentBoard() {
           </span>
         </div>
 
-        <div style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div style={{ padding: '2px 4px', display: 'flex', flexDirection: 'column', gap: 2 }}>
           <p style={{ margin: 0, fontSize: 11.5, color: PIXEL.textMuted, lineHeight: 1.5 }}>{dept.agentLine}</p>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }} data-testid="agent-board-skills">
@@ -386,7 +425,7 @@ export function AgentBoard() {
               <div
                 key={`${metric.label}-${index}`}
                 data-testid={`agent-metric-${index}`}
-                style={{ border: `1px solid ${PIXEL.lineSoft}`, background: PIXEL.panelAlt, padding: '6px 8px', minWidth: 0 }}
+                style={{ border: `1px solid ${PIXEL.line}`, background: PIXEL.panel, padding: '3px 4px', minWidth: 0 }}
               >
                 <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 9.5, color: PIXEL.textMuted }}>{metric.label}</p>
                 <p
@@ -403,7 +442,7 @@ export function AgentBoard() {
           </div>
 
           {(state?.picks ?? []).length ? (
-            <div data-testid="agent-picks" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div data-testid="agent-picks" style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
               <p style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
                 오늘 매수 근거 상위 — 누르면 이유와 차트로 이동
               </p>
@@ -418,7 +457,7 @@ export function AgentBoard() {
                     onClick={() => setPickDetail({ pick: item, deptLabel: dept.label })}
                     style={{
                       display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left',
-                      padding: '7px 9px', border: `1px solid ${PIXEL.line}`, background: PIXEL.panelAlt,
+                      padding: '3px 6px', border: `1px solid ${PIXEL.line}`, background: PIXEL.panel,
                       color: PIXEL.text, cursor: 'pointer', fontFamily: PIXEL_SANS, minWidth: 0,
                     }}
                   >
@@ -448,7 +487,7 @@ export function AgentBoard() {
           ) : null}
 
           {(state?.details ?? []).length ? (
-            <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 2 }}>
               {(state?.details ?? []).slice(0, 5).map((line, index) => (
                 <li
                   key={`${line.label}-${index}`}
@@ -479,11 +518,10 @@ export function AgentBoard() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', borderTop: `1px solid ${PIXEL.lineSoft}`, paddingTop: 8 }}>
             <span style={{ fontFamily: PIXEL_MONO, fontSize: 10, color: PIXEL.textMuted }}>
               {state?.asOf
-                ? `기준 ${state.asOf}`
+                ? `데이터 기준 ${state.asOf}`
                 : refreshedAt
-                  ? `${new Date(refreshedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })} 조회 기준`
+                  ? `${new Date(refreshedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })} 조회`
                   : '조회 중'}
-              {refreshedAt ? ` · ${new Date(refreshedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })} 조회` : ''}
             </span>
             <button
               type="button"
