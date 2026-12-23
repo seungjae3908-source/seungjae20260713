@@ -11167,9 +11167,10 @@ function createAuthoritativePaperEvidenceSourceWiring({
     async scanBatchForMarket({ market, signal }) {
       if (market !== "CRYPTO_FUTURES") throw new Error("AUTHORITATIVE_SCANNER_MARKET_NOT_OWNED");
       const outerSignal = abortSignal2(signal);
+      let lastUniverse = { totalCount: 0 };
       return async function scanBatch({ market: selectedMarket, cursor }) {
         if (selectedMarket !== "CRYPTO_FUTURES") throw new Error("AUTHORITATIVE_SCANNER_MARKET_MISMATCH");
-        const scanned = await dependencies.scan({
+        const request = {
           memberId: "forward-observer-public-only",
           market: "futures",
           strategyMode: "swing",
@@ -11178,9 +11179,65 @@ function createAuthoritativePaperEvidenceSourceWiring({
           cursor,
           batchSize: FUTURES_LANE.batchSize,
           signal: outerSignal
-        });
+        };
+        let scanned = null;
+        let pageFailures = 0;
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          try {
+            scanned = await dependencies.scan(request);
+            break;
+          } catch (error) {
+            pageFailures += 1;
+            if (outerSignal?.aborted) throw error;
+            if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 400));
+          }
+        }
+        if (scanned == null) {
+          const nextCursor = cursor + FUTURES_LANE.batchSize;
+          const skipped = normalizeRankedScannerResponse({
+            market: "futures",
+            cards: [],
+            alerts: [],
+            failures: [{
+              symbol: "*",
+              reason: "provider_error",
+              message: "SCANNER_PAGE_RETRY_EXHAUSTED_CONTINUED"
+            }],
+            execution: {
+              requestedCount: FUTURES_LANE.batchSize,
+              startedCount: 0,
+              completedCount: 0,
+              providerErrorCount: FUTURES_LANE.batchSize,
+              partial: true,
+              timedOut: false,
+              cancelled: false
+            },
+            universe: {
+              totalCount: lastUniverse.totalCount,
+              cursor,
+              nextCursor,
+              ...lastUniverse.source ? { source: lastUniverse.source } : {},
+              partial: true,
+              stale: false
+            },
+            dataState: "partial",
+            message: "페이지 조회 실패로 건너뛰고 다음 페이지를 계속 평가합니다.",
+            generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+            orderSubmitted: false,
+            exchangeRequestSent: false
+          }, normalizedSha, dependencies);
+          return skipped;
+        }
+        const totalCount = Number(scanned?.universe?.totalCount);
+        if (Number.isFinite(totalCount) && totalCount > 0) {
+          lastUniverse = {
+            totalCount,
+            ...typeof scanned?.universe?.source === "string" ? { source: scanned.universe.source } : {}
+          };
+        }
         const aligned = await dependencies.align("futures", scanned, outerSignal);
-        return normalizeRankedScannerResponse(aligned, normalizedSha, dependencies);
+        const normalized = normalizeRankedScannerResponse(aligned, normalizedSha, dependencies);
+        return pageFailures > 0 ? { ...normalized, execution: { ...normalized.execution, partial: true } } : normalized;
       };
     },
     paperCandidateForCard({ card, market }) {
