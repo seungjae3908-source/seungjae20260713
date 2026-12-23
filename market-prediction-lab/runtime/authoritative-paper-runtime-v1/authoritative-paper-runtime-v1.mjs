@@ -1740,7 +1740,7 @@ function createScannerCryptoFuturesPaperAdmissionEvidenceProducer({
         false
       ));
     }
-    const nowMs = now();
+    let nowMs = now();
     if (!finite5(nowMs) || nowMs <= 0) return blocked3(["P0_C9_EVIDENCE_CLOCK_INVALID"], null, unknownGateObservability(
       ["P0_C9_EVIDENCE_CLOCK_INVALID"],
       null,
@@ -1764,6 +1764,17 @@ function createScannerCryptoFuturesPaperAdmissionEvidenceProducer({
       const publicEvidence = await readAuthoritativeSource(sources, "publicEvidence", context);
       const executionObservation = await readAuthoritativeSource(sources, "executionObservation", context);
       const supplementalCostEvidence = await readAuthoritativeSource(sources, "supplementalCostEvidence", context);
+      nowMs = now();
+      if (!finite5(nowMs) || nowMs <= 0) {
+        return blocked3(["P0_C9_EVIDENCE_CLOCK_INVALID"], null, unknownGateObservability(
+          ["P0_C9_EVIDENCE_CLOCK_INVALID"],
+          null,
+          id,
+          "EVIDENCE_SOURCE",
+          "UNKNOWN",
+          false
+        ));
+      }
       const missingSourceCodes = authoritativeMissingSourceCodes({
         paperCandidate,
         learningSnapshot,
