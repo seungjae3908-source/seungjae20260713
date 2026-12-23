@@ -13,8 +13,8 @@ const bundlePath = join(outputRoot, 'authoritative-paper-runtime-v1.mjs');
 const manifestPath = join(outputRoot, 'authoritative-paper-runtime-v1.manifest.json');
 
 const CANONICAL_PRODUCER_SOURCE_COMMIT_SHA = '3dae58f78d1118bc5b9f5b431adbfa50d63d4f5c';
-const CANONICAL_PRODUCER_SOURCE_GIT_BLOB_SHA = 'ceb41883f0d8b3a2c84abc9a9e248e5617f3e46e';
-const CANONICAL_PRODUCER_SOURCE_SHA256 = '1c4d17d1da4263892db41e2d30d16671f261a742c2281136faab54e64ab5e568';
+const CANONICAL_PRODUCER_SOURCE_GIT_BLOB_SHA = '2014cf481e9ad21c4476e29b0c6ba38071945485';
+const CANONICAL_PRODUCER_SOURCE_SHA256 = '5f6d572104f93bdc7a6a56b3482d9eb824f0df74a1c796ceda2967d11c54c735';
 const PRODUCER_SOURCE = 'src/services/scanner-crypto-futures-paper-admission-evidence-producer.service.ts';
 const ALLOWED_INPUTS = Object.freeze([
   '../market-intelligence-sidecar/src/execution-quality.mjs',

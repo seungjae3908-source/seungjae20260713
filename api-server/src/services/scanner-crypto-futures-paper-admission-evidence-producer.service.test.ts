@@ -129,7 +129,8 @@ test('P0-C9 delegates exact authoritative evidence and rechecks the final execut
   assert.equal(captured.nowMs, NOW);
   assert.equal(captured.maxEvidenceAgeMs, 45_000);
   assert.ok(parityCapture.slippageRate != null);
-  assert.ok(Math.abs(parityCapture.slippageRate - 0.0019) <= 1e-12);
+  // 스프레드(0.1%)는 레그당 0.05%만 반영되고 나머지 편도 비용 0.09%와 합쳐진다.
+  assert.ok(Math.abs(parityCapture.slippageRate - 0.0014) <= 1e-12);
 });
 
 test('P0-C9 freshness clock is captured after authoritative source reads so observedAtMs is never future', async () => {

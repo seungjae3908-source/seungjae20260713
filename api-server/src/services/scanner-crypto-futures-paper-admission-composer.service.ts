@@ -33,6 +33,19 @@ export const SCANNER_CRYPTO_FUTURES_PAPER_ADMISSION_COMPOSER_VERSION =
 
 const DEFAULT_MAX_EVIDENCE_AGE_MS = 30_000;
 
+/**
+ * 레그당 스프레드 비용 계수(2026-12-24 확정).
+ *
+ * `spreadPercent`는 (ask - bid) / mid 로 계산한 **호가 전체 스프레드**다.
+ * 실제 교차 비용은 진입 시 mid→ask(½스프레드), 청산 시 bid→mid(½스프레드)로
+ * 왕복 합계가 전체 스프레드 1배다. Risk Engine은 slippage 슬롯 비율을
+ * 진입·청산 두 레그에 각각 적용하므로((entry + target) * qty * slippageRate),
+ * 스프레드는 레그당 ½만 반영해야 왕복 스프레드 1배가 된다.
+ * 이 상수는 composer의 executionCostRate와 producer의 P0-C9 parity 재계산이
+ * 공유한다(두 경로가 어긋나면 P0_C9_RISK_COST_PARITY_MISMATCH로 차단된다).
+ */
+export const CRYPTO_FUTURES_PER_LEG_SPREAD_FACTOR = 0.5 as const;
+
 type FuturesPaperReadinessEvidence = Extract<PaperReadinessEvidence, { market: 'CRYPTO_FUTURES' }>;
 
 type LiquidityObservation = Readonly<{
@@ -329,7 +342,7 @@ export function composeScannerCryptoFuturesPaperAdmission(
   const supplemental = input.supplementalCostEvidence;
   const fundingCost = supplemental.funding as PercentCostEvidence;
   const executionCostRate = (
-    spread
+    spread * CRYPTO_FUTURES_PER_LEG_SPREAD_FACTOR
     + observation.slippage.valuePercent
     + supplemental.latency.valuePercent
     + supplemental.liquidityImpact.valuePercent
