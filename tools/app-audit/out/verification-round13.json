@@ -1,0 +1,117 @@
+{
+ "round": 13,
+ "task": "P3-WORK-POOL-TIMING-FLAKE",
+ "title": "bounded-work-pool 부하 의존 타이밍 플레이크 원인 규명·최소 수정",
+ "generatedAtIso": "2026-12-02T15:18:50.350003+00:00",
+ "reproduction": {
+  "harness": "tools/app-audit/out/repro-bounded-work-pool-flake.sh (2코어 + busy loop 3개, 테스트 2파일 반복)",
+  "before": {
+   "runs": 12,
+   "failedRuns": 11,
+   "failingTests": [
+    "bounded worker pool completes normal work without exceeding concurrency",
+    "fast provider work retains configured parallelism without capacity rejection",
+    "per-item timeout is explicit and aborts the timed-out worker signal",
+    "process-wide admission bounds repeated independent pools and drains late resolves",
+    "mixed cooperative and non-cooperative work preserves fast progress and eventual drain",
+    "a permanently hung provider remains observable while another provider domain stays available",
+    "market listing work collector preserves full results under bounded concurrency",
+    "caller abort is logically terminal while non-cooperative physical work remains observable",
+    "healthy optional context queues behind the cap instead of becoming a false partial",
+    "normal scan completes with bounded concurrency and separated diagnostics",
+    "some item timeouts return explicit partial data"
+   ],
+   "observed": "완료 15/18 (3건 timed_out), 컨텍스트 4건 거짓 unavailable, calls 2/6, 4!==6"
+  },
+  "after": {
+   "runs": 24,
+   "failedRuns": 0
+  }
+ },
+ "rootCause": {
+  "class": "테스트가 wall-clock 예산에 의존 + 호스트 CPU 경쟁",
+  "detail": [
+   "테스트가 provider 지연을 실제 setTimeout(2~12ms)으로 흉내 내고, 그 작업이 25~200ms 예산 안에 끝난다고 단정했다. 2코어 호스트에서 전체 스위트/운영 프로세스가 CPU를 점유하면 타이머 콜백이 수십~수백 ms 지연되어 풀이 정직하게 timed_out/partial을 보고하고, '타임아웃 없음' 단정이 깨졌다.",
+   "스캐너 선택 컨텍스트 테스트는 10ms 지연 3웨이브를 150ms 컨텍스트 데드라인 안에 끝낸다고 단정했고, 대기자 해제를 setImmediate(매크로태스크)로 미루면 호스트 정체 시 150ms 타이머가 먼저 발화해 4건이 거짓 unavailable이 되었다(calls 2/6).",
+   "admission 서킷 테스트는 100ms cooldown 만료를 wall-clock에 맡겨, 부하로 100ms가 지나면 서킷이 먼저 닫혀 CIRCUIT_OPEN 기대가 깨졌다.",
+   "제품 결함은 아니었다: 풀은 예산 초과를 timed_out/partial로 일관되게 보고했고, 물리/논리 잔여 작업·서킷 상태·용량 거부 카운터도 서로 어긋나지 않았다."
+  ],
+  "productDefectFound": "스캐너 선택 컨텍스트 데드라인이 주입 가능한 시계(dependencies.now)를 무시하고 Date.now()를 직접 사용해, 풀 본체(startedAt/remainingMs)와 다른 시계로 예산을 계산하고 있었다(테스트 결정성 저하의 실제 원인 중 하나)."
+ },
+ "fixes": [
+  {
+   "file": "api-server/src/services/bounded-scanner.service.ts",
+   "type": "product",
+   "change": "acquireOptionalContextSlot/loadOptionalContext가 dependencies.now를 받아 데드라인 계산·만료 판정에 사용(2곳 Date.now 제거). 기본값 Date.now라 런타임 동작 불변, 주입 시계 사용 시 일관성 확보."
+  },
+  {
+   "file": "api-server/src/lib/bounded-work-pool.test.ts",
+   "type": "test-determinism",
+   "change": "성공을 기대하는 구간의 모의 작업을 setTimeout(delay 2/5/8/12ms)에서 마이크로태스크 양보(yieldMicrotasks)로 교체. 취소 테스트는 5ms 타이머 대신 시작 직후 결정론적 abort. admission/서킷 테스트는 주입 시계(clock)를 풀과 컨트롤에 함께 주입."
+  },
+  {
+   "file": "api-server/src/services/bounded-scanner.service.test.ts",
+   "type": "test-determinism",
+   "change": "예산 판정 테스트 6건에 고정 시계 주입. 선택 컨텍스트 상한 테스트는 wait(10) 3웨이브 대신 2슬롯 결정론적 게이트(같은 마이크로태스크 구간에서 해제)로 교체."
+  }
+ ],
+ "invariantsPreserved": {
+  "assertionsChanged": 0,
+  "unchangedChecks": [
+   "fulfilledCount/rejectedCount/timedOutCount",
+   "maxConcurrency·observedMaximum(=설정 상한)",
+   "rejectedCapacityTotal 0",
+   "physicalOutstanding/lateSettledTotal",
+   "circuitState open/closed",
+   "contextUnavailableCount·partial",
+   "completedCount·cards",
+   "서킷 cooldown 유지"
+  ],
+  "note": "예산·동시성 임계값(itemTimeoutMs, deadlineMs, concurrency, cooldownMs)과 기대값은 하나도 낮추지 않았다. 실제 타이머로 검증해야 하는 timeout 항목(120ms 작업, 미해결 promise)은 그대로 실제 타이머를 사용한다."
+ },
+ "tests": {
+  "flakeHarness": "0/24 failed (수정 전 11/12 실패)",
+  "backendUnit": {
+   "run1": "2827/2827 PASS",
+   "run2": "2827/2827 PASS"
+  },
+  "backendTypecheck": "PASS (tsc -p tsconfig.json --noEmit)",
+  "frontendTypecheck": "PASS",
+  "frontendUnit": "397/397 PASS",
+  "frontendBuild": "PASS"
+ },
+ "protectedIntegrity": {
+  "head": "1c9124231",
+  "crontab": {
+   "lines": 42,
+   "sha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18"
+  },
+  "btcGridDaemonPid": 4022323,
+  "btcGridDaemonAlive": true,
+  "cryptoFutures15mFundingV2Sha256Prefix": "923103039780502db694",
+  "derivativesSuiteResultSha256Prefix": "c63bc2256862474e7eb6",
+  "protectedManifestSha256Prefix": "de7a7335cbdc9f373cab",
+  "stage2Sha256Sums": "42/42 OK",
+  "pm2Online": 26,
+  "healthz8080": 200,
+  "deploy": false,
+  "pm2Restart": false,
+  "merge": false,
+  "push": false,
+  "liveOrders": 0,
+  "executionAuthority": "NONE",
+  "liveTrading": false
+ },
+ "blockedPreserved": [
+  "P0-DEPLOY-SHA-LINEAGE",
+  "P1-AUTHENTICATED-READONLY-PROBE",
+  "P2-2-MOBILE-PC-UI-VERIFY",
+  "E2E-AUTHENTICATED-USER-FLOW",
+  "P3-RESEARCH-LOOP-HASH",
+  "P3-STAGE6-H1"
+ ],
+ "openPreserved": [
+  "P1-1-LOOP-SCHEDULER",
+  "P3-SIGNAL-EVAL-SAMPLE-PRODUCER"
+ ]
+}

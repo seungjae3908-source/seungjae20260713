@@ -6,6 +6,10 @@ import { BoundedTtlCache } from "../lib/bounded-ttl-cache";
 import { logProviderFailure } from "../lib/provider-failure-log";
 import { MarketDataService } from "../services/market-data.service";
 import {
+	summarizeMarketDataOutcome,
+	providerFailureOutcome,
+} from "../services/market-data-outcome.service";
+import {
 	getKiwoomShortSellingRaw,
 	type KiwoomUsExchange,
 } from "../providers/kiwoom";
@@ -28,11 +32,22 @@ import {
 const router: IRouter = Router();
 
 const liveDataCache = new BoundedTtlCache(300);
-
-const STOCK_CHART_OPTIONAL_SIGNALS_BUDGET_MS = 900;
+// 차트 신호는 선택 항목이다. 같은 종목을 반복 조회할 때(5초 갱신 등) 매번
+// 900ms 예산을 태우지 않도록 성공/실패 결과를 60초 캐시한다.
+const chartSignalsCache = new BoundedTtlCache(200);
+const chartSignalsWarnedAt = new Map<string, number>();
+const STOCK_CHART_OPTIONAL_SIGNALS_BUDGET_MS = 1_200;
+const STOCK_CHART_OPTIONAL_SIGNALS_CACHE_TTL_MS = 60_000;
 const STOCK_CHART_SIGNAL_TIMEOUT = Symbol('STOCK_CHART_SIGNAL_TIMEOUT');
 
-async function getOptionalChartSignals(ticker: string): Promise<unknown[]> {
+function warnChartSignalsBudget(ticker: string): void {
+	const nowMs = Date.now();
+	if (nowMs - (chartSignalsWarnedAt.get(ticker) ?? 0) < 5 * 60_000) return;
+	chartSignalsWarnedAt.set(ticker, nowMs);
+	console.warn(`chart signals budget exceeded: ticker=${ticker}`);
+}
+
+async function loadOptionalChartSignals(ticker: string): Promise<unknown[]> {
 	let timer: ReturnType<typeof setTimeout> | null = null;
 	const timeout = new Promise<typeof STOCK_CHART_SIGNAL_TIMEOUT>((resolve) => {
 		timer = setTimeout(() => resolve(STOCK_CHART_SIGNAL_TIMEOUT), STOCK_CHART_OPTIONAL_SIGNALS_BUDGET_MS);
@@ -43,7 +58,7 @@ async function getOptionalChartSignals(ticker: string): Promise<unknown[]> {
 			timeout,
 		]);
 		if (result === STOCK_CHART_SIGNAL_TIMEOUT) {
-			console.warn(`chart signals budget exceeded: ticker=${ticker}`);
+			warnChartSignalsBudget(ticker);
 			return [];
 		}
 		return result?.signals ?? [];
@@ -53,6 +68,14 @@ async function getOptionalChartSignals(ticker: string): Promise<unknown[]> {
 	} finally {
 		if (timer) clearTimeout(timer);
 	}
+}
+
+async function getOptionalChartSignals(ticker: string): Promise<unknown[]> {
+	return chartSignalsCache.getOrLoad(
+		`chart-signals:${ticker}`,
+		STOCK_CHART_OPTIONAL_SIGNALS_CACHE_TTL_MS,
+		() => loadOptionalChartSignals(ticker),
+	);
 }
 
 async function withLiveCache<T>(
@@ -185,7 +208,10 @@ router.get("/special-feed", async (req, res) => {
 	res.setHeader("Cache-Control", "no-store, max-age=0");
 
 	if (asset === "coin") {
-		return res.status(501).json({
+		// 계약 단일화: 코인 특이정보 피드 미연결은 실패(501)가 아니라
+		// "비어 있지만 정상"인 상태(200 ok:false)로 응답한다(index.ts 코인 핸들러와 동일).
+		// 마운트 순서가 바뀌어도 같은 기능이 501/200 으로 갈라지지 않게 한다.
+		return res.status(200).json({
 			ok: false,
 			asset,
 			market,
@@ -214,12 +240,33 @@ router.get("/special-feed", async (req, res) => {
 	}
 });
 
+const TIMEFRAME_ALIASES: Record<string, string> = {
+	// 분봉
+	"1m": "1m", "3m": "3m", "5m": "5m", "10m": "10m", "15m": "15m", "30m": "30m", "60m": "60m",
+	// 시간봉 (제공처 계약은 대문자 H)
+	"1h": "1H", "2h": "2H", "4h": "4H", "6h": "6H", "12h": "12H",
+	// 일/주/월 (제공처 계약은 대문자 D/W/M)
+	"1d": "1D", "3d": "3D", "5d": "5D", "10d": "10D", "20d": "20D", "1w": "1W", "1mo": "1M", "1month": "1M", "1M": "1M",
+	"all": "ALL", "max": "ALL",
+};
+
+/**
+ * 차트 시간봉 파라미터를 제공처 계약(canonical)으로 정규화한다.
+ * 과거 구현은 trim 만 해서 "1d" 가 그대로 Yahoo 로 전달됐고, Yahoo 는 "1d" 를
+ * 인식하지 못해 항상 빈 캔들을 반환했다(2026-12-05 운영 실측: AAPL timeframe=1d → 0건,
+ * timeframe=1D → 2514건). 프론트는 소문자를 보내므로 미국 차트가 통째로 비어 있었다.
+ */
 function normalizeTimeframe(value: unknown) {
 	const raw = String(value ?? "1D").trim();
 
 	if (!raw) return "1D";
 
-	return raw;
+	const compact = raw.replace(/\s+/g, "");
+	const lower = compact.toLowerCase();
+	// 대문자 M(월봉)이 소문자 m(1분봉)으로 오인되지 않게 정확한 표기를 먼저 본다.
+	if (TIMEFRAME_ALIASES[compact]) return TIMEFRAME_ALIASES[compact];
+	if (TIMEFRAME_ALIASES[lower]) return TIMEFRAME_ALIASES[lower];
+	return "1D";
 }
 
 function decodeXml(value: string) {
@@ -231,6 +278,9 @@ function decodeXml(value: string) {
 		.replace(/&gt;/g, ">")
 		.replace(/&quot;/g, '"')
 		.replace(/&#39;/g, "'")
+		// RSS 제목이 이중 인코딩(&amp;#183;)된 경우까지 숫자 엔티티를 풀어 준다.
+		.replace(/&#x([0-9a-f]+);/gi, (_m, hex) => String.fromCodePoint(parseInt(hex, 16)))
+		.replace(/&#(\d+);/g, (_m, dec) => String.fromCodePoint(Number(dec)))
 		.trim();
 }
 
@@ -331,7 +381,24 @@ force: true,
 return dartCorpMapCache.get(ticker) ?? "";
 }
 
-async function fetchDartFilings(ticker: string, allHistory = false) {
+// 전체 이력 조회는 DART 페이지가 수십~백여 개(삼성전자 103페이지)라
+// 순차 조회 시 20~60초가 걸려 프록시 타임아웃(502)으로 이어진다.
+// 최신 페이지부터 병렬(4개)로 최대 20페이지까지만 읽고, 전체 예산(9초)을 넘기면
+// 수집한 만큼만 정상 응답한다.
+const DART_PAGE_TIMEOUT_MS = 8_000;
+const DART_ALL_HISTORY_MAX_PAGES = 20;
+const DART_ALL_HISTORY_BUDGET_MS = 9_000;
+const DART_PAGE_CONCURRENCY = 4;
+const SEC_HISTORY_TIMEOUT_MS = 8_000;
+const SEC_HISTORY_MAX_FILES = 6;
+
+interface FilingFetchResult {
+	items: any[];
+	truncated?: boolean;
+	totalCount?: number;
+}
+
+async function fetchDartFilings(ticker: string, allHistory = false): Promise<FilingFetchResult> {
 	const apiKey = String(process.env.DART_API_KEY ?? "").trim();
 	const ymd = (date: Date) => date.toISOString().slice(0, 10).replace(/-/g, "");
 	const endDate = new Date();
@@ -347,16 +414,13 @@ async function fetchDartFilings(ticker: string, allHistory = false) {
 		source: "DART",
 	};
 
-	if (!apiKey || !/^\d{6}$/.test(ticker)) return [];
+	if (!apiKey || !/^\d{6}$/.test(ticker)) return { items: [] };
 
 	const corpCode = await getDartCorpCode(ticker, apiKey);
-	if (!corpCode) return [fallback];
+	if (!corpCode) return { items: [fallback] };
 
 	const items: any[] = [];
-	let pageNo = 1;
-	let totalPage = 1;
-
-	do {
+	const fetchPage = async (pageNo: number) => {
 		const query = new URLSearchParams({
 			crtfc_key: apiKey,
 			corp_code: corpCode,
@@ -370,6 +434,7 @@ async function fetchDartFilings(ticker: string, allHistory = false) {
 		});
 		const response = await fetch(
 			"https://opendart.fss.or.kr/api/list.json?" + query.toString(),
+			{ signal: AbortSignal.timeout(DART_PAGE_TIMEOUT_MS) },
 		);
 		if (!response.ok) throw new Error("DART_LIST_HTTP_" + response.status);
 		const data: any = await response.json();
@@ -377,11 +442,42 @@ async function fetchDartFilings(ticker: string, allHistory = false) {
 		if (data?.status && data.status !== "000" && data.status !== "013") {
 			throw new Error(`DART_LIST_${String(data.status)}:${String(data.message ?? "")}`);
 		}
-		if (Array.isArray(data?.list)) items.push(...data.list);
+		return {
+			list: Array.isArray(data?.list) ? data.list : [],
+			totalPage: Math.max(1, Number(data?.total_page ?? 1) || 1),
+			totalCount: Math.max(0, Number(data?.total_count ?? 0) || 0),
+		};
+	};
 
-		totalPage = Math.max(1, Number(data?.total_page ?? 1) || 1);
-		pageNo += 1;
-	} while (pageNo <= totalPage && (allHistory || pageNo <= 1));
+	const first = await fetchPage(1);
+	items.push(...first.list);
+	const totalPages = allHistory ? first.totalPage : 1;
+	const lastPage = Math.min(totalPages, DART_ALL_HISTORY_MAX_PAGES);
+	let failedPages = 0;
+
+	if (lastPage > 1) {
+		const deadline = Date.now() + DART_ALL_HISTORY_BUDGET_MS;
+		const pending = Array.from({ length: lastPage - 1 }, (_, index) => index + 2);
+		let cursor = 0;
+		const worker = async () => {
+			while (cursor < pending.length) {
+				if (Date.now() > deadline) return;
+				const pageNo = pending[cursor];
+				cursor += 1;
+				try {
+					const page = await fetchPage(pageNo);
+					items.push(...page.list);
+				} catch (error) {
+					failedPages += 1;
+					console.warn(`dart filings page failed: ticker=${ticker} page=${pageNo} error=${String(error)}`);
+				}
+			}
+		};
+		await Promise.all(
+			Array.from({ length: Math.min(DART_PAGE_CONCURRENCY, pending.length) }, () => worker()),
+		);
+	}
+	const truncated = allHistory && (totalPages > lastPage || failedPages > 0);
 
 	const unique = new Map<string, any>();
 	for (const item of items) {
@@ -397,7 +493,8 @@ async function fetchDartFilings(ticker: string, allHistory = false) {
 			? "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=" + item.rcept_no
 			: fallback.url,
 		source: "DART",
-	}));
+	}))
+		.sort((a: any, b: any) => String(b.rcept_dt ?? "").localeCompare(String(a.rcept_dt ?? "")));
 
 	const grouped = new Map<string, any>();
 	for (const item of result) {
@@ -412,7 +509,11 @@ async function fetchDartFilings(ticker: string, allHistory = false) {
 	}
 
 	const groupedItems = [...grouped.values()];
-	return allHistory ? groupedItems : groupedItems.slice(0, 5);
+	return {
+		items: allHistory ? groupedItems : groupedItems.slice(0, 5),
+		truncated,
+		totalCount: first.totalCount || items.length,
+	};
 }
 
 interface SecTickerEntry {
@@ -485,43 +586,58 @@ function secColumnRows(source: any, cik: string) {
 	return rows;
 }
 
-async function fetchSecFilings(ticker: string) {
+async function fetchSecFilings(ticker: string, allHistory = false): Promise<FilingFetchResult> {
 	const cik = await getSecCik(ticker);
-	if (!cik) return [];
+	if (!cik) return { items: [] };
 
 	const response = await fetch(
 		`https://data.sec.gov/submissions/CIK${cik}.json`,
-		{ headers: secHeaders() },
+		{ headers: secHeaders(), signal: AbortSignal.timeout(SEC_HISTORY_TIMEOUT_MS) },
 	);
 	if (!response.ok) throw new Error("SEC_SUBMISSIONS_HTTP_" + response.status);
 	const data: any = await response.json();
 	const items = secColumnRows(data?.filings?.recent ?? {}, cik);
 
-	for (const file of Array.isArray(data?.filings?.files) ? data.filings.files : []) {
-		const name = String(file?.name ?? "").trim();
-		if (!name) continue;
-		const historyResponse = await fetch(
-			`https://data.sec.gov/submissions/${encodeURIComponent(name)}`,
-			{ headers: secHeaders() },
+	const historyFiles = (Array.isArray(data?.filings?.files) ? data.filings.files : [])
+		.map((file: any) => String(file?.name ?? "").trim())
+		.filter(Boolean);
+	const filesToFetch = allHistory ? historyFiles.slice(0, SEC_HISTORY_MAX_FILES) : [];
+	if (filesToFetch.length) {
+		const results = await Promise.allSettled(
+			filesToFetch.map(async (name: string) => {
+				const historyResponse = await fetch(
+					`https://data.sec.gov/submissions/${encodeURIComponent(name)}`,
+					{ headers: secHeaders(), signal: AbortSignal.timeout(SEC_HISTORY_TIMEOUT_MS) },
+				);
+				if (!historyResponse.ok) return [];
+				const history: any = await historyResponse.json();
+				return secColumnRows(history, cik);
+			}),
 		);
-		if (!historyResponse.ok) continue;
-		const history: any = await historyResponse.json();
-		items.push(...secColumnRows(history, cik));
+		for (const result of results) {
+			if (result.status === "fulfilled") items.push(...result.value);
+			else console.warn(`sec filings history failed: ticker=${ticker} error=${String(result.reason)}`);
+		}
 	}
 
 	const unique = new Map<string, any>();
 	for (const item of items) {
 		if (!unique.has(item.accessionNumber)) unique.set(item.accessionNumber, item);
 	}
-	return [...unique.values()].sort((a, b) =>
+	const sorted = [...unique.values()].sort((a, b) =>
 		String(b.filingDate).localeCompare(String(a.filingDate)),
 	);
+	return {
+		items: allHistory ? sorted : sorted.slice(0, 5),
+		truncated: allHistory && historyFiles.length > filesToFetch.length,
+		totalCount: sorted.length,
+	};
 }
 
-async function fetchAllFilings(ticker: string, allHistory = false) {
+async function fetchAllFilings(ticker: string, allHistory = false): Promise<FilingFetchResult> {
 	return /^\d{6}$/.test(ticker)
 		? fetchDartFilings(ticker, allHistory)
-		: fetchSecFilings(ticker).then((items) => allHistory ? items : items.slice(0, 5));
+		: fetchSecFilings(ticker, allHistory);
 }
 
 function metricRow(rows: string[][], patterns: RegExp[]) {
@@ -861,11 +977,97 @@ async function fetchGoogleNews(ticker: string, allHistory = false) {
 		(isKorean ? "KR" : "US") +
 		"&ceid=" +
 		(isKorean ? "KR:ko" : "US:en");
-	const response = await fetch(feedUrl, {
-		headers: { "User-Agent": "seungjae-stock-app/1.0" },
-	});
+	// Google News RSS description 은 "제목 - 언론사" 뿐이라 요약이 없다.
+	// Bing News RSS 는 기사 발췌(2~3문장)를 description 에 담으므로 병렬로 읽어 요약을 채운다(실패해도 Google 결과는 그대로).
+	const bingLocale = "&format=RSS&cc=" + (isKorean ? "KR" : "US") + "&setlang=" + (isKorean ? "ko" : "en-US");
+	const bingUrl = "https://www.bing.com/news/search?q=" + encodeURIComponent(query) + bingLocale;
+	const bingSortedUrl = bingUrl + "&qft=sortbydate%3d%221%22";
+
+	// 제목 비교 키 — 언론사 접미사·괄호·기호를 떼고 영숫자/한글만 남긴다.
+	const titleKey = (title: string) => {
+		let value = String(title ?? "").toLowerCase();
+		value = value.replace(/\s+-\s+[^-]{1,40}$/u, " ");
+		value = value.replace(/\[[^\]]*\]|\([^)]*\)/g, " ");
+		return value.replace(/[^0-9a-z가-힣]+/g, "");
+	};
+	// 두 제목 키가 같은 기사인지 — 부분 문자열 포함 또는 2-gram 겹침 비율로 판단한다.
+	const keysSimilar = (a: string, b: string) => {
+		if (!a || !b) return false;
+		if (a === b) return true;
+		if (a.length >= 12 && b.length >= 12 && (a.includes(b) || b.includes(a))) return true;
+		if (a.length < 12 || b.length < 12) return false;
+		const grams = (value: string) => {
+			const set = new Set<string>();
+			for (let i = 0; i < value.length - 1; i += 1) set.add(value.slice(i, i + 2));
+			return set;
+		};
+		const ga = grams(a);
+		const gb = grams(b);
+		let shared = 0;
+		for (const gram of ga) if (gb.has(gram)) shared += 1;
+		return shared / Math.min(ga.size, gb.size) >= 0.62;
+	};
+	// Bing 발췌(description)에서 제목·언론사 반복을 걷어내고 요약만 남긴다.
+	const summaryFrom = (raw: string, title: string, source: string) => {
+		let text = cleanFinanceCell(raw);
+		if (!text) return "";
+		for (const part of [title, source]) {
+			const trimmed = String(part ?? "").trim();
+			if (trimmed && trimmed.length >= 2) text = text.split(trimmed).join(" ");
+		}
+		// 해시태그 나열·빈 괄호 잔여물은 요약에서 걷어낸다.
+		text = text.replace(/#[^\s#]+/g, " ").replace(/[\[(]\s*[\])]/g, " ").replace(/\s+/g, " ").trim();
+		const bare = text.replace(/[^0-9a-z가-힣]+/g, "");
+		if (text.length < 12 || bare.length < 12) return "";
+		if (bare === titleKey(title)) return "";
+		return text.slice(0, 320);
+	};
+	const parseBingFeed = (xml: string) => {
+		const out: Array<any> = [];
+		for (const block of xml.match(/<item>[\s\S]*?<\/item>/g) ?? []) {
+			const title = xmlTag(block, "title").trim();
+			const rawLink = xmlTag(block, "link").trim();
+			if (!title || !rawLink) continue;
+			let link = rawLink;
+			const redirect = /[?&]url=([^&]+)/.exec(rawLink);
+			if (redirect) {
+				try {
+					const decoded = decodeURIComponent(redirect[1]);
+					if (/^https?:\/\//i.test(decoded)) link = decoded;
+				} catch { /* 원문 링크를 못 꺼내면 Bing 링크를 그대로 둔다 */ }
+			}
+			const source = xmlTag(block, "News:Source").trim() || "Bing News";
+			const publishedAt = rssDateToIso(xmlTag(block, "pubDate")) ?? "";
+			const summary = summaryFrom(xmlTag(block, "description"), title, source);
+			out.push({ title, url: link, link, publishedAt, date: publishedAt, source, description: summary, summary, key: titleKey(title) });
+		}
+		return out;
+	};
+	const fetchBingFeed = async (url: string) => {
+		try {
+			const res = await fetch(url, { headers: { "User-Agent": "seungjae-stock-app/1.0" } });
+			if (!res.ok) return [] as Array<any>;
+			return parseBingFeed(await res.text());
+		} catch {
+			return [] as Array<any>;
+		}
+	};
+
+	const [response, bingRelevant, bingSorted] = await Promise.all([
+		fetch(feedUrl, { headers: { "User-Agent": "seungjae-stock-app/1.0" } }),
+		fetchBingFeed(bingUrl),
+		fetchBingFeed(bingSortedUrl),
+	]);
 	if (!response.ok) throw new Error("NEWS_RSS_HTTP_" + response.status);
 	const xml = await response.text();
+
+	// Bing 기사 합치기 (최신순 피드 우선, 같은 기사는 하나만)
+	const bingItems: Array<any> = [];
+	for (const item of [...bingSorted, ...bingRelevant]) {
+		if (!item.summary) continue;
+		if (bingItems.some((existing) => keysSimilar(existing.key, item.key))) continue;
+		bingItems.push(item);
+	}
 
 	const normalized = (title: string, source: string) => {
 		const suffix = source ? " - " + source.toLowerCase() : "";
@@ -876,22 +1078,26 @@ async function fetchGoogleNews(ticker: string, allHistory = false) {
 			.replace(/[^0-9a-z가-힣]+/g, "")
 			.slice(0, 80);
 	};
-	const grouped = new Map<string, any>();
 	const items = (xml.match(/<item>[\s\S]*?<\/item>/g) ?? [])
 		.slice(0, 100)
 		.map((block) => {
 			// RSS pubDate is RFC 822 ("Fri, 17 Oct 2026 03:00:00 GMT"); expose ISO 8601
 			// so the client can format it in KST and sort chronologically.
 			const publishedAt = rssDateToIso(xmlTag(block, "pubDate")) ?? "";
+			const title = xmlTag(block, "title");
+			// Google description 은 "제목 - 언론사"라 요약으로 쓸 수 없다 → Bing 발췌를 붙인다.
+			const key = titleKey(title);
+			const matched = bingItems.find((bing) => keysSimilar(bing.key, key));
+			const summary = matched?.summary ?? "";
 			return {
-			title: xmlTag(block, "title"),
+			title,
 			url: xmlTag(block, "link"),
 			link: xmlTag(block, "link"),
 			publishedAt,
 			date: publishedAt,
 			source: xmlTag(block, "source") || "Google News",
-			description: cleanFinanceCell(xmlTag(block, "description")),
-			summary: cleanFinanceCell(xmlTag(block, "description")),
+			description: summary,
+			summary,
 			};
 		})
 		.filter((item) => {
@@ -900,7 +1106,21 @@ async function fetchGoogleNews(ticker: string, allHistory = false) {
 		})
 		.sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
 
-	for (const item of items) {
+	// Google 에 없는 최근(7일) Bing 기사도 발췌 요약이 있으므로 합친다(중복·무관 기사 제외).
+	const googleKeys = items.map((item) => titleKey(item.title)).filter(Boolean);
+	const companyKey = titleKey(companyName);
+	const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+	const bingOnly = bingItems.filter((item) => {
+		const timestamp = Date.parse(item.publishedAt);
+		if (!item.title || !item.url || !item.summary || !Number.isFinite(timestamp)) return false;
+		if (timestamp < sevenDaysAgo) return false;
+		if (companyKey && !item.key.includes(companyKey)) return false;
+		return !googleKeys.some((key) => keysSimilar(key, item.key));
+	});
+
+	const grouped = new Map<string, any>();
+	const combined = [...items, ...bingOnly].sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
+	for (const item of combined) {
 		const key = normalized(item.title, item.source) || item.url;
 		const existing = grouped.get(key);
 		if (existing) existing.relatedCount = Number(existing.relatedCount ?? 1) + 1;
@@ -908,8 +1128,26 @@ async function fetchGoogleNews(ticker: string, allHistory = false) {
 	}
 
 	const groupedItems = [...grouped.values()];
-	return allHistory ? groupedItems : groupedItems.slice(0, 5);
+	const result = allHistory ? groupedItems : groupedItems.slice(0, 5);
+
+	// 표시할 상위 기사 중 요약이 없는 것은 제목으로 Bing News 를 한 번 더 찾아 요약을 채운다(같은 기사일 때만).
+	if (!allHistory) {
+		await Promise.all(result.map(async (item: any) => {
+			if (item.summary) return;
+			const cleanTitle = String(item.title ?? "").replace(/\s+-\s+[^-]{1,40}$/u, "").trim();
+			if (cleanTitle.length < 6) return;
+			const found = await fetchBingFeed("https://www.bing.com/news/search?q=" + encodeURIComponent(cleanTitle) + bingLocale);
+			const key = titleKey(item.title);
+			const hit = found.find((bing) => bing.summary && keysSimilar(bing.key, key));
+			if (hit) {
+				item.summary = hit.summary;
+				item.description = hit.summary;
+			}
+		}));
+	}
+	return result;
 }
+
 
 const autoTradeExecuted = new Set<string>();
 interface AutoTradePosition {
@@ -1414,10 +1652,26 @@ router.get("/:ticker/chart", async (req, res) => {
 			rating: scoreToRating(overall),
 			count: meta.candles.length,
 			updatedAt: meta.fetchedAt,
+			dataState: summarizeMarketDataOutcome({
+				provider: meta.provider,
+				candles: meta.candles,
+				timeframe,
+			}),
 		});
 	} catch (error) {
 		console.error("stock chart route error:", error);
-		res.status(500).json({ ok: false, error: "STOCK_CHART_ROUTE_ERROR", ticker, timeframe });
+		res.status(500).json({
+			ok: false,
+			error: "STOCK_CHART_ROUTE_ERROR",
+			ticker,
+			timeframe,
+			dataState: providerFailureOutcome({
+				provider: "yahoo",
+				code: "STOCK_CHART_ROUTE_ERROR",
+				message: "주식 차트 데이터를 불러오지 못했습니다.",
+				timeframe,
+			}),
+		});
 	}
 });
 
@@ -1448,6 +1702,11 @@ router.get("/:ticker/candles", async (req, res) => {
 			candles: meta.candles,
 			count: meta.candles.length,
 			updatedAt: meta.fetchedAt,
+			dataState: summarizeMarketDataOutcome({
+				provider: meta.provider,
+				candles: meta.candles,
+				timeframe,
+			}),
 		});
 	} catch (error) {
 		console.error("stock candles route error:", error);
@@ -1457,6 +1716,12 @@ router.get("/:ticker/candles", async (req, res) => {
 			error: "STOCK_CANDLES_ROUTE_ERROR",
 			ticker,
 			timeframe,
+			dataState: providerFailureOutcome({
+				provider: "yahoo",
+				code: "STOCK_CANDLES_ROUTE_ERROR",
+				message: "주식 캔들 데이터를 불러오지 못했습니다.",
+				timeframe,
+			}),
 		});
 	}
 });
@@ -1699,7 +1964,7 @@ router.get("/:ticker/financials", async (req, res) => {
 			items: [],
 			ratios: {},
 			code: "FINANCIAL_PROVIDER_DELAY",
-			summary: "재무 데이터 제공기관의 응답이 지연되고 있습니다.",
+			summary: "재무 데이터를 지금 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.",
 		});
 	}
 });
@@ -1722,15 +1987,18 @@ router.get("/:ticker/filings", async (req, res) => {
 	const allHistory = String(req.query.all ?? "") === "1";
 	res.setHeader("Cache-Control", "no-store, max-age=0");
 	try {
-		const items = await withLiveCache(
+		const filingResult = await withLiveCache(
 			`filings:${ticker}:${allHistory ? "all" : "recent"}`,
-			60_000,
+			allHistory ? 10 * 60_000 : 60_000,
 			() => fetchAllFilings(ticker, allHistory),
 		);
+		const items = filingResult.items;
 		res.json({
 			ticker,
 			filings: items,
 			items,
+			truncated: filingResult.truncated === true,
+			totalCount: filingResult.totalCount ?? items.length,
 			summary:
 				simpleDartSummary(items[0]) +
 				(items.length > 1
@@ -1756,18 +2024,31 @@ const allHistory = String(req.query.all ?? "") === "1";
 res.setHeader("Cache-Control", "no-store, max-age=0");
 
 try {
-const items = await withLiveCache(
+const filingResult = await withLiveCache(
 `disclosures:v4:${ticker}:${allHistory ? "all" : "recent"}`,
-60_000,
+allHistory ? 10 * 60_000 : 60_000,
 () => fetchAllFilings(ticker, allHistory),
 );
+const items = filingResult.items;
+
+// 공급자 키가 없으면 "공시 없음"이 아니라 "연결 안 됨"이다. 둘을 구분하지 않으면
+// 사용자는 공시가 없는 종목이라고 믿게 된다(실측: DART_API_KEY 미설정).
+const dartConfigured = Boolean(process.env.DART_API_KEY);
+const secConfigured = Boolean(process.env.SEC_USER_AGENT || process.env.SEC_EDGAR_USER_AGENT);
+const providerConfigured = /^\d{6}$/.test(ticker) ? dartConfigured : secConfigured;
 
 res.json({
 ticker,
 disclosures: items,
 filings: items,
 items,
-summary: items.length
+truncated: filingResult.truncated === true,
+totalCount: filingResult.totalCount ?? items.length,
+providerConfigured,
+provider: /^\d{6}$/.test(ticker) ? "DART" : "SEC",
+summary: !providerConfigured
+? (/^\d{6}$/.test(ticker) ? "DART 키가 설정되지 않아 공시를 조회하지 못했습니다." : "SEC EDGAR 설정이 없어 공시를 조회하지 못했습니다.")
+: items.length
 ? simpleDartSummary(items[0]) +
 (items.length > 1
 ? " 최근 공시는 총 " + items.length + "건입니다."

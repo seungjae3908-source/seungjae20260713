@@ -1,0 +1,166 @@
+{
+  "round": 31,
+  "task": "P2-UI-STATE-HONESTY-SWEEP",
+  "generatedAtIso": "2026-12-04T08:05:00.000Z",
+  "branch": "agent/research-ui-markets-20261202",
+  "headBaseline": "1c9124231",
+  "scope": {
+    "staticScan": "stock-analyzer/src pages+components 233 files 대상 '?? 0' 43건 / '|| 0' 표시 패턴 0건 전수 분류",
+    "fixed": {
+      "pages/auto-trading.tsx": [
+        "주문 수 4곳+2곳 displayCountUnit → 미확인",
+        "비상정지 상태: runtimeReadError/runtimeStatus null 시 '정상' 대신 '미확인(조회 실패)'·'미확인'"
+      ],
+      "pages/research-center.tsx": [
+        "missedCycles ?? 0 → displayCount",
+        "failedCount ?? 0 → displayCount"
+      ],
+      "pages/signal-scanner.tsx": [
+        "insufficientDataCount/filteredByStrategyCount ?? 0 → displayCount"
+      ],
+      "pages/scanner.tsx": [
+        "excludedCount ?? 0 → displayCount",
+        "돌파확률 ?? 0% → '데이터 없음'",
+        "changePercent ?? 0 상승 단정 → null-aware(색/아이콘)"
+      ],
+      "components/research-center-general.tsx": [
+        "failedCount ?? 0 → displayCount"
+      ],
+      "components/admin-four-market-paper-panel.tsx": [
+        "reserveKrw ?? 0 → '미확인'",
+        "dailyLosingTrades ?? 0 → displayCount"
+      ],
+      "components/crypto-trading-workspace.tsx": [
+        "fundingRate ?? 0 → '데이터 없음'",
+        "changePercent24h ?? 0 색상 단정 → null-aware + '데이터 없음'"
+      ],
+      "components/chart-broadcast.tsx": [
+        "changePercent null → '—'(formatPercent 크래시 방지)"
+      ],
+      "components/paper-trading-panel.tsx": [
+        "현재가 미확인 시 0 원가 위험계산 금지(throw '현재가 미확인')"
+      ]
+    },
+    "notChangedLogic": [
+      "pages/scanner.tsx:431-434 heuristicIndicatorMatch (필터 점수 계산 — 표시 아님, 임계값 미달로 보수적 제외)",
+      "pages/scanner.tsx:624,630 marketCap 임계 필터",
+      "components/* MACD·ATR·분산 계산의 ?? 0 (수치 계산 내부)"
+    ],
+    "guardTests": {
+      "src/lib/ui-state-honesty-guards.test.ts": "6/6 PASS",
+      "src/lib/research-center-status-display.test.ts": "3/3 PASS",
+      "src/lib/signal-scanner-zero-outcome-display.test.ts": "2/2 PASS",
+      "src/lib/auto-trading-activity-display.test.ts": "3/3 PASS",
+      "src/lib/display-count.test.ts": "6/6 PASS"
+    }
+  },
+  "screenStates": [
+    {
+      "screen": "/auto-trading",
+      "missingValue": "주문 수·비상정지",
+      "loading": "기존 로딩 표시 유지",
+      "error": "runtimeReadError → '미확인(조회 실패)'",
+      "permission": "liveAuthorityLabel 유지",
+      "status": "FIXED"
+    },
+    {
+      "screen": "/research-center",
+      "missingValue": "missedCycles·failedCount",
+      "loading": "기존 유지",
+      "error": "기존 오류 표시 유지",
+      "permission": "관리자 탭 제한 유지",
+      "status": "FIXED"
+    },
+    {
+      "screen": "/signal-scanner",
+      "missingValue": "품질제외·필터제외",
+      "loading": "기존 유지",
+      "error": "기존 유지",
+      "permission": "해당 없음",
+      "status": "FIXED"
+    },
+    {
+      "screen": "/scanner",
+      "missingValue": "제외 수·돌파확률·등락률 색",
+      "loading": "기존 유지",
+      "error": "기존 유지",
+      "permission": "해당 없음",
+      "status": "FIXED"
+    },
+    {
+      "screen": "/crypto (workspace)",
+      "missingValue": "펀딩비·등락률",
+      "loading": "기존 유지",
+      "error": "기존 유지",
+      "permission": "해당 없음",
+      "status": "FIXED"
+    },
+    {
+      "screen": "/paper-trading",
+      "missingValue": "현재가",
+      "loading": "기존 유지",
+      "error": "주문 생성 차단 메시지 추가",
+      "permission": "기존 유지",
+      "status": "FIXED"
+    },
+    {
+      "screen": "/admin (4시장 패널)",
+      "missingValue": "예비금·당일 손실",
+      "loading": "기존 유지",
+      "error": "'미확인' 표시",
+      "permission": "관리자 전용 유지",
+      "status": "FIXED"
+    },
+    {
+      "screen": "/login",
+      "missingValue": "해당 없음",
+      "loading": "-",
+      "error": "-",
+      "permission": "-",
+      "status": "RENDERED_DESKTOP_MOBILE"
+    }
+  ],
+  "uiVerification": {
+    "method": "chromium headless 스크린샷(읽기 전용 GET)",
+    "desktop": {
+      "viewport": "1440x900",
+      "result": "로그인 카드·탭·입력·주요 버튼 렌더 확인",
+      "artifact": "/root/ui31-desktop.png"
+    },
+    "mobile": {
+      "viewport": "390x844",
+      "result": "카드 폭·여백 정상, 가로 오버플로 없음",
+      "artifact": "/root/ui31-mobile.png"
+    },
+    "limitation": "한글 글리프 미설치로 텍스트가 □로 표시(렌더/레이아웃 검증은 가능, 폰트 환경 문제)",
+    "authenticatedScreens": "BLOCKED — 인증 세션 없음(P2-2-MOBILE-PC-UI-VERIFY 유지)"
+  },
+  "regressions": {
+    "marketPredictionLab": "2425 tests / 2422 pass / 3 fail — 10차 기록과 동일 파일·라인(신규 실패 0)",
+    "apiServerUnit": "3000/3000 PASS",
+    "apiServerTypecheck": "0 errors",
+    "frontendUnit": "413/413 PASS",
+    "frontendTypecheck": "0 errors",
+    "frontendBuild": "PASS"
+  },
+  "inventorySync": {
+    "frontend.unitTests": "339/340 → 413/413",
+    "pageCount": 37,
+    "routeCount": 199,
+    "frontendApiPaths": 114
+  },
+  "blocked": {
+    "count": 7,
+    "carried": [
+      "P2-2-MOBILE-PC-UI-VERIFY(인증 렌더)",
+      "P1-1-LOOP-SCHEDULER(승인 대기)",
+      "P0-DEPLOY-SHA-LINEAGE",
+      "P1-AUTHENTICATED-READONLY-PROBE",
+      "E2E-AUTHENTICATED-USER-FLOW",
+      "P3-RESEARCH-LOOP-HASH",
+      "P3-STAGE6-H1",
+      "P3-SCANNER-FEED-EVAL-EVIDENCE"
+    ]
+  },
+  "nextAutoSelection": "P2-UI-API-WIRING-AUDIT"
+}

@@ -21,12 +21,16 @@ export interface ScannerUniverseEntry extends CatalogEntry {
   source: ScannerUniverseSource;
 }
 
+export type ScannerUniverseExplainedExclusionReason =
+  | 'PUBLIC_PROVIDER_UNSUPPORTED_ALPHANUMERIC_KRX_SYMBOL'
+  | 'PUBLIC_PROVIDER_UNSUPPORTED_KONEX_EXCHANGE';
+
 export interface ScannerUniverseExplainedExclusion {
   ticker: string;
   name: string;
   exchange: string | null;
   assetType: AssetType;
-  reason: 'PUBLIC_PROVIDER_UNSUPPORTED_ALPHANUMERIC_KRX_SYMBOL' | 'PUBLIC_PROVIDER_UNSUPPORTED_KONEX_EXCHANGE';
+  reason: ScannerUniverseExplainedExclusionReason;
 }
 
 export interface ScannerUniverseResult {
@@ -151,7 +155,7 @@ export function excludeUnsupportedKrPublicProviderSymbols(
     const ticker = String(entry.ticker ?? '').trim().toUpperCase();
     // Yahoo supports the traditional numeric KRX short-code form via .KS/.KQ,
     // but not the newer alphanumeric KRX short codes.
-    let reason: 'PUBLIC_PROVIDER_UNSUPPORTED_ALPHANUMERIC_KRX_SYMBOL' | 'PUBLIC_PROVIDER_UNSUPPORTED_KONEX_EXCHANGE' | null = null;
+    let reason: ScannerUniverseExplainedExclusionReason | null = null;
     if (!/^\d{6}$/u.test(ticker)) {
       reason = 'PUBLIC_PROVIDER_UNSUPPORTED_ALPHANUMERIC_KRX_SYMBOL';
     } else if (/^코넥스$/u.test(String(entry.exchange ?? '').trim())) {
@@ -187,10 +191,13 @@ function publicOnlyCapability(
   const { entries: supported, exclusions } = excludeUnsupportedKrPublicProviderSymbols(entries);
 
   if (exclusions.length > 0) {
-    const tickers = exclusions.slice(0, 20).map((row) => row.ticker).join(',');
-    console.warn(
-      `[SIGNAL_INTELLIGENCE_EXPLAINED_EXCLUSION] reason=PUBLIC_PROVIDER_UNSUPPORTED_ALPHANUMERIC_KRX_SYMBOL count=${exclusions.length} tickers=${tickers}`,
-    );
+    for (const reason of new Set(exclusions.map((row) => row.reason))) {
+      const rows = exclusions.filter((row) => row.reason === reason);
+      const tickers = rows.slice(0, 20).map((row) => row.ticker).join(',');
+      console.warn(
+        `[SIGNAL_INTELLIGENCE_EXPLAINED_EXCLUSION] reason=${reason} count=${rows.length} tickers=${tickers}`,
+      );
+    }
   }
   return { entries: supported, rawTotalCount, exclusions };
 }
@@ -319,9 +326,8 @@ export const ScannerUniverseService = {
       const live = capability.entries;
       if (live.length > 0) {
         const source = classifyScannerUniverseSource(market, live);
-        // 설명된 제외(비숫자 KRX 코드·KONEX)는 로스터 결손(minor subset/curated)이
-        // 아니라 공개 제공자 미지원으로 결정론적으로 빠진 항목이다. 이를 partial 로
-        // 올리면 공개 스캐너의 12레인 검증이 영구히 막히므로 source 판정을 그대로 쓴다.
+        // 결정론적 설명 제외는 로스터의 신뢰도를 낮추지 않는다(위 설명 참고).
+        // 원본 공급자가 부분/미검증이면 그 판정은 그대로 유지된다.
         const evidence = source;
         // A previously source-backed roster is retained as an explicitly
         // stale, unverified fallback when the current provider returns only

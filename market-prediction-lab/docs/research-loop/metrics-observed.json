@@ -1,0 +1,180 @@
+{
+  "crypto-futures-1h": {
+    "updatedAt": "2026-11-30T05:52:26.538Z",
+    "metrics": {
+      "logLoss": 1.2190762737759362,
+      "macroF1": 0.12491573761991186,
+      "accuracy": 0.171875,
+      "expectedCalibrationError": 0.2536082974945215
+    },
+    "status": "research_hold",
+    "reasons": [
+      "overall_log_loss_improvement_insufficient",
+      "overall_macro_f1_regressed"
+    ],
+    "baselineSource": "last-good",
+    "featureOrderLength": 25,
+    "autoFeatureCount": 10,
+    "featureKeys": [
+      "afRetSpread",
+      "afReturnAccel",
+      "afEmaGapNorm",
+      "afVolRatioLog",
+      "afAtrRegime",
+      "afRsiExtreme",
+      "afMacdAgreement",
+      "afFundingBias",
+      "afFlowImbalance",
+      "afPositioningSkew"
+    ],
+    "economics": {
+      "observational": true,
+      "gating": false,
+      "modelVersion": "cost-model-v1",
+      "market": "crypto-futures-1h",
+      "costSource": "costs.json",
+      "roundTripBps": 12,
+      "assumedHorizonMoveBps": 120,
+      "longOnly": false,
+      "target": "crypto-futures-1h",
+      "artifact": "docs/derivatives-suite-result.json",
+      "costConfigPath": "docs/research-loop/costs.json",
+      "costWarnings": [],
+      "featureOrderLength": 25,
+      "autoFeatureCount": 10,
+      "available": true,
+      "stats": {
+        "sampleCount": 256,
+        "trades": 28,
+        "noTrade": 228,
+        "directionalHits": 7,
+        "hitRate": 0.25,
+        "tradeRate": 0.109375,
+        "noTradeRatio": 0.890625,
+        "predicted": {
+          "bullish": 3,
+          "neutral": 228,
+          "bearish": 25
+        }
+      },
+      "breakevenHitRate": 0.55,
+      "hitRateMarginBps": -36,
+      "grossEdgeBps": -60,
+      "evBpsPerTrade": -72,
+      "evBpsPerSignal": -7.87,
+      "turnoverProxy": 0.109375,
+      "expectedTradesPer100Bars": 10.94,
+      "noTradeRatio": 0.890625,
+      "notes": [
+        "hit_rate_below_cost_breakeven"
+      ]
+    }
+  },
+  "us-stock-1d": {
+    "updatedAt": "2026-11-28T07:52:23.770Z",
+    "metrics": {
+      "logLoss": 1.1975764189872498,
+      "macroF1": 0.22198382639808786,
+      "accuracy": 0.23449612403100775,
+      "expectedCalibrationError": 0.19205564632152047
+    },
+    "status": "research_hold",
+    "reasons": [
+      "macro_f1_regressed",
+      "accuracy_regressed"
+    ],
+    "baselineSource": "pre-run-artifact",
+    "featureOrderLength": 25,
+    "autoFeatureCount": 10,
+    "featureKeys": [
+      "afRetSpread",
+      "afReturnAccel",
+      "afEmaGapNorm",
+      "afVolRatioLog",
+      "afAtrRegime",
+      "afRsiExtreme",
+      "afMacdAgreement",
+      "afFundingBias",
+      "afFlowImbalance",
+      "afPositioningSkew"
+    ],
+    "economics": {
+      "observational": true,
+      "gating": false,
+      "modelVersion": "cost-model-v1",
+      "market": "us-stock-1d",
+      "costSource": "costs.json",
+      "roundTripBps": 6,
+      "assumedHorizonMoveBps": 350,
+      "longOnly": true,
+      "target": "us-stock-1d",
+      "artifact": "docs/stock-market-suite-result.us-stock-1d.json",
+      "costConfigPath": "docs/research-loop/costs.json",
+      "costWarnings": [],
+      "featureOrderLength": 25,
+      "autoFeatureCount": 10,
+      "available": true,
+      "stats": {
+        "sampleCount": 516,
+        "trades": 179,
+        "noTrade": 337,
+        "directionalHits": 62,
+        "hitRate": 0.346369,
+        "tradeRate": 0.346899,
+        "noTradeRatio": 0.653101,
+        "predicted": {
+          "bullish": 127,
+          "neutral": 337,
+          "bearish": 52
+        }
+      },
+      "breakevenHitRate": 0.508571,
+      "hitRateMarginBps": -56.77,
+      "grossEdgeBps": -107.54,
+      "evBpsPerTrade": -113.54,
+      "evBpsPerSignal": -39.39,
+      "turnoverProxy": 0.346899,
+      "expectedTradesPer100Bars": 34.69,
+      "noTradeRatio": 0.653101,
+      "notes": [
+        "hit_rate_below_cost_breakeven",
+        "long_only_market_bearish_signals_not_executable"
+      ]
+    }
+  },
+  "spot-upbit-4h": {
+    "updatedAt": "2026-11-30T03:03:11.141Z",
+    "metrics": {
+      "logLoss": 1.1597434096006554,
+      "macroF1": 0.25713244192898893,
+      "accuracy": 0.3138888888888889,
+      "expectedCalibrationError": 0.14591487709751366
+    },
+    "status": "research_hold",
+    "reasons": [
+      "accuracy_regressed"
+    ],
+    "baselineSource": "last-good",
+    "featureOrderLength": null,
+    "autoFeatureCount": 0,
+    "featureKeys": null,
+    "economics": {
+      "observational": true,
+      "gating": false,
+      "modelVersion": "cost-model-v1",
+      "market": "spot-upbit-4h",
+      "costSource": "costs.json",
+      "roundTripBps": 20,
+      "assumedHorizonMoveBps": 180,
+      "longOnly": true,
+      "target": "spot-upbit-4h",
+      "artifact": "docs/upbit-spot-suite-result.json",
+      "costConfigPath": "docs/research-loop/costs.json",
+      "costWarnings": [],
+      "featureOrderLength": null,
+      "autoFeatureCount": 0,
+      "available": false,
+      "reason": "confusion_matrix_unavailable"
+    }
+  }
+}

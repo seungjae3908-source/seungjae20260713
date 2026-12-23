@@ -1,6 +1,13 @@
+import { computeScannerPlanLevels } from './scanner-price-plan-levels';
+import { markScanActivity } from './scan-activity';
 import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { runBoundedWorkPool } from '../lib/bounded-work-pool';
+import { processWideProviderAdmission } from '../lib/provider-admission-control';
+import { closedBarCacheFresh } from '../lib/closed-bar-cache';
 import { applyScannerSignalLifecycle } from './scanner-signal-lifecycle.service';
+import { applyNoiseFilterToCard, loadLearnedSignalFilter } from './scanner-noise-filter.service';
 import { applyScannerQuantHardening } from './scanner-quant-hardening.service';
 import {
   scannerContextTimeframe,
@@ -22,27 +29,25 @@ const BITGET_PRODUCT_TYPE = 'USDT-FUTURES';
 // (stock-analyzer/src/lib/auth-bootstrap.ts APP_API_REQUEST_TIMEOUT_MS) so the
 // universe fetch + scan can still return partial results instead of the client
 // aborting first. It previously equalled the browser timeout.
-export const CRYPTO_SCANNER_DEADLINE_MS = 9_000;
+export const CRYPTO_SCANNER_DEADLINE_MS = 10_000;
 const DEADLINE_MS = CRYPTO_SCANNER_DEADLINE_MS;
-// 아이템 타임아웃은 업비트 요청 게이트 대기열(150ms 간격 × 15요청 ≈ 2.1초)을 포함한다.
-// 3.5초였을 때 SPOT_SWING_4H 후미 요청이 네트워크 전에 만료되어 5종목 중 3종목이
-// timeout → 페이지 전체 SEARCH_FAILURE 가 반복됐다(2026-12-22 07:21 실측).
-const ITEM_TIMEOUT_MS = 6_000;
-// 개별 네트워크 요청 예산은 게이트 대기 시간을 제외하고 실제 요청 시작부터 센다.
-const REQUEST_TIMEOUT_MS = 3_500;
-const CONCURRENCY = 5;
+// 5분·15분 봉 경계가 겹치면 25종목 × (5m+15m) = 50요청이 Upbit 게이트
+// (120ms 간격)를 통과해야 한다. 게이트 최소 소요만 6초라 늦게 시작한 종목이
+// 6초 아이템 타임아웃에 먼저 잘렸다(실측: 11:00 경계 16/25, 6건 timeout).
+// 게이트가 정한 시작 시각을 기다릴 수 있도록 8초로 두고, 동시성은 승인 용량(8)
+// 안에서 8로 올려 웨이브 간 대기 누적을 줄인다. 25종목×2요청 게이트 최소 6초 +
+// 경계 직후 늦게 시작한 웨이브를 살리기 위해 전체 데드라인을 10초로 둔다(브라우저 12초).
+const ITEM_TIMEOUT_MS = 8_000;
+const CONCURRENCY = 8;
+// 동시성은 프로세스 전역 공급자 승인 용량(기본 6, env 로 조정)을 넘을 수 없다.
+// 넘으면 초과 워커가 작업 시작 즉시 CAPACITY_EXHAUSTED 로 거부되어 배치의
+// 절반 가까운 종목이 provider_error 로 기록된다(실측: 선물 10종목 중 4건).
+function cryptoScanConcurrency(): number {
+  const capacity = Number(processWideProviderAdmission.snapshot().configuredProviderCapacity);
+  return Number.isSafeInteger(capacity) && capacity > 0 ? Math.min(CONCURRENCY, capacity) : CONCURRENCY;
+}
 const MAX_BATCH_SIZE = 40;
 const CACHE_TTL_MS = 5 * 60_000;
-// 서버 로그에는 업스트림 오류 "코드"만 남겨 타임아웃/HTTP/거래소 코드/무데이터를
-// 구분할 수 있게 한다(2026-12-22 08:16 FUTURES_SWING_60M 단발 SEARCH_FAILURE 원인 추적).
-const CRYPTO_FAILURE_CODE_TOKENS = /\b(?:CRYPTO_[A-Z0-9_]+|UPBIT_[A-Z0-9_]+|BITGET_[A-Z0-9_]+|HTTP_[0-9]{3}|PROVIDER_[A-Z0-9_]+|SCAN_[A-Z0-9_]+|ECONN[A-Z0-9_]*|ETIMEDOUT|ABORT_ERR)\b/gu;
-export function safeCryptoScanFailureCode(failure: Pick<ScannerFailure, 'reason' | 'message'>): string {
-  if (failure.reason === 'timeout') return 'timeout';
-  const tokens = failure.message.match(CRYPTO_FAILURE_CODE_TOKENS);
-  if (tokens?.length) return [...new Set(tokens)].slice(0, 3).join('|');
-  if (/abort/iu.test(failure.message)) return 'ABORTED';
-  return failure.reason === 'invalid_data' ? 'INVALID_DATA' : 'UNKNOWN';
-}
 // Process-wide start-rate guard for this Scanner's public provider traffic.
 // It cannot certify an exchange-wide IP budget shared with other processes.
 export class CryptoPublicRequestGate {
@@ -52,6 +57,10 @@ export class CryptoPublicRequestGate {
 
   backoff(milliseconds: number): void {
     this.blockedUntil = Math.max(this.blockedUntil, performance.now() + Math.max(0, milliseconds));
+  }
+
+  blockedRemainingMs(): number {
+    return Math.max(0, Math.round(this.blockedUntil - performance.now()));
   }
 
   async run<T>(signal: AbortSignal, operation: (startedAt: number) => T | Promise<T>): Promise<T> {
@@ -76,7 +85,10 @@ export class CryptoPublicRequestGate {
     }
   }
 }
-const upbitRequestGate = new CryptoPublicRequestGate(150);
+// Upbit advertises `remaining-req: group=candles; sec=9` (≈111ms per start);
+// 120ms stays just under that budget while fitting a 24-symbol dual-timeframe
+// spot page (48 candle requests ≈ 5.8s) inside the 9s scanner deadline.
+const upbitRequestGate = new CryptoPublicRequestGate(120);
 const bitgetRequestGate = new CryptoPublicRequestGate(100);
 
 type CryptoMarket = 'spot' | 'futures';
@@ -94,8 +106,48 @@ export interface CryptoTicker {
   ask: number | null;
   fundingRate: number | null;
   openInterest: number | null;
+  /** 호가 최우선 매수/매도 잔량(선물 티커 공개값). 수급 불균형 계산에 쓴다. */
+  bidSize?: number | null;
+  askSize?: number | null;
   timestamp: number | null;
   warning: boolean;
+}
+
+/**
+ * 스프레드와 함께 계산한 호가 수급 불균형(-1..+1, 양수=매수 잔량 우세).
+ * 업비트는 상위 5호가 잔량 합, 비트겟은 티커의 최우선 호가 잔량(bidSz/askSz)을 쓴다.
+ */
+export interface CryptoSpread {
+  bid: number | null;
+  ask: number | null;
+  orderflowImbalance?: number | null;
+}
+
+export function orderflowImbalanceFromSizes(bidSize: number | null | undefined, askSize: number | null | undefined): number | null {
+  if (bidSize == null || askSize == null || !Number.isFinite(bidSize) || !Number.isFinite(askSize)) return null;
+  if (bidSize < 0 || askSize < 0) return null;
+  const total = bidSize + askSize;
+  if (!(total > 0)) return null;
+  return Math.round(((bidSize - askSize) / total) * 1000) / 1000;
+}
+
+/** 업비트 호가 상위 5단계 매수/매도 잔량 합으로 수급 불균형을 계산한다. */
+export function upbitOrderbookImbalance(units: readonly { bid_size?: unknown; ask_size?: unknown }[]): number | null {
+  const top = units.slice(0, 5);
+  if (!top.length) return null;
+  let bid = 0;
+  let ask = 0;
+  let seen = 0;
+  for (const unit of top) {
+    const bidSize = unit.bid_size == null ? null : finite(unit.bid_size);
+    const askSize = unit.ask_size == null ? null : finite(unit.ask_size);
+    if (bidSize == null && askSize == null) continue;
+    bid += bidSize ?? 0;
+    ask += askSize ?? 0;
+    seen += 1;
+  }
+  if (!seen) return null;
+  return orderflowImbalanceFromSizes(bid, ask);
 }
 
 export interface CryptoCandle {
@@ -139,7 +191,12 @@ export interface CryptoScannerProviders {
     market: CryptoMarket,
     ticker: CryptoTicker,
     signal: AbortSignal,
-  ): Promise<{ bid: number | null; ask: number | null }>;
+  ): Promise<CryptoSpread>;
+  getSpreads?(
+    market: CryptoMarket,
+    tickers: CryptoTicker[],
+    signal: AbortSignal,
+  ): Promise<Map<string, CryptoSpread>>;
   now(): number;
 }
 
@@ -180,9 +237,12 @@ interface UpbitCandleRow {
 interface UpbitOrderbookUnit {
   bid_price?: unknown;
   ask_price?: unknown;
+  bid_size?: unknown;
+  ask_size?: unknown;
 }
 
 interface UpbitOrderbookRow {
+  market?: unknown;
   orderbook_units?: UpbitOrderbookUnit[];
 }
 
@@ -195,6 +255,8 @@ interface BitgetTickerRow {
   usdtVolume?: unknown;
   bidPr?: unknown;
   askPr?: unknown;
+  bidSz?: unknown;
+  askSz?: unknown;
   fundingRate?: unknown;
   holdingAmount?: unknown;
   ts?: unknown;
@@ -227,39 +289,71 @@ function average(values: number[]): number | null {
   return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
 }
 
-async function fetchJson<T>(url: string, signal?: AbortSignal, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
+function linkedSignal(parent: AbortSignal | undefined, timeoutMs: number): { signal: AbortSignal; clear(): void } {
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(new Error('CRYPTO_PROVIDER_TIMEOUT')),
+    timeoutMs,
+  );
+  const abort = () => controller.abort(parent?.reason);
+  if (parent?.aborted) abort();
+  else parent?.addEventListener('abort', abort, { once: true });
+  return {
+    signal: controller.signal,
+    clear() {
+      clearTimeout(timer);
+      parent?.removeEventListener('abort', abort);
+    },
+  };
+}
+
+// 업비트는 같은 IP 의 다른 프로세스(자동매매 5m/1H 조회·시그널 워커)와 초당 한도를
+// 공유한다. 429 를 받으면 즉시 실패로 끝내는 대신 게이트 백오프가 끝난 뒤 아이템
+// 예산(8초) 안에서 제한적으로 재시도해, 단발 429 로 종목이 통째로 timeout 되는 일을 줄인다.
+const CRYPTO_RATE_LIMIT_MAX_RETRIES = 2;
+
+async function fetchJson<T>(url: string, signal?: AbortSignal, timeoutMs = ITEM_TIMEOUT_MS): Promise<T> {
+  const linked = linkedSignal(signal, timeoutMs);
   const gate = new URL(url).origin === UPBIT_BASE ? upbitRequestGate : bitgetRequestGate;
-  const gateSignal = signal ?? new AbortController().signal;
-  // 게이트 대기 시간은 요청 타임아웃에 포함하지 않는다. 실제 요청이 시작된 뒤에만
-  // timeoutMs 를 세고, 대기 중에는 부모 아이템 signal(ITEM_TIMEOUT_MS)만 적용한다.
-  return gate.run(gateSignal, async () => {
-    const controller = new AbortController();
-    const timer = setTimeout(
-      () => controller.abort(new Error('CRYPTO_PROVIDER_TIMEOUT')),
-      timeoutMs,
-    );
-    const onAbort = () => controller.abort(signal?.reason ?? new Error('CRYPTO_PROVIDER_ABORTED'));
-    if (signal?.aborted) onAbort();
-    else signal?.addEventListener('abort', onAbort, { once: true });
-    try {
-      const response = await fetch(url, {
-        headers: { Accept: 'application/json', 'User-Agent': 'seungjae-signal-scanner/1.0' },
-        signal: controller.signal,
+  try {
+    for (let attempt = 0; ; attempt += 1) {
+      const queuedAt = performance.now();
+      const response = await gate.run(linked.signal, () => {
+        const waitMs = Math.round(performance.now() - queuedAt);
+        if (waitMs > 600) {
+          console.log('[crypto-gate] wait', JSON.stringify({
+            host: new URL(url).host, path: new URL(url).pathname,
+            waitMs, blockedRemainingMs: gate.blockedRemainingMs(),
+          }));
+        }
+        return fetch(url, {
+          headers: { Accept: 'application/json', 'User-Agent': 'seungjae-signal-scanner/1.0' },
+          signal: linked.signal,
+        });
       });
       if (response.status === 429) {
         const rawRetry = response.headers.get('Retry-After');
         const retry = rawRetry == null ? Number.NaN : Number(rawRetry);
-        gate.backoff(Number.isFinite(retry) && retry >= 0 ? retry * 1000 : 2000);
+        const backoffMs = Number.isFinite(retry) && retry >= 0 ? Math.min(retry * 1000, 3_000) : 2_000;
+        const willRetry = attempt < CRYPTO_RATE_LIMIT_MAX_RETRIES && !linked.signal.aborted;
+        console.log('[crypto-gate] 429', JSON.stringify({
+          host: new URL(url).host, path: new URL(url).pathname, backoffMs,
+          attempt: attempt + 1, retry: willRetry,
+        }));
+        gate.backoff(backoffMs);
+        if (willRetry) {
+          // 응답 본문을 비워 연결을 정리하고, 다음 루프에서 게이트가 백오프만큼 대기한다.
+          await response.body?.cancel().catch(() => undefined);
+          continue;
+        }
       }
       if (!response.ok) throw new Error(`HTTP_${response.status}`);
       return await response.json() as T;
-    } finally {
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', onAbort);
     }
-  });
+  } finally {
+    linked.clear();
+  }
 }
-
 export function normalizeCryptoScannerCandles(rows: CryptoCandle[], now: number, timeframe: CryptoTimeframe): CryptoCandle[] {
   const interval = timeframe === '1D' ? 86_400_000 : timeframe === '4H' ? 14_400_000
     : timeframe === '60m' ? 3_600_000 : Number.parseInt(timeframe, 10) * 60_000;
@@ -298,7 +392,16 @@ function bitgetGranularity(timeframe: CryptoTimeframe): string {
   return timeframe === '60m' ? '1H' : timeframe;
 }
 
-async function defaultSpotUniverse(signal?: AbortSignal): Promise<CryptoUniverse> {
+const UPBIT_MARKET_CACHE_TTL_MS = 5 * 60_000;
+let upbitKrwMarketCache: {
+  at: number;
+  listed: Array<{ market: string; name: string; warning: boolean; symbol: string }>;
+} | null = null;
+
+async function loadUpbitKrwMarkets(signal?: AbortSignal) {
+  if (upbitKrwMarketCache && Date.now() - upbitKrwMarketCache.at <= UPBIT_MARKET_CACHE_TTL_MS) {
+    return upbitKrwMarketCache.listed;
+  }
   const markets = await fetchJson<UpbitMarketRow[]>(`${UPBIT_BASE}/v1/market/all?isDetails=true`, signal, 8_000);
   const listed = markets
     .map((row) => ({
@@ -308,20 +411,38 @@ async function defaultSpotUniverse(signal?: AbortSignal): Promise<CryptoUniverse
     }))
     .filter((row) => row.market.startsWith('KRW-'))
     .map((row) => ({ ...row, symbol: row.market.replace(/^KRW-/, '') }));
+  upbitKrwMarketCache = { at: Date.now(), listed };
+  return listed;
+}
+
+// 현물 유니버스 티커(전 종목 시세·거래대금)는 스캔마다 250여 종목을 다시 받아
+// 수 초를 쓰고 Upbit 호출 예산도 소모한다. 마지막 완료봉 스캔이 반복될 때(예:
+// 4시장 자동 점검 13초 간격) 같은 순위·거래대금을 재사용하도록 짧게 캐시한다.
+// 부분 실패(providerErrorCount>0) 결과는 캐시하지 않는다.
+const SPOT_UNIVERSE_CACHE_TTL_MS = 60_000;
+let spotUniverseCache: { at: number; universe: CryptoUniverse } | null = null;
+
+async function defaultSpotUniverse(signal?: AbortSignal): Promise<CryptoUniverse> {
+  if (spotUniverseCache && Date.now() - spotUniverseCache.at <= SPOT_UNIVERSE_CACHE_TTL_MS) {
+    return spotUniverseCache.universe;
+  }
+  const listed = await loadUpbitKrwMarkets(signal);
   const chunks: Array<typeof listed> = [];
   for (let index = 0; index < listed.length; index += 100) chunks.push(listed.slice(index, index + 100));
   const tickerRows: UpbitTickerRow[] = [];
   let providerErrorCount = 0;
-  for (const chunk of chunks) {
-    try {
-      const rows = await fetchJson<UpbitTickerRow[]>(
-        `${UPBIT_BASE}/v1/ticker?markets=${encodeURIComponent(chunk.map((row) => row.market).join(','))}`,
-        signal,
-        8_000,
-      );
-      tickerRows.push(...rows);
-    } catch (error) {
-      if (signal?.aborted) throw error;
+  // Chunks are independent; run them concurrently so the request gate only
+  // spaces their start times instead of waiting for each response in turn.
+  const chunkResults = await Promise.allSettled(chunks.map((chunk) => fetchJson<UpbitTickerRow[]>(
+    `${UPBIT_BASE}/v1/ticker?markets=${encodeURIComponent(chunk.map((row) => row.market).join(','))}`,
+    signal,
+    8_000,
+  )));
+  for (const result of chunkResults) {
+    if (result.status === 'fulfilled') {
+      tickerRows.push(...result.value);
+    } else {
+      if (signal?.aborted) throw result.reason;
       providerErrorCount += 1;
     }
   }
@@ -350,10 +471,22 @@ async function defaultSpotUniverse(signal?: AbortSignal): Promise<CryptoUniverse
     .filter((row): row is CryptoTicker => row != null)
     .sort((left, right) => right.tradingValue - left.tradingValue || left.symbol.localeCompare(right.symbol));
   if (!rows.length) throw new CryptoScannerProviderError('UPBIT_TICKERS_UNAVAILABLE');
-  return { rows, source: 'upbit-public', providerErrorCount };
+  const universe: CryptoUniverse = { rows, source: 'upbit-public', providerErrorCount };
+  if (providerErrorCount === 0) {
+    spotUniverseCache = { at: Date.now(), universe };
+  }
+  return universe;
 }
 
+// 선물 유니버스 티커도 스캔마다 다시 받지 않도록 현물과 같은 짧은 캐시를 둔다.
+// 4H 스윙처럼 페이지 전환이 잦은 화면에서 Bitget 티커 호출이 스캔 예산을 잡아먹지 않게 한다.
+const FUTURES_UNIVERSE_CACHE_TTL_MS = 60_000;
+let futuresUniverseCache: { at: number; universe: CryptoUniverse } | null = null;
+
 async function defaultFuturesUniverse(signal?: AbortSignal): Promise<CryptoUniverse> {
+  if (futuresUniverseCache && Date.now() - futuresUniverseCache.at <= FUTURES_UNIVERSE_CACHE_TTL_MS) {
+    return futuresUniverseCache.universe;
+  }
   const payload = await fetchJson<BitgetEnvelope<BitgetTickerRow[]>>(
     `${BITGET_BASE}/api/v2/mix/market/tickers?productType=${BITGET_PRODUCT_TYPE}`,
     signal,
@@ -377,6 +510,8 @@ async function defaultFuturesUniverse(signal?: AbortSignal): Promise<CryptoUnive
       tradingValue: finite(row.usdtVolume) ?? 0,
       bid: finite(row.bidPr),
       ask: finite(row.askPr),
+      bidSize: finite(row.bidSz),
+      askSize: finite(row.askSz),
       fundingRate: finite(row.fundingRate),
       openInterest: finite(row.holdingAmount),
       timestamp,
@@ -388,7 +523,77 @@ async function defaultFuturesUniverse(signal?: AbortSignal): Promise<CryptoUnive
   const rows = [...newest.values()]
     .sort((left, right) => right.tradingValue - left.tradingValue || left.symbol.localeCompare(right.symbol));
   if (!rows.length) throw new CryptoScannerProviderError('BITGET_TICKERS_UNAVAILABLE');
-  return { rows, source: 'bitget-public', providerErrorCount: 0 };
+  const universe: CryptoUniverse = { rows, source: 'bitget-public', providerErrorCount: 0 };
+  futuresUniverseCache = { at: Date.now(), universe };
+  return universe;
+}
+
+// Closed Upbit candles change only when a new bucket closes. A short,
+// timeframe-scaled cache keeps repeated scans (and 5m/1m scans that share the
+// 15m context series) from re-spending the Upbit candle-group budget.
+const SPOT_CANDLE_CACHE_TTL_MS: Record<CryptoTimeframe, number> = {
+  '1m': 15_000,
+  '3m': 20_000,
+  '5m': 25_000,
+  '15m': 45_000,
+  '60m': 90_000,
+  '4H': 180_000,
+  '1D': 600_000,
+};
+const SPOT_CANDLE_CACHE_MAX = 600;
+const spotCandleCache = new Map<string, { at: number; rows: CryptoCandle[] }>();
+
+// 스캐너는 완료된 봉만 사용하므로, 캐시가 마지막 봉 마감 이후에 저장됐다면
+// 다음 봉 마감 전까지는 거래소를 다시 부르지 않고 로컬 캔들을 재사용한다(현물·선물 공통).
+function readSpotCandleCache(key: string, timeframe: CryptoTimeframe): CryptoCandle[] | null {
+  const entry = spotCandleCache.get(key);
+  if (!entry) return null;
+  const ttlExpired = Date.now() - entry.at > SPOT_CANDLE_CACHE_TTL_MS[timeframe];
+  if (ttlExpired && !closedBarCacheFresh(entry.at, timeframe)) {
+    spotCandleCache.delete(key);
+    return null;
+  }
+  return entry.rows;
+}
+
+function writeSpotCandleCache(key: string, timeframe: CryptoTimeframe, rows: CryptoCandle[]): void {
+  if (!rows.length) return;
+  if (spotCandleCache.size >= SPOT_CANDLE_CACHE_MAX && !spotCandleCache.has(key)) {
+    const oldest = spotCandleCache.keys().next().value;
+    if (oldest != null) spotCandleCache.delete(oldest);
+  }
+  spotCandleCache.set(key, { at: Date.now(), rows });
+}
+
+// 코인 캔들 완료봉 캐시를 디스크에도 남겨 서버 재시작 뒤에도 같은 봉 구간에서는
+// 거래소를 다시 부르지 않는다(현물·선물 공통). 손상·만료 파일은 없는 것으로 본다.
+function cryptoCandleCacheDir(): string {
+  const configured = process.env.CRYPTO_CANDLE_CACHE_DIR?.trim();
+  return configured ? path.resolve(configured) : path.resolve(process.cwd(), 'data', 'crypto-candle-cache');
+}
+
+function cryptoCandleCacheFile(key: string): string {
+  return path.join(cryptoCandleCacheDir(), `${key.replace(/[^0-9A-Za-z_-]/gu, '_')}.json`);
+}
+
+async function readCryptoCandleDiskCache(key: string, timeframe: CryptoTimeframe): Promise<CryptoCandle[] | null> {
+  try {
+    const parsed = JSON.parse(await readFile(cryptoCandleCacheFile(key), 'utf8')) as { savedAt?: number; rows?: CryptoCandle[] };
+    const savedAt = Number(parsed.savedAt ?? 0);
+    if (!Array.isArray(parsed.rows) || parsed.rows.length < 2) return null;
+    if (!closedBarCacheFresh(savedAt, timeframe)) return null;
+    return parsed.rows;
+  } catch {
+    return null;
+  }
+}
+
+async function writeCryptoCandleDiskCache(key: string, timeframe: CryptoTimeframe, rows: CryptoCandle[]): Promise<void> {
+  if (rows.length < 2) return;
+  try {
+    await mkdir(cryptoCandleCacheDir(), { recursive: true });
+    await writeFile(cryptoCandleCacheFile(key), JSON.stringify({ savedAt: Date.now(), key, timeframe, rows }), 'utf8');
+  } catch { /* 디스크 캐시는 보조 수단이다. 실패해도 조회는 계속한다. */ }
 }
 
 const defaultProviders: CryptoScannerProviders = {
@@ -397,8 +602,16 @@ const defaultProviders: CryptoScannerProviders = {
   },
   async getCandles(market, symbol, timeframe, signal) {
     if (market === 'spot') {
+      const cacheKey = `spot:${symbol}:${timeframe}`;
+      const cachedRows = readSpotCandleCache(cacheKey, timeframe);
+      if (cachedRows) return cachedRows;
+      const diskRows = await readCryptoCandleDiskCache(cacheKey, timeframe);
+      if (diskRows) {
+        writeSpotCandleCache(cacheKey, timeframe, diskRows);
+        return diskRows;
+      }
       const rows = await fetchJson<UpbitCandleRow[]>(`${UPBIT_BASE}${spotCandlePath(symbol, timeframe)}`, signal);
-      return normalizeCryptoScannerCandles(rows.map((row) => ({
+      const normalized = normalizeCryptoScannerCandles(rows.map((row) => ({
         // timestamp is the last trade time; the UTC field is the bar's start.
         time: upbitScannerCandleTimestamp(row.candle_date_time_utc),
         open: finite(row.opening_price) ?? Number.NaN,
@@ -408,6 +621,17 @@ const defaultProviders: CryptoScannerProviders = {
         volume: finite(row.candle_acc_trade_volume) ?? Number.NaN,
         quoteVolume: finite(row.candle_acc_trade_price),
       })), Date.now(), timeframe);
+      writeSpotCandleCache(`spot:${symbol}:${timeframe}`, timeframe, normalized);
+      void writeCryptoCandleDiskCache(`spot:${symbol}:${timeframe}`, timeframe, normalized);
+      return normalized;
+    }
+    const futuresKey = `futures:${symbol}:${timeframe}`;
+    const cachedFutures = readSpotCandleCache(futuresKey, timeframe);
+    if (cachedFutures) return cachedFutures;
+    const diskFutures = await readCryptoCandleDiskCache(futuresKey, timeframe);
+    if (diskFutures) {
+      writeSpotCandleCache(futuresKey, timeframe, diskFutures);
+      return diskFutures;
     }
     const payload = await fetchJson<BitgetEnvelope<unknown[]>>(
       `${BITGET_BASE}/api/v2/mix/market/candles?symbol=${encodeURIComponent(symbol)}&productType=${BITGET_PRODUCT_TYPE}&granularity=${encodeURIComponent(bitgetGranularity(timeframe))}&limit=200`,
@@ -429,16 +653,62 @@ const defaultProviders: CryptoScannerProviders = {
         quoteVolume: finite(raw[6]),
       });
     }
-    return normalizeCryptoScannerCandles(candles, Date.now(), timeframe);
+    const normalizedFutures = normalizeCryptoScannerCandles(candles, Date.now(), timeframe);
+    writeSpotCandleCache(futuresKey, timeframe, normalizedFutures);
+    void writeCryptoCandleDiskCache(futuresKey, timeframe, normalizedFutures);
+    return normalizedFutures;
   },
   async getSpread(market, ticker, signal) {
-    if (market === 'futures') return { bid: ticker.bid, ask: ticker.ask };
+    if (market === 'futures') {
+      return {
+        bid: ticker.bid,
+        ask: ticker.ask,
+        orderflowImbalance: orderflowImbalanceFromSizes(ticker.bidSize, ticker.askSize),
+      };
+    }
     const rows = await fetchJson<UpbitOrderbookRow[]>(
       `${UPBIT_BASE}/v1/orderbook?markets=${encodeURIComponent(`KRW-${ticker.symbol}`)}&level=0`,
       signal,
     );
-    const unit = rows[0]?.orderbook_units?.[0];
-    return { bid: finite(unit?.bid_price), ask: finite(unit?.ask_price) };
+    const units = rows[0]?.orderbook_units ?? [];
+    const unit = units[0];
+    return {
+      bid: finite(unit?.bid_price),
+      ask: finite(unit?.ask_price),
+      orderflowImbalance: upbitOrderbookImbalance(units),
+    };
+  },
+  async getSpreads(market, tickers, signal) {
+    const spreads = new Map<string, CryptoSpread>();
+    if (!tickers.length) return spreads;
+    if (market === 'futures') {
+      for (const ticker of tickers) {
+        spreads.set(ticker.symbol, {
+          bid: ticker.bid,
+          ask: ticker.ask,
+          orderflowImbalance: orderflowImbalanceFromSizes(ticker.bidSize, ticker.askSize),
+        });
+      }
+      return spreads;
+    }
+    const markets = tickers.map((ticker) => `KRW-${ticker.symbol}`).join(',');
+    const rows = await fetchJson<UpbitOrderbookRow[]>(
+      `${UPBIT_BASE}/v1/orderbook?markets=${encodeURIComponent(markets)}&level=0`,
+      signal,
+    );
+    for (const row of rows) {
+      const symbol = text(row.market).replace(/^KRW-/, '');
+      const units = row.orderbook_units ?? [];
+      const unit = units[0];
+      if (symbol) {
+        spreads.set(symbol, {
+          bid: finite(unit?.bid_price),
+          ask: finite(unit?.ask_price),
+          orderflowImbalance: upbitOrderbookImbalance(units),
+        });
+      }
+    }
+    return spreads;
   },
   now: Date.now,
 };
@@ -523,46 +793,29 @@ function pricePlan(
     ? ticker.price >= 1_000 ? 0 : ticker.price >= 1 ? 4 : 8
     : ticker.price >= 1 ? 4 : 8;
   const format = (value: number) => round(Math.max(0, value), digits);
+  // 목표 도달률 개선(2026-12-23): 손절 1.0 ATR(최소 0.8%), 목표1 1.5R·목표2 2.2R 고정.
+  const levels = computeScannerPlanLevels({ price: ticker.price, atr: currentAtr, direction });
+  if (!levels) return empty;
   if (direction === 'LONG') {
-    const stop = Math.min(support - currentAtr * 0.1, ticker.price - Math.max(currentAtr * 1.25, ticker.price * 0.008));
-    const risk = ticker.price - stop;
-    if (!(risk > 0)) return empty;
-    const target1 = Math.max(resistance, ticker.price + risk * 1.5);
-    const longPlan = {
-      entryZone: { from: format(Math.max(support, ticker.price - currentAtr * 0.35)), to: format(ticker.price) },
-      invalidation: format(stop),
-      stopLoss: format(stop),
-      targets: [format(target1), format(ticker.price + risk * 2.2)],
-      riskReward: round((target1 - ticker.price) / risk),
-    };
-    // 초저가 코인(예: 0.0004 USDT)은 ATR 이 가격을 넘어 손절·목표가가 0 으로 잘린다.
-    // 0 목표가 계획은 가격 정밀도 정렬에서 실패해 페이지 전체를 partial 로 만들므로
-    // 계획 자체를 비운다(카드는 가격계획 없이 게시).
-    if (!(longPlan.entryZone.from > 0 && longPlan.entryZone.to > 0
-      && longPlan.invalidation > 0 && longPlan.stopLoss > 0
-      && longPlan.targets.every((value) => value > 0 && value > ticker.price))) return empty;
     return {
-      pricePlan: longPlan,
+      pricePlan: {
+        entryZone: { from: format(Math.max(support, ticker.price - currentAtr * 0.35)), to: format(ticker.price) },
+        invalidation: format(levels.stopPrice),
+        stopLoss: format(levels.stopPrice),
+        targets: [format(levels.target1), format(levels.target2)],
+        riskReward: round(levels.rewardRisk),
+      },
       volatilityPercent: round(currentAtr / ticker.price * 100),
     };
   }
-  const stop = Math.max(resistance + currentAtr * 0.1, ticker.price + Math.max(currentAtr * 1.25, ticker.price * 0.008));
-  const risk = stop - ticker.price;
-  if (!(risk > 0)) return empty;
-  const target1 = Math.min(support, ticker.price - risk * 1.5);
-  const shortPlan = {
-    entryZone: { from: format(ticker.price), to: format(Math.min(resistance, ticker.price + currentAtr * 0.35)) },
-    invalidation: format(stop),
-    stopLoss: format(stop),
-    targets: [format(target1), format(Math.max(0, ticker.price - risk * 2.2))],
-    riskReward: round((ticker.price - target1) / risk),
-  };
-  // 목표가가 0/음수로 잘리거나 현재가 이상이면 계획을 비운다(위 LONG 과 같은 이유).
-  if (!(shortPlan.entryZone.from > 0 && shortPlan.entryZone.to > 0
-    && shortPlan.invalidation > 0 && shortPlan.stopLoss > 0
-    && shortPlan.targets.every((value) => value > 0 && value < ticker.price))) return empty;
   return {
-    pricePlan: shortPlan,
+    pricePlan: {
+      entryZone: { from: format(ticker.price), to: format(Math.min(resistance, ticker.price + currentAtr * 0.35)) },
+      invalidation: format(levels.stopPrice),
+      stopLoss: format(levels.stopPrice),
+      targets: [format(levels.target1), format(levels.target2)],
+      riskReward: round(levels.rewardRisk),
+    },
     volatilityPercent: round(currentAtr / ticker.price * 100),
   };
 }
@@ -587,7 +840,7 @@ function analyze(
   request: CryptoSignalScanRequest,
   ticker: CryptoTicker,
   candles: CryptoCandle[],
-  spread: { bid: number | null; ask: number | null },
+  spread: CryptoSpread,
   now: number,
 ): ScannerSignalCard | null {
   const closes = candles.map((row) => row.close);
@@ -644,6 +897,22 @@ function analyze(
   if (request.market === 'futures' && ticker.fundingRate != null) {
     if (ticker.fundingRate > 0.0006) { shortScore += 4; shortReasons.push('양(+) 펀딩 과열'); }
     if (ticker.fundingRate < -0.0006) { longScore += 4; longReasons.push('음(-) 펀딩 과열'); }
+  }
+  // 수급(호가 잔량 불균형): 매수 잔량이 두터우면 롱, 매도 잔량이 두터우면 숏 가점. ±0.15 미만은 잡음으로 본다.
+  const orderflow = spread.orderflowImbalance != null && Number.isFinite(spread.orderflowImbalance)
+    ? spread.orderflowImbalance
+    : null;
+  if (orderflow != null) {
+    const buyPct = Math.round(((orderflow + 1) / 2) * 100);
+    if (orderflow >= 0.15) {
+      const points = orderflow >= 0.35 ? 10 : 6;
+      longScore += points;
+      longReasons.push(`호가 매수세 우위 ${buyPct}%(불균형 +${orderflow.toFixed(2)})`);
+    } else if (orderflow <= -0.15) {
+      const points = orderflow <= -0.35 ? 10 : 6;
+      shortScore += points;
+      shortReasons.push(`호가 매도세 우위 ${100 - buyPct}%(불균형 ${orderflow.toFixed(2)})`);
+    }
   }
   longScore = Math.round(clamp(longScore));
   shortScore = Math.round(clamp(shortScore));
@@ -763,6 +1032,16 @@ function analyze(
       reasons: [spreadPercent == null ? '호가 스프레드를 확인하지 못했습니다.' : `스프레드 ${spreadPercent.toFixed(3)}%`],
     },
     {
+      key: 'orderflow',
+      label: '수급·호가 불균형',
+      status: orderflow == null ? 'unverified' : Math.abs(orderflow) >= 0.15 ? 'matched' : 'not_matched',
+      source: request.market === 'spot' ? 'upbit-public-orderbook' : 'bitget-public-ticker',
+      observedAt,
+      reasons: [orderflow == null
+        ? '호가 잔량 불균형을 계산하지 못했습니다.'
+        : `매수 잔량 ${Math.round(((orderflow + 1) / 2) * 100)}% 대 매도 ${100 - Math.round(((orderflow + 1) / 2) * 100)}% (불균형 ${orderflow > 0 ? '+' : ''}${orderflow.toFixed(2)})`],
+    },
+    {
       key: 'risk',
       label: '변동성·추격 위험',
       status: riskScore <= 45 ? 'matched' : 'not_matched',
@@ -825,6 +1104,7 @@ function analyze(
     volume: ticker.volume,
     tradingValue: ticker.tradingValue,
     spreadPercent: spreadPercent == null ? null : round(spreadPercent, 4),
+    orderflowImbalance: orderflow,
     volatilityPercent: technicalPlan.volatilityPercent,
     matched: evidence.filter((item) => item.status === 'matched').map((item) => item.label),
     notMatched: evidence.filter((item) => item.status === 'not_matched').map((item) => item.label),
@@ -917,13 +1197,19 @@ export function createCryptoSignalScannerService(
       lastGood.clear();
     },
     async scan(request) {
+      markScanActivity();
       const startedAt = providers.now();
       const strategyMode = request.strategyMode ?? scannerStrategyForTimeframe(request.timeframe);
       const contextTimeframe = scannerContextTimeframe(strategyMode) as CryptoTimeframe;
       const key = cacheKey({ ...request, strategyMode });
+      let universeMs = 0;
+      let spreadMs = 0;
+      let filterMs = 0;
       let universe: CryptoUniverse;
       try {
+        const universeStartedAt = providers.now();
         universe = await providers.getUniverse(request.market, request.signal);
+        universeMs = Math.max(0, providers.now() - universeStartedAt);
       } catch (error) {
         if (request.signal?.aborted) throw error;
         const cached = lastGood.get(key);
@@ -952,15 +1238,40 @@ export function createCryptoSignalScannerService(
       const cursor = Math.max(0, Math.min(orderedRows.length, Math.floor(request.cursor) || 0));
       const batch = orderedRows.slice(cursor, cursor + batchSize);
       const nextCursor = cursor + batch.length < universe.rows.length ? cursor + batch.length : null;
+      // One batched orderbook request for the whole page avoids one provider
+      // round trip per symbol, which otherwise serializes behind the public
+      // request gate and pushes the scan past its deadline.
+      let prefetchedSpreads: Map<string, CryptoSpread> | null = null;
+      if (providers.getSpreads && batch.length > 0) {
+        const spreadStartedAt = providers.now();
+        const spreadPrefetch = linkedSignal(request.signal, Math.min(DEADLINE_MS, 2_500));
+        try {
+          prefetchedSpreads = await providers.getSpreads(request.market, batch, spreadPrefetch.signal);
+        } catch (error) {
+          if (request.signal?.aborted) throw request.signal.reason ?? error;
+          prefetchedSpreads = null;
+        } finally {
+          spreadPrefetch.clear();
+          spreadMs = Math.max(0, providers.now() - spreadStartedAt);
+        }
+      }
+      const filterStartedAt = providers.now();
+      const learnedNoiseFilter = await loadLearnedSignalFilter(request.market === 'spot' ? 'SPOT' : 'FUTURES').catch(() => null);
+      filterMs = Math.max(0, providers.now() - filterStartedAt);
+      // 유니버스·호가 프리페치에 쓴 시간도 전체 9초 예산에 포함한다. 그렇지 않으면
+      // 브라우저 12초 타임아웃 직전까지 응답이 밀릴 수 있다(실측 11.9초).
+      const prePoolElapsedMs = Math.max(0, providers.now() - startedAt);
+      const workDeadlineMs = Math.max(1_000, DEADLINE_MS - prePoolElapsedMs);
       const work = await runBoundedWorkPool(
         batch,
         async (ticker, _index, signal) => {
+          const prefetchedSpread = prefetchedSpreads?.get(ticker.symbol);
           const [candles, contextCandles, spread] = await Promise.all([
             providers.getCandles(request.market, ticker.symbol, request.timeframe, signal),
             request.timeframe === contextTimeframe
               ? Promise.resolve<CryptoCandle[] | null>(null)
               : providers.getCandles(request.market, ticker.symbol, contextTimeframe, signal).catch(() => []),
-            providers.getSpread(request.market, ticker, signal),
+            prefetchedSpread ? Promise.resolve(prefetchedSpread) : providers.getSpread(request.market, ticker, signal),
           ]);
           const candidate = analyze(
             { ...request, strategyMode },
@@ -970,7 +1281,7 @@ export function createCryptoSignalScannerService(
             providers.now(),
           );
           if (!candidate) return null;
-          return applyScannerQuantHardening({
+          const hardened = applyScannerQuantHardening({
             card: candidate,
             timeframe: request.timeframe,
             candles,
@@ -980,10 +1291,19 @@ export function createCryptoSignalScannerService(
             allowShort: request.market === 'futures',
             now: providers.now(),
           });
+          return applyNoiseFilterToCard({
+            card: hardened,
+            lane: request.market === 'spot' ? 'SPOT' : 'FUTURES',
+            timeframe: request.timeframe,
+            candles,
+            contextCandles: contextCandles?.length ? contextCandles : candles,
+            nowMs: providers.now(),
+            learnedFilter: learnedNoiseFilter,
+          });
         },
         {
-          concurrency: CONCURRENCY,
-          deadlineMs: DEADLINE_MS,
+          concurrency: cryptoScanConcurrency(),
+          deadlineMs: workDeadlineMs,
           itemTimeoutMs: ITEM_TIMEOUT_MS,
           signal: request.signal,
           now: providers.now,
@@ -996,6 +1316,15 @@ export function createCryptoSignalScannerService(
           },
         },
       );
+      const scanElapsedMs = Math.max(0, providers.now() - startedAt);
+      if (scanElapsedMs > 8_000 || work.elapsedMs > 7_000 || work.timedOutCount > 3) {
+        console.log('[crypto-scan] scan-phases', JSON.stringify({
+          market: request.market, timeframe: request.timeframe, batch: batch.length,
+          scanElapsedMs, universeMs, spreadMs, filterMs, poolMs: work.elapsedMs,
+          workDeadlineMs, started: work.startedCount, completed: work.fulfilledCount,
+          rejected: work.rejectedCount, timeout: work.timedOutCount,
+        }));
+      }
       if (request.signal?.aborted || work.aborted) throw request.signal?.reason ?? new Error('CRYPTO_SCAN_ABORTED');
 
       const failures: ScannerFailure[] = work.outcomes
@@ -1013,12 +1342,7 @@ export function createCryptoSignalScannerService(
               ? outcome.reason.message.slice(0, 180)
               : '유효한 캔들·시세를 만들지 못했습니다.',
         }));
-      if (failures.length > 0) {
-        const codes = failures.slice(0, 8)
-          .map((failure) => `${failure.symbol}:${safeCryptoScanFailureCode(failure)}`);
-        console.warn(`[SCANNER_FAILURES] market=${request.market} timeframe=${request.timeframe} failed=${failures.length}/${batch.length} ${codes.join(',')}`);
-      }
-      const cards = work.outcomes
+      const evaluatedCards = work.outcomes
         .filter((outcome): outcome is typeof outcome & { value: ScannerSignalCard } => (
           outcome.status === 'fulfilled' && outcome.value != null
         ))
@@ -1034,11 +1358,11 @@ export function createCryptoSignalScannerService(
       // 데이터 품질 게이트가 차단한 카드(예: 공개 거래소 피드의 저유동성 시간봉 공백)는
       // 어떤 신호·랭킹에도 쓸 수 없다. 응답 카드 목록에서 제외하고 분석 데이터 부족으로
       // 집계해 근거를 남긴다. 안전 규칙(strongSignalAllowed=false)은 그대로 유지된다.
-      const qualityExcludedCount = cards
+      const qualityExcludedCount = evaluatedCards
         .filter((card) => card.dataQuality?.state === 'DATA_UNTRUSTED').length;
-      const publishableCards = cards
+      const cards = evaluatedCards
         .filter((card) => card.dataQuality?.state !== 'DATA_UNTRUSTED');
-      const lifecycle = applyScannerSignalLifecycle(request.memberId, publishableCards, providers.now());
+      const lifecycle = applyScannerSignalLifecycle(request.memberId, cards, providers.now());
       const partial = work.deadlineReached
         || work.startedCount < batch.length
         || work.rejectedCount > 0
@@ -1050,7 +1374,9 @@ export function createCryptoSignalScannerService(
         if (cached && providers.now() - cached.at <= CACHE_TTL_MS) {
           return staleFallback(cached.response, '모든 종목 분석이 실패해 마지막 정상 결과를 stale 상태로 표시합니다.', providers.now());
         }
-        throw new CryptoScannerProviderError('CRYPTO_BATCH_UNAVAILABLE');
+        // 제한 시간 초과로 한 종목도 못 마친 경우는 502 공급자 장애가 아니라
+        // 분석 보류(REQUEST_TIMEOUT) 응답으로 돌려줘야 화면이 원인을 잘못 안내하지 않는다.
+        if (!timedOut) throw new CryptoScannerProviderError('CRYPTO_BATCH_UNAVAILABLE');
       }
       const hasUntrusted = lifecycle.cards.some((card) => card.dataQuality?.state === 'DATA_UNTRUSTED');
       const response: ScannerResponse = {
@@ -1093,7 +1419,9 @@ export function createCryptoSignalScannerService(
         message: hasUntrusted
           ? 'Data Quality Gate가 신뢰할 수 없는 코인 데이터를 강한 신호에서 제외했습니다.'
           : partial
-            ? `공개 공급자 일부 지연으로 ${work.fulfilledCount}/${batch.length}종목의 확인된 결과를 표시합니다.`
+            ? timedOut
+              ? `제한 시간(${Math.round(DEADLINE_MS / 1000)}초) 안에 ${work.fulfilledCount}/${batch.length}종목만 분석을 마쳤습니다${work.timedOutCount > 0 ? ` · ${work.timedOutCount}종목 보류` : ''}. 확인된 후보만 표시합니다.`
+              : `일부 종목은 시장데이터를 받지 못해 ${work.fulfilledCount}/${batch.length}종목의 확인된 결과만 표시합니다.`
             : lifecycle.cards.length
               ? `${work.fulfilledCount}종목 ${strategyMode === 'scalping' ? '단타' : '스윙'} 공개 데이터 분석을 완료했습니다.`
               : '현재 묶음에서 선택 조건을 충족한 결과가 없습니다.',

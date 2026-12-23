@@ -13,10 +13,12 @@ import {
 import { getUsUniverse } from '../providers/us-universe';
 import { getKrUniverse } from '../providers/krx';
 import * as yahoo from '../providers/yahoo';
+import * as naver from '../providers/naver';
+import * as cnbc from '../providers/cnbc';
 import { computeScores } from '../sample/scores';
 import { scoreToRating } from '../sample/rating';
 import { cached, TTL } from '../lib/cache';
-import type { Rating, Candle } from '../sample/types';
+import type { Rating, Candle, Quote } from '../sample/types';
 import { MarketDataService, type QuoteRow } from './market-data.service';
 import { FinancialService } from './financial.service';
 import { NewsService } from './news.service';
@@ -58,6 +60,42 @@ const SUMMARY_DEFS: {
   { key: 'oil', label: '유가(WTI)', symbol: 'CL=F', unit: 'usd' },
 ];
 
+/**
+ * 지수 대체 공급자. Yahoo 가 429 로 막히면(실측 2026-12-18) 국내 지수는 네이버 polling,
+ * 미국 지수는 CNBC 시세로 받는다. 둘 다 없으면 기존처럼 ok:false 를 돌려준다(값을 지어내지 않음).
+ */
+// 대체 공급자 하나가 지연돼도 지수 요약 전체가 멈추지 않도록 항목별 상한을 둔다.
+const FALLBACK_INDEX_TIMEOUT_MS = 3_500;
+
+async function fallbackIndexQuote(
+  def: (typeof SUMMARY_DEFS)[number],
+): Promise<{ price: number; changePercent: number; spark: number[] } | null> {
+  const work = (async () => {
+    if (def.key === 'kospi' || def.key === 'kosdaq') {
+      const q = await naver.getIndexQuote(def.key.toUpperCase());
+      if (q.price > 0) return { price: q.price, changePercent: q.changePercent, spark: [] };
+    }
+    if (['nasdaq', 'dow', 'sp500', 'russell'].includes(def.key)) {
+      const q = await cnbc.getIndexQuote(def.symbol);
+      if (q.price > 0) return { price: q.price, changePercent: q.changePercent, spark: [] };
+    }
+    return null;
+  })();
+  work.catch(() => undefined);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const guard = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), FALLBACK_INDEX_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([work, guard]);
+  } catch {
+    // 대체 공급자도 실패하면 다음 단계(ok:false)로 간다.
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function getMarketSummary(): Promise<SummaryItem[]> {
   return Promise.all(
     SUMMARY_DEFS.map(async (d) => {
@@ -73,6 +111,18 @@ async function getMarketSummary(): Promise<SummaryItem[]> {
           ok: true,
         };
       } catch {
+        const fallback = await fallbackIndexQuote(d);
+        if (fallback) {
+          return {
+            key: d.key,
+            label: d.label,
+            price: fallback.price,
+            changePercent: fallback.changePercent,
+            spark: fallback.spark,
+            unit: d.unit,
+            ok: true,
+          };
+        }
         return {
           key: d.key,
           label: d.label,
@@ -407,13 +457,15 @@ async function buildCandidates(market: MarketKey): Promise<CatalogEntry[]> {
 async function toRow(
   entry: CatalogEntry,
   signal?: AbortSignal,
+  prefetchedQuotes?: Map<string, Partial<Quote>> | null,
 ): Promise<QuoteRow | null> {
   if (signal?.aborted) return null;
 
   try {
-    const quote = entry.market === 'US'
-      ? await yahoo.getQuote(entry)
-      : await MarketDataService.getQuote(entry.ticker);
+    const quote = prefetchedQuotes?.get(entry.ticker)
+      ?? (entry.market === 'US'
+        ? await yahoo.getQuote(entry)
+        : await MarketDataService.getQuote(entry.ticker));
 
     if (signal?.aborted || !quote) return null;
 
@@ -668,12 +720,31 @@ async function enrichRecommended(row: QuoteRow): Promise<QuoteRow> {
   return enriched;
 }
 
+export const MARKET_LISTING_LOAD_TIMEOUT_MS = 20_000;
+
 async function getMarketListings(market: MarketKey): Promise<MarketListings> {
-  return cached(`listing:v6:${market}`, TTL.quote, async () => {
+  return cached(`listing:v6:${market}`, TTL.quote, () => withListingLoadTimeout(market, async () => {
     const candidates = await buildCandidates(market);
+    // 국내 시세는 다종목 배치 한 번으로 채운다. 개별 요청(종목당 ~400ms, 동시 6)은
+    // 250종목에 ~17초가 걸려 목록 예산 6초를 넘기고, 6레인 동시 타임아웃이 서킷을 열어
+    // 나머지 후보가 전부 CAPACITY/CIRCUIT 거부로 사라졌다(실측 popular 2행).
+    let prefetchedQuotes: Map<string, Partial<Quote>> | null = null;
+    try {
+      if (market === 'KRX') {
+        prefetchedQuotes = await naver.getQuotesBatch(candidates);
+      } else if (candidates.length > 0 && candidates.every((entry) => entry.market === 'US')) {
+        prefetchedQuotes = await yahoo.getQuotesBatch(candidates);
+      }
+    } catch {
+      prefetchedQuotes = null;
+    }
+    const batchCovered = prefetchedQuotes != null
+      && candidates.length > 0
+      && candidates.every((entry) => prefetchedQuotes!.has(entry.ticker));
     const quoteWork = await collectMarketListingWork(
       candidates,
-      (entry, _index, signal) => toRow(entry, signal),
+      (entry, _index, signal) => toRow(entry, signal, prefetchedQuotes),
+      { admission: batchCovered ? false : undefined },
     );
 
     let rows = quoteWork.values.filter(
@@ -715,9 +786,9 @@ async function getMarketListings(market: MarketKey): Promise<MarketListings> {
         return signal.aborted ? null : enriched;
       },
       {
-        concurrency: 3,
-        deadlineMs: 5_000,
-        itemTimeoutMs: 4_500,
+        concurrency: 6,
+        deadlineMs: 6_000,
+        itemTimeoutMs: 5_500,
       },
     );
     const recommended = recommendationWork.values.filter(
@@ -743,6 +814,16 @@ async function getMarketListings(market: MarketKey): Promise<MarketListings> {
         usableRecommendationCount: recommended.length,
       },
     };
+  }));
+}
+
+function withListingLoadTimeout<T>(market: MarketKey, loader: () => Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`MARKET_LISTING_LOAD_TIMEOUT:${market}`)), MARKET_LISTING_LOAD_TIMEOUT_MS);
+  });
+  return Promise.race([loader(), timeout]).finally(() => {
+    if (timer) clearTimeout(timer);
   });
 }
 
@@ -1166,7 +1247,7 @@ async function getBriefing(): Promise<Briefing> {
         score: r.rating.score,
       })),
     };
-  });
+  }, { staleWhileRevalidate: true });
 }
 
 export const MarketListingService = {

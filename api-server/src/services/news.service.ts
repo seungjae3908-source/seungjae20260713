@@ -10,6 +10,7 @@
 import { getCatalogEntry, type CatalogEntry } from '../data/catalog';
 import { getCompanyNews } from '../providers/finnhub';
 import { fetchText } from '../lib/http';
+import { ProviderError } from '../lib/errors';
 import type { NewsData, NewsItem } from '../sample/types';
 import { summarizeNewsSentiment, toneFromNewsText } from './news-sentiment';
 
@@ -206,21 +207,47 @@ export class NewsProviderError extends Error {
   }
 }
 
-async function getNews(ticker: string): Promise<NewsData | null> {
-  const entry = getCatalogEntry(ticker);
-  if (!entry) return null;
+// 같은 종목 뉴스를 같은 시각에 여러 화면/서비스가 동시에 요청하면 Google News RSS 가
+// 429 를 돌려준다. 짧은 TTL 캐시 + 동시 요청 단일 비행으로 호출 수를 줄이되,
+// 캐시 응답은 원래 수집 시각(collectedAt)을 그대로 유지한다(시각을 지어내지 않는다).
+const NEWS_CACHE_TTL_MS = 10 * 60_000;
+const NEWS_CACHE_MAX_ENTRIES = 500;
+// 공급자 실패(429 등) 직후 같은 종목을 다시 호출하지 않도록 짧게 재시도 억제한다.
+const NEWS_FAILURE_TTL_MS = 2 * 60_000;
+const newsCache = new Map<string, { at: number; data: NewsData }>();
+const newsInflight = new Map<string, Promise<NewsData | null>>();
+const newsFailureUntil = new Map<string, number>();
+let lastNewsRateLimitLogAt = 0;
 
+export function __resetNewsCacheForTest(): void {
+  newsCache.clear();
+  newsInflight.clear();
+  newsFailureUntil.clear();
+}
+
+function rememberNews(ticker: string, data: NewsData, nowMs = Date.now()): void {
+  if (newsCache.size >= NEWS_CACHE_MAX_ENTRIES && !newsCache.has(ticker)) {
+    const oldest = newsCache.keys().next().value;
+    if (oldest != null) newsCache.delete(oldest);
+  }
+  newsCache.set(ticker, { at: nowMs, data });
+}
+
+async function fetchNewsFresh(ticker: string, entry: CatalogEntry): Promise<NewsData | null> {
   const collectedAt = new Date().toISOString();
   try {
     let items: EvidenceNewsItem[] = [];
     if (entry.market === 'KR') {
       items = await googleItems(entry, collectedAt, true);
     } else {
-      try {
-        items = await usItems(entry, collectedAt);
-      } catch (err) {
-        console.error(`finnhub news failed for ${ticker}, falling back to google news:`, err);
-        items = [];
+      // 키가 없으면 finnhub 호출 자체를 건너뛴다(매 종목마다 NOT_CONFIGURED 오류 로그 소음 방지).
+      if (process.env.FINNHUB_API_KEY) {
+        try {
+          items = await usItems(entry, collectedAt);
+        } catch (err) {
+          console.error(`finnhub news failed for ${ticker}, falling back to google news:`, err);
+          items = [];
+        }
       }
       if (items.length === 0) {
         items = await googleItems(entry, collectedAt, false);
@@ -229,9 +256,55 @@ async function getNews(ticker: string): Promise<NewsData | null> {
 
     return summarizeNewsSentiment(dedupeNewsItems(items));
   } catch (err) {
-    console.error(`live news failed for ${ticker}:`, err);
+    if (err instanceof ProviderError && err.code === 'RATE_LIMITED') {
+      // 쿨다운 중에는 종목마다 같은 로그가 쏟아지므로 1분에 한 번만 남긴다.
+      const now = Date.now();
+      if (now - lastNewsRateLimitLogAt > 60_000) {
+        lastNewsRateLimitLogAt = now;
+        console.warn(`live news rate limited (${err.provider}) — cooling down; suppressing per-ticker logs`);
+      }
+    } else {
+      console.error(`live news failed for ${ticker}:`, err);
+    }
     throw new NewsProviderError('뉴스 공급자 호출에 실패했습니다.');
   }
+}
+
+async function getNews(ticker: string): Promise<NewsData | null> {
+  const entry = getCatalogEntry(ticker);
+  if (!entry) return null;
+
+  const cached = newsCache.get(ticker);
+  if (cached && Date.now() - cached.at < NEWS_CACHE_TTL_MS) return cached.data;
+  const inflight = newsInflight.get(ticker);
+  if (inflight) return inflight;
+  const failUntil = newsFailureUntil.get(ticker);
+  if (failUntil !== undefined) {
+    if (Date.now() < failUntil) {
+      // 방금 공급자 실패(429 등)가 확인된 종목 — 외부 호출과 오류 로그를 반복하지 않는다.
+      if (cached) return cached.data;
+      throw new NewsProviderError('뉴스 공급자 호출에 실패했습니다.');
+    }
+    newsFailureUntil.delete(ticker);
+  }
+
+  const task = (async () => {
+    try {
+      const data = await fetchNewsFresh(ticker, entry);
+      newsFailureUntil.delete(ticker);
+      if (data) rememberNews(ticker, data);
+      return data;
+    } catch (err) {
+      // 직전에 실제로 받아둔 뉴스가 있으면 그대로 보여준다(원래 collectedAt 유지).
+      if (cached) return cached.data;
+      newsFailureUntil.set(ticker, Date.now() + NEWS_FAILURE_TTL_MS);
+      throw err;
+    } finally {
+      newsInflight.delete(ticker);
+    }
+  })();
+  newsInflight.set(ticker, task);
+  return task;
 }
 
 export const NewsService = {

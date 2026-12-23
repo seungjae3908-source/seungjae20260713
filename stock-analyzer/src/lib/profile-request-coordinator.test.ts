@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ProfileRequestCoordinator } from './profile-request-coordinator';
+import { ProfileRequestCoordinator } from './profile-request-coordinator.ts';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;

@@ -58,7 +58,7 @@ test("V2 optimizer never uses 2026 holdout for parameter selection and never use
       timeframe: "1d",
       initialCapital: 1_000_000,
       candles: candles("USDT-BTC"),
-      costModel: { entryFeeRate: 0.001, exitFeeRate: 0.001, slippageRate: 0.0002, spreadRate: 0.0002 },
+      costModel: { entryFeeRate: 0.001, exitFeeRate: 0.001, taxRate: 0, slippageRate: 0.0002, spreadRate: 0.0002, latencyBars: 0, latencyDriftRate: 0 },
       riskModel: { riskPerTrade: 0.01, maximumCapitalFraction: 1, leverage: 1 },
     },
     grid: SMALL_GRID,

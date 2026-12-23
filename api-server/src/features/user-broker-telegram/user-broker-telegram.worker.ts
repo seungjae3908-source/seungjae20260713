@@ -2,7 +2,7 @@ import { getSupabase, hasSupabaseServerKey } from '../../lib/supabase';
 import { sendTelegramAlert } from '../../services/telegram-notification.service';
 import { UserBrokerTelegramService } from './user-broker-telegram.service';
 import { createSupabaseUserBrokerTelegramRepository } from './user-broker-telegram.repository';
-import { HttpUserTelegramTransport } from './user-broker-telegram.transport';
+import { HttpUserTelegramTransport, RoomFanoutTelegramTransport } from './user-broker-telegram.transport';
 import type { NotificationDelivery, PortfolioSyncSink, TelegramTransport } from './user-broker-telegram.types';
 
 const noopPortfolioSink: PortfolioSyncSink = { async accept() {} };
@@ -279,7 +279,8 @@ export function startUserTelegramDeliveryWorker(
     console.error('[user-telegram-worker] blocked: Telegram bot token is not configured');
     return null;
   }
-  const transport = transportOverride ?? new HttpUserTelegramTransport(token!);
+  const transport = transportOverride
+    ?? new RoomFanoutTelegramTransport(token!, new HttpUserTelegramTransport(token!));
   const repository = createSupabaseUserBrokerTelegramRepository();
   const service = new UserBrokerTelegramService(
     repository,

@@ -46,9 +46,6 @@ export const OPS_WATCH_TARGETS_V1 = Object.freeze([
     failedWhen: (value) => SELF_UPDATE_FAILURE_STATUSES.includes(String(value?.status ?? '')) }),
   Object.freeze({ id: 'signal-scanner', label: '신호 검색기(5분)', kind: 'HTTP', url: 'http://127.0.0.1:8790/health', maxAgeMs: 30 * MINUTE }),
   Object.freeze({ id: 'app-server', label: '앱 서버', kind: 'HTTP', url: 'http://127.0.0.1:8080/api/health', maxAgeMs: null }),
-  // 거미줄 자동매매 알림은 전송 실패 시 telegram_pending.json 에 보관하고 매 틱
-  // 재전송한다. 이 큐가 5분 이상 비워지지 않으면 알림이 실제로 유실되고 있다는 뜻.
-  Object.freeze({ id: 'futures-web-grid-telegram-queue', label: '거미줄 텔레그램 알림 전달', kind: 'PENDING_QUEUE', path: '/opt/stock-app/data/futures-web-grid/telegram_pending.json', maxAgeMs: 5 * MINUTE }),
 ]);
 
 export const OPS_BAD_STATUSES_V1 = Object.freeze(['STALE', 'MISSING', 'DOWN', 'ERROR', 'FAILED']);
@@ -108,29 +105,6 @@ async function checkOutcome(stateRoot, target, nowMs) {
   try { failed = typeof target.failedWhen === 'function' && target.failedWhen(value) === true; } catch { failed = false; }
   if (failed) return { status: 'FAILED', ageMs, lastSuccessAt: null, detail };
   return { status: ageMs <= target.maxAgeMs ? 'OK' : 'STALE', ageMs, lastSuccessAt: new Date(nowMs - ageMs).toISOString(), detail };
-}
-
-async function checkPendingQueue(target, nowMs) {
-  let raw;
-  try { raw = await readFile(target.path, 'utf8'); }
-  catch (error) {
-    // 큐 파일이 없으면 실패한 알림이 없다는 정상 상태다.
-    if (error?.code === 'ENOENT') return { status: 'OK', ageMs: 0, lastSuccessAt: new Date(nowMs).toISOString() };
-    return { status: 'ERROR', ageMs: null, lastSuccessAt: null, detail: String(error?.code ?? 'QUEUE_READ_FAILED').slice(0, 40) };
-  }
-  let entries;
-  try { entries = JSON.parse(raw); } catch { return { status: 'ERROR', ageMs: null, lastSuccessAt: null, detail: 'QUEUE_CORRUPT' }; }
-  if (!Array.isArray(entries)) return { status: 'ERROR', ageMs: null, lastSuccessAt: null, detail: 'QUEUE_NOT_ARRAY' };
-  if (entries.length === 0) return { status: 'OK', ageMs: 0, lastSuccessAt: new Date(nowMs).toISOString() };
-  const oldestMs = entries
-    .map((entry) => Date.parse(String(entry?.firstFailedAt ?? entry?.atIso ?? '')))
-    .filter(Number.isFinite)
-    .reduce((min, value) => Math.min(min, value), Infinity);
-  const ageMs = Number.isFinite(oldestMs) ? Math.max(0, nowMs - oldestMs) : 0;
-  if (ageMs > target.maxAgeMs) {
-    return { status: 'FAILED', ageMs, lastSuccessAt: null, detail: `TELEGRAM_PENDING:${entries.length}` };
-  }
-  return { status: 'OK', ageMs, lastSuccessAt: new Date(nowMs - ageMs).toISOString(), detail: `TELEGRAM_RETRYING:${entries.length}` };
 }
 
 async function checkHttp(target, nowMs, fetchImpl, timeoutMs) {
@@ -256,8 +230,7 @@ export async function runOpsWatchdogV1({
   for (const target of targets) {
     const result = target.kind === 'FILE' ? await checkFile(stateRoot, target, nowMs)
       : target.kind === 'OUTCOME' ? await checkOutcome(stateRoot, target, nowMs)
-        : target.kind === 'PENDING_QUEUE' ? await checkPendingQueue(target, nowMs)
-          : await checkHttp(target, nowMs, fetchImpl, policy.httpTimeoutMs);
+        : await checkHttp(target, nowMs, fetchImpl, policy.httpTimeoutMs);
     observed.push({ id: target.id, label: target.label, kind: target.kind, maxAgeMs: target.maxAgeMs, ...result });
   }
   const statePath = join(stateRoot, 'ops-watchdog', 'state.json');

@@ -463,17 +463,11 @@ test('validated signal occurrences are idempotent within one event and allow a l
   assert.equal(first.signalId, later.signalId, 'the scanner strategy identity remains stable');
 });
 
-test('Bitget caps members at 3x, preserves administrator 2x-7x, and keeps risk checks explicit', () => {
-  for (const leverage of [2, 3] as const) {
+test('Bitget keeps member and administrator leverage exact up to 10x, and keeps risk checks explicit', () => {
+  for (const leverage of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const) {
     assert.equal(
       normalizeTradingPolicy({ ...DEFAULT_TRADING_POLICY, bitgetLeverage: leverage }).bitgetLeverage,
       leverage,
-    );
-  }
-  for (const leverage of [4, 5, 6, 7] as const) {
-    assert.equal(
-      normalizeTradingPolicy({ ...DEFAULT_TRADING_POLICY, bitgetLeverage: leverage }).bitgetLeverage,
-      3,
     );
     assert.equal(
       normalizeTradingPolicy(
@@ -484,7 +478,7 @@ test('Bitget caps members at 3x, preserves administrator 2x-7x, and keeps risk c
     );
   }
   assert.throws(
-    () => normalizeTradingPolicy({ ...DEFAULT_TRADING_POLICY, bitgetLeverage: 8 as 7 }),
+    () => normalizeTradingPolicy({ ...DEFAULT_TRADING_POLICY, bitgetLeverage: 11 as never }),
     /BITGET_LEVERAGE_POLICY_INVALID/,
   );
   // 1x (no amplification) is a valid Bitget leverage on every role; 0 and non-integers are not.
@@ -500,21 +494,21 @@ test('Bitget caps members at 3x, preserves administrator 2x-7x, and keeps risk c
     );
   }
   const policy = normalizeTradingPolicy(
-    { ...DEFAULT_TRADING_POLICY, bitgetLeverage: 7 },
+    { ...DEFAULT_TRADING_POLICY, bitgetLeverage: 10 },
     PRODUCTION_ADMIN_MAX_SINGLE_ENTRY_KRW,
   );
   const input = plan({ exchange: 'bitget', market: 'USDT-FUTURES', side: 'short', quantity: 0.01,
-    quoteAmount: null, estimatedKrw: 100_000, leverage: 8, marginMode: 'isolated',
+    quoteAmount: null, estimatedKrw: 100_000, leverage: 11, marginMode: 'isolated',
     marketSnapshot: { ...plan().marketSnapshot, existingPositionSide: 'long' } });
   const decision = evaluateTradingPlan(input, policy, { emergencyStopped: false, serverLiveEnabled: true });
   assert.ok(decision.blockCodes.includes('BITGET_LEVERAGE_LIMIT'));
   assert.ok(decision.blockCodes.includes('BITGET_OPPOSITE_POSITION_DUPLICATE'));
-  const maxAllowed = evaluateTradingPlan({ ...input, leverage: 7,
+  const maxAllowed = evaluateTradingPlan({ ...input, leverage: 10,
     marketSnapshot: { ...input.marketSnapshot, existingPositionSide: null } },
   policy, { emergencyStopped: false, serverLiveEnabled: true });
   assert.equal(maxAllowed.blockCodes.includes('BITGET_LEVERAGE_LIMIT'), false);
   assert.equal(maxAllowed.blockCodes.includes('BITGET_LEVERAGE_POLICY_LIMIT'), false);
-  const memberPolicyLimit = evaluateTradingPlan({ ...input, leverage: 7,
+  const memberPolicyLimit = evaluateTradingPlan({ ...input, leverage: 10,
     marketSnapshot: { ...input.marketSnapshot, existingPositionSide: null } },
   normalizeTradingPolicy({ ...DEFAULT_TRADING_POLICY, bitgetLeverage: 3 }),
   { emergencyStopped: false, serverLiveEnabled: true });
@@ -572,7 +566,7 @@ test('Bitget 1x is accepted on policy and plan paths with full-notional margin a
     marketSnapshot: { ...input.marketSnapshot, availableBalance: 100_000 } },
   policy, { emergencyStopped: false, serverLiveEnabled: true });
   assert.equal(funded.blockCodes.includes('INSUFFICIENT_MARGIN'), false);
-  for (const invalid of [0, -1, 1.5, 8]) {
+  for (const invalid of [0, -1, 1.5, 11]) {
     const decision = evaluateTradingPlan({ ...input, leverage: invalid }, policy,
       { emergencyStopped: false, serverLiveEnabled: true });
     assert.ok(decision.blockCodes.includes('BITGET_LEVERAGE_LIMIT'), `leverage ${invalid} must be blocked`);
@@ -1487,18 +1481,18 @@ test('reader computes drawdown from closed Bitget candles, caches for a minute a
 });
 
 test('Bitget leverage 1~10 requests stay consistent with member 500k and administrator 1M entry caps', () => {
-  // Member: saved policy leverage is clamped to 3; administrator: clamped to 7.
+  // 2026-12-12 확정: 회원·관리자 모두 저장 레버리지 상한은 10배다.
   const memberPolicy = normalizeTradingPolicy({
-    ...DEFAULT_TRADING_POLICY, bitgetLeverage: 7, totalCapitalKrw: 5_000_000, maxOrderKrw: 5_000_000,
+    ...DEFAULT_TRADING_POLICY, bitgetLeverage: 10, totalCapitalKrw: 5_000_000, maxOrderKrw: 5_000_000,
   });
   const administratorPolicy = normalizeTradingPolicy({
-    ...DEFAULT_TRADING_POLICY, bitgetLeverage: 7, totalCapitalKrw: 5_000_000, maxOrderKrw: 5_000_000,
+    ...DEFAULT_TRADING_POLICY, bitgetLeverage: 10, totalCapitalKrw: 5_000_000, maxOrderKrw: 5_000_000,
   }, PRODUCTION_ADMIN_MAX_SINGLE_ENTRY_KRW);
-  assert.equal(memberPolicy.bitgetLeverage, 3);
+  assert.equal(memberPolicy.bitgetLeverage, 10);
   assert.equal(memberPolicy.maxOrderKrw, 500_000);
-  assert.equal(administratorPolicy.bitgetLeverage, 7);
+  assert.equal(administratorPolicy.bitgetLeverage, 10);
   assert.equal(administratorPolicy.maxOrderKrw, 1_000_000);
-  for (const invalid of [0, 8, 9, 10]) {
+  for (const invalid of [0, 11, 12]) {
     const unsafe = { ...DEFAULT_TRADING_POLICY, bitgetLeverage: invalid as unknown as 1 };
     assert.throws(() => normalizeTradingPolicy(unsafe),
       /BITGET_LEVERAGE_POLICY_INVALID/, `policy leverage ${invalid} must be rejected`);
@@ -1512,8 +1506,8 @@ test('Bitget leverage 1~10 requests stay consistent with member 500k and adminis
     marketSnapshot: { ...plan().marketSnapshot, existingPositionSide: null, availableBalance: 10_000_000 },
   });
   const tiers = [
-    { label: 'member', policy: memberPolicy, cap: 500_000, maxLeverage: 3 },
-    { label: 'administrator', policy: administratorPolicy, cap: 1_000_000, maxLeverage: 7 },
+    { label: 'member', policy: memberPolicy, cap: 500_000, maxLeverage: 10 },
+    { label: 'administrator', policy: administratorPolicy, cap: 1_000_000, maxLeverage: 10 },
   ];
   for (const tier of tiers) {
     for (let leverage = 1; leverage <= 10; leverage += 1) {

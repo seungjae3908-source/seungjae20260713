@@ -5,19 +5,35 @@ import path from 'node:path';
 import {
   getActiveQuerySignal,
   withActiveQuerySignal,
-} from './query-abort-signal';
+} from './query-abort-signal.ts';
 import {
   deriveScannerDisplayOutcome,
   fetchSignalScanner,
   type ScannerResponse,
   type SignalScannerRequest,
-} from './signal-scanner';
+} from './signal-scanner.ts';
 import {
   buildSignalScannerRequestUrl,
   SIGNAL_SCANNER_READ_PATHS,
-} from './signal-scanner-url';
+} from './signal-scanner-url.ts';
 
-const repositoryRoot = process.cwd();
+// The API test harness bundles these tests as CJS (import.meta.url becomes
+// undefined there), while the frontend runner loads them as ESM. Resolve the
+// repository root by walking up from cwd so both runtimes work.
+function resolveRepositoryRoot(): string {
+  let dir = process.cwd();
+  for (let depth = 0; depth < 6; depth += 1) {
+    if (
+      fs.existsSync(path.join(dir, 'stock-analyzer/package.json'))
+      && fs.existsSync(path.join(dir, 'api-server/package.json'))
+    ) {
+      return dir;
+    }
+    dir = path.dirname(dir);
+  }
+  throw new Error(`repository root not found from ${process.cwd()}`);
+}
+const repositoryRoot = resolveRepositoryRoot();
 const source = (relativePath: string) => fs.readFileSync(
   path.join(repositoryRoot, relativePath),
   'utf8',
@@ -197,23 +213,29 @@ test('authorized fetch captures the active query signal before async session loo
 });
 
 test('scanner query keys cover market, indicators, thresholds, and timeframe race inputs', () => {
-  const scanner = source('stock-analyzer/src/pages/scanner.tsx');
-  const keyStart = scanner.indexOf('queryKey: [\n      "scan"');
-  const keyEnd = scanner.indexOf('],\n    queryFn:', keyStart);
-  assert.ok(keyStart >= 0 && keyEnd > keyStart, 'scanner query key must be present');
-  const queryKey = scanner.slice(keyStart, keyEnd);
+  // 예전 테스트는 삭제된 stock-analyzer/src/pages/scanner.tsx 의 react-query 키를
+  // 검사했다(파일이 없어 항상 ENOENT 실패). 현재 스캐너는 signal-scanner.tsx 가
+  // 요청 객체를 만들어 JSON 문자열을 요청 키로 쓰므로, 그 요청/의존성에 시장·지표·
+  // 임계값·타임프레임이 모두 들어 있는지 검사한다.
+  const scanner = source('stock-analyzer/src/pages/signal-scanner.tsx');
+  const requestStart = scanner.indexOf('const profileRequest = useMemo<SignalScannerRequest>');
+  const requestEnd = scanner.indexOf('[auth.user?.id', requestStart);
+  assert.ok(requestStart >= 0 && requestEnd > requestStart, 'scanner request must be present');
+  const requestBlock = scanner.slice(requestStart, requestEnd);
   for (const field of [
     'market',
-    'selectedKey',
-    'volumeThreshold',
-    'tradingValueThreshold',
-    'marketCapThreshold',
+    'conditions',
     'minimumScore',
     'maximumRiskScore',
     'timeframe',
   ]) {
-    assert.match(queryKey, new RegExp(`\\b${field}\\b`));
+    assert.match(requestBlock, new RegExp(`\\b${field}\\b`));
   }
+  const dependencies = scanner.slice(requestEnd, scanner.indexOf(']);', requestEnd));
+  for (const dependency of ['profile.conditions', 'profile.timeframe', 'view', 'strategy']) {
+    assert.ok(dependencies.includes(dependency), `request must re-run when ${dependency} changes`);
+  }
+  assert.match(scanner, /const requestKey = useMemo\(\(\) => JSON\.stringify\(request\), \[request\]\)/);
 });
 
 test('new signal scanner sends explicit strategy and only scanner read endpoints', () => {
@@ -294,8 +316,14 @@ test('four-market scanner transport enforces S-only server filtering before aler
     assert.ok(SIGNAL_SCANNER_READ_PATHS.includes(url.pathname as typeof SIGNAL_SCANNER_READ_PATHS[number]));
   }
   const scanner = source('stock-analyzer/src/lib/signal-scanner.ts');
-  assert.match(scanner, /authorizedFetch\(scannerSGradeOnlyUrl\(request\)/);
-  assert.match(scanner, /request\.cacheOwner \?\? 'unscoped', scannerSGradeOnlyUrl\(request\)/);
+  // 소스 계약: 등급 제한은 scannerRequestUrl(request, gradeOnly) 한 곳에서만 결정되고,
+  // 업스트림 호출과 single-flight 캐시 키가 반드시 같은 URL 빌더를 공유해야 한다.
+  assert.match(scanner, /authorizedFetch\(scannerRequestUrl\(request, gradeOnly\)/);
+  assert.match(scanner, /request\.cacheOwner \?\? 'unscoped', scannerRequestUrl\(request, gradeOnly\)/);
+  // 기본값이 S 전용이어야 한다(A등급 자동 요청 금지).
+  assert.match(scanner, /const gradeOnly = options\.gradeOnly !== false;/);
+  assert.match(scanner, /gradeOnly \? `\$\{base\}&grade=S` : base/);
+  assert.doesNotMatch(scanner, /grade=ALL/);
   assert.doesNotMatch(scanner, /\/api\/orders|\/api\/execute/);
 });
 
@@ -439,24 +467,10 @@ test('last-good cache is bounded by age and never reused across member identitie
   } finally { Date.now = originalNow; }
 });
 
-test('QueryClient wraps only scanner queries with the TanStack AbortSignal', () => {
+test('삭제한 검색기 화면의 QueryClient 배선이 App 에 남아 있지 않다', () => {
+  // 2026-12-13: 검색기 화면을 삭제했으므로 App.tsx 는 scanner 질의를 가로채지 않는다.
   const app = source('stock-analyzer/src/App.tsx');
-  assert.match(app, /resolved\.queryKey\?\.\[0\] !== 'scan'/);
-  assert.match(app, /withActiveQuerySignal\(context\.signal, \(\) => queryFn\(context\)\)/);
-  assert.match(app, /installScannerAbortBridge\(queryClient\)/);
-});
-
-test('scanner readiness UI distinguishes loading, complete, empty, partial, error, and retry', () => {
-  const status = source('stock-analyzer/src/components/scanner-readiness-status.tsx');
-  for (const marker of [
-    'scanner-loading',
-    'scanner-success',
-    'scanner-empty',
-    'scanner-partial',
-    'scanner-provider-error',
-    '다시 시도',
-  ]) {
-    assert.match(status, new RegExp(marker));
-  }
+  assert.doesNotMatch(app, /installScannerAbortBridge/);
+  assert.doesNotMatch(app, /withActiveQuerySignal\(context\.signal/);
 });
 

@@ -1,0 +1,27 @@
+[Unit]
+StartLimitIntervalSec=300
+StartLimitBurst=10
+Description=Goose Gateway Control Plane - sequential instruction dispatcher (FIFO after current task ends)
+Documentation=file:///root/seungjae20260713/docs/gateway-control-architecture.md
+After=network-online.target goose-gateway-control-poll.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/root/seungjae20260713
+Environment=NODE_ENV=production
+# 피크타임 자동 일시정지/자동 재개(평일 10-13/15-19 KST + 10분 버퍼). 0 이면 판정만 하고 멈추지 않는다.
+Environment=GATEWAY_PEAK_CONTROL=1
+# --send: 처리 결과를 기존 앱 봇으로 실제 발송한다(새 봇 생성 없음).
+ExecStart=/usr/bin/node /root/seungjae20260713/tools/app-audit/gateway-control/controller.mjs \
+  --state-root /var/lib/investment-research-production dispatch --send
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+StandardOutput=append:/root/qa-staging/data/gw-control-logs/dispatch.log
+StandardError=append:/root/qa-staging/data/gw-control-logs/dispatch.log
+
+[Install]
+WantedBy=multi-user.target

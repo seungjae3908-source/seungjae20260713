@@ -31,7 +31,8 @@ import {
   parseScannerGradeQuery,
 } from '../services/scanner-access-control.service';
 import { withScannerCanonicalActions } from '../services/scanner-market-action.service';
-import { deliverScannerTelegramAlerts } from '../services/scanner-telegram-delivery.service';
+import { finalizeScannerCandidateOrder } from '../services/scanner-candidate-ranking.service';
+import { deliverScannerTelegramAlerts, deliverScannerCalcTelegramAlerts } from '../services/scanner-telegram-delivery.service';
 import { deliverScannerTelegramFollowups } from '../services/telegram-signal-followup.service';
 import {
   createScannerProviderHealth,
@@ -41,7 +42,7 @@ import {
 import { withScannerOutcome } from '../services/scanner-signal.types';
 import { ScannerAiReviewError, scannerAiEvidenceReviewer, type ScannerAiEvidenceReviewer } from '../services/scanner-ai-evidence-review.service';
 
-export const STOCK_SCANNER_ROUTE_DEADLINE_MS = 8_000;
+export const STOCK_SCANNER_ROUTE_DEADLINE_MS = 10_000;
 
 const PROVIDER_HEALTH_STATES = new Set<ScannerProviderHealthState>([
   'READY',
@@ -274,6 +275,11 @@ export function createBoundedMarketScanRouter(
   if (!Number.isFinite(routeDeadlineMs) || routeDeadlineMs <= 0) {
     throw new Error(`invalid stock scanner route deadline: ${routeDeadlineMs}`);
   }
+  // 같은 사용자가 같은 조건으로 잠시 안에 다시 조회하면 제공자·캔들 조회를 반복하지 않는다.
+  // 완료된 비부분 결과만 짧게 보관한다(부분/타임아웃/중단 응답은 캐시하지 않음).
+  const scanResultCache = new Map<string, { expiresAt: number; result: Awaited<ReturnType<StockScannerRunner['scan']>> }>();
+  const SCAN_RESULT_CACHE_TTL_MS = 20_000;
+  const SCAN_RESULT_CACHE_MAX_ENTRIES = 200;
 
   router.use(requireScannerSession);
   router.use(requireCapability('canAccessBasicInfo'));
@@ -345,49 +351,76 @@ export function createBoundedMarketScanRouter(
     let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
     let routeDeadlineExceeded = false;
     const cursor = finite(req.query.cursor, 0, 1_000_000) ?? 0;
+    const batchSize = finite(req.query.batchSize, 10, 200) ?? 120;
+    const filters = {
+      volumeThreshold: finite(req.query.volumeThreshold, 1, 1_000),
+      tradingValueThreshold: finite(req.query.tradingValueThreshold, 1, 1_000),
+      marketCapThreshold: finite(req.query.marketCapThreshold, 1, Number.MAX_SAFE_INTEGER),
+      minimumScore: finite(req.query.minimumScore, 0, 100),
+      maximumRiskScore: finite(req.query.maximumRiskScore, 0, 100),
+      volumeLookbackDays: finite(req.query.volumeLookbackDays, 1, 60),
+      tradingValueLookbackDays: finite(req.query.tradingValueLookbackDays, 1, 60),
+      timeframe,
+    };
+    const scanCacheKey = JSON.stringify([
+      req.member!.id, market, timeframe, strategyMode, cursor, batchSize, indicators, filters,
+    ]);
     const scanStartedAt = Date.now();
 
     try {
       lease = guard.acquire(req.member!.id, requestKey(req));
-      const scanPromise = scanner.scan({
-        memberId: req.member!.id,
-        market,
-        indicators,
-        strategyMode,
-        filters: {
-          volumeThreshold: finite(req.query.volumeThreshold, 1, 1_000),
-          tradingValueThreshold: finite(req.query.tradingValueThreshold, 1, 1_000),
-          marketCapThreshold: finite(req.query.marketCapThreshold, 1, Number.MAX_SAFE_INTEGER),
-          minimumScore: finite(req.query.minimumScore, 0, 100),
-          maximumRiskScore: finite(req.query.maximumRiskScore, 0, 100),
-          volumeLookbackDays: finite(req.query.volumeLookbackDays, 1, 60),
-          tradingValueLookbackDays: finite(req.query.tradingValueLookbackDays, 1, 60),
-          timeframe,
-        },
-        cursor,
-        batchSize: finite(req.query.batchSize, 10, 200) ?? 120,
-        signal: controller.signal,
-      });
-      const routeDeadline = new Promise<never>((_resolve, reject) => {
-        deadlineTimer = setTimeout(() => {
-          routeDeadlineExceeded = true;
-          abort();
-          reject(new ScanRouteDeadlineError());
-        }, routeDeadlineMs);
-      });
-      const result = await Promise.race([scanPromise, routeDeadline]);
+      const cachedScan = scanResultCache.get(scanCacheKey);
+      let result: Awaited<ReturnType<StockScannerRunner['scan']>>;
+      let cacheHit = false;
+      if (cachedScan && cachedScan.expiresAt > scanStartedAt) {
+        result = cachedScan.result;
+        cacheHit = true;
+      } else {
+        if (cachedScan) scanResultCache.delete(scanCacheKey);
+        const scanPromise = scanner.scan({
+          memberId: req.member!.id,
+          market,
+          indicators,
+          strategyMode,
+          filters,
+          cursor,
+          batchSize,
+          signal: controller.signal,
+        });
+        const routeDeadline = new Promise<never>((_resolve, reject) => {
+          deadlineTimer = setTimeout(() => {
+            routeDeadlineExceeded = true;
+            abort();
+            reject(new ScanRouteDeadlineError());
+          }, routeDeadlineMs);
+        });
+        result = await Promise.race([scanPromise, routeDeadline]);
+        if (!result.execution?.partial && !result.execution?.timedOut && !controller.signal.aborted) {
+          if (scanResultCache.size >= SCAN_RESULT_CACHE_MAX_ENTRIES) {
+            const oldestKey = scanResultCache.keys().next().value;
+            if (oldestKey !== undefined) scanResultCache.delete(oldestKey);
+          }
+          scanResultCache.set(scanCacheKey, { expiresAt: Date.now() + SCAN_RESULT_CACHE_TTL_MS, result });
+        }
+      }
       if (controller.signal.aborted || res.writableEnded) return;
+      res.setHeader('X-Scanner-Cache', cacheHit ? 'HIT' : 'MISS');
       const canonicalResult = withScannerCanonicalActions(result);
+      const tierFiltered = filterScannerResponseForTier(canonicalResult, membershipLevel, requestedGrade ?? undefined);
+      // 방향/등급 필터로 카드가 빠진 뒤에는 순번이 1·2·5 처럼 비므로 최종 노출 순서대로 다시 매긴다.
       const visibleResult = aiReviewer.capture(req.member!.id,
-        withScannerOutcome(filterScannerResponseForTier(canonicalResult, membershipLevel, requestedGrade ?? undefined)));
+        withScannerOutcome({ ...tierFiltered, cards: finalizeScannerCandidateOrder(tierFiltered.cards) }));
       productPaperSourceRegistry.captureScanner(req.member!.id, visibleResult, String(process.env.DEPLOY_SHA ?? '').trim().toLowerCase());
-      void deliverScannerTelegramAlerts(
-        visibleResult.alerts,
-        undefined,
-        undefined,
-        { timeframe, generatedAt: visibleResult.generatedAt, memberId: req.member!.id },
-      );
-      void deliverScannerTelegramFollowups(visibleResult.cards);
+      if (!cacheHit) {
+        void deliverScannerTelegramAlerts(
+          visibleResult.alerts,
+          undefined,
+          undefined,
+          { timeframe, generatedAt: visibleResult.generatedAt, memberId: req.member!.id },
+        );
+        void deliverScannerCalcTelegramAlerts(visibleResult.cards, { timeframe, generatedAt: visibleResult.generatedAt, memberId: req.member!.id });
+        void deliverScannerTelegramFollowups(visibleResult.cards);
+      }
       res.setHeader('X-Scanner-Request-Id', result.requestId);
       return res.json({
         ...visibleResult,

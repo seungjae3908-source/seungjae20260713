@@ -76,7 +76,24 @@ export interface RecommendationResult {
   dataQualityNote: string;
 }
 
-const POOL_LIMIT = 150;
+/**
+ * 후보 수와 분석 동시성.
+ * 예전에는 150종목을 Promise.all 로 한꺼번에 던졌고, 공급자 호출 풀(동시 6)에 줄을 서는 동안
+ * 각 항목의 3.2초 예산이 먼저 끝나 전 종목이 provider_timeout 으로 빠졌다(실측 12/13: 추천 0건,
+ * excludedBreakdown.provider_timeout=100). 지금은 동시 10개씩 처리해 '줄서는 시간'이 예산에
+ * 포함되지 않게 하고, 후보 수도 60으로 줄여 5분 캐시 안에서 확실히 끝나게 한다.
+ */
+const POOL_LIMIT = 60;
+const ANALYSIS_CONCURRENCY = 10;
+/**
+ * 시장별 분석 예산. 국내는 공급자가 빨라 3.2초/동시 10으로 충분하지만, 해외는 종목당
+ * 3회(캔들·시세·컨텍스트) 조회가 느려 동시 10에서 대부분 3.2초를 넘겼다(실측 12/13:
+ * US provider_timeout 59/60). 해외만 동시 3·8초 예산으로 낮춰 실제 값을 받는다.
+ */
+const ANALYSIS_PROFILE: Record<'KR' | 'US', { concurrency: number; budgetMs: number }> = {
+  KR: { concurrency: ANALYSIS_CONCURRENCY, budgetMs: RECOMMENDATION_ANALYSIS_BUDGET_MS },
+  US: { concurrency: 3, budgetMs: 8_000 },
+};
 const MAX_ROWS_PER_CATEGORY = 30;
 const REFRESH_MS = 5 * 60 * 1000;
 const STALE_DAYS = 7;
@@ -611,18 +628,32 @@ async function getRecommendations(marketInput: string): Promise<RecommendationRe
     const excludedBreakdown: Record<string, number> = {};
     const analyzed: Analyzed[] = [];
 
-    const settled = await Promise.all(pool.map(async (entry) => {
-      try {
-        return await withRecommendationDeadline(analyze(entry));
-      } catch (error) {
-        return {
-          a: null,
-          exclude: error instanceof Error && error.message === 'RECOMMENDATION_PROVIDER_TIMEOUT'
-            ? 'provider_timeout' as const
-            : 'insufficient_data' as const,
-        };
-      }
-    }));
+    // 동시성 제한 풀: 각 항목의 예산 타이머는 실제로 분석을 시작하는 시점부터 흐른다.
+    const settled: Array<{ a: Analyzed | null; exclude?: ExcludeReason }> = new Array(pool.length);
+    let cursor = 0;
+    const profile = ANALYSIS_PROFILE[market];
+    const workers = Array.from(
+      { length: Math.max(1, Math.min(profile.concurrency, pool.length)) },
+      async () => {
+        for (;;) {
+          const index = cursor;
+          cursor += 1;
+          if (index >= pool.length) return;
+          const entry = pool[index];
+          try {
+            settled[index] = await withRecommendationDeadline(analyze(entry), profile.budgetMs);
+          } catch (error) {
+            settled[index] = {
+              a: null,
+              exclude: error instanceof Error && error.message === 'RECOMMENDATION_PROVIDER_TIMEOUT'
+                ? 'provider_timeout' as const
+                : 'insufficient_data' as const,
+            };
+          }
+        }
+      },
+    );
+    await Promise.all(workers);
     for (const { a, exclude } of settled) {
       if (a) analyzed.push(a);
       else if (exclude && exclude !== 'not_qualified') {

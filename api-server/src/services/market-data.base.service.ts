@@ -16,11 +16,15 @@ import { computeScores } from '../sample/scores';
 import { scoreToRating } from '../sample/rating';
 import * as yahoo from '../providers/yahoo';
 import * as naver from '../providers/naver';
+import * as cnbc from '../providers/cnbc';
 import * as finnhub from '../providers/finnhub';
 import { getKrUniverse } from '../providers/krx';
 import { providerStatus } from '../lib/config';
 import { getKiwoomChartCandles } from '../kiwoom-chart';
 import { cached, TTL } from '../lib/cache';
+
+/** 단일 종목 시세 캐시 TTL — 화면 현재가 갱신(3초)에 맞춘 짧은 캐시. */
+const LIVE_QUOTE_TTL_MS = 5_000;
 import { aggregateOneMinuteCandles } from '../lib/intraday-candle-aggregation';
 import type {
   Candle,
@@ -122,6 +126,24 @@ function candleCacheTtl(timeframe: string): number {
     : 12 * 60 * 60 * 1000;
 }
 
+export { closedBarCacheFresh, closedBarCacheFreshForMarket } from '../lib/closed-bar-cache';
+
+import { closedBarCacheFresh, closedBarCacheFreshForMarket, type ClosedBarMarket } from '../lib/closed-bar-cache';
+
+export async function readClosedBarCandles(
+  ticker: string,
+  timeframe: string,
+  nowMs: number = Date.now(),
+  market?: ClosedBarMarket,
+): Promise<Candle[] | null> {
+  const disk = await readCandleDiskCache(ticker, timeframe);
+  if (!disk?.candles.length) return null;
+  const fresh = market
+    ? closedBarCacheFreshForMarket(disk.savedAt, timeframe, market, nowMs)
+    : closedBarCacheFresh(disk.savedAt, timeframe, nowMs);
+  return fresh ? disk.candles : null;
+}
+
 function oneMinuteDerivationSize(timeframe: string): number | null {
   const size = ({
     '3m': 3,
@@ -151,7 +173,7 @@ async function readCandleDiskCache(
   }
 }
 
-async function writeCandleDiskCache(
+export async function writeCandleDiskCache(
   ticker: string,
   timeframe: string,
   candles: Candle[],
@@ -782,6 +804,8 @@ async function tryQuoteProvider(
     attempts.push(() => yahoo.getQuote(entry));
   } else {
     attempts.push(() => yahoo.getQuote(entry));
+    // Yahoo 429 회로차단 중에도 미국주식 시세가 비지 않도록 CNBC 2차 공급자를 붙인다.
+    attempts.push(() => cnbc.getQuote(entry));
     if (providers.finnhub) attempts.push(() => finnhub.getQuote(entry));
   }
 
@@ -853,10 +877,16 @@ async function tryCandlesProvider(
   const attempts: Array<{ name: string; run: () => Promise<unknown> }> =
     marketValue === 'KR'
       ? [
-		  ...(!intraday ? [{ name: 'naver', run: () => naver.getCandles(entry) }] : []),
+		  ...(!intraday
+            ? [{ name: 'naver', run: () => naver.getCandles(entry) }]
+            : [{ name: 'naver-intraday', run: () => naver.getIntradayCandles(entry, timeframeText) }]),
           { name: 'yahoo', run: () => yahoo.getCandles(entry, String(timeframe)) },
         ]
-      : [{ name: 'yahoo', run: () => yahoo.getCandles(entry, String(timeframe)) }];
+      : [
+          { name: 'yahoo', run: () => yahoo.getCandles(entry, String(timeframe)) },
+          // Yahoo 429 회로차단 중 미국주식 캔들 폴백(1분봉 5거래일 → 시간봉 합산, 6개월 일봉).
+          { name: 'cnbc', run: () => cnbc.getCandles(entry, timeframeText) },
+        ];
 
   for (const attempt of attempts) {
     try {
@@ -1098,7 +1128,9 @@ export class MarketDataService {
     return cached(
       `quote:${cleanTicker(ticker)}`,
 
-      TTL.quote,
+      // 현재가 폴링(3초)에 바로 반영되도록 단일 종목 시세 캐시는 5초만 유지한다.
+      // 목록·랭킹 캐시는 기존 TTL.quote(60초)를 그대로 쓴다(공급자 호출 폭증 방지).
+      LIVE_QUOTE_TTL_MS,
 
       async () => {
         const providerQuote =
@@ -1228,7 +1260,10 @@ export class MarketDataService {
 
     const load = async () => {
       const result = await tryCandlesProvider(entry, timeframe);
-      await writeCandleDiskCache(ticker, timeframeText, result.candles, result.provider);
+      // 빈 결과(제공처 실패)는 캐시하지 않는다. 캐시하면 이후 모든 요청이 빈 차트를 재사용한다.
+      if (Array.isArray(result.candles) && result.candles.length > 0) {
+        await writeCandleDiskCache(ticker, timeframeText, result.candles, result.provider);
+      }
       return result;
     };
 
@@ -1267,7 +1302,17 @@ export class MarketDataService {
       }
     }
 
-    const result = await cached(cacheKey, candleCacheTtl(timeframeText), load);
+    // 오염된 캐시(빈 배열)는 히트로 인정하지 않는다.
+    const result = await cached(cacheKey, candleCacheTtl(timeframeText), load, {
+      acceptCached: (value: unknown) => {
+        const rows = Array.isArray(value)
+          ? value
+          : (value && typeof value === 'object' && Array.isArray((value as { candles?: unknown[] }).candles)
+            ? (value as { candles: unknown[] }).candles
+            : []);
+        return rows.length > 0;
+      },
+    });
     // 방어: 혹시 구버전 캐시(Candle[])가 남아 있으면 감싸서 반환한다.
     if (Array.isArray(result)) {
       return {

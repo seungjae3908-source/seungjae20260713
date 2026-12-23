@@ -1,0 +1,88 @@
+{
+  "round": 61,
+  "generatedAtIso": "2026-12-05T03:41:00+09:00",
+  "cycle": "MASTER-PROJECT / FE test-suite restoration + verification enablement",
+  "feTestSuite": {
+    "command": "node --test src/lib/*.test.ts (cwd=stock-analyzer)",
+    "before": {
+      "tests": 104,
+      "pass": 54,
+      "fail": 50
+    },
+    "after": {
+      "tests": 417,
+      "pass": 415,
+      "fail": 2
+    }
+  },
+  "rootCausesFixed": [
+    "extensionless relative imports under Node ESM (56 test files, 39 source files)",
+    "Vite-only '@/lib/*' alias imports inside src/lib (20 files rewritten to relative)",
+    "TS parameter properties unsupported in Node 22 strip-only mode (8 classes)",
+    "React-free logic trapped inside analysis-selection.tsx -> extracted to analysis-selection-core.ts; .tsx now re-exports",
+    "test assertion assumed './display-count.ts' literal while page legitimately uses '@/lib/display-count'"
+  ],
+  "remaining": [
+    {
+      "test": "src/lib/paper-flat-recovery-backend.test.ts",
+      "cause": "cross-package import of api-server TS service whose internal imports are extensionless",
+      "status": "BLOCKED_TEST_INFRA",
+      "whyNotFixableNow": "api-server tsconfig emits to dist (no allowImportingTsExtensions) and no bundler test runner (vitest/tsx) is installed; adding .ts extensions would break its build"
+    },
+    {
+      "test": "src/lib/paper-trading-storage.test.ts",
+      "cause": "same chain via side-effect import",
+      "status": "BLOCKED_TEST_INFRA"
+    }
+  ],
+  "typecheck": {
+    "stock-analyzer": {
+      "errors": 0,
+      "note": "after restoring EmaAccumulator.period field (regression from earlier parameter-property expansion)"
+    },
+    "api-server": {
+      "errors": 0
+    }
+  },
+  "contractTests": {
+    "dashboard-four-market-contract.test.ts": "pass",
+    "journal-route-contract.test.ts": "pass (6 screen-level assertions)"
+  },
+  "queue": {
+    "total": 82,
+    "open": 11,
+    "done": 63,
+    "blocked": 8,
+    "sha256Prefix": "c1f5efd3a17c",
+    "changed": false
+  },
+  "protection": {
+    "branch": "agent/research-ui-markets-20261202",
+    "head": "1c9124231",
+    "manifestEntries": 40,
+    "manifestMatch": 39,
+    "manifestDiff": [
+      "scripts/run-research-loop.js (pre-existing 2026-12-01 change, untouched)"
+    ],
+    "cronLines": 42,
+    "cronSha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+    "pm2": "26/26 online",
+    "healthz": 200,
+    "apiHealth": 200,
+    "btcGridPid": 4022323,
+    "safetyFlags": {
+      "executionAuthority": "NONE",
+      "liveTrading": false,
+      "autoTrading": false,
+      "realOrderEnabled": false,
+      "privateTradingApiAllowed": false,
+      "paidFallback": false
+    },
+    "changed": false
+  },
+  "honesty": [
+    "2 failing tests are NOT reported as PASS; they are classified BLOCKED_TEST_INFRA",
+    "no authenticated E2E was run (no approved QA account) - auth areas remain BLOCKED",
+    "test-suite green does not equal feature PASS; screen-level E2E evidence still required"
+  ]
+}

@@ -1,0 +1,80 @@
+{
+ "round": 35,
+ "status": "DONE",
+ "executed": [
+  "P2-AUTH-BOUNDARY-UNAUTHENTICATED-TESTS",
+  "P2-AI-USAGE-QUOTA-AUDIT",
+  "P3-DASHBOARD-HOME-CONTRACT-TESTS"
+ ],
+ "artifacts": [
+  "tools/app-audit/out/wiring-matrix-round35.json",
+  "tools/app-audit/out/ai-usage-audit-round35.json",
+  "tools/app-audit/out/rediscovery-round35.json"
+ ],
+ "authBoundary": {
+  "tests": "4/4 PASS",
+  "liveProbe": {
+   "GET /api/healthz": 200,
+   "GET /api/auth/profile": 401,
+   "GET /api/trade-automation/status": 401,
+   "GET /api/paper-trading/summary": 401,
+   "GET /api/backtest/history": 401,
+   "POST /api/backup/latest": 401,
+   "POST /api/paper-trading/orders": 401,
+   "POST /api/trade-automation/arm": 401,
+   "unknownPath": 401
+  }
+ },
+ "aiUsage": {
+  "audit": "ai-usage-audit-v1",
+  "tests": "6/6 PASS",
+  "quota": "UNKNOWN(PROVIDER_QUOTA_NOT_EXPOSED_TO_CLIENT)",
+  "calls": null,
+  "costUsd": null,
+  "ledger": "NO_USAGE_LEDGER",
+  "drift": [
+   "gemini: app 3.1-flash-lite vs registry 3.5-flash-lite"
+  ],
+  "deepseek": "NOT_CONFIGURED(registry 에 없음)",
+  "retryAfter": "파싱 O(≤1h), 대기 없이 failover",
+  "checkpointResume": "auto-dev-loop 에 checkpoint/resume 구현 없음"
+ },
+ "rediscovery": {
+  "iterations": 3,
+  "stable": true,
+  "hash": "8477f8dd753840ca",
+  "deadLinks": 0,
+  "unroutedPages": 0,
+  "rawErrorRenders": 1
+ },
+ "regressions": {
+  "apiServerUnit": "3010/3010 PASS",
+  "apiServerTsc": "0",
+  "marketPredictionLab": "2431/2431 PASS",
+  "frontend": "430/430 PASS (427 + 신규 3)",
+  "frontendTsc": "0"
+ },
+ "notClaimed": [
+  "인증 세션 후 403/권한부족 화면 미검증(BLOCKED)",
+  "AI 잔여 한도는 추정 불가 → UNKNOWN",
+  "정적 개수는 실제 호출 성공 증명 아님"
+ ],
+ "blockedPreserved": 8,
+ "approvalWaiting": [
+  "P1-1-LOOP-SCHEDULER",
+  "P2-AI-MODEL-DRIFT-GEMINI",
+  "P3-AI-RETRY-AFTER-ADHERENCE",
+  "costs.json 12 vs 13 / 33 vs 37"
+ ],
+ "integrity": {
+  "head": "1c9124231",
+  "branch": "agent/research-ui-markets-20261202",
+  "crontabSha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+  "btcGridPid": 4022323,
+  "scannerSha256Prefix": "e2194b3f82394c10",
+  "stage2": "42/42 OK",
+  "healthz": 200,
+  "pm2Online": 26
+ },
+ "dashboardHomeTests": "3/3 PASS"
+}

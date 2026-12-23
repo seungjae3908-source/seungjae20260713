@@ -229,11 +229,11 @@ alter table public.price_alerts enable row level security;
 -- 정책보다 먼저 헬퍼 함수 정의 (아래 정책들이 참조)
 create or replace function public.is_approved_member()
 returns boolean language sql stable security definer set search_path = public
-as $ select exists(select 1 from public.profiles where id = auth.uid() and status = 'approved') $;
+as $$ select exists(select 1 from public.profiles where id = auth.uid() and status = 'approved') $$;
 
 create or replace function public.is_admin()
 returns boolean language sql stable security definer set search_path = public
-as $ select exists(select 1 from public.profiles where id = auth.uid() and status = 'approved' and role = 'admin') $;
+as $$ select exists(select 1 from public.profiles where id = auth.uid() and status = 'approved' and role = 'admin') $$;
 
 -- profiles
 drop policy if exists "members read own profile" on public.profiles;

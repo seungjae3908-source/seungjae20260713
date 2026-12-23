@@ -1,4 +1,4 @@
-import { authorizedFetch } from '@/lib/auth-fetch';
+import { authorizedFetch } from './auth-fetch.ts';
 import type { StockGrade } from '@workspace/stock-grade';
 
 export type { StockGrade };
@@ -602,16 +602,20 @@ export interface LatestBackupResponse {
 }
 
 export class ApiError extends Error {
-  constructor(
-    public status: number,
-    public code: string,
-  ) {
+  status: number;
+  code: string;
+
+  constructor(status: number, code: string) {
     super(code);
+    this.status = status;
+    this.code = code;
     this.name = 'ApiError';
   }
 }
 
-const BASE = import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, '') || '/api';
+// Node/test runtimes have no `import.meta.env`; fall back instead of throwing.
+const viteEnv = (import.meta.env ?? {}) as Record<string, string | undefined>;
+const BASE = viteEnv.VITE_API_BASE_URL?.replace(/\/$/, '') || '/api';
 
 const enc = encodeURIComponent;
 

@@ -1,0 +1,229 @@
+{
+  "schema": "stage4-frozen-spec-v1",
+  "frozenAt": "2026-12-01T23:56:54.459Z",
+  "preregistration": {
+    "path": "STAGE4_PREREGISTRATION.md",
+    "sha256": "2519fd9db333de2a4cea0358e82a1a4d4137207ef2b7330b246ac6267cfe03da"
+  },
+  "data": {
+    "suiteEndTime": 1796125731930,
+    "datasets": [
+      {
+        "id": "btcusdt-futures-15m-52d",
+        "candleSha256": "e61c339ff130049b9c6a3da585b3ed9a169f78ec23f0353e7fdf0ebad826eca2",
+        "anchors": {
+          "train": 837,
+          "validation": 177,
+          "holdout": 178
+        }
+      },
+      {
+        "id": "ethusdt-futures-15m-52d",
+        "candleSha256": "134baf78e15333aaa8dd5104436f58c489758154be2565f2c9fced464210fdcb",
+        "anchors": {
+          "train": 837,
+          "validation": 177,
+          "holdout": 178
+        }
+      }
+    ]
+  },
+  "split": {
+    "validationAnchors": 354,
+    "holdoutAnchors": 356,
+    "embargoBars": 8,
+    "embargoDroppedAnchors": 0
+  },
+  "costScenarios": {
+    "maker": {
+      "feeBpsPerSide": 2,
+      "slippageBpsPerSide": 2
+    },
+    "taker": {
+      "feeBpsPerSide": 6,
+      "slippageBpsPerSide": 2
+    },
+    "conservative": {
+      "feeBpsPerSide": 6,
+      "slippageBpsPerSide": 3
+    }
+  },
+  "costFloorBps": 16,
+  "selected": {
+    "F": {
+      "tpAtrMult": 0.75,
+      "slAtrMult": 2.5
+    },
+    "C": {
+      "cMode": "noRange"
+    },
+    "E": {
+      "moveMult": 0.5,
+      "costFactor": 1
+    }
+  },
+  "fitEvidence": {
+    "f": [
+      {
+        "tpAtrMult": 0.5,
+        "slAtrMult": 1.5,
+        "trades": 94,
+        "netEvBps": -27.37
+      },
+      {
+        "tpAtrMult": 0.5,
+        "slAtrMult": 2.5,
+        "trades": 91,
+        "netEvBps": -26.11
+      },
+      {
+        "tpAtrMult": 0.75,
+        "slAtrMult": 1.5,
+        "trades": 90,
+        "netEvBps": -24.18
+      },
+      {
+        "tpAtrMult": 0.75,
+        "slAtrMult": 2.5,
+        "trades": 87,
+        "netEvBps": -22.51
+      },
+      {
+        "tpAtrMult": 1,
+        "slAtrMult": 1.5,
+        "trades": 86,
+        "netEvBps": -27.92
+      },
+      {
+        "tpAtrMult": 1,
+        "slAtrMult": 2.5,
+        "trades": 82,
+        "netEvBps": -23.16
+      },
+      {
+        "tpAtrMult": 1.5,
+        "slAtrMult": 1.5,
+        "trades": 84,
+        "netEvBps": -28.35
+      },
+      {
+        "tpAtrMult": 1.5,
+        "slAtrMult": 2.5,
+        "trades": 79,
+        "netEvBps": -23.99
+      }
+    ],
+    "c": [
+      {
+        "cMode": "off",
+        "trades": 67,
+        "netEvBps": -36.6
+      },
+      {
+        "cMode": "noRange",
+        "trades": 50,
+        "netEvBps": -35.93
+      },
+      {
+        "cMode": "sideMatch",
+        "trades": 30,
+        "netEvBps": -38.25
+      }
+    ],
+    "e": [
+      {
+        "moveMult": 0.5,
+        "costFactor": 1,
+        "trades": 67,
+        "netEvBps": -36.6
+      },
+      {
+        "moveMult": 0.5,
+        "costFactor": 1.5,
+        "trades": 64,
+        "netEvBps": -44.67
+      },
+      {
+        "moveMult": 0.5,
+        "costFactor": 2,
+        "trades": 39,
+        "netEvBps": -38.58
+      },
+      {
+        "moveMult": 1,
+        "costFactor": 1,
+        "trades": 67,
+        "netEvBps": -36.6
+      },
+      {
+        "moveMult": 1,
+        "costFactor": 1.5,
+        "trades": 67,
+        "netEvBps": -36.6
+      },
+      {
+        "moveMult": 1,
+        "costFactor": 2,
+        "trades": 67,
+        "netEvBps": -36.6
+      }
+    ]
+  },
+  "arms": {
+    "A": {
+      "fMode": "off",
+      "cMode": "off",
+      "eMode": "off",
+      "tpAtrMult": 1,
+      "slAtrMult": 2.5,
+      "moveMult": 1,
+      "costFactor": 1
+    },
+    "B_F": {
+      "fMode": "on",
+      "cMode": "off",
+      "eMode": "off",
+      "tpAtrMult": 0.75,
+      "slAtrMult": 2.5,
+      "moveMult": 1,
+      "costFactor": 1
+    },
+    "C_C": {
+      "fMode": "off",
+      "cMode": "noRange",
+      "eMode": "off",
+      "tpAtrMult": 1,
+      "slAtrMult": 2.5,
+      "moveMult": 1,
+      "costFactor": 1
+    },
+    "D_E": {
+      "fMode": "off",
+      "cMode": "off",
+      "eMode": "on",
+      "tpAtrMult": 1,
+      "slAtrMult": 2.5,
+      "moveMult": 0.5,
+      "costFactor": 1
+    },
+    "E_FC": {
+      "fMode": "on",
+      "cMode": "noRange",
+      "eMode": "off",
+      "tpAtrMult": 0.75,
+      "slAtrMult": 2.5,
+      "moveMult": 1,
+      "costFactor": 1
+    },
+    "F_FCE": {
+      "fMode": "on",
+      "cMode": "noRange",
+      "eMode": "on",
+      "tpAtrMult": 0.75,
+      "slAtrMult": 2.5,
+      "moveMult": 0.5,
+      "costFactor": 1
+    }
+  },
+  "frozenHash": "673769e1c3d346f2cc783850908cd7f5c514b987a8bbdd949634d29c7a4e949d"
+}

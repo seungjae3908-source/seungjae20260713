@@ -1,4 +1,5 @@
 import { attestLiveTradingProfitability } from './trade-profitability-attestation.service';
+import { ownerVerificationOrderDecision } from './owner-live-verification-order.service';
 import {
   evaluateFormulaAiLiveException, evaluateFormulaAiPaperException,
 } from './formula-ai-live-exception.service';
@@ -67,13 +68,19 @@ export function evaluateTradingOptimization(
   const blockCodes: string[] = [];
   const warnings: string[] = [];
   const liveOrAutomatic = plan.accountMode === 'live' || policy.mode === 'automatic';
+  // 오너 검증 주문(1회·상한·코인 한정)은 수익성/승격 증거 게이트만 면제한다.
+  // 주문상한·손절·스프레드·슬리피지·상관노출·긴급정지 등 실행 안전 게이트는 그대로다.
+  const ownerVerification = plan.accountMode === 'live'
+    ? ownerVerificationOrderDecision(plan)
+    : null;
+  const ownerVerificationBypass = ownerVerification?.allowed === true;
   const formulaAiException = plan.accountMode === 'live'
     ? evaluateFormulaAiLiveException(plan, now)
     : null;
   const paperFormulaException = plan.accountMode === 'paper'
     && policy.mode === 'automatic' && policy.pilotStage === 'formula-ai-exception'
     ? evaluateFormulaAiPaperException(plan, now) : null;
-  const profitabilityAttestation = formulaAiException?.allowed
+  const profitabilityAttestation = (formulaAiException?.allowed || ownerVerificationBypass)
     ? null
     : attestLiveTradingProfitability(plan, undefined, {
       now,
@@ -88,6 +95,9 @@ export function evaluateTradingOptimization(
 
   if (formulaAiException?.allowed) {
     warnings.push('FORMULA_AI_LIVE_EXCEPTION_V1:RESEARCH_PROMOTION_BYPASSED');
+  }
+  if (ownerVerificationBypass) {
+    warnings.push(`OWNER_LIVE_VERIFICATION_PROFITABILITY_BYPASSED:${ownerVerification?.nonce ?? ''}`);
   }
   if (paperFormulaException?.allowed) {
     warnings.push('FORMULA_AI_PAPER_EXCEPTION_V1:RESEARCH_PROMOTION_BYPASSED');
@@ -116,7 +126,8 @@ export function evaluateTradingOptimization(
     && policy.mode === 'automatic' && policy.pilotStage !== 'formula-ai-exception'
     && plan.economics == null;
   const historicalEconomicsBypassed =
-    (plan.accountMode === 'live' && formulaAiException?.allowed === true)
+    ownerVerificationBypass
+    || (plan.accountMode === 'live' && formulaAiException?.allowed === true)
     || (plan.accountMode === 'paper' && paperFormulaException?.allowed === true)
     || exploratoryPaperOnly;
   if (exploratoryPaperOnly) {
@@ -160,7 +171,9 @@ export function evaluateTradingOptimization(
   const distancePercent = stopDistancePercent(plan);
   const budgets = riskBudget(policy, plan, distancePercent);
   if (liveOrAutomatic && distancePercent == null) add(blockCodes, 'STOP_DISTANCE_UNAVAILABLE');
-  if (budgets.maximumOrderKrw != null && plan.estimatedKrw > budgets.maximumOrderKrw) add(blockCodes, 'RISK_BUDGET_EXCEEDED');
+  // 검증 주문은 리스크 예산(전략 통계 기반) 대신 1회 상한(maxOrderKrw)으로만 제한한다.
+  if (!ownerVerificationBypass && budgets.maximumOrderKrw != null
+    && plan.estimatedKrw > budgets.maximumOrderKrw) add(blockCodes, 'RISK_BUDGET_EXCEEDED');
 
   const accountValue = positive(plan.marketSnapshot.accountValueKrw)
     ? plan.marketSnapshot.accountValueKrw : policy.totalCapitalKrw;
@@ -175,7 +188,7 @@ export function evaluateTradingOptimization(
       : policy.pilotStage === 'formula-ai-exception'
         ? (formulaAiException?.allowed ? policy.maxOrderKrw : 0)
         : policy.maxOrderKrw;
-  if (plan.accountMode === 'live') {
+  if (plan.accountMode === 'live' && !ownerVerificationBypass) {
     if (policy.pilotStage === 'approval-20') add(blockCodes, 'PILOT_LIVE_DISABLED');
     else if (policy.pilotStage === 'formula-ai-exception' && !formulaAiException?.allowed) {
       add(blockCodes, 'PILOT_FORMULA_AI_EXCEPTION_REQUIRED');

@@ -9,6 +9,7 @@ import {
   sidebarItemMatches,
 } from '@/lib/app-navigation';
 import { NAVIGATION_ICONS } from '@/components/bottom-nav';
+import { interceptSettingsHref } from '@/lib/settings-modal';
 
 const DESKTOP_SHELL_QUERY = '(min-width: 1200px)';
 
@@ -63,7 +64,7 @@ export function AppSidebar() {
 
   useEffect(() => {
     if (!presentation?.title) return;
-    document.title = `${presentation.title} · Stock AI`;
+    document.title = `${presentation.title} · Trading AI`;
   }, [presentation?.title]);
 
   const sections = SIDEBAR_NAVIGATION
@@ -94,27 +95,31 @@ export function AppSidebar() {
       ) : null}
       <Link
         href="/"
-        aria-label="STOCK AI 홈"
+        aria-label="TRADING AI 홈"
         className="mb-3 flex min-h-10 items-center gap-2.5 rounded-lg px-2 text-[15px] font-bold tracking-[0.02em] text-foreground"
       >
         <span aria-hidden="true" className="block h-7 w-7 rounded-lg bg-brand" />
-        STOCK AI
+        TRADING AI
       </Link>
       {sections.map((section) => {
         const menuId = `sidebar-${section.id}-menu`;
         const menuLabel = `${section.label} 메뉴`;
+        // 그룹명과 항목명이 같은 단일 메뉴는 제목을 두 번 쓰지 않는다(중복 라벨 제거).
+        const showSectionLabel = !(section.items.length === 1 && section.items[0]?.label === section.label);
         return (
           <div key={section.id} className="flex flex-col gap-0.5">
-            <button
-              type="button"
-              id={`sidebar-${section.id}-trigger`}
-              aria-controls={menuId}
-              aria-expanded="true"
-              onClick={() => focusMenuItem(menuId, 0)}
-              className="px-2.5 pb-1 pt-3 text-left text-[11px] font-semibold text-muted-foreground/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
-            >
-              {section.label}
-            </button>
+            {showSectionLabel ? (
+              <button
+                type="button"
+                id={`sidebar-${section.id}-trigger`}
+                aria-controls={menuId}
+                aria-expanded="true"
+                onClick={() => focusMenuItem(menuId, 0)}
+                className="px-2.5 pb-1 pt-3 text-left text-[11px] font-semibold text-muted-foreground/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+              >
+                {section.label}
+              </button>
+            ) : null}
             <div
               id={menuId}
               role="menu"
@@ -132,6 +137,9 @@ export function AppSidebar() {
                     href={item.href}
                     role="menuitem"
                     aria-current={active ? 'page' : undefined}
+                    onClick={(event) => {
+                      if (interceptSettingsHref(item.href)) event.preventDefault();
+                    }}
                     className={cn(
                       'flex min-h-8 items-center gap-2.5 rounded-lg px-2.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                       active

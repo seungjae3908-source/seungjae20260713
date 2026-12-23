@@ -7,7 +7,7 @@ import {
   parseStockDetailProfile,
   parseStockDetailQuote,
   requireStockInfoSuccessResponse,
-} from './stock-detail-response';
+} from './stock-detail-response.ts';
 
 const quoteFixture = {
   ticker: '005930',

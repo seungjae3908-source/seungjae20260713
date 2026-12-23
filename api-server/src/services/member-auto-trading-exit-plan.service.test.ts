@@ -5,6 +5,7 @@ import {
   automaticExitDecision,
   automaticExitReason,
   buildAutomaticExitPlanInput as buildAtRuntime,
+  withPolicyExitLevels,
 } from './member-auto-trading-exit-plan.service';
 
 const NOW='2026-10-02T03:00:00.000Z';
@@ -280,4 +281,38 @@ test('four-market reducing exits preserve broker, market, and LONG/SHORT directi
     assert.equal(reducing.reduceOnly,true);
     assert.equal(reducing.quantity,1);
   }
+});
+
+
+test('time exit closes remaining quantity once maxHoldingHours elapses (stop/target first)',()=>{
+  const p=plan('buy','upbit');
+  p.maxHoldingHours=24;
+  const after=Date.parse(NOW)+25*3_600_000;
+  const decided=automaticExitDecision({
+    plan:p,currentPrice:101,entryFilledQuantity:1,remainingQuantity:0.5,
+    completedTargetIndexes:[0],entryAveragePrice:100,quantityStep:0.01,nowMs:after,
+  });
+  assert.deepEqual(decided,{reason:'TIME_EXIT',quantity:0.5,targetIndex:null,triggerPrice:101});
+  // 지평 이전에는 시간 청산 없음
+  const early=automaticExitDecision({
+    plan:p,currentPrice:101,entryFilledQuantity:1,remainingQuantity:1,
+    entryAveragePrice:100,quantityStep:0.01,nowMs:Date.parse(NOW)+23*3_600_000,
+  });
+  assert.equal(early,null);
+  // 손절이 지평보다 우선
+  const stopped=automaticExitDecision({
+    plan:p,currentPrice:94,entryFilledQuantity:1,remainingQuantity:1,
+    entryAveragePrice:100,quantityStep:0.01,nowMs:after,
+  });
+  assert.equal(stopped?.reason,'STOP_LOSS');
+});
+
+
+test('withPolicyExitLevels keeps planned multi-target split exits intact',()=>{
+  const p=plan('buy','upbit');
+  const kept=withPolicyExitLevels(p,100,{takeProfitPercent:4,stopLossPercent:2});
+  assert.deepEqual(kept.targetPrices,[105,110]);
+  assert.equal(kept.stopPrice,p.stopPrice);
+  const single=withPolicyExitLevels({...p,targetPrices:[105]},100,{takeProfitPercent:4,stopLossPercent:2});
+  assert.deepEqual(single.targetPrices,[104]);
 });

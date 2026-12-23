@@ -614,6 +614,7 @@ async function readUpbit(
   const selected = candidates.slice(-maxOrders);
   const payloads: Record<string, unknown>[] = [];
   let normalizationFailures = 0;
+  const upbitFailureSamples: Record<string, unknown>[] = [];
 
   for (let index = 0; index < selected.length; index += 3) {
     const batch = selected.slice(index, index + 3);
@@ -630,13 +631,28 @@ async function readUpbit(
       const record = objectRecord(detail);
       return record ? buildUpbitPayload(record, userId, new Date(endMs).toISOString()) : null;
     }));
-    for (const result of results) {
+    for (let i = 0; i < results.length; i += 1) {
+      const result = results[i]!;
       if (result.status === 'fulfilled' && result.value) payloads.push(result.value);
-      else normalizationFailures += 1;
+      else {
+        normalizationFailures += 1;
+        if (upbitFailureSamples.length < 3) {
+          upbitFailureSamples.push(result.status === 'rejected'
+            ? { uuid: requiredText(batch[i]?.uuid) ?? null, reason: 'REJECTED',
+              error: result.reason instanceof Error ? result.reason.message : String(result.reason) }
+            : { uuid: requiredText(batch[i]?.uuid) ?? null, reason: 'PAYLOAD_NULL',
+              state: batch[i]?.state ?? null, ord_type: batch[i]?.ord_type ?? null,
+              executed_volume: batch[i]?.executed_volume ?? null });
+        }
+      }
     }
   }
 
-  if (normalizationFailures > 0) truncated = true;
+  if (normalizationFailures > 0) {
+    truncated = true;
+    console.warn('[account-journal] upbit normalization failures',
+      JSON.stringify({ failures: normalizationFailures, samples: upbitFailureSamples }).slice(0, 1500));
+  }
   return { payloads, truncated, normalizationFailures };
 }
 
@@ -785,19 +801,37 @@ async function readKiwoom(
   const realizedEvidence: AccountJournalRealizedEvidence[] = [];
   let normalizationFailures = 0;
 
+  // 키움은 거래가 없는 날에도 모든 필드가 빈 문자열인 자리표시 행을 돌려준다.
+  // 이는 '정규화 실패'가 아니라 '그날 거래 없음'이므로 실패로 세면 안 된다.
+  const emptyRow = (row: Record<string, unknown>) =>
+    Object.values(row).every((value) => String(value ?? '').trim() === '');
+  const failureSamples: Record<string, unknown>[] = [];
   for (const day of history.domesticDaily) {
     for (const row of day.rows) {
+      if (emptyRow(row)) continue;
       const evidence = buildKiwoomDomesticEvidence(row, day.date);
       if (evidence) realizedEvidence.push(evidence);
-      else normalizationFailures += 1;
+      else {
+        normalizationFailures += 1;
+        if (failureSamples.length < 3) failureSamples.push({ kind: 'domestic', date: day.date, row });
+      }
     }
   }
   for (const day of history.usDaily) {
     for (const row of day.rows) {
+      if (emptyRow(row)) continue;
       const payload = buildKiwoomUsPayload(row, day.date, userId);
       if (payload) payloads.push(payload);
-      else normalizationFailures += 1;
+      else {
+        normalizationFailures += 1;
+        if (failureSamples.length < 3) failureSamples.push({ kind: 'us', date: day.date, row });
+      }
     }
+  }
+  // 정규화 실패는 조용히 0건으로 사라지면 안 된다. 어떤 행이 왜 걸렸는지 남긴다.
+  if (normalizationFailures > 0) {
+    console.warn('[account-journal] kiwoom normalization failures',
+      JSON.stringify({ failures: normalizationFailures, samples: failureSamples }).slice(0, 1500));
   }
 
   if (normalizationFailures > 0) truncated = true;

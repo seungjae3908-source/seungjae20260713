@@ -1,0 +1,20 @@
+{
+  "cycle": 4,
+  "startedAt": 1796187019244,
+  "elapsedMs": 1988,
+  "failures": 4,
+  "attemptedIds": [
+    "H-ema-fast-cross",
+    "H-ema-mid-cross",
+    "H-ema-slow-cross",
+    "H-ema-fast-tight-tp"
+  ],
+  "status": "STOPPED_EXHAUSTED",
+  "nextHypothesisId": null,
+  "lastOutcome": "REJECT",
+  "runStartedAt": 1796187026239,
+  "resumedFromCheckpoint": true,
+  "currentHypothesisId": "H-ema-fast-tight-tp",
+  "updatedAtIso": "2026-12-02T04:50:21.232Z",
+  "stopReason": "NO_UNTRIED_HYPOTHESIS"
+}

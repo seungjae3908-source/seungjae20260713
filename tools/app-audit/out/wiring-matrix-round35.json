@@ -1,0 +1,379 @@
+{
+ "round": 35,
+ "kind": "FUNCTIONAL_WIRING_MATRIX",
+ "method": "STATIC_COUNTS_ONLY",
+ "rows": [
+  {
+   "module": "백테스터",
+   "page": "src/pages/backtests.tsx",
+   "pageExists": true,
+   "frontendApiFiles": [
+    "backtest.ts"
+   ],
+   "apiCallsInPage": 0,
+   "backendRouteFiles": [
+    "src/routes/backtests.ts"
+   ],
+   "backendExists": [
+    true
+   ],
+   "mutatingHandlers": 2,
+   "testFiles": [
+    "../api-server/src/routes/backtests.smoke.test.ts",
+    "../api-server/src/services/backtest-paper-handoff.service.test.ts",
+    "../api-server/src/services/backtest-performance.test.ts",
+    "../api-server/src/services/backtest-data.service.test.ts",
+    "../api-server/src/services/backtest-engine.service.test.ts",
+    "../api-server/src/services/backtest-indicators-edge.test.ts",
+    "../api-server/src/services/backtest-cost-parity.test.ts"
+   ]
+  },
+  {
+   "module": "모의매매",
+   "page": "src/pages/paper-trading.tsx",
+   "pageExists": true,
+   "frontendApiFiles": [
+    "paper-trading-storage.test.ts",
+    "paper-trading.ts",
+    "paper-trading-storage.ts"
+   ],
+   "apiCallsInPage": 0,
+   "backendRouteFiles": [
+    "src/routes/paper-trading.ts"
+   ],
+   "backendExists": [
+    true
+   ],
+   "mutatingHandlers": 1,
+   "testFiles": [
+    "src/lib/paper-trading-storage.test.ts",
+    "../api-server/src/routes/paper-trading.smoke.test.ts",
+    "../api-server/src/services/paper-trading-engine.service.test.ts",
+    "../api-server/src/services/paper-trading-ledger-consistency.test.ts"
+   ]
+  },
+  {
+   "module": "자동매매",
+   "page": "src/pages/auto-trading.tsx",
+   "pageExists": true,
+   "frontendApiFiles": [
+    "auto-trading.ts"
+   ],
+   "apiCallsInPage": 4,
+   "backendRouteFiles": [
+    "src/routes/trade-automation.ts"
+   ],
+   "backendExists": [
+    true
+   ],
+   "mutatingHandlers": 25,
+   "testFiles": [
+    "src/lib/auto-trading-safety-gate.test.ts",
+    "src/lib/auto-trading-activity-display.test.ts",
+    "src/lib/auto-trading-worker-state.test.ts",
+    "src/lib/auto-trading-safety-gate-page-contract.test.ts",
+    "../api-server/src/services/member-auto-trading-background-worker.service.test.ts",
+    "../api-server/src/services/member-auto-trading-fx.service.test.ts",
+    "../api-server/src/services/member-auto-trading-market-mark.service.test.ts",
+    "../api-server/src/services/member-auto-trading-ai-review-evidence.service.test.ts",
+    "../api-server/src/services/member-auto-trading-paper-position-bridge.service.test.ts",
+    "../api-server/src/services/auto-trading-safety-gate.service.test.ts",
+    "../api-server/src/services/member-auto-trading-exit-plan.service.test.ts",
+    "../api-server/src/services/member-auto-trading-readiness.service.test.ts"
+   ]
+  },
+  {
+   "module": "신호 검색기",
+   "page": "src/pages/scanner.tsx",
+   "pageExists": true,
+   "frontendApiFiles": [
+    "scanner-request.test.ts",
+    "scanner-response-guard.ts",
+    "scanner-response-guard.test.ts",
+    "scanner-response-guard-bootstrap.ts",
+    "scanner-order-draft-preview.test.ts",
+    "scanner-order-draft-preview.ts"
+   ],
+   "apiCallsInPage": 0,
+   "backendRouteFiles": [
+    "src/routes/bounded-market-scan.ts",
+    "src/routes/crypto-signal-scan.ts"
+   ],
+   "backendExists": [
+    true,
+    true
+   ],
+   "mutatingHandlers": 1,
+   "testFiles": [
+    "src/lib/scanner-request.test.ts",
+    "src/lib/scanner-response-guard.test.ts",
+    "src/lib/telegram-scanner-intent.test.ts",
+    "src/lib/signal-scanner-zero-outcome-display.test.ts",
+    "src/lib/scanner-order-draft-preview.test.ts",
+    "src/lib/signal-scanner-profile.test.ts",
+    "../api-server/src/routes/signal-scanner-auth.smoke.test.ts",
+    "../api-server/src/routes/scanner-ai-evidence-review.smoke.test.ts",
+    "../api-server/src/services/scanner-post-bars-4market.test.ts",
+    "../api-server/src/services/forward-observer-scanner-quality-consumer.service.test.ts",
+    "../api-server/src/services/crypto-futures-directional-scanner.service.test.ts",
+    "../api-server/src/services/scanner-volume-evidence.test.ts",
+    "../api-server/src/services/scanner-recovery-ledger.service.test.ts",
+    "../api-server/src/services/scanner-candidate-ranking.service.test.ts",
+    "../api-server/src/services/scanner-data-quality.service.test.ts",
+    "../api-server/src/services/scanner-wide-window-slot-counting.test.ts",
+    "../api-server/src/services/bounded-scanner.service.test.ts",
+    "../api-server/src/services/scanner-quant-hardening.service.test.ts",
+    "../api-server/src/services/scanner-zero-volume-bar-handling.test.ts",
+    "../api-server/src/services/scanner-bridge-natural-sample.test.ts",
+    "../api-server/src/services/scanner-request-guard.service.test.ts",
+    "../api-server/src/services/scanner-tradable-bar-ratio.test.ts",
+    "../api-server/src/services/scanner-natural-signal.service.test.ts",
+    "../api-server/src/services/scanner-quant-strategy.service.test.ts",
+    "../api-server/src/services/scanner-access-control.service.test.ts",
+    "../api-server/src/services/scanner-signal-outcome-batch.service.test.ts",
+    "../api-server/src/services/scanner-signal-lifecycle.service.test.ts",
+    "../api-server/src/services/scanner-strategy-profile.service.test.ts",
+    "../api-server/src/services/scanner-signal-policy.service.test.ts",
+    "../api-server/src/services/scanner-telegram-plan-format.service.test.ts",
+    "../api-server/src/services/scanner-ai-provider.service.test.ts",
+    "../api-server/src/services/scanner-outcome.test.ts",
+    "../api-server/src/services/scanner-missing-bar-recovery.service.test.ts",
+    "../api-server/src/services/scanner-crypto-futures-paper-admission-composer.service.test.ts",
+    "../api-server/src/services/scanner-market-intelligence.service.test.ts",
+    "../api-server/src/services/scanner-post-bars.service.test.ts",
+    "../api-server/src/services/scanner-profit-cost-evidence-adapter.service.test.ts",
+    "../api-server/src/services/scanner-adaptive-threshold-arena.smoke.test.ts",
+    "../api-server/src/services/scanner-granularity-isolation.test.ts",
+    "../api-server/src/services/scanner-price-precision.service.test.ts",
+    "../api-server/src/services/stock-signal-scanner-aggregation.test.ts",
+    "../api-server/src/services/scanner-ev-gate.service.test.ts",
+    "../api-server/src/services/scanner-market-profile-overlay.service.test.ts",
+    "../api-server/src/services/scanner-backtest-metrics.service.test.ts",
+    "../api-server/src/services/scanner-crypto-public-event-intelligence.service.test.ts",
+    "../api-server/src/services/scanner-crypto-futures-paper-admission-evidence-producer.service.test.ts",
+    "../api-server/src/services/scanner-ai-failover.service.test.ts",
+    "../api-server/src/services/scanner-ai-evidence-review.service.test.ts",
+    "../api-server/src/services/scanner-crypto-price-precision.service.test.ts",
+    "../api-server/src/services/scanner-continuity-gap.test.ts",
+    "../api-server/src/services/scanner-news-disclosure-intelligence.service.test.ts",
+    "../api-server/src/services/scanner-market-action.service.test.ts",
+    "../api-server/src/services/crypto-signal-scanner.service.test.ts"
+   ]
+  },
+  {
+   "module": "AI 연구센터",
+   "page": "src/pages/research-center.tsx",
+   "pageExists": true,
+   "frontendApiFiles": [
+    "research-center-view.ts",
+    "research-one-shot-review.d.ts",
+    "research-provider-status.d.ts",
+    "research-center-status-display.test.ts",
+    "research-provider-status.js",
+    "research-center-product.test.ts",
+    "research-orchestrator-status.d.ts",
+    "research-orchestrator-status.js",
+    "research-journal-binding.ts",
+    "research-workspace-response.d.ts",
+    "research-same-candidate.ts",
+    "research-center.ts",
+    "research-one-shot-review.js",
+    "research-pit-minute-coverage-period.ts",
+    "research-center-product.ts",
+    "research-worker-status.d.ts",
+    "research-worker-status.js",
+    "research-workspace-response.js",
+    "research-copilot.ts"
+   ],
+   "apiCallsInPage": 0,
+   "backendRouteFiles": [
+    "src/routes/research-overview.ts",
+    "src/routes/research-copilot.ts"
+   ],
+   "backendExists": [
+    true,
+    true
+   ],
+   "mutatingHandlers": 6,
+   "testFiles": [
+    "src/lib/research-center-status-display.test.ts",
+    "src/lib/research-center-product.test.ts",
+    "../api-server/src/routes/research-copilot.smoke.test.ts",
+    "../api-server/src/routes/research-overview.test.ts",
+    "../api-server/src/routes/research-workspace-pit-minute-coverage.smoke.test.ts",
+    "../api-server/src/services/research-center-readonly-contract.service.test.ts",
+    "../api-server/src/services/research-workspace-transcript-v6.test.ts",
+    "../api-server/src/services/research-workspace-authorization-v5.test.ts",
+    "../api-server/src/services/research-copilot.service.test.ts",
+    "../api-server/src/services/research-groq-one-shot-transport.service.test.ts",
+    "../api-server/src/services/research-paper-dataset-identity-prewire.test.ts",
+    "../api-server/src/services/research-adoption-review-gate.service.test.ts",
+    "../api-server/src/services/research-center-markets-contract.test.ts",
+    "../api-server/src/services/research-dual-free-ai.service.test.ts",
+    "../api-server/src/tools/research-workspace-one-shot-v12.test.ts"
+   ]
+  },
+  {
+   "module": "대시보드",
+   "page": "src/pages/home.tsx",
+   "pageExists": true,
+   "frontendApiFiles": [
+    "api.ts"
+   ],
+   "apiCallsInPage": 1,
+   "backendRouteFiles": [
+    "src/routes/market.ts",
+    "src/routes/news.route.ts"
+   ],
+   "backendExists": [
+    true,
+    true
+   ],
+   "mutatingHandlers": 0,
+   "testFiles": []
+  },
+  {
+   "module": "4시장 데이터",
+   "page": "src/pages/market-overview.tsx",
+   "pageExists": true,
+   "frontendApiFiles": [
+    "futures-market-data.ts",
+    "crypto-ticker-response.ts"
+   ],
+   "apiCallsInPage": 0,
+   "backendRouteFiles": [
+    "src/routes/market-information.ts",
+    "src/routes/futures-market-data.ts",
+    "src/routes/crypto.ts"
+   ],
+   "backendExists": [
+    true,
+    true,
+    true
+   ],
+   "mutatingHandlers": 0,
+   "testFiles": [
+    "src/lib/futures-market-format.test.ts",
+    "src/lib/market-alert-response.test.ts",
+    "src/lib/market-overview-response.test.ts",
+    "src/lib/market-information.test.ts",
+    "../api-server/src/routes/bounded-market-scan.smoke.test.ts",
+    "../api-server/src/routes/market-information.smoke.test.ts",
+    "../api-server/src/routes/market-intelligence-news-disclosure.test.ts",
+    "../api-server/src/routes/market-summary-availability.smoke.test.ts",
+    "../api-server/src/routes/futures-market-data.smoke.test.ts",
+    "../api-server/src/services/scanner-post-bars-4market.test.ts",
+    "../api-server/src/services/admin-four-market-paper-readback.service.test.ts",
+    "../api-server/src/services/market-intelligence-ai-analysis.service.test.ts",
+    "../api-server/src/services/member-auto-trading-market-mark.service.test.ts",
+    "../api-server/src/services/telegram-market-brief.service.test.ts",
+    "../api-server/src/services/market-trading-calendar.test.ts",
+    "../api-server/src/services/admin-four-market-paper-capital.service.test.ts",
+    "../api-server/src/services/trade-market-intelligence-integration.test.ts",
+    "../api-server/src/services/four-market-auto-readiness.test.ts",
+    "../api-server/src/services/futures-market-data.service.test.ts",
+    "../api-server/src/services/scanner-market-intelligence.service.test.ts",
+    "../api-server/src/services/market-information.service.test.ts",
+    "../api-server/src/services/scanner-market-profile-overlay.service.test.ts",
+    "../api-server/src/services/news-disclosure-market-intelligence.service.test.ts",
+    "../api-server/src/services/research-center-markets-contract.test.ts",
+    "../api-server/src/services/market-data.quote-time.test.ts",
+    "../api-server/src/services/market-intelligence-client.service.test.ts",
+    "../api-server/src/services/public-market-http.test.ts",
+    "../api-server/src/services/member-four-market-paper-wallet-migration.test.ts",
+    "../api-server/src/services/scanner-market-action.service.test.ts"
+   ]
+  },
+  {
+   "module": "매매일지",
+   "page": "src/pages/portfolio.tsx",
+   "pageExists": true,
+   "frontendApiFiles": [
+    "journal-safety-display.test.ts",
+    "journal-safety-display.ts"
+   ],
+   "apiCallsInPage": 2,
+   "backendRouteFiles": [
+    "src/routes/paper-journal.ts"
+   ],
+   "backendExists": [
+    true
+   ],
+   "mutatingHandlers": 2,
+   "testFiles": [
+    "src/lib/journal-safety-display.test.ts",
+    "src/lib/paper-journal-archive-phase8.test.ts",
+    "src/lib/paper-journal-batching-phase8.test.ts",
+    "src/lib/paper-journal-sync-storage.test.ts",
+    "src/lib/unified-journal-safety.test.ts",
+    "../api-server/src/routes/unified-trade-journal.route.test.ts",
+    "../api-server/src/routes/paper-journal-ai-preview-privileges.test.ts",
+    "../api-server/src/routes/paper-journal-query-identity.smoke.test.ts",
+    "../api-server/src/routes/paper-journal.smoke.test.ts",
+    "../api-server/src/services/paper-journal-migration.test.ts",
+    "../api-server/src/services/paper-journal-service-role.repository.test.ts",
+    "../api-server/src/services/paper-journal-sync.service.test.ts",
+    "../api-server/src/services/paper-journal-analytics.service.test.ts",
+    "../api-server/src/services/unified-trade-journal.service.test.ts",
+    "../api-server/src/services/trade-automation-unified-journal-adapter.test.ts",
+    "../api-server/src/services/unified-trade-journal-average-cost.test.ts",
+    "../api-server/src/services/unified-trade-journal-canonical-binding.service.test.ts",
+    "../api-server/src/services/automatic-paper-journal-mirror.service.test.ts"
+   ],
+   "note": "프론트 컴포넌트 unified-trade-journal-panel 은 /api/paper-journal/* 를 호출한다(서비스명과 파일명이 달라 보이는 것)."
+  },
+  {
+   "module": "계정 연결",
+   "page": "src/pages/account.tsx",
+   "pageExists": true,
+   "frontendApiFiles": [
+    "account-readonly-response.ts",
+    "device-trust.ts"
+   ],
+   "apiCallsInPage": 0,
+   "backendRouteFiles": [
+    "src/routes/account-connections.ts",
+    "src/routes/user-broker-telegram.ts"
+   ],
+   "backendExists": [
+    true,
+    true
+   ],
+   "mutatingHandlers": 0,
+   "testFiles": [
+    "../api-server/src/routes/account-connections.contract.test.ts",
+    "../api-server/src/services/trade-market-intelligence-integration.test.ts",
+    "../api-server/src/services/trade-automation-integration.test.ts"
+   ]
+  },
+  {
+   "module": "공통 API/인증",
+   "page": "src/app-runtime.tsx",
+   "pageExists": true,
+   "frontendApiFiles": [
+    "api.ts",
+    "auth-fetch.ts"
+   ],
+   "apiCallsInPage": 0,
+   "backendRouteFiles": [
+    "src/middleware/auth.ts",
+    "src/routes/index.ts"
+   ],
+   "backendExists": [
+    true,
+    true
+   ],
+   "mutatingHandlers": 0,
+   "testFiles": [
+    "src/lib/auth-bootstrap.test.ts",
+    "../api-server/src/services/authoritative-paper-liquidity-impact-cost-evidence.service.test.ts",
+    "../api-server/src/services/authoritative-paper-latency-cost-evidence.service.test.ts",
+    "../api-server/src/services/authoritative-paper-partial-fill-cost-evidence.service.test.ts"
+   ]
+  }
+ ],
+ "limitations": [
+  "정적 개수는 실제 호출 성공을 증명하지 않는다",
+  "인증 후 화면 렌더는 세션이 필요해 BLOCKED"
+ ]
+}

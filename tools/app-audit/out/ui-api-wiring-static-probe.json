@@ -1,0 +1,31 @@
+{
+  "probe": "ui-api-wiring-static-extraction",
+  "generatedAtIso": "2026-12-04T08:20:00.000Z",
+  "method": "정적 문자열 추출(프론트 '/api/...' 리터럴 92개 vs 라우트 파일 .get/.post 리터럴 + app/router.use 프리픽스 합성 313개)",
+  "result": {
+    "frontendPaths": 92,
+    "matched": 59,
+    "unmatched": 33,
+    "composedRoutes": 313
+  },
+  "reliable": false,
+  "whyUnreliable": [
+    "/api/health 처럼 실제 존재하는 경로도 unmatched 로 나온다 — 라우트가 상수·템플릿·중첩 라우터로 조립되어 리터럴 추출로는 복원되지 않는다",
+    "프리픽스가 app.use/router.use 여러 단계로 합성되고 일부는 app.ts 와 index.ts 에 흩어져 있다",
+    "따라서 unmatched 33건을 '끊긴 연결'로 간주하면 오탐이다"
+  ],
+  "nextApproach": "앱을 테스트 env로 부팅해 express router stack 을 런타임 열거(부작용 없는 부트스트랩 필요)한 뒤 프론트 호출 경로와 대조한다. 부팅이 불가하면 라우트 등록 코드에서 prefix 상수를 해석하는 파서로 대체한다.",
+  "unmatchedSample": [
+    "/api/accounts/read-only/:param",
+    "/api/accounts/read-only/credentials/:param",
+    "/api/accounts/read-only/credentials/status",
+    "/api/admin/agent-hub:param",
+    "/api/admin:param",
+    "/api/crypto/futures/auto/close",
+    "/api/crypto/futures/auto/close-plan",
+    "/api/crypto/futures/auto/configure",
+    "/api/crypto/futures/auto/configure-plan",
+    "/api/crypto/futures/auto/execute"
+  ],
+  "verdict": "NO_DEFECT_CLAIMED — 이번 추출은 증거로 사용하지 않는다"
+}

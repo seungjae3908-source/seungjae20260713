@@ -1,0 +1,83 @@
+{
+ "round": 33,
+ "task": "P2-UI-ERROR-STATE-NORMALIZATION",
+ "status": "DONE",
+ "deliverables": {
+  "helper": "stock-analyzer/src/lib/error-reason.ts::describeErrorForDisplay (한국어 작성 문구는 보존, 원시 코드/영문 전송 오류만 설명)",
+  "normalizedScreens": [
+   "pages/admin.tsx",
+   "pages/ai-chat.tsx",
+   "pages/portfolio.tsx",
+   "pages/portfolio-v2.tsx",
+   "components/research-copilot-panel.tsx",
+   "components/user-broker-telegram-panel.tsx",
+   "components/paper-trading-panel.tsx",
+   "components/paper-journal-sync-analytics-panel.tsx",
+   "components/unified-trade-journal-panel.tsx",
+   "components/brokerage-account-connections.tsx",
+   "components/auto-trading-safety-gate-panel.tsx",
+   "components/backtest-research-panel.tsx",
+   "components/trading-ai-review-panel.tsx",
+   "components/unified-asset-search.tsx",
+   "components/crypto-trading-workspace.tsx"
+  ],
+  "tests": [
+   "src/lib/error-reason.test.ts (4건 추가: 한국어 보존/전송오류/401·403·5xx 구분/개발코드 비노출)",
+   "src/lib/ui-error-state-guards.test.ts (신규 5건: 원시 렌더 재도입 금지·정규화 사용 고정·상태 구분·한국어 보존·전송오류 변환)"
+  ]
+ },
+ "audit": {
+  "round": 33,
+  "task": "P2-UI-ERROR-STATE-NORMALIZATION",
+  "scannedTsx": 139,
+  "withErrorUi": 54,
+  "usingSharedMapping": 27,
+  "rawRenderAfterFix": [
+   "pages/ui-builder-layout-control.tsx"
+  ],
+  "meaning": "STATIC_SCAN_ONLY_NOT_A_RUNTIME_PROOF",
+  "limitations": [
+   "정적 스캔은 조건부 렌더를 실행하지 않는다",
+   "인증 세션 없이는 실제 401/403/타임아웃 화면을 확인할 수 없다(BLOCKED)"
+  ]
+ },
+ "regressions": {
+  "frontendTsc": "0 errors",
+  "frontendUnit": "422/422 PASS",
+  "frontendBuild": "vite build PASS",
+  "apiServerTsc": "0 errors",
+  "apiServerUnit": "3004/3004 PASS",
+  "marketPredictionLab": "이번 라운드 미변경(28~32차 기록 유지, 기존 3 fail 동일)"
+ },
+ "integrity": {
+  "head": "1c9124231",
+  "branch": "agent/research-ui-markets-20261202",
+  "crontabLines": 42,
+  "crontabSha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+  "btcGridPid": 4022323,
+  "scannerSha256Prefix": "e2194b3f82394c10",
+  "stage2": "42/42 OK",
+  "healthz": 200,
+  "pm2Online": 26
+ },
+ "notClaimed": [
+  "정적 스캔은 런타임 렌더를 실행하지 않는다",
+  "인증 세션 없이는 실제 401/403/타임아웃 화면을 확인하지 못했다",
+  "37개 페이지 육안 전수 확인 아님"
+ ],
+ "blockedPreserved": [
+  "P0-DEPLOY-SHA-LINEAGE",
+  "P1-AUTHENTICATED-READONLY-PROBE",
+  "P2-2-MOBILE-PC-UI-VERIFY",
+  "E2E-AUTHENTICATED-USER-FLOW",
+  "P3-RESEARCH-LOOP-HASH",
+  "P3-STAGE6-H1",
+  "P3-SCANNER-FEED-EVAL-EVIDENCE",
+  "P2-UI-API-WIRING-AUDIT(33차에 BLOCKED로 정직 전환)"
+ ],
+ "approvalWaiting": [
+  "P1-1-LOOP-SCHEDULER",
+  "costs.json 12 vs 13 / 33 vs 37 기준 채택"
+ ],
+ "nextAutoSelection": "없음(승인 대기만 남음) — 인증 세션 작업 승인 시 P1-AUTHENTICATED-READONLY-PROBE 재개"
+}

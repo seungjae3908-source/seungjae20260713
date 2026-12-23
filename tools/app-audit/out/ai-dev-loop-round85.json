@@ -1,0 +1,132 @@
+{
+ "round": 85,
+ "title": "D6 fix + production deploy + production DB measurement",
+ "verdict": "D6_FIXED_AND_DEPLOYED",
+ "commit": "29a494393",
+ "reportFile": "docs/app-audit-round85-report.md",
+ "code": {
+  "new": [
+   "api-server/src/services/notification-types-merge.ts"
+  ],
+  "modified": [
+   "api-server/src/routes/push.ts",
+   "api-server/test.mjs (registration only, uncommitted)"
+  ],
+  "newTests": [
+   "api-server/src/services/notification-types-merge.test.ts"
+  ],
+  "behavior": "PUT /api/notifications/preferences reads existing row, keeps push allowlist as client authority, inherits non-allowlist keys (telegram marker + event keys), fails closed with 500 on read error"
+ },
+ "tests": {
+  "newUnitContract": {
+   "pass": 8,
+   "fail": 0
+  },
+  "typecheck": "exit 0",
+  "telegramGroup": {
+   "pass": 198,
+   "fail": 0
+  },
+  "productionRealDataMerge": {
+   "inputLen": 26,
+   "outputLen": 26,
+   "markerKept": true,
+   "telegramKeysKept": 12,
+   "pushTypesKept": 12,
+   "preferenceObjectIdentical": true
+  }
+ },
+ "deploy": {
+  "method": "surgical 2-file copy into /opt/stock-app/api-server + node build.mjs + pm2 restart stock-app",
+  "workspaceOptSourceDriftFiles": 232,
+  "backup": [
+   "dist/index.mjs.bak.round85-20261205-164545",
+   "src/routes/push.ts.bak.round85-20261205-164545"
+  ],
+  "bundleBytesBefore": 4339878,
+  "bundleBytesAfter": 4341139,
+  "healthz": 200,
+  "apiHealth": 200,
+  "unauthPrefs": 401,
+  "pm2": {
+   "online": 26,
+   "total": 26,
+   "stockAppPid": 363576,
+   "restartCount": 61
+  },
+  "btcGridPid": 4022323,
+  "workerGates": "disabled (unchanged)"
+ },
+ "productionDb": {
+  "accessPath": "PostgREST read-only with service role key (no DDL possible: no DB password / no pg-meta access token)",
+  "tables": 43,
+  "tablesWithData": 33,
+  "notificationPreferencesColumns": [
+   "member_id",
+   "enabled_types",
+   "app_enabled",
+   "push_enabled",
+   "updated_at"
+  ],
+  "userIdPayloadColumnsPresent": false,
+  "rowsWithTelegramMarker": 1,
+  "topTables": {
+   "market_cache": 2225,
+   "notification_history": 928,
+   "futures_signals": 838,
+   "paper_journal_entries": 219,
+   "trade_order_events": 65,
+   "user_execution_events": 51,
+   "trade_order_plans": 23,
+   "trade_orders": 22
+  },
+  "emptyTables": [
+   "paper_accounts",
+   "paper_orders",
+   "paper_positions",
+   "paper_fills",
+   "trade_order_legs",
+   "trade_protection_orders",
+   "push_subscriptions",
+   "futures_capital_events",
+   "trade_live_budget_reservations",
+   "member_watchlist_items"
+  ]
+ },
+ "corrections": [
+  {
+   "claim": "D3: /opt bundle older than source",
+   "finding": "/opt source files newer than dist = 0; bundle was in sync with /opt source"
+  },
+  {
+   "claim": "B1 canonical shape uncertain",
+   "finding": "production notification_preferences has member_id only; user_id/payload absent"
+  },
+  {
+   "claim": "paper_* table names",
+   "finding": "actual: paper_accounts, paper_orders, paper_positions, paper_fills, paper_journal_entries"
+  }
+ ],
+ "newTasks": [
+  {
+   "id": "P1-7",
+   "task": "페이퍼 정규화 미러 미사용 조사(paper_accounts/orders/positions/fills 0행 vs paper_journal_entries 219행)",
+   "hours": 4
+  }
+ ],
+ "blockers": [
+  "인증 E2E: QA DB 비밀번호 미보유",
+  "운영 프로젝트 테스트 계정 생성은 사용자 데이터 영역 → 별도 승인 필요"
+ ],
+ "prohibitions": {
+  "liveOrders": 0,
+  "executionAuthorityChanges": 0,
+  "liveTradingEnabled": 0,
+  "exchangeSettingChanges": 0,
+  "withdrawals": 0,
+  "envChanges": 0,
+  "cronChanges": 0,
+  "btcGridTouched": 0,
+  "unrelatedPm2Restarts": 0
+ }
+}

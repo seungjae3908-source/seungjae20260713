@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "지식정보",
-  "short_name": "지식정보",
+  "name": "Trading AI",
+  "short_name": "Trading AI",
   "description": "주식·코인 정보, 분석, 알림과 승인형 자동매매",
   "start_url": "/",
   "scope": "/",

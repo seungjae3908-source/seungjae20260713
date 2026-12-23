@@ -81,3 +81,29 @@ test('a free-only policy label is not mistaken for a provider rate limit', () =>
   assert.equal(isRateLimitedV1({ cycle: { reason: 'PUBLIC_SOURCE_HTTP_404' }, review: { reason: 'CONFIGURED_FREE_ONLY_QUOTA_UNKNOWN' } }), false);
   assert.equal(isRateLimitedV1({ cycle: { reason: 'GEMINI_RESOURCE_EXHAUSTED' } }), true);
 });
+
+test('provider-scoped gates keep a Groq rate limit from pausing Gemini', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'quota-scoped-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const groqLimited = recordFreeAiOutcomeV1({ gate: null, nowMs: NOW, researchCodeSha: SHA, provider: 'groq', rateLimited: true });
+  await writeFreeAiQuotaGateV1(root, groqLimited, 'groq');
+  const geminiGate = await readFreeAiQuotaGateV1(root, 'gemini');
+  assert.equal(geminiGate, null);
+  assert.equal(decideFreeAiRunV1({ gate: geminiGate, nowMs: NOW + MIN, researchCodeSha: SHA }).reason, 'NEW_RELEASE');
+  assert.equal((await readFreeAiQuotaGateV1(root, 'groq')).pausedUntil, NOW + (20 * MIN));
+
+  const geminiOk = recordFreeAiOutcomeV1({ gate: null, nowMs: NOW, researchCodeSha: SHA, provider: 'gemini', rateLimited: false });
+  await writeFreeAiQuotaGateV1(root, geminiOk, 'gemini');
+  assert.equal((await readFreeAiQuotaGateV1(root, 'gemini')).provider, 'gemini');
+  assert.equal((await readFreeAiQuotaGateV1(root, 'groq')).pauseReason, 'RATE_LIMITED_SHORT_BACKOFF');
+});
+
+test('a provider-scoped gate never adopts another provider legacy pause and never stores a mismatch', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'quota-legacy-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const legacy = recordFreeAiOutcomeV1({ gate: null, nowMs: NOW, researchCodeSha: SHA, provider: 'groq', rateLimited: true });
+  await writeFreeAiQuotaGateV1(root, legacy);
+  assert.equal((await readFreeAiQuotaGateV1(root, 'gemini')), null);
+  assert.equal((await readFreeAiQuotaGateV1(root, 'groq')).pausedUntil, NOW + (20 * MIN));
+  await assert.rejects(() => writeFreeAiQuotaGateV1(root, legacy, 'gemini'), /refusing to store a groq quota outcome/u);
+});

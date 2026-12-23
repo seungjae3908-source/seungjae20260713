@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 
 import { runAndPublishSanitizedVideoResearchSnapshotV1 } from '../../packages/external-research/src/video-intelligence-phase3-snapshot-caller.js';
 import { preflightResearchProduction } from './engine.mjs';
+import { resolveInvocationContext } from './research-invocation-context-v1.mjs';
 import { resolveResearchVideoDiscoveryQueries } from './research-video-discovery-policy.mjs';
 const MAX_RESULTS = 3;
 
@@ -43,11 +44,6 @@ function parseDiscoveryScope(env) {
     relevanceLanguage: languageRaw || null,
     publishedAfterHours,
   });
-}
-
-function parseInvocationMode(env) {
-  const raw = String(env.RESEARCH_VIDEO_INVOCATION_MODE ?? 'MANUAL').trim().toUpperCase();
-  return raw === 'SYSTEMD_TIMER' ? 'SYSTEMD_TIMER' : 'MANUAL';
 }
 
 function safeError(error) {
@@ -109,9 +105,11 @@ export async function preflightResearchVideoDiscovery({
   env = process.env,
   verifyGitHead = true,
   preflight = preflightResearchProduction,
+  ancestorComms = undefined,
 } = {}) {
   const base = await preflight({ repoRoot, stateRoot, researchSha, env, verifyGitHead });
   const policy = resolveResearchVideoDiscoveryPolicy(env);
+  const invocation = resolveInvocationContext({ env, ancestorComms });
   return Object.freeze({
     schemaVersion: 'research-video-discovery-preflight-v1',
     status: policy.ready ? 'READY_CONFIG_UNPROBED' : 'WAITING_CONFIGURATION',
@@ -124,7 +122,9 @@ export async function preflightResearchVideoDiscovery({
     publishedAfterHours: policy.publishedAfterHours,
     reason: policy.reason,
     providerNetworkCalls: 0,
-    invocationMode: parseInvocationMode(env),
+    invocationMode: invocation.mode,
+    scheduledInvocationObserved: invocation.scheduledInvocationObserved,
+    invocationDetectionSource: invocation.invocationDetectionSource,
     safety: RESEARCH_VIDEO_DISCOVERY_SAFETY,
   });
 }
@@ -138,13 +138,15 @@ export async function runResearchVideoDiscoveryScan({
   preflight = preflightResearchProduction,
   discover = runAndPublishSanitizedVideoResearchSnapshotV1,
   clock = () => new Date().toISOString(),
+  ancestorComms = undefined,
 } = {}) {
   const base = await preflight({ repoRoot, stateRoot, researchSha, env, verifyGitHead });
   const policy = resolveResearchVideoDiscoveryPolicy(env);
   const root = join(resolve(base.stateRoot), 'video-research');
   const latestPath = join(root, 'latest.json');
   const cursorPath = join(root, 'cursor.json');
-  const invocationMode = parseInvocationMode(env);
+  const invocation = resolveInvocationContext({ env, ancestorComms });
+  const invocationMode = invocation.mode;
   const observedAt = iso(clock());
   if (!observedAt) throw new Error('VIDEO_DISCOVERY_CLOCK_INVALID');
   const publishedAfter = new Date(Date.parse(observedAt) - policy.publishedAfterHours * 60 * 60 * 1000).toISOString();
@@ -169,7 +171,8 @@ export async function runResearchVideoDiscoveryScan({
       relevanceLanguage: policy.relevanceLanguage,
       zeroResultReason: null,
       invocationMode,
-      scheduledInvocationObserved: false,
+      scheduledInvocationObserved: invocation.scheduledInvocationObserved,
+      invocationDetectionSource: invocation.invocationDetectionSource,
       reason: policy.reason,
       nextRequiredStep: 'CONFIGURE_APPROVED_READ_ONLY_YOUTUBE_DISCOVERY',
       safety: RESEARCH_VIDEO_DISCOVERY_SAFETY,
@@ -185,7 +188,7 @@ export async function runResearchVideoDiscoveryScan({
   const query = policy.queries[queryIndex];
   const stagingDir = join(root, 'provider-staging', `${observedAt.replace(/[:.]/g, '-')}-${process.pid}`);
 
-  let providerNetworkCalls = 0;
+  let providerNetworkCalls = null;
   try {
     const outcome = await discover({
       query,
@@ -287,7 +290,8 @@ export async function runResearchVideoDiscoveryScan({
       relevanceLanguage: policy.relevanceLanguage,
       zeroResultReason,
       invocationMode,
-      scheduledInvocationObserved: false,
+      scheduledInvocationObserved: invocation.scheduledInvocationObserved,
+      invocationDetectionSource: invocation.invocationDetectionSource,
       reason: null,
       nextRequiredStep: sourceCount === 0
         ? 'ADVANCE_TO_NEXT_QUERY_ON_NEXT_SCHEDULED_SCAN'
@@ -317,7 +321,8 @@ export async function runResearchVideoDiscoveryScan({
       relevanceLanguage: policy.relevanceLanguage,
       zeroResultReason: null,
       invocationMode,
-      scheduledInvocationObserved: false,
+      scheduledInvocationObserved: invocation.scheduledInvocationObserved,
+      invocationDetectionSource: invocation.invocationDetectionSource,
       reason: safeError(error),
       nextRequiredStep: 'RETRY_SAME_QUERY_AFTER_PROVIDER_OR_CONFIGURATION_RECOVERY',
       safety: RESEARCH_VIDEO_DISCOVERY_SAFETY,

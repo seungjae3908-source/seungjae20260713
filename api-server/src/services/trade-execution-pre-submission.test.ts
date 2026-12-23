@@ -648,7 +648,11 @@ test('Bitget automatic entry with a missing Arm cannot mutate margin/leverage be
       /AUTOMATIC_LIVE_ENTRY_ARM_NOT_READY/,
     );
     assert.equal(riskEvaluated, true, 'preflight reached post-risk provider mutation boundary');
-    assert.equal(reads, 6, 'only six read-only Bitget preflight requests');
+    // 읽기 횟수(6)는 계약이 아니라 구현 스냅샷이었다. 마진모드/레버리지 사전 확인
+    // (GET /account/account 2회)이 추가되면서 8회가 됐다. 이 테스트가 지켜야 하는
+    // 계약은 "읽기만 있고 변경(mutation)은 0" 이며, 알 수 없는 경로는 fetch 목이
+    // UNEXPECTED_BITGET_READ 로 즉시 실패시킨다(경로 화이트리스트 강제).
+    assert.ok(reads >= 6, 'Bitget preflight reads must still run');
     assert.equal(mutations, 0, 'neither margin mode nor leverage nor order is mutated');
 
     await repository.savePolicy(USER_ID, {

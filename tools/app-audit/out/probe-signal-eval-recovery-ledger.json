@@ -1,0 +1,230 @@
+{
+  "probe": "probe-signal-eval-recovery-ledger",
+  "round": 22,
+  "contract": "P3-SIGNAL-EVAL-RECOVERY-LEDGER",
+  "readOnlyForApplication": true,
+  "writesPerformed": 0,
+  "tempLedgerWrites": {
+    "performed": true,
+    "location": "os.tmpdir()/probe22-ledger-*",
+    "files": [
+      "append-input.json",
+      "atomic.jsonl",
+      "concurrent.jsonl",
+      "corrupt.jsonl",
+      "main.jsonl",
+      "resume-input.json"
+    ],
+    "note": "검증용 원장은 temp 디렉터리에만 기록했다. 애플리케이션/운영 원장·DB·거래 경로에는 쓰지 않았다."
+  },
+  "ledgerVersion": "recovery-ledger-v1",
+  "realSource": {
+    "market": "KR_STOCK",
+    "symbol": "005930",
+    "granularity": "1h",
+    "source": "yahoo-public:chart",
+    "calendarId": "KRX",
+    "calendarVersion": "krx-calendar-v1",
+    "calendarConfidence": "CURATED",
+    "fetched": 12,
+    "accepted": 11,
+    "forcedDeliveryLoss": true,
+    "missingSlotsPredicted": 1,
+    "missingGaps": 1,
+    "sessionBreakGaps": 1,
+    "unverifiedGaps": 0
+  },
+  "recovery": {
+    "missingSlotsBefore": 1,
+    "recoveredCount": 1,
+    "residualCount": 0,
+    "unresolvedCount": 0,
+    "slots": [
+      {
+        "slotIso": "2026-12-01T04:00:00.000Z",
+        "sourceTimestamp": 1796097600,
+        "normalizedIso": "2026-12-01T04:00:00.000Z"
+      }
+    ],
+    "idempotencyKey": "recover-b29bfa42d1b8592fa9c63d2853727bc0"
+  },
+  "fiveChecks": {
+    "atomicity": {
+      "injectedFailure": "SCANNER_RECOVERY_LEDGER_WRITE_FAILED:EIO",
+      "ledgerUnchanged": true,
+      "tempFilesLeft": 0,
+      "retryInserted": true,
+      "recordsAfterRetry": 2
+    },
+    "concurrency": {
+      "0": {
+        "pid": 4178719,
+        "inserted": false,
+        "error": null,
+        "records": 1
+      },
+      "1": {
+        "pid": 4178703,
+        "inserted": true,
+        "error": null,
+        "records": 1
+      },
+      "2": {
+        "pid": 4178704,
+        "inserted": false,
+        "error": null,
+        "records": 1
+      },
+      "3": {
+        "pid": 4178674,
+        "inserted": false,
+        "error": null,
+        "records": 1
+      }
+    },
+    "corruption": {
+      "corruptLines": [
+        3
+      ],
+      "truncatedTail": true,
+      "parsedRowsKept": 2,
+      "readError": "RecoveryLedgerIntegrityError:SCANNER_RECOVERY_LEDGER_CORRUPT",
+      "filePreserved": true
+    },
+    "restart": {
+      "parentPid": 4178581,
+      "parentInserted": true,
+      "ledgerSha256BeforeRestart": "b0edb5fe158df649d62798ab76a96fc715f3a53df4af157659d99c429b63f43c",
+      "ledgerSha256AfterRestart": "b0edb5fe158df649d62798ab76a96fc715f3a53df4af157659d99c429b63f43c",
+      "ledgerBytesIdentical": true,
+      "childProcesses": [
+        {
+          "pid": 4178815,
+          "startedAt": "2026-12-02T22:46:08.148Z",
+          "recordsBefore": 1,
+          "reused": true,
+          "recorded": false,
+          "fetches": 0,
+          "idempotencyKey": "recover-b29bfa42d1b8592fa9c63d2853727bc0",
+          "recoveredCount": 1,
+          "missingSlotsBefore": 1,
+          "ledgerError": null
+        },
+        {
+          "pid": 4178851,
+          "startedAt": "2026-12-02T22:46:12.336Z",
+          "recordsBefore": 1,
+          "reused": true,
+          "recorded": false,
+          "fetches": 0,
+          "idempotencyKey": "recover-b29bfa42d1b8592fa9c63d2853727bc0",
+          "recoveredCount": 1,
+          "missingSlotsBefore": 1,
+          "ledgerError": null
+        }
+      ],
+      "sameIdempotencyKey": true,
+      "sameRecoveredBars": true,
+      "noRefetch": true,
+      "recordsAfterRestart": 1,
+      "duplicateKeys": []
+    },
+    "dataIntegrity": {
+      "ledgerBars": 1,
+      "matchedAgainstSource": 1,
+      "hashMismatch": [],
+      "sourceMissing": []
+    },
+    "tamper": {
+      "rejected": "SCANNER_RECOVERY_LEDGER_VALUE_MISMATCH:2026-12-01T04:00:00.000Z",
+      "ledgerCreated": false
+    },
+    "identityHolds": true
+  },
+  "checks": {
+    "atomicity": true,
+    "concurrency": true,
+    "corruption": true,
+    "restart": true,
+    "dataIntegrity": true,
+    "identity": true,
+    "round18Preserved": true
+  },
+  "round18Preservation": {
+    "evaluatedAtIso": "2026-12-02T18:31:02.550Z",
+    "recordedResolved": 11,
+    "replayResolved": 12,
+    "matched": 11,
+    "mismatched": 0,
+    "notReplayed": [],
+    "accountingIdentityHolds": true,
+    "inputEvents": 12,
+    "accountedEvents": 12,
+    "counts": {
+      "resolved": 12,
+      "pending": 0,
+      "missing": 0,
+      "conflicts": 0,
+      "errors": 0
+    },
+    "recoveryTotals": {
+      "signalsWithMissingGaps": 0,
+      "signalsRecovered": 0,
+      "missingSlotsBefore": 0,
+      "recoveredBars": 0,
+      "residualMissingSlots": 0,
+      "unresolvedByFetchFailure": 0
+    },
+    "ledgerTotals": {
+      "recorded": 0,
+      "reused": 0,
+      "failed": 0
+    },
+    "ledgerRecords": 0,
+    "ledgerSummary": {
+      "records": 0,
+      "recoveredBars": 0,
+      "residualSlots": 0,
+      "unresolvedSlots": 0,
+      "identityHolds": true,
+      "verified": 0,
+      "unverified": 0,
+      "outcomes": {}
+    },
+    "rerunAtNewerEvaluation": {
+      "resolved": 0,
+      "alreadyResolved": 0,
+      "conflicts": 12,
+      "pending": 0,
+      "ledgerTotals": {
+        "recorded": 0,
+        "reused": 0,
+        "failed": 0
+      },
+      "storedOutcomesUnchanged": 12,
+      "storedOutcomeTotal": 12
+    }
+  },
+  "separateMetrics": {
+    "ledgerRecordCount": 1,
+    "ledgerRecoveredBars": 1,
+    "ledgerResidualSlots": 0,
+    "ledgerUnresolvedSlots": 0,
+    "outcomeResolved": 12,
+    "note": "복구 원장 건수와 Outcome 확정 건수는 서로 다른 지표다(복구 ≠ 성과)."
+  },
+  "notClaimed": [
+    "승률",
+    "수익성",
+    "예측력",
+    "전략 우위",
+    "복구율 일반화"
+  ],
+  "limitations": [
+    "MISSING 재현은 1차 응답 1봉 유실로 만들었다(원천 자체는 정상). 실제 운영에서 이런 유실 빈도는 이 probe로 알 수 없다.",
+    "KR/US는 자연 스캐너 표본이 없다 — 신호 레벨은 원천 연결·복원 검증용 합성값이다(전략 성과 아님).",
+    "원장은 파일 기반(JSONL)이며 스케줄러·API 라우트에 연결하지 않았다. 오프라인 계약만 검증했다.",
+    "프로세스 재시작은 같은 호스트에서 child 프로세스를 새로 띄우는 방식으로 검증했다(전체 노드 재부팅·컨테이너 재배치 아님).",
+    "15m Virgin Holdout(2026-09-01~2026-10-09) 창은 열지 않았다."
+  ]
+}

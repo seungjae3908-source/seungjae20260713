@@ -1,0 +1,194 @@
+{
+ "round": 26,
+ "task": "P3-SIGNAL-EVAL-TRADABLE-BAR-RATIO",
+ "completedAtIso": "2026-12-03T04:29:44Z",
+ "chain": "25차 ZERO 봉 평가 규칙 → 26차 tradableBarRatio(분모=고유 원천 슬롯·MISSING 포함, 분자=POSITIVE+유효 OHLC, 상호 배타 분류)",
+ "implementation": {
+  "location": "api-server/src/services/scanner-post-bars.service.ts",
+  "types": "TradableBarRatio, TradableBarRatioUnavailableReason, TRADABLE_BAR_RATIO_MEANING='POST_HOC_DATA_EVIDENCE_ONLY', TRADABLE_BAR_RATIO_MAX_SLOTS=2000",
+  "function": "tradableBarRatioOf({expectedSlotStarts, observed, invalidSlots, duplicateSlotsCollapsed, futureOrUnclosedBars, outsideWindowBars, maxSlots})",
+  "denominator": "평가 구간(확정봉 이후 ~ 평가 시각)의 고유 슬롯. 달력 시장은 expectedSlotStarts(세션·완전 봉), 24시간 시장은 관측 위상 기준 격자로 확정봉 직후 결측까지 거슬러 채움. 관측 봉 수가 아니라 슬롯 수 → MISSING 누락 없음",
+  "numerator": "volume POSITIVE + 유효 OHLC 봉",
+  "exclusiveClasses": "positive + zero + nullValue + missingVolumeField + invalidOhlcSlots + missingSlots === denominatorSlots",
+  "zeroDenominator": "ratio=null + unavailableReason='NO_EXPECTED_SLOTS' (0%로 대체 금지)",
+  "tooWide": "denominatorSlots > maxSlots(2000) → ratio=null + 'EVALUATION_WINDOW_TOO_WIDE' + 분모/분자 그대로 보고",
+  "separateCounts": "duplicateSlotsCollapsed(중복), futureOrUnclosedBars(미래/미확정), outsideWindowBars(확정봉 이전) — 분모·분자에서 제외",
+  "qualityAttribute": "무효 OHLC는 invalidOhlcSlots로 분리(ZERO 여부와 복합 집계하지 않음)",
+  "wiring": "normalizePostSignalBars 반환(PostBarProvenance.tradableBarRatio)에 기록. PersistentSignalOutcome 20키 스키마 불변",
+  "meaningLimit": "체결 확률·유동성·호가 잔량·스프레드·시장 충격 비용 아님, 승률·수익성 근거 아님"
+ },
+ "probe": {
+  "path": "tools/app-audit/out/probe-signal-eval-tradable-bar-ratio.ts",
+  "output": "tools/app-audit/out/probe-signal-eval-tradable-bar-ratio.json",
+  "source": {
+   "symbol": "MEMEUSDT",
+   "granularity": "15m",
+   "fetched": 80,
+   "accepted": 80,
+   "zeroVolumeBars": 4
+  },
+  "baseline": {
+   "ratio": 0.95,
+   "denominatorSlots": 80,
+   "numeratorTradable": 76,
+   "positive": 76,
+   "zero": 4,
+   "nullValue": 0,
+   "missingVolumeField": 0,
+   "invalidOhlcSlots": 0,
+   "missingSlots": 0,
+   "duplicateSlotsCollapsed": 0,
+   "futureOrUnclosedBars": 0,
+   "outsideWindowBars": 0,
+   "unavailableReason": null,
+   "meaning": "POST_HOC_DATA_EVIDENCE_ONLY"
+  },
+  "afterDrop": {
+   "dropIndex": 2,
+   "denominatorSlots": 80,
+   "numerator": 76,
+   "missingSlots": 1,
+   "ratio": 0.95,
+   "accepted": 79
+  },
+  "afterCorrupt": {
+   "invalidOhlcSlots": 1,
+   "missingSlots": 0,
+   "ratio": 0.9375
+  },
+  "tooWide": {
+   "denominatorSlots": 30,
+   "ratio": null,
+   "reason": "EVALUATION_WINDOW_TOO_WIDE"
+  },
+  "checks": {
+   "denominatorIsSlotsNotBars": true,
+   "missingSlotSurvivesDrop": true,
+   "zeroNullMissingOutOfNumerator": true,
+   "invalidOhlcSeparated": true,
+   "exclusiveClasses": true,
+   "tooWideIsNullNotZero": true,
+   "noProfitClaim": true,
+   "round18Preserved": true
+  }
+ },
+ "reaggregation": {
+  "round18Preservation": {
+   "recordedResolved": 11,
+   "replayResolved": 12,
+   "matched": 11,
+   "mismatched": 0,
+   "notReplayed": [],
+   "accountingIdentityHolds": true,
+   "counts": {
+    "resolved": 12,
+    "pending": 0,
+    "missing": 0,
+    "conflicts": 0,
+    "errors": 0
+   },
+   "rerun": {
+    "conflicts": 10,
+    "pending": 2,
+    "storedOutcomesUnchanged": 12,
+    "storedOutcomeTotal": 12
+   }
+  },
+  "ratioDistributionReal": {
+   "fetched": 80,
+   "accepted": 80,
+   "positive": 76,
+   "zero": 4,
+   "nullValue": 0,
+   "missingVolumeField": 0,
+   "invalidOhlcSlots": 0,
+   "missingSlots": 0,
+   "ratio": 0.95,
+   "note": "실 관측 구간 표본 1개 시리즈이며 비율 자체는 성과 지표가 아니다"
+  },
+  "identities": {
+   "exclusiveClassesSum": true,
+   "input = resolved + alreadyResolved + pending + missing + conflicts + errors": true,
+   "detected = missingConfirmed + noTrade + unverified + sourceUnavailable": "유지(24차 회귀)",
+   "missingSlotsBefore = recovered + residual + unresolved": "유지(22차 회귀)"
+  }
+ },
+ "findings": [
+  {
+   "id": "F1",
+   "kind": "DESIGN",
+   "detail": "분모를 '수집된 봉 수'로 두면 원천 결측이 비율에서 사라진다 → 평가 구간 고유 슬롯으로 고정하고 missingSlots를 별도 노출"
+  },
+  {
+   "id": "F2",
+   "kind": "EDGE",
+   "detail": "24시간 시장에서 확정봉 직후 첫 봉이 결측이면 floor 기준 격자로는 잡히지 않는다 → 관측 위상으로 격자를 만들고 역방향으로 채워 prefix 결측을 보존"
+  },
+  {
+   "id": "F3",
+   "kind": "HONESTY",
+   "detail": "구간이 지나치게 넓으면 슬롯을 추측하지 않고 null + EVALUATION_WINDOW_TOO_WIDE. 0%로 표시하지 않는다"
+  },
+  {
+   "id": "F4",
+   "kind": "SCHEMA",
+   "detail": "비율은 provenance에 기록하고 PersistentSignalOutcome 20키는 변경하지 않았다(18차 저장 바이트 비교 보존)"
+  },
+  {
+   "id": "F5",
+   "kind": "GAP",
+   "detail": "비율은 아직 통계 read model(READY/INSUFFICIENT)에 연결되지 않았다 — 27차 과제로 등록"
+  }
+ ],
+ "tests": {
+  "newTradableRatio": {
+   "file": "api-server/src/services/scanner-tradable-bar-ratio.test.ts",
+   "count": 12,
+   "result": "12/12 PASS",
+   "registeredIn": "api-server/test.mjs groups.unit"
+  },
+  "backendTypecheck": "0 errors",
+  "backendUnit": "2959/2959 PASS (fail 0)",
+  "frontend": {
+   "typecheck": "0 errors",
+   "unit": "397/397 PASS (fail 0)",
+   "build": "vite build PASS"
+  }
+ },
+ "contractsPreserved": [
+  "15차: 확정봉 이후 실제 봉, 미결 EXPIRED, 금액/순수익률 null",
+  "16차: input = 확정+기존확정+미결+결측+충돌+오류 항등식",
+  "18차: 확정 11건 보존(matched 11 / mismatched 0)",
+  "22차: 원장 원자성·손상 fail-closed·재시작 재사용·barHash 검증",
+  "23차: 3단계 공백 판정",
+  "24차: volume 0/null/미제공 분리·단위·volumeEvidenceHash",
+  "25차: ZERO/NULL 봉으로 WIN/LOSS 확정 금지·후속 봉 시간순 평가·targetBeforeStop=null"
+ ],
+ "notClaimed": [
+  "승률",
+  "수익성",
+  "예측력",
+  "체결 확률",
+  "유동성"
+ ],
+ "limitations": [
+  "tradableBarRatio는 사후 데이터 근거 비율이며 체결 가능성·슬리피지·호가 잔량을 의미하지 않는다",
+  "실 표본은 Bitget MEMEUSDT 15m 1개 시리즈(80 슬롯)와 18차 replay 12건뿐이다",
+  "달력 시장(KR/US)의 ratio는 세션 슬롯 기준이며, 원천이 세션 중 일부만 제공하는 경우 missingSlots로 남는다",
+  "구간이 2000 슬롯을 넘으면 null(추측 금지) — 장기 평가 구간은 별도 설계가 필요하다",
+  "비율은 아직 통계 read model·스케줄러·라우트·DB에 연결되지 않았다"
+ ],
+ "blockedPreserved": [
+  "P0-DEPLOY-SHA-LINEAGE",
+  "P1-AUTHENTICATED-READONLY-PROBE",
+  "P2-2-MOBILE-PC-UI-VERIFY",
+  "E2E-AUTHENTICATED-USER-FLOW",
+  "P3-RESEARCH-LOOP-HASH",
+  "P3-STAGE6-H1",
+  "P3-SCANNER-FEED-EVAL-EVIDENCE"
+ ],
+ "approvalWaiting": [
+  "P1-1-LOOP-SCHEDULER"
+ ],
+ "holdout": "15m Virgin Holdout(2026-09-01~2026-10-09) 미개봉·미조회, 1H research_hold 유지"
+}

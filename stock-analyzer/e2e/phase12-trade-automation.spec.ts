@@ -38,8 +38,49 @@ async function mockUserIntegrationsApi(page: Page) {
   });
 }
 
+/**
+ * 이 페이지는 로그인 세션이 없는 E2E 픽스처 페이지다.
+ * 실제 화면에서는 로그인 세션으로 200이 나가는 읽기 전용 조회 2건만 여기서 대체한다.
+ * (401 은 서버의 fail-closed 동작이 맞지만, 픽스처 페이지에서 브라우저 오류로 잡히면
+ *  진짜 회귀와 구분이 안 되므로 성공 응답을 명시한다.)
+ */
+async function mockFixtureReadOnlyApis(page: Page) {
+  await page.route(/\/api\/trade-automation\/safety-gate(?:\?.*)?$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        overall: 'OK', blocked: false, blockedReasons: [],
+        preconditions: [], areas: [], requirements: [], protections: [],
+        guardrails: { executionAuthority: 'NONE', liveTrading: false, promoted: false, gateOverrideAvailable: false },
+      }),
+    });
+  });
+  await page.route(/\/api\/accounts\/read-only\/credentials\/[^/?]+(?:\?.*)?$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ configured: false, credentialsReturned: false }),
+    });
+  });
+}
+
+/**
+ * E2E 픽스처 페이지 진입.
+ * Vite 개발 서버가 라우트 청크를 처음 변환할 때 Suspense 폴백('화면을 불러오는 중')이
+ * 15초를 넘기는 경우가 있다. 화면이 실제로 그려질 때(폴백이 사라질 때)까지만 명시적으로
+ * 기다린다 — 검증 자체를 느슨하게 만드는 것이 아니라 개발 서버 컴파일 지연만 흡수한다.
+ */
+async function openHarness(page: Page, path: string) {
+  await page.goto(path);
+  await page.getByTestId('page-fallback').waitFor({ state: 'hidden', timeout: 90_000 });
+}
+
 test.beforeEach(async ({ page }) => {
   await mockUserIntegrationsApi(page);
+  await mockFixtureReadOnlyApis(page);
 });
 
 function expectNoBrowserFailures(failures: ReturnType<typeof captureBrowserFailures>) {
@@ -53,7 +94,7 @@ for (const width of [360, 390, 430]) {
   test(`four-market unified trading workspace fits ${width}px mobile`, async ({ page }) => {
     const failures = captureBrowserFailures(page);
     await page.setViewportSize({ width, height: 900 });
-    await page.goto('/__phase12-trade-automation-e2e');
+    await openHarness(page, '/__phase12-trade-automation-e2e');
 
     await expect(page.getByRole('heading', { name: '자동매매', level: 1 })).toBeVisible();
     await expect(page.getByTestId('trading-mode-auto')).toHaveCount(0);
@@ -72,9 +113,14 @@ for (const width of [360, 390, 430]) {
 
     await page.getByTestId('trading-section-settings').click();
 
-    await expect(page.getByTestId('auto-trading-telegram-settings')).not.toHaveAttribute('open', '');
-    await page.getByTestId('auto-trading-telegram-settings').locator('summary').click();
+    await expect(page.getByTestId('auto-trading-member-connection-settings')).toHaveAttribute('open', '');
     await expect(page.getByTestId('user-broker-telegram-panel')).toBeVisible();
+
+    // 자본·한도·자동매매 스위치는 '고급 설정' 접이식 안에 있고 기본은 접힘 상태다.
+    const advancedSettings = page.getByTestId('auto-trading-advanced-settings');
+    await expect(advancedSettings).not.toHaveAttribute('open', '');
+    await advancedSettings.locator('summary').click();
+    await expect(advancedSettings).toHaveAttribute('open', '');
     await expect(page.getByTestId('automatic-trading-master-toggle')).toHaveAttribute('aria-pressed', 'false');
     await expect(page.getByTestId('auto-market-domestic_stock')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('stock-broker-domestic_stock')).toHaveValue('kiwoom');
@@ -89,6 +135,7 @@ for (const width of [360, 390, 430]) {
 
     await page.getByTestId('trading-market-select').selectOption('crypto_spot');
     await expect(page.getByTestId('auto-market-crypto_spot')).toHaveAttribute('aria-pressed', 'true');
+    // 거래소 연결 카드는 '고급 설정' 안에서 시장별로 하나만 노출된다(증권 라우팅/선물 레버리지와 배타).
     await expect(page.getByTestId('connection-upbit')).toBeVisible();
     await expect(page.getByTestId('stock-broker-routing')).toHaveCount(0);
     await expect(page.getByLabel('Bitget 레버리지')).toHaveCount(0);
@@ -108,8 +155,10 @@ for (const width of [360, 390, 430]) {
 
 test('automatic trading keeps standing authorization while settings follow one selected market', async ({ page }) => {
   const failures = captureBrowserFailures(page);
-  await page.goto('/__phase12-trade-automation-e2e');
+  await openHarness(page, '/__phase12-trade-automation-e2e');
   await page.getByTestId('trading-section-settings').click();
+  await page.getByTestId('auto-trading-advanced-settings').locator('summary').click();
+  await expect(page.getByTestId('auto-trading-advanced-settings')).toHaveAttribute('open', '');
 
   const master = page.getByTestId('automatic-trading-master-toggle');
   await master.click();
@@ -163,11 +212,12 @@ test('automatic trading surface never exposes per-order approval actions', async
     }
   });
 
-  await page.goto('/__phase12-trade-automation-e2e');
+  await openHarness(page, '/__phase12-trade-automation-e2e');
   await expect(page.getByText('승인형 주문', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /승인/ })).toHaveCount(0);
 
   await page.getByTestId('trading-section-settings').click();
+  await page.getByTestId('auto-trading-advanced-settings').locator('summary').click();
   await page.getByTestId('automatic-trading-master-toggle').click();
   await page.getByRole('button', { name: '설정 저장' }).click();
   await page.getByRole('dialog', { name: '자동매매 설정 확인' }).getByRole('button', { name: '설정 적용' }).click();
@@ -176,7 +226,7 @@ test('automatic trading surface never exposes per-order approval actions', async
 
 test('paper mode exposes the same four-market navigation without enabling live authority', async ({ page }) => {
   const failures = captureBrowserFailures(page);
-  await page.goto('/__phase12-trade-automation-e2e?mode=paper');
+  await openHarness(page, '/__phase12-trade-automation-e2e?mode=paper');
 
   await expect(page.getByRole('heading', { name: '모의매매', level: 1 })).toBeVisible();
   await expect(page.getByTestId('trading-mode-paper')).toHaveCount(0);
@@ -204,7 +254,7 @@ for (const width of [360, 390, 768, 1024, 1440]) {
       if (new URL(request.url()).pathname.startsWith('/api/') && !['GET', 'HEAD', 'OPTIONS'].includes(request.method())) mutations.push(request.url());
     });
     await page.setViewportSize({ width, height: 900 });
-    await page.goto('/__phase12-trade-automation-e2e?holdings=true');
+    await openHarness(page, '/__phase12-trade-automation-e2e?holdings=true');
     const holdings = page.getByTestId('trading-holdings');
     const samsung = holdings.getByRole('button', { name: /삼성전자/ }).filter({ visible: true });
     await samsung.click();
@@ -230,7 +280,7 @@ for (const width of [360, 390, 768, 1024, 1440]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     await popup.getByRole('button', { name: '종목상세', exact: true }).click();
     await expect(page).toHaveURL(/\/stock-info\?.*ticker=000660/);
-    await page.goto('/__phase12-trade-automation-e2e?holdings=true');
+    await openHarness(page, '/__phase12-trade-automation-e2e?holdings=true');
     await page.getByTestId('trading-holdings').getByRole('button', { name: /SK하이닉스/ }).filter({ visible: true }).click();
     await page.getByTestId('holding-detail-dialog').getByRole('button', { name: 'AI차트', exact: true }).click();
     await expect(page).toHaveURL(/\/ai-chart\?.*market=KR.*ticker=000660/);
@@ -241,7 +291,7 @@ for (const width of [360, 390, 768, 1024, 1440]) {
 
 
 test('holding popup never substitutes the broker average for missing canonical fill-price evidence', async ({ page }) => {
-  await page.goto('/__phase12-trade-automation-e2e?holdings=true&missingFillPrice=true');
+  await openHarness(page, '/__phase12-trade-automation-e2e?holdings=true&missingFillPrice=true');
   await page.getByTestId('trading-holdings').getByRole('button', { name: /SK하이닉스/ }).filter({ visible: true }).click();
   const popup = page.getByTestId('holding-detail-dialog');
   await expect(popup).toBeVisible();
@@ -415,7 +465,7 @@ test('auto-trading rehearsal tab proves the safe four-market chain and displays 
     });
   });
 
-  await page.goto('/__phase12-trade-automation-e2e');
+  await openHarness(page, '/__phase12-trade-automation-e2e');
   await page.getByTestId('trading-section-settings').click();
   await page.getByTestId('auto-trading-rehearsal-settings').locator('summary').click();
   await expect(page.getByTestId('formula-ai-auto-rehearsal-panel')).toBeVisible();
@@ -447,7 +497,7 @@ test('작동 runs automatic trading without per-order approval and 정지 stops 
     }
   });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/__phase12-trade-automation-e2e');
+  await openHarness(page, '/__phase12-trade-automation-e2e');
   const toggle = page.getByTestId('auto-trading-run-toggle');
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await expect(toggle).toHaveText(/작동/);
@@ -457,8 +507,13 @@ test('작동 runs automatic trading without per-order approval and 정지 stops 
   // Paper-only markets: no LIVE dialog.
   await expect(page.getByRole('dialog', { name: '실거래 자동 작동 확인' })).toHaveCount(0);
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('auto-trading-run-state')).toHaveText('작동 중 자동 실행');
-  await expect(page.getByTestId('auto-trading-safety-summary')).toContainText('작동 중 자동 실행');
+  // 정책이 RUNNING 이어도 워커 하트비트가 없으면 '작동 중'이라고 표시하지 않는다(fail-closed 표기).
+  // 픽스처 페이지에는 워커 상태가 없으므로 '정책 ON · 워커 확인 불가' + 불일치 경고가 정답이다.
+  await expect(page.getByTestId('auto-trading-run-state')).toHaveAttribute('data-policy-state', 'RUNNING');
+  await expect(page.getByTestId('auto-trading-run-state')).toHaveAttribute('data-worker-state', 'UNKNOWN');
+  await expect(page.getByTestId('auto-trading-run-state')).toHaveText('정책 ON · 워커 확인 불가');
+  await expect(page.getByTestId('auto-trading-run-worker-mismatch')).toBeVisible();
+  await expect(page.getByTestId('auto-trading-safety-summary')).toContainText('정책 ON · 워커 확인 불가');
   await expect(page.getByTestId('auto-trading-run-lane-crypto_futures')).toContainText('모의');
 
   await toggle.click();
@@ -470,7 +525,7 @@ test('작동 runs automatic trading without per-order approval and 정지 stops 
 });
 
 test('first 작동 with a LIVE market asks once that orders go out without per-order approval', async ({ page }) => {
-  await page.goto('/__phase12-trade-automation-e2e?liveMarket=crypto_futures');
+  await openHarness(page, '/__phase12-trade-automation-e2e?liveMarket=crypto_futures');
   await expect(page.getByTestId('auto-trading-run-lane-crypto_futures')).toContainText('실거래');
   const toggle = page.getByTestId('auto-trading-run-toggle');
   await toggle.click();
@@ -491,7 +546,7 @@ test('first 작동 with a LIVE market asks once that orders go out without per-o
 });
 
 test('모든 자동매매 즉시 정지 stops every market and requires resume', async ({ page }) => {
-  await page.goto('/__phase12-trade-automation-e2e');
+  await openHarness(page, '/__phase12-trade-automation-e2e');
   await page.getByTestId('auto-trading-run-toggle').click();
   await page.getByTestId('auto-trading-kill-switch').click();
   await expect(page.getByTestId('auto-trading-run-state')).toHaveText('즉시정지됨');

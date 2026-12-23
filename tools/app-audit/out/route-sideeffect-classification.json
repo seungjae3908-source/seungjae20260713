@@ -1,0 +1,1432 @@
+{
+  "generatedAtIso": "2026-12-03T11:58:42.946Z",
+  "routes": 203,
+  "counts": {
+    "READ_ONLY_SAFE": 88,
+    "MUTATING": 84,
+    "GET_EXTERNAL_IO": 31
+  },
+  "table": [
+    {
+      "method": "GET",
+      "path": "/healthz",
+      "file": "src/routes/health.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/healthz/data-plane",
+      "file": "src/routes/health.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "POST",
+      "path": "/preview/auto-rehearsal/run",
+      "file": "src/routes/auto-rehearsal-preview.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/members",
+      "file": "src/routes/admin.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/members/:id",
+      "file": "src/routes/admin.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/members/:id/approve",
+      "file": "src/routes/admin.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "PATCH",
+      "path": "/admin/members/:id",
+      "file": "src/routes/admin.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/members/:id/password-reset",
+      "file": "src/routes/admin.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/audit-logs",
+      "file": "src/routes/admin.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/research/overview",
+      "file": "src/routes/admin.ts",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: fetch("
+    },
+    {
+      "method": "GET",
+      "path": "/admin/system",
+      "file": "src/routes/admin.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/research/copilot",
+      "file": "src/routes/research-copilot.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/research/copilot/validate-dsl",
+      "file": "src/routes/research-copilot.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/research/copilot/resolve-bundle",
+      "file": "src/routes/research-copilot.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/research/copilot/submit-backtest",
+      "file": "src/routes/research-copilot.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/research/copilot/read-backtest",
+      "file": "src/routes/research-copilot.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/research/copilot/prewire-same-candidate",
+      "file": "src/routes/research-copilot.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/research/copilot/review",
+      "file": "src/routes/research-copilot.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/research/overview",
+      "file": "src/routes/research-overview.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/research/video/evidence",
+      "file": "src/routes/video-research-source-evidence.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/account-connections/platform/overview",
+      "file": "src/features/member-investment/member-investment.route.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/account-connections/platform/intents",
+      "file": "src/features/member-investment/member-investment.route.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "PUT",
+      "path": "/account-connections/platform/policies",
+      "file": "src/features/member-investment/member-investment.route.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/account-connections/platform/intents/preview",
+      "file": "src/features/member-investment/member-investment.route.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/account-connections/contract",
+      "file": "src/routes/account-connections.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/account-connections/status",
+      "file": "src/routes/account-connections.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/account-connections/snapshot",
+      "file": "src/routes/account-connections.ts",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: kiwoom,upbit,bitget,toss"
+    },
+    {
+      "method": "POST",
+      "path": "/market/scan/ai-review",
+      "file": "src/routes/bounded-market-scan.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/market/scan",
+      "file": "src/routes/bounded-market-scan.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/scanner/crypto/spot",
+      "file": "src/routes/crypto-signal-scan.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/scanner/crypto/futures",
+      "file": "src/routes/crypto-signal-scan.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/strategy-promotion",
+      "file": "src/routes/strategy-promotion.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/strategy-promotion/research-bridge",
+      "file": "src/routes/strategy-promotion.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/strategy-promotion/research-adoption-review",
+      "file": "src/routes/strategy-promotion.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/strategy-promotion/:strategyId/history",
+      "file": "src/routes/strategy-promotion.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/strategy-promotion/:strategyId/evidence",
+      "file": "src/routes/strategy-promotion.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/strategy-promotion/:strategyId",
+      "file": "src/routes/strategy-promotion.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/market-information/:room",
+      "file": "src/routes/market-information.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/orderbook",
+      "file": "src/routes/stock-orderbook.ts",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: kiwoom,upbit,bitget,toss"
+    },
+    {
+      "method": "GET",
+      "path": "/crypto/status",
+      "file": "src/routes/crypto.ts",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: upbit,bitget"
+    },
+    {
+      "method": "GET",
+      "path": "/crypto/spot/markets",
+      "file": "src/routes/crypto.ts",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: upbit"
+    },
+    {
+      "method": "GET",
+      "path": "/crypto/spot/tickers",
+      "file": "src/routes/crypto.ts",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: upbit"
+    },
+    {
+      "method": "GET",
+      "path": "/crypto/spot/orderbook",
+      "file": "src/routes/crypto.ts",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: upbit"
+    },
+    {
+      "method": "GET",
+      "path": "/crypto/spot/candles",
+      "file": "src/routes/crypto.ts",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: upbit"
+    },
+    {
+      "method": "GET",
+      "path": "/crypto/futures/tickers",
+      "file": "src/routes/crypto.ts",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: bitget"
+    },
+    {
+      "method": "GET",
+      "path": "/crypto/futures/candles",
+      "file": "src/routes/crypto.ts",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: bitget"
+    },
+    {
+      "method": "GET",
+      "path": "/crypto/spot/accounts",
+      "file": "src/routes/crypto.ts",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: upbit"
+    },
+    {
+      "method": "GET",
+      "path": "/crypto/futures/account",
+      "file": "src/routes/crypto.ts",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: bitget"
+    },
+    {
+      "method": "GET",
+      "path": "/crypto/futures/positions",
+      "file": "src/routes/crypto.ts",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: bitget"
+    },
+    {
+      "method": "GET",
+      "path": "/crypto/futures/status",
+      "file": "src/routes/futures-market-data.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/crypto/futures/scanner/directional",
+      "file": "src/routes/futures-market-data.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/crypto/futures/:symbol/flow",
+      "file": "src/routes/futures-market-data.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/crypto/futures/:symbol/snapshot",
+      "file": "src/routes/futures-market-data.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/crypto/futures/:symbol/contract-rules",
+      "file": "src/routes/futures-market-data.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/crypto/futures/:symbol/candles",
+      "file": "src/routes/futures-market-data.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "POST",
+      "path": "/trading/risk/preview",
+      "file": "src/routes/trading-risk.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/backtests/run",
+      "file": "src/routes/backtests.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/backtests/paper/validate",
+      "file": "src/routes/backtests.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/paper-trading/evaluate",
+      "file": "src/routes/paper-trading.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/paper-journal/four-market/status",
+      "file": "src/routes/paper-journal.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "POST",
+      "path": "/paper-journal/four-market/bootstrap",
+      "file": "src/routes/paper-journal.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/paper-journal/admin-four-market/status",
+      "file": "src/routes/paper-journal.ts",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: bitget"
+    },
+    {
+      "method": "POST",
+      "path": "/paper-journal/admin-four-market/prepare-policy",
+      "file": "src/routes/paper-journal.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/paper-journal/admin-four-market/bootstrap",
+      "file": "src/routes/paper-journal.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/paper-journal/automatic-wallet-readiness",
+      "file": "src/routes/paper-journal.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "POST",
+      "path": "/paper-journal/sync",
+      "file": "src/routes/paper-journal.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/paper-journal/snapshot",
+      "file": "src/routes/paper-journal.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/signal-performance",
+      "file": "src/routes/paper-journal.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/signal-performance/:signalId",
+      "file": "src/routes/paper-journal.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "POST",
+      "path": "/paper-journal/conflicts/:id/resolve",
+      "file": "src/routes/paper-journal.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "DELETE",
+      "path": "/paper-journal/all",
+      "file": "src/routes/paper-journal.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/paper-journal/analytics",
+      "file": "src/routes/paper-journal.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "POST",
+      "path": "/paper-journal/import-account-history",
+      "file": "src/routes/paper-journal.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/paper-journal/unified-ledger/status",
+      "file": "src/routes/paper-journal.ts",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: toss"
+    },
+    {
+      "method": "GET",
+      "path": "/paper-journal/unified-ledger",
+      "file": "src/routes/paper-journal.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "POST",
+      "path": "/paper-journal/unified-ledger/toss-contract-preview",
+      "file": "src/routes/paper-journal.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/paper-journal/review-dataset",
+      "file": "src/routes/paper-journal.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/paper-journal/ai-review/preview",
+      "file": "src/routes/paper-journal.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/paper-journal/ai-review/generate",
+      "file": "src/routes/paper-journal.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/rehearsal/run",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/trade-automation/paper-runtime-readiness",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/trade-automation/live-preactivation-readiness",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/trade-automation/status",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: bitget"
+    },
+    {
+      "method": "GET",
+      "path": "/trade-automation/safety-gate",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/trade-automation/live-position-isolation/:provider",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: bitget"
+    },
+    {
+      "method": "GET",
+      "path": "/trade-automation/holdings",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/trade-automation/execution-ledger",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/trade-automation/approval-queue",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/trade-automation/plans/:id/approval-status",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "PUT",
+      "path": "/trade-automation/policy",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/admin/order-limit-1m",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/resume",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/admin/pilot-stage",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/connections/:exchange/reuse-readonly",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "PUT",
+      "path": "/trade-automation/connections/:exchange",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/connections/:exchange/verify",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "DELETE",
+      "path": "/trade-automation/connections/:exchange",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/plans",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/plans/:id/approve",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/plans/:id/invalidate",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/emergency-stop",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/run",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/admin/emergency-stop",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/positions/exit-preview",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/positions/exit-plan",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/positions/exit-approval",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/positions/exit-risk",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/positions/exit-preflight",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/positions/exit-execution-package",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/positions/exit-submission-gate",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/trade-automation/orders",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/orders/:id/amend",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/orders/:id/cancel",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/trade-automation/recovery/scan",
+      "file": "src/routes/trade-automation.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/portfolio/intelligence",
+      "file": "src/routes/portfolio-intelligence.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "POST",
+      "path": "/portfolio/intelligence/additional-buy",
+      "file": "src/routes/portfolio-intelligence.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/portfolio/intelligence/monthly-contribution",
+      "file": "src/routes/portfolio-intelligence.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/search/suggest",
+      "file": "src/routes/unified-search.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/search/index/status",
+      "file": "src/routes/unified-search.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "POST",
+      "path": "/search/index/refresh",
+      "file": "src/routes/unified-search.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/ai/chat",
+      "file": "src/routes/ai-chat.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/config",
+      "file": "src/routes/market.ts",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: kiwoom,upbit,bitget"
+    },
+    {
+      "method": "GET",
+      "path": "/search",
+      "file": "src/routes/market.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/search/quotes",
+      "file": "src/routes/market.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/quotes",
+      "file": "src/routes/market.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/market/movers",
+      "file": "src/routes/market.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/market/sector-popular",
+      "file": "src/routes/market.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/market/home",
+      "file": "src/routes/market.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/market/summary",
+      "file": "src/routes/market.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/market/briefing",
+      "file": "src/routes/market.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/market/themes",
+      "file": "src/routes/market.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/market/scan",
+      "file": "src/routes/market.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/market/recommendations",
+      "file": "src/routes/market.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/market/alerts",
+      "file": "src/routes/market.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/market/undervalued",
+      "file": "src/routes/market.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/news/:ticker",
+      "file": "src/routes/news.route.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/kiwoom/rankings",
+      "file": "src/routes/kiwoom-rankings-safe.ts",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: kiwoom"
+    },
+    {
+      "method": "GET",
+      "path": "/kiwoom/egress-ip",
+      "file": "src/routes/kiwoom.routes.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/kiwoom/status",
+      "file": "src/routes/kiwoom.routes.ts",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: kiwoom"
+    },
+    {
+      "method": "GET",
+      "path": "/kiwoom/token-test",
+      "file": "src/routes/kiwoom.routes.ts",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: kiwoom"
+    },
+    {
+      "method": "GET",
+      "path": "/kiwoom/test",
+      "file": "src/routes/kiwoom.routes.ts",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: kiwoom"
+    },
+    {
+      "method": "GET",
+      "path": "/kiwoom/quote/:ticker",
+      "file": "src/routes/kiwoom.routes.ts",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: kiwoom"
+    },
+    {
+      "method": "GET",
+      "path": "/kiwoom/rankings",
+      "file": "src/routes/kiwoom.routes.ts",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: kiwoom"
+    },
+    {
+      "method": "GET",
+      "path": "/kiwoom/raw-ranking",
+      "file": "src/routes/kiwoom.routes.ts",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: kiwoom"
+    },
+    {
+      "method": "POST",
+      "path": "/kiwoom/token/refresh",
+      "file": "src/routes/kiwoom.routes.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/debug/provider",
+      "file": "src/routes/provider-debug.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/debug/source-check",
+      "file": "src/routes/provider-debug.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/notifications/preferences",
+      "file": "src/routes/push.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "PUT",
+      "path": "/notifications/preferences",
+      "file": "src/routes/push.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/push/subscribe",
+      "file": "src/routes/push.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/push/unsubscribe",
+      "file": "src/routes/push.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/push/test",
+      "file": "src/routes/push.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/notifications/price-alerts/check-now",
+      "file": "src/routes/push.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/notifications/history",
+      "file": "src/routes/push.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "PATCH",
+      "path": "/notifications/history/:id/read",
+      "file": "src/routes/push.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/notifications/price-alerts",
+      "file": "src/routes/push.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "POST",
+      "path": "/notifications/price-alerts",
+      "file": "src/routes/push.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "DELETE",
+      "path": "/notifications/price-alerts/:id",
+      "file": "src/routes/push.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/member-watchlist",
+      "file": "src/routes/member-watchlist.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "POST",
+      "path": "/member-watchlist/sync",
+      "file": "src/routes/member-watchlist.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/watchlist",
+      "file": "src/routes/watchlist.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "POST",
+      "path": "/watchlist/sync",
+      "file": "src/routes/watchlist.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "PUT",
+      "path": "/watchlist/:ticker",
+      "file": "src/routes/watchlist.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "DELETE",
+      "path": "/watchlist/:ticker",
+      "file": "src/routes/watchlist.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/server-ip",
+      "file": "src/routes/stocks.ts",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: fetch("
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/special-feed",
+      "file": "src/routes/stocks.ts",
+      "kind": "MUTATING",
+      "reason": "GET handler contains write tokens: writeFile(,mkdir(,rm(,sync("
+    },
+    {
+      "method": "POST",
+      "path": "/stocks/auto-trade/plan",
+      "file": "src/routes/stocks.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/stocks/auto-trade/close-plan",
+      "file": "src/routes/stocks.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/stocks/auto-trade/close-execute",
+      "file": "src/routes/stocks.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/stocks/auto-trade/execute",
+      "file": "src/routes/stocks.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/stocks/auto-trade/monitor",
+      "file": "src/routes/stocks.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/auto-trade/status",
+      "file": "src/routes/stocks.ts",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: kiwoom"
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/auto-trade/journal",
+      "file": "src/routes/stocks.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/:ticker/quote",
+      "file": "src/routes/stocks.ts",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: fetch("
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/:ticker/profile",
+      "file": "src/routes/stocks.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/:ticker/company",
+      "file": "src/routes/stocks.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/:ticker/chart",
+      "file": "src/routes/stocks.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/:ticker/candles",
+      "file": "src/routes/stocks.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/:ticker/rating",
+      "file": "src/routes/stocks.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/:ticker/analysis",
+      "file": "src/routes/stocks.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/:ticker/financials",
+      "file": "src/routes/stocks.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/:ticker/risk",
+      "file": "src/routes/stocks.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/:ticker/filings",
+      "file": "src/routes/stocks.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/:ticker/disclosures",
+      "file": "src/routes/stocks.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/:ticker/news",
+      "file": "src/routes/stocks.ts",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: kiwoom"
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/:ticker/market-flow",
+      "file": "src/routes/stocks.ts",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: fetch("
+    },
+    {
+      "method": "GET",
+      "path": "/stocks/:ticker/short-selling",
+      "file": "src/routes/stocks.ts",
+      "kind": "GET_EXTERNAL_IO",
+      "reason": "GET handler calls external/provider I/O: fetch(,kiwoom"
+    },
+    {
+      "method": "GET",
+      "path": "/sec/:ticker/filings",
+      "file": "src/routes/sec.routes.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/sec/:ticker/companyfacts",
+      "file": "src/routes/sec.routes.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/disclosures/:ticker",
+      "file": "src/routes/sec.routes.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/backup/latest",
+      "file": "src/routes/backup.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "PUT",
+      "path": "/backup/latest",
+      "file": "src/routes/backup.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/device-trust/status",
+      "file": "src/features/device-trust/device-trust.route.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "POST",
+      "path": "/device-trust/enroll/challenge",
+      "file": "src/features/device-trust/device-trust.route.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/device-trust/verify/challenge",
+      "file": "src/features/device-trust/device-trust.route.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/device-trust/challenge/complete",
+      "file": "src/features/device-trust/device-trust.route.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "POST",
+      "path": "/device-trust/pairing-token",
+      "file": "src/features/device-trust/device-trust.route.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/device-trust/devices",
+      "file": "src/features/device-trust/device-trust.route.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "DELETE",
+      "path": "/device-trust/devices/:deviceId",
+      "file": "src/features/device-trust/device-trust.route.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/agent-hub/status",
+      "file": "src/routes/agent-hub-control-bridge.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/agent-hub/commands",
+      "file": "src/routes/agent-hub-control-bridge.ts",
+      "kind": "MUTATING",
+      "reason": "non-GET method"
+    },
+    {
+      "method": "GET",
+      "path": "/healthz",
+      "file": "api-server/src/app.ts",
+      "kind": "READ_ONLY_SAFE",
+      "reason": "GET with no write/external-I/O tokens in handler body"
+    },
+    {
+      "method": "GET",
+      "path": "/auth/profile",
+      "file": "api-server/src/app.ts",
+      "kind": "MUTATING",
+      "reason": "GET handler contains write tokens: sync("
+    }
+  ]
+}

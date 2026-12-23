@@ -1,11 +1,11 @@
-import type { PaperJournalEntry, PaperTradingAction, PaperTradingActionResult, PaperTradingState, PaperTradingStatistics } from './paper-trading.types';
-import { MODE, PaperTradingError, cloneState, markEvent, normalizedRiskState, validateEventId, validateState } from './paper-trading-core.service';
-import { cancelOrder, evaluatePlacePaperOrder, markPrice } from './paper-trading-position.service';
-import { closePosition, processCandle } from './paper-trading-candle.service';
-export type * from './paper-trading.types';
-export { PaperTradingError, createPaperTradingState } from './paper-trading-core.service';
-export { transitionPaperOrder } from './paper-trading-position.service';
-import { prepareManualPaperCanonicalEvidence, type ManualPaperCanonicalEvidence } from './manual-paper-canonical-contract.service';
+import type { PaperJournalEntry, PaperTradingAction, PaperTradingActionResult, PaperTradingState, PaperTradingStatistics } from './paper-trading.types.ts';
+import { MODE, PaperTradingError, cloneState, markEvent, normalizedRiskState, validateEventId, validateState } from './paper-trading-core.service.ts';
+import { cancelOrder, evaluatePlacePaperOrder, markPrice } from './paper-trading-position.service.ts';
+import { closePosition, processCandle } from './paper-trading-candle.service.ts';
+export type * from './paper-trading.types.ts';
+export { PaperTradingError, createPaperTradingState } from './paper-trading-core.service.ts';
+export { transitionPaperOrder } from './paper-trading-position.service.ts';
+import { prepareManualPaperCanonicalEvidence, type ManualPaperCanonicalEvidence } from './manual-paper-canonical-contract.service.ts';
 
 export function applyPaperTradingAction(
   inputState: PaperTradingState,

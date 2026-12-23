@@ -1,0 +1,25 @@
+{
+  "contract": "skill-routing-eval/v1",
+  "ts": "2026-12-06T23:18:29.866Z",
+  "ok": true,
+  "mode": "live",
+  "provider": "groq",
+  "model": "openai/gpt-oss-20b",
+  "endpoint": "https://api.groq.com/openai/v1/chat/completions",
+  "skills": [
+    "chart-analysis",
+    "signal-search",
+    "cost-model-approval",
+    "repo-preflight"
+  ],
+  "evalsPath": "/root/seungjae20260713/data/skill-cli/eval/skill-routing-4.v1.json",
+  "evalCount": 16,
+  "evalsSha256": "60e7f72727ed281cbcda9fe577caf895bdb1f3f3ea0df772c5fba795467b7dc5",
+  "promptChars": 2722,
+  "paidFallback": false,
+  "httpStatus": 200,
+  "rateLimited": false,
+  "parseError": null,
+  "predictions": null,
+  "grade": null
+}

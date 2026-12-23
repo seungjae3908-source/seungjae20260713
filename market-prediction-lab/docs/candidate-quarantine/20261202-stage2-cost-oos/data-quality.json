@@ -1,0 +1,121 @@
+{
+  "schema": "stage2-data-quality-v1",
+  "generatedAt": "2026-12-01T23:30:27.740Z",
+  "datasets": [
+    {
+      "id": "btcusdt-futures-15m-52d",
+      "candles": 4991,
+      "firstIso": "2026-10-10T12:00:00.000Z",
+      "lastIso": "2026-12-01T11:30:00.000Z",
+      "gaps": 0,
+      "quality": "clean",
+      "fundingRecords": 158,
+      "fundingFirstIso": "2026-10-10T00:00:00.000Z",
+      "fundingLastIso": "2026-12-01T08:00:00.000Z",
+      "fundingCoverage": 1,
+      "openInterestCoverage": 0,
+      "longShortCoverage": 0,
+      "records": 1196,
+      "split": {
+        "total": 1196,
+        "train": 837,
+        "validation": 177,
+        "test": 178,
+        "purgedBetweenTrainValidation": 2,
+        "purgedBetweenValidationTest": 2,
+        "trainLastFutureTimestamp": 1794829500000,
+        "validationFirstAnchorTimestamp": 1794833100000,
+        "validationLastFutureTimestamp": 1795473900000,
+        "testFirstAnchorTimestamp": 1795477500000
+      }
+    },
+    {
+      "id": "ethusdt-futures-15m-52d",
+      "candles": 4991,
+      "firstIso": "2026-10-10T12:00:00.000Z",
+      "lastIso": "2026-12-01T11:30:00.000Z",
+      "gaps": 0,
+      "quality": "clean",
+      "fundingRecords": 158,
+      "fundingFirstIso": "2026-10-10T00:00:00.000Z",
+      "fundingLastIso": "2026-12-01T08:00:00.000Z",
+      "fundingCoverage": 1,
+      "openInterestCoverage": 0,
+      "longShortCoverage": 0,
+      "records": 1196,
+      "split": {
+        "total": 1196,
+        "train": 837,
+        "validation": 177,
+        "test": 178,
+        "purgedBetweenTrainValidation": 2,
+        "purgedBetweenValidationTest": 2,
+        "trainLastFutureTimestamp": 1794829500000,
+        "validationFirstAnchorTimestamp": 1794833100000,
+        "validationLastFutureTimestamp": 1795473900000,
+        "testFirstAnchorTimestamp": 1795477500000
+      }
+    },
+    {
+      "id": "btcusdt-futures-1h-83d",
+      "candles": 1991,
+      "firstIso": "2026-09-09T12:00:00.000Z",
+      "lastIso": "2026-12-01T10:00:00.000Z",
+      "gaps": 0,
+      "quality": "clean",
+      "fundingRecords": 251,
+      "fundingFirstIso": "2026-09-09T00:00:00.000Z",
+      "fundingLastIso": "2026-12-01T08:00:00.000Z",
+      "fundingCoverage": 1,
+      "openInterestCoverage": 0,
+      "longShortCoverage": 0,
+      "records": 890,
+      "split": {
+        "total": 890,
+        "train": 623,
+        "validation": 127,
+        "test": 128,
+        "purgedBetweenTrainValidation": 6,
+        "purgedBetweenValidationTest": 6,
+        "trainLastFutureTimestamp": 1794193200000,
+        "validationFirstAnchorTimestamp": 1794200400000,
+        "validationLastFutureTimestamp": 1795150800000,
+        "testFirstAnchorTimestamp": 1795158000000
+      }
+    },
+    {
+      "id": "ethusdt-futures-1h-83d",
+      "candles": 1991,
+      "firstIso": "2026-09-09T12:00:00.000Z",
+      "lastIso": "2026-12-01T10:00:00.000Z",
+      "gaps": 0,
+      "quality": "clean",
+      "fundingRecords": 251,
+      "fundingFirstIso": "2026-09-09T00:00:00.000Z",
+      "fundingLastIso": "2026-12-01T08:00:00.000Z",
+      "fundingCoverage": 1,
+      "openInterestCoverage": 0,
+      "longShortCoverage": 0,
+      "records": 890,
+      "split": {
+        "total": 890,
+        "train": 623,
+        "validation": 127,
+        "test": 128,
+        "purgedBetweenTrainValidation": 6,
+        "purgedBetweenValidationTest": 6,
+        "trainLastFutureTimestamp": 1794193200000,
+        "validationFirstAnchorTimestamp": 1794200400000,
+        "validationLastFutureTimestamp": 1795150800000,
+        "testFirstAnchorTimestamp": 1795158000000
+      }
+    }
+  ],
+  "missing": {
+    "openInterest": "openInterestCoverage 0 — feature openInterestChange 는 0으로 대체(가중치 0). MISSING.",
+    "longShort": "longShortCoverage 0 — feature longShortBias/longShortRatio 는 0/1로 대체(가중치 0). MISSING.",
+    "orderBookDepth": "부분 체결·미체결·호가 깊이 원본 없음 — UNAVAILABLE.",
+    "liquidationCost": "강제청산·펀딩 외 비용 원본 없음 — UNAVAILABLE.",
+    "embargo": "suite split 에 embargo 필드 없음(시간순 split + purge 만 존재) — MISSING."
+  }
+}

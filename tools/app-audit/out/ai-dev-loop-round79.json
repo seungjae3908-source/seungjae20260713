@@ -1,0 +1,112 @@
+{
+  "round": 79,
+  "title": "핵심 기능 E2E 검증 (읽기 전용 · 소스/번들 분리 판정)",
+  "mode": "READ_ONLY_E2E",
+  "protection": {
+    "before": {
+      "branch": "agent/research-ui-markets-20261202",
+      "head": "1c9124231",
+      "runResearchLoopSha256Prefix": "a68fe0574353ac3d",
+      "apiServerTestMjsSha256Prefix": "41502071bb5a34d5",
+      "stockAnalyzerPackageJsonSha256Prefix": "6ab7b4d9d82ab9ee",
+      "cronLines": 42,
+      "cronSha1Prefix": "d4fb761517bd",
+      "pm2": "26/26 online",
+      "stockAppRestartTime": 60,
+      "healthz": 200,
+      "apiHealth": 200,
+      "btcGridPid": 4022323,
+      "queueSha256Prefix": "c1f5efd3a17c",
+      "dashboard": { "P": 8, "S": 76, "B": 46, "N": 1, "percent": 6.2 }
+    },
+    "after": "IDENTICAL (branch, HEAD, 3 file hashes, cron 42/d4fb7615, PM2 26/26 with restart_time 60, health 200/200, BTC Grid 4022323, queue c1f5efd3)",
+    "mismatches": 0
+  },
+  "surfaces": {
+    "operational": {
+      "url": "http://127.0.0.1:8080",
+      "apiCode": "/opt/stock-app/api-server/dist/index.mjs (built 2026-11-30 09:27)",
+      "staticFrontend": "stock-analyzer/dist/public (built 2026-12-04 16:11)",
+      "staticResolution": "api-server/src/app.ts:26 path.resolve(__dirname, '../../stock-analyzer/dist/public')"
+    },
+    "source": "HEAD 1c9124231 + uncommitted changes"
+  },
+  "uiE2E": {
+    "browser": "chromium /usr/bin/chromium-browser via @playwright/test",
+    "desktopViewport": "1440x900",
+    "mobileViewport": "390x844 (isMobile, hasTouch, dsf 2)",
+    "routesVisited": ["/", "/home", "/market-overview", "/stocks", "/stock-info", "/ai-chart", "/scanner", "/research-center", "/backtests", "/paper-trading", "/journal", "/account", "/auto-trading"],
+    "mobileRoutes": ["/", "/market-overview", "/ai-chart", "/scanner"],
+    "result": "ALL routes render login gate only",
+    "renderedText": "계정 로그인 회원가입 아이디 비밀번호 로그인",
+    "pageErrors": 0,
+    "consoleErrors": 0,
+    "apiCallsBeforeAuth": 0,
+    "api4xx": 0,
+    "layoutIntactMobile": true,
+    "screenshots": "/tmp/r79-shots/*.png (temporary, not repo)"
+  },
+  "apiProbes": [
+    { "path": "/api/market-overview", "status": 401, "body": "LOGIN_REQUIRED" },
+    { "path": "/api/stocks/005930/candles", "status": 401, "body": "LOGIN_REQUIRED" },
+    { "path": "/api/stocks/AAPL/candles", "status": 401, "body": "LOGIN_REQUIRED" },
+    { "path": "/api/crypto/spot/candles?symbol=KRW-BTC&interval=1m", "status": 401, "body": "LOGIN_REQUIRED" },
+    { "path": "/api/crypto/futures/candles?symbol=BTCUSDT&interval=1m", "status": 401, "body": "LOGIN_REQUIRED" },
+    { "path": "/api/crypto/futures/tickers", "status": 401, "body": "LOGIN_REQUIRED" },
+    { "path": "/api/health", "status": 200, "body": "public" },
+    { "path": "/healthz", "status": 200, "body": "public" },
+    { "path": "/", "status": 200, "body": "text/html 2710 bytes" }
+  ],
+  "authGateSource": "api-server/src/routes/index.ts router.use(requireAuthenticated) applies to all routes registered after it; only autoRehearsalPreview / telegram webhook / admin / research-copilot / /auth/profile precede it",
+  "features": [
+    { "id": 1, "name": "대시보드·시장 데이터", "ui": "login gate", "api": "401", "sourceBasis": "requireAuthenticated", "bundleBasis": "401 (matches source)", "verdict": "BLOCKED", "reason": "인증 세션 부재" },
+    { "id": 2, "name": "종목·코인 검색/차트", "ui": "login gate", "api": "401", "sourceBasis": "requireAuthenticated", "bundleBasis": "401", "verdict": "BLOCKED", "reason": "인증 세션 부재" },
+    { "id": 3, "name": "AI 분석·AI 차트", "ui": "login gate", "api": "401 (no call issued pre-auth)", "sourceBasis": "requireAuthenticated", "bundleBasis": "unobservable", "verdict": "BLOCKED", "reason": "인증 세션 부재" },
+    { "id": 4, "name": "시그널 스캐너", "ui": "login gate", "api": "401", "sourceBasis": "requireAuthenticated + capability", "bundleBasis": "unobservable", "verdict": "BLOCKED", "reason": "인증 + 저장 산출물 15일 미갱신(D1)" },
+    { "id": 5, "name": "백테스터·페이퍼 트레이딩 조회", "ui": "login gate", "api": "401", "sourceBasis": "repository/service code present", "bundleBasis": "unobservable", "verdict": "BLOCKED", "reason": "인증 / 저장 아티팩트 존재만 확인" },
+    { "id": 6, "name": "AI 연구센터", "ui": "login gate", "api": "401", "sourceBasis": "requireAuthenticated + canAccessBasicInfo", "bundleBasis": "unobservable", "verdict": "BLOCKED", "reason": "인증 세션 부재" },
+    { "id": 7, "name": "거래일지·자동매매·계정 연결", "ui": "login gate", "api": "401", "sourceBasis": "capability + 3-layer live gate", "bundleBasis": "401 (gate behaves)", "verdict": "BLOCKED", "reason": "의도된 차단 — 정상 동작" }
+  ],
+  "verdictSummary": { "PASS": 0, "PARTIAL": 0, "BLOCKED": 7, "FAIL": 0 },
+  "storedDataReadOnly": {
+    "chartCache": { "dir": "api-server/data/chart-cache", "files": 129, "intervals": { "1D": 129 }, "size": "53M", "newestMtime": "2026-12-05 13:03", "consistencySample": { "file": "AAPL-1D.json", "rows": 2514, "ascending": true, "lastBar": "2026-12-04T14:30:00.000Z" } },
+    "candidates": { "file": "api-server/candidates.json", "type": "dict", "len": 10, "bytes": 2433, "mtime": "2026-12-05 13:25" },
+    "scannerSignals": { "file": "api-server/latest_scanner_signals.json", "len": 100, "keys": ["timestamp", "total_count", "signals"], "mtime": "2026-11-20 07:59", "stale": true },
+    "preRise": { "file": "api-server/pre_rise_candidates.json", "bytes": 65, "mtime": "2026-11-27 10:45" },
+    "researchDirs": { "data/research-cross-verification": 2, "data/research-public-discovery": 1, "data/research-scheduler": 4 },
+    "jsonStateFilesTotal": 144,
+    "parseFailures": 0,
+    "evidenceUiContractEntries": 3,
+    "newWritesPerformed": false,
+    "note": "mtime 갱신은 PM2 워커가 기록한 것이며 감사는 read-only 파싱만 수행"
+  },
+  "defects": [
+    { "id": "D1", "title": "latest_scanner_signals.json 15일 미갱신", "cause": "미확정(인증 없이 API 확인 불가)", "impact": "스캐너 화면 노출 시 stale 데이터", "priority": "P2" },
+    { "id": "D2", "title": "캔들 캐시 129건 전부 1D(일봉), 분봉 캐시 부재", "cause": "인트라데이 캐시 미생성", "impact": "4개 시장 인트라데이 차트 경로 미증명", "priority": "P2" },
+    { "id": "D3", "title": "FE 빌드(12-04) > API 번들(11-30) 불일치", "cause": "번들 stale (R78 R7)", "impact": "인증 후 404/계약 불일치 위험", "priority": "P1" },
+    { "id": "D4", "title": "비로그인 공개 데이터 표면 부재", "cause": "전 API 인증 필수 설계", "impact": "공개 E2E 요건과 충돌 가능(제품 판단)", "priority": "P2" },
+    { "id": "D5", "title": "헤드리스 환경 한글 폰트 부재(두부 글리프)", "cause": "검증 컨테이너 폰트 미설치", "impact": "스크린샷 판독성 저하 — 제품 결함 아님", "priority": "P3" }
+  ],
+  "dashboard": { "P": 8, "S": 76, "B": 46, "N": 1, "percent": 6.2, "changed": false, "reason": "7개 기능 전부 BLOCKED, 신규 검증 기준 0건" },
+  "round80Recommendations": [
+    "인증 세션 승인(계정 발급 / storageState / 격리 QA 중 택1) — 선행 필수",
+    "D3: /opt 번들 재빌드 여부 결정(PM2 재시작·배포 승인 필요)",
+    "D1·D2 읽기 전용 추적(워커 로그·크론 대조)",
+    "D4 공개 라우트 신설 여부 제품 결정",
+    "E2E 3계층 분리(정적/인증후 렌더/스키마 정합) 증거 기록",
+    "검증 컨테이너 한글 폰트 보완"
+  ],
+  "finalState": "READ_ONLY_E2E_COMPLETE",
+  "counts": {
+    "stateChangingRequests": 0,
+    "realOrderCalls": 0,
+    "privateExchangeApiCalls": 0,
+    "newDataWrites": 0,
+    "repoSourceChanges": 0,
+    "authBypassAttempts": 0,
+    "secretsPrinted": 0,
+    "loopbackGetProbes": 20,
+    "browserNavigations": 17
+  },
+  "artifacts": ["docs/app-audit-round79-report.md", "tools/app-audit/out/ai-dev-loop-round79.json", "docs/app-audit-master-dashboard.md (section 17 appended)"]
+}

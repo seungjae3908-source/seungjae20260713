@@ -200,6 +200,43 @@ test('Bitget historical closed positions normalize as provider cycles without pr
   assert.match(String(payload.accountIdMasked), /^BITGET-\*\*\*\*-/);
 });
 
+test('Kiwoom empty placeholder daily rows mean no trades, not a normalization failure', async () => {
+  const reader = createAccountJournalHistoryReader({
+    repositoryFactory: () => repository({ kiwoom: 'KIWOOM_ENCRYPTED_FIXTURE' }),
+    decryptCredentials: () => ({ appKey: 'KIWOOM_APP_KEY_TEST_ONLY', appSecret: 'KIWOOM_APP_SECRET_TEST_ONLY' }),
+    flags: { upbit: false, bitget: false, kiwoom: true },
+    maxKiwoomDomesticDates: 23,
+    fetchImpl: async (input, init) => {
+      const url = new URL(String(input));
+      const apiId = new Headers(init?.headers).get('api-id');
+      if (url.pathname === '/oauth2/token') {
+        return new Response(JSON.stringify({ return_code: 0, token: 'T', expires_dt: '20260926120000' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (apiId === 'ka10170') {
+        // 거래가 없는 날 키움이 실제로 내려주는 값 그대로(모든 필드 빈 문자열)
+        return new Response(JSON.stringify({
+          return_code: 0,
+          tdy_trde_diary: [{
+            stk_nm: '', buy_avg_pric: '', buy_qty: '', sel_avg_pric: '', sell_qty: '',
+            cmsn_alm_tax: '', pl_amt: '', sell_amt: '', buy_amt: '', prft_rt: '', stk_cd: '',
+          }],
+        }), { status: 200, headers: { 'Content-Type': 'application/json', 'cont-yn': 'N' } });
+      }
+      if (apiId === 'ust21180') {
+        return new Response(JSON.stringify({ return_code: 0, result_list: [] }),
+          { status: 200, headers: { 'Content-Type': 'application/json', 'cont-yn': 'N' } });
+      }
+      return new Response('{}', { status: 404 });
+    },
+  });
+  const result = await reader({ userId: USER_ID, range: '7D', providers: ['kiwoom'], now: NOW });
+  assert.equal(result.providers[0]?.status, 'READY');
+  assert.equal(result.providers[0]?.errorCode, null);
+  assert.equal(result.providers[0]?.records, 0);
+  assert.equal(result.payloads.length, 0);
+});
+
 test('Kiwoom history keeps domestic cash realized evidence separate and promotes only time-proven US fills', async () => {
   const seen: Array<{ path: string; method: string; apiId: string | null; body: Record<string, unknown> | null }> = [];
   const reader = createAccountJournalHistoryReader({

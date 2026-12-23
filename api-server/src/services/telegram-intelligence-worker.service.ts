@@ -21,6 +21,7 @@ import {
   type TelegramAlertInput,
   type TelegramAlertResult,
 } from './telegram-notification.service';
+import { auditAlertWording, type AlertWordingViolation } from './alert-delivery-rules.service';
 
 const DEFAULT_INTERVAL_MS = 60_000;
 const MAX_STATE_AGE_MS = 14 * 24 * 60 * 60 * 1000;
@@ -289,6 +290,14 @@ export function safeTelegramBriefFailureCode(error: unknown):
     ? 'TELEGRAM_BRIEF_TIMEOUT' : 'TELEGRAM_BRIEF_SOURCE_UNAVAILABLE';
 }
 
+/**
+ * 자동 리포트는 신호가 아니다. 매수·매도 지시나 수익 보장처럼 읽히면 보내지 않는다.
+ * (alerting-rules v1 — 리서치/점검 알림의 신호 오인 금지)
+ */
+export function intelligenceAlertWordingViolations(text: string): AlertWordingViolation[] {
+  return auditAlertWording(text, { researchOnly: true }).violations;
+}
+
 function reportDetails(kind: TelegramIntelligenceReportKind, localDate: string): string {
   return [
     `${reportLabel(kind)} · ${localDate}`,
@@ -417,6 +426,17 @@ export class TelegramIntelligenceWorker {
                 duplicateWindowMs: 24 * 60 * 60 * 1000,
                 cooldownMs: 0,
               };
+          const wordingViolations = intelligenceAlertWordingViolations(
+            `${'title' in alert ? alert.title ?? '' : ''}\n${alert.details ?? ''}`,
+          );
+          if (wordingViolations.length > 0) {
+            logger.warn(
+              { codes: [...new Set(wordingViolations.map((item) => item.code))] },
+              'telegram intelligence alert blocked by wording policy',
+            );
+            result.failed += 1;
+            continue;
+          }
           // Checkpoint an UNKNOWN outcome *before* the non-idempotent Bot API
           // POST, not after it. A crash following remote acceptance must not
           // cause the next process to retransmit this report.

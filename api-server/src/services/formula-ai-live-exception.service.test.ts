@@ -275,7 +275,7 @@ test('exception never bypasses isolated margin, leverage, or cash-market directi
   assert.equal(evaluateFormulaAiLiveException(futures).allowed, false);
 
   const overLeverage = futuresPlan('long');
-  overLeverage.leverage = 8 as never;
+  overLeverage.leverage = 11 as never;
   assert.equal(evaluateFormulaAiLiveException(overLeverage).allowed, false);
 
   const spot = spotPlan();

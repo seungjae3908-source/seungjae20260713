@@ -211,7 +211,7 @@ export function ScannerApprovalComposer({ selection, testOnlyCanPlaceOrders = fa
           <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
           <div className="min-w-0">
             <h2 className="text-sm font-black">검색·분석 전용</h2>
-            <p className="mt-1 break-keep text-[11px] leading-5 text-muted-foreground">모의매매는 준회원 이상에서 사용할 수 있습니다.</p>
+            {null}
           </div>
         </div>
       </section>
@@ -289,11 +289,7 @@ export function ScannerApprovalComposer({ selection, testOnlyCanPlaceOrders = fa
               Telegram에서 들어온 과거 가격이 아니라 앱에서 다시 조회한 현재 Scanner 계획을 사용합니다. 향후 실계좌 주문 연결 시에도 최종 제출 직전 서버 재검증과 실제 체결량 기준 TP/Stop 수량 조정이 필요합니다.
             </p>
           </div>
-        ) : (
-          <p className="mt-2 text-[10px] font-bold text-muted-foreground">
-            유효한 최신 진입구간과 투자금이 있어야 초안을 계산합니다. 신호가 무효화되면 과거 가격으로 대체하지 않습니다.
-          </p>
-        )}
+        ) : (null)}
       </section>}
 
       <button

@@ -1,0 +1,1783 @@
+{
+  "generatedAtIso": "2026-12-09T00:11:27.941Z",
+  "source": "stock-analyzer/src + deployed api-server (127.0.0.1:8080)",
+  "totals": {
+    "frontendPaths": 147,
+    "probed": 131,
+    "parametrized": 16,
+    "ok200": 57,
+    "failClosed401": 0,
+    "missing404": 61,
+    "method405": 1,
+    "gone410": 0,
+    "serverError": 0,
+    "authBypass": 0
+  },
+  "missing": [
+    "/api/account/find",
+    "/api/account/password-reset/confirm",
+    "/api/account/password-reset/request",
+    "/api/ai/chat",
+    "/api/backtests/paper/validate",
+    "/api/backtests/run",
+    "/api/crypto/futures/${encodeURIComponent",
+    "/api/device-trust/challenge/complete",
+    "/api/device-trust/devices",
+    "/api/device-trust/devices/${encodeURIComponent",
+    "/api/device-trust/enroll/challenge",
+    "/api/device-trust/pairing-token",
+    "/api/device-trust/status",
+    "/api/device-trust/verify/challenge",
+    "/api/market-information/",
+    "/api/market-intelligence/news-disclosure",
+    "/api/market/scan/ai-review",
+    "/api/notifications/history/${encodeURIComponent",
+    "/api/notifications/history/a",
+    "/api/notifications/history/n-2/read",
+    "/api/notifications/price-alerts/${encodeURIComponent",
+    "/api/paper-journal/admin-four-market",
+    "/api/paper-journal/ai-review/generate",
+    "/api/paper-journal/ai-review/preview",
+    "/api/paper-journal/all",
+    "/api/paper-journal/conflicts/${encodeURIComponent",
+    "/api/paper-journal/import-account-history",
+    "/api/paper-journal/review-dataset",
+    "/api/paper-journal/sync",
+    "/api/paper-trading/evaluate",
+    "/api/preview/auto-rehearsal/run",
+    "/api/private/orders",
+    "/api/research/tauric/job/${encodeURIComponent",
+    "/api/stock/search",
+    "/api/stocks",
+    "/api/stocks/search",
+    "/api/trade-automation/admin/pilot-stage",
+    "/api/trade-automation/emergency-stop",
+    "/api/trade-automation/journal-dashboard",
+    "/api/trade-automation/orders/${encodeURIComponent",
+    "/api/trade-automation/plans/${encodeURIComponent",
+    "/api/trade-automation/policy",
+    "/api/trade-automation/positions/exit-approval",
+    "/api/trade-automation/positions/exit-execution-package",
+    "/api/trade-automation/positions/exit-plan",
+    "/api/trade-automation/positions/exit-preflight",
+    "/api/trade-automation/positions/exit-preview",
+    "/api/trade-automation/positions/exit-risk",
+    "/api/trade-automation/positions/exit-submission-gate",
+    "/api/trade-automation/rehearsal/run",
+    "/api/trade-automation/resume",
+    "/api/trade-automation/run",
+    "/api/trade-automation/scanner/live-draft",
+    "/api/trade-automation/scanner/plans",
+    "/api/trading/risk/preview",
+    "/api/user-integrations/execution/sync",
+    "/api/user-integrations/notifications",
+    "/api/user-integrations/telegram",
+    "/api/user-integrations/telegram/link",
+    "/api/user-integrations/telegram/rooms",
+    "/api/user-integrations/telegram/test"
+  ],
+  "methodMismatch": [
+    "/api/research/tauric/ask"
+  ],
+  "gone": [],
+  "serverErrorPaths": [],
+  "rows": [
+    {
+      "path": "/api/account-connections/status",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/account/find",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/account/password-reset/confirm",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/account/password-reset/request",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/accounts/read-only/:id",
+      "kind": "PARAMETRIZED",
+      "auth": null,
+      "unauth": null,
+      "methods": []
+    },
+    {
+      "path": "/api/accounts/read-only/credentials/:id",
+      "kind": "PARAMETRIZED",
+      "auth": null,
+      "unauth": null,
+      "methods": []
+    },
+    {
+      "path": "/api/accounts/read-only/credentials/status",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/admin/agent-hub:id",
+      "kind": "PARAMETRIZED",
+      "auth": null,
+      "unauth": null,
+      "methods": []
+    },
+    {
+      "path": "/api/admin/research/copilot",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/admin/research/overview",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/admin:id",
+      "kind": "PARAMETRIZED",
+      "auth": null,
+      "unauth": null,
+      "methods": []
+    },
+    {
+      "path": "/api/ai/chat",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/auth/profile",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/backtests/paper/validate",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/backtests/run",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/backup/latest",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/crypto/futures/${encodeURIComponent",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/crypto/futures/account",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/crypto/futures/auto/close",
+      "kind": "PROBED",
+      "auth": 403,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/crypto/futures/auto/close-plan",
+      "kind": "PROBED",
+      "auth": 403,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/crypto/futures/auto/configure",
+      "kind": "PROBED",
+      "auth": 403,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/crypto/futures/auto/configure-plan",
+      "kind": "PROBED",
+      "auth": 403,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/crypto/futures/auto/execute",
+      "kind": "PROBED",
+      "auth": 403,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/crypto/futures/auto/plan",
+      "kind": "PROBED",
+      "auth": 403,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/crypto/futures/auto/verify-key",
+      "kind": "PROBED",
+      "auth": 403,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/crypto/futures/candles",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/crypto/futures/positions",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/crypto/futures/tickers",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/crypto/spot/candles",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/crypto/spot/markets",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/crypto/spot/tickers",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/device-trust/challenge/complete",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 404,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/device-trust/devices",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 404,
+      "json": true,
+      "methods": [
+        "DELETE",
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/device-trust/devices/${encodeURIComponent",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 404,
+      "json": true,
+      "methods": [
+        "DELETE"
+      ]
+    },
+    {
+      "path": "/api/device-trust/enroll/challenge",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 404,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/device-trust/pairing-token",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 404,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/device-trust/status",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 404,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/device-trust/verify/challenge",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 404,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/health",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 200,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/market-information/",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/market-intelligence/news-disclosure",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 404,
+      "json": true,
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/market/alerts",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/market/home",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/market/movers",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/market/recommendations",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/market/scan",
+      "kind": "PROBED",
+      "auth": 429,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/market/scan/ai-review",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/market/summary",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/market/themes",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/notifications/history/${encodeURIComponent",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/notifications/history/a",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/notifications/history/n-2/read",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/notifications/price-alerts",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "DELETE",
+        "GET",
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/notifications/price-alerts/${encodeURIComponent",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "DELETE"
+      ]
+    },
+    {
+      "path": "/api/notifications/price-alerts/:id",
+      "kind": "PARAMETRIZED",
+      "auth": null,
+      "unauth": null,
+      "methods": []
+    },
+    {
+      "path": "/api/orderbook",
+      "kind": "PROBED",
+      "auth": 400,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/paper-journal/admin-four-market",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/paper-journal/ai-review/generate",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/paper-journal/ai-review/preview",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/paper-journal/all",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "DELETE"
+      ]
+    },
+    {
+      "path": "/api/paper-journal/analytics:id",
+      "kind": "PARAMETRIZED",
+      "auth": null,
+      "unauth": null,
+      "methods": []
+    },
+    {
+      "path": "/api/paper-journal/automatic-wallet-readiness",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/paper-journal/conflicts/${encodeURIComponent",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/paper-journal/import-account-history",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/paper-journal/review-dataset",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/paper-journal/snapshot",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/paper-journal/sync",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/paper-journal/unified-ledger",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/paper-journal/unified-ledger:id",
+      "kind": "PARAMETRIZED",
+      "auth": null,
+      "unauth": null,
+      "methods": []
+    },
+    {
+      "path": "/api/paper-trading/evaluate",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/preview/auto-rehearsal/run",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/private/orders",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 404,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/quotes",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/research/overview",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/research/tauric/ask",
+      "kind": "PROBED",
+      "auth": 405,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/research/tauric/job/${encodeURIComponent",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/research/tauric/latest",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/research/video/evidence",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/research/video/evidence/workspace",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/research/video/evidence/workspace/one-shot-review",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/research/video/evidence/workspace/orchestrator",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/research/video/evidence/workspace/pit-minute-coverage",
+      "kind": "PROBED",
+      "auth": 400,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/research/video/evidence/workspace/providers",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/research/video/evidence/workspace/worker",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/scanner/crypto/futures",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/scanner/crypto/spot",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/search",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/search/suggest",
+      "kind": "PROBED",
+      "auth": 400,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/stock/search",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 404,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/stocks",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/stocks/005930/candles",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/stocks/005930/chart",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/stocks/005930/disclosures",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/stocks/005930/market-flow",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/stocks/005930/quote",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/stocks/:id/candles",
+      "kind": "PARAMETRIZED",
+      "auth": null,
+      "unauth": null,
+      "methods": []
+    },
+    {
+      "path": "/api/stocks/:id/chart",
+      "kind": "PARAMETRIZED",
+      "auth": null,
+      "unauth": null,
+      "methods": []
+    },
+    {
+      "path": "/api/stocks/:id/disclosures",
+      "kind": "PARAMETRIZED",
+      "auth": null,
+      "unauth": null,
+      "methods": []
+    },
+    {
+      "path": "/api/stocks/:id/news",
+      "kind": "PARAMETRIZED",
+      "auth": null,
+      "unauth": null,
+      "methods": []
+    },
+    {
+      "path": "/api/stocks/AAPL/candles",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/stocks/AAPL/chart",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/stocks/AAPL/financials",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/stocks/AAPL/market-flow",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/stocks/AAPL/short-selling",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/stocks/search",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/stocks/special-feed",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/strategy-promotion",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/strategy-promotion/research-adoption-review",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/strategy-promotion/research-bridge",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/trade-automation/admin/pilot-stage",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/trade-automation/approval-queue",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/trade-automation/connections/:id",
+      "kind": "PARAMETRIZED",
+      "auth": null,
+      "unauth": null,
+      "methods": []
+    },
+    {
+      "path": "/api/trade-automation/connections/:id/reuse-readonly",
+      "kind": "PARAMETRIZED",
+      "auth": null,
+      "unauth": null,
+      "methods": []
+    },
+    {
+      "path": "/api/trade-automation/connections/:id/verify",
+      "kind": "PARAMETRIZED",
+      "auth": null,
+      "unauth": null,
+      "methods": []
+    },
+    {
+      "path": "/api/trade-automation/emergency-stop",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/trade-automation/holdings",
+      "kind": "PROBED",
+      "auth": 403,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/trade-automation/journal-dashboard",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/trade-automation/orders",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "GET",
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/trade-automation/orders/${encodeURIComponent",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/trade-automation/paper-runtime-readiness",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/trade-automation/plans/${encodeURIComponent",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/trade-automation/policy",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "PUT"
+      ]
+    },
+    {
+      "path": "/api/trade-automation/positions/exit-approval",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/trade-automation/positions/exit-execution-package",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/trade-automation/positions/exit-plan",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/trade-automation/positions/exit-preflight",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/trade-automation/positions/exit-preview",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/trade-automation/positions/exit-risk",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/trade-automation/positions/exit-submission-gate",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/trade-automation/rehearsal/run",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/trade-automation/resume",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/trade-automation/run",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/trade-automation/safety-gate",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": []
+    },
+    {
+      "path": "/api/trade-automation/scanner/live-draft",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/trade-automation/scanner/plans",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/trade-automation/status",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/trading/risk/preview",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/user-integrations",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "DELETE",
+        "PATCH",
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/user-integrations/execution/sync",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/user-integrations/notifications",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "PATCH"
+      ]
+    },
+    {
+      "path": "/api/user-integrations/telegram",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "DELETE",
+        "PATCH",
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/user-integrations/telegram-policy",
+      "kind": "PROBED",
+      "auth": 200,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "PATCH"
+      ]
+    },
+    {
+      "path": "/api/user-integrations/telegram/link",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/user-integrations/telegram/rooms",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "DELETE",
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/user-integrations/telegram/rooms/:id",
+      "kind": "PARAMETRIZED",
+      "auth": null,
+      "unauth": null,
+      "methods": []
+    },
+    {
+      "path": "/api/user-integrations/telegram/rooms/:id/test",
+      "kind": "PARAMETRIZED",
+      "auth": null,
+      "unauth": null,
+      "methods": []
+    },
+    {
+      "path": "/api/user-integrations/telegram/test",
+      "kind": "PROBED",
+      "auth": 404,
+      "unauth": 401,
+      "json": true,
+      "methods": [
+        "POST"
+      ]
+    }
+  ],
+  "methodAudit": {
+    "getMissing": [
+      {
+        "path": "/api/crypto/futures/${encodeURIComponent",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/api/device-trust/status",
+        "methods": []
+      },
+      {
+        "path": "/api/market-information/",
+        "methods": []
+      },
+      {
+        "path": "/api/market-intelligence/news-disclosure",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/api/notifications/history/${encodeURIComponent",
+        "methods": []
+      },
+      {
+        "path": "/api/notifications/history/a",
+        "methods": []
+      },
+      {
+        "path": "/api/notifications/history/n-2/read",
+        "methods": []
+      },
+      {
+        "path": "/api/paper-journal/admin-four-market",
+        "methods": []
+      },
+      {
+        "path": "/api/private/orders",
+        "methods": []
+      },
+      {
+        "path": "/api/research/tauric/job/${encodeURIComponent",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/api/stock/search",
+        "methods": []
+      },
+      {
+        "path": "/api/stocks",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/api/stocks/search",
+        "methods": []
+      },
+      {
+        "path": "/api/trade-automation/journal-dashboard",
+        "methods": [
+          "GET"
+        ]
+      }
+    ],
+    "nonGetNotProbed": [
+      {
+        "path": "/api/account/find",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/account/password-reset/confirm",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/account/password-reset/request",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/ai/chat",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/backtests/paper/validate",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/backtests/run",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/device-trust/challenge/complete",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/device-trust/devices",
+        "methods": [
+          "DELETE",
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/device-trust/devices/${encodeURIComponent",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/api/device-trust/enroll/challenge",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/device-trust/pairing-token",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/device-trust/verify/challenge",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/market/scan/ai-review",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/notifications/price-alerts/${encodeURIComponent",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/api/paper-journal/ai-review/generate",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/paper-journal/ai-review/preview",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/paper-journal/all",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/api/paper-journal/conflicts/${encodeURIComponent",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/paper-journal/import-account-history",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/paper-journal/review-dataset",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/paper-journal/sync",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/paper-trading/evaluate",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/preview/auto-rehearsal/run",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/trade-automation/admin/pilot-stage",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/trade-automation/emergency-stop",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/trade-automation/orders/${encodeURIComponent",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/trade-automation/plans/${encodeURIComponent",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/trade-automation/policy",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/api/trade-automation/positions/exit-approval",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/trade-automation/positions/exit-execution-package",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/trade-automation/positions/exit-plan",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/trade-automation/positions/exit-preflight",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/trade-automation/positions/exit-preview",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/trade-automation/positions/exit-risk",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/trade-automation/positions/exit-submission-gate",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/trade-automation/rehearsal/run",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/trade-automation/resume",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/trade-automation/run",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/trade-automation/scanner/live-draft",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/trade-automation/scanner/plans",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/trading/risk/preview",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/user-integrations/execution/sync",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/user-integrations/notifications",
+        "methods": [
+          "PATCH"
+        ]
+      },
+      {
+        "path": "/api/user-integrations/telegram",
+        "methods": [
+          "DELETE",
+          "PATCH",
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/user-integrations/telegram/link",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/user-integrations/telegram/rooms",
+        "methods": [
+          "DELETE",
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/user-integrations/telegram/test",
+        "methods": [
+          "POST"
+        ]
+      }
+    ]
+  }
+}

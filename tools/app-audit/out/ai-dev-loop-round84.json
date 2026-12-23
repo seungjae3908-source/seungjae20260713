@@ -1,0 +1,410 @@
+{
+ "round": 84,
+ "title": "FULL APP FUNCTIONAL COMPLETION AUDIT",
+ "generatedAt": "2026-12-05T16:26:00+09:00",
+ "mode": "INVESTIGATION_AND_PLANNING_ONLY",
+ "verdict": "APP_COMPLETENESS_AUDITED_D6_NEXT",
+ "reportFile": "docs/app-audit-round84-report.md",
+ "dashboardSection": 24,
+ "protection": {
+  "branch": "agent/research-ui-markets-20261202",
+  "head": "1c9124231",
+  "hashes": {
+   "api-server/test.mjs": "41502071bb5a34d5",
+   "stock-analyzer/package.json": "6ab7b4d9d82ab9ee",
+   "market-prediction-lab/scripts/run-research-loop.js": "a68fe0574353ac3d",
+   "queue": "c1f5efd3a17c"
+  },
+  "cronLines": 42,
+  "cronSha1": "d4fb761517bd",
+  "pm2": {
+   "online": 26,
+   "total": 26,
+   "stockAppRestartTime": 60
+  },
+  "health": {
+   "healthz": 200,
+   "apiHealth": 200
+  },
+  "btcGridPid": 4022323,
+  "optBundleMtime": "2026-11-30 09:27:22",
+  "startEqualsEnd": true
+ },
+ "scoring": {
+  "criteriaWeights": {
+   "screen": 10,
+   "api": 15,
+   "db": 15,
+   "dataDisplay": 20,
+   "saveAndRequery": 15,
+   "emptyError": 5,
+   "authPermission": 10,
+   "mobile": 5,
+   "e2e": 5
+  },
+  "coefficients": {
+   "V_executed": 1.0,
+   "S_static": 0.5,
+   "B_blocked": 0.0,
+   "N_notApplicable": 0.0
+  },
+  "officialVerifiedMetric": {
+   "passed": 8,
+   "total": 130,
+   "percent": 6.2
+  },
+  "weightedMaturityPercent": 29.4,
+  "verifiedOnlyPercent": 3.1,
+  "verifiedWeight": {
+   "verified": 40,
+   "total": 1300
+  },
+  "policy": "test pass counts and code existence are never used as completion evidence"
+ },
+ "features": [
+  {
+   "id": 1,
+   "name": "AI 연구센터",
+   "route": "/research-center",
+   "status": "BLOCKED",
+   "maturity": 27.5,
+   "verifiedPoints": 0
+  },
+  {
+   "id": 2,
+   "name": "자동매매",
+   "route": "/auto-trading",
+   "status": "BLOCKED",
+   "maturity": 27.5,
+   "verifiedPoints": 0
+  },
+  {
+   "id": 3,
+   "name": "자동 모의매매",
+   "route": "/paper-trading",
+   "status": "BLOCKED",
+   "maturity": 27.5,
+   "verifiedPoints": 0
+  },
+  {
+   "id": 4,
+   "name": "자동 백테스터",
+   "route": "/backtests",
+   "status": "BLOCKED",
+   "maturity": 27.5,
+   "verifiedPoints": 0
+  },
+  {
+   "id": 5,
+   "name": "AI 차트",
+   "route": "/ai-chart",
+   "status": "PARTIAL",
+   "maturity": 40.0,
+   "verifiedPoints": 20
+  },
+  {
+   "id": 6,
+   "name": "AI 차트 실시간",
+   "route": "/ai-chart",
+   "status": "BLOCKED",
+   "maturity": 27.5,
+   "verifiedPoints": 0
+  },
+  {
+   "id": 7,
+   "name": "AI 분석",
+   "route": "/ai-chat",
+   "status": "BLOCKED",
+   "maturity": 27.5,
+   "verifiedPoints": 0
+  },
+  {
+   "id": 8,
+   "name": "매매일지",
+   "route": "/journal",
+   "status": "BLOCKED",
+   "maturity": 27.5,
+   "verifiedPoints": 0
+  },
+  {
+   "id": 9,
+   "name": "회원관리",
+   "route": "/admin",
+   "status": "BLOCKED",
+   "maturity": 27.5,
+   "verifiedPoints": 0
+  },
+  {
+   "id": 10,
+   "name": "신호검색기",
+   "route": "/scanner",
+   "status": "BLOCKED",
+   "maturity": 27.5,
+   "verifiedPoints": 0
+  },
+  {
+   "id": 11,
+   "name": "텔레그램",
+   "route": "/telegram-order",
+   "status": "BLOCKED",
+   "maturity": 27.5,
+   "verifiedPoints": 0
+  },
+  {
+   "id": 12,
+   "name": "거래소 계정 연결",
+   "route": "/account",
+   "status": "PARTIAL",
+   "maturity": 40.0,
+   "verifiedPoints": 20
+  },
+  {
+   "id": 13,
+   "name": "AI 기능 통합",
+   "route": "/ai-chart,/ai-chat",
+   "status": "BLOCKED",
+   "maturity": 27.5,
+   "verifiedPoints": 0
+  }
+ ],
+ "distribution": {
+  "COMPLETE": 0,
+  "PARTIAL": 2,
+  "UI_ONLY": 0,
+  "API_ONLY": 0,
+  "MOCK": 0,
+  "BLOCKED": 11,
+  "MISSING": 0
+ },
+ "blockingCauses": [
+  {
+   "id": "BC1",
+   "cause": "requireAuthenticated before all data routers",
+   "evidence": "6 unauthenticated probes all 401 LOGIN_REQUIRED",
+   "source": "api-server/src/routes/index.ts:112"
+  },
+  {
+   "id": "BC2",
+   "cause": "QA DB schema not applied",
+   "evidence": "E2 not approved"
+  },
+  {
+   "id": "BC3",
+   "cause": "QA staging not started",
+   "evidence": "E7 not approved"
+  }
+ ],
+ "evidence": {
+  "frontendRoutes": 33,
+  "frontendPageFiles": 37,
+  "apiMounts": "40+",
+  "upMigrations": 43,
+  "tables": 51,
+  "unauthenticatedProbeResults": {
+   "/api/research/overview": 401,
+   "/api/backtests": 401,
+   "/api/paper-trading/accounts": 401,
+   "/api/trade-automation/plans": 401,
+   "/api/watchlist": 401,
+   "/api/account-connections": 401
+  }
+ },
+ "tasks": {
+  "P0": [
+   {
+    "id": "P0-1",
+    "task": "E2 QA DB 마이그레이션 적용(B1 패치 + 43파일, B2 제외)",
+    "hours": 3,
+    "requires": "DB write approval"
+   },
+   {
+    "id": "P0-2",
+    "task": "E4 QA 계정 + profiles 행 (canPlaceOrders/canAccessAutoTrading/canManageMembers=false)",
+    "hours": 1,
+    "requires": "P0-1"
+   },
+   {
+    "id": "P0-3",
+    "task": "E6 .qa-dist 빌드 + E7 :8082 setsid nohup 기동",
+    "hours": 2,
+    "requires": "P0-1"
+   },
+   {
+    "id": "P0-4",
+    "task": "D3 /opt 번들 재빌드·배포 (futures candle sort + time=null filter)",
+    "hours": 2,
+    "requires": "HIGH-risk deploy approval"
+   },
+   {
+    "id": "P0-5",
+    "task": "D6 push 설정 저장 시 텔레그램 설정 보존 병합",
+    "hours": 3,
+    "requires": "none"
+   }
+  ],
+  "P1": [
+   {
+    "id": "P1-1",
+    "task": "인증 E2E 7단계 실행",
+    "hours": 4,
+    "requires": "P0-1..P0-3"
+   },
+   {
+    "id": "P1-2",
+    "task": "D2 분봉 캐시 생성·검증",
+    "hours": 12,
+    "requires": "P0-3"
+   },
+   {
+    "id": "P1-3",
+    "task": "E9 FE QA 리빌드 (VITE_API_BASE_URL, latestCandleByTime)",
+    "hours": 2,
+    "requires": "P0-3"
+   },
+   {
+    "id": "P1-4",
+    "task": "D4 공개 데이터 표면 결정·구현",
+    "hours": 8,
+    "requires": "product decision"
+   },
+   {
+    "id": "P1-5",
+    "task": "P1-AUTHENTICATED-READONLY-PROBE",
+    "hours": 4,
+    "requires": "P0-1..P0-3"
+   },
+   {
+    "id": "P1-6",
+    "task": "E8 PM2 등록(선택)",
+    "hours": 1,
+    "requires": "P0-3"
+   }
+  ],
+  "P2": [
+   {
+    "id": "P2-1",
+    "task": "signal_* 테이블 RLS 부재 정리 (B2 연계)",
+    "hours": 2
+   },
+   {
+    "id": "P2-2",
+    "task": "D1 고아 산출물 정리/생산자 재등록",
+    "hours": 1
+   },
+   {
+    "id": "P2-3",
+    "task": "O1 stage1_scanner 25중복 프로세스 조사",
+    "hours": 2
+   },
+   {
+    "id": "P2-4",
+    "task": "R5 .env 644→600",
+    "hours": 0.5
+   },
+   {
+    "id": "P2-5",
+    "task": "11개 BLOCKED 화면 빈/오류 상태 문구 정리",
+    "hours": 8
+   },
+   {
+    "id": "P2-6",
+    "task": "notification_preferences user_id UNIQUE 운영 반영",
+    "hours": 1
+   }
+  ],
+  "P3": [
+   {
+    "id": "P3-1",
+    "task": "테스트 중복 등록 9건 정리",
+    "hours": 2
+   },
+   {
+    "id": "P3-2",
+    "task": "top-level assertion subtest 정규화",
+    "hours": 1
+   },
+   {
+    "id": "P3-3",
+    "task": "normalizeTimeframe allowlist",
+    "hours": 2
+   },
+   {
+    "id": "P3-4",
+    "task": "감사 문서·대시보드 정리",
+    "hours": 1
+   }
+  ],
+  "estimateHours": {
+   "P0": 11,
+   "P1": 31,
+   "P2": 14.5,
+   "P3": 6,
+   "total": 62.5
+  }
+ },
+ "qaTracking": {
+  "E1": {
+   "status": "COMPLETE",
+   "ref": "ehbwizzrhrbpmttfxbfg",
+   "fingerprint": "1121d96f33b6",
+   "operatorFingerprint": "f83d89f0336d",
+   "authSettingsGet": 200,
+   "serviceKeyComparison": "DIFFERENT"
+  },
+  "B1": {
+   "status": "STATIC_REVIEW_DONE_NOT_APPLIED",
+   "canonicalShape": "member_id",
+   "partialUniqueSufficient": false,
+   "staticChecks": "23/23",
+   "contractTests": "8/8"
+  },
+  "B2": {
+   "status": "EXCLUDED",
+   "reason": "draft header + zero code references + no RLS"
+  },
+  "E2": {
+   "status": "NOT_STARTED",
+   "requires": "approval"
+  },
+  "E3_E10": {
+   "status": "NOT_STARTED",
+   "requires": "separate approval each"
+  },
+  "operatorProjectAccess": 0
+ },
+ "defects": [
+  {
+   "id": "D6",
+   "severity": "P0",
+   "file": "api-server/src/routes/push.ts",
+   "summary": "PUT replaces enabled_types with DEFAULT_NOTIFICATION_TYPES only, wiping telegram marker and event keys; disabled notifications resurrect as all-true",
+   "evidence": "contract test 8/8, before=false -> after=true"
+  }
+ ],
+ "nextFeature": {
+  "id": "D6",
+  "name": "알림/텔레그램 설정 병합 저장",
+  "hours": 3,
+  "files": 2,
+  "requiresApproval": false,
+  "workUnits": [
+   "routes/push.ts PUT에서 기존 행 선조회 후 비-DEFAULT 항목(텔레그램 마커·이벤트 키) 보존 병합 함수 도입",
+   "병합 함수 단위 테스트(마커 중복 금지, 사용자 지정 유지, 신규 항목 추가)",
+   "API 계약 테스트: push 저장 후 텔레그램 설정 유지(실제 모듈, DB 불필요)",
+   "enabled_types 소비자 7곳 동작 불변 정적 회귀",
+   "문서·감사 대시보드 기록"
+  ]
+ },
+ "prohibitions": {
+  "pm2Restarts": 0,
+  "operatorDeploys": 0,
+  "gitPushMerge": 0,
+  "operatorDbWrites": 0,
+  "liveTrading": 0,
+  "exchangeSettingChanges": 0,
+  "envChanges": 0,
+  "protectedProcessCronFileChanges": 0,
+  "qaDbConnections": 0,
+  "migrationsExecuted": 0
+ }
+}

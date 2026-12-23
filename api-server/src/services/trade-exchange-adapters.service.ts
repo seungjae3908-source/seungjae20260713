@@ -308,6 +308,8 @@ export function prepareBitgetTicker(symbol: string): PreparedExchangeRequest {
   };
 }
 
+export const isBitgetAutomaticEntryPlan = (plan: TradingPlanInput): boolean => isBitgetAutomaticEntry(plan);
+
 function isBitgetAutomaticEntry(plan: TradingPlanInput): boolean {
   return !plan.reduceOnly && (('executionMode' in plan && plan.executionMode === 'automatic')
     || plan.signalReasons.includes('CANONICAL_LIVE_AUTO_HANDOFF'));
@@ -366,6 +368,8 @@ export function prepareBitgetOrder(
   plan: TradingPlanInput,
   clientOrderId: string,
   timestamp?: string,
+  positionMode?: string | null,
+  tradeSideOverride?: 'open' | 'close' | null,
 ) {
   const isOpenLong = plan.side === 'long' || plan.side === 'buy';
   const body: Record<string, unknown> = {
@@ -379,6 +383,11 @@ export function prepareBitgetOrder(
     clientOid: clientOrderId,
     reduceOnly: plan.reduceOnly ? 'YES' : 'NO',
   };
+  // Bitget 계정이 hedge_mode(양방향)이면 tradeSide 가 필수다. 단방향 계정에
+  // tradeSide 를 보내면 40774 로 거부되므로, 계정 모드를 읽어 필요한 경우에만 넣는다.
+  if (String(positionMode ?? '').trim().toLowerCase() === 'hedge_mode') {
+    body.tradeSide = tradeSideOverride ?? (plan.reduceOnly ? 'close' : 'open');
+  }
   if (isBitgetAutomaticEntry(plan)) {
     const stop = Number(plan.stopPrice);
     // Final target protects the residual position without converting the
@@ -448,11 +457,78 @@ export function prepareBitgetOrderQuery(
   return bitgetRequest(credentials, 'GET', '/api/v2/mix/order/detail', null, query, timestamp);
 }
 
+/** 주문 상세를 orderId 로 조회한다. close-positions 처럼 provider 가 clientOid 를
+ *  발급한 주문은 clientOid 조회가 40109(not found)로 실패하므로 orderId 로 재조회한다. */
+export function prepareBitgetOrderQueryById(
+  credentials: BitgetCredentials,
+  symbol: string,
+  orderId: string,
+  timestamp?: string,
+) {
+  const query = `symbol=${encodeURIComponent(symbol.toUpperCase())}&orderId=${encodeURIComponent(orderId)}&productType=USDT-FUTURES`;
+  return bitgetRequest(credentials, 'GET', '/api/v2/mix/order/detail', null, query, timestamp);
+}
+
 export function prepareBitgetAccount(credentials: BitgetCredentials, timestamp?: string) {
   return bitgetRequest(
     credentials, 'GET', '/api/v2/mix/account/accounts', null, 'productType=USDT-FUTURES', timestamp,
     bitgetReadonlyDiagnostic(credentials, 'CLASSIC', 'ASSETS'),
   );
+}
+
+/** Bitget v2 포지션 모드 변경(one_way_mode). 이 저장소의 선물 주문 경로는
+ *  단방향 포지션 모드만 지원하므로(hedge_mode 는 tradeSide 필수) 계정 설정을
+ *  주문 경로와 일치시킨다. 포지션이 열려 있으면 provider 가 거부한다. */
+/** hedge_mode 포지션을 시장가로 전량 청산한다(holdSide 단위).
+ *  Bitget 은 양방향 모드에서 reduceOnly 단독 주문을 22002 로 거부하므로
+ *  공식 close-positions 경로를 사용한다. */
+export function prepareBitgetClosePositions(
+  credentials: BitgetCredentials,
+  symbol: string,
+  holdSide: 'long' | 'short',
+  timestamp?: string,
+) {
+  return bitgetRequest(credentials, 'POST', '/api/v2/mix/order/close-positions',
+    { symbol: symbol.toUpperCase(), productType: 'USDT-FUTURES', holdSide }, '', timestamp);
+}
+
+/**
+ * Bitget only honours presetStopLossPrice/presetStopSurplusPrice on one-way
+ * accounts. On a hedged account the presets are accepted and silently dropped,
+ * so automatic entries must place explicit position TPSL plan orders instead.
+ */
+export function prepareBitgetPlacePositionTpsl(
+  credentials: BitgetCredentials,
+  input: {
+    symbol: string;
+    holdSide: 'long' | 'short';
+    planType: 'pos_profit' | 'pos_loss';
+    triggerPrice: number;
+    size: number;
+    clientOid: string;
+  },
+  timestamp?: string,
+) {
+  return bitgetRequest(credentials, 'POST', '/api/v2/mix/order/place-tpsl-order', {
+    marginCoin: 'USDT',
+    productType: 'USDT-FUTURES',
+    symbol: input.symbol.toUpperCase(),
+    planType: input.planType,
+    triggerPrice: String(input.triggerPrice),
+    triggerType: 'mark_price',
+    holdSide: input.holdSide,
+    size: String(input.size),
+    clientOid: input.clientOid,
+  }, '', timestamp);
+}
+
+export function prepareBitgetSetPositionMode(
+  credentials: BitgetCredentials,
+  productType = 'USDT-FUTURES',
+  timestamp?: string,
+) {
+  return bitgetRequest(credentials, 'POST', '/api/v2/mix/account/set-position-mode',
+    { productType, posMode: 'one_way_mode' }, '', timestamp);
 }
 
 export function prepareBitgetClassicAccountSettings(
@@ -640,7 +716,15 @@ export function prepareUpbitOrder(
     parameters.volume = upbitVolumeString(plan.quantity);
     parameters.price = upbitLimitPriceString(plan.limitPrice);
   } else if (plan.side === 'buy') {
-    parameters.price = upbitKrwAmountString(plan.quoteAmount);
+    // 시장가 매수는 KRW 금액으로 나간다. 승인된 금액(quoteAmount/estimatedKrw)을
+    // 넘는 값이 어느 계층에서든 들어오면 provider 호출 전에 차단한다.
+    const krwAmount = upbitKrwAmountString(plan.quoteAmount);
+    const approvedKrw = Math.floor(Number(plan.estimatedKrw));
+    if (!Number.isFinite(approvedKrw) || approvedKrw <= 0
+      || Number(krwAmount) > approvedKrw) {
+      throw new Error(`UPBIT_MARKET_BUY_AMOUNT_EXCEEDS_APPROVED:${krwAmount}>${approvedKrw}`);
+    }
+    parameters.price = krwAmount;
   } else {
     parameters.volume = upbitVolumeString(plan.quantity);
   }

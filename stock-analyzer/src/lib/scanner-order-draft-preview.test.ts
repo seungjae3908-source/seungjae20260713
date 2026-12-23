@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { AnalysisSelection } from './analysis-selection';
-import { buildScannerOrderDraftPreview } from './scanner-order-draft-preview';
+import type { AnalysisSelection } from './analysis-selection.tsx';
+import { buildScannerOrderDraftPreview } from './scanner-order-draft-preview.ts';
 
 function selection(action: AnalysisSelection['action'] = 'BUY'): AnalysisSelection {
   return {

@@ -27,6 +27,23 @@ import type {
   RiskLevel,
 } from '../sample/types';
 
+const filingFeedLogAt = new Map<string, number>();
+const FILING_FEED_LOG_WINDOW_MS = 60_000;
+function shouldLogFilingFeedFailure(error: unknown): boolean {
+  const row = error as { provider?: unknown; code?: unknown; message?: unknown } | null;
+  const key = `${String(row?.provider ?? '')}|${String(row?.code ?? '')}|${String(row?.message ?? error)}`;
+  const now = Date.now();
+  const last = filingFeedLogAt.get(key) ?? 0;
+  if (now - last < FILING_FEED_LOG_WINDOW_MS) return false;
+  filingFeedLogAt.set(key, now);
+  if (filingFeedLogAt.size > 200) {
+    for (const [k, at] of filingFeedLogAt) {
+      if (now - at >= FILING_FEED_LOG_WINDOW_MS) filingFeedLogAt.delete(k);
+    }
+  }
+  return true;
+}
+
 export interface RiskResult extends RiskAnalysis {
   filings: FilingItem[];
   disclosures: DisclosureItem[];
@@ -326,7 +343,7 @@ export const RiskAnalysisService = {
         feedOk = true;
       }
     } catch (err) {
-      logProviderFailure('risk filing feed unavailable:', err);
+      if (shouldLogFilingFeedFailure(err)) logProviderFailure('risk filing feed unavailable:', err);
     }
 
     const items =

@@ -1,0 +1,270 @@
+{
+ "round": 12,
+ "task": "P3-4MARKET-SIGNAL-EVAL",
+ "title": "4시장 signal-eval 자연 표본 읽기 전용 재집계 및 평가가능/MISSING 분리",
+ "generatedAtIso": "2026-12-02T14:17:04.770524+00:00",
+ "readOnlyProbe": {
+  "script": "tools/app-audit/out/probe-4market-signal-eval.ts",
+  "raw": "tools/app-audit/out/probe-4market-signal-eval.json",
+  "writesPerformed": 0,
+  "markets": [
+   {
+    "market": "KR_STOCK",
+    "directionPolicy": "LONG_ONLY",
+    "naturalSignals": 1939,
+    "bySource": {
+     "scanner_feed": 800,
+     "shadow_trade_ledger": 1139
+    },
+    "evaluableSignals": 0,
+    "missingSignals": 1939,
+    "missingReasons": {
+     "STOP_LOSS_MISSING": 1939,
+     "TARGET1_MISSING": 1939,
+     "DATA_TIMESTAMP_INVALID": 1939,
+     "ENTRY_PRICE_INVALID": 1139
+    },
+    "observedDirections": [
+     "LONG"
+    ],
+    "unsupportedDirectionSignals": 0
+   },
+   {
+    "market": "US_STOCK",
+    "directionPolicy": "LONG_ONLY",
+    "naturalSignals": 1555,
+    "bySource": {
+     "paper_ledger_shadow_only": 88,
+     "scanner_feed": 1000,
+     "shadow_trade_ledger": 467
+    },
+    "evaluableSignals": 0,
+    "missingSignals": 1555,
+    "missingReasons": {
+     "STOP_LOSS_MISSING": 1555,
+     "TARGET1_MISSING": 1555,
+     "DATA_TIMESTAMP_INVALID": 1555,
+     "ENTRY_PRICE_INVALID": 555
+    },
+    "observedDirections": [
+     "LONG"
+    ],
+    "unsupportedDirectionSignals": 0
+   },
+   {
+    "market": "CRYPTO_SPOT",
+    "directionPolicy": "LONG_ONLY",
+    "naturalSignals": 2260,
+    "bySource": {
+     "scanner_feed": 2000,
+     "shadow_trade_ledger": 260
+    },
+    "evaluableSignals": 0,
+    "missingSignals": 2260,
+    "missingReasons": {
+     "STOP_LOSS_MISSING": 2260,
+     "TARGET1_MISSING": 2260,
+     "DATA_TIMESTAMP_INVALID": 2260,
+     "ENTRY_PRICE_INVALID": 1256
+    },
+    "observedDirections": [
+     "LONG"
+    ],
+    "unsupportedDirectionSignals": 0
+   },
+   {
+    "market": "CRYPTO_FUTURES",
+    "directionPolicy": "LONG_SHORT",
+    "naturalSignals": 3007,
+    "bySource": {
+     "scanner_candidates": 7,
+     "scanner_feed": 3000
+    },
+    "evaluableSignals": 0,
+    "missingSignals": 3007,
+    "missingReasons": {
+     "STOP_LOSS_MISSING": 3000,
+     "TARGET1_MISSING": 3007,
+     "DATA_TIMESTAMP_INVALID": 3007
+    },
+    "observedDirections": [
+     "LONG"
+    ],
+    "unsupportedDirectionSignals": 0
+   }
+  ],
+  "totals": {
+   "naturalSignals": 8761,
+   "evaluableSignals": 0,
+   "missingSignals": 8761,
+   "unsupportedDirectionSignals": 0
+  },
+  "verdict": {
+   "sampleSizeSufficient": true,
+   "evaluableSampleSufficient": false,
+   "reason": "자연 표본은 충분하지만 평가에 필요한 손절가·목표가·확정 데이터 시각이 원천에 기록되지 않아 평가 가능 표본이 0이다. 표본 부족(INSUFFICIENT_SAMPLE)이 아니라 데이터 결측(MISSING)이며, 승률·손익은 산출·주장하지 않는다.",
+   "profitabilityClaimAllowed": false,
+   "executionAuthority": "NONE"
+  },
+  "sources": {
+   "scannerFeed": {
+    "path": "/root/seungjae20260713/api-server/latest_scanner_signals.json",
+    "snapshots": 100,
+    "used": true
+   },
+   "shadowTradeLedgers": [
+    {
+     "path": "/opt/stock-app/ops/shadow-multi/state/kr-stock-1d/trades.jsonl",
+     "rows": 1139,
+     "exists": true
+    },
+    {
+     "path": "/opt/stock-app/ops/shadow-multi/state/spot-upbit-4h/trades.jsonl",
+     "rows": 260,
+     "exists": true
+    },
+    {
+     "path": "/opt/stock-app/ops/shadow-multi/state/us-stock-1d/trades.jsonl",
+     "rows": 467,
+     "exists": true
+    }
+   ],
+   "scannerCandidates": {
+    "path": "/root/seungjae20260713/api-server/candidates.json",
+    "rows": 7
+   },
+   "paperForward": {
+    "kr-stock-1d": {
+     "status": "ABSENT",
+     "ready": false,
+     "ledgerEntries": 0,
+     "withNet": 0,
+     "blockers": [
+      "paper_ledger_absent"
+     ]
+    },
+    "us-stock-1d": {
+     "status": "SHADOW_ONLY",
+     "ready": false,
+     "ledgerEntries": 69,
+     "withNet": 69,
+     "blockers": [
+      "shadow_only_ledger_not_forward:69/69"
+     ]
+    },
+    "spot-upbit-4h": {
+     "status": "ABSENT",
+     "ready": false,
+     "ledgerEntries": 0,
+     "withNet": 0,
+     "blockers": [
+      "paper_ledger_absent"
+     ]
+    },
+    "crypto-futures-1h": {
+     "status": "ABSENT",
+     "ready": false,
+     "ledgerEntries": 0,
+     "withNet": 0,
+     "blockers": [
+      "paper_ledger_absent"
+     ]
+    }
+   },
+   "persistentPaperJournal": {
+    "status": "NOT_ACCESSIBLE_WITHOUT_AUTH_SESSION",
+    "blocker": "P1-AUTHENTICATED-READONLY-PROBE",
+    "note": "GET /api/paper-journal/signal-performance 는 로그인 세션이 필요하다. 세션 없이 조회한 자연 표본은 0건이며 0건을 정상 표본으로 간주하지 않는다."
+   }
+  }
+ },
+ "findings": [
+  {
+   "id": "F1",
+   "severity": "HIGH",
+   "status": "FIXED",
+   "summary": "read model이 자연 표본·평가가능·MISSING을 분리하지 않아 4시장 표본 회계가 불가능했다. SignalPerformanceMarketBreakdown/evaluableSignals/missingSignals/missingReasons/pendingSignals/outcomeCoverage/directionIntegrity를 추가.",
+   "evidence": "signal-performance-persistence.service.ts 108줄 추가, TSC 0"
+  },
+  {
+   "id": "F2",
+   "severity": "MEDIUM",
+   "status": "FIXED",
+   "summary": "MISSING 사유(손절가·목표가·확정 시각)를 코드로 노출하지 않아 표본 부족과 데이터 결측을 구분할 수 없었다. signalEvaluability()로 ENTRY_PRICE_INVALID/STOP_LOSS_MISSING/STOP_LOSS_INVALID/TARGET1_MISSING/TARGET1_INVALID/SIGNAL_TIMESTAMP_INVALID/DATA_TIMESTAMP_INVALID 사유를 집계."
+  },
+  {
+   "id": "F3",
+   "severity": "MEDIUM",
+   "status": "FIXED",
+   "summary": "시장별 방향 정책(LONG_ONLY 3시장 vs LONG_SHORT 선물)과 위반 신호가 read model에 없었다. directionPolicyOf/NEGATIVE_DIRECTIONS/directionIntegrity(violations, byMarket) 추가. 방향 판정은 토큰이 아니라 부호(directionSign: BUY|LONG=+1, SELL|SHORT=-1) 기준."
+  },
+  {
+   "id": "F4",
+   "severity": "MEDIUM",
+   "status": "FIXED",
+   "summary": "signal-performance-persistence.service.test.ts 16건이 test.mjs 어느 그룹에도 등록되지 않아 CI에서 한 번도 실행되지 않았다(지속 성능 원장 회귀 공백). unit 레인 phase9에 등록.",
+   "evidence": "grep 결과 학습 서비스 테스트만 등록, 영속 테스트 미등록"
+  },
+  {
+   "id": "F5",
+   "severity": "INFO",
+   "status": "NO_CHANGE_VERIFIED",
+   "summary": "실제 원천(스캐너 피드 6,800 / shadow trade 1,866 / paper-ledger 88 / 후보 7)에는 손절가·목표가·확정 데이터 시각이 없어 평가 가능 표본이 0이다. 이는 표본 부족이 아니라 데이터 결측이며, 승률·손익을 산출·주장하지 않는다. 원천 생산 로직은 이번 라운드에서 재작성하지 않고 후속 OPEN 항목으로 등록."
+  }
+ ],
+ "tests": {
+  "probe": "npx --no-install tsx tools/app-audit/out/probe-4market-signal-eval.ts → EXIT 0, writes 0",
+  "signalPerformancePersistence": "16/16 PASS (기존 10 + 신규 6: 4시장 분해, MISSING≠승/패/0, 방향 정책 위반, outcomeCoverage 정직 집계, 빈 시장 4행, 결측 사유 코드)",
+  "backendTypecheck": "PASS (npx --no-install tsc -p tsconfig.json --noEmit, EXIT 0)",
+  "backendUnit": "2827/2827 PASS (node ./test.mjs unit)",
+  "frontendTypecheck": "PASS (npx --no-install tsc --noEmit, EXIT 0)",
+  "frontendUnit": "397/397 PASS",
+  "frontendBuild": "PASS (vite build, EXIT 0)"
+ },
+ "protectedIntegrity": {
+  "head": "1c9124231",
+  "branch": "agent/research-ui-markets-20261202",
+  "crontab": {
+   "lines": 42,
+   "sha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+   "unchanged": true
+  },
+  "btcGridDaemonPid": 4022323,
+  "btcGridDaemonAlive": true,
+  "cryptoFutures15mFundingV2Sha256Prefix": "923103039780502db694",
+  "derivativesSuiteResultSha256Prefix": "c63bc2256862474e7eb6",
+  "protectedManifestSha256Prefix": "de7a7335cbdc9f373cab",
+  "stage2Sha256Sums": "42/42 OK",
+  "pm2Online": 26,
+  "healthz8080": 200,
+  "deploy": false,
+  "pm2Restart": false,
+  "merge": false,
+  "push": false,
+  "liveOrders": 0,
+  "executionAuthority": "NONE",
+  "liveTrading": false,
+  "virginHoldoutSealed": true,
+  "researchHold1h": true,
+  "note": "FROZEN.sha256 파일은 이 작업 트리에서 발견되지 않아 확인 불가로 기록한다(이전 라운드 기대값 e9417a2f… 유지 주장 없음)."
+ },
+ "blockedPreserved": [
+  "P0-DEPLOY-SHA-LINEAGE",
+  "P1-AUTHENTICATED-READONLY-PROBE",
+  "P2-2-MOBILE-PC-UI-VERIFY",
+  "E2E-AUTHENTICATED-USER-FLOW",
+  "P3-RESEARCH-LOOP-HASH",
+  "P3-STAGE6-H1"
+ ],
+ "openPreserved": [
+  "P1-1-LOOP-SCHEDULER",
+  "P3-WORK-POOL-TIMING-FLAKE"
+ ],
+ "notClaimed": [
+  "승률",
+  "손익",
+  "수익성",
+  "PASS 위장 금지",
+  "표본 부족과 MISSING 혼동 금지"
+ ]
+}

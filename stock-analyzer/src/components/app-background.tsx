@@ -11,18 +11,18 @@ export function AppBackground() {
 
   const background = settings.theme === 'light'
     ? (
-        <div className="fixed inset-0 z-0 bg-[#eef1f6]">
+        <div className="fixed inset-0 z-0 bg-[#dfe6f0]">
           <div
             className="absolute inset-0"
             style={{
               background:
-                'radial-gradient(120% 80% at 50% -10%, rgba(37,99,235,0.10) 0%, rgba(238,241,246,0) 45%), linear-gradient(180deg, #f3f5f9 0%, #eef1f6 55%, #e8ebf1 100%)',
+                'radial-gradient(120% 80% at 50% -10%, rgba(37,99,235,0.08) 0%, rgba(223,230,240,0) 45%), linear-gradient(180deg, #e6ebf3 0%, #dfe6f0 55%, #d6dee9 100%)',
             }}
           />
         </div>
       )
     : (
-        <div className="fixed inset-0 z-0 bg-[#0B0E13]" />
+        <div className="fixed inset-0 z-0 bg-[#dfe6f0]" />
       );
 
   return (

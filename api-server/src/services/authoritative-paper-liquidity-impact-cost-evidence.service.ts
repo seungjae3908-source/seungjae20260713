@@ -7,6 +7,18 @@ export const NATIVE_SUCCESSOR_V3_SOURCE_CONTRACT_FAMILY =
   'SUCCESSOR_SCHEDULE_RELIABILITY_V3';
 export const NATIVE_SUCCESSOR_V3_CALIBRATION_ARTIFACT_VERSION =
   'public-forward-liquidity-calibration-artifact-v1';
+// v4: v3 1시간 슬롯 코호트(2026-09-24~2026-11-06) 종료 후 대표 위임(추천안 1)으로
+// 10분 주기 전방 자연샘플을 공인 입력으로 인정하는 자연표본 시간 코호트.
+export const NATIVE_NATURAL_COHORT_V4_SOURCE_CONTRACT_FAMILY =
+  'PUBLIC_FORWARD_LIQUIDITY_NATURAL_COHORT_V4';
+export const NATIVE_NATURAL_COHORT_V4_CALIBRATION_ARTIFACT_VERSION =
+  'public-forward-liquidity-natural-cohort-v4-calibration-artifact-v1';
+export const NATIVE_NATURAL_COHORT_V4_OOS_OUTCOME_HORIZON_MS = 1000;
+
+const NATIVE_ALLOWED_SOURCE_CONTRACT_FAMILIES = new Set<string>([
+  NATIVE_SUCCESSOR_V3_SOURCE_CONTRACT_FAMILY,
+  NATIVE_NATURAL_COHORT_V4_SOURCE_CONTRACT_FAMILY,
+]);
 export const LIQUIDITY_IMPACT_FIREWALL_SCHEMA =
   'independent-liquidity-impact-calibration-evidence';
 export const LIQUIDITY_IMPACT_FIREWALL_VERSION = 1;
@@ -193,10 +205,14 @@ function validateCalibrationAdmission(
     add(blockers, 'NATIVE_CALIBRATION_ARTIFACT_REQUIRED');
     return null;
   }
-  if (artifact.schemaVersion !== NATIVE_SUCCESSOR_V3_CALIBRATION_ARTIFACT_VERSION) {
+  const isNaturalCohortV4 = artifact.sourceContractFamily
+    === NATIVE_NATURAL_COHORT_V4_SOURCE_CONTRACT_FAMILY;
+  if (artifact.schemaVersion !== NATIVE_SUCCESSOR_V3_CALIBRATION_ARTIFACT_VERSION
+    && !(isNaturalCohortV4
+      && artifact.schemaVersion === NATIVE_NATURAL_COHORT_V4_CALIBRATION_ARTIFACT_VERSION)) {
     add(blockers, 'NATIVE_CALIBRATION_ARTIFACT_VERSION_MISMATCH');
   }
-  if (artifact.sourceContractFamily !== NATIVE_SUCCESSOR_V3_SOURCE_CONTRACT_FAMILY) {
+  if (!NATIVE_ALLOWED_SOURCE_CONTRACT_FAMILIES.has(String(artifact.sourceContractFamily ?? ''))) {
     add(blockers, 'NATIVE_CALIBRATION_SOURCE_FAMILY_MISMATCH');
   }
   if (!text(artifact.artifactIdentity)
@@ -238,7 +254,10 @@ function validateCalibrationAdmission(
     || !positiveInteger(artifact.acceptedGenuineOosN)) {
     add(blockers, 'NATIVE_CALIBRATION_SAMPLE_COUNTS_NOT_READY');
   }
-  if (artifact.oosOutcomeHorizonMs !== 5000
+  const expectedOutcomeHorizonMs = isNaturalCohortV4
+    ? NATIVE_NATURAL_COHORT_V4_OOS_OUTCOME_HORIZON_MS
+    : 5000;
+  if (artifact.oosOutcomeHorizonMs !== expectedOutcomeHorizonMs
     || artifact.heldOutOosValidated !== true
     || artifact.contaminationFree !== true
     || artifact.noRetuningAssertion !== true

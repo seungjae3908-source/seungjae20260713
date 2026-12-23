@@ -1,7 +1,12 @@
 export const AUTH_SESSION_BOOTSTRAP_TIMEOUT_MS = 8_000;
 // The staging release contract requires the frontend deadline to cancel a
 // stalled profile read in under 9s; a slow read still shows the account card.
-export const AUTH_PROFILE_BOOTSTRAP_TIMEOUT_MS = 8_000;
+/**
+ * 회원 정보(프로필) 부트스트랩 마감시간. Supabase 인증이 몰릴 때 8초를 넘겨
+ * 로그인 화면이 잠깐 떴다 사라지는 현상이 있었다(실측 12/13). 여유를 두되
+ * 무한 대기는 하지 않는다(15초). 초과 시 '다시 확인' 안내가 뜬다.
+ */
+export const AUTH_PROFILE_BOOTSTRAP_TIMEOUT_MS = 15_000;
 export const APP_API_SESSION_TIMEOUT_MS = 8_000;
 export const APP_API_REQUEST_TIMEOUT_MS = 12_000;
 

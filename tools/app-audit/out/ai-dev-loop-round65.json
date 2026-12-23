@@ -1,0 +1,115 @@
+{
+  "round": 65,
+  "type": "public-verification+product-development",
+  "protection": {
+    "changed": false,
+    "branch": "agent/research-ui-markets-20261202",
+    "head": "1c9124231",
+    "manifest": "39/40",
+    "cronSha1": "d4fb7617",
+    "pm2": "26/26",
+    "healthz": 200,
+    "apiHealth": 200,
+    "btcGridPid": 4022323,
+    "safety": {
+      "executionAuthority": "NONE",
+      "liveTrading": false,
+      "autoTrading": false,
+      "realOrderEnabled": false,
+      "privateTradingApiAllowed": false,
+      "paidFallback": false
+    },
+    "queue": {
+      "total": 82,
+      "open": 11,
+      "done": 63,
+      "blocked": 8,
+      "sha256Prefix": "c1f5efd3a17c"
+    }
+  },
+  "publicRoutes": {
+    "spec": "e2e/readonly-gate/public-pages-observability.spec.ts",
+    "routes": [
+      "/alerts",
+      "/settings",
+      "/more",
+      "/install",
+      "/watchlist",
+      "/stock/005930",
+      "/crypto/search"
+    ],
+    "result": "7/7 pass",
+    "settleMs": {
+      "alerts": 14415,
+      "settings": 4993,
+      "more": 3990,
+      "install": 4209,
+      "watchlist": 5203,
+      "legacy-stock-redirect": 5607,
+      "crypto-search-redirect": 4309
+    },
+    "pageerrors": 0,
+    "http5xx": 0,
+    "writes": 0,
+    "infiniteLoading": 0
+  },
+  "productFixes": [
+    {
+      "id": "ALERTS-SILENT-FAILURE",
+      "severity": "P1",
+      "cause": "authorizedFetch returns non-ok responses without throwing; markRead ignored return value and had no in-flight guard",
+      "files": [
+        "src/lib/notification-read.ts (new)",
+        "src/lib/notification-read.test.ts (new)",
+        "src/pages/alerts.tsx"
+      ],
+      "fix": [
+        "실패를 값으로 반환하는 순수 모듈",
+        "401/403 안내 문구",
+        "role=alert 오류 배너 + 다시 불러오기",
+        "처리 중 버튼 비활성화/aria-busy",
+        "실패 시 화면 이동 금지"
+      ],
+      "verified": "10/10 unit tests, tsc 0, FE suite 430/432"
+    },
+    {
+      "id": "INSTALL-ALT-TEXT",
+      "severity": "P3",
+      "files": [
+        "src/pages/install.tsx"
+      ],
+      "fix": "아이콘 대체텍스트 앱 이름 불일치 수정",
+      "verified": "E2E /install 상호작용 통과"
+    }
+  ],
+  "tests": {
+    "unitNew": "10/10",
+    "feSuite": {
+      "tests": 432,
+      "pass": 430,
+      "fail": 2,
+      "failClass": "BLOCKED_TEST_INFRA"
+    },
+    "tsc": {
+      "stock-analyzer": 0,
+      "api-server": 0
+    },
+    "e2e": {
+      "publicPages": "7/7",
+      "installInteraction": "pass"
+    }
+  },
+  "criteria": {
+    "total": 130,
+    "pass": 6,
+    "staticOnly": 74,
+    "blocked": 49,
+    "notApplicable": 1,
+    "note": "인증 부재로 실행 검증 항목 증가 없음. 제품 결함 2건은 수정·검증 완료."
+  },
+  "nextWork": [
+    "authorizedFetch 반환값 미검사 패턴 전수 점검",
+    "AI 차트 실시간 재연결/오류 표시(BLOCKED)",
+    "api-server 테스트 러너 공백(승인 필요)"
+  ]
+}

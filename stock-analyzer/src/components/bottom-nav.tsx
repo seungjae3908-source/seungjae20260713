@@ -22,6 +22,7 @@ import {
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/lib/auth';
 import { DesktopSidebarMountedContext } from '@/lib/desktop-shell-context';
+import { interceptSettingsHref } from '@/lib/settings-modal';
 import {
   MOBILE_NAVIGATION,
   cleanAppPath,
@@ -93,7 +94,7 @@ export function BottomNav() {
 
   useEffect(() => {
     if (!presentation?.title) return;
-    document.title = `${presentation.title} · Stock AI`;
+    document.title = `${presentation.title} · Trading AI`;
   }, [presentation?.title]);
 
   useEffect(() => {
@@ -129,6 +130,7 @@ export function BottomNav() {
   function moveTo(href: string) {
     setOpenMenu(null);
     menuItemRefs.current = [];
+    if (interceptSettingsHref(href)) return;
     navigate(href);
   }
 

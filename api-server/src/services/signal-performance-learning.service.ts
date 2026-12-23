@@ -47,11 +47,27 @@ export type SignalSnapshot = Readonly<SignalSnapshotInput> & Readonly<{
   executionAuthority: 'NONE';
 }>;
 
+export type SignalOutcomeBarVolumeState = 'POSITIVE' | 'ZERO' | 'NULL' | 'MISSING';
+
 export interface SignalOutcomeBar {
   timestamp: string;
   high: number;
   low: number;
   close: number;
+  /**
+   * 25차 — 원천 봉의 거래량 상태(있을 때만). 값이 없으면(구 호출자·구 데이터) 기존 판정 규칙을 그대로 쓴다.
+   * ZERO(명시적 0 거래)와 NULL/MISSING(불확실) 봉의 OHLC만으로 WIN/LOSS를 확정하지 않는다.
+   */
+  volumeState?: SignalOutcomeBarVolumeState;
+}
+
+/** 25차 — 거래량 근거로 확정하지 않은 접촉 기록(판정 근거 추적용, 승률 산정에는 쓰지 않는다). */
+export interface SignalOutcomeUntradableTouch {
+  timestamp: string;
+  volumeState: Exclude<SignalOutcomeBarVolumeState, 'POSITIVE'>;
+  target1Hit: boolean;
+  target2Hit: boolean;
+  stopLossHit: boolean;
 }
 
 export interface SignalOutcomeEvaluation {
@@ -70,6 +86,22 @@ export interface SignalOutcomeEvaluation {
   usableBars: number;
   rejectedFutureBars: number;
   conservativeIntrabarConflict: boolean;
+  /** 25차 — ZERO(명시적 0 거래) 봉은 체결 증거가 아니므로 도달 판정에서 제외하고 기록만 한다. */
+  zeroVolumeBarsSkipped?: number;
+  /** 25차 — NULL/MISSING(불확실) 봉도 확정 근거로 쓰지 않고 별도로 센다. */
+  unverifiedVolumeBarsSkipped?: number;
+  /** 25차 — 확정하지 않은 접촉 기록(목표/손절). 판정 근거 추적용이며 결과를 바꾸지 않는다. */
+  untradableTouches?: readonly SignalOutcomeUntradableTouch[];
+  /**
+   * 25차 — 확정 봉의 거래량 상태. ZERO/NULL/MISSING이면 확정이 아니라 미결(EXPIRED)로 남는다.
+   * 거래량 근거가 아예 없는 구 호출자는 null이며 기존 규칙 그대로다.
+   */
+  decisiveVolumeState?: SignalOutcomeBarVolumeState | null;
+  /** 25차 — ZERO 이후 후속 POSITIVE 봉으로 이어서 평가한 봉 수(시간 순서 보존 확인용). */
+  barsEvaluatedAfterUntradable?: number;
+  /** 25차 — 비확정 봉이 반대편 배리어를 먼저/나중에 건드려 순서를 알 수 없는 경우. targetBeforeStop=null 근거. */
+  untradableOppositeBarrierTouch?: boolean;
+  volumeStatePolicy?: 'BAR_VOLUME_STATE_APPLIED' | 'NO_VOLUME_EVIDENCE';
   executionAuthority: 'NONE';
 }
 
@@ -259,16 +291,55 @@ export function evaluateSignalOutcome(input: {
   let timeToStopMs: number | null = null;
   let conservativeIntrabarConflict = false;
   let decisiveOutcome: SignalOutcomeStatus | null = null;
+  // 25차 — 거래량 근거 상태. ZERO/NULL/MISSING 봉은 체결 증거가 아니므로 판정에서 제외하고 기록만 한다.
+  let zeroVolumeBarsSkipped = 0;
+  let unverifiedVolumeBarsSkipped = 0;
+  const untradableTouches: SignalOutcomeUntradableTouch[] = [];
+  let decisiveVolumeState: SignalOutcomeBarVolumeState | null = null;
+  let barsEvaluatedAfterUntradable = 0;
+  let sawUntradable = false;
+  let untradableTargetTouch = false;
+  let untradableStopTouch = false;
+    const volumeStatePolicy = bars.some((bar) => bar.volumeState !== undefined)
+    ? 'BAR_VOLUME_STATE_APPLIED' as const
+    : 'NO_VOLUME_EVIDENCE' as const;
+  // ZERO=명시적 무거래, NULL=값이 null(불확실). MISSING(필드 미제공)은 15차 OHLC 계약을 유지한다
+  // — 필드가 없다는 사실은 '거래가 없었다'는 증거가 아니며, volumeEvidence.missingField로 따로 센다.
+  const isUntradable = (bar: SignalOutcomeBar): boolean =>
+    bar.volumeState === 'ZERO' || bar.volumeState === 'NULL';
 
   for (const bar of bars) {
+    const stopHitProbe = input.snapshot.stopLoss != null && barHitsStop(bar, input.snapshot.stopLoss, input.snapshot.direction);
+    const t1HitProbe = input.snapshot.target1 != null && barHitsTarget(bar, input.snapshot.target1, input.snapshot.direction);
+    const t2HitProbe = input.snapshot.target2 != null && barHitsTarget(bar, input.snapshot.target2, input.snapshot.direction);
+
+    if (isUntradable(bar)) {
+      // 명시적 0 거래(ZERO) 또는 null 값(NULL) — 봉은 존재하지만 체결 증거가 없다.
+      // 목표/손절 접촉은 '기록'만 하고, 이 봉만으로 WIN/LOSS를 확정하지 않는다.
+      if (bar.volumeState === 'ZERO') zeroVolumeBarsSkipped += 1;
+      else unverifiedVolumeBarsSkipped += 1;
+      untradableTouches.push(Object.freeze({
+        timestamp: bar.timestamp,
+        volumeState: bar.volumeState as 'ZERO' | 'NULL' | 'MISSING',
+        target1Hit: t1HitProbe,
+        target2Hit: t2HitProbe,
+        stopLossHit: stopHitProbe,
+      }));
+      if (t1HitProbe || t2HitProbe) untradableTargetTouch = true;
+      if (stopHitProbe) untradableStopTouch = true;
+      sawUntradable = true;
+      continue; // MFE/MAE·확정 판정 어디에도 쓰지 않는다(가격은 존재하나 거래 가능성 근거가 없다).
+    }
+    if (sawUntradable) barsEvaluatedAfterUntradable += 1; // ZERO 이후 후속 봉으로 이어서 평가한 봉 수
+
     const favorablePrice = directionSign(input.snapshot.direction) === 1 ? bar.high : bar.low;
     const adversePrice = directionSign(input.snapshot.direction) === 1 ? bar.low : bar.high;
     maxFavorable = Math.max(maxFavorable, directionalReturn(entry, favorablePrice, input.snapshot.direction));
     maxAdverse = Math.min(maxAdverse, directionalReturn(entry, adversePrice, input.snapshot.direction));
 
-    const stopHit = input.snapshot.stopLoss != null && barHitsStop(bar, input.snapshot.stopLoss, input.snapshot.direction);
-    const t1Hit = input.snapshot.target1 != null && barHitsTarget(bar, input.snapshot.target1, input.snapshot.direction);
-    const t2Hit = input.snapshot.target2 != null && barHitsTarget(bar, input.snapshot.target2, input.snapshot.direction);
+    const stopHit = stopHitProbe;
+    const t1Hit = t1HitProbe;
+    const t2Hit = t2HitProbe;
     const barTime = parseTime(bar.timestamp);
 
     if (stopHit && (t1Hit || t2Hit) && decisiveOutcome == null) {
@@ -276,27 +347,31 @@ export function evaluateSignalOutcome(input: {
       stopLossHit = true;
       timeToStopMs = barTime - signalTime;
       decisiveOutcome = 'LOSS';
+      decisiveVolumeState = bar.volumeState ?? null;
       break;
     }
     if (stopHit && decisiveOutcome == null) {
       stopLossHit = true;
       timeToStopMs = barTime - signalTime;
       decisiveOutcome = 'LOSS';
+      decisiveVolumeState = bar.volumeState ?? null;
       break;
     }
     if (t1Hit) {
       target1Hit = true;
       if (timeToTargetMs == null) timeToTargetMs = barTime - signalTime;
-      if (decisiveOutcome == null) decisiveOutcome = 'WIN';
+      if (decisiveOutcome == null) { decisiveOutcome = 'WIN'; decisiveVolumeState = bar.volumeState ?? null; }
     }
     if (t2Hit) {
       target2Hit = true;
       if (timeToTargetMs == null) timeToTargetMs = barTime - signalTime;
-      if (decisiveOutcome == null) decisiveOutcome = 'WIN';
+      if (decisiveOutcome == null) { decisiveOutcome = 'WIN'; decisiveVolumeState = bar.volumeState ?? null; }
     }
   }
 
-  const finalClose = bars.length ? bars[bars.length - 1]!.close : null;
+  // 25차 — 마지막 봉이 비확정(ZERO/NULL/MISSING)이면 그 종가를 평가 종가로 쓰지 않는다.
+  const tradableBars = bars.filter((bar) => !isUntradable(bar));
+  const finalClose = tradableBars.length ? tradableBars[tradableBars.length - 1]!.close : null;
   const returnPercent = finalClose == null ? null : directionalReturn(entry, finalClose, input.snapshot.direction);
   const neutralThreshold = Math.max(0, input.neutralThresholdPercent ?? 0.1);
   let outcome: SignalOutcomeStatus;
@@ -321,6 +396,14 @@ export function evaluateSignalOutcome(input: {
     usableBars: bars.length,
     rejectedFutureBars,
     conservativeIntrabarConflict,
+    zeroVolumeBarsSkipped,
+    unverifiedVolumeBarsSkipped,
+    untradableTouches: Object.freeze(untradableTouches),
+    decisiveVolumeState,
+    barsEvaluatedAfterUntradable,
+    untradableOppositeBarrierTouch:
+      (decisiveOutcome === 'WIN' && untradableStopTouch) || (decisiveOutcome === 'LOSS' && untradableTargetTouch),
+    volumeStatePolicy,
     executionAuthority: SIGNAL_PERFORMANCE_EXECUTION_AUTHORITY,
   };
 }

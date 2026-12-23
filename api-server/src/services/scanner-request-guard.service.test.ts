@@ -53,3 +53,21 @@ test('fixed-window rate limit returns a bounded retry time', () => {
   now += 10_000;
   guard.acquire('member-1', 'c').release();
 });
+
+test('응답이 끝나지 않아 release()가 빠진 잠금도 제한 시간이 지나면 자동 해제된다', () => {
+  let now = 10_000;
+  const guard = new ScannerRequestGuard({
+    maxConcurrentPerMember: 2,
+    maxLeaseMs: 60_000,
+    now: () => now,
+  });
+  guard.acquire('member-1', 'stuck-a');
+  guard.acquire('member-1', 'stuck-b');
+  assert.throws(
+    () => guard.acquire('member-1', 'fresh'),
+    (error: unknown) => error instanceof ScannerRequestGuardError && error.code === 'SCAN_CONCURRENCY_LIMIT',
+  );
+  now += 60_001;
+  const recovered = guard.acquire('member-1', 'fresh');
+  recovered.release();
+});

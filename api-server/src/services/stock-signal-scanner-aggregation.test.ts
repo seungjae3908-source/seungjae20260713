@@ -8,7 +8,14 @@ import {
   requiresPublicOnlyKrUniverse,
   type ScannerUniverseEntry,
 } from './scanner-universe.service';
-import { aggregateUsSessionCandles, completedStockScannerCandles } from './stock-signal-scanner.service';
+import { aggregateUsSessionCandles, completedStockScannerCandles, stockScannerContextTimeframe } from './stock-signal-scanner.service';
+
+test('US 1D 스캔의 상위 시간봉 맥락은 60분봉이다(4H 집계는 하루 1봉뿐이라 EMA60·HTF 재구성 불가)', () => {
+  assert.equal(stockScannerContextTimeframe('US', '1D', 'position'), '60m');
+  assert.equal(stockScannerContextTimeframe('US', '4H', 'swing'), '60m');
+  assert.equal(stockScannerContextTimeframe('US', '15m', 'scalping'), '15m');
+  assert.equal(stockScannerContextTimeframe('KR', '1D', 'position'), '4H');
+});
 
 test('stock scanner uses completed intraday bars and preserves invalid/future facts for explicit quality rejection', () => {
   const now = Date.parse('2026-10-12T15:30:00Z');
@@ -59,16 +66,30 @@ test('KR scanner treats an unconfigured Kiwoom provider as public-only and exclu
       ticker: '0000Z0', name: '공개 공급자 미지원 상품', market: 'KR', currency: 'KRW', assetType: 'ETF',
       exchange: 'ETF·ETN', listingStatus: 'LISTED', source: 'krx-symbol-master',
     },
+    {
+      ticker: '069500', name: 'KODEX 200', market: 'KR', currency: 'KRW', assetType: 'ETF',
+      exchange: 'ETF·ETN', listingStatus: 'LISTED', source: 'krx-symbol-master',
+    },
+    {
+      ticker: '059180', name: '코넥스 종목', market: 'KR', currency: 'KRW', assetType: 'STOCK',
+      exchange: '코넥스', listingStatus: 'LISTED', source: 'krx-symbol-master',
+    },
   ];
 
   const filtered = excludeUnsupportedKrPublicProviderSymbols(entries);
-  assert.deepEqual(filtered.entries.map((entry) => entry.ticker), ['005930']);
+  assert.deepEqual(filtered.entries.map((entry) => entry.ticker), ['005930', '069500']);
   assert.deepEqual(filtered.exclusions, [{
     ticker: '0000Z0',
     name: '공개 공급자 미지원 상품',
     exchange: 'ETF·ETN',
     assetType: 'ETF',
     reason: 'PUBLIC_PROVIDER_UNSUPPORTED_ALPHANUMERIC_KRX_SYMBOL',
+  }, {
+    ticker: '059180',
+    name: '코넥스 종목',
+    exchange: '코넥스',
+    assetType: 'STOCK',
+    reason: 'PUBLIC_PROVIDER_UNSUPPORTED_KONEX_EXCHANGE',
   }]);
 });
 

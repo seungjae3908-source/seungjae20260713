@@ -337,6 +337,7 @@ function commonInput({ market, side, symbol, candles, leverage, quantityStep, fu
     costModel: Object.freeze({
       entryFeeRate: 0.0004,
       exitFeeRate: 0.0004,
+      taxRate: 0,
       slippageRate: 0.00025,
       spreadRate: 0.00015,
       latencyBars: 1,

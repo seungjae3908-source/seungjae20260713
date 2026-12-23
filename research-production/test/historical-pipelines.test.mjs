@@ -67,7 +67,8 @@ test('historical pipeline preserves intentional data_blocked instead of converti
   assert.equal(result.successCount, 2);
   assert.equal(result.blockedDataCount, 1);
   assert.equal(result.technicalFailureCount, 0);
-  assert.equal(result.failedCount, 1);
+  // blocked_data 는 기술 실패가 아니므로 failedCount(실패 작업 수)에 합산하지 않는다.
+  assert.equal(result.failedCount, 0);
   const futures = result.results.find((row) => row.id === 'crypto-futures-derivatives');
   assert.equal(futures.status, 'blocked_data');
   assert.equal(futures.stepCount, 1);

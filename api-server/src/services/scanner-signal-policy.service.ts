@@ -1,3 +1,4 @@
+import { computeScannerPlanLevels } from './scanner-price-plan-levels';
 import { createHash } from 'node:crypto';
 import type { CatalogEntry } from '../data/catalog';
 import type { AssetType } from '../data/asset-type';
@@ -222,46 +223,20 @@ function pricePlan(
   const support = Math.min(...recent.map((row) => row.low));
   const resistance = Math.max(...recent.map((row) => row.high));
   const format = (value: number): number | null => roundPriceToTick(Math.max(0, value), tick);
-  if (direction === 'LONG') {
-    const stop = Math.min(support - currentAtr * 0.1, price - Math.max(currentAtr * 1.25, price * 0.01));
-    const risk = price - stop;
-    if (!(risk > 0)) {
-      return { plan: emptyPricePlan(), volatilityPercent: round(currentAtr / price * 100) };
-    }
-    const target1 = Math.max(resistance, price + risk * 1.5);
-    const target2 = price + risk * 2.2;
-    const entryFrom = format(Math.max(support, price - currentAtr * 0.35));
-    const entryTo = format(price);
-    const stopPrice = format(stop);
-    const targetPrice1 = format(target1);
-    const targetPrice2 = format(target2);
-    if ([entryFrom, entryTo, stopPrice, targetPrice1, targetPrice2].some((value) => value == null)) {
-      return { plan: emptyPricePlan(), volatilityPercent: round(currentAtr / price * 100) };
-    }
-    return {
-      plan: {
-        entryZone: { from: entryFrom!, to: entryTo! },
-        invalidation: stopPrice!,
-        stopLoss: stopPrice!,
-        targets: [targetPrice1!, targetPrice2!],
-        riskReward: round((target1 - price) / risk),
-      },
-      volatilityPercent: round(currentAtr / price * 100),
-    };
-  }
-
-  const stop = Math.max(resistance + currentAtr * 0.1, price + Math.max(currentAtr * 1.25, price * 0.01));
-  const risk = stop - price;
-  if (!(risk > 0)) {
+  // 목표 도달률 개선(2026-12-23): 손절 1.0 ATR(최소 1%), 목표1 1.5R·목표2 2.2R 고정.
+  const levels = computeScannerPlanLevels({ price, atr: currentAtr, direction });
+  if (!levels) {
     return { plan: emptyPricePlan(), volatilityPercent: round(currentAtr / price * 100) };
   }
-  const target1 = Math.min(support, price - risk * 1.5);
-  const target2 = Math.max(0, price - risk * 2.2);
-  const entryFrom = format(price);
-  const entryTo = format(Math.min(resistance, price + currentAtr * 0.35));
-  const stopPrice = format(stop);
-  const targetPrice1 = format(target1);
-  const targetPrice2 = format(target2);
+  const entryFrom = direction === 'LONG'
+    ? format(Math.max(support, price - currentAtr * 0.35))
+    : format(price);
+  const entryTo = direction === 'LONG'
+    ? format(price)
+    : format(Math.min(resistance, price + currentAtr * 0.35));
+  const stopPrice = format(levels.stopPrice);
+  const targetPrice1 = format(levels.target1);
+  const targetPrice2 = format(levels.target2);
   if ([entryFrom, entryTo, stopPrice, targetPrice1, targetPrice2].some((value) => value == null)) {
     return { plan: emptyPricePlan(), volatilityPercent: round(currentAtr / price * 100) };
   }
@@ -271,7 +246,7 @@ function pricePlan(
       invalidation: stopPrice!,
       stopLoss: stopPrice!,
       targets: [targetPrice1!, targetPrice2!],
-      riskReward: round((price - target1) / risk),
+      riskReward: round(levels.rewardRisk),
     },
     volatilityPercent: round(currentAtr / price * 100),
   };
@@ -405,8 +380,16 @@ export function applyStockSignalPolicy(input: StockSignalPolicyInput): ScannerSi
   if (universeEntry.listingStatus !== 'LISTED') warnings.push('상장 상태 미확인');
   if (technicalPlan.plan.riskReward == null) warnings.push('시장 가격 단위 또는 변동성 데이터 부족');
 
+  // 거래대금은 일간 누적 기준이어야 한다. 마지막 봉 거래량 × 가격을 쓰면
+  // 5m·15m·1H 봉에서 일간 거래대금의 일부만 잡혀 대형주도 LIQUIDITY_LOW로 오거절된다.
+  // 시세 응답의 거래량(quote.volume)으로 계산된 card.liquidity(일간)를 우선하고,
+  // 없을 때만 마지막 봉 거래량으로 대체한다.
   const volume = candles.at(-1)?.volume ?? null;
-  const tradingValue = volume != null && Number.isFinite(volume) ? volume * card.price : card.liquidity;
+  const barTradingValue = volume != null && Number.isFinite(volume) ? volume * card.price : null;
+  const dailyTradingValue = typeof card.liquidity === 'number' && Number.isFinite(card.liquidity) && card.liquidity > 0
+    ? card.liquidity
+    : null;
+  const tradingValue = dailyTradingValue ?? barTradingValue;
   const sources = new Set<string>(['market-quote', 'market-candles']);
   for (const item of evidence) {
     if (item.status !== 'unverified') sources.add(item.source);

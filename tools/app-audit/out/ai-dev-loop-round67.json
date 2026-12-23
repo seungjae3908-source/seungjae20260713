@@ -1,0 +1,115 @@
+{
+  "round": 67,
+  "title": "AI 차트 실시간 스트리밍 재연결·오류 표시 개선",
+  "generatedAtIso": "2026-12-05T09:05:00+09:00",
+  "protection": {
+    "changed": false,
+    "branch": "agent/research-ui-markets-20261202",
+    "head": "1c9124231",
+    "manifest": "39/40",
+    "manifestDiff": ["scripts/run-research-loop.js"],
+    "cronLines": 42,
+    "cronSha1": "d4fb7617",
+    "pm2": "26/26",
+    "healthz": 200,
+    "apiHealth": 200,
+    "btcGridPid": 4022323,
+    "queue": { "total": 82, "open": 11, "done": 63, "blocked": 8, "sha256Prefix": "c1f5efd3a17c" },
+    "safety": {
+      "executionAuthority": "NONE",
+      "liveTrading": false,
+      "autoTrading": false,
+      "paidFallback": false,
+      "dashboardPayload": { "readOnlyDashboard": true, "liveTrading": false, "privateApi": false, "orderAuthority": false, "forbiddenAuthorityObserved": false }
+    },
+    "discrepancy": {
+      "severity": "REPORT_ONLY_NOT_MODIFIED",
+      "source": "/opt/stock-app/api-server/.env (운영 배포 산출물, git 작업 트리 밖)",
+      "process": "pm2 stock-app, started 2026-12-01T08:00, restarts 60, before this session",
+      "observed": {
+        "LIVE_TRADING": false,
+        "AUTO_TRADING": false,
+        "LIVE_TRADING_ACTIVATION_APPROVED": false,
+        "REAL_ORDER_ENABLED": true,
+        "PRIVATE_TRADING_API_ALLOWED": true
+      },
+      "expected": { "REAL_ORDER_ENABLED": false, "PRIVATE_TRADING_API_ALLOWED": false },
+      "action": "modified nothing; .env edit and pm2 restart are forbidden; operator decision required",
+      "correction": "Round 66 recorded all flags false based on the read-only dashboard safety payload, not the deployment env"
+    }
+  },
+  "streaming": {
+    "entryPoint": "stock-analyzer/src/components/unified-analysis-chart.tsx",
+    "client": "stock-analyzer/src/lib/ai-chart-public-stream-client.ts",
+    "transport": "WebSocket (Upbit/Bitget public trade feeds) + REST polling fallback",
+    "providers": {
+      "UPBIT": "wss://api.upbit.com/websocket/v1 (public, no auth)",
+      "BITGET": "wss://ws.bitget.com/v2/ws/public (public, no auth)",
+      "KR_STOCK_US_STOCK": "REST polling only (no public stream ownership)"
+    },
+    "statuses": ["DISCONNECTED", "CONNECTING", "WAITING_FIRST_EVENT", "LIVE_STREAM", "RECOVERING", "FALLBACK_POLLING"],
+    "backoff": { "baseMs": 1000, "capMs": 30000, "maxReconnectAttempts": 5, "preopenRetries": 1 },
+    "heartbeatMs": 30000,
+    "staleAfterMs": 45000,
+    "authApplicability": "public streams have no auth; AUTH_REQUIRED applies only to REST snapshot fetch (401/403)"
+  },
+  "defects": [
+    { "id": "D1", "severity": "P1", "title": "RECOVERING 에서 REST refetch → 클라이언트 재생성 → reconnectAttempts 리셋 → 무한 재연결/중복 요청", "fixed": true },
+    { "id": "D2", "severity": "P1", "title": "폴백/쿨다운 후 수동 재시도 경로 없음, restart 가 FALLBACK 가드에 막힘", "fixed": true },
+    { "id": "D3", "severity": "P2", "title": "핸드셰이크 실패 시 0회 재시도로 즉시 장기 폴백", "fixed": true },
+    { "id": "D4", "severity": "P2", "title": "DATA_STALE 이 DEGRADED 와 구분되지 않음", "fixed": true },
+    { "id": "D5", "severity": "P2", "title": "마지막 정상 수신 시각 미표시", "fixed": true },
+    { "id": "D6", "severity": "P2", "title": "401/403 이 일반 오류로 뭉개지고 5xx 비-JSON 이 malformed-response 로 오분류", "fixed": true }
+  ],
+  "changedFiles": [
+    { "path": "stock-analyzer/src/lib/ai-chart-public-stream-client.ts", "change": "restart() 추가, preopen 1회 백오프 재시도, STREAM_DATA_STALE 진단" },
+    { "path": "stock-analyzer/src/components/unified-analysis-chart.tsx", "change": "RECOVERING refetch 제거, STALE 구분, 재연결 버튼, 마지막 수신 시각, 401/403 화면 분기" },
+    { "path": "stock-analyzer/src/lib/unified-chart-data.ts", "change": "unauthorized/forbidden kind + 401/403 매핑, 실패 응답 비-JSON 파싱 흡수" }
+  ],
+  "newFiles": [
+    { "path": "stock-analyzer/src/lib/ai-chart-public-stream-reconnect.test.ts", "reason": "12개 시나리오 단위/계약 테스트" },
+    { "path": "docs/app-audit-round67-report.md", "reason": "A~K 보고서" },
+    { "path": "tools/app-audit/out/ai-dev-loop-round67.json", "reason": "기계 판독 산출물" }
+  ],
+  "deletedFiles": [],
+  "realEvidence": {
+    "publicProviderTrades": { "market": "UPBIT", "symbol": "KRW-BTC", "tradesIn12s": 80, "statusSequence": ["CONNECTING", "WAITING_FIRST_EVENT", "LIVE_STREAM"], "freshness": "FRESH" },
+    "realDropReconnect": { "trigger": "TCP destroy → close 1006", "statusSequence": ["LIVE_STREAM", "RECOVERING:SOCKET_CLOSED", "RECOVERING:RECONNECTING", "WAITING_FIRST_EVENT", "LIVE_STREAM"], "tradesAfterRecovery": 231, "sockets": 2, "reconnectAttempts": 0 },
+    "stopCleanup": { "statusAfterStop": "DISCONNECTED", "furtherTrades": 0 },
+    "unauthenticatedScreen": { "route": "/ai-chart", "result": "account screen (STORAGE_NOT_CONFIGURED)", "apiCalls": 0, "writes": 0, "pageErrors": 0, "websockets": ["vite-hmr"] }
+  },
+  "scenarios": [
+    { "id": 1, "name": "최초 연결 성공", "method": "real+unit", "verdict": "PASS" },
+    { "id": 2, "name": "최초 연결 실패", "method": "unit", "verdict": "PASS_UNIT_ONLY", "note": "Node undici does not emit onclose on refused connect" },
+    { "id": 3, "name": "도중 네트워크 단절", "method": "real+unit", "verdict": "PASS" },
+    { "id": 4, "name": "서버 연결 종료", "method": "real+unit", "verdict": "PASS" },
+    { "id": 5, "name": "1차 재연결 실패 후 성공", "method": "unit", "verdict": "PASS" },
+    { "id": 6, "name": "연속 실패 최대 도달", "method": "unit", "verdict": "PASS" },
+    { "id": 7, "name": "인증 만료 401/403", "method": "unit", "verdict": "PASS_UNIT_ONLY", "note": "real screen BLOCKED (no session)" },
+    { "id": 8, "name": "서버 5xx", "method": "unit", "verdict": "PASS" },
+    { "id": 9, "name": "수신 중단 DATA_STALE", "method": "unit", "verdict": "PASS_UNIT_ONLY" },
+    { "id": 10, "name": "재연결 중 중복 요청 방지", "method": "real+unit", "verdict": "PASS" },
+    { "id": 11, "name": "unmount 정리", "method": "real+unit", "verdict": "PASS" },
+    { "id": 12, "name": "복구 후 갱신", "method": "real+unit", "verdict": "PASS" }
+  ],
+  "tests": {
+    "newTestFile": { "path": "stock-analyzer/src/lib/ai-chart-public-stream-reconnect.test.ts", "tests": 14, "pass": 14, "fail": 0 },
+    "feFull": { "command": "node --test src/lib/*.test.ts", "tests": 458, "pass": 456, "fail": 2 },
+    "feBlockedInfra": ["src/lib/paper-flat-recovery-backend.test.ts", "src/lib/paper-trading-storage.test.ts"],
+    "newFailures": 0,
+    "tscFe": { "errors": 0 },
+    "tscApiServer": { "errors": 0 },
+    "e2ePlainGate": { "passed": 47, "skipped": 1, "failed": 0 }
+  },
+  "blocked": [
+    "AI 차트 실시간 실화면 상태 배지 검증 (인증/설정 필요)",
+    "실제 401/403 응답의 chart-auth-required 렌더 확인 (보호 API 필요)",
+    "등급별 CapabilityGate 실행 검증"
+  ],
+  "dashboard": { "P": 8, "S": 76, "B": 46, "N": 1, "total": 130, "verificationRate": "6.2%" },
+  "nextWork": [
+    "4개 시장 캔들 REST 실측(공개 GET)으로 AI 차트 데이터출처·FE→BE 실행 증거 확보",
+    "인증 승인 시 AI 차트 실시간 실화면 상태 표시 E2E 1건",
+    "api-server 테스트 러너 도입은 승인 문서만 유지"
+  ]
+}

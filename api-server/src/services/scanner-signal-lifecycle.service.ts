@@ -100,6 +100,23 @@ export function scannerLifecycleStateForRiskBridge(state: ScannerSignalState | s
   return 'INVALIDATED';
 }
 
+/**
+ * 알림 자격 하드 가드.
+ * B/C/D 등급 · 노이즈 필터 탈락(pass=false) · strongSignalEligible 불가 카드는
+ * 어떤 경로로도 텔레그램/인앱/팔로업 알림을 생성하지 않는다.
+ */
+export function scannerCardAlertEligible(
+  card: Pick<ScannerSignalCard, 'strongSignalEligible'> & {
+    signalGrade?: ScannerSignalCard['signalGrade'];
+    signalQuality?: { pass?: boolean } | null;
+  },
+): boolean {
+  if (card.strongSignalEligible !== true) return false;
+  if (card.signalQuality && card.signalQuality.pass === false) return false;
+  if (card.signalGrade != null && card.signalGrade !== 'S' && card.signalGrade !== 'A') return false;
+  return true;
+}
+
 function nextState(
   previousState: ScannerSignalState | null,
   card: ScannerSignalCard,
@@ -110,7 +127,7 @@ function nextState(
   if (previous && ORDER_OWNED_STATES.has(previous)) return previous;
   if (!Number.isFinite(Date.parse(card.expiresAt)) || Date.parse(card.expiresAt) <= now) return 'EXPIRED';
   if (invalid(card)) return 'INVALIDATED';
-  if (!card.strongSignalEligible) {
+  if (!scannerCardAlertEligible(card)) {
     return previous && ['CONFIRMED', 'ARMED', 'ENTRY_ZONE', 'APPROVAL_PENDING'].includes(previous)
       ? 'INVALIDATED'
       : 'CANDIDATE';
@@ -144,6 +161,8 @@ function alertFrom(card: ScannerSignalCard, idempotencyKey: string): ScannerAler
       .slice(0, 8),
     orderSubmitted: false,
     exchangeRequestSent: false,
+    signalGrade: card.signalGrade,
+    signalQualityPass: card.signalQuality ? card.signalQuality.pass : undefined,
   };
 }
 
@@ -262,7 +281,7 @@ export function applyScannerSignalLifecycle(
       strongSignalEligible: card.strongSignalEligible && !SCANNER_TERMINAL_STATES.has(state) };
     const idempotencyKey = alertKey(signalId);
     let lastAlertKey = resetCycle ? null : existing?.lastAlertKey ?? null;
-    if (state === 'APPROVAL_PENDING' && lastAlertKey !== idempotencyKey) {
+    if (state === 'APPROVAL_PENDING' && lastAlertKey !== idempotencyKey && scannerCardAlertEligible(nextCard)) {
       alerts.push(alertFrom(nextCard, idempotencyKey));
       lastAlertKey = idempotencyKey;
     }

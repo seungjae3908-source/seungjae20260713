@@ -61,6 +61,8 @@ export interface CompanyProfile {
 }
 
 export interface Quote {
+	name?: string;
+	tradingValue?: number;
 	price: number;
 	changeAmount: number;
 	changePercent: number;

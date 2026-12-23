@@ -5,6 +5,8 @@ import { isRiskReducingExitPlan } from './live-connection-verification.service';
 import { evaluateTradingPlan } from './trade-automation-risk.service';
 import type { TradingRepository } from './trade-automation.repository';
 import { tripKillSwitchForRiskFailure } from './trade-kill-switch.service';
+import { ownerVerificationOrderDecision } from './owner-live-verification-order.service';
+import { cryptoLiveArmDecision } from './crypto-live-arm.service';
 import { resolveRulePackPilotDynamicCapPolicy } from './trade-rule-pack-pilot-capital.service';
 import {
   assertCancellationAllowed,
@@ -16,6 +18,7 @@ import {
   fetchTradingPlanMarketIntelligence,
   marketIntelligenceTradeDecision,
 } from './trade-market-intelligence.service';
+import { alignmentBlocksAutomaticEntry, alignmentReasons, intelligenceAlignment } from './market-intelligence-alignment.service';
 import {
   liveExecutionAuthority,
   spotLiveCapabilityDecision,
@@ -158,6 +161,17 @@ function serverLiveEnabledForPlan(input: TradingPlanInput, policy: TradingPolicy
   return liveExecutionEnabled(input.exchange);
 }
 
+/**
+ * 수량 뺄셈에서 2진 부동소수 잔재를 지운다(0.001 - 0.0004 = 0.0006000000000000001).
+ * 잔여수량은 원장 비교·화면 표시·거래소 재조회에 그대로 쓰이므로 지수 표기가 아닌
+ * 12자리 유효숫자로 정리해 '0.0006' 과 같게 만든다(비교·표시 오탐 방지).
+ */
+export function subtractQuantity(total: number, filled: number): number {
+  const value = Number(total) - Number(filled);
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Number(value.toPrecision(12)));
+}
+
 export class TradeAutomationService {
   constructor(private repository: TradingRepository) {}
 
@@ -167,7 +181,42 @@ export class TradeAutomationService {
       || await this.repository.getGlobalEmergencyStop();
   }
 
-  private async marketIntelligenceDecision(input: TradingPlanInput) {
+  /**
+   * AI(시장 인텔리전스) 의견을 주문 판단에 결합한다.
+   *
+   * - 자동 진입에서 AI 의견이 규칙 방향과 정면으로 반대면 주문하지 않는다
+   *   (blockCode: AI_RULE_CONFLICT_SKIP). 막은 이유와 점수 차이는 사유로 남는다.
+   * - 중립/판단 불가는 막지 않고 근거만 기록한다(정보 부재로 자동매매가 조용히
+   *   멈추는 것을 막기 위해). 판단 근거는 계획 경고로 남아 감사 추적이 된다.
+   * - 청산(reduceOnly)은 이 계약에서 제외한다. 손절을 AI 의견으로 지연시키지 않는다.
+   */
+  private withIntelligenceAlignment<T extends { allowed: boolean; warnings: string[] }>(
+    input: TradingPlanInput,
+    decision: T & { intelligence?: { status?: string; serviceSha?: string | null;
+      scanner?: { bullishScore?: number | null; bearishScore?: number | null } } | null },
+  ): T {
+    // 계획 입력에는 실행모드가 아직 없을 수 있다(주문 시점에 확정). 없으면 수동으로 본다.
+    const executionMode = (input as { executionMode?: string }).executionMode;
+    const automatic = executionMode === 'automatic';
+    if (!decision.allowed || input.reduceOnly === true) return decision;
+    const intelligence = decision.intelligence;
+    if (!intelligence || intelligence.status !== 'READY') return decision;
+    const verdict = intelligenceAlignment(input.side, intelligence.scanner ?? {});
+    const reasons = alignmentReasons(verdict, intelligence.serviceSha ?? null);
+    if (alignmentBlocksAutomaticEntry({
+      verdict, reduceOnly: input.reduceOnly, automatic, live: input.accountMode === 'live',
+    })) {
+      return {
+        ...decision,
+        allowed: false,
+        blockCode: 'AI_RULE_CONFLICT_SKIP',
+        warnings: [...decision.warnings, ...reasons],
+      } as unknown as T;
+    }
+    return { ...decision, warnings: [...decision.warnings, ...reasons] } as T;
+  }
+
+  private async marketIntelligenceDecision(input: TradingPlanInput, scopeUserId?: string) {
     if (input.reduceOnly === true && !isRiskReducingExitPlan(input)) {
       return { allowed: false, blockCode: 'REDUCE_ONLY_SIDE_INVALID', warnings: [] };
     }
@@ -178,8 +227,45 @@ export class TradeAutomationService {
         warnings: ['RISK_REDUCING_EXIT_MARKET_INTELLIGENCE_ENTRY_GATE_SKIPPED'],
       };
     }
+    // 실행 평면 규칙 전용(2026-12-23): 자동매매는 AI 시장 인텔리전스·13인 판단을 거치지 않는다.
+    // 자동 진입 판정은 규칙(가격계획·실증 우위 게이트·위험 한도)으로만 하고, AI 의견은 연구에만 쓴다.
+    if ((input as { executionMode?: string }).executionMode === 'automatic') {
+      return {
+        allowed: true,
+        blockCode: null,
+        warnings: ['EXECUTION_RULES_ONLY_AI_INTELLIGENCE_GATE_DISABLED'],
+      };
+    }
+    // 오너 검증 주문(1회·상한·코인 한정)만 인텔리전스 증거 게이트를 건너뛴다.
+    // 증거를 조작하는 대신, 서버 env 로 명시 허용한 동안만 통과하며 그 외 규칙
+    // (주문상한·중복·긴급정지·자격증명·capability)은 모두 그대로 적용된다.
+    const ownerVerification = ownerVerificationOrderDecision(input);
+    if (ownerVerification.allowed) {
+      return {
+        allowed: true,
+        blockCode: null,
+        warnings: [`OWNER_LIVE_VERIFICATION_ORDER_GATE_BYPASSED:${ownerVerification.nonce ?? ''}`],
+      };
+    }
     const intelligence = await fetchTradingPlanMarketIntelligence(input);
-    return marketIntelligenceTradeDecision(intelligence, input.accountMode);
+    const decision = marketIntelligenceTradeDecision(intelligence, input.accountMode);
+    if (decision.allowed || decision.blockCode !== 'MARKET_INTELLIGENCE_FORWARD_EVIDENCE_REQUIRED') {
+      return this.withIntelligenceAlignment(input, decision);
+    }
+    // 대표님이 대시보드에서 코인 자동매매를 켠 경우(arm)에만 포워드 증거 게이트를
+    // 통과시킨다. 코인 현물/선물 한정 + 주문상한 + 만료시각이 모두 맞아야 하고,
+    // 긴급정지·주문상한·스프레드·레버리지·보호주문 검사는 그대로 적용된다.
+    const ownerId = scopeUserId ?? input.userId;
+    if (!ownerId) return decision;
+    const policy = await this.repository.getPolicy(ownerId);
+    const armed = cryptoLiveArmDecision(input, policy?.cryptoLiveArm ?? null);
+    if (!armed.allowed) return decision;
+    return this.withIntelligenceAlignment(input, {
+      allowed: true,
+      blockCode: null,
+      warnings: [...decision.warnings, 'CRYPTO_LIVE_ARM_FORWARD_EVIDENCE_BYPASSED'],
+      intelligence,
+    } as never);
   }
 
   /**
@@ -220,7 +306,7 @@ export class TradeAutomationService {
     const duplicate = await this.repository.findPlanByIdempotency(userId, idempotencyKey);
     if (duplicate) return { plan: duplicate, duplicate: true, decision: { allowed: true, blockCodes: [], warnings: [] } };
 
-    const intelligence = await this.marketIntelligenceDecision(input);
+    const intelligence = await this.marketIntelligenceDecision(input, userId);
     if (!intelligence.allowed) {
       return {
         plan: null,
@@ -291,6 +377,8 @@ export class TradeAutomationService {
       serverLiveEnabled: serverLiveEnabledForPlan(plan, storedPolicy),
     });
     if (!decision.allowed) {
+      // 승인 재검증 실패 사유를 서버 로그에 남긴다(응답 본문에는 미노출 유지).
+      console.error('[approve-recheck-blocked]', plan.id, JSON.stringify(decision.blockCodes), JSON.stringify(decision.warnings ?? []));
       await tripKillSwitchForRiskFailure({ repository: this.repository, userId, blockCodes: decision.blockCodes, plan });
       const expired = { ...plan, state: 'EXPIRED' as const, updatedAt: new Date().toISOString() };
       await this.repository.compareAndSetPlan(expired, 'APPROVAL_PENDING', expectedVersion);
@@ -342,6 +430,8 @@ export class TradeAutomationService {
       serverLiveEnabled: serverLiveEnabledForPlan(plan, storedPolicy),
     });
     if (!decision.allowed) {
+      // 승인 재검증 실패 사유를 서버 로그에 남긴다(응답 본문에는 미노출 유지).
+      console.error('[approve-recheck-blocked]', plan.id, JSON.stringify(decision.blockCodes), JSON.stringify(decision.warnings ?? []));
       await tripKillSwitchForRiskFailure({ repository: this.repository, userId, blockCodes: decision.blockCodes, plan });
       const expired = { ...plan, state: 'EXPIRED' as const, updatedAt: new Date().toISOString() };
       await this.repository.compareAndSetPlan(expired, 'APPROVAL_PENDING', expectedVersion);
@@ -407,7 +497,14 @@ export class TradeAutomationService {
     assertOrderTransition(from, toState);
     const next: TradingOrder = { ...order, state: toState, updatedAt: new Date().toISOString() };
     if (typeof metadata.exchangeOrderId === 'string') next.exchangeOrderId = metadata.exchangeOrderId;
-    if (typeof metadata.filledQuantity === 'number') next.filledQuantity = metadata.filledQuantity;
+    if (typeof metadata.filledQuantity === 'number') {
+      next.filledQuantity = metadata.filledQuantity;
+      // 잔여수량 정의: 요청 - 체결. 이 갱신이 빠지면 전량 체결 뒤에도
+      // remainingQuantity 가 요청수량으로 남아 통합저널 정합성 경고가 반복된다.
+      const requested = Number.isFinite(Number(next.requestedQuantity))
+        ? Number(next.requestedQuantity) : Number(metadata.filledQuantity);
+      next.remainingQuantity = subtractQuantity(requested, Number(metadata.filledQuantity));
+    }
     if (typeof metadata.averageFillPrice === 'number') next.averageFillPrice = metadata.averageFillPrice;
     if (typeof metadata.feeAmount === 'number' && Number.isFinite(metadata.feeAmount) && metadata.feeAmount >= 0) next.feeAmount = metadata.feeAmount;
     if (typeof metadata.feeCurrency === 'string' && metadata.feeCurrency.trim()) next.feeCurrency = metadata.feeCurrency.trim().toUpperCase();
@@ -551,7 +648,14 @@ export class TradeAutomationService {
     Object.assign(order, result.order);
     const escalationCodes: string[] = [];
     if (typeof metadata.errorCode === 'string') escalationCodes.push(metadata.errorCode);
-    if (order.state === 'RECOVERY_REQUIRED') {
+    // 주문이 RECOVERY_REQUIRED 라는 이유만으로 전역 긴급정지를 걸면 안 된다.
+    // 서버 재시작 대조(SERVER_RESTART_RECONCILIATION_REQUIRED)나 설정/권한 때문에
+    // 조회만 막힌 경우에도 전역 정지가 걸려, 아무도 누르지 않으면 자동매매가
+    // 조용히 멈춘다(24시간 운용 불가). 실제로 거래소에 주문을 보냈고 그 결과를
+    // 모르는 경우(orderSubmissionAttempted && submissionOutcome==='unknown')에만 건다.
+    if (order.state === 'RECOVERY_REQUIRED'
+      && metadata.orderSubmissionAttempted === true
+      && metadata.submissionOutcome === 'unknown') {
       escalationCodes.push('ORDER_STATE_UNKNOWN', 'EXECUTION_RECONCILIATION_FAILED');
     }
     if (escalationCodes.length > 0) {

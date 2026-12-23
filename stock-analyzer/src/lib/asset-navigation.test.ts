@@ -1,13 +1,31 @@
-import './strategy-promotion.test';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
+
+// The API test harness bundles these tests as CJS (import.meta.url becomes
+// undefined there), while the frontend runner loads them as ESM. Resolve the
+// repository root by walking up from cwd so both runtimes work.
+function resolveRepositoryRoot(): string {
+  let dir = process.cwd();
+  for (let depth = 0; depth < 6; depth += 1) {
+    if (
+      existsSync(path.join(dir, 'stock-analyzer/package.json'))
+      && existsSync(path.join(dir, 'api-server/package.json'))
+    ) {
+      return dir;
+    }
+    dir = path.dirname(dir);
+  }
+  throw new Error(`repository root not found from ${process.cwd()}`);
+}
+const repositoryRoot = resolveRepositoryRoot();
+
 import {
   AssetRouteNotResolved,
   resolveAssetDetailPath,
   resolveLegacyCryptoDetailPath,
-} from './asset-navigation';
+} from './asset-navigation.ts';
 
 test('canonical asset resolver routes KR and US assets to stock detail', () => {
   const samsung = resolveAssetDetailPath({ assetClass: 'KR_STOCK', market: 'KR', symbol: '005930', canonicalSymbol: '005930' });
@@ -57,14 +75,11 @@ test('legacy crypto route resolves only explicit Upbit spot or Bitget USDT futur
   assert.throws(() => resolveLegacyCryptoDetailPath(''), AssetRouteNotResolved);
 });
 
-test('legacy stock and crypto routes converge on canonical stock-info resolvers', () => {
-  const app = readFileSync(path.join(process.cwd(), 'stock-analyzer/src/App.tsx'), 'utf8');
-  assert.match(app, /function LegacyStockDetailRedirect\(\)/);
-  assert.match(app, /resolveAssetDetailPath\(\{ assetClass: 'KR_STOCK'/);
-  assert.match(app, /resolveAssetDetailPath\(\{ assetClass: 'US_STOCK'/);
-  assert.match(app, /<Route path="\/stock\/:ticker" component=\{LegacyStockDetailRedirect\} \/>/);
-  assert.match(app, /resolveLegacyCryptoDetailPath/);
-  assert.match(app, /<Route path="\/crypto\/:symbol" component=\{CryptoDetailRedirect\} \/>/);
-  assert.doesNotMatch(app, /coinMarket=spot&symbol=/);
-  assert.doesNotMatch(app, /<Route path="\/stock\/:ticker" component=\{DetailPage\} \/>/);
+test('legacy stock and crypto 상세 라우트는 3화면 정리와 함께 제거되었다', () => {
+  const app = readFileSync(path.join(repositoryRoot, 'stock-analyzer/src/App.tsx'), 'utf8');
+  // 2026-12-13 대표 결정: 화면은 /office · /trading · /lab 세 개만 남긴다.
+  assert.doesNotMatch(app, /<Route path="\/stock\/:ticker"/);
+  assert.doesNotMatch(app, /<Route path="\/crypto\/:symbol"/);
+  assert.doesNotMatch(app, /<Route path="\/stock-info"/);
+  assert.match(app, /<Redirect to="\/office" replace \/>/);
 });

@@ -1,0 +1,57 @@
+{
+ "round": 34,
+ "kind": "REDISCOVERY_AND_EXECUTION",
+ "executed": [
+  {
+   "id": "P2-MPL-TEST-SUITE-GREEN",
+   "result": "MPL 2425/2425 PASS (이전 3 fail → 0)",
+   "fix": "scanner 픽스처를 마감봉 격자로 교정(보호 스캐너 무변경) + root 권한 preflight skip 사유 명시"
+  },
+  {
+   "id": "P2-UI-AGENT-HUB-STATE-HONESTY",
+   "result": "가드 5/5 PASS, tsc 0",
+   "fix": "조회 실패를 FAILED_CLOSED/미설정으로 위장하지 않고 미확인(조회 실패)로 표시, 확인 전 전송 차단, 원시 코드 정규화"
+  },
+  {
+   "id": "P3-API-SPECIAL-FEED-CONTRACT-DRIFT",
+   "result": "계약 테스트 2/2 PASS",
+   "fix": "코인 특이정보 피드 501 → 200 ok:false 단일화"
+  }
+ ],
+ "regressions": {
+  "frontendUnit": "427/427 PASS",
+  "frontendBuild": "PASS",
+  "frontendTsc": "0",
+  "marketPredictionLab": "2425/2425 PASS",
+  "apiServerTsc": "0",
+  "apiServerUnit": "3006/3006 PASS (fail 0)"
+ },
+ "rediscoveryArtifact": "tools/app-audit/out/rediscovery-round34.json",
+ "notClaimed": [
+  "인증 세션 없이 로그인 후 화면은 검증하지 못했다(BLOCKED)",
+  "공개 라우트 렌더만 chromium 으로 확인했다",
+  "37개 페이지 육안 전수 확인 아님"
+ ],
+ "blockedPreserved": 8,
+ "approvalWaiting": [
+  "P1-1-LOOP-SCHEDULER",
+  "costs.json 12 vs 13 / 33 vs 37"
+ ],
+ "integrity": {
+  "head": "1c9124231",
+  "crontabSha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+  "btcGridPid": 4022323,
+  "scannerSha256Prefix": "e2194b3f82394c10",
+  "stage2": "42/42 OK",
+  "healthz": 200,
+  "pm2Online": 26
+ },
+ "tests": {
+  "frontendUnit": "427/427 PASS",
+  "frontendTsc": "0",
+  "frontendBuild": "PASS",
+  "marketPredictionLab": "2425/2425 PASS",
+  "apiServerTsc": "0",
+  "apiServerUnit": "3006/3006 PASS"
+ }
+}

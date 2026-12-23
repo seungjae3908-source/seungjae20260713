@@ -1,0 +1,115 @@
+{
+  "schema": "stage2-metrics-recompute-v1",
+  "generatedAt": "2026-12-01T23:30:27.632Z",
+  "note": "원본 아티팩트의 v1Test/v2Test 를 재구성 데이터로 다시 계산해 일치 여부를 확인한 기록. 불일치 시 모델·피처 재구성 신뢰 불가.",
+  "models": [
+    {
+      "group": "crypto-futures-15m",
+      "testSampleCount": 356,
+      "v1_recomputed": {
+        "sampleCount": 356,
+        "accuracy": 0.28370786516853935,
+        "balancedAccuracy": 0.34294436906377207,
+        "macroF1": 0.2360359844521052,
+        "logLoss": 1.1357214402286073,
+        "brier": 0.6919413930388028,
+        "expectedCalibrationError": 0.12740323539182155
+      },
+      "v1_artifact": {
+        "sampleCount": 356,
+        "accuracy": 0.28370786516853935,
+        "macroF1": 0.2360359844521052,
+        "logLoss": 1.1357214402286073,
+        "brier": 0.6919413930388028,
+        "expectedCalibrationError": 0.12740323539182155
+      },
+      "v1_matches": true,
+      "v2_recomputed": {
+        "sampleCount": 356,
+        "accuracy": 0.29213483146067415,
+        "balancedAccuracy": 0.3444394190662847,
+        "macroF1": 0.25847026119505684,
+        "logLoss": 1.1286572376119257,
+        "brier": 0.6874308160826434,
+        "expectedCalibrationError": 0.114275861437427
+      },
+      "v2_artifact": {
+        "sampleCount": 356,
+        "accuracy": 0.29213483146067415,
+        "macroF1": 0.25847026119505684,
+        "logLoss": 1.1286572376119257,
+        "brier": 0.6874308160826434,
+        "expectedCalibrationError": 0.114275861437427
+      },
+      "v2_matches": true,
+      "modelVersions": {
+        "v1": {
+          "id": "tiny-softmax-crypto-futures-15m-v1-calibrated",
+          "temperature": 0.65,
+          "featureCount": 15,
+          "sha256": "71fd449613ff694d0d7a4ca18f20bb1ce76c820a31af14a88a9ca52e3bb3ba7f"
+        },
+        "v2": {
+          "id": "tiny-softmax-crypto-futures-15m-funding-v2-calibrated",
+          "temperature": 0.5,
+          "featureCount": 25,
+          "sha256": "53d61e8d8838bf82f56dbec0255015dd558ba073beff08be7494dc99ccb89912"
+        }
+      }
+    },
+    {
+      "group": "crypto-futures-1h",
+      "testSampleCount": 256,
+      "v1_recomputed": {
+        "sampleCount": 256,
+        "accuracy": 0.1796875,
+        "balancedAccuracy": 0.35454545454545455,
+        "macroF1": 0.13067595459236325,
+        "logLoss": 1.230311504151026,
+        "brier": 0.749366731726344,
+        "expectedCalibrationError": 0.24729614326981764
+      },
+      "v1_artifact": {
+        "sampleCount": 256,
+        "accuracy": 0.1796875,
+        "macroF1": 0.13067595459236325,
+        "logLoss": 1.230311504151026,
+        "brier": 0.749366731726344,
+        "expectedCalibrationError": 0.24729614326981764
+      },
+      "v1_matches": true,
+      "v2_recomputed": {
+        "sampleCount": 256,
+        "accuracy": 0.17578125,
+        "balancedAccuracy": 0.3515151515151515,
+        "macroF1": 0.1265993265993266,
+        "logLoss": 1.2285246558792184,
+        "brier": 0.7489697749359936,
+        "expectedCalibrationError": 0.2505440745405132
+      },
+      "v2_artifact": {
+        "sampleCount": 256,
+        "accuracy": 0.17578125,
+        "macroF1": 0.1265993265993266,
+        "logLoss": 1.2285246558792184,
+        "brier": 0.7489697749359936,
+        "expectedCalibrationError": 0.2505440745405132
+      },
+      "v2_matches": true,
+      "modelVersions": {
+        "v1": {
+          "id": "tiny-softmax-crypto-futures-1h-v1-calibrated",
+          "temperature": 3,
+          "featureCount": 15,
+          "sha256": "f0bd368d711958431b8cbc0f41aba41def34233a2a18313a14884db38c4deb3e"
+        },
+        "v2": {
+          "id": "tiny-softmax-crypto-futures-1h-funding-v2-calibrated",
+          "temperature": 1.5,
+          "featureCount": 25,
+          "sha256": "971884e0675cd53abfd0511953463fc6822093afffad0b6da970691f3706de23"
+        }
+      }
+    }
+  ]
+}

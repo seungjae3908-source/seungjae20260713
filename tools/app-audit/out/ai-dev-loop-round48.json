@@ -1,0 +1,216 @@
+{
+  "contract": "app-audit-round48/v1",
+  "round": 48,
+  "atKst": "2026-12-04 19:15 KST",
+  "purpose": "비인증·워커·AI 연구센터·리포트/로그·전체 통합 최종 점검 및 종료 가능성 판정",
+  "protectedState": {
+    "before": {
+      "branch": "agent/research-ui-markets-20261202",
+      "head": "1c91242316",
+      "crontabLines": 42,
+      "crontabSha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+      "disabledResearchTimers": 9,
+      "pm2Total": 26,
+      "pm2Online": 26,
+      "healthz": 200,
+      "apiHealth": 200,
+      "btcGridPid": 4022323,
+      "scannerSha256": "e2194b3f82394c10a0d7b239e48b8c82a19b0b1e0b8636c083b7dbc6ba66b873"
+    },
+    "after": {
+      "branch": "agent/research-ui-markets-20261202",
+      "head": "1c91242316",
+      "crontabLines": 42,
+      "crontabSha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+      "disabledResearchTimers": 9,
+      "pm2Total": 26,
+      "pm2Online": 26,
+      "healthz": 200,
+      "apiHealth": 200,
+      "btcGridPid": 4022323,
+      "btcGridUptime": "2-11:53:01",
+      "scannerSha256": "e2194b3f82394c10a0d7b239e48b8c82a19b0b1e0b8636c083b7dbc6ba66b873"
+    },
+    "unchanged": true,
+    "notes": [
+      "PM2 재시작/운영 배포/main push/크론·타이머 수정 0건",
+      "보호 스냅샷 42/42 compare ok(loops summary protection.ok=true)",
+      "executionAuthority=NONE, liveTrading=false, paidFallback=false 유지"
+    ]
+  },
+  "areaChecks": [
+    {
+      "area": "1 워커 상태",
+      "observed": [
+        "PM2 26/26 online(이번 라운드 재시작 0, restart 카운터는 과거 누적값)",
+        "BTC Grid PID 4022323 up 2일11시간(데몬 src/paper-forward/daemon.js)",
+        "discovery 크론: 마지막 성공 2026-12-04T09:30:05Z sourceCount 3, 마지막 실행 09:45:06Z BLOCKED",
+        "video-ai-review 크론: 09:45:11Z REVIEWED, totals videos 100 / calls 121 / failures 0",
+        "ai-review 크론: 18:45 KST 관측 기록 존재"
+      ],
+      "status": "PASS(실행·중단 상태 구분 확인)"
+    },
+    {
+      "area": "2 AI 연구센터",
+      "observed": [
+        "ai-review latest.json status NO_NEW_EVIDENCE reason CONFIGURED_FREE_ONLY_QUOTA_UNKNOWN reviews=[] providerNetworkCalls=0 — '새 근거 없음'을 성공으로 표기하지 않음",
+        "discovery latest.json status BLOCKED reason VIDEO_DURATION_INVALID, query '주식 단타' index 0/8, providerNetworkCalls 0(오표기)",
+        "discovery.log 누적 ok:false 95건(11-30 32 / 12-01 11 / 12-02 22 / 12-03 22 / 12-04 8), 정상 COMPLETE 404건",
+        "cursor.json nextQueryIndex 0(성공 경로에서만 전진) → 실패 쿼리 고정"
+      ],
+      "status": "FAIL(자동 수집 루프 정지) → 원인 확정·수정"
+    },
+    {
+      "area": "3 리포트·로그",
+      "observed": [
+        "허위 성공 표시 0건: BLOCKED 는 ok:false 로 기록되고 latest.json status 와 일치",
+        "로그 누락: 운영 래퍼 catch 분기가 reason 을 버리고 'Command failed: ...' 만 남겨 VIDEO_DURATION_INVALID 가 로그에서 보이지 않음(/opt/stock-app 수정 금지 범위 → 관측만)",
+        "오표기: BLOCKED 시 providerNetworkCalls 가 실제 호출(2회)에도 0 → 수정",
+        "stale: api-server 루트 latest_scanner_signals.json(11-20)·pre_rise_candidates.json(11-27)·live_config.json(11-19)·best_optimized_strategy.json(11-18), api-server/src 참조 0건(죽은 파일, 삭제 보류)"
+      ],
+      "status": "PARTIAL(허위 성공 없음, 로그 관측성 결함 2건 중 1건 수정)"
+    },
+    {
+      "area": "4 비인증 영역",
+      "observed": [
+        "/healthz 200",
+        "/api/health 200 (deploySha 6308c81db44f, identityMatch true, 자동매매·워커 상태 플래그 포함)",
+        "미인증 /api/* 전부 401 LOGIN_REQUIRED(라운드46·47 실측 유지)",
+        "미존재 /api 경로도 404가 아니라 401 — P2-API-UNKNOWN-ROUTE-401 승인 대기 유지(코드 변경 0)"
+      ],
+      "status": "PASS(인증 경계 유지) / 승인 대기 1건"
+    },
+    {
+      "area": "5 전체 통합",
+      "observed": [
+        "신규 실결함 2건 등록·1건 수정, 루프 안전 결함 1건 추가 등록",
+        "중복 등록 0건(dedupeKey 신규 발급, 재병합 시 skipped 확인)",
+        "approvalRequired=true 10건·BLOCKED 8건 변경 0건",
+        "중복 기능: discovery 상태 파일과 운영 래퍼 로그가 같은 사실을 다른 필드로 기록(불일치 아님)"
+      ],
+      "status": "PARTIAL(비보호 1건 미해결)"
+    }
+  ],
+  "defects": [
+    {
+      "id": "P2-VIDEO-DISCOVERY-ZERO-DURATION-ABORT",
+      "dedupeKey": "4cf6f0bf178072360884bf433d1c05ecaaf1b11872c38724b1eb634139ae8358",
+      "status": "DONE",
+      "approvalRequired": false,
+      "evidence": [
+        "latest.json BLOCKED/VIDEO_DURATION_INVALID",
+        "오프라인 재현: duration P0D·PT0S → THREW VIDEO_DURATION_INVALID, PT1M30S/누락 → SUCCESS"
+      ],
+      "fix": "createYoutubeDiscoveryClientV2 가 durationSec 0(라이브·예고) 레코드만 건너뛰고(skippedDurationZero 기록) 스캔은 SUCCESS 로 진행",
+      "files": [
+        "packages/external-research/src/video-intelligence-phase2.js"
+      ],
+      "verification": [
+        "external-research phase2/phase3 테스트 25/25 PASS",
+        "research-video-discovery-worker 6/6 PASS",
+        "재현 프로브: [P0D,PT1M30S,PT0S] → SUCCESS sources=1 skipped=2 / [P0D,P0D,P0D] → SUCCESS sources=0 skipped=3"
+      ],
+      "review": "Gemini/Groq 교차검토 미실시 — 큐 항목 runCommand 가 단일 경로 계약(^node --test [\\w./*-]+$) 위반으로 TEST_COMMAND_NOT_ALLOWED 격리. 오퍼레이터 검증으로 대체(정직 기록)"
+    },
+    {
+      "id": "P3-VIDEO-DISCOVERY-BLOCKED-CALL-COUNT",
+      "dedupeKey": "55fa9c11db7f48bd4cdcf401d0d144be23db08a45e5a31dc26530a8979e788f1",
+      "status": "DONE",
+      "approvalRequired": false,
+      "evidence": [
+        "duration 파싱 예외는 search+videos 2회 fetch 이후에만 발생하는데 latest.json 은 providerNetworkCalls 0"
+      ],
+      "fix": "worker 의 providerNetworkCalls 초기값을 null(UNKNOWN)로 두어 BLOCKED 시 0(무호출)으로 단정하지 않음",
+      "files": [
+        "research-production/src/research-video-discovery-worker.mjs"
+      ],
+      "review": {
+        "verdict": "AGREED",
+        "label": "교차검토 통과",
+        "gemini": "gemini-3.1-flash-lite",
+        "groq": "openai/gpt-oss-20b"
+      }
+    },
+    {
+      "id": "P2-LOOP-PATCH-NOT-ROLLED-BACK-ON-FAILURE",
+      "dedupeKey": "신규",
+      "status": "OPEN",
+      "approvalRequired": false,
+      "evidence": [
+        "재시도에서 패치 적용 후 runTests 가 TEST_COMMAND_NOT_ALLOWED 로 격리되었는데 파일은 수정된 채 남고 큐는 OPEN"
+      ],
+      "impact": "미검증 코드가 작업 트리에 남아 다음 크론/사이클이 그대로 실행할 수 있음"
+    }
+  ],
+  "queue": {
+    "total": 77,
+    "open": 11,
+    "done": 58,
+    "blocked": 8,
+    "round": 48,
+    "sha256": "f00f93a92d7f632ddf84bbc5b63eee68fb6aed0d8c2d91692e5bded7e036c7a4",
+    "openGatedApprovalRequiredTrue": 10,
+    "openUngated": [
+      "P2-LOOP-PATCH-NOT-ROLLED-BACK-ON-FAILURE"
+    ],
+    "unchangedGated": [
+      "P1-1-LOOP-SCHEDULER",
+      "P3-AI-RETRY-AFTER-ADHERENCE",
+      "P2-VIDEO-AI-REVIEW-RESILIENCE",
+      "P2-AI-REVIEW-TO-TASK-PIPELINE",
+      "P2-DUAL-AI-VERIFY-DEDUPE",
+      "P2-AUTO-DEV-LOOP-RESUME",
+      "P2-RESEARCH-QUOTA-GATE-SCHEDULER",
+      "P2-DEEPSEEK-INTEGRATION",
+      "P3-VIDEO-AI-REVIEW-STALE-ENV-MODEL",
+      "P2-API-UNKNOWN-ROUTE-401"
+    ]
+  },
+  "tests": {
+    "aiDevLoop": "81/81 PASS",
+    "externalResearch": "25/25 PASS",
+    "researchWorker": "6/6 PASS"
+  },
+  "loopRuns": [
+    {
+      "run": 1,
+      "cmd": "run-ai-dev-cycle --max-tasks 2 --max-attempts 3 --live --round 48 --peak-override",
+      "result": "P2-VIDEO-DISCOVERY-ZERO-DURATION-ABORT PATCH_CONTEXT_MISMATCH 격리(3회 시도), P3-VIDEO-DISCOVERY-BLOCKED-CALL-COUNT AGREED 완료",
+      "aiCalls": 3
+    },
+    {
+      "run": 2,
+      "cmd": "run-ai-dev-cycle --task P2-VIDEO-DISCOVERY-ZERO-DURATION-ABORT --max-attempts 4 --live",
+      "result": "패치 적용됨 → TEST_COMMAND_NOT_ALLOWED 격리(큐는 OPEN 유지, 코드는 수정 상태로 잔존)",
+      "aiCalls": 1
+    }
+  ],
+  "telegram": {
+    "mode": "LIVE",
+    "channel": "INJECTED_SENDER",
+    "events": [
+      "LOOP_START SENT(1회차)/DUPLICATE_SUPPRESSED(2회차)",
+      "PEAK_OVERRIDE EVENING_PEAK 기록",
+      "FAILURE SENT 2회",
+      "STAGE_COMPLETE SENT 1회"
+    ],
+    "opsToken401": "미변경(자격증명 무효, 토큰 교체·출력 금지)"
+  },
+  "honesty": [
+    "P2-VIDEO-DISCOVERY-ZERO-DURATION-ABORT 는 자동 DONE 계약(양측 AGREED)을 충족하지 못했다 — 교차검토 없이 오퍼레이터 테스트로 닫았다.",
+    "TEST_COMMAND_NOT_ALLOWED 는 내가 등록한 큐 항목의 runCommand(여러 경로 나열)가 계약 위반이어서 생긴 실수다.",
+    "패치가 검증 전에 작업 트리에 적용된 채 남는 루프 동작을 이번에 실제로 관측했고, 그 자체를 새 결함으로 등록했다.",
+    "운영 래퍼(/opt/stock-app)가 BLOCKED reason 을 로그에 남기지 않는 관측성 결함은 수정 금지 범위라 고치지 않았다.",
+    "discovery 수정은 다음 크론 실행부터 적용된다(배포·PM2 재시작 없음). 적용 후 첫 정상 COMPLETE 는 이 라운드에서 확인하지 못했다."
+  ],
+  "verdict": {
+    "value": "추가 비보호 수정 필요",
+    "reason": "서비스·워커·비인증 경계는 정상이고 큐도 정합하지만, 자동 루프가 실패 시 패치를 되돌리지 않는 비보호 결함 1건이 남아 있어 안전하게 닫을 수 없다.",
+    "next": [
+      "P2-LOOP-PATCH-NOT-ROLLED-BACK-ON-FAILURE 처리(다음 사이클 1건)",
+      "discovery 크론 1회 정상 COMPLETE 확인(수정 효과 실측)",
+      "승인 대기 10건 개별 승인 판단(일괄 금지)",
+      "RESEARCH_OPS_TELEGRAM_* 401 운영자 판단"
+    ]
+  }
+}

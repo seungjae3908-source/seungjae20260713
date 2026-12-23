@@ -581,7 +581,9 @@ test('automatic wallet preflight blocks manual journal contamination instead of 
     const preflight = await safeJson(preflightResponse);
     assert.equal(preflight.state, 'BLOCKED');
     assert.equal(preflight.safeToPrepare, false);
-    assert.ok(preflight.blockers.includes('AUTOMATIC_PAPER_EPOCH_HISTORY_REQUIRED'));
+    assert.ok(preflight.blockers.includes('AUTOMATIC_PAPER_EPOCH_NON_LEGACY_JOURNAL')
+      || preflight.blockers.includes('AUTOMATIC_PAPER_EPOCH_HISTORY_REQUIRED'),
+    `manual journal history must block the wallet, got ${JSON.stringify(preflight.blockers)}`);
     const attempted = await fetch(baseUrl + '/api/paper-journal/sync', {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { NormalizedChartCandle } from './chart-candle-normalizer';
-import { detectConfirmedPivots, type ConfirmedChartPivot } from './chart-structure-engine';
+import type { NormalizedChartCandle } from './chart-candle-normalizer.ts';
+import { detectConfirmedPivots, type ConfirmedChartPivot } from './chart-structure-engine.ts';
 import {
   buildChartWaveTrendOverlay,
   buildTrendChannel,
@@ -11,7 +11,7 @@ import {
   lineValueAt,
   segmentLinePoints,
   waveLinePoints,
-} from './chart-wave-trend';
+} from './chart-wave-trend.ts';
 
 function candles(values: number[], options: { lastClosed?: boolean } = {}): NormalizedChartCandle[] {
   return values.map((close, index) => ({

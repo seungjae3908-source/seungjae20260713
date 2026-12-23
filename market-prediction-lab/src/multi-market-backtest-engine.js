@@ -129,15 +129,37 @@ function normalizeRiskModel(market, input = {}) {
   return Object.freeze(risk);
 }
 
+const REQUIRED_COST_RATE_FIELDS = Object.freeze([
+  "entryFeeRate",
+  "exitFeeRate",
+  "taxRate",
+  "slippageRate",
+  "spreadRate",
+  "latencyBars",
+  "latencyDriftRate",
+]);
+
+// Fail-closed: a backtest never assumes a missing cost is zero. Every rate must be
+// written explicitly by the caller. Zero-cost modelling stays possible, but only by
+// opting in with the exported ZERO_COST_MODEL so the choice is visible in the input.
 function normalizeCostRates(model, label) {
+  if (!model || typeof model !== "object" || Array.isArray(model)) {
+    throw new ResearchContractError("COST_RATE_REQUIRED", `${label} must be an explicit cost object; costs are never assumed to be zero`, { label });
+  }
+  const missing = REQUIRED_COST_RATE_FIELDS.filter((field) => (
+    !Object.prototype.hasOwnProperty.call(model, field) || model[field] === undefined || model[field] === null
+  ));
+  if (missing.length > 0) {
+    throw new ResearchContractError("COST_RATE_REQUIRED", `${label} is missing required cost fields: ${missing.join(", ")}; refusing to assume zero cost`, { label, missing });
+  }
   const normalized = {
-    entryFeeRate: model?.entryFeeRate ?? 0,
-    exitFeeRate: model?.exitFeeRate ?? 0,
-    taxRate: model?.taxRate ?? 0,
-    slippageRate: model?.slippageRate ?? 0,
-    spreadRate: model?.spreadRate ?? 0,
-    latencyBars: model?.latencyBars ?? 0,
-    latencyDriftRate: model?.latencyDriftRate ?? 0,
+    entryFeeRate: model.entryFeeRate,
+    exitFeeRate: model.exitFeeRate,
+    taxRate: model.taxRate,
+    slippageRate: model.slippageRate,
+    spreadRate: model.spreadRate,
+    latencyBars: model.latencyBars,
+    latencyDriftRate: model.latencyDriftRate,
   };
   nonNegativeRate(normalized.entryFeeRate, `${label}.entryFeeRate`);
   nonNegativeRate(normalized.exitFeeRate, `${label}.exitFeeRate`);
@@ -151,8 +173,11 @@ function normalizeCostRates(model, label) {
   return Object.freeze(normalized);
 }
 
-function normalizeCostModel(market, input = {}) {
-  const base = normalizeCostRates({ ...ZERO_COST_MODEL, ...(input ?? {}) }, "costModel");
+function normalizeCostModel(market, input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new ResearchContractError("COST_MODEL_REQUIRED", `${market} backtest requires an explicit costModel; pass evaluated rates or ZERO_COST_MODEL to opt into zero-cost modelling`, { market });
+  }
+  const base = normalizeCostRates(input, "costModel");
   if (market !== "KR_STOCK" && market !== "US_STOCK" && base.taxRate !== 0) {
     throw new ResearchContractError("TAX_NOT_APPLICABLE", `${market} taxRate must be zero`);
   }

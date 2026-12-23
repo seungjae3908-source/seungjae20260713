@@ -1,0 +1,11 @@
+[Unit]
+Description=Signal shadow meta-filter walk-forward retrain + gate (no orders)
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/root/seungjae20260713
+ExecStart=/bin/bash /root/seungjae20260713/ops/signal-learning/run-signal-learning.sh resolve,train
+Nice=15
+TimeoutStartSec=900

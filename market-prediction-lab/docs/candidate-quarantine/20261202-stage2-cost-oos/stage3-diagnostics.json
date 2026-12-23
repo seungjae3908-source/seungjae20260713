@@ -1,0 +1,2461 @@
+{
+  "schema": "stage3-diagnostics-v1",
+  "generatedAt": "2026-12-01T23:38:53.518Z",
+  "note": "Stage 2 와 동일 데이터(재구성 SHA 일치). 기존 모델 예측을 그대로 사용했고 어떤 임계값도 OOS 에서 최적화하지 않았다. 분위수는 기술 목적.",
+  "verification": [
+    {
+      "id": "btcusdt-futures-15m-52d",
+      "candleShaMatch": true,
+      "fundingShaMatch": true,
+      "stage2Consistent": true
+    },
+    {
+      "id": "ethusdt-futures-15m-52d",
+      "candleShaMatch": true,
+      "fundingShaMatch": true,
+      "stage2Consistent": true
+    },
+    {
+      "id": "btcusdt-futures-1h-83d",
+      "candleShaMatch": true,
+      "fundingShaMatch": true,
+      "stage2Consistent": true
+    },
+    {
+      "id": "ethusdt-futures-1h-83d",
+      "candleShaMatch": true,
+      "fundingShaMatch": true,
+      "stage2Consistent": true
+    }
+  ],
+  "costReferenceBps": {
+    "assumedRoundTrip": 12,
+    "measuredMakerRoundTrip": 8,
+    "measuredTakerRoundTrip": 16
+  },
+  "groups": {
+    "crypto-futures-15m": {
+      "perModel": {
+        "v1": {
+          "modelId": "tiny-softmax-crypto-futures-15m-v1-calibrated",
+          "anchors": 356,
+          "traded": 57,
+          "noTrade": 299,
+          "noTradeRatio": 0.8399,
+          "directionAccuracyOnTraded": 0.4561,
+          "overall": {
+            "trades": 57,
+            "grossMeanBps": -2.61,
+            "grossMedianBps": 11.09,
+            "grossCi95": [
+              -25.13,
+              19.9
+            ],
+            "netEvAssumedBps": -14.61,
+            "hitRate": 0.6316,
+            "directionAccuracy": 0.4561,
+            "mfeMeanBps": 77.33,
+            "maeMeanBps": -85.73,
+            "costToGrossRatio": null,
+            "reachedCostWithinHorizon": 0.8772,
+            "mfeFirstRate": 0.4912,
+            "medianBarsToCost": 1,
+            "stoppedOutRate": 0.1228
+          },
+          "allAnchorsGross": {
+            "n": 57,
+            "mean": -2.61,
+            "median": 11.09,
+            "p10": -137.55,
+            "p90": 79.32,
+            "sd": 86.72,
+            "se": 11.49,
+            "ci95": [
+              -25.13,
+              19.9
+            ]
+          },
+          "bySide": {
+            "LONG": {
+              "trades": 23,
+              "grossMeanBps": 26.15,
+              "grossMedianBps": 50.21,
+              "grossCi95": [
+                -5.96,
+                58.27
+              ],
+              "netEvAssumedBps": 14.15,
+              "hitRate": 0.6957,
+              "directionAccuracy": 0.5652,
+              "mfeMeanBps": 92.2,
+              "maeMeanBps": -75.05,
+              "costToGrossRatio": 0.459,
+              "reachedCostWithinHorizon": 0.913,
+              "mfeFirstRate": 0.3913,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.0435
+            },
+            "SHORT": {
+              "trades": 34,
+              "grossMeanBps": -22.07,
+              "grossMedianBps": 5.1,
+              "grossCi95": [
+                -51.53,
+                7.38
+              ],
+              "netEvAssumedBps": -34.07,
+              "hitRate": 0.5882,
+              "directionAccuracy": 0.3824,
+              "mfeMeanBps": 67.27,
+              "maeMeanBps": -92.96,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.8529,
+              "mfeFirstRate": 0.5588,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.1765
+            }
+          },
+          "byRegime": {
+            "DOWN": {
+              "trades": 42,
+              "grossMeanBps": 0.09,
+              "grossMedianBps": 24.33,
+              "grossCi95": [
+                -27.5,
+                27.68
+              ],
+              "netEvAssumedBps": -11.91,
+              "hitRate": 0.6905,
+              "directionAccuracy": 0.5238,
+              "mfeMeanBps": 76.12,
+              "maeMeanBps": -84.54,
+              "costToGrossRatio": 133.333,
+              "reachedCostWithinHorizon": 0.881,
+              "mfeFirstRate": 0.4286,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.119
+            },
+            "RANGE": {
+              "trades": 12,
+              "grossMeanBps": -7.48,
+              "grossMedianBps": 11.24,
+              "grossCi95": [
+                -54.45,
+                39.49
+              ],
+              "netEvAssumedBps": -19.48,
+              "hitRate": 0.5,
+              "directionAccuracy": 0.3333,
+              "mfeMeanBps": 93,
+              "maeMeanBps": -92.96,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.9167,
+              "mfeFirstRate": 0.5833,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.1667
+            },
+            "UP": {
+              "trades": 3,
+              "grossMeanBps": -20.96,
+              "grossMedianBps": -6.76,
+              "grossCi95": [
+                -60.98,
+                19.07
+              ],
+              "netEvAssumedBps": -32.96,
+              "hitRate": 0.3333,
+              "directionAccuracy": 0,
+              "mfeMeanBps": 31.58,
+              "maeMeanBps": -73.53,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.6667,
+              "mfeFirstRate": 1,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0
+            }
+          },
+          "byVolatility": {
+            "EXPANDED_80": {
+              "trades": 42,
+              "grossMeanBps": -14.09,
+              "grossMedianBps": 5.89,
+              "grossCi95": [
+                -41.29,
+                13.11
+              ],
+              "netEvAssumedBps": -26.09,
+              "hitRate": 0.5952,
+              "directionAccuracy": 0.4048,
+              "mfeMeanBps": 72.27,
+              "maeMeanBps": -99.38,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.8571,
+              "mfeFirstRate": 0.5476,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.1429
+            },
+            "MID": {
+              "trades": 15,
+              "grossMeanBps": 29.52,
+              "grossMedianBps": 49.83,
+              "grossCi95": [
+                -5.89,
+                64.93
+              ],
+              "netEvAssumedBps": 17.52,
+              "hitRate": 0.7333,
+              "directionAccuracy": 0.6,
+              "mfeMeanBps": 91.5,
+              "maeMeanBps": -47.53,
+              "costToGrossRatio": 0.407,
+              "reachedCostWithinHorizon": 0.9333,
+              "mfeFirstRate": 0.3333,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.0667
+            }
+          },
+          "byVolume": {
+            "DRY_06X": {
+              "trades": 29,
+              "grossMeanBps": -27.32,
+              "grossMedianBps": -0.18,
+              "grossCi95": [
+                -58.73,
+                4.09
+              ],
+              "netEvAssumedBps": -39.32,
+              "hitRate": 0.4828,
+              "directionAccuracy": 0.3103,
+              "mfeMeanBps": 56.64,
+              "maeMeanBps": -91.59,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.8276,
+              "mfeFirstRate": 0.6552,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.2069
+            },
+            "NORMAL": {
+              "trades": 17,
+              "grossMeanBps": 0.33,
+              "grossMedianBps": 13.5,
+              "grossCi95": [
+                -41.89,
+                42.55
+              ],
+              "netEvAssumedBps": -11.67,
+              "hitRate": 0.7059,
+              "directionAccuracy": 0.4706,
+              "mfeMeanBps": 77.71,
+              "maeMeanBps": -82.94,
+              "costToGrossRatio": 36.364,
+              "reachedCostWithinHorizon": 0.9412,
+              "mfeFirstRate": 0.4118,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.0588
+            },
+            "SPIKE_2X": {
+              "trades": 11,
+              "grossMeanBps": 57.99,
+              "grossMedianBps": 69.34,
+              "grossCi95": [
+                26.62,
+                89.36
+              ],
+              "netEvAssumedBps": 45.99,
+              "hitRate": 0.9091,
+              "directionAccuracy": 0.8182,
+              "mfeMeanBps": 131.28,
+              "maeMeanBps": -74.6,
+              "costToGrossRatio": 0.207,
+              "reachedCostWithinHorizon": 0.9091,
+              "mfeFirstRate": 0.1818,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0
+            }
+          },
+          "byTrendAlignment": {
+            "ALIGNED": {
+              "trades": 26,
+              "grossMeanBps": -18.84,
+              "grossMedianBps": 5.1,
+              "grossCi95": [
+                -55.8,
+                18.13
+              ],
+              "netEvAssumedBps": -30.84,
+              "hitRate": 0.6154,
+              "directionAccuracy": 0.4615,
+              "mfeMeanBps": 70.78,
+              "maeMeanBps": -90.23,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.8846,
+              "mfeFirstRate": 0.5385,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.1923
+            },
+            "OPPOSITE": {
+              "trades": 19,
+              "grossMeanBps": 22.66,
+              "grossMedianBps": 48.07,
+              "grossCi95": [
+                -9.98,
+                55.31
+              ],
+              "netEvAssumedBps": 10.66,
+              "hitRate": 0.7368,
+              "directionAccuracy": 0.5263,
+              "mfeMeanBps": 76.39,
+              "maeMeanBps": -75.02,
+              "costToGrossRatio": 0.53,
+              "reachedCostWithinHorizon": 0.8421,
+              "mfeFirstRate": 0.3684,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0
+            },
+            "RANGE": {
+              "trades": 12,
+              "grossMeanBps": -7.48,
+              "grossMedianBps": 11.24,
+              "grossCi95": [
+                -54.45,
+                39.49
+              ],
+              "netEvAssumedBps": -19.48,
+              "hitRate": 0.5,
+              "directionAccuracy": 0.3333,
+              "mfeMeanBps": 93,
+              "maeMeanBps": -92.96,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.9167,
+              "mfeFirstRate": 0.5833,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.1667
+            }
+          },
+          "byConfidence": {
+            "Q1": {
+              "trades": 12,
+              "grossMeanBps": 23.74,
+              "grossMedianBps": 49.83,
+              "grossCi95": [
+                -19.54,
+                67.02
+              ],
+              "netEvAssumedBps": 11.74,
+              "hitRate": 0.6667,
+              "directionAccuracy": 0.5,
+              "mfeMeanBps": 89.58,
+              "maeMeanBps": -54.12,
+              "costToGrossRatio": 0.505,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 0.4167,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.0833
+            },
+            "Q2": {
+              "trades": 11,
+              "grossMeanBps": -19.67,
+              "grossMedianBps": 5.11,
+              "grossCi95": [
+                -62.66,
+                23.33
+              ],
+              "netEvAssumedBps": -31.67,
+              "hitRate": 0.7273,
+              "directionAccuracy": 0.2727,
+              "mfeMeanBps": 61.92,
+              "maeMeanBps": -73.33,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.8182,
+              "mfeFirstRate": 0.5455,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.1818
+            },
+            "Q3": {
+              "trades": 12,
+              "grossMeanBps": 14.34,
+              "grossMedianBps": 27.23,
+              "grossCi95": [
+                -25.63,
+                54.31
+              ],
+              "netEvAssumedBps": 2.34,
+              "hitRate": 0.6667,
+              "directionAccuracy": 0.5833,
+              "mfeMeanBps": 69.91,
+              "maeMeanBps": -81.5,
+              "costToGrossRatio": 0.837,
+              "reachedCostWithinHorizon": 0.75,
+              "mfeFirstRate": 0.4167,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0
+            },
+            "Q4": {
+              "trades": 11,
+              "grossMeanBps": 28.83,
+              "grossMedianBps": 42.02,
+              "grossCi95": [
+                -0.98,
+                58.64
+              ],
+              "netEvAssumedBps": 16.83,
+              "hitRate": 0.8182,
+              "directionAccuracy": 0.6364,
+              "mfeMeanBps": 95.22,
+              "maeMeanBps": -67.63,
+              "costToGrossRatio": 0.416,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 0.3636,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.0909
+            },
+            "Q5": {
+              "trades": 11,
+              "grossMeanBps": -64.25,
+              "grossMedianBps": -49.63,
+              "grossCi95": [
+                -138.03,
+                9.53
+              ],
+              "netEvAssumedBps": -76.25,
+              "hitRate": 0.2727,
+              "directionAccuracy": 0.2727,
+              "mfeMeanBps": 69.57,
+              "maeMeanBps": -155.35,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.8182,
+              "mfeFirstRate": 0.7273,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.2727
+            }
+          },
+          "byFrequency": {
+            "D1": {
+              "trades": 16,
+              "grossMeanBps": -42.08,
+              "grossMedianBps": -5.24,
+              "grossCi95": [
+                -87.04,
+                2.89
+              ],
+              "netEvAssumedBps": -54.08,
+              "hitRate": 0.4375,
+              "directionAccuracy": 0.1875,
+              "mfeMeanBps": 63.02,
+              "maeMeanBps": -120.29,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.8125,
+              "mfeFirstRate": 0.6875,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.3125
+            },
+            "D2": {
+              "trades": 10,
+              "grossMeanBps": -3.45,
+              "grossMedianBps": 24.33,
+              "grossCi95": [
+                -53.66,
+                46.76
+              ],
+              "netEvAssumedBps": -15.45,
+              "hitRate": 0.7,
+              "directionAccuracy": 0.5,
+              "mfeMeanBps": 64.5,
+              "maeMeanBps": -74.43,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.8,
+              "mfeFirstRate": 0.5,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0
+            },
+            "D3": {
+              "trades": 6,
+              "grossMeanBps": 20.62,
+              "grossMedianBps": 11.09,
+              "grossCi95": [
+                -8.39,
+                49.63
+              ],
+              "netEvAssumedBps": 8.62,
+              "hitRate": 0.6667,
+              "directionAccuracy": 0.3333,
+              "mfeMeanBps": 72.88,
+              "maeMeanBps": -62.59,
+              "costToGrossRatio": 0.582,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 0.6667,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0
+            },
+            "D4": {
+              "trades": 25,
+              "grossMeanBps": 17.4,
+              "grossMedianBps": 50.21,
+              "grossCi95": [
+                -17.57,
+                52.37
+              ],
+              "netEvAssumedBps": 5.4,
+              "hitRate": 0.72,
+              "directionAccuracy": 0.64,
+              "mfeMeanBps": 92.69,
+              "maeMeanBps": -73.7,
+              "costToGrossRatio": 0.69,
+              "reachedCostWithinHorizon": 0.92,
+              "mfeFirstRate": 0.32,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.08
+            }
+          },
+          "marginBucketEdges": [
+            98.7,
+            223.4,
+            389.6,
+            662.3
+          ],
+          "frequencyBucketEdges": [
+            4,
+            5,
+            6
+          ],
+          "entryTiming": {
+            "immediateGrossMeanBps": -2.61,
+            "delay1GrossMeanBps": -3.92,
+            "delay2GrossMeanBps": -8.9,
+            "immediateNetEvBps": -14.61,
+            "delay1NetEvBps": -15.92,
+            "delay2NetEvBps": -20.9
+          },
+          "byHalf": {
+            "first": {
+              "trades": 28,
+              "grossMeanBps": -0.56,
+              "grossMedianBps": 49.83,
+              "grossCi95": [
+                -38.64,
+                37.51
+              ],
+              "netEvAssumedBps": -12.56,
+              "hitRate": 0.6429,
+              "directionAccuracy": 0.5714,
+              "mfeMeanBps": 86.6,
+              "maeMeanBps": -92.91,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.9286,
+              "mfeFirstRate": 0.3571,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.1429
+            },
+            "second": {
+              "trades": 29,
+              "grossMeanBps": -4.59,
+              "grossMedianBps": 5.11,
+              "grossCi95": [
+                -29.93,
+                20.74
+              ],
+              "netEvAssumedBps": -16.59,
+              "hitRate": 0.6207,
+              "directionAccuracy": 0.3448,
+              "mfeMeanBps": 68.38,
+              "maeMeanBps": -78.8,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.8276,
+              "mfeFirstRate": 0.6207,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.1034
+            },
+            "splitIso": "2026-11-25T18:45:00.000Z"
+          },
+          "byFold": [
+            {
+              "trades": 14,
+              "grossMeanBps": 41.54,
+              "grossMedianBps": 69.34,
+              "grossCi95": [
+                1.66,
+                81.41
+              ],
+              "netEvAssumedBps": 29.54,
+              "hitRate": 0.7857,
+              "directionAccuracy": 0.7857,
+              "mfeMeanBps": 100.67,
+              "maeMeanBps": -62.18,
+              "costToGrossRatio": 0.289,
+              "reachedCostWithinHorizon": 0.8571,
+              "mfeFirstRate": 0.2143,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.0714
+            },
+            {
+              "trades": 14,
+              "grossMeanBps": -42.67,
+              "grossMedianBps": 4.56,
+              "grossCi95": [
+                -100.83,
+                15.5
+              ],
+              "netEvAssumedBps": -54.67,
+              "hitRate": 0.5,
+              "directionAccuracy": 0.3571,
+              "mfeMeanBps": 72.53,
+              "maeMeanBps": -123.64,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 0.5,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.2143
+            },
+            {
+              "trades": 14,
+              "grossMeanBps": -1.06,
+              "grossMedianBps": 4.07,
+              "grossCi95": [
+                -39.56,
+                37.45
+              ],
+              "netEvAssumedBps": -13.06,
+              "hitRate": 0.5714,
+              "directionAccuracy": 0.3571,
+              "mfeMeanBps": 80.8,
+              "maeMeanBps": -79.85,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.9286,
+              "mfeFirstRate": 0.7143,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.2143
+            },
+            {
+              "trades": 15,
+              "grossMeanBps": -7.89,
+              "grossMedianBps": 5.89,
+              "grossCi95": [
+                -42.4,
+                26.61
+              ],
+              "netEvAssumedBps": -19.89,
+              "hitRate": 0.6667,
+              "directionAccuracy": 0.3333,
+              "mfeMeanBps": 56.79,
+              "maeMeanBps": -77.83,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.7333,
+              "mfeFirstRate": 0.5333,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0
+            }
+          ]
+        },
+        "v2": {
+          "modelId": "tiny-softmax-crypto-futures-15m-funding-v2-calibrated",
+          "anchors": 356,
+          "traded": 79,
+          "noTrade": 277,
+          "noTradeRatio": 0.7781,
+          "directionAccuracyOnTraded": 0.4304,
+          "overall": {
+            "trades": 79,
+            "grossMeanBps": 6.03,
+            "grossMedianBps": 6.54,
+            "grossCi95": [
+              -11.81,
+              23.87
+            ],
+            "netEvAssumedBps": -5.97,
+            "hitRate": 0.5443,
+            "directionAccuracy": 0.4304,
+            "mfeMeanBps": 81.69,
+            "maeMeanBps": -68.7,
+            "costToGrossRatio": 1.99,
+            "reachedCostWithinHorizon": 0.9114,
+            "mfeFirstRate": 0.4304,
+            "medianBarsToCost": 1,
+            "stoppedOutRate": 0.1139
+          },
+          "allAnchorsGross": {
+            "n": 79,
+            "mean": 6.03,
+            "median": 6.54,
+            "p10": -101.15,
+            "p90": 75.51,
+            "sd": 80.91,
+            "se": 9.1,
+            "ci95": [
+              -11.81,
+              23.87
+            ]
+          },
+          "bySide": {
+            "LONG": {
+              "trades": 33,
+              "grossMeanBps": 27.75,
+              "grossMedianBps": 22.56,
+              "grossCi95": [
+                -0.26,
+                55.77
+              ],
+              "netEvAssumedBps": 15.75,
+              "hitRate": 0.6061,
+              "directionAccuracy": 0.4848,
+              "mfeMeanBps": 94.74,
+              "maeMeanBps": -53.91,
+              "costToGrossRatio": 0.432,
+              "reachedCostWithinHorizon": 0.9394,
+              "mfeFirstRate": 0.3333,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.0303
+            },
+            "SHORT": {
+              "trades": 46,
+              "grossMeanBps": -9.55,
+              "grossMedianBps": 0.18,
+              "grossCi95": [
+                -31.86,
+                12.75
+              ],
+              "netEvAssumedBps": -21.55,
+              "hitRate": 0.5,
+              "directionAccuracy": 0.3913,
+              "mfeMeanBps": 72.32,
+              "maeMeanBps": -79.31,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.8913,
+              "mfeFirstRate": 0.5,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.1739
+            }
+          },
+          "byRegime": {
+            "DOWN": {
+              "trades": 42,
+              "grossMeanBps": 26.06,
+              "grossMedianBps": 35.93,
+              "grossCi95": [
+                -0.79,
+                52.91
+              ],
+              "netEvAssumedBps": 14.06,
+              "hitRate": 0.6429,
+              "directionAccuracy": 0.5714,
+              "mfeMeanBps": 99.53,
+              "maeMeanBps": -64.59,
+              "costToGrossRatio": 0.46,
+              "reachedCostWithinHorizon": 0.9048,
+              "mfeFirstRate": 0.3571,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.0476
+            },
+            "RANGE": {
+              "trades": 22,
+              "grossMeanBps": -32.54,
+              "grossMedianBps": -13.09,
+              "grossCi95": [
+                -63.73,
+                -1.35
+              ],
+              "netEvAssumedBps": -44.54,
+              "hitRate": 0.3636,
+              "directionAccuracy": 0.1818,
+              "mfeMeanBps": 61.64,
+              "maeMeanBps": -97.61,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.9091,
+              "mfeFirstRate": 0.6364,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.2727
+            },
+            "UP": {
+              "trades": 15,
+              "grossMeanBps": 6.52,
+              "grossMedianBps": 6.54,
+              "grossCi95": [
+                -12.98,
+                26.01
+              ],
+              "netEvAssumedBps": -5.48,
+              "hitRate": 0.5333,
+              "directionAccuracy": 0.4,
+              "mfeMeanBps": 61.13,
+              "maeMeanBps": -37.83,
+              "costToGrossRatio": 1.84,
+              "reachedCostWithinHorizon": 0.9333,
+              "mfeFirstRate": 0.3333,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.0667
+            }
+          },
+          "byVolatility": {
+            "COMPRESSED_20": {
+              "trades": 1,
+              "grossMeanBps": 68.02,
+              "grossMedianBps": 68.02,
+              "grossCi95": null,
+              "netEvAssumedBps": 56.02,
+              "hitRate": 1,
+              "directionAccuracy": 1,
+              "mfeMeanBps": 90.28,
+              "maeMeanBps": -0.38,
+              "costToGrossRatio": 0.176,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 0,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0
+            },
+            "EXPANDED_80": {
+              "trades": 48,
+              "grossMeanBps": 9.82,
+              "grossMedianBps": 10.81,
+              "grossCi95": [
+                -15.36,
+                35
+              ],
+              "netEvAssumedBps": -2.18,
+              "hitRate": 0.5625,
+              "directionAccuracy": 0.4167,
+              "mfeMeanBps": 87.3,
+              "maeMeanBps": -73.21,
+              "costToGrossRatio": 1.222,
+              "reachedCostWithinHorizon": 0.8958,
+              "mfeFirstRate": 0.4375,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.1042
+            },
+            "MID": {
+              "trades": 30,
+              "grossMeanBps": -2.1,
+              "grossMedianBps": 6.54,
+              "grossCi95": [
+                -26.22,
+                22.01
+              ],
+              "netEvAssumedBps": -14.1,
+              "hitRate": 0.5,
+              "directionAccuracy": 0.4333,
+              "mfeMeanBps": 72.43,
+              "maeMeanBps": -63.77,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.9333,
+              "mfeFirstRate": 0.4333,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.1333
+            }
+          },
+          "byVolume": {
+            "DRY_06X": {
+              "trades": 39,
+              "grossMeanBps": 3.16,
+              "grossMedianBps": 1.85,
+              "grossCi95": [
+                -21.36,
+                27.69
+              ],
+              "netEvAssumedBps": -8.84,
+              "hitRate": 0.5385,
+              "directionAccuracy": 0.3846,
+              "mfeMeanBps": 63.08,
+              "maeMeanBps": -64.71,
+              "costToGrossRatio": 3.797,
+              "reachedCostWithinHorizon": 0.8462,
+              "mfeFirstRate": 0.4359,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.0769
+            },
+            "NORMAL": {
+              "trades": 29,
+              "grossMeanBps": 21.58,
+              "grossMedianBps": 25.53,
+              "grossCi95": [
+                -9.41,
+                52.56
+              ],
+              "netEvAssumedBps": 9.58,
+              "hitRate": 0.6207,
+              "directionAccuracy": 0.5172,
+              "mfeMeanBps": 95.77,
+              "maeMeanBps": -56.55,
+              "costToGrossRatio": 0.556,
+              "reachedCostWithinHorizon": 0.9655,
+              "mfeFirstRate": 0.3448,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.069
+            },
+            "SPIKE_2X": {
+              "trades": 11,
+              "grossMeanBps": -24.79,
+              "grossMedianBps": -7.23,
+              "grossCi95": [
+                -69.73,
+                20.15
+              ],
+              "netEvAssumedBps": -36.79,
+              "hitRate": 0.3636,
+              "directionAccuracy": 0.3636,
+              "mfeMeanBps": 110.51,
+              "maeMeanBps": -114.91,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 0.6364,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.3636
+            }
+          },
+          "byTrendAlignment": {
+            "ALIGNED": {
+              "trades": 28,
+              "grossMeanBps": 18.39,
+              "grossMedianBps": 27.23,
+              "grossCi95": [
+                -7.05,
+                43.83
+              ],
+              "netEvAssumedBps": 6.39,
+              "hitRate": 0.6786,
+              "directionAccuracy": 0.6071,
+              "mfeMeanBps": 81.18,
+              "maeMeanBps": -50.32,
+              "costToGrossRatio": 0.653,
+              "reachedCostWithinHorizon": 0.9286,
+              "mfeFirstRate": 0.3571,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.0714
+            },
+            "ALIGNED_STRETCHED": {
+              "trades": 4,
+              "grossMeanBps": -4.64,
+              "grossMedianBps": 59.75,
+              "grossCi95": [
+                -79.97,
+                70.7
+              ],
+              "netEvAssumedBps": -16.64,
+              "hitRate": 0.5,
+              "directionAccuracy": 0.5,
+              "mfeMeanBps": 115.3,
+              "maeMeanBps": -68.12,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 0.5,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0
+            },
+            "OPPOSITE": {
+              "trades": 25,
+              "grossMeanBps": 27.83,
+              "grossMedianBps": 10.81,
+              "grossCi95": [
+                -7.88,
+                63.54
+              ],
+              "netEvAssumedBps": 15.83,
+              "hitRate": 0.56,
+              "directionAccuracy": 0.44,
+              "mfeMeanBps": 94.52,
+              "maeMeanBps": -63.95,
+              "costToGrossRatio": 0.431,
+              "reachedCostWithinHorizon": 0.88,
+              "mfeFirstRate": 0.32,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.04
+            },
+            "RANGE": {
+              "trades": 22,
+              "grossMeanBps": -32.54,
+              "grossMedianBps": -13.09,
+              "grossCi95": [
+                -63.73,
+                -1.35
+              ],
+              "netEvAssumedBps": -44.54,
+              "hitRate": 0.3636,
+              "directionAccuracy": 0.1818,
+              "mfeMeanBps": 61.64,
+              "maeMeanBps": -97.61,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.9091,
+              "mfeFirstRate": 0.6364,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.2727
+            }
+          },
+          "byConfidence": {
+            "Q1": {
+              "trades": 17,
+              "grossMeanBps": 3.36,
+              "grossMedianBps": -9.03,
+              "grossCi95": [
+                -28.82,
+                35.53
+              ],
+              "netEvAssumedBps": -8.64,
+              "hitRate": 0.4706,
+              "directionAccuracy": 0.4118,
+              "mfeMeanBps": 67.13,
+              "maeMeanBps": -67.74,
+              "costToGrossRatio": 3.571,
+              "reachedCostWithinHorizon": 0.9412,
+              "mfeFirstRate": 0.5294,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.1176
+            },
+            "Q2": {
+              "trades": 15,
+              "grossMeanBps": -10.18,
+              "grossMedianBps": -4.07,
+              "grossCi95": [
+                -37.88,
+                17.51
+              ],
+              "netEvAssumedBps": -22.18,
+              "hitRate": 0.4667,
+              "directionAccuracy": 0.3333,
+              "mfeMeanBps": 65.21,
+              "maeMeanBps": -67.14,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.9333,
+              "mfeFirstRate": 0.4,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.1333
+            },
+            "Q3": {
+              "trades": 16,
+              "grossMeanBps": 53.4,
+              "grossMedianBps": 41.72,
+              "grossCi95": [
+                12.26,
+                94.55
+              ],
+              "netEvAssumedBps": 41.4,
+              "hitRate": 0.75,
+              "directionAccuracy": 0.625,
+              "mfeMeanBps": 105.3,
+              "maeMeanBps": -45.88,
+              "costToGrossRatio": 0.225,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 0.25,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0
+            },
+            "Q4": {
+              "trades": 15,
+              "grossMeanBps": 5.07,
+              "grossMedianBps": 11.47,
+              "grossCi95": [
+                -31.89,
+                42.04
+              ],
+              "netEvAssumedBps": -6.93,
+              "hitRate": 0.6,
+              "directionAccuracy": 0.4,
+              "mfeMeanBps": 78.75,
+              "maeMeanBps": -51.11,
+              "costToGrossRatio": 2.367,
+              "reachedCostWithinHorizon": 0.8667,
+              "mfeFirstRate": 0.4,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0
+            },
+            "Q5": {
+              "trades": 16,
+              "grossMeanBps": -22.41,
+              "grossMedianBps": -4.56,
+              "grossCi95": [
+                -73.32,
+                28.5
+              ],
+              "netEvAssumedBps": -34.41,
+              "hitRate": 0.4375,
+              "directionAccuracy": 0.375,
+              "mfeMeanBps": 91.74,
+              "maeMeanBps": -110.51,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.8125,
+              "mfeFirstRate": 0.5625,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.3125
+            }
+          },
+          "byFrequency": {
+            "D1": {
+              "trades": 14,
+              "grossMeanBps": -14.53,
+              "grossMedianBps": 1.85,
+              "grossCi95": [
+                -44.62,
+                15.55
+              ],
+              "netEvAssumedBps": -26.53,
+              "hitRate": 0.5,
+              "directionAccuracy": 0.3571,
+              "mfeMeanBps": 56.23,
+              "maeMeanBps": -65.92,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.8571,
+              "mfeFirstRate": 0.4286,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.2143
+            },
+            "D2": {
+              "trades": 8,
+              "grossMeanBps": -3.9,
+              "grossMedianBps": 12.6,
+              "grossCi95": [
+                -54.2,
+                46.4
+              ],
+              "netEvAssumedBps": -15.9,
+              "hitRate": 0.625,
+              "directionAccuracy": 0.375,
+              "mfeMeanBps": 78.61,
+              "maeMeanBps": -59.93,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 0.375,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.125
+            },
+            "D3": {
+              "trades": 26,
+              "grossMeanBps": 12.1,
+              "grossMedianBps": 24.33,
+              "grossCi95": [
+                -22.07,
+                46.28
+              ],
+              "netEvAssumedBps": 0.1,
+              "hitRate": 0.5769,
+              "directionAccuracy": 0.5,
+              "mfeMeanBps": 81.89,
+              "maeMeanBps": -69,
+              "costToGrossRatio": 0.992,
+              "reachedCostWithinHorizon": 0.8846,
+              "mfeFirstRate": 0.3846,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.0769
+            },
+            "D4": {
+              "trades": 31,
+              "grossMeanBps": 12.78,
+              "grossMedianBps": 10.81,
+              "grossCi95": [
+                -17.64,
+                43.21
+              ],
+              "netEvAssumedBps": 0.78,
+              "hitRate": 0.5161,
+              "directionAccuracy": 0.4194,
+              "mfeMeanBps": 93.81,
+              "maeMeanBps": -71.97,
+              "costToGrossRatio": 0.939,
+              "reachedCostWithinHorizon": 0.9355,
+              "mfeFirstRate": 0.4839,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.0968
+            }
+          },
+          "marginBucketEdges": [
+            100.3,
+            184.8,
+            328,
+            596.2
+          ],
+          "frequencyBucketEdges": [
+            3,
+            4,
+            7
+          ],
+          "entryTiming": {
+            "immediateGrossMeanBps": 6.03,
+            "delay1GrossMeanBps": -0.72,
+            "delay2GrossMeanBps": 3.39,
+            "immediateNetEvBps": -5.97,
+            "delay1NetEvBps": -12.72,
+            "delay2NetEvBps": -8.61
+          },
+          "byHalf": {
+            "first": {
+              "trades": 39,
+              "grossMeanBps": 23.72,
+              "grossMedianBps": 27.23,
+              "grossCi95": [
+                -3.53,
+                50.96
+              ],
+              "netEvAssumedBps": 11.72,
+              "hitRate": 0.5897,
+              "directionAccuracy": 0.5128,
+              "mfeMeanBps": 101.06,
+              "maeMeanBps": -61.16,
+              "costToGrossRatio": 0.506,
+              "reachedCostWithinHorizon": 0.9231,
+              "mfeFirstRate": 0.4103,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.0513
+            },
+            "second": {
+              "trades": 40,
+              "grossMeanBps": -11.22,
+              "grossMedianBps": 0.18,
+              "grossCi95": [
+                -33.42,
+                10.99
+              ],
+              "netEvAssumedBps": -23.22,
+              "hitRate": 0.5,
+              "directionAccuracy": 0.35,
+              "mfeMeanBps": 62.8,
+              "maeMeanBps": -76.06,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.9,
+              "mfeFirstRate": 0.45,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.175
+            },
+            "splitIso": "2026-11-26T02:45:00.000Z"
+          },
+          "byFold": [
+            {
+              "trades": 19,
+              "grossMeanBps": 27.12,
+              "grossMedianBps": 37.77,
+              "grossCi95": [
+                -4.89,
+                59.14
+              ],
+              "netEvAssumedBps": 15.12,
+              "hitRate": 0.5789,
+              "directionAccuracy": 0.5789,
+              "mfeMeanBps": 93.8,
+              "maeMeanBps": -46.8,
+              "costToGrossRatio": 0.442,
+              "reachedCostWithinHorizon": 0.8947,
+              "mfeFirstRate": 0.3684,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0
+            },
+            {
+              "trades": 19,
+              "grossMeanBps": 19.36,
+              "grossMedianBps": 20.6,
+              "grossCi95": [
+                -27.34,
+                66.06
+              ],
+              "netEvAssumedBps": 7.36,
+              "hitRate": 0.5789,
+              "directionAccuracy": 0.4211,
+              "mfeMeanBps": 109.98,
+              "maeMeanBps": -77.97,
+              "costToGrossRatio": 0.62,
+              "reachedCostWithinHorizon": 0.9474,
+              "mfeFirstRate": 0.4737,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.1053
+            },
+            {
+              "trades": 19,
+              "grossMeanBps": -2.81,
+              "grossMedianBps": 0.18,
+              "grossCi95": [
+                -26.18,
+                20.56
+              ],
+              "netEvAssumedBps": -14.81,
+              "hitRate": 0.5263,
+              "directionAccuracy": 0.3684,
+              "mfeMeanBps": 61.88,
+              "maeMeanBps": -62.96,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.8947,
+              "mfeFirstRate": 0.3684,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.1579
+            },
+            {
+              "trades": 22,
+              "grossMeanBps": -16.07,
+              "grossMedianBps": 5.89,
+              "grossCi95": [
+                -51.67,
+                19.54
+              ],
+              "netEvAssumedBps": -28.07,
+              "hitRate": 0.5,
+              "directionAccuracy": 0.3636,
+              "mfeMeanBps": 63.9,
+              "maeMeanBps": -84.57,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.9091,
+              "mfeFirstRate": 0.5,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.1818
+            }
+          ]
+        }
+      }
+    },
+    "crypto-futures-1h": {
+      "perModel": {
+        "v1": {
+          "modelId": "tiny-softmax-crypto-futures-1h-v1-calibrated",
+          "anchors": 256,
+          "traded": 23,
+          "noTrade": 233,
+          "noTradeRatio": 0.9102,
+          "directionAccuracyOnTraded": 0.3043,
+          "overall": {
+            "trades": 23,
+            "grossMeanBps": -186.3,
+            "grossMedianBps": -266.87,
+            "grossCi95": [
+              -350.8,
+              -21.8
+            ],
+            "netEvAssumedBps": -198.3,
+            "hitRate": 0.3043,
+            "directionAccuracy": 0.3043,
+            "mfeMeanBps": 309.96,
+            "maeMeanBps": -406.5,
+            "costToGrossRatio": null,
+            "reachedCostWithinHorizon": 0.913,
+            "mfeFirstRate": 0.6957,
+            "medianBarsToCost": 1,
+            "stoppedOutRate": 0.5652
+          },
+          "allAnchorsGross": {
+            "n": 23,
+            "mean": -186.3,
+            "median": -266.87,
+            "p10": -714.51,
+            "p90": 462.08,
+            "sd": 402.5,
+            "se": 83.93,
+            "ci95": [
+              -350.8,
+              -21.8
+            ]
+          },
+          "bySide": {
+            "SHORT": {
+              "trades": 23,
+              "grossMeanBps": -186.3,
+              "grossMedianBps": -266.87,
+              "grossCi95": [
+                -350.8,
+                -21.8
+              ],
+              "netEvAssumedBps": -198.3,
+              "hitRate": 0.3043,
+              "directionAccuracy": 0.3043,
+              "mfeMeanBps": 309.96,
+              "maeMeanBps": -406.5,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.913,
+              "mfeFirstRate": 0.6957,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.5652
+            }
+          },
+          "byRegime": {
+            "DOWN": {
+              "trades": 19,
+              "grossMeanBps": -158.43,
+              "grossMedianBps": -183.35,
+              "grossCi95": [
+                -356,
+                39.15
+              ],
+              "netEvAssumedBps": -170.43,
+              "hitRate": 0.3684,
+              "directionAccuracy": 0.3684,
+              "mfeMeanBps": 370.2,
+              "maeMeanBps": -398.56,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 0.6316,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.4737
+            },
+            "RANGE": {
+              "trades": 4,
+              "grossMeanBps": -318.69,
+              "grossMedianBps": -321.51,
+              "grossCi95": [
+                -355.2,
+                -282.17
+              ],
+              "netEvAssumedBps": -330.69,
+              "hitRate": 0,
+              "directionAccuracy": 0,
+              "mfeMeanBps": 23.83,
+              "maeMeanBps": -444.18,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.5,
+              "mfeFirstRate": 1,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 1
+            }
+          },
+          "byVolatility": {
+            "COMPRESSED_20": {
+              "trades": 1,
+              "grossMeanBps": 84.2,
+              "grossMedianBps": 84.2,
+              "grossCi95": null,
+              "netEvAssumedBps": 72.2,
+              "hitRate": 1,
+              "directionAccuracy": 1,
+              "mfeMeanBps": 135.95,
+              "maeMeanBps": -63.61,
+              "costToGrossRatio": 0.143,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 0,
+              "medianBarsToCost": 2,
+              "stoppedOutRate": 0
+            },
+            "EXPANDED_80": {
+              "trades": 15,
+              "grossMeanBps": -127.6,
+              "grossMedianBps": -142.75,
+              "grossCi95": [
+                -369.97,
+                114.77
+              ],
+              "netEvAssumedBps": -139.6,
+              "hitRate": 0.4,
+              "directionAccuracy": 0.4,
+              "mfeMeanBps": 427.99,
+              "maeMeanBps": -395.87,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 0.6,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.4
+            },
+            "MID": {
+              "trades": 7,
+              "grossMeanBps": -350.73,
+              "grossMedianBps": -343.64,
+              "grossCi95": [
+                -410.4,
+                -291.06
+              ],
+              "netEvAssumedBps": -362.73,
+              "hitRate": 0,
+              "directionAccuracy": 0,
+              "mfeMeanBps": 81.89,
+              "maeMeanBps": -478.25,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.7143,
+              "mfeFirstRate": 1,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 1
+            }
+          },
+          "byVolume": {
+            "DRY_06X": {
+              "trades": 4,
+              "grossMeanBps": -207.44,
+              "grossMedianBps": -183.35,
+              "grossCi95": [
+                -430.58,
+                15.71
+              ],
+              "netEvAssumedBps": -219.44,
+              "hitRate": 0.25,
+              "directionAccuracy": 0.25,
+              "mfeMeanBps": 305.49,
+              "maeMeanBps": -337.71,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 0.75,
+              "medianBarsToCost": 2,
+              "stoppedOutRate": 0.5
+            },
+            "NORMAL": {
+              "trades": 11,
+              "grossMeanBps": -165.17,
+              "grossMedianBps": -321.51,
+              "grossCi95": [
+                -424.84,
+                94.49
+              ],
+              "netEvAssumedBps": -177.17,
+              "hitRate": 0.3636,
+              "directionAccuracy": 0.3636,
+              "mfeMeanBps": 304.92,
+              "maeMeanBps": -395.19,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.8182,
+              "mfeFirstRate": 0.6364,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.5455
+            },
+            "SPIKE_2X": {
+              "trades": 8,
+              "grossMeanBps": -204.78,
+              "grossMedianBps": -266.87,
+              "grossCi95": [
+                -522.18,
+                112.63
+              ],
+              "netEvAssumedBps": -216.78,
+              "hitRate": 0.25,
+              "directionAccuracy": 0.25,
+              "mfeMeanBps": 319.12,
+              "maeMeanBps": -456.44,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 0.75,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.625
+            }
+          },
+          "byTrendAlignment": {
+            "ALIGNED": {
+              "trades": 7,
+              "grossMeanBps": -214.78,
+              "grossMedianBps": -266.87,
+              "grossCi95": [
+                -403.19,
+                -26.37
+              ],
+              "netEvAssumedBps": -226.78,
+              "hitRate": 0.2857,
+              "directionAccuracy": 0.2857,
+              "mfeMeanBps": 330.18,
+              "maeMeanBps": -350.71,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 0.7143,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.5714
+            },
+            "ALIGNED_STRETCHED": {
+              "trades": 12,
+              "grossMeanBps": -125.56,
+              "grossMedianBps": -124.84,
+              "grossCi95": [
+                -423.58,
+                172.47
+              ],
+              "netEvAssumedBps": -137.56,
+              "hitRate": 0.4167,
+              "directionAccuracy": 0.4167,
+              "mfeMeanBps": 393.54,
+              "maeMeanBps": -426.48,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 0.5833,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.4167
+            },
+            "RANGE": {
+              "trades": 4,
+              "grossMeanBps": -318.69,
+              "grossMedianBps": -321.51,
+              "grossCi95": [
+                -355.2,
+                -282.17
+              ],
+              "netEvAssumedBps": -330.69,
+              "hitRate": 0,
+              "directionAccuracy": 0,
+              "mfeMeanBps": 23.83,
+              "maeMeanBps": -444.18,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.5,
+              "mfeFirstRate": 1,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 1
+            }
+          },
+          "byConfidence": {
+            "Q1": {
+              "trades": 5,
+              "grossMeanBps": -167.58,
+              "grossMedianBps": -266.87,
+              "grossCi95": [
+                -378.63,
+                43.47
+              ],
+              "netEvAssumedBps": -179.58,
+              "hitRate": 0.4,
+              "directionAccuracy": 0.4,
+              "mfeMeanBps": 220.35,
+              "maeMeanBps": -303.5,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 0.6,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.6
+            },
+            "Q2": {
+              "trades": 5,
+              "grossMeanBps": -453.01,
+              "grossMedianBps": -432.78,
+              "grossCi95": [
+                -623.37,
+                -282.66
+              ],
+              "netEvAssumedBps": -465.01,
+              "hitRate": 0,
+              "directionAccuracy": 0,
+              "mfeMeanBps": 83.68,
+              "maeMeanBps": -606.78,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.8,
+              "mfeFirstRate": 1,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 1
+            },
+            "Q3": {
+              "trades": 4,
+              "grossMeanBps": -351.38,
+              "grossMedianBps": -344.48,
+              "grossCi95": [
+                -732.83,
+                30.08
+              ],
+              "netEvAssumedBps": -363.38,
+              "hitRate": 0.25,
+              "directionAccuracy": 0.25,
+              "mfeMeanBps": 328.77,
+              "maeMeanBps": -512.88,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.75,
+              "mfeFirstRate": 0.75,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.75
+            },
+            "Q4": {
+              "trades": 5,
+              "grossMeanBps": 122.48,
+              "grossMedianBps": 420.18,
+              "grossCi95": [
+                -350.67,
+                595.63
+              ],
+              "netEvAssumedBps": 110.48,
+              "hitRate": 0.6,
+              "directionAccuracy": 0.6,
+              "mfeMeanBps": 487.79,
+              "maeMeanBps": -268.04,
+              "costToGrossRatio": 0.098,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 0.4,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.2
+            },
+            "Q5": {
+              "trades": 4,
+              "grossMeanBps": -97.2,
+              "grossMedianBps": -142.75,
+              "grossCi95": [
+                -530.43,
+                336.04
+              ],
+              "netEvAssumedBps": -109.2,
+              "hitRate": 0.25,
+              "directionAccuracy": 0.25,
+              "mfeMeanBps": 463.74,
+              "maeMeanBps": -351.57,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 0.75,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.25
+            }
+          },
+          "byFrequency": {
+            "D1": {
+              "trades": 8,
+              "grossMeanBps": -296.36,
+              "grossMedianBps": -321.51,
+              "grossCi95": [
+                -414.79,
+                -177.93
+              ],
+              "netEvAssumedBps": -308.36,
+              "hitRate": 0.125,
+              "directionAccuracy": 0.125,
+              "mfeMeanBps": 88.65,
+              "maeMeanBps": -426.42,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.75,
+              "mfeFirstRate": 0.875,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.875
+            },
+            "D3": {
+              "trades": 6,
+              "grossMeanBps": -613.66,
+              "grossMedianBps": -564.32,
+              "grossCi95": [
+                -738.88,
+                -488.43
+              ],
+              "netEvAssumedBps": -625.66,
+              "hitRate": 0,
+              "directionAccuracy": 0,
+              "mfeMeanBps": 230.88,
+              "maeMeanBps": -778.55,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 1,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 1
+            },
+            "D4": {
+              "trades": 9,
+              "grossMeanBps": 196.44,
+              "grossMedianBps": 168.97,
+              "grossCi95": [
+                -0.4,
+                393.28
+              ],
+              "netEvAssumedBps": 184.44,
+              "hitRate": 0.6667,
+              "directionAccuracy": 0.6667,
+              "mfeMeanBps": 559.4,
+              "maeMeanBps": -140.75,
+              "costToGrossRatio": 0.061,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 0.3333,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0
+            }
+          },
+          "marginBucketEdges": [
+            176.6,
+            403,
+            896.8,
+            1386.4
+          ],
+          "frequencyBucketEdges": [
+            2,
+            2,
+            3
+          ],
+          "entryTiming": {
+            "immediateGrossMeanBps": -186.3,
+            "delay1GrossMeanBps": -149.86,
+            "delay2GrossMeanBps": -158.55,
+            "immediateNetEvBps": -198.3,
+            "delay1NetEvBps": -161.86,
+            "delay2NetEvBps": -170.55
+          },
+          "byHalf": {
+            "first": {
+              "trades": 11,
+              "grossMeanBps": 67.11,
+              "grossMedianBps": 96.56,
+              "grossCi95": [
+                -166.23,
+                300.45
+              ],
+              "netEvAssumedBps": 55.11,
+              "hitRate": 0.5455,
+              "directionAccuracy": 0.5455,
+              "mfeMeanBps": 532.79,
+              "maeMeanBps": -234.5,
+              "costToGrossRatio": 0.179,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 0.4545,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.1818
+            },
+            "second": {
+              "trades": 12,
+              "grossMeanBps": -418.59,
+              "grossMedianBps": -344.48,
+              "grossCi95": [
+                -556.26,
+                -280.91
+              ],
+              "netEvAssumedBps": -430.59,
+              "hitRate": 0.0833,
+              "directionAccuracy": 0.0833,
+              "mfeMeanBps": 105.7,
+              "maeMeanBps": -564.16,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.8333,
+              "mfeFirstRate": 0.9167,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.9167
+            },
+            "splitIso": "2026-11-21T03:00:00.000Z"
+          },
+          "byFold": [
+            {
+              "trades": 5,
+              "grossMeanBps": 409.99,
+              "grossMedianBps": 462.08,
+              "grossCi95": [
+                249.02,
+                570.96
+              ],
+              "netEvAssumedBps": 397.99,
+              "hitRate": 1,
+              "directionAccuracy": 1,
+              "mfeMeanBps": 581.62,
+              "maeMeanBps": -71.26,
+              "costToGrossRatio": 0.029,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 0,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0
+            },
+            {
+              "trades": 5,
+              "grossMeanBps": -149.49,
+              "grossMedianBps": -142.75,
+              "grossCi95": [
+                -346.98,
+                48.01
+              ],
+              "netEvAssumedBps": -161.49,
+              "hitRate": 0.2,
+              "directionAccuracy": 0.2,
+              "mfeMeanBps": 534.05,
+              "maeMeanBps": -293.93,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 0.8,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.2
+            },
+            {
+              "trades": 5,
+              "grossMeanBps": -643.3,
+              "grossMedianBps": -714.51,
+              "grossCi95": [
+                -779.16,
+                -507.43
+              ],
+              "netEvAssumedBps": -655.3,
+              "hitRate": 0,
+              "directionAccuracy": 0,
+              "mfeMeanBps": 168.31,
+              "maeMeanBps": -822.42,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 1,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 1
+            },
+            {
+              "trades": 8,
+              "grossMeanBps": -296.36,
+              "grossMedianBps": -321.51,
+              "grossCi95": [
+                -414.79,
+                -177.93
+              ],
+              "netEvAssumedBps": -308.36,
+              "hitRate": 0.125,
+              "directionAccuracy": 0.125,
+              "mfeMeanBps": 88.65,
+              "maeMeanBps": -426.42,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.75,
+              "mfeFirstRate": 0.875,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.875
+            }
+          ]
+        },
+        "v2": {
+          "modelId": "tiny-softmax-crypto-futures-1h-funding-v2-calibrated",
+          "anchors": 256,
+          "traded": 25,
+          "noTrade": 231,
+          "noTradeRatio": 0.9023,
+          "directionAccuracyOnTraded": 0.24,
+          "overall": {
+            "trades": 25,
+            "grossMeanBps": -232.68,
+            "grossMedianBps": -343.64,
+            "grossCi95": [
+              -386.75,
+              -78.61
+            ],
+            "netEvAssumedBps": -244.68,
+            "hitRate": 0.24,
+            "directionAccuracy": 0.24,
+            "mfeMeanBps": 281.44,
+            "maeMeanBps": -445.94,
+            "costToGrossRatio": null,
+            "reachedCostWithinHorizon": 0.88,
+            "mfeFirstRate": 0.76,
+            "medianBarsToCost": 1,
+            "stoppedOutRate": 0.64
+          },
+          "allAnchorsGross": {
+            "n": 25,
+            "mean": -232.68,
+            "median": -343.64,
+            "p10": -714.51,
+            "p90": 462.08,
+            "sd": 393.04,
+            "se": 78.61,
+            "ci95": [
+              -386.75,
+              -78.61
+            ]
+          },
+          "bySide": {
+            "LONG": {
+              "trades": 3,
+              "grossMeanBps": -472.9,
+              "grossMedianBps": -437.24,
+              "grossCi95": [
+                -581.16,
+                -364.65
+              ],
+              "netEvAssumedBps": -484.9,
+              "hitRate": 0,
+              "directionAccuracy": 0,
+              "mfeMeanBps": 79.1,
+              "maeMeanBps": -605.47,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 1,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 1
+            },
+            "SHORT": {
+              "trades": 22,
+              "grossMeanBps": -199.92,
+              "grossMedianBps": -296.08,
+              "grossCi95": [
+                -370.34,
+                -29.51
+              ],
+              "netEvAssumedBps": -211.92,
+              "hitRate": 0.2727,
+              "directionAccuracy": 0.2727,
+              "mfeMeanBps": 309.03,
+              "maeMeanBps": -424.19,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.8636,
+              "mfeFirstRate": 0.7273,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.5909
+            }
+          },
+          "byRegime": {
+            "DOWN": {
+              "trades": 17,
+              "grossMeanBps": -166.32,
+              "grossMedianBps": -183.35,
+              "grossCi95": [
+                -385.57,
+                52.93
+              ],
+              "netEvAssumedBps": -178.32,
+              "hitRate": 0.3529,
+              "directionAccuracy": 0.3529,
+              "mfeMeanBps": 394.17,
+              "maeMeanBps": -420.82,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 0.6471,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.4706
+            },
+            "RANGE": {
+              "trades": 8,
+              "grossMeanBps": -373.69,
+              "grossMedianBps": -343.64,
+              "grossCi95": [
+                -443.05,
+                -304.33
+              ],
+              "netEvAssumedBps": -385.69,
+              "hitRate": 0,
+              "directionAccuracy": 0,
+              "mfeMeanBps": 41.87,
+              "maeMeanBps": -499.32,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.625,
+              "mfeFirstRate": 1,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 1
+            }
+          },
+          "byVolatility": {
+            "COMPRESSED_20": {
+              "trades": 2,
+              "grossMeanBps": -348.13,
+              "grossMedianBps": -296.08,
+              "grossCi95": [
+                -450.16,
+                -246.11
+              ],
+              "netEvAssumedBps": -360.13,
+              "hitRate": 0,
+              "directionAccuracy": 0,
+              "mfeMeanBps": 8.53,
+              "maeMeanBps": -511.23,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.5,
+              "mfeFirstRate": 1,
+              "medianBarsToCost": 3,
+              "stoppedOutRate": 1
+            },
+            "EXPANDED_80": {
+              "trades": 15,
+              "grossMeanBps": -127.6,
+              "grossMedianBps": -142.75,
+              "grossCi95": [
+                -369.97,
+                114.77
+              ],
+              "netEvAssumedBps": -139.6,
+              "hitRate": 0.4,
+              "directionAccuracy": 0.4,
+              "mfeMeanBps": 427.99,
+              "maeMeanBps": -395.87,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 0.6,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.4
+            },
+            "MID": {
+              "trades": 8,
+              "grossMeanBps": -400.84,
+              "grossMedianBps": -344.48,
+              "grossCi95": [
+                -471.34,
+                -330.35
+              ],
+              "netEvAssumedBps": -412.84,
+              "hitRate": 0,
+              "directionAccuracy": 0,
+              "mfeMeanBps": 74.88,
+              "maeMeanBps": -523.51,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.75,
+              "mfeFirstRate": 1,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 1
+            }
+          },
+          "byVolume": {
+            "DRY_06X": {
+              "trades": 4,
+              "grossMeanBps": -302.5,
+              "grossMedianBps": -265.12,
+              "grossCi95": [
+                -418.73,
+                -186.28
+              ],
+              "netEvAssumedBps": -314.5,
+              "hitRate": 0,
+              "directionAccuracy": 0,
+              "mfeMeanBps": 272.1,
+              "maeMeanBps": -422.18,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.75,
+              "mfeFirstRate": 1,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.75
+            },
+            "NORMAL": {
+              "trades": 12,
+              "grossMeanBps": -187.85,
+              "grossMedianBps": -321.51,
+              "grossCi95": [
+                -429.01,
+                53.32
+              ],
+              "netEvAssumedBps": -199.85,
+              "hitRate": 0.3333,
+              "directionAccuracy": 0.3333,
+              "mfeMeanBps": 282.15,
+              "maeMeanBps": -411.68,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.8333,
+              "mfeFirstRate": 0.6667,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.5833
+            },
+            "SPIKE_2X": {
+              "trades": 9,
+              "grossMeanBps": -261.42,
+              "grossMedianBps": -432.78,
+              "grossCi95": [
+                -555.04,
+                32.2
+              ],
+              "netEvAssumedBps": -273.42,
+              "hitRate": 0.2222,
+              "directionAccuracy": 0.2222,
+              "mfeMeanBps": 284.64,
+              "maeMeanBps": -502.2,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 0.7778,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.6667
+            }
+          },
+          "byTrendAlignment": {
+            "ALIGNED": {
+              "trades": 5,
+              "grossMeanBps": -264.16,
+              "grossMedianBps": -408.15,
+              "grossCi95": [
+                -497.64,
+                -30.67
+              ],
+              "netEvAssumedBps": -276.16,
+              "hitRate": 0.2,
+              "directionAccuracy": 0.2,
+              "mfeMeanBps": 395.69,
+              "maeMeanBps": -407.25,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 0.8,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.6
+            },
+            "ALIGNED_STRETCHED": {
+              "trades": 12,
+              "grossMeanBps": -125.56,
+              "grossMedianBps": -124.84,
+              "grossCi95": [
+                -423.58,
+                172.47
+              ],
+              "netEvAssumedBps": -137.56,
+              "hitRate": 0.4167,
+              "directionAccuracy": 0.4167,
+              "mfeMeanBps": 393.54,
+              "maeMeanBps": -426.48,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 0.5833,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.4167
+            },
+            "RANGE": {
+              "trades": 8,
+              "grossMeanBps": -373.69,
+              "grossMedianBps": -343.64,
+              "grossCi95": [
+                -443.05,
+                -304.33
+              ],
+              "netEvAssumedBps": -385.69,
+              "hitRate": 0,
+              "directionAccuracy": 0,
+              "mfeMeanBps": 41.87,
+              "maeMeanBps": -499.32,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.625,
+              "mfeFirstRate": 1,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 1
+            }
+          },
+          "byConfidence": {
+            "Q1": {
+              "trades": 6,
+              "grossMeanBps": -312.98,
+              "grossMedianBps": -400.19,
+              "grossCi95": [
+                -478.7,
+                -147.26
+              ],
+              "netEvAssumedBps": -324.98,
+              "hitRate": 0.1667,
+              "directionAccuracy": 0.1667,
+              "mfeMeanBps": 147.1,
+              "maeMeanBps": -480.84,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.8333,
+              "mfeFirstRate": 0.8333,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.8333
+            },
+            "Q2": {
+              "trades": 5,
+              "grossMeanBps": -498.42,
+              "grossMedianBps": -480.69,
+              "grossCi95": [
+                -658.54,
+                -338.29
+              ],
+              "netEvAssumedBps": -510.42,
+              "hitRate": 0,
+              "directionAccuracy": 0,
+              "mfeMeanBps": 105.66,
+              "maeMeanBps": -608.75,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.8,
+              "mfeFirstRate": 1,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 1
+            },
+            "Q3": {
+              "trades": 4,
+              "grossMeanBps": -459.9,
+              "grossMedianBps": -344.48,
+              "grossCi95": [
+                -674.68,
+                -245.12
+              ],
+              "netEvAssumedBps": -471.9,
+              "hitRate": 0,
+              "directionAccuracy": 0,
+              "mfeMeanBps": 167.93,
+              "maeMeanBps": -606.52,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.75,
+              "mfeFirstRate": 1,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 1
+            },
+            "Q4": {
+              "trades": 5,
+              "grossMeanBps": 72.24,
+              "grossMedianBps": 168.97,
+              "grossCi95": [
+                -380.35,
+                524.83
+              ],
+              "netEvAssumedBps": 60.24,
+              "hitRate": 0.6,
+              "directionAccuracy": 0.6,
+              "mfeMeanBps": 504.88,
+              "maeMeanBps": -262.1,
+              "costToGrossRatio": 0.166,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 0.4,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.2
+            },
+            "Q5": {
+              "trades": 5,
+              "grossMeanBps": 6.28,
+              "grossMedianBps": -142.75,
+              "grossCi95": [
+                -385.83,
+                398.39
+              ],
+              "netEvAssumedBps": -5.72,
+              "hitRate": 0.4,
+              "directionAccuracy": 0.4,
+              "mfeMeanBps": 485.78,
+              "maeMeanBps": -296.64,
+              "costToGrossRatio": 1.911,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 0.6,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.2
+            }
+          },
+          "byFrequency": {
+            "D1": {
+              "trades": 3,
+              "grossMeanBps": -437.89,
+              "grossMedianBps": -432.78,
+              "grossCi95": [
+                -483.71,
+                -392.07
+              ],
+              "netEvAssumedBps": -449.89,
+              "hitRate": 0,
+              "directionAccuracy": 0,
+              "mfeMeanBps": 98.57,
+              "maeMeanBps": -612.31,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 1,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 1
+            },
+            "D2": {
+              "trades": 13,
+              "grossMeanBps": -482.41,
+              "grossMedianBps": -437.24,
+              "grossCi95": [
+                -579.62,
+                -385.2
+              ],
+              "netEvAssumedBps": -494.41,
+              "hitRate": 0,
+              "directionAccuracy": 0,
+              "mfeMeanBps": 131.2,
+              "maeMeanBps": -618.84,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.7692,
+              "mfeFirstRate": 1,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 1
+            },
+            "D4": {
+              "trades": 9,
+              "grossMeanBps": 196.44,
+              "grossMedianBps": 168.97,
+              "grossCi95": [
+                -0.4,
+                393.28
+              ],
+              "netEvAssumedBps": 184.44,
+              "hitRate": 0.6667,
+              "directionAccuracy": 0.6667,
+              "mfeMeanBps": 559.4,
+              "maeMeanBps": -140.75,
+              "costToGrossRatio": 0.061,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 0.3333,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0
+            }
+          },
+          "marginBucketEdges": [
+            149.2,
+            291.8,
+            572.8,
+            1105.2
+          ],
+          "frequencyBucketEdges": [
+            1,
+            3,
+            3
+          ],
+          "entryTiming": {
+            "immediateGrossMeanBps": -232.68,
+            "delay1GrossMeanBps": -187.63,
+            "delay2GrossMeanBps": -181.67,
+            "immediateNetEvBps": -244.68,
+            "delay1NetEvBps": -199.63,
+            "delay2NetEvBps": -193.67
+          },
+          "byHalf": {
+            "first": {
+              "trades": 12,
+              "grossMeanBps": 1.97,
+              "grossMedianBps": 96.56,
+              "grossCi95": [
+                -246.36,
+                250.31
+              ],
+              "netEvAssumedBps": -10.03,
+              "hitRate": 0.5,
+              "directionAccuracy": 0.5,
+              "mfeMeanBps": 506.82,
+              "maeMeanBps": -291.57,
+              "costToGrossRatio": 6.091,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 0.5,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.25
+            },
+            "second": {
+              "trades": 13,
+              "grossMeanBps": -449.28,
+              "grossMedianBps": -408.15,
+              "grossCi95": [
+                -537.75,
+                -360.81
+              ],
+              "netEvAssumedBps": -461.28,
+              "hitRate": 0,
+              "directionAccuracy": 0,
+              "mfeMeanBps": 73.39,
+              "maeMeanBps": -588.44,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.7692,
+              "mfeFirstRate": 1,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 1
+            },
+            "splitIso": "2026-11-21T05:00:00.000Z"
+          },
+          "byFold": [
+            {
+              "trades": 6,
+              "grossMeanBps": 317.87,
+              "grossMedianBps": 462.08,
+              "grossCi95": [
+                94.54,
+                541.19
+              ],
+              "netEvAssumedBps": 305.87,
+              "hitRate": 0.8333,
+              "directionAccuracy": 0.8333,
+              "mfeMeanBps": 557.68,
+              "maeMeanBps": -111.63,
+              "costToGrossRatio": 0.038,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 0.1667,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0
+            },
+            {
+              "trades": 6,
+              "grossMeanBps": -313.92,
+              "grossMedianBps": -183.35,
+              "grossCi95": [
+                -574.96,
+                -52.88
+              ],
+              "netEvAssumedBps": -325.92,
+              "hitRate": 0.1667,
+              "directionAccuracy": 0.1667,
+              "mfeMeanBps": 455.96,
+              "maeMeanBps": -471.51,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 1,
+              "mfeFirstRate": 0.8333,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 0.5
+            },
+            {
+              "trades": 6,
+              "grossMeanBps": -491.21,
+              "grossMedianBps": -344.48,
+              "grossCi95": [
+                -662.33,
+                -320.1
+              ],
+              "netEvAssumedBps": -503.21,
+              "hitRate": 0,
+              "directionAccuracy": 0,
+              "mfeMeanBps": 69.55,
+              "maeMeanBps": -632.37,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.6667,
+              "mfeFirstRate": 1,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 1
+            },
+            {
+              "trades": 7,
+              "grossMeanBps": -413.34,
+              "grossMedianBps": -432.78,
+              "grossCi95": [
+                -493.12,
+                -333.56
+              ],
+              "netEvAssumedBps": -425.34,
+              "hitRate": 0,
+              "directionAccuracy": 0,
+              "mfeMeanBps": 76.69,
+              "maeMeanBps": -550.79,
+              "costToGrossRatio": null,
+              "reachedCostWithinHorizon": 0.8571,
+              "mfeFirstRate": 1,
+              "medianBarsToCost": 1,
+              "stoppedOutRate": 1
+            }
+          ]
+        }
+      }
+    }
+  }
+}

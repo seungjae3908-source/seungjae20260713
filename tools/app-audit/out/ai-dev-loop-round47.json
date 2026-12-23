@@ -1,0 +1,173 @@
+{
+  "contract": "ai-dev-loop-round47/v1",
+  "round": 47,
+  "atKst": "2026-12-04T19:10+09:00",
+  "goal": "인증 세션 기반 실동작 검증(시도·차단 사유 기록) + P2-API-UNKNOWN-ROUTE-401 라우팅·보안 조사(수정 0)",
+  "protectedState": {
+    "branch": "agent/research-ui-markets-20261202",
+    "head": "1c9124231",
+    "crontab": {
+      "lines": 42,
+      "sha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+      "modified": false
+    },
+    "systemdTimers": {
+      "disabledResearchTimersObserved": 9,
+      "touched": 0
+    },
+    "pm2": {
+      "online": 26,
+      "restarted": 0
+    },
+    "healthz": {
+      "port": 8080,
+      "status": 200
+    },
+    "btcGridPid": 4022323,
+    "scanner": {
+      "sha256": "e2194b3f82394c10a0d7b239e48b8c82a19b0b1e0b8636c083b7dbc6ba66b873",
+      "match": true
+    },
+    "protectedSnapshot": {
+      "count": 42,
+      "missing": 0
+    },
+    "deploy": false,
+    "mainPush": false,
+    "realOrders": 0,
+    "codeChangesThisRound": 0,
+    "safety": {
+      "executionAuthority": "NONE",
+      "liveTrading": false,
+      "paidFallback": false,
+      "orderAllowed": false,
+      "productionDeployAllowed": false,
+      "pm2RestartAllowed": false,
+      "mainPushAllowed": false,
+      "legacyQueueRebuildAllowed": false,
+      "crontabEditAllowed": false,
+      "systemdTimerToggleAllowed": false
+    }
+  },
+  "authSession": {
+    "mechanism": {
+      "scheme": "Supabase JWT Bearer",
+      "verify": "supabase.auth.getUser(token) + profiles 행 권한 재산출",
+      "files": [
+        "api-server/src/middleware/auth.ts",
+        "api-server/src/routes/index.ts"
+      ],
+      "configured": "SUPABASE_URL / SUPABASE_ANON_KEY / SUPABASE_SERVICE_ROLE_KEY 존재(값 미출력)"
+    },
+    "obtainAttempt": {
+      "result": "BLOCKED",
+      "reason": "로그인에 필요한 실제 회원 자격증명 없음(테스트/E2E 계정 변수 0건). 서비스롤로 세션 발급·위조하는 우회는 금지 범위라 미시도."
+    },
+    "liveProbes": [
+      {
+        "probe": "무토큰 GET /api/market/summary",
+        "observed": "401 LOGIN_REQUIRED"
+      },
+      {
+        "probe": "위조 토큰 GET /api/market/summary",
+        "observed": "401 INVALID_SESSION (Supabase 검증 도달)"
+      },
+      {
+        "probe": "무토큰 GET /api/health",
+        "observed": "200 공개 헬스(배포 SHA, 워커 상태, handoffStatus:\"MISSING\", newEntriesFailClosed:true)"
+      }
+    ],
+    "areasBlocked": [
+      "국내/해외 주식·현물·선물 조회",
+      "AI 연구센터 화면·API",
+      "백테스트 실행·결과 조회",
+      "모의매매 주문·체결·잔고",
+      "매매일지 저장·수정·조회",
+      "오류/결측 UI 표시(브라우저 미사용)"
+    ],
+    "notClaimedAsPass": [
+      "권한별(capability) 접근",
+      "세션 만료/갱신",
+      "4개 시장 데이터 정합성"
+    ]
+  },
+  "routingInvestigation": {
+    "question": "미존재 /api 경로가 401 대신 404 를 반환해야 하는가",
+    "rootCause": "routes/index.ts:112 의 router.use(requireAuthenticated) 가 경로 없는 마운트라 라우팅 매칭 이전에 모든 /api 요청에 적용. 404 핸들러(index.ts:263)는 그 뒤라 도달 불가.",
+    "observedMatrix": [
+      {
+        "auth": "없음",
+        "path": "존재(보호)",
+        "response": "401 LOGIN_REQUIRED",
+        "source": "실측"
+      },
+      {
+        "auth": "없음",
+        "path": "미존재",
+        "response": "401 LOGIN_REQUIRED (현재)",
+        "source": "실측"
+      },
+      {
+        "auth": "무효 토큰",
+        "path": "존재/미존재",
+        "response": "401 INVALID_SESSION (동일)",
+        "source": "실측"
+      },
+      {
+        "auth": "유효",
+        "path": "존재",
+        "response": "200 또는 403 CAPABILITY_REQUIRED",
+        "source": "코드 추론"
+      },
+      {
+        "auth": "유효",
+        "path": "미존재",
+        "response": "404 API_ROUTE_NOT_FOUND + available 목록",
+        "source": "코드 추론"
+      }
+    ],
+    "securityReview": {
+      "if404BeforeAuth": [
+        "미인증 401/404 차이로 경로 존재 여부 열거(경로 오라클)",
+        "404 본문 available 목록이 미인증에도 노출",
+        "404 핸들러 뒤 마운트되는 신규 라우터가 영구히 가려질 순서 취약성"
+      ],
+      "ifKeep401": [
+        "미인증에 균일 401 → 경로 존재 비노출",
+        "대신 오타/미구현과 로그인 필요가 구분되지 않는 UX·관측 문제 잔존"
+      ],
+      "recommendation": "404 핸들러를 인증 앞으로 옮기지 말 것. 개선은 ①클라이언트에서 미지 경로 401 을 일반 오류 표시 ②공개 경로 allowlist 라우터(승인 필요) ③available 목록 인증 후 노출. 모두 인증·API 계약 변경이라 승인 대상.",
+      "codeChanged": false
+    }
+  },
+  "queue": {
+    "counts": {
+      "total": 74,
+      "open": 10,
+      "done": 56,
+      "blocked": 8
+    },
+    "round": 46,
+    "sha256Prefix": "7d5062656412",
+    "openGated": 10,
+    "openNonProtected": 0,
+    "blocked": 8,
+    "newRegistrations": 0,
+    "registrationReason": "실측으로 확인된 비보호 결함 0건 — 라우팅 항목은 \"현 동작이 보안상 타당\"으로 결함 아님 판정",
+    "loopExecution": "미실행(비보호 후보 0건)"
+  },
+  "telegram": {
+    "stageComplete": "없음",
+    "ops401": "미해결 유지(토큰 무변경·값 미출력)"
+  },
+  "tests": "node --test tools/app-audit/lib/ai-dev-loop/*.test.mjs 81/81",
+  "keyLeakScan": {
+    "clean": true,
+    "hits": []
+  },
+  "honesty": [
+    "인증 세션을 확보하지 못해 6개 영역은 BLOCKED 로 남겼다(우회 시도 없음).",
+    "P2-API-UNKNOWN-ROUTE-401 은 현 동작이 보안상 방어적이라 수정 권고하지 않음으로 판정했다.",
+    "이번 라운드 코드 변경 0건."
+  ]
+}

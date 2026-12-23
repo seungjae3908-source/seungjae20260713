@@ -20,6 +20,37 @@ export const FORWARD_OBSERVER_DEFAULT_TIMEFRAME = '60m' as const;
 export const FORWARD_OBSERVER_SPOT_TIMEFRAME = '4H' as const;
 export type ForwardObserverTimeframe = typeof FORWARD_OBSERVER_DEFAULT_TIMEFRAME | typeof FORWARD_OBSERVER_SPOT_TIMEFRAME;
 export const FORWARD_OBSERVER_DATA_MAX_AGE_MS = 90 * 60 * 1000;
+/** 캔들 시가 기준 근거 시각에 허용하는 추가 여유(발행 지연 + 한 봉 지연). */
+export const FORWARD_OBSERVER_EVIDENCE_GRACE_MS = 15 * 60 * 1000;
+const FORWARD_OBSERVER_TIMEFRAME_INTERVAL_MS: Readonly<Record<string, number>> = Object.freeze({
+  '1m': 60_000,
+  '3m': 3 * 60_000,
+  '5m': 5 * 60_000,
+  '15m': 15 * 60_000,
+  '30m': 30 * 60_000,
+  '60m': 60 * 60_000,
+  '1H': 60 * 60_000,
+  '4H': 4 * 60 * 60_000,
+  '1D': 24 * 60 * 60_000,
+  '1W': 7 * 24 * 60 * 60_000,
+});
+
+/**
+ * 근거(evidence.observedAt)는 '마지막 완성봉의 시가'다. 완성봉 시가는 스캔
+ * 시각보다 구조적으로 (1~2)×주기만큼 과거가 된다. 예를 들어 60m 봉은 열림
+ * 시각이 최대 120분 전이 될 수 있으므로 90분 고정 기준을 그대로 쓰면 정상
+ * 데이터도 상시 DATA_EVIDENCE_STALE로 막힌다. 데이터 신선도 원칙을 유지하되
+ * 시간봉 주기만큼 여유를 인정한다(상위 품질 게이트의 3×주기 스테일 기준보다는
+ * 여전히 엄격하다).
+ */
+export function forwardObserverDataMaxAgeMs(timeframe: string | null | undefined): number {
+  const key = typeof timeframe === 'string' ? timeframe.trim() : '';
+  const interval = Object.prototype.hasOwnProperty.call(FORWARD_OBSERVER_TIMEFRAME_INTERVAL_MS, key)
+    ? FORWARD_OBSERVER_TIMEFRAME_INTERVAL_MS[key]
+    : null;
+  if (interval == null) return FORWARD_OBSERVER_DATA_MAX_AGE_MS;
+  return Math.max(FORWARD_OBSERVER_DATA_MAX_AGE_MS, interval * 2 + FORWARD_OBSERVER_EVIDENCE_GRACE_MS);
+}
 
 export type ForwardObserverLaneId = 'KR_SWING_60M' | 'US_SWING_60M' | 'SPOT_SWING_4H' | 'FUTURES_SWING_60M';
 export type ForwardObserverMarket = 'KR_STOCK' | 'US_STOCK' | 'CRYPTO_SPOT' | 'CRYPTO_FUTURES';
@@ -531,7 +562,7 @@ export async function runForwardRecommendationObserverCycle(input: {
         card,
         strategyIdentity: identityResolution.identity,
         dataTimestamp,
-        dataMaxAgeMs: FORWARD_OBSERVER_DATA_MAX_AGE_MS,
+        dataMaxAgeMs: forwardObserverDataMaxAgeMs(lane.timeframe),
         publicDataOnly: true,
       });
       if (decision.status === 'NO_TRADE') {

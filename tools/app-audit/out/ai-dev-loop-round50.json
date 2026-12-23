@@ -1,0 +1,152 @@
+{
+  "contract": "app-audit-round50/v1",
+  "round": 50,
+  "atKst": "2026-12-04 21:15 KST",
+  "protectedState": {
+    "branch": "agent/research-ui-markets-20261202",
+    "head": "1c91242316",
+    "crontabLines": 42,
+    "crontabSha1": "d4fb7615…d32f18",
+    "disabledResearchTimers": 9,
+    "pm2": "26/26 online",
+    "healthz": 200,
+    "apiHealth": 200,
+    "btcGridPid": 4022323,
+    "scannerSha256": "e2194b3f…6b873",
+    "snapshot": "42/42",
+    "safety": {
+      "executionAuthority": "NONE",
+      "liveTrading": false,
+      "paidFallback": false,
+      "pm2Restart": 0,
+      "productionDeploy": 0,
+      "mainPush": 0,
+      "crontabOrTimerEdit": 0
+    },
+    "changed": []
+  },
+  "approvedItem": {
+    "id": "P2-LOOP-TEST-CONTRACT-TS-VITEST",
+    "approval": "개별 승인(1건만, 다른 승인 항목 미변경)",
+    "status": "DONE",
+    "round": 50,
+    "contract": "ai-dev-loop-test-contract/v2",
+    "allowlist": [
+      {
+        "id": "NODE_TEST_TS_SINGLE",
+        "pattern": "^node --test [\\w./-]+\\.(?:ts|mts|cts)$",
+        "note": "TypeScript 단일 파일(node 내장 타입 스트리핑)"
+      },
+      {
+        "id": "NODE_TEST_LEGACY",
+        "pattern": "^node --test [\\w./*-]+$",
+        "note": "기존 계약 그대로 유지"
+      },
+      {
+        "id": "TSC_NOEMIT_PROJECT",
+        "pattern": "^(?:api-server|stock-analyzer)/node_modules/\\.bin/tsc --noEmit -p [\\w./-]+\\.json$",
+        "note": "이진 경로 실행(셸 미사용), 존재 확인 후 실행"
+      }
+    ],
+    "rejections": [
+      "다중 경로",
+      "셸 메타문자(; & | ` $ < > () {} [] 따옴표, 개행)",
+      "절대 경로",
+      "상위 경로(..)",
+      "npx/npm/sh -c",
+      "허용 목록 밖 이진 경로"
+    ],
+    "failureModes": {
+      "unsafe": "TEST_COMMAND_UNSAFE_SHAPE",
+      "escape": "TEST_COMMAND_PATH_ESCAPE",
+      "absolute": "TEST_COMMAND_ABSOLUTE_PATH",
+      "notListed": "TEST_COMMAND_NOT_ALLOWED",
+      "binaryMissing": "TEST_BINARY_MISSING",
+      "noMarker": "TEST_OUTPUT_UNPARSEABLE(성공 위장 금지)"
+    },
+    "evidence": [
+      "patch-executor.test.mjs 6/6",
+      "ai-dev-loop 92/92",
+      "dashboard-home-contract.test.ts 3/3(TS 실행 확인)",
+      "tsc --noEmit -p stock-analyzer/tsconfig.json exit 0",
+      "api-server .ts 스모크 테스트는 여전히 실행 실패 → 격리(성공 위장 없음)"
+    ],
+    "vitest": "저장소에 vitest 미설치(stock-analyzer/node_modules/.bin/vitest 없음) → 허용 목록에 넣지 않음(fail-closed). 설치 시 별도 승인 필요."
+  },
+  "dashboard": {
+    "id": "P2-DASHBOARD-FOUR-MARKET-AGGREGATION",
+    "status": "OPEN(미완료)",
+    "attempts": [
+      {
+        "n": 1,
+        "result": "DEEPSEEK_PATCH_UNPARSEABLE:length:chars=0"
+      },
+      {
+        "n": 2,
+        "result": "TEST_COMMAND_NOT_CONFIGURED",
+        "detail": "큐 항목에 runCommand 누락 → 패치 적용 후 테스트 단계에서 격리. 신규 원복 로직이 실제로 home.tsx 를 복원(ledger TASK_PATCH_ROLLED_BACK, restoredOk=true)"
+      },
+      {
+        "n": 3,
+        "result": "DEEPSEEK_PATCH_UNPARSEABLE:length:chars=0"
+      },
+      {
+        "n": 4,
+        "result": "CROSS_REVIEW_CONFLICTING",
+        "detail": "Gemini=ADOPT vs Groq=REJECT → 자동 DONE 금지·격리·원복"
+      },
+      {
+        "n": 5,
+        "result": "DEEPSEEK_PATCH_UNPARSEABLE:stop:chars=3939(JSON 파싱 실패)"
+      }
+    ],
+    "codeState": "stock-analyzer/src/pages/home.tsx 변경 잔존 0건(git status 클린) — 실패 5회 모두 원복 확인",
+    "runCommand": "node --test stock-analyzer/src/lib/dashboard-home-contract.test.ts(계약 v2 로 실행 가능)"
+  },
+  "journal": {
+    "id": "P2-JOURNAL-DEDICATED-VIEW",
+    "status": "OPEN(미착수)",
+    "blocker": "저널 관련 FE 단위 테스트가 확장자 없는 import 로 단독 실행 불가(실측 5종 전부 pass 0). 실행 가능한 단일 경로 테스트가 없어 자동 검증 경로 미확보.",
+    "next": "파일 계약 테스트(라우트·메뉴 존재)를 오퍼레이터가 먼저 추가한 뒤 루프 투입"
+  },
+  "queue": {
+    "total": 82,
+    "open": 13,
+    "done": 61,
+    "blocked": 8,
+    "round": 49,
+    "sha256_16": "7de51b598a9f4da7",
+    "openNonGated": [
+      "P2-DASHBOARD-FOUR-MARKET-AGGREGATION",
+      "P2-JOURNAL-DEDICATED-VIEW"
+    ],
+    "openGated": 12,
+    "otherApprovalsUntouched": true
+  },
+  "tests": {
+    "aiDevLoop": "92/92 PASS",
+    "dashboardContract": "3/3 PASS",
+    "tsc": "exit 0"
+  },
+  "honesty": [
+    "대시보드·매매일지는 이번 라운드에서 완료되지 않았다. 5회 시도 중 3회는 DeepSeek 출력 예산(추론 토큰) 소진/JSON 파싱 실패, 1회는 교차검토 불일치, 1회는 내가 등록한 큐 항목의 runCommand 누락이었다.",
+    "그 실패들은 모두 원복으로 끝났고 작업 트리에 미검증 코드가 남지 않았다(신규 롤백 계약이 실제로 작동).",
+    "큐 항목에 runCommand 를 추가하기 위해 큐 문서를 직접 수정했다(mergeHistory event=ITEM_RUNCOMMAND_SET, 다른 항목·필드 불변). 병합 라이터에 '항목 필드 수정' API 가 없다는 점은 별도 개선 대상이다.",
+    "vitest 는 설치되어 있지 않아 계약에 넣지 않았다. 설치 전까지 FE 는 node:test 파일 계약 테스트로만 검증 가능하다."
+  ],
+  "verdict": {
+    "value": "부분 완료",
+    "done": [
+      "테스트 계약 v2 승인·구현·검증(92/92)",
+      "원복 계약 실전 확인"
+    ],
+    "notDone": [
+      "대시보드 4시장 집계",
+      "매매일지 전용 화면"
+    ],
+    "next": [
+      "DeepSeek 입력 축소(파일 분할/프롬프트 다이어트) 또는 FE 테스트 계약 보강",
+      "저널 파일 계약 테스트 추가 후 재투입"
+    ]
+  }
+}

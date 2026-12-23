@@ -1,0 +1,31 @@
+{
+  "generatedAtIso": "2026-12-02T20:25:00.000Z",
+  "round": 6,
+  "scope": ["api-server/src/services/signal-intelligence-telegram-subscriber.service.ts", "api-server/src/services/telegram-v3-current-source.service.ts", "api-server/src/services/telegram-test-message.service.ts", "stock-analyzer/src/pages/alerts.tsx"],
+  "chain": {
+    "collectSignals": "SIGNAL_INTELLIGENCE_URL (loopback only) → snapshot.serviceSha/safety.executionAuthority=NONE 검증",
+    "validateAndDedupe": "12-lane coverage + episodeKey(불변) + 14일 만료 + pre-send UNKNOWN tombstone",
+    "eventVsDelivery": "classifyTelegramSubscriberSend — ACCEPTED / KNOWN_NO_SEND / UNCONFIRMED 분리",
+    "historyAndUi": "ledger(tombstone) → 알림 이력 API → alerts UI (0 vs 미확인 구분, 5차 반영)"
+  },
+  "backendTypecheck": { "command": "cd api-server && npx tsc -p tsconfig.json --noEmit", "result": "PASS" },
+  "backendUnit": { "command": "cd api-server && node ./test.mjs unit", "pass": 2787, "fail": 0 },
+  "signalAlertTests": { "command": "npx tsx --test src/services/telegram-v3-current-source.service.test.ts", "pass": 25, "fail": 0 },
+  "frontendUnit": { "command": "cd stock-analyzer && npx tsx --test src/lib/*.test.ts", "pass": 373, "fail": 0, "note": "6차 프론트 코드 미변경" },
+  "findings": [
+    { "area": "인증/권한 만료", "issue": "Bot API 401/403 응답 시 이벤트마다 재시도 → 배치 전체가 같은 실패를 반복(최대 10,000건)", "fix": "telegramBatchAbortReason — AUTH_REJECTED/NOT_CONFIGURED 이면 배치 즉시 중단", "state": "수정" },
+    { "area": "원인 기록", "issue": "episodeKey 없음/dedupeKey 없음이 failed/skipped 카운트로만 뭉개져 원인 구분 불가", "fix": "invalidEpisodes / missingDedupeKey 카운터 + health(lastStoppedReason 등) 노출", "state": "수정" },
+    { "area": "이벤트 vs 전달", "issue": "없음 — pre-send UNKNOWN 예약으로 '생성만 하고 성공 처리' 불가, 재시작 후 자동 재전송 차단", "fix": "무변경(기존 테스트로 확인)", "state": "정상" },
+    { "area": "중복", "issue": "없음 — episodeKey(불변) + 14일 윈도 + legacy 후보 dedupe", "fix": "무변경", "state": "정상" },
+    { "area": "불량 시각", "issue": "없음 — sourceAsOf 미래(+5s)/역전(at>=expires)/NaN/비정규 ISO 차단, 현재시각 NaN 도 INVALID_RESPONSE", "fix": "무변경 + NaN 회귀 테스트 추가", "state": "정상" },
+    { "area": "ledger 손상/심볼릭", "issue": "없음 — LEDGER_UNREADABLE 로 전송 억제, 원본 보존", "fix": "무변경", "state": "정상" },
+    { "area": "테스트 알림 격리", "issue": "없음 — telegram-test-message.service 는 delivery ledger(state path) 접근 0", "fix": "무변경(소스 확인)", "state": "정상" }
+  ],
+  "addedTests": [
+    "401/403 배치 즉시 중단(두 번째 이벤트 미시도)",
+    "NOT_CONFIGURED 배치 중단 + 성공 계산 금지",
+    "HTTP 500 은 중단하지 않고 계속(일시 장애)",
+    "telegramBatchAbortReason 분류 6케이스",
+    "현재 시각 NaN → INVALID_RESPONSE, 전송 0"
+  ]
+}

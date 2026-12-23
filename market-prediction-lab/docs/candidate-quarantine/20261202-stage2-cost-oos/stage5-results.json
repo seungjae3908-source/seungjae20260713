@@ -1,0 +1,1298 @@
+{
+  "schema": "stage5-results-v1",
+  "generatedAt": "2026-12-02T00:32:08.769Z",
+  "dataIntegrity": [
+    {
+      "symbol": "BTCUSDT",
+      "bars": 38399,
+      "firstIso": "2025-10-28T00:30:00.000Z",
+      "lastIso": "2026-12-02T00:00:00.000Z",
+      "gaps": 0,
+      "quality": "clean",
+      "duplicates": 0,
+      "misalignedTimestamps": 0,
+      "monotonic": true,
+      "nullVolume": 0,
+      "fundingRecords": 1359,
+      "fundingActualRecords": 270,
+      "fundingProxyRecords": 1089,
+      "fundingFirstIso": "2025-10-20T00:00:00.004Z",
+      "fundingLastIso": "2026-12-02T00:00:00.000Z",
+      "fundingActualFirstIso": "2026-09-03T08:00:00.000Z",
+      "fundingProxyFidelity": {
+        "samples": 136,
+        "overlapFromIso": "2026-09-03T08:00:00.000Z",
+        "corr": 0.3,
+        "meanAbsDiffBpsPerSettlement": 0.327,
+        "meanActualBps": 0.489,
+        "meanProxyBps": 0.499,
+        "signAgreementRate": 0.8162,
+        "interpretation": "PROXY 는 정산 시각 단위 변동의 상관이 중간 수준이고, 평균 수준(level)과 부호 방향은 근사한다. 펀딩 1회 정산 규모가 18bps 비용 대비 1/40 수준이므로 손익 영향은 작지만, 펀딩 '피처' 값은 대체값임을 명시한다."
+      },
+      "fundingPerWindow": {
+        "train": {
+          "total": 738,
+          "actual": 0,
+          "proxy": 738
+        },
+        "validation": {
+          "total": 186,
+          "actual": 0,
+          "proxy": 186
+        },
+        "virginHoldout": {
+          "total": 173,
+          "actual": 110,
+          "proxy": 63
+        },
+        "poisoned": {
+          "total": 238,
+          "actual": 160,
+          "proxy": 78
+        }
+      },
+      "slices": {
+        "train": {
+          "key": "train",
+          "fromIso": "2025-10-28T00:00:00.000Z",
+          "toIso": "2026-06-30T23:45:00.000Z",
+          "bars": 23614,
+          "firstIso": "2025-10-28T00:30:00.000Z",
+          "lastIso": "2026-06-30T23:45:00.000Z",
+          "candleSha256": "458241c9310e9452590a57b11837df6977950d3317a597c12ed06c7d3c50c746"
+        },
+        "validation": {
+          "key": "validation",
+          "fromIso": "2026-07-01T00:00:00.000Z",
+          "toIso": "2026-08-31T23:45:00.000Z",
+          "bars": 5952,
+          "firstIso": "2026-07-01T00:00:00.000Z",
+          "lastIso": "2026-08-31T23:45:00.000Z",
+          "candleSha256": "c343c6c2d8b7ea483a6bec8aa94c071b99d243d439c691f4312d36b790ef81ee"
+        },
+        "virginHoldout": {
+          "key": "virginHoldout",
+          "fromIso": "2026-09-01T00:00:00.000Z",
+          "toIso": "2026-10-09T23:45:00.000Z",
+          "bars": 3744,
+          "firstIso": "2026-09-01T00:00:00.000Z",
+          "lastIso": "2026-10-09T23:45:00.000Z",
+          "candleSha256": "5e4a525147dffcf4f4dd7d2a2147116de901abe19b7d5248ea4969f01075d497"
+        },
+        "poisoned": {
+          "key": "poisoned",
+          "fromIso": "2026-10-10T00:00:00.000Z",
+          "toIso": "2026-12-02T23:45:00.000Z",
+          "bars": 5089,
+          "firstIso": "2026-10-10T00:00:00.000Z",
+          "lastIso": "2026-12-02T00:00:00.000Z",
+          "candleSha256": "2b4be2ec15c6ae6f74c21385a695697d95bac2ade08f186c8432353e1e81b570"
+        }
+      }
+    },
+    {
+      "symbol": "ETHUSDT",
+      "bars": 38399,
+      "firstIso": "2025-10-28T00:30:00.000Z",
+      "lastIso": "2026-12-02T00:00:00.000Z",
+      "gaps": 0,
+      "quality": "clean",
+      "duplicates": 0,
+      "misalignedTimestamps": 0,
+      "monotonic": true,
+      "nullVolume": 0,
+      "fundingRecords": 1359,
+      "fundingActualRecords": 270,
+      "fundingProxyRecords": 1089,
+      "fundingFirstIso": "2025-10-20T00:00:00.004Z",
+      "fundingLastIso": "2026-12-02T00:00:00.000Z",
+      "fundingActualFirstIso": "2026-09-03T08:00:00.000Z",
+      "fundingProxyFidelity": {
+        "samples": 136,
+        "overlapFromIso": "2026-09-03T08:00:00.000Z",
+        "corr": 0.4919,
+        "meanAbsDiffBpsPerSettlement": 0.345,
+        "meanActualBps": 0.5,
+        "meanProxyBps": 0.378,
+        "signAgreementRate": 0.8603,
+        "interpretation": "PROXY 는 정산 시각 단위 변동의 상관이 중간 수준이고, 평균 수준(level)과 부호 방향은 근사한다. 펀딩 1회 정산 규모가 18bps 비용 대비 1/40 수준이므로 손익 영향은 작지만, 펀딩 '피처' 값은 대체값임을 명시한다."
+      },
+      "fundingPerWindow": {
+        "train": {
+          "total": 738,
+          "actual": 0,
+          "proxy": 738
+        },
+        "validation": {
+          "total": 186,
+          "actual": 0,
+          "proxy": 186
+        },
+        "virginHoldout": {
+          "total": 173,
+          "actual": 110,
+          "proxy": 63
+        },
+        "poisoned": {
+          "total": 238,
+          "actual": 160,
+          "proxy": 78
+        }
+      },
+      "slices": {
+        "train": {
+          "key": "train",
+          "fromIso": "2025-10-28T00:00:00.000Z",
+          "toIso": "2026-06-30T23:45:00.000Z",
+          "bars": 23614,
+          "firstIso": "2025-10-28T00:30:00.000Z",
+          "lastIso": "2026-06-30T23:45:00.000Z",
+          "candleSha256": "a882a0f233fa393e439b4b6a6f8d8378d8853b1c309c9945f4ba13d1829f2dfc"
+        },
+        "validation": {
+          "key": "validation",
+          "fromIso": "2026-07-01T00:00:00.000Z",
+          "toIso": "2026-08-31T23:45:00.000Z",
+          "bars": 5952,
+          "firstIso": "2026-07-01T00:00:00.000Z",
+          "lastIso": "2026-08-31T23:45:00.000Z",
+          "candleSha256": "6b2c3e44633c7d7f3b2c7b47336d20c1531c6ec33d5f5e0b3aa698e37f6a7ea9"
+        },
+        "virginHoldout": {
+          "key": "virginHoldout",
+          "fromIso": "2026-09-01T00:00:00.000Z",
+          "toIso": "2026-10-09T23:45:00.000Z",
+          "bars": 3744,
+          "firstIso": "2026-09-01T00:00:00.000Z",
+          "lastIso": "2026-10-09T23:45:00.000Z",
+          "candleSha256": "c1c8bd88d48e817407092a99324338ccfa8402e4499b5ccde38fa46101e05678"
+        },
+        "poisoned": {
+          "key": "poisoned",
+          "fromIso": "2026-10-10T00:00:00.000Z",
+          "toIso": "2026-12-02T23:45:00.000Z",
+          "bars": 5089,
+          "firstIso": "2026-10-10T00:00:00.000Z",
+          "lastIso": "2026-12-02T00:00:00.000Z",
+          "candleSha256": "24e859a26d5d4f9517eb2fe39de1dd522550204b048d351219b743ba4a5a8a78"
+        }
+      }
+    }
+  ],
+  "registration": {
+    "schema": "stage5-registration-v1",
+    "registeredAtIso": "2026-12-02T00:32:08.769Z",
+    "status": "SEALED — 신규 Holdout 은 평가 전까지 열람 금지",
+    "symbols": [
+      "BTCUSDT",
+      "ETHUSDT"
+    ],
+    "timeframe": "15m",
+    "windows": {
+      "train": {
+        "from": 1761609600000,
+        "to": 1782863100000,
+        "fromIso": "2025-10-28T00:00:00.000Z",
+        "toIso": "2026-06-30T23:45:00.000Z"
+      },
+      "validation": {
+        "from": 1782864000000,
+        "to": 1788219900000,
+        "fromIso": "2026-07-01T00:00:00.000Z",
+        "toIso": "2026-08-31T23:45:00.000Z"
+      },
+      "virginHoldout": {
+        "from": 1788220800000,
+        "to": 1791589500000,
+        "fromIso": "2026-09-01T00:00:00.000Z",
+        "toIso": "2026-10-09T23:45:00.000Z"
+      },
+      "poisoned": {
+        "from": 1791590400000,
+        "to": 1796255100000,
+        "fromIso": "2026-10-10T00:00:00.000Z",
+        "toIso": "2026-12-02T23:45:00.000Z"
+      }
+    },
+    "holdoutSeal": [
+      {
+        "symbol": "BTCUSDT",
+        "bars": 3744,
+        "fromIso": "2026-09-01T00:00:00.000Z",
+        "toIso": "2026-10-09T23:45:00.000Z",
+        "candleSha256": "5e4a525147dffcf4f4dd7d2a2147116de901abe19b7d5248ea4969f01075d497"
+      },
+      {
+        "symbol": "ETHUSDT",
+        "bars": 3744,
+        "fromIso": "2026-09-01T00:00:00.000Z",
+        "toIso": "2026-10-09T23:45:00.000Z",
+        "candleSha256": "c1c8bd88d48e817407092a99324338ccfa8402e4499b5ccde38fa46101e05678"
+      }
+    ],
+    "purgeEmbargo": {
+      "purgeBars": 8,
+      "embargoBars": 8,
+      "rule": "구간 경계에서 horizon 봉 purge, 직후 embargo 동일 길이"
+    },
+    "provenance": {
+      "source": "bitget-public-candles",
+      "collectedAtIso": "2026-12-02T00:32:08.769Z",
+      "fundingCoverage": "Bitget history-fund-rate 보관 한계 3개월(2026-09-03T08:00Z~2026-12-02). train/validation 구간은 Binance USDⓈ-M 공개 펀딩을 PROXY 로 사용(ACTUAL 아님).",
+      "fundingSources": "ACTUAL=bitget-public, PROXY=binance-usdm-public(인증 없음, 계정·주문 API 미사용)",
+      "withdrawalOrOrderApi": "NONE"
+    },
+    "evaluationLock": "평가 코드는 이 매니페스트의 seal 해시를 검증한 뒤에만 열 수 있다(Stage 6)."
+  },
+  "researchModel": {
+    "id": "stage5-research-15m-ext-train-only-calibrated",
+    "trainedOn": "train only (2025-10-28 ~ 2026-06-30)",
+    "temperature": 0.5,
+    "trainingSampleCount": 11708,
+    "featureCount": 25,
+    "sha256": "1487d02eee065885df47faf8efcfd7ca1d98ab55b6e3698c0b9ab7cafd8fc28e",
+    "validationMetrics": {
+      "sampleCount": 2976,
+      "accuracy": 0.43850806451612906,
+      "balancedAccuracy": 0.34001602887043036,
+      "macroF1": 0.2338268182708612,
+      "logLoss": 1.058169513476593,
+      "brier": 0.637802152946555,
+      "expectedCalibrationError": 0.07502377655322484,
+      "confusion": {
+        "bullish": {
+          "bullish": 27,
+          "neutral": 846,
+          "bearish": 14
+        },
+        "neutral": {
+          "bullish": 22,
+          "neutral": 1262,
+          "bearish": 18
+        },
+        "bearish": {
+          "bullish": 21,
+          "neutral": 750,
+          "bearish": 16
+        }
+      },
+      "perClass": {
+        "bullish": {
+          "support": 887,
+          "precision": 0.38571428571428573,
+          "recall": 0.030439684329199548,
+          "f1": 0.05642633228840125
+        },
+        "neutral": {
+          "support": 1302,
+          "precision": 0.44156752974107766,
+          "recall": 0.9692780337941628,
+          "f1": 0.6067307692307692
+        },
+        "bearish": {
+          "support": 787,
+          "precision": 0.3333333333333333,
+          "recall": 0.020330368487928845,
+          "f1": 0.03832335329341317
+        }
+      }
+    },
+    "note": "기존 후보(v2)는 수정하지 않았다. 이 모델은 격리된 연구 산출물이며 승격 대상이 아니다."
+  },
+  "fFix": {
+    "selectionBasis": "TRAIN only (Net EV, conservative 18bps, 최소 200거래)",
+    "grid": [
+      {
+        "tpAtrMult": 0.5,
+        "slAtrMult": 1.5,
+        "trades": 1280,
+        "grossBps": -3597.72,
+        "costBps": 23040,
+        "fundingBps": 2.14,
+        "noSettlementTrades": 1213,
+        "fundingSourceMix": {
+          "NO_SETTLEMENT": 1213,
+          "PROXY": 67
+        },
+        "netBps": -26639.88,
+        "netEvBps": -20.81,
+        "netEvCi95": [
+          -24.51,
+          -17.31
+        ],
+        "hitRate": 0.6992,
+        "profitFactor": 0.4143,
+        "mddBps": -26683.02,
+        "exits": {
+          "TP": 893,
+          "SL": 279,
+          "TIME": 108
+        },
+        "fundingSettlements": 67,
+        "fundingSettlementRate": 0.0523,
+        "bySide": {
+          "SHORT": {
+            "trades": 752,
+            "netEvBps": -20.68,
+            "grossEvBps": -2.68,
+            "hitRate": 0.7035,
+            "netEvCi95": [
+              -25.87,
+              -15.82
+            ]
+          },
+          "LONG": {
+            "trades": 528,
+            "netEvBps": -21.01,
+            "grossEvBps": -3,
+            "hitRate": 0.6932,
+            "netEvCi95": [
+              -27.57,
+              -15.16
+            ]
+          }
+        },
+        "byRegime": {
+          "DOWN": {
+            "trades": 637,
+            "netEvBps": -21.32,
+            "grossEvBps": -3.32,
+            "hitRate": 0.708,
+            "netEvCi95": [
+              -27,
+              -15.01
+            ]
+          },
+          "RANGE": {
+            "trades": 289,
+            "netEvBps": -17.02,
+            "grossEvBps": 0.97,
+            "hitRate": 0.7128,
+            "netEvCi95": [
+              -24.22,
+              -9.71
+            ]
+          },
+          "UP": {
+            "trades": 354,
+            "netEvBps": -23,
+            "grossEvBps": -4.98,
+            "hitRate": 0.6723,
+            "netEvCi95": [
+              -28.77,
+              -16.84
+            ]
+          }
+        }
+      },
+      {
+        "tpAtrMult": 0.5,
+        "slAtrMult": 2.5,
+        "trades": 1218,
+        "grossBps": -1700.02,
+        "costBps": 21924,
+        "fundingBps": 3.5,
+        "noSettlementTrades": 1127,
+        "fundingSourceMix": {
+          "NO_SETTLEMENT": 1127,
+          "PROXY": 91
+        },
+        "netBps": -23627.49,
+        "netEvBps": -19.4,
+        "netEvCi95": [
+          -24.11,
+          -14.97
+        ],
+        "hitRate": 0.734,
+        "profitFactor": 0.4409,
+        "mddBps": -23670.63,
+        "exits": {
+          "TP": 892,
+          "SL": 123,
+          "TIME": 203
+        },
+        "fundingSettlements": 91,
+        "fundingSettlementRate": 0.0747,
+        "bySide": {
+          "SHORT": {
+            "trades": 714,
+            "netEvBps": -18.97,
+            "grossEvBps": -0.97,
+            "hitRate": 0.7339,
+            "netEvCi95": [
+              -24.55,
+              -13.52
+            ]
+          },
+          "LONG": {
+            "trades": 504,
+            "netEvBps": -20,
+            "grossEvBps": -2,
+            "hitRate": 0.7341,
+            "netEvCi95": [
+              -27.22,
+              -12.95
+            ]
+          }
+        },
+        "byRegime": {
+          "DOWN": {
+            "trades": 601,
+            "netEvBps": -19.75,
+            "grossEvBps": -1.76,
+            "hitRate": 0.7471,
+            "netEvCi95": [
+              -26.66,
+              -12.57
+            ]
+          },
+          "RANGE": {
+            "trades": 275,
+            "netEvBps": -13.61,
+            "grossEvBps": 4.38,
+            "hitRate": 0.7418,
+            "netEvCi95": [
+              -21.81,
+              -5.83
+            ]
+          },
+          "UP": {
+            "trades": 342,
+            "netEvBps": -23.43,
+            "grossEvBps": -5.41,
+            "hitRate": 0.7047,
+            "netEvCi95": [
+              -31.16,
+              -15.21
+            ]
+          }
+        }
+      },
+      {
+        "tpAtrMult": 0.75,
+        "slAtrMult": 1.5,
+        "trades": 1220,
+        "grossBps": -1987.55,
+        "costBps": 21960,
+        "fundingBps": -1.73,
+        "noSettlementTrades": 1123,
+        "fundingSourceMix": {
+          "NO_SETTLEMENT": 1123,
+          "PROXY": 97
+        },
+        "netBps": -23945.92,
+        "netEvBps": -19.63,
+        "netEvCi95": [
+          -24.35,
+          -14.81
+        ],
+        "hitRate": 0.6123,
+        "profitFactor": 0.5482,
+        "mddBps": -24033.59,
+        "exits": {
+          "TP": 725,
+          "SL": 317,
+          "TIME": 178
+        },
+        "fundingSettlements": 97,
+        "fundingSettlementRate": 0.0795,
+        "bySide": {
+          "SHORT": {
+            "trades": 721,
+            "netEvBps": -19.58,
+            "grossEvBps": -1.58,
+            "hitRate": 0.6158,
+            "netEvCi95": [
+              -25.23,
+              -14.06
+            ]
+          },
+          "LONG": {
+            "trades": 499,
+            "netEvBps": -19.7,
+            "grossEvBps": -1.7,
+            "hitRate": 0.6072,
+            "netEvCi95": [
+              -26.92,
+              -12.35
+            ]
+          }
+        },
+        "byRegime": {
+          "DOWN": {
+            "trades": 610,
+            "netEvBps": -20.51,
+            "grossEvBps": -2.52,
+            "hitRate": 0.623,
+            "netEvCi95": [
+              -27.77,
+              -13.26
+            ]
+          },
+          "RANGE": {
+            "trades": 278,
+            "netEvBps": -11.1,
+            "grossEvBps": 6.9,
+            "hitRate": 0.6547,
+            "netEvCi95": [
+              -19.99,
+              -3.44
+            ]
+          },
+          "UP": {
+            "trades": 332,
+            "netEvBps": -25.14,
+            "grossEvBps": -7.13,
+            "hitRate": 0.5572,
+            "netEvCi95": [
+              -32.96,
+              -17.96
+            ]
+          }
+        }
+      },
+      {
+        "tpAtrMult": 0.75,
+        "slAtrMult": 2.5,
+        "trades": 1160,
+        "grossBps": -577.67,
+        "costBps": 20880,
+        "fundingBps": 0.73,
+        "noSettlementTrades": 1035,
+        "fundingSourceMix": {
+          "NO_SETTLEMENT": 1035,
+          "PROXY": 125
+        },
+        "netBps": -21458.43,
+        "netEvBps": -18.5,
+        "netEvCi95": [
+          -24.01,
+          -13.14
+        ],
+        "hitRate": 0.6474,
+        "profitFactor": 0.5749,
+        "mddBps": -21641.31,
+        "exits": {
+          "TP": 731,
+          "SL": 142,
+          "TIME": 287
+        },
+        "fundingSettlements": 125,
+        "fundingSettlementRate": 0.1078,
+        "bySide": {
+          "SHORT": {
+            "trades": 684,
+            "netEvBps": -18.27,
+            "grossEvBps": -0.27,
+            "hitRate": 0.6477,
+            "netEvCi95": [
+              -25.22,
+              -11.48
+            ]
+          },
+          "LONG": {
+            "trades": 476,
+            "netEvBps": -18.83,
+            "grossEvBps": -0.83,
+            "hitRate": 0.6471,
+            "netEvCi95": [
+              -28.1,
+              -10.52
+            ]
+          }
+        },
+        "byRegime": {
+          "DOWN": {
+            "trades": 574,
+            "netEvBps": -17.56,
+            "grossEvBps": 0.43,
+            "hitRate": 0.669,
+            "netEvCi95": [
+              -26.03,
+              -8.63
+            ]
+          },
+          "RANGE": {
+            "trades": 266,
+            "netEvBps": -11.6,
+            "grossEvBps": 6.4,
+            "hitRate": 0.6805,
+            "netEvCi95": [
+              -21.44,
+              -1.52
+            ]
+          },
+          "UP": {
+            "trades": 320,
+            "netEvBps": -25.91,
+            "grossEvBps": -7.89,
+            "hitRate": 0.5813,
+            "netEvCi95": [
+              -34.83,
+              -17.41
+            ]
+          }
+        }
+      },
+      {
+        "tpAtrMult": 1,
+        "slAtrMult": 1.5,
+        "trades": 1172,
+        "grossBps": -1650.97,
+        "costBps": 21096,
+        "fundingBps": -7.22,
+        "noSettlementTrades": 1042,
+        "fundingSourceMix": {
+          "NO_SETTLEMENT": 1042,
+          "PROXY": 130
+        },
+        "netBps": -22739.77,
+        "netEvBps": -19.4,
+        "netEvCi95": [
+          -24.41,
+          -14.1
+        ],
+        "hitRate": 0.5418,
+        "profitFactor": 0.6076,
+        "mddBps": -22739.77,
+        "exits": {
+          "SL": 340,
+          "TP": 584,
+          "TIME": 248
+        },
+        "fundingSettlements": 130,
+        "fundingSettlementRate": 0.1109,
+        "bySide": {
+          "SHORT": {
+            "trades": 692,
+            "netEvBps": -18.3,
+            "grossEvBps": -0.31,
+            "hitRate": 0.5462,
+            "netEvCi95": [
+              -25.37,
+              -10.9
+            ]
+          },
+          "LONG": {
+            "trades": 480,
+            "netEvBps": -20.99,
+            "grossEvBps": -3,
+            "hitRate": 0.5354,
+            "netEvCi95": [
+              -29.3,
+              -13.5
+            ]
+          }
+        },
+        "byRegime": {
+          "DOWN": {
+            "trades": 586,
+            "netEvBps": -19.56,
+            "grossEvBps": -1.58,
+            "hitRate": 0.558,
+            "netEvCi95": [
+              -28.5,
+              -11.27
+            ]
+          },
+          "RANGE": {
+            "trades": 268,
+            "netEvBps": -9.74,
+            "grossEvBps": 8.25,
+            "hitRate": 0.5784,
+            "netEvCi95": [
+              -19.48,
+              -0.1
+            ]
+          },
+          "UP": {
+            "trades": 318,
+            "netEvBps": -27.25,
+            "grossEvBps": -9.24,
+            "hitRate": 0.4811,
+            "netEvCi95": [
+              -35.7,
+              -19.39
+            ]
+          }
+        }
+      },
+      {
+        "tpAtrMult": 1,
+        "slAtrMult": 2.5,
+        "trades": 1099,
+        "grossBps": -481.53,
+        "costBps": 19782,
+        "fundingBps": -1.82,
+        "noSettlementTrades": 945,
+        "fundingSourceMix": {
+          "NO_SETTLEMENT": 945,
+          "PROXY": 154
+        },
+        "netBps": -20261.66,
+        "netEvBps": -18.44,
+        "netEvCi95": [
+          -24.72,
+          -12
+        ],
+        "hitRate": 0.576,
+        "profitFactor": 0.6294,
+        "mddBps": -20406.36,
+        "exits": {
+          "SL": 150,
+          "TP": 580,
+          "TIME": 369
+        },
+        "fundingSettlements": 154,
+        "fundingSettlementRate": 0.1401,
+        "bySide": {
+          "SHORT": {
+            "trades": 649,
+            "netEvBps": -17.94,
+            "grossEvBps": 0.06,
+            "hitRate": 0.5763,
+            "netEvCi95": [
+              -25.77,
+              -9.84
+            ]
+          },
+          "LONG": {
+            "trades": 450,
+            "netEvBps": -19.16,
+            "grossEvBps": -1.16,
+            "hitRate": 0.5756,
+            "netEvCi95": [
+              -29.13,
+              -8.76
+            ]
+          }
+        },
+        "byRegime": {
+          "DOWN": {
+            "trades": 547,
+            "netEvBps": -16.63,
+            "grossEvBps": 1.36,
+            "hitRate": 0.6051,
+            "netEvCi95": [
+              -26.32,
+              -7.82
+            ]
+          },
+          "RANGE": {
+            "trades": 253,
+            "netEvBps": -10.95,
+            "grossEvBps": 7.04,
+            "hitRate": 0.5968,
+            "netEvCi95": [
+              -22.1,
+              0.22
+            ]
+          },
+          "UP": {
+            "trades": 299,
+            "netEvBps": -28.08,
+            "grossEvBps": -10.05,
+            "hitRate": 0.505,
+            "netEvCi95": [
+              -38.33,
+              -18.32
+            ]
+          }
+        }
+      },
+      {
+        "tpAtrMult": 1.5,
+        "slAtrMult": 1.5,
+        "trades": 1099,
+        "grossBps": -1833.05,
+        "costBps": 19782,
+        "fundingBps": -12.31,
+        "noSettlementTrades": 938,
+        "fundingSourceMix": {
+          "NO_SETTLEMENT": 938,
+          "PROXY": 161
+        },
+        "netBps": -21602.75,
+        "netEvBps": -19.66,
+        "netEvCi95": [
+          -25.77,
+          -13.52
+        ],
+        "hitRate": 0.444,
+        "profitFactor": 0.6464,
+        "mddBps": -21602.75,
+        "exits": {
+          "SL": 350,
+          "TP": 367,
+          "TIME": 382
+        },
+        "fundingSettlements": 161,
+        "fundingSettlementRate": 0.1465,
+        "bySide": {
+          "SHORT": {
+            "trades": 640,
+            "netEvBps": -17.27,
+            "grossEvBps": 0.72,
+            "hitRate": 0.4516,
+            "netEvCi95": [
+              -25.78,
+              -9.37
+            ]
+          },
+          "LONG": {
+            "trades": 459,
+            "netEvBps": -22.98,
+            "grossEvBps": -4.99,
+            "hitRate": 0.4336,
+            "netEvCi95": [
+              -31.63,
+              -13.8
+            ]
+          }
+        },
+        "byRegime": {
+          "DOWN": {
+            "trades": 545,
+            "netEvBps": -18.4,
+            "grossEvBps": -0.42,
+            "hitRate": 0.4514,
+            "netEvCi95": [
+              -28.18,
+              -8.7
+            ]
+          },
+          "RANGE": {
+            "trades": 253,
+            "netEvBps": -13.89,
+            "grossEvBps": 4.09,
+            "hitRate": 0.4743,
+            "netEvCi95": [
+              -26.45,
+              -2.8
+            ]
+          },
+          "UP": {
+            "trades": 301,
+            "netEvBps": -26.77,
+            "grossEvBps": -8.76,
+            "hitRate": 0.4053,
+            "netEvCi95": [
+              -36.55,
+              -17.07
+            ]
+          }
+        }
+      },
+      {
+        "tpAtrMult": 1.5,
+        "slAtrMult": 2.5,
+        "trades": 1028,
+        "grossBps": -791.75,
+        "costBps": 18504,
+        "fundingBps": -6.25,
+        "noSettlementTrades": 840,
+        "fundingSourceMix": {
+          "NO_SETTLEMENT": 840,
+          "PROXY": 188
+        },
+        "netBps": -19289.43,
+        "netEvBps": -18.76,
+        "netEvCi95": [
+          -25.41,
+          -11.91
+        ],
+        "hitRate": 0.4689,
+        "profitFactor": 0.6629,
+        "mddBps": -19496.07,
+        "exits": {
+          "SL": 154,
+          "TP": 358,
+          "TIME": 516
+        },
+        "fundingSettlements": 188,
+        "fundingSettlementRate": 0.1829,
+        "bySide": {
+          "SHORT": {
+            "trades": 594,
+            "netEvBps": -17.61,
+            "grossEvBps": 0.38,
+            "hitRate": 0.4764,
+            "netEvCi95": [
+              -26.39,
+              -8.85
+            ]
+          },
+          "LONG": {
+            "trades": 434,
+            "netEvBps": -20.35,
+            "grossEvBps": -2.35,
+            "hitRate": 0.4585,
+            "netEvCi95": [
+              -30.47,
+              -9.84
+            ]
+          }
+        },
+        "byRegime": {
+          "DOWN": {
+            "trades": 508,
+            "netEvBps": -16.24,
+            "grossEvBps": 1.74,
+            "hitRate": 0.4902,
+            "netEvCi95": [
+              -28.72,
+              -5.38
+            ]
+          },
+          "RANGE": {
+            "trades": 236,
+            "netEvBps": -12.42,
+            "grossEvBps": 5.56,
+            "hitRate": 0.4958,
+            "netEvCi95": [
+              -24.82,
+              -0.02
+            ]
+          },
+          "UP": {
+            "trades": 284,
+            "netEvBps": -28.55,
+            "grossEvBps": -10.51,
+            "hitRate": 0.4085,
+            "netEvCi95": [
+              -39.21,
+              -17.98
+            ]
+          }
+        }
+      }
+    ],
+    "selected": {
+      "tpAtrMult": 1,
+      "slAtrMult": 2.5
+    },
+    "selectedTrainMetrics": {
+      "tpAtrMult": 1,
+      "slAtrMult": 2.5,
+      "trades": 1099,
+      "grossBps": -481.53,
+      "costBps": 19782,
+      "fundingBps": -1.82,
+      "noSettlementTrades": 945,
+      "fundingSourceMix": {
+        "NO_SETTLEMENT": 945,
+        "PROXY": 154
+      },
+      "netBps": -20261.66,
+      "netEvBps": -18.44,
+      "netEvCi95": [
+        -24.72,
+        -12
+      ],
+      "hitRate": 0.576,
+      "profitFactor": 0.6294,
+      "mddBps": -20406.36,
+      "exits": {
+        "SL": 150,
+        "TP": 580,
+        "TIME": 369
+      },
+      "fundingSettlements": 154,
+      "fundingSettlementRate": 0.1401,
+      "bySide": {
+        "SHORT": {
+          "trades": 649,
+          "netEvBps": -17.94,
+          "grossEvBps": 0.06,
+          "hitRate": 0.5763,
+          "netEvCi95": [
+            -25.77,
+            -9.84
+          ]
+        },
+        "LONG": {
+          "trades": 450,
+          "netEvBps": -19.16,
+          "grossEvBps": -1.16,
+          "hitRate": 0.5756,
+          "netEvCi95": [
+            -29.13,
+            -8.76
+          ]
+        }
+      },
+      "byRegime": {
+        "DOWN": {
+          "trades": 547,
+          "netEvBps": -16.63,
+          "grossEvBps": 1.36,
+          "hitRate": 0.6051,
+          "netEvCi95": [
+            -26.32,
+            -7.82
+          ]
+        },
+        "RANGE": {
+          "trades": 253,
+          "netEvBps": -10.95,
+          "grossEvBps": 7.04,
+          "hitRate": 0.5968,
+          "netEvCi95": [
+            -22.1,
+            0.22
+          ]
+        },
+        "UP": {
+          "trades": 299,
+          "netEvBps": -28.08,
+          "grossEvBps": -10.05,
+          "hitRate": 0.505,
+          "netEvCi95": [
+            -38.33,
+            -18.32
+          ]
+        }
+      }
+    },
+    "validationConfirmation": {
+      "F_fixed": {
+        "trades": 98,
+        "grossBps": 410.92,
+        "costBps": 1764,
+        "fundingBps": 0.31,
+        "noSettlementTrades": 79,
+        "fundingSourceMix": {
+          "PROXY": 19,
+          "NO_SETTLEMENT": 79
+        },
+        "netBps": -1353.42,
+        "netEvBps": -13.81,
+        "netEvCi95": [
+          -28,
+          -0.15
+        ],
+        "hitRate": 0.5612,
+        "profitFactor": 0.6273,
+        "mddBps": -1691.87,
+        "exits": {
+          "TIME": 35,
+          "TP": 53,
+          "SL": 10
+        },
+        "fundingSettlements": 19,
+        "fundingSettlementRate": 0.1939,
+        "bySide": {
+          "LONG": {
+            "trades": 56,
+            "netEvBps": -10.19,
+            "grossEvBps": 7.92,
+            "hitRate": 0.5893,
+            "netEvCi95": [
+              -30.29,
+              7.41
+            ]
+          },
+          "SHORT": {
+            "trades": 42,
+            "netEvBps": -18.64,
+            "grossEvBps": -0.78,
+            "hitRate": 0.5238,
+            "netEvCi95": [
+              -43.22,
+              4.78
+            ]
+          }
+        },
+        "byRegime": {
+          "UP": {
+            "trades": 73,
+            "netEvBps": -9.49,
+            "grossEvBps": 8.52,
+            "hitRate": 0.589,
+            "netEvCi95": [
+              -26.12,
+              7.89
+            ]
+          },
+          "DOWN": {
+            "trades": 11,
+            "netEvBps": -49.8,
+            "grossEvBps": -31.86,
+            "hitRate": 0.2727,
+            "netEvCi95": [
+              -87.12,
+              -13.99
+            ]
+          },
+          "RANGE": {
+            "trades": 14,
+            "netEvBps": -8.05,
+            "grossEvBps": 9.96,
+            "hitRate": 0.6429,
+            "netEvCi95": [
+              -46.96,
+              24.71
+            ]
+          }
+        }
+      },
+      "baseline_fixedHorizon": {
+        "trades": 85,
+        "grossBps": 244.21,
+        "costBps": 1530,
+        "fundingBps": 2.82,
+        "noSettlementTrades": 55,
+        "fundingSourceMix": {
+          "PROXY": 30,
+          "NO_SETTLEMENT": 55
+        },
+        "netBps": -1288.6,
+        "netEvBps": -15.16,
+        "netEvCi95": [
+          -44.19,
+          8.57
+        ],
+        "hitRate": 0.4,
+        "profitFactor": 0.6448,
+        "mddBps": -1939.15,
+        "exits": {
+          "TIME": 85
+        },
+        "fundingSettlements": 30,
+        "fundingSettlementRate": 0.3529,
+        "bySide": {
+          "LONG": {
+            "trades": 51,
+            "netEvBps": -7.53,
+            "grossEvBps": 10.69,
+            "hitRate": 0.3725,
+            "netEvCi95": [
+              -30.93,
+              15.78
+            ]
+          },
+          "SHORT": {
+            "trades": 34,
+            "netEvBps": -26.6,
+            "grossEvBps": -8.86,
+            "hitRate": 0.4412,
+            "netEvCi95": [
+              -87.74,
+              15.16
+            ]
+          }
+        },
+        "byRegime": {
+          "UP": {
+            "trades": 63,
+            "netEvBps": -7.8,
+            "grossEvBps": 10.25,
+            "hitRate": 0.4603,
+            "netEvCi95": [
+              -46.87,
+              21.68
+            ]
+          },
+          "DOWN": {
+            "trades": 10,
+            "netEvBps": -45.78,
+            "grossEvBps": -27.85,
+            "hitRate": 0,
+            "netEvCi95": [
+              -69.32,
+              -25.12
+            ]
+          },
+          "RANGE": {
+            "trades": 12,
+            "netEvBps": -28.27,
+            "grossEvBps": -10.23,
+            "hitRate": 0.4167,
+            "netEvCi95": [
+              -89.86,
+              24.21
+            ]
+          }
+        }
+      }
+    },
+    "holdoutUsed": false
+  },
+  "eDiagnosis": {
+    "tradedAnchors": 1376,
+    "atrPctDistribution": {
+      "p10": 0.519,
+      "median": 0.725,
+      "p90": 1.102
+    },
+    "expectedMoveBpsAtMoveMult05": {
+      "p10": 25.93,
+      "median": 36.27,
+      "p90": 55.11
+    },
+    "bindRate": {
+      "moveMult05_costFactor1": {
+        "thresholdBps": 16,
+        "passRate": 0.9964,
+        "blockRate": 0.0036
+      },
+      "moveMult05_costFactor15": {
+        "thresholdBps": 24,
+        "passRate": 0.931,
+        "blockRate": 0.069
+      },
+      "moveMult05_costFactor2": {
+        "thresholdBps": 32,
+        "passRate": 0.6926,
+        "blockRate": 0.3074
+      },
+      "moveMult1_costFactor1": {
+        "thresholdBps": 16,
+        "passRate": 1,
+        "blockRate": 0
+      },
+      "moveMult1_costFactor2": {
+        "thresholdBps": 32,
+        "passRate": 0.9964,
+        "blockRate": 0.0036
+      }
+    },
+    "why": "expectedMoveBps = 0.5 × ATR%(bps). 15m ATR%가 대부분 0.4~1.2%이므로 0.5×ATR ≈ 20~60 bps 로 임계값 16 bps 를 거의 항상 초과한다. 필터가 구속하지 않는 것은 임계값이 시장 변동성 대비 너무 낮기 때문이며, 비용(18 bps) 대비 기대이동을 보려면 moveMult·costFactor 를 훨씬 크게 잡아야 한다.",
+    "expectedToCostRatio": {
+      "p10": 1.44,
+      "median": 2.02,
+      "p90": 3.06,
+      "shareAbove2x": 0.5102
+    },
+    "requiredMoveMultToBind": {
+      "definition": "moveMult 가 이 값보다 작으면 해당 앵커는 차단된다(=필터 구속). costFactor=1, costFloor=16bps 기준.",
+      "p10": 0.145,
+      "p25": 0.178,
+      "median": 0.221,
+      "p75": 0.262,
+      "p90": 0.309,
+      "stage4Used": 0.5,
+      "verdict": "Stage 4 가 쓴 moveMult=0.5 는 '필터를 걸어도 거의 아무것도 걸러지 않는' 값이었다(구속률 0)."
+    },
+    "attribution": {
+      "primaryCause": "임계값이 ATR 스케일과 비교되지 않았다. expectedMoveBps 를 ATR%×100(=bps)로 정의하고 거기에 0.5를 곱해 16bps 와 비교하면, 15m 에서 expected 는 대략 40~120bps 이므로 임계값 16bps 는 항상 통과한다.",
+      "secondaryCause": "costFactor 1.5~2 를 써도 임계값이 24~32bps 로만 올라가 여전히 대부분 통과한다. 즉 E 는 '비용 인식 필터'가 아니라 '거의 항상 참인 항등식'이었다.",
+      "designFix": "다음 설계에서는 (a) 임계값을 고정 bps 가 아니라 실측 비용 분포와 ATR 대비 비율로 두고, (b) 목표 필터 구속률(예: 40~60% 차단)을 사전 등록한 뒤 역산해 moveMult 를 정하며, (c) 구속률 0 이면 실험군을 무효(E≡OFF)로 판정하는 가드를 둔다."
+    }
+  },
+  "sampleProjection": {
+    "holdoutAnchors": [
+      884,
+      884
+    ],
+    "projectedTrades": 208,
+    "targetTrades": 200,
+    "nonNeutralRateTrain": 0.1175,
+    "tradeRateTrain": 0.1175
+  },
+  "guardrails": {
+    "virginHoldoutEvaluated": false,
+    "poisonedWindowsExcluded": true,
+    "oneHourUntouched": true
+  }
+}

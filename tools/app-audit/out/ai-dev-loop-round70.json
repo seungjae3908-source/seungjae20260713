@@ -1,0 +1,220 @@
+{
+  "round": 70,
+  "title": "api-server 테스트 인프라 정정 및 검증 복구",
+  "generatedAt": "2026-12-05T10:20:00+09:00",
+  "status": "DONE_WITH_REPORTED_OUT_OF_SCOPE_FINDINGS",
+  "approval": {
+    "mode": "A안 + 선택 항목",
+    "approvedBy": "user",
+    "newPackagesInstalled": 0,
+    "lockfileChanged": false,
+    "envFileChanged": false,
+    "pm2Restarted": false,
+    "dbChanged": false,
+    "deployed": false,
+    "mainMergedOrPushed": false,
+    "realOrders": 0,
+    "exchangePrivateApiCalls": 0
+  },
+  "protection": {
+    "branch": "agent/research-ui-markets-20261202",
+    "head": "1c9124231",
+    "manifest": { "matched": 39, "total": 40, "diff": ["scripts/run-research-loop.js"] },
+    "cron": { "lines": 42, "sha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18" },
+    "pm2": { "online": 26, "total": 26 },
+    "health": { "healthz": 200, "apiHealth": 200 },
+    "btcGridDaemonPid": 4022323,
+    "queue": { "total": 82, "open": 11, "done": 63, "blocked": 8, "sha256Prefix": "c1f5efd3a17c", "round": 49 },
+    "flags": {
+      "executionAuthority": "NONE",
+      "LIVE_TRADING": false,
+      "AUTO_TRADING": false,
+      "LIVE_TRADING_ACTIVATION_APPROVED": false,
+      "liveTrading": false,
+      "paidFallback": false
+    },
+    "verdict": "UNCHANGED"
+  },
+  "preExistingUncommitted": [
+    {
+      "file": "api-server/test.mjs",
+      "hashBefore": "37424a0616a95b2953c3ba9117058c55485b7f84e4269a2de90b63874eccae70",
+      "hashAfter": "acafa9b2cfa07f8cd1cb78caf099797deae4aa85c6e28f523639b7d9e0c42feb",
+      "backupDiff": "/tmp/r70-test-mjs.diff",
+      "backupDiffLines": 78,
+      "reason": "의도된 그룹 추가(승인 범위). 기존 +47줄 변경 보존",
+      "preserved": true
+    },
+    {
+      "file": "stock-analyzer/package.json",
+      "hashBefore": "57e056b623360f6643ac695f3b0de82dc4f9654cf09ffdc28994ec0a32d64cdf",
+      "hashAfter": "6ab7b4d9d82ab9ee35cfe317c2fc744312ef99fd5ff448f2a70d126b7f17cb67",
+      "backupDiff": "/tmp/r70-fe-pkg.diff",
+      "backupDiffLines": 12,
+      "reason": "의도된 test:unit 스크립트 교체(승인 범위). 기존 +1줄 라인 내 교체",
+      "preserved": true
+    },
+    {
+      "file": "market-prediction-lab/scripts/run-research-loop.js",
+      "hashBefore": "a68fe0574353ac3d97b931170ce8dacf4cee00d9d64afd8ab408a7ddb8cc4be5",
+      "hashAfter": "a68fe0574353ac3d97b931170ce8dacf4cee00d9d64afd8ab408a7ddb8cc4be5",
+      "backupDiff": "/tmp/r70-research-loop.diff",
+      "backupDiffLines": 188,
+      "reason": "보호 파일 — 무변경",
+      "preserved": true
+    }
+  ],
+  "changedFiles": [
+    {
+      "file": "api-server/test.mjs",
+      "added": 137,
+      "removed": 2,
+      "reason": "groups.ungroupedSafe(71) + groups.candlesContract(1) + groups.ungroupedDrift(1) 추가, groups.unit 선두 편입, allowedModes 확장"
+    },
+    {
+      "file": "api-server/src/routes/crypto.ts",
+      "reason": "선물 캔들 응답에서 time=null 봉 노출 결함 수정(.filter)"
+    },
+    {
+      "file": "stock-analyzer/package.json",
+      "reason": "test:unit: 미설치 tsx 호출 → node --test + api-server 교차 import 2파일 제외"
+    }
+  ],
+  "newFiles": [
+    { "file": "api-server/src/routes/crypto-candles-order.route.test.ts", "lines": 128, "tests": 5 },
+    { "file": "docs/app-audit-round70-report.md", "kind": "report" },
+    { "file": "tools/app-audit/out/ai-dev-loop-round70.json", "kind": "artifact" }
+  ],
+  "apiServerStructure": {
+    "runner": "api-server/test.mjs (esbuild bundle -> os.tmpdir -> node --test)",
+    "esbuild": "0.27.3",
+    "node": "22.23.1",
+    "testFilesBefore": 297,
+    "testFilesAfter": 298,
+    "registeredBefore": 183,
+    "registeredAfter": 256,
+    "unregisteredAfter": 42,
+    "ciPath": "pnpm --dir api-server run test:unit (unchanged)"
+  },
+  "groups": [
+    { "group": "phase2", "tests": 22, "pass": 22, "fail": 0, "exitCode": 0, "note": "기존 경로 유지" },
+    { "group": "phase6", "tests": 122, "pass": 122, "fail": 0, "exitCode": 0, "note": "paper-trading-storage + paper-flat-recovery-backend 포함" },
+    { "group": "phase12", "tests": 903, "pass": 903, "fail": 0, "exitCode": 0, "note": "trade-execution-pre-submission 45/45 포함" },
+    { "group": "candlesContract", "tests": 5, "pass": 5, "fail": 0, "exitCode": 0, "note": "신규 — 선물 캔들 시간 오름차순 계약" },
+    { "group": "ungroupedSafe", "tests": 538, "pass": 538, "fail": 0, "exitCode": 0, "note": "신규 — 미등록 RUNNABLE 71파일" },
+    { "group": "ungroupedDrift", "tests": 8, "pass": 4, "fail": 4, "exitCode": 1, "note": "신규 — 기존 테스트↔구현 드리프트 1파일, CI unit 밖 격리" }
+  ],
+  "dryRun": {
+    "scope": "미등록 테스트 114개 전수",
+    "method": "정적 정규식 분류 + esbuild 번들 성공 여부만 확인 (테스트 실행 0회, 파일/DB/외부서비스/운영상태 변경 0)",
+    "script": "/tmp/r70-dryrun.mjs",
+    "output": "/tmp/r70-dryrun.out",
+    "counts": {
+      "RUNNABLE": 72,
+      "ENV_DEPENDENT_NETWORK_REVIEW": 22,
+      "WRITE_RISK": 18,
+      "ENVIRONMENT_DEPENDENT": 2,
+      "FAIL_BUNDLE": 0
+    },
+    "executedFromDryRun": { "ungroupedSafe": 71, "ungroupedDrift": 1 },
+    "notExecuted": { "ENV_DEPENDENT_NETWORK_REVIEW": 22, "WRITE_RISK": 18, "ENVIRONMENT_DEPENDENT": 2 },
+    "countedInPassTotals": false,
+    "environmentDependentFiles": [
+      "src/services/research-workspace-authorization-v5.test.ts",
+      "src/features/account-readonly/tests/account-readonly.test.ts"
+    ]
+  },
+  "labelCorrections": [
+    {
+      "target": "stock-analyzer/src/lib/paper-trading-storage.test.ts",
+      "previous": "BLOCKED_TEST_INFRA",
+      "correctedTo": "FE_GLOB_CONTEXT_MISCLASSIFICATION (해결됨)",
+      "evidence": "node test.mjs phase6 -> 122/122 pass (해당 파일 포함)",
+      "doesNotProve": "인증·DB·운영 환경 검증"
+    },
+    {
+      "target": "stock-analyzer/src/lib/paper-flat-recovery-backend.test.ts",
+      "previous": "BLOCKED_TEST_INFRA",
+      "correctedTo": "FE_GLOB_CONTEXT_MISCLASSIFICATION (해결됨)",
+      "evidence": "위 파일이 import, phase6에서 함께 통과",
+      "doesNotProve": "인증·DB·운영 환경 검증"
+    }
+  ],
+  "candlesContract": {
+    "endpoint": "/api/crypto/futures/candles",
+    "file": "api-server/src/routes/crypto-candles-order.route.test.ts",
+    "conditions": [
+      { "id": 1, "case": "정상 오름차순 입력", "result": "PASS" },
+      { "id": 2, "case": "내림차순 입력 → 오름차순 재정렬", "result": "PASS" },
+      { "id": 3, "case": "최신 봉 = 최대 유효 타임스탬프", "result": "PASS" },
+      { "id": 4, "case": "중복 타임스탬프", "result": "PASS" },
+      { "id": 5, "case": "빈 배열", "result": "PASS" },
+      { "id": 6, "case": "잘못된 타임스탬프(null) 제거", "result": "PASS" }
+    ],
+    "productDefectFoundAndFixed": "crypto.ts 선물 캔들 매핑이 time=null 행을 응답에 노출 → .filter((candle) => candle.time != null) 추가",
+    "networkIsolation": "globalThis.fetch mock, 127.0.0.1/localhost passthrough, 그 외 hostname은 UNEXPECTED_NETWORK throw → 외부 실호출 0",
+    "ordersOrWrites": 0
+  },
+  "liveSafety": {
+    "test": "api-server/src/services/trade-execution-pre-submission.test.ts",
+    "group": "phase12",
+    "tests": 45,
+    "pass": 45,
+    "exitCode": 0,
+    "realOrders": 0,
+    "exchangePrivateApiCalls": 0,
+    "verified": [
+      "LIVE_EXECUTION_DISABLED",
+      "capability blockCodes",
+      "자동매매 6플래그 AND",
+      "안전 플래그 누락/불일치 시 fail-closed"
+    ],
+    "notProven": "실제 거래소 전체 안전성(실계좌·실 API 키 경로는 미검증)"
+  },
+  "tests": {
+    "feUnit": { "tests": 458, "pass": 458, "fail": 0, "suites": 28, "exitCode": 0 },
+    "feTypecheck": { "errors": 0, "exitCode": 0 },
+    "apiTypecheck": { "errors": 0, "exitCode": 0 },
+    "feGlobScope": { "matched": 66, "executed": 64, "excluded": ["paper-trading-storage.test.ts", "paper-flat-recovery-backend.test.ts"], "excludedRunner": "api-server phase6 (122/122)" }
+  },
+  "failures": {
+    "existingInfraFixed": ["FE glob cross-package import (R1/R2)", "FE test:unit calling uninstalled tsx (R4)"],
+    "preExistingCodeDrift": {
+      "file": "api-server/src/services/unified-trade-journal-canonical-binding.service.test.ts",
+      "tests": 8,
+      "pass": 4,
+      "fail": 4,
+      "diffs": [
+        "expected NOT_AVAILABLE, actual MISMATCH",
+        "expected VERIFIED, actual MISMATCH",
+        "expected VERIFIED, actual MISMATCH",
+        "expected CANONICAL_PAPER_OWNER_LINEAGE_MISMATCH, actual SYNCED_JOURNAL_OWNER_STATE_MISMATCH"
+      ],
+      "action": "수정하지 않음(승인 범위 밖), ungroupedDrift로 격리 후 보고"
+    },
+    "newCodeFailures": 0,
+    "environmentDependentNotRun": 42
+  },
+  "outOfScopeFindings": [
+    "unified-trade-journal-canonical-binding.service.test.ts 드리프트 4건 — 제품 계약 확정 필요",
+    "WRITE_RISK 18건 쓰기 대상 경로 감사 필요",
+    "ENV_DEPENDENT_NETWORK_REVIEW 22건 fetch mock 격리 감사 필요",
+    "ENVIRONMENT_DEPENDENT 2건 DB 필요",
+    "운영 /opt/stock-app/api-server/.env REAL_ORDER_ENABLED=true / PRIVATE_TRADING_API_ALLOWED=true (보고 유지, 미수정)"
+  ],
+  "dashboard": {
+    "P": 8,
+    "S": 76,
+    "B": 46,
+    "N": 1,
+    "completenessVerifiedRatio": "6.2%",
+    "deltaThisRound": 0,
+    "reason": "테스트 인프라 정정은 13기능×10기준 항목을 새로 통과시킨 것이 아니므로 점수를 올리지 않는다"
+  },
+  "nextTasks": [
+    "ungroupedDrift 4건 제품 계약 판정 후 승인된 수정",
+    "WRITE_RISK 18건 쓰기 대상(tmp 여부) 감사 → 안전 증명된 것만 그룹 편입",
+    "네트워크 22건 fetch mock 격리 감사",
+    "인증 세션 승인 시: 실 401/403 차트 인증 배지, 4시장 candles BE 응답 대조 E2E"
+  ]
+}

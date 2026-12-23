@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "contract": "free-ai-quota-gate/v1",
+  "provider": "gemini",
+  "lastAiRunAt": 1796544857870,
+  "lastResearchCodeSha": "efdf2485ae64a6241d47abbb1187ca847d86ab26adf25a925dc1a93c6891df79",
+  "consecutiveRateLimits": 0,
+  "pausedUntil": null,
+  "pausedUntilIso": null,
+  "pauseReason": null,
+  "paidFallbackAllowed": false
+}

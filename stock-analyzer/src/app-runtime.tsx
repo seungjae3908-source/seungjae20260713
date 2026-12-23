@@ -3,7 +3,6 @@ import { createRoot } from 'react-dom/client';
 import { authorizedFetch } from '@/lib/auth-fetch';
 import { installChunkLoadRecovery } from '@/lib/chunk-load-recovery';
 import { primeInitialAuthBootstrap } from '@/lib/auth-initial-bootstrap';
-import { installDeferredScannerResponseGuard } from '@/lib/scanner-response-guard-bootstrap';
 import { ACCENT_COLOR_KEY } from '@/lib/stock-display';
 import { configureUnifiedChartFetch } from '@/lib/unified-chart-data';
 import './index.css';
@@ -18,8 +17,6 @@ const ACCENTS: Record<string, string> = {
 	orange: '24 95% 53%',
 	pink: '330 81% 60%',
 };
-
-const AI_CHART_SERVICE_WORKER_DELAY_MS = 15_000;
 
 function applyInitialAccent() {
 	try {
@@ -48,15 +45,6 @@ function registerServiceWorker() {
 			window.setInterval(checkForUpdate, 5 * 60 * 1000);
 		}).catch(() => undefined);
 
-		// A fresh service worker precaches the complete application graph. On a
-		// direct AI Chart cold document, starting that background transfer during
-		// the five-second usability window can starve the route chunk itself.
-		// Keep PWA registration intact, but start it only after the critical chart
-		// window; all other routes retain their existing load-event behavior.
-		if (window.location.pathname.endsWith('/ai-chart')) {
-			window.setTimeout(register, AI_CHART_SERVICE_WORKER_DELAY_MS);
-			return;
-		}
 		void register();
 	});
 }
@@ -64,7 +52,6 @@ function registerServiceWorker() {
 installChunkLoadRecovery();
 void primeInitialAuthBootstrap()?.catch(() => undefined);
 configureUnifiedChartFetch(authorizedFetch);
-installDeferredScannerResponseGuard();
 applyInitialAccent();
 registerServiceWorker();
 

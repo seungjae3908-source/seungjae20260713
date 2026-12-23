@@ -96,10 +96,28 @@ export default defineConfig({
       },
       workbox: {
         cleanupOutdatedCaches: true,
-        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        // index.html(첫 화면)은 precache 에서 뺀다. precache 는 '캐시 우선'이라
+        // 배포해도 예전 화면이 계속 나온다. 첫 화면은 아래 NetworkFirst 로 처리한다.
+        globPatterns: ['**/*.{js,css,svg,png,woff2}'],
+        // 폰트(특히 Pretendard 가변 2MB)는 첫 방문 precache 에서 뺀다. 첫 화면 로딩을
+        // 막지 않게 하고, 실제로 쓰일 때 아래 font 런타임 캐시(CacheFirst)가 받아 둔다.
+        globIgnores: ['**/index.html', '**/registerSW.js', '**/manifest.webmanifest', '**/fonts/**'],
         importScripts: ['/push-sw.js'],
+        // index.html 을 precache 하지 않으므로 SPA fallback 은 끈다(라우팅은 NetworkFirst 가 담당).
+        navigateFallback: null,
         navigateFallbackDenylist: [/^\/api/],
         runtimeCaching: [
+          {
+            // 첫 화면 문서 요청은 '네트워크 우선'. 배포 즉시 새 화면이 뜨고,
+            // 오프라인일 때만 마지막 성공본을 쓴다(최대 3초 대기).
+            urlPattern: ({ request }) => request.mode === 'navigate',
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'app-html',
+              networkTimeoutSeconds: 3,
+              expiration: { maxEntries: 5, maxAgeSeconds: 60 * 60 * 24 },
+            },
+          },
           {
             // App APIs can contain live, authenticated, or permission-sensitive
             // data. Never replay an older runtime-cached API response after a

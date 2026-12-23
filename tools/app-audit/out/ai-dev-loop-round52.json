@@ -1,0 +1,279 @@
+{
+  "contract": "ai-dev-loop-round-v1",
+  "round": 52,
+  "atKst": "2026-12-04T23:07:00+09:00",
+  "goal": "10대 영역 FE/BE 연결 감사 + 전체 TypeScript(tsc --noEmit) 점검",
+  "protectedBefore": {
+    "branch": "agent/research-ui-markets-20261202",
+    "head": "1c91242316",
+    "crontabLines": 42,
+    "crontabSha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+    "disabledResearchTimers": 9,
+    "pm2": "26/26 online",
+    "healthz": 200,
+    "apiHealth": 200,
+    "btcGridPid": 4022323,
+    "scannerSha256": "e2194b3f82394c10a0d7b239e48b8c82a19b0b1e0b8636c083b7dbc6ba66b873",
+    "protectedManifest": {
+      "entries": 40,
+      "headMatch": 40,
+      "worktreeMatch": 39,
+      "worktreeNote": "run-research-loop.js 2026-12-01 선행 미커밋 변경"
+    },
+    "safety": {
+      "executionAuthority": "NONE",
+      "liveTrading": false,
+      "paidFallback": false
+    }
+  },
+  "protectedAfter": {
+    "sameAsBefore": true,
+    "codeChangesThisRound": 0,
+    "queueShaUnchanged": "c1f5efd3a17c",
+    "checks": {
+      "crontabLines": 42,
+      "crontabSha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+      "disabledResearchTimers": 9,
+      "pm2": "26/26 online",
+      "healthz": 200,
+      "apiHealth": 200,
+      "btcGridPid": 4022323,
+      "scannerSha256": "e2194b3f82394c10a0d7b239e48b8c82a19b0b1e0b8636c083b7dbc6ba66b873",
+      "head": "1c91242316"
+    }
+  },
+  "typescript": [
+    {
+      "project": "api-server",
+      "command": "api-server/node_modules/.bin/tsc --noEmit -p api-server/tsconfig.json",
+      "exitCode": 0,
+      "errors": 0,
+      "filesCompiled": 762,
+      "tsVersion": "5.9.3"
+    },
+    {
+      "project": "stock-analyzer",
+      "command": "stock-analyzer/node_modules/.bin/tsc --noEmit -p stock-analyzer/tsconfig.json",
+      "exitCode": 0,
+      "errors": 0,
+      "filesCompiled": 261,
+      "tsVersion": "5.9.3",
+      "note": "tsconfig exclude: ['**/*.test.ts'] — 테스트 파일은 이 타입체크 대상이 아니다"
+    }
+  ],
+  "feBeAudit": {
+    "method": "정적 대조: FE apiGet/apiPost/authorizedFetch 호출 경로 ↔ api-server 마운트 프리픽스+라우터 핸들러(수동 확인 포함)",
+    "feDistinctPaths": 113,
+    "backendEndpoints": 249,
+    "matchedAreas": "10/10",
+    "realMissingEndpoints": 0,
+    "unmatchedArtifacts": [
+      "/market/movers${market (템플릿 리터럴 파싱 잔재 — 실제 /market/movers 존재, market.ts:227)",
+      "/paper-journal/analytics${suffix} · /paper-journal/unified-ledger${suffix} (쿼리 문자열 파싱 잔재 — 실제 엔드포인트 존재)",
+      "/market-intelligence/news-disclosure (마운트 프리픽스 중복 계산 — news.route.ts:34 에서 실제 마운트)"
+    ],
+    "orphanBackendEndpoints": 141,
+    "orphanNote": "FE 호출이 없는 백엔드 엔드포인트 141개(관리자·진단·서버 내부·다른 클라이언트용). 결함이 아니라 미사용 표면이며 이번 라운드에서 삭제·변경하지 않았다.",
+    "areas": [
+      {
+        "area": "1 대시보드",
+        "fePaths": 4,
+        "matched": 4,
+        "feEvidence": [
+          "stock-analyzer/src/lib/api.ts",
+          "stock-analyzer/src/lib/market-summary.ts",
+          "stock-analyzer/src/pages/portfolio-v2.tsx"
+        ],
+        "backendFiles": [
+          "market.ts",
+          "portfolio-intelligence.ts",
+          "stocks.ts"
+        ],
+        "status": "연결 확인됨",
+        "liveResponse": "UNVERIFIED(BLOCKED: 인증 세션 없음)"
+      },
+      {
+        "area": "2 4개 시장(국내/해외/코인현물/코인선물)",
+        "fePaths": 34,
+        "matched": 33,
+        "feEvidence": [
+          "stock-analyzer/src/lib/futures-market-data.ts",
+          "stock-analyzer/src/components/futures-public-context-panel.tsx",
+          "stock-analyzer/src/lib/paper-trading.ts"
+        ],
+        "backendFiles": [
+          "crypto.ts",
+          "futures-market-data.ts",
+          "market.ts",
+          "stock-orderbook.ts",
+          "stocks.ts",
+          "bounded-market-scan.ts"
+        ],
+        "status": "연결 확인됨",
+        "liveResponse": "UNVERIFIED(BLOCKED: 인증 세션 없음)"
+      },
+      {
+        "area": "3 AI 연구센터",
+        "fePaths": 9,
+        "matched": 8,
+        "feEvidence": [
+          "stock-analyzer/src/components/research-video-source-panel.tsx",
+          "stock-analyzer/src/components/research-workspace-*.tsx",
+          "stock-analyzer/src/lib/research-copilot.ts"
+        ],
+        "backendFiles": [
+          "video-research-source-evidence.ts",
+          "research-workspace.ts",
+          "research-copilot.ts"
+        ],
+        "status": "연결 확인됨(화면 실데이터는 인증 필요)",
+        "liveResponse": "UNVERIFIED(BLOCKED: 인증 세션 없음)"
+      },
+      {
+        "area": "4 AI 신호검색기",
+        "fePaths": 5,
+        "matched": 5,
+        "feEvidence": [
+          "stock-analyzer/src/lib/api.ts",
+          "stock-analyzer/src/lib/signal-scanner.ts"
+        ],
+        "backendFiles": [
+          "bounded-market-scan.ts",
+          "market.ts",
+          "unified-search.ts"
+        ],
+        "status": "연결 확인됨",
+        "liveResponse": "UNVERIFIED(BLOCKED: 인증 세션 없음)"
+      },
+      {
+        "area": "5 백테스터",
+        "fePaths": 2,
+        "matched": 2,
+        "feEvidence": [
+          "stock-analyzer/src/lib/backtest.ts",
+          "stock-analyzer/src/components/backtest-paper-candidate-preview.tsx"
+        ],
+        "backendFiles": [
+          "backtests.ts"
+        ],
+        "status": "연결 확인됨",
+        "liveResponse": "UNVERIFIED(BLOCKED: 인증 세션 없음)"
+      },
+      {
+        "area": "6 모의매매",
+        "fePaths": 1,
+        "matched": 1,
+        "feEvidence": [
+          "stock-analyzer/src/lib/paper-trading.ts"
+        ],
+        "backendFiles": [
+          "paper-trading.ts"
+        ],
+        "status": "연결 확인됨(단일 evaluate 엔드포인트)",
+        "liveResponse": "UNVERIFIED(BLOCKED: 인증 세션 없음)"
+      },
+      {
+        "area": "7 자동매매",
+        "fePaths": 32,
+        "matched": 32,
+        "feEvidence": [
+          "stock-analyzer/src/lib/strategy-promotion.ts",
+          "stock-analyzer/src/lib/trade-automation.ts"
+        ],
+        "backendFiles": [
+          "trade-automation.ts",
+          "scanner-paper-plans.ts",
+          "strategy-promotion.ts",
+          "trading-risk.ts"
+        ],
+        "status": "연결 확인됨(주문 실행 경로는 안전 게이트 경유)",
+        "liveResponse": "UNVERIFIED(BLOCKED: 인증 세션 없음)"
+      },
+      {
+        "area": "8 매매일지",
+        "fePaths": 12,
+        "matched": 10,
+        "feEvidence": [
+          "stock-analyzer/src/lib/paper-journal-sync.ts",
+          "stock-analyzer/src/components/unified-trade-journal-panel.tsx"
+        ],
+        "backendFiles": [
+          "paper-journal.ts",
+          "user-broker-telegram.ts"
+        ],
+        "status": "연결 확인됨",
+        "liveResponse": "UNVERIFIED(BLOCKED: 인증 세션 없음)"
+      },
+      {
+        "area": "9 거래소 연결",
+        "fePaths": 3,
+        "matched": 3,
+        "feEvidence": [
+          "stock-analyzer/src/components/brokerage-account-connections.tsx",
+          "stock-analyzer/src/lib/device-trust.ts"
+        ],
+        "backendFiles": [
+          "account-readonly.route.ts",
+          "user-broker-telegram.ts"
+        ],
+        "status": "연결 확인됨(조회 전용, 키 등록 경로는 승인 경계)",
+        "liveResponse": "UNVERIFIED(BLOCKED: 인증 세션 없음)"
+      },
+      {
+        "area": "10 회원 기능",
+        "fePaths": 13,
+        "matched": 13,
+        "feEvidence": [
+          "stock-analyzer/src/lib/device-trust.ts",
+          "stock-analyzer/src/pages/ai-chat.tsx",
+          "stock-analyzer/src/components/user-broker-telegram-panel.tsx"
+        ],
+        "backendFiles": [
+          "device-trust.route.ts",
+          "push.ts",
+          "ai-chat.ts",
+          "research-copilot.ts"
+        ],
+        "status": "연결 확인됨(인증/권한 경계)",
+        "liveResponse": "UNVERIFIED(BLOCKED: 인증 세션 없음)"
+      }
+    ]
+  },
+  "classification": {
+    "연결 확인됨": 10,
+    "연결 미완성": 0,
+    "실제 응답 미확인(UNVERIFIED/BLOCKED)": 10,
+    "미구현": 0
+  },
+  "newDefects": [],
+  "stopReason": "비보호 결함 0건 — 정적 연결 대조에서 실제 누락 엔드포인트 0, tsc 양 프로젝트 0 오류. 억지 항목 생성 금지 원칙에 따라 신규 등록 없음.",
+  "queue": {
+    "counts": {
+      "total": 82,
+      "open": 11,
+      "done": 63,
+      "blocked": 8
+    },
+    "sha256": "c1f5efd3a17c7907c688ed2e3777558db27654a93aa83926fe0454a74d4e32a7",
+    "openNonGated": [],
+    "openGated": 11,
+    "blocked": 8
+  },
+  "unchanged": {
+    "approvalPending": 11,
+    "blocked": 8,
+    "researchOpsTelegram401": "미변경",
+    "buildNextQueue": "미실행",
+    "pm2Restart": 0,
+    "deploy": 0,
+    "mainPush": 0,
+    "realOrders": 0
+  },
+  "honesty": [
+    "연결 확인은 정적 대조다 — 인증 세션이 없어 실제 HTTP 응답으로 10대 영역을 실검증하지 못했다(전부 UNVERIFIED).",
+    "stock-analyzer tsc 는 tsconfig exclude 로 *.test.ts 를 제외하므로 테스트 파일 타입 오류는 이 결과에 포함되지 않는다.",
+    "orphan 백엔드 엔드포인트 141개는 '미사용'으로 확인했을 뿐, 의도된 관리자 전용인지 개별 판정하지 않았다.",
+    "FE 경로 113개 중 4개는 파싱 잔재로 unmatched 에 남았고 수동 확인으로 실제 존재를 확인했다(자동 매칭 100% 아님)."
+  ],
+  "verdict": "점검 완료 — TS 0 오류, FE→BE 실제 누락 0건, 비보호 결함 0건(신규 큐 등록 없음). 실응답 검증은 인증 세션 확보 후 BLOCKED 해제 필요."
+}

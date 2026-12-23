@@ -1,0 +1,203 @@
+{
+  "probe": "probe-signal-eval-post-bars",
+  "round": 18,
+  "contract": "P3-SIGNAL-EVAL-POST-BARS-SOURCE",
+  "readOnly": true,
+  "writesPerformed": 0,
+  "source": {
+    "label": "bitget-public:history-candles?productType=USDT-FUTURES",
+    "endpoint": "GET /api/v2/mix/market/history-candles?productType=USDT-FUTURES",
+    "limits": {
+      "maxEvents": 50,
+      "maxBarsPerEvent": 200,
+      "concurrency": 2,
+      "deadlineMs": 20000,
+      "itemTimeoutMs": 15000,
+      "minIntervalMs": 150,
+      "timeoutMs": 8000,
+      "maxLookbackMs": 259200000
+    }
+  },
+  "scope": {
+    "evaluatedAtIso": "2026-12-02T18:31:02.550Z",
+    "candidateEvents": 89,
+    "requestedEvents": 12,
+    "truncatedEvents": 77
+  },
+  "candles": {
+    "fetched": 288,
+    "accepted": 277,
+    "droppedPreCutoff": 11,
+    "droppedUnclosed": 0,
+    "droppedInvalid": 0,
+    "duplicatesCollapsed": 0,
+    "duplicateConflicts": 0,
+    "reordered": 0,
+    "fetchFailed": 1,
+    "skippedReasons": {
+      "MAX_EVENTS_EXCEEDED": 77
+    },
+    "completeThrough": "2026-12-02T18:30:00.000Z"
+  },
+  "batch": {
+    "inputEvents": 89,
+    "uniqueEvents": 89,
+    "duplicateEvents": 0,
+    "duplicateConflicts": 0,
+    "resolved": 11,
+    "alreadyResolved": 0,
+    "pending": 78,
+    "missing": 0,
+    "conflicts": 0,
+    "errors": 0,
+    "accountedEvents": 89,
+    "accountingIdentityHolds": true,
+    "statusCounts": {
+      "RESOLVED": 11,
+      "PENDING": 78
+    },
+    "sourceFailures": 1,
+    "skippedOutsideLookback": 0
+  },
+  "resolvedSamples": [
+    {
+      "signalId": "scan-3cf88732bcd9313359b1c4817a4da889",
+      "outcome": "WIN",
+      "targetBeforeStop": true,
+      "mfePercent": 3.0111,
+      "maePercent": -1.1661,
+      "grossPnl": null,
+      "totalCost": null,
+      "netPnl": null,
+      "netReturnPercent": null,
+      "resolutionSource": "FUTURES_SCAN_POST_BARS"
+    },
+    {
+      "signalId": "scan-54754e08f7d7ea757b2414b6670e5875",
+      "outcome": "EXPIRED",
+      "targetBeforeStop": null,
+      "mfePercent": 2.6611,
+      "maePercent": -1.2605,
+      "grossPnl": null,
+      "totalCost": null,
+      "netPnl": null,
+      "netReturnPercent": null,
+      "resolutionSource": "FUTURES_SCAN_POST_BARS"
+    },
+    {
+      "signalId": "scan-bd89e1d5664407035411755f350f1ce0",
+      "outcome": "WIN",
+      "targetBeforeStop": true,
+      "mfePercent": 3.1746,
+      "maePercent": -3.4722,
+      "grossPnl": null,
+      "totalCost": null,
+      "netPnl": null,
+      "netReturnPercent": null,
+      "resolutionSource": "FUTURES_SCAN_POST_BARS"
+    },
+    {
+      "signalId": "scan-36ff0ccff948b0f30fa064152d91dae2",
+      "outcome": "LOSS",
+      "targetBeforeStop": false,
+      "mfePercent": 0.1728,
+      "maePercent": -1.832,
+      "grossPnl": null,
+      "totalCost": null,
+      "netPnl": null,
+      "netReturnPercent": null,
+      "resolutionSource": "FUTURES_SCAN_POST_BARS"
+    },
+    {
+      "signalId": "scan-e9c186367eb0c82089cad6ccbb0847cb",
+      "outcome": "LOSS",
+      "targetBeforeStop": false,
+      "mfePercent": 1.8896,
+      "maePercent": -2.3432,
+      "grossPnl": null,
+      "totalCost": null,
+      "netPnl": null,
+      "netReturnPercent": null,
+      "resolutionSource": "FUTURES_SCAN_POST_BARS"
+    },
+    {
+      "signalId": "scan-f3f6479db0726cec30b8e671c998b841",
+      "outcome": "WIN",
+      "targetBeforeStop": true,
+      "mfePercent": 3.1481,
+      "maePercent": -1.0346,
+      "grossPnl": null,
+      "totalCost": null,
+      "netPnl": null,
+      "netReturnPercent": null,
+      "resolutionSource": "FUTURES_SCAN_POST_BARS"
+    },
+    {
+      "signalId": "scan-37ad90c1a7ebb70c10ce79da18b4aa56",
+      "outcome": "EXPIRED",
+      "targetBeforeStop": null,
+      "mfePercent": 2.3743,
+      "maePercent": -1.5363,
+      "grossPnl": null,
+      "totalCost": null,
+      "netPnl": null,
+      "netReturnPercent": null,
+      "resolutionSource": "FUTURES_SCAN_POST_BARS"
+    },
+    {
+      "signalId": "scan-ae01538056123e74b98a3ad561866425",
+      "outcome": "LOSS",
+      "targetBeforeStop": false,
+      "mfePercent": 1.9667,
+      "maePercent": -2.2693,
+      "grossPnl": null,
+      "totalCost": null,
+      "netPnl": null,
+      "netReturnPercent": null,
+      "resolutionSource": "FUTURES_SCAN_POST_BARS"
+    },
+    {
+      "signalId": "scan-822b0ffdae1c0ec9cadd74ffbfee3c55",
+      "outcome": "EXPIRED",
+      "targetBeforeStop": null,
+      "mfePercent": 2.8138,
+      "maePercent": -1.3553,
+      "grossPnl": null,
+      "totalCost": null,
+      "netPnl": null,
+      "netReturnPercent": null,
+      "resolutionSource": "FUTURES_SCAN_POST_BARS"
+    },
+    {
+      "signalId": "scan-866ff9cd1748a48390b972fee3d27691",
+      "outcome": "LOSS",
+      "targetBeforeStop": false,
+      "mfePercent": 2.0608,
+      "maePercent": -2.4534,
+      "grossPnl": null,
+      "totalCost": null,
+      "netPnl": null,
+      "netReturnPercent": null,
+      "resolutionSource": "FUTURES_SCAN_POST_BARS"
+    },
+    {
+      "signalId": "scan-b09566c8d91df6a52d0a1bd2c419ba41",
+      "outcome": "EXPIRED",
+      "targetBeforeStop": null,
+      "mfePercent": 1.8056,
+      "maePercent": -2.0833,
+      "grossPnl": null,
+      "totalCost": null,
+      "netPnl": null,
+      "netReturnPercent": null,
+      "resolutionSource": "FUTURES_SCAN_POST_BARS"
+    }
+  ],
+  "notClaimed": [
+    "승률",
+    "수익성",
+    "예측력",
+    "전략 우위"
+  ],
+  "note": "캔들 확보 ≠ 평가 가능 ≠ Outcome 확정 ≠ 수익성. 확정 표본이 소수라 성과를 주장하지 않는다."
+}

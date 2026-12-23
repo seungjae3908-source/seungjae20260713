@@ -22,8 +22,11 @@ export function getDartKey(): string {
 
 // SEC EDGAR requires a descriptive User-Agent with contact info (no API key).
 // SEC requires "<name> <email>" format and blocks generic/absent UAs.
+// 빈 문자열 환경변수(SEC_USER_AGENT=)는 ?? 폴백을 통과해 UA 가 빈 값으로 나가고
+// SEC 가 전 요청을 403 으로 차단한다(실측). 공백/빈 값도 기본값으로 되돌린다.
 export const SEC_USER_AGENT =
-  process.env['SEC_USER_AGENT'] ?? 'stock-analyzer support@example.com';
+  (process.env['SEC_USER_AGENT'] ?? '').trim() ||
+  'stock-analyzer support@example.com';
 
 export function providerStatus() {
   return {

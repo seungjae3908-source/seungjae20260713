@@ -4,11 +4,11 @@ import {
   getScannerUiProfile,
   SCANNER_STRATEGY_OPTIONS,
   toAiChartStrategyMode,
-} from './signal-scanner-profile';
+} from './signal-scanner-profile.ts';
 
 describe('unified scanner UI profile', () => {
-  it('exposes only the three investment styles', () => {
-    assert.deepEqual(SCANNER_STRATEGY_OPTIONS.map((item) => item.label), ['단타', '스윙', '중장기']);
+  it('exposes only scalping and swing styles', () => {
+    assert.deepEqual(SCANNER_STRATEGY_OPTIONS.map((item) => item.label), ['단타', '스윙']);
   });
 
   it('resolves all four markets for every style', () => {

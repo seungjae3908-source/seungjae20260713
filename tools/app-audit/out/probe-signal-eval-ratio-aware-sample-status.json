@@ -1,0 +1,149 @@
+{
+  "generatedAtIso": "2026-12-03T04:53:58.251Z",
+  "sample": {
+    "events": 12,
+    "outcomes": 12,
+    "provenanceRows": 12,
+    "uniqueSignals": 12
+  },
+  "status": {
+    "verdict": "INSUFFICIENT_SAMPLE",
+    "dataEvidence": "COMPLETE",
+    "statisticalSufficiency": "INSUFFICIENT_SAMPLE",
+    "minimumSampleSize": 30,
+    "outcomeRecords": 12,
+    "independentOutcomes": 12,
+    "duplicateOutcomeRecords": 0,
+    "ratioCoverage": {
+      "uniqueSignals": 12,
+      "withRatio": 12,
+      "withoutEvidence": 0,
+      "nullRatio": 0,
+      "nullReasons": {}
+    },
+    "ratioDistribution": {
+      "min": 1,
+      "median": 1,
+      "max": 1,
+      "mean": 1
+    },
+    "notJudged": [
+      "RATIO_THRESHOLD",
+      "TRADABILITY",
+      "FILL_PROBABILITY",
+      "LIQUIDITY",
+      "SLIPPAGE",
+      "PROFITABILITY"
+    ],
+    "meaning": "DESCRIPTIVE_ONLY_NO_THRESHOLD"
+  },
+  "duplicated": {
+    "records": 48,
+    "independent": 12,
+    "duplicates": 36,
+    "verdict": "INSUFFICIENT_SAMPLE"
+  },
+  "noEvidence": {
+    "verdict": "UNVERIFIED",
+    "dataEvidence": "UNVERIFIED"
+  },
+  "nullReason": {
+    "verdict": "INSUFFICIENT_DATA_EVIDENCE",
+    "reasons": {
+      "EVALUATION_WINDOW_TOO_WIDE": 1
+    }
+  },
+  "lowRatio": {
+    "verdict": "READY_FOR_REVIEW",
+    "distribution": {
+      "min": 0.01,
+      "median": 0.03,
+      "max": 0.05,
+      "mean": 0.03
+    }
+  },
+  "tooWide": {
+    "ratio": null,
+    "reason": "EVALUATION_WINDOW_TOO_WIDE",
+    "denominator": 50
+  },
+  "diagnostics": {
+    "events": 12,
+    "uniqueSignals": 12,
+    "withRatio": 12,
+    "nullRatio": 0,
+    "noRatioProvenance": 0,
+    "nullReasons": {},
+    "invalidOhlcSlots": 0,
+    "missingSlots": 0,
+    "duplicateSlotsCollapsed": 0,
+    "futureOrUnclosedBars": 0,
+    "outsideWindowBars": 12
+  },
+  "readModel": {
+    "evidenceState": "PARTIAL",
+    "ratioAwareSample": {
+      "verdict": "INSUFFICIENT_SAMPLE",
+      "dataEvidence": "COMPLETE",
+      "statisticalSufficiency": "INSUFFICIENT_SAMPLE",
+      "minimumSampleSize": 30,
+      "outcomeRecords": 12,
+      "independentOutcomes": 12,
+      "duplicateOutcomeRecords": 0,
+      "ratioCoverage": {
+        "uniqueSignals": 12,
+        "withRatio": 12,
+        "withoutEvidence": 0,
+        "nullRatio": 0,
+        "nullReasons": {}
+      },
+      "ratioDistribution": {
+        "min": 1,
+        "median": 1,
+        "max": 1,
+        "mean": 1
+      },
+      "notJudged": [
+        "RATIO_THRESHOLD",
+        "TRADABILITY",
+        "FILL_PROBABILITY",
+        "LIQUIDITY",
+        "SLIPPAGE",
+        "PROFITABILITY"
+      ],
+      "meaning": "DESCRIPTIVE_ONLY_NO_THRESHOLD"
+    }
+  },
+  "round18Preservation": {
+    "recordedResolved": 11,
+    "replayResolved": 12,
+    "matched": 11,
+    "mismatched": 0,
+    "notReplayed": [],
+    "accountingIdentityHolds": true,
+    "counts": {
+      "resolved": 12,
+      "pending": 0,
+      "missing": 0,
+      "conflicts": 0,
+      "errors": 0
+    },
+    "rerun": {
+      "conflicts": 12,
+      "pending": 0,
+      "storedOutcomesUnchanged": 12,
+      "storedOutcomeTotal": 12
+    }
+  },
+  "checks": {
+    "axesSeparated": true,
+    "duplicatesNotIndependent": true,
+    "noEvidenceIsUnverified": true,
+    "nullRatioReasonSeparated": true,
+    "tooWideIsNull": true,
+    "lowRatioNotRejected": true,
+    "readModelExposes": true,
+    "diagnosticsUnique": true,
+    "round18Preserved": true
+  }
+}

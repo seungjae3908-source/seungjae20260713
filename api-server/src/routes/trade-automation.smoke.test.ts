@@ -642,6 +642,18 @@ test('holdings connect only actual canonical AUTO fills to stored entry evidence
     { records, role: 'member', nowMs }).items.map(row => row.symbol), ['000660']);
   assert.throws(() => paperTradingHoldings([paperAuto], [currentOrder], 'automatic',
     { records: [], role: 'member', nowMs }), /HOLDINGS_PAPER_WALLET_EPOCH_UNVERIFIED/);
+  // 레거시 '체결인데 수량 없음' 기록 하나가 보유포지션 패널 전체를 비우지 않는다.
+  // (실측: 2026-10-06 QA canary 모의 주문, state=FILLED, filledQuantity=0)
+  const legacyPlan = { ...paperAuto, id: 'legacy-qa', symbol: '999999' };
+  const legacyOrder = { ...order, id: 'legacy-fill', planId: 'legacy-qa', filledQuantity: 0 };
+  const excluded = paperTradingHoldings([paperAuto, legacyPlan], [currentOrder, legacyOrder], 'automatic');
+  assert.deepEqual(excluded.items.map(row => row.symbol), ['000660']);
+  assert.equal((excluded as any).unreconcilablePlanCount, 1);
+  // 반대로 실제 체결 수량이 있으면 그대로 보인다(제외 아님).
+  const partialExit = { ...order, id: 'partial-cancel-fill', planId: 'entry', state: 'CANCELED', filledQuantity: 0.5 };
+  const partial = paperTradingHoldings([paperAuto], [partialExit], 'automatic');
+  assert.equal((partial as any).unreconcilablePlanCount, 0);
+  assert.equal(partial.items[0]!.quantity, 0.5);
 });
 
 test('holdings API rejects unauthorized users and invalid scopes before provider access', async () => {
@@ -2094,7 +2106,9 @@ test('member order baseline stays 500k while an administrator may save the 1M ba
     ...DEFAULT_TRADING_POLICY,
     mode: 'approval',
     automaticEnabled: false,
-    totalCapitalKrw: 1_000_000,
+    // 1회 한도는 총자금의 10% 로 산정되므로, 역할 상한이 걸리는지 보려면
+    // 총자금을 역할 상한보다 크게 둔다(여기서는 1,000만원 → 산정값 100만원).
+    totalCapitalKrw: 10_000_000,
     maxOrderKrw: 1_000_000,
   };
 
@@ -2105,12 +2119,14 @@ test('member order baseline stays 500k while an administrator may save the 1M ba
       body: JSON.stringify(requestBody),
     });
     assert.equal(saved.status, 200);
-    assert.equal((await saved.json() as { policy: { maxOrderKrw: number } })
-      .policy.maxOrderKrw, 500_000);
+    // 1회 한도 = min(총자금 10%, 역할 상한). 회원 상한은 50만원이라 50만원이 적용된다.
+    const memberSaved = await saved.json() as { policy: { maxOrderKrw: number } };
+    assert.equal(memberSaved.policy.maxOrderKrw, 500_000);
     const status = await fetch(`${regular.baseUrl}/api/trade-automation/status`);
     const statusBody = await status.json() as {
       initialMaxOrderKrw: number; administratorOrderBaseline: boolean;
     };
+    // initialMaxOrderKrw 는 정책에 저장된 값이 아니라 '회원 기본 상한'이다.
     assert.equal(statusBody.initialMaxOrderKrw, 500_000);
     assert.equal(statusBody.administratorOrderBaseline, false);
   } finally { await close(regular.server); }
@@ -2132,6 +2148,37 @@ test('member order baseline stays 500k while an administrator may save the 1M ba
     assert.equal(statusBody.administratorOrderBaseline, true);
   } finally {
     await close(administrator.server);
+    setTradeAutomationRepositoryFactoryForTests(() => repository);
+  }
+});
+
+test('1회 주문 한도는 대표가 입력한 총자금을 따라 오르고 내려간다', async () => {
+  const isolated = new InMemoryTradingRepository();
+  setTradeAutomationRepositoryFactoryForTests(() => isolated);
+  const regular = await startServer(true, 'admin');
+  const save = async (body: Record<string, unknown>) => {
+    const response = await fetch(`${regular.baseUrl}/api/trade-automation/policy`, {
+      method: 'PUT', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        ...DEFAULT_TRADING_POLICY, mode: 'approval', automaticEnabled: false, ...body,
+      }),
+    });
+    assert.equal(response.status, 200);
+    return (await response.json() as { policy: { maxOrderKrw: number; totalCapitalKrw: number } }).policy;
+  };
+  try {
+    // 총자금 100만원 → 1회 한도 10만원
+    assert.equal((await save({ totalCapitalKrw: 1_000_000, maxOrderKrw: 1_000_000 })).maxOrderKrw, 100_000);
+    // 총자금을 400만원으로 올리면 1회 한도도 함께 오른다 → 40만원
+    assert.equal((await save({ totalCapitalKrw: 4_000_000, maxOrderKrw: 400_000 })).maxOrderKrw, 400_000);
+    // 화면에서 1회 한도를 더 낮게 직접 입력하면 그 값을 존중한다(안전 방향).
+    assert.equal((await save({ totalCapitalKrw: 4_000_000, maxOrderKrw: 30_000 })).maxOrderKrw, 30_000);
+    // 총자금을 50만원으로 내리면 1회 한도도 함께 내려간다 → 5만원
+    assert.equal((await save({ totalCapitalKrw: 500_000, maxOrderKrw: 400_000 })).maxOrderKrw, 50_000);
+    // 총자금이 아주 작아도 최소 1만원은 보장한다.
+    assert.equal((await save({ totalCapitalKrw: 50_000 })).maxOrderKrw, 10_000);
+  } finally {
+    await close(regular.server);
     setTradeAutomationRepositoryFactoryForTests(() => repository);
   }
 });
@@ -2161,7 +2208,7 @@ test('member can save Bitget 1x and a 1x policy blocks every higher plan', async
   }
 });
 
-test('member Bitget leverage stops at 3x while an administrator can save exact 7x', async () => {
+test('member Bitget leverage is stored exact up to 10x while above 10x is rejected', async () => {
   const isolated = new InMemoryTradingRepository();
   setTradeAutomationRepositoryFactoryForTests(() => isolated);
   const policyBody = {
@@ -2172,16 +2219,28 @@ test('member Bitget leverage stops at 3x while an administrator can save exact 7
 
   const regular = await startServer(true, 'regular');
   try {
-    const rejected = await fetch(`${regular.baseUrl}/api/trade-automation/policy`, {
+    // 역할/거래소 상한을 넘는 레버리지 요청은 자동으로 상한까지 캐핑되어 저장된다.
+    const capped = await fetch(`${regular.baseUrl}/api/trade-automation/policy`, {
       method: 'PUT', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ ...policyBody, bitgetLeverage: 4 }),
     });
-    assert.equal(rejected.status, 409);
+    assert.equal(capped.status, 200);
+    const cappedBody = await capped.json() as Record<string, any>;
+    assert.equal(cappedBody.leverage.capped, false);
+    assert.equal(cappedBody.leverage.requested, 4);
+    assert.equal(cappedBody.leverage.applied, 4);
+    assert.equal(cappedBody.leverage.maximumLeverage, 10);
+    assert.equal(cappedBody.policy.bitgetLeverage, 4);
+
+    // 거래소 상한(100배)을 넘는 값은 계약이 없으므로 그대로 거부한다.
+    const rejected = await fetch(`${regular.baseUrl}/api/trade-automation/policy`, {
+      method: 'PUT', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...policyBody, bitgetLeverage: 101 }),
+    });
+    assert.equal(rejected.status, 400);
     const rejectedBody = await rejected.json() as Record<string, any>;
-    assert.equal(rejectedBody.error, 'BITGET_LEVERAGE_ROLE_LIMIT');
-    assert.equal(rejectedBody.maximumBitgetLeverage, 3);
-    assert.equal(rejectedBody.orderSubmitted, false);
-    assert.equal(rejectedBody.providerMutationRequests, 0);
+    assert.equal(rejectedBody.error, 'BITGET_LEVERAGE_POLICY_INVALID');
+    assert.equal(rejectedBody.exchangeMaximumLeverage, 100);
 
     const saved = await fetch(`${regular.baseUrl}/api/trade-automation/policy`, {
       method: 'PUT', headers: { 'content-type': 'application/json' },
@@ -2192,7 +2251,7 @@ test('member Bitget leverage stops at 3x while an administrator can save exact 7
       .policy.bitgetLeverage, 3);
     const status = await fetch(`${regular.baseUrl}/api/trade-automation/status`);
     const statusBody = await status.json() as Record<string, any>;
-    assert.equal(statusBody.maximumBitgetLeverage, 3);
+    assert.equal(statusBody.maximumBitgetLeverage, 10);
     assert.equal(statusBody.administratorLeveragePolicy, false);
   } finally { await close(regular.server); }
 
@@ -2200,14 +2259,14 @@ test('member Bitget leverage stops at 3x while an administrator can save exact 7
   try {
     const saved = await fetch(`${administrator.baseUrl}/api/trade-automation/policy`, {
       method: 'PUT', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ ...policyBody, bitgetLeverage: 7 }),
+      body: JSON.stringify({ ...policyBody, bitgetLeverage: 10 }),
     });
     assert.equal(saved.status, 200);
     assert.equal((await saved.json() as { policy: { bitgetLeverage: number } })
-      .policy.bitgetLeverage, 7);
+      .policy.bitgetLeverage, 10);
     const status = await fetch(`${administrator.baseUrl}/api/trade-automation/status`);
     const statusBody = await status.json() as Record<string, any>;
-    assert.equal(statusBody.maximumBitgetLeverage, 7);
+    assert.equal(statusBody.maximumBitgetLeverage, 10);
     assert.equal(statusBody.administratorLeveragePolicy, true);
   } finally {
     await close(administrator.server);
@@ -3321,7 +3380,7 @@ test('formula+AI rehearsal HTTP route proves four-market readiness and never cre
     assert.equal(body.telegram.ready, true);
     assert.equal(body.futures.marginMode, 'isolated');
     assert.equal(body.futures.maxLeverage, 7);
-    assert.equal(body.futures.maximumLeverageForRequester, 7);
+    assert.equal(body.futures.maximumLeverageForRequester, 10);
     assert.equal(body.ai.positiveDecision, 'PASS');
     assert.equal(body.ai.vetoDecision, 'VETO');
     assert.equal(body.ai.vetoBlocked, true);

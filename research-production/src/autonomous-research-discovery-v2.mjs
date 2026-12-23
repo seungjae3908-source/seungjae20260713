@@ -137,7 +137,7 @@ export function rotateCatalogWindowV2(catalog, attempts, size = 5) {
 // invent a repository, branch or path (PUBLIC_SOURCE_HTTP_404). Once all are
 // tried, open discovery resumes under the same safety checks.
 const FREQTRADE_STRATEGIES = 'https://github.com/freqtrade/freqtrade-strategies';
-const FREQTRADE_STRATEGY_SOURCE_PATHS_V2 = [
+export const DEFAULT_VERIFIED_SOURCE_CATALOG_V2 = Object.freeze([
   'user_data/strategies/Strategy001.py',
   'user_data/strategies/Strategy002.py',
   'user_data/strategies/Strategy003.py',
@@ -182,28 +182,7 @@ const FREQTRADE_STRATEGY_SOURCE_PATHS_V2 = [
   'user_data/strategies/futures/FSupertrendStrategy.py',
   'user_data/strategies/futures/TrendFollowingStrategy.py',
   'user_data/strategies/futures/VolatilitySystem.py',
-];
-
-// Expanded 2026-12-22: 유튜브 전략 통과율이 낮아 GitHub 공개 전략 비중을 늘린다.
-// 각 파일·LICENSE 는 raw.githubusercontent.com 에서 200 을 확인했고, 저장소 라이선스는
-// MIT(paulcpk) / GPL-3.0(davidzr, bustillo) 이다. freqtrade 전략 형식이라 기존 추출기와 같다.
-const FREQTRADE_STRATEGIES_THAT_WORK = 'https://github.com/paulcpk/freqtrade-strategies-that-work';
-const DAVIDZR_FREQTRADE_STRATEGIES = 'https://github.com/davidzr/freqtrade-strategies';
-const BUSTILLO_FREQTRADE_STRATEGIES = 'https://github.com/bustillo/freqtrade-strategies';
-const ADDITIONAL_VERIFIED_STRATEGY_SOURCES_V2 = Object.freeze([
-  ...['DoubleEMACrossoverWithTrend.py', 'EMAPriceCrossoverWithThreshold.py', 'MACDCrossoverWithTrend.py',
-    'RSIDirectionalWithTrend.py', 'RSIDirectionalWithTrendSlow.py']
-    .map((sourcePath) => ({ repository: FREQTRADE_STRATEGIES_THAT_WORK, branch: 'main', licensePath: 'LICENSE', sourcePath })),
-  ...['strategies/ActionZone/ActionZone.py', 'strategies/AlligatorStrat/AlligatorStrat.py', 'strategies/Apollo11/Apollo11.py',
-    'strategies/BBMod1/BBMod1.py', 'strategies/BBRSI/BBRSI.py']
-    .map((sourcePath) => ({ repository: DAVIDZR_FREQTRADE_STRATEGIES, branch: 'main', licensePath: 'LICENSE', sourcePath })),
-  ...['ZaratustraDCA/ZaratustraDCA5.py', 'ZaratustraDCA/ZaratustraDCA2_06.py']
-    .map((sourcePath) => ({ repository: BUSTILLO_FREQTRADE_STRATEGIES, branch: 'main', licensePath: 'LICENSE', sourcePath })),
-].map((entry) => Object.freeze(entry)));
-export const DEFAULT_VERIFIED_SOURCE_CATALOG_V2 = Object.freeze([
-  ...FREQTRADE_STRATEGY_SOURCE_PATHS_V2.map((sourcePath) => Object.freeze({ repository: FREQTRADE_STRATEGIES, branch: 'main', licensePath: 'LICENSE', sourcePath })),
-  ...ADDITIONAL_VERIFIED_STRATEGY_SOURCES_V2,
-]);
+].map((sourcePath) => Object.freeze({ repository: FREQTRADE_STRATEGIES, branch: 'main', licensePath: 'LICENSE', sourcePath })));
 
 const SAFETY = Object.freeze({
   researchOnly: true,
@@ -426,32 +405,15 @@ function parseRuleExtraction(answer, sourceText, lane = RESEARCH_LANES_V2[0]) {
   });
 }
 
-function discoveryPrompt(directive, priorSourceIds = [], failedSources = [], catalog = [], options = {}) {
-  const verifiedOnly = catalog.length > 0;
-  const retry = options?.rejectedRetry === true && verifiedOnly;
-  const catalogLines = catalog.map((entry) => `- REPOSITORY=${entry.repository} | BRANCH=${entry.branch} | SOURCE_PATH=${entry.sourcePath} | LICENSE_PATH=${entry.licensePath}`);
-  // Whenever a verified catalog window exists the prompt offers ONLY that list.
-  // The long alreadyAttemptedSources/rejectedSources lists (40+ old URLs, some
-  // from repositories that have since moved) made the free model echo a stale
-  // rejected path instead of copying a verified line, producing PUBLIC_SOURCE_HTTP_404.
-  const catalogBlock = verifiedOnly
-    ? (retry
-      ? ['RETRY: the previous pick in this run was rejected (already used or previously rejected).',
-        'Use ONLY the verified source list below. Do not use memory or any other repository.',
-        'VERIFIED SOURCE LIST (pick exactly one line and copy REPOSITORY, BRANCH, SOURCE_PATH, LICENSE_PATH character for character):',
-        ...catalogLines]
-      : ['You MUST choose exactly one of these verified sources and copy its REPOSITORY, BRANCH, SOURCE_PATH and LICENSE_PATH exactly:', ...catalogLines])
-    : ['Only name a repository, branch and file path you are certain exist.'];
+function discoveryPrompt(directive, priorSourceIds = [], failedSources = [], catalog = []) {
   return [
     'ROLE: AUTONOMOUS_PUBLIC_STRATEGY_SOURCE_DISCOVERY_V2',
     `directiveDigest=${directive.directiveDigest}`,
     `failedFamilies=${directive.failedFamilies.join(',') || 'NONE'}`,
     `failureCodes=${directive.failureCodes.join(',') || 'NONE'}`,
     `blockedStrategyIdentities=${directive.blockedStrategyIdentityDigests.join(',') || 'NONE'}`,
-    ...(verifiedOnly ? catalogBlock : [
-      `alreadyAttemptedSources=${priorSourceIds.slice(-PROMPT_PRIOR_SOURCE_LIMIT).join(',') || 'NONE'}`,
-      `rejectedSources=${failedSources.join(',') || 'NONE'}`,
-    ]),
+    `alreadyAttemptedSources=${priorSourceIds.slice(-PROMPT_PRIOR_SOURCE_LIMIT).join(',') || 'NONE'}`,
+    `rejectedSources=${failedSources.join(',') || 'NONE'}`,
     'Select one genuinely different, publicly readable strategy source from a GitHub repository with an explicit OSI license.',
     'SOURCE_PATH must be a single strategy file that itself implements concrete entry and exit trading logic. Never choose performance reports, tearsheets, statistics, plotting, tests, configuration, utilities or framework plumbing. Never choose a rejectedSources entry.',
     'Do not repeat basic standalone RSI, SMA, or MACD. Prefer order-flow proxies, breakout plus participation, regime, volatility, or multi-condition momentum.',
@@ -462,7 +424,10 @@ function discoveryPrompt(directive, priorSourceIds = [], failedSources = [], cat
     BREVITY_RULE,
     'Return exactly this JSON and nothing else. Copy every sentence verbatim; replace only the <...> placeholders:',
     answerTemplate(DISCOVERY_FIXED_TEXT_V2.planSummary, ['REPOSITORY=<https://github.com/owner/repo>', 'BRANCH=<branch>', 'SOURCE_PATH=<path>', 'LICENSE_PATH=<path>']),
-    ...(verifiedOnly ? [] : catalogBlock),
+    ...(catalog.length
+      ? ['You MUST choose exactly one of these verified sources and copy its REPOSITORY, BRANCH, SOURCE_PATH and LICENSE_PATH exactly:',
+        ...catalog.map((entry) => `- REPOSITORY=${entry.repository} | BRANCH=${entry.branch} | SOURCE_PATH=${entry.sourcePath} | LICENSE_PATH=${entry.licensePath}`)]
+      : ['Only name a repository, branch and file path you are certain exist.']),
   ].join('\n');
 }
 
@@ -872,17 +837,6 @@ export function isSourceSpecificReasonV2(reason) {
   return /(?:PUBLIC_SOURCE_HTTP_|NON_STRATEGY|FORBIDDEN_AI_AUTHORITY|LOCATOR|DUPLICATE_TAG)/u.test(String(reason ?? ''));
 }
 
-// The model picked a source that was already used, already rejected, or is not
-// in the verified catalog. That is a selection miss, not a verdict on the
-// source or the directive: retry another pick inside the same run and only
-// wait the short transient window (15m) instead of the 6h semantic backoff.
-// Before 2026-12-22 these reasons fell into the 6h semantic bucket, so one
-// off-catalog pick (VolumeWeightedBreakoutStrategy.py at 00:54Z) blocked all
-// research AI discovery for six hours.
-export function isSelectionGuardReasonV2(reason) {
-  return /^AI_DISCOVERY_SOURCE_(?:PREVIOUSLY_REJECTED|ALREADY_STAGED|NOT_IN_VERIFIED_CATALOG)$/u.test(String(reason ?? ''));
-}
-
 // Sources that already failed for a non-transient reason (wrong file type,
 // unsafe wording, missing locator...) are never proposed or accepted again.
 // A commit-feed 404 recorded under a branch the catalog does not use says
@@ -917,7 +871,7 @@ async function priorFailedSources(root, catalog = []) {
     let row = null;
     try { row = await readJsonOptional(join(directory, name)); } catch { row = null; }
     if (row?.status !== 'AI_DISCOVERY_UNAVAILABLE' || isTransientReason(row?.reason) || isBranchMistake404(row, catalogBranches)
-      || isSelectionGuardReasonV2(row?.reason)) continue;
+      || ['AI_DISCOVERY_SOURCE_PREVIOUSLY_REJECTED', 'AI_DISCOVERY_SOURCE_ALREADY_STAGED'].includes(row?.reason)) continue;
     const repository = String(row?.candidate?.repository ?? '').replace(/\/$/u, '');
     const sourcePath = String(row?.candidate?.sourcePath ?? '');
     if (SAFE_REPOSITORY.test(repository) && SAFE_PATH.test(sourcePath)) failed.add(`${repository}:${sourcePath}`);
@@ -977,7 +931,7 @@ async function priorGithubSourceIds(root) {
 const PROMPT_PRIOR_SOURCE_LIMIT = 60;
 
 function retryAfterForReason(reason, observedAt, retryPolicy = discoveryRetryPolicyV2({})) {
-  const short = isTransientReason(reason) || isSourceSpecificReasonV2(reason) || isSelectionGuardReasonV2(reason);
+  const short = isTransientReason(reason) || isSourceSpecificReasonV2(reason);
   return Date.parse(observedAt) + (short ? retryPolicy.transientMs : retryPolicy.semanticMs);
 }
 
@@ -1048,7 +1002,7 @@ export async function runAutonomousResearchDiscoveryV2({
   // (e.g. FETCH_FAILED before network errors were classified).
   const retryPolicy = discoveryRetryPolicyV2(env);
   const retryDelaysMs = Array.isArray(providerRetryDelaysMs) ? providerRetryDelaysMs : retryPolicy.providerRetryDelaysMs;
-  const priorRetryAt = isSourceSpecificReasonV2(prior?.reason) || isTransientReason(prior?.reason) || isSelectionGuardReasonV2(prior?.reason)
+  const priorRetryAt = isSourceSpecificReasonV2(prior?.reason) || isTransientReason(prior?.reason)
     ? Math.min(Number(prior?.retryAfterAt) || 0, Date.parse(prior?.observedAt ?? '') + retryPolicy.transientMs)
     : Number(prior?.retryAfterAt);
   if (prior?.directiveDigest === directive.directiveDigest && priorRetryAt > Date.parse(observedAt)) {
@@ -1075,12 +1029,11 @@ export async function runAutonomousResearchDiscoveryV2({
     }
   };
   const fetches = { attempted: 0, succeeded: 0, failed: 0 };
-  let catalog = untriedCatalog(Array.isArray(verifiedSourceCatalog) ? verifiedSourceCatalog : [], priorSourceIds, failedSources);
+  const catalog = untriedCatalog(Array.isArray(verifiedSourceCatalog) ? verifiedSourceCatalog : [], priorSourceIds, failedSources);
   let candidate = null;
   try {
     calls.attempted += 1;
-    const windowOffset = (await discoveryAttemptCount(root)) + Math.floor(Date.parse(observedAt) / 600_000) + (sourceAttempt - 1);
-    const planned = await invokeWithRetry({ policy, prompt: discoveryPrompt(directive, priorSourceIds, failedSources, rotateCatalogWindowV2(catalog, windowOffset), { rejectedRetry: sourceAttempt > 1 }), fetchImpl, timeoutMs: REQUEST_TIMEOUT_MS });
+    const planned = await invokeWithRetry({ policy, prompt: discoveryPrompt(directive, priorSourceIds, failedSources, rotateCatalogWindowV2(catalog, (await discoveryAttemptCount(root)) + Math.floor(Date.parse(observedAt) / 600_000))), fetchImpl, timeoutMs: REQUEST_TIMEOUT_MS });
     calls.succeeded += 1;
     if (planned?.provider !== policy.provider || planned?.model !== policy.model) throw new Error('AI_DISCOVERY_PROVIDER_IDENTITY_MISMATCH');
     const plan = pinKnownRepositoryBranchV2(parseSourcePlan(planned.answer), Array.isArray(verifiedSourceCatalog) ? verifiedSourceCatalog : []);
@@ -1193,18 +1146,15 @@ export async function runAutonomousResearchDiscoveryV2({
     // Selection/duplicate guards are not evidence that the public source itself is bad.
     // Temporarily suppress that pick for this run and ask the model for another catalog entry;
     // do not persist these guard outcomes as a permanent source blacklist.
-    const selectionOnlyReason = isSelectionGuardReasonV2(reason);
+    const selectionOnlyReason = reason === 'AI_DISCOVERY_SOURCE_ALREADY_STAGED';
     if (sourceAttempt < retryPolicy.sourceAttempts && selectionOnlyReason && calls.failed === 0 && sourceKey) {
       failedSources = Object.freeze([...new Set([...failedSources, sourceKey])].sort().slice(-40));
-      // The rejected pick must not stay in the offered window for the retry.
-      catalog = untriedCatalog(Array.isArray(verifiedSourceCatalog) ? verifiedSourceCatalog : [], priorSourceIds, failedSources);
       continue;
     }
     if (sourceAttempt < retryPolicy.sourceAttempts && isSourceSpecificReasonV2(reason) && calls.failed === 0 && sourceKey) {
       // Only this source failed and the provider answered; remember it and ask
       // for a different one now. The failed record above stays on disk.
       failedSources = Object.freeze([...new Set([...failedSources, sourceKey])].sort().slice(-40));
-      catalog = untriedCatalog(Array.isArray(verifiedSourceCatalog) ? verifiedSourceCatalog : [], priorSourceIds, failedSources);
       continue;
     }
     return result;

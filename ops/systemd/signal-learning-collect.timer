@@ -1,0 +1,10 @@
+[Unit]
+Description=Collect scanner shadow candidates every 30 minutes
+
+[Timer]
+OnCalendar=*-*-* *:12,42:00
+RandomizedDelaySec=120
+Persistent=true
+
+[Install]
+WantedBy=timers.target

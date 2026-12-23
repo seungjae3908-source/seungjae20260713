@@ -1,0 +1,162 @@
+{
+  "schemaVersion": 1,
+  "contract": "app-audit-next-queue/v1",
+  "round": 91,
+  "purpose": "ROUND 91 연속 실행 실증 전용 격리 큐. 운영 큐(docs/app-audit-next-queue.json)와 분리되어 있으며, 여기서 실행되는 작업은 tools/app-audit/sandbox/r91/ 안의 픽스처만 수정한다.",
+  "counts": {
+    "total": 3,
+    "open": 0,
+    "done": 3,
+    "blocked": 0
+  },
+  "nextQueue": [
+    {
+      "id": "R91-REHEARSAL-A",
+      "title": "샌드박스 average() 미구현 함수 구현",
+      "priority": "P0",
+      "status": "DONE",
+      "approvalRequired": false,
+      "riskClass": "GENERAL_CODE",
+      "acceptance": [
+        "average([1,2,3]) === 2",
+        "average([]) === null",
+        "average([-1,1]) === 0",
+        "node --test tools/app-audit/sandbox/r91/task-a.test.mjs 가 전부 통과한다"
+      ],
+      "evidenceRefs": [
+        "tools/app-audit/sandbox/r91/task-a.mjs",
+        "tools/app-audit/sandbox/r91/task-a.test.mjs"
+      ],
+      "runCommand": "node --test tools/app-audit/sandbox/r91/task-a.test.mjs",
+      "addedRound": 91,
+      "completionRound": 91,
+      "resolution": "DeepSeek unified diff 패치 적용 → 테스트 통과 → Gemini+Groq 교차검토 AGREED → 체크포인트/원장 기록(라운드 91).",
+      "completionEvidence": [
+        "run-ai-dev-cycle:2026-12-05T13:37:35.320Z",
+        "crossReview:AGREED",
+        "continuousCycle:1"
+      ],
+      "completedAtIso": "2026-12-05T13:37:35.320Z"
+    },
+    {
+      "id": "R91-REHEARSAL-B",
+      "title": "샌드박스 formatBps() 미구현 함수 구현",
+      "priority": "P1",
+      "status": "DONE",
+      "approvalRequired": false,
+      "riskClass": "GENERAL_CODE",
+      "acceptance": [
+        "formatBps(12.345) === '12.35bp'",
+        "유한하지 않은 값은 '—' 로 표시한다",
+        "node --test tools/app-audit/sandbox/r91/task-b.test.mjs 가 전부 통과한다"
+      ],
+      "evidenceRefs": [
+        "tools/app-audit/sandbox/r91/task-b.mjs",
+        "tools/app-audit/sandbox/r91/task-b.test.mjs"
+      ],
+      "runCommand": "node --test tools/app-audit/sandbox/r91/task-b.test.mjs",
+      "addedRound": 91,
+      "completionRound": 91,
+      "resolution": "DeepSeek unified diff 패치 적용 → 테스트 통과 → Gemini+Groq 교차검토 AGREED → 체크포인트/원장 기록(라운드 91).",
+      "completionEvidence": [
+        "run-ai-dev-cycle:2026-12-05T13:37:59.137Z",
+        "crossReview:AGREED",
+        "continuousCycle:1"
+      ],
+      "completedAtIso": "2026-12-05T13:37:59.137Z"
+    },
+    {
+      "id": "R91-REHEARSAL-C",
+      "title": "샌드박스 chunkRows() 미구현 함수 구현",
+      "priority": "P2",
+      "status": "DONE",
+      "approvalRequired": false,
+      "riskClass": "GENERAL_CODE",
+      "acceptance": [
+        "chunkRows([1,2,3,4,5],2) 는 [[1,2],[3,4],[5]]",
+        "빈 배열은 []",
+        "size 가 양의 정수가 아니면 RangeError",
+        "node --test tools/app-audit/sandbox/r91/task-c.test.mjs 가 전부 통과한다"
+      ],
+      "evidenceRefs": [
+        "tools/app-audit/sandbox/r91/task-c.mjs",
+        "tools/app-audit/sandbox/r91/task-c.test.mjs"
+      ],
+      "runCommand": "node --test tools/app-audit/sandbox/r91/task-c.test.mjs",
+      "addedRound": 91,
+      "completionRound": 91,
+      "resolution": "DeepSeek unified diff 패치 적용 → 테스트 통과 → Gemini+Groq 교차검토 AGREED → 체크포인트/원장 기록(라운드 91).",
+      "completionEvidence": [
+        "run-ai-dev-cycle:2026-12-05T13:38:07.382Z",
+        "crossReview:AGREED",
+        "continuousCycle:2"
+      ],
+      "completedAtIso": "2026-12-05T13:38:07.382Z"
+    }
+  ],
+  "mergeHistory": [
+    {
+      "contract": "ai-dev-loop-queue-merge-writer/v1",
+      "mergedAtIso": "2026-12-05T13:37:35.320Z",
+      "source": "completion",
+      "event": "ITEM_CLOSED",
+      "id": "R91-REHEARSAL-A",
+      "from": "OPEN",
+      "to": "DONE",
+      "countsBefore": {
+        "total": 3,
+        "open": 3,
+        "done": 0,
+        "blocked": 0
+      },
+      "countsAfter": {
+        "total": 3,
+        "open": 2,
+        "done": 1,
+        "blocked": 0
+      }
+    },
+    {
+      "contract": "ai-dev-loop-queue-merge-writer/v1",
+      "mergedAtIso": "2026-12-05T13:37:59.137Z",
+      "source": "completion",
+      "event": "ITEM_CLOSED",
+      "id": "R91-REHEARSAL-B",
+      "from": "OPEN",
+      "to": "DONE",
+      "countsBefore": {
+        "total": 3,
+        "open": 2,
+        "done": 1,
+        "blocked": 0
+      },
+      "countsAfter": {
+        "total": 3,
+        "open": 1,
+        "done": 2,
+        "blocked": 0
+      }
+    },
+    {
+      "contract": "ai-dev-loop-queue-merge-writer/v1",
+      "mergedAtIso": "2026-12-05T13:38:07.382Z",
+      "source": "completion",
+      "event": "ITEM_CLOSED",
+      "id": "R91-REHEARSAL-C",
+      "from": "OPEN",
+      "to": "DONE",
+      "countsBefore": {
+        "total": 3,
+        "open": 1,
+        "done": 2,
+        "blocked": 0
+      },
+      "countsAfter": {
+        "total": 3,
+        "open": 0,
+        "done": 3,
+        "blocked": 0
+      }
+    }
+  ]
+}

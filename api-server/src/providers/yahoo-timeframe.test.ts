@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { aggregateYahooDerivedTimeframe, yahooChartParams, getCandles, getQuote, resetYahooRequestGateForTests } from './yahoo';
+import { aggregateYahooDerivedTimeframe, yahooChartParams, getCandles, getQuote } from './yahoo';
 
 function publicChart(symbol = 'AAPL') {
   return new Response(JSON.stringify({ chart: { result: [{ meta: { symbol, regularMarketTime: 1_700_000_000 }, timestamp: [1_700_000_000],
@@ -13,7 +13,7 @@ test('scanner bounds history without changing long-history chart requests', asyn
   await getCandles('AAPL', '1D', { purpose: 'scanner' });
   await getCandles('AAPL', '60m', { purpose: 'scanner' });
   await getCandles('AAPL', '1D');
-  assert.deepEqual(reads.map(url => url.searchParams.get('range')), ['1y', '6mo', '10y']);
+  assert.deepEqual(reads.map(url => url.searchParams.get('range')), ['1y', '2mo', '10y']);
 });
 
 test('a fast successful chart does not start a redundant late hedge', async t => {
@@ -61,20 +61,11 @@ test('hard public deadline settles even if both transports ignore abort', async 
   t.mock.method(globalThis, 'fetch', (_input: unknown, init?: RequestInit) => { signals.push(init!.signal as AbortSignal); return new Promise(() => {}); });
   const pending = getCandles('AAPL', '1D');
   const rejection = assert.rejects(pending, /YAHOO_CHART_BUDGET_EXCEEDED/);
-  // 전역 페이싱 게이트를 통과해 fetch 가 실제로 시작되도록 마이크로태스크를 먼저 흘린다.
-  await Promise.resolve();
-  await Promise.resolve();
-  t.mock.timers.tick(900);
-  await Promise.resolve();
-  await Promise.resolve();
-  t.mock.timers.tick(1_900);
+  t.mock.timers.tick(180);
+  t.mock.timers.tick(2_620);
   await rejection;
   assert.equal(signals.length, 2);
   assert.ok(signals.every(signal => signal.aborted));
-});
-
-test.afterEach(() => {
-  resetYahooRequestGateForTests();
 });
 
 function candle(time: string, open: number, high: number, low: number, close: number, volume: number) {
@@ -83,8 +74,8 @@ function candle(time: string, open: number, high: number, low: number, close: nu
 
 test('Yahoo intraday requests preserve the requested supported interval', () => {
   assert.deepEqual(yahooChartParams('1m'), { range: '7d', interval: '1m' });
-  assert.deepEqual(yahooChartParams('5m'), { range: '1mo', interval: '5m' });
-  assert.deepEqual(yahooChartParams('15m'), { range: '1mo', interval: '15m' });
+  assert.deepEqual(yahooChartParams('5m'), { range: '60d', interval: '5m' });
+  assert.deepEqual(yahooChartParams('15m'), { range: '60d', interval: '15m' });
   assert.deepEqual(yahooChartParams('30m'), { range: '1mo', interval: '30m' });
   assert.deepEqual(yahooChartParams('1H'), { range: '2y', interval: '60m' });
 });
@@ -132,4 +123,86 @@ test('Yahoo derived timeframes never bridge an overnight or missing-data gap', (
   assert.deepEqual(aggregateYahooDerivedTimeframe('3m', rows), [
     candle('2026-08-19T14:30:00.000Z', 110, 112, 109, 111, 30),
   ]);
+});
+
+test('Yahoo 4H keeps the afternoon session bucket instead of dropping it', () => {
+  const hours = [0, 1, 2, 3, 4, 5, 6].map((hour) => candle(
+    new Date(Date.UTC(2026, 11, 14, hour, 0, 0)).toISOString(),
+    100 + hour, 101 + hour, 99 + hour, 100.5 + hour, 10 + hour,
+  ));
+  const result = aggregateYahooDerivedTimeframe('4H', hours);
+  assert.equal(result.length, 2);
+  assert.equal(result[0].time, '2026-12-14T00:00:00.000Z');
+  assert.equal(result[0].open, 100);
+  assert.equal(result[0].high, 104);
+  assert.equal(result[0].low, 99);
+  assert.equal(result[0].close, 103.5);
+  assert.equal(result[0].volume, 10 + 11 + 12 + 13);
+  // 13:00-15:30 KST 오후 세션 3봉
+  assert.equal(result[1].time, '2026-12-14T04:00:00.000Z');
+  assert.equal(result[1].high, 107);
+  assert.equal(result[1].close, 106.5);
+  assert.equal(result[1].volume, 14 + 15 + 16);
+});
+
+test('Yahoo 4H keeps a short closing bucket only when it has at least two bars', () => {
+  const five = [0, 1, 2, 3, 4].map((hour) => candle(
+    new Date(Date.UTC(2026, 11, 14, hour, 0, 0)).toISOString(),
+    100, 101, 99, 100, 10,
+  ));
+  assert.equal(aggregateYahooDerivedTimeframe('4H', five).length, 1);
+  const six = five.concat(candle('2026-12-14T05:00:00.000Z', 100, 101, 99, 100, 10));
+  assert.equal(aggregateYahooDerivedTimeframe('4H', six).length, 2);
+});
+
+test('Yahoo drops a trailing placeholder bar (flat OHLC, zero volume)', async t => {
+  const payload = {
+    chart: {
+      result: [{
+        meta: { symbol: 'AAPL', regularMarketTime: 1_700_007_200 },
+        timestamp: [1_700_000_000, 1_700_003_600, 1_700_007_200],
+        indicators: {
+          quote: [{
+            open: [100, 101, 102],
+            high: [102, 103, 102],
+            low: [99, 100, 102],
+            close: [101, 102, 102],
+            volume: [10, 20, 0],
+          }],
+        },
+      }],
+    },
+  };
+  t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify(payload)));
+  const rows = await getCandles('AAPL', '1H');
+  assert.equal(rows.length, 2);
+  assert.equal(rows.at(-1)?.time, new Date(1_700_003_600 * 1_000).toISOString());
+});
+
+test('preferred share dash ticker falls back to Yahoo -P symbol only on not-found', async t => {
+  const symbols: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
+    const symbol = decodeURIComponent(new URL(String(input)).pathname.split('/').at(-1)!);
+    symbols.push(symbol);
+    if (symbol === 'ABR-D') return new Response('not found', { status: 404 });
+    return publicChart(symbol);
+  });
+  const rows = await getCandles('ABR-D', '1D', { purpose: 'scanner' });
+  assert.ok(rows.length > 0);
+  assert.ok(symbols.includes('ABR-D'));
+  assert.ok(symbols.includes('ABR-PD'));
+});
+
+test('Korean ETF suffix mismatch retries the other exchange suffix after not-found', async t => {
+  const symbols: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
+    const symbol = decodeURIComponent(new URL(String(input)).pathname.split('/').at(-1)!);
+    symbols.push(symbol);
+    if (symbol === '102110.KQ') return new Response('not found', { status: 404 });
+    return publicChart(symbol);
+  });
+  const rows = await getCandles('102110.KQ', '1D', { purpose: 'scanner' });
+  assert.ok(rows.length > 0);
+  assert.ok(symbols.includes('102110.KQ'));
+  assert.ok(symbols.includes('102110.KS'));
 });

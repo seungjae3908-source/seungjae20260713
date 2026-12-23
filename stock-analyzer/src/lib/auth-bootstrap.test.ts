@@ -8,7 +8,7 @@ import {
   shouldReconcileInitialSession,
   shouldRecoverDeferredInitialSession,
   withFiniteDeadline,
-} from './auth-bootstrap';
+} from './auth-bootstrap.ts';
 
 const never = <T>() => new Promise<T>(() => undefined);
 

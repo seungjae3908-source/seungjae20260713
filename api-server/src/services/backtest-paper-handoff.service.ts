@@ -3,6 +3,7 @@ import { sha256Canonical } from '../../../market-prediction-lab/src/research-cac
 import { BACKTEST_PAPER_HANDOFF_VERSION, type BacktestPaperHandoff } from '../../../packages/strategy-hypothesis/src/backtest-paper-handoff.js';
 import { strategyCandidateId } from './strategy-promotion.service';
 import type { BacktestRequest } from './backtest-engine.service';
+import { KR_STOCK_SELL_TAX_RATE } from './backtest-engine.service';
 import type { NormalizedCandle } from './futures-market-data.service';
 import { sanitizeClosedCandles } from './backtest-indicators.service';
 
@@ -14,6 +15,20 @@ export type BacktestPaperHandoffBundle = Readonly<{
 
 // All references describe the accepted server request, never the currently edited UI form.
 // Historical/manual references grant no Natural Paper, profitability or execution credit.
+export function backtestCostPolicy(request: BacktestRequest) {
+  return {
+    entryFeeRate: request.entryFeeRate, exitFeeRate: request.exitFeeRate, slippageRate: request.slippageRate,
+    fundingRatePerInterval: request.fundingRatePerInterval ?? 0,
+    fundingIntervalHours: request.fundingIntervalHours ?? 8,
+    // The sell-side transaction tax is a real cost of the backtest PnL. Omitting it
+    // let two KR-stock requests with different tax assumptions share one costPolicyRef.
+    taxRate: request.taxRate ?? (request.market === 'kr-stock' ? KR_STOCK_SELL_TAX_RATE : 0),
+    // Paper's canonical evidence carries eight cost components. Declare exactly which
+    // ones this backtest cost model reproduces so the reference never claims the rest.
+    modeledCostComponents: ['commission', 'tax', 'slippage', 'funding'] as const,
+  };
+}
+
 export function buildBacktestPaperHandoffBundle(
   request: BacktestRequest, candles: readonly NormalizedCandle[], researchCodeSha: string,
 ): BacktestPaperHandoffBundle {
@@ -27,11 +42,7 @@ export function buildBacktestPaperHandoffBundle(
     } : null,
     intrabarPriority: request.intrabarPriority ?? 'stop_first',
   };
-  const costPolicy = {
-    entryFeeRate: request.entryFeeRate, exitFeeRate: request.exitFeeRate, slippageRate: request.slippageRate,
-    fundingRatePerInterval: request.fundingRatePerInterval ?? 0,
-    fundingIntervalHours: request.fundingIntervalHours ?? 8,
-  };
+  const costPolicy = backtestCostPolicy(request);
   const riskPolicy = {
     riskPercent: request.riskPercent, leverage: request.leverage,
     maximumConcurrentPositions: request.maximumConcurrentPositions, maximumTradesPerDay: request.maximumTradesPerDay,

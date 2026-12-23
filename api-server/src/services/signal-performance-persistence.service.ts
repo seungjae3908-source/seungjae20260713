@@ -1,4 +1,6 @@
 import type { PaperJournalRepository, PaperJournalSyncRecord } from './paper-journal.types';
+import { classifyRatioAwareSample, type RatioAwareSampleStatus, type RatioEvidenceEntry } from './signal-ratio-aware-sample.service';
+import { classifyGranularityIsolatedSample, type GranularityIsolationStatus } from './signal-granularity-isolation.service';
 import {
   DEFAULT_MINIMUM_SAMPLE_SIZE,
   SIGNAL_PERFORMANCE_EXECUTION_AUTHORITY,
@@ -83,6 +85,27 @@ export type PerformanceQuery = Readonly<{
   researchCodeSha?: string;
   recentPolicy?: Readonly<{ version: string; since: string }>;
   minimumSampleSize?: number;
+  /** 27차 — 신호별 tradableBarRatio 증거(선택). 없으면 표본 상태는 UNVERIFIED로 남는다. */
+  ratioEvidence?: Readonly<Record<string, RatioEvidenceEntry | undefined>>;
+}>;
+
+export type SignalPerformanceMarketBreakdown = Readonly<{
+  market: SignalPerformanceMarket;
+  directionPolicy: 'LONG_ONLY' | 'LONG_SHORT';
+  naturalSignals: number;
+  evaluableSignals: number;
+  resolvedSignals: number;
+  pendingSignals: number;
+  missingSignals: number;
+  missingReasons: Readonly<Record<string, number>>;
+  unsupportedDirectionSignals: number;
+  sampleSize: number;
+  wins: number;
+  losses: number;
+  neutral: number;
+  expired: number;
+  evidenceState: PersistentEvidenceState;
+  hitRate: number | null;
 }>;
 
 export type SignalPerformanceReadModel = Readonly<{
@@ -92,6 +115,26 @@ export type SignalPerformanceReadModel = Readonly<{
   totalSignals: number;
   resolvedSignals: number;
   unresolvedSignals: number;
+  // Natural samples that carry the data an evaluation needs vs. samples whose
+  // evidence is MISSING. Missing is neither a win, a loss nor a zero sample.
+  evaluableSignals: number;
+  pendingSignals: number;
+  missingSignals: number;
+  missingReasons: Readonly<Record<string, number>>;
+  outcomeCoverage: Readonly<{ withTargetBeforeStop: number; withNetReturn: number; withMfeMae: number }>;
+  /** 27차 — 데이터 근거/독립 표본/통계적 충분성을 분리한 진단(비율 크기로 판정하지 않는다). */
+  ratioAwareSample: RatioAwareSampleStatus;
+  /** 29차 — granularity별로 분리한 표본/근거(그룹을 합친 비율은 만들지 않는다). */
+  granularityIsolatedSample: GranularityIsolationStatus;
+  directionIntegrity: Readonly<{
+    violations: number;
+    byMarket: Readonly<Record<string, Readonly<{
+      directionPolicy: 'LONG_ONLY' | 'LONG_SHORT';
+      observedDirections: readonly string[];
+      unsupportedSignals: number;
+    }>>>;
+  }>;
+  markets: readonly SignalPerformanceMarketBreakdown[];
   wins: number;
   losses: number;
   neutral: number;
@@ -177,6 +220,26 @@ export async function persistSignalOutcome(repository: SignalPerformanceReposito
   return { inserted: true as const, outcome };
 }
 
+const LONG_ONLY_MARKETS: readonly SignalPerformanceMarket[] = ['KR_STOCK', 'US_STOCK', 'CRYPTO_SPOT'];
+const ALL_MARKETS: readonly SignalPerformanceMarket[] = ['KR_STOCK', 'US_STOCK', 'CRYPTO_SPOT', 'CRYPTO_FUTURES'];
+const NEGATIVE_DIRECTIONS: readonly SignalPerformanceDirection[] = ['SELL', 'SHORT'];
+export function directionPolicyOf(market: SignalPerformanceMarket): 'LONG_ONLY' | 'LONG_SHORT' {
+  return market === 'CRYPTO_FUTURES' ? 'LONG_SHORT' : 'LONG_ONLY';
+}
+/** 평가에 필요한 데이터(진입가·손절·목표1·확정 시각) 존재 여부. */
+export function signalEvaluability(snapshot: SignalSnapshot): Readonly<{ evaluable: boolean; reasons: readonly string[] }> {
+  const reasons: string[] = [];
+  if (!finite(snapshot.entryPrice) || snapshot.entryPrice <= 0) reasons.push('ENTRY_PRICE_INVALID');
+  if (snapshot.stopLoss == null) reasons.push('STOP_LOSS_MISSING');
+  else if (!finite(snapshot.stopLoss) || snapshot.stopLoss <= 0) reasons.push('STOP_LOSS_INVALID');
+  if (snapshot.target1 == null) reasons.push('TARGET1_MISSING');
+  else if (!finite(snapshot.target1) || snapshot.target1 <= 0) reasons.push('TARGET1_INVALID');
+  if (!Number.isFinite(Date.parse(snapshot.timestamp))) reasons.push('SIGNAL_TIMESTAMP_INVALID');
+  if (!Number.isFinite(Date.parse(snapshot.dataTimestamp))) reasons.push('DATA_TIMESTAMP_INVALID');
+  return Object.freeze({ evaluable: reasons.length === 0, reasons: Object.freeze(reasons) });
+}
+function countReasons(target: Record<string, number>, reasons: readonly string[]) { for (const reason of reasons) target[reason] = (target[reason] ?? 0) + 1; }
+
 function matches(event: PersistentSignalEvent, query: PerformanceQuery) {
   const i = event.identity; const s = event.snapshot;
   return (!query.market || s.market === query.market) && (!query.symbol || s.symbol === query.symbol)
@@ -208,9 +271,75 @@ export async function buildSignalPerformanceReadModel(repository: SignalPerforma
   const winReturns = netReturns.filter((x) => x > 0); const lossReturns = netReturns.filter((x) => x < 0); const grossProfit = winReturns.reduce((a, b) => a + b, 0); const grossLoss = Math.abs(lossReturns.reduce((a, b) => a + b, 0));
   const tpKnown = outcomes.filter((x) => x.targetBeforeStop != null); const mfe = outcomes.map((x) => x.mfePercent).filter((x): x is number => x != null); const mae = outcomes.map((x) => x.maePercent).filter((x): x is number => x != null);
   const resolvedIds = new Set(outcomes.map((x) => x.signalId));
+  const evaluated = signals.map((event) => ({ event, ...signalEvaluability(event.snapshot) }));
+  const missingReasons: Record<string, number> = {};
+  for (const row of evaluated) if (!row.evaluable) countReasons(missingReasons, row.reasons);
+  const evaluableSignals = evaluated.filter((row) => row.evaluable).length;
+  const missingSignals = signals.length - evaluableSignals;
+  const pendingSignals = evaluated.filter((row) => row.evaluable && !resolvedIds.has(row.event.signalId)).length;
+  const markets = ALL_MARKETS.map((market) => {
+    const marketRows = evaluated.filter((row) => row.event.snapshot.market === market);
+    const marketIds = new Set(marketRows.map((row) => row.event.signalId));
+    const marketOutcomes = outcomes.filter((row) => marketIds.has(row.signalId));
+    const marketMissingReasons: Record<string, number> = {};
+    for (const row of marketRows) if (!row.evaluable) countReasons(marketMissingReasons, row.reasons);
+    const marketEvaluable = marketRows.filter((row) => row.evaluable);
+    const marketResolved = new Set(marketOutcomes.map((row) => row.signalId));
+    const policy = directionPolicyOf(market);
+    const unsupported = policy === 'LONG_ONLY'
+      ? marketRows.filter((row) => NEGATIVE_DIRECTIONS.includes(row.event.snapshot.direction)).length
+      : 0;
+    const marketWins = marketOutcomes.filter((x) => x.outcome === 'WIN').length;
+    const marketLosses = marketOutcomes.filter((x) => x.outcome === 'LOSS').length;
+    const marketDecisive = marketWins + marketLosses;
+    const marketReady = marketOutcomes.length >= minimum;
+    return Object.freeze({
+      market, directionPolicy: policy,
+      naturalSignals: marketRows.length,
+      evaluableSignals: marketEvaluable.length,
+      resolvedSignals: marketResolved.size,
+      pendingSignals: marketEvaluable.filter((row) => !marketResolved.has(row.event.signalId)).length,
+      missingSignals: marketRows.length - marketEvaluable.length,
+      missingReasons: Object.freeze(marketMissingReasons),
+      unsupportedDirectionSignals: unsupported,
+      sampleSize: marketOutcomes.length,
+      wins: marketWins, losses: marketLosses,
+      neutral: marketOutcomes.filter((x) => x.outcome === 'NEUTRAL').length,
+      expired: marketOutcomes.filter((x) => x.outcome === 'EXPIRED').length,
+      evidenceState: marketReady ? 'EVIDENCED' as const : marketOutcomes.length ? 'PARTIAL' as const : 'INSUFFICIENT_SAMPLE' as const,
+      hitRate: marketReady && marketDecisive ? round(marketWins / marketDecisive * 100) : null,
+    });
+  });
+  const directionByMarket: Record<string, { directionPolicy: 'LONG_ONLY' | 'LONG_SHORT'; observedDirections: string[]; unsupportedSignals: number }> = {};
+  for (const breakdown of markets) {
+    const observed = [...new Set(evaluated.filter((row) => row.event.snapshot.market === breakdown.market).map((row) => row.event.snapshot.direction))];
+    directionByMarket[breakdown.market] = { directionPolicy: breakdown.directionPolicy, observedDirections: observed, unsupportedSignals: breakdown.unsupportedDirectionSignals };
+  }
+  const directionViolations = Object.values(directionByMarket).reduce((sum, row) => sum + row.unsupportedSignals, 0);
+  const ratioAwareSample = classifyRatioAwareSample({
+    outcomes: outcomes.map((row) => ({ signalId: row.signalId })),
+    evidenceBySignalId: query.ratioEvidence,
+    minimumSampleSize: minimum,
+  });
+  // 29차 — 같은 signalId가 여러 granularity에 있어도 각 그룹에서 중복 계수하지 않는다.
+  const granularityIsolatedSample = classifyGranularityIsolatedSample({
+    outcomes: outcomes.map((row) => ({ signalId: row.signalId })),
+    evidenceBySignalId: query.ratioEvidence,
+    minimumSampleSize: minimum,
+  });
   return Object.freeze({
     source: query.source, evidenceState: ready ? 'EVIDENCED' : outcomes.length ? 'PARTIAL' : 'INSUFFICIENT_SAMPLE', minimumSampleSize: minimum,
     totalSignals: signals.length, resolvedSignals: resolvedIds.size, unresolvedSignals: signals.length - resolvedIds.size,
+    evaluableSignals, pendingSignals, missingSignals, missingReasons: Object.freeze(missingReasons),
+    outcomeCoverage: Object.freeze({
+      withTargetBeforeStop: outcomes.filter((x) => x.targetBeforeStop != null).length,
+      withNetReturn: outcomes.filter((x) => x.netReturnPercent != null).length,
+      withMfeMae: outcomes.filter((x) => x.mfePercent != null && x.maePercent != null).length,
+    }),
+    ratioAwareSample,
+    granularityIsolatedSample,
+    directionIntegrity: Object.freeze({ violations: directionViolations, byMarket: Object.freeze(directionByMarket) }),
+    markets: Object.freeze(markets),
     wins, losses, neutral, expired, sampleSize: outcomes.length,
     hitRate: display(decisive ? round(wins / decisive * 100) : null), hitRateWilson95: display(wilson(wins, decisive)),
     tpBeforeSlRate: display(tpKnown.length ? round(tpKnown.filter((x) => x.targetBeforeStop).length / tpKnown.length * 100) : null),

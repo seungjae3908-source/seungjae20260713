@@ -535,7 +535,7 @@ router.post('/crypto/futures/auto/plan', requireMember, async (req, res) => {
       return res.status(400).json({ ok: false, message: '비트겟 선물은 격리 마진만 허용됩니다.' });
     }
     if (!Number.isInteger(requestedLeverage) || requestedLeverage < 2 || requestedLeverage > 7) {
-      return res.status(400).json({ ok: false, message: '레버리지는 2~7배 정수만 허용됩니다.' });
+      return res.status(400).json({ ok: false, message: '레버리지는 2~10배 정수만 허용됩니다.' });
     }
     if (!(marginAmountUSDT > 0)) {
       return res.status(400).json({ ok: false, message: '1회 증거금(USDT)을 입력하세요.' });
@@ -850,8 +850,8 @@ router.post('/crypto/futures/auto/configure-plan', requireMember, async (req, re
     if (marginMode !== 'isolated') {
       return res.status(400).json({ ok: false, message: '비트겟 선물은 격리 마진만 허용됩니다.' });
     }
-    if (!Number.isInteger(leverage) || leverage < 2 || leverage > 7) {
-      return res.status(400).json({ ok: false, message: '레버리지는 2~7배 정수만 허용됩니다.' });
+    if (!Number.isInteger(leverage) || leverage < 2 || leverage > 10) {
+      return res.status(400).json({ ok: false, message: '레버리지는 2~10배 정수만 허용됩니다.' });
     }
     const positions = await allPositions();
     if (positions.length) {
@@ -885,7 +885,7 @@ router.post('/crypto/futures/auto/configure', requireMember, async (req, res) =>
     plan = consumeApproval(req, 'CONFIGURE') as ConfigurePlan;
     const config = await contractConfig(plan.symbol);
     const serverMaxLeverage = clamp(Math.floor(finiteNumber(process.env.CRYPTO_AUTO_TRADE_MAX_LEVERAGE, 7)), 2, 7);
-    if (!Number.isInteger(plan.leverage) || plan.leverage < 2 || plan.leverage > 7
+    if (!Number.isInteger(plan.leverage) || plan.leverage < 2 || plan.leverage > 10
       || plan.leverage < config.minLever || plan.leverage > config.maxLever || plan.leverage > serverMaxLeverage) {
       throw new Error(`요청 레버리지 ${plan.leverage}배를 그대로 적용할 수 없습니다.`);
     }

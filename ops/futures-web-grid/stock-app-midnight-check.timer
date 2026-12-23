@@ -1,0 +1,13 @@
+[Unit]
+Description=Run futures-web-grid midnight resume check after KST 00:00
+
+[Timer]
+OnCalendar=*-*-* 00:05:00
+OnCalendar=*-*-* 00:20:00
+OnCalendar=*-*-* 00:40:00
+AccuracySec=5s
+Persistent=true
+Unit=stock-app-midnight-check.service
+
+[Install]
+WantedBy=timers.target

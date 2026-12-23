@@ -2,11 +2,12 @@ import type { TradingRepository } from './trade-automation.repository';
 import { readBoundedTradingProviderJson } from './trading-provider-response.service';
 import { kiwoomRecoveryOrderIdentityValid, kiwoomReadonlyRecoverySnapshot, readCompleteKiwoomOrderRows,
   kiwoomReadonlyRecoveryRequestValid } from './kiwoom-readonly-order-recovery.service';
-import { TradeAutomationService, liveCapabilityDecision } from './trade-automation.service';
+import { TradeAutomationService, liveCapabilityDecision, subtractQuantity } from './trade-automation.service';
 import { decryptTradingCredentials } from './trade-credential-vault.service';
 import { isTransientTradingProviderError, tradingProviderHttpErrorCode, tradingProviderNetworkErrorCode, tradingProviderTimeoutCode } from './trade-provider-http-error.service';
 import {
   prepareBitgetOrderQuery,
+  prepareBitgetOrderQueryById,
   prepareKiwoomDomesticOrderHistory,
   prepareKiwoomToken,
   prepareKiwoomUnfilled,
@@ -26,6 +27,7 @@ import type {
   TradingExchangeOrderSnapshot,
   TradingFill,
   TradingOrder,
+  TradingOrderState,
   TradingPlan,
 } from './trade-automation.types';
 
@@ -39,6 +41,27 @@ const BASE_URLS = {
 };
 
 const QUANTITY_EPSILON = 1e-12;
+
+// 거래소 조회가 "설정/권한" 때문에 막힌 경우를 나타내는 차단 코드.
+// 이런 코드는 운영자가 env/정책을 되돌리면 즉시 정상화될 수 있으므로
+// 영구 수동 검토로 고정하지 않고 제한 재시도를 예약한다.
+const CONFIG_RECOVERABLE_RECOVERY_BLOCKS = new Set<string>([
+  'SPOT_LIVE_EXECUTION_AUTHORITY_MISMATCH',
+  'FUTURES_LIVE_EXECUTION_AUTHORITY_MISMATCH',
+  'SPOT_LIVE_PROVIDER_GATE_OFF',
+  'LIVE_TRADING_OFF',
+  'ORDER_EXECUTION_ENABLED_OFF',
+  'LIVE_TRADING_ACTIVATION_APPROVED_OFF',
+  'SPOT_LIVE_LIMITED_ACTIVATION_APPROVED_OFF',
+  'REAL_ORDER_ENABLED_OFF',
+  'PRIVATE_TRADING_API_ALLOWED_OFF',
+]);
+
+function configRecoverableRecoveryBlock(code: string): boolean {
+  return CONFIG_RECOVERABLE_RECOVERY_BLOCKS.has(code)
+    || code.startsWith('SPOT_LIVE_CAPABILITY_MISSING_')
+    || code.startsWith('FUTURES_LIVE_CAPABILITY_MISSING_');
+}
 
 function isRecord(value: unknown): value is ExchangePayload {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -183,7 +206,7 @@ function bitgetSnapshot(payload: ExchangePayload, plan: TradingPlan, order: Trad
   const providerStatusCode = String(row.status ?? row.state ?? '').toLowerCase();
   const requestedQuantity = finiteNumber(row.size ?? row.quantity ?? row.qty) ?? order.requestedQuantity;
   const filledQuantity = knownFilledQuantity(row.baseVolume ?? row.filledQty ?? row.filledQuantity ?? row.accBaseVolume, 'BITGET');
-  const remainingQuantity = requestedQuantity === null ? null : Math.max(0, requestedQuantity - filledQuantity);
+  const remainingQuantity = requestedQuantity === null ? null : subtractQuantity(requestedQuantity, filledQuantity);
   const state = stateFromBitget(providerStatusCode, filledQuantity);
   if (!state) throw new Error('BITGET_ORDER_STATUS_UNKNOWN');
   const updatedAt = timestamp(row.uTime ?? row.updatedTime ?? row.updated_at);
@@ -206,6 +229,22 @@ function bitgetSnapshot(payload: ExchangePayload, plan: TradingPlan, order: Trad
   };
 }
 
+function bitgetSnapshotByOrderId(
+  payload: ExchangePayload, plan: TradingPlan, order: TradingOrder,
+): TradingExchangeOrderSnapshot {
+  const code = text(payload.code);
+  if (!code || !/^\d{5}$/u.test(code)) throw new Error('BITGET_INVALID_RESPONSE');
+  if (code !== '00000') throw new Error(`BITGET_${code}`);
+  const candidate = payload.data;
+  if (!isRecord(candidate)) throw new Error('BITGET_INVALID_RESPONSE');
+  const providerOrderId = text(candidate.orderId ?? candidate.order_id);
+  if (!providerOrderId) throw new Error('BITGET_ORDER_IDENTITY_MISMATCH');
+  if (order.exchangeOrderId && providerOrderId !== order.exchangeOrderId) {
+    throw new Error('BITGET_ORDER_IDENTITY_MISMATCH');
+  }
+  return bitgetSnapshot(payload, plan, { ...order, clientOrderId: text(candidate.clientOid) ?? order.clientOrderId });
+}
+
 function upbitSnapshot(payload: ExchangePayload, plan: TradingPlan, order: TradingOrder): TradingExchangeOrderSnapshot {
   const row = upbitData(payload, order.clientOrderId);
   const expectedMarket = `KRW-${plan.symbol.toUpperCase().replace(/^KRW-/, '')}`;
@@ -223,7 +262,7 @@ function upbitSnapshot(payload: ExchangePayload, plan: TradingPlan, order: Tradi
   const requestedQuantity = quoteSized ? null : finiteNumber(row.volume) ?? order.requestedQuantity;
   const filledQuantity = knownFilledQuantity(row.executed_volume, 'UPBIT');
   const remainingQuantity = finiteNumber(row.remaining_volume)
-    ?? (requestedQuantity === null ? null : Math.max(0, requestedQuantity - filledQuantity));
+    ?? (requestedQuantity === null ? null : subtractQuantity(requestedQuantity, filledQuantity));
   const state = stateFromUpbit(providerStatusCode, filledQuantity);
   if (!state) throw new Error('UPBIT_ORDER_STATUS_UNKNOWN');
   const rawFills = Array.isArray(row.trades) ? row.trades.filter(isRecord) : [];
@@ -251,6 +290,82 @@ function upbitSnapshot(payload: ExchangePayload, plan: TradingPlan, order: Tradi
   };
 }
 
+
+/**
+ * Pure decision for an Upbit quote-sized (ord_type=price) buy that the provider
+ * executed beyond the approved KRW amount. Returns the exact provider terminal
+ * state plus the ledger patch, or a non-terminal code so the caller keeps the
+ * order in manual review. It never pretends the violation did not happen.
+ */
+export function upbitContractViolationSnapshot(
+  payload: ExchangePayload, plan: TradingPlan, order: TradingOrder,
+): { state: TradingOrderState; patch: TradingOrder; metadata: Record<string, unknown> }
+  | { state: null; errorCode: string } {
+  const row = upbitData(payload, order.clientOrderId);
+  const expectedMarket = `KRW-${plan.symbol.toUpperCase().replace(/^KRW-/, '')}`;
+  if (text(row.market)?.toUpperCase() !== expectedMarket) {
+    return { state: null, errorCode: 'UPBIT_ORDER_IDENTITY_MISMATCH' };
+  }
+  if (row.ord_type !== 'price') {
+    return { state: null, errorCode: 'UPBIT_QUOTE_ORDER_CONTRACT_MISMATCH' };
+  }
+  const providerStatusCode = String(row.state ?? '').toLowerCase();
+  const filledQuantity = knownFilledQuantity(row.executed_volume, 'UPBIT');
+  const state = stateFromUpbit(providerStatusCode, filledQuantity);
+  if (!state) return { state: null, errorCode: 'UPBIT_ORDER_STATUS_UNKNOWN' };
+  if (state === 'ACCEPTED' || state === 'PARTIALLY_FILLED') {
+    return { state: null, errorCode: 'UPBIT_QUOTE_ORDER_CONTRACT_MISMATCH' };
+  }
+  const rawFills = Array.isArray(row.trades) ? row.trades.filter(isRecord) : [];
+  const createdAt = timestamp(row.created_at);
+  const fills = rawFills
+    .map((fill, index) => fillFromRow(fill, `upbit-${order.id}-${index}`, createdAt))
+    .filter((fill): fill is TradingFill => fill !== null);
+  const weightedValue = fills.reduce((sum, fill) => sum + fill.price * fill.quantity, 0);
+  const weightedQuantity = fills.reduce((sum, fill) => sum + fill.quantity, 0);
+  const now = new Date().toISOString();
+  const patch: TradingOrder = {
+    ...order,
+    exchangeOrderId: text(row.uuid) ?? order.exchangeOrderId,
+    requestedQuantity: null,
+    filledQuantity,
+    remainingQuantity: finiteNumber(row.remaining_volume) ?? 0,
+    averageFillPrice: weightedQuantity > 0 && quantitiesMatch(weightedQuantity, filledQuantity)
+      ? weightedValue / weightedQuantity : null,
+    fills,
+    feeAmount: finiteNumber(row.paid_fee) ?? order.feeAmount ?? null,
+    feeCurrency: 'KRW',
+    exchangeCreatedAt: createdAt,
+    exchangeUpdatedAt: fills.length > 0 ? fills[fills.length - 1].filledAt : createdAt,
+    cancelable: false,
+    providerStatusCode,
+    retryCount: 0,
+    nextRetryAt: null,
+    lastReconciledAt: now,
+    // Deliberately preserved: this order violated the approved amount contract.
+    lastErrorCode: 'UPBIT_QUOTE_ORDER_CONTRACT_MISMATCH',
+    manualReviewRequired: true,
+    updatedAt: now,
+  };
+  return {
+    state,
+    patch,
+    metadata: {
+      exchangeOrderId: patch.exchangeOrderId,
+      filledQuantity,
+      averageFillPrice: patch.averageFillPrice,
+      feeAmount: patch.feeAmount ?? undefined,
+      providerStatusCode,
+      errorCode: 'UPBIT_QUOTE_ORDER_CONTRACT_MISMATCH',
+      manualReviewRequired: true,
+      approvedQuoteAmount: finiteNumber(plan.quoteAmount),
+      providerQuoteAmount: finiteNumber(row.price),
+      contractViolationAdjudicated: true,
+      orderResubmitted: false,
+      recoveryRequired: false,
+    },
+  };
+}
 
 function tossData(payload: ExchangePayload) {
   if (payload.error) throw new Error('TOSS_ORDER_LOOKUP_FAILED');
@@ -290,7 +405,7 @@ function tossSnapshot(payload: ExchangePayload, plan: TradingPlan, order: Tradin
   const requestedQuantity = finiteNumber(row.quantity) ?? order.requestedQuantity;
   const filledQuantity = knownFilledQuantity(execution.filledQuantity ?? row.filledQuantity ?? row.executedQuantity, 'TOSS');
   const remainingQuantity = finiteNumber(row.remainingQuantity)
-    ?? (requestedQuantity === null ? null : Math.max(0, requestedQuantity - filledQuantity));
+    ?? (requestedQuantity === null ? null : subtractQuantity(requestedQuantity, filledQuantity));
   const providerStatusCode = String(row.status ?? row.orderStatus ?? row.state ?? '').toLowerCase();
   const state = stateFromToss(providerStatusCode, filledQuantity);
   if (!state) throw new Error('TOSS_ORDER_STATUS_UNKNOWN');
@@ -442,10 +557,31 @@ export class TradeOrderRecoveryService {
     this.automation = new TradeAutomationService(repository);
   }
 
-  async reconcile(userId: string, plan: TradingPlan, order: TradingOrder) {
+  /**
+   * operatorAdjudication: 운영자가 명시적으로 재판정을 요청한 경우에만 manualReviewRequired
+   * 플래그를 넘겨 읽기 전용 거래소 조회를 다시 수행한다. 이 경로가 없으면 설정/권한 문제로
+   * 한 번 manual 이 붙은 주문은(예: 12/09 SPOT_LIVE_EXECUTION_AUTHORITY_MISMATCH) 영원히
+   * 원장에 남아 24시간 운용 중 계획이 SUBMITTED 로 고착된다. 조회는 GET 전용이며
+   * 어떤 주문/취소도 전송하지 않는다(assertReadonlyOrderRecoveryRequest 강제).
+   */
+  async reconcile(
+    userId: string,
+    plan: TradingPlan,
+    order: TradingOrder,
+    options: { operatorAdjudication?: boolean } = {},
+  ) {
     if (order.userId !== userId || plan.userId !== userId || order.planId !== plan.id) throw new Error('USER_SCOPE_MISMATCH');
     if (order.state !== 'RECOVERY_REQUIRED') return order;
-    if (order.manualReviewRequired) return order;
+    // An adjudication for an already-flagged quote-amount contract violation may
+    // run exactly once (the order leaves RECOVERY_REQUIRED afterwards), but it
+    // must not be hammered when the provider order is still live.
+    const contractAdjudication = order.manualReviewRequired
+      && plan.exchange === 'upbit' && order.retryCount < 3
+      && order.lastErrorCode === 'UPBIT_QUOTE_ORDER_CONTRACT_MISMATCH';
+    const operatorOverride = options.operatorAdjudication === true
+      && order.manualReviewRequired === true
+      && order.lastErrorCode !== 'UPBIT_QUOTE_ORDER_CONTRACT_MISMATCH';
+    if (order.manualReviewRequired && !contractAdjudication && !operatorOverride) return order;
     if (order.nextRetryAt && Date.parse(order.nextRetryAt) > Date.now()) return order;
 
     const connection = await this.repository.getConnection(userId, plan.exchange);
@@ -460,11 +596,10 @@ export class TradeOrderRecoveryService {
     }
     const readCapability = liveCapabilityDecision(plan.exchange, 'OPEN_ORDER_READ');
     if (!readCapability.allowed) {
-      return this.pending(
-        order,
-        readCapability.blockCodes[0] ?? 'SPOT_LIVE_OPEN_ORDER_READ_CAPABILITY_BLOCKED',
-        true,
-      );
+      const blockCode = readCapability.blockCodes[0] ?? 'SPOT_LIVE_OPEN_ORDER_READ_CAPABILITY_BLOCKED';
+      // 설정/권한(env) 때문에 막힌 조회는 복구 가능성이 있으므로 재시도 예약,
+      // 그 외(공급자 미지원·하드 거부)는 즉시 수동 검토로 남긴다.
+      return this.pending(order, blockCode, !configRecoverableRecoveryBlock(blockCode));
     }
     if (plan.exchange === 'kiwoom' && !kiwoomRecoveryOrderIdentityValid(plan, order)) {
       return this.pending(
@@ -479,15 +614,36 @@ export class TradeOrderRecoveryService {
       let snapshot: TradingExchangeOrderSnapshot;
 
       if (plan.exchange === 'bitget') {
-        snapshot = bitgetSnapshot(await sendRecoveryRequest(
-          BASE_URLS.bitget,
-          prepareBitgetOrderQuery(credentials as BitgetCredentials, plan.symbol, order.clientOrderId),
-        ), plan, order);
+        try {
+          snapshot = bitgetSnapshot(await sendRecoveryRequest(
+            BASE_URLS.bitget,
+            prepareBitgetOrderQuery(credentials as BitgetCredentials, plan.symbol, order.clientOrderId),
+          ), plan, order);
+        } catch (lookupError) {
+          // clientOid 조회 실패(40109 등) → provider orderId 로 재조회.
+          if (!order.exchangeOrderId || !/^[1-9]\d{0,39}$/u.test(order.exchangeOrderId)) throw lookupError;
+          snapshot = bitgetSnapshotByOrderId(await sendRecoveryRequest(
+            BASE_URLS.bitget,
+            prepareBitgetOrderQueryById(credentials as BitgetCredentials, plan.symbol, order.exchangeOrderId),
+          ), plan, order);
+        }
       } else if (plan.exchange === 'upbit') {
-        snapshot = upbitSnapshot(await sendRecoveryRequest(
+        const upbitPayload = await sendRecoveryRequest(
           BASE_URLS.upbit,
           prepareUpbitOrderQuery(credentials as UpbitCredentials, order.clientOrderId),
-        ), plan, order);
+        );
+        try {
+          snapshot = upbitSnapshot(upbitPayload, plan, order);
+        } catch (contractError) {
+          // A quote-sized (ord_type=price) order that the provider filled for
+          // more KRW than the plan approved can never satisfy the contract.
+          // It is still a real terminal order at the exchange, so the ledger
+          // must record it instead of retrying forever — but the manual review
+          // flag stays set and the violation code is preserved.
+          if (!(contractError instanceof Error)
+            || contractError.message !== 'UPBIT_QUOTE_ORDER_CONTRACT_MISMATCH') throw contractError;
+          return await this.adjudicateQuoteContractViolation(order, plan, upbitPayload);
+        }
       } else if (plan.exchange === 'toss') {
         const tossCredentials = credentials as TossCredentials;
         const tokenPayload = await sendRecoveryRequest(BASE_URLS.toss, prepareTossToken(tossCredentials));
@@ -572,6 +728,34 @@ export class TradeOrderRecoveryService {
     });
   }
 
+  /**
+   * Terminal adjudication of an Upbit quote-sized buy whose provider amount
+   * exceeded the approved KRW amount. The provider is the source of truth for
+   * what happened, so the fills are recorded exactly as executed, while the
+   * contract violation is preserved as the order's error code and the order
+   * stays flagged for manual review. Nothing is retried and nothing is hidden.
+   */
+  private async adjudicateQuoteContractViolation(
+    order: TradingOrder, plan: TradingPlan, payload: ExchangePayload,
+  ) {
+    const decision = upbitContractViolationSnapshot(payload, plan, order);
+    if (decision.state === null) return this.pending(order, decision.errorCode, true);
+    const next = decision.patch;
+    const fields: (keyof TradingOrder)[] = ['exchangeOrderId', 'requestedQuantity', 'filledQuantity',
+      'remainingQuantity', 'averageFillPrice', 'fills', 'feeAmount', 'feeCurrency', 'exchangeCreatedAt',
+      'exchangeUpdatedAt', 'cancelable', 'providerStatusCode', 'retryCount', 'nextRetryAt',
+      'lastReconciledAt', 'lastErrorCode', 'manualReviewRequired', 'updatedAt'];
+    for (const field of fields) {
+      if (next[field] !== undefined) (order as unknown as Record<string, unknown>)[field] = next[field];
+    }
+    return this.automation.transition(
+      order,
+      decision.state,
+      'EXCHANGE_ORDER_CONTRACT_VIOLATION_ADJUDICATED',
+      decision.metadata,
+    );
+  }
+
   private async pending(order: TradingOrder, errorCode: string, manualReviewRequired: boolean) {
     const now = new Date();
     const retryCount = order.retryCount + 1;
@@ -594,6 +778,10 @@ export class TradeOrderRecoveryService {
         manualReviewRequired: requiresReview,
         cancellationIntent: Boolean(order.cancelRequestClaimId || order.cancelRequestedAt),
         submissionOutcome: 'unknown',
+        // 설정/권한 때문에 조회 자체가 막힌 경우까지 전역 긴급정지를 걸면
+        // 아무도 누르지 않는 한 자동매매가 영구히 멈춘다(24시간 운용 불가).
+        // 실제 주문 결과를 확인하려다 실패한 경우에만 전역 정지 대상으로 둔다.
+        orderSubmissionAttempted: !configRecoverableRecoveryBlock(errorCode),
         recoveryRequired: true,
         orderResubmitted: false,
       },

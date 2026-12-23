@@ -1,0 +1,60 @@
+{
+  "round": 32,
+  "task": "P2-UI-API-WIRING-AUDIT",
+  "generatedAtIso": "2026-12-04T09:10:00.000Z",
+  "attempts": [
+    {
+      "n": 1,
+      "round": 31,
+      "method": "정적 리터럴 추출",
+      "result": "오탐(/api/health unmatched)",
+      "reliable": false
+    },
+    {
+      "n": 2,
+      "round": 32,
+      "method": "런타임 express router stack 열거 + 등록 코드 정적 해석",
+      "result": "부분 성공",
+      "reliable": "PARTIAL"
+    }
+  ],
+  "runtimeEnumeration": {
+    "routesCollected": 234,
+    "sanity": {
+      "apiHealthz": true,
+      "apiRoot": true,
+      "authProfile": true,
+      "deviceTrustStatus": true,
+      "tradeAutomationStatus": false
+    },
+    "whyTradeAutomationStatusFalse": "Express 5 router layer 는 마운트 prefix 를 보관하지 않는다(layer.path/layer.regexp 없음). prefix 없이 조립하면 /status 같은 상대 경로만 남는다."
+  },
+  "staticRegistrationParse": {
+    "composedRoutes": 190,
+    "recovers": [
+      "/api/healthz",
+      "/api/trade-automation/status"
+    ],
+    "misses": [
+      "/api/research/overview",
+      "/api/research/video/evidence (동적 마운트)"
+    ],
+    "verdict": "단독 증거로 부족"
+  },
+  "liveProbe": {
+    "results": {
+      "/api/healthz": "200",
+      "/api/definitely-not-a-route-xyz": "401 LOGIN_REQUIRED",
+      "/api/trade-automation/status": "401",
+      "/api/research/overview": "401"
+    },
+    "conclusion": "인증 미들웨어가 라우팅보다 먼저 401을 반환해 존재/부재를 구분할 수 없다 → 인증 세션 없이는 BLOCKED"
+  },
+  "deliverable": {
+    "guardTest": "api-server/src/routes/route-inventory.test.ts (4/4 PASS)",
+    "purpose": "라우트 조용한 소실 방지, prefix 추정 금지 명시"
+  },
+  "defectClaims": [],
+  "verdict": "PARTIAL — prefix 기반 완전 대조는 인증 세션(P1-AUTHENTICATED-READONLY-PROBE) 또는 라우터 계측 없이는 불가. unmatched 목록은 결함으로 주장하지 않는다.",
+  "nextApproach": "인증 세션이 확보되면 실제 GET probe로 200/401/403/404를 구분해 경로 존재를 확정한다. 그 전까지 라우트 인벤토리 가드로 소실만 감시한다."
+}

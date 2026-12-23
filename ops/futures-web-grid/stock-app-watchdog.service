@@ -1,0 +1,10 @@
+[Unit]
+Description=24/7 stock-app & futures-web-grid watchdog (health + tick + error log monitor)
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/node /root/seungjae20260713/ops/futures-web-grid/watchdog.mjs
+TimeoutStartSec=90
+StandardOutput=append:/var/lib/stock-app-watchdog/stdout.log
+StandardError=append:/var/lib/stock-app-watchdog/stderr.log

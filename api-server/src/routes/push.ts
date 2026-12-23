@@ -8,6 +8,7 @@ import {
   isVapidReady,
   runPriceAlertMonitorOnce,
 } from '../services/notification.service';
+import { mergePushEnabledTypes } from '../services/notification-types-merge';
 
 const router: IRouter = Router();
 
@@ -35,11 +36,30 @@ router.get('/notifications/preferences', async (req: AuthenticatedRequest, res) 
 });
 
 router.put('/notifications/preferences', async (req: AuthenticatedRequest, res) => {
-  const enabledTypes = Array.isArray(req.body?.enabledTypes)
+  const requestedTypes = Array.isArray(req.body?.enabledTypes)
     ? [...new Set<string>((req.body.enabledTypes as unknown[]).map(String))].filter(
         (item: string) => DEFAULT_NOTIFICATION_TYPES.includes(item as any),
       )
     : [...DEFAULT_NOTIFICATION_TYPES];
+
+  // V(D6): enabled_types 배열에는 푸시 타입 외에 텔레그램 설정(마커+이벤트 키)이 함께 저장된다.
+  // 기존 행을 먼저 읽어 푸시 UI 가 관리하지 않는 항목을 승계하지 않으면 사용자가 끈 알림이 되살아난다.
+  const existing = await db(req)
+    .from('notification_preferences')
+    .select('enabled_types')
+    .eq('member_id', req.member!.id)
+    .maybeSingle();
+
+  if (existing.error) {
+    console.error('notification preferences read-before-write error:', existing.error);
+    return res.status(500).json({ error: 'NOTIFICATION_PREFERENCES_READ_FAILED' });
+  }
+
+  const enabledTypes = mergePushEnabledTypes({
+    incoming: requestedTypes,
+    existing: (existing.data as { enabled_types?: unknown } | null)?.enabled_types,
+    defaultTypes: DEFAULT_NOTIFICATION_TYPES,
+  });
 
   const changes = {
     member_id: req.member!.id,
@@ -257,23 +277,70 @@ router.post(
       push_enabled: req.body?.pushEnabled !== false,
       expires_at: req.body?.expiresAt || null,
       enabled: true,
+      // 운영 스키마의 NOT NULL 레거시 컬럼(condition_type/target_value)을 함께 채운다.
+      // 누락 시 23502 not-null violation 으로 모든 알림 저장이 500 이 된다(ROUND 92 실측).
+      condition_type: direction === 'above' ? 'price_above' : 'price_below',
+      target_value: targetPrice,
       updated_at: new Date().toISOString(),
     };
 
-    const { data, error } = await db(req)
+    // 운영 DB 의 price_alerts 에는 코드가 가정한 ON CONFLICT 대상 유니크 제약이
+    // 없을 수 있다(스키마 이력 차이). 그 경우 upsert 는 42P10 으로 500 을 낸다.
+    // 그래서 제약에 의존하지 않는 select → update/insert 로 저장한다(동작 동일, 실패 원인 노출).
+    const match = {
+      member_id: req.member!.id,
+      asset_type: assetType,
+      market: row.market,
+      symbol,
+      direction,
+      target_price: targetPrice,
+    };
+    const existing = await db(req)
       .from('price_alerts')
-      .upsert(row, {
-        onConflict:
-          'member_id,asset_type,market,symbol,direction,target_price',
-      })
-      .select('*')
-      .single();
+      .select('id')
+      .match(match)
+      .limit(1)
+      .maybeSingle();
 
-    if (error) {
-      return res.status(500).json({ error: 'PRICE_ALERT_SAVE_FAILED' });
+    if (existing.error) {
+      console.error('price alert lookup error:', existing.error);
+      return res.status(500).json({
+        error: 'PRICE_ALERT_SAVE_FAILED',
+        cause: 'LOOKUP_FAILED',
+      });
     }
 
-    return res.json({ alert: data });
+    const write = existing.data?.id
+      ? await db(req)
+          .from('price_alerts')
+          .update({
+            repeat_enabled: row.repeat_enabled,
+            app_enabled: row.app_enabled,
+            push_enabled: row.push_enabled,
+            expires_at: row.expires_at,
+            enabled: true,
+            updated_at: row.updated_at,
+          })
+          .eq('id', existing.data.id)
+          .eq('member_id', req.member!.id)
+          .select('*')
+          .single()
+      : await db(req)
+          .from('price_alerts')
+          .insert(row)
+          .select('*')
+          .single();
+
+    if (write.error) {
+      console.error('price alert save error:', write.error);
+      return res.status(500).json({
+        error: 'PRICE_ALERT_SAVE_FAILED',
+        cause: existing.data?.id ? 'UPDATE_FAILED' : 'INSERT_FAILED',
+        code: String((write.error as { code?: string }).code ?? '').slice(0, 8),
+      });
+    }
+
+    return res.json({ alert: write.data });
   },
 );
 

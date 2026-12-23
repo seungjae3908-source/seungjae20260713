@@ -56,10 +56,7 @@ function parseYoutubeDuration(value) {
   if (typeof value !== 'string') return null;
   const match = /^P(?:([0-9]+)D)?(?:T(?:([0-9]+)H)?(?:([0-9]+)M)?(?:([0-9]+)S)?)?$/u.exec(value);
   if (!match) return null;
-  const seconds = ((Number(match[1] ?? 0) * 24 + Number(match[2] ?? 0)) * 60 + Number(match[3] ?? 0)) * 60 + Number(match[4] ?? 0);
-  // 생방송·예정 영상(P0D)은 길이 0으로 온다. 0을 그대로 넘기면
-  // VIDEO_DURATION_INVALID 로 조회 전체가 BLOCKED 되므로 '길이 미상'(null)으로 둔다.
-  return seconds > 0 ? seconds : null;
+  return ((Number(match[1] ?? 0) * 24 + Number(match[2] ?? 0)) * 60 + Number(match[3] ?? 0)) * 60 + Number(match[4] ?? 0);
 }
 
 async function responseJson(response) {
@@ -106,6 +103,7 @@ export function createYoutubeDiscoveryClientV2({ apiKey = null, fetchImpl = glob
       const records = [];
       let pageToken = null;
       let pagesUsed = 0;
+      let skippedDurationZero = 0;
       for (let page = 0; page < requestedPages && records.length < maxVideosPerResearchBatch; page += 1) {
         const searchUrl = new URL(YOUTUBE_SEARCH_ENDPOINT);
         searchUrl.searchParams.set('part', 'snippet');
@@ -149,16 +147,15 @@ export function createYoutubeDiscoveryClientV2({ apiKey = null, fetchImpl = glob
           const videoId = searchItem?.id?.videoId;
           const detail = byId.get(videoId);
           if (!videoId || !detail?.snippet) continue;
-          // 진행 중·예약 생방송은 전략 연구 대상이 아니고 길이도 없다.
-          const liveBroadcast = detail?.snippet?.liveBroadcastContent ?? 'none';
-          if (liveBroadcast != null && liveBroadcast !== 'none') continue;
           const snippet = detail.snippet;
           const captionsKnownPresent = detail?.contentDetails?.caption === 'true';
+          const durationSec = parseYoutubeDuration(detail?.contentDetails?.duration);
+          if (durationSec === 0) { skippedDurationZero += 1; continue; }
           const source = createResearchVideoSourceV1({
             provider:'YOUTUBE',sourceType:'YOUTUBE_VIDEO',canonicalUrl:`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`,videoId,
             title:snippet.title ?? searchItem?.snippet?.title ?? 'Untitled video',channelOrPublisher:snippet.channelTitle ?? searchItem?.snippet?.channelTitle ?? snippet.channelId ?? 'Unknown publisher',
             publishedAt:snippet.publishedAt ?? searchItem?.snippet?.publishedAt ?? null,discoveredAt:timestamp,
-            language:snippet.defaultAudioLanguage ?? snippet.defaultLanguage ?? null,durationSec:parseYoutubeDuration(detail?.contentDetails?.duration),
+            language:snippet.defaultAudioLanguage ?? snippet.defaultLanguage ?? null,durationSec,
             transcriptStatus:captionsKnownPresent ? 'NOT_AUTHORIZED' : 'UNAVAILABLE',transcriptSource:null,transcriptAuthorized:false,contentAccessStatus:'AVAILABLE',timestampProvenance:[],
           });
           records.push(freeze({
@@ -181,7 +178,7 @@ export function createYoutubeDiscoveryClientV2({ apiKey = null, fetchImpl = glob
         pageToken = typeof searchPayload?.nextPageToken === 'string' ? searchPayload.nextPageToken : null;
         if (!pageToken) break;
       }
-      return freeze({ status:'SUCCESS',provider:'YOUTUBE_DATA_API_V3',query:q,records,pagesUsed,quotaState:'AVAILABLE',safety:safety() });
+      return freeze({ status:'SUCCESS',provider:'YOUTUBE_DATA_API_V3',query:q,records,pagesUsed,quotaState:'AVAILABLE',skippedDurationZero,skippedZeroDuration:skippedDurationZero,safety:safety() });
     },
   });
 }

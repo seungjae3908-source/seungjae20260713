@@ -9,7 +9,7 @@ function cleanCode(value) {
 
 function cleanModel(value) {
   const model = String(value ?? '').trim();
-  return ['gemini-3.1-flash-lite', 'openai/gpt-oss-20b'].includes(model) ? model : null;
+  return ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'openai/gpt-oss-20b'].includes(model) ? model : null;
 }
 
 function cleanProfile(value) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { cached, withCacheReadBudget } from './cache';
+import { cached, IN_FLIGHT_STALE_MS, withCacheReadBudget } from './cache';
 
 function uniqueKey(label: string): string {
   return `cache-test:${label}:${Date.now()}:${Math.random()}`;
@@ -62,6 +62,24 @@ test('cached does not retain failed loaders and allows a later retry', async () 
 
   assert.equal(result, 'recovered');
   assert.equal(calls, 2);
+});
+
+test('cached abandons a stale in-flight loader instead of blocking the key forever', async () => {
+  const key = uniqueKey('stale-inflight');
+  const realNow = Date.now;
+  let now = realNow();
+  Date.now = () => now;
+  try {
+    const stuck = cached(key, 60_000, () => new Promise<string>(() => undefined));
+    void stuck.catch(() => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+
+    now += IN_FLIGHT_STALE_MS + 1;
+    const recovered = await cached(key, 60_000, async () => 'recovered');
+    assert.equal(recovered, 'recovered');
+  } finally {
+    Date.now = realNow;
+  }
 });
 
 test('persistent cache read budget fails closed instead of holding the request open', async () => {

@@ -2,7 +2,7 @@ import type {
   UnifiedAssetSuggestion,
   UnifiedMarketFilter,
   UnifiedSearchWatchlistPreference,
-} from './unified-asset-search';
+} from './unified-asset-search.ts';
 
 const MATCH_TIER: Record<string, number> = {
   code_exact: 0,
