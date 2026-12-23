@@ -2012,30 +2012,44 @@ var SCANNER_PLAN_STOP_ATR_MULTIPLE = 1.25;
 var SCANNER_PLAN_MIN_STOP_PCT = 8e-3;
 var SCANNER_PLAN_TARGET1_R = 1.5;
 var SCANNER_PLAN_TARGET2_R = 2.2;
+var SCANNER_PLAN_FEE_RATE_PER_LEG = 6e-4;
+var SCANNER_PLAN_SLIPPAGE_RATE_PER_LEG = 18e-4;
+var SCANNER_PLAN_NET_RISK_REWARD = 1;
 function computeScannerPlanLevels(input) {
   const { price, atr: atr2, direction } = input;
   if (!(price > 0) || !(atr2 > 0)) return null;
   const risk = Math.max(atr2 * SCANNER_PLAN_STOP_ATR_MULTIPLE, price * SCANNER_PLAN_MIN_STOP_PCT);
   if (!(risk > 0)) return null;
+  const spread = Number.isFinite(input.spreadPercent) && Number(input.spreadPercent) > 0 ? Number(input.spreadPercent) / 100 / 2 : 0;
+  const costPerLeg = SCANNER_PLAN_FEE_RATE_PER_LEG + SCANNER_PLAN_SLIPPAGE_RATE_PER_LEG + spread;
+  const k = 1 - costPerLeg;
+  const roundTripCost = 2 * price * costPerLeg;
+  if (!(k > 0)) return null;
+  const target1Distance = Math.max(
+    risk * SCANNER_PLAN_TARGET1_R,
+    (SCANNER_PLAN_NET_RISK_REWARD * (risk * k + roundTripCost) + roundTripCost) / k
+  );
+  const target2Distance = target1Distance * (SCANNER_PLAN_TARGET2_R / SCANNER_PLAN_TARGET1_R);
+  const rewardRisk = target1Distance / risk;
   if (direction === "LONG") {
     const stopPrice2 = price - risk;
     return {
       stopPrice: stopPrice2,
-      target1: price + risk * SCANNER_PLAN_TARGET1_R,
-      target2: price + risk * SCANNER_PLAN_TARGET2_R,
+      target1: price + target1Distance,
+      target2: price + target2Distance,
       risk,
-      rewardRisk: SCANNER_PLAN_TARGET1_R
+      rewardRisk
     };
   }
   const stopPrice = price + risk;
-  const target1 = price - risk * SCANNER_PLAN_TARGET1_R;
+  const target1 = price - target1Distance;
   if (!(target1 > 0)) return null;
   return {
     stopPrice,
     target1,
-    target2: Math.max(price * 0.01, price - risk * SCANNER_PLAN_TARGET2_R),
+    target2: Math.max(price * 0.01, price - target2Distance),
     risk,
-    rewardRisk: SCANNER_PLAN_TARGET1_R
+    rewardRisk
   };
 }
 
@@ -6275,7 +6289,13 @@ function pricePlan(ticker, candles, direction, market) {
   const resistance = Math.max(...recent.map((row) => row.high));
   const digits = market === "spot" ? ticker.price >= 1e3 ? 0 : ticker.price >= 1 ? 4 : 8 : ticker.price >= 1 ? 4 : 8;
   const format = (value) => round3(Math.max(0, value), digits);
-  const levels = computeScannerPlanLevels({ price: ticker.price, atr: currentAtr, direction });
+  const tickerSpreadPercent = ticker.bid != null && ticker.ask != null && ticker.bid > 0 && ticker.ask >= ticker.bid ? (ticker.ask - ticker.bid) / ((ticker.ask + ticker.bid) / 2) * 100 : null;
+  const levels = computeScannerPlanLevels({
+    price: ticker.price,
+    atr: currentAtr,
+    direction,
+    spreadPercent: tickerSpreadPercent
+  });
   if (!levels) return empty;
   if (direction === "LONG") {
     return {

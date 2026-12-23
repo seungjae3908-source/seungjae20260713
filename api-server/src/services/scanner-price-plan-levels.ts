@@ -29,34 +29,68 @@ export const SCANNER_PLAN_STOP_ATR_MULTIPLE = 1.25;
 export const SCANNER_PLAN_MIN_STOP_PCT = 0.008;
 export const SCANNER_PLAN_TARGET1_R = 1.5;
 export const SCANNER_PLAN_TARGET2_R = 2.2;
+/**
+ * 비용 인지 목표가(2026-12-24 확정).
+ *
+ * 기존 목표1은 비용을 무시한 총(gross) 1.5R 고정이었다. 그런데 paper admission의
+ * Risk Engine은 `profit = gross - entryFee - exitFee - (entry+target)*qty*c - funding`,
+ * `maximumLoss = stop*qty + entryFee + exitFee + (entry+stop)*qty*c + funding`으로
+ * 비용 후 손익비를 계산하고 1.0 미만이면 RISK_REWARD_TOO_LOW로 차단한다.
+ * 실측(2026-12-24) 편도 c = 0.12~0.45%로 손절 1.0~1.7%의 40~85%를 비용이 잠식해
+ * 총 1.5R 목표가 순 0.28~0.68R로 떨어졌다(문서 docs/research-loop/paper-admission-risk-reward-diagnosis-20261224.md).
+ *
+ * 그래서 목표 거리는 "순 RR = SCANNER_PLAN_NET_RISK_REWARD"를 만족하도록 역산한다.
+ *  c_leg = fee(편도) + slippage(편도) + spread/2(편도)
+ *  k = 1 - c_leg, Ec = 2 * price * c_leg  (진입·청산 왕복 비용 합, 펀딩은 보수적으로 제외)
+ *  D = (RR* * (risk*k + Ec) + Ec) / k
+ * 손절(1.25 ATR)은 검증된 값을 그대로 둔다.
+ */
+export const SCANNER_PLAN_FEE_RATE_PER_LEG = 0.0006;
+export const SCANNER_PLAN_SLIPPAGE_RATE_PER_LEG = 0.0018;
+export const SCANNER_PLAN_NET_RISK_REWARD = 1.0;
 
 export function computeScannerPlanLevels(input: {
   price: number;
   atr: number;
   direction: 'LONG' | 'SHORT';
+  /** 호가 전체 스프레드(%). 없으면 스프레드 비용 0으로 본다. */
+  spreadPercent?: number | null;
 }): ScannerPlanLevels | null {
   const { price, atr, direction } = input;
   if (!(price > 0) || !(atr > 0)) return null;
   const risk = Math.max(atr * SCANNER_PLAN_STOP_ATR_MULTIPLE, price * SCANNER_PLAN_MIN_STOP_PCT);
   if (!(risk > 0)) return null;
+  const spread = Number.isFinite(input.spreadPercent) && Number(input.spreadPercent) > 0
+    ? Number(input.spreadPercent) / 100 / 2
+    : 0;
+  const costPerLeg = SCANNER_PLAN_FEE_RATE_PER_LEG + SCANNER_PLAN_SLIPPAGE_RATE_PER_LEG + spread;
+  const k = 1 - costPerLeg;
+  const roundTripCost = 2 * price * costPerLeg;
+  if (!(k > 0)) return null;
+  const target1Distance = Math.max(
+    risk * SCANNER_PLAN_TARGET1_R,
+    (SCANNER_PLAN_NET_RISK_REWARD * (risk * k + roundTripCost) + roundTripCost) / k,
+  );
+  const target2Distance = target1Distance * (SCANNER_PLAN_TARGET2_R / SCANNER_PLAN_TARGET1_R);
+  const rewardRisk = target1Distance / risk;
   if (direction === 'LONG') {
     const stopPrice = price - risk;
     return {
       stopPrice,
-      target1: price + risk * SCANNER_PLAN_TARGET1_R,
-      target2: price + risk * SCANNER_PLAN_TARGET2_R,
+      target1: price + target1Distance,
+      target2: price + target2Distance,
       risk,
-      rewardRisk: SCANNER_PLAN_TARGET1_R,
+      rewardRisk,
     };
   }
   const stopPrice = price + risk;
-  const target1 = price - risk * SCANNER_PLAN_TARGET1_R;
+  const target1 = price - target1Distance;
   if (!(target1 > 0)) return null;
   return {
     stopPrice,
     target1,
-    target2: Math.max(price * 0.01, price - risk * SCANNER_PLAN_TARGET2_R),
+    target2: Math.max(price * 0.01, price - target2Distance),
     risk,
-    rewardRisk: SCANNER_PLAN_TARGET1_R,
+    rewardRisk,
   };
 }
