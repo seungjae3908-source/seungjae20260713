@@ -623,6 +623,21 @@ export function createAuthoritativePaperRuntimeForMarket({
         blockedCardBlockers: freeze([...new Set(blockedCardBlockers)].filter(nonEmpty)),
       });
     } catch (error) {
+      // 원인 확정용 계측: 바깥 catch가 예외를 삼켜 "실패"만 남기던 문제를 막기 위해
+      // 실제 예외 이름·메시지·스택을 stderr로 남긴다(동작/권한 변화 없음).
+      try {
+        console.error("[authoritative-runtime] uncaught", JSON.stringify({
+          market,
+          name: error?.name ?? null,
+          code: error?.code ?? null,
+          message: error instanceof Error ? error.message : String(error),
+          stack: error instanceof Error ? String(error.stack ?? "").slice(0, 2000) : null,
+          scanBatchCalls,
+          scannerCandidateCount,
+          producerReadyCount,
+          blockedCardCount,
+        }));
+      } catch {}
       const tagged = error?.code === "AUTHORITATIVE_ADMISSION_EVIDENCE_BLOCKED"
         || (blockedCardCount > 0 && producerReadyCount === 0);
       const admissionBlockers = tagged
