@@ -326,7 +326,7 @@ if [[ "$validated" != true ]]; then
   exit 1
 fi
 
-paper_policy="$RESEARCH_ROOT/releases/$main_sha/market-prediction-lab/config/paper-risk-policy/natural-paper-btcusdt-v2.json"
+paper_policy="$RESEARCH_ROOT/releases/$main_sha/market-prediction-lab/config/paper-risk-policy/natural-paper-usdt-futures-v5.json"
 write_status CUTTING_OVER "$main_sha" "$current_sha" "research release cutover"
 wait_for_idle_oneshots || true
 if ! env TARGET_SHA="$main_sha" REPOSITORY_URL="$REPOSITORY_URL" PAPER_FORWARD_RISK_POLICY_DECISION_PATH="$paper_policy" \
