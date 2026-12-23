@@ -54,7 +54,7 @@ printf '[paper-forward-wiring] invoked_at=%s sha=%s\n' "$(date -u +%Y-%m-%dT%H:%
 # Materialize the runtime risk policy record (30s freshness contract) first.
 if [[ -r "$REL/scripts/materialize-paper-risk-policy-record.mjs" && -r "$POLICY_RECORD" || -d "$(dirname "$POLICY_RECORD")" ]]; then
   /usr/bin/node "$REL/scripts/materialize-paper-risk-policy-record.mjs" \
-    --decision "$REL/config/paper-risk-policy/natural-paper-btcusdt-v2.json" \
+    --decision "$REL/config/paper-risk-policy/natural-paper-usdt-futures-v5.json" \
     --research-sha "$SHA" \
     --output "$POLICY_RECORD" >/dev/null
 fi

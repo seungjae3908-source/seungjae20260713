@@ -11331,7 +11331,8 @@ function naturalFresh(observedAtMs, maximumAgeMs, nowMs) {
   return naturalPositive(observedAtMs) && naturalPositive(maximumAgeMs) && observedAtMs <= nowMs && nowMs - observedAtMs <= maximumAgeMs;
 }
 function naturalFundingBoundSupplementalCostInput(input) {
-  const costPolicyId = naturalNonEmpty(input.sourceSupplementalCostInput?.costPolicyId) ? input.sourceSupplementalCostInput.costPolicyId.trim() : input.candidate.signal.strategyIdentity.costPolicyVersion;
+  const candidateCostPolicyId = naturalNonEmpty(input.candidate.signal.strategyIdentity.costPolicyVersion) ? input.candidate.signal.strategyIdentity.costPolicyVersion.trim() : null;
+  const costPolicyId = candidateCostPolicyId ?? (naturalNonEmpty(input.sourceSupplementalCostInput?.costPolicyId) ? input.sourceSupplementalCostInput.costPolicyId.trim() : "");
   const fundingCost = buildAuthoritativePaperFundingHoldingHorizonCost({
     candidate: input.candidate,
     riskPolicy: input.riskPolicy,
@@ -11460,25 +11461,61 @@ function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
     if (cached) return cached;
     const pending = (async () => {
       let partial = naturalEmptyResolution();
+      const cycleState = { iteration: null, probeQuantity: null, targetQuantity: null, sizedNotional: null };
+      const traceNatural = (stage, detail = {}) => {
+        const trace = dependencies.trace;
+        if (typeof trace !== "function") return;
+        const rawSymbol = context?.card?.symbol;
+        try {
+          trace(Object.freeze({
+            stage,
+            symbol: typeof rawSymbol === "string" ? rawSymbol : null,
+            iteration: cycleState.iteration,
+            probeQuantity: cycleState.probeQuantity,
+            targetQuantity: cycleState.targetQuantity,
+            sizedNotional: cycleState.sizedNotional,
+            ...detail
+          }));
+        } catch {
+        }
+      };
       try {
         const candidate = baseWiring.paperCandidateForCard(context);
         const learning = baseWiring.learningSnapshotForCard(context);
-        if (!candidate || !learning) return partial;
+        if (!candidate || !learning) {
+          traceNatural("CANDIDATE_OR_LEARNING_MISSING", {
+            hasCandidate: Boolean(candidate),
+            hasLearning: Boolean(learning)
+          });
+          return partial;
+        }
         const snapshotValue = await paperStateSnapshot(context);
-        if (snapshotValue == null) return partial;
+        if (snapshotValue == null) {
+          traceNatural("PAPER_STATE_SNAPSHOT_MISSING");
+          return partial;
+        }
         let nowMs = dependencies.now();
         const snapshot = validateImmutablePaperTradingStateSnapshot(snapshotValue, nowMs);
         const state = snapshot.state;
         partial = naturalEmptyResolution({ paperStateSnapshot: snapshot, paperState: state });
         const marketEvidence = await publicEvidence(context);
-        if (!marketEvidence || marketEvidence.dataQuality !== "ready") return partial;
+        if (!marketEvidence || marketEvidence.dataQuality !== "ready") {
+          traceNatural("PUBLIC_EVIDENCE_NOT_READY", { dataQuality: marketEvidence?.dataQuality ?? null });
+          return partial;
+        }
         const symbol = naturalSymbol(candidate.signal.symbol);
-        if (!symbol || naturalSymbol(marketEvidence.symbol) !== symbol) return partial;
+        if (!symbol || naturalSymbol(marketEvidence.symbol) !== symbol) {
+          traceNatural("SYMBOL_MISMATCH", { candidateSymbol: symbol, evidenceSymbol: marketEvidence.symbol ?? null });
+          return partial;
+        }
         partial = naturalEmptyResolution({ ...partial, publicEvidence: marketEvidence });
         nowMs = dependencies.now();
         const strategyScope = candidate.signal.strategyIdentity.strategyId;
         const direction = candidate.signal.direction;
-        if (direction !== "LONG" && direction !== "SHORT") return partial;
+        if (direction !== "LONG" && direction !== "SHORT") {
+          traceNatural("DIRECTION_INVALID", { direction: String(direction) });
+          return partial;
+        }
         const request = Object.freeze({
           market: "CRYPTO_FUTURES",
           symbol,
@@ -11491,7 +11528,13 @@ function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
         });
         const policySource = await policyProducer(request);
         const executionRiskPolicy = naturalExecutionRiskPolicy(policySource, request, dependencies.now());
-        if (!executionRiskPolicy) return partial;
+        if (!executionRiskPolicy) {
+          traceNatural("RISK_POLICY_INVALID", {
+            policyStatus: policySource?.status ?? null,
+            blockers: Array.isArray(policySource?.blockers) ? policySource.blockers : []
+          });
+          return partial;
+        }
         nowMs = dependencies.now();
         const sourceSupplementalCostInput = await sources.supplementalCostInputForCard(context).catch(() => null);
         const tierPayload = typeof sources.positionTiersForCard === "function" ? await sources.positionTiersForCard(context) : await dependencies.fetchPublicJson(naturalPositionTierUrl(symbol), {
@@ -11500,17 +11543,43 @@ function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
         });
         const positionTiers = naturalPositionTierRows(tierPayload);
         const quantityPrecision = naturalQuantityPrecision(marketEvidence.sizeMultiplier);
-        if (!positionTiers || quantityPrecision == null) return partial;
+        if (!positionTiers || quantityPrecision == null) {
+          traceNatural("POSITION_TIERS_INVALID", {
+            hasTiers: Boolean(positionTiers),
+            quantityPrecision: quantityPrecision ?? null,
+            sizeMultiplier: marketEvidence.sizeMultiplier ?? null
+          });
+          return partial;
+        }
         const dataMaxAgeMs = forwardObserverDataMaxAgeMs(candidate.signal.timeframe);
         const dataObservedAtMs = Date.parse(learning.dataTimestamp);
-        if (!naturalFresh(dataObservedAtMs, dataMaxAgeMs, nowMs) || !naturalPositive(learning.entryPrice) || !naturalPositive(learning.stopLoss)) return partial;
+        if (!naturalFresh(dataObservedAtMs, dataMaxAgeMs, nowMs) || !naturalPositive(learning.entryPrice) || !naturalPositive(learning.stopLoss)) {
+          traceNatural("LEARNING_FRESHNESS_OR_PRICE_INVALID", {
+            dataObservedAtMs: Number.isFinite(dataObservedAtMs) ? dataObservedAtMs : null,
+            dataMaxAgeMs,
+            nowMs,
+            fresh: naturalFresh(dataObservedAtMs, dataMaxAgeMs, nowMs),
+            entryPrice: learning.entryPrice ?? null,
+            stopLoss: learning.stopLoss ?? null
+          });
+          return partial;
+        }
         const stablePolicyProducer = async () => policySource;
         const seenQuantities = /* @__PURE__ */ new Set();
         let probeQuantity = marketEvidence.minTradeNum;
         for (let iteration = 0; iteration < NATURAL_CYCLE_MAX_SIZING_ITERATIONS; iteration += 1) {
-          if (!naturalPositive(probeQuantity)) return partial;
+          cycleState.iteration = iteration;
+          cycleState.probeQuantity = probeQuantity;
+          cycleState.sizedNotional = probeQuantity * learning.entryPrice;
+          if (!naturalPositive(probeQuantity)) {
+            traceNatural("PROBE_QUANTITY_INVALID", { iteration, probeQuantity: String(probeQuantity) });
+            return partial;
+          }
           const quantityIdentity = probeQuantity.toPrecision(15);
-          if (seenQuantities.has(quantityIdentity)) return partial;
+          if (seenQuantities.has(quantityIdentity)) {
+            traceNatural("SIZING_REPEATED_QUANTITY", { iteration, probeQuantity });
+            return partial;
+          }
           seenQuantities.add(quantityIdentity);
           const sizedNotional = probeQuantity * learning.entryPrice;
           const sizedContractInput = Object.freeze({
@@ -11562,10 +11631,21 @@ function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
           });
           nowMs = dependencies.now();
           const executionInput = latencyCollection.requestResult;
-          if (!executionInput) return partial;
+          if (!executionInput) {
+            traceNatural("EXECUTION_INPUT_MISSING", {
+              iteration,
+              probeQuantity,
+              latencyStatus: latencyCollection?.latency?.status ?? null,
+              requestResultPresent: latencyCollection?.requestResult != null
+            });
+            return partial;
+          }
           const executionObservation = buildAuthoritativePaperExecutionObservation(executionInput);
           const slippagePercent = executionObservation.slippage.valuePercent;
-          if (!Number.isFinite(slippagePercent) || slippagePercent < 0) return partial;
+          if (!Number.isFinite(slippagePercent) || slippagePercent < 0) {
+            traceNatural("SLIPPAGE_INVALID", { iteration, slippagePercent: String(slippagePercent) });
+            return partial;
+          }
           const fundingBoundSupplementalCostInput = naturalFundingBoundSupplementalCostInput({
             candidate,
             riskPolicy: policySource.policyEvidence,
@@ -11581,7 +11661,17 @@ function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
             latency: latencyCollection.latency
           });
           const supplementalCostInput = latencyBinding.supplementalCostInput;
-          if (!supplementalCostInput || !supplementalCostInput.funding) return partial;
+          if (!supplementalCostInput || !supplementalCostInput.funding) {
+            traceNatural("SUPPLEMENTAL_COST_INPUT_MISSING", {
+              iteration,
+              hasInput: Boolean(supplementalCostInput),
+              hasFunding: Boolean(supplementalCostInput?.funding),
+              fundingStatus: fundingBoundSupplementalCostInput == null ? "FUNDING_BOUND_NULL" : "FUNDING_BOUND_PRESENT",
+              sourceSupplementalCostPresent: sourceSupplementalCostInput != null,
+              sourceSymbolScopes: Array.isArray(sourceSupplementalCostInput?.symbolScopes) ? (sourceSupplementalCostInput.symbolScopes ?? []).length : null
+            });
+            return partial;
+          }
           const supplementalAudit = auditAuthoritativeSupplementalCostSources({
             publicEvidence: marketEvidence,
             executionObservation,
@@ -11656,7 +11746,27 @@ function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
             })
           }, stablePolicyProducer, nowMs);
           const targetQuantity = bridge.sizingEvidence.targetQuantity;
-          if (bridge.policySource !== policySource || bridge.sizingEvidence.status !== "PRESENT" || !naturalPositive(targetQuantity)) return partial;
+          cycleState.targetQuantity = typeof targetQuantity === "number" ? targetQuantity : null;
+          traceNatural("SIZING_ITERATION", {
+            bridgeStatus: bridge.sizingEvidence.status,
+            bridgeTargetQuantity: typeof targetQuantity === "number" ? targetQuantity : null,
+            probeToPrecision15: probeQuantity.toPrecision(15),
+            targetToPrecision15: typeof targetQuantity === "number" ? targetQuantity.toPrecision(15) : null,
+            quantityPrecision,
+            quantityStep: marketEvidence.sizeMultiplier
+          });
+          if (bridge.policySource !== policySource || bridge.sizingEvidence.status !== "PRESENT" || !naturalPositive(targetQuantity)) {
+            traceNatural("RISK_SIZING_BRIDGE_INVALID", {
+              iteration,
+              probeQuantity,
+              targetQuantity: targetQuantity == null ? null : String(targetQuantity),
+              policySame: bridge?.policySource === policySource,
+              sizingStatus: bridge?.sizingEvidence?.status ?? null,
+              sizingBlockers: Array.isArray(bridge?.sizingEvidence?.blockers) ? (bridge?.sizingEvidence).blockers : [],
+              sizingEvidenceKeys: bridge?.sizingEvidence && typeof bridge.sizingEvidence === "object" ? Object.keys(bridge.sizingEvidence).slice(0, 12) : []
+            });
+            return partial;
+          }
           const converged = Math.abs(targetQuantity - probeQuantity) <= Number.EPSILON * Math.max(1, Math.abs(targetQuantity), Math.abs(probeQuantity)) * 8;
           if (!converged) {
             probeQuantity = targetQuantity;
@@ -11677,7 +11787,11 @@ function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
             latency: latencyCollection.latency
           });
           const finalSupplementalCostInput = finalLatencyBinding.supplementalCostInput;
-          if (!finalSupplementalCostInput) return partial;
+          if (!finalSupplementalCostInput) {
+            traceNatural("FINAL_SUPPLEMENTAL_COST_INPUT_MISSING");
+            return partial;
+          }
+          traceNatural("NATURAL_CYCLE_COMPLETE", { ok: true });
           return naturalEmptyResolution({
             paperStateSnapshot: snapshot,
             paperState: state,
@@ -11688,8 +11802,14 @@ function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
             supplementalCostInput: finalSupplementalCostInput
           });
         }
+        traceNatural("SIZING_ITERATIONS_EXHAUSTED", { iterations: NATURAL_CYCLE_MAX_SIZING_ITERATIONS });
         return partial;
-      } catch {
+      } catch (error) {
+        traceNatural("NATURAL_CYCLE_EXCEPTION", {
+          name: error instanceof Error ? error.name : null,
+          code: error?.code ?? null,
+          message: error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300)
+        });
         return partial;
       }
     })();

@@ -361,12 +361,30 @@ test("Natural candidate fails closed without bracketed latency and binds canonic
   const complete = await runCase(completeInput);
   assert.equal(complete.result.status, "READY", JSON.stringify(complete.result));
   assert.equal(complete.result.bundle.executionEvidence.costPolicy.fundingRate, 0.0001);
+  assert.equal(
+    complete.result.bundle.executionEvidence.costPolicy.version,
+    candidate.signal.strategyIdentity.costPolicyVersion,
+  );
   assert.ok(complete.result.bundle.executionEvidence.costPolicy.latencyRate > 0);
   assert.ok(complete.result.bundle.executionEvidence.costPolicy.latencyRate < 0.01);
   assert.ok(complete.l2Calls >= 3);
   assert.equal(complete.result.executionAuthority, "NONE");
   assert.equal(complete.result.orderSubmitted, false);
   assert.equal(complete.result.privateTradingApiAllowed, false);
+
+  // v4 보정 산출물 파일의 costPolicyId 라벨(NATURAL_PAPER_COST_POLICY_V4 등)이
+  // 후보의 전략 비용정책 버전과 달라도, 자연 사이클은 후보 정체성을 정본으로
+  // 사용해야 한다. 파일 라벨을 앞세우면 모든 후보가 FUNDING_COST_POLICY_ID_MISMATCH와
+  // P0_C5_COST_POLICY_ID_MISMATCH로 차단된다(실측 2026-12-23).
+  const artifactLabeled = await runCase(Object.freeze({
+    ...completeInput,
+    costPolicyId: "NATURAL_PAPER_COST_POLICY_V4",
+  }));
+  assert.equal(artifactLabeled.result.status, "READY", JSON.stringify(artifactLabeled.result));
+  assert.equal(
+    artifactLabeled.result.bundle.executionEvidence.costPolicy.version,
+    candidate.signal.strategyIdentity.costPolicyVersion,
+  );
 });
 
 test("validated package reuses the sidecar book walk only as labeled simulated execution", async () => {
