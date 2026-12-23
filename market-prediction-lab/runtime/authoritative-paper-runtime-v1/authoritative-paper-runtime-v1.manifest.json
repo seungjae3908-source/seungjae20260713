@@ -8,7 +8,7 @@
     "sourceGitBlobSha": "7dc275b70f9379e32f3fd6c718a612b06ceb1c46",
     "sourceSha256": "8c7563936de865e9103d73d15c0442a44f1cf33426315e758abad83d96880e0c"
   },
-  "sourceGraphSha256": "185cbf9c0fd3a91ba233da697dc6b7bc537e98df1ff280601b2c202b2c14a894",
+  "sourceGraphSha256": "843cfa9c51f7ead49e790a65ac2fff0815e7ea29463a5b3ba9b2f039df893417",
   "sourceFiles": [
     "api-server/src/data/asset-type.ts",
     "api-server/src/lib/bounded-work-pool.ts",
@@ -78,7 +78,7 @@
     "api-server/src/research/signal-quality.ts": "092896ea037a44836338a310a6699988b24447c0303189584a9477b5ad3f3e89",
     "api-server/src/research/strategy-horizon-policy.ts": "87d1193043c2c9340c2459c22cb39ea25f2100b40bf481d78e81c601289ee1cb",
     "api-server/src/services/authoritative-paper-callback-owners.service.ts": "7812af2bfa71d255796ac6034108844038f54a06da2ef710c9f6d8f32ddfdae0",
-    "api-server/src/services/authoritative-paper-evidence-sources.service.ts": "f72d70b3dd3d99b0585b2040d9d47400af82c8d155c3c47a2794ee2c07d9b6ec",
+    "api-server/src/services/authoritative-paper-evidence-sources.service.ts": "9df5a5be76d5a5810c3c0a65e69d2962b0c739de1c350d71cc1cd14483f6b3db",
     "api-server/src/services/authoritative-paper-execution-cost-sources.service.ts": "b9f22e37fd45988a642078203fdf3fcba045ef94f9161a5a73a68fd0bcdcbc76",
     "api-server/src/services/authoritative-paper-generic-risk-policy-producer.service.ts": "e8748709c4bb7d8d2a6fad7df258b09157073cbd746bdb4961286b1c09802851",
     "api-server/src/services/authoritative-paper-latency-cost-evidence.service.ts": "cd4c7e361881e795390c47234e5f2150c8254886ecdc0460a5cb5efd50680c76",
@@ -121,7 +121,7 @@
     "market-intelligence-sidecar/src/execution-quality.mjs": "f91139e1a06c26c3ac42920b3f95271aa96ee4bfacc228236ad4b313444c1cb8",
     "market-prediction-lab/src/bitget-position-tier-v1.js": "ddfa77300339b0968e719bd547a84389c890cc1d03982ec3d2d7d30859f6ed01"
   },
-  "bundleSha256": "1cce3195bac000db6743b2d5a476d53d4a59db0aed4aa8c8c123ab7c346c39f6",
+  "bundleSha256": "299252948e943300adf663c8cd8de8ece5bf30621d8cc92b7fff6ff45d5be601",
   "admissionBundleSchemaVersion": "scanner-paper-admission-evidence-bundle-v1",
   "paperStateSnapshotSchemaVersion": "paper-trading-state-snapshot-v2",
   "callbackOwnerContractSchemaVersion": "authoritative-paper-callback-owner-contract-v1",
