@@ -427,7 +427,10 @@ export function createAuthoritativePaperEvidenceSourceWiring({
         }
         if (normalized == null) {
           const nextCursor = cursor + FUTURES_LANE.batchSize;
-          const skipped = normalizeRankedScannerResponse({
+          // 스킵 페이지는 정규화(랭킹·정체성 부착)를 다시 태우지 않는다. 그
+          // 과정에서 또 예외가 나면 페이지 스킵의 의미가 사라진다.
+          return {
+            requestId: `skip-${cursor}`,
             market: 'futures',
             cards: [],
             alerts: [],
@@ -444,6 +447,10 @@ export function createAuthoritativePaperEvidenceSourceWiring({
               partial: true,
               timedOut: false,
               cancelled: false,
+              hardFilterPassCount: 0,
+              hardFilterRejectedCount: 0,
+              softCandidateCount: 0,
+              finalDisplayedCount: 0,
             },
             universe: {
               totalCount: lastUniverse.totalCount,
@@ -458,8 +465,7 @@ export function createAuthoritativePaperEvidenceSourceWiring({
             generatedAt: new Date().toISOString(),
             orderSubmitted: false,
             exchangeRequestSent: false,
-          } as unknown as ScannerResponse, normalizedSha, dependencies);
-          return skipped;
+          } as unknown as ScannerResponse;
         }
         return pageFailures > 0
           ? { ...normalized, execution: { ...normalized.execution, partial: true } }

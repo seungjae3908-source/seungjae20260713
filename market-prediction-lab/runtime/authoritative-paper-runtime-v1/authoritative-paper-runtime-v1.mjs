@@ -11211,7 +11211,8 @@ function createAuthoritativePaperEvidenceSourceWiring({
         }
         if (normalized == null) {
           const nextCursor = cursor + FUTURES_LANE.batchSize;
-          const skipped = normalizeRankedScannerResponse({
+          return {
+            requestId: `skip-${cursor}`,
             market: "futures",
             cards: [],
             alerts: [],
@@ -11227,7 +11228,11 @@ function createAuthoritativePaperEvidenceSourceWiring({
               providerErrorCount: FUTURES_LANE.batchSize,
               partial: true,
               timedOut: false,
-              cancelled: false
+              cancelled: false,
+              hardFilterPassCount: 0,
+              hardFilterRejectedCount: 0,
+              softCandidateCount: 0,
+              finalDisplayedCount: 0
             },
             universe: {
               totalCount: lastUniverse.totalCount,
@@ -11242,8 +11247,7 @@ function createAuthoritativePaperEvidenceSourceWiring({
             generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
             orderSubmitted: false,
             exchangeRequestSent: false
-          }, normalizedSha, dependencies);
-          return skipped;
+          };
         }
         return pageFailures > 0 ? { ...normalized, execution: { ...normalized.execution, partial: true } } : normalized;
       };
