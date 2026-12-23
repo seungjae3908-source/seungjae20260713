@@ -11180,19 +11180,36 @@ function createAuthoritativePaperEvidenceSourceWiring({
           batchSize: FUTURES_LANE.batchSize,
           signal: outerSignal
         };
-        let scanned = null;
+        let normalized = null;
         let pageFailures = 0;
+        let pageErrorCode = "SCANNER_PAGE_RETRY_EXHAUSTED_CONTINUED";
         for (let attempt = 0; attempt < 2; attempt += 1) {
           try {
-            scanned = await dependencies.scan(request);
+            const scanned = await dependencies.scan(request);
+            const totalCount = Number(scanned?.universe?.totalCount);
+            if (Number.isFinite(totalCount) && totalCount > 0) {
+              lastUniverse = {
+                totalCount,
+                ...typeof scanned?.universe?.source === "string" ? { source: scanned.universe.source } : {}
+              };
+            }
+            const aligned = await dependencies.align("futures", scanned, outerSignal);
+            normalized = normalizeRankedScannerResponse(aligned, normalizedSha, dependencies);
             break;
           } catch (error) {
             pageFailures += 1;
+            const message = error instanceof Error ? error.message : String(error);
+            pageErrorCode = `SCANNER_PAGE_FAILED_CONTINUED:${message.slice(0, 80)}`;
+            console.error("[authoritative-scan] page failure", JSON.stringify({
+              cursor,
+              attempt: attempt + 1,
+              message: message.slice(0, 200)
+            }));
             if (outerSignal?.aborted) throw error;
             if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 400));
           }
         }
-        if (scanned == null) {
+        if (normalized == null) {
           const nextCursor = cursor + FUTURES_LANE.batchSize;
           const skipped = normalizeRankedScannerResponse({
             market: "futures",
@@ -11201,7 +11218,7 @@ function createAuthoritativePaperEvidenceSourceWiring({
             failures: [{
               symbol: "*",
               reason: "provider_error",
-              message: "SCANNER_PAGE_RETRY_EXHAUSTED_CONTINUED"
+              message: pageErrorCode
             }],
             execution: {
               requestedCount: FUTURES_LANE.batchSize,
@@ -11228,15 +11245,6 @@ function createAuthoritativePaperEvidenceSourceWiring({
           }, normalizedSha, dependencies);
           return skipped;
         }
-        const totalCount = Number(scanned?.universe?.totalCount);
-        if (Number.isFinite(totalCount) && totalCount > 0) {
-          lastUniverse = {
-            totalCount,
-            ...typeof scanned?.universe?.source === "string" ? { source: scanned.universe.source } : {}
-          };
-        }
-        const aligned = await dependencies.align("futures", scanned, outerSignal);
-        const normalized = normalizeRankedScannerResponse(aligned, normalizedSha, dependencies);
         return pageFailures > 0 ? { ...normalized, execution: { ...normalized.execution, partial: true } } : normalized;
       };
     },
