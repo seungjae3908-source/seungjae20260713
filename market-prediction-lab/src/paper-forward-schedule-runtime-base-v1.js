@@ -575,10 +575,15 @@ export async function runPaperForwardScheduledInvocation({
     ledgerAdapter,
     learningAdapter,
     stateStore,
+    // 레인 제한시간은 유니버스 전체 스캔 시간을 수용해야 한다. 30초 제한이
+    // CRYPTO_FUTURES 922종목 스캔(실측 약 100초)+후보 증거 조회 중간에
+    // AbortController.abort()로 런타임 전체를 끊어 200~380종목만 평가되고
+    // BLOCKED_DATA로 끝나는 원인이었다. 리스(10분) 안에 들어오도록
+    // 1회 8분으로 두고(재시도 없음), 초과 시에만 타임아웃으로 차단한다.
     retry: Object.freeze({
-      maxAttempts: 3,
+      maxAttempts: 1,
       baseBackoffMs: 500,
-      timeoutMs: 30_000,
+      timeoutMs: 480_000,
     }),
     clock,
     runCycle: boundRunCycle,
