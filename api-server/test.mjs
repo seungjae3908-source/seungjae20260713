@@ -459,6 +459,8 @@ groups.unit = [
   // 체결→잔고→손익 원장 일관성 + 엔진 상태기계 (라운드96: 삭제된 파사드/테스트 복원)
   path.join(root, 'src/services/paper-trading-ledger-consistency.test.ts'),
   path.join(root, 'src/services/paper-trading-engine.service.test.ts'),
+  // 스캐너 가격계획: 손절 1.25ATR + 비용 후 순 RR 1.0 역산 목표(2026-12-24)
+  path.join(root, 'src/services/scanner-price-plan-levels.test.ts'),
   // 코인 소셜·뉴스 특징(공시 없는 코인 대체 자료, 관측 전용)
   path.join(root, 'src/research/crypto-social-features.test.ts'),
   // 코인선물 거미줄 엔진: 순수 계산·위험 게이트·런타임(모의/실거래 차단/일시정지/긴급정지)

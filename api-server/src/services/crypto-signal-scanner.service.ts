@@ -793,8 +793,14 @@ function pricePlan(
     ? ticker.price >= 1_000 ? 0 : ticker.price >= 1 ? 4 : 8
     : ticker.price >= 1 ? 4 : 8;
   const format = (value: number) => round(Math.max(0, value), digits);
-  // 목표 도달률 개선(2026-12-23): 손절 1.0 ATR(최소 0.8%), 목표1 1.5R·목표2 2.2R 고정.
-  const levels = computeScannerPlanLevels({ price: ticker.price, atr: currentAtr, direction });
+  // 손절 1.25 ATR(최소 0.8%) 검증값 유지 + 목표는 비용 후 순 RR 1.0을 만족하도록 역산한다.
+  const tickerSpreadPercent = ticker.bid != null && ticker.ask != null
+    && ticker.bid > 0 && ticker.ask >= ticker.bid
+    ? (ticker.ask - ticker.bid) / ((ticker.ask + ticker.bid) / 2) * 100
+    : null;
+  const levels = computeScannerPlanLevels({
+    price: ticker.price, atr: currentAtr, direction, spreadPercent: tickerSpreadPercent,
+  });
   if (!levels) return empty;
   if (direction === 'LONG') {
     return {
