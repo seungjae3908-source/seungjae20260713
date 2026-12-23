@@ -5,10 +5,10 @@
     "version": "scanner-crypto-futures-paper-admission-evidence-producer-v1",
     "sourceFile": "api-server/src/services/scanner-crypto-futures-paper-admission-evidence-producer.service.ts",
     "sourceCommitSha": "3dae58f78d1118bc5b9f5b431adbfa50d63d4f5c",
-    "sourceGitBlobSha": "7dc275b70f9379e32f3fd6c718a612b06ceb1c46",
-    "sourceSha256": "8c7563936de865e9103d73d15c0442a44f1cf33426315e758abad83d96880e0c"
+    "sourceGitBlobSha": "ceb41883f0d8b3a2c84abc9a9e248e5617f3e46e",
+    "sourceSha256": "1c4d17d1da4263892db41e2d30d16671f261a742c2281136faab54e64ab5e568"
   },
-  "sourceGraphSha256": "73deb098af9bac393a05e6287d95b3867aa63b0a5e670e95120a9ab9a642b633",
+  "sourceGraphSha256": "997b068c7d138c3085c608a006b8655b5370d1bc6d85bd6c18d0bac7e801f366",
   "sourceFiles": [
     "api-server/src/data/asset-type.ts",
     "api-server/src/lib/bounded-work-pool.ts",
@@ -99,7 +99,7 @@
     "api-server/src/services/scanner-candidate-ranking.service.ts": "48970fdba555b129a951df43a7a9475942aceeafaf5e89eb15dedbbe2c554555",
     "api-server/src/services/scanner-canonical-paper-identity.service.ts": "8d21ef4a1364adb6942a1ec7ddbcaf35b2aa06fd3b8bfc01b7fe80e8efcbf983",
     "api-server/src/services/scanner-crypto-futures-paper-admission-composer.service.ts": "e6f15a79bae05a710572c804899d01a12ed18e1886b54c32bfa51982dc91309b",
-    "api-server/src/services/scanner-crypto-futures-paper-admission-evidence-producer.service.ts": "8c7563936de865e9103d73d15c0442a44f1cf33426315e758abad83d96880e0c",
+    "api-server/src/services/scanner-crypto-futures-paper-admission-evidence-producer.service.ts": "1c4d17d1da4263892db41e2d30d16671f261a742c2281136faab54e64ab5e568",
     "api-server/src/services/scanner-crypto-price-precision.service.ts": "68a2c83cccceb8d7164e456a8d45df96c8cf5523040e5cf585c8e2b21d41eedb",
     "api-server/src/services/scanner-data-quality.service.ts": "dbc57ac76ba0438b751560de3c821207b0ed5bf772e461cc3775fac43a6a2309",
     "api-server/src/services/scanner-indicator-library.service.ts": "ed0367432ec7ebbd6240aba5fb95de474b5ba80386c117269e88a698b453a980",
@@ -121,7 +121,7 @@
     "market-intelligence-sidecar/src/execution-quality.mjs": "f91139e1a06c26c3ac42920b3f95271aa96ee4bfacc228236ad4b313444c1cb8",
     "market-prediction-lab/src/bitget-position-tier-v1.js": "ddfa77300339b0968e719bd547a84389c890cc1d03982ec3d2d7d30859f6ed01"
   },
-  "bundleSha256": "8a574e16b92f47aefdd109c8b5dd87a00ef8fc82d35a0b74c11ea16f61791337",
+  "bundleSha256": "93d9b77dfbe15d11dd35744ae127431651f409004bdf66ad4f9e7388fa14917b",
   "admissionBundleSchemaVersion": "scanner-paper-admission-evidence-bundle-v1",
   "paperStateSnapshotSchemaVersion": "paper-trading-state-snapshot-v2",
   "callbackOwnerContractSchemaVersion": "authoritative-paper-callback-owner-contract-v1",
