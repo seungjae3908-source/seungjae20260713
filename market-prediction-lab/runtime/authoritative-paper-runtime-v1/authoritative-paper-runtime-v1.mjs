@@ -1101,6 +1101,7 @@ function buildScannerCanonicalPaperAdmissionEvidence(input) {
 // src/services/scanner-crypto-futures-paper-admission-composer.service.ts
 var SCANNER_CRYPTO_FUTURES_PAPER_ADMISSION_COMPOSER_VERSION = "scanner-crypto-futures-paper-admission-composer-v1";
 var DEFAULT_MAX_EVIDENCE_AGE_MS4 = 3e4;
+var CRYPTO_FUTURES_PER_LEG_SPREAD_FACTOR = 0.5;
 function record(value) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : null;
 }
@@ -1280,7 +1281,7 @@ function composeScannerCryptoFuturesPaperAdmission(input) {
   }
   const supplemental = input.supplementalCostEvidence;
   const fundingCost = supplemental.funding;
-  const executionCostRate = (spread + observation.slippage.valuePercent + supplemental.latency.valuePercent + supplemental.liquidityImpact.valuePercent + supplemental.partialFillImpact.valuePercent) / 100;
+  const executionCostRate = (spread * CRYPTO_FUTURES_PER_LEG_SPREAD_FACTOR + observation.slippage.valuePercent + supplemental.latency.valuePercent + supplemental.liquidityImpact.valuePercent + supplemental.partialFillImpact.valuePercent) / 100;
   const fundingCostRate = fundingCost.valuePercent / 100;
   const marketData = Object.freeze({
     symbol: signal.symbol,
@@ -1654,7 +1655,9 @@ function riskCostParityBlockers(composition, nowMs, recalculateRisk) {
     return ["P0_C9_RISK_COST_PARITY_EVIDENCE_REQUIRED"];
   }
   const executionRates = [
-    costPolicy.spreadRate,
+    // 스프레드는 레그당 ½만 반영한다(진입 mid→ask, 청산 bid→mid). composer의
+    // executionCostRate와 같은 계수를 써야 P0-C9 parity가 일치한다.
+    costPolicy.spreadRate * CRYPTO_FUTURES_PER_LEG_SPREAD_FACTOR,
     costPolicy.slippageRate,
     costPolicy.latencyRate,
     costPolicy.liquidityImpactRate,

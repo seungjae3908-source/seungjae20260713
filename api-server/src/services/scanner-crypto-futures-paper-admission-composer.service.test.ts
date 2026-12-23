@@ -494,7 +494,10 @@ test('P0-C5 composes a READY crypto-futures admission bundle only from authorita
   assert.equal(result.riskInput?.accountBalance, 1_000_000);
   assert.equal(result.riskInput?.dataStatus, 'live');
   assert.equal(result.riskInput?.contractRulesStatus, 'live');
-  assert.ok(Math.abs(Number(result.riskInput?.slippageRate) - 0.0019) < 1e-12);
+  // fixture: bid 99.95 / ask 100.05 → 전체 스프레드 0.1%, 레그당 0.05%.
+  // 나머지 편도 비용 0.09% → slippageRate = (0.05 + 0.09) / 100 = 0.0014.
+  assert.ok(Math.abs(Number(result.riskInput?.slippageRate) - 0.0014) < 1e-12);
+  assert.ok(Math.abs(Number(result.paperEvidence?.spreadPercent) - 0.1) < 1e-9);
   assert.equal(result.riskInput?.estimatedFundingRate, 0.0001);
   assert.equal(result.riskResult?.allowed, true);
   assert.equal(result.paperEvidence?.provider, 'bitget');

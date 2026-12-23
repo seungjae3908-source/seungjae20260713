@@ -1,4 +1,5 @@
 import {
+  CRYPTO_FUTURES_PER_LEG_SPREAD_FACTOR,
   composeScannerCryptoFuturesPaperAdmission,
   type ScannerCryptoFuturesPaperAdmissionComposition,
 } from './scanner-crypto-futures-paper-admission-composer.service';
@@ -325,7 +326,9 @@ function riskCostParityBlockers(
   }
 
   const executionRates = [
-    costPolicy.spreadRate,
+    // 스프레드는 레그당 ½만 반영한다(진입 mid→ask, 청산 bid→mid). composer의
+    // executionCostRate와 같은 계수를 써야 P0-C9 parity가 일치한다.
+    costPolicy.spreadRate * CRYPTO_FUTURES_PER_LEG_SPREAD_FACTOR,
     costPolicy.slippageRate,
     costPolicy.latencyRate,
     costPolicy.liquidityImpactRate,
