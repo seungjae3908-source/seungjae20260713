@@ -973,17 +973,27 @@ export function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
           // 공개 L2 호가가 순간적으로 얇으면 같은 수량의 체결 관측이
           // AUTHORITATIVE_EXECUTION_OBSERVATION_DATA_UNAVAILABLE로 실패해 카드
           // 전체가 증거 결측이 된다(실측 2026-12-24: 같은 종목이 다음 시도에서
-          // 정상 완료). 수량·정책은 그대로 두고 요청-브래킷 계측만 유한 재시도한다.
+          // 정상 완료). 수량·정책·신선도 기준은 그대로 두고, 요청-브래킷 계측과
+          // 체결 관측 생성(buildAuthoritativePaperExecutionObservation)까지
+          // 한 단위로 묶어 유한 재시도한다.
           let latencyCollection: Awaited<ReturnType<typeof collectLatencyEvidence>> | null = null;
-          let latencyError: unknown = null;
+          let executionInput: Awaited<ReturnType<typeof collectLatencyEvidence>>['requestResult'] = null;
+          let executionObservation: ReturnType<typeof buildAuthoritativePaperExecutionObservation> | null = null;
+          let observationError: unknown = null;
           for (let attempt = 0; attempt < NATURAL_CYCLE_EXECUTION_OBSERVATION_ATTEMPTS; attempt += 1) {
             try {
               latencyCollection = await collectLatencyEvidence();
-              latencyError = null;
-              if (latencyCollection?.requestResult != null) break;
+              observationError = null;
+              executionInput = latencyCollection?.requestResult ?? null;
+              executionObservation = executionInput == null
+                ? null
+                : buildAuthoritativePaperExecutionObservation(executionInput);
+              if (executionObservation != null) break;
             } catch (error) {
-              latencyError = error;
+              observationError = error;
               latencyCollection = null;
+              executionInput = null;
+              executionObservation = null;
             }
             const exhausted = attempt === NATURAL_CYCLE_EXECUTION_OBSERVATION_ATTEMPTS - 1;
             traceNatural(exhausted ? 'EXECUTION_OBSERVATION_RETRY_EXHAUSTED' : 'EXECUTION_OBSERVATION_RETRY', {
@@ -991,30 +1001,24 @@ export function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
               attempt,
               probeQuantity,
               latencyStatus: latencyCollection?.latency?.status ?? null,
-              message: latencyError instanceof Error
-                ? latencyError.message.slice(0, 200)
-                : (latencyError == null ? null : String(latencyError).slice(0, 200)),
+              message: observationError instanceof Error
+                ? observationError.message.slice(0, 200)
+                : (observationError == null ? null : String(observationError).slice(0, 200)),
             });
             if (exhausted) break;
             await new Promise((resolve) => setTimeout(resolve, NATURAL_CYCLE_EXECUTION_OBSERVATION_RETRY_DELAY_MS));
           }
-          if (latencyError != null) throw latencyError;
-          if (latencyCollection == null) {
-            traceNatural('EXECUTION_INPUT_MISSING', { iteration, probeQuantity });
-            return partial;
-          }
+          if (observationError != null) throw observationError;
           nowMs = dependencies.now();
-          const executionInput = latencyCollection.requestResult;
-          if (!executionInput) {
+          if (!latencyCollection || !executionInput || !executionObservation) {
             traceNatural('EXECUTION_INPUT_MISSING', {
               iteration,
               probeQuantity,
               latencyStatus: latencyCollection?.latency?.status ?? null,
-              requestResultPresent: latencyCollection?.requestResult != null,
+              requestResultPresent: executionInput != null,
             });
             return partial;
           }
-          const executionObservation = buildAuthoritativePaperExecutionObservation(executionInput);
           const slippagePercent = executionObservation.slippage.valuePercent;
           if (!Number.isFinite(slippagePercent) || slippagePercent < 0) {
             traceNatural('SLIPPAGE_INVALID', { iteration, slippagePercent: String(slippagePercent) });
@@ -1163,9 +1167,31 @@ export function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
           }
           const converged = Math.abs(targetQuantity - probeQuantity)
             <= Number.EPSILON * Math.max(1, Math.abs(targetQuantity), Math.abs(probeQuantity)) * 8;
-          if (!converged) {
+          // 수량 스텝이 큰 종목(정수 수량)은 리스크 재계산 값이 1스텝 위/아래로
+          // 진동해 부동소수 수렴 조건을 만족하지 못하고 반복을 소진한다(실측
+          // 2026-12-24 GWEIUSDT: 116171↔116172 8회 진동). 목표 수량이 현재 계측
+          // 수량보다 크지만 1스텝 이내면, 실제로 체결 관측을 측정한 수량
+          // (probeQuantity)을 최종 수량으로 확정한다. 최종 수량이 리스크 목표보다
+          // 작으므로 보수적이고 체결·비용 증거 수량과도 정확히 일치한다.
+          const quantityStepValue = naturalPositive(marketEvidence.sizeMultiplier)
+            ? marketEvidence.sizeMultiplier
+            : null;
+          const stepConverged = !converged
+            && quantityStepValue != null
+            && targetQuantity > probeQuantity
+            && targetQuantity - probeQuantity <= quantityStepValue + 1e-12;
+          const settledQuantity = converged ? targetQuantity : (stepConverged ? probeQuantity : null);
+          if (settledQuantity == null) {
             probeQuantity = targetQuantity;
             continue;
+          }
+          if (stepConverged) {
+            traceNatural('SIZING_STEP_CONVERGED', {
+              iteration,
+              probeQuantity,
+              bridgeTargetQuantity: targetQuantity,
+              quantityStep: quantityStepValue,
+            });
           }
 
           const finalFundingBoundSupplementalCostInput = naturalFundingBoundSupplementalCostInput({
@@ -1175,7 +1201,7 @@ export function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
             sourceSupplementalCostInput,
             researchCodeSha: normalizedSha,
             entryTimestampMs: nowMs,
-            positionNotional: targetQuantity * learning.entryPrice,
+            positionNotional: settledQuantity * learning.entryPrice,
             nowMs: latencyCollection.evaluatedAtMs,
           });
           const finalLatencyBinding = bindAuthoritativePaperLatencyToSupplementalCostInput({
