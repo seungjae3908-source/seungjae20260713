@@ -40,6 +40,13 @@ export interface ScannerDataQualityResult {
   state: ScannerDataQualityState;
   score: number;
   strongSignalAllowed: boolean;
+  /**
+   * 마지막 완료봉 기준으로 진입·손절·목표(가격 계획)를 계산해도 되는지.
+   * 장 마감으로 인한 최신성 경고(STALE_TIMESTAMP, 최근 휴장 세션)만 있는 경우
+   * 강신호 자격은 막되 가격 계획은 허용한다. 그렇지 않으면 국내주식은 장 마감 후
+   * 모든 스캔에서 목표가가 비어 TARGET_UNVERIFIED 로 후보가 사라진다.
+   */
+  planAllowed: boolean;
   issues: ScannerDataQualityIssue[];
   observedCandleCount: number;
   expectedIntervalMs: number | null;
@@ -127,6 +134,33 @@ function median(values: number[]): number | null {
     : sorted[middle];
 }
 
+// 국내·미국 정규장 연속 매매 시간. 장 마감 후 시간외 단가 경매(예: 15:30→16:00)처럼
+// 정규장 밖 구간의 간격은 누락 캔들이 아니라 시장 구조상 정상 공백이다.
+const CONTINUOUS_SESSION_MINUTES: Record<string, { open: number; close: number }> = {
+  'Asia/Seoul': { open: 9 * 60, close: 15 * 60 + 30 },
+  'America/New_York': { open: 9 * 60 + 30, close: 16 * 60 },
+};
+
+function zonedClock(at: number, timeZone: string): { date: string; minute: number } {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date(at));
+  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
+  return {
+    date: `${get('year')}-${get('month')}-${get('day')}`,
+    minute: Number(get('hour')) * 60 + Number(get('minute')),
+  };
+}
+
+function isOutsideContinuousSession(previousAt: number, currentAt: number, timeZone: string): boolean {
+  const session = CONTINUOUS_SESSION_MINUTES[timeZone];
+  if (!session) return false;
+  const prev = zonedClock(previousAt, timeZone);
+  const cur = zonedClock(currentAt, timeZone);
+  if (prev.date !== cur.date) return false;
+  return prev.minute >= session.close || prev.minute < session.open || cur.minute <= session.open;
+}
+
 function shouldInspectGap(
   gap: number,
   expectedIntervalMs: number,
@@ -139,6 +173,7 @@ function shouldInspectGap(
   if (gap <= expectedIntervalMs * 1.8) return false;
   if (!sessionAware) return true;
   if (timeframe === '1D' || timeframe === '1W') return false;
+  if (isOutsideContinuousSession(previousAt, currentAt, sessionTimeZone)) return false;
   // Overnight/weekend/holiday closures are expected in stock markets. Six
   // hours is safely above an ordinary in-session interruption while below a
   // normal overnight gap in the markets currently supported here.
@@ -321,11 +356,24 @@ export function evaluateScannerDataQuality(input: ScannerDataQualityInput): Scan
       ? 'DEGRADED'
       : 'TRUSTED';
   const freshnessRestricted = issues.some((issue) => issue.code === 'STALE_TIMESTAMP' || issue.code === 'MARKET_CLOSED');
+  // 세션 종료로 설명되는 최신성 경고(+ 데이터 공백 경고)만 존재하는지. 이때는 다음 거래 세션이
+  // 아직 열리지 않아 새 봉이 없는 정상 상태이므로 '강신호'만 막고 계획 계산은 허용한다.
+  // 상위 시간봉(60m) 맥락에서 공급자 한 봉 누락(경고, 차단 아님)이 있더라도 세션 종료 경고와
+  // 겹치면 계획이 통째로 비워지던 문제(US 1D TARGET_UNVERIFIED)를 막는다. 점수 80 이상 조건은 유지.
+  const closedSessionStaleOnly = state !== 'DATA_UNTRUSTED'
+    && input.sessionAware === true
+    && issues.some((issue) => issue.code === 'STALE_TIMESTAMP' && issue.severity === 'warning')
+    && issues.every((issue) => issue.severity === 'warning'
+      && (issue.code === 'STALE_TIMESTAMP' || issue.code === 'MISSING_CANDLE'))
+    && lastTimestamp != null
+    && Number.isFinite(Date.parse(lastTimestamp))
+    && now - Date.parse(lastTimestamp) <= SESSION_AWARE_RECENT_STALE_MS;
 
   return {
     state,
     score,
     strongSignalAllowed: state !== 'DATA_UNTRUSTED' && score >= 80 && !freshnessRestricted,
+    planAllowed: state !== 'DATA_UNTRUSTED' && score >= 80 && (!freshnessRestricted || closedSessionStaleOnly),
     issues,
     observedCandleCount: input.candles.length,
     expectedIntervalMs,

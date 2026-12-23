@@ -1,5 +1,5 @@
-import { APP_API_REQUEST_TIMEOUT_MS } from '@/lib/auth-bootstrap';
-import { requireUserIntegrationsResponse } from '@/lib/user-integrations-response';
+import { APP_API_REQUEST_TIMEOUT_MS } from './auth-bootstrap.ts';
+import { requireUserIntegrationsResponse } from './user-integrations-response.ts';
 
 export type UserIntegrationsTerminal<T> =
   | {

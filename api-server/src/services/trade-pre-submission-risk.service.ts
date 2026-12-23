@@ -1,7 +1,9 @@
 import type { TradingRepository } from './trade-automation.repository';
+import { sameKstDay } from './kst-day-key';
 import { evaluateTradingPlan } from './trade-automation-risk.service';
 import { isRiskReducingExitPlan } from './live-connection-verification.service';
 import { tripKillSwitchForRiskFailure } from './trade-kill-switch.service';
+import { ownerVerificationOrderDecision } from './owner-live-verification-order.service';
 import { evaluateRiskEnvelope } from './trade-risk-envelope.service';
 import { resolveRulePackPilotDynamicCapPolicy } from './trade-rule-pack-pilot-capital.service';
 import type {
@@ -32,14 +34,6 @@ function unique(values: string[]) {
 
 function planVersion(plan: TradingPlan) {
   return Number.isInteger(plan.version) && Number(plan.version) >= 0 ? Number(plan.version) : 0;
-}
-
-function sameUtcDay(left: string, right: Date) {
-  const parsed = new Date(left);
-  return Number.isFinite(parsed.getTime())
-    && parsed.getUTCFullYear() === right.getUTCFullYear()
-    && parsed.getUTCMonth() === right.getUTCMonth()
-    && parsed.getUTCDate() === right.getUTCDate();
 }
 
 function referencePrice(plan: TradingPlan) {
@@ -149,7 +143,7 @@ export class TradePreSubmissionRiskService {
     const orders = await this.repository.listOrders(input.userId);
     const previousOrders = orders.filter((order) => order.id !== input.order.id);
     const dailyOrderCount = previousOrders.filter((order) =>
-      order.state !== 'PLANNED' && sameUtcDay(order.createdAt, now)).length;
+      order.state !== 'PLANNED' && sameKstDay(order.createdAt, now)).length;
     const openPositionCount = Math.max(
       input.snapshot.openPositionCount,
       previousOrders.filter((order) => OPEN_POSITION_STATES.has(order.state)).length,
@@ -217,8 +211,12 @@ export class TradePreSubmissionRiskService {
       }
     }
 
+    // 오너 검증 주문은 "전략 신호"가 아니라 실행 경로 점검이므로 신호 증거 요구를 면제한다.
+    // (가격·잔고·주문상한·중복·긴급정지·시장개장·스프레드 등 실행 안전 검사는 그대로 유지)
+    const ownerVerificationBypass = currentPlan.accountMode === 'live'
+      && ownerVerificationOrderDecision(currentPlan).allowed;
     const signalState = snapshot.signalState;
-    if (!riskReducing) {
+    if (!riskReducing && !ownerVerificationBypass) {
       if (signalState && BROKEN_SIGNAL_STATES.has(signalState)) blockCodes.push('SIGNAL_CONDITION_BROKEN');
       else if (signalState && !MAINTAINED_SIGNAL_STATES.has(signalState)) blockCodes.push('SIGNAL_NOT_ENTRY_READY');
       else if (!signalState) {

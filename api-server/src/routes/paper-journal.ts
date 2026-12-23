@@ -315,7 +315,14 @@ export function createPaperJournalRouter(
       const [orders, plans] = await Promise.all([
         canonical.listOrders(ownerId), canonical.listPlans(ownerId),
       ]);
-      return { orders, plans };
+      // 이 리더의 이름대로 '자동모의(Paper) 이력'만 돌려준다. 실거래 계획·주문을
+      // 함께 넘기면 Paper epoch 격리 판정이 실거래 계획을 레거시로 오판해
+      // 정상 계정도 4시장 모의계좌를 만들 수 없다.
+      const paperPlanIds = new Set(plans.filter((plan) => plan.accountMode === 'paper').map((plan) => plan.id));
+      return {
+        orders: orders.filter((order) => paperPlanIds.has(order.planId)),
+        plans: plans.filter((plan) => plan.accountMode === 'paper'),
+      };
     });
 
   const adminPolicyReader = dependencies.adminPolicyReader
@@ -1258,6 +1265,12 @@ function handleError(
   if (cause instanceof PaperJournalError) {
     return response.status(cause.statusCode).json(envelope({ ok: false, code: cause.code, message: cause.message }));
   }
+  // 원인을 응답에 노출하지는 않지만, 서버 로그에는 반드시 남긴다.
+  // (그동안 이 경로의 500 은 로그 없이 사라져 원인 추적이 불가능했다.)
+  const detail = cause instanceof Error
+    ? `${cause.name}: ${cause.message}`
+    : String(cause);
+  console.error(`[paper-journal] ${fallbackCode} ${detail.slice(0, 500)}`);
   return response.status(500).json(envelope({ ok: false, code: fallbackCode, message: fallbackMessage }));
 }
 

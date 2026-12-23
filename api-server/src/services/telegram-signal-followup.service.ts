@@ -241,6 +241,9 @@ export function buildTelegramSignalFollowups(
   for (const card of cards) {
     const state = announced.get(card.signalId);
     if (!state) continue;
+    // B/C/D 등급 · 노이즈 필터 탈락 카드는 팔로업 알림을 생성하지 않는다.
+    if (card.signalGrade != null && card.signalGrade !== 'S' && card.signalGrade !== 'A') continue;
+    if (card.signalQuality && card.signalQuality.pass === false) continue;
     state.lastSeenAt = now;
 
     const expiryMs = Date.parse(state.expiresAt);
@@ -381,6 +384,8 @@ function lifecycleOrderEnabled(card: ScannerSignalCard, state: AnnouncedSignal, 
   if (!['ENTRY_ZONE', 'APPROVAL_PENDING', 'READY_FOR_APPROVAL'].includes(card.signalState)) return false;
   if (state.stopReached || state.reachedTargets.size > 0) return false;
   if (card.dataState !== 'complete' || card.strongSignalEligible !== true) return false;
+  if (card.signalGrade != null && card.signalGrade !== 'S' && card.signalGrade !== 'A') return false;
+  if (card.signalQuality && card.signalQuality.pass === false) return false;
   if (card.direction !== 'LONG' && (card.direction !== 'SHORT' || card.assetClass !== 'coin_futures')) return false;
   const expiresAt = Date.parse(card.expiresAt);
   const originalExpiry = Date.parse(state.expiresAt);

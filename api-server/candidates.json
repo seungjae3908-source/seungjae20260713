@@ -1,0 +1,21 @@
+{
+  "timestamp": "2026-12-21T05:30:07.883Z",
+  "regime": null,
+  "leverage": 1,
+  "leverageNote": "not_decided_by_scanner (leverage must be set by explicit operator policy)",
+  "source": "futures_scan_latest.json",
+  "scanAt": "2026-12-21T05:26:22.664Z",
+  "status": "SIGNALS",
+  "reason": null,
+  "scannedCount": 45,
+  "signals": [
+    {
+      "symbol": "FETUSDT",
+      "side": "LONG",
+      "entry": 0.0799,
+      "stop": 0.07765,
+      "score": 76,
+      "reason": "DROP_8.3% SELL_VOL_COOL_0.48x RSI_REBOUND_27.1 LOWER_BOUNCE TAKER_BAL_50%"
+    }
+  ]
+}

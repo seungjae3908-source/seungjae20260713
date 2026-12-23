@@ -1,0 +1,168 @@
+{
+  "round": 82,
+  "title": "격리 QA 환경 구축 계획 수립 (승인 경계 및 사전 점검)",
+  "mode": "PLANNING_WITH_READ_ONLY_PRECHECK",
+  "protection": {
+    "before": {
+      "branch": "agent/research-ui-markets-20261202",
+      "head": "1c9124231",
+      "runResearchLoopSha256Prefix": "a68fe0574353ac3d",
+      "apiServerTestMjsSha256Prefix": "41502071bb5a34d5",
+      "stockAnalyzerPackageJsonSha256Prefix": "6ab7b4d9d82ab9ee",
+      "cronLines": 42,
+      "cronSha1Prefix": "d4fb761517bd",
+      "pm2": "26/26 online",
+      "stockAppRestartTime": 60,
+      "healthz": 200,
+      "apiHealth": 200,
+      "btcGridPid": 4022323,
+      "queueSha256Prefix": "c1f5efd3a17c",
+      "optBundleMtime": "2026-11-30 09:27:22",
+      "dashboard": { "P": 8, "S": 76, "B": 46, "N": 1, "percent": 6.2 }
+    },
+    "after": "IDENTICAL",
+    "mismatches": 0
+  },
+  "precheck": {
+    "disk": { "device": "/dev/vda2", "size": "75G", "used": "53G", "available": "19G", "usePercent": 74 },
+    "memory": { "totalGb": 3, "usedGb": 1, "availableGb": 1 },
+    "cpuCores": 2,
+    "nodeVersion": "v22.23.1",
+    "freePorts": { "apiCandidate": [8082, 8083, 8084, 8085, 8086, 8087, 8088, 8089, 8090], "staticCandidate": [4180, 4181, 4182, 4183, 4184, 4185] },
+    "supabaseMigrations": { "apiServer": 58, "root": 9, "rlsEnabledFiles": 26, "seedScriptsFound": 0 },
+    "authMechanism": "Supabase Auth auth.getUser(token) + profiles table capabilities",
+    "feApiBaseOverrideSupported": "stock-analyzer/src/lib/api.ts:618 VITE_API_BASE_URL",
+    "capabilityVocabulary": ["canAccessBasicInfo", "canAccessSpot", "canAccessFutures", "canAccessAiChart", "canAccessBacktests", "canAccessPaperTrading", "canAccessJournalSync", "canAccessAutoTrading", "canPlaceOrders", "canManageMembers"]
+  },
+  "stagingPlan": {
+    "port": 8082,
+    "entry": "/root/seungjae20260713/api-server/.qa-dist/index.mjs (new build, prod dist untouched)",
+    "cwd": "/root/qa-staging/api-server (dedicated dir with QA .env so prod .env is never loaded)",
+    "processManager": "setsid nohup node .qa-dist/index.mjs (PM2 26 processes untouched)",
+    "rollbackProcessManager": "pm2 add seungjae-qa-staging only if approved (E8)",
+    "staticFrontend": "served by the staging API on the same origin (app.ts:26) => no CORS/proxy needed; FE BASE='/api' resolves to QA API",
+    "memoryOption": "NODE_OPTIONS=--max-old-space-size=512",
+    "envPolicy": {
+      "NODE_ENV": "staging",
+      "PORT": 8082,
+      "supabase": "QA project keys only, QA_ prefixed",
+      "executionAuthority": "NONE",
+      "LIVE_TRADING": "false",
+      "ORDER_EXECUTION_ENABLED": "false",
+      "LIVE_TRADING_ACTIVATION_APPROVED": "false",
+      "SPOT_LIVE_LIMITED_ACTIVATION_APPROVED": "false",
+      "FUTURES_LIVE_EXECUTION_AUTHORITY": "NONE",
+      "REAL_ORDER_ENABLED": "false (stricter than prod)",
+      "PRIVATE_TRADING_API_ALLOWED": "false (stricter than prod)",
+      "AUTO_TRADING": "false",
+      "LIVE_AUTOMATIC_TRADING_ENABLED": "false",
+      "exchangeCredentials": "not injected (empty)"
+    }
+  },
+  "qaDatabasePlan": {
+    "approach": "separate Supabase project (e.g. stock-app-qa)",
+    "steps": [
+      "create project (approval E1)",
+      "replay api-server/supabase/migrations 58 files in order (verify root 9 as duplicates/legacy)",
+      "verify RLS across 26 files",
+      "write minimal QA seed (auth user + profiles row + minimal paper/journal rows) — no seed scripts exist",
+      "inject QA keys only into staging env; never mix with prod keys",
+      "verify /api/health 200, unauth data 401, authed read 200"
+    ],
+    "crossContaminationGuards": [
+      "staging cwd has its own .env => prod .env never loaded",
+      "QA service role key file mode 0600, name prefixed QA_",
+      "self-check aborts startup if SUPABASE_URL equals prod host",
+      "QA writes never touch prod backups/ledgers"
+    ]
+  },
+  "qaAccountPlan": {
+    "capabilities": {
+      "canAccessBasicInfo": true,
+      "canAccessSpot": true,
+      "canAccessFutures": true,
+      "canAccessAiChart": true,
+      "canAccessBacktests": true,
+      "canAccessPaperTrading": true,
+      "canAccessJournalSync": true,
+      "canAccessAutoTrading": false,
+      "canPlaceOrders": false,
+      "canManageMembers": false
+    },
+    "rationale": "canPlaceOrders=false makes POST /api/trade-automation/plans return 403 CAPABILITY_REQUIRED — a safe, verifiable negative path (trade-automation.ts:264)",
+    "provisioning": "QA Supabase project only; operator supplies credentials; no prod account use, no arbitrary creation, no brute force"
+  },
+  "sessionPlan": {
+    "issue": "login against QA project -> access token",
+    "storage": "/root/qa-staging/session/state.json mode 0600, dir 0700",
+    "prohibitions": ["never commit", "never print in logs/reports", "no curl -v", "no shell history leakage"],
+    "expiryVerification": "GET /api/auth/profile 200 -> after expiry 401 -> re-login -> 200 (3-stage)",
+    "permissionVerification": "with canPlaceOrders=false, POST /api/trade-automation/plans expects 403 CAPABILITY_REQUIRED",
+    "disposal": "delete session file + rotate QA password after verification"
+  },
+  "isolationRules": [
+    "prod DB/keys never used by staging",
+    "no exchange credentials in QA env",
+    "QA live locks all false (stricter than prod)",
+    "/opt bundle read-only; QA uses new .qa-dist",
+    "research loop, BTC Grid 4022323, cron 42 lines untouched",
+    "PM2 26 untouched (nohup preferred)",
+    "port 8082 only"
+  ],
+  "costAndRollback": {
+    "costCheckpoints": [
+      "Supabase free tier vs Pro (~$25/mo); org project quota",
+      "no extra server cost (same host), but 3G RAM / 2 core contention",
+      "disk ~19G free, sufficient",
+      "no extra egress cost assumed (existing public provider calls)",
+      "free tier has no automatic backups => manual snapshot required"
+    ],
+    "backupRollback": [
+      { "stage": "S0", "backup": "record sha256 of protected files and /opt bundle", "rollback": "no change" },
+      { "stage": "S1 project create", "backup": "migrations live in git", "rollback": "delete project" },
+      { "stage": "S2 schema apply", "backup": "pg_dump if available or SQL re-apply", "rollback": "recreate project" },
+      { "stage": "S3 seed", "backup": "seed SQL file retained", "rollback": "re-run seed / truncate" },
+      { "stage": "S4 staging start", "backup": "keep previous .qa-dist", "rollback": "kill process, restore dir" },
+      { "stage": "S5 auth E2E", "backup": "QA DB snapshot before each write test", "rollback": "restore snapshot or recreate" }
+    ],
+    "prodRollbackNeeded": false
+  },
+  "approvalItems": [
+    { "id": "E1", "item": "create Supabase QA project", "nature": "external paid/quota resource", "risk": "MEDIUM", "approved": false },
+    { "id": "E2", "item": "apply 58 QA migrations", "nature": "QA DB only", "risk": "MEDIUM", "approved": false },
+    { "id": "E3", "item": "add QA seed SQL file", "nature": "new repo file", "risk": "LOW", "approved": false },
+    { "id": "E4", "item": "issue QA account + profiles row", "nature": "QA DB write", "risk": "LOW", "approved": false },
+    { "id": "E5", "item": "write QA env file with secrets", "nature": "new file with secrets", "risk": "MEDIUM", "approved": false },
+    { "id": "E6", "item": "build .qa-dist (uses ~1G RAM)", "nature": "build", "risk": "MEDIUM", "approved": false },
+    { "id": "E7", "item": "start staging process on :8082", "nature": "process/network", "risk": "MEDIUM", "approved": false },
+    { "id": "E8", "item": "optional PM2 registration of seungjae-qa-staging", "nature": "PM2 change", "risk": "MEDIUM", "approved": false },
+    { "id": "E9", "item": "optional FE QA rebuild with VITE_API_BASE_URL", "nature": "build", "risk": "MEDIUM", "approved": false },
+    { "id": "E10", "item": "run write verification tests", "nature": "QA DB writes", "risk": "MEDIUM", "approved": false }
+  ],
+  "round83EntryConditions": [
+    "E1-E5 approved and completed",
+    "isolation self-check: SUPABASE_URL differs from prod, no exchange keys, all live flags false",
+    "staging :8082 /api/health 200, unauth data 401, PM2 26/26 unchanged",
+    "session file 0600, not committed, logs masked",
+    "D3 baseline fixed (bundle 11-30 vs source diff, items #1-#2 known-unapplied)",
+    "write scope limited to QA DB; orders/positions/private exchange API permanently excluded",
+    "protection re-check (26/26, restart_time 60, health 200/200, BTC Grid 4022323, queue c1f5efd3)"
+  ],
+  "dashboard": { "P": 8, "S": 76, "B": 46, "N": 1, "percent": 6.2, "changed": false, "reason": "planning round; zero newly verified feature criteria" },
+  "counts": {
+    "externalResourcesCreated": 0,
+    "dbConnections": 0,
+    "dbWrites": 0,
+    "builds": 0,
+    "deploys": 0,
+    "pm2Actions": 0,
+    "cronChanges": 0,
+    "accountsCreated": 0,
+    "secretsPrinted": 0,
+    "stateChangingRequests": 0,
+    "localHttpGetProbes": 2,
+    "portBindTests": 16
+  },
+  "finalState": "QA_ENVIRONMENT_PLAN_READY_AWAITING_APPROVAL",
+  "artifacts": ["docs/app-audit-round82-report.md", "tools/app-audit/out/ai-dev-loop-round82.json", "docs/app-audit-master-dashboard.md (section 20 appended)"]
+}

@@ -1,0 +1,27 @@
+{
+  "schema": "stage2-signal-agreement-v1",
+  "generatedAt": "2026-12-01T23:30:27.631Z",
+  "note": "같은 앵커에서 v1/v2 의 실행 방향(long/short/none)이 동일한지 센 값. 방향이 같으면 Net 손익도 동일하다.",
+  "agreement": {
+    "btcusdt-futures-15m-52d": {
+      "anchors": 178,
+      "sameSignal": 154,
+      "differentSignal": 24
+    },
+    "ethusdt-futures-15m-52d": {
+      "anchors": 178,
+      "sameSignal": 132,
+      "differentSignal": 46
+    },
+    "btcusdt-futures-1h-83d": {
+      "anchors": 128,
+      "sameSignal": 128,
+      "differentSignal": 0
+    },
+    "ethusdt-futures-1h-83d": {
+      "anchors": 128,
+      "sameSignal": 122,
+      "differentSignal": 6
+    }
+  }
+}

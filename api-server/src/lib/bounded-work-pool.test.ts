@@ -23,6 +23,13 @@ import {
   MARKET_LISTING_ITEM_TIMEOUT_MS,
 } from '../services/market-listing-work-pool';
 
+// 타이머를 쓰지 않는 결정론적 양보. 전체 스위트가 CPU를 점유해 wall-clock
+// 타이머가 지연되어도 per-item 예산과 경쟁하지 않으므로, 동시성·용량·정리
+// 불변식을 그대로 검증할 수 있다.
+async function yieldMicrotasks(turns = 3): Promise<void> {
+  for (let turn = 0; turn < turns; turn += 1) await Promise.resolve();
+}
+
 function delay(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(resolve, ms);
@@ -76,11 +83,11 @@ test('bounded worker pool completes normal work without exceeding concurrency', 
   let observedMaximum = 0;
   const result = await runBoundedWorkPool(
     Array.from({ length: 9 }, (_, index) => index),
-    async (item, _index, signal) => {
+    async (item, _index, _signal) => {
       active += 1;
       observedMaximum = Math.max(observedMaximum, active);
       try {
-        await delay(12, signal);
+        await yieldMicrotasks();
         return item * 2;
       } finally {
         active -= 1;
@@ -106,10 +113,16 @@ test('per-item timeout is explicit and aborts the timed-out worker signal', asyn
       signal.addEventListener('abort', () => {
         abortedSignals += 1;
       }, { once: true });
+      // 짧은 항목은 타이머 대신 마이크로태스크로 완료해, 호스트 부하가
+      // 35ms 예산을 갉아먹어도 "정상 항목은 완료된다"는 계약이 유지된다.
+      if (ms <= 5) {
+        await yieldMicrotasks();
+        return ms;
+      }
       await delay(ms, signal);
       return ms;
     },
-    { concurrency: 2, deadlineMs: 200, itemTimeoutMs: 35 },
+    { concurrency: 2, deadlineMs: 200, itemTimeoutMs: 35, now: () => 1_000 },
   );
 
   assert.equal(result.fulfilledCount, 1);
@@ -140,7 +153,9 @@ test('timed-out lanes are not reused while non-cooperative work is still running
         active -= 1;
       }
     },
-    { concurrency: 2, deadlineMs: 200, itemTimeoutMs: 25 },
+    // 주입 시계를 고정한다. 데드라인(200ms)이 wall-clock이면 CPU 기아 상태에서
+    // 두 번째 레인이 시작되기도 전에 예산이 만료되어 started=[0]이 된다.
+    { concurrency: 2, deadlineMs: 200, itemTimeoutMs: 25, now: () => 1_000 },
   );
 
   try {
@@ -210,25 +225,34 @@ test('provider rejections remain distinct from timeouts', async () => {
 test('external abort stops new work and aborts active workers', async () => {
   const controller = new AbortController();
   const started: number[] = [];
+  const releases: Array<() => void> = [];
+  // 작업을 붙잡아 두고(비협조) 취소 시점을 타이머가 아니라 마이크로태스크로 고정한다.
+  // 20ms 타이머는 CPU 기아에서 항목 예산(300ms)보다 늦게 발화해 timed_out으로 뒤바뀔 수 있다.
   const promise = runBoundedWorkPool(
     Array.from({ length: 20 }, (_, index) => index),
-    async (item, _index, signal) => {
+    async (item) => {
       started.push(item);
-      await delay(100, signal);
+      await new Promise<void>((resolve) => releases.push(resolve));
       return item;
     },
-    { concurrency: 3, deadlineMs: 500, itemTimeoutMs: 300, signal: controller.signal },
+    { concurrency: 3, deadlineMs: 30_000, itemTimeoutMs: 30_000, signal: controller.signal, now: () => 1_000 },
   );
 
-  setTimeout(() => controller.abort(new Error('client disconnected')), 20);
+  await yieldMicrotasks();
+  controller.abort(new Error('client disconnected'));
   const result = await promise;
   assert.equal(result.aborted, true);
   assert.ok(result.startedCount <= 3);
   assert.ok(started.length <= 3);
+  for (const release of releases) release();
+  await new Promise<void>((resolve) => setImmediate(resolve));
 });
 
 test('process-wide admission bounds repeated independent pools and drains late resolves', async () => {
-  const control = admissionControl({ timeoutThreshold: 2, cooldownMs: 100 });
+  // cooldown 만료를 wall-clock에 맡기면 부하 상황에서 서킷이 먼저 닫혀 버린다.
+  // 주입 가능한 시계를 고정해 "cooldown 동안 서킷 유지" 계약을 결정론적으로 검증한다.
+  const clock = () => 1_000;
+  const control = admissionControl({ timeoutThreshold: 2, cooldownMs: 100, now: clock });
   const identity = admissionIdentity('scanner', 'kr', 'asset-scan');
   const releases: Array<() => void> = [];
   const physicalAfterEachPool: number[] = [];
@@ -250,6 +274,7 @@ test('process-wide admission bounds repeated independent pools and drains late r
       concurrency: 2,
       deadlineMs: 40,
       itemTimeoutMs: 10,
+      now: clock,
       admission: { control, identity },
     },
   );
@@ -324,7 +349,8 @@ test('parallel requests creating separate pools share the configured provider ca
 });
 
 test('a permanently hung provider remains observable while another provider domain stays available', async () => {
-  const control = admissionControl({ timeoutThreshold: 2, cooldownMs: 100 });
+  const clock = () => 1_000;
+  const control = admissionControl({ timeoutThreshold: 2, cooldownMs: 100, now: clock });
   const hungIdentity = admissionIdentity('public-market', 'hung.example', 'quote');
   const healthyIdentity = admissionIdentity('public-market', 'healthy.example', 'quote');
   let healthyActive = 0;
@@ -337,16 +363,17 @@ test('a permanently hung provider remains observable while another provider doma
       concurrency: 2,
       deadlineMs: 40,
       itemTimeoutMs: 10,
+      now: clock,
       admission: { control, identity: hungIdentity },
     },
   );
   const healthy = await runBoundedWorkPool(
     [0, 1, 2, 3],
-    async (item, _index, signal) => {
+    async (item, _index, _signal) => {
       healthyActive += 1;
       healthyHighWater = Math.max(healthyHighWater, healthyActive);
       try {
-        await delay(2, signal);
+        await yieldMicrotasks();
         return item;
       } finally {
         healthyActive -= 1;
@@ -356,6 +383,7 @@ test('a permanently hung provider remains observable while another provider doma
       concurrency: 2,
       deadlineMs: 100,
       itemTimeoutMs: 30,
+      now: clock,
       admission: { control, identity: healthyIdentity },
     },
   );
@@ -410,9 +438,12 @@ test('circuit opens on a full timed-out partition and a bounded half-open succes
     [0, 1],
     async () => new Promise<void>((resolve) => releases.push(resolve)),
     {
+      // 서킷 시계는 control이 따로 갖는다. 풀 데드라인을 벽시계에 맡기면
+      // 기아 상태에서 레인 시작 전에 예산이 만료되어 timedOutCount=0이 된다.
       concurrency: 2,
       deadlineMs: 40,
       itemTimeoutMs: 10,
+      now: () => 1_000,
       admission: { control, identity },
     },
   );
@@ -495,7 +526,7 @@ test('mixed cooperative and non-cooperative work preserves fast progress and eve
           return item;
         }
         if (item === 'slow') {
-          await delay(5, signal);
+          await yieldMicrotasks();
           completed.push(item);
           return item;
         }
@@ -517,6 +548,7 @@ test('mixed cooperative and non-cooperative work preserves fast progress and eve
       concurrency: 3,
       deadlineMs: 100,
       itemTimeoutMs: 20,
+      now: () => 1_000,
       admission: { control, identity },
     },
   );
@@ -573,14 +605,20 @@ test('caller abort is logically terminal while non-cooperative physical work rem
     async () => new Promise<void>((resolve) => { release = resolve; }),
     {
       concurrency: 1,
-      deadlineMs: 200,
-      itemTimeoutMs: 150,
+      // CPU 기아가 150ms 항목 예산을 먼저 소진하지 않도록 예산을 크게 두고 시계를 고정한다.
+      // 검증 대상은 '취소가 논리적으로 종결된다'는 계약이지 타이머 경주가 아니다.
+      deadlineMs: 30_000,
+      itemTimeoutMs: 30_000,
       signal: caller.signal,
+      now: () => 1_000,
       admission: { control, identity },
     },
   );
 
-  setTimeout(() => caller.abort(new Error('caller disconnected')), 5);
+  // 5ms 타이머 대신 시작 직후 결정론적으로 취소한다. 호스트가 바쁠 때
+  // 타이머가 150ms 항목 예산보다 늦게 발화해 timed_out으로 뒤바뀌는 것을 막는다.
+  await yieldMicrotasks();
+  caller.abort(new Error('caller disconnected'));
   const result = await promise;
   assert.equal(result.aborted, true);
   assert.equal(result.rejectedCount, 1);
@@ -604,11 +642,11 @@ test('fast provider work retains configured parallelism without capacity rejecti
   let highWater = 0;
   const result = await runBoundedWorkPool(
     Array.from({ length: 18 }, (_, index) => index),
-    async (item, _index, signal) => {
+    async (item, _index, _signal) => {
       active += 1;
       highWater = Math.max(highWater, active);
       try {
-        await delay(2, signal);
+        await yieldMicrotasks();
         return item;
       } finally {
         active -= 1;
@@ -618,6 +656,7 @@ test('fast provider work retains configured parallelism without capacity rejecti
       concurrency: 6,
       deadlineMs: 200,
       itemTimeoutMs: 50,
+      now: () => 1_000,
       admission: { control, identity },
     },
   );
@@ -1002,11 +1041,11 @@ test('market listing work collector preserves full results under bounded concurr
   let observedMaximum = 0;
   const result = await collectMarketListingWork(
     Array.from({ length: 12 }, (_, index) => index),
-    async (item, _index, signal) => {
+    async (item, _index, _signal) => {
       active += 1;
       observedMaximum = Math.max(observedMaximum, active);
       try {
-        await delay(8, signal);
+        await yieldMicrotasks();
         return item * 3;
       } finally {
         active -= 1;
@@ -1036,7 +1075,8 @@ test('market listing work collector marks fulfilled unusable provider outcomes a
         return null;
       }
     },
-    { concurrency: 3, deadlineMs: 200, itemTimeoutMs: 100 },
+    // 즉시 끝나는 작업이므로 항목 예산을 wall-clock에 묶지 않는다(기아 시 거짓 타임아웃).
+    { concurrency: 3, deadlineMs: 30_000, itemTimeoutMs: 30_000, now: () => 1_000 },
   );
 
   const usable = result.values.filter((value): value is string => value !== null);
@@ -1056,7 +1096,9 @@ test('market listing work collector reports deadline-limited data as partial wit
       await delay(80, signal);
       return item;
     },
-    { concurrency: 2, deadlineMs: 35, itemTimeoutMs: 30 },
+    // 데드라인을 주입 시계로 고정한다. wall-clock 35ms면 기아 상태에서 아무 항목도
+    // 시작하지 못해 timedOutCount>0 계약이 무너진다(항목 타임아웃 자체는 실제 타이머로 검증).
+    { concurrency: 2, deadlineMs: 35, itemTimeoutMs: 30, now: () => 1_000 },
   );
 
   assert.equal(result.diagnostics.status, 'partial');

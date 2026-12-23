@@ -210,24 +210,16 @@ EOF
   ln -sfn "$RELEASE_DIR" "$CURRENT_LINK"
   privileged systemctl daemon-reload
   privileged systemctl enable "$SERVICE_NAME"
-  privileged systemctl enable "$CYCLE_TIMER"
-  # 이미 실행 중인 구 SHA 서비스는 enable --now 로 재시작되지 않는다. 새 릴리스가
-  # 실제로 뜨도록 항상 restart 하고, health 가 새 SHA 로 준비될 때까지 재시도한다.
+  # 이미 실행 중인 서비스는 enable --now 만으로 재시작되지 않아 새 SHA/심볼릭 링크를
+  # 읽지 않는다. 배포 시 항상 재시작해 health 의 serviceSha·snapshot 일치를 보장한다.
   privileged systemctl restart "$SERVICE_NAME"
-  privileged systemctl restart "$CYCLE_TIMER"
-  local health_ready=0
-  local attempt
-  for attempt in $(seq 1 20); do
-    if curl --fail --silent --show-error http://127.0.0.1:8790/health > "$BASE_DIR/health.json" 2>/dev/null \
-      && node -e "const fs=require('fs');const h=JSON.parse(fs.readFileSync(process.argv[1]));if(h.ok!==true||h.executionAuthority!=='NONE'||h.privateTradingApiAllowed!==false||h.realOrderAllowed!==false||h.serviceSha!==process.argv[2]||h.bindHost!=='127.0.0.1'||h.snapshotReady!==true)process.exit(1)" "$BASE_DIR/health.json" "$TARGET_SHA"; then
-      health_ready=1
-      break
-    fi
-    sleep 1
-  done
+  privileged systemctl enable --now "$CYCLE_TIMER"
+  sleep 1
   privileged systemctl is-active --quiet "$SERVICE_NAME" || fail "SERVICE_NOT_ACTIVE"
   privileged systemctl is-active --quiet "$CYCLE_TIMER" || fail "CYCLE_TIMER_NOT_ACTIVE"
-  [ "$health_ready" = "1" ] || fail "HEALTH_NOT_READY"
+
+  curl --fail --silent --show-error http://127.0.0.1:8790/health > "$BASE_DIR/health.json"
+  node -e "const fs=require('fs');const h=JSON.parse(fs.readFileSync(process.argv[1]));if(h.ok!==true||h.executionAuthority!=='NONE'||h.privateTradingApiAllowed!==false||h.realOrderAllowed!==false||h.serviceSha!==process.argv[2]||h.bindHost!=='127.0.0.1'||h.snapshotReady!==true)process.exit(1)" "$BASE_DIR/health.json" "$TARGET_SHA"
 }
 
 case "$MODE" in

@@ -1,0 +1,174 @@
+{
+  "schemaVersion": 1,
+  "status": "research_hold",
+  "market": "CRYPTO_SPOT",
+  "exchange": "UPBIT",
+  "group": "upbit-spot-4h-btc-eth",
+  "crossSymbol": true,
+  "symbols": [
+    "BTC",
+    "ETH"
+  ],
+  "researchOnly": true,
+  "liveExecutionAllowed": false,
+  "privateAccountRequestAllowed": false,
+  "baselineTest": {
+    "sampleCount": 360,
+    "accuracy": 0.3611111111111111,
+    "balancedAccuracy": 0.2635155218160726,
+    "macroF1": 0.24276396448310064,
+    "logLoss": 1.2803804479406153,
+    "brier": 0.7486310749598903,
+    "expectedCalibrationError": 0.2036413526645535
+  },
+  "candidateTest": {
+    "sampleCount": 360,
+    "accuracy": 0.3138888888888889,
+    "balancedAccuracy": 0.3334290230434998,
+    "macroF1": 0.25713244192898893,
+    "logLoss": 1.1597434096006554,
+    "brier": 0.7038719866920211,
+    "expectedCalibrationError": 0.14591487709751366
+  },
+  "comparison": {
+    "promoted": false,
+    "status": "candidate_hold",
+    "logLossImprovement": 0.12063703833995998,
+    "macroF1Delta": 0.014368477445888289,
+    "accuracyDelta": -0.04722222222222222,
+    "reasons": [
+      "accuracy_regressed"
+    ]
+  },
+  "perSymbol": {
+    "BTC": {
+      "baseline": {
+        "sampleCount": 180,
+        "accuracy": 0.37222222222222223,
+        "balancedAccuracy": 0.26180555555555557,
+        "macroF1": 0.23446523446523448,
+        "logLoss": 1.2582464312075479,
+        "brier": 0.7397370314305067,
+        "expectedCalibrationError": 0.18188205828139078
+      },
+      "candidate": {
+        "sampleCount": 180,
+        "accuracy": 0.3111111111111111,
+        "balancedAccuracy": 0.3152146464646464,
+        "macroF1": 0.2475832076612927,
+        "logLoss": 1.1374049418550278,
+        "brier": 0.6922631606267,
+        "expectedCalibrationError": 0.14528408685980754
+      },
+      "comparison": {
+        "promoted": false,
+        "status": "candidate_hold",
+        "logLossImprovement": 0.12084148935252004,
+        "macroF1Delta": 0.013117973196058202,
+        "accuracyDelta": -0.061111111111111116,
+        "reasons": [
+          "accuracy_regressed"
+        ]
+      }
+    },
+    "ETH": {
+      "baseline": {
+        "sampleCount": 180,
+        "accuracy": 0.35,
+        "balancedAccuracy": 0.2638156386149965,
+        "macroF1": 0.2452471428774746,
+        "logLoss": 1.3025144646736828,
+        "brier": 0.7575251184892765,
+        "expectedCalibrationError": 0.22629860201827728
+      },
+      "candidate": {
+        "sampleCount": 180,
+        "accuracy": 0.31666666666666665,
+        "balancedAccuracy": 0.349524828658055,
+        "macroF1": 0.2642002526691273,
+        "logLoss": 1.1820818773462833,
+        "brier": 0.7154808127573405,
+        "expectedCalibrationError": 0.15065000362368644
+      },
+      "comparison": {
+        "promoted": false,
+        "status": "candidate_hold",
+        "logLossImprovement": 0.12043258732739948,
+        "macroF1Delta": 0.018953109791652684,
+        "accuracyDelta": -0.033333333333333326,
+        "reasons": [
+          "accuracy_regressed"
+        ]
+      }
+    }
+  },
+  "datasets": {
+    "BTC": {
+      "candleCount": 1440,
+      "pageCount": 8,
+      "firstTimestamp": 1775275200000,
+      "lastTimestamp": 1795996800000,
+      "quality": {
+        "candleCount": 1440,
+        "duplicates": 0,
+        "outOfOrder": 0,
+        "gaps": 0,
+        "zeroVolume": 0,
+        "maximumGapMs": 14400000,
+        "status": "clean",
+        "issues": [],
+        "duplicateRowsRemoved": 0,
+        "rejectedRows": 0,
+        "rejected": []
+      },
+      "split": {
+        "total": 1235,
+        "train": 864,
+        "validation": 179,
+        "test": 180,
+        "purgedBetweenTrainValidation": 6,
+        "purgedBetweenValidationTest": 6,
+        "trainLastFutureTimestamp": 1790654400000,
+        "validationFirstAnchorTimestamp": 1790668800000,
+        "validationLastFutureTimestamp": 1793318400000,
+        "testFirstAnchorTimestamp": 1793332800000
+      }
+    },
+    "ETH": {
+      "candleCount": 1440,
+      "pageCount": 8,
+      "firstTimestamp": 1775275200000,
+      "lastTimestamp": 1795996800000,
+      "quality": {
+        "candleCount": 1440,
+        "duplicates": 0,
+        "outOfOrder": 0,
+        "gaps": 0,
+        "zeroVolume": 0,
+        "maximumGapMs": 14400000,
+        "status": "clean",
+        "issues": [],
+        "duplicateRowsRemoved": 0,
+        "rejectedRows": 0,
+        "rejected": []
+      },
+      "split": {
+        "total": 1235,
+        "train": 864,
+        "validation": 179,
+        "test": 180,
+        "purgedBetweenTrainValidation": 6,
+        "purgedBetweenValidationTest": 6,
+        "trainLastFutureTimestamp": 1790654400000,
+        "validationFirstAnchorTimestamp": 1790668800000,
+        "validationLastFutureTimestamp": 1793318400000,
+        "testFirstAnchorTimestamp": 1793332800000
+      }
+    }
+  },
+  "limitations": [
+    "price-volume features only (causal bottom-proximity, lower-wick, and rebound proxy for marketFeatures)",
+    "classification metrics are not trading PnL",
+    "shadow_candidate still requires cost-aware PnL and extended walk-forward confirmation"
+  ]
+}

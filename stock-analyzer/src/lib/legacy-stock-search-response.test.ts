@@ -4,7 +4,7 @@ import {
   INVALID_LEGACY_STOCK_SEARCH_RESPONSE,
   isLegacyStockSearchResponsePath,
   requireLegacyStockSearchResponse,
-} from './legacy-stock-search-response';
+} from './legacy-stock-search-response.ts';
 
 const nowMs = Date.parse('2026-09-10T03:30:00.000Z');
 const now = new Date(nowMs).toISOString();

@@ -298,8 +298,12 @@ async function buildUs(): Promise<SectorPopularResult> {
 }
 
 async function getSectorPopular(market: 'KR' | 'US'): Promise<SectorPopularResult> {
-  return cached(`sector-popular:v2:${market}`, TTL.quote, async () =>
-    market === 'KR' ? buildKr() : buildUs(),
+  return cached(
+    `sector-popular:v2:${market}`,
+    TTL.quote,
+    async () => (market === 'KR' ? buildKr() : buildUs()),
+    // 공급자 응답이 10초 이상 걸린다. 만료값이 있으면 즉시 보여주고 갱신은 뒤에서 한다.
+    { staleWhileRevalidate: true },
   );
 }
 

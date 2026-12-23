@@ -1,0 +1,153 @@
+{
+  "contract": "ai-dev-loop-round46/v1",
+  "round": 46,
+  "atKst": "2026-12-04T19:00+09:00",
+  "goal": "7영역 실동작 검증·실제 결함 기반 비보호 순환",
+  "protectedState": {
+    "branch": "agent/research-ui-markets-20261202",
+    "head": "1c9124231",
+    "crontab": {
+      "lines": 42,
+      "sha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+      "modified": false
+    },
+    "systemdTimers": {
+      "disabledResearchTimersObserved": 9,
+      "touched": 0
+    },
+    "pm2": {
+      "online": 26,
+      "restarted": 0
+    },
+    "healthz": {
+      "port": 8080,
+      "status": 200
+    },
+    "btcGridPid": 4022323,
+    "scanner": {
+      "sha256": "e2194b3f82394c10a0d7b239e48b8c82a19b0b1e0b8636c083b7dbc6ba66b873",
+      "match": true
+    },
+    "protectedSnapshot": {
+      "count": 42,
+      "missing": 0
+    },
+    "deploy": false,
+    "mainPush": false,
+    "realOrders": 0,
+    "safety": {
+      "executionAuthority": "NONE",
+      "liveTrading": false,
+      "paidFallback": false,
+      "orderAllowed": false,
+      "productionDeployAllowed": false,
+      "pm2RestartAllowed": false,
+      "mainPushAllowed": false,
+      "legacyQueueRebuildAllowed": false,
+      "crontabEditAllowed": false,
+      "systemdTimerToggleAllowed": false
+    }
+  },
+  "liveChecks": {
+    "base": "http://127.0.0.1:8080 (읽기 전용 GET, -m 4s)",
+    "results": [
+      {
+        "area": "1 인증·권한",
+        "probe": "GET /api/market/summary, /api/futures, /api/crypto/futures/account, /api/paper-journal/four-market/status, /api/research/overview",
+        "observed": "전부 401 {\"error\":\"LOGIN_REQUIRED\"} (JSON)",
+        "status": "PASS(인증 경계 동작: 무인증 200 없음)",
+        "note": "로그인 세션 없어 권한별 접근·세션 수명은 미확인"
+      },
+      {
+        "area": "2 4개 시장",
+        "probe": "/api/futures /api/stocks/special-feed /api/crypto/futures/account /api/market-information /api/scanner/crypto/spot",
+        "observed": "전부 401",
+        "status": "BLOCKED(인증 없음)",
+        "note": "시세·계좌·포지션 데이터 정합성은 미확인"
+      },
+      {
+        "area": "3 AI 연구센터",
+        "probe": "ai-review/latest.json + GET /api/research/overview",
+        "observed": "15:45 KST invocationMode=CRON, status=NO_NEW_EVIDENCE, reviews 0 / API 401",
+        "status": "PARTIAL — 결과 파일 생성·저장은 확인, 화면 표시·API 응답은 미확인"
+      },
+      {
+        "area": "4 백테스트",
+        "probe": "GET /api/backtests",
+        "observed": "401",
+        "status": "BLOCKED"
+      },
+      {
+        "area": "5 모의매매",
+        "probe": "GET /api/paper-trading, /api/paper-trading/accounts",
+        "observed": "401",
+        "status": "BLOCKED"
+      },
+      {
+        "area": "6 매매일지",
+        "probe": "GET /api/paper-journal/four-market/status, /api/paper-journal/admin-four-market/status",
+        "observed": "401",
+        "status": "BLOCKED"
+      },
+      {
+        "area": "7 오류 표시",
+        "probe": "GET /api/definitely-not-a-route, 401 body, /api/healthz body",
+        "observed": "미존재 경로가 404 가 아니라 401 LOGIN_REQUIRED / healthz 200 {\"status\":\"ok\"}",
+        "status": "FAIL(실결함 1건 발견)"
+      }
+    ],
+    "notPassedAsVerified": [
+      "4개 시장 데이터 정합성",
+      "백테스트 실행·비용 반영",
+      "모의매매 체결·잔고",
+      "매매일지 저장/수정/통계",
+      "권한별 접근(비인증 상태만 확인)",
+      "AI 연구 결과 UI 표시"
+    ]
+  },
+  "newDefects": {
+    "registered": [
+      {
+        "id": "P2-API-UNKNOWN-ROUTE-401",
+        "approvalRequired": true,
+        "reason": "인증 미들웨어 순서/응답코드 변경은 인증·보안 표면",
+        "evidence": "index.ts:159 인증 라우터 → 263행 404 핸들러보다 선행; 실측 401"
+      }
+    ],
+    "nonProtectedRegistered": 0,
+    "nonProtectedReason": "비보호로 안전하게 고칠 수 있는 실결함 0건 — 나머지는 인증 필요 미확인 영역"
+  },
+  "continuousLoop": {
+    "executed": 0,
+    "status": "NO_CANDIDATE_TASK (후보 0건, 원장 이벤트)",
+    "note": "비보호 OPEN 이 없어 이번 라운드 자동 수정 없음(억지 항목 생성 금지)"
+  },
+  "queue": {
+    "counts": {
+      "total": 74,
+      "open": 10,
+      "done": 56,
+      "blocked": 8
+    },
+    "round": 46,
+    "sha256Prefix": "7d5062656412",
+    "openGated": 10,
+    "openNonProtected": 0,
+    "blocked": 8,
+    "previouslyApprovalRequired9": "그대로 미실행(일괄 승인 0건)"
+  },
+  "telegram": {
+    "stageComplete": "없음(자동 완료 0건)",
+    "ops401": "미해결 유지(토큰 무변경·값 미출력)"
+  },
+  "tests": "node --test tools/app-audit/lib/ai-dev-loop/*.test.mjs 81/81",
+  "keyLeakScan": {
+    "clean": true,
+    "hits": []
+  },
+  "honesty": [
+    "7영역 중 실응답으로 확인된 것은 인증 경계(401)·healthz·연구 결과 파일뿐 — 나머지는 BLOCKED 로 표기했고 PASS 로 쓰지 않았다.",
+    "발견 결함 1건은 인증 표면이라 승인 대상으로 등록만 했고 자동 수정하지 않았다.",
+    "새 비보호 결함 0건이라 이번 라운드 자동 개발 사이클은 실행되지 않았다."
+  ]
+}

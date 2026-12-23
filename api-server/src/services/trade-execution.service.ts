@@ -21,6 +21,7 @@ import {
   assertAutomaticLiveTargetIsolation,
   readAutomaticLiveExecutionAccount,
 } from './automatic-live-position-isolation.service';
+import { evaluateMarketLedgerReconciliation, MARKET_LEDGER_RECONCILIATION_VERSION } from './market-ledger-reconciliation.service';
 import { resolveRulePackPilotDynamicCapPolicy } from './trade-rule-pack-pilot-capital.service';
 import { automaticLiveBudgetRequired } from './automatic-live-budget.service';
 import { TradeCancelReconciliationService } from './trade-cancel-reconciliation.service';
@@ -38,6 +39,9 @@ import {
 } from './trade-provider-http-error.service';
 import {
   prepareBitgetAccount,
+  prepareBitgetClassicAccountSettings,
+  prepareBitgetSinglePosition,
+  prepareBitgetClosePositions,
   prepareBitgetContractConfig,
   prepareBitgetLeverage,
   prepareBitgetMarginMode,
@@ -79,6 +83,8 @@ import {
   type PreparedExchangeRequest,
   type TossCredentials,
   type UpbitCredentials,
+  prepareBitgetPlacePositionTpsl,
+  isBitgetAutomaticEntryPlan,
 } from './trade-exchange-adapters.service';
 import { prepareUpbitOpenOrders } from './trade-open-orders-adapters.service';
 import { assertNoOrphanExchangeOrders, type PendingExchangeOrderRef } from './trade-orphan-order-guard.service';
@@ -99,6 +105,17 @@ import {
   TradePreSubmissionRiskService,
   type PreSubmissionRiskResult,
 } from './trade-pre-submission-risk.service';
+import {
+  ORDER_DUPLICATE_SCAN_LIMIT,
+  evaluateOrderExecutionSafety,
+  type OrderExecutionSafetyDecision,
+  type OrderExecutionSafetyPeerOrder,
+} from './trade-order-execution-safety.service';
+import {
+  evaluatePositionSizing,
+  tradingAssetClassForPlan,
+  type PositionSizingDecision,
+} from './trade-position-sizing-safety.service';
 import { getScannerSignalLifecycleSnapshot } from './scanner-signal-lifecycle.service';
 import type {
   TradingExchange,
@@ -122,6 +139,8 @@ const BASE_URLS = {
 
 const PREFLIGHT_TIMEOUT_MS = 4_000;
 const ORDER_TIMEOUT_MS = 12_000;
+// The DB claim RPC leases an execution claim for 30s (p_lease_seconds).
+const EXECUTION_CLAIM_LEASE_SECONDS = 30;
 const VERIFICATION_TRANSIENT_RETRIES = 2;
 const VERIFICATION_RETRY_BASE_DELAY_MS = 1_000;
 const VERIFICATION_RETRY_MAX_DELAY_MS = 3_000;
@@ -157,6 +176,17 @@ function invalidResponseCode(baseUrl: string) {
   return 'EXCHANGE_INVALID_RESPONSE';
 }
 
+async function tradingProviderErrorDetail(response: Response): Promise<string> {
+  try {
+    const raw = (await response.text()).slice(0, 500);
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const code = String(parsed.code ?? parsed.name ?? '').replace(/[^A-Za-z0-9_]/gu, '').slice(0, 40);
+    const msg = String(parsed.msg ?? parsed.message ?? '').replace(/[^A-Za-z0-9_ .:-]/gu, '')
+      .replace(/\s+/gu, ' ').trim().slice(0, 160);
+    return [code, msg].filter(Boolean).join(':');
+  } catch { return ''; }
+}
+
 async function fetchExchangeJson(
   baseUrl: string,
   request: PreparedExchangeRequest,
@@ -165,7 +195,10 @@ async function fetchExchangeJson(
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const url = `${baseUrl}${request.path}${request.query ? `?${request.query}` : ''}`;
+    // 일부 prepare* 헬퍼는 query 를 '?' 로 시작해 반환한다. 여기서 '?' 를 한 번만
+    // 붙이도록 정규화하지 않으면 '??' 가 되어 provider 가 서명 오류(40009)를 준다.
+    const query = request.query ? request.query.replace(/^\?/u, '') : '';
+    const url = `${baseUrl}${request.path}${query ? `?${query}` : ''}`;
     const response = await fetch(url, {
       method: request.method,
       headers: request.headers,
@@ -173,7 +206,14 @@ async function fetchExchangeJson(
       signal: controller.signal,
       redirect: 'error',
     });
-    if (!response.ok) throw new Error(tradingProviderHttpErrorCode(baseUrl, response.status));
+    if (!response.ok) {
+      // 공급자 거부 사유를 코드에 남긴다. 본문을 버리면 400 하나만 남아
+      // 원인(파라미터·모드·증거금)을 추적할 수 없게 된다.
+      const detail = await tradingProviderErrorDetail(response);
+      const code = `${tradingProviderHttpErrorCode(baseUrl, response.status)}${detail ? `:${detail}` : ''}`;
+      console.error('[exchange-http] provider rejected', { path: request.path, status: response.status, code });
+      throw new Error(code);
+    }
     return await readBoundedTradingProviderJson(response, { signal: controller.signal,
       invalidCode: invalidResponseCode(baseUrl), boundCode: 'TRADING_PROVIDER_RESPONSE_BOUND_EXCEEDED' });
   } catch (error) {
@@ -190,9 +230,31 @@ async function sendExchangeRequest(
   request: PreparedExchangeRequest,
   timeoutMs = ORDER_TIMEOUT_MS,
 ) {
-  const payload = await fetchExchangeJson(baseUrl, request, timeoutMs);
-  if (!isRecord(payload)) throw new Error(invalidResponseCode(baseUrl));
-  return payload;
+  // 읽기(GET) 사전점검은 provider 의 일시적 빈 응답/타임아웃으로 실패해도
+  // 주문 자체를 막을 이유가 없다. 부작용이 없는 GET 만 1회 재시도한다.
+  // 주문 POST 는 절대 재시도하지 않는다(중복 주문 방지).
+  const attempts = request.method === 'GET' ? 2 : 1;
+  let lastError: unknown;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      const payload = await fetchExchangeJson(baseUrl, request, timeoutMs);
+      if (!isRecord(payload)) throw new Error(invalidResponseCode(baseUrl));
+      return payload;
+    } catch (error) {
+      lastError = error;
+      const errorCode = error instanceof Error ? error.message.split(':')[0] : 'UNKNOWN';
+      // 재시도는 '일시적' 실패에만 건다(타임아웃·네트워크·429·5xx·빈 응답).
+      // 400/401/403 같은 업무적 거부는 다시 보내도 결과가 같고, 같은 읽기를 두 번
+      // 쏘면 공급자 rate limit 만 소모한다(실측: Classic 계정 조회 2회 → UTA 폴백 지연).
+      const canRetry = attempt + 1 < attempts && isTransientTradingProviderError(errorCode);
+      if (!canRetry) {
+        console.error('[exchange-preflight] request failed', { path: request.path,
+          method: request.method, attempt: attempt + 1, errorCode });
+        throw error;
+      }
+    }
+  }
+  throw lastError;
 }
 
 async function sendExchangeListRequest(
@@ -223,7 +285,11 @@ async function sendUpbitPayloadRequest(
 
 function assertBitgetSuccess(payload: ExchangePayload) {
   const code = text(payload.code);
-  if (!code) throw new Error('BITGET_INVALID_RESPONSE');
+  if (!code) {
+    // 공급자 응답 형태가 예상과 다를 때 원문 일부를 남긴다(비밀키·서명 없음).
+    console.error('[bitget] response without code', JSON.stringify(payload).slice(0, 400));
+    throw new Error('BITGET_INVALID_RESPONSE');
+  }
   if (code !== '00000') throw new Error(`BITGET_${code}`);
   if (!Object.prototype.hasOwnProperty.call(payload, 'data')) throw new Error('BITGET_INVALID_RESPONSE');
   return payload.data;
@@ -241,7 +307,11 @@ function assertBitgetOrderAccepted(payload: ExchangePayload, expectedClientOid: 
   // an arbitrary response list. clientOid is not the exchange orderId.
   if (!isRecord(data)) throw new Error('BITGET_INVALID_RESPONSE');
   const row = data;
-  if (text(row.clientOid) !== expectedClientOid) throw new Error('BITGET_INVALID_RESPONSE');
+  if (text(row.clientOid) !== expectedClientOid) {
+    console.error('[bitget] clientOid mismatch', JSON.stringify({ expected: expectedClientOid,
+      received: text(row.clientOid), orderId: text(row.orderId) }));
+    throw new Error('BITGET_INVALID_RESPONSE');
+  }
   return row;
 }
 
@@ -388,11 +458,17 @@ function kiwoomLookupContainsOrder(payload: ExchangePayload, orderId: string) {
   return false;
 }
 
+/** 테스트에서 직접 검증할 수 있도록 공개 별칭을 함께 둔다. */
+export const bitgetPendingOrderRows = bitgetPendingRows;
+
 function bitgetPendingRows(data: unknown) {
-  if (!isRecord(data) || !Array.isArray(data.entrustedList) || !data.entrustedList.every(isRecord)) {
-    throw new Error('BITGET_INVALID_RESPONSE');
-  }
-  return data.entrustedList;
+  if (!isRecord(data)) throw new Error('BITGET_INVALID_RESPONSE');
+  // Bitget 은 미체결 주문이 하나도 없으면 entrustedList 를 null 로 준다.
+  // 이를 "형식 오류"로 처리하면 미체결 0건인 계정은 선물 진입이 영원히 막힌다.
+  const list = data.entrustedList;
+  if (list == null) return [];
+  if (!Array.isArray(list) || !list.every(isRecord)) throw new Error('BITGET_INVALID_RESPONSE');
+  return list;
 }
 
 function bitgetPendingRefs(data: unknown): PendingExchangeOrderRef[] {
@@ -419,6 +495,36 @@ function kiwoomPendingRefs(payload: ExchangePayload): PendingExchangeOrderRef[] 
   }));
 }
 
+export const bitgetAppliedLeverage = bitgetPositionLeverage;
+
+function bitgetPositionLeverage(payload: unknown): number | null {
+  const data = isRecord(payload) ? payload.data : null;
+  const rows = Array.isArray(data) ? data.filter(isRecord) : isRecord(data) ? [data] : [];
+  for (const row of rows) {
+    const value = Number(row.leverage ?? NaN);
+    if (Number.isFinite(value) && value > 0) return value;
+  }
+  return null;
+}
+
+function bitgetAccountPositionMode(payload: unknown): string | null {
+  // 응답이 data 배열(계정 목록)일 수도, data 객체(계정 설정)일 수도, 혹은
+  // { code, msg, data } 원본일 수도 있다. 어느 모양이든 posMode 를 찾아낸다.
+  const collected: Record<string, unknown>[] = [];
+  const visit = (value: unknown) => {
+    if (Array.isArray(value)) { value.forEach(visit); return; }
+    if (!isRecord(value)) return;
+    collected.push(value);
+    if (isRecord(value.data)) collected.push(value.data);
+  };
+  visit(payload);
+  for (const row of collected) {
+    const mode = text(row.posMode);
+    if (mode) return mode.toLowerCase();
+  }
+  return null;
+}
+
 function bitgetPreflight(data: unknown[], plan: TradingPlan, clientOrderId: string) {
   const [accountsRaw, positionsRaw, pendingRaw, tickerRaw] = data;
   const accounts = Array.isArray(accountsRaw) ? accountsRaw.filter(isRecord) : [];
@@ -427,7 +533,8 @@ function bitgetPreflight(data: unknown[], plan: TradingPlan, clientOrderId: stri
   const account = accounts.find((row) => String(row.marginCoin ?? '').toUpperCase() === 'USDT');
   if (!account) throw new Error('BITGET_ACCOUNT_UNAVAILABLE');
   if (!plan.reduceOnly && Number(account.available ?? 0) <= 0) throw new Error('BITGET_INSUFFICIENT_MARGIN');
-  if (String(account.posMode ?? '').toLowerCase() === 'hedge_mode') throw new Error('BITGET_ONE_WAY_MODE_REQUIRED');
+  // 양방향(hedge_mode) 계정도 지원한다. 주문 직전에 모드를 읽어 tradeSide 를 붙인다.
+  // (계정 모드를 바꾸면 기존 포지션/주문 때문에 provider 가 거부한다.)
   const ticker = Array.isArray(tickerRaw) ? tickerRaw.find(isRecord) : isRecord(tickerRaw) ? tickerRaw : null;
   const markPrice = Number(ticker?.markPrice ?? ticker?.lastPr ?? 0);
   const requestedQuantity = Number(plan.quantity ?? 0);
@@ -451,7 +558,10 @@ function bitgetPreflight(data: unknown[], plan: TradingPlan, clientOrderId: stri
     && String(row.holdSide).toLowerCase() === opposite && Number(row.total ?? 0) > 0);
   if (!plan.reduceOnly && oppositePosition) throw new Error('BITGET_OPPOSITE_POSITION_DUPLICATE');
   if (plan.reduceOnly) {
-    const closable = Number(oppositePosition?.available ?? oppositePosition?.total ?? 0);
+    // Bitget 포지션 응답의 available 은 청산 가능 수량이 0 으로 오는 경우가 있다
+    // (hedge 포지션). available 이 0/미확인이면 total 을 청산 가능 수량으로 본다.
+    const availableQty = Number(oppositePosition?.available ?? 0);
+    const closable = availableQty > 0 ? availableQty : Number(oppositePosition?.total ?? 0);
     if (!Number.isFinite(closable) || closable <= 0 || closable + 1e-12 < requestedQuantity) {
       throw new Error('BITGET_REDUCE_ONLY_POSITION_INSUFFICIENT');
     }
@@ -474,6 +584,11 @@ function marketOpenInSeoul(now = new Date()) {
 function decisionFrom(result: PreSubmissionRiskResult): TradingRiskDecision {
   return { allowed: result.allowed, blockCodes: result.blockCodes, warnings: result.warnings };
 }
+
+/** Order states that still consume this market's allocation. */
+const OPEN_ORDER_LANES: ReadonlySet<TradingOrder['state']> = new Set([
+  'SUBMITTED', 'ACCEPTED', 'PARTIALLY_FILLED', 'CANCEL_REQUESTED', 'RECOVERY_REQUIRED',
+]);
 
 function positiveNumber(value: unknown) {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
@@ -730,6 +845,9 @@ export class TradeExecutionService {
     // Background execution supplies a fresh server membership read. This
     // revocation-only check cannot grant authority or replace any trade gate.
     private readonly memberAccessIsCurrent: ((userId: string, plan: TradingPlan) => Promise<boolean>) | null = null,
+    // 시장 원장 대조를 "확정"하려면 계좌 시작 이후 순 입출금(입금 − 출금)이 필요하다.
+    // 공급자가 없으면 null 로 남겨 UNVERIFIED(차단 안 함)가 된다. 0 은 "흐름 없음 확인"이다.
+    private readonly ledgerCapitalMovementsKrw: ((userId: string, plan: TradingPlan) => number | null | Promise<number | null>) | null = null,
   ) {
     this.automation = new TradeAutomationService(repository);
     this.recovery = new TradeOrderRecoveryService(repository);
@@ -1163,6 +1281,19 @@ export class TradeExecutionService {
       });
     }
 
+    // order-execution-safety v1: the last pre-submission gate. Identity,
+    // duplicate-client-id/open-order replay, the strictest entry ceiling and
+    // the Upbit tick are re-derived from stored state immediately before the
+    // claim. Anything it blocks never reaches a broker.
+    const safety = await this.orderExecutionSafety(userId, plan, order);
+    if (!safety.allowed) {
+      return this.automation.transition(order, 'REJECTED', 'ORDER_EXECUTION_SAFETY_BLOCKED', {
+        errorCode: safety.blockCodes[0] ?? 'ORDER_EXECUTION_SAFETY_BLOCKED',
+        orderExecutionSafety: safety,
+        orderSubmissionAttempted: false,
+      });
+    }
+
     const claimId = randomUUID();
     let claimed: TradingOrder | null;
     if (automaticLiveBudgetRequired(plan)) {
@@ -1175,7 +1306,26 @@ export class TradeExecutionService {
         return this.automation.transition(order, 'REJECTED', errorCode, { errorCode, orderSubmissionAttempted: false });
       }
     } else claimed = await this.repository.claimOrderExecution(order, orderVersion(order), claimId);
-    if (!claimed) return await this.repository.getOrder(userId, order.id) ?? order;
+    if (!claimed) {
+      let current = await this.repository.getOrder(userId, order.id) ?? order;
+      // A claim we did not obtain on an order that is still unsubmitted means
+      // another attempt (or a stale lease from an interrupted request) owns
+      // the execution claim. Returning the order here looks like a successful
+      // execution and strands the order in SUBMITTED forever, so surface a
+      // bounded, retryable outcome instead. The claim is leased for
+      // EXECUTION_CLAIM_LEASE_SECONDS, after which a retry can take it.
+      if (current.state === 'SUBMITTED' && !current.submissionStartedAt) {
+        // 동시에 들어온 같은 주문(더블 클릭·재시도 워커·API 재호출)은 오류가 아니라
+        // 같은 결과를 받아야 한다. 곧바로 CLAIM_BUSY 를 던지면 호출자는 이를 '실패'로
+        // 보고 재시도 폭주를 만들고, 화면에는 정상 주문이 실패로 보인다. 리스가
+        // 살아 있는 짧은 구간만 기다렸다가 최신 상태를 그대로 돌려준다.
+        current = await this.waitForSubmissionAttempt(userId, order.id, current);
+      }
+      if (current.state === 'SUBMITTED' && !current.submissionStartedAt) {
+        throw new Error(`TRADE_ORDER_EXECUTION_CLAIM_BUSY:${EXECUTION_CLAIM_LEASE_SECONDS}`);
+      }
+      return current;
+    }
     order = claimed;
 
     try {
@@ -1280,6 +1430,8 @@ export class TradeExecutionService {
           errorCode: 'POST_ORDER_QUERY_FAILED',
           submissionAttemptId: order.submissionAttemptId,
           submissionOutcome: 'unknown',
+          // 주문은 실제로 전송됐고 조회만 실패한 경우다(결과 불명) → 전역 정지 대상.
+          orderSubmissionAttempted: true,
           recoveryRequired: true,
           orderResubmitted: false,
         });
@@ -1315,8 +1467,13 @@ export class TradeExecutionService {
     }
   }
 
-  async reconcile(userId: string, plan: TradingPlan, order: TradingOrder) {
-    return this.recovery.reconcile(userId, plan, order);
+  async reconcile(
+    userId: string,
+    plan: TradingPlan,
+    order: TradingOrder,
+    options: { operatorAdjudication?: boolean } = {},
+  ) {
+    return this.recovery.reconcile(userId, plan, order, options);
   }
 
   async cancel(userId: string, plan: TradingPlan, order: TradingOrder) {
@@ -1328,6 +1485,75 @@ export class TradeExecutionService {
       ?? (plan.marketSnapshot.signalState && plan.marketSnapshot.signalObservedAt
         ? { state: plan.marketSnapshot.signalState, observedAt: plan.marketSnapshot.signalObservedAt }
         : null);
+  }
+
+  /**
+   * Reads exactly what the pure order-execution-safety gate needs. Plan
+   * lookups are bounded (ORDER_DUPLICATE_SCAN_LIMIT) so a long order history
+   * cannot turn one execution into an unbounded read fan-out.
+   */
+  private async orderExecutionSafety(
+    userId: string,
+    plan: TradingPlan,
+    order: TradingOrder,
+  ): Promise<OrderExecutionSafetyDecision & { positionSizing: PositionSizingDecision | null }> {
+    const [policy, orders] = await Promise.all([
+      this.repository.getPolicy(userId),
+      // Risk-reducing exits skip the capital/duplicate scan entirely, so their
+      // peer history is not read at all (an exit must not wait on it).
+      isRiskReducingExitPlan(plan)
+        ? Promise.resolve([] as TradingOrder[])
+        : this.repository.listOrders(userId),
+    ]);
+    const peers: OrderExecutionSafetyPeerOrder[] = [];
+    const planCache = new Map<string, TradingPlan | null>();
+    const orderTime = (value: TradingOrder) => {
+      const parsed = Date.parse(String(value.createdAt ?? ''));
+      return Number.isFinite(parsed) ? parsed : 0;
+    };
+    const recent = [...orders]
+      .filter((peer) => peer.id !== order.id)
+      .sort((left, right) => orderTime(right) - orderTime(left))
+      .slice(0, ORDER_DUPLICATE_SCAN_LIMIT);
+    for (const peer of recent) {
+      let peerPlan = planCache.get(peer.planId);
+      if (peerPlan === undefined) {
+        peerPlan = await this.repository.getPlan(userId, peer.planId);
+        planCache.set(peer.planId, peerPlan);
+      }
+      peers.push({ order: peer, plan: peerPlan });
+    }
+    const safety = evaluateOrderExecutionSafety({ plan, order, policy, peerOrders: peers });
+
+    // Per-market ledger reservation: unfilled entry orders of the same market
+    // already consume that market's allocation. Unknown balances stay unknown.
+    const lane = tradingAssetClassForPlan(plan);
+    const openOrderReservedKrw = isRiskReducingExitPlan(plan) ? 0 : peers.reduce((sum, peer) => {
+      if (!peer.plan || peer.plan.id === plan.id) return sum;
+      if (!OPEN_ORDER_LANES.has(peer.order.state)) return sum;
+      if (tradingAssetClassForPlan(peer.plan) !== lane) return sum;
+      if (isRiskReducingExitPlan(peer.plan)) return sum;
+      const notional = Number(peer.plan.estimatedKrw);
+      return sum + (Number.isFinite(notional) && notional > 0 ? notional : 0);
+    }, 0);
+    // Sizing is a real-capital gate: Paper simulation keeps its own research
+    // evidence rules and is not blocked here. Automatic live entries enforce
+    // the risk budget as a hard limit; manual live approvals keep the stop,
+    // allocation and ledger checks but may size by their approved amount.
+    const positionSizing = plan.accountMode === 'live' && !isRiskReducingExitPlan(plan)
+      ? evaluatePositionSizing({
+        plan, policy, ledger: { openOrderReservedKrw },
+        enforceRiskBudget: plan.executionMode === 'automatic',
+      })
+      : null;
+    if (!positionSizing) return { ...safety, positionSizing };
+    return {
+      ...safety,
+      allowed: safety.allowed && positionSizing.allowed,
+      blockCodes: [...new Set([...positionSizing.blockCodes, ...safety.blockCodes])],
+      warnings: [...new Set([...positionSizing.warnings, ...safety.warnings])],
+      positionSizing,
+    };
   }
 
   private riskMetadata(risk: PreSubmissionRiskResult, attempted: boolean) {
@@ -1411,11 +1637,28 @@ export class TradeExecutionService {
       && !plan.signalReasons.some((reason) => reason.startsWith('AUTO_EXIT_ENTRY_PLAN:')))) return;
     // A manual trade may occur after the worker's earlier snapshot. Re-read at
     // EVERY mutation boundary; never sell/adopt ambiguous same-symbol assets.
-    const [snapshot, plans, orders] = await Promise.all([
+    const [snapshot, plans, orders, policy] = await Promise.all([
       readAutomaticLiveExecutionAccount(this.repository, userId, plan.exchange),
       this.repository.listPlans(userId), this.repository.listOrders(userId),
+      this.repository.getPolicy(userId),
     ]);
     assertAutomaticLiveTargetIsolation(snapshot, canonicalAutomaticLivePositions(plans, orders), plan);
+    // 입출금 원장은 아직 서버에 없다. 공급자가 없으면 null(미확인)이며 차단하지 않는다.
+    const movements = this.ledgerCapitalMovementsKrw
+      ? await this.ledgerCapitalMovementsKrw(userId, plan)
+      : null;
+    // 원장 대조(market-ledger-reconciliation v1). UNVERIFIED 는 차단하지 않고,
+    // 실현손익·비용·증거금·입출금이 모두 확인된 DRIFT_UNRESOLVED 만 신규 진입을 막는다.
+    // 청산(reduceOnly)은 자본 부기 때문에 막으면 안 되므로 대상에서 제외한다.
+    if (isRiskReducingExitPlan(plan)) return;
+    const reconciliation = evaluateMarketLedgerReconciliation({
+      plan, policy, snapshot, plans, orders,
+      capitalMovementsKrw: movements,
+    });
+    if (reconciliation.blocksNewEntries) {
+      const drift = reconciliation.projection?.driftKrw;
+      throw new Error(`MARKET_LEDGER_EXCHANGE_DRIFT_UNRESOLVED:${MARKET_LEDGER_RECONCILIATION_VERSION}:${drift == null ? 'UNKNOWN' : Math.round(drift)}`);
+    }
   }
 
   private async beginSubmissionIntent(order: TradingOrder, risk: PreSubmissionRiskResult) {
@@ -1457,19 +1700,43 @@ export class TradeExecutionService {
     }, 'SUBMITTED', planVersion(current));
   }
 
+  /**
+   * 다른 시도가 실행 클레임을 쥐고 있는 동안 최신 주문 상태를 짧게 기다린다.
+   * 반환값은 '기다린 뒤의 최신 주문'이며, 여전히 제출 전이면 호출자가 CLAIM_BUSY 로
+   * 판단한다(진짜로 리스만 잡고 멈춘 경우). 매매 판단을 바꾸지 않는 읽기 전용 대기다.
+   */
+  private async waitForSubmissionAttempt(
+    userId: string, orderId: string, fallback: TradingOrder, timeoutMs = 3_000,
+  ): Promise<TradingOrder> {
+    const deadline = Date.now() + timeoutMs;
+    let current = fallback;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const latest = await this.repository.getOrder(userId, orderId);
+      if (!latest) return current;
+      current = latest;
+      if (latest.submissionStartedAt || latest.state !== 'SUBMITTED') return latest;
+    }
+    return current;
+  }
+
   private async executeBitget(
     userId: string,
     plan: TradingPlan,
     order: TradingOrder,
     credentials: BitgetCredentials,
   ) {
-    const [accounts, positions, pending, contracts, ticker, depth] = await Promise.all([
+    const [accounts, positions, pending, contracts, ticker, depth, accountSettings] = await Promise.all([
       sendExchangeRequest(BASE_URLS.bitget, prepareBitgetAccount(credentials), PREFLIGHT_TIMEOUT_MS).then(assertBitgetSuccess),
       sendExchangeRequest(BASE_URLS.bitget, prepareBitgetPositions(credentials), PREFLIGHT_TIMEOUT_MS).then(assertBitgetSuccess),
       sendExchangeRequest(BASE_URLS.bitget, prepareBitgetPendingOrders(credentials, plan.symbol), PREFLIGHT_TIMEOUT_MS).then(assertBitgetSuccess),
       sendExchangeRequest(BASE_URLS.bitget, prepareBitgetContractConfig(plan.symbol), PREFLIGHT_TIMEOUT_MS).then(assertBitgetSuccess),
       sendExchangeRequest(BASE_URLS.bitget, prepareBitgetTicker(plan.symbol), PREFLIGHT_TIMEOUT_MS).then(assertBitgetSuccess),
       sendExchangeRequest(BASE_URLS.bitget, prepareBitgetExecutionDepth(plan.symbol), PREFLIGHT_TIMEOUT_MS).then(assertBitgetSuccess),
+      // 포지션 모드(one_way/hedge)는 이 설정 응답에만 들어 있다. 계정 목록에는
+      // posMode 가 없어, 이 값을 읽지 않으면 hedge 계정 주문이 tradeSide 없이 나간다.
+      sendExchangeRequest(BASE_URLS.bitget, prepareBitgetClassicAccountSettings(credentials, plan.symbol),
+        PREFLIGHT_TIMEOUT_MS).then(assertBitgetSuccess).catch(() => null),
     ]);
     const contractRows = Array.isArray(contracts) ? contracts.filter(isRecord) : [];
     const contract = contractRows.find((row) => String(row.symbol ?? '').toUpperCase() === plan.symbol.toUpperCase());
@@ -1503,13 +1770,75 @@ export class TradeExecutionService {
       this.assertExecutionGenerationActive();
       assertBitgetSuccess(await sendExchangeRequest(BASE_URLS.bitget,
         prepareBitgetLeverage(credentials, plan.symbol, leverage), PREFLIGHT_TIMEOUT_MS));
+      // 설정 요청이 성공으로 보여도 실제 포지션 레버리지가 다를 수 있다(계정 기존값
+      // 유지). 승인 레버리지를 넘는 주문은 절대 내보내지 않는다.
+      // prepareBitgetSinglePosition 은 query 를 '?' 로 시작해 반환한다.
+      // sendExchangeRequest 가 '?' 를 다시 붙이므로 선행 '?' 를 제거한다
+      // (서명은 '?' 없는 문자열로 계산되므로 서명 오류가 나지 않는다).
+      const singlePosition = prepareBitgetSinglePosition(credentials, plan.symbol);
+      if (singlePosition.query.startsWith('?')) singlePosition.query = singlePosition.query.slice(1);
+      const applied = await sendExchangeRequest(BASE_URLS.bitget, singlePosition, PREFLIGHT_TIMEOUT_MS);
+      const appliedLeverage = bitgetPositionLeverage(applied);
+      if (appliedLeverage != null && appliedLeverage > leverage) {
+        throw new Error(`BITGET_LEVERAGE_NOT_APPLIED:${appliedLeverage}>${leverage}`);
+      }
+      if (appliedLeverage == null) {
+        // 포지션이 아직 없으면 single-position 이 비어 있다. 계정 설정의
+        // 방향별 레버리지로 확인하고, 승인치를 넘으면 주문하지 않는다.
+        const settings = assertBitgetSuccess(await sendExchangeRequest(BASE_URLS.bitget,
+          prepareBitgetClassicAccountSettings(credentials, plan.symbol), PREFLIGHT_TIMEOUT_MS));
+        const isLong = plan.side === 'long' || plan.side === 'buy';
+        const configured = Number((isLong
+          ? (settings as Record<string, unknown> | null)?.isolatedLongLever
+          : (settings as Record<string, unknown> | null)?.isolatedShortLever) ?? NaN);
+        if (Number.isFinite(configured) && configured > leverage) {
+          throw new Error(`BITGET_LEVERAGE_NOT_APPLIED:${configured}>${leverage}`);
+        }
+      }
     }
     if (!await this.beginSubmissionIntent(order, risk)) {
       return { skippedOrder: await this.repository.getOrder(userId, order.id) ?? order };
     }
     this.assertExecutionGenerationActive();
-    let exchangeOrderId = bitgetAcknowledgedOrderId(await sendExchangeRequest(BASE_URLS.bitget,
-      prepareBitgetOrder(credentials, risk.plan, order.clientOrderId), ORDER_TIMEOUT_MS), order.clientOrderId, plan.reduceOnly === true);
+    const positionMode = bitgetAccountPositionMode(accountSettings) ?? bitgetAccountPositionMode(accounts);
+    if (plan.reduceOnly === true && positionMode === 'hedge_mode') {
+      // 양방향 계정은 reduceOnly 주문에 tradeSide 가 필수다(아래 prepareBitgetOrder 가 넣는다).
+      // close-positions 는 "해당 심볼·방향의 남은 수량 전부"를 닫는 명령이므로,
+      // 부분 청산(25%·수량 지정)에 쓰면 한 포지션 종료가 계좌 전체 정산으로 번진다.
+      // → 거래소 보유 수량을 확인해 "전량 청산일 때만" close-positions 를 쓰고,
+      //   부분 청산은 수량이 지정된 reduce-only 주문 경로로 내려보낸다.
+      const holdSide = plan.side === 'short' || plan.side === 'buy' ? 'long' : 'short';
+      const heldSize = (Array.isArray(positions) ? positions.filter(isRecord) : [])
+        .filter((row) => String(row.symbol ?? '').toUpperCase() === plan.symbol.toUpperCase()
+          && String(row.holdSide ?? '').toLowerCase() === holdSide)
+        .reduce((sum, row) => sum + Math.abs(Number(row.total ?? 0)), 0);
+      const requested = Math.abs(Number(plan.quantity));
+      // 보유 수량을 확인할 수 없으면(0/비정상) 과청산을 막기 위해 부분 청산으로 취급한다.
+      const closesEverything = Number.isFinite(heldSize) && heldSize > 0
+        && Number.isFinite(requested) && requested + 1e-9 >= heldSize;
+      if (closesEverything) {
+        const closed = assertBitgetSuccess(await sendExchangeRequest(BASE_URLS.bitget,
+          prepareBitgetClosePositions(credentials, plan.symbol, holdSide), ORDER_TIMEOUT_MS));
+        const row = Array.isArray((closed as Record<string, unknown>)?.successList)
+          ? ((closed as Record<string, unknown>).successList as unknown[]).find(isRecord) : null;
+        if (!row) throw new Error('BITGET_CLOSE_POSITION_NOT_ACKNOWLEDGED');
+        return { orderId: text(row.orderId), reconciliationRequired: false, risk };
+      }
+      // 부분 청산: 아래 수량 지정 주문 경로로 계속한다. 실패하면 주문 오류로 끝내고
+      // close-positions 로 승격하지 않는다(전량 청산 사고 방지).
+    }
+    const orderRequest = prepareBitgetOrder(credentials, risk.plan, order.clientOrderId, undefined,
+      bitgetAccountPositionMode(accountSettings) ?? bitgetAccountPositionMode(accounts));
+    let exchangeOrderId: string | null;
+    try {
+      exchangeOrderId = bitgetAcknowledgedOrderId(await sendExchangeRequest(BASE_URLS.bitget,
+        orderRequest, ORDER_TIMEOUT_MS), order.clientOrderId, plan.reduceOnly === true);
+    } catch (error) {
+      // 서명·파라미터 문제를 즉시 추적할 수 있도록 거부된 주문 본문을 남긴다.
+      console.error('[bitget-order] rejected', { body: orderRequest.body,
+        errorCode: error instanceof Error ? error.message.split(':').slice(0, 3).join(':') : 'UNKNOWN' });
+      throw error;
+    }
     let reconciliationRequired = false;
     try {
       const queried = assertBitgetOrderLookup(await sendExchangeRequest(BASE_URLS.bitget,
@@ -1517,7 +1846,71 @@ export class TradeExecutionService {
       if (exchangeOrderId && text(queried.orderId) !== exchangeOrderId) throw new Error('BITGET_ORDER_IDENTITY_MISMATCH');
       exchangeOrderId = text(queried.orderId);
     } catch { reconciliationRequired = true; }
+    if (plan.reduceOnly !== true && isBitgetAutomaticEntryPlan(plan)
+      && (bitgetAccountPositionMode(accountSettings) ?? bitgetAccountPositionMode(accounts)) === 'hedge_mode') {
+      await this.attachBitgetPositionProtection(credentials, plan, order);
+    }
     return { orderId: exchangeOrderId, reconciliationRequired, risk };
+  }
+
+  /**
+   * On a hedged Bitget account the entry-order presets (presetStopLossPrice /
+   * presetStopSurplusPrice) are accepted with code 00000 and then silently
+   * dropped, leaving a live position with no stop loss. Automatic entries must
+   * therefore attach explicit position TPSL plan orders, and a partial failure
+   * must never leave the new position unprotected.
+   */
+  private async attachBitgetPositionProtection(
+    credentials: BitgetCredentials,
+    plan: TradingPlan,
+    order: TradingOrder,
+  ) {
+    const holdSide = plan.side === 'short' || plan.side === 'sell' ? 'short' : 'long';
+    const stopPrice = Number(plan.stopPrice);
+    const targetPrice = Number(plan.targetPrices?.at(-1));
+    const size = Number(plan.quantity);
+    if (![stopPrice, targetPrice, size].every((value) => Number.isFinite(value) && value > 0)) {
+      throw new Error('BITGET_AUTOMATIC_NATIVE_PROTECTION_INVALID');
+    }
+    const boundReference = Number(plan.entryPrice ?? plan.limitPrice ?? plan.marketSnapshot?.currentPrice);
+    if (Number.isFinite(boundReference) && boundReference > 0
+      && (holdSide === 'long'
+        ? !(stopPrice < boundReference && targetPrice > boundReference)
+        : !(stopPrice > boundReference && targetPrice < boundReference))) {
+      throw new Error('BITGET_AUTOMATIC_NATIVE_PROTECTION_INVALID');
+    }
+    const legs = [
+      { planType: 'pos_loss' as const, triggerPrice: stopPrice, suffix: 'SL' },
+      { planType: 'pos_profit' as const, triggerPrice: targetPrice, suffix: 'TP' },
+    ];
+    for (const leg of legs) {
+      const clientOid = `${order.clientOrderId}${leg.suffix}`.replace(/[^A-Za-z0-9]/gu, '').slice(0, 64);
+      try {
+        assertBitgetSuccess(await sendExchangeRequest(BASE_URLS.bitget,
+          prepareBitgetPlacePositionTpsl(credentials, {
+            symbol: plan.symbol, holdSide, planType: leg.planType,
+            triggerPrice: leg.triggerPrice, size, clientOid,
+          }), ORDER_TIMEOUT_MS));
+      } catch (error) {
+        console.error('[bitget-protection] failed', { planId: plan.id, orderId: order.id,
+          leg: leg.planType,
+          errorCode: error instanceof Error ? error.message.split(':').slice(0, 3).join(':') : 'UNKNOWN' });
+        try {
+          await sendExchangeRequest(BASE_URLS.bitget,
+            prepareBitgetClosePositions(credentials, plan.symbol, holdSide), ORDER_TIMEOUT_MS);
+        } catch (closeError) {
+          console.error('[bitget-protection] emergency close failed', { planId: plan.id,
+            errorCode: closeError instanceof Error ? closeError.message.split(':')[0] : 'UNKNOWN' });
+        }
+        throw new Error(`BITGET_NATIVE_PROTECTION_NOT_ATTACHED:${leg.planType}`);
+      }
+    }
+    order.protectionStatus = 'PROTECTED';
+    order.protectionErrorCode = null;
+    const fresh = await this.repository.getOrder(order.userId, order.id);
+    if (fresh) {
+      await this.repository.saveOrder({ ...fresh, protectionStatus: 'PROTECTED', protectionErrorCode: null });
+    }
   }
 
   private async executeUpbit(
@@ -1526,6 +1919,18 @@ export class TradeExecutionService {
     order: TradingOrder,
     credentials: UpbitCredentials,
   ) {
+    // 승인 금액 상한은 provider 호출 직전에 한 번 더 고정한다. 저장된 계획은
+    // quoteAmount=estimatedKrw 로 일치하므로, 여기서 어긋나면 상위 계층이
+    // 메모리상에서 계획을 변조한 것이며 그 주문은 절대 나가면 안 된다.
+    if (plan.side === 'buy' && plan.quoteAmount != null
+      && Number(plan.quoteAmount) > Number(plan.estimatedKrw) + 1e-9) {
+      console.error('[upbit-order] approved amount mismatch', {
+        planId: plan.id, orderId: order.id,
+        quoteAmount: plan.quoteAmount, estimatedKrw: plan.estimatedKrw,
+      });
+      throw new Error('UPBIT_PLAN_QUOTE_EXCEEDS_APPROVED');
+    }
+    const preflightStartedAt = Date.now();
     const [accounts, chance, ticker, orderbook, waitOrders, watchOrders] = await Promise.all([
       sendUpbitPayloadRequest(prepareUpbitAccounts(credentials), PREFLIGHT_TIMEOUT_MS).then(assertUpbitSuccess),
       sendExchangeRequest(BASE_URLS.upbit, prepareUpbitOrderChance(credentials, plan.symbol), PREFLIGHT_TIMEOUT_MS).then(assertUpbitSuccess),
@@ -1538,8 +1943,18 @@ export class TradeExecutionService {
       await this.repository.listOrders(userId));
     const rows = Array.isArray(accounts.data) ? accounts.data.filter(isRecord) : [];
     const krw = rows.find((row) => String(row.currency ?? '') === 'KRW');
-    if (plan.side === 'buy' && Number(krw?.balance ?? 0) < Number(plan.quoteAmount ?? plan.estimatedKrw)) {
-      throw new Error('UPBIT_INSUFFICIENT_BALANCE');
+    if (plan.side === 'buy') {
+      // 시장가 매수는 주문금액과 수수료가 KRW 잔고에서 함께 차감된다. 잔고가
+      // 주문금액과 '정확히 같으면' 거래소가 수수료 부족으로 거부하므로, 수수료
+      // 여유까지 포함해 미리 막는다(승인금액은 절대 늘리지 않는다).
+      const approvedKrw = Number(plan.quoteAmount ?? plan.estimatedKrw);
+      const bid = isRecord(chance.market) && isRecord(chance.market.bid) ? chance.market.bid : null;
+      const parsedFee = bid ? Number(bid.fee) : Number.NaN;
+      const feeRate = Number.isFinite(parsedFee) && parsedFee >= 0 && parsedFee < 0.1 ? parsedFee : 0.0005;
+      const requiredKrw = approvedKrw * (1 + feeRate) + 1;
+      if (!(Number(krw?.balance ?? 0) >= requiredKrw)) {
+        throw new Error('UPBIT_INSUFFICIENT_BALANCE');
+      }
     }
     const baseCurrency = plan.symbol.toUpperCase().replace(/^KRW-/, '');
     const asset = rows.find((row) => String(row.currency ?? '').toUpperCase() === baseCurrency);
@@ -1549,12 +1964,38 @@ export class TradeExecutionService {
     if (isRecord(chance.market) && String(chance.market.state ?? 'active') !== 'active') throw new Error('UPBIT_MARKET_HALTED');
     const exchangeMinimum = upbitMinimumOrderTotal(chance, plan.side === 'buy' ? 'buy' : 'sell');
     if (exchangeMinimum != null && plan.estimatedKrw < exchangeMinimum) throw new Error('UPBIT_MINIMUM_ORDER');
+    // 사전조회(계좌·주문가능·미체결)는 수 초가 걸릴 수 있다. 그 사이 시세가
+    // 낡은 것으로 계산되면 위험검사가 '실제 데이터 지연'이 아니라 조회 소요시간
+    // 때문에 주문을 막는다(운영 실측: BTC 시세 자체는 0.3~1.3초, 검사 시점 지연 7.4초).
+    // 안전 기준(5초)은 그대로 두고, 검사 직전에 시세·호가를 다시 받아
+    // 지연값이 실제 시세 신선도를 반영하도록 맞춘다.
+    let riskTicker = ticker;
+    let riskOrderbook = orderbook;
+    const initialQuoteTimestamp = Number(isRecord(ticker) ? ticker.timestamp : Number.NaN);
+    // timestamp 가 없으면 `|| 0` 으로 계산해 지연이 56년(1.79e12ms)으로 찍히는 표시 버그가 있었다.
+    // 값이 없으면 null 로 두고 무조건 재조회한다(안전 기준 5초는 그대로).
+    const initialQuoteAgeMs = Number.isFinite(initialQuoteTimestamp)
+      ? Date.now() - initialQuoteTimestamp : null;
+    if (initialQuoteAgeMs === null || initialQuoteAgeMs > 2_000) {
+      const [refreshedTicker, refreshedOrderbook] = await Promise.all([
+        sendUpbitPayloadRequest(prepareUpbitExecutionTicker(plan.symbol), PREFLIGHT_TIMEOUT_MS).then(assertUpbitSuccess),
+        sendUpbitPayloadRequest(prepareUpbitExecutionOrderbook(plan.symbol), PREFLIGHT_TIMEOUT_MS).then(assertUpbitSuccess),
+      ]);
+      riskTicker = refreshedTicker;
+      riskOrderbook = refreshedOrderbook;
+    }
+    console.error('[upbit-risk-timing]', JSON.stringify({
+      preflightMs: Date.now() - preflightStartedAt,
+      initialQuoteAgeMs,
+      refreshedQuoteAgeMs: Date.now() - (Number((Array.isArray(riskTicker?.data) ? riskTicker.data[0]?.timestamp : riskTicker?.timestamp)) || 0),
+      symbol: plan.symbol,
+    }));
     const risk = await this.riskService.evaluate({
       userId,
       expectedPlan: plan,
       order,
       snapshot: buildUpbitExecutionSnapshot({
-        plan, accounts, chance, ticker, orderbook,
+        plan, accounts, chance, ticker: riskTicker, orderbook: riskOrderbook,
         signal: this.signalSnapshot(userId, plan),
       }),
       serverLiveEnabled: liveExecutionEnabled('upbit'),

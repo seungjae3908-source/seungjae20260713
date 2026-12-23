@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import test, { after } from 'node:test';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
@@ -28,8 +28,16 @@ function announcement(over: Partial<TelegramV3SignalAnnouncement> = {}): Telegra
   };
 }
 
+// 테스트별 mkdtemp 디렉터리는 파일 단위 hook 에서 정리한다. mkdtemp 직후에 등록하므로
+// 이후 초기화가 실패해도 생성된 디렉터리가 남지 않고, cleanup 실패는 hook 실패로 드러난다.
+const temporaryDirectories: string[] = [];
+after(async () => {
+  await Promise.all(temporaryDirectories.map((dir) => rm(dir, { recursive: true, force: true })));
+});
+
 async function harness(prices: Array<number | null>) {
   const dir = await mkdtemp(path.join(tmpdir(), 'telegram-v3-followup-'));
+  temporaryDirectories.push(dir);
   const store = new TelegramV3FollowupStore(path.join(dir, 'state.json'));
   const sent: any[] = [];
   const edits: any[] = [];

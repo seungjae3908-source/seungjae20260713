@@ -60,7 +60,8 @@ export interface Settings {
 }
 
 const DEFAULTS: Settings = {
-  theme: 'dark',
+  // 화면을 밝게 쓴다(2026-12 요청). 어두운 테마는 더 이상 기본이 아니다.
+  theme: 'light',
   fontScale: 1,
   aiVerbosity: 'medium',
   alertTypes: [...ALERT_TYPES],
@@ -71,7 +72,10 @@ const DEFAULTS: Settings = {
 const STORAGE_KEY = 'sa-settings-v1';
 
 function load(): Settings {
-  return { ...DEFAULTS, ...storage.getJSON<Partial<Settings>>(STORAGE_KEY, {}) };
+  const stored = storage.getJSON<Partial<Settings>>(STORAGE_KEY, {});
+  // 예전에 저장된 어두운 테마는 한 번만 밝은 테마로 옮긴다.
+  if (stored.theme === 'dark') stored.theme = 'light';
+  return { ...DEFAULTS, ...stored };
 }
 
 interface SettingsContextValue {
@@ -91,9 +95,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     root.classList.toggle('dark', settings.theme === 'dark');
     root.style.colorScheme = settings.theme;
     root.style.fontSize = `${Math.round(16 * settings.fontScale)}px`;
-    // Cards float translucently over the app's dark gradient backdrop.
+    // 라이트 테마: 앱 배경은 그라데이션을 유지하되, 카드·팝업 표면은 불투명하게 둔다.
+    // (이전 0.72 반투명은 팝업 뒤 차트가 비쳐 글씨가 읽히지 않았다.)
     root.style.setProperty('--bg-alpha', '0');
-    root.style.setProperty('--card-alpha', '0.72');
+    root.style.setProperty('--card-alpha', '1');
   }, [settings.theme, settings.fontScale]);
 
   useEffect(() => {

@@ -378,6 +378,23 @@ export async function manualCanonicalFixture(paperState, options = {}) {
   const h = harness();
   const c = candidate('manual-contract', { signal: { symbol: 'KRW-BTC' } });
   if (options.executionCostPolicy) c.execution.costPolicy = { ...c.execution.costPolicy, ...options.executionCostPolicy };
+  if (options.partialEntry) {
+    // DEPTH_PARTICIPATION fills only the available depth: requested quantity
+    // stays 5 while the cumulative filled quantity is 1. Downstream accounting
+    // must use the filled quantity and filled notional, never the request.
+    c.order.quantity = 5;
+    c.depth = { bidSize: 1, askSize: 1 };
+    c.execution.dataEvidence = {
+      ...c.execution.dataEvidence,
+      depthEvidence: { available: true, bidSize: 1, askSize: 1, asOfMs: T0 - 1, maxAgeMs: 60_000 },
+    };
+    c.execution.executionPolicy = {
+      ...c.execution.executionPolicy,
+      fillModel: 'DEPTH_PARTICIPATION',
+      maxParticipationRate: 1,
+      allowPartialFill: true,
+    };
+  }
   if (options.futuresEvidence) {
     c.signal.market = 'CRYPTO_FUTURES';
     c.signal.symbol = 'BTCUSDT';

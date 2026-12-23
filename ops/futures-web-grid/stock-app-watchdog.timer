@@ -1,0 +1,13 @@
+[Unit]
+Description=Run stock-app watchdog every 60 seconds
+
+[Timer]
+# 재부팅 후 타이머가 OnBootSec(30s) 이후에 늦게 활성화되면 systemd 249에서 다음 실행이
+# 예약되지 않는 사례가 있어(2026-12-21 재부팅 후 7분간 미실행), 매분 정각 기준으로 예약한다.
+OnCalendar=*:*:00
+AccuracySec=2s
+Persistent=true
+Unit=stock-app-watchdog.service
+
+[Install]
+WantedBy=timers.target

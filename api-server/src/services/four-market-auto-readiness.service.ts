@@ -135,7 +135,7 @@ export interface FourMarketAutoFrozenPlan {
   readonly direction: FourMarketAutoDirection;
   readonly reduceOnly: boolean;
   readonly quantity: number;
-  readonly leverage: 2 | 3 | 4 | 5 | 6 | 7 | null;
+  readonly leverage: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | null;
   readonly marginMode: 'isolated' | null;
   readonly costPolicyVersion: string;
   readonly researchCodeSha: string;
@@ -292,7 +292,7 @@ function validateProviderEvidence(input: FourMarketAutoReadinessInput, reasons: 
   }
   if (!Number.isInteger(input.providerEvidence.leverage)
     || input.providerEvidence.leverage < 2
-    || input.providerEvidence.leverage > 7
+    || input.providerEvidence.leverage > 10
     || input.providerEvidence.marginMode !== 'isolated') {
     reasons.push('BITGET_LEVERAGE_OR_MARGIN_INVALID');
   }
@@ -320,7 +320,7 @@ export function evaluateFourMarketAutoPredeployReadiness(
         reduceOnly: input.reduceOnly,
         quantity: input.risk.quantity,
         leverage: input.providerEvidence.kind === 'BITGET'
-          ? input.providerEvidence.leverage as 2 | 3 | 4 | 5 | 6 | 7
+          ? input.providerEvidence.leverage as 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10
           : null,
         marginMode: input.providerEvidence.kind === 'BITGET' ? 'isolated' : null,
         costPolicyVersion: input.costPolicy.version,

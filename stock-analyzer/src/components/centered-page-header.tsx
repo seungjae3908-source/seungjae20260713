@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Info, Settings } from 'lucide-react';
-import { Link, useLocation } from 'wouter';
 import { cn } from '@/lib/utils';
+import { openSettingsModal } from '@/lib/settings-modal';
 
 type CenteredPageHeaderProps = {
   title: string;
@@ -41,18 +41,19 @@ export function CenteredPageHeader({
     </details>
   ) : null;
 
-  const [location] = useLocation();
-  const path = location.split('?')[0];
-  // Mobile settings entry: the tab bar has no 설정 tab, so header gear links to it.
-  const settingsAction = path === '/more' || path === '/settings' ? null : (
-    <Link
-      href="/more"
-      aria-label="설정 열기"
+  // 설정 진입점: 페이지 이동(navigate) 대신 팝업을 연다. 로그인 전에도 보인다.
+  const settingsAction = (
+    <button
+      type="button"
+      aria-label="환경설정 열기"
       data-testid="header-settings-link"
-      className="flex h-11 w-11 items-center justify-center rounded-lg text-muted-foreground transition hover:text-foreground min-[1200px]:hidden"
+      onPointerEnter={() => { void import('@/components/settings-modal'); }}
+      onFocus={() => { void import('@/components/settings-modal'); }}
+      onClick={() => openSettingsModal('menu')}
+      className="flex h-11 w-11 items-center justify-center rounded-lg text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <Settings className="h-5 w-5" aria-hidden="true" />
-    </Link>
+    </button>
   );
 
   return (
@@ -61,13 +62,13 @@ export function CenteredPageHeader({
       data-ui-role="page-header"
       className={cn('shrink-0 border-b border-border bg-background px-3 py-2.5 sm:px-4', className)}
     >
-      <div className="grid grid-cols-[44px_minmax(0,1fr)_44px] items-center gap-2">
+      <div className="grid grid-cols-[44px_minmax(0,1fr)_auto] items-center gap-2">
         <div className="flex min-w-0 justify-start">{leading ?? <span aria-hidden className="h-11 w-11" />}</div>
         <div className="min-w-0 text-center">
           {eyebrow ? <p data-ui-role="eyebrow" className="truncate text-xs font-semibold text-primary">{eyebrow}</p> : null}
           <h1 data-ui-role="page-title" className="truncate text-xl font-bold sm:text-2xl">{title}</h1>
         </div>
-        <div className="flex min-w-0 justify-end">{action ?? infoAction ?? settingsAction ?? <span aria-hidden className="h-11 w-11" />}</div>
+        <div className="flex min-w-0 items-center justify-end gap-1">{action}{infoAction}{settingsAction}</div>
       </div>
     </header>
   );

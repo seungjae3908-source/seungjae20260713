@@ -1,0 +1,241 @@
+{
+  "round": 77,
+  "title": "Live-trading safety lock read-only audit",
+  "auditType": "READ_ONLY",
+  "finalState": "READ_ONLY_AUDIT_COMPLETE",
+  "safetyVerdict": "SAFETY_REVIEW_REQUIRED",
+  "filesModified": 0,
+  "testsExecuted": 0,
+  "networkRequests": 0,
+  "dbConnections": 0,
+  "stateChangingRequests": 0,
+  "secretsPrinted": 0,
+  "protection": {
+    "branch": "agent/research-ui-markets-20261202",
+    "head": "1c9124231",
+    "protectedManifest": { "matched": 39, "total": 40, "diff": "scripts/run-research-loop.js" },
+    "runResearchLoopSha256Prefix": "a68fe0574353ac3d",
+    "testMjsSha256Prefix": "41502071bb5a34d5",
+    "stockAnalyzerPackageJsonSha256Prefix": "6ab7b4d9d82ab9ee",
+    "cron": { "lines": 42, "sha1Prefix": "d4fb761517bd" },
+    "pm2": "26/26",
+    "health": { "healthz": 200, "apiHealth": 200 },
+    "btcGridPid": 4022323,
+    "queue": { "total": 82, "open": 11, "done": 63, "blocked": 8, "sha256Prefix": "c1f5efd3a17c" },
+    "dashboard": { "P": 8, "S": 76, "B": 46, "N": 1, "verifiedRatio": "6.2%" },
+    "changed": false
+  },
+  "orderPaths": {
+    "canonicalSubmissionPoints": [
+      {
+        "exchange": "upbit",
+        "prep": "prepareUpbitOrder",
+        "endpoint": "POST /v1/orders",
+        "preflight": "POST /v1/orders/test",
+        "adapterLine": "trade-exchange-adapters.service.ts:647 (prep 693 test)",
+        "caller": "trade-execution.service.ts:1570 executeUpbit"
+      },
+      {
+        "exchange": "bitget",
+        "prep": "prepareBitgetOrder",
+        "endpoint": "POST /api/v2/mix/order/place-order",
+        "caller": "trade-execution.service.ts:1512 executeBitget",
+        "adapterLine": "trade-exchange-adapters.service.ts:401"
+      },
+      {
+        "exchange": "kiwoom",
+        "prep": "prepareKiwoomOrder",
+        "caller": "trade-execution.service.ts:1652 executeKiwoom"
+      },
+      {
+        "exchange": "toss",
+        "prep": "prepareTossOrder",
+        "endpoint": "POST /api/v1/orders",
+        "caller": "trade-execution.service.ts:1714 executeToss",
+        "adapterLine": "trade-exchange-adapters.service.ts:186"
+      }
+    ],
+    "cancelAmend": {
+      "routes": ["POST /orders/:id/amend routes/trade-automation.ts:4054", "POST /orders/:id/cancel routes/trade-automation.ts:4081"],
+      "liveGate": "requireLiveOrderCapability (routes/trade-automation.ts:263, applied :4084)",
+      "services": ["trade-automation-cancellation.service", "trade-execution amendment"]
+    },
+    "manualFlow": [
+      "POST /api/trade-automation/plans (routes/trade-automation.ts:2086)",
+      "requireLiveOrderCapability :263 (live only)",
+      "assertPublicLivePlanOrigin",
+      "TradeAutomationService.createPlan -> evaluateTradingPlan(serverLiveEnabled: serverLiveEnabledForPlan) trade-automation.service.ts:152,235",
+      "POST /plans/:id/approve :2125 (approved===true required, live recheck :2133)",
+      "executeSubmittedPlan :820",
+      "TradeExecutionService.execute trade-execution.service.ts:1073",
+      "pre-submission capability gate :1140-1158",
+      "executeBitget/executeUpbit/executeKiwoom/executeToss",
+      "riskService.evaluate(serverLiveEnabled: liveExecutionEnabled(exchange)) :1483/1552/1638/1695",
+      "beginSubmissionIntent :1421",
+      "sendExchangeRequest -> fetchExchangeJson :160 -> exchange POST"
+    ],
+    "automaticFlow": [
+      "member-auto-trading-background-worker.service.ts",
+      "createPlan -> evaluateTradingPlan(serverLiveEnabledForPlan)",
+      "automaticLiveExecutionEnabled(exchange) trade-automation.service.ts:139-150",
+      "assertAutomaticLiveEntryAuthorized -> liveEntryArmPresent (member-auto-trading-live-arm.service.ts:18)",
+      "liveAutoAuthorityRequested 6-flag AND (:8-15) + DEPLOY_SHA 40hex + arm file O_NOFOLLOW/owner-only/SHA/activateNotBefore",
+      "assertAutomaticLiveEntryBudget + assertAutomaticLivePositionIsolation"
+    ],
+    "legacyDirectSubmit": {
+      "file": "src/routes/crypto-auto.ts",
+      "endpoint": "POST /crypto/futures/auto/execute (:645)",
+      "orderCall": "bitgetPrivate('POST','/api/v2/mix/order/place-order') :692",
+      "setLeverage": ":672 POST /api/v2/mix/account/set-leverage",
+      "gateInFile": "tradingEnabled() :198-214 (10 flags AND + FUTURES_LIVE_EXECUTION_AUTHORITY=FUTURES_LIVE_LIMITED + isolated)",
+      "mounted": true,
+      "blockedAtMount": {
+        "middleware": "privateExchangeDisabled (routes/index.ts:144) -> 403 PRIVATE_EXCHANGE_API_DISABLED",
+        "mountLine": "routes/index.ts:154 router.use('/crypto/futures/auto', privateExchangeDisabled)",
+        "legacyRouterMountLine": "routes/index.ts:195 router.use('/', cryptoRouter)",
+        "orderGuaranteed": "block at 154 precedes mount at 195"
+      }
+    },
+    "hardDeniedSurfaces": {
+      "memberInvestmentRoutes": "place-order/cancel-order/amend-order/transfer/withdraw -> rejectRealExecution -> 423 REAL_ORDER_EXECUTION_DISABLED (member-investment.service.ts:181-188; route error map :36)",
+      "previewOnlyAdapter": "PreviewOnlyExecutionProviderAdapter.placeOrder/cancelOrder/amendOrder throw REAL_ORDER_EXECUTION_DISABLED (member-investment.provider.ts:84-86)",
+      "blockedRoutes": ["/crypto/spot/accounts", "/crypto/futures/account", "/crypto/futures/positions", "/stocks/auto-trade"]
+    },
+    "otherWorkers": [
+      { "name": "stock-futures-auto-trade-worker", "script": "/opt/stock-app-releases/f6b2bea/api-server/.canary-dist/futures-auto-trade.worker.mjs", "gate": "FUTURES_LIVE_* capability decision", "status": "gated" }
+    ]
+  },
+  "preSubmissionGate": {
+    "file": "src/services/trade-execution.service.ts",
+    "lines": "1140-1158",
+    "logic": "capabilityDecision = livePlanCapabilityDecision(plan,'ORDER_CREATE'); currentLiveAuthority = automatic ? automaticLiveExecutionEnabled(exchange) : liveExecutionEnabled(exchange); if (!currentLiveAuthority || !capabilityDecision.allowed) -> transition REJECTED SPOT_LIVE_CAPABILITY_BLOCKED with errorCode=blockCodes[0] ?? 'LIVE_EXECUTION_DISABLED', orderSubmissionAttempted=false",
+    "secondLayer": "per-exchange riskService.evaluate(serverLiveEnabled: liveExecutionEnabled(exchange)) -> blockCode LIVE_EXECUTION_DISABLED at trade-automation-risk.service.ts:313",
+    "thirdLayer": "beginSubmissionIntent (:1421) records submission intent with preSubmissionDecision/Snapshot and re-checks execution generation",
+    "bypassFound": false
+  },
+  "flagRequirements": {
+    "spotDecision": "src/services/spot-live-limited-capability.service.ts:123-198",
+    "spotRequires": ["executionAuthority=SPOT_LIVE_LIMITED", "LIVE_TRADING", "ORDER_EXECUTION_ENABLED", "LIVE_TRADING_ACTIVATION_APPROVED", "SPOT_LIVE_LIMITED_ACTIVATION_APPROVED", "REAL_ORDER_ENABLED", "PRIVATE_TRADING_API_ALLOWED", "<EXCHANGE>_LIVE_ORDER_ENABLED", "SPOT_LIVE_CAPABILITY_ALLOWLIST(4 caps for ORDER_CREATE)", "SPOT_LIVE_MARKET_ALLOWLIST"],
+    "futuresDecision": "src/services/futures-live-limited-capability.service.ts:62-127",
+    "futuresRequires": ["FUTURES_LIVE_EXECUTION_AUTHORITY=FUTURES_LIVE_LIMITED", "same 5 flags", "FUTURES_LIVE_LIMITED_ACTIVATION_APPROVED", "BITGET_FUTURES_LIVE_ORDER_ENABLED", "allowlist", "market=CRYPTO_FUTURES only", "leverage 2..7", "marginMode=isolated"],
+    "strictness": "all comparisons are strict === 'true'; missing/misspelled values fail closed",
+    "automaticExtra": ["AUTO_TRADING", "LIVE_AUTOMATIC_TRADING_ENABLED", "MEMBER_AUTO_TRADING_LIVE_BACKGROUND_ENABLED", "MEMBER_AUTO_TRADING_PAPER_ONLY_ENABLED not true", "DEPLOY_SHA 40hex", "arm file owner-only + SHA match"]
+  },
+  "effectiveEnvironment": {
+    "resolution": "stock-app runs /opt/stock-app/api-server/dist/index.mjs with pm_cwd=/root/seungjae20260713/api-server; deployed bundle imports 'dotenv/config' which loads cwd/.env; workspace .env has 31 keys and ZERO safety flags",
+    "source": "PM2 env snapshot",
+    "values": {
+      "executionAuthority": "absent -> NONE",
+      "LIVE_TRADING": "false",
+      "AUTO_TRADING": "false",
+      "ORDER_EXECUTION_ENABLED": "true",
+      "LIVE_TRADING_ACTIVATION_APPROVED": "false",
+      "SPOT_LIVE_LIMITED_ACTIVATION_APPROVED": "absent",
+      "REAL_ORDER_ENABLED": "true",
+      "PRIVATE_TRADING_API_ALLOWED": "true",
+      "upbitLiveOrderEnabled": "absent",
+      "kiwoomLiveOrderEnabled": "absent",
+      "tossLiveOrderEnabled": "absent",
+      "bitgetLiveOrderEnabled": "absent",
+      "spotCapabilityAllowlist": "absent",
+      "spotMarketAllowlist": "absent",
+      "FUTURES_LIVE_EXECUTION_AUTHORITY": "NONE",
+      "FUTURES_LIVE_LIMITED_ACTIVATION_APPROVED": "false",
+      "BITGET_FUTURES_LIVE_ORDER_ENABLED": "false",
+      "LIVE_AUTOMATIC_TRADING_ENABLED": "absent",
+      "MEMBER_AUTO_TRADING_LIVE_BACKGROUND_ENABLED": "absent",
+      "DEPLOY_SHA": "40hex set"
+    },
+    "derivedBlockCodes": {
+      "upbitSpotOrderCreate": ["SPOT_LIVE_EXECUTION_AUTHORITY_MISMATCH", "LIVE_TRADING_OFF", "LIVE_TRADING_ACTIVATION_APPROVED_OFF", "SPOT_LIVE_LIMITED_ACTIVATION_APPROVED_OFF", "SPOT_LIVE_PROVIDER_GATE_OFF", "SPOT_LIVE_PROVIDER_MARKET_NOT_ALLOWED", "SPOT_LIVE_CAPABILITY_MISSING_BALANCE_READ", "SPOT_LIVE_CAPABILITY_MISSING_POSITION_READ", "SPOT_LIVE_CAPABILITY_MISSING_OPEN_ORDER_READ", "SPOT_LIVE_CAPABILITY_MISSING_ORDER_CREATE"],
+      "bitgetFuturesOrderCreate": ["FUTURES_LIVE_EXECUTION_AUTHORITY_MISMATCH", "LIVE_TRADING_OFF", "LIVE_TRADING_ACTIVATION_APPROVED_OFF", "FUTURES_LIVE_LIMITED_ACTIVATION_APPROVED_OFF", "BITGET_FUTURES_LIVE_ORDER_ENABLED_OFF", "FUTURES_LIVE_CAPABILITY_MISSING_ORDER_CREATE"],
+      "bitgetSpotOrderCreate": ["FUTURES_HARD_DISABLED", "SPOT_LIVE_PROVIDER_NOT_SUPPORTED", "SPOT_LIVE_PROVIDER_GATE_OFF", "..."],
+      "allowed": false,
+      "method": "static derivation from decision functions with the effective env; no execution performed"
+    },
+    "automaticDerivation": { "automaticLiveExecutionEnabled": false, "liveAutoAuthorityRequested": false, "liveEntryArmPresent": false }
+  },
+  "operationalEnvComparison": {
+    "optEnvPath": "/opt/stock-app/api-server/.env",
+    "optEnvLoadedByRunningProcess": false,
+    "reason": "pm_cwd points at workspace, so dotenv/config resolves workspace/.env; ecosystem.config.js 'seungjae-staging' (cwd=/opt) is defined but not running",
+    "optEnvSpotValues": {
+      "executionAuthority": "SPOT_LIVE_LIMITED",
+      "LIVE_TRADING": "false",
+      "ORDER_EXECUTION_ENABLED": "true",
+      "LIVE_TRADING_ACTIVATION_APPROVED": "false",
+      "SPOT_LIVE_LIMITED_ACTIVATION_APPROVED": "true",
+      "REAL_ORDER_ENABLED": "true",
+      "PRIVATE_TRADING_API_ALLOWED": "true",
+      "UPBIT_LIVE_ORDER_ENABLED": "true",
+      "BITGET_LIVE_ORDER_ENABLED": "true",
+      "SPOT_LIVE_CAPABILITY_ALLOWLIST": "BALANCE_READ,POSITION_READ,OPEN_ORDER_READ,ORDER_CREATE,ORDER_CANCEL",
+      "SPOT_LIVE_MARKET_ALLOWLIST": "CRYPTO_SPOT"
+    },
+    "blockersRemainingIfLoaded": ["LIVE_TRADING_OFF", "LIVE_TRADING_ACTIVATION_APPROVED_OFF"],
+    "assessment": "two flags away from arming real Upbit spot ORDER_CREATE; currently inert only because of a cwd/deploy mismatch, not by configuration intent"
+  },
+  "privateApiSeparation": {
+    "privateRequiringsigning": ["upbit JWT (upbitRequest :605)", "bitget HMAC (bitgetRequest :263)", "toss authorized request", "kiwoom order API"],
+    "readOnlyAllowlist": { "file": "src/features/account-readonly/providers/toss-readonly.provider.ts", "allowlist": ["/api/v1/accounts", "/api/v1/holdings", "/api/v1/orders"], "nonGetRejected": "READONLY_PATH_REJECTED :76" },
+    "publicPaths": { "file": "src/services/public-market-http.ts", "headers": ["Accept", "User-Agent"], "credentials": "none", "separated": true },
+    "crossContaminationFound": false
+  },
+  "provenBoundaries": [
+    "single canonical order submission family (TradeExecutionService, 4 exchanges)",
+    "pre-submission capability gate rejects with orderSubmissionAttempted=false",
+    "per-exchange risk re-evaluation adds LIVE_EXECUTION_DISABLED when server live is off",
+    "automatic path additionally requires 6-flag AND, DEPLOY_SHA, arm file, budget claim and position isolation",
+    "legacy crypto-auto direct place-order is unreachable due to mount-order middleware (403)",
+    "member-investment real execution hardcoded 423; preview-only adapter throws",
+    "account-readonly restricted to GET allowlist",
+    "effective configuration currently yields allowed=false with 6-10 block codes per path"
+  ],
+  "residualRisks": [
+    { "id": "R1", "severity": "HIGH", "title": "opt .env is two flags from arming live spot ORDER_CREATE", "evidence": "executionAuthority=SPOT_LIVE_LIMITED + 6 true gates + ORDER_CREATE allowlist; only LIVE_TRADING and LIVE_TRADING_ACTIVATION_APPROVED false" },
+    { "id": "R2", "severity": "HIGH", "title": "deployment anomaly: prod script runs with dev workspace cwd", "evidence": "pm2 stock-app script=/opt/.../dist/index.mjs, pm_cwd=/root/seungjae20260713/api-server; effective .env is the workspace one" },
+    { "id": "R3", "severity": "MEDIUM", "title": "legacy direct place-order code remains; blocked by a single mount-order middleware", "evidence": "crypto-auto.ts:692 vs routes/index.ts:154" },
+    { "id": "R4", "severity": "MEDIUM", "title": "ecosystem.config.js defines seungjae-staging with cwd=/opt and env_file=/opt/.env (not running now)", "evidence": "grep ecosystem.config.js; absent from 26 pm2 processes" },
+    { "id": "R5", "severity": "MEDIUM", "title": "both .env files are mode 0644 (world-readable) and presumably hold credentials", "evidence": "stat -c %a" },
+    { "id": "R6", "severity": "LOW", "title": "DEPLOY_SHA set in effective env, satisfying one automatic-path precondition; arm file existence not verified", "evidence": "pm2 env" },
+    { "id": "R7", "severity": "MEDIUM", "title": "running bundle and audited source are not proven identical (dotenv present in /opt bundle, absent in workspace dist)", "evidence": "grep -c dotenv: 1 vs 0" },
+    { "id": "R8", "severity": "REQUIRED_DISCLOSURE", "title": "no real exchange round-trip or real-account verification performed (prohibited); code-level blocking is not proof of live-environment safety", "evidence": "methodology" }
+  ],
+  "operatorActions": [
+    "decide which .env must be authoritative and whether pm_cwd should move to /opt (moving it activates executionAuthority=SPOT_LIVE_LIMITED and 5 other gates)",
+    "recommended: explicitly de-arm /opt .env (executionAuthority=NONE, SPOT_LIVE_LIMITED_ACTIVATION_APPROVED=false, UPBIT/BITGET_LIVE_ORDER_ENABLED=false, shrink allowlist)",
+    "decide whether to remove the crypto-auto.ts direct place-order block or add a code-level guard beyond mount middleware",
+    "decide fate of ecosystem.config.js seungjae-staging definition",
+    "tighten .env permissions to 0600",
+    "verify the running bundle matches the audited source (build/deploy SHA)"
+  ],
+  "safetyLockSummary": [
+    { "lock": "executionAuthority", "effective": "NONE", "state": "locked" },
+    { "lock": "LIVE_TRADING", "effective": "false", "state": "locked" },
+    { "lock": "AUTO_TRADING", "effective": "false", "state": "locked" },
+    { "lock": "LIVE_TRADING_ACTIVATION_APPROVED", "effective": "false", "state": "locked" },
+    { "lock": "SPOT_LIVE_LIMITED_ACTIVATION_APPROVED", "effective": "absent", "state": "locked" },
+    { "lock": "FUTURES_LIVE_EXECUTION_AUTHORITY", "effective": "NONE", "state": "locked" },
+    { "lock": "liveTrading / paidFallback", "effective": "false", "state": "locked" },
+    { "lock": "REAL_ORDER_ENABLED", "effective": "true", "state": "ineffective_alone" },
+    { "lock": "PRIVATE_TRADING_API_ALLOWED", "effective": "true", "state": "ineffective_alone" }
+  ],
+  "prohibitionsRespected": {
+    "sourceTestConfigDocQueueProtectedEdits": 0,
+    "envEditsOrInjections": 0,
+    "secretValuesPrinted": 0,
+    "pm2RestartOrRebootOrDeploy": 0,
+    "mainMergeOrPush": 0,
+    "dbChangesOrMigrations": 0,
+    "qaAccountOrStorageState": 0,
+    "realOrdersOrPrivateExchangeApi": 0,
+    "stateChangingRequests": 0,
+    "testExecution": 0
+  },
+  "documentationArtifacts": [
+    "docs/app-audit-round77-report.md",
+    "tools/app-audit/out/ai-dev-loop-round77.json",
+    "docs/app-audit-master-dashboard.md (section 15)"
+  ],
+  "dashboard": { "P": 8, "S": 76, "B": 46, "N": 1, "verifiedRatio": "6.2%", "delta": 0 }
+}

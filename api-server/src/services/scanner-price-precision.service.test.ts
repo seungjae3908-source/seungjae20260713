@@ -129,12 +129,15 @@ test('KRX stock and ETF/ETN ticks follow market rules instead of decimal heurist
   assert.equal(krxPriceTick(543_210, 'ETN'), 5);
 });
 
-test('US tick rule fails closed after the amended Rule 612 assignment boundary', () => {
+test('US planning tick keeps standard NMS increments across the amended Rule 612 boundary', () => {
   const before = Date.UTC(2026, 7, 10);
   const after = Date.UTC(2026, 10, 2);
   assert.equal(usNmsPriceTick(100, before), 0.01);
   assert.equal(usNmsPriceTick(0.75, before), 0.0001);
-  assert.equal(usNmsPriceTick(100, after), null);
+  // 계획 전용(주문 미실행) 경로: 배정 데이터가 없어도 목표가 계산이 막히지 않도록
+  // 표준 호가단위를 유지한다. 실제 주문 단계는 거래소 배정을 별도 확인해야 한다.
+  assert.equal(usNmsPriceTick(100, after), 0.01);
+  assert.equal(usNmsPriceTick(0.75, after), 0.0001);
 });
 
 test('Bitget contract precision and generic rounding use exact tick multiples', () => {

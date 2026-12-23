@@ -172,6 +172,15 @@ function verifiedLiveKey(payload: Payload, ownerId?: string): string | null {
   if (parts.some((value)=>!nonempty(value))) return null;
   return JSON.stringify(parts);
 }
+// 업비트는 주문 단계에서 'KRW-BTC', 체결/계좌이력 단계에서 'BTC' 로 같은 종목을
+// 다르게 표기한다. 저장 행을 고쳐 쓰지 않고, 비교에서만 통화 접두어를 제거해
+// 동일 종목으로 판정한다. (그동안 이 차이가 통합저널 전체를 500 으로 막았다.)
+function symbolForComparison(value: unknown, currency: unknown): string {
+  const symbol = String(value ?? '').trim().toUpperCase();
+  const quote = String(currency ?? '').trim().toUpperCase();
+  if (quote && symbol.startsWith(`${quote}-`)) return symbol.slice(quote.length + 1);
+  return symbol;
+}
 function sameKstFillDate(existing: Payload, external: Payload): boolean {
   const first=typeof existing.filledAt==='string' ? Date.parse(existing.filledAt) : NaN;
   const second=typeof external.filledAt==='string' ? Date.parse(external.filledAt) : NaN;
@@ -180,7 +189,9 @@ function sameKstFillDate(existing: Payload, external: Payload): boolean {
   return kstDate(first)===kstDate(second);
 }
 function exactEconomicDuplicate(existing: Payload, external: Payload): boolean {
-  for (const key of ['symbol','side','positionSide','positionEffect','currency']) {
+  if (symbolForComparison(existing.symbol, existing.currency)
+    !== symbolForComparison(external.symbol, external.currency)) return false;
+  for (const key of ['side','positionSide','positionEffect','currency']) {
     if (existing[key] !== external[key]) return false;
   }
   // Order IDs can be reused on a later session. Refuse silent suppression
@@ -289,9 +300,18 @@ export function reconcileScopedExternalJournalHistory(
     for (const previous of candidates) {
       // Same provider/account/order cannot be silently relabeled as a
       // different instrument/side. A mismatch blocks this journal read.
-      if (previous.symbol !== payload.symbol || previous.side !== payload.side
-        || previous.currency !== payload.currency)
+      if (symbolForComparison(previous.symbol, previous.currency)
+          !== symbolForComparison(payload.symbol, payload.currency)
+        || previous.side !== payload.side
+        || previous.currency !== payload.currency) {
+        // 원인 추적용: 어떤 주문 키에서 어떤 필드가 어긋났는지 남긴다(비밀값 없음).
+        console.error('[paper-journal] scope identity conflict', JSON.stringify({
+          key,
+          known: { symbol: previous.symbol, side: previous.side, currency: previous.currency },
+          external: { symbol: payload.symbol, side: payload.side, currency: payload.currency },
+        }).slice(0, 500));
         throw new Error('JOURNAL_EXTERNAL_SCOPE_IDENTITY_CONFLICT');
+      }
     }
     if (candidates.some((previous)=>exactEconomicDuplicate(previous,payload))) {
       suppressed++;

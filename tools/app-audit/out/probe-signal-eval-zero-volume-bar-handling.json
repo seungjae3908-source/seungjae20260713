@@ -1,0 +1,113 @@
+{
+  "generatedAtIso": "2026-12-03T00:47:47.846Z",
+  "source": {
+    "symbol": "MEMEUSDT",
+    "granularity": "15m",
+    "fetched": 80,
+    "accepted": 76,
+    "zeroVolumeBars": 10
+  },
+  "zeroBar": {
+    "iso": "2026-12-02T05:45:00.000Z",
+    "volume": 0,
+    "turnover": 0,
+    "ohlc": {
+      "open": 0.0002911,
+      "high": 0.0002911,
+      "low": 0.0002911,
+      "close": 0.0002911
+    },
+    "normalizedState": "ZERO"
+  },
+  "single": {
+    "outcome": "EXPIRED",
+    "evidence": {
+      "policy": "BAR_VOLUME_STATE_APPLIED",
+      "zeroVolumeBarsSkipped": 1,
+      "unverifiedVolumeBarsSkipped": 0,
+      "untradableTouches": [
+        {
+          "timestamp": "2026-12-02T06:00:00.000Z",
+          "volumeState": "ZERO",
+          "target1Hit": true,
+          "target2Hit": false,
+          "stopLossHit": false
+        }
+      ],
+      "decisiveVolumeState": null,
+      "barsEvaluatedAfterUntradable": 0,
+      "untradableOppositeBarrierTouch": false,
+      "targetBeforeStop": null,
+      "reasonCodes": [
+        "ZERO_VOLUME_BAR_TOUCH_SKIPPED"
+      ]
+    }
+  },
+  "followed": {
+    "outcome": "WIN",
+    "firstBars": [
+      [
+        "2026-12-02T06:00:00.000Z",
+        "ZERO"
+      ],
+      [
+        "2026-12-02T06:15:00.000Z",
+        "POSITIVE"
+      ],
+      [
+        "2026-12-02T06:30:00.000Z",
+        "POSITIVE"
+      ]
+    ],
+    "decisiveVolumeState": "POSITIVE",
+    "barsEvaluatedAfterUntradable": 68,
+    "zeroSkipped": 7,
+    "reasonCodes": [
+      "ZERO_VOLUME_BAR_TOUCH_SKIPPED"
+    ],
+    "ascendingTimestamps": true
+  },
+  "opposite": {
+    "outcome": "LOSS",
+    "targetBeforeStop": null,
+    "evidence": {
+      "untradableOppositeBarrierTouch": true,
+      "reasonCodes": [
+        "ZERO_VOLUME_BAR_TOUCH_SKIPPED",
+        "TARGET_BEFORE_STOP_UNKNOWN_VOLUME_ORDER"
+      ]
+    }
+  },
+  "nullCase": null,
+  "round18Preservation": {
+    "recordedResolved": 11,
+    "replayResolved": 12,
+    "matched": 11,
+    "mismatched": 0,
+    "notReplayed": [],
+    "accountingIdentityHolds": true,
+    "counts": {
+      "resolved": 12,
+      "pending": 0,
+      "missing": 0,
+      "conflicts": 0,
+      "errors": 0
+    },
+    "zeroVolumeReasons": [],
+    "rerun": {
+      "conflicts": 12,
+      "pending": 0,
+      "storedOutcomesUnchanged": 12,
+      "storedOutcomeTotal": 12
+    }
+  },
+  "checks": {
+    "zeroBarNotDecisive": true,
+    "continuesInOrder": true,
+    "oppositeBarrierUnknown": true,
+    "nullIsUncertaintyNotNoTrade": true,
+    "contract15Preserved": true,
+    "round18Preserved": true,
+    "noSyntheticBars": true
+  }
+}

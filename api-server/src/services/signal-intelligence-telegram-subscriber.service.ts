@@ -91,7 +91,22 @@ export type SignalTelegramRunResult = {
   publicDelivered: number; personalDelivered: number; personalQueued: number;
   deduped: number; skipped: number; failed: number;
   sourceStatus: SignalTelegramSourceStatus;
+  /** 원인 기록: 검증된 episode key 가 없어 전송하지 못한 후보 수 */
+  invalidEpisodes: number;
+  /** 원인 기록: dedupe key 를 만들 수 없어 건너뛴 이벤트 수 */
+  missingDedupeKey: number;
+  /** 인증/설정 만료로 이번 tick 의 남은 이벤트 전송을 중단한 이유 */
+  stoppedReason: 'AUTH_REJECTED' | 'NOT_CONFIGURED' | null;
 };
+
+/** Bot API 인증/권한 거절은 다음 이벤트도 똑같이 실패한다. 배치를 멈춘다. */
+export function telegramBatchAbortReason(result: TelegramAlertResult):
+  'AUTH_REJECTED' | 'NOT_CONFIGURED' | null {
+  if (result.ok) return null;
+  if (result.skipped === 'NOT_CONFIGURED') return 'NOT_CONFIGURED';
+  if (/^TELEGRAM_HTTP_(?:401|403)$/u.test(result.errorCode ?? '')) return 'AUTH_REJECTED';
+  return null;
+}
 
 function boundedInterval(value: unknown): number {
   const parsed = Number(value);
@@ -586,6 +601,7 @@ export class SignalIntelligenceTelegramSubscriber {
       publicDelivered: 0, personalDelivered: 0, personalQueued: 0,
       deduped: 0, skipped: 0, failed: 0,
       sourceStatus: 'NOT_CHECKED',
+      invalidEpisodes: 0, missingDedupeKey: 0, stoppedReason: null,
     };
     if (this.running) { result.sourceStatus = 'OVERLAP'; return result; }
     this.running = true;
@@ -637,7 +653,7 @@ export class SignalIntelligenceTelegramSubscriber {
         if (event.type !== 'NEW_CANDIDATE') continue;
         const row = snapshot.rows?.find(candidate => candidate?.id===event.id);
         const episodeKey = verifiedTelegramV3EpisodeKey(row,now.getTime());
-        if (!episodeKey) { result.failed += 1; continue; }
+        if (!episodeKey) { result.failed += 1; result.invalidEpisodes += 1; continue; }
         if (await this.store.hasLegacyCandidate(event.id,now,row?.sourceAsOf)) {
           result.deduped += 1; continue;
         }
@@ -663,7 +679,7 @@ export class SignalIntelligenceTelegramSubscriber {
         }
 
         const alert = buildSignalIntelligenceTelegramInput(event, snapshot.serviceSha, now, episodeKey, row ?? null);
-        if (!alert?.dedupeKey) { result.skipped += 1; continue; }
+        if (!alert?.dedupeKey) { result.skipped += 1; result.missingDedupeKey += 1; continue; }
         if (await this.store.has(alert.dedupeKey, now)) { result.deduped += 1; continue; }
         if (await this.store.hasUnconfirmed(alert.dedupeKey, now)) {
           result.failed += 1; continue;
@@ -687,6 +703,10 @@ export class SignalIntelligenceTelegramSubscriber {
           if (!sent.ok && (sent.skipped === 'NOT_CONFIGURED' || sent.skipped === 'COOLDOWN'))
             result.skipped += 1;
           else result.failed += 1;
+          // 인증/권한 거절이나 봇 미설정이면 남은 이벤트를 계속 시도하지 않는다.
+          // (이전에는 이벤트마다 401 을 반복하며 배치 전체를 소진했다)
+          const abortReason = telegramBatchAbortReason(sent);
+          if (abortReason) { result.stoppedReason = abortReason; break; }
         } else {
           // Ambiguous Bot API POST and duplicate-in-flight both retain the
           // persistent unconfirmed tombstone. Never retransmit automatically.
@@ -713,6 +733,9 @@ export type SignalTelegramSubscriberRuntimeHealth = Readonly<{
   state: 'NOT_STARTED' | 'DISABLED' | 'RUNNING' | 'STOPPING' | 'STOPPED';
   inFlight: number;
   lastSourceStatus: SignalTelegramSourceStatus | null;
+  lastStoppedReason?: 'AUTH_REJECTED' | 'NOT_CONFIGURED' | null;
+  lastInvalidEpisodes?: number;
+  lastMissingDedupeKey?: number;
 }>;
 
 let subscriberRuntimeHealth: SignalTelegramSubscriberRuntimeHealth =
@@ -746,7 +769,12 @@ export function startSignalIntelligenceTelegramSubscriber(): { stop(): void } | 
     setSubscriberRuntimeHealth({inFlight: subscriberRuntimeHealth.inFlight + 1});
     try {
       const result = await subscriber.runOnce(new Date());
-      setSubscriberRuntimeHealth({lastSourceStatus:result.sourceStatus});
+      setSubscriberRuntimeHealth({
+        lastSourceStatus: result.sourceStatus,
+        lastStoppedReason: result.stoppedReason,
+        lastInvalidEpisodes: result.invalidEpisodes,
+        lastMissingDedupeKey: result.missingDedupeKey,
+      });
       if (result.sourceStatus !== 'OVERLAP'
         && (result.sourceStatus !== previousStatus || result.delivered > 0
           || result.queued > 0 || result.failed > 0)) {
@@ -757,6 +785,9 @@ export function startSignalIntelligenceTelegramSubscriber(): { stop(): void } | 
           queued: result.queued, personalQueued: result.personalQueued,
           deduped: result.deduped, skipped: result.skipped,
           failed: result.failed,
+          stoppedReason: result.stoppedReason,
+          invalidEpisodes: result.invalidEpisodes,
+          missingDedupeKey: result.missingDedupeKey,
         }, 'signal intelligence Telegram subscriber tick');
       }
       if (result.sourceStatus !== 'OVERLAP') previousStatus = result.sourceStatus;

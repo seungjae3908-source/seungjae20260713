@@ -271,6 +271,8 @@ export function createCryptoPricePrecisionService(fetcher: typeof fetch = fetch)
       if (!cardsRequiringPrecision.length) return response;
       let ticks = new Map<string, number>();
       let precisionProviderError = false;
+      const alignStartedAt = Date.now();
+      let alignError = '';
       try {
         ticks = market === 'spot'
           ? await upbitTicks(cardsRequiringPrecision, signal)
@@ -278,6 +280,13 @@ export function createCryptoPricePrecisionService(fetcher: typeof fetch = fetch)
       } catch (error) {
         if (signal?.aborted) throw error;
         precisionProviderError = true;
+        alignError = error instanceof Error ? error.message.slice(0, 80) : 'UNKNOWN';
+      }
+      const alignElapsedMs = Date.now() - alignStartedAt;
+      if (alignElapsedMs > 1_000) {
+        console.log('[precision] slow', JSON.stringify({
+          market, alignElapsedMs, cards: cardsRequiringPrecision.length, precisionProviderError, alignError,
+        }));
       }
       const source = market === 'spot' ? 'upbit-public-orderbook-instruments' : 'bitget-public-contracts';
       const alignedCards = response.cards.map((card) => cardWithPrecision(

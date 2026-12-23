@@ -1,0 +1,21 @@
+{
+  "contract": "ai-dev-loop-legacy-writer-freeze/v1",
+  "frozenAtIso": "2026-12-04T15:26:00+09:00",
+  "reason": "build-next-queue.mjs 는 큐를 전체 덮어쓰기로 재생성한다. 2단계-1 지시로 실행 금지/동결. 파일 자체는 수정하지 않는다.",
+  "path": "tools/app-audit/build-next-queue.mjs",
+  "sha256": "59dfe453307328806182d3da869111c2909057b58e7ea89b87e56136ffefbd71",
+  "bytes": 20163,
+  "queueBaseline": {
+    "path": "docs/app-audit-next-queue.json",
+    "sha256": "86d8a84cdf6108e516cf50ed9365f7bdec981517ee43b93207c28f33dabd6405"
+  },
+  "allowedOperations": [
+    "READ_ONLY_HASH_CHECK"
+  ],
+  "forbiddenOperations": [
+    "EXECUTE",
+    "MODIFY",
+    "REPLACE_WITH_QUEUE_REBUILD"
+  ],
+  "replacement": "tools/app-audit/lib/ai-dev-loop/queue-merge-writer.mjs (append-only merge)"
+}

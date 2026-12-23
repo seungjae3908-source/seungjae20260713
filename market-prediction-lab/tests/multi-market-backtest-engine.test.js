@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   RESEARCH_BACKTEST_PERIOD,
+  ZERO_COST_MODEL,
   buildBacktestTable,
   buildYearRange,
   compareBacktestVersions,
@@ -57,7 +58,7 @@ function baseInput(overrides = {}) {
     candles: overrides.candles ?? candles({ symbol }),
     parameters: TEST_PARAMETERS,
     riskModel: { riskPerTrade: 0.01, maximumCapitalFraction: 1, leverage: 1 },
-    costModel: {},
+    costModel: ZERO_COST_MODEL,
     period: {
       startTime: overrides.period?.startTime ?? Date.UTC(2024, 0, 1),
       endTime: overrides.period?.endTime ?? Date.UTC(2024, 11, 31, 23, 59, 59, 999),
@@ -122,6 +123,26 @@ test("fees, spread and slippage lower realized performance and success is based 
   assert.equal(costly.successRatePercent, costly.trades.filter((trade) => trade.netPnl > 0).length / costly.totalTrades * 100);
 });
 
+test("costs are fail-closed: a missing or partial cost model never becomes a zero-cost backtest", () => {
+  const input = baseInput({});
+  const withoutCostModel = { ...input };
+  delete withoutCostModel.costModel;
+  assert.throws(() => runV1Backtest(withoutCostModel), (error) => error?.code === "COST_MODEL_REQUIRED");
+
+  assert.throws(() => runV1Backtest({ ...input, costModel: {} }), (error) => (
+    error?.code === "COST_RATE_REQUIRED" && error?.details?.missing.includes("slippageRate")
+  ));
+
+  assert.throws(() => runV1Backtest({
+    ...input,
+    costModel: { entryFeeRate: 0.001, exitFeeRate: 0.001, taxRate: 0, slippageRate: 0.0002 },
+  }), (error) => error?.code === "COST_RATE_REQUIRED" && error?.details?.missing.includes("spreadRate"));
+
+  const explicitZero = runV1Backtest({ ...input, costModel: ZERO_COST_MODEL });
+  assert.equal(explicitZero.safeguards.costsIncluded, true);
+  assert.equal(explicitZero.totalExecutionCost, 0);
+});
+
 test("historical fee and tax schedules can change by timestamp without overlapping rows", () => {
   const input = baseInput({});
   const result = runV1Backtest({
@@ -130,6 +151,10 @@ test("historical fee and tax schedules can change by timestamp without overlappi
       entryFeeRate: 0.001,
       exitFeeRate: 0.001,
       taxRate: 0.001,
+      slippageRate: 0.0002,
+      spreadRate: 0.0002,
+      latencyBars: 0,
+      latencyDriftRate: 0,
       schedule: [
         { startTime: Date.UTC(2024, 0, 1), endTime: Date.UTC(2024, 5, 30, 23, 59, 59, 999), taxRate: 0.001 },
         { startTime: Date.UTC(2024, 6, 1), endTime: Date.UTC(2024, 11, 31, 23, 59, 59, 999), taxRate: 0.002 },
@@ -142,6 +167,7 @@ test("historical fee and tax schedules can change by timestamp without overlappi
   assert.throws(() => runV1Backtest({
     ...input,
     costModel: {
+      ...ZERO_COST_MODEL,
       schedule: [
         { startTime: Date.UTC(2024, 0, 1), endTime: Date.UTC(2024, 0, 20, 23, 59, 59, 999), taxRate: 0.001 },
         { startTime: Date.UTC(2024, 0, 3), endTime: Date.UTC(2024, 0, 25, 23, 59, 59, 999), taxRate: 0.002 },
@@ -185,7 +211,7 @@ test("universe runner treats one million won as total capital and splits it into
     ],
     parameters: TEST_PARAMETERS,
     riskModel: { riskPerTrade: 0.01, maximumCapitalFraction: 1, leverage: 1 },
-    costModel: {},
+    costModel: ZERO_COST_MODEL,
     period: { startTime: Date.UTC(2024, 0, 1), endTime: Date.UTC(2024, 11, 31), includeFinalHoldout: false },
   });
   assert.equal(result.initialCapital, 1_000_000);

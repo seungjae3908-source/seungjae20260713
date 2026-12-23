@@ -12,6 +12,7 @@ import {
 } from '../services/sector-popular.service';
 import { SignalService } from '../services/signal.service';
 import { RecommendationService } from '../services/recommendation.service';
+import { marketLastGood } from '../lib/last-good-cache';
 
 const router: IRouter = Router();
 
@@ -168,6 +169,30 @@ async function liveListings(scope: MarketScope): Promise<QuoteRow[]> {
   return (await liveListingsWithDiagnostics(scope)).rows;
 }
 
+/**
+ * /lab 부서 현황판이 읽는 시장 목록을 미리 데워 둔다.
+ * 250종목 시세 계산이 3~17초 걸려, 캐시가 빈 상태로 첫 화면을 열면 목록이 늦게 뜬다.
+ * 백그라운드에서 주기적으로 갱신해 실제 사용자 요청은 캐시에서 즉시 답하게 한다.
+ * 실패해도 아무 것도 지어내지 않는다(에러는 삼키고 기존 캐시만 유지).
+ */
+export async function warmMarketBoardCache(scope: 'KR' | 'US'): Promise<void> {
+  await marketLastGood
+    .load(`market:movers:${scope}`, 60_000, () => liveListingsWithDiagnostics(scope), {
+      staleWhileRevalidateMs: 120_000,
+    })
+    .catch(() => undefined);
+  await marketLastGood
+    .load(`market:themes:${scope}`, 60_000, () => ThemesService.getThemes(scope), {
+      staleWhileRevalidateMs: 120_000,
+    })
+    .catch(() => undefined);
+  await marketLastGood
+    .load(`market:reco:${scope}`, 60_000, () => RecommendationService.getRecommendations(scope), {
+      staleWhileRevalidateMs: 120_000,
+    })
+    .catch(() => undefined);
+}
+
 router.get('/config', (_req, res) => {
   res.json({
     ok: true,
@@ -215,19 +240,40 @@ router.get('/quotes', async (req, res) => {
   const raw =
     req.query.tickers ?? req.query.symbols ?? req.query.symbol ?? req.query.ticker ?? '';
   const tickers = uniqueTickers(String(raw).split(','));
-  const quotes = await MarketDataService.getQuotes(tickers);
-  return res.json({
-    quotes: uniqueRows(quotes),
-    requested: tickers.length,
-    available: quotes.length,
-    updatedAt: new Date().toISOString(),
-  });
+  try {
+    const quotes = await MarketDataService.getQuotes(tickers);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({
+      quotes: uniqueRows(quotes),
+      requested: tickers.length,
+      available: quotes.length,
+      updatedAt: new Date().toISOString(),
+    });
+  } catch (error) {
+    console.error('market quotes error:', error);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(502).json({
+      quotes: [],
+      requested: tickers.length,
+      available: 0,
+      error: 'QUOTE_PROVIDER_ERROR',
+      updatedAt: new Date().toISOString(),
+    });
+  }
 });
 
 router.get('/market/movers', async (req, res) => {
   const scope = normalizeMarket(req.query.market);
   try {
-    const live = await liveListingsWithDiagnostics(scope);
+    // 250종목 시세 계산이 3~6초 걸린다. 만료 후 120초까지는 마지막 정상값(stale=true)을 즉시 주고
+    // 새 값은 백그라운드에서 받아, /lab 화면이 목록을 기다리며 멈추지 않게 한다.
+    const loaded = await marketLastGood.load(
+      `market:movers:${scope}`,
+      60_000,
+      () => liveListingsWithDiagnostics(scope),
+      { staleWhileRevalidateMs: 120_000 },
+    );
+    const live = loaded.value;
     const rows = live.rows;
     if (!rows.length) {
       return res.status(503).json({
@@ -262,6 +308,8 @@ router.get('/market/movers', async (req, res) => {
       gainers,
       losers,
       risky: losers,
+      stale: loaded.stale,
+      cachedAt: loaded.cachedAt,
       rankingSource: {
         popular: '실제 거래대금 기준',
         gainers: '실제 등락률 기준',
@@ -319,7 +367,8 @@ router.get('/market/sector-popular', async (req, res) => {
 router.get('/market/home', async (_req, res) => {
   res.setHeader('Cache-Control', 'no-store, max-age=0');
   try {
-    const rows = await MarketListingService.getMarketSummary();
+    const loaded = await marketLastGood.load('market:home', 30_000, () => MarketListingService.getMarketSummary());
+    const rows = loaded.value;
     const indices = rows
       .filter((row) => ['kospi', 'kosdaq', 'nasdaq'].includes(row.key) && row.ok)
       .map((row) => ({
@@ -338,6 +387,8 @@ router.get('/market/home', async (_req, res) => {
       ok: indices.length > 0,
       indices,
       sectorBriefings: [],
+      stale: loaded.stale,
+      cachedAt: loaded.cachedAt,
       updatedAt: new Date().toISOString(),
       ...(!indices.length ? { message: '실시간 지수 제공기관의 응답이 지연되고 있습니다.' } : {}),
     });
@@ -350,11 +401,14 @@ router.get('/market/home', async (_req, res) => {
 router.get('/market/summary', async (_req, res) => {
   res.setHeader('Cache-Control', 'no-store, max-age=0');
   try {
-    const items = await MarketListingService.getMarketSummary();
+    const loaded = await marketLastGood.load('market:summary', 30_000, () => MarketListingService.getMarketSummary());
+    const items = loaded.value;
     const available = items.filter((item) => item.ok);
     return res.status(available.length ? 200 : 503).json({
       items,
       ok: available.length > 0,
+      stale: loaded.stale,
+      cachedAt: loaded.cachedAt,
       updatedAt: new Date().toISOString(),
     });
   } catch (error) {
@@ -390,7 +444,13 @@ router.get('/market/briefing', async (_req, res) => {
 router.get('/market/themes', async (req, res) => {
   const market = String(req.query.market ?? 'KR').toUpperCase() === 'US' ? 'US' : 'KR';
   try {
-    return res.json(await ThemesService.getThemes(market));
+    const loaded = await marketLastGood.load(
+      `market:themes:${market}`,
+      60_000,
+      () => ThemesService.getThemes(market),
+      { staleWhileRevalidateMs: 120_000 },
+    );
+    return res.json({ ...loaded.value, stale: loaded.stale, cachedAt: loaded.cachedAt });
   } catch (error) {
     console.error('market themes route error:', error);
     return res.status(502).json({ market, themes: [], error: 'MARKET_THEMES_PROVIDER_ERROR' });
@@ -472,12 +532,18 @@ router.get('/market/recommendations', async (req, res) => {
   const market = String(req.query.market ?? 'KR').toUpperCase() === 'US' ? 'US' : 'KR';
   const category = String(req.query.category ?? 'all');
   try {
-    const result = await RecommendationService.getRecommendations(market);
+    const loaded = await marketLastGood.load(
+      `market:reco:${market}`,
+      60_000,
+      () => RecommendationService.getRecommendations(market),
+      { staleWhileRevalidateMs: 120_000 },
+    );
+    const result: any = loaded.value;
     const rows =
       category === 'undervalued' || category === 'breakout'
-        ? result.rows.filter((row) => row.category === category)
+        ? result.rows.filter((row: any) => row.category === category)
         : result.rows;
-    return res.json({ ...result, rows, category });
+    return res.json({ ...result, rows, category, stale: loaded.stale, cachedAt: loaded.cachedAt });
   } catch (error) {
     console.error('market recommendations error:', error);
     return res.status(502).json({

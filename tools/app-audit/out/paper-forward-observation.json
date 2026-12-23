@@ -1,0 +1,74 @@
+{
+  "generatedAtIso": "2026-12-02T10:11:15.849Z",
+  "source": "/root/btc-grid-3regime/paper-forward/data",
+  "readOnly": true,
+  "files": {
+    "equity": {
+      "rows": 8781,
+      "malformed": 0
+    },
+    "decisions": {
+      "rows": 489,
+      "malformed": 0
+    },
+    "orders": {
+      "rows": 521,
+      "malformed": 0
+    },
+    "fills": {
+      "rows": 224,
+      "malformed": 0
+    }
+  },
+  "observedDays": 30.48,
+  "books": [
+    {
+      "book": "D",
+      "points": 2927,
+      "firstIso": "2026-11-01T22:15:00.000Z",
+      "lastIso": "2026-12-02T09:45:00.000Z",
+      "firstEquity": 1000,
+      "lastEquity": 894.71,
+      "netPnl": -105.29,
+      "maxDrawdownPercent": -13.827
+    },
+    {
+      "book": "CONTROL",
+      "points": 2927,
+      "firstIso": "2026-11-01T22:15:00.000Z",
+      "lastIso": "2026-12-02T09:45:00.000Z",
+      "firstEquity": 1000,
+      "lastEquity": 886.56,
+      "netPnl": -113.44,
+      "maxDrawdownPercent": -15.125
+    },
+    {
+      "book": "D_REDUCED",
+      "points": 2927,
+      "firstIso": "2026-11-01T22:15:00.000Z",
+      "lastIso": "2026-12-02T09:45:00.000Z",
+      "firstEquity": 1000,
+      "lastEquity": 964.05,
+      "netPnl": -35.95,
+      "maxDrawdownPercent": -5.07
+    }
+  ],
+  "decisionsByBookAndRegime": {
+    "D:RANGE": 50,
+    "D:DOWN": 112,
+    "CONTROL:RANGE": 53,
+    "CONTROL:DOWN": 112,
+    "D_REDUCED:RANGE": 50,
+    "D_REDUCED:DOWN": 112
+  },
+  "verdict": "PAPER_FORWARD_CONTINUE",
+  "verdictReason": "30일 관찰 조건 충족 — 규칙 유지 판단 근거 확보",
+  "guardrails": {
+    "daemonTouched": false,
+    "configChanged": false,
+    "cronChanged": false,
+    "liveTrading": false,
+    "executionAuthority": "NONE",
+    "seedAndForwardMixed": false
+  }
+}

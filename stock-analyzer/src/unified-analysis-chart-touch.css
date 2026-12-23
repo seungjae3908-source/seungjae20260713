@@ -248,6 +248,11 @@ button[aria-label="종목 목록으로 돌아가기"] {
   display: none !important;
 }
 
+/* 신호검색기 시장 안내문은 탭 바로 아래 핵심 안내라 숨기지 않는다(위 축약 규칙 예외). */
+#root .pixel-scanner-scope section[data-testid="scanner-market-selector"] > p[data-testid="scanner-market-signal-guide"] {
+  display: block !important;
+}
+
 #root [role="alert"] p,
 #root [role="status"] p,
 #root article p,

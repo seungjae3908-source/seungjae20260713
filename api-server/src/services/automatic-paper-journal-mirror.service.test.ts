@@ -117,6 +117,20 @@ test('external history is deduped only with exact real broker, account, market, 
   assert.equal(result.audit.executionAuthority,'NONE');
 });
 
+test('Upbit KRW-prefixed order symbol and bare fill symbol are the same instrument, not a conflict', () => {
+  // 실제 사고 주문(38e60c1d…): 저장 행은 KRW-BTC, 업비트 계좌이력은 BTC 로 응답했다.
+  const cached = canonical('upbit-prefix', { source: 'APP_AUTO', broker: 'UPBIT',
+    market: 'CRYPTO_SPOT', symbol: 'KRW-BTC', currency: 'KRW',
+    accountIdMasked: 'UPBIT-****-ABC' });
+  const provider = { ...cached, source: 'UPBIT_API', symbol: 'BTC' };
+  const result = reconcileScopedExternalJournalHistory([cached], [provider]);
+  assert.equal(result.payloads.length, 0);
+  assert.equal(result.audit.suppressedVerifiedDuplicateCount, 1);
+  // 표기가 다른 종목(ETH)은 여전히 정체성 충돌로 막는다.
+  assert.throws(() => reconcileScopedExternalJournalHistory([cached], [{ ...provider, symbol: 'ETH' }]),
+    /JOURNAL_EXTERNAL_SCOPE_IDENTITY_CONFLICT/);
+});
+
 test('broker collisions, account boundaries and simulated orders never erase provider history', () => {
   const row=canonical('same',{source:'APP_AUTO',broker:'UPBIT',accountIdMasked:'UPBIT-****-ABC'});
   const foreign=[

@@ -1,0 +1,199 @@
+{
+  "generatedAtIso": "2026-12-03T05:34:10.263Z",
+  "source": {
+    "symbol": "MEMEUSDT",
+    "bars": {
+      "5m": 200,
+      "15m": 120,
+      "1h": 200
+    },
+    "provenanceRatios": [
+      {
+        "signalId": "probe29-5m",
+        "granularity": "5m",
+        "accepted": 200,
+        "denominator": 200,
+        "ratio": 1,
+        "positive": 200,
+        "zero": 0
+      },
+      {
+        "signalId": "probe29-15m",
+        "granularity": "15m",
+        "accepted": 120,
+        "denominator": 120,
+        "ratio": 0.8417,
+        "positive": 101,
+        "zero": 19
+      },
+      {
+        "signalId": "probe29-1h",
+        "granularity": "1h",
+        "accepted": 200,
+        "denominator": 200,
+        "ratio": 0.985,
+        "positive": 197,
+        "zero": 3
+      }
+    ]
+  },
+  "groups": [
+    {
+      "granularity": "15m",
+      "barMs": 900000,
+      "independentOutcomes": 1,
+      "outcomeRecords": 1,
+      "denominatorSlotsTotal": 120,
+      "withRatio": 1,
+      "nullReasons": {},
+      "ratioDistribution": {
+        "min": 0.8417,
+        "median": 0.8417,
+        "max": 0.8417,
+        "mean": 0.8417
+      },
+      "sampleIndependence": "INDEPENDENT",
+      "dataEvidence": "COMPLETE",
+      "verdict": "INSUFFICIENT_SAMPLE"
+    },
+    {
+      "granularity": "1h",
+      "barMs": 3600000,
+      "independentOutcomes": 1,
+      "outcomeRecords": 1,
+      "denominatorSlotsTotal": 200,
+      "withRatio": 1,
+      "nullReasons": {},
+      "ratioDistribution": {
+        "min": 0.985,
+        "median": 0.985,
+        "max": 0.985,
+        "mean": 0.985
+      },
+      "sampleIndependence": "INDEPENDENT",
+      "dataEvidence": "COMPLETE",
+      "verdict": "INSUFFICIENT_SAMPLE"
+    },
+    {
+      "granularity": "5m",
+      "barMs": 300000,
+      "independentOutcomes": 1,
+      "outcomeRecords": 1,
+      "denominatorSlotsTotal": 200,
+      "withRatio": 1,
+      "nullReasons": {},
+      "ratioDistribution": {
+        "min": 1,
+        "median": 1,
+        "max": 1,
+        "mean": 1
+      },
+      "sampleIndependence": "INDEPENDENT",
+      "dataEvidence": "COMPLETE",
+      "verdict": "INSUFFICIENT_SAMPLE"
+    }
+  ],
+  "combinedRatio": null,
+  "combinedRatioReason": "MIXED_GRANULARITY_AGGREGATION_NOT_ALLOWED",
+  "totals": {
+    "outcomeRecords": 3,
+    "independentOutcomes": 3,
+    "duplicateOutcomeRecords": 0,
+    "groups": 3
+  },
+  "identity": {
+    "groupIndependentSum": 3,
+    "crossGranularityDuplicateSignals": 0,
+    "unassignedOverlapSignals": 0,
+    "independentOutcomes": 3,
+    "holds": true
+  },
+  "duplicateProbe": {
+    "totals": {
+      "outcomeRecords": 5,
+      "independentOutcomes": 4,
+      "duplicateOutcomeRecords": 1,
+      "groups": 3
+    },
+    "identity": {
+      "groupIndependentSum": 4,
+      "crossGranularityDuplicateSignals": 1,
+      "unassignedOverlapSignals": 0,
+      "independentOutcomes": 4,
+      "holds": true
+    },
+    "crossGranularityDuplicateSignals": 1,
+    "crossGranularityDuplicateRecords": 2,
+    "unassigned": {
+      "outcomeRecords": 1,
+      "independentOutcomes": 1,
+      "overlapSignals": 0,
+      "reason": "GRANULARITY_UNKNOWN_OR_MISSING",
+      "verdict": "UNVERIFIED"
+    },
+    "groups": [
+      {
+        "granularity": "15m",
+        "barMsMismatches": 0,
+        "sampleIndependence": "INDEPENDENT",
+        "verdict": "READY_FOR_REVIEW"
+      },
+      {
+        "granularity": "1h",
+        "barMsMismatches": 0,
+        "sampleIndependence": "CROSS_GRANULARITY_AMBIGUOUS",
+        "verdict": "INSUFFICIENT_DATA_EVIDENCE"
+      },
+      {
+        "granularity": "5m",
+        "barMsMismatches": 1,
+        "sampleIndependence": "CROSS_GRANULARITY_AMBIGUOUS",
+        "verdict": "INSUFFICIENT_DATA_EVIDENCE"
+      }
+    ]
+  },
+  "round18Preservation": {
+    "recordedResolved": 11,
+    "replayResolved": 12,
+    "matched": 11,
+    "mismatched": 0,
+    "notReplayed": [],
+    "accountingIdentityHolds": true,
+    "counts": {
+      "resolved": 12,
+      "pending": 0,
+      "missing": 0,
+      "conflicts": 0,
+      "errors": 0
+    },
+    "granularityIsolation": {
+      "groups": [
+        {
+          "granularity": "15m",
+          "barMs": 900000,
+          "outcomes": 12,
+          "samples": 12
+        }
+      ],
+      "combinedRatio": null,
+      "independentOutcomes": 12
+    },
+    "rerun": {
+      "conflicts": 12,
+      "pending": 0,
+      "storedOutcomesUnchanged": 12,
+      "storedOutcomeTotal": 12
+    }
+  },
+  "checks": {
+    "groupsSeparated": true,
+    "perGroupRatiosOwnDenominator": true,
+    "noCombinedRatio": true,
+    "crossDuplicateCountedOnce": true,
+    "ambiguousGroupsFlagged": true,
+    "unknownLabelUnassigned": true,
+    "barMsMismatchFlagged": true,
+    "descriptiveOnly": true,
+    "round18Preserved": true
+  }
+}

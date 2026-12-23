@@ -1,35 +1,36 @@
 import { Router, type IRouter } from 'express';
+import { apiRouteScopeV1, unknownApiRoutePayloadV1 } from './api-route-scope';
 import healthRouter from './health';
 import marketRouter from './market';
 import marketSummaryAvailabilityRouter from './market-summary-availability';
 import marketInformationRouter from './market-information';
-import newsRouter from './news.route';
 import providerDebugRouter from './provider-debug';
 import pushRouter from './push';
 import stocksRouter from './stocks';
-import watchlistRouter from './watchlist';
 import kiwoomRouter from './kiwoom.routes';
 import kiwoomRankingsSafeRouter from './kiwoom-rankings-safe';
 import adminRouter from './admin';
+import accountRecoveryRouter from './account-recovery';
 import researchCopilotRouter from './research-copilot';
 import researchOverviewRouter from './research-overview';
+import researchApprovalRouter from './research-approval';
+import researchTauricRouter from './research-tauric';
 import videoResearchEvidenceRouter from './video-research-evidence';
 import secRouter from './sec.routes';
 import cryptoRouter from './crypto';
 import futuresMarketDataRouter from './futures-market-data';
-import stockOrderbookRouter from './stock-orderbook';
-import tradingRiskRouter from './trading-risk';
-import backtestsRouter from './backtests';
 import paperTradingRouter from './paper-trading';
 import paperJournalRouter from './paper-journal';
 import backupRouter from './backup';
+import backtestsRouter from './backtests';
 import aiChatRouter from './ai-chat';
 import tradeAutomationRouter from './trade-automation';
+import gridAutoTradeRouter from './grid-auto-trade';
+import tradeJournalDashboardRouter from './trade-journal-dashboard';
 import autoRehearsalPreviewRouter from './auto-rehearsal-preview';
 import boundedMarketScanRouter from './bounded-market-scan';
 import cryptoSignalScanRouter from './crypto-signal-scan';
 import strategyPromotionRouter from './strategy-promotion';
-import portfolioIntelligenceRouter from './portfolio-intelligence';
 import unifiedSearchRouter from './unified-search';
 import accountConnectionsRouter from './account-connections';
 import { createAccountReadonlyRouter } from '../features/account-readonly/account-readonly.route';
@@ -109,10 +110,29 @@ router.get('/auth/profile', requireAuthenticatedProfileBootstrap, (req: Authenti
   });
 });
 
+// Public account recovery (find id / password reset) must run before the auth guard.
+router.use('/account', accountRecoveryRouter);
+
+// 존재하지 않는 /api 경로는 인증 전에 404 로 끝낸다(P2-API-UNKNOWN-ROUTE-401).
+// 알려진 표면은 기존 인증/권한 규칙을 그대로 따른다.
+router.use((req, res, next) => {
+  if (apiRouteScopeV1(req.path) === 'UNKNOWN') {
+    res.status(404).json(unknownApiRoutePayloadV1());
+    return;
+  }
+  next();
+});
+
 router.use(requireAuthenticated);
 
 // Approved active members can read sanitized shared research. Administrative
 // research operations and AI generation retain their independent admin guard.
+// External research (Tauric engine) is a separate read-only surface: it is not
+// evidence, cannot place orders, and is mounted before the overview router so
+// `/research/:anything` never swallows it.
+router.use('/research/tauric', requireCapability('canAccessBasicInfo'), researchTauricRouter);
+// AI 교차검증 승인(Gemini+Groq 둘 다 ADOPT 일 때만 승인) — overview 보다 먼저 마운트.
+router.use('/research/approval', requireCapability('canAccessBasicInfo'), researchApprovalRouter);
 router.use('/research', requireCapability('canAccessBasicInfo'), researchOverviewRouter);
 
 // Read pre-existing sanitized research only; the nested workspace requires admin access.
@@ -167,20 +187,6 @@ router.use('/market-information/coins-spot', requireCapability('canAccessSpot'))
 router.use('/market-information/coins-futures', requireCapability('canAccessFutures'));
 router.use('/market-information', requireCapability('canAccessBasicInfo'), marketInformationRouter);
 
-// Canonical orderbook is public-provider/read-only, but still respects the
-// same member capability boundary as the underlying market surface.
-router.use('/orderbook', (req, res, next) => {
-  const assetClass = String(req.query.assetClass ?? '').trim().toLowerCase();
-  const capability = assetClass === 'crypto_futures'
-    ? 'canAccessFutures'
-    : assetClass === 'crypto_spot'
-      ? 'canAccessSpot'
-      : 'canAccessBasicInfo';
-  requireCapability(capability)(req, res, next);
-});
-router.use('/stocks/:ticker/orderbook', requireCapability('canAccessBasicInfo'));
-router.use('/', stockOrderbookRouter);
-
 router.use('/crypto/spot', requireCapability('canAccessSpot'));
 router.use('/crypto/futures', (req, res, next) => {
   const aiChartPublicRead = req.method === 'GET'
@@ -199,9 +205,6 @@ router.use('/crypto/futures', requireCapability('canAccessFutures'));
 router.use('/', futuresMarketDataRouter);
 
 router.use('/trading-risk', requireCapability('canAccessRiskPreview'));
-router.use('/', tradingRiskRouter);
-router.use('/backtests', requireCapability('canAccessBacktests'));
-router.use('/', backtestsRouter);
 router.use('/paper-trading', requireCapability('canAccessPaperTrading'));
 router.use('/', paperTradingRouter);
 router.use('/paper-journal', (req, res, next) => {
@@ -225,12 +228,17 @@ router.use('/paper-journal', (req, res, next) => {
 router.use('/paper-journal/sync', manualPortfolioNotificationBridge);
 router.use('/', paperJournalRouter);
 router.use('/trade-automation', requireCapability('canAccessAutoTrading'));
+router.use('/trade-automation', tradeJournalDashboardRouter);
 router.use('/trade-automation', tradeAutomationRouter);
+// 코인선물 거미줄 자동매매(모의·실거래 공용 상태/제어). 선물 권한 회원만 접근한다.
+router.use('/grid-auto-trade', requireCapability('canAccessFutures'), gridAutoTradeRouter);
 router.use('/user-integrations', requireCapability('canConnectPersonalTelegram'));
 router.use('/user-integrations', userBrokerTelegramRouter);
 
+// 2026-12-13 대표 결정: 화면은 /office · /trading · /lab 세 개만 남긴다.
+// 그 세 화면이 쓰지 않는 API(과거검증·주문장·뉴스·관심종목·포트폴리오 인텔리전스·트레이딩 리스크)는
+// 서버에서도 내렸다. 남긴 것은 시세·차트·검색·자동매매·연구·계정·설정뿐이다.
 router.use(requireCapability('canAccessBasicInfo'));
-router.use('/', portfolioIntelligenceRouter);
 router.use('/', unifiedSearchRouter);
 router.use('/', aiChatRouter);
 // Normalize only the market-summary provider availability envelope before the
@@ -239,7 +247,6 @@ router.use('/', aiChatRouter);
 // as an explicit fail-closed dataState without browser-visible fake prices.
 router.use('/market/summary', marketSummaryAvailabilityRouter);
 router.use('/', marketRouter);
-router.use('/', newsRouter);
 // The safe rankings route must run before the legacy Kiwoom router. It keeps
 // the strict primary provider contract, but serves explicitly marked real-data
 // fallback rows when the optional Kiwoom provider is unavailable.
@@ -247,7 +254,6 @@ router.use('/kiwoom', kiwoomRankingsSafeRouter);
 router.use('/kiwoom', kiwoomRouter);
 router.use('/debug', requireAdmin, providerDebugRouter);
 router.use('/', pushRouter);
-router.use('/', watchlistRouter);
 
 // The coin special-feed provider is optional. A disconnected provider is an
 // empty, non-fatal feature state rather than a browser-visible HTTP failure.
@@ -320,5 +326,7 @@ router.use('/stocks/:ticker/financials', (req, res, next) => {
 router.use('/stocks', stocksRouter);
 router.use('/', secRouter);
 router.use('/backup', backupRouter);
+// 백테스터 라우터(계산 전용·주문 없음). 정의만 되고 마운트되지 않아 /api/backtests/run 이 404 였다(2026-12-22).
+router.use('/', backtestsRouter);
 
 export default router;

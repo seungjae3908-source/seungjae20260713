@@ -1,0 +1,25 @@
+[Unit]
+Description=Goose Telegram Gateway (DeepSeek 작업봇 getUpdates 수신 → 세션 주입)
+Documentation=file:///root/seungjae20260713/docs/gateway-control-architecture.md
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=600
+StartLimitBurst=20
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/root
+# 토큰은 환경변수로만 넣는다 — argv 에 두면 /proc/<pid>/cmdline 에 그대로 노출된다.
+EnvironmentFile=/root/.config/goose/telegram.env
+Environment=GOOSE_MODE=auto
+Environment=GOOSE_GATEWAY_MAX_TURNS=200
+ExecStart=/root/.local/bin/goose gateway start telegram --bot-token ${TELEGRAM_BOT_TOKEN}
+Restart=always
+RestartSec=5
+# 종료 시 진행 중인 턴이 정리될 시간을 준다(즉시 SIGKILL 하면 세션 DB 가 반쯤 쓰인다).
+TimeoutStopSec=30
+KillMode=mixed
+
+[Install]
+WantedBy=multi-user.target

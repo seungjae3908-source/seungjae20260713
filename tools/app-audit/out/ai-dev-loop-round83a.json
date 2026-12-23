@@ -1,0 +1,105 @@
+{
+  "round": "83A",
+  "title": "별도 QA Supabase 프로젝트 생성 (E1 승인 실행 시도)",
+  "mode": "APPROVED_EXECUTION_ATTEMPT_E1_ONLY",
+  "protection": {
+    "before": {
+      "branch": "agent/research-ui-markets-20261202",
+      "head": "1c9124231",
+      "runResearchLoopSha256Prefix": "a68fe0574353ac3d",
+      "apiServerTestMjsSha256Prefix": "41502071bb5a34d5",
+      "stockAnalyzerPackageJsonSha256Prefix": "6ab7b4d9d82ab9ee",
+      "cronLines": 42,
+      "cronSha1Prefix": "d4fb761517bd",
+      "pm2": "26/26 online",
+      "stockAppRestartTime": 60,
+      "healthz": 200,
+      "apiHealth": 200,
+      "btcGridPid": 4022323,
+      "queueSha256Prefix": "c1f5efd3a17c",
+      "optBundleMtime": "2026-11-30 09:27:22",
+      "listeners8082or4180": 0,
+      "dashboard": { "P": 8, "S": 76, "B": 46, "N": 1, "percent": 6.2 }
+    },
+    "after": "IDENTICAL",
+    "mismatches": 0
+  },
+  "e1": {
+    "verdict": "BLOCKED_CREDENTIAL_UNAVAILABLE",
+    "projectCreated": false,
+    "projectsCreated": 0,
+    "costIncurred": "0",
+    "quotaChecked": false,
+    "preflight": {
+      "managementApiReachability": "api.supabase.com unauthenticated GET /v1/organizations => HTTP 401 (endpoint reachable, auth rejected)",
+      "supabaseCliInstalled": false,
+      "accessTokenFile": "ABSENT (~/.supabase/access-token)",
+      "configDir": "ABSENT (~/.config/supabase)",
+      "managementTokenEnvKeys": { "workspaceEnv": 0, "optEnv": 0, "envProduction": 0, "shell": 0 },
+      "configToml": "none"
+    },
+    "blockingReason": "Creating a Supabase project requires an authenticated Supabase account (Personal Access Token or dashboard login). No management credential of any form exists in this environment, and quota/plan lookup also requires authentication.",
+    "freeTierFactsDocumentedNotVerified": [
+      "free tier limit ~2 projects per organization (creation may fail if quota exhausted)",
+      "free tier has no automatic backups",
+      "Pro plan ~$25/mo and up",
+      "actual org plan/quota remains UNVERIFIED until authenticated"
+    ]
+  },
+  "separationCheck": {
+    "status": "N/A (no QA project exists; no comparison performed)",
+    "prodFingerprint": {
+      "urlShape": "<ref>.supabase.co",
+      "projectRefSha256Prefix12": "f83d89f0336d",
+      "serviceRoleKeyPresent": true,
+      "valuesPrinted": 0
+    },
+    "futurePassCriteria": [
+      "QA project ref fingerprint != f83d89f0336d",
+      "QA service role key hash differs from prod",
+      "QA secrets stored only under /root/qa-staging with mode 0600"
+    ]
+  },
+  "deferredItems": {
+    "E2": "NOT_STARTED (no project)",
+    "E3": "NOT_STARTED",
+    "E4": "NOT_STARTED (0 accounts created)",
+    "E5": "NOT_STARTED (0 secret files created)",
+    "E6": "NOT_STARTED (0 builds)",
+    "E7": "NOT_STARTED (listeners on 8082/4180 remain 0)",
+    "E8": "NOT_STARTED (PM2 26/26 unchanged)",
+    "E9": "NOT_STARTED",
+    "E10": "NOT_STARTED (no QA DB)"
+  },
+  "unblockOptions": [
+    {
+      "option": 1,
+      "preferred": true,
+      "what": "operator issues a Supabase Personal Access Token (sbp_...) for a dedicated org and stores it at /root/qa-staging/secrets/supabase-pat (0600, dir 0700, outside repo); plus org id, desired region, one-time DB password",
+      "then": "agent runs GET /v1/organizations (quota/plan) -> POST /v1/projects (name=stock-app-qa) -> poll GET /v1/projects/{ref} -> fingerprint comparison",
+      "secretHandling": "value never printed or committed; agent verifies presence/permissions only"
+    },
+    {
+      "option": 2,
+      "preferred": false,
+      "what": "operator creates the QA project manually in dashboard and provides URL/anon/service keys via a 0600 file",
+      "then": "agent performs separation fingerprint verification only"
+    }
+  ],
+  "prohibitionsRespected": {
+    "prodKeysReused": 0,
+    "prodDbChanges": 0,
+    "exchangePrivateKeysInjected": 0,
+    "envFileModifications": 0,
+    "pm2Actions": 0,
+    "optBundleChanges": 0,
+    "cronChanges": 0,
+    "btcGridTouched": false,
+    "researchLoopTouched": false,
+    "secretsPrinted": 0
+  },
+  "dashboard": { "P": 8, "S": 76, "B": 46, "N": 1, "percent": 6.2, "changed": false },
+  "nextRoundEntry": "obtain QA project via option 1 or 2 -> separation fingerprint pass -> then request approval for E2 (migrations)",
+  "finalState": "E1_BLOCKED_CREDENTIAL_UNAVAILABLE",
+  "artifacts": ["docs/app-audit-round83a-report.md", "tools/app-audit/out/ai-dev-loop-round83a.json", "docs/app-audit-master-dashboard.md (section 21 appended)"]
+}

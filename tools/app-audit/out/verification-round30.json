@@ -1,0 +1,125 @@
+{
+  "round": 30,
+  "tasks": [
+    "P2-COSTS-CONFIG-PARITY",
+    "P2-UI-ACTIVITY-ZERO-FALLBACK"
+  ],
+  "generatedAtIso": "2026-12-03T12:10:00.000Z",
+  "branch": "agent/research-ui-markets-20261202",
+  "headBaseline": "1c9124231",
+  "costParity": {
+    "artifact": "tools/app-audit/out/cost-table-parity.json",
+    "module": "market-prediction-lab/scripts/lib/auto-dev/cost-table-parity.js",
+    "test": "market-prediction-lab/tests/cost-table-parity.test.js (10/10 PASS)",
+    "summary": {
+      "markets": 4,
+      "consistent": 2,
+      "drift": 2,
+      "missingComponents": 0,
+      "driftMarkets": [
+        "crypto-futures-1h",
+        "kr-stock-1d"
+      ],
+      "missingMarkets": [],
+      "fallbackMismatchMarkets": [],
+      "declaredTotalBps": 71,
+      "composedTotalBps": 76
+    },
+    "markets": [
+      {
+        "id": "crypto-futures-1h",
+        "declaredBps": 12,
+        "composedBps": 13,
+        "deltaBps": 1,
+        "status": "COMPONENT_SUM_DRIFT"
+      },
+      {
+        "id": "spot-upbit-4h",
+        "declaredBps": 20,
+        "composedBps": 20,
+        "deltaBps": 0,
+        "status": "CONSISTENT"
+      },
+      {
+        "id": "kr-stock-1d",
+        "declaredBps": 33,
+        "composedBps": 37,
+        "deltaBps": 4,
+        "status": "COMPONENT_SUM_DRIFT"
+      },
+      {
+        "id": "us-stock-1d",
+        "declaredBps": 6,
+        "composedBps": 6,
+        "deltaBps": 0,
+        "status": "CONSISTENT"
+      }
+    ],
+    "repriced": false,
+    "gating": false,
+    "protectedFileMutated": false,
+    "honestNote": "선언값(costs.json)과 구성 항목 합계의 차이를 기록만 했다. 값 변경은 운영자 정책 결정이므로 수행하지 않았다(비보호 파일만 추가)."
+  },
+  "uiFix": {
+    "defect": "자동매매 화면이 runtimeStatus 로딩/실패 시 marketActivity?.field ?? 0 으로 '0건'을 표시해 주문이 없다고 오해하게 했다",
+    "fixed": [
+      "api? no",
+      "stock-analyzer/src/pages/auto-trading.tsx 6곳 → displayCountUnit()"
+    ],
+    "helper": "stock-analyzer/src/lib/display-count.ts (displayCountUnit)",
+    "tests": [
+      "src/lib/display-count.test.ts 6/6",
+      "src/lib/auto-trading-activity-display.test.ts 3/3 (재도입 방지 정적 가드)"
+    ],
+    "renderedBrowserCheck": "NOT_PERFORMED — 인증 세션/브라우저 없음(BLOCKED, PASS로 표시하지 않음)"
+  },
+  "regressions": {
+    "marketPredictionLab": "2425 tests / 2422 pass / 3 fail — 10차에 기록된 기존 실패 3건과 동일 파일·라인(paper-forward-no-deploy-cron-diagnostics-v1.test.js:634, scanner-closed-candle.test.js:70·85), 신규 실패 0",
+    "apiServerUnit": "3000/3000 PASS (fail 0)",
+    "apiServerTypecheck": "0 errors",
+    "frontendUnit": "407/407 PASS (fail 0)",
+    "frontendTypecheck": "0 errors",
+    "frontendBuild": "PASS"
+  },
+  "uiScope": {
+    "note": "이번 라운드는 비용 정합성 + UI 0건 폴백 1건만 처리했다. 전체 화면/라우트 인벤토리와 모바일·PC 렌더 검증은 아직 미완료다.",
+    "remainingEvidence": [
+      "pages/research-center.tsx:271-273 (missedCycles ?? 0)",
+      "pages/scanner.tsx:431-434 (changePercent/volume/tradingValue ?? 0)"
+    ]
+  },
+  "nextAutoSelection": "P2-UI-STATE-HONESTY-SWEEP",
+  "blocked": {
+    "count": 7,
+    "approvalWaiting": [
+      "P1-1-LOOP-SCHEDULER"
+    ]
+  },
+  "holdout": {
+    "virgin15m": "SEALED",
+    "research1h": "research_hold"
+  },
+  "uiSweepSlice": {
+    "items": [
+      {
+        "file": "stock-analyzer/src/pages/research-center.tsx",
+        "lines": "271-273,344",
+        "defect": "missedCycles ?? 0, failedCount ?? 0",
+        "fix": "displayCount → 미확인(—)",
+        "test": "src/lib/research-center-status-display.test.ts 3/3"
+      },
+      {
+        "file": "stock-analyzer/src/pages/signal-scanner.tsx",
+        "lines": "934-935",
+        "defect": "insufficientDataCount ?? 0, filteredByStrategyCount ?? 0",
+        "fix": "displayCount → 미확인(—)",
+        "test": "src/lib/signal-scanner-zero-outcome-display.test.ts 2/2"
+      }
+    ],
+    "remaining": [
+      "전체 화면 로딩/빈/오류/권한없음 상태 전수 점검",
+      "모바일·PC 뷰포트 렌더 검증(인증 필요 시 BLOCKED)"
+    ],
+    "taskStatus": "P2-UI-STATE-HONESTY-SWEEP = OPEN(진행 중, 부분 완료)"
+  }
+}

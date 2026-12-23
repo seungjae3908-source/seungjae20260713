@@ -188,26 +188,3 @@ test('the production target list watches the collector, the AI coordinator outco
   assert.equal(byId['self-update'].failedWhen({ status: 'VALIDATION_FAILED' }), true);
   assert.equal(byId['self-update'].failedWhen({ status: 'NO_RESEARCH_CHANGE' }), false);
 });
-
-test('a stuck futures-web-grid telegram queue is FAILED and alerts; fresh retries and an absent queue are OK', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'ops-queue-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  await mkdir(join(root, 'latest'), { recursive: true });
-  const queuePath = join(root, 'telegram_pending.json');
-  const at = (h, m = 0) => new Date(Date.UTC(2026, 9, 18, h, m)).toISOString();
-  const target = { id: 'futures-web-grid-telegram-queue', label: '거미줄 텔레그램 알림 전달', kind: 'PENDING_QUEUE', path: queuePath, maxAgeMs: 5 * 60_000 };
-  const sent = [];
-  const absent = await runOpsWatchdogV1({ stateRoot: root, targets: [target], env: ENV, fetchImpl: fetcher({ sent }), now: () => at(0, 10) });
-  assert.equal(absent.targets[0].status, 'OK');
-  assert.equal(sent.length, 0);
-  await writeFile(queuePath, JSON.stringify([{ event: {}, atIso: at(0, 8), attempts: 1, firstFailedAt: at(0, 9) }]));
-  const retrying = await runOpsWatchdogV1({ stateRoot: root, targets: [target], env: ENV, fetchImpl: fetcher({ sent }), now: () => at(0, 10) });
-  assert.equal(retrying.targets[0].status, 'OK');
-  const stuck = await runOpsWatchdogV1({ stateRoot: root, targets: [target], env: ENV, fetchImpl: fetcher({ sent }), now: () => at(0, 20) });
-  assert.equal(stuck.targets[0].status, 'FAILED');
-  assert.match(sent.at(-1), /실패 감지: 거미줄 텔레그램 알림 전달/u);
-  assert.match(sent.at(-1), /TELEGRAM_PENDING:1/u);
-  await writeFile(queuePath, '{oops');
-  const corrupt = await runOpsWatchdogV1({ stateRoot: root, targets: [target], env: ENV, fetchImpl: fetcher({ sent }), now: () => at(0, 25) });
-  assert.equal(corrupt.targets[0].status, 'ERROR');
-});

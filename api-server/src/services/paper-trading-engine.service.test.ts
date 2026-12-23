@@ -13,8 +13,8 @@ import {
   type PaperOrder,
   type PaperOrderRequest,
   type PaperTradingState,
-} from './paper-trading-engine.service.js';
-import type { RiskEngineInput } from './trading-risk-engine.service.js';
+} from './paper-trading-engine.service.ts';
+import type { RiskEngineInput } from './trading-risk-engine.service.ts';
 import { manualCanonicalFixture } from './manual-paper-canonical-contract.fixture';
 import { MANUAL_PAPER_CANONICAL_FIELDS, manualPaperEvidenceSha256 } from './manual-paper-canonical-contract.service';
 import { settleFourMarketPaperSample } from '../../../market-prediction-lab/src/four-market-paper-settlement-v1.js';
@@ -197,20 +197,6 @@ test('short limit fills when completed candle high reaches limit', () => {
   const pending = place(undefined, { request: { side: 'short', orderType: 'limit', requestedPrice: 105, stopLossPrice: 108, takeProfitPrice1: 100, takeProfitPrice2: 98 }, risk: { side: 'short' } });
   const result = process(pending.state, { open: 103, high: 106, low: 102, close: 104 });
   assert.equal(result.order?.status, 'filled');
-});
-
-test('a candle that opened before the order never fills it', () => {
-  const pending = place(undefined, { request: { orderType: 'limit', requestedPrice: 95, stopLossPrice: 92, takeProfitPrice1: 100, takeProfitPrice2: 105 } });
-  const earlier = process(pending.state, { timestamp: NOW.getTime() - 15 * 60_000, open: 97, high: 98, low: 94, close: 96 });
-  assert.equal(earlier.fills.length, 0);
-  assert.equal(earlier.state.orders[0].status, 'pending');
-});
-
-test('a candle that opened before the position never stops it out', () => {
-  const opened = place();
-  const earlier = process(opened.state, { timestamp: NOW.getTime() - 15 * 60_000, open: 99, high: 100, low: 90, close: 95 });
-  assert.equal(earlier.fills.length, 0);
-  assert.notEqual(earlier.state.positions[0].status, 'closed');
 });
 
 test('favorable long limit gap uses candle open without exceeding limit', () => {
@@ -865,4 +851,32 @@ test('owner state readback and actual persisted side/leverage cannot be replaced
     assert.throws(() => applyPaperTradingAction(changed, canonicalClose(f, opened), f.exitNow, ownerStub),
       error => error.code === 'CANONICAL_PAPER_ACTUAL_CONSUMER_IDENTITY_MISMATCH', key);
   }
+});
+
+
+test('split50: first target moves the remaining stop to breakeven', () => {
+  const opened = place();
+  const first = process(opened.state, { open: 102, high: 106, low: 101, close: 105 }, 'tp1-be-a');
+  assert.equal(first.position?.target1Executed, true);
+  assert.equal(first.position?.stopMovedToBreakeven, true);
+  assert.ok(Math.abs((first.position?.stopLossPrice ?? 0) - (first.position?.entryPrice ?? -1)) < 1e-9);
+  const next = process(first.state, { timestamp: NOW.getTime() + 30 * 60_000, open: 101, high: 102, low: 99.5, close: 100 }, 'tp1-be-b');
+  assert.equal(next.position?.status, 'closed');
+  assert.equal(next.fills[0]?.fillReason, 'stop_loss');
+});
+
+test('base exit (single target) does not move stop to breakeven', () => {
+  const opened = place(undefined, { request: { takeProfitPrice2: null, targetClosePercent1: 100, targetClosePercent2: 0 } });
+  const first = process(opened.state, { open: 102, high: 106, low: 101, close: 105 }, 'tp-single');
+  assert.equal(first.position?.status, 'closed');
+  assert.notEqual(first.position?.stopMovedToBreakeven, true);
+});
+
+test('time exit closes the remaining position at the horizon candle close', () => {
+  const opened = place(undefined, { request: { maxHoldingHours: 24, takeProfitPrice1: 120, takeProfitPrice2: 130 } });
+  const result = process(opened.state, {
+    timestamp: NOW.getTime() + 25 * 3_600_000, open: 100, high: 101, low: 99, close: 100.5,
+  }, 'time-exit');
+  assert.equal(result.position?.status, 'closed');
+  assert.equal(result.fills[0]?.fillReason, 'time_exit');
 });

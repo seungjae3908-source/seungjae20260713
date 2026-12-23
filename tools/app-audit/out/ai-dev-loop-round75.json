@@ -1,0 +1,132 @@
+{
+  "round": 75,
+  "title": "NETWORK / ENVIRONMENT / DB dependency read-only audit",
+  "finalState": "READ_ONLY_AUDIT_COMPLETE",
+  "executionPerformed": false,
+  "networkRequests": 0,
+  "dbConnections": 0,
+  "sourceFileChanges": 0,
+  "testGroupChanges": 0,
+  "protection": {
+    "branch": "agent/research-ui-markets-20261202",
+    "head": "1c9124231",
+    "protectedManifest": { "matched": 39, "total": 40, "diff": "scripts/run-research-loop.js" },
+    "runResearchLoopSha256Prefix": "a68fe0574353ac3d",
+    "cron": { "lines": 42, "sha1Prefix": "d4fb761517bd" },
+    "pm2": "26/26",
+    "health": { "healthz": 200, "apiHealth": 200 },
+    "btcGridPid": 4022323,
+    "queue": { "total": 82, "open": 11, "done": 63, "blocked": 8, "sha256Prefix": "c1f5efd3a17c" },
+    "dashboard": { "P": 8, "S": 76, "B": 46, "N": 1, "verifiedRatio": "6.2%" },
+    "changed": false
+  },
+  "targetList": {
+    "source": "/tmp/r70-dryrun.out header + per-line JSON, cross-checked with current test.mjs registration",
+    "networkDependency22": 22,
+    "environmentOrDb2": 2,
+    "total": 24,
+    "allStillUnregistered": true,
+    "unregisteredTotalBefore": 26,
+    "excludedFromThisAudit": ["src/services/forward-observer-scanner-quality-consumer.service.test.ts", "src/services/telegram-v3-signal-followup.service.test.ts"]
+  },
+  "method": [
+    "resolved every relative import of each test file to an on-disk product module and counted fetch(, createClient(, new Pool(, redis, globalThis.fetch occurrences",
+    "distinguished boundary-injected tests, globally-replaced-fetch tests, loopback-only tests, and pure-function tests",
+    "for global replacement, verified install order vs first call, restoration in afterEach/finally, and non-GET/URL blocking",
+    "rejected as evidence: mock/offline wording in test names, currently-empty env vars, past failure history, browser-side blocking"
+  ],
+  "fileVerdicts": [
+    { "n": 1, "file": "src/providers/naver.test.ts", "dependency": "NETWORK", "direct": "globalThis.fetch replaced L36/59/83/107", "indirect": "src/providers/naver.ts fetchJson L120-121, fetchText L138-139", "mockScope": "global fetch fully replaced before calls; afterEach restore L30", "realEgressPossible": false, "sharedState": false, "financialSideEffect": false, "class": "A", "candidate": true },
+    { "n": 2, "file": "src/providers/finnhub.test.ts", "dependency": "NETWORK+ENV", "direct": "globalThis.fetch replaced L40/61/82; FINNHUB_API_KEY dummy set L36/58/78", "indirect": "src/lib/http.ts fetchJson L16; src/lib/config.ts getFinnhubKey L5-8 throws NOT_CONFIGURED before fetch", "mockScope": "global fetch fully replaced; key restored in afterEach L29-32", "realEgressPossible": false, "sharedState": false, "financialSideEffect": false, "class": "A", "candidate": true },
+    { "n": 3, "file": "src/providers/yahoo.test.ts", "dependency": "NETWORK", "direct": "globalThis.fetch replaced (8 sites)", "indirect": "src/providers/yahoo.ts fetchJson L107-108", "mockScope": "global fetch fully replaced; afterEach restore L54", "realEgressPossible": false, "sharedState": false, "financialSideEffect": false, "class": "A", "candidate": true },
+    { "n": 4, "file": "src/routes/strategy-promotion.smoke.test.ts", "dependency": "NETWORK_LOOPBACK", "direct": "app.listen(0,'127.0.0.1') L15; fetch to loopback L23/31/38/43/44", "indirect": "src/routes/strategy-promotion.ts and strategy-promotion.service.ts contain 0 fetch", "mockScope": "no external boundary exists; loopback only", "realEgressPossible": false, "sharedState": false, "financialSideEffect": false, "class": "A", "candidate": true, "note": "loopback self-server only; GET-only routes, POST asserted 404" },
+    { "n": 5, "file": "src/routes/trade-execution-ledger.route.test.ts", "dependency": "NETWORK_LOOPBACK", "direct": "loopback server L144; fetch L167", "indirect": "trade-automation.ts router with InMemoryTradingRepository L7; factory reset L156", "mockScope": "in-memory repository injected; read-only ledger GET", "realEgressPossible": false, "sharedState": false, "financialSideEffect": false, "class": "A", "candidate": true },
+    { "n": 6, "file": "src/routes/research-overview.test.ts", "dependency": "NETWORK_BLOCKED", "direct": "read fetch injected L23; fixed URL assertion L30; attacker query dropped", "indirect": "src/routes/research-overview.ts handler uses only injected read", "mockScope": "full injection; no default global fetch in test path", "realEgressPossible": false, "sharedState": false, "financialSideEffect": false, "class": "A", "candidate": true, "note": "third test reads routes/index.ts via process.cwd() (L48-49) and handles both cwd variants" },
+    { "n": 7, "file": "src/routes/market-intelligence-news-disclosure.test.ts", "dependency": "NETWORK_LOOPBACK", "direct": "server.listen(0,'127.0.0.1') L46; loopback fetch L51", "indirect": "collector callback injected (L59~); router has 0 fetch", "mockScope": "dependency-injected collector", "realEgressPossible": false, "sharedState": false, "financialSideEffect": false, "class": "A", "candidate": true },
+    { "n": 8, "file": "src/services/research-center-readonly-contract.service.test.ts", "dependency": "NETWORK_LITERAL_ONLY", "direct": "none (URL literal L383)", "indirect": "service has 0 fetch / 0 fs", "mockScope": "pure contract validation", "realEgressPossible": false, "sharedState": false, "financialSideEffect": false, "class": "A", "candidate": true },
+    { "n": 9, "file": "src/services/public-forward-partial-fill-statistical-calibration-admission.service.test.ts", "dependency": "NETWORK_LITERAL_ONLY", "direct": "none (URL literals L190/197)", "indirect": "pure builder service", "mockScope": "not applicable", "realEgressPossible": false, "sharedState": false, "financialSideEffect": false, "class": "A", "candidate": true, "structuralException": "zero test() calls; top-level asserts run at module load; final line console.log('... tests: PASS'); node --test reports 0 subtests" },
+    { "n": 10, "file": "src/services/research-workspace-authorization-v5.test.ts", "dependency": "ENV_DB", "direct": "getSupabase/getUserSupabase fake objects injected L13-37", "indirect": "no createClient anywhere; dependencies passed into requireAuthenticated", "mockScope": "Supabase boundary fully faked", "realEgressPossible": false, "sharedState": false, "financialSideEffect": false, "class": "A", "candidate": true, "note": "static db=True was a false positive on the identifier 'supabase'" },
+    { "n": 11, "file": "src/services/authoritative-paper-latency-cost-evidence.service.test.ts", "dependency": "NETWORK", "direct": "fetch injected, requestedUrls captured L275-283", "indirect": "assertions inspect captured URL L300-305 (not a live call)", "mockScope": "injected fetch covers entire path", "realEgressPossible": false, "sharedState": false, "financialSideEffect": false, "class": "A", "candidate": true },
+    { "n": 12, "file": "src/services/trade-execution-bitget-verification.test.ts", "dependency": "NETWORK+ENV", "direct": "globalThis.fetch fully replaced L34; finally restore L93-95", "indirect": "trade-execution.service.ts fetchExchangeJson L160-179 sole egress", "mockScope": "non-GET throws TEST_FINANCIAL_MUTATION_FORBIDDEN L44; financialMutationRequests asserted 0", "realEgressPossible": false, "sharedState": false, "financialSideEffect": false, "class": "A", "candidate": true },
+    { "n": 13, "file": "src/services/public-forward-partial-fill-calibration-collector.service.test.ts", "dependency": "NETWORK", "direct": "none", "indirect": "type-only import of fetchPublicMarketJson L4", "mockScope": "pure normalize/build functions", "realEgressPossible": false, "sharedState": false, "financialSideEffect": false, "class": "A", "candidate": true },
+    { "n": 14, "file": "src/services/telegram-signal-message-v2.service.test.ts", "dependency": "NETWORK_RENDER", "direct": "none", "indirect": "render functions only; no send boundary", "mockScope": "not applicable", "realEgressPossible": false, "sharedState": false, "financialSideEffect": false, "class": "A", "candidate": true },
+    { "n": 15, "file": "src/services/trade-automation-run-control.service.test.ts", "dependency": "ENV", "direct": "globalThis.fetch replaced with throwing stub L256; finally restore L264-266", "indirect": "trade-execution.service.ts fetchExchangeJson", "mockScope": "any outbound throws 'outbound blocked'", "realEgressPossible": false, "sharedState": false, "financialSideEffect": false, "class": "A", "candidate": true },
+    { "n": 16, "file": "src/services/news-disclosure-market-intelligence.service.test.ts", "dependency": "NETWORK", "direct": "none", "indirect": "route/AI results passed as arguments", "mockScope": "pure aggregation function", "realEgressPossible": false, "sharedState": false, "financialSideEffect": false, "class": "A", "candidate": true },
+    { "n": 17, "file": "src/services/automatic-paper-journal-mirror.service.test.ts", "dependency": "ENV", "direct": "loopback server+fetch L360-366", "indirect": "repositoryFactory and accountHistoryReader injected L345-357", "mockScope": "in-memory repository; DEPLOY_SHA deleted then restored L360-378", "realEgressPossible": false, "sharedState": false, "financialSideEffect": false, "class": "A", "candidate": true },
+    { "n": 18, "file": "src/services/public-forward-partial-fill-business-tolerance-decision-evidence.service.test.ts", "dependency": "NETWORK_LITERAL_ONLY", "direct": "none (URL literal L21)", "indirect": "pure builder + digest", "mockScope": "not applicable", "realEgressPossible": false, "sharedState": false, "financialSideEffect": false, "class": "A", "candidate": true },
+    { "n": 19, "file": "src/services/trade-execution-kiwoom-verification.test.ts", "dependency": "NETWORK+ENV", "direct": "globalThis.fetch fully replaced L33; finally restore L90-92", "indirect": "trade-execution.service.ts fetchExchangeJson", "mockScope": "/ordr path throws L44; token/account stubbed", "realEgressPossible": false, "sharedState": false, "financialSideEffect": false, "class": "A", "candidate": true },
+    { "n": 20, "file": "src/services/scanner-news-disclosure-intelligence.service.test.ts", "dependency": "NETWORK", "direct": "none", "indirect": "result objects passed in", "mockScope": "pure enrich function", "realEgressPossible": false, "sharedState": false, "financialSideEffect": false, "class": "A", "candidate": true },
+    { "n": 21, "file": "src/features/account-readonly/account-readonly.journal-history.test.ts", "dependency": "NETWORK", "direct": "fetchImpl injected L31-48 with call counter", "indirect": "createAccountJournalHistoryReader takes fetchImpl", "mockScope": "injected fetch; asserts fetchCalls 0 on unconfigured path", "realEgressPossible": false, "sharedState": false, "financialSideEffect": false, "class": "A", "candidate": true },
+    { "n": 22, "file": "src/features/account-readonly/tests/account-readonly.test.ts", "dependency": "ENV_DB", "direct": "ReadonlyTransport injected L152/163/173/187/195/210-212", "indirect": "TossReadonlyProvider(transport,...); readUpbitSnapshot/readBitgetSnapshot require transport arg", "mockScope": "createTossReadonlyTransport used 0 times; InMemory repositories", "realEgressPossible": false, "sharedState": false, "financialSideEffect": false, "class": "A", "candidate": true, "note": "static db=True false positive" },
+    { "n": 23, "file": "src/features/member-investment/member-investment.route.test.ts", "dependency": "NETWORK_LOOPBACK", "direct": "express loopback L32-35; fetch L36/39/54/65", "indirect": "entire service object is a fake L17-27", "mockScope": "injected fake service; execution routes return 423 REAL_ORDER_EXECUTION_DISABLED", "realEgressPossible": false, "sharedState": false, "financialSideEffect": false, "class": "A", "candidate": true },
+    { "n": 24, "file": "src/features/member-investment/member-investment.test.ts", "dependency": "ENV", "direct": "none", "indirect": "InMemory repositories + PreviewOnlyExecutionProviderAdapter", "mockScope": "master key set locally and restored L71-85", "realEgressPossible": false, "sharedState": false, "financialSideEffect": false, "class": "A", "candidate": true }
+  ],
+  "aggregate": {
+    "total": 24,
+    "classA": 24,
+    "classB": 0,
+    "classC": 0,
+    "classD": 0,
+    "classE": 0,
+    "classF": 0,
+    "classG": 0,
+    "externalEgressPossible": 0,
+    "sharedStateAccess": 0,
+    "financialSideEffectPossible": 0,
+    "networkBreakdown": {
+      "globalFetchFullyReplaced": 6,
+      "boundaryInjected": 5,
+      "loopbackSelfServerOnly": 5,
+      "noNetworkCallAtAll": 8
+    },
+    "envVarTouching": ["finnhub", "bitget-verification", "kiwoom-verification", "run-control", "member-investment.test", "automatic-paper-journal-mirror"],
+    "allEnvVarsSetAndRestoredInTest": true,
+    "dotenvAccess": 0
+  },
+  "cleanupRecheck": {
+    "id3": { "file": "src/services/forward-observer-scanner-quality-consumer.service.test.ts", "cleanupIntact": true, "evidence": "finally rm(root) at L140-141 and L161-162", "sha256Prefix": "cc8cea2ca72dab5a", "verdict": "A", "candidate": true },
+    "id6": { "file": "src/services/telegram-v3-signal-followup.service.test.ts", "cleanupIntact": true, "evidence": "after() L34-36 + temporaryDirectories.push L40", "sha256Prefix": "bbe727e4b345a8b1", "verdict": "A", "candidate": true }
+  },
+  "candidates": {
+    "count": 26,
+    "files": "24 audited files + id3 + id6",
+    "staticTestCallEstimate": { "audited24": 223, "id3": 7, "id6": 5, "total": 235, "note": "static test() count only; NOT executed; id9 contributes 0" },
+    "structuralException": ["src/services/public-forward-partial-fill-statistical-calibration-admission.service.test.ts"],
+    "excluded": 0,
+    "needsMoreInvestigation": 0,
+    "remainingUnregisteredAfterNextRound": 0
+  },
+  "prohibitionsRespected": {
+    "testExecution": 0,
+    "dryRunExecution": 0,
+    "networkRequests": 0,
+    "dbQueries": 0,
+    "redisOrQueueChanges": 0,
+    "sourceOrTestFileChanges": 0,
+    "envInjectionOrDotenvEdits": 0,
+    "packageInstalls": 0,
+    "testGroupChanges": 0,
+    "qaLoginOrStorageState": 0,
+    "pm2CronDeployReboot": 0,
+    "privateExchangeApiOrRealOrders": 0,
+    "protectedOrUncommittedFileEdits": 0
+  },
+  "documentationArtifacts": [
+    "docs/app-audit-round75-report.md",
+    "tools/app-audit/out/ai-dev-loop-round75.json",
+    "docs/app-audit-master-dashboard.md (section 13)"
+  ],
+  "completionCriteria": {
+    "listOf24Confirmed": true,
+    "all24TracedStatically": true,
+    "riskClassificationWithEvidence": true,
+    "id3Id6CleanupRechecked": true,
+    "testExecutionsZero": true,
+    "networkRequestsZero": true,
+    "dbConnectionsAndWritesZero": true,
+    "fileQueueOperationalChangesZero": true,
+    "protectionUnchanged": true
+  },
+  "dashboard": { "P": 8, "S": 76, "B": 46, "N": 1, "verifiedRatio": "6.2%", "delta": 0 },
+  "nextRound": "Register the 26 candidates (24 audit files + id3 + id6) into groups.ungroupedSafe under separate approval, then execute ungroupedSafe and regress phase2/candlesContract plus both tsc checks."
+}

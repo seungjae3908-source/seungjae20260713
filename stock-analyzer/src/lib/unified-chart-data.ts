@@ -2,14 +2,14 @@ import {
   normalizeChartCandles,
   type ChartCandleNormalizationResult,
   type ChartCandleTimeframe,
-} from './chart-candle-normalizer';
-import type { AnalysisAssetType, AnalysisMarket } from './analysis-selection';
-import { type UnifiedChartTimeframe } from './unified-chart-metadata';
+} from './chart-candle-normalizer.ts';
+import type { AnalysisAssetType, AnalysisMarket } from './analysis-selection.tsx';
+import { type UnifiedChartTimeframe } from './unified-chart-metadata.ts';
 export {
   UNIFIED_CHART_TIMEFRAMES,
   unifiedMarketLabel,
   type UnifiedChartTimeframe,
-} from './unified-chart-metadata';
+} from './unified-chart-metadata.ts';
 
 export type UnifiedChartDataStatus =
   | 'ok'
@@ -34,19 +34,28 @@ export type UnifiedChartErrorKind =
   | 'timeout'
   | 'rate-limited'
   | 'not-found'
+  | 'unauthorized'
+  | 'forbidden'
   | 'client'
   | 'server'
   | 'network'
   | 'malformed-response';
 
 export class UnifiedChartDataError extends Error {
+  readonly kind: UnifiedChartErrorKind;
+  readonly status: number | null;
+  readonly retryable: boolean;
+
   constructor(
     message: string,
-    public readonly kind: UnifiedChartErrorKind,
-    public readonly status: number | null = null,
-    public readonly retryable = false,
+    kind: UnifiedChartErrorKind,
+    status: number | null = null,
+    retryable = false,
   ) {
     super(message);
+    this.kind = kind;
+    this.status = status;
+    this.retryable = retryable;
     this.name = 'UnifiedChartDataError';
   }
 }
@@ -62,9 +71,11 @@ export function configureUnifiedChartFetch(fetcher: UnifiedChartFetch | null): v
   configuredUnifiedChartFetch = fetcher;
 }
 
-const DEFAULT_TIMEOUT_MS = 12_000;
+// 휴대폰에서 차트 4개 캔버스를 다시 그리는 동안 응답 처리가 밀려도
+// '요청 시간 초과'가 뜨지 않도록 여유를 둔다(서버 캐시로 실제 응답은 더 빠르다).
+const DEFAULT_TIMEOUT_MS = 25_000;
 const US_PRIMARY_STOCK_ENDPOINT_TIMEOUT_MS = 3_500;
-const KR_PRIMARY_STOCK_ENDPOINT_TIMEOUT_MS = 3_500;
+const KR_PRIMARY_STOCK_ENDPOINT_TIMEOUT_MS = 6_500;
 const STOCK_ALTERNATE_HEDGE_DELAY_MS = 1_000;
 const INSUFFICIENT_CANDLE_RETRY_DELAY_MS = 150;
 
@@ -87,7 +98,15 @@ export function defaultUnifiedSymbol(market: AnalysisMarket): {
 export function normalizeUnifiedSymbol(market: AnalysisMarket, value: unknown): string {
   let normalized = String(value ?? '').trim().toUpperCase();
   if (market === 'UPBIT') normalized = normalized.replace(/^KRW[-_:]?/, '');
-  if (market === 'BITGET') normalized = normalized.replace(/[-_/]/g, '');
+  if (market === 'BITGET') {
+    normalized = normalized.replace(/[-_/]/g, '').replace(/[^A-Z0-9]/g, '');
+    // 저장된 값이 코인 심볼 없이 'USDT'만 남으면 비트겟이 HTTP 400을 돌려줘
+    // 차트가 영원히 '다시 불러오는 중'에 머문다. 이 경우만 기본 심볼로 복구한다.
+    if (normalized === 'USDT' || normalized === 'USDC') normalized = 'BTCUSDT';
+    // 비트겟 USDT 선물은 BTC 처럼 접미사 없는 심볼을 거부한다(HTTP 400 → 빈 차트).
+    // 사용자가 BTC 를 입력/저장해도 차트가 비지 않도록 USDT 쌍으로 맞춘다.
+    if (normalized && !/(USDT|USDC)$/.test(normalized)) normalized = `${normalized}USDT`;
+  }
   if (market === 'KR') return normalized.replace(/\D/g, '').slice(0, 6);
   return normalized.replace(/[^A-Z0-9.-]/g, '').slice(0, 30);
 }
@@ -116,15 +135,19 @@ export function buildUnifiedChartUrls(input: {
   }
 
   if (input.market === 'UPBIT') {
-    const unit = upbitUnit(input.timeframe);
-    const params = new URLSearchParams({ symbol, count: '200' });
-    if (unit == null) params.set('tf', '1D');
-    else params.set('unit', String(unit));
+    const params = new URLSearchParams({ symbol, count: '1500' });
+    if (input.timeframe === '1M' || input.timeframe === '1W') {
+      params.set('tf', input.timeframe);
+    } else {
+      const unit = upbitUnit(input.timeframe);
+      if (unit == null) params.set('tf', '1D');
+      else params.set('unit', String(unit));
+    }
     return [`/api/crypto/spot/candles?${params.toString()}`];
   }
 
   return [
-    `/api/crypto/futures/candles?symbol=${encodedSymbol}&granularity=${encodedFrame}&limit=300`,
+    `/api/crypto/futures/candles?symbol=${encodedSymbol}&granularity=${encodedFrame}&limit=1500`,
   ];
 }
 
@@ -158,6 +181,24 @@ function httpError(status: number, payload: Record<string, unknown>): UnifiedCha
     return new UnifiedChartDataError(
       serverMessage ?? '해당 종목 또는 시간봉 데이터를 찾지 못했습니다.',
       'not-found',
+      status,
+      false,
+    );
+  }
+  // 인증 만료(401)와 권한 없음(403)을 서버 장애(5xx)/네트워크 오류와 분리한다.
+  // 화면에서 "다시 시도"가 아니라 "다시 로그인"을 안내할 수 있어야 한다.
+  if (status === 401) {
+    return new UnifiedChartDataError(
+      serverMessage ?? '로그인이 만료되었습니다. 다시 로그인한 뒤 차트를 열어 주세요.',
+      'unauthorized',
+      status,
+      false,
+    );
+  }
+  if (status === 403) {
+    return new UnifiedChartDataError(
+      serverMessage ?? '이 차트를 볼 권한이 없습니다. 계정 등급·승인 상태를 확인해 주세요.',
+      'forbidden',
       status,
       false,
     );
@@ -269,17 +310,24 @@ export async function fetchUnifiedChartData(input: {
   signal?: AbortSignal;
   timeoutMs?: number;
   fetcher?: UnifiedChartFetch;
+  /**
+   * true(기본)면 첫 경로가 늦을 때 대체 경로를 함께 보낸다.
+   * 보조 시간봉 분석처럼 응답 하나가 늦어도 화면이 멈추지 않는 곳은 false 로
+   * 요청을 한 경로만 보내 공급자 부하와 중복 응답을 줄인다.
+   */
+  hedge?: boolean;
 }): Promise<UnifiedChartData> {
   const symbol = normalizeUnifiedSymbol(input.market, input.symbol);
   if (!symbol) {
     throw new UnifiedChartDataError('유효한 종목 심볼을 입력하세요.', 'client', 400, false);
   }
 
-  const urls = buildUnifiedChartUrls({
+  const primaryUrls = buildUnifiedChartUrls({
     market: input.market,
     symbol,
     timeframe: input.timeframe,
   });
+  const urls = input.hedge === false ? primaryUrls.slice(0, 1) : primaryUrls;
   const fetcher = input.fetcher ?? configuredUnifiedChartFetch ?? globalThis.fetch.bind(globalThis);
   const totalTimeoutMs = input.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const linked = createLinkedSignal(input.signal, totalTimeoutMs);
@@ -362,7 +410,16 @@ export async function fetchUnifiedChartData(input: {
             response = await fetcher(url, requestInit(linked.signal));
           }
         }
-        let payload = await parsePayload(response);
+        let payload: Record<string, unknown>;
+        try {
+          payload = await parsePayload(response);
+        } catch (parseError) {
+          // 게이트웨이 502/503/504 는 JSON 이 아닌 HTML 본문을 자주 돌려준다.
+          // 실패 응답의 본문 형식 때문에 HTTP 상태 분류(서버 오류/인증 오류)를
+          // 잃으면 재시도 판단과 화면 안내가 모두 틀어진다.
+          if (response.ok) throw parseError;
+          payload = {};
+        }
         if (!response.ok) {
           const error = httpError(response.status, payload);
           if (alternateAvailable && canTryAlternateEndpoint(error)) {
@@ -376,15 +433,24 @@ export async function fetchUnifiedChartData(input: {
         let normalization = normalizeChartCandles(
           candleRows(payload),
           input.timeframe as ChartCandleTimeframe,
+          undefined,
+          { market: input.market },
         );
         if (normalization.candles.length < 2) {
           await waitForSignalAwareDelay(INSUFFICIENT_CANDLE_RETRY_DELAY_MS, linked.signal);
           const retryResponse = await fetcher(url, requestInit(linked.signal));
-          payload = await parsePayload(retryResponse);
+          try {
+            payload = await parsePayload(retryResponse);
+          } catch (parseError) {
+            if (retryResponse.ok) throw parseError;
+            payload = {};
+          }
           if (!retryResponse.ok) throw httpError(retryResponse.status, payload);
           normalization = normalizeChartCandles(
             candleRows(payload),
             input.timeframe as ChartCandleTimeframe,
+            undefined,
+            { market: input.market },
           );
         }
         // A successful HTTP response is not usable chart evidence when fewer
@@ -495,12 +561,15 @@ export function unifiedChartDataStatus(
     '1H': 3_600,
     '4H': 14_400,
     '1D': 86_400,
+    '1W': 604_800,
+    '1M': 2_592_000,
   };
   const interval = seconds[data.timeframe] * 1_000;
-  const delayedAfter = data.timeframe === '1D'
+  const longFrame = data.timeframe === '1D' || data.timeframe === '1W' || data.timeframe === '1M';
+  const delayedAfter = longFrame
     ? interval * 2
     : Math.max(interval * 2, 10 * 60_000);
-  const staleAfter = data.timeframe === '1D'
+  const staleAfter = longFrame
     ? interval * 5
     : Math.max(interval * 3, 30 * 60_000);
   const age = now - timestamp;

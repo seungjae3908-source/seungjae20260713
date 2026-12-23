@@ -1,475 +1,195 @@
-import { lazy, Suspense, useEffect } from 'react';
-import { Redirect, Route, Switch, Router as WouterRouter, useLocation, useRoute } from 'wouter';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { Redirect, Route, Switch, Router as WouterRouter } from 'wouter';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { SettingsProvider } from '@/lib/settings';
-import { ensureWatchlistSync } from '@/lib/watchlist-sync';
 import { AuthProvider, useAuth } from '@/lib/auth';
 import { AppBackground } from '@/components/app-background';
-import { AssetModeProvider, useAssetMode } from '@/lib/asset-mode';
-import {
-  AnalysisSelectionProvider,
-  normalizeAnalysisSelection,
-  selectionFromSearch,
-} from '@/lib/analysis-selection';
-import { AssetRouteNotResolved, resolveAssetDetailPath, resolveLegacyCryptoDetailPath } from '@/lib/asset-navigation';
 import { OfflineBanner } from '@/components/offline-banner';
-import { ScannerReadinessStatus } from '@/components/scanner-readiness-status';
-import { OrderbookRouteDock } from '@/components/orderbook-route-dock';
-import { ProfessionalCommandBar } from '@/components/professional-command-bar';
-import { AppSidebar, useDesktopShell } from '@/components/app-sidebar';
+import { useSettingsModal } from '@/lib/settings-modal';
+import { useAccountLinkModal } from '@/lib/account-link-modal';
+import { useAutoTradeModal } from '@/lib/auto-trade-modal';
 import { DesktopSidebarMountedContext } from '@/lib/desktop-shell-context';
-import { ErrorState, PageFallback } from '@/components/data-state';
+import { PageFallback } from '@/components/data-state';
 import { AppErrorBoundary, RouteErrorBoundary } from '@/components/app-error-boundary';
 import { AutoBackupSync } from '@/lib/backup-sync';
-import { CapabilityGate } from '@/components/capability-gate';
-import { UiBuilderRuntimeBoundary } from '@/components/ui-builder-runtime-boundary';
-import { withActiveQuerySignal } from '@/lib/query-abort-signal';
-import { fetchUnifiedChartData, UNIFIED_CHART_TIMEFRAMES, UnifiedChartDataError } from '@/lib/unified-chart-data';
-import type { UiBuilderPageId } from '@/lib/ui-builder-full-layout';
-import type { MemberCapability } from '../../packages/member-access/src/index.js';
-import HomePage from '@/pages/home';
-import RecommendationsPage from '@/pages/recommendations';
+import FloorPage from '@/pages/floor';
 
-const loadWatchlistPage = () => import('@/pages/watchlist');
-const WatchlistPage = lazy(loadWatchlistPage);
-const loadAlertsPage = () => import('@/pages/alerts');
-const AlertsPage = lazy(loadAlertsPage);
-const loadScannerPage = () => import('@/pages/scanner');
-const ScannerPage = lazy(loadScannerPage);
-const loadSignalScannerPage = () => import('@/pages/signal-scanner');
-const SignalScannerPage = lazy(loadSignalScannerPage);
-const TelegramSignalOrderPage = lazy(() => import('@/pages/telegram-signal-order'));
-const loadStockInfoPage = () => import('@/pages/stock-info');
-const StockInfoPage = lazy(loadStockInfoPage);
-const loadDetailPage = () => import('@/pages/detail');
-const DetailPage = lazy(loadDetailPage);
-const MarketOverviewPage = lazy(() => import('@/pages/market-overview'));
-const UnifiedAssetSearchPage = lazy(() => import('@/pages/unified-asset-search'));
-const loadMorePage = () => import('@/pages/more');
-const MorePage = lazy(loadMorePage);
-const loadPortfolioPage = () => import('@/pages/portfolio');
-const PortfolioPage = lazy(loadPortfolioPage);
-const PortfolioV2Page = lazy(() => import('@/pages/portfolio-v2'));
-const loadStrategyPromotionPage = () => import('@/pages/strategy-promotion');
-const StrategyPromotionPage = lazy(loadStrategyPromotionPage);
-const ResearchCenterPage = lazy(() => import('@/pages/research-center-workspace'));
-const loadAccountPage = () => import('@/pages/account');
-const directLoginColdRoute = typeof window !== 'undefined' && window.location.pathname.endsWith('/login');
-if (directLoginColdRoute) {
-  void loadAccountPage();
-}
-const AccountPage = lazy(loadAccountPage);
-const AdminPage = lazy(() => import('@/pages/admin'));
-const AgentHubControlPage = lazy(() => import('@/pages/agent-hub-control'));
-const InstallPage = lazy(() => import('@/pages/install'));
-const loadBacktestsPage = () => import('@/pages/backtests');
-const BacktestsPage = lazy(loadBacktestsPage);
-const loadPaperTradingPage = () => import('@/pages/paper-trading');
-const PaperTradingPage = lazy(loadPaperTradingPage);
-const AutoTradingPage = lazy(() => import('@/pages/auto-trading'));
-const AutoRehearsalPreviewPage = lazy(() => import('@/pages/auto-rehearsal-preview'));
-const UiBuilderLayoutControlPage = lazy(() => import('@/pages/ui-builder-layout-control'));
-const NotFound = lazy(() => import('@/pages/not-found'));
-const Phase4RiskE2EPage = lazy(() => import('@/pages/phase4-risk-e2e'));
-const Phase5BacktestE2EPage = lazy(() => import('@/pages/phase5-backtest-e2e'));
-const Phase6PaperTradingE2EPage = lazy(() => import('@/pages/phase6-paper-trading-e2e'));
-const Phase7JournalSyncE2EPage = lazy(() => import('@/pages/phase7-journal-sync-e2e'));
-const Phase8ReleaseCandidateE2EPage = lazy(() => import('@/pages/phase8-release-candidate-e2e'));
-const Phase9AiReviewE2EPage = lazy(() => import('@/pages/phase9-ai-review-e2e'));
-const directAiChartColdRoute = typeof window !== 'undefined' && window.location.pathname.endsWith('/ai-chart');
-const directAiChartDesktopPrewarm = directAiChartColdRoute
-  && window.matchMedia('(min-width: 1024px)').matches;
-const directAiChartPrewarmSelection = (() => {
-  if (!directAiChartDesktopPrewarm) return null;
-  try {
-    const routeSelection = selectionFromSearch(window.location.search);
-    const storedSelection = normalizeAnalysisSelection(
-      JSON.parse(window.localStorage.getItem('sa-analysis-selection-v1') ?? 'null'),
-    );
-    const prewarmSelection = routeSelection ?? storedSelection;
-    if (!prewarmSelection) return null;
-    const timeframe = UNIFIED_CHART_TIMEFRAMES.find((item) => item.key === prewarmSelection.timeframe)?.key;
-    if (!timeframe) return null;
-    return {
-      market: prewarmSelection.market,
-      ticker: prewarmSelection.ticker,
-      timeframe,
-    };
-  } catch {
-    return null;
-  }
-})();
-const loadAiChartPage = () => import('@/pages/ai-chart');
-if (directAiChartColdRoute) {
-  void loadAiChartPage();
-}
-const AiChartPage = lazy(loadAiChartPage);
-const loadAiChatPage = () => import('@/pages/ai-chat');
-const AiChatPage = lazy(loadAiChatPage);
-const loadTechnicalWorkspacePage = () => import('@/pages/technical-workspace');
-const TechnicalWorkspacePage = lazy(loadTechnicalWorkspacePage);
-const Phase12TradeAutomationE2EPage = lazy(() => import('@/pages/phase12-trade-automation-e2e'));
+/*
+ * 2026-12-13 대표 결정: 화면은 사무실(/office) · 트레이딩(/trading) · 연구실(/lab) 세 개만 남긴다.
+ * 삭제한 화면(검색기 · 자동매매 별도 화면 · AI차트 · 과거검증 · 모의매매 · 전략승격 · 관심종목 ·
+ * 가격알림 · 지수/시황 · AI 정보 · 연구센터 · AI 리서치 팀 · 포트폴리오 · 관리자 · 화면 배치 편집 등)은
+ * 라우트 · 컴포넌트 · import 를 모두 제거했다. 예전 링크는 404 대신 /office 로 보낸다.
+ */
+const AccountPage = lazy(() => import('@/pages/account'));
+/*
+ * 설정·계좌연동·자동매매설정 팝업은 사용자가 열 때만 내려받는다.
+ * (첫 화면 JS 에서 세 팝업 코드를 빼서 로딩을 줄인다. 열린 뒤에는 캐시되어 즉시 뜬다.)
+ */
+const SettingsModalHost = lazy(() => import('@/components/settings-modal').then((m) => ({ default: m.SettingsModalHost })));
+const AccountLinkModalHost = lazy(() => import('@/components/account-link-modal').then((m) => ({ default: m.AccountLinkModalHost })));
+const AutoTradeModalHost = lazy(() => import('@/components/auto-trade-modal').then((m) => ({ default: m.AutoTradeModalHost })));
 
-const phase4E2EEnabled = import.meta.env.VITE_PHASE4_E2E === 'true';
-const phase5E2EEnabled = import.meta.env.VITE_PHASE5_E2E === 'true';
-const phase6E2EEnabled = import.meta.env.VITE_PHASE6_E2E === 'true';
-const phase7E2EEnabled = import.meta.env.VITE_PHASE7_E2E === 'true';
-const phase8E2EEnabled = import.meta.env.VITE_PHASE8_E2E === 'true';
-const phase9E2EEnabled = import.meta.env.VITE_PHASE9_E2E === 'true';
-const phase11E2EEnabled = import.meta.env.VITE_PHASE11_E2E === 'true';
-const phase12E2EEnabled = import.meta.env.VITE_PHASE12_E2E === 'true';
-const prRehearsalPreviewEnabled = import.meta.env.VITE_PR_REHEARSAL_PREVIEW === 'true';
-const DIRECT_AI_CHART_PREWARM_STALE_MS = 8_000;
-const DIRECT_AI_CHART_PREWARM_DEFAULT_RESET_MS = 15_000;
-
-function retryUnifiedChartBootstrap(failureCount: number, error: unknown): boolean {
-  if (failureCount >= 1) return false;
-  if (error instanceof UnifiedChartDataError) return error.retryable && error.kind !== 'aborted';
-  return true;
+/** 한 번이라도 열린 팝업은 계속 마운트해 둔다(닫기는 즉시 반영). */
+function DeferredModalHosts() {
+  const settings = useSettingsModal();
+  const accountLink = useAccountLinkModal();
+  const autoTrade = useAutoTradeModal();
+  const [opened, setOpened] = useState({ settings: false, accountLink: false, autoTrade: false });
+  useEffect(() => {
+    setOpened((prev) => ({
+      settings: prev.settings || settings.open,
+      accountLink: prev.accountLink || accountLink.open,
+      autoTrade: prev.autoTrade || autoTrade.open,
+    }));
+  }, [settings.open, accountLink.open, autoTrade.open]);
+  return (
+    <Suspense fallback={null}>
+      {opened.settings ? <SettingsModalHost /> : null}
+      {opened.accountLink ? <AccountLinkModalHost /> : null}
+      {opened.autoTrade ? <AutoTradeModalHost /> : null}
+    </Suspense>
+  );
 }
 
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { refetchOnWindowFocus: true, refetchOnReconnect: true, staleTime: 0, gcTime: 30 * 60 * 1000, retry: 2 } },
+  defaultOptions: {
+    queries: { refetchOnWindowFocus: true, refetchOnReconnect: true, staleTime: 0, gcTime: 30 * 60 * 1000, retry: 2 },
+  },
 });
 
-function DirectAiChartDataPrewarm() {
-  const auth = useAuth();
-  useEffect(() => {
-    if (
-      !directAiChartPrewarmSelection
-      || auth.loading
-      || !auth.isApproved
-      || !auth.can('canAccessAiChart')
-    ) return;
-
-    const { market, ticker, timeframe } = directAiChartPrewarmSelection;
-    const queryKey = ['unified-chart-data', market, ticker, timeframe] as const;
-    const resetDefaults = () => {
-      queryClient.setQueryDefaults(queryKey, {
-        staleTime: 0,
-        retryOnMount: true,
-      });
-    };
-    queryClient.setQueryDefaults(queryKey, {
-      staleTime: DIRECT_AI_CHART_PREWARM_STALE_MS,
-      retryOnMount: false,
-    });
-    void queryClient.prefetchQuery({
-      queryKey,
-      queryFn: ({ signal }) => fetchUnifiedChartData({ market, symbol: ticker, timeframe, signal }),
-      retry: retryUnifiedChartBootstrap,
-    });
-    const resetTimer = window.setTimeout(
-      resetDefaults,
-      DIRECT_AI_CHART_PREWARM_DEFAULT_RESET_MS,
-    );
-    return () => {
-      window.clearTimeout(resetTimer);
-      resetDefaults();
-    };
-  }, [auth.loading, auth.isApproved, auth.membershipLevel]);
-  return null;
-}
-
-function installScannerAbortBridge(client: QueryClient) {
-  const originalDefaultQueryOptions = client.defaultQueryOptions.bind(client);
-  const wrappedFunctions = new WeakSet<object>();
-  client.defaultQueryOptions = ((options) => {
-    const resolved = originalDefaultQueryOptions(options);
-    const queryFn = resolved.queryFn;
-    if (
-      resolved.queryKey?.[0] !== 'scan'
-      || typeof queryFn !== 'function'
-      || wrappedFunctions.has(queryFn)
-    ) {
-      return resolved;
-    }
-    const wrapped = ((context: Parameters<typeof queryFn>[0]) =>
-      withActiveQuerySignal(context.signal, () => queryFn(context))) as typeof queryFn;
-    wrappedFunctions.add(wrapped);
-    return { ...resolved, queryFn: wrapped };
-  }) as typeof client.defaultQueryOptions;
-}
-
-installScannerAbortBridge(queryClient);
-
-function useCryptoRedirect(target: (symbol?: string) => string, symbol?: string) {
-  const mode = useAssetMode();
-  const [, navigate] = useLocation();
-  useEffect(() => {
-    mode.setAsset('coin'); navigate(target(symbol), { replace: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-}
-
-function CryptoHomeRedirect() { useCryptoRedirect(() => '/home'); return <PageFallback />; }
-function CryptoSearchRedirect() { useCryptoRedirect(() => '/stocks'); return <PageFallback />; }
-function CryptoDetailRedirect() {
-  const mode = useAssetMode();
-  const [location, navigate] = useLocation();
-  const [, params] = useRoute('/crypto/:symbol') as [boolean, { symbol?: string } | null];
-  const symbol = String(params?.symbol ?? '').trim().toUpperCase();
-  const query = location.includes('?') ? location.slice(location.indexOf('?') + 1) : window.location.search.slice(1);
-  const backPath = new URLSearchParams(query).get('back')?.trim() || '/stocks';
-  let target: string | null = null;
-  try {
-    target = resolveLegacyCryptoDetailPath(symbol, backPath);
-  } catch (error) {
-    if (!(error instanceof AssetRouteNotResolved)) throw error;
-  }
-  useEffect(() => {
-    if (!target) return;
-    mode.setAsset('coin');
-    navigate(target, { replace: true });
-  }, [mode, navigate, target]);
-  return target ? <PageFallback /> : <NotFound />;
-}
-
-function LegacyStockDetailRedirect() {
-  const [location, navigate] = useLocation();
-  const [, params] = useRoute('/stock/:ticker') as [boolean, { ticker?: string } | null];
-  const ticker = String(params?.ticker ?? '').trim().toUpperCase();
-  const query = location.includes('?') ? location.slice(location.indexOf('?') + 1) : '';
-  const backPath = new URLSearchParams(query).get('back')?.trim() || '/stocks';
-  let target: string | null = null;
-  if (/^\d{6}$/.test(ticker)) {
-    target = resolveAssetDetailPath({ assetClass: 'KR_STOCK', market: 'KR', symbol: ticker, canonicalSymbol: ticker, backPath });
-  } else if (/^[A-Z][A-Z0-9.-]{0,14}$/.test(ticker)) {
-    target = resolveAssetDetailPath({ assetClass: 'US_STOCK', market: 'US', symbol: ticker, canonicalSymbol: ticker, backPath });
-  }
-  useEffect(() => {
-    if (target) navigate(target, { replace: true });
-  }, [navigate, target]);
-  return target ? <PageFallback /> : <NotFound />;
-}
-
-// Removed screens (2026-10-18 product scope: 13 features). Old bookmarks land on home instead of 404.
-const REMOVED_FEATURE_PATHS = [
-  '/stocks/kr',
-  '/stocks/us',
-  '/coins/spot',
-  '/coins/futures',
-  '/market-rankings',
-  '/market-browser',
-  '/themes',
-  '/news-information',
-  '/learn',
-] as const;
-
-const SIDEBAR_EXCLUDED_PATHS = new Set(['/install']);
-
 function AppShell({ children }: { children: React.ReactNode }) {
-  const [location] = useLocation();
-  const auth = useAuth();
-  const desktop = useDesktopShell();
-  const path = location.split('?')[0] || '/';
-  const legacyScannerE2E = phase11E2EEnabled && location.startsWith('/__phase11-ai-workspace-e2e');
-  const scannerRoute = location.startsWith('/scanner') || legacyScannerE2E;
-  const wide = scannerRoute || location.startsWith('/ai-chart') || location.startsWith('/__phase11-technical-workspace-e2e');
-  const showSidebar = desktop
-    && auth.isApproved
-    && !auth.loading
-    && !path.startsWith('/__')
-    && !SIDEBAR_EXCLUDED_PATHS.has(path);
-  return <div data-testid="app-shell" className="relative h-[100dvh] w-full overflow-hidden text-foreground"><AppBackground /><div data-testid={scannerRoute ? 'scanner-root' : undefined} data-app-sidebar={showSidebar ? 'true' : undefined} className={`relative z-10 mx-auto flex h-[100dvh] min-h-0 w-full overflow-hidden bg-background ${showSidebar ? 'max-w-screen-xl min-[1200px]:max-w-none' : wide ? 'max-w-screen-2xl' : 'max-w-screen-xl'}`}>{showSidebar ? <div data-testid="desktop-sidebar-slot" className="flex h-full shrink-0"><AppSidebar /></div> : null}<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"><OfflineBanner /><ProfessionalCommandBar />{scannerRoute ? <ScannerReadinessStatus /> : null}<div className="min-h-0 flex-1 overflow-hidden"><DesktopSidebarMountedContext.Provider value={showSidebar}>{children}</DesktopSidebarMountedContext.Provider></div></div></div><OrderbookRouteDock /></div>;
-}
-
-function gated(capability: MemberCapability, child: React.ReactNode) {
-  return <CapabilityGate capability={capability}>{child}</CapabilityGate>;
-}
-
-function builder(pageId: UiBuilderPageId, child: React.ReactNode) {
-  return <UiBuilderRuntimeBoundary pageId={pageId}>{child}</UiBuilderRuntimeBoundary>;
-}
-
-function HomeAccess() { return builder('HOME', <HomePage />); }
-function ScannerAccess() {
-  return gated('canAccessBasicInfo', <TechnicalWorkspacePage />);
-}
-function TelegramSignalOrderAccess() {
-  return gated('canAccessBasicInfo', <TelegramSignalOrderPage />);
-}
-function AiChartAccess() { return gated('canAccessAiChart', builder('AI_CHART', <AiChartPage />)); }
-function AiChatAccess() { return gated('canAccessBasicInfo', builder('AI_CHAT', <AiChatPage />)); }
-function PortfolioAccess() { return gated('canAccessPaperTrading', builder('PORTFOLIO', <PortfolioV2Page />)); }
-function PositionAccess() { return gated('canAccessPaperTrading', builder('POSITION', <PortfolioPage />)); }
-function RecommendationsAccess() { return gated('canAccessRiskPreview', <RecommendationsPage />); }
-function StrategyPromotionAccess() { return gated('canAccessBacktests', <StrategyPromotionPage />); }
-function ResearchCenterAccess() { return gated('canAccessBasicInfo', <ResearchCenterPage />); }
-function BacktestsAccess() { return gated('canAccessBacktests', <BacktestsPage />); }
-function PaperTradingRouteFallback() {
+  // 대표 지시(2026-12-19): PC 화면에서도 왼쪽 사이드바를 없앤다. 상단 탭(연구실·분석실·신호검색기·트레이딩·환경설정)이
+  // 모든 메뉴를 담당하므로 본문이 화면 전체 폭을 쓴다.
   return (
-    <main
-      aria-busy="true"
-      aria-label="모의매매 화면 준비 중"
-      className="h-full overflow-y-auto overscroll-contain pb-28"
-      data-testid="paper-trading-route-skeleton"
-    >
-      <div className="mx-auto w-full max-w-6xl space-y-4 px-4 py-5 sm:px-5">
-        <header className="rounded-2xl border border-border bg-card p-4">
-          <h1 className="text-lg font-bold">모의매매</h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            계좌와 거래일지를 안전하게 준비하고 있습니다.
-          </p>
-        </header>
-        <section className="grid grid-cols-2 gap-3 sm:grid-cols-4" aria-hidden="true">
-          {Array.from({ length: 4 }, (_, index) => (
-            <div className="h-20 animate-pulse rounded-2xl bg-muted/40" key={index} />
-          ))}
-        </section>
-        <section className="h-48 animate-pulse rounded-2xl bg-muted/40" aria-hidden="true" />
+    <div data-testid="app-shell" className="relative h-[100dvh] w-full overflow-hidden text-foreground">
+      <AppBackground />
+      <div className="relative z-10 mx-auto flex h-[100dvh] min-h-0 w-full max-w-none overflow-hidden bg-background">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <OfflineBanner />
+          <div className="min-h-0 flex-1 overflow-hidden">
+            <DesktopSidebarMountedContext.Provider value={false}>{children}</DesktopSidebarMountedContext.Provider>
+          </div>
+        </div>
       </div>
-    </main>
+      <DeferredModalHosts />
+    </div>
   );
-}
-function PaperTradingAccess() {
-  return gated(
-    'canAccessPaperTrading',
-    <Suspense fallback={<PaperTradingRouteFallback />}>
-      <PaperTradingPage />
-    </Suspense>,
-  );
-}
-function AutoTradingAccess() { return gated('canAccessAutoTrading', builder('AUTO_TRADING', <AutoTradingPage />)); }
-function AdminAccess() { return gated('canManageMembers', <AdminPage />); }
-function AgentHubControlAccess() { return gated('canManageMembers', <AgentHubControlPage />); }
-function UiBuilderAdminAccess() { return gated('canManageMembers', <UiBuilderLayoutControlPage />); }
-function UnifiedAssetSearchAccess() { return gated('canAccessBasicInfo', builder('ASSET_SEARCH', <UnifiedAssetSearchPage />)); }
-function SettingsAccess() { return builder('SETTINGS', <MorePage />); }
-function AccountConnectionAccess() { return builder('ACCOUNT_CONNECTION', <AccountPage />); }
-function StockInfoAccess() {
-  const [location] = useLocation();
-  const query = location.includes('?') ? location.slice(location.indexOf('?') + 1) : window.location.search.slice(1);
-  const params = new URLSearchParams(query);
-  const ticker = String(params.get('ticker') ?? params.get('symbol') ?? '').trim().toUpperCase();
-  const content = ticker
-    ? builder(
-        'ASSET_DETAIL',
-        location.split('?')[0] === '/stock-info/analysis' && params.get('asset') === 'stock'
-          ? <DetailPage />
-          : <StockInfoPage />,
-      )
-    : builder('ASSET_SEARCH', <UnifiedAssetSearchPage />);
-  if (params.get('asset') === 'coin') {
-    return gated(params.get('coinMarket') === 'futures' ? 'canAccessFutures' : 'canAccessSpot', content);
-  }
-  return gated('canAccessBasicInfo', content);
 }
 
-function Phase13OrderbookE2EPage() {
-  return <main data-testid="phase13-orderbook-e2e" className="h-full bg-background" aria-label="Orderbook E2E surface" />;
+function FloorAccess() {
+  return <FloorPage />;
 }
 
 function ApprovedRouter() {
-  return <Suspense fallback={<PageFallback />}><Switch>
-    <Route path="/" component={HomeAccess} />
-    <Route path="/home" component={HomeAccess} />
-    {REMOVED_FEATURE_PATHS.map((path) => <Route key={path} path={path}><Redirect to="/" replace /></Route>)}
-    <Route path="/stocks" component={UnifiedAssetSearchAccess} />
-    <Route path="/auto-trading" component={AutoTradingAccess} />
-    <Route path="/stock-info/analysis" component={StockInfoAccess} />
-    <Route path="/stock-info" component={StockInfoAccess} />
-    <Route path="/market-overview" component={MarketOverviewPage} />
-    <Route path="/assets" component={PortfolioAccess} />
-    <Route path="/settings" component={SettingsAccess} />
-    <Route path="/search" component={UnifiedAssetSearchAccess} />
-    <Route path="/scanner" component={ScannerAccess} />
-    <Route path="/telegram-order" component={TelegramSignalOrderAccess} />
-    <Route path="/ai-chart" component={AiChartAccess} />
-    <Route path="/ai-chat" component={AiChatAccess} />
-    <Route path="/research-center" component={ResearchCenterAccess} />
-    <Route path="/watchlist" component={WatchlistPage} />
-    <Route path="/alerts" component={AlertsPage} />
-    <Route path="/portfolio" component={PortfolioAccess} />
-    <Route path="/position" component={PositionAccess} />
-    <Route path="/strategy-promotion" component={StrategyPromotionAccess} />
-    <Route path="/account" component={AccountConnectionAccess} />
-    <Route path="/admin/agent-hub" component={AgentHubControlAccess} />
-    <Route path="/admin/ui-layouts" component={UiBuilderAdminAccess} />
-    <Route path="/admin" component={AdminAccess} />
-    <Route path="/more" component={SettingsAccess} />
-    <Route path="/stock/:ticker" component={LegacyStockDetailRedirect} />
-    <Route path="/recommendations" component={RecommendationsAccess} />
-    <Route path="/backtests" component={BacktestsAccess} />
-    <Route path="/paper-trading" component={PaperTradingAccess} />
-    <Route path="/crypto" component={CryptoHomeRedirect} />
-    <Route path="/crypto/search" component={CryptoSearchRedirect} />
-    <Route path="/crypto/:symbol" component={CryptoDetailRedirect} />
-    <Route component={NotFound} />
-  </Switch></Suspense>;
+  return (
+    <Suspense fallback={<PageFallback />}>
+      <Switch>
+        <Route path="/" component={FloorAccess} />
+        <Route path="/office" component={FloorAccess} />
+        <Route path="/trading" component={FloorAccess} />
+        <Route path="/lab" component={FloorAccess} />
+        <Route path="/scanner" component={FloorAccess} />
+        {/* 지운 화면으로 들어오는 예전 링크는 사무실로 보낸다(404 를 만들지 않는다). */}
+        <Route>
+          <Redirect to="/office" replace />
+        </Route>
+      </Switch>
+    </Suspense>
+  );
 }
 
 function RootRouter() {
-  return <Suspense fallback={<PageFallback />}><Switch>
-    {phase4E2EEnabled ? <Route path="/__phase4-risk-e2e" component={Phase4RiskE2EPage} /> : null}
-    {phase5E2EEnabled ? <Route path="/__phase5-backtest-e2e" component={Phase5BacktestE2EPage} /> : null}
-    {phase6E2EEnabled ? <Route path="/__phase6-paper-trading-e2e" component={Phase6PaperTradingE2EPage} /> : null}
-    {phase7E2EEnabled ? <Route path="/__phase7-journal-sync-e2e" component={Phase7JournalSyncE2EPage} /> : null}
-    {phase8E2EEnabled ? <Route path="/__phase8-release-candidate-e2e" component={Phase8ReleaseCandidateE2EPage} /> : null}
-    {phase9E2EEnabled ? <Route path="/__phase9-ai-review-e2e" component={Phase9AiReviewE2EPage} /> : null}
-    {phase11E2EEnabled ? <Route path="/__phase11-unified-search-e2e" component={UnifiedAssetSearchPage} /> : null}
-    {phase11E2EEnabled ? <Route path="/__phase11-ai-workspace-e2e" component={ScannerRoute} /> : null}
-    {phase11E2EEnabled ? <Route path="/__phase11-ai-chat-e2e" component={AiChatPage} /> : null}
-    {phase11E2EEnabled ? <Route path="/__phase11-technical-workspace-e2e" component={TechnicalWorkspacePage} /> : null}
-    {phase11E2EEnabled ? <Route path="/auto-trading" component={Phase11AutoTradingRoute} /> : null}
-    {phase12E2EEnabled ? <Route path="/__phase12-trade-automation-e2e" component={Phase12TradeAutomationE2EPage} /> : null}
-    {phase12E2EEnabled ? <Route path="/__phase13-orderbook-e2e" component={Phase13OrderbookE2EPage} /> : null}
-    {phase11E2EEnabled ? <Route path="/ai-chart" component={AiChartRoute} /> : null}
-    {prRehearsalPreviewEnabled ? <Route path="/auto-rehearsal-preview" component={AutoRehearsalPreviewPage} /> : null}
-    <Route path="/login" component={AccountPage} />
-    <Route path="/install" component={InstallPage} />
-    <Route component={AuthenticatedApp} />
-  </Switch></Suspense>;
+  return (
+    <Suspense fallback={<PageFallback />}>
+      <Switch>
+        <Route path="/login" component={AccountPage} />
+        <Route component={AuthenticatedApp} />
+      </Switch>
+    </Suspense>
+  );
 }
 
-function ScannerRoute() {
-  return <ScannerPage />;
-}
-
-function AiChartRoute() {
-  return <AiChartPage />;
-}
-
-function Phase11AutoTradingRoute() {
-  return <AutoTradingPage />;
+/**
+ * 회원 권한 확인이 잠깐 지연될 때 보여주는 화면.
+ * 계정 페이지(로그인·비밀번호·계좌/거래키 연결)로 넘어가 버리지 않고, 현재 화면 위에서
+ * 다시 확인만 할 수 있게 한다. 실패 원인을 지어내지 않고 서버가 준 안내만 그대로 보여준다.
+ */
+function AuthBootstrapRetryScreen() {
+  const auth = useAuth();
+  if (auth.loading) return <PageFallback />;
+  return (
+    <main
+      data-testid="auth-bootstrap-retry"
+      className="flex h-full min-h-0 items-center justify-center overflow-y-auto bg-background p-5"
+    >
+      <section className="w-full max-w-sm rounded-3xl border border-card-border bg-card p-6 text-center shadow-sm">
+        <h1 className="text-lg font-black text-foreground">계정 상태를 다시 확인하고 있습니다.</h1>
+        <p className="mt-2 break-words text-sm leading-6 text-muted-foreground">{auth.bootstrapError ?? '잠시 후 다시 시도해 주세요.'}</p>
+        <button
+          type="button"
+          onClick={() => auth.retryBootstrap()}
+          data-testid="auth-bootstrap-retry-button"
+          className="mt-4 min-h-11 w-full rounded-2xl bg-primary px-4 py-3 text-sm font-extrabold text-primary-foreground"
+        >
+          다시 확인
+        </button>
+      </section>
+    </main>
+  );
 }
 
 function AuthenticatedApp() {
   const auth = useAuth();
-  useEffect(() => { if (auth.isApproved) ensureWatchlistSync(); }, [auth.isApproved]);
   useEffect(() => {
-    if (!auth.isApproved || directAiChartColdRoute) return;
-    void Promise.allSettled([
-      loadWatchlistPage(),
-      loadScannerPage(),
-      loadPortfolioPage(),
-      loadBacktestsPage(),
-      loadStrategyPromotionPage(),
-      loadMorePage(),
-      loadStockInfoPage(),
-      loadDetailPage(),
-      loadTechnicalWorkspacePage(),
-      loadSignalScannerPage(),
-      loadAiChartPage(),
-      loadAiChatPage(),
-      loadAlertsPage(),
-    ]).catch(() => undefined);
-  }, [auth.isApproved, auth.membershipLevel]);
+    if (!auth.isApproved) return;
+    // 로그인 직후 로그인/계정 화면 청크를 미리 받아 둔다(오프라인 재진입 대비).
+    // 첫 차트 요청과 겹치지 않도록 화면이 자리 잡은 뒤로 미룬다.
+    const timer = window.setTimeout(() => { void import('@/pages/account'); }, 4_000);
+    return () => window.clearTimeout(timer);
+  }, [auth.isApproved]);
   useEffect(() => {
-    if (auth.isApproved && auth.can('canAccessPaperTrading')) {
-      void loadPaperTradingPage();
-    }
-  }, [auth.isApproved, auth.membershipLevel]);
+    if (!auth.isApproved) return;
+    // 환경설정 버튼 반응 개선: 팝업 청크를 화면이 자리 잡은 뒤 미리 받아 둔다.
+    // (처음 누를 때 청크를 내려받느라 늦게 뜨던 문제. 서로 겹치지 않게 시차를 둔다.)
+    const timers = [
+      window.setTimeout(() => { void import('@/components/settings-modal'); }, 1_200),
+      window.setTimeout(() => { void import('@/components/auto-trade-modal'); }, 2_200),
+      window.setTimeout(() => { void import('@/components/account-link-modal'); }, 3_200),
+    ];
+    return () => timers.forEach((timerId) => window.clearTimeout(timerId));
+  }, [auth.isApproved]);
   if (auth.loading) return <PageFallback />;
-  if (auth.bootstrapError) return <Suspense fallback={<PageFallback />}><AccountPage /></Suspense>;
+  // 권한 확인 지연/실패는 계정 화면으로 보내지 않고 이 자리에서 재시도한다.
+  if (auth.configured && auth.user && (auth.bootstrapError || !auth.profile)) {
+    return <AuthBootstrapRetryScreen />;
+  }
   if (!auth.configured || !auth.isApproved) return <Suspense fallback={<PageFallback />}><AccountPage /></Suspense>;
   return <><AutoBackupSync /><ApprovedRouter /></>;
 }
 
 function App() {
-  return <AppErrorBoundary><QueryClientProvider client={queryClient}><AuthProvider><DirectAiChartDataPrewarm /><SettingsProvider><AssetModeProvider><AnalysisSelectionProvider><TooltipProvider><WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}><AppShell><RouteErrorBoundary><RootRouter /></RouteErrorBoundary></AppShell></WouterRouter><Toaster /></TooltipProvider></AnalysisSelectionProvider></AssetModeProvider></SettingsProvider></AuthProvider></QueryClientProvider></AppErrorBoundary>;
+  return (
+    <AppErrorBoundary>
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <SettingsProvider>
+            <TooltipProvider>
+              <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}>
+                <AppShell>
+                  <RouteErrorBoundary>
+                    <RootRouter />
+                  </RouteErrorBoundary>
+                </AppShell>
+              </WouterRouter>
+              <Toaster />
+            </TooltipProvider>
+          </SettingsProvider>
+        </AuthProvider>
+      </QueryClientProvider>
+    </AppErrorBoundary>
+  );
 }
 
 export default App;

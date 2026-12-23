@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { getCandles, getIndexQuote, getQuote, resetYahooRequestGateForTests } from './yahoo';
+import { getIndexQuote, getQuote, getQuotesBatch } from './yahoo';
+import * as yahoo from './yahoo';
 
 const originalFetch = globalThis.fetch;
 const originalNow = Date.now;
@@ -53,7 +54,6 @@ function chartResult(options: {
 test.afterEach(() => {
   globalThis.fetch = originalFetch;
   Date.now = originalNow;
-  resetYahooRequestGateForTests();
 });
 
 test('preserves Yahoo regularMarketTime instead of request wall clock', async () => {
@@ -180,167 +180,42 @@ test('falls back to meta.previousClose only when the series has no prior bar', a
   assert.equal(index.changeAmount, 50);
 });
 
-test('retries HTTP 429 briefly so one rate-limited symbol does not fail the whole scanner page', async () => {
-  Date.now = () => Date.parse('2026-09-10T10:00:00.000Z');
-  let calls = 0;
-  globalThis.fetch = async () => {
-    calls += 1;
-    if (calls <= 2) return new Response('Too Many Requests', { status: 429 });
-    return response(chartResult({ regularMarketTime: Math.floor(Date.parse('2026-09-10T09:59:00.000Z') / 1000) }));
-  };
-
-  try {
-    const quote = await getQuote('AAPL');
-    assert.equal(calls, 3);
-    assert.equal(updatedAtOf(quote), '2026-09-10T09:59:00.000Z');
-  } finally {
-    globalThis.fetch = originalFetch;
-    Date.now = originalNow;
-  }
-});
-
-test('still fails closed when HTTP 429 persists beyond the retry budget', async () => {
-  Date.now = () => Date.parse('2026-09-10T10:00:00.000Z');
-  let calls = 0;
-  globalThis.fetch = async () => { calls += 1; return new Response('Too Many Requests', { status: 429 }); };
-
-  try {
-    await assert.rejects(getQuote('AAPL'), /YAHOO_CHART_HTTP_429|YAHOO_CHART_BUDGET_EXCEEDED|YAHOO_RATE_LIMIT_COOLDOWN/);
-    assert.ok(calls >= 3, `expected at least 3 attempts, got ${calls}`);
-  } finally {
-    globalThis.fetch = originalFetch;
-    Date.now = originalNow;
-  }
-});
-
-test('opens the 429 breaker and sends no requests while cooling down', async () => {
-  Date.now = () => Date.parse('2026-09-10T10:00:00.000Z');
-  let calls = 0;
-  globalThis.fetch = async () => { calls += 1; return new Response('Too Many Requests', { status: 429 }); };
-
-  await assert.rejects(getQuote('AAPL'), /YAHOO_CHART_HTTP_429|YAHOO_RATE_LIMIT_COOLDOWN/);
-  const afterFirst = calls;
-  assert.ok(afterFirst >= 4, `expected breaker to open after retries, got ${afterFirst} calls`);
-  await assert.rejects(getQuote('AAPL'), /YAHOO_RATE_LIMIT_COOLDOWN/);
-  assert.equal(calls, afterFirst, 'cooldown must not send further Yahoo requests');
-});
-
-test('reuses scanner chart responses within the cache TTL across lanes', async () => {
-  Date.now = () => Date.parse('2026-09-10T10:00:00.000Z');
-  let calls = 0;
-  globalThis.fetch = async () => {
-    calls += 1;
-    return response(chartResult({ regularMarketTime: Math.floor(Date.parse('2026-09-10T09:59:00.000Z') / 1000) }));
-  };
-
-  await getQuote('AAPL', { purpose: 'scanner' });
-  await getQuote('AAPL', { purpose: 'scanner' });
-  assert.equal(calls, 1, 'second scanner quote must come from cache');
-  await getQuote('AAPL');
-  assert.equal(calls, 2, 'non-scanner callers stay uncached');
-});
-
-test('scanner quote shares the in-flight 15m chart request with candles and derives change from meta', async () => {
-  Date.now = () => Date.parse('2026-09-10T10:00:00.000Z');
+test('Yahoo 배치 시세: crumb 세션으로 다종목을 1요청에 받고 가격/등락을 채운다', async () => {
   const urls: string[] = [];
-  globalThis.fetch = async (input: RequestInfo | URL) => {
-    urls.push(String(input));
-    return response({
-      chart: { result: [{
-        meta: {
-          currency: 'USD', symbol: 'AAPL',
-          regularMarketPrice: 337.76,
-          previousClose: 328.73,
-          regularMarketVolume: 146212118,
-          regularMarketTime: Math.floor(Date.parse('2026-09-10T09:59:00.000Z') / 1000),
-          gmtoffset: -18000,
-        },
-        timestamp: [Math.floor(Date.parse('2026-09-10T09:30:00.000Z') / 1000)],
-        indicators: { quote: [{ open: [330.1], high: [338.6], low: [326.33], close: [337.76], volume: [1200000] }] },
-      }] },
-    });
-  };
-  const [candles, quote] = await Promise.all([
-    getCandles('AAPL', '15m', { purpose: 'scanner' }),
-    getQuote('AAPL', { purpose: 'scanner' }) as Promise<{ price: number; previousClose: number; changePercent: number; volume: number }>,
-  ]);
-  assert.equal(candles.length, 1);
-  assert.equal(urls.length, 1, '15m candles and scanner quote share one network request');
-  assert.ok(urls[0].includes('interval=15m'));
-  assert.equal(quote.price, 337.76);
-  assert.equal(quote.previousClose, 328.73);
-  assert.ok(Math.abs(quote.changePercent - 2.7469) < 0.01);
-  assert.equal(quote.volume, 146212118);
-});
-
-test('scanner quote falls back to the daily quote chart when 15m meta lacks previous close', async () => {
-  Date.now = () => Date.parse('2026-09-10T10:00:00.000Z');
-  const urls: string[] = [];
-  globalThis.fetch = async (input: RequestInfo | URL) => {
-    urls.push(String(input));
-    if (String(input).includes('interval=15m')) {
-      return response({ chart: { result: [{
-        meta: { currency: 'USD', symbol: 'AAPL', regularMarketPrice: 337.76, regularMarketTime: Math.floor(Date.parse('2026-09-10T09:59:00.000Z') / 1000) },
-        timestamp: [Math.floor(Date.parse('2026-09-10T09:30:00.000Z') / 1000)],
-        indicators: { quote: [{ open: [330], high: [338], low: [326], close: [337.76], volume: [1000] }] },
-      }] } });
+  let quoteUrl = '';
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    urls.push(url);
+    if (url.startsWith('https://fc.yahoo.com')) {
+      return new Response('', { status: 404, headers: { 'set-cookie': 'A1=abc; Path=/', 'content-type': 'text/html' } });
     }
-    return response(chartResult({ regularMarketTime: Math.floor(Date.parse('2026-09-10T09:59:00.000Z') / 1000) }));
-  };
-  const quote = await getQuote('AAPL', { purpose: 'scanner' }) as { price?: number; previousClose?: number };
-  assert.equal(urls.length, 2, 'falls back to the 1mo/1d quote chart');
-  assert.ok(urls[1].includes('interval=1d'));
-  assert.equal(quote.previousClose, 249);
-});
-
-test('scanner chart retries once when both hedged hosts exceed the network budget', async () => {
-  Date.now = () => Date.parse('2026-09-10T10:00:00.000Z');
-  let calls = 0;
-  globalThis.fetch = async (_input: RequestInfo | URL, init?: RequestInit) => {
-    calls += 1;
-    if (calls <= 2) {
-      return await new Promise<Response>((_resolve, reject) => {
-        const signal = init?.signal;
-        const fail = () => reject(signal?.reason ?? new Error('ABORTED'));
-        if (signal?.aborted) { fail(); return; }
-        signal?.addEventListener('abort', fail, { once: true });
+    if (url.includes('/v1/test/getcrumb')) {
+      return new Response('crumb123', { status: 200, headers: { 'content-type': 'text/plain' } });
+    }
+    if (url.includes('/v7/finance/quote')) {
+      quoteUrl = url;
+      return response({
+        quoteResponse: {
+          result: [
+            { symbol: 'AAPL', regularMarketPrice: 332.67, regularMarketPreviousClose: 338.65, regularMarketChange: -5.98, regularMarketChangePercent: -1.77, regularMarketVolume: 46435656, regularMarketOpen: 339.7, regularMarketDayHigh: 340.4, regularMarketDayLow: 331.2, regularMarketTime: 1797282001 },
+            { symbol: 'MSFT', regularMarketPrice: 428.19, regularMarketPreviousClose: 439.9, regularMarketVolume: 1000, regularMarketTime: 1797282001 },
+          ],
+        },
       });
     }
-    return response({
-      chart: { result: [{
-        meta: {
-          currency: 'USD', symbol: 'AAPL',
-          regularMarketPrice: 337.76,
-          previousClose: 328.73,
-          regularMarketVolume: 146212118,
-          regularMarketTime: Math.floor(Date.parse('2026-09-10T09:59:00.000Z') / 1000),
-          gmtoffset: -18000,
-        },
-        timestamp: [Math.floor(Date.parse('2026-09-10T09:30:00.000Z') / 1000)],
-        indicators: { quote: [{ open: [330.1], high: [338.6], low: [326.33], close: [337.76], volume: [1200000] }] },
-      }] },
-    });
-  };
-  const quote = await getQuote('AAPL', { purpose: 'scanner' }) as { price?: number; previousClose?: number };
-  assert.ok(calls >= 3, `expected a second attempt after the budget expired, got ${calls} calls`);
-  assert.equal(quote.price, 337.76);
-  assert.equal(quote.previousClose, 328.73);
-});
-
-test('maps KR ETF·ETN product market to Yahoo .KS in scanner mode (069500·102110 고착)', async () => {
-  Date.now = () => Date.parse('2026-09-10T10:00:00.000Z');
-  const urls: string[] = [];
-  globalThis.fetch = async (input: unknown) => {
-    urls.push(String(input));
-    return response(chartResult({ regularMarketTime: Math.floor(Date.parse('2026-09-10T09:59:00.000Z') / 1000) }));
+    throw new Error(`UNEXPECTED_URL:${url}`);
   };
 
-  try {
-    await getCandles({ ticker: '069500', name: 'KODEX 200' } as never, '15m', { exchange: 'ETF·ETN', purpose: 'scanner' });
-    assert.ok(urls.length > 0, 'yahoo chart was requested');
-    assert.ok(urls.every((url) => url.includes('/069500.KS?')), `expected .KS requests, got ${urls.join(',')}`);
-  } finally {
-    globalThis.fetch = originalFetch;
-    Date.now = originalNow;
-  }
+  const quotes = await yahoo.getQuotesBatch([
+    { ticker: 'AAPL', name: 'Apple', market: 'US', currency: 'USD' } as any,
+    { ticker: 'MSFT', name: 'Microsoft', market: 'US', currency: 'USD' } as any,
+  ]);
+  assert.match(quoteUrl, /crumb=crumb123/);
+  assert.match(quoteUrl, /symbols=AAPL%2CMSFT/);
+  assert.equal(quotes.get('AAPL')?.price, 332.67);
+  assert.equal(quotes.get('AAPL')?.name, 'Apple');
+  assert.equal(quotes.get('AAPL')?.changePercent, -1.77);
+  assert.equal(quotes.get('AAPL')?.volume, 46435656);
+  assert.equal(quotes.get('MSFT')?.price, 428.19);
+  assert.ok(quotes.get('MSFT')?.changeAmount !== undefined);
 });

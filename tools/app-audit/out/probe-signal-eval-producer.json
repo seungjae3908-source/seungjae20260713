@@ -1,0 +1,104 @@
+{
+  "probe": "P3-SIGNAL-EVAL-SAMPLE-PRODUCER",
+  "generatedAtIso": "2026-12-02T15:25:42.743Z",
+  "readOnly": true,
+  "writesPerformed": 0,
+  "sources": {
+    "scannerOutput": {
+      "path": "/root/futures_scan_latest.json",
+      "exists": true,
+      "scannedAt": "2026-12-02T15:23:57.495Z",
+      "scannedCount": 46,
+      "candidates": 0
+    },
+    "currentBridgeOutput": {
+      "path": "/root/seungjae20260713/api-server/candidates.json",
+      "exists": true,
+      "status": "NO_SIGNAL",
+      "signals": 0
+    }
+  },
+  "beforeFixCurrentBridge": {
+    "summary": {
+      "natural": 0,
+      "evaluable": 0,
+      "missing": 0,
+      "missingReasons": {}
+    },
+    "rows": []
+  },
+  "afterFixScannerEvidence": {
+    "summary": {
+      "natural": 0,
+      "evaluable": 0,
+      "missing": 0,
+      "missingReasons": {}
+    },
+    "rows": []
+  },
+  "history": {
+    "path": "/root/signals_history.jsonl",
+    "cycles": 1287,
+    "uniqueCandidates": 421,
+    "beforeFixBridgeView": {
+      "natural": 421,
+      "evaluable": 0,
+      "missing": 421,
+      "missingReasons": {
+        "TARGET1_MISSING": 493,
+        "DATA_TIMESTAMP_INVALID": 493
+      }
+    },
+    "afterFixScannerEvidence": {
+      "natural": 421,
+      "evaluable": 349,
+      "missing": 72,
+      "missingReasons": {
+        "TARGET1_MISSING": 72,
+        "DATA_TIMESTAMP_INVALID": 72
+      }
+    },
+    "sampleRows": [
+      {
+        "symbol": "MEMEUSDT",
+        "side": "LONG",
+        "entryPrice": 0.0006539,
+        "stopLoss": 0.000615,
+        "target1": 0.000713,
+        "dataTimestamp": "2026-12-02T14:45:00.000Z",
+        "missing": [],
+        "evaluable": true
+      },
+      {
+        "symbol": "VANAUSDT",
+        "side": "LONG",
+        "entryPrice": 0.6846,
+        "stopLoss": 0.669121,
+        "target1": 0.707808,
+        "dataTimestamp": "2026-12-02T14:45:00.000Z",
+        "missing": [],
+        "evaluable": true
+      },
+      {
+        "symbol": "EVAAUSDT",
+        "side": "LONG",
+        "entryPrice": 16.6258,
+        "stopLoss": 15.628252,
+        "target1": 18.122122,
+        "dataTimestamp": "2026-12-02T14:45:00.000Z",
+        "missing": [],
+        "evaluable": true
+      }
+    ]
+  },
+  "bridgePayloadPreview": {
+    "status": "NO_SIGNAL",
+    "scanAt": "2026-12-02T15:23:57.495Z",
+    "signals": 0
+  },
+  "notes": [
+    "브리지 프로세스(bridge-sync, PM2 online)는 수정 전 코드로 실행 중이다. 파일 수정은 다음 자연 재시작부터 적용되며, 이번 라운드에서는 PM2 재시작을 하지 않았다.",
+    "스캐너 피드(latest_scanner_signals.json)는 보호 대상 실시간 검색기(/root/watch_*_signals.mjs)가 생산하므로 이번 라운드에서 변경하지 않았다. 해당 피드는 여전히 손절가·목표가를 담지 않는다(MISSING 유지)."
+  ],
+  "executionAuthority": "NONE"
+}

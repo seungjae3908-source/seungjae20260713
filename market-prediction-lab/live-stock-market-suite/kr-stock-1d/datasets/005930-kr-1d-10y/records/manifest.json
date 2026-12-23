@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "createdAt": 1797979206823,
+  "metadata": {
+    "market": "KR_STOCK",
+    "symbol": "005930",
+    "timeframe": "1d",
+    "lookback": 200,
+    "horizon": 5,
+    "stride": 2
+  },
+  "splitReport": {
+    "total": 1120,
+    "train": 784,
+    "validation": 166,
+    "test": 166,
+    "purgedBetweenTrainValidation": 2,
+    "purgedBetweenValidationTest": 2,
+    "trainLastFutureTimestamp": 1710460800000,
+    "validationFirstAnchorTimestamp": 1710720000000,
+    "validationLastFutureTimestamp": 1754352000000,
+    "testFirstAnchorTimestamp": 1754438400000
+  },
+  "outputs": {
+    "train": {
+      "path": "/root/seungjae20260713/market-prediction-lab/live-stock-market-suite/kr-stock-1d/datasets/005930-kr-1d-10y/records/train.jsonl",
+      "count": 784,
+      "sha256": "4aacb32e36e8aefd6605b25f5310413bb820486f4d0915736742d5635312f5a7",
+      "byteLength": 1152328
+    },
+    "validation": {
+      "path": "/root/seungjae20260713/market-prediction-lab/live-stock-market-suite/kr-stock-1d/datasets/005930-kr-1d-10y/records/validation.jsonl",
+      "count": 166,
+      "sha256": "64b149076b3a95a7334539ede41c5423359bfc38ef0828f0f6f32c3b9bb0751c",
+      "byteLength": 243836
+    },
+    "test": {
+      "path": "/root/seungjae20260713/market-prediction-lab/live-stock-market-suite/kr-stock-1d/datasets/005930-kr-1d-10y/records/test.jsonl",
+      "count": 166,
+      "sha256": "9ed501383f83689927332b770a1c6308ee1f999a89e630895865a896173c721e",
+      "byteLength": 244055
+    }
+  }
+}

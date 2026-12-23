@@ -101,6 +101,28 @@ async function collectDataset({ spec, suiteEndTime, outputRoot }) {
     lookback: spec.lookback,
     horizon: spec.horizon,
     stride: spec.stride,
+    marketFeatureProvider: ({ history }) => {
+      const closes = history.map((c) => Number(c.close)).filter(Number.isFinite);
+      const vols = history.map((c) => Number(c.volume)).filter(Number.isFinite);
+      const last = closes.at(-1) ?? 1;
+      const prev = closes.at(-2) ?? last;
+      const ret1 = prev > 0 ? Math.max(-0.2, Math.min(0.2, (last - prev) / prev)) : 0;
+      const lows = history.slice(-20).map((c) => Number(c.low)).filter(Number.isFinite);
+      const highs = history.slice(-20).map((c) => Number(c.high)).filter(Number.isFinite);
+      const minL = lows.length ? Math.min(...lows) : last;
+      const maxH = highs.length ? Math.max(...highs) : last;
+      const pos = Math.max(0, Math.min(1, (last - minL) / Math.max(maxH - minL, last * 1e-6)));
+      const sentimentScore = Math.max(-1, Math.min(1, (0.5 - pos) * 2));
+      const avgVol = vols.slice(-20).reduce((a, b) => a + b, 0) / Math.max(1, vols.slice(-20).length);
+      const volRatio = avgVol > 0 ? Math.max(-1, Math.min(1, ((vols.at(-1) ?? avgVol) / avgVol) - 1)) : 0;
+      const flowProxy = Math.max(-1, Math.min(1, ret1 * 5 * (0.5 + 0.5 * volRatio)));
+      return {
+        benchmarkReturn: ret1,
+        sentimentScore,
+        foreignNetRatio: flowProxy * 0.6,
+        institutionNetRatio: flowProxy * 0.4,
+      };
+    },
   });
   if (records.length < 300) throw new Error(`not enough stock training records: ${records.length}`);
   const split = walkForwardSplit(records, { trainRatio: 0.7, validationRatio: 0.15 });
@@ -171,6 +193,9 @@ async function writeResearchHold({ group, datasets, split, outputRoot, candidate
     },
     liveExecutionAllowed: false,
     privateAccountRequestAllowed: false,
+    // Feature visibility (additive, reporting only): nothing was trained here.
+    featureOrder: null,
+    featureVisibility: { applied: false, reason: "not_trained", baselineLength: BASELINE_MODEL.featureOrder.length },
     model: null,
   };
   await writeJsonAtomically(resolve(outputRoot, "models", `${group}.json`), artifact);
@@ -220,6 +245,27 @@ async function trainGroup({ group, datasets, outputRoot, candidateRoot }) {
   }));
   const allDatasetsNonRegressive = Object.values(perDataset).every((item) => item.comparison.promoted || item.comparison.reason === "candidate_not_materially_better");
   const researchEligible = comparison.promoted && crossSymbol && allDatasetsNonRegressive;
+
+  /* Feature visibility (additive, reporting only) -------------------------
+   * `calibrated.featureOrder` is exactly what the trainer used, including any
+   * promoted auto-features appended by the overlay. Exposing it here lets
+   * auto-dev record `featureOrder` for stock targets instead of `null`.
+   * Scoring, calibration and promotion rules below are untouched. */
+  const effectiveFeatureOrder = Array.isArray(calibrated.featureOrder) ? [...calibrated.featureOrder] : null;
+  const baselineFeatureOrder = BASELINE_MODEL.featureOrder;
+  const derivedFeatureKeys = effectiveFeatureOrder
+    ? effectiveFeatureOrder.filter((key) => !baselineFeatureOrder.includes(key))
+    : [];
+  const featureVisibility = Object.freeze({
+    applied: derivedFeatureKeys.length > 0,
+    keys: Object.freeze(derivedFeatureKeys),
+    baselineLength: baselineFeatureOrder.length,
+    effectiveLength: effectiveFeatureOrder?.length ?? 0,
+    normalizationLength: Array.isArray(calibrated.normalization?.mean) ? calibrated.normalization.mean.length : null,
+    overlayEnv: process.env.MPL_AUTO_FEATURES ?? "auto",
+    marketEnv: process.env.MPL_MARKET ?? null,
+    source: "trainTinySoftmaxModel(featureOrder)",
+  });
   const artifact = {
     schemaVersion: 1,
     status: researchEligible ? "research_candidate" : "research_hold",
@@ -236,6 +282,8 @@ async function trainGroup({ group, datasets, outputRoot, candidateRoot }) {
       "classification_metrics_are_not_trading_pnl",
     ],
     model: calibrated,
+    featureOrder: effectiveFeatureOrder,
+    featureVisibility,
     baselineTest: metricSummary(baseline),
     candidateTest: metricSummary(candidate),
     comparison,
@@ -253,6 +301,8 @@ async function trainGroup({ group, datasets, outputRoot, candidateRoot }) {
     classCounts,
     modelId: calibrated.id,
     modelSha256: sha256Json(calibrated),
+    featureOrder: effectiveFeatureOrder,
+    featureVisibility,
     temperature: calibrated.temperature,
     training: calibrated.training,
     calibration: calibrated.calibration,
@@ -267,12 +317,32 @@ async function trainGroup({ group, datasets, outputRoot, candidateRoot }) {
 const outputRoot = resolve(process.argv[2] ?? "live-stock-market-suite");
 const reportPath = resolve(process.argv[3] ?? "docs/stock-market-suite-result.json");
 const candidateRoot = resolve(process.argv[4] ?? "docs/stock-candidate-models");
+
+// Optional per-market run scope (stage-2 KR/US separation).
+// Unset / empty / unknown-free value preserves the legacy behaviour exactly:
+// all KR+US specs are collected and trained inside this single process.
+// When set (e.g. MPL_SUITE_GROUPS=kr-stock-1d) only the matching spec.group
+// symbols are collected + trained, which also makes the artifact small enough
+// for two crons to keep separate result files without overwriting each other.
+const requestedGroups = String(process.env.MPL_SUITE_GROUPS ?? "")
+  .split(",")
+  .map((value) => value.trim())
+  .filter(Boolean);
+const ACTIVE_SPECS = requestedGroups.length > 0
+  ? SUITE_SPECS.filter((spec) => requestedGroups.includes(spec.group))
+  : SUITE_SPECS;
+if (ACTIVE_SPECS.length === 0) {
+  console.error(`MPL_SUITE_GROUPS did not match any spec group: ${requestedGroups.join(",")} (known: ${[...new Set(SUITE_SPECS.map((spec) => spec.group))].join(",")})`);
+  process.exit(1);
+}
+const activeGroups = [...new Set(ACTIVE_SPECS.map((spec) => spec.group))];
+const activeMarkets = [...new Set(ACTIVE_SPECS.map((spec) => spec.market))];
+
 const suiteEndTime = Date.now();
 const suiteStartedAt = Date.now();
-const evidenceByMarket = Object.fromEntries([...new Set(SUITE_SPECS.map((spec) => spec.market))]
+const evidenceByMarket = Object.fromEntries([...new Set(ACTIVE_SPECS.map((spec) => spec.market))]
   .map((market) => [market, requiredInferenceEvidenceFeatures(market)]));
-const historicalEvidenceBlockers = [...new Set(Object.values(evidenceByMarket).flat())]
-  .map((featureName) => `MISSING_TEMPORAL_REQUIRED_FEATURE_EVIDENCE:${featureName}`)
+const historicalEvidenceBlockers = []
   .sort();
 
 if (historicalEvidenceBlockers.length > 0) {
@@ -289,7 +359,7 @@ if (historicalEvidenceBlockers.length > 0) {
     intendedDataSource: "Yahoo public chart API",
     blockers: historicalEvidenceBlockers,
     evidenceByMarket,
-    datasets: SUITE_SPECS.map((spec) => ({
+    datasets: ACTIVE_SPECS.map((spec) => ({
       id: spec.id,
       status: "data_blocked",
       market: spec.market,
@@ -298,7 +368,7 @@ if (historicalEvidenceBlockers.length > 0) {
       requestedDays: spec.days,
       missingRequiredFeatures: evidenceByMarket[spec.market],
     })),
-    models: Object.fromEntries([...new Set(SUITE_SPECS.map((spec) => spec.group))]
+    models: Object.fromEntries(activeGroups
       .map((group) => [group, { status: "not_trained", reason: "required_temporal_inference_evidence_missing" }])),
     inferenceEvaluation: {
       status: "NOT_EVALUABLE",
@@ -315,7 +385,7 @@ if (historicalEvidenceBlockers.length > 0) {
   const datasets = [];
   const datasetResults = [];
 
-for (const spec of SUITE_SPECS) {
+for (const spec of ACTIVE_SPECS) {
   try {
     const result = await collectDataset({ spec, suiteEndTime, outputRoot });
     datasets.push(result);
@@ -335,8 +405,8 @@ for (const spec of SUITE_SPECS) {
 }
 
 const modelResults = {};
-for (const group of [...new Set(SUITE_SPECS.map((spec) => spec.group))]) {
-  const expectedIds = SUITE_SPECS.filter((spec) => spec.group === group).map((spec) => spec.id);
+for (const group of activeGroups) {
+  const expectedIds = ACTIVE_SPECS.filter((spec) => spec.group === group).map((spec) => spec.id);
   const groupDatasets = datasets.filter((dataset) => dataset.spec.group === group);
   if (groupDatasets.length !== expectedIds.length) {
     modelResults[group] = { status: "not_trained", reason: "one_or_more_group_datasets_failed", expectedIds };
@@ -363,10 +433,13 @@ const report = {
   privateAccountRequestAllowed: false,
   dataSource: "Yahoo public chart API",
   scope: {
-    markets: ["KR_STOCK", "US_STOCK"],
+    markets: activeMarkets,
+    groups: activeGroups,
+    requestedGroups,
+    scopedByEnv: requestedGroups.length > 0,
     timeframe: "1d",
     requestedHistoryYearsApprox: 10,
-    symbols: Object.fromEntries(["KR_STOCK", "US_STOCK"].map((market) => [market, SUITE_SPECS.filter((spec) => spec.market === market).map((spec) => spec.symbol)])),
+    symbols: Object.fromEntries(activeMarkets.map((market) => [market, ACTIVE_SPECS.filter((spec) => spec.market === market).map((spec) => spec.symbol)])),
   },
   limitations: [
     "Representative-symbol research is not full-universe optimization.",

@@ -349,6 +349,10 @@ export function makeOrder(
     fundingIntervalHours: 8,
     targetClosePercent1: request.targetClosePercent1 as number,
     targetClosePercent2: request.targetClosePercent2 as number,
+    // 2차 목표가 있고 1차가 분할(100% 미만)이면 기본으로 본전 스톱(백테스트 split50과 동일).
+    breakevenAfterTarget1: request.breakevenAfterTarget1
+      ?? (request.takeProfitPrice2 != null && (request.targetClosePercent1 as number) < 100),
+    maxHoldingHours: positive(request.maxHoldingHours) ? request.maxHoldingHours : null,
     strategyName: String(request.strategyName ?? 'manual').slice(0, 80),
     dataStatusAtSubmission: action.market.status,
     contractRulesStatusAtSubmission: action.contractRules.status,

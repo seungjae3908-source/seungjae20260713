@@ -1,0 +1,167 @@
+{
+  "contract": "ai-dev-loop-round-v1",
+  "round": 58,
+  "atKst": "2026-12-05T03:29:00+09:00",
+  "goal": "세션 파일 존재·권한 확인 + 실행 전 보고 준비(실행 금지)",
+  "sessionCheck": {
+    "READONLY_GATE_STORAGE_STATE": "UNSET",
+    "defaultPath": "/root/.config/qa-readonly-storage-state.json",
+    "defaultPathExists": false,
+    "envPath": null,
+    "modeCheck": "NOT_APPLICABLE",
+    "contentRead": false,
+    "valuesPrinted": false,
+    "validity": "판정 불가(파일 없음)",
+    "conclusion": "세션 미준비 — 로그인 스크립트가 실행되지 않았거나 실패"
+  },
+  "preRunReport": {
+    "status": "대기(승인 요청 아님)",
+    "areas": [
+      {
+        "id": "login",
+        "path": "/login",
+        "check": "로그인 폼·로그인 후 프로필"
+      },
+      {
+        "id": "dashboard",
+        "path": "/",
+        "check": "4시장 요약 카드"
+      },
+      {
+        "id": "market-kr-us",
+        "path": "/market-overview",
+        "check": "국내/해외 지수·시황"
+      },
+      {
+        "id": "market-crypto",
+        "path": "/crypto",
+        "check": "현물/선물 시세·스냅샷"
+      },
+      {
+        "id": "research-center",
+        "path": "/research-center",
+        "check": "최신 결과·실패·다음 연구"
+      },
+      {
+        "id": "signal-scanner",
+        "path": "/scanner",
+        "check": "신호 목록·빈/오류 구분"
+      },
+      {
+        "id": "backtester",
+        "path": "/backtests",
+        "check": "실행 이력·결과"
+      },
+      {
+        "id": "paper-trading",
+        "path": "/paper-trading",
+        "check": "잔고·계획 조회"
+      },
+      {
+        "id": "journal",
+        "path": "/journal",
+        "check": "목록·상세·빈/오류"
+      },
+      {
+        "id": "account-connections",
+        "path": "/account",
+        "check": "연결 상태 조회"
+      },
+      {
+        "id": "member",
+        "path": "/account",
+        "check": "프로필·권한"
+      }
+    ],
+    "readOnlyPolicy": {
+      "allowed": [
+        "GET",
+        "HEAD",
+        "OPTIONS"
+      ],
+      "blocked": [
+        "POST",
+        "PUT",
+        "PATCH",
+        "DELETE"
+      ],
+      "enforcement": "context.route abort + 목록 기록"
+    },
+    "sideEffectReview": [
+      "각 경로 첫 진입 시 앱이 자동 호출하는 API 목록을 네트워크 로그로 확인(GET만 허용)",
+      "인증 토큰 갱신(refresh)이 POST 라면 차단되어 세션이 끊길 수 있음 → 발생 시 FAIL 아닌 BLOCKED_SESSION_REFRESH 로 분류",
+      "스캔/백테스트 화면은 '실행' 버튼을 누르지 않음(조회만)",
+      "거래소 연결 화면은 키 등록/검증 요청을 생성하지 않음"
+    ],
+    "passCriteria": [
+      "로그인 상태 유지 + 화면 렌더링 확인",
+      "핵심 데이터 텍스트 확인",
+      "로딩 무한 반복 없음(25s 상한)",
+      "빈 상태와 오류 상태 구분",
+      "pageerror 0",
+      "예상 밖 HTTP 오류 0",
+      "쓰기 요청 0(차단 기록만)"
+    ],
+    "notPass": [
+      "로그인 성공만",
+      "API 200만",
+      "스켈레톤만 표시"
+    ],
+    "etaMinutes": "3~5",
+    "abortRules": [
+      "non-GET 요청이 2건 이상 관찰되면 즉시 중단",
+      "인증 오류(401) 반복 시 중단하고 BLOCKED",
+      "서버 5xx 발생 시 중단",
+      "예상 밖 페이지 이동(주문/설정 저장) 감지 시 즉시 중단"
+    ]
+  },
+  "blockers": [
+    "4173 Vite E2E 서버 미기동(000) — 로그인 스크립트 전에 기동 필요",
+    "로그인 스크립트는 @playwright/test 경로 + 아이디(text) 셀렉터로 수정 필요(라운드57 지적)"
+  ],
+  "protected": {
+    "head": "1c91242316",
+    "branch": "agent/research-ui-markets-20261202",
+    "crontabLines": 42,
+    "crontabSha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+    "disabledResearchTimers": 9,
+    "pm2": "26/26 online",
+    "healthz": 200,
+    "apiHealth": 200,
+    "btcGridPid": 4022323,
+    "scannerSha256": "e2194b3f82394c10a0d7b239e48b8c82a19b0b1e0b8636c083b7dbc6ba66b873",
+    "protectedManifest": {
+      "entries": 40,
+      "headMatch": 40,
+      "worktreeMatch": 39
+    },
+    "runResearchLoop": "선행 미커밋 유지",
+    "safety": {
+      "executionAuthority": "NONE",
+      "liveTrading": false,
+      "paidFallback": false,
+      "autoTrading": false,
+      "realOrderEnabled": false,
+      "privateTradingApiAllowed": false
+    }
+  },
+  "queue": {
+    "counts": {
+      "total": 82,
+      "open": 11,
+      "done": 63,
+      "blocked": 8
+    },
+    "sha256": "c1f5efd3a17c7907c688ed2e3777558db27654a93aa83926fe0454a74d4e32a7",
+    "approvalPending": 11,
+    "blocked": 8,
+    "orphan": 141,
+    "unchanged": true
+  },
+  "execution": {
+    "e2eRan": false,
+    "codeChanged": false,
+    "queueChanged": false
+  },
+  "verdict": "대기 — 세션 파일 없음. 보호·큐·코드 변경 0. 승인 전 E2E 미실행."
+}

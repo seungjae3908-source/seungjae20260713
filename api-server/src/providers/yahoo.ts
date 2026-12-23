@@ -15,9 +15,6 @@ type YahooChartResult = {
     currency?: string;
     regularMarketPrice?: number;
     regularMarketTime?: number;
-    regularMarketVolume?: number;
-    regularMarketDayHigh?: number;
-    regularMarketDayLow?: number;
     previousClose?: number;
     regularMarketPreviousClose?: number;
     /** Close before the requested range starts (about a month ago for 1mo). Never a daily previous close. */
@@ -43,16 +40,9 @@ export interface YahooIndexQuote {
 // public chart attempt below that budget, including the delayed hedge. The
 // deadline also terminates non-cooperative transports; abort alone is not enough.
 const YAHOO_CHART_BUDGET_MS = 2_800;
-// 공개 스캐너는 페이지 예산 45초·아이템 타임아웃 15초를 쓴다. 전역 게이트에서 대기한
-// 시간은 아래에서 예산에 포함하지 않고, 실제 네트워크 요청이 시작된 뒤 6초를 허용한다.
-// (대기 시간을 포함하면 페이지 후미 종목이 404/정상 응답 전에 YAHOO_CHART_BUDGET_EXCEEDED 로
-// 실패해 US_MID_LONG_1D 페이지 전체가 SEARCH_FAILURE 가 된다 — 2026-12-22 AEG·ARR-C·BST·BW-A 실측)
-// 예산 초과는 일시적 연결 지연일 수 있으므로 공개 스캐너에 한해 한 번 더 시도한다.
-const YAHOO_SCANNER_CHART_BUDGET_MS = 6_000;
-const YAHOO_SCANNER_CHART_ATTEMPTS = 2;
-const YAHOO_SCANNER_RETRY_DELAY_MS = 150;
-// 정상 응답은 0.3~0.6초면 온다. 180ms 면 query2 까지 거의 모든 요청에서 중복 발송되어
-// Yahoo 요청량이 2배가 되고 엣지 429(IP 차단)를 유발한다(2026-12-21 실측). 느린 응답·장애 때만 대체 호스트를 붙인다.
+// 정상 응답은 0.3~0.6초면 온다. 180ms 로 너무 일찍 두 번째 호스트에 보내면 모든 호출이
+// 2배가 되어 동시 상한을 잡아먹고, 오히려 큐 대기로 예산(2.8초)을 넘겼다.
+// 느린 응답·장애 때만 대체 호스트를 붙인다.
 const YAHOO_HEDGE_DELAY_MS = 900;
 
 export interface YahooChartRequestOptions {
@@ -107,11 +97,7 @@ function yahooSymbol(ticker: string, options: YahooChartRequestOptions = {}) {
   if (isKrTicker(clean)) {
     const exchange = String(options.exchange ?? '').toUpperCase();
     if (/KOSDAQ|코스닥/u.test(exchange)) return `${clean}.KQ`;
-    // KRX 파인더의 ETF·ETN 상품은 exchange가 'ETF·ETN'으로 온다(유가증권시장 상장).
-    // 2026-12-21 공개 사이클에서 069500(KODEX 200)·102110(TIGER 200)이 매핑 거부로
-    // KR 3레인 전체가 cursor 80에 고착됐다. ETF·ETN도 .KS로 조회한다.
-    const krEtfProduct = /^(?:ETF|ETF[·.]ETN|ETN)$/u.test(exchange);
-    if (options.purpose === 'scanner' && !krEtfProduct && !/^(?:KOSPI|코스피|유가증권)$/u.test(exchange)) {
+    if (options.purpose === 'scanner' && !/^(?:KOSPI|코스피|유가증권)$/u.test(exchange)) {
       throw new Error('YAHOO_PROVIDER_KR_EXCHANGE_MAPPING_UNAVAILABLE');
     }
     return `${clean}.KS`;
@@ -121,221 +107,245 @@ function yahooSymbol(ticker: string, options: YahooChartRequestOptions = {}) {
   return clean;
 }
 
-const YAHOO_RATE_LIMIT_RETRIES = 3;
-// 2026-12-21 18:20/18:25 KST 공개 사이클에서 KR_SWING_60M(6건)·US_SWING_60M(7건)이
-// 짧은 350/700ms 재시도로도 429를 피하지 못해 페이지 전체가 SEARCH_FAILURE가 됐다.
-// 개별 chart 조회 예산(YAHOO_CHART_BUDGET_MS=2800ms) 안에서 429를 3회까지 재시도한다
-// (200+500+1000=1.7초, Retry-After는 최대 1.5초까지만 존중). 지속 429는 예산 초과로 실패한다.
-const YAHOO_RATE_LIMIT_BACKOFF_MS: readonly number[] = [200, 500, 1000];
-const YAHOO_RATE_LIMIT_AFTER_MAX_MS = 1500;
-
-// 2026-12-21 19:30 KST: 공개 스캐너가 5분마다 KR/US 6레인 × 20종목 × (캔들 1~2 + 시세 1)
-// 최대 ~280건을 버스트로 보내 Yahoo 엣지가 이 서버 IP 에 지속 HTTP 429
-// (Edge: Too Many Requests)를 반환했다. 429 재시도가 트래픽을 증폭시켜 몇 시간 동안
-// KR/US 레인이 SEARCH_FAILURE 로 멈췄다. 전역 요청 페이싱 + 서킷브레이커 + scanner 캐시로
-// 요청량을 줄이고 차단 중에는 요청을 보내지 않는다.
-function envInt(name: string, fallback: number, minimum = 0): number {
-  const value = Number(process.env[name]);
-  if (!Number.isFinite(value)) return fallback;
-  return Math.max(minimum, Math.trunc(value));
-}
-const YAHOO_MAX_CONCURRENT = envInt('YAHOO_MAX_CONCURRENT', 2, 1);
-const YAHOO_MIN_REQUEST_INTERVAL_MS = envInt('YAHOO_MIN_REQUEST_INTERVAL_MS', 300, 0);
-const YAHOO_429_BREAKER_COUNT = envInt('YAHOO_429_BREAKER_COUNT', 4, 1);
-const YAHOO_429_BREAKER_WINDOW_MS = envInt('YAHOO_429_BREAKER_WINDOW_MS', 10_000, 1_000);
-const YAHOO_429_COOLDOWN_MS = envInt('YAHOO_429_COOLDOWN_MS', 30_000, 0);
-const YAHOO_SCANNER_CACHE_TTL_MS = envInt('YAHOO_SCANNER_CACHE_TTL_MS', 60_000, 0);
-
-type YahooWaiter = {
-  resolve: () => void;
-  reject: (reason: unknown) => void;
-  signal?: AbortSignal;
-  onAbort?: () => void;
-};
-
-let yahooActiveRequests = 0;
-let yahooIntervalBlocked = false;
-let yahooIntervalTimer: ReturnType<typeof setTimeout> | undefined;
-const yahooWaiters: YahooWaiter[] = [];
-const yahooRecent429: number[] = [];
+// Yahoo 공개 차트 API 는 같은 IP 에서 동시에 몰리면 일부 요청을 429/빈 응답으로 거절한다.
+// 스캐너는 6종목 × (원천 캔들 + 맥락 캔들 + 시세)를 한꺼번에 보내므로, 동시 HTTP 수를
+// 제한해 순서대로 보낸다. 대기 중 호출자 signal 이 끊기면 큐에서 즉시 빠진다.
+// 실측: 10종목 동시 시세 845ms·10종목 동시 15m 캔들 450ms. 8이면 스캔 6종목(캔들+시세
+// 12요청)이 2파로 끝나 2.8초 차트 예산 안에 들어온다. 4로 묶으면 대기가 길어져 오히려
+// QUOTE_UNAVAILABLE 가 늘었다.
+const YAHOO_MAX_CONCURRENT = 8;
+// 슬롯은 임대(lease)로 관리한다. fetch 가 abort 신호에도 정리되지 않는 경우가 있어
+// (실측: active 8 고정·servedTotal 정지) 임대 만료 시간이 지난 슬롯은 강제 회수한다.
+const YAHOO_SLOT_LEASE_MAX_MS = 3_500;
+// 429 회로차단: Yahoo 가 IP 단위로 거절하기 시작하면(실측 2026-12-18 전 지수·시세 429)
+// 요청을 계속 보내도 대기만 길어지고 큐가 막힌다. 429 를 보면 잠시 Yahoo 를 건너뛰어
+// 호출자가 CNBC·네이버 등 대체 공급자로 즉시 넘어가게 한다. 성공하면 즉시 해제한다.
+const YAHOO_COOLDOWN_BASE_MS = Math.max(0, Number(process.env.YAHOO_COOLDOWN_BASE_MS || 20_000));
+const YAHOO_COOLDOWN_MAX_MS = Math.max(
+  YAHOO_COOLDOWN_BASE_MS,
+  Number(process.env.YAHOO_COOLDOWN_MAX_MS || 300_000),
+);
 let yahooCooldownUntil = 0;
-const yahooScannerChartCache = new Map<string, { result: YahooChartResult; expiresAt: number }>();
-const yahooScannerChartInFlight = new Map<string, Promise<YahooChartResult>>();
+let yahooCooldownStep = 0;
+let yahooRateLimitTotal = 0;
 
-function cleanupYahooWaiter(waiter: YahooWaiter): void {
-  if (waiter.signal && waiter.onAbort) waiter.signal.removeEventListener('abort', waiter.onAbort);
+function yahooInCooldown(now = Date.now()): boolean {
+  return now < yahooCooldownUntil;
 }
 
-function yahooCooldownActive(): boolean {
-  return Date.now() < yahooCooldownUntil;
+function noteYahooRateLimit(now = Date.now()): void {
+  yahooCooldownStep = Math.min(yahooCooldownStep + 1, 5);
+  const waitMs = Math.min(
+    YAHOO_COOLDOWN_MAX_MS,
+    YAHOO_COOLDOWN_BASE_MS * 2 ** (yahooCooldownStep - 1),
+  );
+  yahooCooldownUntil = Math.max(yahooCooldownUntil, now + waitMs);
+  yahooRateLimitTotal += 1;
 }
 
-function yahooRecentlyRateLimited(withinMs = 5_000): boolean {
-  if (yahooCooldownActive()) return true;
-  const now = Date.now();
-  return yahooRecent429.some((at) => now - at <= withinMs);
-}
-
-function noteYahoo429(): void {
-  const now = Date.now();
-  yahooRecent429.push(now);
-  while (yahooRecent429.length > 0 && now - yahooRecent429[0] > YAHOO_429_BREAKER_WINDOW_MS) yahooRecent429.shift();
-  if (yahooRecent429.length >= YAHOO_429_BREAKER_COUNT && YAHOO_429_COOLDOWN_MS > 0) {
-    yahooCooldownUntil = Math.max(yahooCooldownUntil, now + YAHOO_429_COOLDOWN_MS);
-    yahooRecent429.length = 0;
-    console.warn(`[YAHOO_429_BREAKER] open cooldownMs=${YAHOO_429_COOLDOWN_MS}`);
-  }
-}
-
-function pumpYahooWaiters(): void {
-  while (!yahooIntervalBlocked && yahooWaiters.length > 0 && yahooActiveRequests < YAHOO_MAX_CONCURRENT) {
-    if (yahooCooldownActive()) {
-      // 쿨다운 중에는 대기자 전부를 즉시 실패시켜 Yahoo 로 추가 요청을 보내지 않는다.
-      for (const pending of yahooWaiters.splice(0)) {
-        cleanupYahooWaiter(pending);
-        pending.reject(new Error('YAHOO_RATE_LIMIT_COOLDOWN'));
-      }
-      return;
-    }
-    const waiter = yahooWaiters.shift() as YahooWaiter;
-    cleanupYahooWaiter(waiter);
-    if (waiter.signal?.aborted) {
-      waiter.reject(waiter.signal.reason ?? new Error('YAHOO_CHART_ABORTED'));
-      continue;
-    }
-    yahooActiveRequests += 1;
-    if (YAHOO_MIN_REQUEST_INTERVAL_MS > 0) {
-      yahooIntervalBlocked = true;
-      yahooIntervalTimer = setTimeout(() => {
-        yahooIntervalTimer = undefined;
-        yahooIntervalBlocked = false;
-        pumpYahooWaiters();
-      }, YAHOO_MIN_REQUEST_INTERVAL_MS);
-    }
-    waiter.resolve();
-  }
-}
-
-function acquireYahooRequestSlot(signal?: AbortSignal, priority = false): Promise<void> {
-  if (signal?.aborted) return Promise.reject(signal.reason ?? new Error('YAHOO_CHART_ABORTED'));
-  if (yahooCooldownActive()) return Promise.reject(new Error('YAHOO_RATE_LIMIT_COOLDOWN'));
-  return new Promise<void>((resolve, reject) => {
-    const waiter: YahooWaiter = { resolve, reject, signal };
-    if (signal) {
-      waiter.onAbort = () => {
-        const index = yahooWaiters.indexOf(waiter);
-        if (index >= 0) yahooWaiters.splice(index, 1);
-        reject(signal.reason ?? new Error('YAHOO_CHART_ABORTED'));
-      };
-      signal.addEventListener('abort', waiter.onAbort, { once: true });
-    }
-    // 429 재시도는 대기열 맨 앞으로 보낸다(재시도가 뒤에 줄 서면 아이템 예산 10초를 넘겨
-    // ADC-A 처럼 한 종목만 YAHOO_CHART_BUDGET_EXCEEDED 로 페이지 전체를 실패시켰다).
-    if (priority) yahooWaiters.unshift(waiter);
-    else yahooWaiters.push(waiter);
-    pumpYahooWaiters();
-  });
-}
-
-function releaseYahooRequestSlot(): void {
-  yahooActiveRequests = Math.max(0, yahooActiveRequests - 1);
-  pumpYahooWaiters();
-}
-
-export function resetYahooRequestGateForTests(): void {
-  yahooActiveRequests = 0;
-  yahooIntervalBlocked = false;
-  if (yahooIntervalTimer) clearTimeout(yahooIntervalTimer);
-  yahooIntervalTimer = undefined;
-  for (const waiter of yahooWaiters.splice(0)) {
-    cleanupYahooWaiter(waiter);
-    waiter.reject(new Error('YAHOO_CHART_ABORTED'));
-  }
-  yahooRecent429.length = 0;
+function noteYahooSuccess(): void {
+  yahooCooldownStep = 0;
   yahooCooldownUntil = 0;
-  yahooScannerChartCache.clear();
-  yahooScannerChartInFlight.clear();
 }
 
-function waitMs(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) { reject(signal.reason ?? new Error('YAHOO_CHART_ABORTED')); return; }
-    const timer = setTimeout(() => {
+/** 운영 진단용: 429 회로차단 상태. */
+export function yahooCooldownSnapshot(): {
+  active: boolean;
+  remainingMs: number;
+  step: number;
+  rateLimitTotal: number;
+} {
+  const now = Date.now();
+  return {
+    active: yahooInCooldown(now),
+    remainingMs: Math.max(0, yahooCooldownUntil - now),
+    step: yahooCooldownStep,
+    rateLimitTotal: yahooRateLimitTotal,
+  };
+}
+
+let yahooLeaseSeq = 0;
+let yahooServedTotal = 0;
+let yahooQueueTimeoutTotal = 0;
+let yahooQueueWaitMsTotal = 0;
+let yahooReclaimedTotal = 0;
+const yahooActiveLeases = new Map<number, { url: string; at: number }>();
+const yahooWaiters: Array<{ run: () => void; queuedAt: number }> = [];
+
+/** 운영 진단용: Yahoo 동시 요청 게이트 상태. 값이 새면 active·oldestActiveAgeMs 가 계속 커진다. */
+export function yahooGateSnapshot(): {
+  active: number; waiting: number; max: number; servedTotal: number; queueTimeouts: number;
+  avgQueueWaitMs: number; reclaimed: number; oldestActiveAgeMs: number; oldestActiveUrl: string | null;
+} {
+  const now = Date.now();
+  let oldest: { url: string; at: number } | null = null;
+  for (const lease of yahooActiveLeases.values()) {
+    if (!oldest || lease.at < oldest.at) oldest = lease;
+  }
+  return {
+    active: yahooActiveLeases.size,
+    waiting: yahooWaiters.length,
+    max: YAHOO_MAX_CONCURRENT,
+    servedTotal: yahooServedTotal,
+    queueTimeouts: yahooQueueTimeoutTotal,
+    avgQueueWaitMs: yahooServedTotal > 0 ? Math.round(yahooQueueWaitMsTotal / yahooServedTotal) : 0,
+    reclaimed: yahooReclaimedTotal,
+    oldestActiveAgeMs: oldest ? now - oldest.at : 0,
+    oldestActiveUrl: oldest ? oldest.url.slice(0, 90) : null,
+  };
+}
+
+function grantYahooLease(url: string): number {
+  const leaseId = ++yahooLeaseSeq;
+  yahooActiveLeases.set(leaseId, { url, at: Date.now() });
+  return leaseId;
+}
+
+function serveNextYahooWaiter(): void {
+  if (yahooActiveLeases.size >= YAHOO_MAX_CONCURRENT) return;
+  const next = yahooWaiters.shift();
+  if (!next) return;
+  yahooQueueWaitMsTotal += Math.max(0, Date.now() - next.queuedAt);
+  next.run();
+}
+
+function releaseYahooSlot(leaseId: number): void {
+  if (!yahooActiveLeases.delete(leaseId)) return;
+  yahooServedTotal += 1;
+  serveNextYahooWaiter();
+}
+
+function reclaimExpiredYahooLeases(): void {
+  const cutoff = Date.now() - YAHOO_SLOT_LEASE_MAX_MS;
+  for (const [leaseId, lease] of yahooActiveLeases) {
+    if (lease.at <= cutoff) {
+      yahooActiveLeases.delete(leaseId);
+      yahooReclaimedTotal += 1;
+      yahooServedTotal += 1;
+    }
+  }
+  while (yahooWaiters.length > 0 && yahooActiveLeases.size < YAHOO_MAX_CONCURRENT) {
+    const next = yahooWaiters.shift();
+    if (!next) break;
+    yahooQueueWaitMsTotal += Math.max(0, Date.now() - next.queuedAt);
+    next.run();
+  }
+}
+const yahooLeaseWatchdog = setInterval(reclaimExpiredYahooLeases, 1_000);
+yahooLeaseWatchdog.unref?.();
+
+async function acquireYahooSlot(url: string, signal?: AbortSignal): Promise<number> {
+  if (signal?.aborted) throw signal.reason ?? new Error('YAHOO_CHART_ABORTED');
+  if (yahooActiveLeases.size < YAHOO_MAX_CONCURRENT && yahooWaiters.length === 0) {
+    return grantYahooLease(url);
+  }
+  return await new Promise<number>((resolve, reject) => {
+    const waiter = {
+      queuedAt: Date.now(),
+      run: () => {
+        cleanup();
+        resolve(grantYahooLease(url));
+      },
+    };
+    const onAbort = () => {
+      cleanup();
+      reject(signal?.reason ?? new Error('YAHOO_CHART_ABORTED'));
+    };
+    const cleanup = () => {
+      const index = yahooWaiters.indexOf(waiter);
+      if (index >= 0) yahooWaiters.splice(index, 1);
       signal?.removeEventListener('abort', onAbort);
-      resolve();
-    }, ms);
-    const onAbort = () => { clearTimeout(timer); reject(signal?.reason ?? new Error('YAHOO_CHART_ABORTED')); };
+      clearTimeout(timeout);
+    };
+    // 신호가 없는 호출자는 큐에서 영원히 기다리지 않도록 호출자 예산과 같은 상한을 둔다.
+    const timeout = setTimeout(() => {
+      cleanup();
+      yahooQueueTimeoutTotal += 1;
+      reject(new Error('YAHOO_QUEUE_TIMEOUT'));
+    }, YAHOO_CHART_BUDGET_MS);
+    timeout.unref?.();
     signal?.addEventListener('abort', onAbort, { once: true });
+    yahooWaiters.push(waiter);
   });
 }
 
-async function fetchJson<T>(
-  url: string,
-  signal?: AbortSignal,
-  onNetworkStart?: () => void,
-): Promise<T> {
-  // Yahoo는 순간적인 레이트리밋(HTTP 429)을 자주 돌려준다. 한 종목이 429를 맞으면
-  // 20종목 페이지 전체가 SEARCH_FAILURE가 되어 공개 사이클이 15분간 멈춘다(2026-12-21 KR 069500·102110 실측).
-  // 429만 짧게(350ms·700ms) 재시도하고, 그 밖의 상태는 기존처럼 즉시 실패시킨다.
-  for (let attempt = 0; ; attempt += 1) {
-    if (signal?.aborted) throw signal.reason ?? new Error('YAHOO_CHART_ABORTED');
-    await acquireYahooRequestSlot(signal, attempt > 0);
-    let retryAfterHeaderMs = 0;
-    try {
-      // hedge 타이머는 게이트 대기 시간이 아니라 실제 네트워크 시작 시점부터 센다.
-      // 대기 시간을 포함하면 정상 요청에서도 query2 가 항상 발사되어 대기열이 폭주한다.
-      if (attempt === 0) onNetworkStart?.();
-      const res = await fetch(url, {
-        redirect: 'follow',
-        signal,
-        headers: {
-          accept: 'application/json,text/plain,*/*',
-          'accept-language': 'ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7',
-          'user-agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36',
-        },
-      });
-      if (res.ok) return (await res.json()) as T;
-      if (res.status !== 429) throw new Error(`YAHOO_CHART_HTTP_${res.status}`);
-      const retryAfterSec = Number(res.headers?.get?.('retry-after'));
-      if (Number.isFinite(retryAfterSec) && retryAfterSec >= 0) {
-        retryAfterHeaderMs = Math.min(retryAfterSec * 1000, YAHOO_RATE_LIMIT_AFTER_MAX_MS);
-      }
-    } finally {
-      releaseYahooRequestSlot();
+async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+  if (yahooInCooldown()) {
+    throw new Error('YAHOO_RATE_LIMIT_COOLDOWN');
+  }
+  const leaseId = await acquireYahooSlot(url, signal);
+  // 슬롯을 잡은 뒤에는 반드시 유한 시간 안에 반환한다. Node fetch 는 abort 신호를 받아도
+  // 큰 응답 본문 파싱 중 드물게 promise 가 정리되지 않는 사례가 있었다(실측: hard-timeout
+  // 이후 finally 미도달). 그래서 abort 와 별개로 Promise.race 로 시간을 끊고 슬롯을 반납한다.
+  const hardTimeoutController = new AbortController();
+  const combinedSignal = signal
+    ? AbortSignal.any([signal, hardTimeoutController.signal])
+    : hardTimeoutController.signal;
+  const attempt = (async () => {
+    const res = await fetch(url, {
+      redirect: 'follow',
+      signal: combinedSignal,
+      headers: {
+        accept: 'application/json,text/plain,*/*',
+        'accept-language': 'ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7',
+        'user-agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36',
+      },
+    });
+
+    if (res.status === 429) {
+      noteYahooRateLimit();
+      throw new Error('YAHOO_CHART_HTTP_429');
     }
 
-    noteYahoo429();
-    if (attempt < YAHOO_RATE_LIMIT_RETRIES) {
-      const backoff = YAHOO_RATE_LIMIT_BACKOFF_MS[Math.min(attempt, YAHOO_RATE_LIMIT_BACKOFF_MS.length - 1)];
-      await waitMs(Math.max(retryAfterHeaderMs, backoff), signal);
-      continue;
+    if (!res.ok) {
+      throw new Error(`YAHOO_CHART_HTTP_${res.status}`);
     }
-    throw new Error('YAHOO_CHART_HTTP_429');
+
+    const parsed = (await res.json()) as T;
+    noteYahooSuccess();
+    return parsed;
+  })();
+  // race 를 먼저 떠난 attempt 의 늦은 거절이 unhandledRejection 이 되지 않게 한다.
+  attempt.catch(() => undefined);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
+  try {
+    const guard = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        const error = new Error('YAHOO_FETCH_TIMEOUT');
+        hardTimeoutController.abort(error);
+        reject(error);
+      }, YAHOO_CHART_BUDGET_MS);
+      timer.unref?.();
+      if (signal) {
+        onAbort = () => {
+          hardTimeoutController.abort(signal.reason);
+          reject(signal.reason ?? new Error('YAHOO_CHART_ABORTED'));
+        };
+        if (signal.aborted) onAbort();
+        else signal.addEventListener('abort', onAbort, { once: true });
+      }
+    });
+    return await Promise.race([attempt, guard]);
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (signal && onAbort) signal.removeEventListener('abort', onAbort);
+    releaseYahooSlot(leaseId);
   }
 }
 
-async function validChart(
-  url: string,
-  signal: AbortSignal,
-  onNetworkStart?: () => void,
-): Promise<YahooChartResult> {
-  const data = await fetchJson<any>(url, signal, onNetworkStart);
+async function validChart(url: string, signal: AbortSignal): Promise<YahooChartResult> {
+  const data = await fetchJson<any>(url, signal);
   const result = data?.chart?.result?.[0];
   if (!result?.indicators?.quote?.[0]) throw new Error(`YAHOO_CHART_EMPTY_RESULT:${url}`);
   return result as YahooChartResult;
 }
 
-async function hedgedYahooChart(
-  urls: [string, string],
-  signal?: AbortSignal,
-  budgetMs: number = YAHOO_CHART_BUDGET_MS,
-  options: { budgetStartsOnNetwork?: boolean } = {},
-): Promise<YahooChartResult> {
+async function hedgedYahooChart(urls: [string, string], signal?: AbortSignal): Promise<YahooChartResult> {
   if (signal?.aborted) throw signal.reason ?? new Error('YAHOO_CHART_ABORTED');
   const controllers = [new AbortController(), new AbortController()];
   let finished = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
   let hedgeTimer: ReturnType<typeof setTimeout> | undefined;
   let rejectDeadline: (reason: unknown) => void = () => {};
   const deadline = new Promise<never>((_resolve, reject) => { rejectDeadline = reject; });
@@ -345,28 +355,14 @@ async function hedgedYahooChart(
   };
   const onAbort = () => abort(signal?.reason ?? new Error('YAHOO_CHART_ABORTED'));
   signal?.addEventListener('abort', onAbort, { once: true });
-  const startBudget = () => {
-    if (timer || finished) return;
-    timer = setTimeout(() => abort(new Error('YAHOO_CHART_BUDGET_EXCEEDED')), budgetMs);
-  };
-  if (!options.budgetStartsOnNetwork) startBudget();
-  let signalStart: (outcome: 'started' | 'failed') => void = () => {};
-  const startEvent = new Promise<'started' | 'failed'>((resolve) => { signalStart = resolve; });
-  const first = validChart(urls[0], controllers[0].signal, () => { startBudget(); signalStart('started'); });
+  const timer = setTimeout(() => abort(new Error('YAHOO_CHART_BUDGET_EXCEEDED')), YAHOO_CHART_BUDGET_MS);
+  const first = validChart(urls[0], controllers[0].signal);
   const second = new Promise<YahooChartResult>((resolve, reject) => {
-    startEvent.then((outcome) => {
+    hedgeTimer = setTimeout(() => {
       if (finished || signal?.aborted) return;
-      // 첫 요청이 네트워크에 나가기도 전에 실패(예: 429 쿨다운)하면 대체 호스트도 보내지 않는다.
-      if (outcome === 'failed') { reject(new Error('YAHOO_HEDGE_SKIPPED')); return; }
-      hedgeTimer = setTimeout(() => {
-        if (finished || signal?.aborted) return;
-        // 방금 429 를 받았다면 대체 호스트 요청을 보내지 않는다(429 중 트래픽 2배 증폭 방지).
-        if (yahooRecentlyRateLimited()) { reject(new Error('YAHOO_HEDGE_SKIPPED')); return; }
-        validChart(urls[1], controllers[1].signal).then(resolve, reject);
-      }, YAHOO_HEDGE_DELAY_MS);
-    });
+      validChart(urls[1], controllers[1].signal).then(resolve, reject);
+    }, YAHOO_HEDGE_DELAY_MS);
   });
-  first.then(() => undefined, () => signalStart('failed'));
 
   try {
     return await Promise.race([Promise.any([first, second]), deadline]);
@@ -386,14 +382,29 @@ async function hedgedYahooChart(
   }
 }
 
+function alternateYahooChartSymbol(symbol: string): string | null {
+  const clean = cleanTicker(symbol);
+  // 나스닥 디렉토리의 우선주 표기(ABR-D)는 Yahoo 에서 ABR-PD 로 제공된다.
+  // BRK-B 같은 클래스 주식은 그대로 존재하므로 직접 기호를 먼저 시도하고
+  // not-found 결과일 때만 이 대체 기호를 사용한다.
+  const preferred = /^([A-Z0-9]+)-([A-Z])$/u.exec(clean);
+  if (preferred) return `${preferred[1]}-P${preferred[2]}`;
+  // 한국 ETF 등 일부 상품은 거래소 접미사(.KS/.KQ)가 다르게 조회될 수 있다.
+  const kr = /^(\d{6})\.(KS|KQ)$/u.exec(clean);
+  if (kr) return `${kr[1]}.${kr[2] === 'KS' ? 'KQ' : 'KS'}`;
+  return null;
+}
+
+function isYahooSymbolNotFound(message: string | null): boolean {
+  if (!message) return false;
+  return /YAHOO_CHART_HTTP_404|YAHOO_CHART_EMPTY_RESULT|YAHOO_HEDGED_PAIR_FAILED:.*(?:404|EMPTY_RESULT)/u.test(message);
+}
+
 async function fetchYahooChart(
   symbol: string,
   params?: { range: string; interval: string },
   signal?: AbortSignal,
-  purpose?: 'scanner',
 ): Promise<YahooChartResult> {
-  const encoded = encodeURIComponent(symbol);
-
   // A single 1mo/1d request is sufficient for quote/previous-close fields and
   // avoids spending a second full network budget on a 5d fallback. Explicit
   // candle requests still use their requested timeframe/range.
@@ -404,75 +415,34 @@ async function fetchYahooChart(
           : `period1=0&period2=9999999999&interval=${params.interval}`,
       ]
     : ['range=1mo&interval=1d'];
-  const cacheable = purpose === 'scanner' && YAHOO_SCANNER_CACHE_TTL_MS > 0;
 
-  const scanner = purpose === 'scanner';
+  const alternate = alternateYahooChartSymbol(symbol);
+  const candidates = alternate && alternate !== symbol ? [symbol, alternate] : [symbol];
   const errors: string[] = [];
-  for (const q of query) {
-    const cacheKey = `${symbol}|${q}`;
-    if (cacheable) {
-      const cached = yahooScannerChartCache.get(cacheKey);
-      if (cached && cached.expiresAt > Date.now()) {
-        if (signal?.aborted) throw signal.reason ?? new Error('YAHOO_CHART_ABORTED');
-        return cached.result;
-      }
-      if (cached) yahooScannerChartCache.delete(cacheKey);
-    }
-    try {
-      // 같은 scanner 차트 요청(예: 15m 캔들과 그 meta 를 쓰는 시세)이 동시에 오면 in-flight 로 합친다.
-      let pending = cacheable ? yahooScannerChartInFlight.get(cacheKey) : undefined;
-      if (!pending) {
-        const urls: [string, string] = [
+  let lastMessage: string | null = null;
+  for (const candidate of candidates) {
+    const encoded = encodeURIComponent(candidate);
+    let candidateFailed = false;
+    for (const q of query) {
+      try {
+        return await hedgedYahooChart([
           `https://query1.finance.yahoo.com/v8/finance/chart/${encoded}?${q}`,
           `https://query2.finance.yahoo.com/v8/finance/chart/${encoded}?${q}`,
-        ];
-        const budgetMs = scanner ? YAHOO_SCANNER_CHART_BUDGET_MS : YAHOO_CHART_BUDGET_MS;
-        const attempts = scanner ? YAHOO_SCANNER_CHART_ATTEMPTS : 1;
-        pending = (async () => {
-          let lastError: unknown;
-          for (let attempt = 0; attempt < attempts; attempt += 1) {
-            try {
-              return await hedgedYahooChart(urls, signal, budgetMs, { budgetStartsOnNetwork: scanner });
-            } catch (error) {
-              lastError = error;
-              const message = error instanceof Error ? error.message : String(error);
-              const retryable = attempt + 1 < attempts
-                && !signal?.aborted
-                && message.includes('YAHOO_CHART_BUDGET_EXCEEDED');
-              if (!retryable) throw error;
-              await waitMs(YAHOO_SCANNER_RETRY_DELAY_MS, signal);
-            }
-          }
-          throw lastError;
-        })().then(result => {
-          if (result.meta?.symbol && cleanTicker(result.meta.symbol) !== cleanTicker(symbol)) {
+        ], signal).then(result => {
+          if (result.meta?.symbol && cleanTicker(result.meta.symbol) !== cleanTicker(candidate)) {
             throw new Error('YAHOO_PROVIDER_SYMBOL_MISMATCH');
           }
           return result;
         });
-        if (cacheable) {
-          yahooScannerChartInFlight.set(cacheKey, pending);
-          const settle = () => {
-            if (yahooScannerChartInFlight.get(cacheKey) === pending) yahooScannerChartInFlight.delete(cacheKey);
-          };
-          pending.then(settle, settle);
-        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        errors.push(message);
+        lastMessage = message;
+        candidateFailed = true;
       }
-      const result = await pending;
-      if (cacheable) {
-        if (yahooScannerChartCache.size >= 500) {
-          const now = Date.now();
-          for (const [key, entry] of yahooScannerChartCache) {
-            if (entry.expiresAt <= now) yahooScannerChartCache.delete(key);
-          }
-          if (yahooScannerChartCache.size >= 500) yahooScannerChartCache.clear();
-        }
-        yahooScannerChartCache.set(cacheKey, { result, expiresAt: Date.now() + YAHOO_SCANNER_CACHE_TTL_MS });
-      }
-      return result;
-    } catch (error) {
-      errors.push(error instanceof Error ? error.message : String(error));
     }
+    // 시간초과·429 같은 일시 오류로 대체 기호를 추가 소비하지 않는다.
+    if (!candidateFailed || !isYahooSymbolNotFound(lastMessage)) break;
   }
 
   throw new Error(`YAHOO_PROVIDER_MARKER_20260711_FAILED:${symbol}:${errors.join('|')}`);
@@ -558,7 +528,7 @@ function normalizeYahooCandles(result: YahooChartResult): Candle[] {
   const quote = result.indicators?.quote?.[0];
   if (!result.timestamp?.length || !quote) return [];
 
-  return result.timestamp
+  const rows = result.timestamp
     .map((timestamp, index) => {
       const close = safeNumber(quote.close?.[index]);
 
@@ -572,6 +542,23 @@ function normalizeYahooCandles(result: YahooChartResult): Candle[] {
       } as Candle;
     })
     .filter((candle) => candle.close > 0);
+
+  // Yahoo often appends a placeholder trailing bar after the session/hours:
+  // open=high=low=close and volume=0 (verified live: 005930 1H 15:00 KST and
+  // AAPL 1H 16:00 ET). It is not a traded candle; keeping it as a closed bar
+  // turned volumeRatio20 into 0 and added a flat bar to ATR/pattern inputs.
+  // Only strip degenerate bars at the tail; a real zero-volume flat bar in the
+  // middle of history is preserved.
+  while (rows.length > 0) {
+    const last = rows[rows.length - 1];
+    const placeholder = last.volume === 0
+      && last.open === last.high
+      && last.high === last.low
+      && last.low === last.close;
+    if (!placeholder) break;
+    rows.pop();
+  }
+  return rows;
 }
 
 function aggregateContinuousCandles(
@@ -618,84 +605,71 @@ function aggregateContinuousCandles(
   return output;
 }
 
+/**
+ * Session-anchored 4H aggregation for Yahoo 60m rows.
+ *
+ * Grouping from the start of a contiguous run and dropping anything short of
+ * four bars lost the entire afternoon session every day (KR hourly rows are
+ * 09:00..15:00 = 7 bars, so 13/14/15 were flushed away and a two-year 4H
+ * chart held only one bar per day). Buckets now start at the run's first bar
+ * (09:00 KST for KR, 09:30 ET for US) and keep a short closing bucket when it
+ * has at least 2 real bars. A 1-bar tail is more likely a data gap than a
+ * session segment, so it stays dropped instead of fabricating a 4H bar.
+ */
+function aggregateSessionAnchoredCandles(
+  rows: Candle[],
+  size: number,
+  maximumGapMs: number,
+): Candle[] {
+  if (size <= 1) return rows;
+  const output: Candle[] = [];
+  let run: Candle[] = [];
+
+  const emit = (chunk: Candle[]) => {
+    output.push({
+      time: chunk[0].time,
+      open: chunk[0].open,
+      high: Math.max(...chunk.map((item) => item.high)),
+      low: Math.min(...chunk.map((item) => item.low)),
+      close: chunk[chunk.length - 1].close,
+      volume: chunk.reduce((sum, item) => sum + item.volume, 0),
+    });
+  };
+
+  const flushRun = () => {
+    for (let start = 0; start < run.length; start += size) {
+      const chunk = run.slice(start, start + size);
+      const isTail = start + size >= run.length;
+      if (chunk.length === size || (isTail && chunk.length >= 2)) emit(chunk);
+    }
+    run = [];
+  };
+
+  for (const row of rows) {
+    if (run.length > 0) {
+      const previousMs = Date.parse(String(run[run.length - 1].time));
+      const currentMs = Date.parse(String(row.time));
+      const contiguous = Number.isFinite(previousMs)
+        && Number.isFinite(currentMs)
+        && currentMs > previousMs
+        && currentMs - previousMs <= maximumGapMs;
+      if (!contiguous) flushRun();
+    }
+    run.push(row);
+  }
+  flushRun();
+  return output;
+}
+
 export function aggregateYahooDerivedTimeframe(timeframe: string, rows: Candle[]): Candle[] {
   switch (String(timeframe)) {
     case '3m':
       return aggregateContinuousCandles(rows, 3, 90_000);
     case '4H':
-      return aggregateContinuousCandles(rows, 4, 90 * 60_000);
+      return aggregateSessionAnchoredCandles(rows, 4, 90 * 60_000);
     default:
       return rows;
   }
-}
-
-// 공개 스캐너 전용: 15m 차트 응답의 meta 만으로 시세를 만든다.
-// 15m 캔들 요청과 URL 이 같아 in-flight/캐시로 합쳐지므로 종목당 시세 요청 1건이 사라진다.
-function yahooIntradayScannerQuote(
-  result: YahooChartResult,
-  ticker: string,
-  symbol: string,
-  entryOrTicker: CatalogEntry | string,
-): Partial<Quote> | null {
-  const meta = result.meta;
-  const quote = result.indicators?.quote?.[0];
-  const closes = quote?.close ?? [];
-  const index = lastValidIndex(closes);
-  if (index < 0) return null;
-  const price = safeNumber(meta?.regularMarketPrice) || safeNumber(closes[index]);
-  const previousClose = safeNumber(meta?.regularMarketPreviousClose) || safeNumber(meta?.previousClose);
-  if (!price || !previousClose) return null;
-
-  const timestamps = result.timestamp ?? [];
-  const marketTime = safeNumber(meta?.regularMarketTime);
-  const gmtOffset = safeNumber(meta?.gmtoffset);
-  const marketDay = marketTime > 0 ? exchangeDayKey(marketTime, gmtOffset) : null;
-  const dayBars: Array<{ open: number; high: number; low: number; volume: number }> = [];
-  for (let i = 0; i < timestamps.length && i < closes.length; i += 1) {
-    if (!(safeNumber(closes[i]) > 0)) continue;
-    const ts = safeNumber(timestamps[i]);
-    if (marketDay && exchangeDayKey(ts, gmtOffset) !== marketDay) continue;
-    dayBars.push({
-      open: safeNumber(quote?.open?.[i]),
-      high: safeNumber(quote?.high?.[i]),
-      low: safeNumber(quote?.low?.[i]),
-      volume: safeNumber(quote?.volume?.[i]),
-    });
-  }
-  const dayHighs = dayBars.map((bar) => bar.high).filter((value) => value > 0);
-  const dayLows = dayBars.map((bar) => bar.low).filter((value) => value > 0);
-  const open = dayBars.length ? dayBars[0].open : safeNumber(quote?.open?.[index]);
-  const high = safeNumber(meta?.regularMarketDayHigh)
-    || (dayHighs.length ? Math.max(...dayHighs) : safeNumber(quote?.high?.[index]));
-  const low = safeNumber(meta?.regularMarketDayLow)
-    || (dayLows.length ? Math.min(...dayLows) : safeNumber(quote?.low?.[index]));
-  const volume = safeNumber(meta?.regularMarketVolume)
-    || dayBars.reduce((sum, bar) => sum + bar.volume, 0)
-    || safeNumber(quote?.volume?.[index]);
-  const changeAmount = price - previousClose;
-  const changePercent = previousClose ? (changeAmount / previousClose) * 100 : 0;
-
-  return {
-    ticker,
-    symbol,
-    name: getNameFromEntry(entryOrTicker, ticker),
-    price,
-    currentPrice: price,
-    regularMarketPrice: price,
-    close: price,
-    previousClose,
-    prevClose: previousClose,
-    change: changeAmount,
-    changeAmount,
-    changePercent,
-    regularMarketChangePercent: changePercent,
-    volume,
-    tradingValue: price * volume,
-    open,
-    high,
-    low,
-    updatedAt: yahooProviderTimestamp(result, index),
-  } as Partial<Quote>;
 }
 
 export async function getQuote(
@@ -704,14 +678,7 @@ export async function getQuote(
 ): Promise<Partial<Quote>> {
   const ticker = getTickerFromEntry(entryOrTicker);
   const symbol = yahooSymbol(ticker, options);
-  if (options.purpose === 'scanner') {
-    // 공개 스캐너 시세는 15m 캔들과 같은 차트를 공유한다(사이클당 시세 요청 약 40건 절감,
-    // 429 노출 감소). 15m meta 에 전일 종가가 없으면 기존 일봉 시세 경로로 폴백한다.
-    const intraday = await fetchYahooChart(symbol, yahooChartParams('15m'), options.signal, 'scanner');
-    const derived = yahooIntradayScannerQuote(intraday, ticker, symbol, entryOrTicker);
-    if (derived) return derived;
-  }
-  const result = await fetchYahooChart(symbol, undefined, options.signal, options.purpose);
+  const result = await fetchYahooChart(symbol, undefined, options.signal);
   const quote = result.indicators?.quote?.[0];
 
   if (!quote?.close?.length) {
@@ -771,9 +738,11 @@ export function yahooChartParams(tf?: string): { range: string; interval: string
     case '1m':
       return { range: '7d', interval: '1m' };
     case '5m':
-      return { range: '1mo', interval: '5m' };
+      // Yahoo 5분봉은 최근 60일까지 허용(실측 4,646봉). 1개월(1,525봉)에서
+      // 과거 봉이 잘려 보이던 문제를 줄인다.
+      return { range: '60d', interval: '5m' };
     case '15m':
-      return { range: '1mo', interval: '15m' };
+      return { range: '60d', interval: '15m' };
     case '30m':
       return { range: '1mo', interval: '30m' };
     case '60m':
@@ -810,10 +779,17 @@ export async function getCandles(
   // Scanning current signals does not need ten years of daily or two years of
   // hourly history per symbol. Long-history chart/research callers are unchanged.
   if (options.purpose === 'scanner') {
+    // 스캐너는 지표·상위 시간봉(4H) 재구성에 필요한 만큼만 받는다. 60일치 15m(4,600봉)나
+    // 6개월치 60m(4,300봉)을 6종목 동시에 받으면 한 건이 4초 예산을 넘겨 휴장 시간대
+    // 미국주식 스캔이 통째로 비워졌다.
     if (sourceTimeframe === '1D') params.range = '1y';
-    if (sourceTimeframe === '60m' || sourceTimeframe === '1H') params.range = '6mo';
+    if (sourceTimeframe === '60m' || sourceTimeframe === '1H') params.range = '2mo';
+    if (sourceTimeframe === '30m') params.range = '30d';
+    if (sourceTimeframe === '15m') params.range = '15d';
+    if (sourceTimeframe === '5m') params.range = '10d';
+    if (sourceTimeframe === '1m') params.range = '5d';
   }
-  const result = await fetchYahooChart(symbol, params, options.signal, options.purpose);
+  const result = await fetchYahooChart(symbol, params, options.signal);
   const rows = normalizeYahooCandles(result);
 
   return aggregateYahooDerivedTimeframe(requestedTimeframe, rows);
@@ -897,4 +873,184 @@ export async function getYahooSector(ticker: string): Promise<string | null> {
   }
 
   return null;
+}
+
+// ---- 다종목 배치 시세 (v7 quote + crumb) ----------------------------------
+// v8 chart 는 종목당 1요청이라 250종목 x ~1s/동시6 이면 목록 예산(6초)을 넘기고,
+// 6레인 동시 타임아웃이 provider 서킷을 열어 NYSE 후보 전체가 거부됐다(실측 0/250).
+// v7 quote 는 crumb 쿠키 세션으로 250종목을 1요청(~0.8초)에 돌려준다.
+const YAHOO_QUOTE_BATCH_TIMEOUT_MS = 4_000;
+const YAHOO_QUOTE_BATCH_CHUNK_SIZE = 250;
+const YAHOO_QUOTE_SESSION_TTL_MS = 30 * 60_000;
+
+let yahooQuoteSession: { cookie: string; crumb: string; expiresAt: number } | null = null;
+
+async function fetchYahooQuoteSession(force = false) {
+  if (!force && yahooQuoteSession && Date.now() < yahooQuoteSession.expiresAt) {
+    return yahooQuoteSession;
+  }
+
+  const userAgent =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36';
+  const cookieResponse = await fetch('https://fc.yahoo.com', {
+    redirect: 'manual',
+    signal: AbortSignal.timeout(YAHOO_QUOTE_BATCH_TIMEOUT_MS),
+    headers: { accept: 'text/html,*/*', 'user-agent': userAgent },
+  });
+  const headers = cookieResponse.headers as Headers & { getSetCookie?: () => string[] };
+  const rawCookies = typeof headers.getSetCookie === 'function'
+    ? headers.getSetCookie()
+    : [cookieResponse.headers.get('set-cookie') ?? ''];
+  const cookie = rawCookies
+    .map((value) => value.split(';')[0])
+    .filter(Boolean)
+    .join('; ');
+
+  if (!cookie) throw new Error('YAHOO_QUOTE_SESSION_COOKIE_MISSING');
+
+  const crumbResponse = await fetch('https://query1.finance.yahoo.com/v1/test/getcrumb', {
+    signal: AbortSignal.timeout(YAHOO_QUOTE_BATCH_TIMEOUT_MS),
+    headers: { accept: 'text/plain,*/*', cookie, 'user-agent': userAgent },
+  });
+  const crumb = (await crumbResponse.text()).trim();
+
+  if (!crumbResponse.ok || !crumb) {
+    throw new Error(`YAHOO_QUOTE_CRUMB_HTTP_${crumbResponse.status}`);
+  }
+
+  yahooQuoteSession = { cookie, crumb, expiresAt: Date.now() + YAHOO_QUOTE_SESSION_TTL_MS };
+  return yahooQuoteSession;
+}
+
+type YahooBatchItem = { ticker: string; symbol: string; querySymbol: string; name: string };
+
+async function requestYahooQuoteChunk(
+  session: { cookie: string; crumb: string },
+  chunk: YahooBatchItem[],
+  quotes: Map<string, Partial<Quote>>,
+): Promise<void> {
+  const userAgent =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36';
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const url =
+        `https://query1.finance.yahoo.com/v7/finance/quote?symbols=${encodeURIComponent(chunk.map((item) => item.querySymbol).join(','))}`
+        + `&crumb=${encodeURIComponent(session.crumb)}`;
+      const response = await fetch(url, {
+        signal: AbortSignal.timeout(YAHOO_QUOTE_BATCH_TIMEOUT_MS),
+        headers: { accept: 'application/json,text/plain,*/*', 'user-agent': userAgent, cookie: session.cookie },
+      });
+
+      if (response.status === 401 && attempt === 0) {
+        yahooQuoteSession = null;
+        const refreshed = await fetchYahooQuoteSession(true);
+        session.cookie = refreshed.cookie;
+        session.crumb = refreshed.crumb;
+        continue;
+      }
+      if (!response.ok) throw new Error(`YAHOO_QUOTE_BATCH_HTTP_${response.status}`);
+
+      const data = await response.json() as any;
+      const results: any[] = Array.isArray(data?.quoteResponse?.result) ? data.quoteResponse.result : [];
+      const byQuerySymbol = new Map(chunk.map((item) => [item.querySymbol, item]));
+
+      for (const row of results) {
+        const matched = byQuerySymbol.get(cleanTicker(row?.symbol));
+        if (!matched || quotes.has(matched.ticker)) continue;
+        const price = safeNumber(row?.regularMarketPrice);
+        if (!(price > 0)) continue;
+        const previousClose = safeNumber(row?.regularMarketPreviousClose) || price;
+        const changeAmount = row?.regularMarketChange != null
+          ? safeNumber(row.regularMarketChange)
+          : price - previousClose;
+        const changePercent = row?.regularMarketChangePercent != null
+          ? safeNumber(row.regularMarketChangePercent)
+          : (previousClose ? (changeAmount / previousClose) * 100 : 0);
+        const volume = safeNumber(row?.regularMarketVolume);
+        const marketTime = safeNumber(row?.regularMarketTime);
+
+        quotes.set(matched.ticker, {
+          ticker: matched.ticker,
+          symbol: matched.symbol,
+          name: matched.name,
+          price,
+          currentPrice: price,
+          regularMarketPrice: price,
+          close: price,
+          previousClose,
+          prevClose: previousClose,
+          change: changeAmount,
+          changeAmount,
+          changePercent,
+          regularMarketChangePercent: changePercent,
+          volume,
+          tradingValue: price * volume,
+          open: safeNumber(row?.regularMarketOpen),
+          high: safeNumber(row?.regularMarketDayHigh),
+          low: safeNumber(row?.regularMarketDayLow),
+          updatedAt: marketTime > 0 ? new Date(marketTime * 1000).toISOString() : new Date().toISOString(),
+        } as Partial<Quote>);
+      }
+      return;
+    } catch {
+      if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 150));
+    }
+  }
+}
+
+export async function getQuotesBatch(
+  entries: ReadonlyArray<CatalogEntry | string>,
+): Promise<Map<string, Partial<Quote>>> {
+  const quotes = new Map<string, Partial<Quote>>();
+  const seen = new Set<string>();
+  const items: YahooBatchItem[] = [];
+
+  for (const entry of entries) {
+    const ticker = getTickerFromEntry(entry);
+    if (isKrTicker(ticker) || isQualifiedKrTicker(ticker)) continue;
+    let symbol: string;
+    try {
+      symbol = yahooSymbol(ticker, { exchange: (entry as any)?.exchange });
+    } catch {
+      continue;
+    }
+    if (!symbol || seen.has(symbol)) continue;
+    seen.add(symbol);
+    items.push({ ticker, symbol, querySymbol: symbol, name: getNameFromEntry(entry, ticker) });
+  }
+
+  if (!items.length) return quotes;
+
+  let session: { cookie: string; crumb: string } | null = null;
+  try {
+    session = await fetchYahooQuoteSession();
+  } catch {
+    return quotes;
+  }
+
+  const runChunks = async (list: YahooBatchItem[]) => {
+    const chunks: YahooBatchItem[][] = [];
+    for (let offset = 0; offset < list.length; offset += YAHOO_QUOTE_BATCH_CHUNK_SIZE) {
+      chunks.push(list.slice(offset, offset + YAHOO_QUOTE_BATCH_CHUNK_SIZE));
+    }
+    // 청크는 병렬로 보낸다(순차 재시도 누적으로 목록 로딩이 수십 초 걸리던 문제).
+    await Promise.all(chunks.map((chunk) => requestYahooQuoteChunk(session!, chunk, quotes)));
+  };
+
+  await runChunks(items);
+
+  // 미국 우선주는 Yahoo 가 'ABR-D' 대신 'ABR-PD' 표기를 쓴다. 원 표기로 빠진
+  // 종목만 '-P<letter>' 로 한 번 더 조회한다(BRK-B 같은 클래스주는 첫 조회에서 이미 채워짐).
+  const retryItems = items
+    .filter((item) => !quotes.has(item.ticker))
+    .map((item) => {
+      const match = /^(.+)-([A-Z])$/.exec(item.symbol);
+      return match ? { ...item, querySymbol: `${match[1]}-P${match[2]}` } : null;
+    })
+    .filter((item): item is YahooBatchItem => item !== null && item.querySymbol !== item.symbol);
+
+  if (retryItems.length) await runChunks(retryItems);
+
+  return quotes;
 }

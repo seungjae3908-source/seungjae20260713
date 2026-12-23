@@ -10,6 +10,7 @@ import {
   type SignalContext,
 } from '../sample/accumulation';
 import { MarketDataService } from './market-data.service';
+import { candleTimestampMs } from '../research/signal-quality';
 import {
   buildContext,
   computeLiveAiScore,
@@ -19,9 +20,9 @@ import {
 
 export const SCAN_EXECUTION_LIMITS = Object.freeze({
   deadlineMs: 12_000,
-  // 공개 스캐너 사이클은 브라우저 12초 제한이 없어 45초 예산을 요청한다.
-  // 기본값(12초)은 유지하되 명시적으로 요청한 예산은 60초까지 허용한다.
-  deadlineMsMax: 60_000,
+  // 브라우저 라우트는 12초 상한을 유지하지만, 백그라운드 공개 사이클처럼
+  // 호출자가 deadlineCapMs로 명시한 경우에만 최대 60초까지 허용한다.
+  maxDeadlineMs: 60_000,
   itemTimeoutMs: 4_000,
   concurrency: 6,
   marketContextTimeoutMs: 800,
@@ -130,6 +131,7 @@ type Quote = Awaited<ReturnType<typeof MarketDataService.getQuote>>;
 export interface ScanExecutionOptions {
   signal?: AbortSignal;
   deadlineMs?: number;
+  deadlineCapMs?: number;
   itemTimeoutMs?: number;
   concurrency?: number;
   limit?: number;
@@ -199,29 +201,11 @@ class ScanProviderWorkError extends Error {
   }
 }
 
-// 공개 진단(failures.message)은 URL·본문·키를 노출하지 않도록 일반화하지만,
-// 서버 로그에는 업스트림 오류 "코드"만 남겨 429/타임아웃/무데이터를 구분할 수 있게 한다.
-// (2026-12-21 18:41·18:50 KST US_MID_LONG_1D SEARCH_FAILURE 원인 추적용)
-export function safeScanFailureCode(error: unknown): string {
-  const original = error instanceof ScanProviderWorkError ? error.originalError : error;
-  const message = original instanceof Error ? original.message : String(original ?? '');
-  const tokens = message.match(
-    /\b(?:YAHOO_[A-Z0-9_]+|HTTP_[0-9]{3}|PROVIDER_[A-Z0-9_]+|UPBIT_[A-Z0-9_]+|DART_[A-Z0-9_]+|SCAN_[A-Z0-9_]+|ECONN[A-Z0-9_]*|ETIMEDOUT|ABORT_ERR)\b/gu,
-  );
-  if (tokens?.length) return [...new Set(tokens)].slice(0, 3).join('|');
-  if (original instanceof Error && original.name === 'AbortError') return 'ABORTED';
-  if (original instanceof Error && /^[A-Za-z]{1,24}$/u.test(original.name)) return original.name;
-  return 'UNKNOWN';
-}
-
 // 공급자가 해당 종목의 시세 자체를 제공하지 않는 경우(상장폐지·거래정지·심볼 불일치 등)는
 // 업체 장애(provider_error)가 아니라 데이터 부족(invalid/insufficient)으로 분류한다.
 // 그렇게 하지 않으면 KR 로스터의 무데이터 종목 1개가 페이지를 partial 로 만들어
 // 공개 스캐너 커서가 그 지점에 영구 고착된다(2026-12-21 043220 실측).
-// 404(YAHOO_CHART_HTTP_404)는 해당 심볼이 Yahoo 에 없다는 확정 응답이다(예: 우선주
-// ABR-D·ABR-E·ABR-F 는 Yahoo 심볼이 따로 있어 404 가 온다). 429/5xx 는 여기 해당하지
-// 않으므로 공급자 장애 판정(provider_error)은 그대로 유지된다.
-const SYMBOL_NO_DATA_ERROR_PATTERN = /(?:YAHOO_PROVIDER_MARKER_20260711_(?:NO_CLOSE|NO_VALID_PRICE|ZERO_PRICE):|YAHOO_CHART_HTTP_404)/u;
+const SYMBOL_NO_DATA_ERROR_PATTERN = /YAHOO_PROVIDER_MARKER_20260711_(?:NO_CLOSE|NO_VALID_PRICE|ZERO_PRICE):/u;
 function isSymbolNoDataError(error: unknown): boolean {
   const original = error instanceof ScanProviderWorkError ? error.originalError : error;
   const message = original instanceof Error ? original.message : String(original ?? '');
@@ -237,7 +221,7 @@ export class ScanRequestAbortedError extends Error {
 
 const defaultDependencies: BoundedScannerDependencies = {
   catalog: CATALOG,
-  getCandles: (ticker, timeframe) => MarketDataService.getCandles(ticker, timeframe),
+  getCandles: (ticker, timeframe) => MarketDataService.getScanCandles(ticker, timeframe),
   getQuote: (ticker) => MarketDataService.getQuote(ticker),
   getContext: (entry) => buildContext(entry),
   now: Date.now,
@@ -275,6 +259,7 @@ function releaseOptionalContextSlot(): void {
 async function acquireOptionalContextSlot(
   signal: AbortSignal,
   deadlineAt: number,
+  now: () => number,
 ): Promise<boolean> {
   if (signal.aborted) throw abortReason(signal);
   if (activeOptionalContextLoads < SCAN_EXECUTION_LIMITS.optionalContextConcurrency) {
@@ -317,7 +302,7 @@ async function acquireOptionalContextSlot(
           fail(abortReason(signal));
           return;
         }
-        if (Date.now() >= deadlineAt) {
+        if (now() >= deadlineAt) {
           finish(false);
           return;
         }
@@ -327,7 +312,7 @@ async function acquireOptionalContextSlot(
     };
 
     optionalContextWaiters.push(waiter);
-    timer = setTimeout(() => finish(false), Math.max(1, deadlineAt - Date.now()));
+    timer = setTimeout(() => finish(false), Math.max(1, deadlineAt - now()));
     signal.addEventListener('abort', onAbort, { once: true });
   });
 }
@@ -337,11 +322,12 @@ async function loadOptionalContext(
   loader: BoundedScannerDependencies['getContext'],
   signal: AbortSignal,
   deadlineMs: number,
+  now: () => number,
 ): Promise<{ context: SignalContext; unavailable: boolean }> {
   if (signal.aborted) throw abortReason(signal);
 
-  const deadlineAt = Date.now() + deadlineMs;
-  const acquired = await acquireOptionalContextSlot(signal, deadlineAt);
+  const deadlineAt = now() + deadlineMs;
+  const acquired = await acquireOptionalContextSlot(signal, deadlineAt, now);
   if (!acquired) return { context: minimalSignalContext(entry), unavailable: true };
 
   let released = false;
@@ -358,7 +344,7 @@ async function loadOptionalContext(
   const deadline = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(
       () => reject(new Error('SCANNER_OPTIONAL_CONTEXT_DEADLINE')),
-      Math.max(1, deadlineAt - Date.now()),
+      Math.max(1, deadlineAt - now()),
     );
   });
   const aborted = new Promise<never>((_resolve, reject) => {
@@ -379,15 +365,36 @@ async function loadOptionalContext(
   }
 }
 
-function normalizeSelected(selected: string[]): ScanKey[] {
+/**
+ * UI 프로필이 보내는 조건 문자열을 서버 내부 조건 키로 연결한다.
+ * (예: KR/US 스윙 프로필의 ai_score, scalping 프로필의 transaction_value·rsi·macd)
+ * 이 매핑이 없으면 해당 조건은 normalizeSelected 에서 조용히 버려지고,
+ * 남은 조건이 하나도 안 맞는 종목은 전부 탈락해 "후보 0건"이 됐다.
+ */
+export const SCANNER_SELECTION_ALIASES: Record<string, ScanKey[]> = {
+  ai_score: ['ai_high'],
+  transaction_value: ['trading_value_up'],
+  trading_value: ['trading_value_up'],
+  rsi: ['rsi_recovery', 'rsi_overheat'],
+  macd: ['macd_turn'],
+  trend_alignment: ['ma_breakout', 'ma60_breakout'],
+  breakout: ['box_upper_breakout', 'resistance_breakout', 'ma_breakout'],
+};
+
+export function normalizeScannerSelection(selected: string[]): ScanKey[] {
   const keys: ScanKey[] = [];
   for (const item of selected) {
     const trimmed = item.trim();
     const direct = (Object.keys(SCAN_LABELS) as ScanKey[]).find((key) => key === trimmed);
     if (direct) keys.push(direct);
+    else if (SCANNER_SELECTION_ALIASES[trimmed]) keys.push(...SCANNER_SELECTION_ALIASES[trimmed]);
     else if (LABEL_TO_KEYS[trimmed]) keys.push(...LABEL_TO_KEYS[trimmed]);
   }
   return Array.from(new Set(keys));
+}
+
+function normalizeSelected(selected: string[]): ScanKey[] {
+  return normalizeScannerSelection(selected);
 }
 
 function marketFilter(market: string): (entry: CatalogEntry) => boolean {
@@ -432,16 +439,18 @@ function candleDataState(candles: CandleList, timeframe: ScannerTimeframe): Scan
   if (!candles.length) return 'unavailable';
   if (candles.length < 20) return 'insufficient';
   const rawTime = candles.at(-1)?.time;
-  const latest = typeof rawTime === 'number'
-    ? (rawTime > 10_000_000_000 ? rawTime : rawTime * 1_000)
-    : Date.parse(String(rawTime ?? ''));
+  const latest = candleTimestampMs(rawTime) ?? Number.NaN;
   if (!Number.isFinite(latest)) return 'delayed';
+  // 4H·60m 은 정규장 마감 후 다음 장 시작까지(주식 기준 최대 약 18시간, 주말 제외)
+  // 마지막 완료봉이 자연히 오래된다. 기존 12h/3h 기준은 장 마감 직후·개장 전 스캔에서
+  // 완료봉을 stale 로 판정해 하드필터가 US 후보를 전부 거절했다(실측: US 4H swing 0건).
+  // 장외 공백을 허용하되 거래일 기준으로 낡은 데이터는 계속 걸러지도록 24h/20h 로 둔다.
   const staleAfter = timeframe === '1D'
     ? 5 * 24 * 60 * 60_000
     : timeframe === '4H'
-      ? 12 * 60 * 60_000
+      ? 24 * 60 * 60_000
       : timeframe === '60m'
-        ? 3 * 60 * 60_000
+        ? 20 * 60 * 60_000
         : timeframe === '15m'
           ? 45 * 60_000
           : 20 * 60_000;
@@ -673,7 +682,10 @@ export function createBoundedScannerService(dependencies: BoundedScannerDependen
       execution: ScanExecutionOptions = {},
     ): Promise<BoundedScanResult> {
       const startedAt = dependencies.now();
-      const deadlineMs = positiveBound(execution.deadlineMs, SCAN_EXECUTION_LIMITS.deadlineMs, SCAN_EXECUTION_LIMITS.deadlineMsMax);
+      const deadlineCapMs = Number.isInteger(execution.deadlineCapMs) && Number(execution.deadlineCapMs) > SCAN_EXECUTION_LIMITS.deadlineMs
+        ? Math.min(SCAN_EXECUTION_LIMITS.maxDeadlineMs, Number(execution.deadlineCapMs))
+        : SCAN_EXECUTION_LIMITS.deadlineMs;
+      const deadlineMs = positiveBound(execution.deadlineMs, SCAN_EXECUTION_LIMITS.deadlineMs, deadlineCapMs);
       const itemTimeoutMs = positiveBound(execution.itemTimeoutMs, SCAN_EXECUTION_LIMITS.itemTimeoutMs, deadlineMs);
       const concurrency = positiveBound(execution.concurrency, SCAN_EXECUTION_LIMITS.concurrency, 16);
       const limit = positiveBound(execution.limit, SCAN_POOL_LIMIT, SCAN_POOL_LIMIT);
@@ -760,6 +772,7 @@ export function createBoundedScannerService(dependencies: BoundedScannerDependen
             dependencies.getContext,
             signal,
             optionalContextDeadlineMs,
+            dependencies.now,
           );
           const [candles, quote, optionalContext] = await Promise.all([
             providerCall('candles', () => dependencies.getCandles(entry.ticker, timeframe, signal))
@@ -863,13 +876,6 @@ export function createBoundedScannerService(dependencies: BoundedScannerDependen
           // Public diagnostics must not expose raw upstream URLs, keys or bodies.
           message: outcome.status === 'timed_out' ? '시장데이터 조회 시간이 초과되었습니다.' : '시장데이터를 확인하지 못했습니다.',
         }));
-      if (failures.length > 0) {
-        const codes = work.outcomes
-          .filter(outcome => outcome.status !== 'fulfilled')
-          .slice(0, 6)
-          .map(outcome => `${String(pool[outcome.index]?.ticker ?? '')}:${outcome.status === 'timed_out' ? 'timeout' : safeScanFailureCode(outcome.reason)}`);
-        console.warn(`[SCANNER_FAILURES] market=${market} failed=${failures.length}/${pool.length} ${codes.join(',')}`);
-      }
       const providerFailureCount = providerErrorCount + timeoutCount;
       const unreliable = pool.length > 0 && providerFailureCount > 0 && (
         completedCount === 0

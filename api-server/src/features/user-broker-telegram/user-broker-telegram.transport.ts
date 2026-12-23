@@ -1,4 +1,5 @@
 import type { TelegramTransport, TelegramTransportResult } from './user-broker-telegram.types';
+import { listRoomsForChat } from './telegram-rooms.repository';
 import { normalizeTelegramReadableText } from '../../services/telegram-readable-format.service';
 
 const TELEGRAM_API_BASE_URL = 'https://api.telegram.org';
@@ -42,5 +43,41 @@ export class HttpUserTelegramTransport implements TelegramTransport {
     } finally {
       clearTimeout(timeout);
     }
+  }
+}
+
+
+/**
+ * 다중 방 발송 — 대표 chat_id 로 발송할 때 사용자가 추가한 방에도 함께 보낸다.
+ * 방마다 봇 토큰이 저장되어 있으면 그 봇으로, 없으면 공용 봇으로 보낸다.
+ * 대표 발송 결과를 그대로 반환하고, 추가 방 실패는 알림 흐름을 막지 않는다.
+ */
+export class RoomFanoutTelegramTransport implements TelegramTransport {
+  constructor(
+    private readonly sharedToken: string,
+    private readonly primary?: TelegramTransport,
+  ) {}
+
+  async send(chatId: string, text: string): Promise<TelegramTransportResult> {
+    const primary = this.primary ?? new HttpUserTelegramTransport(this.sharedToken);
+    const result = await primary.send(chatId, text);
+    let targets: Array<{ chatId: string; botToken: string | null }> = [];
+    try {
+      targets = await listRoomsForChat(chatId);
+    } catch {
+      targets = [];
+    }
+    for (const target of targets) {
+      if (target.chatId === chatId) continue;
+      try {
+        const transport = target.botToken
+          ? new HttpUserTelegramTransport(target.botToken)
+          : primary;
+        await transport.send(target.chatId, text);
+      } catch {
+        // 추가 방 실패는 대표 발송 결과를 바꾸지 않는다.
+      }
+    }
+    return result;
   }
 }

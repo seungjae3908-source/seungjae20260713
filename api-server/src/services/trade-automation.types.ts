@@ -99,10 +99,25 @@ export const PRODUCTION_ADMIN_FOUR_MARKET_INITIAL_KRW =
 // 1x is a real Bitget set-leverage value (no amplification); spot and stock markets
 // never carry a leverage field at all (see spot-live-limited-capability / kiwoom adapter).
 export const PRODUCTION_MIN_BITGET_LEVERAGE = 1 as const;
-export const PRODUCTION_MEMBER_MAX_BITGET_LEVERAGE = 3 as const;
-export const PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE = 7 as const;
-export type BitgetLeverage = 1 | 2 | 3 | 4 | 5 | 6 | 7;
-export const BITGET_LEVERAGE_OPTIONS: readonly BitgetLeverage[] = Object.freeze([1, 2, 3, 4, 5, 6, 7] as const);
+export const PRODUCTION_MEMBER_MAX_BITGET_LEVERAGE = 10 as const;
+export const PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE = 10 as const;
+/**
+ * 거래소(Bitget)가 허용하는 최대 레버리지. 회원이 이보다 큰 값을 요청하면
+ * 거래소 상한으로 잘라낸다(자동 캐핑) — 거래소가 거부하는 주문을 만들지 않는다.
+ */
+export const PRODUCTION_EXCHANGE_MAX_BITGET_LEVERAGE = 100 as const;
+export type BitgetLeverage = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
+
+/**
+ * 요청 레버리지를 (1) 거래소 상한, (2) 회원/관리자 역할 상한 중 작은 값으로 캐핑한다.
+ * 예: 회원이 100배 요청 → 회원 상한 3배로 제한, 관리자가 100배 요청 → 거래소 상한 100배로 제한.
+ */
+export function capBitgetLeverage(requested: number, roleMaximum: number): number {
+  const upper = Math.min(PRODUCTION_EXCHANGE_MAX_BITGET_LEVERAGE, roleMaximum);
+  const lower = PRODUCTION_MIN_BITGET_LEVERAGE;
+  return Math.max(lower, Math.min(Math.trunc(requested), upper));
+}
+export const BITGET_LEVERAGE_OPTIONS: readonly BitgetLeverage[] = Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const);
 export function isBitgetLeverage(value: unknown): value is BitgetLeverage {
   return typeof value === 'number' && Number.isInteger(value)
     && value >= PRODUCTION_MIN_BITGET_LEVERAGE && value <= PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE;
@@ -137,6 +152,8 @@ export const DEFAULT_TRADING_POLICY = Object.freeze({
   maxDailyOrders: 0,
   maxConsecutiveLosses: 3,
   bitgetLeverage: 2 as BitgetLeverage,
+  takeProfitPercent: 4,
+  stopLossPercent: 2,
   riskOptimizationEnabled: true,
   pilotStage: 'approval-20' as TradingPilotStage,
   riskPerTradePercent: { bitget: 0.1, upbit: 0.2, kiwoom: 0.25, toss: 0.25 },
@@ -152,6 +169,17 @@ export const DEFAULT_TRADING_POLICY = Object.freeze({
 });
 
 export type TradingPolicy = {
+  /**
+   * Owner-activated crypto-only live arming from the dashboard button. Absent or
+   * expired means crypto live entries stay blocked by the evidence gate.
+   */
+  cryptoLiveArm?: {
+    armedAt: string;
+    expiresAt: string;
+    markets: string[];
+    maximumOrderKrw: number;
+    armedBy: string;
+  } | null;
   mode: TradingMode;
   automaticEnabled: boolean;
   emergencyStopped: boolean;
@@ -172,6 +200,9 @@ export type TradingPolicy = {
   maxDailyOrders: number;
   maxConsecutiveLosses: number;
   bitgetLeverage: BitgetLeverage;
+  /** 익절·손절 가격 변동 % — 환경설정 자동매매에서 입력(4시장 공통). */
+  takeProfitPercent?: number;
+  stopLossPercent?: number;
   riskOptimizationEnabled: boolean;
   pilotStage: TradingPilotStage;
   riskPerTradePercent: Record<TradingExchange, number>;
@@ -272,6 +303,8 @@ export type TradingEconomics = {
 };
 
 export type TradingPlanInput = {
+  /** Present when the caller knows the member scope (needed for the owner arm record). */
+  userId?: string;
   exchange: TradingExchange;
   accountMode: TradingAccountMode;
   stockBroker?: StockBroker | null;
@@ -297,6 +330,8 @@ export type TradingPlanInput = {
   reduceOnly?: boolean;
   invalidateAction?: 'hold' | 'reduce' | 'close';
   signalReasons: string[];
+  /** 보유 시간 청산(시간). null/없음이면 시간 청산 없음. 백테스트 지평과 동일 값을 쓴다. */
+  maxHoldingHours?: number | null;
   marketSnapshot: TradingMarketSnapshot;
   entryPrice?: number | null;
   entryZoneLow?: number | null;

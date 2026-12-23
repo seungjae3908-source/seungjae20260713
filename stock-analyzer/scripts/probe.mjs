@@ -1,0 +1,14 @@
+import { chromium } from '@playwright/test';
+const browser = await chromium.launch({ executablePath: '/usr/bin/chromium-browser', args: ['--no-sandbox'] });
+const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+await page.goto('http://127.0.0.1:8080/', { waitUntil: 'domcontentloaded' });
+await page.waitForTimeout(4000);
+console.log('url', page.url());
+const testids = await page.$$eval('[data-testid]', els => els.map(e => e.getAttribute('data-testid')).slice(0, 40));
+console.log('testids', JSON.stringify(testids));
+const inputs = await page.$$eval('input', els => els.map(e => `${e.type}:${e.placeholder || e.id || ''}`).slice(0, 10));
+console.log('inputs', JSON.stringify(inputs));
+const buttons = await page.$$eval('button', els => els.map(e => (e.textContent || '').trim()).filter(Boolean).slice(0, 20));
+console.log('buttons', JSON.stringify(buttons));
+await page.screenshot({ path: '/tmp/probe.png' });
+await browser.close();

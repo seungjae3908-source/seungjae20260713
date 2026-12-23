@@ -1,0 +1,120 @@
+{
+ "round": 34,
+ "kind": "FULL_APP_REDISCOVERY",
+ "protectedStateChecked": {
+  "head": "1c9124231",
+  "branch": "agent/research-ui-markets-20261202",
+  "crontabLines": 42,
+  "crontabSha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+  "btcGridPid": 4022323,
+  "scannerSha256Prefix": "e2194b3f82394c10",
+  "stage2": "42/42 OK",
+  "healthz": 200,
+  "pm2Online": 26,
+  "executionAuthority": "NONE",
+  "liveTrading": false,
+  "verdict": "모두 예상값과 일치 — 조사 범위 확대 없이 진행"
+ },
+ "scope": [
+  "프론트엔드 37 페이지 / 47 등록 라우트 / 컴포넌트 트리",
+  "내비게이션(데스크톱 5그룹 + 모바일 5탭) 및 라우트 등록 누락",
+  "내부 링크(navigate/href/to) 유효성",
+  "프론트 API 호출 88경로 ↔ 백엔드 등록 코드",
+  "api-server 라우트/서비스 스텁(TODO/501/NOT_IMPLEMENTED)",
+  "오류·로딩·빈 상태 처리(전 페이지 정적 스캔)",
+  "market-prediction-lab 테스트 303파일",
+  "보호 대상 무결성",
+  "공개 라우트 런타임 렌더(무세션 chromium)"
+ ],
+ "findings": [
+  {
+   "id": "F1",
+   "area": "market-prediction-lab / scanner-closed-candle.test.js",
+   "severity": "P2",
+   "problem": "픽스처가 ts 를 '분' 단위로 넣어 펌프 4봉이 진행 중 봉 안에 놓였고, 마감 봉 필터가 이를 제거해 후보가 생성되지 않음 → 테스트 2건 red(테스트 드리프트, 보호 스캐너 동작은 정상)",
+   "evidence": "node --test 결과 expected SHORT_CANDIDATE actual NO_TRADE / expected candidateCount 1 actual 0; 원인 재현: bar(i)를 분으로 해석하면 마감봉 필터가 제거",
+   "userImpact": "회귀 스위트가 red 로 고정되어 실제 회귀를 가린다",
+   "classification": "OPEN → 실행(DONE)",
+   "fix": "픽스처를 15분 격자로 교정(스캐너 코드 무변경). 실측 shortScore 100 / blocked SHORT_POLICY_BLOCKED / cap 1·trunc 1",
+   "protectedTouched": false
+  },
+  {
+   "id": "F2",
+   "area": "market-prediction-lab / paper-forward-no-deploy-cron-diagnostics-v1.test.js",
+   "severity": "P3",
+   "problem": "chmod 0 preflight 케이스가 root 실행 환경에서 성립하지 않음(root 는 권한 비트를 우회) → 1건 red",
+   "evidence": "expected status 15 actual 2; 프로세스 uid 0",
+   "userImpact": "CI 가 root 로 돌면 상시 red",
+   "classification": "OPEN → 실행(DONE)",
+   "fix": "root 일 때만 해당 preflight 를 건너뛰고 사유 주석. cross-platform 권한거부 리더 검증은 그대로 유지. 16/16 PASS",
+   "protectedTouched": false
+  },
+  {
+   "id": "F3",
+   "area": "stock-analyzer/pages/agent-hub-control.tsx",
+   "severity": "P2",
+   "problem": "상태 조회 실패를 executionState 'FAILED_CLOSED'(실제 상태)로 단정, 조회 전에는 'NOT_CONFIGURED'로 표시, 로딩 표시 없음, 전송 실패 시 원시 코드 노출",
+   "evidence": "catch(() => setStatus({executionState:'FAILED_CLOSED'})) / useState 초기값 NOT_CONFIGURED",
+   "userImpact": "관리자가 '브리지가 실패 폐쇄 상태'라고 오해, 실제로는 조회 실패(미확인)",
+   "classification": "OPEN → 실행(DONE)",
+   "fix": "status=null + statusRead(loading/ready/failed) 분리, 확인 중/미확인(조회 실패)/실제 상태 구분, 확인 전 전송 차단, describeErrorForDisplay 적용, 가드 5건",
+   "protectedTouched": false
+  },
+  {
+   "id": "F4",
+   "area": "api-server/routes/stocks.ts + routes/index.ts",
+   "severity": "P3",
+   "problem": "코인 특이정보 피드 계약이 두 곳에 중복: index.ts 는 200 ok:false(연결 안 됨), stocks.ts 는 501. 등록 순서상 501 분기는 도달 불가(dead)",
+   "evidence": "index.ts:255 코인 핸들러가 next() 없이 응답, index.ts:320 에서 stocksRouter 마운트",
+   "userImpact": "현재 사용자 영향 없음(도달 불가). 마운트 순서가 바뀌면 같은 기능이 501/200 으로 갈라짐",
+   "classification": "OPEN(미실행, 계약 결정 필요) — P3-API-SPECIAL-FEED-CONTRACT-DRIFT",
+   "fix": "다음 차수에서 200 ok:false 로 단일화 + 계약 테스트"
+  },
+  {
+   "id": "F5",
+   "area": "프론트 내부 링크",
+   "severity": "-",
+   "problem": "없음",
+   "evidence": "navigate/href/to 리터럴 전수 대조 → 미등록 경로 0",
+   "classification": "DONE(검증)"
+  },
+  {
+   "id": "F6",
+   "area": "라우트 등록",
+   "severity": "-",
+   "problem": "없음",
+   "evidence": "37개 페이지 전부 App.tsx 에서 라우팅됨(미등록 0)",
+   "classification": "DONE(검증)"
+  },
+  {
+   "id": "F7",
+   "area": "공개 라우트 런타임",
+   "severity": "-",
+   "problem": "무세션 접근은 로그인 화면으로 안내(빈 화면/무한 로딩 아님)",
+   "evidence": "chromium headless /login·/auto-trading·/research-center·/portfolio·/backtests → 계정 안내 + 로그인 폼 렌더",
+   "classification": "부분 DONE, 인증 후 화면은 BLOCKED"
+  }
+ ],
+ "notDuplicated": [
+  "P2-UI-ERROR-STATE-NORMALIZATION(33차 DONE) — 원시 에러 렌더 재도입 없음 확인만 수행",
+  "P2-UI-STATE-HONESTY-SWEEP(31차) — 해당 화면들은 이미 정규화됨",
+  "P2-UI-API-WIRING-AUDIT — 인증 세션 없이는 동일 결론(재시도 금지)"
+ ],
+ "newQueueItems": [
+  {
+   "id": "P2-MPL-TEST-SUITE-GREEN",
+   "status": "DONE",
+   "round": 34
+  },
+  {
+   "id": "P2-UI-AGENT-HUB-STATE-HONESTY",
+   "status": "DONE",
+   "round": 34
+  },
+  {
+   "id": "P3-API-SPECIAL-FEED-CONTRACT-DRIFT",
+   "status": "OPEN",
+   "round": 34
+  }
+ ]
+}

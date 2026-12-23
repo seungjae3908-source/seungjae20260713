@@ -1,0 +1,177 @@
+{
+ "probe": "P3-4MARKET-SIGNAL-EVAL",
+ "generatedAtIso": "2026-12-02T14:07:57.155Z",
+ "readOnly": true,
+ "writesPerformed": 0,
+ "rule": "signalEvaluability(entryPrice, stopLoss, target1, timestamp, dataTimestamp) — api-server/src/services/signal-performance-persistence.service.ts",
+ "sources": {
+  "scannerFeed": {
+   "path": "/root/seungjae20260713/api-server/latest_scanner_signals.json",
+   "snapshots": 100,
+   "used": true
+  },
+  "shadowTradeLedgers": [
+   {
+    "path": "/opt/stock-app/ops/shadow-multi/state/kr-stock-1d/trades.jsonl",
+    "rows": 1139,
+    "exists": true
+   },
+   {
+    "path": "/opt/stock-app/ops/shadow-multi/state/spot-upbit-4h/trades.jsonl",
+    "rows": 260,
+    "exists": true
+   },
+   {
+    "path": "/opt/stock-app/ops/shadow-multi/state/us-stock-1d/trades.jsonl",
+    "rows": 467,
+    "exists": true
+   }
+  ],
+  "scannerCandidates": {
+   "path": "/root/seungjae20260713/api-server/candidates.json",
+   "rows": 7
+  },
+  "paperForward": {
+   "kr-stock-1d": {
+    "status": "ABSENT",
+    "ready": false,
+    "ledgerEntries": 0,
+    "withNet": 0,
+    "blockers": [
+     "paper_ledger_absent"
+    ]
+   },
+   "us-stock-1d": {
+    "status": "SHADOW_ONLY",
+    "ready": false,
+    "ledgerEntries": 69,
+    "withNet": 69,
+    "blockers": [
+     "shadow_only_ledger_not_forward:69/69"
+    ]
+   },
+   "spot-upbit-4h": {
+    "status": "ABSENT",
+    "ready": false,
+    "ledgerEntries": 0,
+    "withNet": 0,
+    "blockers": [
+     "paper_ledger_absent"
+    ]
+   },
+   "crypto-futures-1h": {
+    "status": "ABSENT",
+    "ready": false,
+    "ledgerEntries": 0,
+    "withNet": 0,
+    "blockers": [
+     "paper_ledger_absent"
+    ]
+   }
+  },
+  "persistentPaperJournal": {
+   "status": "NOT_ACCESSIBLE_WITHOUT_AUTH_SESSION",
+   "blocker": "P1-AUTHENTICATED-READONLY-PROBE",
+   "note": "GET /api/paper-journal/signal-performance 는 로그인 세션이 필요하다. 세션 없이 조회한 자연 표본은 0건이며 0건을 정상 표본으로 간주하지 않는다."
+  }
+ },
+ "markets": [
+  {
+   "market": "KR_STOCK",
+   "directionPolicy": "LONG_ONLY",
+   "naturalSignals": 1939,
+   "bySource": {
+    "scanner_feed": 800,
+    "shadow_trade_ledger": 1139
+   },
+   "evaluableSignals": 0,
+   "missingSignals": 1939,
+   "missingReasons": {
+    "STOP_LOSS_MISSING": 1939,
+    "TARGET1_MISSING": 1939,
+    "DATA_TIMESTAMP_INVALID": 1939,
+    "ENTRY_PRICE_INVALID": 1139
+   },
+   "observedDirections": [
+    "LONG"
+   ],
+   "unsupportedDirectionSignals": 0
+  },
+  {
+   "market": "US_STOCK",
+   "directionPolicy": "LONG_ONLY",
+   "naturalSignals": 1555,
+   "bySource": {
+    "paper_ledger_shadow_only": 88,
+    "scanner_feed": 1000,
+    "shadow_trade_ledger": 467
+   },
+   "evaluableSignals": 0,
+   "missingSignals": 1555,
+   "missingReasons": {
+    "STOP_LOSS_MISSING": 1555,
+    "TARGET1_MISSING": 1555,
+    "DATA_TIMESTAMP_INVALID": 1555,
+    "ENTRY_PRICE_INVALID": 555
+   },
+   "observedDirections": [
+    "LONG"
+   ],
+   "unsupportedDirectionSignals": 0
+  },
+  {
+   "market": "CRYPTO_SPOT",
+   "directionPolicy": "LONG_ONLY",
+   "naturalSignals": 2260,
+   "bySource": {
+    "scanner_feed": 2000,
+    "shadow_trade_ledger": 260
+   },
+   "evaluableSignals": 0,
+   "missingSignals": 2260,
+   "missingReasons": {
+    "STOP_LOSS_MISSING": 2260,
+    "TARGET1_MISSING": 2260,
+    "DATA_TIMESTAMP_INVALID": 2260,
+    "ENTRY_PRICE_INVALID": 1256
+   },
+   "observedDirections": [
+    "LONG"
+   ],
+   "unsupportedDirectionSignals": 0
+  },
+  {
+   "market": "CRYPTO_FUTURES",
+   "directionPolicy": "LONG_SHORT",
+   "naturalSignals": 3007,
+   "bySource": {
+    "scanner_candidates": 7,
+    "scanner_feed": 3000
+   },
+   "evaluableSignals": 0,
+   "missingSignals": 3007,
+   "missingReasons": {
+    "STOP_LOSS_MISSING": 3000,
+    "TARGET1_MISSING": 3007,
+    "DATA_TIMESTAMP_INVALID": 3007
+   },
+   "observedDirections": [
+    "LONG"
+   ],
+   "unsupportedDirectionSignals": 0
+  }
+ ],
+ "totals": {
+  "naturalSignals": 8761,
+  "evaluableSignals": 0,
+  "missingSignals": 8761,
+  "unsupportedDirectionSignals": 0
+ },
+ "verdict": {
+  "sampleSizeSufficient": true,
+  "evaluableSampleSufficient": false,
+  "reason": "자연 표본은 충분하지만 평가에 필요한 손절가·목표가·확정 데이터 시각이 원천에 기록되지 않아 평가 가능 표본이 0이다. 표본 부족(INSUFFICIENT_SAMPLE)이 아니라 데이터 결측(MISSING)이며, 승률·손익은 산출·주장하지 않는다.",
+  "profitabilityClaimAllowed": false,
+  "executionAuthority": "NONE"
+ }
+}

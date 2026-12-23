@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   UnifiedSearchResponseContractError,
   parseUnifiedAssetSuggestResponse,
-} from './unified-asset-search-response';
+} from './unified-asset-search-response.ts';
 
 const NOW = Date.parse('2026-09-09T05:50:00.000Z');
 const expected = { q: 'AAPL', asset: 'stock' as const, market: 'US' as const };

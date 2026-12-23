@@ -121,6 +121,11 @@ export function processCandle(state: PaperTradingState, action: ProcessPaperCand
         ));
       }
       position.target1Executed = true;
+      // 1차 목표 분할 익절 후 잔량은 본전 스톱으로 보호한다(백테스트 split50 규칙과 동일).
+      if (position.breakevenAfterTarget1 && position.remainingQuantity > EPSILON) {
+        position.stopLossPrice = position.entryPrice;
+        position.stopMovedToBreakeven = true;
+      }
       lastPosition = position;
     }
 
@@ -135,6 +140,24 @@ export function processCandle(state: PaperTradingState, action: ProcessPaperCand
         at,
       ));
       position.target2Executed = true;
+      lastPosition = position;
+    }
+
+    // 보유 시간 청산: 지평(예 4H 24시간·1D 5거래일)이 지나면 남은 물량을 종가로 닫는다.
+    const maxHoldingHours = Number(position.maxHoldingHours);
+    const openedAtMs = Date.parse(position.openedAt);
+    if (position.status !== 'closed' && position.remainingQuantity > EPSILON
+      && Number.isFinite(maxHoldingHours) && maxHoldingHours > 0
+      && Number.isFinite(openedAtMs) && candle.timestamp - openedAtMs >= maxHoldingHours * 3_600_000) {
+      fills.push(closePositionInternal(
+        state,
+        position,
+        position.remainingQuantity,
+        candle.close,
+        'time_exit',
+        `${action.eventId}:${position.id}:time_exit`,
+        at,
+      ));
       lastPosition = position;
     }
   }

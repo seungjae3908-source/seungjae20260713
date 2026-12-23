@@ -14,7 +14,15 @@ import {
   CryptoPricePrecisionService,
   type CryptoPricePrecisionService as CryptoPricePrecisionServiceContract,
 } from '../services/scanner-crypto-price-precision.service';
-import { rankScannerCandidates } from '../services/scanner-candidate-ranking.service';
+import { finalizeScannerCandidateOrder, rankScannerCandidates } from '../services/scanner-candidate-ranking.service';
+import { readWebGridSignalSearchCalibration } from '../services/futures-web-grid-signal-search-learning.service';
+import { loadScannerShadowRankingCalibration } from '../services/scanner-shadow-ranking-calibration.service';
+import {
+  marketIntelligenceNotAvailable,
+  scannerMarket,
+} from '../services/market-intelligence-client.service';
+import type { ScannerMarketIntelligenceCard } from '../services/scanner-market-intelligence.service';
+import type { ScannerSignalCard } from '../services/scanner-signal.types';
 import { buildScannerDiscoveryView } from '../services/scanner-discovery-view.service';
 import {
   scannerStrategyForTimeframe,
@@ -27,7 +35,7 @@ import {
   parseScannerGradeQuery,
 } from '../services/scanner-access-control.service';
 import { withScannerCanonicalActions } from '../services/scanner-market-action.service';
-import { deliverScannerTelegramAlerts } from '../services/scanner-telegram-delivery.service';
+import { deliverScannerTelegramAlerts, deliverScannerCalcTelegramAlerts } from '../services/scanner-telegram-delivery.service';
 import { deliverScannerTelegramFollowups } from '../services/telegram-signal-followup.service';
 import {
   ScannerRequestGuardError,
@@ -126,6 +134,44 @@ function routeError(res: Response, error: unknown) {
   });
 }
 
+// 인증 이후 라우트 처리 전체(스캔 + 정밀도 + 랭킹 + 후처리) 예산.
+// 스캔 데드라인(10초)만 지키면 시장정보·공개이벤트 후처리가 추가로 최대 7~8초 붙어
+// 12초를 넘기고 화면이 로딩 중 멈춘 것처럼 보였다(실측 13~18초).
+export const CRYPTO_SCANNER_ROUTE_BUDGET_MS = 10_500;
+
+function unavailableIntelligenceCards<T extends ScannerSignalCard>(
+  cards: T[],
+  reason: string,
+): ScannerMarketIntelligenceCard[] {
+  return cards.map((card) => {
+    const summary = marketIntelligenceNotAvailable(scannerMarket(card), card.symbol, reason);
+    return {
+      ...card,
+      marketIntelligence: {
+        ...summary,
+        directionalAdjustment: 0,
+        baseScore: card.score,
+        adjustedScore: card.score,
+      },
+    };
+  });
+}
+
+async function withPostBudget<T>(promise: Promise<T>, budgetMs: number, fallback: () => T): Promise<T> {
+  if (budgetMs <= 0) return fallback();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((resolve) => {
+        timer = setTimeout(() => resolve(fallback()), budgetMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 export function createCryptoSignalScanRouter(dependencies: CryptoSignalScanRouteDependencies = {}): IRouter {
   const router: IRouter = Router();
   const scanner = dependencies.scanner ?? CryptoSignalScannerService;
@@ -158,9 +204,21 @@ export function createCryptoSignalScanRouter(dependencies: CryptoSignalScanRoute
     req.once('aborted', abort);
     res.once('close', abort);
     let lease: ReturnType<ScannerRequestGuard['acquire']> | null = null;
+    const routeStartedAt = Date.now();
+    let stage = 'guard';
+    let finished = false;
+    // 라우트가 예산을 넘겨 멈춘 것처럼 보일 때 어느 단계에 머물렀는지 로그로 남긴다.
+    const watchdog = setTimeout(() => {
+      if (finished) return;
+      console.log('[crypto-scan] exceed', JSON.stringify({
+        market, timeframe: selectedTimeframe, stage, elapsedMs: Date.now() - routeStartedAt,
+      }));
+    }, 13_000);
+    watchdog.unref?.();
     try {
       lease = guard.acquire(req.member!.id, requestKey(req, market));
       const softMinimumScore = number(req.query.minimumScore, 0, 100);
+      stage = 'scan';
       const scanned = await scanner.scan({
         memberId: req.member!.id,
         market,
@@ -174,16 +232,50 @@ export function createCryptoSignalScanRouter(dependencies: CryptoSignalScanRoute
         signal: controller.signal,
       });
       if (controller.signal.aborted || res.writableEnded) return;
-      const result = await precision.align(market, scanned, controller.signal);
+      const scanMs = Date.now() - routeStartedAt;
+      stage = 'align';
+      // 가격 단위 정렬은 공급자 조회(최대 2.5초)를 기다린다. 스캔이 오래 걸린 뒤에는
+      // 남은 예산 안에서만 시도하고, 초과하면 정렬 없이 스캔 결과를 그대로 쓴다.
+      const remainingForAlign = CRYPTO_SCANNER_ROUTE_BUDGET_MS - (Date.now() - routeStartedAt);
+      const alignBudgetMs = Math.min(2_500, remainingForAlign - 2_000);
+      let alignBudgetExceeded = false;
+      const result = alignBudgetMs >= 300
+        ? await withPostBudget(
+          precision.align(market, scanned, controller.signal).catch(() => scanned),
+          alignBudgetMs,
+          () => { alignBudgetExceeded = true; return scanned; },
+        )
+        : scanned;
       if (controller.signal.aborted || res.writableEnded) return;
+      const alignMs = Date.now() - routeStartedAt - scanMs;
+      stage = 'calibrate';
 
+      // 방향 필터(NEUTRAL 제외)를 랭킹 전에 적용한다. 랭킹 top10 안에 NEUTRAL 이 섞이면
+      // 뒤에서 걸러져 화면에 3개만 남고 순번도 1·5·10 처럼 비연속으로 보이던 문제를 막는다.
+      const directionEligibleCards = result.cards.filter((card) => (
+        market === 'spot'
+          ? card.direction === 'LONG'
+          : card.direction === 'LONG' || card.direction === 'SHORT'
+      ));
+      // 신호검색기 학습 보정은 같은 원장(코인선물)에서 산정한 값이므로 선물 스캔에만 적용한다.
+      const learningScoreAdjustments = market === 'futures'
+        ? readWebGridSignalSearchCalibration()?.ranking.scoreAdjustments
+        : undefined;
+      // 그림자 결산 라벨 기반 품질점수 구간 보정(스팟·선물 공통, 10분 캐시).
+      const shadowCalibration = await loadScannerShadowRankingCalibration().catch(() => null);
+      const qualityScoreAdjustments = shadowCalibration?.lanes[market === 'spot' ? 'SPOT' : 'FUTURES']?.bands;
       const ranking = rankScannerCandidates({
-        cards: result.cards,
+        cards: directionEligibleCards,
         market: result.market,
         strategy: strategyMode,
         softMinimumScore,
         limit: 10,
+        learningScoreAdjustments,
+        qualityScoreAdjustments,
+        timeframe: selectedTimeframe,
+        shadowContextAdjustments: shadowCalibration?.contextAdjustments,
       });
+      stage = 'overlay';
       const baseRankedCards = ranking.cards.map((card) => card.signalGrade === 'B'
         ? { ...card, strongSignalEligible: false, signalState: 'CANDIDATE' as const }
         : card);
@@ -196,18 +288,50 @@ export function createCryptoSignalScanRouter(dependencies: CryptoSignalScanRoute
           ? card.direction === 'LONG'
           : card.direction === 'LONG' || card.direction === 'SHORT'
       ));
-      const intelligenceCards = await enrichScannerCardsWithMarketIntelligence(
-        directionFilteredCards,
-        dependencies.marketIntelligence,
-      );
+      // 후처리(시장정보·공개이벤트)는 라우트 전체 예산 안에서만 수행한다.
+      // 예산을 넘기면 카드 삭제 없이 NOT_AVAILABLE 컨텍스트로 즉시 응답한다.
+      stage = 'intelligence';
+      const remainingForIntelligence = CRYPTO_SCANNER_ROUTE_BUDGET_MS - (Date.now() - routeStartedAt);
+      let intelligenceCards: ScannerMarketIntelligenceCard[];
+      const intelligenceStart = Date.now();
+      if (!directionFilteredCards.length) {
+        intelligenceCards = [];
+      } else if (remainingForIntelligence <= 1_000) {
+        intelligenceCards = unavailableIntelligenceCards(directionFilteredCards, 'SCANNER_POST_BUDGET_EXCEEDED');
+      } else {
+        intelligenceCards = await withPostBudget(
+          enrichScannerCardsWithMarketIntelligence(directionFilteredCards, dependencies.marketIntelligence),
+          Math.min(1_500, remainingForIntelligence - 500),
+          () => unavailableIntelligenceCards(directionFilteredCards, 'SCANNER_POST_BUDGET_EXCEEDED'),
+        );
+      }
+      const intelligenceMs = Date.now() - intelligenceStart;
       if (controller.signal.aborted || res.writableEnded) return;
-      const rankedCards = await enrichCryptoScannerCardsWithPublicEventContext(intelligenceCards, {
-        market,
-        maxCandidates: 2,
-        budgetMs: 800,
-        signal: controller.signal,
-      });
+      stage = 'events';
+      const remainingForEvents = CRYPTO_SCANNER_ROUTE_BUDGET_MS - (Date.now() - routeStartedAt);
+      const eventStart = Date.now();
+      const enrichedCards = intelligenceCards.length
+        ? await enrichCryptoScannerCardsWithPublicEventContext(intelligenceCards, {
+          market,
+          maxCandidates: 2,
+          budgetMs: Math.max(0, Math.min(500, remainingForEvents)),
+          enabled: remainingForEvents >= 200,
+          signal: controller.signal,
+        })
+        : [];
+      const eventMs = Date.now() - eventStart;
       if (controller.signal.aborted || res.writableEnded) return;
+      stage = 'respond';
+      const rankedCards = finalizeScannerCandidateOrder(enrichedCards);
+      const totalMs = Date.now() - routeStartedAt;
+      if (scanMs > 8_000 || totalMs > 11_000 || alignBudgetExceeded) {
+        console.log('[crypto-scan] slow', JSON.stringify({
+          market, timeframe: selectedTimeframe, totalMs, scanMs, alignMs, intelligenceMs, eventMs,
+          alignBudgetExceeded,
+          cards: rankedCards.length, completed: result.execution.completedCount,
+          timeoutCount: result.execution.timeoutCount, partial: result.execution.partial,
+        }));
+      }
       const discovery = buildScannerDiscoveryView(result.cards, {
         tradeReviewCount: rankedCards.length,
         limit: 100,
@@ -257,6 +381,8 @@ export function createCryptoSignalScanRouter(dependencies: CryptoSignalScanRoute
                 stopLoss: card.pricePlan.stopLoss,
                 targets: card.pricePlan.targets,
                 evidence: card.matched,
+                signalGrade: card.signalGrade,
+                signalQualityPass: card.signalQuality ? card.signalQuality.pass : undefined,
               }
               : alert;
           }),
@@ -279,8 +405,9 @@ export function createCryptoSignalScanRouter(dependencies: CryptoSignalScanRoute
         message: `${baseMessage} · 검색 후보 ${discovery.candidateCount}개 · 매매 검토 ${rankedCards.length}개`,
       };
       const canonicalResult = withScannerCanonicalActions(rankedResult);
+      const tierFiltered = filterScannerResponseForTier(canonicalResult, membershipLevel, requestedGrade ?? undefined);
       const visibleResult = (dependencies.aiReviewer ?? scannerAiEvidenceReviewer).capture(req.member!.id,
-        withScannerOutcome(filterScannerResponseForTier(canonicalResult, membershipLevel, requestedGrade ?? undefined)));
+        withScannerOutcome({ ...tierFiltered, cards: finalizeScannerCandidateOrder(tierFiltered.cards) }));
       productPaperSourceRegistry.captureScanner(req.member!.id, visibleResult, String(process.env.DEPLOY_SHA ?? '').trim().toLowerCase());
       void deliverScannerTelegramAlerts(
         visibleResult.alerts,
@@ -288,6 +415,7 @@ export function createCryptoSignalScanRouter(dependencies: CryptoSignalScanRoute
         undefined,
         { timeframe: selectedTimeframe, generatedAt: visibleResult.generatedAt, memberId: req.member!.id },
       );
+      void deliverScannerCalcTelegramAlerts(visibleResult.cards, { timeframe: selectedTimeframe, generatedAt: visibleResult.generatedAt, memberId: req.member!.id });
       void deliverScannerTelegramFollowups(visibleResult.cards);
       res.setHeader('Cache-Control', 'no-store, max-age=0');
       res.setHeader('X-Scanner-Request-Id', result.requestId);
@@ -309,6 +437,8 @@ export function createCryptoSignalScanRouter(dependencies: CryptoSignalScanRoute
       if (controller.signal.aborted || res.writableEnded) return;
       return routeError(res, error);
     } finally {
+      finished = true;
+      clearTimeout(watchdog);
       lease?.release();
       req.removeListener('aborted', abort);
       res.removeListener('close', abort);

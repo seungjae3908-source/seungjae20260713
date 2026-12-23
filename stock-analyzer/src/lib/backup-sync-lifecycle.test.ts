@@ -5,7 +5,7 @@ import {
   prepareBackupForSessionEnd,
   registerBackupSessionLifecycle,
   resumeBackupForSession,
-} from './backup-sync-lifecycle';
+} from './backup-sync-lifecycle.ts';
 
 function deferred() {
   let resolve!: () => void;

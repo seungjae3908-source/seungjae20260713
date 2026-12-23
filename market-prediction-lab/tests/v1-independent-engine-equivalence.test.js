@@ -185,6 +185,7 @@ test("one-pass independent engine is economically equivalent to V1 for spot long
     costModel: {
       entryFeeRate: 0.0004,
       exitFeeRate: 0.0004,
+      taxRate: 0,
       slippageRate: 0.0002,
       spreadRate: 0.0001,
       latencyBars: 1,
@@ -208,6 +209,7 @@ test("one-pass independent engine is economically equivalent to V1 for futures s
     costModel: {
       entryFeeRate: 0.0004,
       exitFeeRate: 0.0004,
+      taxRate: 0,
       slippageRate: 0.00025,
       spreadRate: 0.00015,
       latencyBars: 1,

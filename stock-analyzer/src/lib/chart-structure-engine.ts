@@ -1,4 +1,4 @@
-import type { NormalizedChartCandle } from './chart-candle-normalizer';
+import type { NormalizedChartCandle } from './chart-candle-normalizer.ts';
 
 export type ChartPivotKind = 'high' | 'low';
 export type ChartPivotClassification = 'HH' | 'LH' | 'EH' | 'HL' | 'LL' | 'EL' | 'UNCLASSIFIED';

@@ -1,0 +1,27 @@
+[Unit]
+StartLimitIntervalSec=300
+StartLimitBurst=10
+Description=Goose Gateway Control Plane - Goose bot bridge (reads sessions.db read-only, replies via existing bot)
+Documentation=file:///root/seungjae20260713/docs/gateway-control-architecture.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/root/seungjae20260713
+Environment=NODE_ENV=production
+# 긴 작업 중에도 '멈춰/이어서 해'가 즉시 먹히게 하는 텔레그램 큐 엿보기(비파괴). 0 이면 끈다.
+Environment=GATEWAY_PEEK_CONTROL=1
+# Gateway 의 getUpdates 소비자를 뺏지 않는다. sessions.db 는 읽기 전용으로만 연다.
+ExecStart=/usr/bin/node /root/seungjae20260713/tools/app-audit/gateway-control/controller.mjs \
+  --state-root /var/lib/investment-research-production bridge
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+StandardOutput=append:/root/qa-staging/data/gw-control-logs/bridge.log
+StandardError=append:/root/qa-staging/data/gw-control-logs/bridge.log
+
+[Install]
+WantedBy=multi-user.target

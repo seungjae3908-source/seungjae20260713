@@ -60,9 +60,21 @@ export function tradeAutomationJournalPayloadsFromSnapshot(
     if (!plan || filledQuantity == null || averageFillPrice == null) return [];
 
     const requestedQuantity = finitePositive(order.requestedQuantity) ?? filledQuantity;
-    const remainingQuantity = typeof order.remainingQuantity === 'number' && Number.isFinite(order.remainingQuantity)
+    const storedRemaining = typeof order.remainingQuantity === 'number' && Number.isFinite(order.remainingQuantity)
       ? Math.max(0, order.remainingQuantity)
-      : Math.max(0, requestedQuantity - filledQuantity);
+      : null;
+    // 잔여수량은 정의상 (요청 - 체결)이다. 과거 Paper 체결 기록 일부는 전량 체결
+    // 뒤에도 remainingQuantity 를 갱신하지 않아(예: 0.002222/0.002222/0.002222)
+    // 통합저널 정합성 검사에서 수량 불일치로 잡혔다. 저장 주문은 고치지 않고,
+    // 저널이 파생하는 필드만 정의값을 쓰되 사실은 로그로 남긴다.
+    const derivedRemaining = Math.max(0, requestedQuantity - filledQuantity);
+    const remainingQuantity = storedRemaining != null
+      && Math.abs(storedRemaining - derivedRemaining) <= Math.max(1e-10, requestedQuantity * 1e-8)
+      ? storedRemaining : derivedRemaining;
+    if (storedRemaining != null && remainingQuantity !== storedRemaining) {
+      console.warn('[unified-journal] stored remainingQuantity inconsistent; using requested-filled',
+        JSON.stringify({ orderId: order.id, requestedQuantity, filledQuantity, storedRemaining, derivedRemaining }));
+    }
     const fills = Array.isArray(order.fills) ? order.fills : [];
     const lastFill = fills.length
       ? [...fills].sort((a, b) => a.filledAt.localeCompare(b.filledAt)).at(-1) ?? null

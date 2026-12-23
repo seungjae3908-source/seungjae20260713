@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Power, RefreshCw, ShieldAlert } from 'lucide-react';
 import { authorizedFetch } from '@/lib/auth-fetch';
+import { describeHttpFailure } from '@/lib/error-reason';
+import { buildRichtradePreset, richtradeRuleRows } from '@/lib/richtrade-rules';
 import { cn } from '@/lib/utils';
 
 type Exchange = 'bitget' | 'upbit' | 'kiwoom' | 'toss';
@@ -41,7 +43,7 @@ type Status = {
   initialMaxOrderKrw?: number;
   discoveryMaxOrderKrw?: number;
   administratorOrderBaseline?: boolean;
-  maximumBitgetLeverage?: 3 | 7;
+  maximumBitgetLeverage?: number;
   administratorLeveragePolicy?: boolean;
   connections: Array<{
     exchange: Exchange; accountMode: 'paper' | 'mock' | 'live'; configured: boolean;
@@ -88,6 +90,16 @@ type Status = {
     enabled: boolean;
     liveModeRequested: boolean;
     lastTickAt: string | null;
+    /** Heartbeat attempt vs clean tick vs real work are distinct server timestamps. */
+    lastSuccessfulTickAt?: string | null;
+    lastActivityAt?: string | null;
+    lastActivity?: {
+      evaluated: number;
+      filledOrders: number;
+      createdPlans: number;
+      paperExitOrders: number;
+      liveExitOrders: number;
+    } | null;
     tickOk: boolean | null;
     handoffReady: boolean;
     newEntriesFailClosed: boolean;
@@ -177,7 +189,7 @@ const MARKET_DESCRIPTIONS: Record<Market, string> = {
   crypto_futures: 'Bitget 고정 · LONG/SHORT, isolated · 역할별 레버리지 상한',
 };
 
-const BITGET_LEVERAGE_OPTIONS = [2, 3, 4, 5, 6, 7] as const;
+const BITGET_LEVERAGE_OPTIONS = [2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
 
 const DEFAULT_MARKETS: MarketSwitches = {
   domestic_stock: true,
@@ -268,6 +280,7 @@ export function TradeAutomationSettings({
   const [draft, setDraft] = useState<UiPolicy>(() => normalizeUiPolicy(fixture?.policy));
   const [loading, setLoading] = useState(!fixture);
   const [message, setMessage] = useState('');
+  const [stopping, setStopping] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const refreshInFlight = useRef(false);
   const statusReadController = useRef<AbortController | null>(null);
@@ -319,6 +332,29 @@ export function TradeAutomationSettings({
     setDraft((current) => ({ ...current, [key]: Number(value) }));
   }
 
+  function applyRichtradePreset() {
+    const preset = buildRichtradePreset({
+      totalCapitalKrw: draft.totalCapitalKrw,
+      maximumBitgetLeverage,
+      initialMaxOrderKrw: status?.initialMaxOrderKrw,
+    });
+    const applied: UiPolicy = {
+      ...draft,
+      bitgetLeverage: preset.bitgetLeverage as Policy['bitgetLeverage'],
+      maxOrderKrw: preset.maxOrderKrw,
+      maxOpenPositions: preset.maxOpenPositions,
+      maxAssetPercent: preset.maxAssetPercent,
+    };
+    setDraft(applied);
+    setConfirming(false);
+    void save(
+      true,
+      applied,
+      `리치트레이딩 실행 규칙을 설정값에 반영해 저장했습니다. ${preset.notes.join(' · ')}. `
+      + '실거래 스위치는 이 버튼으로 켜지지 않습니다.',
+    );
+  }
+
   function toggleAutomatic() {
     setDraft((current) => {
       if (current.emergencyStopped || current.newEntriesStopped) return current;
@@ -356,17 +392,18 @@ export function TradeAutomationSettings({
     });
   }
 
-  async function save(confirmed: boolean) {
+  async function save(confirmed: boolean, overrideDraft?: UiPolicy, successNote?: string) {
+    const base = overrideDraft ?? draft;
     const outbound: UiPolicy = {
-      ...draft,
+      ...base,
       mode: 'automatic',
-      bitgetLeverage: Math.min(draft.bitgetLeverage, maximumBitgetLeverage) as Policy['bitgetLeverage'],
-      exchangeEnabled: exchangesForMarkets(draft.marketEnabled, draft.stockBrokerByMarket),
+      bitgetLeverage: Math.min(base.bitgetLeverage, maximumBitgetLeverage) as Policy['bitgetLeverage'],
+      exchangeEnabled: exchangesForMarkets(base.marketEnabled, base.stockBrokerByMarket),
     };
     if (fixture) {
       setDraft(outbound);
       setStatus((current) => current ? { ...current, policy: outbound } : current);
-      setMessage('테스트 설정이 저장되었습니다.');
+      setMessage(successNote ?? '테스트 설정이 저장되었습니다.');
       setConfirming(false);
       return;
     }
@@ -381,9 +418,9 @@ export function TradeAutomationSettings({
       const normalized = normalizeUiPolicy(payload.policy);
       setDraft(normalized);
       setStatus((current) => current ? { ...current, policy: payload.policy! } : current);
-      setMessage(normalized.automaticEnabled
+      setMessage(successNote ?? (normalized.automaticEnabled
         ? '자동매매가 켜졌습니다. 활성 시장의 새 신호는 주문별 승인 없이 위험검사를 통과하면 자동 처리됩니다.'
-        : '자동매매 설정을 저장했습니다. 현재 자동 실행은 꺼져 있습니다.');
+        : '자동매매 설정을 저장했습니다. 현재 자동 실행은 꺼져 있습니다.'));
       setConfirming(false);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '저장하지 못했습니다.');
@@ -466,6 +503,9 @@ export function TradeAutomationSettings({
   }
 
   async function emergencyStop() {
+    if (stopping) return; // 중복 클릭으로 같은 비상정지 요청이 여러 번 나가지 않게 막는다.
+    setStopping(true);
+    setMessage('비상정지를 서버에 요청하고 있습니다.');
     const stoppedMarkets: MarketSwitches = {
       domestic_stock: false,
       us_stock: false,
@@ -485,22 +525,30 @@ export function TradeAutomationSettings({
       setMessage('비상정지: 4시장 신규 주문이 모두 차단되었습니다.');
       return;
     }
-    const response = await authorizedFetch('/api/trade-automation/emergency-stop', { method: 'POST' });
-    const payload = await response.json() as { error?: string };
-    if (!response.ok) {
-      setMessage(payload.error ?? '비상정지에 실패했습니다.');
-      return;
+    try {
+      const response = await authorizedFetch('/api/trade-automation/run/emergency-stop', { method: 'POST' });
+      // 서버가 JSON 이 아닌 본문(프록시 502 HTML 등)을 돌려줘도 파싱 실패로 예외가 새지 않게 한다.
+      const payload = await response.json().catch(() => null) as { error?: string } | null;
+      if (!response.ok) {
+        setMessage(payload?.error ?? describeHttpFailure(response.status, '비상정지'));
+        return;
+      }
+      setDraft((current) => ({
+        ...current,
+        mode: 'automatic',
+        automaticEnabled: false,
+        emergencyStopped: true,
+        newEntriesStopped: false,
+        marketEnabled: stoppedMarkets,
+        exchangeEnabled: exchangesForMarkets(stoppedMarkets, current.stockBrokerByMarket),
+      }));
+      setMessage('비상정지: 4시장 신규 주문이 모두 차단되었습니다.');
+    } catch {
+      // 네트워크 예외도 반드시 사용자에게 알린다(비상정지가 적용됐다고 오인하면 안 된다).
+      setMessage(describeHttpFailure(null, '비상정지'));
+    } finally {
+      setStopping(false);
     }
-    setDraft((current) => ({
-      ...current,
-      mode: 'automatic',
-      automaticEnabled: false,
-      emergencyStopped: true,
-      newEntriesStopped: false,
-      marketEnabled: stoppedMarkets,
-      exchangeEnabled: exchangesForMarkets(stoppedMarkets, current.stockBrokerByMarket),
-    }));
-    setMessage('비상정지: 4시장 신규 주문이 모두 차단되었습니다.');
   }
 
   const connections = Object.fromEntries(
@@ -595,9 +643,7 @@ export function TradeAutomationSettings({
 
     {!selectedMarket || selectedMarket === 'domestic_stock' || selectedMarket === 'us_stock' ? <div className="mt-4 rounded-2xl border border-card-border bg-background p-3" data-testid="stock-broker-routing">
       <p className="text-xs font-extrabold">주식 증권사 선택</p>
-      <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
-        국내주식은 Toss 또는 Kiwoom을 선택하고, 미국주식은 Kiwoom으로 고정합니다. 코인현물은 Upbit, 코인선물은 Bitget으로 고정됩니다.
-      </p>
+      {null}
       <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
         {((selectedMarket === 'domestic_stock' || selectedMarket === 'us_stock') ? [selectedMarket] : ['domestic_stock', 'us_stock'] as StockMarket[]).map((market) => (
           <label key={market} className="rounded-xl border border-card-border bg-card p-3 text-xs font-extrabold">
@@ -653,7 +699,7 @@ export function TradeAutomationSettings({
               ? `${connection.accountMode === 'live' ? '실전 거래키 저장됨' : connection.accountMode === 'mock' ? '모의' : 'Paper'} · ${providerVerified ? '검증됨' : '검증 필요'} · ${automaticReady ? '자동게이트 준비' : automaticGateEnabled ? '자동게이트 ON · 차단요인 확인' : '자동게이트 OFF'}`
               : '거래키 미연결 · 모의매매는 가능'}
           </p>
-          <p className="mt-1 text-[10px] text-muted-foreground">API 키 값은 화면에 표시하지 않습니다.</p>
+          {null}
         </div>;
       })}
     </div>
@@ -742,9 +788,46 @@ export function TradeAutomationSettings({
           ))}
       </select>
       <span className="mt-2 block text-[11px] font-semibold text-muted-foreground">
-        {maximumBitgetLeverage === 7 ? '관리자 최대 7배' : '회원 최대 3배'} · isolated만 허용
+        {`최대 ${maximumBitgetLeverage}배`} · isolated만 허용
       </span>
     </label> : null}
+
+    <div className="mt-3 rounded-2xl border border-card-border bg-background p-3" data-testid="richtrade-preset">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-xs font-extrabold">리치트레이딩 실행 규칙 · 참고 이식</p>
+          <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
+            공개 파일에서 확인된 실행 규칙만 옮겼습니다. 방향 판단(롱/숏)은 그쪽 비공개 서버에 있어 이 앱에는 없습니다.
+          </p>
+        </div>
+        <span className="shrink-0 rounded-full border border-card-border px-2.5 py-1 text-[10px] font-extrabold">
+          설정값 프리셋 · 실거래 스위치 아님
+        </span>
+      </div>
+      <dl className="mt-2 grid grid-cols-1 gap-1 text-[11px] sm:grid-cols-2">
+        {richtradeRuleRows().map((row) => (
+          <div key={row.label} className="flex items-baseline gap-2 rounded-xl bg-secondary/50 px-2 py-1">
+            <dt className="w-[82px] shrink-0 font-extrabold">{row.label}</dt>
+            <dd className="min-w-0">
+              <span className="font-bold">{row.value}</span>
+              <span className="ml-1 break-words text-muted-foreground">{row.note}</span>
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <button
+        type="button"
+        onClick={applyRichtradePreset}
+        data-testid="richtrade-preset-apply"
+        className="mt-2 w-full rounded-xl border border-card-border bg-secondary px-3 py-2 text-xs font-extrabold"
+      >
+        이 규칙을 설정값에 반영 · 바로 저장
+      </button>
+      <p className="mt-2 text-[10px] leading-4 text-muted-foreground">
+        누르면 배율·주문한도·보유종목·비중이 이 앱 서버 상한에 맞춰 저장됩니다. 실거래 스위치는 켜지지 않습니다.
+        일일 손실한도·연속 손실 차단 같은 기존 안전장치는 지우지 않습니다.
+      </p>
+    </div>
 
     {canManagePilot ? <div className="mt-3 rounded-2xl border border-card-border bg-background p-3 text-xs" data-testid="formula-ai-pilot-control">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -806,7 +889,7 @@ export function TradeAutomationSettings({
           ? <div data-testid="global-trading-stop" className="flex items-center justify-center rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-center text-sm font-extrabold text-destructive">
               서버 전체 비상정지 · 관리자 해제 필요
             </div>
-          : <button type="button" onClick={() => void emergencyStop()} className="flex items-center justify-center gap-2 rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm font-extrabold text-destructive">
+          : <button type="button" onClick={() => void emergencyStop()} disabled={stopping} aria-busy={stopping} className="flex items-center justify-center gap-2 rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm font-extrabold text-destructive disabled:opacity-50">
               <Power className="h-4 w-4" />긴급정지
             </button>}
     </div>

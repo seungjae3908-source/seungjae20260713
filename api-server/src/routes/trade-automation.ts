@@ -5,8 +5,11 @@ import type { AccountProvider, CanonicalPosition } from '../features/account-rea
 import {
   createServiceRoleTradingRepository, createSupabaseTradingRepository, safeConnections, type TradingRepository,
 } from '../services/trade-automation.repository';
+import { readFile } from 'node:fs/promises';
 import { tripKillSwitchForRiskFailure } from '../services/trade-kill-switch.service';
+import { CRYPTO_LIVE_ARM_HARD_CAP_KRW, CRYPTO_LIVE_ARM_MARKETS, CRYPTO_LIVE_ARM_MAX_TTL_MINUTES, normalizeCryptoLiveArm } from '../services/crypto-live-arm.service';
 import { automaticLiveExecutionEnabled, liveExecutionEnabled, TradeAutomationService } from '../services/trade-automation.service';
+import { syncFuturesWebGridCapitalFromPolicy } from '../services/futures-web-grid-capital-sync.service';
 import { TradeCancelReconciliationService } from '../services/trade-cancel-reconciliation.service';
 import { TradeExecutionService } from '../services/trade-execution.service';
 import { liveTradingHoldings, paperTradingHoldings } from '../services/trading-holdings-readonly.service';
@@ -38,15 +41,19 @@ import {
   recordAutoRunResume,
   registerAutoRunLiveResolver,
   startAutoRun,
+  startAutoRunMarket,
   stopAutoRun,
+  stopAutoRunMarket,
   type AutoRunLiveResolver,
 } from '../services/trade-automation-run-control.service';
 import { auditAutomaticLivePreactivation } from '../services/automatic-live-preactivation-audit.service';
 import { assertPublicLivePlanOrigin, publicPlanPolicy, assertPublicPlanApprovalOrigin } from '../services/public-live-plan-origin.service';
+import { kstDayKey } from '../services/kst-day-key';
 import { createSupabasePaperJournalRepository } from '../services/paper-journal-supabase.repository';
 import { getUserSupabase } from '../lib/supabase';
 import type { StoredPaperJournalRecord } from '../services/paper-journal.types';
 import { memberAutomaticPaperReadiness } from '../services/member-auto-trading-readiness.service';
+import { buildSafetyGate } from '../services/auto-trading-safety-gate.service';
 import { readUserTelegramDeliveryWorkerHealth } from '../features/user-broker-telegram/user-broker-telegram.worker';
 import {
   buildSplitLegRevalidationEvidence,
@@ -66,9 +73,17 @@ import {
   type ReadonlyCredentialProvider,
 } from '../features/account-readonly/account-readonly.repository';
 import { normalizeTradingPolicy } from '../services/trade-automation-risk.service';
+import {
+  activeAutomaticPositions,
+  emergencyStopPolicy,
+  pausePolicy,
+} from '../services/member-trading-stop.service';
 import { liveConnectionVerificationAllowsReducingExit, liveConnectionVerificationFresh } from '../services/live-connection-verification.service';
 import {
+  MEMBER_ASSET_CLASS_CAP_KRW,
+  MEMBER_ORDER_LIMIT_MAX_KRW,
   enforceMemberTradingPolicy,
+  limitFromCapital,
   resumeMemberTradingPolicy,
 } from '../services/trade-automation-policy-guard.service';
 import { spotLiveRuntimeStatus } from '../services/spot-live-limited-capability.service';
@@ -94,6 +109,7 @@ import type {
 } from '../services/trade-automation.types';
 import {
   PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE,
+  PRODUCTION_EXCHANGE_MAX_BITGET_LEVERAGE,
   PRODUCTION_ADMIN_DISCOVERY_MAX_SINGLE_ENTRY_KRW,
   PRODUCTION_ADMIN_MAX_SINGLE_ENTRY_KRW,
   PRODUCTION_MEMBER_MAX_BITGET_LEVERAGE,
@@ -104,6 +120,17 @@ import {
 
 const router: IRouter = Router();
 router.use(createScannerPaperPlansRouter());
+// 자동매매 설정·계좌 연결·작동/종료를 바꾸는 쓰기 요청이 오면 /status 캐시를 즉시 버린다.
+// 그래야 화면이 낡은 '작동중' 스냅샷을 붙잡지 않고 새 계산을 받는다.
+router.use((req, res, next) => {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
+  const userId = String((req as AuthenticatedRequest).member?.id ?? '');
+  if (userId) {
+    tradeAutomationStatusCache.delete(userId);
+    activePositionsCache.delete(userId);
+  }
+  return next();
+});
 const EXCHANGES = new Set<TradingExchange>(['bitget', 'upbit', 'kiwoom', 'toss']);
 const CANCEL_RECONCILIATION_STATES = new Set([
   'SUBMITTED', 'ACCEPTED', 'PARTIALLY_FILLED', 'CANCEL_REQUESTED', 'RECOVERY_REQUIRED',
@@ -184,12 +211,6 @@ const PENDING_ORDER_STATES = new Set<TradingOrder['state']>([
   'RECOVERY_REQUIRED',
 ]);
 
-function kstDayKey(value: string | number): string | null {
-  const time = typeof value === 'number' ? value : Date.parse(value);
-  if (!Number.isFinite(time)) return null;
-  return new Date(time + (9 * 60 * 60 * 1000)).toISOString().slice(0, 10);
-}
-
 type MarketActivitySummary = {
   pendingOrders: number;
   recoveryRequiredOrders: number;
@@ -214,6 +235,16 @@ const AUTO_RUN_SCOPE_KEY: Record<TradingAssetClass, 'KR_STOCK' | 'US_STOCK' | 'C
   crypto_futures: 'CRYPTO_FUTURES',
 };
 
+/** 클라이언트가 보내는 4시장 키(KR_STOCK/…)와 assetClass 이름을 모두 받는다. */
+function normalizeRunMarket(raw: unknown): TradingAssetClass | null {
+  const value = String(raw ?? '').trim().toUpperCase();
+  if (!value) return null;
+  const direct = Object.entries(AUTO_RUN_SCOPE_KEY).find(([, key]) => key === value);
+  if (direct) return direct[0] as TradingAssetClass;
+  const assetClasses = Object.keys(AUTO_RUN_SCOPE_KEY) as TradingAssetClass[];
+  return assetClasses.find((assetClass) => assetClass.toUpperCase() === value) ?? null;
+}
+
 /**
  * A market runs LIVE only when every server gate is open: the background LIVE
  * worker, the provider's automatic LIVE gate and the owner's per-market LIVE
@@ -225,8 +256,14 @@ const autoRunLiveResolver: AutoRunLiveResolver = (assetClass, exchange) => liveB
   && automaticLiveMarketScope().includes(AUTO_RUN_SCOPE_KEY[assetClass]);
 registerAutoRunLiveResolver(autoRunLiveResolver);
 
-async function autoRunStatus(repository: TradingRepository, userId: string, policy: TradingPolicy, globalStopped: boolean) {
-  const [{ control, storageReady }, audit] = await Promise.all([
+async function autoRunStatus(
+  repository: TradingRepository,
+  userId: string,
+  policy: TradingPolicy,
+  globalStopped: boolean,
+  preloaded?: Promise<[{ control: any; storageReady: boolean }, Awaited<ReturnType<typeof readAutoRunAudit>>]>,
+) {
+  const [{ control, storageReady }, audit] = preloaded ? await preloaded : await Promise.all([
     readAutoRunControl(repository, userId),
     readAutoRunAudit(repository, userId, 5),
   ]);
@@ -337,10 +374,12 @@ type EntryOrderCancellation = {
   entryOrderCancelsPending: number;
   entryOrderCancelFailures: number;
   protectiveExitOrdersKept: number;
+  manualOrdersKept: number;
 };
 
 async function cancelOpenEntryOrders(
   repository: TradingRepository, userId: string, summary: EntryOrderCancellation,
+  onlyMarket?: TradingAssetClass,
 ) {
   const cancellation = new TradeCancelReconciliationService(repository);
   for (const order of await repository.listOrders(userId)) {
@@ -349,6 +388,8 @@ async function cancelOpenEntryOrders(
       const plan = await repository.getPlan(userId, order.planId);
       if (!plan) throw new Error('TRADE_PLAN_NOT_FOUND');
       if (!isEntryOrderPlan(plan)) { summary.protectiveExitOrdersKept += 1; continue; }
+      // 시장별 종료: 그 시장 계획의 주문만 취소한다.
+      if (onlyMarket && tradingAssetClassForPlan(plan) !== onlyMarket) continue;
       const canceled = await cancellation.cancel(userId, plan, order);
       if (canceled.state === 'CANCELED') summary.entryOrdersCanceled += 1;
       else summary.entryOrderCancelsPending += 1;
@@ -360,8 +401,146 @@ async function cancelOpenEntryOrders(
 }
 
 function emptyEntryOrderCancellation(): EntryOrderCancellation {
-  return { entryOrdersCanceled: 0, entryOrderCancelsPending: 0, entryOrderCancelFailures: 0, protectiveExitOrdersKept: 0 };
+  return {
+    entryOrdersCanceled: 0, entryOrderCancelsPending: 0,
+    entryOrderCancelFailures: 0, protectiveExitOrdersKept: 0, manualOrdersKept: 0,
+  };
 }
+
+/**
+ * 일시정지/긴급정지: "자동매매가 낸" 미체결 진입 주문만 취소한다.
+ * - executionMode !== 'automatic' 인 주문(직접 낸 주문)은 절대 취소하지 않는다.
+ * - 보호주문(reduce-only·현물 SELL)도 유지한다 — 포지션을 들고 있는 동안 손절선이 사라지면 안 된다.
+ * - 거래소 전체 취소(cancel-all) 같은 명령은 쓰지 않는다. 주문 1건씩 정식 취소 경로로만 처리한다.
+ */
+async function cancelOpenUnfilledOrders(
+  repository: TradingRepository, userId: string, summary: EntryOrderCancellation,
+) {
+  const cancellation = new TradeCancelReconciliationService(repository);
+  for (const order of await repository.listOrders(userId)) {
+    if (!CANCEL_RECONCILIATION_STATES.has(order.state)) continue;
+    try {
+      const plan = await repository.getPlan(userId, order.planId);
+      if (!plan) throw new Error('TRADE_PLAN_NOT_FOUND');
+      // 수동 주문은 손대지 않는다(집계만 한다).
+      if (plan.executionMode !== 'automatic') { summary.manualOrdersKept += 1; continue; }
+      // 자동 진입 주문만 취소한다. 자동 보호주문(청산 주문)은 유지한다.
+      if (!isEntryOrderPlan(plan)) { summary.protectiveExitOrdersKept += 1; continue; }
+      const canceled = await cancellation.cancel(userId, plan, order);
+      if (canceled.state === 'CANCELED') summary.entryOrdersCanceled += 1;
+      else summary.entryOrderCancelsPending += 1;
+    } catch {
+      summary.entryOrderCancelFailures += 1;
+    }
+  }
+  return summary;
+}
+
+const EXIT_SIDE: Record<string, 'buy' | 'sell'> = { buy: 'sell', long: 'sell', sell: 'buy', short: 'buy' };
+
+/**
+ * 긴급정지 청산: activeAutomaticPositions()가 고른 "자동 진입" 포지션만
+ * reduce-only 시장가로 청산한다. 수동 진입 계획은 이 함수에 전달되지 않는다.
+ */
+async function closeAutomaticPositions(
+  userId: string,
+  repository: TradingRepository,
+  automation: TradeAutomationService,
+  execution: TradeExecutionService,
+  policy: TradingPolicy,
+) {
+  const [plans, orders] = await Promise.all([
+    repository.listPlans(userId), repository.listOrders(userId),
+  ]);
+  const positions = activeAutomaticPositions(plans, orders);
+  const summary = {
+    automaticPositionsFound: positions.length,
+    automaticPositionsClosed: 0,
+    automaticPositionCloseFailures: 0,
+    manualPositionsTouched: 0,
+    closeResults: [] as Array<{ planId: string; symbol: string; ok: boolean; errorCode: string | null; orderId: string | null }>,
+  };
+  const plansById = new Map(plans.map((plan) => [plan.id, plan]));
+  for (const position of positions) {
+    const entry = plansById.get(position.planId);
+    const side = EXIT_SIDE[String(entry?.side ?? position.side)];
+    const referencePrice = entry?.marketSnapshot?.currentPrice ?? position.entryPrice;
+    if (!entry || !side || !(typeof referencePrice === 'number' && Number.isFinite(referencePrice) && referencePrice > 0)) {
+      summary.automaticPositionCloseFailures += 1;
+      summary.closeResults.push({
+        planId: position.planId, symbol: position.symbol, ok: false,
+        errorCode: 'EMERGENCY_EXIT_REFERENCE_PRICE_REQUIRED', orderId: null,
+      });
+      continue;
+    }
+    try {
+      const input: TradingPlanInput = {
+        userId,
+        exchange: entry.exchange,
+        accountMode: entry.accountMode,
+        stockBroker: entry.stockBroker ?? null,
+        stockExchange: entry.stockExchange ?? null,
+        strategyId: entry.strategyId,
+        signalId: `${entry.signalId}:emergency-exit:${Date.now()}`,
+        symbol: entry.symbol,
+        market: entry.market,
+        side,
+        orderType: 'market',
+        quantity: position.quantity,
+        quoteAmount: null,
+        limitPrice: referencePrice,
+        estimatedKrw: referencePrice * position.quantity,
+        stopPrice: referencePrice,
+        targetPrices: [],
+        splitRatios: [100],
+        leverage: entry.leverage ?? null,
+        marginMode: entry.marginMode ?? null,
+        reduceOnly: true,
+        invalidateAction: 'hold',
+        signalReasons: [
+          'EMERGENCY_STOP_EXIT',
+          `AUTO_EXIT_ENTRY_PLAN:${entry.id}`,
+          'MEMBER_EMERGENCY_STOP',
+        ],
+        marketSnapshot: {
+          ...entry.marketSnapshot,
+          currentPrice: referencePrice,
+          plannedPrice: referencePrice,
+        },
+        entryPrice: null,
+        entryZoneLow: null,
+        entryZoneHigh: null,
+      };
+      const created = await automation.createPlan(userId, input, policy, false, { protectiveExit: true });
+      if (!created.plan) {
+        summary.automaticPositionCloseFailures += 1;
+        summary.closeResults.push({
+          planId: position.planId, symbol: position.symbol, ok: false,
+          errorCode: created.decision.blockCodes[0] ?? 'EMERGENCY_EXIT_PLAN_BLOCKED', orderId: null,
+        });
+        continue;
+      }
+      const executed = await executeSubmittedPlan(userId, created.plan, automation, execution, null);
+      const ok = executed.order.state === 'FILLED' || executed.order.state === 'PARTIALLY_FILLED'
+        || executed.order.state === 'ACCEPTED' || executed.order.state === 'SUBMITTED';
+      if (ok) summary.automaticPositionsClosed += 1;
+      else summary.automaticPositionCloseFailures += 1;
+      summary.closeResults.push({
+        planId: position.planId, symbol: position.symbol, ok,
+        errorCode: ok ? null : executed.order.state, orderId: executed.order.id ?? null,
+      });
+    } catch (error) {
+      summary.automaticPositionCloseFailures += 1;
+      summary.closeResults.push({
+        planId: position.planId, symbol: position.symbol, ok: false,
+        errorCode: error instanceof Error ? error.message.split(':')[0]! : 'EMERGENCY_EXIT_FAILED',
+        orderId: null,
+      });
+    }
+  }
+  return summary;
+}
+
 
 function liveExecutionReadinessForConnection(
   exchange: TradingExchange,
@@ -395,6 +574,9 @@ function sanitizedAutomaticRuntimeHealth() {
     enabled: health.enabled,
     liveModeRequested: health.liveModeRequested,
     lastTickAt: health.lastTickAt,
+    lastSuccessfulTickAt: health.lastSuccessfulTickAt,
+    lastActivityAt: health.lastActivityAt,
+    lastActivity: { ...health.lastActivity },
     tickOk: health.tickOk,
     handoffReady: health.handoffReady,
     handoffErrorCode: health.handoffErrorCode,
@@ -851,9 +1033,14 @@ async function executeSubmittedPlan(
 function errorResponse(res: Response, error: unknown) {
   const code = error instanceof Error ? error.message.split(':')[0] : 'TRADE_AUTOMATION_FAILED';
   const status = code === 'LOGIN_REQUIRED' ? 401
-    : code.includes('NOT_FOUND') ? 404
-      : code.includes('STORAGE') || code.includes('MASTER_KEY') ? 503 : 400;
-  return res.status(status).json({ ok: false, error: code, secretExposed: false, orderSubmitted: false });
+    : code === 'TRADE_ORDER_EXECUTION_CLAIM_BUSY' ? 409
+      : code.includes('NOT_FOUND') ? 404
+        : code.includes('STORAGE') || code.includes('MASTER_KEY') ? 503 : 400;
+  const retryAfterSeconds = code === 'TRADE_ORDER_EXECUTION_CLAIM_BUSY'
+    ? Number(error instanceof Error ? error.message.split(':')[1] : 30) || 30 : null;
+  if (retryAfterSeconds) res.setHeader('Retry-After', String(retryAfterSeconds));
+  return res.status(status).json({ ok: false, error: code, secretExposed: false, orderSubmitted: false,
+    ...(retryAfterSeconds ? { retryAfterSeconds } : {}) });
 }
 
 type ApprovalSignalState = 'WATCHING' | 'READY_FOR_APPROVAL' | 'WEAKENED' | 'INVALIDATED' | 'EXPIRED';
@@ -1329,9 +1516,72 @@ router.get('/live-preactivation-readiness', async (req: AuthenticatedRequest, re
   } catch (error) { return errorResponse(res, error); }
 });
 
-router.get('/status', async (req: AuthenticatedRequest, res) => {
+/**
+ * 설정 팝업 전용 경량 조회 — 저장된 정책과 요청자 레버리지 상한만 돌려준다.
+ * /status 는 주문·계획·연결까지 읽어 느릴 때가 있어, 팝업이 '설정을 불러오는 중'에서
+ * 멈추면 사용자가 바꾼 값이 저장되지 않는다. 이 경로는 읽기 1회로 끝난다.
+ */
+router.get('/policy-limits', async (req: AuthenticatedRequest, res) => {
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
   try {
     const { userId, repository } = context(req);
+    const policy = await repository.getPolicy(userId);
+    return res.json({
+      ok: true,
+      policy,
+      maximumBitgetLeverage: maximumBitgetLeverage(req),
+      emergencyStopped: policy.emergencyStopped === true,
+      actualOrderSubmittedByStatusRequest: false,
+      privateTradingRequestSent: false,
+    });
+  } catch (error) { return errorResponse(res, error); }
+});
+
+/**
+ * 상태 조회는 정책·연결·주문·계획과 준비도 계산을 한 번에 만든다(응답 20KB). 화면 여러 곳이
+ * 동시에 부르면 같은 계산이 중복되어 25초를 넘겼다(실측 12/13, /lab 점검판 '자동 확인 불가').
+ * 같은 회원의 동시 요청은 한 번의 계산 결과를 공유하고 5초 동안 재사용한다.
+ * 읽기 전용·주문 없음 계약(actualOrderSubmittedByStatusRequest=false)은 그대로다.
+ */
+const TRADE_AUTOMATION_STATUS_CACHE_TTL_MS = 15_000;
+/**
+ * 상태 계산이 이 시간을 넘기면 화면에 '읽지 못했습니다'를 즉시 돌려준다. 계산이 늦는다고
+ * 브라우저가 수십 초를 기다리면 대표가 '작동' 버튼에서 아무 반응을 못 본다(실측 12/13 45초).
+ * 늦게 끝난 계산 결과는 버린다(이미 답을 보냈다).
+ */
+const TRADE_AUTOMATION_STATUS_DEADLINE_MS = 20_000;
+/**
+ * 계산이 오래 걸려도 화면을 세우지 않도록, 만료된 스냅샷은 이 시간까지 즉시 재사용한다.
+ * 새 계산은 백그라운드에서 돌고, 자동매매 설정·연결을 바꾸는 쓰기 요청이 오면 캐시를 버린다.
+ */
+const TRADE_AUTOMATION_STATUS_STALE_SERVE_MS = 180_000;
+const TRADE_AUTOMATION_STATUS_TIMEOUT_PAYLOAD: Record<string, unknown> = {
+  ok: false,
+  status: 'UNAVAILABLE',
+  error: 'STATUS_DEADLINE_EXCEEDED',
+  readOnlyStatusRequest: true,
+  readinessKnown: false,
+  credentialsReturned: false,
+  privateTradingRequestSent: false,
+  actualOrderSubmittedByStatusRequest: false,
+};
+type StatusCacheEntry = {
+  at: number;
+  body: Record<string, unknown> | null;
+  inFlight: Promise<Record<string, unknown> | null> | null;
+};
+const tradeAutomationStatusCache = new Map<string, StatusCacheEntry>();
+
+async function buildTradeAutomationStatus(req: AuthenticatedRequest, res: any) {
+  try {
+    const { userId, repository } = context(req);
+    // 작동 상태(control·audit)는 정책이 필요 없으므로 나머지 읽기와 동시에 출발시킨다.
+    // 순서대로 기다리면 Supabase 읽기 왕복이 두 번 붙어 9초 마감을 넘겼다(실측 12/21).
+    const autoRunPreloaded = Promise.all([
+      readAutoRunControl(repository, userId),
+      readAutoRunAudit(repository, userId, 5),
+    ]) as Promise<[{ control: any; storageReady: boolean }, any]>;
+    autoRunPreloaded.catch(() => undefined);
     const [policy, connections, orders, plans, persistentGlobalStop] = await Promise.all([
       repository.getPolicy(userId), repository.getConnections(userId), repository.listOrders(userId),
       repository.listPlans(userId), repository.getGlobalEmergencyStop(),
@@ -1435,7 +1685,8 @@ router.get('/status', async (req: AuthenticatedRequest, res) => {
       discoveryMaxOrderKrw: discoveryMaximumSingleEntryKrw(req),
       administratorOrderBaseline: maximumSingleEntryKrw(req) === PRODUCTION_ADMIN_MAX_SINGLE_ENTRY_KRW,
       maximumBitgetLeverage: maximumBitgetLeverage(req),
-      administratorLeveragePolicy: maximumBitgetLeverage(req) === PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE,
+      // 회원·관리자 상한이 모두 10배가 되어 숫자 비교로는 구분할 수 없다. 권한으로 판정한다.
+      administratorLeveragePolicy: Boolean(req.member && hasCapability(req.member, 'canManageMembers')),
       connections: safeConnections(connections),
       emergencyStopped: policy.emergencyStopped || persistentGlobalStop || environmentGlobalStop,
       emergencyStopSources: {
@@ -1466,7 +1717,7 @@ router.get('/status', async (req: AuthenticatedRequest, res) => {
       lastOrderByMarket,
       marketActivityByMarket,
       automaticPaperWalletBootstrap: automaticPaperWalletBootstrapReadiness(orders, plans),
-      autoRun: await autoRunStatus(repository, userId, policy, persistentGlobalStop || environmentGlobalStop),
+      autoRun: await autoRunStatus(repository, userId, policy, persistentGlobalStop || environmentGlobalStop, autoRunPreloaded),
       actualOrderSubmittedByStatusRequest: false,
     });
   } catch (error) {
@@ -1482,6 +1733,159 @@ router.get('/status', async (req: AuthenticatedRequest, res) => {
         privateTradingRequestSent: false,
         actualOrderSubmittedByStatusRequest: false,
       });
+    }
+    return errorResponse(res, error);
+  }
+}
+
+/**
+ * 한 회원의 /status 계산을 단일 비행으로 수행하고 성공 응답만 캐시한다.
+ * 반환값은 항상 resolve 되는 Promise 이며, 실패·마감 초과는 null 로 끝난다.
+ */
+function computeTradeAutomationStatus(
+  req: AuthenticatedRequest,
+  userId: string,
+): Promise<Record<string, unknown> | null> {
+  const previous = tradeAutomationStatusCache.get(userId);
+  if (previous?.inFlight) return previous.inFlight;
+  let settle: (body: Record<string, unknown> | null) => void = () => {};
+  const inFlight = new Promise<Record<string, unknown> | null>((resolve) => { settle = resolve; });
+  tradeAutomationStatusCache.set(userId, {
+    at: previous?.at ?? 0,
+    body: previous?.body ?? null,
+    inFlight,
+  });
+
+  let answered = false;
+  let deadline: ReturnType<typeof setTimeout> | null = null;
+  const finish = (payload: Record<string, unknown> | null) => {
+    if (answered) return;
+    answered = true;
+    if (deadline) clearTimeout(deadline);
+    const okBody = payload && payload.ok === true ? payload : null;
+    if (okBody) {
+      tradeAutomationStatusCache.set(userId, { at: Date.now(), body: okBody, inFlight: null });
+    } else {
+      const fallback = previous?.body ?? null;
+      tradeAutomationStatusCache.set(userId, { at: previous?.at ?? 0, body: fallback, inFlight: null });
+    }
+    settle(okBody);
+  };
+  deadline = setTimeout(() => finish(null), TRADE_AUTOMATION_STATUS_DEADLINE_MS);
+  deadline.unref?.();
+
+  // 실제 핸들러는 res.json / res.status / res.setHeader 만 사용한다. 계산만 백그라운드로
+  // 돌리기 위한 스텁 응답이며, 클라이언트로는 아래에서 한 번만 응답한다.
+  const stub: any = {
+    setHeader: () => stub,
+    status: () => stub,
+    json: (payload: Record<string, unknown>) => {
+      finish(payload);
+      return stub;
+    },
+  };
+  buildTradeAutomationStatus(req, stub).catch(() => finish(null));
+  return inFlight;
+}
+
+function serveTradeAutomationStatus(req: AuthenticatedRequest, res: any) {
+  const userId = String(req.member?.id ?? '');
+  // 테스트(저장소 주입)에서는 요청마다 상태가 바뀌므로 캐시를 쓰지 않는다.
+  if (!userId || repositoryFactoryForTests) return buildTradeAutomationStatus(req, res);
+  const hit = tradeAutomationStatusCache.get(userId);
+  const age = hit?.at ? Date.now() - hit.at : Number.POSITIVE_INFINITY;
+  if (hit?.body && age < TRADE_AUTOMATION_STATUS_CACHE_TTL_MS) {
+    return res.json(hit.body);
+  }
+  if (hit?.body && age < TRADE_AUTOMATION_STATUS_STALE_SERVE_MS) {
+    // 계산이 2~9초 걸린다. 만료된 스냅샷(30초 이내)이 있으면 즉시 답하고 뒤에서 새로 계산한다.
+    // 화면이 기다리다 실패 payload 를 받아 '확인 불가'로 굳는 문제를 없앤다.
+    void computeTradeAutomationStatus(req, userId);
+    return res.json({ ...hit.body, servedFromCache: true, statusAgeMs: age });
+  }
+  // 계산이 실패·마감 초과해도 직전 정상 상태가 있으면 그걸 돌려준다(작동 버튼이
+  // '상태 확인 불가'로 막히지 않게). 응답에 오래된 스냅샷임을 표시한다.
+  const respond = (body: Record<string, unknown> | null) => {
+    if (body) return res.json(body);
+    const latest = tradeAutomationStatusCache.get(userId);
+    if (latest?.body) {
+      return res.json({
+        ...latest.body,
+        servedFromCache: true,
+        statusAgeMs: latest.at ? Date.now() - latest.at : null,
+        staleAfterTimeout: true,
+      });
+    }
+    return res.json(TRADE_AUTOMATION_STATUS_TIMEOUT_PAYLOAD);
+  };
+  const pending = hit?.inFlight ?? null;
+  if (pending && !hit?.body) {
+    // 첫 계산: 동시에 들어온 요청은 같은 계산을 기다린다. 실패/초과하면 같은 실패 payload 로 답한다.
+    return pending
+      .then(respond)
+      .catch(() => respond(null));
+  }
+  return computeTradeAutomationStatus(req, userId)
+    .then(respond)
+    .catch(() => respond(null));
+}
+
+router.get('/status', (req: AuthenticatedRequest, res) => serveTradeAutomationStatus(req, res));
+
+router.get('/safety-gate', async (req: AuthenticatedRequest, res) => {
+  // 자동매매 안전 게이트 5대 항목 — 읽기 전용 파생 뷰.
+  // 주문/승인/게이트 해제를 수행하지 않으며, 이 요청으로 어떤 쓰기도 발생하지 않는다.
+  try {
+    const { userId, repository } = context(req);
+    const [policy, connections, persistentGlobalStop] = await Promise.all([
+      repository.getPolicy(userId),
+      repository.getConnections(userId),
+      repository.getGlobalEmergencyStop(),
+    ]);
+    const vaultStatus = credentialConfigurationStatus();
+    const exchangeReadiness = Object.fromEntries(
+      [...EXCHANGES].map((exchange) => {
+        const connection = connections.find((row) => row.exchange === exchange) ?? null;
+        const manual = liveExecutionReadinessForConnection(exchange, connection, vaultStatus.encryptionConfigured);
+        return [exchange, {
+          connectionConfigured: manual.connectionConfigured,
+          providerVerified: manual.providerVerified,
+          manualServerGateEnabled: manual.manualServerGateEnabled,
+        }];
+      }),
+    );
+    const domesticBroker = policy.stockBrokerByMarket?.domestic_stock === 'toss' ? 'toss' : 'kiwoom';
+    const view = buildSafetyGate({
+      policy,
+      memberStopped: policy.emergencyStopped || policy.newEntriesStopped,
+      globalStopEnabled: persistentGlobalStop,
+      environmentStopEnabled: process.env.TRADING_EMERGENCY_STOP === 'true',
+      vaultEncryptionConfigured: vaultStatus.encryptionConfigured,
+      capabilities: {
+        canPlaceOrders: Boolean(req.member && hasCapability(req.member, 'canPlaceOrders')),
+        canAccessFutures: Boolean(req.member && hasCapability(req.member, 'canAccessFutures')),
+      },
+      exchangeReadiness,
+      serverLiveEnabled: {
+        bitget: liveExecutionEnabled('bitget'), upbit: liveExecutionEnabled('upbit'),
+        kiwoom: liveExecutionEnabled('kiwoom'), toss: liveExecutionEnabled('toss'),
+      },
+      serverAutomaticEnabled: {
+        bitget: automaticLiveExecutionEnabled('bitget'), upbit: automaticLiveExecutionEnabled('upbit'),
+        kiwoom: automaticLiveExecutionEnabled('kiwoom'), toss: automaticLiveExecutionEnabled('toss'),
+      },
+      marketToExchange: {
+        domestic_stock: domesticBroker,
+        us_stock: 'kiwoom',
+        crypto_spot: 'upbit',
+        crypto_futures: 'bitget',
+      },
+    });
+    return res.json({ ok: true, readOnlyStatusRequest: true, ...view });
+  } catch (error) {
+    const code = error instanceof Error ? error.message.split(':')[0] : 'SAFETY_GATE_FAILED';
+    if (code.includes('STORAGE') || code.includes('MASTER_KEY')) {
+      return res.status(200).json({ ok: false, status: 'UNAVAILABLE', error: code, readinessKnown: false, credentialsReturned: false });
     }
     return errorResponse(res, error);
   }
@@ -1624,19 +2028,27 @@ router.put('/policy', async (req: AuthenticatedRequest, res) => {
     const requestedLeverage = req.body?.bitgetLeverage == null
       ? null
       : Number(req.body.bitgetLeverage);
+    const roleMaximumLeverage = maximumBitgetLeverage(req);
+    const leverageUpperBound = Math.min(roleMaximumLeverage, PRODUCTION_EXCHANGE_MAX_BITGET_LEVERAGE);
+    // 거래소 상한을 넘는 값은 계약 자체가 없으므로 거부하고, 역할/거래소 상한을
+    // 넘지 않는 값은 자동으로 상한까지 캐핑해 저장한다(요청값 > 적용값이면 고지).
     if (Number.isInteger(requestedLeverage)
-      && requestedLeverage! >= PRODUCTION_MIN_BITGET_LEVERAGE
-      && requestedLeverage! <= PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE
-      && requestedLeverage! > maximumBitgetLeverage(req)) {
-      return res.status(409).json({
+      && (requestedLeverage! < PRODUCTION_MIN_BITGET_LEVERAGE
+        || requestedLeverage! > PRODUCTION_EXCHANGE_MAX_BITGET_LEVERAGE)) {
+      return res.status(400).json({
         ok: false,
-        error: 'BITGET_LEVERAGE_ROLE_LIMIT',
-        maximumBitgetLeverage: maximumBitgetLeverage(req),
+        error: 'BITGET_LEVERAGE_POLICY_INVALID',
+        exchangeMaximumLeverage: PRODUCTION_EXCHANGE_MAX_BITGET_LEVERAGE,
         orderSubmitted: false,
         providerMutationRequests: 0,
       });
     }
-    let candidate = normalizeTradingPolicy(req.body, maximumSingleEntryKrw(req));
+    const leverageCapped = Number.isInteger(requestedLeverage) && requestedLeverage! > leverageUpperBound;
+    // 자동 캐핑: 역할/거래소 상한을 넘는 레버리지는 상한값으로 잘라 저장한다.
+    const policyBody = leverageCapped
+      ? { ...req.body, bitgetLeverage: leverageUpperBound }
+      : req.body;
+    let candidate = normalizeTradingPolicy(policyBody, maximumSingleEntryKrw(req));
     if (req.member && !hasCapability(req.member, 'canAccessFutures')) {
       candidate.marketEnabled.crypto_futures = false;
       candidate.exchangeEnabled.bitget = false;
@@ -1658,10 +2070,53 @@ router.put('/policy', async (req: AuthenticatedRequest, res) => {
       candidate.exchangeEnabled = { bitget: false, upbit: false, kiwoom: false, toss: false };
       candidate.enabledAssets = { bitget: [], upbit: [], kiwoom: [], toss: [] };
     }
-    const policy = enforceMemberTradingPolicy(candidate, current);
+    const enforced = enforceMemberTradingPolicy(candidate, current, {
+      admin: Boolean(req.member && hasCapability(req.member, 'canManageMembers')),
+    });
+    // 1회/종목당 한도는 대표님이 입력한 총자금에 따라 운영된다(2026-12-13 결정).
+    // - 종목당 5%(최소 1만원), 1회 10%(최소 1만원)
+    // - 역할 기본 상한(회원 50만원·관리자 100만원)과 절대 상한은 그대로 지킨다.
+    // - 총자금을 직접 입력(요청 본문에 totalCapitalKrw 포함)하면 그 값의 10%로 '내려가는 것도' 따른다.
+    //   총자금을 보내지 않는 요청(내부 호출)은 기존 계약대로 '저장된 값보다 낮추지 않는다'.
+    // - 화면에서 1회 한도를 직접 더 낮게 입력하면 그 값을 존중한다(안전 방향은 항상 허용).
+    const capitalKrw = Number.isFinite(enforced.totalCapitalKrw) ? enforced.totalCapitalKrw : 0;
+    const capitalOrderLimit = Math.min(
+      maximumSingleEntryKrw(req),
+      limitFromCapital(capitalKrw, 0.10, 10_000, MEMBER_ORDER_LIMIT_MAX_KRW),
+    );
+    const capitalProvided = Number.isFinite(Number((req.body as { totalCapitalKrw?: unknown } | undefined)?.totalCapitalKrw));
+    const requestedOrderLimit = Number((req.body as { maxOrderKrw?: unknown } | undefined)?.maxOrderKrw);
+    // '직접 더 낮게 입력'은 저장된 현재값과 비교한다(enforce 는 이미 더 엄격한 값을 고른 뒤다).
+    const explicitLower = Number.isFinite(requestedOrderLimit) && requestedOrderLimit > 0
+      && requestedOrderLimit < Math.max(current.maxOrderKrw, enforced.maxOrderKrw);
+    let appliedOrderLimit = capitalProvided
+      ? capitalOrderLimit
+      : Math.max(enforced.maxOrderKrw, capitalOrderLimit);
+    if (explicitLower) appliedOrderLimit = Math.min(appliedOrderLimit, Math.round(requestedOrderLimit));
+    const policy = {
+      ...enforced,
+      maxOrderKrw: appliedOrderLimit,
+      maxInstrumentKrw: Math.min(MEMBER_ASSET_CLASS_CAP_KRW, Math.max(
+        enforced.maxInstrumentKrw,
+        limitFromCapital(capitalKrw, 0.05, 10_000, MEMBER_ASSET_CLASS_CAP_KRW),
+      )),
+    };
     await repository.savePolicy(userId, policy);
+    // 코인선물 투입자본(설정금액)·배율·익절/손절이 바뀌면 거미줄 엔진 설정을 서버에서 즉시 동기화한다.
+    // (클라이언트가 /api/grid-auto-trade/capital 을 따로 호출하지 않는 저장 경로에서도 반영 보장)
+    await syncFuturesWebGridCapitalFromPolicy(policy).catch(() => null);
     await recordAutoRunPolicyToggle(repository, userId, { before: current, after: policy, isLive: autoRunLiveResolver });
-    return res.json({ ok: true, policy, defaultOff: !policy.automaticEnabled });
+    return res.json({
+      ok: true, policy, defaultOff: !policy.automaticEnabled,
+      leverage: {
+        requested: requestedLeverage,
+        applied: policy.bitgetLeverage,
+        capped: leverageCapped,
+        maximumLeverage: leverageUpperBound,
+      },
+      /** 1회 최대 주문금액은 항상 총 자본금과 역할 상한 중 작은 값으로 저장된다. */
+      maxOrderLimit: { applied: policy.maxOrderKrw, totalCapitalKrw: policy.totalCapitalKrw },
+    });
   } catch (error) { return errorResponse(res, error); }
 });
 
@@ -1777,7 +2232,16 @@ router.post('/resume', async (req: AuthenticatedRequest, res) => {
       repository.getPolicy(userId),
       repository.getGlobalEmergencyStop(),
     ]);
-    const policy = resumeMemberTradingPolicy(current);
+    const resumed = resumeMemberTradingPolicy(current);
+    // 무장(arm)이 살아 있으면 즉시정지 해제 시 코인 두 레인을 원상 복구한다.
+    // (예전에는 해제 후 marketEnabled/exchangeEnabled 가 전부 false 로 남아
+    //  UI가 arm 을 다시 걸기 전까지 "작동"이 409 AUTO_RUN_MARKET_REQUIRED 로 막혔다.)
+    const liveArm = normalizeCryptoLiveArm(current.cryptoLiveArm ?? null, new Date());
+    const policy = liveArm == null ? resumed : {
+      ...resumed,
+      marketEnabled: { ...resumed.marketEnabled, crypto_spot: true, crypto_futures: true },
+      exchangeEnabled: { ...resumed.exchangeEnabled, upbit: true, bitget: true },
+    };
     await repository.savePolicy(userId, policy);
     // The resume is already persisted; the audit write can never undo it.
     const audit = await recordAutoRunResume(repository, userId, { policyBefore: current, isLive: autoRunLiveResolver });
@@ -2030,8 +2494,11 @@ router.post('/plans', async (req: AuthenticatedRequest, res) => {
     const [policy, existingOrders, persistentGlobalStop] = await Promise.all([
       repository.getPolicy(userId), repository.listOrders(userId), repository.getGlobalEmergencyStop(),
     ]);
-    const today = new Date().toISOString().slice(0, 10);
-    const persistedDailyOrders = existingOrders.filter((order) => order.createdAt.slice(0, 10) === today).length;
+    // 일일 주문 한도는 KST 하루 기준이다. UTC 날짜로 세면 KST 09:00 에 한도가
+    // 초기화되어 하루 두 번 주문할 수 있게 된다(2026-12-10 실측).
+    const todayKst = kstDayKey(Date.now());
+    const persistedDailyOrders = existingOrders
+      .filter((order) => kstDayKey(order.createdAt) === todayKst).length;
     input.marketSnapshot = {
       ...input.marketSnapshot,
       dailyOrderCount: Math.max(Number(input.marketSnapshot?.dailyOrderCount ?? 0), persistedDailyOrders),
@@ -2088,16 +2555,18 @@ router.post('/emergency-stop', async (req: AuthenticatedRequest, res) => {
     const { userId, repository } = context(req);
     const current = await repository.getPolicy(userId);
     const policy = normalizeTradingPolicy({
-      ...current, automaticEnabled: false, emergencyStopped: true, mode: 'approval',
+      ...current, cryptoLiveArm: null,
+      automaticEnabled: false, emergencyStopped: true, mode: 'approval',
       marketEnabled: { domestic_stock: false, us_stock: false, crypto_spot: false, crypto_futures: false },
       exchangeEnabled: { bitget: false, upbit: false, kiwoom: false, toss: false },
     }, maximumSingleEntryKrw(req));
     await repository.savePolicy(userId, policy);
     // The stop is already persisted; the audit write can never undo it.
     const audit = await recordAutoRunKillSwitch(repository, userId, { policyBefore: current, isLive: autoRunLiveResolver });
-    // After the stop is persisted (nothing new can start), cancel this
-    // member's open ENTRY orders. Protective exits stay in place.
-    const cancellation = await cancelOpenEntryOrders(repository, userId, emptyEntryOrderCancellation());
+    // After the stop is persisted (nothing new can start), cancel ONLY this
+    // member's AUTOMATIC open ENTRY orders. Manually placed orders and
+    // protective exits stay in place (수동 주문은 절대 취소하지 않는다).
+    const cancellation = await cancelOpenUnfilledOrders(repository, userId, emptyEntryOrderCancellation());
     return res.json({
       ok: true, emergencyStopped: true, newOrdersBlocked: true,
       existingOrdersCanceled: cancellation.entryOrderCancelFailures === 0 && cancellation.entryOrderCancelsPending === 0,
@@ -2114,13 +2583,200 @@ router.post('/emergency-stop', async (req: AuthenticatedRequest, res) => {
  * `running: false` turns it OFF and nothing new is placed. A market whose
  * server LIVE gates are open asks once for an explicit acknowledgement.
  */
+const CRYPTO_LIVE_HANDOFF_PATH = process.env.MEMBER_AUTO_TRADING_HANDOFF_PATH?.trim()
+  || '/opt/stock-app-data/paper-forward-v1/runtime-state/handoff/member-auto-trading-latest.json';
+
+/**
+ * 버튼을 눌러도 자동 진입이 0건이면 이유를 바로 보여준다.
+ * 신호 파이프라인이 멈춘 상태를 "작동 중"으로 오인하지 않게 하는 읽기 전용 점검.
+ */
+async function readHandoffHealth() {
+  try {
+    const raw = await readFile(CRYPTO_LIVE_HANDOFF_PATH, 'utf8');
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const entries = Array.isArray(parsed.entries) ? parsed.entries.length : 0;
+    const evaluatedAt = Number(parsed.evaluatedAtMs);
+    const ageMinutes = Number.isFinite(evaluatedAt) ? Math.round((Date.now() - evaluatedAt) / 60_000) : null;
+    return {
+      entryCount: entries,
+      status: typeof parsed.status === 'string' ? parsed.status : null,
+      ageMinutes,
+      stale: ageMinutes === null || ageMinutes > 15,
+      blockers: Array.isArray(parsed.blockers) ? parsed.blockers.slice(0, 5) : [],
+    };
+  } catch (error) {
+    return { entryCount: 0, status: 'UNREADABLE', ageMinutes: null, stale: true,
+      blockers: [error instanceof Error && (error as NodeJS.ErrnoException).code === 'ENOENT'
+        ? 'HANDOFF_FILE_MISSING' : 'HANDOFF_UNREADABLE'] };
+  }
+}
+
+router.get('/crypto-live/arm', async (req: AuthenticatedRequest, res) => {
+  try {
+    const { userId, repository } = context(req);
+    const policy = await repository.getPolicy(userId);
+    const arm = normalizeCryptoLiveArm(policy?.cryptoLiveArm ?? null);
+    return res.json({
+      ok: true,
+      armed: arm !== null && Date.parse(arm.expiresAt) > Date.now(),
+      arm,
+      markets: CRYPTO_LIVE_ARM_MARKETS,
+      hardCapKrw: CRYPTO_LIVE_ARM_HARD_CAP_KRW,
+      gateApplySeconds: 30,
+      signalPipeline: await readHandoffHealth(),
+      orderSubmitted: false,
+      liveGateChangedByThisRequest: false,
+    });
+  } catch (error) { return errorResponse(res, error); }
+});
+
+// 대표님 대시보드 "작동" 버튼 → 코인 현물/선물 한정 실거래 무장.
+// 무장 기록은 정책(payload)에 저장되고, 감독 프로세스가 30초 내 실거래 게이트를
+// 열거나 닫는다. 주식 시장은 이 기록으로 절대 열리지 않는다.
+router.post('/crypto-live/arm', requireAdmin, async (req: AuthenticatedRequest, res) => {
+  try {
+    const { userId, repository } = context(req);
+    if (typeof req.body?.armed !== 'boolean') throw new Error('CRYPTO_LIVE_ARM_VALUE_REQUIRED');
+    const current = await repository.getPolicy(userId);
+    if (req.body.armed === false) {
+      const expected = 'DISARM_CRYPTO_LIVE_AUTOTRADING';
+      if (req.body?.confirmation !== expected) throw new Error('CRYPTO_LIVE_ARM_CONFIRMATION_REQUIRED');
+      const policy = { ...current, cryptoLiveArm: null, emergencyStopped: true, newEntriesStopped: true };
+      await repository.savePolicy(userId, policy);
+      await repository.setGlobalEmergencyStop(true, userId);
+      return res.json({ ok: true, armed: false, arm: null, gateApplySeconds: 30,
+        orderSubmitted: false, liveGateChangedByThisRequest: false });
+    }
+    if (req.body?.confirmation !== 'ARM_CRYPTO_LIVE_AUTOTRADING') {
+      throw new Error('CRYPTO_LIVE_ARM_CONFIRMATION_REQUIRED');
+    }
+    const now = new Date();
+    // autoRenew=true 면 감독 프로세스가 만료 전 자동 연장한다(대표 요청: 24시간 상시 운용).
+    // TTL 기본값도 24시간(최대치)으로 두고, 해제(false) 시 즉시 닫힌다.
+    const autoRenew = req.body?.autoRenew === true;
+    const ttlMinutes = Number(req.body?.ttlMinutes ?? (autoRenew ? CRYPTO_LIVE_ARM_MAX_TTL_MINUTES : 240));
+    const maximumOrderKrw = Number(req.body?.maximumOrderKrw ?? CRYPTO_LIVE_ARM_HARD_CAP_KRW);
+    const arm = normalizeCryptoLiveArm({
+      armedAt: now.toISOString(),
+      expiresAt: new Date(now.getTime() + ttlMinutes * 60_000).toISOString(),
+      markets: [...CRYPTO_LIVE_ARM_MARKETS],
+      maximumOrderKrw,
+      armedBy: userId,
+      ...(autoRenew ? { autoRenew: true } : {}),
+    }, now);
+    if (!arm) throw new Error('CRYPTO_LIVE_ARM_RECORD_INVALID');
+    // 전역 긴급정지는 레인을 가리지 않는다(주식 사고로 걸린 정지도 포함). 코인 '작동'
+    // 버튼이 그것을 조용히 풀면 사고 원인이 남은 채 자동매매가 다시 돈다. 해제는
+    // 하되(버튼 한 번으로 작동해야 함) 사실을 응답과 로그에 반드시 남긴다.
+    const clearedGlobalEmergencyStop = await repository.getGlobalEmergencyStop().catch(() => false);
+    if (clearedGlobalEmergencyStop) {
+      console.warn('[crypto-live-arm] 전역 긴급정지를 해제하고 코인 무장을 시작합니다', {
+        userId: userId.slice(0, 8), previousPolicyEmergencyStopped: current.emergencyStopped === true,
+      });
+    }
+    const policy = { ...current, cryptoLiveArm: arm, emergencyStopped: false,
+      newEntriesStopped: false, mode: 'automatic' as const, automaticEnabled: true,
+      // 코인 현물/선물만 실거래 레인을 연다. 주식 lanes 는 기존(페이퍼) 값을 유지한다.
+      marketEnabled: { ...current.marketEnabled, crypto_spot: true, crypto_futures: true },
+      exchangeEnabled: { ...current.exchangeEnabled, upbit: true, bitget: true } };
+    await repository.savePolicy(userId, policy);
+    // 버튼 한 번으로 실제 진입이 가능하도록 전역 긴급정지도 함께 해제한다.
+    // (해제 후에도 주문별 리스크·상한·보호주문 검사는 그대로 적용된다.)
+    await repository.setGlobalEmergencyStop(false, userId);
+    return res.json({ ok: true, armed: true, arm, gateApplySeconds: 30,
+      orderSubmitted: false, liveGateChangedByThisRequest: false,
+      clearedGlobalEmergencyStop,
+      note: '서버 실거래 게이트는 감독 프로세스가 최대 30초 내 반영합니다.' });
+  } catch (error) { return errorResponse(res, error); }
+});
+
 router.post('/run', async (req: AuthenticatedRequest, res) => {
   try {
     const { userId, repository } = context(req);
     if (typeof req.body?.running !== 'boolean') {
       return res.status(400).json({ ok: false, error: 'AUTO_RUN_VALUE_REQUIRED', orderSubmitted: false });
     }
+    // 4시장 완전 격리: market이 오면 그 시장만 켜고/끈다. 다른 시장은 손대지 않는다.
+    const scopedMarket = normalizeRunMarket(req.body?.market);
+    if (req.body.market !== undefined && !scopedMarket) {
+      return res.status(400).json({ ok: false, error: 'AUTO_RUN_MARKET_INVALID', orderSubmitted: false });
+    }
+    if (scopedMarket) {
+      if (req.body.running === false) {
+        // 종료 = ①이 시장 신규 진입 중지 ②그 시장의 자동매매 미체결만 취소
+        // ③보유 포지션 유지 ④해당 레인 실거래 게이트 해제. 다른 시장은 손대지 않는다.
+        const stopped = await stopAutoRunMarket(repository, userId, {
+          market: scopedMarket, isLive: autoRunLiveResolver, reason: `MEMBER_STOP_MARKET:${scopedMarket}`,
+        });
+        const cancellation = await cancelOpenEntryOrders(repository, userId, emptyEntryOrderCancellation(), scopedMarket)
+          .catch(() => emptyEntryOrderCancellation());
+        // 코인 레인만 무장에서 뺀다. (주식은 무장 파일을 쓰지 않는다)
+        let armRemoved: string[] = [];
+        if (scopedMarket === 'crypto_spot' || scopedMarket === 'crypto_futures') {
+          const armKey = scopedMarket === 'crypto_spot' ? 'CRYPTO_SPOT' : 'CRYPTO_FUTURES';
+          const before = await repository.getPolicy(userId).catch(() => null);
+          const arm = normalizeCryptoLiveArm(before?.cryptoLiveArm ?? null);
+          if (arm && arm.markets.includes(armKey as any)) {
+            const markets = arm.markets.filter((market) => market !== armKey);
+            await repository.savePolicy(userId, {
+              ...(before as any),
+              cryptoLiveArm: markets.length ? { ...arm, markets } : null,
+            });
+            armRemoved = [armKey];
+          }
+        }
+        return res.json({
+          ok: true, running: false, market: scopedMarket,
+          stillRunningMarkets: stopped.stillRunningMarkets,
+          policy: stopped.policy,
+          auditRecorded: stopped.auditRecorded, auditStorage: stopped.auditStorage,
+          entryOrdersCanceled: cancellation.entryOrdersCanceled,
+          entryOrderCancelsPending: cancellation.entryOrderCancelsPending,
+          entryOrderCancelFailures: cancellation.entryOrderCancelFailures,
+          manualOrdersKept: cancellation.manualOrdersKept,
+          positionsKept: true,
+          liveArmMarketsRemoved: armRemoved,
+          orderSubmitted: false, liveGateChangedByThisRequest: armRemoved.length > 0,
+        });
+      }
+      const started = await startAutoRunMarket(repository, userId, {
+        market: scopedMarket,
+        isLive: autoRunLiveResolver,
+        liveConfirmed: req.body?.confirmation?.liveAutomaticWithoutPerOrderApproval === true,
+      });
+      if (!started.ok) {
+        return res.status(started.status).json({
+          ok: false, error: started.error, market: scopedMarket,
+          orderSubmitted: false, liveGateChangedByThisRequest: false,
+        });
+      }
+      // '자동 ON' 이 곧 '실주문이 나간다' 는 뜻은 아니다. 실진입 게이트 상태를
+      // 같은 응답에 실어 화면이 '작동 중' 만 크게 띄우고 실제로는 아무 주문도
+      // 나가지 않는 상태를 숨기지 않게 한다.
+      const liveGate = sanitizedAutomaticRuntimeHealth();
+      return res.json({
+        ok: true, running: true, market: scopedMarket, alreadyRunning: started.alreadyRunning,
+        policy: started.policy,
+        auditRecorded: started.auditRecorded ?? false, auditStorage: started.auditStorage ?? null,
+        orderSubmitted: false, liveGateChangedByThisRequest: false,
+        liveGate: {
+          armPresent: liveGate.liveEntryArmPresent,
+          warmupComplete: liveGate.liveEntryWarmupComplete,
+          entriesArmed: liveGate.liveEntriesArmed,
+          newEntriesFailClosed: liveGate.newEntriesFailClosed,
+          marketScope: liveGate.liveMarketScope,
+          errorCode: liveGate.errorCode,
+        },
+        signalPipeline: await readHandoffHealth(),
+      });
+    }
     if (req.body.running === false) {
+      // 정지 버튼은 코인 실거래 무장까지 해제한다. 감독 프로세스가 30초 내
+      // 실거래 게이트를 닫으므로 "정지했는데 게이트가 열려 있는" 상태가 남지 않는다.
+      const armedPolicy = await repository.getPolicy(userId);
+      if (armedPolicy.cryptoLiveArm) {
+        await repository.savePolicy(userId, { ...armedPolicy, cryptoLiveArm: null });
+      }
       const stopped = await stopAutoRun(repository, userId, { isLive: autoRunLiveResolver });
       return res.json({
         ok: true, running: false, policy: stopped.policy, wasRunning: stopped.wasRunning,
@@ -2138,6 +2794,7 @@ router.post('/run', async (req: AuthenticatedRequest, res) => {
         orderSubmitted: false, liveGateChangedByThisRequest: false,
       });
     }
+    const liveGateAll = sanitizedAutomaticRuntimeHealth();
     return res.json({
       ok: true, running: true, policy: started.policy, alreadyRunning: started.alreadyRunning,
       liveMarkets: started.liveMarkets, paperMarkets: started.paperMarkets,
@@ -2145,7 +2802,197 @@ router.post('/run', async (req: AuthenticatedRequest, res) => {
       perOrderApprovalRequired: false,
       auditRecorded: started.auditRecorded ?? false, auditStorage: started.auditStorage ?? null,
       orderSubmitted: false, liveGateChangedByThisRequest: false,
+      // '자동 ON' != '실주문이 나간다'. 실진입 게이트를 같이 돌려준다.
+      liveGate: {
+        armPresent: liveGateAll.liveEntryArmPresent,
+        warmupComplete: liveGateAll.liveEntryWarmupComplete,
+        entriesArmed: liveGateAll.liveEntriesArmed,
+        newEntriesFailClosed: liveGateAll.newEntriesFailClosed,
+        marketScope: liveGateAll.liveMarketScope,
+        errorCode: liveGateAll.errorCode,
+      },
+      signalPipeline: await readHandoffHealth(),
     });
+  } catch (error) { return errorResponse(res, error); }
+});
+
+router.post('/run/kill', async (req: AuthenticatedRequest, res) => {
+  try {
+    const { userId, repository } = context(req);
+    const market = normalizeRunMarket(req.body?.market);
+    if (!market) return res.status(400).json({ ok: false, error: 'AUTO_RUN_MARKET_REQUIRED', orderSubmitted: false });
+    // 시장별 비상정지: 그 시장의 신규 진입만 즉시 닫는다(다른 시장 무영향).
+    const stopped = await stopAutoRunMarket(repository, userId, {
+      market, isLive: autoRunLiveResolver,
+      reason: 'MEMBER_KILL_SWITCH_MARKET', auditAction: 'KILL_SWITCH',
+    });
+    return res.json({
+      ok: true, running: false, killed: true, market,
+      stillRunningMarkets: stopped.stillRunningMarkets, policy: stopped.policy,
+      auditRecorded: stopped.auditRecorded, auditStorage: stopped.auditStorage,
+      orderSubmitted: false, liveGateChangedByThisRequest: false,
+    });
+  } catch (error) { return errorResponse(res, error); }
+});
+
+/**
+ * 일시정지: 신규 자동 진입만 멈추고, 미체결 주문을 모두 취소한다.
+ * 보유 포지션(자동/수동 모두)과 보호주문은 청산하지 않는다.
+ */
+router.post('/run/pause', async (req: AuthenticatedRequest, res) => {
+  try {
+    const { userId, repository } = context(req);
+    const current = await repository.getPolicy(userId);
+    const policy = pausePolicy(normalizeTradingPolicy(current, maximumSingleEntryKrw(req)));
+    await repository.savePolicy(userId, policy);
+    const audit = await stopAutoRun(repository, userId, { isLive: autoRunLiveResolver, reason: 'MEMBER_PAUSE' });
+    const cancellation = await cancelOpenUnfilledOrders(repository, userId, emptyEntryOrderCancellation());
+    return res.json({
+      ok: true, paused: true, running: false,
+      positionsKept: true, unfilledOrdersCanceled: true,
+      ...cancellation, policy,
+      auditRecorded: audit.auditRecorded, auditStorage: audit.auditStorage,
+      orderSubmitted: false,
+    });
+  } catch (error) { return errorResponse(res, error); }
+});
+
+/**
+ * 긴급정지: 미체결 주문 전체 취소 + "자동매매가 진입한 포지션"만 시장가 청산.
+ * 수동 매수 포지션은 activeAutomaticPositions()가 애초에 제외하므로 건드리지 않는다.
+ */
+router.post('/run/emergency-stop', async (req: AuthenticatedRequest, res) => {
+  try {
+    const { userId, repository, automation, execution } = context(req);
+    const current = await repository.getPolicy(userId);
+    const policy = emergencyStopPolicy(normalizeTradingPolicy(current, maximumSingleEntryKrw(req)));
+    // 정지 플래그를 먼저 저장한다: 청산 중 오류가 나도 신규 진입은 이미 차단된다.
+    await repository.savePolicy(userId, policy);
+    const audit = await recordAutoRunKillSwitch(repository, userId, { policyBefore: current, isLive: autoRunLiveResolver });
+    const cancellation = await cancelOpenUnfilledOrders(repository, userId, emptyEntryOrderCancellation());
+    const close = await closeAutomaticPositions(userId, repository, automation, execution, policy);
+    return res.json({
+      ok: true, emergencyStopped: true, running: false,
+      unfilledOrdersCanceled: true, ...cancellation,
+      ...close,
+      manualPositionsTouched: 0,
+      policy,
+      auditRecorded: audit.auditRecorded, auditStorage: audit.auditStorage,
+    });
+  } catch (error) { return errorResponse(res, error); }
+});
+
+/**
+ * 차트 개인화: 로그인 회원이 자동매매로 현재 보유 중인 종목/손절가/목표가.
+ * 읽기 전용이며 주문·취소를 만들지 않는다.
+ */
+// 자동 보유 현황은 화면이 12초마다 다시 읽는다. 읽기 전용이므로 짧게 캐시하고
+// 만료된 스냅샷은 즉시 응답한 뒤 뒤에서 새로 계산한다(쓰기 요청 시 미들웨어가 즉시 무효화).
+const ACTIVE_POSITIONS_CACHE_TTL_MS = 5_000;
+const ACTIVE_POSITIONS_STALE_SERVE_MS = 20_000;
+type ActivePositionsBody = {
+  ok: true; userId: string; readOnly: true; orderRequests: 0; cancelRequests: 0;
+  count: number; items: ReturnType<typeof activeAutomaticPositions>; observedAt: string;
+};
+const activePositionsCache = new Map<string, {
+  at: number;
+  body: ActivePositionsBody | null;
+  inFlight: Promise<ActivePositionsBody> | null;
+}>();
+
+async function computeActivePositions(userId: string, repository: TradingRepository): Promise<ActivePositionsBody> {
+  const existing = activePositionsCache.get(userId);
+  if (existing?.inFlight) return existing.inFlight;
+  const task = (async (): Promise<ActivePositionsBody> => {
+    const [plans, orders] = await Promise.all([
+      repository.listPlans(userId), repository.listOrders(userId),
+    ]);
+    const items = activeAutomaticPositions(plans, orders);
+    return {
+      ok: true, userId, readOnly: true, orderRequests: 0, cancelRequests: 0,
+      count: items.length, items,
+      observedAt: new Date().toISOString(),
+    };
+  })();
+  activePositionsCache.set(userId, { at: existing?.at ?? 0, body: existing?.body ?? null, inFlight: task });
+  try {
+    const body = await task;
+    activePositionsCache.set(userId, { at: Date.now(), body, inFlight: null });
+    return body;
+  } catch (error) {
+    activePositionsCache.set(userId, { at: existing?.at ?? 0, body: existing?.body ?? null, inFlight: null });
+    throw error;
+  }
+}
+
+/**
+ * 차트 마커: 로그인 회원의 "실거래 자동매매" 체결만 돌려준다.
+ * - accountMode==='live' && executionMode==='automatic' 인 체결만 포함(모의·수동 제외).
+ * - 진입/청산 구분, 평단(averageFillPrice), 수량, 레버리지를 담는다.
+ * - 읽기 전용이며 주문·취소를 만들지 않는다.
+ */
+router.get('/chart-trades', async (req: AuthenticatedRequest, res) => {
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  try {
+    const { userId, repository } = context(req);
+    const requested = Number.parseInt(String(req.query.limit ?? '100'), 10);
+    const limit = Math.min(200, Math.max(1, Number.isFinite(requested) ? requested : 100));
+    const [plans, orders] = await Promise.all([
+      repository.listPlans(userId).catch(() => []),
+      repository.listOrders(userId).catch(() => []),
+    ]);
+    const planById = new Map((plans as any[]).map((plan) => [plan.id, plan]));
+    const trades: Array<{
+      id: string; at: string; symbol: string; action: 'entry' | 'exit';
+      side: 'long' | 'short' | null; price: number; quantity: number; leverage: number | null;
+    }> = [];
+    for (const order of orders as any[]) {
+      const plan = planById.get(order.planId);
+      if (!plan) continue;
+      if (plan.accountMode !== 'live' || plan.executionMode !== 'automatic') continue;
+      if (!['FILLED', 'PARTIALLY_FILLED', 'CANCELED', 'CANCELLED', 'EXPIRED'].includes(String(order.state))) continue;
+      const filled = Number(order.filledQuantity);
+      const price = Number(order.averageFillPrice);
+      if (!Number.isFinite(filled) || filled <= 1e-12) continue;
+      if (!Number.isFinite(price) || price <= 0) continue;
+      const rawSide = String(plan.side ?? '').toLowerCase();
+      const reduceOnly = plan.reduceOnly === true;
+      trades.push({
+        id: String(order.id),
+        at: String(order.updatedAt ?? order.createdAt ?? new Date().toISOString()),
+        symbol: String(plan.symbol ?? '').toUpperCase(),
+        action: reduceOnly ? 'exit' : 'entry',
+        side: reduceOnly ? null : (rawSide === 'long' || rawSide === 'buy' ? 'long' : 'short'),
+        price,
+        quantity: filled,
+        leverage: Number.isInteger(plan.leverage) ? plan.leverage : null,
+      });
+    }
+    trades.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+    return res.json({
+      ok: true, readOnly: true, orderSubmitted: false, cancelRequests: 0,
+      count: trades.length, trades: trades.slice(-limit),
+    });
+  } catch (error) { return errorResponse(res, error); }
+});
+
+router.get('/active-positions', async (req: AuthenticatedRequest, res) => {
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  try {
+    const { userId, repository } = context(req);
+    if (!repositoryFactoryForTests) {
+      const hit = activePositionsCache.get(userId);
+      const age = hit?.at ? Date.now() - hit.at : Number.POSITIVE_INFINITY;
+      if (hit?.body && age < ACTIVE_POSITIONS_CACHE_TTL_MS) return res.json(hit.body);
+      if (hit?.body && age < ACTIVE_POSITIONS_STALE_SERVE_MS) {
+        void computeActivePositions(userId, repository).catch(() => undefined);
+        return res.json({ ...hit.body, servedFromCache: true });
+      }
+      const body = await computeActivePositions(userId, repository);
+      return res.json(body);
+    }
+    const body = await computeActivePositions(userId, repository);
+    return res.json(body);
   } catch (error) { return errorResponse(res, error); }
 });
 
@@ -4059,6 +4906,36 @@ router.post('/recovery/scan', async (req: AuthenticatedRequest, res) => {
       manualReviewRequired: orders.filter((order) => order.manualReviewRequired).length,
       orders,
       exchangeOrdersSubmitted: false,
+    });
+  } catch (error) { return errorResponse(res, error); }
+});
+
+router.post('/recovery/adjudicate', async (req: AuthenticatedRequest, res) => {
+  try {
+    // 운영자 수동 재판정: 설정/권한으로 한 번 manual 이 붙은 RECOVERY_REQUIRED 주문을
+    // 읽기 전용 거래소 조회로 다시 대조한다. 어떤 주문/취소도 전송하지 않는다.
+    if (req.body?.confirmation !== 'ADJUDICATE_RECOVERY_ORDER') {
+      throw new Error('RECOVERY_ADJUDICATE_CONFIRMATION_REQUIRED');
+    }
+    const orderId = String(req.body?.orderId ?? '').trim();
+    if (!orderId) throw new Error('RECOVERY_ADJUDICATE_ORDER_ID_REQUIRED');
+    const { userId, repository, execution } = context(req);
+    const order = await repository.getOrder(userId, orderId);
+    if (!order) throw new Error('TRADE_ORDER_NOT_FOUND');
+    if (order.state !== 'RECOVERY_REQUIRED') return res.json({ ok: true, changed: false, order });
+    const plan = await repository.getPlan(userId, order.planId);
+    if (!plan) throw new Error('TRADE_PLAN_NOT_FOUND');
+    // reconcile() 는 전달받은 order 객체를 제자리에서 갱신하므로(transition 의
+    // Object.assign), 변경 여부는 호출 전 스냅샷으로 판정해야 한다.
+    const before = { state: order.state, manualReviewRequired: order.manualReviewRequired === true };
+    const adjudicated = await execution.reconcile(userId, plan, order, { operatorAdjudication: true });
+    return res.json({
+      ok: true,
+      changed: adjudicated.state !== before.state
+        || (adjudicated.manualReviewRequired === true) !== before.manualReviewRequired,
+      order: adjudicated,
+      exchangeOrdersSubmitted: false,
+      ordersCancelled: 0,
     });
   } catch (error) { return errorResponse(res, error); }
 });

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { analyzeMarket } from "./engine.js";
 import { evaluatePrediction } from "./outcomes.js";
+import { ACTIVE_TRAINING_PLAN, augmentFeatures } from "./features/auto-feature-plan.js";
 
 function recordId(parts) { return createHash("sha256").update(parts.join("|")).digest("hex"); }
 
@@ -72,7 +73,9 @@ export function buildTrainingRecords(snapshot, options = {}) {
       horizon,
       modelVersion: prediction.modelVersion,
       modelTrained: prediction.modelTrained,
-      features: prediction.features,
+      // Promoted auto-features are appended here only when the overlay is active;
+      // otherwise this is byte-identical to the previous behaviour.
+      features: ACTIVE_TRAINING_PLAN.active ? augmentFeatures(prediction.features, ACTIVE_TRAINING_PLAN) : prediction.features,
       featureAvailability: Object.freeze({ ...market.availability, ...derivatives.availability }),
       probabilities: prediction.probabilities,
       ruleScore: prediction.ruleScore,

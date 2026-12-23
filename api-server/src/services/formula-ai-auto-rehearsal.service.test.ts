@@ -34,7 +34,7 @@ test('six formula+AI strategy packs reach ACTIVE_REHEARSAL without OOS/promotion
   assert.equal(RULE_PACK_PILOT_PROFILE.initialOperatingCapitalKrw, 500_000);
   assert.equal(RULE_PACK_PILOT_PROFILE.profitCompoundShare, 0.5);
   assert.equal(RULE_PACK_PILOT_PROFILE.profitReserveShare, 0.5);
-  assert.equal(RULE_PACK_PILOT_PROFILE.futuresMaxLeverage, 7);
+  assert.equal(RULE_PACK_PILOT_PROFILE.futuresMaxLeverage, 10);
   assert.equal(RULE_PACK_PILOT_PROFILE.mode, 'PAPER_MIRROR_AUTOMATIC_LIVE_DISCOVERY');
   assert.equal(RULE_PACK_PILOT_PROFILE.liveOrderRequiresExplicitConfirmation, false);
   assert.equal(RULE_PACK_PILOT_PROFILE.automaticLiveExecutionAllowed, true);
@@ -65,7 +65,7 @@ test('six formula+AI strategy packs reach ACTIVE_REHEARSAL without OOS/promotion
   }
 });
 
-test('formula+AI rehearsal allows futures SHORT only with isolated margin and leverage at or below 7', () => {
+test('formula+AI rehearsal allows futures SHORT only with isolated margin and leverage at or below 10', () => {
   const pass = evaluateFormulaAiAutoRehearsal({
     strategyId: 'CRYPTO_FUTURES_FLOW_TREND_WAVE_V1',
     market: 'CRYPTO_FUTURES',
@@ -95,8 +95,8 @@ test('formula+AI rehearsal allows futures SHORT only with isolated margin and le
     direction: 'LONG',
     ...ready,
     futuresMarginMode: 'isolated',
-    futuresLeverage: 8,
-    futuresMaximumLeverage: 7,
+    futuresLeverage: 11,
+    futuresMaximumLeverage: 10,
   });
   assert.equal(over.status, 'BLOCKED_REHEARSAL');
   assert.ok(over.blockers.includes('FORMULA_AI_FUTURES_LEVERAGE_LIMIT'));

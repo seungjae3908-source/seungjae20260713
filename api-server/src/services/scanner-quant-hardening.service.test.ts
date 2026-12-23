@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyScannerQuantHardening } from './scanner-quant-hardening.service';
+import { applyScannerQuantHardening, rebuildScannerPricePlan } from './scanner-quant-hardening.service';
 import type { ScannerSignalCard } from './scanner-signal.types';
 import type { Candle } from '../sample/types';
 
@@ -229,4 +229,15 @@ test('stock quotes are not compared with candle close by the futures-only price-
   });
 
   assert.equal(result.dataQuality?.issues.some((issue) => issue.code === 'PROVIDER_DISAGREEMENT'), false);
+});
+
+test('방향이 바뀐 숏 후보의 가격계획을 캔들로 다시 계산한다', () => {
+  const rows = freshCandles();
+  const price = rows.at(-1)!.close;
+  const result = rebuildScannerPricePlan(rows, price, 'SHORT');
+  assert.ok(result);
+  assert.ok(result.stopLoss != null && result.stopLoss > price);
+  assert.ok(result.targets.length === 2 && result.targets[0] < price);
+  assert.ok(result.riskReward != null && result.riskReward > 0);
+  assert.equal(rebuildScannerPricePlan(rows, price, 'NEUTRAL'), null);
 });

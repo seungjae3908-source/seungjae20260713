@@ -16,6 +16,8 @@ export interface ProviderAdmissionControlOptions {
   providerCapacity: number;
   timeoutThreshold?: number;
   cooldownMs: number;
+  /** 이보다 오래 응답이 없는 물리 요청은 잠금에서 회수한다(응답 불가 공급자로 용량이 영구히 막히는 것 방지). */
+  maxOutstandingAgeMs?: number;
   now?: () => number;
 }
 
@@ -268,6 +270,7 @@ export class ProviderAdmissionControl {
   private readonly providerCapacity: number;
   private readonly timeoutThreshold: number;
   private readonly cooldownMs: number;
+  private readonly maxOutstandingAgeMs: number;
   private readonly now: () => number;
   private readonly providers = new Map<string, ProviderState>();
   private readonly outstanding = new Map<number, OutstandingRecord>();
@@ -302,6 +305,7 @@ export class ProviderAdmissionControl {
       'cooldownMs',
       PROVIDER_ADMISSION_CONFIG_LIMITS.cooldownMs,
     );
+    this.maxOutstandingAgeMs = Math.max(10_000, options.maxOutstandingAgeMs ?? 120_000);
     this.now = options.now ?? Date.now;
     if (this.providerCapacity >= this.globalCapacity) {
       throw new Error('providerCapacity must be lower than globalCapacity to preserve provider isolation');
@@ -322,6 +326,7 @@ export class ProviderAdmissionControl {
 
     const identity = normalizedIdentity(identityInput);
     const now = this.now();
+    this.evictStaleOutstanding(now);
     const state = this.providerState(identity);
     const operation = this.operationState(state, identity.operationClass);
     let halfOpenProbe = false;
@@ -537,6 +542,26 @@ export class ProviderAdmissionControl {
     };
     state.operations.set(operationClass, operation);
     return operation;
+  }
+
+  /**
+   * task 가 영영 settle 되지 않으면 physicalOutstanding 이 회수되지 않아 공급자 용량이 잠긴다.
+   * 오래된 미응답 기록을 timed_out 으로 정리해 새 요청이 들어갈 자리를 되찾는다.
+   */
+  private evictStaleOutstanding(now: number): void {
+    for (const record of [...this.outstanding.values()]) {
+      if (record.physicalSettled || now - record.admittedAt <= this.maxOutstandingAgeMs) continue;
+      if (record.logicalStatus === 'active') {
+        record.logicalStatus = 'timed_out';
+        this.admittedActive = Math.max(0, this.admittedActive - 1);
+        record.state.admittedActive = Math.max(0, record.state.admittedActive - 1);
+        record.operation.admittedActive = Math.max(0, record.operation.admittedActive - 1);
+        this.timedOutOutstanding += 1;
+        record.state.timedOutOutstanding += 1;
+        record.operation.timedOutOutstanding += 1;
+      }
+      this.settlePhysical(record);
+    }
   }
 
   private circuitOpen(

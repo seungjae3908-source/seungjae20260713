@@ -1,4 +1,4 @@
-import type { SignalScannerRequest } from './signal-scanner';
+import type { SignalScannerRequest } from './signal-scanner.ts';
 
 export type FrontendScannerMarket = 'KR_STOCK' | 'US_STOCK' | 'CRYPTO_SPOT' | 'CRYPTO_FUTURES';
 

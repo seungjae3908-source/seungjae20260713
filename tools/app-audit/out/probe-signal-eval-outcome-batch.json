@@ -1,0 +1,89 @@
+{
+  "probe": "probe-signal-eval-outcome-batch",
+  "round": 16,
+  "contract": "P3-SIGNAL-EVAL-OUTCOME-BATCH",
+  "readOnly": true,
+  "writesPerformed": 0,
+  "generatedFrom": {
+    "historyPath": "/root/signals_history.jsonl",
+    "scanPath": "/root/futures_scan_latest.json"
+  },
+  "realData": {
+    "historyCycles": 1292,
+    "plannedEventInstances": 541,
+    "uniqueSignalIds": 357,
+    "collapsedDuplicateInstances": 184,
+    "skippedReasonCounts": {
+      "TARGET1_MISSING": 2046,
+      "DATA_TIMESTAMP_INVALID": 2046
+    },
+    "planErrors": 0,
+    "evaluatedAtIso": "2026-12-02T17:13:58.544Z",
+    "postSignalBarsAvailable": 0,
+    "batch": {
+      "inputEvents": 541,
+      "uniqueEvents": 357,
+      "duplicateEvents": 184,
+      "duplicateConflicts": 184,
+      "resolved": 0,
+      "alreadyResolved": 0,
+      "pending": 357,
+      "missing": 0,
+      "conflicts": 184,
+      "errors": 0,
+      "accountedEvents": 541,
+      "accountingIdentityHolds": true,
+      "statusOrCodeCounts": {
+        "NO_POST_SIGNAL_BARS": 357,
+        "DUPLICATE_EVENT_DIFFERS": 184
+      }
+    },
+    "note": "실제 이력에는 사후 OHLC가 없으므로 봉을 합성하지 않았다 → 확정 0건, 전부 PENDING(NO_POST_SIGNAL_BARS). 같은 signalId의 재게시는 createdAt 차이로 DUPLICATE_EVENT_DIFFERS 충돌로 드러난다."
+  },
+  "syntheticContractDemo": {
+    "label": "SYNTHETIC_BARS_MEMORY_ONLY",
+    "latestScanCandidates": 3,
+    "run1": {
+      "inputEvents": 3,
+      "resolved": 3,
+      "alreadyResolved": 0,
+      "conflicts": 0,
+      "accountingIdentityHolds": true
+    },
+    "run2": {
+      "resolved": 0,
+      "alreadyResolved": 3,
+      "outcomesInMemory": 3
+    },
+    "run3DriftedDuplicate": {
+      "inputEvents": 2,
+      "uniqueEvents": 1,
+      "duplicateEvents": 1,
+      "duplicateConflicts": 1,
+      "conflicts": 1,
+      "alreadyResolved": 1,
+      "accountingIdentityHolds": true,
+      "codes": [
+        null,
+        "DUPLICATE_EVENT_DIFFERS"
+      ]
+    },
+    "storedOutcomeFields": {
+      "outcome": "LOSS",
+      "targetBeforeStop": null,
+      "grossPnl": null,
+      "totalCost": null,
+      "netPnl": null,
+      "netReturnPercent": null,
+      "outcomeIdPrefix": "scan-outcome:scan-70127e13097f572fd65604d1d49c1438"
+    },
+    "profitabilityClaimed": false,
+    "executionAuthority": "NONE"
+  },
+  "notClaimed": [
+    "승률",
+    "수익성",
+    "전략 우위",
+    "실거래 성과"
+  ]
+}

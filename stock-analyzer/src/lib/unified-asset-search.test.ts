@@ -1,14 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
-import { prioritizeUnifiedAssetSuggestions } from './unified-asset-search-priority';
+import { prioritizeUnifiedAssetSuggestions } from './unified-asset-search-priority.ts';
+
+// The API test harness bundles these tests as CJS (import.meta.url becomes
+// undefined there), while the frontend runner loads them as ESM. Resolve the
+// repository root by walking up from cwd so both runtimes work.
+function resolveRepositoryRoot(): string {
+  let dir = process.cwd();
+  for (let depth = 0; depth < 6; depth += 1) {
+    if (
+      existsSync(path.join(dir, 'stock-analyzer/package.json'))
+      && existsSync(path.join(dir, 'api-server/package.json'))
+    ) {
+      return dir;
+    }
+    dir = path.dirname(dir);
+  }
+  throw new Error(`repository root not found from ${process.cwd()}`);
+}
+const repositoryRoot = resolveRepositoryRoot();
+
 import {
   deriveUnifiedSearchOutcome,
   unifiedAssetDetailPath,
   type UnifiedAssetSuggestion,
   type UnifiedAssetSuggestResponse,
-} from './unified-asset-search';
+} from './unified-asset-search.ts';
 
 const now = '2026-08-04T07:00:00.000Z';
 
@@ -123,20 +142,18 @@ test('keeps Upbit spot and Bitget futures detail identities separate', () => {
   assert.equal(futuresPath.params.get('symbol'), 'BTCUSDT');
 });
 
-test('application routes keep unified search capability-gated and separate from legacy lists', () => {
-  const appSource = readFileSync(path.join(process.cwd(), 'stock-analyzer/src/App.tsx'), 'utf8');
-
-  assert.match(appSource, /function UnifiedAssetSearchAccess\(\) \{ return gated\('canAccessBasicInfo', builder\('ASSET_SEARCH', <UnifiedAssetSearchPage \/>\)\); \}/);
-  assert.match(appSource, /<Route path="\/stocks" component=\{UnifiedAssetSearchAccess\} \/>/);
-  assert.match(appSource, /<Route path="\/search" component=\{UnifiedAssetSearchAccess\} \/>/);
-  assert.doesNotMatch(appSource, /\bSearchPage\b|\bStocksPage\b|@\/pages\/search'|@\/pages\/stocks'/);
-  assert.match(appSource, /'\/market-rankings',/);
-  assert.match(appSource, /'\/market-browser',/);
-  assert.match(appSource, /REMOVED_FEATURE_PATHS\.map\(\(path\) => <Route key=\{path\} path=\{path\}><Redirect to="\/" replace \/><\/Route>\)\}/);
+test('삭제한 통합검색 화면의 라우트가 App 에 남아 있지 않다', () => {
+  const appSource = readFileSync(path.join(repositoryRoot, 'stock-analyzer/src/App.tsx'), 'utf8');
+  // 2026-12-13 대표 결정으로 화면은 /office · /trading · /lab 세 개만 남는다.
+  assert.doesNotMatch(appSource, /UnifiedAssetSearchPage/);
+  assert.doesNotMatch(appSource, /<Route path="\/stocks"/);
+  assert.doesNotMatch(appSource, /<Route path="\/search"/);
+  assert.doesNotMatch(appSource, /REMOVED_FEATURE_PATHS/);
+  assert.match(appSource, /<Redirect to="\/office" replace \/>/);
 });
 
 test('keeps Production main global console contract intact', () => {
-  const mainSource = readFileSync(path.join(process.cwd(), 'stock-analyzer/src/main.tsx'), 'utf8');
+  const mainSource = readFileSync(path.join(repositoryRoot, 'stock-analyzer/src/main.tsx'), 'utf8');
 
   assert.doesNotMatch(mainSource, /configureRecoverableSearchDiagnostics/);
   assert.doesNotMatch(mainSource, /console\.error\s*=/);

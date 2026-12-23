@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "note": "Stage-5 승격 게이트 정책. 값을 enforce 하려면 사람이 직접 채운다(임계값은 근거 없이 자동 확정하지 않는다).",
+  "states": {
+    "PASS": "ML(logLoss/ECE/macroF1/accuracy) + temporal + OOS + 비용차감 순EV 통과. Paper Forward 가 정책상 불필요할 때의 종료 상태.",
+    "PAPER_CANDIDATE": "연구 검증 통과 + Paper Forward 산출물이 존재하나 아직 검증 완료가 아님.",
+    "PAPER_PENDING": "연구 검증 통과 + Paper Forward 산출물 자체가 없음(대기).",
+    "PROMOTED": "연구 검증 + Paper Forward 검증까지 통과. 연구 챔피언 승격만 의미하며 실계좌/자동매매 권한을 부여하지 않는다.",
+    "ROLLBACK": "유효한 검증 결과에서 baseline 대비 성능 악화(ML 또는 거래 순EV/방향별 EV).",
+    "ABORT": "API/데이터/실행/파싱/검증 오류 또는 필수 데이터·비용·방향 분해 부재."
+  },
+  "paperForward": {
+    "required": true,
+    "verifiedRequires": [
+      "docs/research-loop/paper-forward/**.json 또는 docs/paper-forward/**.json 중 ready=true(또는 status=READY)",
+      "ops/shadow-*/state/<market>/paper-ledger.jsonl 에 netBps 가 있는 엔트리 1건 이상"
+    ]
+  },
+  "tradingGate": {
+    "minimumTradesMode": "derived_from_hit_rate_confidence",
+    "confidenceZ": 1.96,
+    "requireAllFoldsPositive": false,
+    "maxFoldConcentration": null,
+    "mddLimitBps": null,
+    "maxConsecutiveLosses": null
+  },
+  "proposedFromObserved": {
+    "capturedAt": "2026-11-30T05:05:00Z",
+    "source": "ops/shadow-multi/state/pipeline/latest.json (phase=brake) + shadow-crypto-1h state",
+    "markets": {
+      "crypto-futures-1h": { "evBpsPerTrade": -3.17, "hitRate": 0.5368, "worstMddBps": -11204.46, "trades": 2070 },
+      "spot-upbit-4h": { "evBpsPerTrade": -17.71, "hitRate": 0.5064, "worstMddBps": -5992.25, "trades": 249 },
+      "kr-stock-1d": { "evBpsPerTrade": -30.54, "hitRate": 0.5041, "worstMddBps": -77506.6, "trades": 1156 },
+      "us-stock-1d": { "evBpsPerTrade": 46, "hitRate": 0.5828, "worstMddBps": -16677.73, "trades": 892 }
+    },
+    "mddProposal": {
+      "value": null,
+      "candidateBasis": "관측 worst MDD(-77,506bps kr)와 기존 brake(-8,500bps)의 중간값을 후보로 삼되, Paper Forward 실측 전에는 enforce 금지",
+      "referencePoints": ["ops/shadow-multi/pipeline.mjs LIMITS.brakeWarmupMdd = -8500", "관측 worstMddBps: -11,204(crypto) / -5,992(spot) / -77,506(kr) / -16,677(us)"]
+    },
+    "consecutiveLossProposal": {
+      "value": null,
+      "candidateBasis": "거래 단위 시퀀스가 저장되지 않아 실측 불가. 거래 로그가 생기면 방향별 최대 연속손실의 1.5배를 후보로 제안",
+      "reference": "src/adaptive-multi-evidence-global-risk-v2.js maximumConsecutiveLosses (정책 필드만 존재)"
+    },
+    "minimumTradesProposal": {
+      "value": null,
+      "candidateBasis": "정책으로 고정하지 않고, 관측 승률 p 와 비용 손익분기점 b 에 대해 n = ceil(z^2 * p(1-p) / (p-b)^2), z=1.96 로 매 사이클 계산",
+      "example": "us-stock-1d p=0.5828, cost=6bps, move=350bps → b≈0.5086"
+    }
+  }
+}

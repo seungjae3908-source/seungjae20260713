@@ -1,0 +1,684 @@
+{
+  "generatedAtIso": "2026-12-03T22:55:29.555Z",
+  "method": "runtime express router stack enumeration (no listen, no DB)",
+  "sanity": {
+    "totalRoutes": 234,
+    "hasApiHealthz": true,
+    "hasApiRoot": true,
+    "hasAuthProfile": true,
+    "hasTradeAutomationStatus": false,
+    "hasDeviceTrustStatus": true
+  },
+  "counts": {
+    "routes": 234,
+    "frontendPaths": 92,
+    "matched": 45,
+    "unmatched": 47
+  },
+  "unmatched": [
+    {
+      "path": "/api/paper-journal/admin-four-market",
+      "files": [
+        "stock-analyzer/src/components/admin-four-market-paper-panel.tsx"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/accounts/read-only/:p",
+      "files": [
+        "stock-analyzer/src/components/ai-chart-position-panel-impl.tsx",
+        "stock-analyzer/src/components/brokerage-account-connections.tsx"
+      ],
+      "referenced": 2,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/trade-automation/positions/exit-preview",
+      "files": [
+        "stock-analyzer/src/components/ai-chart-position-panel-impl.tsx"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/trade-automation/positions/exit-plan",
+      "files": [
+        "stock-analyzer/src/components/ai-chart-position-panel-impl.tsx"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/trade-automation/positions/exit-approval",
+      "files": [
+        "stock-analyzer/src/components/ai-chart-position-panel-impl.tsx"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/trade-automation/positions/exit-risk",
+      "files": [
+        "stock-analyzer/src/components/ai-chart-position-panel-impl.tsx"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/trade-automation/positions/exit-preflight",
+      "files": [
+        "stock-analyzer/src/components/ai-chart-position-panel-impl.tsx"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/trade-automation/positions/exit-execution-package",
+      "files": [
+        "stock-analyzer/src/components/ai-chart-position-panel-impl.tsx"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/trade-automation/positions/exit-submission-gate",
+      "files": [
+        "stock-analyzer/src/components/ai-chart-position-panel-impl.tsx"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/trade-automation/status",
+      "files": [
+        "stock-analyzer/src/components/ai-chart-position-panel-impl.tsx",
+        "stock-analyzer/src/components/auto-trading-run-control.tsx",
+        "stock-analyzer/src/components/trade-automation-settings.tsx"
+      ],
+      "referenced": 6,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/trade-automation/scanner/live-draft",
+      "files": [
+        "stock-analyzer/src/components/ai-chart-position-panel-impl.tsx"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/trade-automation/run",
+      "files": [
+        "stock-analyzer/src/components/auto-trading-run-control.tsx"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/trade-automation/emergency-stop",
+      "files": [
+        "stock-analyzer/src/components/auto-trading-run-control.tsx",
+        "stock-analyzer/src/components/trade-automation-settings.tsx"
+      ],
+      "referenced": 2,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/trade-automation/safety-gate",
+      "files": [
+        "stock-analyzer/src/components/auto-trading-safety-gate-panel.tsx"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/accounts/read-only/credentials/status",
+      "files": [
+        "stock-analyzer/src/components/brokerage-account-connections.tsx"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/accounts/read-only/credentials/:p",
+      "files": [
+        "stock-analyzer/src/components/brokerage-account-connections.tsx"
+      ],
+      "referenced": 2,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/user-integrations/telegram/test",
+      "files": [
+        "stock-analyzer/src/components/formula-ai-auto-rehearsal-panel.tsx",
+        "stock-analyzer/src/components/user-broker-telegram-panel.tsx"
+      ],
+      "referenced": 2,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/trade-automation/rehearsal/run",
+      "files": [
+        "stock-analyzer/src/components/formula-ai-auto-rehearsal-panel.tsx"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/research/video/evidence",
+      "files": [
+        "stock-analyzer/src/components/research-video-source-panel.tsx"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/research/video/evidence/workspace/one-shot-review",
+      "files": [
+        "stock-analyzer/src/components/research-workspace-one-shot-review.tsx"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/research/video/evidence/workspace/orchestrator",
+      "files": [
+        "stock-analyzer/src/components/research-workspace-orchestrator.tsx"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/research/video/evidence/workspace",
+      "files": [
+        "stock-analyzer/src/components/research-workspace-panel.tsx"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/research/video/evidence/workspace/providers",
+      "files": [
+        "stock-analyzer/src/components/research-workspace-providers.tsx"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/research/video/evidence/workspace/worker",
+      "files": [
+        "stock-analyzer/src/components/research-workspace-worker.tsx"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/trade-automation/scanner/plans",
+      "files": [
+        "stock-analyzer/src/components/scanner-approval-composer.tsx"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/trade-automation/approval-queue",
+      "files": [
+        "stock-analyzer/src/components/trade-approval-queue.tsx"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/trade-automation/policy",
+      "files": [
+        "stock-analyzer/src/components/trade-automation-settings.tsx"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/trade-automation/resume",
+      "files": [
+        "stock-analyzer/src/components/trade-automation-settings.tsx"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/trade-automation/admin/pilot-stage",
+      "files": [
+        "stock-analyzer/src/components/trade-automation-settings.tsx"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/trade-automation/connections/:p/reuse-readonly",
+      "files": [
+        "stock-analyzer/src/components/trade-execution-connections.tsx"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/trade-automation/connections/:p",
+      "files": [
+        "stock-analyzer/src/components/trade-execution-connections.tsx"
+      ],
+      "referenced": 2,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/trade-automation/connections/:p/verify",
+      "files": [
+        "stock-analyzer/src/components/trade-execution-connections.tsx"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/user-integrations/execution/sync",
+      "files": [
+        "stock-analyzer/src/components/user-broker-telegram-panel.tsx"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/user-integrations/telegram/link",
+      "files": [
+        "stock-analyzer/src/components/user-broker-telegram-panel.tsx"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/user-integrations/telegram",
+      "files": [
+        "stock-analyzer/src/components/user-broker-telegram-panel.tsx"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/user-integrations/notifications",
+      "files": [
+        "stock-analyzer/src/components/user-broker-telegram-panel.tsx"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/user-integrations/telegram-policy",
+      "files": [
+        "stock-analyzer/src/components/user-broker-telegram-panel.tsx"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/backup/latest",
+      "files": [
+        "stock-analyzer/src/lib/backup-response-truth.ts"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/paper-journal/analytics:p",
+      "files": [
+        "stock-analyzer/src/lib/paper-journal-sync.ts"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/paper-journal/unified-ledger:p",
+      "files": [
+        "stock-analyzer/src/lib/paper-journal-sync.ts"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/admin/research/overview",
+      "files": [
+        "stock-analyzer/src/lib/research-center.ts"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/admin/research/copilot",
+      "files": [
+        "stock-analyzer/src/lib/research-copilot.ts"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/scanner/crypto/spot",
+      "files": [
+        "stock-analyzer/src/lib/signal-scanner-url.ts"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/scanner/crypto/futures",
+      "files": [
+        "stock-analyzer/src/lib/signal-scanner-url.ts"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/market/scan/ai-review",
+      "files": [
+        "stock-analyzer/src/lib/signal-scanner.ts"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/admin/agent-hub:p",
+      "files": [
+        "stock-analyzer/src/pages/agent-hub-control.tsx"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    },
+    {
+      "path": "/api/trade-automation/paper-runtime-readiness",
+      "files": [
+        "stock-analyzer/src/pages/auto-trading.tsx"
+      ],
+      "referenced": 1,
+      "matchedMethods": [],
+      "matchedRoutes": []
+    }
+  ],
+  "routes": [
+    "DELETE /api/connections/:p",
+    "DELETE /api/credentials/:p",
+    "DELETE /api/device-trust/devices/:p",
+    "DELETE /api/notifications/price-alerts/:p",
+    "DELETE /api/paper-journal/all",
+    "DELETE /api/telegram",
+    "DELETE /api/watchlist/:p",
+    "GET /api",
+    "GET /api/:p",
+    "GET /api/:p/analysis",
+    "GET /api/:p/candles",
+    "GET /api/:p/chart",
+    "GET /api/:p/company",
+    "GET /api/:p/disclosures",
+    "GET /api/:p/filings",
+    "GET /api/:p/financials",
+    "GET /api/:p/market-flow",
+    "GET /api/:p/news",
+    "GET /api/:p/profile",
+    "GET /api/:p/quote",
+    "GET /api/:p/rating",
+    "GET /api/:p/risk",
+    "GET /api/:p/short-selling",
+    "GET /api/admin/agent-hub/status",
+    "GET /api/approval-queue",
+    "GET /api/audit-logs",
+    "GET /api/auth/profile",
+    "GET /api/auto-trade/journal",
+    "GET /api/auto-trade/status",
+    "GET /api/config",
+    "GET /api/contract",
+    "GET /api/credentials/status",
+    "GET /api/crypto/futures/:p/candles",
+    "GET /api/crypto/futures/:p/contract-rules",
+    "GET /api/crypto/futures/:p/flow",
+    "GET /api/crypto/futures/:p/snapshot",
+    "GET /api/crypto/futures/account",
+    "GET /api/crypto/futures/auto/journal",
+    "GET /api/crypto/futures/auto/status",
+    "GET /api/crypto/futures/candles",
+    "GET /api/crypto/futures/positions",
+    "GET /api/crypto/futures/scanner/directional",
+    "GET /api/crypto/futures/status",
+    "GET /api/crypto/futures/tickers",
+    "GET /api/crypto/spot/accounts",
+    "GET /api/crypto/spot/candles",
+    "GET /api/crypto/spot/markets",
+    "GET /api/crypto/spot/orderbook",
+    "GET /api/crypto/spot/tickers",
+    "GET /api/crypto/status",
+    "GET /api/device-trust/devices",
+    "GET /api/device-trust/status",
+    "GET /api/disclosures/:p",
+    "GET /api/egress-ip",
+    "GET /api/execution-ledger",
+    "GET /api/futures",
+    "GET /api/healthz",
+    "GET /api/healthz/data-plane",
+    "GET /api/holdings",
+    "GET /api/intents",
+    "GET /api/latest",
+    "GET /api/live-position-isolation/:p",
+    "GET /api/live-preactivation-readiness",
+    "GET /api/market-intelligence/news-disclosure",
+    "GET /api/market/alerts",
+    "GET /api/market/briefing",
+    "GET /api/market/home",
+    "GET /api/market/movers",
+    "GET /api/market/recommendations",
+    "GET /api/market/scan",
+    "GET /api/market/sector-popular",
+    "GET /api/market/summary",
+    "GET /api/market/themes",
+    "GET /api/market/undervalued",
+    "GET /api/member-watchlist",
+    "GET /api/members",
+    "GET /api/members/:p",
+    "GET /api/news/:p",
+    "GET /api/notifications/history",
+    "GET /api/notifications/preferences",
+    "GET /api/notifications/price-alerts",
+    "GET /api/orderbook",
+    "GET /api/orders",
+    "GET /api/overview",
+    "GET /api/paper-journal/admin-four-market/status",
+    "GET /api/paper-journal/analytics",
+    "GET /api/paper-journal/automatic-wallet-readiness",
+    "GET /api/paper-journal/four-market/status",
+    "GET /api/paper-journal/snapshot",
+    "GET /api/paper-journal/unified-ledger",
+    "GET /api/paper-journal/unified-ledger/status",
+    "GET /api/paper-runtime-readiness",
+    "GET /api/plans/:p/approval-status",
+    "GET /api/portfolio/intelligence",
+    "GET /api/provider",
+    "GET /api/quote/:p",
+    "GET /api/quotes",
+    "GET /api/rankings",
+    "GET /api/raw-ranking",
+    "GET /api/research/overview",
+    "GET /api/safety-gate",
+    "GET /api/search",
+    "GET /api/search/index/status",
+    "GET /api/search/quotes",
+    "GET /api/search/suggest",
+    "GET /api/sec/:p/companyfacts",
+    "GET /api/sec/:p/filings",
+    "GET /api/server-ip",
+    "GET /api/signal-performance",
+    "GET /api/signal-performance/:p",
+    "GET /api/snapshot",
+    "GET /api/source-check",
+    "GET /api/special-feed",
+    "GET /api/spot",
+    "GET /api/status",
+    "GET /api/stocks/:p/orderbook",
+    "GET /api/stocks/special-feed",
+    "GET /api/strategy-promotion",
+    "GET /api/strategy-promotion/:p",
+    "GET /api/strategy-promotion/:p/evidence",
+    "GET /api/strategy-promotion/:p/history",
+    "GET /api/strategy-promotion/research-adoption-review",
+    "GET /api/strategy-promotion/research-bridge",
+    "GET /api/system",
+    "GET /api/telegram-policy",
+    "GET /api/test",
+    "GET /api/token-test",
+    "GET /api/watchlist",
+    "PATCH /api/members/:p",
+    "PATCH /api/notifications",
+    "PATCH /api/notifications/history/:p/read",
+    "PATCH /api/telegram-policy",
+    "POST /api",
+    "POST /api/admin/agent-hub/commands",
+    "POST /api/admin/emergency-stop",
+    "POST /api/admin/order-limit-1m",
+    "POST /api/admin/pilot-stage",
+    "POST /api/ai-review",
+    "POST /api/ai/chat",
+    "POST /api/auto-trade/close-execute",
+    "POST /api/auto-trade/close-plan",
+    "POST /api/auto-trade/execute",
+    "POST /api/auto-trade/monitor",
+    "POST /api/auto-trade/plan",
+    "POST /api/backtests/paper/validate",
+    "POST /api/backtests/run",
+    "POST /api/connections/:p/reuse-readonly",
+    "POST /api/connections/:p/verify",
+    "POST /api/crypto/futures/auto/close",
+    "POST /api/crypto/futures/auto/close-plan",
+    "POST /api/crypto/futures/auto/configure",
+    "POST /api/crypto/futures/auto/configure-plan",
+    "POST /api/crypto/futures/auto/execute",
+    "POST /api/crypto/futures/auto/plan",
+    "POST /api/crypto/futures/auto/verify-key",
+    "POST /api/device-trust/challenge/complete",
+    "POST /api/device-trust/enroll/challenge",
+    "POST /api/device-trust/pairing-token",
+    "POST /api/device-trust/verify/challenge",
+    "POST /api/emergency-stop",
+    "POST /api/execution/amend-order",
+    "POST /api/execution/cancel-order",
+    "POST /api/execution/place-order",
+    "POST /api/execution/sync",
+    "POST /api/execution/transfer",
+    "POST /api/execution/withdraw",
+    "POST /api/intents/preview",
+    "POST /api/member-watchlist/sync",
+    "POST /api/members/:p/approve",
+    "POST /api/members/:p/password-reset",
+    "POST /api/notifications/price-alerts",
+    "POST /api/notifications/price-alerts/check-now",
+    "POST /api/orders/:p/amend",
+    "POST /api/orders/:p/cancel",
+    "POST /api/paper-journal/admin-four-market/bootstrap",
+    "POST /api/paper-journal/admin-four-market/prepare-policy",
+    "POST /api/paper-journal/ai-review/generate",
+    "POST /api/paper-journal/ai-review/preview",
+    "POST /api/paper-journal/conflicts/:p/resolve",
+    "POST /api/paper-journal/four-market/bootstrap",
+    "POST /api/paper-journal/import-account-history",
+    "POST /api/paper-journal/portfolio-advisor/preview",
+    "POST /api/paper-journal/portfolio-advisor/query",
+    "POST /api/paper-journal/review-dataset",
+    "POST /api/paper-journal/sync",
+    "POST /api/paper-journal/unified-ledger/toss-contract-preview",
+    "POST /api/paper-trading/evaluate",
+    "POST /api/plans",
+    "POST /api/plans/:p/approve",
+    "POST /api/plans/:p/invalidate",
+    "POST /api/portfolio/intelligence/additional-buy",
+    "POST /api/portfolio/intelligence/monthly-contribution",
+    "POST /api/positions/exit-approval",
+    "POST /api/positions/exit-execution-package",
+    "POST /api/positions/exit-plan",
+    "POST /api/positions/exit-preflight",
+    "POST /api/positions/exit-preview",
+    "POST /api/positions/exit-risk",
+    "POST /api/positions/exit-submission-gate",
+    "POST /api/preview/auto-rehearsal/run",
+    "POST /api/prewire-same-candidate",
+    "POST /api/push/subscribe",
+    "POST /api/push/test",
+    "POST /api/push/unsubscribe",
+    "POST /api/read-backtest",
+    "POST /api/recovery/scan",
+    "POST /api/rehearsal/run",
+    "POST /api/resolve-bundle",
+    "POST /api/resume",
+    "POST /api/review",
+    "POST /api/run",
+    "POST /api/scanner/live-draft",
+    "POST /api/scanner/plans",
+    "POST /api/search/index/refresh",
+    "POST /api/submit-backtest",
+    "POST /api/telegram/link",
+    "POST /api/telegram/test",
+    "POST /api/token/refresh",
+    "POST /api/trading/risk/preview",
+    "POST /api/validate-dsl",
+    "POST /api/watchlist/sync",
+    "PUT /api/connections/:p",
+    "PUT /api/credentials/:p",
+    "PUT /api/latest",
+    "PUT /api/notifications/preferences",
+    "PUT /api/policies",
+    "PUT /api/policy",
+    "PUT /api/watchlist/:p",
+    "_ALL /api",
+    "_ALL /api/one-shot-review",
+    "_ALL /api/orchestrator",
+    "_ALL /api/pit-minute-coverage",
+    "_ALL /api/providers",
+    "_ALL /api/worker"
+  ]
+}

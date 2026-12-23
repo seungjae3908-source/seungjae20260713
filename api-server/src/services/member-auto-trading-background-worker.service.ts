@@ -13,6 +13,7 @@ import {
   type MemberAutoTradingPaperHandoffEntry,
 } from '../../../market-prediction-lab/src/member-auto-trading-paper-handoff-v1.js';
 import { selectSignalAdmittedHandoffEntries } from '../../../signal-intelligence-v3/src/auto-trading-handoff-bridge.mjs';
+import { evaluateFourMarketRuleEntryGate } from './four-market-ai-pipeline-gate.service';
 import { getSupabase, hasSupabaseServerKey } from '../lib/supabase';
 import {
   createServiceRoleTradingRepository,
@@ -20,9 +21,11 @@ import {
 } from './trade-automation.repository';
 import { normalizeTradingPolicy } from './trade-automation-risk.service';
 import { liveEntryArmPresent } from './member-auto-trading-live-arm.service';
+import { exitSessionDecision } from './member-auto-trading-exit-session.service';
 import { liveConnectionVerificationFresh } from './live-connection-verification.service';
 import { canonicalAiReviewEvidenceValid } from './member-auto-trading-ai-review-evidence.service';
 import { TradeAutomationService } from './trade-automation.service';
+import { shadowHorizonHours } from '../research/signal-quality';
 import { TradeExecutionService, protectedAutomaticPaperCostPolicyV1 } from './trade-execution.service';
 import {
   createServiceRolePaperJournalRepository,
@@ -86,6 +89,7 @@ import {
 import { buildUnifiedTradeJournal } from './unified-trade-journal.service';
 import {
   automaticExitDecision,
+  withPolicyExitLevels,
   buildAutomaticExitPlanInput
 } from './member-auto-trading-exit-plan.service';
 import {
@@ -140,7 +144,9 @@ export function currentLiveMemberAccessMatchesBatch(
 }
 // A READY handoff without entries otherwise has no per-entry freshness clock.
 // Keep a bounded publisher heartbeat even during quiet market periods.
-const MAX_READY_HANDOFF_AGE_MS = 30 * 60_000;
+// 연구 Paper-forward 사이클(1시간) + 발행 지연 여유. 다음 사이클이 갱신하기
+// 전까지 이전 READY 핸드오프를 유지한다.
+const MAX_READY_HANDOFF_AGE_MS = 75 * 60_000;
 // Only a completely fresh Paper automatic ledger may receive a new baseline
 // virtual wallet. Historical FILLED automatic entries need reconciliation,
 // never a silent 500k reset. The status endpoint is read-only.
@@ -274,6 +280,8 @@ export function automaticExecutionProjectionOrderIds(
  * Explicit NEW Paper campaign proof. Historic simulated QA fills are not
  * rewritten, settled or counted as current trading collateral.
  */
+export const AUTOMATIC_PAPER_QA_CANARY_STRATEGY_ID = 'TRADING_CORE_QA_CANARY' as const;
+
 export function automaticPaperLegacyEpochIsolationReadiness(
   orders: readonly TradingOrder[],
   plans: readonly TradingPlan[],
@@ -282,33 +290,61 @@ export function automaticPaperLegacyEpochIsolationReadiness(
 ) {
   const blockers: string[] = [];
   const fail = (reason: string) => { if (!blockers.includes(reason)) blockers.push(reason); };
-  const byId = new Map(plans.map((plan) => [plan.id, plan]));
-  const legacyFilledWithoutQuantity = orders.filter((order) =>
+  // 생산 스모크용 QA 카나리 산출물(TRADING_CORE_QA_CANARY)은 정산 증거가 아니다
+  // (admin-four-market-paper-readback 에서도 시장 단위로 격리한다). 이를 정산
+  // 이력으로 세면 정산 이력이 카나리뿐인 계정은 영구히 새 epoch 를 만들 수
+  // 없으므로, 정산 판정에서만 제외하고 개수는 그대로 노출한다(은폐 금지).
+  const paperPlans = plans;
+  const paperOrders = orders;
+  const isQaCanaryPlan = (plan: TradingPlan) =>
+    String(plan.strategyId ?? '').trim().toUpperCase() === AUTOMATIC_PAPER_QA_CANARY_STRATEGY_ID;
+  const qaCanaryPlans = paperPlans.filter(isQaCanaryPlan);
+  const qaCanaryPlanIds = new Set(qaCanaryPlans.map((plan) => plan.id));
+  const qaCanaryOrders = paperOrders.filter((order) => qaCanaryPlanIds.has(order.planId));
+  const settlementOrders = paperOrders.filter((order) => !qaCanaryPlanIds.has(order.planId));
+  // 정산 이력 = 실제 주문이 있는 계획. 주문이 한 번도 만들어지지 않은 계획은
+  // 체결·손익이 0이므로 보존 의무는 있지만 정산 이력으로 세지 않는다(과거
+  // Paper epoch 에는 제출 단계에서 멈춘 계획이 남아 있다).
+  const orderedPlanIds = new Set(settlementOrders.map((order) => order.planId));
+  const settlementPlans = paperPlans.filter((plan) =>
+    !qaCanaryPlanIds.has(plan.id) && orderedPlanIds.has(plan.id));
+  const unpairedPlans = paperPlans.filter((plan) =>
+    !qaCanaryPlanIds.has(plan.id) && !orderedPlanIds.has(plan.id));
+  // 종결됐지만 체결이 없는 주문(거부·취소·만료·실패)은 손익이 0인 종결 기록이다.
+  // 미종결 주문(제출·부분체결·복구필요)만 격리를 막는다.
+  const terminalWithoutFill = new Set(['REJECTED', 'CANCELED', 'EXPIRED', 'FAILED']);
+  const byId = new Map(settlementPlans.map((plan) => [plan.id, plan]));
+  const legacyFilledWithoutQuantity = settlementOrders.filter((order) =>
     order.state === 'FILLED' && !(Number(order.filledQuantity) > 0)).length;
+  const unresolvedOrders = settlementOrders.filter((order) =>
+    order.state !== 'FILLED' && !terminalWithoutFill.has(order.state));
   if (!Number.isFinite(nowMs)) fail('AUTOMATIC_PAPER_EPOCH_CLOCK_INVALID');
-  if (!plans.length || !orders.length) fail('AUTOMATIC_PAPER_EPOCH_HISTORY_REQUIRED');
-  if (plans.length >= 200 || orders.length >= 500 || paperRecords.length >= 500) {
+  if (settlementOrders.length > 0 && settlementPlans.length === 0) {
+    fail('AUTOMATIC_PAPER_EPOCH_HISTORY_REQUIRED');
+  }
+  if (settlementPlans.length >= 200 || settlementOrders.length >= 500 || paperRecords.length >= 500) {
     fail('AUTOMATIC_PAPER_EPOCH_HISTORY_TRUNCATED');
   }
-  if (plans.length !== orders.length || new Set(plans.map((plan) => plan.id)).size !== plans.length) {
-    fail('AUTOMATIC_PAPER_EPOCH_ORDER_PLAN_CARDINALITY_INVALID');
-  }
-  const seenPlanOrders = new Set<string>();
-  for (const plan of plans) {
+  if (unresolvedOrders.length) fail('AUTOMATIC_PAPER_EPOCH_UNRESOLVED_ORDER');
+  for (const plan of settlementPlans) {
     const created = Date.parse(plan.createdAt);
     if (plan.accountMode !== 'paper' || plan.executionMode !== 'automatic'
       || plan.reduceOnly === true || !Number.isFinite(created)
       || created > nowMs - 60_000) fail('AUTOMATIC_PAPER_EPOCH_NON_LEGACY_PLAN');
   }
-  for (const order of orders) {
+  const seenPlanOrders = new Set<string>();
+  for (const order of settlementOrders) {
     const plan = byId.get(order.planId);
     const created = Date.parse(order.createdAt);
-    if (!plan || order.userId !== plan.userId || order.state !== 'FILLED'
+    if (!plan || order.userId !== plan.userId
       || !Number.isFinite(created) || created > nowMs - 60_000) {
       fail('AUTOMATIC_PAPER_EPOCH_UNRESOLVED_ORDER');
     }
-    if (seenPlanOrders.has(order.planId)) fail('AUTOMATIC_PAPER_EPOCH_DUPLICATE_PLAN_ORDER');
-    seenPlanOrders.add(order.planId);
+    // 한 계획에 체결 주문이 둘 이상이면 손익이 중복 계상될 수 있으므로 막는다.
+    if (order.state === 'FILLED') {
+      if (seenPlanOrders.has(order.planId)) fail('AUTOMATIC_PAPER_EPOCH_DUPLICATE_PLAN_ORDER');
+      seenPlanOrders.add(order.planId);
+    }
   }
   for (const row of paperRecords) {
     const value = record(row.payload);
@@ -321,9 +357,14 @@ export function automaticPaperLegacyEpochIsolationReadiness(
   }
   return {
     safeToIsolate: blockers.length === 0,
-    legacyPlanCount: plans.length,
-    legacyOrderCount: orders.length,
+    legacyPlanCount: settlementPlans.length,
+    legacyOrderCount: settlementOrders.length,
     legacyJournalCount: paperRecords.length,
+    qaCanaryPlanCount: qaCanaryPlans.length,
+    qaCanaryOrderCount: qaCanaryOrders.length,
+    terminalWithoutFillCount: settlementOrders.filter((order) =>
+      terminalWithoutFill.has(order.state)).length,
+    unpairedPlanCount: unpairedPlans.length,
     legacyFilledWithoutQuantity,
     historicalPositionsClosed: false as const,
     realOrderSubmitted: false as const,
@@ -387,6 +428,13 @@ export interface MemberAutoTradingBackgroundSource {
   /** Recheck V2 database protections every tick. Missing RPC means FAIL-CLOSED. */
   adminPaperDatabaseGuardReady?(): Promise<boolean>;
   fourMarketPaperDatabaseGuardReady?(): Promise<boolean>;
+  /** Deterministic entry rule gate override (tests inject; production uses the rule gate). */
+  fourMarketEntryRuleGate?(input: {
+    market: 'KR_STOCK' | 'US_STOCK' | 'CRYPTO_SPOT' | 'CRYPTO_FUTURES';
+    symbol: string;
+    direction: 'LONG' | 'SHORT';
+    nowMs?: number;
+  }): Promise<{ allowed: boolean; reason: string }>;
   revalidateLiveAllFourReadiness?(userId: string): Promise<boolean>;
   /** Same proof as the all-four check, limited to the server market scope. */
   revalidateLiveScopedReadiness?(userId: string, scope: readonly AutomaticLiveMarket[]): Promise<boolean>;
@@ -463,6 +511,8 @@ export type MemberAutoTradingBackgroundRunResult = {
   liveExitOrders: number;
   liveTrackedPositions: number;
   exitBlocked: number;
+  /** 이번 틱에서 손절/청산이 나 제외된 종목의 신규 진입 수(다른 종목은 계속 진행). */
+  exitIsolatedEntries: number;
   privateTradingRequests: number;
   executionEventsInserted: number;
   notificationDeliveriesQueued: number;
@@ -471,11 +521,24 @@ export type MemberAutoTradingBackgroundRunResult = {
   liveEntryArmPresent: boolean;
 };
 
+export type MemberAutoTradingBackgroundActivity = Readonly<{
+  evaluated: number;
+  filledOrders: number;
+  createdPlans: number;
+  paperExitOrders: number;
+  liveExitOrders: number;
+}>;
+
 export type MemberAutoTradingBackgroundRuntimeHealth = Readonly<{
   nativeProtectionErrorCode: string | null;
   enabled: boolean;
   liveModeRequested: boolean;
   lastTickAt: string | null;
+  /** Last tick that completed without failures/sync errors (distinct from an attempted heartbeat). */
+  lastSuccessfulTickAt: string | null;
+  /** Last tick that actually evaluated or produced work; a live process can be idle. */
+  lastActivityAt: string | null;
+  lastActivity: MemberAutoTradingBackgroundActivity;
   tickOk: boolean | null;
   handoffStatus: MemberAutoTradingBackgroundRunResult['handoffStatus'];
   handoffErrorCode: string | null;
@@ -509,11 +572,20 @@ export type MemberAutoTradingBackgroundRuntimeHealth = Readonly<{
 
 let backgroundWorkerHandle: { stop(): void } | null = null;
 let backgroundWorkerGeneration = 0;
+// tick 이 반환되지 않으면 worker.running 이 true 로 굳어 이후 tick 이 전부 조용히
+// 건너뛰어진다(운영 실측 2026-12-13 05:32 KST: 신규 주문·청산 감시가 3시간 침묵,
+// health lastTickAt 도 그 시각에 멈춤). 본문을 취소할 수는 없지만(중복 실행 금지),
+// 예산 초과를 5분에 한 번 경보하고 health.errorCode 로 노출해 즉시 인지하게 한다.
+const BACKGROUND_TICK_BUDGET_MS = 120_000;
+let backgroundTickStallReportedAt = 0;
 let backgroundRuntimeHealth: MemberAutoTradingBackgroundRuntimeHealth = Object.freeze({
   nativeProtectionErrorCode: null,
   enabled: false,
   liveModeRequested: false,
   lastTickAt: null,
+  lastSuccessfulTickAt: null,
+  lastActivityAt: null,
+  lastActivity: Object.freeze({ evaluated: 0, filledOrders: 0, createdPlans: 0, paperExitOrders: 0, liveExitOrders: 0 }),
   tickOk: null,
   handoffStatus: 'MISSING',
   handoffErrorCode: null,
@@ -548,6 +620,76 @@ let backgroundRuntimeHealth: MemberAutoTradingBackgroundRuntimeHealth = Object.f
 
 export function readMemberAutoTradingBackgroundRuntimeHealth() {
   return backgroundRuntimeHealth;
+}
+
+/**
+ * Pure state transition for one observed worker tick. `lastTickAt` is the last
+ * attempt (heartbeat), while `lastSuccessfulTickAt` only advances on a clean
+ * tick and `lastActivityAt` only when real work was evaluated or produced.
+ * A live process with an idle queue therefore cannot look like a fresh success.
+ */
+export function buildMemberAutoTradingBackgroundRuntimeHealth(
+  previous: MemberAutoTradingBackgroundRuntimeHealth,
+  result: MemberAutoTradingBackgroundRunResult,
+  atIso: string,
+  liveModeRequested: boolean,
+): MemberAutoTradingBackgroundRuntimeHealth {
+  if (!finite(Date.parse(atIso))) throw new Error('BACKGROUND_RUNTIME_HEALTH_TIMESTAMP_INVALID');
+  const tickOk = result.failures === 0 && result.executionSyncFailures === 0
+    && result.executionSyncMissingReferences === 0;
+  const activity: MemberAutoTradingBackgroundActivity = Object.freeze({
+    evaluated: result.evaluated,
+    filledOrders: result.filledOrders,
+    createdPlans: result.createdPlans,
+    paperExitOrders: result.paperExitOrders,
+    liveExitOrders: result.liveExitOrders,
+  });
+  const hasActivity = activity.evaluated > 0 || activity.filledOrders > 0
+    || activity.createdPlans > 0 || activity.paperExitOrders > 0 || activity.liveExitOrders > 0;
+  const warmupObservedNow = !previous.startupWarmupObserved && result.liveEntryWarmupComplete;
+  return Object.freeze({
+    nativeProtectionErrorCode: result.nativeProtectionErrorCode,
+    enabled: true,
+    liveModeRequested,
+    lastTickAt: atIso,
+    lastSuccessfulTickAt: tickOk ? atIso : previous.lastSuccessfulTickAt,
+    lastActivityAt: hasActivity ? atIso : previous.lastActivityAt,
+    lastActivity: hasActivity ? activity : previous.lastActivity,
+    tickOk,
+    handoffStatus: result.handoffStatus,
+    handoffErrorCode: result.handoffErrorCode,
+    handoffReady: result.handoffReady,
+    newEntriesFailClosed: result.newEntriesFailClosed,
+    liveEntryArmPresent: result.liveEntryArmPresent,
+    liveEntriesArmed: result.liveEntriesArmed,
+    liveEntryWarmupComplete: result.liveEntryWarmupComplete,
+    startupWarmupObserved: previous.startupWarmupObserved || warmupObservedNow,
+    firstWarmupTickLiveEntriesArmed: warmupObservedNow
+      ? result.liveEntriesArmed : previous.firstWarmupTickLiveEntriesArmed,
+    firstWarmupTickLiveOrders: warmupObservedNow
+      ? result.liveOrders : previous.firstWarmupTickLiveOrders,
+    firstWarmupTickLiveExitOrders: warmupObservedNow
+      ? result.liveExitOrders : previous.firstWarmupTickLiveExitOrders,
+    liveTrackedPositions: result.liveTrackedPositions,
+    liveExitsSuppressedByWarmupOrArm: result.liveExitsSuppressedByWarmupOrArm,
+    liveExitsSuppressedByPolicy: result.liveExitsSuppressedByPolicy,
+    executionSyncFailures: result.executionSyncFailures,
+    executionSyncMissingReferences: result.executionSyncMissingReferences,
+    liveOrderEligibleMembers: result.liveOrderEligibleMembers,
+    livePolicyReadyMembers: result.livePolicyReadyMembers,
+    liveAllFourPolicyReadyMembers: result.liveAllFourPolicyReadyMembers,
+    liveScopedPolicyReadyMembers: result.liveScopedPolicyReadyMembers,
+    liveReadinessCycleComplete: result.liveReadinessCycleComplete,
+    liveCycleOrderEligible: result.liveCycleOrderEligible,
+    liveCyclePolicyReady: result.liveCyclePolicyReady,
+    liveCycleAllFourPolicyReady: result.liveCycleAllFourPolicyReady,
+    liveCycleScopedPolicyReady: result.liveCycleScopedPolicyReady,
+    liveMarketScope: result.liveMarketScope,
+    globalEmergencyStopActive: result.globalEmergencyStopActive,
+    errorCode: result.handoffErrorCode ?? (result.failures > 0 ? 'BACKGROUND_AUTOMATION_TICK_PARTIAL_FAILURE'
+      : result.executionSyncFailures > 0 || result.executionSyncMissingReferences > 0
+        ? 'BACKGROUND_EXECUTION_PROJECTION_UNAVAILABLE' : null),
+  });
 }
 
 
@@ -1483,6 +1625,17 @@ function withBenchmarkDrawdown(input: TradingPlanInput, benchmarkDrawdownPercent
   return { ...input, marketSnapshot: { ...input.marketSnapshot, benchmarkDrawdownPercent } };
 }
 
+/** 같은 신호가 사이클마다 '새 기회'로 계산되면 중복 진입이 된다. 신호 시각이
+ * 없을 때 사이클 시각(evaluatedAtMs)으로 대체하면 핸드오프가 갱신될 때마다
+ * 같은 신호가 새 진입 후보가 되므로, 시각 증거가 없으면 진입하지 않는다. */
+function automaticSignalOccurrenceId(entry: MemberAutoTradingPaperHandoffEntry) {
+  const timestampMs = Number(entry.signal.timestampMs);
+  if (!Number.isFinite(timestampMs) || timestampMs <= 0) {
+    throw new Error('BACKGROUND_SIGNAL_OCCURRENCE_TIMESTAMP_REQUIRED');
+  }
+  return `${entry.identity.signalId}@${timestampMs}`;
+}
+
 function buildPlanInput(
   member: EligibleMember,
   entry: MemberAutoTradingPaperHandoffEntry,
@@ -1575,7 +1728,7 @@ function buildPlanInput(
     stockExchange,
     strategyId: entry.identity.strategyId,
     signalId: entry.identity.signalId,
-    signalOccurrenceId: `${entry.identity.signalId}@${String(entry.signal.timestampMs ?? entry.evaluatedAtMs)}`,
+    signalOccurrenceId: automaticSignalOccurrenceId(entry),
     symbol: entry.identity.symbol,
     market: mapping.planMarket,
     side,
@@ -1591,6 +1744,11 @@ function buildPlanInput(
     marginMode,
     reduceOnly: false,
     invalidateAction: 'hold',
+    // 보유 시간 청산: 신호 시간봉 지평과 동일(5m 2h·15m 4h·60m 6h·4H 24h·1D 120h).
+    maxHoldingHours: (() => {
+      const tf = String(entry.identity.timeframe ?? '');
+      return tf ? shadowHorizonHours(tf) : null;
+    })(),
     signalReasons: [
       ...automaticTradingStoredEntryReasons(entry),
       accountMode === 'live' ? 'CANONICAL_LIVE_AUTO_CANDIDATE' : 'CANONICAL_PAPER_HANDOFF',
@@ -1723,7 +1881,7 @@ export function assertCanonicalLiveProviderPositions(
 export function liveProviderSnapshotReadyForAutomaticWarmup(
   snapshot: CanonicalAccountSnapshot,
   owned: readonly AutomaticLiveOwnedPosition[],
-  maximumLeverage = 7,
+  maximumLeverage = 10,
 ) {
   try {
     assertAutomaticLiveSnapshotIsolation(snapshot, owned, maximumLeverage);
@@ -1935,16 +2093,34 @@ async function processAutomaticExit(input: {
     return { status: 'IDEMPOTENT' as const, privateRequests: 0, orderCreated: false };
   }
   const market = tradeMarketForPlan(input.position.plan);
+  // 진입은 스냅샷의 session.status 로 장중 여부를 확인하지만 청산 경로에는
+  // 검사가 없었다. 장외·휴장에 마지막 체결가로 시장가 청산을 시도하면 거래소가
+  // 거부하거나 시간외에 체결된다. 확실히 닫힌 경우에만 주문을 보내지 않는다.
+  const session = exitSessionDecision({
+    market, stockExchange: input.position.plan.stockExchange ?? null,
+    nowMs: input.now.getTime(),
+  });
+  if (!session.allowed) {
+    return { status: 'HOLD_SESSION_CLOSED' as const, privateRequests: 0, orderCreated: false };
+  }
   const mark = await input.source.readMarketMark(market, input.position.plan.symbol);
   const sizing = automaticEntryExitSizing(input.position.plan);
+  // 환경설정에서 바꾼 익절·손절 값을 기존 보유 포지션에도 반영한다(4시장 공통).
+  const planForExit = withPolicyExitLevels(
+    input.position.plan,
+    input.position.order.averageFillPrice,
+    input.member.policy,
+  );
+  const sizingForExit = automaticEntryExitSizing(planForExit);
   const decide = (currentPrice: number) => automaticExitDecision({
-    plan: input.position.plan,
+    plan: planForExit,
     currentPrice,
     entryFilledQuantity: input.position.order.filledQuantity,
     remainingQuantity: input.position.remainingQuantity,
     completedTargetIndexes: input.position.completedTargetIndexes,
     entryAveragePrice: input.position.order.averageFillPrice,
-    ...sizing,
+    nowMs: input.now.getTime(),
+    ...sizingForExit,
   });
   const initialDecision = decide(mark.price);
   if (!initialDecision) return { status: 'HOLD' as const, privateRequests: 0, orderCreated: false };
@@ -1956,7 +2132,7 @@ async function processAutomaticExit(input: {
   }
 
   let exitInput = buildAutomaticExitPlanInput({
-    entryPlan: input.position.plan,
+    entryPlan: planForExit,
     entryOrder: input.position.order,
     mark,
     fx,
@@ -2045,6 +2221,11 @@ function intervalMs(value: unknown) {
     : DEFAULT_INTERVAL_MS;
 }
 
+/** 손절 종목 분리용 심볼 키 — 표기 차이(BTC/KRW ↔ BTC)에도 같은 종목으로 묶는다. */
+function symbolIsolationKey(value: unknown) {
+  return typeof value === 'string' ? value.toUpperCase().replace(/[^A-Z0-9]/gu, '') : '';
+}
+
 function errorCode(error: unknown) {
   const value = error instanceof Error ? error.message.split(':')[0] : 'BACKGROUND_AUTOMATION_FAILED';
   return /^[A-Z0-9_]+$/u.test(value) ? value : 'BACKGROUND_AUTOMATION_FAILED';
@@ -2091,11 +2272,28 @@ export class MemberAutoTradingBackgroundWorker {
   private liveCycleAllFourWitnessUserId: string | null = null;
   private liveCycleScopedPolicyReadySeen = false;
   private liveCycleScopedWitnessUserId: string | null = null;
+  /** 실진입 워밍업이 왜 막혔는지 5분 1회만 남긴다(무음 차단 방지). */
+  private liveWarmupBlockLoggedAt = 0;
+  /** scoped readiness 차단 사유도 5분 1회만 남긴다. */
+  private liveScopedBlockLoggedAt = 0;
   private handoffEntryOffset = 0;
 
   constructor(private readonly source: MemberAutoTradingBackgroundSource) {}
 
   stop() { this.stopped = true; this.liveEntryWarmupComplete = false; }
+
+  /**
+   * tick 본문이 예산을 넘겨 영원히 끝나지 않을 때 in-flight 잠금을 강제로 푼다.
+   * 잠금을 푼 채로 두지 않으면 이후 모든 tick 이 overlapSkipped 로만 끝나
+   * '살아 있으나 아무 일도 하지 않는' 상태가 영구화된다(2026-12-13 실측).
+   * 새 진입은 다시 워밍업을 관찰할 때까지 fail-closed 로 둔다.
+   */
+  forceAbortHungTick(): boolean {
+    if (!this.running) return false;
+    this.running = false;
+    this.liveEntryWarmupComplete = false;
+    return true;
+  }
 
   async runOnce(now = new Date()): Promise<MemberAutoTradingBackgroundRunResult> {
     const liveModeRequested = liveBackgroundEnabled();
@@ -2155,6 +2353,7 @@ export class MemberAutoTradingBackgroundWorker {
       liveExitOrders: 0,
       liveTrackedPositions: 0,
       exitBlocked: 0,
+      exitIsolatedEntries: 0,
       privateTradingRequests: 0,
       executionEventsInserted: 0,
       notificationDeliveriesQueued: 0,
@@ -2403,6 +2602,25 @@ export class MemberAutoTradingBackgroundWorker {
           ? nativeProtectionHealthy
           : adminWalletDbGuardReady && await syncExecutionProjection();
         let exitChanged = false;
+        // 손절/익절로 청산이 난 종목만 이번 틱에서 분리한다. 다른 종목의
+        // 미체결 주문과 신규 진입 엔진은 건드리지 않는다(손절 1건이 계좌 전체를 멈추던 버그).
+        const exitIsolatedSymbols = new Set<string>();
+        // 청산 주문이 새로 생기면 그 정산 증거가 확정될 때까지 위험 원장은 이번 틱만
+        // '미확정'이 된다. 청산 직전에 확인된 위험 증거를 보관해 두고, 청산된 종목이
+        // 아닌 다른 종목의 신규 진입 판단에만 사용한다(손절 1건이 계좌를 마비시키던 버그).
+        const paperLaneReadyBeforeExits = runtime.paperFinancialRiskReady;
+        const fourMarketReadyBeforeExits = runtime.fourMarketRisk
+          ? new Map(ADMIN_FOUR_PAPER_MARKETS.map((market) => [
+              market, runtime.fourMarketRisk![market].ready === true,
+            ]))
+          : null;
+        /** 이번 틱 청산 1건 때문에 미확정이 된 위험 원장을 청산 직전 증거로 대체할 수 있는지. */
+        const laneReadyForIsolatedExitTick = (market: TradingAssetClass) => {
+          if (exitIsolatedSymbols.size === 0) return false;
+          return fourMarketReadyBeforeExits
+            ? fourMarketReadyBeforeExits.get(market) === true
+            : paperLaneReadyBeforeExits;
+        };
         for (const position of !liveModeRequested
           && memberAutoExecutionEnabled && runtime.paperAccountReady
           ? trackedAutomaticPositions(runtime, 'paper') : []) {
@@ -2417,7 +2635,10 @@ export class MemberAutoTradingBackgroundWorker {
               live: false,
               isActive: () => !this.stopped,
             });
-            if (exit.orderCreated) exitChanged = true;
+            if (exit.orderCreated) {
+              exitChanged = true;
+              exitIsolatedSymbols.add(symbolIsolationKey(position.plan.symbol));
+            }
             if (exit.status === 'EXIT_SUBMITTED' && exit.orderCreated) {
               result.paperExitOrders += 1;
             } else if (exit.status.startsWith('BLOCKED')) {
@@ -2459,7 +2680,10 @@ export class MemberAutoTradingBackgroundWorker {
                   isActive: () => !this.stopped,
                 });
                 result.privateTradingRequests += exit.privateRequests;
-                if (exit.orderCreated) exitChanged = true;
+                if (exit.orderCreated) {
+                  exitChanged = true;
+                  exitIsolatedSymbols.add(symbolIsolationKey(position.plan.symbol));
+                }
                 if (exit.status === 'EXIT_SUBMITTED' && exit.orderCreated) {
                   result.liveExitOrders += 1;
                 } else if (exit.status.startsWith('BLOCKED')) {
@@ -2482,17 +2706,17 @@ export class MemberAutoTradingBackgroundWorker {
             // Fetch the new exit order before selecting exact outbox IDs.
             await refreshRuntime();
           } catch {
+            // 재조회 실패는 그 청산 종목만 막는다. 다른 종목의 신규 진입까지
+            // 멈추면 손절 1건이 계좌 전체를 마비시킨다(확인된 버그).
             result.exitBlocked += 1;
-            result.newEntriesFailClosed = true;
-            continue;
           }
-          entryProjectionHealthy = liveModeRequested
-            ? entryProjectionHealthy
-            : adminWalletDbGuardReady
-              && (await syncExecutionProjection()) && entryProjectionHealthy;
+          if (!liveModeRequested && adminWalletDbGuardReady) {
+            const projectionsHealthy = await syncExecutionProjection();
+            if (!projectionsHealthy) entryProjectionHealthy = false;
+          }
         }
 
-        if (!entryProjectionHealthy) {
+        if (!entryProjectionHealthy && exitIsolatedSymbols.size === 0) {
           result.blocked += entries.length;
           continue;
         }
@@ -2511,8 +2735,13 @@ export class MemberAutoTradingBackgroundWorker {
           && adminWalletDbGuardReady;
         if (!paperLaneReady && !liveModeRequested) {
           result.newEntriesFailClosed = true;
-          result.blocked += entries.length;
-          continue;
+          // 손절/청산이 난 직후에는 그 청산 주문의 정산 증거가 아직 확정되지 않아
+          // 위험 원장이 이번 틱만 미확정이 된다. 이때 계좌 전체 신규 진입을 막으면
+          // 손절 1건이 계좌를 마비시킨다(확인된 버그). 청산 종목만 제외하고 계속한다.
+          if (exitIsolatedSymbols.size === 0) {
+            result.blocked += entries.length;
+            continue;
+          }
         }
         for (const entry of entries) {
           if (!policyAllowsEntry(
@@ -2528,6 +2757,31 @@ export class MemberAutoTradingBackgroundWorker {
           if (liveModeRequested && !liveMarketScope.includes(entry.identity.market)) {
             result.skipped += 1;
             result.liveEntriesOutsideMarketScope += 1;
+            continue;
+          }
+          if (exitIsolatedSymbols.has(symbolIsolationKey(entry.identity.symbol))) {
+            // 방금 손절/청산이 난 종목만 이번 틱에서 제외한다.
+            result.skipped += 1;
+            result.exitIsolatedEntries += 1;
+            continue;
+          }
+          // 4시장 공통: 결정적 규칙 게이트(EMA/RSI)가 진입 방향을 확인한 경우에만 진입한다(2026-12-23 AI 제거).
+          try {
+            const rawGateDirection = String(entry.identity.direction);
+            const gateDirection = rawGateDirection === 'SHORT' || rawGateDirection === 'SELL' ? 'SHORT' : 'LONG';
+            const gateFn = this.source.fourMarketEntryRuleGate ?? evaluateFourMarketRuleEntryGate;
+            const gate = await gateFn({
+              market: entry.identity.market,
+              symbol: entry.identity.symbol,
+              direction: gateDirection,
+              nowMs,
+            });
+            if (!gate.allowed) {
+              result.skipped += 1;
+              continue;
+            }
+          } catch {
+            result.skipped += 1;
             continue;
           }
           result.evaluated += 1;
@@ -2557,10 +2811,17 @@ export class MemberAutoTradingBackgroundWorker {
               && (runtime.fourMarketRisk
                 ? runtime.fourMarketRisk[candidateMarket].ready === true
                 : runtime.paperFinancialRiskReady);
-            if (!refreshedPaperLaneReady && !liveModeRequested) {
+            if (!refreshedPaperLaneReady && !liveModeRequested && exitIsolatedSymbols.size === 0) {
               result.newEntriesFailClosed = true;
               result.blocked += 1;
               continue;
+            }
+            // 청산 1건의 정산 미확정은 그 종목만의 사건이다. 청산 직전에 위험 증거가
+            // 확인돼 있었다면 청산되지 않은 종목은 이번 틱에도 계속 평가한다.
+            const paperLaneReadyThisEntry = refreshedPaperLaneReady
+              || (!liveModeRequested && laneReadyForIsolatedExitTick(candidateMarket));
+            if (!paperLaneReadyThisEntry && !liveModeRequested) {
+              result.newEntriesFailClosed = true;
             }
             let fx = fxCache.get(entry.identity.market);
             if (!fx) {
@@ -2577,7 +2838,7 @@ export class MemberAutoTradingBackgroundWorker {
             }
             const benchmarkDrawdown = cryptoEntry ? benchmarkDrawdownCache ?? null : null;
             const persistentStop = await repository.getGlobalEmergencyStop();
-            if (!liveModeRequested && refreshedPaperLaneReady) {
+            if (!liveModeRequested && paperLaneReadyThisEntry) {
               let paperInput = withBenchmarkDrawdown(
                 buildPlanInput(member, entry, runtime, fx, nowMs, 'paper'), benchmarkDrawdown,
               );
@@ -2789,14 +3050,20 @@ export class MemberAutoTradingBackgroundWorker {
           && this.liveCycleScopedPolicyReadySeen
           && this.liveCycleScopedWitnessUserId
           && this.source.revalidateLiveScopedReadiness) {
+          const scopedWitnessUserId = this.liveCycleScopedWitnessUserId;
           const scopedWitnessStillReady = await this.source.revalidateLiveScopedReadiness(
-            this.liveCycleScopedWitnessUserId, liveMarketScope,
+            scopedWitnessUserId, liveMarketScope,
           );
           if (!scopedWitnessStillReady) {
             this.liveCycleOrderEligibleSeen = false;
             this.liveCyclePolicyReadySeen = false;
             this.liveCycleScopedPolicyReadySeen = false;
             this.liveCycleScopedWitnessUserId = null;
+            console.error('[member-auto-trading-background] scoped readiness revalidation failed', {
+              errorCode: 'LIVE_SCOPED_READINESS_REVALIDATION_FAILED',
+              userId: scopedWitnessUserId.slice(0, 8),
+              scope: result.liveMarketScope,
+            });
           }
         }
         if (cycleComplete
@@ -2833,6 +3100,23 @@ export class MemberAutoTradingBackgroundWorker {
         if (this.liveCycleHardWarmupBlocked) {
           this.liveEntryWarmupComplete = false;
           result.newEntriesFailClosed = true;
+          const nowMsLog = Date.now();
+          if (nowMsLog - this.liveWarmupBlockLoggedAt > 5 * 60_000) {
+            this.liveWarmupBlockLoggedAt = nowMsLog;
+            // 왜 실진입이 닫혀 있는지 남긴다. 이 로그가 없으면 워밍업이 영구
+            // 차단돼도 health 의 false 만 보이고 원인은 알 수 없다.
+            console.error('[member-auto-trading-background] live entry warmup blocked', {
+              errorCode: 'LIVE_ENTRY_WARMUP_BLOCKED',
+              handoffReady: result.handoffReady,
+              nativeProtectionErrorCode: result.nativeProtectionErrorCode,
+              liveExitsSuppressedByPolicy: result.liveExitsSuppressedByPolicy,
+              executionSyncFailures: result.executionSyncFailures,
+              executionSyncMissingReferences: result.executionSyncMissingReferences,
+              globalEmergencyStopActive: result.globalEmergencyStopActive,
+              memberAuditFailedThisTick,
+              stopped: this.stopped,
+            });
+          }
           // Publish effective readiness, not a pre-block witness snapshot.
           // Otherwise a failed earlier batch is reported ready on a later one.
           result.liveCycleOrderEligible = false;
@@ -2911,6 +3195,8 @@ export class SupabaseMemberAutoTradingBackgroundSource implements MemberAutoTrad
   private readonly maximumSingleEntryKrwByUserId = new Map<string, number>();
   private memberBatchCursor: string | null = null;
   private lastMemberBatchCompletedCycle = true;
+  /** scoped readiness 차단 사유를 5분 1회만 남긴다. */
+  private liveScopedBlockLoggedAt = 0;
 
   constructor(
     private readonly client: SupabaseClient = getSupabase(),
@@ -3144,15 +3430,49 @@ export class SupabaseMemberAutoTradingBackgroundSource implements MemberAutoTrad
       liveProviderSnapshotReadyForAutomaticWarmup(snapshot, owned,
         maximumSingleEntryKrw === PRODUCTION_ADMIN_MAX_SINGLE_ENTRY_KRW
           ? PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE : PRODUCTION_MEMBER_MAX_BITGET_LEVERAGE));
-    return hasCapability(profile, 'canAccessAutoTrading')
-      && hasCapability(profile, 'canPlaceOrders')
-      && (!scope.includes('CRYPTO_FUTURES') || hasCapability(profile, 'canAccessFutures'))
-      && automaticPolicyHasMarketScope(policy, scope)
-      && liveScopedConnectionVerificationReady(policy, connections, scope, nowMs)
-      && liveSnapshotsReady
-      && nativeProtectionReady
-      && !persistentGlobalStop
-      && process.env.TRADING_EMERGENCY_STOP !== 'true';
+    const conditions = {
+      autoTradingCapability: hasCapability(profile, 'canAccessAutoTrading'),
+      placeOrdersCapability: hasCapability(profile, 'canPlaceOrders'),
+      futuresCapability: !scope.includes('CRYPTO_FUTURES') || hasCapability(profile, 'canAccessFutures'),
+      policyScope: automaticPolicyHasMarketScope(policy, scope),
+      connectionVerified: liveScopedConnectionVerificationReady(policy, connections, scope, nowMs),
+      snapshotsReady: liveSnapshotsReady,
+      nativeProtectionReady,
+      noGlobalStop: !persistentGlobalStop && process.env.TRADING_EMERGENCY_STOP !== 'true',
+    };
+    const ready = Object.values(conditions).every(Boolean);
+    if (!ready && Date.now() - this.liveScopedBlockLoggedAt > 5 * 60_000) {
+      this.liveScopedBlockLoggedAt = Date.now();
+      // 어느 조건이 막혔는지 남긴다(무음 차단 방지). 스냅샷 실패는 provider 별 오류코드를
+      // 함께 남겨 거래소/자격증명 문제인지 즉시 구분할 수 있게 한다.
+      console.error('[member-auto-trading-background] live scoped readiness blocked', {
+        errorCode: 'LIVE_SCOPED_READINESS_BLOCKED',
+        conditions,
+        snapshots: liveSnapshots.map((snapshot) => {
+          // 어떤 격리 조건이 스냅샷을 거부했는지 1줄로 남긴다.
+          let isolationError: string | null = null;
+          try {
+            assertAutomaticLiveSnapshotIsolation(snapshot, owned,
+              maximumSingleEntryKrw === PRODUCTION_ADMIN_MAX_SINGLE_ENTRY_KRW
+                ? PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE : PRODUCTION_MEMBER_MAX_BITGET_LEVERAGE);
+          } catch (error) {
+            isolationError = error instanceof Error ? error.message.split(':')[0]! : 'UNKNOWN';
+          }
+          return {
+            provider: snapshot?.provider ?? null,
+            connected: snapshot?.connected ?? null,
+            stale: snapshot?.stale ?? null,
+            status: snapshot?.status ?? null,
+            errorCode: snapshot?.errorCode ?? null,
+            positionMode: (snapshot as { positionMode?: unknown })?.positionMode ?? null,
+            openOrders: Array.isArray(snapshot?.openOrders) ? snapshot.openOrders.length : null,
+            positions: Array.isArray(snapshot?.positions) ? snapshot.positions.length : null,
+            isolationError,
+          };
+        }),
+      });
+    }
+    return ready;
   }
 
   async revalidateLiveMemberAccess(userId: string, plan: Pick<TradingPlanInput, 'accountMode' | 'exchange' | 'leverage'>) {
@@ -3382,55 +3702,37 @@ export function startMemberAutoTradingBackgroundWorker(): { stop(): void } | nul
   const tick = async () => {
     if (!current()) return;
     try {
-      const result = await worker.runOnce(new Date());
+      const work = worker.runOnce(new Date());
+      // 본문이 늦게 실패해도 unhandled rejection 이 되지 않게 관찰자를 붙인다.
+      work.catch(() => {});
+      let budgetTimer: ReturnType<typeof setTimeout> | undefined;
+      const result = await Promise.race([
+        work,
+        new Promise<never>((_, reject) => {
+          budgetTimer = setTimeout(
+            () => reject(new Error('MEMBER_BACKGROUND_TICK_BUDGET_EXCEEDED')),
+            BACKGROUND_TICK_BUDGET_MS,
+          );
+          budgetTimer.unref?.();
+        }),
+      ]).finally(() => { if (budgetTimer) clearTimeout(budgetTimer); });
       if (!current()) return; // stopped/replaced asynchronous ticks cannot resurrect health
-      if (result.overlapSkipped) return;
-      const warmupObservedNow = !backgroundRuntimeHealth.startupWarmupObserved
-        && result.liveEntryWarmupComplete;
-      backgroundRuntimeHealth = Object.freeze({
-        nativeProtectionErrorCode: result.nativeProtectionErrorCode,
-        enabled: true,
-        liveModeRequested: liveBackgroundEnabled(),
-        lastTickAt: new Date().toISOString(),
-        tickOk: result.failures === 0 && result.executionSyncFailures === 0
-          && result.executionSyncMissingReferences === 0,
-        handoffStatus: result.handoffStatus,
-        handoffErrorCode: result.handoffErrorCode,
-        handoffReady: result.handoffReady,
-        newEntriesFailClosed: result.newEntriesFailClosed,
-        liveEntryArmPresent: result.liveEntryArmPresent,
-        liveEntriesArmed: result.liveEntriesArmed,
-        liveEntryWarmupComplete: result.liveEntryWarmupComplete,
-        startupWarmupObserved: backgroundRuntimeHealth.startupWarmupObserved || warmupObservedNow,
-        firstWarmupTickLiveEntriesArmed: warmupObservedNow
-          ? result.liveEntriesArmed
-          : backgroundRuntimeHealth.firstWarmupTickLiveEntriesArmed,
-        firstWarmupTickLiveOrders: warmupObservedNow
-          ? result.liveOrders
-          : backgroundRuntimeHealth.firstWarmupTickLiveOrders,
-        firstWarmupTickLiveExitOrders: warmupObservedNow
-          ? result.liveExitOrders
-          : backgroundRuntimeHealth.firstWarmupTickLiveExitOrders,
-        liveTrackedPositions: result.liveTrackedPositions,
-        liveExitsSuppressedByWarmupOrArm: result.liveExitsSuppressedByWarmupOrArm,
-        liveExitsSuppressedByPolicy: result.liveExitsSuppressedByPolicy,
-        executionSyncFailures: result.executionSyncFailures,
-        executionSyncMissingReferences: result.executionSyncMissingReferences,
-        liveOrderEligibleMembers: result.liveOrderEligibleMembers,
-        livePolicyReadyMembers: result.livePolicyReadyMembers,
-        liveAllFourPolicyReadyMembers: result.liveAllFourPolicyReadyMembers,
-        liveScopedPolicyReadyMembers: result.liveScopedPolicyReadyMembers,
-        liveReadinessCycleComplete: result.liveReadinessCycleComplete,
-        liveCycleOrderEligible: result.liveCycleOrderEligible,
-        liveCyclePolicyReady: result.liveCyclePolicyReady,
-        liveCycleAllFourPolicyReady: result.liveCycleAllFourPolicyReady,
-        liveCycleScopedPolicyReady: result.liveCycleScopedPolicyReady,
-        liveMarketScope: result.liveMarketScope,
-        globalEmergencyStopActive: result.globalEmergencyStopActive,
-        errorCode: result.handoffErrorCode ?? (result.failures > 0 ? 'BACKGROUND_AUTOMATION_TICK_PARTIAL_FAILURE'
-          : result.executionSyncFailures > 0 || result.executionSyncMissingReferences > 0
-            ? 'BACKGROUND_EXECUTION_PROJECTION_UNAVAILABLE' : null),
-      });
+      if (result.overlapSkipped) {
+        // 겹침으로 건너뛴 tick 은 health 를 갱신하지 않는다(정상 tick 만 갱신 계약).
+        // 그런데 이 상태가 길어지면 '살아 있으나 멈춘' 상태를 아무도 모른다 → 주기 경보.
+        const nowMs = Date.now();
+        if (nowMs - backgroundTickStallReportedAt > 5 * 60_000) {
+          backgroundTickStallReportedAt = nowMs;
+          console.error('[member-auto-trading-background] tick overlap skipped', {
+            errorCode: 'BACKGROUND_TICK_OVERLAP_SKIPPED',
+            sinceLastTickAt: backgroundRuntimeHealth.lastTickAt,
+          });
+        }
+        return;
+      }
+      backgroundTickStallReportedAt = 0;
+      backgroundRuntimeHealth = buildMemberAutoTradingBackgroundRuntimeHealth(
+        backgroundRuntimeHealth, result, new Date().toISOString(), liveBackgroundEnabled());
       if (result.handoffStatus !== 'READY' || result.evaluated > 0
         || result.paperExitOrders > 0 || result.liveExitOrders > 0
         || result.exitBlocked > 0 || result.executionSyncBlocks > 0
@@ -3461,6 +3763,15 @@ export function startMemberAutoTradingBackgroundWorker(): { stop(): void } | nul
       console.error('[member-auto-trading-background] tick failed', {
         errorCode: errorCode(error),
       });
+      // 예산 초과 = tick 본문이 끝나지 않았다는 뜻이다. in-flight 잠금을 풀지 않으면
+      // 이후 tick 은 영구히 overlapSkipped 만 돌려주고 워커는 조용히 죽는다.
+      if (errorCode(error) === 'MEMBER_BACKGROUND_TICK_BUDGET_EXCEEDED'
+        && worker.forceAbortHungTick()) {
+        console.error('[member-auto-trading-background] hung tick aborted', {
+          errorCode: 'BACKGROUND_TICK_HUNG_ABORTED',
+          budgetMs: BACKGROUND_TICK_BUDGET_MS,
+        });
+      }
     }
   };
   const timer = setInterval(() => { void tick(); }, intervalMs(process.env.MEMBER_AUTO_TRADING_BACKGROUND_INTERVAL_MS));

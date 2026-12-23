@@ -1,38 +1,38 @@
-import { getSupabase, isSupabaseConfigured } from '@/lib/supabase';
-import { getActiveQuerySignal } from '@/lib/query-abort-signal';
+import { getSupabase, isSupabaseConfigured } from './supabase.ts';
+import { getActiveQuerySignal } from './query-abort-signal.ts';
 import {
   APP_API_REQUEST_TIMEOUT_MS,
   APP_API_SESSION_TIMEOUT_MS,
   withFiniteDeadline,
-} from '@/lib/auth-bootstrap';
+} from './auth-bootstrap.ts';
 import {
   INVALID_ACCOUNT_READONLY_RESPONSE,
   isAccountReadonlySnapshotPath,
   requireAccountReadonlySnapshotResponse,
-} from '@/lib/account-readonly-response';
+} from './account-readonly-response.ts';
 import {
   INVALID_BACKUP_RESPONSE,
   isBackupSuccessResponsePath,
   requireBackupSuccessResponse,
-} from '@/lib/backup-response-truth';
-import { requireSpotCryptoTickerResponse } from '@/lib/crypto-ticker-response';
+} from './backup-response-truth.ts';
+import { requireSpotCryptoTickerResponse } from './crypto-ticker-response.ts';
 import {
   INVALID_LEGACY_STOCK_SEARCH_RESPONSE,
   isLegacyStockSearchResponsePath,
   requireLegacyStockSearchResponse,
-} from '@/lib/legacy-stock-search-response';
-import { requireMarketMoversResponse } from '@/lib/market-movers-response';
-import { parsePortfolioQuoteSnapshot } from '@/lib/portfolio-market-truth';
+} from './legacy-stock-search-response.ts';
+import { requireMarketMoversResponse } from './market-movers-response.ts';
+import { parsePortfolioQuoteSnapshot } from './portfolio-market-truth.ts';
 import {
   INVALID_PRICE_ALERT_RESPONSE,
   isPriceAlertResponsePath,
   normalizePriceAlertSuccessPayload,
-} from '@/lib/price-alert-response';
+} from './price-alert-response.ts';
 import {
   INVALID_STOCK_INFO_RESPONSE,
   isStockInfoResponsePath,
   requireStockInfoSuccessResponse,
-} from '@/lib/stock-detail-response';
+} from './stock-detail-response.ts';
 
 // The stock Market Information backend intentionally returns a bounded partial
 // first paint after 4 seconds. Keep the client transport guard outside that
@@ -44,6 +44,11 @@ const MARKET_INFORMATION_REQUEST_TIMEOUT_MS = 6_000;
 // the scan. Staging aborted scans at the generic 12s guard while the server was
 // still inside that worst case, so keep the scanner transport guard outside it.
 const STOCK_SCANNER_REQUEST_TIMEOUT_MS = 20_000;
+
+// 코인 스캐너 서버 데드라인은 10초지만 호가 프리페치·정밀도 정렬·시장 인텔리전스
+// 후처리까지 합치면 12초를 넘길 수 있다. 브라우저가 먼저 끊어 "로딩 타임아웃"으로
+// 보이지 않도록 서버 예산 밖(25초)에서 기다린다.
+const CRYPTO_SCANNER_REQUEST_TIMEOUT_MS = 25_000;
 
 let pageReadLifecycleController: AbortController | null = null;
 let pageReadLifecycleListenersBound = false;
@@ -252,14 +257,19 @@ export async function authorizedFetch(
   const pageReadSignal = method === 'GET' ? pageReadLifecycleSignal() : undefined;
   if (pageReadSignal?.aborted) throw abortReason(pageReadSignal);
 
-  const marketInformationRequest = requestPath(input).startsWith('/api/market-information/');
-  const stockScannerRequest = method === 'GET' && requestPath(input) === '/api/market/scan';
+  const path = requestPath(input);
+  const marketInformationRequest = path.startsWith('/api/market-information/');
+  const stockScannerRequest = method === 'GET' && path === '/api/market/scan';
+  const cryptoScannerRequest = method === 'GET'
+    && (path === '/api/scanner/crypto/spot' || path === '/api/scanner/crypto/futures');
   const timeoutMs = options.timeoutMs === undefined
     ? marketInformationRequest
       ? MARKET_INFORMATION_REQUEST_TIMEOUT_MS
       : stockScannerRequest
         ? STOCK_SCANNER_REQUEST_TIMEOUT_MS
-        : APP_API_REQUEST_TIMEOUT_MS
+        : cryptoScannerRequest
+          ? CRYPTO_SCANNER_REQUEST_TIMEOUT_MS
+          : APP_API_REQUEST_TIMEOUT_MS
     : options.timeoutMs;
   if (timeoutMs !== null && (!Number.isFinite(timeoutMs) || timeoutMs <= 0)) {
     throw new Error(`invalid app API request timeout: ${timeoutMs}`);
@@ -277,13 +287,7 @@ export async function authorizedFetch(
 
   try {
     if (isSupabaseConfigured && !headers.has('Authorization')) {
-      const { data, error } = await withFiniteDeadline(
-        getSupabase().auth.getSession(),
-        APP_API_SESSION_TIMEOUT_MS,
-        'APP_API_SESSION_TIMEOUT',
-      );
-      if (error) throw error;
-      const token = data.session?.access_token;
+      const token = await resolveSessionAccessToken();
       if (token) headers.set('Authorization', `Bearer ${token}`);
     }
 
@@ -319,4 +323,51 @@ export async function authorizedFetch(
     signal?.removeEventListener('abort', handleParentAbort);
     pageReadSignal?.removeEventListener('abort', handlePageReadAbort);
   }
+}
+
+/**
+ * 액세스 토큰 조회 캐시 — 화면 한 장이 API 를 10~20번 부르면 supabase-js 의 getSession() 이
+ * 매번 navigator lock 을 잡고, 그 락이 밀리면 요청이 8초 예산을 넘겨
+ * '회원 정보 저장소 응답이 ...' 로 실패했다(실측 12/13). 토큰 자체는 브라우저 메모리에만 있고,
+ * 만료 60초 전까지만 최대 20초 재사용하며 동시 호출은 한 번의 조회를 공유한다.
+ */
+const SESSION_TOKEN_CACHE_MS = 20_000;
+let cachedSessionToken: { token: string; reusableUntil: number } | null = null;
+let pendingSessionToken: Promise<string | null> | null = null;
+
+/** 로그아웃·계정 전환 시 이전 토큰이 남지 않게 비운다. */
+export function clearSessionAccessTokenCache(): void {
+  cachedSessionToken = null;
+  pendingSessionToken = null;
+}
+
+async function resolveSessionAccessToken(): Promise<string | null> {
+  const now = Date.now();
+  if (cachedSessionToken && cachedSessionToken.reusableUntil > now) return cachedSessionToken.token;
+  if (pendingSessionToken) return pendingSessionToken;
+  pendingSessionToken = (async () => {
+    try {
+      const { data, error } = await withFiniteDeadline(
+        getSupabase().auth.getSession(),
+        APP_API_SESSION_TIMEOUT_MS,
+        'APP_API_SESSION_TIMEOUT',
+      );
+      if (error) throw error;
+      const session = data.session;
+      const token = session?.access_token;
+      if (!token) {
+        cachedSessionToken = null;
+        return null;
+      }
+      const expiresAtMs = Number(session?.expires_at ?? 0) * 1000;
+      const cacheUntil = expiresAtMs > now + 60_000
+        ? Math.min(now + SESSION_TOKEN_CACHE_MS, expiresAtMs - 60_000)
+        : now;
+      cachedSessionToken = cacheUntil > now ? { token, reusableUntil: cacheUntil } : null;
+      return token;
+    } finally {
+      pendingSessionToken = null;
+    }
+  })();
+  return pendingSessionToken;
 }

@@ -355,3 +355,130 @@ export async function recordAutoRunResume(repository: TradingRepository, userId:
     now: input.now ?? new Date(),
   });
 }
+
+/* ------------------------------------------------------------------ *
+ * 시장별(market-scoped) 시작/정지/비상정지 — 4시장 완전 격리
+ *
+ * 왜 marketEnabled를 쓰는가: 주문 경로는 이미 `policy.marketEnabled[assetClass]`
+ * (risk: MARKET_NOT_ENABLED, safety gate: MARKET_AUTOMATIC_DISABLED)로 시장별
+ * 진입을 막는다. 그래서 시장 하나를 정지시키면 그 시장의 신규 진입만 닫히고
+ * 다른 시장은 그대로 동작한다. 주문 경로에 새 게이트를 끼워 넣지 않는다.
+ * ------------------------------------------------------------------ */
+
+/** 주식 시장은 실거래가 코드 레벨에서 차단되어 있으므로 자동매매를 시작할 수 없다. */
+export const STOCK_ASSET_CLASSES: readonly TradingAssetClass[] = Object.freeze(['domestic_stock', 'us_stock']);
+export function isStockAssetClass(assetClass: TradingAssetClass): boolean {
+  return STOCK_ASSET_CLASSES.includes(assetClass);
+}
+
+export type StartAutoRunMarketResult =
+  | { ok: true; policy: TradingPolicy; market: TradingAssetClass; alreadyRunning: boolean } & Partial<AutoRunAuditResult>
+  | { ok: false; status: number; error: string; market: TradingAssetClass };
+
+/**
+ * 한 시장만 자동매매를 켠다. 다른 시장의 marketEnabled/run 상태는 건드리지 않는다.
+ * 주식 시장은 실거래 차단(STOCK_LIVE_TRADING_BLOCKED)으로 시작 불가.
+ */
+export async function startAutoRunMarket(repository: TradingRepository, userId: string, input: {
+  market: TradingAssetClass;
+  isLive: AutoRunLiveResolver;
+  liveConfirmed?: boolean;
+  now?: Date;
+}): Promise<StartAutoRunMarketResult> {
+  const now = input.now ?? new Date();
+  const market = input.market;
+  // 주식 레인도 시장별로 작동/종료할 수 있다(2026-12-13 대표 결정).
+  // 실주문 여부는 아래 isLive(서버 실거래 게이트·연결검증·허용목록)가 결정하고,
+  // 게이트가 닫혀 있으면 그 시장은 자동모의매매로만 돈다. 즉 이 함수가
+  // 주식 실주문을 직접 열지 않는다.
+  const [current, persistentGlobalStop, { control }] = await Promise.all([
+    repository.getPolicy(userId),
+    repository.getGlobalEmergencyStop(),
+    readAutoRunControl(repository, userId),
+  ]);
+  if (persistentGlobalStop || process.env.TRADING_EMERGENCY_STOP === 'true') {
+    return { ok: false, status: 409, error: 'GLOBAL_EMERGENCY_STOP_ACTIVE', market };
+  }
+  const resumableAutoStop = current.newEntriesStopped && !current.emergencyStopped && control.lastAction === 'AUTO_STOP';
+  if (current.emergencyStopped || (current.newEntriesStopped && !resumableAutoStop)) {
+    return { ok: false, status: 409, error: 'MEMBER_TRADING_RESUME_REQUIRED', market };
+  }
+  const exchange = autoRunMarketProvider(current, market);
+  const live = input.isLive(market, exchange);
+  if (live && !control.liveConfirmedMarkets.includes(market) && input.liveConfirmed !== true) {
+    return { ok: false, status: 409, error: 'AUTO_RUN_LIVE_CONFIRMATION_REQUIRED', market };
+  }
+  const alreadyRunning = current.marketEnabled[market] === true
+    && current.exchangeEnabled[exchange] === true
+    && autoRunSwitchOn(current);
+  const policy: TradingPolicy = {
+    ...current,
+    mode: 'automatic',
+    automaticEnabled: true,
+    newEntriesStopped: resumableAutoStop ? false : current.newEntriesStopped,
+    marketEnabled: { ...current.marketEnabled, [market]: true },
+    exchangeEnabled: { ...current.exchangeEnabled, [exchange]: true },
+  };
+  const nextControl = normalizeAutoRunControl({
+    ...control,
+    liveConfirmedMarkets: live ? [...control.liveConfirmedMarkets, market] : control.liveConfirmedMarkets,
+  });
+  if (alreadyRunning) {
+    return { ok: true, policy: current, market, alreadyRunning: true };
+  }
+  await repository.savePolicy(userId, policy);
+  const audit = await recordAutoRunChange(repository, {
+    userId, action: 'RUN', reason: 'MARKET_SCOPED_START', actor: 'member',
+    lanes: autoRunMarketLanes(policy, input.isLive), control: nextControl, now,
+  });
+  return { ok: true, policy, market, alreadyRunning: false, ...audit };
+}
+
+export type StopAutoRunMarketResult =
+  | { ok: true; policy: TradingPolicy; market: TradingAssetClass; stillRunningMarkets: TradingAssetClass[] } & Partial<AutoRunAuditResult>;
+
+/**
+ * 한 시장만 정지한다(비상정지 포함). 그 시장의 marketEnabled/exchangeEnabled만 끄고
+ * 나머지 시장의 실행 상태는 유지한다. 마지막 시장이 꺼지면 전역 스위치도 내린다.
+ */
+export async function stopAutoRunMarket(repository: TradingRepository, userId: string, input: {
+  market: TradingAssetClass;
+  isLive: AutoRunLiveResolver;
+  reason?: string;
+  auditAction?: AutoRunAction;
+  now?: Date;
+}): Promise<StopAutoRunMarketResult> {
+  const now = input.now ?? new Date();
+  const market = input.market;
+  const [current, { control }] = await Promise.all([
+    repository.getPolicy(userId),
+    readAutoRunControl(repository, userId),
+  ]);
+  const exchange = autoRunMarketProvider(current, market);
+  const marketEnabled = { ...current.marketEnabled, [market]: false };
+  const exchangeEnabled = { ...current.exchangeEnabled, [exchange]: false };
+  const stillRunningMarkets = AUTO_RUN_ASSET_CLASSES.filter((assetClass) => {
+    if (assetClass === market) return false;
+    const otherExchange = autoRunMarketProvider(current, assetClass);
+    return marketEnabled[assetClass] === true && exchangeEnabled[otherExchange] === true;
+  });
+  const policy: TradingPolicy = {
+    ...current,
+    marketEnabled,
+    exchangeEnabled,
+    automaticEnabled: stillRunningMarkets.length > 0 ? current.automaticEnabled : false,
+  };
+  await repository.savePolicy(userId, policy);
+  const audit = await recordAutoRunChange(repository, {
+    userId,
+    action: input.auditAction ?? 'STOP',
+    reason: input.reason ?? `MEMBER_STOP_MARKET:${market}`,
+    actor: 'member',
+    // 변경 후 상태를 남긴다. 변경 전 상태를 남기면 이 시장이 계속 ON 으로
+    // 보여 회차(작동~종료)가 닫히지 않는다.
+    lanes: autoRunMarketLanes(policy, input.isLive),
+    control,
+    now,
+  });
+  return { ok: true, policy, market, stillRunningMarkets, ...audit };
+}

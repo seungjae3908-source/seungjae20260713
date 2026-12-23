@@ -77,7 +77,9 @@ test('actual authenticated route passes owner-resolved evidence to manual action
   // Real existing writer/reader, isolated local file; fixture is not issuer proof.
   const root = await mkdtemp(join(tmpdir(), 'paper-canonical-settlement-roundtrip-'));
   const snapshotPath = join(root, 'paper-state.json');
-  const env = Object.freeze({ PAPER_FORWARD_PAPER_STATE_SNAPSHOT_PATH: snapshotPath,
+  // APP_ENV=test 가 없으면 퍼블리셔가 운영 바인딩(/opt/stock-app-data/paper-forward-v1)을 자동 발견해
+  // 계정이 어긋난다(운영 파일 의존 금지). 테스트는 자기 임시 경로만 본다.
+  const env = Object.freeze({ APP_ENV: 'test', PAPER_FORWARD_PAPER_STATE_SNAPSHOT_PATH: snapshotPath,
     PAPER_FORWARD_PAPER_STATE_PUBLISHER_ACCOUNT_ID_SHA256: PUBLISHER_ACCOUNT_ID_SHA256 });
   const state = createPaperTradingState(10_000, NOW);
   const f = await manualCanonicalFixture(state);
@@ -221,6 +223,7 @@ test('authenticated exact-account publisher writes canonical snapshot-v2 atomica
   const root = await mkdtemp(join(tmpdir(), 'paper-state-transport-v2-'));
   const snapshotPath = join(root, 'canonical-paper-state.json');
   const env = Object.freeze({
+    APP_ENV: 'test',
     PAPER_FORWARD_PAPER_STATE_SNAPSHOT_PATH: snapshotPath,
     PAPER_FORWARD_PAPER_STATE_PUBLISHER_ACCOUNT_ID_SHA256: PUBLISHER_ACCOUNT_ID_SHA256,
     PAPER_FORWARD_PAPER_STATE_MAXIMUM_AGE_MS: '3900000',

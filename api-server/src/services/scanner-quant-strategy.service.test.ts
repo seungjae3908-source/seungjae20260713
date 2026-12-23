@@ -16,6 +16,7 @@ const trustedQuality = {
   state: 'TRUSTED' as const,
   score: 100,
   strongSignalAllowed: true,
+  planAllowed: true,
   issues: [],
   observedCandleCount: 140,
   expectedIntervalMs: 5 * 60_000,
@@ -197,6 +198,7 @@ test('DATA_UNTRUSTED caps score and always blocks strong signals', () => {
       state: 'DATA_UNTRUSTED',
       score: 40,
       strongSignalAllowed: false,
+      planAllowed: false,
       issues: [{ code: 'STALE_TIMESTAMP' as const, severity: 'blocking' as const, message: 'stale' }],
     },
   });
@@ -271,7 +273,7 @@ test('all futures strategies score bearish evidence in SHORT direction without r
     assert.equal(runScannerQuantStrategy({ ...base, allowShort: false }).direction, 'NEUTRAL');
     assert.equal(runScannerQuantStrategy({ ...base, riskScore: 90 }).strongSignalEligible, false);
     assert.equal(runScannerQuantStrategy({ ...base, dataQuality: {
-      ...trustedQuality, state: 'DATA_UNTRUSTED', strongSignalAllowed: false,
+      ...trustedQuality, state: 'DATA_UNTRUSTED', strongSignalAllowed: false, planAllowed: false,
     } }).strongSignalEligible, false);
   }
 });

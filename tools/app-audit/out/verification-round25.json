@@ -1,0 +1,226 @@
+{
+ "round": 25,
+ "task": "P3-SIGNAL-EVAL-ZERO-VOLUME-BAR-HANDLING",
+ "completedAtIso": "2026-12-03T00:48:15Z",
+ "chain": "24차 NO-TRADE-EVIDENCE(거래량 0/null/미제공 분리·NO_TRADE/MISSING 분리) → 25차 ZERO 봉 평가 규칙(0 거래 OHLC로 WIN/LOSS 확정 금지·후속 POSITIVE 봉으로 시간순 평가)",
+ "implementation": {
+  "evaluationBar": "SignalOutcomeBar.volumeState?: 'POSITIVE'|'ZERO'|'NULL'|'MISSING' (25차 추가, 선택 필드 — 구 호출자는 기존 동작)",
+  "zeroRule": "ZERO 봉은 목표/손절 접촉을 기록만 하고(untradableTouches) WIN/LOSS·MFE/MAE·평가 종가에 쓰지 않는다 → 결정적 히트가 없으면 EXPIRED(미결)",
+  "nullRule": "NULL(명시적 null)은 무거래가 아니라 불확실 → 확정 근거로 쓰지 않고 unverifiedVolumeBarsSkipped로 분리. MISSING(필드 미제공)은 '거래 없음' 증거가 아니므로 15차 OHLC 계약 유지",
+  "continuation": "ZERO 이후 봉은 timestamp 오름차순으로 계속 평가(barsEvaluatedAfterUntradable), evaluatedAt 이후 봉은 rejectedFutureBars로 차단",
+  "targetBeforeStop": "비확정 봉이 반대편 배리어를 건드린 경우 untradableOppositeBarrierTouch=true → targetBeforeStop=null(순서 불명). 같은 봉 동시 도달의 기존 null 규칙은 유지",
+  "evidenceSurface": "PersistentSignalOutcome 스키마는 변경하지 않고 buildScannerSignalOutcomeWithEvidence의 volumeEvidence를 배치 item.reasons(ZERO_VOLUME_BAR_TOUCH_SKIPPED / UNVERIFIED_VOLUME_BAR_SKIPPED / TARGET_BEFORE_STOP_UNKNOWN_VOLUME_ORDER)로 노출",
+  "postBarsWiring": "normalizePostSignalBars가 평가용 bar에 volumeState를 보존(24차 volumeEvidence와 동일 원천)",
+  "storedOutcomeSchemaUnchanged": true
+ },
+ "requiredScenarios": {
+  "zeroTargetTouchOnly": "EXPIRED + target1Hit false + touch 기록",
+  "zeroStopTouchOnly": "EXPIRED + stopLossHit false + touch 기록",
+  "zeroBothBarriersSameBar": "EXPIRED, conservativeIntrabarConflict false(체결 불가 가격으로 동시 도달 단정 금지)",
+  "zeroThenPositive": "WIN, decisiveVolumeState POSITIVE, barsEvaluatedAfterUntradable > 0",
+  "lookAheadAfterZero": "evaluatedAt 이후 봉 rejectedFutureBars 1, 확정 없음",
+  "nullSeparated": "unverifiedVolumeBarsSkipped 1, zeroVolumeBarsSkipped 0",
+  "missingFieldKeeps15Contract": "volumeState MISSING → 기존 OHLC 규칙(WIN), zero skip 0",
+  "legacyCaller": "volumeState 없음 → volumeStatePolicy NO_VOLUME_EVIDENCE, 결과 동일",
+  "trailingZeroClose": "마지막 ZERO 봉 종가를 평가 종가로 쓰지 않음(직전 POSITIVE 종가 사용)",
+  "postBarsVolumeStatePreserved": "ZERO/POSITIVE/NULL/MISSING 순서 보존 + volumeEvidence 1/1/1",
+  "batchEvidence": "저장 Outcome 키 20개 불변, item.reasons에 ZERO_VOLUME_BAR_TOUCH_SKIPPED",
+  "existingOutcomePreserved": "동일 입력 재실행 ALREADY_RESOLVED, 규칙 영향 재평가는 CONFLICT(EXISTING_OUTCOME_DIFFERS)로 원본 보존"
+ },
+ "probe": {
+  "path": "tools/app-audit/out/probe-signal-eval-zero-volume-bar-handling.ts",
+  "output": "tools/app-audit/out/probe-signal-eval-zero-volume-bar-handling.json",
+  "source": {
+   "symbol": "MEMEUSDT",
+   "granularity": "15m",
+   "fetched": 80,
+   "accepted": 76,
+   "zeroVolumeBars": 10
+  },
+  "zeroBar": {
+   "iso": "2026-12-02T05:45:00.000Z",
+   "volume": 0,
+   "turnover": 0,
+   "ohlc": {
+    "open": 0.0002911,
+    "high": 0.0002911,
+    "low": 0.0002911,
+    "close": 0.0002911
+   },
+   "normalizedState": "ZERO"
+  },
+  "single": {
+   "outcome": "EXPIRED",
+   "evidence": {
+    "policy": "BAR_VOLUME_STATE_APPLIED",
+    "zeroVolumeBarsSkipped": 1,
+    "unverifiedVolumeBarsSkipped": 0,
+    "untradableTouches": [
+     {
+      "timestamp": "2026-12-02T06:00:00.000Z",
+      "volumeState": "ZERO",
+      "target1Hit": true,
+      "target2Hit": false,
+      "stopLossHit": false
+     }
+    ],
+    "decisiveVolumeState": null,
+    "barsEvaluatedAfterUntradable": 0,
+    "untradableOppositeBarrierTouch": false,
+    "targetBeforeStop": null,
+    "reasonCodes": [
+     "ZERO_VOLUME_BAR_TOUCH_SKIPPED"
+    ]
+   }
+  },
+  "followed": {
+   "outcome": "WIN",
+   "firstBars": [
+    [
+     "2026-12-02T06:00:00.000Z",
+     "ZERO"
+    ],
+    [
+     "2026-12-02T06:15:00.000Z",
+     "POSITIVE"
+    ],
+    [
+     "2026-12-02T06:30:00.000Z",
+     "POSITIVE"
+    ]
+   ],
+   "decisiveVolumeState": "POSITIVE",
+   "barsEvaluatedAfterUntradable": 68,
+   "zeroSkipped": 7,
+   "reasonCodes": [
+    "ZERO_VOLUME_BAR_TOUCH_SKIPPED"
+   ],
+   "ascendingTimestamps": true
+  },
+  "opposite": {
+   "outcome": "LOSS",
+   "targetBeforeStop": null,
+   "evidence": {
+    "untradableOppositeBarrierTouch": true,
+    "reasonCodes": [
+     "ZERO_VOLUME_BAR_TOUCH_SKIPPED",
+     "TARGET_BEFORE_STOP_UNKNOWN_VOLUME_ORDER"
+    ]
+   }
+  },
+  "checks": {
+   "zeroBarNotDecisive": true,
+   "continuesInOrder": true,
+   "oppositeBarrierUnknown": true,
+   "nullIsUncertaintyNotNoTrade": true,
+   "contract15Preserved": true,
+   "round18Preserved": true,
+   "noSyntheticBars": true
+  }
+ },
+ "reaggregation": {
+  "round18Preservation": {
+   "recordedResolved": 11,
+   "replayResolved": 12,
+   "matched": 11,
+   "mismatched": 0,
+   "notReplayed": [],
+   "accountingIdentityHolds": true,
+   "counts": {
+    "resolved": 12,
+    "pending": 0,
+    "missing": 0,
+    "conflicts": 0,
+    "errors": 0
+   },
+   "zeroVolumeReasons": [],
+   "rerun": {
+    "conflicts": 12,
+    "pending": 0,
+    "storedOutcomesUnchanged": 12,
+    "storedOutcomeTotal": 12
+   }
+  },
+  "identities": {
+   "detected = missingConfirmed + noTrade + unverified + sourceUnavailable": "유지(24차 회귀)",
+   "missingSlotsBefore = recovered + residual + unresolved": "유지(22차 회귀)",
+   "input = resolved + alreadyResolved + pending + missing + conflicts + errors": "유지(16차 항등식)"
+  },
+  "zeroVolumeHandling": {
+   "zeroTouchesConfirmedAsWinLoss": 0,
+   "zeroTouchesRecordedOnly": 1,
+   "decisivePositiveAfterZero": "POSITIVE"
+  }
+ },
+ "findings": [
+  {
+   "id": "F1",
+   "kind": "DESIGN",
+   "detail": "0 거래 봉의 OHLC는 '가격은 있으나 체결 증거가 없다' — 목표/손절 도달을 확정하지 않고 기록만 한다"
+  },
+  {
+   "id": "F2",
+   "kind": "COMPAT",
+   "detail": "MISSING(필드 미제공)을 비확정으로 막으면 15차 계약·기존 픽스처가 깨진다. 필드 부재는 무거래 증거가 아니므로 기존 OHLC 경로를 유지하고 volumeEvidence.missingField로만 센다"
+  },
+  {
+   "id": "F3",
+   "kind": "SCHEMA",
+   "detail": "PersistentSignalOutcome에 evidence 필드를 추가하면 18차 저장 Outcome 바이트 비교가 깨진다 → 스키마 불변, 배치 reasons로 노출"
+  },
+  {
+   "id": "F4",
+   "kind": "OBSERVED",
+   "detail": "18차 재현에서 첫 실행 pending 1건(NO_POST_SIGNAL_BARS)이 다음 실행에서 해소됨 — 23차 F3과 같은 원천 가용성 변동이며 제품 결함 아님. 확정 11건 matched 11/mismatched 0"
+  }
+ ],
+ "tests": {
+  "newZeroVolume": {
+   "file": "api-server/src/services/scanner-zero-volume-bar-handling.test.ts",
+   "count": 14,
+   "result": "14/14 PASS",
+   "registeredIn": "api-server/test.mjs groups.unit"
+  },
+  "backendTypecheck": "0 errors",
+  "backendUnit": "2947/2947 PASS (fail 0)",
+  "frontend": {
+   "typecheck": "0 errors",
+   "unit": "397/397 PASS (fail 0)",
+   "build": "vite build PASS"
+  }
+ },
+ "contractsPreserved": [
+  "15차: 확정봉 이후 실제 봉, 미결 EXPIRED, 금액/순수익률 null, 비용 미모델",
+  "16차: input = 확정+기존확정+미결+결측+충돌+오류 항등식",
+  "18차: 확정 11건 보존(matched 11 / mismatched 0 / 재실행 저장 바이트 동일)",
+  "22차: 원장 원자성·손상 fail-closed·재시작 재사용·barHash 검증",
+  "23차: GAP_DETECTED→SOURCE_VERIFIED→MISSING/UNVERIFIED_MISSING 3단계",
+  "24차: volume 0/null/미제공 분리·NO_TRADE 규칙·volumeEvidenceHash"
+ ],
+ "notClaimed": [
+  "승률",
+  "수익성",
+  "예측력",
+  "0 거래 봉 필터의 성과 개선"
+ ],
+ "limitations": [
+  "0 거래 봉 규칙은 '체결 증거 없음'을 보수적으로 미결 처리할 뿐, 실제 체결 가능성·슬리피지를 모델링하지 않는다",
+  "NULL 봉은 실 관측에서 드물어 실표본 검증이 제한적이다(합성 스텁으로 계약만 고정)",
+  "ZERO 봉만 있고 후속 양수 거래 봉이 없는 구간은 EXPIRED로 남는다 — 이는 미결이며 손실/이익이 아니다",
+  "거래량 상태는 원천이 제공한 값 기준이며, 0값의 정의(거래소 집계 정책)는 거래소별로 다르다",
+  "복구 원장/배치/평가 모듈은 여전히 스케줄러·라우트·DB에 미연결(오프라인 계약)"
+ ],
+ "blockedPreserved": [
+  "P0-DEPLOY-SHA-LINEAGE",
+  "P1-AUTHENTICATED-READONLY-PROBE",
+  "P2-2-MOBILE-PC-UI-VERIFY",
+  "E2E-AUTHENTICATED-USER-FLOW",
+  "P3-RESEARCH-LOOP-HASH",
+  "P3-STAGE6-H1",
+  "P3-SCANNER-FEED-EVAL-EVIDENCE"
+ ],
+ "approvalWaiting": [
+  "P1-1-LOOP-SCHEDULER"
+ ],
+ "holdout": "15m Virgin Holdout(2026-09-01~2026-10-09) 미개봉·미조회, 1H research_hold 유지"
+}

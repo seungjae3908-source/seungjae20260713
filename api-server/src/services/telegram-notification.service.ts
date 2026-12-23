@@ -457,8 +457,11 @@ async function sendOnce(
 
 export async function sendTelegramAlertWithReceipt(
   input: TelegramAlertInput,
+  options?: { botToken?: string | null },
 ): Promise<TelegramTrackedAlertResult> {
-  const botToken = token();
+  // 사용자 지정 봇 토큰이 있으면 그 봇으로 보낸다(없으면 서버 공용 봇).
+  const overrideToken = options?.botToken?.trim();
+  const botToken = overrideToken ? overrideToken : token();
   const destination = destinationFor(input);
   if (!botToken || !destination) {
     return { ok: false, attempts: 0, skipped: 'NOT_CONFIGURED' };

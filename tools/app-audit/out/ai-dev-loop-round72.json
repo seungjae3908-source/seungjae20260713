@@ -1,0 +1,141 @@
+{
+  "round": 72,
+  "title": "Canonical Trade Journal Fixture Repair + Test Group Reclassification",
+  "generatedAt": "2026-12-05T11:00:00+09:00",
+  "status": "DONE",
+  "approval": { "scope": ["A1", "A2"], "approvedBy": "user" },
+  "protectionStart": {
+    "branch": "agent/research-ui-markets-20261202",
+    "head": "1c9124231",
+    "manifest": { "matched": 39, "total": 40, "diff": ["scripts/run-research-loop.js"] },
+    "cron": { "lines": 42, "sha1Prefix": "d4fb761517bd" },
+    "pm2": { "online": 26, "total": 26 },
+    "health": { "healthz": 200, "apiHealth": 200 },
+    "btcGridDaemonPid": 4022323,
+    "queue": { "total": 82, "open": 11, "done": 63, "blocked": 8, "sha256Prefix": "c1f5efd3a17c" },
+    "preExistingHashes": {
+      "api-server/test.mjs": "acafa9b2cfa07f8c",
+      "stock-analyzer/package.json": "6ab7b4d9d82ab9ee",
+      "market-prediction-lab/scripts/run-research-loop.js": "a68fe0574353ac3d"
+    },
+    "verdict": "MATCHED_ROUND_71"
+  },
+  "A1": {
+    "file": "api-server/src/services/unified-trade-journal-canonical-binding.service.test.ts",
+    "diff": "+5 / -0 (fixture orderId 1필드 + 설명 주석 4줄)",
+    "orderIdValue": "order-1",
+    "orderIdSource": "ownerState() 인증 원장 항목의 orderId (동일 거래 선언) — 임의 상수 아님",
+    "contractEvidence": {
+      "type": "paper-trading.types.ts:183 PaperJournalEntry.orderId: string (required)",
+      "storage": "paper_journal_entries.payload = 클라이언트 PaperJournalEntry 원본",
+      "compare": "unified-trade-journal-canonical-binding.service.ts:220 owner.orderId === trade.initialEntry.orderId",
+      "derivation": "unified-trade-journal.service.ts:881 orderId: nullableText(payload.orderId,160) ?? id",
+      "sameMeaning": true
+    },
+    "assertionsChanged": 0,
+    "expectationsChanged": 0,
+    "results": [
+      { "id": 1, "name": "missing authenticated owner readback keeps APP_PAPER binding unavailable", "result": "ok" },
+      { "id": 2, "name": "client-side forged canonicalPaper self-claim is never trusted without owner lineage", "result": "ok" },
+      { "id": 3, "name": "authenticated owner state plus genuine validation receipt verifies candidate binding", "result": "ok" },
+      { "id": 4, "name": "synced journal economic identity mismatch fails closed", "result": "ok" },
+      { "id": 5, "name": "synced journal gross PnL tampering fails closed before candidate binding", "result": "ok" },
+      { "id": 6, "name": "only full canonical settlement identity sets settlementBindingVerified", "result": "ok" },
+      { "id": 7, "name": "owner lineage bound to a different deploy SHA cannot verify", "result": "ok" },
+      { "id": 8, "name": "missing exact DEPLOY_SHA returns fail-closed readback without calling state reader", "result": "ok" }
+    ],
+    "exitCode": 0,
+    "tests": 8,
+    "pass": 8,
+    "fail": 0
+  },
+  "A2": {
+    "file": "api-server/test.mjs",
+    "before": { "ungroupedSafeFiles": 71, "ungroupedDriftFiles": 1, "allowedModesHadDrift": true },
+    "after": { "ungroupedSafeFiles": 72, "ungroupedDriftFiles": 0, "driftGroupRemoved": true, "allowedModesHadDrift": false },
+    "targetRegisteredTimes": 1,
+    "targetGroup": "ungroupedSafe",
+    "removalReason": "마지막 구성원 이동으로 빈 그룹이 되면 node --test 인자 0개 → cwd 전체 스캔 위험. 그룹과 모드를 함께 제거",
+    "otherFilesReclassified": 0,
+    "scopeExpandedOrReduced": false
+  },
+  "groupCounts": {
+    "ungroupedSafe": { "files": 72, "tests": 546, "pass": 546, "fail": 0, "exitCode": 0 },
+    "candlesContract": { "files": 1, "tests": 5, "note": "R70 기준 5/5" },
+    "ungroupedDrift": { "files": 0, "removed": true, "modeCallExitCode": 1, "modeCallMessage": "Unknown test mode: ungroupedDrift" },
+    "phase2": { "tests": 22, "pass": 22, "exitCode": 0, "note": "회귀 canary" },
+    "phase6": { "tests": 122, "pass": 122, "note": "R70 기준, 이번 라운드 무관" },
+    "phase12": { "tests": 903, "pass": 903, "note": "R70 기준, 이번 라운드 무관" },
+    "registeredCoverage": { "registeredInApiServerSrc": 256, "totalInApiServerSrc": 298, "unregistered": 42, "unregisteredBreakdown": { "networkReview": 22, "writeRisk": 18, "environmentDependent": 2 } },
+    "feFilesRegisteredInApiServerGroups": 21,
+    "uniqueRegisteredAllSources": 277
+  },
+  "checks": {
+    "apiServerTypecheck": { "exitCode": 0, "errors": 0 },
+    "feTypecheck": { "exitCode": 0, "errors": 0 },
+    "testMjsSyntax": "OK",
+    "gitDiffCheck": "CLEAN"
+  },
+  "productCodeChangedLines": 0,
+  "productCodeProof": {
+    "serviceSha256Prefix": "ed0d2afecc1bf0cf",
+    "sameAsRound71": true,
+    "gitStatusEntries": 0
+  },
+  "changedFiles": [
+    { "file": "api-server/src/services/unified-trade-journal-canonical-binding.service.test.ts", "added": 5, "removed": 0 },
+    { "file": "api-server/test.mjs", "added": 138, "removed": 1, "note": "Round 70 +136/-1 위에 이번 라운드 +3/-1(그룹 이동 및 빈 그룹 정리)" }
+  ],
+  "newFiles": [
+    "docs/app-audit-round72-report.md",
+    "tools/app-audit/out/ai-dev-loop-round72.json"
+  ],
+  "protectionEnd": {
+    "branch": "agent/research-ui-markets-20261202",
+    "head": "1c9124231",
+    "manifest": { "matched": 39, "total": 40, "diff": ["scripts/run-research-loop.js"] },
+    "cron": { "lines": 42, "sha1Prefix": "d4fb761517bd" },
+    "pm2": { "online": 26, "total": 26 },
+    "health": { "healthz": 200, "apiHealth": 200 },
+    "btcGridDaemonPid": 4022323,
+    "queue": { "total": 82, "open": 11, "done": 63, "blocked": 8, "sha256Prefix": "c1f5efd3a17c" },
+    "preExistingHashes": {
+      "market-prediction-lab/scripts/run-research-loop.js": "a68fe0574353ac3d",
+      "stock-analyzer/package.json": "6ab7b4d9d82ab9ee",
+      "api-server/test.mjs": "d75928cedfc71842"
+    },
+    "verdict": "UNCHANGED_EXCEPT_APPROVED_TEST_FILES"
+  },
+  "prohibitionsRespected": {
+    "productCodeModified": false,
+    "qaAccountOrLogin": false,
+    "storageStateCreated": false,
+    "viteSupabaseInjected": false,
+    "envModified": false,
+    "pm2Restarted": false,
+    "rebooted": false,
+    "deployed": false,
+    "mainMergedOrPushed": false,
+    "dbChanged": false,
+    "realOrders": 0,
+    "exchangePrivateApiCalls": 0,
+    "protectedFilesOrScannerOrCronOrBtcGridOrResearchLoopChanged": false,
+    "resetCheckoutStashRestoreAmendUsed": false,
+    "testsSkippedOrWeakened": false
+  },
+  "completionCriteria": {
+    "A1_8of8": true,
+    "A2_groupIntegrity": true,
+    "productCodeZeroLines": true,
+    "assertionsPreserved": true,
+    "protectionUnchanged": true,
+    "forbiddenOpsZero": true
+  },
+  "openItems": [
+    "미등록 42건(WRITE_RISK 18 / 네트워크 22 / ENV 2) 개별 감사",
+    "필드 누락 vs 불일치 상태 구분(enum 확장) — CONTRACT_AMBIGUOUS 보류",
+    "인증 필요 E2E — BLOCKED(세션 없음)",
+    "운영 .env REAL_ORDER_ENABLED/PRIVATE_TRADING_API_ALLOWED 불일치 — 보고 유지"
+  ],
+  "nextTask": "WRITE_RISK 18건 쓰기 대상(tmp 여부) 감사 → 안전 증명분만 그룹 편입"
+}

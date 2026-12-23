@@ -1,0 +1,11 @@
+[Unit]
+Description=Signal shadow learning tick (resolve labels, no orders)
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/root/seungjae20260713
+ExecStart=/bin/bash /root/seungjae20260713/ops/signal-learning/run-signal-learning.sh resolve
+Nice=15
+TimeoutStartSec=480

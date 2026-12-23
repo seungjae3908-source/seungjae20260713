@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CHUNK_RELOAD_STORAGE_KEY, CHUNK_RELOAD_WINDOW_MS, claimChunkReload, shouldAutoReloadForChunkError } from './chunk-load-recovery';
+import { CHUNK_RELOAD_STORAGE_KEY, CHUNK_RELOAD_WINDOW_MS, claimChunkReload, shouldAutoReloadForChunkError } from './chunk-load-recovery.ts';
 
 function memoryStorage() {
   const values = new Map<string, string>();

@@ -1,3 +1,4 @@
+import { computeScannerPlanLevels } from './scanner-price-plan-levels';
 import type {
   ScannerDataState,
   ScannerEvidence,
@@ -172,42 +173,17 @@ function buildPricePlan(
   const digits = priceDigits(input.price);
   const format = (value: number) => round(Math.max(0, value), digits);
 
-  if (direction === 'LONG') {
-    const stop = Math.min(
-      support - currentAtr * 0.1,
-      input.price - Math.max(currentAtr * 1.25, input.price * 0.008),
-    );
-    const risk = input.price - stop;
-    if (!(risk > 0)) return empty;
-    const target1 = Math.max(resistance, input.price + risk * 1.5);
-    return {
-      entryZone: {
-        from: format(Math.max(support, input.price - currentAtr * 0.35)),
-        to: format(input.price),
-      },
-      invalidation: format(stop),
-      stopLoss: format(stop),
-      targets: [format(target1), format(input.price + risk * 2.2)],
-      riskReward: round((target1 - input.price) / risk),
-    };
-  }
-
-  const stop = Math.max(
-    resistance + currentAtr * 0.1,
-    input.price + Math.max(currentAtr * 1.25, input.price * 0.008),
-  );
-  const risk = stop - input.price;
-  if (!(risk > 0)) return empty;
-  const target1 = Math.min(support, input.price - risk * 1.5);
+  const levels = computeScannerPlanLevels({ price: input.price, atr: currentAtr, direction });
+  if (!levels) return empty;
+  const entryZone = direction === 'LONG'
+    ? { from: format(Math.max(support, input.price - currentAtr * 0.35)), to: format(input.price) }
+    : { from: format(input.price), to: format(Math.min(resistance, input.price + currentAtr * 0.35)) };
   return {
-    entryZone: {
-      from: format(input.price),
-      to: format(Math.min(resistance, input.price + currentAtr * 0.35)),
-    },
-    invalidation: format(stop),
-    stopLoss: format(stop),
-    targets: [format(target1), format(Math.max(0, input.price - risk * 2.2))],
-    riskReward: round((input.price - target1) / risk),
+    entryZone,
+    invalidation: format(levels.stopPrice),
+    stopLoss: format(levels.stopPrice),
+    targets: [format(levels.target1), format(levels.target2)],
+    riskReward: round(levels.rewardRisk),
   };
 }
 

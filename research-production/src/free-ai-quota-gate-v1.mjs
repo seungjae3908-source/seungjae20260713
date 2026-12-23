@@ -1,3 +1,4 @@
+// Scheduler wiring: the coordinator tick reads the gate, decides, and logs.
 // Free-only AI cadence gate. The coordinator ticks every 10 minutes, but free
 // Gemini/Groq calls run at most once per interval (default 60 min). When a
 // provider reports a rate limit, AI work pauses with escalating back-off and,
@@ -12,17 +13,46 @@ const MINUTE = 60_000;
 // Only real provider limits. Policy labels such as CONFIGURED_FREE_ONLY_QUOTA_UNKNOWN are not limits.
 const RATE_LIMIT_PATTERN = /RATE_LIMITED|HTTP_429|RESOURCE_EXHAUSTED|QUOTA_EXCEEDED/u;
 
-export function freeAiQuotaGatePathV1(stateRoot) {
-  return join(resolve(String(stateRoot)), 'latest', 'free-ai-quota-gate-v1.json');
+const PROVIDER_KEY_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/u;
+
+function providerScopeKey(provider) {
+  if (provider === null || provider === undefined) return null;
+  const key = String(provider).trim().toLowerCase();
+  if (!PROVIDER_KEY_PATTERN.test(key)) throw new Error(`invalid provider scope: ${String(provider).slice(0, 40)}`);
+  return key;
 }
 
-export async function readFreeAiQuotaGateV1(stateRoot) {
-  try { return JSON.parse(await readFile(freeAiQuotaGatePathV1(stateRoot), 'utf8')); }
-  catch (error) { if (error?.code === 'ENOENT') return null; throw error; }
+// Without a provider scope this stays the single shared gate file the research
+// coordinator has always used. With a provider scope each free provider gets its
+// own file, so a Groq 429 can never pause Gemini (or the reverse).
+export function freeAiQuotaGatePathV1(stateRoot, provider = null) {
+  const key = providerScopeKey(provider);
+  const name = key ? `free-ai-quota-gate-v1.${key}.json` : 'free-ai-quota-gate-v1.json';
+  return join(resolve(String(stateRoot)), 'latest', name);
 }
 
-export async function writeFreeAiQuotaGateV1(stateRoot, gate) {
-  const path = freeAiQuotaGatePathV1(stateRoot);
+export async function readFreeAiQuotaGateV1(stateRoot, provider = null) {
+  const key = providerScopeKey(provider);
+  try { return JSON.parse(await readFile(freeAiQuotaGatePathV1(stateRoot, key), 'utf8')); }
+  catch (error) {
+    if (error?.code !== 'ENOENT') throw error;
+    if (!key) return null;
+    // One-time migration: adopt the legacy shared file only when it already
+    // belongs to this provider, never when it records another provider's pause.
+    let legacy = null;
+    try { legacy = JSON.parse(await readFile(freeAiQuotaGatePathV1(stateRoot), 'utf8')); }
+    catch (legacyError) { if (legacyError?.code === 'ENOENT') return null; throw legacyError; }
+    return providerScopeKey(legacy?.provider) === key ? legacy : null;
+  }
+}
+
+export async function writeFreeAiQuotaGateV1(stateRoot, gate, provider = null) {
+  const key = providerScopeKey(provider);
+  const recorded = providerScopeKey(gate?.provider);
+  if (key && recorded && recorded !== key) {
+    throw new Error(`refusing to store a ${recorded} quota outcome in the ${key} gate`);
+  }
+  const path = freeAiQuotaGatePathV1(stateRoot, key);
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   const temporary = `${path}.tmp-${process.pid}-${Date.now()}`;
   await writeFile(temporary, `${JSON.stringify(gate, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
@@ -102,4 +132,24 @@ export function recordFreeAiOutcomeV1({ gate, nowMs, researchCodeSha, provider, 
     pauseReason,
     paidFallbackAllowed: false,
   });
+}
+
+export const COORDINATOR_TICK_MINUTES_V1 = 10;
+
+/** Next coordinator tick boundary (aligned to the 10-minute cadence). */
+export function nextCoordinatorTickV1(nowMs, tickMinutes = COORDINATOR_TICK_MINUTES_V1) {
+  const step = Math.max(1, Number(tickMinutes) || COORDINATOR_TICK_MINUTES_V1) * MINUTE;
+  return Math.floor(nowMs / step) * step + step;
+}
+
+/**
+ * One coordinator tick: read the gate, decide, and emit an observable log line
+ * so pause/resume transitions are visible in the coordinator log.
+ */
+export async function runCoordinatorTickV1({ stateRoot, nowMs, researchCodeSha, provider = null, intervalMinutes = 60, log = () => {} }) {
+  const gate = await readFreeAiQuotaGateV1(stateRoot, provider);
+  const decision = decideFreeAiRunV1({ gate, nowMs, researchCodeSha, intervalMinutes });
+  const paused = gate?.pausedUntil && Number(gate.pausedUntil) > nowMs;
+  log(`coordinator-tick provider=${provider ?? 'shared'} run=${decision.run} reason=${decision.reason} paused=${Boolean(paused)} nextAiAt=${decision.nextAiAt}`);
+  return Object.freeze({ gate, decision, paused: Boolean(paused), nextTickAt: nextCoordinatorTickV1(nowMs) });
 }

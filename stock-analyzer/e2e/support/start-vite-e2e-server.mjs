@@ -8,6 +8,13 @@ const allowedConfigs = new Set([
 
 const config = process.argv[2] ?? 'vite.config.ts';
 const port = Number(process.env.RESEARCH_E2E_PORT ?? 4173);
+/**
+ * 인증 세션 주입 게이트(READONLY_GATE_STORAGE_STATE)를 쓸 때는 실제 Supabase 설정을 유지해야 한다.
+ * 가짜 VITE_SUPABASE_URL 로 덮으면 앱이 세션 저장 키(sb-<ref>-auth-token)를 찾지 못해
+ * 모든 보호 라우트가 로그인 게이트로 떨어지고, 세션을 주입해도 "미인증"으로 오판한다.
+ * READONLY_GATE_REAL_SUPABASE=1 일 때만 실제 .env 값을 통과시킨다(비밀값은 출력하지 않는다).
+ */
+const useRealSupabase = process.env.READONLY_GATE_REAL_SUPABASE === '1';
 if (!Number.isSafeInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid isolated E2E port');
 
 if (!allowedConfigs.has(config)) {
@@ -26,8 +33,12 @@ const child = spawn(
   {
     env: {
       ...process.env,
-      VITE_SUPABASE_URL: `http://127.0.0.1:${port}/__e2e-supabase`,
-      VITE_SUPABASE_ANON_KEY: 'e2e-public-anon-key',
+      ...(useRealSupabase
+        ? {}
+        : {
+            VITE_SUPABASE_URL: `http://127.0.0.1:${port}/__e2e-supabase`,
+            VITE_SUPABASE_ANON_KEY: 'e2e-public-anon-key',
+          }),
       VITE_PHASE4_E2E: 'true',
       VITE_PHASE5_E2E: 'true',
       VITE_PHASE6_E2E: 'true',

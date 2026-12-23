@@ -25,6 +25,13 @@ import {
   userTelegramDeliveryWorkerHealthy,
 } from '../features/user-broker-telegram/user-broker-telegram.worker';
 import { createSupabasePaperJournalRepository } from '../services/paper-journal-supabase.repository';
+import {
+  deleteTelegramRoom,
+  insertTelegramRoom,
+  listTelegramRooms,
+  readTelegramRoomToken,
+  verifyTelegramRoom,
+} from '../features/user-broker-telegram/telegram-rooms.repository';
 import type { StoredPaperJournalRecord } from '../services/paper-journal.types';
 import {
   createSupabaseTradingRepository,
@@ -368,6 +375,83 @@ userBrokerTelegramRouter.post('/telegram/test', async (req, res) => {
       ordersSubmitted: 0,
       ordersCancelled: 0,
     });
+  }
+});
+
+// ── 텔레그램 방(다중 연결) ─────────────────────────────────────────────
+// 봇 토큰·방 아이디를 직접 입력해 여러 방을 등록한다. 등록 시 실제 발송으로 검증한다.
+userBrokerTelegramRouter.get('/telegram/rooms', async (req, res) => {
+  try {
+    const { userId } = member(req as AuthenticatedRequest);
+    const rooms = await listTelegramRooms(userId);
+    res.json({ ok: true, rooms });
+  } catch (error) {
+    res.status(503).json({ ok: false, error: errorCode(error) });
+  }
+});
+
+userBrokerTelegramRouter.post('/telegram/rooms', async (req, res) => {
+  try {
+    const { userId } = member(req as AuthenticatedRequest);
+    const body = record(req.body) ?? {};
+    const chatId = String(body.chatId ?? '').trim();
+    const label = String(body.label ?? '').trim().slice(0, 40);
+    const botToken = String(body.botToken ?? '').trim();
+    if (!chatId) {
+      res.status(400).json({ ok: false, error: 'TELEGRAM_CHAT_ID_REQUIRED' });
+      return;
+    }
+    if (botToken && !/^\d{6,}:[A-Za-z0-9_-]{30,}$/.test(botToken)) {
+      res.status(400).json({ ok: false, error: 'TELEGRAM_BOT_TOKEN_INVALID' });
+      return;
+    }
+    const verified = await verifyTelegramRoom(chatId, botToken || null);
+    if (!verified.ok) {
+      res.status(502).json({ ok: false, error: verified.errorCode ?? 'TELEGRAM_ROOM_VERIFY_FAILED' });
+      return;
+    }
+    const room = await insertTelegramRoom({
+      memberId: userId,
+      label: label || chatId,
+      chatId,
+      botToken: botToken || null,
+    });
+    res.status(201).json({ ok: true, room });
+  } catch (error) {
+    const code = errorCode(error);
+    res.status(code === 'TELEGRAM_ROOM_ALREADY_EXISTS' ? 409 : 503).json({ ok: false, error: code });
+  }
+});
+
+userBrokerTelegramRouter.post('/telegram/rooms/:roomId/test', async (req, res) => {
+  try {
+    const { userId } = member(req as AuthenticatedRequest);
+    const roomId = String(req.params.roomId ?? '');
+    const rooms = await listTelegramRooms(userId);
+    const room = rooms.find((row) => row.id === roomId);
+    if (!room) {
+      res.status(404).json({ ok: false, error: 'TELEGRAM_ROOM_NOT_FOUND' });
+      return;
+    }
+    const token = await readTelegramRoomToken(userId, roomId);
+    const verified = await verifyTelegramRoom(room.chatId, token);
+    res.status(verified.ok ? 200 : 502).json({ ok: verified.ok, error: verified.errorCode });
+  } catch (error) {
+    res.status(503).json({ ok: false, error: errorCode(error) });
+  }
+});
+
+userBrokerTelegramRouter.delete('/telegram/rooms/:roomId', async (req, res) => {
+  try {
+    const { userId } = member(req as AuthenticatedRequest);
+    const removed = await deleteTelegramRoom(userId, String(req.params.roomId ?? ''));
+    if (!removed) {
+      res.status(404).json({ ok: false, error: 'TELEGRAM_ROOM_NOT_FOUND' });
+      return;
+    }
+    res.json({ ok: true });
+  } catch (error) {
+    res.status(503).json({ ok: false, error: errorCode(error) });
   }
 });
 

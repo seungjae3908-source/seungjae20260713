@@ -14,6 +14,7 @@ import { tradeAutomationJournalPayloadsFromSnapshot } from './trade-automation-u
 import { automaticLiveExecutionEnabled } from './trade-automation.service';
 import {
   DEFAULT_TRADING_POLICY,
+  PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE,
   PRODUCTION_ADMIN_MAX_SINGLE_ENTRY_KRW,
   type ExchangeConnection,
   type TradingPlan,
@@ -36,6 +37,8 @@ import {
   marketMapping,
   resolveMemberStockBroker,
   readMemberAutoTradingBackgroundRuntimeHealth,
+  buildMemberAutoTradingBackgroundRuntimeHealth,
+  type MemberAutoTradingBackgroundRunResult,
   startMemberAutoTradingBackgroundWorker,
   selectRotatingHandoffEntries,
   formulaAiReviewReasonsForLive,
@@ -86,7 +89,10 @@ test('current membership, expiry, role ceiling and cached batch ceiling must agr
   assert.equal(currentLiveMemberAccessMatchesBatch(admin, 500_000, spot), false, 'upgrade cannot inherit old batch authority');
   assert.equal(currentLiveMemberAccessMatchesBatch(admin, 1_000_000, { ...spot, accountMode: 'paper' }), false);
   assert.equal(currentLiveMemberAccessMatchesBatch(admin, 1_000_000, { ...futures, leverage: 1 }), true, '1x is a valid Bitget leverage');
-  for (const leverage of [0, 8, 7.1, null, Number.NaN]) {
+  assert.equal(currentLiveMemberAccessMatchesBatch(admin, 1_000_000,
+    { ...futures, leverage: PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE }), true, '상한(10x)은 유효하다');
+  // 2026-12-10 정책으로 상한이 10배가 되어 8x는 유효하다. 상한 초과·비정수만 거부한다.
+  for (const leverage of [0, PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE + 1, 7.1, null, Number.NaN]) {
     assert.equal(currentLiveMemberAccessMatchesBatch(admin, 1_000_000, { ...futures, leverage }), false);
   }
 });
@@ -455,6 +461,8 @@ function source(
   } = {},
 ): MemberAutoTradingBackgroundSource {
   return {
+    // 테스트용 결정적 진입 게이트 — 규칙 게이트 자체는 four-market 게이트 테스트가 따로 검증한다.
+    async fourMarketEntryRuleGate() { return { allowed: true, reason: 'TEST_RULE_GATE_CONFIRMED' }; },
     // Explicit fake current-authority reader; never a Production capability.
     async revalidateLiveMemberAccess() { return !options.expired && options.tier !== 'pending'; },
     async readHandoff() {
@@ -672,7 +680,7 @@ test('stock automatic routing allows domestic Toss/Kiwoom but forces US Kiwoom',
   assert.equal(marketMapping('US_STOCK', kiwoom).exchange, 'kiwoom');
 });
 
-test('Bitget futures worker preserves administrator 4x-7x and blocks the same evidence for members', async () => {
+test('Bitget futures worker honors the 2-10x policy for administrator and member alike', async () => {
   for (const expectedLeverage of [4, 5, 6, 7] as const) {
   const nowMs = Date.now();
   const repository = new InMemoryTradingRepository();
@@ -775,8 +783,11 @@ test('Bitget futures worker preserves administrator 4x-7x and blocks the same ev
     },
   });
   const memberResult = await withFetchMock(() => memberWorker.runOnce(new Date(nowMs)));
-  assert.equal(memberResult.createdPlans, 0);
-  assert.equal((await memberRepository.listPlans(USER)).length, 0);
+  // 2026-12-10 정책: 회원 상한도 10배이므로 같은 증거로 회원도 1건 진입한다(관리자 전용 아님).
+  assert.equal(memberResult.createdPlans, 1);
+  const memberPlans = await memberRepository.listPlans(USER);
+  assert.equal(memberPlans.length, 1);
+  assert.equal(memberPlans[0]?.leverage, expectedLeverage);
   }
 });
 
@@ -2216,7 +2227,7 @@ test('an old empty READY Paper handoff cannot certify current live warmup or aut
   const repository = new InMemoryTradingRepository();
   await repository.savePolicy(USER, policy());
   const base = source(repository, nowMs, { tier: 'admin' });
-  const stale = { ...handoff(nowMs - 31 * 60_000), entries: [], entryCount: 0 };
+  const stale = { ...handoff(nowMs - 76 * 60_000), entries: [], entryCount: 0 };
   const result = await new MemberAutoTradingBackgroundWorker({
     ...base,
     async readHandoff() { return stale as never; },
@@ -2310,14 +2321,26 @@ test('live warmup rechecks current provider exposure, open orders, and Bitget on
   });
   const bitgetPlan = { symbol: 'BTCUSDT', side: 'long', exchange: 'bitget', leverage: 7 } as TradingPlan;
   assert.equal(liveProviderSnapshotReadyForAutomaticWarmup(snapshot('toss'), []), true);
+  // 다른 종목의 수동 미체결 주문 하나로 계좌 전체 워밍업을 막지는 않는다.
+  // (그 종목 신규 진입은 assertAutomaticLiveTargetIsolation 이 막는다)
   assert.equal(liveProviderSnapshotReadyForAutomaticWarmup(snapshot('toss', {
     openOrders: [{ id: 'manual-open', market: 'KR', symbol: '005930', side: 'buy', price: 1, quantity: 1, remainingQuantity: 1, status: 'OPEN' }],
+  }), []), true);
+  // 종목/잔량을 식별할 수 없는 미체결 주문은 계속 fail-closed.
+  assert.equal(liveProviderSnapshotReadyForAutomaticWarmup(snapshot('toss', {
+    openOrders: [{ id: 'unknown-open', market: 'KR', symbol: null, side: 'buy', price: 1, quantity: 1, remainingQuantity: 1, status: 'OPEN' }],
   }), []), false);
   assert.equal(liveProviderSnapshotReadyForAutomaticWarmup(snapshot('toss', {
     positions: [{ market: 'KR', symbol: '005930', quantity: 1, availableQuantity: 1, averageEntryPrice: 1, currentPrice: 1, marketValue: 1, unrealizedPnl: 0, unrealizedPnlPercent: 0, leverage: null, liquidationPrice: null, marginMode: null, side: null }],
   }), []), true);
+  // 헷지모드도 정상 운용 모드다(롱·숏 동시 보유). 방향이 있는 포지션은 통과하고,
+  // 방향 없는 포지션/알 수 없는 모드는 계속 막는다.
   assert.equal(liveProviderSnapshotReadyForAutomaticWarmup(snapshot('bitget', {
     positionMode: 'hedge_mode',
+  }), []), true);
+  assert.equal(liveProviderSnapshotReadyForAutomaticWarmup(snapshot('bitget', {
+    positionMode: 'hedge_mode',
+    positions: [{ market: 'USDT', symbol: 'BTCUSDT', quantity: 1, availableQuantity: 1, averageEntryPrice: 1, currentPrice: 1, marketValue: 1, unrealizedPnl: 0, unrealizedPnlPercent: 0, leverage: 7, liquidationPrice: null, marginMode: 'isolated', side: null }],
   }), []), false);
   assert.equal(liveProviderSnapshotReadyForAutomaticWarmup(snapshot('bitget', {
     positions: [{ market: 'USDT', symbol: 'BTCUSDT', quantity: 1, availableQuantity: 1, averageEntryPrice: 1, currentPrice: 1, marketValue: 1, unrealizedPnl: 0, unrealizedPnlPercent: 0, leverage: 7, liquidationPrice: null, marginMode: 'isolated', side: 'long' }],
@@ -2939,6 +2962,35 @@ test('legacy Paper isolation is explicit, immutable, Paper-only and audit-preser
   }], now).safeToIsolate, false);
 });
 
+test('QA canary Paper residue cannot block a new epoch but is still not settlement history', () => {
+  const now = Date.parse('2026-12-09T10:00:00.000Z');
+  const old = new Date(now - 30 * 24 * 60 * 60_000).toISOString();
+  const canary = { id: 'canary', userId: USER, accountMode: 'paper', executionMode: 'automatic',
+    reduceOnly: false, strategyId: 'TRADING_CORE_QA_CANARY', createdAt: old } as TradingPlan;
+  const isolated = automaticPaperLegacyEpochIsolationReadiness([], [canary], [], now);
+  assert.equal(isolated.safeToIsolate, true, JSON.stringify(isolated.blockers));
+  assert.equal(isolated.qaCanaryPlanCount, 1);
+  assert.equal(isolated.legacyPlanCount, 0);
+  assert.equal(isolated.legacyOrderCount, 0);
+  assert.equal(isolated.realOrderSubmitted, false);
+  // 카나리 체결 주문도 정산 이력으로 새어 들어가지 않고 별도 개수로만 남는다.
+  const withOrder = automaticPaperLegacyEpochIsolationReadiness([{
+    id: 'canary-fill', userId: USER, planId: 'canary', state: 'FILLED',
+    filledQuantity: 1, feeAmount: 0, createdAt: old,
+  } as import('./trade-automation.types').TradingOrder], [canary], [], now);
+  assert.equal(withOrder.safeToIsolate, true, JSON.stringify(withOrder.blockers));
+  assert.equal(withOrder.qaCanaryOrderCount, 1);
+  assert.equal(withOrder.legacyOrderCount, 0);
+  // 주문이 한 번도 만들어지지 않은 일반 계획은 보존하되 정산 이력으로 세지 않는다.
+  const orphan = automaticPaperLegacyEpochIsolationReadiness([], [{
+    ...canary, id: 'orphan', strategyId: 'yt_ai_momentum_decay_capture',
+  }], [], now);
+  assert.equal(orphan.safeToIsolate, true, JSON.stringify(orphan.blockers));
+  assert.equal(orphan.unpairedPlanCount, 1);
+  assert.equal(automaticPaperLegacyEpochIsolationReadiness([], [], [], now).safeToIsolate, true);
+
+});
+
 test('new wallet calculates only scoped Paper risk, still blocking new invalid fills', () => {
   const now = Date.parse('2026-10-09T09:00:00.000Z');
   const old = new Date(now - 2 * 60 * 60_000).toISOString();
@@ -3353,4 +3405,218 @@ test('작동 ON places the automatic Paper order with no per-order approval; 정
   const stoppedRun = await withFetchMock(() => stoppedWorker.runOnce(new Date(nowMs + 60_000)));
   assert.equal(stoppedRun.createdPlans, 0);
   assert.equal((await repository.listOrders(USER)).length, 1);
+});
+
+
+function backgroundRunResult(overrides: Partial<MemberAutoTradingBackgroundRunResult> = {}): MemberAutoTradingBackgroundRunResult {
+  return {
+    nativeProtectionErrorCode: null,
+    handoffStatus: 'READY',
+    handoffErrorCode: null,
+    handoffReady: true,
+    newEntriesFailClosed: false,
+    liveEntriesArmed: true,
+    liveEntryWarmupComplete: true,
+    liveEntriesSuppressedByWarmupOrArm: 0,
+    liveEntriesSuppressedByTelegram: 0,
+    liveExitsSuppressedByWarmupOrArm: 0,
+    liveExitsSuppressedByPolicy: 0,
+    runtimeRefreshes: 0,
+    executionSyncBlocks: 0,
+    overlapSkipped: false,
+    liveOrderEligibleMembers: 0,
+    livePolicyReadyMembers: 0,
+    liveAllFourPolicyReadyMembers: 0,
+    liveScopedPolicyReadyMembers: 0,
+    liveReadinessCycleComplete: true,
+    liveCycleOrderEligible: false,
+    liveCyclePolicyReady: false,
+    liveCycleAllFourPolicyReady: false,
+    liveCycleScopedPolicyReady: false,
+    liveMarketScope: ['CRYPTO_SPOT'],
+    liveEntriesOutsideMarketScope: 0,
+    globalEmergencyStopActive: false,
+    members: 0,
+    entries: 0,
+    evaluated: 0,
+    skipped: 0,
+    blocked: 0,
+    createdPlans: 0,
+    filledOrders: 0,
+    positionLifecycles: 0,
+    lifecycleIdempotent: 0,
+    duplicates: 0,
+    failures: 0,
+    livePlans: 0,
+    liveOrders: 0,
+    paperExitOrders: 0,
+    liveExitOrders: 0,
+    liveTrackedPositions: 0,
+    exitBlocked: 0,
+    exitIsolatedEntries: 0,
+    privateTradingRequests: 0,
+    executionEventsInserted: 0,
+    notificationDeliveriesQueued: 0,
+    executionSyncMissingReferences: 0,
+    executionSyncFailures: 0,
+    liveEntryArmPresent: false,
+    ...overrides,
+  };
+}
+
+test('E2E-AUTOMATION-WORKER-STATE: heartbeat vs clean tick vs real work are tracked separately', () => {
+  const seed = readMemberAutoTradingBackgroundRuntimeHealth();
+  const t1 = '2026-12-02T10:00:00.000Z';
+  const t2 = '2026-12-02T10:05:00.000Z';
+  const t3 = '2026-12-02T10:10:00.000Z';
+  const clean = buildMemberAutoTradingBackgroundRuntimeHealth(
+    seed, backgroundRunResult({ evaluated: 3, filledOrders: 1 }), t1, false);
+  assert.equal(clean.enabled, true);
+  assert.equal(clean.lastTickAt, t1);
+  assert.equal(clean.lastSuccessfulTickAt, t1);
+  assert.equal(clean.lastActivityAt, t1);
+  assert.equal(clean.lastActivity.evaluated, 3);
+  assert.equal(clean.lastActivity.filledOrders, 1);
+  assert.equal(clean.tickOk, true);
+
+  // 깨끗하지만 실제 작업이 없는 틱: 성공 시각은 갱신, 진행 시각은 갱신하지 않는다.
+  const idle = buildMemberAutoTradingBackgroundRuntimeHealth(clean, backgroundRunResult(), t2, false);
+  assert.equal(idle.lastTickAt, t2);
+  assert.equal(idle.lastSuccessfulTickAt, t2);
+  assert.equal(idle.lastActivityAt, t1, '조용한 틱을 작업 진행으로 위장하지 않는다');
+  assert.equal(idle.lastActivity.evaluated, 3);
+
+  // 실패 틱: 하트비트는 남지만 성공/진행 시각은 그대로다.
+  const failed = buildMemberAutoTradingBackgroundRuntimeHealth(idle, backgroundRunResult({
+    failures: 1, handoffStatus: 'BLOCKED_DATA', handoffReady: false,
+    handoffErrorCode: 'BACKGROUND_PAPER_HANDOFF_STALE',
+  }), t3, false);
+  assert.equal(failed.tickOk, false);
+  assert.equal(failed.lastTickAt, t3);
+  assert.equal(failed.lastSuccessfulTickAt, t2);
+  assert.equal(failed.lastActivityAt, t1);
+  assert.equal(failed.errorCode, 'BACKGROUND_PAPER_HANDOFF_STALE');
+  assert.equal(failed.handoffReady, false);
+
+  // 실행 동기화 실패도 성공 틱으로 보지 않는다.
+  const syncFailed = buildMemberAutoTradingBackgroundRuntimeHealth(clean, backgroundRunResult({
+    executionSyncFailures: 2,
+  }), t3, false);
+  assert.equal(syncFailed.tickOk, false);
+  assert.equal(syncFailed.lastSuccessfulTickAt, t1);
+  assert.equal(syncFailed.errorCode, 'BACKGROUND_EXECUTION_PROJECTION_UNAVAILABLE');
+});
+
+test('E2E-AUTOMATION-WORKER-STATE: invalid health timestamp fails closed', () => {
+  const seed = readMemberAutoTradingBackgroundRuntimeHealth();
+  assert.throws(
+    () => buildMemberAutoTradingBackgroundRuntimeHealth(seed, backgroundRunResult(), 'not-a-date', false),
+    /TIMESTAMP/,
+  );
+});
+
+test('손절 1건은 그 종목만 정리하고 다른 종목 미체결·신규 진입은 계속된다 (계좌 마비 금지)', async () => {
+  const nowMs = Date.now();
+  const repository = new InMemoryTradingRepository();
+  await repository.savePolicy(USER, policy());
+  const base = handoff(nowMs) as any;
+  const entryA = base.entries[0];
+  const clone = (source: any, symbol: string, suffix: string) => {
+    const copy = JSON.parse(JSON.stringify(source));
+    copy.handoffId = 'paper-auto-handoff:sha256:' + suffix.repeat(64);
+    copy.signalId = 'signal-worker-' + suffix;
+    copy.identity.signalId = 'signal-worker-' + suffix;
+    copy.identity.candidateId = 'paper-candidate-v1:' + suffix.repeat(64);
+    copy.identity.symbol = symbol;
+    copy.signal.signalId = 'signal-worker-' + suffix;
+    copy.signal.symbol = symbol;
+    copy.signal.strategyIdentity.candidateId = 'paper-candidate-v1:' + suffix.repeat(64);
+    return copy;
+  };
+  const entryB = clone(entryA, 'ETH', 'c');
+  const twoLane = (at: number, btcMark: number, extra: any[] = []) => {
+    // 지갑 개설 시각은 첫 틱에 고정한다(운영에서도 지갑은 한 번 열리면 유지된다).
+    // 틱마다 새 지갑 시각을 주면 이전 틱의 자동 주문이 지갑 epoch 밖으로 밀려
+    // 포지션 추적 자체가 사라지고, 손절 평가가 실행되지 않는다.
+    const s: any = source(repository, at, { walletCreatedAtMs: nowMs });
+    // 실제 핸드오프는 틱마다 새로 읽은 공개 시세 증거(asOfMs)를 담는다.
+    // 고정된 과거 증거를 재사용하면 신규 진입이 'MARKET_DATA_DELAYED' 로
+    // 막히는데, 이는 손절 격리 로직과 무관한 픽스처 문제다.
+    const refreshed = (entry: any) => {
+      const copy = JSON.parse(JSON.stringify(entry));
+      copy.evaluatedAtMs = at;
+      copy.execution.dataEvidence.asOfMs = at - 1_000;
+      return copy;
+    };
+    s.readHandoff = async () => ({
+      ...base,
+      evaluatedAtMs: at,
+      entryCount: 2 + extra.length,
+      entries: [refreshed(entryA), refreshed(entryB), ...extra.map(refreshed)],
+    });
+    s.readMarketMark = async (_market: string, symbol: string) => ({
+      market: 'CRYPTO_SPOT', symbol,
+      price: String(symbol).toUpperCase().includes('ETH') ? 100_050 : btcMark,
+      observedAt: new Date(at).toISOString(), source: 'test-public-mark',
+    });
+    return s;
+  };
+
+  const first = await withFetchMock(() => new MemberAutoTradingBackgroundWorker(twoLane(nowMs, 100_050)).runOnce(new Date(nowMs)));
+  assert.ok(first.filledOrders >= 1, '자동 진입이 체결된다');
+  const beforeStop = (await repository.listPlans(USER)).filter((plan) => plan.symbol === 'ETH');
+  assert.ok(beforeStop.length >= 1, '종목 B(ETH) 자동 진입 계획이 있다');
+
+  // 종목 A(BTC)가 손절가(95,000) 아래로 밀린 틱 + 같은 틱에 종목 B 신규 신호 1건
+  const entryC = clone(entryB, 'ETH', 'a');
+  const stopTick = await withFetchMock(() => new MemberAutoTradingBackgroundWorker(twoLane(nowMs + 5_000, 90_000, [entryC])).runOnce(new Date(nowMs + 5_000)));
+  assert.equal(stopTick.paperExitOrders, 1, '손절난 종목 A만 청산된다');
+  assert.equal(stopTick.exitBlocked, 0, '손절 1건이 엔진을 멈추지 않는다');
+  assert.ok(stopTick.filledOrders >= 1, '다른 종목의 신규 진입은 계속 진행된다');
+  const orders = await repository.listOrders(USER);
+  assert.equal(orders.filter((order) => order.state === 'CANCELED').length, 0, '다른 종목의 미체결 주문은 취소되지 않는다');
+  const plans = (await repository.listPlans(USER)).filter((plan) => plan.symbol === 'ETH');
+  assert.ok(plans.length >= 2, '종목 B 계획은 그대로 남고 신규 계획도 추가된다');
+});
+
+test('일시정지/재시작은 DB 정책 플래그로 남고 워커가 즉시 따른다', async () => {
+  const nowMs = Date.now();
+  const repository = new InMemoryTradingRepository();
+  await repository.savePolicy(USER, normalizeTradingPolicy({ ...policy(), mode: 'approval', automaticEnabled: false }));
+  const paperLanes = () => false;
+  const started = await startAutoRun(repository, USER, { isLive: paperLanes, liveConfirmed: false });
+  assert.equal(started.ok, true);
+  const running = await repository.getPolicy(USER);
+  const run = await withFetchMock(() => new MemberAutoTradingBackgroundWorker(
+    source(repository, nowMs, { policyOverride: running })).runOnce(new Date(nowMs)));
+  assert.equal(run.createdPlans, 1, '자동 시작 후 신규 진입 1건');
+
+  await stopAutoRun(repository, USER, { isLive: paperLanes });
+  const paused = await repository.getPolicy(USER);
+  assert.equal(paused.automaticEnabled, false, '정지 상태가 DB 정책에 저장된다');
+  const pausedRun = await withFetchMock(() => new MemberAutoTradingBackgroundWorker(
+    source(repository, nowMs + 60_000, { policyOverride: paused })).runOnce(new Date(nowMs + 60_000)));
+  assert.equal(pausedRun.createdPlans, 0, '정지 중에는 신규 진입 0건');
+
+  const resumed = await startAutoRun(repository, USER, { isLive: paperLanes, liveConfirmed: false });
+  assert.equal(resumed.ok, true);
+  const resumedPolicy = await repository.getPolicy(USER);
+  assert.equal(resumedPolicy.automaticEnabled, true, '다시 자동을 누르면 DB 플래그가 켜진다');
+});
+
+test('예산을 넘긴 hung tick 은 in-flight 잠금을 풀어 워커가 영구 정지하지 않는다', async () => {
+  const state: { release: null | (() => void) } = { release: null };
+  const worker = new MemberAutoTradingBackgroundWorker({
+    readHandoff() {
+      return new Promise<never>((resolve) => { state.release = () => resolve(null as never); });
+    },
+  } as never);
+  const hung = worker.runOnce(new Date());
+  // 본문이 끝나지 않으면 다음 tick 은 겹침으로 건너뛴다(기존 동작).
+  assert.equal((await worker.runOnce(new Date())).overlapSkipped, true);
+  // 예산 초과 워치독이 잠금을 풀면 다음 tick 이 다시 본문을 실행한다.
+  assert.equal(worker.forceAbortHungTick(), true);
+  assert.equal(worker.forceAbortHungTick(), false);
+  state.release?.();
+  await hung.catch(() => {});
 });

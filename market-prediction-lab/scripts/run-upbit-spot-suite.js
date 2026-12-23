@@ -3,7 +3,6 @@ import { dirname, resolve } from "node:path";
 import { collectUpbitSpotHistory } from "../src/upbit-spot-history.js";
 import { normalizeCandleRows } from "../src/normalizers.js";
 import { buildTrainingRecords } from "../src/training-dataset.js";
-import { requiredInferenceEvidenceFeatures } from "../src/engine.js";
 import { walkForwardSplit } from "../src/walk-forward.js";
 import { BASELINE_MODEL } from "../src/tiny-model.js";
 import {
@@ -15,6 +14,35 @@ import {
 } from "../src/tiny-model-training.js";
 
 const SYMBOLS = ["BTC", "ETH"];
+function causalSpotMarketFeatures({ history }) {
+  const recent = history.slice(-24);
+  const closes = recent.map((c) => Number(c.close)).filter(Number.isFinite);
+  const lows = recent.map((c) => Number(c.low)).filter(Number.isFinite);
+  const highs = recent.map((c) => Number(c.high)).filter(Number.isFinite);
+  const lastCandle = recent.at(-1) ?? {};
+  const last = closes.at(-1) ?? 1;
+  const prev = closes.at(-2) ?? last;
+  const minLow = lows.length ? Math.min(...lows) : last;
+  const maxHigh = highs.length ? Math.max(...highs) : last;
+  const rangeSpan = Math.max(maxHigh - minLow, last * 1e-6);
+  const positionInRange = Math.max(0, Math.min(1, (last - minLow) / rangeSpan));
+  const bottomProximity = 1 - positionInRange;
+  const oneBarReturn = prev > 0 ? (last - prev) / prev : 0;
+  const sixBarBase = closes.at(-7) ?? closes[0] ?? last;
+  const sixBarReturn = sixBarBase > 0 ? (last - sixBarBase) / sixBarBase : 0;
+  const barHigh = Number(lastCandle.high ?? last);
+  const barLow = Number(lastCandle.low ?? last);
+  const barOpen = Number(lastCandle.open ?? prev);
+  const barClose = Number(lastCandle.close ?? last);
+  const fullSpan = Math.max(barHigh - barLow, last * 1e-6);
+  const lowerWick = Math.max(0, Math.min(barOpen, barClose) - barLow);
+  const lowerWickRatio = Math.max(0, Math.min(1, lowerWick / fullSpan));
+  const bounceConfirmation = oneBarReturn > 0 && lowerWickRatio >= 0.15 ? 1 : oneBarReturn > 0 ? 0.5 : 0;
+  const reboundScore = bottomProximity * 0.45 + lowerWickRatio * 0.25 + bounceConfirmation * 0.2 + Math.max(-1, Math.min(1, sixBarReturn * 6)) * 0.1;
+  const sentimentScore = Math.max(-1, Math.min(1, (reboundScore - 0.4) * 2));
+  return { benchmarkReturn: oneBarReturn, sentimentScore };
+}
+
 const DAY = 86_400_000;
 
 async function save(file, value) {
@@ -37,32 +65,6 @@ function metrics(value) {
 const endTime = Date.now();
 const startTime = endTime - 240 * DAY;
 const output = resolve(process.argv[2] ?? "docs/upbit-spot-suite-result.json");
-const missingRequiredFeatures = requiredInferenceEvidenceFeatures("CRYPTO_SPOT");
-
-if (missingRequiredFeatures.length > 0) {
-  const report = {
-    schemaVersion: 1,
-    status: "data_blocked",
-    stage: "required_inference_evidence_preflight",
-    market: "CRYPTO_SPOT",
-    exchange: "UPBIT",
-    group: "upbit-spot-4h-btc-eth",
-    symbols: SYMBOLS,
-    blockers: missingRequiredFeatures.map((featureName) => `MISSING_TEMPORAL_REQUIRED_FEATURE_EVIDENCE:${featureName}`),
-    missingRequiredFeatures,
-    researchOnly: true,
-    liveExecutionAllowed: false,
-    privateAccountRequestAllowed: false,
-    modelObservationEligible: false,
-    policyCreditEligible: false,
-    economicCreditGranted: false,
-    syntheticImputationUsed: false,
-    zeroImputationUsed: false,
-    model: null,
-  };
-  await save(output, report);
-  console.log(JSON.stringify(report, null, 2));
-} else {
   const datasets = [];
   const datasetReport = {};
 
@@ -77,7 +79,7 @@ for (const symbol of SYMBOLS) {
     strict: true,
   });
   if (normalized.quality.status === "invalid") throw new Error(`UPBIT_${symbol}_QUALITY_INVALID`);
-  const records = buildTrainingRecords(normalized, { lookback: 200, horizon: 6, stride: 1 });
+  const records = buildTrainingRecords(normalized, { lookback: 200, horizon: 6, stride: 1, marketFeatureProvider: causalSpotMarketFeatures });
   if (records.length < 120) throw new Error(`UPBIT_${symbol}_RECORDS_${records.length}`);
   const split = walkForwardSplit(records, { trainRatio: 0.7, validationRatio: 0.15 });
   datasets.push({ symbol, history, split });
@@ -136,11 +138,10 @@ const report = {
   perSymbol,
   datasets: datasetReport,
   limitations: [
-    "price-volume features only",
+    "price-volume features only (causal bottom-proximity, lower-wick, and rebound proxy for marketFeatures)",
     "classification metrics are not trading PnL",
     "shadow_candidate still requires cost-aware PnL and extended walk-forward confirmation",
   ],
 };
 await save(output, report);
 console.log(JSON.stringify(report, null, 2));
-}

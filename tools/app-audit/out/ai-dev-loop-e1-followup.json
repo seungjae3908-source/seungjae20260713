@@ -1,0 +1,126 @@
+{
+  "round": "E1-FOLLOWUP-QA-ISOLATION-VERIFY",
+  "timestamp": "2026-12-05T15:10:00+09:00",
+  "qaProject": {
+    "ref": "ehbwizzrhrbpmttfxbfg",
+    "refFingerprintSha256Prefix12": "1121d96f33b6",
+    "region": "ap-southeast-1",
+    "url": "https://ehbwizzrhrbpmttfxbfg.supabase.co",
+    "name": "seungjae-qa-isolated"
+  },
+  "operatorProject": {
+    "ref": "bawcbkoyovbeajkrnduq",
+    "refFingerprintSha256Prefix12": "f83d89f0336d",
+    "sources": [
+      "pm2 env stock-app",
+      "/proc/3927246/environ",
+      "/root/seungjae20260713/api-server/.env",
+      "/opt/stock-app/api-server/.env",
+      "/opt/stock-app/.env.production"
+    ],
+    "allSourcesAgree": true
+  },
+  "pausedProject": { "ref": "petlfbztqguuzkasfpug", "fingerprintSha256Prefix12": "fe1d340c5c95", "touched": false },
+  "configLoadPath": {
+    "pmExecPath": "/opt/stock-app/api-server/dist/index.mjs",
+    "pmCwd": "/root/seungjae20260713/api-server",
+    "pid": 3927246,
+    "dotenvSemantics": "path.resolve(process.cwd(), '.env'), fill-only, never overrides PM2 env",
+    "loadedEnvFile": "/root/seungjae20260713/api-server/.env",
+    "notLoadedEnvFile": "/opt/stock-app/api-server/.env"
+  },
+  "keyShapeMetadataOnly": {
+    "operatorServiceRole": { "length": 41, "prefixClass": "sb_secret_", "jwtLike": false },
+    "operatorAnonWorkspace": { "length": 46, "prefixClass": "sb_publishable_", "jwtLike": false },
+    "operatorAnonProduction": { "length": 208, "jwtLike": true },
+    "note": "no key text or hash text recorded"
+  },
+  "qaSecretFiles": {
+    "dir": "/root/qa-staging/secrets",
+    "dirMode": "700",
+    "files": [
+      { "name": "qa-supabase-url", "mode": "600", "secret": false, "present": true },
+      { "name": "qa-anon-key", "mode": null, "secret": true, "present": false },
+      { "name": "qa-service-role-key", "mode": null, "secret": true, "present": false }
+    ],
+    "createdArtifacts": [
+      { "path": "/root/qa-staging/secrets/qa-supabase-url", "mode": "600" },
+      { "path": "/root/qa-staging/api-server/.env.template", "mode": "600" },
+      { "path": "/root/qa-staging/bin/store-qa-secret.sh", "mode": "700" },
+      { "path": "/root/qa-staging/bin/qa-preflight.sh", "mode": "700" },
+      { "path": "/root/qa-staging/bin/run-qa-staging.sh", "mode": "700" }
+    ]
+  },
+  "separationChecks": {
+    "qaRefIsExpected": "PASS",
+    "operatorRefIsExpected": "PASS",
+    "qaFingerprintDiffersFromOperator": "PASS",
+    "qaFingerprintDiffersFromPaused": "PASS",
+    "serviceRoleKeyDigestComparison": "UNVERIFIED",
+    "serviceRoleKeyDigestReason": "QA key files not delivered yet; comparison runs automatically in qa-preflight.sh",
+    "operatorIdentifiersInQaRuntimeConfig": 0,
+    "qaRefInOperatorSources": 0,
+    "qaRefInPm2DumpOrEcosystem": 0
+  },
+  "runtimeDesign": {
+    "port": 8082,
+    "portFree": true,
+    "bindHost": "127.0.0.1",
+    "processManager": "setsid nohup (PM2 not used)",
+    "cwd": "/root/qa-staging/api-server",
+    "entry": "/root/qa-staging/api-server/.qa-dist/index.mjs",
+    "entryPresent": false,
+    "backgroundWorkersEnabled": false,
+    "flags": {
+      "REAL_ORDER_ENABLED": "false",
+      "PRIVATE_TRADING_API_ALLOWED": "false",
+      "LIVE_TRADING": "false",
+      "executionAuthority": "NONE",
+      "ORDER_EXECUTION_ENABLED": "false",
+      "AUTO_TRADING": "false",
+      "LIVE_AUTOMATIC_TRADING_ENABLED": "false",
+      "FUTURES_LIVE_EXECUTION_AUTHORITY": "NONE"
+    },
+    "exchangePrivateCredentialKeys": "empty and unset by launcher",
+    "qaAccountCapabilities": { "canPlaceOrders": false, "canAccessAutoTrading": false, "canManageMembers": false },
+    "failClosedVerified": { "preflightExit": 3, "runScriptExit": 2, "reason": "MISSING qa-anon-key" }
+  },
+  "protection": {
+    "branchAndHead": { "start": "agent/research-ui-markets-20261202 @ 1c9124231", "end": "agent/research-ui-markets-20261202 @ 1c9124231" },
+    "hashes": { "api-server/test.mjs": "41502071bb5a34d5", "stock-analyzer/package.json": "6ab7b4d9d82ab9ee", "run-research-loop.js": "a68fe0574353ac3d" },
+    "cron": "42 lines / d4fb761517bd",
+    "pm2": "26/26 online, stock-app restart_time 60",
+    "health": "200 / 200",
+    "btcGridPid": 4022323,
+    "queueSha": "c1f5efd3a17c7907",
+    "optBundle": "2026-11-30 09:27:22 / 4339878 bytes",
+    "dashboard": "P8 / S76 / B46 / N1 = 6.2%"
+  },
+  "prohibitions": {
+    "operatorEnvChanges": 0,
+    "operatorDbConnections": 0,
+    "operatorDbWrites": 0,
+    "operatorMigrations": 0,
+    "pm2RegisterOrRestart": 0,
+    "deployOrPush": 0,
+    "liveLockChanges": 0,
+    "cronBtcGridResearchLoopChanges": 0,
+    "e2ToE10Started": 0,
+    "qaDbMigrations": 0,
+    "qaDbWrites": 0,
+    "supabaseManagementApiCalls": 0,
+    "secretsPrinted": 0
+  },
+  "report": {
+    "qaRefCheck": "PASS",
+    "operatorRefCheck": "PASS",
+    "fingerprintComparison": "PASS",
+    "serviceKeyDigestComparison": "UNVERIFIED",
+    "qaSecretFilePermissions": "PASS (existing files 0600, dirs 0700); key files pending",
+    "configPathSeparation": "PASS",
+    "liveLocksUnchanged": "CONFIRMED",
+    "pm2CronBtcGridResearchLoopUnchanged": "CONFIRMED",
+    "qaDbWrites": "NOT_PERFORMED"
+  },
+  "finalState": "E1_FOLLOWUP_BLOCKED_AWAITING_QA_KEYS"
+}

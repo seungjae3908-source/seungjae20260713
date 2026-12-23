@@ -219,6 +219,42 @@ export function createAccountReadonlyRouter(service: AccountReadonlyService): IR
     }
   });
 
+  // 저장된 키의 '존재 여부'만 알려준다(원문·일부문자 노출 없음). 화면은 이 값으로 마스킹 표시를 한다.
+  router.get('/credentials/:provider', requireReadonlyProviderCapability, async (req: AuthenticatedRequest, res) => {
+    res.setHeader('Cache-Control', 'no-store, max-age=0');
+    const { userId, accessToken } = authScope(req);
+    if (!userId || !accessToken) return res.status(401).json(deniedResponse('LOGIN_REQUIRED'));
+    const provider = String(req.params.provider ?? '').toLowerCase() as ReadonlyCredentialProvider;
+    if (!CREDENTIAL_PROVIDERS.has(provider)) {
+      return res.status(404).json(deniedResponse('READONLY_CREDENTIAL_PROVIDER_NOT_SUPPORTED'));
+    }
+    try {
+      const record = await credentialRepository(userId).get(userId, provider);
+      let stored: Record<string, unknown> = {};
+      if (record?.encryptedCredentials) {
+        try {
+          stored = decryptTradingCredentials(record.encryptedCredentials) as Record<string, unknown>;
+        } catch {
+          stored = {};
+        }
+      }
+      const fields: Record<string, string> = {};
+      for (const key of CREDENTIAL_FIELDS[provider].required) {
+        const value = String(stored[key] ?? '').trim();
+        if (value) fields[key] = '•'.repeat(10);
+      }
+      return res.json({
+        ok: true,
+        provider,
+        configured: Boolean(record?.configured),
+        purpose: 'read_only',
+        fields,
+      });
+    } catch {
+      return res.status(503).json(deniedResponse('ACCOUNT_READONLY_CREDENTIAL_STORAGE_UNAVAILABLE'));
+    }
+  });
+
   router.delete('/credentials/:provider', requireReadonlyProviderCapability, async (req: AuthenticatedRequest, res) => {
     res.setHeader('Cache-Control', 'no-store, max-age=0');
     const { userId, accessToken } = authScope(req);
@@ -257,16 +293,45 @@ export function createAccountReadonlyRouter(service: AccountReadonlyService): IR
 
     const controller = new AbortController();
     const cleanupDisconnectAbort = bindAccountReadonlyDisconnectAbort(req, res, controller);
+    // 공급자 한 곳(예: 비트겟)이 응답을 붙잡으면 요청이 39초까지 매달려 게이트웨이가 502로 끊었다.
+    // 계좌 읽기는 최신성만큼 지연에 민감하므로 짧은 상한을 둔다. 상한을 넘기면 빈 잔고를
+    // 지어내지 않고 '확인 불가(타임아웃)'로 정직하게 응답한다.
+    const timeoutMs = Math.max(500, Number(process.env.ACCOUNT_READONLY_TIMEOUT_MS ?? 5000) || 5000);
+    let timeoutHandle: NodeJS.Timeout | null = null;
+    const timedOut = new Promise<null>((resolve) => {
+      timeoutHandle = setTimeout(() => {
+        controller.abort(new Error('ACCOUNT_READONLY_TIMEOUT'));
+        resolve(null);
+      }, timeoutMs);
+    });
     try {
-      const snapshot = await service.read({ userId, accessToken }, provider, controller.signal);
+      const snapshot = await Promise.race([
+        service.read({ userId, accessToken }, provider, controller.signal),
+        timedOut,
+      ]);
+      if (timeoutHandle) clearTimeout(timeoutHandle);
+      if (snapshot === null) {
+        if (!res.writableEnded) {
+          return res.status(504).json({
+            ok: false,
+            provider,
+            errorCode: 'ACCOUNT_READONLY_TIMEOUT',
+            message: '계좌 응답이 지연되어 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.',
+            ...safetyCounters(),
+          });
+        }
+        return;
+      }
       const bitgetDiagnostic = service.bitgetDiagnosticFor(snapshot);
       if (bitgetDiagnostic) {
         res.setHeader('X-Account-Readonly-Bitget-Diagnostic', serializeBitgetReadonlyDiagnostic(bitgetDiagnostic));
       }
       if (!res.writableEnded) return res.json(snapshot);
     } finally {
+      if (timeoutHandle) clearTimeout(timeoutHandle);
       cleanupDisconnectAbort();
     }
   });
   return router;
-}
+}import { decryptTradingCredentials } from '../../services/trade-credential-vault.service';
+

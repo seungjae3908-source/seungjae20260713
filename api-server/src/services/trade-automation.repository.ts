@@ -469,6 +469,15 @@ function createScopedTradingRepository(
     });
   };
 
+  /**
+   * 정책(trade_automation_profiles) 전용 클라이언트. 서버 키가 있으면 그것을,
+   * 없으면 회원 토큰 클라이언트를 쓴다. 어느 쪽이든 조회/저장은 항상
+   * 인증된 회원의 user_id로만 수행된다(owned() 가드).
+   */
+  const policyClient = () => {
+    try { return secureClient(); } catch { return client; }
+  };
+
   const selectPlanByIdempotency = async (userId: string, key: string) => {
     owned(userId);
     const { data, error } = await client.from('trade_order_plans').select('payload')
@@ -505,7 +514,9 @@ function createScopedTradingRepository(
     },
     async getPolicy(userId) {
       owned(userId);
-      const { data, error } = await client.from('trade_automation_profiles').select('payload')
+      // 회원별 정책은 서버 키로 읽는다. 브라우저 토큰 테이블 권한은 관리자 전용으로
+      // 남아 있고(직접 테이블 접근 차단), 서버는 항상 요청 회원의 user_id로만 조회한다.
+      const { data, error } = await policyClient().from('trade_automation_profiles').select('payload')
         .eq('user_id', userId).maybeSingle();
       if (error) throw databaseError();
       return normalizeTradingPolicy(
@@ -515,7 +526,8 @@ function createScopedTradingRepository(
     },
     async savePolicy(userId, policy) {
       owned(userId);
-      const { error } = await client.from('trade_automation_profiles').upsert({
+      // 저장도 같은 이유로 서버 키를 쓴다(회원 본인 행만, user_id 강제).
+      const { error } = await policyClient().from('trade_automation_profiles').upsert({
         user_id: userId, payload: policy, updated_at: new Date().toISOString(),
       }, { onConflict: 'user_id' });
       if (error) throw databaseError();
@@ -523,7 +535,8 @@ function createScopedTradingRepository(
     },
     async getRunControl(userId) {
       owned(userId);
-      const { data, error } = await client.from('trade_automation_run_controls')
+      // 쓰기(saveRunControl)와 같은 저장 경로로 읽는다(관리자 전용 RLS 우회 금지, 본인 행만).
+      const { data, error } = await policyClient().from('trade_automation_run_controls')
         .select('live_confirmed_markets,last_action,last_reason,changed_at')
         .eq('user_id', userId).maybeSingle();
       if (error) throw new Error('AUTO_RUN_STORAGE_UNAVAILABLE');

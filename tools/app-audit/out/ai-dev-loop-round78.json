@@ -1,0 +1,240 @@
+{
+  "round": 78,
+  "title": "R1~R8 잔여 위험 실제 실행 환경 기준 재확인 및 처리 계획 수립 (읽기 전용)",
+  "mode": "READ_ONLY_AUDIT_AND_PLAN",
+  "startedAt": "2026-12-05T13:08:00+09:00",
+  "protection": {
+    "before": {
+      "branch": "agent/research-ui-markets-20261202",
+      "head": "1c9124231",
+      "protectedManifest": "39/40 (diff=market-prediction-lab/scripts/run-research-loop.js)",
+      "runResearchLoopSha256Prefix": "a68fe0574353ac3d",
+      "apiServerTestMjsSha256Prefix": "41502071bb5a34d5",
+      "stockAnalyzerPackageJsonSha256Prefix": "6ab7b4d9d82ab9ee",
+      "cronLines": 42,
+      "cronSha1Prefix": "d4fb761517bd",
+      "pm2": "26/26 online",
+      "healthz": 200,
+      "apiHealth": 200,
+      "btcGridPid": 4022323,
+      "queue": { "total": 82, "open": 11, "done": 63, "blocked": 8, "sha256Prefix": "c1f5efd3a17c" },
+      "dashboard": { "P": 8, "S": 76, "B": 46, "N": 1, "percent": 6.2 }
+    },
+    "after": "IDENTICAL (all items re-measured, zero drift)",
+    "mismatches": 0
+  },
+  "r1r2RuntimeMeasurements": {
+    "pm2Process": {
+      "name": "stock-app",
+      "pmExecPath": "/opt/stock-app/api-server/dist/index.mjs",
+      "pmCwd": "/root/seungjae20260713/api-server",
+      "procCwdSymlink": "/root/seungjae20260713/api-server",
+      "pid": 3927246,
+      "restartTime": 60,
+      "envKeyCount": 151
+    },
+    "safetyEnvFromProc": {
+      "executionAuthority": "absent",
+      "LIVE_TRADING": "false",
+      "ORDER_EXECUTION_ENABLED": "true",
+      "LIVE_TRADING_ACTIVATION_APPROVED": "false",
+      "SPOT_LIVE_LIMITED_ACTIVATION_APPROVED": "absent",
+      "REAL_ORDER_ENABLED": "true",
+      "PRIVATE_TRADING_API_ALLOWED": "true",
+      "UPBIT_LIVE_ORDER_ENABLED": "absent",
+      "BITGET_LIVE_ORDER_ENABLED": "absent",
+      "SPOT_LIVE_CAPABILITY_ALLOWLIST": "absent",
+      "SPOT_LIVE_MARKET_ALLOWLIST": "absent",
+      "FUTURES_LIVE_EXECUTION_AUTHORITY": "NONE",
+      "FUTURES_LIVE_LIMITED_ACTIVATION_APPROVED": "false",
+      "FUTURES_LIVE_MARKET_ALLOWLIST": "CRYPTO_FUTURES",
+      "FUTURES_LIVE_MARGIN_MODE": "isolated",
+      "AUTO_TRADING": "false",
+      "LIVE_AUTOMATIC_TRADING_ENABLED": "false",
+      "MEMBER_AUTO_TRADING_LIVE_BACKGROUND_ENABLED": "false",
+      "MEMBER_AUTO_TRADING_PAPER_ONLY_ENABLED": "false",
+      "LIVE_EXECUTION_ENABLED": "false",
+      "LIVE_TRADING_ENABLED": "false",
+      "MANUAL_LIVE_SERVER_GATE": "false",
+      "AUTOMATIC_LIVE_SERVER_GATE": "false",
+      "ALLOW_LIVE_EXECUTION": "false",
+      "ALLOW_MANUAL_LIVE_TRADING": "false",
+      "ALLOW_AUTOMATIC_LIVE_TRADING": "false",
+      "LIVE_TELEGRAM_ACTIVATION_APPROVED": "false",
+      "TOSS_LIVE_READ_ENABLED": "true",
+      "DEPLOY_SHA": "<40-hex, value not printed>",
+      "DOTENV_CONFIG_PATH": "absent"
+    },
+    "pm2Matrix": {
+      "processesTotal": 26,
+      "processesWithRealOrderEnabled": 1,
+      "processesWithExecutionAuthority": 0,
+      "armedProcess": "stock-app only",
+      "allCwd": "/root/seungjae20260713/* or /root"
+    },
+    "dotenvResolution": {
+      "bundleImport": "/opt/stock-app/api-server/dist/index.mjs:7780 -> import \"dotenv/config\"",
+      "workspaceDistDotenvCount": 0,
+      "modulePath": "/opt/stock-app/api-server/node_modules/dotenv",
+      "moduleVersion": "16.4.5-local-shim",
+      "moduleKind": "local shim (not npm package)",
+      "configPathLogic": "options.path ?? path.resolve(options.cwd ?? process.cwd(), '.env')",
+      "overrideSemantics": "fill-only: only when process.env[key] === undefined",
+      "readsEnvProduction": false,
+      "usesNodeEnvBranch": false,
+      "usesDotenvConfigPath": false,
+      "effectiveLoad": "<cwd>/.env = /root/seungjae20260713/api-server/.env (fills missing keys only)",
+      "optEnvLoadedByRunningProcess": false
+    },
+    "workspaceEnv": {
+      "path": "/root/seungjae20260713/api-server/.env",
+      "keyCount": 31,
+      "safetyFlagKeys": 0,
+      "tokenMatchOnly": "TELEGRAM_AUTO_TRADING_CHAT_ID",
+      "fills": "exchange credentials / supabase / telegram / AI keys"
+    },
+    "derivedBlockCodes": {
+      "spotOrderCreate": ["SPOT_LIVE_EXECUTION_AUTHORITY_MISMATCH", "LIVE_TRADING_OFF", "LIVE_TRADING_ACTIVATION_APPROVED_OFF", "SPOT_LIVE_LIMITED_ACTIVATION_APPROVED_OFF", "SPOT_LIVE_PROVIDER_GATE_OFF", "SPOT_LIVE_CAPABILITY_MISSING_BALANCE_READ", "SPOT_LIVE_PROVIDER_MARKET_NOT_ALLOWED"],
+      "futuresOrderCreate": ["FUTURES_LIVE_EXECUTION_AUTHORITY_MISMATCH", "LIVE_TRADING_OFF", "LIVE_TRADING_ACTIVATION_APPROVED_OFF", "FUTURES_LIVE_LIMITED_ACTIVATION_APPROVED_OFF", "BITGET_FUTURES_LIVE_ORDER_ENABLED_OFF", "FUTURES_LIVE_CAPABILITY_MISSING_BALANCE_READ"],
+      "automatic": ["liveAutoAuthorityRequested=false (AUTO_TRADING=false)", "liveEntryArmPresent=false (arm file absent)"]
+    },
+    "armingTriggers": {
+      "T1": "pm_cwd -> /opt/stock-app/api-server + restart: fills executionAuthority/SPOT activation/provider flags/allowlists; LIVE_TRADING and LIVE_TRADING_ACTIVATION_APPROVED still false from PM2 env => exactly 2 blockers remain",
+      "T2": "DOTENV_CONFIG_PATH=/opt/stock-app/api-server/.env + restart: same as T1",
+      "T3": "PM2 env LIVE_TRADING=true + LIVE_TRADING_ACTIVATION_APPROVED=true + restart: opens spot ORDER_CREATE capability",
+      "T4": "/opt/stock-app/.env.production: not referenced by any code (0 refs) => not a trigger, but holds armed values (REAL_ORDER_ENABLED=true, PRIVATE_TRADING_API_ALLOWED=true)",
+      "T5": "seungjae-staging start: env_file=/opt/stock-app/api-server/.env + cwd=/opt/stock-app/api-server => same as T1"
+    }
+  },
+  "r3CryptoAuto": {
+    "file": "api-server/src/routes/crypto-auto.ts",
+    "lineCount": 943,
+    "imports": ["express", "node:crypto", "node:fs/promises", "node:path", "middleware/auth"],
+    "capabilityImports": 0,
+    "signingHelper": "bitgetPrivate() at :305 (HMAC + requestJson, bypasses TradeExecutionService)",
+    "endpoints": [
+      { "line": 431, "route": "GET /crypto/futures/auto/status", "requireSafety": false, "tradingEnabled": false, "privateWrites": [] },
+      { "line": 473, "route": "POST /crypto/futures/auto/verify-key", "requireSafety": true, "tradingEnabled": false, "privateWrites": [] },
+      { "line": 500, "route": "GET /crypto/futures/auto/journal", "requireSafety": false, "tradingEnabled": false, "privateWrites": [] },
+      { "line": 507, "route": "POST /crypto/futures/auto/plan", "requireSafety": true, "tradingEnabled": false, "privateWrites": [] },
+      { "line": 645, "route": "POST /crypto/futures/auto/execute", "requireSafety": true, "tradingEnabled": true, "privateWrites": ["set-leverage :673", "place-order :692"] },
+      { "line": 731, "route": "POST /crypto/futures/auto/close-plan", "requireSafety": true, "tradingEnabled": false, "privateWrites": [] },
+      { "line": 772, "route": "POST /crypto/futures/auto/close", "requireSafety": true, "tradingEnabled": true, "privateWrites": ["close-positions :786"] },
+      { "line": 839, "route": "POST /crypto/futures/auto/configure-plan", "requireSafety": true, "tradingEnabled": false, "privateWrites": [] },
+      { "line": 879, "route": "POST /crypto/futures/auto/configure", "requireSafety": true, "tradingEnabled": true, "privateWrites": ["set-position-mode :893", "set-margin-mode :897", "set-leverage :903"] }
+    ],
+    "blockLayers": [
+      "global auth gate (runtime probe: 401 LOGIN_REQUIRED on 5/5 private paths)",
+      "routes/index.ts:154 privateExchangeDisabled (prefix /crypto/futures/auto) -> 403 PRIVATE_EXCHANGE_API_DISABLED",
+      "in-route tradingEnabled() (10 flags + FUTURES_LIVE_EXECUTION_AUTHORITY + isolated margin) on 3 of 5 write endpoints",
+      "in-route requireSafety() (credentials + constant-time execution key) on all write endpoints"
+    ],
+    "mountPath": "routes/crypto.ts:371 router.use(cryptoAutoRouter) inside cryptoRouter (index.ts:195); middleware registered at index.ts:154 before it",
+    "blockIsPathPrefixBased": true,
+    "capabilityDoubleGuardPresent": false,
+    "bypassAssessment": "UNREACHABLE today (3 layers). Requires simultaneous: middleware removal/change AND tradingEnabled 10-flag opening AND credentials+execution key. Structural residual: legacy path defense grade is lower than canonical path (no capability/allowlist/hard-block checks)."
+  },
+  "r4r7Environment": {
+    "ecosystemFile": "/opt/stock-app/ecosystem.config.js",
+    "definedApps": [
+      { "name": "seungjae-staging", "script": "/opt/stock-app/api-server/dist/index.mjs", "cwd": "/opt/stock-app/api-server", "envFile": "/opt/stock-app/api-server/.env", "running": false },
+      { "name": "kiwoom-proxy", "script": "/opt/kiwoom-proxy/server.js", "cwd": "/opt/kiwoom-proxy", "envFile": "/opt/kiwoom-proxy/.env" },
+      { "name": "stock-signal-worker", "script": ".../.canary-dist/signal-worker.mjs", "cwd": ".canary-dist", "envFile": "/opt/stock-app/api-server/.env" },
+      { "name": "stock-alert-worker", "script": ".../.canary-dist/alert-worker.mjs", "cwd": ".canary-dist", "envFile": "/opt/stock-app/api-server/.env" },
+      { "name": "stock-futures-scanner-worker", "script": ".../.canary-dist/futures-scanner-worker.mjs", "cwd": ".canary-dist", "envFile": "/opt/stock-app/api-server/.env" },
+      { "name": "stock-futures-auto-trade-worker", "script": ".../.canary-dist/futures-auto-trade.worker.mjs", "cwd": ".canary-dist", "envFile": "/opt/stock-app/api-server/.env" }
+    ],
+    "runningStockAppDeclaredInEcosystem": false,
+    "bundle": {
+      "opt": { "sha256Prefix": "6ae09f13f61ded97", "size": 4339878, "mtime": "2026-11-30T09:27:22+09:00", "hasDotenvImport": true },
+      "workspaceDist": { "sha256Prefix": "d7476a462574247d", "size": 4153899, "mtime": "2026-11-20T20:45:50+09:00", "hasDotenvImport": false },
+      "gateMarkerParity": "8/8 identical counts (gates aligned)",
+      "headCommitTime": "2026-11-29T21:15:20+09:00",
+      "bundleBuiltAfterHead": true,
+      "deployShaExistsInRepo": false,
+      "deployShaIsHeadAncestor": false,
+      "deployShaEqualsCurrentShaFile": true,
+      "nonTestSrcFilesNewerThanBundle": 27,
+      "latestCandleByTimeInBundle": 0,
+      "candlesFixInRunningBundle": false
+    }
+  },
+  "r5r6r8": {
+    "envPermissions": [
+      { "path": "/opt/stock-app/api-server/.env", "mode": "644", "owner": "root:root", "size": 1866 },
+      { "path": "/root/seungjae20260713/api-server/.env", "mode": "644", "owner": "root:root", "size": 1531 },
+      { "path": "/opt/stock-app/.env.production", "mode": "600", "owner": "root:root", "size": 4277 },
+      { "path": "/opt/stock-app/.env", "mode": "644", "owner": "root:root", "size": 316 }
+    ],
+    "parentDirModes": { "/opt": "755", "/opt/stock-app": "700", "/opt/stock-app/api-server": "775", "/root": "700", "/root/seungjae20260713": "755", "/root/seungjae20260713/api-server": "755" },
+    "effectiveWorldReadable": false,
+    "chmod600Impact": "none (all pm2 processes run as root; 0 non-root processes reference api-server)",
+    "envProductionSafetyBooleans": {
+      "ALLOW_LIVE_EXECUTION": "false",
+      "LIVE_EXECUTION_ENABLED": "false",
+      "LIVE_TRADING_ENABLED": "false",
+      "MANUAL_LIVE_SERVER_GATE": "false",
+      "AUTOMATIC_LIVE_SERVER_GATE": "false",
+      "ALLOW_MANUAL_LIVE_TRADING": "false",
+      "ALLOW_AUTOMATIC_LIVE_TRADING": "false",
+      "LIVE_TRADING": "false",
+      "LIVE_TRADING_ACTIVATION_APPROVED": "false",
+      "REAL_ORDER_ENABLED": "true",
+      "PRIVATE_TRADING_API_ALLOWED": "true",
+      "FUTURES_LIVE_EXECUTION_AUTHORITY": "NONE",
+      "FUTURES_LIVE_LIMITED_ACTIVATION_APPROVED": "false",
+      "FUTURES_LIVE_MARGIN_MODE": "isolated",
+      "FUTURES_LIVE_MAX_LEVERAGE": "5",
+      "AUTO_TRADING": "false",
+      "LIVE_AUTOMATIC_TRADING_ENABLED": "false",
+      "MEMBER_AUTO_TRADING_LIVE_BACKGROUND_ENABLED": "false",
+      "LIVE_TELEGRAM_ACTIVATION_APPROVED": "false",
+      "referencedByCode": false
+    },
+    "armFile": {
+      "defaultPath": "/opt/stock-app/.deploy/auto-trading-live-entry-arm.json",
+      "envOverridePresent": false,
+      "deployDirContents": ["current-sha (40 chars, mode 600)"],
+      "armFileExists": false,
+      "liveEntryArmPresent": false,
+      "liveAutoAuthorityRequested": false
+    },
+    "r8": {
+      "proven": ["capability AND chains", "hard-block codes", "legacy 403", "member-investment 423", "GET allowlist", "public data no credentials", "arm file absent", "automatic flags false"],
+      "unproven": ["real exchange round-trip (prohibited)", "bundle/source identity", "DEPLOY_SHA provenance", "behavior if arm file existed", "signed adapter real-response handling"]
+    }
+  },
+  "plan": [
+    { "id": "R1", "target": "/opt/stock-app/api-server/.env", "action": "de-arm (executionAuthority=NONE, SPOT activation false, provider flags false, remove ORDER_CREATE from allowlist)", "pm2Restart": false, "rollback": "restore 2 lines from backup", "risk": "LOW", "approved": false },
+    { "id": "R2", "target": "pm_cwd / ecosystem declaration", "action": "fix current state in docs; declare stock-app explicitly with explicit env; forbid cwd moves", "pm2Restart": true, "rollback": "revert ecosystem file", "risk": "MEDIUM", "approved": false },
+    { "id": "R3", "target": "api-server/src/routes/crypto-auto.ts", "action": "add liveExecutionEnabled/capability double guard to write endpoints OR remove order block", "pm2Restart": true, "rollback": "revert commit", "risk": "MEDIUM", "approved": false },
+    { "id": "R4", "target": "/opt/stock-app/ecosystem.config.js", "action": "remove seungjae-staging or drop env_file in favor of explicit env", "pm2Restart": false, "rollback": "restore file", "risk": "LOW", "approved": false },
+    { "id": "R5", "target": "both .env files", "action": "chmod 600", "pm2Restart": false, "rollback": "chmod 644", "risk": "VERY_LOW", "approved": false },
+    { "id": "R6", "target": "/opt/stock-app/.deploy/", "action": "document intentional un-armed state + two-person approval for arm creation", "pm2Restart": false, "rollback": "n/a", "risk": "LOW", "approved": false },
+    { "id": "R7", "target": "deploy pipeline", "action": "align bundle build SHA with repo commit; write real commit to DEPLOY_SHA; decide rebuild for 27 stale sources", "pm2Restart": true, "rollback": "keep previous bundle", "risk": "HIGH", "approved": false },
+    { "id": "R8", "target": "docs/runbook", "action": "document unproven boundary + escalation path", "pm2Restart": false, "rollback": "n/a", "risk": "LOW", "approved": false }
+  ],
+  "round79Checklist": [
+    "re-measure exec path / cwd / 151 env keys / authority absent / LIVE_TRADING=false",
+    "confirm 3 .env safety-flag state (de-armed or unloaded)",
+    "pm2 26/26, restart_time unchanged, health 200/200",
+    "confirm liveEntryArmPresent=false (arm file absent)",
+    "start E2E on public GET paths only; auth areas stay BLOCKED",
+    "POST/PUT/PATCH/DELETE 0, private exchange API 0, real orders 0",
+    "no QA account / storageState / VITE_SUPABASE_*",
+    "protection before/after comparison",
+    "no dashboard score increase without verified feature evidence",
+    "do not use running bundle as PASS evidence while R7 staleness unresolved"
+  ],
+  "safetyVerdict": "SAFETY_REVIEW_REQUIRED",
+  "finalState": "READ_ONLY_AUDIT_COMPLETE",
+  "filesModified": 0,
+  "testsExecuted": 0,
+  "networkRequests": 0,
+  "loopbackGetProbes": 5,
+  "stateChangingRequests": 0,
+  "dbConnections": 0,
+  "secretsPrinted": 0,
+  "artifacts": ["docs/app-audit-round78-report.md", "tools/app-audit/out/ai-dev-loop-round78.json", "docs/app-audit-master-dashboard.md (section 16 appended)"],
+  "dashboard": { "P": 8, "S": 76, "B": 46, "N": 1, "percent": 6.2, "changed": false }
+}

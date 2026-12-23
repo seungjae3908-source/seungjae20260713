@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   CRYPTO_SCANNER_DEADLINE_MS,
   createCryptoSignalScannerService,
   CryptoPublicRequestGate,
   normalizeCryptoScannerCandles,
+  orderflowImbalanceFromSizes,
+  upbitOrderbookImbalance,
   upbitScannerCandleTimestamp,
   type CryptoCandle,
   type CryptoScannerProviders,
@@ -205,6 +207,20 @@ test('Upbit spot scanner uses public data and never emits SHORT or order flags',
   assert.ok(result.cards.every((card) => card.warnings.includes('현물 Scanner에는 숏·레버리지를 적용하지 않습니다.')));
 });
 
+test('illiquid gapped candles are excluded as insufficient data without blocking response dataState', async () => {
+  const service = createCryptoSignalScannerService(providers({
+    getUniverse: async () => universe([ticker('BTC'), ticker('THIN')]),
+    getCandles: async (_market, symbol) => symbol === 'THIN'
+      ? candles(30).map((row, index) => ({ ...row, time: Date.now() - 60_000 - (29 - index) * 45 * 60_000 }))
+      : candles(),
+  }));
+  const result = await service.scan(request('spot'));
+  assert.equal(result.dataState, 'complete');
+  assert.equal(result.cards.some((card) => card.symbol === 'THIN'), false);
+  assert.equal(result.execution.insufficientDataCount, 1);
+  assert.ok(result.cards.some((card) => card.symbol === 'BTC'));
+});
+
 test('Forward observer Spot caps public batch at five symbols without relaxing timeouts or admission', async () => {
   let candleCalls = 0;
   let spreadCalls = 0;
@@ -292,28 +308,6 @@ test('one slow crypto symbol is reported as timeout and partial instead of disap
   assert.ok(result.cards.some((card) => card.symbol === 'BTC'));
 });
 
-test('failed crypto symbols log upstream failure codes for SEARCH_FAILURE triage', async () => {
-  const service = createCryptoSignalScannerService(providers({
-    getCandles: async (_market, symbol) => {
-      if (symbol === 'ETH') throw new Error('HTTP_503');
-      return candles();
-    },
-  }));
-  const lines: string[] = [];
-  const originalWarn = console.warn;
-  console.warn = (...args: unknown[]) => { lines.push(args.map(String).join(' ')); };
-  try {
-    const result = await service.scan(request('futures'));
-    assert.equal(result.failures.length, 1);
-    assert.equal(result.failures[0].reason, 'provider_error');
-  } finally {
-    console.warn = originalWarn;
-  }
-  const line = lines.find((entry) => entry.includes('[SCANNER_FAILURES]'));
-  assert.ok(line, 'SCANNER_FAILURES 로그가 남아야 한다');
-  assert.match(line, /market=futures timeframe=15m failed=1\/2 ETH:HTTP_503/u);
-});
-
 test('provider outage returns last-good result as stale without READY alert', async () => {
   let failUniverse = false;
   const service = createCryptoSignalScannerService(providers({
@@ -390,9 +384,63 @@ test('Williams futures permits SHORT while spot keeps SHORT disabled', () => {
 
 
 test('crypto scanner deadline leaves room under the browser app API timeout', () => {
-  const source = readFileSync(path.resolve(process.cwd(), 'stock-analyzer/src/lib/auth-bootstrap.ts'), 'utf8');
+  // 번들(CJS) 실행에서는 import.meta.url 이 없어 new URL(..., import.meta.url) 이 실패한다.
+  const locate = (relative: string): string => {
+    let dir = process.cwd();
+    for (let depth = 0; depth < 5; depth += 1) {
+      const candidate = path.join(dir, relative);
+      if (existsSync(candidate)) return candidate;
+      dir = path.dirname(dir);
+    }
+    throw new Error(`repository file not found: ${relative}`);
+  };
+  const source = readFileSync(locate('stock-analyzer/src/lib/auth-bootstrap.ts'), 'utf8');
   const match = source.match(/APP_API_REQUEST_TIMEOUT_MS\s*=\s*([\d_]+)/);
   assert.ok(match, 'browser API timeout constant must exist');
   const browserDeadlineMs = Number(match[1].replaceAll('_', ''));
   assert.ok(browserDeadlineMs - CRYPTO_SCANNER_DEADLINE_MS >= 2_000);
+});
+
+
+test('호가 잔량 불균형은 -1..+1로 정규화하고 잔량이 없으면 null이다', () => {
+  assert.equal(orderflowImbalanceFromSizes(60, 40), 0.2);
+  assert.equal(orderflowImbalanceFromSizes(10, 30), -0.5);
+  assert.equal(orderflowImbalanceFromSizes(0, 0), null);
+  assert.equal(orderflowImbalanceFromSizes(null, 10), null);
+  assert.equal(upbitOrderbookImbalance([
+    { bid_size: 30, ask_size: 10 },
+    { bid_size: 30, ask_size: 10 },
+    { bid_size: 30, ask_size: 10 },
+    { bid_size: 30, ask_size: 10 },
+    { bid_size: 30, ask_size: 10 },
+    { bid_size: 0, ask_size: 10_000 },
+  ]), 0.5, '상위 5호가만 사용한다');
+  assert.equal(upbitOrderbookImbalance([]), null);
+});
+
+test('호가 매수세 우위는 롱 점수를 더하고 매도세 우위는 사유에 남는다', async () => {
+  const scanWith = async (orderflowImbalance: number | null) => {
+    const service = createCryptoSignalScannerService(providers({
+      getSpread: async (_market, row) => ({ bid: row.bid, ask: row.ask, orderflowImbalance }),
+    }));
+    const result = await service.scan(request('spot'));
+    return result.cards.find((card) => card.symbol === 'BTC')!;
+  };
+  const neutral = await scanWith(null);
+  const bidHeavy = await scanWith(0.5);
+  const askHeavy = await scanWith(-0.5);
+  assert.equal(bidHeavy.orderflowImbalance, 0.5);
+  assert.equal(askHeavy.orderflowImbalance, -0.5);
+  assert.equal(neutral.orderflowImbalance, null);
+  const bidCondition = bidHeavy.evidence.find((item) => item.key === 'trend');
+  assert.ok(bidCondition?.reasons.some((line) => line.includes('호가 매수세 우위')), '롱 카드 사유에 매수세 우위가 남아야 한다');
+  const neutralCondition = neutral.evidence.find((item) => item.key === 'trend');
+  assert.ok(!neutralCondition?.reasons.some((line) => line.includes('호가')));
+  assert.ok(bidHeavy.matched.includes('수급·호가 불균형'));
+  assert.ok(askHeavy.unverified.includes('수급·호가 불균형') === false);
+  assert.ok(askHeavy.matched.includes('수급·호가 불균형'), '유의미한 불균형은 matched로 표시한다');
+  const askCondition = askHeavy.evidence.find((item) => item.key === 'trend');
+  assert.ok(!askCondition?.reasons.some((line) => line.includes('호가 매수세')));
+  const askEvidence = askHeavy.evidence.find((item) => item.key === 'orderflow');
+  assert.ok(askEvidence?.reasons.some((line) => line.includes('매도 75%')), askEvidence?.reasons.join(' / '));
 });

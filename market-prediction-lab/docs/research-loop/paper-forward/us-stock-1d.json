@@ -1,0 +1,44 @@
+{
+  "schema": "paper-forward-evidence-v1",
+  "market": "us-stock-1d",
+  "generatedAt": "2026-11-30T10:22:13.471Z",
+  "status": "SHADOW_ONLY",
+  "ready": false,
+  "blockers": [
+    "shadow_only_ledger_not_forward:69/69"
+  ],
+  "ledger": {
+    "path": "ops/shadow-multi/state/us-stock-1d/paper-ledger.jsonl",
+    "exists": true,
+    "entries": 69,
+    "withNet": 69,
+    "shadowOnly": 69,
+    "missingCost": 0,
+    "slipAnomalies": 3
+  },
+  "realized": {
+    "entries": 69,
+    "meanNetBps": 5.81,
+    "winRate": 0.5942,
+    "pnlBps": 400.73,
+    "mddBps": -8693.76
+  },
+  "cost": {
+    "tablePath": "docs/research-loop/costs.json",
+    "sha256": "5705ce51dbfcee673b51944ac423eb1c59a1852a14d47e109e7bdf8fbf801444",
+    "approved": true,
+    "approvedAt": "2026-11-30T05:09:17.936Z",
+    "roundTripBps": 6,
+    "components": {
+      "feeBpsPerSide": 0,
+      "feeField": "commissionBpsPerSide",
+      "commissionBpsPerSide": 0,
+      "spreadBpsPerSide": 2,
+      "slippageBpsPerSide": 1,
+      "sellTaxBpsSell": null,
+      "fundingBpsPerRoundTrip": null
+    }
+  },
+  "provenancePath": "docs/research-loop/cost-table-approvals.jsonl",
+  "sourceNote": "paper-ledger.jsonl (ops shadow 원장) 집계 — 새 시뮬레이션 없음"
+}

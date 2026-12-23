@@ -1,0 +1,227 @@
+{
+  "contract": "ai-dev-loop-round-v1",
+  "round": 55,
+  "atKst": "2026-12-05T02:06:00+09:00",
+  "goal": "인증 세션 경로 재점검 + 인증된 읽기 전용 E2E 실행 준비도 확인",
+  "sessionCheck": {
+    "envVar": "READONLY_GATE_STORAGE_STATE",
+    "status": "UNSET",
+    "credentials": {
+      "PRODUCTION_QA_LOGIN": "UNSET",
+      "PRODUCTION_QA_PASSWORD": "UNSET"
+    },
+    "candidatePaths": [
+      {
+        "path": "/root/readonly-gate-session.json",
+        "exists": false
+      },
+      {
+        "path": "/root/.config/goose/readonly-gate-session.json",
+        "exists": false
+      },
+      {
+        "path": "/var/lib/investment-research-production/readonly-gate-session.json",
+        "exists": false
+      },
+      {
+        "path": "stock-analyzer/readonly-gate-session.json",
+        "exists": false
+      }
+    ],
+    "structureValidation": "NOT_RUN(파일 없음)",
+    "expiryValidation": "NOT_RUN(파일 없음)",
+    "action": "BLOCKED 로 중단, 우회·임의 계정 생성 없음",
+    "valuesPrinted": false
+  },
+  "deviceVerification": {
+    "nonGetBlocking": "EXECUTED_PASS — 브라우저 fetch POST /api/health 가 route.abort 로 차단(outcome=BLOCKED, 기록 1건)",
+    "serverSideReach": "0 (abort 는 네트워크 전송 전 수행)"
+  },
+  "areaVerdicts": [
+    {
+      "id": "login",
+      "path": "/login",
+      "label": "로그인",
+      "verdict": "BLOCKED",
+      "reason": "승인된 세션 없음(READONLY_GATE_STORAGE_STATE UNSET)"
+    },
+    {
+      "id": "dashboard",
+      "path": "/",
+      "label": "대시보드",
+      "verdict": "BLOCKED",
+      "reason": "승인된 세션 없음(READONLY_GATE_STORAGE_STATE UNSET)"
+    },
+    {
+      "id": "market-kr-us",
+      "path": "/market-overview",
+      "label": "4개 시장(국내/해외)",
+      "verdict": "BLOCKED",
+      "reason": "승인된 세션 없음(READONLY_GATE_STORAGE_STATE UNSET)"
+    },
+    {
+      "id": "market-crypto",
+      "path": "/crypto",
+      "label": "4개 시장(코인 현물/선물)",
+      "verdict": "BLOCKED",
+      "reason": "승인된 세션 없음(READONLY_GATE_STORAGE_STATE UNSET)"
+    },
+    {
+      "id": "research-center",
+      "path": "/research-center",
+      "label": "AI 연구센터",
+      "verdict": "BLOCKED",
+      "reason": "승인된 세션 없음(READONLY_GATE_STORAGE_STATE UNSET)"
+    },
+    {
+      "id": "signal-scanner",
+      "path": "/scanner",
+      "label": "AI 신호검색기",
+      "verdict": "BLOCKED",
+      "reason": "승인된 세션 없음(READONLY_GATE_STORAGE_STATE UNSET)"
+    },
+    {
+      "id": "backtester",
+      "path": "/backtests",
+      "label": "백테스터",
+      "verdict": "BLOCKED",
+      "reason": "승인된 세션 없음(READONLY_GATE_STORAGE_STATE UNSET)"
+    },
+    {
+      "id": "paper-trading",
+      "path": "/paper-trading",
+      "label": "모의매매",
+      "verdict": "BLOCKED",
+      "reason": "승인된 세션 없음(READONLY_GATE_STORAGE_STATE UNSET)"
+    },
+    {
+      "id": "journal",
+      "path": "/journal",
+      "label": "매매일지(화면)",
+      "verdict": "BLOCKED",
+      "reason": "승인된 세션 없음(READONLY_GATE_STORAGE_STATE UNSET)"
+    },
+    {
+      "id": "account-connections",
+      "path": "/account",
+      "label": "거래소 연결",
+      "verdict": "BLOCKED",
+      "reason": "승인된 세션 없음(READONLY_GATE_STORAGE_STATE UNSET)"
+    },
+    {
+      "id": "member",
+      "path": "/account",
+      "label": "회원 기능",
+      "verdict": "BLOCKED",
+      "reason": "승인된 세션 없음(READONLY_GATE_STORAGE_STATE UNSET)"
+    }
+  ],
+  "execution": {
+    "command": "node_modules/.bin/playwright test -c playwright.readonly-gate.config.ts",
+    "passed": 4,
+    "failed": 0,
+    "skipped": 22,
+    "durationSec": 66,
+    "passedTests": [
+      "API 헬스 200/200",
+      "루트(/) 무인증 로그인 게이트 렌더",
+      "/journal 무인증 데이터 UI 미노출",
+      "non-GET 차단 장치 자체 검증"
+    ],
+    "skippedBreakdown": {
+      "authenticatedSpec": 11,
+      "publicSpecAuthSection": 10,
+      "note": "skip 은 PASS 미집계"
+    }
+  },
+  "safety": {
+    "pageErrors": 0,
+    "unexpectedHttpErrors": 0,
+    "blockedWriteRequestsObserved": 1,
+    "blockedWriteSource": "게이트 자체 검증용 POST(서버 도달 0)",
+    "appOriginatedWrites": 0,
+    "secretExposureScan": "CLEAN(신규/수정 파일 5종, jwt/bearer/password/apikey/service_role 패턴 0)",
+    "storageStateOnDisk": false
+  },
+  "protectedBefore": {
+    "branch": "agent/research-ui-markets-20261202",
+    "head": "1c91242316",
+    "crontabLines": 42,
+    "crontabSha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+    "disabledResearchTimers": 9,
+    "pm2": "26/26 online",
+    "healthz": 200,
+    "apiHealth": 200,
+    "btcGridPid": 4022323,
+    "scannerSha256": "e2194b3f82394c10a0d7b239e48b8c82a19b0b1e0b8636c083b7dbc6ba66b873",
+    "protectedManifest": {
+      "entries": 40,
+      "headMatch": 40,
+      "worktreeMatch": 39
+    },
+    "safety": {
+      "executionAuthority": "NONE",
+      "liveTrading": false,
+      "paidFallback": false,
+      "liveTradingEnv": false,
+      "autoTrading": false,
+      "realOrderEnabled": false,
+      "privateTradingApiAllowed": false
+    }
+  },
+  "protectedAfter": {
+    "sameAsBefore": true,
+    "existingCodeModified": 0,
+    "newFiles": [
+      "stock-analyzer/e2e/readonly-gate/public-gate.spec.ts(테스트 1건 추가: 차단 장치 자체 검증)"
+    ],
+    "checks": {
+      "crontabLines": 42,
+      "crontabSha1": "d4fb761517bd11c263a996fedaa4f64ab1d32f18",
+      "disabledResearchTimers": 9,
+      "pm2": "26/26 online",
+      "healthz": 200,
+      "apiHealth": 200,
+      "btcGridPid": 4022323,
+      "scannerSha256": "e2194b3f82394c10a0d7b239e48b8c82a19b0b1e0b8636c083b7dbc6ba66b873",
+      "protectedManifestHeadMatch": 40,
+      "runResearchLoop": "선행 미커밋 유지"
+    }
+  },
+  "dbOpsChange": {
+    "authenticatedWritesExecuted": 0,
+    "dbMigration": false,
+    "pm2Restart": false,
+    "deploy": false,
+    "mainPush": false,
+    "realOrders": 0,
+    "stateChanged": "없음"
+  },
+  "queue": {
+    "counts": {
+      "total": 82,
+      "open": 11,
+      "done": 63,
+      "blocked": 8
+    },
+    "sha256": "c1f5efd3a17c7907c688ed2e3777558db27654a93aa83926fe0454a74d4e32a7",
+    "openNonGated": [],
+    "openGated": 11,
+    "blocked": 8,
+    "unchanged": true
+  },
+  "unchanged": {
+    "approvalPending": 11,
+    "blockedQueue": 8,
+    "researchOpsTelegram401": "미변경",
+    "orphanEndpoints": "141개 미변경",
+    "buildNextQueue": "미실행"
+  },
+  "honesty": [
+    "세션 파일이 없어 10개 영역은 여전히 하나도 실행하지 못했다 — 전부 BLOCKED 이며 PASS/FAIL 로 계산하지 않는다.",
+    "차단 쓰기 1건은 게이트가 스스로 만든 검증용 POST 이며 서버에 도달하지 않았다(앱이 보낸 쓰기 0건).",
+    "세션 구조·만료 검사는 파일이 없어 수행하지 못했다(NOT_RUN).",
+    "읽기 전용 차단 장치의 '동작'은 검증했지만 '인증된 실제 화면에서의 쓰기 차단'은 실세션 없이 검증 불가다."
+  ],
+  "verdict": "BLOCKED 유지 — 세션 미확보(0/10 실행). 차단 장치 동작 검증 PASS, 공개 회귀 4 PASS/0 FAIL, 보호·큐 변경 0."
+}

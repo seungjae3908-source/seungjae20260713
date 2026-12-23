@@ -1,0 +1,95 @@
+{
+  "generatedAtIso": "2026-12-03T05:19:09.838Z",
+  "source": {
+    "symbol": "MEMEUSDT",
+    "fetched": 80,
+    "accepted": 80
+  },
+  "boundaries": {
+    "b1999": {
+      "slots": 1999,
+      "denominator": 1999,
+      "ratio": 0.0005,
+      "reason": null,
+      "counting": "ARITHMETIC"
+    },
+    "b2000": {
+      "slots": 2000,
+      "denominator": 2000,
+      "ratio": 0.0005,
+      "reason": null,
+      "counting": "ARITHMETIC"
+    },
+    "b2001": {
+      "slots": 2001,
+      "denominator": 2001,
+      "ratio": null,
+      "reason": "EVALUATION_WINDOW_TOO_WIDE",
+      "counting": "ARITHMETIC"
+    },
+    "zero": {
+      "denominator": 0,
+      "ratio": null,
+      "reason": "NO_EXPECTED_SLOTS"
+    }
+  },
+  "wide": {
+    "slots": 35040,
+    "elapsedMs": 0,
+    "denominator": 35040,
+    "reason": "EVALUATION_WINDOW_TOO_WIDE"
+  },
+  "calendar": {
+    "sessionSlots": 25,
+    "guard": {
+      "slots": null,
+      "denominator": null,
+      "reason": "CALENDAR_WINDOW_TOO_WIDE"
+    }
+  },
+  "realWide": {
+    "accepted": 80,
+    "denominator": 2960,
+    "ratio": null,
+    "reason": "EVALUATION_WINDOW_TOO_WIDE",
+    "classes": {
+      "positive": 78,
+      "zero": 2,
+      "null": 0,
+      "missingField": 0
+    }
+  },
+  "round18Preservation": {
+    "recordedResolved": 11,
+    "replayResolved": 12,
+    "matched": 11,
+    "mismatched": 0,
+    "notReplayed": [],
+    "accountingIdentityHolds": true,
+    "counts": {
+      "resolved": 12,
+      "pending": 0,
+      "missing": 0,
+      "conflicts": 0,
+      "errors": 0
+    },
+    "rerun": {
+      "conflicts": 12,
+      "pending": 0,
+      "storedOutcomesUnchanged": 12,
+      "storedOutcomeTotal": 12
+    }
+  },
+  "checks": {
+    "boundary1999": true,
+    "boundary2000": true,
+    "boundary2001": true,
+    "zeroSlots": true,
+    "wideIsArithmetic": true,
+    "wideKeepsCounts": true,
+    "calendarSessions": true,
+    "calendarGuard": true,
+    "realWideKeepsClasses": true,
+    "round18Preserved": true
+  }
+}

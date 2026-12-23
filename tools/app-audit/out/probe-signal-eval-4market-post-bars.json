@@ -1,0 +1,397 @@
+{
+  "probe": "probe-signal-eval-4market-post-bars",
+  "round": 19,
+  "contract": "P3-SIGNAL-EVAL-4MARKET-POST-BARS",
+  "readOnly": true,
+  "writesPerformed": 0,
+  "evaluatedAtIso": "2026-12-02T19:00:19.350Z",
+  "sources": {
+    "CRYPTO_FUTURES": "bitget-public:history-candles?productType=USDT-FUTURES",
+    "CRYPTO_SPOT": "upbit-public:candles",
+    "KR_STOCK": "yahoo-public:chart",
+    "US_STOCK": "yahoo-public:chart",
+    "sessionModels": {
+      "KR_STOCK": "KR_REGULAR",
+      "US_STOCK": "US_REGULAR",
+      "CRYPTO_SPOT": "ALWAYS_OPEN",
+      "CRYPTO_FUTURES": "ALWAYS_OPEN"
+    },
+    "limits": {
+      "maxEvents": 50,
+      "maxBarsPerEvent": 200,
+      "concurrency": 2,
+      "deadlineMs": 20000,
+      "itemTimeoutMs": 15000,
+      "minIntervalMs": 150,
+      "timeoutMs": 8000,
+      "maxLookbackMs": 259200000
+    }
+  },
+  "round18Preservation": {
+    "reproduction": {
+      "round18Recorded": {
+        "resolved": 11
+      },
+      "selection": {
+        "candidateEvents": 335,
+        "round18ResolvedRecords": 11,
+        "round18RecordsInReplay": 11,
+        "missingRound18Records": []
+      },
+      "replayedAtRound18EvaluatedAt": {
+        "evaluatedAtIso": "2026-12-02T18:31:02.550Z",
+        "resolved": 12,
+        "pending": 0,
+        "conflicts": 0,
+        "errors": 0,
+        "outcomes": {
+          "EXPIRED": 4,
+          "LOSS": 5,
+          "WIN": 3
+        },
+        "matchedRound18Outcome": 11,
+        "mismatchedRound18Outcome": 0,
+        "pendingItems": [],
+        "round18Comparison": [
+          {
+            "signalId": "scan-3cf88732bcd9313359b1c4817a4da889",
+            "round18Outcome": "WIN",
+            "replayOutcome": "WIN",
+            "replayStatus": "RESOLVED",
+            "replayCode": null,
+            "identical": true
+          },
+          {
+            "signalId": "scan-54754e08f7d7ea757b2414b6670e5875",
+            "round18Outcome": "EXPIRED",
+            "replayOutcome": "EXPIRED",
+            "replayStatus": "RESOLVED",
+            "replayCode": null,
+            "identical": true
+          },
+          {
+            "signalId": "scan-bd89e1d5664407035411755f350f1ce0",
+            "round18Outcome": "WIN",
+            "replayOutcome": "WIN",
+            "replayStatus": "RESOLVED",
+            "replayCode": null,
+            "identical": true
+          },
+          {
+            "signalId": "scan-36ff0ccff948b0f30fa064152d91dae2",
+            "round18Outcome": "LOSS",
+            "replayOutcome": "LOSS",
+            "replayStatus": "RESOLVED",
+            "replayCode": null,
+            "identical": true
+          },
+          {
+            "signalId": "scan-e9c186367eb0c82089cad6ccbb0847cb",
+            "round18Outcome": "LOSS",
+            "replayOutcome": "LOSS",
+            "replayStatus": "RESOLVED",
+            "replayCode": null,
+            "identical": true
+          },
+          {
+            "signalId": "scan-f3f6479db0726cec30b8e671c998b841",
+            "round18Outcome": "WIN",
+            "replayOutcome": "WIN",
+            "replayStatus": "RESOLVED",
+            "replayCode": null,
+            "identical": true
+          },
+          {
+            "signalId": "scan-37ad90c1a7ebb70c10ce79da18b4aa56",
+            "round18Outcome": "EXPIRED",
+            "replayOutcome": "EXPIRED",
+            "replayStatus": "RESOLVED",
+            "replayCode": null,
+            "identical": true
+          },
+          {
+            "signalId": "scan-ae01538056123e74b98a3ad561866425",
+            "round18Outcome": "LOSS",
+            "replayOutcome": "LOSS",
+            "replayStatus": "RESOLVED",
+            "replayCode": null,
+            "identical": true
+          },
+          {
+            "signalId": "scan-822b0ffdae1c0ec9cadd74ffbfee3c55",
+            "round18Outcome": "EXPIRED",
+            "replayOutcome": "EXPIRED",
+            "replayStatus": "RESOLVED",
+            "replayCode": null,
+            "identical": true
+          },
+          {
+            "signalId": "scan-866ff9cd1748a48390b972fee3d27691",
+            "round18Outcome": "LOSS",
+            "replayOutcome": "LOSS",
+            "replayStatus": "RESOLVED",
+            "replayCode": null,
+            "identical": true
+          },
+          {
+            "signalId": "scan-b09566c8d91df6a52d0a1bd2c419ba41",
+            "round18Outcome": "EXPIRED",
+            "replayOutcome": "EXPIRED",
+            "replayStatus": "RESOLVED",
+            "replayCode": null,
+            "identical": true
+          }
+        ]
+      }
+    },
+    "preservation": {
+      "secondEvaluatedAtIso": "2026-12-02T19:00:19.350Z",
+      "alreadyResolved": 0,
+      "conflict": 12,
+      "resolvedNew": 0,
+      "pending": 0,
+      "storedOutcomesUnchanged": true,
+      "preservedOutcomeCount": 12,
+      "changedOutcomeIds": [],
+      "conflictCodes": {
+        "EXISTING_OUTCOME_DIFFERS": 12
+      },
+      "conflictSignalIds": [
+        "scan-3cf88732bcd9313359b1c4817a4da889",
+        "scan-54754e08f7d7ea757b2414b6670e5875",
+        "scan-bd89e1d5664407035411755f350f1ce0",
+        "scan-36ff0ccff948b0f30fa064152d91dae2",
+        "scan-e9c186367eb0c82089cad6ccbb0847cb",
+        "scan-f3f6479db0726cec30b8e671c998b841",
+        "scan-37ad90c1a7ebb70c10ce79da18b4aa56",
+        "scan-ae01538056123e74b98a3ad561866425",
+        "scan-822b0ffdae1c0ec9cadd74ffbfee3c55",
+        "scan-866ff9cd1748a48390b972fee3d27691",
+        "scan-b09566c8d91df6a52d0a1bd2c419ba41",
+        "scan-dd582de99b66e2f92bdc048fd457ae52"
+      ]
+    },
+    "idempotency": {
+      "evaluatedAtIso": "2026-12-02T19:00:19.350Z",
+      "firstRun": {
+        "resolved": 6,
+        "conflicts": 0,
+        "pending": 0
+      },
+      "secondRun": {
+        "resolved": 0,
+        "alreadyResolved": 5,
+        "conflicts": 0,
+        "pending": 1
+      },
+      "storedOutcomesUnchanged": true,
+      "outcomesStored": 6
+    }
+  },
+  "futuresBatch": {
+    "scope": {
+      "candidateEvents": 12,
+      "requestedEvents": 12
+    },
+    "candles": {
+      "fetched": 444,
+      "accepted": 432,
+      "droppedPreCutoff": 12,
+      "droppedUnclosed": 0,
+      "droppedInvalid": 0,
+      "duplicatesCollapsed": 0,
+      "duplicateConflicts": 0,
+      "reordered": 0,
+      "fetchFailed": 0
+    },
+    "batch": {
+      "inputEvents": 12,
+      "uniqueEvents": 12,
+      "duplicateEvents": 0,
+      "duplicateConflicts": 0,
+      "resolved": 0,
+      "alreadyResolved": 0,
+      "pending": 0,
+      "missing": 0,
+      "conflicts": 12,
+      "errors": 0,
+      "accountedEvents": 12,
+      "accountingIdentityHolds": true,
+      "statusCounts": {
+        "CONFLICT": 12
+      },
+      "sourceFailures": 0,
+      "skippedOutsideLookback": 0,
+      "truncatedEvents": 0
+    }
+  },
+  "krUsSpotSource": {
+    "syntheticSignalLevels": true,
+    "note": "스캐너 자연 후보는 CRYPTO_FUTURES에만 존재한다. KR/US/SPOT 표본은 원천 연결·세션/공백 검증용이며 전략 성과가 아니다.",
+    "prepass": [
+      {
+        "market": "KR_STOCK",
+        "symbol": "005930",
+        "granularity": "1h",
+        "source": "yahoo-public:chart",
+        "sessionModel": "KR_REGULAR",
+        "fetched": 6,
+        "accepted": 5,
+        "fetchFailed": false,
+        "fetchError": null,
+        "requestedFromIso": "2026-12-02T01:00:00.000Z",
+        "requestedToIso": "2026-12-02T19:00:19.350Z",
+        "sessionBreakGaps": 0,
+        "unverifiedGaps": 0,
+        "gapSamples": [],
+        "completeThroughIso": "2026-12-02T07:00:00.000Z",
+        "firstAcceptedBarIso": "2026-12-02T02:00:00.000Z",
+        "firstAcceptedClose": 195000,
+        "derivedEntry": 195000
+      },
+      {
+        "market": "US_STOCK",
+        "symbol": "AAPL",
+        "granularity": "1h",
+        "source": "yahoo-public:chart",
+        "sessionModel": "US_REGULAR",
+        "fetched": 13,
+        "accepted": 10,
+        "fetchFailed": false,
+        "fetchError": null,
+        "requestedFromIso": "2026-12-01T15:00:00.000Z",
+        "requestedToIso": "2026-12-02T19:00:19.350Z",
+        "sessionBreakGaps": 1,
+        "unverifiedGaps": 0,
+        "gapSamples": [
+          {
+            "fromIso": "2026-12-01T21:30:00.000Z",
+            "toIso": "2026-12-02T14:30:00.000Z",
+            "classification": "SESSION_BREAK"
+          }
+        ],
+        "completeThroughIso": "2026-12-02T18:30:00.000Z",
+        "firstAcceptedBarIso": "2026-12-01T15:30:00.000Z",
+        "firstAcceptedClose": 350.80999755859375,
+        "derivedEntry": 350.809998
+      },
+      {
+        "market": "CRYPTO_SPOT",
+        "symbol": "KRW-BTC",
+        "granularity": "4h",
+        "source": "upbit-public:candles",
+        "sessionModel": "ALWAYS_OPEN",
+        "fetched": 200,
+        "accepted": 6,
+        "fetchFailed": false,
+        "fetchError": null,
+        "requestedFromIso": "2026-12-01T12:00:00.000Z",
+        "requestedToIso": "2026-12-02T19:00:19.350Z",
+        "sessionBreakGaps": 0,
+        "unverifiedGaps": 0,
+        "gapSamples": [],
+        "completeThroughIso": "2026-12-02T16:00:00.000Z",
+        "firstAcceptedBarIso": "2026-12-01T16:00:00.000Z",
+        "firstAcceptedClose": 81497000,
+        "derivedEntry": 81497000
+      }
+    ],
+    "batch": {
+      "inputEvents": 3,
+      "resolved": 3,
+      "alreadyResolved": 0,
+      "pending": 0,
+      "missing": 0,
+      "conflicts": 0,
+      "errors": 0,
+      "accountedEvents": 3,
+      "accountingIdentityHolds": true,
+      "statusCounts": {
+        "RESOLVED": 3
+      },
+      "marketStatus": {
+        "CRYPTO_SPOT:RESOLVED": 1,
+        "KR_STOCK:RESOLVED": 1,
+        "US_STOCK:RESOLVED": 1
+      }
+    },
+    "outcomes": [
+      {
+        "signalId": "probe4m-e8f53a425837d37e6caa9574",
+        "outcome": "EXPIRED",
+        "targetBeforeStop": null,
+        "grossPnl": null,
+        "netPnl": null,
+        "netReturnPercent": null
+      },
+      {
+        "signalId": "probe4m-a6d39d62a2448dee526735bd",
+        "outcome": "EXPIRED",
+        "targetBeforeStop": null,
+        "grossPnl": null,
+        "netPnl": null,
+        "netReturnPercent": null
+      },
+      {
+        "signalId": "probe4m-bdac12a981a2cd6fb3b108e7",
+        "outcome": "EXPIRED",
+        "targetBeforeStop": null,
+        "grossPnl": null,
+        "netPnl": null,
+        "netReturnPercent": null
+      }
+    ],
+    "provenance": [
+      {
+        "market": "KR_STOCK",
+        "symbol": "005930",
+        "sessionModel": "KR_REGULAR",
+        "source": "yahoo-public:chart",
+        "directionPolicy": "LONG_ONLY",
+        "accepted": 5,
+        "sessionBreakGaps": 0,
+        "unverifiedGaps": 0,
+        "skippedReason": null,
+        "completeThroughIso": "2026-12-02T07:00:00.000Z"
+      },
+      {
+        "market": "US_STOCK",
+        "symbol": "AAPL",
+        "sessionModel": "US_REGULAR",
+        "source": "yahoo-public:chart",
+        "directionPolicy": "LONG_ONLY",
+        "accepted": 10,
+        "sessionBreakGaps": 1,
+        "unverifiedGaps": 0,
+        "skippedReason": null,
+        "completeThroughIso": "2026-12-02T18:30:00.000Z"
+      },
+      {
+        "market": "CRYPTO_SPOT",
+        "symbol": "KRW-BTC",
+        "sessionModel": "ALWAYS_OPEN",
+        "source": "upbit-public:candles",
+        "directionPolicy": "LONG_ONLY",
+        "accepted": 6,
+        "sessionBreakGaps": 0,
+        "unverifiedGaps": 0,
+        "skippedReason": null,
+        "completeThroughIso": "2026-12-02T16:00:00.000Z"
+      }
+    ]
+  },
+  "notClaimed": [
+    "승률",
+    "수익성",
+    "예측력",
+    "전략 우위",
+    "4시장 사후 평가 완성"
+  ],
+  "limitations": [
+    "KR/US 공휴일 달력이 없어 장중 공백(HOLIDAY/HALT/데이터 누락)을 확정 구분하지 못한다 — UNVERIFIED_MISSING으로 정직하게 남긴다.",
+    "Yahoo/KRX 조기폐장(반일장)은 세션 스펙에 없어 장외로 오분류될 수 있다.",
+    "KR/US/SPOT은 자연 스캐너 표본이 없어 합성 신호 레벨로 원천만 검증했다.",
+    "15m Virgin Holdout(2026-09-01~2026-10-09) 창은 열지 않았다."
+  ],
+  "note": "캔들 확보 ≠ 평가 가능 ≠ Outcome 확정 ≠ 수익성. 시장별 원천 연결만 검증했고 성과는 주장하지 않는다."
+}

@@ -1,5 +1,6 @@
 import { BASELINE_MODEL, predictTinyModel } from "./tiny-model.js";
 import { predictDeployedTinyModel, DEPLOYED_INFERENCE_CONTRACT } from "./deployment-inference.js";
+import { ACTIVE_TRAINING_PLAN, augmentRecords, resolveFeatureOrder } from "./features/auto-feature-plan.js";
 
 const CLASS_NAMES = Object.freeze(["bullish", "neutral", "bearish"]);
 
@@ -108,6 +109,12 @@ export function trainTinySoftmaxModel(records, {
 } = {}) {
   assertRecords(records, "records", { min: 90 });
   if (!Array.isArray(featureOrder) || featureOrder.length === 0) throw new TypeError("featureOrder is required");
+  // Promoted auto-features: append keys and make sure the training rows carry them.
+  // Scoring (evaluate/calibrate/compare) is untouched and stays order-agnostic.
+  if (ACTIVE_TRAINING_PLAN.active) {
+    records = augmentRecords(records, ACTIVE_TRAINING_PLAN);
+    featureOrder = resolveFeatureOrder(featureOrder, ACTIVE_TRAINING_PLAN);
+  }
   if (!Number.isInteger(epochs) || epochs < 20 || epochs > 5000) throw new RangeError("epochs must be between 20 and 5000");
   if (!(learningRate > 0 && learningRate <= 1)) throw new RangeError("learningRate must be in (0, 1]");
   if (!(l2 >= 0 && l2 <= 1)) throw new RangeError("l2 must be in [0, 1]");
