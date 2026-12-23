@@ -11643,15 +11643,21 @@ function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
             maximumPostObservationAttempts: 3
           });
           let latencyCollection = null;
-          let latencyError = null;
+          let executionInput = null;
+          let executionObservation = null;
+          let observationError = null;
           for (let attempt = 0; attempt < NATURAL_CYCLE_EXECUTION_OBSERVATION_ATTEMPTS; attempt += 1) {
             try {
               latencyCollection = await collectLatencyEvidence();
-              latencyError = null;
-              if (latencyCollection?.requestResult != null) break;
+              observationError = null;
+              executionInput = latencyCollection?.requestResult ?? null;
+              executionObservation = executionInput == null ? null : buildAuthoritativePaperExecutionObservation(executionInput);
+              if (executionObservation != null) break;
             } catch (error) {
-              latencyError = error;
+              observationError = error;
               latencyCollection = null;
+              executionInput = null;
+              executionObservation = null;
             }
             const exhausted = attempt === NATURAL_CYCLE_EXECUTION_OBSERVATION_ATTEMPTS - 1;
             traceNatural(exhausted ? "EXECUTION_OBSERVATION_RETRY_EXHAUSTED" : "EXECUTION_OBSERVATION_RETRY", {
@@ -11659,28 +11665,22 @@ function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
               attempt,
               probeQuantity,
               latencyStatus: latencyCollection?.latency?.status ?? null,
-              message: latencyError instanceof Error ? latencyError.message.slice(0, 200) : latencyError == null ? null : String(latencyError).slice(0, 200)
+              message: observationError instanceof Error ? observationError.message.slice(0, 200) : observationError == null ? null : String(observationError).slice(0, 200)
             });
             if (exhausted) break;
             await new Promise((resolve) => setTimeout(resolve, NATURAL_CYCLE_EXECUTION_OBSERVATION_RETRY_DELAY_MS));
           }
-          if (latencyError != null) throw latencyError;
-          if (latencyCollection == null) {
-            traceNatural("EXECUTION_INPUT_MISSING", { iteration, probeQuantity });
-            return partial;
-          }
+          if (observationError != null) throw observationError;
           nowMs = dependencies.now();
-          const executionInput = latencyCollection.requestResult;
-          if (!executionInput) {
+          if (!latencyCollection || !executionInput || !executionObservation) {
             traceNatural("EXECUTION_INPUT_MISSING", {
               iteration,
               probeQuantity,
               latencyStatus: latencyCollection?.latency?.status ?? null,
-              requestResultPresent: latencyCollection?.requestResult != null
+              requestResultPresent: executionInput != null
             });
             return partial;
           }
-          const executionObservation = buildAuthoritativePaperExecutionObservation(executionInput);
           const slippagePercent = executionObservation.slippage.valuePercent;
           if (!Number.isFinite(slippagePercent) || slippagePercent < 0) {
             traceNatural("SLIPPAGE_INVALID", { iteration, slippagePercent: String(slippagePercent) });
@@ -11808,9 +11808,20 @@ function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
             return partial;
           }
           const converged = Math.abs(targetQuantity - probeQuantity) <= Number.EPSILON * Math.max(1, Math.abs(targetQuantity), Math.abs(probeQuantity)) * 8;
-          if (!converged) {
+          const quantityStepValue = naturalPositive(marketEvidence.sizeMultiplier) ? marketEvidence.sizeMultiplier : null;
+          const stepConverged = !converged && quantityStepValue != null && targetQuantity > probeQuantity && targetQuantity - probeQuantity <= quantityStepValue + 1e-12;
+          const settledQuantity = converged ? targetQuantity : stepConverged ? probeQuantity : null;
+          if (settledQuantity == null) {
             probeQuantity = targetQuantity;
             continue;
+          }
+          if (stepConverged) {
+            traceNatural("SIZING_STEP_CONVERGED", {
+              iteration,
+              probeQuantity,
+              bridgeTargetQuantity: targetQuantity,
+              quantityStep: quantityStepValue
+            });
           }
           const finalFundingBoundSupplementalCostInput = naturalFundingBoundSupplementalCostInput({
             candidate,
@@ -11819,7 +11830,7 @@ function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
             sourceSupplementalCostInput,
             researchCodeSha: normalizedSha,
             entryTimestampMs: nowMs,
-            positionNotional: targetQuantity * learning.entryPrice,
+            positionNotional: settledQuantity * learning.entryPrice,
             nowMs: latencyCollection.evaluatedAtMs
           });
           const finalLatencyBinding = bindAuthoritativePaperLatencyToSupplementalCostInput({
