@@ -32,6 +32,8 @@ const SAFE_CHILD_ENV_KEYS = Object.freeze([
   'TEMP',
   'CI',
   'NODE_EXTRA_CA_CERTS',
+  // 관측 전용: 자연 사이클 단계 추적(stderr) 토글. 값 생성·권한에 관여하지 않는다.
+  'PAPER_FORWARD_NATURAL_TRACE',
 ]);
 
 const REQUIRED_LAB_FILES = Object.freeze([

@@ -1097,6 +1097,9 @@ export async function runPaperForwardScheduleCli(env = process.env, {
       settlementCostProducer = createNaturalPaperTriggerBoundSettlementCostProducer({
         collectAuthoritativeEvidence,
       });
+      // 관측 전용 추적 훅(기본 비활성). PAPER_FORWARD_NATURAL_TRACE=1 일 때만
+      // 자연 사이클이 어느 단계에서 멈추는지 stderr 로 남긴다(값 생성·권한 무변경).
+      const naturalTraceEnabled = String(env.PAPER_FORWARD_NATURAL_TRACE ?? "") === "1";
       const canonicalNaturalWiring = runtimePackage
         .createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
           researchCodeSha,
@@ -1107,6 +1110,19 @@ export async function runPaperForwardScheduleCli(env = process.env, {
               supplementalCostEvidencePath,
             ),
           },
+          ...(naturalTraceEnabled
+            ? {
+              dependencies: {
+                trace: (event) => {
+                  try {
+                    process.stderr.write(`[natural-cycle-trace] ${JSON.stringify(event)}\n`);
+                  } catch {
+                    // 추적 실패가 사이클 결과를 변경하지 않는다.
+                  }
+                },
+              },
+            }
+            : {}),
         });
       resolvedAuthoritativeSourceWiring = {
         ...canonicalNaturalWiring,
