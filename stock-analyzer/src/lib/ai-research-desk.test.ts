@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  describeIndicatorLab,
   describeMachineLearning,
+  labSideLabel,
+  laneShortLabel,
+  modelScoreLabel,
   isValidAiResearchDesk,
   providerLabel,
   roadmapStateLabel,
@@ -57,4 +61,23 @@ test('AI desk labels explain provider, verdict, roadmap and empty YouTube result
 test('machine learning summary says there is no record instead of showing zeros as success', () => {
   assert.equal(describeMachineLearning({ records: 0, latestTrainedAt: null, shadowReady: 0, insufficient: 0, verdicts: {}, recent: [] }), '아직 학습 기록이 없습니다.');
   assert.match(describeMachineLearning(payload().machineLearning), /학습 기록 1614건/);
+});
+
+test('indicator lab summary explains survivors and refuses to call a 0.5 score good', () => {
+  const lab = {
+    generatedAt: '2026-12-24T08:25:17.461Z', dataAsOf: '2026-12-23T01:00:00.000Z', stale: false, staleReason: null,
+    rules: 26, attempts: 178, survivors: 17, lanes: 8, trainedModels: 8,
+    top: [{ ruleId: 'cmf_positive', label: '자금흐름(CMF) 0.1 이상', origin: 'CMF', lane: 'US', timeframe: '1D', side: 'LONG', n: 21832, symbols: 58, tStat: 10.154, meanNet: 0.003753, h1MeanNet: 0.003, h2MeanNet: 0.004 }],
+    models: [{ lane: 'US', timeframe: '1D', trainSamples: 5000, validationSamples: 2000, trainAuc: 0.55, validationAuc: 0.4749 }],
+    costTableApproved: true, costTableSha256Short: 'aaaaaaaaaaaa', caveat: 't-통계량은 낙관적일 수 있다.',
+  };
+  assert.equal(isValidAiResearchDesk({ ...payload(), indicatorLab: lab }), true);
+  assert.match(describeIndicatorLab(lab), /17개가 기준을 통과/);
+  assert.match(describeIndicatorLab(null), /기록이 없습니다/);
+  assert.match(describeIndicatorLab({ ...lab, stale: true }), /오래됐/);
+  assert.match(modelScoreLabel(0.505), /거의 못 가림/);
+  assert.match(modelScoreLabel(0.62), /쓸 만함/);
+  assert.equal(modelScoreLabel(null), '점수 없음');
+  assert.equal(laneShortLabel('FUTURES'), '코인 선물');
+  assert.equal(labSideLabel('SHORT'), '매도(숏)');
 });

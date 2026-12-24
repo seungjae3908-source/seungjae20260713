@@ -138,3 +138,100 @@ test('current publication requires current roster binding, not just matching cyc
   assert.equal(currentPublicCyclePublication(s).currentPageReady, false);
   assert.deepEqual(currentPublicCyclePublication(s).lists.krBuy, []);
 });
+
+// ── 2026-12-24 대표 지시: 한 종목 실패로 페이지 전체를 보류하지 않는다 ──
+test('a page with per-symbol provider failures publishes the rest and records the failed symbols', () => {
+  const p = page({
+    cards: [{ signalId: 's1' }],
+    outcome: 'CANDIDATES_AVAILABLE',
+    dataState: 'partial',
+    failures: ['005930', '000660', '005380', '068270', '051910'].map((symbol) => ({ symbol, reason: 'provider_error', message: 'x' })),
+    execution: { requestedCount: 20, startedCount: 20, completedCount: 15, providerErrorCount: 5, timeoutCount: 0,
+      partial: true, timedOut: false, cancelled: false, duplicate: false },
+    universe: { source: 'krx-symbol-master', totalCount: 2000, cursor: 0, nextCursor: 20, partial: false, stale: false },
+  });
+  const decision = publicCyclePageDecision(p, 'KR_STOCK', 0);
+  assert.equal(decision.status, 'CANDIDATES_AVAILABLE');
+  assert.equal(decision.reason, 'VERIFIED_BATCH_PARTIAL_SYMBOLS');
+  assert.equal(decision.nextCursor, 20);
+  assert.equal(decision.blockedObservationOnly, false);
+  assert.deepEqual(decision.failedSymbols, ['005930', '000660', '005380', '068270', '051910']);
+  assert.equal(decision.failedSymbolCount, 5);
+});
+
+test('a page that timed out on a few symbols still publishes when at least 60% completed', () => {
+  const p = page({
+    outcome: 'VALID_ZERO_SIGNAL', dataState: 'partial',
+    failures: [...['A', 'B', 'C'].map((symbol) => ({ symbol, reason: 'provider_error' })), ...['D', 'E', 'F'].map((symbol) => ({ symbol, reason: 'timeout' }))],
+    execution: { requestedCount: 20, startedCount: 20, completedCount: 14, providerErrorCount: 3, timeoutCount: 3,
+      partial: true, timedOut: true, cancelled: false, duplicate: false },
+    universe: { source: 'krx-symbol-master', totalCount: 2000, cursor: 0, nextCursor: 20, partial: false, stale: false },
+  });
+  const decision = publicCyclePageDecision(p, 'KR_STOCK', 0);
+  assert.equal(decision.status, 'VALID_NO_TRADE');
+  assert.equal(decision.reason, 'VERIFIED_BATCH_PARTIAL_SYMBOLS');
+  assert.equal(decision.failedSymbolCount, 6);
+});
+
+test('below 60% completion, inconsistent counters, unknown failures and universe failures still fail closed', () => {
+  const base = () => page({
+    dataState: 'partial',
+    failures: Array.from({ length: 9 }, (_, i) => ({ symbol: `S${i}`, reason: 'provider_error' })),
+    execution: { requestedCount: 20, startedCount: 20, completedCount: 11, providerErrorCount: 9, timeoutCount: 0,
+      partial: true, timedOut: false, cancelled: false, duplicate: false },
+    universe: { source: 'krx-symbol-master', totalCount: 2000, cursor: 0, nextCursor: 20, partial: false, stale: false },
+  });
+  const tooFew = publicCyclePageDecision(base(), 'KR_STOCK', 0);
+  assert.equal(tooFew.status, 'SEARCH_FAILURE');
+  assert.equal(tooFew.nextCursor, 0);
+
+  const mismatch = base();
+  mismatch.execution.completedCount = 14; mismatch.execution.providerErrorCount = 5;
+  assert.equal(publicCyclePageDecision(mismatch, 'KR_STOCK', 0).status, 'SEARCH_FAILURE');
+
+  const unknown = base();
+  unknown.execution.completedCount = 15; unknown.execution.providerErrorCount = 5;
+  unknown.failures = Array.from({ length: 5 }, (_, i) => ({ symbol: `S${i}`, reason: 'weird_reason' }));
+  assert.equal(publicCyclePageDecision(unknown, 'KR_STOCK', 0).status, 'SEARCH_FAILURE');
+
+  const universeFailure = base();
+  universeFailure.failures.push({ symbol: '*', reason: 'provider_error' });
+  assert.equal(publicCyclePageDecision(universeFailure, 'KR_STOCK', 0).status, 'SEARCH_FAILURE');
+});
+
+test('current publication accepts a lane whose per-symbol failures are recorded and consistent', () => {
+  const s = snapshot();
+  const lane = s.coverage[0];
+  lane.status = 'CANDIDATES_AVAILABLE';
+  lane.cursorRotationReason = 'VERIFIED_BATCH_PARTIAL_SYMBOLS';
+  lane.responseDataState = 'partial';
+  lane.providerErrors = 5;
+  lane.failedSymbolCount = 5;
+  lane.failedSymbols = ['A', 'B', 'C', 'D', 'E'];
+  lane.pageExecution = { requestedCount: 20, startedCount: 20, completedCount: 15, failuresObserved: 5,
+    partial: true, timedOut: false, cancelled: false };
+  lane.cursorAfter = 20;
+  const ok = currentPublicCyclePublication(s);
+  assert.equal(ok.currentPageReady, true);
+  assert.deepEqual(ok.events.map((e) => e.id), ['now']);
+
+  // 실패 기록과 숫자가 어긋나면 출판하지 않는다.
+  const broken = snapshot();
+  const lane2 = broken.coverage[0];
+  Object.assign(lane2, {
+    status: 'CANDIDATES_AVAILABLE', cursorRotationReason: 'VERIFIED_BATCH_PARTIAL_SYMBOLS', responseDataState: 'partial',
+    providerErrors: 5, failedSymbolCount: 5, cursorAfter: 20,
+    pageExecution: { requestedCount: 20, startedCount: 20, completedCount: 12, failuresObserved: 5, partial: true, timedOut: false, cancelled: false },
+  });
+  assert.equal(currentPublicCyclePublication(broken).currentPageReady, false);
+
+  // 60% 미만 완료는 부분 페이지로도 출판하지 않는다.
+  const low = snapshot();
+  const lane3 = low.coverage[0];
+  Object.assign(lane3, {
+    status: 'VALID_NO_TRADE', cursorRotationReason: 'VERIFIED_BATCH_PARTIAL_SYMBOLS', responseDataState: 'partial',
+    providerErrors: 10, failedSymbolCount: 10, cursorAfter: 20,
+    pageExecution: { requestedCount: 20, startedCount: 20, completedCount: 10, failuresObserved: 10, partial: true, timedOut: false, cancelled: false },
+  });
+  assert.equal(currentPublicCyclePublication(low).currentPageReady, false);
+});

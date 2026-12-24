@@ -54,7 +54,8 @@ function rows(overrides: Partial<Record<number, string>> = {}) {
 export type SpriteKey =
   | 'market' | 'kr' | 'us' | 'spot' | 'futures' | 'signal' | 'research'
   | 'strategy' | 'ml' | 'disclosure' | 'chartA' | 'news'
-  | 'risk' | 'macro' | 'flow' | 'events' | 'quality';
+  | 'risk' | 'macro' | 'flow' | 'events' | 'quality'
+  | 'observer' | 'aiDesk';
 
 export const SPRITES: Record<SpriteKey, {
   rows: readonly string[];
@@ -330,6 +331,41 @@ export const SPRITES: Record<SpriteKey, {
     palette: { h: HAIR_TEAL, s: SKIN, g: EYE, m: '#b25a6a', b: '#e4eef2', p: '#8fa2ac', w: '#e4eef2' },
     vibe: '결측·지연 먼저 발견',
   },
+  // 관찰 데스크 캐릭터 — 민트 단발 + 메모판(상의 앞줄) + 눈동자 또렷
+  observer: {
+    rows: rows({
+      0: '..hhhhhhhh..',
+      1: '.hhhhhhhhhh.',
+      2: 'hhhhhhhhhhhh',
+      4: 'ahssssssssha',
+      5: 'hhgssssgsshh',
+      6: '.hssssssssh.',
+      7: '.hsssmmsssh.',
+      10: '..bbwbbbbw..',
+      11: '.sbbwbbbbws.',
+      12: '.sbbwbbbbws.',
+    }),
+    palette: { h: HAIR_MINT, s: SKIN, g: EYE, m: '#c4577e', a: '#ffe9a8', b: '#2f6f66', p: '#1f4a44', w: '#ffe9a8' },
+    vibe: '신호 기록·정산 관찰',
+  },
+  // AI 데스크 캐릭터 — 라벤더 트윈테일 + 안테나(무료 AI·자체 모델 학습)
+  aiDesk: {
+    rows: rows({
+      0: '.a.hhhhhh.a.',
+      1: '..hhhhhhhh..',
+      2: 'hhhhhhhhhhhh',
+      3: '.hhsssssshh.',
+      4: 'ahssssssssha',
+      5: '.hggsssshgg.',
+      6: '.hssssssssh.',
+      7: '.hsssmmsssh.',
+      10: '..bbbbbbbb..',
+      11: '.sbbaaaaabs.',
+      12: '.sbbaaaaabs.',
+    }),
+    palette: { h: HAIR_LAVENDER, s: SKIN, g: EYE, m: '#8f4fa8', a: '#f5d76e', b: '#4b3a7a', p: '#332856' },
+    vibe: '무료 AI·자체 모델 학습',
+  },
 };
 
 /** 상태 점 색 — 카드 상단 표시 */
@@ -351,4 +387,6 @@ export const SPRITE_ACCENT: Record<SpriteKey, string> = {
   flow: '#c07a3a',
   events: PIXEL.purple,
   quality: PIXEL.green,
+  observer: '#2f9e8f',
+  aiDesk: '#7a5cc7',
 };
