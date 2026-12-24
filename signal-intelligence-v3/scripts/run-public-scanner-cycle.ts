@@ -500,7 +500,7 @@ async function main() {
         decision = publicCyclePageDecision(response, lane.market, cursor, state.rosterIds?.[lane.id] ?? null);
       }
       const rosterId = response.universe.rosterId ?? null;
-      if (['VERIFIED_BATCH', 'BLOCKED_RESEARCH_ROTATION_ONLY', 'ROSTER_CHANGED_RESTART', 'ROSTER_SHRUNK_RESTART'].includes(decision.reason)) {
+      if (['VERIFIED_BATCH', 'VERIFIED_BATCH_PARTIAL_SYMBOLS', 'BLOCKED_RESEARCH_ROTATION_ONLY', 'ROSTER_CHANGED_RESTART', 'ROSTER_SHRUNK_RESTART'].includes(decision.reason)) {
         state.rosterIds[lane.id] = rosterId;
       }
       const status = decision.status;
@@ -600,6 +600,9 @@ async function main() {
         universeProviderErrors: Number(response.universe.providerErrorCount ?? 0),
         responseDataState: response.dataState ?? null,
         scannedCards: response.cards.length,
+        // 종목 단위 실패를 숨기지 않고 기록한다(대표 지시 2026-12-24).
+        failedSymbolCount: decision.failedSymbolCount ?? 0,
+        failedSymbols: decision.failedSymbols ?? [],
         sGradeCards: response.cards.filter((card) => card.signalGrade === 'S').length,
         aGradeCards: response.cards.filter((card) => card.signalGrade === 'A').length,
         // Watch list for the room brief: names only, never a plan or authority.
