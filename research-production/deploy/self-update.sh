@@ -396,6 +396,29 @@ if (( ai_rc != 0 )); then
   exit 1
 fi
 
+# 컷오버 직후 paper state 자가 정합: RESEARCH_CODE_SHA가 새 릴리스로 바뀌면
+# publisher binding과 flat 스냅샷 sourceSha도 즉시 같은 SHA로 맞춰야 한다.
+# (30분 주기 reconcile 타이머를 기다리면 그 사이 전 사이클이 WRONG_CYCLE로
+#  BLOCKED_DATA가 된다.) 실패해도 컷오버 자체는 유효하므로 상태에만 남긴다.
+reconcile_detail="paper state reconcile not run"
+reconcile_ok=false
+if systemctl start paper-forward-snapshot-reconcile.service > "$work/reconcile.log" 2>&1; then
+  reconcile_ok=true
+elif [[ -r /opt/stock-app/ops/reconcile-paper-forward-snapshot.sh ]] \
+    && bash /opt/stock-app/ops/reconcile-paper-forward-snapshot.sh >> "$work/reconcile.log" 2>&1; then
+  reconcile_ok=true
+fi
+if [[ "$reconcile_ok" == true ]]; then
+  bound_sha="$(node -e 'try{process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).paperRuntimeSourceSha||""))}catch{}' /opt/stock-app-data/paper-forward-v1/publisher-binding.json 2>/dev/null || true)"
+  if [[ "$bound_sha" == "$main_sha" ]]; then
+    reconcile_detail="paper state reconciled"
+  else
+    reconcile_detail="paper state reconcile ok but binding sha $(printf '%.8s' "$bound_sha") != release"
+  fi
+else
+  reconcile_detail="paper state reconcile failed (see reconcile.log)"
+fi
+
 watch_detail="market watch was not running"
 if [[ "$watch_was_active" == true ]]; then
   if env TARGET_SHA="$main_sha" bash "$work/activate-lightweight-market-watch.sh" preflight > "$work/watch.log" 2>&1 \
@@ -406,4 +429,4 @@ if [[ "$watch_was_active" == true ]]; then
   fi
 fi
 
-write_status UPDATED "$main_sha" "$current_sha" "$watch_detail"
+write_status UPDATED "$main_sha" "$current_sha" "$watch_detail; $reconcile_detail"
