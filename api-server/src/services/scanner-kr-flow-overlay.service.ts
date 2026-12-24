@@ -214,6 +214,20 @@ function attachEvidence(
 }
 
 /** KR 카드에 기관·외국인 수급 보정을 적용한다. 스냅샷이 없으면 미확인 근거만 남긴다. */
+/**
+ * [2026-12-24] 수급 오버레이 증거의 관측 시각은 '스캔된 카드의 데이터 관측 시각'을 쓴다.
+ * 벽시계 nowMs 로 찍으면 후처리 시점이 카드 observedAt 보다 3~4초 뒤가 되어, 포워드
+ * 관찰자(latestCardEvidenceTimestamp)가 "증거가 신호보다 미래"로 판정해 US 10/10 카드가
+ * DATA_TIMESTAMP_FROM_MATCHED_EVIDENCE_REQUIRED 로 전부 차단됐다(실측: volume-flow
+ * 05:49:25.6Z vs card 05:49:22.0Z). 계산에 쓴 캔들은 카드와 같은 완료봉이므로
+ * 관측 시각도 카드와 같아야 한다.
+ */
+function flowEvidenceObservedAt(card: ScannerSignalCard, nowMs: number): string {
+  const parsed = Date.parse(String(card?.observedAt ?? ''));
+  if (Number.isFinite(parsed)) return new Date(parsed).toISOString();
+  return new Date(nowMs).toISOString();
+}
+
 export function applyKrFlowOverlay(input: {
   card: ScannerSignalCard;
   snapshot: KrFlowSnapshot | null | undefined;
@@ -221,7 +235,7 @@ export function applyKrFlowOverlay(input: {
 }): ScannerSignalCard {
   const { card, snapshot, nowMs } = input;
   if (card.direction !== 'LONG') return card;
-  const observedAt = new Date(nowMs).toISOString();
+  const observedAt = flowEvidenceObservedAt(card, nowMs);
   if (!snapshot) {
     return attachEvidence(card, {
       key: 'flow',
@@ -282,7 +296,7 @@ export function applyUsVolumeFlowOverlay(input: {
   const { card, candles, nowMs } = input;
   if (card.direction !== 'LONG') return card;
   const snapshot = usVolumeFlowFromCandles(candles);
-  const observedAt = new Date(nowMs).toISOString();
+  const observedAt = flowEvidenceObservedAt(card, nowMs);
   if (!snapshot) {
     return attachEvidence(card, {
       key: 'volume-flow',

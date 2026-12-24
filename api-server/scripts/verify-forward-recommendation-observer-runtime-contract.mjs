@@ -72,7 +72,9 @@ for (const forbidden of [
 assert(runner.includes('withYahooPublicOnlyStockData'), 'stock scanner must be isolated behind Yahoo public-only adapter');
 assert(runner.includes("'signal-intelligence-forward-observer-public-only'"), 'stock observer must select the existing scanner public-core guard');
 assert(runner.includes('memberId: FORWARD_OBSERVER_PUBLIC_STOCK_MEMBER_ID'), 'stock scanner call must use the public-core member identity');
-assert(runner.includes('getCandlesMeta(ticker: string, timeframe?: Timeframe)'), 'Yahoo adapter must cover the scanner getCandlesMeta seam');
+assert(runner.includes('getCandlesMeta(\n      ticker: string,\n      timeframe?: Timeframe,\n      options?: YahooChartRequestOptions,'), 'Yahoo adapter must cover the scanner getCandlesMeta seam');
+assert(runner.includes('yahoo.getCandles(ticker, timeframe, options)'), 'Yahoo adapter must forward scanner request options (purpose/exchange/signal)');
+assert(runner.includes('yahoo.getQuote(ticker, options)'), 'Yahoo quote adapter must forward scanner request options');
 assert(runner.includes('mutable.getCandlesMeta = async') && runner.includes("provider: 'yahoo'"), 'scanner candle metadata must stay on Yahoo public data');
 assert(
   runner.includes("process.env.SIGNAL_INTELLIGENCE_PUBLIC_ONLY_UNIVERSE = 'true'"),
