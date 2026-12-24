@@ -248,7 +248,7 @@ export const IDENTITY_CONTRACTS = [
       { id: 'ai-chat-backend-timeframe', paths: ['api-server/src/services/ai-chat.service.ts'], allOf: ['row.timeframe', 'row.action', 'selection: context', 'publicQuestionPayload(message, publicContext'] },
       { id: 'ai-chat-request-scope', paths: ['stock-analyzer/src/lib/ai-chat-selection.ts'], allOf: ['timeframe: selection.timeframe', 'action: selection.action', 'selectedAt: selection.selectedAt', 'signal.aborted'] },
       { id: 'ai-chat-stale-selection-isolation', paths: ['stock-analyzer/src/pages/ai-chat.tsx'], allOf: ['key={aiChatSelectionKey(selection)}', 'acceptAiChatSelectionReply(payload.selection', 'controllerRef.current?.abort()'] },
-      { id: 'selection-url-direction', paths: ['stock-analyzer/src/lib/analysis-selection.tsx'], allOf: ["action: params.get('action')", "params.set('action', selection.action)"] },
+      { id: 'selection-url-direction', paths: ['stock-analyzer/src/lib/analysis-selection.tsx', 'stock-analyzer/src/lib/analysis-selection-core.ts'], allOf: ["action: params.get('action')", "params.set('action', selection.action)"] },
     ],
     transport: {
       paths: ['stock-analyzer/src/pages/scanner.tsx', 'stock-analyzer/src/lib/analysis-selection.tsx'],

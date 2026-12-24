@@ -5,6 +5,7 @@ import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { SettingsProvider } from '@/lib/settings';
 import { AuthProvider, useAuth } from '@/lib/auth';
+import { CapabilityGate } from '@/components/capability-gate';
 import { AppBackground } from '@/components/app-background';
 import { OfflineBanner } from '@/components/offline-banner';
 import { useSettingsModal } from '@/lib/settings-modal';
@@ -166,7 +167,15 @@ function AuthenticatedApp() {
     return <AuthBootstrapRetryScreen />;
   }
   if (!auth.configured || !auth.isApproved) return <Suspense fallback={<PageFallback />}><AccountPage /></Suspense>;
-  return <><AutoBackupSync /><ApprovedRouter /></>;
+  // 보호된 제품 화면은 기본 정보 권한(canAccessBasicInfo)을 가진 승인 회원만 연다.
+  return (
+    <>
+      <AutoBackupSync />
+      <CapabilityGate capability="canAccessBasicInfo">
+        <ApprovedRouter />
+      </CapabilityGate>
+    </>
+  );
 }
 
 function App() {
