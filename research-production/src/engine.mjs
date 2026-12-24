@@ -289,6 +289,17 @@ export function buildTaskPlan({
         }
         env.PAPER_FORWARD_SUPPLEMENTAL_COST_EVIDENCE_PATH = supplementalCostEvidencePath;
       }
+      const profitCalibrationArtifactPath = inheritedEnv?.PAPER_FORWARD_PROFIT_CALIBRATION_ARTIFACT_PATH;
+      if (profitCalibrationArtifactPath != null && profitCalibrationArtifactPath !== '') {
+        if (typeof profitCalibrationArtifactPath !== 'string'
+          || profitCalibrationArtifactPath.trim() !== profitCalibrationArtifactPath
+          || /[\0\r\n]/u.test(profitCalibrationArtifactPath)
+          || !isAbsolute(profitCalibrationArtifactPath)
+          || resolve(profitCalibrationArtifactPath) !== profitCalibrationArtifactPath) {
+          throw new Error('Research Paper profit calibration artifact path must be a normalized absolute path');
+        }
+        env.PAPER_FORWARD_PROFIT_CALIBRATION_ARTIFACT_PATH = profitCalibrationArtifactPath;
+      }
       const runtimeDirectory = String(inheritedEnv?.RUNTIME_DIRECTORY ?? '').trim();
       if (runtimeDirectory) {
         if (!isAbsolute(runtimeDirectory)) {
