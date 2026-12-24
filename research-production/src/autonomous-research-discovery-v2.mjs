@@ -62,6 +62,7 @@ export function isNonStrategySourcePathV2(path) {
   return words.some((word) => NON_STRATEGY_WORDS.has(word));
 }
 const MAX_FAILED_SOURCE_FILES = 500;
+const CATALOG_FALLBACK_MAX_ATTEMPTS = 3;
 
 // Four-market research lanes. Stocks and coin spot are LONG only (buy then
 // sell); coin futures are researched both LONG and SHORT. Every lane is
@@ -121,6 +122,26 @@ async function discoveryAttemptCount(root) {
 
 async function selectResearchLane(root, lanes) {
   return lanes[(await discoveryAttemptCount(root)) % lanes.length];
+}
+
+// 검증된 카탈로그의 한 항목을 그대로 소스 계획으로 쓴다. 무료 모델이 404/이미
+// 스테이징된 소스처럼 쓸 수 없는 선택을 반복해 틱이 통째로 비는 것을 막고,
+// 남은 검증 소스로 결정적으로 진행한다(2026-12-24 08:48 실측: 404 1회 +
+// ALREADY_STAGED 1회로 sourceAttempts 소진 → closed-loop 10시간 정지).
+export function catalogPlanV2(entry, attempt) {
+  const match = SAFE_REPOSITORY.exec(String(entry?.repository ?? ''));
+  return Object.freeze({
+    repository: String(entry.repository).replace(/\/$/u, ''),
+    owner: match ? match[1] : '',
+    repo: match ? match[2] : '',
+    branch: entry.branch,
+    sourcePath: entry.sourcePath,
+    licensePath: entry.licensePath,
+    proposedStrategyId: `CatalogFallback${attempt}`,
+    proposal: 'verified catalog fallback after rejected model pick',
+    intendedRegime: null,
+    independenceRationale: null,
+  });
 }
 
 // Offer a small rotating window of the untried catalog. A short prompt is
@@ -1035,6 +1056,8 @@ export async function runAutonomousResearchDiscoveryV2({
   let failedSources = await priorFailedSources(root, Array.isArray(verifiedSourceCatalog) ? verifiedSourceCatalog : []);
   const rejectionCounts = await priorRejectionCounts(root);
   const lane = await selectResearchLane(root, activeLanes(researchLanes, env));
+  let pendingCatalogEntry = null;
+  let catalogFallbacksUsed = 0;
   for (let sourceAttempt = 1; ; sourceAttempt += 1) {
   const calls = { attempted: 0, succeeded: 0, failed: 0, retried: 0 };
   // One logical stage = one attempted call; transient 503/timeout retries of
@@ -1059,25 +1082,18 @@ export async function runAutonomousResearchDiscoveryV2({
     calls.succeeded += 1;
     if (planned?.provider !== policy.provider || planned?.model !== policy.model) throw new Error('AI_DISCOVERY_PROVIDER_IDENTITY_MISMATCH');
     let plan = pinKnownRepositoryBranchV2(parseSourcePlan(planned.answer), Array.isArray(verifiedSourceCatalog) ? verifiedSourceCatalog : []);
-    // 무료 모델이 이미 거절된 소스를 두 번 이상 다시 골랐다면(3번째 제안) 같은 거절을
-    // 반복하지 않고, 검증된 카탈로그에 남은 미시도 소스를 결정적으로 이어서 시도한다.
-    // 카탈로그가 비어 있거나 처음 거절된 경우는 기존처럼 fail-closed 로 거절한다.
-    if (failedSources.includes(`${plan.repository}:${plan.sourcePath}`)
+    if (pendingCatalogEntry) {
+      // 앞선 시도가 모델 선택 문제(404·이미 스테이징·반복 거절)로 소진됐다. 계획 단계
+      // 호출은 그대로 수행해 활성화 증명의 2회 호출 계약을 유지하되, 소스는 남은
+      // 검증 카탈로그 항목으로 결정적으로 고정한다.
+      plan = catalogPlanV2(pendingCatalogEntry, sourceAttempt);
+      pendingCatalogEntry = null;
+    } else if (failedSources.includes(`${plan.repository}:${plan.sourcePath}`)
       && catalog.length > 0 && (rejectionCounts.get(`${plan.repository}:${plan.sourcePath}`) ?? 0) >= 2) {
-      const fallback = catalog[(sourceAttempt - 1) % catalog.length];
-      const match = SAFE_REPOSITORY.exec(String(fallback.repository ?? ''));
-      plan = Object.freeze({
-        repository: String(fallback.repository).replace(/\/$/u, ''),
-        owner: match ? match[1] : '',
-        repo: match ? match[2] : '',
-        branch: fallback.branch,
-        sourcePath: fallback.sourcePath,
-        licensePath: fallback.licensePath,
-        proposedStrategyId: `CatalogFallback${sourceAttempt}`,
-        proposal: 'verified catalog fallback after repeated rejected model pick',
-        intendedRegime: null,
-        independenceRationale: null,
-      });
+      // 무료 모델이 이미 거절된 소스를 두 번 이상 다시 골랐다면(3번째 제안) 같은 거절을
+      // 반복하지 않고, 검증된 카탈로그에 남은 미시도 소스를 결정적으로 이어서 시도한다.
+      // 카탈로그가 비어 있거나 처음 거절된 경우는 기존처럼 fail-closed 로 거절한다.
+      plan = catalogPlanV2(catalog[(sourceAttempt - 1) % catalog.length], sourceAttempt);
     }
     candidate = { repository: plan.repository, branch: plan.branch, sourcePath: plan.sourcePath, licensePath: plan.licensePath,
       strategyId: plan.proposedStrategyId, family: null, templateId: null, sourceRevision: null, sourceSha256: null,
@@ -1198,6 +1214,24 @@ export async function runAutonomousResearchDiscoveryV2({
       // for a different one now. The failed record above stays on disk.
       failedSources = Object.freeze([...new Set([...failedSources, sourceKey])].sort().slice(-40));
       continue;
+    }
+    // 모델 재시도 예산을 다 쓴 뒤에도 검증 카탈로그에 미시도 소스가 남아 있고 실패
+    // 원인이 "이 선택을 쓸 수 없다"에 그친다면, 남은 검증 소스로 한 번 더 진행한다.
+    // 서버 오류·provider 실패·근거 없는 저장소(카탈로그 밖)는 기존처럼 fail-closed.
+    // 반복 거절(PREVIOUSLY_REJECTED)은 위의 in-loop 대체가 이미 맡는다. 여기서는 모델
+    // 재시도 예산이 소진된 뒤 남은 경우만 처리한다.
+    const catalogFallbackReasons = new Set([
+      'AI_DISCOVERY_SOURCE_ALREADY_STAGED',
+      'PUBLIC_SOURCE_HTTP_404',
+    ]);
+    if (calls.failed === 0 && catalogFallbackReasons.has(reason) && catalogFallbacksUsed < CATALOG_FALLBACK_MAX_ATTEMPTS) {
+      if (sourceKey) failedSources = Object.freeze([...new Set([...failedSources, sourceKey])].sort().slice(-40));
+      const remaining = untriedCatalog(Array.isArray(verifiedSourceCatalog) ? verifiedSourceCatalog : [], priorSourceIds, failedSources);
+      if (remaining.length > 0) {
+        pendingCatalogEntry = remaining[0];
+        catalogFallbacksUsed += 1;
+        continue;
+      }
     }
     return result;
   }
