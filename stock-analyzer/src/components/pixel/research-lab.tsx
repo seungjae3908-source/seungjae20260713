@@ -25,6 +25,7 @@ import {
 } from './lab-report';
 import { SPRITES } from './sprites';
 import { PixelSprite } from './ui';
+import { ResearchForwardObserverDeskPanel } from '@/components/research-forward-observer-desk';
 
 type LanePayload = {
   laneState: DeptState;
@@ -604,6 +605,10 @@ export function ResearchLab() {
 
   return (
     <div className="lab-shell" data-testid="research-lab">
+      {/* 관찰 데스크 — 검색기 신호를 기록만 하는 곳(초보자용). 기본은 한 줄 요약, 자세히 보기로 펼친다. */}
+      <div style={{ flex: '0 0 auto', textAlign: 'left' }}>
+        <ResearchForwardObserverDeskPanel />
+      </div>
       <div className="lab-body">
         <div className="lab-left">
           {/* 하나의 오픈 오피스 — 벽·바닥·소품은 공용, 그 안에 4개 부서 책상 */}

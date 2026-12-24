@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Eye, RefreshCw, ShieldCheck } from 'lucide-react';
 import { authorizedFetch } from '@/lib/auth-fetch';
@@ -109,6 +110,7 @@ function LaneRow({ lane }: { lane: DeskLane }) {
 
 /** 관찰 데스크 — 전진 관찰 기록을 초보자용으로 요약한 읽기 전용 화면. 주문하지 않는다. */
 export function ResearchForwardObserverDeskPanel() {
+  const [open, setOpen] = useState(false);
   const query = useQuery({
     queryKey: ['research-forward-observer-desk'],
     queryFn: ({ signal }) => fetchDesk(signal),
@@ -149,28 +151,38 @@ export function ResearchForwardObserverDeskPanel() {
       ) : null}
 
       {desk ? (
-        <div className="mt-4 space-y-5">
+        <div className="mt-4 space-y-3">
           {desk.stale ? (
             <p role="status" className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs font-bold text-amber-800 dark:text-amber-300">
               기록 갱신이 오래됐습니다(마지막 갱신 {formatTime(desk.generatedAt)}). 아래 숫자는 그 시점 기준입니다.
             </p>
           ) : null}
 
-          <div>
-            <h3 className="text-sm font-black">1. 지금까지 기록</h3>
-            <p className="mt-1.5 text-sm font-bold">
-              모두 {desk.totals.observed}건 · 정산 대기 {desk.totals.pending}건 · 정산 완료 {desk.totals.settled}건
+          <div className="rounded-2xl border border-card-border bg-background p-3.5">
+            <p className="text-sm font-black">
+              모두 {desk.totals.observed}건 기록 · 정산 대기 {desk.totals.pending}건 · 정산 완료 {desk.totals.settled}건
             </p>
             {markets.length > 0 ? (
               <p className="mt-1 text-xs text-muted-foreground">
-                {markets.map((row) => `${marketLabel(row.market)} ${row.observed}건(완료 ${row.settled}건)`).join(' · ')}
+                {markets.map((row) => `${marketLabel(row.market)} ${row.observed}건`).join(' · ')}
               </p>
             ) : null}
-            <p className="mt-1 text-[11px] text-muted-foreground">정산 완료 {desk.totals.settled}건 · 마지막 점검 {formatTime(desk.generatedAt)}</p>
+            <p className="mt-1 text-[11px] text-muted-foreground">마지막 점검 {formatTime(desk.generatedAt)}</p>
+            <button
+              type="button"
+              onClick={() => setOpen((value) => !value)}
+              aria-expanded={open}
+              data-testid="desk-toggle"
+              className="mt-2 min-h-9 rounded-xl border border-card-border px-3 text-xs font-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              {open ? '간단히 보기' : `자세히 보기 (전략 ${desk.pools.length}개 · 점검 ${lanes.length}개)`}
+            </button>
           </div>
 
+          {open ? (
+        <div className="space-y-5">
           <div>
-            <h3 className="text-sm font-black">2. 어떤 전략이 통과했나</h3>
+            <h3 className="text-sm font-black">1. 어떤 전략이 통과했나</h3>
             <p className="mt-1 text-[11px] text-muted-foreground">
               비용을 뺀 결과가 {desk.admission.minimumSampleSize ?? 30}건 이상 쌓여서 플러스면 알림 후보가 됩니다. 최근 결과가 마이너스면 다시 보류됩니다.
             </p>
@@ -186,7 +198,7 @@ export function ResearchForwardObserverDeskPanel() {
           </div>
 
           <div>
-            <h3 className="text-sm font-black">3. 마지막 점검에서 무슨 일이 있었나</h3>
+            <h3 className="text-sm font-black">2. 마지막 점검에서 무슨 일이 있었나</h3>
             {lanes.length === 0 ? (
               <p className="mt-2 text-xs text-muted-foreground">마지막 점검 기록이 없습니다.</p>
             ) : (
@@ -197,7 +209,7 @@ export function ResearchForwardObserverDeskPanel() {
           <div className="rounded-2xl border border-card-border bg-background p-3.5 text-xs">
             <div className="flex items-center gap-1.5">
               <ShieldCheck className="h-4 w-4 text-primary" aria-hidden="true" />
-              <h3 className="font-black">4. 수익 계산에 쓴 비용표</h3>
+              <h3 className="font-black">3. 수익 계산에 쓴 비용표</h3>
             </div>
             {desk.costTable.approved ? (
               <p className="mt-1.5 text-muted-foreground">
@@ -209,6 +221,9 @@ export function ResearchForwardObserverDeskPanel() {
               </p>
             )}
           </div>
+
+        </div>
+          ) : null}
 
           <p className="rounded-2xl bg-muted/50 p-3 text-[11px] leading-5 text-muted-foreground" data-testid="desk-disclaimer">
             {desk.disclaimer} 이 화면의 숫자는 지금까지의 모의 기록일 뿐 앞으로의 결과를 약속하지 않습니다.
