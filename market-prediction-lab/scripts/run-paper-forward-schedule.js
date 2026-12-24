@@ -29,6 +29,121 @@ import {
 import { createNaturalPaperTriggerBoundSettlementCostProducer } from "../src/natural-paper-trigger-bound-settlement-cost-producer-v1.js";
 import { createNaturalPaperAuthoritativeSettlementCostCollector } from "../src/natural-paper-authoritative-settlement-cost-collector-v1.js";
 import { materializeApprovedPaperRiskPolicyRecord } from "./materialize-paper-risk-policy-record.mjs";
+import { createCanonicalPaperProfitInputForCard } from "../src/canonical-paper-profit-input-composer-v1.js";
+
+const DEFAULT_PROFIT_CALIBRATION_ARTIFACT_PATH =
+  "/opt/stock-app-data/paper-forward-v1/forward-observer/profit-calibrations.json";
+const DEFAULT_PROFIT_CALIBRATION_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+
+function calibrationIdentityOf(paperCandidate) {
+  const signal = paperCandidate?.signal;
+  const strategy = signal?.strategyIdentity;
+  if (!signal || !strategy) return null;
+  return Object.freeze({
+    strategyId: strategy.strategyId ?? null,
+    strategyVersion: strategy.strategyVersion ?? null,
+    parameterHash: strategy.parameterHash ?? null,
+    researchCodeSha: typeof strategy.researchCodeSha === "string" ? strategy.researchCodeSha.toLowerCase() : null,
+    market: signal.market ?? null,
+    symbol: signal.symbol ?? null,
+    timeframe: signal.timeframe ?? null,
+    horizon: signal.horizon ?? null,
+    direction: signal.direction ?? null,
+  });
+}
+
+function sameCalibrationIdentity(left, right) {
+  if (!left || !right) return false;
+  return left.strategyId === right.strategyId
+    && left.strategyVersion === right.strategyVersion
+    && left.parameterHash === right.parameterHash
+    && String(left.researchCodeSha ?? "").toLowerCase() === String(right.researchCodeSha ?? "").toLowerCase()
+    && left.market === right.market
+    && left.symbol === right.symbol
+    && left.timeframe === right.timeframe
+    && left.horizon === right.horizon
+    && left.direction === right.direction;
+}
+
+function validProfitCalibrationArtifact(artifact, researchCodeSha, nowMs, maxAgeMs) {
+  if (artifact?.schemaVersion !== "forward-observer-profit-calibration-artifact-v1") return false;
+  if (String(artifact.researchCodeSha ?? "").toLowerCase() !== researchCodeSha) return false;
+  const safety = artifact.safety ?? {};
+  if (safety.executionAuthority !== "NONE"
+    || safety.liveOrderAllowed !== false
+    || safety.privateTradingApiAllowed !== false
+    || safety.profitabilityClaimAllowed !== false) return false;
+  const generatedAtMs = Date.parse(artifact.generatedAt ?? "");
+  if (!Number.isFinite(generatedAtMs) || generatedAtMs <= 0) return false;
+  if (nowMs - generatedAtMs > maxAgeMs) return false;
+  return artifact.calibrations != null && typeof artifact.calibrations === "object";
+}
+
+/**
+ * Profit Gate 보정·비용 입력 배선. 관찰자 산출 보정 아티팩트(정확히 같은 신원의
+ * 정산 표본이 30건 이상일 때만 READY)와 카드 승인 번들의 #322 비용 증거를
+ * 그대로 소비한다. 증거가 없거나 신선하지 않으면 null 을 반환하고 composer가
+ * NO_TRADE 로 막는다(보정값·비용을 여기서 만들어내지 않는다).
+ */
+function buildCanonicalPaperProfitInputForCard({ env, researchCodeSha }) {
+  const artifactPath = env.PAPER_FORWARD_PROFIT_CALIBRATION_ARTIFACT_PATH
+    ?? DEFAULT_PROFIT_CALIBRATION_ARTIFACT_PATH;
+  const maxAgeRaw = Number(env.PAPER_FORWARD_PROFIT_CALIBRATION_MAX_AGE_MS ?? DEFAULT_PROFIT_CALIBRATION_MAX_AGE_MS);
+  const maxAgeMs = Number.isFinite(maxAgeRaw) && maxAgeRaw > 0 ? maxAgeRaw : DEFAULT_PROFIT_CALIBRATION_MAX_AGE_MS;
+
+  const calibrationForCard = async (card, selectedMarket, paperCandidate) => {
+    try {
+      const identity = calibrationIdentityOf(paperCandidate);
+      if (!identity) return null;
+      const text = await readFile(artifactPath, "utf8");
+      const artifact = JSON.parse(text);
+      if (!validProfitCalibrationArtifact(artifact, researchCodeSha, Date.now(), maxAgeMs)) return null;
+      for (const calibration of Object.values(artifact.calibrations)) {
+        if (calibration?.identity && sameCalibrationIdentity(calibration.identity, identity)) return calibration;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  };
+
+  const costEvidenceForCard = async (card) => {
+    const bundle = card?.paperAdmissionEvidenceBundle;
+    const execution = bundle?.executionEvidence;
+    const costPolicy = execution?.costPolicy;
+    const provenance = execution?.costProvenance;
+    if (!bundle || bundle.executionAuthority !== "NONE") return null;
+    if (bundle.orderSubmitted !== false || bundle.exchangeRequestSent !== false) return null;
+    if (!costPolicy || !provenance?.components) return null;
+    const percent = (name) => provenance.components?.[name]?.valuePercent;
+    const policy = Object.freeze({
+      source: "EXPLICIT_RUNTIME_POLICY",
+      id: costPolicy.version,
+      market: provenance.market,
+      commissionPercent: percent("commission"),
+      taxPercent: percent("tax"),
+      spreadPercent: percent("spread"),
+      slippagePercent: percent("slippage"),
+      fundingPercent: percent("funding"),
+      latencyPercent: percent("latency"),
+      liquidityImpactPercent: percent("liquidityImpact"),
+      partialFillImpactPercent: percent("partialFillImpact"),
+    });
+    return Object.freeze({
+      status: "READY",
+      blockers: Object.freeze([]),
+      policy,
+      provenance,
+      executionAuthority: "NONE",
+      orderSubmitted: false,
+      exchangeRequestSent: false,
+      privateApiUsed: false,
+      liveTrading: false,
+    });
+  };
+
+  return createCanonicalPaperProfitInputForCard({ calibrationForCard, costEvidenceForCard });
+}
 
 const TRUTHY = new Set(["1", "true", "yes", "on", "enabled"]);
 const forbiddenActivationKeys = [
@@ -1171,6 +1286,9 @@ export async function runPaperForwardScheduleCli(env = process.env, {
       const dependencies = authoritativePaperDependenciesFactory({
         sourceWiring: resolvedAuthoritativeSourceWiring,
         providerOptions: { env },
+        runtimeOptions: {
+          profitInputForCard: buildCanonicalPaperProfitInputForCard({ env, researchCodeSha }),
+        },
         runtimeFactory: createNaturalFunnelObservedPaperRuntimeFromSourceWiring,
       });
       invocation.publicEvidenceProvider = Object.freeze({
