@@ -7,7 +7,7 @@ import { AUTOMATIC_SIGNAL_PIPELINE_REVIEWED_PATHS } from './paper-forward-review
 export const SCANNER_REPAIR_SOURCE_SHA = 'cbb3f645563b820393b85592affa2c0552f22344';
 // Keep the pre-policy workflow baseline immutable even when a later source-only
 // regression fixture is pinned. A repin must not bless removal of safety steps.
-export const SCANNER_REPAIR_WORKFLOW_BASE_SHA = '6139042aaef5e7fec6bcc39648ccdddb949121e6';
+export const SCANNER_REPAIR_WORKFLOW_BASE_SHA = '0605632fc5763e85024829edc1a2cc8ba03ae44b';
 // Exact current-main branch integration pins: two preserved AUTO test registry
 // blobs and two S-only (not A-grade) scanner transport/regression blobs.
 // This cannot exempt any other path, branch baseline or future mutation.

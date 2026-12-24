@@ -206,3 +206,15 @@ test('Korean ETF suffix mismatch retries the other exchange suffix after not-fou
   assert.ok(symbols.includes('102110.KQ'));
   assert.ok(symbols.includes('102110.KS'));
 });
+
+test('scanner chart uses the 6s scanner network budget instead of the 2.8s browser default', async t => {
+  // 회귀: 예전에는 스캐너 예산(6초)을 넘겨도 fetchJson 하드 타임아웃이 2.8초로 고정돼
+  // 3초 내외로 응답하는 종목이 YAHOO_FETCH_TIMEOUT/HEDGED_PAIR_FAILED 로 실패했다.
+  t.mock.method(globalThis, 'fetch', async () => {
+    await new Promise(resolve => setTimeout(resolve, 3_050));
+    return new Response(JSON.stringify({ chart: { result: [{ meta: { symbol: 'AAPL', regularMarketTime: 1_700_000_000 }, timestamp: [1_700_000_000],
+      indicators: { quote: [{ open: [100], high: [102], low: [99], close: [101], volume: [10] }] } }] } }));
+  });
+  const candles = await getCandles('AAPL', '1D', { purpose: 'scanner' });
+  assert.ok(Array.isArray(candles) && candles.length > 0);
+});

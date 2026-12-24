@@ -287,7 +287,7 @@ type YahooFetchHooks = {
   onPreNetworkFailure?: (error: unknown) => void;
 };
 
-async function fetchJson<T>(url: string, signal?: AbortSignal, hooks?: YahooFetchHooks): Promise<T> {
+async function fetchJson<T>(url: string, signal?: AbortSignal, hooks?: YahooFetchHooks, budgetMs: number = YAHOO_CHART_BUDGET_MS): Promise<T> {
   if (yahooInCooldown()) {
     const error = new Error('YAHOO_RATE_LIMIT_COOLDOWN');
     hooks?.onPreNetworkFailure?.(error);
@@ -354,7 +354,7 @@ async function fetchJson<T>(url: string, signal?: AbortSignal, hooks?: YahooFetc
         const error = new Error('YAHOO_FETCH_TIMEOUT');
         hardTimeoutController.abort(error);
         reject(error);
-      }, YAHOO_CHART_BUDGET_MS);
+      }, budgetMs);
       timer.unref?.();
       if (signal) {
         onAbort = () => {
@@ -373,8 +373,8 @@ async function fetchJson<T>(url: string, signal?: AbortSignal, hooks?: YahooFetc
   }
 }
 
-async function validChart(url: string, signal: AbortSignal, hooks?: YahooFetchHooks): Promise<YahooChartResult> {
-  const data = await fetchJson<any>(url, signal, hooks);
+async function validChart(url: string, signal: AbortSignal, hooks?: YahooFetchHooks, budgetMs: number = YAHOO_CHART_BUDGET_MS): Promise<YahooChartResult> {
+  const data = await fetchJson<any>(url, signal, hooks, budgetMs);
   const result = data?.chart?.result?.[0];
   if (!result?.indicators?.quote?.[0]) throw new Error(`YAHOO_CHART_EMPTY_RESULT:${url}`);
   return result as YahooChartResult;
@@ -417,7 +417,7 @@ async function hedgedYahooChart(
   function startSecond() {
     if (secondStarted || finished || signal?.aborted) return;
     secondStarted = true;
-    validChart(urls[1], controllers[1].signal, { onNetworkStart: armNetworkBudget }).then(resolveSecond, rejectSecond);
+    validChart(urls[1], controllers[1].signal, { onNetworkStart: armNetworkBudget }, budgetMs).then(resolveSecond, rejectSecond);
   }
   const onPreNetworkFailure = (error: unknown) => {
     if (finished) return;
@@ -432,7 +432,7 @@ async function hedgedYahooChart(
   const first = validChart(urls[0], controllers[0].signal, {
     onNetworkStart: armNetworkBudget,
     onPreNetworkFailure,
-  });
+  }, budgetMs);
   // 보조 호스트가 시작되지 않은 채 첫 요청만 거절돼도 Promise.any 가 빈손으로 끝나지
   // 않도록, 첫 요청의 사전 실패 경로에서 두 번째 요청을 만들고 그 결과를 같은 race 에 넣는다.
   first.catch((error) => {

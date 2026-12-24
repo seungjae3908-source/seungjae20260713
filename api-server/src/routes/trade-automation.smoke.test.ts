@@ -2119,9 +2119,11 @@ test('member order baseline stays 500k while an administrator may save the 1M ba
       body: JSON.stringify(requestBody),
     });
     assert.equal(saved.status, 200);
-    // 1회 한도 = min(총자금 10%, 역할 상한). 회원 상한은 50만원이라 50만원이 적용된다.
-    const memberSaved = await saved.json() as { policy: { maxOrderKrw: number } };
-    assert.equal(memberSaved.policy.maxOrderKrw, 500_000);
+    // 회원 총 운영금액은 50만원 상한(2026-12-19 대표 지시)이므로 입력 1,000만원은
+    // 50만원으로 저장되고, 1회 한도는 그 10%(5만원)가 적용된다.
+    const memberSaved = await saved.json() as { policy: { maxOrderKrw: number; totalCapitalKrw: number } };
+    assert.equal(memberSaved.policy.totalCapitalKrw, 500_000);
+    assert.equal(memberSaved.policy.maxOrderKrw, 50_000);
     const status = await fetch(`${regular.baseUrl}/api/trade-automation/status`);
     const statusBody = await status.json() as {
       initialMaxOrderKrw: number; administratorOrderBaseline: boolean;
