@@ -28,6 +28,13 @@ import { PixelSprite } from './ui';
 import { ResearchForwardObserverDeskPanel } from '@/components/research-forward-observer-desk';
 import { ResearchAiDeskPanel } from '@/components/research-ai-desk';
 
+const DESK_CHARACTERS = [
+  { key: 'observer', label: '관찰', tag: '관찰 데스크', sprite: 'observer' as const, accent: '#2f9e8f', panelTestId: 'research-forward-observer-desk' },
+  { key: 'ai', label: 'AI', tag: 'AI 데스크', sprite: 'aiDesk' as const, accent: '#7a5cc7', panelTestId: 'research-ai-desk' },
+] as const;
+
+type DeskCharacterKey = (typeof DESK_CHARACTERS)[number]['key'];
+
 type LanePayload = {
   laneState: DeptState;
   chartState?: DeptState | null;
@@ -508,6 +515,7 @@ export function ResearchLab() {
   const [live, setLive] = useState<{ lane: LabLane; findings: LabFinding[] } | null>(null);
   const [running, setRunning] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [deskCharacter, setDeskCharacter] = useState<DeskCharacterKey | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const tokenRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
@@ -681,9 +689,51 @@ export function ResearchLab() {
       </div>
 
       {/* 4개 시장 사무실 아래: 관찰 데스크 → AI 데스크 (초보자용, 기본은 한 줄 요약) */}
+      {/* 관찰·AI 데스크 캐릭터 — 누르면 그 데스크 정보가 펼쳐진다 */}
+      <div className="lab-desk-characters" data-testid="lab-desk-characters" aria-label="관찰·AI 데스크 캐릭터">
+        {DESK_CHARACTERS.map((item) => {
+          const active = deskCharacter === item.key;
+          const sprite = SPRITES[item.sprite];
+          return (
+            <button
+              key={item.key}
+              type="button"
+              aria-pressed={active}
+              data-testid={`lab-desk-${item.key}`}
+              data-active={active}
+              className="lab-room lab-desk-character"
+              onClick={() => {
+                const next = active ? null : item.key;
+                setDeskCharacter(next);
+                if (next) {
+                  window.setTimeout(() => {
+                    document.querySelector(`[data-testid="${item.panelTestId}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                  }, 60);
+                }
+              }}
+              style={{ ...({ '--lab-accent': item.accent } as CSSProperties) }}
+            >
+              <span className="lab-room-people">
+                <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center' }}>
+                  <PixelSprite rows={sprite.rows} palette={sprite.palette} scale={3} label={`${item.label} 캐릭터`} />
+                  <span className="lab-room-tag">{item.tag}</span>
+                </span>
+              </span>
+              <span className="lab-room-title" style={{ color: active ? item.accent : PIXEL.text }}>◆ {item.label} 캐릭터 ◆</span>
+            </button>
+          );
+        })}
+      </div>
+
       <div className="lab-desks" data-testid="lab-desks">
-        <ResearchForwardObserverDeskPanel />
-        <ResearchAiDeskPanel />
+        <ResearchForwardObserverDeskPanel
+          open={deskCharacter === 'observer' ? true : undefined}
+          onOpenChange={(next) => { if (!next && deskCharacter === 'observer') setDeskCharacter(null); }}
+        />
+        <ResearchAiDeskPanel
+          open={deskCharacter === 'ai' ? true : undefined}
+          onOpenChange={(next) => { if (!next && deskCharacter === 'ai') setDeskCharacter(null); }}
+        />
       </div>
 
       {modalOpen ? (

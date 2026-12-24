@@ -58,7 +58,8 @@ test('AI desk reports recorded history only and keeps missing sources as null', 
   assert.equal(roadmap['무료 AI(제미나이·그록) 퀀트 연구'], 'RUNNING');
   assert.equal(roadmap['유튜브 AI 자료 조사'], 'COMPLETE');
   assert.equal(roadmap['머신러닝 자체 모델 학습'], 'RUNNING');
-  assert.equal(roadmap['깃허브·트레이딩뷰·거래 에이전트 자료 연결'], 'NOT_OBSERVED');
+  assert.equal(roadmap['지표 아이디어 연구(공개 개념 → 우리 구현 → 비용 후 검증)'], 'NO_RECORD');
+  assert.equal(desk.indicatorLab, null);
 });
 
 test('AI desk with no artifacts at all stays empty instead of inventing zeros of success', async (t) => {
@@ -75,6 +76,65 @@ test('AI desk with no artifacts at all stays empty instead of inventing zeros of
   assert.equal(desk.quantResearch.coordinatorStatus, null);
   assert.equal(desk.quantResearch.factoryStatus, null);
   assert.equal(desk.roadmap.find((row) => row.step.includes('무료 AI'))?.state, 'NO_RECORD');
+  assert.equal(desk.roadmap.find((row) => row.step.includes('지표 아이디어'))?.state, 'NO_RECORD');
+  assert.equal(desk.indicatorLab, null);
   assert.equal(desk.roadmap.find((row) => row.step.includes('유튜브'))?.state, 'NO_RECORD');
   assert.equal(desk.roadmap.find((row) => row.step.includes('머신러닝'))?.state, 'NO_RECORD');
+});
+
+test('indicator lab artifact is summarized with survivors, models and an honest stale flag', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'ai-desk-lab-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const generatedAt = '2026-12-24T08:25:17.461Z';
+  await setup(root, {
+    'indicator-lab/latest.json': JSON.stringify({
+      contract: 'indicator-idea-lab/v1',
+      generatedAt,
+      dataAsOf: '2026-12-23T01:00:00.000Z',
+      effort: { rulesInCatalog: 26, attempts: 178 },
+      universe: [{ lane: 'FUTURES' }, { lane: 'US' }],
+      survivors: [{
+        ruleId: 'cmf_positive', label: '자금흐름(CMF) 0.1 이상', origin: 'CMF', lane: 'US', timeframe: '1D', side: 'LONG',
+        n: 21832, symbols: 58, tStat: 10.154, meanNet: 0.003753, h1MeanNet: 0.003204, h2MeanNet: 0.004303,
+      }],
+      models: [
+        { lane: 'US', timeframe: '1D', trained: true, trainSamples: 5000, validationSamples: 2000, trainAuc: 0.5528, validationAuc: 0.4749 },
+        { lane: 'KR', timeframe: '1D', trained: false, reason: 'INSUFFICIENT_SAMPLES(10/5)' },
+      ],
+      costTable: { sha256: 'a'.repeat(64), modelVersion: 'cost-model-v1' },
+      methodology: { caveat: '신호가 겹칠 수 있어 t-통계량은 낙관적일 수 있다.' },
+      executionAuthority: 'NONE',
+      profitabilityClaimAllowed: false,
+    }),
+  });
+
+  const fresh = await readAiResearchDesk({ stateRoot: root, mlRegistryPath: join(root, 'missing.jsonl'), now: Date.parse('2026-12-24T09:00:00.000Z') });
+  assert.equal(fresh.indicatorLab?.stale, false);
+  assert.equal(fresh.indicatorLab?.rules, 26);
+  assert.equal(fresh.indicatorLab?.attempts, 178);
+  assert.equal(fresh.indicatorLab?.survivors, 1);
+  assert.equal(fresh.indicatorLab?.trainedModels, 1);
+  assert.equal(fresh.indicatorLab?.top[0].ruleId, 'cmf_positive');
+  assert.equal(fresh.indicatorLab?.costTableApproved, true);
+  assert.equal(fresh.indicatorLab?.costTableSha256Short, 'aaaaaaaaaaaa');
+  assert.match(fresh.indicatorLab?.caveat ?? '', /t-통계량/);
+  assert.equal(fresh.roadmap.find((row) => row.step.includes('지표 아이디어'))?.state, 'RUNNING');
+
+  // 24시간 넘게 갱신이 없으면 오래됨으로 표시한다 — 신선한 척하지 않는다.
+  const stale = await readAiResearchDesk({ stateRoot: root, mlRegistryPath: join(root, 'missing.jsonl'), now: Date.parse('2026-12-26T09:00:00.000Z') });
+  assert.equal(stale.indicatorLab?.stale, true);
+  assert.equal(stale.indicatorLab?.staleReason, 'INDICATOR_LAB_STALE');
+  assert.equal(stale.roadmap.find((row) => row.step.includes('지표 아이디어'))?.state, 'STALE');
+});
+
+test('per-provider free AI gate files let Groq be recorded next to Gemini', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'ai-desk-groq-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await setup(root, {
+    'latest/free-ai-quota-gate-v1.json': JSON.stringify({ provider: 'gemini', lastAiRunAt: 1798098557684, consecutiveRateLimits: 0, pausedUntil: null }),
+    'latest/free-ai-quota-gate-v1.groq.json': JSON.stringify({ provider: 'groq', lastAiRunAt: 1798099000000, consecutiveRateLimits: 0, pausedUntil: null }),
+  });
+  const desk = await readAiResearchDesk({ stateRoot: root, mlRegistryPath: join(root, 'missing.jsonl') });
+  assert.equal(desk.freeAi.groqRecorded, true);
+  assert.deepEqual(desk.freeAi.providers.map((row) => row.provider), ['gemini', 'groq']);
 });

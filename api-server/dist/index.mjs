@@ -39117,29 +39117,93 @@ async function readMlRegistrySummary(file) {
   mlCache = { mtimeMs: info.mtimeMs, value: value2 };
   return value2;
 }
+var AI_RESEARCH_INDICATOR_LAB_STALE_MS = 24 * 60 * 6e4;
+function summarizeIndicatorLab(raw, nowMs) {
+  if (!raw || text5(raw.contract) !== "indicator-idea-lab/v1") return null;
+  const generatedAt = text5(raw.generatedAt);
+  const generatedMs = generatedAt ? Date.parse(generatedAt) : NaN;
+  const stale = !Number.isFinite(generatedMs) || nowMs - generatedMs > AI_RESEARCH_INDICATOR_LAB_STALE_MS;
+  const staleReason = !Number.isFinite(generatedMs) ? "NO_GENERATED_AT" : stale ? "INDICATOR_LAB_STALE" : null;
+  const mapRow = (row5) => {
+    if (!row5 || typeof row5 !== "object") return null;
+    const value2 = row5;
+    return {
+      ruleId: text5(value2.ruleId) ?? "",
+      label: text5(value2.label) ?? "",
+      origin: text5(value2.origin) ?? "",
+      lane: text5(value2.lane) ?? "",
+      timeframe: text5(value2.timeframe) ?? "",
+      side: text5(value2.side) ?? "",
+      n: count2(value2.n),
+      symbols: count2(value2.symbols),
+      tStat: finite13(value2.tStat),
+      meanNet: finite13(value2.meanNet),
+      h1MeanNet: finite13(value2.h1MeanNet),
+      h2MeanNet: finite13(value2.h2MeanNet)
+    };
+  };
+  const survivors = Array.isArray(raw.survivors) ? raw.survivors.map(mapRow).filter((r) => r !== null) : [];
+  const top = survivors.slice().sort((a, b) => (b.tStat ?? -99) - (a.tStat ?? -99)).slice(0, 5);
+  const models = (Array.isArray(raw.models) ? raw.models : []).filter((row5) => Boolean(row5) && typeof row5 === "object" && row5.trained === true).map((row5) => ({
+    lane: text5(row5.lane) ?? "",
+    timeframe: text5(row5.timeframe) ?? "",
+    trainSamples: count2(row5.trainSamples),
+    validationSamples: count2(row5.validationSamples),
+    trainAuc: finite13(row5.trainAuc),
+    validationAuc: finite13(row5.validationAuc)
+  }));
+  const effort = raw.effort && typeof raw.effort === "object" ? raw.effort : {};
+  const costTable = raw.costTable && typeof raw.costTable === "object" ? raw.costTable : {};
+  const sha6 = text5(costTable.sha256);
+  const methodology = raw.methodology && typeof raw.methodology === "object" ? raw.methodology : {};
+  return {
+    generatedAt,
+    dataAsOf: text5(raw.dataAsOf),
+    stale,
+    staleReason,
+    rules: count2(effort.rulesInCatalog),
+    attempts: count2(effort.attempts),
+    survivors: survivors.length,
+    lanes: Array.isArray(raw.universe) ? raw.universe.length : null,
+    trainedModels: models.length,
+    top,
+    models,
+    costTableApproved: Boolean(sha6),
+    costTableSha256Short: sha6 ? sha6.slice(0, 12) : null,
+    caveat: text5(methodology.caveat)
+  };
+}
 async function readAiResearchDesk(input = {}) {
   const stateRoot2 = input.stateRoot ?? process.env.RESEARCH_PRODUCTION_STATE_ROOT?.trim() ?? AI_RESEARCH_STATE_ROOT;
   const mlRegistryPath = input.mlRegistryPath ?? process.env.ML_MODELS_REGISTRY_PATH?.trim() ?? AI_RESEARCH_ML_REGISTRY;
   const latest = path8.join(stateRoot2, "latest");
-  const [gate, video, coordinator, factory, ml] = await Promise.all([
+  const [gate, gateGemini, gateGroq, video, coordinator, factory, ml, indicatorLabRaw] = await Promise.all([
     readJson5(path8.join(latest, "free-ai-quota-gate-v1.json")),
+    readJson5(path8.join(latest, "free-ai-quota-gate-v1.gemini.json")),
+    readJson5(path8.join(latest, "free-ai-quota-gate-v1.groq.json")),
     readJson5(path8.join(stateRoot2, "video-research", "latest.json")),
     readJson5(path8.join(latest, "autonomous-research-coordinator-v2.json")),
     readJson5(path8.join(latest, "research-factory.json")),
-    readMlRegistrySummary(mlRegistryPath)
+    readMlRegistrySummary(mlRegistryPath),
+    readJson5(path8.join(stateRoot2, "indicator-lab", "latest.json"))
   ]);
   const providers2 = [];
-  if (gate) {
-    const provider = text5(gate.provider) ?? "gemini";
+  const seenProviders = /* @__PURE__ */ new Set();
+  for (const gateRow of [gate, gateGemini, gateGroq]) {
+    if (!gateRow || text5(gateRow.status) === "FAILED") continue;
+    const provider = text5(gateRow.provider) ?? "gemini";
+    if (seenProviders.has(provider)) continue;
+    seenProviders.add(provider);
     providers2.push({
       provider,
-      lastRunAt: isoFromMs(gate.lastAiRunAt),
-      pausedUntil: text5(gate.pausedUntilIso),
-      pauseReason: text5(gate.pauseReason),
-      consecutiveRateLimits: count2(gate.consecutiveRateLimits)
+      lastRunAt: isoFromMs(gateRow.lastAiRunAt),
+      pausedUntil: text5(gateRow.pausedUntilIso),
+      pauseReason: text5(gateRow.pauseReason),
+      consecutiveRateLimits: count2(gateRow.consecutiveRateLimits)
     });
   }
   const nowMs = input.now ?? Date.now();
+  const indicatorLab = summarizeIndicatorLab(indicatorLabRaw, nowMs);
   return {
     ok: true,
     schemaVersion: AI_RESEARCH_DESK_SCHEMA_VERSION,
@@ -39159,6 +39223,7 @@ async function readAiResearchDesk(input = {}) {
       zeroResultReason: text5(video.zeroResultReason)
     } : null,
     machineLearning: ml,
+    indicatorLab,
     quantResearch: {
       coordinatorStatus: text5(coordinator?.status),
       coordinatorObservedAt: text5(coordinator?.observedAt),
@@ -39168,9 +39233,9 @@ async function readAiResearchDesk(input = {}) {
     // 앞으로 할 일을 사실대로: 지금 되는 것과 아직 기록이 없는 것을 구분한다.
     roadmap: [
       { step: "\uBB34\uB8CC AI(\uC81C\uBBF8\uB098\uC774\xB7\uADF8\uB85D) \uD000\uD2B8 \uC5F0\uAD6C", state: providers2.length > 0 ? providers2.some((row5) => row5.pausedUntil) ? "PAUSED_BY_RATE_LIMIT" : "RUNNING" : "NO_RECORD" },
+      { step: "\uC9C0\uD45C \uC544\uC774\uB514\uC5B4 \uC5F0\uAD6C(\uACF5\uAC1C \uAC1C\uB150 \u2192 \uC6B0\uB9AC \uAD6C\uD604 \u2192 \uBE44\uC6A9 \uD6C4 \uAC80\uC99D)", state: indicatorLab ? indicatorLab.stale ? "STALE" : "RUNNING" : "NO_RECORD" },
       { step: "\uC720\uD29C\uBE0C AI \uC790\uB8CC \uC870\uC0AC", state: video ? text5(video.status) ?? "NO_RECORD" : "NO_RECORD" },
-      { step: "\uBA38\uC2E0\uB7EC\uB2DD \uC790\uCCB4 \uBAA8\uB378 \uD559\uC2B5", state: ml.records > 0 ? "RUNNING" : "NO_RECORD" },
-      { step: "\uAE43\uD5C8\uBE0C\xB7\uD2B8\uB808\uC774\uB529\uBDF0\xB7\uAC70\uB798 \uC5D0\uC774\uC804\uD2B8 \uC790\uB8CC \uC5F0\uACB0", state: "NOT_OBSERVED" }
+      { step: "\uBA38\uC2E0\uB7EC\uB2DD \uC790\uCCB4 \uBAA8\uB378 \uD559\uC2B5", state: ml.records > 0 ? "RUNNING" : "NO_RECORD" }
     ],
     executionAuthority: "NONE",
     profitabilityClaimAllowed: false
@@ -39418,7 +39483,7 @@ function createAiResearchDeskHandler(input = {}) {
       ...stateRoot2 ? { stateRoot: stateRoot2 } : {},
       ...mlRegistryPath ? { mlRegistryPath } : {}
     });
-    const anyRecord = payload2.machineLearning.records > 0 || payload2.freeAi.providers.length > 0 || payload2.youtube !== null || payload2.quantResearch.coordinatorStatus !== null || payload2.quantResearch.factoryStatus !== null;
+    const anyRecord = payload2.machineLearning.records > 0 || payload2.freeAi.providers.length > 0 || payload2.indicatorLab !== null || payload2.youtube !== null || payload2.quantResearch.coordinatorStatus !== null || payload2.quantResearch.factoryStatus !== null;
     if (!anyRecord) {
       return void res.status(503).json({
         ok: false,

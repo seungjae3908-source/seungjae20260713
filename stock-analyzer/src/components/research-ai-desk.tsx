@@ -3,14 +3,20 @@ import { useQuery } from '@tanstack/react-query';
 import { Bot, RefreshCw } from 'lucide-react';
 import { authorizedFetch } from '@/lib/auth-fetch';
 import {
+  describeIndicatorLab,
   describeMachineLearning,
   isValidAiResearchDesk,
+  labSideLabel,
+  laneShortLabel,
+  modelScoreLabel,
   providerLabel,
   roadmapStateLabel,
   verdictLabel,
   youtubeStatusLabel,
   youtubeZeroReasonLabel,
   type AiDeskFreeProvider,
+  type AiDeskIndicatorLab,
+  type AiDeskIndicatorLabRow,
   type AiDeskModelRow,
   type AiResearchDesk,
 } from '@/lib/ai-research-desk';
@@ -52,9 +58,63 @@ function ModelRow({ row }: { row: AiDeskModelRow }) {
   );
 }
 
+function IndicatorRow({ row }: { row: AiDeskIndicatorLabRow }) {
+  const tText = row.tStat == null ? '통계값 없음' : `통계 ${row.tStat.toFixed(2)}`;
+  const net = row.meanNet == null ? '수익 없음' : `${(row.meanNet * 100).toFixed(2)}%`;
+  return (
+    <li className="rounded-xl border border-card-border bg-background px-3 py-2 text-xs" data-testid="ai-desk-indicator-row">
+      <span className="font-black">{row.label}</span>
+      <span className="text-muted-foreground"> · {laneShortLabel(row.lane)} {row.timeframe} · {labSideLabel(row.side)} · 비용 뺀 평균 {net} · {tText} · 표본 {row.n ?? 0}건</span>
+    </li>
+  );
+}
+
+function IndicatorLabBlock({ lab }: { lab: AiDeskIndicatorLab }) {
+  return (
+    <div data-testid="ai-desk-indicator-lab">
+      <h3 className="text-sm font-black">3. 지표 아이디어 연구</h3>
+      <p className="mt-1 text-[11px] text-muted-foreground">
+        깃허브·트레이딩뷰 등에 공개된 지표 개념을 참고해 우리가 직접 다시 구현하고, 승인된 비용을 뺀 수익으로 시장별로 시험합니다. 통과한 지표로 자체 모델도 학습합니다.
+      </p>
+      <p className="mt-2 text-xs font-bold">{describeIndicatorLab(lab)}</p>
+      <p className="mt-0.5 text-[11px] text-muted-foreground">
+        마지막 점검 {formatTime(lab.generatedAt)} · 데이터 기준 {formatTime(lab.dataAsOf)}
+        {lab.costTableApproved ? ` · 승인 비용표 ${lab.costTableSha256Short ?? ''}` : ' · 비용표 확인 못 함'}
+      </p>
+      {lab.top.length > 0 ? (
+        <ul className="mt-2 space-y-1.5">
+          {lab.top.map((row) => <IndicatorRow key={`${row.ruleId}-${row.lane}-${row.timeframe}`} row={row} />)}
+        </ul>
+      ) : (
+        <p className="mt-2 rounded-xl border border-card-border bg-background px-3 py-2 text-xs text-muted-foreground">이번 점검에서 기준을 모두 통과한 지표는 없었습니다. 탈락 사유는 연구 기록에 남아 있습니다.</p>
+      )}
+      {lab.models.length > 0 ? (
+        <div className="mt-2.5">
+          <p className="text-xs font-black">자체 모델 검증 점수(학습에 안 쓴 기간, 0.5면 찍기와 같음)</p>
+          <ul className="mt-1.5 space-y-1.5">
+            {lab.models.map((model) => (
+              <li key={`${model.lane}-${model.timeframe}`} className="rounded-xl border border-card-border bg-background px-3 py-2 text-xs">
+                <span className="font-black">{laneShortLabel(model.lane)} {model.timeframe}</span>
+                <span className="text-muted-foreground"> · 학습 {model.trainSamples ?? 0}건 / 검증 {model.validationSamples ?? 0}건 · 검증 점수 {modelScoreLabel(model.validationAuc)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {lab.caveat ? <p className="mt-2 text-[11px] text-muted-foreground">{lab.caveat}</p> : null}
+    </div>
+  );
+}
+
 /** AI 데스크 — AI 연구소가 실제로 남긴 기록만 초보자용으로 요약한 읽기 전용 화면. 주문하지 않는다. */
-export function ResearchAiDeskPanel() {
-  const [open, setOpen] = useState(false);
+export function ResearchAiDeskPanel({ open: openProp, onOpenChange }: { open?: boolean; onOpenChange?: (next: boolean) => void } = {}) {
+  const [openState, setOpenState] = useState(false);
+  const open = openProp ?? openState;
+  const setOpen = (next: boolean | ((value: boolean) => boolean)) => {
+    const resolved = typeof next === 'function' ? next(open) : next;
+    if (openProp === undefined) setOpenState(resolved);
+    onOpenChange?.(resolved);
+  };
   const query = useQuery({
     queryKey: ['research-ai-research-desk'],
     queryFn: ({ signal }) => fetchDesk(signal),
@@ -102,6 +162,7 @@ export function ResearchAiDeskPanel() {
               {desk.freeAi.groqRecorded ? ' · 그록 기록 있음' : ' · 그록 기록 없음'}
             </p>
             <p className="mt-1 text-xs text-muted-foreground">{describeMachineLearning(desk.machineLearning)}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{describeIndicatorLab(desk.indicatorLab)}</p>
             <p className="mt-1 text-xs text-muted-foreground">
               유튜브 영상 조사: {youtubeStatusLabel(youtube?.status ?? null)}
               {youtube && youtube.newVideos != null ? ` · 새로 얻은 영상 ${youtube.newVideos}건` : ''}
@@ -147,8 +208,15 @@ export function ResearchAiDeskPanel() {
                 ) : null}
               </div>
 
+              {desk.indicatorLab ? <IndicatorLabBlock lab={desk.indicatorLab} /> : (
+                <div>
+                  <h3 className="text-sm font-black">3. 지표 아이디어 연구</h3>
+                  <p className="mt-2 text-xs text-muted-foreground">아직 지표 연구 기록이 없습니다.</p>
+                </div>
+              )}
+
               <div>
-                <h3 className="text-sm font-black">3. 유튜브 AI 영상 조사</h3>
+                <h3 className="text-sm font-black">4. 유튜브 AI 영상 조사</h3>
                 <p className="mt-1 text-[11px] text-muted-foreground">유튜브에서 매매 관련 영상을 찾아 연구 재료로 모으는 담당입니다.</p>
                 {youtube ? (
                   <p className="mt-2 text-xs">
@@ -163,7 +231,7 @@ export function ResearchAiDeskPanel() {
               </div>
 
               <div>
-                <h3 className="text-sm font-black">4. 앞으로 할 연구</h3>
+                <h3 className="text-sm font-black">5. 앞으로 할 연구</h3>
                 <ul className="mt-2 space-y-1.5 text-xs">
                   {desk.roadmap.map((row) => (
                     <li key={row.step} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-card-border bg-background px-3 py-2">

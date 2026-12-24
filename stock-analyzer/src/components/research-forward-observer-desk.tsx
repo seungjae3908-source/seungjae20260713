@@ -109,8 +109,14 @@ function LaneRow({ lane }: { lane: DeskLane }) {
 }
 
 /** 관찰 데스크 — 전진 관찰 기록을 초보자용으로 요약한 읽기 전용 화면. 주문하지 않는다. */
-export function ResearchForwardObserverDeskPanel() {
-  const [open, setOpen] = useState(false);
+export function ResearchForwardObserverDeskPanel({ open: openProp, onOpenChange }: { open?: boolean; onOpenChange?: (next: boolean) => void } = {}) {
+  const [openState, setOpenState] = useState(false);
+  const open = openProp ?? openState;
+  const setOpen = (next: boolean | ((value: boolean) => boolean)) => {
+    const resolved = typeof next === 'function' ? next(open) : next;
+    if (openProp === undefined) setOpenState(resolved);
+    onOpenChange?.(resolved);
+  };
   const query = useQuery({
     queryKey: ['research-forward-observer-desk'],
     queryFn: ({ signal }) => fetchDesk(signal),

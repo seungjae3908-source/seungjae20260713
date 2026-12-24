@@ -2804,3 +2804,23 @@ span.lab-event-title { color: #2a3446; text-decoration: none; }
   text-align: left;
 }
 .lab-office { min-height: 260px; }
+
+/* ── 연구실: 관찰·AI 데스크 캐릭터 두 명(누르면 아래 해당 데스크가 펼쳐진다) ── */
+.lab-desk-characters {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+.lab-desk-character {
+  min-height: 96px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.lab-desk-character[data-active="true"] {
+  box-shadow: inset 0 0 0 2px var(--lab-accent, #7a5cc7);
+}

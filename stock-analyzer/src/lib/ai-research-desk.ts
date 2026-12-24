@@ -26,6 +26,47 @@ export type AiDeskModelRow = {
   createdAt: string | null;
 };
 
+export type AiDeskIndicatorLabRow = {
+  ruleId: string;
+  label: string;
+  origin: string;
+  lane: string;
+  timeframe: string;
+  side: string;
+  n: number | null;
+  symbols: number | null;
+  tStat: number | null;
+  meanNet: number | null;
+  h1MeanNet: number | null;
+  h2MeanNet: number | null;
+};
+
+export type AiDeskIndicatorModelRow = {
+  lane: string;
+  timeframe: string;
+  trainSamples: number | null;
+  validationSamples: number | null;
+  trainAuc: number | null;
+  validationAuc: number | null;
+};
+
+export type AiDeskIndicatorLab = {
+  generatedAt: string | null;
+  dataAsOf: string | null;
+  stale: boolean;
+  staleReason: string | null;
+  rules: number | null;
+  attempts: number | null;
+  survivors: number | null;
+  lanes: number | null;
+  trainedModels: number | null;
+  top: AiDeskIndicatorLabRow[];
+  models: AiDeskIndicatorModelRow[];
+  costTableApproved: boolean;
+  costTableSha256Short: string | null;
+  caveat: string | null;
+};
+
 export type AiResearchDesk = {
   ok: true;
   schemaVersion: string;
@@ -48,6 +89,7 @@ export type AiResearchDesk = {
     verdicts: Record<string, number>;
     recent: AiDeskModelRow[];
   };
+  indicatorLab: AiDeskIndicatorLab | null;
   quantResearch: {
     coordinatorStatus: string | null;
     coordinatorObservedAt: string | null;
@@ -66,6 +108,36 @@ export const AI_PROVIDER_LABEL: Readonly<Record<string, string>> = {
 
 export function providerLabel(provider: string): string {
   return AI_PROVIDER_LABEL[provider] ?? provider;
+}
+
+const LANE_SHORT_LABEL: Readonly<Record<string, string>> = {
+  KR: '국내주식',
+  US: '해외주식',
+  SPOT: '코인 현물',
+  FUTURES: '코인 선물',
+};
+
+export function laneShortLabel(lane: string): string {
+  return LANE_SHORT_LABEL[lane] ?? lane;
+}
+
+export function labSideLabel(side: string): string {
+  return side === 'SHORT' ? '매도(숏)' : '매수(롱)';
+}
+
+/** 지표 연구 결과를 초보자용 한 줄로. */
+export function describeIndicatorLab(lab: AiDeskIndicatorLab | null): string {
+  if (!lab) return '아직 지표 연구 기록이 없습니다.';
+  if (lab.stale) return `지표 연구 기록이 오래됐습니다(마지막 ${lab.generatedAt ?? '확인 못 함'}).`;
+  const base = `후보 지표 규칙 ${lab.rules ?? 0}개를 ${lab.lanes ?? 0}개 시장·시간봉에서 시험해 ${lab.survivors ?? 0}개가 기준을 통과했습니다`;
+  if (lab.trainedModels && lab.trainedModels > 0) return `${base}. ${lab.trainedModels}개 구간에서 자체 모델 학습까지 마쳤습니다.`;
+  return `${base}.`;
+}
+
+export function modelScoreLabel(auc: number | null): string {
+  if (auc == null) return '점수 없음';
+  const verdict = auc >= 0.55 ? '쓸 만함' : auc > 0.52 ? '약함' : '거의 못 가림';
+  return `${auc.toFixed(3)} (${verdict})`;
 }
 
 export function youtubeStatusLabel(status: string | null): string {
@@ -148,6 +220,20 @@ export function isValidAiResearchDesk(data: unknown): data is AiResearchDesk {
   for (const row of ml.recent) {
     if (!isObject(row) || typeof row.id !== 'string' || typeof row.verdict !== 'string') return false;
     if (!isNullableNumber(row.samples) || !isNullableNumber(row.pooledAuc)) return false;
+  }
+  if (data.indicatorLab !== null && data.indicatorLab !== undefined) {
+    const lab = data.indicatorLab;
+    if (!isObject(lab) || typeof lab.stale !== 'boolean') return false;
+    if (!isNullableNumber(lab.rules) || !isNullableNumber(lab.attempts) || !isNullableNumber(lab.survivors)) return false;
+    if (!Array.isArray(lab.top) || !Array.isArray(lab.models)) return false;
+    for (const row of lab.top) {
+      if (!isObject(row) || typeof row.ruleId !== 'string' || typeof row.lane !== 'string') return false;
+      if (!isNullableNumber(row.tStat) || !isNullableNumber(row.meanNet)) return false;
+    }
+    for (const model of lab.models) {
+      if (!isObject(model) || typeof model.lane !== 'string') return false;
+      if (!isNullableNumber(model.validationAuc)) return false;
+    }
   }
   if (!isObject(data.quantResearch)) return false;
   if (!isNullableString(data.quantResearch.coordinatorStatus) || !isNullableString(data.quantResearch.factoryStatus)) return false;
