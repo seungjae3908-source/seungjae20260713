@@ -1,18 +1,19 @@
 {
   "schemaVersion": 3,
-  "updatedAt": "2026-12-17T16:52:52.888Z",
+  "updatedAt": "2026-12-24T02:19:40.473Z",
   "providers": {
     "gemini": {
       "model": "gemini-3.5-flash-lite",
-      "verifiedAt": "2026-12-17T16:52:51.745Z",
+      "verifiedAt": "2026-12-24T02:19:40.194Z",
       "status": 200,
-      "latencyMs": 1489
+      "latencyMs": 2137
     },
     "groq": {
       "model": "qwen/qwen3.8-27b",
-      "verifiedAt": "2026-12-17T16:52:52.748Z",
+      "verifiedAt": "2026-12-24T02:19:40.472Z",
       "status": 200,
-      "latencyMs": 202
+      "reason": null,
+      "latencyMs": 274
     }
   },
   "registry": {
@@ -28,16 +29,16 @@
           ],
           "contextWindow": 1048576,
           "priority": 4,
-          "lastSuccessAt": "2026-12-17T16:52:51.745Z",
+          "lastSuccessAt": "2026-12-24T02:19:40.194Z",
           "lastFailureAt": null,
           "lastFailureType": null,
           "lastFailureStatus": null,
-          "lastLatencyMs": 1489,
+          "lastLatencyMs": 2137,
           "rateLimitUntil": null,
           "excluded": false,
           "excludeReason": null,
-          "lastVerifiedAt": "2026-12-17T16:52:51.745Z",
-          "source": "models.list"
+          "lastVerifiedAt": "2026-12-24T02:19:40.194Z",
+          "source": "live-verified"
         },
         "gemini-2.5-flash": {
           "modelId": "gemini-2.5-flash",
@@ -515,16 +516,16 @@
           ],
           "contextWindow": 131072,
           "priority": 2,
-          "lastSuccessAt": "2026-12-17T16:52:52.748Z",
+          "lastSuccessAt": "2026-12-24T02:19:40.472Z",
           "lastFailureAt": null,
           "lastFailureType": null,
           "lastFailureStatus": null,
-          "lastLatencyMs": 202,
+          "lastLatencyMs": 274,
           "rateLimitUntil": null,
           "excluded": false,
           "excludeReason": null,
-          "lastVerifiedAt": "2026-12-17T16:52:52.748Z",
-          "source": "models.list"
+          "lastVerifiedAt": "2026-12-24T02:19:40.472Z",
+          "source": "live-verified"
         },
         "openai/gpt-oss-20b": {
           "modelId": "openai/gpt-oss-20b",
@@ -614,20 +615,6 @@
     }
   },
   "history": [
-    {
-      "provider": "gemini",
-      "model": "gemini-3.8-flash",
-      "status": 0,
-      "reason": "TIMEOUT_OR_NETWORK",
-      "at": "2026-12-01T11:32:54.757Z"
-    },
-    {
-      "provider": "gemini",
-      "model": "gemini-3.5-flash-lite",
-      "status": 200,
-      "at": "2026-12-01T11:32:55.593Z",
-      "previous": null
-    },
     {
       "provider": "groq",
       "model": "openai/gpt-oss-20b",
@@ -922,6 +909,18 @@
       "model": "qwen/qwen3.8-27b",
       "status": 200,
       "at": "2026-12-17T16:52:52.748Z"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "status": 200,
+      "at": "2026-12-24T02:19:40.194Z"
+    },
+    {
+      "provider": "groq",
+      "model": "qwen/qwen3.8-27b",
+      "status": 200,
+      "at": "2026-12-24T02:19:40.472Z"
     }
   ]
 }

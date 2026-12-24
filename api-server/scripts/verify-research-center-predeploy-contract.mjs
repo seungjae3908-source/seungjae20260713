@@ -42,6 +42,8 @@ const files = Object.fromEntries(await Promise.all([
   'stock-analyzer/src/lib/app-navigation.ts',
   'stock-analyzer/src/lib/research-center.ts',
   'stock-analyzer/src/pages/research-center.tsx',
+  'stock-analyzer/src/pages/floor.tsx',
+  'stock-analyzer/src/components/pixel/departments-board.tsx',
   'research-dashboard/server.py',
   'stock-analyzer/src/lib/research-center-product.ts',
   'stock-analyzer/src/lib/research-journal-binding.ts',
@@ -84,9 +86,16 @@ const paperRoute = files['api-server/src/routes/paper-journal.ts'];
 const overviewContract = files['api-server/src/services/research-center-readonly-contract.service.ts'];
 const candidateReader = files['market-prediction-lab/src/frozen-candidate-performance-reader-v1.js'];
 
-requireText(app, "function ResearchCenterAccess() { return gated('canAccessBasicInfo', <ResearchCenterPage />); }", 'frontend read-only Research Center capability');
-requireText(app, '<Route path="/research-center" component={ResearchCenterAccess} />', 'frontend Research Center route');
-requireRegex(nav, /id:\s*'research-center'[\s\S]{0,220}capability:\s*'canAccessBasicInfo'/u, 'navigation read-only Research Center capability');
+// 2026-12-13 대표 결정으로 화면이 /office(사무실) · /trading(트레이딩) · /lab(연구실) 3개로 축소됐다.
+// 연구 데이터 읽기는 로그인 세션 뒤 /lab 안에서만 일어나고, 서버 권한 경계(requireCapability)는 아래에서 검증한다.
+const floor = files['stock-analyzer/src/pages/floor.tsx'];
+const departments = files['stock-analyzer/src/components/pixel/departments-board.tsx'];
+requireText(app, '<Route path="/lab" component={FloorAccess} />', 'frontend Research lab route');
+requireText(floor, "{!auth.session && !auth.loading ? (", 'frontend Research lab login gate');
+requireText(floor, "authorizedFetch('/api/research/overview'", 'frontend read-only Research Center overview read');
+requireText(floor, '<ResearchLab />', 'frontend Research lab render');
+requireText(departments, "readJson('/api/research/overview'", 'frontend departments read-only overview read');
+requireRegex(nav, /researchCenter:\s*'\/lab'/u, 'navigation read-only Research Center route');
 requireText(researchClient, "'/api/admin/research/overview'", 'admin overview client endpoint');
 requireText(researchClient, "'/api/research/overview'", 'member overview client endpoint');
 requireText(routeIndex, "router.use('/research', requireCapability('canAccessBasicInfo'), researchOverviewRouter);", 'authenticated member read-only mount');
