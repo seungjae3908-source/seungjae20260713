@@ -82,5 +82,7 @@ test('lane and blocker labels explain the last cycle in Korean', () => {
   assert.equal(laneLabel({ ...row, laneId: 'KR_SWING_60M', market: 'KR_STOCK' }), '국내주식 스윙 1시간봉');
   assert.equal(laneLabel({ ...row, laneId: 'SPOT_SWING_4H', market: 'CRYPTO_SPOT' }), '코인 현물 스윙 4시간봉');
   assert.equal(blockerLabel('SCANNER_SIGNAL_TERMINAL_STATE'), '이미 끝난 신호(장 마감 등)라 관찰 안 함');
+  assert.equal(blockerLabel('DATA_EVIDENCE_STALE'), '자료가 오래됨(장 마감 등)');
+  assert.equal(blockerLabel('SOME_NEW_CODE'), 'SOME_NEW_CODE', 'an unknown reason stays visible instead of being hidden');
   assert.deepEqual(marketOrderRows(payload().byMarket).map((line) => line.market), ['KR_STOCK', 'CRYPTO_FUTURES']);
 });
