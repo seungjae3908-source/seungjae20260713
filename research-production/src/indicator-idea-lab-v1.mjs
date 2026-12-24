@@ -9,6 +9,7 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { compileGroqProposalsV1 } from './groq-proposal-rules-v1.mjs';
 
 export const INDICATOR_LAB_CONTRACT_V1 = 'indicator-idea-lab/v1';
 export const INDICATOR_LAB_DIRECTIONS = Object.freeze(['LONG', 'SHORT']);
@@ -256,11 +257,14 @@ function superTrendSeries(high, low, close, n = 10, factor = 3) {
 
 /** 한 종목 시계열에서 모든 지표 값을 계산한다(닫힌 봉 기준, 미래 데이터 없음). */
 export function computeIndicatorFeaturesV1(rows) {
+  const open = rows.map((r) => r.open);
   const close = rows.map((r) => r.close);
   const high = rows.map((r) => r.high);
   const low = rows.map((r) => r.low);
   const volume = rows.map((r) => (Number.isFinite(r.volume) ? r.volume : 0));
+  const ema5 = emaSeries(close, 5);
   const ema9 = emaSeries(close, 9);
+  const ema20 = emaSeries(close, 20);
   const ema21 = emaSeries(close, 21);
   const ema50 = emaSeries(close, 50);
   const ema12 = emaSeries(close, 12);
@@ -315,6 +319,7 @@ export function computeIndicatorFeaturesV1(rows) {
     donchianLow[i] = lo;
   }
   const vwap20 = new Array(close.length).fill(NaN);
+  const obvSlope5 = new Array(close.length).fill(NaN);
   const obvSlope10 = new Array(close.length).fill(NaN);
   const atrPct = new Array(close.length).fill(NaN);
   const volumeRatio = new Array(close.length).fill(NaN);
@@ -330,6 +335,7 @@ export function computeIndicatorFeaturesV1(rows) {
       }
       vwap20[i] = vv > 0 ? pv / vv : smaAt(close, 20, i);
     }
+    if (i >= 5) obvSlope5[i] = obv[i] - obv[i - 5];
     if (i >= 10) obvSlope10[i] = obv[i] - obv[i - 10];
     if (i >= 14 && Number.isFinite(atr[i]) && close[i] > 0) atrPct[i] = atr[i] / close[i];
     if (i >= 20) {
@@ -341,10 +347,15 @@ export function computeIndicatorFeaturesV1(rows) {
   const atrPctRank100 = percentileRank(atrPct, 100);
 
   return {
-    close, high, low, volume,
-    ema9, ema21, ema50, ma20: close.map((_, i) => smaAt(close, 20, i)),
+    open, close, high, low, volume,
+    ema5, ema9, ema20, ema21, ema50,
+    ma5: close.map((_, i) => smaAt(close, 5, i)),
+    ma10: close.map((_, i) => smaAt(close, 10, i)),
+    ma20: close.map((_, i) => smaAt(close, 20, i)),
+    ma50: close.map((_, i) => smaAt(close, 50, i)),
+    ma200: close.map((_, i) => smaAt(close, 200, i)),
     macd, macdHist, rsi14, rsi2, atr, atrPct, atrPctRank100, adx, plusDi, minusDi,
-    stochK: stoch.k, stochD: stoch.d, obv, obvSlope10, cmf, mfi, aroonUp: aroon.up, aroonDown: aroon.down,
+    stochK: stoch.k, stochD: stoch.d, obv, obvSlope5, obvSlope10, cmf, mfi, aroonUp: aroon.up, aroonDown: aroon.down,
     superTrendDir: superTrend.dir, bbUpper, bbLower, bbPctB, bbWidthPct,
     kcUpper, kcLower, donchianHigh, donchianLow, vwap20, volumeRatio, roc10,
   };
@@ -706,6 +717,39 @@ export async function loadIndicatorUniverseV1({ candleDir, stocksDir, maxSeriesP
   return buckets;
 }
 
+async function readJsonLinesFile(path) {
+  try {
+    const text = await readFile(path, 'utf8');
+    const rows = [];
+    for (const line of text.split('\n')) {
+      if (!line.trim()) continue;
+      try { rows.push(JSON.parse(line)); } catch { /* 손상 줄은 건너뛴다 */ }
+    }
+    return rows;
+  } catch { return []; }
+}
+
+/**
+ * 그록(무료 AI) 지표 제안을 자동으로 우리 규칙으로 편입한다.
+ * 보관 이력(proposals.jsonl)과 최신 결과(latest.json)를 함께 읽고, 알아볼 수 없는 문장은 사유와 함께 건너뛴다.
+ */
+export async function loadGroqAutoRulesV1({ groqDir } = {}) {
+  const proposals = [];
+  if (groqDir) {
+    for (const row of await readJsonLinesFile(join(groqDir, 'proposals.jsonl'))) {
+      if (row && typeof row === 'object') proposals.push({ name: row.name, entryRule: row.entryRule, side: row.side, idea: row.idea });
+    }
+    try {
+      const latest = JSON.parse(await readFile(join(groqDir, 'latest.json'), 'utf8'));
+      if (latest?.status === 'COMPLETED' && Array.isArray(latest.proposals)) {
+        for (const row of latest.proposals) proposals.push({ name: row.name, entryRule: row.entryRule, side: row.side, idea: row.idea });
+      }
+    } catch { /* 최신 결과가 없으면 보관 이력만 사용한다 */ }
+  }
+  const { rules, skipped, stats } = compileGroqProposalsV1(proposals);
+  return { rules, skipped, stats };
+}
+
 function latestTimeOf(series) {
   let latest = 0;
   for (const item of series) {
@@ -727,6 +771,11 @@ export async function runIndicatorIdeaLabV1(input = {}) {
   const nowMs = input.now ?? Date.now();
   const costs = await loadApprovedCostsV1(costTablePath);
   const buckets = await loadIndicatorUniverseV1({ candleDir, stocksDir, maxSeriesPerLane: input.maxSeriesPerLane });
+  // 그록 제안 자동 편입 — 사람 손 없이 매시간 이력에서 규칙을 다시 만든다.
+  const stateRoot = input.stateRoot ?? (outPath ? dirname(dirname(outPath)) : null);
+  const groqDir = input.groqDir ?? (stateRoot ? join(stateRoot, 'groq-research') : null);
+  const auto = await loadGroqAutoRulesV1({ groqDir });
+  const catalog = [...INDICATOR_RULE_CATALOG_V1, ...auto.rules];
 
   const results = [];
   const models = [];
@@ -742,7 +791,7 @@ export async function runIndicatorIdeaLabV1(input = {}) {
     for (const item of series) {
       prepared.push({ symbol: item.symbol, rows: item.rows, features: computeIndicatorFeaturesV1(item.rows) });
     }
-    const laneResult = evaluateLaneV1({ lane, timeframe, series: prepared, costBps: cost.roundTripBps, horizonBars });
+    const laneResult = evaluateLaneV1({ lane, timeframe, series: prepared, costBps: cost.roundTripBps, horizonBars, rules: catalog });
     results.push(...laneResult.results);
     models.push(laneResult.model);
     attempts += laneResult.results.length;
@@ -767,7 +816,24 @@ export async function runIndicatorIdeaLabV1(input = {}) {
     dataAsOf: latestCandleTime ? new Date(latestCandleTime).toISOString() : null,
     dataAgeMs: latestCandleTime ? nowMs - latestCandleTime : null,
     costTable: { path: costs.path, sha256: costs.sha256, modelVersion: costs.modelVersion, updatedAt: costs.updatedAt, source: 'market-prediction-lab/docs/research-loop/costs.json' },
-    effort: { rulesInCatalog: INDICATOR_RULE_CATALOG_V1.length, attempts, multipleTestingNote: '시도 횟수를 attempts 에 기록한다. 통과 기준은 t>=2, 앞/뒤 절반 모두 플러스, 표본 60 이상, 종목 6개 이상.' },
+    effort: {
+      rulesInCatalog: catalog.length,
+      baseRules: INDICATOR_RULE_CATALOG_V1.length,
+      groqProposalsRead: auto.stats.proposals,
+      groqRulesCompiled: auto.stats.compiled,
+      groqRulesSkipped: auto.stats.skipped,
+      attempts,
+      multipleTestingNote: '시도 횟수를 attempts 에 기록한다. 통과 기준은 t>=2, 앞/뒤 절반 모두 플러스, 표본 60 이상, 종목 6개 이상.',
+    },
+    groqAutoRules: {
+      proposalsRead: auto.stats.proposals,
+      compiled: auto.stats.compiled,
+      skipped: auto.stats.skipped,
+      ruleIds: auto.rules.map((rule) => rule.id),
+      skippedDetails: auto.skipped.slice(0, 20),
+      automatic: true,
+      note: '그록 무료 AI 제안 문장을 우리 지표 코드로 자동 변환한 규칙입니다. 알아볼 수 없는 문장은 지어내지 않고 건너뛰며 사유를 남깁니다. 평가는 다른 규칙과 같은 기준으로 합니다.',
+    },
     gates: GATE,
     universe,
     results,
@@ -783,6 +849,7 @@ export async function runIndicatorIdeaLabV1(input = {}) {
       caveat: '같은 종목에서 신호가 연달아 겹칠 수 있어 t-통계량은 독립 표본 가정보다 낙관적일 수 있다. 생존 규칙도 실제 거래 전 종목별·기간별 확인이 필요하다.',
       survivorship: '주식 캔들 목록은 현재 상장 종목 기준이라 생존편향이 있을 수 있다.',
       ideas: '깃허브·트레이딩뷰 등에 공개된 지표 개념을 참고해 우리 코드로 새로 구현. 코드 복사 없음.',
+      autoIncluded: '무료 AI(그록) 제안은 GROQ_AUTO 규칙으로 자동 변환해 카탈로그에 합치고 같은 비용·같은 통과 기준으로 평가한다.',
     },
     executionAuthority: 'NONE',
     profitabilityClaimAllowed: false,

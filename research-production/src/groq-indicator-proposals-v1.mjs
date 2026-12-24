@@ -220,6 +220,15 @@ export async function runGroqIndicatorProposalsV1(input = {}) {
         reason: payload.reason ?? null, model: payload.model,
       })}\n`, { mode: 0o640 });
     } catch { /* 이력 기록 실패는 무시 */ }
+    // 제안 보관 이력 — 지표 연구소가 매시간 이 파일을 읽어 규칙으로 자동 편입한다.
+    if (payload.status === 'COMPLETED' && payload.proposals.length > 0) {
+      try {
+        const lines = payload.proposals.map((proposal) => JSON.stringify({
+          ...proposal, generatedAt: payload.generatedAt, model: payload.model, provider: 'groq',
+        })).join('\n');
+        await appendFile(join(dirname(outPath), 'proposals.jsonl'), `${lines}\n`, { mode: 0o640 });
+      } catch { /* 보관 실패는 이번 결과를 가리지 않는다 */ }
+    }
   }
   return payload;
 }
