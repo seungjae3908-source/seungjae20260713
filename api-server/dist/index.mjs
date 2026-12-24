@@ -51633,6 +51633,17 @@ function forwardObservationIdentityKey(identity5) {
     identity5.direction
   ].join("|");
 }
+function forwardCalibrationIdentityKey(identity5) {
+  return [
+    identity5.strategyId,
+    identity5.strategyVersion,
+    identity5.parameterHash,
+    identity5.market,
+    identity5.timeframe,
+    String(identity5.horizon),
+    identity5.direction
+  ].join("|");
+}
 function observationId(snapshot3, identity5) {
   return createHash46("sha256").update([
     FORWARD_OBSERVATION_SOURCE,
@@ -51662,14 +51673,19 @@ function mean5(values) {
 function barrierReturn(snapshot3, price) {
   return (price - snapshot3.entryPrice) / snapshot3.entryPrice * directionSign2(snapshot3.direction);
 }
-function buildForwardObservationProfitCalibration(observations, minimumSampleSize = FORWARD_OBSERVATION_MINIMUM_SAMPLE_SIZE) {
+function buildForwardObservationProfitCalibration(observations, minimumSampleSize = FORWARD_OBSERVATION_MINIMUM_SAMPLE_SIZE, options = {}) {
   if (!Number.isInteger(minimumSampleSize) || minimumSampleSize < 1) throw new Error("minimumSampleSize must be a positive integer");
+  const scope = options.identityScope ?? "EXACT_OBSERVATION_IDENTITY";
+  if (scope !== "EXACT_OBSERVATION_IDENTITY" && scope !== "STRATEGY_PARAMETERS_POOL") {
+    throw new Error("FORWARD_OBSERVATION_IDENTITY_SCOPE_INVALID");
+  }
   const settled = observations.filter((row5) => row5.status === "SETTLED" && row5.outcome != null);
   settled.forEach(assertObservationEnvelope);
   const identity5 = settled[0]?.identity ?? null;
   if (identity5) {
-    const expected = forwardObservationIdentityKey(identity5);
-    if (settled.some((row5) => forwardObservationIdentityKey(row5.identity) !== expected)) {
+    const keyOf = scope === "STRATEGY_PARAMETERS_POOL" ? forwardCalibrationIdentityKey : forwardObservationIdentityKey;
+    const expected = keyOf(identity5);
+    if (settled.some((row5) => keyOf(row5.identity) !== expected)) {
       throw new Error("FORWARD_OBSERVATION_IDENTITY_MIXING_FORBIDDEN");
     }
   }
@@ -51743,7 +51759,9 @@ var FORWARD_OBSERVER_LANES = Object.freeze([
   { id: "KR_SWING_60M", market: "KR_STOCK", scannerMarket: "KR", batchSize: 20, timeframe: FORWARD_OBSERVER_DEFAULT_TIMEFRAME },
   { id: "US_SWING_60M", market: "US_STOCK", scannerMarket: "US", batchSize: 20, timeframe: FORWARD_OBSERVER_DEFAULT_TIMEFRAME },
   { id: "SPOT_SWING_4H", market: "CRYPTO_SPOT", scannerMarket: "spot", batchSize: 20, timeframe: FORWARD_OBSERVER_SPOT_TIMEFRAME },
-  { id: "FUTURES_SWING_60M", market: "CRYPTO_FUTURES", scannerMarket: "futures", batchSize: 20, timeframe: FORWARD_OBSERVER_DEFAULT_TIMEFRAME }
+  // [2026-12-24] 공개 선물 스캐너는 한 번에 최대 40종목(MAX_BATCH_SIZE)까지 처리한다.
+  // S/A 강신호가 하루 0~7건 수준이라 10종목 창으로는 관찰 표본이 거의 쌓이지 않았다.
+  { id: "FUTURES_SWING_60M", market: "CRYPTO_FUTURES", scannerMarket: "futures", batchSize: 40, timeframe: FORWARD_OBSERVER_DEFAULT_TIMEFRAME }
 ]);
 var SAFETY2 = Object.freeze({
   publicDataOnly: true,
@@ -51763,7 +51781,8 @@ function iso9(value2) {
   return Number.isFinite(at) ? new Date(at).toISOString() : null;
 }
 function assertObservationStateEnvelope(observation, researchCodeSha) {
-  if (observation.schemaVersion !== "forward-recommendation-observation-v2" || observation.source !== FORWARD_OBSERVATION_SOURCE || observation.identity.researchCodeSha !== researchCodeSha || observation.publicDataOnly !== true || observation.simulatedOnly !== true || observation.executionAuthority !== "NONE" || observation.financialMutationAllowed !== false || observation.liveOrderAllowed !== false || observation.privateTradingApiAllowed !== false || observation.orderSubmitted !== false || observation.exchangeRequestSent !== false || observation.profitabilityClaimAllowed !== false || observation.snapshot.executionAuthority !== "NONE") {
+  void researchCodeSha;
+  if (observation.schemaVersion !== "forward-recommendation-observation-v2" || observation.source !== FORWARD_OBSERVATION_SOURCE || !exactSha6(observation.identity.researchCodeSha) || observation.publicDataOnly !== true || observation.simulatedOnly !== true || observation.executionAuthority !== "NONE" || observation.financialMutationAllowed !== false || observation.liveOrderAllowed !== false || observation.privateTradingApiAllowed !== false || observation.orderSubmitted !== false || observation.exchangeRequestSent !== false || observation.profitabilityClaimAllowed !== false || observation.snapshot.executionAuthority !== "NONE") {
     throw new Error("FORWARD_OBSERVER_OBSERVATION_SAFETY_ENVELOPE_INVALID");
   }
   if (observation.snapshot.market !== observation.identity.market || observation.snapshot.symbol !== observation.identity.symbol || observation.snapshot.direction !== observation.identity.direction || observation.snapshot.strategyProfileVersion !== observation.identity.strategyVersion || observation.snapshot.timeframes[0] !== observation.identity.timeframe) {
@@ -51780,7 +51799,7 @@ function assertObservationStateEnvelope(observation, researchCodeSha) {
 function validateForwardObserverRuntimeState(state2, researchCodeSha) {
   const sha6 = researchCodeSha.trim().toLowerCase();
   if (state2.schemaVersion !== FORWARD_OBSERVER_RUNTIME_SCHEMA_VERSION) throw new Error("FORWARD_OBSERVER_STATE_SCHEMA_UNSUPPORTED");
-  if (!exactSha6(sha6) || state2.researchCodeSha !== sha6) throw new Error("FORWARD_OBSERVER_RESEARCH_SHA_MISMATCH");
+  if (!exactSha6(sha6) || !exactSha6(state2.researchCodeSha)) throw new Error("FORWARD_OBSERVER_RESEARCH_SHA_MISMATCH");
   if (state2.safety.publicDataOnly !== true || state2.safety.artifactOnly !== true || state2.safety.executionAuthority !== "NONE" || state2.safety.financialMutationAllowed !== false || state2.safety.liveOrderAllowed !== false || state2.safety.privateTradingApiAllowed !== false || state2.safety.profitabilityClaimAllowed !== false) {
     throw new Error("FORWARD_OBSERVER_STATE_SAFETY_CONTRACT_VIOLATION");
   }

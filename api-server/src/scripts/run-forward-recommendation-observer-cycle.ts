@@ -14,9 +14,13 @@ import { withScannerCanonicalActions } from '../services/scanner-market-action.s
 import type { ScannerResponse, ScannerSignalCard } from '../services/scanner-signal.types';
 import {
   buildForwardObservationProfitCalibration,
-  forwardObservationIdentityKey,
+  forwardCalibrationIdentityKey,
   type ForwardRecommendationObservation,
 } from '../services/forward-recommendation-observer.service';
+import {
+  evaluateForwardAdmissionPolicy,
+  resolveApprovedCostTable,
+} from '../services/forward-observation-admission-policy.service';
 import { attachForwardObserverCanonicalMetadata } from '../services/forward-observer-canonical-metadata.service';
 import type { SignalOutcomeBar } from '../services/signal-performance-learning.service';
 import {
@@ -363,16 +367,23 @@ async function main(): Promise<void> {
   // Paper Profit Gate 보정 입력: 정산 관찰을 '정확히 같은 신원'끼리 묶어 표준 빌더로
   // 보정을 계산한다. 표본이 부족하면 빌더가 스스로 INSUFFICIENT_SAMPLE/NOT_EVIDENCED를
   // 반환하며, 어떤 보정값도 여기서 만들어내지 않는다.
+  // [2026-12-24 대표 승인] 보정표본은 전략 파라미터 단위(strategyVersion·parameterHash·
+  // 시장·시간봉·보유기간·방향)로 묶는다. 종목·배포 SHA 단위로 쪼개면 표본이 30에 닿지
+  // 못해 보정이 영원히 준비되지 않았다. 관찰 1건의 신원(researchCodeSha 포함)은 그대로 남는다.
   const grouped = new Map<string, ForwardRecommendationObservation[]>();
   for (const observation of result.state.observations) {
-    const key = forwardObservationIdentityKey(observation.identity);
+    const key = forwardCalibrationIdentityKey(observation.identity);
     const rows = grouped.get(key);
     if (rows) rows.push(observation);
     else grouped.set(key, [observation]);
   }
   const calibrations: Record<string, ReturnType<typeof buildForwardObservationProfitCalibration>> = {};
   for (const [key, rows] of grouped) {
-    calibrations[key] = buildForwardObservationProfitCalibration(rows);
+    calibrations[key] = buildForwardObservationProfitCalibration(
+      rows,
+      undefined,
+      { identityScope: 'STRATEGY_PARAMETERS_POOL' },
+    );
   }
   await writeFile(path.join(outputDir, 'profit-calibrations.json'), `${JSON.stringify({
     schemaVersion: 'forward-observer-profit-calibration-artifact-v1',
@@ -381,11 +392,34 @@ async function main(): Promise<void> {
     calibrations,
     safety: result.summary.safety,
   }, null, 2)}\n`, 'utf8');
+
+  // [2026-12-24 대표 승인] 기록 기반 입장 정책: 누가 발송 승격이고 누가 관찰 전용인지
+  // 정산 표본과 승인 비용표(roundTripBps)만으로 판정해 산출물로 남긴다.
+  const costModel = resolveApprovedCostTable(argument('cost-model-root') ?? undefined);
+  const admissionPolicy = evaluateForwardAdmissionPolicy({
+    observations: result.state.observations,
+    asOf: result.summary.generatedAt,
+    costModel,
+  });
+  await writeFile(
+    path.join(outputDir, 'admission-policy.json'),
+    `${JSON.stringify(admissionPolicy, null, 2)}\n`,
+    'utf8',
+  );
+  const policyCounts = admissionPolicy.entries.reduce<Record<string, number>>((acc, entry) => {
+    acc[entry.status] = (acc[entry.status] ?? 0) + 1;
+    return acc;
+  }, {});
   process.stdout.write(`${JSON.stringify({
     ok: true,
     researchCodeSha,
     counts: result.summary.counts,
     coverage: result.summary.coverage,
+    admissionPolicy: {
+      statusCounts: policyCounts,
+      costTableApproved: admissionPolicy.costModel.tableApproved,
+      costTableSha256: admissionPolicy.costModel.tableSha256,
+    },
     safety: result.summary.safety,
   })}\n`);
 }

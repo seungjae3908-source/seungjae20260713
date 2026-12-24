@@ -138,9 +138,13 @@ test('only active S/A trusted public signals preserve the exact canonical strate
   assert.equal(ready.observation?.profitabilityClaimAllowed, false);
   assert.equal('strategyProfileVersion' in (ready.observation?.identity ?? {}), false);
 
-  const watch = prepareForwardRecommendationObservation(prepareInput(card({ signalGrade: 'B' })));
-  assert.equal(watch.status, 'NO_TRADE');
-  assert.equal(watch.observation, null);
+  // [2026-12-24 대표 승인] 입장 판정에서 등급(S/A/B/C/D)과 강신호 여부를 제거했다.
+  // 데이터 무결성만 통과하면 B등급·비강신호 카드도 관찰로 기록하고, 등급·강신호 여부는
+  // 기록 특징으로 남긴다(나중에 정산 결과와의 상관을 실측하기 위해).
+  const observeOnly = prepareForwardRecommendationObservation(prepareInput(card({ signalGrade: 'B', strongSignalEligible: false })));
+  assert.equal(observeOnly.status, 'OBSERVATION_READY');
+  assert.equal(observeOnly.observation?.signalGrade, 'B');
+  assert.equal(observeOnly.observation?.strongSignalEligible, false);
 });
 
 test('missing or mismatched exact identity fields fail closed before observation creation', () => {

@@ -52,22 +52,26 @@ function calibrationIdentityOf(paperCandidate) {
   });
 }
 
-function sameCalibrationIdentity(left, right) {
+// [2026-12-24 대표 승인] 보정표본은 전략 파라미터 단위(strategyVersion·parameterHash·
+// 시장·시간봉·보유기간·방향)로 매칭한다. 종목(symbol)과 배포 SHA(researchCodeSha)는
+// 매칭 조건에서 뺀다 — 종목·배포 단위로 쪼개면 표본이 30에 닿지 못해 보정이 영원히
+// MEASURED_ZERO 로 막혔다. researchCodeSha 는 관찰 이력으로 아티팩트에 남아 있다.
+export function sameCalibrationIdentity(left, right) {
   if (!left || !right) return false;
   return left.strategyId === right.strategyId
     && left.strategyVersion === right.strategyVersion
     && left.parameterHash === right.parameterHash
-    && String(left.researchCodeSha ?? "").toLowerCase() === String(right.researchCodeSha ?? "").toLowerCase()
     && left.market === right.market
-    && left.symbol === right.symbol
     && left.timeframe === right.timeframe
     && left.horizon === right.horizon
     && left.direction === right.direction;
 }
 
-function validProfitCalibrationArtifact(artifact, researchCodeSha, nowMs, maxAgeMs) {
+export function validProfitCalibrationArtifact(artifact, researchCodeSha, nowMs, maxAgeMs) {
   if (artifact?.schemaVersion !== "forward-observer-profit-calibration-artifact-v1") return false;
-  if (String(artifact.researchCodeSha ?? "").toLowerCase() !== researchCodeSha) return false;
+  // 아티팩트를 만든 배포 SHA 와 현재 SHA 의 정확 일치는 요구하지 않는다(형식만 검증).
+  void researchCodeSha;
+  if (!/^[0-9a-f]{40}$/u.test(String(artifact.researchCodeSha ?? "").toLowerCase())) return false;
   const safety = artifact.safety ?? {};
   if (safety.executionAuthority !== "NONE"
     || safety.liveOrderAllowed !== false
