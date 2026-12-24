@@ -402,6 +402,7 @@ groups.ungroupedSafe = [
   path.join(root, 'src/routes/strategy-promotion.smoke.test.ts'),
   path.join(root, 'src/routes/trade-execution-ledger.route.test.ts'),
   path.join(root, 'src/routes/research-overview.test.ts'),
+  path.join(root, 'src/services/forward-observer-desk.service.test.ts'),
   path.join(root, 'src/routes/market-intelligence-news-disclosure.test.ts'),
   path.join(root, 'src/services/research-center-readonly-contract.service.test.ts'),
   path.join(root, 'src/services/public-forward-partial-fill-statistical-calibration-admission.service.test.ts'),

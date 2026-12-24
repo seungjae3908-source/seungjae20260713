@@ -4,6 +4,7 @@ import { Router, type RequestHandler } from 'express';
 import { sanitizeResearchCenterOverview } from '../services/research-center-readonly-contract.service';
 import { readMlRecords, latestRecord, type MlModelRecord } from '../research/ml-registry';
 import { getAllLanePicks, getLanePicks, type PickLane } from '../services/market-picks.service';
+import { readForwardObserverDesk } from '../services/forward-observer-desk.service';
 
 const URL = 'http://127.0.0.1:18090/api/research/overview';
 export const createResearchOverviewHandler = (read: typeof fetch = fetch): RequestHandler => async (_req, res) => {
@@ -262,6 +263,28 @@ export function createCommitteeLatestHandler(dataDir?: string): RequestHandler {
   };
 }
 
+/**
+ * 관찰 데스크: 전진 관찰 사이클이 남긴 산출물(summary/admission-policy/state)만 읽는다.
+ * 읽을 수 없으면 503으로 실패를 알린다 — 빈 0건 성공처럼 보이지 않는다.
+ */
+export function createForwardObserverDeskHandler(stateDir?: string): RequestHandler {
+  return async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, max-age=0');
+    res.setHeader('Vary', 'Authorization, Cookie');
+    const dir = stateDir ?? process.env.FORWARD_OBSERVER_STATE_DIR?.trim() ?? undefined;
+    const payload = await readForwardObserverDesk(dir ? { stateDir: dir } : {});
+    if (!payload) {
+      return void res.status(503).json({
+        ok: false,
+        reason: 'FORWARD_OBSERVER_DESK_UNAVAILABLE',
+        message: '관찰 기록을 불러오지 못했습니다.',
+      });
+    }
+    res.json(payload);
+  };
+}
+
+router.get('/forward-observer/desk', createForwardObserverDeskHandler());
 router.get('/committee/latest', createCommitteeLatestHandler());
 router.get('/overview', createResearchOverviewHandler());
 router.get('/ml/models', createMlModelsHandler());
