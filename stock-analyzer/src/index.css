@@ -2794,3 +2794,13 @@ span.lab-event-title { color: #2a3446; text-decoration: none; }
 .office-shell .office-mtf-cell { align-items: center; }
 .office-shell .office-metric-row { justify-content: center; }
 .office-shell .office-row-body { text-align: center; }
+
+/* ── 연구실: 4개 시장 사무실 아래에 관찰 데스크·AI 데스크를 세로로 둔다 ── */
+.lab-desks {
+  flex: 0 0 auto;
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+}
+.lab-office { min-height: 260px; }

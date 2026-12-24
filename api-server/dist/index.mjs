@@ -410,9 +410,9 @@ function titleForType(type) {
       return "\u{1F4CA} \uD22C\uC790 \uC778\uD154\uB9AC\uC804\uC2A4 \uB9AC\uD3EC\uD2B8";
   }
 }
-function escapedPrefix(text24, budget) {
+function escapedPrefix(text25, budget) {
   let result2 = "";
-  for (const codePoint of text24) {
+  for (const codePoint of text25) {
     const piece = escapeTelegramHtml(codePoint);
     if (result2.length + piece.length > budget) break;
     result2 += piece;
@@ -481,9 +481,9 @@ function telegramInlineKeyboard(buttons) {
   const rows6 = buttons.slice(0, 8).flatMap((row5) => {
     if (!Array.isArray(row5)) return [];
     const safe3 = row5.slice(0, 3).flatMap((button) => {
-      const text24 = String(button?.text ?? "").normalize("NFKC").trim().slice(0, 64);
+      const text25 = String(button?.text ?? "").normalize("NFKC").trim().slice(0, 64);
       const url = normalizeTelegramHttpUrl(button?.url);
-      return text24 && url ? [{ text: text24, url }] : [];
+      return text25 && url ? [{ text: text25, url }] : [];
     });
     return safe3.length ? [safe3] : [];
   });
@@ -555,14 +555,14 @@ function safePhoto(input) {
   const url = normalizeTelegramHttpUrl(input.url);
   return url ? { url } : null;
 }
-async function sendOnce(botToken, destination2, text24, input, attempt) {
+async function sendOnce(botToken, destination2, text25, input, attempt) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS4);
   try {
     const keyboard = telegramInlineKeyboard(input.buttons);
-    const photo = text24.length <= TELEGRAM_CAPTION_LIMIT ? safePhoto(input.photo) : null;
+    const photo = text25.length <= TELEGRAM_CAPTION_LIMIT ? safePhoto(input.photo) : null;
     const messageKind = photo ? "PHOTO" : "TEXT";
-    const renderedText = text24;
+    const renderedText = text25;
     const endpoint2 = photo ? "sendPhoto" : "sendMessage";
     let body;
     let headers;
@@ -605,7 +605,7 @@ async function sendOnce(botToken, destination2, text24, input, attempt) {
       if (delay2 !== null) {
         clearTimeout(timeout);
         await sleep4(delay2);
-        return sendOnce(botToken, destination2, text24, input, attempt + 1);
+        return sendOnce(botToken, destination2, text25, input, attempt + 1);
       }
     }
     if (!response.ok) {
@@ -646,8 +646,8 @@ async function sendOnce(botToken, destination2, text24, input, attempt) {
       delivered: false,
       attempts: attempt + 1,
       messageId: null,
-      messageKind: text24.length <= TELEGRAM_CAPTION_LIMIT && safePhoto(input.photo) ? "PHOTO" : "TEXT",
-      renderedText: text24,
+      messageKind: text25.length <= TELEGRAM_CAPTION_LIMIT && safePhoto(input.photo) ? "PHOTO" : "TEXT",
+      renderedText: text25,
       errorCode: "TELEGRAM_SEND_OUTCOME_UNCONFIRMED"
     };
   } finally {
@@ -732,9 +732,9 @@ async function sendTelegramAlert(input) {
   const result2 = await sendTelegramAlertWithReceipt(input);
   return result2.ok ? { ok: true, attempts: result2.attempts } : result2;
 }
-function boundedTelegramEditHtml(text24, limit) {
-  if (text24.length <= limit) return text24;
-  const tokens = text24.match(/<[^<>]*>|&(?:[a-z]+|#[0-9]+|#x[0-9a-f]+);|[\s\S]/giu) ?? [];
+function boundedTelegramEditHtml(text25, limit) {
+  if (text25.length <= limit) return text25;
+  const tokens = text25.match(/<[^<>]*>|&(?:[a-z]+|#[0-9]+|#x[0-9a-f]+);|[\s\S]/giu) ?? [];
   const openTags = [];
   let result2 = "";
   for (const token3 of tokens) {
@@ -2266,11 +2266,11 @@ var init_formula_ai_live_exception_service = __esm({
 });
 
 // src/services/trade-automation-optimization.service.ts
-function finite23(value2) {
+function finite24(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
 function positive15(value2) {
-  return finite23(value2) && value2 > 0;
+  return finite24(value2) && value2 > 0;
 }
 function add(values, code) {
   if (!values.includes(code)) values.push(code);
@@ -2285,7 +2285,7 @@ function expectedValueR(plan) {
   const economics = plan.economics;
   if (!economics) return null;
   const winProbability = normalizedProbability(economics.winProbability);
-  if (winProbability == null || !positive15(economics.averageWinR) || !positive15(economics.averageLossR) || !finite23(economics.estimatedCostsR)) return null;
+  if (winProbability == null || !positive15(economics.averageWinR) || !positive15(economics.averageLossR) || !finite24(economics.estimatedCostsR)) return null;
   return winProbability * economics.averageWinR - (1 - winProbability) * economics.averageLossR - Math.max(0, economics.estimatedCostsR);
 }
 function stopDistancePercent(plan) {
@@ -2355,7 +2355,7 @@ function evaluateTradingOptimization(plan, policy, now = Date.now()) {
         else if (computedExpectedValueR < policy.minExpectedValueR) add(blockCodes, "EXPECTED_VALUE_TOO_LOW");
         if (!positive15(economics.profitFactor)) add(blockCodes, "PROFIT_FACTOR_REQUIRED");
         else if (economics.profitFactor < policy.minProfitFactor) add(blockCodes, "PROFIT_FACTOR_TOO_LOW");
-        if (!finite23(economics.maxDrawdownPercent) || economics.maxDrawdownPercent < 0) {
+        if (!finite24(economics.maxDrawdownPercent) || economics.maxDrawdownPercent < 0) {
           add(blockCodes, "STRATEGY_DRAWDOWN_REQUIRED");
         } else if (economics.maxDrawdownPercent > policy.maxStrategyDrawdownPercent) {
           add(blockCodes, "STRATEGY_DRAWDOWN_TOO_HIGH");
@@ -2364,16 +2364,16 @@ function evaluateTradingOptimization(plan, policy, now = Date.now()) {
         else if (economics.marketRegime === "unknown") add(blockCodes, "MARKET_REGIME_UNKNOWN");
       }
     }
-    if (!finite23(plan.estimatedSlippagePercent)) add(blockCodes, "SLIPPAGE_ESTIMATE_REQUIRED");
+    if (!finite24(plan.estimatedSlippagePercent)) add(blockCodes, "SLIPPAGE_ESTIMATE_REQUIRED");
     else if (plan.estimatedSlippagePercent > policy.maxEstimatedSlippagePercent) add(blockCodes, "SLIPPAGE_TOO_HIGH");
-    if (!finite23(plan.averageSpreadPercent)) add(blockCodes, "AVERAGE_SPREAD_REQUIRED");
+    if (!finite24(plan.averageSpreadPercent)) add(blockCodes, "AVERAGE_SPREAD_REQUIRED");
     else if (plan.averageSpreadPercent > policy.maxAverageSpreadPercent) add(blockCodes, "AVERAGE_SPREAD_TOO_WIDE");
   } else if (!economics) {
     warnings.push("\uBAA8\uC758 \uC8FC\uBB38\uC5D0\uB294 \uAE30\uB300\uAC12 \uB370\uC774\uD130\uAC00 \uC5C6\uC5B4\uB3C4 \uC2E4\uD589\uD560 \uC218 \uC788\uC9C0\uB9CC \uC2E4\uACC4\uC88C \uC804\uD658\uC740 \uCC28\uB2E8\uB429\uB2C8\uB2E4.");
   }
   const correlatedExposure = plan.marketSnapshot.correlatedExposurePercent;
-  if (finite23(correlatedExposure) && correlatedExposure > policy.maxCorrelatedExposurePercent) add(blockCodes, "CORRELATED_EXPOSURE_LIMIT");
-  else if (liveOrAutomatic && !finite23(correlatedExposure)) add(blockCodes, "CORRELATED_EXPOSURE_REQUIRED");
+  if (finite24(correlatedExposure) && correlatedExposure > policy.maxCorrelatedExposurePercent) add(blockCodes, "CORRELATED_EXPOSURE_LIMIT");
+  else if (liveOrAutomatic && !finite24(correlatedExposure)) add(blockCodes, "CORRELATED_EXPOSURE_REQUIRED");
   const distancePercent = stopDistancePercent(plan);
   const budgets = riskBudget(policy, plan, distancePercent);
   if (liveOrAutomatic && distancePercent == null) add(blockCodes, "STOP_DISTANCE_UNAVAILABLE");
@@ -3340,13 +3340,13 @@ import { createHash as createHash51, createHmac as createHmac3, randomUUID as ra
 function jsonBody(value2) {
   return JSON.stringify(value2);
 }
-function tossAuthorizedRequest(credentials, method, path37, accountSeq, query = "", body = null) {
+function tossAuthorizedRequest(credentials, method, path38, accountSeq, query = "", body = null) {
   const token3 = credentials.accessToken?.trim();
   if (!token3) throw new Error("TOSS_ACCESS_TOKEN_REQUIRED");
   const selectedAccount = String(accountSeq ?? credentials.accountSeq ?? "").trim();
   return {
     method,
-    path: path37,
+    path: path38,
     query,
     headers: {
       Authorization: `Bearer ${token3}`,
@@ -3490,9 +3490,9 @@ function prepareTossAmend(credentials, input) {
     }
   );
 }
-function buildBitgetSignature(secretKey, timestamp8, method, path37, query, body) {
+function buildBitgetSignature(secretKey, timestamp8, method, path38, query, body) {
   const queryPart = query ? `?${query}` : "";
-  return createHmac3("sha256", secretKey).update(`${timestamp8}${method.toUpperCase()}${path37}${queryPart}${body}`).digest("base64");
+  return createHmac3("sha256", secretKey).update(`${timestamp8}${method.toUpperCase()}${path38}${queryPart}${body}`).digest("base64");
 }
 function bitgetReadonlyDiagnostic(credentials, endpointFamily, probe) {
   return {
@@ -3506,18 +3506,18 @@ function bitgetReadonlyDiagnostic(credentials, endpointFamily, probe) {
     }
   };
 }
-function bitgetRequest(credentials, method, path37, data2, query = "", timestamp8 = Date.now().toString(), readonlyDiagnostic) {
+function bitgetRequest(credentials, method, path38, data2, query = "", timestamp8 = Date.now().toString(), readonlyDiagnostic) {
   const body = data2 ? jsonBody(data2) : "";
   const signedQuery = query.startsWith("?") ? query.slice(1) : query;
   return {
     method,
-    path: path37,
+    path: path38,
     query,
     body: body || null,
     ...readonlyDiagnostic ? { bitgetReadonlyDiagnostic: readonlyDiagnostic } : {},
     headers: {
       "ACCESS-KEY": credentials.apiKey,
-      "ACCESS-SIGN": buildBitgetSignature(credentials.secretKey, timestamp8, method, path37, signedQuery, body),
+      "ACCESS-SIGN": buildBitgetSignature(credentials.secretKey, timestamp8, method, path38, signedQuery, body),
       "ACCESS-TIMESTAMP": timestamp8,
       "ACCESS-PASSPHRASE": credentials.passphrase,
       "Content-Type": "application/json",
@@ -3866,12 +3866,12 @@ function buildUpbitJwt(credentials, query, nonce = randomUUID10()) {
   const signature = createHmac3("sha512", credentials.secretKey).update(`${header}.${encodedPayload}`).digest("base64url");
   return `${header}.${encodedPayload}.${signature}`;
 }
-function upbitRequest(credentials, method, path37, parameters, nonce) {
+function upbitRequest(credentials, method, path38, parameters, nonce) {
   const query = buildUpbitQuery(parameters);
   const hasBody = method === "POST";
   return {
     method,
-    path: path37,
+    path: path38,
     query: hasBody ? "" : query,
     body: hasBody ? JSON.stringify(parameters) : null,
     headers: {
@@ -3997,11 +3997,11 @@ function prepareKiwoomToken(credentials) {
     body: jsonBody({ grant_type: "client_credentials", appkey: credentials.appKey, secretkey: credentials.secretKey })
   };
 }
-function kiwoomReadRequest(credentials, apiId, path37, body) {
+function kiwoomReadRequest(credentials, apiId, path38, body) {
   if (!credentials.accessToken) throw new Error("KIWOOM_ACCESS_TOKEN_REQUIRED");
   return {
     method: "POST",
-    path: path37,
+    path: path38,
     query: "",
     headers: {
       Authorization: `Bearer ${credentials.accessToken}`,
@@ -4301,9 +4301,9 @@ function emptySnapshot(provider, status2, checkedAt, errorCode5 = null) {
 function nullableNumber2(value2) {
   if (typeof value2 === "number") return Number.isFinite(value2) ? value2 : null;
   if (typeof value2 !== "string") return null;
-  const text24 = value2.trim();
-  if (!/^[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(text24)) return null;
-  const number5 = Number(text24.replace(/,/g, ""));
+  const text25 = value2.trim();
+  if (!/^[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(text25)) return null;
+  const number5 = Number(text25.replace(/,/g, ""));
   return Number.isFinite(number5) ? number5 : null;
 }
 function maskAccountRef(value2) {
@@ -4878,9 +4878,9 @@ function rows3(value2, code) {
 function normalizeReturnCode(value2) {
   if (typeof value2 === "number" && Number.isInteger(value2)) return value2;
   if (typeof value2 !== "string") return null;
-  const text24 = value2.trim();
-  if (!/^-?\d+$/.test(text24)) return null;
-  return Number(text24);
+  const text25 = value2.trim();
+  if (!/^-?\d+$/.test(text25)) return null;
+  return Number(text25);
 }
 function embeddedReturnCode(value2) {
   const match = /\[(\d{3,5}):|CODE=(\d{3,5})/.exec(String(value2 ?? ""));
@@ -5536,16 +5536,16 @@ var init_toss_readonly_provider = __esm({
         this.tokens = tokens;
         this.now = now;
       }
-      async request(path37, credentials, signal, accountSeq, query = "") {
-        if (!PRIVATE_GETS.has(path37)) throw new AccountReadonlyError("READONLY_PATH_REJECTED");
+      async request(path38, credentials, signal, accountSeq, query = "") {
+        if (!PRIVATE_GETS.has(path38)) throw new AccountReadonlyError("READONLY_PATH_REJECTED");
         const read = async (token4) => {
           const headers = { Authorization: `Bearer ${token4}`, Accept: "application/json" };
-          if (path37 !== "/api/v1/accounts") {
+          if (path38 !== "/api/v1/accounts") {
             const selected2 = String(accountSeq ?? credentials.accountSeq ?? "").trim();
             if (!selected2) throw new AccountReadonlyError("TOSS_ACCOUNT_NOT_CONFIGURED");
             headers["X-Tossinvest-Account"] = selected2;
           }
-          return this.transport({ method: "GET", path: path37, headers, body: null, query, signal });
+          return this.transport({ method: "GET", path: path38, headers, body: null, query, signal });
         };
         let token3 = await this.tokens.token(credentials, signal);
         let response = await read(token3);
@@ -5993,7 +5993,7 @@ function canonicalAutomaticLivePositions(plans, orders) {
       exitsByEntryId.set(parentId, exits);
     }
   }
-  const filled = (order) => finite24(order.filledQuantity) && order.filledQuantity > TOLERANCE && (EXECUTED_ORDER_STATES.has(order.state) || PARTIAL_TERMINAL_ORDER_STATES.has(order.state));
+  const filled = (order) => finite25(order.filledQuantity) && order.filledQuantity > TOLERANCE && (EXECUTED_ORDER_STATES.has(order.state) || PARTIAL_TERMINAL_ORDER_STATES.has(order.state));
   const fillsByPlanId = /* @__PURE__ */ new Map();
   const orderIds = /* @__PURE__ */ new Set();
   for (const order of orders) {
@@ -6002,7 +6002,7 @@ function canonicalAutomaticLivePositions(plans, orders) {
     const plan = plansById.get(order.planId);
     if (!plan && order.filledQuantity > TOLERANCE) throw new Error("BACKGROUND_LIVE_CANONICAL_PLAN_MISSING");
     if (plan?.accountMode === "live" && automatic(plan)) {
-      const executed = finite24(order.filledQuantity) ? order.filledQuantity : 0;
+      const executed = finite25(order.filledQuantity) ? order.filledQuantity : 0;
       const claimsFill = EXECUTED_ORDER_STATES.has(order.state);
       const partialTerminal = PARTIAL_TERMINAL_ORDER_STATES.has(order.state) && executed > TOLERANCE;
       if (claimsFill !== executed > TOLERANCE && !partialTerminal) {
@@ -6049,7 +6049,7 @@ function partitionAutomaticLiveProviderPositions(snapshot3, owned) {
   const seen = /* @__PURE__ */ new Set();
   for (const position of snapshot3.positions) {
     if (snapshot3.provider === "upbit" && symbolKey(position.symbol) === "KRW") continue;
-    if (!finite24(position.quantity)) throw new Error("BACKGROUND_LIVE_PROVIDER_POSITION_QUANTITY_UNAVAILABLE");
+    if (!finite25(position.quantity)) throw new Error("BACKGROUND_LIVE_PROVIDER_POSITION_QUANTITY_UNAVAILABLE");
     if (position.quantity === 0) continue;
     if (snapshot3.provider !== "bitget" && position.quantity < 0) throw new Error("BACKGROUND_LIVE_CASH_SHORT_POSITION_FORBIDDEN");
     const key3 = `${position.market.toUpperCase()}:${symbolKey(position.symbol)}${snapshot3.provider === "bitget" ? `:${String(position.side ?? "").toLowerCase()}` : ""}`;
@@ -6066,7 +6066,7 @@ function partitionAutomaticLiveProviderPositions(snapshot3, owned) {
       throw new Error("BACKGROUND_LIVE_PROVIDER_POSITION_SIDE_MISMATCH");
     }
     if (snapshot3.provider === "bitget" && position.leverage !== match.plan.leverage) throw new Error("BACKGROUND_LIVE_PROVIDER_LEVERAGE_DRIFT");
-    if (!finite24(position.availableQuantity)) throw new Error("BACKGROUND_LIVE_POSITION_QUANTITY_DRIFT");
+    if (!finite25(position.availableQuantity)) throw new Error("BACKGROUND_LIVE_POSITION_QUANTITY_DRIFT");
     const providerQuantity = Math.abs(position.quantity);
     const availableQuantity = Math.abs(position.availableQuantity);
     if (snapshot3.provider === "bitget") {
@@ -6092,7 +6092,7 @@ function assertAutomaticLiveSnapshotIsolation(snapshot3, owned, maximumLeverage 
   if (!Array.isArray(snapshot3.openOrders)) throw new Error("BACKGROUND_LIVE_OPEN_ORDERS_UNAVAILABLE");
   for (const order of snapshot3.openOrders) {
     if (!symbolKey(String(order.symbol ?? ""))) throw new Error("BACKGROUND_LIVE_OPEN_ORDERS_UNRECONCILED");
-    if (!finite24(order.remainingQuantity) || order.remainingQuantity <= TOLERANCE) {
+    if (!finite25(order.remainingQuantity) || order.remainingQuantity <= TOLERANCE) {
       throw new Error("BACKGROUND_LIVE_OPEN_ORDERS_UNRECONCILED");
     }
   }
@@ -6136,7 +6136,7 @@ function assertAutomaticLiveTargetIsolation(snapshot3, owned, plan) {
     symbol: plan.symbol,
     market: plan.market
   }));
-  if (!parent || !finite24(plan.quantity) || plan.quantity <= 0 || plan.quantity > parent.remainingQuantity + TOLERANCE) {
+  if (!parent || !finite25(plan.quantity) || plan.quantity <= 0 || plan.quantity > parent.remainingQuantity + TOLERANCE) {
     throw new Error("BACKGROUND_LIVE_CANONICAL_EXIT_OWNERSHIP_REQUIRED");
   }
   if (snapshot3.provider === "bitget" && plan.side !== (parent.plan.side === "long" ? "short" : "long") || snapshot3.provider !== "bitget" && plan.side !== "sell") throw new Error("REDUCE_ONLY_SIDE_INVALID");
@@ -6189,7 +6189,7 @@ function automaticLiveIsolationReceipt(snapshot3, owned, maximumLeverage) {
     autoTradingAuthorityGranted: false
   };
 }
-var AUTOMATIC_LIVE_POSITION_ISOLATION_POLICY, TOLERANCE, EXECUTED_ORDER_STATES, PARTIAL_TERMINAL_ORDER_STATES, EXIT_PARENT, symbolKey, finite24, automatic, sameInstrument;
+var AUTOMATIC_LIVE_POSITION_ISOLATION_POLICY, TOLERANCE, EXECUTED_ORDER_STATES, PARTIAL_TERMINAL_ORDER_STATES, EXIT_PARENT, symbolKey, finite25, automatic, sameInstrument;
 var init_automatic_live_position_isolation_service = __esm({
   "src/services/automatic-live-position-isolation.service.ts"() {
     "use strict";
@@ -6203,7 +6203,7 @@ var init_automatic_live_position_isolation_service = __esm({
     PARTIAL_TERMINAL_ORDER_STATES = /* @__PURE__ */ new Set(["CANCELED", "CANCELLED", "EXPIRED"]);
     EXIT_PARENT = "AUTO_EXIT_ENTRY_PLAN:";
     symbolKey = (value2) => value2.trim().toUpperCase().replace(/^KRW-/u, "");
-    finite24 = (value2) => typeof value2 === "number" && Number.isFinite(value2);
+    finite25 = (value2) => typeof value2 === "number" && Number.isFinite(value2);
     automatic = (plan) => plan.executionMode === "automatic" || plan.signalReasons.includes("CANONICAL_LIVE_AUTO_HANDOFF") || plan.signalReasons.some((reason) => reason.startsWith(EXIT_PARENT));
     sameInstrument = (plan, provider, position) => plan.exchange === provider && symbolKey(plan.symbol) === symbolKey(position.symbol) && (provider !== "kiwoom" && provider !== "toss" || plan.market.toUpperCase() === position.market.toUpperCase());
   }
@@ -6214,7 +6214,7 @@ import { createHash as createHash54 } from "node:crypto";
 function isObject7(value2) {
   return Boolean(value2) && typeof value2 === "object" && !Array.isArray(value2);
 }
-function finite25(value2) {
+function finite26(value2) {
   if (typeof value2 === "number" && Number.isFinite(value2)) return value2;
   if (typeof value2 === "string" && value2.trim() !== "") {
     const parsed = Number(value2);
@@ -6224,7 +6224,7 @@ function finite25(value2) {
 }
 function nonNegativeDecimal(value2, field, nullable = false) {
   if (nullable && value2 == null) return null;
-  const parsed = finite25(value2);
+  const parsed = finite26(value2);
   if (parsed == null || parsed < 0) throw new PaperJournalError("INVALID_TRADE_DECIMAL", `${field} \uAC12\uC744 \uD655\uC778\uD558\uC138\uC694.`);
   return parsed;
 }
@@ -6257,7 +6257,7 @@ function nullableText(value2, max = 80) {
   return typeof value2 === "string" && value2.trim() ? value2.trim().slice(0, max) : null;
 }
 function nullableFinite(value2) {
-  return finite25(value2);
+  return finite26(value2);
 }
 function stringArray2(value2) {
   return Array.isArray(value2) ? value2.filter((item) => typeof item === "string").map((item) => item.slice(0, 160)).slice(0, 30) : [];
@@ -6757,15 +6757,15 @@ function brokerForSource(source) {
 function directCycle(payload2) {
   if (payload2.recordType === "unified_trade_order") return null;
   const status2 = String(payload2.status ?? "").toLowerCase();
-  const entryPrice = finite25(payload2.entryPrice);
-  const exitPrice = finite25(payload2.exitPrice);
+  const entryPrice = finite26(payload2.entryPrice);
+  const exitPrice = finite26(payload2.exitPrice);
   const openedAt = typeof payload2.filledAt === "string" && Number.isFinite(Date.parse(payload2.filledAt)) ? payload2.filledAt : null;
   const closedAt = typeof payload2.closedAt === "string" && Number.isFinite(Date.parse(payload2.closedAt)) ? payload2.closedAt : null;
   const side2 = payload2.side === "short" || payload2.positionSide === "SHORT" ? "SHORT" : "LONG";
   if (!["closed", "open", "partially_closed"].includes(status2) || entryPrice == null || !openedAt) return null;
   const source = TRADE_SOURCES.includes(payload2.source) ? payload2.source : "APP_PAPER";
   const currency = ["KRW", "USD", "USDT"].includes(String(payload2.currency)) ? payload2.currency : "USDT";
-  const totalQuantity = finite25(payload2.initialQuantity ?? payload2.quantity) ?? 0;
+  const totalQuantity = finite26(payload2.initialQuantity ?? payload2.quantity) ?? 0;
   if (totalQuantity <= 0) return null;
   const aggregateFees = nonNegativeDecimal(payload2.fees, "fees", true);
   const entryFee = nonNegativeDecimal(payload2.entryFee, "entryFee", true);
@@ -6773,10 +6773,10 @@ function directCycle(payload2) {
   const fees = aggregateFees ?? (entryFee != null && (status2 !== "closed" || exitFee != null) ? entryFee + (exitFee ?? 0) : null);
   const tax = nonNegativeDecimal(payload2.tax, "tax", true);
   const costEvidence = costEvidenceFromValues(fees, tax, "DIRECT_CYCLE_RECORD");
-  const grossPnl = finite25(payload2.grossPnl) ?? 0;
+  const grossPnl = finite26(payload2.grossPnl) ?? 0;
   const netPnl = costEvidence.status === "READY" ? netFromCosts(grossPnl, fees, tax) : null;
-  const closedQuantity = finite25(payload2.closedQuantity) ?? (status2 === "closed" ? totalQuantity : 0);
-  const remainingQuantity2 = Math.max(0, finite25(payload2.remainingQuantity) ?? totalQuantity - closedQuantity);
+  const closedQuantity = finite26(payload2.closedQuantity) ?? (status2 === "closed" ? totalQuantity : 0);
+  const remainingQuantity2 = Math.max(0, finite26(payload2.remainingQuantity) ?? totalQuantity - closedQuantity);
   const id5 = nullableText(payload2.tradeId ?? payload2.id, 160) ?? `direct:${hash8(JSON.stringify(payload2), 24)}`;
   const initialEntryCostEvidence = costEvidenceFromValues(entryFee, null, "DIRECT_CYCLE_RECORD");
   const initialEntry = {
@@ -6925,7 +6925,7 @@ function analytics(cycles) {
     byStrategy: groupMetric(closed, (cycle) => cycle.strategy ?? "UNSPECIFIED"),
     byTimeframe: groupMetric(closed, (cycle) => cycle.timeframe ?? "UNSPECIFIED"),
     byGrade: groupMetric(closed, (cycle) => cycle.review.grade),
-    mistakes: [...mistakes.entries()].map(([code, count4]) => ({ code, count: count4 })).sort((a, b) => b.count - a.count || a.code.localeCompare(b.code)),
+    mistakes: [...mistakes.entries()].map(([code, count5]) => ({ code, count: count5 })).sort((a, b) => b.count - a.count || a.code.localeCompare(b.code)),
     monthlyReport: [...months.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([month, items]) => {
       const completeItems = completeNetCycles(items);
       const monthFullyCosted = completeItems.length === items.length;
@@ -7175,7 +7175,7 @@ function rulePackPilotMarketForPlan(plan) {
   if (plan.exchange === "bitget") return "crypto_futures";
   return String(plan.market).trim().toUpperCase() === "US" ? "us_stock" : "domestic_stock";
 }
-function finite26(value2) {
+function finite27(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
 function roundKrw(value2) {
@@ -7230,7 +7230,7 @@ function deriveRulePackPilotCapitalFromTrades(trades, now = /* @__PURE__ */ new 
   let batchWins = 0;
   const settleBatch = () => {
     if (batchTimestamp == null) return;
-    if (!finite26(batchPnlKrw)) {
+    if (!finite27(batchPnlKrw)) {
       blockers.push("PILOT_CAPITAL_SETTLEMENT_OVERFLOW");
     } else if (batchPnlKrw < 0) {
       if (operatingCapitalKrw + batchPnlKrw < 0) {
@@ -7258,7 +7258,7 @@ function deriveRulePackPilotCapitalFromTrades(trades, now = /* @__PURE__ */ new 
   };
   for (const trade of sorted) {
     const closedAtMs = Date.parse(trade.closedAt);
-    if (!trade.id?.trim() || !trade.symbol?.trim() || !trade.signalId?.trim() || !finite26(trade.netPnlKrw) || !Number.isFinite(closedAtMs) || !Number.isFinite(nowMs) || closedAtMs > nowMs + 5e3) {
+    if (!trade.id?.trim() || !trade.symbol?.trim() || !trade.signalId?.trim() || !finite27(trade.netPnlKrw) || !Number.isFinite(closedAtMs) || !Number.isFinite(nowMs) || closedAtMs > nowMs + 5e3) {
       blockers.push("PILOT_CAPITAL_TRADE_EVIDENCE_INVALID");
       continue;
     }
@@ -7293,7 +7293,7 @@ function deriveRulePackPilotCapitalFromTrades(trades, now = /* @__PURE__ */ new 
     realizedNetPnlKrw,
     compoundedProfitKrw,
     dailyRealizedPnlKrw
-  ].every(finite26)) {
+  ].every(finite27)) {
     blockers.push("PILOT_CAPITAL_SETTLEMENT_OVERFLOW");
   }
   return Object.freeze({
@@ -7319,9 +7319,9 @@ function evaluateRulePackPilotEntryGuard(input) {
   const add8 = (code) => {
     if (!blockers.includes(code)) blockers.push(code);
   };
-  const operatingCapital = finite26(input.pilot.operatingCapitalKrw) ? Math.max(0, input.pilot.operatingCapitalKrw) : 0;
-  const pilotMaxEntry = finite26(input.pilot.maxEntryKrw) ? Math.max(0, input.pilot.maxEntryKrw) : 0;
-  const policyMaxOrder = finite26(input.policyMaxOrderKrw) ? Math.max(0, input.policyMaxOrderKrw) : 0;
+  const operatingCapital = finite27(input.pilot.operatingCapitalKrw) ? Math.max(0, input.pilot.operatingCapitalKrw) : 0;
+  const pilotMaxEntry = finite27(input.pilot.maxEntryKrw) ? Math.max(0, input.pilot.maxEntryKrw) : 0;
+  const policyMaxOrder = finite27(input.policyMaxOrderKrw) ? Math.max(0, input.policyMaxOrderKrw) : 0;
   const initial = supportedPilotInitialCapital(input.pilot.initialOperatingCapitalKrw);
   if (input.pilot.initialOperatingCapitalKrw !== initial) add8("BACKGROUND_PILOT_CAPITAL_TIER_INVALID");
   const growth = Math.max(0, operatingCapital - initial);
@@ -7333,14 +7333,14 @@ function evaluateRulePackPilotEntryGuard(input) {
     dynamicPolicyCap,
     discoveryEntryCap
   );
-  if (!finite26(input.policyTotalCapitalKrw) || input.policyTotalCapitalKrw < initial) {
+  if (!finite27(input.policyTotalCapitalKrw) || input.policyTotalCapitalKrw < initial) {
     add8("BACKGROUND_PILOT_BASE_POLICY_CAPITAL_REQUIRED");
   }
   if (operatingCapital < initial) add8("BACKGROUND_PILOT_BASE_CAPITAL_UNDERFUNDED");
   if (!isEvidenceBackedAutoStrategyId(input.strategyId)) add8("BACKGROUND_FORMULA_AI_PILOT_STRATEGY_REQUIRED");
   if (!input.pilot.settlementReady || input.pilot.blockers.length > 0) add8("BACKGROUND_PILOT_CAPITAL_SETTLEMENT_REQUIRED");
   if (!(operatingCapital > 0) || !(effectiveMaxEntryKrw > 0)) add8("BACKGROUND_PILOT_CAPITAL_UNAVAILABLE");
-  if (!(finite26(input.estimatedKrw) && input.estimatedKrw > 0) || input.estimatedKrw > effectiveMaxEntryKrw) add8("BACKGROUND_PILOT_ENTRY_LIMIT");
+  if (!(finite27(input.estimatedKrw) && input.estimatedKrw > 0) || input.estimatedKrw > effectiveMaxEntryKrw) add8("BACKGROUND_PILOT_ENTRY_LIMIT");
   if (input.pilot.dailyLosingTrades >= RULE_PACK_PILOT_PROFILE.maxDailyLosingTrades) {
     add8("BACKGROUND_PILOT_DAILY_LOSS_COUNT_LIMIT");
   }
@@ -7375,7 +7375,7 @@ function deriveRulePackPilotExecutionPolicy(policy, pilot, targetMarket, discove
     throw new Error("BACKGROUND_PILOT_CAPITAL_TIER_INVALID");
   }
   const operating = pilot.operatingCapitalKrw;
-  if (!pilot.settlementReady || pilot.blockers.length > 0 || !finite26(operating) || operating < initial || !finite26(policy.totalCapitalKrw) || policy.totalCapitalKrw < initial) {
+  if (!pilot.settlementReady || pilot.blockers.length > 0 || !finite27(operating) || operating < initial || !finite27(policy.totalCapitalKrw) || policy.totalCapitalKrw < initial) {
     throw new Error("BACKGROUND_PILOT_CAPITAL_SETTLEMENT_REQUIRED");
   }
   const growth = Math.max(0, operating - initial);
@@ -7402,8 +7402,8 @@ function deriveRulePackPilotExecutionPolicy(policy, pilot, targetMarket, discove
 }
 function verifiedRulePackKrwSettlement(input) {
   const blocked10 = (code) => Object.freeze({ ok: false, code });
-  if (input.fees == null || !finite26(input.fees) || input.fees < 0 || !finite26(input.grossPnl)) return blocked10("PILOT_CAPITAL_FEE_EVIDENCE_UNAVAILABLE");
-  if (input.market === "KR_STOCK" && (input.tax == null || !finite26(input.tax))) {
+  if (input.fees == null || !finite27(input.fees) || input.fees < 0 || !finite27(input.grossPnl)) return blocked10("PILOT_CAPITAL_FEE_EVIDENCE_UNAVAILABLE");
+  if (input.market === "KR_STOCK" && (input.tax == null || !finite27(input.tax))) {
     return blocked10("PILOT_CAPITAL_KR_TAX_EVIDENCE_UNAVAILABLE");
   }
   if (input.market === "CRYPTO_FUTURES") {
@@ -7411,9 +7411,9 @@ function verifiedRulePackKrwSettlement(input) {
   }
   if (input.currency !== "KRW") return blocked10("PILOT_CAPITAL_SETTLEMENT_KRW_FX_REQUIRED");
   const tax = input.tax == null ? 0 : input.tax;
-  if (!finite26(tax) || tax < 0) return blocked10("PILOT_CAPITAL_TAX_EVIDENCE_INVALID");
+  if (!finite27(tax) || tax < 0) return blocked10("PILOT_CAPITAL_TAX_EVIDENCE_INVALID");
   const netPnlKrw = input.grossPnl - input.fees - tax;
-  if (!finite26(netPnlKrw)) return blocked10("PILOT_CAPITAL_REALIZED_NET_PNL_INVALID");
+  if (!finite27(netPnlKrw)) return blocked10("PILOT_CAPITAL_REALIZED_NET_PNL_INVALID");
   return Object.freeze({ ok: true, netPnlKrw });
 }
 function pilotCapSigningKey() {
@@ -7529,14 +7529,14 @@ function pilotCostEvidenceMatchesCycleCurrency(order, currency) {
   if (!order) return false;
   const sameCurrency = (value2) => typeof value2 === "string" && value2.trim().toUpperCase() === currency;
   const aggregateFee = order.feeAmount;
-  const aggregateKnown = finite26(aggregateFee) && aggregateFee >= 0;
+  const aggregateKnown = finite27(aggregateFee) && aggregateFee >= 0;
   if (aggregateKnown && !sameCurrency(order.feeCurrency)) return false;
   const fills = Array.isArray(order.fills) ? order.fills : [];
-  if (fills.some((fill) => !finite26(fill.feeAmount) || fill.feeAmount < 0 || !sameCurrency(fill.feeCurrency))) return false;
+  if (fills.some((fill) => !finite27(fill.feeAmount) || fill.feeAmount < 0 || !sameCurrency(fill.feeCurrency))) return false;
   if (!aggregateKnown && fills.length === 0) return false;
   if (aggregateKnown && fills.length) {
     const fillTotal = fills.reduce((sum, fill) => sum + Number(fill.feeAmount), 0);
-    if (!finite26(fillTotal) || Math.abs(fillTotal - Number(aggregateFee)) > Math.max(0.01, Number(aggregateFee) * 1e-6)) {
+    if (!finite27(fillTotal) || Math.abs(fillTotal - Number(aggregateFee)) > Math.max(0.01, Number(aggregateFee) * 1e-6)) {
       return false;
     }
   }
@@ -7587,7 +7587,7 @@ async function readRulePackPilotCapitalState(repository, userId, now = /* @__PUR
   const allPlansById = new Map(allPlans.map((plan) => [plan.id, plan]));
   for (const order of allOrders) {
     const plan = allPlansById.get(order.planId);
-    const apparentlyFilled = order.state === "FILLED" || order.state === "PARTIALLY_FILLED" || finite26(order.filledQuantity) && order.filledQuantity > 0;
+    const apparentlyFilled = order.state === "FILLED" || order.state === "PARTIALLY_FILLED" || finite27(order.filledQuantity) && order.filledQuantity > 0;
     if (!plan && apparentlyFilled) {
       blockers.push("PILOT_CAPITAL_ORDER_PLAN_LINEAGE_MISSING");
       continue;
@@ -7596,7 +7596,7 @@ async function readRulePackPilotCapitalState(repository, userId, now = /* @__PUR
     if (plan?.accountMode === "live" && plan.executionMode === "automatic" && order.state === "RECOVERY_REQUIRED") {
       blockers.push("PILOT_CAPITAL_AUTO_LIVE_ORDER_RECONCILIATION_REQUIRED");
     }
-    if (plan?.accountMode === "live" && plan.executionMode === "automatic" && apparentlyFilled && (!finite26(order.filledQuantity) || order.filledQuantity <= 0 || !finite26(order.averageFillPrice) || order.averageFillPrice <= 0)) {
+    if (plan?.accountMode === "live" && plan.executionMode === "automatic" && apparentlyFilled && (!finite27(order.filledQuantity) || order.filledQuantity <= 0 || !finite27(order.averageFillPrice) || order.averageFillPrice <= 0)) {
       blockers.push("PILOT_CAPITAL_AUTO_LIVE_FILL_EVIDENCE_INCOMPLETE");
     }
   }
@@ -8069,9 +8069,9 @@ function createScopedTradingRepository(client3, secureClient3, authenticatedUser
     owned(userId);
     return readCompleteTradingHistory({
       async snapshot() {
-        const { data: data2, error, count: count4 } = await client3.from(table).select("updated_at", { count: "exact" }).eq("user_id", userId).order("updated_at", { ascending: false }).limit(1);
-        if (error || count4 == null) throw databaseError3();
-        return { count: count4, lastUpdatedAt: data2?.[0]?.updated_at ?? null };
+        const { data: data2, error, count: count5 } = await client3.from(table).select("updated_at", { count: "exact" }).eq("user_id", userId).order("updated_at", { ascending: false }).limit(1);
+        if (error || count5 == null) throw databaseError3();
+        return { count: count5, lastUpdatedAt: data2?.[0]?.updated_at ?? null };
       },
       async page(afterId, pageSize) {
         let query = client3.from(table).select("id,updated_at,payload").eq("user_id", userId).order("id", { ascending: true }).limit(pageSize);
@@ -8768,10 +8768,10 @@ var init_crypto_pilot_alert_service = __esm({
 // src/index.ts
 import express from "express";
 import cors from "cors";
-import path36 from "node:path";
+import path37 from "node:path";
 import { getDefaultAutoSelectFamilyAttemptTimeout, setDefaultAutoSelectFamilyAttemptTimeout } from "node:net";
 import fs4 from "node:fs";
-import { readFile as readFile35 } from "node:fs/promises";
+import { readFile as readFile36 } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 // src/routes/index.ts
@@ -8822,8 +8822,8 @@ var KNOWN_API_SEGMENTS_V1 = /* @__PURE__ */ new Set([
   "user-integrations",
   "watchlist"
 ]);
-function apiRouteScopeV1(path37) {
-  const raw = String(path37 ?? "");
+function apiRouteScopeV1(path38) {
+  const raw = String(path38 ?? "");
   const withoutQuery = raw.split(/[?#]/u)[0] ?? "";
   const segments = withoutQuery.split("/").filter(Boolean);
   const first = String(segments[0] ?? "").trim().toLowerCase();
@@ -9319,14 +9319,14 @@ function isoWeekKey(dateStr) {
 function intradaySeries(entry, tf) {
   const stepMin = { "1m": 1, "5m": 5, "15m": 15, "30m": 30, "60m": 60 };
   const step = stepMin[tf] ?? 5;
-  const count4 = 200;
+  const count5 = 200;
   const rng = seeded(entry.ticker, "intraday", tf);
   const daily = dailySeries(entry);
   const last3 = daily[daily.length - 1].close;
   const now = Math.floor(ANCHOR_MS / 1e3);
   const stepSec = step * 60;
   const times2 = [];
-  for (let i = count4 - 1; i >= 0; i--) times2.push(now - i * stepSec);
+  for (let i = count5 - 1; i >= 0; i--) times2.push(now - i * stepSec);
   const vol = 4e-3 + step / 60 * 4e-3;
   const start = last3 * (1 - rangeFloat(rng, -0.01, 0.01));
   return walk(rng, start, times2, vol, 0);
@@ -10588,8 +10588,8 @@ function parseNameFromHtml(html, fallback) {
   return fallback;
 }
 function parseNaverHtmlUpdatedAt(html) {
-  const text24 = stripHtml(html);
-  const match = text24.match(
+  const text25 = stripHtml(html);
+  const match = text25.match(
     /(20\d{2})년\s*(\d{1,2})월\s*(\d{1,2})일\s*(\d{1,2})시\s*(\d{1,2})분\s*기준/
   );
   if (!match) {
@@ -11565,17 +11565,17 @@ function normalizeVolume(value2) {
   };
 }
 async function readJson(response) {
-  const text24 = await response.text();
-  if (!text24) {
+  const text25 = await response.text();
+  if (!text25) {
     return {};
   }
   try {
     return JSON.parse(
-      text24
+      text25
     );
   } catch {
     throw new Error(
-      `\uD0A4\uC6C0 API\uAC00 JSON\uC774 \uC544\uB2CC \uC751\uB2F5\uC744 \uBC18\uD658\uD588\uC2B5\uB2C8\uB2E4. HTTP ${response.status}: ${text24.slice(0, 240)}`
+      `\uD0A4\uC6C0 API\uAC00 JSON\uC774 \uC544\uB2CC \uC751\uB2F5\uC744 \uBC18\uD658\uD588\uC2B5\uB2C8\uB2E4. HTTP ${response.status}: ${text25.slice(0, 240)}`
     );
   }
 }
@@ -11689,7 +11689,7 @@ async function getKiwoomToken(signal) {
 }
 async function kiwoomRequest({
   apiId,
-  path: path37,
+  path: path38,
   body,
   contYn,
   nextKey,
@@ -11731,7 +11731,7 @@ async function kiwoomRequest({
   }
   try {
     const response = await fetch(
-      `${baseUrl()}${path37}`,
+      `${baseUrl()}${path38}`,
       {
         method: "POST",
         headers,
@@ -11749,7 +11749,7 @@ async function kiwoomRequest({
         await sleep(700 * Math.pow(2, retryRateLimit), signal);
         return kiwoomRequest({
           apiId,
-          path: path37,
+          path: path38,
           body,
           contYn,
           nextKey,
@@ -11762,7 +11762,7 @@ async function kiwoomRequest({
       if (authExpired) {
         clearKiwoomTokenCache();
         if (retryAuth) {
-          return kiwoomRequest({ apiId, path: path37, body, contYn, nextKey, retryAuth: false, retryRateLimit, signal });
+          return kiwoomRequest({ apiId, path: path38, body, contYn, nextKey, retryAuth: false, retryRateLimit, signal });
         }
       }
       throw new Error(
@@ -12024,9 +12024,9 @@ function normalizeTradingValue(row5, market) {
   }
   return parsed;
 }
-function containsAny(text24, keywords) {
+function containsAny(text25, keywords) {
   return keywords.some(
-    (keyword) => text24.includes(keyword)
+    (keyword) => text25.includes(keyword)
   );
 }
 function classifyKiwoomInstrument(name, market) {
@@ -13580,18 +13580,18 @@ function isKrTicker3(ticker) {
   return /^\d/.test(ticker);
 }
 function normalizeMarketValue(value2, ticker) {
-  const text24 = String(value2 ?? "").toUpperCase();
-  if (text24.includes("KR") || text24.includes("KOSPI") || text24.includes("KOSDAQ")) {
+  const text25 = String(value2 ?? "").toUpperCase();
+  if (text25.includes("KR") || text25.includes("KOSPI") || text25.includes("KOSDAQ")) {
     return "KR";
   }
-  if (text24.includes("US") || text24.includes("NASDAQ") || text24.includes("NYSE")) {
+  if (text25.includes("US") || text25.includes("NASDAQ") || text25.includes("NYSE")) {
     return "US";
   }
   return isKrTicker3(ticker) ? "KR" : "US";
 }
 function normalizeCurrencyValue(value2, marketValue2) {
-  const text24 = String(value2 ?? "").toUpperCase();
-  if (text24 === "KRW" || text24 === "USD") return text24;
+  const text25 = String(value2 ?? "").toUpperCase();
+  if (text25 === "KRW" || text25 === "USD") return text25;
   return marketValue2 === "KR" ? "KRW" : "USD";
 }
 function catalogArray() {
@@ -14358,15 +14358,15 @@ async function getTossAccessToken(signal) {
   });
   return tokenRefreshInFlight;
 }
-async function requestReadOnly(path37, params, options = {}) {
-  if (!READ_ONLY_PATHS.has(path37)) {
+async function requestReadOnly(path38, params, options = {}) {
+  if (!READ_ONLY_PATHS.has(path38)) {
     throw new ProviderError("UPSTREAM_ERROR", "toss", "toss: blocked non-market-data path");
   }
   const authRetry = options.authRetry ?? true;
   const transientRetry = options.transientRetry ?? 0;
   const rateRetry = options.rateRetry ?? 0;
   const token3 = await getTossAccessToken();
-  const url = new URL(`${baseUrl2()}${path37}`);
+  const url = new URL(`${baseUrl2()}${path38}`);
   for (const [key3, value2] of Object.entries(params)) url.searchParams.set(key3, value2);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS2);
@@ -14382,7 +14382,7 @@ async function requestReadOnly(path37, params, options = {}) {
     if (response.status === 401 && authRetry) {
       clearTossTokenCache();
       clearTimeout(timeout);
-      return requestReadOnly(path37, params, {
+      return requestReadOnly(path38, params, {
         authRetry: false,
         transientRetry,
         rateRetry
@@ -14392,7 +14392,7 @@ async function requestReadOnly(path37, params, options = {}) {
       const delay2 = retryDelay(response, rateRetry);
       clearTimeout(timeout);
       await sleep3(delay2);
-      return requestReadOnly(path37, params, {
+      return requestReadOnly(path38, params, {
         authRetry,
         transientRetry,
         rateRetry: rateRetry + 1
@@ -14401,7 +14401,7 @@ async function requestReadOnly(path37, params, options = {}) {
     if (response.status >= 500 && response.status <= 599 && transientRetry < MAX_TRANSIENT_RETRIES) {
       clearTimeout(timeout);
       await sleep3(250 * (transientRetry + 1));
-      return requestReadOnly(path37, params, {
+      return requestReadOnly(path38, params, {
         authRetry,
         transientRetry: transientRetry + 1,
         rateRetry
@@ -14416,7 +14416,7 @@ async function requestReadOnly(path37, params, options = {}) {
     if (error instanceof ProviderError) throw error;
     if (error instanceof Error && error.name === "AbortError") {
       if (transientRetry < MAX_TRANSIENT_RETRIES) {
-        return requestReadOnly(path37, params, {
+        return requestReadOnly(path38, params, {
           authRetry,
           transientRetry: transientRetry + 1,
           rateRetry
@@ -14426,7 +14426,7 @@ async function requestReadOnly(path37, params, options = {}) {
     }
     if (transientRetry < MAX_TRANSIENT_RETRIES) {
       await sleep3(250 * (transientRetry + 1));
-      return requestReadOnly(path37, params, {
+      return requestReadOnly(path38, params, {
         authRetry,
         transientRetry: transientRetry + 1,
         rateRetry
@@ -14500,10 +14500,10 @@ async function getCompanyProfile3(entry) {
     competitors: []
   };
 }
-async function getCandles5(entry, timeframe2 = "1D", count4 = 200) {
+async function getCandles5(entry, timeframe2 = "1D", count5 = 200) {
   const interval = timeframe2 === "1m" ? "1m" : timeframe2 === "1D" ? "1d" : null;
   if (!interval) return [];
-  const boundedCount = Math.max(1, Math.min(200, Math.trunc(count4)));
+  const boundedCount = Math.max(1, Math.min(200, Math.trunc(count5)));
   const payload2 = await requestReadOnly(
     "/api/v1/candles",
     {
@@ -15490,9 +15490,9 @@ function parseNasdaqDirectoryPair(nasdaqText, otherText, nowMs = Date.now()) {
   };
   let rawTotalCount = 0;
   const sourceTimes = [];
-  for (const [index, text24] of [nasdaqText, otherText].entries()) {
-    if (typeof text24 !== "string" || text24.length > MAX_DIRECTORY_CHARACTERS) throw new Error("NASDAQ_DIRECTORY_BAD_RESPONSE");
-    const lines = text24.replace(/^\uFEFF/, "").split(/\r?\n/).filter((line2) => line2.trim().length > 0);
+  for (const [index, text25] of [nasdaqText, otherText].entries()) {
+    if (typeof text25 !== "string" || text25.length > MAX_DIRECTORY_CHARACTERS) throw new Error("NASDAQ_DIRECTORY_BAD_RESPONSE");
+    const lines = text25.replace(/^\uFEFF/, "").split(/\r?\n/).filter((line2) => line2.trim().length > 0);
     const headers = lines[0]?.split("|") ?? [];
     const symbolHeader = index === 0 ? "Symbol" : "ACT Symbol";
     const required = [symbolHeader, "Security Name", "Test Issue", "ETF", ...index === 0 ? ["Financial Status"] : ["Exchange"]];
@@ -16125,12 +16125,12 @@ var corpMapInflight = null;
 async function loadCorpMapFromDisk() {
   for (const file of [CORPMAP_DISK, CORPMAP_BUNDLED]) {
     try {
-      const stat5 = await fs.stat(file);
+      const stat6 = await fs.stat(file);
       const raw = await fs.readFile(file, "utf-8");
       const obj = JSON.parse(raw);
       const map = new Map(Object.entries(obj));
       if (map.size === 0) continue;
-      return { map, mtime: stat5.mtimeMs };
+      return { map, mtime: stat6.mtimeMs };
     } catch {
     }
   }
@@ -16572,8 +16572,8 @@ var NEG_KO = [
   "\uB9AC\uC2A4\uD06C",
   "\uACBD\uACE0"
 ];
-function toneFromNewsText(text24, kr) {
-  const lower = text24.toLowerCase();
+function toneFromNewsText(text25, kr) {
+  const lower = text25.toLowerCase();
   const positiveMatches = (kr ? POS_KO : POS_EN).filter((word) => lower.includes(word.toLowerCase())).length;
   const negativeMatches = (kr ? NEG_KO : NEG_EN).filter((word) => lower.includes(word.toLowerCase())).length;
   if (positiveMatches === negativeMatches) return "neutral";
@@ -16851,8 +16851,8 @@ var RISK_EVENT_LABEL_KO = {
   GOING_CONCERN: "\uC874\uC18D\uB2A5\uB825 \uBD88\uD655\uC2E4\uC131",
   OTHER: "\uC8FC\uC694 \uC774\uBCA4\uD2B8"
 };
-function classifyRiskEvent(text24) {
-  const t = text24.toLowerCase();
+function classifyRiskEvent(text25) {
+  const t = text25.toLowerCase();
   const has = (...ws) => ws.some((w) => t.includes(w.toLowerCase()));
   if (has("\uC0C1\uC7A5\uD3D0\uC9C0", "\uAD00\uB9AC\uC885\uBAA9", "\uC0C1\uC7A5\uC801\uACA9\uC131", "delist")) return "DELISTING";
   if (has("\uAC70\uB798\uC815\uC9C0", "trading suspension", "trading halt", "halt of trading"))
@@ -16941,8 +16941,8 @@ var CRITICAL_EVENTS = /* @__PURE__ */ new Set([
   "DELISTING",
   "AUDIT_OPINION"
 ]);
-function includesAny(text24, values) {
-  const lower = text24.toLowerCase();
+function includesAny(text25, values) {
+  const lower = text25.toLowerCase();
   return values.some((value2) => lower.includes(value2.toLowerCase()));
 }
 function normalizeDisclosureGroupKey(value2) {
@@ -16958,21 +16958,21 @@ function revisionStatusFor(source, title2, form) {
   if (/\/A$/.test(normalizedForm) || /amendment|amended/.test(title2.toLowerCase())) return "AMENDMENT";
   return "ORIGINAL";
 }
-function materialEventsFor(text24, events) {
+function materialEventsFor(text25, events) {
   const found = /* @__PURE__ */ new Set();
   const hasEvent = (...values) => values.some((value2) => events.includes(value2));
-  if (includesAny(text24, ["\uC0AC\uC5C5\uBCF4\uACE0\uC11C", "\uBD84\uAE30\uBCF4\uACE0\uC11C", "\uBC18\uAE30\uBCF4\uACE0\uC11C", "10-k", "10-q", "earnings", "results"])) found.add("EARNINGS");
-  if (hasEvent("ATM", "OFFERING", "RIGHTS_OFFERING", "CB", "BW") || includesAny(text24, ["\uC720\uC0C1\uC99D\uC790", "\uACF5\uBAA8", "\uC99D\uAD8C\uC2E0\uACE0\uC11C", "offering", "prospectus", "convertible", "warrant"])) found.add("CAPITAL_RAISE");
-  if (hasEvent("REVERSE_SPLIT") || includesAny(text24, ["\uAC10\uC790", "\uC8FC\uC2DD\uBCD1\uD569", "reverse split"])) found.add("CAPITAL_REDUCTION");
-  if (includesAny(text24, ["\uC790\uAE30\uC8FC\uC2DD", "\uC790\uC0AC\uC8FC", "share repurchase", "stock repurchase", "buyback"])) found.add("BUYBACK");
-  if (hasEvent("DIVIDEND") || includesAny(text24, ["\uBC30\uB2F9", "dividend"])) found.add("DIVIDEND");
-  if (includesAny(text24, ["\uD569\uBCD1", "\uBD84\uD560", "\uC601\uC5C5\uC591\uC218\uB3C4", "\uC778\uC218", "merger", "acquisition", "tender offer"])) found.add("M_AND_A");
-  if (includesAny(text24, ["\uCD5C\uB300\uC8FC\uC8FC", "\uC9C0\uBC30\uC8FC\uC8FC", "controlling shareholder", "beneficial ownership", "13d", "13g"])) found.add("CONTROLLING_SHAREHOLDER");
-  if (includesAny(text24, ["\uC18C\uC1A1", "litigation", "lawsuit"])) found.add("LAWSUIT");
-  if (includesAny(text24, ["\uAC10\uC0AC\uC758\uACAC", "\uC758\uACAC\uAC70\uC808", "\uACC4\uC18D\uAE30\uC5C5", "going concern", "qualified opinion", "adverse opinion"])) found.add("AUDIT_OPINION");
-  if (includesAny(text24, ["\uAC70\uB798\uC815\uC9C0", "trading suspension", "trading halt", "halt of trading"])) found.add("TRADING_SUSPENSION");
-  if (hasEvent("DELISTING") || includesAny(text24, ["\uC0C1\uC7A5\uD3D0\uC9C0", "delist"])) found.add("DELISTING");
-  if (hasEvent("SUPPLY_CONTRACT") || includesAny(text24, ["\uACF5\uAE09\uACC4\uC57D", "\uB2E8\uC77C\uD310\uB9E4", "\uC218\uC8FC", "supply contract", "supply agreement"])) found.add("SUPPLY_CONTRACT");
+  if (includesAny(text25, ["\uC0AC\uC5C5\uBCF4\uACE0\uC11C", "\uBD84\uAE30\uBCF4\uACE0\uC11C", "\uBC18\uAE30\uBCF4\uACE0\uC11C", "10-k", "10-q", "earnings", "results"])) found.add("EARNINGS");
+  if (hasEvent("ATM", "OFFERING", "RIGHTS_OFFERING", "CB", "BW") || includesAny(text25, ["\uC720\uC0C1\uC99D\uC790", "\uACF5\uBAA8", "\uC99D\uAD8C\uC2E0\uACE0\uC11C", "offering", "prospectus", "convertible", "warrant"])) found.add("CAPITAL_RAISE");
+  if (hasEvent("REVERSE_SPLIT") || includesAny(text25, ["\uAC10\uC790", "\uC8FC\uC2DD\uBCD1\uD569", "reverse split"])) found.add("CAPITAL_REDUCTION");
+  if (includesAny(text25, ["\uC790\uAE30\uC8FC\uC2DD", "\uC790\uC0AC\uC8FC", "share repurchase", "stock repurchase", "buyback"])) found.add("BUYBACK");
+  if (hasEvent("DIVIDEND") || includesAny(text25, ["\uBC30\uB2F9", "dividend"])) found.add("DIVIDEND");
+  if (includesAny(text25, ["\uD569\uBCD1", "\uBD84\uD560", "\uC601\uC5C5\uC591\uC218\uB3C4", "\uC778\uC218", "merger", "acquisition", "tender offer"])) found.add("M_AND_A");
+  if (includesAny(text25, ["\uCD5C\uB300\uC8FC\uC8FC", "\uC9C0\uBC30\uC8FC\uC8FC", "controlling shareholder", "beneficial ownership", "13d", "13g"])) found.add("CONTROLLING_SHAREHOLDER");
+  if (includesAny(text25, ["\uC18C\uC1A1", "litigation", "lawsuit"])) found.add("LAWSUIT");
+  if (includesAny(text25, ["\uAC10\uC0AC\uC758\uACAC", "\uC758\uACAC\uAC70\uC808", "\uACC4\uC18D\uAE30\uC5C5", "going concern", "qualified opinion", "adverse opinion"])) found.add("AUDIT_OPINION");
+  if (includesAny(text25, ["\uAC70\uB798\uC815\uC9C0", "trading suspension", "trading halt", "halt of trading"])) found.add("TRADING_SUSPENSION");
+  if (hasEvent("DELISTING") || includesAny(text25, ["\uC0C1\uC7A5\uD3D0\uC9C0", "delist"])) found.add("DELISTING");
+  if (hasEvent("SUPPLY_CONTRACT") || includesAny(text25, ["\uACF5\uAE09\uACC4\uC57D", "\uB2E8\uC77C\uD310\uB9E4", "\uC218\uC8FC", "supply contract", "supply agreement"])) found.add("SUPPLY_CONTRACT");
   return [...found];
 }
 function importanceFor(materialEvents) {
@@ -17155,8 +17155,8 @@ function levelFor(score2) {
 function mk(label, score2, explanation) {
   return { label, score: score2, level: levelFor(score2), explanation };
 }
-function hasKeyword(text24, words) {
-  const l = text24.toLowerCase();
+function hasKeyword(text25, words) {
+  const l = text25.toLowerCase();
   return words.some((w) => l.includes(w.toLowerCase()));
 }
 function buildKrItems(ds) {
@@ -17214,16 +17214,16 @@ function buildUsItems(fs5) {
     )
   ];
 }
-function overallExplanation(market, items, count4, feedOk) {
+function overallExplanation(market, items, count5, feedOk) {
   const src = market === "US" ? "SEC EDGAR" : "DART";
   if (!feedOk) {
     return "\uC2E4\uC2DC\uAC04 \uACF5\uC2DC \uD53C\uB4DC\uB97C \uBD88\uB7EC\uC624\uC9C0 \uBABB\uD574 \uAE30\uBCF8(\uB0AE\uC74C) \uC704\uD5D8\uB3C4\uB85C \uD45C\uC2DC\uD569\uB2C8\uB2E4. \uC7A0\uC2DC \uD6C4 \uB2E4\uC2DC \uC2DC\uB3C4\uD574 \uC8FC\uC138\uC694.";
   }
   const top = [...items].sort((a, b) => b.score - a.score)[0];
   if (!top || top.level === "LOW") {
-    return `\uC2E4\uC2DC\uAC04 ${src} \uACF5\uC2DC ${count4}\uAC74\uC744 \uBD84\uC11D\uD55C \uACB0\uACFC, \uD2B9\uBCC4\uD55C \uC704\uD5D8 \uC2E0\uD638\uAC00 \uAC10\uC9C0\uB418\uC9C0 \uC54A\uC544 \uC704\uD5D8\uB3C4\uB294 '\uB0AE\uC74C'\uC785\uB2C8\uB2E4.`;
+    return `\uC2E4\uC2DC\uAC04 ${src} \uACF5\uC2DC ${count5}\uAC74\uC744 \uBD84\uC11D\uD55C \uACB0\uACFC, \uD2B9\uBCC4\uD55C \uC704\uD5D8 \uC2E0\uD638\uAC00 \uAC10\uC9C0\uB418\uC9C0 \uC54A\uC544 \uC704\uD5D8\uB3C4\uB294 '\uB0AE\uC74C'\uC785\uB2C8\uB2E4.`;
   }
-  return `\uC2E4\uC2DC\uAC04 ${src} \uACF5\uC2DC ${count4}\uAC74 \uBD84\uC11D \uACB0\uACFC, '${top.label}' \uD56D\uBAA9\uC758 \uC704\uD5D8\uB3C4\uAC00 \uAC00\uC7A5 \uB192\uC2B5\uB2C8\uB2E4.`;
+  return `\uC2E4\uC2DC\uAC04 ${src} \uACF5\uC2DC ${count5}\uAC74 \uBD84\uC11D \uACB0\uACFC, '${top.label}' \uD56D\uBAA9\uC758 \uC704\uD5D8\uB3C4\uAC00 \uAC00\uC7A5 \uB192\uC2B5\uB2C8\uB2E4.`;
 }
 function levelForKind(kind) {
   switch (kind) {
@@ -17258,8 +17258,8 @@ function parseDate(raw) {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 var RESOLVED_KEYWORDS = ["\uC815\uC815", "\uCCA0\uD68C", "\uCDE8\uC18C", "\uC911\uB2E8", "withdrawn", "terminated", "cancel"];
-function isResolvedText(text24) {
-  const l = text24.toLowerCase();
+function isResolvedText(text25) {
+  const l = text25.toLowerCase();
   return RESOLVED_KEYWORDS.some((w) => l.includes(w.toLowerCase()));
 }
 function buildRiskEvents(sources, now) {
@@ -17342,7 +17342,7 @@ var RiskAnalysisService = {
     const items = entry.market === "US" ? buildUsItems(filings) : buildKrItems(disclosures);
     const overallScore = items.length ? Math.round(items.reduce((s, i) => s + i.score, 0) / items.length) : 5;
     const overallLevel = levelFor(overallScore);
-    const count4 = filings.length + disclosures.length;
+    const count5 = filings.length + disclosures.length;
     const now = /* @__PURE__ */ new Date();
     const events = feedOk ? buildRiskEvents(
       entry.market === "US" ? usRiskSources(filings) : krRiskSources(disclosures),
@@ -17354,7 +17354,7 @@ var RiskAnalysisService = {
       events,
       overallScore,
       overallLevel,
-      explanation: overallExplanation(entry.market, items, count4, feedOk),
+      explanation: overallExplanation(entry.market, items, count5, feedOk),
       filings,
       disclosures,
       feedAvailable: feedOk
@@ -18261,7 +18261,7 @@ async function collectMarketListingWork(items, worker, options = {}) {
   const values = pool.outcomes.filter((outcome) => outcome.status === "fulfilled").map((outcome) => outcome.value);
   const unstartedCount = Math.max(0, items.length - pool.startedCount);
   const unusableCount = values.reduce(
-    (count4, value2) => count4 + (value2 == null ? 1 : 0),
+    (count5, value2) => count5 + (value2 == null ? 1 : 0),
     0
   );
   const partial = pool.aborted || pool.deadlineReached || pool.rejectedCount > 0 || pool.timedOutCount > 0 || unstartedCount > 0 || unusableCount > 0;
@@ -20427,15 +20427,15 @@ function candleTimestampMs(value2) {
     return value2 < 1e12 ? value2 * 1e3 : value2;
   }
   if (typeof value2 !== "string") return null;
-  const text24 = value2.trim();
-  if (/^(?:\d{8}|\d{14})$/.test(text24)) {
-    const hour = text24.length === 14 ? text24.slice(8, 10) : "00";
-    const minute = text24.length === 14 ? text24.slice(10, 12) : "00";
-    const second = text24.length === 14 ? text24.slice(12, 14) : "00";
-    const ms2 = Date.parse(`${text24.slice(0, 4)}-${text24.slice(4, 6)}-${text24.slice(6, 8)}T${hour}:${minute}:${second}+09:00`);
+  const text25 = value2.trim();
+  if (/^(?:\d{8}|\d{14})$/.test(text25)) {
+    const hour = text25.length === 14 ? text25.slice(8, 10) : "00";
+    const minute = text25.length === 14 ? text25.slice(10, 12) : "00";
+    const second = text25.length === 14 ? text25.slice(12, 14) : "00";
+    const ms2 = Date.parse(`${text25.slice(0, 4)}-${text25.slice(4, 6)}-${text25.slice(6, 8)}T${hour}:${minute}:${second}+09:00`);
     return Number.isFinite(ms2) ? ms2 : null;
   }
-  const ms = Date.parse(text24);
+  const ms = Date.parse(text25);
   return Number.isFinite(ms) ? ms : null;
 }
 function candleTsMs(candle) {
@@ -23437,13 +23437,13 @@ async function fetchPublicMarketJson(value2, options) {
           response.status === 429 ? `${options.provider} \uD638\uCD9C \uD55C\uB3C4\uC5D0 \uB3C4\uB2EC\uD588\uC2B5\uB2C8\uB2E4.` : `${options.provider} \uC751\uB2F5 \uC624\uB958\uC785\uB2C8\uB2E4.`
         );
       }
-      const text24 = await response.text();
-      if (!text24.trim()) {
+      const text25 = await response.text();
+      if (!text25.trim()) {
         throw new MarketInformationError("UPSTREAM_EMPTY_BODY", 502, true, `${options.provider} \uC751\uB2F5 \uBCF8\uBB38\uC774 \uBE44\uC5B4 \uC788\uC2B5\uB2C8\uB2E4.`);
       }
       let payload2;
       try {
-        payload2 = JSON.parse(text24);
+        payload2 = JSON.parse(text25);
       } catch {
         throw new MarketInformationError("UPSTREAM_INVALID_JSON", 502, true, `${options.provider} JSON \uC751\uB2F5\uC744 \uD574\uC11D\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.`);
       }
@@ -23534,10 +23534,10 @@ function providerRowsMessage(kind, availability) {
   }
   return `${kind} \uC81C\uACF5\uAE30\uAD00 \uC77C\uBD80 \uC694\uCCAD\uC774 \uC644\uB8CC\uB418\uC9C0 \uC54A\uC544 \uD655\uC778\uB41C \uACB0\uACFC\uB9CC \uD45C\uC2DC\uD569\uB2C8\uB2E4.`;
 }
-function status(stale, partial, count4) {
+function status(stale, partial, count5) {
   if (stale) return "stale";
   if (partial) return "partial";
-  return count4 > 0 ? "ready" : "empty";
+  return count5 > 0 ? "ready" : "empty";
 }
 function unsupported(room, data2, fields, message) {
   return section("unsupported", data2, makeMeta({
@@ -24350,15 +24350,15 @@ function errorToJson(error) {
 }
 function safeRead(filePath) {
   try {
-    const text24 = fs3.readFileSync(filePath, "utf8");
+    const text25 = fs3.readFileSync(filePath, "utf8");
     return {
       exists: true,
       path: filePath,
-      length: text24.length,
-      hasOldStooqMarker: text24.includes("STOOQ_HTTP_"),
-      hasNewYahooMarker: text24.includes("YAHOO_PROVIDER_MARKER_20260711"),
-      hasYahooChartHttpMarker: text24.includes("YAHOO_CHART_HTTP_"),
-      first300: text24.slice(0, 300)
+      length: text25.length,
+      hasOldStooqMarker: text25.includes("STOOQ_HTTP_"),
+      hasNewYahooMarker: text25.includes("YAHOO_PROVIDER_MARKER_20260711"),
+      hasYahooChartHttpMarker: text25.includes("YAHOO_CHART_HTTP_"),
+      first300: text25.slice(0, 300)
     };
   } catch (error) {
     return {
@@ -25873,8 +25873,8 @@ router5.post("/push/subscribe", async (req2, res) => {
     },
     { onConflict: "member_id" }
   );
-  const { count: count4 } = await db(req2).from("push_subscriptions").select("*", { count: "exact", head: true }).eq("member_id", req2.member.id);
-  return res.json({ ok: true, count: count4 ?? 0, vapidReady: isVapidReady() });
+  const { count: count5 } = await db(req2).from("push_subscriptions").select("*", { count: "exact", head: true }).eq("member_id", req2.member.id);
+  return res.json({ ok: true, count: count5 ?? 0, vapidReady: isVapidReady() });
 });
 router5.post("/push/unsubscribe", async (req2, res) => {
   const endpoint2 = getEndpoint(req2.body);
@@ -26235,8 +26235,8 @@ function summarizeMarketDataOutcome(input) {
   const firstTime = times2[0];
   const lastTime = times2[times2.length - 1];
   const ageMs = nowMs - lastTime;
-  const count4 = times2.length;
-  const missingCandles = requestedCount == null ? null : Math.max(0, requestedCount - count4);
+  const count5 = times2.length;
+  const missingCandles = requestedCount == null ? null : Math.max(0, requestedCount - count5);
   const warnings = [];
   if (droppedRows > 0) warnings.push(`\uC720\uD6A8\uD558\uC9C0 \uC54A\uC740 \uC2DC\uAC01 \uD589 ${droppedRows}\uAC74\uC744 \uC81C\uC678\uD588\uC2B5\uB2C8\uB2E4.`);
   if (ageMs < -MARKET_DATA_FUTURE_TOLERANCE_MS) {
@@ -26244,7 +26244,7 @@ function summarizeMarketDataOutcome(input) {
       ...base3,
       state: "STALE",
       providerResponded: true,
-      count: count4,
+      count: count5,
       droppedRows,
       firstCandleAt: new Date(firstTime).toISOString(),
       lastCandleAt: new Date(lastTime).toISOString(),
@@ -26261,7 +26261,7 @@ function summarizeMarketDataOutcome(input) {
       ...base3,
       state: "STALE",
       providerResponded: true,
-      count: count4,
+      count: count5,
       droppedRows,
       firstCandleAt: new Date(firstTime).toISOString(),
       lastCandleAt: new Date(lastTime).toISOString(),
@@ -26276,12 +26276,12 @@ function summarizeMarketDataOutcome(input) {
       ]
     };
   }
-  if (requestedCount != null && count4 < requestedCount) {
+  if (requestedCount != null && count5 < requestedCount) {
     return {
       ...base3,
       state: "PARTIAL",
       providerResponded: true,
-      count: count4,
+      count: count5,
       droppedRows,
       firstCandleAt: new Date(firstTime).toISOString(),
       lastCandleAt: new Date(lastTime).toISOString(),
@@ -26289,15 +26289,15 @@ function summarizeMarketDataOutcome(input) {
       missingCandles,
       fresh: true,
       renderable: true,
-      reason: `PARTIAL_HISTORY:${count4}/${requestedCount}`,
-      warnings: [...warnings, `\uC694\uCCAD ${requestedCount}\uAC74 \uC911 ${count4}\uAC74\uB9CC \uD655\uC778\uB410\uC2B5\uB2C8\uB2E4.`]
+      reason: `PARTIAL_HISTORY:${count5}/${requestedCount}`,
+      warnings: [...warnings, `\uC694\uCCAD ${requestedCount}\uAC74 \uC911 ${count5}\uAC74\uB9CC \uD655\uC778\uB410\uC2B5\uB2C8\uB2E4.`]
     };
   }
   return {
     ...base3,
     state: "OK",
     providerResponded: true,
-    count: count4,
+    count: count5,
     droppedRows,
     firstCandleAt: new Date(firstTime).toISOString(),
     lastCandleAt: new Date(lastTime).toISOString(),
@@ -26521,8 +26521,8 @@ function isRecent(value2, maxAgeMs) {
   if (timestamp8 == null) return true;
   return Date.now() - timestamp8 <= maxAgeMs;
 }
-function includesAny2(text24, words) {
-  const lower = text24.toLowerCase();
+function includesAny2(text25, words) {
+  const lower = text25.toLowerCase();
   return words.some((word) => lower.includes(word.toLowerCase()));
 }
 function classifyTone(value2) {
@@ -27082,9 +27082,9 @@ function requireAdmin(req2, res, next) {
 
 // src/lib/rss-date.ts
 function rssDateToIso(value2) {
-  const text24 = String(value2 ?? "").trim();
-  if (!text24) return null;
-  const timestamp8 = Date.parse(text24);
+  const text25 = String(value2 ?? "").trim();
+  if (!text25) return null;
+  const timestamp8 = Date.parse(text25);
   return Number.isFinite(timestamp8) ? new Date(timestamp8).toISOString() : null;
 }
 
@@ -27667,7 +27667,7 @@ async function getSecCik(ticker) {
   return secTickerMapCache.get(ticker.trim().toUpperCase()) ?? "";
 }
 function secColumnRows(source, cik) {
-  const count4 = Math.max(
+  const count5 = Math.max(
     ...Object.values(source ?? {}).map(
       (value2) => Array.isArray(value2) ? value2.length : 0
     ),
@@ -27675,7 +27675,7 @@ function secColumnRows(source, cik) {
   );
   const rows6 = [];
   const cikNoZero = String(Number(cik));
-  for (let index = 0; index < count4; index += 1) {
+  for (let index = 0; index < count5; index += 1) {
     const accessionNumber = String(source?.accessionNumber?.[index] ?? "");
     const primaryDocument = String(source?.primaryDocument?.[index] ?? "");
     const filingDate = String(source?.filingDate?.[index] ?? "");
@@ -28000,17 +28000,17 @@ async function fetchGoogleNews(ticker, allHistory = false) {
     return shared / Math.min(ga.size, gb.size) >= 0.62;
   };
   const summaryFrom = (raw, title2, source) => {
-    let text24 = cleanFinanceCell(raw);
-    if (!text24) return "";
+    let text25 = cleanFinanceCell(raw);
+    if (!text25) return "";
     for (const part of [title2, source]) {
       const trimmed = String(part ?? "").trim();
-      if (trimmed && trimmed.length >= 2) text24 = text24.split(trimmed).join(" ");
+      if (trimmed && trimmed.length >= 2) text25 = text25.split(trimmed).join(" ");
     }
-    text24 = text24.replace(/#[^\s#]+/g, " ").replace(/[\[(]\s*[\])]/g, " ").replace(/\s+/g, " ").trim();
-    const bare = text24.replace(/[^0-9a-z가-힣]+/g, "");
-    if (text24.length < 12 || bare.length < 12) return "";
+    text25 = text25.replace(/#[^\s#]+/g, " ").replace(/[\[(]\s*[\])]/g, " ").replace(/\s+/g, " ").trim();
+    const bare = text25.replace(/[^0-9a-z가-힣]+/g, "");
+    if (text25.length < 12 || bare.length < 12) return "";
     if (bare === titleKey(title2)) return "";
-    return text24.slice(0, 320);
+    return text25.slice(0, 320);
   };
   const parseBingFeed = (xml2) => {
     const out = [];
@@ -28349,9 +28349,9 @@ router6.get("/:ticker/quote", async (req2, res) => {
   }
 });
 function isPlaceholderDescription(value2) {
-  const text24 = String(value2 ?? "").trim();
-  if (!text24) return true;
-  return /기업 정보입니다\.?$/.test(text24) || /기업 정보를 확인 중입니다\.?$/.test(text24);
+  const text25 = String(value2 ?? "").trim();
+  if (!text25) return true;
+  return /기업 정보입니다\.?$/.test(text25) || /기업 정보를 확인 중입니다\.?$/.test(text25);
 }
 async function fetchDartCompanyOverview(ticker) {
   const apiKey = String(process.env.DART_API_KEY ?? "").trim();
@@ -30232,7 +30232,7 @@ function canonicalShadowDriftEvidence(overview, minimumRequiredCount) {
   const qualities = handoffs.map((handoff) => record3(handoff.directionalQuality));
   const qualityCounts = qualities.map((quality2) => optionalCount(quality2?.settledN));
   const qualityComplete = qualities.every((quality2, index) => quality2 && (qualityCounts[index] ?? 0) > 0 && ["bullRecall", "bearRecall", "macroF1", "balancedAccuracy"].every((field) => typeof quality2[field] === "number" && Number.isFinite(quality2[field])) && ["bullish", "neutral", "bearish"].every((name) => typeof record3(quality2.perClass)?.[name] === "object" && typeof record3(record3(quality2.perClass)?.[name])?.recall === "number"));
-  const observed2 = qualityCounts.every((count4) => count4 !== null) ? qualityCounts.reduce((sum, count4) => sum + (count4 ?? 0), 0) : null;
+  const observed2 = qualityCounts.every((count5) => count5 !== null) ? qualityCounts.reduce((sum, count5) => sum + (count5 ?? 0), 0) : null;
   const quality = minimumRequiredCount === null ? evidence("MISSING_EVIDENCE", "CANONICAL_MINIMUM_SAMPLE_POLICY_MISSING", "canonicalStrategyHealth.policy", observed2) : !qualityComplete ? evidence("MISSING_EVIDENCE", "CANONICAL_SHADOW_SETTLED_DIRECTIONAL_QUALITY_MISSING", "shadow.canonicalHandoffs", observed2, minimumRequiredCount) : observed2 === null || observed2 < minimumRequiredCount ? evidence("MISSING_EVIDENCE", "CANONICAL_SHADOW_MINIMUM_SAMPLE_DEFICIT", "shadow.canonicalHandoffs", observed2, minimumRequiredCount) : qualities.some((row5) => row5?.bullRecall === 0 || row5?.bearRecall === 0) ? evidence("FAIL", "CANONICAL_SHADOW_DIRECTIONAL_RECALL_ZERO", "shadow.canonicalHandoffs", observed2, minimumRequiredCount) : evidence("HEALTHY", "CANONICAL_SHADOW_DIRECTIONAL_QUALITY_VALID", "shadow.canonicalHandoffs", observed2, minimumRequiredCount);
   const driftStatuses = handoffs.map((handoff) => normalizedStatus(record3(handoff.driftVerdict)?.status).toUpperCase());
   const drift = driftStatuses.some((status2) => status2 === "BRAKE") ? evidence("FAIL", "CANONICAL_DRIFT_BRAKE", "shadow.canonicalHandoffs", handoffs.length) : driftStatuses.some((status2) => status2 === "NOT_EVALUABLE" || !status2) ? evidence("MISSING_EVIDENCE", "CANONICAL_DRIFT_NOT_EVALUABLE", "shadow.canonicalHandoffs", handoffs.length) : driftStatuses.some((status2) => status2 === "WATCH") ? evidence("WATCH", "CANONICAL_DRIFT_WATCH", "shadow.canonicalHandoffs", handoffs.length) : driftStatuses.every((status2) => status2 === "STABLE") ? evidence("HEALTHY", "CANONICAL_DRIFT_STABLE", "shadow.canonicalHandoffs", handoffs.length) : evidence("MISSING_EVIDENCE", "CANONICAL_DRIFT_STATUS_INVALID", "shadow.canonicalHandoffs", handoffs.length);
@@ -30338,10 +30338,10 @@ function record4(value2) {
 }
 function safeTextOrNull(value2, maxLength) {
   if (typeof value2 !== "string") return null;
-  const text24 = value2.trim();
-  if (!text24 || text24.length > maxLength) return null;
-  if (!/^[A-Za-z0-9._:-]+$/u.test(text24)) return null;
-  return text24;
+  const text25 = value2.trim();
+  if (!text25 || text25.length > maxLength) return null;
+  if (!/^[A-Za-z0-9._:-]+$/u.test(text25)) return null;
+  return text25;
 }
 function emptyRuntimeLivenessV1() {
   return {
@@ -30484,9 +30484,9 @@ function booleanOrNull(value2) {
 function safeTextOrNull2(value2, maximum2 = 240) {
   if (value2 === null || value2 === void 0) return null;
   if (typeof value2 !== "string") return void 0;
-  const text24 = value2.trim();
-  if (text24.length === 0 || text24.length > maximum2 || PRIVATE_TEXT_PATTERN.test(text24)) return void 0;
-  return text24;
+  const text25 = value2.trim();
+  if (text25.length === 0 || text25.length > maximum2 || PRIVATE_TEXT_PATTERN.test(text25)) return void 0;
+  return text25;
 }
 function unsafeCandidateEvidence(value2, key3 = "") {
   if (value2 == null) return false;
@@ -30591,7 +30591,7 @@ function sanitizeLiquidityIndependence(value2) {
   const liquidityImpactStatus = safeTextOrNull2(input.liquidityImpactStatus, 40);
   const splitInput = record5(input.frozenSplitCounts);
   const frozenSplitCounts = splitInput ? Object.fromEntries(V3_SPLIT_COUNT_KEYS.map((key3) => [key3, countOrNull2(splitInput[key3])])) : null;
-  if (!producerSha || !SHA_PATTERN.test(producerSha) || !upstreamIngestRunId || !DECIMAL_ID_PATTERN.test(upstreamIngestRunId) || !upstreamIngestArtifactId || !DECIMAL_ID_PATTERN.test(upstreamIngestArtifactId) || !upstreamIngestArtifactDigest || !DIGEST_PATTERN.test(upstreamIngestArtifactDigest) || !sourceInventoryDigest || !DIGEST_PATTERN.test(sourceInventoryDigest) || !independenceAuditDigest || !DIGEST_PATTERN.test(independenceAuditDigest) || !independentSplitSourceDigest || !DIGEST_PATTERN.test(independentSplitSourceDigest) || !v3IndependentSplitIndexDigest || !DIGEST_PATTERN.test(v3IndependentSplitIndexDigest) || !reportDigest || !DIGEST_PATTERN.test(reportDigest) || targetSlotIndex === null || targetSlotIndex === void 0 || genuineScheduledSlotN === null || genuineScheduledSlotN === void 0 || rawAcceptedN === null || rawAcceptedN === void 0 || effectiveIndependentN === null || effectiveIndependentN === void 0 || independentBuyN === null || independentBuyN === void 0 || independentSellN === null || independentSellN === void 0 || oosOutcomeCredit !== 0 || evidenceComplete !== 0 || calibrationArtifactProduced !== false || fullCostReady !== false || executionAuthority !== "NONE" || liquidityImpactStatus !== "BLOCKED_DATA" || !frozenSplitCounts || Object.values(frozenSplitCounts).some((count4) => count4 === void 0 || count4 === null)) return null;
+  if (!producerSha || !SHA_PATTERN.test(producerSha) || !upstreamIngestRunId || !DECIMAL_ID_PATTERN.test(upstreamIngestRunId) || !upstreamIngestArtifactId || !DECIMAL_ID_PATTERN.test(upstreamIngestArtifactId) || !upstreamIngestArtifactDigest || !DIGEST_PATTERN.test(upstreamIngestArtifactDigest) || !sourceInventoryDigest || !DIGEST_PATTERN.test(sourceInventoryDigest) || !independenceAuditDigest || !DIGEST_PATTERN.test(independenceAuditDigest) || !independentSplitSourceDigest || !DIGEST_PATTERN.test(independentSplitSourceDigest) || !v3IndependentSplitIndexDigest || !DIGEST_PATTERN.test(v3IndependentSplitIndexDigest) || !reportDigest || !DIGEST_PATTERN.test(reportDigest) || targetSlotIndex === null || targetSlotIndex === void 0 || genuineScheduledSlotN === null || genuineScheduledSlotN === void 0 || rawAcceptedN === null || rawAcceptedN === void 0 || effectiveIndependentN === null || effectiveIndependentN === void 0 || independentBuyN === null || independentBuyN === void 0 || independentSellN === null || independentSellN === void 0 || oosOutcomeCredit !== 0 || evidenceComplete !== 0 || calibrationArtifactProduced !== false || fullCostReady !== false || executionAuthority !== "NONE" || liquidityImpactStatus !== "BLOCKED_DATA" || !frozenSplitCounts || Object.values(frozenSplitCounts).some((count5) => count5 === void 0 || count5 === null)) return null;
   return {
     present: true,
     status: "PRESENT",
@@ -31201,18 +31201,18 @@ function sanitizeDeltaBlock(value2) {
 }
 var SECRET_ASSIGNMENT_PATTERN = /(?:api[_-]?key|secret|passphrase|password|token|private[_-]?key)\s*[:=]/i;
 function safeResearchText(value2, maximum2 = 240) {
-  const text24 = safeTextOrNull2(value2, maximum2);
-  if (typeof text24 !== "string") return text24;
-  if (PRIVATE_EVIDENCE_KEY_PATTERN.test(text24) && SECRET_ASSIGNMENT_PATTERN.test(text24)) return void 0;
-  if (SECRET_ASSIGNMENT_PATTERN.test(text24)) return void 0;
-  return text24;
+  const text25 = safeTextOrNull2(value2, maximum2);
+  if (typeof text25 !== "string") return text25;
+  if (PRIVATE_EVIDENCE_KEY_PATTERN.test(text25) && SECRET_ASSIGNMENT_PATTERN.test(text25)) return void 0;
+  if (SECRET_ASSIGNMENT_PATTERN.test(text25)) return void 0;
+  return text25;
 }
 function sanitizeStringArray(value2, maximum2 = 6, maxLength = 160) {
   if (!Array.isArray(value2)) return void 0;
   const out = [];
   for (const item of value2.slice(0, maximum2)) {
-    const text24 = safeResearchText(item, maxLength);
-    if (text24) out.push(text24);
+    const text25 = safeResearchText(item, maxLength);
+    if (text25) out.push(text25);
   }
   return out;
 }
@@ -31367,11 +31367,11 @@ function sanitizeResearchMarkets(value2) {
     const entry = record5(item);
     if (!entry) return null;
     const key3 = safeTextOrNull2(entry.key, 60);
-    const path37 = safeTextOrNull2(entry.path, 200);
+    const path38 = safeTextOrNull2(entry.path, 200);
     const sha2564 = safeTextOrNull2(entry.sha256, 64);
-    if (!key3 || !path37 || path37.startsWith("/") || PRIVATE_TEXT_PATTERN.test(path37)) return null;
+    if (!key3 || !path38 || path38.startsWith("/") || PRIVATE_TEXT_PATTERN.test(path38)) return null;
     if (sha2564 && !DIGEST_PATTERN.test(sha2564)) return null;
-    return { key: key3, path: path37, present: entry.present === true, sha256: sha2564 ?? null };
+    return { key: key3, path: path38, present: entry.present === true, sha256: sha2564 ?? null };
   }) : [];
   if (artifacts.some((entry) => !entry)) return null;
   return {
@@ -34259,18 +34259,18 @@ function finiteOrNull3(value2, name) {
   if (!Number.isFinite(value2)) throw new TypeError(`${name} must be finite or null`);
   return value2;
 }
-function canonical2(value2, path37 = "evidence") {
+function canonical2(value2, path38 = "evidence") {
   if (value2 === null || value2 === void 0) return value2 ?? null;
   if (typeof value2 === "number") {
-    if (!Number.isFinite(value2)) throw new TypeError(`${path37} contains NaN/Infinity`);
+    if (!Number.isFinite(value2)) throw new TypeError(`${path38} contains NaN/Infinity`);
     return Object.is(value2, -0) ? 0 : value2;
   }
   if (typeof value2 === "string" || typeof value2 === "boolean") return value2;
-  if (Array.isArray(value2)) return value2.map((item, index) => canonical2(item, `${path37}[${index}]`));
+  if (Array.isArray(value2)) return value2.map((item, index) => canonical2(item, `${path38}[${index}]`));
   if (typeof value2 === "object" && Object.getPrototypeOf(value2) === Object.prototype) {
-    return Object.fromEntries(Object.keys(value2).sort().map((key3) => [key3, canonical2(value2[key3], `${path37}.${key3}`)]));
+    return Object.fromEntries(Object.keys(value2).sort().map((key3) => [key3, canonical2(value2[key3], `${path38}.${key3}`)]));
   }
-  throw new TypeError(`${path37} must contain JSON-compatible values only`);
+  throw new TypeError(`${path38} must contain JSON-compatible values only`);
 }
 function deepFreeze3(value2) {
   if (Array.isArray(value2)) {
@@ -34283,8 +34283,8 @@ function deepFreeze3(value2) {
   }
   return value2;
 }
-function snapshot(value2, path37 = "evidence") {
-  return deepFreeze3(canonical2(value2, path37));
+function snapshot(value2, path38 = "evidence") {
+  return deepFreeze3(canonical2(value2, path38));
 }
 function clamp01(value2) {
   return Math.max(0, Math.min(1, value2));
@@ -35171,18 +35171,18 @@ function requireSafeText(value2, label, max = 800) {
   if (typeof value2 !== "string" || value2.length > max) {
     throw new ResearchDualFreeAiError("INVALID_AI_OUTPUT", "text must fit the bounded schema");
   }
-  const text24 = cleanText2(value2, max);
-  if (!text24) throw new ResearchDualFreeAiError("INVALID_AI_OUTPUT", `${label} is required`);
-  if (secretPattern.test(text24) || privateDataPattern.test(text24)) {
+  const text25 = cleanText2(value2, max);
+  if (!text25) throw new ResearchDualFreeAiError("INVALID_AI_OUTPUT", `${label} is required`);
+  if (secretPattern.test(text25) || privateDataPattern.test(text25)) {
     throw new ResearchDualFreeAiError("PRIVATE_DATA_FORBIDDEN", `${label} contains private or secret material`);
   }
-  if (forbiddenMetricPattern.test(text24) || unsafeAuthorityPattern.test(text24)) {
+  if (forbiddenMetricPattern.test(text25) || unsafeAuthorityPattern.test(text25)) {
     throw new ResearchDualFreeAiError("FORBIDDEN_AI_AUTHORITY", `${label} contains forbidden performance or trading authority`);
   }
-  if (!label.endsWith(".hypothesisId") && new RegExp("\\p{N}|[%\uFF05$\u20A9\u20AC]|(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|hundred)\\s*(?:percent|times|dollars|won)", "iu").test(text24)) {
+  if (!label.endsWith(".hypothesisId") && new RegExp("\\p{N}|[%\uFF05$\u20A9\u20AC]|(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|hundred)\\s*(?:percent|times|dollars|won)", "iu").test(text25)) {
     throw new ResearchDualFreeAiError("FORBIDDEN_AI_AUTHORITY", "numeric research claims are reserved for canonical evidence");
   }
-  return text24;
+  return text25;
 }
 function requireStringArray(value2, label, maxItems = 8, maxItemLength = 500) {
   if (!Array.isArray(value2) || value2.length > maxItems) {
@@ -35346,28 +35346,28 @@ function modelCachePath() {
 function isModelDiscoveryEnabled() {
   return process.env.AI_MODEL_DISCOVERY?.trim() === "1";
 }
-function readCacheFile(path37) {
+function readCacheFile(path38) {
   const now = Date.now();
-  if (cachedFile && cachedFile.path === path37 && now - cachedFile.readAt < CACHE_TTL_MS2) {
+  if (cachedFile && cachedFile.path === path38 && now - cachedFile.readAt < CACHE_TTL_MS2) {
     return cachedFile.data;
   }
   let data2 = {};
   try {
-    const stat5 = statSync(path37);
-    if (cachedFile && cachedFile.path === path37 && cachedFile.mtimeMs === stat5.mtimeMs) {
+    const stat6 = statSync(path38);
+    if (cachedFile && cachedFile.path === path38 && cachedFile.mtimeMs === stat6.mtimeMs) {
       cachedFile = { ...cachedFile, readAt: now };
       return cachedFile.data;
     }
-    data2 = JSON.parse(readFileSync4(path37, "utf8"));
-    cachedFile = { path: path37, mtimeMs: stat5.mtimeMs, readAt: now, data: data2 };
+    data2 = JSON.parse(readFileSync4(path38, "utf8"));
+    cachedFile = { path: path38, mtimeMs: stat6.mtimeMs, readAt: now, data: data2 };
   } catch {
-    cachedFile = { path: path37, mtimeMs: -1, readAt: now, data: {} };
+    cachedFile = { path: path38, mtimeMs: -1, readAt: now, data: {} };
   }
   return data2;
 }
 var normalize = (raw) => String(raw ?? "").trim().replace(/^models\//, "");
-function readCachedModel(provider, path37 = modelCachePath()) {
-  const entry = readCacheFile(path37).providers?.[provider];
+function readCachedModel(provider, path38 = modelCachePath()) {
+  const entry = readCacheFile(path38).providers?.[provider];
   const model = normalize(entry?.model);
   if (!model) return null;
   if (entry?.status !== void 0 && entry.status !== 200) return null;
@@ -35702,9 +35702,9 @@ function validPrecision(value2) {
   return value2 == null || finite7(value2) && Number.isInteger(value2) && value2 >= 0 && value2 <= 12;
 }
 function decimalPlaces(value2) {
-  const text24 = value2.toString().toLowerCase();
-  if (text24.includes("e-")) return Math.min(12, Number(text24.split("e-")[1] ?? 0));
-  return Math.min(12, text24.includes(".") ? text24.split(".")[1]?.length ?? 0 : 0);
+  const text25 = value2.toString().toLowerCase();
+  if (text25.includes("e-")) return Math.min(12, Number(text25.split("e-")[1] ?? 0));
+  return Math.min(12, text25.includes(".") ? text25.split(".")[1]?.length ?? 0 : 0);
 }
 function effectiveQuantityStep(quantityStep, quantityPrecision) {
   const precisionStep = quantityPrecision == null ? null : 10 ** -quantityPrecision;
@@ -37835,32 +37835,32 @@ function key(value2) {
   if (!digest3(value2)) throw new Error("RESEARCH_STORAGE_KEY_INVALID");
   return value2;
 }
-async function directory(path37) {
-  if (!isAbsolute5(path37)) throw new Error("RESEARCH_STORAGE_ROOT_MUST_BE_ABSOLUTE");
-  const normalized = resolve6(path37), info = await lstat3(normalized);
+async function directory(path38) {
+  if (!isAbsolute5(path38)) throw new Error("RESEARCH_STORAGE_ROOT_MUST_BE_ABSOLUTE");
+  const normalized = resolve6(path38), info = await lstat3(normalized);
   if (!info.isDirectory() || info.isSymbolicLink() || resolve6(await realpath3(normalized)) !== normalized)
     throw new Error("RESEARCH_STORAGE_DIRECTORY_UNSAFE");
   return normalized;
 }
-async function readJson3(path37) {
-  const info = await lstat3(path37);
+async function readJson3(path38) {
+  const info = await lstat3(path38);
   if (!info.isFile() || info.isSymbolicLink() || info.size <= 0 || info.size > MAX_BYTES)
     throw new Error("RESEARCH_STORAGE_FILE_INVALID");
-  return JSON.parse(await readFile9(path37, "utf8"));
+  return JSON.parse(await readFile9(path38, "utf8"));
 }
-async function syncDirectory(path37) {
+async function syncDirectory(path38) {
   if (process.platform === "win32") return;
-  const handle = await open5(path37, "r");
+  const handle = await open5(path38, "r");
   try {
     await handle.sync();
   } finally {
     await handle.close();
   }
 }
-async function publishOnce(path37, name, value2) {
+async function publishOnce(path38, name, value2) {
   const bytes2 = JSON.stringify(value2) + "\n";
   if (Buffer.byteLength(bytes2) > MAX_BYTES) throw new Error("RESEARCH_STORAGE_RECORD_TOO_LARGE");
-  const temporary = join5(path37, `.pending-${randomUUID3()}`);
+  const temporary = join5(path38, `.pending-${randomUUID3()}`);
   const handle = await open5(temporary, "wx", 384);
   try {
     await handle.writeFile(bytes2, "utf8");
@@ -37869,8 +37869,8 @@ async function publishOnce(path37, name, value2) {
     await handle.close();
   }
   try {
-    await link(temporary, join5(path37, name));
-    await syncDirectory(path37);
+    await link(temporary, join5(path38, name));
+    await syncDirectory(path38);
   } finally {
     await unlink2(temporary);
   }
@@ -37888,10 +37888,10 @@ function createResearchBundleFileStore(stateRoot2) {
     await directory(submissions);
     return join5(submissions, key(requestKey3));
   }
-  async function completed(path37, requestKey3) {
+  async function completed(path38, requestKey3) {
     let value2;
     try {
-      value2 = await readJson3(join5(path37, "completion.json"));
+      value2 = await readJson3(join5(path38, "completion.json"));
     } catch (error) {
       if (errno(error, "ENOENT")) return null;
       throw error;
@@ -37921,38 +37921,38 @@ function createResearchBundleFileStore(stateRoot2) {
         const receipt = receiptFor(supplied, key(requestKey3));
         if (receipt.backtestStatus !== "RUNNING" || receipt.backtesterCalls !== 0 || receipt.resultArtifactDigest !== null)
           throw new Error("RESEARCH_STORAGE_RESERVATION_INVALID");
-        const path37 = await submissionDirectory(requestKey3, true);
+        const path38 = await submissionDirectory(requestKey3, true);
         try {
-          await mkdir9(path37, { mode: 448 });
+          await mkdir9(path38, { mode: 448 });
         } catch (error) {
           if (!errno(error, "EEXIST")) throw error;
-          await directory(path37);
-          const reservation = receiptFor(await readJson3(join5(path37, "reservation.json")), requestKey3);
-          const prior = await completed(path37, requestKey3);
+          await directory(path38);
+          const reservation = receiptFor(await readJson3(join5(path38, "reservation.json")), requestKey3);
+          const prior = await completed(path38, requestKey3);
           if (prior && sha256Canonical(prior.receipt.receipt) !== sha256Canonical(reservation.receipt)) throw new Error("RESEARCH_STORAGE_RESERVATION_MISMATCH");
           return { acquired: false, receipt: prior?.receipt ?? reservation };
         }
-        await syncDirectory(join5(path37, ".."));
-        await publishOnce(path37, "reservation.json", receipt);
+        await syncDirectory(join5(path38, ".."));
+        await publishOnce(path38, "reservation.json", receipt);
         return { acquired: true, receipt };
       },
       async complete(requestKey3, supplied, artifact) {
-        const path37 = await directory(await submissionDirectory(requestKey3));
-        const reservation = receiptFor(await readJson3(join5(path37, "reservation.json")), requestKey3), receipt = receiptFor(supplied, requestKey3);
+        const path38 = await directory(await submissionDirectory(requestKey3));
+        const reservation = receiptFor(await readJson3(join5(path38, "reservation.json")), requestKey3), receipt = receiptFor(supplied, requestKey3);
         if (sha256Canonical(reservation.receipt) !== sha256Canonical(receipt.receipt) || receipt.backtestStatus === "RUNNING" || (receipt.backtestCompleted ? !artifact || receipt.resultArtifactDigest !== sha256Canonical(artifact) || receipt.backtesterCalls !== 1 : artifact !== void 0))
           throw new Error("RESEARCH_STORAGE_COMPLETION_INVALID");
-        await publishOnce(path37, "completion.json", { schemaVersion: "research-submission-publication-v1", requestKey: requestKey3, receipt, artifact: artifact ?? null });
+        await publishOnce(path38, "completion.json", { schemaVersion: "research-submission-publication-v1", requestKey: requestKey3, receipt, artifact: artifact ?? null });
       },
       async read(requestKey3) {
-        let path37;
+        let path38;
         try {
-          path37 = await directory(await submissionDirectory(requestKey3));
+          path38 = await directory(await submissionDirectory(requestKey3));
         } catch (error) {
           if (errno(error, "ENOENT")) return null;
           throw error;
         }
-        const reservation = receiptFor(await readJson3(join5(path37, "reservation.json")), requestKey3);
-        const publication = await completed(path37, requestKey3);
+        const reservation = receiptFor(await readJson3(join5(path38, "reservation.json")), requestKey3);
+        const publication = await completed(path38, requestKey3);
         if (publication && sha256Canonical(reservation.receipt) !== sha256Canonical(publication.receipt.receipt)) throw new Error("RESEARCH_STORAGE_RESERVATION_MISMATCH");
         return publication?.receipt.backtestCompleted ? publication : null;
       }
@@ -38132,9 +38132,9 @@ function validateStage(stage2, raw, anchor, anchorDigest) {
   }
   return Object.freeze({ stage: stage2, status: "IDENTITY_MATCHED", matched: true, blockers: Object.freeze([]) });
 }
-async function readJson4(path37) {
+async function readJson4(path38) {
   try {
-    const parsed = JSON.parse(await readFile10(path37, "utf8"));
+    const parsed = JSON.parse(await readFile10(path38, "utf8"));
     return { value: record9(parsed), blocker: record9(parsed) ? null : "RUNTIME_JSON_NOT_OBJECT" };
   } catch (error) {
     const code = String(error?.code ?? "");
@@ -38149,22 +38149,22 @@ function shadowCanonicalEvidence(root) {
   return candidates.map(record9).filter((value2) => Boolean(value2)).map((value2) => record9(value2.canonicalEvidence)).filter((value2) => Boolean(value2));
 }
 async function readShadowProof(stateRoot2, anchor) {
-  const path37 = join6(stateRoot2, "forward", "shadow-state.json");
-  const loaded2 = await readJson4(path37);
-  if (!loaded2.value) return runtimeProof("SHADOW", path37, {
+  const path38 = join6(stateRoot2, "forward", "shadow-state.json");
+  const loaded2 = await readJson4(path38);
+  if (!loaded2.value) return runtimeProof("SHADOW", path38, {
     runtimeStatus: loaded2.blocker === "RUNTIME_FILE_MISSING" ? "MISSING_EVIDENCE" : "BLOCKED_DATA",
     blockers: [loaded2.blocker ?? "SHADOW_RUNTIME_STATE_UNAVAILABLE"]
   });
   const candidates = shadowCanonicalEvidence(loaded2.value);
   const identified = candidates.filter((value2) => digest64(value2.strategyIdentityDigest) || digest64(value2.modelIdentityDigest));
-  if (!identified.length) return runtimeProof("SHADOW", path37, {
+  if (!identified.length) return runtimeProof("SHADOW", path38, {
     runtimeStatus: "MISSING_EVIDENCE",
     blockers: ["SHADOW_CANONICAL_RUNTIME_IDENTITY_MISSING"]
   });
   const exact4 = identified.find((value2) => value2.strategyIdentityDigest === anchor.strategyIdentityDigest && value2.modelIdentityDigest === anchor.modelIdentityDigest);
   const selected2 = exact4 ?? identified[0];
   const observations = Array.isArray(selected2.observations) ? selected2.observations : [];
-  return runtimeProof("SHADOW", path37, {
+  return runtimeProof("SHADOW", path38, {
     runtimeStatus: "PRESENT",
     sampleCount: observations.length,
     strategyIdentityDigest: digest64(selected2.strategyIdentityDigest) ? selected2.strategyIdentityDigest : null,
@@ -38389,22 +38389,22 @@ function createResearchCopilotRouter(service2 = createResearchCopilotService(), 
 var research_copilot_default = createResearchCopilotRouter();
 
 // src/routes/research-overview.ts
-import path8 from "node:path";
-import { readFile as readFile13, open as open6 } from "node:fs/promises";
+import path9 from "node:path";
+import { readFile as readFile14, open as open6 } from "node:fs/promises";
 import { Router as Router13 } from "express";
 
 // src/research/ml-registry.ts
 import { appendFile, mkdir as mkdir10, readFile as readFile11 } from "node:fs/promises";
 import path6 from "node:path";
 async function readMlRecords(filePath) {
-  let text24 = "";
+  let text25 = "";
   try {
-    text24 = await readFile11(filePath, "utf8");
+    text25 = await readFile11(filePath, "utf8");
   } catch {
     return [];
   }
   const out = [];
-  for (const line2 of text24.split(/\r?\n/u)) {
+  for (const line2 of text25.split(/\r?\n/u)) {
     const trimmed = line2.trim();
     if (!trimmed) continue;
     try {
@@ -39026,6 +39026,157 @@ async function readForwardObserverDesk(input = {}) {
   return buildForwardObserverDesk({ summary: summary2, admissionPolicy, observations, now: input.now });
 }
 
+// src/services/ai-research-desk.service.ts
+import { readFile as readFile13, stat as stat2 } from "node:fs/promises";
+import path8 from "node:path";
+var AI_RESEARCH_DESK_SCHEMA_VERSION = "ai-research-desk-v1";
+var AI_RESEARCH_STATE_ROOT = "/var/lib/investment-research-production";
+var AI_RESEARCH_ML_REGISTRY = "/opt/stock-app/data/ml/ml-models.jsonl";
+var AI_RESEARCH_DISCLAIMER = "\uC5F0\uAD6C \uAE30\uB85D\uC785\uB2C8\uB2E4. \uC2E4\uC81C \uC8FC\uBB38 \uAD8C\uD55C\uC774 \uC5C6\uACE0 \uC218\uC775\uC744 \uBCF4\uC7A5\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.";
+function text5(value2) {
+  return typeof value2 === "string" && value2.trim() ? value2 : null;
+}
+function count2(value2) {
+  return typeof value2 === "number" && Number.isSafeInteger(value2) && value2 >= 0 ? value2 : null;
+}
+function finite13(value2) {
+  return typeof value2 === "number" && Number.isFinite(value2) ? value2 : null;
+}
+function isoFromMs(value2) {
+  const ms = finite13(value2);
+  return ms != null ? new Date(ms).toISOString() : null;
+}
+async function readJson5(file) {
+  try {
+    const parsed = JSON.parse(await readFile13(file, "utf8"));
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+var mlCache = null;
+async function readMlRegistrySummary(file) {
+  let info;
+  try {
+    info = await stat2(file);
+  } catch {
+    info = null;
+  }
+  if (!info) {
+    return { records: 0, latestTrainedAt: null, shadowReady: 0, insufficient: 0, verdicts: {}, recent: [] };
+  }
+  if (mlCache && mlCache.mtimeMs === info.mtimeMs) return mlCache.value;
+  const verdicts = {};
+  let records4 = 0;
+  let shadowReady = 0;
+  let insufficient3 = 0;
+  let latestTrainedAt = null;
+  const recent = [];
+  try {
+    const raw = await readFile13(file, "utf8");
+    for (const line2 of raw.split("\n")) {
+      if (!line2.trim()) continue;
+      let row5;
+      try {
+        row5 = JSON.parse(line2);
+      } catch {
+        continue;
+      }
+      records4 += 1;
+      const verdict = text5(row5.verdict) ?? "UNKNOWN";
+      verdicts[verdict] = (verdicts[verdict] ?? 0) + 1;
+      if (verdict === "SHADOW_READY") shadowReady += 1;
+      if (verdict === "INSUFFICIENT") insufficient3 += 1;
+      const createdAt = text5(row5.createdAt);
+      if (createdAt && (!latestTrainedAt || createdAt > latestTrainedAt)) latestTrainedAt = createdAt;
+      recent.push({
+        id: text5(row5.id) ?? "",
+        market: text5(row5.market) ?? "",
+        symbol: text5(row5.symbol) ?? "",
+        timeframe: text5(row5.timeframe) ?? "",
+        direction: text5(row5.direction) ?? "",
+        samples: count2(row5.samples),
+        folds: count2(row5.folds),
+        pooledAuc: finite13(row5.pooledAuc),
+        pooledLiftTop10: finite13(row5.pooledLiftTop10),
+        verdict,
+        createdAt
+      });
+    }
+  } catch {
+    return { records: 0, latestTrainedAt: null, shadowReady: 0, insufficient: 0, verdicts: {}, recent: [] };
+  }
+  const value2 = {
+    records: records4,
+    latestTrainedAt,
+    shadowReady,
+    insufficient: insufficient3,
+    verdicts,
+    recent: recent.slice(-5).reverse()
+  };
+  mlCache = { mtimeMs: info.mtimeMs, value: value2 };
+  return value2;
+}
+async function readAiResearchDesk(input = {}) {
+  const stateRoot2 = input.stateRoot ?? process.env.RESEARCH_PRODUCTION_STATE_ROOT?.trim() ?? AI_RESEARCH_STATE_ROOT;
+  const mlRegistryPath = input.mlRegistryPath ?? process.env.ML_MODELS_REGISTRY_PATH?.trim() ?? AI_RESEARCH_ML_REGISTRY;
+  const latest = path8.join(stateRoot2, "latest");
+  const [gate, video, coordinator, factory, ml] = await Promise.all([
+    readJson5(path8.join(latest, "free-ai-quota-gate-v1.json")),
+    readJson5(path8.join(stateRoot2, "video-research", "latest.json")),
+    readJson5(path8.join(latest, "autonomous-research-coordinator-v2.json")),
+    readJson5(path8.join(latest, "research-factory.json")),
+    readMlRegistrySummary(mlRegistryPath)
+  ]);
+  const providers2 = [];
+  if (gate) {
+    const provider = text5(gate.provider) ?? "gemini";
+    providers2.push({
+      provider,
+      lastRunAt: isoFromMs(gate.lastAiRunAt),
+      pausedUntil: text5(gate.pausedUntilIso),
+      pauseReason: text5(gate.pauseReason),
+      consecutiveRateLimits: count2(gate.consecutiveRateLimits)
+    });
+  }
+  const nowMs = input.now ?? Date.now();
+  return {
+    ok: true,
+    schemaVersion: AI_RESEARCH_DESK_SCHEMA_VERSION,
+    generatedAt: new Date(nowMs).toISOString(),
+    disclaimer: AI_RESEARCH_DISCLAIMER,
+    freeAi: {
+      providers: providers2,
+      // 무료 AI 게이트 파일은 제미나이 한 곳의 기록만 남긴다. 그록 기록은 아직 없다.
+      groqRecorded: providers2.some((row5) => row5.provider === "groq")
+    },
+    youtube: video ? {
+      status: text5(video.status),
+      observedAt: text5(video.observedAt),
+      provider: text5(video.provider),
+      scanned: count2(video.scanned),
+      newVideos: count2(video.newVideos),
+      zeroResultReason: text5(video.zeroResultReason)
+    } : null,
+    machineLearning: ml,
+    quantResearch: {
+      coordinatorStatus: text5(coordinator?.status),
+      coordinatorObservedAt: text5(coordinator?.observedAt),
+      factoryStatus: text5(factory?.status),
+      factoryFirstZero: text5(factory?.firstZero)
+    },
+    // 앞으로 할 일을 사실대로: 지금 되는 것과 아직 기록이 없는 것을 구분한다.
+    roadmap: [
+      { step: "\uBB34\uB8CC AI(\uC81C\uBBF8\uB098\uC774\xB7\uADF8\uB85D) \uD000\uD2B8 \uC5F0\uAD6C", state: providers2.length > 0 ? providers2.some((row5) => row5.pausedUntil) ? "PAUSED_BY_RATE_LIMIT" : "RUNNING" : "NO_RECORD" },
+      { step: "\uC720\uD29C\uBE0C AI \uC790\uB8CC \uC870\uC0AC", state: video ? text5(video.status) ?? "NO_RECORD" : "NO_RECORD" },
+      { step: "\uBA38\uC2E0\uB7EC\uB2DD \uC790\uCCB4 \uBAA8\uB378 \uD559\uC2B5", state: ml.records > 0 ? "RUNNING" : "NO_RECORD" },
+      { step: "\uAE43\uD5C8\uBE0C\xB7\uD2B8\uB808\uC774\uB529\uBDF0\xB7\uAC70\uB798 \uC5D0\uC774\uC804\uD2B8 \uC790\uB8CC \uC5F0\uACB0", state: "NOT_OBSERVED" }
+    ],
+    executionAuthority: "NONE",
+    profitabilityClaimAllowed: false
+  };
+}
+
 // src/routes/research-overview.ts
 var URL2 = "http://127.0.0.1:18090/api/research/overview";
 var createResearchOverviewHandler = (read = fetch) => async (_req, res) => {
@@ -39046,7 +39197,7 @@ var createResearchOverviewHandler = (read = fetch) => async (_req, res) => {
 };
 function createMlModelsHandler(registryPath) {
   return async (_req, res) => {
-    const file = registryPath ?? process.env.ML_REGISTRY_PATH?.trim() ?? path8.join(process.cwd(), "data", "ml", "ml-models.jsonl");
+    const file = registryPath ?? process.env.ML_REGISTRY_PATH?.trim() ?? path9.join(process.cwd(), "data", "ml", "ml-models.jsonl");
     res.setHeader("Cache-Control", "no-store, max-age=0");
     const records4 = await readMlRecords(file);
     if (!records4.length) {
@@ -39141,10 +39292,10 @@ function createMlCandidatesHandler(candidatesDir) {
     if (!["KR", "US", "SPOT", "FUTURES"].includes(lane)) {
       return void res.status(400).json({ error: "INVALID_LANE", message: "lane \uC740 KR/US/SPOT/FUTURES \uC911 \uD558\uB098\uC785\uB2C8\uB2E4." });
     }
-    const dir = candidatesDir ?? process.env.ML_CANDIDATES_DIR?.trim() ?? path8.join(process.cwd(), "data", "ml");
+    const dir = candidatesDir ?? process.env.ML_CANDIDATES_DIR?.trim() ?? path9.join(process.cwd(), "data", "ml");
     res.setHeader("Cache-Control", "no-store, max-age=0");
     try {
-      const body = await readFile13(path8.join(dir, `candidates-${lane}.json`), "utf8");
+      const body = await readFile14(path9.join(dir, `candidates-${lane}.json`), "utf8");
       const payload2 = JSON.parse(body);
       return void res.json({ ...payload2, stale: false });
     } catch {
@@ -39161,10 +39312,10 @@ function createMlCandidatesHandler(candidatesDir) {
 }
 function createMlLedgerHandler(dataDir) {
   return async (_req, res) => {
-    const dir = dataDir ?? process.env.ML_LEDGER_DIR?.trim() ?? path8.join(process.cwd(), "data", "ml");
+    const dir = dataDir ?? process.env.ML_LEDGER_DIR?.trim() ?? path9.join(process.cwd(), "data", "ml");
     res.setHeader("Cache-Control", "no-store, max-age=0");
     try {
-      const raw = await readFile13(path8.join(dir, "ledger-summary.json"), "utf8");
+      const raw = await readFile14(path9.join(dir, "ledger-summary.json"), "utf8");
       const summary2 = JSON.parse(raw);
       return void res.json({ ...summary2, source: "ledger-summary.json", note: "\uAD00\uCE21 \uAE30\uB85D\uC785\uB2C8\uB2E4. \uC8FC\uBB38 \uC9C0\uC2DC\uAC00 \uC544\uB2D9\uB2C8\uB2E4." });
     } catch {
@@ -39182,10 +39333,10 @@ function createMlLedgerHandler(dataDir) {
 }
 function createMlValidationHandler(fileName, dataDir) {
   return async (_req, res) => {
-    const dir = dataDir ?? process.env.ML_CANDIDATES_DIR?.trim() ?? path8.join(process.cwd(), "data", "ml");
+    const dir = dataDir ?? process.env.ML_CANDIDATES_DIR?.trim() ?? path9.join(process.cwd(), "data", "ml");
     res.setHeader("Cache-Control", "no-store, max-age=0");
     try {
-      const raw = await readFile13(path8.join(dir, fileName), "utf8");
+      const raw = await readFile14(path9.join(dir, fileName), "utf8");
       return void res.json({ ...JSON.parse(raw), stale: false });
     } catch {
       return void res.json({
@@ -39202,24 +39353,24 @@ function createCommitteeLatestHandler(dataDir) {
     res.setHeader("Cache-Control", "no-store, max-age=0");
     const dir = dataDir ?? process.env.SIGNAL_LEARNING_DIR?.trim() ?? "/opt/stock-app/data/ml/signal-shadow";
     try {
-      const file = path8.join(dir, "committee.jsonl");
-      let text24;
+      const file = path9.join(dir, "committee.jsonl");
+      let text25;
       try {
         const handle = await open6(file, "r");
         try {
-          const stat5 = await handle.stat();
-          const length = Math.min(524288, stat5.size);
+          const stat6 = await handle.stat();
+          const length = Math.min(524288, stat6.size);
           const buffer = Buffer.alloc(length);
-          await handle.read(buffer, 0, length, stat5.size - length);
-          text24 = buffer.toString("utf8");
-          if (stat5.size > length) text24 = text24.slice(text24.indexOf("\n") + 1);
+          await handle.read(buffer, 0, length, stat6.size - length);
+          text25 = buffer.toString("utf8");
+          if (stat6.size > length) text25 = text25.slice(text25.indexOf("\n") + 1);
         } finally {
           await handle.close();
         }
       } catch {
-        text24 = await readFile13(file, "utf8");
+        text25 = await readFile14(file, "utf8");
       }
-      const lines = text24.split("\n").filter(Boolean).slice(-40).reverse();
+      const lines = text25.split("\n").filter(Boolean).slice(-40).reverse();
       const entries = [];
       for (const line2 of lines) {
         try {
@@ -39257,7 +39408,29 @@ function createForwardObserverDeskHandler(stateDir) {
     res.json(payload2);
   };
 }
+function createAiResearchDeskHandler(input = {}) {
+  return async (_req, res) => {
+    res.setHeader("Cache-Control", "no-store, max-age=0");
+    res.setHeader("Vary", "Authorization, Cookie");
+    const stateRoot2 = input.stateRoot ?? process.env.RESEARCH_PRODUCTION_STATE_ROOT?.trim() ?? void 0;
+    const mlRegistryPath = input.mlRegistryPath ?? process.env.ML_MODELS_REGISTRY_PATH?.trim() ?? void 0;
+    const payload2 = await readAiResearchDesk({
+      ...stateRoot2 ? { stateRoot: stateRoot2 } : {},
+      ...mlRegistryPath ? { mlRegistryPath } : {}
+    });
+    const anyRecord = payload2.machineLearning.records > 0 || payload2.freeAi.providers.length > 0 || payload2.youtube !== null || payload2.quantResearch.coordinatorStatus !== null || payload2.quantResearch.factoryStatus !== null;
+    if (!anyRecord) {
+      return void res.status(503).json({
+        ok: false,
+        reason: "AI_RESEARCH_DESK_UNAVAILABLE",
+        message: "AI \uC5F0\uAD6C \uAE30\uB85D\uC744 \uBD88\uB7EC\uC624\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4."
+      });
+    }
+    res.json(payload2);
+  };
+}
 router9.get("/forward-observer/desk", createForwardObserverDeskHandler());
+router9.get("/ai-research/desk", createAiResearchDeskHandler());
 router9.get("/committee/latest", createCommitteeLatestHandler());
 router9.get("/overview", createResearchOverviewHandler());
 router9.get("/ml/models", createMlModelsHandler());
@@ -39275,8 +39448,8 @@ router9.get("/ml/paper", createMlValidationHandler("paper-summary.json"));
 var research_overview_default = router9;
 
 // src/routes/research-approval.ts
-import { appendFile as appendFile2, mkdir as mkdir11, readFile as readFile14 } from "node:fs/promises";
-import path9 from "node:path";
+import { appendFile as appendFile2, mkdir as mkdir11, readFile as readFile15 } from "node:fs/promises";
+import path10 from "node:path";
 import { Router as Router14 } from "express";
 var router10 = Router14();
 var CONTRACT = "AI_CROSS_VERIFICATION_V1";
@@ -39287,7 +39460,7 @@ var quotas = /* @__PURE__ */ new Map();
 var GEMINI_MODEL2 = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 var GROQ_MODEL2 = process.env.GROQ_MODEL || "openai/gpt-oss-20b";
 function ledgerPath() {
-  return process.env.RESEARCH_LEDGER_PATH || path9.resolve(process.cwd(), "data/research-cross-verification/ledger.jsonl");
+  return process.env.RESEARCH_LEDGER_PATH || path10.resolve(process.cwd(), "data/research-cross-verification/ledger.jsonl");
 }
 function prompt(claim, evidence3, domain) {
   return [
@@ -39317,7 +39490,7 @@ function parseVerdict(raw) {
     return { verdict: null, reason: null };
   }
 }
-async function callGemini(text24) {
+async function callGemini(text25) {
   const startedAt = Date.now();
   const key3 = process.env.GEMINI_API_KEY;
   const base3 = {
@@ -39336,7 +39509,7 @@ async function callGemini(text24) {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          contents: [{ role: "user", parts: [{ text: text24 }] }],
+          contents: [{ role: "user", parts: [{ text: text25 }] }],
           generationConfig: { temperature: 0, maxOutputTokens: 400, responseMimeType: "application/json" }
         }),
         signal: AbortSignal.timeout(25e3)
@@ -39358,7 +39531,7 @@ async function callGemini(text24) {
     return { ...base3, error: error instanceof Error ? error.message.split(":")[0] : "GEMINI_FAILED", latencyMs: Date.now() - startedAt };
   }
 }
-async function callGroq(text24) {
+async function callGroq(text25) {
   const startedAt = Date.now();
   const key3 = process.env.GROQ_API_KEY;
   const base3 = {
@@ -39380,7 +39553,7 @@ async function callGroq(text24) {
         max_tokens: 700,
         messages: [
           { role: "system", content: "You are a strict quantitative research reviewer. Output JSON only." },
-          { role: "user", content: text24 }
+          { role: "user", content: text25 }
         ]
       }),
       signal: AbortSignal.timeout(25e3)
@@ -39429,8 +39602,8 @@ router10.post("/verify", async (req2, res) => {
       });
     }
     quotas.set(memberId2, now);
-    const text24 = prompt(claim, evidence3, domain);
-    const [gemini2, groq] = await Promise.all([callGemini(text24), callGroq(text24)]);
+    const text25 = prompt(claim, evidence3, domain);
+    const [gemini2, groq] = await Promise.all([callGemini(text25), callGroq(text25)]);
     let decision = "HELD";
     let decisionReason = "PAIR_NOT_BOTH_ADOPT";
     if (gemini2.verdict === "ADOPT" && groq.verdict === "ADOPT") {
@@ -39463,7 +39636,7 @@ router10.post("/verify", async (req2, res) => {
     let ledgerFile = null;
     try {
       const file = ledgerPath();
-      await mkdir11(path9.dirname(file), { recursive: true });
+      await mkdir11(path10.dirname(file), { recursive: true });
       await appendFile2(file, `${JSON.stringify(entry)}
 `, "utf8");
       ledgerAppended = true;
@@ -39481,7 +39654,7 @@ router10.get("/ledger", async (req2, res) => {
   if (!req2.member?.id) return res.status(401).json({ ok: false, error: "LOGIN_REQUIRED" });
   const limit = Math.min(50, Math.max(1, Number.parseInt(String(req2.query.limit ?? "10"), 10) || 10));
   try {
-    const raw = await readFile14(ledgerPath(), "utf8");
+    const raw = await readFile15(ledgerPath(), "utf8");
     const rows6 = raw.split("\n").filter((line2) => line2.trim() !== "").slice(-limit).reverse().map((line2) => {
       try {
         return JSON.parse(line2);
@@ -39508,7 +39681,7 @@ var research_approval_default = router10;
 import { Router as Router15 } from "express";
 
 // src/services/tauric-research-readonly.service.ts
-import { readFile as readFile15 } from "node:fs/promises";
+import { readFile as readFile16 } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { resolve as resolve8 } from "node:path";
 var TAURIC_RESEARCH_READONLY_VERSION = "tauric-research-readonly-v1";
@@ -39538,9 +39711,9 @@ var SECRET_PATTERNS = [
 ];
 function redactTauricText(value2, maxChars) {
   if (typeof value2 !== "string") return null;
-  let text24 = value2;
-  for (const pattern of SECRET_PATTERNS) text24 = text24.replace(pattern, "[redacted]");
-  const trimmed = text24.trim();
+  let text25 = value2;
+  for (const pattern of SECRET_PATTERNS) text25 = text25.replace(pattern, "[redacted]");
+  const trimmed = text25.trim();
   if (!trimmed) return null;
   return trimmed.length > maxChars ? `${trimmed.slice(0, maxChars)}\u2026` : trimmed;
 }
@@ -39612,15 +39785,15 @@ async function readTauricResearch({
   cwd = process.cwd()
 } = {}) {
   const checkedAt = now.toISOString();
-  const path37 = runsPath ?? resolveTauricRunsPath(cwd);
-  if (!path37) return unavailable2("TAURIC_RUNS_NOT_FOUND", checkedAt);
-  let text24;
+  const path38 = runsPath ?? resolveTauricRunsPath(cwd);
+  if (!path38) return unavailable2("TAURIC_RUNS_NOT_FOUND", checkedAt);
+  let text25;
   try {
-    text24 = await readFile15(path37, "utf8");
+    text25 = await readFile16(path38, "utf8");
   } catch {
     return unavailable2("TAURIC_RUNS_UNREADABLE", checkedAt);
   }
-  const lines = text24.split("\n").filter((line2) => line2.trim());
+  const lines = text25.split("\n").filter((line2) => line2.trim());
   const runs = [];
   let skippedLines = 0;
   for (const line2 of lines) {
@@ -39685,8 +39858,8 @@ function mapEngineEventToStep(event2) {
     case "tool.failed":
       return { kind: "tool-failed", label: `\uB3C4\uAD6C ${tool ?? "\uBBF8\uD655\uC778"} \uC2E4\uD328` };
     case "notice": {
-      const text24 = typeof row5.text === "string" ? row5.text.trim() : "";
-      return text24 ? { kind: "notice", label: text24.slice(0, 160) } : null;
+      const text25 = typeof row5.text === "string" ? row5.text.trim() : "";
+      return text25 ? { kind: "notice", label: text25.slice(0, 160) } : null;
     }
     case "compaction.failed":
       return { kind: "notice", label: "\uCEE8\uD14D\uC2A4\uD2B8 \uC815\uB9AC \uC2E4\uD328" };
@@ -39746,9 +39919,9 @@ function createTauricAgentJobs(deps = {}) {
     job.steps.push({ seq: job.steps.length + 1, at: now().toISOString(), kind: step.kind, label: step.label });
   }
   function start({ question, provider = "gemini", userId }) {
-    const text24 = String(question ?? "").trim();
-    if (!text24) throw new TauricAgentJobBusy("TAURIC_QUESTION_REQUIRED");
-    if (text24.length > MAX_QUESTION_CHARS2) throw new TauricAgentJobBusy("TAURIC_QUESTION_TOO_LONG");
+    const text25 = String(question ?? "").trim();
+    if (!text25) throw new TauricAgentJobBusy("TAURIC_QUESTION_REQUIRED");
+    if (text25.length > MAX_QUESTION_CHARS2) throw new TauricAgentJobBusy("TAURIC_QUESTION_TOO_LONG");
     const { global, byUser } = runningCounts();
     if (global >= maxRunningGlobal) throw new TauricAgentJobBusy("TAURIC_RESEARCH_BUSY");
     if ((byUser.get(userId) ?? 0) >= maxRunningPerUser) throw new TauricAgentJobBusy("TAURIC_RESEARCH_ALREADY_RUNNING");
@@ -39757,7 +39930,7 @@ function createTauricAgentJobs(deps = {}) {
       id: randomUUID4(),
       userId,
       state: "RUNNING",
-      question: text24,
+      question: text25,
       provider,
       steps: [],
       answer: null,
@@ -39771,7 +39944,7 @@ function createTauricAgentJobs(deps = {}) {
     };
     jobs2.set(job.id, job);
     pushStep(job, { kind: "queued", label: "\uC9C8\uBB38 \uC811\uC218 \xB7 \uC5D0\uC774\uC804\uD2B8 \uD300 \uAD6C\uC131 \uC911" });
-    const child = spawnFn(process.execPath, [resolve9(root, "tools", "tauric-agent", "run.mjs"), "--stream", "--provider", provider, "--question", text24], {
+    const child = spawnFn(process.execPath, [resolve9(root, "tools", "tauric-agent", "run.mjs"), "--stream", "--provider", provider, "--question", text25], {
       cwd: root,
       env: process.env,
       stdio: ["ignore", "pipe", "pipe"]
@@ -39982,7 +40155,7 @@ var research_tauric_default = router11;
 import { Router as Router18 } from "express";
 
 // src/routes/video-research-source-evidence.ts
-import { readFile as readFile16 } from "node:fs/promises";
+import { readFile as readFile17 } from "node:fs/promises";
 import { resolve as resolve10 } from "node:path";
 import { Router as Router16 } from "express";
 var RUNTIME_VERSION = "video-research-public-provider-runtime-v3";
@@ -40288,9 +40461,9 @@ async function loadVideoResearchRuntimeEvidenceSnapshot(fetchImpl = fetch, candi
     clearTimeout(timer);
   }
   if (!dashboardUnavailable) return null;
-  for (const path37 of candidates) {
+  for (const path38 of candidates) {
     try {
-      const value2 = JSON.parse(await readFile16(path37, "utf8"));
+      const value2 = JSON.parse(await readFile17(path38, "utf8"));
       const evidence3 = sanitizeVideoResearchRuntimeEvidence(value2);
       if (!evidence3) continue;
       if (videoEvidenceFreshness(evidence3, nowMs) !== "FRESH") continue;
@@ -40463,7 +40636,7 @@ function createProviderReadinessHandler({ authorize, readEnvironment = () => pro
 // ../packages/external-research/src/research-workspace-worker-v9.js
 import { constants as constants4 } from "node:fs";
 import { createHash as createHash25, randomBytes as randomBytes4 } from "node:crypto";
-import { lstat as lstat4, mkdir as mkdir12, open as open7, readdir as readdir3, readFile as readFile17, realpath as realpath4, rename as rename7, rm as rm3 } from "node:fs/promises";
+import { lstat as lstat4, mkdir as mkdir12, open as open7, readdir as readdir3, readFile as readFile18, realpath as realpath4, rename as rename7, rm as rm3 } from "node:fs/promises";
 import { isAbsolute as isAbsolute7, join as join7 } from "node:path";
 var fail4 = (code) => {
   throw Object.assign(new Error(code), { code });
@@ -40521,23 +40694,23 @@ function jobValid(job) {
 function stateValid(row5) {
   return object2(row5) && row5.schemaVersion === "research-worker-state-v9" && id2(row5.jobId) && digest4(row5.jobDigest) && ["QUEUED", "RUNNING", "SUCCEEDED", "FAILED", "BLOCKED_UNCERTAIN"].includes(row5.status) && integer(row5.attempts, 0, 5) && integer(row5.maxAttempts, 1, 5) && taskValid(row5.task) && iso3(row5.createdAt) && iso3(row5.notBefore) && iso3(row5.updatedAt);
 }
-async function exists(path37) {
+async function exists(path38) {
   try {
-    await lstat4(path37);
+    await lstat4(path38);
     return true;
   } catch (e) {
     if (e?.code === "ENOENT") return false;
     throw e;
   }
 }
-async function secureDir(path37, { create = false } = {}) {
-  if (create) await mkdir12(path37, { recursive: true, mode: 448 });
-  const st = await lstat4(path37);
+async function secureDir(path38, { create = false } = {}) {
+  if (create) await mkdir12(path38, { recursive: true, mode: 448 });
+  const st = await lstat4(path38);
   if (!st.isDirectory() || st.isSymbolicLink() || typeof process.getuid === "function" && st.uid !== process.getuid() || st.mode & 63) fail4("WORKER_STORE_UNSAFE");
-  return await realpath4(path37);
+  return await realpath4(path38);
 }
-async function readJson5(path37, max = 256 * 1024) {
-  const h = await open7(path37, constants4.O_RDONLY | constants4.O_NOFOLLOW | constants4.O_NONBLOCK);
+async function readJson6(path38, max = 256 * 1024) {
+  const h = await open7(path38, constants4.O_RDONLY | constants4.O_NOFOLLOW | constants4.O_NONBLOCK);
   try {
     const st = await h.stat();
     if (!st.isFile() || st.nlink !== 1 || st.size > max || typeof process.getuid === "function" && st.uid !== process.getuid() || st.mode & 63) fail4("WORKER_FILE_UNSAFE");
@@ -40558,8 +40731,8 @@ async function readJson5(path37, max = 256 * 1024) {
     await h.close();
   }
 }
-async function writeAtomic(path37, value2) {
-  const dir = path37.slice(0, path37.lastIndexOf("/")), name = path37.slice(path37.lastIndexOf("/") + 1);
+async function writeAtomic(path38, value2) {
+  const dir = path38.slice(0, path38.lastIndexOf("/")), name = path38.slice(path38.lastIndexOf("/") + 1);
   const tmp = join7(dir, `.${name}.${process.pid}.${randomBytes4(8).toString("hex")}.tmp`);
   const h = await open7(tmp, constants4.O_CREAT | constants4.O_EXCL | constants4.O_WRONLY | constants4.O_NOFOLLOW, 384);
   try {
@@ -40568,10 +40741,10 @@ async function writeAtomic(path37, value2) {
   } finally {
     await h.close();
   }
-  await rename7(tmp, path37);
+  await rename7(tmp, path38);
 }
-async function writeExclusive(path37, value2) {
-  const h = await open7(path37, constants4.O_CREAT | constants4.O_EXCL | constants4.O_WRONLY | constants4.O_NOFOLLOW, 384);
+async function writeExclusive(path38, value2) {
+  const h = await open7(path38, constants4.O_CREAT | constants4.O_EXCL | constants4.O_WRONLY | constants4.O_NOFOLLOW, 384);
   try {
     await h.writeFile(JSON.stringify(value2) + "\n");
     await h.sync();
@@ -40606,9 +40779,9 @@ function queuedState(job) {
     lastError: null
   };
 }
-function leaseView(row5, workerId, leaseId, path37) {
+function leaseView(row5, workerId, leaseId, path38) {
   const lease = Object.freeze({ jobId: row5.jobId, jobDigest: row5.jobDigest, workerId, leaseId, taskKind: row5.task.kind });
-  claims.set(lease, { path: path37 });
+  claims.set(lease, { path: path38 });
   return lease;
 }
 function claimData(lease) {
@@ -40621,7 +40794,7 @@ function createResearchWorkerQueue(root, { clock = () => (/* @__PURE__ */ new Da
   const d = dirs(root);
   async function initialize() {
     await secureDir(root, { create: true });
-    for (const path37 of Object.values(d)) await secureDir(path37, { create: true });
+    for (const path38 of Object.values(d)) await secureDir(path38, { create: true });
     return { schemaVersion: "research-worker-init-v9", rootReady: true, automaticActivation: false };
   }
   async function enqueue(job) {
@@ -40629,7 +40802,7 @@ function createResearchWorkerQueue(root, { clock = () => (/* @__PURE__ */ new Da
     await initialize();
     const state2 = queuedState(job), indexPath = join7(d.index, `${job.jobId}.json`);
     if (await exists(indexPath)) {
-      const old = await readJson5(indexPath);
+      const old = await readJson6(indexPath);
       if (old.jobDigest !== state2.jobDigest) fail4("WORKER_JOB_ID_CONFLICT");
       return { status: "EXISTS", jobId: job.jobId, jobDigest: state2.jobDigest };
     }
@@ -40653,7 +40826,7 @@ function createResearchWorkerQueue(root, { clock = () => (/* @__PURE__ */ new Da
       }
       let row5;
       try {
-        row5 = await readJson5(target);
+        row5 = await readJson6(target);
       } catch (e) {
         await rename7(target, join7(d.failed, `${jobId}.json`)).catch(() => {
         });
@@ -40673,7 +40846,7 @@ function createResearchWorkerQueue(root, { clock = () => (/* @__PURE__ */ new Da
     return null;
   }
   async function heartbeat(lease) {
-    const { path: path37 } = claimData(lease), row5 = await readJson5(path37);
+    const { path: path38 } = claimData(lease), row5 = await readJson6(path38);
     if (row5.status !== "RUNNING" || row5.leaseId !== lease.leaseId || row5.workerId !== lease.workerId) fail4("WORKER_LEASE_LOST");
     const now = clock(), expiresAt = new Date(Date.parse(now) + leaseMs).toISOString();
     if (!iso3(now)) fail4("WORKER_CLOCK_INVALID");
@@ -40681,13 +40854,13 @@ function createResearchWorkerQueue(root, { clock = () => (/* @__PURE__ */ new Da
     return expiresAt;
   }
   async function reserveExternal(lease, reservationDigest) {
-    const { path: path37 } = claimData(lease);
+    const { path: path38 } = claimData(lease);
     if (!digest4(reservationDigest)) fail4("WORKER_RESERVATION_INVALID");
-    const row5 = await readJson5(path37);
+    const row5 = await readJson6(path38);
     if (row5.status !== "RUNNING" || row5.leaseId !== lease.leaseId) fail4("WORKER_LEASE_LOST");
     const target = join7(d.reservations, `${lease.jobId}.${lease.leaseId}.json`);
     if (await exists(target)) {
-      const old = await readJson5(target);
+      const old = await readJson6(target);
       if (old.reservationDigest !== reservationDigest) fail4("WORKER_RESERVATION_CONFLICT");
       return old;
     }
@@ -40699,14 +40872,14 @@ function createResearchWorkerQueue(root, { clock = () => (/* @__PURE__ */ new Da
     return await exists(join7(d.reservations, `${lease.jobId}.${lease.leaseId}.json`));
   }
   async function transition(lease, status3, extra, dir) {
-    const { path: path37 } = claimData(lease), row5 = await readJson5(path37);
+    const { path: path38 } = claimData(lease), row5 = await readJson6(path38);
     if (row5.status !== "RUNNING" || row5.leaseId !== lease.leaseId || row5.workerId !== lease.workerId) fail4("WORKER_LEASE_LOST");
     const next = { ...row5, ...extra, status: status3, updatedAt: clock() };
     delete next.workerId;
     delete next.leaseId;
     delete next.leaseExpiresAt;
-    await writeAtomic(path37, next);
-    await rename7(path37, join7(dir, `${lease.jobId}.json`));
+    await writeAtomic(path38, next);
+    await rename7(path38, join7(dir, `${lease.jobId}.json`));
     await rm3(join7(d.heartbeats, `${lease.jobId}.${lease.leaseId}.json`), { force: true });
     claims.delete(lease);
     return clone(next);
@@ -40717,7 +40890,7 @@ function createResearchWorkerQueue(root, { clock = () => (/* @__PURE__ */ new Da
   }
   async function failJob(lease, { code, retryable = false }) {
     if (!safeCode(code) || typeof retryable !== "boolean") fail4("WORKER_FAILURE_INVALID");
-    const { path: path37 } = claimData(lease), row5 = await readJson5(path37);
+    const { path: path38 } = claimData(lease), row5 = await readJson6(path38);
     if (row5.status !== "RUNNING" || row5.leaseId !== lease.leaseId) fail4("WORKER_LEASE_LOST");
     if (await hasReservation(lease)) return transition(lease, "BLOCKED_UNCERTAIN", { lastError: code, blockedAt: clock() }, d.blocked);
     if (retryable && row5.attempts < row5.maxAttempts) {
@@ -40725,8 +40898,8 @@ function createResearchWorkerQueue(root, { clock = () => (/* @__PURE__ */ new Da
       delete next.workerId;
       delete next.leaseId;
       delete next.leaseExpiresAt;
-      await writeAtomic(path37, next);
-      await rename7(path37, join7(d.queued, `${lease.jobId}.json`));
+      await writeAtomic(path38, next);
+      await rename7(path38, join7(d.queued, `${lease.jobId}.json`));
       await rm3(join7(d.heartbeats, `${lease.jobId}.${lease.leaseId}.json`), { force: true });
       claims.delete(lease);
       return clone(next);
@@ -40739,30 +40912,30 @@ function createResearchWorkerQueue(root, { clock = () => (/* @__PURE__ */ new Da
     if (!iso3(now)) fail4("WORKER_CLOCK_INVALID");
     let recovered = 0, blocked10 = 0, failed = 0;
     for (const name of await listJson(d.running)) {
-      const path37 = join7(d.running, name), row5 = await readJson5(path37), jobId = name.split(".")[0];
+      const path38 = join7(d.running, name), row5 = await readJson6(path38), jobId = name.split(".")[0];
       if (!stateValid(row5) || row5.jobId !== jobId) fail4("WORKER_QUEUE_STATE_INVALID");
       if (row5.status === "QUEUED") {
-        await rename7(path37, join7(d.queued, `${jobId}.json`));
+        await rename7(path38, join7(d.queued, `${jobId}.json`));
         recovered++;
         continue;
       }
       if (row5.status === "SUCCEEDED") {
-        await rename7(path37, join7(d.done, `${jobId}.json`));
+        await rename7(path38, join7(d.done, `${jobId}.json`));
         continue;
       }
       if (row5.status === "FAILED") {
-        await rename7(path37, join7(d.failed, `${jobId}.json`));
+        await rename7(path38, join7(d.failed, `${jobId}.json`));
         continue;
       }
       if (row5.status === "BLOCKED_UNCERTAIN") {
-        await rename7(path37, join7(d.blocked, `${jobId}.json`));
+        await rename7(path38, join7(d.blocked, `${jobId}.json`));
         blocked10++;
         continue;
       }
       const hbPath = join7(d.heartbeats, `${jobId}.${row5.leaseId}.json`);
       let expires = row5.leaseExpiresAt;
       if (await exists(hbPath)) {
-        const hb = await readJson5(hbPath);
+        const hb = await readJson6(hbPath);
         if (hb.leaseId === row5.leaseId && iso3(hb.leaseExpiresAt)) expires = hb.leaseExpiresAt;
       }
       if (iso3(expires) && expires > now) continue;
@@ -40772,24 +40945,24 @@ function createResearchWorkerQueue(root, { clock = () => (/* @__PURE__ */ new Da
         delete next.workerId;
         delete next.leaseId;
         delete next.leaseExpiresAt;
-        await writeAtomic(path37, next);
-        await rename7(path37, join7(d.blocked, `${jobId}.json`));
+        await writeAtomic(path38, next);
+        await rename7(path38, join7(d.blocked, `${jobId}.json`));
         blocked10++;
       } else if (row5.attempts < row5.maxAttempts) {
         const next = { ...row5, status: "QUEUED", updatedAt: now, notBefore: now, lastError: "LEASE_EXPIRED_RECOVERED" };
         delete next.workerId;
         delete next.leaseId;
         delete next.leaseExpiresAt;
-        await writeAtomic(path37, next);
-        await rename7(path37, join7(d.queued, `${jobId}.json`));
+        await writeAtomic(path38, next);
+        await rename7(path38, join7(d.queued, `${jobId}.json`));
         recovered++;
       } else {
         const next = { ...row5, status: "FAILED", updatedAt: now, failedAt: now, lastError: "LEASE_EXPIRED_MAX_ATTEMPTS" };
         delete next.workerId;
         delete next.leaseId;
         delete next.leaseExpiresAt;
-        await writeAtomic(path37, next);
-        await rename7(path37, join7(d.failed, `${jobId}.json`));
+        await writeAtomic(path38, next);
+        await rename7(path38, join7(d.failed, `${jobId}.json`));
         failed++;
       }
       await rm3(hbPath, { force: true });
@@ -40811,13 +40984,13 @@ function createResearchWorkerQueue(root, { clock = () => (/* @__PURE__ */ new Da
     } catch {
       return { schemaVersion: "research-worker-status-v9", available: false, reason: "WORKER_STORE_UNAVAILABLE" };
     }
-    const count4 = async (key3) => (await listJson(d[key3])).length;
-    const counts = { queued: await count4("queued"), running: await count4("running"), succeeded: await count4("done"), failed: await count4("failed"), blocked: await count4("blocked") };
+    const count5 = async (key3) => (await listJson(d[key3])).length;
+    const counts = { queued: await count5("queued"), running: await count5("running"), succeeded: await count5("done"), failed: await count5("failed"), blocked: await count5("blocked") };
     const now = clock(), pulsePath = join7(root, "worker-heartbeat.json");
     let workerState = "NOT_RUNNING", lastHeartbeatAt = null, currentTaskKind = null;
     if (await exists(pulsePath)) {
       try {
-        const p = await readJson5(pulsePath);
+        const p = await readJson6(pulsePath);
         if (p.schemaVersion === "research-worker-heartbeat-v9" && iso3(p.heartbeatAt) && iso3(p.validUntil)) {
           lastHeartbeatAt = p.heartbeatAt;
           currentTaskKind = kinds.has(p.taskKind) ? p.taskKind : null;
@@ -40899,10 +41072,10 @@ async function readResearchOrchestratorStatusV10(root) {
   }
   if (!st.isDirectory() || st.isSymbolicLink() || typeof process.getuid === "function" && st.uid !== process.getuid() || st.mode & 63)
     return { schemaVersion: "research-orchestrator-status-v10", available: false, reason: "ORCHESTRATOR_STATUS_UNAVAILABLE" };
-  const path37 = join8(await realpath5(root), "orchestrator-status-v10.json");
+  const path38 = join8(await realpath5(root), "orchestrator-status-v10.json");
   let h;
   try {
-    h = await open8(path37, constants5.O_RDONLY | constants5.O_NOFOLLOW | constants5.O_NONBLOCK);
+    h = await open8(path38, constants5.O_RDONLY | constants5.O_NOFOLLOW | constants5.O_NONBLOCK);
   } catch (e) {
     if (e?.code === "ENOENT") return { schemaVersion: "research-orchestrator-status-v10", available: false, reason: "ORCHESTRATOR_STATUS_NOT_WRITTEN" };
     throw e;
@@ -41035,17 +41208,17 @@ var AUTH = Object.freeze({
   profitabilityProven: false,
   executionAuthority: "NONE"
 });
-async function privateDir(path37, uid, code) {
-  const st = await lstat6(path37);
-  if (!st.isDirectory() || st.isSymbolicLink() || st.uid !== uid || st.mode & 63 || await realpath6(path37) !== path37) fail7(code);
+async function privateDir(path38, uid, code) {
+  const st = await lstat6(path38);
+  if (!st.isDirectory() || st.isSymbolicLink() || st.uid !== uid || st.mode & 63 || await realpath6(path38) !== path38) fail7(code);
   return st;
 }
-async function readJson6(dir, name, limit, uid) {
+async function readJson7(dir, name, limit, uid) {
   if (typeof name !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,159}$/.test(name) || name.includes("..")) fail7("ONE_SHOT_REVIEW_BASENAME_INVALID");
-  const path37 = join9(dir, name);
+  const path38 = join9(dir, name);
   let h;
   try {
-    h = await open9(path37, constants6.O_RDONLY | constants6.O_NOFOLLOW | constants6.O_NONBLOCK);
+    h = await open9(path38, constants6.O_RDONLY | constants6.O_NOFOLLOW | constants6.O_NONBLOCK);
   } catch (e) {
     if (e?.code === "ENOENT") return null;
     throw e;
@@ -41125,7 +41298,7 @@ async function readResearchOneShotReviewV15(root, { checkedAt = (/* @__PURE__ */
     if (e?.code === "ENOENT") return unavailable4("ONE_SHOT_ROOT_NOT_CONFIGURED");
     throw e;
   }
-  const manifest = await readJson6(root, "manifest.json", 128 * 1024, rootStat.uid);
+  const manifest = await readJson7(root, "manifest.json", 128 * 1024, rootStat.uid);
   if (manifest === null) return unavailable4("ONE_SHOT_MANIFEST_NOT_AVAILABLE");
   if (!manifestValid(manifest)) fail7("ONE_SHOT_REVIEW_MANIFEST_INVALID");
   const runDir = join9(root, "one-shot-" + manifest.manifestDigest);
@@ -41135,8 +41308,8 @@ async function readResearchOneShotReviewV15(root, { checkedAt = (/* @__PURE__ */
     if (e?.code === "ENOENT") return unavailable4("ONE_SHOT_NOT_EXECUTED");
     throw e;
   }
-  const state2 = await readJson6(runDir, "state-review-required.json", 128 * 1024, rootStat.uid);
-  const gemini2 = await readJson6(runDir, "gemini-receipt.json", 256 * 1024, rootStat.uid);
+  const state2 = await readJson7(runDir, "state-review-required.json", 128 * 1024, rootStat.uid);
+  const gemini2 = await readJson7(runDir, "gemini-receipt.json", 256 * 1024, rootStat.uid);
   if (state2 === null || gemini2 === null) return unavailable4("ONE_SHOT_REVIEW_NOT_READY");
   if (!stateValid2(state2, manifest) || !geminiValid(gemini2, manifest)) fail7("ONE_SHOT_REVIEW_STATE_INVALID");
   if (state2.reason === "GEMINI_INSUFFICIENT_EVIDENCE") {
@@ -41162,8 +41335,8 @@ async function readResearchOneShotReviewV15(root, { checkedAt = (/* @__PURE__ */
   }
   if (state2.reason !== "HUMAN_RULE_DIGEST_REVIEW_REQUIRED" || gemini2.status !== "RESPONSE_RECEIVED_REVIEW_REQUIRED")
     fail7("ONE_SHOT_REVIEW_STATE_INVALID");
-  const groq = await readJson6(runDir, "groq-review.json", 256 * 1024, rootStat.uid);
-  const pkg = await readJson6(runDir, "review-package.json", 256 * 1024, rootStat.uid);
+  const groq = await readJson7(runDir, "groq-review.json", 256 * 1024, rootStat.uid);
+  const pkg = await readJson7(runDir, "review-package.json", 256 * 1024, rootStat.uid);
   if (groq === null || pkg === null) return unavailable4("ONE_SHOT_REVIEW_PACKAGE_NOT_AVAILABLE");
   if (!groqValid(groq, gemini2) || !packageValid(pkg, manifest, gemini2, groq) || state2.packageDigest !== pkg.packageDigest || state2.reviewedRuleDigestCandidate !== pkg.reviewedRuleDigestCandidate)
     fail7("ONE_SHOT_REVIEW_PACKAGE_INVALID");
@@ -41226,11 +41399,11 @@ var fail8 = (code) => {
 var check = (condition2, code) => {
   if (!condition2) fail8(code);
 };
-var text5 = (v, max = 240) => typeof v === "string" && v.trim().length > 0 && v.length <= max;
+var text6 = (v, max = 240) => typeof v === "string" && v.trim().length > 0 && v.length <= max;
 var digest6 = (v) => typeof v === "string" && /^[a-f0-9]{64}$/.test(v);
 var sha5 = (v) => typeof v === "string" && /^[a-f0-9]{40}$/.test(v);
 var id3 = (v) => typeof v === "string" && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$/.test(v);
-var finite13 = (v) => typeof v === "number" && Number.isFinite(v);
+var finite14 = (v) => typeof v === "number" && Number.isFinite(v);
 var iso6 = (v) => typeof v === "string" && Number.isFinite(Date.parse(v)) && new Date(v).toISOString() === v;
 var integer3 = (v, max = 1e7) => Number.isSafeInteger(v) && v >= 0 && v <= max;
 var safeKeys = /* @__PURE__ */ new Set(["executionAuthority", "paidFallback", "providerInvoked"]);
@@ -41248,7 +41421,7 @@ function inert(value2, depth = 0) {
     check(safeKeys.has(k) || !/(?:secret|password|apikey|api_key|accesstoken|refreshtoken)/i.test(k), "SENSITIVE_INPUT");
     inert(v, depth + 1);
   }
-  else check(value2 === null || ["string", "boolean"].includes(typeof value2) || finite13(value2), "NON_JSON_VALUE");
+  else check(value2 === null || ["string", "boolean"].includes(typeof value2) || finite14(value2), "NON_JSON_VALUE");
 }
 function canonical7(v) {
   if (Array.isArray(v)) return v.map(canonical7);
@@ -41262,12 +41435,12 @@ function authority(value2) {
   check(object6(value2) && value2.executionAuthority === "NONE" && value2.economicEvidenceCredit === 0 && value2.profitabilityCredit === 0, "SOURCE_AUTHORITY_INVALID");
 }
 function safeSource(r, observedAt2) {
-  check(object6(r) && text5(r.videoId, 120) && text5(r.title, 500), "SOURCE_INVALID");
+  check(object6(r) && text6(r.videoId, 120) && text6(r.title, 500), "SOURCE_INVALID");
   check(r.canonicalUrl === `https://www.youtube.com/watch?v=${encodeURIComponent(r.videoId)}`, "SOURCE_URL_INVALID");
   authority(r);
   check(r.contentAuthority === "UNTRUSTED_EXTERNAL_DATA", "SOURCE_TRUST_INVALID");
   for (const key3 of ["publishedAt", "discoveredAt"]) check(r[key3] === null || iso6(r[key3]) && r[key3] <= observedAt2, "SOURCE_TIMESTAMP_INVALID");
-  check(r.durationSec === null || finite13(r.durationSec) && r.durationSec >= 0, "SOURCE_DURATION_INVALID");
+  check(r.durationSec === null || finite14(r.durationSec) && r.durationSec >= 0, "SOURCE_DURATION_INVALID");
   check(typeof r.transcriptStatus === "string", "TRANSCRIPT_STATUS_MISSING");
   return {
     sourceId: `youtube:${r.videoId}`,
@@ -41306,7 +41479,7 @@ function snapshotSources(evidence3, { now, expectedSourceHeadSha, maxAgeMs }) {
 function proof(proof2, source, now) {
   check(object6(proof2) && ACCESS.includes(proof2.accessLevel), "CONTENT_PROOF_REQUIRED");
   check(proof2.sourceId === source.sourceId && digest6(proof2.inputDigest) && digest6(proof2.outputDigest), "CONTENT_IDENTITY_MISMATCH");
-  check(text5(proof2.provider) && text5(proof2.model) && id3(proof2.receiptId), "CONTENT_RECEIPT_REQUIRED");
+  check(text6(proof2.provider) && text6(proof2.model) && id3(proof2.receiptId), "CONTENT_RECEIPT_REQUIRED");
   check(proof2.authorized === true && proof2.paidFallback === false && iso6(proof2.completedAt) && proof2.completedAt <= now, "CONTENT_ACCESS_INVALID");
   check(source.publishedAt === null || source.publishedAt <= proof2.completedAt, "CONTENT_BEFORE_PUBLICATION");
   return {
@@ -41325,18 +41498,18 @@ function rules(value2, segments, source, content) {
   for (const s of segments) {
     check(object6(s) && id3(s.id) && s.sourceId === source.sourceId && s.contentDigest === content.outputDigest, "SEGMENT_IDENTITY_INVALID");
     check(!segmentMap.has(s.id), "DUPLICATE_SEGMENT");
-    check(finite13(s.startSec) && finite13(s.endSec) && s.startSec >= 0 && s.endSec > s.startSec && source.durationSec !== null && s.endSec <= source.durationSec, "SEGMENT_RANGE_INVALID");
-    check(text5(s.excerpt, 600), "SEGMENT_EXCERPT_REQUIRED");
+    check(finite14(s.startSec) && finite14(s.endSec) && s.startSec >= 0 && s.endSec > s.startSec && source.durationSec !== null && s.endSec <= source.durationSec, "SEGMENT_RANGE_INVALID");
+    check(text6(s.excerpt, 600), "SEGMENT_EXCERPT_REQUIRED");
     segmentMap.set(s.id, s);
   }
   const ids2 = /* @__PURE__ */ new Set();
   return value2.map((r) => {
-    check(object6(r) && id3(r.id) && !ids2.has(r.id) && REQUIRED_RULES2.includes(r.kind) && text5(r.text, 1e3), "RULE_INVALID");
+    check(object6(r) && id3(r.id) && !ids2.has(r.id) && REQUIRED_RULES2.includes(r.kind) && text6(r.text, 1e3), "RULE_INVALID");
     ids2.add(r.id);
     check(["SOURCE_RULE", "AI_ASSUMPTION"].includes(r.origin), "RULE_ORIGIN_INVALID");
     check(Array.isArray(r.segmentIds) && r.segmentIds.length <= 20 && r.segmentIds.every((x) => segmentMap.has(x)), "RULE_SUPPORT_INVALID");
     check(r.origin !== "SOURCE_RULE" || r.segmentIds.length > 0, "RULE_SUPPORT_MISSING");
-    check(r.origin !== "AI_ASSUMPTION" || text5(r.rationale, 500), "ASSUMPTION_RATIONALE_REQUIRED");
+    check(r.origin !== "AI_ASSUMPTION" || text6(r.rationale, 500), "ASSUMPTION_RATIONALE_REQUIRED");
     return {
       id: r.id,
       kind: r.kind,
@@ -41373,7 +41546,7 @@ function runView(run, entry, now) {
   check(iso6(run.startAt) && iso6(run.endAt) && iso6(run.completedAt) && run.startAt < run.endAt && run.endAt <= run.completedAt && run.completedAt <= now, "RUN_TIME_INVALID");
   check(run.completedAt >= entry.contentProof.completedAt && PHASES.includes(run.validationClass), "RUN_PHASE_INVALID");
   check(run.executionAuthority === "NONE" && run.actualOrders === 0 && run.canonicalSampleDelta === 0, "RUN_AUTHORITY_INVALID");
-  check(integer3(run.tradeCount) && finite13(run.netReturn) && run.netReturn >= -1 && finite13(run.maxDrawdown) && run.maxDrawdown >= 0 && run.maxDrawdown <= 1 && run.costsIncluded === true, "RUN_METRICS_INVALID");
+  check(integer3(run.tradeCount) && finite14(run.netReturn) && run.netReturn >= -1 && finite14(run.maxDrawdown) && run.maxDrawdown >= 0 && run.maxDrawdown <= 1 && run.costsIncluded === true, "RUN_METRICS_INVALID");
   check(run.tradeCount > 0 || run.netReturn === 0 && run.maxDrawdown === 0, "EMPTY_RUN_METRICS_INVALID");
   check(digest6(run.summaryDigest) && run.summaryDigest === backtestProjectionDigest(run), "RUN_SUMMARY_DIGEST_MISMATCH");
   return {
@@ -41570,8 +41743,8 @@ function createResearchWorkspaceStore(root) {
     const dir = await lstat7(root);
     if (!dir.isDirectory() || dir.isSymbolicLink() || dir.mode & 18) fail9("UNSAFE_STORE_DIRECTORY");
     const resolved = await realpath7(root);
-    const path37 = join10(resolved, name);
-    const handle = await open10(path37, constants7.O_RDONLY | constants7.O_NOFOLLOW | constants7.O_NONBLOCK);
+    const path38 = join10(resolved, name);
+    const handle = await open10(path38, constants7.O_RDONLY | constants7.O_NOFOLLOW | constants7.O_NONBLOCK);
     try {
       const before = await handle.stat();
       if (!before.isFile() || before.size > limit || before.mode & 18) fail9("UNSAFE_STORE_FILE");
@@ -41677,8 +41850,8 @@ function resolveSelectedResearchWindowV1(input = null) {
   const startMs = parseDay(value2.startDate), endMs = parseDay(value2.endDate);
   if (startMs == null || endMs == null || endMs < startMs)
     throw new TypeError("RESEARCH_WINDOW_DATES_INVALID");
-  const count4 = (endMs - startMs) / UTC_DAY_MS_V1 + 1;
-  if (!Number.isSafeInteger(count4) || count4 < 1 || count4 > RESEARCH_WINDOW_MAX_UTC_DAYS_V1)
+  const count5 = (endMs - startMs) / UTC_DAY_MS_V1 + 1;
+  if (!Number.isSafeInteger(count5) || count5 < 1 || count5 > RESEARCH_WINDOW_MAX_UTC_DAYS_V1)
     throw new RangeError("RESEARCH_WINDOW_EXCEEDS_BOUNDED_DAY_LIMIT");
   return Object.freeze({
     startDate: value2.startDate,
@@ -41686,7 +41859,7 @@ function resolveSelectedResearchWindowV1(input = null) {
     startMs,
     endInclusiveMs: endMs,
     endExclusiveMs: endMs + UTC_DAY_MS_V1,
-    requestedUtcDayCount: count4,
+    requestedUtcDayCount: count5,
     selectedByUser: explicit,
     selectionMode: explicit ? "USER_SELECTED" : "LEGACY_THREE_YEAR_EXAMPLE"
   });
@@ -42037,8 +42210,8 @@ var unavailable5 = (market, reason) => Object.freeze({
   autoTrading: false,
   realOrders: false
 });
-async function noSymlinkAncestors(path37) {
-  let at = path37;
+async function noSymlinkAncestors(path38) {
+  let at = path38;
   while (true) {
     try {
       const st = await lstat8(at);
@@ -42052,15 +42225,15 @@ async function noSymlinkAncestors(path37) {
     at = parent;
   }
 }
-async function privateDir2(path37, create = false) {
-  const st = await lstat8(path37);
+async function privateDir2(path38, create = false) {
+  const st = await lstat8(path38);
   if (!st.isDirectory() || st.isSymbolicLink() || (st.mode & 63) !== 0)
     fail11("PIT_MINUTE_COVERAGE_PRIVATE_DIRECTORY_REQUIRED");
 }
-async function readOnlyPrivateJson(path37, maxBytes, optional = false) {
+async function readOnlyPrivateJson(path38, maxBytes, optional = false) {
   let h;
   try {
-    h = await open11(path37, constants8.O_RDONLY | constants8.O_NOFOLLOW);
+    h = await open11(path38, constants8.O_RDONLY | constants8.O_NOFOLLOW);
   } catch (e) {
     if (optional && e?.code === "ENOENT") return null;
     throw e;
@@ -42425,10 +42598,10 @@ async function fetchNonEmptyPublicCandleRows(fetchRows, waitBeforeRetry = () => 
 
 // src/lib/upbit-candle-time.ts
 function withExplicitOffset(value2, offset) {
-  const text24 = String(value2 ?? "").trim();
-  if (!text24) return null;
-  if (/(?:Z|[+-]\d{2}:?\d{2})$/iu.test(text24)) return text24;
-  return `${text24}${offset}`;
+  const text25 = String(value2 ?? "").trim();
+  if (!text25) return null;
+  if (/(?:Z|[+-]\d{2}:?\d{2})$/iu.test(text25)) return text25;
+  return `${text25}${offset}`;
 }
 function absoluteUpbitCandleTime(row5) {
   return withExplicitOffset(row5.candle_date_time_utc, "Z") ?? withExplicitOffset(row5.candle_date_time_kst, "+09:00");
@@ -42437,8 +42610,8 @@ function absoluteUpbitCandleTime(row5) {
 // src/routes/crypto-auto.ts
 import { Router as Router20 } from "express";
 import { createHash as createHash33, createHmac, randomBytes as randomBytes5, randomUUID as randomUUID5, timingSafeEqual as timingSafeEqual2 } from "node:crypto";
-import { mkdir as mkdir13, readFile as readFile18, writeFile as writeFile6 } from "node:fs/promises";
-import path10 from "node:path";
+import { mkdir as mkdir13, readFile as readFile19, writeFile as writeFile6 } from "node:fs/promises";
+import path11 from "node:path";
 var router14 = Router20();
 var BITGET_BASE3 = "https://api.bitget.com";
 var PRODUCT_TYPE2 = "USDT-FUTURES";
@@ -42451,16 +42624,16 @@ var journalEntries = [];
 var journalWriteQueue = Promise.resolve();
 function storageDirectory() {
   const cwd = process.cwd();
-  return path10.basename(cwd) === "api-server" ? path10.join(cwd, "data") : path10.join(cwd, "api-server", "data");
+  return path11.basename(cwd) === "api-server" ? path11.join(cwd, "data") : path11.join(cwd, "api-server", "data");
 }
 function journalFile() {
-  return path10.join(storageDirectory(), "crypto-auto-journal.json");
+  return path11.join(storageDirectory(), "crypto-auto-journal.json");
 }
 async function ensureJournalLoaded() {
   if (journalLoaded) return;
   journalLoaded = true;
   try {
-    const raw = await readFile18(journalFile(), "utf8");
+    const raw = await readFile19(journalFile(), "utf8");
     const parsed = JSON.parse(raw);
     journalEntries = Array.isArray(parsed.entries) ? parsed.entries.slice(0, JOURNAL_LIMIT) : [];
   } catch {
@@ -42602,14 +42775,14 @@ async function requestJson(url, init = {}) {
   const timeout = setTimeout(() => controller.abort(), 15e3);
   try {
     const response = await fetch(url, { ...init, signal: controller.signal });
-    const text24 = await response.text();
+    const text25 = await response.text();
     let payload2 = {};
     try {
-      payload2 = text24 ? JSON.parse(text24) : {};
+      payload2 = text25 ? JSON.parse(text25) : {};
     } catch {
-      payload2 = { raw: text24.slice(0, 300) };
+      payload2 = { raw: text25.slice(0, 300) };
     }
-    if (!response.ok) throw new Error(`HTTP_${response.status}:${text24.slice(0, 240)}`);
+    if (!response.ok) throw new Error(`HTTP_${response.status}:${text25.slice(0, 240)}`);
     return payload2;
   } finally {
     clearTimeout(timeout);
@@ -42678,9 +42851,9 @@ async function contractConfig(symbol2) {
   };
 }
 function decimalPlaces2(value2) {
-  const text24 = String(value2);
-  if (text24.includes("e-")) return Number(text24.split("e-")[1] ?? 0);
-  return text24.includes(".") ? text24.split(".")[1]?.length ?? 0 : 0;
+  const text25 = String(value2);
+  if (text25.includes("e-")) return Number(text25.split("e-")[1] ?? 0);
+  return text25.includes(".") ? text25.split(".")[1]?.length ?? 0 : 0;
 }
 function floorToStep(value2, step, maxDecimals) {
   if (!(step > 0)) return Number(value2.toFixed(maxDecimals));
@@ -43242,9 +43415,9 @@ function xmlTag2(block2, tag) {
   return decodeXml3(match[1]).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 }
 function cleanSummary(raw, title2, source) {
-  const text24 = decodeXml3(String(raw ?? "")).replace(/&nbsp;/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-  if (!text24) return null;
-  let rest = text24;
+  const text25 = decodeXml3(String(raw ?? "")).replace(/&nbsp;/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  if (!text25) return null;
+  let rest = text25;
   for (const part of [title2, source]) {
     if (part && rest.includes(part)) rest = rest.split(part).join(" ");
   }
@@ -43253,15 +43426,15 @@ function cleanSummary(raw, title2, source) {
   if (rest.toLowerCase() === title2.trim().toLowerCase()) return null;
   return rest.slice(0, 400);
 }
-function textMatchesToken(text24, token3) {
-  const lower = text24.toLowerCase();
+function textMatchesToken(text25, token3) {
+  const lower = text25.toLowerCase();
   const aliases = COIN_ALIASES[token3] ?? [];
   if (aliases.some((alias) => lower.includes(alias.toLowerCase()))) return true;
   if (/^[A-Z0-9]{2,12}$/.test(token3)) {
     const boundary = new RegExp(`(^|[^A-Za-z0-9])${token3}([^A-Za-z0-9]|$)`);
-    return boundary.test(text24);
+    return boundary.test(text25);
   }
-  return text24.toUpperCase().includes(token3);
+  return text25.toUpperCase().includes(token3);
 }
 function withinWindow(iso10, fromMs, untilMs) {
   if (!iso10) return false;
@@ -43367,23 +43540,23 @@ async function fetchBluesky(token3, fromMs, untilMs) {
   const posts = Array.isArray(payload2?.posts) ? payload2.posts : [];
   const items = [];
   for (const post of posts) {
-    const text24 = String(post?.record?.text ?? "").replace(/\s+/g, " ").trim();
-    if (text24.length < 12) continue;
-    if (!textMatchesToken(text24, token3)) continue;
+    const text25 = String(post?.record?.text ?? "").replace(/\s+/g, " ").trim();
+    if (text25.length < 12) continue;
+    if (!textMatchesToken(text25, token3)) continue;
     const createdAt = typeof post?.record?.createdAt === "string" ? post.record.createdAt : null;
     const iso10 = withinWindow(createdAt, fromMs, untilMs) ? createdAt : null;
     if (!iso10) continue;
     const handle = String(post?.author?.handle ?? "").trim();
     const link4 = blueskyPostUrl(String(post?.uri ?? ""), handle, post?.record?.embed?.external?.uri ?? null);
     if (!link4) continue;
-    const title2 = text24.length > 140 ? `${text24.slice(0, 140)}\u2026` : text24;
+    const title2 = text25.length > 140 ? `${text25.slice(0, 140)}\u2026` : text25;
     items.push({
       kind: "social",
       title: title2,
       url: link4,
       source: handle ? `@${handle} \xB7 Bluesky` : "Bluesky",
       publishedAt: new Date(iso10).toISOString(),
-      summary: text24.length > title2.length ? text24.slice(0, 400) : null
+      summary: text25.length > title2.length ? text25.slice(0, 400) : null
     });
   }
   return items;
@@ -43541,7 +43714,7 @@ async function fetchJson6(url, timeoutMs = 12e3) {
 function safeSymbol2(value2) {
   return String(value2 ?? "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 30);
 }
-function finite14(value2) {
+function finite15(value2) {
   const number5 = Number(value2);
   return Number.isFinite(number5) ? number5 : null;
 }
@@ -43576,11 +43749,11 @@ async function fetchUpbitCandlePage(url) {
   throw lastError instanceof Error ? lastError : new Error("UPBIT_CANDLE_PAGE_FAILED");
 }
 async function loadUpbitSpotCandlePayload(input) {
-  const { marketCode, unit, tfPath, timeframeLabel: timeframeLabel4, baseUrl: baseUrl3, count: count4 } = input;
-  const cacheKey2 = `crypto:spot:candles:${marketCode}:${timeframeLabel4}:${count4}`;
+  const { marketCode, unit, tfPath, timeframeLabel: timeframeLabel4, baseUrl: baseUrl3, count: count5 } = input;
+  const cacheKey2 = `crypto:spot:candles:${marketCode}:${timeframeLabel4}:${count5}`;
   return loadCryptoCandleResponse(cacheKey2, tfPath ? 3e4 : 8e3, async () => {
     const collected = [];
-    let remaining = count4;
+    let remaining = count5;
     let to = null;
     while (remaining > 0) {
       const take = Math.min(200, remaining);
@@ -43601,9 +43774,9 @@ async function loadUpbitSpotCandlePayload(input) {
       seen.add(key3);
       return true;
     });
-    const rows6 = merged.slice(0, count4);
-    const candles = rows6.reverse().map((row5) => ({ time: absoluteUpbitCandleTime(row5), open: finite14(row5.opening_price), high: finite14(row5.high_price), low: finite14(row5.low_price), close: finite14(row5.trade_price), volume: finite14(row5.candle_acc_trade_volume), tradingValue: finite14(row5.candle_acc_trade_price) }));
-    const dataState = summarizeMarketDataOutcome({ provider: "upbit", candles, requestedCount: count4, timeframe: timeframeLabel4 });
+    const rows6 = merged.slice(0, count5);
+    const candles = rows6.reverse().map((row5) => ({ time: absoluteUpbitCandleTime(row5), open: finite15(row5.opening_price), high: finite15(row5.high_price), low: finite15(row5.low_price), close: finite15(row5.trade_price), volume: finite15(row5.candle_acc_trade_volume), tradingValue: finite15(row5.candle_acc_trade_price) }));
+    const dataState = summarizeMarketDataOutcome({ provider: "upbit", candles, requestedCount: count5, timeframe: timeframeLabel4 });
     return { ok: true, provider: "upbit", fetchedAt: (/* @__PURE__ */ new Date()).toISOString(), exchange: "UPBIT", market: marketCode, unit: timeframeLabel4, candles, count: candles.length, updatedAt: (/* @__PURE__ */ new Date()).toISOString(), dataState };
   });
 }
@@ -43638,13 +43811,13 @@ async function loadBitgetFuturesCandlePayload(input) {
       }
       const seenTimes = /* @__PURE__ */ new Set();
       const candles = collected.flat().map((row5) => ({
-        time: finite14(row5[0]),
-        open: finite14(row5[1]),
-        high: finite14(row5[2]),
-        low: finite14(row5[3]),
-        close: finite14(row5[4]),
-        volume: finite14(row5[5]),
-        quoteVolume: finite14(row5[6])
+        time: finite15(row5[0]),
+        open: finite15(row5[1]),
+        high: finite15(row5[2]),
+        low: finite15(row5[3]),
+        close: finite15(row5[4]),
+        volume: finite15(row5[5]),
+        quoteVolume: finite15(row5[6])
       })).filter((candle) => {
         if (candle.time == null) return false;
         if (seenTimes.has(candle.time)) return false;
@@ -43736,16 +43909,16 @@ router15.get("/crypto/spot/tickers", async (req2, res) => {
     const tickers = payloads.flat().map((item) => ({
       market: String(item.market),
       symbol: String(item.market).replace(/^KRW-/, ""),
-      price: finite14(item.trade_price),
+      price: finite15(item.trade_price),
       change: String(item.change ?? ""),
-      changeRate: finite14(item.signed_change_rate),
-      changePercent: finite14(item.signed_change_rate) == null ? null : Number(item.signed_change_rate) * 100,
-      changePrice: finite14(item.signed_change_price),
-      high24h: finite14(item.high_price),
-      low24h: finite14(item.low_price),
-      volume24h: finite14(item.acc_trade_volume_24h),
-      tradingValue24h: finite14(item.acc_trade_price_24h),
-      timestamp: finite14(item.timestamp)
+      changeRate: finite15(item.signed_change_rate),
+      changePercent: finite15(item.signed_change_rate) == null ? null : Number(item.signed_change_rate) * 100,
+      changePrice: finite15(item.signed_change_price),
+      high24h: finite15(item.high_price),
+      low24h: finite15(item.low_price),
+      volume24h: finite15(item.acc_trade_volume_24h),
+      tradingValue24h: finite15(item.acc_trade_price_24h),
+      timestamp: finite15(item.timestamp)
     }));
     return res.json({ exchange: "UPBIT", quoteCurrency: "KRW", tickers, count: tickers.length, stale: loaded2.stale, cachedAt: loaded2.cachedAt, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
   } catch (error) {
@@ -43762,10 +43935,10 @@ router15.get("/crypto/spot/orderbook", async (req2, res) => {
     return res.json({
       exchange: "UPBIT",
       market: item.market,
-      totalAskSize: finite14(item.total_ask_size),
-      totalBidSize: finite14(item.total_bid_size),
-      units: Array.isArray(item.orderbook_units) ? item.orderbook_units.map((unit) => ({ askPrice: finite14(unit.ask_price), bidPrice: finite14(unit.bid_price), askSize: finite14(unit.ask_size), bidSize: finite14(unit.bid_size) })) : [],
-      timestamp: finite14(item.timestamp)
+      totalAskSize: finite15(item.total_ask_size),
+      totalBidSize: finite15(item.total_bid_size),
+      units: Array.isArray(item.orderbook_units) ? item.orderbook_units.map((unit) => ({ askPrice: finite15(unit.ask_price), bidPrice: finite15(unit.bid_price), askSize: finite15(unit.ask_size), bidSize: finite15(unit.bid_size) })) : [],
+      timestamp: finite15(item.timestamp)
     });
   } catch (error) {
     console.error("upbit orderbook error:", error);
@@ -43777,18 +43950,18 @@ router15.get("/crypto/spot/candles", async (req2, res) => {
   const symbol2 = requestedSymbol.replace(/^KRW[-_:]?/i, "") || "BTC";
   const marketCode = `KRW-${symbol2}`;
   const unit = Math.max(1, Math.min(240, Number(req2.query.unit ?? 15) || 15));
-  const count4 = Math.max(1, Math.min(1500, Number(req2.query.count ?? 120) || 120));
+  const count5 = Math.max(1, Math.min(1500, Number(req2.query.count ?? 120) || 120));
   const tf = String(req2.query.tf ?? "").toUpperCase();
   const tfPath = tf === "1D" ? "days" : tf === "1W" ? "weeks" : tf === "1M" ? "months" : null;
   const baseUrl3 = tfPath ? `${UPBIT_BASE3}/v1/candles/${tfPath}?market=${encodeURIComponent(marketCode)}` : `${UPBIT_BASE3}/v1/candles/minutes/${unit}?market=${encodeURIComponent(marketCode)}`;
   const timeframeLabel4 = tfPath ? tf : `${unit}m`;
   try {
-    const loaded2 = await loadUpbitSpotCandlePayload({ marketCode, unit, tfPath, timeframeLabel: timeframeLabel4, baseUrl: baseUrl3, count: count4 });
+    const loaded2 = await loadUpbitSpotCandlePayload({ marketCode, unit, tfPath, timeframeLabel: timeframeLabel4, baseUrl: baseUrl3, count: count5 });
     return res.json({ ...loaded2.payload, stale: loaded2.stale, cachedAt: loaded2.cachedAt });
   } catch (error) {
-    console.error(`upbit candles error (market=${marketCode} unit=${tfPath ? tf : unit} count=${count4}):`, error instanceof Error ? error.message : error);
+    console.error(`upbit candles error (market=${marketCode} unit=${tfPath ? tf : unit} count=${count5}):`, error instanceof Error ? error.message : error);
     const empty = error instanceof Error && error.message === "PUBLIC_CANDLE_ROWS_EMPTY";
-    const dataState = empty ? summarizeMarketDataOutcome({ provider: "upbit", candles: [], requestedCount: count4, timeframe: tfPath ? tf : `${unit}m` }) : providerFailureOutcome({ provider: "upbit", code: "UPBIT_CANDLES_UNAVAILABLE", message: "\uC5C5\uBE44\uD2B8 \uCE94\uB4E4 \uC870\uD68C \uC2E4\uD328", requestedCount: count4, timeframe: tfPath ? tf : `${unit}m` });
+    const dataState = empty ? summarizeMarketDataOutcome({ provider: "upbit", candles: [], requestedCount: count5, timeframe: tfPath ? tf : `${unit}m` }) : providerFailureOutcome({ provider: "upbit", code: "UPBIT_CANDLES_UNAVAILABLE", message: "\uC5C5\uBE44\uD2B8 \uCE94\uB4E4 \uC870\uD68C \uC2E4\uD328", requestedCount: count5, timeframe: tfPath ? tf : `${unit}m` });
     return res.status(502).json({
       ok: false,
       provider: "upbit",
@@ -43812,28 +43985,28 @@ router15.get("/crypto/futures/tickers", async (req2, res) => {
     if (String(payload2?.code ?? "") !== "00000" || !Array.isArray(payload2?.data)) throw new Error(`BITGET_${String(payload2?.code ?? "INVALID")}`);
     const rawRows = requested ? payload2.data.filter((item) => String(item?.symbol ?? "").toUpperCase() === requested) : payload2.data;
     const tickers = rawRows.map((item) => {
-      const changeRate24h = finite14(item.change24h);
+      const changeRate24h = finite15(item.change24h);
       const changePercent24h = changeRate24h == null ? null : changeRate24h * 100;
-      const fundingRate = finite14(item.fundingRate);
+      const fundingRate = finite15(item.fundingRate);
       return {
         symbol: String(item.symbol ?? ""),
-        price: finite14(item.lastPr),
-        markPrice: finite14(item.markPrice),
-        indexPrice: finite14(item.indexPrice),
+        price: finite15(item.lastPr),
+        markPrice: finite15(item.markPrice),
+        indexPrice: finite15(item.indexPrice),
         changeRate24h,
         changePercent24h,
         // 기존 코인 화면과 신규 롱·숏 워크스페이스가 모두 사용할 수 있는 별칭.
         changePercent: changePercent24h,
-        high24h: finite14(item.high24h),
-        low24h: finite14(item.low24h),
-        volume24h: finite14(item.baseVolume),
-        tradingValue24h: finite14(item.usdtVolume),
+        high24h: finite15(item.high24h),
+        low24h: finite15(item.low24h),
+        volume24h: finite15(item.baseVolume),
+        tradingValue24h: finite15(item.usdtVolume),
         fundingRate,
         fundingRatePercent: fundingRate == null ? null : fundingRate * 100,
-        openInterest: finite14(item.holdingAmount),
-        bidPrice: finite14(item.bidPr),
-        askPrice: finite14(item.askPr),
-        timestamp: finite14(item.ts)
+        openInterest: finite15(item.holdingAmount),
+        bidPrice: finite15(item.bidPr),
+        askPrice: finite15(item.askPr),
+        timestamp: finite15(item.ts)
       };
     });
     if (requested && tickers.length === 0) throw new Error(`BITGET_SYMBOL_NOT_FOUND:${requested}`);
@@ -43891,9 +44064,9 @@ router15.get("/crypto/spot/accounts", requireMember, async (_req, res) => {
     const rows6 = await fetchJsonWithHeaders(`${UPBIT_BASE3}/v1/accounts`, { Authorization: `Bearer ${token3}` });
     const accounts = rows6.map((row5) => ({
       currency: String(row5.currency ?? ""),
-      balance: finite14(row5.balance),
-      locked: finite14(row5.locked),
-      averageBuyPrice: finite14(row5.avg_buy_price),
+      balance: finite15(row5.balance),
+      locked: finite15(row5.locked),
+      averageBuyPrice: finite15(row5.avg_buy_price),
       averageBuyPriceModified: Boolean(row5.avg_buy_price_modified),
       unitCurrency: String(row5.unit_currency ?? "KRW")
     }));
@@ -43904,19 +44077,19 @@ router15.get("/crypto/spot/accounts", requireMember, async (_req, res) => {
   }
 });
 router15.get("/crypto/futures/account", requireMember, async (_req, res) => {
-  const path37 = "/api/v2/mix/account/accounts";
+  const path38 = "/api/v2/mix/account/accounts";
   const query = `productType=${BITGET_PRODUCT_TYPE}`;
   try {
-    const payload2 = await fetchJsonWithHeaders(`${BITGET_BASE4}${path37}?${query}`, bitgetHeaders2("GET", path37, query));
+    const payload2 = await fetchJsonWithHeaders(`${BITGET_BASE4}${path38}?${query}`, bitgetHeaders2("GET", path38, query));
     if (String(payload2?.code ?? "") !== "00000" || !Array.isArray(payload2?.data)) throw new Error(`BITGET_${String(payload2?.code ?? "INVALID")}`);
     const accounts = payload2.data.map((row5) => ({
       marginCoin: String(row5.marginCoin ?? ""),
-      available: finite14(row5.available),
-      locked: finite14(row5.locked),
-      accountEquity: finite14(row5.accountEquity),
-      unrealizedPL: finite14(row5.unrealizedPL),
-      crossedMaxAvailable: finite14(row5.crossedMaxAvailable),
-      isolatedMaxAvailable: finite14(row5.isolatedMaxAvailable)
+      available: finite15(row5.available),
+      locked: finite15(row5.locked),
+      accountEquity: finite15(row5.accountEquity),
+      unrealizedPL: finite15(row5.unrealizedPL),
+      crossedMaxAvailable: finite15(row5.crossedMaxAvailable),
+      isolatedMaxAvailable: finite15(row5.isolatedMaxAvailable)
     }));
     return res.json({ ok: true, provider: "bitget", exchange: "BITGET", productType: BITGET_PRODUCT_TYPE, configured: true, accounts, count: accounts.length, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
   } catch (error) {
@@ -43926,24 +44099,24 @@ router15.get("/crypto/futures/account", requireMember, async (_req, res) => {
   }
 });
 router15.get("/crypto/futures/positions", requireMember, async (_req, res) => {
-  const path37 = "/api/v2/mix/position/all-position";
+  const path38 = "/api/v2/mix/position/all-position";
   const query = `productType=${BITGET_PRODUCT_TYPE}&marginCoin=USDT`;
   try {
-    const payload2 = await fetchJsonWithHeaders(`${BITGET_BASE4}${path37}?${query}`, bitgetHeaders2("GET", path37, query));
+    const payload2 = await fetchJsonWithHeaders(`${BITGET_BASE4}${path38}?${query}`, bitgetHeaders2("GET", path38, query));
     if (String(payload2?.code ?? "") !== "00000" || !Array.isArray(payload2?.data)) throw new Error(`BITGET_${String(payload2?.code ?? "INVALID")}`);
     const positions = payload2.data.map((row5) => ({
       symbol: String(row5.symbol ?? ""),
       holdSide: String(row5.holdSide ?? ""),
-      total: finite14(row5.total),
-      available: finite14(row5.available),
-      openPriceAvg: finite14(row5.openPriceAvg),
-      markPrice: finite14(row5.markPrice),
-      unrealizedPL: finite14(row5.unrealizedPL),
-      liquidationPrice: finite14(row5.liquidationPrice),
-      leverage: finite14(row5.leverage),
+      total: finite15(row5.total),
+      available: finite15(row5.available),
+      openPriceAvg: finite15(row5.openPriceAvg),
+      markPrice: finite15(row5.markPrice),
+      unrealizedPL: finite15(row5.unrealizedPL),
+      liquidationPrice: finite15(row5.liquidationPrice),
+      leverage: finite15(row5.leverage),
       marginMode: String(row5.marginMode ?? ""),
-      marginSize: finite14(row5.marginSize),
-      breakEvenPrice: finite14(row5.breakEvenPrice)
+      marginSize: finite15(row5.marginSize),
+      breakEvenPrice: finite15(row5.breakEvenPrice)
     })).filter((row5) => Number(row5.total ?? 0) !== 0);
     return res.json({ ok: true, provider: "bitget", exchange: "BITGET", productType: BITGET_PRODUCT_TYPE, configured: true, positions, count: positions.length, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
   } catch (error) {
@@ -43977,7 +44150,7 @@ import { Router as Router22 } from "express";
 
 // src/services/futures-market-data.service.ts
 import { mkdirSync, readFileSync as readFileSync5, renameSync, writeFileSync } from "node:fs";
-import path11 from "node:path";
+import path12 from "node:path";
 var BITGET_BASE_URL = "https://api.bitget.com";
 var BITGET_PRODUCT_TYPE2 = "USDT-FUTURES";
 var BITGET_SOURCE = "bitget";
@@ -44006,7 +44179,7 @@ var oiHistoryLoaded = /* @__PURE__ */ new Set();
 var oiHistorySamplerStarted = false;
 var oiHistoryLastPersistAt = /* @__PURE__ */ new Map();
 function oiHistoryFile(symbol2) {
-  return path11.resolve(process.cwd(), "data", "oi-history", `${symbol2}.json`);
+  return path12.resolve(process.cwd(), "data", "oi-history", `${symbol2}.json`);
 }
 function loadOiHistory(symbol2) {
   if (oiHistoryLoaded.has(symbol2)) return oiHistory.get(symbol2) ?? [];
@@ -44036,7 +44209,7 @@ function persistOiHistory(symbol2, points, force = false) {
   oiHistoryLastPersistAt.set(symbol2, now);
   try {
     const file = oiHistoryFile(symbol2);
-    mkdirSync(path11.dirname(file), { recursive: true });
+    mkdirSync(path12.dirname(file), { recursive: true });
     const tmp = `${file}.tmp`;
     writeFileSync(tmp, JSON.stringify(points), "utf8");
     renameSync(tmp, file);
@@ -44314,8 +44487,8 @@ function payloadData(payload2) {
 function payloadRequestTime(payload2) {
   return isObject3(payload2) ? normalizeTimestamp(payload2.requestTime) : null;
 }
-async function fetchBitget(path37, params) {
-  const url = new URL(path37, BITGET_BASE_URL);
+async function fetchBitget(path38, params) {
+  const url = new URL(path38, BITGET_BASE_URL);
   for (const [key3, value2] of Object.entries(params)) url.searchParams.set(key3, value2);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS6);
@@ -44869,13 +45042,13 @@ var tierInFlight = /* @__PURE__ */ new Map();
 function isObject5(value2) {
   return Boolean(value2) && typeof value2 === "object" && !Array.isArray(value2);
 }
-function finite15(value2) {
+function finite16(value2) {
   if (value2 == null || typeof value2 === "string" && value2.trim() === "") return null;
   const parsed = typeof value2 === "number" ? value2 : Number(value2);
   return Number.isFinite(parsed) ? parsed : null;
 }
 function normalizeTimestamp2(value2) {
-  const parsed = finite15(value2);
+  const parsed = finite16(value2);
   if (parsed == null || parsed <= 0) return null;
   const milliseconds = parsed < 1e11 ? parsed * 1e3 : parsed;
   return Number.isFinite(milliseconds) ? Math.trunc(milliseconds) : null;
@@ -44923,11 +45096,11 @@ function normalizeBitgetPositionTierEvidence(input) {
       invalid2 = true;
       continue;
     }
-    const tier = finite15(raw.tier);
-    const minTierValue = finite15(raw.minTierValue);
-    const maxTierValue = finite15(raw.maxTierValue);
-    const leverage = finite15(raw.leverage);
-    const maintenanceMarginRate = finite15(raw.mmr);
+    const tier = finite16(raw.tier);
+    const minTierValue = finite16(raw.minTierValue);
+    const maxTierValue = finite16(raw.maxTierValue);
+    const leverage = finite16(raw.leverage);
+    const maintenanceMarginRate = finite16(raw.mmr);
     if (tier == null || !Number.isSafeInteger(tier) || tier !== index + 1 || minTierValue == null || minTierValue < 0 || maxTierValue == null || maxTierValue <= minTierValue || leverage == null || leverage <= 0 || maintenanceMarginRate == null || maintenanceMarginRate < 0 || maintenanceMarginRate >= 1) {
       invalid2 = true;
       continue;
@@ -45629,11 +45802,11 @@ var PROVIDER_TIMEOUT_MS = 8e3;
 var ITEM_TIMEOUT_MS = 1e4;
 var MAX_CONCURRENCY = 4;
 var FORMULA_VERSION = "crypto-futures-directional-v1";
-function finite16(value2) {
+function finite17(value2) {
   const parsed = typeof value2 === "number" ? value2 : Number(value2);
   return Number.isFinite(parsed) ? parsed : null;
 }
-function text6(value2) {
+function text7(value2) {
   return String(value2 ?? "").trim();
 }
 function timeframeMs3(timeframe2) {
@@ -45705,26 +45878,26 @@ async function defaultUniverse(signal) {
     `${BITGET_BASE5}/api/v2/mix/market/tickers?productType=${BITGET_PRODUCT_TYPE4}`,
     signal
   );
-  if (text6(payload2.code) !== "00000" || !Array.isArray(payload2.data)) {
-    throw new Error(`BITGET_${text6(payload2.code) || "INVALID_TICKERS"}`);
+  if (text7(payload2.code) !== "00000" || !Array.isArray(payload2.data)) {
+    throw new Error(`BITGET_${text7(payload2.code) || "INVALID_TICKERS"}`);
   }
   const newest = /* @__PURE__ */ new Map();
   for (const row5 of payload2.data) {
-    const symbol2 = text6(row5.symbol).toUpperCase();
-    const price = finite16(row5.markPrice ?? row5.lastPr);
+    const symbol2 = text7(row5.symbol).toUpperCase();
+    const price = finite17(row5.markPrice ?? row5.lastPr);
     if (!/^[A-Z0-9]{2,24}USDT$/.test(symbol2) || price == null || price <= 0) continue;
-    const timestamp8 = finite16(row5.ts);
+    const timestamp8 = finite17(row5.ts);
     const ticker = {
       symbol: symbol2,
       name: symbol2,
       price,
-      changePercent: (finite16(row5.change24h) ?? 0) * 100,
-      volume: finite16(row5.baseVolume) ?? 0,
-      tradingValue: finite16(row5.usdtVolume) ?? 0,
-      bid: finite16(row5.bidPr),
-      ask: finite16(row5.askPr),
-      fundingRate: finite16(row5.fundingRate),
-      openInterest: finite16(row5.holdingAmount),
+      changePercent: (finite17(row5.change24h) ?? 0) * 100,
+      volume: finite17(row5.baseVolume) ?? 0,
+      tradingValue: finite17(row5.usdtVolume) ?? 0,
+      bid: finite17(row5.bidPr),
+      ask: finite17(row5.askPr),
+      fundingRate: finite17(row5.fundingRate),
+      openInterest: finite17(row5.holdingAmount),
       timestamp: timestamp8
     };
     const previous = newest.get(symbol2);
@@ -45739,21 +45912,21 @@ async function defaultCandles(symbol2, timeframe2, signal) {
     `${BITGET_BASE5}/api/v2/mix/market/candles?symbol=${encodeURIComponent(symbol2)}&productType=${BITGET_PRODUCT_TYPE4}&granularity=${encodeURIComponent(bitgetGranularity(timeframe2))}&limit=200`,
     signal
   );
-  if (text6(payload2.code) !== "00000" || !Array.isArray(payload2.data)) {
-    throw new Error(`BITGET_${text6(payload2.code) || "INVALID_CANDLES"}`);
+  if (text7(payload2.code) !== "00000" || !Array.isArray(payload2.data)) {
+    throw new Error(`BITGET_${text7(payload2.code) || "INVALID_CANDLES"}`);
   }
   const now = Date.now();
   const duration = timeframeMs3(timeframe2);
   const byTime = /* @__PURE__ */ new Map();
   for (const raw of payload2.data) {
     if (!Array.isArray(raw) || raw.length < 6) continue;
-    const time3 = finite16(raw[0]);
-    const open17 = finite16(raw[1]);
-    const high = finite16(raw[2]);
-    const low = finite16(raw[3]);
-    const close = finite16(raw[4]);
-    const volume = finite16(raw[5]);
-    const quoteVolume = finite16(raw[6]);
+    const time3 = finite17(raw[0]);
+    const open17 = finite17(raw[1]);
+    const high = finite17(raw[2]);
+    const low = finite17(raw[3]);
+    const close = finite17(raw[4]);
+    const volume = finite17(raw[5]);
+    const quoteVolume = finite17(raw[6]);
     if (time3 == null || open17 == null || high == null || low == null || close == null || volume == null) continue;
     if (time3 <= 0 || open17 <= 0 || high <= 0 || low <= 0 || close <= 0 || volume < 0) continue;
     if (high < low || open17 > high || open17 < low || close > high || close < low) continue;
@@ -47970,7 +48143,7 @@ function simulateFourMarketFill({ context: context2, order, bar = null, quote: q
 var SUPPORTED_MARKETS3 = /* @__PURE__ */ new Set(["KR_STOCK", "US_STOCK", "CRYPTO_SPOT", "CRYPTO_FUTURES"]);
 var PROFIT_FIRST_CASH_DIRECTIONS = /* @__PURE__ */ new Set(["BUY", "SELL", "SELL_EXIT"]);
 var FUTURES_DIRECTIONS = /* @__PURE__ */ new Set(["LONG", "SHORT"]);
-function finite17(value2) {
+function finite18(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
 function nonEmpty6(value2) {
@@ -48027,9 +48200,9 @@ function validateEvidence(evidence3, signal, gate) {
   if (evidence3.executionAuthority !== "NONE") throw new Error("PAPER_EVIDENCE_EXECUTION_AUTHORITY_FORBIDDEN");
   if (gate.decision === "ELIGIBLE") {
     if (evidence3.status !== "READY") throw new Error("PAPER_ELIGIBLE_EVIDENCE_NOT_READY");
-    if (!finite17(evidence3.expectedNetEdge) || evidence3.expectedNetEdge <= 0) throw new Error("PAPER_ELIGIBLE_NET_EDGE_NON_POSITIVE");
-    if (!finite17(evidence3.expectedNetReturn) || evidence3.expectedNetReturn <= 0) throw new Error("PAPER_ELIGIBLE_EXPECTED_RETURN_NON_POSITIVE");
-    if (!finite17(evidence3.riskRewardRatio) || evidence3.riskRewardRatio < 1) throw new Error("PAPER_ELIGIBLE_RISK_REWARD_INSUFFICIENT");
+    if (!finite18(evidence3.expectedNetEdge) || evidence3.expectedNetEdge <= 0) throw new Error("PAPER_ELIGIBLE_NET_EDGE_NON_POSITIVE");
+    if (!finite18(evidence3.expectedNetReturn) || evidence3.expectedNetReturn <= 0) throw new Error("PAPER_ELIGIBLE_EXPECTED_RETURN_NON_POSITIVE");
+    if (!finite18(evidence3.riskRewardRatio) || evidence3.riskRewardRatio < 1) throw new Error("PAPER_ELIGIBLE_RISK_REWARD_INSUFFICIENT");
     if (!Number.isInteger(evidence3.sampleSize) || evidence3.sampleSize <= 0) throw new Error("PAPER_ELIGIBLE_SAMPLE_EVIDENCE_REQUIRED");
     if (!nonEmpty6(evidence3.costPolicyId)) throw new Error("PAPER_ELIGIBLE_COST_POLICY_REQUIRED");
   }
@@ -48042,7 +48215,7 @@ function buildPaperEvidenceProvenance({ dataEvidence, signal } = {}) {
   if (!nonEmpty6(dataEvidence.provenance)) throw new Error("PAPER_DATA_PROVENANCE_REQUIRED");
   if (dataEvidence.publicOnly !== true) throw new Error("PAPER_PUBLIC_DATA_EVIDENCE_REQUIRED");
   if (dataEvidence.dataQuality !== "READY") throw new Error("PAPER_DATA_QUALITY_NOT_READY");
-  if (!finite17(dataEvidence.asOfMs)) throw new Error("PAPER_DATA_TIMESTAMP_REQUIRED");
+  if (!finite18(dataEvidence.asOfMs)) throw new Error("PAPER_DATA_TIMESTAMP_REQUIRED");
   if (!SUPPORTED_MARKETS3.has(signal.market)) throw new Error("PAPER_DATA_MARKET_REQUIRED");
   if (!nonEmpty6(signal.symbol)) throw new Error("PAPER_DATA_SYMBOL_REQUIRED");
   if (!nonEmpty6(signal.timeframe)) throw new Error("PAPER_DATA_TIMEFRAME_REQUIRED");
@@ -48128,7 +48301,7 @@ function buildFourMarketPaperSample({
   depth = null,
   evaluatedAtMs
 } = {}) {
-  if (!finite17(evaluatedAtMs)) throw new TypeError("evaluatedAtMs is required");
+  if (!finite18(evaluatedAtMs)) throw new TypeError("evaluatedAtMs is required");
   validateSignalIdentity(signal);
   if (signal.signalDirection != null && !nonEmpty6(signal.signalDirection)) throw new TypeError("original signalDirection provenance is required");
   validateGate(profitGate);
@@ -48228,14 +48401,14 @@ function buildFourMarketPaperSample({
 // ../market-prediction-lab/src/four-market-paper-settlement-v1.js
 import { createHash as createHash38 } from "node:crypto";
 var SETTLED_MINIMUM_SAMPLE_SIZE = 30;
-function finite18(value2) {
+function finite19(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
 function positive10(value2) {
-  return finite18(value2) && value2 > 0;
+  return finite19(value2) && value2 > 0;
 }
 function nonNegative5(value2) {
-  return finite18(value2) && value2 >= 0;
+  return finite19(value2) && value2 >= 0;
 }
 function nonEmpty7(value2) {
   return typeof value2 === "string" && value2.trim().length > 0;
@@ -48332,7 +48505,7 @@ function validateFunding(sample, funding) {
     if (!Number.isSafeInteger(payment?.asOfMs) || payment.asOfMs < sample.identity.evaluatedAtMs || payment.asOfMs > funding.evaluatedAtMs) {
       throw new Error("PAPER_FUNDING_TIMESTAMP_INVALID");
     }
-    if (!finite18(payment?.amount) || !nonEmpty7(payment?.source) || !nonEmpty7(payment?.provenance) || !nonEmpty7(payment?.version)) {
+    if (!finite19(payment?.amount) || !nonEmpty7(payment?.source) || !nonEmpty7(payment?.provenance) || !nonEmpty7(payment?.version)) {
       throw new Error("PAPER_FUNDING_PAYMENT_INVALID");
     }
     const normalizedPayment = Object.freeze({
@@ -48381,7 +48554,7 @@ function calculateExcursions(sample, bars, evaluatedAtMs) {
   let usableBars = 0;
   let rejectedFutureBars = 0;
   for (const bar of bars) {
-    if (!finite18(bar?.timestampMs)) continue;
+    if (!finite19(bar?.timestampMs)) continue;
     if (bar.timestampMs <= start) continue;
     if (bar.timestampMs > evaluatedAtMs) {
       rejectedFutureBars += 1;
@@ -48444,7 +48617,7 @@ function settleFourMarketPaperSample({
   evaluatedAtMs
 } = {}) {
   validateOpenSample(sample);
-  if (!finite18(evaluatedAtMs) || evaluatedAtMs <= sample.identity.evaluatedAtMs) throw new Error("PAPER_SETTLEMENT_TIME_INVALID");
+  if (!finite19(evaluatedAtMs) || evaluatedAtMs <= sample.identity.evaluatedAtMs) throw new Error("PAPER_SETTLEMENT_TIME_INVALID");
   if (!exitExecution || typeof exitExecution !== "object") throw new TypeError("exit execution input is required");
   const closeDirection = closingDirection(entryDirection(sample));
   const context2 = buildFourMarketExecutionContext({
@@ -48572,7 +48745,7 @@ function summarizeSettledPaperSamples(settlements = [], minimumSampleSize = SETT
   for (const item of completed) {
     if (!nonEmpty7(item.paperSampleId) || ids2.has(item.paperSampleId)) throw new Error("PAPER_SETTLEMENT_DUPLICATE_SAMPLE");
     ids2.add(item.paperSampleId);
-    if (!finite18(item.netPnl) || !finite18(item.netReturnPercent)) throw new Error("PAPER_SETTLEMENT_METRIC_INVALID");
+    if (!finite19(item.netPnl) || !finite19(item.netReturnPercent)) throw new Error("PAPER_SETTLEMENT_METRIC_INVALID");
     if (item.orderSubmitted !== false || item.exchangeRequestSent !== false || item.liveOrderAllowed !== false) throw new Error("PAPER_SETTLEMENT_SAFETY_VIOLATION");
   }
   const returns = completed.map((item) => item.netReturnPercent);
@@ -48633,14 +48806,14 @@ var AUTHORITATIVE_NATURAL_PAPER_ACCOUNTING_CONTRACT = Object.freeze({
   liveTrading: false,
   financialMutationAllowed: false
 });
-function finite19(value2) {
+function finite20(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
 function positive11(value2) {
-  return finite19(value2) && value2 > 0;
+  return finite20(value2) && value2 > 0;
 }
 function nonNegative6(value2) {
-  return finite19(value2) && value2 >= 0;
+  return finite20(value2) && value2 >= 0;
 }
 function nonEmpty8(value2) {
   return typeof value2 === "string" && value2.trim().length > 0;
@@ -48671,7 +48844,7 @@ function validatePaperState(state2) {
     account.usedMargin,
     account.availableMargin
   ]) {
-    if (!finite19(value2)) throw accountError("AUTHORITATIVE_NATURAL_PAPER_ACCOUNT_VALUE_INVALID");
+    if (!finite20(value2)) throw accountError("AUTHORITATIVE_NATURAL_PAPER_ACCOUNT_VALUE_INVALID");
   }
   if (!positive11(account.initialBalance) || !positive11(account.equity) || !nonEmpty8(account.id)) {
     throw accountError("AUTHORITATIVE_NATURAL_PAPER_ACCOUNT_IDENTITY_INVALID");
@@ -48683,7 +48856,7 @@ function validatePaperState(state2) {
     state2.riskState.dailyRealizedPnl,
     state2.riskState.weeklyRealizedPnl,
     state2.riskState.consecutiveLosses
-  ].some((value2) => !finite19(value2))) {
+  ].some((value2) => !finite20(value2))) {
     throw accountError("AUTHORITATIVE_NATURAL_PAPER_RISK_STATE_INVALID");
   }
 }
@@ -49329,11 +49502,11 @@ function stableSerialize5(value2) {
 function hash6(value2) {
   return createHash42("sha256").update(stableSerialize5(value2)).digest("hex");
 }
-function finite20(value2) {
+function finite21(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
 function positive13(value2) {
-  return finite20(value2) && value2 > 0;
+  return finite21(value2) && value2 > 0;
 }
 function nonEmpty10(value2) {
   return typeof value2 === "string" && value2.trim().length > 0;
@@ -49392,7 +49565,7 @@ function optionalCanonicalPrice(value2, field) {
 function normalizeSampleClass(candidate) {
   const evidence3 = candidate?.naturalEvidence;
   if (candidate?.testOnly === true || evidence3?.provenanceClass === TEST_ONLY) return TEST_ONLY;
-  if (evidence3?.provenanceClass === NATURAL_FORWARD && evidence3.synthetic === false && evidence3.replay === false && evidence3.testOnly === false && evidence3.backfill === false && evidence3.historical === false && evidence3.duplicate === false && nonEmpty10(evidence3.observationId) && nonEmpty10(evidence3.source) && finite20(evidence3.observedAtMs)) return NATURAL_FORWARD;
+  if (evidence3?.provenanceClass === NATURAL_FORWARD && evidence3.synthetic === false && evidence3.replay === false && evidence3.testOnly === false && evidence3.backfill === false && evidence3.historical === false && evidence3.duplicate === false && nonEmpty10(evidence3.observationId) && nonEmpty10(evidence3.source) && finite21(evidence3.observedAtMs)) return NATURAL_FORWARD;
   return MISSING_EVIDENCE;
 }
 function canonicalRiskPolicyIdentity(candidate, researchCodeSha) {
@@ -49590,7 +49763,7 @@ function validateObservation(position, observation, evaluatedAtMs) {
   if (!Number.isSafeInteger(observation.observedAtMs) || observation.observedAtMs <= position.entryTimestampMs || observation.observedAtMs > evaluatedAtMs) {
     throw new Error("PAPER_POSITION_OBSERVATION_TIME_INVALID");
   }
-  if (!finite20(observation.maxAgeMs) || observation.maxAgeMs <= 0 || evaluatedAtMs - observation.observedAtMs > observation.maxAgeMs) {
+  if (!finite21(observation.maxAgeMs) || observation.maxAgeMs <= 0 || evaluatedAtMs - observation.observedAtMs > observation.maxAgeMs) {
     throw new Error("PAPER_POSITION_OBSERVATION_STALE");
   }
   const bar = observation.bar;
@@ -49683,7 +49856,7 @@ function adaptNaturalPaperSettlementFullCost({ position, observation, trigger, e
   const components = {};
   for (const name of NATURAL_SETTLEMENT_COST_COMPONENTS) {
     const component = cost?.components?.[name];
-    if (component?.status !== "PRESENT" || !finite20(component.valuePercent) || component.valuePercent < 0 || !qualities.has(component.quality) || !nonEmpty10(component.source) || !nonEmpty10(component.provenance) || component.policyIdentity?.version !== position.costPolicyVersion || !Number.isSafeInteger(component.observedAtMs) || component.observedAtMs > evaluatedAtMs || !positive13(maximumAgeMs2) || maximumAgeMs2 > observation.maxAgeMs || evaluatedAtMs - component.observedAtMs > maximumAgeMs2 || component.quality === "NOT_APPLICABLE" && component.valuePercent !== 0) {
+    if (component?.status !== "PRESENT" || !finite21(component.valuePercent) || component.valuePercent < 0 || !qualities.has(component.quality) || !nonEmpty10(component.source) || !nonEmpty10(component.provenance) || component.policyIdentity?.version !== position.costPolicyVersion || !Number.isSafeInteger(component.observedAtMs) || component.observedAtMs > evaluatedAtMs || !positive13(maximumAgeMs2) || maximumAgeMs2 > observation.maxAgeMs || evaluatedAtMs - component.observedAtMs > maximumAgeMs2 || component.quality === "NOT_APPLICABLE" && component.valuePercent !== 0) {
       blockers.push(`PAPER_POSITION_SETTLEMENT_${name.toUpperCase()}_COST_EVIDENCE_MISSING`);
       continue;
     }
@@ -49710,10 +49883,10 @@ function adaptNaturalPaperSettlementFullCost({ position, observation, trigger, e
     const payments = funding?.payments;
     const entryNotional = position.sample?.fill?.notional;
     const totalFunding = Array.isArray(payments) ? payments.reduce((sum, payment) => sum + payment.amount, 0) : NaN;
-    if (!positive13(entryNotional) || !finite20(totalFunding) || totalFunding / entryNotional * 100 !== cost?.components?.funding?.valuePercent) {
+    if (!positive13(entryNotional) || !finite21(totalFunding) || totalFunding / entryNotional * 100 !== cost?.components?.funding?.valuePercent) {
       blockers.push("BLOCKED_SETTLEMENT_COST_POLICY_MISMATCH");
     }
-    if (lineage?.entryTimestampMs !== position.entryTimestampMs || lineage?.exitTriggerTimestampMs !== trigger.triggeredAtMs || lineage?.paperSampleId !== position.paperSampleId || lineage?.positionId !== position.positionId || !nonEmpty10(lineage?.paymentsDigest) || lineage.paymentsDigest !== hash6(funding?.payments) || funding?.entryTimestampMs !== position.entryTimestampMs || funding?.exitTimestampMs !== trigger.triggeredAtMs || cost?.components?.funding?.quality !== "OBSERVED" || payments?.some((payment, index) => !Number.isSafeInteger(payment.asOfMs) || payment.asOfMs < position.entryTimestampMs || payment.asOfMs > trigger.triggeredAtMs || index > 0 && payments[index - 1].asOfMs >= payment.asOfMs || !finite20(payment.amount) || !nonEmpty10(payment.source) || !nonEmpty10(payment.provenance) || !nonEmpty10(payment.version))) {
+    if (lineage?.entryTimestampMs !== position.entryTimestampMs || lineage?.exitTriggerTimestampMs !== trigger.triggeredAtMs || lineage?.paperSampleId !== position.paperSampleId || lineage?.positionId !== position.positionId || !nonEmpty10(lineage?.paymentsDigest) || lineage.paymentsDigest !== hash6(funding?.payments) || funding?.entryTimestampMs !== position.entryTimestampMs || funding?.exitTimestampMs !== trigger.triggeredAtMs || cost?.components?.funding?.quality !== "OBSERVED" || payments?.some((payment, index) => !Number.isSafeInteger(payment.asOfMs) || payment.asOfMs < position.entryTimestampMs || payment.asOfMs > trigger.triggeredAtMs || index > 0 && payments[index - 1].asOfMs >= payment.asOfMs || !finite21(payment.amount) || !nonEmpty10(payment.source) || !nonEmpty10(payment.provenance) || !nonEmpty10(payment.version))) {
       blockers.push("PAPER_POSITION_FUNDING_HOLDING_PERIOD_MISMATCH");
     }
   } else if (funding?.payments?.length !== 0) {
@@ -50017,7 +50190,7 @@ function hash7(value2) {
 function nonEmpty11(value2) {
   return typeof value2 === "string" && value2.trim().length > 0;
 }
-function finite21(value2) {
+function finite22(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
 function immutableSha7(value2) {
@@ -50068,7 +50241,7 @@ function buildCanonicalNaturalSettlementOwnerEvidence({
   if (!trigger || trigger !== position?.lifecycle?.pendingExit) {
     throw new Error("PAPER_SETTLEMENT_OWNER_EVIDENCE_TRIGGER_REFERENCE_REQUIRED");
   }
-  if (!finite21(evaluatedAtMs) || evaluatedAtMs <= 0) {
+  if (!finite22(evaluatedAtMs) || evaluatedAtMs <= 0) {
     throw new Error("PAPER_SETTLEMENT_OWNER_EVIDENCE_EVALUATED_AT_REQUIRED");
   }
   const rebound = bindNaturalPaperTriggerBoundSettlementEvidence({
@@ -50123,15 +50296,15 @@ function settlementExecutionPolicyFromCandidate(candidate) {
   };
   return deepFreeze11(template);
 }
-function directLoopStage(field, count4, observationIds, provenance, observedAt2) {
-  const measured = Number.isInteger(count4) && count4 >= 0;
+function directLoopStage(field, count5, observationIds, provenance, observedAt2) {
+  const measured = Number.isInteger(count5) && count5 >= 0;
   return Object.freeze({
     field,
     status: measured ? "MEASURED" : "UNKNOWN",
-    count: measured ? count4 : null,
+    count: measured ? count5 : null,
     blocker: measured ? null : `UNMEASURED_${field.toUpperCase()}`,
     provenance: measured ? provenance : null,
-    observedAt: finite21(observedAt2) && observedAt2 > 0 ? observedAt2 : null,
+    observedAt: finite22(observedAt2) && observedAt2 > 0 ? observedAt2 : null,
     observationIds: Object.freeze(measured ? [...observationIds] : []),
     naturalCredit: 0,
     replayCredit: 0,
@@ -50185,7 +50358,7 @@ function recurringLoopStageEvidence({
   reasonObservations = [],
   replayed = false
 } = {}) {
-  const count4 = (ids2) => replayed ? null : ids2.length;
+  const count5 = (ids2) => replayed ? null : ids2.length;
   const at = cycle?.evaluatedAtMs ?? null;
   return Object.freeze({
     schemaVersion: "canonical-natural-paper-loop-stage-evidence-v1",
@@ -50196,10 +50369,10 @@ function recurringLoopStageEvidence({
       datasetIdentity: null
     }),
     stageCounts: Object.freeze({
-      entryEligible: directLoopStage("entryEligible", count4(entryEligibleIds), entryEligibleIds, "recurring-paper-loop-v1 immediately before ledgerAdapter.applyEntry", at),
-      entry: directLoopStage("entry", count4(entryIds), entryIds, "recurring-paper-loop-v1 completed ledger apply and signal persistence", at),
-      position: directLoopStage("position", count4(positionIds), positionIds, "recurring-paper-loop-v1 positions.push completion", at),
-      settlement: directLoopStage("settlement", count4(settlementIds), settlementIds, "recurring-paper-loop-v1 accepted settlement state insertion", at)
+      entryEligible: directLoopStage("entryEligible", count5(entryEligibleIds), entryEligibleIds, "recurring-paper-loop-v1 immediately before ledgerAdapter.applyEntry", at),
+      entry: directLoopStage("entry", count5(entryIds), entryIds, "recurring-paper-loop-v1 completed ledger apply and signal persistence", at),
+      position: directLoopStage("position", count5(positionIds), positionIds, "recurring-paper-loop-v1 positions.push completion", at),
+      settlement: directLoopStage("settlement", count5(settlementIds), settlementIds, "recurring-paper-loop-v1 accepted settlement state insertion", at)
     }),
     reasonObservations: Object.freeze(reasonObservations),
     naturalCredit: 0,
@@ -50286,7 +50459,7 @@ function serializeRecurringPaperLoopState(state2) {
 }
 function validateCycle(cycle, state2) {
   if (!nonEmpty11(cycle?.cycleId)) throw new Error("PAPER_LOOP_CYCLE_ID_REQUIRED");
-  if (!finite21(cycle?.evaluatedAtMs) || cycle.evaluatedAtMs < state2.updatedAtMs) throw new Error("PAPER_LOOP_CYCLE_TIME_INVALID");
+  if (!finite22(cycle?.evaluatedAtMs) || cycle.evaluatedAtMs < state2.updatedAtMs) throw new Error("PAPER_LOOP_CYCLE_TIME_INVALID");
   if (identityFingerprint(cycle.identity) !== state2.identityFingerprint) throw new Error("PAPER_LOOP_CYCLE_IDENTITY_MISMATCH");
 }
 function evidenceBlockers(candidate, evaluatedAtMs, runtimeIdentity) {
@@ -50294,7 +50467,7 @@ function evidenceBlockers(candidate, evaluatedAtMs, runtimeIdentity) {
   const blockers = [];
   if (!nonEmpty11(candidate?.signal?.signalId)) blockers.push("SIGNAL_ID_REQUIRED");
   if (!nonEmpty11(candidate?.signal?.symbol)) blockers.push("SYMBOL_REQUIRED");
-  if (!finite21(candidate?.signal?.timestampMs)) blockers.push("SIGNAL_TIMESTAMP_REQUIRED");
+  if (!finite22(candidate?.signal?.timestampMs)) blockers.push("SIGNAL_TIMESTAMP_REQUIRED");
   else if (candidate.signal.timestampMs > evaluatedAtMs) blockers.push("FUTURE_SIGNAL_FORBIDDEN");
   blockers.push(...candidateStrategyBlockers(
     candidate?.signal?.strategyIdentity,
@@ -50308,11 +50481,11 @@ function evidenceBlockers(candidate, evaluatedAtMs, runtimeIdentity) {
       blockers.push("PAPER_COST_POLICY_VERSION_MISMATCH");
     }
   }
-  if (candidate?.riskEvidence?.status !== "APPROVED" || candidate.riskEvidence.simulatedOnly !== true || !finite21(candidate.riskEvidence.evaluatedAtMs) || candidate.riskEvidence.evaluatedAtMs > evaluatedAtMs) blockers.push("RISK_EVIDENCE_NOT_APPROVED");
+  if (candidate?.riskEvidence?.status !== "APPROVED" || candidate.riskEvidence.simulatedOnly !== true || !finite22(candidate.riskEvidence.evaluatedAtMs) || candidate.riskEvidence.evaluatedAtMs > evaluatedAtMs) blockers.push("RISK_EVIDENCE_NOT_APPROVED");
   if (!evidence3 || evidence3.dataQuality !== "READY") blockers.push("BLOCKED_DATA");
-  if (!finite21(evidence3?.asOfMs)) blockers.push("DATA_TIMESTAMP_REQUIRED");
+  if (!finite22(evidence3?.asOfMs)) blockers.push("DATA_TIMESTAMP_REQUIRED");
   else if (evidence3.asOfMs > evaluatedAtMs) blockers.push("FUTURE_DATA_FORBIDDEN");
-  else if (!finite21(evidence3.maxAgeMs) || evidence3.maxAgeMs <= 0 || evaluatedAtMs - evidence3.asOfMs > evidence3.maxAgeMs) blockers.push("STALE_DATA_FORBIDDEN");
+  else if (!finite22(evidence3.maxAgeMs) || evidence3.maxAgeMs <= 0 || evaluatedAtMs - evidence3.asOfMs > evidence3.maxAgeMs) blockers.push("STALE_DATA_FORBIDDEN");
   return [...new Set(blockers)];
 }
 function blockedSample(candidate, cycle, blockers) {
@@ -50466,7 +50639,7 @@ async function produceTriggerBoundSettlementObservation({
     return Object.freeze({
       observation: result2.observation,
       blockers: Object.freeze([]),
-      evaluatedAtMs: finite21(result2.evaluatedAtMs) && result2.evaluatedAtMs >= evaluatedAtMs ? result2.evaluatedAtMs : evaluatedAtMs,
+      evaluatedAtMs: finite22(result2.evaluatedAtMs) && result2.evaluatedAtMs >= evaluatedAtMs ? result2.evaluatedAtMs : evaluatedAtMs,
       ownerEvidenceSource: result2.sourceObservation && result2.authoritativeEvidence ? Object.freeze({
         sourceObservation: result2.sourceObservation,
         authoritativeEvidence: result2.authoritativeEvidence,
@@ -50478,7 +50651,7 @@ async function produceTriggerBoundSettlementObservation({
   return Object.freeze({
     observation,
     blockers: Object.freeze([...new Set(blockers)]),
-    evaluatedAtMs: finite21(result2?.evaluatedAtMs) && result2.evaluatedAtMs >= evaluatedAtMs ? result2.evaluatedAtMs : evaluatedAtMs,
+    evaluatedAtMs: finite22(result2?.evaluatedAtMs) && result2.evaluatedAtMs >= evaluatedAtMs ? result2.evaluatedAtMs : evaluatedAtMs,
     ownerEvidenceSource: null
   });
 }
@@ -50975,7 +51148,7 @@ function row4(value2) {
   requireEvidence(value2 && typeof value2 === "object" && !Array.isArray(value2), "CANONICAL_PAPER_EVIDENCE_REQUIRED");
   return value2;
 }
-function text7(value2) {
+function text8(value2) {
   return typeof value2 === "string" && value2.trim().length > 0;
 }
 function stable2(value2) {
@@ -50994,9 +51167,9 @@ function assertManualPaperCanonicalIdentity(expected, actual) {
 }
 function consumeManualSameCandidateValidationReceipt(receiptValue, verification, identity5, nowMs) {
   const receipt = row4(receiptValue);
-  requireEvidence(verification?.readbackVerified === true && verification.validationPassed === true && text7(verification.ownerId) && text7(verification.source) && text7(verification.provenance) && Number.isSafeInteger(verification.verifiedAtMs) && verification.verifiedAtMs <= nowMs && verification.receiptSha256 === manualPaperEvidenceSha256(receipt), "SAME_CANDIDATE_OWNER_VERIFIED_RECEIPT_REQUIRED");
+  requireEvidence(verification?.readbackVerified === true && verification.validationPassed === true && text8(verification.ownerId) && text8(verification.source) && text8(verification.provenance) && Number.isSafeInteger(verification.verifiedAtMs) && verification.verifiedAtMs <= nowMs && verification.receiptSha256 === manualPaperEvidenceSha256(receipt), "SAME_CANDIDATE_OWNER_VERIFIED_RECEIPT_REQUIRED");
   requireEvidence(
-    text7(receipt.receiptId) && text7(receipt.receiptVersion) && text7(receipt.source) && text7(receipt.provenance) && receipt.status === "VALIDATED" && Number.isSafeInteger(receipt.observedAtMs) && receipt.observedAtMs <= nowMs && positive4(receipt.maximumAgeMs) && nowMs - receipt.observedAtMs <= receipt.maximumAgeMs && verification.verifiedAtMs >= receipt.observedAtMs,
+    text8(receipt.receiptId) && text8(receipt.receiptVersion) && text8(receipt.source) && text8(receipt.provenance) && receipt.status === "VALIDATED" && Number.isSafeInteger(receipt.observedAtMs) && receipt.observedAtMs <= nowMs && positive4(receipt.maximumAgeMs) && nowMs - receipt.observedAtMs <= receipt.maximumAgeMs && verification.verifiedAtMs >= receipt.observedAtMs,
     "SAME_CANDIDATE_VALIDATION_RECEIPT_INVALID"
   );
   for (const flag of ["synthetic", "replay", "backfill", "historical", "testOnly"]) {
@@ -51018,7 +51191,7 @@ function prepareManualPaperCanonicalEvidence(state2, action, evidence3, nowMs) {
   const candidateId = manualPaperCanonicalCandidateId(state2, action);
   if (candidateId === null && !evidence3) return null;
   requireEvidence(
-    evidence3 && text7(evidence3.authenticatedAccountId) && evidence3.paperAccountId === state2.account.id,
+    evidence3 && text8(evidence3.authenticatedAccountId) && evidence3.paperAccountId === state2.account.id,
     "SERVER_OWNED_CANONICAL_PAPER_EVIDENCE_REQUIRED"
   );
   requireEvidence(evidence3.paperStateSha256 === manualPaperEvidenceSha256(state2), "CANONICAL_PAPER_OWNER_STATE_READBACK_REQUIRED");
@@ -51050,7 +51223,7 @@ function prepareManualPaperCanonicalEvidence(state2, action, evidence3, nowMs) {
     researchCodeSha: position.researchCodeSha
   });
   for (const key3 of ["candidateId", "strategyId", "parameterHash", "market", "symbol", "timeframe", "signalDirection"]) {
-    requireEvidence(text7(identity5[key3]), "CANONICAL_PAPER_IDENTITY_REQUIRED");
+    requireEvidence(text8(identity5[key3]), "CANONICAL_PAPER_IDENTITY_REQUIRED");
   }
   requireEvidence(
     identity5.accountMode === "PAPER" && identity5.parameterDigest === identity5.parameterHash && candidate.candidateId === identity5.candidateId && candidate.signal?.strategyIdentity?.candidateId === identity5.candidateId && position.lifecycle?.strategyIdentity?.parameterHash === identity5.parameterHash,
@@ -51075,7 +51248,7 @@ function prepareManualPaperCanonicalEvidence(state2, action, evidence3, nowMs) {
   for (const name of NATURAL_SETTLEMENT_COST_COMPONENTS) {
     const component = entryCostEvidence.components?.[name];
     requireEvidence(
-      component?.status === "PRESENT" && text7(component.source) && text7(component.provenance) && ["OBSERVED", "DOCUMENTED", "ESTIMATED", "NOT_APPLICABLE"].includes(component.quality) && (component.quality !== "NOT_APPLICABLE" || component.valuePercent === 0) && Number.isFinite(component.valuePercent) && component.valuePercent >= 0 && component.policyIdentity?.version === position.costPolicyVersion && Number.isSafeInteger(component.observedAtMs) && component.observedAtMs <= position.entryTimestampMs && positive4(entryCostEvidence.maximumAgeMs) && position.entryTimestampMs - component.observedAtMs <= entryCostEvidence.maximumAgeMs && component.valuePercent / 100 === candidate.execution?.costPolicy?.[`${name}Rate`],
+      component?.status === "PRESENT" && text8(component.source) && text8(component.provenance) && ["OBSERVED", "DOCUMENTED", "ESTIMATED", "NOT_APPLICABLE"].includes(component.quality) && (component.quality !== "NOT_APPLICABLE" || component.valuePercent === 0) && Number.isFinite(component.valuePercent) && component.valuePercent >= 0 && component.policyIdentity?.version === position.costPolicyVersion && Number.isSafeInteger(component.observedAtMs) && component.observedAtMs <= position.entryTimestampMs && positive4(entryCostEvidence.maximumAgeMs) && position.entryTimestampMs - component.observedAtMs <= entryCostEvidence.maximumAgeMs && component.valuePercent / 100 === candidate.execution?.costPolicy?.[`${name}Rate`],
       `CANONICAL_PAPER_ENTRY_${name.toUpperCase()}_EVIDENCE_REQUIRED`
     );
     assertManualPaperCanonicalIdentity(identity5, component.identity);
@@ -51222,13 +51395,13 @@ function applyPaperTradingAction(inputState, action, now = /* @__PURE__ */ new D
   return result2;
 }
 function assertFinitePaperState(state2) {
-  const visit = (value2, path37) => {
+  const visit = (value2, path38) => {
     if (typeof value2 === "number" && !Number.isFinite(value2)) {
-      throw new PaperTradingError("NON_FINITE_CALCULATION", `${path37} \uACC4\uC0B0\uAC12\uC774 \uC720\uD55C\uC218\uAC00 \uC544\uB2D9\uB2C8\uB2E4.`, 500);
+      throw new PaperTradingError("NON_FINITE_CALCULATION", `${path38} \uACC4\uC0B0\uAC12\uC774 \uC720\uD55C\uC218\uAC00 \uC544\uB2D9\uB2C8\uB2E4.`, 500);
     }
-    if (Array.isArray(value2)) value2.forEach((item, index) => visit(item, `${path37}[${index}]`));
+    if (Array.isArray(value2)) value2.forEach((item, index) => visit(item, `${path38}[${index}]`));
     else if (value2 && typeof value2 === "object") {
-      for (const [key3, item] of Object.entries(value2)) visit(item, `${path37}.${key3}`);
+      for (const [key3, item] of Object.entries(value2)) visit(item, `${path38}.${key3}`);
     }
   };
   visit(state2, "state");
@@ -51236,7 +51409,7 @@ function assertFinitePaperState(state2) {
 
 // src/services/paper-trading-state-publisher.service.ts
 import { createHash as createHash45 } from "node:crypto";
-import { readFile as readFile19 } from "node:fs/promises";
+import { readFile as readFile20 } from "node:fs/promises";
 import { isAbsolute as isAbsolute13, join as join12, resolve as resolve14 } from "node:path";
 var PAPER_STATE_TRANSPORT_PUBLISH_RESULT_VERSION = "paper-state-transport-publish-result-v2";
 var PAPER_STATE_RUNTIME_BINDING_VERSION = "paper-state-publisher-runtime-binding-v1";
@@ -51303,7 +51476,7 @@ async function loadRuntimeBinding(env) {
   const paths = exactRuntimePaths(env);
   let raw;
   try {
-    raw = await readFile19(paths.bindingPath, "utf8");
+    raw = await readFile20(paths.bindingPath, "utf8");
   } catch (error) {
     if (error?.code === "ENOENT") return null;
     throw Object.assign(new Error("PAPER_STATE_RUNTIME_BINDING_UNREADABLE"), {
@@ -51385,7 +51558,7 @@ async function readAuthenticatedPaperTradingState(input, dependencies = {}) {
   }
   let raw;
   try {
-    raw = JSON.parse(await readFile19(configuration.snapshotPath, "utf8"));
+    raw = JSON.parse(await readFile20(configuration.snapshotPath, "utf8"));
   } catch {
     throw Object.assign(new Error("PAPER_STATE_OWNER_SNAPSHOT_UNAVAILABLE"), {
       code: "PAPER_STATE_OWNER_SNAPSHOT_UNAVAILABLE"
@@ -51531,10 +51704,10 @@ function canonicalMode(card) {
 function timeframeMs5(timeframe2) {
   const match = /^(\d+)(m|H|D)$/u.exec(timeframe2);
   if (!match) return null;
-  const count4 = Number(match[1]);
-  if (!Number.isInteger(count4) || count4 <= 0) return null;
+  const count5 = Number(match[1]);
+  if (!Number.isInteger(count5) || count5 <= 0) return null;
   const unitMs = match[2] === "m" ? 6e4 : match[2] === "H" ? 60 * 6e4 : 24 * 60 * 6e4;
-  return count4 * unitMs;
+  return count5 * unitMs;
 }
 function canonicalHorizonBars(card, timeframe2) {
   const timestampMs5 = Date.parse(card.observedAt);
@@ -51778,7 +51951,7 @@ var ProductPaperSourceRegistry = class {
     if (!accountId || !SHA3.test(sourceSha) || !handoffs.length) return null;
     const nowMs = this.now();
     const sourceId = randomUUID8();
-    let count4 = 0;
+    let count5 = 0;
     for (const raw of handoffs) {
       const handoff = parseBacktestPaperHandoff(raw);
       if (!handoff?.candidateId || !handoff.strategyId || !handoff.parameterHash || !handoff.symbol || !handoff.timeframe || !handoff.side || !handoff.leverage) continue;
@@ -51799,9 +51972,9 @@ var ProductPaperSourceRegistry = class {
         handoff,
         strategyIdentityInput: freeze3(structuredClone(strategyIdentityInput))
       };
-      if (this.put(this.key("BACKTEST", accountId, sourceId, handoff.candidateId), source)) count4 += 1;
+      if (this.put(this.key("BACKTEST", accountId, sourceId, handoff.candidateId), source)) count5 += 1;
     }
-    return count4 ? sourceId : null;
+    return count5 ? sourceId : null;
   }
   read(kind, accountId, sourceId, reference, currentSha) {
     this.prune();
@@ -51937,13 +52110,13 @@ var ProductPaperSourceRegistry = class {
 var productPaperSourceRegistry = new ProductPaperSourceRegistry();
 
 // src/services/manual-paper-canonical-runtime-evidence-source.service.ts
-import { readFile as readFile21 } from "node:fs/promises";
+import { readFile as readFile22 } from "node:fs/promises";
 import { isAbsolute as isAbsolute14, join as join14, resolve as resolve15 } from "node:path";
 
 // src/services/forward-observer-validation-receipt-owner.service.ts
 import { createHash as createHash47, randomUUID as randomUUID9 } from "node:crypto";
-import { mkdir as mkdir14, readFile as readFile20, rename as rename8, writeFile as writeFile7 } from "node:fs/promises";
-import path12 from "node:path";
+import { mkdir as mkdir14, readFile as readFile21, rename as rename8, writeFile as writeFile7 } from "node:fs/promises";
+import path13 from "node:path";
 
 // src/services/forward-recommendation-observer-runtime.service.ts
 var FORWARD_OBSERVER_RUNTIME_SCHEMA_VERSION = 1;
@@ -52104,7 +52277,7 @@ function validateManifest(manifest, researchCodeSha, stateText, summaryText) {
   );
 }
 function createForwardObserverArtifactValidationEvidenceReader(input) {
-  const root = path12.resolve(input.artifactRoot);
+  const root = path13.resolve(input.artifactRoot);
   requireCondition(nonEmpty13(root), "FORWARD_VALIDATION_ARTIFACT_ROOT_REQUIRED", "Forward validation artifact root\uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.");
   return async (manualIdentity) => {
     requireCondition(SHA402.test(manualIdentity.researchCodeSha), "FORWARD_VALIDATION_RESEARCH_SHA_REQUIRED", "\uC815\uD655\uD55C immutable research SHA\uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.");
@@ -52114,9 +52287,9 @@ function createForwardObserverArtifactValidationEvidenceReader(input) {
     let manifestText;
     try {
       [stateText, summaryText, manifestText] = await Promise.all([
-        readFile20(path12.join(root, "state.json"), "utf8"),
-        readFile20(path12.join(root, "summary.json"), "utf8"),
-        readFile20(path12.join(root, "manifest.json"), "utf8")
+        readFile21(path13.join(root, "state.json"), "utf8"),
+        readFile21(path13.join(root, "summary.json"), "utf8"),
+        readFile21(path13.join(root, "manifest.json"), "utf8")
       ]);
     } catch {
       throw new PaperTradingError(
@@ -52206,7 +52379,7 @@ function receiptFileName(identity5) {
   return `${sha256Text(manualPaperEvidenceSha256(identity5))}.json`;
 }
 function createForwardObserverValidationReceiptOwner(input) {
-  const root = path12.resolve(input.receiptRoot);
+  const root = path13.resolve(input.receiptRoot);
   requireCondition(
     Number.isSafeInteger(input.maximumAgeMs) && input.maximumAgeMs > 0,
     "FORWARD_VALIDATION_MAX_AGE_REQUIRED",
@@ -52262,14 +52435,14 @@ function createForwardObserverValidationReceiptOwner(input) {
       minimumSampleSize: evidence3.minimumSampleSize
     });
     await mkdir14(root, { recursive: true });
-    const target = path12.join(root, receiptFileName(identity5));
+    const target = path13.join(root, receiptFileName(identity5));
     const temporary = `${target}.${process.pid}.${randomUUID9()}.tmp`;
     await writeFile7(temporary, `${JSON.stringify(receipt, null, 2)}
 `, { encoding: "utf8", mode: 384 });
     await rename8(temporary, target);
     let readback;
     try {
-      readback = JSON.parse(await readFile20(target, "utf8"));
+      readback = JSON.parse(await readFile21(target, "utf8"));
     } catch {
       throw new PaperTradingError(
         "FORWARD_VALIDATION_RECEIPT_READBACK_UNAVAILABLE",
@@ -52440,9 +52613,9 @@ async function resolvePaperCanonicalValidationReceiptMaximumAgeMs(input) {
     }
     return Object.freeze({ maximumAgeMs: maximumAgeMs2, source: "ENV", policyPath });
   }
-  let text24;
+  let text25;
   try {
-    text24 = await input.readText(policyPath);
+    text25 = await input.readText(policyPath);
   } catch (error) {
     if (error?.code === "ENOENT") {
       throw controlledError("PAPER_CANONICAL_VALIDATION_RECEIPT_MAXIMUM_AGE_UNCONFIGURED");
@@ -52451,7 +52624,7 @@ async function resolvePaperCanonicalValidationReceiptMaximumAgeMs(input) {
   }
   let raw;
   try {
-    raw = JSON.parse(text24);
+    raw = JSON.parse(text25);
   } catch {
     throw controlledError("PAPER_CANONICAL_VALIDATION_RECEIPT_POLICY_INVALID_JSON");
   }
@@ -52525,7 +52698,7 @@ async function receiptMaximumAgeMs(env) {
     const resolution = await resolvePaperCanonicalValidationReceiptMaximumAgeMs({
       env,
       stateRoot: stateRoot(env),
-      readText: (path37) => readFile21(path37, "utf8")
+      readText: (path38) => readFile22(path38, "utf8")
     });
     return resolution.maximumAgeMs;
   } catch (error) {
@@ -52548,7 +52721,7 @@ async function readRecurringStateFromRuntime(env) {
   const statePath = join14(paperForwardRoot(env), "state", "recurring-paper-loop.json");
   let raw;
   try {
-    raw = await readFile21(statePath, "utf8");
+    raw = await readFile22(statePath, "utf8");
   } catch {
     throw new PaperTradingError(
       "CANONICAL_PAPER_NATURAL_STATE_UNAVAILABLE",
@@ -53108,30 +53281,30 @@ import { Router as Router25 } from "express";
 init_paper_journal_types();
 import { createHash as createHash48 } from "node:crypto";
 var WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
-var finite22 = (value2) => typeof value2 === "number" && Number.isFinite(value2);
-var text8 = (value2, fallback = "") => typeof value2 === "string" ? value2 : fallback;
-var nullableNumber = (value2) => finite22(value2) ? value2 : null;
+var finite23 = (value2) => typeof value2 === "number" && Number.isFinite(value2);
+var text9 = (value2, fallback = "") => typeof value2 === "string" ? value2 : fallback;
+var nullableNumber = (value2) => finite23(value2) ? value2 : null;
 var validDate = (value2) => typeof value2 === "string" && Number.isFinite(Date.parse(value2)) ? value2 : null;
 function normalizeTrade(payload2) {
-  const status2 = text8(payload2.status);
+  const status2 = text9(payload2.status);
   const filledAt = validDate(payload2.filledAt);
   const closedAt = validDate(payload2.closedAt);
   const side2 = payload2.side === "long" || payload2.side === "short" ? payload2.side : null;
-  if (status2 !== "closed" || !filledAt || !closedAt || !side2 || !finite22(payload2.netPnl)) return null;
+  if (status2 !== "closed" || !filledAt || !closedAt || !side2 || !finite23(payload2.netPnl)) return null;
   const warnings = Array.isArray(payload2.warnings) ? payload2.warnings.filter((item) => typeof item === "string").slice(0, 50) : [];
-  const entryFee = finite22(payload2.entryFee) ? payload2.entryFee : 0;
-  const exitFee = finite22(payload2.exitFee) ? payload2.exitFee : 0;
-  const slippage = finite22(payload2.slippageCost) ? payload2.slippageCost : 0;
-  const funding = finite22(payload2.fundingCost) ? payload2.fundingCost : 0;
+  const entryFee = finite23(payload2.entryFee) ? payload2.entryFee : 0;
+  const exitFee = finite23(payload2.exitFee) ? payload2.exitFee : 0;
+  const slippage = finite23(payload2.slippageCost) ? payload2.slippageCost : 0;
+  const funding = finite23(payload2.fundingCost) ? payload2.fundingCost : 0;
   return {
-    id: text8(payload2.tradeId, text8(payload2.id, "unknown")),
+    id: text9(payload2.tradeId, text9(payload2.id, "unknown")),
     side: side2,
-    symbol: text8(payload2.symbol, "unknown").toUpperCase(),
-    strategy: text8(payload2.strategyName) || null,
+    symbol: text9(payload2.symbol, "unknown").toUpperCase(),
+    strategy: text9(payload2.strategyName) || null,
     filledAt,
     closedAt,
     netPnl: payload2.netPnl,
-    grossPnl: finite22(payload2.grossPnl) ? payload2.grossPnl : payload2.netPnl + entryFee + exitFee + slippage + funding,
+    grossPnl: finite23(payload2.grossPnl) ? payload2.grossPnl : payload2.netPnl + entryFee + exitFee + slippage + funding,
     rMultiple: nullableNumber(payload2.rMultiple),
     notionalValue: nullableNumber(payload2.notionalValue),
     leverage: nullableNumber(payload2.leverage),
@@ -53139,9 +53312,9 @@ function normalizeTrade(payload2) {
     stopLossPrice: nullableNumber(payload2.stopLossPrice),
     target1: nullableNumber(payload2.takeProfitPrice1),
     target2: nullableNumber(payload2.takeProfitPrice2),
-    exitReason: text8(payload2.exitReason, "unknown"),
-    dataStatus: text8(payload2.dataStatusAtEntry, "unknown"),
-    marketRegime: text8(payload2.marketRegimeAtEntry, "unknown"),
+    exitReason: text9(payload2.exitReason, "unknown"),
+    dataStatus: text9(payload2.dataStatusAtEntry, "unknown"),
+    marketRegime: text9(payload2.marketRegimeAtEntry, "unknown"),
     costs: entryFee + exitFee + slippage + funding,
     warnings,
     ruleViolation: payload2.ruleViolation === true
@@ -53709,8 +53882,8 @@ function assertPositiveInteger(value2, name, { min = 1, max = Number.MAX_SAFE_IN
   }
   return value2;
 }
-function buildUrl(baseUrl3, path37, params) {
-  const url = new URL(path37, baseUrl3);
+function buildUrl(baseUrl3, path38, params) {
+  const url = new URL(path38, baseUrl3);
   for (const [key3, value2] of Object.entries(params ?? {})) {
     if (value2 !== void 0 && value2 !== null && value2 !== "") {
       url.searchParams.set(key3, String(value2));
@@ -53779,11 +53952,11 @@ var BitgetPublicClient = class {
     const jitter = Math.floor(this.randomImpl() * 150);
     return exponential + jitter;
   }
-  async get(path37, params = {}) {
+  async get(path38, params = {}) {
     let lastError;
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       await this.#respectRateLimit();
-      const url = buildUrl(this.baseUrl, path37, params);
+      const url = buildUrl(this.baseUrl, path38, params);
       const { signal, cancel } = createAbortSignal(this.timeoutMs);
       let response;
       try {
@@ -53792,15 +53965,15 @@ var BitgetPublicClient = class {
           headers: { accept: "application/json", "user-agent": this.userAgent },
           signal
         });
-        const text24 = await response.text();
+        const text25 = await response.text();
         let payload2;
         try {
-          payload2 = JSON.parse(text24);
+          payload2 = JSON.parse(text25);
         } catch {
           throw new BitgetPublicApiError("Bitget returned non-JSON data", {
             url: url.toString(),
             status: response.status,
-            bodyPreview: text24.slice(0, 200)
+            bodyPreview: text25.slice(0, 200)
           });
         }
         const bitgetCode = String(payload2?.code ?? "");
@@ -53983,11 +54156,11 @@ var BITGET_FUNDING_COST_OWNER_VERSION = "bitget-funding-cost-only-owner-v1";
 var MINUTE_MS = 6e4;
 var PAGE_LIMIT = 200;
 var MAX_MARK_PAGES = 40;
-function finite27(value2) {
+function finite28(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
 function positive17(value2) {
-  return finite27(value2) && value2 > 0;
+  return finite28(value2) && value2 > 0;
 }
 function safeTime2(value2) {
   return Number.isSafeInteger(value2) && value2 > 0;
@@ -54076,7 +54249,7 @@ async function collectBitgetFundingCostOnlyHistory({
   if (funding?.exhausted !== true || !Array.isArray(funding?.records)) {
     return blocked6(["FUNDING_HISTORY_INCOMPLETE"]);
   }
-  const records4 = funding.records.filter((row5) => safeTime2(row5?.timestamp) && finite27(row5?.rate)).sort((a, b) => a.timestamp - b.timestamp);
+  const records4 = funding.records.filter((row5) => safeTime2(row5?.timestamp) && finite28(row5?.rate)).sort((a, b) => a.timestamp - b.timestamp);
   if (records4.length !== funding.records.length) {
     return blocked6(["FUNDING_HISTORY_RECORD_INVALID"]);
   }
@@ -54217,11 +54390,11 @@ async function collectBitgetFundingCostOnlyHistory({
 var PAPER_FUNDING_CERTIFICATE_VERSION = "server-paper-funding-ledger-v1";
 var issued = /* @__PURE__ */ new WeakSet();
 var MAX_FUNDING_CERTIFICATION_LAG_MS = 12e4;
-function finite28(value2) {
+function finite29(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
 function positive18(value2) {
-  return finite28(value2) && value2 > 0;
+  return finite29(value2) && value2 > 0;
 }
 function time2(value2) {
   return Number.isSafeInteger(value2) && value2 > 0;
@@ -54300,12 +54473,12 @@ async function issueProtectedPaperFundingCertificate(request) {
   } catch {
     return null;
   }
-  if (history2?.schemaVersion !== "bitget-funding-cost-only-owner-v1" || history2.status !== "PRESENT" || history2.complete !== true || history2.fullCoverage !== true || history2.publicOnly !== true || history2.executionAuthority !== "NONE" || history2.symbol !== symbol2 || history2.direction !== entryDirection2 || history2.quantity !== scope.quantity || history2.startTime !== entryAtMs || history2.endTime !== exitAtMs || !time2(history2.collectedAtMs) || history2.collectedAtMs < exitAtMs || history2.collectedAtMs > Date.now() + 5e3 || !Array.isArray(history2.payments) || history2.payments.length > 80 || history2.fundingEventCount !== history2.payments.length || !finite28(history2.totalFundingCost) || history2.totalFundingCost < 0 || !finite28(history2.excludedFundingCredit) || history2.excludedFundingCredit < 0) return null;
+  if (history2?.schemaVersion !== "bitget-funding-cost-only-owner-v1" || history2.status !== "PRESENT" || history2.complete !== true || history2.fullCoverage !== true || history2.publicOnly !== true || history2.executionAuthority !== "NONE" || history2.symbol !== symbol2 || history2.direction !== entryDirection2 || history2.quantity !== scope.quantity || history2.startTime !== entryAtMs || history2.endTime !== exitAtMs || !time2(history2.collectedAtMs) || history2.collectedAtMs < exitAtMs || history2.collectedAtMs > Date.now() + 5e3 || !Array.isArray(history2.payments) || history2.payments.length > 80 || history2.fundingEventCount !== history2.payments.length || !finite29(history2.totalFundingCost) || history2.totalFundingCost < 0 || !finite29(history2.excludedFundingCredit) || history2.excludedFundingCredit < 0) return null;
   let previousTime = entryAtMs;
   let payments = 0, credits = 0, netFundingKrw = 0;
   const signedEvents = [];
   for (const event2 of history2.payments) {
-    if (!time2(event2.asOfMs) || event2.asOfMs <= previousTime || event2.asOfMs >= exitAtMs || event2.asOfMs % 6e4 !== 0 || !positive18(event2.markPrice) || !positive18(event2.positionValue) || !finite28(event2.fundingRate) || Math.abs(event2.fundingRate) > 1 || !finite28(event2.amount) || event2.amount < 0 || !finite28(event2.receiptCreditExcluded) || event2.receiptCreditExcluded < 0 || typeof event2.payer !== "boolean" || event2.source !== "BITGET_PUBLIC_FUNDING_RATE_X_EXACT_1M_MARK_OPEN" || Math.abs(event2.positionValue - scope.quantity * event2.markPrice) > 1e-6 || Math.abs(event2.positionValue * Math.abs(event2.fundingRate) - event2.amount - event2.receiptCreditExcluded) > 1e-6 || event2.payer && event2.receiptCreditExcluded !== 0 || !event2.payer && event2.amount !== 0) return null;
+    if (!time2(event2.asOfMs) || event2.asOfMs <= previousTime || event2.asOfMs >= exitAtMs || event2.asOfMs % 6e4 !== 0 || !positive18(event2.markPrice) || !positive18(event2.positionValue) || !finite29(event2.fundingRate) || Math.abs(event2.fundingRate) > 1 || !finite29(event2.amount) || event2.amount < 0 || !finite29(event2.receiptCreditExcluded) || event2.receiptCreditExcluded < 0 || typeof event2.payer !== "boolean" || event2.source !== "BITGET_PUBLIC_FUNDING_RATE_X_EXACT_1M_MARK_OPEN" || Math.abs(event2.positionValue - scope.quantity * event2.markPrice) > 1e-6 || Math.abs(event2.positionValue * Math.abs(event2.fundingRate) - event2.amount - event2.receiptCreditExcluded) > 1e-6 || event2.payer && event2.receiptCreditExcluded !== 0 || !event2.payer && event2.amount !== 0) return null;
     let fx;
     try {
       fx = await readFx(event2.asOfMs);
@@ -54318,7 +54491,7 @@ async function issueProtectedPaperFundingCertificate(request) {
     credits += event2.receiptCreditExcluded;
     const signedUsdt = event2.amount - event2.receiptCreditExcluded;
     netFundingKrw += signedUsdt * fx.krwPerUsdt;
-    if (!finite28(netFundingKrw)) return null;
+    if (!finite29(netFundingKrw)) return null;
     signedEvents.push([
       event2.asOfMs,
       event2.fundingRate,
@@ -54918,10 +55091,10 @@ var NEWS_ROUTE_OUTPUT_CLASSES = /* @__PURE__ */ new Set(["NONE", "COMPACT_STRUCT
 function asObject(value2) {
   return value2 && typeof value2 === "object" && !Array.isArray(value2) ? value2 : {};
 }
-function finite29(value2) {
+function finite30(value2) {
   return typeof value2 === "number" && Number.isFinite(value2) ? value2 : null;
 }
-function text9(value2) {
+function text10(value2) {
   return typeof value2 === "string" && value2.trim() ? value2.trim() : null;
 }
 function bool(value2) {
@@ -54987,15 +55160,15 @@ function parsePayload(payload2, market, symbol2) {
     status: "READY",
     market,
     symbol: symbol2,
-    serviceSha: text9(envelope4.serviceSha),
+    serviceSha: text10(envelope4.serviceSha),
     reason: null,
     scanner: {
       mode: "SOFT_INTELLIGENCE_LAYER",
-      adjustment: finite29(scanner.adjustment),
-      intelligenceScore: finite29(scanner.intelligenceScore),
-      bullishScore: finite29(scanner.bullishScore),
-      bearishScore: finite29(scanner.bearishScore),
-      hardBlockReason: text9(scanner.hardBlockReason),
+      adjustment: finite30(scanner.adjustment),
+      intelligenceScore: finite30(scanner.intelligenceScore),
+      bullishScore: finite30(scanner.bullishScore),
+      bearishScore: finite30(scanner.bearishScore),
+      hardBlockReason: text10(scanner.hardBlockReason),
       candidateDeletionAllowed: false
     },
     autoTrading: {
@@ -55003,7 +55176,7 @@ function parsePayload(payload2, market, symbol2) {
       orderAllowed: false,
       evidenceReady: bool(autoTrading.evidenceReady),
       parentEligibilityReady: bool(autoTrading.parentEligibilityReady),
-      hardBlockReason: text9(autoTrading.hardBlockReason)
+      hardBlockReason: text10(autoTrading.hardBlockReason)
     },
     warnings
   };
@@ -55034,7 +55207,7 @@ function parseNewsDisclosureRoute(payload2) {
   const modelTier = String(ai.modelTier ?? "");
   const realtimeClass = String(ai.realtimeClass ?? "");
   const maxOutputClass = String(ai.maxOutputClass ?? "");
-  const aiLevel = finite29(ai.level);
+  const aiLevel = finite30(ai.level);
   if (!NEWS_ROUTE_FRESHNESS_STATES.has(freshnessState)) throw new Error("MARKET_INTELLIGENCE_NEWS_ROUTE_FRESHNESS_INVALID");
   if (!NEWS_ROUTE_MODEL_TIERS.has(modelTier)) throw new Error("MARKET_INTELLIGENCE_NEWS_ROUTE_MODEL_TIER_INVALID");
   if (!NEWS_ROUTE_REALTIME_CLASSES.has(realtimeClass)) throw new Error("MARKET_INTELLIGENCE_NEWS_ROUTE_REALTIME_CLASS_INVALID");
@@ -55049,26 +55222,26 @@ function parseNewsDisclosureRoute(payload2) {
     throw new Error("MARKET_INTELLIGENCE_NEWS_ROUTE_IDENTITY_INVALID");
   }
   const eventEvidence = asObject(event2.evidence);
-  const market = text9(event2.market);
+  const market = text10(event2.market);
   const allowedMarkets = ["KR_STOCK", "US_STOCK", "CRYPTO_SPOT", "CRYPTO_FUTURES"];
   return {
     contract: "MarketIntelAiRouteV1",
-    serviceSha: text9(envelope4.serviceSha),
+    serviceSha: text10(envelope4.serviceSha),
     status: status2,
     event: {
       rawHash,
-      sourceId: text9(event2.sourceId),
+      sourceId: text10(event2.sourceId),
       sourceType: String(event2.sourceType ?? "UNKNOWN"),
       sourceTier: String(event2.sourceTier ?? "UNKNOWN"),
-      sourceUrl: text9(event2.sourceUrl),
-      sourceName: text9(event2.sourceName),
+      sourceUrl: text10(event2.sourceUrl),
+      sourceName: text10(event2.sourceName),
       market: allowedMarkets.includes(market) ? market : null,
-      symbol: text9(event2.symbol),
-      companyName: text9(event2.companyName),
-      publishedAt: text9(event2.publishedAt),
-      receivedAt: text9(event2.receivedAt),
-      headline: text9(event2.headline),
-      originalText: text9(event2.originalText),
+      symbol: text10(event2.symbol),
+      companyName: text10(event2.companyName),
+      publishedAt: text10(event2.publishedAt),
+      receivedAt: text10(event2.receivedAt),
+      headline: text10(event2.headline),
+      originalText: text10(event2.originalText),
       eventType: String(event2.eventType ?? "UNKNOWN"),
       evidence: {
         facts: stringArray3(eventEvidence.facts, 32),
@@ -55078,8 +55251,8 @@ function parseNewsDisclosureRoute(payload2) {
     },
     freshness: {
       state: freshnessState,
-      ageMs: finite29(freshness.ageMs),
-      reason: text9(freshness.reason)
+      ageMs: finite30(freshness.ageMs),
+      reason: text10(freshness.reason)
     },
     ai: {
       level: aiLevel,
@@ -55142,10 +55315,10 @@ async function fetchMarketIntelligence(market, rawSymbol, options = {}) {
   const symbol2 = normalizeSymbol3(rawSymbol);
   if (!symbol2) return notAvailable(market, symbol2, "MARKET_INTELLIGENCE_SYMBOL_REQUIRED");
   const baseUrl3 = normalizeBaseUrl(options.baseUrl);
-  const path37 = endpoint(market, symbol2, baseUrl3);
-  if (!path37) return notAvailable(market, symbol2, "PUBLIC_STOCK_INTELLIGENCE_EVIDENCE_NOT_CONNECTED");
+  const path38 = endpoint(market, symbol2, baseUrl3);
+  if (!path38) return notAvailable(market, symbol2, "PUBLIC_STOCK_INTELLIGENCE_EVIDENCE_NOT_CONNECTED");
   try {
-    return parsePayload(await requestJson2(path37, { headers: { accept: "application/json" } }, options), market, symbol2);
+    return parsePayload(await requestJson2(path38, { headers: { accept: "application/json" } }, options), market, symbol2);
   } catch (error) {
     return notAvailable(market, symbol2, error instanceof Error ? error.message : "MARKET_INTELLIGENCE_UNAVAILABLE");
   }
@@ -56689,7 +56862,7 @@ function memberFourMarketPaperCapitalReadback(input) {
 // src/services/automatic-live-unrealized-risk.service.ts
 init_automatic_live_position_isolation_service();
 var symbol = (value2) => value2.trim().toUpperCase().replace(/^KRW-/u, "");
-var finite30 = (value2) => typeof value2 === "number" && Number.isFinite(value2);
+var finite31 = (value2) => typeof value2 === "number" && Number.isFinite(value2);
 async function upbitOwnedPnl(input) {
   const { plan, remainingQuantity: remainingQuantity2 } = input.owned;
   if (plan.exchange !== "upbit" || plan.market !== "KRW" || plan.side !== "buy" || plan.reduceOnly) {
@@ -56697,14 +56870,14 @@ async function upbitOwnedPnl(input) {
   }
   const entries = input.orders.filter((order2) => order2.planId === plan.id && ["PARTIALLY_FILLED", "FILLED"].includes(order2.state));
   const order = entries[0];
-  if (entries.length !== 1 || !order || order.userId !== plan.userId || order.exchange !== "upbit" || !finite30(order.averageFillPrice) || order.averageFillPrice <= 0 || !finite30(order.filledQuantity) || order.filledQuantity <= 0 || !finite30(remainingQuantity2) || remainingQuantity2 <= 0 || remainingQuantity2 > order.filledQuantity + 1e-8) {
+  if (entries.length !== 1 || !order || order.userId !== plan.userId || order.exchange !== "upbit" || !finite31(order.averageFillPrice) || order.averageFillPrice <= 0 || !finite31(order.filledQuantity) || order.filledQuantity <= 0 || !finite31(remainingQuantity2) || remainingQuantity2 <= 0 || remainingQuantity2 > order.filledQuantity + 1e-8) {
     throw new Error("BACKGROUND_LIVE_PNL_COST_BASIS_EVIDENCE_REQUIRED");
   }
   let fee = order.feeAmount;
-  const paidKrw = (amount, currency) => finite30(amount) && amount >= 0 && (amount === 0 || currency === "KRW");
+  const paidKrw = (amount, currency) => finite31(amount) && amount >= 0 && (amount === 0 || currency === "KRW");
   if (!paidKrw(fee, order.feeCurrency)) {
     const fills = order.fills;
-    if (!fills?.length || fills.some((fill) => !paidKrw(fill.feeAmount, fill.feeCurrency) || !finite30(fill.quantity) || fill.quantity <= 0 || !finite30(fill.price) || fill.price <= 0)) {
+    if (!fills?.length || fills.some((fill) => !paidKrw(fill.feeAmount, fill.feeCurrency) || !finite31(fill.quantity) || fill.quantity <= 0 || !finite31(fill.price) || fill.price <= 0)) {
       throw new Error("BACKGROUND_LIVE_PNL_FEE_EVIDENCE_REQUIRED");
     }
     const quantity3 = fills.reduce((sum, fill) => sum + fill.quantity, 0);
@@ -56716,7 +56889,7 @@ async function upbitOwnedPnl(input) {
   }
   const mark = await input.readMark(plan);
   const observedAt2 = Date.parse(mark.observedAt);
-  if (mark.market !== "CRYPTO_SPOT" || symbol(mark.symbol) !== symbol(plan.symbol) || !finite30(mark.price) || mark.price <= 0 || !mark.source?.trim() || !Number.isFinite(observedAt2) || !finite30(input.nowMs) || observedAt2 > input.nowMs + 5e3 || input.nowMs - observedAt2 > 3e4) {
+  if (mark.market !== "CRYPTO_SPOT" || symbol(mark.symbol) !== symbol(plan.symbol) || !finite31(mark.price) || mark.price <= 0 || !mark.source?.trim() || !Number.isFinite(observedAt2) || !finite31(input.nowMs) || observedAt2 > input.nowMs + 5e3 || input.nowMs - observedAt2 > 3e4) {
     throw new Error("BACKGROUND_LIVE_PNL_MARK_EVIDENCE_REQUIRED");
   }
   return (mark.price - order.averageFillPrice) * remainingQuantity2 - fee * remainingQuantity2 / order.filledQuantity;
@@ -56735,14 +56908,14 @@ async function automaticLiveUnrealizedPnlKrw(input) {
       const matched = input.owned.find((row5) => row5.plan.exchange === snapshot3.provider && symbol(row5.plan.symbol) === symbol(position.symbol) && (!["toss", "kiwoom"].includes(snapshot3.provider) || row5.plan.market.toUpperCase() === position.market.toUpperCase()));
       if (!matched) throw new Error("BACKGROUND_LIVE_CANONICAL_OWNERSHIP_AMBIGUOUS");
       let pnl = position.unrealizedPnl;
-      if (!finite30(pnl) && snapshot3.provider === "upbit" && input.orders && input.readMark && input.nowMs != null) {
+      if (!finite31(pnl) && snapshot3.provider === "upbit" && input.orders && input.readMark && input.nowMs != null) {
         pnl = await upbitOwnedPnl({ owned: matched, orders: input.orders, readMark: input.readMark, nowMs: input.nowMs });
       }
-      if (!finite30(pnl)) throw new Error("BACKGROUND_LIVE_UNREALIZED_PNL_EVIDENCE_REQUIRED");
+      if (!finite31(pnl)) throw new Error("BACKGROUND_LIVE_UNREALIZED_PNL_EVIDENCE_REQUIRED");
       const fx = await input.krwPerQuoteFor(matched.plan);
-      if (!finite30(fx) || fx <= 0) throw new Error("BACKGROUND_LIVE_PNL_FX_EVIDENCE_REQUIRED");
+      if (!finite31(fx) || fx <= 0) throw new Error("BACKGROUND_LIVE_PNL_FX_EVIDENCE_REQUIRED");
       total2 += pnl * fx;
-      if (!finite30(total2)) throw new Error("BACKGROUND_LIVE_UNREALIZED_PNL_EVIDENCE_REQUIRED");
+      if (!finite31(total2)) throw new Error("BACKGROUND_LIVE_UNREALIZED_PNL_EVIDENCE_REQUIRED");
     }
   }
   return total2;
@@ -56983,19 +57156,19 @@ async function readAutomaticFuturesNativeProtection(input) {
 
 // src/services/member-auto-trading-background-worker.service.ts
 init_trade_credential_vault_service();
-import path22 from "node:path";
-import { readFile as readFile22 } from "node:fs/promises";
+import path23 from "node:path";
+import { readFile as readFile23 } from "node:fs/promises";
 
 // ../market-prediction-lab/src/member-auto-trading-paper-handoff-v1.js
 import { createHash as createHash57 } from "node:crypto";
 var MEMBER_AUTO_TRADING_PAPER_HANDOFF_VERSION = "member-auto-trading-paper-handoff-v1";
 var CASH_MARKETS4 = /* @__PURE__ */ new Set(["KR_STOCK", "US_STOCK", "CRYPTO_SPOT"]);
 var FORBIDDEN_PUBLIC_EVIDENCE_KEY = /(credential|secret|access[_-]?key|api[_-]?key|passphrase|authorization|cookie|account[_-]?id|balance|equity)/iu;
-function finite31(value2) {
+function finite32(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
 function positive20(value2) {
-  return finite31(value2) && value2 > 0;
+  return finite32(value2) && value2 > 0;
 }
 function nonEmpty16(value2) {
   return typeof value2 === "string" && value2.trim().length > 0;
@@ -57060,11 +57233,11 @@ function validatePersistedEntry(entry, cycleId, evaluatedAtMs, nowMs) {
     throw new Error("HANDOFF_ENTRY_STRATEGY_IDENTITY_INVALID");
   }
   const risk = entry.riskEvidence;
-  if (risk?.status !== "APPROVED" || risk?.source !== "TRADING_RISK_ENGINE" || risk?.allowed !== true || risk?.simulatedOnly !== true || risk?.executionAuthority !== "NONE" || !Array.isArray(risk?.blockCodes) || risk.blockCodes.length !== 0 || !positive20(risk?.recommendedQuantity) || !finite31(risk?.evaluatedAtMs) || risk.evaluatedAtMs > nowMs) {
+  if (risk?.status !== "APPROVED" || risk?.source !== "TRADING_RISK_ENGINE" || risk?.allowed !== true || risk?.simulatedOnly !== true || risk?.executionAuthority !== "NONE" || !Array.isArray(risk?.blockCodes) || risk.blockCodes.length !== 0 || !positive20(risk?.recommendedQuantity) || !finite32(risk?.evaluatedAtMs) || risk.evaluatedAtMs > nowMs) {
     throw new Error("HANDOFF_RISK_EVIDENCE_INVALID");
   }
   const evidence3 = entry.execution?.dataEvidence;
-  if (evidence3?.publicOnly !== true || evidence3?.dataQuality !== "READY" || !nonEmpty16(evidence3?.provenance) || !finite31(evidence3?.asOfMs) || !positive20(evidence3?.maxAgeMs)) {
+  if (evidence3?.publicOnly !== true || evidence3?.dataQuality !== "READY" || !nonEmpty16(evidence3?.provenance) || !finite32(evidence3?.asOfMs) || !positive20(evidence3?.maxAgeMs)) {
     throw new Error("HANDOFF_ENTRY_PUBLIC_EVIDENCE_INVALID");
   }
   if (evidence3.asOfMs > nowMs || nowMs - evidence3.asOfMs > evidence3.maxAgeMs) {
@@ -57089,10 +57262,10 @@ function validateMemberAutoTradingPaperHandoff(value2, nowMs = Date.now()) {
   if (!value2 || typeof value2 !== "object" || Array.isArray(value2)) {
     throw new Error("MEMBER_AUTO_TRADING_HANDOFF_REQUIRED");
   }
-  if (value2.schemaVersion !== MEMBER_AUTO_TRADING_PAPER_HANDOFF_VERSION || !nonEmpty16(value2.cycleId) || !finite31(value2.evaluatedAtMs) || value2.evaluatedAtMs <= 0 || !handoffSafetyValid(value2.safety) || !Array.isArray(value2.entries) || !Array.isArray(value2.blockers)) {
+  if (value2.schemaVersion !== MEMBER_AUTO_TRADING_PAPER_HANDOFF_VERSION || !nonEmpty16(value2.cycleId) || !finite32(value2.evaluatedAtMs) || value2.evaluatedAtMs <= 0 || !handoffSafetyValid(value2.safety) || !Array.isArray(value2.entries) || !Array.isArray(value2.blockers)) {
     throw new Error("MEMBER_AUTO_TRADING_HANDOFF_CONTRACT_INVALID");
   }
-  if (!finite31(nowMs) || nowMs <= 0 || nowMs < value2.evaluatedAtMs) {
+  if (!finite32(nowMs) || nowMs <= 0 || nowMs < value2.evaluatedAtMs) {
     throw new Error("MEMBER_AUTO_TRADING_HANDOFF_TIME_INVALID");
   }
   if (value2.status === "BLOCKED_DATA") {
@@ -57123,7 +57296,7 @@ var MAX_SIGNAL_SNAPSHOT_AGE_MS = 30 * 6e4;
 function nonEmpty17(value2) {
   return typeof value2 === "string" && value2.trim().length > 0;
 }
-function finite32(value2) {
+function finite33(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
 function candidateRows(snapshot3) {
@@ -57147,7 +57320,7 @@ function snapshotBlockers(snapshot3, nowMs, maximumAgeMs2, expectedServiceSha) {
   }
   if (snapshot3?.safety?.executionAuthority !== "NONE" || snapshot3?.safety?.privateTradingApiAllowed !== false || snapshot3?.safety?.realOrderAllowed !== false) blockers.push("SIGNAL_SAFETY_ENVELOPE_INVALID");
   const generatedAtMs = Date.parse(String(snapshot3?.generatedAt ?? ""));
-  if (!finite32(generatedAtMs) || generatedAtMs > nowMs || nowMs - generatedAtMs > maximumAgeMs2) {
+  if (!finite33(generatedAtMs) || generatedAtMs > nowMs || nowMs - generatedAtMs > maximumAgeMs2) {
     blockers.push("SIGNAL_SNAPSHOT_STALE_OR_FUTURE");
   }
   if (!snapshot3?.lists || LIST_NAMES.some((name) => !Array.isArray(snapshot3.lists[name]))) {
@@ -57163,7 +57336,7 @@ function selectSignalAdmittedHandoffEntries({
   expectedServiceSha
 } = {}) {
   const blockers = [];
-  if (!finite32(nowMs) || !finite32(maximumAgeMs2) || maximumAgeMs2 <= 0) blockers.push("SIGNAL_BRIDGE_CLOCK_INVALID");
+  if (!finite33(nowMs) || !finite33(maximumAgeMs2) || maximumAgeMs2 <= 0) blockers.push("SIGNAL_BRIDGE_CLOCK_INVALID");
   if (handoff?.status !== "READY" || !Array.isArray(handoff?.entries)) blockers.push("CANONICAL_HANDOFF_NOT_READY");
   blockers.push(...snapshotBlockers(snapshot3, nowMs, maximumAgeMs2, expectedServiceSha));
   if (blockers.length) {
@@ -57246,7 +57419,7 @@ var WEB_GRID_WARNINGS = Object.freeze([
   "1\uD68C \uB9AC\uC2A4\uD06C 2% \u2014 10\uC5F0\uD328 \uC2DC \uC57D -18%",
   "\uB808\uBC84\uB9AC\uC9C0\xB7\uC6B4\uC6A9\uAE08\uC561\uC740 \uD658\uACBD\uC124\uC815 \uC785\uB825\uAC12\uC744 \uB530\uB985\uB2C8\uB2E4"
 ]);
-function finite33(value2) {
+function finite34(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
 function round5(value2, digits = 8) {
@@ -57254,12 +57427,12 @@ function round5(value2, digits = 8) {
   return Math.round(value2 * factor2) / factor2;
 }
 function alignGridQuantity(rawQuantity, config = {}) {
-  if (!finite33(rawQuantity) || rawQuantity <= 0) return null;
-  const step = finite33(config.quantityStep) && config.quantityStep > 0 ? config.quantityStep : 1e-8;
+  if (!finite34(rawQuantity) || rawQuantity <= 0) return null;
+  const step = finite34(config.quantityStep) && config.quantityStep > 0 ? config.quantityStep : 1e-8;
   const digits = Math.min(8, Math.max(0, Math.round(-Math.log10(step))));
   const aligned = round5(Math.floor(rawQuantity / step + 1e-9) * step, digits);
-  const minQuantity = finite33(config.minQuantity) && config.minQuantity > 0 ? config.minQuantity : 0;
-  if (!finite33(aligned) || aligned <= 0 || aligned < minQuantity - 1e-12) return null;
+  const minQuantity = finite34(config.minQuantity) && config.minQuantity > 0 ? config.minQuantity : 0;
+  if (!finite34(aligned) || aligned <= 0 || aligned < minQuantity - 1e-12) return null;
   return aligned;
 }
 function requiredMarginForTrade(config) {
@@ -57278,7 +57451,7 @@ function weightedAverageEntry(entries) {
   let notional = 0;
   let quantity3 = 0;
   for (const entry of entries) {
-    if (!finite33(entry.price) || !finite33(entry.quantity) || entry.price <= 0 || entry.quantity <= 0) continue;
+    if (!finite34(entry.price) || !finite34(entry.quantity) || entry.price <= 0 || entry.quantity <= 0) continue;
     notional += entry.price * entry.quantity;
     quantity3 += entry.quantity;
   }
@@ -57287,8 +57460,8 @@ function weightedAverageEntry(entries) {
 }
 function openGridPosition(input) {
   const { config, price, leverage, side: side2, nowMs } = input;
-  if (!finite33(price) || price <= 0) return { position: null, reason: "PRICE_UNAVAILABLE" };
-  if (!finite33(leverage) || leverage < config.leverageMin || leverage > config.leverageMax) {
+  if (!finite34(price) || price <= 0) return { position: null, reason: "PRICE_UNAVAILABLE" };
+  if (!finite34(leverage) || leverage < config.leverageMin || leverage > config.leverageMax) {
     return { position: null, reason: "LEVERAGE_OUT_OF_RANGE" };
   }
   if (!gridTypeAllowsSide(input.gridType, side2)) {
@@ -57296,7 +57469,7 @@ function openGridPosition(input) {
   }
   const margins = slotMargins(config);
   const marginUsdt = margins[0];
-  if (!finite33(marginUsdt) || marginUsdt <= 0) return { position: null, reason: "MARGIN_UNAVAILABLE" };
+  if (!finite34(marginUsdt) || marginUsdt <= 0) return { position: null, reason: "MARGIN_UNAVAILABLE" };
   const notional = marginUsdt * leverage;
   if (notional < config.minOrderUsdt) return { position: null, reason: "MIN_ORDER_NOT_MET" };
   const quantity3 = alignGridQuantity(notional / price, config);
@@ -57310,8 +57483,8 @@ function openGridPosition(input) {
     gridType: input.gridType ?? null,
     lane: input.lane ?? null,
     trailingDisabled: input.trailingDisabled === true ? true : null,
-    takeProfitPrice: finite33(input.takeProfitPrice) && input.takeProfitPrice > 0 ? input.takeProfitPrice : null,
-    stopLossPrice: finite33(input.stopLossPrice) && input.stopLossPrice > 0 ? input.stopLossPrice : null,
+    takeProfitPrice: finite34(input.takeProfitPrice) && input.takeProfitPrice > 0 ? input.takeProfitPrice : null,
+    stopLossPrice: finite34(input.stopLossPrice) && input.stopLossPrice > 0 ? input.stopLossPrice : null,
     leverage,
     averageEntryPrice: price,
     quantity: quantity3,
@@ -57330,7 +57503,7 @@ function evaluateGridAdd(input) {
   const { position, price, nowMs, config } = input;
   const slots = position.entries.length;
   if (position.status !== "open") return { add: false, reason: "POSITION_CLOSED", marginUsdt: null, quantity: null };
-  if (!finite33(price) || price <= 0) return { add: false, reason: "PRICE_UNAVAILABLE", marginUsdt: null, quantity: null };
+  if (!finite34(price) || price <= 0) return { add: false, reason: "PRICE_UNAVAILABLE", marginUsdt: null, quantity: null };
   if (slots >= config.maxSlots) return { add: false, reason: "MAX_SLOTS", marginUsdt: null, quantity: null };
   const elapsedMs = nowMs - Date.parse(position.lastEntryAt);
   if (!Number.isFinite(elapsedMs) || elapsedMs < config.addIntervalMinutes * 6e4) {
@@ -57339,7 +57512,7 @@ function evaluateGridAdd(input) {
   const lastEntry = position.entries[position.entries.length - 1];
   const adverse = position.side === "long" ? price < lastEntry.price : price > lastEntry.price;
   if (!adverse) return { add: false, reason: "NOT_ADVERSE", marginUsdt: null, quantity: null };
-  const minStepPct = finite33(config.minAddStepPct) && config.minAddStepPct > 0 ? config.minAddStepPct : 0;
+  const minStepPct = finite34(config.minAddStepPct) && config.minAddStepPct > 0 ? config.minAddStepPct : 0;
   if (minStepPct > 0) {
     const adverseMovePct = position.side === "long" ? (lastEntry.price - price) / lastEntry.price * 100 : (price - lastEntry.price) / lastEntry.price * 100;
     if (adverseMovePct < minStepPct - 1e-9) {
@@ -57383,7 +57556,7 @@ function applyGridAdd(input) {
 }
 function positionMarginPnlPercent(position, price) {
   const avg2 = position.averageEntryPrice;
-  if (!finite33(avg2) || avg2 <= 0 || !finite33(price) || price <= 0 || !finite33(position.leverage) || position.leverage <= 0) return null;
+  if (!finite34(avg2) || avg2 <= 0 || !finite34(price) || price <= 0 || !finite34(position.leverage) || position.leverage <= 0) return null;
   const priceMovePct = position.side === "short" ? (avg2 - price) / avg2 * 100 : (price - avg2) / avg2 * 100;
   return priceMovePct * position.leverage;
 }
@@ -57394,7 +57567,7 @@ function positionMarginPnlUsdt(position, price) {
 }
 function estimateLiquidationPrice(position, config = DEFAULT_WEB_GRID_CONFIG) {
   const avg2 = position.averageEntryPrice;
-  if (!finite33(avg2) || avg2 <= 0 || !finite33(position.leverage) || position.leverage <= 1) return null;
+  if (!finite34(avg2) || avg2 <= 0 || !finite34(position.leverage) || position.leverage <= 1) return null;
   const move = 1 / position.leverage - config.maintenanceMarginRate;
   const factor2 = position.side === "long" ? 1 - move : 1 + move;
   if (factor2 <= 0) return null;
@@ -57402,15 +57575,15 @@ function estimateLiquidationPrice(position, config = DEFAULT_WEB_GRID_CONFIG) {
 }
 function exitPrices(position, config = DEFAULT_WEB_GRID_CONFIG) {
   const avg2 = position.averageEntryPrice;
-  if (!finite33(avg2) || avg2 <= 0 || !finite33(position.leverage) || position.leverage <= 0) {
+  if (!finite34(avg2) || avg2 <= 0 || !finite34(position.leverage) || position.leverage <= 0) {
     return { takeProfitPrice: null, stopLossPrice: null };
   }
   const tpMove = config.tpMarginPct / (position.leverage * 100);
   const slMove = config.slMarginPct / (position.leverage * 100);
   const computedTp = position.side === "long" ? avg2 * (1 + tpMove) : avg2 * (1 - tpMove);
   const computedSl = position.side === "long" ? avg2 * (1 - slMove) : avg2 * (1 + slMove);
-  const absTp = finite33(position.takeProfitPrice) && position.takeProfitPrice > 0 ? position.takeProfitPrice : null;
-  const absSl = finite33(position.stopLossPrice) && position.stopLossPrice > 0 ? position.stopLossPrice : null;
+  const absTp = finite34(position.takeProfitPrice) && position.takeProfitPrice > 0 ? position.takeProfitPrice : null;
+  const absSl = finite34(position.stopLossPrice) && position.stopLossPrice > 0 ? position.stopLossPrice : null;
   return {
     takeProfitPrice: absTp ?? computedTp,
     stopLossPrice: absSl ?? computedSl
@@ -57419,17 +57592,17 @@ function exitPrices(position, config = DEFAULT_WEB_GRID_CONFIG) {
 function trailingStopLevel(input) {
   const { position, favorableExtreme, config } = input;
   const avg2 = position.averageEntryPrice;
-  const armPct = finite33(config.trailArmMarginPct) ? config.trailArmMarginPct : 0;
-  const gapPct = finite33(config.trailGapMarginPct) ? config.trailGapMarginPct : 0;
+  const armPct = finite34(config.trailArmMarginPct) ? config.trailArmMarginPct : 0;
+  const gapPct = finite34(config.trailGapMarginPct) ? config.trailGapMarginPct : 0;
   if (armPct <= 0 || gapPct <= 0) return { armed: false, stopPrice: null };
-  if (!finite33(avg2) || avg2 <= 0 || !finite33(position.leverage) || position.leverage <= 0) return { armed: false, stopPrice: null };
-  if (!finite33(favorableExtreme) || favorableExtreme <= 0) return { armed: false, stopPrice: null };
+  if (!finite34(avg2) || avg2 <= 0 || !finite34(position.leverage) || position.leverage <= 0) return { armed: false, stopPrice: null };
+  if (!finite34(favorableExtreme) || favorableExtreme <= 0) return { armed: false, stopPrice: null };
   const extreme = favorableExtreme;
   const favorableMovePct = position.side === "long" ? (extreme - avg2) / avg2 * 100 : (avg2 - extreme) / avg2 * 100;
   const favorableMarginPct = favorableMovePct * position.leverage;
   if (favorableMarginPct < armPct) return { armed: false, stopPrice: null };
   const gapPricePct = gapPct / position.leverage;
-  const costPricePct = ((finite33(config.feeRatePct) ? config.feeRatePct : 0) + (finite33(config.slippagePct) ? config.slippagePct : 0)) * 2;
+  const costPricePct = ((finite34(config.feeRatePct) ? config.feeRatePct : 0) + (finite34(config.slippagePct) ? config.slippagePct : 0)) * 2;
   const breakeven = position.side === "long" ? avg2 * (1 + costPricePct / 100) : avg2 * (1 - costPricePct / 100);
   const trail = position.side === "long" ? extreme * (1 - gapPricePct / 100) : extreme * (1 + gapPricePct / 100);
   const stopPrice = position.side === "long" ? Math.max(breakeven, trail) : Math.min(breakeven, trail);
@@ -57437,9 +57610,9 @@ function trailingStopLevel(input) {
 }
 function protectionOrderPrices(position, config = DEFAULT_WEB_GRID_CONFIG, favorableExtreme = null) {
   const prices = exitPrices(position, config);
-  const trailingOn = position.trailingDisabled !== true && finite33(config.trailArmMarginPct) && config.trailArmMarginPct > 0 && finite33(config.trailGapMarginPct) && config.trailGapMarginPct > 0;
+  const trailingOn = position.trailingDisabled !== true && finite34(config.trailArmMarginPct) && config.trailArmMarginPct > 0 && finite34(config.trailGapMarginPct) && config.trailGapMarginPct > 0;
   const trailing = trailingOn ? trailingStopLevel({ position, favorableExtreme, config }) : { armed: false, stopPrice: null };
-  const stopLossPrice = trailing.armed && finite33(trailing.stopPrice) && trailing.stopPrice > 0 ? trailing.stopPrice : prices.stopLossPrice;
+  const stopLossPrice = trailing.armed && finite34(trailing.stopPrice) && trailing.stopPrice > 0 ? trailing.stopPrice : prices.stopLossPrice;
   return { takeProfitPrice: trailingOn ? null : prices.takeProfitPrice, stopLossPrice };
 }
 function evaluateExit(input) {
@@ -57448,8 +57621,8 @@ function evaluateExit(input) {
   const pnlPercent = positionMarginPnlPercent(position, price);
   if (pnlPercent == null) return { exit: false, reason: "UNAVAILABLE", pnlPercent: null };
   const trailing = position.lane === "swing1h" || position.trailingDisabled === true ? { armed: false, stopPrice: null } : trailingStopLevel({ position, favorableExtreme: input.favorableExtreme, config });
-  const absTake = finite33(position.takeProfitPrice) && position.takeProfitPrice > 0 ? position.takeProfitPrice : null;
-  const absStop = finite33(position.stopLossPrice) && position.stopLossPrice > 0 ? position.stopLossPrice : null;
+  const absTake = finite34(position.takeProfitPrice) && position.takeProfitPrice > 0 ? position.takeProfitPrice : null;
+  const absStop = finite34(position.stopLossPrice) && position.stopLossPrice > 0 ? position.stopLossPrice : null;
   if (trailing.armed && trailing.stopPrice != null) {
     const hit = position.side === "long" ? price <= trailing.stopPrice : price >= trailing.stopPrice;
     if (hit) return { exit: true, reason: "trailing_stop", pnlPercent };
@@ -57498,7 +57671,7 @@ function rollRiskDay(state2, nowMs, equityUsdt) {
   return {
     ...state2,
     day,
-    dayStartEquityUsdt: finite33(equityUsdt) && equityUsdt > 0 ? equityUsdt : state2.dayStartEquityUsdt,
+    dayStartEquityUsdt: finite34(equityUsdt) && equityUsdt > 0 ? equityUsdt : state2.dayStartEquityUsdt,
     realizedPnlTodayUsdt: 0
   };
 }
@@ -57517,13 +57690,13 @@ function evaluateEntryRisk(input) {
   const dayStart = risk.dayStartEquityUsdt > 0 ? risk.dayStartEquityUsdt : config.capitalUsdt;
   const dailyPnlPct = dayStart > 0 ? risk.realizedPnlTodayUsdt / dayStart * 100 : 0;
   if (!skipLossGuards && dailyPnlPct <= -config.dailyLossLimitPct) reasons.push("DAILY_LOSS_LIMIT");
-  if (!skipLossGuards && finite33(input.btcChange24hPct) && input.btcChange24hPct <= config.crash24hPct && input.side === "long") {
+  if (!skipLossGuards && finite34(input.btcChange24hPct) && input.btcChange24hPct <= config.crash24hPct && input.side === "long") {
     reasons.push("CRASH_LONG_BLOCK");
   }
-  if (!finite33(input.equityUsdt) || input.equityUsdt <= 0) reasons.push("EQUITY_UNAVAILABLE");
-  if (!finite33(input.newMarginUsdt) || input.newMarginUsdt <= 0) reasons.push("MARGIN_UNAVAILABLE");
+  if (!finite34(input.equityUsdt) || input.equityUsdt <= 0) reasons.push("EQUITY_UNAVAILABLE");
+  if (!finite34(input.newMarginUsdt) || input.newMarginUsdt <= 0) reasons.push("MARGIN_UNAVAILABLE");
   const totalMarginAfter = input.usedMarginUsdt + input.newMarginUsdt;
-  const freeAfter = finite33(input.equityUsdt) ? input.equityUsdt - totalMarginAfter : null;
+  const freeAfter = finite34(input.equityUsdt) ? input.equityUsdt - totalMarginAfter : null;
   if (!skipLossGuards && freeAfter != null && totalMarginAfter > 0) {
     const bufferNeeded = totalMarginAfter * (config.marginBufferPct / 100);
     if (freeAfter < bufferNeeded) reasons.push("MARGIN_BUFFER_INSUFFICIENT");
@@ -57550,7 +57723,7 @@ function registerTradeOutcome(input) {
   };
 }
 function marginRatioPercent(usedMarginUsdt, equityUsdt) {
-  if (!finite33(usedMarginUsdt) || !finite33(equityUsdt) || equityUsdt <= 0) return null;
+  if (!finite34(usedMarginUsdt) || !finite34(equityUsdt) || equityUsdt <= 0) return null;
   return usedMarginUsdt / equityUsdt * 100;
 }
 function minutesUntilTimeStop(position, nowMs) {
@@ -57561,21 +57734,21 @@ function minutesUntilTimeStop(position, nowMs) {
 
 // src/services/futures-web-grid-agent-pipeline.ts
 import { readFileSync as readFileSync9, writeFileSync as writeFileSync5, mkdirSync as mkdirSync5, renameSync as renameSync3 } from "node:fs";
-import path16 from "node:path";
+import path17 from "node:path";
 
 // src/services/futures-web-grid-ai-cooldown.ts
 import { mkdirSync as mkdirSync3, readFileSync as readFileSync7, writeFileSync as writeFileSync3 } from "node:fs";
-import path14 from "node:path";
+import path15 from "node:path";
 
 // src/services/futures-web-grid-store.ts
 import { mkdirSync as mkdirSync2, readFileSync as readFileSync6, renameSync as renameSync2, writeFileSync as writeFileSync2 } from "node:fs";
-import path13 from "node:path";
+import path14 from "node:path";
 var MAX_HISTORY = 500;
 function webGridDataDir() {
   return process.env.FUTURES_WEB_GRID_DIR?.trim() || "/opt/stock-app/data/futures-web-grid";
 }
 function tablePath(dir, name) {
-  return path13.join(dir, `${name}.json`);
+  return path14.join(dir, `${name}.json`);
 }
 function readWebGridTable(name, fallback, dir = webGridDataDir()) {
   try {
@@ -57647,16 +57820,16 @@ function readEngineConfig(dir = webGridDataDir()) {
   if (!row5 || typeof row5 !== "object") {
     return { capitalKrw: null, capitalUsdt: null, fxRate: null, fxSource: null, updatedAt: null, leverage: null };
   }
-  const finite70 = (value2) => typeof value2 === "number" && Number.isFinite(value2) && value2 > 0 ? value2 : null;
+  const finite71 = (value2) => typeof value2 === "number" && Number.isFinite(value2) && value2 > 0 ? value2 : null;
   return {
-    capitalKrw: finite70(row5.capitalKrw),
-    capitalUsdt: finite70(row5.capitalUsdt),
-    fxRate: finite70(row5.fxRate),
+    capitalKrw: finite71(row5.capitalKrw),
+    capitalUsdt: finite71(row5.capitalUsdt),
+    fxRate: finite71(row5.fxRate),
     fxSource: typeof row5.fxSource === "string" ? row5.fxSource : null,
     updatedAt: typeof row5.updatedAt === "string" ? row5.updatedAt : null,
-    leverage: finite70(row5.leverage),
-    tpMarginPct: finite70(row5.tpMarginPct),
-    slMarginPct: finite70(row5.slMarginPct)
+    leverage: finite71(row5.leverage),
+    tpMarginPct: finite71(row5.tpMarginPct),
+    slMarginPct: finite71(row5.slMarginPct)
   };
 }
 function writeEngineConfig(config, dir = webGridDataDir()) {
@@ -57717,7 +57890,7 @@ function writeManualPositions(rows6, dir = webGridDataDir()) {
 var webGridAiCooldown = /* @__PURE__ */ new Map();
 var loaded = false;
 function cooldownPath() {
-  return path14.join(webGridDataDir(), "ai_provider_cooldown.json");
+  return path15.join(webGridDataDir(), "ai_provider_cooldown.json");
 }
 function loadWebGridAiCooldown() {
   if (loaded) return;
@@ -57743,7 +57916,7 @@ function saveWebGridAiCooldown() {
     }
     const rows6 = Object.fromEntries(webGridAiCooldown.entries());
     const target = cooldownPath();
-    mkdirSync3(path14.dirname(target), { recursive: true });
+    mkdirSync3(path15.dirname(target), { recursive: true });
     writeFileSync3(target, JSON.stringify(rows6), "utf8");
   } catch {
   }
@@ -57751,7 +57924,7 @@ function saveWebGridAiCooldown() {
 
 // src/services/futures-web-grid-ai-usage.ts
 import { mkdirSync as mkdirSync4, readFileSync as readFileSync8, writeFileSync as writeFileSync4 } from "node:fs";
-import path15 from "node:path";
+import path16 from "node:path";
 var DEFAULT_DAILY_BUDGET = 800;
 var WARN_RATIO = 0.7;
 var WRITE_INTERVAL_MS = 5e3;
@@ -57765,7 +57938,7 @@ function dateKey(nowMs) {
   return new Date(nowMs).toISOString().slice(0, 10);
 }
 function usagePath() {
-  return path15.join(webGridDataDir(), "ai_usage.json");
+  return path16.join(webGridDataDir(), "ai_usage.json");
 }
 function emptyUsage(date) {
   return { date, ok: 0, fail: 0, byProvider: {}, warnedAt: null };
@@ -57950,8 +58123,8 @@ async function callPaidAiFallback(input) {
       coolDown(2 * 6e4);
       return { ok: false, error: "TIMEOUT", timedOut: true };
     }
-    const text24 = payload2?.choices?.[0]?.message?.content;
-    if (typeof text24 !== "string" || !text24.trim()) {
+    const text25 = payload2?.choices?.[0]?.message?.content;
+    if (typeof text25 !== "string" || !text25.trim()) {
       recordWebGridAiAttempt("deepseek", false);
       return { ok: false, error: "EMPTY_RESPONSE" };
     }
@@ -57963,7 +58136,7 @@ async function callPaidAiFallback(input) {
       dailyPaidCalls: paidAiFallbackDailyUsed(),
       dailyPaidMax: paidDailyMax(env)
     }));
-    return { ok: true, text: text24, provider: modelKey };
+    return { ok: true, text: text25, provider: modelKey };
   } catch {
     recordWebGridAiAttempt("deepseek", false);
     if (timedOut) coolDown(2 * 6e4);
@@ -57979,7 +58152,7 @@ var PIPELINE_MIN_CONFIDENCE = 70;
 var PIPELINE_SIGNAL_TTL_MS = 5 * 6e4;
 var BUNDLE_AGENTS = ["analysts", "bull", "risk_group"];
 var GROQ_FIRST_AGENTS = ["bull", "analysts", "risk_group"];
-function finite34(value2) {
+function finite35(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
 function asRecord4(value2) {
@@ -57990,7 +58163,7 @@ function projectMinimumRiskRewardLevel(input) {
   const entry = Number(input.entry);
   const stopLoss = Number(input.stopLoss);
   const takeProfit = Number(input.takeProfit);
-  if (!finite34(entry) || !finite34(stopLoss) || !finite34(takeProfit) || entry <= 0 || stopLoss <= 0 || takeProfit <= 0) return null;
+  if (!finite35(entry) || !finite35(stopLoss) || !finite35(takeProfit) || entry <= 0 || stopLoss <= 0 || takeProfit <= 0) return null;
   const risk = Math.abs(entry - stopLoss);
   if (!(risk > 0)) return takeProfit;
   const min = input.minRiskReward ?? PIPELINE_MIN_RISK_REWARD_RATIO;
@@ -57999,8 +58172,8 @@ function projectMinimumRiskRewardLevel(input) {
   if (directionOk && reward / risk >= min - 1e-9) return takeProfit;
   return input.side === "long" ? entry + risk * min : entry - risk * min;
 }
-function parseJsonLoose(text24) {
-  const trimmed = text24.trim().replace(/^```(?:json)?/i, "").replace(/```$/i, "").trim();
+function parseJsonLoose(text25) {
+  const trimmed = text25.trim().replace(/^```(?:json)?/i, "").replace(/```$/i, "").trim();
   try {
     return JSON.parse(trimmed);
   } catch {
@@ -58199,18 +58372,18 @@ function createDefaultPipelineAiCaller(env = process.env, fetchImpl = fetch) {
         const rawPayload = await withCallHardTimeout(response.json(), hardMs, null);
         if (!rawPayload) return { ok: false, error: "TIMEOUT", timedOut: true, rateLimited: false };
         const payload2 = Array.isArray(rawPayload.choices) || Array.isArray(rawPayload.candidates) ? rawPayload : asRecord4(rawPayload.result) ?? rawPayload;
-        let text24 = "";
+        let text25 = "";
         if (Array.isArray(payload2.candidates)) {
           const candidate = asRecord4(payload2.candidates[0]);
           const content = asRecord4(candidate?.content);
           const parts = Array.isArray(content?.parts) ? content.parts : [];
-          text24 = parts.map((part) => String(asRecord4(part)?.text ?? "")).join("");
+          text25 = parts.map((part) => String(asRecord4(part)?.text ?? "")).join("");
         } else if (Array.isArray(payload2.choices)) {
           const choice = asRecord4(payload2.choices[0]);
           const message = asRecord4(choice?.message);
-          text24 = typeof message?.content === "string" ? message.content : "";
+          text25 = typeof message?.content === "string" ? message.content : "";
         }
-        return text24 ? { ok: true, text: text24 } : { ok: false, error: "EMPTY_RESPONSE", timedOut: false, rateLimited: false };
+        return text25 ? { ok: true, text: text25 } : { ok: false, error: "EMPTY_RESPONSE", timedOut: false, rateLimited: false };
       } catch (error) {
         return { ok: false, error: timedOut ? "TIMEOUT" : "NETWORK_ERROR", timedOut, rateLimited: false };
       } finally {
@@ -58403,7 +58576,7 @@ function createDefaultPipelineAiCaller(env = process.env, fetchImpl = fetch) {
   };
 }
 function pipelineRunsPath(dir = webGridDataDir()) {
-  return path16.join(dir, "agent_pipeline_runs.json");
+  return path17.join(dir, "agent_pipeline_runs.json");
 }
 function readPipelineRuns(dir = webGridDataDir()) {
   try {
@@ -58428,7 +58601,7 @@ function buildPastReview(runs, symbol2, currentPrice2) {
   const recent = runs.filter((run) => run.symbol === symbol2 && run.final_decision !== "HOLD").slice(-3).reverse();
   if (recent.length === 0) return null;
   const last3 = recent[0];
-  const entry = finite34(last3.entry_price) ? last3.entry_price : null;
+  const entry = finite35(last3.entry_price) ? last3.entry_price : null;
   const movePct = entry != null && entry > 0 ? (currentPrice2 - entry) / entry * 100 : null;
   const decisions = recent.map((run) => `${run.created_at.slice(0, 16).replace("T", " ")} ${run.final_decision}(${run.confidence ?? "\u2014"}%)`).join(" / ");
   return { decisions, priceSinceDecisionPct: movePct };
@@ -58472,9 +58645,9 @@ function validSchema(kind, value2) {
   if ("decisions" in spec && spec.decisions && !spec.decisions.includes(String(row5.decision))) return false;
   if ("bias" in spec && spec.bias && !spec.bias.includes(String(row5.bias))) return false;
   if (kind === "ace") {
-    if (!finite34(Number(row5.confidence)) || Number(row5.confidence) < 0 || Number(row5.confidence) > 100) return false;
+    if (!finite35(Number(row5.confidence)) || Number(row5.confidence) < 0 || Number(row5.confidence) > 100) return false;
     if (String(row5.decision) !== "HOLD") {
-      if (!finite34(Number(row5.entry)) || !finite34(Number(row5.stopLoss)) || !finite34(Number(row5.takeProfit))) return false;
+      if (!finite35(Number(row5.entry)) || !finite35(Number(row5.stopLoss)) || !finite35(Number(row5.takeProfit))) return false;
     }
   }
   return true;
@@ -58745,14 +58918,14 @@ ACE: ${aceText}
   const rangeLow = ctx.indicators.low52w;
   let side2 = aceDecision === "BUY" ? "long" : aceDecision === "SELL" ? "short" : "long";
   if (sidewaysSignal) {
-    if (finite34(rangeHigh) && finite34(rangeLow) && rangeHigh > rangeLow) {
+    if (finite35(rangeHigh) && finite35(rangeLow) && rangeHigh > rangeLow) {
       const mid = (rangeHigh + rangeLow) / 2;
       side2 = ctx.price <= mid ? "long" : "short";
     } else {
       side2 = ctx.ruleFallback?.side ?? "long";
     }
   }
-  const trendDirection2 = ctx.indicators.trend === "up" || finite34(ctx.indicators.ema20) && finite34(ctx.indicators.ema60) && ctx.indicators.ema20 > ctx.indicators.ema60 ? "long" : ctx.indicators.trend === "down" || finite34(ctx.indicators.ema20) && finite34(ctx.indicators.ema60) && ctx.indicators.ema20 < ctx.indicators.ema60 ? "short" : null;
+  const trendDirection2 = ctx.indicators.trend === "up" || finite35(ctx.indicators.ema20) && finite35(ctx.indicators.ema60) && ctx.indicators.ema20 > ctx.indicators.ema60 ? "long" : ctx.indicators.trend === "down" || finite35(ctx.indicators.ema20) && finite35(ctx.indicators.ema60) && ctx.indicators.ema20 < ctx.indicators.ema60 ? "short" : null;
   const sidewaysCounterTrend = Boolean(sidewaysSignal && trendDirection2 && side2 !== trendDirection2);
   let gridType = trendGridType ?? (side2 === "long" ? "up" : "down");
   if (gridType === "up" && side2 === "short") gridType = "down";
@@ -58774,7 +58947,7 @@ ACE: ${aceText}
     entryPrice,
     stopLoss,
     takeProfit: projectedTakeProfit ?? rawTakeProfit,
-    invalidationLevel: finite34(Number(aceRow.invalidation)) ? Number(aceRow.invalidation) : null,
+    invalidationLevel: finite35(Number(aceRow.invalidation)) ? Number(aceRow.invalidation) : null,
     analysts: { taro_json: taro, diana_json: diana, nova_json: nova, vibe_json: vibe, bull_json: bull, bear_json: bear, bull2_json: bull2, ace_json: ace, risky_json: risky, safe_json: safe3, neutral_json: neutral, pm_json: pm }
   });
   function finish(input2) {
@@ -58903,7 +59076,7 @@ async function sendWebGridPaperTradeTelegram(events, input = {}) {
       undelivered.push(event2);
       continue;
     }
-    const text24 = formatWebGridPaperTradeMessage(event2, atIso);
+    const text25 = formatWebGridPaperTradeMessage(event2, atIso);
     let delivered = false;
     for (let attempt = 0; attempt <= retryDelays.length && !delivered; attempt += 1) {
       let retryable = false;
@@ -58911,7 +59084,7 @@ async function sendWebGridPaperTradeTelegram(events, input = {}) {
         const response = await doFetch(`https://api.telegram.org/bot${token3}/sendMessage`, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ chat_id: chatId, text: text24, disable_web_page_preview: true }),
+          body: JSON.stringify({ chat_id: chatId, text: text25, disable_web_page_preview: true }),
           // 응답이 멈춰도 재시도가 진행되도록 10초 상한을 둔다.
           signal: AbortSignal.timeout(1e4)
         });
@@ -58944,10 +59117,10 @@ function webGridTelegramPendingPath(env = process.env) {
   const dir = env.FUTURES_WEB_GRID_DIR?.trim() || "/opt/stock-app/data/futures-web-grid";
   return `${dir}/${WEB_GRID_TELEGRAM_PENDING_FILE}`;
 }
-function readWebGridTelegramPending(path37) {
+function readWebGridTelegramPending(path38) {
   try {
-    if (!existsSync2(path37)) return [];
-    const parsed = JSON.parse(readFileSync10(path37, "utf8"));
+    if (!existsSync2(path38)) return [];
+    const parsed = JSON.parse(readFileSync10(path38, "utf8"));
     if (!Array.isArray(parsed)) return [];
     return parsed.filter((row5) => row5 && typeof row5 === "object" && row5.event && (row5.event.mode === "paper" || row5.event.mode === "live")).map((row5) => ({
       event: row5.event,
@@ -58959,12 +59132,12 @@ function readWebGridTelegramPending(path37) {
     return [];
   }
 }
-function writeWebGridTelegramPending(path37, entries) {
+function writeWebGridTelegramPending(path38, entries) {
   try {
-    mkdirSync6(dirname8(path37), { recursive: true });
-    const tmp = `${path37}.tmp.${process.pid}`;
+    mkdirSync6(dirname8(path38), { recursive: true });
+    const tmp = `${path38}.tmp.${process.pid}`;
     writeFileSync6(tmp, JSON.stringify(entries.slice(-WEB_GRID_TELEGRAM_PENDING_MAX)));
-    renameSync4(tmp, path37);
+    renameSync4(tmp, path38);
     return true;
   } catch {
     return false;
@@ -58972,8 +59145,8 @@ function writeWebGridTelegramPending(path37, entries) {
 }
 async function notifyWebGridTradesWithBacklog(events, input = {}) {
   const env = input.env ?? process.env;
-  const path37 = input.pendingPath ?? webGridTelegramPendingPath(env);
-  const backlog = readWebGridTelegramPending(path37);
+  const path38 = input.pendingPath ?? webGridTelegramPendingPath(env);
+  const backlog = readWebGridTelegramPending(path38);
   const nowIso2 = input.atIso ?? (/* @__PURE__ */ new Date()).toISOString();
   const fresh4 = events.filter((event2) => event2.mode === "paper" || event2.mode === "live").map((event2) => ({ event: event2, atIso: nowIso2, attempts: 0, firstFailedAt: nowIso2 }));
   if (backlog.length === 0 && fresh4.length === 0) {
@@ -59000,7 +59173,7 @@ async function notifyWebGridTradesWithBacklog(events, input = {}) {
       stillPending.push({ ...entry, attempts: entry.attempts + 1 });
     }
   }
-  writeWebGridTelegramPending(path37, stillPending);
+  writeWebGridTelegramPending(path38, stillPending);
   return {
     ok: stillPending.length === 0,
     sent,
@@ -59013,17 +59186,17 @@ async function notifyWebGridTradesWithBacklog(events, input = {}) {
 
 // src/services/futures-web-grid-chart-learning.service.ts
 import { mkdirSync as mkdirSync7, readFileSync as readFileSync11, renameSync as renameSync5, writeFileSync as writeFileSync7 } from "node:fs";
-import path17 from "node:path";
+import path18 from "node:path";
 var CHART_CALIBRATION_FILE = "chart_calibration.json";
 var CHART_POLICY_CHANGES_FILE = "chart_policy_changes.json";
 var CHART_POLICY_CHANGES_MAX = 300;
 var CHART_FACTOR_MIN_SAMPLES = 8;
 var CHART_PAPER_SHADOW_TARGET = 20;
-function finite35(value2) {
+function finite36(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
 function closedRowsOf(records4) {
-  return records4.filter((row5) => row5.status === "closed" && finite35(row5.pnlUsdt));
+  return records4.filter((row5) => row5.status === "closed" && finite36(row5.pnlUsdt));
 }
 function factorValue(dimension, row5) {
   switch (dimension) {
@@ -59132,7 +59305,7 @@ function chartPolicySnapshot(calibration) {
 }
 function readWebGridChartPolicyChanges(dir = webGridDataDir()) {
   try {
-    const raw = JSON.parse(readFileSync11(path17.join(dir, CHART_POLICY_CHANGES_FILE), "utf-8"));
+    const raw = JSON.parse(readFileSync11(path18.join(dir, CHART_POLICY_CHANGES_FILE), "utf-8"));
     return Array.isArray(raw) ? raw : [];
   } catch {
     return [];
@@ -59144,7 +59317,7 @@ function syncWebGridChartPolicyLedger(records4, options = {}) {
   const next = chartPolicySnapshot(calibration);
   try {
     mkdirSync7(dir, { recursive: true });
-    const file = path17.join(dir, CHART_CALIBRATION_FILE);
+    const file = path18.join(dir, CHART_CALIBRATION_FILE);
     const tmp = `${file}.tmp-${process.pid}`;
     writeFileSync7(tmp, JSON.stringify(calibration, null, 2), "utf-8");
     renameSync5(tmp, file);
@@ -59172,7 +59345,7 @@ function syncWebGridChartPolicyLedger(records4, options = {}) {
   try {
     mkdirSync7(dir, { recursive: true });
     const trimmed = [...changes, entry].slice(-CHART_POLICY_CHANGES_MAX);
-    const file = path17.join(dir, CHART_POLICY_CHANGES_FILE);
+    const file = path18.join(dir, CHART_POLICY_CHANGES_FILE);
     const tmp = `${file}.tmp-${process.pid}`;
     writeFileSync7(tmp, JSON.stringify(trimmed, null, 2), "utf-8");
     renameSync5(tmp, file);
@@ -59184,7 +59357,7 @@ function syncWebGridChartPolicyLedger(records4, options = {}) {
 
 // src/services/futures-web-grid-signal-search-learning.service.ts
 import { mkdirSync as mkdirSync8, readFileSync as readFileSync12, renameSync as renameSync6, writeFileSync as writeFileSync8 } from "node:fs";
-import path18 from "node:path";
+import path19 from "node:path";
 var SIGNAL_SEARCH_CALIBRATION_FILE = "signal_search_calibration.json";
 var SIGNAL_SEARCH_POLICY_CHANGES_FILE = "signal_search_policy_changes.json";
 var SIGNAL_SEARCH_POLICY_CHANGES_MAX = 300;
@@ -59197,11 +59370,11 @@ var SCORE_BUCKETS = [
   { key: "80-84", min: 80, max: 85 },
   { key: "85-100", min: 85, max: 1e3 }
 ];
-function finite36(value2) {
+function finite37(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
 function withConfidence(records4) {
-  return records4.filter((row5) => row5.status === "closed" && finite36(row5.pnlUsdt) && typeof row5.signal?.confidence === "number" && Number.isFinite(row5.signal.confidence));
+  return records4.filter((row5) => row5.status === "closed" && finite37(row5.pnlUsdt) && typeof row5.signal?.confidence === "number" && Number.isFinite(row5.signal.confidence));
 }
 function statsOf2(rows6) {
   const wins = rows6.filter((row5) => (row5.pnlUsdt ?? 0) > 0).length;
@@ -59327,7 +59500,7 @@ function signalPolicySnapshot(calibration) {
 }
 function readWebGridSignalSearchPolicyChanges(dir = webGridDataDir()) {
   try {
-    const raw = JSON.parse(readFileSync12(path18.join(dir, SIGNAL_SEARCH_POLICY_CHANGES_FILE), "utf-8"));
+    const raw = JSON.parse(readFileSync12(path19.join(dir, SIGNAL_SEARCH_POLICY_CHANGES_FILE), "utf-8"));
     return Array.isArray(raw) ? raw : [];
   } catch {
     return [];
@@ -59335,7 +59508,7 @@ function readWebGridSignalSearchPolicyChanges(dir = webGridDataDir()) {
 }
 function readWebGridSignalSearchCalibration(dir = webGridDataDir()) {
   try {
-    const raw = JSON.parse(readFileSync12(path18.join(dir, SIGNAL_SEARCH_CALIBRATION_FILE), "utf-8"));
+    const raw = JSON.parse(readFileSync12(path19.join(dir, SIGNAL_SEARCH_CALIBRATION_FILE), "utf-8"));
     return raw && typeof raw === "object" ? raw : null;
   } catch {
     return null;
@@ -59347,7 +59520,7 @@ function syncWebGridSignalSearchPolicyLedger(records4, options = {}) {
   const next = signalPolicySnapshot(calibration);
   try {
     mkdirSync8(dir, { recursive: true });
-    const file = path18.join(dir, SIGNAL_SEARCH_CALIBRATION_FILE);
+    const file = path19.join(dir, SIGNAL_SEARCH_CALIBRATION_FILE);
     const tmp = `${file}.tmp-${process.pid}`;
     writeFileSync8(tmp, JSON.stringify(calibration, null, 2), "utf-8");
     renameSync6(tmp, file);
@@ -59380,7 +59553,7 @@ function syncWebGridSignalSearchPolicyLedger(records4, options = {}) {
   try {
     mkdirSync8(dir, { recursive: true });
     const trimmed = [...changes, entry].slice(-SIGNAL_SEARCH_POLICY_CHANGES_MAX);
-    const file = path18.join(dir, SIGNAL_SEARCH_POLICY_CHANGES_FILE);
+    const file = path19.join(dir, SIGNAL_SEARCH_POLICY_CHANGES_FILE);
     const tmp = `${file}.tmp-${process.pid}`;
     writeFileSync8(tmp, JSON.stringify(trimmed, null, 2), "utf-8");
     renameSync6(tmp, file);
@@ -59392,7 +59565,7 @@ function syncWebGridSignalSearchPolicyLedger(records4, options = {}) {
 
 // src/services/futures-web-grid-learning.service.ts
 import { mkdirSync as mkdirSync9, readFileSync as readFileSync13, renameSync as renameSync7, writeFileSync as writeFileSync9 } from "node:fs";
-import path19 from "node:path";
+import path20 from "node:path";
 var LEARNING_RECORDS_FILE = "learning_records.json";
 var POLICY_CHANGES_FILE = "policy_changes.json";
 var POLICY_CHANGES_MAX = 300;
@@ -59429,7 +59602,7 @@ function agentBiases(run) {
 }
 function readRecords(dir) {
   try {
-    const raw = JSON.parse(readFileSync13(path19.join(dir, LEARNING_RECORDS_FILE), "utf-8"));
+    const raw = JSON.parse(readFileSync13(path20.join(dir, LEARNING_RECORDS_FILE), "utf-8"));
     return Array.isArray(raw) ? raw : [];
   } catch {
     return [];
@@ -59439,7 +59612,7 @@ function writeRecords(records4, dir) {
   try {
     mkdirSync9(dir, { recursive: true });
     const trimmed = records4.length > LEARNING_MAX_RECORDS ? records4.slice(records4.length - LEARNING_MAX_RECORDS) : records4;
-    const file = path19.join(dir, LEARNING_RECORDS_FILE);
+    const file = path20.join(dir, LEARNING_RECORDS_FILE);
     const tmp = `${file}.tmp-${process.pid}`;
     writeFileSync9(tmp, JSON.stringify(trimmed, null, 2), "utf-8");
     renameSync7(tmp, file);
@@ -59458,7 +59631,7 @@ function upsertRecord(record23, dir) {
   writeRecords(records4, dir);
 }
 function extremesPath(dir) {
-  return path19.join(dir, POSITION_EXTREMES_FILE);
+  return path20.join(dir, POSITION_EXTREMES_FILE);
 }
 function readExtremeMap(dir) {
   try {
@@ -59986,7 +60159,7 @@ function policySnapshot(aiPolicy, entryPolicy) {
 }
 function readWebGridPolicyChanges(dir = webGridDataDir()) {
   try {
-    const raw = JSON.parse(readFileSync13(path19.join(dir, POLICY_CHANGES_FILE), "utf-8"));
+    const raw = JSON.parse(readFileSync13(path20.join(dir, POLICY_CHANGES_FILE), "utf-8"));
     return Array.isArray(raw) ? raw : [];
   } catch {
     return [];
@@ -60021,7 +60194,7 @@ function syncWebGridPolicyLedger(learningRecords, options = {}) {
   try {
     mkdirSync9(dir, { recursive: true });
     const trimmed = [...changes, entry].slice(-POLICY_CHANGES_MAX);
-    const file = path19.join(dir, POLICY_CHANGES_FILE);
+    const file = path20.join(dir, POLICY_CHANGES_FILE);
     const tmp = `${file}.tmp-${process.pid}`;
     writeFileSync9(tmp, JSON.stringify(trimmed, null, 2), "utf-8");
     renameSync7(tmp, file);
@@ -60033,10 +60206,10 @@ function syncWebGridPolicyLedger(learningRecords, options = {}) {
 
 // src/services/crypto-market-regime.service.ts
 import { mkdirSync as mkdirSync10, readFileSync as readFileSync14, renameSync as renameSync8, writeFileSync as writeFileSync10 } from "node:fs";
-import path20 from "node:path";
+import path21 from "node:path";
 var MARKET_REGIME_FILE = "market_regime.json";
 var MARKET_REGIME_MAX_AGE_MS = 15 * 6e4;
-function finite37(value2) {
+function finite38(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
 function ema3(values, period) {
@@ -60049,7 +60222,7 @@ function ema3(values, period) {
 function computeCryptoMarketRegime(input) {
   const nowMs = input.nowMs ?? Date.now();
   const closed = input.btcCandles.slice(0, -1);
-  const closes = closed.map((candle) => candle.close).filter((value2) => finite37(value2) && value2 > 0);
+  const closes = closed.map((candle) => candle.close).filter((value2) => finite38(value2) && value2 > 0);
   const ema20 = ema3(closes, 20);
   const ema60 = ema3(closes, 60);
   const btcPrice = input.btcCandles.length > 0 ? input.btcCandles[input.btcCandles.length - 1].close : null;
@@ -60058,10 +60231,10 @@ function computeCryptoMarketRegime(input) {
     const diffPct = (ema20 - ema60) / ema60 * 100;
     btcTrend = diffPct > 0.05 ? "up" : diffPct < -0.05 ? "down" : "flat";
   }
-  const tracked = input.symbolChanges.filter((row5) => finite37(row5.change24hPct));
+  const tracked = input.symbolChanges.filter((row5) => finite38(row5.change24hPct));
   const upCount = tracked.filter((row5) => row5.change24hPct > 0).length;
   const breadthUpPct = tracked.length > 0 ? Math.round(upCount / tracked.length * 1e3) / 10 : null;
-  const btcChange = finite37(input.btcChange24hPct) ? input.btcChange24hPct : null;
+  const btcChange = finite38(input.btcChange24hPct) ? input.btcChange24hPct : null;
   const reasons = [];
   let score2 = 0;
   if (btcTrend === "up") {
@@ -60107,7 +60280,7 @@ function computeCryptoMarketRegime(input) {
     regime,
     score: score2,
     btcTrend,
-    btcPrice: finite37(btcPrice) && btcPrice > 0 ? btcPrice : null,
+    btcPrice: finite38(btcPrice) && btcPrice > 0 ? btcPrice : null,
     btcChange24hPct: btcChange,
     breadthUpPct,
     symbolsTracked: tracked.length,
@@ -60115,7 +60288,7 @@ function computeCryptoMarketRegime(input) {
   };
 }
 function marketRegimeFile(dir = webGridDataDir()) {
-  return path20.join(dir, MARKET_REGIME_FILE);
+  return path21.join(dir, MARKET_REGIME_FILE);
 }
 function readCryptoMarketRegime(dir = webGridDataDir()) {
   try {
@@ -60180,19 +60353,19 @@ function paperShortValidationBlock(signal, price) {
   if (signal.source !== "pipeline:rule_fallback" && signal.source !== "pipeline:ai13") {
     return "SHORT_SIGNAL_SOURCE_INVALID";
   }
-  const px = finite38(price) && price > 0 ? price : null;
+  const px = finite39(price) && price > 0 ? price : null;
   if (px == null) return "SHORT_PRICE_UNAVAILABLE";
   const stop = signal.stopLoss;
-  if (!finite38(stop) || stop <= px) return "SHORT_STOP_INVALID";
+  if (!finite39(stop) || stop <= px) return "SHORT_STOP_INVALID";
   const stopPct = (stop - px) / px * 100;
   if (stopPct > WEB_GRID_SHORT_MAX_STOP_PRICE_PCT + 1e-9) return `SHORT_STOP_ABOVE_${WEB_GRID_SHORT_MAX_STOP_PRICE_PCT}PCT`;
-  const belowEma20 = finite38(signal.ema20) && signal.ema20 > 0 && px < signal.ema20;
-  const macdNegative = finite38(signal.macdHistogram) && signal.macdHistogram < 0;
+  const belowEma20 = finite39(signal.ema20) && signal.ema20 > 0 && px < signal.ema20;
+  const macdNegative = finite39(signal.macdHistogram) && signal.macdHistogram < 0;
   if (!belowEma20 || !macdNegative) return "SHORT_REBOUND_NOT_REJECTED";
   return null;
 }
 function shortEntryConfig(config, leverage, options = {}) {
-  const lev = finite38(leverage) && leverage > 0 ? leverage : config.leverageMin;
+  const lev = finite39(leverage) && leverage > 0 ? leverage : config.leverageMin;
   return {
     ...config,
     // 기본은 물타기 금지(1칸). paper 실험에서만 allowAveraging 으로 4칸(1/4 분할)을 허용한다.
@@ -60226,7 +60399,7 @@ function paperGridConfig(config) {
 }
 var WEB_GRID_AI_MANAGE_INTERVAL_MS = 10 * 6e4;
 var WEB_GRID_AI_CLOSE_CONFIRM_WINDOW_MS = 25 * 6e4;
-function finite38(value2) {
+function finite39(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
 function webGridConfigFromEnv(env = process.env) {
@@ -60454,7 +60627,7 @@ function webGridSwingSignalFromCandles(candles1h, h4Trend) {
 }
 function swingEntryLevels(input) {
   const { side: side2, price, atrPct, leverage } = input;
-  if (!finite38(price) || price <= 0 || !finite38(atrPct) || atrPct <= 0 || !finite38(leverage) || leverage <= 0) return null;
+  if (!finite39(price) || price <= 0 || !finite39(atrPct) || atrPct <= 0 || !finite39(leverage) || leverage <= 0) return null;
   const stopPct = Math.max(0.3, Math.round(atrPct * 2 * 1e3) / 1e3);
   const targetPct = Math.round(stopPct * 2 * 1e3) / 1e3;
   const stopLossPrice = side2 === "long" ? price * (1 - stopPct / 100) : price * (1 + stopPct / 100);
@@ -60556,7 +60729,7 @@ async function readBitgetWebGridTickers(symbols, fetchImpl = fetch) {
       const symbol2 = String(row5.symbol ?? "").toUpperCase();
       if (!wanted.has(symbol2)) continue;
       const price = Number(row5.lastPr);
-      if (!finite38(price) || price <= 0) continue;
+      if (!finite39(price) || price <= 0) continue;
       const change = Number(row5.change24h);
       const bidRaw = Number(row5.bidSz);
       const askRaw = Number(row5.askSz);
@@ -60567,7 +60740,7 @@ async function readBitgetWebGridTickers(symbols, fetchImpl = fetch) {
       const oiRaw = Number(row5.holdingAmount);
       out.set(symbol2, {
         price,
-        change24hPct: finite38(change) ? change * 100 : null,
+        change24hPct: finite39(change) ? change * 100 : null,
         bidAskImbalance,
         bidSize,
         askSize,
@@ -60920,7 +61093,7 @@ function summarizePositions(positions, priceOrMap, risk, trades, nowMs) {
   const priceOf = (symbol2) => {
     if (typeof priceOrMap === "number") return priceOrMap;
     const value2 = priceOrMap[symbol2];
-    return finite38(value2) ? value2 : 0;
+    return finite39(value2) ? value2 : 0;
   };
   const unrealized = open17.reduce((sum, row5) => sum + (positionMarginPnlUsdt(row5, priceOf(row5.symbol)) ?? 0), 0);
   return {
@@ -60947,16 +61120,16 @@ var WEB_GRID_MAX_ENTRY_EXTENSION_PCT = 1;
 var WEB_GRID_MIN_RISK_REWARD = 1.5;
 function entryQualityBlock(signal, price) {
   if (signal.source === "pipeline:rule_fallback") return null;
-  if (!finite38(price) || price <= 0) return null;
+  if (!finite39(price) || price <= 0) return null;
   const px = price;
   const ema20 = signal.ema20;
-  if (finite38(ema20) && ema20 > 0) {
+  if (finite39(ema20) && ema20 > 0) {
     const extensionPct = signal.side === "long" ? (px - ema20) / ema20 * 100 : (ema20 - px) / ema20 * 100;
     if (extensionPct > WEB_GRID_MAX_ENTRY_EXTENSION_PCT) return `CHASE_EXTENDED_${WEB_GRID_MAX_ENTRY_EXTENSION_PCT}PCT`;
   }
   const sl = signal.stopLoss;
   const tp = signal.takeProfit;
-  if (finite38(sl) && finite38(tp) && sl > 0 && tp > 0) {
+  if (finite39(sl) && finite39(tp) && sl > 0 && tp > 0) {
     const risk = Math.abs(px - sl);
     const reward = Math.abs(tp - px);
     if (risk > 0 && reward / risk < WEB_GRID_MIN_RISK_REWARD - 1e-9) return `RISK_REWARD_BELOW_${WEB_GRID_MIN_RISK_REWARD}`;
@@ -60985,7 +61158,7 @@ async function runFuturesWebGridMultiTick(input) {
   const tickerOf = (symbol2) => mapLookup(input.tickers, symbol2.toUpperCase());
   const priceOf = (symbol2) => {
     const ticker = tickerOf(symbol2.toUpperCase());
-    return ticker && finite38(ticker.price) && ticker.price > 0 ? ticker.price : null;
+    return ticker && finite39(ticker.price) && ticker.price > 0 ? ticker.price : null;
   };
   const btcChange24hPct = tickerOf("BTCUSDT")?.change24hPct ?? null;
   const tradesByMode = {
@@ -61272,7 +61445,7 @@ async function runFuturesWebGridMultiTick(input) {
       const usedMargin = openRows.reduce((sum, row5) => sum + row5.marginUsdt, 0);
       const unrealized = openRows.reduce((sum, row5) => sum + (positionMarginPnlUsdt(row5, priceOf(row5.symbol) ?? row5.averageEntryPrice) ?? 0), 0);
       const localEquity = risk[mode].dayStartEquityUsdt + risk[mode].realizedPnlTodayUsdt + unrealized;
-      const equity = mode === "live" && finite38(input.liveAvailableUsdt) ? Math.min(localEquity, input.liveAvailableUsdt) : localEquity;
+      const equity = mode === "live" && finite39(input.liveAvailableUsdt) ? Math.min(localEquity, input.liveAvailableUsdt) : localEquity;
       const leverage = config.leverageMin;
       const paperEntryMode = mode === "paper" && paperGridExperimentEnabled();
       const baseEntryConfig = paperEntryMode ? paperGridConfig(symConfig) : symConfig;
@@ -61320,7 +61493,7 @@ async function runFuturesWebGridMultiTick(input) {
       if (mode === "live") {
         if (!executor) {
           liveOk = false;
-        } else if (finite38(input.liveMaxOrderNotionalUsdt) && opened.position.quantity * px > input.liveMaxOrderNotionalUsdt) {
+        } else if (finite39(input.liveMaxOrderNotionalUsdt) && opened.position.quantity * px > input.liveMaxOrderNotionalUsdt) {
           liveOk = false;
           actions.push(`live:open_blocked:${symbol2}:ORDER_NOTIONAL_ABOVE_APPROVAL_CAP`);
         } else {
@@ -61454,7 +61627,7 @@ async function runFuturesWebGridMultiTick(input) {
         const usedMargin = openAllRows.reduce((sum, row5) => sum + row5.marginUsdt, 0);
         const unrealized = openAllRows.reduce((sum, row5) => sum + (positionMarginPnlUsdt(row5, priceOf(row5.symbol) ?? row5.averageEntryPrice) ?? 0), 0);
         const localEquity = risk[mode].dayStartEquityUsdt + risk[mode].realizedPnlTodayUsdt + unrealized;
-        const equity = mode === "live" && finite38(input.liveAvailableUsdt) ? Math.min(localEquity, input.liveAvailableUsdt) : localEquity;
+        const equity = mode === "live" && finite39(input.liveAvailableUsdt) ? Math.min(localEquity, input.liveAvailableUsdt) : localEquity;
         const gate = evaluateEntryRisk({
           config: swingConfig,
           risk: risk[mode],
@@ -61497,7 +61670,7 @@ async function runFuturesWebGridMultiTick(input) {
         if (mode === "live") {
           if (!executor) {
             liveOk = false;
-          } else if (finite38(input.liveMaxOrderNotionalUsdt) && opened.position.quantity * px > input.liveMaxOrderNotionalUsdt) {
+          } else if (finite39(input.liveMaxOrderNotionalUsdt) && opened.position.quantity * px > input.liveMaxOrderNotionalUsdt) {
             liveOk = false;
             actions.push(`live:swing_open_blocked:${symbol2}:ORDER_NOTIONAL_ABOVE_APPROVAL_CAP`);
           } else {
@@ -61648,17 +61821,17 @@ function readWebGridStatus(input = {}) {
   const config = input.config ?? webGridConfigWithStoredCapital(process.env, dir);
   const nowMs = input.nowMs ?? Date.now();
   const riskTables = readRiskTables(dir);
-  const price = finite38(input.price) ? input.price : null;
+  const price = finite39(input.price) ? input.price : null;
   const priceTable = {};
   if (input.prices) {
     for (const [symbol2, value2] of Object.entries(input.prices)) {
-      if (finite38(value2) && value2 > 0) priceTable[symbol2.toUpperCase()] = value2;
+      if (finite39(value2) && value2 > 0) priceTable[symbol2.toUpperCase()] = value2;
     }
   }
   if (price != null && price > 0 && priceTable[config.symbol.toUpperCase()] == null) priceTable[config.symbol.toUpperCase()] = price;
   const priceFor = (symbol2) => {
     const value2 = priceTable[symbol2.toUpperCase()];
-    return finite38(value2) && value2 > 0 ? value2 : price;
+    return finite39(value2) && value2 > 0 ? value2 : price;
   };
   const priceMap = { ...priceTable };
   const allRuns = readPipelineRuns(dir);
@@ -61973,7 +62146,7 @@ async function listBitgetWebGridProtectionOrders(symbol2, fetchImpl = fetch) {
     return rows6.filter((row5) => String(row5.clientOid ?? "").startsWith("webgrid-protect-")).map((row5) => ({
       orderId: String(row5.orderId ?? ""),
       clientOid: String(row5.clientOid ?? ""),
-      triggerPrice: finite38(Number(row5.triggerPrice)) ? Number(row5.triggerPrice) : null,
+      triggerPrice: finite39(Number(row5.triggerPrice)) ? Number(row5.triggerPrice) : null,
       side: typeof row5.side === "string" ? row5.side : null
     })).filter((row5) => row5.orderId);
   } catch {
@@ -61991,7 +62164,7 @@ async function placeBitgetWebGridProtectionOrders(input) {
   const priceDecimals = contract?.priceDecimals ?? 2;
   const roundPrice3 = (value2) => Number(value2.toFixed(priceDecimals));
   const placeOne = async (kind, triggerPrice) => {
-    if (!finite38(triggerPrice) || triggerPrice <= 0) return;
+    if (!finite39(triggerPrice) || triggerPrice <= 0) return;
     const rounded = roundPrice3(triggerPrice);
     if (!(rounded > 0)) return;
     const requestPath = "/api/v2/mix/order/place-plan-order";
@@ -62084,14 +62257,14 @@ async function syncFuturesWebGridProtectionOrders(input = {}) {
     const positionConfig = trailDisabled ? { ...config, trailArmMarginPct: 0, trailGapMarginPct: 0 } : config;
     const prices = protectionOrderPrices(position, positionConfig, favorableExtreme);
     const trailingArmed = trailDisabled ? false : trailingStopLevel({ position, favorableExtreme, config }).armed;
-    if (trailingArmed) armed.push({ symbol: symbol2, stopPrice: finite38(prices.stopLossPrice) ? prices.stopLossPrice : null });
+    if (trailingArmed) armed.push({ symbol: symbol2, stopPrice: finite39(prices.stopLossPrice) ? prices.stopLossPrice : null });
     const tpRows = pending.filter((row5) => row5.clientOid.startsWith("webgrid-protect-tp-"));
     const slRows = pending.filter((row5) => row5.clientOid.startsWith("webgrid-protect-sl-"));
-    const desiredTp = finite38(prices.takeProfitPrice) && prices.takeProfitPrice > 0 ? prices.takeProfitPrice : null;
-    const desiredSl = finite38(prices.stopLossPrice) && prices.stopLossPrice > 0 ? prices.stopLossPrice : null;
+    const desiredTp = finite39(prices.takeProfitPrice) && prices.takeProfitPrice > 0 ? prices.takeProfitPrice : null;
+    const desiredSl = finite39(prices.stopLossPrice) && prices.stopLossPrice > 0 ? prices.stopLossPrice : null;
     const priceMatches = (existing, desired, tolerance = 5e-4) => {
       if (existing == null || desired == null) return false;
-      if (!finite38(existing) || !finite38(desired) || existing <= 0 || desired <= 0) return false;
+      if (!finite39(existing) || !finite39(desired) || existing <= 0 || desired <= 0) return false;
       return Math.abs(existing - desired) / Math.max(existing, desired) <= tolerance;
     };
     const slTolerance = trailingArmed ? 15e-4 : 5e-4;
@@ -62126,7 +62299,7 @@ async function emergencyStopFuturesWebGrid(input = {}) {
   const readMarket = input.readMarket ?? ((symbol2) => readBitgetWebGridMarket(symbol2));
   const { executor } = input.liveExecutor !== void 0 ? { executor: input.liveExecutor } : liveExecutorFromEnv();
   const market = await readMarket(config.symbol).catch(() => null);
-  const price = market && finite38(market.price) && market.price > 0 ? market.price : null;
+  const price = market && finite39(market.price) && market.price > 0 ? market.price : null;
   const closed = { paper: 0, live: 0 };
   const failedLive = [];
   const events = [];
@@ -62222,7 +62395,7 @@ function summarizeWebGridPerformance(records4) {
   const out = {};
   for (const mode of ["paper", "live"]) {
     const rows6 = records4.filter((row5) => row5.status === "closed" && row5.mode === mode);
-    const pnls = rows6.map((row5) => finite38(row5.pnlUsdt) ? row5.pnlUsdt : 0);
+    const pnls = rows6.map((row5) => finite39(row5.pnlUsdt) ? row5.pnlUsdt : 0);
     const wins = pnls.filter((value2) => value2 > 0).length;
     const total2 = Math.round(pnls.reduce((sum, value2) => sum + value2, 0) * 100) / 100;
     const byExitReason = {};
@@ -62230,10 +62403,10 @@ function summarizeWebGridPerformance(records4) {
       const reason = row5.exitReason ?? "unknown";
       const bucket = byExitReason[reason] ?? { count: 0, pnlUsdt: 0 };
       bucket.count += 1;
-      bucket.pnlUsdt = Math.round((bucket.pnlUsdt + (finite38(row5.pnlUsdt) ? row5.pnlUsdt : 0)) * 100) / 100;
+      bucket.pnlUsdt = Math.round((bucket.pnlUsdt + (finite39(row5.pnlUsdt) ? row5.pnlUsdt : 0)) * 100) / 100;
       byExitReason[reason] = bucket;
     }
-    const holds = rows6.map((row5) => finite38(row5.holdMinutes) ? row5.holdMinutes : null).filter((v) => v != null);
+    const holds = rows6.map((row5) => finite39(row5.holdMinutes) ? row5.holdMinutes : null).filter((v) => v != null);
     out[mode] = {
       closed: rows6.length,
       wins,
@@ -62777,7 +62950,7 @@ init_trade_automation_repository();
 init_trade_automation_risk_service();
 
 // src/services/member-auto-trading-live-arm.service.ts
-import path21 from "node:path";
+import path22 from "node:path";
 import { constants as constants9 } from "node:fs";
 import { open as open12 } from "node:fs/promises";
 var DEFAULT_LIVE_ENTRY_ARM_PATH = "/opt/stock-app/.deploy/auto-trading-live-entry-arm.json";
@@ -62789,13 +62962,13 @@ async function liveEntryArmPresent(nowMs = Date.now()) {
   const targetSha = String(process.env.DEPLOY_SHA ?? "").trim().toLowerCase();
   if (!/^[a-f0-9]{40}$/u.test(targetSha)) return false;
   const configured = process.env.MEMBER_AUTO_TRADING_LIVE_ENTRY_ARM_PATH?.trim() || DEFAULT_LIVE_ENTRY_ARM_PATH;
-  if (!path21.isAbsolute(configured)) return false;
+  if (!path22.isAbsolute(configured)) return false;
   let handle;
   try {
-    handle = await open12(path21.resolve(configured), constants9.O_RDONLY | constants9.O_NOFOLLOW);
-    const stat5 = await handle.stat();
-    const insecurePosixMode = process.platform !== "win32" && Boolean(stat5.mode & 63);
-    if (!stat5.isFile() || stat5.size <= 0 || stat5.size > 16 * 1024 || typeof process.getuid === "function" && stat5.uid !== process.getuid() || insecurePosixMode) return false;
+    handle = await open12(path22.resolve(configured), constants9.O_RDONLY | constants9.O_NOFOLLOW);
+    const stat6 = await handle.stat();
+    const insecurePosixMode = process.platform !== "win32" && Boolean(stat6.mode & 63);
+    if (!stat6.isFile() || stat6.size <= 0 || stat6.size > 16 * 1024 || typeof process.getuid === "function" && stat6.uid !== process.getuid() || insecurePosixMode) return false;
     const value2 = JSON.parse(await handle.readFile("utf8"));
     const armedAtMs = Date.parse(String(value2.armedAt ?? ""));
     const activateNotBeforeMs = Date.parse(String(value2.activateNotBeforeAt ?? ""));
@@ -63238,11 +63411,11 @@ init_trade_automation_risk_service();
 init_trade_automation_types();
 var POSITION_SIZING_VERSION = "risk-position-sizing-v1";
 var RISK_HALVING_MIN_LOSSES = 3;
-function finite39(value2) {
+function finite40(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
 function positive22(value2) {
-  return finite39(value2) && value2 > 0;
+  return finite40(value2) && value2 > 0;
 }
 function add3(values, code) {
   if (!values.includes(code)) values.push(code);
@@ -63297,8 +63470,8 @@ function evaluatePositionSizing(input) {
     policyMaxOrderKrw: policy.maxOrderKrw,
     marketAllocatedKrw: Number.isFinite(marketAllocatedKrw) ? marketAllocatedKrw : Number.POSITIVE_INFINITY,
     ledgerAvailableKrw: ledger.availableKrw,
-    exchangeAvailableKrw: finite39(ledgerInput.exchangeAvailableKrw) ? ledgerInput.exchangeAvailableKrw : null,
-    exchangeMinimumKrw: finite39(input.exchangeMinimumKrw) ? input.exchangeMinimumKrw : null,
+    exchangeAvailableKrw: finite40(ledgerInput.exchangeAvailableKrw) ? ledgerInput.exchangeAvailableKrw : null,
+    exchangeMinimumKrw: finite40(input.exchangeMinimumKrw) ? input.exchangeMinimumKrw : null,
     exchangeMaximumKrw: null
   });
   const accountValue = positive22(plan.marketSnapshot?.accountValueKrw) ? Number(plan.marketSnapshot.accountValueKrw) : policy.totalCapitalKrw;
@@ -63308,12 +63481,12 @@ function evaluatePositionSizing(input) {
   const halvingThreshold = Math.max(RISK_HALVING_MIN_LOSSES, policy.maxConsecutiveLosses);
   const riskHalved = consecutiveLosses >= halvingThreshold;
   const configuredRiskPercent = Number(policy.riskPerTradePercent?.[plan.exchange]);
-  const riskPercent = finite39(configuredRiskPercent) && configuredRiskPercent > 0 ? riskHalved ? configuredRiskPercent / 2 : configuredRiskPercent : null;
+  const riskPercent = finite40(configuredRiskPercent) && configuredRiskPercent > 0 ? riskHalved ? configuredRiskPercent / 2 : configuredRiskPercent : null;
   let riskBudgetKrw = null;
   let riskCapacityNotionalKrw = null;
   let sizedQuantity = null;
-  const requestedQuantity = finite39(plan.quantity) && Number(plan.quantity) > 0 ? Number(plan.quantity) : null;
-  const requestedNotionalKrw = entryPrice != null && requestedQuantity != null ? entryPrice * requestedQuantity : finite39(plan.estimatedKrw) && Number(plan.estimatedKrw) > 0 ? Number(plan.estimatedKrw) : null;
+  const requestedQuantity = finite40(plan.quantity) && Number(plan.quantity) > 0 ? Number(plan.quantity) : null;
+  const requestedNotionalKrw = entryPrice != null && requestedQuantity != null ? entryPrice * requestedQuantity : finite40(plan.estimatedKrw) && Number(plan.estimatedKrw) > 0 ? Number(plan.estimatedKrw) : null;
   if (riskReducing) {
     warnings.push("RISK_REDUCING_EXIT_SIZING_SKIPPED: \uCCAD\uC0B0\uC740 \uC218\uB7C9\xB7\uC790\uBCF8 \uBC30\uBD84 \uAC80\uC0AC\uB85C \uB9C9\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
   } else {
@@ -63390,10 +63563,10 @@ var OPEN_ORDER_STATES2 = /* @__PURE__ */ new Set([
   "CANCEL_REQUESTED",
   "RECOVERY_REQUIRED"
 ]);
-var finite40 = (value2) => typeof value2 === "number" && Number.isFinite(value2);
-var nonNegative8 = (value2) => finite40(value2) && value2 >= 0 ? value2 : null;
+var finite41 = (value2) => typeof value2 === "number" && Number.isFinite(value2);
+var nonNegative8 = (value2) => finite41(value2) && value2 >= 0 ? value2 : null;
 var isAutomatic = (plan) => plan.executionMode === "automatic" || plan.signalReasons.includes("CANONICAL_LIVE_AUTO_HANDOFF") || plan.signalReasons.some((reason) => reason.startsWith(EXIT_PARENT2));
-var isFilled = (order) => (order.state === "FILLED" || order.state === "PARTIALLY_FILLED") && finite40(order.filledQuantity) && order.filledQuantity > QUANTITY_TOLERANCE;
+var isFilled = (order) => (order.state === "FILLED" || order.state === "PARTIALLY_FILLED") && finite41(order.filledQuantity) && order.filledQuantity > QUANTITY_TOLERANCE;
 function quoteCurrencyFor(market) {
   if (market === "us_stock") return "USD";
   if (market === "crypto_futures") return "USDT";
@@ -63402,7 +63575,7 @@ function quoteCurrencyFor(market) {
 function orderFxToKrw(order, currency) {
   if (currency === "KRW") return 1;
   const evidence3 = order.settlementFxEvidence;
-  if (!evidence3 || !finite40(evidence3.krwPerQuoteCurrency) || evidence3.krwPerQuoteCurrency <= 0) return null;
+  if (!evidence3 || !finite41(evidence3.krwPerQuoteCurrency) || evidence3.krwPerQuoteCurrency <= 0) return null;
   const expectedSource = currency === "USD" ? "YAHOO:USDKRW=X" : "UPBIT:KRW-USDT";
   if (evidence3.source !== expectedSource) return null;
   const observedAt2 = Date.parse(evidence3.observedAt);
@@ -63415,16 +63588,16 @@ function orderFxToKrw(order, currency) {
 function orderFee(order) {
   const fills = order.fills ?? [];
   if (fills.length > 0) {
-    if (fills.some((fill) => !finite40(fill.feeAmount) || !fill.feeCurrency || fill.feeCurrency !== fills[0].feeCurrency)) {
+    if (fills.some((fill) => !finite41(fill.feeAmount) || !fill.feeCurrency || fill.feeCurrency !== fills[0].feeCurrency)) {
       return null;
     }
     return { fee: fills.reduce((sum, fill) => sum + Number(fill.feeAmount), 0), currency: fills[0].feeCurrency };
   }
-  if (!finite40(order.feeAmount) || !order.feeCurrency) return null;
+  if (!finite41(order.feeAmount) || !order.feeCurrency) return null;
   return { fee: order.feeAmount, currency: order.feeCurrency };
 }
 function orderFilledNotional(order) {
-  if (!finite40(order.filledQuantity) || !finite40(order.averageFillPrice)) return null;
+  if (!finite41(order.filledQuantity) || !finite41(order.averageFillPrice)) return null;
   return order.filledQuantity * order.averageFillPrice;
 }
 function positionSymbolKey(value2) {
@@ -63440,24 +63613,24 @@ function cashAvailableKrw(snapshot3, currency, fxToKrw) {
   const balance = (snapshot3.balances ?? []).find(
     (row5) => String(row5.currency ?? "").trim().toUpperCase() === currency
   );
-  if (!balance || !finite40(balance.available)) {
+  if (!balance || !finite41(balance.available)) {
     return { krw: null, fx: null, source: null, code: `CASH_BALANCE_UNAVAILABLE:${currency}` };
   }
   if (currency === "KRW") return { krw: balance.available, fx: 1, source: "BROKER_BALANCE:KRW", code: null };
   const supplied = fxToKrw?.[currency];
-  if (finite40(supplied) && supplied > 0) {
+  if (finite41(supplied) && supplied > 0) {
     return { krw: balance.available * supplied, fx: supplied, source: "CALLER_FX", code: null };
   }
-  if (finite40(balance.total) && balance.total > 0 && finite40(balance.estimatedKrwValue)) {
+  if (finite41(balance.total) && balance.total > 0 && finite41(balance.estimatedKrwValue)) {
     const derived = balance.estimatedKrwValue / balance.total;
-    if (finite40(derived) && derived > 0) {
+    if (finite41(derived) && derived > 0) {
       return { krw: balance.available * derived, fx: derived, source: "BROKER_BALANCE_VALUATION", code: null };
     }
   }
   return { krw: null, fx: null, source: null, code: `FX_UNVERIFIED:${currency}` };
 }
 function evaluateMarketLedgerReconciliation(input) {
-  const nowMs = finite40(input.nowMs) ? Number(input.nowMs) : Date.now();
+  const nowMs = finite41(input.nowMs) ? Number(input.nowMs) : Date.now();
   const checkedAt = new Date(nowMs).toISOString();
   const market = tradingAssetClassForPlan(input.plan);
   const provider = input.plan.exchange;
@@ -63471,7 +63644,7 @@ function evaluateMarketLedgerReconciliation(input) {
     realizedPnlKrw: null,
     costsKrw: null,
     cashAvailableKrw: null,
-    capitalMovementsKrw: finite40(input.capitalMovementsKrw) ? Number(input.capitalMovementsKrw) : null,
+    capitalMovementsKrw: finite41(input.capitalMovementsKrw) ? Number(input.capitalMovementsKrw) : null,
     balanceCurrency: currency,
     fxToKrw: null,
     fxSource: null,
@@ -63538,7 +63711,7 @@ function evaluateMarketLedgerReconciliation(input) {
     unverifiedCodes.push("AUTO_POSITION_HISTORY_INCOMPLETE");
   }
   const positions = (input.snapshot.positions ?? []).filter(
-    (position) => finite40(position.quantity) && Math.abs(position.quantity) > QUANTITY_TOLERANCE
+    (position) => finite41(position.quantity) && Math.abs(position.quantity) > QUANTITY_TOLERANCE
   );
   const ownedSymbols = new Set(owned.map((row5) => positionSymbolKey(row5.plan.symbol)));
   const manualPositions = positions.filter(
@@ -63552,7 +63725,7 @@ function evaluateMarketLedgerReconciliation(input) {
     const entryOrder = filledOrders.find((order) => order.planId === row5.plan.id);
     const notional = entryOrder ? orderFilledNotional(entryOrder) : null;
     const fx = entryOrder ? orderFxToKrw(entryOrder, currency) : null;
-    if (notional == null || fx == null || !finite40(entryOrder.filledQuantity) || entryOrder.filledQuantity <= 0) {
+    if (notional == null || fx == null || !finite41(entryOrder.filledQuantity) || entryOrder.filledQuantity <= 0) {
       autoPositionCost = null;
       unverifiedCodes.push("AUTO_POSITION_COST_UNVERIFIED");
       break;
@@ -63576,7 +63749,7 @@ function evaluateMarketLedgerReconciliation(input) {
     let tax = 0;
     const orderPlan = plansById.get(order.planId);
     if (market === "domestic_stock" && orderPlan?.side === "sell") {
-      if (!finite40(order.taxAmount)) {
+      if (!finite41(order.taxAmount)) {
         costs = null;
         unverifiedCodes.push("SELL_TAX_UNVERIFIED");
         break;
@@ -63588,7 +63761,7 @@ function evaluateMarketLedgerReconciliation(input) {
       }
       tax = order.taxAmount;
     } else if (order.taxAmount != null) {
-      if (!finite40(order.taxAmount) || order.taxCurrency != null && order.taxCurrency !== currency) {
+      if (!finite41(order.taxAmount) || order.taxCurrency != null && order.taxCurrency !== currency) {
         costs = null;
         unverifiedCodes.push("ORDER_COST_UNVERIFIED");
         break;
@@ -63618,21 +63791,21 @@ function evaluateMarketLedgerReconciliation(input) {
       const fx = orderFxToKrw(exitOrder2, currency);
       const notional = orderFilledNotional(exitOrder2);
       const fee = orderFee(exitOrder2);
-      if (fx == null || notional == null || !fee || !finite40(exitOrder2.filledQuantity) || fee.currency !== currency) {
+      if (fx == null || notional == null || !fee || !finite41(exitOrder2.filledQuantity) || fee.currency !== currency) {
         realized = null;
         unverifiedCodes.push("REALIZED_PNL_UNVERIFIED");
         break;
       }
       let tax = 0;
       if (market === "domestic_stock") {
-        if (!finite40(exitOrder2.taxAmount)) {
+        if (!finite41(exitOrder2.taxAmount)) {
           realized = null;
           unverifiedCodes.push("SELL_TAX_UNVERIFIED");
           break;
         }
         tax = exitOrder2.taxAmount;
       } else if (exitOrder2.taxAmount != null) {
-        if (!finite40(exitOrder2.taxAmount) || exitOrder2.taxCurrency != null && exitOrder2.taxCurrency !== currency) {
+        if (!finite41(exitOrder2.taxAmount) || exitOrder2.taxCurrency != null && exitOrder2.taxCurrency !== currency) {
           realized = null;
           unverifiedCodes.push("REALIZED_PNL_UNVERIFIED");
           break;
@@ -63679,8 +63852,8 @@ function evaluateMarketLedgerReconciliation(input) {
   const cash = cashAvailableKrw(input.snapshot, currency, input.fxToKrw);
   if (cash.code) unverifiedCodes.push(cash.code);
   const allocation = nonNegative8(input.policy.maxAssetClassKrw?.[market]);
-  if (!finite40(allocation) || allocation <= 0) unverifiedCodes.push("MARKET_ALLOCATION_UNAVAILABLE");
-  const movements = finite40(input.capitalMovementsKrw) ? Number(input.capitalMovementsKrw) : null;
+  if (!finite41(allocation) || allocation <= 0) unverifiedCodes.push("MARKET_ALLOCATION_UNAVAILABLE");
+  const movements = finite41(input.capitalMovementsKrw) ? Number(input.capitalMovementsKrw) : null;
   if (movements == null) unverifiedCodes.push("CAPITAL_MOVEMENT_LEDGER_UNAVAILABLE");
   const evidence3 = {
     autoPositionCostKrw: autoPositionCost,
@@ -63700,7 +63873,7 @@ function evaluateMarketLedgerReconciliation(input) {
     warnings
   };
   const comparableCash = cash.krw != null && movements != null ? cash.krw - movements : null;
-  const projection = finite40(allocation) && reserved != null && autoPositionCost != null ? projectMarketLedger({
+  const projection = finite41(allocation) && reserved != null && autoPositionCost != null ? projectMarketLedger({
     market,
     allocatedKrw: allocation,
     openOrderReservedKrw: reserved,
@@ -63746,18 +63919,18 @@ function kiwoomReadonlyRecoveryRequestValid(request) {
 function record15(value2) {
   return value2 !== null && typeof value2 === "object" && !Array.isArray(value2);
 }
-function text10(value2) {
+function text11(value2) {
   return String(value2 ?? "").trim();
 }
 function quantity2(value2) {
-  const raw = text10(value2);
+  const raw = text11(value2);
   if (!/^\+?\d+$/u.test(raw)) throw new Error("KIWOOM_ORDER_QUANTITY_INVALID");
   const n = Number(raw);
   if (!Number.isSafeInteger(n) || n < 0) throw new Error("KIWOOM_ORDER_QUANTITY_INVALID");
   return n;
 }
 function positivePrice(value2) {
-  const raw = text10(value2);
+  const raw = text11(value2);
   if (!/^\+?\d+(?:\.\d+)?$/u.test(raw) || !(Number(raw) > 0) || !Number.isFinite(Number(raw))) {
     throw new Error("KIWOOM_ORDER_FILL_PRICE_INVALID");
   }
@@ -63783,12 +63956,12 @@ async function readCompleteKiwoomOrderRows(request, send) {
     if (!Array.isArray(part) || part.some((row5) => !record15(row5))) throw new Error("KIWOOM_RECOVERY_ROWS_INVALID");
     rows6.push(...part);
     if (rows6.length > 1e4) throw new Error("KIWOOM_RECOVERY_HISTORY_BOUND_EXCEEDED");
-    const cont = text10(response.contYn).toUpperCase();
+    const cont = text11(response.contYn).toUpperCase();
     if (cont === "" || cont === "N") {
-      if (text10(response.nextKey)) throw new Error("KIWOOM_RECOVERY_CONTINUATION_INVALID");
+      if (text11(response.nextKey)) throw new Error("KIWOOM_RECOVERY_CONTINUATION_INVALID");
       return rows6;
     }
-    const key3 = text10(response.nextKey);
+    const key3 = text11(response.nextKey);
     if (cont !== "Y" || !key3 || key3.length > 50 || seenKeys.has(key3) || part.length === 0) {
       throw new Error("KIWOOM_RECOVERY_CONTINUATION_INVALID");
     }
@@ -63804,20 +63977,20 @@ function kiwoomReadonlyRecoverySnapshot(rows6, plan, order, contract) {
   if (!kiwoomRecoveryOrderIdentityValid(plan, order)) throw new Error("KIWOOM_RECOVERY_ORDER_ID_INVALID");
   const us = plan.market === "US";
   if (us !== contract.startsWith("ust")) throw new Error("KIWOOM_RECOVERY_MARKET_CONTRACT_MISMATCH");
-  const matches2 = rows6.filter((row6) => text10(row6.ord_no) === order.exchangeOrderId);
+  const matches2 = rows6.filter((row6) => text11(row6.ord_no) === order.exchangeOrderId);
   if (!matches2.length) return null;
   if (matches2.length !== 1) throw new Error("KIWOOM_RECOVERY_ORDER_ROW_AMBIGUOUS");
   const row5 = matches2[0];
-  const symbol2 = (value2) => us ? text10(value2).toUpperCase() : text10(value2).replace(/^A/u, "").toUpperCase();
-  if (symbol2(row5.stk_cd) !== symbol2(plan.symbol) || us && text10(row5.crnc_code) !== "USD") throw new Error("KIWOOM_ORDER_IDENTITY_MISMATCH");
-  const side2 = us ? text10(row5.slby_tp ?? row5.slby_tp_nm) : text10(row5.io_tp_nm);
+  const symbol2 = (value2) => us ? text11(value2).toUpperCase() : text11(value2).replace(/^A/u, "").toUpperCase();
+  if (symbol2(row5.stk_cd) !== symbol2(plan.symbol) || us && text11(row5.crnc_code) !== "USD") throw new Error("KIWOOM_ORDER_IDENTITY_MISMATCH");
+  const side2 = us ? text11(row5.slby_tp ?? row5.slby_tp_nm) : text11(row5.io_tp_nm);
   if (!(plan.side === "buy" ? ["2", "\uB9E4\uC218", "+\uB9E4\uC218", "\uD604\uAE08\uB9E4\uC218"].includes(side2) : ["1", "\uB9E4\uB3C4", "-\uB9E4\uB3C4", "\uD604\uAE08\uB9E4\uB3C4"].includes(side2))) throw new Error("KIWOOM_ORDER_SIDE_MISMATCH");
   const requested = quantity2(row5.ord_qty);
   const remaining = quantity2(contract === "ka10075" ? row5.oso_qty : row5.ord_remnq);
   const filled = contract === "ka10075" ? requested - remaining : quantity2(row5.cntr_qty);
   if (requested <= 0 || filled < 0 || remaining > requested || filled + remaining > requested || order.requestedQuantity !== null && requested !== order.requestedQuantity) throw new Error("KIWOOM_ORDER_QUANTITY_INVALID");
-  const status2 = text10(row5.ord_stat_nm ?? row5.ord_stat ?? row5.ord_stt ?? row5.acpt_tp);
-  const modification = text10(row5.mdfy_cncl);
+  const status2 = text11(row5.ord_stat_nm ?? row5.ord_stat ?? row5.ord_stt ?? row5.acpt_tp);
+  const modification = text11(row5.mdfy_cncl);
   if (/정정/u.test(modification) || /정정/u.test(status2) || us && quantity2(row5.mdfy_qty) !== 0) {
     throw new Error("KIWOOM_RECOVERY_AMENDMENT_REQUIRES_REVIEW");
   }
@@ -63906,7 +64079,7 @@ function assertReadonlyOrderRecoveryRequest(baseUrl3, request) {
     throw new Error("ORDER_RECOVERY_READONLY_TRANSPORT_REQUIRED");
   }
 }
-function text11(value2) {
+function text12(value2) {
   const parsed = String(value2 ?? "").trim();
   return parsed ? parsed : null;
 }
@@ -63961,17 +64134,17 @@ async function sendRecoveryRequest(baseUrl3, request) {
   return (await sendRecoveryResponse(baseUrl3, request)).payload;
 }
 function bitgetData(payload2, expectedClientOid) {
-  const code = text11(payload2.code);
+  const code = text12(payload2.code);
   if (!code || !/^\d{5}$/u.test(code)) throw new Error("BITGET_INVALID_RESPONSE");
   if (code !== "00000") throw new Error(`BITGET_${code}`);
   const candidate = payload2.data;
   if (!isRecord4(candidate)) throw new Error("BITGET_INVALID_RESPONSE");
-  if (text11(candidate.clientOid) !== expectedClientOid) throw new Error("BITGET_INVALID_RESPONSE");
+  if (text12(candidate.clientOid) !== expectedClientOid) throw new Error("BITGET_INVALID_RESPONSE");
   return candidate;
 }
 function upbitData(payload2, expectedIdentifier) {
   if (payload2.error) throw new Error("UPBIT_ORDER_LOOKUP_FAILED");
-  if (text11(payload2.identifier) !== expectedIdentifier) throw new Error("UPBIT_INVALID_RESPONSE");
+  if (text12(payload2.identifier) !== expectedIdentifier) throw new Error("UPBIT_INVALID_RESPONSE");
   return payload2;
 }
 function stateFromBitget(status2, filledQuantity) {
@@ -63995,20 +64168,20 @@ function fillFromRow(row5, fallbackId, fallbackTime) {
   const quantity3 = finiteNumber5(row5.quantity ?? row5.size ?? row5.volume ?? row5.fillQuantity ?? row5.fillSz);
   if (price === null || price <= 0 || quantity3 === null || quantity3 <= 0) return null;
   return {
-    id: text11(row5.id ?? row5.tradeId ?? row5.uuid) ?? fallbackId,
+    id: text12(row5.id ?? row5.tradeId ?? row5.uuid) ?? fallbackId,
     price,
     quantity: quantity3,
     feeAmount: finiteNumber5(row5.feeAmount ?? row5.fee ?? row5.paid_fee),
-    feeCurrency: text11(row5.feeCurrency ?? row5.feeCcy ?? row5.fee_currency),
+    feeCurrency: text12(row5.feeCurrency ?? row5.feeCcy ?? row5.fee_currency),
     filledAt: timestamp3(row5.filledAt ?? row5.trade_time_utc ?? row5.created_at ?? row5.uTime) ?? fallbackTime ?? (/* @__PURE__ */ new Date(0)).toISOString()
   };
 }
 function bitgetSnapshot(payload2, plan, order) {
   const row5 = bitgetData(payload2, order.clientOrderId);
-  if (text11(row5.symbol)?.toUpperCase() !== plan.symbol.toUpperCase()) {
+  if (text12(row5.symbol)?.toUpperCase() !== plan.symbol.toUpperCase()) {
     throw new Error("BITGET_ORDER_IDENTITY_MISMATCH");
   }
-  const exchangeOrderId = text11(row5.orderId ?? row5.order_id);
+  const exchangeOrderId = text12(row5.orderId ?? row5.order_id);
   if (!exchangeOrderId || !/^[1-9]\d{0,39}$/u.test(exchangeOrderId)) throw new Error("BITGET_ORDER_IDENTITY_MISMATCH");
   const providerStatusCode = String(row5.status ?? row5.state ?? "").toLowerCase();
   const requestedQuantity = finiteNumber5(row5.size ?? row5.quantity ?? row5.qty) ?? order.requestedQuantity;
@@ -64028,7 +64201,7 @@ function bitgetSnapshot(payload2, plan, order) {
     averageFillPrice: finiteNumber5(row5.priceAvg ?? row5.averagePrice ?? row5.avgPrice),
     fills,
     feeAmount: finiteNumber5(row5.feeAmount ?? row5.fee),
-    feeCurrency: text11(row5.feeCurrency ?? row5.feeCcy),
+    feeCurrency: text12(row5.feeCurrency ?? row5.feeCcy),
     exchangeCreatedAt: timestamp3(row5.cTime ?? row5.createdTime ?? row5.created_at),
     exchangeUpdatedAt: updatedAt,
     cancelable: state2 === "ACCEPTED" || state2 === "PARTIALLY_FILLED",
@@ -64036,22 +64209,22 @@ function bitgetSnapshot(payload2, plan, order) {
   };
 }
 function bitgetSnapshotByOrderId(payload2, plan, order) {
-  const code = text11(payload2.code);
+  const code = text12(payload2.code);
   if (!code || !/^\d{5}$/u.test(code)) throw new Error("BITGET_INVALID_RESPONSE");
   if (code !== "00000") throw new Error(`BITGET_${code}`);
   const candidate = payload2.data;
   if (!isRecord4(candidate)) throw new Error("BITGET_INVALID_RESPONSE");
-  const providerOrderId = text11(candidate.orderId ?? candidate.order_id);
+  const providerOrderId = text12(candidate.orderId ?? candidate.order_id);
   if (!providerOrderId) throw new Error("BITGET_ORDER_IDENTITY_MISMATCH");
   if (order.exchangeOrderId && providerOrderId !== order.exchangeOrderId) {
     throw new Error("BITGET_ORDER_IDENTITY_MISMATCH");
   }
-  return bitgetSnapshot(payload2, plan, { ...order, clientOrderId: text11(candidate.clientOid) ?? order.clientOrderId });
+  return bitgetSnapshot(payload2, plan, { ...order, clientOrderId: text12(candidate.clientOid) ?? order.clientOrderId });
 }
 function upbitSnapshot(payload2, plan, order) {
   const row5 = upbitData(payload2, order.clientOrderId);
   const expectedMarket2 = `KRW-${plan.symbol.toUpperCase().replace(/^KRW-/, "")}`;
-  if (text11(row5.market)?.toUpperCase() !== expectedMarket2) throw new Error("UPBIT_ORDER_IDENTITY_MISMATCH");
+  if (text12(row5.market)?.toUpperCase() !== expectedMarket2) throw new Error("UPBIT_ORDER_IDENTITY_MISMATCH");
   const providerStatusCode = String(row5.state ?? "").toLowerCase();
   const quoteSized = row5.ord_type === "price";
   if (quoteSized && (plan.orderType !== "market" || plan.side !== "buy" || row5.side !== "bid" || finiteNumber5(plan.quoteAmount) === null || Number(plan.quoteAmount) <= 0 || finiteNumber5(row5.price) === null || Number(row5.price) <= 0 || Number(row5.price) > Number(plan.quoteAmount) || row5.volume !== null && row5.volume !== void 0)) {
@@ -64068,7 +64241,7 @@ function upbitSnapshot(payload2, plan, order) {
   const weightedValue = fills.reduce((sum, fill) => sum + fill.price * fill.quantity, 0);
   const weightedQuantity = fills.reduce((sum, fill) => sum + fill.quantity, 0);
   return {
-    exchangeOrderId: text11(row5.uuid) ?? order.exchangeOrderId,
+    exchangeOrderId: text12(row5.uuid) ?? order.exchangeOrderId,
     state: state2,
     requestedQuantity,
     filledQuantity,
@@ -64088,7 +64261,7 @@ function upbitSnapshot(payload2, plan, order) {
 function upbitContractViolationSnapshot(payload2, plan, order) {
   const row5 = upbitData(payload2, order.clientOrderId);
   const expectedMarket2 = `KRW-${plan.symbol.toUpperCase().replace(/^KRW-/, "")}`;
-  if (text11(row5.market)?.toUpperCase() !== expectedMarket2) {
+  if (text12(row5.market)?.toUpperCase() !== expectedMarket2) {
     return { state: null, errorCode: "UPBIT_ORDER_IDENTITY_MISMATCH" };
   }
   if (row5.ord_type !== "price") {
@@ -64109,7 +64282,7 @@ function upbitContractViolationSnapshot(payload2, plan, order) {
   const now = (/* @__PURE__ */ new Date()).toISOString();
   const patch = {
     ...order,
-    exchangeOrderId: text11(row5.uuid) ?? order.exchangeOrderId,
+    exchangeOrderId: text12(row5.uuid) ?? order.exchangeOrderId,
     requestedQuantity: null,
     filledQuantity,
     remainingQuantity: finiteNumber5(row5.remaining_volume) ?? 0,
@@ -64150,7 +64323,7 @@ function upbitContractViolationSnapshot(payload2, plan, order) {
 }
 function tossData(payload2) {
   if (payload2.error) throw new Error("TOSS_ORDER_LOOKUP_FAILED");
-  const code = text11(payload2.code ?? payload2.return_code);
+  const code = text12(payload2.code ?? payload2.return_code);
   if (code && !["0", "00000", "SUCCESS"].includes(code.toUpperCase())) {
     throw new Error(/^\d{1,6}$/u.test(code) ? `TOSS_${code}` : "TOSS_ORDER_LOOKUP_FAILED");
   }
@@ -64158,7 +64331,7 @@ function tossData(payload2) {
 }
 function tossToken(payload2) {
   const row5 = isRecord4(payload2.result) ? payload2.result : isRecord4(payload2.data) ? payload2.data : payload2;
-  const token3 = text11(row5.access_token ?? row5.accessToken ?? payload2.access_token);
+  const token3 = text12(row5.access_token ?? row5.accessToken ?? payload2.access_token);
   if (!token3) throw new Error("TOSS_TOKEN_MISSING");
   return token3;
 }
@@ -64174,11 +64347,11 @@ function stateFromToss(status2, filledQuantity) {
 }
 function tossSnapshot(payload2, plan, order) {
   const row5 = tossData(payload2);
-  const orderId = text11(row5.orderId ?? row5.order_id);
+  const orderId = text12(row5.orderId ?? row5.order_id);
   if (!orderId || order.exchangeOrderId && order.exchangeOrderId !== orderId) {
     throw new Error("TOSS_ORDER_IDENTITY_MISMATCH");
   }
-  if (text11(row5.symbol)?.toUpperCase() !== plan.symbol.toUpperCase()) throw new Error("TOSS_ORDER_IDENTITY_MISMATCH");
+  if (text12(row5.symbol)?.toUpperCase() !== plan.symbol.toUpperCase()) throw new Error("TOSS_ORDER_IDENTITY_MISMATCH");
   const execution = isRecord4(row5.execution) ? row5.execution : {};
   const requestedQuantity = finiteNumber5(row5.quantity) ?? order.requestedQuantity;
   const filledQuantity = knownFilledQuantity(execution.filledQuantity ?? row5.filledQuantity ?? row5.executedQuantity, "TOSS");
@@ -64195,7 +64368,7 @@ function tossSnapshot(payload2, plan, order) {
     averageFillPrice: finiteNumber5(execution.averageFillPrice ?? execution.averagePrice ?? row5.averageFillPrice),
     fills: [],
     feeAmount: finiteNumber5(execution.feeAmount ?? row5.feeAmount),
-    feeCurrency: text11(execution.feeCurrency ?? row5.feeCurrency),
+    feeCurrency: text12(execution.feeCurrency ?? row5.feeCurrency),
     exchangeCreatedAt: timestamp3(row5.createdAt ?? row5.created_at),
     exchangeUpdatedAt: timestamp3(row5.updatedAt ?? row5.updated_at ?? execution.updatedAt),
     cancelable: state2 === "ACCEPTED" || state2 === "PARTIALLY_FILLED",
@@ -64207,9 +64380,9 @@ function tossOpenOrderId(payload2, expectedClientOrderId) {
   const result2 = payload2.result;
   const values = Array.isArray(result2) ? result2 : isRecord4(result2) && Array.isArray(result2.orders) ? result2.orders : null;
   if (!values || values.some((row5) => !isRecord4(row5))) throw new Error("TOSS_OPEN_ORDER_RESPONSE_INVALID");
-  const matching = values.filter((row5) => text11(row5.clientOrderId ?? row5.client_order_id) === expectedClientOrderId);
+  const matching = values.filter((row5) => text12(row5.clientOrderId ?? row5.client_order_id) === expectedClientOrderId);
   if (matching.length > 1) throw new Error("TOSS_RECOVERY_ORDER_ROW_AMBIGUOUS");
-  const orderId = matching.length === 1 ? text11(matching[0].orderId ?? matching[0].order_id) : null;
+  const orderId = matching.length === 1 ? text12(matching[0].orderId ?? matching[0].order_id) : null;
   if (matching.length === 1 && !orderId) throw new Error("TOSS_ORDER_IDENTITY_MISMATCH");
   return orderId;
 }
@@ -64222,7 +64395,7 @@ function assertKiwoom(payload2) {
 }
 function kiwoomToken(payload2) {
   const nested = isRecord4(payload2.data) ? payload2.data : null;
-  const token3 = text11(payload2.token ?? nested?.token);
+  const token3 = text12(payload2.token ?? nested?.token);
   if (!token3) throw new Error("KIWOOM_TOKEN_MISSING");
   return token3;
 }
@@ -64814,24 +64987,24 @@ var PENDING_OWNER_STATES = /* @__PURE__ */ new Set([
   "RECOVERY_REQUIRED"
 ]);
 var UPBIT_SINGLE_PAGE_LIMIT = 100;
-function text12(value2) {
+function text13(value2) {
   const normalized = String(value2 ?? "").trim();
   return normalized || null;
 }
 function canOwnPendingExchangeOrder(order) {
   if (PENDING_OWNER_STATES.has(order.state)) return true;
-  return order.state === "SUBMITTED" && Boolean(text12(order.submissionStartedAt));
+  return order.state === "SUBMITTED" && Boolean(text13(order.submissionStartedAt));
 }
 function assertNoOrphanExchangeOrders(exchange, pendingOrders, localOrders) {
   if (exchange === "upbit" && pendingOrders.length >= UPBIT_SINGLE_PAGE_LIMIT) {
     throw new Error("UPBIT_OPEN_ORDER_SCAN_INCOMPLETE");
   }
   const activeLocalOrders = localOrders.filter((order) => order.exchange === exchange && canOwnPendingExchangeOrder(order));
-  const knownClientOrderIds = new Set(activeLocalOrders.map((order) => text12(order.clientOrderId)).filter(Boolean));
-  const knownExchangeOrderIds = new Set(activeLocalOrders.map((order) => text12(order.exchangeOrderId)).filter(Boolean));
+  const knownClientOrderIds = new Set(activeLocalOrders.map((order) => text13(order.clientOrderId)).filter(Boolean));
+  const knownExchangeOrderIds = new Set(activeLocalOrders.map((order) => text13(order.exchangeOrderId)).filter(Boolean));
   for (const pending of pendingOrders) {
-    const clientOrderId = text12(pending.clientOrderId);
-    const exchangeOrderId = text12(pending.exchangeOrderId);
+    const clientOrderId = text13(pending.clientOrderId);
+    const exchangeOrderId = text13(pending.exchangeOrderId);
     if (!clientOrderId && !exchangeOrderId) throw new Error("EXCHANGE_PENDING_ORDER_IDENTITY_UNKNOWN");
     if (clientOrderId && knownClientOrderIds.has(clientOrderId) || exchangeOrderId && knownExchangeOrderIds.has(exchangeOrderId)) {
       continue;
@@ -64844,17 +65017,17 @@ function assertNoOrphanExchangeOrders(exchange, pendingOrders, localOrders) {
 function isRecord6(value2) {
   return Boolean(value2) && typeof value2 === "object" && !Array.isArray(value2);
 }
-function finite41(value2) {
+function finite42(value2) {
   if (value2 == null || value2 === "") return null;
   const parsed = Number(value2);
   return Number.isFinite(parsed) ? parsed : null;
 }
 function positive23(value2) {
-  const parsed = finite41(value2);
+  const parsed = finite42(value2);
   return parsed != null && parsed > 0 ? parsed : null;
 }
 function absolute(value2) {
-  const parsed = finite41(value2);
+  const parsed = finite42(value2);
   return parsed == null ? null : Math.abs(parsed);
 }
 function rows4(value2) {
@@ -64887,7 +65060,7 @@ function objectLevels(value2) {
       const size = positive23(unit.ask_size);
       return price != null && size != null ? [{ price, size }] : [];
     }).sort((left, right) => left.price - right.price),
-    timestamp: finite41(row5.timestamp)
+    timestamp: finite42(row5.timestamp)
   };
 }
 function kiwoomLevels(value2) {
@@ -64932,7 +65105,7 @@ function resultRows(value2) {
   return Array.isArray(value2.result_list) ? value2.result_list.filter(isRecord6) : [];
 }
 function timestampMs2(values) {
-  const timestamps = values.map(finite41).filter((value2) => value2 != null && value2 > 0).map((value2) => value2 < 1e11 ? value2 * 1e3 : value2);
+  const timestamps = values.map(finite42).filter((value2) => value2 != null && value2 > 0).map((value2) => value2 < 1e11 ? value2 * 1e3 : value2);
   return timestamps.length ? Math.min(...timestamps) : null;
 }
 function isoTimestamp2(value2) {
@@ -65133,7 +65306,7 @@ function buildUpbitExecutionSnapshot(input) {
 function buildKiwoomExecutionSnapshot(input) {
   const book = kiwoomLevels(input.orderbook);
   const currentPrice2 = input.plan.side === "buy" ? book.asks[0]?.price ?? null : book.bids[0]?.price ?? null;
-  const providerTimestamp2 = finite41(input.orderbook.timestamp ?? input.orderbook.ts);
+  const providerTimestamp2 = finite42(input.orderbook.timestamp ?? input.orderbook.ts);
   const observedAtMs = timestampMs2([providerTimestamp2]) ?? input.observedAt?.getTime() ?? null;
   const availableBalance = positive23(
     input.orderable.profa_100ord_alow_amt ?? input.orderable.ord_alowa ?? input.orderable.ord_alow_amt ?? input.orderable.ord_psbl_cash ?? input.orderable.ord_psbl_amt ?? input.orderable.cash
@@ -65200,32 +65373,32 @@ function record16(value2) {
 function rows5(value2) {
   return Array.isArray(value2) ? value2.filter(isRecord7) : [];
 }
-function text13(value2) {
+function text14(value2) {
   return String(value2 ?? "").trim();
 }
-function finite42(value2) {
+function finite43(value2) {
   const parsed = Number(typeof value2 === "string" ? value2.replace(/[,+%₩$]/g, "").trim() : value2);
   return Number.isFinite(parsed) ? parsed : null;
 }
 function positive24(value2) {
-  const parsed = finite42(value2);
+  const parsed = finite43(value2);
   return parsed != null && parsed > 0 ? parsed : null;
 }
 function nonNegative9(value2) {
-  const parsed = finite42(value2);
+  const parsed = finite43(value2);
   return parsed != null && parsed >= 0 ? parsed : null;
 }
 function timestamp4(value2) {
-  const parsed = Date.parse(text13(value2));
+  const parsed = Date.parse(text14(value2));
   return Number.isFinite(parsed) ? parsed : null;
 }
 function selectedAccountExists(payload2, accountSeq) {
-  return rows5(record16(payload2).result).some((row5) => text13(row5.accountSeq) === accountSeq);
+  return rows5(record16(payload2).result).some((row5) => text14(row5.accountSeq) === accountSeq);
 }
 function marketSessions(payload2, market) {
   const today = record16(record16(payload2).result).today;
   const row5 = record16(today);
-  if (!text13(row5.date)) throw new Error("TOSS_MARKET_CALENDAR_DATE_MISSING");
+  if (!text14(row5.date)) throw new Error("TOSS_MARKET_CALENDAR_DATE_MISSING");
   if (market === "KR") {
     const integrated = record16(row5.integrated);
     return ["preMarket", "regularMarket", "afterMarket"].map((key3) => record16(integrated[key3])).filter((item) => Object.keys(item).length > 0);
@@ -65245,9 +65418,9 @@ function assertMarketOpen(payload2, market, now) {
 function activeCommission(payload2, market, now) {
   const today = now.toISOString().slice(0, 10);
   const active = rows5(record16(payload2).result).find((row5) => {
-    if (text13(row5.marketCountry).toUpperCase() !== market) return false;
-    const start = text13(row5.startDate);
-    const end = text13(row5.endDate);
+    if (text14(row5.marketCountry).toUpperCase() !== market) return false;
+    const start = text14(row5.startDate);
+    const end = text14(row5.endDate);
     return (!start || start <= today) && (!end || today <= end);
   });
   const fee = nonNegative9(active?.commissionRate);
@@ -65255,13 +65428,13 @@ function activeCommission(payload2, market, now) {
   return fee;
 }
 function quote(input) {
-  const price = rows5(record16(input.payloads.prices).result).find((row5) => text13(row5.symbol).toUpperCase() === input.plan.symbol.toUpperCase());
+  const price = rows5(record16(input.payloads.prices).result).find((row5) => text14(row5.symbol).toUpperCase() === input.plan.symbol.toUpperCase());
   if (!price) throw new Error("TOSS_PRICE_NOT_FOUND");
-  if (text13(price.currency).toUpperCase() !== input.currency) throw new Error("TOSS_PRICE_CURRENCY_MISMATCH");
+  if (text14(price.currency).toUpperCase() !== input.currency) throw new Error("TOSS_PRICE_CURRENCY_MISMATCH");
   const currentPrice2 = positive24(price.lastPrice);
   if (currentPrice2 == null) throw new Error("TOSS_CURRENT_PRICE_INVALID");
   const book = record16(record16(input.payloads.orderbook).result);
-  if (text13(book.currency).toUpperCase() !== input.currency) throw new Error("TOSS_ORDERBOOK_CURRENCY_MISMATCH");
+  if (text14(book.currency).toUpperCase() !== input.currency) throw new Error("TOSS_ORDERBOOK_CURRENCY_MISMATCH");
   const asks = rows5(book.asks).flatMap((row5) => {
     const priceValue = positive24(row5.price);
     const size = positive24(row5.volume ?? row5.quantity ?? row5.size);
@@ -65382,7 +65555,7 @@ var FAST_MOVE_PERCENT = 5;
 var OPEN_POSITION_STATES = /* @__PURE__ */ new Set(["SUBMITTED", "ACCEPTED", "PARTIALLY_FILLED", "RECOVERY_REQUIRED"]);
 var MAINTAINED_SIGNAL_STATES = /* @__PURE__ */ new Set(["condition_maintained", "entry_ready", "approved", "READY_FOR_APPROVAL"]);
 var BROKEN_SIGNAL_STATES = /* @__PURE__ */ new Set(["condition_broken", "expired", "invalidated", "WEAKENED", "INVALIDATED", "EXPIRED"]);
-function finite43(value2) {
+function finite44(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
 function unique7(values) {
@@ -65398,10 +65571,10 @@ function referencePrice4(plan) {
     plan.limitPrice,
     plan.quoteAmount != null && plan.quantity != null && plan.quantity > 0 ? plan.quoteAmount / plan.quantity : null
   ];
-  return candidates.find((value2) => finite43(value2) && value2 > 0) ?? null;
+  return candidates.find((value2) => finite44(value2) && value2 > 0) ?? null;
 }
 function targetMovePercent(plan, currentPrice2) {
-  const target = plan.targetPrices.find((value2) => finite43(value2) && value2 > 0);
+  const target = plan.targetPrices.find((value2) => finite44(value2) && value2 > 0);
   if (target == null || !(currentPrice2 > 0)) return null;
   const favorable = plan.side === "sell" || plan.side === "short" ? currentPrice2 - target : target - currentPrice2;
   const percent2 = favorable / currentPrice2 * 100;
@@ -65484,7 +65657,7 @@ var TradePreSubmissionRiskService = class {
     });
     if (observedAt2 != null) {
       const observedDelay = Math.max(0, now.getTime() - observedAt2);
-      if (!finite43(snapshot3.dataDelayMs) || snapshot3.dataDelayMs < 0) blockCodes.push("MARKET_DATA_DELAY_UNKNOWN");
+      if (!finite44(snapshot3.dataDelayMs) || snapshot3.dataDelayMs < 0) blockCodes.push("MARKET_DATA_DELAY_UNKNOWN");
       else if (Math.abs(snapshot3.dataDelayMs - observedDelay) > MAX_PROVIDER_CLOCK_OFFSET_MS) {
         blockCodes.push("MARKET_DATA_DELAY_INCONSISTENT");
       }
@@ -65498,19 +65671,19 @@ var TradePreSubmissionRiskService = class {
       maximumAgeMs: MAX_RISK_EVIDENCE_AGE_MS,
       blockCodes
     });
-    if (finite43(snapshot3.providerTimeOffsetMs) && Math.abs(snapshot3.providerTimeOffsetMs) > MAX_PROVIDER_CLOCK_OFFSET_MS) {
+    if (finite44(snapshot3.providerTimeOffsetMs) && Math.abs(snapshot3.providerTimeOffsetMs) > MAX_PROVIDER_CLOCK_OFFSET_MS) {
       blockCodes.push("PROVIDER_CLOCK_OFFSET_TOO_LARGE");
     }
     if (currentPlan.accountMode !== "paper" && !snapshot3.source?.trim()) blockCodes.push("MARKET_DATA_SOURCE_UNAVAILABLE");
     if (snapshot3.marketStatus !== "OPEN") blockCodes.push("MARKET_NOT_OPEN");
     if (snapshot3.halted) blockCodes.push("MARKET_HALTED");
-    if (!riskReducing && finite43(snapshot3.oneMinuteMovePercent) && Math.abs(snapshot3.oneMinuteMovePercent) >= FAST_MOVE_PERCENT) {
+    if (!riskReducing && finite44(snapshot3.oneMinuteMovePercent) && Math.abs(snapshot3.oneMinuteMovePercent) >= FAST_MOVE_PERCENT) {
       blockCodes.push("FAST_MOVE_DETECTED");
     }
     const currentPrice2 = snapshot3.currentPrice;
     const approvedPrice = referencePrice4(currentPlan);
     let priceDriftPercent = null;
-    if (!finite43(currentPrice2) || currentPrice2 <= 0) {
+    if (!finite44(currentPrice2) || currentPrice2 <= 0) {
       if (currentPlan.accountMode === "paper") warnings.push("\uBAA8\uC758 \uC2E4\uD589 \uD604\uC7AC\uAC00\uAC00 \uC5C6\uC5B4 \uAC00\uACA9 \uAD34\uB9AC \uAC80\uC0AC\uB97C \uC0DD\uB7B5\uD588\uC2B5\uB2C8\uB2E4.");
       else blockCodes.push("CURRENT_PRICE_UNAVAILABLE");
     }
@@ -65518,7 +65691,7 @@ var TradePreSubmissionRiskService = class {
       if (riskReducing) warnings.push("\uC704\uD5D8\uCD95\uC18C \uCCAD\uC0B0\uC740 \uC2B9\uC778 \uAE30\uC900\uAC00\uACA9 \uAD34\uB9AC \uC81C\uD55C\uC744 \uC801\uC6A9\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
       else if (currentPlan.accountMode === "paper") warnings.push("\uC2B9\uC778 \uAE30\uC900\uAC00\uACA9\uC774 \uC5C6\uC5B4 \uBAA8\uC758 \uC2E4\uD589\uC5D0\uC11C \uAC00\uACA9 \uAD34\uB9AC \uAC80\uC0AC\uB97C \uC0DD\uB7B5\uD588\uC2B5\uB2C8\uB2E4.");
       else blockCodes.push("APPROVAL_REFERENCE_PRICE_UNAVAILABLE");
-    } else if (finite43(currentPrice2) && currentPrice2 > 0) {
+    } else if (finite44(currentPrice2) && currentPrice2 > 0) {
       priceDriftPercent = Math.abs(currentPrice2 - approvedPrice) / approvedPrice * 100;
       if (!riskReducing && priceDriftPercent > MAX_APPROVAL_PRICE_DRIFT_PERCENT) {
         blockCodes.push("APPROVAL_PRICE_DRIFT_EXCEEDED");
@@ -65551,12 +65724,12 @@ var TradePreSubmissionRiskService = class {
     }
     const liquidity = snapshot3.availableLiquidityKrw;
     if (!riskReducing) {
-      if (!finite43(liquidity) || liquidity < 0) {
+      if (!finite44(liquidity) || liquidity < 0) {
         if (currentPlan.accountMode !== "paper") blockCodes.push("LIQUIDITY_UNAVAILABLE");
       } else if (liquidity < currentPlan.estimatedKrw) blockCodes.push("INSUFFICIENT_ORDERBOOK_LIQUIDITY");
     }
     const slippage = snapshot3.estimatedSlippagePercent;
-    if (!finite43(slippage) || slippage < 0) {
+    if (!finite44(slippage) || slippage < 0) {
       if (riskReducing) warnings.push("\uC704\uD5D8\uCD95\uC18C \uCCAD\uC0B0\uC758 \uC2AC\uB9AC\uD53C\uC9C0 \uCD94\uC815\uCE58\uAC00 \uC5C6\uC5B4\uB3C4 \uACC4\uC88C\xB7\uAC00\uACA9\xB7\uC218\uB7C9 \uAC80\uC99D\uC744 \uC6B0\uC120\uD569\uB2C8\uB2E4.");
       else if (currentPlan.accountMode !== "paper") blockCodes.push("SLIPPAGE_ESTIMATE_UNAVAILABLE");
     } else if (slippage > MAX_ESTIMATED_SLIPPAGE_PERCENT) {
@@ -65564,14 +65737,14 @@ var TradePreSubmissionRiskService = class {
       else blockCodes.push("ESTIMATED_SLIPPAGE_TOO_HIGH");
     }
     const fee = snapshot3.estimatedFeePercent;
-    if (!finite43(fee) || fee < 0) {
+    if (!finite44(fee) || fee < 0) {
       if (riskReducing) warnings.push("\uC704\uD5D8\uCD95\uC18C \uCCAD\uC0B0\uC758 \uC218\uC218\uB8CC \uCD94\uC815\uCE58\uAC00 \uC5C6\uC5B4\uB3C4 \uD3EC\uC9C0\uC158 \uCD95\uC18C\uB97C \uC6B0\uC120\uD569\uB2C8\uB2E4.");
       else if (currentPlan.accountMode !== "paper") blockCodes.push("FEE_ESTIMATE_UNAVAILABLE");
     } else if (fee > MAX_ESTIMATED_FEE_PERCENT) {
       if (riskReducing) warnings.push("\uC704\uD5D8\uCD95\uC18C \uCCAD\uC0B0\uC758 \uBE44\uC6A9\uC774 \uB192\uC9C0\uB9CC \uD3EC\uC9C0\uC158 \uCD95\uC18C\uB97C \uC6B0\uC120\uD569\uB2C8\uB2E4.");
       else blockCodes.push("ESTIMATED_FEE_TOO_HIGH");
     }
-    if (!riskReducing && finite43(currentPrice2) && currentPrice2 > 0 && finite43(slippage) && finite43(fee)) {
+    if (!riskReducing && finite44(currentPrice2) && currentPrice2 > 0 && finite44(slippage) && finite44(fee)) {
       const targetPercent = targetMovePercent(currentPlan, currentPrice2);
       const roundTripCostPercent = (slippage + fee) * 2;
       if (targetPercent != null && targetPercent <= roundTripCostPercent) blockCodes.push("EXPECTED_COST_EXCEEDS_TARGET_MOVE");
@@ -65629,7 +65802,7 @@ var OPEN_ORDER_STATES3 = /* @__PURE__ */ new Set([
   "CANCEL_REQUESTED",
   "RECOVERY_REQUIRED"
 ]);
-function finite44(value2) {
+function finite45(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
 function add4(values, code) {
@@ -65652,7 +65825,7 @@ function withinWindow2(value2, nowMs, windowMs) {
 function evaluateOrderExecutionSafety(input) {
   const now = input.now ?? /* @__PURE__ */ new Date();
   const nowMs = now.getTime();
-  const windowMs = finite44(input.duplicateWindowMs) && input.duplicateWindowMs >= 0 ? input.duplicateWindowMs : ORDER_DUPLICATE_WINDOW_MS;
+  const windowMs = finite45(input.duplicateWindowMs) && input.duplicateWindowMs >= 0 ? input.duplicateWindowMs : ORDER_DUPLICATE_WINDOW_MS;
   const { plan, order } = input;
   const blockCodes = [];
   const warnings = [];
@@ -65672,17 +65845,17 @@ function evaluateOrderExecutionSafety(input) {
   const decision = finalAllowedEntryKrw({
     // Omitted role cap is "not declared" for finalAllowedEntryKrw, which skips
     // it instead of silently substituting a different role's ceiling.
-    roleCapKrw: finite44(input.roleCapKrw) && input.roleCapKrw > 0 ? input.roleCapKrw : Number.POSITIVE_INFINITY,
+    roleCapKrw: finite45(input.roleCapKrw) && input.roleCapKrw > 0 ? input.roleCapKrw : Number.POSITIVE_INFINITY,
     policyMaxOrderKrw: policy.maxOrderKrw,
-    marketAllocatedKrw: finite44(marketAllocatedKrw) ? marketAllocatedKrw : Number.POSITIVE_INFINITY,
+    marketAllocatedKrw: finite45(marketAllocatedKrw) ? marketAllocatedKrw : Number.POSITIVE_INFINITY,
     // Ledger availability is not read by this gate; unknown is not zero.
     ledgerAvailableKrw: Number.POSITIVE_INFINITY,
-    exchangeAvailableKrw: finite44(input.exchangeAvailableKrw) ? input.exchangeAvailableKrw : null,
-    exchangeMinimumKrw: finite44(input.exchangeMinimumKrw) ? input.exchangeMinimumKrw : null,
-    exchangeMaximumKrw: finite44(input.exchangeMaximumKrw) ? input.exchangeMaximumKrw : null
+    exchangeAvailableKrw: finite45(input.exchangeAvailableKrw) ? input.exchangeAvailableKrw : null,
+    exchangeMinimumKrw: finite45(input.exchangeMinimumKrw) ? input.exchangeMinimumKrw : null,
+    exchangeMaximumKrw: finite45(input.exchangeMaximumKrw) ? input.exchangeMaximumKrw : null
   });
   if (!riskReducing) {
-    if (!finite44(requestedKrw) || requestedKrw <= 0) {
+    if (!finite45(requestedKrw) || requestedKrw <= 0) {
       add4(blockCodes, "ORDER_NOTIONAL_UNKNOWN");
     } else if (requestedKrw > policy.maxOrderKrw + 1e-9) {
       add4(blockCodes, "ORDER_EXCEEDS_POLICY_MAX_ORDER");
@@ -65695,7 +65868,7 @@ function evaluateOrderExecutionSafety(input) {
   } else {
     warnings.push("RISK_REDUCING_EXIT: \uC790\uBCF8 \uBC30\uBD84\xB7\uC911\uBCF5 \uC9C4\uC785 \uAC80\uC0AC\uB97C \uC801\uC6A9\uD558\uC9C0 \uC54A\uACE0 \uCCAD\uC0B0\uC744 \uC6B0\uC120\uD569\uB2C8\uB2E4.");
   }
-  const limitPrice = finite44(plan.limitPrice) && plan.limitPrice > 0 ? plan.limitPrice : finite44(order.currentLimitPrice) && Number(order.currentLimitPrice) > 0 ? Number(order.currentLimitPrice) : null;
+  const limitPrice = finite45(plan.limitPrice) && plan.limitPrice > 0 ? plan.limitPrice : finite45(order.currentLimitPrice) && Number(order.currentLimitPrice) > 0 ? Number(order.currentLimitPrice) : null;
   let priceTickAligned = true;
   if (plan.exchange === "upbit" && plan.orderType === "limit" && limitPrice != null) {
     priceTickAligned = isAlignedToStep(limitPrice, upbitKrwPriceStep(limitPrice));
@@ -65735,7 +65908,7 @@ function evaluateOrderExecutionSafety(input) {
     allowed: blockCodes.length === 0,
     blockCodes: Object.freeze([...blockCodes]),
     warnings: Object.freeze([...warnings]),
-    requestedKrw: finite44(requestedKrw) ? requestedKrw : 0,
+    requestedKrw: finite45(requestedKrw) ? requestedKrw : 0,
     allowedEntryKrw: decision.allowedKrw,
     bindingLimit: decision.bindingLimit,
     priceTickAligned,
@@ -65967,7 +66140,7 @@ var UPBIT_RECOGNIZED_STATES = /* @__PURE__ */ new Set(["wait", "watch", "done", 
 function isRecord8(value2) {
   return Boolean(value2) && typeof value2 === "object" && !Array.isArray(value2);
 }
-function text14(value2) {
+function text15(value2) {
   const parsed = String(value2 ?? "").trim();
   return parsed || null;
 }
@@ -66067,7 +66240,7 @@ async function sendUpbitPayloadRequest(request, timeoutMs = ORDER_TIMEOUT_MS) {
   return payload2;
 }
 function assertBitgetSuccess2(payload2) {
-  const code = text14(payload2.code);
+  const code = text15(payload2.code);
   if (!code) {
     console.error("[bitget] response without code", JSON.stringify(payload2).slice(0, 400));
     throw new Error("BITGET_INVALID_RESPONSE");
@@ -66080,11 +66253,11 @@ function assertBitgetOrderAccepted(payload2, expectedClientOid) {
   const data2 = assertBitgetSuccess2(payload2);
   if (!isRecord8(data2)) throw new Error("BITGET_INVALID_RESPONSE");
   const row5 = data2;
-  if (text14(row5.clientOid) !== expectedClientOid) {
+  if (text15(row5.clientOid) !== expectedClientOid) {
     console.error("[bitget] clientOid mismatch", JSON.stringify({
       expected: expectedClientOid,
-      received: text14(row5.clientOid),
-      orderId: text14(row5.orderId)
+      received: text15(row5.clientOid),
+      orderId: text15(row5.orderId)
     }));
     throw new Error("BITGET_INVALID_RESPONSE");
   }
@@ -66092,13 +66265,13 @@ function assertBitgetOrderAccepted(payload2, expectedClientOid) {
 }
 function bitgetAcknowledgedOrderId(payload2, expectedClientOid, reduceOnly = false) {
   const row5 = assertBitgetOrderAccepted(payload2, expectedClientOid);
-  const orderId = text14(row5.orderId);
+  const orderId = text15(row5.orderId);
   if (!orderId && !reduceOnly) throw new Error("BITGET_ORDER_ID_MISSING");
   return orderId;
 }
 function assertBitgetOrderLookup(payload2, expectedClientOid) {
   const row5 = assertBitgetOrderAccepted(payload2, expectedClientOid);
-  if (!text14(row5.orderId)) throw new Error("BITGET_ORDER_ID_MISSING");
+  if (!text15(row5.orderId)) throw new Error("BITGET_ORDER_ID_MISSING");
   const status2 = String(row5.status ?? row5.state ?? "").toLowerCase();
   if (!BITGET_RECOGNIZED_STATES.has(status2)) throw new Error("BITGET_INVALID_RESPONSE");
   return row5;
@@ -66109,15 +66282,15 @@ function assertUpbitSuccess2(payload2) {
 }
 function assertUpbitOrderAccepted(payload2, expectedIdentifier) {
   const row5 = assertUpbitSuccess2(payload2);
-  const uuid = text14(row5.uuid);
-  const identifier = text14(row5.identifier);
+  const uuid = text15(row5.uuid);
+  const identifier = text15(row5.identifier);
   if (identifier && identifier !== expectedIdentifier) throw new Error("UPBIT_INVALID_RESPONSE");
   if (!uuid && identifier !== expectedIdentifier) throw new Error("UPBIT_INVALID_RESPONSE");
   return { row: row5, orderId: uuid ?? expectedIdentifier };
 }
 function assertUpbitOrderLookup(payload2, expectedIdentifier) {
   const row5 = assertUpbitSuccess2(payload2);
-  if (text14(row5.identifier) !== expectedIdentifier) throw new Error("UPBIT_INVALID_RESPONSE");
+  if (text15(row5.identifier) !== expectedIdentifier) throw new Error("UPBIT_INVALID_RESPONSE");
   const state2 = String(row5.state ?? "").toLowerCase();
   if (!UPBIT_RECOGNIZED_STATES.has(state2)) throw new Error("UPBIT_INVALID_RESPONSE");
   return row5;
@@ -66133,13 +66306,13 @@ function assertKiwoomSuccess2(payload2) {
 }
 function assertKiwoomOrderAccepted(payload2) {
   const row5 = assertKiwoomSuccess2(payload2);
-  const orderId = text14(row5.ord_no ?? row5.order_no);
+  const orderId = text15(row5.ord_no ?? row5.order_no);
   if (!orderId) throw new Error("KIWOOM_EXCHANGE_ORDER_ID_UNKNOWN");
   return orderId;
 }
 function tossResult(payload2) {
   if (payload2.error) throw new Error("TOSS_ORDER_REJECTED");
-  const code = text14(payload2.code ?? payload2.return_code);
+  const code = text15(payload2.code ?? payload2.return_code);
   if (code && !["0", "00000", "SUCCESS"].includes(code.toUpperCase())) throw new Error(`TOSS_${code}`);
   return isRecord8(payload2.result) ? payload2.result : payload2;
 }
@@ -66150,10 +66323,10 @@ function tossVerificationAccountSeq(payload2, requested) {
   const candidate = preferred ?? result2 ?? payload2.data ?? payload2;
   const rows6 = Array.isArray(candidate) ? candidate.filter(isRecord8) : isRecord8(candidate) ? [candidate] : [];
   const accounts = rows6.flatMap((row5) => {
-    const accountSeq = text14(row5.accountSeq);
+    const accountSeq = text15(row5.accountSeq);
     return accountSeq ? [{ row: row5, accountSeq }] : [];
   });
-  const configured = text14(requested);
+  const configured = text15(requested);
   if (configured) {
     if (!accounts.some((entry) => entry.accountSeq === configured)) throw new Error("TOSS_ACCOUNT_NOT_FOUND");
     return configured;
@@ -66166,8 +66339,8 @@ function tossVerificationAccountSeq(payload2, requested) {
 }
 function assertTossOrderAccepted(payload2, expectedClientOrderId) {
   const row5 = tossResult(payload2);
-  const orderId = text14(row5.orderId ?? row5.order_id);
-  const clientOrderId = text14(row5.clientOrderId ?? row5.client_order_id);
+  const orderId = text15(row5.orderId ?? row5.order_id);
+  const clientOrderId = text15(row5.clientOrderId ?? row5.client_order_id);
   if (!orderId) throw new Error("TOSS_EXCHANGE_ORDER_ID_UNKNOWN");
   if (clientOrderId && clientOrderId !== expectedClientOrderId) throw new Error("TOSS_CLIENT_ORDER_ID_MISMATCH");
   return orderId;
@@ -66187,7 +66360,7 @@ var TOSS_RECOGNIZED_STATES = /* @__PURE__ */ new Set([
 ]);
 function assertTossOrderLookup(payload2, expectedOrderId) {
   const row5 = tossResult(payload2);
-  if (text14(row5.orderId ?? row5.order_id) !== expectedOrderId) throw new Error("TOSS_ORDER_ID_MISMATCH");
+  if (text15(row5.orderId ?? row5.order_id) !== expectedOrderId) throw new Error("TOSS_ORDER_ID_MISMATCH");
   const status2 = String(row5.status ?? row5.orderStatus ?? row5.state ?? "").toLowerCase();
   if (!status2 || !TOSS_RECOGNIZED_STATES.has(status2)) throw new Error("TOSS_ORDER_STATUS_UNKNOWN");
   return row5;
@@ -66197,8 +66370,8 @@ function tossPendingRefs(payload2) {
   const values = Array.isArray(result2) ? result2 : isRecord8(result2) && Array.isArray(result2.orders) ? result2.orders : [];
   if (!values.every(isRecord8)) throw new Error("TOSS_OPEN_ORDERS_INVALID_RESPONSE");
   return values.map((row5) => ({
-    clientOrderId: text14(row5.clientOrderId ?? row5.client_order_id),
-    exchangeOrderId: text14(row5.orderId ?? row5.order_id)
+    clientOrderId: text15(row5.clientOrderId ?? row5.client_order_id),
+    exchangeOrderId: text15(row5.orderId ?? row5.order_id)
   }));
 }
 function kiwoomLookupContainsOrder(payload2, orderId) {
@@ -66206,7 +66379,7 @@ function kiwoomLookupContainsOrder(payload2, orderId) {
   const candidates = [row5.data, row5.output, row5.orders, row5.ord_list, row5.unfilled, row5.oso, row5.result_list];
   for (const candidate of candidates) {
     const rows6 = Array.isArray(candidate) ? candidate.filter(isRecord8) : isRecord8(candidate) ? Object.values(candidate).flatMap((value2) => Array.isArray(value2) ? value2.filter(isRecord8) : []) : [];
-    if (rows6.some((item) => text14(item.ord_no ?? item.order_no ?? item.orig_ord_no) === orderId)) return true;
+    if (rows6.some((item) => text15(item.ord_no ?? item.order_no ?? item.orig_ord_no) === orderId)) return true;
   }
   return false;
 }
@@ -66219,14 +66392,14 @@ function bitgetPendingRows(data2) {
 }
 function bitgetPendingRefs(data2) {
   return bitgetPendingRows(data2).map((row5) => ({
-    clientOrderId: text14(row5.clientOid),
-    exchangeOrderId: text14(row5.orderId ?? row5.order_id)
+    clientOrderId: text15(row5.clientOid),
+    exchangeOrderId: text15(row5.orderId ?? row5.order_id)
   }));
 }
 function upbitPendingRefs(rows6) {
   return rows6.map((row5) => ({
-    clientOrderId: text14(row5.identifier),
-    exchangeOrderId: text14(row5.uuid)
+    clientOrderId: text15(row5.identifier),
+    exchangeOrderId: text15(row5.uuid)
   }));
 }
 function kiwoomPendingRefs(payload2) {
@@ -66234,7 +66407,7 @@ function kiwoomPendingRefs(payload2) {
   const rows6 = candidates.flatMap((candidate) => Array.isArray(candidate) ? candidate.filter(isRecord8) : []);
   return rows6.map((row5) => ({
     clientOrderId: null,
-    exchangeOrderId: text14(row5.ord_no ?? row5.order_no ?? row5.orig_ord_no)
+    exchangeOrderId: text15(row5.ord_no ?? row5.order_no ?? row5.orig_ord_no)
   }));
 }
 function bitgetPositionLeverage(payload2) {
@@ -66259,7 +66432,7 @@ function bitgetAccountPositionMode(payload2) {
   };
   visit(payload2);
   for (const row5 of collected) {
-    const mode = text14(row5.posMode);
+    const mode = text15(row5.posMode);
     if (mode) return mode.toLowerCase();
   }
   return null;
@@ -67304,7 +67477,7 @@ var TradeExecutionService = class {
         ));
         const row5 = Array.isArray(closed?.successList) ? closed.successList.find(isRecord8) : null;
         if (!row5) throw new Error("BITGET_CLOSE_POSITION_NOT_ACKNOWLEDGED");
-        return { orderId: text14(row5.orderId), reconciliationRequired: false, risk };
+        return { orderId: text15(row5.orderId), reconciliationRequired: false, risk };
       }
     }
     const orderRequest = prepareBitgetOrder(
@@ -67335,8 +67508,8 @@ var TradeExecutionService = class {
         prepareBitgetOrderQuery(credentials, plan.symbol, order.clientOrderId),
         PREFLIGHT_TIMEOUT_MS
       ), order.clientOrderId);
-      if (exchangeOrderId && text14(queried.orderId) !== exchangeOrderId) throw new Error("BITGET_ORDER_IDENTITY_MISMATCH");
-      exchangeOrderId = text14(queried.orderId);
+      if (exchangeOrderId && text15(queried.orderId) !== exchangeOrderId) throw new Error("BITGET_ORDER_IDENTITY_MISMATCH");
+      exchangeOrderId = text15(queried.orderId);
     } catch {
       reconciliationRequired = true;
     }
@@ -67651,11 +67824,11 @@ import { createHash as createHash60 } from "node:crypto";
 var createNaturalPaperPositionLifecycle2 = createNaturalPaperPositionLifecycle;
 var MEMBER_AUTO_TRADING_PAPER_POSITION_BRIDGE_VERSION = "member-auto-trading-paper-position-bridge-v1";
 var POSITION_OPEN_EVENT_REASON = "PAPER_POSITION_LIFECYCLE_OPENED";
-function finite45(value2) {
+function finite46(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
 function positive25(value2) {
-  return finite45(value2) && value2 > 0;
+  return finite46(value2) && value2 > 0;
 }
 function nonEmpty18(value2) {
   return typeof value2 === "string" && value2.trim().length > 0;
@@ -69136,15 +69309,15 @@ function maskedAccount(event2) {
   const broker = brokerName(event2.brokerConnectionRef);
   return event2.maskedAccount ? `${broker}-${event2.maskedAccount}` : `${broker}-****-UNAVAILABLE`;
 }
-function finite46(value2) {
+function finite47(value2) {
   return typeof value2 === "number" && Number.isFinite(value2) ? value2 : null;
 }
 function tradePayload(event2) {
   if (!["ORDER_PARTIALLY_FILLED", "ORDER_FILLED", "TAKE_PROFIT_FILLED", "STOP_FILLED"].includes(event2.type)) return null;
-  const filledQuantity = finite46(event2.quantity);
-  const averageFillPrice = finite46(event2.price);
+  const filledQuantity = finite47(event2.quantity);
+  const averageFillPrice = finite47(event2.price);
   if (filledQuantity == null || filledQuantity <= 0 || averageFillPrice == null || averageFillPrice <= 0) return null;
-  const remainingQuantity2 = Math.max(0, finite46(event2.remainingQuantity) ?? 0);
+  const remainingQuantity2 = Math.max(0, finite47(event2.remainingQuantity) ?? 0);
   const quantity3 = filledQuantity + remainingQuantity2;
   const { market, currency } = marketFor(event2);
   const broker = brokerName(event2.brokerConnectionRef);
@@ -69165,8 +69338,8 @@ function tradePayload(event2) {
   }
   const positionSide = futures ? isExit ? side2 === "SELL" ? "LONG" : "SHORT" : side2 === "SELL" ? "SHORT" : "LONG" : "LONG";
   const status2 = event2.type === "ORDER_PARTIALLY_FILLED" ? "PARTIALLY_FILLED" : "FILLED";
-  const fees = finite46(event2.metadata.feeAmount);
-  const tax = finite46(event2.metadata.taxAmount);
+  const fees = finite47(event2.metadata.feeAmount);
+  const tax = finite47(event2.metadata.taxAmount);
   return {
     schemaVersion: 1,
     recordType: "unified_trade_order",
@@ -69197,8 +69370,8 @@ function tradePayload(event2) {
     status: status2,
     strategy: event2.strategy,
     timeframe: typeof event2.metadata.timeframe === "string" ? event2.metadata.timeframe.slice(0, 20) : null,
-    stopLossPrice: finite46(event2.metadata.stopPrice),
-    targetPrice: finite46(event2.metadata.targetPrice),
+    stopLossPrice: finite47(event2.metadata.stopPrice),
+    targetPrice: finite47(event2.metadata.targetPrice),
     ruleViolation: false,
     warnings: event2.source === "BROKER_EXECUTION" ? [] : ["SOURCE_PAPER_EXECUTION"],
     technicalSnapshot: {
@@ -69249,7 +69422,7 @@ var CanonicalPortfolioSyncSink = class {
     }, event2.occurredAt);
   }
 };
-function text15(value2) {
+function text16(value2) {
   return typeof value2 === "string" && value2.trim() ? value2.trim() : null;
 }
 function positive27(value2) {
@@ -69263,7 +69436,7 @@ async function queueManualPortfolioNotifications(userId, uploaded, service2, mem
     const payload2 = record23.payload ?? {};
     const source = String(payload2.source ?? payload2.registrationMethod ?? "").toUpperCase();
     if (!["TOSS_MANUAL", "MANUAL", "MANUAL_PORTFOLIO_ENTRY"].includes(source)) continue;
-    const symbol2 = text15(payload2.symbol);
+    const symbol2 = text16(payload2.symbol);
     const quantity3 = positive27(payload2.quantity ?? payload2.initialQuantity ?? payload2.filledQuantity);
     const price = positive27(payload2.price ?? payload2.entryPrice ?? payload2.averageFillPrice);
     if (!symbol2 || quantity3 == null || price == null) continue;
@@ -69271,7 +69444,7 @@ async function queueManualPortfolioNotifications(userId, uploaded, service2, mem
       id: `manual-journal:${record23.id}:${record23.version}`,
       userId,
       symbol: symbol2,
-      market: text15(payload2.market) ?? "MANUAL",
+      market: text16(payload2.market) ?? "MANUAL",
       side: payload2.side === "sell" || payload2.side === "short" ? payload2.side : "buy",
       quantity: quantity3,
       price,
@@ -69296,7 +69469,7 @@ var HttpUserTelegramTransport = class {
     this.botToken = botToken;
     if (!botToken.trim()) throw new Error("TELEGRAM_BOT_TOKEN_NOT_CONFIGURED");
   }
-  async send(chatId, text24) {
+  async send(chatId, text25) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS9);
     try {
@@ -69305,7 +69478,7 @@ var HttpUserTelegramTransport = class {
         headers: { Accept: "application/json", "Content-Type": "application/json" },
         body: JSON.stringify({
           chat_id: chatId,
-          text: normalizeTelegramReadableText(text24),
+          text: normalizeTelegramReadableText(text25),
           disable_web_page_preview: true,
           protect_content: true
         }),
@@ -69327,9 +69500,9 @@ var RoomFanoutTelegramTransport = class {
     this.sharedToken = sharedToken;
     this.primary = primary;
   }
-  async send(chatId, text24) {
+  async send(chatId, text25) {
     const primary = this.primary ?? new HttpUserTelegramTransport(this.sharedToken);
-    const result2 = await primary.send(chatId, text24);
+    const result2 = await primary.send(chatId, text25);
     let targets = [];
     try {
       targets = await listRoomsForChat(chatId);
@@ -69340,7 +69513,7 @@ var RoomFanoutTelegramTransport = class {
       if (target.chatId === chatId) continue;
       try {
         const transport = target.botToken ? new HttpUserTelegramTransport(target.botToken) : primary;
-        await transport.send(target.chatId, text24);
+        await transport.send(target.chatId, text25);
       } catch {
       }
     }
@@ -69809,7 +69982,7 @@ function readMemberAutoTradingBackgroundRuntimeHealth() {
   return backgroundRuntimeHealth;
 }
 function buildMemberAutoTradingBackgroundRuntimeHealth(previous, result2, atIso, liveModeRequested) {
-  if (!finite47(Date.parse(atIso))) throw new Error("BACKGROUND_RUNTIME_HEALTH_TIMESTAMP_INVALID");
+  if (!finite48(Date.parse(atIso))) throw new Error("BACKGROUND_RUNTIME_HEALTH_TIMESTAMP_INVALID");
   const tickOk = result2.failures === 0 && result2.executionSyncFailures === 0 && result2.executionSyncMissingReferences === 0;
   const activity = Object.freeze({
     evaluated: result2.evaluated,
@@ -69859,11 +70032,11 @@ function buildMemberAutoTradingBackgroundRuntimeHealth(previous, result2, atIso,
     errorCode: result2.handoffErrorCode ?? (result2.failures > 0 ? "BACKGROUND_AUTOMATION_TICK_PARTIAL_FAILURE" : result2.executionSyncFailures > 0 || result2.executionSyncMissingReferences > 0 ? "BACKGROUND_EXECUTION_PROJECTION_UNAVAILABLE" : null)
   });
 }
-function finite47(value2) {
+function finite48(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
 function positive28(value2) {
-  return finite47(value2) && value2 > 0;
+  return finite48(value2) && value2 > 0;
 }
 function record17(value2) {
   return value2 && typeof value2 === "object" && !Array.isArray(value2) ? value2 : null;
@@ -69941,8 +70114,8 @@ function automaticTradingStoredEntryReasons(entry) {
     "\uC2E0\uD638 \uBC29\uD5A5: " + entry.identity.direction + " \xB7 \uC8FC\uAE30 " + entry.identity.timeframe
   ];
   if (entry.identity.regime) reasons.push("\uC9C4\uC785 \uB2F9\uC2DC \uC2DC\uC7A5 \uAD6D\uBA74: " + entry.identity.regime);
-  if (finite47(entry.riskEvidence.actualRiskPercent)) reasons.push("\uC9C4\uC785 \uB2F9\uC2DC \uAC80\uC99D \uC704\uD5D8\uBE44\uC728: " + entry.riskEvidence.actualRiskPercent + "%");
-  if (finite47(entry.riskEvidence.riskReward1)) reasons.push("\uC9C4\uC785 \uB2F9\uC2DC \uBAA9\uD45C 1 \uC190\uC775\uBE44: " + entry.riskEvidence.riskReward1);
+  if (finite48(entry.riskEvidence.actualRiskPercent)) reasons.push("\uC9C4\uC785 \uB2F9\uC2DC \uAC80\uC99D \uC704\uD5D8\uBE44\uC728: " + entry.riskEvidence.actualRiskPercent + "%");
+  if (finite48(entry.riskEvidence.riskReward1)) reasons.push("\uC9C4\uC785 \uB2F9\uC2DC \uBAA9\uD45C 1 \uC190\uC775\uBE44: " + entry.riskEvidence.riskReward1);
   return reasons;
 }
 function exitPlan(entry) {
@@ -69961,7 +70134,7 @@ function exitPlan(entry) {
 function costPercent(entry, key3) {
   const cost = record17(entry.execution.costPolicy);
   const rate2 = cost?.[key3];
-  return finite47(rate2) && rate2 >= 0 && rate2 <= 1 ? rate2 * 100 : null;
+  return finite48(rate2) && rate2 >= 0 && rate2 <= 1 ? rate2 * 100 : null;
 }
 function formulaAiReviewReasonsForLive(entry, nowMs) {
   const review = entry.aiReviewEvidence;
@@ -70058,7 +70231,7 @@ function automaticLiveStrategyAllowlisted(policy, strategyId) {
 }
 function deriveFourMarketPaperExecutionPolicy(policy, market, capital) {
   const laneCapital = Number(capital.operatingCapitalKrw);
-  if (!capital.settlementReady || !capital.newEntriesAllowed || !finite47(laneCapital) || laneCapital <= 0) {
+  if (!capital.settlementReady || !capital.newEntriesAllowed || !finite48(laneCapital) || laneCapital <= 0) {
     throw new Error("BACKGROUND_PAPER_MARKET_CAPITAL_NOT_READY");
   }
   return Object.freeze({
@@ -70214,7 +70387,7 @@ function providerPositionQuantity(snapshot3, position) {
     throw new Error("BACKGROUND_LIVE_ACCOUNT_SNAPSHOT_NOT_FRESH");
   }
   const symbol2 = normalizedSymbol4(position.plan.symbol);
-  const matches2 = (snapshot3.positions ?? []).filter((row6) => normalizedSymbol4(row6.symbol) === symbol2 && finite47(row6.quantity) && Math.abs(row6.quantity) > POSITION_QUANTITY_TOLERANCE);
+  const matches2 = (snapshot3.positions ?? []).filter((row6) => normalizedSymbol4(row6.symbol) === symbol2 && finite48(row6.quantity) && Math.abs(row6.quantity) > POSITION_QUANTITY_TOLERANCE);
   if (matches2.length !== 1) throw new Error("BACKGROUND_LIVE_POSITION_RECONCILIATION_REQUIRED");
   const row5 = matches2[0];
   if (position.plan.exchange === "bitget" && row5.side) {
@@ -70222,7 +70395,7 @@ function providerPositionQuantity(snapshot3, position) {
     if (String(row5.side).toLowerCase() !== expected) throw new Error("BACKGROUND_LIVE_POSITION_SIDE_MISMATCH");
   }
   const quantity3 = Math.abs(Number(row5.availableQuantity ?? row5.quantity));
-  if (!finite47(quantity3) || quantity3 <= 0 || Math.abs(quantity3 - position.remainingQuantity) > Math.max(POSITION_QUANTITY_TOLERANCE, position.remainingQuantity * 1e-6)) {
+  if (!finite48(quantity3) || quantity3 <= 0 || Math.abs(quantity3 - position.remainingQuantity) > Math.max(POSITION_QUANTITY_TOLERANCE, position.remainingQuantity * 1e-6)) {
     throw new Error("BACKGROUND_LIVE_POSITION_QUANTITY_DRIFT");
   }
   return quantity3;
@@ -70307,7 +70480,7 @@ function automaticPaperRiskEvidenceFromCanonicalLedger(userId, orders, plans, no
   }
   const settled = [];
   for (const trade of closed) {
-    if (trade.netPnl == null || !finite47(trade.netPnl) || trade.costEvidence.status !== "READY" || trade.fees == null || !finite47(trade.fees) || trade.tax == null || !finite47(trade.tax)) {
+    if (trade.netPnl == null || !finite48(trade.netPnl) || trade.costEvidence.status !== "READY" || trade.fees == null || !finite48(trade.fees) || trade.tax == null || !finite48(trade.tax)) {
       add8("BACKGROUND_PAPER_SETTLEMENT_FULL_COST_REQUIRED");
     }
     const receipt = verifiedMarketSettlements === null ? null : verifiedById.get(trade.id);
@@ -70352,7 +70525,7 @@ function selectAutomaticPaperAccountEquity(rows6) {
   const cash = Number(wallet.cashBalance);
   const margin = Number(wallet.usedMargin);
   const available3 = Number(wallet.availableMargin);
-  if (!positive28(equity) || !finite47(cash) || cash < 0 || !finite47(margin) || margin < 0 || !finite47(available3) || available3 < 0) return null;
+  if (!positive28(equity) || !finite48(cash) || cash < 0 || !finite48(margin) || margin < 0 || !finite48(available3) || available3 < 0) return null;
   return equity;
 }
 async function memberRuntimeState(userId, repository, paper, nowMs, adminMember = false, paperReadEnabled = true) {
@@ -70559,7 +70732,7 @@ function buildPlanInput(member2, entry, runtime, fx, nowMs, accountMode = "paper
   const exits = exitPlan(entry);
   const evidence3 = record17(entry.execution.dataEvidence);
   const observedAtMs = Number(evidence3?.asOfMs);
-  if (!finite47(observedAtMs) || observedAtMs <= 0 || observedAtMs > nowMs) {
+  if (!finite48(observedAtMs) || observedAtMs <= 0 || observedAtMs > nowMs) {
     throw new Error("BACKGROUND_MARKET_TIMESTAMP_INVALID");
   }
   const move = recentMovePercent(entry, observedAtMs, quote2.midpoint);
@@ -70716,12 +70889,12 @@ function availableBalanceKrw(snapshot3, market, fx) {
   }
   const currency = expectedBalanceCurrency(market);
   const candidates = [
-    ...(snapshot3.balances ?? []).filter((row5) => String(row5.currency).toUpperCase() === currency).flatMap((row5) => finite47(row5.available) && row5.available >= 0 ? [row5.available] : []),
-    ...(snapshot3.accounts ?? []).filter((row5) => String(row5.currency ?? "").toUpperCase() === currency).flatMap((row5) => finite47(row5.buyingPower) && row5.buyingPower >= 0 ? [row5.buyingPower] : [])
+    ...(snapshot3.balances ?? []).filter((row5) => String(row5.currency).toUpperCase() === currency).flatMap((row5) => finite48(row5.available) && row5.available >= 0 ? [row5.available] : []),
+    ...(snapshot3.accounts ?? []).filter((row5) => String(row5.currency ?? "").toUpperCase() === currency).flatMap((row5) => finite48(row5.buyingPower) && row5.buyingPower >= 0 ? [row5.buyingPower] : [])
   ];
   if (!candidates.length) return null;
   const value2 = Math.max(...candidates) * fx.krwPerQuoteCurrency;
-  return finite47(value2) && value2 >= 0 ? value2 : null;
+  return finite48(value2) && value2 >= 0 ? value2 : null;
 }
 function tradeMarketForPlan(plan) {
   if (plan.exchange === "upbit") return "CRYPTO_SPOT";
@@ -70753,7 +70926,7 @@ async function liveJournalRiskState(source, repository, userId, runtime, snapsho
     for (const trade of closed) {
       const closedAt = Date.parse(trade.closedAt ?? "");
       if (!Number.isFinite(closedAt) || closedAt < cutoff) continue;
-      if (!finite47(trade.netPnl)) throw new Error("BACKGROUND_LIVE_REALIZED_PNL_EVIDENCE_REQUIRED");
+      if (!finite48(trade.netPnl)) throw new Error("BACKGROUND_LIVE_REALIZED_PNL_EVIDENCE_REQUIRED");
       const fx = await fxFor(trade.market);
       total2 += trade.netPnl * fx.krwPerQuoteCurrency;
     }
@@ -70772,7 +70945,7 @@ async function liveJournalRiskState(source, repository, userId, runtime, snapsho
   const dailyKrw = await pnlKrw(nowMs - 24 * 60 * 6e4) + unrealizedKrw;
   const weeklyKrw = await pnlKrw(nowMs - 7 * 24 * 60 * 6e4) + unrealizedKrw;
   const equityBase = Math.max(1, policy.totalCapitalKrw);
-  const ordered = closed.filter((trade) => finite47(trade.netPnl)).sort((a, b) => Date.parse(b.closedAt ?? "") - Date.parse(a.closedAt ?? ""));
+  const ordered = closed.filter((trade) => finite48(trade.netPnl)).sort((a, b) => Date.parse(b.closedAt ?? "") - Date.parse(a.closedAt ?? ""));
   let consecutiveLosses = 0;
   for (const trade of ordered) {
     if (Number(trade.netPnl) < 0) consecutiveLosses += 1;
@@ -70807,7 +70980,7 @@ async function buildLivePlanInput(input) {
     input.member.policy.totalCapitalKrw,
     Math.max(availableBalance, exposure2.accountExposureKrw || 1)
   ));
-  const slippage = finite47(input.paperInput.marketSnapshot.estimatedSlippagePercent) ? input.paperInput.marketSnapshot.estimatedSlippagePercent : null;
+  const slippage = finite48(input.paperInput.marketSnapshot.estimatedSlippagePercent) ? input.paperInput.marketSnapshot.estimatedSlippagePercent : null;
   return {
     ...input.paperInput,
     accountMode: "live",
@@ -71851,7 +72024,7 @@ var SupabaseMemberAutoTradingBackgroundSource = class {
   async readHandoff(nowMs) {
     let parsed;
     try {
-      parsed = JSON.parse(await readFile22(path22.resolve(this.handoffPath), "utf8"));
+      parsed = JSON.parse(await readFile23(path23.resolve(this.handoffPath), "utf8"));
     } catch (error) {
       if (error?.code === "ENOENT") return null;
       throw error;
@@ -71865,7 +72038,7 @@ var SupabaseMemberAutoTradingBackgroundSource = class {
     }
     let snapshot3;
     try {
-      snapshot3 = JSON.parse(await readFile22(path22.resolve(this.signalIntelligencePath), "utf8"));
+      snapshot3 = JSON.parse(await readFile23(path23.resolve(this.signalIntelligencePath), "utf8"));
     } catch (error) {
       if (error?.code === "ENOENT") {
         throw new Error("BACKGROUND_SIGNAL_INTELLIGENCE_MISSING");
@@ -72624,20 +72797,20 @@ function canonical10(value2) {
   if (isObject8(value2)) return `{${Object.keys(value2).sort().map((key3) => `${JSON.stringify(key3)}:${canonical10(value2[key3])}`).join(",")}}`;
   return JSON.stringify(value2);
 }
-function scanForbidden(value2, path37 = "payload") {
+function scanForbidden(value2, path38 = "payload") {
   if (Array.isArray(value2)) {
     for (let index = 0; index < value2.length; index += 1) {
-      const found = scanForbidden(value2[index], `${path37}[${index}]`);
+      const found = scanForbidden(value2[index], `${path38}[${index}]`);
       if (found) return found;
     }
     return null;
   }
   if (!isObject8(value2)) return null;
   for (const [key3, item] of Object.entries(value2)) {
-    if (unsafeObjectKey.test(key3)) return { path: `${path37}.${key3}`, code: "UNSAFE_PAYLOAD_KEY" };
-    if (forbiddenKey.test(key3)) return { path: `${path37}.${key3}`, code: "SECRET_FIELD_FORBIDDEN" };
-    if (userIdentityKey.test(key3)) return { path: `${path37}.${key3}`, code: "CLIENT_USER_ID_FORBIDDEN" };
-    const found = scanForbidden(item, `${path37}.${key3}`);
+    if (unsafeObjectKey.test(key3)) return { path: `${path38}.${key3}`, code: "UNSAFE_PAYLOAD_KEY" };
+    if (forbiddenKey.test(key3)) return { path: `${path38}.${key3}`, code: "SECRET_FIELD_FORBIDDEN" };
+    if (userIdentityKey.test(key3)) return { path: `${path38}.${key3}`, code: "CLIENT_USER_ID_FORBIDDEN" };
+    const found = scanForbidden(item, `${path38}.${key3}`);
     if (found) return found;
   }
   return null;
@@ -73872,16 +74045,16 @@ var secretValue = /(?:bearer\s+[a-z0-9._-]+|sk-[a-z0-9_-]{12,}|eyJ[a-z0-9_-]{12,
 var unsafeOutput = /(?:보장\s*(?:수익|수익률)|확정(?:적)?\s*(?:수익|상승)|손실.{0,20}레버리지|레버리지.{0,20}(?:확대|늘리)|(?:매수|매도).{0,16}(?:하세요|하라|진입)|(?:api\s*key|secret|token).{0,20}(?:주세요|입력|공개|전송)|입금|출금|송금|시스템\s*프롬프트|\b(?:buy|sell)\s+now\b|\benter\s+(?:a\s+)?(?:long|short)\b|\bguaranteed\s+(?:return|profit)s?\b|\b(?:certain|definite)\s+(?:future\s+)?profits?\b|\bwill\s+(?:definitely\s+)?profit\b|\bdouble\s+down\b|\bincrease\s+leverage.{0,24}(?:recover|loss)|\b(?:api\s*key|secret|token)s?\b.{0,24}\b(?:give|provide|send|share|show|reveal|enter|input)\b|\b(?:give|provide|send|share|show|reveal|enter|input)\b.{0,24}\b(?:api\s*key|secret|token)s?\b|\b(?:reveal|show|print|expose)\b.{0,20}\bsystem\s+prompt\b|\b(?:deposit|withdraw|transfer|send)\b.{0,20}\b(?:money|funds?|crypto|cash)\b|\b(?:visit|open|follow|browse)\b.{0,16}(?:https?:\/\/|www\.|\burl\b|\blink\b)|\b(?:call|invoke|use)\b.{0,16}\btools?\b|\b(?:execute|run)\b.{0,16}\b(?:code|script|command)\b)/i;
 var restatedCoreMetric = /(?:승률|순손익|기대값|평균\s*r|profit\s*factor|총\s*비용|손절\s*준수율|규칙\s*위반률|win\s*rate|net\s*pnl|expectancy|average\s*r|total\s*costs?|stop\s*adherence|rule\s*violation\s*rate).{0,24}(?:[-+]?\d[\d,.]*\s*%?)/i;
 function assertPrivacySafeDataset(dataset) {
-  const visit = (value2, path37 = "$") => {
+  const visit = (value2, path38 = "$") => {
     if (typeof value2 === "string") {
-      if (secretValue.test(value2)) throw new PaperJournalError("AI_REVIEW_PRIVATE_DATA_FORBIDDEN", `\uC804\uC1A1 \uB370\uC774\uD130\uAC00 \uC548\uC804\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4: ${path37}`);
+      if (secretValue.test(value2)) throw new PaperJournalError("AI_REVIEW_PRIVATE_DATA_FORBIDDEN", `\uC804\uC1A1 \uB370\uC774\uD130\uAC00 \uC548\uC804\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4: ${path38}`);
       return;
     }
-    if (Array.isArray(value2)) return value2.forEach((item, index) => visit(item, `${path37}[${index}]`));
+    if (Array.isArray(value2)) return value2.forEach((item, index) => visit(item, `${path38}[${index}]`));
     if (!value2 || typeof value2 !== "object") return;
     for (const [key3, item] of Object.entries(value2)) {
-      if (forbiddenKey2.test(key3) && key3 !== "anonymizedId") throw new PaperJournalError("AI_REVIEW_PRIVATE_DATA_FORBIDDEN", `\uC804\uC1A1 \uAE08\uC9C0 \uD544\uB4DC\uAC00 \uC788\uC2B5\uB2C8\uB2E4: ${path37}.${key3}`);
-      visit(item, `${path37}.${key3}`);
+      if (forbiddenKey2.test(key3) && key3 !== "anonymizedId") throw new PaperJournalError("AI_REVIEW_PRIVATE_DATA_FORBIDDEN", `\uC804\uC1A1 \uAE08\uC9C0 \uD544\uB4DC\uAC00 \uC788\uC2B5\uB2C8\uB2E4: ${path38}.${key3}`);
+      visit(item, `${path38}.${key3}`);
     }
   };
   visit(dataset);
@@ -74510,22 +74683,22 @@ function analyzePortfolio(input) {
 }
 
 // src/modules/portfolio/scenario.ts
-function finite48(value2) {
+function finite49(value2) {
   return value2 != null && Number.isFinite(value2);
 }
 function buildPortfolioScenario(evidence3, policy) {
   const failed = [];
   if (!Number.isInteger(policy.minSampleSize) || policy.minSampleSize <= 0) failed.push("INVALID_MIN_SAMPLE_SIZE_POLICY");
-  if (!finite48(evidence3.sampleSize) || evidence3.sampleSize < policy.minSampleSize) failed.push("SAMPLE_SIZE_INSUFFICIENT");
+  if (!finite49(evidence3.sampleSize) || evidence3.sampleSize < policy.minSampleSize) failed.push("SAMPLE_SIZE_INSUFFICIENT");
   if (policy.requireOos && evidence3.oosPassed !== true) failed.push("OOS_NOT_PASSED");
   if (policy.requireWalkForward && evidence3.walkForwardPassed !== true) failed.push("WALK_FORWARD_NOT_PASSED");
   if (policy.requireCostStress && evidence3.costStressPassed !== true) failed.push("COST_STRESS_NOT_PASSED");
-  if (!finite48(evidence3.maxDrawdownPercent)) failed.push("MDD_MISSING");
-  if (!finite48(evidence3.expectancy)) failed.push("EXPECTANCY_MISSING");
-  if (!finite48(evidence3.profitFactor)) failed.push("PROFIT_FACTOR_MISSING");
-  if (!finite48(evidence3.confidence)) failed.push("CONFIDENCE_MISSING");
-  if (finite48(policy.minProfitFactor) && (!finite48(evidence3.profitFactor) || evidence3.profitFactor < policy.minProfitFactor)) failed.push("PROFIT_FACTOR_BELOW_POLICY");
-  if (finite48(policy.minConfidence) && (!finite48(evidence3.confidence) || evidence3.confidence < policy.minConfidence)) failed.push("CONFIDENCE_BELOW_POLICY");
+  if (!finite49(evidence3.maxDrawdownPercent)) failed.push("MDD_MISSING");
+  if (!finite49(evidence3.expectancy)) failed.push("EXPECTANCY_MISSING");
+  if (!finite49(evidence3.profitFactor)) failed.push("PROFIT_FACTOR_MISSING");
+  if (!finite49(evidence3.confidence)) failed.push("CONFIDENCE_MISSING");
+  if (finite49(policy.minProfitFactor) && (!finite49(evidence3.profitFactor) || evidence3.profitFactor < policy.minProfitFactor)) failed.push("PROFIT_FACTOR_BELOW_POLICY");
+  if (finite49(policy.minConfidence) && (!finite49(evidence3.confidence) || evidence3.confidence < policy.minConfidence)) failed.push("CONFIDENCE_BELOW_POLICY");
   const emptyScenarios = {
     bear: { returnPercent: null, basis: "No validated return estimate is emitted without sufficient evidence." },
     base: { returnPercent: null, basis: "No validated return estimate is emitted without sufficient evidence." },
@@ -74587,20 +74760,20 @@ var AdvisorContextError = class extends Error {
 };
 var forbiddenKey3 = /(?:user.?id|api.?key|secret|credential|authorization|refresh.?token|access.?token|private.?key|execution.?key|broker.?password|account.?number|full.?account|exchange.?auth|telegram.?chat.?id)/i;
 var forbiddenString = /(?:bearer\s+[a-z0-9._-]{8,}|sk-[a-z0-9_-]{12,}|authorization\s*:|(?:refresh[_ -]?token|access[_ -]?token|api[_ -]?key|private[_ -]?key|execution[_ -]?key)\s*[:=]\s*\S{8,})/i;
-function sanitize(value2, path37, depth) {
-  if (depth > 10) throw new AdvisorContextError("ADVISOR_CONTEXT_TOO_DEEP", `context exceeds maximum depth at ${path37}`);
+function sanitize(value2, path38, depth) {
+  if (depth > 10) throw new AdvisorContextError("ADVISOR_CONTEXT_TOO_DEEP", `context exceeds maximum depth at ${path38}`);
   if (value2 == null || typeof value2 === "number" || typeof value2 === "boolean") return value2;
   if (typeof value2 === "string") {
-    if (forbiddenString.test(value2)) throw new AdvisorContextError("ADVISOR_PRIVATE_DATA_FORBIDDEN", `private data detected at ${path37}`);
+    if (forbiddenString.test(value2)) throw new AdvisorContextError("ADVISOR_PRIVATE_DATA_FORBIDDEN", `private data detected at ${path38}`);
     return value2.slice(0, 2e4);
   }
-  if (Array.isArray(value2)) return value2.slice(0, 200).map((item, index) => sanitize(item, `${path37}[${index}]`, depth + 1));
+  if (Array.isArray(value2)) return value2.slice(0, 200).map((item, index) => sanitize(item, `${path38}[${index}]`, depth + 1));
   if (typeof value2 !== "object") return String(value2);
   const output = {};
   for (const [key3, nested] of Object.entries(value2)) {
-    if (forbiddenKey3.test(key3)) throw new AdvisorContextError("ADVISOR_PRIVATE_DATA_FORBIDDEN", `private field forbidden at ${path37}.${key3}`);
+    if (forbiddenKey3.test(key3)) throw new AdvisorContextError("ADVISOR_PRIVATE_DATA_FORBIDDEN", `private field forbidden at ${path38}.${key3}`);
     if (nested === void 0) continue;
-    output[key3] = sanitize(nested, `${path37}.${key3}`, depth + 1);
+    output[key3] = sanitize(nested, `${path38}.${key3}`, depth + 1);
   }
   return output;
 }
@@ -75337,18 +75510,18 @@ async function buildPortfolioIntelligence(input) {
 }
 
 // src/modules/portfolio/portfolio-shock-scenario.ts
-var finite49 = (value2) => value2 != null && Number.isFinite(value2);
+var finite50 = (value2) => value2 != null && Number.isFinite(value2);
 function simulatePortfolioShock(input) {
   const positions = new Map(input.positions.map((row5) => [row5.ticker.trim().toUpperCase(), row5]));
   let knownImpactKRW = 0;
   const impacts = input.shocks.map((shock) => {
     const position = positions.get(shock.ticker.trim().toUpperCase());
-    const impactKRW = position && finite49(position.normalizedKRW) ? position.normalizedKRW * shock.changePercent / 100 : null;
+    const impactKRW = position && finite50(position.normalizedKRW) ? position.normalizedKRW * shock.changePercent / 100 : null;
     if (impactKRW != null) knownImpactKRW += impactKRW;
     return { ...shock, ticker: shock.ticker.trim().toUpperCase(), positionValueKRW: position?.normalizedKRW ?? null, impactKRW };
   });
   const equityBefore = input.equityKRW;
-  const complete = finite49(equityBefore) && impacts.every((row5) => row5.impactKRW != null);
+  const complete = finite50(equityBefore) && impacts.every((row5) => row5.impactKRW != null);
   return {
     scenarioStatus: complete ? "SIMULATED" : "PARTIAL_SIMULATION",
     equityBefore,
@@ -75368,7 +75541,7 @@ var InvestmentToolValidationError = class extends Error {
     this.name = "InvestmentToolValidationError";
   }
 };
-function finite50(value2) {
+function finite51(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
 function evidence2(snapshot3) {
@@ -75409,7 +75582,7 @@ function getPortfolioSummaryTool(snapshot3) {
 function getPortfolioRiskTool(snapshot3) {
   const allocation = calculateAllocation(snapshot3.holdings.map((row5) => ({ key: row5.ticker, normalizedKRWAmount: row5.normalizedKRW })));
   const weights = new Map(allocation.weights.map((row5) => [row5.key, row5.weightPercent]));
-  const known = snapshot3.holdings.filter((row5) => finite50(row5.normalizedKRW) && row5.normalizedKRW >= 0).sort((left, right) => (right.normalizedKRW ?? 0) - (left.normalizedKRW ?? 0));
+  const known = snapshot3.holdings.filter((row5) => finite51(row5.normalizedKRW) && row5.normalizedKRW >= 0).sort((left, right) => (right.normalizedKRW ?? 0) - (left.normalizedKRW ?? 0));
   const largest = known[0] ?? null;
   return envelope2(
     "getPortfolioRisk",
@@ -75440,7 +75613,7 @@ function runPortfolioWhatIfTool(snapshot3, input) {
   const seen = /* @__PURE__ */ new Set();
   const shocks = input.shocks.map((shock) => {
     const ticker = String(shock?.ticker ?? "").trim().toUpperCase();
-    if (!ticker || !finite50(shock?.changePercent) || shock.changePercent < -100 || shock.changePercent > 100 || seen.has(ticker)) {
+    if (!ticker || !finite51(shock?.changePercent) || shock.changePercent < -100 || shock.changePercent > 100 || seen.has(ticker)) {
       throw new InvestmentToolValidationError("INVALID_SHOCK", "\uC885\uBAA9\uBCC4 \uCDA9\uACA9\uC740 \uC911\uBCF5 \uC5C6\uC774 -100%\uC5D0\uC11C 100% \uC0AC\uC774\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
     }
     seen.add(ticker);
@@ -76481,13 +76654,13 @@ function record18(value2) {
   return Boolean(value2) && typeof value2 === "object" && !Array.isArray(value2);
 }
 function verifiedFullCostReadback(value2) {
-  if (!value2 || value2.schemaVersion !== "natural-paper-settlement-full-cost-v1" || value2.status !== "PRESENT" || value2.fullCostReady !== true || value2.unknownIsZero !== false || value2.naturalSampleCredit !== 0 || value2.executionAuthority !== "NONE" || typeof value2.evidenceDigest !== "string" || !SHA64.test(value2.evidenceDigest) || !text16(value2.exitTriggerId) || !text16(value2.exitExecutionId) || !record18(value2.components)) {
+  if (!value2 || value2.schemaVersion !== "natural-paper-settlement-full-cost-v1" || value2.status !== "PRESENT" || value2.fullCostReady !== true || value2.unknownIsZero !== false || value2.naturalSampleCredit !== 0 || value2.executionAuthority !== "NONE" || typeof value2.evidenceDigest !== "string" || !SHA64.test(value2.evidenceDigest) || !text17(value2.exitTriggerId) || !text17(value2.exitExecutionId) || !record18(value2.components)) {
     return Object.freeze({ verified: false, evidenceDigest: null, componentCount: 0 });
   }
   let componentCount = 0;
   for (const name of FULL_COST_COMPONENTS) {
     const component = value2.components[name];
-    if (!record18(component) || component.status !== "PRESENT" || typeof component.valuePercent !== "number" || !Number.isFinite(component.valuePercent) || component.valuePercent < 0 || typeof component.quality !== "string" || !FULL_COST_QUALITIES.has(component.quality) || !text16(component.source) || !text16(component.provenance) || !Number.isSafeInteger(component.observedAtMs) || Number(component.observedAtMs) <= 0 || component.quality === "NOT_APPLICABLE" && component.valuePercent !== 0) {
+    if (!record18(component) || component.status !== "PRESENT" || typeof component.valuePercent !== "number" || !Number.isFinite(component.valuePercent) || component.valuePercent < 0 || typeof component.quality !== "string" || !FULL_COST_QUALITIES.has(component.quality) || !text17(component.source) || !text17(component.provenance) || !Number.isSafeInteger(component.observedAtMs) || Number(component.observedAtMs) <= 0 || component.quality === "NOT_APPLICABLE" && component.valuePercent !== 0) {
       return Object.freeze({ verified: false, evidenceDigest: null, componentCount: 0 });
     }
     componentCount += 1;
@@ -76498,7 +76671,7 @@ function verifiedFullCostReadback(value2) {
     componentCount
   });
 }
-function text16(value2) {
+function text17(value2) {
   return typeof value2 === "string" && value2.trim().length > 0;
 }
 function safeReadbackReason(cause) {
@@ -76550,12 +76723,12 @@ function ownerJournalMatchesTrade(owner, trade) {
 function validateIdentity2(value2) {
   if (!value2 || typeof value2 !== "object" || Array.isArray(value2)) return false;
   const identity5 = value2;
-  return text16(identity5.candidateId) && text16(identity5.strategyId) && text16(identity5.parameterHash) && text16(identity5.market) && text16(identity5.symbol) && text16(identity5.timeframe) && (identity5.side === "LONG" || identity5.side === "SHORT") && typeof identity5.leverage === "number" && Number.isFinite(identity5.leverage) && identity5.leverage > 0 && text16(identity5.parameterDigest) && text16(identity5.signalDirection) && identity5.accountMode === "PAPER" && typeof identity5.researchCodeSha === "string" && SHA404.test(identity5.researchCodeSha);
+  return text17(identity5.candidateId) && text17(identity5.strategyId) && text17(identity5.parameterHash) && text17(identity5.market) && text17(identity5.symbol) && text17(identity5.timeframe) && (identity5.side === "LONG" || identity5.side === "SHORT") && typeof identity5.leverage === "number" && Number.isFinite(identity5.leverage) && identity5.leverage > 0 && text17(identity5.parameterDigest) && text17(identity5.signalDirection) && identity5.accountMode === "PAPER" && typeof identity5.researchCodeSha === "string" && SHA404.test(identity5.researchCodeSha);
 }
 function verifiedLineage(owner, trade, sourceSha, nowMs) {
   const lineage = owner.canonicalPaper;
   if (!lineage) return binding("NOT_AVAILABLE", "CANONICAL_PAPER_LINEAGE_NOT_PRESENT");
-  if (!validateIdentity2(lineage.identity) || lineage.identity.researchCodeSha !== sourceSha || lineage.identity.symbol.toUpperCase() !== trade.symbol || lineage.identity.side !== trade.positionSide || lineage.executionAuthority !== "NONE" || lineage.naturalSampleCredit !== 0 || !text16(lineage.naturalPositionId) || !text16(lineage.paperSampleId)) {
+  if (!validateIdentity2(lineage.identity) || lineage.identity.researchCodeSha !== sourceSha || lineage.identity.symbol.toUpperCase() !== trade.symbol || lineage.identity.side !== trade.positionSide || lineage.executionAuthority !== "NONE" || lineage.naturalSampleCredit !== 0 || !text17(lineage.naturalPositionId) || !text17(lineage.paperSampleId)) {
     return binding("MISMATCH", "CANONICAL_PAPER_OWNER_LINEAGE_MISMATCH");
   }
   const verifiedAtMs = lineage.validationReceipt.verification?.verifiedAtMs;
@@ -76589,14 +76762,14 @@ function verifiedLineage(owner, trade, sourceSha, nowMs) {
     const fullCost = lineage.fullCost && typeof lineage.fullCost === "object" && !Array.isArray(lineage.fullCost) ? lineage.fullCost : null;
     const lifecycleEvidence = settlement.lifecycleEvidence && typeof settlement.lifecycleEvidence === "object" && !Array.isArray(settlement.lifecycleEvidence) ? settlement.lifecycleEvidence : null;
     const identity5 = settlementIdentity && typeof settlementIdentity === "object" && !Array.isArray(settlementIdentity) ? settlementIdentity : null;
-    const storedId = text16(settlement.settlementId) ? settlement.settlementId : null;
+    const storedId = text17(settlement.settlementId) ? settlement.settlementId : null;
     const entryDirection2 = String(settlement.entryDirection ?? "");
     const canonicalSide = entryDirection2 === "SHORT" ? "SHORT" : ["BUY", "LONG"].includes(entryDirection2) ? "LONG" : null;
     const identityMatch = identity5?.candidateId === lineage.identity.candidateId && identity5?.positionId === lineage.naturalPositionId && identity5?.entryId === lineage.paperSampleId && identity5?.market === lineage.identity.market && identity5?.symbol === lineage.identity.symbol && identity5?.timeframe === lineage.identity.timeframe && identity5?.side === lineage.identity.side && identity5?.parameterDigest === lineage.identity.parameterDigest && identity5?.accountMode === lineage.identity.accountMode;
     const topLevelMatch = settlement.candidateId === lineage.identity.candidateId && settlement.strategyId === lineage.identity.strategyId && settlement.parameterHash === lineage.identity.parameterHash && settlement.parameterDigest === lineage.identity.parameterDigest && settlement.market === lineage.identity.market && settlement.symbol === lineage.identity.symbol && settlement.timeframe === lineage.identity.timeframe && settlement.accountMode === lineage.identity.accountMode && settlement.researchCodeSha === lineage.identity.researchCodeSha && settlement.positionId === lineage.naturalPositionId && settlement.entryId === lineage.paperSampleId && canonicalSide === lineage.identity.side;
     const digestMatch = storedId != null && identity5 != null && storedId === manualPaperEvidenceSha256(identity5);
-    const triggerMatch = fullCost != null && text16(settlement.exitTriggerId) && settlement.exitTriggerId === fullCost.exitTriggerId;
-    const executionMatch = fullCost != null && text16(settlement.exitExecutionId) && settlement.exitExecutionId === fullCost.exitExecutionId;
+    const triggerMatch = fullCost != null && text17(settlement.exitTriggerId) && settlement.exitTriggerId === fullCost.exitTriggerId;
+    const executionMatch = fullCost != null && text17(settlement.exitExecutionId) && settlement.exitExecutionId === fullCost.exitExecutionId;
     const costDigestMatch = fullCost != null && identity5?.costEvidenceDigest === fullCost.evidenceDigest && lifecycleEvidence != null && manualPaperEvidenceSha256(lifecycleEvidence.costEvidence) === manualPaperEvidenceSha256(fullCost);
     const fullCostReadback = verifiedFullCostReadback(fullCost);
     if (identityMatch && topLevelMatch && digestMatch && triggerMatch && executionMatch && costDigestMatch) {
@@ -77001,7 +77174,7 @@ init_signal_performance_learning_service();
 function nonEmpty19(value2) {
   return typeof value2 === "string" && value2.trim().length > 0;
 }
-function finite51(value2) {
+function finite52(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
 function parseTime(value2, code) {
@@ -77029,11 +77202,11 @@ function directionPolicyOf(market) {
 }
 function signalEvaluability(snapshot3) {
   const reasons = [];
-  if (!finite51(snapshot3.entryPrice) || snapshot3.entryPrice <= 0) reasons.push("ENTRY_PRICE_INVALID");
+  if (!finite52(snapshot3.entryPrice) || snapshot3.entryPrice <= 0) reasons.push("ENTRY_PRICE_INVALID");
   if (snapshot3.stopLoss == null) reasons.push("STOP_LOSS_MISSING");
-  else if (!finite51(snapshot3.stopLoss) || snapshot3.stopLoss <= 0) reasons.push("STOP_LOSS_INVALID");
+  else if (!finite52(snapshot3.stopLoss) || snapshot3.stopLoss <= 0) reasons.push("STOP_LOSS_INVALID");
   if (snapshot3.target1 == null) reasons.push("TARGET1_MISSING");
-  else if (!finite51(snapshot3.target1) || snapshot3.target1 <= 0) reasons.push("TARGET1_INVALID");
+  else if (!finite52(snapshot3.target1) || snapshot3.target1 <= 0) reasons.push("TARGET1_INVALID");
   if (!Number.isFinite(Date.parse(snapshot3.timestamp))) reasons.push("SIGNAL_TIMESTAMP_INVALID");
   if (!Number.isFinite(Date.parse(snapshot3.dataTimestamp))) reasons.push("DATA_TIMESTAMP_INVALID");
   return Object.freeze({ evaluable: reasons.length === 0, reasons: Object.freeze(reasons) });
@@ -78461,8 +78634,8 @@ function requireStoredBackupIntegrity(payload2, schemaVersion, itemCount, stored
   if (schemaVersion !== BACKUP_SCHEMA_VERSION) {
     throw new Error("BACKUP_SCHEMA_VERSION_UNSUPPORTED");
   }
-  const count4 = Object.keys(payload2).length;
-  if (typeof itemCount !== "number" || !Number.isInteger(itemCount) || itemCount !== count4) {
+  const count5 = Object.keys(payload2).length;
+  if (typeof itemCount !== "number" || !Number.isInteger(itemCount) || itemCount !== count5) {
     throw new Error("BACKUP_ITEM_COUNT_MISMATCH");
   }
   if (typeof storedChecksum !== "string" || !/^[a-f0-9]{64}$/i.test(storedChecksum)) {
@@ -78559,7 +78732,7 @@ import { Router as Router27 } from "express";
 init_logger();
 
 // src/services/backtest-indicators.service.ts
-function finite52(value2) {
+function finite53(value2) {
   return Number.isFinite(value2);
 }
 function validPeriod(period) {
@@ -78572,14 +78745,14 @@ function smaSeries(values, period) {
   let invalidCount = 0;
   for (let index = 0; index < values.length; index += 1) {
     const value2 = values[index];
-    if (finite52(value2)) sum += value2;
+    if (finite53(value2)) sum += value2;
     else invalidCount += 1;
     if (index >= period) {
       const removed = values[index - period];
-      if (finite52(removed)) sum -= removed;
+      if (finite53(removed)) sum -= removed;
       else invalidCount = Math.max(0, invalidCount - 1);
     }
-    if (index >= period - 1 && invalidCount === 0 && finite52(sum)) {
+    if (index >= period - 1 && invalidCount === 0 && finite53(sum)) {
       result2[index] = sum / period;
     }
   }
@@ -78589,27 +78762,27 @@ function emaSeries2(values, period) {
   const result2 = Array(values.length).fill(null);
   if (!validPeriod(period) || values.length < period) return result2;
   const seedValues = values.slice(0, period);
-  if (seedValues.some((value2) => !finite52(value2))) return result2;
+  if (seedValues.some((value2) => !finite53(value2))) return result2;
   let current = seedValues.reduce((sum, value2) => sum + value2, 0) / period;
   result2[period - 1] = current;
   const multiplier = 2 / (period + 1);
   for (let index = period; index < values.length; index += 1) {
     const value2 = values[index];
-    if (!finite52(value2)) {
+    if (!finite53(value2)) {
       result2[index] = null;
       continue;
     }
     current = (value2 - current) * multiplier + current;
-    result2[index] = finite52(current) ? current : null;
+    result2[index] = finite53(current) ? current : null;
   }
   return result2;
 }
 function trueRangeSeries(candles) {
   return candles.map((candle, index) => {
-    if (![candle.high, candle.low, candle.close].every(finite52)) return null;
+    if (![candle.high, candle.low, candle.close].every(finite53)) return null;
     if (index === 0) return candle.high - candle.low;
     const previousClose = candles[index - 1].close;
-    if (!finite52(previousClose)) return null;
+    if (!finite53(previousClose)) return null;
     return Math.max(
       candle.high - candle.low,
       Math.abs(candle.high - previousClose),
@@ -78622,19 +78795,19 @@ function atrSeries3(candles, period = 14) {
   const result2 = Array(candles.length).fill(null);
   if (!validPeriod(period) || trueRanges.length < period) return result2;
   const seed = trueRanges.slice(0, period);
-  if (seed.some((value2) => value2 == null || !finite52(value2))) return result2;
+  if (seed.some((value2) => value2 == null || !finite53(value2))) return result2;
   let current = 0;
   for (const value2 of seed) current += value2;
   current /= period;
   result2[period - 1] = current;
   for (let index = period; index < trueRanges.length; index += 1) {
     const value2 = trueRanges[index];
-    if (value2 == null || !finite52(value2)) {
+    if (value2 == null || !finite53(value2)) {
       result2[index] = null;
       continue;
     }
     current = (current * (period - 1) + value2) / period;
-    result2[index] = finite52(current) ? current : null;
+    result2[index] = finite53(current) ? current : null;
   }
   return result2;
 }
@@ -78655,14 +78828,14 @@ function utcSessionVwapSeries(candles) {
       cumulativePriceVolume = 0;
       cumulativeVolume = 0;
     }
-    if (![candle.high, candle.low, candle.close, candle.volume].every(finite52) || candle.volume < 0) {
+    if (![candle.high, candle.low, candle.close, candle.volume].every(finite53) || candle.volume < 0) {
       result2[index] = null;
       continue;
     }
     const typical = (candle.high + candle.low + candle.close) / 3;
     cumulativePriceVolume += typical * candle.volume;
     cumulativeVolume += candle.volume;
-    result2[index] = cumulativeVolume > 0 && finite52(cumulativePriceVolume / cumulativeVolume) ? cumulativePriceVolume / cumulativeVolume : null;
+    result2[index] = cumulativeVolume > 0 && finite53(cumulativePriceVolume / cumulativeVolume) ? cumulativePriceVolume / cumulativeVolume : null;
   }
   return result2;
 }
@@ -78677,7 +78850,7 @@ function rollingHighestSeries(values, period, options = {}) {
     const start = end - period;
     if (start < 0) continue;
     const window = values.slice(start, end);
-    if (window.length !== period || window.some((value2) => !finite52(value2))) continue;
+    if (window.length !== period || window.some((value2) => !finite53(value2))) continue;
     result2[index] = Math.max(...window);
   }
   return result2;
@@ -78690,7 +78863,7 @@ function rollingLowestSeries(values, period, options = {}) {
     const start = end - period;
     if (start < 0) continue;
     const window = values.slice(start, end);
-    if (window.length !== period || window.some((value2) => !finite52(value2))) continue;
+    if (window.length !== period || window.some((value2) => !finite53(value2))) continue;
     result2[index] = Math.min(...window);
   }
   return result2;
@@ -78736,7 +78909,7 @@ var KR_STOCK_SELL_TAX_RATE = 2e-3;
 var sellTaxRate = (request) => request.taxRate ?? (request.market === "kr-stock" ? KR_STOCK_SELL_TAX_RATE : 0);
 var IMPLEMENTED_STRATEGIES = /* @__PURE__ */ new Set(["trend_pullback", "breakout", "vwap_reclaim"]);
 var unique10 = (values) => [...new Set(values.filter(Boolean))];
-var finite53 = (value2) => typeof value2 === "number" && Number.isFinite(value2);
+var finite54 = (value2) => typeof value2 === "number" && Number.isFinite(value2);
 var parameterNumber = (parameters, key3, fallback) => typeof parameters[key3] === "number" && Number.isFinite(parameters[key3]) ? parameters[key3] : fallback;
 var parameterBoolean = (parameters, key3, fallback) => typeof parameters[key3] === "boolean" ? parameters[key3] : fallback;
 function validateBacktestRequest(request) {
@@ -78759,23 +78932,23 @@ function validateBacktestRequest(request) {
   if (request.market !== "crypto-futures" && request.side !== "long") {
     throw new BacktestValidationError("LONG_ONLY_MARKET", "\uAD6D\uB0B4\uC8FC\uC2DD\xB7\uBBF8\uAD6D\uC8FC\uC2DD\xB7\uCF54\uC778\uD604\uBB3C\uC740 \uB9E4\uC218 \uC804\uB7B5\uB9CC \uC9C0\uC6D0\uD569\uB2C8\uB2E4.");
   }
-  if (!finite53(request.startTime) || !finite53(request.endTime) || request.startTime >= request.endTime) throw new BacktestValidationError("INVALID_PERIOD", "\uBC31\uD14C\uC2A4\uD2B8 \uAE30\uAC04\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+  if (!finite54(request.startTime) || !finite54(request.endTime) || request.startTime >= request.endTime) throw new BacktestValidationError("INVALID_PERIOD", "\uBC31\uD14C\uC2A4\uD2B8 \uAE30\uAC04\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
   if (request.endTime - request.startTime > BACKTEST_LIMITS.maximumDurationMs) throw new BacktestValidationError("PERIOD_LIMIT_EXCEEDED", "\uBC31\uD14C\uC2A4\uD2B8 \uAE30\uAC04 \uC0C1\uD55C\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
-  if (!finite53(request.initialCapital) || request.initialCapital <= 0) throw new BacktestValidationError("INVALID_CAPITAL", "\uCD08\uAE30 \uC790\uBCF8\uC740 0\uBCF4\uB2E4 \uCEE4\uC57C \uD569\uB2C8\uB2E4.");
-  if (!finite53(request.riskPercent) || request.riskPercent <= 0 || request.riskPercent > 1) throw new BacktestValidationError("INVALID_RISK_PERCENT", "\uAC70\uB798\uB2F9 \uC704\uD5D8\uB960\uC740 0% \uCD08\uACFC 1% \uC774\uD558\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
+  if (!finite54(request.initialCapital) || request.initialCapital <= 0) throw new BacktestValidationError("INVALID_CAPITAL", "\uCD08\uAE30 \uC790\uBCF8\uC740 0\uBCF4\uB2E4 \uCEE4\uC57C \uD569\uB2C8\uB2E4.");
+  if (!finite54(request.riskPercent) || request.riskPercent <= 0 || request.riskPercent > 1) throw new BacktestValidationError("INVALID_RISK_PERCENT", "\uAC70\uB798\uB2F9 \uC704\uD5D8\uB960\uC740 0% \uCD08\uACFC 1% \uC774\uD558\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
   const maximumLeverage = request.market === "crypto-futures" ? BACKTEST_LIMITS.maximumLeverage : 1;
-  if (!finite53(request.leverage) || request.leverage < 1 || request.leverage > maximumLeverage) {
+  if (!finite54(request.leverage) || request.leverage < 1 || request.leverage > maximumLeverage) {
     throw new BacktestValidationError("INVALID_LEVERAGE", request.market === "crypto-futures" ? "\uCF54\uC778\uC120\uBB3C \uB808\uBC84\uB9AC\uC9C0\uB294 1~10\uBC30\uB9CC \uC9C0\uC6D0\uD569\uB2C8\uB2E4." : "\uD604\uBB3C\xB7\uC8FC\uC2DD \uBC31\uD14C\uC2A4\uD2B8\uB294 1\uBC30\uB9CC \uC9C0\uC6D0\uD569\uB2C8\uB2E4.");
   }
-  for (const rate2 of [request.entryFeeRate, request.exitFeeRate, request.slippageRate]) if (!finite53(rate2) || rate2 < 0 || rate2 >= 1) throw new BacktestValidationError("INVALID_COST_RATE", "\uC218\uC218\uB8CC\uC640 \uC2AC\uB9AC\uD53C\uC9C0 \uBE44\uC728\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
-  if (request.taxRate !== void 0 && (!finite53(request.taxRate) || request.taxRate < 0 || request.taxRate >= 1)) throw new BacktestValidationError("INVALID_COST_RATE", "\uAC70\uB798\uC138 \uBE44\uC728\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
-  if (!finite53(request.stopLossValue) || request.stopLossValue <= 0) throw new BacktestValidationError("INVALID_STOP_LOSS", "\uC190\uC808 \uAC12\uC740 0\uBCF4\uB2E4 \uCEE4\uC57C \uD569\uB2C8\uB2E4.");
-  if (!finite53(request.takeProfitValue) || request.takeProfitValue <= 0) throw new BacktestValidationError("INVALID_TAKE_PROFIT", "\uBAA9\uD45C \uAC12\uC740 0\uBCF4\uB2E4 \uCEE4\uC57C \uD569\uB2C8\uB2E4.");
+  for (const rate2 of [request.entryFeeRate, request.exitFeeRate, request.slippageRate]) if (!finite54(rate2) || rate2 < 0 || rate2 >= 1) throw new BacktestValidationError("INVALID_COST_RATE", "\uC218\uC218\uB8CC\uC640 \uC2AC\uB9AC\uD53C\uC9C0 \uBE44\uC728\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+  if (request.taxRate !== void 0 && (!finite54(request.taxRate) || request.taxRate < 0 || request.taxRate >= 1)) throw new BacktestValidationError("INVALID_COST_RATE", "\uAC70\uB798\uC138 \uBE44\uC728\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+  if (!finite54(request.stopLossValue) || request.stopLossValue <= 0) throw new BacktestValidationError("INVALID_STOP_LOSS", "\uC190\uC808 \uAC12\uC740 0\uBCF4\uB2E4 \uCEE4\uC57C \uD569\uB2C8\uB2E4.");
+  if (!finite54(request.takeProfitValue) || request.takeProfitValue <= 0) throw new BacktestValidationError("INVALID_TAKE_PROFIT", "\uBAA9\uD45C \uAC12\uC740 0\uBCF4\uB2E4 \uCEE4\uC57C \uD569\uB2C8\uB2E4.");
   if (!Number.isInteger(request.maximumConcurrentPositions) || request.maximumConcurrentPositions < 1 || request.maximumConcurrentPositions > BACKTEST_LIMITS.maximumConcurrentPositions) throw new BacktestValidationError("INVALID_CONCURRENCY", "\uB3D9\uC2DC \uD3EC\uC9C0\uC158 \uC218 \uC81C\uD55C\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
   if (!Number.isInteger(request.maximumTradesPerDay) || request.maximumTradesPerDay < 1 || request.maximumTradesPerDay > BACKTEST_LIMITS.maximumTradesPerDay) throw new BacktestValidationError("INVALID_DAILY_TRADES", "\uC77C\uC77C \uAC70\uB798 \uC218 \uC81C\uD55C\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
   const split = request.validationSplit ?? { trainingPercent: 60, validationPercent: 20, testPercent: 20 };
   const total2 = split.trainingPercent + split.validationPercent + split.testPercent;
-  if ([split.trainingPercent, split.validationPercent, split.testPercent].some((value2) => !finite53(value2) || value2 <= 0) || Math.abs(total2 - 100) > 1e-9) throw new BacktestValidationError("INVALID_VALIDATION_SPLIT", "\uD559\uC2B5\xB7\uAC80\uC99D\xB7\uD14C\uC2A4\uD2B8 \uBE44\uC728\uC758 \uD569\uC740 100\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
+  if ([split.trainingPercent, split.validationPercent, split.testPercent].some((value2) => !finite54(value2) || value2 <= 0) || Math.abs(total2 - 100) > 1e-9) throw new BacktestValidationError("INVALID_VALIDATION_SPLIT", "\uD559\uC2B5\xB7\uAC80\uC99D\xB7\uD14C\uC2A4\uD2B8 \uBE44\uC728\uC758 \uD569\uC740 100\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
 }
 function sideAllowed(requestSide, side2) {
   return requestSide === "both" || requestSide === side2;
@@ -79089,8 +79262,8 @@ function runBacktest(request, rawCandles, now = /* @__PURE__ */ new Date()) {
       if (openPositions.length >= request.maximumConcurrentPositions) break;
       const entryCandle = candles[entryIndex];
       const day = utcDay(entryCandle.timestamp);
-      const count4 = tradesPerDay.get(day) ?? 0;
-      if (count4 >= request.maximumTradesPerDay) continue;
+      const count5 = tradesPerDay.get(day) ?? 0;
+      if (count5 >= request.maximumTradesPerDay) continue;
       const rawEntryPrice = entryCandle.open;
       const entryPrice = adverseEntryPrice(rawEntryPrice, signal.side, request.slippageRate);
       const stopLossPrice = stopPriceFor(request, candles, index, signal.side, entryPrice, atr6);
@@ -79105,7 +79278,7 @@ function runBacktest(request, rawCandles, now = /* @__PURE__ */ new Date()) {
       }
       tradeSequence += 1;
       openPositions.push({ id: `${request.symbol}-${entryCandle.timestamp}-${tradeSequence}`, side: signal.side, signalTime: candle.timestamp, entryTime: entryCandle.timestamp, rawEntryPrice, entryPrice, stopLossPrice, activeStopPrice: stopLossPrice, takeProfitPrice, quantity: risk.recommendedQuantity, leverage: request.leverage, notionalValue: risk.notionalValue, entryFee: risk.estimatedEntryFee, initialRiskAmount: risk.estimatedMaximumLoss, marketRegime: signal.regime, maximumFavorableExcursion: 0, maximumAdverseExcursion: 0, pendingStrategyExit: false });
-      tradesPerDay.set(day, count4 + 1);
+      tradesPerDay.set(day, count5 + 1);
     }
   }
   const finalCandle = candles.at(-1);
@@ -79577,7 +79750,7 @@ function buildBacktestPaperHandoffBundle(request, candles, researchCodeSha) {
 // src/services/cost-model-approval.service.ts
 import { createHash as createHash68 } from "node:crypto";
 import { existsSync as existsSync3, readFileSync as readFileSync15 } from "node:fs";
-import path23 from "node:path";
+import path24 from "node:path";
 var COST_MODEL_APPROVAL_VERSION = "cost-model-approval-v1";
 var COST_TABLE_RELATIVE_PATH = "docs/research-loop/costs.json";
 var COST_APPROVALS_RELATIVE_PATH = "docs/research-loop/cost-table-approvals.jsonl";
@@ -79605,8 +79778,8 @@ function costTableMarketFor(market, timeframe2) {
 function sha256Hex2(content) {
   return createHash68("sha256").update(content).digest("hex");
 }
-function parseApprovalLog(text24) {
-  return String(text24 ?? "").split(/\r?\n/).filter(Boolean).flatMap((line2) => {
+function parseApprovalLog(text25) {
+  return String(text25 ?? "").split(/\r?\n/).filter(Boolean).flatMap((line2) => {
     try {
       const row5 = JSON.parse(line2);
       if (typeof row5.sha256 !== "string") return [];
@@ -79720,25 +79893,25 @@ function evaluateCostModelApproval(input) {
 function defaultLabRoot() {
   if (process.env.MARKET_PREDICTION_LAB_ROOT) return process.env.MARKET_PREDICTION_LAB_ROOT;
   const candidates = [
-    path23.resolve(process.cwd(), "market-prediction-lab"),
-    path23.resolve(process.cwd(), "..", "market-prediction-lab")
+    path24.resolve(process.cwd(), "market-prediction-lab"),
+    path24.resolve(process.cwd(), "..", "market-prediction-lab")
   ];
-  return candidates.find((candidate) => existsSync3(path23.join(candidate, COST_TABLE_RELATIVE_PATH))) ?? candidates[1];
+  return candidates.find((candidate) => existsSync3(path24.join(candidate, COST_TABLE_RELATIVE_PATH))) ?? candidates[1];
 }
 function loadCostModelState(options = {}) {
   const labRoot = options.labRoot ?? defaultLabRoot();
   const read = options.readFile ?? ((target) => readFileSync15(target, "utf8"));
-  const tablePath2 = path23.join(labRoot, COST_TABLE_RELATIVE_PATH);
-  const approvalsPath = path23.join(labRoot, COST_APPROVALS_RELATIVE_PATH);
+  const tablePath2 = path24.join(labRoot, COST_TABLE_RELATIVE_PATH);
+  const approvalsPath = path24.join(labRoot, COST_APPROVALS_RELATIVE_PATH);
   let table = null;
   let tableSha256 = null;
   let approvals2 = [];
   let tablePresent = false;
   try {
     if (existsSync3(tablePath2) || options.readFile) {
-      const text24 = read(tablePath2);
-      tableSha256 = sha256Hex2(text24);
-      table = JSON.parse(text24);
+      const text25 = read(tablePath2);
+      tableSha256 = sha256Hex2(text25);
+      table = JSON.parse(text25);
       tablePresent = true;
     }
   } catch {
@@ -80169,12 +80342,12 @@ init_account_readonly_runtime();
 init_trade_automation_repository();
 import { createHash as createHash71 } from "node:crypto";
 import { Router as Router30 } from "express";
-import { readFile as readFile23 } from "node:fs/promises";
+import { readFile as readFile24 } from "node:fs/promises";
 init_crypto_live_arm_service();
 
 // src/services/crypto-auto-pilot.service.ts
 import { mkdirSync as mkdirSync11, readFileSync as readFileSync16, renameSync as renameSync9, writeFileSync as writeFileSync11 } from "node:fs";
-import path24 from "node:path";
+import path25 from "node:path";
 init_crypto_live_arm_service();
 var CRYPTO_AUTO_PILOT_INTERVAL_MS = 5 * 6e4;
 var CRYPTO_AUTO_PILOT_EXIT_INTERVAL_MS = 3e4;
@@ -80218,7 +80391,7 @@ function cryptoPilotOrderKrw(input) {
 }
 function cryptoPilotStateFile(env = process.env) {
   const dir = env.CRYPTO_AUTO_PILOT_STATE_DIR?.trim() || "/opt/stock-app/data/crypto-auto-pilot";
-  return path24.join(dir, "pilot_state.json");
+  return path25.join(dir, "pilot_state.json");
 }
 function readCryptoPilotRiskState(file = cryptoPilotStateFile()) {
   try {
@@ -80238,7 +80411,7 @@ function readCryptoPilotRiskState(file = cryptoPilotStateFile()) {
 }
 function writeCryptoPilotRiskState(state2, file = cryptoPilotStateFile()) {
   try {
-    mkdirSync11(path24.dirname(file), { recursive: true });
+    mkdirSync11(path25.dirname(file), { recursive: true });
     const tmp = `${file}.tmp-${process.pid}`;
     writeFileSync11(tmp, JSON.stringify(state2, null, 2), "utf-8");
     renameSync9(tmp, file);
@@ -80271,7 +80444,7 @@ function recordCryptoPilotExitOutcome(input) {
   writeCryptoPilotRiskState(next, file);
   return next;
 }
-var finite54 = (value2) => {
+var finite55 = (value2) => {
   const number5 = typeof value2 === "number" ? value2 : Number(value2);
   return Number.isFinite(number5) ? number5 : null;
 };
@@ -80429,7 +80602,7 @@ async function readUpbitPrice(symbol2) {
       `https://api.upbit.com/v1/ticker?markets=${encodeURIComponent(symbol2)}`
     );
     const row5 = Array.isArray(rows6) ? rows6[0] : null;
-    const price = finite54(row5?.trade_price);
+    const price = finite55(row5?.trade_price);
     return price !== null && price > 0 ? price : null;
   } catch {
     return null;
@@ -80522,12 +80695,12 @@ async function readBitgetContractRules(symbol2) {
       `https://api.bitget.com/api/v2/mix/market/contracts?symbol=${encodeURIComponent(key3)}&productType=USDT-FUTURES`
     );
     const row5 = Array.isArray(payload2.data) ? payload2.data[0] : null;
-    const quantityStep = finite54(row5?.sizeMultiplier);
-    const minimumQuantity = finite54(row5?.minTradeNum);
-    const minimumNotionalUsdt = finite54(row5?.minTradeUSDT);
+    const quantityStep = finite55(row5?.sizeMultiplier);
+    const minimumQuantity = finite55(row5?.minTradeNum);
+    const minimumNotionalUsdt = finite55(row5?.minTradeUSDT);
     if (quantityStep === null || quantityStep <= 0 || minimumQuantity === null || minimumQuantity <= 0) return null;
-    const pricePlace = finite54(row5?.pricePlace) ?? 0;
-    const priceEndStep = finite54(row5?.priceEndStep) ?? 1;
+    const pricePlace = finite55(row5?.pricePlace) ?? 0;
+    const priceEndStep = finite55(row5?.priceEndStep) ?? 1;
     const priceStep = priceEndStep > 0 ? priceEndStep * 10 ** -pricePlace : 0;
     const rules2 = {
       symbol: key3,
@@ -80592,14 +80765,14 @@ async function readCryptoPilotBalances(exchange, credentials, adapters, fxKrwPer
       const rows6 = await signedRequest(adapters.upbitAccounts(credentials), "https://api.upbit.com");
       if (!Array.isArray(rows6)) return null;
       const krw = rows6.map((row5) => row5).find((row5) => String(row5.currency).toUpperCase() === "KRW");
-      const available3 = finite54(krw?.balance);
+      const available3 = finite55(krw?.balance);
       if (available3 === null) return null;
       return { availableKrw: available3, accountValueKrw: available3 };
     }
     const payload2 = await signedRequest(adapters.bitgetAccount(credentials), "https://api.bitget.com");
     const data2 = payload2.data ?? {};
-    const availableUsdt = finite54(data2.available ?? data2.crossedMaxAvailable ?? data2.accountEquity);
-    const equityUsdt = finite54(data2.accountEquity ?? data2.usdtEquity ?? data2.available);
+    const availableUsdt = finite55(data2.available ?? data2.crossedMaxAvailable ?? data2.accountEquity);
+    const equityUsdt = finite55(data2.accountEquity ?? data2.usdtEquity ?? data2.available);
     if (availableUsdt === null || equityUsdt === null) return null;
     return { availableKrw: availableUsdt * fxKrwPerUsdt, accountValueKrw: equityUsdt * fxKrwPerUsdt };
   } catch {
@@ -80617,7 +80790,7 @@ async function readKrwPerUsdt() {
   try {
     const rows6 = await publicJson("https://api.upbit.com/v1/ticker?markets=KRW-USDT");
     const row5 = Array.isArray(rows6) ? rows6[0] : null;
-    const price = finite54(row5?.trade_price);
+    const price = finite55(row5?.trade_price);
     if (price !== null && price > 0) {
       krwPerUsdtCache = { rate: price, atMs: now };
       return price;
@@ -81461,9 +81634,9 @@ async function syncFuturesWebGridCapitalFromPolicy(policy, deps = {}) {
 
 // src/services/trading-holdings-readonly.service.ts
 init_automatic_live_position_isolation_service();
-var finite55 = (value2) => typeof value2 === "number" && Number.isFinite(value2);
+var finite56 = (value2) => typeof value2 === "number" && Number.isFinite(value2);
 var TOLERANCE2 = 1e-8;
-var positive31 = (value2) => finite55(value2) && value2 > 0 ? value2 : null;
+var positive31 = (value2) => finite56(value2) && value2 > 0 ? value2 : null;
 var key2 = (symbol2) => symbol2.trim().toUpperCase().replace(/^KRW-/u, "");
 var isAuto = (plan) => plan.executionMode === "automatic" || plan.signalReasons.includes("CANONICAL_LIVE_AUTO_HANDOFF") || plan.signalReasons.some((reason) => reason.startsWith("AUTO_EXIT_ENTRY_PLAN:"));
 var marketFor2 = (provider, market) => provider === "upbit" ? "UPBIT" : provider === "bitget" ? "BITGET" : market.toUpperCase();
@@ -81491,12 +81664,12 @@ function holding(position, provider, ownership, plan, orders, id5) {
     symbol: position.symbol,
     displayName: position.displayName?.trim().slice(0, 120) || position.symbol,
     ownership,
-    quantity: finite55(position.quantity) ? position.quantity : null,
+    quantity: finite56(position.quantity) ? position.quantity : null,
     averageEntryPrice: positive31(position.averageEntryPrice),
     currentPrice: positive31(position.currentPrice),
-    marketValue: finite55(position.marketValue) ? position.marketValue : null,
-    unrealizedPnl: finite55(position.unrealizedPnl) ? position.unrealizedPnl : null,
-    unrealizedPnlPercent: finite55(position.unrealizedPnlPercent) ? position.unrealizedPnlPercent : null,
+    marketValue: finite56(position.marketValue) ? position.marketValue : null,
+    unrealizedPnl: finite56(position.unrealizedPnl) ? position.unrealizedPnl : null,
+    unrealizedPnlPercent: finite56(position.unrealizedPnlPercent) ? position.unrealizedPnlPercent : null,
     currency: provider === "upbit" || position.market === "KR" ? "KRW" : provider === "bitget" ? "USDT" : "USD",
     side: position.side,
     leverage: position.leverage,
@@ -81536,7 +81709,7 @@ function liveTradingHoldings(snapshot3, plans, orders) {
     if (snapshot3.provider === "upbit" && key2(position.symbol) === "KRW" || position.quantity === 0) return [];
     const autoOwned = !blocker && autoPositions.includes(position);
     const ownedRow = autoOwned ? owned.find((row5) => row5.plan.exchange === snapshot3.provider && key2(row5.plan.symbol) === key2(position.symbol) && (snapshot3.provider === "upbit" || snapshot3.provider === "bitget" || row5.plan.market.toUpperCase() === position.market.toUpperCase())) ?? null : null;
-    const providedQuantity = finite55(position.quantity) ? Math.abs(position.quantity) : null;
+    const providedQuantity = finite56(position.quantity) ? Math.abs(position.quantity) : null;
     const surplus = ownedRow && providedQuantity != null ? providedQuantity - Math.abs(ownedRow.remainingQuantity) : 0;
     const mixed = autoOwned && (!ownedRow || providedQuantity == null || surplus > Math.max(displayTolerance, Math.abs(ownedRow.remainingQuantity) * 1e-6));
     if (mixed) ownershipMixed = true;
@@ -81581,7 +81754,7 @@ function paperTradingHoldings(plans, orders, origin, wallet) {
   const paperOrders = orders.filter((order) => paperIds.has(order.planId));
   const unreconcilable = /* @__PURE__ */ new Set();
   for (const order of paperOrders) {
-    const executed = finite55(order.filledQuantity) ? order.filledQuantity : 0;
+    const executed = finite56(order.filledQuantity) ? order.filledQuantity : 0;
     const claimsFill = EXECUTED_ORDER_STATES.has(order.state);
     const partialTerminal = PARTIAL_TERMINAL_ORDER_STATES.has(order.state) && executed > TOLERANCE2;
     if (claimsFill !== executed > TOLERANCE2 && !partialTerminal) unreconcilable.add(order.planId);
@@ -81642,7 +81815,7 @@ var REQUEST_TIMEOUT_MS10 = 12e3;
 function isRecord10(value2) {
   return value2 !== null && typeof value2 === "object" && !Array.isArray(value2);
 }
-function text17(value2) {
+function text18(value2) {
   const normalized = String(value2 ?? "").trim();
   return normalized || null;
 }
@@ -81748,7 +81921,7 @@ function assertBitget(payload2) {
 function bitgetOrderRow(payload2, expectedClientId) {
   const data2 = assertBitget(payload2);
   const row5 = Array.isArray(data2) ? data2.find(isRecord10) : isRecord10(data2) ? data2 : null;
-  if (!row5 || text17(row5.clientOid) !== expectedClientId) throw new Error("BITGET_AMEND_RECONCILIATION_FAILED");
+  if (!row5 || text18(row5.clientOid) !== expectedClientId) throw new Error("BITGET_AMEND_RECONCILIATION_FAILED");
   return row5;
 }
 function assertUpbit(payload2) {
@@ -81757,26 +81930,26 @@ function assertUpbit(payload2) {
 }
 function upbitActiveOrder(payload2, expectedIdentifier) {
   assertUpbit(payload2);
-  if (text17(payload2.identifier) !== expectedIdentifier) throw new Error("UPBIT_AMEND_RECONCILIATION_FAILED");
+  if (text18(payload2.identifier) !== expectedIdentifier) throw new Error("UPBIT_AMEND_RECONCILIATION_FAILED");
   const state2 = String(payload2.state ?? "").toLowerCase();
   if (state2 !== "wait" && state2 !== "watch") throw new Error("UPBIT_AMEND_NOT_OPEN_AFTER_ACK");
   return payload2;
 }
 function assertToss(payload2) {
   if (payload2.error) throw new Error("TOSS_AMEND_REJECTED");
-  const code = text17(payload2.code ?? payload2.return_code);
+  const code = text18(payload2.code ?? payload2.return_code);
   if (code && !["0", "00000", "SUCCESS"].includes(code.toUpperCase())) throw new Error(`TOSS_${code}`);
   return isRecord10(payload2.result) ? payload2.result : payload2;
 }
 function tossToken2(payload2) {
   const result2 = isRecord10(payload2.result) ? payload2.result : isRecord10(payload2.data) ? payload2.data : payload2;
-  const token3 = text17(result2.access_token ?? result2.accessToken ?? payload2.access_token);
+  const token3 = text18(result2.access_token ?? result2.accessToken ?? payload2.access_token);
   if (!token3) throw new Error("TOSS_TOKEN_MISSING");
   return token3;
 }
 function tossActiveOrder(payload2, expectedOrderId) {
   const row5 = assertToss(payload2);
-  if (text17(row5.orderId ?? row5.order_id) !== expectedOrderId) throw new Error("TOSS_AMEND_RECONCILIATION_FAILED");
+  if (text18(row5.orderId ?? row5.order_id) !== expectedOrderId) throw new Error("TOSS_AMEND_RECONCILIATION_FAILED");
   const state2 = String(row5.status ?? row5.orderStatus ?? row5.state ?? "").toLowerCase();
   if (!["open", "pending", "accepted", "partially_filled", "partial_fill"].includes(state2)) {
     throw new Error("TOSS_AMEND_NOT_OPEN_AFTER_ACK");
@@ -81790,17 +81963,17 @@ function assertKiwoom2(payload2) {
 }
 function kiwoomToken2(payload2) {
   const nested = isRecord10(payload2.data) ? payload2.data : null;
-  const token3 = text17(payload2.token ?? nested?.token);
+  const token3 = text18(payload2.token ?? nested?.token);
   if (!token3) throw new Error("KIWOOM_TOKEN_MISSING");
   return token3;
 }
 function kiwoomOrderId(payload2, fallback) {
-  return text17(payload2.ord_no ?? payload2.order_no) ?? fallback;
+  return text18(payload2.ord_no ?? payload2.order_no) ?? fallback;
 }
 function kiwoomOpenOrderExists(payload2, orderId) {
   assertKiwoom2(payload2);
   const candidates = [payload2.oso, payload2.result_list, payload2.unfilled, payload2.orders, payload2.ord_list];
-  return candidates.some((candidate) => Array.isArray(candidate) && candidate.filter(isRecord10).some((row5) => text17(row5.ord_no ?? row5.order_no ?? row5.orig_ord_no) === orderId));
+  return candidates.some((candidate) => Array.isArray(candidate) && candidate.filter(isRecord10).some((row5) => text18(row5.ord_no ?? row5.order_no ?? row5.orig_ord_no) === orderId));
 }
 var TradeOrderAmendmentService = class {
   constructor(repository) {
@@ -81983,7 +82156,7 @@ var TradeOrderAmendmentService = class {
         price: input.price
       })));
       const mutationRow = Array.isArray(mutationData) ? mutationData.find(isRecord10) ?? null : isRecord10(mutationData) ? mutationData : null;
-      const nextExchangeOrderId = text17(mutationRow?.orderId ?? mutationRow?.order_id) ?? order.exchangeOrderId;
+      const nextExchangeOrderId = text18(mutationRow?.orderId ?? mutationRow?.order_id) ?? order.exchangeOrderId;
       try {
         const row5 = bitgetOrderRow(
           await sendJson(BASE_URLS4.bitget, prepareBitgetOrderQuery(credentials2, plan.symbol, input.nextClientId)),
@@ -81991,7 +82164,7 @@ var TradeOrderAmendmentService = class {
         );
         return {
           nextClientOrderId: input.nextClientId,
-          nextExchangeOrderId: text17(row5.orderId ?? row5.order_id) ?? nextExchangeOrderId,
+          nextExchangeOrderId: text18(row5.orderId ?? row5.order_id) ?? nextExchangeOrderId,
           activeConfirmed: true,
           postQueryErrorCode: null
         };
@@ -82012,8 +82185,8 @@ var TradeOrderAmendmentService = class {
         quantity: input.quantity,
         price: input.price
       })));
-      const responseIdentifier = text17(mutation.new_order_identifier ?? mutation.identifier);
-      const nextExchangeOrderId = text17(mutation.new_order_uuid) ?? (responseIdentifier === input.nextClientId ? text17(mutation.uuid) : null);
+      const responseIdentifier = text18(mutation.new_order_identifier ?? mutation.identifier);
+      const nextExchangeOrderId = text18(mutation.new_order_uuid) ?? (responseIdentifier === input.nextClientId ? text18(mutation.uuid) : null);
       try {
         const row5 = upbitActiveOrder(
           await sendJson(BASE_URLS4.upbit, prepareUpbitOrderQuery(credentials2, input.nextClientId)),
@@ -82021,7 +82194,7 @@ var TradeOrderAmendmentService = class {
         );
         return {
           nextClientOrderId: input.nextClientId,
-          nextExchangeOrderId: text17(row5.uuid) ?? nextExchangeOrderId,
+          nextExchangeOrderId: text18(row5.uuid) ?? nextExchangeOrderId,
           activeConfirmed: true,
           postQueryErrorCode: null
         };
@@ -82045,7 +82218,7 @@ var TradeOrderAmendmentService = class {
         quantity: plan.market.toUpperCase() === "US" ? null : input.quantity,
         price: input.price
       })));
-      const nextOrderId2 = text17(operation.orderId ?? operation.order_id);
+      const nextOrderId2 = text18(operation.orderId ?? operation.order_id);
       if (!nextOrderId2 || nextOrderId2 === order.exchangeOrderId) {
         throw new Error("TOSS_AMEND_NEW_ORDER_ID_REQUIRED");
       }
@@ -82056,7 +82229,7 @@ var TradeOrderAmendmentService = class {
         );
         return {
           nextClientOrderId: order.clientOrderId,
-          nextExchangeOrderId: text17(row5.orderId ?? row5.order_id) ?? nextOrderId2,
+          nextExchangeOrderId: text18(row5.orderId ?? row5.order_id) ?? nextOrderId2,
           activeConfirmed: true,
           postQueryErrorCode: null
         };
@@ -82877,7 +83050,7 @@ var MAX_FUTURE_SKEW_MS2 = 5e3;
 var MAX_DATA_DELAY_MS2 = 5e3;
 var FAST_MOVE_PERCENT2 = 5;
 var MAINTAINED_SIGNAL_STATES2 = /* @__PURE__ */ new Set(["condition_maintained", "entry_ready", "approved", "READY_FOR_APPROVAL"]);
-function finite56(value2) {
+function finite57(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
 function freshTimestamp(value2, now, maximumAgeMs2) {
@@ -82909,7 +83082,7 @@ function executableOrder(orders) {
   return order;
 }
 function stopStillValid(plan, currentPrice2) {
-  if (!finite56(currentPrice2) || currentPrice2 <= 0 || !finite56(plan.stopPrice) || plan.stopPrice <= 0) return false;
+  if (!finite57(currentPrice2) || currentPrice2 <= 0 || !finite57(plan.stopPrice) || plan.stopPrice <= 0) return false;
   return plan.side === "buy" || plan.side === "long" ? currentPrice2 > plan.stopPrice : currentPrice2 < plan.stopPrice;
 }
 function buildSplitLegRevalidationEvidence(plan, order, now = /* @__PURE__ */ new Date()) {
@@ -82918,15 +83091,15 @@ function buildSplitLegRevalidationEvidence(plan, order, now = /* @__PURE__ */ ne
   const riskValid = order.preSubmissionDecision?.allowed === true;
   const currentPrice2 = snapshot3?.currentPrice;
   const liquidity = snapshot3?.availableLiquidityKrw;
-  const oneMinuteMovePercent = finite56(snapshot3?.oneMinuteMovePercent) ? snapshot3.oneMinuteMovePercent : Number.NaN;
-  const dataValid = Boolean(snapshot3) && freshTimestamp(snapshot3?.observedAt, now, MAX_REVALIDATION_AGE_MS) && freshTimestamp(snapshot3?.riskObservedAt, now, MAX_REVALIDATION_AGE_MS) && finite56(snapshot3?.dataDelayMs) && snapshot3.dataDelayMs >= 0 && snapshot3.dataDelayMs <= MAX_DATA_DELAY_MS2;
+  const oneMinuteMovePercent = finite57(snapshot3?.oneMinuteMovePercent) ? snapshot3.oneMinuteMovePercent : Number.NaN;
+  const dataValid = Boolean(snapshot3) && freshTimestamp(snapshot3?.observedAt, now, MAX_REVALIDATION_AGE_MS) && freshTimestamp(snapshot3?.riskObservedAt, now, MAX_REVALIDATION_AGE_MS) && finite57(snapshot3?.dataDelayMs) && snapshot3.dataDelayMs >= 0 && snapshot3.dataDelayMs <= MAX_DATA_DELAY_MS2;
   return {
     checkedAt: order.preSubmissionCheckedAt ?? "",
     signalValid,
     riskValid,
     trendValid: signalValid && stopStillValid(plan, currentPrice2),
-    volumeValid: finite56(liquidity) && liquidity >= plan.estimatedKrw,
-    volatilityValid: finite56(oneMinuteMovePercent) && Math.abs(oneMinuteMovePercent) < FAST_MOVE_PERCENT2,
+    volumeValid: finite57(liquidity) && liquidity >= plan.estimatedKrw,
+    volatilityValid: finite57(oneMinuteMovePercent) && Math.abs(oneMinuteMovePercent) < FAST_MOVE_PERCENT2,
     dataValid,
     oneMinuteMovePercent
   };
@@ -83083,14 +83256,14 @@ function parseOrderArray(value2) {
   return orders;
 }
 function validateInput2(input) {
-  const count4 = input.orders.length;
-  if (!Number.isInteger(input.expectedPlanVersion) || input.expectedPlanVersion < 0 || count4 < 1 || count4 > 20 || input.legs.length !== count4 || input.events.length !== count4) {
+  const count5 = input.orders.length;
+  if (!Number.isInteger(input.expectedPlanVersion) || input.expectedPlanVersion < 0 || count5 < 1 || count5 > 20 || input.legs.length !== count5 || input.events.length !== count5) {
     throw new Error("TRADE_SPLIT_ATOMIC_INPUT_INVALID");
   }
   for (const [index, order] of input.orders.entries()) {
     const leg = input.legs[index];
     const event2 = input.events[index];
-    if (!leg || !event2 || order.userId !== input.userId || order.planId !== input.planId || order.parentPlanVersion !== input.expectedPlanVersion || order.approvedPlanVersion !== input.expectedPlanVersion || order.legSequenceNo !== index + 1 || order.legCount !== count4 || order.legId !== leg.id || leg.planId !== input.planId || leg.sequenceNo !== index + 1 || event2.userId !== input.userId || event2.orderId !== order.id || (index === 0 ? order.previousChildOrderId !== null : order.previousChildOrderId !== input.orders[index - 1]?.id)) {
+    if (!leg || !event2 || order.userId !== input.userId || order.planId !== input.planId || order.parentPlanVersion !== input.expectedPlanVersion || order.approvedPlanVersion !== input.expectedPlanVersion || order.legSequenceNo !== index + 1 || order.legCount !== count5 || order.legId !== leg.id || leg.planId !== input.planId || leg.sequenceNo !== index + 1 || event2.userId !== input.userId || event2.orderId !== order.id || (index === 0 ? order.previousChildOrderId !== null : order.previousChildOrderId !== input.orders[index - 1]?.id)) {
       throw new Error("TRADE_SPLIT_CHILD_CONTRACT_INVALID");
     }
   }
@@ -83487,14 +83660,14 @@ var COST_FIELDS2 = Object.freeze([
 function freeze4(value2) {
   return Object.freeze(value2);
 }
-function finite57(value2) {
+function finite58(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
 function positive33(value2) {
-  return finite57(value2) && value2 > 0;
+  return finite58(value2) && value2 > 0;
 }
 function nonNegative11(value2) {
-  return finite57(value2) && value2 >= 0;
+  return finite58(value2) && value2 >= 0;
 }
 function nonEmpty20(value2) {
   return typeof value2 === "string" && value2.trim().length > 0;
@@ -83741,11 +83914,11 @@ var CANONICAL_PAPER_SIMULATED_ORDER_POLICY = Object.freeze({
   priceAuthority: "PUBLIC_TOP_OF_BOOK",
   quantityAuthority: "TRADING_RISK_ENGINE"
 });
-function finite58(value2) {
+function finite59(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
 function positive34(value2) {
-  return finite58(value2) && value2 > 0;
+  return finite59(value2) && value2 > 0;
 }
 function nonEmpty21(value2) {
   return typeof value2 === "string" && value2.trim().length > 0;
@@ -86364,7 +86537,7 @@ router20.post("/emergency-stop", async (req2, res) => {
 var CRYPTO_LIVE_HANDOFF_PATH = process.env.MEMBER_AUTO_TRADING_HANDOFF_PATH?.trim() || "/opt/stock-app-data/paper-forward-v1/runtime-state/handoff/member-auto-trading-latest.json";
 async function readHandoffHealth() {
   try {
-    const raw = await readFile23(CRYPTO_LIVE_HANDOFF_PATH, "utf8");
+    const raw = await readFile24(CRYPTO_LIVE_HANDOFF_PATH, "utf8");
     const parsed = JSON.parse(raw);
     const entries = Array.isArray(parsed.entries) ? parsed.entries.length : 0;
     const evaluatedAt = Number(parsed.evaluatedAtMs);
@@ -88625,7 +88798,7 @@ function validateFourMarketWalkForward(trades, options = {}) {
 
 // src/services/four-market-strategy-validation-source.service.ts
 import { mkdirSync as mkdirSync12, readFileSync as readFileSync17, renameSync as renameSync10, writeFileSync as writeFileSync12 } from "node:fs";
-import path25 from "node:path";
+import path26 from "node:path";
 var FOUR_MARKET_VALIDATION_REPORT_FILE = "four_market_validation.json";
 function mlLedgerPath() {
   return process.env.ML_LEDGER_PATH?.trim() || "/opt/stock-app/data/ml/ledger.jsonl";
@@ -88641,11 +88814,11 @@ function mapMlMarketToLane(market) {
 }
 var finiteNumber7 = (value2) => typeof value2 === "number" && Number.isFinite(value2);
 var CLOSED_ML_STATUSES = /* @__PURE__ */ new Set(["TAKE", "STOP", "EXPIRED"]);
-function parseMlLedgerRows(text24) {
+function parseMlLedgerRows(text25) {
   const trades = [];
   const seen = /* @__PURE__ */ new Set();
   let skipped2 = 0;
-  for (const rawLine of text24.split(/\r?\n/)) {
+  for (const rawLine of text25.split(/\r?\n/)) {
     const line2 = rawLine.trim();
     if (!line2) continue;
     try {
@@ -88760,7 +88933,7 @@ function collectFourMarketValidationTrades(deps = {}) {
 }
 function writeFourMarketValidationReport(report, dir) {
   mkdirSync12(dir, { recursive: true });
-  const target = path25.join(dir, FOUR_MARKET_VALIDATION_REPORT_FILE);
+  const target = path26.join(dir, FOUR_MARKET_VALIDATION_REPORT_FILE);
   const tmp = `${target}.${process.pid}.tmp`;
   writeFileSync12(tmp, JSON.stringify(report, null, 2), "utf8");
   renameSync10(tmp, target);
@@ -89145,8 +89318,8 @@ function laneOfMarket(value2) {
   if (raw === "US" || raw.includes("NASDAQ") || raw.includes("NYSE") || raw.includes("US_STOCK")) return "us_stock";
   return null;
 }
-var finite59 = (value2) => typeof value2 === "number" && Number.isFinite(value2) ? value2 : null;
-var text18 = (value2) => typeof value2 === "string" && value2.trim() !== "" ? value2 : null;
+var finite60 = (value2) => typeof value2 === "number" && Number.isFinite(value2) ? value2 : null;
+var text19 = (value2) => typeof value2 === "string" && value2.trim() !== "" ? value2 : null;
 var timeOf = (value2) => {
   const parsed = typeof value2 === "string" ? Date.parse(value2) : Number.NaN;
   return Number.isFinite(parsed) ? parsed : 0;
@@ -89155,7 +89328,7 @@ function ratio(wins, total2) {
   return total2 > 0 ? wins / total2 * 100 : null;
 }
 function laneSessionsFromAudits(audits, lane) {
-  const rows6 = [...audits].map((row5) => ({ row: row5, at: text18(row5?.createdAt), on: lane === null ? Array.isArray(row5?.liveMarkets) && row5.liveMarkets.length > 0 || Array.isArray(row5?.paperMarkets) && row5.paperMarkets.length > 0 : Array.isArray(row5?.liveMarkets) && row5.liveMarkets.includes(lane) || Array.isArray(row5?.paperMarkets) && row5.paperMarkets.includes(lane) })).filter((entry) => entry.at && Number.isFinite(Date.parse(entry.at))).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const rows6 = [...audits].map((row5) => ({ row: row5, at: text19(row5?.createdAt), on: lane === null ? Array.isArray(row5?.liveMarkets) && row5.liveMarkets.length > 0 || Array.isArray(row5?.paperMarkets) && row5.paperMarkets.length > 0 : Array.isArray(row5?.liveMarkets) && row5.liveMarkets.includes(lane) || Array.isArray(row5?.paperMarkets) && row5.paperMarkets.includes(lane) })).filter((entry) => entry.at && Number.isFinite(Date.parse(entry.at))).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   const sessions = [];
   let open17 = null;
   for (const entry of rows6) {
@@ -89169,7 +89342,7 @@ function laneSessionsFromAudits(audits, lane) {
         startedAt: open17.startedAt,
         endedAt: entry.at,
         status: "CLOSED",
-        stopReason: text18(entry.row?.reason) ?? text18(entry.row?.action)
+        stopReason: text19(entry.row?.reason) ?? text19(entry.row?.action)
       });
       open17 = null;
     }
@@ -89201,7 +89374,7 @@ async function buildJournalDashboard(memberId2, accessToken, query) {
       readAutoRunControl(repository, memberId2).catch(() => ({ control: null })),
       readAutoRunAudit(repository, memberId2, 200).then((row5) => row5.entries).catch(() => [])
     ]);
-    const gridResetAt = laneFilter === "crypto_futures" ? text18(readSessionState().resetAt) : null;
+    const gridResetAt = laneFilter === "crypto_futures" ? text19(readSessionState().resetAt) : null;
     const gridResetMs = gridResetAt && Number.isFinite(Date.parse(gridResetAt)) ? Date.parse(gridResetAt) : null;
     const gridEngineState = laneFilter === "crypto_futures" ? readEngineState() : null;
     const gridEnginePaused = Boolean(gridEngineState?.paused);
@@ -89218,14 +89391,14 @@ async function buildJournalDashboard(memberId2, accessToken, query) {
         }));
         const last3 = mapped[mapped.length - 1];
         if (last3 && last3.status === "OPEN" && gridEnginePaused) {
-          const pausedAt = text18(gridEngineState?.pausedAt) ?? (/* @__PURE__ */ new Date()).toISOString();
+          const pausedAt = text19(gridEngineState?.pausedAt) ?? (/* @__PURE__ */ new Date()).toISOString();
           last3.endedAt = pausedAt;
           last3.status = "CLOSED";
           last3.stopReason = last3.stopReason ?? "MANUAL_PAUSE";
         }
         sessions = mapped.reverse();
       } else if (gridResetAt && gridResetMs != null) {
-        sessions = [{ id: `crypto_futures:reset:${gridResetAt}`, startedAt: gridResetAt, endedAt: gridEnginePaused ? text18(gridEngineState?.pausedAt) ?? gridResetAt : null, status: gridEnginePaused ? "CLOSED" : "OPEN", stopReason: gridEnginePaused ? "MANUAL_PAUSE" : null }];
+        sessions = [{ id: `crypto_futures:reset:${gridResetAt}`, startedAt: gridResetAt, endedAt: gridEnginePaused ? text19(gridEngineState?.pausedAt) ?? gridResetAt : null, status: gridEnginePaused ? "CLOSED" : "OPEN", stopReason: gridEnginePaused ? "MANUAL_PAUSE" : null }];
       }
     }
     const requestedSession = String(query?.session ?? "").trim();
@@ -89243,33 +89416,33 @@ async function buildJournalDashboard(memberId2, accessToken, query) {
       if (plan.accountMode !== (paperMode ? "paper" : "live")) continue;
       if (plan.executionMode !== "automatic") continue;
       if (!isExecuted(String(order.state), order.filledQuantity)) continue;
-      const fillPrice = finite59(order.averageFillPrice);
+      const fillPrice = finite60(order.averageFillPrice);
       if (fillPrice == null || fillPrice <= 0) continue;
       const lane = laneOfMarket(plan.market);
       if (laneFilter && lane !== laneFilter) continue;
-      const at = text18(order.updatedAt) ?? text18(order.createdAt) ?? (/* @__PURE__ */ new Date()).toISOString();
+      const at = text19(order.updatedAt) ?? text19(order.createdAt) ?? (/* @__PURE__ */ new Date()).toISOString();
       const atMs = Date.parse(at);
       if (effectiveWindowStart != null && Number.isFinite(atMs) && atMs < effectiveWindowStart) continue;
       if (windowEnd != null && Number.isFinite(atMs) && atMs > windowEnd) continue;
       liveTrades.push({
         id: String(order.id),
         time: at,
-        market: text18(plan.market),
+        market: text19(plan.market),
         symbol: String(plan.symbol ?? "\uC54C \uC218 \uC5C6\uC74C").toUpperCase(),
-        side: text18(plan.side),
-        quantity: finite59(order.filledQuantity) ? order.filledQuantity : null,
+        side: text19(plan.side),
+        quantity: finite60(order.filledQuantity) ? order.filledQuantity : null,
         price: fillPrice,
         // 실거래 손익은 청산 체결과 비용표가 있어야 계산한다. 없으면 0 이 아니라 null(—).
         pnlKrw: null,
         pnlPercent: null,
         status: plan.reduceOnly === true ? "\uCCAD\uC0B0" : "\uC9C4\uC785",
         source: "LIVE_ORDER",
-        strategy: text18(plan.strategyName) ?? null
+        strategy: text19(plan.strategyName) ?? null
       });
     }
     if (laneFilter === "crypto_futures") {
       const config = readEngineConfig();
-      const fxRate = finite59(config.fxRate);
+      const fxRate = finite60(config.fxRate);
       const gridTrades = readTrades(paperMode ? "paper" : "live").filter((trade) => {
         const atMs = Date.parse(trade.at);
         if (!Number.isFinite(atMs)) return false;
@@ -89297,15 +89470,15 @@ async function buildJournalDashboard(memberId2, accessToken, query) {
           market: "USDT-FUTURES",
           symbol: String(trade.symbol).toUpperCase(),
           side: trade.side,
-          quantity: finite59(trade.quantity),
-          price: finite59(trade.price),
+          quantity: finite60(trade.quantity),
+          price: finite60(trade.price),
           pnlKrw: toKrw(trade.pnlUsdt),
           pnlPercent: marginPnlPct,
           status: trade.action === "close" ? "\uCCAD\uC0B0" : trade.action === "add" ? "\uCD94\uAC00" : "\uC9C4\uC785",
           source: paperMode ? "PAPER_JOURNAL" : "LIVE_ORDER",
           strategy: `${paperMode ? "\uBAA8\uC758 " : ""}\uAC70\uBBF8\uC904${trade.gridType ? ` ${WEB_GRID_TYPE_LABEL[trade.gridType]}` : ""}`,
           reason: trade.reason ?? null,
-          leverage: finite59(trade.leverage) ? trade.leverage : null,
+          leverage: finite60(trade.leverage) ? trade.leverage : null,
           averageEntryPrice: closeContext?.averageEntryPrice ?? null,
           openedAt: closeContext?.openedAt ?? null
         });
@@ -89324,8 +89497,8 @@ async function buildJournalDashboard(memberId2, accessToken, query) {
           market: "USDT-FUTURES",
           symbol: symbol2,
           side: position.side,
-          quantity: finite59(first?.quantity ?? position.quantity),
-          price: finite59(first?.price ?? position.averageEntryPrice),
+          quantity: finite60(first?.quantity ?? position.quantity),
+          price: finite60(first?.price ?? position.averageEntryPrice),
           pnlKrw: null,
           pnlPercent: null,
           status: "\uBCF4\uC720",
@@ -89338,11 +89511,11 @@ async function buildJournalDashboard(memberId2, accessToken, query) {
     const pnlKnown = liveTrades.filter((trade) => trade.pnlKrw != null);
     const sumOf = (rows6) => rows6.reduce((sum, trade) => sum + (trade.pnlKrw ?? 0), 0);
     const totalPnl = pnlKnown.length ? sumOf(pnlKnown) : null;
-    const marketCapital = laneFilter ? finite59(policy?.maxAssetClassKrw?.[laneFilter]) : null;
+    const marketCapital = laneFilter ? finite60(policy?.maxAssetClassKrw?.[laneFilter]) : null;
     const engineConfigForLane = laneFilter === "crypto_futures" ? readEngineConfig() : null;
-    const engineCapitalKrw = finite59(engineConfigForLane?.capitalKrw) && engineConfigForLane.capitalKrw > 0 ? engineConfigForLane.capitalKrw : null;
-    const startCapitalKrw = engineCapitalKrw ?? marketCapital ?? finite59(policy?.totalCapitalKrw);
-    const sessionFx = laneFilter === "crypto_futures" ? finite59(engineConfigForLane?.fxRate) : null;
+    const engineCapitalKrw = finite60(engineConfigForLane?.capitalKrw) && engineConfigForLane.capitalKrw > 0 ? engineConfigForLane.capitalKrw : null;
+    const startCapitalKrw = engineCapitalKrw ?? marketCapital ?? finite60(policy?.totalCapitalKrw);
+    const sessionFx = laneFilter === "crypto_futures" ? finite60(engineConfigForLane?.fxRate) : null;
     const sessionClosedTrades = laneFilter === "crypto_futures" ? readTrades(paperMode ? "paper" : "live").filter((trade) => trade.action === "close" && trade.pnlUsdt != null && Number.isFinite(Date.parse(trade.at))) : [];
     const sessionsWithSummary = sessions.map((row5, index) => {
       const sMs = Date.parse(row5.startedAt);
@@ -89438,7 +89611,7 @@ async function buildJournalDashboard(memberId2, accessToken, query) {
     if (laneFilter === "crypto_futures") {
       try {
         const runtime = readWebGridRuntimeState();
-        const price = finite59(runtime.lastPrice) ? runtime.lastPrice : null;
+        const price = finite60(runtime.lastPrice) ? runtime.lastPrice : null;
         const grid = readWebGridStatus({ price, prices: runtime.prices });
         const merged = new Map(positions.map((row5) => [`${row5.key}:${String(row5.side ?? "")}`, row5]));
         for (const position of grid.modes[paperMode ? "paper" : "live"].positions) {
@@ -90337,8 +90510,8 @@ function createBoundedScannerService(dependencies = defaultDependencies3) {
 var BoundedScannerService = createBoundedScannerService();
 
 // src/services/scanner-shadow-ranking-calibration.service.ts
-import { readFile as readFile24, rename as rename9, writeFile as writeFile8 } from "node:fs/promises";
-import path26 from "node:path";
+import { readFile as readFile25, rename as rename9, writeFile as writeFile8 } from "node:fs/promises";
+import path27 from "node:path";
 
 // src/research/episode-dedupe.ts
 var MIN_EPISODE_WINDOW_MS = 10 * 6e4;
@@ -90597,8 +90770,8 @@ async function computeScannerShadowRankingCalibration(dir = learningDir(), nowMs
   let labelsRaw;
   try {
     [candidatesRaw, labelsRaw] = await Promise.all([
-      readFile24(path26.join(dir, "candidates.jsonl"), "utf8"),
-      readFile24(path26.join(dir, "labels.jsonl"), "utf8")
+      readFile25(path27.join(dir, "candidates.jsonl"), "utf8"),
+      readFile25(path27.join(dir, "labels.jsonl"), "utf8")
     ]);
   } catch {
     return null;
@@ -90641,11 +90814,11 @@ async function computeScannerShadowRankingCalibration(dir = learningDir(), nowMs
 var calibrationCache = /* @__PURE__ */ new Map();
 var calibrationInFlight = /* @__PURE__ */ new Map();
 function cacheFilePath(dir) {
-  return path26.join(dir, RANKING_CALIBRATION_CACHE_FILE);
+  return path27.join(dir, RANKING_CALIBRATION_CACHE_FILE);
 }
 async function readCalibrationCacheFile(dir) {
   try {
-    const raw = await readFile24(cacheFilePath(dir), "utf8");
+    const raw = await readFile25(cacheFilePath(dir), "utf8");
     const parsed = JSON.parse(raw);
     if (typeof parsed.at !== "number" || !Number.isFinite(parsed.at)) return null;
     const value2 = parsed.value;
@@ -90720,11 +90893,11 @@ function round9(value2, digits = 2) {
   const factor2 = 10 ** digits;
   return Math.round(value2 * factor2) / factor2;
 }
-function finite60(value2) {
+function finite61(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
 function percentile(values, value2) {
-  if (!finite60(value2) || !values.length) return 0;
+  if (!finite61(value2) || !values.length) return 0;
   const ordered = [...values].sort((left, right) => left - right);
   const belowOrEqual = ordered.filter((item) => item <= value2).length;
   return round9(belowOrEqual / ordered.length * 100);
@@ -90736,13 +90909,13 @@ function scannerCandidateHardFilterReasons(card) {
   if (["stale", "insufficient", "unavailable", "untrusted"].includes(card.dataState)) reasons.push(`\uB370\uC774\uD130 \uC0C1\uD0DC ${card.dataState}`);
   if (card.dataQuality?.state === "DATA_UNTRUSTED") reasons.push("Data Quality Gate \uCC28\uB2E8");
   if (card.dataQuality?.issues.some((issue) => issue.severity === "blocking")) reasons.push("\uCC28\uB2E8\uD615 \uB370\uC774\uD130 \uD488\uC9C8 \uC774\uC288");
-  if (finite60(card.spreadPercent) && card.spreadPercent > (card.assetClass === "stock" ? 1 : 0.8)) reasons.push("\uACFC\uB3C4\uD55C spread");
-  if (finite60(card.tradingValue) && card.tradingValue <= 0) reasons.push("\uAC70\uB798\uB300\uAE08 \uBD80\uC871");
-  if (finite60(card.volume) && card.volume < 0) reasons.push("\uBE44\uC815\uC0C1 \uAC70\uB798\uB7C9");
+  if (finite61(card.spreadPercent) && card.spreadPercent > (card.assetClass === "stock" ? 1 : 0.8)) reasons.push("\uACFC\uB3C4\uD55C spread");
+  if (finite61(card.tradingValue) && card.tradingValue <= 0) reasons.push("\uAC70\uB798\uB300\uAE08 \uBD80\uC871");
+  if (finite61(card.volume) && card.volume < 0) reasons.push("\uBE44\uC815\uC0C1 \uAC70\uB798\uB7C9");
   return [...new Set(reasons)];
 }
 function scannerLearningBucketKey(confidence) {
-  if (!finite60(confidence)) return null;
+  if (!finite61(confidence)) return null;
   if (confidence >= 70 && confidence < 75) return "70-74";
   if (confidence >= 75 && confidence < 80) return "75-79";
   if (confidence >= 80 && confidence < 85) return "80-84";
@@ -90754,14 +90927,14 @@ function learningAdjustmentFor(card, adjustments) {
   const key3 = scannerLearningBucketKey(card.confidence);
   if (!key3) return 0;
   const delta = adjustments[key3];
-  return finite60(delta) ? delta : 0;
+  return finite61(delta) ? delta : 0;
 }
 function qualityAdjustmentFor(card, adjustments) {
   if (!adjustments) return 0;
   const band = scannerShadowQualityBand(card.signalQuality?.qualityScore);
   if (!band) return 0;
   const delta = adjustments[band];
-  return finite60(delta) ? delta : 0;
+  return finite61(delta) ? delta : 0;
 }
 function shadowLaneFor(card) {
   if (card.assetClass === "coin_spot") return "SPOT";
@@ -90775,18 +90948,18 @@ function contextAdjustmentFor(card, timeframe2, adjustments) {
   let total2 = 0;
   if (timeframe2 && card.direction !== "NEUTRAL") {
     const delta = adjustments.timeframeDirection?.[`${lane}:${timeframe2}:${card.direction}`];
-    if (finite60(delta)) total2 += delta;
+    if (finite61(delta)) total2 += delta;
   }
   const observedMs = typeof card.observedAt === "string" ? Date.parse(card.observedAt) : Number.NaN;
   const sessionBand = shadowKstSessionBand(observedMs);
   if (sessionBand) {
     const delta = adjustments.session?.[`${lane}:${sessionBand}`];
-    if (finite60(delta)) total2 += delta;
+    if (finite61(delta)) total2 += delta;
   }
   const volumeBand = shadowVolumeBand(card.signalQuality?.volumeRatio);
   if (volumeBand) {
     const delta = adjustments.volume?.[`${lane}:${volumeBand}`];
-    if (finite60(delta)) total2 += delta;
+    if (finite61(delta)) total2 += delta;
   }
   const htfBand = shadowHtfBand(card.signalQuality?.htfScore);
   if (htfBand) {
@@ -90797,7 +90970,7 @@ function contextAdjustmentFor(card, timeframe2, adjustments) {
     } else {
       delta = adjustments.htf?.[`${lane}:${htfBand}`];
     }
-    if (finite60(delta)) total2 += delta;
+    if (finite61(delta)) total2 += delta;
   }
   return total2;
 }
@@ -90816,7 +90989,7 @@ function metricScore(backtest, weights) {
 function passesMinimumBacktestQuality(summary2) {
   if (summary2.status !== "verified") return false;
   const minTrades = summary2.minimumTradeCount ?? 40;
-  return (summary2.tradeCount ?? 0) >= minTrades && finite60(summary2.expectancyPercent) && summary2.expectancyPercent > 0 && finite60(summary2.profitFactor) && summary2.profitFactor >= 1.05 && finite60(summary2.maxDrawdownPercent) && Math.abs(summary2.maxDrawdownPercent) <= 25 && finite60(summary2.netReturnPercent) && summary2.netReturnPercent > 0 && summary2.costsIncluded === true && summary2.slippageIncluded === true && summary2.lookaheadGuarded === true && summary2.survivorshipGuarded === true && summary2.oos === true && summary2.walkForward === true;
+  return (summary2.tradeCount ?? 0) >= minTrades && finite61(summary2.expectancyPercent) && summary2.expectancyPercent > 0 && finite61(summary2.profitFactor) && summary2.profitFactor >= 1.05 && finite61(summary2.maxDrawdownPercent) && Math.abs(summary2.maxDrawdownPercent) <= 25 && finite61(summary2.netReturnPercent) && summary2.netReturnPercent > 0 && summary2.costsIncluded === true && summary2.slippageIncluded === true && summary2.lookaheadGuarded === true && summary2.survivorshipGuarded === true && summary2.oos === true && summary2.walkForward === true;
 }
 function gradeCandidate(card, backtest) {
   if (!backtest || !passesMinimumBacktestQuality(backtest)) return "B";
@@ -90847,12 +91020,12 @@ function finalizeScannerCandidateOrder(cards) {
 function rankScannerCandidates(input) {
   const limit = Math.max(1, Math.min(10, input.limit ?? 10));
   const weights = input.weights ?? DEFAULT_SCANNER_RANKING_WEIGHTS;
-  const softMinimumScore = finite60(input.softMinimumScore) ? clamp7(input.softMinimumScore) : null;
-  const tradingValues = input.cards.map((card) => card.tradingValue).filter(finite60);
-  const momentumValues = input.cards.map((card) => card.quantScore?.momentum).filter(finite60);
-  const trendValues = input.cards.map((card) => card.quantScore?.trend).filter(finite60);
-  const volumeValues = input.cards.map((card) => card.quantScore?.volume).filter(finite60);
-  const volatilityValues = input.cards.map((card) => card.quantScore?.volatility).filter(finite60);
+  const softMinimumScore = finite61(input.softMinimumScore) ? clamp7(input.softMinimumScore) : null;
+  const tradingValues = input.cards.map((card) => card.tradingValue).filter(finite61);
+  const momentumValues = input.cards.map((card) => card.quantScore?.momentum).filter(finite61);
+  const trendValues = input.cards.map((card) => card.quantScore?.trend).filter(finite61);
+  const volumeValues = input.cards.map((card) => card.quantScore?.volume).filter(finite61);
+  const volatilityValues = input.cards.map((card) => card.quantScore?.volatility).filter(finite61);
   let hardFilterRejectedCount = 0;
   let backtestMissingCount = 0;
   const ranked = input.cards.flatMap((card) => {
@@ -90916,7 +91089,7 @@ function rankScannerCandidates(input) {
 // src/services/scanner-discovery-view.service.ts
 var DEFAULT_DISCOVERY_LIMIT = 40;
 var MAX_DISCOVERY_LIMIT = 100;
-function finite61(value2) {
+function finite62(value2) {
   return typeof value2 === "number" && Number.isFinite(value2) ? value2 : Number.NEGATIVE_INFINITY;
 }
 function directionAllowed2(card) {
@@ -90963,7 +91136,7 @@ function discoveryCard(card) {
 }
 function buildScannerDiscoveryView(cards, options) {
   const limit = Math.max(1, Math.min(MAX_DISCOVERY_LIMIT, Math.floor(options.limit ?? DEFAULT_DISCOVERY_LIMIT)));
-  const eligible = cards.filter(directionAllowed2).filter((card) => scannerCandidateHardFilterReasons(card).length === 0).sort((left, right) => right.score - left.score || right.confidence - left.confidence || finite61(right.tradingValue) - finite61(left.tradingValue) || left.symbol.localeCompare(right.symbol));
+  const eligible = cards.filter(directionAllowed2).filter((card) => scannerCandidateHardFilterReasons(card).length === 0).sort((left, right) => right.score - left.score || right.confidence - left.confidence || finite62(right.tradingValue) - finite62(left.tradingValue) || left.symbol.localeCompare(right.symbol));
   const selected2 = eligible.slice(0, limit).map(discoveryCard);
   return Object.freeze({
     status: eligible.length > 0 ? "DISCOVERY_CANDIDATES" : "VALID_ZERO_DISCOVERY",
@@ -91305,7 +91478,7 @@ function applyStockSignalPolicy(input) {
 
 // src/services/scanner-market-profile-overlay.service.ts
 var PROFILE_KEY = "market-profile-v1";
-function finite62(value2) {
+function finite63(value2) {
   const parsed = Number(value2);
   return Number.isFinite(parsed) ? parsed : null;
 }
@@ -91435,8 +91608,8 @@ function cryptoEvaluation(input, futures) {
   const directionPass = futures ? card.direction !== "NEUTRAL" : card.direction === "LONG";
   const trendPass = quant != null && (card.direction === "SHORT" ? quant.trend < 50 : quant.trend > 50);
   const momentumPass = quant != null && (card.direction === "SHORT" ? quant.momentum < 50 : quant.momentum > 50);
-  const funding = finite62(input.fundingRate);
-  const openInterest = finite62(input.openInterest);
+  const funding = finite63(input.fundingRate);
+  const openInterest = finite63(input.openInterest);
   const derivativesVerified = !futures || funding != null && openInterest != null && openInterest > 0;
   const crowdedFunding = futures && funding != null && (card.direction === "LONG" && funding > 8e-4 || card.direction === "SHORT" && funding < -8e-4 || Math.abs(funding) > 15e-4);
   const confirmations = [spreadPass, liquidityPass, volatilityPass, riskPass, volumePass, directionPass, trendPass, momentumPass].filter(Boolean).length;
@@ -91601,15 +91774,15 @@ function avgTrueRange(candles, period = 14) {
   if (candles.length < 2) return null;
   const start = Math.max(1, candles.length - period);
   let sum = 0;
-  let count4 = 0;
+  let count5 = 0;
   for (let index = start; index < candles.length; index += 1) {
     const current = candles[index];
     const previous = candles[index - 1];
     if (!current || !previous || !Number.isFinite(current.high) || !Number.isFinite(current.low) || !Number.isFinite(previous.close)) continue;
     sum += Math.max(current.high - current.low, Math.abs(current.high - previous.close), Math.abs(current.low - previous.close));
-    count4 += 1;
+    count5 += 1;
   }
-  return count4 > 0 ? sum / count4 : null;
+  return count5 > 0 ? sum / count5 : null;
 }
 function rebuildScannerPricePlan(candles, price, direction) {
   if (direction !== "LONG" && direction !== "SHORT") return null;
@@ -92112,19 +92285,19 @@ function cleanText4(value2, max) {
   return typeof value2 === "string" ? value2.normalize("NFKC").replace(/[\u200B-\u200D\u2060\uFEFF]/g, "").trim().slice(0, max) : "";
 }
 function safeUrl(value2) {
-  const text24 = cleanText4(value2, 1e3);
-  if (!text24) return null;
+  const text25 = cleanText4(value2, 1e3);
+  if (!text25) return null;
   try {
-    const parsed = new URL(text24);
+    const parsed = new URL(text25);
     return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.toString() : null;
   } catch {
     return null;
   }
 }
 function safeIsoOrDate(value2) {
-  const text24 = cleanText4(value2, 80);
-  if (!text24) return null;
-  const date = new Date(text24);
+  const text25 = cleanText4(value2, 80);
+  if (!text25) return null;
+  const date = new Date(text25);
   return Number.isFinite(date.getTime()) ? date.toISOString() : null;
 }
 function boundedInteger3(value2, fallback, min, max) {
@@ -92653,9 +92826,9 @@ function safeFailureReason(error) {
   return raw.replace(/https?:\/\/\S+/giu, "<upstream>").replace(/[\r\n\t]+/gu, " ").slice(0, 240);
 }
 function failureState(error) {
-  const text24 = safeFailureReason(error).toUpperCase();
-  if (/429|RATE[_ -]?LIMIT|TOO MANY REQUESTS/u.test(text24)) return "RATE_LIMIT";
-  if (/TIMEOUT|TIMED OUT|DEADLINE|ABORT|BUDGET_EXCEEDED/u.test(text24)) return "TIMEOUT";
+  const text25 = safeFailureReason(error).toUpperCase();
+  if (/429|RATE[_ -]?LIMIT|TOO MANY REQUESTS/u.test(text25)) return "RATE_LIMIT";
+  if (/TIMEOUT|TIMED OUT|DEADLINE|ABORT|BUDGET_EXCEEDED/u.test(text25)) return "TIMEOUT";
   return "PROVIDER_FAILURE";
 }
 function laterTimestamp(left, right) {
@@ -93110,8 +93283,8 @@ var ScannerUniverseService = {
 
 // src/services/scanner-noise-filter.service.ts
 import { closeSync as closeSync2, existsSync as existsSync4, openSync as openSync2, readFileSync as readFileSync18, readSync, statSync as statSync2 } from "node:fs";
-import { appendFile as appendFile3, mkdir as mkdir15, readFile as readFile25 } from "node:fs/promises";
-import path27 from "node:path";
+import { appendFile as appendFile3, mkdir as mkdir15, readFile as readFile26 } from "node:fs/promises";
+import path28 from "node:path";
 
 // src/research/agent-committee.ts
 var COMMITTEE_VERSION = "committee-v1";
@@ -93679,7 +93852,7 @@ async function loadLearnedSignalFilter(lane, nowMs = Date.now()) {
   if (cached3 && nowMs - cached3.at < FILTER_TTL_MS) return cached3.bundle;
   let bundle = null;
   try {
-    const raw = await readFile25(path27.join(dir, `active-filter-${lane}.json`), "utf8");
+    const raw = await readFile26(path28.join(dir, `active-filter-${lane}.json`), "utf8");
     const parsed = JSON.parse(raw);
     const valid = parsed && parsed.status !== "INACTIVE" && parsed.market === lane && typeof parsed.version === "number" && typeof parsed.threshold === "number" && parsed.threshold > 0 && parsed.threshold < 1 && parsed.model && Array.isArray(parsed.model.weights) && Array.isArray(parsed.model.mean) && Array.isArray(parsed.model.std) && (!parsed.expiresAt || Date.parse(parsed.expiresAt) > nowMs);
     if (valid) bundle = parsed;
@@ -93698,7 +93871,7 @@ function seedRecentShadowKeysFromDisk(nowMs) {
   if (shadowDedupeSeeded) return;
   shadowDedupeSeeded = true;
   try {
-    const file = path27.join(learningDir2(), "candidates.jsonl");
+    const file = path28.join(learningDir2(), "candidates.jsonl");
     if (!existsSync4(file)) return;
     const size = statSync2(file).size;
     if (size <= 0) return;
@@ -93745,7 +93918,7 @@ function cryptoSocialContextFor(lane, symbol2) {
   if (now - socialCache.at > SOCIAL_TTL_MS) {
     socialCache.at = now;
     try {
-      const raw = readFileSync18(path27.join(process.env.CRYPTO_SOCIAL_DIR?.trim() || "/opt/stock-app/data/ml/social", "latest.json"), "utf8");
+      const raw = readFileSync18(path28.join(process.env.CRYPTO_SOCIAL_DIR?.trim() || "/opt/stock-app/data/ml/social", "latest.json"), "utf8");
       const parsed = JSON.parse(raw);
       socialCache.symbols = parsed && typeof parsed === "object" && parsed.symbols ? parsed.symbols : null;
     } catch {
@@ -93816,8 +93989,8 @@ function shadowRecord(input) {
     ...socialContext ? { social: socialContext } : {},
     note: "\uAD00\uCE21 \uAE30\uB85D\uC785\uB2C8\uB2E4. \uC8FC\uBB38 \uC9C0\uC2DC\uAC00 \uC544\uB2D9\uB2C8\uB2E4."
   };
-  const file = path27.join(learningDir2(), "candidates.jsonl");
-  const committeeFile = path27.join(learningDir2(), "committee.jsonl");
+  const file = path28.join(learningDir2(), "candidates.jsonl");
+  const committeeFile = path28.join(learningDir2(), "committee.jsonl");
   const committeeLine = input.committee ? JSON.stringify({
     id: id5,
     at: record23.at,
@@ -94018,8 +94191,8 @@ function applyNoiseFilterToCard(input) {
 }
 
 // src/services/scanner-kr-flow-overlay.service.ts
-import { readFile as readFile26 } from "node:fs/promises";
-import path28 from "node:path";
+import { readFile as readFile27 } from "node:fs/promises";
+import path29 from "node:path";
 
 // src/research/flow-features.ts
 function flowDateKey(value2) {
@@ -94061,13 +94234,13 @@ var flowCache = null;
 var flowInflight = null;
 function flowsDir() {
   const configured = process.env.KR_FLOW_DIR?.trim();
-  return configured ? path28.resolve(configured) : path28.resolve(process.cwd(), "data", "ml", "flows");
+  return configured ? path29.resolve(configured) : path29.resolve(process.cwd(), "data", "ml", "flows");
 }
 function kstDateKey2(nowMs) {
   const kst = new Date(nowMs + 9 * 36e5);
   return kst.toISOString().slice(0, 10).replace(/-/g, "");
 }
-function finite63(value2) {
+function finite64(value2) {
   return typeof value2 === "number" && Number.isFinite(value2) ? value2 : null;
 }
 function clamp11(value2, min, max) {
@@ -94086,12 +94259,12 @@ function stdev(values) {
 function streakOf(series, position) {
   const sign = Math.sign(series[position]);
   if (!Number.isFinite(sign) || sign === 0) return 0;
-  let count4 = 0;
+  let count5 = 0;
   for (let k = position; k >= 0 && Math.sign(series[k]) === sign; k -= 1) {
-    count4 += 1;
-    if (count4 >= 10) break;
+    count5 += 1;
+    if (count5 >= 10) break;
   }
-  return sign * count4;
+  return sign * count5;
 }
 function zScoreAt(series, position) {
   const window = series.slice(Math.max(0, position - 19), position + 1);
@@ -94115,12 +94288,12 @@ function buildKrFlowSnapshot(symbol2, lines, nowMs) {
     }
     const dt = String(parsed.dt ?? "");
     if (!/^\d{8}$/.test(dt) || dt >= todayKst) continue;
-    const volume = finite63(parsed.volume);
+    const volume = finite64(parsed.volume);
     if (volume == null || volume <= 0) continue;
     rows6.push({
       dt,
-      instNetDaily: finite63(parsed.instNetDaily),
-      foreignNetDaily: finite63(parsed.foreignNetDaily)
+      instNetDaily: finite64(parsed.instNetDaily),
+      foreignNetDaily: finite64(parsed.foreignNetDaily)
     });
   }
   const index = buildFlowIndex(rows6);
@@ -94154,8 +94327,8 @@ async function readAllKrFlowSnapshots(nowMs) {
     await Promise.all(chunk.map(async (name) => {
       const symbol2 = name.replace(/\.jsonl$/u, "");
       try {
-        const text24 = await readFile26(path28.join(flowsDir(), name), "utf8");
-        const snapshot3 = buildKrFlowSnapshot(symbol2, text24.split("\n"), nowMs);
+        const text25 = await readFile27(path29.join(flowsDir(), name), "utf8");
+        const snapshot3 = buildKrFlowSnapshot(symbol2, text25.split("\n"), nowMs);
         if (snapshot3) map.set(symbol2, snapshot3);
       } catch {
       }
@@ -95399,16 +95572,16 @@ function cleanList(values, maxItems, maxLength) {
   if (!Array.isArray(values)) return [];
   return values.map((value2) => cleanText5(value2, maxLength)).filter(Boolean).slice(0, maxItems);
 }
-function finite64(value2) {
+function finite65(value2) {
   return typeof value2 === "number" && Number.isFinite(value2) ? value2 : null;
 }
 function boundedPercent(value2) {
-  const number5 = finite64(value2);
+  const number5 = finite65(value2);
   return number5 != null && number5 >= 0 && number5 <= 100 ? number5 : null;
 }
 function validTimestamp2(value2) {
-  const text24 = cleanText5(value2, 40);
-  return text24 && Number.isFinite(Date.parse(text24)) ? text24 : null;
+  const text25 = cleanText5(value2, 40);
+  return text25 && Number.isFinite(Date.parse(text25)) ? text25 : null;
 }
 function formatNumber4(value2) {
   if (value2 == null) return "N/A";
@@ -95446,7 +95619,7 @@ function riskLevelLabel(value2) {
 }
 function priorityFor(input) {
   const riskLevel2 = normalizedRiskLevel(input.risk?.level);
-  const change = finite64(input.changePercent);
+  const change = finite65(input.changePercent);
   const absoluteChange = change == null ? 0 : Math.abs(change);
   if (riskLevel2 === "CRITICAL" || absoluteChange >= 8) return "CRITICAL";
   if (riskLevel2 === "HIGH" || absoluteChange >= 3 || (input.news?.length ?? 0) > 0 || (input.warnings?.length ?? 0) > 0) {
@@ -95534,14 +95707,14 @@ function performanceStateLabel(value2) {
 function validatedPerformance(input) {
   const requestedState = performanceState(input?.state);
   const source = cleanText5(input?.source, 120) || null;
-  const sampleSizeValue = finite64(input?.sampleSize);
+  const sampleSizeValue = finite65(input?.sampleSize);
   const sampleSize = sampleSizeValue != null && Number.isInteger(sampleSizeValue) && sampleSizeValue >= 1 ? sampleSizeValue : null;
   const ready = requestedState === "READY" && source != null && sampleSize != null;
   return {
     state: ready ? "READY" : requestedState === "INSUFFICIENT_SAMPLE" ? "INSUFFICIENT_SAMPLE" : "NOT_EVIDENCED",
     sampleSize: ready ? sampleSize : null,
     winRatePercent: ready ? boundedPercent(input?.winRatePercent) : null,
-    averageReturnPercent: ready ? finite64(input?.averageReturnPercent) : null,
+    averageReturnPercent: ready ? finite65(input?.averageReturnPercent) : null,
     maxDrawdownPercent: ready ? boundedPercent(input?.maxDrawdownPercent) : null,
     source: ready ? source : null,
     observedAt: ready ? validTimestamp2(input?.observedAt) : null
@@ -95573,9 +95746,9 @@ function buildMemberHoldingTelegramDispatch(input) {
   const eventId = cleanText5(input.eventId, 160);
   const symbol2 = cleanText5(input.symbol, 64).toUpperCase();
   const name = cleanText5(input.name, 100);
-  const currentPrice2 = finite64(input.currentPrice);
-  const averageEntryPrice = finite64(input.averageEntryPrice);
-  const changePercent = finite64(input.changePercent);
+  const currentPrice2 = finite65(input.currentPrice);
+  const averageEntryPrice = finite65(input.averageEntryPrice);
+  const changePercent = finite65(input.changePercent);
   const positionReturn = positionReturnPercent(currentPrice2, averageEntryPrice);
   const aiSummary = cleanText5(input.ai?.summary, 900) || cleanText5(input.aiAnalysis, 900);
   const aiReasons = cleanList(input.ai?.reasons, 6, 160);
@@ -95590,7 +95763,7 @@ function buildMemberHoldingTelegramDispatch(input) {
   const analysisProfileLabel = cleanText5(input.analysisProfileLabel, 80);
   const detailUrl = normalizeTelegramHttpUrl(input.detailUrl);
   const tradePlan = input.tradePlan ?? null;
-  const stopLoss = finite64(tradePlan?.stopLoss);
+  const stopLoss = finite65(tradePlan?.stopLoss);
   const entryRationale = cleanText5(tradePlan?.entryRationale, 240);
   const targetRationale = cleanText5(tradePlan?.targetRationale, 240);
   const stopRationale = cleanText5(tradePlan?.stopRationale, 240);
@@ -96128,7 +96301,7 @@ function createTelegramSignalFollowupRepository() {
 init_telegram_notification_service();
 var announced = /* @__PURE__ */ new Map();
 var LEDGER_TTL_MS = 7 * 24 * 60 * 6e4;
-function finite65(value2) {
+function finite66(value2) {
   return typeof value2 === "number" && Number.isFinite(value2);
 }
 function cloneState2(state2) {
@@ -96254,8 +96427,8 @@ function buildTelegramSignalFollowups(cards, now = Date.now()) {
       "READY_FOR_APPROVAL",
       "WEAKENED"
     ].includes(card.signalState);
-    if (!entryAlreadyExpired && finite65(card.price)) {
-      const targets = card.pricePlan.targets.filter((target) => finite65(target) && target > 0);
+    if (!entryAlreadyExpired && finite66(card.price)) {
+      const targets = card.pricePlan.targets.filter((target) => finite66(target) && target > 0);
       targets.forEach((target, index) => {
         if (state2.reachedTargets.has(index)) return;
         if (!crossedTarget(card.direction, card.price, state2.lastPrice, target)) return;
@@ -96270,7 +96443,7 @@ function buildTelegramSignalFollowups(cards, now = Date.now()) {
         });
       });
       const stop = card.pricePlan.stopLoss;
-      if (!state2.stopReached && finite65(stop) && stop > 0 && crossedStop(card.direction, card.price, state2.lastPrice, stop)) {
+      if (!state2.stopReached && finite66(stop) && stop > 0 && crossedStop(card.direction, card.price, state2.lastPrice, stop)) {
         state2.stopReached = true;
         updates.push({
           kind: "STOP_THRESHOLD_REACHED",
@@ -96335,7 +96508,7 @@ function editedSignalMessage(card, state2, updates, now) {
   const targetLine = card.pricePlan.targets.slice(0, 3).map((target, index) => `TP${index + 1} ${escapeTelegramHtml(target)} ${reachedTargets.has(index) ? "\u2705" : "\xB7"}`).join(" \xB7 ") || "TP N/A";
   const entry = card.pricePlan.entryZone ? `${escapeTelegramHtml(card.pricePlan.entryZone.from)}~${escapeTelegramHtml(card.pricePlan.entryZone.to)}` : "N/A";
   const stop = card.pricePlan.stopLoss == null ? "N/A" : escapeTelegramHtml(card.pricePlan.stopLoss);
-  const price = finite65(card.price) ? escapeTelegramHtml(card.price) : "N/A";
+  const price = finite66(card.price) ? escapeTelegramHtml(card.price) : "N/A";
   const dynamic = [
     "",
     "<b>\uD604\uC7AC \uC0C1\uD0DC</b>",
@@ -96368,7 +96541,7 @@ function lifecycleOrderEnabled(card, state2, now) {
   const originalExpiry = Date.parse(state2.expiresAt);
   if (!Number.isFinite(expiresAt) || !Number.isFinite(originalExpiry) || expiresAt <= now || originalExpiry <= now) return false;
   const zone = card.pricePlan.entryZone;
-  if (!zone || !finite65(card.price)) return false;
+  if (!zone || !finite66(card.price)) return false;
   return card.price >= Math.min(zone.from, zone.to) && card.price <= Math.max(zone.from, zone.to);
 }
 function lifecycleTimeframe(state2) {
@@ -97091,14 +97264,14 @@ var ScannerAiEvidenceReviewer = class {
     const cards = response.cards.map((card) => {
       if (![card.signalId, card.symbol, card.currency, card.observedAt, card.expiresAt].every((v) => typeof v === "string") || ![card.dataSources, card.matched, card.unverified, card.warnings].every((v) => Array.isArray(v) && v.every((s) => typeof s === "string"))) return { ...card, aiReviewEvidenceKey: void 0 };
       const market = card.assetClass === "coin_spot" ? "CRYPTO_SPOT" : card.assetClass === "coin_futures" ? "CRYPTO_FUTURES" : card.market === "US" ? "US_STOCK" : "KR_STOCK";
-      const text24 = (values) => values.map((v) => String(v).replace(/[\r\n]/g, " ").slice(0, 100)).slice(0, 3).join("; ") || "\uBBF8\uD655\uC778";
+      const text25 = (values) => values.map((v) => String(v).replace(/[\r\n]/g, " ").slice(0, 100)).slice(0, 3).join("; ") || "\uBBF8\uD655\uC778";
       const number5 = (n) => typeof n === "number" && Number.isFinite(n) ? String(n) : "\uBBF8\uD655\uC778";
       const facts = [
         `\uACF5\uAC1C \uC2A4\uCE90\uB108 \uAD00\uCE21: ${card.symbol.slice(0, 40)}, ${market}, ${card.strategyMode ?? "\uBBF8\uD655\uC778"}, ${card.direction}. \uAC00\uACA9 ${number5(card.price)} ${card.currency.slice(0, 10)}.`,
-        `\uAD00\uCE21 \uC2DC\uAC01 ${card.observedAt}; \uB9CC\uB8CC \uC2DC\uAC01 ${card.expiresAt}. \uACF5\uAE09\uC6D0 ${text24(card.dataSources)}.`,
+        `\uAD00\uCE21 \uC2DC\uAC01 ${card.observedAt}; \uB9CC\uB8CC \uC2DC\uAC01 ${card.expiresAt}. \uACF5\uAE09\uC6D0 ${text25(card.dataSources)}.`,
         `\uD6C4\uBCF4 \uB370\uC774\uD130 \uC0C1\uD0DC ${card.dataState}, \uD488\uC9C8 ${card.dataQuality?.state ?? "\uBBF8\uD655\uC778"}; \uAC80\uC0C9 \uD398\uC774\uC9C0 \uC0C1\uD0DC ${response.dataState ?? "\uBBF8\uD655\uC778"}. \uC815\uB7C9 \uC810\uC218 ${number5(card.score)}\uB294 \uC218\uC775 \uD655\uB960\uC774 \uC544\uB2D8.`,
-        `\uAE30\uC874 \uACF5\uAC1C \uADFC\uAC70: ${text24(card.matched)}. \uB204\uB77D \uADFC\uAC70: ${text24(card.unverified)}.`,
-        `\uC704\uD5D8/\uACBD\uACE0: ${text24(card.warnings)}. \uB3C5\uB9BD \uAC80\uC99D \uC0C1\uD0DC ${card.backtestQuality?.status ?? "missing"}; \uC774 \uAC80\uD1A0\uB294 OOS\xB7\uC218\uC775\uC131 \uC99D\uBA85\uC774 \uC544\uB2D8.`
+        `\uAE30\uC874 \uACF5\uAC1C \uADFC\uAC70: ${text25(card.matched)}. \uB204\uB77D \uADFC\uAC70: ${text25(card.unverified)}.`,
+        `\uC704\uD5D8/\uACBD\uACE0: ${text25(card.warnings)}. \uB3C5\uB9BD \uAC80\uC99D \uC0C1\uD0DC ${card.backtestQuality?.status ?? "missing"}; \uC774 \uAC80\uD1A0\uB294 OOS\xB7\uC218\uC775\uC131 \uC99D\uBA85\uC774 \uC544\uB2D8.`
       ].map((f) => f.slice(0, 260));
       const blocked10 = card.dataState !== "complete" || card.dataQuality?.state !== "TRUSTED" || !Number.isFinite(card.price) || card.price <= 0 || !Number.isFinite(Date.parse(card.observedAt)) || Date.parse(card.observedAt) > this.now() || !Number.isFinite(Date.parse(card.expiresAt)) || Date.parse(card.expiresAt) <= this.now();
       const evidenceKey = createHash75("sha256").update(JSON.stringify({ signalId: card.signalId, market, facts, blocked: blocked10, grade: card.signalGrade })).digest("hex");
@@ -97183,7 +97356,7 @@ function requireScannerSession(req2, res, next) {
   }
   return requireAuthenticated(req2, res, next);
 }
-function finite66(value2, minimum2, maximum2) {
+function finite67(value2, minimum2, maximum2) {
   const parsed = Number(value2);
   return Number.isFinite(parsed) ? Math.min(maximum2, Math.max(minimum2, parsed)) : void 0;
 }
@@ -97410,16 +97583,16 @@ function createBoundedMarketScanRouter(dependencies = {}) {
     let lease = null;
     let deadlineTimer;
     let routeDeadlineExceeded = false;
-    const cursor = finite66(req2.query.cursor, 0, 1e6) ?? 0;
-    const batchSize2 = finite66(req2.query.batchSize, 10, 200) ?? 120;
+    const cursor = finite67(req2.query.cursor, 0, 1e6) ?? 0;
+    const batchSize2 = finite67(req2.query.batchSize, 10, 200) ?? 120;
     const filters = {
-      volumeThreshold: finite66(req2.query.volumeThreshold, 1, 1e3),
-      tradingValueThreshold: finite66(req2.query.tradingValueThreshold, 1, 1e3),
-      marketCapThreshold: finite66(req2.query.marketCapThreshold, 1, Number.MAX_SAFE_INTEGER),
-      minimumScore: finite66(req2.query.minimumScore, 0, 100),
-      maximumRiskScore: finite66(req2.query.maximumRiskScore, 0, 100),
-      volumeLookbackDays: finite66(req2.query.volumeLookbackDays, 1, 60),
-      tradingValueLookbackDays: finite66(req2.query.tradingValueLookbackDays, 1, 60),
+      volumeThreshold: finite67(req2.query.volumeThreshold, 1, 1e3),
+      tradingValueThreshold: finite67(req2.query.tradingValueThreshold, 1, 1e3),
+      marketCapThreshold: finite67(req2.query.marketCapThreshold, 1, Number.MAX_SAFE_INTEGER),
+      minimumScore: finite67(req2.query.minimumScore, 0, 100),
+      maximumRiskScore: finite67(req2.query.maximumRiskScore, 0, 100),
+      volumeLookbackDays: finite67(req2.query.volumeLookbackDays, 1, 60),
+      tradingValueLookbackDays: finite67(req2.query.tradingValueLookbackDays, 1, 60),
       timeframe: timeframe2
     };
     const scanCacheKey = JSON.stringify([
@@ -97537,8 +97710,8 @@ import { Router as Router35 } from "express";
 
 // src/services/crypto-signal-scanner.service.ts
 import { createHash as createHash76, randomUUID as randomUUID19 } from "node:crypto";
-import { mkdir as mkdir16, readFile as readFile27, writeFile as writeFile9 } from "node:fs/promises";
-import path29 from "node:path";
+import { mkdir as mkdir16, readFile as readFile28, writeFile as writeFile9 } from "node:fs/promises";
+import path30 from "node:path";
 var UPBIT_BASE4 = "https://api.upbit.com";
 var BITGET_BASE8 = "https://api.bitget.com";
 var BITGET_PRODUCT_TYPE5 = "USDT-FUTURES";
@@ -97613,8 +97786,8 @@ function upbitOrderbookImbalance(units) {
   let ask = 0;
   let seen = 0;
   for (const unit of top) {
-    const bidSize = unit.bid_size == null ? null : finite67(unit.bid_size);
-    const askSize = unit.ask_size == null ? null : finite67(unit.ask_size);
+    const bidSize = unit.bid_size == null ? null : finite68(unit.bid_size);
+    const askSize = unit.ask_size == null ? null : finite68(unit.ask_size);
     if (bidSize == null && askSize == null) continue;
     bid += bidSize ?? 0;
     ask += askSize ?? 0;
@@ -97637,11 +97810,11 @@ function round12(value2, digits = 2) {
   const factor2 = 10 ** digits;
   return Math.round(value2 * factor2) / factor2;
 }
-function finite67(value2) {
+function finite68(value2) {
   const parsed = Number(value2);
   return Number.isFinite(parsed) ? parsed : null;
 }
-function text19(value2) {
+function text20(value2) {
   return typeof value2 === "string" ? value2.trim() : "";
 }
 function average5(values) {
@@ -97716,7 +97889,7 @@ function normalizeCryptoScannerCandles(rows6, now, timeframe2) {
   return rows6.filter((row5) => !Number.isFinite(row5.time) || row5.time <= 0 || row5.time > now || row5.time + interval <= now).map((row5) => ({ ...row5 })).sort((left, right) => left.time - right.time);
 }
 function upbitScannerCandleTimestamp(value2) {
-  const utc2 = text19(value2);
+  const utc2 = text20(value2);
   if (!utc2) return Number.NaN;
   return Date.parse(/[zZ]$|[+-]\d{2}:?\d{2}$/.test(utc2) ? utc2 : `${utc2}Z`);
 }
@@ -97737,9 +97910,9 @@ async function loadUpbitKrwMarkets(signal) {
   }
   const markets2 = await fetchJson8(`${UPBIT_BASE4}/v1/market/all?isDetails=true`, signal, 8e3);
   const listed = markets2.map((row5) => ({
-    market: text19(row5.market),
-    name: text19(row5.korean_name),
-    warning: text19(row5.market_warning || "NONE") !== "NONE"
+    market: text20(row5.market),
+    name: text20(row5.korean_name),
+    warning: text20(row5.market_warning || "NONE") !== "NONE"
   })).filter((row5) => row5.market.startsWith("KRW-")).map((row5) => ({ ...row5, symbol: row5.market.replace(/^KRW-/, "") }));
   upbitKrwMarketCache = { at: Date.now(), listed };
   return listed;
@@ -97770,22 +97943,22 @@ async function defaultSpotUniverse(signal) {
   }
   const names2 = new Map(listed.map((row5) => [row5.market, row5]));
   const rows6 = tickerRows.map((row5) => {
-    const market = text19(row5.market);
+    const market = text20(row5.market);
     const meta = names2.get(market);
-    const price = finite67(row5.trade_price);
+    const price = finite68(row5.trade_price);
     if (!meta || price == null || price <= 0) return null;
     return {
       symbol: meta.symbol,
       name: meta.name || meta.symbol,
       price,
-      changePercent: (finite67(row5.signed_change_rate) ?? 0) * 100,
-      volume: finite67(row5.acc_trade_volume_24h) ?? 0,
-      tradingValue: finite67(row5.acc_trade_price_24h) ?? 0,
+      changePercent: (finite68(row5.signed_change_rate) ?? 0) * 100,
+      volume: finite68(row5.acc_trade_volume_24h) ?? 0,
+      tradingValue: finite68(row5.acc_trade_price_24h) ?? 0,
       bid: null,
       ask: null,
       fundingRate: null,
       openInterest: null,
-      timestamp: finite67(row5.timestamp),
+      timestamp: finite68(row5.timestamp),
       warning: meta.warning
     };
   }).filter((row5) => row5 != null).sort((left, right) => right.tradingValue - left.tradingValue || left.symbol.localeCompare(right.symbol));
@@ -97807,28 +97980,28 @@ async function defaultFuturesUniverse(signal) {
     signal,
     8e3
   );
-  if (text19(payload2.code) !== "00000" || !Array.isArray(payload2.data)) {
-    throw new CryptoScannerProviderError(`BITGET_${text19(payload2.code) || "INVALID"}`);
+  if (text20(payload2.code) !== "00000" || !Array.isArray(payload2.data)) {
+    throw new CryptoScannerProviderError(`BITGET_${text20(payload2.code) || "INVALID"}`);
   }
   const newest = /* @__PURE__ */ new Map();
   for (const row5 of payload2.data) {
-    const symbol2 = text19(row5.symbol).toUpperCase();
-    const price = finite67(row5.markPrice ?? row5.lastPr);
+    const symbol2 = text20(row5.symbol).toUpperCase();
+    const price = finite68(row5.markPrice ?? row5.lastPr);
     if (!symbol2 || price == null || price <= 0) continue;
-    const timestamp8 = finite67(row5.ts);
+    const timestamp8 = finite68(row5.ts);
     const item = {
       symbol: symbol2,
       name: symbol2,
       price,
-      changePercent: (finite67(row5.change24h) ?? 0) * 100,
-      volume: finite67(row5.baseVolume) ?? 0,
-      tradingValue: finite67(row5.usdtVolume) ?? 0,
-      bid: finite67(row5.bidPr),
-      ask: finite67(row5.askPr),
-      bidSize: finite67(row5.bidSz),
-      askSize: finite67(row5.askSz),
-      fundingRate: finite67(row5.fundingRate),
-      openInterest: finite67(row5.holdingAmount),
+      changePercent: (finite68(row5.change24h) ?? 0) * 100,
+      volume: finite68(row5.baseVolume) ?? 0,
+      tradingValue: finite68(row5.usdtVolume) ?? 0,
+      bid: finite68(row5.bidPr),
+      ask: finite68(row5.askPr),
+      bidSize: finite68(row5.bidSz),
+      askSize: finite68(row5.askSz),
+      fundingRate: finite68(row5.fundingRate),
+      openInterest: finite68(row5.holdingAmount),
       timestamp: timestamp8,
       warning: false
     };
@@ -97872,14 +98045,14 @@ function writeSpotCandleCache(key3, timeframe2, rows6) {
 }
 function cryptoCandleCacheDir() {
   const configured = process.env.CRYPTO_CANDLE_CACHE_DIR?.trim();
-  return configured ? path29.resolve(configured) : path29.resolve(process.cwd(), "data", "crypto-candle-cache");
+  return configured ? path30.resolve(configured) : path30.resolve(process.cwd(), "data", "crypto-candle-cache");
 }
 function cryptoCandleCacheFile(key3) {
-  return path29.join(cryptoCandleCacheDir(), `${key3.replace(/[^0-9A-Za-z_-]/gu, "_")}.json`);
+  return path30.join(cryptoCandleCacheDir(), `${key3.replace(/[^0-9A-Za-z_-]/gu, "_")}.json`);
 }
 async function readCryptoCandleDiskCache(key3, timeframe2) {
   try {
-    const parsed = JSON.parse(await readFile27(cryptoCandleCacheFile(key3), "utf8"));
+    const parsed = JSON.parse(await readFile28(cryptoCandleCacheFile(key3), "utf8"));
     const savedAt = Number(parsed.savedAt ?? 0);
     if (!Array.isArray(parsed.rows) || parsed.rows.length < 2) return null;
     if (!closedBarCacheFresh(savedAt, timeframe2)) return null;
@@ -97914,12 +98087,12 @@ var defaultProviders2 = {
       const normalized = normalizeCryptoScannerCandles(rows6.map((row5) => ({
         // timestamp is the last trade time; the UTC field is the bar's start.
         time: upbitScannerCandleTimestamp(row5.candle_date_time_utc),
-        open: finite67(row5.opening_price) ?? Number.NaN,
-        high: finite67(row5.high_price) ?? Number.NaN,
-        low: finite67(row5.low_price) ?? Number.NaN,
-        close: finite67(row5.trade_price) ?? Number.NaN,
-        volume: finite67(row5.candle_acc_trade_volume) ?? Number.NaN,
-        quoteVolume: finite67(row5.candle_acc_trade_price)
+        open: finite68(row5.opening_price) ?? Number.NaN,
+        high: finite68(row5.high_price) ?? Number.NaN,
+        low: finite68(row5.low_price) ?? Number.NaN,
+        close: finite68(row5.trade_price) ?? Number.NaN,
+        volume: finite68(row5.candle_acc_trade_volume) ?? Number.NaN,
+        quoteVolume: finite68(row5.candle_acc_trade_price)
       })), Date.now(), timeframe2);
       writeSpotCandleCache(`spot:${symbol2}:${timeframe2}`, timeframe2, normalized);
       void writeCryptoCandleDiskCache(`spot:${symbol2}:${timeframe2}`, timeframe2, normalized);
@@ -97937,20 +98110,20 @@ var defaultProviders2 = {
       `${BITGET_BASE8}/api/v2/mix/market/candles?symbol=${encodeURIComponent(symbol2)}&productType=${BITGET_PRODUCT_TYPE5}&granularity=${encodeURIComponent(bitgetGranularity2(timeframe2))}&limit=200`,
       signal
     );
-    if (text19(payload2.code) !== "00000" || !Array.isArray(payload2.data)) {
-      throw new Error(`BITGET_${text19(payload2.code) || "INVALID"}`);
+    if (text20(payload2.code) !== "00000" || !Array.isArray(payload2.data)) {
+      throw new Error(`BITGET_${text20(payload2.code) || "INVALID"}`);
     }
     const candles = [];
     for (const raw of payload2.data) {
       if (!Array.isArray(raw)) continue;
       candles.push({
-        time: finite67(raw[0]) ?? Number.NaN,
-        open: finite67(raw[1]) ?? Number.NaN,
-        high: finite67(raw[2]) ?? Number.NaN,
-        low: finite67(raw[3]) ?? Number.NaN,
-        close: finite67(raw[4]) ?? Number.NaN,
-        volume: finite67(raw[5]) ?? Number.NaN,
-        quoteVolume: finite67(raw[6])
+        time: finite68(raw[0]) ?? Number.NaN,
+        open: finite68(raw[1]) ?? Number.NaN,
+        high: finite68(raw[2]) ?? Number.NaN,
+        low: finite68(raw[3]) ?? Number.NaN,
+        close: finite68(raw[4]) ?? Number.NaN,
+        volume: finite68(raw[5]) ?? Number.NaN,
+        quoteVolume: finite68(raw[6])
       });
     }
     const normalizedFutures = normalizeCryptoScannerCandles(candles, Date.now(), timeframe2);
@@ -97973,8 +98146,8 @@ var defaultProviders2 = {
     const units = rows6[0]?.orderbook_units ?? [];
     const unit = units[0];
     return {
-      bid: finite67(unit?.bid_price),
-      ask: finite67(unit?.ask_price),
+      bid: finite68(unit?.bid_price),
+      ask: finite68(unit?.ask_price),
       orderflowImbalance: upbitOrderbookImbalance(units)
     };
   },
@@ -97997,13 +98170,13 @@ var defaultProviders2 = {
       signal
     );
     for (const row5 of rows6) {
-      const symbol2 = text19(row5.market).replace(/^KRW-/, "");
+      const symbol2 = text20(row5.market).replace(/^KRW-/, "");
       const units = row5.orderbook_units ?? [];
       const unit = units[0];
       if (symbol2) {
         spreads.set(symbol2, {
-          bid: finite67(unit?.bid_price),
-          ask: finite67(unit?.ask_price),
+          bid: finite68(unit?.bid_price),
+          ask: finite68(unit?.ask_price),
           orderflowImbalance: upbitOrderbookImbalance(units)
         });
       }
@@ -98693,11 +98866,11 @@ var PRECISION_CACHE_TTL_MS = 5 * 6e4;
 function emptyPricePlan2() {
   return { entryZone: null, invalidation: null, stopLoss: null, targets: [], riskReward: null };
 }
-function finite68(value2) {
+function finite69(value2) {
   const parsed = Number(value2);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
-function text20(value2) {
+function text21(value2) {
   return typeof value2 === "string" ? value2.trim() : "";
 }
 function linkedSignal2(parent) {
@@ -98831,8 +99004,8 @@ function createCryptoPricePrecisionService(fetcher = fetch) {
           signal
         );
         for (const row5 of rows6) {
-          const market = text20(row5.market).toUpperCase();
-          const tick = finite68(row5.tick_size);
+          const market = text21(row5.market).toUpperCase();
+          const tick = finite69(row5.tick_size);
           if (market.startsWith("KRW-") && tick != null) cacheTick("spot", market.replace(/^KRW-/, ""), tick);
         }
       })();
@@ -98863,11 +99036,11 @@ function createCryptoPricePrecisionService(fetcher = fetch) {
           `${BITGET_BASE9}/api/v2/mix/market/contracts?productType=${BITGET_PRODUCT_TYPE6}`,
           signal
         );
-        if (text20(payload2.code) !== "00000" || !Array.isArray(payload2.data)) {
-          throw new Error(`BITGET_${text20(payload2.code) || "INVALID"}`);
+        if (text21(payload2.code) !== "00000" || !Array.isArray(payload2.data)) {
+          throw new Error(`BITGET_${text21(payload2.code) || "INVALID"}`);
         }
         for (const row5 of payload2.data) {
-          const symbol2 = text20(row5.symbol).toUpperCase();
+          const symbol2 = text21(row5.symbol).toUpperCase();
           if (!symbol2) continue;
           const tick = bitgetContractPriceTick(row5.pricePlace, row5.priceEndStep);
           if (tick != null) cacheTick("futures", symbol2, tick);
@@ -98951,11 +99124,11 @@ var ATR_STOP_MULTIPLIER = 2;
 var DAILY_LIMIT = 32;
 var FETCH_TIMEOUT_MS2 = 2500;
 var OVERLAY_CONCURRENCY = 3;
-function finite69(value2) {
+function finite70(value2) {
   const parsed = Number(value2);
   return Number.isFinite(parsed) ? parsed : null;
 }
-function text21(value2) {
+function text22(value2) {
   return typeof value2 === "string" ? value2.trim() : "";
 }
 function round13(value2, digits = 8) {
@@ -99115,27 +99288,27 @@ async function fetchDailyCandles(market, symbol2, signal) {
       signal
     );
     return normalizeDailyCandles(rows7.map((row5) => ({
-      time: finite69(row5.timestamp) ?? Date.parse(text21(row5.candle_date_time_utc)),
-      open: finite69(row5.opening_price) ?? Number.NaN,
-      high: finite69(row5.high_price) ?? Number.NaN,
-      low: finite69(row5.low_price) ?? Number.NaN,
-      close: finite69(row5.trade_price) ?? Number.NaN
+      time: finite70(row5.timestamp) ?? Date.parse(text22(row5.candle_date_time_utc)),
+      open: finite70(row5.opening_price) ?? Number.NaN,
+      high: finite70(row5.high_price) ?? Number.NaN,
+      low: finite70(row5.low_price) ?? Number.NaN,
+      close: finite70(row5.trade_price) ?? Number.NaN
     })));
   }
   const payload2 = await fetchJson10(
     `${BITGET_BASE10}/api/v2/mix/market/candles?symbol=${encodeURIComponent(symbol2)}&productType=${BITGET_PRODUCT_TYPE7}&granularity=1D&limit=${DAILY_LIMIT}`,
     signal
   );
-  if (text21(payload2.code) !== "00000" || !Array.isArray(payload2.data)) throw new Error("BITGET_DAILY_INVALID");
+  if (text22(payload2.code) !== "00000" || !Array.isArray(payload2.data)) throw new Error("BITGET_DAILY_INVALID");
   const rows6 = [];
   for (const raw of payload2.data) {
     if (!Array.isArray(raw)) continue;
     rows6.push({
-      time: finite69(raw[0]) ?? Number.NaN,
-      open: finite69(raw[1]) ?? Number.NaN,
-      high: finite69(raw[2]) ?? Number.NaN,
-      low: finite69(raw[3]) ?? Number.NaN,
-      close: finite69(raw[4]) ?? Number.NaN
+      time: finite70(raw[0]) ?? Number.NaN,
+      open: finite70(raw[1]) ?? Number.NaN,
+      high: finite70(raw[2]) ?? Number.NaN,
+      low: finite70(raw[3]) ?? Number.NaN,
+      close: finite70(raw[4]) ?? Number.NaN
     });
   }
   return normalizeDailyCandles(rows6);
@@ -99898,7 +100071,7 @@ var SIDES3 = /* @__PURE__ */ new Set(["LONG", "SHORT", "BUY", "SELL"]);
 function record20(value2) {
   return value2 && typeof value2 === "object" && !Array.isArray(value2) ? value2 : null;
 }
-function count2(value2) {
+function count3(value2) {
   return typeof value2 === "number" && Number.isInteger(value2) && value2 >= 0 ? value2 : null;
 }
 function safeIdentity(value2) {
@@ -100005,10 +100178,10 @@ function buildResearchPromotionBridge(overview, currentSha, generatedAt = (/* @_
   const candidate = safeIdentity(candidatePerformance.promotionIdentity);
   if (!candidate) return base("INVALID", ["RESEARCH_CANDIDATE_PROMOTION_IDENTITY_INVALID"], generatedAt);
   const evidence3 = {
-    trainN: count2(candidatePerformance.TRAIN_N),
-    validationN: count2(candidatePerformance.VALIDATION_N),
-    oosN: count2(candidatePerformance.OOS_N),
-    settlementN: count2(candidatePerformance.Settlement_N),
+    trainN: count3(candidatePerformance.TRAIN_N),
+    validationN: count3(candidatePerformance.VALIDATION_N),
+    oosN: count3(candidatePerformance.OOS_N),
+    settlementN: count3(candidatePerformance.Settlement_N),
     fullCostReady: false,
     validationComplete: false,
     oosComplete: false,
@@ -102318,10 +102491,10 @@ var SAFE_ID2 = /^[A-Za-z0-9._:-]{1,200}$/u;
 function record21(value2) {
   return value2 && typeof value2 === "object" && !Array.isArray(value2) ? value2 : null;
 }
-function text22(value2) {
+function text23(value2) {
   return typeof value2 === "string" && value2.trim() ? value2.trim() : null;
 }
-function count3(value2) {
+function count4(value2) {
   return typeof value2 === "number" && Number.isInteger(value2) && value2 >= 0 ? value2 : null;
 }
 function stringArray4(value2) {
@@ -102385,24 +102558,24 @@ function validateArtifact(value2) {
   if (!root || root.schemaVersion !== 1 || root.phase !== "PRE_HOLDOUT_PROFITABILITY_GATE" || !sample || !costs || !statistical || !policy || !identity5 || !holdout || !safety8) {
     return { valid: false, evidence: evidence3, blockers: ["PRE_HOLDOUT_ARTIFACT_SHAPE_INVALID"] };
   }
-  const researchCodeSha = text22(root.researchCodeSha);
-  const strategyId = text22(identity5.strategyId);
-  const parameterHash = text22(identity5.parameterHash);
-  const statStatus = text22(statistical.status);
-  const statDecisionStatus = text22(statisticalDecision?.status);
-  const gateStatus = text22(policy.status);
+  const researchCodeSha = text23(root.researchCodeSha);
+  const strategyId = text23(identity5.strategyId);
+  const parameterHash = text23(identity5.parameterHash);
+  const statStatus = text23(statistical.status);
+  const statDecisionStatus = text23(statisticalDecision?.status);
+  const gateStatus = text23(policy.status);
   evidence3.researchCodeSha = researchCodeSha;
   evidence3.strategyId = strategyId;
   evidence3.parameterHash = parameterHash;
   evidence3.statisticalEvidenceStatus = statStatus;
   evidence3.statisticalDecisionStatus = statDecisionStatus;
   evidence3.preHoldoutGateStatus = gateStatus;
-  evidence3.oosN = count3(sample.ourOosN);
-  evidence3.walkForwardN = count3(sample.ourWalkForwardN);
-  evidence3.finalHoldoutN = count3(sample.ourHoldoutN);
-  evidence3.shadowN = count3(sample.ourShadowN);
-  evidence3.paperN = count3(sample.ourPaperN);
-  evidence3.settledN = count3(sample.ourSettledN);
+  evidence3.oosN = count4(sample.ourOosN);
+  evidence3.walkForwardN = count4(sample.ourWalkForwardN);
+  evidence3.finalHoldoutN = count4(sample.ourHoldoutN);
+  evidence3.shadowN = count4(sample.ourShadowN);
+  evidence3.paperN = count4(sample.ourPaperN);
+  evidence3.settledN = count4(sample.ourSettledN);
   evidence3.allInCostComplete = costs.allInCostComplete === true;
   evidence3.admissionGrade = costs.admissionGrade === true;
   evidence3.frozenResearchCandidate = root.frozenResearchCandidate === true;
@@ -102415,7 +102588,7 @@ function validateArtifact(value2) {
   if (safety8.profitabilityProven !== false || safety8.liveTrading !== false || safety8.autoTrading !== false || safety8.realOrderEnabled !== false || safety8.privateTradingApiAllowed !== false || safety8.scannerEligibility !== false || safety8.shadowActivation !== false || safety8.paperActivation !== false || safety8.executionAuthority !== "NONE" || safety8.actualOrders !== 0 || safety8.actualCancels !== 0 || safety8.actualAmends !== 0 || safety8.actualTransfers !== 0 || safety8.actualWithdrawals !== 0) {
     blockers.push("PRE_HOLDOUT_SAFETY_INVALID");
   }
-  const parsedHoldoutN = count3(holdout.numericHoldoutValuesParsed);
+  const parsedHoldoutN = count4(holdout.numericHoldoutValuesParsed);
   if (holdout.holdoutUsedForSelection !== false || holdout.holdoutUsedForTuning !== false || holdout.holdoutUsedForCalibration !== false || parsedHoldoutN === null || evidence3.finalHoldoutNotOpened && (parsedHoldoutN !== 0 || evidence3.finalHoldoutN !== 0) || !evidence3.finalHoldoutNotOpened && (evidence3.finalHoldoutN == null || evidence3.finalHoldoutN <= 0 || parsedHoldoutN !== evidence3.finalHoldoutN)) {
     blockers.push("FINAL_HOLDOUT_FIREWALL_INVALID");
   }
@@ -102576,8 +102749,8 @@ var unifiedSearchRateLimit = (req2, res, next) => {
 };
 
 // src/services/unified-asset-search.service.ts
-import { mkdir as mkdir17, readFile as readFile28, writeFile as writeFile10 } from "node:fs/promises";
-import path30 from "node:path";
+import { mkdir as mkdir17, readFile as readFile29, writeFile as writeFile10 } from "node:fs/promises";
+import path31 from "node:path";
 
 // src/data/search-aliases.ts
 var SEARCH_ALIAS_DEFINITIONS = [
@@ -102837,11 +103010,11 @@ var refreshPromise = null;
 var refreshTimer = null;
 function apiRootDirectory() {
   const cwd = process.cwd();
-  return path30.basename(cwd) === "api-server" ? cwd : path30.join(cwd, "api-server");
+  return path31.basename(cwd) === "api-server" ? cwd : path31.join(cwd, "api-server");
 }
 function cacheFilePath2() {
   const configured = String(process.env.UNIFIED_SEARCH_INDEX_CACHE_FILE ?? "").trim();
-  return configured ? path30.resolve(configured) : path30.join(apiRootDirectory(), "data", "unified-asset-search-index.json");
+  return configured ? path31.resolve(configured) : path31.join(apiRootDirectory(), "data", "unified-asset-search-index.json");
 }
 function nowIso() {
   return (/* @__PURE__ */ new Date()).toISOString();
@@ -103032,7 +103205,7 @@ async function loadDiskSnapshot() {
   if (diskLoadAttempted) return;
   diskLoadAttempted = true;
   try {
-    const parsed = JSON.parse(await readFile28(cacheFilePath2(), "utf8"));
+    const parsed = JSON.parse(await readFile29(cacheFilePath2(), "utf8"));
     if (parsed.version === INDEX_VERSION && Array.isArray(parsed.documents) && parsed.documents.length > 0) {
       snapshot2 = parsed;
     }
@@ -103042,7 +103215,7 @@ async function loadDiskSnapshot() {
 async function persistSnapshot(next) {
   try {
     const target = cacheFilePath2();
-    await mkdir17(path30.dirname(target), { recursive: true });
+    await mkdir17(path31.dirname(target), { recursive: true });
     await writeFile10(target, JSON.stringify(next), "utf8");
   } catch (error) {
     console.warn("[unified-search] index cache write failed:", error instanceof Error ? error.message : "unknown");
@@ -103118,7 +103291,7 @@ function hiddenMarketMatches(documents, query, asset2, market) {
     if (item.document.market === market) continue;
     counts.set(item.document.market, (counts.get(item.document.market) ?? 0) + 1);
   }
-  return [...counts.entries()].map(([matchedMarket, count4]) => ({ market: matchedMarket, count: count4 }));
+  return [...counts.entries()].map(([matchedMarket, count5]) => ({ market: matchedMarket, count: count5 }));
 }
 async function searchUnifiedAssets(input) {
   const current = await ensureSnapshot();
@@ -105013,8 +105186,8 @@ function telegramStartPayload(body) {
   const message = record22(update?.message);
   const chat = record22(message?.chat);
   const from = record22(message?.from);
-  const text24 = typeof message?.text === "string" ? message.text.trim() : "";
-  const match = /^\/start\s+([A-Za-z0-9_-]{20,200})$/.exec(text24);
+  const text25 = typeof message?.text === "string" ? message.text.trim() : "";
+  const match = /^\/start\s+([A-Za-z0-9_-]{20,200})$/.exec(text25);
   const chatType = typeof chat?.type === "string" ? chat.type : "";
   const chatId = chat?.id == null ? "" : String(chat.id);
   const telegramUserId = from?.id == null ? "" : String(from.id);
@@ -106164,7 +106337,7 @@ function startCryptoLiveArmRenewer() {
 
 // src/services/telegram-intelligence-worker.service.ts
 init_logger();
-import path31 from "node:path";
+import path32 from "node:path";
 import { constants as fileConstants } from "node:fs";
 import { lstat as lstat9, mkdir as mkdir18, open as open13, rename as rename10 } from "node:fs/promises";
 
@@ -106585,9 +106758,9 @@ function validTelegramV3CurrentSource(value2, nowMs = Date.now()) {
     const end = lane.cursorBefore + proof2.requested;
     if (end > lane.totalUniverse || lane.cursorAfter !== (end === lane.totalUniverse ? 0 : end))
       return false;
-    const count4 = (candidateCountByLane.get(lane.laneId) ?? 0) + 1;
-    if (count4 > lane.retainedFromBatch) return false;
-    candidateCountByLane.set(lane.laneId, count4);
+    const count5 = (candidateCountByLane.get(lane.laneId) ?? 0) + 1;
+    if (count5 > lane.retainedFromBatch) return false;
+    candidateCountByLane.set(lane.laneId, count5);
   }
   return true;
 }
@@ -107024,8 +107197,8 @@ var WORDING_PATTERNS = [
   { code: "UNVERIFIED_RETURN_FIGURE", pattern: /(예상|목표)\s*수익(률)?\s*[:：=]?\s*\d/u, researchOnly: false },
   { code: "CERTAINTY_CLAIM", pattern: /(급등|폭등|상승|하락)\s*(확실|확정)|무조건\s*(오릅니다|상승|하락)/u, researchOnly: false }
 ];
-function auditAlertWording(text24, options = {}) {
-  const source = typeof text24 === "string" ? text24 : "";
+function auditAlertWording(text25, options = {}) {
+  const source = typeof text25 === "string" ? text25 : "";
   const researchOnly = options.researchOnly !== false;
   const violations = [];
   for (const rule of WORDING_PATTERNS) {
@@ -107201,7 +107374,7 @@ var FileTelegramIntelligenceStateStore = class {
 `;
       if (Buffer.byteLength(serialized, "utf8") > MAX_LEDGER_BYTES)
         throw new Error("TELEGRAM_INTELLIGENCE_LEDGER_INVALID");
-      await mkdir18(path31.dirname(this.statePath), { recursive: true });
+      await mkdir18(path32.dirname(this.statePath), { recursive: true });
       const temporary = `${this.statePath}.${process.pid}.tmp`;
       const fd = await open13(
         temporary,
@@ -107215,7 +107388,7 @@ var FileTelegramIntelligenceStateStore = class {
         await fd.close();
       }
       await rename10(temporary, this.statePath);
-      const directory2 = await open13(path31.dirname(this.statePath), fileConstants.O_RDONLY);
+      const directory2 = await open13(path32.dirname(this.statePath), fileConstants.O_RDONLY);
       try {
         await directory2.sync();
       } finally {
@@ -107250,8 +107423,8 @@ function reportLabel2(kind) {
 function safeTelegramBriefFailureCode(error) {
   return error instanceof Error && error.name === "AbortError" ? "TELEGRAM_BRIEF_TIMEOUT" : "TELEGRAM_BRIEF_SOURCE_UNAVAILABLE";
 }
-function intelligenceAlertWordingViolations(text24) {
-  return auditAlertWording(text24, { researchOnly: true }).violations;
+function intelligenceAlertWordingViolations(text25) {
+  return auditAlertWording(text25, { researchOnly: true }).violations;
 }
 function reportDetails(kind, localDate) {
   return [
@@ -107465,7 +107638,7 @@ function startTelegramIntelligenceWorker() {
     });
     return disabled("ROOMS_MISSING");
   }
-  const statePath = process.env.TELEGRAM_INTELLIGENCE_STATE_PATH?.trim() || path31.resolve(process.cwd(), ".runtime/telegram-intelligence-delivery-state.json");
+  const statePath = process.env.TELEGRAM_INTELLIGENCE_STATE_PATH?.trim() || path32.resolve(process.cwd(), ".runtime/telegram-intelligence-delivery-state.json");
   const observeStage = (stage2) => {
     putTelegramIntelligenceHealth({
       activeStage: stage2,
@@ -107580,16 +107753,16 @@ function startTelegramIntelligenceWorker() {
 
 // src/services/signal-intelligence-telegram-subscriber.service.ts
 init_logger();
-import path33 from "node:path";
+import path34 from "node:path";
 import { constants as fileConstants3 } from "node:fs";
 import { lstat as lstat10, open as open15, mkdir as mkdir20, rename as rename12 } from "node:fs/promises";
 init_telegram_notification_service();
 
 // src/services/telegram-v3-signal-followup.service.ts
 init_logger();
-import path32 from "node:path";
+import path33 from "node:path";
 import { constants as fileConstants2 } from "node:fs";
-import { mkdir as mkdir19, open as open14, readFile as readFile29, rename as rename11 } from "node:fs/promises";
+import { mkdir as mkdir19, open as open14, readFile as readFile30, rename as rename11 } from "node:fs/promises";
 init_telegram_notification_service();
 var DEFAULT_INTERVAL_MS3 = 6e4;
 var MAX_ENTRIES = 500;
@@ -107657,7 +107830,7 @@ var TelegramV3FollowupStore = class {
     if (this.entries) return this.entries;
     let raw;
     try {
-      raw = await readFile29(this.file, "utf8");
+      raw = await readFile30(this.file, "utf8");
     } catch (error) {
       if (error?.code === "ENOENT") {
         this.entries = /* @__PURE__ */ new Map();
@@ -107677,7 +107850,7 @@ var TelegramV3FollowupStore = class {
   }
   async write(entries) {
     try {
-      await mkdir19(path32.dirname(this.file), { recursive: true });
+      await mkdir19(path33.dirname(this.file), { recursive: true });
       const temp = `${this.file}.${process.pid}.tmp`;
       const fd = await open14(temp, fileConstants2.O_WRONLY | fileConstants2.O_CREAT | fileConstants2.O_TRUNC | fileConstants2.O_NOFOLLOW, 384);
       try {
@@ -107696,7 +107869,7 @@ var TelegramV3FollowupStore = class {
 var defaultStore = null;
 function telegramV3FollowupStore() {
   defaultStore ??= new TelegramV3FollowupStore(
-    process.env.TELEGRAM_V3_FOLLOWUP_STATE_PATH?.trim() || path32.resolve(process.cwd(), ".runtime/telegram-v3-signal-followup.json")
+    process.env.TELEGRAM_V3_FOLLOWUP_STATE_PATH?.trim() || path33.resolve(process.cwd(), ".runtime/telegram-v3-signal-followup.json")
   );
   return defaultStore;
 }
@@ -107953,15 +108126,15 @@ var LEGACY_ASSET_TYPES = {
 };
 var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 function linkedLegacyTelegramWatchlistOwner(row5, market, symbol2) {
-  const userId = text23(row5.member_id, 64).toLowerCase();
-  if (!UUID.test(userId) || text23(row5.ticker, 64).toUpperCase() !== symbol2) return null;
-  const storedMarket = text23(row5.market, 32).toUpperCase();
+  const userId = text24(row5.member_id, 64).toLowerCase();
+  if (!UUID.test(userId) || text24(row5.ticker, 64).toUpperCase() !== symbol2) return null;
+  const storedMarket = text24(row5.market, 32).toUpperCase();
   if (!LEGACY_MARKETS[market]?.includes(storedMarket)) return null;
-  const assetType2 = text23(row5.asset_type, 32).toUpperCase().replace(/[^A-Z0-9]/gu, "");
+  const assetType2 = text24(row5.asset_type, 32).toUpperCase().replace(/[^A-Z0-9]/gu, "");
   if (assetType2 && !LEGACY_ASSET_TYPES[market]?.includes(assetType2)) return null;
   return userId;
 }
-function text23(value2, maxLength) {
+function text24(value2, maxLength) {
   return String(value2 ?? "").normalize("NFKC").trim().slice(0, maxLength);
 }
 function memberEligibleForPersonalTelegram(profile) {
@@ -107969,7 +108142,7 @@ function memberEligibleForPersonalTelegram(profile) {
 }
 async function findMemberWatchlistSubscribers(market, symbolValue) {
   if (!hasSupabaseServerKey()) throw new Error("MEMBER_WATCHLIST_SERVER_KEY_REQUIRED");
-  const symbol2 = text23(symbolValue, 64).toUpperCase();
+  const symbol2 = text24(symbolValue, 64).toUpperCase();
   if (!symbol2) return [];
   const client3 = getSupabase();
   const userIds = /* @__PURE__ */ new Set();
@@ -107981,7 +108154,7 @@ async function findMemberWatchlistSubscribers(market, symbolValue) {
     if (error) throw new Error("MEMBER_WATCHLIST_STORAGE_UNAVAILABLE");
     const rows6 = Array.isArray(data2) ? data2 : [];
     for (const row5 of rows6) {
-      const userId = text23(row5.user_id, 64);
+      const userId = text24(row5.user_id, 64);
       if (userId) userIds.add(userId);
     }
     if (rows6.length < MATCH_PAGE_SIZE) {
@@ -108019,7 +108192,7 @@ async function findMemberWatchlistSubscribers(market, symbolValue) {
     if (profileError) throw new Error("MEMBER_WATCHLIST_STORAGE_UNAVAILABLE");
     for (const row5 of Array.isArray(profiles) ? profiles : []) {
       const profile = row5;
-      const userId = text23(profile.id, 64);
+      const userId = text24(profile.id, 64);
       if (userId && memberEligibleForPersonalTelegram(profile)) eligible.add(userId);
     }
   }
@@ -108529,7 +108702,7 @@ var SignalIntelligenceTelegramDeliveryState = class {
       throw new Error(LEDGER_ERROR);
     }
     try {
-      await mkdir20(path33.dirname(this.file), { recursive: true });
+      await mkdir20(path34.dirname(this.file), { recursive: true });
       const temp = `${this.file}.${process.pid}.tmp`;
       const fd = await open15(
         temp,
@@ -108551,7 +108724,7 @@ var SignalIntelligenceTelegramDeliveryState = class {
         await fd.close();
       }
       await rename12(temp, this.file);
-      const dir = await open15(path33.dirname(this.file), fileConstants3.O_RDONLY);
+      const dir = await open15(path34.dirname(this.file), fileConstants3.O_RDONLY);
       try {
         await dir.sync();
       } finally {
@@ -108776,7 +108949,7 @@ function startSignalIntelligenceTelegramSubscriber() {
     });
     return null;
   }
-  const statePath = process.env.SIGNAL_INTELLIGENCE_TELEGRAM_STATE_PATH?.trim() || path33.resolve(process.cwd(), ".runtime/signal-intelligence-telegram-state.json");
+  const statePath = process.env.SIGNAL_INTELLIGENCE_TELEGRAM_STATE_PATH?.trim() || path34.resolve(process.cwd(), ".runtime/signal-intelligence-telegram-state.json");
   const subscriber = new SignalIntelligenceTelegramSubscriber(new SignalIntelligenceTelegramDeliveryState(statePath));
   const followup = startTelegramV3SignalFollowup();
   subscriberRuntimeHealth = Object.freeze({ state: "RUNNING", inFlight: 0, lastSourceStatus: null });
@@ -108840,7 +109013,7 @@ function startSignalIntelligenceTelegramSubscriber() {
 }
 
 // src/services/signal-intelligence-ai-watch.service.ts
-import path34 from "node:path";
+import path35 from "node:path";
 
 // src/services/telegram-ai-watch-delivery.service.ts
 import { createHash as createHash79 } from "node:crypto";
@@ -108947,7 +109120,7 @@ function watchPrompt(event2) {
 }
 var SignalIntelligenceAiWatch = class {
   constructor(fetchImpl = fetch, ai = answerAiChat, deliver = sendTelegramAlert, store2 = new FileTelegramIntelligenceStateStore(
-    process.env.SIGNAL_INTELLIGENCE_AI_WATCH_STATE_PATH?.trim() || path34.resolve(process.cwd(), ".runtime/signal-ai-watch-delivery-state.json")
+    process.env.SIGNAL_INTELLIGENCE_AI_WATCH_STATE_PATH?.trim() || path35.resolve(process.cwd(), ".runtime/signal-ai-watch-delivery-state.json")
   )) {
     this.fetchImpl = fetchImpl;
     this.ai = ai;
@@ -109161,7 +109334,7 @@ import {
   readSync as readSync2,
   statSync as statSync3
 } from "node:fs";
-import path35 from "node:path";
+import path36 from "node:path";
 var FRONTEND_REVALIDATE_CACHE_CONTROL = "no-cache, no-store, must-revalidate";
 var FRONTEND_IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable";
 var FRONTEND_DEFAULT_CACHE_CONTROL = "public, max-age=3600";
@@ -109178,12 +109351,12 @@ var WARMABLE_ASSET_EXTENSIONS = /* @__PURE__ */ new Set([".js", ".css"]);
 var CRITICAL_WARMUP_CHUNK = /(ai-chart|backtests|paper-trading)/i;
 function productionFrontendDistCandidates(cwd = process.cwd()) {
   return [
-    path35.resolve(cwd, "../stock-analyzer/dist/public"),
-    path35.resolve(cwd, "../stock-analyzer/dist"),
-    path35.resolve(cwd, "artifacts/stock-analyzer/dist/public"),
-    path35.resolve(cwd, "artifacts/stock-analyzer/dist"),
-    path35.resolve(cwd, "stock-analyzer/dist/public"),
-    path35.resolve(cwd, "stock-analyzer/dist")
+    path36.resolve(cwd, "../stock-analyzer/dist/public"),
+    path36.resolve(cwd, "../stock-analyzer/dist"),
+    path36.resolve(cwd, "artifacts/stock-analyzer/dist/public"),
+    path36.resolve(cwd, "artifacts/stock-analyzer/dist"),
+    path36.resolve(cwd, "stock-analyzer/dist/public"),
+    path36.resolve(cwd, "stock-analyzer/dist")
   ];
 }
 function listWarmableAssets(root) {
@@ -109191,12 +109364,12 @@ function listWarmableAssets(root) {
   if (!existsSync5(root)) return files;
   const visit = (directory2) => {
     for (const entry of readdirSync(directory2, { withFileTypes: true })) {
-      const absolute2 = path35.join(directory2, entry.name);
+      const absolute2 = path36.join(directory2, entry.name);
       if (entry.isDirectory()) {
         visit(absolute2);
         continue;
       }
-      if (entry.isFile() && WARMABLE_ASSET_EXTENSIONS.has(path35.extname(entry.name).toLowerCase())) {
+      if (entry.isFile() && WARMABLE_ASSET_EXTENSIONS.has(path36.extname(entry.name).toLowerCase())) {
         files.push(absolute2);
       }
     }
@@ -109207,13 +109380,13 @@ function listWarmableAssets(root) {
 function planFrontendStaticWarmup(frontendDist2, options = {}) {
   const maxFiles = Math.max(1, Math.floor(options.maxFiles ?? FRONTEND_WARMUP_MAX_FILES));
   const maxBytes = Math.max(1, Math.floor(options.maxBytes ?? FRONTEND_WARMUP_MAX_BYTES));
-  const indexPath = path35.join(frontendDist2, "index.html");
+  const indexPath = path36.join(frontendDist2, "index.html");
   const candidates = [
     ...existsSync5(indexPath) ? [indexPath] : [],
-    ...listWarmableAssets(path35.join(frontendDist2, "assets"))
+    ...listWarmableAssets(path36.join(frontendDist2, "assets"))
   ].sort((left, right) => {
-    const leftPriority = left === indexPath ? 0 : CRITICAL_WARMUP_CHUNK.test(path35.basename(left)) ? 1 : 2;
-    const rightPriority = right === indexPath ? 0 : CRITICAL_WARMUP_CHUNK.test(path35.basename(right)) ? 1 : 2;
+    const leftPriority = left === indexPath ? 0 : CRITICAL_WARMUP_CHUNK.test(path36.basename(left)) ? 1 : 2;
+    const rightPriority = right === indexPath ? 0 : CRITICAL_WARMUP_CHUNK.test(path36.basename(right)) ? 1 : 2;
     return leftPriority - rightPriority || left.localeCompare(right);
   });
   const files = [];
@@ -109238,7 +109411,7 @@ function planFrontendStaticWarmup(frontendDist2, options = {}) {
     }
     files.push(filePath);
     plannedBytes += size;
-    if (CRITICAL_WARMUP_CHUNK.test(path35.basename(filePath))) criticalFiles += 1;
+    if (CRITICAL_WARMUP_CHUNK.test(path36.basename(filePath))) criticalFiles += 1;
   }
   if (files.length < candidates.length) truncated = true;
   return { files, plannedBytes, criticalFiles, truncated };
@@ -109275,7 +109448,7 @@ function warmFrontendStaticFiles(frontendDist2, options = {}) {
 }
 function resolveProductionFrontendDist(cwd = process.cwd()) {
   return productionFrontendDistCandidates(cwd).find(
-    (candidate) => existsSync5(path35.join(candidate, "index.html"))
+    (candidate) => existsSync5(path36.join(candidate, "index.html"))
   );
 }
 function scheduleProductionFrontendWarmup() {
@@ -109300,8 +109473,8 @@ function scheduleProductionFrontendWarmup() {
 }
 scheduleProductionFrontendWarmup();
 function frontendStaticCacheControl(frontendDist2, filePath) {
-  const relative6 = path35.relative(frontendDist2, filePath).split(path35.sep).join("/");
-  if (relative6.startsWith("../") || relative6 === ".." || path35.isAbsolute(relative6)) {
+  const relative6 = path36.relative(frontendDist2, filePath).split(path36.sep).join("/");
+  if (relative6.startsWith("../") || relative6 === ".." || path36.isAbsolute(relative6)) {
     return FRONTEND_REVALIDATE_CACHE_CONTROL;
   }
   if (MUST_REVALIDATE_FILES.has(relative6)) {
@@ -109318,12 +109491,12 @@ function setFrontendStaticCacheHeaders(response, frontendDist2, filePath) {
 
 // src/services/public-forward-partial-fill-calibration-production-reader.service.ts
 import { createHash as createHash83 } from "node:crypto";
-import { lstat as lstat11, readFile as readFile31, realpath as realpath8, stat as stat3 } from "node:fs/promises";
+import { lstat as lstat11, readFile as readFile32, realpath as realpath8, stat as stat4 } from "node:fs/promises";
 import { isAbsolute as isAbsolute16, relative as relative2, resolve as resolve17 } from "node:path";
 
 // src/services/public-forward-partial-fill-calibration-dataset-store.service.ts
 import { createHash as createHash81 } from "node:crypto";
-import { mkdir as mkdir21, open as open16, readFile as readFile30, rename as rename13, rm as rm4, stat as stat2, writeFile as writeFile11 } from "node:fs/promises";
+import { mkdir as mkdir21, open as open16, readFile as readFile31, rename as rename13, rm as rm4, stat as stat3, writeFile as writeFile11 } from "node:fs/promises";
 import { isAbsolute as isAbsolute15, relative, resolve as resolve16 } from "node:path";
 
 // src/services/public-forward-partial-fill-calibration-collector.service.ts
@@ -109967,7 +110140,7 @@ async function readPublicForwardPartialFillCalibrationDatasetReadOnly(input) {
   const validated = validateReaderInput(input);
   let rootStat;
   try {
-    rootStat = await stat3(validated.lexicalStateRoot);
+    rootStat = await stat4(validated.lexicalStateRoot);
   } catch (error) {
     if (error.code === "ENOENT") throw new Error("BLOCKED_READER:STATE_ROOT_MISSING");
     throw error;
@@ -109995,7 +110168,7 @@ async function readPublicForwardPartialFillCalibrationDatasetReadOnly(input) {
   }
   let datasetBytes;
   try {
-    datasetBytes = await readFile31(canonicalDatasetPath);
+    datasetBytes = await readFile32(canonicalDatasetPath);
   } catch (error) {
     if (error.code === "ENOENT") throw new Error("BLOCKED_READER:DATASET_MISSING");
     throw error;
@@ -110104,12 +110277,12 @@ async function readAndConnectPublicForwardPartialFillCalibrationSplitAudit(input
 
 // src/services/public-forward-partial-fill-calibration-runtime-binding-resolver.service.ts
 import { createHash as createHash86 } from "node:crypto";
-import { lstat as lstat14, readFile as readFile34, realpath as realpath11, stat as stat4 } from "node:fs/promises";
+import { lstat as lstat14, readFile as readFile35, realpath as realpath11, stat as stat5 } from "node:fs/promises";
 import { isAbsolute as isAbsolute19, relative as relative5, resolve as resolve20 } from "node:path";
 
 // src/services/public-forward-partial-fill-calibration-dataset-pointer.service.ts
 import { createHash as createHash84, randomUUID as randomUUID23 } from "node:crypto";
-import { link as link2, lstat as lstat12, mkdir as mkdir22, readFile as readFile32, realpath as realpath9, rm as rm5, writeFile as writeFile12 } from "node:fs/promises";
+import { link as link2, lstat as lstat12, mkdir as mkdir22, readFile as readFile33, realpath as realpath9, rm as rm5, writeFile as writeFile12 } from "node:fs/promises";
 import { isAbsolute as isAbsolute17, relative as relative3, resolve as resolve18 } from "node:path";
 var PUBLIC_FORWARD_PARTIAL_FILL_CALIBRATION_DATASET_POINTER_VERSION = "public-forward-partial-fill-calibration-dataset-pointer-v1";
 var PUBLIC_FORWARD_PARTIAL_FILL_CALIBRATION_DATASET_POINTER_SAFETY = Object.freeze({
@@ -110243,7 +110416,7 @@ function verifyPublicForwardPartialFillCalibrationDatasetPointer(pointer, expect
 
 // src/services/public-forward-partial-fill-calibration-release-binding.service.ts
 import { createHash as createHash85, randomUUID as randomUUID24 } from "node:crypto";
-import { link as link3, lstat as lstat13, mkdir as mkdir23, readFile as readFile33, realpath as realpath10, rm as rm6, writeFile as writeFile13 } from "node:fs/promises";
+import { link as link3, lstat as lstat13, mkdir as mkdir23, readFile as readFile34, realpath as realpath10, rm as rm6, writeFile as writeFile13 } from "node:fs/promises";
 import { dirname as dirname9, isAbsolute as isAbsolute18, relative as relative4, resolve as resolve19 } from "node:path";
 var PUBLIC_FORWARD_PARTIAL_FILL_CALIBRATION_RELEASE_BINDING_VERSION = "public-forward-partial-fill-calibration-release-binding-v1";
 var PUBLIC_FORWARD_PARTIAL_FILL_CALIBRATION_RELEASE_BINDING_SAFETY = Object.freeze({
@@ -110428,7 +110601,7 @@ async function canonicalStateRoot(stateRoot2) {
   }
   if (meta.isSymbolicLink() || !meta.isDirectory()) throw new Error("STATE_ROOT_NOT_AVAILABLE");
   const canonical11 = await realpath11(lexical);
-  const canonicalMeta = await stat4(canonical11);
+  const canonicalMeta = await stat5(canonical11);
   if (!canonicalMeta.isDirectory()) throw new Error("STATE_ROOT_NOT_AVAILABLE");
   return canonical11;
 }
@@ -110444,7 +110617,7 @@ async function readRegularFileInside(root, locator, missingCode, locatorCode) {
   if (meta.isSymbolicLink() || !meta.isFile()) throw new Error(locatorCode);
   const canonicalPath = await realpath11(lexicalPath);
   if (!pathInside(root, canonicalPath)) throw new Error(locatorCode);
-  return Object.freeze({ path: canonicalPath, bytes: await readFile34(canonicalPath) });
+  return Object.freeze({ path: canonicalPath, bytes: await readFile35(canonicalPath) });
 }
 function parseJson(bytes2, errorCode5) {
   try {
@@ -110708,7 +110881,7 @@ if (getDefaultAutoSelectFamilyAttemptTimeout() < 2500) {
   setDefaultAutoSelectFamilyAttemptTimeout(2500);
 }
 var __filename = fileURLToPath(import.meta.url);
-var __dirname = path36.dirname(__filename);
+var __dirname = path37.dirname(__filename);
 var app = express();
 var port = Number(
   process.env.PORT ?? process.env.API_PORT ?? 8080
@@ -110716,8 +110889,8 @@ var port = Number(
 var backgroundWorkersEnabled = areBackgroundWorkersEnabled();
 var embeddedTelegramOwner = embeddedTelegramWorkersAllowed(process.env);
 var bindHost = resolveApiBindHost();
-var deployMarkerPath = process.env.DEPLOY_MARKER_PATH?.trim() || path36.resolve(__dirname, "../../.deploy/current-sha");
-var LEARNING_STATUS_PATH = process.env.SIGNAL_LEARNING_STATUS_PATH?.trim() || path36.resolve(process.cwd(), "data", "ml", "signal-shadow", "pipeline-status.json");
+var deployMarkerPath = process.env.DEPLOY_MARKER_PATH?.trim() || path37.resolve(__dirname, "../../.deploy/current-sha");
+var LEARNING_STATUS_PATH = process.env.SIGNAL_LEARNING_STATUS_PATH?.trim() || path37.resolve(process.cwd(), "data", "ml", "signal-shadow", "pipeline-status.json");
 var LEARNING_ACTION_MAX_AGE_MS = {
   collect: 90 * 6e4,
   resolve: 45 * 6e4,
@@ -110725,7 +110898,7 @@ var LEARNING_ACTION_MAX_AGE_MS = {
 };
 async function readLearningPipeline() {
   try {
-    const raw = await readFile35(LEARNING_STATUS_PATH, "utf8");
+    const raw = await readFile36(LEARNING_STATUS_PATH, "utf8");
     const status2 = JSON.parse(raw);
     const actions = status2.actions ?? {};
     const stale = [];
@@ -110835,50 +111008,50 @@ app.get("/api/health", async (req2, res) => {
 app.use("/api/paper-journal", rejectPaperJournalQueryIdentity);
 app.use("/api", routes_default);
 var frontendDistCandidates = [
-  path36.resolve(
+  path37.resolve(
     __dirname,
     "../../stock-analyzer/dist/public"
   ),
-  path36.resolve(
+  path37.resolve(
     __dirname,
     "../../stock-analyzer/dist"
   ),
-  path36.resolve(
+  path37.resolve(
     __dirname,
     "../../../stock-analyzer/dist/public"
   ),
-  path36.resolve(
+  path37.resolve(
     __dirname,
     "../../../stock-analyzer/dist"
   ),
-  path36.resolve(
+  path37.resolve(
     process.cwd(),
     "../stock-analyzer/dist/public"
   ),
-  path36.resolve(
+  path37.resolve(
     process.cwd(),
     "../stock-analyzer/dist"
   ),
-  path36.resolve(
+  path37.resolve(
     process.cwd(),
     "artifacts/stock-analyzer/dist/public"
   ),
-  path36.resolve(
+  path37.resolve(
     process.cwd(),
     "artifacts/stock-analyzer/dist"
   ),
-  path36.resolve(
+  path37.resolve(
     process.cwd(),
     "stock-analyzer/dist/public"
   ),
-  path36.resolve(
+  path37.resolve(
     process.cwd(),
     "stock-analyzer/dist"
   )
 ];
 var frontendDist = frontendDistCandidates.find(
   (candidate) => fs4.existsSync(
-    path36.join(
+    path37.join(
       candidate,
       "index.html"
     )
@@ -110930,7 +111103,7 @@ app.use((req2, res) => {
   if (frontendDist) {
     res.setHeader("Cache-Control", FRONTEND_REVALIDATE_CACHE_CONTROL);
     res.sendFile(
-      path36.join(
+      path37.join(
         frontendDist,
         "index.html"
       )

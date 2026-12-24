@@ -5,6 +5,7 @@ import { sanitizeResearchCenterOverview } from '../services/research-center-read
 import { readMlRecords, latestRecord, type MlModelRecord } from '../research/ml-registry';
 import { getAllLanePicks, getLanePicks, type PickLane } from '../services/market-picks.service';
 import { readForwardObserverDesk } from '../services/forward-observer-desk.service';
+import { readAiResearchDesk } from '../services/ai-research-desk.service';
 
 const URL = 'http://127.0.0.1:18090/api/research/overview';
 export const createResearchOverviewHandler = (read: typeof fetch = fetch): RequestHandler => async (_req, res) => {
@@ -284,7 +285,38 @@ export function createForwardObserverDeskHandler(stateDir?: string): RequestHand
   };
 }
 
+/**
+ * AI 데스크: AI 연구소가 남긴 기록(무료 AI 게이트·유튜브 조사·ML 레지스트리·연구 코디네이터)만 읽는다.
+ * 읽을 수 있는 기록이 하나도 없으면 0건 성공처럼 보이지 않게 503으로 알린다.
+ */
+export function createAiResearchDeskHandler(input: { stateRoot?: string; mlRegistryPath?: string } = {}): RequestHandler {
+  return async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, max-age=0');
+    res.setHeader('Vary', 'Authorization, Cookie');
+    const stateRoot = input.stateRoot ?? process.env.RESEARCH_PRODUCTION_STATE_ROOT?.trim() ?? undefined;
+    const mlRegistryPath = input.mlRegistryPath ?? process.env.ML_MODELS_REGISTRY_PATH?.trim() ?? undefined;
+    const payload = await readAiResearchDesk({
+      ...(stateRoot ? { stateRoot } : {}),
+      ...(mlRegistryPath ? { mlRegistryPath } : {}),
+    });
+    const anyRecord = payload.machineLearning.records > 0
+      || payload.freeAi.providers.length > 0
+      || payload.youtube !== null
+      || payload.quantResearch.coordinatorStatus !== null
+      || payload.quantResearch.factoryStatus !== null;
+    if (!anyRecord) {
+      return void res.status(503).json({
+        ok: false,
+        reason: 'AI_RESEARCH_DESK_UNAVAILABLE',
+        message: 'AI 연구 기록을 불러오지 못했습니다.',
+      });
+    }
+    res.json(payload);
+  };
+}
+
 router.get('/forward-observer/desk', createForwardObserverDeskHandler());
+router.get('/ai-research/desk', createAiResearchDeskHandler());
 router.get('/committee/latest', createCommitteeLatestHandler());
 router.get('/overview', createResearchOverviewHandler());
 router.get('/ml/models', createMlModelsHandler());
