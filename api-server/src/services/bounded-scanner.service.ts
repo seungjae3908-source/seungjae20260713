@@ -876,6 +876,27 @@ export function createBoundedScannerService(dependencies: BoundedScannerDependen
           // Public diagnostics must not expose raw upstream URLs, keys or bodies.
           message: outcome.status === 'timed_out' ? '시장데이터 조회 시간이 초과되었습니다.' : '시장데이터를 확인하지 못했습니다.',
         }));
+      if (failures.length > 0) {
+        // 공개 응답 메시지는 원문을 숨기지만, 운영 저널에는 업체 오류 코드만 남겨
+        // 페이지가 왜 SEARCH_FAILURE가 됐는지(429·예산초과·매핑 실패 등) 즉시 보이게 한다.
+        const codes = work.outcomes
+          .filter((outcome) => outcome.status !== 'fulfilled')
+          .slice(0, 8)
+          .map((outcome) => {
+            const symbol = String(pool[outcome.index]?.ticker ?? '');
+            if (outcome.status === 'timed_out') return `${symbol}:timeout`;
+            const original = outcome.reason instanceof ScanProviderWorkError
+              ? outcome.reason.originalError
+              : outcome.reason;
+            const message = original instanceof Error ? original.message : String(original ?? '');
+            const tokens = message.match(/\b(?:YAHOO_[A-Z0-9_]+|HTTP_[0-9]{3}|ECONN[A-Z0-9_]*|ETIMEDOUT|ABORT_ERR)\b/gu);
+            const code = tokens?.length
+              ? [...new Set(tokens)].slice(0, 3).join('|')
+              : outcome.reason instanceof ScanProviderWorkError ? 'PROVIDER_ERROR' : 'INVALID_DATA';
+            return `${symbol}:${code}`;
+          });
+        console.warn(`[STOCK_SCANNER_FAILURES] market=${market} timeframe=${timeframe} failed=${failures.length}/${work.startedCount} ${codes.join(',')}`);
+      }
       const providerFailureCount = providerErrorCount + timeoutCount;
       const unreliable = pool.length > 0 && providerFailureCount > 0 && (
         completedCount === 0

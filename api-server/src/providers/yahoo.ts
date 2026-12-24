@@ -40,6 +40,17 @@ export interface YahooIndexQuote {
 // public chart attempt below that budget, including the delayed hedge. The
 // deadline also terminates non-cooperative transports; abort alone is not enough.
 const YAHOO_CHART_BUDGET_MS = 2_800;
+// 동시 슬롯 대기열에서 기다리는 시간은 네트워크 예산과 별개다. 예전에는 대기+응답을
+// 합쳐 2.8초로 재서, 스캐너 20종목(동시 10 × 캔들+맥락+시세)이 몰릴 때 슬롯을 기다린
+// 요청이 응답 전에 YAHOO_CHART_BUDGET_EXCEEDED 로 실패했다(실측 2026-12-24 KR/US
+// 20종목 페이지의 provider_error 3~14건 전부 이 오류). 대기 상한은 호출자 signal
+// (아이템 9초 예산)이 이미 자르므로 여기서는 큐 고착 방지용 상한만 둔다.
+const YAHOO_QUEUE_WAIT_MS = 8_000;
+// 스캐너 백그라운드 사이클은 브라우저 라우트(4초/종목)와 달리 페이지 예산 45초·
+// 아이템 9초를 쓴다. 20종목을 동시 10으로 몰면 대체 호스트(hedge) 요청이 900ms 뒤
+// 큐에 붙어 실제 응답이 2.8초를 넘는 사례가 남는다(실측 US_15M 5건). 대체 호스트가
+// 끝낼 시간을 주되 아이템 예산 안쪽으로 제한한다.
+const YAHOO_SCANNER_CHART_BUDGET_MS = 6_000;
 // 정상 응답은 0.3~0.6초면 온다. 180ms 로 너무 일찍 두 번째 호스트에 보내면 모든 호출이
 // 2배가 되어 동시 상한을 잡아먹고, 오히려 큐 대기로 예산(2.8초)을 넘겼다.
 // 느린 응답·장애 때만 대체 호스트를 붙인다.
@@ -257,23 +268,50 @@ async function acquireYahooSlot(url: string, signal?: AbortSignal): Promise<numb
       signal?.removeEventListener('abort', onAbort);
       clearTimeout(timeout);
     };
-    // 신호가 없는 호출자는 큐에서 영원히 기다리지 않도록 호출자 예산과 같은 상한을 둔다.
+    // 신호가 없는 호출자도 큐에서 영원히 기다리지 않도록 별도 상한을 둔다.
     const timeout = setTimeout(() => {
       cleanup();
       yahooQueueTimeoutTotal += 1;
       reject(new Error('YAHOO_QUEUE_TIMEOUT'));
-    }, YAHOO_CHART_BUDGET_MS);
+    }, YAHOO_QUEUE_WAIT_MS);
     timeout.unref?.();
     signal?.addEventListener('abort', onAbort, { once: true });
     yahooWaiters.push(waiter);
   });
 }
 
-async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+type YahooFetchHooks = {
+  // 실제 HTTP 가 시작되는 순간(슬롯 획득 직후). 대기열에서 보낸 시간은 네트워크 예산에서 뺀다.
+  onNetworkStart?: () => void;
+  // 슬롯을 얻기 전에 실패(쿨다운·대기열 타임아웃·중단). 보조 호스트를 즉시 띄우는 데 쓴다.
+  onPreNetworkFailure?: (error: unknown) => void;
+};
+
+async function fetchJson<T>(url: string, signal?: AbortSignal, hooks?: YahooFetchHooks): Promise<T> {
   if (yahooInCooldown()) {
-    throw new Error('YAHOO_RATE_LIMIT_COOLDOWN');
+    const error = new Error('YAHOO_RATE_LIMIT_COOLDOWN');
+    hooks?.onPreNetworkFailure?.(error);
+    throw error;
   }
-  const leaseId = await acquireYahooSlot(url, signal);
+  if (signal?.aborted) {
+    const error = signal.reason ?? new Error('YAHOO_CHART_ABORTED');
+    hooks?.onPreNetworkFailure?.(error);
+    throw error;
+  }
+  // 슬롯이 비어 있으면 마이크로태스크도 거치지 않고 바로 잡는다. 네트워크 시작
+  // 콜백(응답 예산 타이머)이 호출 시점에 동기적으로 걸려야 호출자 타이머 계약과 순서가 맞는다.
+  let leaseId: number | null = yahooActiveLeases.size < YAHOO_MAX_CONCURRENT && yahooWaiters.length === 0
+    ? grantYahooLease(url)
+    : null;
+  if (leaseId == null) {
+    try {
+      leaseId = await acquireYahooSlot(url, signal);
+    } catch (error) {
+      hooks?.onPreNetworkFailure?.(error);
+      throw error;
+    }
+  }
+  hooks?.onNetworkStart?.();
   // 슬롯을 잡은 뒤에는 반드시 유한 시간 안에 반환한다. Node fetch 는 abort 신호를 받아도
   // 큰 응답 본문 파싱 중 드물게 promise 가 정리되지 않는 사례가 있었다(실측: hard-timeout
   // 이후 finally 미도달). 그래서 abort 와 별개로 Promise.race 로 시간을 끊고 슬롯을 반납한다.
@@ -335,18 +373,23 @@ async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   }
 }
 
-async function validChart(url: string, signal: AbortSignal): Promise<YahooChartResult> {
-  const data = await fetchJson<any>(url, signal);
+async function validChart(url: string, signal: AbortSignal, hooks?: YahooFetchHooks): Promise<YahooChartResult> {
+  const data = await fetchJson<any>(url, signal, hooks);
   const result = data?.chart?.result?.[0];
   if (!result?.indicators?.quote?.[0]) throw new Error(`YAHOO_CHART_EMPTY_RESULT:${url}`);
   return result as YahooChartResult;
 }
 
-async function hedgedYahooChart(urls: [string, string], signal?: AbortSignal): Promise<YahooChartResult> {
+async function hedgedYahooChart(
+  urls: [string, string],
+  signal?: AbortSignal,
+  budgetMs: number = YAHOO_CHART_BUDGET_MS,
+): Promise<YahooChartResult> {
   if (signal?.aborted) throw signal.reason ?? new Error('YAHOO_CHART_ABORTED');
   const controllers = [new AbortController(), new AbortController()];
   let finished = false;
   let hedgeTimer: ReturnType<typeof setTimeout> | undefined;
+  let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
   let rejectDeadline: (reason: unknown) => void = () => {};
   const deadline = new Promise<never>((_resolve, reject) => { rejectDeadline = reject; });
   const abort = (reason: unknown) => {
@@ -355,14 +398,49 @@ async function hedgedYahooChart(urls: [string, string], signal?: AbortSignal): P
   };
   const onAbort = () => abort(signal?.reason ?? new Error('YAHOO_CHART_ABORTED'));
   signal?.addEventListener('abort', onAbort, { once: true });
-  const timer = setTimeout(() => abort(new Error('YAHOO_CHART_BUDGET_EXCEEDED')), YAHOO_CHART_BUDGET_MS);
-  const first = validChart(urls[0], controllers[0].signal);
+  // 네트워크 예산(2.8초)과 대체 호스트 지연(900ms)은 첫 요청이 실제로 슬롯을 얻어
+  // HTTP 를 시작한 뒤부터 잰다. 슬롯 대기 중에 타이머를 걸면 대기열이 길어질 때
+  // 아무 요청도 보내지 못한 채 예산 초과로 실패하고, 대체 호스트 요청까지 미리
+  // 대기열에 쌓여 혼잡을 두 배로 키운다.
+  const armNetworkBudget = () => {
+    if (finished || deadlineTimer) return;
+    deadlineTimer = setTimeout(() => abort(new Error('YAHOO_CHART_BUDGET_EXCEEDED')), budgetMs);
+    hedgeTimer = setTimeout(() => startSecond(), YAHOO_HEDGE_DELAY_MS);
+  };
+  let resolveSecond: (value: YahooChartResult) => void = () => {};
+  let rejectSecond: (reason: unknown) => void = () => {};
   const second = new Promise<YahooChartResult>((resolve, reject) => {
-    hedgeTimer = setTimeout(() => {
-      if (finished || signal?.aborted) return;
-      validChart(urls[1], controllers[1].signal).then(resolve, reject);
-    }, YAHOO_HEDGE_DELAY_MS);
+    resolveSecond = resolve;
+    rejectSecond = reject;
   });
+  let secondStarted = false;
+  function startSecond() {
+    if (secondStarted || finished || signal?.aborted) return;
+    secondStarted = true;
+    validChart(urls[1], controllers[1].signal, { onNetworkStart: armNetworkBudget }).then(resolveSecond, rejectSecond);
+  }
+  const onPreNetworkFailure = (error: unknown) => {
+    if (finished) return;
+    // 쿨다운은 IP 단위 차단이라 보조 호스트도 즉시 실패한다. 두 번 기다리지 않고 끝낸다.
+    if (error instanceof Error && error.message === 'YAHOO_RATE_LIMIT_COOLDOWN') {
+      abort(error);
+      return;
+    }
+    // 대기열 타임아웃 등으로 첫 요청이 HTTP 전에 끝나면 기다리지 않고 보조 호스트를 띄운다.
+    startSecond();
+  };
+  const first = validChart(urls[0], controllers[0].signal, {
+    onNetworkStart: armNetworkBudget,
+    onPreNetworkFailure,
+  });
+  // 보조 호스트가 시작되지 않은 채 첫 요청만 거절돼도 Promise.any 가 빈손으로 끝나지
+  // 않도록, 첫 요청의 사전 실패 경로에서 두 번째 요청을 만들고 그 결과를 같은 race 에 넣는다.
+  first.catch((error) => {
+    if (finished) return;
+    if (error instanceof Error && error.message === 'YAHOO_RATE_LIMIT_COOLDOWN') abort(error);
+    else startSecond();
+  });
+  second.catch(() => undefined);
 
   try {
     return await Promise.race([Promise.any([first, second]), deadline]);
@@ -374,7 +452,7 @@ async function hedgedYahooChart(urls: [string, string], signal?: AbortSignal): P
     throw error;
   } finally {
     finished = true;
-    clearTimeout(timer);
+    clearTimeout(deadlineTimer);
     clearTimeout(hedgeTimer);
     signal?.removeEventListener('abort', onAbort);
     controllers[0].abort();
@@ -404,6 +482,7 @@ async function fetchYahooChart(
   symbol: string,
   params?: { range: string; interval: string },
   signal?: AbortSignal,
+  budgetMs: number = YAHOO_CHART_BUDGET_MS,
 ): Promise<YahooChartResult> {
   // A single 1mo/1d request is sufficient for quote/previous-close fields and
   // avoids spending a second full network budget on a 5d fallback. Explicit
@@ -428,7 +507,7 @@ async function fetchYahooChart(
         return await hedgedYahooChart([
           `https://query1.finance.yahoo.com/v8/finance/chart/${encoded}?${q}`,
           `https://query2.finance.yahoo.com/v8/finance/chart/${encoded}?${q}`,
-        ], signal).then(result => {
+        ], signal, budgetMs).then(result => {
           if (result.meta?.symbol && cleanTicker(result.meta.symbol) !== cleanTicker(candidate)) {
             throw new Error('YAHOO_PROVIDER_SYMBOL_MISMATCH');
           }
@@ -678,7 +757,8 @@ export async function getQuote(
 ): Promise<Partial<Quote>> {
   const ticker = getTickerFromEntry(entryOrTicker);
   const symbol = yahooSymbol(ticker, options);
-  const result = await fetchYahooChart(symbol, undefined, options.signal);
+  const budgetMs = options.purpose === 'scanner' ? YAHOO_SCANNER_CHART_BUDGET_MS : YAHOO_CHART_BUDGET_MS;
+  const result = await fetchYahooChart(symbol, undefined, options.signal, budgetMs);
   const quote = result.indicators?.quote?.[0];
 
   if (!quote?.close?.length) {
@@ -789,7 +869,8 @@ export async function getCandles(
     if (sourceTimeframe === '5m') params.range = '10d';
     if (sourceTimeframe === '1m') params.range = '5d';
   }
-  const result = await fetchYahooChart(symbol, params, options.signal);
+  const budgetMs = options.purpose === 'scanner' ? YAHOO_SCANNER_CHART_BUDGET_MS : YAHOO_CHART_BUDGET_MS;
+  const result = await fetchYahooChart(symbol, params, options.signal, budgetMs);
   const rows = normalizeYahooCandles(result);
 
   return aggregateYahooDerivedTimeframe(requestedTimeframe, rows);
