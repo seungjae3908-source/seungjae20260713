@@ -492,6 +492,56 @@ test('previous rejection guard does not blacklist a staged source and retries a 
   assert.ok(calls >= 3);
 });
 
+test('모델이 404와 이미 스테이징된 소스만 골라 시도 예산이 소진되면 남은 검증 카탈로그 소스로 닫힌 루프를 잇는다', async (t) => {
+  // 2026-12-24 08:48 KST 운영 재현(새 코드): Gemini flash-lite 가 404 소스(SMAOffset)와
+  // 이미 스테이징된 소스(BbandRsi)를 차례로 제안 → sourceAttempts(2) 소진 →
+  // AI_DISCOVERY_UNAVAILABLE → closed-loop 10시간 정지·워치독 알림.
+  const root = await fixture(t);
+  await runAutonomousResearchClosedLoopV1({ stateRoot: root, researchCodeSha: SHA, now: () => AT });
+  const repository = 'https://github.com/example/public-strategies';
+  const stagedPath = 'strategies/ParticipationBreakout.py';
+  const freshPath = 'strategies/Second.py';
+  const missingPath = 'strategies/Gone.py';
+  await mkdir(join(root, 'autonomous-research', 'discovery'), { recursive: true });
+  await writeFile(join(root, 'autonomous-research', 'state.json'), JSON.stringify({
+    records: [{ sourceId: `github:example/public-strategies:${SOURCE_SHA}:${stagedPath}` }],
+  }));
+  const plan = (path) => aiAnswer({ summary: '공개 전략 저장소 후보',
+    findings: [`REPOSITORY=${repository}`, 'BRANCH=main'],
+    requiredEvidence: [`SOURCE_PATH=${path}`, 'LICENSE_PATH=LICENSE'] });
+  const baseFetch = sourceFetch();
+  const fetchImpl = (url, init) => {
+    if (String(url).endsWith(`/${freshPath}`)) {
+      return baseFetch(String(url).replace(`/${freshPath}`, `/${stagedPath}`), init);
+    }
+    return baseFetch(url, init);
+  };
+  let calls = 0;
+  const result = await runAutonomousResearchDiscoveryV2({
+    verifiedSourceCatalog: [
+      { repository, branch: 'main', licensePath: 'LICENSE', sourcePath: stagedPath },
+      { repository, branch: 'main', licensePath: 'LICENSE', sourcePath: missingPath },
+      { repository, branch: 'main', licensePath: 'LICENSE', sourcePath: freshPath },
+    ],
+    stateRoot: root, researchCodeSha: SHA, env: env(), now: () => AT,
+    invoke: async ({ policy }) => {
+      calls += 1;
+      const answer = calls === 1 ? plan(missingPath)
+        : calls === 2 ? plan(stagedPath)
+          : calls === 3 ? plan(missingPath)
+            : extractionAnswer;
+      return { provider: policy.provider, model: policy.model, answer };
+    },
+    fetchImpl, datasetLoader, researchLanes: [RESEARCH_LANES_V2[0]],
+  });
+  assert.equal(result.status, 'DOSSIER_STAGED', JSON.stringify(result));
+  assert.equal(result.candidate.sourcePath, freshPath);
+  assert.equal(result.sourceAttemptsThisRun, 3);
+  assert.deepEqual(result.actualProviderCalls, { attempted: 2, succeeded: 2, failed: 0, retried: 0 });
+  assert.deepEqual(result.actualSourceFetches, { attempted: 3, succeeded: 3, failed: 0 });
+  assert.equal(calls, 4);
+});
+
 test('a 404 commit feed for an unknown repository falls back to the default-branch feed once', async (t) => {
   const root = await fixture(t);
   await runAutonomousResearchClosedLoopV1({ stateRoot: root, researchCodeSha: SHA, now: () => AT });
