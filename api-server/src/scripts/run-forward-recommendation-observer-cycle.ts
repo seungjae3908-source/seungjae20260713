@@ -12,7 +12,11 @@ import {
 } from '../services/forward-observer-scanner-quality-consumer.service';
 import { withScannerCanonicalActions } from '../services/scanner-market-action.service';
 import type { ScannerResponse, ScannerSignalCard } from '../services/scanner-signal.types';
-import type { ForwardRecommendationObservation } from '../services/forward-recommendation-observer.service';
+import {
+  buildForwardObservationProfitCalibration,
+  forwardObservationIdentityKey,
+  type ForwardRecommendationObservation,
+} from '../services/forward-recommendation-observer.service';
 import { attachForwardObserverCanonicalMetadata } from '../services/forward-observer-canonical-metadata.service';
 import type { SignalOutcomeBar } from '../services/signal-performance-learning.service';
 import {
@@ -341,6 +345,28 @@ async function main(): Promise<void> {
   await mkdir(outputDir, { recursive: true });
   await writeFile(path.join(outputDir, 'state.json'), `${JSON.stringify(result.state, null, 2)}\n`, 'utf8');
   await writeFile(path.join(outputDir, 'summary.json'), `${JSON.stringify(result.summary, null, 2)}\n`, 'utf8');
+
+  // Paper Profit Gate 보정 입력: 정산 관찰을 '정확히 같은 신원'끼리 묶어 표준 빌더로
+  // 보정을 계산한다. 표본이 부족하면 빌더가 스스로 INSUFFICIENT_SAMPLE/NOT_EVIDENCED를
+  // 반환하며, 어떤 보정값도 여기서 만들어내지 않는다.
+  const grouped = new Map<string, ForwardRecommendationObservation[]>();
+  for (const observation of result.state.observations) {
+    const key = forwardObservationIdentityKey(observation.identity);
+    const rows = grouped.get(key);
+    if (rows) rows.push(observation);
+    else grouped.set(key, [observation]);
+  }
+  const calibrations: Record<string, ReturnType<typeof buildForwardObservationProfitCalibration>> = {};
+  for (const [key, rows] of grouped) {
+    calibrations[key] = buildForwardObservationProfitCalibration(rows);
+  }
+  await writeFile(path.join(outputDir, 'profit-calibrations.json'), `${JSON.stringify({
+    schemaVersion: 'forward-observer-profit-calibration-artifact-v1',
+    researchCodeSha,
+    generatedAt: result.summary.generatedAt,
+    calibrations,
+    safety: result.summary.safety,
+  }, null, 2)}\n`, 'utf8');
   process.stdout.write(`${JSON.stringify({
     ok: true,
     researchCodeSha,
