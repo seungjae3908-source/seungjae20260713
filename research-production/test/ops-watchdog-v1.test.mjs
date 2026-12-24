@@ -188,3 +188,52 @@ test('the production target list watches the collector, the AI coordinator outco
   assert.equal(byId['self-update'].failedWhen({ status: 'VALIDATION_FAILED' }), true);
   assert.equal(byId['self-update'].failedWhen({ status: 'NO_RESEARCH_CHANGE' }), false);
 });
+
+test('a fresh scanner snapshot whose current page is held on data errors is a data hold, not 멈춤', async (t) => {
+  const root = await setup(t);
+  const sent = [];
+  const target = { id: 'signal-scanner', label: '신호 검색기(5분)', kind: 'HTTP', url: 'http://127.0.0.1:8790/health', maxAgeMs: 30 * 60_000 };
+  const health = (overrides = {}) => ({
+    ok: true, snapshotReady: true, snapshotAgeMs: 86_000, snapshotTimestampFresh: true,
+    snapshotCurrentPageSourceReady: false, snapshotFresh: false, ...overrides,
+  });
+  const scanner = (body, status = 200) => async (url, init) => {
+    if (String(url).startsWith('https://api.telegram.org/')) { sent.push(JSON.parse(init.body).text); return { ok: true, status: 200, json: async () => ({ ok: true }) }; }
+    return { ok: status < 400, status, json: async () => body };
+  };
+  const at = (minutesFromStart) => new Date(Date.UTC(2026, 11, 24, 6, 0) + minutesFromStart * 60_000).toISOString();
+  const observedAt = async (minutesFromStart, body = health(), status = 200) => runOpsWatchdogV1({
+    stateRoot: root, targets: [target], env: ENV, fetchImpl: scanner(body, status), now: () => at(minutesFromStart),
+  });
+  // Fresh snapshot (86s old) with a held current page: the scanner is running.
+  const held = await observedAt(0);
+  assert.equal(held.targets[0].status, 'BLOCKED');
+  assert.equal(held.targets[0].detail, 'CURRENT_PAGE_DATA_BLOCKED');
+  assert.equal(held.healthy, 0);
+  assert.deepEqual(held.blocked, ['signal-scanner']);
+  assert.deepEqual(held.late, [], 'a held page is not a late job');
+  assert.equal(sent.length, 0, 'no 멈춤 alarm while the snapshot is fresh');
+  // A short hold stays quiet; a multi-hour hold sends one accurate notice.
+  assert.equal((await observedAt(20)).alerts.length, 0);
+  const longHold = await observedAt(200);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /데이터 보류: 신호 검색기\(5분\)/u);
+  assert.match(sent[0], /신선/u);
+  assert.ok(!/멈춤|계속 멈춤/u.test(sent[0]), 'the message must not claim the scanner stopped');
+  assert.equal((await observedAt(260)).alerts.length, 0, 'no repeat inside the reminder window');
+  assert.equal((await observedAt(600)).alerts.length, 1, 'a still-held page reminds after the reminder window');
+  // Back to OK: recovery is announced once.
+  const recovered = await observedAt(610, health({ snapshotCurrentPageSourceReady: true, snapshotFresh: true }));
+  assert.equal(recovered.targets[0].status, 'OK');
+  assert.equal(sent.length, 3);
+  assert.match(sent.at(-1), /복구: 신호 검색기\(5분\)/u);
+  // A genuinely old snapshot still alarms as 멈춤, even when the page is held.
+  const old = await observedAt(620, health({ snapshotAgeMs: 50 * 60_000 }));
+  assert.equal(old.targets[0].status, 'STALE');
+  assert.deepEqual(old.late, ['signal-scanner']);
+  assert.equal(sent.length, 4);
+  assert.match(sent.at(-1), /멈춤 감지: 신호 검색기\(5분\)/u);
+  // A snapshot whose own timestamp is old is stale, not a page hold.
+  const oldStamp = await observedAt(630, health({ snapshotTimestampFresh: false }));
+  assert.equal(oldStamp.targets[0].status, 'STALE');
+});

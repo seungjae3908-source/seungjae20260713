@@ -10,6 +10,9 @@
 //
 // Delay and failure are different states: STALE/MISSING mean "no fresh result"
 // (the job did not run or is late), FAILED means "it ran and reported failure".
+// BLOCKED means the service is up and its snapshot is fresh, but the current
+// page is held on data errors (for example a lane's per-symbol provider
+// failures); it is announced accurately after a long hold, never as "멈춤".
 // The watchdog runs from the 10-minute research coordinator; its own result is
 // published to latest/ops-watchdog-v1.json so a dashboard can tell when the
 // watchdog itself stopped. Alerts carry no secrets, no account data and no
@@ -50,7 +53,15 @@ export const OPS_WATCH_TARGETS_V1 = Object.freeze([
 
 export const OPS_BAD_STATUSES_V1 = Object.freeze(['STALE', 'MISSING', 'DOWN', 'ERROR', 'FAILED']);
 
-export const OPS_WATCHDOG_POLICY_V1 = Object.freeze({ reminderMs: 6 * HOUR, httpTimeoutMs: 4_000 });
+export const OPS_WATCHDOG_POLICY_V1 = Object.freeze({
+  reminderMs: 6 * HOUR,
+  httpTimeoutMs: 4_000,
+  // A live service whose snapshot is fresh but whose current page is held on
+  // data errors is not stopped. One accurate notice after this long, then the
+  // normal reminder cadence, keeps a real multi-hour data hold visible without
+  // sending a false "멈춤" alarm on every short provider hiccup.
+  blockedAlertAfterMs: 3 * HOUR,
+});
 
 async function readJson(path) {
   try { return JSON.parse(await readFile(path, 'utf8')); }
@@ -121,7 +132,18 @@ async function checkHttp(target, nowMs, fetchImpl, timeoutMs) {
     const ageMs = reportedAge != null ? reportedAge : Number.isFinite(generatedAt) ? nowMs - generatedAt : null;
     const freshFlagOff = body?.snapshotFresh === false;
     if (!response.ok) return { status: response.status === 503 && (ageMs != null || freshFlagOff) ? 'STALE' : 'DOWN', ageMs, httpStatus: response.status };
-    if (freshFlagOff || (target.maxAgeMs != null && ageMs != null && ageMs > target.maxAgeMs)) return { status: 'STALE', ageMs, httpStatus: response.status };
+    // A live service is only "멈춤" when its snapshot is actually old. The signal
+    // scanner (8790) also reports snapshotFresh=false while the snapshot itself
+    // is fresh (snapshotTimestampFresh=true) because one lane's page was held on
+    // per-symbol provider errors (snapshotCurrentPageSourceReady=false). That is
+    // a data hold, not a stopped scanner: classify it separately so the ops chat
+    // does not receive a wrong "멈춤" alarm every few minutes.
+    if (target.maxAgeMs != null && ageMs != null && ageMs > target.maxAgeMs) return { status: 'STALE', ageMs, httpStatus: response.status };
+    if (freshFlagOff) {
+      const pageHeld = body?.snapshotCurrentPageSourceReady === false && body?.snapshotTimestampFresh === true;
+      if (pageHeld) return { status: 'BLOCKED', ageMs, httpStatus: response.status, detail: 'CURRENT_PAGE_DATA_BLOCKED' };
+      return { status: 'STALE', ageMs, httpStatus: response.status };
+    }
     return { status: 'OK', ageMs, httpStatus: response.status };
   } catch {
     return { status: 'DOWN', ageMs: null, httpStatus: null };
@@ -187,8 +209,9 @@ export function decideOpsAlertsV1({ previous = {}, observed, nowMs, policy = OPS
   for (const row of observed) {
     const prior = previous[row.id] ?? null;
     const bad = OPS_BAD_STATUSES_V1.includes(row.status);
+    const blocked = row.status === 'BLOCKED';
     // A local HTTP service that never answered is "not on this host", not an outage.
-    const everSeen = prior?.everSeen === true || ['OK', 'STALE', 'FAILED'].includes(row.status);
+    const everSeen = prior?.everSeen === true || ['OK', 'STALE', 'FAILED', 'BLOCKED'].includes(row.status);
     // A result file that never existed is a job not installed here, not an outage.
     const applicable = row.kind === 'HTTP' ? everSeen : (row.status !== 'MISSING' || prior?.everSeen === true);
     const entry = { status: row.status, everSeen, since: prior?.status === row.status ? prior.since : new Date(nowMs).toISOString(), lastAlertAt: prior?.lastAlertAt ?? null };
@@ -205,7 +228,19 @@ export function decideOpsAlertsV1({ previous = {}, observed, nowMs, policy = OPS
         messages.push({ id: row.id, kind: wasBad && !kindChanged ? 'REMINDER' : 'ALERT', text: `${head}: ${row.label} — ${why}` });
         entry.lastAlertAt = new Date(nowMs).toISOString();
       }
-    } else if (!bad && prior && OPS_BAD_STATUSES_V1.includes(prior.status) && prior.lastAlertAt) {
+    } else if (blocked && applicable) {
+      // The service answers and its snapshot is fresh; only the current page is
+      // held. No "멈춤" alarm: one notice once the hold lasts long enough, then
+      // the reminder cadence.
+      const holdMs = Math.max(0, nowMs - Date.parse(entry.since));
+      const dueNotice = holdMs >= (policy.blockedAlertAfterMs ?? OPS_WATCHDOG_POLICY_V1.blockedAlertAfterMs)
+        && (!entry.lastAlertAt || nowMs - Date.parse(entry.lastAlertAt) >= policy.reminderMs);
+      if (dueNotice) {
+        const age = Number.isFinite(row.ageMs) ? `스냅샷은 ${minutes(row.ageMs)} 전으로 신선하지만 ` : '';
+        messages.push({ id: row.id, kind: 'HOLD', text: `⚠️ 데이터 보류: ${row.label} — ${age}현재 페이지를 내보내지 못한 채 ${minutes(holdMs)}째 보류 중` });
+        entry.lastAlertAt = new Date(nowMs).toISOString();
+      }
+    } else if (!bad && prior && (OPS_BAD_STATUSES_V1.includes(prior.status) || prior.status === 'BLOCKED') && prior.lastAlertAt) {
       messages.push({ id: row.id, kind: 'RECOVERED', text: `✅ 복구: ${row.label}` });
       entry.lastAlertAt = null;
     }
@@ -256,8 +291,10 @@ export async function runOpsWatchdogV1({
     contract: OPS_WATCHDOG_CONTRACT_V1, observedAt, invoker,
     healthy: observed.filter((row) => row.status === 'OK').length,
     problems: observed.filter((row) => row.status !== 'OK' && (row.kind !== 'HTTP' ? row.status !== 'MISSING' || next[row.id]?.everSeen : next[row.id]?.everSeen)).map((row) => row.id),
-    // Failed (ran, reported failure) and late (no fresh result) are reported apart.
+    // Failed (ran, reported failure), late (no fresh result) and blocked (fresh
+    // snapshot, current page held on data errors) are reported apart.
     failed: observed.filter((row) => row.status === 'FAILED').map((row) => row.id),
+    blocked: observed.filter((row) => row.status === 'BLOCKED').map((row) => row.id),
     late: observed.filter((row) => ['STALE', 'MISSING'].includes(row.status) && (row.status !== 'MISSING' || next[row.id]?.everSeen)).map((row) => row.id),
     targets: observed,
     alerts: messages, delivery,
