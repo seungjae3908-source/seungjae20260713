@@ -41,7 +41,7 @@ export const DEFAULT_EDGES = [
       },
       {
         id: 'shared-analysis-selection-contract',
-        paths: ['stock-analyzer/src/lib/analysis-selection.tsx'],
+        paths: ['stock-analyzer/src/lib/analysis-selection.tsx', 'stock-analyzer/src/lib/analysis-selection-core.ts'],
         allOf: ['AnalysisSelection', 'timeframe', 'selectedAt'],
       },
     ],
