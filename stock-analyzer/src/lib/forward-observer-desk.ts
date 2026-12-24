@@ -119,6 +119,15 @@ export function blockerLabel(code: string): string {
     case 'SCANNER_FAILURES_PRESENT': return '검색 중 실패한 종목 있음';
     case 'SCANNER_PAGE_FAILURE_PRESENT': return '검색 페이지 오류';
     case 'NO_TRADE': return '조건에 맞는 신호 없음';
+    case 'DATA_EVIDENCE_STALE': return '자료가 오래됨(장 마감 등)';
+    case 'DATA_STATE_NOT_COMPLETE': return '검색 자료 상태가 완전하지 않음';
+    case 'DATA_QUALITY_BLOCKED': return '데이터 품질 점검에서 막힘';
+    case 'DATA_PROVENANCE_REQUIRED': return '자료 출처가 확인되지 않음';
+    case 'SIGNAL_OBSERVED_AT_REQUIRED':
+    case 'DATA_TIMESTAMP_REQUIRED':
+    case 'SIGNAL_EXPIRY_REQUIRED': return '신호 시각 정보가 없음';
+    case 'INVALID_SIGNAL_EXPIRY': return '신호 유효시간이 잘못됨';
+    case 'LOOKAHEAD_DATA_TIMESTAMP': return '자료 시각이 신호보다 미래';
     default: return code;
   }
 }
