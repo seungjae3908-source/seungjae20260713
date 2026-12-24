@@ -27,6 +27,7 @@ import {
   type ForwardObserverRuntimeState,
 } from '../services/forward-recommendation-observer-runtime.service';
 import * as yahoo from '../providers/yahoo';
+import type { YahooChartRequestOptions } from '../providers/yahoo';
 import type { Candle, Quote, Timeframe } from '../sample/types';
 
 const UPBIT_BASE = 'https://api.upbit.com';
@@ -86,26 +87,34 @@ const FORWARD_OBSERVER_PUBLIC_STOCK_MEMBER_ID =
 
 async function withYahooPublicOnlyStockData<T>(operation: () => Promise<T>): Promise<T> {
   const mutable = MarketDataService as unknown as {
-    getCandles(ticker: string, timeframe?: Timeframe): Promise<Candle[]>;
-    getCandlesMeta(ticker: string, timeframe?: Timeframe): Promise<{
+    getCandles(ticker: string, timeframe?: Timeframe, options?: YahooChartRequestOptions): Promise<Candle[]>;
+    getCandlesMeta(
+      ticker: string,
+      timeframe?: Timeframe,
+      options?: YahooChartRequestOptions,
+    ): Promise<{
       candles: Candle[];
       provider: string;
       fetchedAt: string;
     }>;
-    getQuote(ticker: string): Promise<Quote>;
+    getQuote(ticker: string, options?: YahooChartRequestOptions): Promise<Quote>;
   };
   const originalCandles = mutable.getCandles;
   const originalCandlesMeta = mutable.getCandlesMeta;
   const originalQuote = mutable.getQuote;
   const originalPublicOnlyUniverse = process.env.SIGNAL_INTELLIGENCE_PUBLIC_ONLY_UNIVERSE;
   process.env.SIGNAL_INTELLIGENCE_PUBLIC_ONLY_UNIVERSE = 'true';
-  mutable.getCandles = async (ticker, timeframe = '1D') => yahoo.getCandles(ticker, timeframe);
-  mutable.getCandlesMeta = async (ticker, timeframe = '1D') => ({
-    candles: await yahoo.getCandles(ticker, timeframe),
+  // [2026-12-24] 스캐너가 넘기는 요청 옵션(purpose:'scanner'·exchange·signal)을 그대로 전달한다.
+  // 이전에는 인자를 버려서 (1) 6초 스캐너 예산·구간 축소 대신 기본 2.8초·장기 구간으로 요청해
+  // KR 8/10·US 16/19 종목이 YAHOO_CHART_BUDGET_EXCEEDED/timeout 으로 실패했고, (2) KR 거래소
+  // 매핑(.KS/.KQ)이 사라져 잘못된 기호로 조회했으며, (3) 호출자 중단 신호가 전달되지 않았다.
+  mutable.getCandles = async (ticker, timeframe = '1D', options = {}) => yahoo.getCandles(ticker, timeframe, options);
+  mutable.getCandlesMeta = async (ticker, timeframe = '1D', options = {}) => ({
+    candles: await yahoo.getCandles(ticker, timeframe, options),
     provider: 'yahoo',
     fetchedAt: new Date().toISOString(),
   });
-  mutable.getQuote = async (ticker) => await yahoo.getQuote(ticker) as Quote;
+  mutable.getQuote = async (ticker, options = {}) => await yahoo.getQuote(ticker, options) as Quote;
   try {
     return await operation();
   } finally {
@@ -137,6 +146,11 @@ async function scanStockLane(
       cursor,
       batchSize: lane.batchSize,
       strategyMode: 'swing',
+      // [2026-12-24] 공개 스캐너 사이클은 브라우저 라우트가 아니므로 더 긴 예산을 요청한다
+      // (스캐너 계약: scanBudgetMs 최대 60초). 기본값(10초)으로는 KR 20종목 페이지가
+      // 유니버스·시세 배치·종목 조회를 마치기 전에 아이템이 중단되어 8/20만 완료되고
+      // 9종목이 timeout 으로 실패했다(실측). 같은 페이지가 45초 예산에서는 20/20 완료.
+      scanBudgetMs: 45_000,
     });
     const sourcedCards = scanned.cards.map((card) => addSource(card, 'yahoo-public'));
     if (!scannerQuality) {

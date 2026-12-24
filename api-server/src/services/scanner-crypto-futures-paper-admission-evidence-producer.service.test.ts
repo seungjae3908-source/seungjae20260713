@@ -179,6 +179,52 @@ test('P0-C9 blocks with clock invalid when the post-read freshness clock is inva
   assert.deepEqual(result.blockers, ['P0_C9_EVIDENCE_CLOCK_INVALID']);
 });
 
+test('P0-C9 freshness clock is captured after authoritative source reads so observedAtMs is never future', async () => {
+  const { values, sources } = authoritativeSources();
+  const capture: { input: Record<string, unknown> | null } = { input: null };
+  const clockReads: number[] = [];
+  const producer = createScannerCryptoFuturesPaperAdmissionEvidenceProducer({
+    sources,
+    now: () => {
+      const value = NOW + clockReads.length;
+      clockReads.push(value);
+      return value;
+    },
+    compose: ((input: Record<string, unknown>) => {
+      capture.input = input;
+      return readyComposition();
+    }) as never,
+    recalculateRisk: parityPass(),
+  });
+
+  const result = await producer({ card: Object.freeze({ id: 'card-1' }), market: 'CRYPTO_FUTURES' });
+
+  assert.equal(result.status, 'READY');
+  assert.ok(clockReads.length >= 2);
+  const captured = capture.input as Record<string, unknown>;
+  assert.equal(captured.publicEvidence, values.publicEvidence);
+  assert.ok((captured.nowMs as number) > clockReads[0]);
+  assert.equal(captured.nowMs, clockReads[clockReads.length - 1]);
+});
+
+test('P0-C9 blocks with clock invalid when the post-read freshness clock is invalid', async () => {
+  const { sources } = authoritativeSources();
+  let readCount = 0;
+  const producer = createScannerCryptoFuturesPaperAdmissionEvidenceProducer({
+    sources,
+    now: () => {
+      readCount += 1;
+      return readCount === 1 ? NOW : 0;
+    },
+    compose: (() => readyComposition()) as never,
+    recalculateRisk: parityPass(),
+  });
+
+  const result = await producer({ card: Object.freeze({ id: 'card-1' }), market: 'CRYPTO_FUTURES' });
+  assert.equal(result.status, 'BLOCKED');
+  assert.deepEqual(result.blockers, ['P0_C9_EVIDENCE_CLOCK_INVALID']);
+});
+
 test('P0-C9 blocks a canonical READY bundle when the full execution-cost envelope requires a smaller quantity', async () => {
   const { sources } = authoritativeSources();
   const producer = createScannerCryptoFuturesPaperAdmissionEvidenceProducer({

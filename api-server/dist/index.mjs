@@ -9676,6 +9676,8 @@ function scoreToRating(score2) {
 
 // src/providers/yahoo.ts
 var YAHOO_CHART_BUDGET_MS = 2800;
+var YAHOO_QUEUE_WAIT_MS = 8e3;
+var YAHOO_SCANNER_CHART_BUDGET_MS = 6e3;
 var YAHOO_HEDGE_DELAY_MS = 900;
 function cleanTicker(value2) {
   return String(value2 ?? "").trim().toUpperCase();
@@ -9829,17 +9831,33 @@ async function acquireYahooSlot(url, signal) {
       cleanup();
       yahooQueueTimeoutTotal += 1;
       reject(new Error("YAHOO_QUEUE_TIMEOUT"));
-    }, YAHOO_CHART_BUDGET_MS);
+    }, YAHOO_QUEUE_WAIT_MS);
     timeout.unref?.();
     signal?.addEventListener("abort", onAbort, { once: true });
     yahooWaiters.push(waiter);
   });
 }
-async function fetchJson(url, signal) {
+async function fetchJson(url, signal, hooks, budgetMs = YAHOO_CHART_BUDGET_MS) {
   if (yahooInCooldown()) {
-    throw new Error("YAHOO_RATE_LIMIT_COOLDOWN");
+    const error = new Error("YAHOO_RATE_LIMIT_COOLDOWN");
+    hooks?.onPreNetworkFailure?.(error);
+    throw error;
   }
-  const leaseId = await acquireYahooSlot(url, signal);
+  if (signal?.aborted) {
+    const error = signal.reason ?? new Error("YAHOO_CHART_ABORTED");
+    hooks?.onPreNetworkFailure?.(error);
+    throw error;
+  }
+  let leaseId = yahooActiveLeases.size < YAHOO_MAX_CONCURRENT && yahooWaiters.length === 0 ? grantYahooLease(url) : null;
+  if (leaseId == null) {
+    try {
+      leaseId = await acquireYahooSlot(url, signal);
+    } catch (error) {
+      hooks?.onPreNetworkFailure?.(error);
+      throw error;
+    }
+  }
+  hooks?.onNetworkStart?.();
   const hardTimeoutController = new AbortController();
   const combinedSignal = signal ? AbortSignal.any([signal, hardTimeoutController.signal]) : hardTimeoutController.signal;
   const attempt = (async () => {
@@ -9872,7 +9890,7 @@ async function fetchJson(url, signal) {
         const error = new Error("YAHOO_FETCH_TIMEOUT");
         hardTimeoutController.abort(error);
         reject(error);
-      }, YAHOO_CHART_BUDGET_MS);
+      }, budgetMs);
       timer.unref?.();
       if (signal) {
         onAbort = () => {
@@ -9890,17 +9908,18 @@ async function fetchJson(url, signal) {
     releaseYahooSlot(leaseId);
   }
 }
-async function validChart(url, signal) {
-  const data2 = await fetchJson(url, signal);
+async function validChart(url, signal, hooks, budgetMs = YAHOO_CHART_BUDGET_MS) {
+  const data2 = await fetchJson(url, signal, hooks, budgetMs);
   const result2 = data2?.chart?.result?.[0];
   if (!result2?.indicators?.quote?.[0]) throw new Error(`YAHOO_CHART_EMPTY_RESULT:${url}`);
   return result2;
 }
-async function hedgedYahooChart(urls, signal) {
+async function hedgedYahooChart(urls, signal, budgetMs = YAHOO_CHART_BUDGET_MS) {
   if (signal?.aborted) throw signal.reason ?? new Error("YAHOO_CHART_ABORTED");
   const controllers = [new AbortController(), new AbortController()];
   let finished = false;
   let hedgeTimer;
+  let deadlineTimer;
   let rejectDeadline = () => {
   };
   const deadline = new Promise((_resolve, reject) => {
@@ -9912,14 +9931,43 @@ async function hedgedYahooChart(urls, signal) {
   };
   const onAbort = () => abort(signal?.reason ?? new Error("YAHOO_CHART_ABORTED"));
   signal?.addEventListener("abort", onAbort, { once: true });
-  const timer = setTimeout(() => abort(new Error("YAHOO_CHART_BUDGET_EXCEEDED")), YAHOO_CHART_BUDGET_MS);
-  const first = validChart(urls[0], controllers[0].signal);
+  const armNetworkBudget = () => {
+    if (finished || deadlineTimer) return;
+    deadlineTimer = setTimeout(() => abort(new Error("YAHOO_CHART_BUDGET_EXCEEDED")), budgetMs);
+    hedgeTimer = setTimeout(() => startSecond(), YAHOO_HEDGE_DELAY_MS);
+  };
+  let resolveSecond = () => {
+  };
+  let rejectSecond = () => {
+  };
   const second = new Promise((resolve21, reject) => {
-    hedgeTimer = setTimeout(() => {
-      if (finished || signal?.aborted) return;
-      validChart(urls[1], controllers[1].signal).then(resolve21, reject);
-    }, YAHOO_HEDGE_DELAY_MS);
+    resolveSecond = resolve21;
+    rejectSecond = reject;
   });
+  let secondStarted = false;
+  function startSecond() {
+    if (secondStarted || finished || signal?.aborted) return;
+    secondStarted = true;
+    validChart(urls[1], controllers[1].signal, { onNetworkStart: armNetworkBudget }, budgetMs).then(resolveSecond, rejectSecond);
+  }
+  const onPreNetworkFailure = (error) => {
+    if (finished) return;
+    if (error instanceof Error && error.message === "YAHOO_RATE_LIMIT_COOLDOWN") {
+      abort(error);
+      return;
+    }
+    startSecond();
+  };
+  const first = validChart(urls[0], controllers[0].signal, {
+    onNetworkStart: armNetworkBudget,
+    onPreNetworkFailure
+  }, budgetMs);
+  first.catch((error) => {
+    if (finished) return;
+    if (error instanceof Error && error.message === "YAHOO_RATE_LIMIT_COOLDOWN") abort(error);
+    else startSecond();
+  });
+  second.catch(() => void 0);
   try {
     return await Promise.race([Promise.any([first, second]), deadline]);
   } catch (error) {
@@ -9930,7 +9978,7 @@ async function hedgedYahooChart(urls, signal) {
     throw error;
   } finally {
     finished = true;
-    clearTimeout(timer);
+    clearTimeout(deadlineTimer);
     clearTimeout(hedgeTimer);
     signal?.removeEventListener("abort", onAbort);
     controllers[0].abort();
@@ -9949,7 +9997,7 @@ function isYahooSymbolNotFound(message) {
   if (!message) return false;
   return /YAHOO_CHART_HTTP_404|YAHOO_CHART_EMPTY_RESULT|YAHOO_HEDGED_PAIR_FAILED:.*(?:404|EMPTY_RESULT)/u.test(message);
 }
-async function fetchYahooChart(symbol2, params, signal) {
+async function fetchYahooChart(symbol2, params, signal, budgetMs = YAHOO_CHART_BUDGET_MS) {
   const query = params ? [
     params.range ? `range=${params.range}&interval=${params.interval}` : `period1=0&period2=9999999999&interval=${params.interval}`
   ] : ["range=1mo&interval=1d"];
@@ -9965,7 +10013,7 @@ async function fetchYahooChart(symbol2, params, signal) {
         return await hedgedYahooChart([
           `https://query1.finance.yahoo.com/v8/finance/chart/${encoded}?${q}`,
           `https://query2.finance.yahoo.com/v8/finance/chart/${encoded}?${q}`
-        ], signal).then((result2) => {
+        ], signal, budgetMs).then((result2) => {
           if (result2.meta?.symbol && cleanTicker(result2.meta.symbol) !== cleanTicker(candidate)) {
             throw new Error("YAHOO_PROVIDER_SYMBOL_MISMATCH");
           }
@@ -10118,7 +10166,8 @@ function aggregateYahooDerivedTimeframe(timeframe2, rows6) {
 async function getQuote2(entryOrTicker, options = {}) {
   const ticker = getTickerFromEntry(entryOrTicker);
   const symbol2 = yahooSymbol(ticker, options);
-  const result2 = await fetchYahooChart(symbol2, void 0, options.signal);
+  const budgetMs = options.purpose === "scanner" ? YAHOO_SCANNER_CHART_BUDGET_MS : YAHOO_CHART_BUDGET_MS;
+  const result2 = await fetchYahooChart(symbol2, void 0, options.signal, budgetMs);
   const quote2 = result2.indicators?.quote?.[0];
   if (!quote2?.close?.length) {
     throw new Error(`YAHOO_PROVIDER_MARKER_20260711_NO_CLOSE:${symbol2}`);
@@ -10199,7 +10248,8 @@ async function getCandles2(entryOrTicker, timeframe2, options = {}) {
     if (sourceTimeframe === "5m") params.range = "10d";
     if (sourceTimeframe === "1m") params.range = "5d";
   }
-  const result2 = await fetchYahooChart(symbol2, params, options.signal);
+  const budgetMs = options.purpose === "scanner" ? YAHOO_SCANNER_CHART_BUDGET_MS : YAHOO_CHART_BUDGET_MS;
+  const result2 = await fetchYahooChart(symbol2, params, options.signal, budgetMs);
   const rows6 = normalizeYahooCandles(result2);
   return aggregateYahooDerivedTimeframe(requestedTimeframe, rows6);
 }
@@ -34876,6 +34926,7 @@ var APPROVED_FREE_GEMINI_MODELS = Object.freeze([
   "gemini-3.1-flash-lite"
 ]);
 var APPROVED_FREE_GROQ_MODELS = Object.freeze([
+  "qwen/qwen3.8-27b",
   "openai/gpt-oss-20b"
 ]);
 var PAID_MODEL_MARKERS = /(^|[-_/])(pro|ultra|max|opus|sonnet|gpt-4|gpt-5|o1|o3)([-_/]|$)/iu;
@@ -35342,9 +35393,10 @@ function resolveModelChain(provider) {
 }
 function isApprovedFreeModel2(provider, model) {
   const target = normalize(model);
-  if (!target) return false;
+  if (!target || KNOWN_DEAD_MODELS.includes(target)) return false;
   if (resolveModelChain(provider).includes(target)) return true;
   if (readCachedModel(provider) === target) return true;
+  if (MODEL_PRIORITIES[provider].includes(target)) return true;
   return false;
 }
 
@@ -44823,30 +44875,44 @@ var SCANNER_PLAN_STOP_ATR_MULTIPLE = 1.25;
 var SCANNER_PLAN_MIN_STOP_PCT = 8e-3;
 var SCANNER_PLAN_TARGET1_R = 1.5;
 var SCANNER_PLAN_TARGET2_R = 2.2;
+var SCANNER_PLAN_FEE_RATE_PER_LEG = 6e-4;
+var SCANNER_PLAN_SLIPPAGE_RATE_PER_LEG = 18e-4;
+var SCANNER_PLAN_NET_RISK_REWARD = 1;
 function computeScannerPlanLevels(input) {
   const { price, atr: atr6, direction } = input;
   if (!(price > 0) || !(atr6 > 0)) return null;
   const risk = Math.max(atr6 * SCANNER_PLAN_STOP_ATR_MULTIPLE, price * SCANNER_PLAN_MIN_STOP_PCT);
   if (!(risk > 0)) return null;
+  const spread = Number.isFinite(input.spreadPercent) && Number(input.spreadPercent) > 0 ? Number(input.spreadPercent) / 100 / 2 : 0;
+  const costPerLeg = SCANNER_PLAN_FEE_RATE_PER_LEG + SCANNER_PLAN_SLIPPAGE_RATE_PER_LEG + spread;
+  const k = 1 - costPerLeg;
+  const roundTripCost = 2 * price * costPerLeg;
+  if (!(k > 0)) return null;
+  const target1Distance = Math.max(
+    risk * SCANNER_PLAN_TARGET1_R,
+    (SCANNER_PLAN_NET_RISK_REWARD * (risk * k + roundTripCost) + roundTripCost) / k
+  );
+  const target2Distance = target1Distance * (SCANNER_PLAN_TARGET2_R / SCANNER_PLAN_TARGET1_R);
+  const rewardRisk = target1Distance / risk;
   if (direction === "LONG") {
     const stopPrice2 = price - risk;
     return {
       stopPrice: stopPrice2,
-      target1: price + risk * SCANNER_PLAN_TARGET1_R,
-      target2: price + risk * SCANNER_PLAN_TARGET2_R,
+      target1: price + target1Distance,
+      target2: price + target2Distance,
       risk,
-      rewardRisk: SCANNER_PLAN_TARGET1_R
+      rewardRisk
     };
   }
   const stopPrice = price + risk;
-  const target1 = price - risk * SCANNER_PLAN_TARGET1_R;
+  const target1 = price - target1Distance;
   if (!(target1 > 0)) return null;
   return {
     stopPrice,
     target1,
-    target2: Math.max(price * 0.01, price - risk * SCANNER_PLAN_TARGET2_R),
+    target2: Math.max(price * 0.01, price - target2Distance),
     risk,
-    rewardRisk: SCANNER_PLAN_TARGET1_R
+    rewardRisk
   };
 }
 
@@ -77579,7 +77645,7 @@ function createPaperJournalRouter(dependencies = {}) {
         ...policyBefore,
         totalCapitalKrw: Math.max(ADMIN_MARKET_INITIAL_KRW, policyBefore.totalCapitalKrw)
       }, PRODUCTION_ADMIN_MAX_SINGLE_ENTRY_KRW);
-      const safe3 = enforceMemberTradingPolicy(candidate, policyBefore);
+      const safe3 = enforceMemberTradingPolicy(candidate, policyBefore, { admin: true });
       if (safe3.totalCapitalKrw !== policyBefore.totalCapitalKrw) {
         await adminPolicyWriter(request, owner, safe3);
       }
@@ -89972,6 +90038,18 @@ function createBoundedScannerService(dependencies = defaultDependencies3) {
         // Public diagnostics must not expose raw upstream URLs, keys or bodies.
         message: outcome.status === "timed_out" ? "\uC2DC\uC7A5\uB370\uC774\uD130 \uC870\uD68C \uC2DC\uAC04\uC774 \uCD08\uACFC\uB418\uC5C8\uC2B5\uB2C8\uB2E4." : "\uC2DC\uC7A5\uB370\uC774\uD130\uB97C \uD655\uC778\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4."
       }));
+      if (failures.length > 0) {
+        const codes = work.outcomes.filter((outcome) => outcome.status !== "fulfilled").slice(0, 8).map((outcome) => {
+          const symbol2 = String(pool[outcome.index]?.ticker ?? "");
+          if (outcome.status === "timed_out") return `${symbol2}:timeout`;
+          const original = outcome.reason instanceof ScanProviderWorkError ? outcome.reason.originalError : outcome.reason;
+          const message2 = original instanceof Error ? original.message : String(original ?? "");
+          const tokens = message2.match(/\b(?:YAHOO_[A-Z0-9_]+|HTTP_[0-9]{3}|ECONN[A-Z0-9_]*|ETIMEDOUT|ABORT_ERR)\b/gu);
+          const code = tokens?.length ? [...new Set(tokens)].slice(0, 3).join("|") : outcome.reason instanceof ScanProviderWorkError ? "PROVIDER_ERROR" : "INVALID_DATA";
+          return `${symbol2}:${code}`;
+        });
+        console.warn(`[STOCK_SCANNER_FAILURES] market=${market} timeframe=${timeframe2} failed=${failures.length}/${work.startedCount} ${codes.join(",")}`);
+      }
       const providerFailureCount = providerErrorCount + timeoutCount;
       const unreliable = pool.length > 0 && providerFailureCount > 0 && (completedCount === 0 || work.startedCount > 0 && providerFailureCount >= Math.max(3, Math.ceil(work.startedCount * 0.8)) && completedCount < Math.min(3, pool.length));
       if (unreliable) {
@@ -93925,10 +94003,15 @@ function attachEvidence(card, evidence3, delta) {
     warnings: delta < 0 ? [.../* @__PURE__ */ new Set([...card.warnings, `${label}: ${evidence3.reasons.slice(0, 2).join(" \xB7 ")}`])] : card.warnings
   };
 }
+function flowEvidenceObservedAt(card, nowMs) {
+  const parsed = Date.parse(String(card?.observedAt ?? ""));
+  if (Number.isFinite(parsed)) return new Date(parsed).toISOString();
+  return new Date(nowMs).toISOString();
+}
 function applyKrFlowOverlay(input) {
   const { card, snapshot: snapshot3, nowMs } = input;
   if (card.direction !== "LONG") return card;
-  const observedAt2 = new Date(nowMs).toISOString();
+  const observedAt2 = flowEvidenceObservedAt(card, nowMs);
   if (!snapshot3) {
     return attachEvidence(card, {
       key: "flow",
@@ -93974,7 +94057,7 @@ function applyUsVolumeFlowOverlay(input) {
   const { card, candles, nowMs } = input;
   if (card.direction !== "LONG") return card;
   const snapshot3 = usVolumeFlowFromCandles(candles);
-  const observedAt2 = new Date(nowMs).toISOString();
+  const observedAt2 = flowEvidenceObservedAt(card, nowMs);
   if (!snapshot3) {
     return attachEvidence(card, {
       key: "volume-flow",
@@ -96628,6 +96711,18 @@ async function deliverScannerTelegramAlerts(alerts, sender = sendTelegramAlert, 
 var MAX_CALC_ALERTS_PER_BATCH = 5;
 var CALC_ALERT_DUPLICATE_WINDOW_MS = 45 * 6e4;
 var CALC_ALERT_COOLDOWN_MS = 20 * 6e4;
+var CALC_ALERT_MIN_SIGNAL_WINDOW_MS = 60 * 6e4;
+var CALC_ALERT_MAX_SIGNAL_WINDOW_MS = 24 * 60 * 6e4;
+function scannerCalcAlertDedupeKey(card) {
+  return `calc:${card.market}:${card.symbol}:${card.direction}`;
+}
+function scannerCalcAlertDuplicateWindowMs(card, nowMs = Date.now()) {
+  const expiresAtMs = Date.parse(card.expiresAt ?? "");
+  if (!Number.isFinite(expiresAtMs)) return CALC_ALERT_DUPLICATE_WINDOW_MS;
+  const remaining = expiresAtMs - nowMs;
+  if (!(remaining > 0)) return CALC_ALERT_MIN_SIGNAL_WINDOW_MS;
+  return Math.max(CALC_ALERT_MIN_SIGNAL_WINDOW_MS, Math.min(remaining, CALC_ALERT_MAX_SIGNAL_WINDOW_MS));
+}
 function calcAlertDestination(card) {
   const room = scannerTelegramRoomFor(card);
   const dedicated = room ? scannerTelegramRoomChatId(room) : null;
@@ -96686,8 +96781,8 @@ async function deliverScannerCalcTelegramAlerts(cards, context2 = {}, sender = s
       market: card.market,
       currentPrice: card.price > 0 ? card.price : void 0,
       details: details2,
-      dedupeKey: `calc:${card.market}:${card.symbol}:${card.direction}:${card.observedAt || context2.generatedAt || ""}`,
-      duplicateWindowMs: CALC_ALERT_DUPLICATE_WINDOW_MS,
+      dedupeKey: scannerCalcAlertDedupeKey(card),
+      duplicateWindowMs: scannerCalcAlertDuplicateWindowMs(card),
       cooldownMs: CALC_ALERT_COOLDOWN_MS,
       destinationChatId,
       linkPreview: false
@@ -97228,6 +97323,14 @@ function cryptoScanConcurrency() {
   const capacity = Number(processWideProviderAdmission.snapshot().configuredProviderCapacity);
   return Number.isSafeInteger(capacity) && capacity > 0 ? Math.min(CONCURRENCY, capacity) : CONCURRENCY;
 }
+var CRYPTO_FAILURE_CODE_TOKENS = /\b(?:CRYPTO_[A-Z0-9_]+|UPBIT_[A-Z0-9_]+|BITGET_[A-Z0-9_]+|HTTP_[0-9]{3}|PROVIDER_[A-Z0-9_]+|SCAN_[A-Z0-9_]+|ECONN[A-Z0-9_]*|ETIMEDOUT|ABORT_ERR)\b/gu;
+function safeCryptoScanFailureCode(failure4) {
+  if (failure4.reason === "timeout") return "timeout";
+  const tokens = failure4.message.match(CRYPTO_FAILURE_CODE_TOKENS);
+  if (tokens?.length) return [...new Set(tokens)].slice(0, 3).join("|");
+  if (/abort/iu.test(failure4.message)) return "ABORTED";
+  return failure4.reason === "invalid_data" ? "INVALID_DATA" : "UNKNOWN";
+}
 var MAX_BATCH_SIZE = 40;
 var CACHE_TTL_MS5 = 5 * 6e4;
 var CryptoPublicRequestGate = class {
@@ -97738,7 +97841,13 @@ function pricePlan3(ticker, candles, direction, market) {
   const resistance = Math.max(...recent.map((row5) => row5.high));
   const digits = market === "spot" ? ticker.price >= 1e3 ? 0 : ticker.price >= 1 ? 4 : 8 : ticker.price >= 1 ? 4 : 8;
   const format = (value2) => round12(Math.max(0, value2), digits);
-  const levels2 = computeScannerPlanLevels({ price: ticker.price, atr: currentAtr, direction });
+  const tickerSpreadPercent = ticker.bid != null && ticker.ask != null && ticker.bid > 0 && ticker.ask >= ticker.bid ? (ticker.ask - ticker.bid) / ((ticker.ask + ticker.bid) / 2) * 100 : null;
+  const levels2 = computeScannerPlanLevels({
+    price: ticker.price,
+    atr: currentAtr,
+    direction,
+    spreadPercent: tickerSpreadPercent
+  });
   if (!levels2) return empty;
   if (direction === "LONG") {
     return {
@@ -98160,44 +98269,45 @@ function createCryptoSignalScannerService(providers2 = defaultProviders2) {
       const learnedNoiseFilter = await loadLearnedSignalFilter(request.market === "spot" ? "SPOT" : "FUTURES").catch(() => null);
       filterMs = Math.max(0, providers2.now() - filterStartedAt);
       const prePoolElapsedMs = Math.max(0, providers2.now() - startedAt);
-      const workDeadlineMs = Math.max(1e3, DEADLINE_MS - prePoolElapsedMs);
-      const work = await runBoundedWorkPool(
+      const workDeadlineMs = Math.max(1e3, Math.floor(DEADLINE_MS - prePoolElapsedMs));
+      const scanSymbol = async (ticker, _index, signal) => {
+        const prefetchedSpread = prefetchedSpreads?.get(ticker.symbol);
+        const [candles, contextCandles, spread] = await Promise.all([
+          providers2.getCandles(request.market, ticker.symbol, request.timeframe, signal),
+          request.timeframe === contextTimeframe ? Promise.resolve(null) : providers2.getCandles(request.market, ticker.symbol, contextTimeframe, signal).catch(() => []),
+          prefetchedSpread ? Promise.resolve(prefetchedSpread) : providers2.getSpread(request.market, ticker, signal)
+        ]);
+        const candidate = analyze2(
+          { ...request, strategyMode },
+          { ...ticker, ...spread },
+          candles,
+          spread,
+          providers2.now()
+        );
+        if (!candidate) return null;
+        const hardened = applyScannerQuantHardening({
+          card: candidate,
+          timeframe: request.timeframe,
+          candles,
+          contextCandles: contextCandles ?? candles,
+          contextTimeframe,
+          strategyMode,
+          allowShort: request.market === "futures",
+          now: providers2.now()
+        });
+        return applyNoiseFilterToCard({
+          card: hardened,
+          lane: request.market === "spot" ? "SPOT" : "FUTURES",
+          timeframe: request.timeframe,
+          candles,
+          contextCandles: contextCandles?.length ? contextCandles : candles,
+          nowMs: providers2.now(),
+          learnedFilter: learnedNoiseFilter
+        });
+      };
+      let work = await runBoundedWorkPool(
         batch,
-        async (ticker, _index, signal) => {
-          const prefetchedSpread = prefetchedSpreads?.get(ticker.symbol);
-          const [candles, contextCandles, spread] = await Promise.all([
-            providers2.getCandles(request.market, ticker.symbol, request.timeframe, signal),
-            request.timeframe === contextTimeframe ? Promise.resolve(null) : providers2.getCandles(request.market, ticker.symbol, contextTimeframe, signal).catch(() => []),
-            prefetchedSpread ? Promise.resolve(prefetchedSpread) : providers2.getSpread(request.market, ticker, signal)
-          ]);
-          const candidate = analyze2(
-            { ...request, strategyMode },
-            { ...ticker, ...spread },
-            candles,
-            spread,
-            providers2.now()
-          );
-          if (!candidate) return null;
-          const hardened = applyScannerQuantHardening({
-            card: candidate,
-            timeframe: request.timeframe,
-            candles,
-            contextCandles: contextCandles ?? candles,
-            contextTimeframe,
-            strategyMode,
-            allowShort: request.market === "futures",
-            now: providers2.now()
-          });
-          return applyNoiseFilterToCard({
-            card: hardened,
-            lane: request.market === "spot" ? "SPOT" : "FUTURES",
-            timeframe: request.timeframe,
-            candles,
-            contextCandles: contextCandles?.length ? contextCandles : candles,
-            nowMs: providers2.now(),
-            learnedFilter: learnedNoiseFilter
-          });
-        },
+        scanSymbol,
         {
           concurrency: cryptoScanConcurrency(),
           deadlineMs: workDeadlineMs,
@@ -98213,6 +98323,49 @@ function createCryptoSignalScannerService(providers2 = defaultProviders2) {
           }
         }
       );
+      if (work.timedOutCount > 0 && !work.deadlineReached && !work.aborted && !request.signal?.aborted) {
+        const retryIndexes = work.outcomes.filter((outcome) => outcome.status === "timed_out").map((outcome) => outcome.index);
+        const remainingMs = DEADLINE_MS - Math.max(0, providers2.now() - startedAt);
+        if (retryIndexes.length > 0 && remainingMs > 300) {
+          const retryBatch = retryIndexes.map((index) => batch[index]);
+          const retryWork = await runBoundedWorkPool(
+            retryBatch,
+            (ticker, retryIndex, signal) => scanSymbol(ticker, retryIndexes[retryIndex] ?? 0, signal),
+            {
+              concurrency: cryptoScanConcurrency(),
+              deadlineMs: Math.max(1, Math.floor(Math.min(ITEM_TIMEOUT_MS2 + 500, remainingMs))),
+              itemTimeoutMs: ITEM_TIMEOUT_MS2,
+              signal: request.signal,
+              now: providers2.now,
+              admission: {
+                identity: {
+                  provider: "crypto-scanner",
+                  domain: request.market,
+                  operationClass: "asset-scan"
+                }
+              }
+            }
+          );
+          const recovered = /* @__PURE__ */ new Map();
+          for (const outcome of retryWork.outcomes) {
+            const originalIndex = retryIndexes[outcome.index];
+            if (originalIndex == null || outcome.status !== "fulfilled") continue;
+            recovered.set(originalIndex, { ...outcome, index: originalIndex });
+          }
+          if (recovered.size > 0) {
+            const outcomes = work.outcomes.map((outcome) => recovered.get(outcome.index) ?? outcome);
+            work = {
+              ...work,
+              outcomes,
+              startedCount: outcomes.length,
+              fulfilledCount: outcomes.filter((outcome) => outcome.status === "fulfilled").length,
+              rejectedCount: outcomes.filter((outcome) => outcome.status === "rejected").length,
+              timedOutCount: outcomes.filter((outcome) => outcome.status === "timed_out").length,
+              elapsedMs: work.elapsedMs + retryWork.elapsedMs
+            };
+          }
+        }
+      }
       const scanElapsedMs = Math.max(0, providers2.now() - startedAt);
       if (scanElapsedMs > 8e3 || work.elapsedMs > 7e3 || work.timedOutCount > 3) {
         console.log("[crypto-scan] scan-phases", JSON.stringify({
@@ -98237,6 +98390,10 @@ function createCryptoSignalScannerService(providers2 = defaultProviders2) {
         reason: outcome.status === "timed_out" ? "timeout" : outcome.status === "rejected" ? "provider_error" : "invalid_data",
         message: outcome.status === "timed_out" ? `\uC885\uBAA9\uBCC4 ${ITEM_TIMEOUT_MS2}ms timeout` : outcome.reason instanceof Error ? outcome.reason.message.slice(0, 180) : "\uC720\uD6A8\uD55C \uCE94\uB4E4\xB7\uC2DC\uC138\uB97C \uB9CC\uB4E4\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4."
       }));
+      if (failures.length > 0) {
+        const codes = failures.slice(0, 8).map((failure4) => `${failure4.symbol}:${safeCryptoScanFailureCode(failure4)}`);
+        console.warn(`[SCANNER_FAILURES] market=${request.market} timeframe=${request.timeframe} failed=${failures.length}/${batch.length} ${codes.join(",")}`);
+      }
       const evaluatedCards = work.outcomes.filter((outcome) => outcome.status === "fulfilled" && outcome.value != null).map((outcome) => outcome.value).filter((card) => request.minimumScore == null || card.score >= request.minimumScore).filter((card) => request.maximumRiskScore == null || card.riskScore != null && card.riskScore <= request.maximumRiskScore).sort((left, right) => right.score - left.score || right.confidence - left.confidence || right.dataCompleteness - left.dataCompleteness || (right.tradingValue ?? -1) - (left.tradingValue ?? -1) || left.symbol.localeCompare(right.symbol));
       const qualityExcludedCount = evaluatedCards.filter((card) => card.dataQuality?.state === "DATA_UNTRUSTED").length;
       const cards = evaluatedCards.filter((card) => card.dataQuality?.state !== "DATA_UNTRUSTED");

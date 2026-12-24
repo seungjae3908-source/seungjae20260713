@@ -33302,17 +33302,33 @@ async function acquireYahooSlot(url, signal) {
       cleanup();
       yahooQueueTimeoutTotal += 1;
       reject(new Error("YAHOO_QUEUE_TIMEOUT"));
-    }, YAHOO_CHART_BUDGET_MS);
+    }, YAHOO_QUEUE_WAIT_MS);
     timeout.unref?.();
     signal?.addEventListener("abort", onAbort, { once: true });
     yahooWaiters.push(waiter);
   });
 }
-async function fetchJson2(url, signal) {
+async function fetchJson2(url, signal, hooks, budgetMs = YAHOO_CHART_BUDGET_MS) {
   if (yahooInCooldown()) {
-    throw new Error("YAHOO_RATE_LIMIT_COOLDOWN");
+    const error = new Error("YAHOO_RATE_LIMIT_COOLDOWN");
+    hooks?.onPreNetworkFailure?.(error);
+    throw error;
   }
-  const leaseId = await acquireYahooSlot(url, signal);
+  if (signal?.aborted) {
+    const error = signal.reason ?? new Error("YAHOO_CHART_ABORTED");
+    hooks?.onPreNetworkFailure?.(error);
+    throw error;
+  }
+  let leaseId = yahooActiveLeases.size < YAHOO_MAX_CONCURRENT && yahooWaiters.length === 0 ? grantYahooLease(url) : null;
+  if (leaseId == null) {
+    try {
+      leaseId = await acquireYahooSlot(url, signal);
+    } catch (error) {
+      hooks?.onPreNetworkFailure?.(error);
+      throw error;
+    }
+  }
+  hooks?.onNetworkStart?.();
   const hardTimeoutController = new AbortController();
   const combinedSignal = signal ? AbortSignal.any([signal, hardTimeoutController.signal]) : hardTimeoutController.signal;
   const attempt = (async () => {
@@ -33345,7 +33361,7 @@ async function fetchJson2(url, signal) {
         const error = new Error("YAHOO_FETCH_TIMEOUT");
         hardTimeoutController.abort(error);
         reject(error);
-      }, YAHOO_CHART_BUDGET_MS);
+      }, budgetMs);
       timer.unref?.();
       if (signal) {
         onAbort = () => {
@@ -33363,17 +33379,18 @@ async function fetchJson2(url, signal) {
     releaseYahooSlot(leaseId);
   }
 }
-async function validChart(url, signal) {
-  const data = await fetchJson2(url, signal);
+async function validChart(url, signal, hooks, budgetMs = YAHOO_CHART_BUDGET_MS) {
+  const data = await fetchJson2(url, signal, hooks, budgetMs);
   const result = data?.chart?.result?.[0];
   if (!result?.indicators?.quote?.[0]) throw new Error(`YAHOO_CHART_EMPTY_RESULT:${url}`);
   return result;
 }
-async function hedgedYahooChart(urls, signal) {
+async function hedgedYahooChart(urls, signal, budgetMs = YAHOO_CHART_BUDGET_MS) {
   if (signal?.aborted) throw signal.reason ?? new Error("YAHOO_CHART_ABORTED");
   const controllers = [new AbortController(), new AbortController()];
   let finished = false;
   let hedgeTimer;
+  let deadlineTimer;
   let rejectDeadline = () => {
   };
   const deadline = new Promise((_resolve, reject) => {
@@ -33385,14 +33402,43 @@ async function hedgedYahooChart(urls, signal) {
   };
   const onAbort = () => abort(signal?.reason ?? new Error("YAHOO_CHART_ABORTED"));
   signal?.addEventListener("abort", onAbort, { once: true });
-  const timer = setTimeout(() => abort(new Error("YAHOO_CHART_BUDGET_EXCEEDED")), YAHOO_CHART_BUDGET_MS);
-  const first = validChart(urls[0], controllers[0].signal);
+  const armNetworkBudget = () => {
+    if (finished || deadlineTimer) return;
+    deadlineTimer = setTimeout(() => abort(new Error("YAHOO_CHART_BUDGET_EXCEEDED")), budgetMs);
+    hedgeTimer = setTimeout(() => startSecond(), YAHOO_HEDGE_DELAY_MS);
+  };
+  let resolveSecond = () => {
+  };
+  let rejectSecond = () => {
+  };
   const second = new Promise((resolve, reject) => {
-    hedgeTimer = setTimeout(() => {
-      if (finished || signal?.aborted) return;
-      validChart(urls[1], controllers[1].signal).then(resolve, reject);
-    }, YAHOO_HEDGE_DELAY_MS);
+    resolveSecond = resolve;
+    rejectSecond = reject;
   });
+  let secondStarted = false;
+  function startSecond() {
+    if (secondStarted || finished || signal?.aborted) return;
+    secondStarted = true;
+    validChart(urls[1], controllers[1].signal, { onNetworkStart: armNetworkBudget }, budgetMs).then(resolveSecond, rejectSecond);
+  }
+  const onPreNetworkFailure = (error) => {
+    if (finished) return;
+    if (error instanceof Error && error.message === "YAHOO_RATE_LIMIT_COOLDOWN") {
+      abort(error);
+      return;
+    }
+    startSecond();
+  };
+  const first = validChart(urls[0], controllers[0].signal, {
+    onNetworkStart: armNetworkBudget,
+    onPreNetworkFailure
+  }, budgetMs);
+  first.catch((error) => {
+    if (finished) return;
+    if (error instanceof Error && error.message === "YAHOO_RATE_LIMIT_COOLDOWN") abort(error);
+    else startSecond();
+  });
+  second.catch(() => void 0);
   try {
     return await Promise.race([Promise.any([first, second]), deadline]);
   } catch (error) {
@@ -33403,7 +33449,7 @@ async function hedgedYahooChart(urls, signal) {
     throw error;
   } finally {
     finished = true;
-    clearTimeout(timer);
+    clearTimeout(deadlineTimer);
     clearTimeout(hedgeTimer);
     signal?.removeEventListener("abort", onAbort);
     controllers[0].abort();
@@ -33422,7 +33468,7 @@ function isYahooSymbolNotFound(message) {
   if (!message) return false;
   return /YAHOO_CHART_HTTP_404|YAHOO_CHART_EMPTY_RESULT|YAHOO_HEDGED_PAIR_FAILED:.*(?:404|EMPTY_RESULT)/u.test(message);
 }
-async function fetchYahooChart(symbol, params, signal) {
+async function fetchYahooChart(symbol, params, signal, budgetMs = YAHOO_CHART_BUDGET_MS) {
   const query = params ? [
     params.range ? `range=${params.range}&interval=${params.interval}` : `period1=0&period2=9999999999&interval=${params.interval}`
   ] : ["range=1mo&interval=1d"];
@@ -33438,7 +33484,7 @@ async function fetchYahooChart(symbol, params, signal) {
         return await hedgedYahooChart([
           `https://query1.finance.yahoo.com/v8/finance/chart/${encoded}?${q}`,
           `https://query2.finance.yahoo.com/v8/finance/chart/${encoded}?${q}`
-        ], signal).then((result) => {
+        ], signal, budgetMs).then((result) => {
           if (result.meta?.symbol && cleanTicker2(result.meta.symbol) !== cleanTicker2(candidate)) {
             throw new Error("YAHOO_PROVIDER_SYMBOL_MISMATCH");
           }
@@ -33591,7 +33637,8 @@ function aggregateYahooDerivedTimeframe(timeframe, rows) {
 async function getQuote(entryOrTicker, options = {}) {
   const ticker = getTickerFromEntry(entryOrTicker);
   const symbol = yahooSymbol(ticker, options);
-  const result = await fetchYahooChart(symbol, void 0, options.signal);
+  const budgetMs = options.purpose === "scanner" ? YAHOO_SCANNER_CHART_BUDGET_MS : YAHOO_CHART_BUDGET_MS;
+  const result = await fetchYahooChart(symbol, void 0, options.signal, budgetMs);
   const quote = result.indicators?.quote?.[0];
   if (!quote?.close?.length) {
     throw new Error(`YAHOO_PROVIDER_MARKER_20260711_NO_CLOSE:${symbol}`);
@@ -33672,7 +33719,8 @@ async function getCandles(entryOrTicker, timeframe, options = {}) {
     if (sourceTimeframe === "5m") params.range = "10d";
     if (sourceTimeframe === "1m") params.range = "5d";
   }
-  const result = await fetchYahooChart(symbol, params, options.signal);
+  const budgetMs = options.purpose === "scanner" ? YAHOO_SCANNER_CHART_BUDGET_MS : YAHOO_CHART_BUDGET_MS;
+  const result = await fetchYahooChart(symbol, params, options.signal, budgetMs);
   const rows = normalizeYahooCandles(result);
   return aggregateYahooDerivedTimeframe(requestedTimeframe, rows);
 }
@@ -33856,11 +33904,13 @@ async function getQuotesBatch(entries) {
   if (retryItems.length) await runChunks(retryItems);
   return quotes;
 }
-var YAHOO_CHART_BUDGET_MS, YAHOO_HEDGE_DELAY_MS, YAHOO_MAX_CONCURRENT, YAHOO_SLOT_LEASE_MAX_MS, YAHOO_COOLDOWN_BASE_MS, YAHOO_COOLDOWN_MAX_MS, yahooCooldownUntil, yahooCooldownStep, yahooRateLimitTotal, yahooLeaseSeq, yahooServedTotal, yahooQueueTimeoutTotal, yahooQueueWaitMsTotal, yahooReclaimedTotal, yahooActiveLeases, yahooWaiters, yahooLeaseWatchdog, YAHOO_QUOTE_BATCH_TIMEOUT_MS, YAHOO_QUOTE_BATCH_CHUNK_SIZE, YAHOO_QUOTE_SESSION_TTL_MS, yahooQuoteSession;
+var YAHOO_CHART_BUDGET_MS, YAHOO_QUEUE_WAIT_MS, YAHOO_SCANNER_CHART_BUDGET_MS, YAHOO_HEDGE_DELAY_MS, YAHOO_MAX_CONCURRENT, YAHOO_SLOT_LEASE_MAX_MS, YAHOO_COOLDOWN_BASE_MS, YAHOO_COOLDOWN_MAX_MS, yahooCooldownUntil, yahooCooldownStep, yahooRateLimitTotal, yahooLeaseSeq, yahooServedTotal, yahooQueueTimeoutTotal, yahooQueueWaitMsTotal, yahooReclaimedTotal, yahooActiveLeases, yahooWaiters, yahooLeaseWatchdog, YAHOO_QUOTE_BATCH_TIMEOUT_MS, YAHOO_QUOTE_BATCH_CHUNK_SIZE, YAHOO_QUOTE_SESSION_TTL_MS, yahooQuoteSession;
 var init_yahoo = __esm({
   "src/providers/yahoo.ts"() {
     "use strict";
     YAHOO_CHART_BUDGET_MS = 2800;
+    YAHOO_QUEUE_WAIT_MS = 8e3;
+    YAHOO_SCANNER_CHART_BUDGET_MS = 6e3;
     YAHOO_HEDGE_DELAY_MS = 900;
     YAHOO_MAX_CONCURRENT = 8;
     YAHOO_SLOT_LEASE_MAX_MS = 3500;
