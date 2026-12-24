@@ -427,7 +427,12 @@ export function createScannerCryptoFuturesPaperAdmissionEvidenceProducer({
       ));
     }
 
-    const nowMs = now();
+    // 신선도 기준 시각은 소스 판독이 끝난 시점에 다시 캡처한다. 판독 전에
+    // 캡처한 시각을 composer에 넘기면 조회 과정에서 생성된 observedAtMs
+    // (티커·OI·계약규칙·슬리피지·유동성·부분체결·지연·펀딩 비용)가 모두
+    // nowMs보다 미래가 되어 신선도 검사가 전부 STALE_OR_FUTURE로 실패한다
+    // (2026-12-24 실측: 소스 observedAtMs가 nowMs보다 +1.2~4.3초).
+    let nowMs = now();
     if (!finite(nowMs) || nowMs <= 0) return blocked(['P0_C9_EVIDENCE_CLOCK_INVALID'], null, unknownGateObservability(
       ['P0_C9_EVIDENCE_CLOCK_INVALID'], null, id, 'EVIDENCE_SOURCE', 'UNKNOWN', false,
     ));
@@ -448,6 +453,13 @@ export function createScannerCryptoFuturesPaperAdmissionEvidenceProducer({
       const publicEvidence = await readAuthoritativeSource(sources, 'publicEvidence', context);
       const executionObservation = await readAuthoritativeSource(sources, 'executionObservation', context);
       const supplementalCostEvidence = await readAuthoritativeSource(sources, 'supplementalCostEvidence', context);
+
+      nowMs = now();
+      if (!finite(nowMs) || nowMs <= 0) {
+        return blocked(['P0_C9_EVIDENCE_CLOCK_INVALID'], null, unknownGateObservability(
+          ['P0_C9_EVIDENCE_CLOCK_INVALID'], null, id, 'EVIDENCE_SOURCE', 'UNKNOWN', false,
+        ));
+      }
 
       const missingSourceCodes = authoritativeMissingSourceCodes({
         paperCandidate,

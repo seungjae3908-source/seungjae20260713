@@ -475,6 +475,32 @@ export async function deliverScannerTelegramAlerts(
 const MAX_CALC_ALERTS_PER_BATCH = 5;
 const CALC_ALERT_DUPLICATE_WINDOW_MS = 45 * 60_000;
 const CALC_ALERT_COOLDOWN_MS = 20 * 60_000;
+const CALC_ALERT_MIN_SIGNAL_WINDOW_MS = 60 * 60_000;
+const CALC_ALERT_MAX_SIGNAL_WINDOW_MS = 24 * 60 * 60_000;
+
+/**
+ * [2026-12-24] 신호검색기 계산 알림의 중복 판정 키.
+ * 같은 종목·방향의 신호는 스캔할 때마다 가격·observedAt만 바뀌므로(예: 100원 신호 후
+ * 99/98/97원에서 동일 신호가 다시 통과), 관측시각을 키에 넣으면 같은 신호가
+ * 계속 새 신호로 발송된다(실측: AAOIUSDT SHORT 10:42/11:34/12:44 3회, ALT 2회).
+ * 키는 시장·종목·방향만으로 고정하고, 중복창은 카드 만료시각까지로 둔다.
+ */
+export function scannerCalcAlertDedupeKey(
+  card: Pick<ScannerSignalCard, 'market' | 'symbol' | 'direction'>,
+): string {
+  return `calc:${card.market}:${card.symbol}:${card.direction}`;
+}
+
+export function scannerCalcAlertDuplicateWindowMs(
+  card: Pick<ScannerSignalCard, 'expiresAt'>,
+  nowMs: number = Date.now(),
+): number {
+  const expiresAtMs = Date.parse(card.expiresAt ?? '');
+  if (!Number.isFinite(expiresAtMs)) return CALC_ALERT_DUPLICATE_WINDOW_MS;
+  const remaining = expiresAtMs - nowMs;
+  if (!(remaining > 0)) return CALC_ALERT_MIN_SIGNAL_WINDOW_MS;
+  return Math.max(CALC_ALERT_MIN_SIGNAL_WINDOW_MS, Math.min(remaining, CALC_ALERT_MAX_SIGNAL_WINDOW_MS));
+}
 
 function calcAlertDestination(card: ScannerSignalCard): string | null {
   const room = scannerTelegramRoomFor(card);
@@ -557,8 +583,8 @@ export async function deliverScannerCalcTelegramAlerts(
       market: card.market,
       currentPrice: card.price > 0 ? card.price : undefined,
       details,
-      dedupeKey: `calc:${card.market}:${card.symbol}:${card.direction}:${card.observedAt || context.generatedAt || ''}`,
-      duplicateWindowMs: CALC_ALERT_DUPLICATE_WINDOW_MS,
+      dedupeKey: scannerCalcAlertDedupeKey(card),
+      duplicateWindowMs: scannerCalcAlertDuplicateWindowMs(card),
       cooldownMs: CALC_ALERT_COOLDOWN_MS,
       destinationChatId,
       linkPreview: false,

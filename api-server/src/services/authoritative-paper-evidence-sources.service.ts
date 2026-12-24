@@ -130,6 +130,8 @@ type Dependencies = Readonly<{
   publicEvidenceForSupplementalCostForCard(context: EvidenceContext): Promise<ReturnType<typeof buildBitgetFuturesPublicEvidence> | null>;
   executionObservationForSupplementalCostForCard(context: EvidenceContext): Promise<ScannerCryptoFuturesPaperExecutionObservation | null>;
   now: () => number;
+  /** 자연 사이클 단계별 판정 추적(기본 비활성). 실패 지점 확정용 관측 훅이며 값 생성에는 관여하지 않는다. */
+  trace?: (event: Readonly<Record<string, unknown>>) => void;
 }>;
 
 export type AuthoritativePaperNaturalCycleEvidenceSources = Readonly<{
@@ -380,20 +382,96 @@ export function createAuthoritativePaperEvidenceSourceWiring({
     async scanBatchForMarket({ market, signal }) {
       if (market !== 'CRYPTO_FUTURES') throw new Error('AUTHORITATIVE_SCANNER_MARKET_NOT_OWNED');
       const outerSignal = abortSignal(signal);
+      // 대표 결정(2026-12-23): 한 페이지의 공급자 실패/타임아웃이 사이클 전체를
+      // 중단시켜 유니버스 922종목 중 300종목만 평가되고 나머지가 구조적으로
+      // 누락됐다. 페이지 단위로 1회 재시도하고, 그래도 실패하면 그 페이지만
+      // 빈 결과로 건너뛰어 다음 커서로 계속 진행한다(공급자 실패를 0건으로
+      // 꾸미지 않기 위해 페이지 실패 횟수와 사유를 응답에 표시한다).
+      let lastUniverse: { totalCount: number; source?: string } = { totalCount: 0 };
       return async function scanBatch({ market: selectedMarket, cursor }) {
         if (selectedMarket !== 'CRYPTO_FUTURES') throw new Error('AUTHORITATIVE_SCANNER_MARKET_MISMATCH');
-        const scanned = await dependencies.scan({
+        const request = {
           memberId: 'forward-observer-public-only',
-          market: 'futures',
-          strategyMode: 'swing',
+          market: 'futures' as const,
+          strategyMode: 'swing' as const,
           timeframe: FUTURES_LANE.timeframe,
-          condition: 'trend',
+          condition: 'trend' as const,
           cursor,
           batchSize: FUTURES_LANE.batchSize,
           signal: outerSignal,
-        });
-        const aligned = await dependencies.align('futures', scanned, outerSignal);
-        return normalizeRankedScannerResponse(aligned, normalizedSha, dependencies);
+        };
+        let normalized: ScannerResponse | null = null;
+        let pageFailures = 0;
+        let pageErrorCode = 'SCANNER_PAGE_RETRY_EXHAUSTED_CONTINUED';
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          try {
+            const scanned = await dependencies.scan(request);
+            const totalCount = Number(scanned?.universe?.totalCount);
+            if (Number.isFinite(totalCount) && totalCount > 0) {
+              lastUniverse = {
+                totalCount,
+                ...(typeof scanned?.universe?.source === 'string' ? { source: scanned.universe.source } : {}),
+              };
+            }
+            const aligned = await dependencies.align('futures', scanned, outerSignal);
+            normalized = normalizeRankedScannerResponse(aligned, normalizedSha, dependencies);
+            break;
+          } catch (error) {
+            pageFailures += 1;
+            const message = error instanceof Error ? error.message : String(error);
+            pageErrorCode = `SCANNER_PAGE_FAILED_CONTINUED:${message.slice(0, 80)}`;
+            console.error('[authoritative-scan] page failure', JSON.stringify({
+              cursor, attempt: attempt + 1, message: message.slice(0, 200),
+            }));
+            if (outerSignal?.aborted) throw error;
+            if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 400));
+          }
+        }
+        if (normalized == null) {
+          const nextCursor = cursor + FUTURES_LANE.batchSize;
+          // 스킵 페이지는 정규화(랭킹·정체성 부착)를 다시 태우지 않는다. 그
+          // 과정에서 또 예외가 나면 페이지 스킵의 의미가 사라진다.
+          return {
+            requestId: `skip-${cursor}`,
+            market: 'futures',
+            cards: [],
+            alerts: [],
+            failures: [{
+              symbol: '*',
+              reason: 'provider_error',
+              message: pageErrorCode,
+            }],
+            execution: {
+              requestedCount: FUTURES_LANE.batchSize,
+              startedCount: 0,
+              completedCount: 0,
+              providerErrorCount: FUTURES_LANE.batchSize,
+              partial: true,
+              timedOut: false,
+              cancelled: false,
+              hardFilterPassCount: 0,
+              hardFilterRejectedCount: 0,
+              softCandidateCount: 0,
+              finalDisplayedCount: 0,
+            },
+            universe: {
+              totalCount: lastUniverse.totalCount,
+              cursor,
+              nextCursor,
+              ...(lastUniverse.source ? { source: lastUniverse.source } : {}),
+              partial: true,
+              stale: false,
+            },
+            dataState: 'partial',
+            message: '페이지 조회 실패로 건너뛰고 다음 페이지를 계속 평가합니다.',
+            generatedAt: new Date().toISOString(),
+            orderSubmitted: false,
+            exchangeRequestSent: false,
+          } as unknown as ScannerResponse;
+        }
+        return pageFailures > 0
+          ? { ...normalized, execution: { ...normalized.execution, partial: true } }
+          : normalized;
       };
     },
 
@@ -508,9 +586,19 @@ function naturalFundingBoundSupplementalCostInput(input: Readonly<{
   positionNotional: number;
   nowMs: number;
 }>): AuthoritativePaperSupplementalCostInput | null {
-  const costPolicyId = naturalNonEmpty(input.sourceSupplementalCostInput?.costPolicyId)
-    ? input.sourceSupplementalCostInput.costPolicyId.trim()
-    : input.candidate.signal.strategyIdentity.costPolicyVersion;
+  // 비용정책 ID의 정본은 후보의 전략 정체성(costPolicyVersion)이다.
+  // buildAuthoritativePaperFundingHoldingHorizonCost와
+  // composeScannerCryptoFuturesPaperAdmission(P0_C5_COST_POLICY_ID_MISMATCH)이
+  // 모두 이 값과 동일성을 요구한다. 보조비용 파일의 costPolicyId(보정 산출물
+  // 라벨 예: NATURAL_PAPER_COST_POLICY_V4)를 앞세우면 모든 후보가
+  // FUNDING_COST_POLICY_ID_MISMATCH로 차단됐다(실측 2026-12-23).
+  const candidateCostPolicyId = naturalNonEmpty(input.candidate.signal.strategyIdentity.costPolicyVersion)
+    ? input.candidate.signal.strategyIdentity.costPolicyVersion.trim()
+    : null;
+  const costPolicyId = candidateCostPolicyId
+    ?? (naturalNonEmpty(input.sourceSupplementalCostInput?.costPolicyId)
+      ? input.sourceSupplementalCostInput.costPolicyId.trim()
+      : '');
   const fundingCost = buildAuthoritativePaperFundingHoldingHorizonCost({
     candidate: input.candidate,
     riskPolicy: input.riskPolicy,
@@ -691,21 +779,60 @@ export function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
     if (cached) return cached;
     const pending = (async (): Promise<NaturalCycleResolution> => {
       let partial = naturalEmptyResolution();
+      const cycleState: {
+        iteration: number | null;
+        probeQuantity: number | null;
+        targetQuantity: number | null;
+        sizedNotional: number | null;
+      } = { iteration: null, probeQuantity: null, targetQuantity: null, sizedNotional: null };
+      const traceNatural = (stage: string, detail: Readonly<Record<string, unknown>> = {}) => {
+        const trace = dependencies.trace;
+        if (typeof trace !== 'function') return;
+        const rawSymbol = (context?.card as { symbol?: unknown } | undefined)?.symbol;
+        try {
+          trace(Object.freeze({
+            stage,
+            symbol: typeof rawSymbol === 'string' ? rawSymbol : null,
+            iteration: cycleState.iteration,
+            probeQuantity: cycleState.probeQuantity,
+            targetQuantity: cycleState.targetQuantity,
+            sizedNotional: cycleState.sizedNotional,
+            ...detail,
+          }));
+        } catch {
+          // 추적 실패가 증거 판정을 바꾸지 않는다.
+        }
+      };
       try {
         const candidate = baseWiring.paperCandidateForCard(context);
         const learning = baseWiring.learningSnapshotForCard(context);
-        if (!candidate || !learning) return partial;
+        if (!candidate || !learning) {
+          traceNatural('CANDIDATE_OR_LEARNING_MISSING', {
+            hasCandidate: Boolean(candidate),
+            hasLearning: Boolean(learning),
+          });
+          return partial;
+        }
         const snapshotValue = await paperStateSnapshot(context);
-        if (snapshotValue == null) return partial;
+        if (snapshotValue == null) {
+          traceNatural('PAPER_STATE_SNAPSHOT_MISSING');
+          return partial;
+        }
         let nowMs = dependencies.now();
         const snapshot = validateImmutablePaperTradingStateSnapshot(snapshotValue, nowMs);
         const state = snapshot.state;
         partial = naturalEmptyResolution({ paperStateSnapshot: snapshot, paperState: state });
 
         const marketEvidence = await publicEvidence(context);
-        if (!marketEvidence || marketEvidence.dataQuality !== 'ready') return partial;
+        if (!marketEvidence || marketEvidence.dataQuality !== 'ready') {
+          traceNatural('PUBLIC_EVIDENCE_NOT_READY', { dataQuality: marketEvidence?.dataQuality ?? null });
+          return partial;
+        }
         const symbol = naturalSymbol(candidate.signal.symbol);
-        if (!symbol || naturalSymbol(marketEvidence.symbol) !== symbol) return partial;
+        if (!symbol || naturalSymbol(marketEvidence.symbol) !== symbol) {
+          traceNatural('SYMBOL_MISMATCH', { candidateSymbol: symbol, evidenceSymbol: marketEvidence.symbol ?? null });
+          return partial;
+        }
         partial = naturalEmptyResolution({ ...partial, publicEvidence: marketEvidence });
         // 공개증거 조회는 사이클 시작 이후에 완료된다. observedAtMs가 조회
         // 완료 시각이므로 신선도 기준 시각도 조회 뒤로 맞춘다(미래 관측 거부 방지).
@@ -713,7 +840,10 @@ export function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
 
         const strategyScope = candidate.signal.strategyIdentity.strategyId;
         const direction = candidate.signal.direction;
-        if (direction !== 'LONG' && direction !== 'SHORT') return partial;
+        if (direction !== 'LONG' && direction !== 'SHORT') {
+          traceNatural('DIRECTION_INVALID', { direction: String(direction) });
+          return partial;
+        }
         const request = Object.freeze({
           market: 'CRYPTO_FUTURES' as const,
           symbol,
@@ -729,7 +859,13 @@ export function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
         // 시작 시각(nowMs)은 공개증거 조회보다 이전이라 레코드보다 과거가 되어
         // 구조적으로 '미래 관측'으로 거부됐다. 판독 직후 시각으로 신선도를 본다.
         const executionRiskPolicy = naturalExecutionRiskPolicy(policySource, request, dependencies.now());
-        if (!executionRiskPolicy) return partial;
+        if (!executionRiskPolicy) {
+          traceNatural('RISK_POLICY_INVALID', {
+            policyStatus: policySource?.status ?? null,
+            blockers: Array.isArray(policySource?.blockers) ? policySource.blockers : [],
+          });
+          return partial;
+        }
         nowMs = dependencies.now();
         const sourceSupplementalCostInput = await sources.supplementalCostInputForCard(context).catch(() => null);
 
@@ -741,21 +877,47 @@ export function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
           });
         const positionTiers = naturalPositionTierRows(tierPayload);
         const quantityPrecision = naturalQuantityPrecision(marketEvidence.sizeMultiplier);
-        if (!positionTiers || quantityPrecision == null) return partial;
+        if (!positionTiers || quantityPrecision == null) {
+          traceNatural('POSITION_TIERS_INVALID', {
+            hasTiers: Boolean(positionTiers),
+            quantityPrecision: quantityPrecision ?? null,
+            sizeMultiplier: marketEvidence.sizeMultiplier ?? null,
+          });
+          return partial;
+        }
 
         const dataMaxAgeMs = forwardObserverDataMaxAgeMs(candidate.signal.timeframe);
         const dataObservedAtMs = Date.parse(learning.dataTimestamp);
         if (!naturalFresh(dataObservedAtMs, dataMaxAgeMs, nowMs)
           || !naturalPositive(learning.entryPrice)
-          || !naturalPositive(learning.stopLoss)) return partial;
+          || !naturalPositive(learning.stopLoss)) {
+          traceNatural('LEARNING_FRESHNESS_OR_PRICE_INVALID', {
+            dataObservedAtMs: Number.isFinite(dataObservedAtMs) ? dataObservedAtMs : null,
+            dataMaxAgeMs,
+            nowMs,
+            fresh: naturalFresh(dataObservedAtMs, dataMaxAgeMs, nowMs),
+            entryPrice: learning.entryPrice ?? null,
+            stopLoss: learning.stopLoss ?? null,
+          });
+          return partial;
+        }
 
         const stablePolicyProducer = async () => policySource;
         const seenQuantities = new Set<string>();
         let probeQuantity = marketEvidence.minTradeNum;
         for (let iteration = 0; iteration < NATURAL_CYCLE_MAX_SIZING_ITERATIONS; iteration += 1) {
-          if (!naturalPositive(probeQuantity)) return partial;
+          cycleState.iteration = iteration;
+          cycleState.probeQuantity = probeQuantity;
+          cycleState.sizedNotional = probeQuantity * learning.entryPrice;
+          if (!naturalPositive(probeQuantity)) {
+            traceNatural('PROBE_QUANTITY_INVALID', { iteration, probeQuantity: String(probeQuantity) });
+            return partial;
+          }
           const quantityIdentity = probeQuantity.toPrecision(15);
-          if (seenQuantities.has(quantityIdentity)) return partial;
+          if (seenQuantities.has(quantityIdentity)) {
+            traceNatural('SIZING_REPEATED_QUANTITY', { iteration, probeQuantity });
+            return partial;
+          }
           seenQuantities.add(quantityIdentity);
           const sizedNotional = probeQuantity * learning.entryPrice;
           const sizedContractInput: SizedContractInput = Object.freeze({
@@ -807,10 +969,21 @@ export function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
           });
           nowMs = dependencies.now();
           const executionInput = latencyCollection.requestResult;
-          if (!executionInput) return partial;
+          if (!executionInput) {
+            traceNatural('EXECUTION_INPUT_MISSING', {
+              iteration,
+              probeQuantity,
+              latencyStatus: latencyCollection?.latency?.status ?? null,
+              requestResultPresent: latencyCollection?.requestResult != null,
+            });
+            return partial;
+          }
           const executionObservation = buildAuthoritativePaperExecutionObservation(executionInput);
           const slippagePercent = executionObservation.slippage.valuePercent;
-          if (!Number.isFinite(slippagePercent) || slippagePercent < 0) return partial;
+          if (!Number.isFinite(slippagePercent) || slippagePercent < 0) {
+            traceNatural('SLIPPAGE_INVALID', { iteration, slippagePercent: String(slippagePercent) });
+            return partial;
+          }
           const fundingBoundSupplementalCostInput = naturalFundingBoundSupplementalCostInput({
             candidate,
             riskPolicy: policySource.policyEvidence,
@@ -826,7 +999,19 @@ export function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
             latency: latencyCollection.latency,
           });
           const supplementalCostInput = latencyBinding.supplementalCostInput;
-          if (!supplementalCostInput || !supplementalCostInput.funding) return partial;
+          if (!supplementalCostInput || !supplementalCostInput.funding) {
+            traceNatural('SUPPLEMENTAL_COST_INPUT_MISSING', {
+              iteration,
+              hasInput: Boolean(supplementalCostInput),
+              hasFunding: Boolean(supplementalCostInput?.funding),
+              fundingStatus: fundingBoundSupplementalCostInput == null ? 'FUNDING_BOUND_NULL' : 'FUNDING_BOUND_PRESENT',
+              sourceSupplementalCostPresent: sourceSupplementalCostInput != null,
+              sourceSymbolScopes: Array.isArray((sourceSupplementalCostInput as { symbolScopes?: unknown } | null)?.symbolScopes)
+                ? ((sourceSupplementalCostInput as { symbolScopes?: unknown[] }).symbolScopes ?? []).length
+                : null,
+            });
+            return partial;
+          }
           const supplementalAudit = auditAuthoritativeSupplementalCostSources({
             publicEvidence: marketEvidence,
             executionObservation,
@@ -913,9 +1098,33 @@ export function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
             }),
           }, stablePolicyProducer, nowMs);
           const targetQuantity = bridge.sizingEvidence.targetQuantity;
+          cycleState.targetQuantity = typeof targetQuantity === 'number' ? targetQuantity : null;
+          traceNatural('SIZING_ITERATION', {
+            bridgeStatus: bridge.sizingEvidence.status,
+            bridgeTargetQuantity: typeof targetQuantity === 'number' ? targetQuantity : null,
+            probeToPrecision15: probeQuantity.toPrecision(15),
+            targetToPrecision15: typeof targetQuantity === 'number' ? targetQuantity.toPrecision(15) : null,
+            quantityPrecision,
+            quantityStep: marketEvidence.sizeMultiplier,
+          });
           if (bridge.policySource !== policySource
             || bridge.sizingEvidence.status !== 'PRESENT'
-            || !naturalPositive(targetQuantity)) return partial;
+            || !naturalPositive(targetQuantity)) {
+            traceNatural('RISK_SIZING_BRIDGE_INVALID', {
+              iteration,
+              probeQuantity,
+              targetQuantity: targetQuantity == null ? null : String(targetQuantity),
+              policySame: bridge?.policySource === policySource,
+              sizingStatus: bridge?.sizingEvidence?.status ?? null,
+              sizingBlockers: Array.isArray((bridge?.sizingEvidence as { blockers?: readonly unknown[] } | null)?.blockers)
+                ? (bridge?.sizingEvidence as { blockers?: readonly unknown[] }).blockers
+                : [],
+              sizingEvidenceKeys: bridge?.sizingEvidence && typeof bridge.sizingEvidence === 'object'
+                ? Object.keys(bridge.sizingEvidence).slice(0, 12)
+                : [],
+            });
+            return partial;
+          }
           const converged = Math.abs(targetQuantity - probeQuantity)
             <= Number.EPSILON * Math.max(1, Math.abs(targetQuantity), Math.abs(probeQuantity)) * 8;
           if (!converged) {
@@ -938,7 +1147,11 @@ export function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
             latency: latencyCollection.latency,
           });
           const finalSupplementalCostInput = finalLatencyBinding.supplementalCostInput;
-          if (!finalSupplementalCostInput) return partial;
+          if (!finalSupplementalCostInput) {
+            traceNatural('FINAL_SUPPLEMENTAL_COST_INPUT_MISSING');
+            return partial;
+          }
+          traceNatural('NATURAL_CYCLE_COMPLETE', { ok: true });
           return naturalEmptyResolution({
             paperStateSnapshot: snapshot,
             paperState: state,
@@ -949,8 +1162,14 @@ export function createAuthoritativePaperNaturalCycleEvidenceSourceWiring({
             supplementalCostInput: finalSupplementalCostInput,
           });
         }
+        traceNatural('SIZING_ITERATIONS_EXHAUSTED', { iterations: NATURAL_CYCLE_MAX_SIZING_ITERATIONS });
         return partial;
-      } catch {
+      } catch (error) {
+        traceNatural('NATURAL_CYCLE_EXCEPTION', {
+          name: error instanceof Error ? error.name : null,
+          code: (error as { code?: unknown } | null)?.code ?? null,
+          message: error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300),
+        });
         return partial;
       }
     })();
