@@ -34,7 +34,7 @@ test('dual-AI defaults match the verified free registry (drift 0)', async () => 
 test('unset env resolves to the registry free models, never the old 2.5 / llama fallbacks', () => {
   const policy = resolveDualAiModelPolicy({ env: {} });
   assert.equal(policy.geminiModel, 'gemini-3.5-flash-lite');
-  assert.equal(policy.groqModel, 'openai/gpt-oss-20b');
+  assert.equal(policy.groqModel, 'qwen/qwen3.8-27b');
   assert.equal(policy.geminiModelApproved, true);
   assert.equal(policy.groqModelApproved, true);
   assert.equal(policy.paidFallback, false);

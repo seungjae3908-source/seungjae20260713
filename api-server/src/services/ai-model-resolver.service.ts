@@ -115,9 +115,11 @@ export function resolveModelChain(provider: AiProviderName): string[] {
 /** 승인된 무료 경로 모델인지 확인(리서치 코파일럿 identity 가드용). */
 export function isApprovedFreeModel(provider: AiProviderName, model: string): boolean {
   const target = normalize(model);
-  if (!target) return false;
+  if (!target || KNOWN_DEAD_MODELS.includes(target)) return false;
   if (resolveModelChain(provider).includes(target)) return true;
   if (readCachedModel(provider) === target) return true;
-  // 디스커버리가 꺼져 있어도 캐시에 검증된 모델은 승인된 것으로 본다.
+  // 디스커버리가 꺼져 있거나 캐시 파일이 없는 환경(CI 등)에서도 정적 무료 후보 목록은
+  // 승인된 무료 경로다. 이 목록 밖의 모델(유료·미확인)은 계속 거부한다.
+  if (MODEL_PRIORITIES[provider].includes(target)) return true;
   return false;
 }

@@ -51,6 +51,8 @@ type Policy = {
   maxDailyOrders?: number;
   maxConsecutiveLosses?: number;
   bitgetLeverage?: number;
+  takeProfitPercent?: number;
+  stopLossPercent?: number;
   maxAssetClassKrw?: Record<string, number>;
   enabledStrategies?: string[];
 };

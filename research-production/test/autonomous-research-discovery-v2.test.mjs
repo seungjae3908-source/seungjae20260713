@@ -942,8 +942,58 @@ test('expanded verified catalog has unique strategy files and no lookahead-bias 
 test('a missing or filtered source retries soon; same-revision repeats keep the long back-off', () => {
   assert.equal(isSourceSpecificReasonV2('PUBLIC_SOURCE_HTTP_404'), true);
   assert.equal(isSourceSpecificReasonV2('FORBIDDEN_AI_AUTHORITY'), true);
+  assert.equal(isSourceSpecificReasonV2('AI_DISCOVERY_SOURCE_PREVIOUSLY_REJECTED'), true);
   assert.equal(isSourceSpecificReasonV2('AI_DISCOVERY_SOURCE_REVISION_ALREADY_ATTEMPTED'), false);
   assert.equal(isSourceSpecificReasonV2('FREE_AI_RATE_LIMITED'), false);
+});
+
+test('모델이 이미 거절된 소스를 다시 골라도 남은 검증 카탈로그 소스로 같은 틱에 DOSSIER_STAGED 된다', async (t) => {
+  // 2026-12-24 10:45 KST 운영 재현: 카탈로그 37개 소진 상태에서 모델이 이미 거절된
+  // PMAX.py(5회 거절)를 골라 AI_DISCOVERY_SOURCE_PREVIOUSLY_REJECTED 로 즉시 종료 →
+  // exit 75 → self-update DEFERRED + closed-loop 12시간 STALE.
+  const root = await fixture(t);
+  await runAutonomousResearchClosedLoopV1({ stateRoot: root, researchCodeSha: SHA, now: () => AT });
+  const repository = 'https://github.com/example/public-strategies';
+  const rejectedPath = 'strategies/ParticipationBreakout.py';
+  const freshPath = 'strategies/Second.py';
+  await mkdir(join(root, 'autonomous-research', 'discovery'), { recursive: true });
+  await writeFile(join(root, 'autonomous-research', 'discovery', 'prior-404.json'), JSON.stringify({
+    contract: 'autonomous-research-discovery/v2',
+    status: 'AI_DISCOVERY_UNAVAILABLE',
+    reason: 'PUBLIC_SOURCE_HTTP_404',
+    candidate: { repository, branch: 'main', sourcePath: rejectedPath, licensePath: 'LICENSE' },
+    actualSourceFetches: { attempted: 3, succeeded: 0, failed: 1 },
+  }));
+  const plan = (path) => aiAnswer({ summary: '공개 전략 저장소 후보',
+    findings: [`REPOSITORY=${repository}`, 'BRANCH=main'],
+    requiredEvidence: [`SOURCE_PATH=${path}`, 'LICENSE_PATH=LICENSE'] });
+  const baseFetch = sourceFetch();
+  const fetchImpl = (url, init) => {
+    if (String(url).endsWith(`/${freshPath}`)) {
+      return baseFetch(String(url).replace(`/${freshPath}`, `/${rejectedPath}`), init);
+    }
+    return baseFetch(url, init);
+  };
+  let calls = 0;
+  const result = await runAutonomousResearchDiscoveryV2({
+    verifiedSourceCatalog: [
+      { repository, branch: 'main', licensePath: 'LICENSE', sourcePath: rejectedPath },
+      { repository, branch: 'main', licensePath: 'LICENSE', sourcePath: freshPath },
+    ],
+    stateRoot: root, researchCodeSha: SHA, env: env(), now: () => AT,
+    invoke: async ({ policy }) => {
+      calls += 1;
+      // 두 번째 계획 호출은 모델이 무엇을 답하든 pendingCatalogEntry 로 대체된다.
+      return { provider: policy.provider, model: policy.model, answer: calls <= 2 ? plan(rejectedPath) : extractionAnswer };
+    },
+    fetchImpl, datasetLoader, researchLanes: [RESEARCH_LANES_V2[0]],
+  });
+  assert.equal(result.status, 'DOSSIER_STAGED', JSON.stringify(result));
+  assert.equal(result.candidate.sourcePath, freshPath);
+  assert.equal(result.sourceAttemptsThisRun, 2);
+  assert.deepEqual(result.actualProviderCalls, { attempted: 2, succeeded: 2, failed: 0, retried: 0 });
+  assert.deepEqual(result.actualSourceFetches, { attempted: 3, succeeded: 3, failed: 0 });
+  assert.equal(calls, 3);
 });
 
 test('the offered catalog window rotates so a retry starts from a different source', () => {

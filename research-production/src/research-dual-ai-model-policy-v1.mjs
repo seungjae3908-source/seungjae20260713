@@ -19,12 +19,15 @@ export const APPROVED_FREE_GEMINI_MODELS = Object.freeze([
   'gemini-3.1-flash-lite',
 ]);
 
+// qwen/qwen3.8-27b: 2026-12-24 무료 Groq 키로 HTTP 200 실측 확인 + registry FREE_CONFIRMED.
+// openai/gpt-oss-20b: 2026-12-24 무료 Groq 키로 HTTP 200 실측 확인(연구 워커 env 기본값).
 export const APPROVED_FREE_GROQ_MODELS = Object.freeze([
+  'qwen/qwen3.8-27b',
   'openai/gpt-oss-20b',
 ]);
 
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
-export const DEFAULT_GROQ_MODEL = 'openai/gpt-oss-20b';
+export const DEFAULT_GROQ_MODEL = 'qwen/qwen3.8-27b';
 
 const PAID_MODEL_MARKERS = /(^|[-_/])(pro|ultra|max|opus|sonnet|gpt-4|gpt-5|o1|o3)([-_/]|$)/iu;
 

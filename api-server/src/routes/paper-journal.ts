@@ -783,7 +783,8 @@ export function createPaperJournalRouter(
         ...policyBefore,
         totalCapitalKrw: Math.max(ADMIN_MARKET_INITIAL_KRW, policyBefore.totalCapitalKrw),
       }, PRODUCTION_ADMIN_MAX_SINGLE_ENTRY_KRW);
-      const safe = enforceMemberTradingPolicy(candidate, policyBefore);
+      // 관리자 전용 Paper 4시장 1M 설정이므로 회원 총자본 캡(50만원)을 적용하지 않는다.
+      const safe = enforceMemberTradingPolicy(candidate, policyBefore, { admin: true });
       if (safe.totalCapitalKrw !== policyBefore.totalCapitalKrw) {
         await adminPolicyWriter(request, owner, safe);
       }
