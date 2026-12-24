@@ -203,10 +203,31 @@ async function scanCryptoLane(
     backtests: qualitySelection.backtests,
     limit: 10,
   });
+  // 리서치 런타임에는 스캐너 백테스트 품질 아티팩트가 없어 rankScannerCandidates가
+  // 모든 카드를 B등급으로 낮춘다. 그러면 관찰자는 어떤 카드도 관찰 대상으로 승격하지
+  // 못한다(SCANNER_GRADE_NOT_FORWARD_OBSERVABLE 100%). Paper 런타임의
+  // normalizeRankedScannerResponse와 동일하게 스캐너가 이미 계산한 S/A 등급과
+  // 강신호 상태는 보존한다.
+  const scannerGrades = new Map<string, Pick<ScannerSignalCard, 'signalGrade' | 'strongSignalEligible' | 'signalState'>>();
+  for (const card of aligned.cards) {
+    if (card.signalId && (card.signalGrade === 'S' || card.signalGrade === 'A')) {
+      scannerGrades.set(card.signalId, {
+        signalGrade: card.signalGrade,
+        strongSignalEligible: card.strongSignalEligible,
+        signalState: card.signalState,
+      });
+    }
+  }
   const rankedCards = ranking.cards
-    .map((card) => card.signalGrade === 'B'
-      ? { ...card, strongSignalEligible: false, signalState: 'CANDIDATE' as const }
-      : card)
+    .map((card) => {
+      const preserved = card.signalId ? scannerGrades.get(card.signalId) : undefined;
+      const restored = preserved != null && card.signalGrade !== preserved.signalGrade
+        ? { ...card, ...preserved }
+        : card;
+      return restored.signalGrade === 'B'
+        ? { ...restored, strongSignalEligible: false, signalState: 'CANDIDATE' as const }
+        : restored;
+    })
     .filter((card) => market === 'spot'
       ? card.direction === 'LONG'
       : card.direction === 'LONG' || card.direction === 'SHORT');
