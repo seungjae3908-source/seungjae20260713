@@ -203,6 +203,22 @@ export const DEFAULT_VERIFIED_SOURCE_CATALOG_V2 = Object.freeze([
   'user_data/strategies/futures/FSupertrendStrategy.py',
   'user_data/strategies/futures/TrendFollowingStrategy.py',
   'user_data/strategies/futures/VolatilitySystem.py',
+  // Expanded 2026-12-24 from a real recursive tree listing at commit
+  // 0e5ccccd543c2b1311b6efe829f419237cb5a26f (freqtrade-strategies main).
+  // Each file below was fetched at that revision and checked to contain
+  // concrete entry_long and exit_long rule lines. Diamond.py stays excluded
+  // (free provider repeatedly failed on it); Heracles/PatternRecognition/
+  // BinHV45/Low_BB stay excluded (no quotable exit rule); DoesNothing/Sample/
+  // lookahead_bias are not strategies. The previous 37 entries were all
+  // staged or rejected by 2026-12-24, so discovery had no untried verified
+  // source left and every tick ended AI_DISCOVERY_SOURCE_PREVIOUSLY_REJECTED.
+  'user_data/strategies/HourBasedStrategy.py',
+  'user_data/strategies/mabStra.py',
+  'user_data/strategies/Strategy001_custom_exit.py',
+  'user_data/strategies/berlinguyinca/BinHV27.py',
+  'user_data/strategies/berlinguyinca/ReinforcedAverageStrategy.py',
+  'user_data/strategies/berlinguyinca/ReinforcedSmoothScalp.py',
+  'user_data/strategies/berlinguyinca/SmoothScalp.py',
 ].map((sourcePath) => Object.freeze({ repository: FREQTRADE_STRATEGIES, branch: 'main', licensePath: 'LICENSE', sourcePath })));
 
 const SAFETY = Object.freeze({
@@ -855,7 +871,10 @@ export function discoveryRetryPolicyV2(env = process.env) {
 // wording, bad locator). That source is remembered and excluded next time, so a
 // different source can be tried soon instead of blocking the directive for 6h.
 export function isSourceSpecificReasonV2(reason) {
-  return /(?:PUBLIC_SOURCE_HTTP_|NON_STRATEGY|FORBIDDEN_AI_AUTHORITY|LOCATOR|DUPLICATE_TAG)/u.test(String(reason ?? ''));
+  // A pick that was already rejected is a property of that pick, not of the
+  // provider. Treating it as a long semantic (6h) failure kept the whole tick
+  // blocked even after a fresh verified source became available.
+  return /(?:PUBLIC_SOURCE_HTTP_|NON_STRATEGY|FORBIDDEN_AI_AUTHORITY|LOCATOR|DUPLICATE_TAG|AI_DISCOVERY_SOURCE_PREVIOUSLY_REJECTED)/u.test(String(reason ?? ''));
 }
 
 // Sources that already failed for a non-transient reason (wrong file type,
@@ -1209,7 +1228,21 @@ export async function runAutonomousResearchDiscoveryV2({
       failedSources = Object.freeze([...new Set([...failedSources, sourceKey])].sort().slice(-40));
       continue;
     }
-    if (sourceAttempt < retryPolicy.sourceAttempts && isSourceSpecificReasonV2(reason) && calls.failed === 0 && sourceKey) {
+    // 모델이 이미 거절된 소스를 또 골랐다면 같은 선택을 다시 묻지 않고 남은 검증
+    // 카탈로그 소스로 결정적으로 진행한다(계획 호출은 그대로 1회 수행하므로 활성화
+    // 계약의 2회 호출 증명은 유지된다). 남은 소스가 없으면 기존 계약대로 실패한다.
+    if (reason === 'AI_DISCOVERY_SOURCE_PREVIOUSLY_REJECTED' && sourceAttempt < retryPolicy.sourceAttempts
+      && calls.failed === 0 && catalogFallbacksUsed < CATALOG_FALLBACK_MAX_ATTEMPTS) {
+      if (sourceKey) failedSources = Object.freeze([...new Set([...failedSources, sourceKey])].sort().slice(-40));
+      const remainingRepeat = untriedCatalog(Array.isArray(verifiedSourceCatalog) ? verifiedSourceCatalog : [], priorSourceIds, failedSources);
+      if (remainingRepeat.length > 0) {
+        pendingCatalogEntry = remainingRepeat[0];
+        catalogFallbacksUsed += 1;
+        continue;
+      }
+    }
+    if (sourceAttempt < retryPolicy.sourceAttempts && reason !== 'AI_DISCOVERY_SOURCE_PREVIOUSLY_REJECTED'
+      && isSourceSpecificReasonV2(reason) && calls.failed === 0 && sourceKey) {
       // Only this source failed and the provider answered; remember it and ask
       // for a different one now. The failed record above stays on disk.
       failedSources = Object.freeze([...new Set([...failedSources, sourceKey])].sort().slice(-40));
@@ -1218,13 +1251,20 @@ export async function runAutonomousResearchDiscoveryV2({
     // 모델 재시도 예산을 다 쓴 뒤에도 검증 카탈로그에 미시도 소스가 남아 있고 실패
     // 원인이 "이 선택을 쓸 수 없다"에 그친다면, 남은 검증 소스로 한 번 더 진행한다.
     // 서버 오류·provider 실패·근거 없는 저장소(카탈로그 밖)는 기존처럼 fail-closed.
-    // 반복 거절(PREVIOUSLY_REJECTED)은 위의 in-loop 대체가 이미 맡는다. 여기서는 모델
-    // 재시도 예산이 소진된 뒤 남은 경우만 처리한다.
+    // 반복 거절(PREVIOUSLY_REJECTED)은 모델이 이미 거절된 소스를 다시 고른 경우다.
+    // 검증 카탈로그에 미시도 소스가 남아 있으면 그 소스로 결정적으로 진행한다
+    // (모델이 같은 거절을 반복하는 동안 남은 카탈로그가 있어도 틱이 통째로 비던 문제).
     const catalogFallbackReasons = new Set([
       'AI_DISCOVERY_SOURCE_ALREADY_STAGED',
       'PUBLIC_SOURCE_HTTP_404',
+      'AI_DISCOVERY_SOURCE_PREVIOUSLY_REJECTED',
     ]);
-    if (calls.failed === 0 && catalogFallbackReasons.has(reason) && catalogFallbacksUsed < CATALOG_FALLBACK_MAX_ATTEMPTS) {
+    // 반복 거절 대체는 이 실행에 남은 모델 시도 예산이 있을 때만 한다. 예산이 1이면
+    // (테스트·운영 튜닝) 기존 계약대로 그 선택을 그대로 실패로 확정한다.
+    const repeatPickRetryAllowed = reason !== 'AI_DISCOVERY_SOURCE_PREVIOUSLY_REJECTED'
+      || sourceAttempt < retryPolicy.sourceAttempts;
+    if (calls.failed === 0 && catalogFallbackReasons.has(reason) && repeatPickRetryAllowed
+      && catalogFallbacksUsed < CATALOG_FALLBACK_MAX_ATTEMPTS) {
       if (sourceKey) failedSources = Object.freeze([...new Set([...failedSources, sourceKey])].sort().slice(-40));
       const remaining = untriedCatalog(Array.isArray(verifiedSourceCatalog) ? verifiedSourceCatalog : [], priorSourceIds, failedSources);
       if (remaining.length > 0) {
