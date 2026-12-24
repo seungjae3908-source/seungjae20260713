@@ -24,7 +24,9 @@ export async function withPublicStockProvider({ marketData, yahoo, entries, mark
   marketData.getQuote = async (ticker, options = {}) => {
     const clean = String(ticker).toUpperCase();
     const entry = entryByTicker.get(clean);
-    const quote = await yahoo.getQuote(providerSymbol(clean), options);
+    // purpose:'scanner' 는 스캐너용 차트 응답 예산(6초)을 시세에도 적용한다.
+    // KR 기호는 이미 .KS/.KQ 로 정규화되어 있어 거래소 매핑 예외와 무관하다.
+    const quote = await yahoo.getQuote(providerSymbol(clean), { ...options, purpose: 'scanner' });
     return { ...quote, ticker: clean, symbol: clean, name: entry?.name ?? quote.name ?? clean };
   };
   try { return await operation(); }

@@ -219,3 +219,33 @@ test('Yahoo 배치 시세: crumb 세션으로 다종목을 1요청에 받고 가
   assert.equal(quotes.get('MSFT')?.price, 428.19);
   assert.ok(quotes.get('MSFT')?.changeAmount !== undefined);
 });
+
+test('동시 슬롯 대기 시간은 2.8초 응답 예산에 포함되지 않는다', async () => {
+  let fetchCalls = 0;
+  let aaplFetchAt = 0;
+  globalThis.fetch = (input) => {
+    const url = String(input);
+    if (url.includes('/AAPL?')) {
+      aaplFetchAt = Date.now();
+      return Promise.resolve(response(chartResult()));
+    }
+    fetchCalls += 1;
+    // 두 파(16건)가 각각 2초씩 슬롯을 점유해 뒤에 줄 선 AAPL 은 3.8초 이상 기다린다.
+    if (fetchCalls <= 16) {
+      return new Promise<Response>((resolve) => {
+        setTimeout(() => resolve(response(chartResult())), 2_000);
+      });
+    }
+    return Promise.resolve(response(chartResult()));
+  };
+  const startedAt = Date.now();
+  const firstWave = Array.from({ length: 8 }, (_, index) => getQuote(`HOLD${index}`));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const secondWave = Array.from({ length: 8 }, (_, index) => getQuote(`SW${index}`));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const queued = getQuote('AAPL');
+  const [, , quote] = await Promise.all([Promise.all(firstWave), Promise.all(secondWave), queued]);
+  assert.equal(Number(quote.price), 250);
+  assert.ok(aaplFetchAt - startedAt >= 3_500, `슬롯 대기 후 시작되어야 한다: ${aaplFetchAt - startedAt}ms`);
+  assert.ok(Date.now() - startedAt < 8_000);
+});
