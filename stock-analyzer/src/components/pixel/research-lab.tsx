@@ -517,6 +517,16 @@ export function ResearchLab() {
   const [errorText, setErrorText] = useState<string | null>(null);
   const [deskCharacter, setDeskCharacter] = useState<DeskCharacterKey | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+
+  // 데스크 팝업은 ESC로도 닫힌다.
+  useEffect(() => {
+    if (!deskCharacter) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setDeskCharacter(null);
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [deskCharacter]);
   const tokenRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -702,15 +712,7 @@ export function ResearchLab() {
               data-testid={`lab-desk-${item.key}`}
               data-active={active}
               className="lab-room lab-desk-character"
-              onClick={() => {
-                const next = active ? null : item.key;
-                setDeskCharacter(next);
-                if (next) {
-                  window.setTimeout(() => {
-                    document.querySelector(`[data-testid="${item.panelTestId}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-                  }, 60);
-                }
-              }}
+              onClick={() => setDeskCharacter(item.key)}
               style={{ ...({ '--lab-accent': item.accent } as CSSProperties) }}
             >
               <span className="lab-room-people">
@@ -725,16 +727,52 @@ export function ResearchLab() {
         })}
       </div>
 
-      <div className="lab-desks" data-testid="lab-desks">
-        <ResearchForwardObserverDeskPanel
-          open={deskCharacter === 'observer' ? true : undefined}
-          onOpenChange={(next) => { if (!next && deskCharacter === 'observer') setDeskCharacter(null); }}
-        />
-        <ResearchAiDeskPanel
-          open={deskCharacter === 'ai' ? true : undefined}
-          onOpenChange={(next) => { if (!next && deskCharacter === 'ai') setDeskCharacter(null); }}
-        />
-      </div>
+      {/* 캐릭터를 누르면 중앙 팝업으로 그 데스크 내용이 뜬다(아래 패널은 두지 않는다). */}
+      {deskCharacter ? (() => {
+        const activeItem = DESK_CHARACTERS.find((item) => item.key === deskCharacter) ?? DESK_CHARACTERS[0];
+        return (
+          <div
+            className="lab-modal-backdrop"
+            data-testid="lab-desk-modal-backdrop"
+            onClick={(event) => { if (event.target === event.currentTarget) setDeskCharacter(null); }}
+          >
+            <div
+              className="lab-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-label={activeItem.tag}
+              data-testid="lab-desk-modal"
+              style={{ width: 'min(860px, 100%)' }}
+            >
+              <div className="lab-modal-head">
+                <span style={{ fontFamily: PIXEL_SANS, fontSize: 13, fontWeight: 700, color: PIXEL.text }}>{activeItem.tag}</span>
+                <span style={{ fontFamily: PIXEL_MONO, fontSize: 9.5, color: PIXEL.textMuted }}>연구 기록 요약 · 주문 권한 없음</span>
+                <button
+                  type="button"
+                  className="lab-modal-close"
+                  data-testid="lab-desk-modal-close"
+                  onClick={() => setDeskCharacter(null)}
+                >
+                  닫기 ✕
+                </button>
+              </div>
+              <div className="lab-modal-body">
+                {deskCharacter === 'observer' ? (
+                  <ResearchForwardObserverDeskPanel
+                    open
+                    onOpenChange={(next) => { if (!next) setDeskCharacter(null); }}
+                  />
+                ) : (
+                  <ResearchAiDeskPanel
+                    open
+                    onOpenChange={(next) => { if (!next) setDeskCharacter(null); }}
+                  />
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })() : null}
 
       {modalOpen ? (
         <div
