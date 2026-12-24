@@ -320,6 +320,8 @@ groups.ungroupedSafe = [
   path.join(root, 'src/services/paper-canonical-validation-freshness-policy.service.test.ts'),
   path.join(root, 'src/services/four-market-auto-readiness.test.ts'),
   path.join(root, 'src/services/forward-recommendation-observer-runtime.service.test.ts'),
+  // 기록 기반 입장 정책(대표 승인 2026-12-24): 등급 제거·파라미터 풀링·비용 후 승격/강등.
+  path.join(root, 'src/services/forward-observation-admission-policy.service.test.ts'),
   path.join(root, 'src/services/paper-forward-authoritative-side-identity.test.ts'),
   path.join(root, 'src/services/public-forward-partial-fill-v3-prospective-methodology.service.test.ts'),
   path.join(root, 'src/services/scanner-crypto-futures-paper-admission-composer.service.test.ts'),

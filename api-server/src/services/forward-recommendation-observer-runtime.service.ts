@@ -2,6 +2,7 @@ import {
   FORWARD_OBSERVATION_SOURCE,
   advanceForwardRecommendationObservation,
   buildForwardObservationProfitCalibration,
+  forwardCalibrationIdentityKey,
   forwardObservationIdentityKey,
   prepareForwardRecommendationObservation,
   type ForwardObservationIdentity,
@@ -67,7 +68,9 @@ export const FORWARD_OBSERVER_LANES: readonly ForwardObserverLane[] = Object.fre
   { id: 'KR_SWING_60M', market: 'KR_STOCK', scannerMarket: 'KR', batchSize: 20, timeframe: FORWARD_OBSERVER_DEFAULT_TIMEFRAME },
   { id: 'US_SWING_60M', market: 'US_STOCK', scannerMarket: 'US', batchSize: 20, timeframe: FORWARD_OBSERVER_DEFAULT_TIMEFRAME },
   { id: 'SPOT_SWING_4H', market: 'CRYPTO_SPOT', scannerMarket: 'spot', batchSize: 20, timeframe: FORWARD_OBSERVER_SPOT_TIMEFRAME },
-  { id: 'FUTURES_SWING_60M', market: 'CRYPTO_FUTURES', scannerMarket: 'futures', batchSize: 20, timeframe: FORWARD_OBSERVER_DEFAULT_TIMEFRAME },
+  // [2026-12-24] 공개 선물 스캐너는 한 번에 최대 40종목(MAX_BATCH_SIZE)까지 처리한다.
+  // S/A 강신호가 하루 0~7건 수준이라 10종목 창으로는 관찰 표본이 거의 쌓이지 않았다.
+  { id: 'FUTURES_SWING_60M', market: 'CRYPTO_FUTURES', scannerMarket: 'futures', batchSize: 40, timeframe: FORWARD_OBSERVER_DEFAULT_TIMEFRAME },
 ]);
 
 export type ForwardObserverRuntimeState = {
@@ -98,6 +101,9 @@ export type ForwardObserverLaneSummary = {
   noTrade: number;
   blocked: number;
   blockers: Record<string, number>;
+  /** [2026-12-24 대표 승인] 이 페이지에서 프로바이더가 응답하지 못한 종목 수(숨기지 않고 기록). */
+  symbolFailures: number;
+  failedSymbols: string[];
 };
 
 export type ForwardObserverRuntimeSummary = {
@@ -307,9 +313,15 @@ export function canonicalForwardStrategyIdentityFromCard(
 }
 
 function assertObservationStateEnvelope(observation: ForwardRecommendationObservation, researchCodeSha: string): void {
+  // [2026-12-24 대표 승인] 관찰 신원의 researchCodeSha 는 '그 관찰을 만든 코드 버전'의 이력이다.
+  // 상태 파일 전체가 현재 SHA 와 같아야만 한다는 조건 탓에 배포마다 관찰·보정 표본이 0으로
+  // 리셋됐다. 이제 형식(40자 hex)만 검증하고, 보정 집계는
+  // forwardCalibrationIdentityKey(strategyVersion·parameterHash·시장·시간봉·보유기간·방향)로 묶는다.
+  // researchCodeSha 인자는 호환을 위해 시그니처에 남긴다(현재 상태의 SHA).
+  void researchCodeSha;
   if (observation.schemaVersion !== 'forward-recommendation-observation-v2'
     || observation.source !== FORWARD_OBSERVATION_SOURCE
-    || observation.identity.researchCodeSha !== researchCodeSha
+    || !exactSha(observation.identity.researchCodeSha)
     || observation.publicDataOnly !== true
     || observation.simulatedOnly !== true
     || observation.executionAuthority !== 'NONE'
@@ -356,7 +368,7 @@ export function createForwardObserverRuntimeState(researchCodeSha: string, now =
 export function validateForwardObserverRuntimeState(state: ForwardObserverRuntimeState, researchCodeSha: string): void {
   const sha = researchCodeSha.trim().toLowerCase();
   if (state.schemaVersion !== FORWARD_OBSERVER_RUNTIME_SCHEMA_VERSION) throw new Error('FORWARD_OBSERVER_STATE_SCHEMA_UNSUPPORTED');
-  if (!exactSha(sha) || state.researchCodeSha !== sha) throw new Error('FORWARD_OBSERVER_RESEARCH_SHA_MISMATCH');
+  if (!exactSha(sha) || !exactSha(state.researchCodeSha)) throw new Error('FORWARD_OBSERVER_RESEARCH_SHA_MISMATCH');
   if (state.safety.publicDataOnly !== true || state.safety.artifactOnly !== true
     || state.safety.executionAuthority !== 'NONE' || state.safety.financialMutationAllowed !== false
     || state.safety.liveOrderAllowed !== false || state.safety.privateTradingApiAllowed !== false
@@ -403,18 +415,31 @@ function scannerOutcome(response: ScannerResponse): string {
   return response.dataState === 'complete' ? 'VALID_ZERO_SIGNAL' : `DATA_${response.dataState.toUpperCase()}`;
 }
 
+function symbolFailureRows(response: ScannerResponse) {
+  return response.failures.filter((failure) => typeof failure.symbol === 'string' && failure.symbol.trim().length > 0 && failure.symbol !== '*');
+}
+
 function scannerResponseBlockers(response: ScannerResponse): string[] {
   const blockers: string[] = [];
   if (response.orderSubmitted !== false || response.exchangeRequestSent !== false) blockers.push('SCANNER_EXECUTION_SAFETY_VIOLATION');
-  if (response.dataState !== 'complete') blockers.push('SCANNER_DATA_NOT_COMPLETE');
-  if (response.execution.partial) blockers.push('SCANNER_PARTIAL_RESULT');
-  if (response.execution.timedOut || response.execution.timeoutCount > 0) blockers.push('SCANNER_TIMEOUT');
+  // [2026-12-24 대표 승인] 기록은 넓게, 거르는 것은 데이터가 고장 난 카드만.
+  // 종목 단위 프로바이더 실패(예: KR 20종목 중 3종목 Yahoo 예산초과)는 그 종목만 빠질 뿐,
+  // 나머지 카드는 각 카드 자체의 데이터 무결성 검사(dataState=complete, 근거 시각, 가격계획)를
+  // 통과해야 관찰된다. 이전에는 한 종목 실패로 레인 전체(예: 9장)를 버려 KR 표본이 쌓이지 않았다.
+  // 페이지 자체가 불완전한 경우(유니버스 부분/스테일, 전체 타임아웃/취소/중복, 출처 미상 실패,
+  // 상태가 partial 외인 경우)는 편향 표본을 막기 위해 계속 레인 전체를 거부한다.
+  // 빠진 종목은 요약(symbolFailures/failedSymbols)에 그대로 기록한다.
+  if (response.dataState !== 'complete' && response.dataState !== 'partial') blockers.push('SCANNER_DATA_NOT_COMPLETE');
+  if (response.execution.timedOut) blockers.push('SCANNER_TIMEOUT');
   if (response.execution.cancelled) blockers.push('SCANNER_CANCELLED');
   if (response.execution.duplicate) blockers.push('SCANNER_DUPLICATE_RESULT');
-  if (response.execution.providerErrorCount > 0 || response.failures.some((failure) => failure.reason === 'provider_error')) blockers.push('SCANNER_PROVIDER_ERROR');
-  if (response.failures.length > 0) blockers.push('SCANNER_FAILURES_PRESENT');
   if (response.universe.partial) blockers.push('SCANNER_UNIVERSE_PARTIAL');
   if (response.universe.stale) blockers.push('SCANNER_UNIVERSE_STALE');
+  const symbolFailures = symbolFailureRows(response);
+  const pageFailures = response.failures.filter((failure) => !(typeof failure.symbol === 'string' && failure.symbol.trim().length > 0) || failure.symbol === '*');
+  if (pageFailures.length > 0) blockers.push('SCANNER_PAGE_FAILURE_PRESENT');
+  // provider 오류 수가 종목 단위 실패로 설명되지 않으면 출처 미상으로 보고 막는다.
+  if (response.execution.providerErrorCount > symbolFailures.length) blockers.push('SCANNER_PROVIDER_ERROR');
   return [...new Set(blockers)];
 }
 
@@ -432,9 +457,23 @@ function settledObservationGroups(
   return [...groups.values()];
 }
 
+/**
+ * [2026-12-24 대표 승인] 보정 집계는 '전략 파라미터 단위'로 묶는다.
+ * 관찰 신원(종목·배포 SHA 포함)은 관찰 1건의 이력으로 그대로 남기고, 보정표본은
+ * 전략버전·파라미터해시·시장·시간봉·보유기간·방향이 같은 정산 관찰을 합쳐 센다.
+ * 종목당 30표본·SHA 일치 요구 구조에서는 표본이 영원히 30에 닿지 못했다.
+ */
 function calibrationGroups(observations: readonly ForwardRecommendationObservation[]): ForwardObservationProfitCalibration[] {
-  return settledObservationGroups(observations)
-    .map((rows) => buildForwardObservationProfitCalibration(rows));
+  const groups = new Map<string, ForwardRecommendationObservation[]>();
+  for (const observation of observations) {
+    if (observation.status !== 'SETTLED') continue;
+    const key = forwardCalibrationIdentityKey(observation.identity);
+    const rows = groups.get(key);
+    if (rows) rows.push(observation);
+    else groups.set(key, [observation]);
+  }
+  return [...groups.values()]
+    .map((rows) => buildForwardObservationProfitCalibration(rows, undefined, { identityScope: 'STRATEGY_PARAMETERS_POOL' }));
 }
 
 export function buildForwardObserverRuntimeGrossEdgeEvidence(
@@ -517,6 +556,8 @@ export async function runForwardRecommendationObserverCycle(input: {
         noTrade: 0,
         blocked: 1,
         blockers: { SCAN_FAILURE: 1 },
+        symbolFailures: 0,
+        failedSymbols: [],
       });
       continue;
     }
@@ -533,6 +574,8 @@ export async function runForwardRecommendationObserverCycle(input: {
         noTrade: 0,
         blocked: 1,
         blockers: Object.fromEntries(responseBlockers.map((blocker) => [blocker, 1])),
+        symbolFailures: symbolFailureRows(response).length,
+        failedSymbols: [...new Set(symbolFailureRows(response).map((failure) => failure.symbol))],
       });
       continue;
     }
@@ -595,6 +638,8 @@ export async function runForwardRecommendationObserverCycle(input: {
       noTrade,
       blocked,
       blockers,
+      symbolFailures: symbolFailureRows(response).length,
+      failedSymbols: [...new Set(symbolFailureRows(response).map((failure) => failure.symbol))],
     });
   }
 

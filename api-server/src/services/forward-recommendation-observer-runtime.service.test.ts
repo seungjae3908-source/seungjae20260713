@@ -202,7 +202,9 @@ test('observer lane topology preserves 60m stocks/futures and canonical Spot 4H'
 test('runtime state is immutable-SHA scoped and fail-closed on cursor or safety mixing', () => {
   const state = createForwardObserverRuntimeState(SHA, new Date(T0));
   validateForwardObserverRuntimeState(state, SHA);
-  assert.throws(() => validateForwardObserverRuntimeState(state, 'b'.repeat(40)), /RESEARCH_SHA_MISMATCH/u);
+  // [2026-12-24 대표 승인] 배포 SHA 가 바뀌어도 관찰·보정 표본을 이어 쓴다(형식만 검증).
+  validateForwardObserverRuntimeState(state, 'b'.repeat(40));
+  assert.throws(() => validateForwardObserverRuntimeState({ ...state, researchCodeSha: 'not-a-sha' }, SHA), /RESEARCH_SHA_MISMATCH/u);
   assert.throws(() => validateForwardObserverRuntimeState({ ...state, safety: { ...state.safety, financialMutationAllowed: true as false } }, SHA), /SAFETY_CONTRACT/u);
   assert.throws(() => validateForwardObserverRuntimeState({ ...state, cursors: { ...state.cursors, KR_SWING_60M: -1 } }, SHA), /CURSOR_INVALID/u);
 });
@@ -438,9 +440,44 @@ test('partial or provider-failed scan lanes are rejected without advancing curso
   assert.equal(result.summary.counts.total, 0);
   assert.equal(result.state.cursors.KR_SWING_60M, 0);
   const kr = result.summary.lanes.find((lane) => lane.laneId === 'KR_SWING_60M');
-  assert.equal(kr?.blockers.SCANNER_PARTIAL_RESULT, 1);
+  // [2026-12-24 대표 승인] 페이지 자체가 불완전한 경우(출처 미상 실패 '*', 유니버스 부분)는
+  // 종전대로 레인 전체를 거부한다. 종목 단위 실패만 있는 partial 페이지는 아래 테스트에서 허용한다.
   assert.equal(kr?.blockers.SCANNER_PROVIDER_ERROR, 1);
   assert.equal(kr?.blockers.SCANNER_UNIVERSE_PARTIAL, 1);
+  assert.equal(kr?.blockers.SCANNER_PAGE_FAILURE_PRESENT, 1);
+});
+
+test('symbol-level provider failures exclude only those symbols and are recorded while complete cards are observed', async () => {
+  const state = createForwardObserverRuntimeState(SHA, new Date(T0));
+  const result = await runForwardRecommendationObserverCycle({
+    state,
+    researchCodeSha: SHA,
+    dependencies: {
+      scanLane: async (lane) => {
+        const clean = response(lane, lane.id === 'KR_SWING_60M' ? [card()] : []);
+        if (lane.id !== 'KR_SWING_60M') return clean;
+        return {
+          ...clean,
+          dataState: 'partial',
+          failures: [
+            { symbol: '000660', reason: 'timeout', message: 'YAHOO_CHART_BUDGET_EXCEEDED' },
+            { symbol: '035900', reason: 'provider_error', message: 'YAHOO_CHART_BUDGET_EXCEEDED' },
+          ],
+          execution: { ...clean.execution, partial: true, providerErrorCount: 2, timeoutCount: 1 },
+          universe: { ...clean.universe, partial: false, stale: false },
+        };
+      },
+      loadFutureBars: async () => [],
+      now: () => new Date(T0 + 60_000),
+    },
+  });
+  const kr = result.summary.lanes.find((lane) => lane.laneId === 'KR_SWING_60M');
+  assert.equal(kr?.readyObservations, 1);
+  assert.equal(kr?.blocked, 0);
+  assert.equal(kr?.symbolFailures, 2);
+  assert.deepEqual(kr?.failedSymbols, ['000660', '035900']);
+  assert.equal(result.summary.counts.total, 1);
+  assert.notEqual(result.state.cursors.KR_SWING_60M, 0);
 });
 
 test('missing matched evidence timestamps are blocked instead of fabricated from now signal time fake samples or backfill', async () => {

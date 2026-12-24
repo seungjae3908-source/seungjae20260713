@@ -10,7 +10,7 @@ import {
   type SignalPerformanceMarket,
   type SignalSnapshot,
 } from './signal-performance-learning.service';
-import type { ScannerSignalCard, ScannerStrategyMode } from './scanner-signal.types';
+import type { ScannerSignalCard, ScannerSignalGrade, ScannerStrategyMode } from './scanner-signal.types';
 
 export const FORWARD_OBSERVATION_SOURCE = 'LIVE_RECOMMENDATION' as const;
 export const FORWARD_OBSERVATION_MINIMUM_SAMPLE_SIZE = 30;
@@ -45,7 +45,12 @@ export type ForwardRecommendationObservation = Readonly<{
   source: typeof FORWARD_OBSERVATION_SOURCE;
   status: ForwardObservationStatus;
   identity: ForwardObservationIdentity;
-  signalGrade: 'S' | 'A';
+  // [2026-12-24 대표 승인] 입장 판정에서 등급(S/A/B/C/D)과 강신호 여부를 제거했다.
+  // 등급은 사람이 정한 모양 조건의 요약표시이고, S/A 만 받으면 전 종목 스캔에서 입장이
+  // 0건이 되어 측정 표본 자체가 생기지 않았다. 이제 등급·강신호는 관찰 기록의 특징으로만
+  // 남겨 정산 결과와의 상관을 실측한다. 구 관찰 파일에는 strongSignalEligible 이 없을 수 있다.
+  signalGrade: ScannerSignalGrade | 'U';
+  strongSignalEligible?: boolean;
   expiresAt: string;
   dataTimestamp: string;
   dataMaxAgeMs: number;
@@ -219,6 +224,29 @@ export function forwardObservationIdentityKey(identity: ForwardObservationIdenti
   ].join('|');
 }
 
+/**
+ * [2026-12-24 대표 승인] Profit Gate 보정 집계 단위.
+ * 관찰 신원(researchCodeSha·symbol 포함)은 관찰 1건의 증거 이력으로 그대로 남기되,
+ * 보정표본은 '전략 버전·파라미터·시장·시간봉·보유기간·방향'이 같은 관찰끼리 묶는다.
+ * 이유(실측): 보정 소비처는 종목별·배포 SHA별로 30표본을 요구했는데, S/A 강신호는
+ * 하루에 0~7건 수준이라 종목 단위 30표본과 SHA가 바뀔 때마다 0으로 리셋되는 구조에서는
+ * 보정이 영원히 READY가 되지 않았다. 전략 로직 버전(strategyVersion)과 파라미터
+ * 해시(parameterHash)가 같으면 다른 종목·다른 배포 SHA의 정산 결과도 같은 분포로 본다.
+ */
+export type ForwardCalibrationIdentityScope = 'EXACT_OBSERVATION_IDENTITY' | 'STRATEGY_PARAMETERS_POOL';
+
+export function forwardCalibrationIdentityKey(identity: ForwardObservationIdentity): string {
+  return [
+    identity.strategyId,
+    identity.strategyVersion,
+    identity.parameterHash,
+    identity.market,
+    identity.timeframe,
+    String(identity.horizon),
+    identity.direction,
+  ].join('|');
+}
+
 function observationId(snapshot: SignalSnapshot, identity: ForwardObservationIdentity): string {
   return createHash('sha256')
     .update([
@@ -238,11 +266,11 @@ export function prepareForwardRecommendationObservation(input: {
   publicDataOnly: boolean;
 }): ForwardObservationDecision {
   const { card } = input;
-  if (card.signalGrade !== 'S' && card.signalGrade !== 'A') {
-    return decision('NO_TRADE', ['SCANNER_GRADE_NOT_FORWARD_OBSERVABLE']);
-  }
-  if (card.strongSignalEligible !== true || TERMINAL_SIGNAL_STATES.has(card.signalState)) {
-    return decision('NO_TRADE', ['SCANNER_SIGNAL_NOT_ACTIVE_STRONG']);
+  // [2026-12-24 대표 승인] 입장 판정은 데이터 무결성만 본다(신원·신선도·시각·가격계획).
+  // 등급(S/A/B/C/D)과 강신호 여부는 입장 조건이 아니라 기록 특징이다.
+  // 살아 있지 않은(종료된) 신호만 새 관찰 대상에서 뺀다.
+  if (TERMINAL_SIGNAL_STATES.has(card.signalState)) {
+    return decision('NO_TRADE', ['SCANNER_SIGNAL_TERMINAL_STATE']);
   }
 
   const blockers: string[] = [];
@@ -355,7 +383,8 @@ export function prepareForwardRecommendationObservation(input: {
     source: FORWARD_OBSERVATION_SOURCE,
     status: 'PENDING',
     identity: canonicalIdentity,
-    signalGrade: card.signalGrade,
+    signalGrade: card.signalGrade ?? 'U',
+    strongSignalEligible: card.strongSignalEligible === true,
     expiresAt: card.expiresAt,
     dataTimestamp: input.dataTimestamp,
     dataMaxAgeMs: input.dataMaxAgeMs,
@@ -475,14 +504,20 @@ function barrierReturn(snapshot: SignalSnapshot, price: number): number {
 export function buildForwardObservationProfitCalibration(
   observations: readonly ForwardRecommendationObservation[],
   minimumSampleSize = FORWARD_OBSERVATION_MINIMUM_SAMPLE_SIZE,
+  options: Readonly<{ identityScope?: ForwardCalibrationIdentityScope }> = {},
 ): ForwardObservationProfitCalibration {
   if (!Number.isInteger(minimumSampleSize) || minimumSampleSize < 1) throw new Error('minimumSampleSize must be a positive integer');
+  const scope = options.identityScope ?? 'EXACT_OBSERVATION_IDENTITY';
+  if (scope !== 'EXACT_OBSERVATION_IDENTITY' && scope !== 'STRATEGY_PARAMETERS_POOL') {
+    throw new Error('FORWARD_OBSERVATION_IDENTITY_SCOPE_INVALID');
+  }
   const settled = observations.filter((row) => row.status === 'SETTLED' && row.outcome != null);
   settled.forEach(assertObservationEnvelope);
   const identity = settled[0]?.identity ?? null;
   if (identity) {
-    const expected = forwardObservationIdentityKey(identity);
-    if (settled.some((row) => forwardObservationIdentityKey(row.identity) !== expected)) {
+    const keyOf = scope === 'STRATEGY_PARAMETERS_POOL' ? forwardCalibrationIdentityKey : forwardObservationIdentityKey;
+    const expected = keyOf(identity);
+    if (settled.some((row) => keyOf(row.identity) !== expected)) {
       throw new Error('FORWARD_OBSERVATION_IDENTITY_MIXING_FORBIDDEN');
     }
   }
