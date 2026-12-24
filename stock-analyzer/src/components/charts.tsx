@@ -25,7 +25,7 @@ const TEXT = 'rgba(24,32,46,0.62)';
 
 const baseOptions = {
   // TradingView 로고가 모바일 차트 왼쪽 아래에서 검은 글씨로 잘려 보이던 문제 제거.
-  layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: TEXT, fontSize: 11, attributionLogo: false },
+  layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: TEXT, fontSize: 11, attributionLogo: false, fontFamily: "'Pretendard Variable', Pretendard, 'Noto Sans KR', sans-serif" },
   grid: { vertLines: { color: GRID }, horzLines: { color: GRID } },
   crosshair: { mode: CrosshairMode.Normal },
   rightPriceScale: { borderColor: GRID },
@@ -215,6 +215,18 @@ type ChartSeriesRefs = {
   volume: ReturnType<IChartApi['addHistogramSeries']>;
   mas: Partial<Record<MaPeriod, ReturnType<IChartApi['addLineSeries']>>>;
   bands: BandSeries[];
+  /** 슈퍼트렌드·일목·돈치안·VWAP 등 캔들 위에 겹쳐 그리는 선(최대 12개) */
+  overlayPool: Array<ReturnType<IChartApi['addLineSeries']>>;
+};
+
+/** 캔들 위에 겹쳐 그리는 보조지표 선 하나. 값이 null인 봉은 건너뛴다. */
+export type ChartOverlay = {
+  key: string;
+  label?: string;
+  color: string;
+  lineWidth?: 1 | 2 | 3 | 4;
+  dashed?: boolean;
+  data: ReadonlyArray<number | null>;
 };
 
 export type PriceLineSpec = {
@@ -383,6 +395,7 @@ export function PriceChart({
   candles,
   visibleMas,
   bollinger,
+  overlays,
   showVolume = true,
   height = 300,
   resetKey,
@@ -412,6 +425,8 @@ export function PriceChart({
   priceLines?: readonly PriceLineSpec[];
   /** 매매 체결 마커(진입·추가·청산). 서버가 준 실제 체결만 그린다. */
   markers?: readonly PriceMarkerSpec[];
+  /** 캔들 위에 겹쳐 그리는 보조지표 선(슈퍼트렌드·일목·돈치안·VWAP). 켠 것만 넘긴다. */
+  overlays?: readonly ChartOverlay[];
   /** true면 다크 테마(기본은 화이트 테마). */
   dark?: boolean;
   /**
@@ -469,6 +484,10 @@ export function PriceChart({
     const detachHorizontalZoom = attachHorizontalZoom(chart, el);
     const unbindRangeSync = rangeSync.bind(chart);
 
+    // 겹쳐 그리는 보조지표 선은 캔들보다 먼저 만들어 캔들 뒤에 깔리게 한다.
+    const overlayPool: Array<ReturnType<IChartApi['addLineSeries']>> = Array.from({ length: 12 }, () => chart.addLineSeries({
+      color: 'rgba(15,118,110,0.9)', lineWidth: 1, priceLineVisible: false, lastValueVisible: false, visible: false,
+    }));
     const candleSeries = chart.addCandlestickSeries({
       upColor: UP,
       downColor: DOWN,
@@ -496,7 +515,7 @@ export function PriceChart({
       { visible: true, color: 'rgba(168,85,247,0.55)', series: chart.addLineSeries({ color: 'rgba(168,85,247,0.55)', lineWidth: 1, priceLineVisible: false, lastValueVisible: false, visible: false }) },
     ];
 
-    seriesRef.current = { candle: candleSeries, volume: volSeries, mas, bands };
+    seriesRef.current = { candle: candleSeries, volume: volSeries, mas, bands, overlayPool };
 
     return () => {
       unbindRangeSync();
@@ -590,6 +609,25 @@ export function PriceChart({
       band.series.setData(points.map((p): LineData => ({ time: p.time as Time, value: p.value })));
     });
 
+    // 겹쳐 그리는 보조지표(슈퍼트렌드·일목·돈치안·VWAP)
+    const overlayList = overlays ?? [];
+    series.overlayPool.forEach((line, index) => {
+      const spec = overlayList[index];
+      if (!spec) { line.applyOptions({ visible: false }); line.setData([]); return; }
+      // 축 라벨(lastValueVisible)은 끈다 — 오버레이 8~10개가 같은 가격대에 겹쳐 읽을 수 없다.
+      // 현재값은 차트 상단 범례(price-overlay-legend)에 한 줄로 보여준다.
+      line.applyOptions({
+        visible: true,
+        color: spec.color,
+        lineWidth: (spec.lineWidth ?? 2) as 1 | 2 | 3 | 4,
+        lineStyle: spec.dashed ? LineStyle.Dashed : LineStyle.Solid,
+        title: '',
+        lastValueVisible: false,
+        priceLineVisible: false,
+      });
+      line.setData(lineData(candles, spec.data as (number | null)[]));
+    });
+
     // 마커는 setData 뒤에도 최신 목록으로 다시 붙인다(시리즈 교체·데이터 갱신 대비).
     if (markers && markers.length > 0) {
       try {
@@ -613,7 +651,7 @@ export function PriceChart({
       rangeSync.applyInitialRange(chart, candles.length, visibleBars);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [candles, visibleMas, bollinger, showVolume, resetKey, markerSignature]);
+  }, [candles, visibleMas, bollinger, overlays, showVolume, resetKey, markerSignature]);
 
   // 매매 마커 — 차트 시리즈에 체결 시점 표시를 반영한다(setMarkers 는 덮어쓰기).
   useEffect(() => {
@@ -707,7 +745,30 @@ export function PriceChart({
     });
   }, [priceLineSignature, candles]);
 
-  return <div ref={ref} className="w-full" style={{ height }} />;
+  const overlayLegend = (overlays ?? [])
+    .map((spec) => ({ key: spec.key, label: spec.label ?? spec.key, color: spec.color, value: lastFinite(spec.data as (number | null)[]) }))
+    .filter((item) => item.value != null);
+  return (
+    <div className="w-full">
+      {overlayLegend.length > 0 ? (
+        <div
+          data-testid="price-overlay-legend"
+          style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: '2px 6px', fontSize: 10.5, color: TEXT, fontFamily: "'Pretendard Variable', Pretendard, 'Noto Sans KR', sans-serif" }}
+        >
+          {overlayLegend.map((item) => (
+            <span key={item.key} style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+              <span style={{ width: 8, height: 2, background: item.color, display: 'inline-block' }} />
+              <span>{item.label}</span>
+              <b style={{ color: 'rgba(24,32,46,0.88)' }}>
+                {(item.value as number).toLocaleString('ko-KR', { maximumFractionDigits: Math.abs(item.value as number) >= 1000 ? 0 : 2 })}
+              </b>
+            </span>
+          ))}
+        </div>
+      ) : null}
+      <div ref={ref} className="w-full" style={{ height }} />
+    </div>
+  );
 }
 
 export function RsiChart({
@@ -1080,4 +1141,160 @@ export function OiChart({
   }, [points]);
 
   return <div ref={ref} className="w-full" data-testid="oi-chart" style={{ height }} />;
+}
+
+/* ------------------------------------------------------------------ *
+ * StudyChart — 오실레이터·강도 지표 공용 차트 (스토캐스틱·ADX·ATR·CCI·%R·MFI 등)
+ * 실제 캔들에서 계산한 값만 그린다. 각 선의 현재 값을 차트 위에 글로 적어
+ * 차트만 보고도 어떤 지표가 어떤 값인지 알 수 있게 한다.
+ * ------------------------------------------------------------------ */
+export type StudyChartSeries = {
+  key: string;
+  label?: string;
+  color: string;
+  lineWidth?: 1 | 2 | 3 | 4;
+  data: ReadonlyArray<number | null>;
+};
+
+function lastFinite(data: ReadonlyArray<number | null>): number | null {
+  for (let i = data.length - 1; i >= 0; i -= 1) {
+    const v = data[i];
+    if (typeof v === 'number' && Number.isFinite(v)) return v;
+  }
+  return null;
+}
+
+export function StudyChart({
+  candles,
+  series,
+  levels = [],
+  height = 92,
+  resetKey,
+  visibleBars = 120,
+  timeZone = 'Asia/Seoul',
+  title,
+  precision = 2,
+  testId = 'study-chart',
+}: {
+  candles: Candle[];
+  series: ReadonlyArray<StudyChartSeries>;
+  /** 70/30, 80/20, 0, -100/-100 등 수평 기준선 */
+  levels?: ReadonlyArray<number>;
+  height?: number;
+  resetKey?: string;
+  visibleBars?: number;
+  timeZone?: string;
+  title?: string;
+  precision?: number;
+  testId?: string;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const chartRef = useRef<IChartApi | null>(null);
+  const seriesMapRef = useRef<Map<string, ReturnType<IChartApi['addLineSeries']>>>(new Map());
+  const levelRef = useRef<Array<ReturnType<IChartApi['addLineSeries']>>>([]);
+  const resetKeyRef = useRef<string | null>(null);
+  const prevCountRef = useRef(0);
+  const rangeSync = useChartRangeSync(chartRef, resetKey, false);
+  useResize(ref, chartRef);
+
+  const keySignature = series.map((s) => s.key).join('|');
+  const levelSignature = levels.join(',');
+
+  useEffect(() => { chartRef.current?.applyOptions({ height }); }, [height]);
+  useEffect(() => { const chart = chartRef.current; if (chart) applyMarketTimeZone(chart, timeZone); }, [timeZone]);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const chart = createChart(el, {
+      ...baseOptions,
+      ...horizontalOnlyInteraction(),
+      width: el.clientWidth,
+      height,
+      rightPriceScale: { borderColor: GRID, scaleMargins: { top: 0.12, bottom: 0.12 }, minimumWidth: INDICATOR_AXIS_MIN_WIDTH },
+    });
+    chartRef.current = chart;
+    applyMarketTimeZone(chart, timeZone);
+    const detach = attachHorizontalZoom(chart, el);
+    const unbindRangeSync = rangeSync.bind(chart);
+    return () => {
+      unbindRangeSync();
+      detach();
+      chart.remove();
+      chartRef.current = null;
+      seriesMapRef.current = new Map();
+      levelRef.current = [];
+      resetKeyRef.current = null;
+      prevCountRef.current = 0;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    const map = seriesMapRef.current;
+    const wanted = new Set(series.map((s) => s.key));
+    for (const [key, s] of [...map.entries()]) {
+      if (!wanted.has(key)) { try { chart.removeSeries(s); } catch { /* 이미 제거됨 */ } map.delete(key); }
+    }
+    for (const spec of series) {
+      let line = map.get(spec.key);
+      if (!line) {
+        // 축 라벨은 끈다 — K/D·ADX/+DI/-DI 값이 같은 위치에서 겹쳐 읽을 수 없다.
+        // 현재값은 패널 상단 헤더(범례)에 이미 표시된다.
+        line = chart.addLineSeries({
+          color: spec.color,
+          lineWidth: (spec.lineWidth ?? 2) as 1 | 2 | 3 | 4,
+          title: '',
+          priceLineVisible: false,
+          lastValueVisible: false,
+          priceFormat: { type: 'price', precision, minMove: Number((10 ** -precision).toFixed(precision)) },
+        });
+        map.set(spec.key, line);
+      }
+      line.applyOptions({ color: spec.color, title: '' });
+      line.setData(lineData(candles, spec.data as (number | null)[]));
+    }
+    // 기준선: 레벨 목록이 바뀌면 다시 만든다.
+    const chartAny = chart as unknown as { removeSeries: (s: unknown) => void };
+    levelRef.current.forEach((line) => { try { chartAny.removeSeries(line); } catch { /* 이미 제거됨 */ } });
+    levelRef.current = [...levels].map((level) => {
+      const g = chart.addLineSeries({
+        color: GRID, lineWidth: 1, lineStyle: LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false,
+        priceFormat: { type: 'price', precision, minMove: Number((10 ** -precision).toFixed(precision)) },
+      });
+      g.setData(candles.map((c) => ({ time: c.time as Time, value: level })));
+      return g;
+    });
+    const key = resetKey ?? '';
+    const firstData = prevCountRef.current === 0 && candles.length > 0;
+    prevCountRef.current = candles.length;
+    if (resetKeyRef.current !== key || firstData) {
+      resetKeyRef.current = key;
+      rangeSync.applyInitialRange(chart, candles.length, visibleBars);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [candles, keySignature, levelSignature, resetKey]);
+
+  return (
+    <div data-testid={testId}>
+      {(title || series.length > 0) ? (
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: '2px 6px', fontSize: 10.5, color: TEXT, fontFamily: "'Pretendard Variable', Pretendard, 'IBM Plex Mono', monospace" }}>
+          {title ? <b style={{ color: 'rgba(24,32,46,0.8)' }}>{title}</b> : null}
+          {series.map((s) => {
+            const v = lastFinite(s.data);
+            return (
+              <span key={s.key} style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                <span style={{ width: 8, height: 2, background: s.color, display: 'inline-block' }} />
+                <span>{s.label ?? s.key}</span>
+                <b style={{ color: 'rgba(24,32,46,0.88)' }}>{v == null ? '-' : v.toFixed(precision)}</b>
+              </span>
+            );
+          })}
+        </div>
+      ) : null}
+      <div ref={ref} className="w-full" style={{ height }} />
+    </div>
+  );
 }

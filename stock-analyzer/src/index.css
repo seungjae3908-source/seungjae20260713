@@ -2523,10 +2523,61 @@ span.lab-event-title { color: #2a3446; text-decoration: none; }
   font-family: 'Pretendard Variable', Pretendard, sans-serif;
 }
 .office-feed-title {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   font-size: 13px;
   font-weight: 800;
   color: #18202e;
   text-align: center;
+}
+.office-feed-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #e5484d;
+  box-shadow: 0 0 0 0 rgba(229, 72, 77, 0.55);
+  animation: office-feed-pulse 1.6s ease-out infinite;
+  flex-shrink: 0;
+}
+@keyframes office-feed-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(229, 72, 77, 0.55); }
+  70% { box-shadow: 0 0 0 7px rgba(229, 72, 77, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(229, 72, 77, 0); }
+}
+.office-feed-live {
+  font-family: 'IBM Plex Mono', 'Pretendard Variable', Pretendard, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  color: #b3261e;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.office-feed-now {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 10px;
+  background: #fff8e6;
+  border-bottom: 1px solid #e6c98a;
+  text-align: center;
+  font-family: 'Pretendard Variable', Pretendard, sans-serif;
+}
+.office-feed-now-label {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: #8a5a00;
+}
+.office-feed-now-text {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.55;
+  color: #18202e;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 .office-feed-count { font-size: 12px; color: #55637d; text-align: center; }
 .office-feed-context {

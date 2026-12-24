@@ -13,7 +13,7 @@ import { createPortal } from 'react-dom';
 import { useQueries, useQuery, type QueryClient } from '@tanstack/react-query';
 import type { TradeAutomationStatus } from '@/components/trade-automation-settings';
 import { AUTO_RUN_STATE_LABELS, resolveAutoRun } from '@/components/auto-trading-run-control';
-import { MacdChart, ObvChart, OiChart, PriceChart, RsiChart, type OiHistoryPoint, type PriceLineSpec, type PriceMarkerSpec } from '@/components/charts';
+import { MacdChart, ObvChart, OiChart, PriceChart, RsiChart, StudyChart, type ChartOverlay, type OiHistoryPoint, type PriceLineSpec, type PriceMarkerSpec } from '@/components/charts';
 import { TradingDashboard } from '@/components/pixel/trading-dashboard';
 import { PixelButton, PixelChip, PixelPanel, PixelTabs } from '@/components/pixel/ui';
 import { authorizedFetch } from '@/lib/auth-fetch';
@@ -43,7 +43,8 @@ import {
   type AgentFeedLine,
 } from '@/lib/agent-console-feed';
 import { explanationRefreshBucket, explanationSignature, fetchAgentExplanation } from '@/lib/agent-console-ai';
-import { bollingerSeries, computeChartIndicators } from '@/lib/chart-indicator-engine';
+import { bollingerSeries, computeChartIndicators, computeVwapSeries } from '@/lib/chart-indicator-engine';
+import { adx as adxPro, atrSeries, cciSeries, donchian, ichimoku, mfiSeries, stochastic, superTrend, williamsR, type ProCandle } from '@/lib/chart-pro-indicators';
 import { computeSupportResistance } from '@/lib/chart-support-resistance';
 import { buildExpertReads, type ExpertRead } from '@/lib/chart-expert-read';
 import {
@@ -1662,6 +1663,17 @@ export function TradingConsole({
   const [showRsi, setShowRsi] = useState(false);
   const [showMacd, setShowMacd] = useState(false);
   const [showObv, setShowObv] = useState(false);
+  // 전문 보조지표(실제 캔들만으로 계산) — 기본은 꺼짐, 누른 것만 계산한다.
+  const [showSuperTrend, setShowSuperTrend] = useState(false);
+  const [showIchimoku, setShowIchimoku] = useState(false);
+  const [showDonchian, setShowDonchian] = useState(false);
+  const [showVwap, setShowVwap] = useState(false);
+  const [showStoch, setShowStoch] = useState(false);
+  const [showAdx, setShowAdx] = useState(false);
+  const [showAtr, setShowAtr] = useState(false);
+  const [showCci, setShowCci] = useState(false);
+  const [showWr, setShowWr] = useState(false);
+  const [showMfi, setShowMfi] = useState(false);
   // OI(미결제약정) 추이 — 선물 차트에서 기본으로 보여준다(대표 요청 12/21).
   const [showOi, setShowOi] = useState(true);
   const [showSupportResistance, setShowSupportResistance] = useState(false);
@@ -1694,6 +1706,90 @@ export function TradingConsole({
     () => (indicatorResult ? indicatorResult.points.map((point) => point.obv) : null),
     [indicatorResult],
   );
+  // 전문 보조지표 계산 — 켜진 것만 실제 캔들에서 계산한다(값이 모자라면 null로 남긴다).
+  const activeStudyCount = [showStoch, showAdx, showAtr, showCci, showWr, showMfi].filter(Boolean).length;
+  const proIndicators = useMemo(() => {
+    if (candles.length < 2) return null;
+    if (!(showSuperTrend || showIchimoku || showDonchian || showVwap || showStoch || showAdx || showAtr || showCci || showWr || showMfi)) return null;
+    const pc: ProCandle[] = candles.map((c) => ({ time: Number(c.time), open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume }));
+    const out: {
+      superTrend?: ReturnType<typeof superTrend>;
+      ichimoku?: ReturnType<typeof ichimoku>;
+      donchian?: ReturnType<typeof donchian>;
+      vwap?: Array<number | null>;
+      stoch?: ReturnType<typeof stochastic>;
+      adx?: ReturnType<typeof adxPro>;
+      atr?: Array<number | null>;
+      cci?: Array<number | null>;
+      wr?: Array<number | null>;
+      mfi?: Array<number | null>;
+    } = {};
+    if (showSuperTrend) out.superTrend = superTrend(pc, 10, 3);
+    if (showIchimoku) out.ichimoku = ichimoku(pc, 9, 26, 52);
+    if (showDonchian) out.donchian = donchian(pc, 20);
+    if (showVwap) out.vwap = computeVwapSeries(candles);
+    if (showStoch) out.stoch = stochastic(pc, 14, 3, 3);
+    if (showAdx) out.adx = adxPro(pc, 14);
+    if (showAtr) out.atr = atrSeries(pc, 14);
+    if (showCci) out.cci = cciSeries(pc, 20);
+    if (showWr) out.wr = williamsR(pc, 14);
+    if (showMfi) out.mfi = mfiSeries(pc, 14);
+    return out;
+  }, [candles, showSuperTrend, showIchimoku, showDonchian, showVwap, showStoch, showAdx, showAtr, showCci, showWr, showMfi]);
+  // 캔들 위에 겹쳐 그리는 선(슈퍼트렌드·일목·돈치안·VWAP)
+  const chartOverlays = useMemo<ChartOverlay[]>(() => {
+    const out: ChartOverlay[] = [];
+    if (!proIndicators) return out;
+    const st = proIndicators.superTrend;
+    if (st) {
+      out.push({ key: 'supertrend-up', label: '슈퍼트렌드 상승', color: '#16a34a', lineWidth: 2, data: st.line.map((v, i) => (st.direction[i] === 1 ? v : null)) });
+      out.push({ key: 'supertrend-down', label: '슈퍼트렌드 하락', color: '#dc2626', lineWidth: 2, data: st.line.map((v, i) => (st.direction[i] === -1 ? v : null)) });
+    }
+    const ich = proIndicators.ichimoku;
+    if (ich) {
+      out.push({ key: 'ich-tenkan', label: '전환9', color: '#2563eb', data: ich.tenkan });
+      out.push({ key: 'ich-kijun', label: '기준26', color: '#d97706', data: ich.kijun });
+      out.push({ key: 'ich-spanA', label: '선행A', color: '#16a34a', dashed: true, data: ich.spanA });
+      out.push({ key: 'ich-spanB', label: '선행B', color: '#dc2626', dashed: true, data: ich.spanB });
+    }
+    const dc = proIndicators.donchian;
+    if (dc) {
+      out.push({ key: 'dc-upper', label: '돈치안20 상단', color: 'rgba(37,99,235,0.8)', dashed: true, data: dc.upper });
+      out.push({ key: 'dc-lower', label: '돈치안20 하단', color: 'rgba(220,38,38,0.8)', dashed: true, data: dc.lower });
+      out.push({ key: 'dc-mid', label: '돈치안 중단', color: 'rgba(100,116,139,0.65)', data: dc.middle });
+    }
+    if (proIndicators.vwap) out.push({ key: 'vwap', label: 'VWAP', color: '#0891b2', data: proIndicators.vwap });
+    return out;
+  }, [proIndicators]);
+  // 오실레이터·강도 지표 차트 목록 — 일반차트·전체차트 양쪽에서 같은 것을 그린다.
+  const studyCharts = proIndicators ? (
+    <>
+      {showStoch && proIndicators.stoch ? (
+        <StudyChart title="스토캐스틱(14,3,3)" testId="study-stoch" candles={candles} levels={[80, 20]} height={92} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} visibleBars={120} timeZone={chartMarketTimeZone(market)}
+          series={[{ key: 'k', label: 'K', color: '#3b82f6', data: proIndicators.stoch.k }, { key: 'd', label: 'D', color: '#f59e0b', data: proIndicators.stoch.d }]} />
+      ) : null}
+      {showAdx && proIndicators.adx ? (
+        <StudyChart title="ADX/DMI(14)" testId="study-adx" candles={candles} levels={[20]} height={92} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} visibleBars={120} timeZone={chartMarketTimeZone(market)}
+          series={[{ key: 'adx', label: 'ADX', color: '#111827', data: proIndicators.adx.adx }, { key: 'pdi', label: '+DI', color: '#16a34a', data: proIndicators.adx.pdi }, { key: 'ndi', label: '-DI', color: '#dc2626', data: proIndicators.adx.ndi }]} />
+      ) : null}
+      {showAtr && proIndicators.atr ? (
+        <StudyChart title="ATR(14) 변동성" testId="study-atr" candles={candles} height={92} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} visibleBars={120} timeZone={chartMarketTimeZone(market)}
+          series={[{ key: 'atr', label: 'ATR', color: '#7c3aed', data: proIndicators.atr }]} />
+      ) : null}
+      {showCci && proIndicators.cci ? (
+        <StudyChart title="CCI(20)" testId="study-cci" candles={candles} levels={[100, -100]} height={92} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} visibleBars={120} timeZone={chartMarketTimeZone(market)}
+          series={[{ key: 'cci', label: 'CCI', color: '#0ea5e9', data: proIndicators.cci }]} />
+      ) : null}
+      {showWr && proIndicators.wr ? (
+        <StudyChart title="윌리엄스 %R(14)" testId="study-wr" candles={candles} levels={[-20, -80]} height={92} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} visibleBars={120} timeZone={chartMarketTimeZone(market)}
+          series={[{ key: 'wr', label: '%R', color: '#ea580c', data: proIndicators.wr }]} />
+      ) : null}
+      {showMfi && proIndicators.mfi ? (
+        <StudyChart title="MFI(14) 거래량가중" testId="study-mfi" candles={candles} levels={[80, 20]} height={92} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} visibleBars={120} timeZone={chartMarketTimeZone(market)}
+          series={[{ key: 'mfi', label: 'MFI', color: '#be185d', data: proIndicators.mfi }]} />
+      ) : null}
+    </>
+  ) : null;
   // 지지선·저항선 — 실제 스윙 피벗에서 계산하고, 캔들이 갱신될 때마다 다시 계산한다.
   // 가장 가까운 지지 1개·저항 1개만 그린다(대표 지시: 선이 겹쳐 차트가 지저분해지지 않게).
   const supportResistance = useMemo(
@@ -2365,7 +2461,7 @@ export function TradingConsole({
                       <p style={{ margin: '0 0 5px', fontFamily: PIXEL_MONO, fontSize: 9.5, letterSpacing: '0.04em', color: PIXEL.textMuted }}>보조지표</p>
                       <span
                         data-testid="chart-indicator-controls"
-                        style={{ display: 'grid', gridTemplateColumns: 'repeat(8, minmax(0, 1fr))', gap: 4 }}
+                        style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(58px, 1fr))', gap: 4 }}
                       >
                         {([
                           { id: 'ma', label: 'MA', on: showMas, toggle: () => setShowMas((value) => !value) },
@@ -2374,6 +2470,16 @@ export function TradingConsole({
                           { id: 'rsi', label: 'RSI', on: showRsi, toggle: () => setShowRsi((value) => !value) },
                           { id: 'macd', label: 'MACD', on: showMacd, toggle: () => setShowMacd((value) => !value) },
                           { id: 'obv', label: 'OBV', on: showObv, toggle: () => setShowObv((value) => !value) },
+                          { id: 'supertrend', label: '슈퍼트렌드', on: showSuperTrend, toggle: () => setShowSuperTrend((value) => !value) },
+                          { id: 'ichimoku', label: '일목', on: showIchimoku, toggle: () => setShowIchimoku((value) => !value) },
+                          { id: 'donchian', label: '돈치안', on: showDonchian, toggle: () => setShowDonchian((value) => !value) },
+                          { id: 'vwap', label: 'VWAP', on: showVwap, toggle: () => setShowVwap((value) => !value) },
+                          { id: 'stochastic', label: '스토캐스틱', on: showStoch, toggle: () => setShowStoch((value) => !value) },
+                          { id: 'adx', label: 'ADX', on: showAdx, toggle: () => setShowAdx((value) => !value) },
+                          { id: 'atr', label: 'ATR', on: showAtr, toggle: () => setShowAtr((value) => !value) },
+                          { id: 'cci', label: 'CCI', on: showCci, toggle: () => setShowCci((value) => !value) },
+                          { id: 'williams-r', label: '윌리엄%R', on: showWr, toggle: () => setShowWr((value) => !value) },
+                          { id: 'mfi', label: 'MFI', on: showMfi, toggle: () => setShowMfi((value) => !value) },
                           ...(market === 'BITGET' ? [{ id: 'oi', label: 'OI', on: showOi, toggle: () => setShowOi((value) => !value) }] : []),
                           { id: 'support-resistance', label: '지지/저항', on: showSupportResistance, toggle: () => setShowSupportResistance((value) => !value) },
                           { id: 'tp-sp', label: 'TP/SP', on: showTpSp, toggle: () => setShowTpSp((value) => !value) },
@@ -2487,6 +2593,7 @@ export function TradingConsole({
                 candles={candles}
                 visibleMas={showMas ? undefined : []}
                 bollinger={showBollinger ? bollinger : undefined}
+                overlays={chartOverlays}
                 showVolume={showVolume}
                 height={variant === 'office' ? 280 : 180}
                 resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`}
@@ -2500,6 +2607,7 @@ export function TradingConsole({
               {showRsi && rsiSeries ? <RsiChart candles={candles} rsi={rsiSeries} height={92} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} visibleBars={120} timeZone={chartMarketTimeZone(market)} /> : null}
               {showMacd && macdSeries ? <MacdChart candles={candles} macd={macdSeries} height={92} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} visibleBars={120} timeZone={chartMarketTimeZone(market)} /> : null}
               {showObv && obvSeries ? <ObvChart candles={candles} obv={obvSeries} height={92} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} visibleBars={120} timeZone={chartMarketTimeZone(market)} /> : null}
+              {studyCharts}
             </>
           )}
           {/* OI는 캔들 로딩·실패와 무관하게 따로 보여준다(선물 차트의 핵심 보조지표). */}
@@ -2802,8 +2910,9 @@ export function TradingConsole({
                     candles={candles}
                     visibleMas={showMas ? undefined : []}
                     bollinger={showBollinger ? bollinger : undefined}
+                    overlays={chartOverlays}
                     showVolume={showVolume}
-                    height={Math.max(200, (viewportHeight || 720) - 112 - (showRsi ? 98 : 0) - (showMacd ? 98 : 0) - (showObv ? 98 : 0) - (showOi && market === 'BITGET' && oiHistoryPoints.length >= 2 ? 118 : 0))}
+                    height={Math.max(200, (viewportHeight || 720) - 112 - (showRsi ? 98 : 0) - (showMacd ? 98 : 0) - (showObv ? 98 : 0) - (activeStudyCount * 114) - (showOi && market === 'BITGET' && oiHistoryPoints.length >= 2 ? 118 : 0))}
                     resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`}
                     priceLines={chartLinesWithLevels}
                     markers={chartMarkers}
@@ -2816,6 +2925,7 @@ export function TradingConsole({
                 {candles.length > 0 && showRsi && rsiSeries ? <RsiChart candles={candles} rsi={rsiSeries} height={92} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} visibleBars={120} timeZone={chartMarketTimeZone(market)} /> : null}
                 {candles.length > 0 && showMacd && macdSeries ? <MacdChart candles={candles} macd={macdSeries} height={92} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} visibleBars={120} timeZone={chartMarketTimeZone(market)} /> : null}
                 {candles.length > 0 && showObv && obvSeries ? <ObvChart candles={candles} obv={obvSeries} height={92} resetKey={`${market}:${currentSymbol.symbol}:${timeframe}`} visibleBars={120} timeZone={chartMarketTimeZone(market)} /> : null}
+                {studyCharts}
                 {showOi && market === 'BITGET' ? (
                   <div data-testid="oi-chart-panel-full" style={{ borderTop: `1px solid ${PIXEL.line}`, flexShrink: 0 }}>
                     <div style={{ padding: '2px 8px', fontFamily: PIXEL_MONO, fontSize: 9.5, color: PIXEL.textMuted }}>
@@ -3030,7 +3140,18 @@ function EvidenceModal({
   );
 }
 
-/** AI 생중계 — 차트 갱신·해설·1분 스냅샷이 시간순으로 쌓이는 기록. 기본은 접힌 목록(주문 지시 아님). */
+/** 생중계 경과 시간 — 실제 시계 기준으로만 표시한다(없으면 '상태'). */
+function liveAgeText(nowMs: number, at: number | null): string {
+  if (at == null) return '상태';
+  const sec = Math.max(0, Math.floor((nowMs - at) / 1000));
+  if (sec < 5) return '방금';
+  if (sec < 60) return `${sec}초 전`;
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min}분 전`;
+  return `${Math.floor(min / 60)}시간 전`;
+}
+
+/** AI 생중계 — 차트 갱신·해설·1분 스냅샷이 실시간으로 이어지는 생중계 피드(주문 지시 아님). */
 function LiveFeedPanel({
   lines,
   contextLabel,
@@ -3041,11 +3162,18 @@ function LiveFeedPanel({
   embedded?: boolean;
 }) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    // 생중계는 항상 최신 줄이 보여야 한다(목록은 시간순이라 맨 아래로 내린다).
     const node = scrollRef.current;
     if (!node) return;
-    node.scrollTop = 0;
+    node.scrollTop = node.scrollHeight;
   }, [lines.length]);
+  const newest = lines.length > 0 ? lines[lines.length - 1] : null;
   const body = (
     <div
       data-testid="ai-live-feed"
@@ -3054,10 +3182,24 @@ function LiveFeedPanel({
       style={{ minWidth: 0, background: PIXEL.panel }}
     >
       <div className="office-feed-head">
-        <span className="office-feed-title">AI 생중계</span>
-        <span className="office-feed-count">기록 {lines.length}건</span>
+        <span className="office-feed-title">
+          <span className="office-feed-dot" aria-hidden="true" />
+          AI 생중계
+        </span>
+        <span className="office-feed-live" data-testid="ai-live-meta">
+          LIVE · {newest ? `최근 갱신 ${liveAgeText(nowMs, newest.at)}` : '대기 중'} · 기록 {lines.length}건
+        </span>
         <span className="office-feed-context">{contextLabel}</span>
       </div>
+      {newest ? (
+        <div className="office-feed-now" data-testid="ai-live-now">
+          <span className="office-feed-now-label">지금 발언</span>
+          <span className="office-feed-now-text">
+            <span className="office-feed-speaker">{CONSOLE_SPEAKER}</span>
+            {newest.text}
+          </span>
+        </div>
+      ) : null}
       <div ref={scrollRef} className="office-feed-body" style={{ maxHeight: embedded ? 260 : 300, overflowY: 'auto' }}>
         {lines.length === 0 ? (
           <p className="office-feed-empty">아직 기록이 없습니다. 차트가 갱신되면 여기에 쌓입니다.</p>
@@ -3070,7 +3212,7 @@ function LiveFeedPanel({
                   {line.text}
                 </span>
                 <span className="office-feed-time">
-                  {line.at == null ? '상태' : clockText(new Date(line.at).toISOString())}
+                  {line.at == null ? '상태' : `${clockText(new Date(line.at).toISOString())} · ${liveAgeText(nowMs, line.at)}`}
                 </span>
               </li>
             ))}
