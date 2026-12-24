@@ -67,6 +67,22 @@ export type AiDeskIndicatorLab = {
   caveat: string | null;
 };
 
+export type AiDeskGroqProposal = {
+  name: string;
+  side: string;
+  entryRule: string;
+  whyItMightWork: string;
+};
+
+export type AiDeskGroqResearch = {
+  status: string | null;
+  reason: string | null;
+  generatedAt: string | null;
+  model: string | null;
+  stale: boolean;
+  proposals: AiDeskGroqProposal[];
+};
+
 export type AiResearchDesk = {
   ok: true;
   schemaVersion: string;
@@ -90,6 +106,7 @@ export type AiResearchDesk = {
     recent: AiDeskModelRow[];
   };
   indicatorLab: AiDeskIndicatorLab | null;
+  groqResearch: AiDeskGroqResearch | null;
   quantResearch: {
     coordinatorStatus: string | null;
     coordinatorObservedAt: string | null;
@@ -138,6 +155,28 @@ export function modelScoreLabel(auc: number | null): string {
   if (auc == null) return '점수 없음';
   const verdict = auc >= 0.55 ? '쓸 만함' : auc > 0.52 ? '약함' : '거의 못 가림';
   return `${auc.toFixed(3)} (${verdict})`;
+}
+
+export function groqStatusLabel(status: string | null): string {
+  switch (status) {
+    case 'COMPLETED': return '제안 받음';
+    case 'PAUSED_BY_RATE_LIMIT': return '호출 한도로 잠시 멈춤';
+    case 'FAILED': return '호출 실패';
+    case 'NOT_CONFIGURED': return '키 없음';
+    case 'MODEL_NOT_APPROVED_FREE': return '무료 승인 모델 아님';
+    case 'SKIPPED_NOT_DUE': return '아직 차례 아님';
+    case null: return '아직 없음';
+    default: return status;
+  }
+}
+
+/** 그록 지표 제안을 초보자용 한 줄로. 제안은 검증 전이라고 항상 밝힌다. */
+export function describeGroqResearch(gr: AiDeskGroqResearch | null): string {
+  if (!gr) return '그록 지표 제안 기록이 없습니다.';
+  if (gr.stale) return `그록 지표 제안 기록이 오래됐습니다(마지막 ${gr.generatedAt ?? '확인 못 함'}).`;
+  if (gr.status === 'COMPLETED') return `그록이 지표 아이디어 ${gr.proposals.length}개를 제안했습니다. 아직 검증 전이며, 지표 연구소가 따로 시험해야 쓸 수 있습니다.`;
+  if (gr.status === 'PAUSED_BY_RATE_LIMIT') return '그록 무료 호출 한도에 걸려 잠시 멈췄습니다. 한도가 풀리면 스스로 다시 시작합니다(유료 대체 없음).';
+  return `그록 지표 제안 상태: ${groqStatusLabel(gr.status)}${gr.reason ? ` (${gr.reason})` : ''}`;
 }
 
 export function youtubeStatusLabel(status: string | null): string {
@@ -233,6 +272,15 @@ export function isValidAiResearchDesk(data: unknown): data is AiResearchDesk {
     for (const model of lab.models) {
       if (!isObject(model) || typeof model.lane !== 'string') return false;
       if (!isNullableNumber(model.validationAuc)) return false;
+    }
+  }
+  if (data.groqResearch !== null && data.groqResearch !== undefined) {
+    const gr = data.groqResearch;
+    if (!isObject(gr) || typeof gr.stale !== 'boolean') return false;
+    if (!isNullableString(gr.status) || !isNullableString(gr.generatedAt) || !isNullableString(gr.model)) return false;
+    if (!Array.isArray(gr.proposals)) return false;
+    for (const proposal of gr.proposals) {
+      if (!isObject(proposal) || typeof proposal.name !== 'string' || typeof proposal.entryRule !== 'string') return false;
     }
   }
   if (!isObject(data.quantResearch)) return false;

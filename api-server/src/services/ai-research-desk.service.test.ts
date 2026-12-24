@@ -138,3 +138,53 @@ test('per-provider free AI gate files let Groq be recorded next to Gemini', asyn
   assert.equal(desk.freeAi.groqRecorded, true);
   assert.deepEqual(desk.freeAi.providers.map((row) => row.provider), ['gemini', 'groq']);
 });
+
+test('groq proposal artifact is summarized as unvalidated ideas and stays honest when paused or stale', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'ai-desk-groq-proposals-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await setup(root, {
+    'groq-research/latest.json': JSON.stringify({
+      contract: 'groq-indicator-proposals/v1',
+      generatedAt: '2026-12-24T08:55:09.797Z',
+      provider: 'groq',
+      model: 'openai/gpt-oss-20b',
+      status: 'COMPLETED',
+      proposals: [
+        { name: 'VWAP Pullback', side: 'LONG', entryRule: 'close > VWAP and close[1] < VWAP[1]', whyItMightWork: 'trend resume', validated: false },
+        { name: '', entryRule: 'broken' },
+        { name: 'Donchian Break', side: 'SHORT', entryRule: 'close < DonchianLow20', whyItMightWork: '', validated: false },
+      ],
+    }),
+  });
+  const fresh = await readAiResearchDesk({ stateRoot: root, mlRegistryPath: join(root, 'missing.jsonl'), now: Date.parse('2026-12-24T09:00:00.000Z') });
+  assert.equal(fresh.groqResearch?.status, 'COMPLETED');
+  assert.equal(fresh.groqResearch?.model, 'openai/gpt-oss-20b');
+  assert.equal(fresh.groqResearch?.stale, false);
+  assert.equal(fresh.groqResearch?.proposals.length, 2);
+  assert.deepEqual(fresh.groqResearch?.proposals.map((p) => p.name), ['VWAP Pullback', 'Donchian Break']);
+  assert.equal(fresh.groqResearch?.proposals[1].side, 'SHORT');
+  assert.equal(fresh.roadmap.find((row) => row.step.includes('그록 지표 제안'))?.state, 'RUNNING');
+
+  // 8시간이 넘으면 오래됨으로 표시한다.
+  const stale = await readAiResearchDesk({ stateRoot: root, mlRegistryPath: join(root, 'missing.jsonl'), now: Date.parse('2026-12-24T18:00:00.000Z') });
+  assert.equal(stale.groqResearch?.stale, true);
+  assert.equal(stale.roadmap.find((row) => row.step.includes('그록 지표 제안'))?.state, 'STALE');
+
+  // 한도 정지 상태에서는 제안을 보여주지 않고 정지 사실만 보여준다.
+  await setup(root, {
+    'groq-research/latest.json': JSON.stringify({
+      contract: 'groq-indicator-proposals/v1',
+      generatedAt: '2026-12-24T08:55:09.797Z',
+      provider: 'groq',
+      model: 'openai/gpt-oss-20b',
+      status: 'PAUSED_BY_RATE_LIMIT',
+      reason: 'GROQ_RATE_LIMITED',
+      proposals: [{ name: 'stale idea', side: 'LONG', entryRule: 'x' }],
+    }),
+  });
+  const paused = await readAiResearchDesk({ stateRoot: root, mlRegistryPath: join(root, 'missing.jsonl'), now: Date.parse('2026-12-24T09:00:00.000Z') });
+  assert.equal(paused.groqResearch?.status, 'PAUSED_BY_RATE_LIMIT');
+  assert.equal(paused.groqResearch?.reason, 'GROQ_RATE_LIMITED');
+  assert.equal(paused.groqResearch?.proposals.length, 0);
+  assert.equal(paused.roadmap.find((row) => row.step.includes('그록 지표 제안'))?.state, 'PAUSED_BY_RATE_LIMIT');
+});

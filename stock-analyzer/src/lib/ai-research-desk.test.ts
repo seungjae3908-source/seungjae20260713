@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  describeGroqResearch,
   describeIndicatorLab,
+  groqStatusLabel,
   describeMachineLearning,
   labSideLabel,
   laneShortLabel,
@@ -80,4 +82,20 @@ test('indicator lab summary explains survivors and refuses to call a 0.5 score g
   assert.equal(modelScoreLabel(null), '점수 없음');
   assert.equal(laneShortLabel('FUTURES'), '코인 선물');
   assert.equal(labSideLabel('SHORT'), '매도(숏)');
+});
+
+test('groq research summary states proposals are unvalidated and explains rate-limit pause', () => {
+  const gr = {
+    status: 'COMPLETED', reason: null, generatedAt: '2026-12-24T08:55:09.797Z', model: 'openai/gpt-oss-20b', stale: false,
+    proposals: [{ name: 'VWAP Pullback', side: 'LONG', entryRule: 'close > VWAP', whyItMightWork: 'trend' }],
+  };
+  assert.equal(isValidAiResearchDesk({ ...payload(), groqResearch: gr }), true);
+  assert.equal(isValidAiResearchDesk({ ...payload(), groqResearch: { ...gr, proposals: [{ name: 1 }] } }), false);
+  assert.match(describeGroqResearch(gr), /1개를 제안/);
+  assert.match(describeGroqResearch(gr), /검증 전/);
+  assert.match(describeGroqResearch({ ...gr, status: 'PAUSED_BY_RATE_LIMIT', proposals: [] }), /호출 한도/);
+  assert.match(describeGroqResearch({ ...gr, stale: true }), /오래됐/);
+  assert.match(describeGroqResearch(null), /기록이 없습니다/);
+  assert.equal(groqStatusLabel('COMPLETED'), '제안 받음');
+  assert.equal(groqStatusLabel('PAUSED_BY_RATE_LIMIT'), '호출 한도로 잠시 멈춤');
 });
