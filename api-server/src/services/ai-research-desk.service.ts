@@ -77,6 +77,22 @@ export type AiDeskIndicatorLab = Readonly<{
   caveat: string | null;
 }>;
 
+export type AiDeskGroqProposal = Readonly<{
+  name: string;
+  side: string;
+  entryRule: string;
+  whyItMightWork: string;
+}>;
+
+export type AiDeskGroqResearch = Readonly<{
+  status: string | null;
+  reason: string | null;
+  generatedAt: string | null;
+  model: string | null;
+  stale: boolean;
+  proposals: readonly AiDeskGroqProposal[];
+}>;
+
 export type AiResearchDeskPayload = Readonly<{
   ok: true;
   schemaVersion: typeof AI_RESEARCH_DESK_SCHEMA_VERSION;
@@ -100,6 +116,7 @@ export type AiResearchDeskPayload = Readonly<{
     recent: readonly AiDeskModelRow[];
   }>;
   indicatorLab: AiDeskIndicatorLab | null;
+  groqResearch: AiDeskGroqResearch | null;
   quantResearch: Readonly<{
     coordinatorStatus: string | null;
     coordinatorObservedAt: string | null;
@@ -253,6 +270,42 @@ export function summarizeIndicatorLab(raw: Record<string, unknown> | null, nowMs
   };
 }
 
+/** 그록 지표 제안 산출물을 화면용으로 줄인다. 8시간 넘게 갱신이 없으면 오래됨(3시간 주기 기준 2회 이상 누락). */
+export const AI_RESEARCH_GROQ_RESEARCH_STALE_MS = 8 * 60 * 60_000;
+
+export function summarizeGroqResearch(raw: Record<string, unknown> | null, nowMs: number): AiDeskGroqResearch | null {
+  if (!raw || text(raw.contract) !== 'groq-indicator-proposals/v1') return null;
+  const generatedAt = text(raw.generatedAt);
+  const generatedMs = generatedAt ? Date.parse(generatedAt) : NaN;
+  const stale = !Number.isFinite(generatedMs) || nowMs - generatedMs > AI_RESEARCH_GROQ_RESEARCH_STALE_MS;
+  const status = text(raw.status);
+  const proposals: AiDeskGroqProposal[] = [];
+  if (status === 'COMPLETED' && Array.isArray(raw.proposals)) {
+    for (const item of raw.proposals) {
+      if (!item || typeof item !== 'object') continue;
+      const value = item as Record<string, unknown>;
+      const name = text(value.name);
+      const entryRule = text(value.entryRule);
+      if (!name || !entryRule) continue;
+      proposals.push({
+        name,
+        side: text(value.side) === 'SHORT' ? 'SHORT' : 'LONG',
+        entryRule,
+        whyItMightWork: text(value.whyItMightWork) ?? '',
+      });
+      if (proposals.length >= 8) break;
+    }
+  }
+  return {
+    status,
+    reason: text(raw.reason),
+    generatedAt,
+    model: text(raw.model),
+    stale,
+    proposals,
+  };
+}
+
 export async function readAiResearchDesk(input: {
   stateRoot?: string;
   mlRegistryPath?: string;
@@ -261,7 +314,7 @@ export async function readAiResearchDesk(input: {
   const stateRoot = input.stateRoot ?? process.env.RESEARCH_PRODUCTION_STATE_ROOT?.trim() ?? AI_RESEARCH_STATE_ROOT;
   const mlRegistryPath = input.mlRegistryPath ?? process.env.ML_MODELS_REGISTRY_PATH?.trim() ?? AI_RESEARCH_ML_REGISTRY;
   const latest = path.join(stateRoot, 'latest');
-  const [gate, gateGemini, gateGroq, video, coordinator, factory, ml, indicatorLabRaw] = await Promise.all([
+  const [gate, gateGemini, gateGroq, video, coordinator, factory, ml, indicatorLabRaw, groqResearchRaw] = await Promise.all([
     readJson(path.join(latest, 'free-ai-quota-gate-v1.json')),
     readJson(path.join(latest, 'free-ai-quota-gate-v1.gemini.json')),
     readJson(path.join(latest, 'free-ai-quota-gate-v1.groq.json')),
@@ -270,6 +323,7 @@ export async function readAiResearchDesk(input: {
     readJson(path.join(latest, 'research-factory.json')),
     readMlRegistrySummary(mlRegistryPath),
     readJson(path.join(stateRoot, 'indicator-lab', 'latest.json')),
+    readJson(path.join(stateRoot, 'groq-research', 'latest.json')),
   ]);
 
   const providers: AiDeskFreeProvider[] = [];
@@ -289,6 +343,7 @@ export async function readAiResearchDesk(input: {
   }
   const nowMs = input.now ?? Date.now();
   const indicatorLab = summarizeIndicatorLab(indicatorLabRaw, nowMs);
+  const groqResearch = summarizeGroqResearch(groqResearchRaw, nowMs);
 
   return {
     ok: true,
@@ -297,7 +352,7 @@ export async function readAiResearchDesk(input: {
     disclaimer: AI_RESEARCH_DISCLAIMER,
     freeAi: {
       providers,
-      // 무료 AI 게이트 파일은 제미나이 한 곳의 기록만 남긴다. 그록 기록은 아직 없다.
+      // 기존에는 제미나이 기록만 있었다. 지금은 그록 게이트 파일(free-ai-quota-gate-v1.groq.json)도 읽는다.
       groqRecorded: providers.some((row) => row.provider === 'groq'),
     },
     youtube: video ? {
@@ -310,6 +365,7 @@ export async function readAiResearchDesk(input: {
     } : null,
     machineLearning: ml,
     indicatorLab,
+    groqResearch,
     quantResearch: {
       coordinatorStatus: text(coordinator?.status),
       coordinatorObservedAt: text(coordinator?.observedAt),
@@ -320,6 +376,7 @@ export async function readAiResearchDesk(input: {
     roadmap: [
       { step: '무료 AI(제미나이·그록) 퀀트 연구', state: providers.length > 0 ? (providers.some((row) => row.pausedUntil) ? 'PAUSED_BY_RATE_LIMIT' : 'RUNNING') : 'NO_RECORD' },
       { step: '지표 아이디어 연구(공개 개념 → 우리 구현 → 비용 후 검증)', state: indicatorLab ? (indicatorLab.stale ? 'STALE' : 'RUNNING') : 'NO_RECORD' },
+      { step: '그록 지표 제안(무료 AI 제안 → 지표 연구소 검증 대기)', state: groqResearch ? (groqResearch.stale ? 'STALE' : groqResearch.status === 'PAUSED_BY_RATE_LIMIT' ? 'PAUSED_BY_RATE_LIMIT' : groqResearch.status === 'COMPLETED' ? 'RUNNING' : (groqResearch.status ?? 'NO_RECORD')) : 'NO_RECORD' },
       { step: '유튜브 AI 자료 조사', state: video ? (text(video.status) ?? 'NO_RECORD') : 'NO_RECORD' },
       { step: '머신러닝 자체 모델 학습', state: ml.records > 0 ? 'RUNNING' : 'NO_RECORD' },
     ],

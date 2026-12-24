@@ -3,8 +3,10 @@ import { useQuery } from '@tanstack/react-query';
 import { Bot, RefreshCw } from 'lucide-react';
 import { authorizedFetch } from '@/lib/auth-fetch';
 import {
+  describeGroqResearch,
   describeIndicatorLab,
   describeMachineLearning,
+  groqStatusLabel,
   isValidAiResearchDesk,
   labSideLabel,
   laneShortLabel,
@@ -15,6 +17,7 @@ import {
   youtubeStatusLabel,
   youtubeZeroReasonLabel,
   type AiDeskFreeProvider,
+  type AiDeskGroqResearch,
   type AiDeskIndicatorLab,
   type AiDeskIndicatorLabRow,
   type AiDeskModelRow,
@@ -106,6 +109,29 @@ function IndicatorLabBlock({ lab }: { lab: AiDeskIndicatorLab }) {
   );
 }
 
+function GroqResearchBlock({ gr }: { gr: AiDeskGroqResearch }) {
+  return (
+    <div className="mt-2 rounded-xl border border-card-border bg-background p-3" data-testid="ai-desk-groq-research">
+      <p className="text-xs font-black">그록 지표 제안 · {groqStatusLabel(gr.status)}</p>
+      <p className="mt-1 text-xs text-muted-foreground">{describeGroqResearch(gr)}</p>
+      <p className="mt-0.5 text-[11px] text-muted-foreground">
+        마지막 호출 {formatTime(gr.generatedAt)}{gr.model ? ` · 모델 ${gr.model}` : ''}
+      </p>
+      {gr.proposals.length > 0 ? (
+        <ul className="mt-2 space-y-1.5">
+          {gr.proposals.map((proposal, index) => (
+            <li key={`${proposal.name}-${index}`} className="rounded-xl border border-card-border bg-card px-3 py-2 text-xs" data-testid="ai-desk-groq-proposal">
+              <p className="font-black">{proposal.name} · {labSideLabel(proposal.side)} · 검증 전</p>
+              <p className="mt-0.5 text-muted-foreground">들어가는 조건: {proposal.entryRule}</p>
+              {proposal.whyItMightWork ? <p className="mt-0.5 text-muted-foreground">왜 통할 수 있나: {proposal.whyItMightWork}</p> : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
 /** AI 데스크 — AI 연구소가 실제로 남긴 기록만 초보자용으로 요약한 읽기 전용 화면. 주문하지 않는다. */
 export function ResearchAiDeskPanel({ open: openProp, onOpenChange }: { open?: boolean; onOpenChange?: (next: boolean) => void } = {}) {
   const [openState, setOpenState] = useState(false);
@@ -163,6 +189,7 @@ export function ResearchAiDeskPanel({ open: openProp, onOpenChange }: { open?: b
             </p>
             <p className="mt-1 text-xs text-muted-foreground">{describeMachineLearning(desk.machineLearning)}</p>
             <p className="mt-1 text-xs text-muted-foreground">{describeIndicatorLab(desk.indicatorLab)}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{describeGroqResearch(desk.groqResearch)}</p>
             <p className="mt-1 text-xs text-muted-foreground">
               유튜브 영상 조사: {youtubeStatusLabel(youtube?.status ?? null)}
               {youtube && youtube.newVideos != null ? ` · 새로 얻은 영상 ${youtube.newVideos}건` : ''}
@@ -194,6 +221,11 @@ export function ResearchAiDeskPanel({ open: openProp, onOpenChange }: { open?: b
                 {!desk.freeAi.groqRecorded ? (
                   <p className="mt-1.5 text-[11px] text-amber-700 dark:text-amber-300">그록은 아직 기록 파일이 없습니다. 실제로 호출되기 전까지는 정상이라고 표시하지 않습니다.</p>
                 ) : null}
+                {desk.groqResearch ? (
+                  <GroqResearchBlock gr={desk.groqResearch} />
+                ) : (
+                  <p className="mt-2 text-[11px] text-muted-foreground">그록 지표 제안 기록 파일은 아직 없습니다.</p>
+                )}
               </div>
 
               <div>

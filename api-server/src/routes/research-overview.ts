@@ -302,6 +302,7 @@ export function createAiResearchDeskHandler(input: { stateRoot?: string; mlRegis
     const anyRecord = payload.machineLearning.records > 0
       || payload.freeAi.providers.length > 0
       || payload.indicatorLab !== null
+      || payload.groqResearch !== null
       || payload.youtube !== null
       || payload.quantResearch.coordinatorStatus !== null
       || payload.quantResearch.factoryStatus !== null;
