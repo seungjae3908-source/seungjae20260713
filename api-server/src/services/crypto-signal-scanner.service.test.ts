@@ -308,6 +308,34 @@ test('one slow crypto symbol is reported as timeout and partial instead of disap
   assert.ok(result.cards.some((card) => card.symbol === 'BTC'));
 });
 
+test('일시 timeout 난 종목은 남은 예산 안에서 한 번 재시도해 페이지 완주로 회복한다', async () => {
+  // 2026-12-24 06:32 KST 실측: 선물 1D 페이지 후미 5종목이 timeout → 페이지 전체가
+  // SEARCH_FAILURE → 레인 미검증 → 스냅샷 신선도 false → 신호검색기 멈춤 알림.
+  // 일시적인 종목 timeout 을 페이지 실패로 확정하지 않도록 재시도로 회복시킨다.
+  let hungAttempts = 0;
+  const service = createCryptoSignalScannerService(providers({
+    getUniverse: async () => universe([ticker('AAA'), ticker('BBB')], 'bitget-public'),
+    getCandles: async (_market, symbol, _timeframe, signal) => {
+      if (symbol !== 'BBB' || hungAttempts > 0) return candles();
+      hungAttempts += 1;
+      return await new Promise<CryptoCandle[]>((_resolve, reject) => {
+        const onAbort = () => reject(signal.reason instanceof Error ? signal.reason : new Error('aborted'));
+        signal.addEventListener('abort', onAbort, { once: true });
+      });
+    },
+  }));
+  const result = await service.scan({ ...request('futures'), timeframe: '1D' });
+  assert.equal(hungAttempts, 1, '첫 시도에서 한 번만 멈춘다');
+  assert.equal(result.execution.requestedCount, 2);
+  assert.equal(result.execution.completedCount, 2);
+  assert.equal(result.execution.timeoutCount, 0);
+  assert.equal(result.execution.partial, false);
+  assert.equal(result.execution.timedOut, false);
+  assert.deepEqual(result.failures, []);
+  assert.equal(result.dataState, 'complete');
+  assert.ok(result.cards.some((card) => card.symbol === 'BBB'));
+});
+
 test('provider outage returns last-good result as stale without READY alert', async () => {
   let failUniverse = false;
   const service = createCryptoSignalScannerService(providers({

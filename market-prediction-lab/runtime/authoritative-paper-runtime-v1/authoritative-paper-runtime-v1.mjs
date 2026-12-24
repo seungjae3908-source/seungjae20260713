@@ -5779,6 +5779,14 @@ function cryptoScanConcurrency() {
   const capacity = Number(processWideProviderAdmission.snapshot().configuredProviderCapacity);
   return Number.isSafeInteger(capacity) && capacity > 0 ? Math.min(CONCURRENCY, capacity) : CONCURRENCY;
 }
+var CRYPTO_FAILURE_CODE_TOKENS = /\b(?:CRYPTO_[A-Z0-9_]+|UPBIT_[A-Z0-9_]+|BITGET_[A-Z0-9_]+|HTTP_[0-9]{3}|PROVIDER_[A-Z0-9_]+|SCAN_[A-Z0-9_]+|ECONN[A-Z0-9_]*|ETIMEDOUT|ABORT_ERR)\b/gu;
+function safeCryptoScanFailureCode(failure) {
+  if (failure.reason === "timeout") return "timeout";
+  const tokens = failure.message.match(CRYPTO_FAILURE_CODE_TOKENS);
+  if (tokens?.length) return [...new Set(tokens)].slice(0, 3).join("|");
+  if (/abort/iu.test(failure.message)) return "ABORTED";
+  return failure.reason === "invalid_data" ? "INVALID_DATA" : "UNKNOWN";
+}
 var MAX_BATCH_SIZE = 40;
 var CACHE_TTL_MS = 5 * 6e4;
 var CryptoPublicRequestGate = class {
@@ -6717,44 +6725,45 @@ function createCryptoSignalScannerService(providers = defaultProviders) {
       const learnedNoiseFilter = await loadLearnedSignalFilter(request.market === "spot" ? "SPOT" : "FUTURES").catch(() => null);
       filterMs = Math.max(0, providers.now() - filterStartedAt);
       const prePoolElapsedMs = Math.max(0, providers.now() - startedAt);
-      const workDeadlineMs = Math.max(1e3, DEADLINE_MS - prePoolElapsedMs);
-      const work = await runBoundedWorkPool(
+      const workDeadlineMs = Math.max(1e3, Math.floor(DEADLINE_MS - prePoolElapsedMs));
+      const scanSymbol = async (ticker, _index, signal) => {
+        const prefetchedSpread = prefetchedSpreads?.get(ticker.symbol);
+        const [candles, contextCandles, spread] = await Promise.all([
+          providers.getCandles(request.market, ticker.symbol, request.timeframe, signal),
+          request.timeframe === contextTimeframe ? Promise.resolve(null) : providers.getCandles(request.market, ticker.symbol, contextTimeframe, signal).catch(() => []),
+          prefetchedSpread ? Promise.resolve(prefetchedSpread) : providers.getSpread(request.market, ticker, signal)
+        ]);
+        const candidate = analyze(
+          { ...request, strategyMode },
+          { ...ticker, ...spread },
+          candles,
+          spread,
+          providers.now()
+        );
+        if (!candidate) return null;
+        const hardened = applyScannerQuantHardening({
+          card: candidate,
+          timeframe: request.timeframe,
+          candles,
+          contextCandles: contextCandles ?? candles,
+          contextTimeframe,
+          strategyMode,
+          allowShort: request.market === "futures",
+          now: providers.now()
+        });
+        return applyNoiseFilterToCard({
+          card: hardened,
+          lane: request.market === "spot" ? "SPOT" : "FUTURES",
+          timeframe: request.timeframe,
+          candles,
+          contextCandles: contextCandles?.length ? contextCandles : candles,
+          nowMs: providers.now(),
+          learnedFilter: learnedNoiseFilter
+        });
+      };
+      let work = await runBoundedWorkPool(
         batch,
-        async (ticker, _index, signal) => {
-          const prefetchedSpread = prefetchedSpreads?.get(ticker.symbol);
-          const [candles, contextCandles, spread] = await Promise.all([
-            providers.getCandles(request.market, ticker.symbol, request.timeframe, signal),
-            request.timeframe === contextTimeframe ? Promise.resolve(null) : providers.getCandles(request.market, ticker.symbol, contextTimeframe, signal).catch(() => []),
-            prefetchedSpread ? Promise.resolve(prefetchedSpread) : providers.getSpread(request.market, ticker, signal)
-          ]);
-          const candidate = analyze(
-            { ...request, strategyMode },
-            { ...ticker, ...spread },
-            candles,
-            spread,
-            providers.now()
-          );
-          if (!candidate) return null;
-          const hardened = applyScannerQuantHardening({
-            card: candidate,
-            timeframe: request.timeframe,
-            candles,
-            contextCandles: contextCandles ?? candles,
-            contextTimeframe,
-            strategyMode,
-            allowShort: request.market === "futures",
-            now: providers.now()
-          });
-          return applyNoiseFilterToCard({
-            card: hardened,
-            lane: request.market === "spot" ? "SPOT" : "FUTURES",
-            timeframe: request.timeframe,
-            candles,
-            contextCandles: contextCandles?.length ? contextCandles : candles,
-            nowMs: providers.now(),
-            learnedFilter: learnedNoiseFilter
-          });
-        },
+        scanSymbol,
         {
           concurrency: cryptoScanConcurrency(),
           deadlineMs: workDeadlineMs,
@@ -6770,6 +6779,49 @@ function createCryptoSignalScannerService(providers = defaultProviders) {
           }
         }
       );
+      if (work.timedOutCount > 0 && !work.deadlineReached && !work.aborted && !request.signal?.aborted) {
+        const retryIndexes = work.outcomes.filter((outcome) => outcome.status === "timed_out").map((outcome) => outcome.index);
+        const remainingMs = DEADLINE_MS - Math.max(0, providers.now() - startedAt);
+        if (retryIndexes.length > 0 && remainingMs > 300) {
+          const retryBatch = retryIndexes.map((index) => batch[index]);
+          const retryWork = await runBoundedWorkPool(
+            retryBatch,
+            (ticker, retryIndex, signal) => scanSymbol(ticker, retryIndexes[retryIndex] ?? 0, signal),
+            {
+              concurrency: cryptoScanConcurrency(),
+              deadlineMs: Math.max(1, Math.floor(Math.min(ITEM_TIMEOUT_MS + 500, remainingMs))),
+              itemTimeoutMs: ITEM_TIMEOUT_MS,
+              signal: request.signal,
+              now: providers.now,
+              admission: {
+                identity: {
+                  provider: "crypto-scanner",
+                  domain: request.market,
+                  operationClass: "asset-scan"
+                }
+              }
+            }
+          );
+          const recovered = /* @__PURE__ */ new Map();
+          for (const outcome of retryWork.outcomes) {
+            const originalIndex = retryIndexes[outcome.index];
+            if (originalIndex == null || outcome.status !== "fulfilled") continue;
+            recovered.set(originalIndex, { ...outcome, index: originalIndex });
+          }
+          if (recovered.size > 0) {
+            const outcomes = work.outcomes.map((outcome) => recovered.get(outcome.index) ?? outcome);
+            work = {
+              ...work,
+              outcomes,
+              startedCount: outcomes.length,
+              fulfilledCount: outcomes.filter((outcome) => outcome.status === "fulfilled").length,
+              rejectedCount: outcomes.filter((outcome) => outcome.status === "rejected").length,
+              timedOutCount: outcomes.filter((outcome) => outcome.status === "timed_out").length,
+              elapsedMs: work.elapsedMs + retryWork.elapsedMs
+            };
+          }
+        }
+      }
       const scanElapsedMs = Math.max(0, providers.now() - startedAt);
       if (scanElapsedMs > 8e3 || work.elapsedMs > 7e3 || work.timedOutCount > 3) {
         console.log("[crypto-scan] scan-phases", JSON.stringify({
@@ -6794,6 +6846,10 @@ function createCryptoSignalScannerService(providers = defaultProviders) {
         reason: outcome.status === "timed_out" ? "timeout" : outcome.status === "rejected" ? "provider_error" : "invalid_data",
         message: outcome.status === "timed_out" ? `종목별 ${ITEM_TIMEOUT_MS}ms timeout` : outcome.reason instanceof Error ? outcome.reason.message.slice(0, 180) : "유효한 캔들·시세를 만들지 못했습니다."
       }));
+      if (failures.length > 0) {
+        const codes = failures.slice(0, 8).map((failure) => `${failure.symbol}:${safeCryptoScanFailureCode(failure)}`);
+        console.warn(`[SCANNER_FAILURES] market=${request.market} timeframe=${request.timeframe} failed=${failures.length}/${batch.length} ${codes.join(",")}`);
+      }
       const evaluatedCards = work.outcomes.filter((outcome) => outcome.status === "fulfilled" && outcome.value != null).map((outcome) => outcome.value).filter((card) => request.minimumScore == null || card.score >= request.minimumScore).filter((card) => request.maximumRiskScore == null || card.riskScore != null && card.riskScore <= request.maximumRiskScore).sort((left, right) => right.score - left.score || right.confidence - left.confidence || right.dataCompleteness - left.dataCompleteness || (right.tradingValue ?? -1) - (left.tradingValue ?? -1) || left.symbol.localeCompare(right.symbol));
       const qualityExcludedCount = evaluatedCards.filter((card) => card.dataQuality?.state === "DATA_UNTRUSTED").length;
       const cards = evaluatedCards.filter((card) => card.dataQuality?.state !== "DATA_UNTRUSTED");

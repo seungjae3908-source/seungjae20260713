@@ -46,6 +46,16 @@ function cryptoScanConcurrency(): number {
   const capacity = Number(processWideProviderAdmission.snapshot().configuredProviderCapacity);
   return Number.isSafeInteger(capacity) && capacity > 0 ? Math.min(CONCURRENCY, capacity) : CONCURRENCY;
 }
+// 서버 로그에는 업스트림 오류 "코드"만 남겨 타임아웃/HTTP/거래소 코드/무데이터를
+// 구분할 수 있게 한다(2026-12-22 08:16 FUTURES_SWING_60M 단발 SEARCH_FAILURE 원인 추적).
+const CRYPTO_FAILURE_CODE_TOKENS = /\b(?:CRYPTO_[A-Z0-9_]+|UPBIT_[A-Z0-9_]+|BITGET_[A-Z0-9_]+|HTTP_[0-9]{3}|PROVIDER_[A-Z0-9_]+|SCAN_[A-Z0-9_]+|ECONN[A-Z0-9_]*|ETIMEDOUT|ABORT_ERR)\b/gu;
+export function safeCryptoScanFailureCode(failure: Pick<ScannerFailure, 'reason' | 'message'>): string {
+  if (failure.reason === 'timeout') return 'timeout';
+  const tokens = failure.message.match(CRYPTO_FAILURE_CODE_TOKENS);
+  if (tokens?.length) return [...new Set(tokens)].slice(0, 3).join('|');
+  if (/abort/iu.test(failure.message)) return 'ABORTED';
+  return failure.reason === 'invalid_data' ? 'INVALID_DATA' : 'UNKNOWN';
+}
 const MAX_BATCH_SIZE = 40;
 const CACHE_TTL_MS = 5 * 60_000;
 // Process-wide start-rate guard for this Scanner's public provider traffic.
@@ -1267,46 +1277,47 @@ export function createCryptoSignalScannerService(
       // 유니버스·호가 프리페치에 쓴 시간도 전체 9초 예산에 포함한다. 그렇지 않으면
       // 브라우저 12초 타임아웃 직전까지 응답이 밀릴 수 있다(실측 11.9초).
       const prePoolElapsedMs = Math.max(0, providers.now() - startedAt);
-      const workDeadlineMs = Math.max(1_000, DEADLINE_MS - prePoolElapsedMs);
-      const work = await runBoundedWorkPool(
+      const workDeadlineMs = Math.max(1_000, Math.floor(DEADLINE_MS - prePoolElapsedMs));
+      const scanSymbol = async (ticker: CryptoTicker, _index: number, signal: AbortSignal) => {
+        const prefetchedSpread = prefetchedSpreads?.get(ticker.symbol);
+        const [candles, contextCandles, spread] = await Promise.all([
+          providers.getCandles(request.market, ticker.symbol, request.timeframe, signal),
+          request.timeframe === contextTimeframe
+            ? Promise.resolve<CryptoCandle[] | null>(null)
+            : providers.getCandles(request.market, ticker.symbol, contextTimeframe, signal).catch(() => []),
+          prefetchedSpread ? Promise.resolve(prefetchedSpread) : providers.getSpread(request.market, ticker, signal),
+        ]);
+        const candidate = analyze(
+          { ...request, strategyMode },
+          { ...ticker, ...spread },
+          candles,
+          spread,
+          providers.now(),
+        );
+        if (!candidate) return null;
+        const hardened = applyScannerQuantHardening({
+          card: candidate,
+          timeframe: request.timeframe,
+          candles,
+          contextCandles: contextCandles ?? candles,
+          contextTimeframe,
+          strategyMode,
+          allowShort: request.market === 'futures',
+          now: providers.now(),
+        });
+        return applyNoiseFilterToCard({
+          card: hardened,
+          lane: request.market === 'spot' ? 'SPOT' : 'FUTURES',
+          timeframe: request.timeframe,
+          candles,
+          contextCandles: contextCandles?.length ? contextCandles : candles,
+          nowMs: providers.now(),
+          learnedFilter: learnedNoiseFilter,
+        });
+      };
+      let work = await runBoundedWorkPool(
         batch,
-        async (ticker, _index, signal) => {
-          const prefetchedSpread = prefetchedSpreads?.get(ticker.symbol);
-          const [candles, contextCandles, spread] = await Promise.all([
-            providers.getCandles(request.market, ticker.symbol, request.timeframe, signal),
-            request.timeframe === contextTimeframe
-              ? Promise.resolve<CryptoCandle[] | null>(null)
-              : providers.getCandles(request.market, ticker.symbol, contextTimeframe, signal).catch(() => []),
-            prefetchedSpread ? Promise.resolve(prefetchedSpread) : providers.getSpread(request.market, ticker, signal),
-          ]);
-          const candidate = analyze(
-            { ...request, strategyMode },
-            { ...ticker, ...spread },
-            candles,
-            spread,
-            providers.now(),
-          );
-          if (!candidate) return null;
-          const hardened = applyScannerQuantHardening({
-            card: candidate,
-            timeframe: request.timeframe,
-            candles,
-            contextCandles: contextCandles ?? candles,
-            contextTimeframe,
-            strategyMode,
-            allowShort: request.market === 'futures',
-            now: providers.now(),
-          });
-          return applyNoiseFilterToCard({
-            card: hardened,
-            lane: request.market === 'spot' ? 'SPOT' : 'FUTURES',
-            timeframe: request.timeframe,
-            candles,
-            contextCandles: contextCandles?.length ? contextCandles : candles,
-            nowMs: providers.now(),
-            learnedFilter: learnedNoiseFilter,
-          });
-        },
+        scanSymbol,
         {
           concurrency: cryptoScanConcurrency(),
           deadlineMs: workDeadlineMs,
@@ -1322,6 +1333,57 @@ export function createCryptoSignalScannerService(
           },
         },
       );
+      // 타임아웃 종목은 남은 예산 안에서 한 번만 다시 시도한다(2026-12-24 실측:
+      // 선물 1D 한 페이지 10종목 중 5종목이 일시 timeout → 해당 레인 미검증 →
+      // 전체 스냅샷 신선도 false → 신호검색기 멈춤 알림). 실패가 확정된 종목·남은
+      // 시간이 부족한 경우는 재시도하지 않고 기존 실패 기록을 그대로 유지한다.
+      if (work.timedOutCount > 0 && !work.deadlineReached && !work.aborted && !request.signal?.aborted) {
+        const retryIndexes = work.outcomes
+          .filter((outcome) => outcome.status === 'timed_out')
+          .map((outcome) => outcome.index);
+        const remainingMs = DEADLINE_MS - Math.max(0, providers.now() - startedAt);
+        if (retryIndexes.length > 0 && remainingMs > 300) {
+          const retryBatch = retryIndexes.map((index) => batch[index]);
+          const retryWork = await runBoundedWorkPool(
+            retryBatch,
+            (ticker, retryIndex, signal) => scanSymbol(ticker, retryIndexes[retryIndex] ?? 0, signal),
+            {
+              concurrency: cryptoScanConcurrency(),
+              deadlineMs: Math.max(1, Math.floor(Math.min(ITEM_TIMEOUT_MS + 500, remainingMs))),
+              itemTimeoutMs: ITEM_TIMEOUT_MS,
+              signal: request.signal,
+              now: providers.now,
+              admission: {
+                identity: {
+                  provider: 'crypto-scanner',
+                  domain: request.market,
+                  operationClass: 'asset-scan',
+                },
+              },
+            },
+          );
+          // 재시도가 성공한 종목만 교체한다. 다시 timeout·거부된 종목은 첫 시도의
+          // 실패 기록을 그대로 남겨 실패 원인을 잃지 않는다.
+          const recovered = new Map<number, typeof work.outcomes[number]>();
+          for (const outcome of retryWork.outcomes) {
+            const originalIndex = retryIndexes[outcome.index];
+            if (originalIndex == null || outcome.status !== 'fulfilled') continue;
+            recovered.set(originalIndex, { ...outcome, index: originalIndex });
+          }
+          if (recovered.size > 0) {
+            const outcomes = work.outcomes.map((outcome) => recovered.get(outcome.index) ?? outcome);
+            work = {
+              ...work,
+              outcomes,
+              startedCount: outcomes.length,
+              fulfilledCount: outcomes.filter((outcome) => outcome.status === 'fulfilled').length,
+              rejectedCount: outcomes.filter((outcome) => outcome.status === 'rejected').length,
+              timedOutCount: outcomes.filter((outcome) => outcome.status === 'timed_out').length,
+              elapsedMs: work.elapsedMs + retryWork.elapsedMs,
+            };
+          }
+        }
+      }
       const scanElapsedMs = Math.max(0, providers.now() - startedAt);
       if (scanElapsedMs > 8_000 || work.elapsedMs > 7_000 || work.timedOutCount > 3) {
         console.log('[crypto-scan] scan-phases', JSON.stringify({
@@ -1348,6 +1410,11 @@ export function createCryptoSignalScannerService(
               ? outcome.reason.message.slice(0, 180)
               : '유효한 캔들·시세를 만들지 못했습니다.',
         }));
+      if (failures.length > 0) {
+        const codes = failures.slice(0, 8)
+          .map((failure) => `${failure.symbol}:${safeCryptoScanFailureCode(failure)}`);
+        console.warn(`[SCANNER_FAILURES] market=${request.market} timeframe=${request.timeframe} failed=${failures.length}/${batch.length} ${codes.join(',')}`);
+      }
       const evaluatedCards = work.outcomes
         .filter((outcome): outcome is typeof outcome & { value: ScannerSignalCard } => (
           outcome.status === 'fulfilled' && outcome.value != null
