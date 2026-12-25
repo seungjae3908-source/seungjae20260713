@@ -1,0 +1,4787 @@
+{
+ "schemaVersion": "indicator-combo-top-candidates-v1",
+ "generatedAt": "2026-12-25T23:42:45.073Z",
+ "sourceResult": "/root/seungjae20260713/data/indicator-combo-study/result.json",
+ "costTable": {
+  "path": "/root/seungjae20260713/market-prediction-lab/docs/research-loop/costs.json",
+  "sha256": "65524bd1487a87bb28218686c613d7587cb1516f5fb3f3b34487523cd27d6170",
+  "modelVersion": "cost-model-v1",
+  "approved": true,
+  "costBps": {
+   "FUTURES:4H": 12,
+   "FUTURES:60m": 12,
+   "SPOT:4H": 20,
+   "SPOT:60m": 20,
+   "US:1D": 6,
+   "US:60m": 6,
+   "KR:1D": 33,
+   "KR:60m": 33
+  }
+ },
+ "executionAuthority": "NONE",
+ "profitabilityClaimAllowed": false,
+ "executableDirections": {
+  "FUTURES:4H:LONG": true,
+  "FUTURES:4H:SHORT": true,
+  "FUTURES:60m:LONG": true,
+  "FUTURES:60m:SHORT": true,
+  "SPOT:4H:LONG": true,
+  "SPOT:4H:SHORT": false,
+  "SPOT:60m:LONG": true,
+  "SPOT:60m:SHORT": false,
+  "US:1D:LONG": true,
+  "US:1D:SHORT": false,
+  "US:60m:LONG": true,
+  "US:60m:SHORT": false,
+  "KR:1D:LONG": true,
+  "KR:1D:SHORT": false,
+  "KR:60m:LONG": true,
+  "KR:60m:SHORT": false
+ },
+ "summary": [
+  {
+   "lane": "FUTURES",
+   "timeframe": "4H",
+   "side": "LONG",
+   "executable": true,
+   "passed": 0,
+   "trials": 11065,
+   "baselineTrainPct": 0.2447511529938693,
+   "baselineOosPct": -0.07957982620543627
+  },
+  {
+   "lane": "FUTURES",
+   "timeframe": "4H",
+   "side": "SHORT",
+   "executable": true,
+   "passed": 1,
+   "trials": 4836,
+   "baselineTrainPct": -0.48475115299387056,
+   "baselineOosPct": -0.16042017379456167
+  },
+  {
+   "lane": "FUTURES",
+   "timeframe": "60m",
+   "side": "LONG",
+   "executable": true,
+   "passed": 0,
+   "trials": 10777,
+   "baselineTrainPct": -0.20168603500452317,
+   "baselineOosPct": 0.15225393421830494
+  },
+  {
+   "lane": "FUTURES",
+   "timeframe": "60m",
+   "side": "SHORT",
+   "executable": true,
+   "passed": 0,
+   "trials": 10944,
+   "baselineTrainPct": -0.03831396499547599,
+   "baselineOosPct": -0.39225393421830157
+  },
+  {
+   "lane": "SPOT",
+   "timeframe": "4H",
+   "side": "LONG",
+   "executable": true,
+   "passed": 0,
+   "trials": 11134,
+   "baselineTrainPct": -0.14414638390154846,
+   "baselineOosPct": -0.6873517008877108
+  },
+  {
+   "lane": "SPOT",
+   "timeframe": "4H",
+   "side": "SHORT",
+   "executable": false,
+   "passed": 10,
+   "trials": 10824,
+   "baselineTrainPct": -0.2558536160984585,
+   "baselineOosPct": 0.2873517008877122
+  },
+  {
+   "lane": "SPOT",
+   "timeframe": "60m",
+   "side": "LONG",
+   "executable": true,
+   "passed": 0,
+   "trials": 2998,
+   "baselineTrainPct": -0.3742258032976038,
+   "baselineOosPct": -0.1790992601548168
+  },
+  {
+   "lane": "SPOT",
+   "timeframe": "60m",
+   "side": "SHORT",
+   "executable": false,
+   "passed": 390,
+   "trials": 10944,
+   "baselineTrainPct": -0.025774196702393934,
+   "baselineOosPct": -0.22090073984520064
+  },
+  {
+   "lane": "US",
+   "timeframe": "1D",
+   "side": "LONG",
+   "executable": true,
+   "passed": 95,
+   "trials": 11014,
+   "baselineTrainPct": 0.4699100718048678,
+   "baselineOosPct": 0.44165060534560147
+  },
+  {
+   "lane": "US",
+   "timeframe": "1D",
+   "side": "SHORT",
+   "executable": false,
+   "passed": 0,
+   "trials": 2566,
+   "baselineTrainPct": -0.5899100718048689,
+   "baselineOosPct": -0.5616506053456034
+  },
+  {
+   "lane": "US",
+   "timeframe": "60m",
+   "side": "LONG",
+   "executable": true,
+   "passed": 1,
+   "trials": 11134,
+   "baselineTrainPct": 0.02190025096526551,
+   "baselineOosPct": -0.013387795602677529
+  },
+  {
+   "lane": "US",
+   "timeframe": "60m",
+   "side": "SHORT",
+   "executable": false,
+   "passed": 1,
+   "trials": 7323,
+   "baselineTrainPct": -0.14190025096526435,
+   "baselineOosPct": -0.10661220439732308
+  },
+  {
+   "lane": "KR",
+   "timeframe": "1D",
+   "side": "LONG",
+   "executable": true,
+   "passed": 177,
+   "trials": 11134,
+   "baselineTrainPct": 0.01542275319923675,
+   "baselineOosPct": 0.2688116295135781
+  },
+  {
+   "lane": "KR",
+   "timeframe": "1D",
+   "side": "SHORT",
+   "executable": false,
+   "passed": 0,
+   "trials": 3124,
+   "baselineTrainPct": -0.6754227531992278,
+   "baselineOosPct": -0.9288116295135863
+  },
+  {
+   "lane": "KR",
+   "timeframe": "60m",
+   "side": "LONG",
+   "executable": true,
+   "passed": 0,
+   "trials": 3214,
+   "baselineTrainPct": -0.20729052320758837,
+   "baselineOosPct": -0.27630093289356966
+  },
+  {
+   "lane": "KR",
+   "timeframe": "60m",
+   "side": "SHORT",
+   "executable": false,
+   "passed": 0,
+   "trials": 2424,
+   "baselineTrainPct": -0.4527094767924264,
+   "baselineOosPct": -0.38369906710643836
+  }
+ ],
+ "candidates": [
+  {
+   "lane": "FUTURES",
+   "timeframe": "4H",
+   "side": "LONG",
+   "rank": 1,
+   "passed": false,
+   "failedGates": [
+    "oosHalves",
+    "oosExcessH1"
+   ],
+   "key": "effRatio_trend+roc5_pos+vwap_dev_neg",
+   "conditions": [
+    "ROC5>0",
+    "효율지수>0.3(추세 뚜렷)",
+    "VWAP20 대비 -2% 이하"
+   ],
+   "atomIds": [
+    "roc5_pos",
+    "effRatio_trend",
+    "vwap_dev_neg"
+   ],
+   "volumeIncluded": true,
+   "fixedHorizon": {
+    "train": {
+     "n": 861,
+     "mean": 0.012074364496921258,
+     "t": 5.582177792939439,
+     "symbols": 56,
+     "posSymbolRatio": 0.7857142857142857,
+     "posDayShare": 0.5575221238938053,
+     "days": 113,
+     "lodoMin": 0.008935094559201107,
+     "h1Mean": 0.012641089679638456,
+     "h2Mean": 0.010689288150360379,
+     "excessH1": 0.013136514409894362,
+     "excessH2": 0.005300771782861754,
+     "meanExcess": 0.009626852966982565
+    },
+    "oos": {
+     "n": 925,
+     "mean": 0.010775938878399343,
+     "t": 3.8358774154953257,
+     "symbols": 58,
+     "posSymbolRatio": 0.7241379310344828,
+     "posDayShare": 0.5,
+     "days": 72,
+     "lodoMin": 0.006133297912507208,
+     "h1Mean": -0.011589185405125647,
+     "h2Mean": 0.0339785237628493,
+     "excessH1": -0.004442866536811769,
+     "excessH2": 0.028426033744504017,
+     "meanExcess": 0.011571737140453706
+    },
+    "p": 2.3815099003954288e-8,
+    "pAdj": 0.0002635140704787542
+   },
+   "exitSim": {
+    "base": {
+     "all": {
+      "n": 760,
+      "winRatePct": 51.973684210526315,
+      "meanNetPct": 0.6519707130104507,
+      "t": 2.890564088023629,
+      "profitFactor": 1.357918302050163,
+      "symbols": 58,
+      "posDayShare": 0.5029239766081871,
+      "exitKinds": {
+       "STOP": 234,
+       "TIME": 362,
+       "T1": 164
+      }
+     },
+     "train": {
+      "n": 390,
+      "winRatePct": 55.12820512820513,
+      "meanNetPct": 1.1567125591794065,
+      "t": 3.9514135406113233,
+      "profitFactor": 1.762364395576274,
+      "symbols": 56,
+      "posDayShare": 0.5533980582524272,
+      "exitKinds": {
+       "STOP": 113,
+       "TIME": 178,
+       "T1": 99
+      }
+     },
+     "oos": {
+      "n": 370,
+      "winRatePct": 48.648648648648646,
+      "meanNetPct": 0.11994552380533567,
+      "t": 0.34884274141535165,
+      "profitFactor": 1.0559890243693548,
+      "symbols": 58,
+      "posDayShare": 0.42028985507246375,
+      "exitKinds": {
+       "T1": 65,
+       "TIME": 184,
+       "STOP": 121
+      }
+     }
+    },
+    "split50": {
+     "all": {
+      "n": 760,
+      "winRatePct": 51.973684210526315,
+      "meanNetPct": 0.6765189407349427,
+      "t": 2.9093748825893844,
+      "profitFactor": 1.3713947662688102,
+      "symbols": 58,
+      "posDayShare": 0.5146198830409356,
+      "exitKinds": {
+       "STOP": 234,
+       "TIME": 435,
+       "T2": 70,
+       "BE_STOP": 21
+      }
+     },
+     "train": {
+      "n": 390,
+      "winRatePct": 55.12820512820513,
+      "meanNetPct": 1.1822196973697066,
+      "t": 3.842856245049028,
+      "profitFactor": 1.7791756023320162,
+      "symbols": 56,
+      "posDayShare": 0.5533980582524272,
+      "exitKinds": {
+       "STOP": 113,
+       "TIME": 223,
+       "T2": 42,
+       "BE_STOP": 12
+      }
+     },
+     "oos": {
+      "n": 370,
+      "winRatePct": 48.648648648648646,
+      "meanNetPct": 0.14348300806586844,
+      "t": 0.41115813083555214,
+      "profitFactor": 1.0669760186151345,
+      "symbols": 58,
+      "posDayShare": 0.4492753623188406,
+      "exitKinds": {
+       "TIME": 212,
+       "STOP": 121,
+       "BE_STOP": 9,
+       "T2": 28
+      }
+     }
+    }
+   }
+  },
+  {
+   "lane": "FUTURES",
+   "timeframe": "4H",
+   "side": "LONG",
+   "rank": 2,
+   "passed": false,
+   "failedGates": [
+    "trainExcessH2",
+    "pAdj"
+   ],
+   "key": "mfi_lt30+volRatio_dry06",
+   "conditions": [
+    "거래량 0.6배 이하(소강)",
+    "MFI<30"
+   ],
+   "atomIds": [
+    "volRatio_dry06",
+    "mfi_lt30"
+   ],
+   "volumeIncluded": true,
+   "fixedHorizon": {
+    "train": {
+     "n": 3275,
+     "mean": 0.0029947171082398915,
+     "t": 3.2115265592507938,
+     "symbols": 59,
+     "posSymbolRatio": 0.6271186440677966,
+     "posDayShare": 0.562962962962963,
+     "days": 135,
+     "lodoMin": 0.0016987417389820907,
+     "h1Mean": 0.002553972243164133,
+     "h2Mean": 0.003508627952901683,
+     "excessH1": 0.003049396973420039,
+     "excessH2": -0.0018798884145969415,
+     "meanExcess": 0.0005472055783011984
+    },
+    "oos": {
+     "n": 2974,
+     "mean": 0.004845042016120567,
+     "t": 3.5227877327767465,
+     "symbols": 59,
+     "posSymbolRatio": 0.6610169491525424,
+     "posDayShare": 0.5308641975308642,
+     "days": 81,
+     "lodoMin": 0.003102295222599191,
+     "h1Mean": 0.0015278263102751649,
+     "h2Mean": 0.0095030886459132,
+     "excessH1": 0.008674145178589042,
+     "excessH2": 0.003950598627567917,
+     "meanExcess": 0.0056408402781749295
+    },
+    "p": 0.0013204447743533354,
+    "pAdj": 1
+   },
+   "exitSim": {
+    "base": {
+     "all": {
+      "n": 1965,
+      "winRatePct": 47.32824427480916,
+      "meanNetPct": 0.1122989320555963,
+      "t": 1.0353126051467292,
+      "profitFactor": 1.071410085810247,
+      "symbols": 59,
+      "posDayShare": 0.4672897196261682,
+      "exitKinds": {
+       "STOP": 695,
+       "TIME": 856,
+       "T1": 414
+      }
+     },
+     "train": {
+      "n": 1089,
+      "winRatePct": 48.760330578512395,
+      "meanNetPct": 0.1892395908549851,
+      "t": 1.4470029896977945,
+      "profitFactor": 1.1295373990419584,
+      "symbols": 59,
+      "posDayShare": 0.47761194029850745,
+      "exitKinds": {
+       "STOP": 391,
+       "TIME": 448,
+       "T1": 250
+      }
+     },
+     "oos": {
+      "n": 876,
+      "winRatePct": 45.54794520547945,
+      "meanNetPct": 0.016650099370055797,
+      "t": 0.09196139439232037,
+      "profitFactor": 1.0097286088685555,
+      "symbols": 59,
+      "posDayShare": 0.4444444444444444,
+      "exitKinds": {
+       "T1": 164,
+       "STOP": 304,
+       "TIME": 408
+      }
+     }
+    },
+    "split50": {
+     "all": {
+      "n": 1965,
+      "winRatePct": 47.32824427480916,
+      "meanNetPct": 0.10470173717347586,
+      "t": 0.9324535287962594,
+      "profitFactor": 1.0665790840498657,
+      "symbols": 59,
+      "posDayShare": 0.48130841121495327,
+      "exitKinds": {
+       "STOP": 695,
+       "TIME": 1017,
+       "T2": 182,
+       "BE_STOP": 71
+      }
+     },
+     "train": {
+      "n": 1089,
+      "winRatePct": 48.760330578512395,
+      "meanNetPct": 0.15662309153802864,
+      "t": 1.1995811818164428,
+      "profitFactor": 1.1072109055831456,
+      "symbols": 59,
+      "posDayShare": 0.5074626865671642,
+      "exitKinds": {
+       "STOP": 391,
+       "TIME": 535,
+       "T2": 115,
+       "BE_STOP": 48
+      }
+     },
+     "oos": {
+      "n": 876,
+      "winRatePct": 45.54794520547945,
+      "meanNetPct": 0.04015566993261152,
+      "t": 0.20841707763637732,
+      "profitFactor": 1.0234628513588198,
+      "symbols": 59,
+      "posDayShare": 0.43209876543209874,
+      "exitKinds": {
+       "TIME": 482,
+       "STOP": 304,
+       "T2": 67,
+       "BE_STOP": 23
+      }
+     }
+    }
+   }
+  },
+  {
+   "lane": "FUTURES",
+   "timeframe": "4H",
+   "side": "SHORT",
+   "rank": 1,
+   "passed": true,
+   "key": "bb_squeeze_low+cci_gt100+macdHist_neg",
+   "conditions": [
+    "CCI>100",
+    "MACD 히스토그램<0",
+    "볼린저 밴드폭 하위 20%"
+   ],
+   "atomIds": [
+    "cci_gt100",
+    "macdHist_neg",
+    "bb_squeeze_low"
+   ],
+   "volumeIncluded": false,
+   "fixedHorizon": {
+    "train": {
+     "n": 271,
+     "mean": 0.011675790832902726,
+     "t": 4.566779990391739,
+     "symbols": 49,
+     "posSymbolRatio": 0.7959183673469388,
+     "posDayShare": 0.6721311475409836,
+     "days": 61,
+     "lodoMin": 0.008956025173755676,
+     "h1Mean": 0.012592136533855708,
+     "h2Mean": 0.011131373681160068,
+     "excessH1": 0.0144967118035998,
+     "excessH2": 0.018919890048658697,
+     "meanExcess": 0.01652330236284143
+    },
+    "oos": {
+     "n": 118,
+     "mean": 0.018096219245206494,
+     "t": 3.121117610163199,
+     "symbols": 33,
+     "posSymbolRatio": 0.7575757575757576,
+     "posDayShare": 0.6666666666666666,
+     "days": 27,
+     "lodoMin": 0.011281073673538127,
+     "h1Mean": 0.026725095527396905,
+     "h2Mean": 0.014154633782971366,
+     "excessH1": 0.021978776659082974,
+     "excessH2": 0.022107123801316637,
+     "meanExcess": 0.01970042098315211
+    },
+    "p": 0.000004957671337235681,
+    "pAdj": 0.02397529858687175
+   },
+   "exitSim": {
+    "base": {
+     "all": {
+      "n": 203,
+      "winRatePct": 48.275862068965516,
+      "meanNetPct": 0.16393148160640786,
+      "t": 0.6759826145076696,
+      "profitFactor": 1.1337084302185962,
+      "symbols": 52,
+      "posDayShare": 0.5,
+      "exitKinds": {
+       "T1": 67,
+       "STOP": 86,
+       "TIME": 50
+      }
+     },
+     "train": {
+      "n": 142,
+      "winRatePct": 44.36619718309859,
+      "meanNetPct": -0.035404267364170634,
+      "t": -0.14031719834592857,
+      "profitFactor": 0.9699411626839738,
+      "symbols": 49,
+      "posDayShare": 0.4642857142857143,
+      "exitKinds": {
+       "T1": 36,
+       "STOP": 64,
+       "TIME": 42
+      }
+     },
+     "oos": {
+      "n": 61,
+      "winRatePct": 57.377049180327866,
+      "meanNetPct": 0.6279589628166067,
+      "t": 1.1361225791303575,
+      "profitFactor": 1.4692384274282126,
+      "symbols": 33,
+      "posDayShare": 0.5769230769230769,
+      "exitKinds": {
+       "T1": 31,
+       "STOP": 22,
+       "TIME": 8
+      }
+     }
+    },
+    "split50": {
+     "all": {
+      "n": 203,
+      "winRatePct": 48.275862068965516,
+      "meanNetPct": 0.12356932225869927,
+      "t": 0.5060849729430299,
+      "profitFactor": 1.1007875969916243,
+      "symbols": 52,
+      "posDayShare": 0.4878048780487805,
+      "exitKinds": {
+       "TIME": 68,
+       "STOP": 86,
+       "T2": 34,
+       "BE_STOP": 15
+      }
+     },
+     "train": {
+      "n": 142,
+      "winRatePct": 44.36619718309859,
+      "meanNetPct": -0.07605388628356434,
+      "t": -0.3092578102719637,
+      "profitFactor": 0.9354289308818527,
+      "symbols": 49,
+      "posDayShare": 0.44642857142857145,
+      "exitKinds": {
+       "TIME": 55,
+       "STOP": 64,
+       "T2": 18,
+       "BE_STOP": 5
+      }
+     },
+     "oos": {
+      "n": 61,
+      "winRatePct": 57.377049180327866,
+      "meanNetPct": 0.5882659716521653,
+      "t": 1.021023555040174,
+      "profitFactor": 1.4395780867741308,
+      "symbols": 33,
+      "posDayShare": 0.5769230769230769,
+      "exitKinds": {
+       "T2": 16,
+       "STOP": 22,
+       "TIME": 13,
+       "BE_STOP": 10
+      }
+     }
+    }
+   }
+  },
+  {
+   "lane": "FUTURES",
+   "timeframe": "4H",
+   "side": "SHORT",
+   "rank": 1,
+   "passed": false,
+   "failedGates": [
+    "pAdj"
+   ],
+   "key": "cci_gt100+macdHist_neg+volRatio_gt15",
+   "conditions": [
+    "CCI>100",
+    "MACD 히스토그램<0",
+    "거래량 1.5배"
+   ],
+   "atomIds": [
+    "cci_gt100",
+    "macdHist_neg",
+    "volRatio_gt15"
+   ],
+   "volumeIncluded": true,
+   "fixedHorizon": {
+    "train": {
+     "n": 144,
+     "mean": 0.012090667920590374,
+     "t": 2.910825986329371,
+     "symbols": 41,
+     "posSymbolRatio": 0.6341463414634146,
+     "posDayShare": 0.5555555555555556,
+     "days": 45,
+     "lodoMin": 0.007913418829272175,
+     "h1Mean": 0.019724792793358918,
+     "h2Mean": 0.008731652976572215,
+     "excessH1": 0.021629368063103012,
+     "excessH2": 0.016520169344070842,
+     "meanExcess": 0.01693817945052908
+    },
+    "oos": {
+     "n": 60,
+     "mean": 0.025656955127627966,
+     "t": 4.39793557320671,
+     "symbols": 29,
+     "posSymbolRatio": 0.6551724137931034,
+     "posDayShare": 0.6521739130434783,
+     "days": 23,
+     "lodoMin": 0.017702697487792445,
+     "h1Mean": 0.01226643643118466,
+     "h2Mean": 0.033980791074065694,
+     "excessH1": 0.007520117562870728,
+     "excessH2": 0.041933281092410964,
+     "meanExcess": 0.027261156865573583
+    },
+    "p": 0.0036048817340659234,
+    "pAdj": 1
+   },
+   "exitSim": {
+    "base": {
+     "all": {
+      "n": 148,
+      "winRatePct": 47.2972972972973,
+      "meanNetPct": 0.25447459948825835,
+      "t": 0.9342285409369002,
+      "profitFactor": 1.214228380357008,
+      "symbols": 46,
+      "posDayShare": 0.4838709677419355,
+      "exitKinds": {
+       "STOP": 65,
+       "TIME": 27,
+       "T1": 56
+      }
+     },
+     "train": {
+      "n": 101,
+      "winRatePct": 41.584158415841586,
+      "meanNetPct": -0.09058816584735699,
+      "t": -0.2908848709950282,
+      "profitFactor": 0.9291824936652999,
+      "symbols": 41,
+      "posDayShare": 0.4,
+      "exitKinds": {
+       "STOP": 50,
+       "TIME": 19,
+       "T1": 32
+      }
+     },
+     "oos": {
+      "n": 47,
+      "winRatePct": 59.57446808510638,
+      "meanNetPct": 0.9959924569116021,
+      "t": 1.8956874066420482,
+      "profitFactor": 2.0043859948305602,
+      "symbols": 29,
+      "posDayShare": 0.6363636363636364,
+      "exitKinds": {
+       "T1": 24,
+       "STOP": 15,
+       "TIME": 8
+      }
+     }
+    },
+    "split50": {
+     "all": {
+      "n": 148,
+      "winRatePct": 47.2972972972973,
+      "meanNetPct": 0.31896116969744004,
+      "t": 1.1063842936709989,
+      "profitFactor": 1.2685161305626185,
+      "symbols": 46,
+      "posDayShare": 0.5,
+      "exitKinds": {
+       "STOP": 65,
+       "TIME": 42,
+       "T2": 31,
+       "BE_STOP": 10
+      }
+     },
+     "train": {
+      "n": 101,
+      "winRatePct": 41.584158415841586,
+      "meanNetPct": -0.045198898950181324,
+      "t": -0.13831222625563724,
+      "profitFactor": 0.9646656571221511,
+      "symbols": 41,
+      "posDayShare": 0.425,
+      "exitKinds": {
+       "STOP": 50,
+       "TIME": 29,
+       "BE_STOP": 6,
+       "T2": 16
+      }
+     },
+     "oos": {
+      "n": 47,
+      "winRatePct": 59.57446808510638,
+      "meanNetPct": 1.1015179129614772,
+      "t": 1.9534786657744048,
+      "profitFactor": 2.110800746688475,
+      "symbols": 29,
+      "posDayShare": 0.6363636363636364,
+      "exitKinds": {
+       "T2": 15,
+       "STOP": 15,
+       "TIME": 13,
+       "BE_STOP": 4
+      }
+     }
+    }
+   }
+  },
+  {
+   "lane": "FUTURES",
+   "timeframe": "4H",
+   "side": "SHORT",
+   "rank": 2,
+   "passed": false,
+   "failedGates": [
+    "pAdj"
+   ],
+   "key": "atr_low+bb_lower_break+pvCorr_neg05",
+   "conditions": [
+    "수익률-거래량 상관 -0.5 이하",
+    "볼린저 하단 이탈(%B<0)",
+    "ATR 백분위 30% 이하"
+   ],
+   "atomIds": [
+    "pvCorr_neg05",
+    "bb_lower_break",
+    "atr_low"
+   ],
+   "volumeIncluded": true,
+   "fixedHorizon": {
+    "train": {
+     "n": 163,
+     "mean": 0.006946718662974793,
+     "t": 2.1919201714225696,
+     "symbols": 40,
+     "posSymbolRatio": 0.525,
+     "posDayShare": 0.5128205128205128,
+     "days": 39,
+     "lodoMin": 0.004147167252343674,
+     "h1Mean": 0.011043277464189965,
+     "h2Mean": 0.0041593693755500386,
+     "excessH1": 0.012947852733934057,
+     "excessH2": 0.011947885743048666,
+     "meanExcess": 0.011794230192913499
+    },
+    "oos": {
+     "n": 128,
+     "mean": 0.0342569384201905,
+     "t": 2.363596136336712,
+     "symbols": 38,
+     "posSymbolRatio": 0.5526315789473685,
+     "posDayShare": 0.5,
+     "days": 20,
+     "lodoMin": 0.005014316705631128,
+     "h1Mean": 0.011154490935371433,
+     "h2Mean": 0.05809279693627368,
+     "excessH1": 0.006408172067057501,
+     "excessH2": 0.06604528695461895,
+     "meanExcess": 0.035861140158136115
+    },
+    "p": 0.02838517124876727,
+    "pAdj": 1
+   },
+   "exitSim": {
+    "base": {
+     "all": {
+      "n": 142,
+      "winRatePct": 56.33802816901409,
+      "meanNetPct": 0.6020369647883457,
+      "t": 2.1371286643383294,
+      "profitFactor": 1.5946075642398012,
+      "symbols": 50,
+      "posDayShare": 0.5294117647058824,
+      "exitKinds": {
+       "T1": 61,
+       "TIME": 30,
+       "STOP": 51
+      }
+     },
+     "train": {
+      "n": 80,
+      "winRatePct": 52.5,
+      "meanNetPct": 0.633022451583156,
+      "t": 1.594289880479557,
+      "profitFactor": 1.6582319446213216,
+      "symbols": 40,
+      "posDayShare": 0.5757575757575758,
+      "exitKinds": {
+       "T1": 31,
+       "TIME": 19,
+       "STOP": 30
+      }
+     },
+     "oos": {
+      "n": 62,
+      "winRatePct": 61.29032258064516,
+      "meanNetPct": 0.5620556915047187,
+      "t": 1.4202180564481501,
+      "profitFactor": 1.5213707662644813,
+      "symbols": 38,
+      "posDayShare": 0.4444444444444444,
+      "exitKinds": {
+       "STOP": 21,
+       "T1": 30,
+       "TIME": 11
+      }
+     }
+    },
+    "split50": {
+     "all": {
+      "n": 142,
+      "winRatePct": 56.33802816901409,
+      "meanNetPct": 0.4764206716931836,
+      "t": 1.6951497084244695,
+      "profitFactor": 1.4705414313696943,
+      "symbols": 50,
+      "posDayShare": 0.5098039215686274,
+      "exitKinds": {
+       "TIME": 45,
+       "STOP": 51,
+       "BE_STOP": 20,
+       "T2": 26
+      }
+     },
+     "train": {
+      "n": 80,
+      "winRatePct": 52.5,
+      "meanNetPct": 0.5879813841054269,
+      "t": 1.430121032954063,
+      "profitFactor": 1.6113971611795348,
+      "symbols": 40,
+      "posDayShare": 0.5454545454545454,
+      "exitKinds": {
+       "TIME": 28,
+       "BE_STOP": 9,
+       "STOP": 30,
+       "T2": 13
+      }
+     },
+     "oos": {
+      "n": 62,
+      "winRatePct": 61.29032258064516,
+      "meanNetPct": 0.33247136535480537,
+      "t": 0.9045638348905727,
+      "profitFactor": 1.3084051156069072,
+      "symbols": 38,
+      "posDayShare": 0.4444444444444444,
+      "exitKinds": {
+       "STOP": 21,
+       "BE_STOP": 11,
+       "T2": 13,
+       "TIME": 17
+      }
+     }
+    }
+   }
+  },
+  {
+   "lane": "FUTURES",
+   "timeframe": "60m",
+   "side": "LONG",
+   "rank": 1,
+   "passed": false,
+   "failedGates": [
+    "pAdj"
+   ],
+   "key": "adx_bull+volRoc5_gt50",
+   "conditions": [
+    "거래량 5봉 변화 +50% 이상",
+    "ADX>25 & +DI>-DI"
+   ],
+   "atomIds": [
+    "volRoc5_gt50",
+    "adx_bull"
+   ],
+   "volumeIncluded": true,
+   "fixedHorizon": {
+    "train": {
+     "n": 3240,
+     "mean": 0.002528403601689359,
+     "t": 2.168199621374319,
+     "symbols": 59,
+     "posSymbolRatio": 0.2542372881355932,
+     "posDayShare": 0.6,
+     "days": 35,
+     "lodoMin": 0.0014556433099548413,
+     "h1Mean": 0.0009005877998262614,
+     "h2Mean": 0.0038652438976544802,
+     "excessH1": 0.00486121056395379,
+     "excessH2": 0.003944331856465124,
+     "meanExcess": 0.004545263951734591
+    },
+    "oos": {
+     "n": 2518,
+     "mean": 0.007661615762870368,
+     "t": 5.125825623011293,
+     "symbols": 59,
+     "posSymbolRatio": 0.576271186440678,
+     "posDayShare": 0.5652173913043478,
+     "days": 23,
+     "lodoMin": 0.005103554581454984,
+     "h1Mean": 0.0095299653763005,
+     "h2Mean": 0.006389441793779107,
+     "excessH1": 0.0076959668100234895,
+     "excessH2": 0.005178135891357304,
+     "meanExcess": 0.006139076420687319
+    },
+    "p": 0.030143393757139147,
+    "pAdj": 1
+   },
+   "exitSim": {
+    "base": {
+     "all": {
+      "n": 1889,
+      "winRatePct": 41.34462678665961,
+      "meanNetPct": 0.05165573127760757,
+      "t": 0.5905067705268292,
+      "profitFactor": 1.0415478344729454,
+      "symbols": 59,
+      "posDayShare": 0.42105263157894735,
+      "exitKinds": {
+       "TIME": 562,
+       "STOP": 822,
+       "T1": 505
+      }
+     },
+     "train": {
+      "n": 1059,
+      "winRatePct": 37.48819641170916,
+      "meanNetPct": -0.09021568089988856,
+      "t": -0.8075454716304816,
+      "profitFactor": 0.9273612488727732,
+      "symbols": 59,
+      "posDayShare": 0.3235294117647059,
+      "exitKinds": {
+       "TIME": 312,
+       "STOP": 493,
+       "T1": 254
+      }
+     },
+     "oos": {
+      "n": 830,
+      "winRatePct": 46.265060240963855,
+      "meanNetPct": 0.23266997886311258,
+      "t": 1.6760904136307488,
+      "profitFactor": 1.1868910599469125,
+      "symbols": 59,
+      "posDayShare": 0.5416666666666666,
+      "exitKinds": {
+       "TIME": 250,
+       "T1": 251,
+       "STOP": 329
+      }
+     }
+    },
+    "split50": {
+     "all": {
+      "n": 1889,
+      "winRatePct": 41.34462678665961,
+      "meanNetPct": 0.03890885511528704,
+      "t": 0.429387318065579,
+      "profitFactor": 1.0312952431778377,
+      "symbols": 59,
+      "posDayShare": 0.43859649122807015,
+      "exitKinds": {
+       "TIME": 706,
+       "STOP": 822,
+       "BE_STOP": 110,
+       "T2": 251
+      }
+     },
+     "train": {
+      "n": 1059,
+      "winRatePct": 37.48819641170916,
+      "meanNetPct": -0.1099023648024862,
+      "t": -0.9312988866771041,
+      "profitFactor": 0.9115101671289242,
+      "symbols": 59,
+      "posDayShare": 0.38235294117647056,
+      "exitKinds": {
+       "TIME": 385,
+       "STOP": 493,
+       "BE_STOP": 65,
+       "T2": 116
+      }
+     },
+     "oos": {
+      "n": 830,
+      "winRatePct": 46.265060240963855,
+      "meanNetPct": 0.228777628480253,
+      "t": 1.6256347122829398,
+      "profitFactor": 1.1837645479134653,
+      "symbols": 59,
+      "posDayShare": 0.5416666666666666,
+      "exitKinds": {
+       "TIME": 321,
+       "BE_STOP": 45,
+       "T2": 135,
+       "STOP": 329
+      }
+     }
+    }
+   }
+  },
+  {
+   "lane": "FUTURES",
+   "timeframe": "60m",
+   "side": "LONG",
+   "rank": 2,
+   "passed": false,
+   "failedGates": [
+    "pAdj"
+   ],
+   "key": "bb_lower_touch+mfi_lt20+roc10_lt-5",
+   "conditions": [
+    "MFI<20 자금흐름 과매도",
+    "볼린저 하단 터치(%B<0.05)",
+    "ROC10<-5%"
+   ],
+   "atomIds": [
+    "mfi_lt20",
+    "bb_lower_touch",
+    "roc10_lt-5"
+   ],
+   "volumeIncluded": true,
+   "fixedHorizon": {
+    "train": {
+     "n": 731,
+     "mean": 0.008479737910299464,
+     "t": 4.296067938419899,
+     "symbols": 55,
+     "posSymbolRatio": 0.7454545454545455,
+     "posDayShare": 0.7428571428571429,
+     "days": 35,
+     "lodoMin": 0.005899888318741805,
+     "h1Mean": 0.0036835072242381384,
+     "h2Mean": 0.013816584193922591,
+     "excessH1": 0.0076441299883656675,
+     "excessH2": 0.013895672152733235,
+     "meanExcess": 0.010496598260344695
+    },
+    "oos": {
+     "n": 289,
+     "mean": 0.011289325691008966,
+     "t": 2.458473022213021,
+     "symbols": 48,
+     "posSymbolRatio": 0.7083333333333334,
+     "posDayShare": 0.5714285714285714,
+     "days": 21,
+     "lodoMin": 0.008724852884217255,
+     "h1Mean": 0.01987988679126797,
+     "h2Mean": 0.0032176575431145872,
+     "excessH1": 0.01804588822499096,
+     "excessH2": 0.002006351640692785,
+     "meanExcess": 0.009766786348825917
+    },
+    "p": 0.0000173978179136558,
+    "pAdj": 0.18749628365546855
+   },
+   "exitSim": {
+    "base": {
+     "all": {
+      "n": 392,
+      "winRatePct": 39.285714285714285,
+      "meanNetPct": -0.5554017901060901,
+      "t": -2.38560680375765,
+      "profitFactor": 0.719165030715775,
+      "symbols": 55,
+      "posDayShare": 0.4727272727272727,
+      "exitKinds": {
+       "STOP": 202,
+       "TIME": 105,
+       "T1": 85
+      }
+     },
+     "train": {
+      "n": 247,
+      "winRatePct": 42.51012145748988,
+      "meanNetPct": -0.31509357902485774,
+      "t": -1.1912361840050198,
+      "profitFactor": 0.8128478499693109,
+      "symbols": 55,
+      "posDayShare": 0.5714285714285714,
+      "exitKinds": {
+       "STOP": 122,
+       "TIME": 68,
+       "T1": 57
+      }
+     },
+     "oos": {
+      "n": 145,
+      "winRatePct": 33.793103448275865,
+      "meanNetPct": -0.9647543979479132,
+      "t": -2.1992956413823332,
+      "profitFactor": 0.6107652255293041,
+      "symbols": 50,
+      "posDayShare": 0.3333333333333333,
+      "exitKinds": {
+       "STOP": 80,
+       "TIME": 37,
+       "T1": 28
+      }
+     }
+    },
+    "split50": {
+     "all": {
+      "n": 392,
+      "winRatePct": 39.285714285714285,
+      "meanNetPct": -0.5766184820714907,
+      "t": -2.4723653035743416,
+      "profitFactor": 0.7084369611586392,
+      "symbols": 55,
+      "posDayShare": 0.45454545454545453,
+      "exitKinds": {
+       "STOP": 202,
+       "TIME": 144,
+       "T2": 38,
+       "BE_STOP": 8
+      }
+     },
+     "train": {
+      "n": 247,
+      "winRatePct": 42.51012145748988,
+      "meanNetPct": -0.31895904794988755,
+      "t": -1.1819209847676158,
+      "profitFactor": 0.8105519262553623,
+      "symbols": 55,
+      "posDayShare": 0.5428571428571428,
+      "exitKinds": {
+       "STOP": 122,
+       "TIME": 92,
+       "T2": 27,
+       "BE_STOP": 6
+      }
+     },
+     "oos": {
+      "n": 145,
+      "winRatePct": 33.793103448275865,
+      "meanNetPct": -1.015528000885531,
+      "t": -2.3595760660931306,
+      "profitFactor": 0.5902803726687987,
+      "symbols": 50,
+      "posDayShare": 0.3333333333333333,
+      "exitKinds": {
+       "STOP": 80,
+       "TIME": 52,
+       "T2": 11,
+       "BE_STOP": 2
+      }
+     }
+    }
+   }
+  },
+  {
+   "lane": "FUTURES",
+   "timeframe": "60m",
+   "side": "SHORT",
+   "rank": 1,
+   "passed": false,
+   "failedGates": [
+    "lodoOos"
+   ],
+   "key": "emaStack_bear+regSlope_neg_r2+volRatio_dry06",
+   "conditions": [
+    "거래량 0.6배 이하",
+    "EMA20<50<200 역배열",
+    "회귀 기울기 음수 & R²>0.5"
+   ],
+   "atomIds": [
+    "volRatio_dry06",
+    "emaStack_bear",
+    "regSlope_neg_r2"
+   ],
+   "volumeIncluded": true,
+   "fixedHorizon": {
+    "train": {
+     "n": 3824,
+     "mean": 0.006785231149577127,
+     "t": 7.4981863007053144,
+     "symbols": 59,
+     "posSymbolRatio": 0.7457627118644068,
+     "posDayShare": 0.5,
+     "days": 36,
+     "lodoMin": 0.004055921036207954,
+     "h1Mean": 0.004128904142868846,
+     "h2Mean": 0.010273970370123793,
+     "excessH1": 0.002568281378741301,
+     "excessH2": 0.012594882411313131,
+     "meanExcess": 0.007168370799531887
+    },
+    "oos": {
+     "n": 1410,
+     "mean": 0.0024870312910544273,
+     "t": 2.4902523489369917,
+     "symbols": 58,
+     "posSymbolRatio": 0.4827586206896552,
+     "posDayShare": 0.5454545454545454,
+     "days": 22,
+     "lodoMin": -0.0020030415429942196,
+     "h1Mean": 0.0021248263326503394,
+     "h2Mean": 0.0030450227134607238,
+     "excessH1": 0.00635882489892735,
+     "excessH2": 0.00665632861588253,
+     "meanExcess": 0.006409570633237443
+    },
+    "p": 6.52811138479592e-14,
+    "pAdj": 7.144365099520655e-10
+   },
+   "exitSim": {
+    "base": {
+     "all": {
+      "n": 1514,
+      "winRatePct": 52.24570673712021,
+      "meanNetPct": 0.33248263484847257,
+      "t": 4.748907234279275,
+      "profitFactor": 1.4121877055139596,
+      "symbols": 59,
+      "posDayShare": 0.5614035087719298,
+      "exitKinds": {
+       "TIME": 649,
+       "STOP": 446,
+       "T1": 419
+      }
+     },
+     "train": {
+      "n": 1059,
+      "winRatePct": 56.185080264400376,
+      "meanNetPct": 0.47185475615943473,
+      "t": 5.801971592187359,
+      "profitFactor": 1.662574200381252,
+      "symbols": 59,
+      "posDayShare": 0.6285714285714286,
+      "exitKinds": {
+       "TIME": 480,
+       "STOP": 272,
+       "T1": 307
+      }
+     },
+     "oos": {
+      "n": 455,
+      "winRatePct": 43.07692307692308,
+      "meanNetPct": 0.008097851401640353,
+      "t": 0.060106701905454446,
+      "profitFactor": 1.0078886600138652,
+      "symbols": 58,
+      "posDayShare": 0.4782608695652174,
+      "exitKinds": {
+       "T1": 112,
+       "STOP": 174,
+       "TIME": 169
+      }
+     }
+    },
+    "split50": {
+     "all": {
+      "n": 1514,
+      "winRatePct": 52.24570673712021,
+      "meanNetPct": 0.353612700712514,
+      "t": 4.9094419301336245,
+      "profitFactor": 1.4383832190625916,
+      "symbols": 59,
+      "posDayShare": 0.5614035087719298,
+      "exitKinds": {
+       "TIME": 806,
+       "STOP": 446,
+       "T2": 206,
+       "BE_STOP": 56
+      }
+     },
+     "train": {
+      "n": 1059,
+      "winRatePct": 56.185080264400376,
+      "meanNetPct": 0.5026985165236888,
+      "t": 5.976400784177718,
+      "profitFactor": 1.7058847309912095,
+      "symbols": 59,
+      "posDayShare": 0.6571428571428571,
+      "exitKinds": {
+       "TIME": 595,
+       "STOP": 272,
+       "T2": 158,
+       "BE_STOP": 34
+      }
+     },
+     "oos": {
+      "n": 455,
+      "winRatePct": 43.07692307692308,
+      "meanNetPct": 0.006619560176175787,
+      "t": 0.04831026351081605,
+      "profitFactor": 1.006448557411241,
+      "symbols": 58,
+      "posDayShare": 0.43478260869565216,
+      "exitKinds": {
+       "T2": 48,
+       "STOP": 174,
+       "TIME": 211,
+       "BE_STOP": 22
+      }
+     }
+    }
+   }
+  },
+  {
+   "lane": "SPOT",
+   "timeframe": "4H",
+   "side": "LONG",
+   "rank": 1,
+   "passed": false,
+   "failedGates": [
+    "oosHalves",
+    "posDayTrain",
+    "posDayOos",
+    "pAdj"
+   ],
+   "key": "above_ema200+emaStack_bull+volRatio_dry06",
+   "conditions": [
+    "거래량 0.6배 이하(소강)",
+    "EMA20>50>200 정배열",
+    "EMA200 위"
+   ],
+   "atomIds": [
+    "volRatio_dry06",
+    "emaStack_bull",
+    "above_ema200"
+   ],
+   "volumeIncluded": true,
+   "fixedHorizon": {
+    "train": {
+     "n": 3470,
+     "mean": 0.003326393493116524,
+     "t": 3.8218547999973764,
+     "symbols": 40,
+     "posSymbolRatio": 0.475,
+     "posDayShare": 0.4782608695652174,
+     "days": 138,
+     "lodoMin": 0.002550464704690934,
+     "h1Mean": 0.0015607343387273483,
+     "h2Mean": 0.0036881083893281967,
+     "excessH1": 0.007456800413312024,
+     "excessH2": 0.0006749699927744847,
+     "meanExcess": 0.004767857332132009
+    },
+    "oos": {
+     "n": 676,
+     "mean": 0.014937305657918109,
+     "t": 1.7141054682362782,
+     "symbols": 18,
+     "posSymbolRatio": 0.4444444444444444,
+     "posDayShare": 0.4931506849315068,
+     "days": 73,
+     "lodoMin": 0.006220530339321676,
+     "h1Mean": -0.002116961575089584,
+     "h2Mean": 0.035931502614722964,
+     "excessH1": 0.007600403094252913,
+     "excessH2": 0.03996117196313477,
+     "meanExcess": 0.021810822666795217
+    },
+    "p": 0.00013249803342008093,
+    "pAdj": 1
+   },
+   "exitSim": {
+    "base": {
+     "all": {
+      "n": 934,
+      "winRatePct": 47.109207708779444,
+      "meanNetPct": 0.3903720254312032,
+      "t": 2.155709440676837,
+      "profitFactor": 1.2177918478545309,
+      "symbols": 42,
+      "posDayShare": 0.47368421052631576,
+      "exitKinds": {
+       "TIME": 436,
+       "STOP": 267,
+       "T1": 231
+      }
+     },
+     "train": {
+      "n": 791,
+      "winRatePct": 48.1668773704172,
+      "meanNetPct": 0.38382806336705244,
+      "t": 2.4426785855865205,
+      "profitFactor": 1.2488712467776562,
+      "symbols": 39,
+      "posDayShare": 0.472,
+      "exitKinds": {
+       "TIME": 374,
+       "STOP": 224,
+       "T1": 193
+      }
+     },
+     "oos": {
+      "n": 143,
+      "winRatePct": 41.25874125874126,
+      "meanNetPct": 0.42656974566017636,
+      "t": 0.5301418314476076,
+      "profitFactor": 1.1343098454429987,
+      "symbols": 18,
+      "posDayShare": 0.47692307692307695,
+      "exitKinds": {
+       "STOP": 43,
+       "T1": 38,
+       "TIME": 62
+      }
+     }
+    },
+    "split50": {
+     "all": {
+      "n": 934,
+      "winRatePct": 47.109207708779444,
+      "meanNetPct": 0.2416333794867197,
+      "t": 1.3802651358168712,
+      "profitFactor": 1.1348093018797072,
+      "symbols": 42,
+      "posDayShare": 0.45789473684210524,
+      "exitKinds": {
+       "TIME": 527,
+       "STOP": 267,
+       "BE_STOP": 47,
+       "T2": 93
+      }
+     },
+     "train": {
+      "n": 791,
+      "winRatePct": 48.1668773704172,
+      "meanNetPct": 0.28877445860256373,
+      "t": 1.8555340761939552,
+      "profitFactor": 1.18723920007182,
+      "symbols": 39,
+      "posDayShare": 0.464,
+      "exitKinds": {
+       "TIME": 451,
+       "STOP": 224,
+       "BE_STOP": 37,
+       "T2": 79
+      }
+     },
+     "oos": {
+      "n": 143,
+      "winRatePct": 41.25874125874126,
+      "meanNetPct": -0.019126016182039136,
+      "t": -0.025348809464818014,
+      "profitFactor": 0.9939779782708815,
+      "symbols": 18,
+      "posDayShare": 0.4461538461538462,
+      "exitKinds": {
+       "STOP": 43,
+       "BE_STOP": 10,
+       "TIME": 76,
+       "T2": 14
+      }
+     }
+    }
+   }
+  },
+  {
+   "lane": "SPOT",
+   "timeframe": "4H",
+   "side": "LONG",
+   "rank": 2,
+   "passed": false,
+   "failedGates": [
+    "oosHalves",
+    "posDayTrain",
+    "posDayOos",
+    "pAdj"
+   ],
+   "key": "emaStack_bull+volRatio_dry06",
+   "conditions": [
+    "거래량 0.6배 이하(소강)",
+    "EMA20>50>200 정배열"
+   ],
+   "atomIds": [
+    "volRatio_dry06",
+    "emaStack_bull"
+   ],
+   "volumeIncluded": true,
+   "fixedHorizon": {
+    "train": {
+     "n": 3524,
+     "mean": 0.0032062655815279168,
+     "t": 3.714126002018889,
+     "symbols": 40,
+     "posSymbolRatio": 0.45,
+     "posDayShare": 0.4782608695652174,
+     "days": 138,
+     "lodoMin": 0.002440128978378157,
+     "h1Mean": 0.0013510932479212775,
+     "h2Mean": 0.0035923093273281387,
+     "excessH1": 0.007247159322505953,
+     "excessH2": 0.0005791709307744267,
+     "meanExcess": 0.004647729420543401
+    },
+    "oos": {
+     "n": 745,
+     "mean": 0.011199409714944712,
+     "t": 1.3911649319616937,
+     "symbols": 18,
+     "posSymbolRatio": 0.4444444444444444,
+     "posDayShare": 0.4794520547945205,
+     "days": 73,
+     "lodoMin": 0.0032215262451842754,
+     "h1Mean": -0.0033717716114506535,
+     "h2Mean": 0.027912176769427016,
+     "excessH1": 0.006345593057891844,
+     "excessH2": 0.03194184611783882,
+     "meanExcess": 0.018072926723821818
+    },
+    "p": 0.0002039662153805466,
+    "pAdj": 1
+   },
+   "exitSim": {
+    "base": {
+     "all": {
+      "n": 953,
+      "winRatePct": 46.90451206715635,
+      "meanNetPct": 0.3787245918526271,
+      "t": 2.114026233373498,
+      "profitFactor": 1.2107121702682888,
+      "symbols": 42,
+      "posDayShare": 0.4739583333333333,
+      "exitKinds": {
+       "TIME": 449,
+       "STOP": 271,
+       "T1": 233
+      }
+     },
+     "train": {
+      "n": 801,
+      "winRatePct": 47.940074906367045,
+      "meanNetPct": 0.36407007270003783,
+      "t": 2.327960682761796,
+      "profitFactor": 1.2341185010421547,
+      "symbols": 39,
+      "posDayShare": 0.46825396825396826,
+      "exitKinds": {
+       "TIME": 378,
+       "STOP": 229,
+       "T1": 194
+      }
+     },
+     "oos": {
+      "n": 152,
+      "winRatePct": 41.44736842105263,
+      "meanNetPct": 0.4559500513343635,
+      "t": 0.5957499898663805,
+      "profitFactor": 1.148317586413208,
+      "symbols": 18,
+      "posDayShare": 0.48484848484848486,
+      "exitKinds": {
+       "STOP": 42,
+       "T1": 39,
+       "TIME": 71
+      }
+     }
+    },
+    "split50": {
+     "all": {
+      "n": 953,
+      "winRatePct": 46.90451206715635,
+      "meanNetPct": 0.23095704860993532,
+      "t": 1.3327001565212444,
+      "profitFactor": 1.1284982860851434,
+      "symbols": 42,
+      "posDayShare": 0.453125,
+      "exitKinds": {
+       "TIME": 542,
+       "STOP": 271,
+       "BE_STOP": 48,
+       "T2": 92
+      }
+     },
+     "train": {
+      "n": 801,
+      "winRatePct": 47.940074906367045,
+      "meanNetPct": 0.2684257667057156,
+      "t": 1.7327117418574536,
+      "profitFactor": 1.1726135786887675,
+      "symbols": 39,
+      "posDayShare": 0.4523809523809524,
+      "exitKinds": {
+       "TIME": 456,
+       "STOP": 229,
+       "BE_STOP": 38,
+       "T2": 78
+      }
+     },
+     "oos": {
+      "n": 152,
+      "winRatePct": 41.44736842105263,
+      "meanNetPct": 0.033506764434144805,
+      "t": 0.046608665308418326,
+      "profitFactor": 1.0108995325581043,
+      "symbols": 18,
+      "posDayShare": 0.45454545454545453,
+      "exitKinds": {
+       "STOP": 42,
+       "BE_STOP": 10,
+       "TIME": 86,
+       "T2": 14
+      }
+     }
+    }
+   }
+  },
+  {
+   "lane": "SPOT",
+   "timeframe": "60m",
+   "side": "LONG",
+   "rank": 1,
+   "passed": false,
+   "failedGates": [
+    "pAdj"
+   ],
+   "key": "above_ema200+cmf_gt01+vwap_dev_neg",
+   "conditions": [
+    "VWAP20 대비 -2% 이하",
+    "CMF>0.1 매수압",
+    "EMA200 위"
+   ],
+   "atomIds": [
+    "vwap_dev_neg",
+    "cmf_gt01",
+    "above_ema200"
+   ],
+   "volumeIncluded": true,
+   "fixedHorizon": {
+    "train": {
+     "n": 162,
+     "mean": 0.04330526639076486,
+     "t": 2.856889536497606,
+     "symbols": 21,
+     "posSymbolRatio": 0.3333333333333333,
+     "posDayShare": 0.5882352941176471,
+     "days": 17,
+     "lodoMin": 0.029126431750007162,
+     "h1Mean": 0.006741682445203377,
+     "h2Mean": 0.05651731773243834,
+     "excessH1": 0.011401442010858673,
+     "excessH2": 0.05934212163168816,
+     "meanExcess": 0.0470475244237409
+    },
+    "oos": {
+     "n": 113,
+     "mean": 0.025270791270445014,
+     "t": 2.841633387812723,
+     "symbols": 19,
+     "posSymbolRatio": 0.631578947368421,
+     "posDayShare": 0.6111111111111112,
+     "days": 18,
+     "lodoMin": 0.01065673574097353,
+     "h1Mean": 0.04354189732389726,
+     "h2Mean": 0.01404711183761006,
+     "excessH1": 0.04781220625405894,
+     "excessH2": 0.01335898023114355,
+     "meanExcess": 0.02706178387199318
+    },
+    "p": 0.00427827609874365,
+    "pAdj": 1
+   },
+   "exitSim": {
+    "base": {
+     "all": {
+      "n": 80,
+      "winRatePct": 47.5,
+      "meanNetPct": 0.8720109988363859,
+      "t": 1.0645349397683277,
+      "profitFactor": 1.405426912526781,
+      "symbols": 28,
+      "posDayShare": 0.625,
+      "exitKinds": {
+       "TIME": 30,
+       "STOP": 24,
+       "T1": 26
+      }
+     },
+     "train": {
+      "n": 42,
+      "winRatePct": 40.476190476190474,
+      "meanNetPct": 0.8860801965628523,
+      "t": 0.7202713458762736,
+      "profitFactor": 1.3947996788346908,
+      "symbols": 20,
+      "posDayShare": 0.5714285714285714,
+      "exitKinds": {
+       "TIME": 16,
+       "STOP": 14,
+       "T1": 12
+      }
+     },
+     "oos": {
+      "n": 38,
+      "winRatePct": 55.26315789473684,
+      "meanNetPct": 0.8564608329281851,
+      "t": 0.794307667434684,
+      "profitFactor": 1.4183024407760612,
+      "symbols": 20,
+      "posDayShare": 0.6666666666666666,
+      "exitKinds": {
+       "STOP": 10,
+       "T1": 14,
+       "TIME": 14
+      }
+     }
+    },
+    "split50": {
+     "all": {
+      "n": 80,
+      "winRatePct": 47.5,
+      "meanNetPct": 0.4335865826649699,
+      "t": 0.5656256567006724,
+      "profitFactor": 1.2015888214225148,
+      "symbols": 28,
+      "posDayShare": 0.5625,
+      "exitKinds": {
+       "TIME": 41,
+       "STOP": 24,
+       "T2": 9,
+       "BE_STOP": 6
+      }
+     },
+     "train": {
+      "n": 42,
+      "winRatePct": 40.476190476190474,
+      "meanNetPct": 0.5123896004053947,
+      "t": 0.44476314283566964,
+      "profitFactor": 1.2282990303394465,
+      "symbols": 20,
+      "posDayShare": 0.5714285714285714,
+      "exitKinds": {
+       "TIME": 18,
+       "STOP": 14,
+       "T2": 6,
+       "BE_STOP": 4
+      }
+     },
+     "oos": {
+      "n": 38,
+      "winRatePct": 55.26315789473684,
+      "meanNetPct": 0.3464885104255529,
+      "t": 0.3438441159245249,
+      "profitFactor": 1.1692278082540444,
+      "symbols": 20,
+      "posDayShare": 0.5555555555555556,
+      "exitKinds": {
+       "STOP": 10,
+       "TIME": 23,
+       "T2": 3,
+       "BE_STOP": 2
+      }
+     }
+    }
+   }
+  },
+  {
+   "lane": "SPOT",
+   "timeframe": "60m",
+   "side": "LONG",
+   "rank": 2,
+   "passed": false,
+   "failedGates": [
+    "pAdj"
+   ],
+   "key": "cmf_gt01+ema20_gt_50+vwap_dev_neg",
+   "conditions": [
+    "VWAP20 대비 -2% 이하",
+    "CMF>0.1 매수압",
+    "EMA20>EMA50"
+   ],
+   "atomIds": [
+    "vwap_dev_neg",
+    "cmf_gt01",
+    "ema20_gt_50"
+   ],
+   "volumeIncluded": true,
+   "fixedHorizon": {
+    "train": {
+     "n": 240,
+     "mean": 0.027002234597151512,
+     "t": 2.5991567221143144,
+     "symbols": 28,
+     "posSymbolRatio": 0.4642857142857143,
+     "posDayShare": 0.625,
+     "days": 24,
+     "lodoMin": 0.01893823421571384,
+     "h1Mean": 0.0012942267338451208,
+     "h2Mean": 0.03823986677692018,
+     "excessH1": 0.0059539862995004154,
+     "excessH2": 0.041064670676170006,
+     "meanExcess": 0.03074449263012755
+    },
+    "oos": {
+     "n": 149,
+     "mean": 0.018880684129558574,
+     "t": 2.746501458680344,
+     "symbols": 23,
+     "posSymbolRatio": 0.5652173913043478,
+     "posDayShare": 0.631578947368421,
+     "days": 19,
+     "lodoMin": 0.007635317549972776,
+     "h1Mean": 0.029395987728717862,
+     "h2Mean": 0.011177612888313974,
+     "excessH1": 0.03366629665887954,
+     "excessH2": 0.010489481281847464,
+     "meanExcess": 0.02067167673110674
+    },
+    "p": 0.009345376826109364,
+    "pAdj": 1
+   },
+   "exitSim": {
+    "base": {
+     "all": {
+      "n": 120,
+      "winRatePct": 46.666666666666664,
+      "meanNetPct": 0.5265028690046887,
+      "t": 0.9488702379160008,
+      "profitFactor": 1.308084245292057,
+      "symbols": 34,
+      "posDayShare": 0.55,
+      "exitKinds": {
+       "TIME": 56,
+       "STOP": 32,
+       "T1": 32
+      }
+     },
+     "train": {
+      "n": 66,
+      "winRatePct": 40.90909090909091,
+      "meanNetPct": 0.595817735949213,
+      "t": 0.7565692016615272,
+      "profitFactor": 1.3608699027797364,
+      "symbols": 28,
+      "posDayShare": 0.5454545454545454,
+      "exitKinds": {
+       "TIME": 31,
+       "STOP": 19,
+       "T1": 16
+      }
+     },
+     "oos": {
+      "n": 54,
+      "winRatePct": 53.7037037037037,
+      "meanNetPct": 0.44178469829471395,
+      "t": 0.5673688589851975,
+      "profitFactor": 1.2482324968906924,
+      "symbols": 23,
+      "posDayShare": 0.5555555555555556,
+      "exitKinds": {
+       "STOP": 13,
+       "T1": 16,
+       "TIME": 25
+      }
+     }
+    },
+    "split50": {
+     "all": {
+      "n": 120,
+      "winRatePct": 46.666666666666664,
+      "meanNetPct": 0.23890309233328733,
+      "t": 0.45876764890255733,
+      "profitFactor": 1.1397946397492165,
+      "symbols": 34,
+      "posDayShare": 0.55,
+      "exitKinds": {
+       "TIME": 67,
+       "STOP": 32,
+       "T2": 13,
+       "BE_STOP": 8
+      }
+     },
+     "train": {
+      "n": 66,
+      "winRatePct": 40.90909090909091,
+      "meanNetPct": 0.36451420772870546,
+      "t": 0.4919057793830905,
+      "profitFactor": 1.2207759164727232,
+      "symbols": 28,
+      "posDayShare": 0.5454545454545454,
+      "exitKinds": {
+       "TIME": 32,
+       "STOP": 19,
+       "T2": 9,
+       "BE_STOP": 6
+      }
+     },
+     "oos": {
+      "n": 54,
+      "winRatePct": 53.7037037037037,
+      "meanNetPct": 0.08537839573888803,
+      "t": 0.11737044506441492,
+      "profitFactor": 1.047972898193607,
+      "symbols": 23,
+      "posDayShare": 0.5555555555555556,
+      "exitKinds": {
+       "STOP": 13,
+       "TIME": 35,
+       "T2": 4,
+       "BE_STOP": 2
+      }
+     }
+    }
+   }
+  },
+  {
+   "lane": "US",
+   "timeframe": "1D",
+   "side": "LONG",
+   "rank": 1,
+   "passed": true,
+   "key": "effRatio_trend+klinger_pos",
+   "conditions": [
+    "Klinger 오실레이터>0",
+    "효율지수>0.3(추세 뚜렷)"
+   ],
+   "atomIds": [
+    "klinger_pos",
+    "effRatio_trend"
+   ],
+   "volumeIncluded": true,
+   "fixedHorizon": {
+    "train": {
+     "n": 7119,
+     "mean": 0.005547223765948557,
+     "t": 9.020031547329156,
+     "symbols": 58,
+     "posSymbolRatio": 0.6206896551724138,
+     "posDayShare": 0.5728155339805825,
+     "days": 618,
+     "lodoMin": 0.005325616189920315,
+     "h1Mean": 0.0066114887054882126,
+     "h2Mean": 0.004252677340425109,
+     "excessH1": 0.00013481449562148442,
+     "excessH2": 0.0013311501141944257,
+     "meanExcess": 0.0008481230478998786
+    },
+    "oos": {
+     "n": 4526,
+     "mean": 0.008003668576359195,
+     "t": 9.682998618869819,
+     "symbols": 58,
+     "posSymbolRatio": 0.6551724137931034,
+     "posDayShare": 0.5817307692307693,
+     "days": 416,
+     "lodoMin": 0.007688634808616769,
+     "h1Mean": 0.007808893610115984,
+     "h2Mean": 0.008283867477150776,
+     "excessH1": 0.0007301837837473714,
+     "excessH2": 0.006529565196607389,
+     "meanExcess": 0.0035871625229031805
+    },
+    "p": 0,
+    "pAdj": 0
+   },
+   "exitSim": {
+    "base": {
+     "all": {
+      "n": 2648,
+      "winRatePct": 49.28247734138973,
+      "meanNetPct": 0.4032468069259497,
+      "t": 5.168059079232215,
+      "profitFactor": 1.2766244416997734,
+      "symbols": 58,
+      "posDayShare": 0.5399325084364455,
+      "exitKinds": {
+       "STOP": 1050,
+       "T1": 738,
+       "TIME": 860
+      }
+     },
+     "train": {
+      "n": 1627,
+      "winRatePct": 49.170251997541484,
+      "meanNetPct": 0.3434098543343353,
+      "t": 3.5433235999506927,
+      "profitFactor": 1.243386594382415,
+      "symbols": 58,
+      "posDayShare": 0.5532319391634981,
+      "exitKinds": {
+       "STOP": 647,
+       "T1": 445,
+       "TIME": 535
+      }
+     },
+     "oos": {
+      "n": 1021,
+      "winRatePct": 49.461312438785505,
+      "meanNetPct": 0.4985991300077836,
+      "t": 3.812776517730845,
+      "profitFactor": 1.3253966420778953,
+      "symbols": 58,
+      "posDayShare": 0.5206611570247934,
+      "exitKinds": {
+       "TIME": 325,
+       "STOP": 403,
+       "T1": 293
+      }
+     }
+    },
+    "split50": {
+     "all": {
+      "n": 2648,
+      "winRatePct": 49.28247734138973,
+      "meanNetPct": 0.46987744252600633,
+      "t": 5.725373270260825,
+      "profitFactor": 1.3223325838509172,
+      "symbols": 58,
+      "posDayShare": 0.5376827896512936,
+      "exitKinds": {
+       "STOP": 1050,
+       "T2": 337,
+       "TIME": 1177,
+       "BE_STOP": 84
+      }
+     },
+     "train": {
+      "n": 1627,
+      "winRatePct": 49.170251997541484,
+      "meanNetPct": 0.3932689416201497,
+      "t": 3.880258496092391,
+      "profitFactor": 1.2787234762463113,
+      "symbols": 58,
+      "posDayShare": 0.5532319391634981,
+      "exitKinds": {
+       "STOP": 647,
+       "T2": 203,
+       "TIME": 721,
+       "BE_STOP": 56
+      }
+     },
+     "oos": {
+      "n": 1021,
+      "winRatePct": 49.461312438785505,
+      "meanNetPct": 0.5919558274171199,
+      "t": 4.270457326960425,
+      "profitFactor": 1.386323254308458,
+      "symbols": 58,
+      "posDayShare": 0.5151515151515151,
+      "exitKinds": {
+       "TIME": 456,
+       "STOP": 403,
+       "T2": 134,
+       "BE_STOP": 28
+      }
+     }
+    }
+   }
+  },
+  {
+   "lane": "US",
+   "timeframe": "1D",
+   "side": "LONG",
+   "rank": 2,
+   "passed": true,
+   "key": "effRatio_trend+regSlope_pos_r2",
+   "conditions": [
+    "효율지수>0.3(추세 뚜렷)",
+    "회귀 기울기 양수 & R²>0.5"
+   ],
+   "atomIds": [
+    "effRatio_trend",
+    "regSlope_pos_r2"
+   ],
+   "volumeIncluded": false,
+   "fixedHorizon": {
+    "train": {
+     "n": 7027,
+     "mean": 0.006580323004702261,
+     "t": 10.2678522037249,
+     "symbols": 58,
+     "posSymbolRatio": 0.6551724137931034,
+     "posDayShare": 0.5598006644518272,
+     "days": 602,
+     "lodoMin": 0.006311912239691234,
+     "h1Mean": 0.0066667679525949505,
+     "h2Mean": 0.006472135255112756,
+     "excessH1": 0.00019009374272822236,
+     "excessH2": 0.0035506080288820728,
+     "meanExcess": 0.001881222286653583
+    },
+    "oos": {
+     "n": 4162,
+     "mean": 0.008484163486646261,
+     "t": 9.675537806809222,
+     "symbols": 58,
+     "posSymbolRatio": 0.6551724137931034,
+     "posDayShare": 0.5490196078431373,
+     "days": 408,
+     "lodoMin": 0.008086490171055206,
+     "h1Mean": 0.0075967449798318475,
+     "h2Mean": 0.0098584938012412,
+     "excessH1": 0.0005180351534632352,
+     "excessH2": 0.008104191520697813,
+     "meanExcess": 0.004067657433190246
+    },
+    "p": 0,
+    "pAdj": 0
+   },
+   "exitSim": {
+    "base": {
+     "all": {
+      "n": 2209,
+      "winRatePct": 48.166591217745584,
+      "meanNetPct": 0.2926300298903628,
+      "t": 3.508988008891437,
+      "profitFactor": 1.1976328676296248,
+      "symbols": 58,
+      "posDayShare": 0.5050890585241731,
+      "exitKinds": {
+       "T1": 598,
+       "TIME": 697,
+       "STOP": 914
+      }
+     },
+     "train": {
+      "n": 1386,
+      "winRatePct": 48.268398268398265,
+      "meanNetPct": 0.2691790440745217,
+      "t": 2.6403967278546667,
+      "profitFactor": 1.190032452224804,
+      "symbols": 58,
+      "posDayShare": 0.521551724137931,
+      "exitKinds": {
+       "T1": 365,
+       "TIME": 444,
+       "STOP": 577
+      }
+     },
+     "oos": {
+      "n": 823,
+      "winRatePct": 47.995139732685296,
+      "meanNetPct": 0.33212342763125646,
+      "t": 2.311337495038725,
+      "profitFactor": 1.2090446573266445,
+      "symbols": 58,
+      "posDayShare": 0.4813664596273292,
+      "exitKinds": {
+       "TIME": 253,
+       "STOP": 337,
+       "T1": 233
+      }
+     }
+    },
+    "split50": {
+     "all": {
+      "n": 2209,
+      "winRatePct": 48.166591217745584,
+      "meanNetPct": 0.35597060722477036,
+      "t": 4.039374954776149,
+      "profitFactor": 1.240411047096049,
+      "symbols": 58,
+      "posDayShare": 0.5012722646310432,
+      "exitKinds": {
+       "T2": 268,
+       "TIME": 955,
+       "STOP": 914,
+       "BE_STOP": 72
+      }
+     },
+     "train": {
+      "n": 1386,
+      "winRatePct": 48.268398268398265,
+      "meanNetPct": 0.3138854892427695,
+      "t": 2.9183130381011755,
+      "profitFactor": 1.221593881662172,
+      "symbols": 58,
+      "posDayShare": 0.5150862068965517,
+      "exitKinds": {
+       "T2": 154,
+       "TIME": 603,
+       "STOP": 577,
+       "BE_STOP": 52
+      }
+     },
+     "oos": {
+      "n": 823,
+      "winRatePct": 47.995139732685296,
+      "meanNetPct": 0.42684542317015606,
+      "t": 2.8050553081062946,
+      "profitFactor": 1.268664441573571,
+      "symbols": 58,
+      "posDayShare": 0.4813664596273292,
+      "exitKinds": {
+       "TIME": 352,
+       "STOP": 337,
+       "T2": 114,
+       "BE_STOP": 20
+      }
+     }
+    }
+   }
+  },
+  {
+   "lane": "US",
+   "timeframe": "1D",
+   "side": "LONG",
+   "rank": 3,
+   "passed": true,
+   "key": "effRatio_trend+qqe_long+regSlope_pos_r2",
+   "conditions": [
+    "효율지수>0.3(추세 뚜렷)",
+    "QQE 롱 추세",
+    "회귀 기울기 양수 & R²>0.5"
+   ],
+   "atomIds": [
+    "effRatio_trend",
+    "qqe_long",
+    "regSlope_pos_r2"
+   ],
+   "volumeIncluded": false,
+   "fixedHorizon": {
+    "train": {
+     "n": 7027,
+     "mean": 0.006580323004702261,
+     "t": 10.2678522037249,
+     "symbols": 58,
+     "posSymbolRatio": 0.6551724137931034,
+     "posDayShare": 0.5598006644518272,
+     "days": 602,
+     "lodoMin": 0.006311912239691234,
+     "h1Mean": 0.0066667679525949505,
+     "h2Mean": 0.006472135255112756,
+     "excessH1": 0.00019009374272822236,
+     "excessH2": 0.0035506080288820728,
+     "meanExcess": 0.001881222286653583
+    },
+    "oos": {
+     "n": 4162,
+     "mean": 0.008484163486646261,
+     "t": 9.675537806809222,
+     "symbols": 58,
+     "posSymbolRatio": 0.6551724137931034,
+     "posDayShare": 0.5490196078431373,
+     "days": 408,
+     "lodoMin": 0.008086490171055206,
+     "h1Mean": 0.0075967449798318475,
+     "h2Mean": 0.0098584938012412,
+     "excessH1": 0.0005180351534632352,
+     "excessH2": 0.008104191520697813,
+     "meanExcess": 0.004067657433190246
+    },
+    "p": 0,
+    "pAdj": 0
+   },
+   "exitSim": {
+    "base": {
+     "all": {
+      "n": 2209,
+      "winRatePct": 48.166591217745584,
+      "meanNetPct": 0.2926300298903628,
+      "t": 3.508988008891437,
+      "profitFactor": 1.1976328676296248,
+      "symbols": 58,
+      "posDayShare": 0.5050890585241731,
+      "exitKinds": {
+       "T1": 598,
+       "TIME": 697,
+       "STOP": 914
+      }
+     },
+     "train": {
+      "n": 1386,
+      "winRatePct": 48.268398268398265,
+      "meanNetPct": 0.2691790440745217,
+      "t": 2.6403967278546667,
+      "profitFactor": 1.190032452224804,
+      "symbols": 58,
+      "posDayShare": 0.521551724137931,
+      "exitKinds": {
+       "T1": 365,
+       "TIME": 444,
+       "STOP": 577
+      }
+     },
+     "oos": {
+      "n": 823,
+      "winRatePct": 47.995139732685296,
+      "meanNetPct": 0.33212342763125646,
+      "t": 2.311337495038725,
+      "profitFactor": 1.2090446573266445,
+      "symbols": 58,
+      "posDayShare": 0.4813664596273292,
+      "exitKinds": {
+       "TIME": 253,
+       "STOP": 337,
+       "T1": 233
+      }
+     }
+    },
+    "split50": {
+     "all": {
+      "n": 2209,
+      "winRatePct": 48.166591217745584,
+      "meanNetPct": 0.35597060722477036,
+      "t": 4.039374954776149,
+      "profitFactor": 1.240411047096049,
+      "symbols": 58,
+      "posDayShare": 0.5012722646310432,
+      "exitKinds": {
+       "T2": 268,
+       "TIME": 955,
+       "STOP": 914,
+       "BE_STOP": 72
+      }
+     },
+     "train": {
+      "n": 1386,
+      "winRatePct": 48.268398268398265,
+      "meanNetPct": 0.3138854892427695,
+      "t": 2.9183130381011755,
+      "profitFactor": 1.221593881662172,
+      "symbols": 58,
+      "posDayShare": 0.5150862068965517,
+      "exitKinds": {
+       "T2": 154,
+       "TIME": 603,
+       "STOP": 577,
+       "BE_STOP": 52
+      }
+     },
+     "oos": {
+      "n": 823,
+      "winRatePct": 47.995139732685296,
+      "meanNetPct": 0.42684542317015606,
+      "t": 2.8050553081062946,
+      "profitFactor": 1.268664441573571,
+      "symbols": 58,
+      "posDayShare": 0.4813664596273292,
+      "exitKinds": {
+       "TIME": 352,
+       "STOP": 337,
+       "T2": 114,
+       "BE_STOP": 20
+      }
+     }
+    }
+   }
+  },
+  {
+   "lane": "US",
+   "timeframe": "1D",
+   "side": "LONG",
+   "rank": 4,
+   "passed": true,
+   "key": "dpo_pos+effRatio_trend+regSlope_pos_r2",
+   "conditions": [
+    "효율지수>0.3(추세 뚜렷)",
+    "DPO>0",
+    "회귀 기울기 양수 & R²>0.5"
+   ],
+   "atomIds": [
+    "effRatio_trend",
+    "dpo_pos",
+    "regSlope_pos_r2"
+   ],
+   "volumeIncluded": false,
+   "fixedHorizon": {
+    "train": {
+     "n": 7023,
+     "mean": 0.006581409599121409,
+     "t": 10.264166674373497,
+     "symbols": 58,
+     "posSymbolRatio": 0.6551724137931034,
+     "posDayShare": 0.5598006644518272,
+     "days": 602,
+     "lodoMin": 0.006312850769753582,
+     "h1Mean": 0.00665873828834904,
+     "h2Mean": 0.006484618575477719,
+     "excessH1": 0.0001820640784823118,
+     "excessH2": 0.0035630913492470354,
+     "meanExcess": 0.0018823088810727305
+    },
+    "oos": {
+     "n": 4162,
+     "mean": 0.008484163486646261,
+     "t": 9.675537806809222,
+     "symbols": 58,
+     "posSymbolRatio": 0.6551724137931034,
+     "posDayShare": 0.5490196078431373,
+     "days": 408,
+     "lodoMin": 0.008086490171055206,
+     "h1Mean": 0.0075967449798318475,
+     "h2Mean": 0.0098584938012412,
+     "excessH1": 0.0005180351534632352,
+     "excessH2": 0.008104191520697813,
+     "meanExcess": 0.004067657433190246
+    },
+    "p": 0,
+    "pAdj": 0
+   },
+   "exitSim": {
+    "base": {
+     "all": {
+      "n": 2207,
+      "winRatePct": 48.074309016764836,
+      "meanNetPct": 0.28679793493390526,
+      "t": 3.4387593943601296,
+      "profitFactor": 1.1933753104660314,
+      "symbols": 58,
+      "posDayShare": 0.5,
+      "exitKinds": {
+       "T1": 597,
+       "TIME": 696,
+       "STOP": 914
+      }
+     },
+     "train": {
+      "n": 1384,
+      "winRatePct": 48.12138728323699,
+      "meanNetPct": 0.259844986603038,
+      "t": 2.5487548925302352,
+      "profitFactor": 1.1829521765689603,
+      "symbols": 58,
+      "posDayShare": 0.5129310344827587,
+      "exitKinds": {
+       "T1": 364,
+       "TIME": 443,
+       "STOP": 577
+      }
+     },
+     "oos": {
+      "n": 823,
+      "winRatePct": 47.995139732685296,
+      "meanNetPct": 0.33212342763125646,
+      "t": 2.311337495038725,
+      "profitFactor": 1.2090446573266445,
+      "symbols": 58,
+      "posDayShare": 0.4813664596273292,
+      "exitKinds": {
+       "TIME": 253,
+       "STOP": 337,
+       "T1": 233
+      }
+     }
+    },
+    "split50": {
+     "all": {
+      "n": 2207,
+      "winRatePct": 48.074309016764836,
+      "meanNetPct": 0.3493172693464108,
+      "t": 3.9649150151362913,
+      "profitFactor": 1.235529364695655,
+      "symbols": 58,
+      "posDayShare": 0.49872773536895676,
+      "exitKinds": {
+       "T2": 267,
+       "TIME": 954,
+       "STOP": 914,
+       "BE_STOP": 72
+      }
+     },
+     "train": {
+      "n": 1384,
+      "winRatePct": 48.12138728323699,
+      "meanNetPct": 0.3032149061983305,
+      "t": 2.8207366320309255,
+      "profitFactor": 1.213488156082398,
+      "symbols": 58,
+      "posDayShare": 0.5107758620689655,
+      "exitKinds": {
+       "T2": 153,
+       "TIME": 602,
+       "STOP": 577,
+       "BE_STOP": 52
+      }
+     },
+     "oos": {
+      "n": 823,
+      "winRatePct": 47.995139732685296,
+      "meanNetPct": 0.42684542317015606,
+      "t": 2.8050553081062946,
+      "profitFactor": 1.268664441573571,
+      "symbols": 58,
+      "posDayShare": 0.4813664596273292,
+      "exitKinds": {
+       "TIME": 352,
+       "STOP": 337,
+       "T2": 114,
+       "BE_STOP": 20
+      }
+     }
+    }
+   }
+  },
+  {
+   "lane": "US",
+   "timeframe": "1D",
+   "side": "LONG",
+   "rank": 5,
+   "passed": true,
+   "key": "effRatio_trend+regSlope_pos_r2+wave_pos",
+   "conditions": [
+    "효율지수>0.3(추세 뚜렷)",
+    "웨이브트렌드 wt1>0",
+    "회귀 기울기 양수 & R²>0.5"
+   ],
+   "atomIds": [
+    "effRatio_trend",
+    "wave_pos",
+    "regSlope_pos_r2"
+   ],
+   "volumeIncluded": false,
+   "fixedHorizon": {
+    "train": {
+     "n": 7024,
+     "mean": 0.006577774465987999,
+     "t": 10.259793313104836,
+     "symbols": 58,
+     "posSymbolRatio": 0.6551724137931034,
+     "posDayShare": 0.5598006644518272,
+     "days": 602,
+     "lodoMin": 0.006309235340975721,
+     "h1Mean": 0.00665873828834904,
+     "h2Mean": 0.006476465888264441,
+     "excessH1": 0.0001820640784823118,
+     "excessH2": 0.003554938662033758,
+     "meanExcess": 0.0018786737479393207
+    },
+    "oos": {
+     "n": 4162,
+     "mean": 0.008484163486646261,
+     "t": 9.675537806809222,
+     "symbols": 58,
+     "posSymbolRatio": 0.6551724137931034,
+     "posDayShare": 0.5490196078431373,
+     "days": 408,
+     "lodoMin": 0.008086490171055206,
+     "h1Mean": 0.0075967449798318475,
+     "h2Mean": 0.0098584938012412,
+     "excessH1": 0.0005180351534632352,
+     "excessH2": 0.008104191520697813,
+     "meanExcess": 0.004067657433190246
+    },
+    "p": 0,
+    "pAdj": 0
+   },
+   "exitSim": {
+    "base": {
+     "all": {
+      "n": 2207,
+      "winRatePct": 48.074309016764836,
+      "meanNetPct": 0.28684951146447557,
+      "t": 3.439408725282609,
+      "profitFactor": 1.1934168124903615,
+      "symbols": 58,
+      "posDayShare": 0.5012722646310432,
+      "exitKinds": {
+       "T1": 597,
+       "TIME": 696,
+       "STOP": 914
+      }
+     },
+     "train": {
+      "n": 1384,
+      "winRatePct": 48.12138728323699,
+      "meanNetPct": 0.2599272332814836,
+      "t": 2.5496002525204635,
+      "profitFactor": 1.1830206834103454,
+      "symbols": 58,
+      "posDayShare": 0.5150862068965517,
+      "exitKinds": {
+       "T1": 364,
+       "TIME": 443,
+       "STOP": 577
+      }
+     },
+     "oos": {
+      "n": 823,
+      "winRatePct": 47.995139732685296,
+      "meanNetPct": 0.33212342763125646,
+      "t": 2.311337495038725,
+      "profitFactor": 1.2090446573266445,
+      "symbols": 58,
+      "posDayShare": 0.4813664596273292,
+      "exitKinds": {
+       "TIME": 253,
+       "STOP": 337,
+       "T1": 233
+      }
+     }
+    },
+    "split50": {
+     "all": {
+      "n": 2207,
+      "winRatePct": 48.074309016764836,
+      "meanNetPct": 0.349368845876981,
+      "t": 3.965533125890893,
+      "profitFactor": 1.2355723327119232,
+      "symbols": 58,
+      "posDayShare": 0.5,
+      "exitKinds": {
+       "T2": 267,
+       "TIME": 954,
+       "STOP": 914,
+       "BE_STOP": 72
+      }
+     },
+     "train": {
+      "n": 1384,
+      "winRatePct": 48.12138728323699,
+      "meanNetPct": 0.3032971528767761,
+      "t": 2.8215408294769575,
+      "profitFactor": 1.2135584313160703,
+      "symbols": 58,
+      "posDayShare": 0.5129310344827587,
+      "exitKinds": {
+       "T2": 153,
+       "TIME": 602,
+       "STOP": 577,
+       "BE_STOP": 52
+      }
+     },
+     "oos": {
+      "n": 823,
+      "winRatePct": 47.995139732685296,
+      "meanNetPct": 0.42684542317015606,
+      "t": 2.8050553081062946,
+      "profitFactor": 1.268664441573571,
+      "symbols": 58,
+      "posDayShare": 0.4813664596273292,
+      "exitKinds": {
+       "TIME": 352,
+       "STOP": 337,
+       "T2": 114,
+       "BE_STOP": 20
+      }
+     }
+    }
+   }
+  },
+  {
+   "lane": "US",
+   "timeframe": "1D",
+   "side": "LONG",
+   "rank": 6,
+   "passed": true,
+   "key": "effRatio_trend+ema20_rising+regSlope_pos_r2",
+   "conditions": [
+    "효율지수>0.3(추세 뚜렷)",
+    "EMA20 5봉 기울기 양수",
+    "회귀 기울기 양수 & R²>0.5"
+   ],
+   "atomIds": [
+    "effRatio_trend",
+    "ema20_rising",
+    "regSlope_pos_r2"
+   ],
+   "volumeIncluded": false,
+   "fixedHorizon": {
+    "train": {
+     "n": 7023,
+     "mean": 0.006576554992062166,
+     "t": 10.256495799721657,
+     "symbols": 58,
+     "posSymbolRatio": 0.6551724137931034,
+     "posDayShare": 0.5598006644518272,
+     "days": 602,
+     "lodoMin": 0.0063079711496910286,
+     "h1Mean": 0.006654931722638642,
+     "h2Mean": 0.006478452152635892,
+     "excessH1": 0.0001782575127719137,
+     "excessH2": 0.0035569249264052086,
+     "meanExcess": 0.0018774542740134879
+    },
+    "oos": {
+     "n": 4161,
+     "mean": 0.008481341000658442,
+     "t": 9.670044834467083,
+     "symbols": 58,
+     "posSymbolRatio": 0.6551724137931034,
+     "posDayShare": 0.5490196078431373,
+     "days": 408,
+     "lodoMin": 0.008083553055063213,
+     "h1Mean": 0.007591748230345238,
+     "h2Mean": 0.0098584938012412,
+     "excessH1": 0.000513038403976626,
+     "excessH2": 0.008104191520697813,
+     "meanExcess": 0.004064834947202427
+    },
+    "p": 0,
+    "pAdj": 0
+   },
+   "exitSim": null
+  },
+  {
+   "lane": "US",
+   "timeframe": "1D",
+   "side": "LONG",
+   "rank": 7,
+   "passed": true,
+   "key": "effRatio_trend+regSlope_pos_r2+supertrend_bull",
+   "conditions": [
+    "효율지수>0.3(추세 뚜렷)",
+    "SuperTrend 상승",
+    "회귀 기울기 양수 & R²>0.5"
+   ],
+   "atomIds": [
+    "effRatio_trend",
+    "supertrend_bull",
+    "regSlope_pos_r2"
+   ],
+   "volumeIncluded": false,
+   "fixedHorizon": {
+    "train": {
+     "n": 7001,
+     "mean": 0.006602786338075597,
+     "t": 10.269066810958574,
+     "symbols": 58,
+     "posSymbolRatio": 0.6551724137931034,
+     "posDayShare": 0.5598006644518272,
+     "days": 602,
+     "lodoMin": 0.006333489715219797,
+     "h1Mean": 0.006706260929271618,
+     "h2Mean": 0.006473476349270547,
+     "excessH1": 0.0002295867194048902,
+     "excessH2": 0.003551949123039864,
+     "meanExcess": 0.0019036856200269191
+    },
+    "oos": {
+     "n": 4122,
+     "mean": 0.008468004652460875,
+     "t": 9.618578142329989,
+     "symbols": 58,
+     "posSymbolRatio": 0.6551724137931034,
+     "posDayShare": 0.5528255528255528,
+     "days": 407,
+     "lodoMin": 0.00806634031827479,
+     "h1Mean": 0.00773728016918056,
+     "h2Mean": 0.009594275434335494,
+     "excessH1": 0.0006585703428119479,
+     "excessH2": 0.007839973153792108,
+     "meanExcess": 0.00405149859900486
+    },
+    "p": 0,
+    "pAdj": 0
+   },
+   "exitSim": null
+  },
+  {
+   "lane": "US",
+   "timeframe": "1D",
+   "side": "LONG",
+   "rank": 8,
+   "passed": true,
+   "key": "effRatio_trend+regSlope_pos_r2+vwma_above",
+   "conditions": [
+    "VWMA20 위",
+    "효율지수>0.3(추세 뚜렷)",
+    "회귀 기울기 양수 & R²>0.5"
+   ],
+   "atomIds": [
+    "vwma_above",
+    "effRatio_trend",
+    "regSlope_pos_r2"
+   ],
+   "volumeIncluded": true,
+   "fixedHorizon": {
+    "train": {
+     "n": 6999,
+     "mean": 0.006644669712019087,
+     "t": 10.337809054940754,
+     "symbols": 58,
+     "posSymbolRatio": 0.6551724137931034,
+     "posDayShare": 0.5590682196339434,
+     "days": 601,
+     "lodoMin": 0.0063755122832199074,
+     "h1Mean": 0.006735096839136811,
+     "h2Mean": 0.006531526732125891,
+     "excessH1": 0.00025842262927008256,
+     "excessH2": 0.003609999505895208,
+     "meanExcess": 0.0019455689939704085
+    },
+    "oos": {
+     "n": 4140,
+     "mean": 0.008359217851159794,
+     "t": 9.5028259695951,
+     "symbols": 58,
+     "posSymbolRatio": 0.6551724137931034,
+     "posDayShare": 0.5465686274509803,
+     "days": 408,
+     "lodoMin": 0.007974207556117455,
+     "h1Mean": 0.007496359276779123,
+     "h2Mean": 0.00969195515750183,
+     "excessH1": 0.00041764945041051094,
+     "excessH2": 0.007937652876958443,
+     "meanExcess": 0.0039427117977037796
+    },
+    "p": 0,
+    "pAdj": 0
+   },
+   "exitSim": {
+    "base": {
+     "all": {
+      "n": 2200,
+      "winRatePct": 48.09090909090909,
+      "meanNetPct": 0.2889227273247768,
+      "t": 3.4543629643507114,
+      "profitFactor": 1.1947758772087524,
+      "symbols": 58,
+      "posDayShare": 0.5070063694267516,
+      "exitKinds": {
+       "T1": 595,
+       "TIME": 694,
+       "STOP": 911
+      }
+     },
+     "train": {
+      "n": 1381,
+      "winRatePct": 48.22592324402607,
+      "meanNetPct": 0.2667867875196006,
+      "t": 2.609693147695924,
+      "profitFactor": 1.1880139392044575,
+      "symbols": 58,
+      "posDayShare": 0.5248380129589633,
+      "exitKinds": {
+       "T1": 364,
+       "TIME": 442,
+       "STOP": 575
+      }
+     },
+     "oos": {
+      "n": 819,
+      "winRatePct": 47.863247863247864,
+      "meanNetPct": 0.3262484084858855,
+      "t": 2.2629408779544025,
+      "profitFactor": 1.2049391051033396,
+      "symbols": 58,
+      "posDayShare": 0.4813664596273292,
+      "exitKinds": {
+       "TIME": 252,
+       "STOP": 336,
+       "T1": 231
+      }
+     }
+    },
+    "split50": {
+     "all": {
+      "n": 2200,
+      "winRatePct": 48.09090909090909,
+      "meanNetPct": 0.35400274441139334,
+      "t": 4.003863758717307,
+      "profitFactor": 1.2386492600131354,
+      "symbols": 58,
+      "posDayShare": 0.5031847133757962,
+      "exitKinds": {
+       "T2": 268,
+       "TIME": 951,
+       "STOP": 911,
+       "BE_STOP": 70
+      }
+     },
+     "train": {
+      "n": 1381,
+      "winRatePct": 48.22592324402607,
+      "meanNetPct": 0.3134166277701005,
+      "t": 2.9045820310369153,
+      "profitFactor": 1.2208756113715145,
+      "symbols": 58,
+      "posDayShare": 0.5183585313174947,
+      "exitKinds": {
+       "T2": 154,
+       "TIME": 601,
+       "STOP": 575,
+       "BE_STOP": 51
+      }
+     },
+     "oos": {
+      "n": 819,
+      "winRatePct": 47.863247863247864,
+      "meanNetPct": 0.42243916331447634,
+      "t": 2.7663403335636265,
+      "profitFactor": 1.2653631461133017,
+      "symbols": 58,
+      "posDayShare": 0.4813664596273292,
+      "exitKinds": {
+       "TIME": 350,
+       "STOP": 336,
+       "T2": 114,
+       "BE_STOP": 19
+      }
+     }
+    }
+   }
+  },
+  {
+   "lane": "US",
+   "timeframe": "1D",
+   "side": "LONG",
+   "rank": 1,
+   "passed": false,
+   "failedGates": [
+    "trainExcessH2"
+   ],
+   "key": "klinger_pos+qqe_long",
+   "conditions": [
+    "Klinger 오실레이터>0",
+    "QQE 롱 추세"
+   ],
+   "atomIds": [
+    "klinger_pos",
+    "qqe_long"
+   ],
+   "volumeIncluded": true,
+   "fixedHorizon": {
+    "train": {
+     "n": 17895,
+     "mean": 0.0038856868495597842,
+     "t": 9.919465153611588,
+     "symbols": 58,
+     "posSymbolRatio": 0.8103448275862069,
+     "posDayShare": 0.5707395498392283,
+     "days": 622,
+     "lodoMin": 0.0037407754808357605,
+     "h1Mean": 0.006667233969814658,
+     "h2Mean": 0.0008434612171574388,
+     "excessH1": 0.00019055975994792997,
+     "excessH2": -0.0020780660090732443,
+     "meanExcess": -0.0008134138684888939
+    },
+    "oos": {
+     "n": 12126,
+     "mean": 0.0059246287083635635,
+     "t": 11.885349980551535,
+     "symbols": 58,
+     "posSymbolRatio": 0.8103448275862069,
+     "posDayShare": 0.5841346153846154,
+     "days": 416,
+     "lodoMin": 0.0056730433601109844,
+     "h1Mean": 0.008057047759805688,
+     "h2Mean": 0.003518217951522885,
+     "excessH1": 0.000978337933437076,
+     "excessH2": 0.001763915670979498,
+     "meanExcess": 0.001508122654907549
+    },
+    "p": 0,
+    "pAdj": 0
+   },
+   "exitSim": {
+    "base": {
+     "all": {
+      "n": 5264,
+      "winRatePct": 49.43009118541033,
+      "meanNetPct": 0.30070945256132076,
+      "t": 5.408082971718275,
+      "profitFactor": 1.1976818635263444,
+      "symbols": 58,
+      "posDayShare": 0.5245579567779961,
+      "exitKinds": {
+       "T1": 1400,
+       "TIME": 1805,
+       "STOP": 2059
+      }
+     },
+     "train": {
+      "n": 3148,
+      "winRatePct": 49.80940279542567,
+      "meanNetPct": 0.30939613655048814,
+      "t": 4.414213629951174,
+      "profitFactor": 1.2136359067888591,
+      "symbols": 58,
+      "posDayShare": 0.5214521452145214,
+      "exitKinds": {
+       "T1": 843,
+       "TIME": 1096,
+       "STOP": 1209
+      }
+     },
+     "oos": {
+      "n": 2116,
+      "winRatePct": 48.86578449905482,
+      "meanNetPct": 0.2877861627702508,
+      "t": 3.16566152419118,
+      "profitFactor": 1.176589492006583,
+      "symbols": 58,
+      "posDayShare": 0.529126213592233,
+      "exitKinds": {
+       "STOP": 850,
+       "TIME": 709,
+       "T1": 557
+      }
+     }
+    },
+    "split50": {
+     "all": {
+      "n": 5264,
+      "winRatePct": 49.43009118541033,
+      "meanNetPct": 0.3286292435880898,
+      "t": 5.7286833838604245,
+      "profitFactor": 1.2160359134985925,
+      "symbols": 58,
+      "posDayShare": 0.5225933202357563,
+      "exitKinds": {
+       "BE_STOP": 159,
+       "TIME": 2464,
+       "STOP": 2059,
+       "T2": 582
+      }
+     },
+     "train": {
+      "n": 3148,
+      "winRatePct": 49.80940279542567,
+      "meanNetPct": 0.33439881889904105,
+      "t": 4.610887988760338,
+      "profitFactor": 1.230900087186324,
+      "symbols": 58,
+      "posDayShare": 0.5181518151815182,
+      "exitKinds": {
+       "BE_STOP": 97,
+       "TIME": 1487,
+       "STOP": 1209,
+       "T2": 355
+      }
+     },
+     "oos": {
+      "n": 2116,
+      "winRatePct": 48.86578449905482,
+      "meanNetPct": 0.3200457733239685,
+      "t": 3.4256329794140816,
+      "profitFactor": 1.1963844264995205,
+      "symbols": 58,
+      "posDayShare": 0.529126213592233,
+      "exitKinds": {
+       "STOP": 850,
+       "TIME": 977,
+       "T2": 227,
+       "BE_STOP": 62
+      }
+     }
+    }
+   }
+  },
+  {
+   "lane": "US",
+   "timeframe": "60m",
+   "side": "LONG",
+   "rank": 1,
+   "passed": true,
+   "key": "atr_high+macdHist_pos+vwap_dev_neg",
+   "conditions": [
+    "VWAP20 대비 -2% 이하",
+    "MACD 히스토그램>0",
+    "ATR 백분위 70% 이상"
+   ],
+   "atomIds": [
+    "vwap_dev_neg",
+    "macdHist_pos",
+    "atr_high"
+   ],
+   "volumeIncluded": true,
+   "fixedHorizon": {
+    "train": {
+     "n": 569,
+     "mean": 0.013556061322599813,
+     "t": 6.995878126577492,
+     "symbols": 51,
+     "posSymbolRatio": 0.7254901960784313,
+     "posDayShare": 0.5315315315315315,
+     "days": 111,
+     "lodoMin": 0.00369971030487457,
+     "h1Mean": 0.005464355169769196,
+     "h2Mean": 0.01825374628354869,
+     "excessH1": 0.005520526267829085,
+     "excessH2": 0.017759729395125132,
+     "meanExcess": 0.013337058812947158
+    },
+    "oos": {
+     "n": 455,
+     "mean": 0.003365713705614708,
+     "t": 1.5058996230736978,
+     "symbols": 46,
+     "posSymbolRatio": 0.5652173913043478,
+     "posDayShare": 0.5371900826446281,
+     "days": 121,
+     "lodoMin": 0.0007850989166834294,
+     "h1Mean": 0.006730463773153291,
+     "h2Mean": 0.001243147354765997,
+     "excessH1": 0.006432804101926799,
+     "excessH2": 0.0018081198809338644,
+     "meanExcess": 0.003499591661641483
+    },
+    "p": 2.653210984249199e-12,
+    "pAdj": 2.9540851098630583e-8
+   },
+   "exitSim": {
+    "base": {
+     "all": {
+      "n": 491,
+      "winRatePct": 49.490835030549896,
+      "meanNetPct": 0.39331752029372097,
+      "t": 2.77878870385941,
+      "profitFactor": 1.3390618358736042,
+      "symbols": 54,
+      "posDayShare": 0.5167464114832536,
+      "exitKinds": {
+       "STOP": 216,
+       "TIME": 121,
+       "T1": 154
+      }
+     },
+     "train": {
+      "n": 277,
+      "winRatePct": 48.014440433213,
+      "meanNetPct": 0.38275084917067825,
+      "t": 2.0177402027733673,
+      "profitFactor": 1.3350598611169653,
+      "symbols": 51,
+      "posDayShare": 0.5098039215686274,
+      "exitKinds": {
+       "STOP": 121,
+       "TIME": 75,
+       "T1": 81
+      }
+     },
+     "oos": {
+      "n": 214,
+      "winRatePct": 51.401869158878505,
+      "meanNetPct": 0.40699494039223927,
+      "t": 1.91031898797009,
+      "profitFactor": 1.344064308402739,
+      "symbols": 46,
+      "posDayShare": 0.5233644859813084,
+      "exitKinds": {
+       "TIME": 46,
+       "T1": 73,
+       "STOP": 95
+      }
+     }
+    },
+    "split50": {
+     "all": {
+      "n": 491,
+      "winRatePct": 49.490835030549896,
+      "meanNetPct": 0.4564353701450816,
+      "t": 3.098685745176564,
+      "profitFactor": 1.3934729743121235,
+      "symbols": 54,
+      "posDayShare": 0.507177033492823,
+      "exitKinds": {
+       "STOP": 216,
+       "TIME": 199,
+       "BE_STOP": 10,
+       "T2": 66
+      }
+     },
+     "train": {
+      "n": 277,
+      "winRatePct": 48.014440433213,
+      "meanNetPct": 0.3963730077665155,
+      "t": 2.05068341152584,
+      "profitFactor": 1.3469846904860552,
+      "symbols": 51,
+      "posDayShare": 0.5,
+      "exitKinds": {
+       "STOP": 121,
+       "TIME": 114,
+       "BE_STOP": 8,
+       "T2": 34
+      }
+     },
+     "oos": {
+      "n": 214,
+      "winRatePct": 51.401869158878505,
+      "meanNetPct": 0.5341796429435065,
+      "t": 2.346845071045968,
+      "profitFactor": 1.451583376528098,
+      "symbols": 46,
+      "posDayShare": 0.514018691588785,
+      "exitKinds": {
+       "TIME": 85,
+       "T2": 32,
+       "STOP": 95,
+       "BE_STOP": 2
+      }
+     }
+    }
+   }
+  },
+  {
+   "lane": "US",
+   "timeframe": "60m",
+   "side": "LONG",
+   "rank": 1,
+   "passed": false,
+   "failedGates": [
+    "pAdj"
+   ],
+   "key": "mfi_lt30+rsi2_lt10",
+   "conditions": [
+    "MFI<30",
+    "RSI2<10"
+   ],
+   "atomIds": [
+    "mfi_lt30",
+    "rsi2_lt10"
+   ],
+   "volumeIncluded": true,
+   "fixedHorizon": {
+    "train": {
+     "n": 6304,
+     "mean": 0.0011147637921216866,
+     "t": 3.648915026649645,
+     "symbols": 58,
+     "posSymbolRatio": 0.6206896551724138,
+     "posDayShare": 0.5581896551724138,
+     "days": 464,
+     "lodoMin": 0.0006205801626494241,
+     "h1Mean": 0.0006308108785347406,
+     "h2Mean": 0.0016242459704436003,
+     "excessH1": 0.0006869819765946298,
+     "excessH2": 0.0011302290820200426,
+     "meanExcess": 0.0008957612824690315
+    },
+    "oos": {
+     "n": 5026,
+     "mean": 0.0031410500553022635,
+     "t": 7.6510495198332835,
+     "symbols": 58,
+     "posSymbolRatio": 0.6724137931034483,
+     "posDayShare": 0.5137614678899083,
+     "days": 327,
+     "lodoMin": 0.0015755244277786352,
+     "h1Mean": 0.0022714837836931728,
+     "h2Mean": 0.003923824079007836,
+     "excessH1": 0.00197382411246668,
+     "excessH2": 0.004488796605175704,
+     "meanExcess": 0.0032749280113290387
+    },
+    "p": 0.00026341771825144633,
+    "pAdj": 1
+   },
+   "exitSim": {
+    "base": {
+     "all": {
+      "n": 4579,
+      "winRatePct": 44.96614981436995,
+      "meanNetPct": 0.047379260377297554,
+      "t": 1.81651890995136,
+      "profitFactor": 1.0686288171787308,
+      "symbols": 58,
+      "posDayShare": 0.4875491480996068,
+      "exitKinds": {
+       "STOP": 2050,
+       "TIME": 1201,
+       "T1": 1328
+      }
+     },
+     "train": {
+      "n": 2594,
+      "winRatePct": 45.41249036237471,
+      "meanNetPct": 0.06961243861935172,
+      "t": 2.0848065264472795,
+      "profitFactor": 1.1088770581660135,
+      "symbols": 58,
+      "posDayShare": 0.48423423423423423,
+      "exitKinds": {
+       "STOP": 1135,
+       "TIME": 724,
+       "T1": 735
+      }
+     },
+     "oos": {
+      "n": 1985,
+      "winRatePct": 44.38287153652393,
+      "meanNetPct": 0.018324920649393707,
+      "t": 0.4423480432390393,
+      "profitFactor": 1.0242066614957674,
+      "symbols": 58,
+      "posDayShare": 0.49216300940438873,
+      "exitKinds": {
+       "STOP": 915,
+       "TIME": 477,
+       "T1": 593
+      }
+     }
+    },
+    "split50": {
+     "all": {
+      "n": 4579,
+      "winRatePct": 44.96614981436995,
+      "meanNetPct": 0.06214682522530613,
+      "t": 2.2846786117105906,
+      "profitFactor": 1.090019621932926,
+      "symbols": 58,
+      "posDayShare": 0.4796854521625164,
+      "exitKinds": {
+       "STOP": 2050,
+       "TIME": 1880,
+       "T2": 504,
+       "BE_STOP": 145
+      }
+     },
+     "train": {
+      "n": 2594,
+      "winRatePct": 45.41249036237471,
+      "meanNetPct": 0.0872483043602136,
+      "t": 2.498387127934081,
+      "profitFactor": 1.1364603639394983,
+      "symbols": 58,
+      "posDayShare": 0.4752252252252252,
+      "exitKinds": {
+       "STOP": 1135,
+       "TIME": 1124,
+       "T2": 266,
+       "BE_STOP": 69
+      }
+     },
+     "oos": {
+      "n": 1985,
+      "winRatePct": 44.38287153652393,
+      "meanNetPct": 0.02934418700064616,
+      "t": 0.6813791110874815,
+      "profitFactor": 1.0387627763952487,
+      "symbols": 58,
+      "posDayShare": 0.48589341692789967,
+      "exitKinds": {
+       "STOP": 915,
+       "TIME": 756,
+       "T2": 238,
+       "BE_STOP": 76
+      }
+     }
+    }
+   }
+  },
+  {
+   "lane": "US",
+   "timeframe": "60m",
+   "side": "LONG",
+   "rank": 2,
+   "passed": false,
+   "failedGates": [
+    "pAdj"
+   ],
+   "key": "mfi_lt30+roc10_lt-5",
+   "conditions": [
+    "MFI<30",
+    "ROC10<-5%"
+   ],
+   "atomIds": [
+    "mfi_lt30",
+    "roc10_lt-5"
+   ],
+   "volumeIncluded": true,
+   "fixedHorizon": {
+    "train": {
+     "n": 2871,
+     "mean": 0.0026318943737644366,
+     "t": 3.913290660253755,
+     "symbols": 58,
+     "posSymbolRatio": 0.6206896551724138,
+     "posDayShare": 0.60828025477707,
+     "days": 314,
+     "lodoMin": 0.0012047074333547839,
+     "h1Mean": 0.0013996311056732051,
+     "h2Mean": 0.0036218847757045623,
+     "excessH1": 0.0014558022037330944,
+     "excessH2": 0.0031278678872810046,
+     "meanExcess": 0.0024128918641117816
+    },
+    "oos": {
+     "n": 2458,
+     "mean": 0.006019060554923263,
+     "t": 6.998088363065413,
+     "symbols": 57,
+     "posSymbolRatio": 0.7719298245614035,
+     "posDayShare": 0.5407407407407407,
+     "days": 270,
+     "lodoMin": 0.0023920534843455644,
+     "h1Mean": 0.003963703079835187,
+     "h2Mean": 0.007484308427407661,
+     "excessH1": 0.003666043408608694,
+     "excessH2": 0.008049280953575528,
+     "meanExcess": 0.0061529385109500385
+    },
+    "p": 0.00009108392209333793,
+    "pAdj": 1
+   },
+   "exitSim": {
+    "base": {
+     "all": {
+      "n": 1537,
+      "winRatePct": 46.71437865972674,
+      "meanNetPct": 0.1522872573610678,
+      "t": 2.224398681800524,
+      "profitFactor": 1.1422327016877978,
+      "symbols": 58,
+      "posDayShare": 0.49490835030549896,
+      "exitKinds": {
+       "TIME": 377,
+       "STOP": 693,
+       "T1": 467
+      }
+     },
+     "train": {
+      "n": 801,
+      "winRatePct": 47.31585518102372,
+      "meanNetPct": 0.2084758948972457,
+      "t": 2.2174556098201648,
+      "profitFactor": 1.2082309056976341,
+      "symbols": 58,
+      "posDayShare": 0.5118110236220472,
+      "exitKinds": {
+       "TIME": 214,
+       "STOP": 348,
+       "T1": 239
+      }
+     },
+     "oos": {
+      "n": 736,
+      "winRatePct": 46.05978260869565,
+      "meanNetPct": 0.09113630808596077,
+      "t": 0.912502342095487,
+      "profitFactor": 1.0795016806775892,
+      "symbols": 57,
+      "posDayShare": 0.4767932489451477,
+      "exitKinds": {
+       "STOP": 345,
+       "TIME": 163,
+       "T1": 228
+      }
+     }
+    },
+    "split50": {
+     "all": {
+      "n": 1537,
+      "winRatePct": 46.71437865972674,
+      "meanNetPct": 0.1694893590624656,
+      "t": 2.3921296394398226,
+      "profitFactor": 1.1582990584013924,
+      "symbols": 58,
+      "posDayShare": 0.48676171079429736,
+      "exitKinds": {
+       "TIME": 633,
+       "STOP": 693,
+       "BE_STOP": 49,
+       "T2": 162
+      }
+     },
+     "train": {
+      "n": 801,
+      "winRatePct": 47.31585518102372,
+      "meanNetPct": 0.21674811266788835,
+      "t": 2.233916408351767,
+      "profitFactor": 1.2164934024210947,
+      "symbols": 58,
+      "posDayShare": 0.5078740157480315,
+      "exitKinds": {
+       "TIME": 346,
+       "STOP": 348,
+       "BE_STOP": 28,
+       "T2": 79
+      }
+     },
+     "oos": {
+      "n": 736,
+      "winRatePct": 46.05978260869565,
+      "meanNetPct": 0.11805693835873753,
+      "t": 1.1386311237703513,
+      "profitFactor": 1.1029855741612602,
+      "symbols": 57,
+      "posDayShare": 0.4641350210970464,
+      "exitKinds": {
+       "STOP": 345,
+       "TIME": 287,
+       "T2": 83,
+       "BE_STOP": 21
+      }
+     }
+    }
+   }
+  },
+  {
+   "lane": "KR",
+   "timeframe": "1D",
+   "side": "LONG",
+   "rank": 1,
+   "passed": true,
+   "key": "atr_high+bb_lower_touch",
+   "conditions": [
+    "볼린저 하단 터치(%B<0.05)",
+    "ATR 백분위 70% 이상"
+   ],
+   "atomIds": [
+    "bb_lower_touch",
+    "atr_high"
+   ],
+   "volumeIncluded": false,
+   "fixedHorizon": {
+    "train": {
+     "n": 918,
+     "mean": 0.018068179038916322,
+     "t": 8.100679455331493,
+     "symbols": 51,
+     "posSymbolRatio": 0.8235294117647058,
+     "posDayShare": 0.5399361022364217,
+     "days": 313,
+     "lodoMin": 0.01635392041893867,
+     "h1Mean": 0.0177609612294238,
+     "h2Mean": 0.0182890997109109,
+     "excessH1": 0.01797756186866674,
+     "excessH2": 0.01776580744045635,
+     "meanExcess": 0.017913951506923955
+    },
+    "oos": {
+     "n": 517,
+     "mean": 0.03776538736092474,
+     "t": 10.512457471877807,
+     "symbols": 51,
+     "posSymbolRatio": 0.9215686274509803,
+     "posDayShare": 0.6180555555555556,
+     "days": 144,
+     "lodoMin": 0.030941004853949183,
+     "h1Mean": 0.019473934377167917,
+     "h2Mean": 0.04372183487101987,
+     "excessH1": 0.006297579132415049,
+     "excessH2": 0.05152195752550105,
+     "meanExcess": 0.03507727106578896
+    },
+    "p": 4.440892098500626e-16,
+    "pAdj": 4.944489262470597e-12
+   },
+   "exitSim": {
+    "base": {
+     "all": {
+      "n": 629,
+      "winRatePct": 54.53100158982512,
+      "meanNetPct": 1.3738218743036632,
+      "t": 4.934743828173623,
+      "profitFactor": 1.6443066042099472,
+      "symbols": 51,
+      "posDayShare": 0.5431654676258992,
+      "exitKinds": {
+       "TIME": 285,
+       "STOP": 181,
+       "T1": 163
+      }
+     },
+     "train": {
+      "n": 378,
+      "winRatePct": 52.116402116402114,
+      "meanNetPct": 0.5673660015815615,
+      "t": 2.0731906618566773,
+      "profitFactor": 1.2893861241990259,
+      "symbols": 51,
+      "posDayShare": 0.5235602094240838,
+      "exitKinds": {
+       "TIME": 162,
+       "STOP": 120,
+       "T1": 96
+      }
+     },
+     "oos": {
+      "n": 251,
+      "winRatePct": 58.167330677290835,
+      "meanNetPct": 2.5883251407935255,
+      "t": 4.663886634931795,
+      "profitFactor": 2.0826322348824036,
+      "symbols": 51,
+      "posDayShare": 0.5862068965517241,
+      "exitKinds": {
+       "TIME": 123,
+       "STOP": 61,
+       "T1": 67
+      }
+     }
+    },
+    "split50": {
+     "all": {
+      "n": 629,
+      "winRatePct": 54.53100158982512,
+      "meanNetPct": 1.3458425828683496,
+      "t": 4.858899997491484,
+      "profitFactor": 1.63118463942683,
+      "symbols": 51,
+      "posDayShare": 0.5359712230215827,
+      "exitKinds": {
+       "TIME": 384,
+       "STOP": 181,
+       "T2": 55,
+       "BE_STOP": 9
+      }
+     },
+     "train": {
+      "n": 378,
+      "winRatePct": 52.116402116402114,
+      "meanNetPct": 0.5692221406717076,
+      "t": 2.054202355721694,
+      "profitFactor": 1.2903328515245518,
+      "symbols": 51,
+      "posDayShare": 0.5130890052356021,
+      "exitKinds": {
+       "TIME": 219,
+       "STOP": 120,
+       "T2": 34,
+       "BE_STOP": 5
+      }
+     },
+     "oos": {
+      "n": 251,
+      "winRatePct": 58.167330677290835,
+      "meanNetPct": 2.515414404184409,
+      "t": 4.596536527694047,
+      "profitFactor": 2.0521354814112183,
+      "symbols": 51,
+      "posDayShare": 0.5862068965517241,
+      "exitKinds": {
+       "TIME": 165,
+       "STOP": 61,
+       "T2": 21,
+       "BE_STOP": 4
+      }
+     }
+    }
+   }
+  },
+  {
+   "lane": "KR",
+   "timeframe": "1D",
+   "side": "LONG",
+   "rank": 2,
+   "passed": true,
+   "key": "atr_high+bb_lower_touch+willr_lt-80",
+   "conditions": [
+    "볼린저 하단 터치(%B<0.05)",
+    "ATR 백분위 70% 이상",
+    "Williams %R<-80"
+   ],
+   "atomIds": [
+    "bb_lower_touch",
+    "atr_high",
+    "willr_lt-80"
+   ],
+   "volumeIncluded": false,
+   "fixedHorizon": {
+    "train": {
+     "n": 889,
+     "mean": 0.018353550426310393,
+     "t": 8.230319245506246,
+     "symbols": 51,
+     "posSymbolRatio": 0.803921568627451,
+     "posDayShare": 0.5392156862745098,
+     "days": 306,
+     "lodoMin": 0.01658784434487213,
+     "h1Mean": 0.017927951197221414,
+     "h2Mean": 0.01866405570045115,
+     "excessH1": 0.01814455183646435,
+     "excessH2": 0.0181407634299966,
+     "meanExcess": 0.018199322894318026
+    },
+    "oos": {
+     "n": 491,
+     "mean": 0.038274710446544916,
+     "t": 10.322829318279915,
+     "symbols": 51,
+     "posSymbolRatio": 0.9019607843137255,
+     "posDayShare": 0.6071428571428571,
+     "days": 140,
+     "lodoMin": 0.03199669835843758,
+     "h1Mean": 0.02179049238538689,
+     "h2Mean": 0.04314603610050189,
+     "excessH1": 0.008614137140634023,
+     "excessH2": 0.050946158754983074,
+     "meanExcess": 0.035586594151409134
+    },
+    "p": 2.220446049250313e-16,
+    "pAdj": 2.4722446312352986e-12
+   },
+   "exitSim": {
+    "base": {
+     "all": {
+      "n": 615,
+      "winRatePct": 54.3089430894309,
+      "meanNetPct": 1.3450849224643646,
+      "t": 4.774859979542747,
+      "profitFactor": 1.627934527764202,
+      "symbols": 51,
+      "posDayShare": 0.5404411764705882,
+      "exitKinds": {
+       "TIME": 283,
+       "STOP": 177,
+       "T1": 155
+      }
+     },
+     "train": {
+      "n": 371,
+      "winRatePct": 51.75202156334232,
+      "meanNetPct": 0.5547056304452077,
+      "t": 2.0106557283954682,
+      "profitFactor": 1.2831191109941178,
+      "symbols": 51,
+      "posDayShare": 0.5187165775401069,
+      "exitKinds": {
+       "TIME": 163,
+       "STOP": 117,
+       "T1": 91
+      }
+     },
+     "oos": {
+      "n": 244,
+      "winRatePct": 58.19672131147541,
+      "meanNetPct": 2.546850157460709,
+      "t": 4.50697947331305,
+      "profitFactor": 2.052398727118775,
+      "symbols": 51,
+      "posDayShare": 0.5882352941176471,
+      "exitKinds": {
+       "TIME": 120,
+       "STOP": 60,
+       "T1": 64
+      }
+     }
+    },
+    "split50": {
+     "all": {
+      "n": 615,
+      "winRatePct": 54.3089430894309,
+      "meanNetPct": 1.3227127577640532,
+      "t": 4.716353508091548,
+      "profitFactor": 1.617490388184959,
+      "symbols": 51,
+      "posDayShare": 0.5330882352941176,
+      "exitKinds": {
+       "TIME": 375,
+       "STOP": 177,
+       "T2": 54,
+       "BE_STOP": 9
+      }
+     },
+     "train": {
+      "n": 371,
+      "winRatePct": 51.75202156334232,
+      "meanNetPct": 0.5634642810054667,
+      "t": 2.012199340394519,
+      "profitFactor": 1.2875894845112181,
+      "symbols": 51,
+      "posDayShare": 0.5080213903743316,
+      "exitKinds": {
+       "TIME": 215,
+       "STOP": 117,
+       "T2": 34,
+       "BE_STOP": 5
+      }
+     },
+     "oos": {
+      "n": 244,
+      "winRatePct": 58.19672131147541,
+      "meanNetPct": 2.4771438433273154,
+      "t": 4.447027610405296,
+      "profitFactor": 2.023594976709184,
+      "symbols": 51,
+      "posDayShare": 0.5882352941176471,
+      "exitKinds": {
+       "TIME": 160,
+       "STOP": 60,
+       "T2": 20,
+       "BE_STOP": 4
+      }
+     }
+    }
+   }
+  },
+  {
+   "lane": "KR",
+   "timeframe": "1D",
+   "side": "LONG",
+   "rank": 3,
+   "passed": true,
+   "key": "atr_high+bb_lower_touch+stretch_below",
+   "conditions": [
+    "EMA20 대비 -2 ATR 이하",
+    "ATR 백분위 70% 이상",
+    "볼린저 하단 터치(%B<0.05)"
+   ],
+   "atomIds": [
+    "stretch_below",
+    "atr_high",
+    "bb_lower_touch"
+   ],
+   "volumeIncluded": false,
+   "fixedHorizon": {
+    "train": {
+     "n": 555,
+     "mean": 0.026041693525778942,
+     "t": 8.883572996270848,
+     "symbols": 51,
+     "posSymbolRatio": 0.8627450980392157,
+     "posDayShare": 0.58,
+     "days": 200,
+     "lodoMin": 0.02342273949172095,
+     "h1Mean": 0.027502249371372037,
+     "h2Mean": 0.024878920910840752,
+     "excessH1": 0.027718850010614974,
+     "excessH2": 0.024355628640386203,
+     "meanExcess": 0.025887465993786576
+    },
+    "oos": {
+     "n": 256,
+     "mean": 0.046238041439134826,
+     "t": 8.73652115810093,
+     "symbols": 48,
+     "posSymbolRatio": 0.8958333333333334,
+     "posDayShare": 0.6739130434782609,
+     "days": 92,
+     "lodoMin": 0.03836948441289188,
+     "h1Mean": 0.0170379544232113,
+     "h2Mean": 0.050559130549114546,
+     "excessH1": 0.0038615991784584323,
+     "excessH2": 0.05835925320359573,
+     "meanExcess": 0.043549925143999045
+    },
+    "p": 0,
+    "pAdj": 0
+   },
+   "exitSim": {
+    "base": {
+     "all": {
+      "n": 383,
+      "winRatePct": 56.91906005221932,
+      "meanNetPct": 2.1316335722867645,
+      "t": 5.622964848664591,
+      "profitFactor": 2.0946121181063924,
+      "symbols": 51,
+      "posDayShare": 0.5485714285714286,
+      "exitKinds": {
+       "TIME": 165,
+       "STOP": 104,
+       "T1": 114
+      }
+     },
+     "train": {
+      "n": 241,
+      "winRatePct": 54.356846473029044,
+      "meanNetPct": 0.9607800153979553,
+      "t": 2.6437414962207217,
+      "profitFactor": 1.51067393040657,
+      "symbols": 51,
+      "posDayShare": 0.5166666666666667,
+      "exitKinds": {
+       "TIME": 101,
+       "STOP": 74,
+       "T1": 66
+      }
+     },
+     "oos": {
+      "n": 142,
+      "winRatePct": 61.267605633802816,
+      "meanNetPct": 4.118786439964259,
+      "t": 5.213628848865875,
+      "profitFactor": 3.0000072101439006,
+      "symbols": 48,
+      "posDayShare": 0.6181818181818182,
+      "exitKinds": {
+       "TIME": 64,
+       "T1": 48,
+       "STOP": 30
+      }
+     }
+    },
+    "split50": {
+     "all": {
+      "n": 383,
+      "winRatePct": 56.91906005221932,
+      "meanNetPct": 2.1520304460965396,
+      "t": 5.723969610756282,
+      "profitFactor": 2.105086087710706,
+      "symbols": 51,
+      "posDayShare": 0.5485714285714286,
+      "exitKinds": {
+       "TIME": 233,
+       "STOP": 104,
+       "T2": 43,
+       "BE_STOP": 3
+      }
+     },
+     "train": {
+      "n": 241,
+      "winRatePct": 54.356846473029044,
+      "meanNetPct": 1.0602516074554416,
+      "t": 2.836311166256796,
+      "profitFactor": 1.5635450851617578,
+      "symbols": 51,
+      "posDayShare": 0.5166666666666667,
+      "exitKinds": {
+       "TIME": 140,
+       "STOP": 74,
+       "T2": 26,
+       "BE_STOP": 1
+      }
+     },
+     "oos": {
+      "n": 142,
+      "winRatePct": 61.267605633802816,
+      "meanNetPct": 4.0049790384381225,
+      "t": 5.211722999913988,
+      "profitFactor": 2.9447444217139207,
+      "symbols": 48,
+      "posDayShare": 0.6181818181818182,
+      "exitKinds": {
+       "TIME": 93,
+       "T2": 17,
+       "STOP": 30,
+       "BE_STOP": 2
+      }
+     }
+    }
+   }
+  },
+  {
+   "lane": "KR",
+   "timeframe": "1D",
+   "side": "LONG",
+   "rank": 4,
+   "passed": true,
+   "key": "atr_high+bb_lower_touch+effRatio_trend",
+   "conditions": [
+    "볼린저 하단 터치(%B<0.05)",
+    "효율지수>0.3(추세 뚜렷)",
+    "ATR 백분위 70% 이상"
+   ],
+   "atomIds": [
+    "bb_lower_touch",
+    "effRatio_trend",
+    "atr_high"
+   ],
+   "volumeIncluded": false,
+   "fixedHorizon": {
+    "train": {
+     "n": 456,
+     "mean": 0.030011121705404844,
+     "t": 9.078572627282433,
+     "symbols": 50,
+     "posSymbolRatio": 0.88,
+     "posDayShare": 0.5842105263157895,
+     "days": 190,
+     "lodoMin": 0.02706693622819768,
+     "h1Mean": 0.02673820870956263,
+     "h2Mean": 0.0332271144752324,
+     "excessH1": 0.026954809348805567,
+     "excessH2": 0.03270382220477785,
+     "meanExcess": 0.029856894173412477
+    },
+    "oos": {
+     "n": 237,
+     "mean": 0.04820288145831227,
+     "t": 8.591040249756311,
+     "symbols": 45,
+     "posSymbolRatio": 0.9111111111111111,
+     "posDayShare": 0.6666666666666666,
+     "days": 87,
+     "lodoMin": 0.039564110225093124,
+     "h1Mean": 0.025212155914080384,
+     "h2Mean": 0.05315473003706993,
+     "excessH1": 0.012035800669327516,
+     "excessH2": 0.06095485269155111,
+     "meanExcess": 0.04551476516317649
+    },
+    "p": 0,
+    "pAdj": 0
+   },
+   "exitSim": {
+    "base": {
+     "all": {
+      "n": 334,
+      "winRatePct": 57.78443113772455,
+      "meanNetPct": 2.375801912644221,
+      "t": 5.635936056007088,
+      "profitFactor": 2.215350667770133,
+      "symbols": 51,
+      "posDayShare": 0.5529411764705883,
+      "exitKinds": {
+       "STOP": 89,
+       "T1": 108,
+       "TIME": 137
+      }
+     },
+     "train": {
+      "n": 211,
+      "winRatePct": 57.345971563981045,
+      "meanNetPct": 1.5640420400688904,
+      "t": 3.892674876054206,
+      "profitFactor": 1.9249350003398555,
+      "symbols": 50,
+      "posDayShare": 0.5350877192982456,
+      "exitKinds": {
+       "STOP": 59,
+       "T1": 66,
+       "TIME": 86
+      }
+     },
+     "oos": {
+      "n": 123,
+      "winRatePct": 58.53658536585366,
+      "meanNetPct": 3.7683330761677634,
+      "t": 4.173573645165392,
+      "profitFactor": 2.5652768871407887,
+      "symbols": 45,
+      "posDayShare": 0.5892857142857143,
+      "exitKinds": {
+       "TIME": 51,
+       "T1": 42,
+       "STOP": 30
+      }
+     }
+    },
+    "split50": {
+     "all": {
+      "n": 334,
+      "winRatePct": 57.78443113772455,
+      "meanNetPct": 2.493949963087643,
+      "t": 5.775308648310678,
+      "profitFactor": 2.275789760456247,
+      "symbols": 51,
+      "posDayShare": 0.5588235294117647,
+      "exitKinds": {
+       "STOP": 89,
+       "TIME": 194,
+       "T2": 48,
+       "BE_STOP": 3
+      }
+     },
+     "train": {
+      "n": 211,
+      "winRatePct": 57.345971563981045,
+      "meanNetPct": 1.746949031948734,
+      "t": 4.166805920370338,
+      "profitFactor": 2.0331015804332493,
+      "symbols": 50,
+      "posDayShare": 0.543859649122807,
+      "exitKinds": {
+       "STOP": 59,
+       "TIME": 119,
+       "T2": 32,
+       "BE_STOP": 1
+      }
+     },
+     "oos": {
+      "n": 123,
+      "winRatePct": 58.53658536585366,
+      "meanNetPct": 3.775390584797482,
+      "t": 4.1148768449499595,
+      "profitFactor": 2.568208410155237,
+      "symbols": 45,
+      "posDayShare": 0.5892857142857143,
+      "exitKinds": {
+       "TIME": 75,
+       "T2": 16,
+       "STOP": 30,
+       "BE_STOP": 2
+      }
+     }
+    }
+   }
+  },
+  {
+   "lane": "KR",
+   "timeframe": "1D",
+   "side": "LONG",
+   "rank": 5,
+   "passed": true,
+   "key": "atr_high+cci_lt-100+stretch_below",
+   "conditions": [
+    "EMA20 대비 -2 ATR 이하",
+    "CCI<-100",
+    "ATR 백분위 70% 이상"
+   ],
+   "atomIds": [
+    "stretch_below",
+    "cci_lt-100",
+    "atr_high"
+   ],
+   "volumeIncluded": false,
+   "fixedHorizon": {
+    "train": {
+     "n": 795,
+     "mean": 0.02549714294305135,
+     "t": 10.143873278808766,
+     "symbols": 51,
+     "posSymbolRatio": 0.9215686274509803,
+     "posDayShare": 0.5555555555555556,
+     "days": 270,
+     "lodoMin": 0.02318116555991302,
+     "h1Mean": 0.024327224682819226,
+     "h2Mean": 0.026515660016665183,
+     "excessH1": 0.024543825322062163,
+     "excessH2": 0.025992367746210634,
+     "meanExcess": 0.025342915411058983
+    },
+    "oos": {
+     "n": 391,
+     "mean": 0.034234414122195286,
+     "t": 8.51533827740222,
+     "symbols": 48,
+     "posSymbolRatio": 0.8958333333333334,
+     "posDayShare": 0.5909090909090909,
+     "days": 132,
+     "lodoMin": 0.028763232872202563,
+     "h1Mean": 0.018033063895879727,
+     "h2Mean": 0.03728755611013316,
+     "excessH1": 0.0048567086511268585,
+     "excessH2": 0.04508767876461434,
+     "meanExcess": 0.031546297827059505
+    },
+    "p": 0,
+    "pAdj": 0
+   },
+   "exitSim": {
+    "base": {
+     "all": {
+      "n": 456,
+      "winRatePct": 54.3859649122807,
+      "meanNetPct": 1.6630548574194124,
+      "t": 5.054087439314363,
+      "profitFactor": 1.8209846080587409,
+      "symbols": 51,
+      "posDayShare": 0.4976303317535545,
+      "exitKinds": {
+       "TIME": 214,
+       "STOP": 122,
+       "T1": 120
+      }
+     },
+     "train": {
+      "n": 286,
+      "winRatePct": 53.14685314685315,
+      "meanNetPct": 0.8853455503704305,
+      "t": 2.6896855366004795,
+      "profitFactor": 1.4677894401370444,
+      "symbols": 51,
+      "posDayShare": 0.5,
+      "exitKinds": {
+       "TIME": 128,
+       "STOP": 85,
+       "T1": 73
+      }
+     },
+     "oos": {
+      "n": 170,
+      "winRatePct": 56.470588235294116,
+      "meanNetPct": 2.971436397513585,
+      "t": 4.388856876306293,
+      "profitFactor": 2.320902320760105,
+      "symbols": 48,
+      "posDayShare": 0.4927536231884058,
+      "exitKinds": {
+       "TIME": 86,
+       "T1": 47,
+       "STOP": 37
+      }
+     }
+    },
+    "split50": {
+     "all": {
+      "n": 456,
+      "winRatePct": 54.3859649122807,
+      "meanNetPct": 1.7497665073442166,
+      "t": 5.263159549584621,
+      "profitFactor": 1.863790730544747,
+      "symbols": 51,
+      "posDayShare": 0.5023696682464455,
+      "exitKinds": {
+       "TIME": 278,
+       "STOP": 122,
+       "T2": 53,
+       "BE_STOP": 3
+      }
+     },
+     "train": {
+      "n": 286,
+      "winRatePct": 53.14685314685315,
+      "meanNetPct": 1.0282029393146885,
+      "t": 3.005113286038828,
+      "profitFactor": 1.5432709038047785,
+      "symbols": 51,
+      "posDayShare": 0.5070422535211268,
+      "exitKinds": {
+       "TIME": 165,
+       "STOP": 85,
+       "T2": 35,
+       "BE_STOP": 1
+      }
+     },
+     "oos": {
+      "n": 170,
+      "winRatePct": 56.470588235294116,
+      "meanNetPct": 2.963691098264482,
+      "t": 4.407455894191132,
+      "profitFactor": 2.3174592776037097,
+      "symbols": 48,
+      "posDayShare": 0.4927536231884058,
+      "exitKinds": {
+       "TIME": 113,
+       "STOP": 37,
+       "T2": 18,
+       "BE_STOP": 2
+      }
+     }
+    }
+   }
+  },
+  {
+   "lane": "KR",
+   "timeframe": "1D",
+   "side": "LONG",
+   "rank": 6,
+   "passed": true,
+   "key": "atr_high+roc10_lt-5+stretch_below",
+   "conditions": [
+    "EMA20 대비 -2 ATR 이하",
+    "ROC10<-5%",
+    "ATR 백분위 70% 이상"
+   ],
+   "atomIds": [
+    "stretch_below",
+    "roc10_lt-5",
+    "atr_high"
+   ],
+   "volumeIncluded": false,
+   "fixedHorizon": {
+    "train": {
+     "n": 823,
+     "mean": 0.024849830948770843,
+     "t": 10.111121013699004,
+     "symbols": 50,
+     "posSymbolRatio": 0.92,
+     "posDayShare": 0.5381944444444444,
+     "days": 288,
+     "lodoMin": 0.022423364187356402,
+     "h1Mean": 0.02439906895119827,
+     "h2Mean": 0.025240286919457282,
+     "excessH1": 0.024615669590441206,
+     "excessH2": 0.024716994649002733,
+     "meanExcess": 0.024695603416778476
+    },
+    "oos": {
+     "n": 401,
+     "mean": 0.03369877010631128,
+     "t": 8.466758313260032,
+     "symbols": 48,
+     "posSymbolRatio": 0.875,
+     "posDayShare": 0.6015037593984962,
+     "days": 133,
+     "lodoMin": 0.02835065184676555,
+     "h1Mean": 0.020588154920447643,
+     "h2Mean": 0.03614246465278881,
+     "excessH1": 0.007411799675694775,
+     "excessH2": 0.04394258730726999,
+     "meanExcess": 0.0310106538111755
+    },
+    "p": 0,
+    "pAdj": 0
+   },
+   "exitSim": null
+  },
+  {
+   "lane": "KR",
+   "timeframe": "1D",
+   "side": "LONG",
+   "rank": 1,
+   "passed": false,
+   "failedGates": [
+    "oosExcessH1"
+   ],
+   "key": "bb_lower_touch+vwap_dev_neg",
+   "conditions": [
+    "VWAP20 대비 -2% 이하",
+    "볼린저 하단 터치(%B<0.05)"
+   ],
+   "atomIds": [
+    "vwap_dev_neg",
+    "bb_lower_touch"
+   ],
+   "volumeIncluded": true,
+   "fixedHorizon": {
+    "train": {
+     "n": 2217,
+     "mean": 0.010348402605617982,
+     "t": 7.574530463077787,
+     "symbols": 51,
+     "posSymbolRatio": 0.803921568627451,
+     "posDayShare": 0.5242290748898678,
+     "days": 454,
+     "lodoMin": 0.009586682961997103,
+     "h1Mean": 0.006992661370049413,
+     "h2Mean": 0.013843193892384155,
+     "excessH1": 0.007209262009292348,
+     "excessH2": 0.013319901621929604,
+     "meanExcess": 0.010194175073625616
+    },
+    "oos": {
+     "n": 1209,
+     "mean": 0.016842288897241348,
+     "t": 7.757447676225914,
+     "symbols": 51,
+     "posSymbolRatio": 0.8627450980392157,
+     "posDayShare": 0.583969465648855,
+     "days": 262,
+     "lodoMin": 0.01356469290482238,
+     "h1Mean": 0.01314806021625968,
+     "h2Mean": 0.01870318767310897,
+     "excessH1": -0.000028295028493188074,
+     "excessH2": 0.026503310327590155,
+     "meanExcess": 0.014154172602105566
+    },
+    "p": 3.6415315207705135e-14,
+    "pAdj": 4.0544811952258897e-10
+   },
+   "exitSim": {
+    "base": {
+     "all": {
+      "n": 1325,
+      "winRatePct": 49.58490566037736,
+      "meanNetPct": 0.5612917553806416,
+      "t": 3.4560891242715086,
+      "profitFactor": 1.267540483882414,
+      "symbols": 51,
+      "posDayShare": 0.4927835051546392,
+      "exitKinds": {
+       "TIME": 524,
+       "STOP": 458,
+       "T1": 343
+      }
+     },
+     "train": {
+      "n": 822,
+      "winRatePct": 48.29683698296837,
+      "meanNetPct": 0.24479417049983535,
+      "t": 1.4668669937938386,
+      "profitFactor": 1.128418057119813,
+      "symbols": 51,
+      "posDayShare": 0.4745222929936306,
+      "exitKinds": {
+       "TIME": 303,
+       "STOP": 301,
+       "T1": 218
+      }
+     },
+     "oos": {
+      "n": 503,
+      "winRatePct": 51.68986083499006,
+      "meanNetPct": 1.0785104726212456,
+      "t": 3.2824649062926015,
+      "profitFactor": 1.447271349981652,
+      "symbols": 51,
+      "posDayShare": 0.5263157894736842,
+      "exitKinds": {
+       "TIME": 221,
+       "STOP": 157,
+       "T1": 125
+      }
+     }
+    },
+    "split50": {
+     "all": {
+      "n": 1325,
+      "winRatePct": 49.58490566037736,
+      "meanNetPct": 0.5512754689696072,
+      "t": 3.3885923420860817,
+      "profitFactor": 1.2627662072474477,
+      "symbols": 51,
+      "posDayShare": 0.4927835051546392,
+      "exitKinds": {
+       "TIME": 723,
+       "STOP": 458,
+       "T2": 119,
+       "BE_STOP": 25
+      }
+     },
+     "train": {
+      "n": 822,
+      "winRatePct": 48.29683698296837,
+      "meanNetPct": 0.27245155838215274,
+      "t": 1.5912343716282735,
+      "profitFactor": 1.1429270138061751,
+      "symbols": 51,
+      "posDayShare": 0.47770700636942676,
+      "exitKinds": {
+       "TIME": 426,
+       "STOP": 301,
+       "T2": 81,
+       "BE_STOP": 14
+      }
+     },
+     "oos": {
+      "n": 503,
+      "winRatePct": 51.68986083499006,
+      "meanNetPct": 1.0069280624147139,
+      "t": 3.1095335913428945,
+      "profitFactor": 1.417585257856648,
+      "symbols": 51,
+      "posDayShare": 0.52046783625731,
+      "exitKinds": {
+       "TIME": 297,
+       "STOP": 157,
+       "T2": 38,
+       "BE_STOP": 11
+      }
+     }
+    }
+   }
+  },
+  {
+   "lane": "KR",
+   "timeframe": "60m",
+   "side": "LONG",
+   "rank": 1,
+   "passed": false,
+   "failedGates": [
+    "pAdj"
+   ],
+   "key": "gap_down+rsi14_lt30+volRatio_dry06",
+   "conditions": [
+    "거래량 0.6배 이하(소강)",
+    "갭 하락 -1% 이하",
+    "RSI14<30"
+   ],
+   "atomIds": [
+    "volRatio_dry06",
+    "gap_down",
+    "rsi14_lt30"
+   ],
+   "volumeIncluded": true,
+   "fixedHorizon": {
+    "train": {
+     "n": 207,
+     "mean": 0.003319374034263941,
+     "t": 2.1219224563426327,
+     "symbols": 50,
+     "posSymbolRatio": 0.6,
+     "posDayShare": 0.5121951219512195,
+     "days": 41,
+     "lodoMin": 0.0014865778062379837,
+     "h1Mean": 0.006500690717778982,
+     "h2Mean": 0.0003461808721003524,
+     "excessH1": 0.009512010620184369,
+     "excessH2": 0.0014811006703800344,
+     "meanExcess": 0.005392279266339825
+    },
+    "oos": {
+     "n": 158,
+     "mean": 0.00922897790743285,
+     "t": 2.753004998164406,
+     "symbols": 49,
+     "posSymbolRatio": 0.6530612244897959,
+     "posDayShare": 0.5217391304347826,
+     "days": 23,
+     "lodoMin": 0.004633786016667735,
+     "h1Mean": 0.009526255671985735,
+     "h2Mean": 0.009051812370982147,
+     "excessH1": 0.010415639385381804,
+     "excessH2": 0.013687472368946454,
+     "meanExcess": 0.011991987236368547
+    },
+    "p": 0.03384412922068636,
+    "pAdj": 1
+   },
+   "exitSim": {
+    "base": {
+     "all": {
+      "n": 363,
+      "winRatePct": 53.99449035812672,
+      "meanNetPct": 0.46730633427118756,
+      "t": 3.3528790914355966,
+      "profitFactor": 1.5055504527155132,
+      "symbols": 51,
+      "posDayShare": 0.4603174603174603,
+      "exitKinds": {
+       "STOP": 120,
+       "TIME": 113,
+       "T1": 130
+      }
+     },
+     "train": {
+      "n": 206,
+      "winRatePct": 48.54368932038835,
+      "meanNetPct": -0.11123712922296304,
+      "t": -0.7870587134735139,
+      "profitFactor": 0.8817635463841329,
+      "symbols": 50,
+      "posDayShare": 0.3902439024390244,
+      "exitKinds": {
+       "STOP": 76,
+       "TIME": 69,
+       "T1": 61
+      }
+     },
+     "oos": {
+      "n": 157,
+      "winRatePct": 61.146496815286625,
+      "meanNetPct": 1.2264143182189255,
+      "t": 4.875669992776517,
+      "profitFactor": 2.3585067925956245,
+      "symbols": 49,
+      "posDayShare": 0.5909090909090909,
+      "exitKinds": {
+       "TIME": 44,
+       "T1": 69,
+       "STOP": 44
+      }
+     }
+    },
+    "split50": {
+     "all": {
+      "n": 363,
+      "winRatePct": 53.99449035812672,
+      "meanNetPct": 0.3831558676179321,
+      "t": 2.8146029199164846,
+      "profitFactor": 1.4145131536403275,
+      "symbols": 51,
+      "posDayShare": 0.4126984126984127,
+      "exitKinds": {
+       "STOP": 120,
+       "TIME": 165,
+       "BE_STOP": 27,
+       "T2": 51
+      }
+     },
+     "train": {
+      "n": 206,
+      "winRatePct": 48.54368932038835,
+      "meanNetPct": -0.11767188942449343,
+      "t": -0.8252158140287269,
+      "profitFactor": 0.8749238946292546,
+      "symbols": 50,
+      "posDayShare": 0.3902439024390244,
+      "exitKinds": {
+       "STOP": 76,
+       "TIME": 92,
+       "BE_STOP": 8,
+       "T2": 30
+      }
+     },
+     "oos": {
+      "n": 157,
+      "winRatePct": 61.146496815286625,
+      "meanNetPct": 1.040292924629012,
+      "t": 4.265132664258556,
+      "profitFactor": 2.1523389635976216,
+      "symbols": 49,
+      "posDayShare": 0.45454545454545453,
+      "exitKinds": {
+       "TIME": 73,
+       "BE_STOP": 19,
+       "T2": 21,
+       "STOP": 44
+      }
+     }
+    }
+   }
+  },
+  {
+   "lane": "KR",
+   "timeframe": "60m",
+   "side": "LONG",
+   "rank": 2,
+   "passed": false,
+   "failedGates": [
+    "posDayOos",
+    "pAdj"
+   ],
+   "key": "bb_lower_touch+gap_down+volRatio_dry06",
+   "conditions": [
+    "거래량 0.6배 이하(소강)",
+    "갭 하락 -1% 이하",
+    "볼린저 하단 터치(%B<0.05)"
+   ],
+   "atomIds": [
+    "volRatio_dry06",
+    "gap_down",
+    "bb_lower_touch"
+   ],
+   "volumeIncluded": true,
+   "fixedHorizon": {
+    "train": {
+     "n": 309,
+     "mean": 0.0038867851829386237,
+     "t": 2.9007169267952055,
+     "symbols": 51,
+     "posSymbolRatio": 0.6862745098039216,
+     "posDayShare": 0.5178571428571429,
+     "days": 56,
+     "lodoMin": 0.002998825946328705,
+     "h1Mean": 0.0026882914132998095,
+     "h2Mean": 0.005108778830413495,
+     "excessH1": 0.005699611315705197,
+     "excessH2": 0.006243698628693177,
+     "meanExcess": 0.005959690415014507
+    },
+    "oos": {
+     "n": 275,
+     "mean": 0.006966164984649592,
+     "t": 2.6769405141066724,
+     "symbols": 51,
+     "posSymbolRatio": 0.7058823529411765,
+     "posDayShare": 0.45161290322580644,
+     "days": 31,
+     "lodoMin": 0.0022965316020312067,
+     "h1Mean": 0.005516773642236813,
+     "h2Mean": 0.008246791581712948,
+     "excessH1": 0.006406157355632882,
+     "excessH2": 0.012882451579677255,
+     "meanExcess": 0.00972917431358529
+    },
+    "p": 0.0037232341472956954,
+    "pAdj": 1
+   },
+   "exitSim": {
+    "base": {
+     "all": {
+      "n": 580,
+      "winRatePct": 52.41379310344828,
+      "meanNetPct": 0.27649949524320305,
+      "t": 2.45117269064669,
+      "profitFactor": 1.2735500517915554,
+      "symbols": 51,
+      "posDayShare": 0.45348837209302323,
+      "exitKinds": {
+       "TIME": 185,
+       "STOP": 191,
+       "T1": 204
+      }
+     },
+     "train": {
+      "n": 308,
+      "winRatePct": 50.64935064935065,
+      "meanNetPct": 0.013885210400798953,
+      "t": 0.11597721573168573,
+      "profitFactor": 1.0153600260596112,
+      "symbols": 51,
+      "posDayShare": 0.4642857142857143,
+      "exitKinds": {
+       "TIME": 102,
+       "STOP": 107,
+       "T1": 99
+      }
+     },
+     "oos": {
+      "n": 272,
+      "winRatePct": 54.411764705882355,
+      "meanNetPct": 0.5738715530794546,
+      "t": 2.9070549424685224,
+      "profitFactor": 1.5070809839517234,
+      "symbols": 51,
+      "posDayShare": 0.43333333333333335,
+      "exitKinds": {
+       "STOP": 84,
+       "TIME": 83,
+       "T1": 105
+      }
+     }
+    },
+    "split50": {
+     "all": {
+      "n": 580,
+      "winRatePct": 52.41379310344828,
+      "meanNetPct": 0.2371796409273766,
+      "t": 2.0981683219856984,
+      "profitFactor": 1.2346496256802162,
+      "symbols": 51,
+      "posDayShare": 0.43023255813953487,
+      "exitKinds": {
+       "TIME": 269,
+       "STOP": 191,
+       "BE_STOP": 36,
+       "T2": 84
+      }
+     },
+     "train": {
+      "n": 308,
+      "winRatePct": 50.64935064935065,
+      "meanNetPct": 0.03168021547717951,
+      "t": 0.25892082396597116,
+      "profitFactor": 1.0350451250832735,
+      "symbols": 51,
+      "posDayShare": 0.44642857142857145,
+      "exitKinds": {
+       "TIME": 144,
+       "STOP": 107,
+       "BE_STOP": 10,
+       "T2": 47
+      }
+     },
+     "oos": {
+      "n": 272,
+      "winRatePct": 54.411764705882355,
+      "meanNetPct": 0.46987751974598224,
+      "t": 2.390508660531002,
+      "profitFactor": 1.4151903919457725,
+      "symbols": 51,
+      "posDayShare": 0.4,
+      "exitKinds": {
+       "STOP": 84,
+       "TIME": 125,
+       "BE_STOP": 26,
+       "T2": 37
+      }
+     }
+    }
+   }
+  }
+ ]
+}
