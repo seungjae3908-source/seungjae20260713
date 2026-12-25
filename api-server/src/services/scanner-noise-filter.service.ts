@@ -15,6 +15,7 @@ import { normalizeSocialSymbol } from '../research/crypto-social-features';
 import { episodeKey, episodeWindowMs } from '../research/episode-dedupe';
 import { describeStrategyHorizon } from '../research/strategy-horizon-policy';
 import {
+  candleTimestampMs,
   evaluateSignalNoise,
   type LearnedFilterBundle,
   type NoiseFilterResult,
@@ -305,9 +306,17 @@ export function applyNoiseFilterToCard(input: {
   } catch {
     return card;
   }
+  // 신호 봉 시각: 관측 시각이 있으면 그 값, 없으면(주식 스캐너) 판정에 쓴 마지막 완료봉의
+  // 시각을 쓴다. 스캔한 벽시계 시각(nowMs)을 쓰면 장 마감·휴장 중 같은 봉으로 후보가 반복
+  // 기록되고(실측 휴장일 KR 1,160·US 1,046건 적체), 결산 진입 봉이 '신호 다음 봉'이 아니라
+  // 한 봉 뒤로 밀려 라벨 통계가 왜곡된다.
+  const lastCandle = candles.length ? candles[candles.length - 1] : null;
+  const lastCandleMs = lastCandle ? candleTimestampMs(lastCandle.ts ?? lastCandle.time ?? null) : null;
   const barAt = typeof card.observedAt === 'string' && card.observedAt
     ? card.observedAt
-    : new Date(nowMs).toISOString();
+    : lastCandleMs != null
+      ? new Date(lastCandleMs).toISOString()
+      : new Date(nowMs).toISOString();
 
   // 13인 연구위원회 — 실제 카드 값만으로 의견 제출·상호 반박·합의 판정을 수행한다.
   let committee: AgentCommitteeResult | null = null;

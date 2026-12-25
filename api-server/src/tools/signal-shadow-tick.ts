@@ -23,6 +23,7 @@ import { computeRegimeDiagnostics, negativeRegimes } from '../research/regime-di
 import { episodeKey, episodeWindowMs, selectIndependentEpisodes } from '../research/episode-dedupe';
 import { parseTrainTimeframes, trainTimeframeEligible } from '../research/train-timeframe';
 import { sendTelegramMessage } from '../services/ml-ledger-telegram.service';
+import { expectedSlotStarts, type ExchangeCalendarId } from '../services/market-trading-calendar';
 import {
   NOISE_FEATURE_NAMES, aucScore, candleTimestampMs, closedQualityCandles, deflatedSharpeProbability,
   maxDrawdownFromReturns, settleShadowTrade, shadowHorizonBars, type QualityCandle, type SignalDirection, type SignalLane,
@@ -192,6 +193,35 @@ async function readJson<T>(file: string, fallback: T): Promise<T> {
   }
 }
 
+const CALENDAR_BY_LANE: Partial<Record<SignalLane, ExchangeCalendarId>> = { KR: 'KRX', US: 'NYSE' };
+
+/**
+ * 신호 시각 이후 '완료된' 봉 개수. 주식은 거래소 달력(휴장일·주말·장외 시간 제외)으로,
+ * 24시간 시장은 봉 경계 기준으로 센다. 장이 닫힌 동안에는 봉이 생기지 않으므로
+ * 이 값이 지평(봉 개수)에 닿기 전에는 캔들을 조회하지 않는다.
+ */
+function completedBarsAfter(lane: SignalLane, recordAt: number, nowMs: number, barMs: number): number {
+  if (!Number.isFinite(recordAt) || !(barMs > 0)) return 0;
+  const calendar = CALENDAR_BY_LANE[lane];
+  if (calendar) {
+    return expectedSlotStarts(calendar, recordAt + 1, nowMs, barMs).filter((start) => start + barMs <= nowMs).length;
+  }
+  const grid = (value: number) => Math.floor(value / barMs);
+  return Math.max(0, grid(nowMs - barMs) - grid(recordAt));
+}
+
+/**
+ * 신호 시각 이후 첫 봉(진입 봉)의 시작 시각. 야간·주말·휴장일 동안 같은 종목에 대해 여러 번
+ * 기록된 후보는 결국 같은 진입 봉에서 시작하므로, entryKey 로 묶어 한 번만 결산한다.
+ */
+function entryBarStartAfter(lane: SignalLane, recordAt: number, barMs: number): number | null {
+  if (!Number.isFinite(recordAt) || !(barMs > 0)) return null;
+  const calendar = CALENDAR_BY_LANE[lane];
+  if (!calendar) return (Math.floor(recordAt / barMs) + 1) * barMs;
+  const slots = expectedSlotStarts(calendar, recordAt + 1, recordAt + 14 * 86_400_000, barMs);
+  return slots.length ? slots[0] : null;
+}
+
 async function actionResolve(dir: string, apiBase: string, token: string | null): Promise<Record<string, unknown>> {
   const records = await readJsonl<ShadowRecord>(path.join(dir, 'candidates.jsonl'));
   const labels = await readJsonl<ShadowLabel>(path.join(dir, 'labels.jsonl'));
@@ -222,39 +252,108 @@ async function actionResolve(dir: string, apiBase: string, token: string | null)
   const candleCache = new Map<string, QualityCandle[]>();
   const newLabels: ShadowLabel[] = [];
   let pendingCount = 0;
+  let deferredHorizon = 0;
+  let deferredClosed = 0;
+  let deferredBudget = 0;
+  let skippedOld = 0;
+  let skippedDuplicate = 0;
+  let resolvedNow = 0;
+  const resolvedByLane: Record<string, number> = {};
   const failures: Array<{ symbol: string; reason: string }> = [];
 
+  // 전체 시간예산 — systemd/스크립트 타임아웃(420초) 전에 스스로 멈추고 진행분을 저장한다.
+  const budgetMs = Math.max(30_000, Number(readArg('budget-ms', '330000')) || 330_000);
+  const startedMs = Date.now();
+  const budgetExceeded = () => Date.now() - startedMs >= budgetMs;
+  const BAR_MS: Record<string, number> = {
+    '1m': 60_000, '3m': 180_000, '5m': 300_000, '15m': 900_000,
+    '1H': 3_600_000, '4H': 14_400_000, '1D': 86_400_000,
+  };
+  // 라벨은 25건마다 즉시 파일에 붙인다. 마지막에 한 번만 쓰면 프로세스가 타임아웃으로
+  // 강제 종료될 때 그 틱의 결산이 통째로 사라져 영원히 진전이 없었다(실측 36회 연속 124).
+  const flushLabels = async (force = false) => {
+    if (!newLabels.length) return;
+    if (!force && newLabels.length < 25) return;
+    await mkdir(dir, { recursive: true });
+    await appendFile(path.join(dir, 'labels.jsonl'), `${newLabels.map((row) => JSON.stringify(row)).join('\n')}\n`, 'utf8');
+    newLabels.splice(0, newLabels.length);
+  };
+
+  type EpisodeSlot = { record: ShadowRecord; api: 'KR' | 'US' | 'UPBIT' | 'BITGET'; tf: string; key: string };
+  const dueSlots: EpisodeSlot[] = [];
+  const episodeEntrySeen = new Set<string>();
   for (const record of pending) {
     const ageMs = nowMs - Date.parse(record.barAt);
-    if (ageMs > 7 * 86_400_000) continue; // 오래된 미결 후보는 제외(봉 조회 낭비 방지)
+    if (ageMs > 30 * 86_400_000) { skippedOld += 1; continue; }
     const api = LANE_API[record.lane];
     const tf = normalizeTimeframe(record.timeframe);
     const episode = episodeKey({ lane: record.lane, symbol: record.symbol, timeframe: tf, direction: record.direction });
     const recordAt = Date.parse(record.barAt);
     const lastEpisodeAt = episodeLast.get(episode);
-    if (lastEpisodeAt != null && Math.abs(recordAt - lastEpisodeAt) < episodeWindowMs(tf)) continue;
+    if (lastEpisodeAt != null && Math.abs(recordAt - lastEpisodeAt) < episodeWindowMs(tf)) { skippedDuplicate += 1; continue; }
     episodeLast.set(episode, recordAt);
-    const key = `${api}:${record.symbol}:${tf}`;
-    let candles = candleCache.get(key);
-    if (!candles) {
+    // 지평이 끝나기 전에는 결산이 PENDING(또는 조기 장벽 도달)에 그친다. 같은 봉을 매 틱
+    // 다시 받아오면(실측 미결 3,982건·고유 캔들키 2,333개) 420초를 넘겨 타임아웃만 반복되고
+    // 아무 라벨도 저장되지 않는다. 지평이 끝난 뒤 한 번만 평가하면 같은 결과가 나온다.
+    // 휴장일·야간에는 봉이 생기지 않으므로 달력 시간이 아니라 '완료된 봉 개수'로 판정한다.
+    const maxBars = shadowHorizonBars(tf);
+    const barMs = BAR_MS[tf] ?? 3_600_000;
+    const completedBars = completedBarsAfter(record.lane, recordAt, nowMs, barMs);
+    if (completedBars < maxBars) {
+      if (completedBars === 0) deferredClosed += 1; else deferredHorizon += 1;
+      continue;
+    }
+    // 장이 닫힌 동안(야간·주말·휴장일) 같은 진입 봉을 가리키는 중복 후보는 대표 1건만 결산한다.
+    const entryStart = entryBarStartAfter(record.lane, recordAt, barMs);
+    if (entryStart != null) {
+      const entryKey = `${episode}|${entryStart}`;
+      if (episodeEntrySeen.has(entryKey)) { skippedDuplicate += 1; continue; }
+      episodeEntrySeen.add(entryKey);
+    }
+    dueSlots.push({ record, api, tf, key: `${api}:${record.symbol}:${tf}` });
+  }
+
+  // 같은 종목·시간봉 캔들은 한 번만 조회한다. 주식 캔들 조회가 실측 2초까지 걸리고
+  // 공급자 게이트 대기도 있어 4개 동시 조회 + 전체 예산으로 제한한다(예산 초과분은 다음 틱).
+  const uniqueKeys: string[] = [];
+  const keySlot = new Map<string, EpisodeSlot>();
+  for (const slot of dueSlots) {
+    if (!keySlot.has(slot.key)) { keySlot.set(slot.key, slot); uniqueKeys.push(slot.key); }
+  }
+  let nextKeyIndex = 0;
+  const fetchWorker = async () => {
+    for (;;) {
+      if (budgetExceeded()) return;
+      const index = nextKeyIndex;
+      nextKeyIndex += 1;
+      if (index >= uniqueKeys.length) return;
+      const key = uniqueKeys[index];
+      const slot = keySlot.get(key);
+      if (!slot) continue;
       try {
-        const response = await fetch(candleUrl(apiBase, api, record.symbol, tf), {
+        const response = await fetch(candleUrl(apiBase, slot.api, slot.record.symbol, slot.tf), {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
           signal: AbortSignal.timeout(20_000),
         });
         if (!response.ok) {
-          failures.push({ symbol: record.symbol, reason: `HTTP_${response.status}` });
+          failures.push({ symbol: slot.record.symbol, reason: `HTTP_${response.status}` });
           candleCache.set(key, []);
           continue;
         }
-        candles = closedQualityCandles(normalizeCandles(await response.json()), tf, nowMs);
-        candleCache.set(key, candles);
+        candleCache.set(key, closedQualityCandles(normalizeCandles(await response.json()), slot.tf, nowMs));
       } catch (error) {
-        failures.push({ symbol: record.symbol, reason: error instanceof Error ? error.message.slice(0, 80) : 'FETCH_FAILED' });
+        failures.push({ symbol: slot.record.symbol, reason: error instanceof Error ? error.message.slice(0, 80) : 'FETCH_FAILED' });
         candleCache.set(key, []);
-        continue;
       }
     }
+  };
+  await Promise.all([fetchWorker(), fetchWorker(), fetchWorker(), fetchWorker()]);
+
+  for (const slot of dueSlots) {
+    const record = slot.record;
+    const tf = slot.tf;
+    const candles = candleCache.get(slot.key);
+    if (!candles) { deferredBudget += 1; continue; }
     if (!candles.length) continue;
     // 장벽은 변동성(ATR) 기반으로 잡는다. 비용 하한(목표=왕복비용×3, 손절=목표/2)만 쓰면
     // 15분봉처럼 변동성이 큰 시장에서 손절이 몇 봉 안에 먼저 맞아 라벨이 전멸한다.
@@ -310,16 +409,16 @@ async function actionResolve(dir: string, apiBase: string, token: string | null)
       resolvedAt: new Date(nowMs).toISOString(),
       note: '다음 봉 시가 진입 · 전 비용(수수료+세금+스프레드+슬리피지+펀딩+FX) 차감 · 관측용',
     });
+    resolvedNow += 1;
+    resolvedByLane[record.lane] = (resolvedByLane[record.lane] ?? 0) + 1;
+    await flushLabels();
   }
-  if (newLabels.length) {
-    await mkdir(dir, { recursive: true });
-    await appendFile(path.join(dir, 'labels.jsonl'), `${newLabels.map((row) => JSON.stringify(row)).join('\n')}\n`, 'utf8');
-  }
+  await flushLabels(true);
   const byLane: Record<string, { open: number; resolved: number }> = {};
   for (const lane of LANES) {
     byLane[lane] = {
       open: pending.filter((record) => record.lane === lane).length,
-      resolved: newLabels.filter((row) => row.lane === lane).length,
+      resolved: resolvedByLane[lane] ?? 0,
     };
   }
   return {
@@ -327,11 +426,20 @@ async function actionResolve(dir: string, apiBase: string, token: string | null)
     action: 'resolve',
     records: recordById.size,
     labelsExisting: labels.length,
-    resolvedNow: newLabels.length,
+    resolvedNow,
     pending: pendingCount,
+    dueEpisodes: dueSlots.length,
+    candleKeys: uniqueKeys.length,
+    fetchedKeys: candleCache.size,
+    deferredHorizon,
+    deferredClosed,
+    deferredBudget,
+    skippedOld,
+    skippedDuplicate,
+    elapsedMs: Date.now() - startedMs,
     byLane,
     failures: failures.slice(0, 10),
-    note: '그림자 결산입니다. 주문 없음.',
+    note: '그림자 결산입니다. 주문 없음. 지평 종료 후 1회 평가, 4동시 조회, 시간예산 내 분할 저장.',
   };
 }
 
