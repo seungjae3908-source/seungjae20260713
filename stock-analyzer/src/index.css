@@ -2557,25 +2557,26 @@ span.lab-event-title { color: #2a3446; text-decoration: none; }
 .office-feed-now {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: 2px;
-  padding: 8px 10px;
+  padding: 7px 12px;
   background: #fff8e6;
   border-bottom: 1px solid #e6c98a;
-  text-align: center;
+  text-align: left;
   font-family: 'Pretendard Variable', Pretendard, sans-serif;
 }
 .office-feed-now-label {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 800;
   letter-spacing: 0.02em;
   color: #8a5a00;
 }
 .office-feed-now-text {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
-  line-height: 1.55;
+  line-height: 1.5;
   color: #18202e;
+  text-align: left;
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
@@ -2601,34 +2602,38 @@ span.lab-event-title { color: #2a3446; text-decoration: none; }
 .office-feed-list { list-style: none; margin: 0; padding: 0; }
 .office-feed-item {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  padding: 7px 10px;
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 12px;
   border-top: 1px dashed #cfd9e6;
-  text-align: center;
+  text-align: left;
   font-family: 'Pretendard Variable', Pretendard, sans-serif;
-  font-size: 13px;
-  line-height: 1.6;
+  font-size: 12.5px;
+  line-height: 1.5;
   color: #18202e;
 }
 .office-feed-list .office-feed-item:first-child { border-top: 0; }
-.office-feed-text { min-width: 0; text-align: center; word-break: keep-all; overflow-wrap: anywhere; }
+.office-feed-text { flex: 1 1 auto; min-width: 0; text-align: left; word-break: keep-all; overflow-wrap: anywhere; }
 .office-feed-speaker { margin-right: 4px; color: #55637d; font-weight: 700; }
 .office-feed-time {
   flex-shrink: 0;
-  text-align: center;
+  text-align: right;
+  white-space: nowrap;
   font-family: 'IBM Plex Mono', 'Pretendard Variable', Pretendard, monospace;
-  font-size: 12px;
+  font-size: 11px;
   color: #55637d;
   font-variant-numeric: tabular-nums;
 }
 [data-testid="pixel-floor-page"] .office-feed-head,
 [data-testid="pixel-floor-page"] .office-feed-head *,
-[data-testid="pixel-floor-page"] .office-feed-empty,
+[data-testid="pixel-floor-page"] .office-feed-empty { text-align: center !important; }
+[data-testid="pixel-floor-page"] .office-feed-now,
+[data-testid="pixel-floor-page"] .office-feed-now *,
 [data-testid="pixel-floor-page"] .office-feed-item,
-[data-testid="pixel-floor-page"] .office-feed-item * { text-align: center !important; }
+[data-testid="pixel-floor-page"] .office-feed-item * { text-align: left !important; }
+[data-testid="pixel-floor-page"] .office-feed-item .office-feed-time { text-align: right !important; }
 .office-chart .office-feed { margin-top: 2px; border: 1px solid #b6c2d4; box-shadow: 0 2px 0 0 #cfd9e6; background: #f6f8fc; }
 [data-testid="pixel-floor-page"] .office-shell section > header {
   justify-content: center !important;
@@ -2767,9 +2772,29 @@ span.lab-event-title { color: #2a3446; text-decoration: none; }
   font-variant-numeric: tabular-nums;
 }
 @media (max-width: 1023px) {
-  .office-strip { padding: 7px 10px; gap: 6px; }
+  /* 모바일에서는 가로 스크롤로 잘려 보이지 않게 줄바꿈해 전체 내용을 보여준다. */
+  .office-strip {
+    flex-wrap: wrap;
+    white-space: normal;
+    overflow-x: visible;
+    row-gap: 3px;
+    padding: 7px 10px;
+    gap: 6px;
+    font-size: 12px;
+  }
   .office-strip-price { font-size: 15px; }
   .office-strip-action { font-size: 13px; }
+  .office-strip-headline {
+    flex-basis: 100%;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
+  .office-strip-meta { flex-basis: 100%; font-size: 11px; }
+  .office-feed-item { padding: 5px 10px; gap: 8px; font-size: 11.5px; line-height: 1.45; }
+  .office-feed-now { padding: 6px 10px; }
+  .office-feed-now-text { font-size: 12px; line-height: 1.45; }
+  .office-feed-time { font-size: 10px; }
 }
 
 /* 종합분석 행 서식 — 제목 칸(중앙) / 내용 칸 분리 */
