@@ -3,12 +3,17 @@
 import { readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { computeParamFeatures, PARAM_ATOMS } from './indicator-param-study.mjs';
+import { pathToFileURL } from 'node:url';
+import { computeParamFeatures, PARAM_ATOMS, setAtomCatalog } from './indicator-param-study.mjs';
+
+const argOf = (name) => { const a = process.argv.find((x) => x.startsWith(`--${name}=`)); return a ? a.slice(name.length + 3) : null; };
+const atomsPath = argOf('atoms');
+if (atomsPath) { const mod = await import(pathToFileURL(atomsPath).href); setAtomCatalog(mod.buildThresholdAtoms()); }
 
 const ROOT = '/root/seungjae20260713';
-const RESULT = path.join(ROOT, 'data/indicator-combo-study/param-result.json');
-const OUT_JSON = path.join(ROOT, 'data/indicator-combo-study/param-top-candidates.json');
-const MD_OUT = path.join(ROOT, 'docs/reports/indicator-param-validate-2026-12-26.md');
+const RESULT = argOf('result') ?? path.join(ROOT, 'data/indicator-combo-study/param-result.json');
+const OUT_JSON = argOf('out') ?? path.join(ROOT, 'data/indicator-combo-study/param-top-candidates.json');
+const MD_OUT = argOf('md') ?? path.join(ROOT, 'docs/reports/indicator-param-validate-2026-12-26.md');
 const CANDLE_DIR = '/opt/stock-app/data/ml/indicator-research/candles';
 const STOCKS_DIR = '/opt/stock-app/data/ml/indicator-research/candles-stocks';
 const COST_PATH = path.join(ROOT, 'market-prediction-lab/docs/research-loop/costs.json');
@@ -232,7 +237,8 @@ writeFileSync(OUT_JSON, JSON.stringify(payload, null, 1));
 
 /* ── 보고서 ───────────────────────────────────────────── */
 const L = [];
-L.push('# 지표 기간·설정 스윕 통과 조합 — 현실 청산 재검증 (2026-12-26)');
+L.push(atomsPath ? '# 시장별 임계값 스윕 통과 조합 — 현실 청산 재검증 (2026-12-26)' : '# 지표 기간·설정 스윕 통과 조합 — 현실 청산 재검증 (2026-12-26)');
+if (atomsPath) L.push(`- 원자 카탈로그: \`${path.basename(atomsPath)}\` (기간 고정·문턱값 스윕).`);
 L.push('');
 L.push(`- 대상: param-result.json의 게이트 통과 조합 ${out.length}개(레인별 상위 저장분).`);
 L.push(`- 비용표 sha256 \`${sha}\` 승인확인=true. 진입 i+1 시가, 청산 ${'손절 1.25ATR / TP1 1.5R 절반 / TP2 2.2R / 지평 종가'}.`);

@@ -14,6 +14,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync } from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const ROOT = '/root/seungjae20260713';
 const CANDLE_DIR = '/opt/stock-app/data/ml/indicator-research/candles';
@@ -719,8 +720,12 @@ export function buildParamAtoms() {
   }
   return atoms;
 }
-export const PARAM_ATOMS = buildParamAtoms();
-export const PARAM_ATOM_BY_ID = new Map(PARAM_ATOMS.map((a) => [a.id, a]));
+export let PARAM_ATOMS = buildParamAtoms();
+export let PARAM_ATOM_BY_ID = new Map(PARAM_ATOMS.map((a) => [a.id, a]));
+export function setAtomCatalog(list) {
+  PARAM_ATOMS = list;
+  PARAM_ATOM_BY_ID = new Map(list.map((a) => [a.id, a]));
+}
 
 /* ── 로더 / 비용 ──────────────────────────────────────── */
 function loadSeries(lane, tf) {
@@ -1015,6 +1020,13 @@ async function main() {
   const t0 = Date.now();
   const args = process.argv.slice(2);
   const opt = (name) => { const a = args.find((x) => x.startsWith(`--${name}=`)); return a ? a.slice(name.length + 3) : null; };
+  const atomsPath = opt('atoms');
+  if (atomsPath) {
+    const mod = await import(pathToFileURL(atomsPath).href);
+    const list = mod.buildThresholdAtoms ? mod.buildThresholdAtoms() : mod.buildAtoms();
+    setAtomCatalog(list);
+    console.log(`[param] atom catalog loaded: ${path.basename(atomsPath)} atoms=${list.length}`);
+  }
   const mergePaths = opt('merge');
   if (mergePaths) {
     const partsJson = mergePaths.split(',').map((f) => JSON.parse(readFileSync(f, 'utf8')));
@@ -1029,13 +1041,15 @@ async function main() {
       parallelRuns: partsJson.length,
       results,
     };
-    writeFileSync(OUT_JSON, JSON.stringify(out, null, 1));
-    writeMarkdown(out);
-    console.log(`[param] merged ${partsJson.length} partial runs -> ${OUT_JSON}`);
+    const mergeOut = opt('out') ?? OUT_JSON;
+    writeFileSync(mergeOut, JSON.stringify(out, null, 1));
+    writeMarkdown(out, opt('md') ?? OUT_MD);
+    console.log(`[param] merged ${partsJson.length} partial runs -> ${mergeOut}`);
     return;
   }
   const only = opt('only');
   const outPath = opt('out') ?? OUT_JSON;
+  const mdPath = opt('md') ?? OUT_MD;
   const costs = loadCosts();
   mkdirSync(path.dirname(outPath), { recursive: true });
   const results = [];
@@ -1074,6 +1088,7 @@ async function main() {
       data: '/opt/stock-app/data/ml/indicator-research',
       horizons: HORIZON, trainFraction: TRAIN_FRAC, trainSelectionOnly: true,
       costTable: { path: COST_PATH, sha256: costs.sha256, modelVersion: costs.modelVersion, approved: true, costBps: costs.costBps },
+      atomCatalog: atomsPath ? path.basename(atomsPath) : 'period/setting sweep (default)',
       sweep: {
         volRsi: [5, 9, 14, 21, 30], rsi: [5, 9, 14, 21, 30], macd: ['8/17/9', '12/26/9', '19/39/9', '5/35/5'],
         stoch: ['5/3/3', '14/3/3', '21/5/5'], mfi: [7, 14, 21, 30], cmf: [10, 20, 50],
@@ -1094,13 +1109,15 @@ async function main() {
     results,
   };
   writeFileSync(outPath, JSON.stringify(out, null, 1));
-  if (!only) writeMarkdown(out);
+  if (!only) writeMarkdown(out, mdPath);
   console.log(`[param] done in ${out.elapsedSec}s -> ${outPath}`);
 }
 
-function writeMarkdown(out) {
+function writeMarkdown(out, mdPath = OUT_MD) {
   const L = [];
-  L.push('# 지표 기간·설정 스윕 및 설정 조합 탐색 (2026-12-26)');
+  const isThresh = /threshold/i.test(out.method.atomCatalog ?? '');
+  L.push(isThresh ? '# 시장별 임계값(문턱값) 스윕 및 조합 탐색 (2026-12-26)' : '# 지표 기간·설정 스윕 및 설정 조합 탐색 (2026-12-26)');
+  if (isThresh) L.push(`- 원자 카탈로그: \`${out.method.atomCatalog}\`(기간은 고정, 문턱값 다중 스윕). 레인·방향별로 시도 수·Bonferroni를 따로 계산한다.`);
   L.push('');
   L.push('## 방법');
   L.push('- 표준 고정값 1회전(이전 연구)과 달리, 지표 **기간·설정을 여러 값으로 바꿔** 단일 조건 민감도와 2~3중 조합을 다시 검증했다.');
@@ -1171,7 +1188,7 @@ function writeMarkdown(out) {
   L.push('- 설정 수를 늘린 만큼 다중검정(Bonferroni)이 강해져 신규 통과는 보수적이다. "관찰"은 채택 금지.');
   L.push('- 자동 채택 없음(executionAuthority=NONE).');
   L.push('');
-  writeFileSync(OUT_MD, L.join('\n'));
+  writeFileSync(mdPath, L.join('\n'));
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) {
