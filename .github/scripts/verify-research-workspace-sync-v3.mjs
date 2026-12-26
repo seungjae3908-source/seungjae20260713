@@ -585,6 +585,8 @@ const ciBaselineRepairReviewed=[
  'stock-analyzer/src/components/unified-trade-journal-panel.tsx',
  'stock-analyzer/src/components/user-broker-telegram-panel.tsx',
  'stock-analyzer/src/lib/research-center-product.test.ts',
+ 'stock-analyzer/src/lib/asset-navigation.test.ts',
+ 'api-server/src/services/futures-market-data.service.ts',
  'stock-analyzer/src/lib/scanner-response-guard.test.ts',
  'stock-analyzer/src/pages/ai-chat.tsx',
  'stock-analyzer/src/pages/portfolio-v2.tsx',
@@ -853,6 +855,25 @@ function isFrozenManifestGateCompatibility(p){
   return [
    'export const SCANNER_REPAIR_SOURCE_BLOBS = Object.freeze({',
    'SCANNER_SCOPE_BLOB_DRIFT', 'SCANNER_AUTHORITY_PATH_CHANGED', 'SCANNER_SCOPE_UNREQUESTED_BLOB',
+  ].every((token)=>head.includes(token));
+ }
+ if(p==='.github/workflows/paper-forward-schedule-validation.yml'){
+  const head=git('show','HEAD:'+p);
+  return [
+   'Verify bounded allowlist is PR-trigger covered', 'Require bounded Paper and four-market backtester diff',
+   'MARKET_SCOPE_UI_BLOB_DRIFT', 'unexpected path: $path', 'Unexpected Paper-facing UI change: $path',
+   'scanner-readonly-repair-scope.mjs --verify "$base"', 'test "${#auto_safety[@]}" -eq 52',
+   'test "${#auto_supplement[@]}" -eq 19', 'test "${#auto_signal[@]}" -eq 52',
+   'AUTO_LIVE_SUPPLEMENT_MUST_BE_EXACTLY_19', 'AUTO_SIGNAL_PIPELINE_SCOPE_MUST_BE_EXACTLY_52',
+  ].every((token)=>head.includes(token));
+ }
+ if(p==='api-server/scripts/verify-production-automatic-trading-gate.mjs'){
+  const head=git('show','HEAD:'+p);
+  return [
+   'AUTO_GATE_ROLE_LEVERAGE_SAVE_GUARD_MISSING', 'AUTO_GATE_ISOLATION_PROVIDER_SAFETY_MISSING',
+   'AUTO_GATE_SIGNAL_V3_WORKER_ADMISSION_MISSING', 'AUTO_GATE_CRYPTO_SCANNER_DEADLINE_BINDING_MISSING',
+   'AUTO_ROUTE_MEMBER_POLICY_GUARD_MISSING', 'AUTO_ROUTE_MEMBER_STOP_ENTRY_CANCEL_MISSING',
+   'AUTO_GATE_REQUIRED_CI_6_OF_6_HELPER_MISSING', 'requireText',
   ].every((token)=>head.includes(token));
  }
  return false;

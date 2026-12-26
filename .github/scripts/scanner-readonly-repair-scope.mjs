@@ -180,7 +180,39 @@ export const SCANNER_REPAIR_CI_PATHS = Object.freeze([
   '.github/workflows/paper-forward-schedule-validation.yml',
   '.github/workflows/research-workspace-integration-v1.yml',
 ]);
-export const SCANNER_REPAIR_PATHS = Object.freeze([...SCANNER_REPAIR_PINNED_PATHS, ...SCANNER_REPAIR_CI_PATHS]);
+
+// Owner-reviewed CI baseline repair (2026-12-27): 3화면 축소 이후 깨진 레거시 CI 게이트를
+// 호환성 있게 바로잡은 리뷰 경로. scanner blob 동결(PINNED)과는 별개이며, 실행/배포 권한을
+// 부여하지 않는다. bounded 검증 워크플로가 이 경로들의 변경을 리뷰된 범위로만 허용한다.
+export const SCANNER_REPAIR_CI_BASELINE_PATHS = Object.freeze([
+  'stock-analyzer/src/App.tsx',
+  'stock-analyzer/src/components/research-copilot-panel.tsx',
+  'stock-analyzer/src/lib/asset-navigation.test.ts',
+  '.github/tests/staging-navigation-release-contract.test.mjs',
+  '.github/workflows/frontend-unit-tests.yml',
+  'api-server/scripts/run-ts-test.mjs',
+  'research-production/src/research-one-pass-source-pins-v1.mjs',
+  'stock-analyzer/e2e/support/warmup-e2e-app.ts',
+  'stock-analyzer/package.json',
+  'stock-analyzer/scripts/register-ts-resolve.mjs',
+  'stock-analyzer/scripts/ts-resolve-hooks.mjs',
+  'stock-analyzer/src/components/brokerage-account-connections.tsx',
+  'stock-analyzer/src/components/crypto-trading-workspace.tsx',
+  'stock-analyzer/src/components/paper-journal-sync-analytics-panel.tsx',
+  'stock-analyzer/src/components/paper-trading-panel.tsx',
+  'stock-analyzer/src/components/trading-ai-review-panel.tsx',
+  'stock-analyzer/src/components/unified-asset-search.tsx',
+  'stock-analyzer/src/components/unified-trade-journal-panel.tsx',
+  'stock-analyzer/src/components/user-broker-telegram-panel.tsx',
+  'stock-analyzer/src/e2e-legacy-routes.tsx',
+  'stock-analyzer/src/lib/research-center-product.test.ts',
+  'stock-analyzer/src/lib/scanner-response-guard.test.ts',
+  'stock-analyzer/src/pages/ai-chat.tsx',
+  'stock-analyzer/src/pages/portfolio.tsx',
+  'stock-analyzer/src/pages/portfolio-v2.tsx',
+  'stock-analyzer/src/pages/ui-builder-layout-control.tsx',
+]);
+export const SCANNER_REPAIR_PATHS = Object.freeze([...SCANNER_REPAIR_PINNED_PATHS, ...SCANNER_REPAIR_CI_PATHS, ...SCANNER_REPAIR_CI_BASELINE_PATHS]);
 export const SCANNER_PROTECTED_AUTHORITY_PATHS = Object.freeze([
   '.github/workflows/production-automatic-trading-gate.yml',
   'api-server/scripts/verify-production-automatic-trading-gate.mjs',

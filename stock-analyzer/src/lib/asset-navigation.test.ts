@@ -78,7 +78,11 @@ test('legacy crypto route resolves only explicit Upbit spot or Bitget USDT futur
 test('legacy stock and crypto 상세 라우트는 3화면 정리와 함께 제거되었다', () => {
   const app = readFileSync(path.join(repositoryRoot, 'stock-analyzer/src/App.tsx'), 'utf8');
   // 2026-12-13 대표 결정: 화면은 /office · /trading · /lab 세 개만 남긴다.
-  assert.doesNotMatch(app, /<Route path="\/stock\/:ticker"/);
+  // 레거시 /stock/:ticker 진입은 화면이 아니라 canonical /stock-info 로의 replace 리다이렉트로만
+  // 유지한다(2026-12-27 CI 계약: staging-detail-canonical-route-contract).
+  assert.match(app, /<Route path="\/stock\/:ticker" component={LegacyStockDetailRedirect} \/>/);
+  assert.match(app, /function LegacyStockDetailRedirect\(\)/);
+  assert.match(app, /if \(target\) navigate\(target, \{ replace: true \}\);/);
   assert.doesNotMatch(app, /<Route path="\/crypto\/:symbol"/);
   assert.doesNotMatch(app, /<Route path="\/stock-info"/);
   assert.match(app, /<Redirect to="\/office" replace \/>/);

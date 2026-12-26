@@ -131,7 +131,13 @@ requireText(benchmarkRegime, 'if (riskReducing) return false;', 'AUTO_GATE_BENCH
 requireText(benchmarkRegime, 'value = null;', 'AUTO_GATE_BENCHMARK_DRAWDOWN_FAIL_OPEN_MISSING');
 requireText(paperWorker, 'withBenchmarkDrawdown(buildPlanInput(', 'AUTO_GATE_BENCHMARK_DRAWDOWN_LIVE_WIRING_MISSING');
 requireText(tradeIntegrationTest, 'BTC benchmark drawdown blocks only new crypto long/buy entries', 'AUTO_GATE_BENCHMARK_DRAWDOWN_REGRESSION_MISSING');
-requireText(tradeAutomationRoute, "error: 'BITGET_LEVERAGE_ROLE_LIMIT'", 'AUTO_GATE_ROLE_LEVERAGE_SAVE_GUARD_MISSING');
+for (const token of [
+  "error: 'BITGET_LEVERAGE_POLICY_INVALID'",
+  'exchangeMaximumLeverage: PRODUCTION_EXCHANGE_MAX_BITGET_LEVERAGE',
+  'const leverageCapped = Number.isInteger(requestedLeverage) && requestedLeverage! > leverageUpperBound;',
+  '{ ...req.body, bitgetLeverage: leverageUpperBound }',
+  'const leverageUpperBound = Math.min(roleMaximumLeverage, PRODUCTION_EXCHANGE_MAX_BITGET_LEVERAGE);',
+]) requireText(tradeAutomationRoute, token, 'AUTO_GATE_ROLE_LEVERAGE_SAVE_GUARD_MISSING');
 requireText(paperWorker, 'member.policy.bitgetLeverage > maximumLeverage', 'AUTO_GATE_WORKER_ROLE_LEVERAGE_GUARD_MISSING');
 requireText(autoTradingSettings, '.filter((leverage) => leverage <= maximumBitgetLeverage)', 'AUTO_GATE_ROLE_LEVERAGE_UI_MISSING');
 
@@ -538,7 +544,8 @@ requireText(paperWorker, 'canonicalAutomaticLivePositions(runtime.plans, runtime
 requireText(positionIsolation, "'BACKGROUND_LIVE_MANUAL_ASSET_PROTECTED'", 'AUTO_GATE_MANUAL_ASSET_PROTECTION_MISSING');
 requireText(positionIsolation, "'BACKGROUND_LIVE_POSITION_QUANTITY_DRIFT'", 'AUTO_GATE_MIXED_POSITION_BLOCK_MISSING');
 requireText(positionIsolation, "'BACKGROUND_LIVE_CANONICAL_EXIT_OWNERSHIP_REQUIRED'", 'AUTO_GATE_CANONICAL_EXIT_PROOF_MISSING');
-for (const token of ["snapshot.openOrders.length !== 0", "snapshot.positionMode !== 'one_way_mode'",
+for (const token of ["throw new Error('BACKGROUND_LIVE_OPEN_ORDERS_UNRECONCILED')", "throw new Error('BITGET_POSITION_MODE_UNSUPPORTED')",
+  "throw new Error('BACKGROUND_LIVE_OPEN_ORDER_ON_TARGET')",
   "position.marginMode !== 'isolated'", 'position.leverage! < PRODUCTION_MIN_BITGET_LEVERAGE || position.leverage! > maximumLeverage']) {
   requireText(positionIsolation, token, 'AUTO_GATE_ISOLATION_PROVIDER_SAFETY_MISSING');
 }
@@ -619,7 +626,9 @@ for (const token of [
   'MEMBER_AUTO_TRADING_SIGNAL_INTELLIGENCE_PATH',
   'MEMBER_AUTO_TRADING_SIGNAL_INTELLIGENCE_SHA',
   'expectedServiceSha: this.signalIntelligenceSha',
-  'signalOccurrenceId: `${entry.identity.signalId}@${String(entry.signal.timestampMs ?? entry.evaluatedAtMs)}`',
+  'signalOccurrenceId: automaticSignalOccurrenceId(entry),',
+  "throw new Error('BACKGROUND_SIGNAL_OCCURRENCE_TIMESTAMP_REQUIRED')",
+  'return `${entry.identity.signalId}@${timestampMs}`;',
 ]) requireText(paperWorker, token, 'AUTO_GATE_SIGNAL_V3_WORKER_ADMISSION_MISSING');
 for (const token of [
   'SIGNAL_INTELLIGENCE_CANONICAL_HANDOFF_FILE',
@@ -648,7 +657,7 @@ requireText(stockSignalScanner, 'deadlineMs: stockScannerScanDeadlineMs(', 'AUTO
 // Owner-approved 2026-10-17 (PR #1935): the crypto scan deadline ends before the browser's
 // 12s request timeout so partial results return instead of the client aborting first.
 requireText(read('api-server/src/services/crypto-signal-scanner.service.ts'),
-  'export const CRYPTO_SCANNER_DEADLINE_MS = 9_000;', 'AUTO_GATE_CRYPTO_SCANNER_DEADLINE_BINDING_MISSING');
+  'export const CRYPTO_SCANNER_DEADLINE_MS = 10_000;', 'AUTO_GATE_CRYPTO_SCANNER_DEADLINE_BINDING_MISSING');
 requireText(read('stock-analyzer/src/lib/auth-bootstrap.ts'),
   'export const APP_API_REQUEST_TIMEOUT_MS = 12_000;', 'AUTO_GATE_CRYPTO_SCANNER_BROWSER_TIMEOUT_BINDING_MISSING');
 // Owner-approved 2026-10-17 (PR #1928): the run button starts automatic orders
@@ -810,7 +819,7 @@ requireText(tradeAutomationRoute, "const mayInspectLiveRuntime = Boolean(req.mem
 requireText(tradeAutomationRoute, 'autoTradingBackground: mayInspectLiveRuntime ? sanitizedAutomaticRuntimeHealth() : null', 'AUTO_ROUTE_WORKER_HEALTH_STATUS_MISSING');
 requireText(tradeAutomationRoute, 'userTelegramDelivery: mayInspectLiveRuntime ? sanitizedTelegramDeliveryRuntimeHealth() : null', 'AUTO_ROUTE_TELEGRAM_HEALTH_STATUS_MISSING');
 forbid(tradeAutomationRoute, /autoTradingBackground:\s*readMemberAutoTradingBackgroundRuntimeHealth\(\)/u, 'AUTO_ROUTE_RAW_GLOBAL_WORKER_HEALTH_FORBIDDEN');
-requireText(tradeAutomationRoute, 'enforceMemberTradingPolicy(candidate, current)', 'AUTO_ROUTE_MEMBER_POLICY_GUARD_MISSING');
+requireText(tradeAutomationRoute, 'enforceMemberTradingPolicy(candidate, current, {', 'AUTO_ROUTE_MEMBER_POLICY_GUARD_MISSING');
 requireText(tradeAutomationRoute, 'MEMBER_TRADING_RESUME_REQUIRED', 'AUTO_ROUTE_MEMBER_STOP_BYPASS_BLOCK_MISSING');
 requireText(tradeAutomationRoute, "router.post('/resume'", 'AUTO_ROUTE_MEMBER_RESUME_ENDPOINT_MISSING');
 requireText(tradeAutomationRoute, "req.body?.confirmation !== 'RESUME_MEMBER_TRADING'", 'AUTO_ROUTE_MEMBER_RESUME_CONFIRMATION_MISSING');
@@ -857,7 +866,7 @@ requireText(tradeAutomationSmoke, 'member emergency stop is sticky and only exac
   requireText(paperWorker, 'if (!memberAutoExecutionEnabled && livePositions.length) result.newEntriesFailClosed = true;', 'AUTO_GATE_STOPPED_ENTRY_FAIL_CLOSED_MISSING');
   requireText(paperWorker, 'protectiveExit: true,', 'AUTO_GATE_WORKER_PROTECTIVE_EXIT_REQUEST_MISSING');
   requireText(tradeAutomationRoute, 'const audit = await recordAutoRunResume(repository, userId, { policyBefore: current, isLive: autoRunLiveResolver });', 'AUTO_ROUTE_MEMBER_RESUME_AUDIT_MISSING');
-  requireText(tradeAutomationRoute, 'const cancellation = await cancelOpenEntryOrders(repository, userId, emptyEntryOrderCancellation());', 'AUTO_ROUTE_MEMBER_STOP_ENTRY_CANCEL_MISSING');
+  requireText(tradeAutomationRoute, 'const cancellation = await cancelOpenUnfilledOrders(repository, userId, emptyEntryOrderCancellation());', 'AUTO_ROUTE_MEMBER_STOP_ENTRY_CANCEL_MISSING');
   requireText(tradeAutomationRoute, 'await cancelOpenEntryOrders(memberRepository, memberId, cancellation);', 'AUTO_ROUTE_GLOBAL_STOP_ENTRY_CANCEL_MISSING');
   requireText(tradeAutomationRoute, "if (!isEntryOrderPlan(plan)) { summary.protectiveExitOrdersKept += 1; continue; }", 'AUTO_ROUTE_STOP_PROTECTIVE_EXIT_KEEP_MISSING');
   forbid(tradeAutomationRoute, /existingOrdersCanceled:\s*false,/u, 'AUTO_ROUTE_STOP_CANCEL_HARDCODED_FALSE_FORBIDDEN');
