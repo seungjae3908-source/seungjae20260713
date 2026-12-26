@@ -84,7 +84,7 @@
 
 | 테스트 | 결과 |
 |---|---|
-| `crypto-ultimate.test.ts` (필수 31항목) | **31 / 31 PASS** |
+| `crypto-ultimate.test.ts` (필수 31항목 + flow 승격 회귀 1) | **32 / 32 PASS** |
 | `bottom-hunter.test.ts` (S1.0 회귀) | **23 / 23 PASS** |
 | `bottom-hunter-ultimate.test.ts` (ULTIMATE 2.0 회귀) | **21 / 21 PASS** |
 | `route-inventory.test.ts` | **4 / 4 PASS** |
@@ -103,13 +103,14 @@
 4. flow 신선도 검사 누락(`TAKER_FLOW_*_LAGGING`) → `crypto-scan.ts` 에 신선도 검사 추가.
 5. 모의 주문 이력 삭제 → pending 보존(상태 조회 가능). 계좌 없는 시장의 `last_processed_bar` 선행 → 가드.
 6. 화면 마운트 후 E2E: 브라우저 init script `Buffer` 미존재 → `btoa` 로 수정. 테이블 셀 strict-mode 중복 매치 → 셀 단정 정밀화.
+7. 실데이터 반복 수집에서 발견: 첫 폴링에 PARTIAL 로 기록된 5분 버킷이 다음 폴링에서 FULL 로 승격되지 않음(PARTIAL 누적값이 cursor 에 보존되지 않음) → `FlowCursor.open` 에 미완료 버킷 누적을 보존하고, 버킷 종료 경과 + 연속성 보장 시 이전 누적 + 신규 체결을 합산해 FULL 확정(누락 구간 버킷은 FULL 불가로 누적 폐기, 값 추정 없음). 회귀 테스트 추가 → 32/32 PASS
 
 ### blockdata 미검증/미확인 목록과 처리 계획 (우회·추정 금지)
 
 | 항목 | 현재 상태 | 처리 |
 |---|---|---|
 | Upbit `trades/ticks` 과거 구간 | `to` 미지원(실측 400) → 과거 체결 이력 REST 수집 불가 | 추정으로 채우지 않음. 연속 폴링 누적으로만 FULL 봉 생성(상주 스케줄러 필요). 백그라운드 반복 수집으로 FULL 누적 확인 중 |
-| 15m FULL flow 12봉 | 첫 관측 PARTIAL, 5분 연속 폴링 필요(12봉 = 약 3시간) | 운영 스케줄러 상주 시 누적. 미충족 종목은 `DATA_INCOMPLETE`(TAKER_FLOW_*_INSUFFICIENT)로 정직하게 차단 |
+| 15m FULL flow 12봉 | PARTIAL→FULL 승격 결함 수정 후 5분 연속 폴링으로 FULL 봉 누적 검증 중(실측 /tmp/cu-op2). 12봉(약 3시간)은 상주 운영 후 확보 | 운영 스케줄러 상주 시 누적. 미충족 종목은 `DATA_INCOMPLETE`(TAKER_FLOW_*_INSUFFICIENT)로 정직하게 차단 |
 | Bitget 청산 데이터 | 공개 REST 미제공 | `UNKNOWN` 고정(0 대체 금지). 유료/인증 API 없이는 해결 불가 |
 | 펀딩 히스토리 정산 | 현재 펀딩비만 조회(`current-fund-rate`), 과거 정산 이력 미수집 | 강제청산·펀딩 시뮬은 8h 경계 × 현재 펀딩비 기준으로만 계산. 과거 이력은 미검증(실거래 수익성 주장 금지) |
 | FUTURES 실데이터 파생 수집 | 코드·단위 테스트만 확인, 실드라이런 미실행 | 운영 전 FUTURES 드라이런으로 OI·펀딩 파싱 실측 필요 |
@@ -131,8 +132,8 @@
 | P7 텔레그램·일일보고·스케줄러 | 완료 | 테스트 4건 + 스케줄러 2건 | 프로덕션 ENV 활성·방 확인 후 실발송 |
 | P8 운영 화면 | 완료 | E2E PASS, 9탭 마운트 | 배포 후 실화면 확인 |
 | P9 통합 테스트·오류 수정 | 완료(범위 내) | 84 테스트 PASS, tsc 0, E2E 2종 PASS | 전체 레포 오류 감사는 기존 베이스라인 별도 과제 |
-| P10 승인 배포 | 승인됨·진행 필요 | — | PR #2083 커밋·머지 → production-deploy → pm2 등록 |
-| P11 반복 모의매매 운영 | 미완료 | /tmp 백그라운드 반복 수집 중 | 배포·상주 스케줄러 가동 후 flow 12봉 누적·신호·모의진입/청산 확인 |
+| P10 승인 배포 | **차단(우회 안 함)** | PR #2083 머지 완료(main `b122c9166`), production-deploy 실행 `51990860145` 실패 | post-merge provenance 가 pre-merge required CI 성공을 요구하나, 기존 베이스라인 실패(contract-and-preservation `git diff` 실패, stock-analyzer test:unit ERR_MODULE_NOT_FOUND, browser shards, Telegram-only, Research Center Predeploy)로 `[PREMERGE_REQUIRED_CI_INVALID] required_status_missing`. 베이스라인 원인 수정 전에는 배포·pm2 등록 불가(우회·거짓 증적 금지) |
+| P11 반복 모의매매 운영 | 미완료 | /tmp/cu-op2 에서 5분 틱 실데이터 반복 수집(유동성 평가·flow PARTIAL→FULL 승격 검증) | 배포 차단 해소·상주 스케줄러 가동 후 flow 12봉 누적·신호·모의진입/청산 확인 |
 
 ## 8. 최종 표 (13영역)
 
@@ -149,5 +150,5 @@
 | 성과 분석 | 구현 완료 | 지표 13종·MDD·비합산·표본 부족·구간 미등록 테스트 | TRAIN/VAL/OOS 미등록, 수익성 미검증 |
 | 텔레그램 | 구현 완료(드라이런 검증) | 메시지 11항목·dedupe·방 분리·일일 보고서 테스트 | 실발송은 배포·ENV 활성 후 |
 | 운영 UI | 구현 완료 | /hunter 마운트, E2E PASS(9탭·모의 배지·쓰기 요청 0) | 배포 후 실브라우저 확인 |
-| CI 및 테스트 | 통과(범위 내) | 31+23+21+4+5 PASS, api tsc 0, E2E 2종 PASS | 전체 레포 기존 실패 베이스라인(고정 SHA·Telegram-only 메뉴 등)은 별도 |
+| CI 및 테스트 | 통과(범위 내) | 32+23+21+4+5 PASS, api tsc 0, E2E 2종 PASS | 전체 레포 기존 실패 베이스라인(고정 blob git diff·stock-analyzer test:unit ERR_MODULE_NOT_FOUND·Telegram-only 메뉴·browser shards)이 PR/배포 게이트를 차단 → 별도 조사·수정 필요 |
 | 안전성 | 유지 | executionAuthority=NONE 전 모듈, 공개 GET만, 실발송/실사이클 confirm·ENV 이중 게이트, 주문 경로 없음 | 실거래 플래그는 건드리지 않음 |
