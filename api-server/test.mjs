@@ -471,6 +471,8 @@ groups.unit = [
   path.join(root, 'src/services/futures-web-grid-engine.test.ts'),
   path.join(root, 'src/services/futures-web-grid-runtime.test.ts'),
   path.join(root, 'src/services/futures-web-grid-ai.service.test.ts'),
+  // Bottom Hunter S1.0 조건검색기: 3값 논리·PIT 확정봉·상태 전이·모집단 기록·API 가드
+  path.join(root, 'src/services/bottom-hunter/bottom-hunter.test.ts'),
 ];
 const allowedModes = ['all', 'unit', 'phase2', 'risk', 'phase4', 'phase5', 'phase6', 'phase7', 'phase8', 'phase9', 'phase12', 'search', 'smoke', 'telegram', 'ungroupedSafe', 'candlesContract'];
 if (!allowedModes.includes(mode)) throw new Error(`Unknown test mode: ${mode}`);

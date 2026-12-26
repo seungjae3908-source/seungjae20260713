@@ -21,10 +21,13 @@ import { PIXEL, PIXEL_MONO, PIXEL_SANS, clockText, wonText, type FloorLine } fro
 import { APP_ROUTES } from '@/lib/app-navigation';
 import { openSettingsModal } from '@/lib/settings-modal';
 
-type Tab = 'office' | 'lab' | 'trading' | 'scanner' | 'settings';
+type Tab = 'office' | 'lab' | 'trading' | 'scanner' | 'hunter' | 'settings';
 
 /** 신호검색기 — 4시장 스캐너 + 13인 연구위원회 합의 표시. 사용자가 탭을 열 때만 내려받는다. */
 const SignalScannerPage = lazy(() => import('@/pages/signal-scanner'));
+
+/** 바닥헌터 — 상승 초기 후보 조건검색기(관찰 전용, 주문 없음). */
+const BottomHunterPage = lazy(() => import('@/pages/bottom-hunter'));
 
 type ResearchStatus =
   | { kind: 'ok'; question: string; runAt: string | null; status: string }
@@ -160,12 +163,13 @@ export default function FloorPage({ forceTab }: { forceTab?: Tab } = {}) {
   const memberName = auth.displayName?.trim() || '회원';
   // 연구소가 첫 화면이다. 트레이딩은 /trading 으로 들어간다.
   // 첫 화면은 연구실(가장 왼쪽 탭)이다. /office · /trading 으로 오면 그 탭을 연다.
-  const tab: Tab = forceTab ?? (location.startsWith('/trading') ? 'trading' : location.startsWith('/office') ? 'office' : location.startsWith('/scanner') ? 'scanner' : 'lab');
+  const tab: Tab = forceTab ?? (location.startsWith('/trading') ? 'trading' : location.startsWith('/office') ? 'office' : location.startsWith('/scanner') ? 'scanner' : location.startsWith('/hunter') ? 'hunter' : 'lab');
   // 환경설정 탭은 페이지 이동 없이 설정 팝업(자동매매·계좌연동·텔레그램)을 연다.
   const changeTab = useCallback((next: Tab) => {
     if (next === 'settings') { openSettingsModal('menu'); return; }
     if (next === 'lab') { navigate('/lab'); return; }
     if (next === 'scanner') { navigate('/scanner'); return; }
+    if (next === 'hunter') { navigate('/hunter'); return; }
     navigate(next === 'office' ? '/office' : '/trading');
   }, [navigate]);
   // 차트를 보는 탭(트레이딩·분석실)에서만 백그라운드로 차트를 미리 받는다.
@@ -289,6 +293,7 @@ export default function FloorPage({ forceTab }: { forceTab?: Tab } = {}) {
               { id: 'lab', label: '연구실' },
               { id: 'office', label: '분석실' },
               { id: 'scanner', label: '신호검색기' },
+              { id: 'hunter', label: '바닥헌터' },
               { id: 'trading', label: '트레이딩' },
               ...(auth.session ? [{ id: 'settings' as const, label: '환경설정' }] : []),
             ]}
@@ -316,6 +321,10 @@ export default function FloorPage({ forceTab }: { forceTab?: Tab } = {}) {
               </Suspense>
             </AnalysisSelectionProvider>
           </AssetModeProvider>
+        ) : tab === 'hunter' ? (
+          <Suspense fallback={<div style={{ padding: 16, fontFamily: PIXEL_MONO, fontSize: 12, color: PIXEL.textMuted }}>바닥헌터 불러오는 중…</div>}>
+            <BottomHunterPage embedded />
+          </Suspense>
         ) : (
           <TradingConsole
             onOpenAutoTrading={() => navigate(APP_ROUTES.autoTrading)}
