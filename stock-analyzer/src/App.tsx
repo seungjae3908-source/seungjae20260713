@@ -16,6 +16,7 @@ import { PageFallback } from '@/components/data-state';
 import { AppErrorBoundary, RouteErrorBoundary } from '@/components/app-error-boundary';
 import { AutoBackupSync } from '@/lib/backup-sync';
 import FloorPage from '@/pages/floor';
+import { E2E_LEGACY_ROUTES, E2E_PHASE_ROUTES } from '@/e2e-legacy-routes';
 
 /*
  * 2026-12-13 대표 결정: 화면은 사무실(/office) · 트레이딩(/trading) · 연구실(/lab) 세 개만 남긴다.
@@ -93,6 +94,8 @@ function ApprovedRouter() {
         <Route path="/lab" component={FloorAccess} />
         <Route path="/scanner" component={FloorAccess} />
         <Route path="/hunter" component={FloorAccess} />
+        {/* E2E 서버에서만 켜지는 회귀 하네스 경로. 프로덕션에서는 빈 배열이다. */}
+        {E2E_LEGACY_ROUTES}
         {/* 지운 화면으로 들어오는 예전 링크는 사무실로 보낸다(404 를 만들지 않는다). */}
         <Route>
           <Redirect to="/office" replace />
@@ -106,6 +109,7 @@ function RootRouter() {
   return (
     <Suspense fallback={<PageFallback />}>
       <Switch>
+        {E2E_PHASE_ROUTES}
         <Route path="/login" component={AccountPage} />
         <Route component={AuthenticatedApp} />
       </Switch>
