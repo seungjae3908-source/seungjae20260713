@@ -227,7 +227,7 @@ if (!mergeArg) {
   const mySymbols = symbols.filter((_, k) => k % sn === si);
   const tradeMap = new Map();
   for (const r of RULES) for (const ex of EXITS) tradeMap.set(`${sideName}|${r.id}|${ex.id}`, []);
-  let done = 0; let used = 0; let oosStart = Infinity; let oosEnd = -Infinity;
+  let done = 0; let used = 0; let oosStart = Infinity; let oosEnd = -Infinity; let laneFirst = Infinity; let laneLast = -Infinity;
   const t0 = Date.now();
   for (const sym of mySymbols) {
     const rows = loadRows(lane, sym, tf);
@@ -237,6 +237,8 @@ if (!mergeArg) {
     const atrArr = rows.map((_, i) => (finite(f.atrPct14[i]) ? f.atrPct14[i] * rows[i].close : NaN));
     for (let i = 0; i < n; i += 1) if (rows[i].time >= splitT) { if (rows[i].time < oosStart) oosStart = rows[i].time; break; }
     if (rows[n - 1].time > oosEnd) oosEnd = rows[n - 1].time;
+    if (rows[0].time < laneFirst) laneFirst = rows[0].time;
+    if (rows[n - 1].time > laneLast) laneLast = rows[n - 1].time;
     used += 1;
     for (const r of RULES) {
       const sigs = [];
@@ -274,7 +276,7 @@ if (!mergeArg) {
   // 부품 파일은 JSONL(헤더 1줄 + 조합별 1줄)로 기록해 병합 시 메모리를 조합 크기로 제한
   const keys = []; for (const r of RULES) for (const ex of EXITS) keys.push(`${sideName}|${r.id}|${ex.id}`);
   const fd = openSync(partOut, 'w');
-  writeSync(fd, JSON.stringify({ schemaVersion: 'strategy-family-tournament-part-v2', lane, tf, side: sideName, shard: `${si}/${sn}`, costBps, splitT, oosStartMs: finite(oosStart) ? oosStart : null, oosEndMs: finite(oosEnd) ? oosEnd : null, quantiles: qq, symbolsUsed: used, keys, costKey, costProxy }) + '\n');
+  writeSync(fd, JSON.stringify({ schemaVersion: 'strategy-family-tournament-part-v2', lane, tf, side: sideName, shard: `${si}/${sn}`, costBps, splitT, oosStartMs: finite(oosStart) ? oosStart : null, oosEndMs: finite(oosEnd) ? oosEnd : null, laneFirstMs: finite(laneFirst) ? laneFirst : null, laneLastMs: finite(laneLast) ? laneLast : null, quantiles: qq, symbolsUsed: used, keys, costKey, costProxy }) + '\n');
   let nonEmpty = 0;
   for (const k of keys) { const v = tradeMap.get(k) || []; if (v.length) nonEmpty += 1; writeSync(fd, k + '\t' + JSON.stringify(v) + '\n'); }
   closeSync(fd);
@@ -301,9 +303,12 @@ const hdrs = gens.map((g) => JSON.parse(g.next().value));
 const keysOrder = hdrs[0].keys;
 const partMeta = [];
 let oosStart = Infinity; let oosEnd = -Infinity; let symbolsUsed = 0;
+let laneFirstMs = Infinity; let laneLastMs = -Infinity;
 for (const h of hdrs) {
   partMeta.push(h);
   symbolsUsed += h.symbolsUsed || 0;
+  if (finite(h.laneFirstMs)) laneFirstMs = Math.min(laneFirstMs, h.laneFirstMs);
+  if (finite(h.laneLastMs)) laneLastMs = Math.max(laneLastMs, h.laneLastMs);
   if (finite(h.oosStartMs)) oosStart = Math.min(oosStart, h.oosStartMs);
   if (finite(h.oosEndMs)) oosEnd = Math.max(oosEnd, h.oosEndMs);
 }
@@ -312,6 +317,10 @@ const oosYears = (oosEnd - oosStart) / (365.25 * 86400e3);
 const ruleById = new Map(RULES.map((r) => [r.id, r])); const exitById = new Map(EXITS.map((e) => [e.id, e]));
 
 const STEP = 6;
+const WF_K = Number(argOf('walkforward', '0')) || 0; // >0이면 워크포워드 모드
+const WF_OUT = argOf('wfOut') || null;
+const foldEdges = WF_K > 0 ? (() => { const span = laneLastMs - laneFirstMs; const e = []; for (let i = 0; i <= WF_K; i += 1) e.push(laneFirstMs + (span * i) / WF_K); return e; })() : null;
+const foldOf = (t) => { let lo = 0; let hi = WF_K - 1; while (lo < hi) { const mid = (lo + hi) >> 1; if (t >= foldEdges[mid + 1]) lo = mid + 1; else hi = mid; } return lo; };
 function computeMetrics(key, flat) {
   const [sName, ruleId, exitId] = key.split('|');
   const n = flat.length / STEP;
@@ -328,11 +337,28 @@ function computeMetrics(key, flat) {
   const seg = [[0, 0], [0, 0], [0, 0], [0, 0]];
   const port = { n: 0, sum: 0, sum2: 0, wins: 0 };
   const open = []; let sumW = 0; let eq = 1; let peak = 1; let mdd = 0;
+  const foldAcc = WF_K > 0 ? Array.from({ length: WF_K }, () => ({ n: 0, sum: 0, sum2: 0, wins: 0, portN: 0, portSum: 0, portEq: 1, portPeak: 1, portMdd: 0 })) : null;
+  let inOos = false;
   for (const k of order) {
     const t = flat[k * STEP]; const xT = flat[k * STEP + 1]; const w = flat[k * STEP + 2]; const net = flat[k * STEP + 3]; const mask = flat[k * STEP + 4]; const mfeO = flat[k * STEP + 5];
     const imp = w * net;
     const sg = segOf(t); seg[sg][0] += 1; seg[sg][1] += imp;
-    if (t < splitT) { raw.trN += 1; raw.trSum += imp; continue; }
+    if (t >= splitT && !inOos) { inOos = true; open.length = 0; sumW = 0; } // OOS 시작 시 train 잔여 포지션 청산 리셋(기존 OOS 통계 보존)
+    if (t < splitT) {
+      raw.trN += 1; raw.trSum += imp;
+      // WF: train 구간도 fold별 용량 제약 모델로 누적(재선택 근거)
+      if (WF_K > 0) {
+        for (let a = open.length - 1; a >= 0; a -= 1) if (open[a].xT <= t) { sumW -= open[a].w; open.splice(a, 1); }
+        if (sumW + w <= 1.0000001) {
+          sumW += w; open.push({ xT, w });
+          const fa = foldAcc[foldOf(t)];
+          fa.n += 1; fa.sum += imp; fa.sum2 += imp * imp; if (imp > 0) fa.wins += 1;
+          fa.portN += 1; fa.portSum += imp; fa.portEq *= 1 + imp / 100; if (fa.portEq > fa.portPeak) fa.portPeak = fa.portEq;
+          const fdd = (fa.portPeak - fa.portEq) / fa.portPeak; if (fdd > fa.portMdd) fa.portMdd = fdd;
+        }
+      }
+      continue;
+    }
     raw.n += 1; raw.sum += imp; raw.sum2 += imp * imp; raw.sum3 += imp * imp * imp; raw.sum4 += imp * imp * imp * imp; if (imp > 0) raw.wins += 1; raw.netSum += net; raw.mfeSum += mfeO;
     const impS = w * (net - 0.5 * costBps / 100); // 비용 +50% 스트레스
     stress.n += 1; stress.sum += impS; stress.sum2 += impS * impS;
@@ -344,6 +370,12 @@ function computeMetrics(key, flat) {
     sumW += w; open.push({ xT, w });
     port.n += 1; port.sum += imp; port.sum2 += imp * imp; if (imp > 0) port.wins += 1;
     eq *= 1 + imp / 100; if (eq > peak) peak = eq; const dd = (peak - eq) / peak; if (dd > mdd) mdd = dd;
+    if (WF_K > 0) {
+      const fi = foldOf(t); const fa = foldAcc[fi];
+      fa.n += 1; fa.sum += imp; fa.sum2 += imp * imp; if (imp > 0) fa.wins += 1;
+      fa.portN += 1; fa.portSum += imp; fa.portEq *= 1 + imp / 100; if (fa.portEq > fa.portPeak) fa.portPeak = fa.portEq;
+      const fdd = (fa.portPeak - fa.portEq) / fa.portPeak; if (fdd > fa.portMdd) fa.portMdd = fdd;
+    }
   }
   const mean = raw.n ? raw.sum / raw.n : NaN; const sd = raw.n > 1 ? Math.sqrt(Math.max(0, (raw.sum2 - raw.n * mean * mean) / (raw.n - 1))) : NaN;
   const tStat = raw.n > 1 && sd > 0 ? mean / (sd / Math.sqrt(raw.n)) : NaN;
@@ -369,6 +401,7 @@ function computeMetrics(key, flat) {
     sharpePortAnnual: (() => { const py = port.n / oosYears; const pSd = port.n > 1 ? Math.sqrt(Math.max(0, (port.sum2 - port.n * pMean * pMean) / (port.n - 1))) : NaN; return (finite(pSd) && pSd > 0 && finite(pMean)) ? r2(pMean * Math.sqrt(Math.max(py, 1e-9)) / pSd) : null; })(),
     skew: finite(skew) ? r2(skew) : null, excessKurt: finite(kurt) ? r2(kurt) : null, sharpeTrade: finite(tStat) && raw.n > 0 ? r2(tStat / Math.sqrt(raw.n)) : null,
     yearly: yearlyRows,
+    ...(WF_K > 0 ? { folds: foldAcc.map((f) => ({ n: f.n, avg: f.n ? r2(f.sum / f.n) : null, sd: f.n > 1 ? r2(Math.sqrt(Math.max(0, (f.sum2 - f.n * (f.sum / f.n) ** 2) / (f.n - 1)))) : null, wins: f.wins, portN: f.portN, portEq: r2(f.portEq), portMdd: r2(f.portMdd * 100) })) } : {}),
   };
 }
 
@@ -384,6 +417,54 @@ for (const key of keysOrder) {
 }
 rows.sort((a, b) => (b.rawAvgImpactPct ?? -1e9) - (a.rawAvgImpactPct ?? -1e9) || (b.tStat ?? -1e9) - (a.tStat ?? -1e9));
 const passed = rows.filter((x) => x.nOosRaw >= 100 && x.rawAvgImpactPct > 0 && x.tStat >= 2 && x.segPositive >= 3 && x.trainRawAvgPct > 0 && x.nOos >= 30);
+if (WF_K > 0) {
+  // 워크포워드: fold k 평가는 fold <k 데이터만으로 고른 규칙(직전 누적 t 최대)으로 수행
+  const elig = rows.filter((x) => Array.isArray(x.folds));
+  const foldInfo = [];
+  for (let k = 1; k < WF_K; k += 1) {
+    let best = null; let bestT = -Infinity;
+    for (const c of elig) {
+      let n = 0, s = 0, s2 = 0;
+      for (let j = 0; j < k; j += 1) { const f = c.folds[j]; n += f.n; s += (f.avg ?? 0) * f.n; s2 += ((f.sd ?? 0) ** 2 + (f.avg ?? 0) ** 2) * f.n; }
+      if (n < 60) continue;
+      const m = s / n; const varr = Math.max(0, (s2 - n * m * m) / (n - 1)); const sd = Math.sqrt(varr);
+      const t = sd > 0 ? m / (sd / Math.sqrt(n)) : NaN;
+      if (finite(t) && t > bestT) { bestT = t; best = c; }
+    }
+    if (!best) { foldInfo.push({ fold: k, fromMs: foldEdges[k], toMs: foldEdges[k + 1], selected: null }); continue; }
+    const f = best.folds[k];
+    // fold k에서 풀 평균(참고) 및 전체 최고(오라클)
+    const poolAvg = elig.map((c) => c.folds[k].avg).filter(finite);
+    foldInfo.push({
+      fold: k, fromMs: foldEdges[k], toMs: foldEdges[k + 1], selected: { family: best.family, ruleId: best.ruleId, ruleText: best.ruleText, exitId: best.exitId, key: best.key, priorT: r2(bestT) },
+      n: f.n, avgImpactPct: f.avg, wrPct: f.n ? r2((100 * f.wins) / f.n) : null, portN: f.portN, portEq: f.portEq, portMdd: f.portMdd,
+      poolAvgImpactPct: poolAvg.length ? r2(poolAvg.reduce((a, b) => a + b, 0) / poolAvg.length) : null,
+    });
+  }
+  const evals = foldInfo.filter((x) => x.selected && x.n > 0);
+  let tn = 0, ts = 0, ts2 = 0; let eqC = 1; let peakC = 1; let mddC = 0; let trades = 0; let wfSpanMs = 0;
+  for (const e of evals) {
+    const f = elig.find((c) => c.key === e.selected.key).folds[e.fold];
+    tn += f.n; ts += (f.avg ?? 0) * f.n; ts2 += ((f.sd ?? 0) ** 2 + (f.avg ?? 0) ** 2) * f.n; trades += f.portN;
+    wfSpanMs += foldEdges[e.fold + 1] - foldEdges[e.fold];
+    eqC *= f.portEq; if (eqC > peakC) peakC = eqC; const dd = (peakC - eqC) / peakC; if (dd > mddC) mddC = dd;
+    if (finite(f.portMdd) && f.portMdd / 100 > mddC) mddC = f.portMdd / 100; // fold 내부 고점 대비 낙폭 포함
+  }
+  const wfSpanYears = wfSpanMs / (365.25 * 86400e3);
+  const mean = tn ? ts / tn : NaN; const sd = tn > 1 ? Math.sqrt(Math.max(0, (ts2 - tn * mean * mean) / (tn - 1))) : NaN;
+  const wf = {
+    schemaVersion: 'strategy-walkforward-v1', lane, tf, side: sideName, walkforwardFolds: WF_K, spanYears: r2((laneLastMs - laneFirstMs) / (365.25 * 86400e3)),
+    foldEdges: foldEdges.map((v) => new Date(v).toISOString().slice(0, 10)),
+    summary: { evaluatedFolds: evals.length, tradesRaw: tn, tradesPort: trades, meanImpactPct: r2(mean), tStat: sd > 0 ? r2(mean / (sd / Math.sqrt(tn))) : null, wrPct: tn ? r2((100 * evals.reduce((a, e) => { const f = elig.find((c) => c.key === e.selected.key).folds[e.fold]; return a + f.wins; }, 0)) / tn) : null, spanYears: r2(wfSpanYears), tradesPerYearPort: r2(trades / Math.max(wfSpanYears, 1e-9)), annualSimplePct: r2(trades ? eqC > 0 ? ((eqC - 1) * 100) / Math.max(wfSpanYears, 1e-9) : null : null), annualCompoundPct: r2(trades ? (Math.pow(Math.max(eqC, 1e-9), 1 / Math.max(wfSpanYears, 1e-9)) - 1) * 100 : null), mddPct: r2(mddC * 100), foldsPositive: evals.filter((e) => (e.avgImpactPct ?? 0) > 0).length, foldsEvaluated: evals.length },
+    folds: foldInfo.map((e) => { const f = e.selected ? elig.find((c) => c.key === e.selected.key).folds[e.fold] : null; return { ...e, wrPct: f && f.n ? r2((100 * f.wins) / f.n) : null }; }),
+    executionAuthority: 'NONE',
+  };
+  const wfPath = WF_OUT || path.join(OUTDIR, `walkforward-${lane}-${tf}-${sideName}.json`);
+  writeFileSync(wfPath, JSON.stringify(wf));
+  console.log(`[wf] ${lane}:${tf}:${sideName} folds=${WF_K} evalFolds=${evals.length} trades=${tn} mean=${r2(mean)}% t=${wf.summary.tStat} portTrades=${trades} annComp=${wf.summary.annualCompoundPct}% mdd=${wf.summary.mddPct}% foldPos=${wf.summary.foldsPositive}/${wf.summary.foldsEvaluated} -> ${wfPath}`);
+  for (const e of foldInfo) console.log(`   fold ${e.fold + 1}/${WF_K} sel=${e.selected ? `${e.selected.ruleId}×${e.selected.exitId} (priorT=${e.selected.priorT})` : 'NONE'} n=${e.n ?? 0} avg=${e.avgImpactPct ?? '-'}% foldEq=${e.portEq ?? '-'} poolAvg=${e.poolAvgImpactPct ?? '-'}%`);
+  process.exit(0);
+}
 const out = {
   schemaVersion: 'strategy-family-tournament-v1', lane, tf, side: sideName, costBps, costKey, costProxy, splitT, oosStartMs: oosStart, oosEndMs: oosEnd, oosYears: r2(oosYears),
   universe: { symbols: symbolsUsed, candlesAvailable: symbols.length }, quantiles: qq, labelTop, riskModel: { riskPerTradePct: 1.5, stopAtr: 1.5, maxWeight: 1, entry: '신호봉 다음봉 시가', noReentryUntilExit: true, costBpsRoundTrip: costBps },

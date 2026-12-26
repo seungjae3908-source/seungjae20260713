@@ -85,3 +85,49 @@
 5. **보고서 D**: Bottom Hunter `WATCH→FORMING→CONFIRMED→INVALIDATED` 설계는 위 결과를 반영해 작성 가능.
 
 > 모든 수치는 재현 가능한 스크립트 산출이며, 비용 후 성과가 확인되지 않은 특징은 성공으로 표기하지 않았다.
+
+---
+
+# 2차 실행 (승인분 이어서): 보고서 B · 다중검정 보정 · 국면 분해 · 백필 · 보고서 D
+
+## ① 보고서 B — 특징 조합 (사전 전수 열거)
+
+- 스크립트: `ops/signal-research/pre-rally-combos.mjs` (지표·마스크 로직은 pre-rally-events.mjs 재사용)
+- 생성기: `ops/signal-research/pre-rally-report-b.mjs` → `docs/reports/market-wide-pre-rally-report-B-2026-12-26.md`
+- 조합 공간: 원자 16개 → 2개 조합 120 + 3개 조합 560 = **680개/시장·정의** (사후 선택 아님, 전수)
+
+| 시장 | 정의 | CONSISTENT | FDR q<0.05 | 최고 단일 lift(OOS) | 최고 조합 lift(OOS) |
+|---|---|---:|---:|---:|---:|
+| KR | 5일 +10% | 337 | 337 | 1.41 | 1.86 |
+| US | 5일 +10% | 264 | 264 | 1.84 | 3.28 |
+| SPOT | 24h +10% | 184 | 164 | 2.97 | 5.32 |
+| FUTURES | 24h +10% | 257 | 254 | 2.93 | 5.28 |
+
+- **4개 시장 공통 조합(FDR q<0.05 + CONSISTENT): `vol_ge_3.0x + rs_strong_10 + ma_stack`**
+- US 대표: `vol_ge_3.0x + box_tight_20 + rs_strong_10` (TRAIN 3.72 / VAL 3.40 / OOS 3.28, t 11.1, 비용후 +1.63%)
+  → 단독으로는 lift<1이던 `box_tight_20`(횡보 압축)이 거래량·상대강도와 결합할 때만 강해진다.
+- KR 대표: `vol_expand_5of60 + near_high_52w + breakout_20` (OOS lift 1.85, 비용후 +0.33%)
+- FUTURES 대표: `vol_ge_3.0x + breakout_20 + rs_strong_10` (OOS lift 4.51, t 6.1, 비용후 +0.70%)
+- SPOT: lift는 크지만(5.32) 대부분 OOS 비용후 음수 → 우선순위 최하.
+- 주의: 조합 간 원자 공유로 CONSISTENT 개수는 독립 발견 수가 아니다. 포트폴리오 시뮬레이션(용량·MDD)은 아직 하지 않았다.
+- 다중검정: 시장×정의 가족(원자 16~20 + 조합 680)에 대해 Bonferroni + BH-FDR q 계산, 결과는 보고서 B §5.
+
+## ② 국면 분해
+
+- 날짜별 시장 중위수 20봉 수익률 > +2% UP / < -2% DOWN / 그 외 FLAT 로 나눠 조합별 국면 성적을 보고서 B §2에 표로 기록.
+- 시장 전체 기본 급등확률은 국면별로 다르고(UP에서 높음), 조합 lift는 국면별로 변동 → 실전 채택 전 국면 안정성 확인 필요.
+
+## ③ KR 수급 이력 백필
+
+- 신규 수집기: `ops/flows/collect-kiwoom-flows-backfill.mjs` (기간 분할 120일 창, API_5 유량 제한 시 백오프 재시도, 기존 행 불변·없는 날짜만 추가, 상태 `ops/flows/backfill-state.json`)
+- 시험: 005930·000660 2종목 2년 → 486행(2024-12-26 ~ 2026-12-24) 정상. 10년 백필 실행 중(22:14 시작, 4분에 600콜·22종목 완료, 약 150콜/분 → 전체 861종목 10년에 약 3시간 예상).
+- 백필 완료 후 KR 이벤트 연구에 수급 원자(C 항목: 기관/외국인 순매수 z·연속성) 추가 예정.
+
+## ④ 보고서 D — Bottom Hunter 개선 설계
+
+- 생성기: `ops/signal-research/pre-rally-report-d.mjs` → `docs/reports/market-wide-pre-rally-report-D-2026-12-26.md`
+- WATCH → FORMING → CONFIRMED → INVALIDATED 4단계를 **관찰·기록 전용**으로 정의(주문 트리거 아님).
+- 시장별 실측 후보량(OOS): KR CONFIRMED 연 1,513건(하루 6.0건), US 연 775건(3.1건), SPOT 연 398건(1.6건), FUTURES 연 2,113건(8.4건)
+- 실시간 후보 발생량은 **미측정**으로 표기(관찰 전용 배포 후 기록 필요).
+- 우선순위: FUTURES → KR → US → SPOT.
+- 남은 승격 조건: 포트폴리오 시뮬레이션(용량·MDD), 비용 스트레스(+50%), WF 5fold, 국면 일관성.

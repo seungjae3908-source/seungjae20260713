@@ -30,7 +30,7 @@ const COST_PATH = path.join(ROOT, 'market-prediction-lab/docs/research-loop/cost
 const APPROVAL_PATH = path.join(ROOT, 'market-prediction-lab/docs/research-loop/cost-table-approvals.jsonl');
 const OUT_DIR = path.join(ROOT, 'data/pre-rally-study');
 
-const MARKETS = {
+export const MARKETS = {
   KR: { dir: path.join(CANDLE_ROOT, 'KR'), suffix: '_1D.json', costKey: 'kr-stock-1d', costProxy: false,
     defs: [{ name: '5d_10', h: 5, thr: 0.10 }, { name: '20d_20', h: 20, thr: 0.20 }] },
   US: { dir: path.join(CANDLE_ROOT, 'US'), suffix: '_1D.json', costKey: 'us-stock-1d', costProxy: false,
@@ -42,7 +42,7 @@ const MARKETS = {
 };
 
 /* ── 특징 원자(사전 고정 임계치, 데이터 피팅 없음) ───────────── */
-const ATOMS = [
+export const ATOMS = [
   { id: 0, name: 'vol_ge_1.5x', rule: '당일 거래량 >= 직전 20봉 평균 × 1.5' },
   { id: 1, name: 'vol_ge_2.0x', rule: '당일 거래량 >= 직전 20봉 평균 × 2.0' },
   { id: 2, name: 'vol_ge_3.0x', rule: '당일 거래량 >= 직전 20봉 평균 × 3.0' },
@@ -68,7 +68,7 @@ const FUNDING_ATOMS = [
   { id: 18, name: 'funding_neg', rule: '펀딩비 < 0' },
   { id: 19, name: 'funding_24h_above_30d', rule: '최근 24시간(6개) 평균 펀딩비 > 직전 30일(180개) 평균' },
 ];
-const ATOMS_ALL = [...ATOMS, { ...FUNDING_ATOMS[0], appliesTo: ['FUTURES'] }, { ...FUNDING_ATOMS[1], appliesTo: ['FUTURES'] },
+export const ATOMS_ALL = [...ATOMS, { ...FUNDING_ATOMS[0], appliesTo: ['FUTURES'] }, { ...FUNDING_ATOMS[1], appliesTo: ['FUTURES'] },
   { ...FUNDING_ATOMS[2], appliesTo: ['FUTURES'] }, { ...FUNDING_ATOMS[3], appliesTo: ['FUTURES'] }];
 const NA = ATOMS_ALL.length;
 const FUNDING_DIR = '/opt/stock-app/data/ml/bybit-deriv/funding-long';
@@ -76,9 +76,9 @@ const FUNDING_DIR = '/opt/stock-app/data/ml/bybit-deriv/funding-long';
 const bitIndex = (lb) => 31 - Math.clz32(lb);
 
 /* ── 유틸 ─────────────────────────────────────────────────── */
-const finite = (x) => typeof x === 'number' && Number.isFinite(x);
+export const finite = (x) => typeof x === 'number' && Number.isFinite(x);
 
-function rollingMax(a, w) {
+export function rollingMax(a, w) {
   const n = a.length, out = new Float64Array(n), dq = new Int32Array(n);
   let head = 0, tail = 0;
   for (let i = 0; i < n; i++) {
@@ -89,7 +89,7 @@ function rollingMax(a, w) {
   }
   return out;
 }
-function rollingMin(a, w) {
+export function rollingMin(a, w) {
   const n = a.length, out = new Float64Array(n), dq = new Int32Array(n);
   let head = 0, tail = 0;
   for (let i = 0; i < n; i++) {
@@ -101,14 +101,14 @@ function rollingMin(a, w) {
   return out;
 }
 const pushSample = (arr, val) => { if (arr.length < 3000) arr.push(val); };
-const medianOf = (arr) => {
+export const medianOf = (arr) => {
   if (!arr || arr.length === 0) return null;
   const s = [...arr].sort((x, y) => x - y);
   const m = s.length >> 1;
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
 
-function loadCosts() {
+export function loadCosts() {
   const raw = readFileSync(COST_PATH);
   const sha256 = createHash('sha256').update(raw).digest('hex');
   const approvals = readFileSync(APPROVAL_PATH, 'utf8').split('\n').filter((l) => l.trim())
@@ -119,7 +119,7 @@ function loadCosts() {
 }
 
 /* ── 지표 계산(모두 i봉 이하 정보만 사용) ─────────────────── */
-function buildIndicators(rows) {
+export function buildIndicators(rows) {
   const n = rows.length;
   const o = new Float64Array(n), h = new Float64Array(n), l = new Float64Array(n);
   const c = new Float64Array(n), v = new Float64Array(n), t = new Float64Array(n);
@@ -152,8 +152,57 @@ function buildIndicators(rows) {
   return { n, o, h, l, c, v, t, s5v, s60v, pv20, ma5, ma20, ma60, atr, r1, r5, r20, rmx20, rmx252c, rmn20, rmn10 };
 }
 
+
+/** i봉까지의 정보만으로 특징 원자 비트마스크를 만든다(룩어헤드 없음). */
+export function computeMask(ind, med, fund) {
+  const n = ind.n;
+  const mask = new Uint32Array(n);
+  let fp = -1;
+  for (let i = 61; i < n; i++) {
+    const medV = med ? (med.get(Math.floor(ind.t[i] / 86400000)) ?? 0) : 0;
+    let m = 0;
+    const vI = ind.v[i], pv = ind.pv20[i];
+    if (pv > 0 && vI >= 1.5 * pv) m |= 1 << 0;
+    if (pv > 0 && vI >= 2.0 * pv) m |= 1 << 1;
+    if (pv > 0 && vI >= 3.0 * pv) m |= 1 << 2;
+    if (finite(ind.s60v[i]) && ind.s60v[i] > 0 && ind.s5v[i] >= 1.5 * ind.s60v[i]) m |= 1 << 3;
+    if (finite(ind.r20[i]) && Math.abs(ind.r20[i]) <= 0.05 && ind.s60v[i] > 0 && ind.s5v[i] >= 1.3 * ind.s60v[i]) m |= 1 << 4;
+    if (ind.atr[i] > 0 && (ind.rmx20[i] - ind.rmn20[i]) <= 5 * ind.atr[i]) m |= 1 << 5;
+    if (i >= 61 && ind.atr[i] > 0 && finite(ind.atr[i - 20]) && ind.atr[i] <= 0.8 * ind.atr[i - 20]) m |= 1 << 6;
+    if (i >= 251 && ind.rmx252c[i] > 0 && ind.c[i] >= 0.95 * ind.rmx252c[i]) m |= 1 << 7;
+    if (ind.rmx20[i] > 0 && ind.c[i] >= 0.98 * ind.rmx20[i]) m |= 1 << 8;
+    if (i >= 21 && ind.c[i] > ind.rmx20[i - 1]) m |= 1 << 9;
+    if (i >= 61 && ind.rmn10[i] > ind.rmn10[i - 10]) m |= 1 << 10;
+    if (finite(ind.r20[i]) && ind.r20[i] - medV > 0) m |= 1 << 11;
+    if (finite(ind.r20[i]) && ind.r20[i] - medV >= 0.10) m |= 1 << 12;
+    if (i >= 251 && ind.rmx252c[i] > 0) { const dd = ind.c[i] / ind.rmx252c[i]; if (dd >= 0.5 && dd <= 0.85) m |= 1 << 13; }
+    if (finite(ind.ma60[i]) && ind.ma5[i] > ind.ma20[i] && ind.ma20[i] > ind.ma60[i]) m |= 1 << 14;
+    if (pv > 0 && vI >= 1.5 * pv && finite(ind.r1[i]) && ind.r1[i] <= 0.02) m |= 1 << 15;
+    if (fund) {
+      while (fp + 1 < fund.n && fund.ts[fp + 1] <= ind.t[i]) fp++;
+      if (fp >= 180) {
+        const w = 180;
+        const mean = (fund.ps[fp + 1] - fund.ps[fp + 1 - w]) / w;
+        const v2 = (fund.ps2[fp + 1] - fund.ps2[fp + 1 - w]) / w - mean * mean;
+        const sd = v2 > 0 ? Math.sqrt(v2) : 0;
+        const r = fund.rt[fp];
+        if (sd > 0) {
+          const z = (r - mean) / sd;
+          if (z <= -1.5) m |= 1 << 16;
+          if (z >= 1.5) m |= 1 << 17;
+        }
+        if (r < 0) m |= 1 << 18;
+        const m6 = (fund.ps[fp + 1] - fund.ps[fp - 5]) / 6;
+        if (m6 > mean) m |= 1 << 19;
+      }
+    }
+    mask[i] = m;
+  }
+  return mask;
+}
+
 /* ── pass1: 날짜 목록·분할 경계·시장 중위수 20봉 수익률(샘플) ── */
-function pass1(mkt) {
+export function pass1(mkt) {
   const files = readdirSync(mkt.dir).filter((f) => f.endsWith(mkt.suffix));
   const dateSet = new Set();
   const sampleMap = new Map(); // dk -> {n, vals: Float64Array(64)}
@@ -250,7 +299,6 @@ function runMarket(name) {
     if (fund) fundedSymbols++;
     let fp = -1;
     // 마스크 + 날짜 인덱스 + 세그먼트
-    const mask = new Uint32Array(n);
     const dIdx = new Int32Array(n).fill(-1);
     const segArr = new Uint8Array(n);
     for (let i = 0; i < n; i++) {
@@ -259,47 +307,7 @@ function runMarket(name) {
       if (di === undefined) continue;
       dIdx[i] = di; segArr[i] = meta.segOf[di];
     }
-    for (let i = 61; i < n; i++) {
-      if (dIdx[i] < 0) continue;
-      const med = meta.med.get(Math.floor(ind.t[i] / 86400000)) ?? 0;
-      let m = 0;
-      const vI = ind.v[i], pv = ind.pv20[i];
-      if (pv > 0 && vI >= 1.5 * pv) m |= 1 << 0;
-      if (pv > 0 && vI >= 2.0 * pv) m |= 1 << 1;
-      if (pv > 0 && vI >= 3.0 * pv) m |= 1 << 2;
-      if (finite(ind.s60v[i]) && ind.s60v[i] > 0 && ind.s5v[i] >= 1.5 * ind.s60v[i]) m |= 1 << 3;
-      if (finite(ind.r20[i]) && Math.abs(ind.r20[i]) <= 0.05 && ind.s60v[i] > 0 && ind.s5v[i] >= 1.3 * ind.s60v[i]) m |= 1 << 4;
-      if (ind.atr[i] > 0 && (ind.rmx20[i] - ind.rmn20[i]) <= 5 * ind.atr[i]) m |= 1 << 5;
-      if (i >= 61 && ind.atr[i] > 0 && finite(ind.atr[i - 20]) && ind.atr[i] <= 0.8 * ind.atr[i - 20]) m |= 1 << 6;
-      if (i >= 251 && ind.rmx252c[i] > 0 && ind.c[i] >= 0.95 * ind.rmx252c[i]) m |= 1 << 7;
-      if (ind.rmx20[i] > 0 && ind.c[i] >= 0.98 * ind.rmx20[i]) m |= 1 << 8;
-      if (i >= 21 && ind.c[i] > ind.rmx20[i - 1]) m |= 1 << 9;
-      if (i >= 61 && ind.rmn10[i] > ind.rmn10[i - 10]) m |= 1 << 10;
-      if (finite(ind.r20[i]) && ind.r20[i] - med > 0) m |= 1 << 11;
-      if (finite(ind.r20[i]) && ind.r20[i] - med >= 0.10) m |= 1 << 12;
-      if (i >= 251 && ind.rmx252c[i] > 0) { const dd = ind.c[i] / ind.rmx252c[i]; if (dd >= 0.5 && dd <= 0.85) m |= 1 << 13; }
-      if (finite(ind.ma60[i]) && ind.ma5[i] > ind.ma20[i] && ind.ma20[i] > ind.ma60[i]) m |= 1 << 14;
-      if (pv > 0 && vI >= 1.5 * pv && finite(ind.r1[i]) && ind.r1[i] <= 0.02) m |= 1 << 15;
-      if (fund) {
-        while (fp + 1 < fund.n && fund.ts[fp + 1] <= ind.t[i]) fp++;
-        if (fp >= 180) {
-          const w = 180;
-          const mean = (fund.ps[fp + 1] - fund.ps[fp + 1 - w]) / w;
-          const v2 = (fund.ps2[fp + 1] - fund.ps2[fp + 1 - w]) / w - mean * mean;
-          const sd = v2 > 0 ? Math.sqrt(v2) : 0;
-          const r = fund.rt[fp];
-          if (sd > 0) {
-            const z = (r - mean) / sd;
-            if (z <= -1.5) m |= 1 << 16;
-            if (z >= 1.5) m |= 1 << 17;
-          }
-          if (r < 0) m |= 1 << 18;
-          const m6 = (fund.ps[fp + 1] - fund.ps[fp - 5]) / 6;
-          if (m6 > mean) m |= 1 << 19;
-        }
-      }
-      mask[i] = m;
-    }
+    const mask = computeMask(ind, meta.med, fund);
 
     for (const def of mkt.defs) {
       const acc = accs[def.name];
@@ -446,6 +454,8 @@ function runMarket(name) {
   console.log(`[${name}] saved ${outPath} (${processed} symbols)`);
 }
 
+const isMain = process.argv[1] && process.argv[1].endsWith('pre-rally-events.mjs');
+if (isMain) {
 const arg = process.argv.find((a) => a.startsWith('--market='));
 const targets = arg ? [arg.split('=')[1]] : Object.keys(MARKETS);
 for (const m of targets) {
@@ -453,4 +463,5 @@ for (const m of targets) {
   const t0 = Date.now();
   runMarket(m);
   console.log(`[${m}] elapsed ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+}
 }
