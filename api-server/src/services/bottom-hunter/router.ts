@@ -49,6 +49,7 @@ import {
 } from './telegram-market';
 import { buildDailyReportText, dateKeyFor, dayRangeFor, dueReportDate, marketTimezone, sendDailyReport } from './daily-report';
 import { laneSessionInfo, readSchedulerState } from './scheduler';
+import { cryptoRouter } from './crypto/crypto-router';
 
 function isLane(value: unknown): value is LaneId {
   return typeof value === 'string' && (LANE_IDS as string[]).includes(value);
@@ -71,6 +72,7 @@ function parseLimit(raw: unknown, fallback: number, max: number): number {
 }
 
 export const bottomHunterRouter = Router();
+bottomHunterRouter.use('/crypto', cryptoRouter);
 
 const noStore = (_req: any, res: any, next: any) => {
   res.setHeader('Cache-Control', 'no-store, max-age=0');

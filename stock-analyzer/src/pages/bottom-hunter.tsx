@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { authorizedFetch } from '@/lib/auth-fetch';
 import { PIXEL, PIXEL_MONO, PIXEL_SANS } from '@/lib/pixel-floor';
+import BottomHunterCryptoPanel from '@/components/BottomHunterCryptoPanel';
 
 type LaneId = 'KR' | 'US' | 'SPOT' | 'FUTURES';
 type CandidateState = 'WATCH' | 'EARLY' | 'CONFIRM' | 'INVALIDATED' | 'EXPIRED';
@@ -831,6 +832,17 @@ export default function BottomHunterPage(_props: { embedded?: boolean }) {
         previewLoading={previewLoading}
         onPreview={() => void loadReportPreview()}
       />
+
+      <section style={{ ...boxStyle, display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+          <div style={{ fontFamily: PIXEL_MONO, fontSize: 12.5, fontWeight: 700 }}>코인 전용 — Bottom Hunter CRYPTO ULTIMATE (Upbit 현물 · Bitget 선물)</div>
+          <span style={{ fontFamily: PIXEL_MONO, fontSize: 11, padding: '2px 6px', border: `1px solid ${PIXEL.gold}`, color: PIXEL.gold }}>모의매매 전용 · 실행권한 NONE</span>
+        </div>
+        <div style={{ fontSize: 11, color: PIXEL.textMuted }}>
+          바닥 반전형(TYPE A)과 눌림목 돌파형(TYPE B)은 조건·신호 ID·성과를 독립 관리하며 합산하지 않습니다. 실제 계좌와 분리된 모의계좌만 표시하고 주문·발송 요청을 보내지 않습니다.
+        </div>
+        <BottomHunterCryptoPanel />
+      </section>
 
       <section style={{ ...boxStyle, display: 'flex', flexDirection: 'column', gap: 6 }}>
         <div style={{ fontFamily: PIXEL_MONO, fontSize: 12.5, fontWeight: 700 }}>최근 신호 발송 이력 (모든 시장 · 최대 20건)</div>
