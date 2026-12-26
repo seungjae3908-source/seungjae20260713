@@ -55,6 +55,23 @@ const RULES = [
   { family: 'MEANREV', id: 'mr_bb', text: '볼린저(20) 하단(숏 상단) 이탈 & ATR 1.2배↑', test: (f, i, s) => (s === 1 ? l(f.close[i], f.bbCfg[20].lower[i]) : g(f.close[i], f.bbCfg[20].upper[i])) && g(f.atrRel14[i], 1.2) },
   { family: 'MEANREV', id: 'mr_kelt', text: '켈트너(20/2) 위치 -1↓(숏 +1↑) & RSI(14) 40↓(숏 60↑)', test: (f, i, s) => s * f.kcCfg['20_2'].pos[i] < -1 && (s === 1 ? l(f.rsi14[i], 40) : g(f.rsi14[i], 60)) },
   { family: 'MEANREV', id: 'mr_rsi_vol', text: 'RSI(14) 30↓(숏 70↑) & 거래량 1.5배↑', test: (f, i, s) => (s === 1 ? l(f.rsi14[i], 30) : g(f.rsi14[i], 70)) && g(f.volRatio20[i], 1.5) },
+  // ── 스윕 확장: 거래량 배수 2배·3배 + 계열 임계값 변형 ──
+  { family: 'BREAKOUT', id: 'bo_20_v2', text: '20봉 돌파 & 거래량 2배', test: (f, i, s) => brk(f, i, 20, s) && g(f.volRatio20[i], 2.0) },
+  { family: 'BREAKOUT', id: 'bo_20_v3', text: '20봉 돌파 & 거래량 3배', test: (f, i, s) => brk(f, i, 20, s) && g(f.volRatio20[i], 3.0) },
+  { family: 'BREAKOUT', id: 'bo_55_v2', text: '55봉 돌파 & 거래량 2배', test: (f, i, s) => brk(f, i, 55, s) && g(f.volRatio20[i], 2.0) },
+  { family: 'BREAKOUT', id: 'bo_55_v3', text: '55봉 돌파 & 거래량 3배', test: (f, i, s) => brk(f, i, 55, s) && g(f.volRatio20[i], 3.0) },
+  { family: 'MOMENTUM', id: 'mo_roc5_v2', text: 'ROC(5) 방향 3%↑ & 거래량 2배 & EMA20 방향', test: (f, i, s) => s * f.roc5[i] > 3 && g(f.volRatio20[i], 2.0) && s * (f.close[i] - f.ema20[i]) > 0 },
+  { family: 'MOMENTUM', id: 'mo_roc5_v3', text: 'ROC(5) 방향 3%↑ & 거래량 3배 & EMA20 방향', test: (f, i, s) => s * f.roc5[i] > 3 && g(f.volRatio20[i], 3.0) && s * (f.close[i] - f.ema20[i]) > 0 },
+  { family: 'MOMENTUM', id: 'mo_volrsi80_v2', text: '거래량 RSI(14)>80 & 거래량 2배 & EMA20 방향', test: (f, i, s) => g(f.volRsi14[i], 80) && g(f.volRatio20[i], 2.0) && s * (f.close[i] - f.ema20[i]) > 0 },
+  { family: 'SQUEEZE', id: 'sq_bb_v25', text: '볼린저 수축 후 이탈 & 거래량 2.5배', test: (f, i, s) => i > 0 && f.bbCfg[20].squeeze[i - 1] === 1 && (s === 1 ? f.close[i] > f.bbCfg[20].upper[i] : f.close[i] < f.bbCfg[20].lower[i]) && g(f.volRatio20[i], 2.5) },
+  { family: 'MEANREV', id: 'mr_rsi_vol_v25', text: 'RSI(14) 30↓(숏 70↑) & 거래량 2.5배↑', test: (f, i, s) => (s === 1 ? l(f.rsi14[i], 30) : g(f.rsi14[i], 70)) && g(f.volRatio20[i], 2.5) },
+  { family: 'MEANREV', id: 'mr_rsi_vol_v3', text: 'RSI(14) 30↓(숏 70↑) & 거래량 3배↑', test: (f, i, s) => (s === 1 ? l(f.rsi14[i], 30) : g(f.rsi14[i], 70)) && g(f.volRatio20[i], 3.0) },
+  { family: 'TREND', id: 'tf_adx30', text: 'EMA20>50>100 정배열 & 종가>EMA50 & ADX14>30', test: (f, i, s) => s * (f.ema20[i] - f.ema50[i]) > 0 && s * (f.ema50[i] - f.ema100[i]) > 0 && s * (f.close[i] - f.ema50[i]) > 0 && g(f.adx14[i], 30) },
+  { family: 'TREND', id: 'tf_ema_vol15', text: 'EMA20>50>100 정배열 & 종가>EMA50 & 거래량 1.5배', test: (f, i, s) => s * (f.ema20[i] - f.ema50[i]) > 0 && s * (f.ema50[i] - f.ema100[i]) > 0 && s * (f.close[i] - f.ema50[i]) > 0 && g(f.volRatio20[i], 1.5) },
+  { family: 'TREND', id: 'tf_ema_vol25', text: 'EMA20>50>100 정배열 & 종가>EMA50 & 거래량 2.5배', test: (f, i, s) => s * (f.ema20[i] - f.ema50[i]) > 0 && s * (f.ema50[i] - f.ema100[i]) > 0 && s * (f.close[i] - f.ema50[i]) > 0 && g(f.volRatio20[i], 2.5) },
+  { family: 'TREND', id: 'tf_pull_rsi40', text: 'EMA20>50>100 정배열 & EMA20 눌림 & RSI14 40↓(숏 60↑)', test: (f, i, s) => s * (f.ema20[i] - f.ema50[i]) > 0 && s * (f.ema50[i] - f.ema100[i]) > 0 && s * (f.close[i] - f.ema20[i]) < 0 && s * (f.close[i] - f.ema50[i]) > 0 && (s === 1 ? l(f.rsi14[i], 40) : g(f.rsi14[i], 60)) },
+  { family: 'TREND', id: 'tf_pull_rsi60', text: 'EMA20>50>100 정배열 & EMA20 눌림 & RSI14 60↓(숏 40↑)', test: (f, i, s) => s * (f.ema20[i] - f.ema50[i]) > 0 && s * (f.ema50[i] - f.ema100[i]) > 0 && s * (f.close[i] - f.ema20[i]) < 0 && s * (f.close[i] - f.ema50[i]) > 0 && (s === 1 ? l(f.rsi14[i], 60) : g(f.rsi14[i], 40)) },
+  { family: 'TREND', id: 'tf_st_adx20', text: 'SuperTrend(10/3) 방향 일치 & ADX14>20', test: (f, i, s) => f.stCfg['10_3'].dir[i] === s && g(f.adx14[i], 20) },
 ];
 const EXITS = [
   { id: 'FIXED', text: '고정지평 종가청산(손절 없음, 기준 비교용)' },
@@ -159,8 +176,11 @@ function simTrade(rows, f, entryIdx, side, exitId, stopDist, baseHor, qq, atrArr
 const lane = argOf('lane'); const tf = argOf('tf'); const side = (argOf('side', 'LONG') || 'LONG').toUpperCase() === 'SHORT' ? -1 : 1;
 const sideName = side === 1 ? 'LONG' : 'SHORT';
 const baseHor = HORIZON[tf];
-const costBps = costTable?.markets?.[COST_KEY[`${lane}:${tf}`]]?.roundTripBps;
+const costKeyArg = argOf('costKey'); // 승인 비용표에 해당 레인 항목이 없을 때만 명시적 대리 키(보고서에 기록)
+const costKey = costKeyArg || COST_KEY[`${lane}:${tf}`];
+const costBps = costTable?.markets?.[costKey]?.roundTripBps;
 if (!finite(costBps)) throw new Error(`NO_COST:${lane}:${tf}`);
+const costProxy = Boolean(costKeyArg);
 const labelTop = side === 1 ? 10 : 8;
 const LIMIT = Number(argOf('limit', '0')) || 0;
 const allSymbols = loadUniverse(lane, tf);
@@ -182,7 +202,13 @@ if (LIFT_TOP > 0) {
   for (const a of [...PARAM_ATOMS, ...buildThresholdAtoms()].filter((x) => x.side === (side === 1 ? 'LONG' : 'SHORT'))) { if (seenA.has(a.id)) continue; seenA.add(a.id); atoms.push(a); }
   const atomById = new Map(atoms.map((a) => [a.id, a]));
   const lift = JSON.parse(readFileSync(liftFile, 'utf8'));
-  const topL = lift.combos.filter((c) => c.nOos >= 80 && (c.ids || []).every((id) => atomById.has(id))).sort((a, b) => (b.liftsOos?.[2] ?? 0) - (a.liftsOos?.[2] ?? 0)).slice(0, LIFT_TOP);
+  // 선택 편향 제거: OOS lift가 아니라 train lift(liftsTrain[top]) 기준으로 선정 + 동일 문구 중복 제거
+  const seenTxt = new Set(); const candL = [];
+  for (const c of lift.combos.filter((x) => x.nTr >= 80 && (x.ids || []).every((id) => atomById.has(id))).sort((a, b) => (b.liftsTrain?.[2] ?? 0) - (a.liftsTrain?.[2] ?? 0))) {
+    const txt = (c.conditions || c.ids).join(' + ');
+    if (seenTxt.has(txt)) continue; seenTxt.add(txt); candL.push(c);
+  }
+  const topL = candL.slice(0, LIFT_TOP);
   for (const [k, c] of topL.entries()) {
     const dl = c.ids.map((id) => atomById.get(id));
     RULES.push({ family: 'LIFT', id: `lift_${k + 1}`, text: (c.conditions || c.ids).join(' + '), test: (f, i) => { for (const a of dl) { let ok = false; try { ok = a.test(f, i); } catch { ok = false; } if (!ok) return false; } return true; } });
@@ -248,7 +274,7 @@ if (!mergeArg) {
   // 부품 파일은 JSONL(헤더 1줄 + 조합별 1줄)로 기록해 병합 시 메모리를 조합 크기로 제한
   const keys = []; for (const r of RULES) for (const ex of EXITS) keys.push(`${sideName}|${r.id}|${ex.id}`);
   const fd = openSync(partOut, 'w');
-  writeSync(fd, JSON.stringify({ schemaVersion: 'strategy-family-tournament-part-v2', lane, tf, side: sideName, shard: `${si}/${sn}`, costBps, splitT, oosStartMs: finite(oosStart) ? oosStart : null, oosEndMs: finite(oosEnd) ? oosEnd : null, quantiles: qq, symbolsUsed: used, keys }) + '\n');
+  writeSync(fd, JSON.stringify({ schemaVersion: 'strategy-family-tournament-part-v2', lane, tf, side: sideName, shard: `${si}/${sn}`, costBps, splitT, oosStartMs: finite(oosStart) ? oosStart : null, oosEndMs: finite(oosEnd) ? oosEnd : null, quantiles: qq, symbolsUsed: used, keys, costKey, costProxy }) + '\n');
   let nonEmpty = 0;
   for (const k of keys) { const v = tradeMap.get(k) || []; if (v.length) nonEmpty += 1; writeSync(fd, k + '\t' + JSON.stringify(v) + '\n'); }
   closeSync(fd);
@@ -296,7 +322,9 @@ function computeMetrics(key, flat) {
   const oosSpan = oosEnd - splitT; const trSpan = oosSpan * 1.5; // train 60 : oos 40
   const segOf = (t) => (t < splitT ? (t < splitT - trSpan / 2 ? 0 : 1) : (t < splitT + oosSpan / 2 ? 2 : 3));
   // raw: 전 신호 기준(자본 제약 무시) / port: 자본 100% 한도 내 수용된 거래만
-  const raw = { trN: 0, trSum: 0, n: 0, sum: 0, sum2: 0, wins: 0, m3: 0, m5: 0, mt: 0, netSum: 0, mfeSum: 0 };
+  const raw = { trN: 0, trSum: 0, n: 0, sum: 0, sum2: 0, sum3: 0, sum4: 0, wins: 0, m3: 0, m5: 0, mt: 0, netSum: 0, mfeSum: 0, sSum: 0, sSum2: 0 };
+  const stress = { n: 0, sum: 0, sum2: 0 };
+  const yearly = new Map();
   const seg = [[0, 0], [0, 0], [0, 0], [0, 0]];
   const port = { n: 0, sum: 0, sum2: 0, wins: 0 };
   const open = []; let sumW = 0; let eq = 1; let peak = 1; let mdd = 0;
@@ -305,7 +333,10 @@ function computeMetrics(key, flat) {
     const imp = w * net;
     const sg = segOf(t); seg[sg][0] += 1; seg[sg][1] += imp;
     if (t < splitT) { raw.trN += 1; raw.trSum += imp; continue; }
-    raw.n += 1; raw.sum += imp; raw.sum2 += imp * imp; if (imp > 0) raw.wins += 1; raw.netSum += net; raw.mfeSum += mfeO;
+    raw.n += 1; raw.sum += imp; raw.sum2 += imp * imp; raw.sum3 += imp * imp * imp; raw.sum4 += imp * imp * imp * imp; if (imp > 0) raw.wins += 1; raw.netSum += net; raw.mfeSum += mfeO;
+    const impS = w * (net - 0.5 * costBps / 100); // 비용 +50% 스트레스
+    stress.n += 1; stress.sum += impS; stress.sum2 += impS * impS;
+    const yk = new Date(t).getUTCFullYear(); const yv = yearly.get(yk) || [0, 0]; yv[0] += 1; yv[1] += imp; yearly.set(yk, yv);
     if (mask & 1) raw.m3 += 1; if (mask & 2) raw.m5 += 1; if (mask & 4) raw.mt += 1;
     // 동시 보유 정리 후 자본 한도(가중치 합 ≤ 1) 확인
     for (let a = open.length - 1; a >= 0; a -= 1) if (open[a].xT <= t) { sumW -= open[a].w; open.splice(a, 1); }
@@ -317,6 +348,12 @@ function computeMetrics(key, flat) {
   const mean = raw.n ? raw.sum / raw.n : NaN; const sd = raw.n > 1 ? Math.sqrt(Math.max(0, (raw.sum2 - raw.n * mean * mean) / (raw.n - 1))) : NaN;
   const tStat = raw.n > 1 && sd > 0 ? mean / (sd / Math.sqrt(raw.n)) : NaN;
   const pMean = port.n ? port.sum / port.n : NaN;
+  const sMean = stress.n ? stress.sum / stress.n : NaN; const sSd = stress.n > 1 ? Math.sqrt(Math.max(0, (stress.sum2 - stress.n * sMean * sMean) / (stress.n - 1))) : NaN;
+  const tStress = stress.n > 1 && sSd > 0 ? sMean / (sSd / Math.sqrt(stress.n)) : NaN;
+  const sdR = raw.n > 1 ? sd : NaN;
+  const skew = raw.n > 2 && sdR > 0 ? (raw.sum3 / raw.n - 3 * mean * (raw.sum2 / raw.n) + 2 * Math.pow(mean, 3)) / Math.pow(sdR, 3) : NaN;
+  const kurt = raw.n > 3 && sdR > 0 ? (raw.sum4 / raw.n - 4 * mean * (raw.sum3 / raw.n) + 6 * mean * mean * (raw.sum2 / raw.n) - 3 * Math.pow(mean, 4)) / Math.pow(sdR, 4) : NaN;
+  const yearlyRows = [...yearly.entries()].sort((a, b) => a[0] - b[0]).map(([y, [n, sm]]) => ({ y, n, avg: r2(sm / n) }));
   const segMeans = seg.map(([sn, ss]) => (sn ? ss / sn : NaN));
   const segPos = seg.filter(([sn, ss]) => sn >= 5 && ss > 0).length;
   return {
@@ -327,6 +364,11 @@ function computeMetrics(key, flat) {
     hit3Pct: raw.n ? r2((100 * raw.m3) / raw.n) : NaN, hit5Pct: raw.n ? r2((100 * raw.m5) / raw.n) : NaN, hitTopPct: raw.n ? r2((100 * raw.mt) / raw.n) : NaN,
     oracleMfePct: raw.n ? r2(raw.mfeSum / raw.n) : NaN, capturePct: raw.n && raw.mfeSum > 0 ? r2((100 * (raw.netSum / raw.n)) / (raw.mfeSum / raw.n)) : NaN,
     segMeans: segMeans.map((v) => (finite(v) ? r2(v) : null)), segPositive: segPos, trainRawAvgPct: raw.trN ? r2(raw.trSum / raw.trN) : NaN,
+    rawAvgStressPct: r2(sMean), tStatStress: r2(tStress), rawAvgChangeCost50Pct: r2(sMean - mean),
+    portSdPct: (port.n > 1 && finite(pMean)) ? r2(Math.sqrt(Math.max(0, (port.sum2 - port.n * pMean * pMean) / (port.n - 1)))) : null,
+    sharpePortAnnual: (() => { const py = port.n / oosYears; const pSd = port.n > 1 ? Math.sqrt(Math.max(0, (port.sum2 - port.n * pMean * pMean) / (port.n - 1))) : NaN; return (finite(pSd) && pSd > 0 && finite(pMean)) ? r2(pMean * Math.sqrt(Math.max(py, 1e-9)) / pSd) : null; })(),
+    skew: finite(skew) ? r2(skew) : null, excessKurt: finite(kurt) ? r2(kurt) : null, sharpeTrade: finite(tStat) && raw.n > 0 ? r2(tStat / Math.sqrt(raw.n)) : null,
+    yearly: yearlyRows,
   };
 }
 
@@ -343,7 +385,7 @@ for (const key of keysOrder) {
 rows.sort((a, b) => (b.rawAvgImpactPct ?? -1e9) - (a.rawAvgImpactPct ?? -1e9) || (b.tStat ?? -1e9) - (a.tStat ?? -1e9));
 const passed = rows.filter((x) => x.nOosRaw >= 100 && x.rawAvgImpactPct > 0 && x.tStat >= 2 && x.segPositive >= 3 && x.trainRawAvgPct > 0 && x.nOos >= 30);
 const out = {
-  schemaVersion: 'strategy-family-tournament-v1', lane, tf, side: sideName, costBps, splitT, oosStartMs: oosStart, oosEndMs: oosEnd, oosYears: r2(oosYears),
+  schemaVersion: 'strategy-family-tournament-v1', lane, tf, side: sideName, costBps, costKey, costProxy, splitT, oosStartMs: oosStart, oosEndMs: oosEnd, oosYears: r2(oosYears),
   universe: { symbols: symbolsUsed, candlesAvailable: symbols.length }, quantiles: qq, labelTop, riskModel: { riskPerTradePct: 1.5, stopAtr: 1.5, maxWeight: 1, entry: '신호봉 다음봉 시가', noReentryUntilExit: true, costBpsRoundTrip: costBps },
   ruleCatalog: RULES.map((r) => ({ family: r.family, id: r.id, text: r.text })), exitCatalog: EXITS,
   counts: { combos: rows.length, passed: passed.length }, passed, combos: rows, executionAuthority: 'NONE', profitabilityClaimAllowed: false,
