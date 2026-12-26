@@ -165,3 +165,40 @@
 
 - 완료: 감사, 보고서 A·B·D·E, 다중검정 보정, 국면 분해, KR 수급 커버 100%, 백필 진행 중(9분에 1,200콜·40종목, 약 133콜/분 → 전체 861종목 10년 약 3.3시간 예상)
 - 미완: 백필 완료 후 KR 수급 원자 전체 종목 재평가, 보고서 C 정식 문서화, 슬리피지/체결 지연 반영한 비용 스트레스, WF 5fold 재선택(조합 선택 규칙까지 fold 내에서)
+
+---
+
+# 4차 실행: 보고서 C · 비용 스트레스 · WF 5fold · 수급 재평가
+
+## ① 보고서 C — 기존 연구의 문제점(정식 문서)
+- `docs/reports/market-wide-pre-rally-report-C-2026-12-26.md`
+- 내용: 선택편향(스캐너 카드만 기록, 하드필터 탈락 미기록) / 11일 창 / 라벨 결측 비대칭 / 생존편향 / dataSuccess 계측 결함 / HTTP_401·pending 이월 / 100회 시도 무보정 / h1→h2 반전 / 단일 조건만 평가 / 기존 25조건이 표현 못 하는 CONSISTENT 특징 6종 표
+
+## ② 비용 스트레스 (왕복 비용 ×1.0 / 1.5 / 2.0)
+- `docs/reports/market-wide-pre-rally-stress-2026-12-26.md`
+- OOS 평균수익 양수 유지 수(단일 원자 / 상위 조합):
+  - KR(33bp): 단일 3→1→1 / 조합 28→27→19 (30개 중)
+  - US(6bp): 단일 5→5→5 / 조합 29→29→29
+  - SPOT(20bp 대리): 단일 0 / 조합 0 (30개 중) — 비용을 전혀 못 넘음
+  - FUTURES(12bp 대리): 단일 3→1→0 / 조합 12→11→9
+
+## ③ Walk-Forward 5fold 재선택
+- `ops/signal-research/pre-rally-walkforward.mjs` → `docs/reports/market-wide-pre-rally-walkforward-2026-12-26.md`, `data/pre-rally-study/wf-<MARKET>.json`
+- fold k는 fold<k 데이터만으로 조합 선택(직전 누적 lift 최대, n≥300), 대조군 poolAvg와 비교
+
+| 시장 | 선택 lift | poolAvg lift | 평균 비용후 | 비용후 양수 fold |
+|---|---:|---:|---:|---:|
+| KR | 2.05 | 1.27 | +0.25% | 3/4 |
+| US | 2.99 | 1.06 | +0.47% | 3/4 |
+| SPOT | 4.63 | 2.26 | +0.57% | 2/4 |
+| FUTURES | 3.46 | 1.68 | −1.83% | 1/4 |
+
+- 선택 규칙이 대조군보다 lift가 높다(선택에 정보가 있음). 그러나 FUTURES는 lift가 높아도 비용후 1/4만 양수 → 국면 민감.
+- fold별 선택 조합이 바뀐다(예: US fold1 vol3x+box_tight+rs → fold2 box_tight+atr_contract+rs) → 조합 간 상관이 크고 국면에 따라 최적이 이동.
+
+## ④ KR 수급 원자 재평가(부분 표본 확대: 31 → 105종목, 12.2%)
+- 백필 진행에 따라 표본이 105종목으로 늘자 **20거래일 +20% 정의에서 수급+거래량 결합 2개가 CONSISTENT로 바뀜**:
+  - `inst_z20_ge_1_and_vol15`: TRAIN lift 1.28(t 2.68) / VAL 1.06 / OOS 1.27(t 3.97)
+  - `for_z20_ge_1_and_vol15`: TRAIN lift 1.33(t 4.49) / VAL 1.30 / OOS 1.29(t 3.40)
+- 5거래일 +10% 정의에서는 같은 원자가 TRAIN_ONLY(기각), 수급 단독 원자는 전부 NO_EDGE.
+- 주의: 105/861종목(상위 유동성 순서로 백필된 부분집합) + 18회 시도 무보정 → **잠정 결과**. 백필 완료(861종목) 후 전체 재평가 필요.
