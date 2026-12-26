@@ -1,3 +1,4 @@
+import { describeErrorForDisplay } from '@/lib/error-reason';
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/lib/auth';
 import { AlertTriangle, BarChart3, BookOpenCheck, FileSpreadsheet, Loader2, RefreshCw, ShieldCheck } from 'lucide-react';
@@ -540,7 +541,7 @@ export function UnifiedTradeJournalPanel({
       </div>
     </div>
 
-    {error ? <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{error}</div> : null}
+    {error ? <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{describeErrorForDisplay(error)}</div> : null}
     {busy && !data ? <div className="grid min-h-40 place-items-center rounded-2xl border border-border bg-card"><Loader2 className="h-6 w-6 animate-spin" aria-label="매매일지 불러오는 중" /></div> : null}
 
     {data ? <>

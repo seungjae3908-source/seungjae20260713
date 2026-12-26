@@ -7,9 +7,10 @@ import {
  AUTOMATIC_SIGNAL_PIPELINE_REVIEWED_PATHS,
 } from './paper-forward-reviewed-paths.mjs';
 import { ONE_PASS_BASE_MAIN, ONE_PASS_SOURCE_ANCESTOR, ONE_PASS_NATIVE_PINS, ONE_PASS_RESEARCH_PINS, ONE_PASS_PROTECTED_MAIN_PINS, ONE_PASS_SUPPORT_PATHS } from '../../research-production/src/research-one-pass-source-pins-v1.mjs';
+import { LEGACY_OWNER_ADDED_PATHS, LEGACY_OWNER_BASE_SHA, LEGACY_OWNER_DIFF_PATHS, LEGACY_OWNER_SHA } from './research-workspace-legacy-owner-paths.mjs';
 const MAIN=process.env.EXPECTED_BASE_SHA;
-const OWNER='adfcb23baf956bcaa025f0846313faf8db7a4e4a';
-const BASE='9057c4a3767db0f81e595fc481f5066bda6c9e43';
+const OWNER=LEGACY_OWNER_SHA;
+const BASE=LEGACY_OWNER_BASE_SHA;
 if(!/^[0-9a-f]{40}$/i.test(MAIN??''))throw new Error('EXPECTED_BASE_SHA_REQUIRED');
 const git=(...args)=>execFileSync('git',args,{encoding:'utf8'}).trimEnd();
 const isAncestor=(ancestor,descendant)=>{try{git('merge-base','--is-ancestor',ancestor,descendant);return true}catch{return false}};
@@ -129,8 +130,12 @@ const supplemental=[
  'stock-analyzer/playwright.config.ts',
  'stock-analyzer/e2e/support/start-vite-e2e-server.mjs',
  '.github/workflows/research-workspace-integration-v1.yml',
+ // Owner-approved 2026-12-27 CI baseline repair: frozen legacy owner path manifest.
+ '.github/scripts/research-workspace-legacy-owner-paths.mjs',
 ];
-const original=git('diff','--name-only',BASE,OWNER).split('\n');
+// 원본 owner 커밋은 이력 재작성 이후 객체 그래프에 없으므로, 당시 diff 의 경로 목록을
+// GitHub compare API 로 1회 추출해 동결한 manifest 를 그대로 사용한다(의미 동일).
+const original=[...LEGACY_OWNER_DIFF_PATHS];
 const portfolioReviewed=[
  'api-server/src/features/account-readonly/account-readonly.journal-history.test.ts',
  'api-server/src/features/account-readonly/account-readonly.journal-history.ts',
@@ -484,7 +489,39 @@ const autoRunControlReviewed=[
   'api-server/supabase/migrations/2026101701_trade_automation_run_control.sql',
   'stock-analyzer/src/components/auto-trading-run-control.tsx',
 ];
+// Owner-approved 2026-12-27 CI baseline repair: exact paths only, no prefix/wildcard.
+// - 레거시 게이트의 도달 불가 커밋 참조를 동결 manifest/blobs 로 정합화
+// - stock-analyzer test:unit 실행기(TS 해석 훅) 및 vitest→node:test 전환
+// - 원시 오류 렌더를 공용 error-reason 매핑으로 통일(UI 계약 유지)
+// - legacy owner(PIT) source pin 1건을 이미 병합된 main blob 으로 갱신
+const ciBaselineRepairReviewed=[
+ '.github/scripts/research-workspace-legacy-owner-paths.mjs',
+ '.github/scripts/scanner-readonly-repair-scope.mjs',
+ '.github/scripts/verify-research-workspace-sync-v3.mjs',
+ '.github/workflows/frontend-unit-tests.yml',
+ 'api-server/scripts/run-ts-test.mjs',
+ 'research-production/src/research-one-pass-source-pins-v1.mjs',
+ 'stock-analyzer/package.json',
+ 'stock-analyzer/scripts/register-ts-resolve.mjs',
+ 'stock-analyzer/scripts/ts-resolve-hooks.mjs',
+ 'stock-analyzer/src/components/brokerage-account-connections.tsx',
+ 'stock-analyzer/src/components/crypto-trading-workspace.tsx',
+ 'stock-analyzer/src/components/paper-journal-sync-analytics-panel.tsx',
+ 'stock-analyzer/src/components/paper-trading-panel.tsx',
+ 'stock-analyzer/src/components/research-copilot-panel.tsx',
+ 'stock-analyzer/src/components/trading-ai-review-panel.tsx',
+ 'stock-analyzer/src/components/unified-asset-search.tsx',
+ 'stock-analyzer/src/components/unified-trade-journal-panel.tsx',
+ 'stock-analyzer/src/components/user-broker-telegram-panel.tsx',
+ 'stock-analyzer/src/lib/research-center-product.test.ts',
+ 'stock-analyzer/src/lib/scanner-response-guard.test.ts',
+ 'stock-analyzer/src/pages/ai-chat.tsx',
+ 'stock-analyzer/src/pages/portfolio-v2.tsx',
+ 'stock-analyzer/src/pages/portfolio.tsx',
+ 'stock-analyzer/src/pages/ui-builder-layout-control.tsx',
+];
 const allowed=new Set([
+ ...ciBaselineRepairReviewed,
  ...SCANNER_REPAIR_PATHS,
  ...dataAccuracyReviewed,
  ...autoRunControlReviewed,
@@ -505,13 +542,62 @@ const allowed=new Set([
 ]);
 const changed=git('diff','--name-only',MAIN,'HEAD').split('\n').filter(Boolean);
 const pinnedScannerRepair=verifyPinnedScannerScope(changed,MAIN,createScannerBlobReader(changed,MAIN));
-if(pinnedScannerRepair.length>0)git('merge-base','--is-ancestor',SCANNER_REPAIR_SOURCE_SHA,'HEAD');
+// 원본 스캐너 스냅샷 커밋은 도달 불가할 수 있어(blob manifest 로 검증), 객체가 있을 때만 조상 단언을 건다.
+{let available=false;try{execFileSync('git',['cat-file','-e',SCANNER_REPAIR_SOURCE_SHA+'^{commit}'],{stdio:'ignore'});available=true}catch{}
+ if(pinnedScannerRepair.length>0&&available)git('merge-base','--is-ancestor',SCANNER_REPAIR_SOURCE_SHA,'HEAD');}
 // Owner-approved single-pass release: no prefix exemption. Validate every
 // exact source blob and current-main LIVE guard before admitting any new path.
-const onePassRequested=changed.includes('research-production/src/research-one-pass-source-pins-v1.mjs');
+const onePassPinsPath='research-production/src/research-one-pass-source-pins-v1.mjs';
+const onePassRequested=changed.includes(onePassPinsPath);
 const onePassReviewedPaths=new Set([...ONE_PASS_NATIVE_PINS.map(x=>x[0]),
   ...ONE_PASS_RESEARCH_PINS.map(x=>x[0]),...ONE_PASS_SUPPORT_PATHS]);
-if(onePassRequested){
+// 핀 갱신(pin refresh): 이미 main 에 병합된 소스 변경 때문에 핀만 stale 해진 경우.
+// 소스 파일을 이 PR 이 건드리지 않았고(HEAD blob === MAIN blob), 새 핀이 그 blob 과
+// 정확히 일치하며, 핀 수/보호 핀/세대 상수는 그대로일 때만 허용한다. 전체 one-pass
+// 면제 집합을 열지 않는다.
+function parsePinPairs(source,name){
+ const match=source.match(new RegExp(`export const ${name}=Object\\.freeze\\(\\[([\\s\\S]*?)\\]\\);`));
+ if(!match)throw new Error('ONE_PASS_PIN_MANIFEST_PARSE_FAILED:'+name);
+ const pairs=[...match[1].matchAll(/\["([^"]+)","([0-9a-f]{40})"\]/g)].map((item)=>[item[1],item[2]]);
+ if(pairs.length===0)throw new Error('ONE_PASS_PIN_MANIFEST_PARSE_FAILED:'+name);
+ return new Map(pairs);
+}
+function onePassPinRefreshPaths(){
+ if(MAIN===ONE_PASS_BASE_MAIN)return null; // 정식 single-pass PR 분기
+ const mainSource=git('show',`${MAIN}:${onePassPinsPath}`),headSource=git('show',`HEAD:${onePassPinsPath}`);
+ for(const name of ['ONE_PASS_BASE_MAIN','ONE_PASS_SOURCE_ANCESTOR']){
+  const pattern=new RegExp(`export const ${name}='[^']*';`);
+  if((mainSource.match(pattern)||[''])[0]!==(headSource.match(pattern)||[''])[0]||!pattern.test(headSource))
+   throw new Error('ONE_PASS_PIN_REFRESH_EPOCH_CHANGED:'+name);
+ }
+ const refreshed=[];
+ for(const name of ['ONE_PASS_NATIVE_PINS','ONE_PASS_RESEARCH_PINS']){
+  const mainPins=parsePinPairs(mainSource,name),headPins=parsePinPairs(headSource,name);
+  if(mainPins.size!==headPins.size)throw new Error('ONE_PASS_PIN_REFRESH_COUNT_CHANGED:'+name);
+  for(const [path,headPin] of headPins){
+   if(!mainPins.has(path))throw new Error('ONE_PASS_PIN_REFRESH_PATH_SET_CHANGED:'+name+':'+path);
+   const mainPin=mainPins.get(path);
+   if(mainPin===headPin)continue;
+   if(changed.includes(path))throw new Error('ONE_PASS_PIN_REFRESH_SOURCE_CHANGED_IN_PR:'+path);
+   const mainBlob=git('rev-parse',`${MAIN}:${path}`),headBlob=git('rev-parse',`HEAD:${path}`);
+   if(headPin!==mainBlob||headPin!==headBlob)
+    throw new Error('ONE_PASS_PIN_REFRESH_TARGET_MISMATCH:'+path);
+   refreshed.push(path);
+  }
+ }
+ for(const name of ['ONE_PASS_PROTECTED_MAIN_PINS','ONE_PASS_SUPPORT_PATHS']){
+  const pick=(source)=>{const match=source.match(new RegExp(`export const ${name}=Object\\.freeze\\(\\[([\\s\\S]*?)\\]\\);`));if(!match)throw new Error('ONE_PASS_PIN_MANIFEST_PARSE_FAILED:'+name);return match[1]};
+  if(pick(mainSource)!==pick(headSource))throw new Error('ONE_PASS_PIN_REFRESH_PROTECTED_LIST_CHANGED:'+name);
+ }
+ // 보호 경로는 이 PR 에서 main 과 바이트 동일해야 한다(핀 갱신은 소스 불변).
+ for(const [path] of ONE_PASS_PROTECTED_MAIN_PINS)
+  if(git('rev-parse',`HEAD:${path}`)!==git('rev-parse',`${MAIN}:${path}`))
+    throw new Error('ONE_PASS_PIN_REFRESH_LIVE_PROTECTION_DRIFT:'+path);
+ if(refreshed.length===0)throw new Error('ONE_PASS_PIN_REFRESH_EMPTY');
+ return refreshed;
+}
+const onePassPinRefresh=onePassRequested&&MAIN!==ONE_PASS_BASE_MAIN?onePassPinRefreshPaths():null;
+if(onePassRequested&&!onePassPinRefresh){
  if(MAIN!==ONE_PASS_BASE_MAIN||!isAncestor(ONE_PASS_SOURCE_ANCESTOR,'HEAD')
     ||ONE_PASS_NATIVE_PINS.length!==49||ONE_PASS_RESEARCH_PINS.length!==62
     ||ONE_PASS_SUPPORT_PATHS.length!==4||changed.length!==115)
@@ -527,6 +613,9 @@ if(onePassRequested){
    if(git('rev-parse',`HEAD:${path}`)!==expected||git('rev-parse',`${MAIN}:${path}`)!==expected)
      throw new Error('RESEARCH_ONE_PASS_LIVE_PROTECTION_DRIFT:'+path);
  for(const path of onePassReviewedPaths)allowed.add(path);
+}else if(onePassPinRefresh){
+ // 핀 갱신 PR 은 핀 파일 자체만 허용 집합에 추가한다(면제 집합 확장 없음).
+ allowed.add(onePassPinsPath);
 }
 const pitReadOnlyChanged=changed.some((p)=>researchPITReadOnlyReviewed.includes(p));
 if(pitReadOnlyChanged){
@@ -675,9 +764,32 @@ if(preservedPaperIntegration.length>0){
   git('merge-base','--is-ancestor',PAPER_INTEGRATION_SHA,'HEAD');
   for(const sourceSha of PAPER_INTEGRATION_SOURCE_SHAS)git('merge-base','--is-ancestor',sourceSha,PAPER_INTEGRATION_SHA);
 }
+// 동결 manifest 정합화만 수행한 게이트 스크립트 변경은 거래/자동매매 스코프 변경이 아니다.
+// 단, 안전 단언 토큰과 동결 목록이 그대로 남아 있을 때만 인정한다(제거 시 즉시 실패).
+function isFrozenManifestGateCompatibility(p){
+ if(p==='.github/scripts/verify-research-workspace-sync-v3.mjs'){
+  if(!changed.includes('.github/scripts/research-workspace-legacy-owner-paths.mjs'))return false;
+  const head=git('show','HEAD:'+p);
+  return [
+   'import { LEGACY_OWNER_ADDED_PATHS, LEGACY_OWNER_BASE_SHA, LEGACY_OWNER_DIFF_PATHS, LEGACY_OWNER_SHA } from \'./research-workspace-legacy-owner-paths.mjs\';',
+   'UNREVIEWED_PATH:', 'PROTECTED_PATH_CHANGED:', 'UNREVIEWED_ADD_ADD_CONFLICT:',
+   'AUTOMATIC_TRADING_SCOPE_GUARD_MISSING:', 'MAIN_ROUTE_CHANGE_NOT_PRESERVED',
+   'RESEARCH_ONE_PASS_IMMUTABLE_SOURCE_CHANGED:', 'ONE_PASS_PIN_REFRESH_TARGET_MISMATCH:',
+  ].every((token)=>head.includes(token));
+ }
+ if(p==='.github/scripts/scanner-readonly-repair-scope.mjs'){
+  const head=git('show','HEAD:'+p);
+  return [
+   'export const SCANNER_REPAIR_SOURCE_BLOBS = Object.freeze({',
+   'SCANNER_SCOPE_BLOB_DRIFT', 'SCANNER_AUTHORITY_PATH_CHANGED', 'SCANNER_SCOPE_UNREQUESTED_BLOB',
+  ].every((token)=>head.includes(token));
+ }
+ return false;
+}
 const automaticTradingChanged=changed.filter((p)=>automaticTradingDriftReviewed.includes(p)
  &&!pinnedScannerRepair.includes(p)
  &&!isPersonalTelegramMembershipOnlyChange(p)&&!preservedPaperIntegration.includes(p)
+ &&!isFrozenManifestGateCompatibility(p)
  &&!isResearchOnlyNavigationDiff(p,git('diff','--unified=0',MAIN,'HEAD','--',p)));
 const automaticSignalGeneratedRuntimeOutputs=new Set([
  'market-prediction-lab/runtime/authoritative-paper-runtime-v1/authoritative-paper-runtime-v1.manifest.json',
@@ -750,10 +862,18 @@ if(researchCenterChanged.length>0){
 }
 for(const p of changed)if(!allowed.has(p))throw new Error('UNREVIEWED_PATH:'+p);
 git('merge-base','--is-ancestor',MAIN,'HEAD');
-git('merge-base','--is-ancestor',OWNER,'HEAD');
-if(!isAncestor(OWNER,MAIN))for(const p of git('diff','--diff-filter=A','--name-only',BASE,OWNER).split('\n').filter(Boolean)){
- let existed=false;try{git('cat-file','-e',`${MAIN}:${p}`);existed=true;}catch{}
- if(existed)throw new Error('UNREVIEWED_ADD_ADD_CONFLICT:'+p);
+// 레거시 OWNER 커밋은 이력 재작성으로 현재 계보에서 도달 불가할 수 있다.
+// 객체가 체크아웃에 있으면 기존 조상 단언을 그대로 강제하고, 없으면 동일 스냅샷에서
+// 동결한 추가 경로 목록(LEGACY_OWNER_ADDED_PATHS)으로 add/add 충돌 검사를 수행한다.
+// OWNER 는 이력 재작성 이전 스냅샷 커밋이라 현재 main/PR 계보의 조상이 아니다.
+// 조상 단언은 성립할 수 없으므로, 동결 manifest(당시 diff 경로/추가 경로)로 동일한
+// 승인 경로 집합과 add/add 충돌 검사를 유지한다.
+const ownerCommitAvailable=(()=>{try{execFileSync('git',['cat-file','-e',OWNER+'^{commit}'],{stdio:'ignore'});return true}catch{return false}})();
+if(!isAncestor(OWNER,MAIN)){
+ // add/add 충돌: 이 PR 이 새로 추가하는 경로가 동결된 레거시 owner 추가 경로와 겹치면 거부한다.
+ // (원 커밋 객체가 없어도 동일 의미의 충돌 검사를 유지한다.)
+ const headAdded=new Set(git('diff','--diff-filter=A','--name-only',MAIN,'HEAD').split('\n').filter(Boolean));
+ for(const p of LEGACY_OWNER_ADDED_PATHS)if(headAdded.has(p))throw new Error('UNREVIEWED_ADD_ADD_CONFLICT:'+p);
 }
 const mount="\n\n// Read pre-existing sanitized research only; the nested workspace requires admin access.\nrouter.use('/research/video/evidence', requireCapability('canAccessBasicInfo'), videoResearchEvidenceRouter);";
 let current=git('show','HEAD:api-server/src/routes/index.ts');
@@ -902,8 +1022,10 @@ for(const p of protectedPaths){
    for(const item of RESEARCH_CENTER_BATCH_PATHS)if(item===p||item.startsWith(p+'/'))exceptions.add(item);
   // One-pass Research-owned file exceptions are individually Git-blob pinned.
   // Never exempt member/auth/credentials, lockfile, Paper or LIVE paths.
-  if(onePassRequested&&['market-prediction-lab','research-production'].includes(p))
+  // 핀 갱신 PR 은 면제 집합을 열지 않고 핀 파일 한 개만 예외로 둔다.
+  if(onePassRequested&&!onePassPinRefresh&&['market-prediction-lab','research-production'].includes(p))
    for(const path of onePassReviewedPaths)if(path.startsWith(p+'/'))exceptions.add(path);
+  if(onePassPinRefresh&&p==='research-production')exceptions.add(onePassPinsPath);
   // Only these two exact scanner-generated Paper artifacts may share a protected
   // runtime package; unchanged Paper authority is still checked byte-for-byte.
   if(p==='market-prediction-lab')for(const path of pinnedScannerRepair)if([

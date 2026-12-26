@@ -1,3 +1,4 @@
+import { describeErrorForDisplay } from '@/lib/error-reason';
 import { authorizedFetch } from '@/lib/auth-fetch';
 import {
 	useCallback,
@@ -1713,7 +1714,7 @@ export default function PortfolioPage() {
 
 										<div className="min-w-0">
 											<p className="break-keep text-sm font-extrabold leading-6 text-destructive">
-												{error}
+												{describeErrorForDisplay(error)}
 											</p>
 
 											<button

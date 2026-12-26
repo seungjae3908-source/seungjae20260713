@@ -1,3 +1,4 @@
+import { describeErrorForDisplay } from '@/lib/error-reason';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { authorizedFetch, type AuthorizedFetchOptions } from '@/lib/auth-fetch';
 import { useAuth } from '@/lib/auth';
@@ -590,7 +591,7 @@ export function UserBrokerTelegramPanel() {
         </span>
       </div>
 
-      {error ? <div role="alert" className="mt-3 rounded-xl bg-destructive/10 p-3 text-xs text-destructive">{error}</div> : null}
+      {error ? <div role="alert" className="mt-3 rounded-xl bg-destructive/10 p-3 text-xs text-destructive">{describeErrorForDisplay(error)}</div> : null}
       {syncNotice ? <p role="status" className="mt-3 rounded-xl bg-secondary p-3 text-xs font-bold">{syncNotice}</p> : null}
 
       {state ? <>

@@ -1,3 +1,4 @@
+import { describeErrorForDisplay } from '@/lib/error-reason';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'wouter';
@@ -140,7 +141,7 @@ export function ResearchCopilotPanel({ onOpenReview }: { onOpenReview?: () => vo
           <div className="mt-4 flex flex-wrap gap-2">{ACTIONS.map(([task, label]) => <button key={task} className={button} disabled={busy || snapshot.isError || snapshot.isFetching || !data.ai.available} onClick={() => ask(task)}>{label}</button>)}</div>
         </section>
         {busy ? <p role="status">연구 요청을 검증하는 중…</p> : null}
-        {error ? <p role="alert" className="rounded-xl border border-destructive p-4">{error}</p> : null}
+        {error ? <p role="alert" className="rounded-xl border border-destructive p-4">{describeErrorForDisplay(error)}</p> : null}
         {visibleReview?.review ? <section aria-label="AI 연구 제안" className="rounded-2xl border border-primary/40 bg-card p-4">
           <h2 className="font-bold">검증 전 연구 제안 · {visibleReview.review.provider} / {visibleReview.review.model}</h2>
           <p className="mt-2 text-sm">{visibleReview.review.summary}</p>
