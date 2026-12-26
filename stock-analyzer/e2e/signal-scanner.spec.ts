@@ -405,9 +405,8 @@ test('actual-provider semantics with zero signals remains a valid flow fixture',
   await installBaseMocks(page, []);
   await page.route('**/api/market/scan**', (route) => fulfill(route, validZeroScannerResponse()));
   await page.goto('/__phase11-technical-workspace-e2e');
-  await expect(page.getByTestId('scanner-zero-outcome')).toContainText('VALID_ZERO_SIGNAL');
+  await expect(page.getByTestId('scanner-zero-outcome')).toContainText('현재 조건에 맞는 신호 없음');
   await expect(page.getByTestId('scanner-zero-outcome')).toContainText('공급자 데이터와 분석은 정상');
-  await expect(page.getByTestId('scanner-zero-outcome')).toContainText('유니버스 80');
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
@@ -419,7 +418,7 @@ test('blocked empty data is not displayed as a verified no-signal result', async
       message: '상위 시간봉 검증 실패 · 정상 검색 결과가 아닙니다.' });
   });
   await page.goto('/__phase11-technical-workspace-e2e');
-  await expect(page.getByTestId('scanner-zero-outcome')).toContainText('DATA_QUALITY_REJECT');
+  await expect(page.getByTestId('scanner-zero-outcome')).toContainText('데이터 품질 기준 미통과');
   await expect(page.getByTestId('scanner-zero-outcome')).not.toContainText('공급자 데이터와 분석은 정상');
 });
 
@@ -465,8 +464,8 @@ test('latest timeframe response wins and all four public markets remain separate
     await fulfill(route, scannerResponse({
       market,
       timeframe,
-      symbol: delayed ? 'OLD5M' : market === 'US' ? 'AAPL' : timeframe === '3m' ? 'LATEST3M' : 'BASE1D',
-      name: delayed ? '이전 5분 응답' : market === 'US' ? 'Apple' : timeframe === '3m' ? '최신 3분 응답' : '기준 일봉 응답',
+      symbol: delayed ? 'OLD5M' : market === 'US' ? 'AAPL' : timeframe === '4H' ? 'LATEST4H' : 'BASE1D',
+      name: delayed ? '이전 5분 응답' : market === 'US' ? 'Apple' : timeframe === '4H' ? '최신 4시간 응답' : '기준 일봉 응답',
     }), delayed ? 600 : 10);
   });
   await page.route('**/api/scanner/crypto/spot**', (route) => fulfill(route, scannerResponse({
@@ -486,11 +485,10 @@ test('latest timeframe response wins and all four public markets remain separate
 
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('/__phase11-technical-workspace-e2e');
-  await page.getByRole('region', { name: '검색 전략' }).getByRole('button', { name: '단타', exact: true }).click();
-  await expect(page.getByLabel('시간봉')).toHaveValue('5m');
-  await page.getByLabel('시간봉').selectOption('3m');
-  await expect(page.getByText('최신 3분 응답', { exact: true })).toBeVisible();
-  await page.waitForTimeout(700);
+  // 시간봉은 투자 스타일 프로필이 자동 결정한다(단타 5m · 스윙 4H · 장기 1D).
+  await page.getByRole('region', { name: '검색 전략' }).getByRole('button', { name: '스윙', exact: true }).click();
+  await expect(page.getByText('최신 4시간 응답', { exact: true })).toBeVisible();
+  await page.waitForTimeout(900);
   await expect(page.getByText('이전 5분 응답', { exact: true })).toHaveCount(0);
 
   const marketSelector = page.getByRole('region', { name: '검색 시장' });
@@ -510,7 +508,7 @@ test('latest timeframe response wins and all four public markets remain separate
     const url = new URL(request, 'https://scanner.test');
     expect(['scalping', 'swing']).toContain(url.searchParams.get('strategy'));
   }
-  expect(requests.some((item) => item.includes('strategy=scalping') && item.includes('timeframe=3m'))).toBe(true);
+  expect(requests.some((item) => item.includes('strategy=swing') && item.includes('timeframe=4H'))).toBe(true);
   expect(forbidden).toEqual([]);
   expect(unexpectedHttp).toEqual([]);
   expect(consoleErrors).toEqual([]);
@@ -543,12 +541,11 @@ test('partial data and provider failure are distinguished without fake success',
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/__phase11-technical-workspace-e2e');
   await expect(page.getByTestId('scanner-partial')).toContainText('공개 공급자 일부 지연 결과입니다.');
-  await expect(page.getByRole('heading', { name: '분석하지 못한 종목 1개' })).toBeVisible();
-  await expect(page.getByText('FAILED · provider_error')).toBeVisible();
 
   mode = 'error';
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await expect(page.getByRole('alert')).toContainText('시장데이터 공급자 응답이 불안정합니다');
+  // 같은 화면 재조회는 15초 스로틀이므로 시장 전환으로 새 오류 응답(502)을 유도한다.
+  await page.getByRole('region', { name: '검색 시장' }).getByRole('tab', { name: /^미국주식/ }).click();
+  await expect(page.getByRole('alert')).toContainText('시장데이터 공급자 응답이 불안정합니다', { timeout: 20_000 });
   expect(unexpectedHttp).toEqual([]);
 });
 

@@ -57,7 +57,7 @@ function hasVerifiedSignInGate(source) {
   const callbackApply = source.indexOf('applySession(next);', callbackStart);
 
   const signInStart = source.indexOf('async signIn(loginName, password) {');
-  const signUpStart = source.indexOf('async signUp(loginName, password) {', signInStart);
+  const signUpStart = source.indexOf('async signUp(loginName, password', signInStart);
   const barrierStart = source.indexOf('signingInRef.current = true;', signInStart);
   const verifiedSession = firstIndexAfter(source, [
     'const nextSession = await signInWithSupabase(name, password);',

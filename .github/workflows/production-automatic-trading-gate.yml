@@ -203,10 +203,11 @@ jobs:
           isolation=api-server/src/services/automatic-live-position-isolation.service.ts
           worker=api-server/src/services/member-auto-trading-background-worker.service.ts
           grep -Fq 'export const PRODUCTION_MIN_BITGET_LEVERAGE = 1 as const;' "$types"
-          grep -Fq 'export const PRODUCTION_MEMBER_MAX_BITGET_LEVERAGE = 3 as const;' "$types"
-          grep -Fq 'export const PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE = 7 as const;' "$types"
-          grep -Fq 'export type BitgetLeverage = 1 | 2 | 3 | 4 | 5 | 6 | 7;' "$types"
-          grep -Fq 'leverage < PRODUCTION_MIN_BITGET_LEVERAGE || leverage > PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE' "$risk"
+          grep -Fq 'export const PRODUCTION_MEMBER_MAX_BITGET_LEVERAGE = 10 as const;' "$types"
+          grep -Fq 'export const PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE = 10 as const;' "$types"
+          grep -Fq 'export type BitgetLeverage = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;' "$types"
+          grep -Fq 'leverage < PRODUCTION_MIN_BITGET_LEVERAGE' "$risk"
+          grep -Fq 'leverage > PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE' "$risk"
           grep -Fq "add(blockCodes, 'LEVERAGE_NOT_APPLICABLE_SPOT_OR_STOCK')" "$risk"
           grep -Fq "if (!isBitgetLeverage(leverage)) throw new Error('BITGET_LEVERAGE_LIMIT');" "$execution"
           grep -Fq 'position.leverage! < PRODUCTION_MIN_BITGET_LEVERAGE || position.leverage! > maximumLeverage' "$isolation"

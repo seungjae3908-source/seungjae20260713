@@ -666,7 +666,7 @@ jobs:
               api-server/scripts/verify-production-automatic-trading-gate.mjs
             )
             market_scope_guard_expected=(
-              0010672f4edec3e8e883011d1939e1eb74f3e17f
+              c77063ea6d83ff39a15ecc07ba6027e29227393d
               16b04cbe97fc43c573402c1e7fe590084e1adfc8
             )
             for i in "${!market_scope_guards[@]}"; do
