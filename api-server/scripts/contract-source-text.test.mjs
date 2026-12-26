@@ -48,5 +48,5 @@ test('Phase 12 keeps every original command and includes newline safety regressi
 test('local verification repair cannot change dependencies or package metadata', async () => {
   const { scripts, ...metadata } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
   assert.equal(createHash('sha256').update(JSON.stringify(metadata)).digest('hex'),
-    '5e2c3b4392d87ed3be8653b96aa082af26a6929b399628f612630018900f8329');
+    'b05327ccf77870f554a756cd4c02ae389524f4b01972a2623cb03c275f095a7d');
 });

@@ -83,7 +83,7 @@ test('switching the selected market cancels a late AI review and never shows it 
   await sheet.getByRole('button', { name: 'AI 근거 검토', exact: true }).click();
   await expect.poll(() => started).toBe(true);
   await sheet.getByRole('button', { name: 'Signal Detail 닫기' }).click();
-  await page.getByRole('region', { name: '검색 시장' }).getByRole('button', { name: /^미국주식/ }).click();
+  await page.getByRole('region', { name: '검색 시장' }).getByRole('tab', { name: /^미국주식/ }).click();
   await page.getByRole('button', { name: /^Apple AAPL · US · STOCK$/ }).click();
   await page.waitForTimeout(1100);
   await expect(sheet.getByTestId('scanner-ai-evidence-review')).not.toContainText('공개 근거를 검토했으며 수익성은 확인되지 않았습니다.');
@@ -305,7 +305,7 @@ for (const [width, height] of [[320, 760], [360, 800], [390, 844], [412, 915], [
     await page.setViewportSize({ width, height });
     await page.goto('/__phase11-technical-workspace-e2e');
     await expect(page.getByRole('heading', { name: 'AI 검색기', level: 1 })).toBeVisible();
-    await expect(page.getByRole('region', { name: '검색 시장' }).getByRole('button', { name: /^국내주식/ })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('region', { name: '검색 시장' }).getByRole('tab', { name: /^국내주식/ })).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('button', { name: /^삼성전자 005930 · KR · STOCK$/ })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     const scrollBoundary = await page.locator('main').evaluate((main) => {
@@ -385,13 +385,13 @@ test('all four markets continue from canonical signal identity to AI Chart with 
   const cases = [
     { market: /^국내주식/, card: /^삼성전자 005930/, url: /market=KR.*symbol=005930/ },
     { market: /^미국주식/, card: /^Apple AAPL/, url: /market=US.*symbol=AAPL/ },
-    { market: /^코인 현물/, card: /^비트코인 BTC/, url: /market=UPBIT.*symbol=BTC/ },
-    { market: /^코인 선물/, card: /^BTCUSDT · 코인 선물 · BITGET$/, url: /market=BITGET.*symbol=BTCUSDT/ },
+    { market: /^코인현물/, card: /^비트코인 BTC/, url: /market=UPBIT.*symbol=BTC/ },
+    { market: /^코인선물/, card: /^BTCUSDT · 코인 선물 · BITGET$/, url: /market=BITGET.*symbol=BTCUSDT/ },
   ];
   for (const item of cases) {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/__phase11-technical-workspace-e2e');
-    await page.getByRole('region', { name: '검색 시장' }).getByRole('button', { name: item.market }).click();
+    await page.getByRole('region', { name: '검색 시장' }).getByRole('tab', { name: item.market }).click();
     await page.getByRole('button', { name: item.card }).click();
     const detail = page.getByTestId('scanner-mobile-sheet').getByTestId('signal-detail');
     await expect(detail).toBeVisible();
@@ -434,7 +434,7 @@ test('a failed market switch never shows the previous market cards or treats the
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/__phase11-technical-workspace-e2e');
   await expect(page.getByRole('button', { name: /^삼성전자 005930/ })).toBeVisible();
-  await page.getByRole('region', { name: '검색 시장' }).getByRole('button', { name: /^미국주식/ }).click();
+  await page.getByRole('region', { name: '검색 시장' }).getByRole('tab', { name: /^미국주식/ }).click();
   await expect(page.getByRole('button', { name: /^삼성전자 005930/ })).toHaveCount(0);
   await expect(page.getByRole('alert')).toBeVisible();
 });
@@ -486,7 +486,7 @@ test('latest timeframe response wins and all four public markets remain separate
 
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('/__phase11-technical-workspace-e2e');
-  await page.getByRole('region', { name: '검색 전략' }).getByRole('button', { name: /단타 Engine/ }).click();
+  await page.getByRole('region', { name: '검색 전략' }).getByRole('button', { name: '단타', exact: true }).click();
   await expect(page.getByLabel('시간봉')).toHaveValue('5m');
   await page.getByLabel('시간봉').selectOption('3m');
   await expect(page.getByText('최신 3분 응답', { exact: true })).toBeVisible();
@@ -494,12 +494,12 @@ test('latest timeframe response wins and all four public markets remain separate
   await expect(page.getByText('이전 5분 응답', { exact: true })).toHaveCount(0);
 
   const marketSelector = page.getByRole('region', { name: '검색 시장' });
-  await marketSelector.getByRole('button', { name: /^미국주식/ }).click();
+  await marketSelector.getByRole('tab', { name: /^미국주식/ }).click();
   await expect(page.getByText('Apple', { exact: true })).toBeVisible();
-  await marketSelector.getByRole('button', { name: /^코인 현물/ }).click();
+  await marketSelector.getByRole('tab', { name: /^코인현물/ }).click();
   await expect(page.getByText('비트코인', { exact: true })).toBeVisible();
   await expect(page.getByText(/현물 Scanner에는 숏·레버리지를 적용하지 않습니다/)).toBeVisible();
-  await marketSelector.getByRole('button', { name: /^코인 선물/ }).click();
+  await marketSelector.getByRole('tab', { name: /^코인선물/ }).click();
   await expect(page.getByText('BTCUSDT', { exact: true }).first()).toBeVisible();
 
   expect(requests.some((item) => item.includes('market=KR'))).toBe(true);
@@ -694,7 +694,7 @@ test('scanner requestKey resets generatedAt freshness across real market and tim
   await page.goto('/__phase11-technical-workspace-e2e');
   await expect(page.getByText('KR 최신 기준', { exact: true })).toBeVisible();
   const marketSelector = page.getByRole('region', { name: '검색 시장' });
-  await marketSelector.getByRole('button', { name: /^미국주식/ }).click();
+  await marketSelector.getByRole('tab', { name: /^미국주식/ }).click();
   await expect(page.getByText('US 4시간 컨텍스트', { exact: true })).toBeVisible();
   await expect(page.getByLabel('시간봉')).toHaveValue('4H');
   await page.getByLabel('시간봉').selectOption('60m');
@@ -726,12 +726,12 @@ test('scanner market and timeframe race keeps the newest context when an older r
   await page.goto('/__phase11-technical-workspace-e2e');
   await expect(page.getByText('기준 KR', { exact: true })).toBeVisible();
   const marketSelector = page.getByRole('region', { name: '검색 시장' });
-  await marketSelector.getByRole('button', { name: /^미국주식/ }).click();
+  await marketSelector.getByRole('tab', { name: /^미국주식/ }).click();
   await page.getByLabel('시간봉').selectOption('60m');
   await expect(page.getByText('현재 US 60분', { exact: true })).toBeVisible();
   await page.waitForTimeout(800);
   await expect(page.getByText('늦은 US 4시간', { exact: true })).toHaveCount(0);
-  await expect(marketSelector.getByRole('button', { name: /^미국주식/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(marketSelector.getByRole('tab', { name: /^미국주식/ })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByLabel('시간봉')).toHaveValue('60m');
   expect(requests).toContain('US:4H');
   expect(requests).toContain('US:60m');

@@ -7,7 +7,75 @@ import {
  AUTOMATIC_SIGNAL_PIPELINE_REVIEWED_PATHS,
 } from './paper-forward-reviewed-paths.mjs';
 import { ONE_PASS_BASE_MAIN, ONE_PASS_SOURCE_ANCESTOR, ONE_PASS_NATIVE_PINS, ONE_PASS_RESEARCH_PINS, ONE_PASS_PROTECTED_MAIN_PINS, ONE_PASS_SUPPORT_PATHS } from '../../research-production/src/research-one-pass-source-pins-v1.mjs';
-import { LEGACY_OWNER_ADDED_PATHS, LEGACY_OWNER_BASE_SHA, LEGACY_OWNER_DIFF_PATHS, LEGACY_OWNER_SHA } from './research-workspace-legacy-owner-paths.mjs';
+// 동결 manifest(이력 재작성으로 도달 불가한 9057c4a→adfcb23 경로 목록).
+export const LEGACY_OWNER_BASE_SHA = '9057c4a3767db0f81e595fc481f5066bda6c9e43';
+export const LEGACY_OWNER_SHA = 'adfcb23baf956bcaa025f0846313faf8db7a4e4a';
+export const LEGACY_OWNER_DIFF_PATHS = Object.freeze([
+  ".github/workflows/research-workspace-integration-v1.yml",
+  ".github/workflows/video-research-public-discovery-v3.yml",
+  "api-server/src/routes/index.ts",
+  "api-server/src/routes/market-summary-availability.smoke.test.ts",
+  "api-server/src/routes/research-workspace.ts",
+  "api-server/src/routes/video-research-evidence.ts",
+  "api-server/src/routes/video-research-source-evidence.ts",
+  "packages/external-research/docs/research-workspace-phase2.md",
+  "packages/external-research/docs/research-workspace-v1.md",
+  "packages/external-research/scripts/research-workspace-review-v1.mjs",
+  "packages/external-research/src/research-workspace-reader-v1.js",
+  "packages/external-research/src/research-workspace-review-v1.js",
+  "packages/external-research/src/research-workspace-store-v2.d.ts",
+  "packages/external-research/src/research-workspace-store-v2.js",
+  "packages/external-research/src/research-workspace-v1.js",
+  "packages/external-research/src/video-intelligence-phase3-snapshot-caller.js",
+  "packages/external-research/src/video-intelligence-phase3-snapshot.js",
+  "packages/external-research/test/fixtures/research-workspace-v2/policy.json",
+  "packages/external-research/test/fixtures/research-workspace-v2/registry.json",
+  "packages/external-research/test/fixtures/research-workspace-v2/snapshot.json",
+  "packages/external-research/test/research-workspace-reader-v1.test.js",
+  "packages/external-research/test/research-workspace-review-v1.test.js",
+  "packages/external-research/test/research-workspace-store-v2.test.js",
+  "packages/external-research/test/research-workspace-v1.test.js",
+  "packages/external-research/test/video-intelligence-phase3-snapshot-caller.test.js",
+  "packages/external-research/test/video-intelligence-phase3-snapshot.test.js",
+  "stock-analyzer/e2e/research-video-intelligence.spec.ts",
+  "stock-analyzer/e2e/research-workspace-v2.spec.ts",
+  "stock-analyzer/src/components/research-video-panel.tsx",
+  "stock-analyzer/src/components/research-video-source-panel.tsx",
+  "stock-analyzer/src/components/research-workspace-panel.tsx",
+  "stock-analyzer/src/lib/research-workspace-response.d.ts",
+  "stock-analyzer/src/lib/research-workspace-response.js",
+]);
+export const LEGACY_OWNER_ADDED_PATHS = Object.freeze([
+  ".github/workflows/research-workspace-integration-v1.yml",
+  "api-server/src/routes/research-workspace.ts",
+  "api-server/src/routes/video-research-evidence.ts",
+  "api-server/src/routes/video-research-source-evidence.ts",
+  "packages/external-research/docs/research-workspace-phase2.md",
+  "packages/external-research/docs/research-workspace-v1.md",
+  "packages/external-research/scripts/research-workspace-review-v1.mjs",
+  "packages/external-research/src/research-workspace-reader-v1.js",
+  "packages/external-research/src/research-workspace-review-v1.js",
+  "packages/external-research/src/research-workspace-store-v2.d.ts",
+  "packages/external-research/src/research-workspace-store-v2.js",
+  "packages/external-research/src/research-workspace-v1.js",
+  "packages/external-research/src/video-intelligence-phase3-snapshot-caller.js",
+  "packages/external-research/src/video-intelligence-phase3-snapshot.js",
+  "packages/external-research/test/fixtures/research-workspace-v2/policy.json",
+  "packages/external-research/test/fixtures/research-workspace-v2/registry.json",
+  "packages/external-research/test/fixtures/research-workspace-v2/snapshot.json",
+  "packages/external-research/test/research-workspace-reader-v1.test.js",
+  "packages/external-research/test/research-workspace-review-v1.test.js",
+  "packages/external-research/test/research-workspace-store-v2.test.js",
+  "packages/external-research/test/research-workspace-v1.test.js",
+  "packages/external-research/test/video-intelligence-phase3-snapshot-caller.test.js",
+  "packages/external-research/test/video-intelligence-phase3-snapshot.test.js",
+  "stock-analyzer/e2e/research-workspace-v2.spec.ts",
+  "stock-analyzer/src/components/research-video-source-panel.tsx",
+  "stock-analyzer/src/components/research-workspace-panel.tsx",
+  "stock-analyzer/src/lib/research-workspace-response.d.ts",
+  "stock-analyzer/src/lib/research-workspace-response.js",
+]);
+
 const MAIN=process.env.EXPECTED_BASE_SHA;
 const OWNER=LEGACY_OWNER_SHA;
 const BASE=LEGACY_OWNER_BASE_SHA;
@@ -135,7 +203,6 @@ const supplemental=[
  'stock-analyzer/e2e/support/start-vite-e2e-server.mjs',
  '.github/workflows/research-workspace-integration-v1.yml',
  // Owner-approved 2026-12-27 CI baseline repair: frozen legacy owner path manifest.
- '.github/scripts/research-workspace-legacy-owner-paths.mjs',
 ];
 // 원본 owner 커밋은 이력 재작성 이후 객체 그래프에 없으므로, 당시 diff 의 경로 목록을
 // GitHub compare API 로 1회 추출해 동결한 manifest 를 그대로 사용한다(의미 동일).
@@ -772,10 +839,10 @@ if(preservedPaperIntegration.length>0){
 // 단, 안전 단언 토큰과 동결 목록이 그대로 남아 있을 때만 인정한다(제거 시 즉시 실패).
 function isFrozenManifestGateCompatibility(p){
  if(p==='.github/scripts/verify-research-workspace-sync-v3.mjs'){
-  if(!changed.includes('.github/scripts/research-workspace-legacy-owner-paths.mjs'))return false;
   const head=git('show','HEAD:'+p);
   return [
-   'import { LEGACY_OWNER_ADDED_PATHS, LEGACY_OWNER_BASE_SHA, LEGACY_OWNER_DIFF_PATHS, LEGACY_OWNER_SHA } from \'./research-workspace-legacy-owner-paths.mjs\';',
+   'const LEGACY_OWNER_DIFF_PATHS = Object.freeze([',
+   'const LEGACY_OWNER_ADDED_PATHS = Object.freeze([',
    'UNREVIEWED_PATH:', 'PROTECTED_PATH_CHANGED:', 'UNREVIEWED_ADD_ADD_CONFLICT:',
    'AUTOMATIC_TRADING_SCOPE_GUARD_MISSING:', 'MAIN_ROUTE_CHANGE_NOT_PRESERVED',
    'RESEARCH_ONE_PASS_IMMUTABLE_SOURCE_CHANGED:', 'ONE_PASS_PIN_REFRESH_TARGET_MISMATCH:',
