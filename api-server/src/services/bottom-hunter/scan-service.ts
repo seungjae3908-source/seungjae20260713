@@ -193,6 +193,8 @@ export interface LaneScanOutput {
   summary: LaneSummary;
   candidates: CandidateCard[];
   population: PopulationRow[];
+  /** 이번 스캔에서 새로 발생한 상태 전이(후보 ABSENT→NONE 잡음 제외). */
+  transitions?: TransitionRecord[];
 }
 
 export interface TransitionRecord {
@@ -1001,7 +1003,7 @@ export async function scanLane(laneId: LaneId, options: ScanOptions = {}): Promi
     });
   }
 
-  return { summary, candidates, population };
+  return { summary, candidates, population, transitions };
 }
 
 function peakOf(

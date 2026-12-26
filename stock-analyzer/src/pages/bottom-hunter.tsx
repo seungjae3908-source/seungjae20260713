@@ -338,6 +338,249 @@ function CandidateCardView({ card }: { card: Card }) {
   );
 }
 
+
+// ───────────────────── ULTIMATE 2.0: 운영 현황(Telegram·성과·스케줄러) ─────────────────────
+
+interface HorizonPerf {
+  horizon: string;
+  horizon_days: number;
+  total: number;
+  evaluated: number;
+  success: number;
+  failure: number;
+  not_judgable: number;
+  not_due: number;
+  in_progress: number;
+  data_missing: number;
+  delisted: number;
+  hit_rate: number | null;
+  hit_rate_denominator: number;
+  invalidation_rate: number | null;
+  avg_mfe: number | null;
+  avg_mae: number | null;
+  avg_evaluation_hours: number | null;
+}
+
+interface PerfSummaryLite { signals: number; horizons: HorizonPerf[] }
+
+interface LaneOverview {
+  timezone: string;
+  date: string;
+  room: { configured: boolean; isolationOk: boolean; missingEnvKey: string | null; botTokenPresent: boolean; room: string };
+  session: { state: string; exchangeCalendar: string | null; dayStatus: string | null; timezone: string; inSession: boolean };
+  todaySignals: Record<string, number>;
+  totalSignals: number;
+  unknownSymbols: number | null;
+  unknownGroupRate: number | null;
+  lastScanAtKst: string | null;
+  lastScanAt: number | null;
+  dataStatus: string | null;
+  evalCounts: { evaluated: number; pending: number; dataMissing: number; total: number };
+  performance: { d7: PerfSummaryLite; d30: PerfSummaryLite; all: PerfSummaryLite; early: PerfSummaryLite; confirm: PerfSummaryLite };
+  conversions: {
+    early_total: number; early_converted_to_confirm: number; conversion_rate: number | null;
+    confirm_total: number; confirm_invalidated: number; confirm_invalidation_rate: number | null; confirm_expired: number;
+  };
+  todayDeliveries: Record<string, number>;
+  lastReportSentAtKst: string | null;
+  lastReportId: string | null;
+}
+
+interface DeliveryLite {
+  delivery_id: string;
+  kind: string;
+  market: string;
+  room: string;
+  signal_id: string | null;
+  status: string;
+  message_id: number | null;
+  error_code: string | null;
+  attempts: number;
+  attempted_at: number;
+  attempted_at_kst: string;
+  dry_run: boolean;
+}
+
+interface SchedulerRunLite {
+  run_id: string;
+  mode: string;
+  status: string;
+  started_at: number;
+  finished_at: number;
+  lanes: string[];
+  scanned_lanes: string[];
+  signals_created: number;
+  deliveries_attempted: number;
+  reports_sent: number;
+  errors: string[];
+  dry_run?: boolean;
+  started_at_kst?: string;
+}
+
+interface OverviewResponse {
+  ok: boolean;
+  telegram?: { sendingEnabled: boolean; watchSendingEnabled: boolean };
+  scheduler?: {
+    state: {
+      last_tick_at_kst: string | null;
+      last_cycle: { run_id: string; mode: string; status: string; finished_at: number; signals_created: number; deliveries_attempted: number; reports_sent: number; errors: string[] } | null;
+      dry_run: boolean;
+    } | null;
+    lock: { run_id: string; pid: number; started_at: number } | null;
+    locked: boolean;
+    runs: SchedulerRunLite[];
+  };
+  lanes?: Record<string, LaneOverview>;
+  recentDeliveries?: DeliveryLite[];
+  targetHitNote?: string;
+}
+
+const DELIVERY_LABEL: Record<string, string> = {
+  DELIVERED: '발송 성공',
+  FAILED: '발송 실패',
+  NOT_CONFIGURED: '방 미설정',
+  SKIPPED_DISABLED: '발송 비활성',
+  SKIPPED_DUPLICATE: '중복 차단',
+  OUTCOME_UNCONFIRMED: '결과 미확인',
+  DRY_RUN: '드라이런(미발송)',
+  PENDING: '대기',
+};
+
+const DELIVERY_COLOR: Record<string, string> = {
+  DELIVERED: PIXEL.green,
+  FAILED: PIXEL.red,
+  NOT_CONFIGURED: PIXEL.red,
+  OUTCOME_UNCONFIRMED: PIXEL.gold,
+  SKIPPED_DISABLED: PIXEL.textMuted,
+  SKIPPED_DUPLICATE: PIXEL.blue,
+  DRY_RUN: PIXEL.gold,
+};
+
+function horizonPerf1D(summary: PerfSummaryLite | undefined | null): HorizonPerf | null {
+  if (!summary || !Array.isArray(summary.horizons)) return null;
+  return summary.horizons.find((h) => h.horizon === '1D') ?? null;
+}
+
+function hitRateText(summary: PerfSummaryLite | undefined | null): string {
+  const h = horizonPerf1D(summary);
+  if (!h) return '확인 불가';
+  if (h.hit_rate === null) {
+    return `NOT_AVAILABLE(평가완료 ${h.hit_rate_denominator}건)`;
+  }
+  return `${fmtPercent(h.hit_rate)} (성공 ${h.success}/${h.hit_rate_denominator}건${h.hit_rate_denominator < 30 ? ' · 표본 적음·통계 미검증' : ''})`;
+}
+
+function horizonsLine(summary: PerfSummaryLite | undefined | null): string {
+  if (!summary || !Array.isArray(summary.horizons)) return '확인 불가';
+  return summary.horizons
+    .map((h) => `${h.horizon}:${h.hit_rate === null ? 'N/A' : fmtPercent(h.hit_rate)}(${h.success}/${h.hit_rate_denominator})`)
+    .join(' · ');
+}
+
+function evalLine(summary: PerfSummaryLite | undefined | null): string {
+  const h = horizonPerf1D(summary);
+  if (!h) return '확인 불가';
+  return `평가 ${h.evaluated} · 진행중 ${h.in_progress} · 미도래 ${h.not_due} · 결측 ${h.data_missing} · 상장폐지 ${h.delisted} · 방향미확정 ${h.not_judgable}`;
+}
+
+function RoomChip({ lane, room, sendingEnabled }: { lane: string; room?: LaneOverview['room']; sendingEnabled: boolean | undefined }) {
+  const ok = room?.configured === true && room?.isolationOk === true;
+  return (
+    <span style={{
+      fontFamily: PIXEL_MONO, fontSize: 11.5, padding: '2px 8px',
+      border: `1px solid ${ok ? PIXEL.green : PIXEL.red}`, color: ok ? PIXEL.green : PIXEL.red,
+    }}>
+      {lane} 방 {ok ? '연결됨' : `미설정/격리실패${room?.missingEnvKey ? `(${room.missingEnvKey})` : ''}`}
+      {ok && sendingEnabled === false ? ' · 발송 비활성' : ''}
+    </span>
+  );
+}
+
+function LaneOpsSection({
+  lane, laneLabel, ov, targetHitNote, previewText, previewLoading, onPreview,
+}: {
+  lane: LaneId;
+  laneLabel: string;
+  ov: LaneOverview | null;
+  targetHitNote: string | undefined;
+  previewText: string | null;
+  previewLoading: boolean;
+  onPreview: () => void;
+}) {
+  if (!ov) {
+    return (
+      <section style={{ ...boxStyle, display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div style={{ fontFamily: PIXEL_MONO, fontSize: 12.5, fontWeight: 700 }}>{lane} 운영 현황 · Telegram · 성과 · 스케줄러</div>
+        <div style={{ fontSize: 12.5, color: PIXEL.goldDim }}>운영 현황 데이터를 불러오지 못했습니다(확인 불가). 0으로 처리하지 않습니다.</div>
+      </section>
+    );
+  }
+  const todayTotal = ov.todaySignals?.total ?? 0;
+  const delivered = ov.todayDeliveries?.DELIVERED ?? 0;
+  const failed = (ov.todayDeliveries?.FAILED ?? 0) + (ov.todayDeliveries?.NOT_CONFIGURED ?? 0) + (ov.todayDeliveries?.OUTCOME_UNCONFIRMED ?? 0);
+  const dry = ov.todayDeliveries?.DRY_RUN ?? 0;
+  const conv = ov.conversions;
+  const convTotal = conv.early_converted_to_confirm + conv.early_total + conv.confirm_total + conv.confirm_invalidated;
+  return (
+    <section style={{ ...boxStyle, display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+        <div style={{ fontFamily: PIXEL_MONO, fontSize: 12.5, fontWeight: 700 }}>{lane} {laneLabel} 운영 현황 · Telegram · 성과 · 스케줄러</div>
+        <span style={{ fontFamily: PIXEL_MONO, fontSize: 11.5, color: PIXEL.textMuted }}>
+          기준일 {ov.date} ({ov.timezone}) · 세션 {ov.session.state}
+          {ov.session.exchangeCalendar ? ` · ${ov.session.exchangeCalendar}` : ''}{ov.session.dayStatus ? ` · ${ov.session.dayStatus}` : ''}
+        </span>
+        <span style={{ fontFamily: PIXEL_MONO, fontSize: 11.5, color: ov.room.configured && ov.room.isolationOk ? PIXEL.green : PIXEL.red }}>
+          {ov.room.configured && ov.room.isolationOk ? 'Telegram 전용 방 연결됨' : `Telegram 방 미설정/격리실패${ov.room.missingEnvKey ? ` (${ov.room.missingEnvKey})` : ''}`}
+        </span>
+        <span style={{ fontFamily: PIXEL_MONO, fontSize: 11.5, color: PIXEL.textMuted }}>
+          Bot 토큰 {ov.room.botTokenPresent ? '설정됨' : '없음'}
+        </span>
+        <button type="button" onClick={onPreview} disabled={previewLoading} style={{
+          marginLeft: 'auto', fontFamily: PIXEL_SANS, fontSize: 12, padding: '3px 10px',
+          border: `1px solid ${PIXEL.line}`, background: PIXEL.shell, color: PIXEL.text, cursor: 'pointer', opacity: previewLoading ? 0.6 : 1,
+        }}>
+          {previewLoading ? '보고서 생성 중…' : '일일 보고서 미리보기(발송 안 함)'}
+        </button>
+      </div>
+
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, fontFamily: PIXEL_MONO, fontSize: 12 }}>
+        <span>당일 신호 <b>{todayTotal}</b> (EARLY {ov.todaySignals?.EARLY ?? 0} · CONFIRM {ov.todaySignals?.CONFIRM ?? 0} · WATCH {ov.todaySignals?.WATCH ?? 0})</span>
+        <span>누적 신호 <b>{ov.totalSignals}</b></span>
+        <span>오늘 발송 성공 <b style={{ color: delivered > 0 ? PIXEL.green : PIXEL.text }}>{delivered}</b> · 실패 <b style={{ color: failed > 0 ? PIXEL.red : PIXEL.text }}>{failed}</b> · 드라이런 <b>{dry}</b></span>
+        <span>평가 완료 <b>{ov.evalCounts.evaluated}</b> · 평가 대기 <b style={{ color: ov.evalCounts.pending > 0 ? PIXEL.gold : PIXEL.text }}>{ov.evalCounts.pending}</b> · 결측/상폐 <b>{ov.evalCounts.dataMissing}</b></span>
+        <span>UNKNOWN 포함 심볼 <b>{ov.unknownSymbols === null ? '확인 불가' : ov.unknownSymbols}</b> · 판정불가 그룹 비율 <b>{fmtPercent(ov.unknownGroupRate)}</b></span>
+        <span>마지막 스캔 <b>{fmtTime(ov.lastScanAtKst)}</b> ({ov.dataStatus ?? '확인 불가'})</span>
+        <span>마지막 정상 보고서 <b>{ov.lastReportSentAtKst ? fmtTime(ov.lastReportSentAtKst) : '발송 기록 없음'}</b>{ov.lastReportId ? ` (${ov.lastReportId})` : ''}</span>
+      </div>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 3, fontFamily: PIXEL_MONO, fontSize: 11.5, borderTop: `1px solid ${PIXEL.line}`, paddingTop: 6 }}>
+        <div>적중률(방향·1D) 최근 7일: <b>{hitRateText(ov.performance.d7)}</b></div>
+        <div style={{ color: PIXEL.textMuted }}>  {evalLine(ov.performance.d7)}</div>
+        <div>적중률(방향·1D) 최근 30일: <b>{hitRateText(ov.performance.d30)}</b></div>
+        <div style={{ color: PIXEL.textMuted }}>  {evalLine(ov.performance.d30)}</div>
+        <div>누적 전체(horizon별): <b>{horizonsLine(ov.performance.all)}</b></div>
+        <div style={{ color: PIXEL.textMuted }}>  {evalLine(ov.performance.all)}</div>
+        <div>EARLY 성과(전체): <b>{hitRateText(ov.performance.early)}</b> · CONFIRM 성과(전체): <b>{hitRateText(ov.performance.confirm)}</b></div>
+        <div style={{ color: PIXEL.textMuted }}>  EARLY→CONFIRM 전환율 {conv.conversion_rate === null ? 'NOT_AVAILABLE' : `${fmtPercent(conv.conversion_rate)} (${conv.early_converted_to_confirm}/${conv.early_total})`} · CONFIRM 이후 무효화율 {conv.confirm_invalidation_rate === null ? 'NOT_AVAILABLE' : `${fmtPercent(conv.confirm_invalidation_rate)} (${conv.confirm_invalidated}/${conv.confirm_total})`} · 만료 {conv.confirm_expired}</div>
+        <div style={{ color: PIXEL.textMuted }}>
+          목표 도달률: NOT_AVAILABLE — {targetHitNote ?? '목표 수익률 설정 미승인'} · 적중률은 방향 일치 비율이며 수익성이 아닙니다(비용 미반영).
+        </div>
+      </div>
+
+      {previewText !== null ? (
+        <div style={{ borderTop: `1px solid ${PIXEL.line}`, paddingTop: 6 }}>
+          <div style={{ fontFamily: PIXEL_MONO, fontSize: 11.5, color: PIXEL.textMuted, marginBottom: 4 }}>
+            일일 보고서 미리보기 — 발송하지 않았습니다(dry-run).
+          </div>
+          <pre style={{ margin: 0, fontFamily: PIXEL_MONO, fontSize: 11, whiteSpace: 'pre-wrap', color: PIXEL.text, maxHeight: 360, overflowY: 'auto' }}>
+            {previewText}
+          </pre>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 export default function BottomHunterPage(_props: { embedded?: boolean }) {
   const [market, setMarket] = useState<LaneId>('KR');
   const [topN, setTopN] = useState<number>(10);
@@ -351,8 +594,45 @@ export default function BottomHunterPage(_props: { embedded?: boolean }) {
   const [scanMessage, setScanMessage] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
   const [popStateFilter, setPopStateFilter] = useState<string>('ALL');
+  const [overview, setOverview] = useState<OverviewResponse | null>(null);
+  const [previewText, setPreviewText] = useState<string | null>(null);
+  const [previewLoading, setPreviewLoading] = useState<boolean>(false);
 
   const refresh = useCallback(() => setRefreshTick((v) => v + 1), []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const res = await authorizedFetch('/api/bottom-hunter/overview', { signal: controller.signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const body = await res.json() as OverviewResponse;
+        if (!controller.signal.aborted && body.ok) setOverview(body);
+      } catch {
+        if (!controller.signal.aborted) setOverview(null);
+      }
+    })();
+    return () => controller.abort();
+  }, [refreshTick]);
+
+  useEffect(() => {
+    setPreviewText(null);
+  }, [market]);
+
+  const loadReportPreview = useCallback(async () => {
+    if (previewLoading) return;
+    setPreviewLoading(true);
+    try {
+      const res = await authorizedFetch(`/api/bottom-hunter/reports/preview?lane=${market}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const body = await res.json() as { ok?: boolean; text?: string };
+      setPreviewText(body.text ?? '보고서 텍스트를 받지 못했습니다(확인 불가).');
+    } catch (error) {
+      setPreviewText(`보고서 미리보기 실패: ${(error as Error).message || '확인 불가'}`);
+    } finally {
+      setPreviewLoading(false);
+    }
+  }, [market, previewLoading]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -517,6 +797,118 @@ export default function BottomHunterPage(_props: { embedded?: boolean }) {
           <button key={n} type="button" onClick={() => setTopN(n)} style={chipStyle(topN === n)}>{n}</button>
         ))}
       </div>
+
+      <section style={{ ...boxStyle, display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+          <div style={{ fontFamily: PIXEL_MONO, fontSize: 12.5, fontWeight: 700 }}>Telegram · 스케줄러 상태</div>
+          <span style={{ fontFamily: PIXEL_MONO, fontSize: 11.5, color: overview?.telegram?.sendingEnabled ? PIXEL.green : PIXEL.gold }}>
+            자동 발송 {overview ? (overview.telegram?.sendingEnabled ? '활성(ENV true)' : '비활성(기본·승인 전)') : '확인 불가'}
+            {' · '}WATCH {overview ? (overview.telegram?.watchSendingEnabled ? '설정됨' : '미설정') : '확인 불가'}
+          </span>
+          <span style={{ fontFamily: PIXEL_MONO, fontSize: 11.5, color: overview?.scheduler?.locked ? PIXEL.gold : PIXEL.textMuted }}>
+            스케줄러 마지막 틱 {overview?.scheduler?.state?.last_tick_at_kst ? fmtTime(overview.scheduler.state.last_tick_at_kst) : '실행 기록 없음'}
+            {overview?.scheduler?.state?.last_cycle ? ` · 마지막 사이클 ${overview.scheduler.state.last_cycle.mode}/${overview.scheduler.state.last_cycle.status}` : ''}
+            {overview?.scheduler?.locked ? ` · 잠금 보유(${overview.scheduler.lock?.run_id ?? '확인 불가'})` : ' · 잠금 없음'}
+            {overview?.scheduler?.state ? (overview.scheduler.state.dry_run ? ' · 드라이런 모드' : ' · 실제 발송 모드') : ''}
+          </span>
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          {LANES.map((lane) => (
+            <RoomChip key={lane.id} lane={lane.id} room={overview?.lanes?.[lane.id]?.room} sendingEnabled={overview?.telegram?.sendingEnabled} />
+          ))}
+        </div>
+        <div style={{ fontSize: 11, color: PIXEL.textMuted }}>
+          각 시장 방은 자기 시장 신호·보고서만 받습니다. 방이 미설정이거나 채팅방 ID 가 중복되면 임의로 대체하지 않고 미설정으로 기록합니다.
+        </div>
+      </section>
+
+      <LaneOpsSection
+        lane={market}
+        laneLabel={laneMeta.label}
+        ov={overview?.lanes?.[market] ?? null}
+        targetHitNote={overview?.targetHitNote}
+        previewText={previewText}
+        previewLoading={previewLoading}
+        onPreview={() => void loadReportPreview()}
+      />
+
+      <section style={{ ...boxStyle, display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div style={{ fontFamily: PIXEL_MONO, fontSize: 12.5, fontWeight: 700 }}>최근 신호 발송 이력 (모든 시장 · 최대 20건)</div>
+        {(overview?.recentDeliveries ?? []).length === 0 ? (
+          <div style={{ fontSize: 12, color: PIXEL.textMuted }}>
+            {overview ? '발송 이력이 없습니다(아직 신호 발송 시도 없음).' : '발송 이력 확인 불가.'}
+          </div>
+        ) : (
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ borderCollapse: 'collapse', width: '100%', fontFamily: PIXEL_MONO, fontSize: 11.5 }}>
+              <thead>
+                <tr style={{ textAlign: 'left', color: PIXEL.textMuted }}>
+                  <th style={{ borderBottom: `1px solid ${PIXEL.line}`, padding: '2px 4px' }}>시각(KST)</th>
+                  <th style={{ borderBottom: `1px solid ${PIXEL.line}`, padding: '2px 4px' }}>시장/방</th>
+                  <th style={{ borderBottom: `1px solid ${PIXEL.line}`, padding: '2px 4px' }}>종류</th>
+                  <th style={{ borderBottom: `1px solid ${PIXEL.line}`, padding: '2px 4px' }}>신호</th>
+                  <th style={{ borderBottom: `1px solid ${PIXEL.line}`, padding: '2px 4px' }}>상태</th>
+                  <th style={{ borderBottom: `1px solid ${PIXEL.line}`, padding: '2px 4px' }}>시도</th>
+                  <th style={{ borderBottom: `1px solid ${PIXEL.line}`, padding: '2px 4px' }}>메시지 ID</th>
+                  <th style={{ borderBottom: `1px solid ${PIXEL.line}`, padding: '2px 4px' }}>오류</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(overview?.recentDeliveries ?? []).map((d) => (
+                  <tr key={d.delivery_id}>
+                    <td style={{ padding: '2px 4px' }}>{fmtTime(d.attempted_at_kst)}</td>
+                    <td style={{ padding: '2px 4px' }}>{d.market} · {d.room}</td>
+                    <td style={{ padding: '2px 4px' }}>{d.kind}</td>
+                    <td style={{ padding: '2px 4px', color: PIXEL.textMuted, maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.signal_id ?? '—'}</td>
+                    <td style={{ padding: '2px 4px', color: DELIVERY_COLOR[d.status] ?? PIXEL.text }}>{DELIVERY_LABEL[d.status] ?? d.status}{d.dry_run ? ' · dry' : ''}</td>
+                    <td style={{ padding: '2px 4px' }}>{d.attempts}</td>
+                    <td style={{ padding: '2px 4px' }}>{d.message_id === null ? '—' : d.message_id}</td>
+                    <td style={{ padding: '2px 4px', color: PIXEL.textMuted }}>{d.error_code ?? '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section style={{ ...boxStyle, display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div style={{ fontFamily: PIXEL_MONO, fontSize: 12.5, fontWeight: 700 }}>스케줄러 최근 실행 이력</div>
+        {(overview?.scheduler?.runs ?? []).length === 0 ? (
+          <div style={{ fontSize: 12, color: PIXEL.textMuted }}>{overview ? '스케줄러 실행 이력이 없습니다(스케줄러 미기동 또는 아직 실행 전).' : '스케줄러 상태 확인 불가.'}</div>
+        ) : (
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ borderCollapse: 'collapse', width: '100%', fontFamily: PIXEL_MONO, fontSize: 11.5 }}>
+              <thead>
+                <tr style={{ textAlign: 'left', color: PIXEL.textMuted }}>
+                  <th style={{ borderBottom: `1px solid ${PIXEL.line}`, padding: '2px 4px' }}>시각(KST)</th>
+                  <th style={{ borderBottom: `1px solid ${PIXEL.line}`, padding: '2px 4px' }}>모드</th>
+                  <th style={{ borderBottom: `1px solid ${PIXEL.line}`, padding: '2px 4px' }}>상태</th>
+                  <th style={{ borderBottom: `1px solid ${PIXEL.line}`, padding: '2px 4px' }}>스캔</th>
+                  <th style={{ borderBottom: `1px solid ${PIXEL.line}`, padding: '2px 4px' }}>신호</th>
+                  <th style={{ borderBottom: `1px solid ${PIXEL.line}`, padding: '2px 4px' }}>발송시도</th>
+                  <th style={{ borderBottom: `1px solid ${PIXEL.line}`, padding: '2px 4px' }}>보고서</th>
+                  <th style={{ borderBottom: `1px solid ${PIXEL.line}`, padding: '2px 4px' }}>오류</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(overview?.scheduler?.runs ?? []).map((r) => (
+                  <tr key={r.run_id}>
+                    <td style={{ padding: '2px 4px' }}>{fmtTime(r.started_at_kst ?? new Date(r.started_at).toISOString())}</td>
+                    <td style={{ padding: '2px 4px' }}>{r.mode}{r.dry_run ? ' · dry' : ''}</td>
+                    <td style={{ padding: '2px 4px', color: r.status === 'OK' ? PIXEL.green : r.status === 'SKIPPED_LOCKED' ? PIXEL.gold : PIXEL.red }}>{r.status}</td>
+                    <td style={{ padding: '2px 4px' }}>{(r.scanned_lanes ?? []).join(',') || '—'}</td>
+                    <td style={{ padding: '2px 4px' }}>{r.signals_created}</td>
+                    <td style={{ padding: '2px 4px' }}>{r.deliveries_attempted}</td>
+                    <td style={{ padding: '2px 4px' }}>{r.reports_sent}</td>
+                    <td style={{ padding: '2px 4px', color: PIXEL.textMuted }}>{(r.errors ?? []).slice(0, 2).join(' / ') || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
 
       <section style={{ ...boxStyle, display: 'flex', flexDirection: 'column', gap: 6 }}>
         <div style={{ fontFamily: PIXEL_MONO, fontSize: 12.5, fontWeight: 700 }}>{market} {laneMeta.label} · {laneMeta.timeframe}</div>
