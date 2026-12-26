@@ -119,6 +119,7 @@ on:
       - .github/scripts/scanner-readonly-repair-scope.mjs
       - .github/tests/scanner-readonly-repair-scope.test.mjs
       - .github/scripts/verify-research-workspace-sync-v3.mjs
+      - .github/scripts/research-workspace-legacy-owner-paths.mjs
       - .github/workflows/research-workspace-integration-v1.yml
       - .github/scripts/paper-forward-reviewed-paths.mjs
       # Separately approved Paper scope supplement: exactly 19 paths.

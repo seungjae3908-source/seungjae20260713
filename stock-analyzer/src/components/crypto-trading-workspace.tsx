@@ -1,3 +1,4 @@
+import { describeErrorForDisplay } from '@/lib/error-reason';
 import {
   useEffect,
   useMemo,
@@ -1371,7 +1372,7 @@ export function CryptoTradingWorkspace({
       setExecutionKeySaved(false);
       setMessage(
         error instanceof Error
-          ? `${error.message} Replit Secrets의 CRYPTO_AUTO_TRADE_KEY 값을 확인한 뒤 Stop → Run 해주세요.`
+          ? `${describeErrorForDisplay(error)} Replit Secrets의 CRYPTO_AUTO_TRADE_KEY 값을 확인한 뒤 Stop → Run 해주세요.`
           : "자동매매 실행키 확인에 실패했습니다.",
       );
     } finally {
