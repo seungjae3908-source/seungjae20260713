@@ -299,6 +299,15 @@ function compareIds(a: string, b: string): number {
   }
 }
 
+/** 아직 마감되지 않은 버킷의 누적값(다음 폴링에서 이어서 집계하기 위해 cursor 에 보존). */
+export interface FlowOpenBucket {
+  buy: number;
+  sell: number;
+  trades: number;
+  from: number;
+  to: number;
+}
+
 export interface FlowCursor {
   lastTs: number;
   lastId: string;
@@ -306,6 +315,8 @@ export interface FlowCursor {
   /** 이 시각 이후의 체결은 끊김 없이 관측했다고 보장되는 시점. null 이면 아직 미보장. */
   continuousSince: number | null;
   source: 'UPBIT_TICKS' | 'BITGET_FILLS';
+  /** 버킷 키(barTime ms 문자열) → 미완료 누적. 버킷 종료 시각이 지나면 FULL 로 확정된다. */
+  open?: Record<string, FlowOpenBucket>;
 }
 
 /**
@@ -337,7 +348,16 @@ export function aggregateTradesToFlowBars(
     continuousSince = oldest.ts;
   }
 
-  const buckets = new Map<number, { buy: number; sell: number; trades: number; from: number; to: number }>();
+  // 이전 폴링에서 PARTIAL 로 남은 버킷의 누적값을 이어받는다(연속 관측이면 마감 시 FULL 로 확정).
+  const buckets = new Map<number, FlowOpenBucket>();
+  for (const [key, open] of Object.entries(prev?.open ?? {})) {
+    const bucketStart = Number(key);
+    if (!Number.isFinite(bucketStart) || !open) continue;
+    // 오래된 미완료 버킷은 무한 누적되지 않도록 24시간 이상 지난 것은 버린다(값을 추정하지 않음).
+    if (polledAt - (bucketStart + bucketMs) > 24 * 3_600_000) continue;
+    buckets.set(bucketStart, { buy: open.buy, sell: open.sell, trades: open.trades, from: open.from, to: open.to });
+  }
+  const freshBuckets = new Set<number>();
   for (const tick of fresh) {
     const bucket = Math.floor(tick.ts / bucketMs) * bucketMs;
     const agg = buckets.get(bucket) ?? { buy: 0, sell: 0, trades: 0, from: tick.ts, to: tick.ts };
@@ -346,18 +366,46 @@ export function aggregateTradesToFlowBars(
     agg.from = Math.min(agg.from, tick.ts);
     agg.to = Math.max(agg.to, tick.ts);
     buckets.set(bucket, agg);
+    freshBuckets.add(bucket);
   }
 
   const bars: CryptoFlowBar[] = [];
+  const nextOpen: Record<string, FlowOpenBucket> = {};
   for (const [bucketStart, agg] of [...buckets.entries()].sort((a, b) => a[0] - b[0])) {
     const bucketEnd = bucketStart + bucketMs;
     const full = continuousSince !== null && bucketStart >= continuousSince && bucketEnd <= polledAt;
-    bars.push({
-      barTime: bucketStart,
-      buyVolume: agg.buy, sellVolume: agg.sell, trades: agg.trades,
-      coverage: full ? 'FULL' : 'PARTIAL', source,
-      samplingFrom: agg.from, samplingTo: agg.to, updatedAt: new Date(polledAt).toISOString(),
-    });
+    if (full) {
+      // 마감된 버킷: 이전 PARTIAL 누적 + 이번 체결 합계로 FULL 확정(readCryptoFlows 가 최신 updatedAt 우선으로 교체).
+      bars.push({
+        barTime: bucketStart,
+        buyVolume: agg.buy, sellVolume: agg.sell, trades: agg.trades,
+        coverage: 'FULL', source,
+        samplingFrom: agg.from, samplingTo: agg.to, updatedAt: new Date(polledAt).toISOString(),
+      });
+      continue;
+    }
+    // 여기까지 왔으면 full=false: (a) 아직 버킷 종료 전(연속 관측 계속 중) 이거나 (b) 버킷 시작이 연속성 시작 이전(구간 누락 포함).
+    // (a) 는 새 체결이 있을 때만 PARTIAL 스냅샷을 갱신하고 누적을 cursor 에 보존해 마감 시 FULL 로 확정한다.
+    // (b) 는 FULL 이 될 수 없으므로 누적을 보존하지 않는다(값을 추정하지 않음).
+    const stillOpen = continuousSince === null || bucketEnd > polledAt;
+    if (stillOpen) {
+      if (freshBuckets.has(bucketStart)) {
+        bars.push({
+          barTime: bucketStart,
+          buyVolume: agg.buy, sellVolume: agg.sell, trades: agg.trades,
+          coverage: 'PARTIAL', source,
+          samplingFrom: agg.from, samplingTo: agg.to, updatedAt: new Date(polledAt).toISOString(),
+        });
+      }
+      nextOpen[String(bucketStart)] = agg;
+    } else if (freshBuckets.has(bucketStart)) {
+      bars.push({
+        barTime: bucketStart,
+        buyVolume: agg.buy, sellVolume: agg.sell, trades: agg.trades,
+        coverage: 'PARTIAL', source,
+        samplingFrom: agg.from, samplingTo: agg.to, updatedAt: new Date(polledAt).toISOString(),
+      });
+    }
   }
   // 체결이 없지만 완전히 관측된 빈 버킷도 기록한다(0 은 "체결 없음"이 아니라 "관측된 무체결"일 때만).
   if (continuousSince !== null) {
@@ -378,6 +426,7 @@ export function aggregateTradesToFlowBars(
     lastId: newest && (!prev || newest.ts > prev.lastTs || (newest.ts === prev.lastTs && compareIds(newest.id, prev.lastId) > 0))
       ? newest.id : (prev?.lastId ?? ''),
     polledAt, continuousSince, source,
+    open: nextOpen,
   };
   return { bars, cursor };
 }

@@ -808,6 +808,55 @@ test('체결 flow 집계: 첫 관측 PARTIAL, 연속 관측 FULL, 페이지 over
   assert.equal(bitgetTicks[0].size, 3);
 });
 
+test('체결 flow 집계: PARTIAL 버킷 누적 보존 후 마감 폴링에서 FULL 승격(볼륨 합산·중복 재기록 없음)', () => {
+  const bucketMs = 5 * MIN;
+  const t0 = ASOF - 20 * MIN;
+  const opts = { bucketMs, source: 'UPBIT_TICKS' as const, pageLimit: 500 };
+  // poll1: 연속성 시작(t0+30s). t0 버킷은 시작이 연속성 이전이라 PARTIAL 고정.
+  const p1 = aggregateTradesToFlowBars(
+    [{ id: '1', ts: t0 + 10_000, size: 1, taker: 'buy' }],
+    { ...opts, prev: null, pageCount: 1, polledAt: t0 + 30_000 },
+  );
+  assert.equal(p1.bars[0].coverage, 'PARTIAL');
+  const c1 = p1.cursor;
+  // poll2 (t0+6m): 버킷 t0+5m 에 체결 2건 → 아직 종료 전이므로 PARTIAL, 누적은 cursor.open 에 보존.
+  const p2 = aggregateTradesToFlowBars(
+    [
+      { id: '2', ts: t0 + 5 * MIN + 10_000, size: 2, taker: 'buy' },
+      { id: '3', ts: t0 + 5 * MIN + 20_000, size: 1, taker: 'sell' },
+    ],
+    { ...opts, prev: c1, pageCount: 2, polledAt: t0 + 6 * MIN },
+  );
+  const b1 = p2.bars.find((b) => b.barTime === t0 + 5 * MIN)!;
+  assert.equal(b1.coverage, 'PARTIAL');
+  assert.equal(b1.buyVolume, 2);
+  assert.ok(p2.cursor.open && p2.cursor.open[String(t0 + 5 * MIN)], '미완료 버킷 누적이 cursor 에 보존된다');
+  const c2 = p2.cursor;
+  // poll3 (t0+11m): 버킷 t0+5m 종료 경과 → 이전 누적 + 새 체결을 합산해 FULL 로 승격. 새 버킷 t0+10m 은 PARTIAL.
+  const p3 = aggregateTradesToFlowBars(
+    [
+      { id: '4', ts: t0 + 5 * MIN + 4 * MIN, size: 3, taker: 'buy' },
+      { id: '5', ts: t0 + 10 * MIN + 10_000, size: 4, taker: 'sell' },
+    ],
+    { ...opts, prev: c2, pageCount: 2, polledAt: t0 + 11 * MIN },
+  );
+  const b2 = p3.bars.find((b) => b.barTime === t0 + 5 * MIN)!;
+  assert.equal(b2.coverage, 'FULL', '연속 관측된 버킷은 마감 폴링에서 FULL 로 확정');
+  assert.equal(b2.buyVolume, 5, '이전 PARTIAL 누적(2) + 새 매수(3)');
+  assert.equal(b2.sellVolume, 1, '이전 PARTIAL 누적(1)');
+  assert.equal(b2.trades, 3);
+  assert.equal(p3.bars.filter((b) => b.barTime === t0 + 5 * MIN).length, 1);
+  const b3 = p3.bars.find((b) => b.barTime === t0 + 10 * MIN)!;
+  assert.equal(b3.coverage, 'PARTIAL');
+  // poll4 (t0+16m, 새 체결 없음): 이미 FULL 확정된 버킷을 다시 기록하지 않는다(중복 없음).
+  const p4 = aggregateTradesToFlowBars([], { ...opts, prev: p3.cursor, pageCount: 0, polledAt: t0 + 16 * MIN });
+  assert.equal(p4.bars.filter((b) => b.barTime === t0 + 5 * MIN).length, 0);
+  // t0+10m 버킷은 이번 폴링에서 종료 경과 → FULL 로 확정(누적 4 sell).
+  const b4 = p4.bars.find((b) => b.barTime === t0 + 10 * MIN)!;
+  assert.equal(b4.coverage, 'FULL');
+  assert.equal(b4.sellVolume, 4);
+});
+
 test('거래대금·VWAP 계산: 실제 체결대금 비율 기반 VWAP, 거래대금 재유입, 5m→15m flow 집계', () => {
   const rows: CryptoCandle[] = [
     { time: 0, open: 10, high: 10, low: 10, close: 10, volume: 1, quoteVolume: 10 },
