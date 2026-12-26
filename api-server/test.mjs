@@ -471,6 +471,12 @@ groups.unit = [
   path.join(root, 'src/services/futures-web-grid-engine.test.ts'),
   path.join(root, 'src/services/futures-web-grid-runtime.test.ts'),
   path.join(root, 'src/services/futures-web-grid-ai.service.test.ts'),
+  // Bottom Hunter S1.0 조건검색기: 3값 논리·PIT 확정봉·상태 전이·모집단 기록·API 가드
+  path.join(root, 'src/services/bottom-hunter/bottom-hunter.test.ts'),
+  // Bottom Hunter ULTIMATE 2.0: 신호 원장·시장별 Telegram 발송·가격 추적·일일 보고서·스케줄러·복구
+  path.join(root, 'src/services/bottom-hunter/bottom-hunter-ultimate.test.ts'),
+  // Bottom Hunter CRYPTO ULTIMATE: 유동성·TYPE A/B 독립 엔진·품질 게이트·모의매매·성과·텔레그램·사이클·API
+  path.join(root, 'src/services/bottom-hunter/crypto/crypto-ultimate.test.ts'),
 ];
 const allowedModes = ['all', 'unit', 'phase2', 'risk', 'phase4', 'phase5', 'phase6', 'phase7', 'phase8', 'phase9', 'phase12', 'search', 'smoke', 'telegram', 'ungroupedSafe', 'candlesContract'];
 if (!allowedModes.includes(mode)) throw new Error(`Unknown test mode: ${mode}`);

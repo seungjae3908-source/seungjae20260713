@@ -92,6 +92,7 @@ function ApprovedRouter() {
         <Route path="/trading" component={FloorAccess} />
         <Route path="/lab" component={FloorAccess} />
         <Route path="/scanner" component={FloorAccess} />
+        <Route path="/hunter" component={FloorAccess} />
         {/* 지운 화면으로 들어오는 예전 링크는 사무실로 보낸다(404 를 만들지 않는다). */}
         <Route>
           <Redirect to="/office" replace />

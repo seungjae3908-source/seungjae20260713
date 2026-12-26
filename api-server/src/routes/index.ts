@@ -13,6 +13,7 @@ import adminRouter from './admin';
 import accountRecoveryRouter from './account-recovery';
 import researchCopilotRouter from './research-copilot';
 import researchOverviewRouter from './research-overview';
+import { bottomHunterRouter } from '../services/bottom-hunter/router';
 import researchApprovalRouter from './research-approval';
 import researchTauricRouter from './research-tauric';
 import videoResearchEvidenceRouter from './video-research-evidence';
@@ -156,6 +157,9 @@ router.use(
 // Canonical AI Scanner routes must be registered before the legacy market
 // router. This makes /api/market/scan authenticated, capability protected,
 // bounded and cancellation aware. The legacy handler is no longer reachable.
+// Bottom Hunter S1.0 — 상승 초기 후보 조건검색기(관찰 전용, executionAuthority=NONE).
+// 주문/취소/출금 경로 없음. 조회는 기본 정보 권한(canAccessBasicInfo) 경계 안이다.
+router.use('/bottom-hunter', requireCapability('canAccessBasicInfo'), bottomHunterRouter);
 router.use('/market/scan', boundedMarketScanRouter);
 router.use('/scanner/crypto', cryptoSignalScanRouter);
 router.use('/strategy-promotion', requireCapability('canAccessBacktests'));

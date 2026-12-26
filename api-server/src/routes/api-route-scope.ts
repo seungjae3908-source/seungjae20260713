@@ -23,6 +23,7 @@ export const KNOWN_API_SEGMENTS_V1: ReadonlySet<string> = new Set([
   'auth',
   'backtests',
   'backup',
+  'bottom-hunter',
   'config',
   'crypto',
   'debug',
