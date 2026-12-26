@@ -466,6 +466,7 @@ on:
       - api-server/src/services/crypto-benchmark-regime.service.ts
       - api-server/src/services/trade-automation-risk.service.ts
       - .github/tests/staging-navigation-release-contract.test.mjs
+      - api-server/scripts/verify-staging-signin-verification-gate-contract.mjs
       - .github/workflows/frontend-unit-tests.yml
       - api-server/scripts/run-ts-test.mjs
       - research-production/src/research-one-pass-source-pins-v1.mjs

@@ -191,6 +191,7 @@ export const SCANNER_REPAIR_CI_BASELINE_PATHS = Object.freeze([
   '.github/tests/staging-navigation-release-contract.test.mjs',
   '.github/workflows/frontend-unit-tests.yml',
   'api-server/scripts/run-ts-test.mjs',
+  'api-server/scripts/verify-staging-signin-verification-gate-contract.mjs',
   'research-production/src/research-one-pass-source-pins-v1.mjs',
   'stock-analyzer/e2e/support/warmup-e2e-app.ts',
   'stock-analyzer/package.json',
