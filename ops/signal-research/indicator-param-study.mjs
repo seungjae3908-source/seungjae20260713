@@ -160,7 +160,8 @@ export function computeParamFeatures(rows) {
   f.macdCfg = {};
   for (const [fast, slow, sig] of [[8, 17, 9], [12, 26, 9], [19, 39, 9], [5, 35, 5]]) {
     const k = `${fast}_${slow}_${sig}`;
-    const line = ema(close, fast).map((v, i) => v - ema(close, slow)[i]);
+    const slowE = ema(close, slow);
+    const line = ema(close, fast).map((v, i) => v - slowE[i]);
     const signal = ema(line, sig);
     f.macdCfg[k] = { line, signal, hist: line.map((v, i) => v - signal[i]) };
   }
@@ -471,7 +472,8 @@ export function computeParamFeatures(rows) {
     f.rangePct = high.map((h, i) => (close[i] > 0 ? (h - low[i]) / close[i] * 100 : NaN));
     f.streak = new Int16Array(n);
     for (let i = 1; i < n; i += 1) { if (close[i] > close[i - 1]) f.streak[i] = Math.max(1, f.streak[i - 1] + 1); else if (close[i] < close[i - 1]) f.streak[i] = Math.min(-1, f.streak[i - 1] - 1); }
-    f.distEma20Atr = close.map((v, i) => (finite(f.ema20[i]) && finite(rma(tr, 14)[i]) ? (v - f.ema20[i]) / rma(tr, 14)[i] : NaN));
+    const atr14ForStretch = rma(tr, 14);
+    f.distEma20Atr = close.map((v, i) => (finite(f.ema20[i]) && finite(atr14ForStretch[i]) ? (v - f.ema20[i]) / atr14ForStretch[i] : NaN));
     f.gapPct = open.map((v, i) => (i > 0 && close[i - 1] > 0 ? (v / close[i - 1] - 1) * 100 : NaN));
   }
   return f;
