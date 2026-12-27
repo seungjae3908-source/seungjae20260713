@@ -23,6 +23,7 @@ import {
   advancePaperEngine, buildPaperSnapshot, readClosedTrades, readPaperConfig, readPaperState,
   type CryptoPaperClosedTrade, type CryptoPaperState,
 } from './crypto-paper';
+import { advancePaperLanes } from './crypto-paper-lanes';
 import {
   buildCryptoDailyReportText, cryptoDueReportDate, deliverCryptoSignal,
   sendCryptoDailyReport, type CryptoPaperContext, type CryptoTelegramSender,
@@ -43,6 +44,7 @@ export interface CryptoRunRecord {
   collectSummary?: Record<string, unknown>;
   scan?: { scanned: number; signalsCreated: number; dataIncomplete: number; byStrategy: CryptoScanSummary['byStrategy'] };
   paper?: ReturnType<typeof compactPaperResult>;
+  lanes?: { processedBars: number; signalsCreated: number; entries: number; exits: number; skippedSignals: number; openPositions: number; typeASignalsIngested: number };
   deliveries?: CryptoDeliveryOutcome[];
   report?: SendCryptoReportResult | null;
   errors: string[];
@@ -249,6 +251,9 @@ export async function runCryptoMarketTick(options: CryptoTickOptions): Promise<C
       stateDir, dataRoot, nowMs, pendingSignals: scan.signals,
     });
     run.paper = compactPaperResult(paperResult);
+
+    // 3b) 모의매매 레인(B 돌파 / C 바닥반전 확장 + A 기존 TYPE A 편입) 전진 처리
+    run.lanes = await advancePaperLanes({ stateDir, dataRoot, nowMs, markets: [market] });
 
     // 4) 텔레그램 신호 발송(기본 드라이런)
     const config = await readPaperConfig(stateDir);

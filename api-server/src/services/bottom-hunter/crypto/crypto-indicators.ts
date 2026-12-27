@@ -61,6 +61,31 @@ export function atrValues(rows: readonly CryptoCandle[], period: number): (numbe
   return sma(trs, period);
 }
 
+/** Wilder RSI(period). 데이터가 부족한 구간은 null 을 반환한다(0 대체 금지). */
+export function rsiValues(closes: readonly number[], period: number): (number | null)[] {
+  const out: (number | null)[] = new Array(closes.length).fill(null);
+  if (closes.length <= period || period <= 0) return out;
+  let gainSum = 0;
+  let lossSum = 0;
+  for (let i = 1; i <= period; i += 1) {
+    const delta = closes[i] - closes[i - 1];
+    if (delta >= 0) gainSum += delta; else lossSum -= delta;
+  }
+  let avgGain = gainSum / period;
+  let avgLoss = lossSum / period;
+  const value = () => (avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss));
+  out[period] = value();
+  for (let i = period + 1; i < closes.length; i += 1) {
+    const delta = closes[i] - closes[i - 1];
+    const gain = delta >= 0 ? delta : 0;
+    const loss = delta < 0 ? -delta : 0;
+    avgGain = (avgGain * (period - 1) + gain) / period;
+    avgLoss = (avgLoss * (period - 1) + loss) / period;
+    out[i] = value();
+  }
+  return out;
+}
+
 export function lastFinite(values: readonly (number | null)[]): number | null {
   for (let i = values.length - 1; i >= 0; i -= 1) {
     const v = values[i];

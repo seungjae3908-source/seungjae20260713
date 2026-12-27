@@ -477,6 +477,8 @@ groups.unit = [
   path.join(root, 'src/services/bottom-hunter/bottom-hunter-ultimate.test.ts'),
   // Bottom Hunter CRYPTO ULTIMATE: 유동성·TYPE A/B 독립 엔진·품질 게이트·모의매매·성과·텔레그램·사이클·API
   path.join(root, 'src/services/bottom-hunter/crypto/crypto-ultimate.test.ts'),
+  // Bottom Hunter CRYPTO 모의매매 레인(A/B/C): 미래참조·중복진입·재시작 복구·표본 기준
+  path.join(root, 'src/services/bottom-hunter/crypto/crypto-paper-lanes.test.ts'),
 ];
 const allowedModes = ['all', 'unit', 'phase2', 'risk', 'phase4', 'phase5', 'phase6', 'phase7', 'phase8', 'phase9', 'phase12', 'search', 'smoke', 'telegram', 'ungroupedSafe', 'candlesContract'];
 if (!allowedModes.includes(mode)) throw new Error(`Unknown test mode: ${mode}`);

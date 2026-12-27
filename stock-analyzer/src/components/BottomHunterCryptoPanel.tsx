@@ -12,7 +12,7 @@ import { PIXEL, PIXEL_MONO, PIXEL_SANS } from '@/lib/pixel-floor';
 type CryptoMarketId = 'SPOT' | 'FUTURES';
 type CryptoTabId =
   | 'TYPE_A' | 'TYPE_B' | 'SPOT_PAPER' | 'FUTURES_PAPER'
-  | 'POSITIONS' | 'CLOSED_TRADES' | 'PERFORMANCE' | 'COMPLETENESS' | 'TELEGRAM';
+  | 'POSITIONS' | 'CLOSED_TRADES' | 'PERFORMANCE' | 'LANES' | 'COMPLETENESS' | 'TELEGRAM';
 
 const TABS: Array<{ id: CryptoTabId; label: string }> = [
   { id: 'TYPE_A', label: '바닥 반전' },
@@ -22,6 +22,7 @@ const TABS: Array<{ id: CryptoTabId; label: string }> = [
   { id: 'POSITIONS', label: '보유 모의 포지션' },
   { id: 'CLOSED_TRADES', label: '청산 내역' },
   { id: 'PERFORMANCE', label: '전략별 성과' },
+  { id: 'LANES', label: '모의매매 레인' },
   { id: 'COMPLETENESS', label: '데이터 완전성' },
   { id: 'TELEGRAM', label: '텔레그램 발송 이력' },
 ];
@@ -124,6 +125,7 @@ export default function BottomHunterCryptoPanel() {
         get('paper', '/api/bottom-hunter/crypto/paper'),
         get('trades', `/api/bottom-hunter/crypto/trades?market=${market}&limit=50`),
         get('performance', '/api/bottom-hunter/crypto/performance'),
+        get('lanes', '/api/bottom-hunter/crypto/lanes'),
         get('completeness', '/api/bottom-hunter/crypto/completeness'),
         get('telegram', '/api/bottom-hunter/crypto/telegram'),
         get('universe', `/api/bottom-hunter/crypto/universe?market=${market}`),
@@ -305,6 +307,56 @@ export default function BottomHunterCryptoPanel() {
     );
   };
 
+  const renderLanes = () => {
+    if (errors.lanes) return <Empty>모의매매 레인 조회 실패({errors.lanes}) — 확인 불가</Empty>;
+    const report = data.lanes;
+    if (!report?.lanes) return <Empty>모의매매 레인 데이터를 불러오지 못했습니다(확인 불가).</Empty>;
+    const lanes: any[] = ['A', 'B', 'C'].map((id) => report.lanes[id]).filter(Boolean);
+    const note = report.verification_note ?? '검증 전';
+    return (
+      <>
+        <div style={{ fontSize: 11.5, color: PIXEL.gold }}>
+          {badge(note, PIXEL.gold)} 레인 A(기존 TYPE A) · B(1H 돌파) · C(4H 바닥반전)는 서로 합산하지 않습니다.
+          표본 기준: 신호 {report.thresholds?.min_signals ?? 200}건 이상 그리고 진입일 {report.thresholds?.min_entry_days ?? 60}일 이상.
+          {` · 갱신 ${fmtTime(report.updated_at)}`}
+        </div>
+        <Table headers={['레인', '상태', '신호 수', '거래 수', '승률', 'PF', '평균 R', '진입일 수']}>
+          {lanes.map((l) => (
+            <tr key={l.lane}>
+              <td style={{ padding: '2px 4px' }}>{l.label}</td>
+              <td style={{ padding: '2px 4px' }}>
+                {badge(l.verification_note ?? '검증 전', PIXEL.gold)}
+                {l.sample_insufficient ? <> {badge('표본 부족', PIXEL.red)}</> : null}
+              </td>
+              <td style={{ padding: '2px 4px' }}>{l.signal_count}</td>
+              <td style={{ padding: '2px 4px' }}>{l.trade_count}</td>
+              <td style={{ padding: '2px 4px' }}>{l.win_rate === null ? '확인 불가' : `${(l.win_rate * 100).toFixed(2)}%`}</td>
+              <td style={{ padding: '2px 4px' }}>{l.pf === null ? '확인 불가' : fmtNum(l.pf, 3)}</td>
+              <td style={{ padding: '2px 4px', color: (l.avg_r ?? 0) >= 0 ? PIXEL.green : PIXEL.red }}>{l.avg_r === null ? '확인 불가' : fmtNum(l.avg_r, 4)}</td>
+              <td style={{ padding: '2px 4px' }}>{l.entry_day_count}</td>
+            </tr>
+          ))}
+        </Table>
+        {lanes.map((l) => (
+          <div key={`dates-${l.lane}`} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <div style={{ fontFamily: PIXEL_MONO, fontSize: 12, fontWeight: 700 }}>{l.label} · 날짜별 평균 R</div>
+            {(l.by_date ?? []).length === 0 ? <Empty>청산 기록이 없습니다(날짜별 평균 R 없음).</Empty> : (
+              <Table headers={['진입일(KST)', '거래 수', '평균 R']}>
+                {(l.by_date ?? []).map((d: any) => (
+                  <tr key={`${l.lane}-${d.date}`}>
+                    <td style={{ padding: '2px 4px' }}>{d.date}</td>
+                    <td style={{ padding: '2px 4px' }}>{d.trades}</td>
+                    <td style={{ padding: '2px 4px', color: (d.avg_r ?? 0) >= 0 ? PIXEL.green : PIXEL.red }}>{d.avg_r === null ? '확인 불가' : fmtNum(d.avg_r, 4)}</td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </div>
+        ))}
+      </>
+    );
+  };
+
   const renderCompleteness = () => {
     if (errors.completeness) return <Empty>데이터 완전성 조회 실패({errors.completeness}) — 확인 불가</Empty>;
     const c = data.completeness;
@@ -440,6 +492,7 @@ export default function BottomHunterCryptoPanel() {
       {tab === 'POSITIONS' ? renderPositions() : null}
       {tab === 'CLOSED_TRADES' ? renderTrades() : null}
       {tab === 'PERFORMANCE' ? renderPerformance() : null}
+      {tab === 'LANES' ? renderLanes() : null}
       {tab === 'COMPLETENESS' ? renderCompleteness() : null}
       {tab === 'TELEGRAM' ? renderTelegram() : null}
 

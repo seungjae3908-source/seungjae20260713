@@ -19,6 +19,7 @@ import {
   PAPER_CAPITAL_CONFIRMATION,
 } from './crypto-paper';
 import { buildPerformanceReport } from './crypto-performance';
+import { buildLaneReport, PAPER_LANE_PARAMS, PAPER_LANE_PARAMS_VERSION } from './crypto-paper-lanes';
 import {
   buildCryptoOverview, previewCryptoReport, runCryptoMarketTick,
 } from './crypto-cycle';
@@ -35,6 +36,19 @@ function parseMarket(raw: unknown): CryptoMarket | null {
   const value = String(raw ?? '').toUpperCase();
   return value === 'SPOT' || value === 'FUTURES' ? value : null;
 }
+
+cryptoRouter.get('/lanes', async (_req, res) => {
+  try {
+    const report = await buildLaneReport({ stateDir: resolveCryptoStateDir() });
+    res.json({
+      ok: true, executionAuthority: 'NONE',
+      paramsVersion: PAPER_LANE_PARAMS_VERSION, params: PAPER_LANE_PARAMS,
+      ...report,
+    });
+  } catch (error) {
+    res.status(500).json({ ok: false, error: 'CRYPTO_LANES_FAILED', message: (error as Error).message });
+  }
+});
 
 cryptoRouter.get('/config', (_req, res) => {
   res.json({
