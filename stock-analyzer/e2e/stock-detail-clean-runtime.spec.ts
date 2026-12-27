@@ -139,82 +139,64 @@ async function mockDetail(
   });
 }
 
+// 2026-12-13 3화면 축소로 /stock-info·/stock-info/analysis 화면과 종목 상세 런타임이 제거되었다.
+// 레거시 URL은 /office 분석실 플로어로 폴백되어야 하며, 삭제된 종목 상세 UI·엔드포인트를 되살리면 안 된다.
+async function expectLegacyStockInfoLandsOnOfficeFloor(page: Page) {
+  await expect(page).toHaveURL(/\/office$/u, { timeout: 30_000 });
+  const shell = page.getByTestId('pixel-floor-page');
+  await expect(shell).toBeVisible({ timeout: 30_000 });
+  await expect(shell.locator('header').getByRole('tab', { name: '분석실', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(shell.locator('.pixel-floor-body')).toBeVisible();
+  await expect(page.locator('body')).not.toContainText(/페이지를 찾을 수 없습니다|page not found/i);
+  await expect(page.getByTestId('stock-detail-tabs')).toHaveCount(0);
+  await expect(page.getByTestId('stock-detail-health-status')).toHaveCount(0);
+  await expect(page.getByTestId('stock-detail-summary')).toHaveCount(0);
+}
+
 for (const viewport of [
   { width: 390, height: 844 },
   { width: 1440, height: 960 },
 ] as const) {
-  test(`clean stock detail loads summary first and optional tabs on demand at ${viewport.width}px`, async ({ page }) => {
+  test(`removed stock detail URL falls back to the office floor without removed runtime at ${viewport.width}px`, async ({ page }) => {
     const requests: string[] = [];
     await page.setViewportSize(viewport);
     await installApprovedSession(page);
     await mockDetail(page, requests);
     await page.goto('/stock-info/analysis?back=%2Fstocks&asset=stock&market=KR&ticker=005930');
 
-    await expect(page.getByRole('heading', { name: '삼성전자', exact: true })).toBeVisible();
-    const tabs = page.getByTestId('stock-detail-tabs');
-    await expect(tabs.getByRole('tab')).toHaveCount(4);
-    await expect(page.getByText('74,500원', { exact: true })).toBeVisible();
-    await expect(page.getByText('반도체', { exact: true })).toBeVisible();
-    await expect(page.getByTestId('stock-detail-health-status')).toHaveText('정상');
-    expect(requests).toContain('/api/stocks/005930/quote');
-    expect(requests).toContain('/api/stocks/005930/profile');
-    expect(requests).not.toContain('/api/stocks/005930/news');
-    expect(requests).not.toContain('/api/stocks/005930/candles');
-    expect(requests).not.toContain('/api/stocks/005930/chart');
-
-    await tabs.getByRole('tab', { name: 'AI 차트 분석기', exact: true }).click();
-    await expect(page.getByRole('heading', { name: /AI 차트 생중계/ })).toBeVisible();
-    await expect.poll(() => requests.filter((path) => path === '/api/stocks/005930/candles').length).toBeGreaterThan(0);
-    expect(requests).not.toContain('/api/stocks/005930/chart');
-
-    await tabs.getByRole('tab', { name: '뉴스', exact: true }).click();
-    await expect(page.getByText('삼성전자 공개 시장 뉴스', { exact: true })).toBeVisible();
-    await expect.poll(() => requests.filter((path) => path === '/api/stocks/005930/news').length).toBe(1);
-
-    const analysisTab = tabs.getByRole('tab', { name: '상세분석', exact: true });
-    await analysisTab.click();
-    await expect(tabs.getByRole('tab')).toHaveCount(4);
-    await expect(analysisTab).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByTestId('rich-detail-shell')).toBeVisible();
-
-    await tabs.getByRole('tab', { name: '요약', exact: true }).click();
-    await expect(page.getByTestId('stock-detail-summary')).toBeVisible();
-    await expect(tabs.getByRole('tab', { name: '요약', exact: true })).toHaveAttribute('aria-selected', 'true');
-
+    await expectLegacyStockInfoLandsOnOfficeFloor(page);
+    // 삭제된 종목 상세 런타임의 지연 로딩 탭·요약 렌더링이 되살아나지 않아야 한다.
+    await expect(page.getByText('74,500원', { exact: true })).toHaveCount(0);
+    expect(requests).not.toContain('/api/stocks/005930/profile');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
   });
 }
 
-// Provider profiles legitimately omit market/currency and descriptive fields
-// (Finnhub, Naver, DART); only identity drift or a missing name is malformed.
 for (const [label, profileBody] of [
   ['drifted to another ticker', { ticker: '000660', name: 'SK하이닉스', market: 'KR', currency: 'KRW' }],
   ['without a company name', { ticker: '005930', market: 'KR', currency: 'KRW', sector: '반도체' }],
 ] as const) {
-  test(`malformed stock profile ${label} fails closed instead of reporting the summary as normal`, async ({ page }) => {
+  test(`malformed stock profile ${label} cannot revive the removed stock detail on the legacy URL`, async ({ page }) => {
     const requests: string[] = [];
     await page.setViewportSize({ width: 390, height: 844 });
     await installApprovedSession(page);
     await mockDetail(page, requests, { profileBody });
     await page.goto('/stock-info/analysis?back=%2Fstocks&asset=stock&market=KR&ticker=005930');
 
-    await expect(page.getByText('74,500원', { exact: true })).toBeVisible();
-    await expect(page.getByText('기업 정보 확인 실패', { exact: true })).toBeVisible();
-    await expect(page.getByTestId('stock-detail-health-status')).toHaveText('부분');
-    expect(requests).toContain('/api/stocks/005930/profile');
+    await expectLegacyStockInfoLandsOnOfficeFloor(page);
+    await expect(page.getByText('기업 정보 확인 실패', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('74,500원', { exact: true })).toHaveCount(0);
   });
 }
 
-test('partial provider profile renders missing fields as 정보 없음 instead of failing the summary', async ({ page }) => {
+test('partial provider profile does not leak removed stock detail summary onto the fallback floor', async ({ page }) => {
   const requests: string[] = [];
   await page.setViewportSize({ width: 390, height: 844 });
   await installApprovedSession(page);
   await mockDetail(page, requests, { profileBody: { ticker: '005930', name: '삼성전자' } });
   await page.goto('/stock-info/analysis?back=%2Fstocks&asset=stock&market=KR&ticker=005930');
 
-  await expect(page.getByText('74,500원', { exact: true })).toBeVisible();
-  await expect(page.getByTestId('stock-detail-health-status')).toHaveText('정상');
+  await expectLegacyStockInfoLandsOnOfficeFloor(page);
   await expect(page.getByText('기업 정보 확인 실패', { exact: true })).toHaveCount(0);
-  await expect(page.getByText('정보 없음', { exact: true }).first()).toBeVisible();
-  expect(requests).toContain('/api/stocks/005930/profile');
+  await expect(page.getByText('삼성전자', { exact: true })).toHaveCount(0);
 });
