@@ -113,6 +113,14 @@ on:
       - stock-analyzer/e2e/signal-scanner-mobile-ranking-direction.spec.ts
       - stock-analyzer/e2e/signal-scanner-quality-panel.spec.ts
       - stock-analyzer/e2e/signal-scanner.spec.ts
+      - stock-analyzer/e2e/app-navigation.spec.ts
+      - api-server/src/services/bottom-hunter/crypto/crypto-collector.ts
+      - api-server/src/services/bottom-hunter/crypto/crypto-config.ts
+      - api-server/src/services/bottom-hunter/crypto/crypto-cycle.ts
+      - api-server/src/services/bottom-hunter/crypto/crypto-data.ts
+      - api-server/src/services/bottom-hunter/crypto/crypto-liquidity.ts
+      - api-server/src/services/bottom-hunter/crypto/crypto-scan.ts
+      - api-server/src/services/bottom-hunter/crypto/crypto-ultimate.test.ts
       - stock-analyzer/src/lib/scanner-request.test.ts
       - stock-analyzer/src/lib/signal-scanner.ts
       - stock-analyzer/src/pages/signal-scanner.tsx

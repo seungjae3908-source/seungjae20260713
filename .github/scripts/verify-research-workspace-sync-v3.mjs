@@ -929,8 +929,11 @@ if(automaticTradingChanged.length>0){
    throw new Error('AUTOMATIC_TRADING_PAPER_ONLY_DEPLOY_ACTIVATION_FORBIDDEN');
  }
  const forbiddenAutomaticTradingPrefixes=['market-prediction-lab/','research-production/','packages/external-research/'];
+ // 리뷰된 핀 갱신(onePassPinRefresh)은 소스 불변·blob 일치·핀 수/보호핀 유지를 이미 검증했으므로
+ // 핀 파일 1개만 예외로 둔다. 다른 Research 경로 면제는 열지 않는다.
  for(const p of changed)if(forbiddenAutomaticTradingPrefixes.some((prefix)=>p.startsWith(prefix))
-  &&!automaticSignalGeneratedRuntimeOutputs.has(p))throw new Error('AUTOMATIC_TRADING_RESEARCH_SCOPE_FORBIDDEN:'+p);
+  &&!automaticSignalGeneratedRuntimeOutputs.has(p)
+  &&!(onePassPinRefresh&&p===onePassPinsPath))throw new Error('AUTOMATIC_TRADING_RESEARCH_SCOPE_FORBIDDEN:'+p);
 }
 const canonicalMemberFixtureOnlyPaths=new Set([
  'api-server/src/services/research-workspace-authorization-v5.test.ts',

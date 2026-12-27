@@ -212,6 +212,16 @@ export const SCANNER_REPAIR_CI_BASELINE_PATHS = Object.freeze([
   'stock-analyzer/src/pages/portfolio.tsx',
   'stock-analyzer/src/pages/portfolio-v2.tsx',
   'stock-analyzer/src/pages/ui-builder-layout-control.tsx',
+  // 2026-12-27 CRYPTO ULTIMATE flow 확정(FULL) 판정·비암호화 계약 제외·유니버스 확장 리뷰 경로.
+  'api-server/src/services/bottom-hunter/crypto/crypto-collector.ts',
+  'api-server/src/services/bottom-hunter/crypto/crypto-config.ts',
+  'api-server/src/services/bottom-hunter/crypto/crypto-cycle.ts',
+  'api-server/src/services/bottom-hunter/crypto/crypto-data.ts',
+  'api-server/src/services/bottom-hunter/crypto/crypto-liquidity.ts',
+  'api-server/src/services/bottom-hunter/crypto/crypto-scan.ts',
+  'api-server/src/services/bottom-hunter/crypto/crypto-ultimate.test.ts',
+  // 3화면 내비게이션 E2E 스펙 정합(09:25 수정, 로컬 14/14 통과).
+  'stock-analyzer/e2e/app-navigation.spec.ts',
 ]);
 export const SCANNER_REPAIR_PATHS = Object.freeze([...SCANNER_REPAIR_PINNED_PATHS, ...SCANNER_REPAIR_CI_PATHS, ...SCANNER_REPAIR_CI_BASELINE_PATHS]);
 export const SCANNER_PROTECTED_AUTHORITY_PATHS = Object.freeze([
