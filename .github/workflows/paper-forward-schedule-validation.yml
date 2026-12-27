@@ -165,6 +165,7 @@ on:
       - api-server/scripts/run-automatic-live-preflight-tests.mjs
       - api-server/scripts/verify-automatic-live-budget-concurrency.sh
       - api-server/scripts/verify-phase8-security.mjs
+      - api-server/scripts/verify-phase9-ai-privacy.mjs
       - api-server/src/services/automatic-live-budget.service.test.ts
       - api-server/src/services/automatic-live-budget.service.ts
       - api-server/src/services/automatic-live-owner-policy.service.test.ts

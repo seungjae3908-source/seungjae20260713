@@ -225,6 +225,11 @@ export const SCANNER_REPAIR_CI_BASELINE_PATHS = Object.freeze([
   // 2026-12-27 방향 계약 grep 대상이 리팩터링으로 analysis-selection-core.ts 로 이동해
   // stale 해진 레거시 게이트의 검사 경로 1줄 정합(계약 문구·검사는 동일).
   '.github/workflows/signal-direction-paper-bridge-validation.yml',
+  // 2026-12-27 Application CI(phase8·phase9) 의 crypto-auto.ts blob pin 이 main cea784a85
+  // (리뷰된 레버리지 2~10배 상한 변경) 이후 stale 해져 실패하던 레거시 게이트 2건.
+  // 단언·검사 로직은 그대로 두고 현재 main 기준 blob 해시만 정합화했다.
+  'api-server/scripts/verify-phase8-security.mjs',
+  'api-server/scripts/verify-phase9-ai-privacy.mjs',
 ]);
 export const SCANNER_REPAIR_PATHS = Object.freeze([...SCANNER_REPAIR_PINNED_PATHS, ...SCANNER_REPAIR_CI_PATHS, ...SCANNER_REPAIR_CI_BASELINE_PATHS]);
 export const SCANNER_PROTECTED_AUTHORITY_PATHS = Object.freeze([
