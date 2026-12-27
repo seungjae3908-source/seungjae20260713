@@ -174,29 +174,33 @@ test('PricePlan preserves non-integer internal precision before display formatti
   expect(normalized?.pricePlan?.riskReward).toBe(1.23456789);
 });
 
-test('Scanner PricePlan reaches the AI Chart consumer unchanged and is cleared on context change', async ({ page }) => {
+test('Scanner PricePlan reaches the analysis floor selection unchanged', async ({ page }) => {
+  // 3화면 계약(2026-12-13): 별도 AI 차트 화면은 삭제되고, 신호검색기의 AI 차트 액션은
+  // 사무실(/office) 분석실을 열면서 선택 컨텍스트를 URL과 공유 선택 저장소에 전달한다.
   await page.setViewportSize({ width: 1440, height: 1000 });
+  await installApprovedSession(page);
   await installTechnicalWorkspaceMocks(page);
   await page.goto('/__phase11-technical-workspace-e2e');
 
   const scanner = page.locator('aside').first();
   await expect(scanner.getByText('SK하이닉스', { exact: true })).toBeVisible();
   expect(scannerPayload().cards[0].pricePlan).toEqual(PRICE_PLAN);
-  await scanner.getByRole('button', { name: 'AI 차트 분석기에서 보기', exact: true }).click();
+  // 같은 라벨의 액션이 후보 카드와 선택 상세 패널 양쪽에 있으므로, 상세 패널의 액션을 명시적으로 누른다.
+  await scanner.getByTestId('signal-detail').getByRole('button', { name: 'AI 차트 분석기에서 보기', exact: true }).click();
 
-  const consumer = page.getByTestId('scanner-price-plan-chart');
-  await expect(consumer).toContainText('74,000원');
-  await expect(consumer).toContainText('75,000원');
-  await expect(consumer).toContainText('70,000원');
-  await expect(consumer).toContainText('82,000원');
-  await expect(consumer).toContainText('86,000원');
-  await expect(consumer).toContainText('1.60');
+  await expect(page.getByTestId('pixel-floor-page')).toBeVisible({ timeout: 30_000 });
+  const url = new URL(page.url());
+  expect(url.pathname).toBe('/office');
+  expect(url.searchParams.get('signalId')).toBe('signal:expanded-price-plan');
+  expect(url.searchParams.get('symbol')).toBe('000660');
+  expect(url.searchParams.get('market')).toBe('KR');
+  await expect(page.getByTestId('pixel-floor-page').locator('header').getByRole('tab', { name: '분석실', exact: true })).toHaveAttribute('aria-selected', 'true');
 
-  await page.getByTestId('market-US').click();
-  await expect(consumer).toContainText('Scanner에서 전달된 Price Plan이 없습니다.');
-  await expect(consumer).not.toContainText('74,000원');
-  await expect(consumer).not.toContainText('75,000원');
-  await expect(consumer).not.toContainText('82,000원');
+  // 공유 선택 저장소의 PricePlan 은 표시 포맷 전에 원형 그대로 보존된다.
+  const stored = await page.evaluate(() => JSON.parse(window.localStorage.getItem('sa-analysis-selection-v1') ?? 'null')) as { ticker?: string; market?: string; pricePlan?: unknown } | null;
+  expect(stored?.ticker).toBe('000660');
+  expect(stored?.market).toBe('KR');
+  expect(stored?.pricePlan).toEqual(PRICE_PLAN);
 });
 
 type StockMarket = 'KR' | 'US';
@@ -347,7 +351,10 @@ for (const fixture of [
 }
 
 test('AI provider failure is single-attempt with no paid fallback', async () => {
-  const fixture: StockFixture = { market: 'US', symbol: 'AAPL', displayName: 'Apple', currency: 'USD', price: 231.45 };
+  // ai-chat 서비스는 공개 컨텍스트를 종목 키(시장:심볼)로 45초 캐시한다.
+  // 앞선 AAPL 테스트가 같은 워커에서 캐시를 채우므로, 이 테스트는 전용 심볼로
+  // 캐시 미스 경로(provider 1회 수집)를 순서와 무관하게 검증한다.
+  const fixture: StockFixture = { market: 'US', symbol: 'MSFT', displayName: 'Microsoft', currency: 'USD', price: 231.45 };
   const previous = snapshotEnvironment();
   const mocks = installPublicStockMocks(fixture);
   clearEnvironment();
@@ -358,13 +365,13 @@ test('AI provider failure is single-attempt with no paid fallback', async () => 
   let providerCalls = 0;
   try {
     await expect(answerAiChat({
-      message: 'Apple 현재 시장 데이터를 요약해줘',
-      context: { market: 'US', symbol: 'AAPL', displayName: 'Apple' },
+      message: 'Microsoft 현재 시장 데이터를 요약해줘',
+      context: { market: 'US', symbol: fixture.symbol, displayName: fixture.displayName },
     }, async (_url, init) => {
       providerCalls += 1;
       const prompt = providerPrompt(init);
       expect(prompt.publicContext?.selection?.market).toBe('US');
-      expect(prompt.publicContext?.selection?.symbol).toBe('AAPL');
+      expect(prompt.publicContext?.selection?.symbol).toBe('MSFT');
       expect(JSON.stringify(prompt)).not.toContain('must-not-be-used-paid-key');
       return new Response(JSON.stringify({ error: { status: 'UNAVAILABLE' } }), { status: 503, headers: { 'content-type': 'application/json' } });
     })).rejects.toMatchObject({ code: 'AI_CHAT_PROVIDER_ERROR', statusCode: 502 } satisfies Partial<AiChatError>);
@@ -506,42 +513,26 @@ async function installStockInfoMocks(page: Page, mode: StockInfoMode) {
   };
 }
 
-async function expectPrimaryStockInfoUsable(page: Page) {
-  await expect(page.getByRole('heading', { name: '종목 상세', level: 1 })).toBeVisible();
-  const selected = page.locator('#stock-info-selected');
-  await expect(selected).toBeVisible();
-  await expect(selected).toContainText('AAPL');
-  await expect(selected).toContainText('$231.45');
-  const navigation = page.getByRole('navigation', { name: '주요 메뉴' });
-  await expect(navigation).toBeVisible();
-  await navigation.getByRole('button', { name: '종목', exact: true }).click();
-  const assetMenu = page.getByRole('menu', { name: '종목 메뉴' });
-  await expect(assetMenu.getByRole('menuitem', { name: '지수·시황', exact: true })).toBeVisible();
-  await expect(assetMenu.getByRole('menuitem', { name: 'AI 추천', exact: true })).toBeVisible();
-  await expect(assetMenu.getByRole('menuitem', { name: '가격 알림', exact: true })).toBeVisible();
-  await expect(assetMenu.getByRole('menuitem', { name: '시장 탐색', exact: true })).toHaveCount(0);
-  await page.keyboard.press('Escape');
-  await navigation.getByRole('button', { name: '기술', exact: true }).click();
-  await expect(page.getByRole('menu', { name: '기술 메뉴' })).toBeVisible();
-  await expect(page.getByRole('menuitem', { name: 'AI차트', exact: true })).toBeVisible();
-  await page.keyboard.press('Escape');
+// 3화면 계약(2026-12-13): 종목 상세(/stock-info, /stock-info/analysis) 화면은 삭제되어
+// 승인 라우터의 폴백으로 사무실(/office) 분석실 탭이 열린다. 옛 상세 링크는 404나
+// 리다이렉트 루프 없이 현재 셸로 접혀야 한다.
+async function expectLegacyStockInfoLandsOnOfficeFloor(page: Page) {
+  await expect(page).toHaveURL(/\/office$/u, { timeout: 30_000 });
+  const shell = page.getByTestId('pixel-floor-page');
+  await expect(shell).toBeVisible({ timeout: 30_000 });
+  await expect(shell.locator('header').getByRole('tab', { name: '분석실', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(shell.locator('.pixel-floor-body')).toBeVisible();
+  await expect(page.locator('body')).not.toContainText(/페이지를 찾을 수 없습니다|page not found/i);
 }
 
-test('stock summary opens the canonical rich analysis view without a legacy redirect loop', async ({ page }) => {
+test('legacy stock-info URLs land on the office floor without a redirect loop', async ({ page }) => {
   await installApprovedSession(page);
   await installStockInfoMocks(page, 'normal');
   await page.goto('/stock-info?asset=stock&market=US&ticker=AAPL');
-  await expectPrimaryStockInfoUsable(page);
+  await expectLegacyStockInfoLandsOnOfficeFloor(page);
 
-  await page.getByRole('button', { name: '상세 분석' }).click();
-  await expect(page).toHaveURL(/\/stock-info\/analysis\?.*ticker=AAPL/);
-  await expect(page.getByTestId('canonical-stock-analysis')).toBeVisible();
-  await expect(page.getByRole('heading', { name: '애플', level: 1 })).toBeVisible();
-  await expect(page.getByTestId('canonical-stock-analysis')).toContainText('$231.45');
-
-  await page.getByRole('button', { name: '종목 목록으로 돌아가기' }).click();
-  await expect(page).toHaveURL(/\/stocks$/);
-  await expect(page.getByRole('heading', { name: '종목', level: 1 })).toBeVisible();
+  await page.goto('/stock-info/analysis?asset=stock&market=US&ticker=AAPL');
+  await expectLegacyStockInfoLandsOnOfficeFloor(page);
 });
 
 test('portfolio exposes the existing unified journal as a primary tab', async ({ page }) => {
@@ -564,40 +555,41 @@ test('portfolio exposes the existing unified journal as a primary tab', async ({
   await expect(page.getByRole('tab', { name: '매매일지' })).toHaveAttribute('aria-selected', 'true');
 });
 
-test('slow News stays secondary while stock-info primary quote and navigation remain usable', async ({ page }) => {
+test('slow optional news provider does not block the office floor primary view', async ({ page }) => {
   await installApprovedSession(page);
   const runtime = await installStockInfoMocks(page, 'slow-news');
   await page.goto('/stock-info?asset=stock&market=US&ticker=AAPL');
-  await expect.poll(runtime.newsCalls).toBeGreaterThanOrEqual(1);
-  await expectPrimaryStockInfoUsable(page);
-  await expect(page.getByRole('button', { name: /최신 뉴스.*불러오는 중/ })).toBeVisible();
+  await expectLegacyStockInfoLandsOnOfficeFloor(page);
+
+  // 보조 뉴스 제공처가 응답을 보류한 상태에서도 바닥 탭 이동은 계속 동작한다.
+  const header = page.getByTestId('pixel-floor-page').locator('header');
+  await header.getByRole('tab', { name: '연구실', exact: true }).click();
+  await expect(page).toHaveURL(/\/lab$/u);
+  await expect(page.getByTestId('pixel-floor-page')).toBeVisible();
   runtime.releaseNews();
-  await expect(page.getByRole('button', { name: /최신 뉴스.*최신 고유 1건/ })).toBeVisible();
 });
 
-test('slow Financial stays secondary while stock-info primary quote and navigation remain usable', async ({ page }) => {
+test('slow optional Financial provider does not block the office floor primary view', async ({ page }) => {
   await installApprovedSession(page);
   const runtime = await installStockInfoMocks(page, 'slow-financial');
   await page.goto('/stock-info?asset=stock&market=US&ticker=AAPL');
-  await expect.poll(runtime.financialCalls).toBeGreaterThanOrEqual(1);
-  await expectPrimaryStockInfoUsable(page);
-  const financialToggle = page.getByRole('button', { name: /재무요약/ });
-  await expect(financialToggle).toContainText('데이터를 불러오는 중입니다.');
-  await financialToggle.click();
-  const financialPanel = financialToggle.locator('xpath=..');
-  await expect(financialPanel.getByText('데이터를 불러오는 중입니다.', { exact: true })).toBeVisible();
+  await expectLegacyStockInfoLandsOnOfficeFloor(page);
+
+  // 보조 재무 제공처가 응답을 보류한 상태에서도 트레이딩 탭 이동은 계속 동작한다.
+  const header = page.getByTestId('pixel-floor-page').locator('header');
+  await header.getByRole('tab', { name: '트레이딩', exact: true }).click();
+  await expect(page).toHaveURL(/\/trading$/u);
+  await expect(page.getByTestId('pixel-floor-page')).toBeVisible();
   runtime.releaseFinancial();
-  await expect(financialPanel.getByText('18.2배', { exact: true })).toBeVisible();
 });
 
-test('optional News provider failure degrades locally without blocking stock-info primary data', async ({ page }) => {
+test('optional News provider failure degrades without breaking the office floor primary data', async ({ page }) => {
   await installApprovedSession(page);
-  const runtime = await installStockInfoMocks(page, 'news-failure');
+  await installStockInfoMocks(page, 'news-failure');
   await page.goto('/stock-info?asset=stock&market=US&ticker=AAPL');
-  await expectPrimaryStockInfoUsable(page);
-  await expect.poll(runtime.newsCalls).toBeGreaterThanOrEqual(1);
-  await expect(page.getByRole('button', { name: /최신 뉴스.*불러오기 실패/ })).toBeVisible({ timeout: 20_000 });
-  await expect(page.locator('#stock-info-selected')).toContainText('$231.45');
+  await expectLegacyStockInfoLandsOnOfficeFloor(page);
+  // 뉴스 제공처 실패에도 상단 탭 계약(6개 탭)이 그대로 유지된다.
+  await expect(page.getByTestId('pixel-floor-page').locator('header').getByRole('tab')).toHaveCount(6);
   await expect(page.locator('body')).not.toContainText(/페이지를 찾을 수 없습니다|page not found/i);
 });
 
@@ -621,6 +613,6 @@ test('AI provider failure exits busy state, keeps the UI reusable, and does not 
   await expect(page.getByRole('button', { name: '메시지 전송' })).toBeEnabled();
 
   await page.goto('/__phase11-technical-workspace-e2e');
-  await expect(page.getByRole('heading', { name: 'AI 신호검색기' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'AI 검색기', exact: true })).toBeVisible();
   expect(forbidden).toEqual([]);
 });

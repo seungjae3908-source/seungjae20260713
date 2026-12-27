@@ -1,3 +1,4 @@
+import { describeErrorForDisplay } from '@/lib/error-reason';
 import { useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { ArrowLeft, CheckCircle2, Eye, FileJson, History, RotateCcw, ShieldCheck, Trash2, Upload } from 'lucide-react';
 import { useLocation } from 'wouter';
@@ -121,7 +122,7 @@ export default function UiBuilderLayoutControlPage() {
               <button type="button" onClick={restoreDefault} className="h-11 rounded-xl border border-card-border bg-background text-sm font-black"><RotateCcw className="mr-1 inline h-4 w-4" />기본값 복원</button>
             </div>
             {notice && <p className="mt-3 whitespace-pre-wrap rounded-xl bg-positive/10 p-3 text-xs font-bold text-positive">{notice}</p>}
-            {error && <p role="alert" className="mt-3 whitespace-pre-wrap rounded-xl bg-destructive/10 p-3 text-xs font-bold text-destructive">{error}</p>}
+            {error && <p role="alert" className="mt-3 whitespace-pre-wrap rounded-xl bg-destructive/10 p-3 text-xs font-bold text-destructive">{describeErrorForDisplay(error)}</p>}
           </section>
 
           <div className="space-y-4">

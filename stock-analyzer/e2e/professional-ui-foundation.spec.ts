@@ -103,77 +103,74 @@ test('professional UI stylesheet is bundled after the existing source UI layers'
 });
 
 for (const width of [320, 360, 390, 430]) {
-  test(`all bottom navigation popovers remain inside the ${width}px viewport`, async ({ page }) => {
+  test(`floor navigation tabs remain inside the ${width}px viewport`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await installApprovedRuntime(page);
-    await page.goto('/more');
+    await page.goto('/office');
 
-    const navigation = page.getByRole('navigation', { name: '주요 메뉴' });
-    await expect(navigation).toBeVisible();
+    const shell = page.getByTestId('pixel-floor-page');
+    await expect(shell).toBeVisible({ timeout: 30_000 });
+    // 3화면 축소로 하단 팝오버 메뉴는 존재하지 않으며, 바닥 상단 탭이 유일한 1차 내비게이션이다.
+    await expect(page.getByRole('navigation', { name: '주요 메뉴' })).toHaveCount(0);
+    await expect(page.getByRole('menu')).toHaveCount(0);
 
-    for (const label of ['종목', '검색기', '자산']) {
-      const trigger = navigation.getByRole('button', { name: label, exact: true });
-      await expect(trigger).toBeVisible();
-      await trigger.click();
-
-      const menu = page.getByRole('menu', { name: `${label} 메뉴` });
-      await expect(menu).toBeVisible();
-      const box = await menu.boundingBox();
-      expect(box, `${label}: menu geometry missing at ${width}px`).not.toBeNull();
-      expect(box!.x, `${label}: clipped left at ${width}px`).toBeGreaterThanOrEqual(-1);
-      expect(box!.x + box!.width, `${label}: clipped right at ${width}px`).toBeLessThanOrEqual(width + 1);
-
-      const overflow = await page.evaluate(() => Math.max(
-        document.documentElement.scrollWidth,
-        document.body.scrollWidth,
-      ) - window.innerWidth);
-      expect(overflow, `${label}: document overflow at ${width}px`).toBeLessThanOrEqual(2);
-
-      await page.keyboard.press('Escape');
-      await expect(menu).toBeHidden();
+    const tablist = shell.getByRole('tablist').first();
+    const tabs = tablist.getByRole('tab');
+    expect(await tabs.count()).toBeGreaterThanOrEqual(5);
+    const tabCount = await tabs.count();
+    for (let index = 0; index < tabCount; index += 1) {
+      const tab = tabs.nth(index);
+      await expect(tab).toBeVisible();
+      const box = await tab.boundingBox();
+      expect(box, `tab ${index} geometry missing at ${width}px`).not.toBeNull();
+      expect(box!.x, `tab ${index}: clipped left at ${width}px`).toBeGreaterThanOrEqual(-1);
+      expect(box!.x + box!.width, `tab ${index}: clipped right at ${width}px`).toBeLessThanOrEqual(width + 1);
     }
+
+    const overflow = await page.evaluate(() => Math.max(
+      document.documentElement.scrollWidth,
+      document.body.scrollWidth,
+    ) - window.innerWidth);
+    expect(overflow, `document overflow at ${width}px`).toBeLessThanOrEqual(2);
+
+    // 탭 전환 뒤에도 같은 뷰포트 안에 머문다.
+    await tablist.getByRole('tab', { name: '트레이딩', exact: true }).click();
+    await expect(page).toHaveURL(/\/trading$/u);
+    const tradingTablist = page.getByTestId('pixel-floor-page').getByRole('tablist').first();
+    const activeTab = tradingTablist.getByRole('tab', { name: '트레이딩', exact: true });
+    await expect(activeTab).toHaveAttribute('aria-selected', 'true');
+    const activeBox = await activeTab.boundingBox();
+    expect(activeBox!.x + activeBox!.width).toBeLessThanOrEqual(width + 1);
   });
 }
 
-test('1024 through 1199 stays touch-first and the desktop sidebar begins at 1200', async ({ page }) => {
+test('1024 through 1199 keeps the floor tab bar touch-first and no legacy desktop sidebar is mounted', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 });
   await installApprovedRuntime(page);
-  await page.goto('/more');
-  const navigation = page.getByRole('navigation', { name: '주요 메뉴' });
-  await expect(navigation).toBeVisible();
+  await page.goto('/office');
+  const shell = page.getByTestId('pixel-floor-page');
+  await expect(shell).toBeVisible({ timeout: 30_000 });
 
-  for (const width of [1024, 1180]) {
+  for (const width of [1024, 1180, 1200]) {
     await page.setViewportSize({ width, height: 820 });
-    const geometry = await navigation.evaluate((node) => {
-      const style = getComputedStyle(node);
+    const tablist = shell.getByRole('tablist').first();
+    await expect(tablist).toBeVisible();
+    const geometry = await tablist.evaluate((node) => {
       const rect = node.getBoundingClientRect();
-      return {
-        left: rect.left,
-        right: rect.right,
-        width: rect.width,
-        borderRadius: style.borderRadius,
-        transform: style.transform,
-        boxShadow: style.boxShadow,
-      };
+      return { left: rect.left, right: rect.right, width: rect.width };
     });
-    expect(geometry.left, `${width}px touch nav left`).toBeGreaterThanOrEqual(-1);
-    expect(geometry.right, `${width}px touch nav right`).toBeLessThanOrEqual(width + 1);
-    expect(geometry.width, `${width}px touch nav should span its shell`).toBeGreaterThan(width * 0.9);
-    expect(geometry.borderRadius, `${width}px must not use desktop floating radius`).toBe('0px');
-    expect(geometry.transform, `${width}px must not use desktop translate`).toBe('none');
-    expect(geometry.boxShadow, `${width}px must not use desktop dock shadow`).toBe('none');
+    expect(geometry.left, `${width}px tablist left`).toBeGreaterThanOrEqual(-1);
+    expect(geometry.right, `${width}px tablist right`).toBeLessThanOrEqual(width + 1);
+    expect(geometry.width, `${width}px tablist should span the shell`).toBeGreaterThan(width * 0.9);
+    // 레거시 데스크톱 사이드바와 하단 '주요 메뉴' 랜드마크는 폭과 무관하게 마운트되지 않는다.
+    await expect(page.getByTestId('desktop-sidebar')).toHaveCount(0);
+    await expect(page.getByRole('navigation', { name: '주요 메뉴' })).toHaveCount(0);
+    const overflow = await page.evaluate(() => Math.max(
+      document.documentElement.scrollWidth,
+      document.body.scrollWidth,
+    ) - window.innerWidth);
+    expect(overflow, `${width}px document overflow`).toBeLessThanOrEqual(2);
   }
-
-  await page.setViewportSize({ width: 1200, height: 820 });
-  await expect(navigation).toHaveAttribute('data-testid', 'desktop-sidebar');
-  const desktop = await navigation.evaluate((node) => {
-    const rect = node.getBoundingClientRect();
-    return { left: rect.left, width: rect.width, height: rect.height };
-  });
-  expect(Math.round(desktop.width), '1200px should use the 216px desktop sidebar').toBe(216);
-  expect(desktop.left, '1200px sidebar is anchored to the left edge').toBeLessThanOrEqual(1);
-  expect(desktop.height, '1200px sidebar spans the viewport height').toBeGreaterThan(700);
-  await expect(page.locator('nav[data-mobile-tab-bar]')).toBeHidden();
 });
 
 for (const width of [600, 768, 900, 1024, 1180]) {

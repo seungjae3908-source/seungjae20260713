@@ -1107,7 +1107,7 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
                 <p className="text-sm font-black">선택한 방향의 후보가 없습니다.</p>
               </section>
             ) : (
-              <section data-testid="scanner-master-list" className="grid gap-4 lg:grid-cols-[minmax(0,0.9fr)_minmax(420px,1.1fr)]">
+              <section data-testid="scanner-master-list" className={`grid gap-4 ${embedded ? '' : 'lg:grid-cols-[minmax(0,0.9fr)_minmax(420px,1.1fr)]'}`}>
                 <div className="min-w-0 space-y-2">
                   {visibleCards.map((card) => {
                     const verdict = signalVerdict(card);
@@ -1145,11 +1145,13 @@ export default function SignalScannerPage({ embedded = false }: { embedded?: boo
                     );
                   })}
                 </div>
-                <aside data-testid="scanner-desktop-detail" className="hidden min-w-0 lg:block">
-                  <div className="sticky top-3">
-                    {selectedCard ? <SignalDetailPanel card={selectedCard} selection={selectionFor(selectedCard)} showOrderPreparation={showOrderPreparation} onOpenAsset={() => navigate(signalScannerDetailPath(selectedCard))} onAiChart={() => openInAiChart(selectedCard)} onOrderPreparation={() => openOrderPreparation(selectedCard)} /> : <section className="rounded-3xl border border-dashed border-card-border bg-card p-8 text-center"><p className="font-black">신호 상세</p><p className="mt-2 text-xs text-muted-foreground">왼쪽 후보를 선택하면 근거·누락·진입·손절·목표와 안전 액션을 표시합니다.</p></section>}
-                  </div>
-                </aside>
+                {(!embedded || selectedCard) && (
+                  <aside data-testid="scanner-desktop-detail" className={`min-w-0 ${embedded ? '' : 'hidden lg:block'}`}>
+                    <div className="sticky top-3">
+                      {selectedCard ? <SignalDetailPanel card={selectedCard} selection={selectionFor(selectedCard)} showOrderPreparation={showOrderPreparation} onOpenAsset={() => navigate(signalScannerDetailPath(selectedCard))} onAiChart={() => openInAiChart(selectedCard)} onOrderPreparation={() => openOrderPreparation(selectedCard)} /> : <section className="rounded-3xl border border-dashed border-card-border bg-card p-8 text-center"><p className="font-black">신호 상세</p><p className="mt-2 text-xs text-muted-foreground">왼쪽 후보를 선택하면 근거·누락·진입·손절·목표와 안전 액션을 표시합니다.</p></section>}
+                    </div>
+                  </aside>
+                )}
               </section>
             )}
 

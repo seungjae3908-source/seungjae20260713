@@ -110,6 +110,9 @@ export interface CryptoUniverseEntry {
   fundingIntervalHours: number | null;
   maxLeverage: number | null;
   source: string;
+  /** Bitget 계약 분류(RWA 여부). 코인 전략은 CRYPTO 계약만 대상으로 실행한다. */
+  isRwa?: boolean;
+  contractClass?: 'CRYPTO' | 'NON_CRYPTO_RWA' | 'NON_CRYPTO_STABLECOIN' | 'UNKNOWN';
 }
 
 export interface CryptoLiquidityVerdict {
@@ -132,6 +135,13 @@ export interface CryptoUniverseSnapshot {
     missingDataCount: number;
     reasonCounts: Record<string, number>;
     entries: (CryptoUniverseEntry & { liquidity: CryptoLiquidityVerdict })[];
+    /** 평가하지 못한 계약과 그 사유(예: NO_TICKER, CONTRACT_TYPE_*) — 0 이면 전부 평가됨. */
+    unevaluatedCount?: number;
+    unevaluatedReasons?: Record<string, number>;
+    unevaluated?: { symbol: string; reason: string }[];
+    /** 계약 분류별 개수(RWA·스테이블코인·암호화폐). */
+    contractClassCounts?: Record<string, number>;
+    strategyEligibleCount?: number;
   }>;
 }
 

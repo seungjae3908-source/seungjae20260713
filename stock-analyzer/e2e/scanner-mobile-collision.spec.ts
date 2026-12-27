@@ -209,7 +209,9 @@ for (const [width, height] of [[320, 760], [360, 800], [390, 844], [412, 915], [
     expectInside(priceBox, articleBox);
     expectInside(directionBox, articleBox);
     expect(overlaps(signalBox, priceBox)).toBe(false);
-    expect(priceBox.y).toBeGreaterThanOrEqual(signalBox.y + signalBox.height - 1);
+    expect(overlaps(directionBox, priceBox)).toBe(false);
+    // 카드 헤더는 신호 버튼 + 가격 레일을 좌우(flex) 배치한다: 헤더 안에서 가로로 분리되거나 세로로 분리되어야 한다.
+    expect(priceBox.x >= signalBox.x + signalBox.width - 1 || priceBox.y >= signalBox.y + signalBox.height - 1).toBe(true);
 
     const cardActions = article.locator(':scope > div.grid.grid-cols-2.gap-2 > button');
     await expect(cardActions).toHaveCount(2);

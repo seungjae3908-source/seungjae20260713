@@ -52,4 +52,4 @@ jobs:
 
       - name: Backend auto-trading safety gate tests
         working-directory: api-server
-        run: pnpm exec tsx --test src/services/auto-trading-safety-gate.service.test.ts
+        run: node ./scripts/run-ts-test.mjs src/services/auto-trading-safety-gate.service.test.ts

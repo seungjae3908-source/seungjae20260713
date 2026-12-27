@@ -234,7 +234,10 @@ async function fetchOpenInterestOnly(symbol: string): Promise<number | null> {
  */
 export function ensureFuturesOiHistorySampler(): void {
   if (oiHistorySamplerStarted) return;
-  if (process.env.DISABLE_OI_HISTORY_SAMPLER === 'true') return;
+  // node --test 자식 프로세스(NODE_TEST_CONTEXT)에서는 모듈 로드 시 백그라운드 공개 API 호출을
+  // 시작하지 않는다. 테스트가 무네트워크(외부 요청 0건)를 단정할 때 이 표본 수집이 섞이면
+  // 실제 안전 위반과 무관하게 실패한다. 운영/개발 서버에서는 기존과 동일하게 동작한다.
+  if (process.env.DISABLE_OI_HISTORY_SAMPLER === 'true' || process.env.NODE_TEST_CONTEXT) return;
   oiHistorySamplerStarted = true;
   const tick = async () => {
     for (const symbol of OI_HISTORY_SYMBOLS) {

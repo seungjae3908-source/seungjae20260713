@@ -202,6 +202,34 @@ function makeFlowBars(signalBarTime: number, market: CryptoMarket, count = 20): 
   return bars;
 }
 
+/**
+ * 실제 수집기는 5분 버킷(flowBucketMinutes=5)으로 저장한다.
+ * 15분 판정용 픽스처를 실제 저장 형태로 확장한다(각 15분 값을 5분 3개로 분할, 합계·커버리지 보존).
+ */
+function expandFlow15mToFiveMinuteBuckets(bars15: CryptoFlowBar[]): CryptoFlowBar[] {
+  const out: CryptoFlowBar[] = [];
+  for (const bar of bars15) {
+    for (let part = 0; part < 3; part += 1) {
+      const ratio = part === 2 ? null : 1 / 3;
+      const partTime = bar.barTime + part * BAR5;
+      const buyVolume = ratio === null ? bar.buyVolume - out.filter((x) => x.barTime >= bar.barTime && x.barTime < bar.barTime + BAR15).reduce((s, x) => s + x.buyVolume, 0) : bar.buyVolume * ratio;
+      const sellVolume = ratio === null ? bar.sellVolume - out.filter((x) => x.barTime >= bar.barTime && x.barTime < bar.barTime + BAR15).reduce((s, x) => s + x.sellVolume, 0) : bar.sellVolume * ratio;
+      out.push({
+        barTime: partTime,
+        buyVolume,
+        sellVolume,
+        trades: Math.round(bar.trades / 3),
+        coverage: bar.coverage,
+        source: bar.source,
+        samplingFrom: partTime,
+        samplingTo: partTime + BAR5,
+        updatedAt: bar.updatedAt,
+      });
+    }
+  }
+  return out;
+}
+
 interface FixtureOptions {
   market: CryptoMarket; symbol?: string; pattern: 'A' | 'B' | 'DOWN' | 'BROKEN';
   withFlows?: boolean; withDerivatives?: boolean; withOrderbook?: boolean;
@@ -299,7 +327,7 @@ async function buildFixture(opts: FixtureOptions): Promise<Fixture> {
   await writeCandleFixture(dataRoot, market, symbol, '1D', d1);
   await writeCandleFixture(dataRoot, market, symbol, '5m', m5);
   if (opts.withFlows !== false) {
-    const flow = makeFlowBars(ASOF - BAR15, market, opts.flowCount ?? 20);
+    const flow = expandFlow15mToFiveMinuteBuckets(makeFlowBars(ASOF - BAR15, market, opts.flowCount ?? 20));
     const file = cryptoFlowPath(dataRoot, market, symbol);
     await mkdir(path.dirname(file), { recursive: true });
     await writeFile(file, `${flow.map((b) => JSON.stringify({ schemaVersion: 'cu-flow-v1', market, symbol, ...b })).join('\n')}\n`, 'utf8');
@@ -706,6 +734,46 @@ test('UNKNOWN 전파: taker 체결 데이터 없으면 DATA_INCOMPLETE·필수�
     // flow 가 PARTIAL 뿐이면 FULL 봉 0 개 → U 유지(0/F 로 대체 금지)
     const partial = makeFlowBars(ASOF - BAR15, 'SPOT', 20).map((b) => ({ ...b, coverage: 'PARTIAL' as const }));
     assert.equal(closedFullFlowBars(partial, 5, ASOF).length, 0);
+  } finally { await rm(fx.root, { recursive: true, force: true }); }
+});
+
+test('15분 집계 마지막 PARTIAL 봉은 신선도·정합성 판정과 전략 입력에서 제외된다', async () => {
+  const fx = await buildFixture({ market: 'SPOT', pattern: 'A' });
+  try {
+    const flows = await readCryptoFlows(fx.dataRoot, fx.market, fx.symbol);
+    const lastFlow = flows[flows.length - 1];
+    // 다음 15분 버킷의 첫 5분 봉 하나만 FULL로 확정된 상황(나머지 두 5분 봉은 미확정).
+    // 이 상태에서 집계하면 마지막 15분 버킷은 PARTIAL 이므로 판정에 쓰면 안 된다.
+    const trailingBucketStart = lastFlow.barTime + BAR15;
+    const trailingFirst5m: CryptoFlowBar = {
+      barTime: trailingBucketStart, buyVolume: 1, sellVolume: 0, trades: 1,
+      coverage: 'FULL', source: 'UPBIT_TICKS',
+      samplingFrom: trailingBucketStart, samplingTo: trailingBucketStart + BAR5,
+      updatedAt: new Date(ASOF).toISOString(),
+    };
+    const entry = await readFixtureUniverse(fx);
+    const obRaw = JSON.parse(await readFile(cryptoOrderbookPath(fx.dataRoot), 'utf8'));
+    const candles = {
+      d1: await readCryptoCandles(fx.dataRoot, 'SPOT', fx.symbol, '1D'),
+      h4: await readCryptoCandles(fx.dataRoot, 'SPOT', fx.symbol, '4H'),
+      h1: await readCryptoCandles(fx.dataRoot, 'SPOT', fx.symbol, '60m'),
+      m15: await readCryptoCandles(fx.dataRoot, 'SPOT', fx.symbol, '15m'),
+      m5: await readCryptoCandles(fx.dataRoot, 'SPOT', fx.symbol, '5m'),
+    };
+    const asof = ASOF + BAR15;
+    const res = evaluateCryptoSymbol({
+      market: 'SPOT', symbol: fx.symbol, name: '테스트코인', asof, dataRoot: fx.dataRoot,
+      entry: entry as never,
+      orderbook: { ...obRaw.entries.SPOT[fx.symbol], at: asof },
+      derivatives: null,
+      candles, flows: [...flows, trailingFirst5m],
+    });
+    assert.equal(res.dataCompleteness.flow.full15mBars, 20, 'PARTIAL 15분 집계봉은 확정 봉 수에 포함되지 않는다');
+    assert.equal(res.dataCompleteness.flow.lastFlowBarTime, ASOF - BAR15, '마지막 확정 15분 flow 봉은 신호봉과 같아야 한다');
+    assert.ok(!res.dataMissing.includes('TAKER_FLOW_SPOT_LAGGING'), '미확정 15분 봉 때문에 LAGGING 으로 오판하면 안 된다');
+    assert.equal(res.dataStatus, 'COMPLETE');
+    assert.equal(res.strategies.TYPE_A!.outcome, 'SIGNAL');
+    assert.ok(res.strategies.TYPE_A!.evaluation.required.some((r) => r.id === 'A6_SELL_PRESSURE_DECREASING' && r.status === 'T'));
   } finally { await rm(fx.root, { recursive: true, force: true }); }
 });
 

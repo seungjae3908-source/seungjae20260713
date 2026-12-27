@@ -103,9 +103,9 @@ for (const width of [360, 390, 430]) {
 
     const safetySummary = page.getByTestId('auto-trading-safety-summary');
     await expect(safetySummary).toContainText('주문 방식');
-    await expect(safetySummary).toContainText('정지됨');
+    await expect(safetySummary).toContainText('정지');
+    await expect(page.getByTestId('auto-trading-run-control')).toBeVisible();
     await expect(page.getByTestId('auto-trading-run-toggle')).toBeVisible();
-    await expect(page.getByTestId('auto-trading-kill-switch')).toBeVisible();
     await expect(safetySummary).toContainText('4시장');
     await expect(page.getByTestId('trade-approval-queue')).toHaveCount(0);
 
@@ -113,13 +113,14 @@ for (const width of [360, 390, 430]) {
 
     await page.getByTestId('trading-section-settings').click();
 
-    await expect(page.getByTestId('auto-trading-member-connection-settings')).toHaveAttribute('open', '');
+    // 텔레그램 연결 패널은 선택 접이식(기본 접힘) 안에 있고, 열면 보인다.
+    const telegramSettings = page.getByTestId('auto-trading-telegram-settings');
+    await expect(telegramSettings).not.toHaveAttribute('open', '');
+    await telegramSettings.locator('summary').click();
     await expect(page.getByTestId('user-broker-telegram-panel')).toBeVisible();
 
-    // 자본·한도·자동매매 스위치는 '고급 설정' 접이식 안에 있고 기본은 접힘 상태다.
+    // 자본·한도·자동매매 스위치는 시장별 자동매매 설정 접이식 안에 있다.
     const advancedSettings = page.getByTestId('auto-trading-advanced-settings');
-    await expect(advancedSettings).not.toHaveAttribute('open', '');
-    await advancedSettings.locator('summary').click();
     await expect(advancedSettings).toHaveAttribute('open', '');
     await expect(page.getByTestId('automatic-trading-master-toggle')).toHaveAttribute('aria-pressed', 'false');
     await expect(page.getByTestId('auto-market-domestic_stock')).toHaveAttribute('aria-pressed', 'true');
@@ -157,7 +158,7 @@ test('automatic trading keeps standing authorization while settings follow one s
   const failures = captureBrowserFailures(page);
   await openHarness(page, '/__phase12-trade-automation-e2e');
   await page.getByTestId('trading-section-settings').click();
-  await page.getByTestId('auto-trading-advanced-settings').locator('summary').click();
+  // 시장별 자동매매 설정은 기본 열림 상태다.
   await expect(page.getByTestId('auto-trading-advanced-settings')).toHaveAttribute('open', '');
 
   const master = page.getByTestId('automatic-trading-master-toggle');
@@ -217,7 +218,6 @@ test('automatic trading surface never exposes per-order approval actions', async
   await expect(page.getByRole('button', { name: /승인/ })).toHaveCount(0);
 
   await page.getByTestId('trading-section-settings').click();
-  await page.getByTestId('auto-trading-advanced-settings').locator('summary').click();
   await page.getByTestId('automatic-trading-master-toggle').click();
   await page.getByRole('button', { name: '설정 저장' }).click();
   await page.getByRole('dialog', { name: '자동매매 설정 확인' }).getByRole('button', { name: '설정 적용' }).click();
@@ -513,10 +513,12 @@ test('작동 runs automatic trading without per-order approval and 정지 stops 
   await expect(page.getByTestId('auto-trading-run-state')).toHaveAttribute('data-worker-state', 'UNKNOWN');
   await expect(page.getByTestId('auto-trading-run-state')).toHaveText('정책 ON · 워커 확인 불가');
   await expect(page.getByTestId('auto-trading-run-worker-mismatch')).toBeVisible();
-  await expect(page.getByTestId('auto-trading-safety-summary')).toContainText('정책 ON · 워커 확인 불가');
+  await expect(page.getByTestId('auto-trading-safety-summary')).toContainText('작동 중 자동 실행');
   await expect(page.getByTestId('auto-trading-run-lane-crypto_futures')).toContainText('모의');
 
   await toggle.click();
+  await expect(page.getByTestId('auto-trading-stop-modal')).toBeVisible();
+  await page.getByTestId('auto-trading-stop-pause').click();
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await expect(page.getByTestId('auto-trading-run-state')).toHaveText('정지됨');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
@@ -540,7 +542,9 @@ test('first 작동 with a LIVE market asks once that orders go out without per-o
   await page.getByTestId('auto-trading-run-live-confirm').click();
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await toggle.click();
-  await toggle.click();
+  await expect(page.getByTestId('auto-trading-stop-modal')).toBeVisible();
+  await page.getByTestId('auto-trading-stop-cancel').click();
+  await expect(page.getByTestId('auto-trading-stop-modal')).toHaveCount(0);
   await expect(dialog).toHaveCount(0);
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
 });
@@ -548,7 +552,10 @@ test('first 작동 with a LIVE market asks once that orders go out without per-o
 test('모든 자동매매 즉시 정지 stops every market and requires resume', async ({ page }) => {
   await openHarness(page, '/__phase12-trade-automation-e2e');
   await page.getByTestId('auto-trading-run-toggle').click();
-  await page.getByTestId('auto-trading-kill-switch').click();
+  await expect(page.getByTestId('auto-trading-run-toggle')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('auto-trading-run-toggle').click();
+  await expect(page.getByTestId('auto-trading-stop-modal')).toBeVisible();
+  await page.getByTestId('auto-trading-stop-emergency').click();
   await expect(page.getByTestId('auto-trading-run-state')).toHaveText('즉시정지됨');
   await expect(page.getByTestId('auto-trading-run-toggle')).toHaveCount(0);
   await expect(page.getByTestId('auto-trading-run-resume')).toBeVisible();

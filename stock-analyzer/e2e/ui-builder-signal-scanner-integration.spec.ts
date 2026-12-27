@@ -149,7 +149,8 @@ for (const [width, height] of [[320, 760], [360, 800], [390, 844], [430, 932], [
     await expect(page.getByTestId('ui-builder-signal-scanner-desktop')).toHaveCount(0);
     const tabs = page.getByTestId('technical-mobile-tabs');
     await expect(tabs.getByRole('tab')).toHaveCount(4);
-    await expect(page.getByRole('button', { name: /코인 현물/ })).toBeVisible();
+    // 검색 시장은 PixelTabs 탭(국내주식·미국주식·코인현물·코인선물)으로 렌더된다.
+    await expect(page.getByRole('region', { name: '검색 시장' }).getByRole('tab', { name: '코인현물', exact: true })).toBeVisible();
 
     const metrics = await page.evaluate(() => {
       const root = document.documentElement;
@@ -218,7 +219,7 @@ test('invalid mobile Builder layout cannot inject a private endpoint and still o
   await page.goto('/__phase11-technical-workspace-e2e');
 
   await expect(page.getByTestId('ui-builder-signal-scanner-mobile')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '코인 현물', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: '검색 시장' }).getByRole('tab', { name: '코인현물', exact: true })).toBeVisible();
   expect(forbidden).toEqual([]);
   expect(unexpectedHttp).toEqual([]);
 });

@@ -6,16 +6,31 @@ const E2E_USER_ID = '44444444-4444-4444-8444-444444444444';
 const E2E_AUTH_STORAGE_KEY = 'sb-127-auth-token';
 const NOW = '2026-08-26T07:30:00.000Z';
 
-const ROUTES = [
-  { path: '/market-overview', title: '지수·시황' },
-  { path: '/watchlist', title: '관심종목' },
-  { path: '/alerts', title: '가격 알림' },
-  { path: '/stock-info?asset=stock&market=KR', title: '종목 정보', label: '종목 정보 · 주식' },
-  { path: '/stock-info?asset=coin&coinMarket=spot', title: '종목 정보', label: '종목 정보 · 코인' },
-  { path: '/research-center', title: '연구센터', researchSummary: true },
-  { path: '/portfolio', title: '포트폴리오', label: '포트폴리오 · 인텔리전스', contentDiv: true },
-  { path: '/portfolio?tab=holdings', title: '포트폴리오', label: '포트폴리오 · 보유자산' },
-  { path: '/account', title: '계정' },
+/*
+ * 3화면 계약(2026-12-13): 지수·시황 · 관심종목 · 가격 알림 · 종목 정보 · 연구센터 ·
+ * 포트폴리오 · 계정 화면은 제품에서 삭제되었고, 사용자 화면은 Pixel Floor 탭
+ * (연구실 · 분석실 · 신호검색기 · 바닥헌터 · 트레이딩)로만 남았다.
+ *
+ * 예전 화면의 하단 BottomNav 스크롤 셸(data-route-title 기반 CSS)은 더 이상 사용자
+ * 경로에 존재하지 않는다. 현재 모바일 스크롤 계약은 Pixel Floor 셸이 소유한다:
+ * 고정 헤더(상태 줄 + 탭)는 움직이지 않고, 본문(.pixel-floor-body)만 스크롤하며,
+ * 문서는 스크롤되지 않고 가로 넘침도 없다.
+ */
+const FLOOR_ROUTES = [
+  { path: '/office', tab: '분석실' },
+  { path: '/trading', tab: '트레이딩' },
+  { path: '/lab', tab: '연구실' },
+  { path: '/scanner', tab: '신호검색기' },
+  { path: '/hunter', tab: '바닥헌터' },
+] as const;
+
+// 삭제된 화면으로 들어오는 옛 링크는 404 대신 사무실(/office)로 접힌다.
+// (E2E 전용 레거시 픽스처 라우트가 가로채지 않는 대표 경로)
+const REMOVED_ROUTE_FALLBACKS = [
+  '/market-rankings',
+  '/stocks/kr',
+  '/news-information',
+  '/themes',
 ] as const;
 
 function source(relativePath: string) {
@@ -128,20 +143,6 @@ async function expectNoHorizontalOverflow(page: Page) {
   expect(value).toBeLessThanOrEqual(1);
 }
 
-async function scrollOwnerFor(page: Page, title: string, options: { contentDiv?: boolean; researchSummary?: boolean } = {}) {
-  const nav = page.getByRole('navigation', { name: '주요 메뉴' });
-  await expect(nav).toBeVisible({ timeout: 10_000 });
-  await expect(nav).toHaveAttribute('data-route-title', title);
-  const shell = nav.locator('..');
-  if (options.researchSummary) {
-    const general = page.getByTestId('research-general-view');
-    await expect(general).toBeVisible();
-    return { nav, shell, scroll: general.locator(':scope > main').first() };
-  }
-  if (options.contentDiv) return { nav, shell, scroll: shell.locator(':scope > div').first() };
-  return { nav, shell, scroll: shell.locator(':scope > main').first() };
-}
-
 async function wheelTargetInsideScrollOwner(scroll: ReturnType<Page['locator']>) {
   return scroll.evaluate((node) => {
     const rect = node.getBoundingClientRect();
@@ -158,10 +159,83 @@ async function wheelTargetInsideScrollOwner(scroll: ReturnType<Page['locator']>)
   });
 }
 
+/**
+ * Pixel Floor 셸의 모바일 스크롤 소유권을 검증한다.
+ * - 헤더(상태 줄 + 상단 탭)는 스크롤 컨테이너 밖에 고정되어 움직이지 않는다.
+ * - 본문(.pixel-floor-body)이 유일한 세로 스크롤 소유자이며 문서는 스크롤되지 않는다.
+ */
+async function expectFloorOwnsContentScroll(
+  page: Page,
+  options: { path?: string; tab: string },
+) {
+  await page.goto(options.path ?? '/office');
+
+  const shell = page.getByTestId('pixel-floor-page');
+  await expect(shell).toBeVisible({ timeout: 30_000 });
+
+  // 3화면 계약: 상단 탭에는 남은 화면만 있고, 현재 경로의 탭이 선택된다.
+  const header = shell.locator('header').first();
+  const tablist = header.getByRole('tablist');
+  await expect(tablist.getByRole('tab')).toHaveText([
+    '연구실', '분석실', '신호검색기', '바닥헌터', '트레이딩', '환경설정',
+  ]);
+  await expect(tablist.getByRole('tab', { name: options.tab, exact: true })).toHaveAttribute('aria-selected', 'true');
+
+  const scroll = shell.locator('.pixel-floor-body');
+  await expect(scroll).toBeVisible();
+  expect(await scroll.evaluate((node) => getComputedStyle(node).overflowY)).toBe('auto');
+  expect(await scroll.evaluate((node) => getComputedStyle(node).overscrollBehavior)).toBe('contain');
+
+  // 셸 바깥에서 문서가 스크롤되지 않도록 상위 셸이 overflow: hidden 으로 묶여 있다.
+  const shellOverflow = await page.getByTestId('app-shell').evaluate((node) => getComputedStyle(node).overflow);
+  expect(shellOverflow).toBe('hidden');
+
+  const compositorPrimed = await scroll.evaluate((node) => {
+    const filler = document.createElement('div');
+    filler.dataset.scrollShellFiller = 'true';
+    filler.style.height = '1800px';
+    // .pixel-floor-body 는 column flex 컨테이너라 flex-shrink 기본값(1)이면 filler 가 줄어든다.
+    filler.style.flex = '0 0 1800px';
+    filler.style.width = '1px';
+    filler.style.pointerEvents = 'none';
+    node.appendChild(filler);
+
+    // This test makes an initially short overflow:auto node scrollable after paint.
+    // Prime Chromium's compositor scroll node, then restore the real wheel start.
+    const scrollNode = node as HTMLElement;
+    scrollNode.scrollTop = 1;
+    const primed = scrollNode.scrollTop === 1;
+    scrollNode.scrollTop = 0;
+    return primed;
+  });
+  expect(compositorPrimed).toBe(true);
+
+  const target = await wheelTargetInsideScrollOwner(scroll);
+  expect(target.clientHeight).toBeGreaterThan(40);
+  expect(target.scrollHeight).toBeGreaterThan(target.clientHeight + 100);
+  expect(target.hitInside).toBe(true);
+
+  const headerBefore = await header.boundingBox();
+  expect(headerBefore).not.toBeNull();
+  expect(Math.abs(headerBefore!.y)).toBeLessThanOrEqual(1);
+
+  await page.mouse.move(target.x, target.y);
+  await page.mouse.wheel(0, 700);
+  await expect.poll(() => scroll.evaluate((node) => (node as HTMLElement).scrollTop)).toBeGreaterThan(0);
+
+  // 본문이 스크롤돼도 고정 헤더(탭 바)는 같은 위치에 남는다.
+  const headerAfter = await header.boundingBox();
+  expect(headerAfter).not.toBeNull();
+  expect(Math.abs(headerAfter!.y - headerBefore!.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(headerAfter!.height - headerBefore!.height)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  await expectNoHorizontalOverflow(page);
+}
+
 test('remaining scroll-shell CSS is route-title bounded and does not target AI Chart', () => {
   const css = source('public/production-ui-geometry.css');
-  for (const { title } of ROUTES) {
-    expect(css).toContain(`data-route-title=\"${title}\"`);
+  for (const legacyTitle of ['지수·시황', '관심종목', '가격 알림', '종목 정보', '연구센터', '포트폴리오', '계정']) {
+    expect(css).toContain(`data-route-title=\"${legacyTitle}\"`);
   }
   expect(css).not.toContain('data-route-title=\"AI 차트\"');
   for (const removedTitle of ['시장 순위']) {
@@ -171,57 +245,20 @@ test('remaining scroll-shell CSS is route-title bounded and does not target AI C
   expect(css).toContain('overscroll-behavior: contain');
 });
 
-for (const route of ROUTES) {
-  test(`${'label' in route ? route.label : route.title} owns content scrolling without moving BottomNav`, async ({ page }) => {
+for (const route of FLOOR_ROUTES) {
+  test(`${route.tab}(${route.path}) owns content scrolling without moving the floor header`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await installSessionAndMocks(page);
-    await page.goto(route.path);
+    await expectFloorOwnsContentScroll(page, { path: route.path, tab: route.tab });
+  });
+}
 
-    const { nav, shell, scroll } = await scrollOwnerFor(page, route.title, {
-      contentDiv: 'contentDiv' in route && route.contentDiv === true,
-      researchSummary: 'researchSummary' in route && route.researchSummary === true,
-    });
-    await expect(scroll).toBeVisible();
-
-    expect(await shell.evaluate((node) => getComputedStyle(node).overflowY)).toBe('hidden');
-    expect(await scroll.evaluate((node) => getComputedStyle(node).overflowY)).toBe('auto');
-
-    const compositorPrimed = await scroll.evaluate((node) => {
-      const filler = document.createElement('div');
-      filler.dataset.scrollShellFiller = 'true';
-      filler.style.height = '1800px';
-      filler.style.width = '1px';
-      filler.style.pointerEvents = 'none';
-      node.appendChild(filler);
-
-      // This test makes an initially short overflow:auto node scrollable after paint.
-      // Prime Chromium's compositor scroll node, then restore the real wheel start.
-      const scrollNode = node as HTMLElement;
-      scrollNode.scrollTop = 1;
-      const primed = scrollNode.scrollTop === 1;
-      scrollNode.scrollTop = 0;
-      return primed;
-    });
-    expect(compositorPrimed).toBe(true);
-
-    const target = await wheelTargetInsideScrollOwner(scroll);
-    expect(target.clientHeight).toBeGreaterThan(40);
-    expect(target.scrollHeight).toBeGreaterThan(target.clientHeight + 100);
-    expect(target.hitInside).toBe(true);
-
-    const navBefore = await nav.boundingBox();
-    expect(navBefore).not.toBeNull();
-    const viewportHeight = await page.evaluate(() => window.innerHeight);
-    expect(Math.abs(navBefore!.y + navBefore!.height - viewportHeight)).toBeLessThanOrEqual(1);
-
-    await page.mouse.move(target.x, target.y);
-    await page.mouse.wheel(0, 700);
-    await expect.poll(() => scroll.evaluate((node) => (node as HTMLElement).scrollTop)).toBeGreaterThan(0);
-
-    const navAfter = await nav.boundingBox();
-    expect(navAfter).not.toBeNull();
-    expect(Math.abs(navAfter!.y - navBefore!.y)).toBeLessThanOrEqual(1);
-    expect(await page.evaluate(() => window.scrollY)).toBe(0);
-    await expectNoHorizontalOverflow(page);
+for (const removedPath of REMOVED_ROUTE_FALLBACKS) {
+  test(`removed ${removedPath} falls back to the office floor and still owns content scrolling`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installSessionAndMocks(page);
+    await page.goto(removedPath);
+    await expect(page).toHaveURL(/\/office$/u, { timeout: 30_000 });
+    await expectFloorOwnsContentScroll(page, { path: '/office', tab: '분석실' });
   });
 }

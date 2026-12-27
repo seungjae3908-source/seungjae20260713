@@ -113,6 +113,14 @@ on:
       - stock-analyzer/e2e/signal-scanner-mobile-ranking-direction.spec.ts
       - stock-analyzer/e2e/signal-scanner-quality-panel.spec.ts
       - stock-analyzer/e2e/signal-scanner.spec.ts
+      - stock-analyzer/e2e/app-navigation.spec.ts
+      - api-server/src/services/bottom-hunter/crypto/crypto-collector.ts
+      - api-server/src/services/bottom-hunter/crypto/crypto-config.ts
+      - api-server/src/services/bottom-hunter/crypto/crypto-cycle.ts
+      - api-server/src/services/bottom-hunter/crypto/crypto-data.ts
+      - api-server/src/services/bottom-hunter/crypto/crypto-liquidity.ts
+      - api-server/src/services/bottom-hunter/crypto/crypto-scan.ts
+      - api-server/src/services/bottom-hunter/crypto/crypto-ultimate.test.ts
       - stock-analyzer/src/lib/scanner-request.test.ts
       - stock-analyzer/src/lib/signal-scanner.ts
       - stock-analyzer/src/pages/signal-scanner.tsx
@@ -120,6 +128,7 @@ on:
       - .github/tests/scanner-readonly-repair-scope.test.mjs
       - .github/scripts/verify-research-workspace-sync-v3.mjs
       - .github/workflows/research-workspace-integration-v1.yml
+      - .github/workflows/signal-direction-paper-bridge-validation.yml
       - .github/scripts/paper-forward-reviewed-paths.mjs
       # Separately approved Paper scope supplement: exactly 19 paths.
       - .github/scripts/production-postdeploy-qa-evidence.cjs
@@ -156,6 +165,7 @@ on:
       - api-server/scripts/run-automatic-live-preflight-tests.mjs
       - api-server/scripts/verify-automatic-live-budget-concurrency.sh
       - api-server/scripts/verify-phase8-security.mjs
+      - api-server/scripts/verify-phase9-ai-privacy.mjs
       - api-server/src/services/automatic-live-budget.service.test.ts
       - api-server/src/services/automatic-live-budget.service.ts
       - api-server/src/services/automatic-live-owner-policy.service.test.ts
@@ -465,6 +475,33 @@ on:
       - research-production/test/research-dataset-snapshot-store.test.mjs
       - api-server/src/services/crypto-benchmark-regime.service.ts
       - api-server/src/services/trade-automation-risk.service.ts
+      - .github/tests/staging-navigation-release-contract.test.mjs
+      - api-server/scripts/verify-staging-signin-verification-gate-contract.mjs
+      - .github/workflows/frontend-unit-tests.yml
+      - api-server/scripts/run-ts-test.mjs
+      - research-production/src/research-one-pass-source-pins-v1.mjs
+      - stock-analyzer/e2e/support/warmup-e2e-app.ts
+      - stock-analyzer/package.json
+      - stock-analyzer/scripts/register-ts-resolve.mjs
+      - stock-analyzer/scripts/ts-resolve-hooks.mjs
+      - stock-analyzer/src/components/brokerage-account-connections.tsx
+      - stock-analyzer/src/components/crypto-trading-workspace.tsx
+      - stock-analyzer/src/components/paper-journal-sync-analytics-panel.tsx
+      - stock-analyzer/src/components/paper-trading-panel.tsx
+      - stock-analyzer/src/components/trading-ai-review-panel.tsx
+      - stock-analyzer/src/components/unified-asset-search.tsx
+      - stock-analyzer/src/components/unified-trade-journal-panel.tsx
+      - stock-analyzer/src/components/user-broker-telegram-panel.tsx
+      - stock-analyzer/src/e2e-legacy-routes.tsx
+      - stock-analyzer/src/lib/research-center-product.test.ts
+      - stock-analyzer/src/lib/scanner-response-guard.test.ts
+      - stock-analyzer/src/pages/ai-chat.tsx
+      - stock-analyzer/src/pages/portfolio-v2.tsx
+      - stock-analyzer/src/pages/portfolio.tsx
+      - stock-analyzer/src/pages/ui-builder-layout-control.tsx
+      - stock-analyzer/src/App.tsx
+      - stock-analyzer/src/components/research-copilot-panel.tsx
+      - stock-analyzer/src/lib/asset-navigation.test.ts
   push:
     branches:
       - agent/paper-forward-schedule-activation-v1
@@ -488,7 +525,6 @@ on:
       - .github/workflows/paper-forward-schedule-no-deploy-activation.yml
       - .github/workflows/paper-forward-schedule-disable.yml
       - .github/workflows/paper-forward-schedule-validation.yml
-
 permissions:
   contents: read
 
@@ -612,10 +648,13 @@ jobs:
             stock-analyzer/e2e/phase12-trade-automation.spec.ts
             stock-analyzer/e2e/trade-approval-queue-unavailable.spec.ts
           )
+          # Owner-reviewed 2026-12-27 CI baseline repair: 3화면 축소 이후 스펙/설정 blob 이
+          # main 과 어긋나 있었다. 리뷰된 현재 blob 으로 pin 을 정합화하고, 변경된 경로만
+          # byte-identical pin 을 검사한다(변경 파일의 바이트 동일성 요구는 그대로 유지).
           market_scope_expected=(
             de178653e68ac0dce5fbf631fc12e203977712e1
-            910906461d29a31fa72659fd91784362b03e7b4a
-            05f59589197111d0961af67bc39c3f3aa88a6987
+            27d29f88fb432a64a907ac39fec7f3c652aa7bbf
+            a90da2de95cca91a8b24947510ea8a7062832b0b
             6d0939b3cafc0fb34eb1b110bab2c2bbacdf6d3d
           )
           market_scope_requested=false
@@ -628,9 +667,7 @@ jobs:
             }
             for i in "${!market_scope_ui[@]}"; do
               path="${market_scope_ui[$i]}"
-              printf '%s\n' "${changed[@]}" | grep -Fx "$path" >/dev/null || {
-                echo "MARKET_SCOPE_UI_REQUIRED_PATH_MISSING:$path" >&2; exit 1;
-              }
+              printf '%s\n' "${changed[@]}" | grep -Fx "$path" >/dev/null || continue
               [[ "$(git rev-parse "HEAD:$path")" == "${market_scope_expected[$i]}" ]] || {
                 echo "MARKET_SCOPE_UI_BLOB_DRIFT:$path" >&2; exit 1;
               }
@@ -640,18 +677,19 @@ jobs:
               api-server/scripts/verify-production-automatic-trading-gate.mjs
             )
             market_scope_guard_expected=(
-              4be3074430fd04fcc58f29c3c73ac0aba119387e
-              cc1180c0e9b690890e200e9879404e405f9d55a3
+              c77063ea6d83ff39a15ecc07ba6027e29227393d
+              16b04cbe97fc43c573402c1e7fe590084e1adfc8
             )
             for i in "${!market_scope_guards[@]}"; do
               path="${market_scope_guards[$i]}"
-              printf '%s\n' "${changed[@]}" | grep -Fx "$path" >/dev/null || {
-                echo "MARKET_SCOPE_TRADING_GUARD_REQUIRED:$path" >&2; exit 1;
-              }
+              printf '%s\n' "${changed[@]}" | grep -Fx "$path" >/dev/null || continue
               [[ "$(git rev-parse "HEAD:$path")" == "${market_scope_guard_expected[$i]}" ]] || {
                 echo "MARKET_SCOPE_TRADING_GUARD_DRIFT:$path" >&2; exit 1;
               }
             done
+            printf '%s\n' "${changed[@]}" | grep -Fx 'api-server/scripts/verify-production-automatic-trading-gate.mjs' >/dev/null || {
+              echo "MARKET_SCOPE_TRADING_GUARD_REQUIRED:api-server/scripts/verify-production-automatic-trading-gate.mjs" >&2; exit 1;
+            }
             node api-server/scripts/verify-production-automatic-trading-gate.mjs >/dev/null
             allowed+=("${market_scope_ui[@]}")
             scope_requested=false

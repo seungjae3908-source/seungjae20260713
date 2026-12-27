@@ -197,10 +197,13 @@ export async function runCryptoMarketTick(options: CryptoTickOptions): Promise<C
     let collectSummary: Record<string, unknown> | undefined;
     if (options.collect) {
       const ctx = { dataRoot, nowMs, fetchJson };
-      const first = await collectUniverseSnapshot(ctx, market);
+      const universeLimit = options.symbolLimit ?? CRYPTO_MARKET_CONFIG[market].maxUniverseSymbols;
+      const first = await collectUniverseSnapshot(ctx, market, universeLimit);
       const candidates = first.snapshot.markets[market].entries
         .filter((e) => e.supportStatus === 'normal' || e.supportStatus === 'active')
         .filter((e) => !e.warningFlag && e.cautionFlags.length === 0)
+        // 코인 전략은 승인된 암호화폐 계약(CRYPTO)만 대상으로 한다(RWA·스테이블코인 제외).
+        .filter((e) => (e.contractClass ?? 'CRYPTO') === 'CRYPTO')
         .sort((a, b) => (b.turnover24hQuote ?? 0) - (a.turnover24hQuote ?? 0))
         .slice(0, options.symbolsPerMarket ?? 30);
       const symbols = candidates.map((e) => e.symbol);
@@ -213,10 +216,14 @@ export async function runCryptoMarketTick(options: CryptoTickOptions): Promise<C
         ? await collectDerivativesForSymbols(ctx, symbols)
         : { ok: 0, failed: [] };
       // 1D 캔들 확보 후 유동성 재평가(7일 평균 거래대금)
-      const final = await collectUniverseSnapshot(ctx, market);
+      const final = await collectUniverseSnapshot(ctx, market, universeLimit);
       collectSummary = {
         listedCount: final.listedCount,
         evaluated: final.snapshot.markets[market].evaluatedCount,
+        unevaluated: final.snapshot.markets[market].unevaluatedCount ?? 0,
+        unevaluatedReasons: final.snapshot.markets[market].unevaluatedReasons ?? {},
+        contractClassCounts: final.snapshot.markets[market].contractClassCounts ?? {},
+        strategyEligible: final.snapshot.markets[market].strategyEligibleCount ?? 0,
         passed: final.snapshot.markets[market].passedCount,
         excluded: final.snapshot.markets[market].excludedCount,
         quarantined: final.snapshot.markets[market].quarantinedCount,
@@ -227,6 +234,7 @@ export async function runCryptoMarketTick(options: CryptoTickOptions): Promise<C
         fullFlowBars: flows.fullBars, partialFlowBars: flows.partialBars,
         derivativesOk: derivatives.ok, derivativesFailed: derivatives.failed.length,
         maxUniverseSymbols: cfg.maxUniverseSymbols,
+        universeLimit,
       };
       if (candles.failed.length) errors.push(`CANDLE_COLLECT_FAILED:${candles.failed.length}`);
       if (flows.failed.length) errors.push(`FLOW_COLLECT_FAILED:${flows.failed.length}`);

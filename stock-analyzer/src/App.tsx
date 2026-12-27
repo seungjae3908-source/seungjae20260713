@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { Redirect, Route, Switch, Router as WouterRouter } from 'wouter';
+import { Redirect, Route, Switch, Router as WouterRouter, useLocation, useRoute } from 'wouter';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -8,6 +8,7 @@ import { AuthProvider, useAuth } from '@/lib/auth';
 import { CapabilityGate } from '@/components/capability-gate';
 import { AppBackground } from '@/components/app-background';
 import { OfflineBanner } from '@/components/offline-banner';
+import { OrderbookRouteDock } from '@/components/orderbook-route-dock';
 import { useSettingsModal } from '@/lib/settings-modal';
 import { useAccountLinkModal } from '@/lib/account-link-modal';
 import { useAutoTradeModal } from '@/lib/auto-trade-modal';
@@ -16,6 +17,8 @@ import { PageFallback } from '@/components/data-state';
 import { AppErrorBoundary, RouteErrorBoundary } from '@/components/app-error-boundary';
 import { AutoBackupSync } from '@/lib/backup-sync';
 import FloorPage from '@/pages/floor';
+import { resolveAssetDetailPath } from '@/lib/asset-navigation';
+import { E2E_LEGACY_ROUTES, E2E_PHASE_ROUTES } from '@/e2e-legacy-routes';
 
 /*
  * 2026-12-13 대표 결정: 화면은 사무실(/office) · 트레이딩(/trading) · 연구실(/lab) 세 개만 남긴다.
@@ -74,6 +77,8 @@ function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       </div>
+      {/* 읽기 전용 호가창 독: /stock-info·/__phase13-orderbook-e2e 경로에서만 렌더된다(주문 기능 없음). */}
+      <OrderbookRouteDock />
       <DeferredModalHosts />
     </div>
   );
@@ -81,6 +86,24 @@ function AppShell({ children }: { children: React.ReactNode }) {
 
 function FloorAccess() {
   return <FloorPage />;
+}
+
+
+/** 레거시 /stock/:ticker 호환 리다이렉트: 공유 자산 라우터(/stock-info)로 정확히 보낸다(3화면 밖 상세 진입 호환). */
+function LegacyStockDetailRedirect() {
+  const [location, navigate] = useLocation();
+  const [, params] = useRoute('/stock/:ticker') as [boolean, { ticker?: string } | null];
+  const ticker = String(params?.ticker ?? '').trim().toUpperCase();
+  const query = location.includes('?') ? location.slice(location.indexOf('?')) : '';
+  const backPath = new URLSearchParams(query.slice(1)).get('back')?.trim() || '/office';
+  let target: string | null = null;
+  if (/^\d{6}$/.test(ticker)) {
+    target = resolveAssetDetailPath({ assetClass: 'KR_STOCK', market: 'KR', symbol: ticker, canonicalSymbol: ticker, backPath });
+  }
+  useEffect(() => {
+    if (target) navigate(target, { replace: true });
+  }, [navigate, target]);
+  return target ? <PageFallback /> : <Redirect to="/office" replace />;
 }
 
 function ApprovedRouter() {
@@ -93,6 +116,9 @@ function ApprovedRouter() {
         <Route path="/lab" component={FloorAccess} />
         <Route path="/scanner" component={FloorAccess} />
         <Route path="/hunter" component={FloorAccess} />
+        <Route path="/stock/:ticker" component={LegacyStockDetailRedirect} />
+        {/* E2E 서버에서만 켜지는 회귀 하네스 경로. 프로덕션에서는 빈 배열이다. */}
+        {E2E_LEGACY_ROUTES}
         {/* 지운 화면으로 들어오는 예전 링크는 사무실로 보낸다(404 를 만들지 않는다). */}
         <Route>
           <Redirect to="/office" replace />
@@ -106,6 +132,7 @@ function RootRouter() {
   return (
     <Suspense fallback={<PageFallback />}>
       <Switch>
+        {E2E_PHASE_ROUTES}
         <Route path="/login" component={AccountPage} />
         <Route component={AuthenticatedApp} />
       </Switch>
