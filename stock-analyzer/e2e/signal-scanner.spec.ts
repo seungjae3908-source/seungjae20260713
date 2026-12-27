@@ -487,7 +487,7 @@ test('latest timeframe response wins and all four public markets remain separate
   await page.goto('/__phase11-technical-workspace-e2e');
   // 시간봉은 투자 스타일 프로필이 자동 결정한다(단타 5m · 스윙 4H · 장기 1D).
   await page.getByRole('region', { name: '검색 전략' }).getByRole('button', { name: '스윙', exact: true }).click();
-  await expect(page.getByText('최신 4시간 응답', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /최신 4시간 응답/ })).toBeVisible();
   await page.waitForTimeout(900);
   await expect(page.getByText('이전 5분 응답', { exact: true })).toHaveCount(0);
 
@@ -550,6 +550,7 @@ test('partial data and provider failure are distinguished without fake success',
 });
 
 test('scanner lifecycle: refresh, normalization, monotonic guard, and isolation', async ({ page }) => {
+  test.setTimeout(75_000);
   await installBaseMocks(page, []);
 
   let handler: (route: Route) => Promise<void> = async (route) => {
@@ -560,19 +561,25 @@ test('scanner lifecycle: refresh, normalization, monotonic guard, and isolation'
   await page.goto('/__phase11-technical-workspace-e2e');
   await expect(page.getByRole('button', { name: /^삼성전자 005930 · KR · STOCK$/ })).toBeVisible();
 
+  // 현재 UI는 별도 새로고침 버튼 대신 가시성 복귀 시 재조회한다(15초 스로틀).
+  const refreshAfterThrottle = async () => {
+    await page.waitForTimeout(15_300);
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  };
+
   handler = async (route) => {
     const res = scannerResponse({ generatedAt: '2026-08-05T01:00:00.000Z' });
     const card = res.cards[0];
     res.cards = [card, { ...card, signalId: 'dup' }];
     await fulfill(route, res);
   };
-  await page.getByRole('button', { name: '새로고침', exact: true }).click();
+  await refreshAfterThrottle();
   await expect(page.getByRole('button', { name: /^삼성전자 005930 · KR · STOCK$/ })).toHaveCount(1);
 
   handler = async (route) => {
     await fulfill(route, scannerResponse({ generatedAt: '2026-08-05T00:30:00.000Z', symbol: 'NEW', name: '새종목' }));
   };
-  await page.getByRole('button', { name: '새로고침', exact: true }).click();
+  await refreshAfterThrottle();
   await expect(page.getByText('새종목', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^삼성전자 005930 · KR · STOCK$/ })).toHaveCount(1);
 });

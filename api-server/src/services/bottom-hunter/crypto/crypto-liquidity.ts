@@ -147,6 +147,14 @@ export function summarizeUniverseMarket(
       missingDataCount += 1;
     }
   }
+  const contractClassCounts: Record<string, number> = {};
+  for (const entry of entries) {
+    const cls = entry.contractClass ?? (market === 'FUTURES' ? 'UNKNOWN' : 'CRYPTO');
+    contractClassCounts[cls] = (contractClassCounts[cls] ?? 0) + 1;
+  }
+  const strategyEligibleCount = entries.filter(
+    (entry) => entry.liquidity.status === 'PASS' && (entry.contractClass ?? 'CRYPTO') === 'CRYPTO',
+  ).length;
   return {
     market,
     listedCount,
@@ -157,5 +165,7 @@ export function summarizeUniverseMarket(
     missingDataCount,
     reasonCounts,
     entries,
+    contractClassCounts,
+    strategyEligibleCount,
   };
 }

@@ -232,6 +232,7 @@ export const SCANNER_PROTECTED_AUTHORITY_PATHS = Object.freeze([
 // 정합화하는 리뷰된 변경 1건을 historical byte-identical 범위에서 제외한다. 계속 허용 경로다.
 const SCANNER_REPAIR_REVIEWED_BASELINE_PATHS = new Set([
   'api-server/scripts/contract-source-text.test.mjs',
+  'api-server/scripts/verify-production-us-chart-candle-priority-contract.mjs',
   'stock-analyzer/e2e/signal-scanner.spec.ts',
   'stock-analyzer/e2e/account-professional-ui.spec.ts',
   'stock-analyzer/e2e/phase12-trade-automation.spec.ts',

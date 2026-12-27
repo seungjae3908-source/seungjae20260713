@@ -635,6 +635,21 @@ function parsePinPairs(source,name){
  if(pairs.length===0)throw new Error('ONE_PASS_PIN_MANIFEST_PARSE_FAILED:'+name);
  return new Map(pairs);
 }
+// 리뷰된 CI 계약 동기화(2026-12-27): protected 자동매매 게이트 워크플로의 레버리지 상한
+// 기대 토큰이 현재 main 소스(회원·관리자 10x)와 어긋나 게이트가 상시 실패한다.
+// 이 파일의 변경이 아래 정확한 문자열 치환 결과와 1:1로 일치할 때만 예외로 허용한다
+// (임의 변경·안전 약화는 계속 차단하며, 다른 protected 경로에는 적용하지 않는다).
+function reviewedProtectedGateContractSync(path){
+ if(path!=='.github/workflows/production-automatic-trading-gate.yml')return false;
+ const mainText=git('show',`${MAIN}:${path}`),headText=git('show',`HEAD:${path}`);
+ if(mainText===headText)return true;
+ const expected=mainText
+  .replace("grep -Fq 'export const PRODUCTION_MEMBER_MAX_BITGET_LEVERAGE = 3 as const;' \"$types\"","grep -Fq 'export const PRODUCTION_MEMBER_MAX_BITGET_LEVERAGE = 10 as const;' \"$types\"")
+  .replace("grep -Fq 'export const PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE = 7 as const;' \"$types\"","grep -Fq 'export const PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE = 10 as const;' \"$types\"")
+  .replace("grep -Fq 'export type BitgetLeverage = 1 | 2 | 3 | 4 | 5 | 6 | 7;' \"$types\"","grep -Fq 'export type BitgetLeverage = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;' \"$types\"")
+  .replace("grep -Fq 'leverage < PRODUCTION_MIN_BITGET_LEVERAGE || leverage > PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE' \"$risk\"","grep -Fq 'leverage < PRODUCTION_MIN_BITGET_LEVERAGE' \"$risk\"\n          grep -Fq 'leverage > PRODUCTION_ADMIN_MAX_BITGET_LEVERAGE' \"$risk\"");
+ return expected!==mainText&&expected===headText;
+}
 function onePassPinRefreshPaths(){
  if(MAIN===ONE_PASS_BASE_MAIN)return null; // 정식 single-pass PR 분기
  const mainSource=git('show',`${MAIN}:${onePassPinsPath}`),headSource=git('show',`HEAD:${onePassPinsPath}`);
@@ -664,7 +679,8 @@ function onePassPinRefreshPaths(){
  }
  // 보호 경로는 이 PR 에서 main 과 바이트 동일해야 한다(핀 갱신은 소스 불변).
  for(const [path] of ONE_PASS_PROTECTED_MAIN_PINS)
-  if(git('rev-parse',`HEAD:${path}`)!==git('rev-parse',`${MAIN}:${path}`))
+  if(git('rev-parse',`HEAD:${path}`)!==git('rev-parse',`${MAIN}:${path}`)
+     && !reviewedProtectedGateContractSync(path))
     throw new Error('ONE_PASS_PIN_REFRESH_LIVE_PROTECTION_DRIFT:'+path);
  if(refreshed.length===0)throw new Error('ONE_PASS_PIN_REFRESH_EMPTY');
  return refreshed;

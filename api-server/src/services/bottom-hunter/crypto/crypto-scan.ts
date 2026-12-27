@@ -174,7 +174,10 @@ export function evaluateCryptoSymbol(input: CryptoScanInput): CryptoScanResult {
   const c15 = candleCheck(m15, '15m', 60);
   const c5 = candleCheck(m5, '5m', 12);
 
-  const flow15 = aggregateFlowBars(closedFullFlowBars(input.flows ?? [], cfg.flowBucketMinutes, asof), '15m');
+  // 15분 집계물의 마지막 봉은 구성 5분 봉이 덜 모인 PARTIAL 일 수 있다.
+  // 신선도·정합성 판정과 전략 입력에는 확정(FULL) 15분 봉만 쓴다(미확정 봉으로 LAGGING 오판 금지).
+  const flow15 = aggregateFlowBars(closedFullFlowBars(input.flows ?? [], cfg.flowBucketMinutes, asof), '15m')
+    .filter((bar) => bar.coverage === 'FULL');
   const lastM15Time = m15[m15.length - 1]?.time ?? null;
   const lastFlowTime = flow15[flow15.length - 1]?.barTime ?? null;
   const lastFlowBarClose = lastFlowTime !== null ? lastFlowTime + CRYPTO_TF_MS['15m'] : null;
@@ -342,6 +345,8 @@ export interface CryptoScanSummary {
   signals: CryptoSignalRecord[];
   incompleteSymbols: { symbol: string; missing: string[] }[];
   liquidityBlockedSkips: number;
+  nonCryptoSkipped: number;
+  nonCryptoClasses: Record<string, number>;
   errors: { symbol: string; error: string }[];
 }
 
@@ -381,7 +386,15 @@ export async function scanCryptoMarket(options: {
   const entries = (marketSnap?.entries ?? []);
   const obFile = await readCryptoOrderbooks(dataRoot);
   const passed = entries.filter((e) => e.liquidity?.status === 'PASS');
-  const targets = options.symbolLimit ? passed.slice(0, options.symbolLimit) : passed;
+  // 코인 전략은 승인된 암호화폐 계약만 실행한다. RWA·스테이블코인은 평가(유동성)만 하고 전략에서 제외한다.
+  const nonCryptoPassed = passed.filter((e) => (e.contractClass ?? 'CRYPTO') !== 'CRYPTO');
+  const cryptoPassed = passed.filter((e) => (e.contractClass ?? 'CRYPTO') === 'CRYPTO');
+  const nonCryptoClasses: Record<string, number> = {};
+  for (const e of nonCryptoPassed) {
+    const cls = e.contractClass ?? 'UNKNOWN';
+    nonCryptoClasses[cls] = (nonCryptoClasses[cls] ?? 0) + 1;
+  }
+  const targets = options.symbolLimit ? cryptoPassed.slice(0, options.symbolLimit) : cryptoPassed;
   const byStrategy: CryptoScanSummary['byStrategy'] = {
     TYPE_A: { signals: 0, blockedRequired: 0, blockedConfirm: 0, blockedRisk: 0, veto: 0, dataIncomplete: 0 },
     TYPE_B: { signals: 0, blockedRequired: 0, blockedConfirm: 0, blockedRisk: 0, veto: 0, dataIncomplete: 0 },
@@ -446,6 +459,8 @@ export async function scanCryptoMarket(options: {
     signals: created,
     incompleteSymbols: incompleteSymbols.slice(0, 50),
     liquidityBlockedSkips: entries.length - passed.length,
+    nonCryptoSkipped: nonCryptoPassed.length,
+    nonCryptoClasses,
     errors,
   };
 }

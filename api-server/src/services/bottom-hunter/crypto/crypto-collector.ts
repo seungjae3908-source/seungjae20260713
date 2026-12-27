@@ -170,6 +170,7 @@ export interface BitgetContractRow {
   symbol: string; baseCoin: string; quoteCoin: string; symbolStatus: string; symbolType: string;
   minTradeNum: number | null; minTradeUSDT: number | null; takerFeeRate: number | null; makerFeeRate: number | null;
   fundInterval: number | null; maxLever: number | null; launchTime: number | null;
+  isRwa: boolean;
 }
 export function parseBitgetContracts(payload: unknown): BitgetContractRow[] {
   const data = (payload as { data?: unknown })?.data;
@@ -189,6 +190,7 @@ export function parseBitgetContracts(payload: unknown): BitgetContractRow[] {
       takerFeeRate: num(row?.takerFeeRate), makerFeeRate: num(row?.makerFeeRate),
       fundInterval: num(row?.fundInterval), maxLever: num(row?.maxLever),
       launchTime: launch !== null && launch > 0 ? launch : null,
+      isRwa: String(row?.isRwa ?? '').toUpperCase() === 'YES',
     });
   }
   return out;
@@ -497,13 +499,14 @@ export async function ensureDailyCandles(
 ): Promise<{ fetched: number; skipped: number; failed: { symbol: string; error: string }[] }> {
   const failed: { symbol: string; error: string }[] = [];
   let fetched = 0; let skipped = 0;
-  for (const symbol of symbols) {
+  // 927개 계약 일봉도 동시 4개로 제한해 처리한다(전체 유니버스 평가에 필요).
+  await runPool(symbols, 4, async (symbol) => {
     const file = cryptoCandlePath(ctx.dataRoot, market, symbol, '1D');
     const existing = await readJsonFile<CryptoCandleFile>(file);
     const fetchedAtMs = existing?.fetchedAt ? Date.parse(existing.fetchedAt) : NaN;
     if (existing && Number.isFinite(fetchedAtMs) && ctx.nowMs - fetchedAtMs < maxAgeMs && existing.rows.length > 0) {
       skipped += 1;
-      continue;
+      return;
     }
     try {
       const url = market === 'SPOT'
@@ -516,7 +519,7 @@ export async function ensureDailyCandles(
     } catch (error) {
       failed.push({ symbol, error: error instanceof Error ? error.message.slice(0, 80) : 'DAILY_FAILED' });
     }
-  }
+  });
   return { fetched, skipped, failed };
 }
 
@@ -631,12 +634,36 @@ export async function collectDerivativesForSymbols(
 }
 
 /** 유니버스 스냅샷: 거래 가능 종목 + 유동성 필터 결과를 하루 단위 기록으로 저장한다. */
+const NON_CRYPTO_STABLE_BASES = new Set(['USDT', 'USDC', 'USDE', 'DAI', 'FDUSD', 'TUSD', 'USDD', 'USD1', 'RLUSD', 'PYUSD']);
+/** Bitget 계약을 암호화폐 / RWA / 스테이블코인으로 결정적으로 분류한다. */
+export function classifyContractClass(c: { isRwa?: boolean; baseCoin?: string }): 'CRYPTO' | 'NON_CRYPTO_RWA' | 'NON_CRYPTO_STABLECOIN' | 'UNKNOWN' {
+  if (c.isRwa) return 'NON_CRYPTO_RWA';
+  const base = String(c.baseCoin ?? '').toUpperCase();
+  if (NON_CRYPTO_STABLE_BASES.has(base)) return 'NON_CRYPTO_STABLECOIN';
+  return base ? 'CRYPTO' : 'UNKNOWN';
+}
+
+/** 동시 처리량 제한 워커 풀(외부 공개 API 예의 + 실패 격리). */
+async function runPool<T>(items: readonly T[], concurrency: number, worker: (item: T, index: number) => Promise<void>): Promise<void> {
+  let cursor = 0;
+  const runners = Array.from({ length: Math.max(1, Math.min(concurrency, items.length)) }, async () => {
+    for (;;) {
+      const index = cursor;
+      cursor += 1;
+      if (index >= items.length) return;
+      await worker(items[index], index);
+    }
+  });
+  await Promise.all(runners);
+}
+
 export async function collectUniverseSnapshot(
   ctx: CollectContext, market: CryptoMarket, symbolLimit?: number,
 ): Promise<{ snapshot: CryptoUniverseSnapshot; listedCount: number }> {
   const cfg = CRYPTO_MARKET_CONFIG[market];
   const liq = cfg.liquidity;
   const entriesRaw: CryptoUniverseEntry[] = [];
+  const unevaluated: { symbol: string; reason: string }[] = [];
   let listedCount = 0;
 
   if (market === 'SPOT') {
@@ -694,11 +721,16 @@ export async function collectUniverseSnapshot(
       entries: { ...(existingOb?.entries ?? {}), [market]: obEntries },
     });
   } else {
-    const contracts = parseBitgetContracts(await ctx.fetchJson(`${BITGET_BASE}/api/v2/mix/market/contracts?productType=USDT-FUTURES`))
-      .filter((c) => c.symbolType === 'perpetual' || c.symbolType === '');
+    const rawContracts = parseBitgetContracts(await ctx.fetchJson(`${BITGET_BASE}/api/v2/mix/market/contracts?productType=USDT-FUTURES`));
+    const contracts: BitgetContractRow[] = [];
+    for (const c of rawContracts) {
+      if (c.symbolType === 'perpetual' || c.symbolType === '') contracts.push(c);
+      else unevaluated.push({ symbol: c.symbol, reason: `CONTRACT_TYPE_${c.symbolType || 'UNKNOWN'}` });
+    }
     const tickerRows = parseBitgetTickerListPayload(await ctx.fetchJson(`${BITGET_BASE}/api/v2/mix/market/tickers?productType=USDT-FUTURES`));
     const tickerMap = new Map<string, BitgetTickerRow>();
     for (const row of tickerRows) tickerMap.set(row.symbol, row);
+    for (const c of contracts) if (!tickerMap.has(c.symbol)) unevaluated.push({ symbol: c.symbol, reason: 'NO_TICKER' });
     listedCount = contracts.filter((c) => tickerMap.has(c.symbol)).length;
     const prefiltered = contracts
       .map((c) => ({ c, t: tickerMap.get(c.symbol) }))
@@ -706,8 +738,11 @@ export async function collectUniverseSnapshot(
       .sort((a, b) => (b.t.quoteVolume ?? 0) - (a.t.quoteVolume ?? 0));
     const limit = symbolLimit ?? cfg.maxUniverseSymbols;
     const selected = prefiltered.slice(0, limit);
+    for (const { c } of prefiltered.slice(limit)) unevaluated.push({ symbol: c.symbol, reason: 'SYMBOL_LIMIT_CAP' });
     const obSnapshots = new Map<string, CryptoOrderbookSnapshot>();
-    for (const { c, t } of selected) {
+    // 호가 조회는 계약별 개별 호출이므로 동시 4개로 제한해 927개 전체를 안정적으로 처리한다.
+    const selectedObs: CryptoOrderbookSnapshot[] = new Array(selected.length);
+    await runPool(selected, 4, async ({ c, t }, index) => {
       const best = { bid: t.bidPr, ask: t.askPr, bidSz: t.bidSz, askSz: t.askSz };
       let ob: CryptoOrderbookSnapshot;
       try {
@@ -716,7 +751,13 @@ export async function collectUniverseSnapshot(
       } catch {
         ob = parseBitgetDepth({ data: {} }, c.symbol, ctx.nowMs, liq.orderSizeQuote, best);
       }
+      selectedObs[index] = ob;
       obSnapshots.set(c.symbol, ob);
+    });
+    for (let index = 0; index < selected.length; index += 1) {
+      const { c, t } = selected[index];
+      const ob = selectedObs[index];
+      if (!ob) continue;
       entriesRaw.push({
         market, symbol: c.symbol, name: c.baseCoin, base: c.baseCoin, quote: c.quoteCoin,
         supportStatus: c.symbolStatus, warningFlag: false, cautionFlags: [],
@@ -729,6 +770,7 @@ export async function collectUniverseSnapshot(
         orderSizeQuote: liq.orderSizeQuote, snapshotAt: ob?.at ?? null, tickerAt: t.ts ?? null,
         minTradeAmount: c.minTradeUSDT ?? c.minTradeNum, takerFeeRate: c.takerFeeRate, makerFeeRate: c.makerFeeRate,
         fundingIntervalHours: c.fundInterval, maxLeverage: c.maxLever, source: 'bitget-public-contract',
+        isRwa: c.isRwa, contractClass: classifyContractClass(c),
       });
     }
     // 선정 종목 1D 캔들 확보(12h 캐시) — 7일 평균 거래대금·상장 경과 판정에 필요
@@ -769,6 +811,13 @@ export async function collectUniverseSnapshot(
         : { market: 'FUTURES', listedCount: 0, evaluatedCount: 0, passedCount: 0, excludedCount: 0, quarantinedCount: 0, missingDataCount: 0, reasonCounts: {}, entries: [] },
     },
   };
+  // 미평가 계약과 사유(전부 평가되면 0건) + 계약 분류 집계를 스냅샷에 기록한다.
+  const marketSnap = snapshot.markets[market];
+  const unevaluatedReasons: Record<string, number> = {};
+  for (const item of unevaluated) unevaluatedReasons[item.reason] = (unevaluatedReasons[item.reason] ?? 0) + 1;
+  marketSnap.unevaluatedCount = unevaluated.length;
+  marketSnap.unevaluatedReasons = unevaluatedReasons;
+  marketSnap.unevaluated = unevaluated;
   // 다른 시장 결과가 이미 있으면 보존한다.
   const existing = await readJsonFile<CryptoUniverseSnapshot>(cryptoUniversePath(ctx.dataRoot));
   if (existing?.markets) {

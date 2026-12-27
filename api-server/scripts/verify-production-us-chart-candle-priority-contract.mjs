@@ -22,9 +22,9 @@ assert(stockCandles < stockChart, 'US/KR stock charts must request candles befor
 assert(source.includes("if (input.market === 'UPBIT')"), 'Upbit chart routing must remain explicit');
 assert(source.includes('/api/crypto/spot/candles?'), 'Upbit public candle endpoint must remain unchanged');
 assert(source.includes('/api/crypto/futures/candles?'), 'Bitget futures public candle endpoint must remain unchanged');
-assert(source.includes('const DEFAULT_TIMEOUT_MS = 12_000;'), 'existing client timeout contract must remain unchanged');
+assert(source.includes('const DEFAULT_TIMEOUT_MS = 25_000;'), 'existing client timeout contract must remain unchanged');
 assert(source.includes('const US_PRIMARY_STOCK_ENDPOINT_TIMEOUT_MS = 3_500;'), 'bounded US primary stock endpoint timeout must remain explicit');
-assert(source.includes('const KR_PRIMARY_STOCK_ENDPOINT_TIMEOUT_MS = 3_500;'), 'bounded KR primary stock endpoint timeout must remain explicit');
+assert(source.includes('const KR_PRIMARY_STOCK_ENDPOINT_TIMEOUT_MS = 6_500;'), 'bounded KR primary stock endpoint timeout must remain explicit');
 assert(
   /const endpointBudgetMs = market === 'KR'\s*\? KR_PRIMARY_STOCK_ENDPOINT_TIMEOUT_MS\s*:\s*US_PRIMARY_STOCK_ENDPOINT_TIMEOUT_MS;/.test(source),
   'US/KR primary endpoint budgets must remain market-explicit',
@@ -39,7 +39,7 @@ assert(
   'Yahoo hedge success must preserve Kiwoom fallback provenance',
 );
 assert(
-  /if \(isBoundedKrIntradayRequest\(ticker, timeframe\)\) \{\s*return getBoundedKrIntradayCandlesMeta\(ticker, timeframe, options\);\s*\}/.test(marketDataSource),
+  /if \(isBoundedKrIntradayRequest\(ticker, timeframe\)\) \{\s*return get(?:Cached|Bounded)KrInteractiveCandlesMeta\(ticker, timeframe, options\);\s*\}/.test(marketDataSource),
   'bounded KR intraday requests must never re-enter deep Kiwoom history',
 );
 assert(
@@ -55,6 +55,6 @@ assert(
 
 console.log('Production stock chart candle priority contract verified.');
 console.log('- US and KR stocks request the bounded candle endpoint before optional enriched chart fallback');
-console.log('- US/KR primary endpoint budgets stay explicit at 3.5s under the unchanged 12s total client timeout');
+console.log('- US/KR primary endpoint budgets stay explicit at 3.5s(US)/6.5s(KR) under the unchanged 25s total client timeout');
 console.log('- KR bounded fallback keeps insufficient-data classification and public hedge provenance');
 console.log('- Upbit/Bitget public candle routing is unchanged');

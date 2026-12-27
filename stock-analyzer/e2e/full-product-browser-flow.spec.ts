@@ -6,12 +6,20 @@ import { ageBrowserSession, installFullProductFixtures } from './support/full-pr
 // 예전 메뉴(종목/기술/설정/정보)와 개별 화면(/account, /portfolio, /research-center 등)은
 // 모두 사라졌고 남은 링크는 사무실(/office)로 보낸다.
 async function loginThroughUi(page: Page) {
-  await page.goto('/office');
-  await expect(page.getByTestId('login-gate')).toBeVisible({ timeout: 15_000 });
-  await page.getByTestId('login-gate-id').fill('full-product-e2e');
-  await page.getByTestId('login-gate-pw').fill('Browser-E2E-911!');
-  await page.getByTestId('login-gate-pw').press('Enter');
-  await expect(page.getByTestId('pixel-floor-page')).toBeVisible({ timeout: 15_000 });
+  // 미인증 상태에서는 /login(계정 화면)이 뜨고, 로그인 후 바닥(사무실)으로 들어간다.
+  await page.goto('/login');
+  const loginName = page.getByLabel('아이디');
+  const loginPassword = page.getByLabel('비밀번호');
+  await expect(loginName).toBeVisible({ timeout: 60_000 });
+  await loginName.fill('full-product-e2e');
+  await loginPassword.fill('Browser-E2E-911!');
+  await page.locator('form').getByRole('button', { name: '로그인', exact: true }).click();
+  // 로그인 성공 후 /login 계정 화면이 뜨고, 하단 '주요 메뉴'의 사무실 버튼이 바닥(/office)으로 보낸다.
+  const officeNav = page.getByRole('navigation', { name: '주요 메뉴' }).getByRole('button', { name: '사무실', exact: true });
+  await expect(officeNav).toBeVisible({ timeout: 30_000 });
+  await officeNav.click();
+  await expect(page).toHaveURL(/\/office$/u);
+  await expect(page.getByTestId('pixel-floor-page')).toBeVisible({ timeout: 30_000 });
 }
 
 test('real user path stays coherent from login through session expiry', async ({ page }) => {
@@ -41,11 +49,12 @@ test('real user path stays coherent from login through session expiry', async ({
   fixtures.expireSession();
   await ageBrowserSession(page);
   await page.reload();
-  await expect(page.getByTestId('login-gate')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByLabel('아이디')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('pixel-floor-page')).toHaveCount(0);
 });
 
 test('legacy links fall back to the office floor and latest tab selection wins without order requests', async ({ page }) => {
+  test.setTimeout(180_000);
   const forbidden: string[] = [];
   page.on('request', (request) => {
     const url = new URL(request.url());
@@ -55,9 +64,11 @@ test('legacy links fall back to the office floor and latest tab selection wins w
   await installFullProductFixtures(page);
   await loginThroughUi(page);
 
-  for (const legacy of ['/stocks', '/account', '/portfolio', '/research-center', '/auto-trading', '/paper-trading', '/ai-chart']) {
+  // E2E 서버는 회귀용으로 /stocks · /account 같은 레거시 화면을 직접 마운트하므로,
+  // 사용자 화면 라우터에 존재하지 않는 삭제 경로가 /office 로 접히는지 검증한다.
+  for (const legacy of ['/stocks/kr', '/stocks/us', '/coins/spot', '/coins/futures', '/market-rankings', '/market-browser', '/themes', '/news-information', '/learn']) {
     await page.goto(legacy);
-    await expect(page).toHaveURL(/\/office$/u);
+    await expect(page).toHaveURL(/\/office$/u, { timeout: 30_000 });
     await expect(page.getByTestId('pixel-floor-page')).toBeVisible();
   }
 

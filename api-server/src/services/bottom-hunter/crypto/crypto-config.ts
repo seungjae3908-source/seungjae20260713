@@ -101,7 +101,7 @@ export const CRYPTO_MARKET_CONFIG: Record<CryptoMarket, CryptoMarketConfig> = {
       maxSpreadBps: 8, minDepthQuote: 200_000, orderSizeQuote: 20, maxEstimatedSlippageBps: 10,
       minListedDays: 14, maxDailyRangeRatio: 2.0, maxSnapshotAgeSec: 180,
     },
-    maxUniverseSymbols: 150, minFlowBars: 12, flowBucketMinutes: 5,
+    maxUniverseSymbols: 2000, minFlowBars: 12, flowBucketMinutes: 5,
     takerFeeRate: 0.0006, makerFeeRate: 0.0002, flowSource: 'BITGET_FILLS',
   },
 };
