@@ -254,6 +254,9 @@ const SCANNER_REPAIR_REVIEWED_BASELINE_PATHS = new Set([
   // 좁은 스캐너 pane 에서 2단 고정 그리드(minmax 420px)가 후보 열을 0폭으로 붕괴시켜
   // 카드 텍스트가 숨던 회귀를 리뷰 하에 바로잡은 파일 1건.
   'stock-analyzer/src/pages/signal-scanner.tsx',
+  // 2026-12-27 방향 배지 E2E 스펙의 레거시 셀렉터 정합(등급 WATCH → 계산 판정 배지·상태 배지,
+  // 시장 선택 버튼 → 시장 탭). 리팩터링된 스캐너 UI 계약에 맞춘 스펙 1건만 리뷰 하에 허용한다.
+  'stock-analyzer/e2e/scanner-direction-badges.spec.ts',
 ]);
 const pinned = new Set(SCANNER_REPAIR_PINNED_PATHS);
 const fullAutomaticReview = new Set(AUTOMATIC_SIGNAL_PIPELINE_REVIEWED_PATHS);

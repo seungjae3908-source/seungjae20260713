@@ -165,8 +165,11 @@ test('cash and spot show buy-entry wording while futures show long short and sel
   const texts = await badges.allTextContents();
   for (const label of Object.values(directionLabels)) expect(texts).toContain(label);
 
-  const grades = await page.getByTestId('scanner-master-list').getByText('등급 WATCH', { exact: true }).count();
-  expect(grades).toBe(6);
+  // 카드 등급 배지는 계산식 판정(합격·관찰·불합격)으로 대체되었다. 6개 카드 모두 판정 배지를 노출하고
+  // 방향 배지 문구에는 WATCH 같은 등급 문자열이 섞이지 않는다.
+  const verdicts = page.getByTestId('scanner-master-list').getByTestId('scanner-card-verdict');
+  await expect(verdicts).toHaveCount(6);
+  for (const label of await verdicts.allTextContents()) expect(['합격', '관찰', '불합격']).toContain(label);
   expect(texts.every((text) => !text.includes('WATCH'))).toBe(true);
 
   const alerts = page.locator('section[aria-label="승인 대기 알림"]');
@@ -185,8 +188,8 @@ test('cash and spot show buy-entry wording while futures show long short and sel
   await expect(desktopDetail.getByText('공개 데이터 확인').first()).toBeVisible();
   await expect(desktopDetail.getByText('canonical action fixture').first()).toBeVisible();
 
-  const marketControls = page.locator('section[aria-label="검색 시장"]');
-  await marketControls.getByRole('button', { name: /코인 선물/ }).click();
+  const marketControls = page.getByRole('region', { name: '검색 시장' });
+  await marketControls.getByRole('tab', { name: /^코인선물/ }).click();
   await expect(page.getByTestId('scanner-market-signal-guide')).toContainText('코인 선물 · ↑ 롱 신호 / ↓ 숏 신호');
 });
 
@@ -204,7 +207,7 @@ for (const [width, height] of [[320, 760], [360, 800], [390, 844], [412, 915], [
     const sheet = page.getByTestId('scanner-mobile-sheet');
     await expect(sheet).toBeVisible();
     await expect(sheet.getByTestId('scanner-direction-badge')).toHaveText(directionLabels.BUY);
-    await expect(sheet.getByTestId('scanner-evidence-grade')).toHaveText('등급 WATCH');
+    await expect(sheet.getByTestId('scanner-signal-state')).toContainText('WATCHING');
     await expect(sheet.getByTestId('scanner-ttl-badge')).toContainText('TTL');
     await expect(sheet.getByRole('heading', { name: '왜 이 신호인가 · 핵심 판단' })).toBeVisible();
     await expect(sheet.getByText('공개 데이터 확인').first()).toBeVisible();
