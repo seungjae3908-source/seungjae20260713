@@ -222,6 +222,9 @@ export const SCANNER_REPAIR_CI_BASELINE_PATHS = Object.freeze([
   'api-server/src/services/bottom-hunter/crypto/crypto-ultimate.test.ts',
   // 3화면 내비게이션 E2E 스펙 정합(09:25 수정, 로컬 14/14 통과).
   'stock-analyzer/e2e/app-navigation.spec.ts',
+  // 2026-12-27 방향 계약 grep 대상이 리팩터링으로 analysis-selection-core.ts 로 이동해
+  // stale 해진 레거시 게이트의 검사 경로 1줄 정합(계약 문구·검사는 동일).
+  '.github/workflows/signal-direction-paper-bridge-validation.yml',
 ]);
 export const SCANNER_REPAIR_PATHS = Object.freeze([...SCANNER_REPAIR_PINNED_PATHS, ...SCANNER_REPAIR_CI_PATHS, ...SCANNER_REPAIR_CI_BASELINE_PATHS]);
 export const SCANNER_PROTECTED_AUTHORITY_PATHS = Object.freeze([
