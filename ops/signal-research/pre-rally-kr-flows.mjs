@@ -193,7 +193,7 @@ function run() {
     schemaVersion: 'pre-rally-kr-flows-v1', generatedAt: new Date().toISOString(), executionAuthority: 'NONE',
     data: { flowSymbolsAvailable: flows.size, symbolsUsed: usedSymbols, skippedNoCandle: skippedNoFlow, minRows: MIN_ROWS,
       krUniverse: 861, costBps: bps, costSha256: costs.sha256,
-      note: '수급 이력 보유 종목만 평가(부분집합). 당일 수급은 장 마감 후 공개이므로 i봉 시점에는 i-1영업일까지의 수급만 사용.' },
+      note: 'ka10045 10년 백필 861/861 완료(2026-12-27 01:25 KST). 이력 minRows 미만(최근 상장 등) 종목만 제외. 당일 수급은 장 마감 후 공개이므로 i봉 시점에는 i-1영업일까지의 수급만 사용.' },
     definitions: {},
   };
   for (const def of mkt.defs) {
@@ -236,13 +236,13 @@ function run() {
   L.push('# MARKET-WIDE PRE-RALLY DISCOVERY — KR 수급(C 항목) 원자 검증');
   L.push('');
   L.push(`- 생성: ${new Date().toISOString()} / 실행권한 NONE`);
-  L.push(`- 수급 데이터: \`/opt/stock-app/data/ml/flows\` (키움 ka10045, 백필 포함). 이력 ${MIN_ROWS}행 이상 종목만 사용 → **사용 ${usedSymbols}종목 / KR 유니버스 861**`);
+  L.push(`- 수급 데이터: \`/opt/stock-app/data/ml/flows\` (키움 ka10045, 10년 백필 861/861 완료 2026-12-27 01:25 KST). 이력 ${MIN_ROWS}행 이상 종목만 사용 → **사용 ${usedSymbols}종목 / KR 유니버스 861** (이력 부족 ${861 - usedSymbols}종목 제외)`);
   L.push('- 룩어헤드 금지: i봉 종가 시점에는 i-1영업일까지의 수급만 사용(당일 수급은 장 마감 후 공개)');
   L.push('- 판정 기준은 보고서 A와 동일: TRAIN n≥300·lift≥1.15·t≥2 / VAL lift≥1.05 / OOS lift≥1.10·t≥2');
   L.push('');
-  L.push('## 고유 종목 표본의 한계');
+  L.push('## 표본 범위');
   L.push('');
-  L.push(`수급 이력이 있는 ${usedSymbols}종목만 평가했다. KR 유니버스 861종목 전체가 아니므로(백필 진행 중) 이 결과는 **부분 표본 결과**이며, 전체 종목으로 확장되면 다시 계산해야 한다.`);
+  L.push(`백필은 KR 유니버스 861/861 종목 완료. 그중 수급 이력이 ${MIN_ROWS}행 이상인 ${usedSymbols}종목을 평가했고 ${861 - usedSymbols}종목은 이력 부족(최근 상장 등)으로 제외했다. 18회 시도(9원자×2정의) 무보정 결과이므로 채택 전 다중검정 보정이 필요하다.`);
   L.push('');
   for (const [dn, dd] of Object.entries(out.definitions)) {
     L.push(`## KR · ${dn === '5d_10' ? '5거래일 +10%' : '20거래일 +20%'}`);
