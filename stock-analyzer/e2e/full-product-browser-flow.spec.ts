@@ -58,7 +58,9 @@ test('legacy links fall back to the office floor and latest tab selection wins w
   const forbidden: string[] = [];
   page.on('request', (request) => {
     const url = new URL(request.url());
-    if (/order|cancel|transfer|withdraw/iu.test(url.pathname)) forbidden.push(url.pathname);
+    // 주문·이체 API 요청만 금지한다. 읽기 전용 호가창 모듈(/src/components/orderbook-*.tsx)은
+    // 주문 권한이 아니므로 Vite 모듈 경로는 대상에서 제외한다.
+    if (url.pathname.startsWith('/api/') && /order|cancel|transfer|withdraw/iu.test(url.pathname)) forbidden.push(url.pathname);
   });
 
   await installFullProductFixtures(page);
