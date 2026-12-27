@@ -61,7 +61,7 @@ jobs:
         run: |
           set -euo pipefail
           grep -Fq "'NO_TRADE' | 'UNKNOWN' | 'NONE'" stock-analyzer/src/lib/signal-scanner.ts
-          grep -Fq "'NO_TRADE' | 'UNKNOWN' | 'NONE'" stock-analyzer/src/lib/analysis-selection.tsx
+          grep -Fq "'NO_TRADE' | 'UNKNOWN' | 'NONE'" stock-analyzer/src/lib/analysis-selection-core.ts
           grep -Fq "'NO_TRADE' | 'UNKNOWN' | 'WAIT'" stock-analyzer/src/lib/ai-chart-v2-intelligence.ts
           grep -Fq "if (card.action === 'LONG') return '롱';" stock-analyzer/src/pages/signal-scanner.tsx
           grep -Fq "if (card.action === 'SHORT') return '숏';" stock-analyzer/src/pages/signal-scanner.tsx

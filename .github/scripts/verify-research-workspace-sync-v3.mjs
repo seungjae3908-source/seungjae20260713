@@ -570,6 +570,9 @@ const ciBaselineRepairReviewed=[
  '.github/scripts/scanner-readonly-repair-scope.mjs',
  '.github/scripts/verify-research-workspace-sync-v3.mjs',
  '.github/workflows/frontend-unit-tests.yml',
+ // 2026-12-27 방향 계약 grep 대상이 리팩터링으로 analysis-selection-core.ts 로 이동해
+ // stale 해진 레거시 게이트의 검사 경로 1줄만 정합화(계약 문구·검사는 동일).
+ '.github/workflows/signal-direction-paper-bridge-validation.yml',
  'api-server/scripts/run-ts-test.mjs',
  'research-production/src/research-one-pass-source-pins-v1.mjs',
  'stock-analyzer/package.json',

@@ -247,6 +247,10 @@ const SCANNER_REPAIR_REVIEWED_BASELINE_PATHS = new Set([
   'stock-analyzer/e2e/account-professional-ui.spec.ts',
   'stock-analyzer/e2e/phase12-trade-automation.spec.ts',
   'stock-analyzer/e2e/full-product-browser-flow.spec.ts',
+  // 2026-12-27 데스크톱 기술 워크스페이스(임베드 스캐너) 1단 레이아웃 복원:
+  // 좁은 스캐너 pane 에서 2단 고정 그리드(minmax 420px)가 후보 열을 0폭으로 붕괴시켜
+  // 카드 텍스트가 숨던 회귀를 리뷰 하에 바로잡은 파일 1건.
+  'stock-analyzer/src/pages/signal-scanner.tsx',
 ]);
 const pinned = new Set(SCANNER_REPAIR_PINNED_PATHS);
 const fullAutomaticReview = new Set(AUTOMATIC_SIGNAL_PIPELINE_REVIEWED_PATHS);
