@@ -8,6 +8,7 @@ import { AuthProvider, useAuth } from '@/lib/auth';
 import { CapabilityGate } from '@/components/capability-gate';
 import { AppBackground } from '@/components/app-background';
 import { OfflineBanner } from '@/components/offline-banner';
+import { OrderbookRouteDock } from '@/components/orderbook-route-dock';
 import { useSettingsModal } from '@/lib/settings-modal';
 import { useAccountLinkModal } from '@/lib/account-link-modal';
 import { useAutoTradeModal } from '@/lib/auto-trade-modal';
@@ -76,6 +77,8 @@ function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       </div>
+      {/* 읽기 전용 호가창 독: /stock-info·/__phase13-orderbook-e2e 경로에서만 렌더된다(주문 기능 없음). */}
+      <OrderbookRouteDock />
       <DeferredModalHosts />
     </div>
   );

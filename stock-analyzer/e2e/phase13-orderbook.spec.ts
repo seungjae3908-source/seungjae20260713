@@ -56,10 +56,10 @@ function unavailableFixture(
 }
 
 async function mockOrderbook(page: Page, fixture: Record<string, unknown> = readyFixture) {
-  const calls: Array<{ method: string; url: string }> = [];
+  const calls: Array<{ method: string; url: string; at: number }> = [];
   await page.route('**/api/orderbook**', async (route) => {
     const request = route.request();
-    calls.push({ method: request.method(), url: request.url() });
+    calls.push({ method: request.method(), url: request.url(), at: Date.now() });
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fixture) });
   });
   return calls;
@@ -267,7 +267,10 @@ test('late response from the previous symbol is rejected after an in-place symbo
 
   await page.setViewportSize({ width: 1366, height: 900 });
   await page.goto('/__phase13-orderbook-e2e?ticker=005930&market=KR&assetClass=stock');
-  await expect.poll(() => seen.includes('005930'), { timeout: 5_000 }).toBe(true);
+  // 첫 호가 요청은 Vite 개발 서버의 모듈 로딩(인증 세션 해석 포함)이 끝난 뒤에야 나간다.
+  // 부하가 큰 호스트에서는 이 로딩이 5초를 넘기므로 기본 expect 예산(15초)으로 첫 요청만 기다린다.
+  // 스위치 이후의 동작(늦은 응답 거부) 검증은 기존 시간 예산 그대로 유지한다.
+  await expect.poll(() => seen.includes('005930'), { timeout: 15_000 }).toBe(true);
   await page.evaluate(() => {
     const url = new URL(window.location.href);
     url.searchParams.set('ticker', '000660');
@@ -320,7 +323,8 @@ test('query-only market switch aborts the old owner and applies only the new can
 
   await page.setViewportSize({ width: 1366, height: 900 });
   await page.goto('/__phase13-orderbook-e2e?ticker=005930&market=KR&assetClass=stock');
-  await expect.poll(() => seen.includes('stock:KR:005930'), { timeout: 5_000 }).toBe(true);
+  // 초기 모듈 로딩 지연은 첫 요청 대기에서만 흡수한다(전환 이후 검증 예산은 유지).
+  await expect.poll(() => seen.includes('stock:KR:005930'), { timeout: 15_000 }).toBe(true);
   await page.evaluate(() => {
     const url = new URL(window.location.href);
     url.searchParams.set('ticker', 'BTC');
@@ -343,7 +347,14 @@ test('single polling owner issues one request per interval for the same key', as
   const calls = await mockOrderbook(page);
   await page.setViewportSize({ width: 1366, height: 900 });
   await page.goto('/__phase13-orderbook-e2e?ticker=005930&market=KR&assetClass=stock');
-  await expect.poll(() => calls.length, { timeout: 4_500 }).toBe(2);
+  // 첫 요청까지의 모듈 로딩은 기본 expect 예산으로 기다리고,
+  // 단일 폴링 소유자 불변식(요청 1회/3초)은 첫 요청 이후 4.5초 예산으로 그대로 검증한다.
+  await expect.poll(() => calls.length, { timeout: 15_000 }).toBeGreaterThanOrEqual(1);
+  await expect.poll(() => calls.length, { timeout: 4_500 }).toBeGreaterThanOrEqual(2);
+  // 단일 폴링 소유자 불변식: 요청 간격은 POLL_MS(3000ms) 근처여야 하며,
+  // 두 번째 요청 직후 1초 안에 중복 요청이 추가로 나가면 안 된다.
+  // (고부하 호스트에서 expect.poll 관찰이 늦어져도 타임스탬프 기준이라 흔들리지 않는다.)
+  expect(calls[1].at - calls[0].at).toBeGreaterThanOrEqual(2_500);
   await page.waitForTimeout(400);
-  expect(calls.length).toBe(2);
+  expect(calls.filter((call) => call.at >= calls[1].at && call.at - calls[1].at < 1_000)).toHaveLength(1);
 });
